@@ -561,7 +561,7 @@ Ordering inside a tier is by value per effort, with dependencies respected. For 
 - **How:**
   1. Implement plan §5.8: a `rules/` registry with a version per mode, recorded in demos, local records, leaderboard names and the online HELLO (R-06, NET-04). Keep the old interpreters for old demos.
   2. Then land each fix with its own conformance fixtures:
-     - SRS lookup `srs = (rotation + (T/J/L ? 2 : 0)) % 4`, with fixtures built from **canonical** SRS matrices: 7 pieces × 4 orientations × 2 directions, plus a TST and a wall TSD. Keep the flat-side-up spawn; the legal review treats orientation as open (`tetris_legal_review.md:553`).
+     - SRS lookup `srs = (rotation + (T/J/L ? 2 : 0)) % 4`, with fixtures built from **canonical** SRS matrices: 7 pieces × 4 orientations × 2 directions, plus a TST and a wall TSD. Keep the flat-side-up spawn; the legal review treats orientation as open (`quad_legal_review.md:553`).
      - Lowest-row reset refresh.
      - One shared `routeAttack` (scale → cancel → distribute) for local and online.
      - Victory evaluated before spawn.
@@ -593,7 +593,7 @@ Ordering inside a tier is by value per effort, with dependencies respected. For 
      - a tap 1 frame after a hard drop applies, in all modes;
      - an Infinity move during a cascade applies at spawn;
      - DAS/SOCD goldens at 30/60/144/240 Hz.
-- **Benefit:** no silently eaten inputs. This is the single biggest "feel" gap versus TETR.IO and Tetris Effect.
+- **Benefit:** no silently eaten inputs. This is the single biggest "feel" gap versus TETR.IO and a flow-state block puzzle.
 
 #### R-15 · Replays players can trust
 *Replays / integrity · M · [CORE-01, CORE-13, CORE-14, SCORE-13, UI-08]*
@@ -836,13 +836,13 @@ Ordering inside a tier is by value per effort, with dependencies respected. For 
   - **No colour-blind option:** I is pure green next to Z pure red. That mapping is a deliberate legal mitigation, so fix it with glyphs or patterns, not guideline colours.
   - **Legibility:** 8–9 px text in places, faint text at ~4.4:1, and no UI scale or high-contrast mode.
   - **Focus:** the Hub is `aria-modal` but doesn't trap or return focus.
-  - **Captions:** Hale narration is only partly captioned, although the text exists in `scripts/tts-script.json`.
+  - **Captions:** Sukha narration is only partly captioned, although the text exists in `scripts/tts-script.json`.
   - **Motion on the map:** auto-drift ignores reduced motion and never stops.
 - **How:**
   1. An Accessibility tab:
      - reduced motion (System / On / Off) driving both the setting and a body class;
      - "Reduce flashing", via SharedEffects caps and a theme hook, plus a first-launch photosensitivity notice;
-     - colour-blind support through `tetromino-style-manager`. Per-piece glyphs or patterns are the safer route: any new palette must pass the PAL-1 gate (`npm run check:palette`), because the scrambled shape→colour mapping is a deliberate legal-distance mitigation (`tetris_legal_review.md:378-379`);
+     - colour-blind support through `tetromino-style-manager`. Per-piece glyphs or patterns are the safer route: any new palette must pass the PAL-1 gate (`npm run check:palette`), because the scrambled shape→colour mapping is a deliberate legal-distance mitigation (`quad_legal_review.md:378-379`);
      - a 90–150 % UI scale with a 12 px minimum font;
      - a high-contrast token set.
   2. Captions from a line-id → text map.
@@ -983,13 +983,13 @@ Ordering inside a tier is by value per effort, with dependencies respected. For 
   - **No common contract:** 12 durable localStorage keys, 2 IndexedDB databases and 7 Steam keys, with no shared versioning, corruption handling or reset path.
   - **Unclear ownership:** Odyssey progress has 2 writers and 5 parsers.
   - **Settings have no schema:** two drifting defaults tables, dead keys, and Cloud data applied without clamps.
-  - **Gaps in coverage:** practice-earned breath grants and the Hale log aren't backed up.
+  - **Gaps in coverage:** practice-earned breath grants and the Sukha log aren't backed up.
   - **A trap for later:** any future `app://` move orphans every save unless migrated first.
 - **How:**
   1. `src/core/persistence/`: a registry with one owner per key and a codec per document (version, migrate, validate, backup-on-corrupt, Cloud merge policy, tombstones for a deliberate "Reset records").
   2. A fitness ratchet banning raw `localStorage` outside the registry.
   3. `settings-schema.js` (type, default, range, category, applies, cloud, platform, control id, help) that generates rows, reset and search.
-  4. Add `breath.json` and `hale.json` to Cloud.
+  4. Add `breath.json` and `sukha.json` to Cloud.
   5. Plan the origin migration before R-07's `app://` step.
 - **Benefit:** every player-owned byte has an owner, a version and a recovery path.
 
@@ -1224,7 +1224,7 @@ Ordering inside a tier is by value per effort, with dependencies respected. For 
 *UX · S each*
 - **Pause flow** [UI-12]: "Main menu" abandons a live run or online match with no confirmation, and there is no Restart or Quit. Serenity's Esc quits instantly. Use the in-app confirm whenever a run is live.
 - **Cursor** [UI-21]: the custom cursor replaces the OS cursor by default and adds a frame of latency. Default to the system cursor, and suppress the custom one in gamepad mode.
-- **Gameplay options** [UI-26]: ghost opacity, a preview count of 1–3 (MechanicsMixer already supports `previewCount`; stay within 3, because the legal review lists hold and the 5-slot preview as deliberate mitigations, `tetris_legal_review.md:380-381,409,547-548`) and coarser pad slider steps.
+- **Gameplay options** [UI-26]: ghost opacity, a preview count of 1–3 (MechanicsMixer already supports `previewCount`; stay within 3, because the legal review lists hold and the 5-slot preview as deliberate mitigations, `quad_legal_review.md:380-381,409,547-548`) and coarser pad slider steps.
 - **Audio** [AUDIO-05/06/07]: SFX scheduled on `ctx.currentTime`, a voice cap, per-player cooldowns, a perceptual volume taper and real breath-voice preloading.
 - **Odyssey** [ODY-22/23/26]: held-key policy, copy nits, and map auto-drift under reduced motion.
 - **Game-over arm delay** [LIFE-12]: so hard-drop spam doesn't skip the results.
@@ -1267,7 +1267,7 @@ Part 3 merges these into recommendations.
 | CORE-18 | **Outcome-changing fixes ship with no rules version.** The line-clear fix kept `DEMO_VERSION` '2.0'; there is no rules registry. | Low (but gating) | S | VERIFIED | `DemoRecorder.js:10` |
 | CORE-19 | **Serenity leaves an 8 s cooldown and notification timers running after exit**, so a stray toast can appear in the next mode. | Low | S | VERIFIED | `SerenityMode.js:236-247,867-869,1083-1087` |
 
-**Rules conformance** (keep the legally attested deviations; `tetris_legal_review.md` lists hold and the 5-slot preview as mitigations):
+**Rules conformance** (keep the legally attested deviations; `quad_legal_review.md` lists hold and the 5-slot preview as mitigations):
 
 | Feature | Current | Peers (TEC/TETR.IO/PPT2) | Recommendation |
 |---|---|---|---|
@@ -1356,7 +1356,7 @@ The 2026-10-07 gold-standard audit's Phase-1 fixes hold up in code: departures, 
 | SCORE-09 | **Stats use the real API, fragilely:** `store()` after every set (3–8 per game over); none at quit; the cache updates even on failure; `total_tspins` and `total_perfect_clears` declared but never written; `playtime_minutes` +1 minimum per game; the offline queue drops after 7 days. | Med | S | VERIFIED | `steam-integration.js:757-792,1161-1176`; `steam-service.js:1032,1079-1086`; `steam-config.js:173-174` |
 | SCORE-10 | **Achievements don't exist:** no IDs, no unlock calls, no IPC channel. The wrong `achievements` probe (the real API is `achievement.activate`) keeps capabilities "partial". | Med | M | VERIFIED | `steam-integration.js:548-553`; `steam-service.js:826,944-949` |
 | SCORE-11 | **Cloud durability:** failed uploads are kept only in memory; no quit flush; unsynced local changes are invisible after a restart; the offline queue replays stale snapshots over newer Cloud docs. | Med | M | VERIFIED code | `steam-cloud-sync.js:107,192-199,275-294,342-382`; `steam-service.js:214-217,1723-1727` |
-| SCORE-12 | **Progression not backed up:** practice-earned breath grants, the Hale log and streak, and demos aren't in `CLOUD_FILES`. | Med | S–M | VERIFIED | `steam-cloud-sync.js:8-16` |
+| SCORE-12 | **Progression not backed up:** practice-earned breath grants, the Sukha log and streak, and demos aren't in `CLOUD_FILES`. | Med | S–M | VERIFIED | `steam-cloud-sync.js:8-16` |
 | SCORE-13 | **Personal-best replays pruned after 200 games; roamed `demoId`s open the wrong replay on another device.** | Low-Med | S | VERIFIED | `DemoManager.js:11,85-106`; `high-scores.js:114-116` |
 | SCORE-14 | **Persistence is scattered:** 38 modules touch storage; 12 durable localStorage keys + 2 IndexedDB DBs + 7 Steam keys + ~11 dev keys + 40 flag overrides; Odyssey progress has 2 writers and 5 parsers; inconsistent corrupt-file handling; no reset path; an `app://` migration would orphan all saves unless migrated. | Med (arch) | M | VERIFIED | `OdysseyStateManager.js:147,165-205`; `breathwork-practice-log.js:60-65`; `high-scores.js:423` |
 | SCORE-15 | **Settings debounced but still unversioned and unvalidated;** Cloud apply isn't clamped; device-specific keys roam. | Low | S | VERIFIED | `settings.js:434-452`; `steam-cloud-sync.js:21-42,520-536` |
@@ -1384,7 +1384,7 @@ The 2026-10-07 gold-standard audit's Phase-1 fixes hold up in code: departures, 
 | UI-13 | **The Serenity Hub is `aria-modal` but doesn't trap or return focus;** the background isn't inert. | Med | S | VERIFIED | `SerenityHub.js:363-366,946-997`; `sheet-input.js:153-156` |
 | UI-14 | **The Steam invite toast can't be reached with a pad** and expires in 10 s. | Med | S | VERIFIED | `invite-toast.js:118-123` |
 | UI-15 | **Audio mix:** no master or voice volume (voice uses SFX); theme-linked audio silently overrides the player's choice. | Med | S–M | VERIFIED | `breathwork-audio-manager.js:117-123`; `main.js:2758-2762,3060-3063,3122-3133` |
-| UI-16 | **Hale narration only partly captioned;** the text already exists in `scripts/tts-script.json`. | Med | M | VERIFIED | `breathwork-session-manager.js:1194-1348,1421-1422` |
+| UI-16 | **Sukha narration only partly captioned;** the text already exists in `scripts/tts-script.json`. | Med | M | VERIFIED | `breathwork-session-manager.js:1194-1348,1421-1422` |
 | UI-17 | **Legibility at 1280×800:** 8–9 px text in places, faint text ~4.4:1 used 117×, no UI scale or high-contrast mode. | Med | M | VERIFIED sizes | `keystone-menu.css:834-845`; `keystone-settings.css:400,673,812,962` |
 | UI-18 | **No localization layer:** ~270 HTML text nodes, ~2,300 literals in `src/` and 1,098 voice lines; hand-rolled plurals; Latin-only fonts. | Med | L | VERIFIED (heuristic counts) | `settings.js:1102`; `modals.js:678,684` |
 | UI-19 | **No Deck on-screen keyboard or Deck detection** (the APIs exist in steamworks.js). | Med | S–M | VERIFIED | `client.d.ts:220-238` |

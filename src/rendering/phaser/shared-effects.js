@@ -32,8 +32,8 @@ import {
 import {
     createMomentFxOwner, playKnockoutFx, playRoundWinFx, playVictoryFx, restoreKnockoutFx,
 } from './fx/fx-moments.js';
-import { wellGarbageColor } from './well-board-style.js';
 import { prefersReducedFlashing } from '../../utils/photosensitivity.js';
+import { isLightBlue } from '../../ui/board-walls.js';
 
 // Constants
 const RIPPLE_PARTICLE_LIFESPAN = 650;
@@ -71,8 +71,8 @@ const SHARDS_PER_CELL = 2;
 // One callout per word in this window: a cascade can clear four rows wave after wave.
 const CALLOUT_REPEAT_MS = 1200;
 // A cascade's landings: a piece that fell and has been still this long has landed
-// (two of the physics' 20 ms gravity steps and a frame). Quadra marks the moment with
-// a thud as loud as the fall was long; here, light where it struck.
+// (two of the physics' 20 ms gravity steps and a frame). The landing is marked with
+// light where it struck.
 const LANDING_QUIET_MS = 50;
 // Only a real fall lands with light: everything above a cleared row shifts down one
 // row, and lighting every one of those would sprinkle the whole stack. The longest
@@ -150,8 +150,8 @@ export class SharedEffects {
         // impact records it and the flash and embers right after it read it.
         this._waveDepth = 1;
 
-        // The move being resolved, in Quadra's terms: its waves (the combo, Quadra's
-        // "complexity"), its lines in all (Quadra's "depth"), and whether it left a
+        // The move being resolved: its waves (the combo, the scoring's
+        // "complexity"), its lines in all (the "depth"), and whether it left a
         // clean canvas. The settle watch runs from a wave's flash to the move's end.
         this._move = { waves: 0, lines: 0, clean: false };
         this._settle = null;
@@ -435,7 +435,7 @@ export class SharedEffects {
     }
 
     /**
-     * The move is over. Quadra sums a move up once it settles (its lines, its combo);
+     * The move is over. A move is summed up once, when it settles (its lines, its combo);
      * a move of one wave says nothing more (its light and the Quad callout carried it),
      * one that left a clean canvas already had the clean canvas say it all.
      * @private
@@ -527,7 +527,7 @@ export class SharedEffects {
 
     /**
      * Resolve a line-clear "tier" from the number of lines cleared in one drop.
-     * Drives an escalating crescendo: a single clears cleanly, a quad (Tetris)
+     * Drives an escalating crescendo: a single clears cleanly, a quad
      * gets a white-hot flash, big shake, full-screen pop and a hit-stop.
      * @param {number} lineCount - Lines cleared simultaneously (this cascade stage)
      * @returns {{name:string, flashAlpha:number, whiteCore:boolean, fullscreen:boolean, shake:number, shakeDur:number, particleBoost:number, hitStop:number}}
@@ -708,7 +708,7 @@ export class SharedEffects {
      * an impact ONLY because the modes pause the simulation at the same instant
      * via gameState.hitStopRemaining, which they derive from getClearTier().hitStop.
      * Freezing the effect layer on its own would just stutter the animation while
-     * the board kept moving. Extending micro-stops to triples/T-spins therefore
+     * the board kept moving. Extending micro-stops to triples/twists therefore
      * means changing gameplay timing, which is a game-feel decision rather than a
      * visual one — so it is left alone here.
      *
@@ -823,6 +823,9 @@ export class SharedEffects {
      * @param {number} [alpha=0.4]
      */
     _boardEdgePulse(color = 0xffffff, alpha = 0.4) {
+        // The walls never light up light blue around the dark field (board-walls.js): lavender instead.
+        // eslint-disable-next-line no-param-reassign
+        if (isLightBlue(toneCss(color))) color = TONE.LAVENDER;
         const width = this.scene.cols * this.scene.blockSize;
         const height = this.scene.rows * this.scene.blockSize;
         if (this._lit()) {
@@ -1971,13 +1974,17 @@ export class SharedEffects {
     _cellColorInt(cell) {
         let colorValue = cell?.color;
         const isGarbage = cell?.type === 'GARBAGE' || cell?.type === 'CLEAN_GARBAGE';
+        // Garbage debris is the world's material, as on the board (board-look.js).
+        if (isGarbage && typeof this.scene?.garbageColorInt === 'function') {
+            return this.scene.garbageColorInt(cell.type, cell.color);
+        }
         const isCustomColor = cell?.color && cell.color !== '#808080';
         if (typeof this.scene?.getThemedColor === 'function' && (!isGarbage || !isCustomColor)) {
             colorValue = this.scene.getThemedColor(cell?.type, colorValue);
         }
         if (typeof this.scene?.colorToInt === 'function') {
             const int = this.scene.colorToInt(colorValue) || 0xffffff;
-            return isGarbage && this.scene.wellStyle ? wellGarbageColor(int) : int;
+            return int;
         }
         if (typeof colorValue === 'string') {
             return parseInt(colorValue.replace('#', ''), 16) || 0xffffff;
@@ -2280,7 +2287,7 @@ export class SharedEffects {
     showCascadeWave(cascadeCount) {
         // Nothing of its own, wave by wave: each wave already brings its light (lifted
         // by its depth), debris, weight and the combo popup, and the chain's banner is
-        // its finale once the move settles (_endMove), as Quadra sums a move up once.
+        // its finale once the move settles (_endMove): a move is summed up once.
         // A banner per wave from ten stacked one over the next at every wave.
         debugLog(`[SharedEffects] cascade wave ${cascadeCount}`);
     }
@@ -2301,7 +2308,7 @@ export class SharedEffects {
         // Sits BELOW centre on purpose. A deep cascade can end in a perfect clear,
         // and both banners used to anchor at centreY — drawing one exactly on top
         // of the other. Every banner now has its own lane: back-to-back 0.18,
-        // combo 0.28, T-spin and quad 0.375, level 0.44, perfect clear 0.50,
+        // combo 0.28, twist and quad 0.375, level 0.44, perfect clear 0.50,
         // cascade 0.62.
         this._showBanner({
             kicker: lines > 0 ? `${lines} lines` : 'Chain',
@@ -2328,7 +2335,7 @@ export class SharedEffects {
     }
 
     /**
-     * Clean canvas — Quadra's name for the well emptied, the game's flagship moment,
+     * Clean canvas — the well emptied, the game's flagship moment,
      * as a dawn in the empty well.
      *
      * Gold light rises from the floor and fills the well, a warm bloom opens from
@@ -2358,7 +2365,8 @@ export class SharedEffects {
         // Celebration callout first, so it owns the centre lane.
         this._dismissRecentCallout();
         this._showBanner({
-            kicker: waves >= 2 ? `Combo \u00d7${waves} \u00b7 ${lines} lines` : 'Perfect clear',
+            // A chain leads with what it took; a single clear lets the words stand alone.
+            kicker: waves >= 2 ? `Combo \u00d7${waves} \u00b7 ${lines} lines` : null,
             title: 'Clean canvas',
             y: centerY,
             titleSize: Math.round(36 + 6 * power),
@@ -2762,37 +2770,39 @@ export class SharedEffects {
     }
 
     /**
-     * T-spin: the spin named in lavender, with a ring opening behind it.
-     * @param {number} [lineCount=0] - Lines cleared with the T-spin (0 = T-spin mini/zero).
+     * Twist (a clear made by spinning the piece into place): named in aqua, with a ring opening
+     * behind it. The game's own word for it; the internal event keeps its old key.
+     * @param {number} [lineCount=0] - Lines cleared with the twist (0 = a twist that clears none).
      */
-    playTSpinEffect(lineCount = 0) {
+    playTwistEffect(lineCount = 0) {
         const boardWidth = this.scene.cols * this.scene.blockSize;
         const boardHeight = this.scene.rows * this.scene.blockSize;
         const centerX = boardWidth / 2;
         const centerY = boardHeight / 2;
 
-        // "T-spin" leads; the line count is the qualifier beneath it.
-        const qualifiers = [null, 'Single', 'Double', 'Triple'];
+        // "Twist" leads; the lines it cleared are the quiet line beneath it ("2 lines"), as a
+        // chain's summary counts its own. A twist that clears nothing is the word alone.
+        const lines = Math.max(0, Math.floor(Number(lineCount) || 0));
         this._showBanner({
-            title: 'T-spin',
-            subtitle: qualifiers[Math.min(lineCount, 3)],
+            title: 'Twist',
+            subtitle: lines > 0 ? `${lines} line${lines === 1 ? '' : 's'}` : null,
             y: centerY * 0.75,
-            titleSize: lineCount >= 2 ? 40 : 34,
+            titleSize: lines >= 2 ? 40 : 34,
             subtitleSize: 18,
-            accent: TONE.LAVENDER,
+            accent: TONE.AQUA,
             hold: 300,
             depth: 55,
         });
 
-        // The banner and ring stay — a T-spin is skill and deserves to be marked.
+        // The banner and ring stay — a twist is skill and deserves to be marked.
         // No border pulse or screen flash: they tint the entire frame for a single
         // piece placement.
-        this.createShockwaveRing(centerX, centerY * 0.75, TONE.LAVENDER, 1);
+        this.createShockwaveRing(centerX, centerY * 0.75, TONE.AQUA, 1);
     }
 
     /**
-     * Back-to-back: a small gold callout high on the board.
-     * @param {boolean} [active=true] - Whether a B2B was just scored (always true when called).
+     * Chain (two difficult clears in a row): a small gold callout high on the board.
+     * @param {boolean} [active=true] - Whether a chain was just scored (always true when called).
      */
     playB2BChange(active = true) {
         if (!active) return;
@@ -2801,7 +2811,7 @@ export class SharedEffects {
 
         // Sits high, out of the way of the combo popup and the centre banners.
         this._showBanner({
-            title: 'Back to back',
+            title: 'Chain',
             y: boardHeight * 0.18,
             titleSize: 24,
             accent: TONE.GOLD,

@@ -55,13 +55,16 @@ export class DemoManager {
         const savedId = await new Promise((resolve, reject) => {
             const transaction = this.db.transaction([this.STORE_NAME], 'readwrite');
             const store = transaction.objectStore(this.STORE_NAME);
+            let id;
+            transaction.oncomplete = () => resolve(id);
+            transaction.onabort = () => reject(transaction.error || new Error('Replay save aborted'));
 
             // Ensure timestamp is present
             if (!demo.timestamp) demo.timestamp = Date.now();
 
             const request = store.add(demo);
 
-            request.onsuccess = () => resolve(request.result);
+            request.onsuccess = () => { id = request.result; };
             request.onerror = () => reject(request.error);
         });
 
@@ -84,17 +87,19 @@ export class DemoManager {
         await new Promise((resolve, reject) => {
             const transaction = this.db.transaction([this.STORE_NAME], 'readwrite');
             const store = transaction.objectStore(this.STORE_NAME);
+            transaction.oncomplete = () => resolve();
+            transaction.onabort = () => reject(transaction.error || new Error('Replay prune aborted'));
             const countRequest = store.count();
             countRequest.onerror = () => reject(countRequest.error);
             countRequest.onsuccess = () => {
                 let excess = countRequest.result - MAX_STORED_DEMOS;
-                if (excess <= 0) { resolve(); return; }
+                if (excess <= 0) return;
                 // Walk the timestamp index ascending (oldest first), deleting.
                 const cursorRequest = store.index('timestamp').openCursor();
                 cursorRequest.onerror = () => reject(cursorRequest.error);
                 cursorRequest.onsuccess = () => {
                     const cursor = cursorRequest.result;
-                    if (!cursor || excess <= 0) { resolve(); return; }
+                    if (!cursor || excess <= 0) return;
                     cursor.delete();
                     excess -= 1;
                     cursor.continue();
@@ -168,20 +173,22 @@ export class DemoManager {
         return new Promise((resolve, reject) => {
             const transaction = this.db.transaction([this.STORE_NAME], 'readwrite');
             const store = transaction.objectStore(this.STORE_NAME);
+            transaction.oncomplete = () => resolve();
+            transaction.onabort = () => reject(transaction.error || new Error('Replay deletion aborted'));
             const request = store.delete(id);
 
-            request.onsuccess = () => resolve();
             request.onerror = () => reject(request.error);
         });
     }
 
     /**
-     * Export demo to JSON string
+     * Export demo to JSON string, without this device's id: it means nothing on another.
      * @param {Object} demo - Demo object
      * @returns {string} JSON string
      */
     exportToJSON(demo) {
-        return JSON.stringify(demo, null, 2);
+        const { id, ...portable } = demo;
+        return JSON.stringify(portable, null, 2);
     }
 
     /**
@@ -192,67 +199,16 @@ export class DemoManager {
     importFromJSON(jsonStr) {
         try {
             const demo = JSON.parse(jsonStr);
-            if (!demo.version || !demo.inputs) {
+            if (!demo || typeof demo !== 'object' || Array.isArray(demo)
+                || !demo.version || !Array.isArray(demo.inputs)) {
                 throw new Error('Invalid demo format');
             }
+            // The store numbers it: an id from a file could already be taken here.
+            delete demo.id;
             return demo;
         } catch (e) {
             console.error('Failed to import demo:', e);
             return null;
         }
-    }
-
-    /**
-     * Generate a shareable URL for the demo (compressed)
-     * @param {Object} demo - Demo object
-     * @returns {Promise<string>} Shareable URL
-     */
-    async exportToURL(demo) {
-        try {
-            const jsonStr = JSON.stringify(demo);
-            // Use CompressionStream if available (modern browsers)
-            if (window.CompressionStream) {
-                const stream = new Blob([jsonStr]).stream();
-                const compressedReadableStream = stream.pipeThrough(new CompressionStream('gzip'));
-                const compressedResponse = await new Response(compressedReadableStream);
-                const blob = await compressedResponse.blob();
-                const buffer = await blob.arrayBuffer();
-                // Convert to base64
-                const base64 = btoa(String.fromCharCode(...new Uint8Array(buffer)));
-                return `${window.location.origin}${window.location.pathname}?demo=${base64}`;
-            }
-            // Fallback or just return error
-            console.warn('CompressionStream not supported');
-            return null;
-        } catch (e) {
-            console.error('Failed to export to URL:', e);
-            return null;
-        }
-    }
-
-    /**
-     * Import demo from URL parameter
-     * @param {string} base64Data - Base64 encoded compressed data
-     * @returns {Promise<Object>} Demo object
-     */
-    async importFromURL(base64Data) {
-        try {
-            if (window.DecompressionStream) {
-                const binaryString = atob(base64Data);
-                const bytes = new Uint8Array(binaryString.length);
-                for (let i = 0; i < binaryString.length; i++) {
-                    bytes[i] = binaryString.charCodeAt(i);
-                }
-                const stream = new Blob([bytes]).stream();
-                const decompressedReadableStream = stream.pipeThrough(new DecompressionStream('gzip'));
-                const resp = await new Response(decompressedReadableStream);
-                const jsonStr = await resp.text();
-                return JSON.parse(jsonStr);
-            }
-        } catch (e) {
-            console.error('Failed to import from URL:', e);
-            return null;
-        }
-        return null;
     }
 }

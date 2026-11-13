@@ -837,7 +837,7 @@ Based on codebase analysis:
 - **Mitigation:** Input prediction for peers (Phase 5)
 
 ### Why 30Hz State Sync?
-- **Balance:** Smooth enough for Tetris, low bandwidth
+- **Balance:** Smooth enough for block stacking, low bandwidth
 - **Alternative:** 60Hz for ultra-responsive (higher bandwidth)
 
 ### Why Canvas vs Phaser for Multiplayer Boards?
@@ -918,7 +918,6 @@ Based on codebase analysis:
 
 ## Resources & References
 
-- **Quadra Source:** Garbage logic reference (working in local MP)
 - **Local Multiplayer:** `src/core/multiplayer.js` - Working reference
 - **Physics System:** `src/core/physics.js` - Line clearing logic
 - **Garbage System:** `src/core/garbage.js` - Attack calculation

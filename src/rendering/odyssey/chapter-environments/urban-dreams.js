@@ -72,6 +72,9 @@ import {
     createHorizonHazeTSL,
 } from './urban-dreams.tsl.js';
 import { runChapterSteps } from './shared/chapter-build-steps.js';
+import { advanceJourneyDrawing, JOURNEY_CONSTELLATION } from './shared/odyssey-journey-constellation.js';
+import { createJourneyConstellation } from './shared/odyssey-journey-constellation.tsl.js';
+import { prefersReducedMotion } from '../../../themes/shared/reduced-motion.js';
 
 export const URBAN_DREAMS_CONFIG = {
     id: 8,
@@ -162,7 +165,7 @@ export function resolveRetrosunReveal(progress) {
 /**
  * World position of the Retrosun's centre and the city's stage orientation — chapter 8's
  * anchor (the path centre) with the corridor rotation applied to CH8_RETROSUN_STAGE.sun.
- * Chapter 7's 7->8 carry glides Gargantua onto this and seats its sun copy on it.
+ * Chapter 7's 7->8 carry glides the great hole onto this and seats its sun copy on it.
  * @returns {{position: THREE.Vector3, quaternion: THREE.Quaternion}|null}
  */
 export function resolveRetrosunStage() {
@@ -177,6 +180,7 @@ function createSkyGradient(uniforms, neon) {
     const { mesh } = createSkyGradientTSL(uniforms.uTime, uniforms.uEnergy, {
         uReveal: neon?.reveal,
         uStorm: neon?.storm,
+        uClear: uniforms.uClear,
     });
     return mesh;
 }
@@ -337,6 +341,11 @@ export function* buildUrbanDreamsEnvironmentSteps(options = {}) {
         uDim: uniform(0),
         // Rain density (0..1): thins out over the finale resolve.
         uRainDensity: uniform(1),
+        // The journey's end (0..1): the smog parts over the city for the journey in the sky.
+        uClear: uniform(0),
+        // THE RISE (2026-11-01): 1 from the street, 0 once the eye is over the roofs (the skyline
+        // cards' flat feet would show from up there). See SKYLINE_RISE_FADE.
+        uSkylineFade: uniform(1),
     };
     group.userData.uniforms = uniforms;
 
@@ -387,6 +396,20 @@ export function* buildUrbanDreamsEnvironmentSteps(options = {}) {
     corridor.add(sky);
     yield;
 
+    // THE JOURNEY IN THE SKY (2026-11-01, shared/odyssey-journey-constellation*.js): at the end of
+    // the rail the smog parts and every orb of the journey is a star over the city, joined in the
+    // order they were played. In the corridor, so it sits on the city's sky; after the dome, and
+    // before the horizon haze and the skyline, which veil its foot.
+    const constellation = createJourneyConstellation({ count: 60 });
+    // On the meshes, not the group: a group's renderOrder sorts its children as a group ahead of
+    // everything else, and the dome then painted over the stars.
+    constellation.group.children.forEach((child) => { child.renderOrder = -99; });
+    constellation.group.visible = false;
+    corridor.add(constellation.group);
+    group.userData.constellation = constellation;
+    group.userData.journeyDraw = { drawn: 0 };
+    yield;
+
     // (The 420-u curtain-wall backdrop is retired from the live chapter: with the 2026-10
     // city re-stage six tower banks fill the frame to the horizon and the walls would read as
     // two featureless slabs above the rooftops. The builder stays for the pilot harness.)
@@ -408,12 +431,16 @@ export function* buildUrbanDreamsEnvironmentSteps(options = {}) {
     // near-black roofline ranks between the Retrosun and the last towers, so the disc
     // is PARTIALLY OCCLUDED and reads distant + enormous, plus the magenta-violet haze
     // band that supplies the chapter's missing mid-value layer.
-    const skylineFar = createSkylineSilhouetteTSL(uniforms.uTime, { seedOffset: 31, lift: 0 });
+    const skylineFar = createSkylineSilhouetteTSL(uniforms.uTime, {
+        seedOffset: 31, lift: 0, uFade: uniforms.uSkylineFade,
+    });
     skylineFar.mesh.position.set(...CH8_RETROSUN_STAGE.skylineFar);
     skylineFar.mesh.scale.set(1.08, 0.9, 1);
     skylineFar.mesh.renderOrder = -88;
     corridor.add(skylineFar.mesh);
-    const skylineNear = createSkylineSilhouetteTSL(uniforms.uTime, { seedOffset: 0, lift: 0.012 });
+    const skylineNear = createSkylineSilhouetteTSL(uniforms.uTime, {
+        seedOffset: 0, lift: 0.012, uFade: uniforms.uSkylineFade,
+    });
     skylineNear.mesh.position.set(...CH8_RETROSUN_STAGE.skylineNear);
     skylineNear.mesh.renderOrder = -86;
     corridor.add(skylineNear.mesh);
@@ -425,7 +452,9 @@ export function* buildUrbanDreamsEnvironmentSteps(options = {}) {
         [skylineFar, CH8_RETROSUN_STAGE.skylineBackFar, 31],
     ].map(([front, at, seedOffset]) => {
         const lift = front === skylineNear ? 0.012 : 0;
-        const card = createSkylineSilhouetteTSL(uniforms.uTime, { seedOffset: seedOffset + 7, lift });
+        const card = createSkylineSilhouetteTSL(uniforms.uTime, {
+            seedOffset: seedOffset + 7, lift, uFade: uniforms.uSkylineFade,
+        });
         card.mesh.position.set(...at);
         card.mesh.rotation.y = Math.PI;
         card.mesh.scale.copy(front.mesh.scale);
@@ -533,7 +562,7 @@ export function* buildUrbanDreamsEnvironmentSteps(options = {}) {
         group.position.y = chapterCenterY;
     }
 
-    // FogExp2 WASHOUT fix (backlog #3): this is a neon NIGHT-CITY set-piece, not a foggy
+    // FogExp2 WASHOUT fix (backlog #3): this is a neon CITY-AT-NIGHT set-piece, not a foggy
     // scene — the profile runs a violet FogExp2 at density 0.012, which at the spire/sun
     // depth (z≈−600..−690) reaches ~100% and flattens every additive neon surface into a
     // uniform violet blob. The city's depth comes from its own sky dome, ground haze pools
@@ -547,6 +576,13 @@ export function* buildUrbanDreamsEnvironmentSteps(options = {}) {
 
     return group;
 }
+
+/**
+ * The eye's height in the corridor's frame (the street is at y -60) over which the skyline cards
+ * fade: from the street the eye sits at ~14; ordinary roofs reach ~45, the tall ones ~115.
+ */
+export const SKYLINE_RISE_FADE = Object.freeze([50, 120]);
+const _skylineEye = new THREE.Vector3();
 
 export function updateUrbanDreamsEnvironment(group, delta, time, camera, ...updateArgs) {
     // ChapterEnvironmentManager calls update(group, delta, time, camera, cameraProgress,
@@ -631,7 +667,7 @@ export function updateUrbanDreamsEnvironment(group, delta, time, camera, ...upda
             + easedReveal * (1 - CH8_RETROSUN_STAGE.revealFloor);
     }
     // THE 7->8 CARRY (urban-dreams-sun-carry.js): across the seam window the sun is chapter 7's
-    // — Gargantua's light closing into a copy of this disc, drawn identically — so this one
+    // — the great hole's light closing into a copy of this disc, drawn identically — so this one
     // stays dark until the hand-over and then takes over at full strength (the copy hides on
     // the same frame). Overrides the crossfade weight only inside the window.
     const sunOpacity = sun?.material?.uniforms?.uOpacity;
@@ -673,6 +709,33 @@ export function updateUrbanDreamsEnvironment(group, delta, time, camera, ...upda
             neon.sunVisible.value = (sunOpacity ? sunOpacity.value : 1) * afterHandover
                 * (CH8_RETROSUN_STAGE.revealFloor + easedReveal * (1 - CH8_RETROSUN_STAGE.revealFloor));
         }
+    }
+
+    // THE RISE: the skyline cards fade as the eye climbs over the roofs (the journey's end crane,
+    // JOURNEY_END_RISE in the camera), by its height in the corridor's frame.
+    if (uniforms?.uSkylineFade && camera?.getWorldPosition && group.userData.corridor) {
+        const eye = group.userData.corridor.worldToLocal(camera.getWorldPosition(_skylineEye));
+        uniforms.uSkylineFade.value = 1 - THREE.MathUtils.smoothstep(eye.y, ...SKYLINE_RISE_FADE);
+    }
+
+    // THE JOURNEY IN THE SKY: over the journey's last stretch (the manager's journeyEnd ramp) the
+    // smog parts, and once the eye has arrived the line draws itself through every orb's star.
+    const journeyEnd = Number.isFinite(group.userData.journeyEnd) ? group.userData.journeyEnd : 0;
+    if (uniforms?.uClear) uniforms.uClear.value = journeyEnd;
+    // ...and the rain, thinned by the resolve above, stops under the clearing sky.
+    if (uniforms?.uRainDensity) uniforms.uRainDensity.value *= 1 - journeyEnd;
+    const { constellation } = group.userData;
+    if (constellation) {
+        const chart = group.userData.journeyChart;
+        if (chart) constellation.setChart(chart);
+        const drawn = advanceJourneyDrawing(group.userData.journeyDraw, journeyEnd, delta, {
+            reducedMotion: prefersReducedMotion(),
+        });
+        const cu = constellation.uniforms;
+        cu.time.value = time;
+        cu.drawn.value = drawn;
+        cu.gain.value = THREE.MathUtils.smoothstep(journeyEnd, JOURNEY_CONSTELLATION.reset, 0.95);
+        constellation.group.visible = !!chart && cu.gain.value > 0.002;
     }
 
     // EXIT DIMMING (creative plan Transition Out): over the resolve (chapter-local 0.9→1,

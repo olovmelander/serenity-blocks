@@ -3,10 +3,9 @@
  * Centralized configuration for Steam integration
  */
 
-// Steam App ID
-// 480 = Spacewar (Valve's test app) - use for development
-// Replace with your registered AppID for production
-export const STEAM_APP_ID = 480;
+// Steam App ID: the main process decides it (electron/steam-app-id.js) and reports it with the
+// Steam status. The renderer assumes none until then.
+export const STEAM_APP_ID = null;
 
 // Retry configuration for Steam initialization
 export const STEAM_RETRY = {
@@ -122,6 +121,8 @@ export const STEAM_IPC = {
     // P2P (existing)
     SEND_P2P_PACKET: 'steam:sendP2PPacket',
     READ_P2P_PACKET: 'steam:readP2PPacket',
+    // Through Steam's relays, or unavailable (electron/steam-network-transport.js)
+    GET_NETWORK_TRANSPORT: 'steam:getNetworkTransport',
 
     // Stats
     GET_STAT: 'steam:getStat',
@@ -158,9 +159,11 @@ export const STEAM_LEADERBOARDS = {
     SINGLE_PLAYER_LINES: 'SinglePlayerLines_v1',
     // Campaign v5 ends every chapter on its rival duel, so slot ids name different
     // challenges than v4 did. Keep stars and times separate from the earlier campaigns;
-    // queued scores retain their original names.
+    // queued scores retain their original names. The level design retune (2026-11) changed goals, clocks and
+    // speeds, so orb times started fresh boards (v5), and pass 2 of the audit changed 16 more orbs (v6, D12);
+    // earned stars keep their board.
     ODYSSEY_TOTAL_STARS: 'OdysseyTotalStars_v3',
-    ODYSSEY_LEVEL_TIME_PREFIX: 'OdysseyLevelTime_v4_', // Append level id
+    ODYSSEY_LEVEL_TIME_PREFIX: 'OdysseyLevelTime_v6_', // Append level id
     INFINITY_HIGH_SCORE: 'InfinityHighScore_v1',
     INFINITY_SURVIVAL_TIME: 'InfinitySurvivalTime_v1',
     INFINITY_BEST_CASCADE: 'InfinityBestCascade_v1',
@@ -172,7 +175,7 @@ export const STEAM_LEADERBOARDS = {
 export const STEAM_STATS = [
     'total_games_played',
     'total_lines_cleared',
-    'total_tspins',
+    'total_twists',
     'total_perfect_clears',
     'best_cascade',
     'odyssey_stars',

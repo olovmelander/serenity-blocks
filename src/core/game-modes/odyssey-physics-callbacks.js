@@ -6,7 +6,7 @@ import {
     emitLineClear,
     emitPerfectClear,
     emitPieceLock,
-    emitTSpin,
+    emitTwist,
     emitHardDrop,
     emitLevelUp,
 } from '../../events/gameplay-events.js';
@@ -105,10 +105,10 @@ export function createOdysseyPhysicsCallbacks(mode, session) {
                 levelId,
             });
         },
-        onTSpin: (lineCount) => {
-            emitTSpin({ lineCount, source: 'odyssey', levelId });
-            mode.deps.soundManager?.sfxPlayer?.playTSpin?.();
-            mode._getBoardScene?.()?.sharedEffects?.playTSpinEffect?.(lineCount);
+        onTwist: (lineCount) => {
+            emitTwist({ lineCount, source: 'odyssey', levelId });
+            mode.deps.soundManager?.sfxPlayer?.playTwist?.();
+            mode._getBoardScene?.()?.sharedEffects?.playTwistEffect?.(lineCount);
         },
         onB2B: () => {
             emitB2B({ source: 'odyssey', levelId });
@@ -198,6 +198,8 @@ export function createOdysseyPhysicsCallbacks(mode, session) {
             const effects = mode._getBoardScene?.()?.sharedEffects;
             return session.duel ? effects?.playKnockout?.() : effects?.playGameOver?.();
         },
+        // The rising tide ends a solo run when its rows would top the well out (GameplayHybridEngine.riseTide).
+        onTideTopOut: () => mode._handleGameOver(session),
         onRoundWin: (options) => mode._getBoardScene?.()?.sharedEffects?.playRoundWin?.(options),
         onVictory: (options) => mode._getBoardScene?.()?.sharedEffects?.playVictory?.(options),
         spawnPiece: () => {

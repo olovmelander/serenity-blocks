@@ -8,10 +8,14 @@ Date: 2026-10-08. Status: implemented and verified on the feature branch; native
 > Storm, Void Ember, Vesper Chrysalis), which still play Blood Moon's file under a URL of
 > their own (2026-10-22). Prompts and status: `docs/SUNO_PLACEHOLDER_PROMPTS_2026-10.md`.
 >
-> **Update 2026-10-31:** **Abyme**, the Chapter 7 completion reward (orbs 49–56), adds a 64th
-> theme and song. Its song is a placeholder: Blood Moon's file under its own URL
-> (`blood-moon.mp3?song=abyme`), so no copy ships. The collection is 56 recordings and 8
-> placeholders.
+> **Update 2026-11-04:** Winter, Verdant Hills, Vesper Chrysalis and Chromatic Impasto have
+> recordings of their own. The collection is 60 recordings and 3 placeholders (Tornado, Voltage
+> Storm, Void Ember).
+>
+> **Abyme (built 2026-10-31, kept in test on `feature/abyme-theme`):** the Chapter 7 completion
+> reward (orbs 49–56) adds a 64th theme and song. Its song is a placeholder: Blood Moon's file
+> under its own URL (`blood-moon.mp3?song=abyme`), so no copy ships. With it the collection is 60
+> recordings and 4 placeholders.
 
 Every active theme has exactly one soundtrack assignment and its own song file. The active
 collection contains **64 themes and 64 songs**. Forest and **Echoes of the Soul** are available

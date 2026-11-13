@@ -23,7 +23,7 @@ import { updateStats } from '../../rendering/draw.js';
 import { updateNextQueue } from '../../ui/next-queue-ui.js';
 import { eventBus, EVENTS } from '../../events/event-bus.js';
 import {
-    emitLineClear, emitCombo, emitPieceLock, emitPerfectClear, emitTSpin, emitB2B,
+    emitLineClear, emitCombo, emitPieceLock, emitPerfectClear, emitTwist, emitB2B,
     emitHardDrop, emitLevelUp,
 } from '../../events/gameplay-events.js';
 import {
@@ -57,12 +57,12 @@ import { canWriteLegacySinglePlayerResults } from './single-player-result-compat
 import { saveRunScore } from '../progression/run-score.js';
 
 /**
- * SinglePlayerMode - Classic single-player Tetris experience
+ * SinglePlayerMode - one player, one well: every level a little faster
  *
  * Manages:
  * - Single GameState instance
  * - Single Phaser board scene
- * - Classic game loop
+ * - The game loop (fall, lock, clear, level)
  * - Score tracking and high scores
  * - Demo recording and playback
  */
@@ -300,11 +300,7 @@ export class SinglePlayerMode extends BaseGameMode {
 
             this.playbackControls.show();
 
-            // Show "Watching Replay" indicator
-            const demoIndicator = document.getElementById('demo-indicator');
-            if (demoIndicator) {
-                demoIndicator.classList.add('visible');
-            }
+            this._setDemoIndicator(true);
 
             // Start Phaser board scene
             this._startPhaserBoardScene();
@@ -630,6 +626,7 @@ export class SinglePlayerMode extends BaseGameMode {
             this.demoPlayer.onPlaybackEnd = null;
             this.demoPlayer.stopPlayback();
             this.playbackControls.hide();
+            this._setDemoIndicator(false);
         }
 
         let demo = null;
@@ -646,7 +643,7 @@ export class SinglePlayerMode extends BaseGameMode {
             this.isRecording = false;
             console.log('[SinglePlayer] Recording stopped. Demo captured:', !!demo, 'Inputs:', demo?.inputs?.length);
 
-            // Auto-save the demo to IndexedDB (like Quadra's automatic last.qrec).
+            // Auto-save the demo to IndexedDB: the last game is always kept.
             if (demo && demo.inputs?.length > 0) {
                 demoId = await this._autoSaveDemo(demo);
             }
@@ -822,12 +819,31 @@ export class SinglePlayerMode extends BaseGameMode {
         }, this.gameState);
     }
 
+    /** The "Watching Replay" badge, up for as long as a replay is. */
+    _setDemoIndicator(visible) {
+        document.getElementById('demo-indicator')?.classList.toggle('visible', visible);
+    }
+
+    /**
+     * A recording holds accepted commands only, so the hit-stop was over when this one's key
+     * landed. Its frame can still round to inside the replay's hit-stop, which counts in whole
+     * ticks: end it here, as it had ended, or the command is refused and the replay plays on as
+     * another game.
+     */
+    _endHitStopForReplayCommand() {
+        const { gameState } = this;
+        gameState.hitStopRemaining = 0;
+        gameState.hitStopTicks = 0;
+        gameState._hitStopTickSourceMs = 0;
+    }
+
     _applyCommand(command, options = {}) {
         const { type, value } = this._normalizeCommand(command);
         if (!type || !this.gameState) return false;
 
         const replayCommand = options.record === false || this.gameState.isReplay;
         if (this.isPlayingDemo && !replayCommand) return false;
+        if (replayCommand) this._endHitStopForReplayCommand();
         if (
             this.gameState.isPaused
             || this.gameState.isGameOver
@@ -1213,12 +1229,12 @@ export class SinglePlayerMode extends BaseGameMode {
                 // Emit event for theme reactions
                 emitLineClear({ lineCount, clearedRows, cascadeCount });
             },
-            onTSpin: (lineCount) => {
-                emitTSpin({ lineCount });
-                this.deps.soundManager.sfxPlayer.playTSpin?.();
+            onTwist: (lineCount) => {
+                emitTwist({ lineCount });
+                this.deps.soundManager.sfxPlayer.playTwist?.();
                 const boardScene = this._getBoardScene();
-                if (boardScene?.sharedEffects?.playTSpinEffect) {
-                    boardScene.sharedEffects.playTSpinEffect(lineCount);
+                if (boardScene?.sharedEffects?.playTwistEffect) {
+                    boardScene.sharedEffects.playTwistEffect(lineCount);
                 }
             },
             onB2B: () => {
@@ -1627,7 +1643,7 @@ export class SinglePlayerMode extends BaseGameMode {
         if (!phaserGame?.scene) return;
 
         const boardScene = phaserGame.scene.getScene('BoardScene');
-        // The well's look: a coloured ghost (well-board-style.js).
+        // A board in a well (board-look.js draws its landing shadow and garbage).
         boardScene?.setWellStyle?.(true);
         if (boardScene) {
             if (boardScene.scene.isActive()) {
@@ -1682,7 +1698,7 @@ export class SinglePlayerMode extends BaseGameMode {
     }
 
     /**
-     * Auto-save demo to IndexedDB (like Quadra's automatic last.qrec saving)
+     * Auto-save demo to IndexedDB (the last game is auto-saved)
      * @private
      * @param {Object} demo - Demo object to save
      * @returns {Promise<number|null>} The saved demo ID, or null if save failed

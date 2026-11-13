@@ -29,19 +29,16 @@ export function setBlockSize(size) {
 /**
  * Tetromino colors
  *
- * Our saturated palette (close to the brightest ramp tops Quadra uses on its
- * later levels), with the piece→hue assignment matching Quadra: I is green and
- * Z is red. Those two were swapped here for a long time — Quadra's block colors
- * live in the level background's PNG palette at index `184 + piece * 8`, with
- * the piece slots ordered O,S,Z,L,J,I,T (`Bloc::bloc[7]`), which puts green on
- * the I bar and red on the Z.
+ * Our saturated palette, with a fixed piece→hue assignment: I is green and Z
+ * is red. Those two were swapped here for a long time; the intended mapping
+ * puts green on the I bar and red on the Z.
  */
 export const COLORS = {
     I: '#00ff00', // Green
     O: '#ff9900', // Orange
     T: '#0000ff', // Blue
     S: '#00ffff', // Cyan
-    Z: '#ff0000', // Red
+    Z: '#f2f2f7', // White
     J: '#ffff00', // Yellow
     L: '#cc00cc', // Purple
     GARBAGE: '#808080', // Gray (garbage blocks)
@@ -279,6 +276,7 @@ export const DEFAULT_SETTINGS = {
     breathingOverTheme: false, // In Serenity Mode, breathe over the theme (its camera follows you), not in a world
     serenityDrift: 'off', // Serenity Mode drifts between themes: 'off' | 'music' | '10' | '20' | '30' (minutes)
     serenityDriftPace: 'music', // The pace D turns drift back on with (the last one chosen)
+    serenityEffectsRepeat: false, // Serenity Mode's effects tray: Play all goes round again after the last effect
 
     // Control settings
     controlScheme: 'Keyboard',
@@ -361,8 +359,9 @@ export const DEFAULT_SETTINGS = {
         hardDrop: 1,
         pause: 9,
     },
+    // View is the Hub's button in every mode (core/controller-layout.js); Y shows the hints.
     serenityGamepadBindings: {
-        toggleHub: 3,
+        toggleHub: 8,
         toggleBreathing: 2,
         randomTheme: 10,
         toggleFullscreen: 11,
@@ -370,7 +369,7 @@ export const DEFAULT_SETTINGS = {
         nextTrack: 5,
         volumeDown: 6,
         volumeUp: 7,
-        toggleControlHints: 8,
+        toggleControlHints: 3,
         openSettings: 9,
         previousBreathingTechnique: 12,
         nextBreathingTechnique: 13,

@@ -14,9 +14,12 @@ import * as pathfinder from '../../src/core/ai/reachability-pathfinder.js';
 import { SHAPES } from '../../src/core/constants.js';
 import { findConnectedComponents } from '../../src/core/cascade-helpers.js';
 import { createVirtualClock } from '../../scripts/odyssey-benchmark/virtual-clock.mjs';
+import { shippedMasteryOrb } from '../helpers/odyssey-shipped-mastery-orbs.js';
 
+// The search tool is exercised on the shipped 2026-10 mastery tiers (joint Quads and chains), which the
+// level design retune (2026-11) removed from the live campaign.
 function rulesFor(levelId) {
-    const level = levels.getLevelById(levelId);
+    const level = shippedMasteryOrb(levelId);
     return { victory: level.victory, stars: level.stars, victoryLapPolicy: level.victoryLapPolicy || 'none' };
 }
 
@@ -25,7 +28,7 @@ function metrics(values = {}) {
 }
 
 function initialObservation(levelId = 49) {
-    const level = levels.getLevelById(levelId);
+    const level = shippedMasteryOrb(levelId);
     const engine = new GameplayHybridEngine();
     engine.configure(level);
     const state = engine.createGameState({ rngSeed: 9101 });
@@ -38,13 +41,13 @@ describe('bounded Odyssey mastery search', () => {
     it('requires actual joint tier-three metrics but keeps independent optional bonuses separate', () => {
         const rules = rulesFor(55);
         const progress = metrics({
-            score: 400000, cascades: 28, maxCascadeDepth: 6, maxCombo: 6, tetrises: 0,
+            score: 400000, cascades: 28, maxCascadeDepth: 6, maxCombo: 6, quads: 0,
         });
         const quality = evaluateMasteryMetrics(rules, progress);
         expect(quality.masteryUntimedConditionsMet).toBe(true);
         expect(quality.tierThreeUntimedConditionsMet).toBe(true);
         expect(quality.allBonusesUntimedConditionsMet).toBe(false);
-        expect(quality.bonuses.find((bonus) => bonus.type === 'tetris-count').untimedConditionMet).toBe(false);
+        expect(quality.bonuses.find((bonus) => bonus.type === 'quad-count').untimedConditionMet).toBe(false);
         expect(quality.timedStars).toBeNull();
         // Showcase completion may follow a top-out; these authored tiers do not require survival.
         expect(evaluateMasteryMetrics(rules, progress, { isGameOver: true }).masteryUntimedConditionsMet).toBe(true);
@@ -151,7 +154,7 @@ describe('bounded Odyssey mastery search', () => {
         expect(acquired.bonuses[0].timeUnvalidated).toBe(true);
     });
 
-    it('keeps an observed grounded T-spin on an empty path and models the current piece age', () => {
+    it('keeps an observed grounded twist on an empty path and models the current piece age', () => {
         const { level, engine, state } = initialObservation();
         const piece = state.currentPiece;
         Object.assign(piece, {
@@ -172,12 +175,12 @@ describe('bounded Odyssey mastery search', () => {
             const observation = createMasteryObservation(state, engine.getMetrics(), level, { actionIntervalMs: 100 });
             const plan = planMasteryObservation(observation, { maxNodes: 1, maxNodesPerPlan: 1 });
             expect(plan.actions).toEqual([{ type: 'hardDrop' }]);
-            expect(plan.prediction.tSpin).toBe(true);
+            expect(plan.prediction.twist).toBe(true);
             expect(plan.prediction.b2bActiveAfter).toBe(true);
             expect(plan.prediction.lockBonus).toBe(38);
             observation.timing.lastMoveWasRotation = false;
             const unrotated = planMasteryObservation(observation, { maxNodes: 1, maxNodesPerPlan: 1 });
-            expect(unrotated.prediction.tSpin).toBe(false);
+            expect(unrotated.prediction.twist).toBe(false);
         } finally { placements.mockRestore(); state.reset(); engine.reset(); }
     });
 
@@ -185,6 +188,7 @@ describe('bounded Odyssey mastery search', () => {
         const progress = [];
         const candidate = await searchMastery({
             levelId: 49,
+            levelConfig: shippedMasteryOrb(49),
             seed: 9101,
             maxPieces: 3,
             maxNodes: 17,

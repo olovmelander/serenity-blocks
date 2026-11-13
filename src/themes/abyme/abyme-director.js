@@ -7,7 +7,7 @@
  *   level          the world's mood moves one step (world.setLevel)
  *   line clear     the rows sink out of the board (world.clear); four lines plunge the camera
  *                  one whole scale deeper (world.plunge)
- *   T-spin, B2B    fold into the clear they crown
+ *   twist, B2B     fold into the clear they crown
  *   perfect clear  a later frame on its own: every scale floods with light (world.perfect)
  *   true combo     the seams burn hotter as the chain climbs (world.combo; 0 = it broke)
  *   meditation     a tap is a breath of light from where it landed (world.pulse)
@@ -72,7 +72,7 @@ function fromScrollingBoard(payload) {
 /**
  * @typedef {{ kind: string, slot: number, cells: Array<[number, number]>|null, code: number,
  *   drop: number, quiet: boolean, level: number, silent: boolean, rows: number[], lines: number,
- *   cascade: number, tspin: boolean, b2b: boolean, synthetic: boolean, x: number, y: number,
+ *   cascade: number, twist: boolean, b2b: boolean, synthetic: boolean, x: number, y: number,
  *   strength: number }} StagedEvent
  */
 
@@ -90,7 +90,7 @@ function idleEvent() {
         rows: [],
         lines: 0,
         cascade: 1,
-        tspin: false,
+        twist: false,
         b2b: false,
         synthetic: false,
         x: 0,
@@ -149,7 +149,7 @@ export class AbymeDirector {
         return entry;
     }
 
-    /** The last clear staged this frame for a board, which a T-spin or a back-to-back crowns. */
+    /** The last clear staged this frame for a board, which a twist or a back-to-back crowns. */
     lastClear(slot) {
         for (let i = this.count - 1; i >= 0; i -= 1) {
             const entry = this.queue[i];
@@ -259,9 +259,9 @@ export class AbymeDirector {
     }
 
     /** Fires after the wave's LINE_CLEAR, in the same tick: it crowns that clear. */
-    onTSpin(payload) {
+    onTwist(payload) {
         const clear = this.lastClear(slotOf(payload));
-        if (clear) clear.tspin = true;
+        if (clear) clear.twist = true;
     }
 
     /** A second difficult clear in a row; `active: false` is not one. */
@@ -322,7 +322,7 @@ export class AbymeDirector {
             break;
         case 'clear':
             world.clear(entry.rows, {
-                lines: entry.lines, tspin: entry.tspin, b2b: entry.b2b, cascade: entry.cascade,
+                lines: entry.lines, twist: entry.twist, b2b: entry.b2b, cascade: entry.cascade,
             });
             if (entry.lines >= 4) world.plunge(1);
             break;

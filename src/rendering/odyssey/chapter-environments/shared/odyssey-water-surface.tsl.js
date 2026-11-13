@@ -44,8 +44,8 @@ import {
 import { snoise3 } from './odyssey-tsl-noise.js';
 import { ODYSSEY_SUN } from './chapter-profile.js';
 
-// The ONE sun the whole underwater→surface stretch shares — byte-identical to surface-world's
-// SURFACE_SUN_DIR so the god-rays the diver rises toward and the sea/lake glitter agree.
+// The ONE sun the whole underwater→surface stretch shares, so the god-rays the diver rises
+// toward and the sea/lake glitter agree.
 export const ODYSSEY_WATER_SUN_DIR = new THREE.Vector3(...ODYSSEY_SUN).normalize();
 
 // The ONE water palette — byte-identical to Ch2's uDeepColor/uSurfaceColor + caustic crest and to
@@ -171,7 +171,7 @@ export function buildOdysseyWaterSurface(uTime, {
     const depthFactor = smoothstep(20.0, 240.0, camDist);
     const winterT = smoothstep(0.7, 0.95, uSeason);
     // PAINTERLY-ASCENT REPALETTE (2026-08, Wave A): clean bright TURQUOISE→blue lake body (was dark
-    // teal) so the surface reads as the clear Ghibli/Genshin lake of the reference. Only the ABOVE
+    // teal) so the surface reads as the clear painted lake of the reference. Only the ABOVE
     // branch changes — the BELOW underwater ceiling (Ch2 breach) is untouched; surfacing into the
     // now-blue Ch3 sky is consistent for the breach too. Overshoot for the in-game ACES/exposure wash.
     const bodyCol = mix(vec3(0.08, 0.56, 0.62), vec3(0.05, 0.30, 0.60), depthFactor); // richer turquoise near → deep blue far

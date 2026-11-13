@@ -3,7 +3,7 @@ import {
     createMasteryGeometryObjective, drainedTerminalInventoryBound, masteryGeometryUtility,
     measureQuadWell, orb49InventoryRoutes,
 } from '../../scripts/odyssey-benchmark/mastery-geometry.mjs';
-import { getLevelById } from '../../src/core/odyssey/data/levels.js';
+import { shippedMasteryOrb } from '../helpers/odyssey-shipped-mastery-orbs.js';
 
 function boardWithWell(rows = 4, well = 9) {
     return Array.from({ length: 24 }, (_, y) => Array.from({ length: 10 }, (unused, x) => (
@@ -18,7 +18,7 @@ function node(overrides = {}) {
             level: 7, linesUntilNextLevel: 15, disableLevelProgression: false, isInfinityMode: false,
         },
         metrics: {
-            score: 0, lines: 0, tetrises: 0, maxCombo: 0, maxCascadeDepth: 0, cascades: 0,
+            score: 0, lines: 0, quads: 0, maxCombo: 0, maxCascadeDepth: 0, cascades: 0,
         },
         pathCost: 0,
         ...overrides,
@@ -26,7 +26,8 @@ function node(overrides = {}) {
 }
 
 function observation(levelId, metrics = {}) {
-    const level = getLevelById(levelId);
+    // The geometry tool targets the shipped 2026-10 mastery tiers, kept as a frozen fixture.
+    const level = shippedMasteryOrb(levelId);
     const state = node();
     state.metrics = { ...state.metrics, ...metrics };
     state.rules = { levelId, stars: level.stars, victory: level.victory };
@@ -92,7 +93,7 @@ describe('structural mastery setup guidance', () => {
         });
         const quad = node({
             metrics: {
-                ...node().metrics, tetrises: 1, lines: 4, score: 3400,
+                ...node().metrics, quads: 1, lines: 4, score: 3400,
             },
         });
         const single = node({
@@ -101,7 +102,7 @@ describe('structural mastery setup guidance', () => {
             },
         });
         expect(masteryGeometryUtility(quad, objective)).toBeGreaterThan(masteryGeometryUtility(single, objective));
-        expect(createMasteryGeometryObjective(observation(49, { tetrises: 8 })))
+        expect(createMasteryGeometryObjective(observation(49, { quads: 8 })))
             .toMatchObject({ phase: 'chain-storage', minimumStoredCells: 110, chainDepth: 5 });
     });
 

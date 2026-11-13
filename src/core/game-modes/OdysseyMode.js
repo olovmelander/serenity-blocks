@@ -32,6 +32,7 @@ import { getLevelRegistry } from '../odyssey/LevelRegistry.js';
 import { GameplayHybridEngine } from '../odyssey/GameplayHybridEngine.js';
 import { OdysseyBotMatch } from '../odyssey/OdysseyBotMatch.js';
 import { ODYSSEY_VISIBLE_ROWS } from '../odyssey/odyssey-board-shape.js';
+import { isOdysseyTimeBoardRun } from '../odyssey/odyssey-time-board.js';
 import { startOdysseyGameplayLoop } from './odyssey-gameplay-loop.js';
 import {
     createOdysseyLevelSession,
@@ -74,7 +75,9 @@ import {
     cancelOdysseyEntryPresence, createOdysseyEntryPresence, runOdysseyEntryReadyCue, restartOdysseyLevelInPlace,
     returnToOdysseyWorld, isOdysseyScenicJourney, isOdysseyWorldInterlude, noticeOdysseyEntryAbort,
 } from '../../ui/odyssey/odyssey-journey-flow.js';
-import { completeOdysseyLevel, deferFinishPastCascade, settleOdysseyLevelEnd } from './odyssey-completion.js';
+import {
+    completeOdysseyLevel, deferFinishPastCascade, drainAndBankOdysseyLap, settleOdysseyLevelEnd,
+} from './odyssey-completion.js';
 import {
     applyOdysseyBoardAudioPolicy, captureOdysseyBoardTrack, releaseOdysseyLevelMusic, releaseOdysseyBoardMusic,
 } from './odyssey-audio-policy.js';
@@ -102,6 +105,7 @@ import {
 } from '../odyssey/odyssey-charm-use.js';
 import { createOdysseyMinimap } from '../../ui/odyssey/odyssey-minimap-controls.js';
 import { mountOdysseyBoardLayout } from '../../ui/odyssey/odyssey-board-layout.js';
+import * as odysseyOpening from '../../ui/odyssey/odyssey-opening-sweep.js';
 import {
     configureOdysseyBoardPresentation, prepareOdysseyOpponentPresentation, resetOdysseyRoundPresentation,
 } from '../../rendering/phaser/odyssey-board-presentation.js';
@@ -286,7 +290,7 @@ export class OdysseyMode extends BaseGameMode {
             cascades: 0,
             maxCascadeDepth: 0,
             combos: 0,
-            tetrises: 0,
+            quads: 0,
             singles: 0,
             maxCombo: 0,
         };
@@ -378,14 +382,11 @@ export class OdysseyMode extends BaseGameMode {
             // cold WebGPU board build steals the main thread (else the build runs in the
             // same task and the overlay never paints — user sees a frozen menu).
             await waitForCinematicLoadingOverlayPresented();
-            // The map opens on the next orb to play, built around it (see _resolveRevealLevelId).
+            // The map opens on the next orb to play, or sweeps there from orb 1 (odyssey-opening-sweep.js).
             // Selected from the start: an orb left selected on an earlier visit no longer gets its
             // panel (and its theme prefetched) on the way.
             const revealLevelId = this._resolveRevealLevelId();
-            if (Number.isFinite(revealLevelId)) this.selectedLevelId = revealLevelId;
-            this.boardViewReadyPromise = this._showBoardView(Number.isFinite(revealLevelId)
-                ? { focusLevelId: revealLevelId, seatOnFocus: true }
-                : {});
+            this.boardViewReadyPromise = this._showBoardView(odysseyOpening.prepareOdysseyOpening(this, revealLevelId));
             await this.boardViewReadyPromise;
         } catch (error) {
             console.error('[Odyssey] Failed to prepare board view:', error);
@@ -413,6 +414,7 @@ export class OdysseyMode extends BaseGameMode {
         // Arrows, the D-pad and A travel and play on the map; the charm chip and Y open the charm guide.
         this._disposeMapInput?.();
         this._disposeMapInput = installOdysseyMapInputWithCharmGuide(this);
+        odysseyOpening.startOdysseyOpeningSweep(this);
 
         // Console debug handles — DEV/capture-tooling only. testOdysseyLevel unlocks levels
         // into the real save, so exposing it in the shipped game makes the Steam leaderboard
@@ -621,8 +623,7 @@ export class OdysseyMode extends BaseGameMode {
         this.levelCompleting = false;
         await super.onStop();
 
-        console.log('[Odyssey] Stopping...');
-        await this._drainLevelSession(session);
+        await drainAndBankOdysseyLap(this, session);
 
         if (!isOdysseyScenicJourney(this)) this._restoreTransitionMusicDuck(180);
         this.isEnteringLevel = false;
@@ -684,8 +685,6 @@ export class OdysseyMode extends BaseGameMode {
         disposeOdysseyTowerLook(this);
         await releaseOdysseyThemeAccess(this);
         await super.onDeactivate();
-
-        console.log('[Odyssey] Deactivating...');
 
         // Fixed/unknown clocks are presentation-only until §5.8 versions the
         // campaign save and Steam result sinks.
@@ -3078,6 +3077,7 @@ export class OdysseyMode extends BaseGameMode {
             focusChapter: this._chapterOfLevel(revealLevelId) ?? (this.odysseyState?.currentChapter || 1),
             // The orb the camera opens framed on (null: the old opening at orb 1).
             revealLevelId: Number.isFinite(revealLevelId) ? revealLevelId : null,
+            ...odysseyOpening.odysseyOpeningBoardOptions(this),
         });
         this.boardController = controller;
 
@@ -3688,9 +3688,8 @@ export class OdysseyMode extends BaseGameMode {
             version: '1.0.0',
         };
 
-        // A run that used a charm does not race plain runs on the orb's time board (audit
-        // 2026-10-18); its stars count in full. `results.charms` is the list of charms used.
-        const timeBoardEligible = !(results.charms?.length > 0);
+        // Charmed runs and survival orbs stay off the fastest-first time board (odyssey-time-board.js).
+        const timeBoardEligible = isOdysseyTimeBoardRun(session.levelConfig, results);
         await Promise.all([
             steamService.uploadScore(
                 STEAM_LEADERBOARDS.ODYSSEY_TOTAL_STARS,
@@ -3980,17 +3979,9 @@ export class OdysseyMode extends BaseGameMode {
 
         // Update HUD metrics
         this.odysseyHUD.updateMetrics({
-            lines: metrics.lines,
+            ...metrics,
             score: this._activeLevelSession?.duel?.score ?? (this.gameState?.score || 0),
-            cascades: metrics.cascades,
-            maxCascadeDepth: metrics.maxCascadeDepth,
-            tetrises: metrics.tetrises,
-            singles: metrics.singles,
             combo: metrics.maxCombo,
-            height: metrics.height,
-            piecesPlaced: metrics.piecesPlaced,
-            frags: metrics.frags,
-            deaths: metrics.deaths,
             bonusResults: this.hybridEngine.evaluateBonuses(),
         });
 

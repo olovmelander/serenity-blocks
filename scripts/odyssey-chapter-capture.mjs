@@ -19,6 +19,7 @@ import electron from 'electron';
 import { spawn } from 'child_process';
 import { mkdir, rm, writeFile } from 'fs/promises';
 import path from 'path';
+import { spawnOwnedProcess, stopChildProcess } from './lib/stop-child-process.mjs';
 
 const ROOT = process.cwd();
 const { app, BrowserWindow } = electron;
@@ -101,7 +102,7 @@ const delay = (ms) => new Promise((resolve) => {
 function parseArgs(argv) {
     const result = {};
     // Repeated options ACCUMULATE into an array instead of last-one-wins. This bug produced a
-    // silently wrong measurement: `--url-flag odysseyOneWorld=1 --url-flag odysseyWorldNoClouds=1`
+    // silently wrong measurement: `--url-flag odysseyHideLevelNodes=1 --url-flag odysseyWorldNoClouds=1`
     // dropped the first flag, the capture booted the LEGACY path, and its success was read as a
     // clean bisect of the One World boot stall — the manifest's urlFlags list was the only tell.
     const store = (key, value) => {
@@ -166,7 +167,7 @@ function makeUrl() {
         captureBust: String(Date.now()),
     });
     if (FORCE_WEBGL) params.set('forceWebGL', '1');
-    // Pass arbitrary extra flags through: --url-flag odysseyOneWorld=1
+    // Pass arbitrary extra flags through: --url-flag odysseyWorldNoClouds=1
     []
         .concat(args['url-flag'] || args.urlFlag || [])
         .forEach((entry) => {
@@ -204,7 +205,7 @@ function startDevServer() {
             '--strictPort',
         ]
         : ['run', 'dev', '--', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'];
-    const proc = spawn(
+    const proc = spawnOwnedProcess(
         command,
         commandArgs,
         {
@@ -230,7 +231,7 @@ function startDevServer() {
  * before the orphans were swept by hand. `taskkill /T` walks the tree.
  */
 function killProcessTree(proc) {
-    if (!proc || proc.killed || !proc.pid) return;
+    if (!proc?.pid || proc.exitCode !== null || proc.signalCode !== null) return;
     if (process.platform === 'win32') {
         try {
             spawn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore' });
@@ -246,10 +247,11 @@ async function stopDevServer() {
     if (!devServerProcess) return;
     const proc = devServerProcess;
     devServerProcess = null;
-    if (!proc.killed) {
+    if (process.platform !== 'win32') {
+        await stopChildProcess(proc);
+    } else if (proc.exitCode === null && proc.signalCode === null) {
         killProcessTree(proc);
         await delay(800);
-        if (!proc.killed && process.platform !== 'win32') proc.kill('SIGKILL');
     }
 }
 

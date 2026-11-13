@@ -8,7 +8,8 @@ import { CHAPTER_CONFIGS } from '../../core/odyssey/data/chapters.js';
 import { OdysseyOpponentBoard } from '../../rendering/phaser/odyssey-opponent-board.js';
 import { updateNextQueue } from '../next-queue-ui.js';
 import {
-    formatOdysseyBonusObjective, formatOdysseyChainGoal, formatOdysseyStarCondition, getOdysseyLevelGuide,
+    formatOdysseyBonusObjective, formatOdysseyChainGoal, formatOdysseyMapObjective, formatOdysseyStarCondition,
+    getOdysseyLevelGuide,
 } from './objective-copy.js';
 import { getOdysseyLevelBriefing } from './odyssey-level-briefing.js';
 import {
@@ -18,12 +19,20 @@ import { ODYSSEY_CHARMS, ODYSSEY_STILL_AIR_MS } from '../../core/odyssey/odyssey
 import { ODYSSEY_CHARM_REFUSALS } from '../../core/odyssey/odyssey-charm-use.js';
 import { OdysseyCharmIconTray } from './odyssey-charm-icon-stage.js';
 import { OdysseyHudFit } from './odyssey-hud-fit.js';
+import { getInputMode } from '../keystone/input-mode.js';
 
 /** How long a refused press shows its reason under the tray, and the clock its bought seconds. */
 const CHARM_FLASH_MS = 1400;
 const CLOCK_FLASH_MS = 1200;
-/** The tray's caption when no charm has anything to say. */
+/** The tray's caption when no charm has anything to say (the tiles wear a pad's buttons). */
 const CHARM_CAPTION_HINT = 'Press 1–4 to use';
+const CHARM_CAPTION_PAD_HINT = 'Press a charm\'s button to use';
+const charmCaptionHint = () => (getInputMode() === 'gamepad' ? CHARM_CAPTION_PAD_HINT : CHARM_CAPTION_HINT);
+
+/** Esc on a keyboard, Menu (☰) on a controller: the glyphs follow the input (keystone.css). */
+const PAUSE_KEYS = '<kbd class="sb-kbd" data-key>Esc</kbd><kbd class="sb-kbd" data-pad>&#9776;</kbd>';
+const PAUSE_HINT = `${PAUSE_KEYS} Pause`;
+const RESUME_HINT = `Paused · ${PAUSE_KEYS} Resume`;
 
 const setText = (element, value) => {
     const text = String(value);
@@ -80,6 +89,7 @@ export class OdysseyHUD {
         this.objectiveDisplay = null;
         this.progressValue = null;
         this.progressBar = null;
+        this.tideDisplay = null;
         this.timeDisplay = null;
         this.starsDisplay = null;
         this.bonusesDisplay = null;
@@ -118,7 +128,7 @@ export class OdysseyHUD {
             score: 0,
             cascades: 0,
             maxCascadeDepth: 0,
-            tetrises: 0,
+            quads: 0,
             singles: 0,
             combo: 0,
             bonuses: 0,
@@ -189,7 +199,8 @@ export class OdysseyHUD {
 
         this.objectiveDisplay = document.createElement('div');
         this.objectiveDisplay.className = 'objective-text';
-        this.objectiveDisplay.textContent = 'Clear 40 lines';
+        // Until the orb's own goal is written (_updateObjectiveDisplay): its fallback words, no figure.
+        this.objectiveDisplay.textContent = 'Clear the orb';
         section.appendChild(this.objectiveDisplay);
 
         this.levelRules = document.createElement('ul');
@@ -200,7 +211,7 @@ export class OdysseyHUD {
 
         this.progressValue = document.createElement('div');
         this.progressValue.className = 'progress-value';
-        this.progressValue.textContent = '0 / 40';
+        this.progressValue.textContent = '–';
         section.appendChild(this.progressValue);
 
         // The bar sits under its number, inside the goal.
@@ -214,6 +225,12 @@ export class OdysseyHUD {
         this.progressTrack = barContainer;
         barContainer.appendChild(this.progressBar);
         section.appendChild(barContainer);
+
+        // The rising tide's next row, on orbs that have one.
+        this.tideDisplay = document.createElement('div');
+        this.tideDisplay.className = 'hud-tide';
+        this.tideDisplay.hidden = true;
+        section.appendChild(this.tideDisplay);
 
         this.container.appendChild(section);
     }
@@ -356,8 +373,13 @@ export class OdysseyHUD {
         this.charmsCaption = document.createElement('p');
         this.charmsCaption.className = 'charms-caption';
         this.charmsCaption.innerHTML = '<span class="charms-caption__name"></span>'
-            + `<span class="charms-caption__text">${CHARM_CAPTION_HINT}</span>`;
+            + `<span class="charms-caption__text">${charmCaptionHint()}</span>`;
         section.appendChild(this.charmsCaption);
+        // A controller picked up (or put down) mid-orb: the how-to line follows it.
+        if (!this.onInputMode && typeof window !== 'undefined' && window.addEventListener) {
+            this.onInputMode = () => this._renderCharmCaption();
+            window.addEventListener('sb:inputmode', this.onInputMode);
+        }
 
         // State changes are spoken once (used, armed, ended); the countdown is not.
         this.charmsLive = document.createElement('p');
@@ -459,7 +481,7 @@ export class OdysseyHUD {
             else if (this.charmView?.paused) said = { text: sentence(ODYSSEY_CHARM_REFUSALS.paused), tone: 'paused' };
         }
         const {
-            id = '', name = '', text = CHARM_CAPTION_HINT, tone = '',
+            id = '', name = '', text = charmCaptionHint(), tone = '',
         } = said || {};
         if (caption.dataset) {
             caption.dataset.charm = id;
@@ -546,7 +568,7 @@ export class OdysseyHUD {
     _createPauseHint() {
         this.pauseHint = document.createElement('p');
         this.pauseHint.className = 'odyssey-pause-hint';
-        this.pauseHint.innerHTML = '<kbd class="sb-kbd" data-key>Esc</kbd> Pause';
+        this.pauseHint.innerHTML = PAUSE_HINT;
         this.container.appendChild(this.pauseHint);
     }
 
@@ -708,9 +730,7 @@ export class OdysseyHUD {
         this.container.classList.toggle('is-paused', this.isPaused);
         this.duelPanel?.classList.toggle('is-paused', this.isPaused);
         this.opponentBoard?.setPaused(this.isPaused);
-        this.pauseHint.innerHTML = this.isPaused
-            ? 'Paused · <kbd class="sb-kbd" data-key>Esc</kbd> Resume'
-            : '<kbd class="sb-kbd" data-key>Esc</kbd> Pause';
+        this.pauseHint.innerHTML = this.isPaused ? RESUME_HINT : PAUSE_HINT;
     }
 
     /**
@@ -803,8 +823,9 @@ export class OdysseyHUD {
         case 'combo':
             objectiveText = formatOdysseyChainGoal(target);
             break;
-        case 'tetrises':
-            objectiveText = `Clear ${target} quads`;
+        case 'quads':
+        case 'rubble':
+            objectiveText = formatOdysseyMapObjective({ type, target });
             break;
         case 'time':
             objectiveText = `Survive ${target} seconds`;
@@ -873,7 +894,19 @@ export class OdysseyHUD {
             this.metrics.bonuses = this.completedBonuses.size;
         }
         this._updateProgress();
+        this._updateTide();
         this._checkStars();
+    }
+
+    /** The next tide row and the rows risen so far; it keeps counting through a survival lap. */
+    _updateTide() {
+        if (!this.tideDisplay) return;
+        const next = this.metrics.tideNextSeconds;
+        const hasTide = Number.isFinite(next);
+        this.tideDisplay.hidden = !hasTide;
+        if (!hasTide) return;
+        setText(this.tideDisplay, `Rubble rises in ${Math.ceil(next)} s · ${this.metrics.tideRows || 0} risen`);
+        this.tideDisplay.classList.toggle('is-warning', next <= 1.5);
     }
 
     _updateProgress() {
@@ -895,8 +928,11 @@ export class OdysseyHUD {
         case 'combo':
             current = this.metrics.combo || 0;
             break;
-        case 'tetrises':
-            current = this.metrics.tetrises || 0;
+        case 'quads':
+            current = this.metrics.quads || 0;
+            break;
+        case 'rubble':
+            current = this.metrics.rubbleCleared || 0;
             break;
         case 'time':
             current = Math.floor(this.elapsedTime / 1000);
@@ -951,14 +987,20 @@ export class OdysseyHUD {
             case 'maxCascadeDepth':
                 if (this.metrics.maxCascadeDepth < value) return false;
                 break;
-            case 'tetrises':
-                if (this.metrics.tetrises < value) return false;
+            case 'quads':
+                if (this.metrics.quads < value) return false;
                 break;
             case 'combo':
                 if (this.metrics.combo < value) return false;
                 break;
             case 'time':
                 if (this.elapsedTime / 1000 > value) return false;
+                break;
+            case 'survived':
+                if (this.elapsedTime / 1000 < value) return false;
+                break;
+            case 'rubbleCleared':
+                if ((this.metrics.rubbleCleared || 0) < value) return false;
                 break;
             case 'bonuses':
                 if (this.metrics.bonuses < value) return false;
@@ -1096,7 +1138,7 @@ export class OdysseyHUD {
             score: 0,
             cascades: 0,
             maxCascadeDepth: 0,
-            tetrises: 0,
+            quads: 0,
             singles: 0,
             combo: 0,
             bonuses: 0,
@@ -1174,6 +1216,8 @@ export class OdysseyHUD {
      * Destroy HUD and clean up.
      */
     destroy() {
+        if (this.onInputMode) window.removeEventListener?.('sb:inputmode', this.onInputMode);
+        this.onInputMode = null;
         this.charmFlashTimers?.forEach((timer) => clearTimeout(timer));
         this.charmFlashTimers?.clear();
         if (this.clockFlashTimer) clearTimeout(this.clockFlashTimer);

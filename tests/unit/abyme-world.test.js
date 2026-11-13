@@ -169,10 +169,10 @@ describe('the dive', () => {
         const { world } = makeWorld();
         world.combo(10);
         run(world, 0, 6);
-        expect(world.uniforms.twist.value).toBeGreaterThan(0.3);
+        expect(world.uniforms.whirl.value).toBeGreaterThan(0.3);
         world.combo(0);
         run(world, 6 + STEP, 16);
-        expect(world.uniforms.twist.value).toBeLessThan(0.01);
+        expect(world.uniforms.whirl.value).toBeLessThan(0.01);
         world.dispose();
     });
 
@@ -182,7 +182,7 @@ describe('the dive', () => {
         world.combo(10);
         world.plunge(1);
         run(world, 0, 1.5);
-        expect(world.uniforms.twist.value).toBe(0);
+        expect(world.uniforms.whirl.value).toBe(0);
         expect(world.getPostState().rush).toBe(0);
         world.dispose();
     });
@@ -297,9 +297,9 @@ describe('fast play', () => {
                 }
             }
             world.update(t, STEP);
-            world.echo.slots.forEach((slot) => {
+            for (const slot of world.echo.slots) {
                 if (slot.active) lag = Math.max(lag, slot.clock - slot.active.time);
-            });
+            }
         }
         return { landed, lag };
     }

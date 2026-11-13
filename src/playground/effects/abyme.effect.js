@@ -25,7 +25,7 @@ const STEP = 1 / 60;
  *   exposure=1  bloom=0.6     set the post outright
  *   reduce=1                  reduced motion
  *   board=1                   a stand-in board card (composition, calm boxes)
- *   twist=0.4  combo=8        hold the spiral outright, or wind it as a chain would
+ *   whirl=0.4  combo=8        hold the spiral outright, or wind it as a chain would
  *   stress=0.2                play live as a very fast player: a hard drop every 0.2 s, clears, combos, quads
  *   icon=1                    the theme icon's framing (with quality=Ultra; crop the middle square)
  *   sun=0.6,0.3               the light's bearing from +y and elevation (radians)
@@ -56,7 +56,7 @@ export function create({
         // The theme icon: looking down into the keystone in the moonstone light, the spiral
         // wound, so the nested boards whirl into the pit at the centre.
         world.pose = { eye: [6.5, -3.5, 9.5], look: [3.44, 2.19, 1.51], fov: 44 };
-        world.twistOverride = 0.38;
+        world.whirlOverride = 0.38;
         world.setLevel(1, { silent: true });
     } else if (eye || look || params.has('fov')) {
         world.pose = {
@@ -65,7 +65,7 @@ export function create({
     }
     if (params.has('level')) world.setLevel(number('level', 1), { silent: true });
     if (params.has('debug')) world.uniforms.debug.value = number('debug', 0);
-    if (params.has('twist')) world.twistOverride = number('twist', 0);
+    if (params.has('whirl')) world.whirlOverride = number('whirl', 0);
     if (params.has('combo')) world.combo(number('combo', 0));
     let phaseHold = params.get('icon') === '1' ? 0.3 : null;
     if (params.has('phase')) phaseHold = number('phase', 0);

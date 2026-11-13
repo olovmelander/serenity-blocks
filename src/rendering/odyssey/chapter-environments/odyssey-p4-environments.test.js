@@ -4,8 +4,7 @@ import {
     it,
     vi,
 } from 'vitest';
-import { createSkyDriftEnvironment } from './sky-drift.js';
-import { createCosmicExpanseEnvironment } from './cosmic-expanse.js';
+import { createCosmicExpanseEnvironment, CH6_AMBIENT_ALL } from './cosmic-expanse.js';
 import {
     createBlackHoleTranscendenceEnvironment,
     BLACK_HOLE_TRANSCENDENCE_CONFIG,
@@ -32,18 +31,8 @@ function stubCanvasDocument() {
 }
 
 describe('Odyssey P4 chapter environment anchors', () => {
-    it('adds cloud deck, aurora, and weather layers to chapter 5', () => {
-        stubCanvasDocument();
-
-        const group = createSkyDriftEnvironment({ particleCount: 8 });
-
-        expect(group.userData.cloudDecks?.name).toBe('cloud-deck-break');
-        expect(group.userData.aurora?.name).toBe('aurora-ribbons');
-        expect(group.userData.rainVeils?.name).toBe('rain-veil-particles');
-    });
-
     it('uses a volumetric black-hole anchor and hero planet in chapter 6', () => {
-        const group = createCosmicExpanseEnvironment({ particleCount: 8 });
+        const group = createCosmicExpanseEnvironment({ particleCount: 8, ambient: CH6_AMBIENT_ALL });
 
         expect(group.userData.blackHole?.name).toBe('volumetric-black-hole-anchor');
         expect(group.userData.blackHole?.isMesh).not.toBe(true);
@@ -61,9 +50,9 @@ describe('Odyssey P4 chapter environment anchors', () => {
         expect(group.userData.eventHorizon?.name).toBe('dominant-event-horizon-anchor');
         expect(group.userData.lensingStarfield?.name).toBe('lensing-starfield');
         // Masterpiece pass (2026-10): the nine flat-coloured infall tubes (18 draws) are
-        // retired — the infall now lives IN the Gargantua disk plane as the ember field.
+        // retired — the infall now lives IN the great hole disk plane as the ember field.
         expect(group.userData.infallStreams).toBeUndefined();
-        expect(group.userData.infallEmbers?.parent?.name).toBe('gargantua-disk-pivot');
+        expect(group.userData.infallEmbers?.parent?.name).toBe('great-hole-disk-pivot');
         expect(Number.isFinite(group.userData.yStart)).toBe(true);
         expect(Number.isFinite(group.userData.yEnd)).toBe(true);
     });

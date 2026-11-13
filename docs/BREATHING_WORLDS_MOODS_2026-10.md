@@ -5,7 +5,7 @@ the same picture on every visit: one fixed seed, one palette, and nothing that h
 breaths. This pass gives every world several **moods** (another hour, weather, season or colour of
 light), a little **life** (rare, gentle events), more **atmosphere** (falling leaves, petals, snow,
 mist, spray), and per-visit variation in the details. The stage, the guide, the tiers and the
-Hale sessions are unchanged except where this record says so.
+Sukha sessions are unchanged except where this record says so.
 
 Captures: [reports/breathing-moods-2026-10](../reports/breathing-moods-2026-10/README.md).
 
@@ -17,7 +17,7 @@ world showed; the first mood is the Hub poster's. Between breaths, something occ
 | World | Moods (the first is the poster's) | Atmosphere added | Rare events |
 | --- | --- | --- | --- |
 | Aurora Dreams | Emerald Night · Crimson Storm (red tops over green, light snow) · Crescent Snowfall (a young moon with earthshine, a faint veil, falling flakes) · Blue Hour (deep blue, a warm band of coming day, pale snow) | Ice fog breathing on the lake, frost glints on the banks; the curtains hang differently each visit | A meteor, mirrored in the lake; a patch of diffuse aurora that pulses three times and fades |
-| Sacred Geometry | Golden Temple · Moonstone (silver on deep blue, falling flakes of light) · Emerald Rose (rose-gold in emerald haze, falling rose petals) · Alabaster Dawn (copper light, a marble floor, a dawn band) | A low mist bank on the floor, lit by the core | A hexagram constellation draws itself star by star; a wave of light runs out along the Flower of Life; meteors in Moonstone |
+| Sacred Geometry | Golden Temple · Moonstone (silver on deep blue, falling flakes of light) · Emerald Rose (rose-gold in emerald haze, falling rose petals) · Pale Dawn (copper light, a marble floor, a dawn band) | A low mist bank on the floor, lit by the core | A hexagram constellation draws itself star by star; a wave of light runs out along the Flower of Life; meteors in Moonstone |
 | Moonlit Waters | Full Moon (now with a boat's lantern far out) · Crescent & Milky Way · Harvest Moon (a large amber moon just risen, a lamp on the shore) · Sea Fog (fog banks over the islands, a lighthouse beam turning once every 24 s) | Fog banks and mist wisps; lights on the water, each reflected; cloud decks differ per visit | A meteor; a fish jumping in the moon-path, its rings traced by the glitter; a cloud drifting across the moon (the path dims by up to 60 % over about 6 s) |
 | Solar Flare | Golden Star · Red Giant (rising like a horizon, a few huge slow convection cells, a dust shell) · Blue Star (with a ringed planet crossing the limb) · Total Eclipse (a pearl corona, a pink rim, a diamond-ring bead) | A faint galaxy band far behind every star | A coronal mass ejection blooming off the limb over several seconds; a comet with an ion tail straight away from the star and a curved dust tail |
 | Heart Glow | Rose Night · White Dawn (a white lotus on a misty pond at first light) · Blue Moon (a blue lotus, the moon's path on the water) · Lantern Festival (nine floating lanterns, sky lanterns rising) | Falling petals; sun and moon paths on the water; mist that differs per visit | A petal lands and sends out a ring; a koi glides under the pads with a faint wake |
@@ -27,7 +27,7 @@ world showed; the first mood is the Hub poster's. Between breaths, something occ
 | Zen Garden | Autumn Moon (now with real falling maple leaves) · Snowy Dawn (snow on sand, stones, wall and lantern; a bare branch; a pink sun) · Spring Dusk (cherry blossom, falling petals) · Morning Rain (dark wet sand, water in the grooves, slanted rain) | Leaves, petals, snow or rain by mood; mist that differs per visit | A meteor on the autumn night; a bird crossing the dawn and dusk skies; a single leaf or petal spiralling down near the lens; a mist bank drifting across the garden |
 | Cosmic Nebula | Galaxy Window · Emerald Veil (emerald and gold, the galaxy face-on) · Crimson Deep (the galaxy edge-on like a blade) · Dark Rift (a fibrous lane of cold dust across the galaxy) | Specks of dust between the viewer and the galaxy, some out of focus; the far dark lanes fray into wisps | A nova brightening beside the galaxy and fading to hydrogen red, with a light echo; a meteor |
 | Ancient Forest | Dawn Canopy · Autumn Gold (amber canopy, leaves on the floor) · After the Rain (blue mist, wet bark, puddles) · Amber Evening (a low sun between the trunks, level shafts) | Falling leaves; mist banks drifting between the rows | A bird crossing the lit mist; a gust that stirs the canopy and sends down a flurry of leaves; a cloud passing over the sun (in After the Rain, the sun breaking through) |
-| Electric Storm | Violet Studio · Rain on the Window (a defocused night city behind wet glass, beads and slow runnels) · Teal Smoke · Amber Neon (two soft neon signs on the far wall) | A fine dust cloud near the globe catching its glow | A filament reaches a spot on the glass and holds there, as if touched, then lets go; a static spark drifts up from the glass |
+| Electric Storm | Violet Studio · Rain on the Window (a defocused city at night behind wet glass, beads and slow runnels) · Teal Smoke · Amber Neon (two soft neon signs on the far wall) | A fine dust cloud near the globe catching its glow | A filament reaches a spot on the glass and holds there, as if touched, then lets go; a static spark drifts up from the glass |
 
 Things that were wrong and are fixed on the way:
 
@@ -55,7 +55,7 @@ world's grade, bloom, shafts, motes and exposure. `worlds/index.js` exposes `BRE
 **Picking one** (`stage/breath-moods.js`). The host picks a mood the first time it shows a world,
 never the one the previous visit to that world showed on this device (`serenity.breathMoods` =
 { world id: mood index } in localStorage; without storage the pick is just random). The host then
-keeps that mood, and the visit seed, for the rest of its life, so a Hale session that leaves a
+keeps that mood, and the visit seed, for the rest of its life, so a Sukha session that leaves a
 world and comes back (Flow's square, triangle, square) finds the same scene. Captures and the
 playground pin both: `setWorld(id, { mood, seed })`, `?mood=<index|id>&seed=0..1`.
 

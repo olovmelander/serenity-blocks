@@ -21,7 +21,7 @@ import {
     createFramePacer, resetFramePacer, resolveTargetFps, shouldRenderAtTargetFps,
 } from '../themes/theme-frame-pacer.js';
 
-const INTRO_TETROMINO_BLOCKED_POINTER_SELECTOR = [
+const INTRO_WORLD_BLOCKED_POINTER_SELECTOR = [
     'a[href]',
     'button',
     'input',
@@ -113,13 +113,15 @@ export class IntroAnimation {
         this.currentPhase = INTRO_PHASES.BOOT;
         this.menuBgReady = false;
         this.menuLayoutRaf = null;
+        this.menuCurrentRaf = null;
         this.menuLayoutTrackingInstalled = false;
         this.menuLayoutResizeObserver = null;
         this.menuLayoutObservedElement = null;
-        this.tetrominoPointerListenerInstalled = false;
+        this.worldPointerListenerInstalled = false;
         this.boundMenuLayoutUpdate = this.scheduleMenuLogoLayoutUpdate.bind(this);
         this.boundMenuModalChange = this.handleMenuModalChange.bind(this);
-        this.boundIntroTetrominoPointerDown = this.handleIntroTetrominoPointerDown.bind(this);
+        this.boundMenuCurrentChange = this.onMenuCurrentChange.bind(this);
+        this.boundIntroWorldPointerDown = this.handleIntroWorldPointerDown.bind(this);
         const params = typeof window !== 'undefined'
             ? new URLSearchParams(window.location.search)
             : new URLSearchParams();
@@ -141,6 +143,8 @@ export class IntroAnimation {
         if (soundManager) {
             this.setSoundManager(soundManager);
         }
+        // The boot warp's sound and the begin confirm render in a worker, well before either plays.
+        this.soundManager?.prewarmLaunchSounds?.();
 
         this.ensureIntroMusic();
 
@@ -402,6 +406,7 @@ export class IntroAnimation {
         window.addEventListener('resize', this.boundMenuLayoutUpdate, { passive: true });
         window.addEventListener('modalShown', this.boundMenuModalChange);
         window.addEventListener('modalHidden', this.boundMenuModalChange);
+        window.addEventListener('menu:currentChanged', this.boundMenuCurrentChange);
         this.menuLayoutTrackingInstalled = true;
         this.refreshMenuLogoLayoutObserver();
         this.scheduleMenuLogoLayoutUpdate();
@@ -411,6 +416,10 @@ export class IntroAnimation {
         if (this.menuLayoutRaf !== null && typeof cancelAnimationFrame === 'function') {
             cancelAnimationFrame(this.menuLayoutRaf);
             this.menuLayoutRaf = null;
+        }
+        if (this.menuCurrentRaf !== null && typeof cancelAnimationFrame === 'function') {
+            cancelAnimationFrame(this.menuCurrentRaf);
+            this.menuCurrentRaf = null;
         }
 
         if (this.menuLayoutResizeObserver) {
@@ -423,6 +432,7 @@ export class IntroAnimation {
             window.removeEventListener('resize', this.boundMenuLayoutUpdate);
             window.removeEventListener('modalShown', this.boundMenuModalChange);
             window.removeEventListener('modalHidden', this.boundMenuModalChange);
+            window.removeEventListener('menu:currentChanged', this.boundMenuCurrentChange);
             this.menuLayoutTrackingInstalled = false;
         }
     }
@@ -475,9 +485,11 @@ export class IntroAnimation {
     }
 
     /**
-     * Tell the world where the main menu stands (screen fractions): its pieces keep out of the
-     * navigation and the logo, and its light is softened behind the navigation, the stage card
-     * and the dock. Measured on layout changes only, never per frame.
+     * Tell the world where the main menu stands (screen fractions): its murmuration circles the
+     * stage card down the free gutters, flows round the navigation, the logo and the dock, wears
+     * the current mode's light and runs a thread from the current row into the card, and the
+     * world's light is softened behind all of them. Measured on layout changes and when the
+     * current mode moves, never per frame.
      */
     syncMenuLayout() {
         const renderer = this.threeRenderer;
@@ -499,13 +511,36 @@ export class IntroAnimation {
         const brand = frac('.sb-menu__brand', 14);
         const stage = frac('.sb-stage');
         const dock = frac('.sb-menu__footer');
+        // The stacked layout has no stage card: the column itself is the panel the flock circles.
+        const column = [brand, nav, dock].filter(Boolean);
+        const panel = stage || (column.length ? {
+            x0: Math.min(...column.map((r) => r.x0)),
+            y0: Math.min(...column.map((r) => r.y0)),
+            x1: Math.max(...column.map((r) => r.x1)),
+            y1: Math.max(...column.map((r) => r.y1)),
+        } : null);
         renderer.setMenuLayout({
-            avoid: [nav, brand].filter(Boolean),
+            stage: panel,
+            nav: stage ? nav : null,
+            brand: stage ? brand : null,
+            dock: stage ? dock : null,
+            row: frac('.sb-modes .game-mode-card.is-current'),
+            mode: document.querySelector('.sb-menu')?.dataset?.current ?? null,
             calm: [
-                nav && { ...nav, level: 0.55 },
+                nav && { ...nav, level: 0.9 },
                 stage && { ...stage, level: 0.8 },
-                dock && { ...dock, level: 0.35 },
+                dock && { ...dock, level: 0.6 },
+                brand && { ...brand, level: 0.7 },
             ].filter(Boolean),
+        });
+    }
+
+    /** The current mode moved: the flock's thread and its light follow, a frame later. */
+    onMenuCurrentChange() {
+        if (this.menuCurrentRaf !== null || typeof requestAnimationFrame !== 'function') return;
+        this.menuCurrentRaf = requestAnimationFrame(() => {
+            this.menuCurrentRaf = null;
+            this.syncMenuLayout();
         });
     }
 
@@ -629,11 +664,16 @@ export class IntroAnimation {
         const rect = titleContainer.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
 
+        // The begin prompt below it is kept clear of the flock too.
+        const promptRect = this.container.querySelector('.intro-prompt')?.getBoundingClientRect();
         this.threeRenderer.setTitleBounds({
             x: rect.left,
             y: rect.top,
             width: rect.width,
             height: rect.height,
+            prompt: promptRect && promptRect.width > 0 ? {
+                x: promptRect.left, y: promptRect.top, width: promptRect.width, height: promptRect.height,
+            } : null,
         });
         this.lastTitleBoundsSync = timeMs;
 
@@ -1040,12 +1080,13 @@ export class IntroAnimation {
             // already unlocked before this DOM existed, create the prompt visible.
             prompt.classList.add('intro-prompt-hold');
         }
-        // Say what the player's own hands can do: a tap on a touch screen, a key (or a click) elsewhere.
+        // Say what the player's own hands can do: a tap on a touch screen, a key, a controller's
+        // button (or a click) elsewhere.
         const touchFirst = typeof window !== 'undefined'
             && Boolean(window.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches);
         prompt.innerHTML = touchFirst
             ? '<span>Tap to begin</span>'
-            : '<span>Press any key</span><small>or click to begin</small>';
+            : '<span>Press any key or button</span><small>or click to begin</small>';
         this.container.appendChild(prompt);
 
         // Loading mask indicator (Phase 7 loading integration)
@@ -1061,7 +1102,7 @@ export class IntroAnimation {
         this._titleReadyResolve = null;
         this.setupMenuLogoLayoutTracking();
         this.syncTitleBounds(performance.now());
-        this.installTetrominoPointerListener();
+        this.installWorldPointerListener();
     }
 
     /** `.no-world` when no renderer started: the CSS sky and stars are then the whole picture. */
@@ -1098,7 +1139,7 @@ export class IntroAnimation {
 
         const tagline = document.createElement('span');
         tagline.className = 'intro-subtitle';
-        tagline.textContent = 'Stack · Breath · Ascend';
+        tagline.textContent = 'Stack · Breathe · Ascend';
         title.appendChild(tagline);
 
         return title;
@@ -1146,34 +1187,34 @@ export class IntroAnimation {
         }, 100);
     }
 
-    installTetrominoPointerListener() {
-        if (this.tetrominoPointerListenerInstalled || typeof window === 'undefined') {
+    installWorldPointerListener() {
+        if (this.worldPointerListenerInstalled || typeof window === 'undefined') {
             return;
         }
 
-        window.addEventListener('pointerdown', this.boundIntroTetrominoPointerDown, {
+        window.addEventListener('pointerdown', this.boundIntroWorldPointerDown, {
             capture: true,
             passive: true,
         });
-        this.tetrominoPointerListenerInstalled = true;
+        this.worldPointerListenerInstalled = true;
     }
 
-    removeTetrominoPointerListener() {
-        if (!this.tetrominoPointerListenerInstalled || typeof window === 'undefined') {
+    removeWorldPointerListener() {
+        if (!this.worldPointerListenerInstalled || typeof window === 'undefined') {
             return;
         }
 
-        window.removeEventListener('pointerdown', this.boundIntroTetrominoPointerDown, true);
-        this.tetrominoPointerListenerInstalled = false;
+        window.removeEventListener('pointerdown', this.boundIntroWorldPointerDown, true);
+        this.worldPointerListenerInstalled = false;
     }
 
-    shouldHandleTetrominoPointer(event) {
+    shouldHandleWorldPointer(event) {
         if (!event
             || this.isActive
             || !this.isAnimating
             || !this.container
             || !document.body.contains(this.container)
-            || !this.threeRenderer?.triggerTetrominoBounceAt) {
+            || !this.threeRenderer?.touchWorldAt) {
             return false;
         }
 
@@ -1193,7 +1234,7 @@ export class IntroAnimation {
             return true;
         }
 
-        if (target.closest(INTRO_TETROMINO_BLOCKED_POINTER_SELECTOR)) {
+        if (target.closest(INTRO_WORLD_BLOCKED_POINTER_SELECTOR)) {
             return false;
         }
 
@@ -1205,20 +1246,20 @@ export class IntroAnimation {
         return true;
     }
 
-    handleIntroTetrominoPointerDown(event) {
-        if (!this.shouldHandleTetrominoPointer(event)) {
+    handleIntroWorldPointerDown(event) {
+        if (!this.shouldHandleWorldPointer(event)) {
             return;
         }
 
         try {
-            const result = this.threeRenderer.triggerTetrominoBounceAt(event.clientX, event.clientY);
+            const result = this.threeRenderer.touchWorldAt(event.clientX, event.clientY);
             if (result && typeof result.catch === 'function') {
                 result.catch((error) => {
-                    console.warn('[IntroAnimation] Tetromino click bounce failed:', error);
+                    console.warn('[IntroAnimation] World touch failed:', error);
                 });
             }
         } catch (error) {
-            console.warn('[IntroAnimation] Tetromino click bounce failed:', error);
+            console.warn('[IntroAnimation] World touch failed:', error);
         }
     }
 
@@ -1237,9 +1278,9 @@ export class IntroAnimation {
         this.releaseMenuArrivalGuard = guardMenuArrival(event);
         this.onInteractionBegin?.();
 
-        // "Begin" confirm — dark-space start pulse, in sync with the dismiss/warp-out.
-        // Honors mute/volume; best-effort so a missing/blocked file never blocks the dismiss.
-        this.soundManager?.playOneShotFile?.('assets/audio/intro/begin.ogg', { volume: 0.8 });
+        // "Begin" confirm — dark-space start pulse, in sync with the dismiss/warp-out
+        // (synthesised: src/audio/launch-sounds.js). Honors mute/volume; best-effort.
+        this.soundManager?.playLaunchSound?.('begin', { volume: 0.8 });
         // The world answers: a wave of light leaves the title as it rises to the menu.
         try {
             this.threeRenderer?.pulseBegin?.();
@@ -1397,7 +1438,7 @@ export class IntroAnimation {
         }
 
         this.threeRenderer?.setBackgroundMode?.(true);
-        this.installTetrominoPointerListener();
+        this.installWorldPointerListener();
         // Let the menu establish its real layout while the visible wordmark stays
         // in the handoff layer. Its flight owns the full move, including the landing.
         this.setRendererPhase(INTRO_PHASES.MENU_BG);
@@ -1425,7 +1466,7 @@ export class IntroAnimation {
         this.isActive = false;
         this.isAnimating = false;
         this.hasCompleted = true;
-        this.removeTetrominoPointerListener();
+        this.removeWorldPointerListener();
 
         // Remove event listeners if still attached
         if (this.container) {
@@ -1516,7 +1557,7 @@ export class IntroAnimation {
         this.menuWordmarkFlight?.cancel();
         this.clearPhaseTimers();
         this.clearTitleRevealSafety();
-        this.removeTetrominoPointerListener();
+        this.removeWorldPointerListener();
         this.isActive = false;
         if (this.container) {
             this.container.classList.add('hidden');
@@ -1559,7 +1600,7 @@ export class IntroAnimation {
         this.releaseMenuArrivalGuard = null;
         this.clearPhaseTimers();
         this.clearTitleRevealSafety();
-        this.removeTetrominoPointerListener();
+        this.removeWorldPointerListener();
         this.hasCompleted = false;
         this.isActive = false;
         this.isAnimating = false;
@@ -1670,7 +1711,7 @@ export class IntroAnimation {
                 this.setRendererPhase(INTRO_PHASES.MENU_BG, true);
                 this.startRenderLoop();
             }
-            this.installTetrominoPointerListener();
+            this.installWorldPointerListener();
             return;
         }
 
@@ -1743,7 +1784,7 @@ export class IntroAnimation {
         this.setupMenuLogoLayoutTracking();
         this.scheduleMenuLogoLayoutUpdate();
         this.syncTitleBounds(performance.now());
-        this.installTetrominoPointerListener();
+        this.installWorldPointerListener();
 
         // Trigger animations
         requestAnimationFrame(() => {

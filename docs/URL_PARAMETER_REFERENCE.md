@@ -5,7 +5,7 @@ in development and built games. Search by parameter name, purpose, theme or tool
 by category. Expand an entry for accepted values, the default, examples and source files.
 The reference only displays documentation; it never applies flags, navigates, or saves settings.
 
-The catalog documents **800 parameter names in 1072 scoped entries**. The Odyssey overhaul (2026-10-20)
+The catalog documents **790 parameter names in 1060 scoped entries**. The Odyssey overhaul (2026-10-20)
 added `odysseyNoVisitors` (the whale shark and manta of the deep ocean), `odysseyCh6GiantAurora`
 (the retired crown on the ringed giant) and `odysseyCh7Throttle` (the warp drive held at a fixed
 throttle for captures), with the Act II and chapter 8 lanes' own levers. The Cosmic Noir rebuild
@@ -27,7 +27,7 @@ herd's gaits side by side on the spot) and `herdRun` (moves the band makes at se
 playground effect added `lookPitch` and `lookYaw` (turn the camera off the path, for checking a
 chapter from every angle). The `fluid-dreams`
 playground effect added `quads` (four-line clears played before the frame); Sakura Twilight
-keeping one fox retired `foxWhich`; Rainbow Terraces (Sky Children until 2026-10-18) added
+keeping one fox retired `foxWhich`; Rainbow Terraces (Rainbow Terraces until 2026-10-18) added
 `cardAlpha` and took the V2 detail effect's four entries with it. The preview flags
 `faultLines` and `waystones` were retired on 2026-10-18, when Waystones was removed and Fault
 Lines (now Stillfall) joined the main menu. Grainfields (in Misty Lake's place, 2026-10-18)
@@ -117,12 +117,12 @@ the theme itself read only `serenityWarpForceWebGL`) and added the capture flags
 `serenityWarpTime`, `serenityWarpFixedDt`, `serenityWarpParts` and `serenityWarpFalseColor`
 plus the rewritten `serenity-warp` playground effect, which reads 26 parameters its sibling
 effects already had and adds `turns`.
-The Rainbow Terraces rebuild (the theme was called Sky Children until 2026-10-18) retired the
+The Rainbow Terraces rebuild retired the
 readers of the replaced V2 module (`skyV2NoPost`, `skyV2NoMRT`, `skyV2NoCompute`, `skyV2UseMRT`,
 `skyV2Debug`, and its readings of `noPost`, `noMRT` and `noCompute`, which Wolfhour still
 reads) and added the capture flags `rainbowTerracesForceWebGL`,
 `rainbowTerracesTime`, `rainbowTerracesFixedDt`, `rainbowTerracesParts` and
-`rainbowTerracesFalseColor` (named `skyChildren…` before the rename) plus the `rainbow-terraces`
+`rainbowTerracesFalseColor` (named `rainbowTerraces…` before the rename) plus the `rainbow-terraces`
 playground effect, which reads 26 parameters its sibling effects already had and adds `held`,
 `links`, `trueBow`, `dropRows`, `players`, `values`, `ripple` and `cardAlpha`, with entries of its
 own for `hour` and `shape`. The V2 module's detail effect and its `bare`, `detail`, `view` and
@@ -218,8 +218,9 @@ own: `phase` (`boot`, `open`, `title` or `menu`), `opening` (seconds into the op
 `title`, `ui`, `quality`, `px`, `py`, `noPost` and `reduce`. The removed
 `serenity-warp-classic-profile` and `serenity-warp-tunnel-surge` effects took the `surge`
 entry with them. `introV2=0` and `forceWebGL=1` still put the intro on its fallback, which is
-now the same world on three's WebGL2 backend. Use `effect=intro-world&t=23.85` to see the
-first stack lock.
+now the same world on three's WebGL2 backend. Use `effect=intro-world&t=24` to see the first
+gathering. The flock's fit to the menu (2026-11-04) adds `mode` and `row`, the current mode and
+row behind `phase=menu&ui=1`.
 
 Grainfields (2026-10-18), a new theme in Misty Lake's place, adds the capture flags
 `grainfieldsForceWebGL`, `grainfieldsTime`, `grainfieldsFixedDt`, `grainfieldsParts` and
@@ -235,7 +236,7 @@ Sunbraid (2026-10-20), a new theme in Rainy Window's place, adds the capture fla
 `sunbraidForceWebGL`, `sunbraidTime`, `sunbraidFixedDt`, `sunbraidParts` and `sunbraidFalseColor`;
 the part names are `sky`, `land`, `spires` and `gliders`. Its `sunbraid` playground effect reads 22
 parameters, catalogued as its own rows; `braid` (hold the three suns' braid at a phase, in degrees)
-and `turns` (the spin-turns of an `event=tspin`) are new names, and `event` also takes `morning` (a
+and `turns` (the spin-turns of an `event=twist`) are new names, and `event` also takes `morning` (a
 game over, then a new run: the suns rising). Rainy Window read no URL parameters. Use
 `effect=sunbraid&t=10&braid=<degrees>` for a deterministic playground capture.
 
@@ -266,7 +267,7 @@ none, so no reader was retired), mirrors Black Hole's flag set rather than the f
 flags: `abymeForceWebGL` (with the shared `forceWebGL`), `abymeNoDrs` and `abymeNoDRS` (no dynamic
 resolution), `abymeNoGpuDrs` (no GPU-timing feedback) and its share of `themeValidation` (the
 `window.__ABYME_THEME__` handle). Its `abyme` playground effect reads 26 parameters, catalogued as
-its own rows, and `t`; `clearRow` (the lowest row a replayed clear removes), `twist` (the spiral
+its own rows, and `t`; `clearRow` (the lowest row a replayed clear removes), `whirl` (the spiral
 the scales wind into, held outright) and `stress` (play live as a very fast player, a hard drop
 every so many seconds) are new names, and `phase` holds the dive part way into a scale. Use `effect=abyme&t=10&phase=<0..1>` for a
 deterministic playground capture.

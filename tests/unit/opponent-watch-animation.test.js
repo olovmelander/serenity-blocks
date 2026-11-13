@@ -44,6 +44,7 @@ function makeCanvasContext() {
         lineTo: vi.fn(),
         arc: vi.fn(),
         fillRect: vi.fn(),
+        createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
         set fillStyle(value) { this._fillStyle = value; },
         get fillStyle() { return this._fillStyle; },
         set strokeStyle(value) { this._strokeStyle = value; },
@@ -141,7 +142,7 @@ describe('opponent watcher animation quality', () => {
         expect(ghostY).toBe(23);
     });
 
-    it('draws opponent ghosts through the unified styled path', () => {
+    it('lays a smooth shadow where an opponent piece will land, with no lines', () => {
         const watcher = makeWatcher();
         const ctx = makeCanvasContext();
 
@@ -153,10 +154,11 @@ describe('opponent watcher animation quality', () => {
             y: 7.4,
         }, 18, 8, new Map());
 
-        expect(ctx.rect).toHaveBeenCalled();
-        expect(ctx.fill).toHaveBeenCalled();
-        expect(ctx.stroke).toHaveBeenCalled();
-        expect(ctx.fillRect).not.toHaveBeenCalled();
+        // A flat I: the shadow is one row of four cells, then the spill under it. No strokes.
+        expect(ctx.fillRect).toHaveBeenCalledTimes(2);
+        expect(ctx.stroke).not.toHaveBeenCalled();
+        const [x, y, w, h] = ctx.fillRect.mock.calls[0];
+        expect([x, y, w, h]).toEqual([24, 112, 32, 8]);
     });
 
     it('positions opponent hard-drop bursts from the dropped piece payload', () => {

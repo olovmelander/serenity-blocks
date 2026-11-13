@@ -15,6 +15,7 @@ import { ODYSSEY_WORLD_QUALITY, createOdysseyWorld } from './world/odyssey-world
 import { awaitWorldBake, startWorldBake } from './world/odyssey-world-bake-loader.js';
 import { makeReliefSampler } from './world/odyssey-world-bake-data.js';
 import { ODYSSEY_CLOUD_FIELD_SPECS } from './world/odyssey-cloud-field-specs.js';
+import { cloudFieldSpecsForLook, resolveCloudLook } from './world/odyssey-cloud-looks.js';
 import { forestLodDistanceForTier } from './world/odyssey-forest-species.js';
 import {
     ONE_WORLD_APPLY_EXPOSURE,
@@ -26,6 +27,7 @@ import {
     ODYSSEY_BREACH_P, ODYSSEY_MASSIFS, ODYSSEY_SEA_LEVEL, odysseyWorldHeight,
 } from './world/odyssey-world-height.js';
 import { reportWorldBuildFailure } from './world/world-build-failure-report.js';
+import { ONE_WORLD_CHAPTERS } from './chapter-environments/registry.js';
 import {
     qualityRebuildReason, readOdysseyQualityProfile, readOdysseyRenderScale,
 } from './odyssey-quality-profile.js';
@@ -38,6 +40,7 @@ import {
     worldDepartureFade,
 } from './world/odyssey-world-act-gate.js';
 import {
+    STEAM_DECKS_BY_TIER,
     STEAM_QUENCH_APPROACH_HALF_WIDTH,
     STEAM_QUENCH_EXIT_HALF_WIDTH,
     STEAM_QUENCH_FOG_DENSITY,
@@ -59,6 +62,10 @@ import { createOceanVisitors } from './composition/odyssey-ocean-visitors.js';
 import { createSummitBirds } from './composition/odyssey-summit-birds.js';
 import { createOdysseyFlights } from './composition/odyssey-flights.js';
 import { createOdysseyEagle } from './composition/odyssey-eagle.js';
+import { createOdysseyDeer } from './composition/odyssey-deer.js';
+import { createOdysseyPondLife } from './composition/odyssey-pond-life.js';
+import { createOdysseyIbex } from './composition/odyssey-ibex.js';
+import { createOdysseyHorses, driveOdysseyHorses } from './composition/odyssey-horses.js';
 import { createOdysseyAirMotes } from './composition/odyssey-air-motes.js';
 import { createOdysseyMeadowLife } from './composition/odyssey-meadow-life.js';
 import { createSummitSpindrift, findHeroSummit } from './composition/odyssey-summit-spindrift.js';
@@ -79,6 +86,7 @@ import { readFlag } from '../../core/flags.js';
 import { warmMipmapPipelines } from '../mipmap-pipeline-warm.js';
 import { ChapterThresholdDirector, getOdysseyThresholdProfile } from './transitions/ChapterThresholdDirector.js';
 import { getChapterProfile } from './chapter-environments/shared/chapter-profile.js';
+import { pickByQualityTier } from './chapter-environments/shared/odyssey-quality-tier.js';
 import { applyOdysseyChapterMusic, releaseOdysseyBoardMusic } from '../../core/game-modes/odyssey-audio-policy.js';
 import { setOdysseyGltfRenderer } from './chapter-environments/shared/odyssey-gltf-loader.js';
 import { getOdysseyPathPointAt, resetOdysseyPathLayout, setOdysseyPathLayout } from './path-utils.js';
@@ -98,6 +106,7 @@ import { createFoldHypercubes } from './chapter-environments/odyssey-fold-hyperc
 import { prefersReducedMotion } from '../../themes/shared/reduced-motion.js';
 import { foldHypercubeCages } from './transitions/odyssey-fold-rooms.js';
 import { resolveChapterArrivalProgress, resolveOrbParkProgress } from './odyssey-chapter-arrival.js';
+import { odysseyScrollPace } from './odyssey-scroll-pace.js';
 import {
     normalizeOdysseyWarmupMode,
     resolveOdysseyAdaptiveFrameRate,
@@ -241,8 +250,6 @@ function readPixelRatioOverrideFromUrl() {
     return Math.min(2, Math.max(0.5, value));
 }
 
-/** Chapters whose ground the continuous Act II world replaces. */
-const ONE_WORLD_CHAPTERS = [2, 3, 4, 5];
 // The world's OUTPUT CONTRACT (output scale, saturation, sky radius, exposure ownership)
 // moved 2026-08-13 to world/odyssey-world-grade.js beside the world it configures, so the
 // board and the cloud playground rig grade by construction instead of by agreement — the
@@ -266,16 +273,61 @@ function readUrlValue(name) {
 /** How long a directed glide waits for its destination's compile before it sets out (ms). */
 const GLIDE_COMPILE_HEAD_START_MS = 250;
 
+/**
+ * THE OPENING SWEEP (2026-11-01; the owner: "when Odyssey Mode starts, it should always begin at
+ * the start of the path in Chapter 1, and then pan a bit faster to the current unfinished orb").
+ * The map opens at orb 1 and glides to the orb to play next. It waits at the start (`minHoldMs`
+ * at least, `maxHoldMs` at most) until every chapter on the way is built, compiled and warmed, so
+ * the flight never meets a cold chapter; then it flies `baseMs + perPacedMs x the paced distance`
+ * (the distance with each stretch weighed by 1 / the wheel's pace, odysseyScrollPace) plus the
+ * plunge's own time, on its own cruise profile (SWEEP_TRAVEL in the camera).
+ * 2026-11-02 (the owner: "The scroll and sweep is to fast in this moment"): it was 1.5 s + 4.6 s per
+ * journey on a click's cubic ease, whose middle ran at three times its average; now it is longer and
+ * cruises (its top speed about a third of what it was), slower where the wheel is slower.
+ */
+export const OPENING_SWEEP = Object.freeze({
+    minHoldMs: 900,
+    maxHoldMs: 9000,
+    baseMs: 2500,
+    perPacedMs: 7500,
+});
+
+/**
+ * The opening sweep's flight time (ms) from `from` to `to` in journey progress.
+ * @param {number} from
+ * @param {number} to
+ * @param {number[]} [chapterPositions]
+ * @returns {number}
+ */
+export function computeOpeningSweepDuration(from, to, chapterPositions) {
+    const plunge = plungeTravelExtraMs(from, to, chapterPositions);
+    return Math.round(OPENING_SWEEP.baseMs + (pacedSweepDistance(from, to, chapterPositions) * OPENING_SWEEP.perPacedMs)
+        + plunge);
+}
+
+/**
+ * The distance from `from` to `to` with each stretch weighed by 1 / the wheel's pace there
+ * (odysseyScrollPace), the measure the opening sweep cruises in.
+ * @param {number} from
+ * @param {number} to
+ * @param {number[]} [chapterPositions]
+ * @returns {number}
+ */
+export function pacedSweepDistance(from, to, chapterPositions) {
+    const a = from ?? 0;
+    const b = to ?? 0;
+    const steps = 200;
+    let total = 0;
+    for (let i = 0; i < steps; i += 1) {
+        const mid = a + ((b - a) * (i + 0.5)) / steps;
+        total += Math.abs(b - a) / steps / odysseyScrollPace(mid, chapterPositions);
+    }
+    return total;
+}
+
 function readGlideCompileHeadStartMs() {
     const value = Number.parseFloat(readUrlValue('odysseyGlideCompileMs'));
     return Number.isFinite(value) && value >= 0 ? Math.min(value, 2000) : GLIDE_COMPILE_HEAD_START_MS;
-}
-
-/** Whether a board builds the One World (`?odysseyOneWorld=0` forces the legacy dioramas). */
-function isOneWorldRequested(options = {}) {
-    const oneWorldParam = getUrlSearchParams()?.get('odysseyOneWorld');
-    return options.oneWorld === true
-        || (options.oneWorld !== false && oneWorldParam !== '0' && oneWorldParam !== 'false');
 }
 
 /**
@@ -288,13 +340,18 @@ function readWorldBuildOptions(qualityName) {
     const q = ODYSSEY_WORLD_QUALITY[weakLane ? 'low' : 'high'] || ODYSSEY_WORLD_QUALITY.high;
     const cloudField = !readBooleanUrlFlag('odysseyWorldNoCloudField');
     const cloudFieldCount = Number.parseInt(readUrlValue('odysseyWorldCloudFieldCount'), 10) || 0;
-    const cloudSpecs = cloudFieldCount > 0
-        ? ODYSSEY_CLOUD_FIELD_SPECS.slice(0, cloudFieldCount)
-        : ODYSSEY_CLOUD_FIELD_SPECS;
     const railSamples = Array.from({ length: 48 }, (_, i) => {
         const pt = getOdysseyPathPointAt(i / 47);
         return { x: pt.x, y: pt.y, z: pt.z }; // plain points: structured-clone friendly
     });
+    // `?odysseyCloudLook=today|light|banks` (odyssey-cloud-looks.js). The look's layout decides
+    // the specs here, once, so the bake worker and the world sculpt and expect the same masses.
+    const cloudLook = resolveCloudLook(readUrlValue('odysseyCloudLook'));
+    const cloudSpecs = cloudFieldSpecsForLook(
+        cloudLook,
+        cloudFieldCount > 0 ? ODYSSEY_CLOUD_FIELD_SPECS.slice(0, cloudFieldCount) : ODYSSEY_CLOUD_FIELD_SPECS,
+        railSamples,
+    );
     // The forest scatter runs in the bake worker (it needs only the height mirror and the
     // rail); createOdysseyWorld builds the same options object and uses the landed result.
     const forestLodValue = readUrlValue('odysseyForestLod');
@@ -305,11 +362,12 @@ function readWorldBuildOptions(qualityName) {
             seaLevel: ODYSSEY_SEA_LEVEL,
             rail: railSamples,
             visibilityCull: !readBooleanUrlFlag('odysseyWorldNoVisCull'),
+            meadowClearing: !readBooleanUrlFlag('odysseyNoMeadowClearing'),
             forceLod: ['hero', 'mid', 'far'].includes(forestLodValue) ? forestLodValue : null,
             lodDistance: forestLodDistanceForTier(qualityName),
         };
     return {
-        weakLane, q, cloudField, cloudFieldCount, cloudSpecs, railSamples, scatter,
+        weakLane, q, cloudField, cloudFieldCount, cloudLook, cloudSpecs, railSamples, scatter,
     };
 }
 
@@ -559,6 +617,13 @@ export class OdysseyBoardController {
         // framed on it, so the chapters built and warmed before the reveal are the ones on
         // screen. Null keeps the old opening at orb 1 (a fresh journey's first arrival).
         this.revealLevelId = Number.isFinite(options.revealLevelId) ? options.revealLevelId : null;
+        // The chapter whose music the board opens with when it is not the focus chapter (the
+        // opening sweep opens at orb 1 and flies to an orb in this chapter: its track throughout).
+        this.openingMusicChapter = Number.isFinite(options.musicChapter) ? options.musicChapter : null;
+        // While the opening sweep holds and flies: no chapter music changes, no seam stingers.
+        this._openingSweepActive = false;
+        // One World's pipelines are compiled by the post-reveal queue (_worldCompiledForSweep).
+        this._oneWorldCompiled = false;
         // Set once the camera is framed on that orb; cleared as soon as anything moves it.
         this._revealSeatLevelId = null;
         // LEVER 2 — chapter LRU eviction (default OFF; opt-in ?odysseyChapterEvict=1, window N=2).
@@ -582,15 +647,10 @@ export class OdysseyBoardController {
             || readBooleanUrlFlag('odysseyChapterEvict'))
             && !this.restrictStartupChapterLoading;
         this.chapterEvictionWindow = Number.parseInt(readUrlValue('odysseyChapterEvictWindow'), 10) || 2;
-        // ONE WORLD (default OFF; opt-in ?odysseyOneWorld=1). Replaces the chapter-2..5 diorama
-        // environments with a single continuous surface — see
-        // docs/ODYSSEY_ONE_WORLD_PLAN_2026-08.md. Flagged rather than switched so the shipped
-        // journey is bit-identical until it is capture-verified in the real game.
-        // ONE WORLD IS NOW THE DEFAULT PATH for chapters 2-5 (Wave 3). `?odysseyOneWorld=0`
-        // forces the legacy dioramas back — a one-URL revert, kept because this replaces the
-        // ground under two thirds of the journey and a single query parameter is a cheaper
-        // escape hatch than a rebuild.
-        this.oneWorldEnabled = isOneWorldRequested(options);
+        // ONE WORLD (ADR-0022, docs/ODYSSEY_ONE_WORLD_PLAN_2026-08.md): Act II, chapters 2-5, is a
+        // single continuous surface. False only after a world that would not build or compile
+        // has been given up (_abandonOneWorld).
+        this.oneWorldEnabled = true;
         this.oneWorld = null;
         this._oneWorldActT = 0;
         // undefined until the first update; `!== false` above keeps pre-gate behaviour then.
@@ -605,6 +665,12 @@ export class OdysseyBoardController {
         // massif's eagle (the whale pass's fetch -> live-compile -> ready lifecycle).
         this.flights = null;
         this.eagle = null;
+        // The glade's deer (chapter 3's ground animals, 2026-11-01): the eagle's lifecycle.
+        this.deer = null;
+        // Life at the pond (swans, a heron, two drinking deer; 2026-11-02): the deer's lifecycle.
+        this.pondLife = null;
+        // The massif's ibex (chapter 4, 2026-11-02): the deer's lifecycle, run by the ibex (tick).
+        this.ibex = null;
         this.airMotes = null;
         this.meadowLife = null;
         this.spindrift = null;
@@ -878,6 +944,11 @@ export class OdysseyBoardController {
         };
         this.boundHandlers = {
             mousemove: this.onMouseMove.bind(this),
+            // The look around comes back to the middle when the mouse leaves the window (over the
+            // map's panels it stays where it was: relatedTarget is then the panel).
+            mouseleave: (event) => {
+                if (!event?.relatedTarget) this.cameraController?.setLookPointer?.(0, 0);
+            },
             click: this.onClick.bind(this),
             wheel: this.onWheel.bind(this),
             touchstart: this.onTouchStart.bind(this),
@@ -901,11 +972,10 @@ export class OdysseyBoardController {
      * level presentations, path layout and quality. Never throws; the board starts its own bake
      * if this could not.
      * @param {{getAllLevelPresentations?: Function, getPresentationLayout?: Function}} levelRegistry
-     * @returns {?object} the bake handle, or null when no world will be built
+     * @returns {?object} the bake handle, or null when it could not start
      */
     static prestartWorldBake(levelRegistry) {
         try {
-            if (!isOneWorldRequested()) return null;
             const levelData = levelRegistry?.getAllLevelPresentations?.() ?? [];
             setOdysseyPathLayout(derivePresentationLayout(levelData, levelRegistry?.getPresentationLayout?.() ?? null));
             return startWorldBake(worldBakeRequest(readWorldBuildOptions(readOdysseyQualityProfile().tier)));
@@ -1006,7 +1076,6 @@ export class OdysseyBoardController {
             // only VERY fast scrolls drop detail; lower = medium scrolls do too). Default 0.0015
             // (must stay below the ~0.0025/frame reachable at the 0.15 maxScrollVelocity cap).
             lodFastThreshold: Number.parseFloat(readUrlValue('odysseyLodFastSpeed')) || undefined,
-            suppressedChapters: this.oneWorldEnabled ? ONE_WORLD_CHAPTERS : [],
         });
         this.environmentManager.configureChapterBuilds(this._chapterBuildGate());
 
@@ -1183,6 +1252,7 @@ export class OdysseyBoardController {
         this.nodeManager.updateFromProgress(this.progressData);
         // The ribbon's lit frontier starts at the furthest unlocked node (not at 0).
         this._syncPathFrontier(this.progressData);
+        this._publishJourneyChart();
 
         // A/B lever, applied HERE so it works on its own (fixed 2026-08-12). It used to be
         // read only inside _sampleGpuProfile, i.e. ?odysseyHideLevelNodes=1 was a silent
@@ -1195,10 +1265,9 @@ export class OdysseyBoardController {
 
         trace.begin('world');
         if (this.oneWorldEnabled) {
-            // A feature flag must never be able to brick boot. If the world fails to build we
-            // log it and fall back to the shipped chapter environments rather than leaving the
-            // journey with no ground at all — the failure mode that cost a capture cycle here
-            // was a silent throw inside init, which just hangs bootstrap with no diagnostic.
+            // A failed world must never be able to brick boot: the failure mode that cost a
+            // capture cycle here was a silent throw inside init, which just hangs bootstrap with
+            // no diagnostic. It is logged, the player is told, and the journey plays on.
             try {
                 const { weakLane } = this._worldBakeOptions ?? this._readWorldBuildOptions();
                 // Landed bakes (or the synchronous twin's); a bake that failed outright falls
@@ -1250,7 +1319,7 @@ export class OdysseyBoardController {
                     // this lever retained, mounting stops): ?odysseyWorldHeroes=1 restores the meshes
                     // AND the deck's hero clearings, which ride the same option.
                     heroes: readBooleanUrlFlag('odysseyWorldHeroes'),
-                    // Bisect lever for the Ghibli-water plan's Wave 0: ?odysseyWorldNoWater=1
+                    // Bisect lever for the painted-water plan's Wave 0: ?odysseyWorldNoWater=1
                     // removes the sea plate entirely. The water is one ungated DoubleSide
                     // transparent clipmap drawing across the whole act window and NOTHING in
                     // the tree could switch it off, so its total cost had never been measured
@@ -1290,6 +1359,8 @@ export class OdysseyBoardController {
                     // `?odysseyWorldNoVisCull=1` puts every tree back, so a suspected hole is
                     // attributable in one reload rather than unfalsifiable.
                     visibilityCull: !readBooleanUrlFlag('odysseyWorldNoVisCull'),
+                    // The wild horses' meadow kept open; `?odysseyNoMeadowClearing=1` restores it.
+                    meadowClearing: !readBooleanUrlFlag('odysseyNoMeadowClearing'),
                     // EXPERIMENT: `?odysseyForestLod=hero` pins every tree to the hero tier so
                     // the look can be FELT in the real game. Costs ~18 ms of forest on the
                     // integrated lane against a 10.6 ms whole-frame budget, so it is a test
@@ -1308,11 +1379,13 @@ export class OdysseyBoardController {
                     // flat sheet back alongside or instead.
                     // (Same reads as _readWorldBuildOptions — the bake and the build agree.)
                     cloudField: !readBooleanUrlFlag('odysseyWorldNoCloudField'),
-                    // REVIEW LEVER (temporary, colour pass): pick a north-lake water
-                    // palette so the GRADED capture harness can shoot the arms without a
-                    // tree edit between runs. Unset ships the default.
-                    lakeTint: readUrlValue('lakeTint') || '',
+                    // `?odysseyForestGreens=` (odyssey-forest-greens.js): the broadleaf palette.
+                    forestGreens: readUrlValue('odysseyForestGreens') || '',
                     cloudFieldCount: Number.parseInt(readUrlValue('odysseyWorldCloudFieldCount'), 10) || 0,
+                    // `?odysseyCloudLook=` (odyssey-cloud-looks.js): the paint, and the specs the
+                    // bake sculpted, so the landed field matches the masses this build expects.
+                    cloudLook: this._worldBakeOptions?.cloudLook ?? null,
+                    cloudSpecs: this._worldBakeOptions?.cloudSpecs ?? null,
                     // Seat the Ch2 god-ray shafts along the real rail's submerged stretch — the
                     // SAME 48 plain points the bake used (item 2.1), so the worker's cloud LOD
                     // promotion and the main thread's seating agree.
@@ -1324,10 +1397,7 @@ export class OdysseyBoardController {
                 this.scene.add(this.oneWorld.group);
                 console.log('[OdysseyBoard] One World enabled —', JSON.stringify(this.oneWorld.stats));
             } catch (error) {
-                console.error('[OdysseyBoard] One World failed to build; falling back', error);
-                // The world now builds AFTER the startup chapter creates (item 2.1), so lifting
-                // the suppression here no longer re-creates chapters 2-5 in the startup loop;
-                // the background loader picks them up (they are outside the startup set).
+                console.error('[OdysseyBoard] One World failed to build; playing on without it', error);
                 this._abandonOneWorld(error);
             }
         }
@@ -1355,6 +1425,9 @@ export class OdysseyBoardController {
                 maxScrollVelocity: Number.parseFloat(readUrlValue('odysseyMaxScroll')) || undefined,
             },
         );
+        // The journey's end rise over the roofs (JOURNEY_END_RISE) needs the full-width city:
+        // Low builds four tower banks, and from up there its ground's edges showed.
+        this.cameraController.journeyEndRise = pickByQualityTier(this.qualityName, { high: true, low: false });
 
         // Optimization: Link camera LUT evaluator to node manager to avoid redundant spline calls
         if (this.nodeManager && this.cameraController) {
@@ -1455,7 +1528,7 @@ export class OdysseyBoardController {
         if (this._disposed) return;
 
         this.isActive = true;
-        this._applyChapterMusic(this.focusChapter || 1, { reason: 'odyssey-board-initial' });
+        this._applyChapterMusic(this.openingMusicChapter || this.focusChapter || 1, { reason: 'odyssey-board-initial' });
         this.animate();
         if (this.backgroundChapterLoadingEnabled) {
             this._queueChapterPrewarm(2);
@@ -2660,6 +2733,90 @@ export class OdysseyBoardController {
     }
 
     /**
+     * The glade's deer, one step per frame — the eagle's lifecycle (see _tickEagle): fetch as their
+     * window approaches (no GPU), compile through the live-loop path only while the board is idle
+     * (with the same 4 s starvation escape), then draw. Their window opens deep in chapter 2, where
+     * the glade cannot be seen, so they are compiled and standing long before the breach. Any
+     * failure leaves them hidden for the session; the act is exactly as it was without them.
+     */
+    _tickDeer(cameraProgress) {
+        const { deer } = this;
+        if (!deer || this._deerFailed) return;
+        const near = deer.revealAt(cameraProgress + 0.03) > 0 || deer.revealAt(cameraProgress) > 0;
+        if (!deer.isLoaded && !this._deerLoading && this.isActive && near) {
+            this._deerLoading = true;
+            deer.load()
+                .then((ok) => {
+                    if (!ok) return;
+                    this._deerLoadedAt = performance.now();
+                    console.log('[OdysseyBoard] deer loaded');
+                })
+                .catch((error) => {
+                    this._deerFailed = true;
+                    console.warn('[OdysseyBoard] deer load failed (non-fatal):', error);
+                })
+                .finally(() => { this._deerLoading = false; });
+        }
+        const waitedMs = performance.now() - (this._deerLoadedAt ?? performance.now());
+        if (deer.isLoaded && !deer.isReady && !this._deerCompiling && this.liveCompileEnabled
+            && this._renderLoopActive() && (this._canRunBackgroundTask() || waitedMs > 4000)) {
+            this._deerCompiling = true;
+            this._compileGroupThroughPost(deer.group, { live: true })
+                .then((compiled) => {
+                    if (compiled) {
+                        deer.markReady();
+                        console.log('[OdysseyBoard] deer ready (live-loop compiled)');
+                    } else this._deerFailed = true;
+                })
+                .catch((error) => {
+                    this._deerFailed = true;
+                    console.warn('[OdysseyBoard] deer compile failed (non-fatal):', error);
+                })
+                .finally(() => { this._deerCompiling = false; });
+        }
+        deer.update(this.time, cameraProgress);
+    }
+
+    /**
+     * Life at the pond, one step per frame: the deer's lifecycle exactly (see _tickDeer). Its window
+     * opens deep in chapter 2, where the tarn cannot be seen, so it is compiled and in place long
+     * before the tarn comes into view.
+     */
+    _tickPondLife(cameraProgress) {
+        const pond = this.pondLife;
+        if (!pond || this._pondFailed) return;
+        const near = pond.revealAt(cameraProgress + 0.03) > 0 || pond.revealAt(cameraProgress) > 0;
+        if (!pond.isLoaded && !this._pondLoading && this.isActive && near) {
+            this._pondLoading = true;
+            pond.load()
+                .then((ok) => {
+                    if (ok) this._pondLoadedAt = performance.now();
+                })
+                .catch((error) => {
+                    this._pondFailed = true;
+                    console.warn('[OdysseyBoard] pond life load failed (non-fatal):', error);
+                })
+                .finally(() => { this._pondLoading = false; });
+        }
+        const waitedMs = performance.now() - (this._pondLoadedAt ?? performance.now());
+        if (pond.isLoaded && !pond.isReady && !this._pondCompiling && this.liveCompileEnabled
+            && this._renderLoopActive() && (this._canRunBackgroundTask() || waitedMs > 4000)) {
+            this._pondCompiling = true;
+            this._compileGroupThroughPost(pond.group, { live: true })
+                .then((compiled) => {
+                    if (compiled) pond.markReady();
+                    else this._pondFailed = true;
+                })
+                .catch((error) => {
+                    this._pondFailed = true;
+                    console.warn('[OdysseyBoard] pond life compile failed (non-fatal):', error);
+                })
+                .finally(() => { this._pondCompiling = false; });
+        }
+        pond.update(this.time, cameraProgress);
+    }
+
+    /**
      * The ocean visitors' lifecycle — the whale pass's, step for step (see _tickWhalePass): fetch
      * as chapter 2 approaches (no GPU), live-compile only while idle (4 s starvation escape), then
      * draw. Any failure leaves them hidden for the session.
@@ -2856,6 +3013,7 @@ export class OdysseyBoardController {
             try {
                 // eslint-disable-next-line no-await-in-loop
                 await this._prewarmGroup(target, `${label} (post-reveal)`, { rethrow: true });
+                if (label === 'one-world') this._oneWorldCompiled = true;
             } catch (error) {
                 console.warn(`[OdysseyBoard] deferred compile failed for ${label}:`, error?.message || error);
                 // (A WGSL validation error is asynchronous and never reaches this catch; the
@@ -2870,20 +3028,16 @@ export class OdysseyBoardController {
 
     /**
      * A world whose node graph cannot build draws broken or not at all, for two thirds of the
-     * journey, with nothing on screen saying why (audit 2026-10-18). Fall back as a failed build
-     * does, and load the chapter the camera is in now.
+     * journey, with nothing on screen saying why (audit 2026-10-18). Give it up as a failed
+     * build is.
      * @param {*} error
      * @param {?THREE.Object3D} group the world group that failed to compile
-     * @returns {?Promise<boolean>} the request for the camera's chapter, if one was made
      * @private
      */
     _abandonWorldAfterFailedCompile(error, group) {
-        if (!group || this._disposed || this.oneWorld?.group !== group) return null;
+        if (!group || this._disposed || this.oneWorld?.group !== group) return;
         this._abandonOneWorld(error);
-        const here = this.environmentManager?.getBlendState?.(this.cameraController?.getCurrentPosition?.() ?? 0);
-        return Number.isFinite(here?.activeChapter)
-            ? this._requestChapterEnvironment(here.activeChapter, { urgent: true })
-            : null;
+        this.corridorField?.fillSuppressedChapters();
     }
 
     /**
@@ -3018,8 +3172,8 @@ export class OdysseyBoardController {
 
     /**
      * THE HERO CAMERA (all-angles pass, 2026-10-18). The journey's heroes — ch6's planet at the
-     * seam and its omen, ch7's Gargantua — are seated on the CAMERA'S basis so they hold their
-     * place in the frame wherever the rail turns (a world-parked Gargantua left ch7 ~75 % black).
+     * seam and its omen, ch7's great hole — are seated on the CAMERA'S basis so they hold their
+     * place in the frame wherever the rail turns (a world-parked great hole left ch7 ~75 % black).
      * But that also made them follow the gaze: looking around freely, the same black hole sat
      * dead centre in every direction. While the eye looks around, the heroes are seated on this
      * camera instead — the render camera's position and lens with the orientation it had when
@@ -3092,11 +3246,19 @@ export class OdysseyBoardController {
     /**
      * THE PATH FLOWS INTO THE HOLE (odyssey-path-inflow.js): from the rail's end at the mouth orb
      * a stream of its light winds into whichever black hole is drawn this frame — chapter 6's
-     * omen until chapter 7's Gargantua takes the shadow over — as the environments posed it.
+     * omen until chapter 7's great hole takes the shadow over — as the environments posed it.
      * @private
      */
     _updatePathInflow(cameraProgress) {
         if (!this.pathRenderer?.setInflow) return;
+        // Off since 2026-11-02 (the owner: "i dont like that neon line"): the camera now holds its
+        // aim on the rail's end, so the rail itself runs into the hole (RAIL_END_AIM in the camera).
+        // ?odysseyPathInflow=1 brings the stream back to compare.
+        if (this._pathInflowOn === undefined) this._pathInflowOn = readUrlValue('odysseyPathInflow') === '1';
+        if (!this._pathInflowOn) {
+            this.pathRenderer.setInflow(null);
+            return;
+        }
         const layout = this.presentationLayout;
         const weight = resolveOdysseyPathInflowWeight(cameraProgress, layout?.chapterPositions, layout?.levelPositions);
         const hole = weight > 0 ? this._resolveInflowHole() : null;
@@ -3150,7 +3312,7 @@ export class OdysseyBoardController {
      * Chapter 6's omen bends the sky as it nears (2026-10-19): set first, so at the 6->7 seam
      * chapter 7's hero — the same spot there — has the last word on the lens centre.
      * ...but only until chapter 7's shadow has taken over (2026-10-23): from there the two are
-     * the same hole only at rest, and through the plunge Gargantua grows while the omen's target
+     * the same hole only at rest, and through the plunge the great hole grows while the omen's target
      * stays small. Both fed the lens each frame, so its smoothing settled between them (a lens
      * radius of 0.38 for a shadow of 0.59 at p 0.877): the bloom mask and the bend sat inside
      * the hole and painted a ghost of the photon ring across the shadow.
@@ -3162,7 +3324,7 @@ export class OdysseyBoardController {
         const environments = this.environmentManager?.environments;
         const omenRelevant = (this.lastActiveChapter === 6
             || (blendState?.inSeam === true && (blendState.sourceChapter === 6 || blendState.targetChapter === 6)))
-            && !this._isGargantuaShadowLive();
+            && !this._isGreatHoleShadowLive();
         const omenLens = omenRelevant && environments?.get(6)?.group?.userData?.lensWorldPos;
         if (omenLens?.lensStrength > 0) post.setLensTarget(omenLens);
         const bhRelevant = this.lastActiveChapter === 7
@@ -3173,25 +3335,25 @@ export class OdysseyBoardController {
     }
 
     /**
-     * Whether chapter 7's Gargantua draws the black hole's shadow this frame (it takes the shadow
+     * Whether chapter 7's great hole draws the black hole's shadow this frame (it takes the shadow
      * over from chapter 6's omen at the 6->7 hand-over and keeps it until the exit's mouth opens).
      * @private
      */
-    _isGargantuaShadowLive() {
+    _isGreatHoleShadowLive() {
         const ch7 = this.environmentManager?.environments?.get(7)?.group;
         return !!(ch7 && ch7.visible !== false && ch7.userData?.distantHole?.userData?.horizon?.visible);
     }
 
     /**
      * The black hole whose shadow is drawn this frame (exactly one is, from chapter 6's omen to
-     * chapter 7's Gargantua): its world centre and shadow radius, from the lens targets the
+     * chapter 7's great hole): its world centre and shadow radius, from the lens targets the
      * chapters keep for the post pass. null when neither is on screen.
      * @private
      */
     _resolveInflowHole() {
         const environments = this.environmentManager?.environments;
         const lens7 = environments?.get(7)?.group?.userData?.lensWorldPos;
-        if (this._isGargantuaShadowLive() && lens7?.lensRadius > 0) {
+        if (this._isGreatHoleShadowLive() && lens7?.lensRadius > 0) {
             return { centre: lens7, radius: lens7.lensRadius, reveal: 1 };
         }
         const ch6 = environments?.get(6)?.group;
@@ -3209,11 +3371,11 @@ export class OdysseyBoardController {
     }
 
     /**
-     * Give up on the One World and hand chapters 2-5 back to their dioramas — LOUDLY, after
-     * the fallback is arranged (Wave 4/6 audit prerequisite): a player-visible banner and a
-     * persisted localStorage log. Silent recovery is how we would have retired the fallback
-     * while some machine quietly needed it. Shared by a failed build and a failed post-reveal
-     * compile.
+     * Give up on the One World (ADR-0022): chapters 2-5 play on without their ground, against
+     * the corridor's sheets and the atmosphere, and the journey stays playable. LOUDLY: a
+     * player-visible banner and a persisted localStorage log, because that state is
+     * self-consistent enough to pass for a quieter map. Shared by a failed build and a failed
+     * post-reveal compile.
      * @private
      */
     _abandonOneWorld(error) {
@@ -3227,11 +3389,10 @@ export class OdysseyBoardController {
                 world.dispose?.();
             } catch { /* already broken; the scene no longer holds it */ }
         }
-        if (this.environmentManager) this.environmentManager.suppressedChapters = new Set();
-        // Reporting must never break the recovery, hence its own guard.
+        // Reporting must never break the journey, hence its own guard.
         try {
             reportWorldBuildFailure(error);
-        } catch { /* diagnostic only — never let reporting hurt the fallback */ }
+        } catch { /* diagnostic only */ }
     }
 
     /**
@@ -3542,7 +3703,8 @@ export class OdysseyBoardController {
                 // is never empty void (reads chapter-profile + path-utils; one cohesive rig).
                 this.corridorField = new OdysseyCorridorField(this.scene, {
                     // Act II is a continuous landscape now, not a set piece with void around
-                    // it — its parallax sheets would be overdraw in front of a real horizon.
+                    // it — its parallax sheets would be overdraw in front of a real horizon
+                    // (and are its backdrop when the world could not be built).
                     suppressedChapters: this.oneWorldEnabled ? ONE_WORLD_CHAPTERS : [],
                 });
                 // THE STEAM QUENCH — the ch1 -> Act II occlusion moment (playground-proven in
@@ -3553,7 +3715,10 @@ export class OdysseyBoardController {
                 try {
                     const boundary12 = this.presentationLayout?.chapterPositions?.[1];
                     if (Number.isFinite(boundary12)) {
-                        this.steamQuench = createSteamQuench();
+                        // The golden climb's decks per tier (each costs a full-screen noise pass).
+                        this.steamQuench = createSteamQuench({
+                            decks: pickByQualityTier(this.qualityName, STEAM_DECKS_BY_TIER),
+                        });
                         const at = getOdysseyPathPointAt(boundary12);
                         this.steamQuench.mesh.position.set(at.x, at.y, at.z);
                         this.steamQuench.mesh.visible = false; // gated in the update below
@@ -3641,7 +3806,7 @@ export class OdysseyBoardController {
                     console.warn('[OdysseyBoard] the Earth below unavailable (non-fatal):', error);
                     this.orbitEarth = null;
                 }
-                // THE SUMMIT BIRDS — a kettle soaring beside the chapter-5 mountain (see
+                // THE SUMMIT BIRDS — griffon vultures soaring beside the chapter-5 mountain (see
                 // composition/odyssey-summit-birds.js). One opaque instanced draw, created here
                 // so the board-presentation compile below builds its pipeline before the reveal;
                 // after that it is uniforms only. BISECT LEVER: ?odysseyNoBirds=1.
@@ -3649,6 +3814,7 @@ export class OdysseyBoardController {
                     if (this.oneWorldEnabled && !readBooleanUrlFlag('odysseyNoBirds')) {
                         this.summitBirds = createSummitBirds({
                             hazeColour: this.oneWorld?.cloudPalette?.skyHorizon || null,
+                            sunColour: this.oneWorld?.cloudPalette?.sunColour || null,
                         });
                         this.scene.add(this.summitBirds.mesh);
                     }
@@ -3658,7 +3824,8 @@ export class OdysseyBoardController {
                 }
                 // THE LOWLAND FLIGHTS — gulls over the surf, swallows over the meadows and a skein
                 // of geese across the massif (chapters 3-4, composition/odyssey-flights.js). Same
-                // pattern as the summit birds: one opaque instanced draw created here, so the
+                // pattern as the summit birds: one opaque instanced draw per flock (the Blender
+                // birds, all three on one material and so one pipeline) created here, so the
                 // board-presentation compile below builds it before the reveal; uniforms after.
                 // BISECT LEVER: ?odysseyNoFlights=1.
                 try {
@@ -3666,8 +3833,10 @@ export class OdysseyBoardController {
                         this.flights = createOdysseyFlights({
                             hazeColour: this.oneWorld?.cloudPalette?.skyHorizon || null,
                             sunColour: this.oneWorld?.cloudPalette?.sunColour || null,
+                            // The swallow fly-by past the meadow orbs; ?odysseyNoSwallowFlyby=1 drops it.
+                            ...(readBooleanUrlFlag('odysseyNoSwallowFlyby') ? { flyby: null } : {}),
                         });
-                        this.scene.add(this.flights.mesh);
+                        this.scene.add(this.flights.group);
                     }
                 } catch (error) {
                     console.warn('[OdysseyBoard] flights unavailable (non-fatal):', error);
@@ -3687,6 +3856,73 @@ export class OdysseyBoardController {
                 } catch (error) {
                     console.warn('[OdysseyBoard] eagle unavailable (non-fatal):', error);
                     this.eagle = null;
+                }
+                // THE GLADE'S DEER (chapters 2-3, composition/odyssey-deer.js): a herd of red deer
+                // grazing the slope above the chapter-3 shore. Created HIDDEN and GPU-free like the
+                // eagle: fetched as chapter 2 begins, live-compiled while idle, only then drawn (see
+                // _tickDeer). Their hooves stand on the world's own height mirror.
+                // BISECT LEVER: ?odysseyNoDeer=1.
+                try {
+                    if (this.oneWorldEnabled && !readBooleanUrlFlag('odysseyNoDeer')) {
+                        this.deer = createOdysseyDeer({
+                            hazeColour: this.oneWorld?.cloudPalette?.skyHorizon || null,
+                            sunColour: this.oneWorld?.cloudPalette?.sunColour || null,
+                            heightAt: this.oneWorld?.heightAt || undefined,
+                        });
+                        this.scene.add(this.deer.group);
+                    }
+                } catch (error) {
+                    console.warn('[OdysseyBoard] deer unavailable (non-fatal):', error);
+                    this.deer = null;
+                }
+                // LIFE AT THE POND (chapter 3, composition/odyssey-pond-life.js): two swans on the
+                // tarn (their wakes drawn by its water), a heron in its shallows, a hind and calf
+                // that come down to drink. The deer's lifecycle (see _tickPondLife).
+                // BISECT LEVER: ?odysseyNoPondLife=1.
+                try {
+                    if (this.oneWorldEnabled && !readBooleanUrlFlag('odysseyNoPondLife')) {
+                        this.pondLife = createOdysseyPondLife({
+                            hazeColour: this.oneWorld?.cloudPalette?.skyHorizon || null,
+                            sunColour: this.oneWorld?.cloudPalette?.sunColour || null,
+                            heightAt: this.oneWorld?.heightAt || undefined,
+                            world: this.oneWorld,
+                        });
+                        this.scene.add(this.pondLife.group);
+                    }
+                } catch (error) {
+                    console.warn('[OdysseyBoard] pond life unavailable (non-fatal):', error);
+                    this.pondLife = null;
+                }
+                // THE MASSIF'S IBEX (chapter 4, composition/odyssey-ibex.js): a buck, two nannies and a
+                // kid on the rock band's shelf at the massif's foot; the deer's lifecycle (fetched near
+                // their window, live-compiled while idle, then drawn). BISECT LEVER: ?odysseyNoIbex=1.
+                try {
+                    if (this.oneWorldEnabled && !readBooleanUrlFlag('odysseyNoIbex')) {
+                        this.ibex = createOdysseyIbex({
+                            hazeColour: this.oneWorld?.cloudPalette?.skyHorizon || null,
+                            sunColour: this.oneWorld?.cloudPalette?.sunColour || null,
+                            heightAt: this.oneWorld?.heightAt || undefined,
+                        });
+                        this.scene.add(this.ibex.group);
+                    }
+                } catch (error) {
+                    console.warn('[OdysseyBoard] ibex unavailable (non-fatal):', error);
+                    this.ibex = null;
+                }
+                // THE MEADOW'S WILD HORSES (chapters 3-4, composition/odyssey-horses.js): the deer's
+                // lifecycle (driveOdysseyHorses). BISECT LEVER: ?odysseyNoHorses=1.
+                try {
+                    if (this.oneWorldEnabled && !readBooleanUrlFlag('odysseyNoHorses')) {
+                        this.horses = createOdysseyHorses({
+                            hazeColour: this.oneWorld?.cloudPalette?.skyHorizon || null,
+                            sunColour: this.oneWorld?.cloudPalette?.sunColour || null,
+                            heightAt: this.oneWorld?.heightAt || undefined,
+                        });
+                        this.scene.add(this.horses.group);
+                    }
+                } catch (error) {
+                    console.warn('[OdysseyBoard] wild horses unavailable (non-fatal):', error);
+                    this.horses = null;
                 }
                 // THE AIR (composition/odyssey-air-motes.js): pollen over the shore, down on the
                 // meadows, diamond dust on the climb — one additive draw of world-anchored motes in
@@ -3915,6 +4151,7 @@ export class OdysseyBoardController {
         const canvas = this.renderer.domElement;
 
         canvas.addEventListener('mousemove', this.boundHandlers.mousemove);
+        canvas.addEventListener('mouseleave', this.boundHandlers.mouseleave);
         canvas.addEventListener('click', this.boundHandlers.click);
 
         // Touch support
@@ -3941,6 +4178,7 @@ export class OdysseyBoardController {
         const canvas = this.renderer?.domElement;
         if (canvas) {
             canvas.removeEventListener('mousemove', this.boundHandlers.mousemove);
+            canvas.removeEventListener('mouseleave', this.boundHandlers.mouseleave);
             canvas.removeEventListener('click', this.boundHandlers.click);
             canvas.removeEventListener('touchstart', this.boundHandlers.touchstart);
             canvas.removeEventListener('touchmove', this.boundHandlers.touchmove);
@@ -3959,6 +4197,10 @@ export class OdysseyBoardController {
         const rect = this.renderer.domElement.getBoundingClientRect();
         this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
         this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+        // The look around (LOOK_AROUND in the camera): a mouse over the map, not a pen or touch.
+        if ((!event.pointerType || event.pointerType === 'mouse') && !event.sourceCapabilities?.firesTouchEvents) {
+            this.cameraController?.setLookPointer?.(this.mouse.x, this.mouse.y);
+        }
 
         // Check for level node hover
         this.checkHover();
@@ -4592,11 +4834,12 @@ export class OdysseyBoardController {
             await this._requestGlideChapters(currentChapter, targetChapter);
             if (!isCurrent()) return false;
             // A request can fail, still be pending, or resolve without creating scenery.
-            // One World supplies suppressed chapters without a separate environment.
+            // The One World's chapters have no environment of their own: they wait for the world
+            // while it is coming, and stay reachable if it was given up (ADR-0022).
             const hasEnvironment = this.environmentManager?.environments?.has(targetChapter);
-            const hasWorldScenery = this.oneWorld
+            const worldChapterReady = (this.oneWorld || this.oneWorldEnabled === false)
                 && this.environmentManager?.suppressedChapters?.has(targetChapter);
-            if (!hasEnvironment && !hasWorldScenery) return false;
+            if (!hasEnvironment && !worldChapterReady) return false;
             await this._compileGlideChapters(currentChapter, targetChapter);
             if (!isCurrent()) return false;
             // Reduced motion cuts instead of gliding 0.9-3.5 s (audit 2026-10-18). A caller's
@@ -4608,7 +4851,8 @@ export class OdysseyBoardController {
                     this.computeTravelDuration(currentProgress, targetProgress),
                 ));
             const travelOptions = options.pathTravel === true || options.isPaused || options.isCurrent
-                ? [{ isCurrent, isPaused: options.isPaused }] : [];
+                || options.travelProfile
+                ? [{ isCurrent, isPaused: options.isPaused, profile: options.travelProfile }] : [];
             const arrived = await this.cameraController.travelToPosition(targetProgress, duration, ...travelOptions);
             if (arrived === false || !isCurrent()) return false;
         }
@@ -4641,6 +4885,118 @@ export class OdysseyBoardController {
             traveled,
         });
         return true;
+    }
+
+    /**
+     * THE OPENING SWEEP (OPENING_SWEEP): from where the map opened (orb 1) to `levelId`. Holds at
+     * the start until every chapter on the way is built, compiled and warmed (or OPENING_SWEEP's
+     * cap), then glides there and frames the orb as a click would (its panel follows through
+     * onLevelSelect). The music stays on the track the board opened with, and the seams it crosses
+     * play no stingers. Any scroll, orb choice or teardown ends it.
+     * @param {number} levelId
+     * @param {{isCurrent?: () => boolean}} [options]
+     * @returns {Promise<boolean>} whether it arrived and framed the orb
+     */
+    async playOpeningSweep(levelId, { isCurrent = () => true } = {}) {
+        const cc = this.cameraController;
+        const node = this.nodeManager?.nodes?.get(levelId);
+        if (this._disposed || !cc || !node) return false;
+        const chapterPositions = this.presentationLayout?.chapterPositions;
+        const toChapter = node.config?.chapter ?? 1;
+        const levelProgress = node.pathPosition ?? cc.getCurrentPosition();
+        const target = resolveOrbParkProgress(toChapter, levelProgress, chapterPositions);
+        const fromChapter = this.environmentManager?.getBlendState?.(cc.getCurrentPosition())?.activeChapter ?? 1;
+        const sequence = this.selectionSequence;
+        const inputAt = cc.travelModel?.lastInputAt || 0;
+        const untouched = () => !this._disposed && this.isActive && isCurrent() !== false
+            && this.selectionSequence === sequence && (cc.travelModel?.lastInputAt || 0) === inputAt;
+        const startedAt = performance.now();
+        this._openingSweepActive = true;
+        try {
+            // Build (urgent) and compile + warm (the drain, nearest first) everything on the way.
+            this._requestGlideChapters(fromChapter, toChapter).catch(() => false);
+            for (let ch = Math.min(fromChapter, toChapter); ch <= Math.max(fromChapter, toChapter); ch += 1) {
+                this._queueChapterPrewarm(ch);
+            }
+            for (;;) {
+                if (!untouched()) return false;
+                const held = performance.now() - startedAt;
+                if (held >= OPENING_SWEEP.maxHoldMs) break;
+                if (held >= OPENING_SWEEP.minHoldMs && this._openingSweepPathReady(fromChapter, toChapter)) break;
+                // eslint-disable-next-line no-await-in-loop
+                await new Promise((resolve) => { setTimeout(resolve, 100); });
+            }
+            this._openingSweepTimings = {
+                holdMs: Math.round(performance.now() - startedAt),
+                ready: this._openingSweepPathReady(fromChapter, toChapter),
+                chapters: this._openingSweepPathStates(fromChapter, toChapter),
+            };
+            const travelDuration = computeOpeningSweepDuration(cc.getCurrentPosition(), target, chapterPositions);
+            this._openingSweepTimings.flightMs = travelDuration;
+            console.log('[OdysseyBoard] opening sweep', JSON.stringify(this._openingSweepTimings));
+            return await this.travelToLevel(levelId, { travelDuration, isCurrent, travelProfile: 'sweep' });
+        } finally {
+            this._openingSweepActive = false;
+            // Ended early (a scroll mid-flight): the music catches up with the chapter it is in.
+            const here = this.environmentManager?.getBlendState?.(cc.getCurrentPosition())?.activeChapter;
+            if (Number.isFinite(here)) this._syncChapterMusic(here);
+        }
+    }
+
+    /**
+     * Whether everything the opening sweep flies through is ready: each chapter after the one on
+     * screen built, compiled and render-warmed, or, for the One World's chapters, the world compiled
+     * (nothing to wait for once the world is given up).
+     * @param {number} fromChapter
+     * @param {number} toChapter
+     * @returns {boolean}
+     * @private
+     */
+    _openingSweepPathReady(fromChapter, toChapter) {
+        const suppressed = this.environmentManager?.suppressedChapters;
+        const step = toChapter >= fromChapter ? 1 : -1;
+        for (let ch = fromChapter + step; ch !== toChapter + step; ch += step) {
+            if (suppressed?.has(ch)) {
+                if (this.oneWorld && !this._worldCompiledForSweep()) return false;
+            } else {
+                const env = this.environmentManager?.environments?.get(ch);
+                if (!env || !env.prewarmed || !env._renderWarmed) return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Whether One World has compiled: in the pre-reveal pool (its timing is recorded when it lands;
+     * a failed compile abandons the world, so this.oneWorld is gone then) or by the post-reveal queue.
+     * @returns {boolean}
+     * @private
+     */
+    _worldCompiledForSweep() {
+        return this._oneWorldCompiled === true || this._compileTimings?.['one-world'] != null;
+    }
+
+    /**
+     * Each chapter's state on the opening sweep's way, for the log and the probes: 'world' (drawn by
+     * the One World, compiled), 'world-cold', 'no-world', 'warm', 'compiled', 'built' or 'missing'.
+     * @param {number} fromChapter
+     * @param {number} toChapter
+     * @returns {Record<number, string>}
+     * @private
+     */
+    _openingSweepPathStates(fromChapter, toChapter) {
+        const out = {};
+        const suppressed = this.environmentManager?.suppressedChapters;
+        const step = toChapter >= fromChapter ? 1 : -1;
+        for (let ch = fromChapter + step; ch !== toChapter + step; ch += step) {
+            const env = this.environmentManager?.environments?.get(ch);
+            if (suppressed?.has(ch) && !this.oneWorld) out[ch] = 'no-world';
+            else if (suppressed?.has(ch)) out[ch] = this._worldCompiledForSweep() ? 'world' : 'world-cold';
+            else if (!env) out[ch] = 'missing';
+            else if (env._renderWarmed) out[ch] = 'warm';
+            else out[ch] = env.prewarmed ? 'compiled' : 'built';
+        }
+        return out;
     }
 
     /**
@@ -4971,6 +5327,10 @@ export class OdysseyBoardController {
         // The lowland flights (same contract) and the massif's eagle (fetch/compile lifecycle).
         if (this.flights) this.flights.update(this.time, cameraProgress);
         if (this.eagle) this._tickEagle(delta, cameraProgress);
+        if (this.deer) this._tickDeer(cameraProgress);
+        if (this.pondLife) this._tickPondLife(cameraProgress);
+        if (this.ibex) this.ibex.tick(this, cameraProgress);
+        if (this.horses) driveOdysseyHorses(this, this.horses, cameraProgress);
         if (this.airMotes) this.airMotes.update(this.time, cameraProgress);
         if (this.meadowLife) this.meadowLife.update(this.time, cameraProgress);
         if (this.spindrift) this.spindrift.update(this.time, cameraProgress);
@@ -5594,6 +5954,22 @@ export class OdysseyBoardController {
         this.progressData = progressData;
         this.nodeManager?.updateFromProgress(progressData);
         this._syncPathFrontier(progressData);
+        this._publishJourneyChart();
+    }
+
+    /**
+     * Hand the orbs' places and progress to the chapters (the finale's constellation of the
+     * journey, chapter 8). Cheap: sixty plain records, rebuilt only when progress or layout moves.
+     * @private
+     */
+    _publishJourneyChart() {
+        if (typeof this.nodeManager?.getJourneyChart !== 'function') return;
+        const chart = this.nodeManager.getJourneyChart();
+        this.environmentManager?.setJourneyChart?.(chart);
+        // Every orb done: the eye at the journey's end looks up at it (resolveJourneyEndLook).
+        if (this.cameraController) {
+            this.cameraController.journeyComplete = chart.length > 0 && chart.every((orb) => orb.completed);
+        }
     }
 
     /**
@@ -5650,6 +6026,7 @@ export class OdysseyBoardController {
             this.nodeManager.updateFromProgress(this.progressData);
             // The re-laid-out nodes moved along the path; the lit frontier follows them.
             this._syncPathFrontier(this.progressData);
+            this._publishJourneyChart();
         }
 
         this.cameraController.applyLayout(this.pathRenderer.pathCurve, {
@@ -5831,6 +6208,8 @@ export class OdysseyBoardController {
     _syncChapterMusic(chapterId) {
         // Not before the board's own first chapter music (setup flips the chapter before it).
         if (this._odysseyMusicChapter == null) return false;
+        // The opening sweep keeps its destination's track (playOpeningSweep).
+        if (this._openingSweepActive) return false;
         if (!Number.isFinite(chapterId) || chapterId === this._odysseyMusicChapter) return false;
         const crossfadeDurationMs = getChapterProfile(chapterId)?.transition?.crossfadeDurationMs || 3500;
         return this._applyChapterMusic(chapterId, {
@@ -5844,6 +6223,7 @@ export class OdysseyBoardController {
         if (!boundaryId || this.seamMusicBoundaryId === boundaryId) {
             return false;
         }
+        if (this._openingSweepActive) return false;
 
         this.seamMusicBoundaryId = boundaryId;
         const crossfadeDurationMs = transition.crossfadeDurationMs
@@ -5858,6 +6238,8 @@ export class OdysseyBoardController {
     }
 
     _playThresholdStinger(boundaryId, intensity = 1, transition = null) {
+        // A stinger at every seam the opening sweep crosses would be a pile of them in seconds.
+        if (this._openingSweepActive) return;
         const profile = getOdysseyThresholdProfile(boundaryId);
         const stinger = transition?.stinger || profile.stinger;
         try {
@@ -6060,6 +6442,22 @@ export class OdysseyBoardController {
         if (this.eagle) {
             this.eagle.dispose();
             this.eagle = null;
+        }
+        if (this.deer) {
+            this.deer.dispose();
+            this.deer = null;
+        }
+        if (this.pondLife) {
+            this.pondLife.dispose();
+            this.pondLife = null;
+        }
+        if (this.ibex) {
+            this.ibex.dispose();
+            this.ibex = null;
+        }
+        if (this.horses) {
+            this.horses.dispose();
+            this.horses = null;
         }
         if (this.meadowLife) {
             this.meadowLife.dispose();

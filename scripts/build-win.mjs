@@ -84,15 +84,21 @@ if (process.platform !== 'win32') {
 // in main.js achieves the same effect without a custom C executable.
 
 async function build() {
-    // Release gates first (Phase 0.4): warns in dev, hard-fails under
-    // SERENITY_RELEASE=1 (e.g. placeholder Steam AppID 480). runCommand exits
-    // the process on a non-zero status, so a failed gate stops the build here.
+    // Release gates first (Phase 0.4): a build that would ship a steam_appid.txt always
+    // fails; SERENITY_RELEASE=1 (a store build) also needs the release AppID in
+    // electron/steam-app-id.js. runCommand exits the process on a non-zero status, so
+    // a failed gate stops the build here.
     runCommand('node', ['scripts/release-gate-check.mjs']);
 
     ensureWindowsIcon();
 
     const viteDone = runCommandAsync('vite', ['build']);
     await viteDone;
+
+    // The web build's artifact check, on the same dist/ the package is made from: the credits,
+    // notices, licences, privacy page and copyright statement are there and current, and the
+    // bundle is free of what the build strips. A failure stops the build before packaging.
+    runCommand('node', ['scripts/pages-artifact-check.mjs']);
 
     const electronBuilderArgs = ['--win', '--x64'];
     delete process.env.SERENITY_SKIP_ELECTRON_NODE_MODULE_SCAN;

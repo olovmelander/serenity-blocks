@@ -32,8 +32,8 @@ const allowedInvokeChannels = new Set([
     'steam:getLobbies', 'steam:getLobbyData', 'steam:setLobbyData',
     'steam:getLobbyMembers', 'steam:getLobbyOwner',
     'steam:sendP2PPacket', 'steam:readP2PPacket',
-    'steam:isP2PPacketAvailable', 'steam:closeP2PSession',
-    'steam:getDiagnostics',
+    'steam:isP2PPacketAvailable', 'steam:closeP2PSession', 'steam:setP2PPeerPolicy',
+    'steam:getNetworkTransport', 'steam:getDiagnostics',
 ]);
 
 const allowedEventChannels = new Set([
@@ -116,6 +116,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     // preload doesn't reliably expose process.env, so main.js passes this via
     // webPreferences.additionalArguments instead (documented sandbox-safe channel).
     diagnosticsEnabled: process.argv.includes('--serenity-diagnostics-enabled'),
+    // A shipped build: it ignores the development overrides (src/ui/developer-surfaces.js).
+    isPackaged: process.argv.includes('--serenity-packaged'),
     getDesktopRuntimeConfig: () => invoke('desktop:get-runtime-config'),
     getProcessMetrics: () => invoke('desktop:get-process-metrics'),
     getGPUHealth: () => invoke('desktop:get-gpu-health'),

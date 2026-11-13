@@ -272,7 +272,15 @@ lens on the fox (`foxCam`, `foxAct`).
 
 ![Trot and gallop, one cycle each, as the CPU preview draws them](winter-fox-fires/fox-gait.webp)
 
-![The skeleton on the straightened mesh, and which bone holds what](winter-fox-fires/fox-rig.webp)
+![The skeleton on the mesh of the time, and which bone holds what](winter-fox-fires/fox-rig.webp)
+
+**Remodelled 2026-11-04.** The body is now modelled in Blender round the same joints
+(`scripts/blender/winter_arctic_fox.py`, the polar bear's method): round and young, a big head on a
+short muzzle, nearly round eyes, soft round ears, a chubby body in a deep ruff, furred paws and a
+full brush of a tail, half the triangles of the mesh before it (24 000), symmetric, its tail bones
+on the midline. The skeleton's joints and the solver are unchanged, so every gait and act above
+carries over; the marks for its nose and eyes moved with the shorter face. The pictures above
+show the earlier mesh. `node scripts/winter/rig-fox.mjs --model` makes it, byte for byte.
 
 Not done: it has no ear or jaw bones; a paw that is planted when the pace changes slides a
 little until its next step (the gait is a function of how far it has run, not a memory of where
@@ -338,7 +346,7 @@ physical phones; local multiplayer and Infinity layouts in a capture (their rout
 unit-tested only); the real game in an upright window; the icon on an Odyssey level orb; long
 sessions. `docs/theme-screenshots/winter.png` still shows the previous artwork (a fleet capture
 writes it). Comments in a few other modules still name files of the earlier Winter theme as
-their lineage (`sky-children-v2`, `void-ember`, the Odyssey forest geometry), and ADR-0015's
+their lineage (`rainbow-terraces`, `void-ember`, the Odyssey forest geometry), and ADR-0015's
 third finding still lists the Winter theme as a consumer of the shared mountain language, which
 it no longer is (`odyssey-wave46-scope-invariants.test.js` now pins the opposite).
 
@@ -348,7 +356,7 @@ Run `npm run dev:playground`, then:
 
 `/playground.html?effect=winter&t=20&quality=High&board=1&hud=0`
 
-Add `event=lock|drop|clear|quad|tspin|perfect|levelUp|over` with `eventAge=<s>`, and `combo=<n>`,
+Add `event=lock|drop|clear|quad|twist|perfect|levelUp|over` with `eventAge=<s>`, and `combo=<n>`,
 `level=<n>` (one hour on per level), `lines=<n>`, `u=<0..1>`, `row=<r>`, `color=<hex>`. The
 clock turns the hours too: `t=20` is the first hour at rest, `t=62` half-way into the second,
 `t=110`, `206`, `302` and `398` the second to the fifth at rest. `locks=<n>`

@@ -177,6 +177,16 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
     toggle('odysseyDeferSeamCompilesOff', 'Disables deferred transition compilation, '
         + 'restoring the pre-reveal barrier.'),
     parameter(
+        'odysseyOpeningSweep',
+        'Opens the map at orb 1 and glides to the next orb to play when the mode starts.',
+        '0 opens framed on that orb at once',
+        'On',
+        '0',
+        {
+            sources: ['src/ui/odyssey/odyssey-opening-sweep.js'],
+        },
+    ),
+    parameter(
         'odysseyLiveCompile',
         'Compiles background chapters through the running renderer before warming them.',
         '0 disables; other values enable',
@@ -402,14 +412,6 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
             notes: 'Adaptive quality can subsequently change this value.',
         },
     ),
-    parameter(
-        'odysseyOneWorld',
-        'Uses one continuous landscape across chapters 2–5; disabling restores the legacy chapter scenes.',
-        '0 or false disables; other values enable',
-        'On',
-        '0',
-        { scope: 'Odyssey, chapters 2–5' },
-    ),
     toggle('odysseyWorldBakeSync', 'Runs world scenery preparation on the main thread instead of workers.', {
         scope: WORLD_SCOPE,
     }),
@@ -517,11 +519,19 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
         { scope: WORLD_SCOPE },
     ),
     parameter(
-        'lakeTint',
-        'Chooses a comparison palette for the continuous world’s northern lake.',
-        'mirror, ocean, tarn, ghibli, deepstill or alpine',
-        'alpine',
-        'tarn',
+        'odysseyCloudLook',
+        'Chooses how the Act II clouds are painted and laid out, for comparing looks.',
+        'today, light or banks; anything else uses banks',
+        'banks',
+        'today',
+        { scope: WORLD_SCOPE },
+    ),
+    parameter(
+        'odysseyForestGreens',
+        'Chooses the palette of the Act II broadleaf crowns, for comparing greens.',
+        'mosaic, today or deep; anything else uses mosaic',
+        'mosaic',
+        'deep',
         {
             scope: WORLD_SCOPE, sources: [BOARD, 'src/rendering/odyssey/world/odyssey-world-renderer.js'],
         },
@@ -548,8 +558,17 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
     toggle('odysseyNoFlights', 'Removes the gulls, swallows and geese of chapters 3 and 4 for scene comparisons.', {
         scope: 'Odyssey shore and meadows, One World enabled',
     }),
+    toggle('odysseyNoSwallowFlyby', 'Removes the swallow that now and then sweeps past the meadow orbs (L16-L24).', {
+        scope: 'Odyssey meadows, One World enabled',
+    }),
     toggle('odysseyNoEagle', 'Removes the eagle thermalling off the massif in chapters 4 and 5.', {
         scope: 'Odyssey mountains, One World enabled',
+    }),
+    toggle('odysseyNoDeer', 'Removes the red deer grazing the slope above the chapter 3 shore.', {
+        scope: 'Odyssey shore and meadows, One World enabled',
+    }),
+    toggle('odysseyNoPondLife', 'Removes the swans, the heron and the drinking deer at the chapter 3 tarn.', {
+        scope: 'Odyssey shore and meadows, One World enabled',
     }),
     toggle('odysseyNoAirMotes', 'Removes the pollen, down and diamond dust in the air of chapters 3 to 5.', {
         scope: 'Odyssey Act II air, One World enabled',
@@ -643,19 +662,6 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
             scope: 'Odyssey chapter 1: Earth Core', sources: [EARTH],
         },
     ),
-    parameter(
-        'ch3HeroMirror',
-        'Uses a real planar mirror for the legacy Surface World lake.',
-        '1 or true enables; 0 or false disables',
-        'On at High, Ultra and Extreme; off at lower quality',
-        '1',
-        {
-            scope: 'Odyssey chapter 3 legacy scene (odysseyOneWorld=0)',
-            sources: ['src/rendering/odyssey/chapter-environments/surface-world.js'],
-            notes: 'Without an explicit URL value, '
-                + 'localStorage odyssey.ch3HeroMirror=1 or 0 overrides the quality default.',
-        },
-    ),
     ...[
         ['odysseyCh6NoDome', 'Removes the space chapter’s background dome.'],
         ['odysseyCh6NoHeroes', 'Removes the space chapter’s black hole, gas giant and galaxy.'],
@@ -666,6 +672,8 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
         ['odysseyCh6GiantAurora', 'Builds the retired auroral crown on the ringed giant, for comparison.'],
         ['odysseyCh6ProceduralDome', 'Restores the old procedural space dome instead of the baked dome.'],
         ['odysseyCh6NebulaSprites', 'Restores the old nebula sprites instead of the sculpted nebula field.'],
+        ['odysseyCh6Clutter', 'Builds the space chapter’s retired gas field, rock garland, near dust and glitter.'],
+        ['odysseyCh6PaintedGalaxy', 'Restores the old painted galaxy quad instead of the theme’s disc and suns.'],
     ].map(([name, description]) => toggle(name, description, {
         scope: 'Odyssey chapter 6: Space', sources: [COSMOS],
     })),
@@ -693,6 +701,10 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
             notes: 'For captures and timing: the tunnel and the fold at the same place.',
         },
     ),
+    toggle('odysseyPaintedHole', 'Restores the painted black hole (ring, fold arcs, band) over the traced one.', {
+        scope: 'Odyssey chapters 6 and 7: Space and Black Hole',
+        sources: [COSMOS, 'src/rendering/odyssey/chapter-environments/black-hole-transcendence.js'],
+    }),
     toggle('odysseyCh6CorridorSheets', 'Restores the retired additive haze sheets along the space corridor.', {
         scope: 'Odyssey chapter 6: Space',
         sources: ['src/rendering/odyssey/composition/odyssey-corridor-field.js'],
@@ -700,10 +712,10 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
     parameter(
         'chapter',
         'Chooses the first isolated scene shown in the Odyssey renderer pilot.',
-        'deep-ocean, earth-core, surface-world, mountain-peaks, sky-drift, cosmic-expanse, '
-            + 'black-hole-transcendence, urban-dreams, path, level-nodes or threshold-breach',
-        'deep-ocean',
+        'earth-core, cosmic-expanse, black-hole-transcendence, urban-dreams, path, level-nodes or '
+            + 'threshold-breach',
         'earth-core',
+        'cosmic-expanse',
         {
             scope: 'odyssey-webgpu-pilot.html only',
             sources: [PILOT],

@@ -1114,19 +1114,18 @@ class SerenityBlocks {
         // Listen for main-process window focus/blur events — more reliable than
         // visibilitychange for alt-tab on Windows where focus changes may not
         // trigger a visibility state update in Electron.
-        if (window.electronAPI?.onRuntimeEvent) {
-            window.electronAPI.onRuntimeEvent((payload) => {
-                if (payload?.type !== 'window-focus-changed') return;
-                const isFocused = !!payload.payload?.focused;
-                if (isFocused && !this.isTabVisible) {
-                    this.isTabVisible = true;
-                    this.handleVisibilityChange(true);
-                } else if (!isFocused && this.isTabVisible && this.backgroundTabBehavior !== 'continue') {
-                    this.isTabVisible = false;
-                    this.handleVisibilityChange(false);
-                }
-            });
-        }
+        const focusUnsubscribe = window.electronAPI?.onRuntimeEvent?.((payload) => {
+            if (payload?.type !== 'window-focus-changed') return;
+            const isFocused = !!payload.focused;
+            if (isFocused && !this.isTabVisible) {
+                this.isTabVisible = true;
+                this.handleVisibilityChange(true);
+            } else if (!isFocused && this.isTabVisible && this.backgroundTabBehavior !== 'continue') {
+                this.isTabVisible = false;
+                this.handleVisibilityChange(false);
+            }
+        });
+        if (focusUnsubscribe) this.cleanupHandlers.push(focusUnsubscribe);
 
         console.log('[Visibility] Background tab throttling initialized:', this.backgroundTabBehavior);
     }
@@ -2122,6 +2121,7 @@ class SerenityBlocks {
         if (this.soundManager) {
             this.soundManager.setMusicVolume(currentSettings.musicVolume);
             this.soundManager.setSFXVolume(currentSettings.sfxVolume);
+            this.soundManager.setSoundSet(currentSettings.soundSet);
         }
         if (!Array.isArray(this.soundManager.songsData) || this.soundManager.songsData.length === 0) {
             if (deferStartupAudio) {
@@ -2142,6 +2142,8 @@ class SerenityBlocks {
             this.soundManager.startBackgroundMusic();
         }
 
+        const audioUnlockController = new AbortController();
+        this.cleanupHandlers.push(() => audioUnlockController.abort());
         const resumeAudio = () => {
             this.soundManager.resumeAudioContext();
             if (this.soundManager?.ensureTrackPlaybackSynced) {
@@ -2154,13 +2156,10 @@ class SerenityBlocks {
             } else if (this.soundManager?.startBackgroundMusic) {
                 this.soundManager.startBackgroundMusic();
             }
-            document.removeEventListener('click', resumeAudio);
-            document.removeEventListener('keydown', resumeAudio);
+            audioUnlockController.abort();
         };
-
-        document.addEventListener('click', resumeAudio);
-        document.addEventListener('keydown', resumeAudio);
-
+        document.addEventListener('click', resumeAudio, { signal: audioUnlockController.signal });
+        document.addEventListener('keydown', resumeAudio, { signal: audioUnlockController.signal });
         // Theme manager
         this.themeCollection = getThemeCollection();
         sanitizeCollectionThemeSetting(this);
@@ -2231,6 +2230,7 @@ class SerenityBlocks {
         if (!isSafeMode) {
             this.scheduleDeferredStartupTask('steam-cloud-sync', async () => {
                 const { default: SteamCloudSyncManager } = await import('./core/steam/steam-cloud-sync.js');
+                if (this.isCleaningUp) return;
                 this.cloudSyncManager = new SteamCloudSyncManager({
                     themeCollection: this.themeCollection,
                     getOdysseyState: () => this.gameModeManager?.getMode?.('odyssey')?.odysseyState,
@@ -2868,6 +2868,7 @@ class SerenityBlocks {
                 console.error('[Main] Failed to start game from card selection:', error);
                 releaseLoadingSurface();
                 dismissCinematicLoadingOverlay(300);
+                this.modalManager.show('start');
                 window.dispatchEvent(new CustomEvent('serenity:toast', { detail: { type: 'error', message: `The game could not start. ${error.message}` } }));
             }
         };
@@ -3056,16 +3057,10 @@ class SerenityBlocks {
                 }
             },
             onThemeLinkedSfxChange: (enabled) => {
-                console.log('[Main] Theme-Linked SFX toggled:', enabled);
-                if (enabled) {
-                    // Immediately apply sound set based on current theme
-                    const currentTheme = this.themeManager.activeThemeName;
-                    if (currentTheme) {
-                        const soundSet = THEME_SFX_MAP[currentTheme] || 'Zen';
-                        console.log(`[Main] Theme-Linked SFX enabled: Setting ${soundSet} for theme ${currentTheme}`);
-                        this.soundManager.setSoundSet(soundSet);
-                    }
-                }
+                // On: the current theme's set, at once. Off: back to the player's own.
+                const currentTheme = this.themeManager.activeThemeName;
+                if (!enabled) this.soundManager.setSoundSet(this.settingsManager.get().soundSet);
+                else if (currentTheme) this.soundManager.setSoundSet(THEME_SFX_MAP[currentTheme] || 'Zen');
             },
             onGameModeChange: async (mode) => {
                 console.log('[Main] Game mode changed to:', mode);
@@ -3941,7 +3936,7 @@ class SerenityBlocks {
             this.soundManager.setTrack(settings.musicTrack);
         }
         if (changes.soundSet) {
-            this.soundManager.sfxPlayer.setSoundSet(settings.soundSet);
+            this.soundManager.setSoundSet(settings.soundSet);
         }
 
         if (changes.pieceLockRippleColor) {
@@ -4102,7 +4097,7 @@ class SerenityBlocks {
 
         // Check if GameModeManager has a running mode
         if (this.gameModeManager && this.gameModeManager.getCurrentMode()?.isRunning) {
-            this.gameModeManager.pauseCurrentMode();
+            this.gameModeManager.pauseCurrentMode({ endLook: true });
             return;
         }
 
@@ -4217,7 +4212,7 @@ class SerenityBlocks {
             console.log('[Main] Settings already open, just pausing game');
             // Just pause the game without showing modal again
             if (this.gameModeManager && this.gameModeManager.getCurrentMode()?.isRunning) {
-                this.gameModeManager.pauseCurrentMode();
+                this.gameModeManager.pauseCurrentMode({ endLook: true });
                 return;
             }
             if (!this.gameState.isPaused) {
@@ -4317,7 +4312,8 @@ class SerenityBlocks {
         this.gameplayInputQueue = [];
         this.inputController?.clearTimers?.();
         this.gamepadController?.clearAllDasTimers?.();
-        this.modalManager.hideAll();
+        // A results sheet that arrived under Settings stays: it is the way on from a finished run.
+        if (!this.modalManager.isVisible('gameOver')) this.modalManager.hideAll();
         this.lastTime = performance.now();
     }
 
@@ -4469,7 +4465,7 @@ class SerenityBlocks {
                 effectHandlers.lockBeat(piece);
                 currentMode?._infinityCameraEvent?.(playerNum - 1, 'lock', piece);
 
-                // Quadra handicap: accumulate per-opponent stamps on each placement
+                // Handicap: accumulate per-opponent stamps on each placement
                 // (no-op unless players have differing handicap levels).
                 multiplayerState?.accumulateHandicap?.(playerNum - 1);
 
@@ -4506,10 +4502,10 @@ class SerenityBlocks {
 
             currentMode?._maybeExpandPlayerGrid?.(playerState, sceneRef());
 
-            // Insert any pending garbage before spawning next piece (Quadra-style)
+            // Insert any pending garbage before spawning next piece
             const garbageQueue = multiplayerState.getGarbageQueue(playerIdentifier);
 
-            // Apply Quadra blind attacks FIRST. This both triggers the blackout
+            // Apply blind attacks FIRST. This both triggers the blackout
             // and removes leading blind/full_blind entries that would otherwise
             // block dequeueLineBurst() (which bails on a non-'line' head).
             const blindBurst = garbageQueue.takePendingBlindBurst?.() || [];
@@ -4551,9 +4547,8 @@ class SerenityBlocks {
             }
 
             currentMode?._maybeExpandPlayerGrid?.(playerState, sceneRef());
-            const nextCanvases = playerNum === 1
-                ? (currentMode?.p1NextCanvases || this.p1NextCanvases)
-                : (currentMode?.p2NextCanvases || this.p2NextCanvases);
+            const nextCanvases = currentMode?.playerNextCanvases?.get(playerNum)
+                || (playerNum === 1 ? this.p1NextCanvases : this.p2NextCanvases);
 
             spawnPiece(
                 playerState,

@@ -352,7 +352,7 @@ Your game is fully functional and playable **right now**!
 
 ## 📚 Documentation
 
-- **`FFA_MULTIPLAYER_IMPLEMENTATION.md`** - Original design doc (from Quadra)
+- **`FFA_MULTIPLAYER_IMPLEMENTATION.md`** - Original design doc (Quadra-inspired)
 - **`FFA_MULTIPLAYER_FIX_PLAN.md`** - Complete implementation plan
 - **`PHASE_1_COMPLETE_README.md`** - Phase 1 summary
 - **`PHASE_2_STATUS.md`** - Phase 2 summary
@@ -364,7 +364,7 @@ Your game is fully functional and playable **right now**!
 
 ## 🎉 Achievements Unlocked
 
-- ✅ Built a fully functional multiplayer Tetris game
+- ✅ Built a fully functional multiplayer block-stacking game
 - ✅ Implemented host-authoritative networking
 - ✅ Created Quadra-style garbage system
 - ✅ Added defensive mechanics (garbage counter)
@@ -376,16 +376,16 @@ Your game is fully functional and playable **right now**!
 
 ## 🙏 Credits
 
-**Implementation:** Based on Quadra (quadra.sourceforge.net)  
+**Inspiration:** Quadra (quadra.sourceforge.net)  
 **Framework:** Phaser 4  
 **Networking:** Custom P2P (mock Steam)  
-**Design:** Tetris 99, Jstris, Tetr.io inspiration
+**Design:** a 99-player battle stacker, Jstris, Tetr.io inspiration
 
 ---
 
 ## 🎮 Final Notes
 
-**This is a fully functional, playable FFA multiplayer Tetris game!**
+**This is a fully functional, playable FFA multiplayer block-stacking game!**
 
 Everything you need for competitive play is working:
 - Smooth 60 FPS gameplay

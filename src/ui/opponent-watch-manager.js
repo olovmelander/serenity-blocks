@@ -1,9 +1,13 @@
 import { COLORS, SHAPES } from '../core/constants.js';
-import { drawPieceSolid, drawPieceStyledUnified } from '../rendering/canvas/canvas-drawing-utils.js';
+import { drawLandingShadowCanvas, drawPieceSolid } from '../rendering/canvas/canvas-drawing-utils.js';
+import { garbageMaterialColor } from '../rendering/board-look.js';
 import { TetrominoStyleManager } from '../rendering/tetromino-style-manager.js';
 import { CanvasBoardEffects } from './effects/canvas-board-effects.js';
 import { eventBus, EVENTS } from '../events/event-bus.js';
 import { escapeAttribute, sanitizeCssColor } from '../utils/dom-safety.js';
+import { applyPlayerColor } from './board-walls.js';
+import { createSpectatorPadControls } from './spectator-pad-controls.js';
+import { menuCoversGame } from './sheet-input.js';
 import {
     createOutCard, createStatusCard, showOutCard, showStatusCard,
 } from './keystone/out-card.js';
@@ -289,7 +293,7 @@ export class OpponentWatchManager {
 
     /**
      * Calculates available space in the watch grid cells and sets explicit dimensions
-     * to guarantee perfect 1:2 Tetris aspect ratio without CSS flexbox bugs.
+     * to guarantee perfect 1:2 board aspect ratio without CSS flexbox bugs.
      * Dynamically measures actual chrome from the DOM for pixel-perfect sizing.
      */
     _handleResize() {
@@ -370,7 +374,7 @@ export class OpponentWatchManager {
         }
 
         // Cap opponent board height so multi-opponent layouts don't dwarf the hero/spotlight.
-        // COUNT-AWARE (Quadra shows a lone watched board near full size): a single opponent
+        // COUNT-AWARE (a lone watched board shows near full size): a single opponent
         // (1v1) is allowed to be LARGE; the cap tightens as the roster grows. For 1 opponent
         // the column width is the real bound (≈ left-column width), so this only guards height.
         const visibleCount = this.watchedPlayers.length || 1;
@@ -771,13 +775,15 @@ export class OpponentWatchManager {
     _getCellColor(cell, cache) {
         if (!cell || cell === 0) return null;
         if (typeof cell === 'string') {
+            if (cell === 'GARBAGE' || cell === 'CLEAN_GARBAGE') return this._garbageColor(cell);
             const fallback = COLORS[cell] || cell;
             return COLORS[cell]
                 ? this._getThemedColor(cell, fallback, cache)
                 : fallback;
         }
         if (typeof cell === 'number') {
-            return '#808080';
+            // A filled cell with no type: drawn in the world's material, never a neutral grey.
+            return this._garbageColor('GARBAGE');
         }
 
         let colorValue = cell.color;
@@ -786,14 +792,39 @@ export class OpponentWatchManager {
         }
 
         if (cell.type) {
-            const isGarbage = cell.type === 'GARBAGE' || cell.type === 'CLEAN_GARBAGE';
-            const isCustomColor = cell.color && cell.color !== '#808080';
-            if (!isGarbage || !isCustomColor) {
-                colorValue = this._getThemedColor(cell.type, colorValue, cache);
-            }
+            if (cell.type === 'GARBAGE' || cell.type === 'CLEAN_GARBAGE') return this._garbageColor(cell.type, colorValue);
+            colorValue = this._getThemedColor(cell.type, colorValue, cache);
         }
 
-        return colorValue || '#808080';
+        return colorValue || this._garbageColor('GARBAGE');
+    }
+
+    /**
+     * Garbage in the world's own material, tinted by its sender, as on the main boards
+     * (board-look.js).
+     * @param {string} type 'GARBAGE' or 'CLEAN_GARBAGE'
+     * @param {string} [color] the sender's colour, or the plain grey
+     * @returns {string} #rrggbb
+     */
+    _garbageColor(type, color) {
+        const material = this._getStyleManager()?.getWorldGarbage?.() || null;
+        const key = `${material}|${type}|${color}`;
+        if (!this._garbageColors) this._garbageColors = new Map();
+        const cached = this._garbageColors.get(key);
+        if (cached) return cached;
+        const toInt = (value) => {
+            const parsed = Number.parseInt(String(value || '').replace('#', ''), 16);
+            return Number.isNaN(parsed) ? null : parsed;
+        };
+        const plain = !color || color === COLORS.GARBAGE || color === COLORS.CLEAN_GARBAGE;
+        const int = garbageMaterialColor(toInt(material), {
+            attackerInt: plain ? null : toInt(color),
+            clean: type === 'CLEAN_GARBAGE',
+        });
+        const hex = `#${int.toString(16).padStart(6, '0')}`;
+        if (this._garbageColors.size > 64) this._garbageColors.clear();
+        this._garbageColors.set(key, hex);
+        return hex;
     }
 
     _getGhostAlpha(gridX, gridY) {
@@ -1004,6 +1035,24 @@ export class OpponentWatchManager {
             }
         }
         this._resizeSpotlight();
+    }
+
+    /**
+     * Spotlight the next (1) or previous (-1) board, in the grid's order: a controller's D-pad
+     * (a mini-board's click is mouse-only).
+     * @param {number} direction
+     * @returns {boolean} whether the spotlight moved
+     */
+    stepSpotlight(direction) {
+        const ids = [...this.playerBoards.keys()];
+        if (!this.spotlightMode || ids.length === 0 || !direction) return false;
+        const current = this._getPlayerId(this._resolveSpotlightPlayer());
+        const index = ids.indexOf(current);
+        const step = direction > 0 ? 1 : -1;
+        const next = index < 0 ? ids[0] : ids[(index + step + ids.length) % ids.length];
+        if (!next || next === current) return false;
+        this.setSpotlightPlayer(next);
+        return true;
     }
 
     /** The player object the spotlight should currently show (explicit pick, else a default). */
@@ -1390,8 +1439,9 @@ export class OpponentWatchManager {
         div.className = `opponent-mini-board ${startDead ? 'dead' : ''} ${startWaiting ? 'waiting' : ''}`.trim();
         div.dataset.playerId = playerId;
 
-        // Colours come from peers; only a hex colour may reach CSS (peerColor).
-        if (player.color) div.style.setProperty('--player-primary', sanitizeCssColor(player.color));
+        // Colours come from peers; only a hex colour may reach CSS (peerColor). The walls get
+        // a deepened one if it is light blue (board-walls.js).
+        if (player.color) applyPlayerColor(div, sanitizeCssColor(player.color));
         div.innerHTML = `
             <div class="opponent-plate">
                 <span class="opponent-name">${this._escapeHtml(player.name)}</span>
@@ -1552,11 +1602,11 @@ export class OpponentWatchManager {
                     hud.frags = frags;
                 }
 
-                // The player's colour: the stylesheet draws the well's walls, the plate's
-                // edge and the next tile from it (keystone-online.css).
+                // The player's colour: the stylesheet draws the well's walls (--player-wall), the
+                // plate's edge and the next tile from it (keystone-online.css).
                 if (state.color && hud.color !== state.color) {
                     hud.color = state.color;
-                    board.element.style.setProperty('--player-primary', sanitizeCssColor(state.color));
+                    applyPlayerColor(board.element, sanitizeCssColor(state.color));
                 }
 
                 if (garbage) this._updateGarbageMeter(board, state);
@@ -1989,7 +2039,7 @@ export class OpponentWatchManager {
             }
         }
 
-        // Tetris board is ALWAYS exactly 10 blocks wide.
+        // The board is ALWAYS exactly 10 blocks wide.
         // Calculate dynamic block size based on the new, true canvas width.
         const blockSize = canvas.width / 10;
 
@@ -2002,7 +2052,7 @@ export class OpponentWatchManager {
         // Render cohesive opponent grid blocks
         this._drawCohesiveGrid(ctx, grid, blockSize, this._colorCache);
 
-        // Render Quadra blind blackout veils
+        // Render blind blackout veils
         if (blindTimers) {
             if (blindTimers.field > 0) {
                 const ratio = blindTimers.field / (blindTimers.fieldMax || 4.0);
@@ -2157,10 +2207,11 @@ export class OpponentWatchManager {
 
         const pieceType = piece.type || piece.shapeKey;
         const fallbackColor = this._getPieceFallbackColor(piece, pieceType);
-        const styleConfig = this._buildPieceStyleConfig(pieceType, fallbackColor, colorCache);
+        const color = this._getThemedColor(pieceType, fallbackColor, colorCache) || fallbackColor;
         const offsetX = Math.round(Number(piece.x) || 0) * blockSize;
         const offsetY = (Math.floor(pieceY) - 4) * blockSize;
-        drawPieceStyledUnified(ctx, shape, offsetX, offsetY, blockSize, styleConfig, true, 1.0);
+        // Where the piece will land, a smooth shadow in its colour, no lines (board-look.js).
+        drawLandingShadowCanvas(ctx, shape, offsetX, offsetY, blockSize, color);
     }
 
     _drawCurrentPiece(ctx, piece, blockSize, colorCache) {
@@ -2231,6 +2282,8 @@ export class OpponentWatchManager {
      */
     destroy() {
         this.stopAnimationLoop();
+        this.spectatorPad?.dispose?.();
+        this.spectatorPad = null;
 
         if (this._themeUnsub) {
             try { this._themeUnsub(); } catch (e) { /* noop */ }
@@ -2306,6 +2359,18 @@ export class OpponentWatchManager {
 export function wireSpectatorSpotlight(watchManager, { getPlayerColor } = {}) {
     const spotlightCanvas = document.querySelector('#online-main-board .spectator-spotlight-canvas');
     if (!spotlightCanvas) return;
+    // A controller's D-pad left and right walk the spotlight (spectator-pad-controls.js); the
+    // manager's destroy() releases them with the match.
+    const gamepadController = globalThis.window?.gamepadController;
+    if (typeof gamepadController?.setPanelControls === 'function') {
+        watchManager.spectatorPad?.dispose?.();
+        watchManager.spectatorPad = gamepadController.setPanelControls(createSpectatorPadControls({
+            isActive: () => watchManager.spotlightMode
+                && !document.body?.classList?.contains('serenity-hub-open')
+                && !document.querySelector('.modal.visible') && !menuCoversGame(document),
+            step: (direction) => watchManager.stepSpotlight(direction),
+        }));
+    }
     const nameEl = document.querySelector('#online-main-board .spectator-spotlight-name');
     const fragsEl = document.querySelector('#online-main-board .spectator-spotlight-frags');
     const eyeEl = document.querySelector('#online-main-board .spectator-spotlight-eye');
@@ -2333,8 +2398,8 @@ export function wireSpectatorSpotlight(watchManager, { getPlayerColor } = {}) {
             // The watched player's colour: the stylesheet draws the plate's edge and the
             // well's walls from it (keystone-online.css), as on every other board.
             const color = sanitizeCssColor(player?.color || (player?.id && getPlayerColor?.(player.id)), '#5eead4');
-            playerCardEl?.style.setProperty('--player-primary', color);
-            eyeEl?.closest('.spectator-spotlight')?.style.setProperty('--player-primary', color);
+            applyPlayerColor(playerCardEl, color);
+            applyPlayerColor(eyeEl?.closest('.spectator-spotlight'), color);
         },
     });
 }

@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
 import {
     Break, Fn, If, Loop, int,
-    abs, atan, attribute, clamp, cos, cross, dFdx, dFdy, fwidth, dot, exp, exp2, float, floor, fract, frontFacing,
-    hash, length, max, min, mix, reflect, select, sign, sqrt,
+    abs, acos, atan, attribute, clamp, cos, cross, dFdx, dFdy, fwidth, dot, exp, exp2, float, floor, fract, frontFacing,
+    log2,
+    hash, length, max, min, mix, reflect, select, sign, sqrt, uniformArray,
     normalize, normalLocal, normalWorld, positionGeometry, positionLocal, positionWorld as positionWorldNode, sin,
     smoothstep, screenUV, step as tslStep, texture, uniform, uv, varying, varyingProperty, vec2, vec3, vec4,
     cameraPosition as cameraPositionNode,
@@ -12,6 +13,8 @@ import {
 
 import {
     ODYSSEY_MASSIFS,
+    ODYSSEY_NORTH_BEACH,
+    ODYSSEY_NORTH_BEACH_FRAME,
     ODYSSEY_NORTH_LAKE,
     ODYSSEY_SEA_LEVEL,
     ODYSSEY_SCULPT_PLATE,
@@ -39,17 +42,30 @@ import { buildHeroCloudGeometry } from './odyssey-hero-clouds.js';
 import { noise2 } from '../chapter-environments/shared/odyssey-tsl-noise.js';
 import { buildKelpGeometry, buildSpireGeometry, planOceanForms } from './odyssey-ocean-forms.js';
 import { buildCloudFieldGeometry } from './odyssey-cloud-field.js';
-import { antisolarSchedule, applyAntisolarSky } from './odyssey-sky-optics.js';
+import {
+    ODYSSEY_BOW, antisolarSchedule, bowSkyLight, bowSpectrum,
+} from './odyssey-sky-optics.js';
+import { ODYSSEY_SHOWER, showerBowVolume } from './odyssey-shower.js';
 import { CLOUD_FIELD_ANCHOR, ODYSSEY_CLOUD_FIELD_SPECS } from './odyssey-cloud-field-specs.js';
+import { WATER_CLOUD_SLOTS, buildWaterCloudProxies, selectWaterClouds } from './odyssey-water-clouds.js';
+import {
+    LAKE_RAMP, LAKE_WATER, SEA_ABSORB_GAIN, SEA_FILM, SEA_HORIZON_DOWN, SEA_RAMP, SEA_SURF,
+    WATER_SHORE_DEPTH_BIAS,
+} from './odyssey-water-looks.js';
 import {
     FOREST_LEAF_CARD, FOREST_TRUNK_PACK, buildForestTreeGeometry, packForestTrunkW,
 } from './odyssey-forest-geometry.js';
 import { forestLeafCardFragment, forestLeafCardUv, forestLeafCardVertex } from './odyssey-forest-cards.js';
 import { bakeForestLeafAtlas } from './odyssey-forest-leaf-atlas.js';
 import { forestLodDistanceForTier, getForestSpecies } from './odyssey-forest-species.js';
-import { scatterZonedForest } from './odyssey-forest-scatter.js';
+import { scatterZonedForest, shadeColourFor } from './odyssey-forest-scatter.js';
+import { forestGreensCrown, resolveForestGreens } from './odyssey-forest-greens.js';
 import { FOREST_SHADE_PLATE, FOREST_WORLD_SCALE, bakeForestShadeData } from './odyssey-forest-shade.js';
 import { ODYSSEY_HERO_CLOUD_SPECS } from './odyssey-hero-cloud-specs.js';
+import { bakeValleyMist } from './odyssey-valley-mist.js';
+import {
+    ODYSSEY_BOULDERS, boulderMatrix, buildBoulderGeometry, buildBoulderSites,
+} from './odyssey-boulders.js';
 import {
     billboardWorld, makeQuadInstancedGeometry,
 } from '../chapter-environments/shared/odyssey-tsl-billboard.js';
@@ -64,6 +80,8 @@ import {
 // so a re-shaped quench cannot leave fish visible through a thinner veil.
 import { behindSteamDepth, steamQuenchDensity } from '../composition/odyssey-steam-quench.js';
 import { ORBIT_EARTH_SEAM, orbitEarthOver } from '../composition/odyssey-orbit-earth.js';
+import { createOdysseyFish } from './odyssey-fish.js';
+import { createOdysseyJellyfish } from './odyssey-jellyfish.js';
 
 // The golden suite imports the cloud silhouette bake from here; it now lives in the pure module.
 export { bakeOdysseyCloudField };
@@ -99,7 +117,13 @@ export { ODYSSEY_WORLD_SUN };
 
 export const ODYSSEY_WORLD_QUALITY = Object.freeze({
     high: {
-        gridN: 128,
+        // 160 since 2026-10-31 (was 128): the lattice's spacing at a given range is ~range /
+        // (gridN / 2), so the massif, seen at 0.5-1.5 km, is drawn a fifth finer and changes far
+        // less as the rings pass over it (see clipmapXZ's continuous morph). ~373k ground
+        // triangles (was ~239k). The water and the cloud deck keep the lattice their spacing was
+        // tuned on (`waterLattice`).
+        gridN: 160,
+        waterLattice: 128,
         levels: 9,
         baseSpacing: 1.6,
         holeShrink: 3,
@@ -111,6 +135,8 @@ export const ODYSSEY_WORLD_QUALITY = Object.freeze({
         ridgeRock: 0.16,
         cloudShadows: true,
         leafClumps: true,
+        // Water pass steps 2-3: the waters trace the clouds and the sea marches the land.
+        waterReflections: true,
     },
     low: {
         gridN: 96,
@@ -125,6 +151,7 @@ export const ODYSSEY_WORLD_QUALITY = Object.freeze({
         ridgeRock: 0.12,
         cloudShadows: false,
         leafClumps: false,
+        waterReflections: false,
     },
 });
 
@@ -156,10 +183,42 @@ const GROUND_ZONE_COOL = Object.freeze([0.93, 0.98, 1.00]);
 /** The painted contact lip where grass meets sand or rock: darker AND warmer, never grey. */
 const GROUND_EDGE_TINT = Object.freeze([0.80, 0.72, 0.55]);
 const GROUND_EDGE_AMT = 0.55;
-/** Wind-swept lighter bands. Deliberately small: this is a Ghibli stroke, not a strobe. */
+/** Wind-swept lighter bands. Deliberately small: this is a painted stroke, not a strobe. */
 const GROUND_WIND_LIFT = 0.055;
 /**
- * Snow's ice-blue shadow, from mountain-language.js — the ONE shadow colour here that is prior
+ * THE NORTH BEACH'S PAINT (2026-11-02; the landform is ODYSSEY_NORTH_BEACH). The sand there is
+ * paler than the island's golden shore sand (`pale`, mixed in by `paleMix`), wet only in a thin
+ * strip at the water, and broken on the dunes by tufts of dune grass (`grass`, a pale olive),
+ * clumps at two scales (u) that thicken toward the dunes' back. `bedKeep` keeps the shallow
+ * seabed sand-coloured, so the shallows over it read light.
+ */
+const NORTH_BEACH_PAINT = Object.freeze({
+    pale: Object.freeze([0.90, 0.81, 0.60]),
+    paleMix: 0.6,
+    grass: Object.freeze([0.21, 0.25, 0.085]),
+    tuftScales: Object.freeze([38, 12]),
+    toneScale: 90,
+    tone: 0.07,
+    bedKeep: 0.7,
+});
+/**
+ * THE PLAIN'S MEADOWS (2026-11-02). North of the massif the meadow was one green. Painted
+ * patches of three greens now lie over it, a few hundred units across, with soft-edged painted
+ * shapes rather than a mottle: a fresh yellow-green, a deep blue-green and a warm olive, each a
+ * multiplier on the grass colour (about luma-neutral). `from` is where the plain begins (z, u),
+ * so the meadows the rail flies over in chapters 3-4 are untouched.
+ */
+const PLAIN_MEADOWS = Object.freeze({
+    from: Object.freeze([-1250, -1450]),
+    cell: 260,
+    cellOlive: 170,
+    fresh: Object.freeze([0.96, 1.12, 0.55]),
+    deep: Object.freeze([0.56, 0.88, 1.28]),
+    olive: Object.freeze([1.45, 1.02, 0.70]),
+    edge: 0.05,
+});
+/**
+ * Snow's ice-blue shadow, from the old alpine language — the ONE shadow colour here that is prior
  * art rather than a measurement (no reference frame contains snow). Authored luma-neutral
  * (0.2126/0.7152/0.0722 weights sum to 0.997) so it shifts hue only and cannot claim a second
  * share of the value drop that `value` owns.
@@ -181,6 +240,28 @@ const GROUND_SNOW_CREST_STRIP = 0.75;
  */
 /** Crisp rock ramps in over this altitude band (u): above the shore lowlands, below the scree. */
 const ROCK_CRISP_FROM = Object.freeze([320, 380]);
+/**
+ * THE SUMMIT'S ROCK (2026-10-31): snow ledges on the layered rock and a sky-lit shade, above
+ * `from` only (the climb's close-ups; the massif's flanks keep the measured mineral shade).
+ *   step/width — a layer every `step` u, its top `width` of the layer held in snow;
+ *   wobble     — how far the atlas grain bends a ledge (u); cliff — no ledges past this slope;
+ *   cover      — how much snow a ledge adds; rockAmbient / rockSkyChroma — the shaded stone's
+ *   sky fill and how much of the sky's hue it takes (mineral: 0.22 and GROUND_AMBIENT_CHROMA).
+ */
+const SUMMIT_LEDGES = Object.freeze({
+    from: Object.freeze([600, 690]),
+    step: 7.5,
+    width: 0.16,
+    wobble: 26,
+    /** The strata's dip: height gained per world unit across the mountain (x, z). */
+    dip: Object.freeze([0.16, -0.09]),
+    /** The along-ledge break-up's scale (1 / u): runs of snow ~10-30 u long. */
+    runScale: 0.055,
+    cliff: Object.freeze([0.80, 0.95]),
+    cover: 0.95,
+    rockAmbient: 0.50,
+    rockSkyChroma: 0.55,
+});
 const SNOW_CRISP = Object.freeze({
     from: Object.freeze([560, 680]),
     breakup: 0.20,
@@ -316,131 +397,90 @@ const FIELD_CROWN_WHITE = 0.38;
 const FIELD_SOFT_RIM = 0.42;
 
 /**
- * THE NORTH LAKE'S WATER PALETTE (owner-directed colour pass 2026-08-16).
- *
- * Authored in the world's LINEAR working space, before `toOutput` (which multiplies by
- * ONE_WORLD_OUTPUT_SCALE 0.82 and pulls saturation to 0.72) and before `applyAerial`.
- * ⚠️ That stack costs roughly a fifth of the value and a quarter of the chroma, so these
- * are deliberately DEEPER and MORE saturated than the pixel they are meant to produce —
- * the same overshoot rule the theme work records for playground-vs-graded tuning.
- *
- * `shallowFrom/To` are water DEPTHS in world units, and they are set against MEASURED
- * bathymetry, not taste: the arms run 4-11 u deep and the main basin 7-40 u, so a shore
- * band wider than ~13 u tints the entire lake "shallow" and the depth read disappears.
- *
- * THE ARMS OF THE COMPARISON ARE KEPT. `?lakeTint=<name>` selects one in the playground
- * AND through the graded capture harness (`--url-flag lakeTint=ocean`), which is the only
- * honest way to judge a colour here — the playground is flat NoToneMapping, and requiring
- * a tree edit per arm is what makes people compare across capture runs, which silently
- * changes the CAMERA (sparse-station hysteresis) and invalidates the A/B.
- *
- * MEASURED, all four arms at p=0.640 from the same station list, sky luma 163.7:
- *   mirror (incumbent)  luma 158.1  sat 19%   0.96x sky — reads as a hole, not water
- *   tarn                luma 147.9  sat 34%
- *   deepstill           luma 122.4  sat 36%   0.74x sky — deepest, coolest
- *   alpine (SHIPPED)    luma 136.1  sat 35%   0.83x sky
- * ⚠️ Judge colour at p 0.60-0.65 ONLY. The world's departure fade opens at p=0.6327 and
- * is already 34% by p=0.68, lerping everything toward 0x05060f — an A/B taken at 0.67+
- * measures the fade, not the palette.
- */
-const LAKE_TINT_VARIANTS = {
-    // A — the incumbent sky mirror, kept as the control arm for the comparison.
-    mirror: {
-        shallow: [0.30, 0.40, 0.60],
-        deep: [0.20, 0.29, 0.52],
-        shallowFrom: 0,
-        shallowTo: 1,
-        skyLevel: 0.92,
-        grazeMax: 0.0,
-        grazePow: 5,
-        glintGain: 0.30,
-    },
-    // B — the world's OWN ocean family (uWaterShallow/Mid), so the island's water reads
-    // as one substance. Cool, fairly blue.
-    ocean: {
-        shallow: [0.29, 0.54, 0.69],
-        deep: [0.10, 0.29, 0.42],
-        shallowFrom: 0.5,
-        shallowTo: 13,
-        skyLevel: 0.85,
-        grazeMax: 0.35,
-        grazePow: 4,
-        glintGain: 0.16,
-    },
-    // C — alpine tarn: green-teal shallows over a deep blue body, the classic
-    // mountain-lake read and the one that separates most from the sky.
-    tarn: {
-        shallow: [0.30, 0.58, 0.55],
-        deep: [0.055, 0.20, 0.34],
-        shallowFrom: 0.5,
-        shallowTo: 13,
-        skyLevel: 0.85,
-        grazeMax: 0.35,
-        grazePow: 4,
-        glintGain: 0.16,
-    },
-    // D — Ghibli daylight lake: warmer, lighter, higher chroma, less depth contrast.
-    ghibli: {
-        shallow: [0.38, 0.66, 0.66],
-        deep: [0.12, 0.34, 0.50],
-        shallowFrom: 0.5,
-        shallowTo: 15,
-        skyLevel: 0.95,
-        grazeMax: 0.40,
-        grazePow: 3.5,
-        glintGain: 0.20,
-    },
-    // E — deep still water: minimal shore band, dark body, strong grazing sky. The most
-    // "mirror at the far shore, ink in the middle" of the set.
-    deepstill: {
-        shallow: [0.16, 0.34, 0.46],
-        deep: [0.035, 0.13, 0.26],
-        shallowFrom: 0.5,
-        shallowTo: 11,
-        skyLevel: 0.90,
-        grazeMax: 0.40,
-        grazePow: 3,
-        glintGain: 0.14,
-    },
-    // F — alpine (SHIPPED): deepstill's value ladder — measured 0.74x the sky's luma at
-    // the rail, where the incumbent mirror sat at 0.96x and read as a hole in the ground
-    // — carrying tarn's teal in the shallows so the shore band belongs to the island's
-    // greens rather than to the sky.
-    alpine: {
-        shallow: [0.24, 0.50, 0.50],
-        deep: [0.045, 0.16, 0.30],
-        shallowFrom: 0.5,
-        shallowTo: 12,
-        skyLevel: 0.88,
-        grazeMax: 0.38,
-        grazePow: 3.5,
-        glintGain: 0.15,
-    },
-};
-const LAKE_TINT_DEFAULT = 'alpine';
-/**
  * THE TARN'S MIRROR (see the tarn material): the march (`steps`, the first step and how each grows,
- * world units), the ripple (plane scale and slope), where the reflected land turns to rock and to
- * snow (altitude ramps), its light (sun gain over the baked visibility, sky ambient), the water's
- * own colours (shallow over the bank, deep by `deepBy` u), and the mirror's share of the surface:
- * [floor, grazing gain, cap] on (1 - cos)^3.
+ * world units), where the reflected land turns to rock and to snow (altitude ramps), and its light
+ * (sun gain over the baked visibility, sky ambient).
+ *
+ * ONE WATER (2026-10-31): the tarn's water is the sea's (the `water*` helpers), with three pond
+ * settings: `absorb` drives the sea's pigment ramp by the tarn's own few units of depth (the sea's
+ * 0.02 a metre would leave a 3 u pond at the palest step), `calm` scales the sea's ripple slope
+ * (a sheltered pond, not open water), and `fresnel` is the sea's [gain, floor] with a higher floor,
+ * because still water mirrors more than a sea under wind.
  */
+/**
+ * THE SHOWER'S LOOK (round three; the layout is odyssey-shower.js): how fast the rain falls (u/s)
+ * and how long its streaks are (u), the even veil and the streaks' share of its density, and how
+ * strong the bow is in it against the sky's old bow.
+ */
+const SHOWER_LOOK = Object.freeze({
+    /** Optical depth per unit of integrated (1 - r^2) rain: the bow's mask is ~0.9 through the line. */
+    density: 0.009,
+    /** The bow against the sky's old one, the glow inside it, and Alexander's band (a darkening). */
+    bowGain: 2.0,
+    glow: 0.08,
+    band: 0.10,
+});
+const TARN_RAMP = Object.freeze({
+    shore: Object.freeze([0.40, 0.78, 0.70]),
+    shelf: Object.freeze([0.18, 0.66, 0.66]),
+    open: Object.freeze([0.10, 0.54, 0.59]),
+    deep: Object.freeze([0.06, 0.42, 0.50]),
+});
+/**
+ * THE WORLD IN THE SEA (water pass step 3): the sea's own march over the macro and relief plates
+ * (no summit plate: the summit stands too far back to stand in the water), coarse and short: its
+ * steps grow faster than the tarn's, it stops once a ray has climbed over every summit
+ * (`ceiling`), and only water within `reach` of the eye marches (beyond it the sea's mirror is
+ * the sky's, and the horizon dissolve owns the frame).
+ */
+const SEA_MIRROR = Object.freeze({
+    steps: 18,
+    firstStep: 6.0,
+    stepGrowth: 1.24,
+    soft: 3.0,
+    ceiling: 1150,
+    reach: 1000,
+});
+/**
+ * THE SWANS' WAKES on the tarn (life at the pond, 2026-11-02): the V's spread (tan of ~19.5 deg),
+ * where it starts behind the breast and how wide its arms are and grow, how far it reaches, the
+ * speed at which it is whole, its crests per unit, how much it tilts the water and lifts it toward
+ * white; the bow wave; the swans in the mirror (body and neck above the water, drawn units).
+ */
+const TARN_WAKE = Object.freeze({
+    spread: 0.36,
+    bow: 0.6,
+    width: 0.5,
+    widen: 0.05,
+    reach: 34,
+    fullSpeed: 0.9,
+    crests: 1.7,
+    tilt: 0.28,
+    whiten: 0.12,
+    bowAt: 1.5,
+    bowR: 0.9,
+    bodyY: 0.35,
+    bodyR: 1.1,
+    neckAt: 1.3,
+    neckY: 1.5,
+    neckR: 0.35,
+    swanWhite: Object.freeze([0.80, 0.82, 0.83]),
+});
 const TARN_MIRROR = Object.freeze({
     steps: 24,
     firstStep: 3.0,
     stepGrowth: 1.22,
-    rippleScale: 0.42,
-    ripple: 0.022,
     rockFrom: Object.freeze([420, 520]),
     snowFrom: Object.freeze([610, 700]),
     sunLit: 0.95,
     ambient: 0.45,
-    shallow: Object.freeze([0.16, 0.24, 0.20]),
-    deep: Object.freeze([0.035, 0.075, 0.095]),
-    deepBy: 2.0,
     /** How close a reflected ray may pass over the land and still take some of it (u, or 2% of the run). */
     soft: 1.6,
-    mirror: Object.freeze([0.50, 0.70, 0.9]),
+    absorb: 0.6,
+    calm: 0.35,
+    /** How many rings (rises) the pond carries at once (water pass step 4). */
+    rings: 3,
+    fresnel: Object.freeze([0.62, 0.30]),
 });
 /**
  * The jade a thin wave crest transmits, seen from ABOVE (the topside twin of `uWaterGlow`'s
@@ -538,6 +578,47 @@ const DEPART_AIRGLOW = Object.freeze([0.20, 0.78, 0.46]);
 const SCRIPT_RUNOUT_FROM = 0.82;
 /** Peak opacity of the valley mist (item 7) — a veil, never a fog bank. */
 const VALLEY_MIST_GAIN = 0.20;
+/**
+ * MIST LYING LOW (round three, 2026-10-31). Olov: "soft haze lying in the valleys and hollows, so
+ * the forest and hills stack in layers instead of reading flat." The air's haze grows with range
+ * and thins with height over ~650 u, so from the meadows (the eye 60-100 u over the sea) the
+ * forest, the slopes behind it and the far hills all hazed alike. Two thin bodies of mist lie on
+ * the land as well, both integrated along the eye's ray:
+ *  - a LAYER over the sea and the low land, its density falling with height above the sea over a
+ *    few tens of units, so the feet of every far hill stand in pale air and their tops stand clear;
+ *  - POOLS in the hollows (odyssey-valley-mist.js), each a slab of mist from the ground up to its
+ *    level top, so a basin's floor goes soft while the crowns and ridges round it stand out.
+ * Its colour is the sunlit air's, never grey: the sky's own air washed toward white, a touch cooler
+ * in the land's shadows, and glowing toward the sun.
+ */
+const GROUND_MIST = Object.freeze({
+    /** The layer: density at the sea (per u) and its scale height (u). */
+    density: 0.0012,
+    height: 35,
+    /** The pools: density per u of path through them, the longest path counted (u), and the
+     * shallowest slant a ray is counted at (|dir.y|). */
+    pool: 0.008,
+    poolPath: 400,
+    graze: 0.08,
+    /** The most it veils, the clear zone round the eye (u), and the eye heights over the sea it
+     * fades out between on the climb (u). */
+    gain: 0.5,
+    near: Object.freeze([150, 1000]),
+    eyeFade: Object.freeze([1400, 2600]),
+    /** Wisps: the noise's scale (1/u), its swing (±), and the wind it drifts on (u/s). */
+    wispScale: 1 / 1100,
+    wisp: 0.35,
+    drift: Object.freeze([3.0, -1.8]),
+    /** Its colour: the sunlit white and how bright it is against the land, how much of the sky's
+     * air it keeps, its shade (a multiplier, in the land's shadow) and its glow toward the sun. */
+    white: Object.freeze([0.97, 0.975, 0.98]),
+    bright: 1.25,
+    air: 0.35,
+    shade: 0.92,
+    forward: 0.30,
+    /** Over the open sea it is laid thinner, so the water keeps its blue to the horizon. */
+    sea: 0.4,
+});
 /**
  * RIGID DRIFT (plan Wave 3). Amplitudes in world units and the period band in seconds.
  *
@@ -837,7 +918,7 @@ const FOREST_DRAW_FAR = 1650;
 const FOREST_FADE_SINK = 90;
 const FOREST_FLAT_NEAR = 220;
 const FOREST_FLAT_FAR = 950;
-// The backlit gold: the Ghibli glow, and the half of §1b R7 that a near tree can show.
+// The backlit gold: the painted glow, and the half of §1b R7 that a near tree can show.
 const FOREST_BACKLIT_GAIN = 0.30;
 // Ambient = the colour script's shadow tint plus a little sky fill, so the shade band is a
 // LIT colour and not merely a darker albedo. Nodes, never copied numbers — the whole forest
@@ -1124,10 +1205,14 @@ export function createOdysseyWorld({
     heroes = false,
     cloudField = true,
     cloudFieldCount = 0,
-    // REVIEW LEVER ONLY (playground `?lakeTint=`): pick a north-lake water palette from
-    // LAKE_TINT_VARIANTS. Unset ships LAKE_TINT_DEFAULT, so the game has exactly one
-    // answer and the comparison arms cannot leak into it.
-    lakeTint = '',
+    // THE CLOUD LOOK (odyssey-cloud-looks.js): the paint the field wears, and the specs it is
+    // sculpted from (the board resolves both once, so the bake worker sculpts the same masses).
+    // Unset = the shipped paint and the shipped table.
+    cloudLook = null,
+    cloudSpecs = null,
+    // THE BROADLEAF GREENS (odyssey-forest-greens.js, `?odysseyForestGreens=`): the palette the
+    // lowland broadleaf's crowns take per tree. Unset ships ODYSSEY_FOREST_GREENS_DEFAULT.
+    forestGreens = '',
     water = true,
     forest = true,
     forestPaint = false,
@@ -1141,6 +1226,9 @@ export function createOdysseyWorld({
     // was measured at 0.00% of pixels changed across four rail stations, for 0.20 ms p50 — and
     // `?odysseyWorldNoVisCull=1` restores every tree (ADR-0015).
     visibilityCull = true,
+    // The wild horses' meadow kept open (odyssey-meadow-clearing.js). Ships ON;
+    // `?odysseyNoMeadowClearing=1` puts its trees back (ADR-0015).
+    meadowClearing = true,
     // EXPERIMENT: pin every tree to one LOD tier. `?odysseyForestLod=hero` is the "what would
     // high-detail trees everywhere feel like" lever. Not a quality setting — it ignores
     // distance entirely, so it costs ~18 ms of forest on the integrated lane.
@@ -1158,6 +1246,7 @@ export function createOdysseyWorld({
     // piece is baked right here, synchronously, as before — one code path, pinned by goldens.
     prebaked = null,
 } = {}) {
+    const cloudLookPaint = cloudLook?.paint || null;
     // ── THE CLIMB'S FRAME (2026-10-24) ──────────────────────────────────────────────────
     // At the end of chapter 5 the board shrinks this whole group toward the sea-level point
     // beneath the eye (`setClimb`, odyssey-world-act-gate.js `worldClimbScale`): a world shrunk
@@ -1220,6 +1309,15 @@ export function createOdysseyWorld({
     // everywhere else.
     const summitBake = preTex.summit ?? bakeSculptPlateData();
     const summitTex = halfFloatTexture(summitBake.data, summitBake.res, THREE.ClampToEdgeWrapping);
+    // THE LATTICE'S PREFILTER (2026-10-31): the two height plates the ground's vertices read are
+    // mipmapped, so each ring reads the height at its own spacing (see groundMat.positionNode).
+    // Every other read of them stays on level 0, explicitly. The image data is untouched (the
+    // mips are made on the GPU), so the pinned bake bytes are too.
+    [heightTex, summitTex].forEach((t) => {
+        t.generateMipmaps = true;
+        t.minFilter = THREE.LinearMipmapLinearFilter;
+        t.needsUpdate = true;
+    });
     // THE FOREST'S SHADE PLATE (odyssey-forest-shade.js): baked with the scatter in the worker,
     // or after it below when the scatter runs here; zeros (no shade) when there is no forest.
     // MIPMAPPED, unlike the other plates: it is read at every range, a crown's shadow is two
@@ -1253,6 +1351,19 @@ export function createOdysseyWorld({
     leafAtlasTex.wrapT = THREE.ClampToEdgeWrapping;
     leafAtlasTex.generateMipmaps = true;
     leafAtlasTex.needsUpdate = true;
+    // THE MIST PLATE (GROUND_MIST; odyssey-valley-mist.js): R = the hollows' mist top over the
+    // sea, G = the pool's depth, both in u, read at `xz / RELIEF_EXTENT + 0.5`.
+    const valleyMistTex = (() => {
+        const plate = bakeValleyMist(relief.sample, ODYSSEY_SEA_LEVEL);
+        const half = new Uint16Array(plate.data.length);
+        const one = THREE.DataUtils.toHalfFloat(1);
+        for (let t = 0; t < plate.data.length; t += 4) {
+            half[t] = THREE.DataUtils.toHalfFloat(plate.data[t] - ODYSSEY_SEA_LEVEL);
+            half[t + 1] = THREE.DataUtils.toHalfFloat(plate.data[t + 1]);
+            half[t + 3] = one;
+        }
+        return halfFloatTexture(half, plate.res, THREE.ClampToEdgeWrapping);
+    })();
     const t1 = (typeof performance !== 'undefined' ? performance.now() : 0);
 
     const group = new THREE.Group();
@@ -1261,7 +1372,7 @@ export function createOdysseyWorld({
     const ground = buildOdysseyClipmap({
         gridN: q.gridN, levels: q.levels, baseSpacing: q.baseSpacing, holeShrink: q.holeShrink,
     });
-    const waterSpacing = (q.baseSpacing * q.gridN) / 32;
+    const waterSpacing = (q.baseSpacing * (q.waterLattice ?? q.gridN)) / 32;
     // `waterGeo`, not `water` — the option of that name is the build gate (matches cloudGeo).
     const waterGeo = buildOdysseyClipmap({
         gridN: 32, levels: q.levels, baseSpacing: waterSpacing, holeShrink: 1,
@@ -1315,6 +1426,9 @@ export function createOdysseyWorld({
     // VALLEY-MIST GATE: the mist term rides smoothstep(350, 470, eye y), exactly 0 below 350 u (all of
     // ch2-3) — so it only runs above that, as a uniform branch inside applyAerial.
     const uValleyMist = uniform(0);
+    // GROUND-MIST GATE (GROUND_MIST): 1 while the eye is in the air and under the height the mist
+    // has faded out by, so the sea's depths and the climb out never build it.
+    const uGroundMist = uniform(0);
     // THE 1->2 CARRY (see `odysseyQuenchCarry`): bubble behaviour, ring profile, carried tint, the
     // extra rise phase the CPU accumulates (a speed change on a time-scaled fract would make every
     // mote jump), and the presence of ocean life. Neutral values = today's ocean exactly.
@@ -1543,6 +1657,9 @@ export function createOdysseyWorld({
     // no blend state, the opaque path unchanged. JS-gated: only the caller that passes it builds it.
     // `perFragmentMedium` (JS flag, the ground only): inside the breach band, decide the medium per
     // fragment instead of by the eye's smoothed uSubmerged — see `subW` in submergedOf.
+    // The trailing arguments of a call that takes the ground's mist and nothing else (the sea: its share).
+    const MIST_ONLY = [false, null, false, true];
+    const MIST_SEA = [false, null, false, GROUND_MIST.sea];
     const applyAerial = (
         lit,
         wp,
@@ -1551,6 +1668,8 @@ export function createOdysseyWorld({
         valleyMist = false,
         hazeFloor = null,
         perFragmentMedium = false,
+        // GROUND_MIST: true (all of it), false, or the share of it this surface takes.
+        groundMist = valleyMist,
     ) => {
         const to = wp.sub(cameraPosition);
         const d = length(to);
@@ -1581,11 +1700,9 @@ export function createOdysseyWorld({
         // (Mirrored about the Earth's limb, THE HORIZON IS THE LIMB.)
         const mirroredAir = vec3(toDir.x, limbMirror(toDir.y), toDir.z);
         const lookDown = ORBIT_EARTH_SEAM.presence.mul(smoothstep(float(0), float(0.05), dirY.negate()));
-        const airBase = mix(
-            lit,
-            mix(skyAirAt(toDir), skyAirAt(mirroredAir), lookDown),
-            clamp(float(1).sub(exp(airDepth.negate())).mul(float(rate)), 0, ceil),
-        );
+        const airCol = mix(skyAirAt(toDir), skyAirAt(mirroredAir), lookDown);
+        const airW = clamp(float(1).sub(exp(airDepth.negate())).mul(float(rate)), 0, ceil);
+        const airBase = mix(lit, airCol, airW);
         // VALLEY MIST (item 7) — height haze for LAND seen from the climb. Aerial perspective
         // here is a function of range only, so from 600 u up the forest at the massif's feet
         // and the meadow beside the rail hazed identically and the slopes stacked flat. Mist
@@ -1602,6 +1719,55 @@ export function createOdysseyWorld({
                 .mul(smoothstep(float(350), float(470), cameraPosition.y))
                 .mul(VALLEY_MIST_GAIN),
         );
+        // MIST LYING LOW (GROUND_MIST): the layer's optical depth along the ray (the same mean of
+        // an exponential over the ray's heights the air takes, at the layer's own scale height),
+        // plus the path through the hollow's pool over this point, broken into slow wisps. The
+        // mist lies NEARER than the air beyond it, so its colour is hazed by the same air:
+        // mix(base, mix(mist, air, airW), w) is exactly the mist laid under the air.
+        const gmStrength = groundMist === true ? 1 : (Number(groundMist) || 0);
+        const groundMistOf = (base) => {
+            const gmUv = wp.xz.div(float(RELIEF_EXTENT)).add(0.5);
+            const gmPlate = texture(valleyMistTex, gmUv).level(0);
+            const gmUnder = clamp(gmPlate.r.add(ODYSSEY_SEA_LEVEL).sub(wp.y), float(0), gmPlate.g);
+            const gmPoolPath = min(
+                gmUnder.div(max(abs(dirY), float(GROUND_MIST.graze))),
+                min(d, float(GROUND_MIST.poolPath)),
+            );
+            const gmHEye = max(cameraPosition.y.sub(ODYSSEY_SEA_LEVEL), 0).div(GROUND_MIST.height);
+            const gmHPoint = max(wp.y.sub(ODYSSEY_SEA_LEVEL), 0).div(GROUND_MIST.height);
+            const gmEEye = exp(gmHEye.negate());
+            const gmEPoint = exp(gmHPoint.negate());
+            const gmMean = max(
+                abs(gmEPoint.sub(gmEEye)).div(max(abs(gmHEye.sub(gmHPoint)), float(0.01))),
+                min(gmEPoint, gmEEye),
+            );
+            const gmWispN = texture(
+                detailTex,
+                wp.xz.sub(vec2(...GROUND_MIST.drift).mul(uTime)).mul(GROUND_MIST.wispScale),
+            ).b;
+            const gmWisp = gmWispN.sub(0.5).mul(2 * GROUND_MIST.wisp).add(1);
+            const gmTau = d.mul(gmMean).mul(GROUND_MIST.density)
+                .add(gmPoolPath.mul(GROUND_MIST.pool))
+                .mul(max(gmWisp, float(0)));
+            const gmW = float(1).sub(exp(gmTau.negate()))
+                .mul(smoothstep(float(GROUND_MIST.near[0]), float(GROUND_MIST.near[1]), d))
+                .mul(float(1).sub(smoothstep(
+                    float(ODYSSEY_SEA_LEVEL + GROUND_MIST.eyeFade[0]),
+                    float(ODYSSEY_SEA_LEVEL + GROUND_MIST.eyeFade[1]),
+                    cameraPosition.y,
+                )))
+                .mul(GROUND_MIST.gain * gmStrength);
+            const gmSun = texture(sunVisTex, gmUv).level(0).r;
+            const gmGlow = max(dot(toDir, uSunDir), 0).pow(6).mul(GROUND_MIST.forward);
+            const gmCol = mix(
+                vec3(...GROUND_MIST.white).mul(uSunColour).mul(GROUND_MIST.bright),
+                airCol,
+                float(GROUND_MIST.air),
+            )
+                .mul(mix(float(GROUND_MIST.shade), float(1), clamp(gmSun, 0, 1)))
+                .add(uSunColour.mul(gmGlow));
+            return mix(base, mix(gmCol, airCol, airW), gmW);
+        };
         const submergedOf = (air) => {
             // PER-CHANNEL BEER-LAMBERT, so red dies first and distance reads as WATER rather than
             // as blue fog: one scalar became a vec3 whose red extinguishes ~3.5x faster than blue,
@@ -1620,7 +1786,7 @@ export function createOdysseyWorld({
             // grazing ray is a long horizontal water column and must darken like one.
             const surfaceGlow = clamp(dirY, 0, 1).pow(2.2).mul(0.55);
             const grazing = clamp(float(1).sub(abs(dirY)), 0.0, 1.0).pow(3);
-            // BANDED DEPTH, not one exponential (plan §3.4.1 — Ponyo's stacked plates). Depth is
+            // BANDED DEPTH, not one exponential (plan §3.4.1 — a painted film's stacked plates). Depth is
             // shown as discrete hue steps within one temperature family, which is how every
             // adopted reference does it and why none of them need grey scattering. The band index
             // comes from the fragment's own depth below the surface, so the column brightens
@@ -1694,18 +1860,30 @@ export function createOdysseyWorld({
             if (valleyMist) {
                 If(uValleyMist.greaterThan(0.5), () => { out.assign(valleyMistOf(airBase)); });
             }
+            if (gmStrength > 0) {
+                If(uGroundMist.greaterThan(0.5), () => { out.assign(groundMistOf(out)); });
+            }
             If(uSubmerged.greaterThan(0.001), () => { out.assign(submergedOf(out)); });
             return out;
         })();
     };
 
-    const clipmapXZ = (spacing0, halfN) => {
+    // `continuousMorph` (the ground, 2026-10-31): the morph is measured from the LOD centre
+    // itself, not from the ring's snapped origin. Measured from the origin, a vertex's place in
+    // its morph band jumped by 2 / halfN (a fifth of the band) each time the origin stepped 2
+    // cells, every 25-51 u of travel where the massif is seen, and every step redrew its ridges
+    // and faces: Olov, "why does some of the shape of the mountain like change a bit as we move
+    // along the path". Measured from the centre, it glides with the eye. It must finish 4 / gridN
+    // earlier (continuousMorphEndCeiling, pinned by the clipmap test for the ground's tiers); the
+    // water and cloud lattices (gridN 32) have no such margin and keep the snapped morph.
+    const clipmapXZ = (spacing0, halfN, continuousMorph = false) => {
         const aGrid = attribute('position', 'vec3');
         const spacing = float(spacing0).mul(exp2(aGrid.y));
         const origin = floor(uLodCenter.div(spacing.mul(2))).mul(spacing.mul(2));
         const gridXZ = vec2(aGrid.x, aGrid.z);
         const local = gridXZ.mul(spacing);
-        const cheb = max(abs(local.x), abs(local.y)).div(spacing.mul(float(halfN)));
+        const fromCentre = continuousMorph ? origin.add(local).sub(uLodCenter) : local;
+        const cheb = max(abs(fromCentre.x), abs(fromCentre.y)).div(spacing.mul(float(halfN)));
         const morph = clamp(cheb.sub(float(MORPH_START)).div(float(MORPH_END - MORPH_START)), 0, 1);
         const coarse = floor(gridXZ.mul(0.5)).mul(2).mul(spacing);
         return {
@@ -1734,7 +1912,7 @@ export function createOdysseyWorld({
     // because expressing it in TSL froze every first compile for minutes. Do not resurrect it.)
 
     // ── ground ──
-    const g = clipmapXZ(q.baseSpacing, q.gridN / 2);
+    const g = clipmapXZ(q.baseSpacing, q.gridN / 2, true);
     const reliefUv = g.worldXZ.div(float(RELIEF_EXTENT)).add(0.5);
     const vUv = varying(reliefUv, 'vUv');
     // Macro terrain comes from the BAKE, not from analytic TSL — see bakeMacroTexture. The
@@ -1746,24 +1924,37 @@ export function createOdysseyWorld({
     const summitUv = g.worldXZ.sub(vec2(ODYSSEY_SCULPT_PLATE.x, ODYSSEY_SCULPT_PLATE.z))
         .div(float(ODYSSEY_SCULPT_PLATE.extent))
         .add(0.5);
+    // EACH RING READS THE HEIGHT AT ITS OWN SPACING (2026-10-31). The relief (8.8 u texels) and
+    // the summit's sculpt (1.8 u) hold form far finer than the 12.8-51 u rings the massif is seen
+    // on, so a coarse vertex caught whichever sliver of a ridge it happened to land on, and the
+    // morph between rings swapped those slivers as the rail moved: the summit's faces and ridge
+    // lines changed shape on the way (Olov: "why does some of the shape of the mountain like
+    // change a bit as we move along the path"). Read at the mip that matches the vertex's spacing
+    // (which the morph carries smoothly from one ring's to the next), the geometry holds only the
+    // form it can draw, and that form does not change as the rings pass over it. The near rings
+    // (spacing under a relief texel) still read level 0; the shading reads level 0 everywhere.
+    const gReliefMip = max(log2(g.spacing.div(RELIEF_EXTENT / q.reliefRes)), 0);
+    const gSummitMip = max(log2(g.spacing.div(ODYSSEY_SCULPT_PLATE.extent / summitBake.res)), 0);
     groundMat.positionNode = vec3(
         g.worldXZ.x,
-        gMacro.add(texture(heightTex, reliefUv).level(0).r.mul(gWeight))
-            .add(texture(summitTex, summitUv).level(0).r),
+        gMacro.add(texture(heightTex, reliefUv).level(gReliefMip).r.mul(gWeight))
+            .add(texture(summitTex, summitUv).level(gSummitMip).r),
         g.worldXZ.y,
     );
     const vSummitUv = varying(summitUv, 'vSuv');
-    const vWeight = varying(gWeight, 'vW');
     const vSpacing = varying(g.spacing, 'vS');
-    const vMDx = varying(gMacroTex.b, 'vMDx');
-    const vMDz = varying(gMacroTex.a, 'vMDz');
 
-    const aux = texture(heightTex, vUv);
-    const summitAux = texture(summitTex, vSummitUv);
+    const aux = texture(heightTex, vUv).level(0);
+    const summitAux = texture(summitTex, vSummitUv).level(0);
+    // THE SURFACE PER FRAGMENT, not per lattice vertex (2026-10-31; see `height` below). The
+    // macro's slope and the relief's weight were varyings, interpolated across triangles 12.8-51 u
+    // wide where the massif is seen, so its normals — every light and shadow on its faces —
+    // changed each time the rings stepped. Read at the fragment's own uv they are the surface's.
+    const surfaceMacro = texture(macroTex, vUv).level(0);
     const baseNormal = normalize(vec3(
-        aux.g.mul(vWeight).add(vMDx).add(summitAux.g).negate(),
+        aux.g.mul(surfaceMacro.g).add(surfaceMacro.b).add(summitAux.g).negate(),
         1,
-        aux.b.mul(vWeight).add(vMDz).add(summitAux.b).negate(),
+        aux.b.mul(surfaceMacro.g).add(surfaceMacro.a).add(summitAux.b).negate(),
     ));
     const footprint = max(length(dFdx(positionWorld.xz)), length(dFdy(positionWorld.xz)));
     /**
@@ -1834,13 +2025,24 @@ export function createOdysseyWorld({
         // Curvature, on the same weight ramp as the relief it was baked from, so it fades out
         // with the detail rather than surviving as shading over a lattice too coarse to show it.
         // ...and the summit's own couloirs (+) and aretes (-) join it (bakeSculptPlateData).
-        const curvature = clamp(aux.a.mul(vWeight).add(summitAux.a).mul(9.0), -1, 1);
+        const curvature = clamp(aux.a.mul(surfaceMacro.g).add(summitAux.a).mul(9.0), -1, 1);
         const gully = max(curvature, 0);
         const crest = max(curvature.negate(), 0);
         const flatness = clamp(baseNormal.y, 0, 1);
         const normal = normalize(baseNormal.add(vec3(bump.x, 0, bump.y).mul(flatness.mul(0.42))));
 
-        const height = positionWorld.y;
+        // THE SURFACE'S OWN HEIGHT, not the mesh's (2026-10-31). Olov: "why does some of the
+        // shape of the mountain like change a bit as we move along the path". Every band that
+        // draws the mountain — the snow line, the mantle, the strata, the summit's ledges, the
+        // crisp rock — is a function of height, and `positionWorld.y` is the LATTICE's: on the
+        // 12.8-51 u rings the massif is seen on, a fragment's height is interpolated between
+        // vertices up to tens of units apart, and each step of the rings (the lattice re-centring
+        // every 2 cells as the rail moves, its morph bands moving with it) moved it by units, so
+        // the bands crawled and jumped across the faces. The height field is sampled here at the
+        // fragment's own place (the same three plates the vertex reads, at the varying uv, which
+        // is exact: xz is linear across every triangle), so the paint stays on the mountain
+        // whatever the lattice does. Measured on a frozen frame with only the rings moved.
+        const height = surfaceMacro.r.add(aux.r.mul(surfaceMacro.g)).add(summitAux.r).toVar();
         // Biome follows the LANDFORM; only lighting sees the grain. Driving both from the
         // detailed normal makes grass and rock track the surface noise, which reads as
         // camouflage blotching.
@@ -1874,8 +2076,11 @@ export function createOdysseyWorld({
         const atlas = Fn(() => {
             const a = atlasTop.toVar();
             If(steepness.greaterThan(0.001), () => {
-                const fromX = texture(groundTex, positionWorld.zy.div(float(GROUND_ATLAS_WORLD))).level(0);
-                const fromZ = texture(groundTex, positionWorld.xy.div(float(GROUND_ATLAS_WORLD))).level(0);
+                // Projected on the SURFACE's height, not the lattice's (see `height`): the side
+                // projections run up the face, so a lattice that moved a fragment a few units slid
+                // the whole face's rock and snow with it as the rings stepped.
+                const fromX = texture(groundTex, vec2(positionWorld.z, height).div(float(GROUND_ATLAS_WORLD))).level(0);
+                const fromZ = texture(groundTex, vec2(positionWorld.x, height).div(float(GROUND_ATLAS_WORLD))).level(0);
                 const wx = abs(baseNormal.x);
                 const side = mix(fromZ, fromX, wx.div(max(wx.add(abs(baseNormal.z)), float(1e-4))));
                 a.assign(mix(atlasTop, side, steepness));
@@ -1913,15 +2118,56 @@ export function createOdysseyWorld({
         // the grass palette by 38% moved that plain's screen luma by 1.6% — it was barely grass.
         // 11 u of height on this shore is a beach a person could walk across; the swing stays
         // under the band width, per the dissolve law.
-        const wSand = float(1).sub(smoothstep(
+        const wSandShore = float(1).sub(smoothstep(
             float(ODYSSEY_SEA_LEVEL - 2),
             float(ODYSSEY_SEA_LEVEL + 11),
             height.add(edgeBreak.mul(4)),
         ));
+        /**
+         * THE NORTH BEACH (2026-11-02): the bay of `odysseyNorthBeachAt`, in its own frame (`u`
+         * along the chord, `s` inland of the waterline). Sand from the water up through the
+         * dunes, with tufts of dune grass on the dunes that thicken toward their back, where the
+         * meadow takes over. ALU only, and the tufts' noise runs only on the bay's fragments.
+         */
+        const NB = ODYSSEY_NORTH_BEACH;
+        const NBF = ODYSSEY_NORTH_BEACH_FRAME;
+        const nbRel = positionWorld.xz.sub(vec2(NBF.mx, NBF.mz));
+        const nbUn = dot(nbRel, vec2(NBF.tx, NBF.tz)).div(NBF.halfChord).toVar();
+        const nbS = dot(nbRel, vec2(NBF.nx, NBF.nz))
+            .sub(float(NB.bite).mul(float(1).sub(nbUn.mul(nbUn)))).toVar();
+        // The sand's reach: the whole bay out to sea, the beach and the dunes, gone by their back
+        // (the boundary broken by the atlas grain, like every lowland edge).
+        const nbBelt = float(1).sub(smoothstep(float(NB.hornIn), float(NB.hornOut), abs(nbUn)))
+            .mul(smoothstep(float(-NB.shelfOut), float(-NB.shelf), nbS))
+            .mul(float(1).sub(smoothstep(
+                float(NB.duneBack - 60),
+                float(NB.duneBack + 10),
+                nbS.add(edgeBreak.mul(18).mul(detailMelt)),
+            )))
+            .toVar();
+        // 0 on the beach, 1 at the dunes' back: how much of the dune grass stands.
+        const nbDune = smoothstep(float(NB.beach - 30), float(NB.duneBack - 30), nbS).toVar();
+        const nbTufts = Fn(() => {
+            const nbOut = vec2(0, 1).toVar();
+            If(nbBelt.greaterThan(0.001), () => {
+                const nbXZ = positionWorld.xz;
+                const nbClump = noise2(nbXZ.div(float(NORTH_BEACH_PAINT.tuftScales[0])).add(vec2(3.1, 7.7))).mul(0.62)
+                    .add(noise2(nbXZ.div(float(NORTH_BEACH_PAINT.tuftScales[1])).add(vec2(9.2, 1.3))).mul(0.38));
+                // Grass where the clump field falls under the cover, a painted edge either side.
+                const nbCover = nbDune.mul(0.82);
+                const nbTuftW = smoothstep(nbCover.add(0.035), nbCover.sub(0.035), nbClump).mul(smoothstep(float(0.02), float(0.12), nbDune));
+                // A broad tonal swell along the sand, so the beach is never one flat stripe.
+                const nbTone = noise2(nbXZ.div(float(NORTH_BEACH_PAINT.toneScale)).add(vec2(4.4, 2.9))).sub(0.5)
+                    .mul(2 * NORTH_BEACH_PAINT.tone).add(1);
+                nbOut.assign(vec2(nbTuftW, nbTone));
+            });
+            return nbOut;
+        })().toVar();
+        const wSand = max(wSandShore, nbBelt.mul(float(1).sub(nbTufts.x)));
         // ALPINE SURFACE LANGUAGE (Ch4 port). The peaks survive suppression as terms in the
         // height field, so the camera stares at them for all of Ch4 — but a generic biome ramp
         // gives them a CLEAN HORIZONTAL snow band, which reads as a contour line on a map rather
-        // than a mountain. mountain-language.js broke that band with FBM jitter and gated snow by
+        // than a mountain. The old alpine language broke that band with FBM jitter and gated snow by
         // slope; both port directly here, the jitter riding a low-frequency read of the detail
         // texture (one fetch) instead of procedural noise. The band is also tightened 620..790 ->
         // 620..730 now that the jitter, not the ramp width, is what softens the boundary.
@@ -2116,7 +2362,7 @@ export function createOdysseyWorld({
         const snowCover = wSnow.add(edgeBreak.mul(SNOW_CRISP.breakup).mul(detailMelt)).toVar();
         const snowEdge = clamp(fwidth(snowCover).mul(1.2), SNOW_CRISP.edge[0], SNOW_CRISP.edge[1]);
         const snowCrisp = smoothstep(float(0.5).sub(snowEdge), float(0.5).add(snowEdge), snowCover);
-        const kSnow = mix(
+        const kSnowField = mix(
             wSnow,
             snowCrisp,
             smoothstep(float(SNOW_CRISP.from[0]), float(SNOW_CRISP.from[1]), height),
@@ -2129,6 +2375,52 @@ export function createOdysseyWorld({
         const rockEdge = clamp(fwidth(rockCover).mul(1.2), SNOW_CRISP.edge[0], SNOW_CRISP.edge[1]);
         const rockCrisp = smoothstep(float(0.5).sub(rockEdge), float(0.5).add(rockEdge), rockCover);
         const wRockCrisp = mix(wRock, rockCrisp, smoothstep(float(ROCK_CRISP_FROM[0]), float(ROCK_CRISP_FROM[1]), height));
+        // SNOW LEDGES (2026-10-31, the climb's close-ups). Up close the summit's rock read as flat
+        // black paint: crisp snow decided big islands of bare stone, and nothing inside them said
+        // "rock". Alpine rock is layered, and every layer's top holds a line of snow: thin bands
+        // across the rock, broken by the atlas grain and the snow jitter so no two run parallel
+        // for long, on faces that are not cliffs, above ~600 u. Each line is a pixel-filtered band
+        // in the layer coordinate and fades where the lines would crowd under ~2 px.
+        const summitGate = smoothstep(float(SUMMIT_LEDGES.from[0]), float(SUMMIT_LEDGES.from[1]), height).toVar();
+        // The strata DIP across the mountain (alpine layers are tilted, never level), the slow
+        // jitter bends them, and a warp of the layer coordinate by itself spaces them unevenly.
+        const ledgeRaw = height
+            .add(dot(positionWorld.xz, vec2(...SUMMIT_LEDGES.dip)))
+            .add(snowJitterRaw.sub(0.5).mul(SUMMIT_LEDGES.wobble))
+            .div(SUMMIT_LEDGES.step);
+        const ledgeCoord = ledgeRaw.add(sin(ledgeRaw.mul(0.71).add(1.3)).mul(0.35)).toVar();
+        const ledgeLayer = floor(ledgeCoord).toVar();
+        const ledgeF = fract(ledgeCoord);
+        // Derivatives in uniform control flow (WGSL): taken here, before the summit's branch.
+        const ledgeAA = fwidth(ledgeCoord).toVar();
+        // Each layer its own thickness (hashed from the layer's index, kept positive: TSL's hash
+        // reads its seed as an unsigned integer).
+        const ledgeW = hash(ledgeLayer.add(4096)).mul(0.9).add(0.55)
+            .mul(SUMMIT_LEDGES.width)
+            .toVar();
+        const ledgeLine = smoothstep(float(0), ledgeAA.add(0.02), ledgeF)
+            .mul(float(1).sub(smoothstep(ledgeW, ledgeAA.add(ledgeW).add(0.06), ledgeF)));
+        const ledgeBase = ledgeLine
+            .mul(float(1).sub(smoothstep(float(0.18), float(0.45), ledgeAA)))
+            .mul(float(1).sub(smoothstep(float(SUMMIT_LEDGES.cliff[0]), float(SUMMIT_LEDGES.cliff[1]), slope)))
+            .mul(summitGate)
+            .mul(float(1).sub(kSnowField))
+            .toVar();
+        // ...broken along their length: value noise (ALU only, and only where a ledge can be at
+        // all) leaves runs of snow with bare gaps between, a different run on every layer.
+        const ledges = Fn(() => {
+            const out = float(0).toVar();
+            If(ledgeBase.greaterThan(0.001), () => {
+                const runAt = positionWorld.xz.mul(SUMMIT_LEDGES.runScale)
+                    .add(vec2(ledgeLayer.mul(3.17), ledgeLayer.mul(-1.91)));
+                const run = noise2(runAt);
+                out.assign(ledgeBase.mul(smoothstep(float(0.42), float(0.58), run)));
+            });
+            return out;
+        })();
+        // (Built as a new value, not assigned: this graph is built outside any Fn, where an
+        // `.assign()` has no stack to land on and is silently dropped.)
+        const kSnow = kSnowField.add(ledges.mul(SUMMIT_LEDGES.cover)).toVar();
         const kRock = wRockCrisp.mul(float(1).sub(kSnow)).toVar();
         const kSand = wSand.mul(float(1).sub(wRockCrisp)).mul(float(1).sub(kSnow)).toVar();
         const kGrass = clamp(float(1).sub(kSnow).sub(kRock).sub(kSand), 0, 1).toVar();
@@ -2143,7 +2435,13 @@ export function createOdysseyWorld({
          * wins rather than both adding.
          */
         const wetBand = smoothstep(float(ODYSSEY_SEA_LEVEL + 11), float(ODYSSEY_SEA_LEVEL + 0.5), height);
-        const moist = clamp(max(plate.b, wetBand.mul(0.94)), 0, 1).toVar();
+        // On the north beach only a thin strip at the water is wet; the rest is dry, pale sand.
+        const nbDry = nbBelt.mul(smoothstep(float(-8), float(8), nbS)).toVar();
+        const moist = mix(
+            clamp(max(plate.b, wetBand.mul(0.94)), 0, 1),
+            smoothstep(float(ODYSSEY_SEA_LEVEL + 1.6), float(ODYSSEY_SEA_LEVEL + 0.2), height).mul(0.94),
+            nbDry,
+        ).toVar();
         // SHAPED, not linear. A linear read put the whole shoreline plain on the golden pole,
         // because the midpoint of a two-pole lerp is already half-way to gold and the midpoint
         // is where most of the island sits. Ref1's lawn is GREEN with golden patches — so green
@@ -2161,8 +2459,39 @@ export function createOdysseyWorld({
             vec3(...ODYSSEY_GROUND_PALETTE[mat].dry),
             dryness.mul(float(ODYSSEY_GROUND_MOISTURE[mat])),
         );
-        let albedo = poles('grass').mul(kGrass)
-            .add(poles('sand').mul(kSand))
+        /**
+         * THE PLAIN'S MEADOWS (see PLAIN_MEADOWS): three greens in painted patches over the
+         * plain behind the massif. Two noise fields (the second for the olive), thresholded with
+         * a narrow soft edge; only the plain's fragments pay for them.
+         */
+        const plainW = smoothstep(float(PLAIN_MEADOWS.from[0]), float(PLAIN_MEADOWS.from[1]), positionWorld.z)
+            .mul(float(1).sub(nbBelt)).toVar();
+        const meadowTint = Fn(() => {
+            const mTint = vec3(1, 1, 1).toVar();
+            If(plainW.greaterThan(0.001), () => {
+                const mXZ = positionWorld.xz;
+                const mWarp = noise2(mXZ.div(float(PLAIN_MEADOWS.cell * 2.7)).add(vec2(1.7, 6.1))).sub(0.5).mul(0.9);
+                const mField = noise2(mXZ.div(float(PLAIN_MEADOWS.cell)).add(vec2(mWarp, mWarp.negate())).add(vec2(13.3, 2.2)));
+                const mOliveField = noise2(mXZ.div(float(PLAIN_MEADOWS.cellOlive)).add(vec2(mWarp.negate(), mWarp)).add(vec2(5.9, 17.4)));
+                const mEdge = float(PLAIN_MEADOWS.edge);
+                const mDeep = smoothstep(float(0.40).add(mEdge), float(0.40).sub(mEdge), mField);
+                const mFresh = smoothstep(float(0.60).sub(mEdge), float(0.60).add(mEdge), mField);
+                const mOlive = smoothstep(float(0.70).sub(mEdge), float(0.70).add(mEdge), mOliveField);
+                const mTintA = mix(vec3(1, 1, 1), vec3(...PLAIN_MEADOWS.deep), mDeep);
+                const mTintB = mix(mTintA, vec3(...PLAIN_MEADOWS.fresh), mFresh);
+                mTint.assign(mix(vec3(1, 1, 1), mix(mTintB, vec3(...PLAIN_MEADOWS.olive), mOlive), plainW));
+            });
+            return mTint;
+        })();
+        // The north beach: dune grass in the tufts, and paler sand with a broad tonal swell.
+        const grassPole = mix(poles('grass').mul(meadowTint), vec3(...NORTH_BEACH_PAINT.grass), nbBelt.mul(nbDune));
+        const sandPole = mix(
+            poles('sand'),
+            vec3(...NORTH_BEACH_PAINT.pale).mul(mix(float(1), float(0.86), dryness.oneMinus())),
+            nbBelt.mul(NORTH_BEACH_PAINT.paleMix),
+        ).mul(mix(float(1), nbTufts.y, nbBelt));
+        let albedo = grassPole.mul(kGrass)
+            .add(sandPole.mul(kSand))
             .add(poles('rock').mul(kRock))
             .add(poles('snow').mul(kSnow));
 
@@ -2201,7 +2530,7 @@ export function createOdysseyWorld({
         albedo = albedo.mul(mix(float(1), toothMat, detailMelt.mul(toothAmt)));
 
         /**
-         * THE CONTACT BAND. Ghibli paints a darker, WARMER lip where grass meets a path or a
+         * THE CONTACT BAND. A background painter paints a darker, WARMER lip where grass meets a path or a
          * beach — grass roots darken at contacts, and the edge is a painted occlusion band
          * rather than a gradient. The product of two weights peaks exactly at the boundary and
          * is zero in both interiors, so this needs no mask of its own.
@@ -2260,7 +2589,10 @@ export function createOdysseyWorld({
                 // green-grey bed with the sand atlas's own grain doubled into speckle
                 // (mean-preserving, like the tooth).
                 const seabed = smoothstep(float(ODYSSEY_SEA_LEVEL - 4), float(ODYSSEY_SEA_LEVEL - 30), height)
-                    .mul(kSand);
+                    .mul(kSand)
+                    // The north beach's shelf stays sand under the shallows (they read light).
+                    .mul(float(1).sub(nbBelt.mul(NORTH_BEACH_PAINT.bedKeep)
+                        .mul(smoothstep(float(ODYSSEY_SEA_LEVEL - 34), float(ODYSSEY_SEA_LEVEL - 14), height))));
                 /**
                  * A FIELD, NOT A CARPET (Odyssey audit 2026-10-18). The bed read the atlas's sand
                  * channel straight — parallel crests every 3.7 u, repeating every 22 u tile — at
@@ -2306,7 +2638,7 @@ export function createOdysseyWorld({
         })();
 
         /**
-         * WIND, at no cost. The Ghibli meadow signature is lighter stroke bands sweeping across
+         * WIND, at no cost. The painted meadow signature is lighter stroke bands sweeping across
          * a slope; the forest's travelling gust line proved the mechanism here — a static field
          * plus a time-varying PHASE, so motion is a sine and not a second texture.
          */
@@ -2349,8 +2681,7 @@ export function createOdysseyWorld({
         // aerial perspective below, both of which measured positive.)
 
         /**
-         * CAUSTICS on the submerged shelf — ported from Ch2 (deep-ocean.tsl.js
-         * causticProjection), and RE-CUT (Wave 4) to obey this file's own header law.
+         * CAUSTICS on the submerged shelf, RE-CUT (Wave 4) to obey this file's own header law.
          *
          * It shipped as two `snoise3` evaluations per fragment: the only procedural noise left
          * in the graph, paid on every land pixel in the frame to light a shelf most frames
@@ -2402,7 +2733,7 @@ export function createOdysseyWorld({
          * rock instead DESATURATES toward neutral (ref2's ledge 0.33 -> 0.06). Desaturating a
          * warm colour raises its relative blue on its own, so `desat` OWNS the measured hue
          * shift and no blue tint is added anywhere — the one-owner law. Snow is the documented
-         * exception: it takes mountain-language's ice-blue shadow, authored luma-neutral so it
+         * exception: it takes the old alpine language's ice-blue shadow, authored luma-neutral so it
          * shifts hue without also claiming a second share of the value drop.
          *
          * Every colour term below is luma-preserving BY CONSTRUCTION, so the measured shade:lit
@@ -2418,7 +2749,7 @@ export function createOdysseyWorld({
                 smoothstep(float(ODYSSEY_SEA_LEVEL + 1), float(ODYSSEY_SEA_LEVEL + 6), height),
             )
             : float(1);
-        // Lambert, S-shaped. The shoulders group the terminator into masses (the Ghibli law);
+        // Lambert, S-shaped. The shoulders group the terminator into masses (the painted law);
         // the middle keeps the mid-tones a rolling landform needs. See the palette's terminator
         // note for the two remaps that tried to replace Lambert and measured worse than it.
         const lightAmt = smoothstep(
@@ -2455,10 +2786,17 @@ export function createOdysseyWorld({
             .mul(float(1).sub(forestShade.g.mul(FOREST_FLOOR_AO)));
         // THREE families now, weighted by the explicit material weights: snow split out of
         // `mineralW` (item 5), because snow in shade is lit by the sky it faces and stays bright.
+        // High rock takes more of the sky (2026-10-31): at the summit, open to the whole dome and to
+        // the bounce off the snow round it, shaded stone is a slate lit by the sky, not black paint.
+        const rockAmbient = mix(
+            float(ODYSSEY_GROUND_SHADE.mineral.ambient),
+            float(SUMMIT_LEDGES.rockAmbient),
+            summitGate,
+        );
         const ambient = mix(
             mix(float(ODYSSEY_GROUND_SHADE.deepAmbient), float(ODYSSEY_GROUND_SHADE.snow.deep), kSnow),
             float(ODYSSEY_GROUND_SHADE.vegetation.ambient).mul(clamp(float(1).sub(kRock).sub(kSnow), 0, 1))
-                .add(float(ODYSSEY_GROUND_SHADE.mineral.ambient).mul(kRock))
+                .add(rockAmbient.mul(kRock))
                 .add(float(ODYSSEY_GROUND_SHADE.snow.ambient).mul(kSnow)),
             openness,
         ).toVar();
@@ -2469,7 +2807,7 @@ export function createOdysseyWorld({
         const ambientHue = uShadowTint.div(max(dot(uShadowTint, vec3(...ODYSSEY_GROUND_LUMA)), 0.001));
         const lightCol = mix(
             mix(vec3(1), ambientHue, mix(
-                float(GROUND_AMBIENT_CHROMA),
+                mix(float(GROUND_AMBIENT_CHROMA), float(SUMMIT_LEDGES.rockSkyChroma), kRock.mul(summitGate)),
                 float(ODYSSEY_GROUND_SHADE.snow.skyChroma),
                 kSnow,
             )),
@@ -2679,81 +3017,492 @@ export function createOdysseyWorld({
     groundMesh.name = 'odyssey-world-ground';
     group.add(groundMesh);
 
-    // ── THE NORTH LAKE (north-island plan Wave 1, tripled + sculpted per owner) ─────
-    // A PAINTED lake: it is only ever seen from the climb rail ~1000 u away, so it is
-    // opaque flat discs — a sky-mirror colour family plus one big analytic sun-glint
-    // streak. No reflector, no ripples, no blend state; the SHORELINE IS DRAWN BY THE
-    // DEPTH BUFFER where the carve's rims rise through the discs, so the lobed waterline
-    // is organic for free. ONE DISC PER LOBE, each stepped 2 cm lower than the last —
-    // coplanar overlapping discs would z-fight in the waist, and 2 cm is invisible at
-    // range while giving the depth test a clean answer.
-    const lakeMat = new THREE.MeshBasicNodeMaterial();
-    const LAKE_TINT = LAKE_TINT_VARIANTS[lakeTint] || LAKE_TINT_VARIANTS[LAKE_TINT_DEFAULT];
-    {
-        // The glint is computed against the UNION's midpoint so one streak crosses the
-        // whole bean rather than each lobe growing its own.
-        const lakeLobes = ODYSSEY_NORTH_LAKE.lobes;
-        const glintCx = lakeLobes.reduce((s, lb) => s + lb.x, 0) / lakeLobes.length;
-        const glintCz = lakeLobes.reduce((s, lb) => s + lb.z, 0) / lakeLobes.length;
-        const lakeRel = vec2(
-            positionWorld.x.sub(glintCx),
-            positionWorld.z.sub(glintCz),
+    // ── ONE WATER (2026-10-31) ──────────────────────────────────────────────────────────
+    // Olov: "the water in the pond looks totally different than the water in the ocean!" The
+    // tarn had a palette of its own (murky green over near-black) under a grey mirror, while the
+    // sea wears the colour script's pigment ramp, a stepped wash of sky and sun glints. These are
+    // the sea's terms as functions, read by both waters, so they are painted from one set and
+    // cannot drift apart again. Call them inside a Fn (they make vars).
+    /** The pigment ramp (viridian, cerulean, cobalt, Prussian) at driver `t`, in flat plates. */
+    const waterRampBody = (t, ramp = ODYSSEY_WATER_RAMP) => {
+        const bands = float(ODYSSEY_WATER_RAMP.bands);
+        const cell = t.mul(bands).toVar();
+        const seg = floor(cell).add(smoothstep(float(0.45), float(0.55), fract(cell)))
+            .div(bands)
+            .mul(3)
+            .toVar();
+        return mix(
+            mix(
+                mix(vec3(...ramp.shore), vec3(...ramp.shelf), clamp(seg, 0, 1)),
+                vec3(...ramp.open),
+                clamp(seg.sub(1), 0, 1),
+            ),
+            vec3(...ramp.deep),
+            clamp(seg.sub(2), 0, 1),
         );
-        // Sun azimuth in the ground plane; the glint is a streak ALONG it — elongated
-        // toward the light, soft across it, the way every painted reference draws water.
-        const sunAz = normalize(vec2(uSunDir.x, uSunDir.z));
-        const glintAlong = dot(lakeRel, sunAz);
-        const glintAcross = dot(lakeRel, vec2(sunAz.y.negate(), sunAz.x));
-        // ⚠️ WIDE AND SOFT, because a narrow one reads as a SEAM. At 34 u across on a
-        // 700 u lake the streak was a hard-edged band sitting exactly over the waist
-        // where the lobes join — an aerial review read it as a construction scar rather
-        // than as sun on water. 150 u across, feathered over most of that, and squared
-        // so the falloff is gentle in the middle and quick at the rim.
-        const glint = smoothstep(float(150), float(24), abs(glintAcross)).pow(2)
-            .mul(smoothstep(float(560), float(90), abs(glintAlong)));
+    };
+    /**
+     * The sky in the reflected direction, on four stepped plates of the sky's own sqrt curve,
+     * lifted a quarter up it (the bottom plate is the palest horizon and bleached the sea to milk).
+     */
+    const waterSkyWash = (reflDir) => {
+        const t = sqrt(clamp(reflDir.y, 0, 1)).mul(4).toVar();
+        const step = floor(t).add(smoothstep(float(0.40), float(0.60), fract(t))).div(4).toVar();
+        const s = step.mul(0.75).add(0.25);
+        return skyColourFor(s.mul(s));
+    };
+    /** The share of sky: (1 - N·V)^4 · gain + floor. */
+    const waterFresnel = (N, V, gain, floorShare) => {
+        const fb = float(1).sub(max(dot(N, V), 0));
+        return fb.mul(fb).mul(fb).mul(fb)
+            .mul(gain)
+            .add(floorShare);
+    };
+    /** The sun on water: a hairline core on the half vector and a broad road on the mirror ray. */
+    const waterSunCore = (N, V) => smoothstep(float(0.9955), float(0.9995), dot(normalize(uSunDir.add(V)), N))
+        .mul(0.9);
+    const waterSunRoad = (reflDir) => smoothstep(float(0.90), float(0.995), clamp(dot(reflDir, uSunDir), 0, 1))
+        .mul(0.45);
+    /** The glints' colour. */
+    const WATER_GLINT = [1, 0.96, 0.88];
+    /**
+     * The sea's two scrolling ripple fetches from the detail bake (rg = signed slopes, b = the
+     * scalar noise the glitter and the foam break up with).
+     */
+    const waterRippleTex = (xz) => ({
+        a: texture(detailTex, xz.mul(0.021).add(vec2(uTime.mul(0.010), uTime.mul(-0.014)))),
+        b: texture(detailTex, xz.mul(0.047).add(vec2(uTime.mul(-0.018), uTime.mul(0.008)))),
+    });
+    /** Twinkling glitter where the two ripple fields coincide, toward grazing, faded with range. */
+    const waterSparkle = (rip, fb, dist) => smoothstep(float(0.70), float(0.80), rip.b.b)
+        .mul(smoothstep(float(0.62), float(0.74), rip.a.b))
+        .mul(fb)
+        .mul(clamp(float(1).sub(dist.div(420)), 0, 1))
+        .mul(0.34);
+    // ── WIND ON THE WATER (water pass step 4) ──────────────────────────────────────────────
+    // The water rides the same wind as the land (`gustFront`, ONE WIND: the meadow lightens and the
+    // crowns lean as a front passes): where the front is up, drifting patches of rougher water (a
+    // sailor's cat's paws) sweep downwind over both waters, and between them the water lies calm.
+    // Returns 0 calm .. 1 in a gust. One fetch of the detail bake's value noise, ~400 u a tile,
+    // scrolling along the wind (+x/+z, the front's direction).
+    const WATER_WIND = vec2(0.8, 0.6);
+    const waterGust = (xz) => {
+        const front = gustFront(xz).mul(0.5).add(0.5);
+        const paws = texture(detailTex, xz.mul(0.0025).sub(WATER_WIND.mul(uTime.mul(0.0042)))).b;
+        return smoothstep(float(0.40), float(0.72), paws.add(front.sub(0.5).mul(0.40)));
+    };
+    // ── CLOUDS IN THE WATER (water pass step 2; odyssey-water-clouds.js) ──────────────────
+    // The reflected ray traced against the few cloud masses the CPU picked this frame (their
+    // mirror image in view), each an ellipsoid fitted to its lobes and drifting with the field.
+    // The ray's closest approach to a mass's centre, in the mass's unit frame, says how far inside
+    // its outline the ray passes: the outline is broken into lobes by three sines of that point,
+    // cut flat at the mass's base, lit from its crown (sunlit white) to its base (the cool under
+    // tone), and hazed by the run like the field itself. `sky` is the water's own sky in that
+    // direction, so a ray that misses every mass returns it unchanged.
+    const waterCloudRows = Array.from({ length: WATER_CLOUD_SLOTS * 3 }, () => new THREE.Vector4());
+    const uWaterCloudRows = uniformArray(waterCloudRows, 'vec4');
+    const uWaterCloudCount = uniform(0);
+    const waterCloudTop = mix(uSunColour, vec3(1.0, 1.0, 1.0), float(0.55)).mul(1.02);
+    const waterCloudBase = mix(skyColourFor(float(0.30)), vec3(0.86, 0.88, 0.93), float(0.5));
+    const waterCloudsAlong = (O, R, skyIn) => {
+        if (!q.waterReflections) return skyIn;
+        const sky = vec3(skyIn).toVar();
+        const col = vec3(sky).toVar();
+        const rise = smoothstep(float(0.0), float(0.03), R.y).toVar();
+        Loop({
+            start: int(0), end: int(uWaterCloudCount), type: 'int', condition: '<', name: 'wcl',
+        }, ({ wcl }) => {
+            const r0 = uWaterCloudRows.element(wcl.mul(3)).toVar();
+            const r1 = uWaterCloudRows.element(wcl.mul(3).add(1)).toVar();
+            const r2 = uWaterCloudRows.element(wcl.mul(3).add(2)).toVar();
+            const rel = O.sub(r0.xyz);
+            const lo = vec3(
+                rel.x.mul(r0.w).add(rel.z.mul(r1.w)),
+                rel.y,
+                rel.z.mul(r0.w).sub(rel.x.mul(r1.w)),
+            ).mul(r1.xyz).toVar();
+            const ld = vec3(
+                R.x.mul(r0.w).add(R.z.mul(r1.w)),
+                R.y,
+                R.z.mul(r0.w).sub(R.x.mul(r1.w)),
+            ).mul(r1.xyz).toVar();
+            const tStar = dot(lo, ld).negate().div(max(dot(ld, ld), float(1e-9))).toVar();
+            const qc = lo.add(ld.mul(tStar)).toVar();
+            const lobes = sin(qc.x.mul(7.1).add(r2.y))
+                .add(sin(qc.z.mul(5.3).add(r2.y.mul(1.7))))
+                .add(sin(qc.x.add(qc.z).mul(4.3).add(r2.y.mul(0.6))))
+                .mul(0.045);
+            const cov = float(1).sub(smoothstep(float(0.66), float(1.0), length(qc).add(lobes)))
+                .mul(smoothstep(r2.x, r2.x.add(0.18), qc.y))
+                .mul(tslStep(float(0), tStar))
+                .mul(rise)
+                .toVar();
+            If(cov.greaterThan(0.002), () => {
+                const up = smoothstep(r2.x, float(0.75), qc.y);
+                const lit = mix(waterCloudBase, waterCloudTop, up);
+                const haze = clamp(float(1).sub(exp(tStar.mul(uAerialK).negate())), 0, 0.82).mul(0.42);
+                col.assign(mix(col, mix(lit, sky, haze), cov));
+            });
+        });
+        return col;
+    };
 
-        // ── THE WATER MODEL ────────────────────────────────────────────────────────
-        // Measured on the sky-mirror version: the lake read 0.85x the sky's luma at 28%
-        // saturation — pale, and the same family as the sky it sat under, which is why
-        // it looked like a hole rather than water. Water reads as water for two reasons
-        // a flat mirror tint cannot supply:
-        //
-        //   DEPTH. Shallow shore water shows the bed and goes light and green; the body
-        //   goes dark and blue. The sea material already computes bed depth from the
-        //   baked plates (macro.r + relief.r * macro.g) — the lake uses the identical
-        //   pattern, two fetches, so the shore band follows the MEANDERED waterline
-        //   exactly instead of an ellipse approximation.
-        //
-        //   GRAZING REFLECTION. Looking steeply down you see INTO water; looking along
-        //   it you see the sky in it. With the surface normal fixed at +Y, that is a
-        //   plain Fresnel-ish ramp on the view vector, and it is what makes the far side
-        //   of a lake bright while the near side stays dark.
-        const lakeUv = vec2(positionWorld.x, positionWorld.z).div(float(RELIEF_EXTENT)).add(0.5);
-        const lakeBedTex = texture(macroTex, lakeUv);
-        const lakeBedY = lakeBedTex.r.add(texture(heightTex, lakeUv).r.mul(lakeBedTex.g));
-        const lakeDepth = float(ODYSSEY_NORTH_LAKE.waterY).sub(lakeBedY).toVar();
-        const shallowT = smoothstep(float(LAKE_TINT.shallowFrom), float(LAKE_TINT.shallowTo), lakeDepth);
-        const body = mix(vec3(...LAKE_TINT.shallow), vec3(...LAKE_TINT.deep), shallowT);
-        // View-angle sky reflection. `uSkyHorizon` rather than the zenith: a lake
-        // reflects the sky it can SEE at a grazing angle, which is the horizon band.
-        const lakeView = normalize(cameraPosition.sub(positionWorld));
-        const graze = clamp(float(1).sub(abs(lakeView.y)), 0.0, 1.0).pow(LAKE_TINT.grazePow);
-        const skyInWater = mix(uSkyHorizon, uSkyZenith, float(0.25)).mul(LAKE_TINT.skyLevel);
-        const lakeCol = mix(body, skyInWater, graze.mul(LAKE_TINT.grazeMax))
-            .add(uSunColour.mul(glint).mul(LAKE_TINT.glintGain));
-        // ⚠️ THE **LAND** AERIAL, NOT THE WATER ONE — measured, and it was most of the
-        // washed-out look. `applyAerial`'s defaults are the SEA's (ceil 0.82, rate 1.0),
-        // because the ocean's haze has a job: converging on the same plate the sky
-        // converges on. This lake is an inland surface sitting inside terrain that hazes
-        // at the land rate (ceil 0.58, rate 0.62), so on the defaults it faded toward the
-        // sky ~1.6x faster than its own banks — and from above, `skyColourFor` returns
-        // EXACTLY uSkyHorizon (the `below` ramp is 0 for any downward ray), which is the
-        // palest colour in the palette. About a quarter of the shipped pixel was pure
-        // pale sky. Hazing like the land it sits in is both cheaper to look at and the
-        // physically sane answer for a pond 1 km away.
-        lakeMat.colorNode = toOutput(
-            applyAerial(lakeCol, positionWorld, AERIAL_CEIL_LAND, AERIAL_RATE_LAND),
+    // ── THE TARN (Act II pass, step 6) — the meadow pond that mirrors the massif ─────────
+    // See ODYSSEY_TARN (odyssey-world-height.js) for where it is and why: the pond the chapter-3
+    // basin was scooped for, on the line the chapter-4 eyes look along. Its water is a MIRROR,
+    // not a tint: the reflected view ray is marched over the same plates the ground draws (macro
+    // + relief + the sculpt plate), and where it meets the land it takes that land's colour by
+    // height (meadow, forest from the shade plate's cover, rock, snow) under the baked sun, hazed
+    // by the distance it ran; where it runs out into the sky it takes the sky and the warm air.
+    // So the hero massif's lit face stands upside down in the water from every station that sees
+    // it, with a slow ripple breaking the mirror. Opaque discs again, the shoreline drawn by the
+    // depth buffer where the carve's banks rise through them (the north lake's rule).
+    //
+    // COST: a 24-step march (three fetches a step) for the tarn's own pixels only, at most a few
+    // percent of the frame from L20-L23 and nothing elsewhere (the discs are culled out of view).
+    // ── THE LAND IN THE WATER (shared since water pass step 3) ─────────────────────────────
+    // The reflected ray marched over the height plates (steps that grow with range: fine by the
+    // bank, long toward the massif), keeping its closest pass over the land too, so a ray that
+    // only grazes a ridge takes some of it: the reflected skyline is soft instead of a pixel-hard
+    // stair that would crawl as the ripple moves. `heightAt` is the water's own choice of plates
+    // (the tarn reads all three, the sea the macro shape only); `ceiling` stops a ray that has
+    // climbed over every summit. Returns the hit distance (or the closest pass) and how much of
+    // the land the ray takes.
+    const waterPlateUv = (xz) => xz.div(float(RELIEF_EXTENT)).add(0.5);
+    const waterMarchLand = (P, R, {
+        heightAt, steps, firstStep, stepGrowth, soft, ceiling = null,
+    }) => {
+        const tHit = float(-1).toVar();
+        const tPrev = float(0).toVar();
+        const tCur = float(firstStep).toVar();
+        const gapMin = float(1e6).toVar();
+        const tClose = float(firstStep).toVar();
+        Loop({
+            start: int(0), end: int(steps), type: 'int', condition: '<',
+        }, () => {
+            const qr = P.add(R.mul(tCur)).toVar();
+            if (ceiling !== null) {
+                If(qr.y.greaterThan(ceiling), () => {
+                    Break();
+                });
+            }
+            const gap = qr.y.sub(heightAt(qr.xz)).toVar();
+            If(gap.lessThan(gapMin), () => {
+                gapMin.assign(gap);
+                tClose.assign(tCur);
+            });
+            If(gap.lessThan(0), () => {
+                // One halving between the last two steps.
+                const tMid = tPrev.add(tCur).mul(0.5).toVar();
+                const qm = P.add(R.mul(tMid)).toVar();
+                tHit.assign(select(heightAt(qm.xz).greaterThan(qm.y), tMid, tCur));
+                Break();
+            });
+            tPrev.assign(tCur);
+            tCur.assign(tCur.mul(stepGrowth).add(firstStep));
+        });
+        const hit = tHit.greaterThan(0);
+        const tLand = select(hit, tHit, tClose).toVar();
+        const landW = select(
+            hit,
+            float(1),
+            float(1).sub(smoothstep(float(0), max(float(soft), tClose.mul(0.02)), gapMin)),
+        ).toVar();
+        return { tLand, landW };
+    };
+    /**
+     * The land a reflected ray meets at H, by height from the ground palette's own poles: the
+     * beach just over the sea, meadow, the forest (the shade plate's cover), rock, snow. Lit by its
+     * own slope (the relief plate's gradient) under the baked sun, broken by a little value noise
+     * so a reflected hillside is not one flat colour, and hazed by the run toward the air on R.
+     */
+    const waterLandLit = (H, tLand, airOnR) => {
+        const T = TARN_MIRROR;
+        const cover = texture(
+            forestShadeTex,
+            H.xz.sub(vec2(FOREST_SHADE_PLATE.x, FOREST_SHADE_PLATE.z)).div(FOREST_SHADE_PLATE.extent).add(0.5),
+        ).level(0).g;
+        const meadow = mix(vec3(...ODYSSEY_GROUND_PALETTE.grass.damp), vec3(0.075, 0.13, 0.05), cover);
+        const beach = mix(
+            vec3(...ODYSSEY_GROUND_PALETTE.sand.dry),
+            meadow,
+            smoothstep(float(ODYSSEY_SEA_LEVEL + 2), float(ODYSSEY_SEA_LEVEL + 9), H.y),
         );
+        const rock = vec3(...ODYSSEY_GROUND_PALETTE.rock.dry);
+        const snow = vec3(...ODYSSEY_GROUND_PALETTE.snow.dry);
+        const land = mix(
+            mix(beach, rock, smoothstep(float(T.rockFrom[0]), float(T.rockFrom[1]), H.y)),
+            snow,
+            smoothstep(float(T.snowFrom[0]), float(T.snowFrom[1]), H.y),
+        );
+        const reliefAt = texture(heightTex, waterPlateUv(H.xz)).level(0);
+        const n = normalize(vec3(reliefAt.g.negate(), 1, reliefAt.b.negate()));
+        const vis = texture(sunVisTex, waterPlateUv(H.xz)).level(0).r;
+        const ndl = clamp(dot(n, uSunDir), 0, 1);
+        const grain = noise2(H.xz.mul(0.045)).mul(0.35).add(0.82);
+        const lit = land.mul(grain).mul(uSunColour.mul(ndl.mul(vis).mul(T.sunLit)).add(uShadowTint.mul(T.ambient)));
+        const haze = clamp(
+            float(1).sub(exp(tLand.mul(uAerialK).negate())).mul(AERIAL_RATE_LAND),
+            0,
+            AERIAL_CEIL_LAND,
+        );
+        return mix(lit, airOnR, haze);
+    };
+
+    // THE SWANS ON THE TARN (life at the pond, composition/odyssey-pond-life.js): each swan's place
+    // and velocity (x, z, vx, vz), handed in every frame by `setTarnSwans`; far away when none.
+    const tarnSwanRows = [new THREE.Vector4(1e5, 0, 0, 0), new THREE.Vector4(1e5, 0, 0, 0)];
+    const uTarnSwans = uniformArray(tarnSwanRows, 'vec4');
+    const tarnMat = new THREE.MeshBasicNodeMaterial();
+    {
+        const T = TARN_MIRROR;
+        const plateUv = waterPlateUv;
+        const sculptUv = (xz) => xz.sub(vec2(ODYSSEY_SCULPT_PLATE.x, ODYSSEY_SCULPT_PLATE.z))
+            .div(float(ODYSSEY_SCULPT_PLATE.extent))
+            .add(0.5);
+        // The drawn surface's height, as the ground's vertex stage builds it (explicit LOD: these
+        // run inside the march's loop).
+        const landAt = (xz) => {
+            const m = texture(macroTex, plateUv(xz)).level(0);
+            return m.r.add(texture(heightTex, plateUv(xz)).level(0).r.mul(m.g))
+                .add(texture(summitTex, sculptUv(xz)).level(0).r);
+        };
+        // RINGS (water pass step 4): a fish rising, an insect landing. A few rings at a time, each
+        // slot on its own clock, born at a hashed point inside one of the lobes, spreading at
+        // ~3.6 u/s and dying in ~6 s (drawn large, as the meadow's butterflies are: the eye is ~200 u
+        // off). The ring is a travelling ripple in the slope (its radial
+        // derivative), so it lives in the reflection and the glints, not as a drawn line.
+        const tarnRings = (xz) => {
+            let slope = vec2(0, 0);
+            const { lobes } = ODYSSEY_TARN;
+            for (let k = 0; k < T.rings; k += 1) {
+                const lobe = lobes[k % lobes.length];
+                const period = 6.2 + (k * 1.37);
+                const clock = uTime.add(k * 2.31).div(period);
+                const cycle = floor(clock);
+                const age = fract(clock).mul(period);
+                const seed = cycle.add(4096 + (k * 977));
+                const hx = hash(seed.mul(3)).sub(0.5).mul(lobe.rx * 1.3);
+                const hz = hash(seed.mul(3).add(1)).sub(0.5).mul(lobe.rz * 1.3);
+                const rel = xz.sub(vec2(hx.add(lobe.x), hz.add(lobe.z)));
+                const r = length(rel);
+                const front = r.sub(age.mul(3.6));
+                const life = float(1).sub(smoothstep(float(1.5), float(5.8), age))
+                    .mul(smoothstep(float(0.0), float(0.25), age));
+                const wave = sin(front.mul(2.2)).mul(exp(front.mul(front).mul(-0.35)));
+                slope = slope.add(rel.div(max(r, float(0.05))).mul(wave.mul(life).mul(0.09)));
+            }
+            return slope;
+        };
+        // THE WAKES (TARN_WAKE): behind each swan a soft V (the Kelvin angle, ~19.5 deg), its arms
+        // a few short crests that travel out, widening and fading over ~26 u; a small bow wave
+        // round the breast. They tilt the water (so they live in its reflection and glints) and lift
+        // it a little toward white. Returns the slope and the wake's strength.
+        const tarnWakes = (xz) => {
+            const W = TARN_WAKE;
+            let slope = vec2(0, 0);
+            let lift = float(0);
+            for (let k = 0; k < tarnSwanRows.length; k += 1) {
+                const row = uTarnSwans.element(k);
+                const speed = max(length(row.zw), float(0.05));
+                const f = row.zw.div(speed);
+                const side = vec2(f.y.negate(), f.x);
+                const rel = xz.sub(row.xy);
+                const behind = dot(rel, f).negate();
+                const across = dot(rel, side);
+                const arm = abs(across).sub(behind.mul(W.spread)).sub(W.bow);
+                const width = behind.mul(W.widen).add(W.width);
+                const fade = exp(behind.div(-W.reach)).mul(smoothstep(float(-1.2), float(1.6), behind))
+                    .mul(min(speed.div(W.fullSpeed), 1.2));
+                const crest = sin(behind.mul(W.crests).sub(uTime.mul(2.2))).mul(0.5).add(0.5);
+                const amp = exp(arm.div(width).pow2().negate()).mul(fade).mul(crest.mul(0.6).add(0.4));
+                const bow = exp(length(rel.sub(f.mul(W.bowAt))).sub(W.bowR).div(0.55).pow2()
+                    .negate())
+                    .mul(min(speed.div(W.fullSpeed), 1.2)).mul(0.6);
+                const outward = side.mul(select(across.greaterThanEqual(0), float(1), float(-1)));
+                slope = slope.add(outward.mul(amp.mul(W.tilt))).add(normalize(rel.add(1e-4)).mul(bow.mul(W.tilt)));
+                lift = lift.add(amp).add(bow);
+            }
+            return { slope, lift: min(lift, float(1)) };
+        };
+        // The swans in the mirror: the reflected ray's nearest pass to each swan's body and neck,
+        // a soft white shape (the pond's own ripple breaks it as it breaks everything else).
+        const tarnSwanMirror = (P, R) => {
+            const W = TARN_WAKE;
+            let cover = float(0);
+            for (let k = 0; k < tarnSwanRows.length; k += 1) {
+                const row = uTarnSwans.element(k);
+                const f = row.zw.div(max(length(row.zw), float(0.05)));
+                const body = vec3(row.x, float(ODYSSEY_TARN.waterY + W.bodyY), row.y);
+                const neck = vec3(row.x.add(f.x.mul(W.neckAt)), float(ODYSSEY_TARN.waterY + W.neckY), row.y.add(f.y.mul(W.neckAt)));
+                const passBody = cross(body.sub(P), R);
+                const passNeck = cross(neck.sub(P), R);
+                const ahead = smoothstep(float(0), float(1), dot(body.sub(P), R));
+                cover = max(cover, max(
+                    exp(length(passBody).div(W.bodyR).pow2().negate()),
+                    exp(length(passNeck).div(W.neckR).pow2().negate()),
+                ).mul(ahead));
+            }
+            return cover;
+        };
+        const tarnCol = Fn(() => {
+            const P = positionWorld.toVar();
+            const V = normalize(cameraPosition.sub(P)).toVar();
+            // The sea's ripple (ONE WATER), calmed: the same two scrolling fetches and slopes, a
+            // third as steep, so the pond's surface has the sea's grain but holds its mirror.
+            const ripTex = waterRippleTex(P.xz);
+            // The wind's patches (water pass step 4): the pond lies a mirror in the lulls and
+            // shivers under a gust, as a sheltered pond does.
+            const gust = waterGust(P.xz).toVar();
+            const rip = ripTex.a.rg.mul(0.9).add(ripTex.b.rg.mul(0.5))
+                .mul(T.calm)
+                .mul(mix(float(0.35), float(2.6), gust))
+                .add(tarnRings(P.xz))
+                .toVar();
+            const wake = tarnWakes(P.xz);
+            rip.addAssign(wake.slope);
+            const N = normalize(vec3(rip.x.negate(), 1, rip.y.negate())).toVar();
+            const Rraw = reflect(V.negate(), N);
+            const R = normalize(vec3(Rraw.x, max(Rraw.y, 0.004), Rraw.z)).toVar();
+            const { tLand, landW } = waterMarchLand(P, R, {
+                heightAt: landAt, steps: T.steps, firstStep: T.firstStep, stepGrowth: T.stepGrowth, soft: T.soft,
+            });
+            const H = P.add(R.mul(tLand)).toVar();
+            // ONE WATER: where the ray runs into open sky the pond shows the sea's stepped sky wash
+            // and the clouds above it; the land it meets is hazed toward the real air on that ray.
+            const reflected = mix(
+                mix(
+                    waterCloudsAlong(P, R, waterSkyWash(R)),
+                    waterLandLit(H, tLand, skyAirAt(R)),
+                    landW,
+                ),
+                vec3(...TARN_WAKE.swanWhite),
+                tarnSwanMirror(P, R).mul(0.85),
+            );
+            // The water itself is the sea's: the pigment ramp driven by the pond's own depth,
+            // viridian over the bank to cobalt in the middle, in the sea's flat plates.
+            const depth = float(ODYSSEY_TARN.waterY).sub(landAt(P.xz)).toVar();
+            const body = waterRampBody(clamp(float(1).sub(exp2(depth.mul(-T.absorb))), 0, 1), TARN_RAMP);
+            // A gust's rough patch mirrors less of the bright sky: cat's paws read darker.
+            const fres = waterFresnel(N, V, T.fresnel[0], T.fresnel[1]).mul(mix(float(1), float(0.68), gust)).toVar();
+            // The sea's sun: core, road and glitter, over the baked sun visibility at the pond.
+            const wVis = texture(sunVisTex, plateUv(P.xz)).r;
+            const fb = float(1).sub(max(dot(N, V), 0));
+            const glints = waterSunCore(N, V).add(waterSunRoad(R))
+                .add(waterSparkle(ripTex, fb, length(P.xz.sub(cameraPosition.xz))));
+            const wl = mix(body, reflected, fres)
+                .add(vec3(...WATER_GLINT).mul(glints).mul(wVis))
+                .mul(wVis.mul(0.18).add(0.82));
+            // ...and the sea's pale shore lip, scaled to a pond's few units of bank.
+            const lip = smoothstep(float(0.45), float(0.05), depth)
+                .mul(smoothstep(float(-0.2), float(0.12), depth))
+                .mul(0.09);
+            return wl.add(vec3(0.92, 0.97, 0.99).mul(lip.add(wake.lift.mul(TARN_WAKE.whiten))));
+        })();
+        const tarnAired = applyAerial(tarnCol, positionWorld, AERIAL_CEIL_LAND, AERIAL_RATE_LAND, ...MIST_ONLY);
+        tarnMat.colorNode = toOutput(tarnAired);
+        tarnMat.side = THREE.FrontSide;
+    }
+    ODYSSEY_TARN.lobes.forEach((lb, li) => {
+        const tarnGeo = new THREE.CircleGeometry(1, 48);
+        tarnGeo.rotateX(-Math.PI / 2);
+        const tarnMesh = new THREE.Mesh(tarnGeo, tarnMat);
+        tarnMesh.position.set(lb.x, ODYSSEY_TARN.waterY - (li * 0.02), lb.z);
+        tarnMesh.scale.set(lb.rx, 1, lb.rz);
+        tarnMesh.matrixAutoUpdate = false;
+        tarnMesh.updateMatrix();
+        tarnMesh.name = `odyssey-world-tarn-${li}`;
+        group.add(tarnMesh);
+        lakeMeshes.push(tarnMesh);
+    });
+
+    // ── THE NORTH LAKE: REAL WATER (2026-11-02) ──────────────────────────────────────────────
+    // Olov: "Real water for the lake. It would get the same treatment as the swans' pond:
+    // reflections of the sky and clouds, a turquoise-to-blue depth colour, and a soft shoreline
+    // instead of a hard dark edge." It was a painted disc (a tint, a sky-coloured graze and one
+    // analytic glint), and from the climb, the only place it is seen, it read as a flat navy
+    // patch. Now it is the island's one water, the terms the sea and the tarn share (LAKE_WATER):
+    //   - the sea's ripple and the wind's gusts, calmed for a big sheltered lake;
+    //   - the sky in the reflected direction and the cloud masses above it. No land march: from
+    //     the climb the reflected rays rise 30-50 degrees and clear the low banks within a few
+    //     units, so a march would buy a hairline at the far shore for its cost on a big surface;
+    //   - its own pigment ramp (LAKE_RAMP) by its real depth, read from the plates the ground
+    //     draws (macro + relief), so the colour follows the meandered shore: turquoise over the
+    //     shelf, teal, then deep blue in the middle;
+    //   - a soft shoreline: the water thins to nothing over the last metres of depth (a few
+    //     pixels' worth from afar) with a pale wet line on it, so the bank shows through and no
+    //     edge is drawn. The waterline is still where the carve's rims rise through the discs
+    //     (the depth buffer); the film is already clear there.
+    // One disc per lobe, each 2 cm lower than the last (coplanar overlaps would z-fight in the
+    // waist). Blended now, like the sea, so it draws after the land and writes no depth.
+    const lakeMat = new THREE.MeshBasicNodeMaterial();
+    {
+        const L = LAKE_WATER;
+        const lakeUv = waterPlateUv(positionWorld.xz);
+        const lakeBedTex = texture(macroTex, lakeUv);
+        // The water column over the drawn bed. A var built at the colour Fn's root (its first
+        // read), so the opacity below reads the same value.
+        const lakeDepth = float(ODYSSEY_NORTH_LAKE.waterY)
+            .sub(lakeBedTex.r.add(texture(heightTex, lakeUv).level(0).r.mul(lakeBedTex.g)))
+            .toVar('lakeDepth');
+        // How much depth one pixel spans: the shore's soft band is at least `shorePx` of them wide.
+        const lakeDepthPx = abs(dFdx(lakeDepth)).add(abs(dFdy(lakeDepth)));
+        const lakeShoreW = max(float(L.shore), lakeDepthPx.mul(L.shorePx));
+        const lakeCol = Fn(() => {
+            const depth = lakeDepth.toVar('lakeRootDepth');
+            const P = positionWorld.toVar();
+            const V = normalize(cameraPosition.sub(P)).toVar();
+            const ripTex = waterRippleTex(P.xz);
+            const gust = waterGust(P.xz).toVar();
+            const dist = length(P.xz.sub(cameraPosition.xz)).toVar();
+            // The sea's fine ripple is finer than a pixel from the climb (the detail bake has no
+            // mips): it would speckle the clouds in the water. It fades with range, and a broad,
+            // slow undulation (the same bake read ~10x coarser, drifting downwind) bends the
+            // reflection instead, so the sky's plates and the clouds' edges waver gently.
+            const swellTex = texture(detailTex, P.xz.mul(L.swellScale).sub(WATER_WIND.mul(uTime.mul(0.0011))));
+            const rip = ripTex.a.rg.mul(0.9).add(ripTex.b.rg.mul(0.5))
+                .mul(float(1).sub(smoothstep(float(L.rippleFade[0]), float(L.rippleFade[1]), dist).mul(0.85)))
+                .mul(L.calm)
+                .add(swellTex.rg.mul(L.swell))
+                .mul(mix(float(0.55), float(1.9), gust))
+                .toVar();
+            const N = normalize(vec3(rip.x.negate(), 1, rip.y.negate())).toVar();
+            const Rraw = reflect(V.negate(), N);
+            const R = normalize(vec3(Rraw.x, max(Rraw.y, 0.004), Rraw.z)).toVar();
+            // The sky and the clouds in the water (the sea's stepped sky wash, the picked masses).
+            const reflected = waterCloudsAlong(P, R, waterSkyWash(R));
+            const body = waterRampBody(clamp(float(1).sub(exp2(depth.mul(-L.absorb))), 0, 1), LAKE_RAMP);
+            // A gust's rough patch mirrors less of the bright sky: cat's paws read darker.
+            const fres = waterFresnel(N, V, L.fresnel[0], L.fresnel[1]).mul(mix(float(1), float(0.72), gust));
+            const wVis = texture(sunVisTex, lakeUv).r;
+            const fb = float(1).sub(max(dot(N, V), 0));
+            const glints = waterSunCore(N, V).add(waterSunRoad(R)).add(waterSparkle(ripTex, fb, dist));
+            const wl = mix(body, reflected, fres)
+                .add(vec3(...WATER_GLINT).mul(glints).mul(wVis))
+                .mul(wVis.mul(0.18).add(0.82));
+            // The wet line: pale where the film is thinnest, on the inner half of the soft band.
+            const lip = float(1).sub(smoothstep(float(0), lakeShoreW.mul(0.6), depth))
+                .mul(smoothstep(lakeShoreW.mul(-0.1), lakeShoreW.mul(0.15), depth))
+                .mul(L.lip);
+            return mix(wl, vec3(0.90, 0.96, 0.95), lip);
+        })();
+        // THE **LAND** AERIAL, not the sea's (measured on the painted lake, 2026-08): an inland
+        // surface inside terrain that hazes at the land rate; on the sea's rate it faded toward
+        // the sky ~1.6x faster than its own banks and read washed out.
+        lakeMat.colorNode = toOutput(
+            applyAerial(lakeCol, positionWorld, AERIAL_CEIL_LAND, AERIAL_RATE_LAND, ...MIST_ONLY),
+        );
+        // The soft shore: clear at the waterline, the full film past `lakeShoreW` of depth.
+        lakeMat.opacityNode = smoothstep(float(0), lakeShoreW, lakeDepth);
+        lakeMat.transparent = true;
+        lakeMat.depthWrite = false;
+        // The sea's depth bias (THE SHORE'S DEPTH FIGHT): the undecided line lies on the dry bank,
+        // where the film is exactly clear, instead of on the waterline.
+        lakeMat.polygonOffset = true;
+        lakeMat.polygonOffsetFactor = 0;
+        lakeMat.polygonOffsetUnits = -WATER_SHORE_DEPTH_BIAS;
+        // No alphaTest (a discard): through chapters 3-4 the lake is in frame but behind the
+        // massif, and the depth test should reject it before it shades. A clear film just blends.
         lakeMat.side = THREE.FrontSide;
     }
     ODYSSEY_NORTH_LAKE.lobes.forEach((lb, li) => {
@@ -2770,140 +3519,126 @@ export function createOdysseyWorld({
         lakeMeshes.push(lakeMesh);
     });
 
-    // ── THE TARN (Act II pass, step 6) — the meadow pond that mirrors the massif ─────────
-    // See ODYSSEY_TARN (odyssey-world-height.js) for where it is and why: the pond the chapter-3
-    // basin was scooped for, on the line the chapter-4 eyes look along. Its water is a MIRROR,
-    // not a tint: the reflected view ray is marched over the same plates the ground draws (macro
-    // + relief + the sculpt plate), and where it meets the land it takes that land's colour by
-    // height (meadow, forest from the shade plate's cover, rock, snow) under the baked sun, hazed
-    // by the distance it ran; where it runs out into the sky it takes the sky and the warm air.
-    // So the hero massif's lit face stands upside down in the water from every station that sees
-    // it, with a slow ripple breaking the mirror. Opaque discs again, the shoreline drawn by the
-    // depth buffer where the carve's banks rise through them (the north lake's rule).
-    //
-    // COST: a 24-step march (three fetches a step) for the tarn's own pixels only, at most a few
-    // percent of the frame from L20-L23 and nothing elsewhere (the discs are culled out of view).
-    const tarnMat = new THREE.MeshBasicNodeMaterial();
-    {
-        const T = TARN_MIRROR;
-        const plateUv = (xz) => xz.div(float(RELIEF_EXTENT)).add(0.5);
-        const sculptUv = (xz) => xz.sub(vec2(ODYSSEY_SCULPT_PLATE.x, ODYSSEY_SCULPT_PLATE.z))
-            .div(float(ODYSSEY_SCULPT_PLATE.extent))
-            .add(0.5);
-        // The drawn surface's height, as the ground's vertex stage builds it (explicit LOD: these
-        // run inside the march's loop).
-        const landAt = (xz) => {
-            const m = texture(macroTex, plateUv(xz)).level(0);
-            return m.r.add(texture(heightTex, plateUv(xz)).level(0).r.mul(m.g))
-                .add(texture(summitTex, sculptUv(xz)).level(0).r);
-        };
-        const tarnCol = Fn(() => {
-            const P = positionWorld.toVar();
-            const V = normalize(cameraPosition.sub(P)).toVar();
-            // A slow, faint ripple: two drifting value-noise slopes, so the mirror shivers.
-            const rq = P.xz.mul(T.rippleScale);
-            const rip = vec2(
-                noise2(rq.add(vec2(uTime.mul(0.21), 3.7))).sub(0.5),
-                noise2(rq.mul(1.37).add(vec2(-11.2, uTime.mul(-0.17)))).sub(0.5),
-            ).mul(T.ripple);
-            const N = normalize(vec3(rip.x, 1, rip.y)).toVar();
-            const Rraw = reflect(V.negate(), N);
-            const R = normalize(vec3(Rraw.x, max(Rraw.y, 0.004), Rraw.z)).toVar();
-            // The march: steps that grow with range (fine by the bank, long toward the massif). It
-            // keeps the ray's closest pass over the land too, so a ray that only grazes a ridge
-            // takes some of it: the reflected skyline is soft instead of a pixel-hard stair that
-            // would crawl as the ripple moves.
-            const tHit = float(-1).toVar();
-            const tPrev = float(0).toVar();
-            const tCur = float(T.firstStep).toVar();
-            const gapMin = float(1e6).toVar();
-            const tClose = float(T.firstStep).toVar();
-            Loop({
-                start: int(0), end: int(T.steps), type: 'int', condition: '<',
-            }, () => {
-                const qr = P.add(R.mul(tCur)).toVar();
-                const gap = qr.y.sub(landAt(qr.xz)).toVar();
-                If(gap.lessThan(gapMin), () => {
-                    gapMin.assign(gap);
-                    tClose.assign(tCur);
-                });
-                If(gap.lessThan(0), () => {
-                    // One halving between the last two steps.
-                    const tMid = tPrev.add(tCur).mul(0.5).toVar();
-                    const qm = P.add(R.mul(tMid)).toVar();
-                    tHit.assign(select(landAt(qm.xz).greaterThan(qm.y), tMid, tCur));
-                    Break();
-                });
-                tPrev.assign(tCur);
-                tCur.assign(tCur.mul(T.stepGrowth).add(T.firstStep));
-            });
-            const sky = skyAirAt(R).toVar();
-            const hit = tHit.greaterThan(0);
-            const tLand = select(hit, tHit, tClose).toVar();
-            const landW = select(
-                hit,
-                float(1),
-                float(1).sub(smoothstep(float(0), max(float(T.soft), tClose.mul(0.02)), gapMin)),
-            ).toVar();
-            const H = P.add(R.mul(tLand)).toVar();
-            // The land's colour by height, from the ground palette's own poles: meadow, the forest
-            // (the shade plate's cover), rock, snow.
-            const cover = texture(
-                forestShadeTex,
-                H.xz.sub(vec2(FOREST_SHADE_PLATE.x, FOREST_SHADE_PLATE.z)).div(FOREST_SHADE_PLATE.extent).add(0.5),
-            ).level(0).g;
-            const meadow = mix(vec3(...ODYSSEY_GROUND_PALETTE.grass.damp), vec3(0.075, 0.13, 0.05), cover);
-            const rock = vec3(...ODYSSEY_GROUND_PALETTE.rock.dry);
-            const snow = vec3(...ODYSSEY_GROUND_PALETTE.snow.dry);
-            const land = mix(
-                mix(meadow, rock, smoothstep(float(T.rockFrom[0]), float(T.rockFrom[1]), H.y)),
-                snow,
-                smoothstep(float(T.snowFrom[0]), float(T.snowFrom[1]), H.y),
+    // ── THE SHOWER (round three, 2026-10-31; odyssey-shower.js) ──────────────────────────────
+    // A soft COLUMN of rain under each storm mass (the field's rain cloud), and the bow IN it.
+    // Each column is an elliptic cylinder shaped from its cloud's base, tucked into it at the top,
+    // leaning a little in the wind down to the ground or the sea. A closed proxy hull is drawn; each
+    // pixel works out, in closed form, how much rain its view ray crosses: the density falls off
+    // as (1 - r^2) across the column, so the integral along the chord is exact and smooth, densest
+    // through the middle and fading to nothing at the column's edge (no noise, no hard edge). The
+    // rain takes its cloud's shaded base colour where it leaves it and turns to a sunlit silver
+    // lower down (the sun is behind every eye that sees the bow); a few broad, soft bands drift down
+    // it. The bow is drawn in it at the true angle round the antisolar point (`bowSpectrum`),
+    // brightest where the rain is thickest. World geometry: the climb leaves it below with the
+    // clouds. (A first cut of flat strips of fine streaks read as dark noise, not as rain.)
+    const showerMat = new THREE.MeshBasicNodeMaterial();
+    const showerMesh = (() => {
+        // One volume along the whole line (odyssey-shower.js `showerBowVolume`): the bow's rain.
+        const columns = [showerBowVolume()];
+        // A unit cylinder, y 0 (top) .. 1 (foot), capped: front faces cover the column's whole
+        // silhouette from any side, above it too. A little proud of the ellipse, so the analytic
+        // edge is never clipped by the hull.
+        const hull = new THREE.CylinderGeometry(1.03, 1.03, 1, 28, 1, false);
+        const geo = new THREE.InstancedBufferGeometry();
+        geo.index = hull.index;
+        geo.setAttribute('position', hull.getAttribute('position'));
+        const aA = new Float32Array(columns.length * 4);
+        const aB = new Float32Array(columns.length * 4);
+        const aC = new Float32Array(columns.length * 4);
+        columns.forEach((c, k) => {
+            aA.set([c.x, c.z, c.top, c.bottom], k * 4);
+            aB.set([c.rx, c.rz, c.cos, c.sin], k * 4);
+            aC.set([c.leanX, c.leanZ, c.seed, 0], k * 4);
+        });
+        geo.setAttribute('aColA', new THREE.InstancedBufferAttribute(aA, 4));
+        geo.setAttribute('aColB', new THREE.InstancedBufferAttribute(aB, 4));
+        geo.setAttribute('aColC', new THREE.InstancedBufferAttribute(aC, 4));
+        geo.instanceCount = columns.length;
+        const cA = attribute('aColA', 'vec4');
+        const cB = attribute('aColB', 'vec4');
+        const cC = attribute('aColC', 'vec4');
+        // The hull in the world: its unit ring scaled to the ellipse and turned to the mass's axis,
+        // sheared by the lean (none at the top, all of it at the foot).
+        const down = float(0.5).sub(positionGeometry.y);
+        const ringX = positionGeometry.x.mul(cB.x);
+        const ringZ = positionGeometry.z.mul(cB.y);
+        showerMat.positionNode = vec3(
+            cA.x.add(ringX.mul(cB.z)).sub(ringZ.mul(cB.w)).add(cC.x.mul(down)),
+            mix(cA.z, cA.w, down),
+            cA.y.add(ringX.mul(cB.w)).add(ringZ.mul(cB.z)).add(cC.y.mul(down)),
+        );
+        showerMat.outputNode = Fn(() => {
+            const shTop = cA.z.toVar();
+            const shFoot = cA.w.toVar();
+            const shH = shTop.sub(shFoot).toVar();
+            const shO = cameraPosition.toVar();
+            const shHullP = vec3(
+                cA.x.add(ringX.mul(cB.z)).sub(ringZ.mul(cB.w)).add(cC.x.mul(down)),
+                mix(cA.z, cA.w, down),
+                cA.y.add(ringX.mul(cB.w)).add(ringZ.mul(cB.z)).add(cC.y.mul(down)),
             );
-            // Lit by its own slope (the relief plate's gradient) under the baked sun, and broken by
-            // a little value noise so a reflected hillside is not one flat colour.
-            const reliefAt = texture(heightTex, plateUv(H.xz)).level(0);
-            const n = normalize(vec3(reliefAt.g.negate(), 1, reliefAt.b.negate()));
-            const vis = texture(sunVisTex, plateUv(H.xz)).level(0).r;
-            const ndl = clamp(dot(n, uSunDir), 0, 1);
-            const grain = noise2(H.xz.mul(0.045)).mul(0.35).add(0.82);
-            const lit = land.mul(grain).mul(uSunColour.mul(ndl.mul(vis).mul(T.sunLit)).add(uShadowTint.mul(T.ambient)));
-            // Hazed by the run, like the land the eye sees directly at that range.
-            const haze = clamp(
-                float(1).sub(exp(tLand.mul(uAerialK).negate())).mul(AERIAL_RATE_LAND),
-                0,
-                AERIAL_CEIL_LAND,
-            );
-            const reflected = mix(sky, mix(lit, sky, haze), landW);
-            // The water itself: dark and green-blue, lighter where the bed shows by the bank.
-            const depth = float(ODYSSEY_TARN.waterY).sub(landAt(P.xz)).toVar();
-            const body = mix(vec3(...T.shallow), vec3(...T.deep), smoothstep(float(0.15), float(T.deepBy), depth));
-            // A stylised mirror: the reflection owns most of the surface at these viewing angles.
-            const oneMinus = float(1).sub(clamp(dot(N, V), 0, 1));
-            const fres = clamp(
-                float(T.mirror[0]).add(oneMinus.mul(oneMinus).mul(oneMinus).mul(T.mirror[1])),
-                0,
-                T.mirror[2],
-            );
-            // ...and the shore: a thin pale lip where the water thins over the bank.
-            const lip = float(1).sub(smoothstep(float(0.0), float(0.35), depth)).mul(0.3);
-            return mix(mix(body, reflected, fres), vec3(...T.shallow).mul(1.4), lip);
+            const shD = normalize(varying(shHullP, 'vShowerHull').sub(shO)).toVar();
+            // The ray in the column's unsheared, unit frame: u(t) = shA + shB t.
+            const shE1 = vec2(cB.z, cB.w);
+            const shE2 = vec2(cB.w.negate(), cB.z);
+            const shLean = vec2(cC.x, cC.y);
+            const shRayA = shO.xz.sub(cA.xy).sub(shLean.mul(shTop.sub(shO.y).div(shH)));
+            const shRayB = shD.xz.add(shLean.mul(shD.y.div(shH)));
+            const shA = vec2(dot(shRayA, shE1).div(cB.x), dot(shRayA, shE2).div(cB.y)).toVar();
+            const shB = vec2(dot(shRayB, shE1).div(cB.x), dot(shRayB, shE2).div(cB.y)).toVar();
+            const shBb = max(dot(shB, shB), float(1e-12)).toVar();
+            const shAb = dot(shA, shB);
+            const shDisc = shAb.mul(shAb).sub(shBb.mul(dot(shA, shA).sub(1))).toVar();
+            const shHalf = sqrt(max(shDisc, float(0))).div(shBb).toVar();
+            const shMid = shAb.negate().div(shBb).toVar();
+            // ...and between the shFoot and the cloud base, in front of the eye.
+            const shTA = shFoot.sub(shO.y).div(shD.y);
+            const shTB = shTop.sub(shO.y).div(shD.y);
+            const shLo = max(max(shMid.sub(shHalf), min(shTA, shTB)), float(0));
+            const shHi = min(shMid.add(shHalf), max(shTA, shTB));
+            // The density (1 - r^2) integrated exactly over [shLo, shHi], in the chord's own centred
+            // coordinate (x = t - shMid, |x| <= shHalf: small numbers, no cancellation).
+            const shXl = clamp(shLo.sub(shMid), shHalf.negate(), shHalf);
+            const shXh = clamp(shHi.sub(shMid), shHalf.negate(), shHalf);
+            const shPrim = (x) => shHalf.mul(shHalf).mul(x).sub(x.mul(x).mul(x).div(3));
+            const shDepth = max(shPrim(shXh).sub(shPrim(shXl)), float(0)).mul(shBb).mul(tslStep(float(0), shDisc)).toVar();
+            // Where along its height the ray crosses it: thinning to its shFoot, melting into the base.
+            const shTMid = shLo.add(shHi).mul(0.5);
+            const shYMid = shO.y.add(shD.y.mul(shTMid));
+            const shUp01 = clamp(shYMid.sub(shFoot).div(shH), 0, 1).toVar();
+            // Soft at the sea and melting away under the cloud base.
+            const shVertical = smoothstep(float(0.0), float(0.10), shUp01)
+                .mul(float(1).sub(smoothstep(float(0.80), float(1.0), shUp01)));
+            // How much of this ray's way lies in the (unseen) rain: the bow's mask.
+            const shRain = float(1).sub(exp(shDepth.mul(SHOWER_LOOK.density).mul(shVertical).negate()))
+                .mul(uBow)
+                .toVar();
+            // The bow and the sky's own light round it, all light added (no veil): the spectrum with
+            // its supernumeraries, the glow inside the primary, and Alexander's band between the
+            // two bows as a faint darkening of whatever is behind (the alpha of a premultiplied over).
+            const shTheta = acos(clamp(dot(shD, uSunDir.negate()), -1, 1)).mul(57.29578).toVar();
+            const shSky = bowSkyLight(shTheta);
+            const shLight = bowSpectrum(shTheta).mul(ODYSSEY_BOW.gain * SHOWER_LOOK.bowGain).mul(uSunColour)
+                .add(uSunColour.mul(shSky.glow.mul(SHOWER_LOOK.glow)))
+                .mul(shRain);
+            // The air between: a far bow is a little softer than a near one.
+            const shAt = shO.add(shD.mul(shTMid));
+            const shAir = clamp(float(1).sub(exp(length(shAt.sub(shO)).mul(uAerialK).negate())), 0, 0.6);
+            const shDark = shSky.band.mul(SHOWER_LOOK.band).mul(shRain);
+            return vec4(toOutput(shLight.mul(float(1).sub(shAir.mul(0.5)))), shDark);
         })();
-        tarnMat.colorNode = toOutput(applyAerial(tarnCol, positionWorld, AERIAL_CEIL_LAND, AERIAL_RATE_LAND));
-        tarnMat.side = THREE.FrontSide;
-    }
-    ODYSSEY_TARN.lobes.forEach((lb, li) => {
-        const tarnGeo = new THREE.CircleGeometry(1, 48);
-        tarnGeo.rotateX(-Math.PI / 2);
-        const tarnMesh = new THREE.Mesh(tarnGeo, tarnMat);
-        tarnMesh.position.set(lb.x, ODYSSEY_TARN.waterY - (li * 0.02), lb.z);
-        tarnMesh.scale.set(lb.rx, 1, lb.rz);
-        tarnMesh.matrixAutoUpdate = false;
-        tarnMesh.updateMatrix();
-        tarnMesh.name = `odyssey-world-tarn-${li}`;
-        group.add(tarnMesh);
-        lakeMeshes.push(tarnMesh);
-    });
+        showerMat.transparent = true;
+        showerMat.premultipliedAlpha = true;
+        showerMat.depthWrite = false;
+        showerMat.side = THREE.FrontSide;
+        const mesh = new THREE.Mesh(geo, showerMat);
+        mesh.frustumCulled = false;
+        // After the sea (1): the rain over it stands in front of the water behind it.
+        mesh.renderOrder = 5;
+        mesh.name = 'odyssey-world-shower';
+        return mesh;
+    })();
+    group.add(showerMesh);
 
     // ── sky ──
     const skyMat = new THREE.MeshBasicNodeMaterial();
@@ -2982,18 +3717,8 @@ export function createOdysseyWorld({
     // `skyAir` and `skyDir` are built at the root first, so neither branch can starve the other.
     const skyShaded = Fn(() => {
         const base = skyAir.toVar('skyBaseCol');
-        // The rainbow and its shower, only while the CPU schedules them (chapters 3-4).
-        If(uBow.add(uShowerVeil).greaterThan(0.001), () => {
-            base.assign(applyAntisolarSky({
-                sky: skyAir,
-                dir: skyDir,
-                anti: uSunDir.negate(),
-                bow: uBow,
-                veil: uShowerVeil,
-                sunColour: uSunColour,
-                time: uTime,
-            }));
-        });
+        // (The rainbow and its shower are no longer painted on the dome: since round three they
+        // are the world's own, the shower's rain curtains under its rain cloud. See THE SHOWER.)
         If(uSubmerged.greaterThan(0.001), () => { base.assign(mix(skyAir, skyWater, uSubmerged)); });
         const out = toOutputFaded(base, skyFade).toVar('skyOutCol');
         If(uLimbGlow.greaterThan(0.0001), () => {
@@ -3039,7 +3764,7 @@ export function createOdysseyWorld({
     // ── water ──
     const w = clipmapXZ(waterSpacing, 16);
     const waterMat = new THREE.MeshBasicNodeMaterial();
-    // ── THE SWELL (Ghibli-water Wave 2) ──────────────────────────────────────────────
+    // ── THE SWELL (painted-water Wave 2) ──────────────────────────────────────────────
     // Was ONE separable sine product, amplitude 0.55 u over 483-628 u wavelengths: a maximum
     // surface slope of 0.007 rad, i.e. a flat sheet from every camera in the journey. Worse,
     // the shading normal was built from the wave's VALUE rather than its GRADIENT (max tilt
@@ -3156,21 +3881,18 @@ export function createOdysseyWorld({
     // the single largest cause of the minutes-long first compile (see bakeMacroTexture).
     const bedTex = texture(macroTex, wUv);
     const depth = float(ODYSSEY_SEA_LEVEL)
-        .sub(bedTex.r.add(texture(heightTex, wUv).r.mul(bedTex.g))).toVar();
+        .sub(bedTex.r.add(texture(heightTex, wUv).level(0).r.mul(bedTex.g))).toVar();
     // (`depthLive` — the water column under the LIVE, swash-raised surface — is built with the
     // shore foam below, inside the topside regime: see `shoreTerms`.)
-    // ── THE PAINTED SEA (Ghibli-water Wave 1) ────────────────────────────────────────
+    // ── THE PAINTED SEA (painted-water Wave 1) ────────────────────────────────────────
     // Was: two smooth mixes over hardcoded vec3s with band edges at 0-18 m and 18-103 m.
     // MEASURED problem: the median visible bed depth is 49.6 m at the shoreline station and
     // 133 m just past the breach, so both of the journey's largest water views sat inside
     // that ramp's flat upper region — one colour, no structure, exactly the "flat steel-blue
     // sheet" the capture critique found. Now: a Beer-Lambert depth driver tuned so the
     // measured range spans the whole ramp, quantised into flat plates, over the four-stop
-    // pigment ramp the colour script owns (viridian -> cerulean -> cobalt -> Prussian).
-    const wShore = vec3(...ODYSSEY_WATER_RAMP.shore);
-    const wShelf = vec3(...ODYSSEY_WATER_RAMP.shelf);
-    const wOpen = vec3(...ODYSSEY_WATER_RAMP.open);
-    const wDeep = vec3(...ODYSSEY_WATER_RAMP.deep);
+    // pigment ramp the colour script owns (viridian -> cerulean -> cobalt -> Prussian):
+    // `waterRampBody`, shared with the tarn since ONE WATER (2026-10-31).
     // THE NORMAL IS THE GRADIENT NOW, plus animated ripple detail (Wave 2). The old normal
     // was built from the swell's VALUE, which is not a slope at all — it tilted +-0.0275 and
     // pointed the wrong way, so fresnel and the sun glint were effectively static. The wave
@@ -3205,8 +3927,10 @@ export function createOdysseyWorld({
     // taken from) is the free break-up field for the topside glitter and the shore foam — same
     // fetch, no new sampler. First built at the Fn root through the `wN` pin, so a branch that
     // reads `.b` reuses the root's sample rather than starving (the root-pin note below).
-    const rippleTexA = texture(detailTex, positionWorld.xz.mul(0.021).add(vec2(uTime.mul(0.010), uTime.mul(-0.014))));
-    const rippleTexB = texture(detailTex, positionWorld.xz.mul(0.047).add(vec2(uTime.mul(-0.018), uTime.mul(0.008))));
+    // (ONE WATER: the fetches are `waterRippleTex`, shared with the tarn.)
+    const seaRipples = waterRippleTex(positionWorld.xz);
+    const rippleTexA = seaRipples.a;
+    const rippleTexB = seaRipples.b;
     const rippleA = rippleTexA.rg;
     const rippleB = rippleTexB.rg;
     const ripple = rippleA.mul(0.9).add(rippleB.mul(0.5)).toVar();
@@ -3223,10 +3947,13 @@ export function createOdysseyWorld({
     const wFrag = waveField(positionWorld.xz);
     const waveH = wFrag.h.mul(wFragFade).toVar();
     const waveSlope = vec2(wFrag.dx, wFrag.dz).mul(wFragFade).toVar();
-    const wSlope = waveSlope.add(ripple.mul(vSwellFade)).toVar();
+    // The wind's patches roughen the chop (water pass step 4): calm lanes hold the mirror, gusts
+    // break it and glitter.
+    const seaGust = waterGust(positionWorld.xz).toVar();
+    const wSlope = waveSlope.add(ripple.mul(vSwellFade).mul(mix(float(0.70), float(1.45), seaGust))).toVar();
     const wN = normalize(vec3(wSlope.x.negate(), 1, wSlope.y.negate())).toVar();
     const viewDir = normalize(cameraPosition.sub(positionWorld));
-    const spec = smoothstep(float(0.9955), float(0.9995), dot(normalize(uSunDir.add(viewDir)), wN)).mul(0.9);
+    const spec = waterSunCore(wN, viewDir);
     const grazing = float(1).sub(clamp(abs(dot(wN, viewDir)), 0, 1));
     // WAVE 5 — the MENISCUS: while the eye is within ~6 u of the plane, the extreme-grazing
     // sliver of the surface lights as a thin bright line — the crossing cue that makes the
@@ -3279,9 +4006,32 @@ export function createOdysseyWorld({
         const swashFront = smoothstep(float(-0.03), float(0.10), depthLive)
             .mul(float(1).sub(smoothstep(float(0.18), float(0.75), depthLive)))
             .mul(mix(float(0.6), float(1), smoothstep(float(0.30), float(0.60), rippleTexB.b)));
-        shoreFoam.assign(clamp(rings.mul(0.80).add(swashFront.mul(0.90)), 0, 1));
+        // THE SURF LINE FROM AFAR (2026-11-02, "a soft white line of foam"). The front lives in
+        // the last 0.75 m of depth and the rings collapse to their faint mean with range, so a
+        // coast seen from the climb had no white line at all. Once a pixel spans more than ~0.3 m
+        // of depth, a soft line takes over on the waterline: about three pixels wide, measured in
+        // the depth's own screen footprint, so it keeps its width at any range and on any slope.
+        // It swells as the swash runs up and is broken along the coast by a slow drifting field.
+        // Far off, where one pixel spans the whole surf zone (the east isle from the climb), it
+        // thins: the foam is only part of what that pixel sees.
+        // It reaches a pixel over the dry side too (opacity follows the foam), so the coast
+        // shades softly into the sand instead of stopping at a line.
+        const depthPx = max(abs(dFdx(depthLive)).add(abs(dFdy(depthLive))), float(1e-3));
+        const surfPx = depthLive.div(depthPx);
+        const swashPulse = swashRise(positionWorld.xz).sub(SWASH_BASE).div(SWASH_RUN);
+        const surfBreak = texture(detailTex, positionWorld.xz.mul(SEA_SURF.breakScale)
+            .add(vec2(uTime.mul(0.0031), uTime.mul(-0.0023)))).b;
+        const surfWidth = mix(float(SEA_SURF.widthPx[0]), float(SEA_SURF.widthPx[1]), swashPulse);
+        const surfLine = smoothstep(float(-1.0), float(0.4), surfPx)
+            .mul(float(1).sub(smoothstep(float(1.0), surfWidth, surfPx)))
+            .mul(mix(float(SEA_SURF.broken), float(1), smoothstep(float(0.30), float(0.62), surfBreak)))
+            .mul(smoothstep(float(0.3), float(1.2), depthPx))
+            .mul(float(1).sub(smoothstep(float(SEA_SURF.thinPx[0]), float(SEA_SURF.thinPx[1]), depthPx)
+                .mul(1 - SEA_SURF.thinKeep)))
+            .mul(SEA_SURF.gain);
+        shoreFoam.assign(clamp(max(rings.mul(0.80).add(swashFront.mul(0.90)), surfLine), 0, 1));
     };
-    // ── THE REGIME BRANCH (MEASURED, and it pays for the whole Ghibli package) ────────
+    // ── THE REGIME BRANCH (MEASURED, and it pays for the whole painterly package) ────────
     // The cold-machine sweep priced waves 1+2 at +2.36 ms on the deep station — OVER its
     // 14.2 max — and the tell is that both hot stations are UNDERWATER frames: every
     // submerged pixel was paying for the full topside stack (quantised ramp, fresnel, sun
@@ -3323,32 +4073,29 @@ export function createOdysseyWorld({
             // exp2 absorption, not a linear lerp: near-shore metres get the resolution
             // they need while the deep saturates instead of clipping.
             const wT = clamp(
-                float(1).sub(exp2(depth.mul(-ODYSSEY_WATER_RAMP.absorptionPerMetre))),
+                float(1).sub(exp2(depth.mul(-ODYSSEY_WATER_RAMP.absorptionPerMetre * SEA_ABSORB_GAIN))),
                 0,
                 1,
             ).toVar();
-            // QUANTISE into flat plates with an anti-aliased edge. A hard floor()
-            // posterise aliases badly at 720p on a surface this size.
-            const bands = float(ODYSSEY_WATER_RAMP.bands);
-            const wCell = wT.mul(bands).toVar();
-            const wStep = floor(wCell).add(smoothstep(float(0.45), float(0.55), fract(wCell)))
-                .div(bands)
-                .toVar();
-            const wSeg = wStep.mul(3).toVar();
-            const body = mix(
-                mix(
-                    mix(wShore, wShelf, clamp(wSeg, 0, 1)),
-                    wOpen,
-                    clamp(wSeg.sub(1), 0, 1),
-                ),
-                wDeep,
-                clamp(wSeg.sub(2), 0, 1),
+            // QUANTISE into flat plates with an anti-aliased edge (`waterRampBody`, ONE WATER).
+            // A hard floor() posterise aliases badly at 720p on a surface this size.
+            const body = waterRampBody(wT, SEA_RAMP);
+            // FROM ABOVE, THE FAR RIPPLE IS FINER THAN A PIXEL (2026-11-02): the detail bake has
+            // no mips, so a reflected ray jittered by it flickers in and out of a cloud's outline,
+            // and the clouds in the sea under the climb came out speckled (and the fresnel's share
+            // of them grainy). Where the eye looks down on far water, the reflection and its share
+            // ride the swell and a little of the ripple. The shore orbs look along the water (under
+            // the gate), so their sea is unchanged.
+            const reflRipple = float(1).sub(
+                smoothstep(float(SEA_HORIZON_DOWN[0]), float(SEA_HORIZON_DOWN[1]), viewDir.y)
+                    .mul(smoothstep(float(250), float(900), wFragDist))
+                    .mul(0.95),
             );
-            // FRESNEL TWO-TONE, then the sun glint over the baked sun visibility. Ghibli
+            const reflN = normalize(mix(vec3(waveSlope.x.negate(), 1, waveSlope.y.negate()), wN, reflRipple));
+            // FRESNEL TWO-TONE, then the sun glint over the baked sun visibility. painterly
             // water is not a mirror: the sky arrives as a colour wash, never an image.
             const fb = float(1).sub(max(dot(wN, viewDir), 0));
-            const fres = fb.mul(fb).mul(fb).mul(fb).mul(0.62)
-                .add(0.05);
+            const fres = waterFresnel(reflN, viewDir, 0.62, 0.05).mul(mix(float(1), float(0.78), seaGust));
             const wVis = texture(sunVisTex, wUv).r;
             // THE SKY IN THE REFLECTED DIRECTION, not one constant (`skyColourFor(0.22)` was
             // the whole sea's sky for the life of this graph). Near water reflects high sky
@@ -3357,15 +4104,44 @@ export function createOdysseyWorld({
             // plates with an anti-aliased riser, so the ripple normal bends each plate edge
             // into the wobbling bands of painted water instead of a smooth airbrush ramp.
             // ALU only: the sky is analytic.
-            const reflDir = reflect(viewDir.negate(), wN).toVar();
-            const reflT = sqrt(clamp(reflDir.y, 0, 1)).mul(4).toVar();
-            const reflQ = floor(reflT).add(smoothstep(float(0.40), float(0.60), fract(reflT))).div(4).toVar();
-            // Lifted a quarter up the curve: the bottom plate is grazing horizon, which is the
-            // palest colour in the palette, and unlifted it bleached the whole mid-distance
-            // sea to milk in the first capture. Painted seas hold their blue to the haze line;
-            // the horizon dissolve below still owns the far convergence.
-            const reflSky = reflQ.mul(0.75).add(0.25);
-            const skyRefl = skyColourFor(reflSky.mul(reflSky));
+            const reflDir = reflect(viewDir.negate(), reflN).toVar();
+            // Lifted a quarter up the curve (`waterSkyWash`): the bottom plate is grazing horizon,
+            // which is the palest colour in the palette, and unlifted it bleached the whole
+            // mid-distance sea to milk in the first capture. Painted seas hold their blue to the
+            // haze line; the horizon dissolve below still owns the far convergence.
+            // ...and the clouds above it (water pass step 2).
+            const skyRefl = waterCloudsAlong(positionWorld, reflDir, waterSkyWash(reflDir)).toVar();
+            // THE WORLD IN THE SEA (water pass step 3): the beach, the hills and the massif stand
+            // upside down in the water near the eye. High tier only; past `reach` the sky's.
+            const seaMirror = vec3(skyRefl).toVar();
+            if (q.waterReflections) {
+                If(wFragDist.lessThan(SEA_MIRROR.reach), () => {
+                    const seaHeightAt = (xz) => {
+                        const m = texture(macroTex, waterPlateUv(xz)).level(0);
+                        return m.r.add(texture(heightTex, waterPlateUv(xz)).level(0).r.mul(m.g));
+                    };
+                    // A distant shore is mirrored by the swell, not the chop: the fine ripple sends
+                    // neighbouring rays to the shore and to the sky by turns (dark dashes across the
+                    // sea), so the land is marched along a smoother normal, the swell and a third of
+                    // the ripple, and its rays held a little off the water.
+                    const landSlope = waveSlope.add(ripple.mul(vSwellFade).mul(0.3));
+                    const landN = normalize(vec3(landSlope.x.negate(), 1, landSlope.y.negate()));
+                    const landRaw = reflect(viewDir.negate(), landN);
+                    const landDir = normalize(vec3(landRaw.x, max(landRaw.y, float(0.02)), landRaw.z)).toVar();
+                    const { tLand, landW } = waterMarchLand(positionWorld, landDir, {
+                        heightAt: seaHeightAt,
+                        steps: SEA_MIRROR.steps,
+                        firstStep: SEA_MIRROR.firstStep,
+                        stepGrowth: SEA_MIRROR.stepGrowth,
+                        soft: SEA_MIRROR.soft,
+                        ceiling: SEA_MIRROR.ceiling,
+                    });
+                    const H = positionWorld.add(landDir.mul(tLand));
+                    const near = float(1)
+                        .sub(smoothstep(float(SEA_MIRROR.reach * 0.7), float(SEA_MIRROR.reach), wFragDist));
+                    seaMirror.assign(mix(skyRefl, waterLandLit(H, tLand, skyRefl), landW.mul(near).mul(0.8)));
+                });
+            }
             // JADE WAVE BACKS — the topside twin of the underside's crest SSS. Thin crests
             // transmit light and go jade; troughs sink a step deeper. Driven by the displaced
             // height the triangle actually carries (vSwell), so the colour rides the moving
@@ -3377,21 +4153,40 @@ export function createOdysseyWorld({
                 vec3(...WATER_JADE),
                 crestGlow.mul(0.50),
             );
+            // SUNLIT SHALLOWS (2026-10-31, "can we improve the water in the ocean"). Over the sand,
+            // a clear sea shows the light its ripples focus on the bed: the underside's caustic
+            // net (two crossing iso-lines of the ripple fetches, knots where they cross), seen
+            // here from ABOVE through the water body, so it rides the body and not the reflection.
+            // Strongest in the first few metres, gone by ~9 m and by ~320 u of range (before it
+            // can shimmer), only in the sun. No fetch: both ripple texels are already resident.
+            const shoalAt = smoothstep(float(0.25), float(1.2), depthLive)
+                .mul(float(1).sub(smoothstep(float(6.0), float(24.0), depthLive)))
+                .mul(float(1).sub(smoothstep(float(180), float(320), wFragDist)))
+                .toVar();
+            const shoalDiff = rippleTexA.b.sub(rippleTexB.b);
+            const shoalSum = rippleTexA.b.add(rippleTexB.b).sub(1);
+            const shoalAA = abs(dFdx(shoalDiff)).add(abs(dFdy(shoalDiff)));
+            const shoalAAs = abs(dFdx(shoalSum)).add(abs(dFdy(shoalSum)));
+            const shoalW = rippleTexA.b.mul(0.035).add(0.012);
+            const shoalA = float(1).sub(smoothstep(float(0.0), shoalAA.add(shoalW), abs(shoalDiff)));
+            const shoalB = float(1).sub(smoothstep(float(0.0), shoalAAs.add(shoalW), abs(shoalSum)));
+            const shoalLight = max(shoalA, shoalB).mul(0.45).add(shoalA.mul(shoalB).mul(1.2))
+                .mul(smoothstep(float(0.25), float(0.60), rippleTexB.b.add(rippleTexA.b.mul(0.35))))
+                .mul(shoalAt)
+                .mul(float(1).sub(fres))
+                .mul(wVis);
+            const bodyShoal = bodyLive.add(vec3(1, 0.97, 0.84).mul(shoalLight).mul(0.32));
             // SUN ROAD: a broad lobe on the reflected ray (the hairline `spec` stays for the
             // tight core). Act II mostly flies away from the sun, so this is quiet there and
             // lights only when a camera turns toward it.
-            const road = smoothstep(float(0.90), float(0.995), clamp(dot(reflDir, uSunDir), 0, 1)).mul(0.45);
+            const road = waterSunRoad(reflDir);
             // GLITTER: two scrolled value fields that only coincide in small, short-lived
             // patches, so the sparks TWINKLE as the layers slide past each other. Weighted to
             // grazing water (where real glints live) and faded with range before they can
             // alias into shimmer.
-            const sparkle = smoothstep(float(0.70), float(0.80), rippleTexB.b)
-                .mul(smoothstep(float(0.62), float(0.74), rippleTexA.b))
-                .mul(fb)
-                .mul(clamp(float(1).sub(wFragDist.div(420)), 0, 1))
-                .mul(0.34);
-            const wl = mix(bodyLive, skyRefl, fres)
-                .add(vec3(1, 0.96, 0.88).mul(spec.add(road).add(sparkle)).mul(wVis))
+            const sparkle = waterSparkle(seaRipples, fb, wFragDist).mul(mix(float(0.55), float(1.7), seaGust));
+            const wl = mix(bodyShoal, seaMirror, fres)
+                .add(vec3(...WATER_GLINT).mul(spec.add(road).add(sparkle)).mul(wVis))
                 .mul(wVis.mul(0.18).add(0.82))
                 .toVar();
             // WHITECAPS — The Witness reference: opaque flat white with a drawn edge, so
@@ -3408,14 +4203,30 @@ export function createOdysseyWorld({
             // threshold sits higher so caps live only where the three waves stack, the body is
             // translucent and holed by the finer field, and the brightest white is a drawn lip
             // just inside the cap's edge — the painted-foam profile.
-            const capBreak = rippleTexA.b.sub(0.5).mul(0.40).add(rippleTexB.b.sub(0.5).mul(0.20));
-            const capBody = smoothstep(float(0.56), float(0.70), crestNorm.add(capBreak))
+            const capBreak = rippleTexA.b.sub(0.5).mul(0.30).add(rippleTexB.b.sub(0.5).mul(0.34));
+            const capBody = smoothstep(float(0.60), float(0.71), crestNorm.add(capBreak))
                 .mul(smoothstep(float(0.4), float(2.5), depth))
                 .toVar();
-            const capLace = smoothstep(float(0.30), float(0.54), rippleTexB.b);
+            const capLace = smoothstep(float(0.38), float(0.62), rippleTexB.b);
             const capLip = capBody.mul(float(1).sub(capBody)).mul(4);
-            const cap = capBody.mul(mix(float(0.30), float(0.78), capLace)).add(capLip.mul(0.22));
-            wl.assign(mix(wl, vec3(0.94, 0.98, 1.0), clamp(cap, 0, 0.88)));
+            const cap = capBody.mul(mix(float(0.12), float(0.80), capLace)).add(capLip.mul(0.22));
+            wl.assign(mix(wl, vec3(0.94, 0.98, 1.0), clamp(cap, 0, 0.80)));
+            // WINDROWS (water pass step 5): the foam a wind leaves on open water lies in long thin
+            // streaks along it. The detail bake's value noise read in the wind's frame, drawn out
+            // 4:1 along it and cut thin, in deep water only, stronger in a gust, gone by ~520 u
+            // (before it can shimmer) and never on the shallows' lit band.
+            const along = dot(positionWorld.xz, WATER_WIND);
+            const across = positionWorld.x.mul(WATER_WIND.y).sub(positionWorld.z.mul(WATER_WIND.x));
+            const rowN = texture(detailTex, vec2(along.mul(0.0035), across.mul(0.014))
+                .add(vec2(uTime.mul(0.006), 0))).b;
+            const rowLine = float(1).sub(smoothstep(float(0.008), float(0.06), abs(rowN.sub(0.5))));
+            const rows = rowLine
+                .mul(smoothstep(float(0.35), float(0.70), rippleTexA.b))
+                .mul(smoothstep(float(8), float(20), depth))
+                .mul(float(1).sub(smoothstep(float(300), float(520), wFragDist)))
+                .mul(mix(float(0.35), float(1), seaGust))
+                .mul(0.20);
+            wl.assign(mix(wl, vec3(0.93, 0.97, 1.0), rows));
             // THE SHORE FOAM (rings + swash front, built at the root — see `shoreFoam`),
             // before the horizon dissolve so far foam melts into the sky with the sea.
             wl.assign(mix(wl, vec3(0.95, 0.99, 1.0), shoreFoam.mul(0.92)));
@@ -3424,11 +4235,21 @@ export function createOdysseyWorld({
             // the caps so far foam melts into sky instead of shimmering; then a faint static
             // shore brightening band (proven live by the Wave 0 GPU probe) — faint now that
             // the moving foam owns the waterline, kept so the shore still reads at range.
+            // ...but only where the eye looks ALONG the sea (2026-11-02). The dissolve is the sea
+            // meeting the sky at the horizon. By range alone it also took the sea under the
+            // climbing eye, 1-2 km off but 20-40 degrees down, to 60-80% of the pale horizon
+            // colour: from the climb the whole sea read milky and flat, and the coasts' depth
+            // colour was gone. A ray that looks down more steeply than ~3 degrees now starts to keep
+            // the sea's own colour, and by ~14 degrees keeps all of it (the air's haze, applyAerial,
+            // still lies over it): the east isle, 3.5 km off and 11 degrees down from the climb,
+            // keeps its shallows. From the shore orbs the eye looks along the water at under ~3
+            // degrees wherever the dissolve is strong, so the coast views keep it.
             const wHorizon = clamp(
-                length(positionWorld.sub(cameraPosition)).mul(1 / 1200),
+                length(positionWorld.sub(cameraPosition)).mul(1 / 1700),
                 0,
                 1,
-            ).pow(1.4).mul(0.8);
+            ).pow(1.4).mul(0.8)
+                .mul(float(1).sub(smoothstep(float(SEA_HORIZON_DOWN[0]), float(SEA_HORIZON_DOWN[1]), viewDir.y)));
             wl.assign(mix(wl, skyColourFor(float(0.16)), wHorizon));
             wl.assign(wl.add(vec3(0.92, 0.97, 0.99).mul(
                 smoothstep(float(2.6), float(0.15), depth)
@@ -3532,15 +4353,26 @@ export function createOdysseyWorld({
         });
         return col.add(vec3(0.95, 0.99, 1.0).mul(meniscus));
     })();
-    waterMat.colorNode = meltIntoSky(toOutputSurface(applyAerial(waterShaded, positionWorld)), positionWorld);
+    const waterAired = applyAerial(waterShaded, positionWorld, AERIAL_CEIL_WATER, 1, ...MIST_SEA);
+    waterMat.colorNode = meltIntoSky(toOutputSurface(waterAired), positionWorld);
     // The film thins toward the LIVE waterline (the swash), and foam is opaque where the
     // film under it is not — otherwise the lapping front would be drawn at ~20 % alpha.
     waterMat.opacityNode = clamp(max(
-        smoothstep(float(-0.45), float(2.0), depthLive),
+        smoothstep(float(SEA_FILM[0]), float(SEA_FILM[1]), depthLive),
         shoreFoam.mul(0.92),
     ), 0, 1);
     waterMat.transparent = true;
     waterMat.depthWrite = false;
+    // THE SHORE'S DEPTH FIGHT (2026-11-03; WATER_SHORE_DEPTH_BIAS). From the climb the last part
+    // of a metre of water over the north beach's 2-degree sand lies inside one step of the depth
+    // buffer, so the film and the sand fought there and the waterline flickered with every
+    // sub-pixel move of the camera. The film is drawn a few depth steps nearer the eye (steps grow
+    // with range as the precision falls): in that band the water always wins and its own opacity,
+    // which reads the real depth over the seabed, decides what shows. The undecided line is now on
+    // the dry sand, where the film is clear. Tiny near the eye (0.16 u along the ray at 300 u).
+    waterMat.polygonOffset = true;
+    waterMat.polygonOffsetFactor = 0;
+    waterMat.polygonOffsetUnits = -WATER_SHORE_DEPTH_BIAS;
     waterMat.alphaTest = 0.004;
     waterMat.side = THREE.DoubleSide;
     // NOT forceSinglePass, deliberately (2026-08-22 audit): every other transparent DoubleSide
@@ -3703,7 +4535,7 @@ export function createOdysseyWorld({
     // ALL THREE OCTAVES READ THE SILHOUETTE FIELD (.a) — cloud plan Wave 1b. Octaves 2 and 3
     // used to read .b, which is the terrain's value noise: lobes at the coarse scale with
     // static sprayed over them at the fine scales, so every cloud edge dissolved into
-    // confetti exactly where the Ghibli rules want a drawn scallop. Reading .a at all three
+    // confetti exactly where the painted rules want a drawn scallop. Reading .a at all three
     // scales gives the three-tier lobe hierarchy the references describe (primaries carry the
     // read, secondaries ride them, tertiaries scallop the crown), and the scale ratios
     // (2.73x, 2.54x) are deliberately non-integer so the 256^2 tile's recurrences at the
@@ -3887,7 +4719,7 @@ export function createOdysseyWorld({
     const bandFade = smoothstep(float(40), float(200), abs(positionWorld.y.sub(cameraPosition.y)));
     // ── POSTER-PAINT ALPHA (cloud plan Wave 1b) ──────────────────────────────────────
     // Was a single smoothstep to 0.94: one soft ramp from sky to cloud, which is the
-    // fog-blob edge the Ghibli/Witness distillation names as mistake #1, and a body that
+    // fog-blob edge the painterly distillation names as mistake #1, and a body that
     // never reached opaque so saturated sky bled through the mass everywhere (mistake #11,
     // and half of why the holes read ultramarine).
     //
@@ -4185,7 +5017,11 @@ export function createOdysseyWorld({
     // Wrap diffuse: (dot(N,L) + w) / (1 + w) — the GPU-Gems scatter approximation the
     // Witness reuses from its vegetation. w=0.75 keeps the whole mass lit and moves the
     // terminator far around the limb, which is what "no hard terminator" looks like.
-    const cfWrap = clamp(dot(cfN, uSunDir).add(0.75).div(1.75), 0, 1).toVar('fieldWrap');
+    // THE CLOUD LOOK (odyssey-cloud-looks.js, 2026-10-31): `null` is the shipped paint, constant
+    // for constant, so the default look builds the same shader as before the looks existed.
+    const FP = cloudLookPaint;
+    const cfWrapW = FP ? FP.wrap : 0.75;
+    const cfWrap = clamp(dot(cfN, uSunDir).add(cfWrapW).div(1 + cfWrapW), 0, 1).toVar('fieldWrap');
     // THE BAKED SCULPT, finally read (item 8): `color.r` is the crevice occlusion (1 open,
     // lower in a fold between lobes), `color.g` the height within the mass (0 base, 1 crown).
     const cfBake = attribute('color', 'vec3');
@@ -4197,8 +5033,22 @@ export function createOdysseyWorld({
     // the cauliflower: dark creases, bright bulges, every pixel still on an authored tone.
     // Edges are never equal (the shift moves both).
     const cfShift = cfOcc.mul(FIELD_AO_SHIFT);
-    const cfBand = smoothstep(float(0.42).add(cfShift), float(0.62).add(cfShift), cfWrap).toVar('fieldBand');
-    const cfBody = mix(cloudUnderShade, cloudTop, cfBand).toVar('fieldBody');
+    const cfBandLo = FP ? FP.band[0] : 0.42;
+    const cfBandHi = FP ? FP.band[1] : 0.62;
+    const cfBand = smoothstep(float(cfBandLo).add(cfShift), float(cfBandHi).add(cfShift), cfWrap).toVar('fieldBand');
+    // A look's shade is the SKY'S OWN COLOUR on the face turned from the sun (the references'
+    // hue shift: cooler, barely darker), read from the dome along the face's own normal, held
+    // above the horizon so a downward face takes the low sky rather than the ground's air.
+    const cfShadeTone = FP
+        ? mix(
+            cloudWhite.mul(FP.shadeLift),
+            skyAirAt(normalize(vec3(cfN.x, max(cfN.y, float(0.08)), cfN.z))),
+            float(FP.shadeSky),
+        ).toVar('fieldShadeTone')
+        : null;
+    const fUnderShade = FP ? cfShadeTone : cloudUnderShade;
+    const fUnderLit = FP ? mix(cfShadeTone, cloudWhite, float(0.5)) : cloudUnderLit;
+    const cfBody = mix(fUnderShade, cloudTop, cfBand).toVar('fieldBody');
     // The underside stays its own family, keyed to the BENT normal's up component so the
     // whole mass turns together instead of each lobe flipping on its own. (Forward-edge
     // smoothsteps: `1 - smoothstep(lo, hi, x)` reads as the descending ramp it is.)
@@ -4215,7 +5065,7 @@ export function createOdysseyWorld({
     // The sculpted masses are lobed all round (no flat base), so "base" is read from BOTH cues:
     // how far a face turns down, and how low it sits in its mass (`color.g`, 0 at the foot) —
     // the lower half of every cumulus falls into the core, which is what draws a flat bottom.
-    const cfBaseCore = cloudUnderShade.mul(vec3(0.74, 0.77, 0.88));
+    const cfBaseCore = fUnderShade.mul(FP ? vec3(0.84, 0.86, 0.93) : vec3(0.74, 0.77, 0.88));
     // How much this fragment is BASE (faces turned down) — the edge rule below keys off it too.
     const cfUnderness = float(1).sub(smoothstep(float(-0.25), float(0.05), cfN.y)).toVar('fieldUnder');
     const cfCoreW = clamp(
@@ -4226,8 +5076,8 @@ export function createOdysseyWorld({
     );
     const cfUnder = mix(
         mix(
-            cloudUnderLit,
-            cloudUnderShade,
+            fUnderLit,
+            fUnderShade,
             float(1).sub(smoothstep(float(-0.70).add(cfShift.mul(0.6)), float(-0.20).add(cfShift.mul(0.6)), cfN.y)),
         ),
         cfBaseCore,
@@ -4242,11 +5092,11 @@ export function createOdysseyWorld({
     // every other tone here (a narrow step on the occlusion), so it draws a crease rather than
     // smudging a gradient, and kept LIGHTER than the sky behind it (the anti-navy rule).
     const cfCrease = smoothstep(float(0.30), float(0.42), cfOcc).mul(0.75);
-    const cfCreaseTone = cloudUnderShade.mul(vec3(0.84, 0.86, 0.94));
+    const cfCreaseTone = fUnderShade.mul(FP ? vec3(0.90, 0.92, 0.96) : vec3(0.84, 0.86, 0.94));
     const cfLit = mix(
         mix(cfLitBase, cfCreaseTone, cfCrease),
         cloudWhite,
-        smoothstep(float(0.55), float(0.95), cfCrown).mul(cfBand).mul(FIELD_CROWN_WHITE),
+        smoothstep(float(0.55), float(0.95), cfCrown).mul(cfBand).mul(FP ? FP.crownWhite : FIELD_CROWN_WHITE),
     ).toVar('fieldLit');
     // ── LIGHT THAT WORKS WITH A SUN BEHIND THE CAMERA (item 9) ─────────────────────────
     // The old Mie gate fired only when the view looked INTO the sun (dot < -0.9), and Act II's
@@ -4271,23 +5121,93 @@ export function createOdysseyWorld({
     // the BASE it does the opposite — a cloud's thin rim seen from below is the brightest part of
     // its underside (sky light passing through the thinnest water), so the silhouette of a base
     // is drawn as a luminous lining round a darker core instead of dissolving into the sky.
+    const cfEdgeDark = FP ? FP.edgeDark : 1;
     const fieldPaint = mix(
         cfWarm,
         mix(mix(cloudShade, uSkyHorizon, float(0.30)), cloudWhite, cfUnderness.mul(0.9)),
-        cfEdge.mul(mix(float(0.55).mul(float(1).sub(cfBand.mul(0.85))), float(0.62), cfUnderness)),
+        cfEdge.mul(mix(float(0.55 * cfEdgeDark).mul(float(1).sub(cfBand.mul(0.85))), float(0.62), cfUnderness)),
     ).add(uSunColour.mul(cfSilver).mul(FIELD_MIE_GAIN));
     // SOFT RIMS (2026-10-20 overhaul): the outermost rim of a mass is its thinnest cloud, and a
     // thin cloud shows the sky behind it — so the last few pixels of every silhouette lean toward
     // the sky colour along that ray (a little white kept), and the sticker-like hard outline
     // dissolves into the sky. Strongest on the lit body, gentler on the bright base lining.
     const cfBehind = skyAirAt(cfV.negate());
-    const cfSoftRim = smoothstep(float(0.80), float(0.985), cfRim)
-        .mul(mix(float(FIELD_SOFT_RIM), float(FIELD_SOFT_RIM * 0.45), cfUnderness));
-    const fieldCol = mix(fieldPaint, mix(cfBehind, cloudWhite, float(0.35)), cfSoftRim);
+    // A look widens the rim and keeps more white in it, so the outline thins into a soft glow
+    // (the references' few-pixel luminous edge) instead of a drawn line.
+    const cfRimFrom = FP ? FP.rim.from : 0.80;
+    const cfRimStrength = FP ? FP.rim.strength : FIELD_SOFT_RIM;
+    const cfSoftRim = smoothstep(float(cfRimFrom), float(0.985), cfRim)
+        .mul(mix(float(cfRimStrength), float(cfRimStrength * 0.45), cfUnderness));
+    const fieldColRim = mix(fieldPaint, mix(cfBehind, cloudWhite, float(FP ? FP.rim.white : 0.35)), cfSoftRim);
+    // THE WITNESS PAINT (a look's `style: 'witness'`, 2026-10-31). The shipped paint layers many
+    // edge terms (a drawn edge, a crease line, a rim that fades to the sky behind), and together
+    // they draw every lobe's outline inside the silhouette and let the sky through the rim: from
+    // the meadows the clouds read as glass bubbles. The references paint a cloud as ONE solid body
+    // in two soft tones: white where it is high and turned to the sun, a cool slate-blue where it
+    // is low, turned down or folded in, the base flat and darkest, and the edge a little BRIGHTER
+    // than the body on the sunward side (light through its thin rim), never see-through.
+    const cfWitness = (() => {
+        if (FP?.style !== 'witness') return null;
+        const W = FP.witness;
+        // THE CAULIFLOWER: each bump lit from its OWN centre (the sculptor's dominant lobe for
+        // this vertex), so every lobe has a sunlit cap and a shaded belly, as the references'
+        // do, over the whole mass's turn from crown to base.
+        const lobeN = normalize(positionLocal.sub(cfLobe.xyz));
+        const lobeTop = lobeN.y.mul(0.5).add(0.5);
+        const lobeSun = clamp(dot(lobeN, uSunDir).mul(0.5).add(0.5), 0, 1);
+        const lightT = clamp(
+            cfCrown.mul(W.height)
+                .add(lobeTop.mul(W.lobe))
+                .add(lobeSun.mul(W.sun))
+                .sub(cfUnderness.mul(W.under))
+                .sub(cfOcc.mul(W.fold))
+                .add(W.bias),
+            0,
+            1,
+        );
+        // THE RAIN CLOUD (round three; odyssey-shower.js): a mass standing over the shower line is
+        // the cloud the rain falls from, the same sculpt and paint, heavier: more of it in shade and
+        // its shade a deep, rain-laden slate. Keyed on the mass's own centre, so no new attribute.
+        const showerRel = cfCentre.xz.sub(vec2(ODYSSEY_SHOWER.centre.x, ODYSSEY_SHOWER.centre.z));
+        const showerAx = vec2(...ODYSSEY_SHOWER.across);
+        const showerT = clamp(dot(showerRel, showerAx), -ODYSSEY_SHOWER.halfLength, ODYSSEY_SHOWER.halfLength);
+        const storm = float(1).sub(smoothstep(float(160), float(260), length(showerRel.sub(showerAx.mul(showerT)))));
+        const tone = smoothstep(
+            float(W.tone[0]).add(storm.mul(0.05)),
+            float(W.tone[1]).add(storm.mul(0.04)),
+            lightT,
+        );
+        const skyUp = skyAirAt(normalize(vec3(cfN.x, max(cfN.y, float(0.25)), cfN.z)));
+        const slate = mix(cloudWhite.mul(W.shadeLift), skyUp, float(W.shadeSky)).mul(storm.mul(-0.12).add(1));
+        const lit = mix(uSunColour, cloudWhite, float(0.70)).mul(W.litGain);
+        const body = mix(slate, lit, tone);
+        // The silver edge: the last of the silhouette brightens on the side that faces the sun.
+        const silverRim = smoothstep(float(0.72), float(0.98), cfRim)
+            .mul(clamp(dot(cfN, uSunDir).add(0.35), 0, 1))
+            .mul(W.silver);
+        const silvered = mix(body, cloudWhite.mul(W.litGain), silverRim)
+            .add(uSunColour.mul(cfSilver).mul(FIELD_MIE_GAIN));
+        // The last pixel or two of the outline melt a little toward a bright sky-white: enough to
+        // round a far hull's polygon corners, too narrow to let the sky through the body.
+        const melt = smoothstep(float(W.melt[0]), float(0.995), cfRim).mul(W.melt[1]);
+        return mix(silvered, mix(cfBehind, cloudWhite, float(0.6)), melt);
+    })();
+    // A look lifts the sunlit side only (`litGain`), so the form runs from shade to white.
+    const fieldColLook = FP ? fieldColRim.mul(mix(float(1), float(FP.litGain ?? 1), cfBand)) : fieldColRim;
+    const fieldCol = cfWitness ?? fieldColLook;
+    // ...and keeps only `haze` of the field's aerial haze, so far clouds stay clouds.
+    const fieldAerial = FP
+        ? (c, wp) => {
+            const to = wp.sub(cameraPosition);
+            const d = length(to);
+            const weight = clamp(float(1).sub(exp(d.mul(uAerialK.negate()))), 0, 0.82).mul(0.42 * FP.haze);
+            return mix(c, skyAirAt(to.div(max(d, float(0.001)))), weight);
+        }
+        : heroAerial;
     const fieldMat = new THREE.MeshBasicNodeMaterial();
     // The cloud tops below are the last thing the departure takes (item 10): they fade at the
     // horizon pace, so the climb leaves a lit cloud sea under a black sky — the edge of space.
-    fieldMat.colorNode = intoEarth(toOutputFaded(heroAerial(fieldCol, cfWorld), uFadeHorizon.mul(notOverEarth)));
+    fieldMat.colorNode = intoEarth(toOutputFaded(fieldAerial(fieldCol, cfWorld), uFadeHorizon.mul(notOverEarth)));
     // Built from the plain `cfOffset` EXPRESSION, never from a shared var — see the note at
     // its definition. This line reading zero while the colour graph read the right value is
     // exactly what "the clouds do not move" looked like.
@@ -4310,18 +5230,24 @@ export function createOdysseyWorld({
 
     let fieldProbeMesh = null;
     let fieldProbeBuild = null;
+    let waterCloudProxies = null;
     if (cloudField) {
         // Built only when asked — an unmounted geometry is still a CPU bake and a GPU upload
         // nobody requested. `cloudFieldCount` slices the spec table so the Wave 0 cost-curve
         // instrument still works against the REAL field: two counts answer what one number
         // cannot, namely whether the price tracks mass count (so composition and LOD are the
         // levers) or is dominated by the per-draw constant. Wave 0 measured the latter.
-        const fieldSpecs = cloudFieldCount > 0
+        const shippedSpecs = cloudFieldCount > 0
             ? ODYSSEY_CLOUD_FIELD_SPECS.slice(0, cloudFieldCount)
             : ODYSSEY_CLOUD_FIELD_SPECS;
+        const fieldSpecs = Array.isArray(cloudSpecs) ? cloudSpecs : shippedSpecs;
         // A worker-sculpted field is used only if it was sculpted for THIS spec slice.
         const preField = pre.cloudField && pre.cloudField.masses === fieldSpecs.length ? pre.cloudField : null;
         fieldProbeBuild = buildCloudFieldGeometry(fieldSpecs, railSamples, preField);
+        // The same masses as proxies for the waters' reflections (odyssey-water-clouds.js).
+        waterCloudProxies = buildWaterCloudProxies(fieldSpecs, {
+            x: cfAnchorMassif.x, z: cfAnchorMassif.z, radius: CLOUD_FIELD_ANCHOR.radius,
+        });
         fieldProbeMesh = new THREE.Mesh(fieldProbeBuild.geometry, fieldMat);
         // Same three invariants as the heroes: unculled (a breathing +-1 draw voids pairs via
         // the content-match guard), static matrix, opaque queue.
@@ -4532,7 +5458,7 @@ export function createOdysseyWorld({
     }
 
     // ── motes (Wave 4: the particulate the luminous ocean was missing) ─────────────
-    // Nausicaa's transmitted-light rig, sized for Lane B: the spores are LIGHT SOURCES, so
+    // a painted film's transmitted-light rig, sized for Lane B: the spores are LIGHT SOURCES, so
     // each mote's brightness scales with how dark the water behind it is (deeper = brighter
     // relative to its background), and serenity comes from CONSTANT velocity — no easing.
     // ONE material, ONE instanced draw, and the budget lever is SIZE, not count: additive
@@ -4730,265 +5656,40 @@ export function createOdysseyWorld({
     }
 
     // ── fish (item 3: SCHOOLS on ribbon paths, countershaded, flashing) ─────────────
-    // ABZU's documented technique, ported to TSL: instanced static meshes animated ENTIRELY
-    // in the vertex stage with cosine waves — no skeletons, no CPU skinning, vertex-ALU only.
-    //
-    // WAS: 110 copies of one hull each circling its OWN seed point, shaded near-black, and
-    // ~3/7 of them seeded from rail samples inside the Earth Core shaft (below the seabed, so
-    // early-Z'd invisible). The water column read as empty with a few dark slivers.
-    // NOW: 150 instances (110 until 2026-10-22) in ONE draw, organised into SCHOOLS. Each school follows a
-    // fixed ribbon (a gently undulating ellipse in open water around the ascent), and every fish
-    // keeps a fixed offset inside it — along, across and above the ribbon — so the school moves
-    // as one body with a living edge, the SCHOOL_LANES grammar of the ocean theme
-    // (src/themes/ocean/ocean-fish-system.js) without a single CPU update. The ascent camera
-    // looks almost straight UP (dirY ~0.99 for most of ch2), so the rail rising through the
-    // middle of a circling ring is the shot: a ring of fish wheeling overhead, then around you.
-    //
-    // Shading is COUNTERSHADING, the way real pelagic fish are coloured: dark back, silver
-    // belly — and a FLANK FLASH: the flank is a mirror, so when a fish's yaw wobble turns it to
-    // reflect the bright surface into the eye it flares, which is the signature glint of a
-    // school turning. Three tint families: silver sardines and teal (the cool body of the
-    // chapter) and one small warm-gold school near the light as the complementary accent.
-    let fishMesh = null;
-    let fishMat = null;
-    const FISH_SCHOOLS = [
-        // f: fraction along the open-water span; dy: ring centre above that rail point; rx/rz:
-        // ring radii; omega: angular speed (rad/s, sign = handedness); bob: vertical undulation;
-        // spread: [along, across, vertical] half-extents in metres; scale: hull multipliers;
-        // tint: the school's body colour (authored past the grade, like every palette here).
-        // RADII ARE SET BY THE CAMERA, not by taste: the ascent looks straight up through a
-        // ~30 degree half-field, so a ring reads overhead only while it sits ~1.7x its radius
-        // above the eye. Rings of 22-34 u stacked ~50 u apart keep one wheeling in frame for
-        // most of the climb; the cruisers range wider and lower.
-        // SIZES ARE SET BY THE WHALES (2026-10-22): at 1.3-2 u (a sardine against a 58 u whale)
-        // a school ~50 u up drew as faint specks in the live journey. Fish are now 2.9-4.4 u (jacks,
-        // ~1 m at the whales' ~4 u/m) and the cruisers 6-9 u (tuna), with more of them in schools
-        // spread to match, so a school reads as fish wheeling overhead.
-        {
-            count: 48,
-            f: 0.30,
-            dy: 55,
-            rx: 26,
-            rz: 22,
-            omega: 0.085,
-            bob: 4,
-            spread: [20, 5.6, 3.5],
-            scale: [0.66, 0.88],
-            tint: [0.66, 0.78, 0.84],
-        },
-        {
-            count: 42,
-            f: 0.55,
-            dy: 50,
-            rx: 30,
-            rz: 24,
-            omega: -0.065,
-            bob: 6,
-            spread: [22, 7.0, 4.2],
-            scale: [0.75, 1.0],
-            tint: [0.24, 0.66, 0.70],
-        },
-        {
-            count: 40,
-            f: 0.84,
-            dy: 14,
-            rx: 34,
-            rz: 42,
-            omega: 0.060,
-            bob: 3,
-            spread: [22, 7.0, 4.2],
-            scale: [0.66, 0.92],
-            tint: [0.86, 0.72, 0.38],
-        },
-        {
-            count: 20,
-            f: 0.40,
-            dy: 30,
-            rx: 62,
-            rz: 52,
-            omega: -0.030,
-            bob: 10,
-            spread: [60, 22, 18],
-            scale: [1.35, 2.0],
-            tint: [0.34, 0.50, 0.64],
-        },
-    ];
-    const FISH = FISH_SCHOOLS.reduce((n, s) => n + s.count, 0);
-    if (openWater.length > 2) {
-        // WAVE 3 HULL. CLOSED and laterally compressed the way fish are (taller than wide,
-        // 0.60 vs 0.26), widest a third back from the nose, with a forked caudal fin and a raked
-        // dorsal. Nose-to-tail along +Z, 11 triangles, vertex-only animation.
-        const fp = [];
-        const push = (...v) => fp.push(...v);
-        const HX = 0.13; // half-width  (lateral compression: narrower than tall)
-        const HY = 0.30; // half-height at the deepest point of the body
-        push(0, 0, 2.1, HX, HY, 0.9, HX, -HY, 0.9); // nose right
-        push(0, 0, 2.1, HX, -HY, 0.9, -HX, -HY, 0.9); // nose belly
-        push(0, 0, 2.1, -HX, -HY, 0.9, -HX, HY, 0.9); // nose left
-        push(0, 0, 2.1, -HX, HY, 0.9, HX, HY, 0.9); // nose back
-        push(HX, HY, 0.9, 0, 0.02, -1.6, HX, -HY, 0.9); // flank right
-        push(-HX, HY, 0.9, -HX, -HY, 0.9, 0, 0.02, -1.6); // flank left
-        push(HX, HY, 0.9, -HX, HY, 0.9, 0, 0.02, -1.6); // back
-        push(HX, -HY, 0.9, 0, 0.02, -1.6, -HX, -HY, 0.9); // belly
-        push(0, 0.02, -1.6, 0, 0.36, -2.25, 0, 0.10, -1.95); // caudal upper lobe
-        push(0, 0.02, -1.6, 0, -0.06, -1.95, 0, -0.32, -2.25); // caudal lower lobe
-        push(0, HY, 0.85, 0, HY + 0.24, 0.35, 0, HY - 0.02, 0.15); // dorsal fin, raked aft
-        const fInst = new THREE.InstancedBufferGeometry();
-        // Position only: the shading normal comes from screen-space derivatives (it must
-        // survive the vertex-stage swim), so a normal buffer would be dead weight.
-        fInst.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3));
-        fInst.instanceCount = FISH;
-        const aPath = new Float32Array(FISH * 4);
-        const aPathB = new Float32Array(FISH * 4);
-        const aFish = new Float32Array(FISH * 4);
-        const aLook = new Float32Array(FISH * 4);
-        const fh = (n) => {
-            let v = Math.imul(n ^ 0x51ed270b, 2654435761);
-            v = Math.imul(v ^ (v >>> 13), 1274126177);
-            return ((v ^ (v >>> 16)) >>> 0) / 4294967296;
-        };
-        // A soft-edged (triangular) distribution: a school is dense in the middle and thins at
-        // its edges, which is what reads as a school rather than a box of fish.
-        const tri = (n) => fh(n) + fh(n + 7919) - 1;
-        let fi = 0;
-        FISH_SCHOOLS.forEach((school, si) => {
-            const anchor = openWater[Math.min(openWater.length - 1, Math.floor(school.f * openWater.length))];
-            // Clearance: lift the ring until every point of it (with its vertical spread and
-            // bob) clears the seabed by 6 u, and cap it 8 u under the surface. Sampled on the CPU
-            // height mirror the vertex shader displaces to, so a buried school is impossible.
-            let cy = Math.min(anchor.y + school.dy, ODYSSEY_SEA_LEVEL - 8 - school.bob - school.spread[2]);
-            for (let k = 0; k < 24; k += 1) {
-                const a = (k / 24) * Math.PI * 2;
-                const reach = 1 + (school.spread[1] / Math.min(school.rx, school.rz));
-                const bed = relief.sample(
-                    anchor.x + (Math.cos(a) * school.rx * reach),
-                    anchor.z + (Math.sin(a) * school.rz * reach),
-                );
-                cy = Math.max(cy, bed + 6 + school.bob + school.spread[2]);
-            }
-            const phase0 = fh((si * 131) + 3) * Math.PI * 2;
-            const meanR = (school.rx + school.rz) / 2;
-            for (let k = 0; k < school.count; k += 1, fi += 1) {
-                const n = (si * 1009) + (k * 17);
-                aPath.set([anchor.x, cy, anchor.z, school.rx], fi * 4);
-                aPathB.set([school.rz, school.omega, phase0, school.bob], fi * 4);
-                aFish.set([
-                    (tri(n + 1) * school.spread[0]) / meanR, // along the ribbon, as an angle
-                    tri(n + 2) * school.spread[1],
-                    tri(n + 3) * school.spread[2],
-                    fh(n + 4),
-                ], fi * 4);
-                const sc = school.scale[0] + (fh(n + 5) * (school.scale[1] - school.scale[0]));
-                const tv = 0.88 + (fh(n + 6) * 0.24); // per-fish value variation inside a school
-                aLook.set([school.tint[0] * tv, school.tint[1] * tv, school.tint[2] * tv, sc], fi * 4);
-            }
-        });
-        fInst.setAttribute('aPath', new THREE.InstancedBufferAttribute(aPath, 4));
-        fInst.setAttribute('aPathB', new THREE.InstancedBufferAttribute(aPathB, 4));
-        fInst.setAttribute('aFish', new THREE.InstancedBufferAttribute(aFish, 4));
-        fInst.setAttribute('aLook', new THREE.InstancedBufferAttribute(aLook, 4));
+    // Four schools wheeling round the ascent in ONE instanced draw (odyssey-fish.js): two hulls
+    // modelled in Blender (a schooling jack, a cruising tuna; scripts/blender/odyssey/
+    // odyssey_fish.py) swimming by a body wave in the vertex stage, countershaded with a flank
+    // flash. Hazed by the world's water, behind the 1->2 steam, and seen through the surface after
+    // the breach while any school still shows (the jellies keep the same rules).
+    const fish = openWater.length > 2 ? createOdysseyFish({
+        uTime,
+        uLife,
+        seaLevel: ODYSSEY_SEA_LEVEL,
+        openWater,
+        heightAt: (x, z) => relief.sample(x, z),
+        haze: (c, wp) => applyAerial(c, wp, AERIAL_CEIL_WATER, 1, false, float(1).sub(uLife)),
+        grade: toOutput,
+        positionWorld,
+        cameraPosition,
+    }) : null;
+    if (fish) group.add(fish.mesh);
 
-        fishMat = new THREE.MeshBasicNodeMaterial();
-        const fPath = attribute('aPath', 'vec4');
-        const fPathB = attribute('aPathB', 'vec4');
-        const fFish = attribute('aFish', 'vec4');
-        const fLook = attribute('aLook', 'vec4');
-        const fS = fFish.w;
-        // x1.2 after the first capture: at 40-110 u the 1.3-1.7 m hulls were 6-10 px slivers.
-        // x(0.25..1) by uLife (the 1->2 carry): while the quench veil thins the schools come IN —
-        // smaller and dissolved into the water (the haze floor on the aerial below) — instead of
-        // standing full-size and crisp beside Earth Core's basalt (the audit's p=0.0529 frame).
-        const fScaleBase = fLook.w.mul(1.2);
-        const fScale = fScaleBase.mul(uLife.mul(0.75).add(0.25));
-        const fOmega = fPathB.y;
-        const fHand = tslStep(0, fOmega).mul(2).sub(1);
-        // THE RIBBON: an ellipse with a 2-per-lap vertical undulation, so a school rises and
-        // dips as it wheels. A tiny per-fish surge keeps neighbours from moving in lock-step.
-        const fTheta = fPathB.z.add(uTime.mul(fOmega)).add(fFish.x)
-            .add(sin(uTime.mul(0.23).add(fS.mul(37))).mul(0.012));
-        const fCt = cos(fTheta);
-        const fSt = sin(fTheta);
-        const fBobPh = fTheta.mul(2).add(fPathB.z);
-        const fRibbon = vec3(
-            fPath.x.add(fPath.w.mul(fCt)),
-            fPath.y.add(fPathB.w.mul(sin(fBobPh))),
-            fPath.z.add(fPathB.x.mul(fSt)),
-        );
-        const fTangent = normalize(vec3(
-            fPath.w.mul(fSt).negate(),
-            fPathB.w.mul(2).mul(cos(fBobPh)),
-            fPathB.x.mul(fCt),
-        ).mul(fHand));
-        const fWorldUp = vec3(0, 1, 0);
-        const fAcross = normalize(cross(fTangent, fWorldUp));
-        // YAW WOBBLE — the flank-flash driver. A slow per-fish sway of the heading turns each
-        // flank through the angle that mirrors the bright surface into the eye.
-        const fYaw = sin(uTime.mul(fS.mul(0.7).add(0.45)).add(fS.mul(23))).mul(0.24);
-        const fFwd = normalize(fTangent.add(fAcross.mul(fYaw)));
-        const fRight = normalize(cross(fFwd, fWorldUp));
-        const fUp = cross(fRight, fFwd);
-        const fishCenter = fRibbon
-            .add(fAcross.mul(fFish.y.mul(sin(uTime.mul(0.31).add(fS.mul(13))).mul(0.12).add(1))))
-            .add(vec3(0, fFish.z.add(sin(uTime.mul(0.5).add(fS.mul(9))).mul(0.6)), 0));
-        // SWIM: tail beat coupled to speed (~1.3 beats per body-length of travel + an idle
-        // floor), a travelling wave that lags nose-to-tail, and a bank INTO the turn riding the
-        // centripetal v*omega. Keyed on positionGeometry (the instancing-safe local axes).
-        const fSpeed = abs(fOmega).mul(fPath.w.add(fPathB.x).mul(0.5));
-        // The beat keys off the UNSCALED hull, so the 1->2 presence ramp never re-times the tail.
-        const bodyLen = fScaleBase.mul(4.35);
-        const beatHz = fSpeed.div(bodyLen).mul(1.3).add(0.5);
-        const swimPhase = uTime.mul(beatHz.mul(Math.PI * 2)).add(fS.mul(60));
-        const waveAmp = clamp(float(0.9).sub(positionGeometry.z).mul(0.30), 0.06, 1.0);
-        const wave = sin(swimPhase.sub(positionGeometry.z.mul(1.6)));
-        const lx = positionGeometry.x.add(wave.mul(waveAmp).mul(0.22));
-        const bank = clamp(fSpeed.mul(abs(fOmega)).mul(1.4), 0, 0.5).mul(fHand);
-        const cb = cos(bank);
-        const sb = sin(bank);
-        const bx = lx.mul(cb).add(positionGeometry.y.mul(sb));
-        const by = positionGeometry.y.mul(cb).sub(lx.mul(sb));
-        fishMat.positionNode = fishCenter
-            .add(fRight.mul(bx.mul(fScale)))
-            .add(fUp.mul(by.mul(fScale)))
-            .add(fFwd.mul(positionGeometry.z.mul(fScale)));
-        // COUNTERSHADING. Dorsal mask from the hull's own local height, so the dark back is a
-        // property of the fish rather than of where the light is — exactly how a real fish's
-        // pigment works. The world normal comes from screen-space derivatives (instancing-safe;
-        // it survives the vertex swim) and is flipped to FACE the eye, so reflections and the
-        // dorsal light term read the visible side, not whichever side the winding chose.
-        const fV = normalize(cameraPosition.sub(positionWorld));
-        const fNraw = normalize(cross(dFdx(positionWorld), dFdy(positionWorld)));
-        const fN = fNraw.mul(sign(dot(fNraw, fV)).add(0.0001));
-        const fDorsal = smoothstep(float(-0.10), float(0.24), positionGeometry.y);
-        const fTint = fLook.xyz;
-        const fBack = fTint.mul(vec3(0.20, 0.30, 0.36));
-        // The belly is lighter than the back but still DARKER than the lit water around it:
-        // pure countershading camouflages a fish against the surface (that is its purpose in
-        // nature), and a fish the eye cannot find is no life at all. Silhouettes first, with the
-        // silver reserved for the flash — the first capture's bright bellies all but vanished.
-        const fBelly = mix(fTint, vec3(0.86, 0.93, 0.95), float(0.25)).mul(0.62);
-        const fAlbedo = mix(fBelly, fBack, fDorsal);
-        // Down-welling light: the surface is the only lamp. Wrapped, so a belly seen from below
-        // is lit by the bright water around it rather than going black.
-        const fDown = clamp(fN.y.mul(0.5).add(0.5), 0, 1);
-        const fDepth = clamp(float(ODYSSEY_SEA_LEVEL).sub(positionWorld.y).div(180), 0, 1);
-        const fLight = mix(float(0.50), float(1.05), fDown).mul(float(1).sub(fDepth.mul(0.45)));
-        // THE FLASH: the flank mirrors the surface when the reflected eye ray climbs into the
-        // Snell window (y > ~0.8). Flanks only — a belly or back cannot flash.
-        const fRefl = reflect(fV.negate(), fN);
-        const fFlank = float(1).sub(abs(fN.y));
-        const fFlash = smoothstep(float(0.80), float(0.97), fRefl.y).mul(fFlank).mul(0.95);
-        const fLit = fAlbedo.mul(fLight)
-            .add(vec3(0.82, 0.96, 1.0).mul(fFlash).mul(float(1).sub(fDorsal.mul(0.6))));
-        fishMat.colorNode = toOutput(applyAerial(fLit, positionWorld, AERIAL_CEIL_WATER, 1, false, float(1).sub(uLife)));
-        fishMat.depthNode = behindSteamDepth(positionWorld);
-        fishMat.side = THREE.DoubleSide;
-        fishMat.fog = false;
-        fishMesh = new THREE.Mesh(fInst, fishMat);
-        fishMesh.frustumCulled = false;
-        fishMesh.renderOrder = 2;
-        fishMesh.name = 'odyssey-world-fish';
-        group.add(fishMesh);
-    }
+    // ── jellyfish (2026-11-01): a living drift in the open water, one draw ─────────────────
+    // The big animals swim long loops and are in view part of the time; between their passes the
+    // mid-water was sparse. A few dozen jellies hang in it on their own slow loops (placed on the
+    // real rail camera, odyssey-jellyfish-drift.js), beating and trailing their strands, so the
+    // climb is never through empty water (odyssey-jellyfish.js). Hazed by the world's water as the
+    // fish are, behind the 1->2 steam while it is up, and seen through the surface after the
+    // breach while any of them still shows (the fish's rules).
+    const jellyfish = openWater.length > 2 ? createOdysseyJellyfish({
+        uTime,
+        uLife,
+        seaLevel: ODYSSEY_SEA_LEVEL,
+        haze: (c, wp) => applyAerial(c, wp, AERIAL_CEIL_WATER, 1, false, float(1).sub(uLife)),
+        grade: toOutput,
+        gradeLight: (c) => toOutputFaded(c, float(0)),
+    }) : null;
+    if (jellyfish) group.add(jellyfish.mesh);
 
     // ── ocean forms (Odyssey audit 2026-10-18): what stands in the blue around the column ──
     // Spires in the deep bowl and kelp on the shelf (odyssey-ocean-forms.js), so a look away from
@@ -5210,10 +5911,16 @@ export function createOdysseyWorld({
     treeMat.colorNode = toOutput(applyAerial(
         forestPaint ? treeProbe : treeIncumbent,
         positionWorld,
+        AERIAL_CEIL_WATER,
+        1,
+        ...MIST_ONLY,
     ));
 
     const treeMeshes = [];
+    const greensPalette = resolveForestGreens(forestGreens);
     let forestV2Stats = null;
+    let forestPlacements = null;
+    let forestClearedSites = [];
     const m4 = new THREE.Matrix4();
     const quat = new THREE.Quaternion();
     const pos = new THREE.Vector3();
@@ -5501,7 +6208,7 @@ export function createOdysseyWorld({
         const fvTreeRand = fract(fvPhase.mul(0.1591549)).sub(0.5).mul(FOREST_BAND_JITTER);
         // WIND-LINES (Wave 6): the gust front expressed in the LIGHTING as well as the vertex
         // sway — a slow ripple of the upper band threshold travelling the same direction as the
-        // displacement gusts, so light sweeps across the canopy the way the 80.lv Ghibli-island
+        // displacement gusts, so light sweeps across the canopy the way the 80.lv painted-island
         // breakdown animates its vegetation highlights. Three ALU; the amplitude is a fraction of
         // the band jitter so it can never flip a crown across a whole tone.
         const fvWindLine = gustFront(positionWorld.xz).mul(0.045);
@@ -5650,6 +6357,7 @@ export function createOdysseyWorld({
             seaLevel: ODYSSEY_SEA_LEVEL,
             rail: railSamples,
             visibilityCull,
+            meadowClearing,
             forceLod: forestLod,
             lodDistance: forestLodDistanceForTier(qualityTier),
         };
@@ -5718,8 +6426,12 @@ export function createOdysseyWorld({
                 // Non-uniform: the growth stage IS a proportion change.
                 fs.set(t.scaleXZ * FOREST_V2_SCALE, t.scaleY * FOREST_V2_SCALE, t.scaleXZ * FOREST_V2_SCALE);
                 mesh.setMatrixAt(i, fm4.compose(fp, fq, fs));
-                aCrownSnow.setXYZW(i, t.crown[0], t.crown[1], t.crown[2], t.snow);
-                aShadePhase.setXYZW(i, t.shade[0], t.shade[1], t.shade[2], t.rot * 3.7);
+                // The broadleaf greens: a palette's crown for this tree, its shade by the forest's law.
+                const greens = forestGreensCrown(t, greensPalette);
+                const crown = greens ?? t.crown;
+                const shade = greens ? shadeColourFor(greens, getForestSpecies(t.speciesId).role) : t.shade;
+                aCrownSnow.setXYZW(i, crown[0], crown[1], crown[2], t.snow);
+                aShadePhase.setXYZW(i, shade[0], shade[1], shade[2], t.rot * 3.7);
                 aTrunk.setXYZW(
                     i,
                     trunkCol[0],
@@ -5754,15 +6466,151 @@ export function createOdysseyWorld({
             treeMeshes.push(mesh);
         });
         forestV2Stats = zoned.stats;
+        forestPlacements = zoned.placements;
+        // The horses' meadow's cleared sites still count for the boulders' clearance (they stay as they were).
+        forestClearedSites = zoned.meadowCleared ?? [];
         geoCache.forEach((cached) => cached.dispose());
     }
+
+    // ── BOULDERS AND OUTCROPS (Act II leftovers, 2026-11-02; odyssey-boulders.js) ─────────────
+    // Rocks for scale on the meadows and slopes, sited on the rail camera. Three shapes at two
+    // tiers, six instanced meshes, one material. Lit as the ground's rock is: the S-shaped Lambert
+    // under the baked sun (terrain and tree shadows, the drifting cloud shade), rock's mineral shade
+    // (desaturated, the warm deep tint, the sky's fill from above), the meadow creeping up the foot
+    // and a little lichen on the tops, then the ground's own air and mist.
+    const boulderMat = new THREE.MeshBasicNodeMaterial();
+    boulderMat.name = 'OdysseyWorldBoulders';
+    const boulderMeshes = [];
+    let boulderRocks = [];
+    {
+        const vRock = varying(vec4(0), 'odBoulderLook');
+        boulderMat.positionNode = Fn(() => {
+            vRock.assign(attribute('aRock', 'vec4'));
+            return positionLocal;
+        })();
+        const boulderCol = Fn(() => {
+            const N = normalize(normalWorld).toVar();
+            const P = positionWorld.toVar();
+            const tone = vRock.x;
+            const moss = vRock.y;
+            // 0 at the ground under the rock, 1 at its top.
+            const lift = clamp(P.y.sub(vRock.z).div(max(vRock.w, float(0.5))), 0, 1).toVar();
+            const grain = noise2(P.xz.mul(0.31).add(P.y.mul(0.23))).mul(0.22)
+                .add(noise2(P.xz.mul(0.09).sub(P.y.mul(0.07))).mul(0.16))
+                .add(0.83);
+            // Darker than the painted scree (it stands against the meadow, not on the rock), a
+            // little warm or cool from one rock to the next.
+            const rockAlb = mix(
+                vec3(...ODYSSEY_GROUND_PALETTE.rock.damp),
+                vec3(...ODYSSEY_GROUND_PALETTE.rock.dry).mul(vec3(1.0, 0.96, 0.88)),
+                tone.mul(0.55),
+            ).mul(grain);
+            // Lichen and moss on the open tops (an olive-gold); the meadow creeping up the foot.
+            const lichen = mix(
+                vec3(...ODYSSEY_GROUND_PALETTE.grass.damp),
+                vec3(...ODYSSEY_GROUND_PALETTE.grass.dry),
+                0.55,
+            ).mul(1.35);
+            const top = smoothstep(float(0.5), float(0.92), N.y).mul(moss).mul(0.55);
+            const foot = float(1).sub(smoothstep(float(0.0), float(0.32), lift));
+            const albedo = mix(
+                mix(rockAlb, lichen, top),
+                vec3(...ODYSSEY_GROUND_PALETTE.grass.damp).mul(1.1),
+                foot.mul(0.7),
+            ).toVar();
+            const sunVisHere = texture(sunVisTex, P.xz.div(float(RELIEF_EXTENT)).add(0.5)).r;
+            const shadeHere = texture(
+                forestShadeTex,
+                P.xz.sub(vec2(FOREST_SHADE_PLATE.x, FOREST_SHADE_PLATE.z)).div(FOREST_SHADE_PLATE.extent).add(0.5),
+            );
+            const treeLight = float(1).sub(shadeHere.r.mul(FOREST_SHADOW_DEPTH));
+            const cloudLight = q.cloudShadows ? cloudShadowLight(P.xz) : float(1);
+            const ndl = max(dot(N, uSunDir), 0);
+            const lightAmt = smoothstep(
+                float(ODYSSEY_GROUND_SHADE.terminator[0]),
+                float(ODYSSEY_GROUND_SHADE.terminator[1]),
+                clamp(ndl.mul(sunVisHere).mul(treeLight).mul(cloudLight), 0, 1),
+            ).toVar();
+            const albLuma = dot(albedo, vec3(...ODYSSEY_GROUND_LUMA));
+            const shadeCol = mix(
+                albedo,
+                vec3(albLuma),
+                float(ODYSSEY_GROUND_SHADE.mineral.desat).mul(float(1).sub(foot)),
+            ).mul(mix(vec3(...ODYSSEY_GROUND_SHADE.deepTint), vec3(1), lightAmt));
+            const surface = mix(shadeCol, albedo, lightAmt);
+            // The sky's fill: more on faces turned up, less in the crease at the foot and under trees.
+            const ambient = mix(
+                float(ODYSSEY_GROUND_SHADE.deepAmbient),
+                float(ODYSSEY_GROUND_SHADE.mineral.ambient).add(N.y.mul(0.08)),
+                smoothstep(float(0.0), float(0.45), lift).mul(float(1).sub(shadeHere.g.mul(FOREST_FLOOR_AO))),
+            );
+            // The tops catch the sky, the sides fall off: the form reads even with the sun behind.
+            const skyTop = N.y.mul(0.22).add(0.84);
+            const value = ambient.add(float(1).sub(ambient).mul(lightAmt)).mul(float(GROUND_LIT_GAIN)).mul(skyTop);
+            const ambientHue = uShadowTint.div(max(dot(uShadowTint, vec3(...ODYSSEY_GROUND_LUMA)), 0.001));
+            const lightCol = mix(mix(vec3(1), ambientHue, float(GROUND_AMBIENT_CHROMA)), uSunColour, lightAmt);
+            return surface.mul(lightCol).mul(value);
+        })();
+        boulderMat.colorNode = toOutputSurface(applyAerial(
+            boulderCol,
+            positionWorld,
+            AERIAL_CEIL_LAND,
+            AERIAL_RATE_LAND,
+            true,
+        ));
+        boulderRocks = buildBoulderSites(relief.sample, { trees: [...(forestPlacements ?? []), ...forestClearedSites] });
+        const { lod } = ODYSSEY_BOULDERS;
+        ODYSSEY_BOULDERS.shapes.forEach((_, si) => {
+            const mine = boulderRocks.filter((r) => r.shape === si);
+            if (!mine.length) return;
+            ['near', 'far'].forEach((tier) => {
+                const geo = buildBoulderGeometry(si, lod[tier]);
+                const look = new THREE.InstancedBufferAttribute(new Float32Array(mine.length * 4), 4);
+                geo.setAttribute('aRock', look);
+                const mesh = new THREE.InstancedMesh(geo, boulderMat, mine.length);
+                mesh.name = `odyssey-world-boulders-${si}-${tier}`;
+                mesh.userData.boulders = { rocks: mine, tier, look };
+                mesh.count = 0;
+                mesh.frustumCulled = true;
+                group.add(mesh);
+                boulderMeshes.push(mesh);
+            });
+        });
+    }
+    // Which tier each rock is drawn at, rewritten only when one crosses `lod.switchAt`.
+    let boulderTierKey = '';
+    const boulderMatrix4 = new THREE.Matrix4();
+    const updateBoulderTiers = (eyeX, eyeZ) => {
+        if (!boulderMeshes.length) return;
+        const near = (rock) => Math.hypot(rock.x - eyeX, rock.z - eyeZ) < ODYSSEY_BOULDERS.lod.switchAt;
+        const key = boulderRocks.map((rock) => (near(rock) ? 1 : 0)).join('');
+        if (key === boulderTierKey) return;
+        boulderTierKey = key;
+        boulderMeshes.forEach((mesh) => {
+            const { rocks, tier, look } = mesh.userData.boulders;
+            let n = 0;
+            rocks.forEach((rock) => {
+                if ((tier === 'near') !== near(rock)) return;
+                mesh.setMatrixAt(n, boulderMatrix(rock, boulderMatrix4));
+                const tall = rock.sy * ODYSSEY_BOULDERS.shapes[rock.shape].flat * 1.42;
+                look.setXYZW(n, rock.tone, rock.moss, rock.ground, tall);
+                n += 1;
+            });
+            mesh.count = n;
+            mesh.computeBoundingSphere();
+            mesh.instanceMatrix.needsUpdate = true;
+            look.needsUpdate = true;
+        });
+    };
+    updateBoulderTiers(-160, -260);
 
     const t2 = (typeof performance !== 'undefined' ? performance.now() : 0);
     // The game puts a per-CHAPTER FogExp2 on the scene. Left on, it saturates the sky dome —
     // 3,600 units out is ~100% fogged at any density the chapters use — so the colour script
     // was never once visible in-game, and the ground got double-fogged on top of applyAerial.
     // These four materials carry their own aerial perspective; the scene fog is not theirs.
-    [groundMat, waterMat, skyMat, treeMat, forestV2Mat, forestCardMat, cloudMat, heroMat, fieldMat, lakeMat, tarnMat]
+    [groundMat, waterMat, skyMat, treeMat, forestV2Mat, forestCardMat, cloudMat, heroMat, fieldMat, lakeMat, tarnMat,
+        showerMat, boulderMat]
         .forEach((m) => { m.fog = false; });
 
     // What the scene fog SHOULD be, for everything the world does not draw (the path ribbon,
@@ -5773,6 +6621,21 @@ export function createOdysseyWorld({
     // FogExp2 is 1-exp(-(d*z)^2); applyAerial is 1-exp(-K*z). Equal at z = FOG_MATCH_DISTANCE.
     const FOG_MATCH_DISTANCE = 1200;
     const scratchViewDir = new THREE.Vector3();
+    // The waters' cloud picks (water pass step 2): the camera's frustum, the eye, and the field's
+    // drift constants the vertex stage moves the masses by.
+    const waterCloudFrustum = new THREE.Frustum();
+    const waterCloudProjView = new THREE.Matrix4();
+    const waterCloudSphere = new THREE.Sphere();
+    const waterCloudEye = new THREE.Vector3();
+    const WATER_CLOUD_DRIFT = Object.freeze({
+        xz: FIELD_DRIFT_XZ, y: FIELD_DRIFT_Y, periodMin: FIELD_DRIFT_PERIOD_MIN, periodMax: FIELD_DRIFT_PERIOD_MAX,
+    });
+    const WATER_CLOUD_LEVELS = Object.freeze([ODYSSEY_SEA_LEVEL, ODYSSEY_TARN.waterY, ODYSSEY_NORTH_LAKE.waterY]);
+    const waterCloudInView = (x, y, z, r) => {
+        waterCloudSphere.center.set(x, y, z);
+        waterCloudSphere.radius = r;
+        return waterCloudFrustum.intersectsSphere(waterCloudSphere);
+    };
 
     // LIVE STATE, for instruments only — never read by the renderer itself.
     // `uSubmerged` and the active colour-script keyframe are computed every frame and were
@@ -5828,7 +6691,8 @@ export function createOdysseyWorld({
         clouds,
         godRays: rayCount > 2 ? rayCount : 0,
         motes: moteMesh ? 640 : 0,
-        fish: fishMesh ? FISH : 0,
+        fish: fish ? fish.count : 0,
+        jellyfish: jellyfish ? jellyfish.count : 0,
         spires: oceanPlan.spires.length,
         kelp: oceanPlan.kelp.length,
         skyRadius: domeRadius,
@@ -5883,6 +6747,20 @@ export function createOdysseyWorld({
          * @param {number} scale 1 = untouched
          * @param {{x:number,z:number}} eye camera position
          */
+        /**
+         * THE SWANS ON THE TARN (composition/odyssey-pond-life.js): their places and velocities,
+         * `rows` = [x, z, vx, vz] per swan (x 1e5 = none). The tarn's water draws their wakes and
+         * their reflections from these.
+         * @param {ArrayLike<number>} rows
+         */
+        setTarnSwans(rows) {
+            tarnSwanRows.forEach((v, i) => v.set(
+                rows[i * 4] ?? 1e5,
+                rows[(i * 4) + 1] ?? 0,
+                rows[(i * 4) + 2] ?? 0,
+                rows[(i * 4) + 3] ?? 0,
+            ));
+        },
         setClimb(scale, eye) {
             const s = Number.isFinite(scale) && eye ? Math.min(Math.max(scale, 1e-3), 1) : 1;
             if (s === 1) {
@@ -5976,6 +6854,25 @@ export function createOdysseyWorld({
          */
         update(time, railPoint, progress, eyeY = null, viewCamera = null) {
             uTime.value = time;
+            // Clouds in the water: the masses whose mirror image can be in view this frame. Off
+            // in the climb's frame (the waters are below the climbed eye's frame by then).
+            const waterCam = uClimb.value === 1 && viewCamera?.projectionMatrix && viewCamera.matrixWorldInverse;
+            if (waterCloudProxies && waterCam) {
+                waterCloudProjView.multiplyMatrices(viewCamera.projectionMatrix, viewCamera.matrixWorldInverse);
+                waterCloudFrustum.setFromProjectionMatrix(waterCloudProjView);
+                viewCamera.getWorldPosition(waterCloudEye);
+                uWaterCloudCount.value = selectWaterClouds(
+                    waterCloudProxies,
+                    time,
+                    WATER_CLOUD_DRIFT,
+                    waterCloudEye,
+                    waterCloudInView,
+                    WATER_CLOUD_LEVELS,
+                    waterCloudRows,
+                );
+            } else {
+                uWaterCloudCount.value = 0;
+            }
             // The lattice centres on the rail's ground track IN THE CLIMB'S FRAME, so the rings
             // stay round the point beneath the climbed eye (a 30 u offset is 1,500 u at x50).
             if (uClimb.value === 1) {
@@ -5999,6 +6896,7 @@ export function createOdysseyWorld({
             state.lodCenter.x = railPoint.x;
             state.lodCenter.z = railPoint.z;
             state.eyeY = eyeY;
+            updateBoulderTiers(railPoint.x, railPoint.z);
             const actP = Math.max(0, Math.min(1, progress));
             const runoutStart = 0.05 + (SCRIPT_RUNOUT_FROM * 0.9);
             const scriptP = actP <= SCRIPT_RUNOUT_FROM
@@ -6075,6 +6973,8 @@ export function createOdysseyWorld({
             // surface (+4 u of swell): exact, so the gate changes no pixel.
             uCeilNet.value = (ODYSSEY_SEA_LEVEL - submergedRefY) < 66 ? 1 : 0;
             uValleyMist.value = submergedRefY > 349 ? 1 : 0;
+            uGroundMist.value = submergedRefY > ODYSSEY_SEA_LEVEL
+                && submergedRefY < ODYSSEY_SEA_LEVEL + GROUND_MIST.eyeFade[1] ? 1 : 0;
 
             // ── THE 1->2 CARRY (consumed; neutral when the board did not call this frame) ──
             const dt = lastUpdateTime === null ? 0 : Math.min(Math.max(time - lastUpdateTime, 0), 0.1);
@@ -6170,7 +7070,14 @@ export function createOdysseyWorld({
                 // A sort key only (no pipeline change): after the steam's shell (12) while veiled.
                 moteMesh.renderOrder = uMoteVeil.value > 0.01 ? 13 : 4;
             }
-            if (fishMesh) fishMesh.visible = uSubmerged.value > 0.001 && lifeOn;
+            // The fish stay while the eye is in the water, and after the breach while any school
+            // still shows through the surface: they are passed, never switched off in view.
+            if (fish) fish.mesh.visible = (uSubmerged.value > 0.001 || fish.seenFromAbove(viewCamera)) && lifeOn;
+            // The jellies likewise, while any of them in view still shows through the surface.
+            if (jellyfish) {
+                jellyfish.mesh.visible = (uSubmerged.value > 0.001 || jellyfish.seenFromAbove(viewCamera, time))
+                    && lifeOn;
+            }
             if (spireMesh) spireMesh.visible = uSubmerged.value > 0.001 && lifeOn;
             if (kelpMesh) kelpMesh.visible = uSubmerged.value > 0.001 && lifeOn;
             const forestDrawable = uSubmerged.value < 0.999 && !earthCovers;
@@ -6197,18 +7104,19 @@ export function createOdysseyWorld({
             // the heroes retired it is usually never uploaded, but the ?odysseyWorldHeroes=1
             // escape hatch still renders it and must not leak (the SB-15 teardown class).
             [groundMat, waterMat, skyMat, treeMat, forestV2Mat, forestCardMat, cloudMat, heroMat, fieldMat, lakeMat,
-                tarnMat].forEach((m) => m.dispose());
+                tarnMat, showerMat, boulderMat].forEach((m) => m.dispose());
             if (rayMat) rayMat.dispose();
             if (moteMat) moteMat.dispose();
-            // fishMat was missing here (the same SB-15 teardown class heroMat was): every world
-            // dispose leaked the compiled fish material.
-            if (fishMat) fishMat.dispose();
+            // The fish's material was missing here once (the same SB-15 teardown class heroMat was):
+            // every world dispose leaked the compiled fish material.
+            if (fish) fish.dispose();
+            if (jellyfish) jellyfish.dispose();
             if (spireMat) spireMat.dispose();
             if (kelpMat) kelpMat.dispose();
             if (moteMesh) moteMesh.geometry.dispose();
             if (rayMesh) rayMesh.geometry.dispose();
-            [heightTex, sunVisTex, groundTex, detailTex, macroTex, summitTex, forestShadeTex, leafAtlasTex]
-                .forEach((t) => t.dispose());
+            [heightTex, sunVisTex, groundTex, detailTex, macroTex, summitTex, forestShadeTex, leafAtlasTex,
+                valleyMistTex].forEach((t) => t.dispose());
             // When the mesh is in the group, group.traverse above already disposed it.
             if (!heroes) heroBuild.geometry.dispose();
             treeGeo.dispose();

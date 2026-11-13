@@ -9,6 +9,11 @@ const ATTACK_RULE = 'Clear two or more lines with one piece to send attack rows.
 const RESET_RULE = 'Both wells reset after every top-out.';
 const MULTIPLIER_RULE = 'Clears on consecutive pieces raise your score multiplier.';
 const MIRROR_RULE = 'Left and right controls are reversed.';
+const QUAD_RULE = 'A Quad is four lines cleared by one piece: leave one column open for a long I piece.';
+const RUBBLE_RULE = 'Rubble rows have gaps: clear the rows above them, then fill the gaps to break each row.';
+const TIDE_RULE = 'Rubble rows rise from below, faster as time goes on: clear lines to stay ahead of them.';
+const SURVIVAL_RULE = 'Stay alive until the timer reaches the goal, then keep going: '
+    + 'every extra second counts toward your stars.';
 
 function positiveNumber(value) {
     return Number.isFinite(value) && value > 0 ? value : null;
@@ -28,12 +33,16 @@ function getBoard(level) {
     const board = level?.mechanics?.board;
     const rows = positiveNumber(board?.rows);
     if (!rows) return null;
-    // Match the engine's four-row starting clearance, without exposing hidden rows.
-    const requested = Math.max(0, Math.floor(Number(board.startingRows) || 0));
+    // Match the engine's four-row starting clearance, without exposing hidden rows. A prepared opening
+    // (authored rows) is set up for the player rather than dug through.
+    const prepared = Array.isArray(board.opening) ? board.opening.length : 0;
+    const requested = Math.max(0, Math.floor(Number(prepared || board.startingRows) || 0));
     const startingRows = Math.min(requested, Math.max(0, rows - 4));
-    const opening = startingRows > 0
-        ? `${startingRows} ${startingRows === 1 ? 'row' : 'rows'} to dig through`
-        : 'starts empty';
+    const rowWord = startingRows === 1 ? 'row' : 'rows';
+    let opening = 'starts empty';
+    if (startingRows > 0) {
+        opening = prepared ? `${startingRows} ${rowWord} set up for you` : `${startingRows} ${rowWord} to dig through`;
+    }
     return { rows, startingRows, text: `${rows}-row well · ${opening}.` };
 }
 
@@ -45,7 +54,23 @@ function getGoalRule(level) {
     const type = level?.victory?.primary?.type;
     if (type === 'cascade') return CASCADE_RULE;
     if (type === 'combo') return CHAIN_RULE;
+    if (type === 'quads') return QUAD_RULE;
+    if (type === 'rubble') return RUBBLE_RULE;
+    if (type === 'time') return SURVIVAL_RULE;
     return null;
+}
+
+/** A survival ramp in words: "The pieces fall twice as fast every 2:30." (phase 3) */
+function getSpeedRamp(level) {
+    const seconds = positiveNumber(level?.mechanics?.speed?.doublingSeconds);
+    if (!seconds) return null;
+    const every = seconds % 60 === 0 ? `${seconds / 60} minute${seconds === 60 ? '' : 's'}`
+        : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    return `The pieces fall twice as fast every ${every}.`;
+}
+
+function hasTide(level) {
+    return Boolean(level?.mechanics?.tide);
 }
 
 function hasSpeedProgression(level) {
@@ -58,9 +83,8 @@ function hasSpeedProgression(level) {
 function getGoal(level) {
     const primary = level?.victory?.primary;
     if (!primary || !positiveNumber(primary.target)) return 'Clear the orb';
-    if (primary.type === 'tetrises') return `Clear ${primary.target} quads`;
     if (primary.type === 'height') return `Build to ${primary.target} rows`;
-    if (!['lines', 'score', 'cascade', 'time', 'combo', 'frags'].includes(primary.type)) {
+    if (!['lines', 'score', 'cascade', 'time', 'combo', 'quads', 'rubble', 'frags'].includes(primary.type)) {
         return 'Clear the orb';
     }
     return formatOdysseyMapObjective(primary);
@@ -91,6 +115,8 @@ export function getOdysseyLevelBriefing(nextLevel, previousLevel = null) {
         goalRule,
         !duel && board && (board.rows !== 20 || board.startingRows > 0) && board.text,
         multiplier && MULTIPLIER_RULE,
+        getSpeedRamp(nextLevel),
+        hasTide(nextLevel) && TIDE_RULE,
         hasModifier(nextLevel, 'speed-up') && 'Pieces fall 50% faster.',
         hasModifier(nextLevel, 'slow-start') && 'Opening drop speed is slower.',
     ].filter(Boolean);
@@ -124,9 +150,15 @@ export function getOdysseyLevelBriefing(nextLevel, previousLevel = null) {
         changes.push(hasModifier(nextLevel, 'slow-start')
             ? 'Opening drop speed is slower.' : 'The slower opening is gone.');
     }
+    if (hasTide(nextLevel) !== hasTide(previousLevel)) {
+        changes.push(hasTide(nextLevel) ? TIDE_RULE : 'No more rubble rising from below.');
+    }
+    const ramp = getSpeedRamp(nextLevel);
+    if (ramp && ramp !== getSpeedRamp(previousLevel)) changes.push(ramp);
     const progression = hasSpeedProgression(nextLevel);
     const previousProgression = hasSpeedProgression(previousLevel);
-    if (progression !== null && previousProgression !== null && progression !== previousProgression) {
+    if (!ramp && !getSpeedRamp(previousLevel)
+        && progression !== null && previousProgression !== null && progression !== previousProgression) {
         changes.push(progression ? 'Drop speed increases as you clear lines.' : 'Drop speed stays steady.');
     }
     // Keep routine handoffs brief; a changed deadline or controls may need a third cue.

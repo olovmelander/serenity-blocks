@@ -27,6 +27,7 @@ import { context } from 'three/tsl';
 import { LUMINOUS_TIDES_PARTS, LuminousTidesWorld } from '../../src/themes/luminous-tides/luminous-tides-world.js';
 import { LuminousTidesPost, POST_LOOK } from '../../src/themes/luminous-tides/luminous-tides-post.js';
 import { LUMINOUS_TIDES_TETROMINOS } from '../../src/themes/luminous-tides/luminous-tides-tetrominos.js';
+import { hasMaterialXNoise } from './helpers/materialx-noise.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -203,7 +204,7 @@ function problemsOf({
         equalEdges(code).forEach((call) => problems.push(`${name}, ${label} ${stage}: equal edges in ${call}`));
         if (/\bNaN\b|\bInfinity\b/.test(code)) problems.push(`${name}, ${label} ${stage}: a NaN or Infinity literal`);
     }
-    if (/mx_\w+/.test(`${out.vertex}${out.fragment}`)) problems.push(`${name}, ${label}: MaterialX noise`);
+    if (hasMaterialXNoise(`${out.vertex}${out.fragment}`)) problems.push(`${name}, ${label}: MaterialX noise`);
     const entry = label === 'WGSL' ? [/@vertex/, /@fragment/] : [/void main\(\)/, /void main\(\)/];
     if (!entry[0].test(out.vertex)) problems.push(`${name}, ${label}: the vertex stage has no entry point`);
     if (!entry[1].test(out.fragment)) problems.push(`${name}, ${label}: the fragment stage has no entry point`);
@@ -231,7 +232,7 @@ describe.each(TIERS)('luminous tides shaders at %s', (quality) => {
         world.onLock({
             u: 0.7, rows: [9], color: PIECES.O, hardDrop: true,
         });
-        world.onClear({ lines: 2, rows: [19, 18], tspin: true });
+        world.onClear({ lines: 2, rows: [19, 18], twist: true });
         world.onClear({ lines: 4, rows: [19, 18, 17, 16], perfect: true });
         world.onCombo(5);
         world.update({ time: 6, delta: 1 / 30 }, camera);

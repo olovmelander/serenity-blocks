@@ -639,9 +639,10 @@ class SteamService {
             return;
         }
 
+        // Leaderboards are not counted: where the Steam client has none, the game shows none
+        // (ui/components/steam-leaderboard-panel.js), so nothing is missing for the player.
         const capabilities = this.capabilities || {};
-        const anyMissing = !capabilities.leaderboards
-            || !capabilities.cloud
+        const anyMissing = !capabilities.cloud
             || !capabilities.friends
             || !capabilities.achievements;
 
@@ -1369,7 +1370,8 @@ class SteamService {
     async getFriendsPlayingGame() {
         const friends = await this.getFriends();
         // Filter to friends in-game (gameId matches our app)
-        const appId = String(this.appId || STEAM_APP_ID);
+        if (!this.appId) return [];
+        const appId = String(this.appId);
         return friends.filter((f) => f.gameId && f.inGame && f.gameId === appId);
     }
 

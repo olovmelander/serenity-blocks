@@ -4,6 +4,8 @@ import { setGlobalRenderScale } from '../../themes/base-theme.js';
 import { DEFAULT_SETTINGS, GAME_MODES } from '../constants.js';
 import { SerenityHub } from '../../ui/serenity-hub/SerenityHub.js';
 import { SerenityModeUi } from '../../ui/serenity-mode/serenity-mode-ui.js';
+import { DEFAULT_BREATH_WORLD, getBreathWorld } from '../../ui/effects/breathing/breath-catalogue.js';
+import { canPractise } from '../../ui/effects/breathing/breath-safety.js';
 import { eventBus, EVENTS } from '../../events/event-bus.js';
 
 /** Keys whose auto-repeat is wanted (holding ↑ keeps turning the music up); the rest act once. */
@@ -24,7 +26,7 @@ const HUB_OPEN_ACTIONS = new Set(['toggleHub', 'toggleFullscreen', 'toggleContro
  * - The breathing guide, in a world of its own or over the theme (the camera breathes with you)
  * - Touch the world (a press, a tap, A on a pad) for a soft reaction; swipe to change theme
  * - Effects (E, the bar's chip): every reaction a theme has to play — a lock, a hard drop, line
- *   clears, combos, cascades, a T-spin, back-to-back, a perfect clear, a level up — on demand
+ *   clears, combos, cascades, a twist, back-to-back, a perfect clear, a level up — on demand
  * - The cursor and the world bar leave when you are still; the screen stays awake
  *
  * The on-screen parts live in src/ui/serenity-mode/ (SerenityModeUi); this class owns the
@@ -63,6 +65,15 @@ export class SerenityMode extends BaseGameMode {
     /**
      * Called when Serenity mode is selected
      */
+    /** Hand the controller to Serenity's controls. One the player disabled stays off. */
+    _prepareGamepad() {
+        const { gamepadController, settingsManager } = this.deps;
+        if (!gamepadController) return;
+        if (settingsManager?.get?.().gamepadEnabled !== false) gamepadController.enable();
+        // Disable menu navigation mode so Serenity controls work
+        gamepadController.disableMenuNavigation();
+    }
+
     async onActivate() {
         await super.onActivate();
 
@@ -116,13 +127,7 @@ export class SerenityMode extends BaseGameMode {
         }
         console.log('[Serenity] Serenity Hub initialized');
 
-        // Ensure gamepad controller is enabled for Serenity Mode
-        if (this.deps.gamepadController) {
-            this.deps.gamepadController.enable();
-            // Disable menu navigation mode so Serenity controls work
-            this.deps.gamepadController.disableMenuNavigation();
-            console.log('[Serenity] Gamepad controller enabled and menu navigation disabled');
-        }
+        this._prepareGamepad();
 
         // Ensure selected track and audible playback are synchronized.
         await this._ensureMusicPlaying();
@@ -592,7 +597,7 @@ export class SerenityMode extends BaseGameMode {
         if (!action) return;
         // Held keys repeat only where repeating means something (the volume).
         if (event.repeat && !REPEATING_ACTIONS.has(action)) return;
-        // The open Hub owns its keys (arrows walk its tabs and cards), and so do a Hale
+        // The open Hub owns its keys (arrows walk its tabs and cards), and so do a Sukha
         // session's full-screen preparation, countdown and result.
         const ownsKeys = this.serenityHub?.isOpen === true || this.serenityHub?.sessionsTab?.flowOpen === true;
         if (ownsKeys && !HUB_OPEN_ACTIONS.has(action)) return;
@@ -669,7 +674,7 @@ export class SerenityMode extends BaseGameMode {
 
     /**
      * Previous (-1) or next (1): the theme, or while a practice is open its breathing world
-     * (the arrows always change the world in front of you). A Hale session keeps its own.
+     * (the arrows always change the world in front of you). A Sukha session keeps its own.
      */
     stepWorld(direction) {
         const guide = this._guide();
@@ -824,8 +829,13 @@ export class SerenityMode extends BaseGameMode {
         if (indicator) {
             const settings = this.deps.settingsManager.get();
 
-            // Apply settings before starting: the world you chose, if you have found it.
-            const technique = indicator.allowedWorld?.(settings.breathingTechnique) || settings.breathingTechnique || 'coherence';
+            // Apply settings before starting: the world you chose, if it is open to you. A fast
+            // world whose safety note is unread begins as the gentle default, and says why.
+            const chosen = getBreathWorld(settings.breathingTechnique);
+            const noteWaits = !canPractise(chosen.pattern);
+            const allowed = indicator.allowedWorld?.(chosen.id) || chosen.id;
+            const technique = noteWaits && allowed === chosen.id ? DEFAULT_BREATH_WORLD : allowed;
+            if (noteWaits) this._showNotification(`${chosen.name} has a safety note: read it in the Breathing tab`);
             indicator.setTechnique(technique);
             indicator.setShowText(settings.breathingText !== false);
             indicator.setOverTheme?.(settings.breathingOverTheme === true);

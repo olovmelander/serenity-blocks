@@ -56,7 +56,10 @@ export class SerenityModeUi {
         this.touch = null;
         this.effects = null;
         this.effectsTray = null;
-        /** Where Play all has got to, while it runs. @type {{index: number, total: number}|null} */
+        /**
+         * Where Play all has got to, while it runs, and whether it goes round again.
+         * @type {{index: number, total: number, repeat: boolean}|null}
+         */
         this.effectsTour = null;
         this.resting = false;
         this.restAsleep = false;
@@ -80,7 +83,7 @@ export class SerenityModeUi {
         return this.mode.serenityHub?.isOpen === true;
     }
 
-    /** A Hale session, or its full-screen preparation, countdown or result, has the screen. */
+    /** A Sukha session, or its full-screen preparation, countdown or result, has the screen. */
     get sessionHolds() {
         return this.mode.serenityHub?.sessionsTab?.holdsScreen === true;
     }
@@ -120,7 +123,7 @@ export class SerenityModeUi {
             canUse: (id) => themeManager?.canSelectTheme?.(id) !== false
                 && themeManager?.isThemeUnlocked?.(id) !== false,
             applyTheme: (id) => {
-                // A Hale session's screens do not change world under it; drift tries again later.
+                // A Sukha session's screens do not change world under it; drift tries again later.
                 if (this.sessionHolds) return;
                 Promise.resolve(themeManager?.switchTheme?.(id)).catch((error) => {
                     console.warn('[Serenity] Drift could not open a theme:', error);
@@ -136,6 +139,7 @@ export class SerenityModeUi {
         });
         this.effects = new SerenityEffects({
             colorFor: (shapeKey) => this.pieceColor(shapeKey),
+            repeat: this.settings.serenityEffectsRepeat === true,
             onChange: (state) => {
                 if (!state.touring) this.effectsTour = null;
                 this.effectsTray?.setState(state);
@@ -144,7 +148,7 @@ export class SerenityModeUi {
             },
             onTourStep: (effect, index, total) => {
                 // The dock counts ("Effects · 6 of 16"); the notice names the effect.
-                this.effectsTour = { index, total };
+                this.effectsTour = { index, total, repeat: this.effects.repeat };
                 showSerenityNotice(effect.name, 3200);
             },
             onTourDone: () => showSerenityNotice('Every effect played'),
@@ -152,6 +156,7 @@ export class SerenityModeUi {
         this.effectsTray = new SerenityEffectsTray({
             onPlay: (id) => this.playEffect(id),
             onPlayAll: () => this.playAllEffects(),
+            onRepeat: () => this.toggleEffectsRepeat(),
             onClose: () => this.closeEffects(),
             onStop: () => this.stopEffects(),
             keys: {
@@ -160,6 +165,7 @@ export class SerenityModeUi {
                 next: keycap(this.mode.keyFor('nextTheme')),
             },
         });
+        this.effectsTray.setRepeat(this.effects.repeat);
         this.wakeLock = new ScreenWakeLock();
         this.wakeLock.acquire();
         this.media = new SerenityMediaSession({
@@ -465,6 +471,21 @@ export class SerenityModeUi {
         }
     }
 
+    /**
+     * Repeat on or off: Play all goes round again after the last effect, until it is stopped.
+     * A round already running follows the choice, and the choice is remembered.
+     */
+    toggleEffectsRepeat() {
+        if (!this.effects) return;
+        const on = !this.effects.repeat;
+        this.effects.setRepeat(on);
+        this.effectsTray?.setRepeat(on);
+        if (this.effectsTour) this.effectsTour = { ...this.effectsTour, repeat: on };
+        this.deps.settingsManager?.update?.({ serenityEffectsRepeat: on });
+        this.deps.settingsManager?.scheduleSave?.();
+        this.refresh();
+    }
+
     /** Why the theme may not answer: its reactions are switched off in Settings. */
     effectsNote() {
         return this.settings.backgroundComboEffects === false
@@ -519,7 +540,7 @@ export class SerenityModeUi {
         if (this.resting || !this.mode.isRunning) return;
         const { guide } = this;
         if (guide?.isExternallyControlled && guide.isActive) {
-            // A Hale session finishes first; rest a minute after.
+            // A Sukha session finishes first; rest a minute after.
             this.restTimer.set(1);
             return;
         }
@@ -647,10 +668,17 @@ export class SerenityModeUi {
 
     /** The first-visit hint line, in the input the player is using. */
     hintItems() {
-        const status = this.deps.gamepadController?.getConnectionStatus?.();
+        const pad = this.deps.gamepadController;
+        const status = pad?.getConnectionStatus?.();
         if (status?.controller1?.connected || status?.controller2?.connected) {
-            return [[['←', '→'], 'Theme'], [['X'], 'Breathe'], [['Y'], 'Hub'], [['A'], 'Touch the world'],
-                [['Select'], 'All controls']];
+            // The player's own buttons (View opens the Hub and Y lists the rest, by default).
+            const bindings = pad.getSerenityGamepadBindings?.() || {};
+            const name = (action, fallback) => (Number.isInteger(bindings[action])
+                ? pad.padButtonLabel?.(bindings[action]) ?? fallback : fallback);
+            return [[[name('navigateLeft', '←'), name('navigateRight', '→')], 'Theme'],
+                [[name('toggleBreathing', 'X')], 'Breathe'], [[name('toggleHub', 'View')], 'Hub'],
+                [[name('confirmSelection', 'A')], 'Touch the world'],
+                [[name('toggleControlHints', 'Y')], 'All controls']];
         }
         if (window.matchMedia?.('(pointer: coarse)').matches) {
             return [[[], 'Swipe sideways to change the theme'], [[], 'Tap the world to touch it']];

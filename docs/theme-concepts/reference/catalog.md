@@ -637,18 +637,18 @@ Status split:
 ### 22. kaleidosonic — "Indra's net, the shape of a sound" (`docs/KALEIDOSONIC_VISUAL_OVERHAUL_2026-10.md`)
 
 - **Replaced** the legacy classic-WebGL `singing-bowl` (recursive cube trees, rainbow hue cycling) on 2026-10-13. `singing-bowl` is an alias in `RETIRED_THEME_IDS`, the track key `SingingBowl` resolves to `Kaleidosonic`, and Odyssey orb 56 is renamed "Indra's Net", both its descriptions rewritten.
-- **Icon:** a kaleidoscope mandala: six glowing jewels (gold and magenta, alternating) in a ring round a neon filigree flower, on near-black pearl stone.
-- **Setting:** inside a real-time ray-marched Apollonian sphere-inversion fractal (Indra's net): an endless hall of hourglass pearl pillars between fractal floors and vaults, nested spherical voids stacking into arches, seen diagonally across the pillar lattice. A faceted gem core with a twelve-lobed lotus corona hangs left of the card; its image repeats in every lattice cell as receding jewels.
+- **Icon:** a kaleidoscope mandala: a ring of glowing gold and rose jewels round a dark lace of pearls and threads (re-baked 2026-11-12 from the strung net).
+- **Setting:** inside a real-time ray-marched strung net (Indra's net taken at its word, 2026-11-12): great pearls on every knot of a lattice, threads along every line between them, and the whole net drawn again, smaller and bent, round every knot by sphere inversion; open halls between strings of pearls, seen diagonally across the lattice. A faceted gem core with a twelve-lobed lotus corona hangs left of the card; its image repeats in every lattice cell as receding jewels.
 - **Palette:** black-light poster: near-black pearl, fluorescent rims, three neon vein colours per mood. Six moods (`kaleidosonic-core.js`), hue-ordered by the core: rose mandala, violet hum, azure bell, teal chime, jade drone, amber gong, each with its own dark fog; one per 100 s of clock, resting 15 % at each end, a level-up adds one.
-- **Pieces** (`kaleidosonic-tetrominos.js`): I `#2EE6D0`, O `#FFD23F`, T `#E8329E`, S `#15A05A`, Z `#FF8A45`, J `#7B4DFF`, L `#5AB0FF`, GARBAGE `#2E2440`. Jewel tones; the palette gate scores 3/7; worst CVD pair ΔE 15.7.
+- **Pieces** (`kaleidosonic-tetrominos.js`): I `#FF8A45`, O `#7B4DFF`, T `#15A05A`, S `#E8329E`, Z `#2EE6D0`, J `#FFD23F`, L `#5AB0FF`, GARBAGE `#2E2440`. Jewel tones; the palette gate scores 0/7, exact and widened; worst CVD pair ΔE 15.7.
 - **Motion:** veins (nodal rings of each source's standing wave, twelve petals) flow outward with an integrated breath; jewels twinkle on their own phases; the eye drifts slowly; the core pulses.
 - **Gameplay FX:**
   - Lock: a struck note at the stone beside the card the column and row map to: a lotus of light blooms and closes, the stone floods with the piece colour, a wavefront crosses the stone, ripples ring on at the piece's own wavelength, passed jewels ring in its colour. Hard drop: stronger, faster, an eye kick.
-  - Clear: a harmonic: a shell of light leaves the core, nodal rings bloom (more lines, more shells), the temple resonates, the fractal refolds (its inversion springs to a new shape).
-  - Chain: the trance: finer fractal, brighter faster veins, and the lens folds into a kaleidoscope (mirror at 2, six sectors at 5, twelve at 8); the core's images become a crown of jewels.
+  - Clear: a harmonic: a shell of light leaves the core, nodal rings bloom (more lines, more shells), the temple resonates, the net refolds (its inversion springs to a new shape).
+  - Chain: the trance: the net drawn deeper, brighter faster veins, and the lens folds into a kaleidoscope (mirror at 2, six sectors at 5, twelve at 8); the core's images become a crown of jewels.
   - Four lines: a dive one diagonal lattice period down a free lane, landing seamlessly on the same view. T-spin: the eye rolls a full turn (the kaleidoscope turning). B2B: drone rings round the core. Perfect clear: every mirror aligns into a mandala. Level up: the mood wheel steps. Game over: the light sinks and the rings flow back into the core.
-- **Tech:** one full-screen MeshBasicNodeMaterial: a laid-out Apollonian field with a fractional fold count, a laid-out kaleidoscope fold, an Amanatides–Woo cell walk for the jewels, an analytic faceted gem, strikes and harmonics in TSL `Loop`s over compacted uniform rows; no textures, no bakes.
-- **Avoid reusing:** ray-marched sphere-inversion (Apollonian/Kleinian) fractals, Indra's net jewels in every cell, black-light neon veins as standing-wave rings, a kaleidoscope lens as the combo dial, a dive by one lattice period, Chladni figures on floors, a faceted gem core with a lotus corona.
+- **Tech:** one full-screen MeshBasicNodeMaterial: a laid-out strung-net field with a fractional inversion count (and its CPU twin), a laid-out kaleidoscope fold, an Amanatides–Woo cell walk for the jewels, an analytic faceted gem, strikes and harmonics in TSL `Loop`s over compacted uniform rows; no textures, no bakes.
+- **Avoid reusing:** ray-marched sphere-inversion fractals (strung nets of pearls and threads above all), Indra's net jewels in every cell, black-light neon veins as standing-wave rings, a kaleidoscope lens as the combo dial, a dive by one lattice period, nodal figures on pearls, a faceted gem core with a lotus corona.
 
 <a id="starlight"></a>
 
@@ -1068,9 +1068,9 @@ Tech split in this slice:
   ultramarine, deep green, salmon, cream; gold-leaf rim; black contours.
 - **Setting / time**: a full-frame oil canvas seen square-on (action-painting floor), raked by a
   studio lamp upper-left; no sky, no horizon.
-- **Palette**: Bengt Lindstrom "Kvinnan Alpha" tubes — `#b80f14` red, `#0a2fc8` ultramarine,
+- **Palette**: bold tube colours — `#b80f14` red, `#0a2fc8` ultramarine,
   `#00b8ae` turquoise, `#ffbe00` yellow, `#ff7300` orange, `#1a7f4d` green, contour `#08080a`
-  (`chromatic-impasto-core.js` L130). Periods: lindstrom, fauve, nocturne, ember, spring.
+  (`chromatic-impasto-core.js`, the nordic period). Periods: nordic, fauve, nocturne, ember, spring.
   Pieces: I `#00D9CC` J `#0033CC` L `#FF7F00` O `#FFD000` S `#1A7F4D` T `#B30000` Z `#FFF8DC`.
 - **Motion**: great whorl round the board + counter-whorls; painter adds an occasional stroke.
 - **Gameplay FX**: lock = a brush stroke of piece colour leaves card side and bends into current,
@@ -1176,7 +1176,7 @@ Tech split in this slice:
 - **Motion**: drifting clouds, mist layers, aurora ribbon, gentle waves, pointer parallax.
 - **Gameplay FX** (L880-930): clear = moon pulse + 2-4 shooting stars + lake highlight; combo =
   aurora intensity + warm horizon + mountain rim; lock = 35 % chance lake ripple.
-- **Tech**: `WebGLRenderer` + 17 `ShaderMaterial`s + `EffectComposer` (UnrealBloom 0.4 + "Ghibli
+- **Tech**: `WebGLRenderer` + 17 `ShaderMaterial`s + `EffectComposer` (UnrealBloom 0.4 + "painterly
   grade"), FogExp2, 3-plane moon (disc + anamorphic streak + halo), fbm ridge planes.
 - **Do not reuse**: moon over mountain peaks, moon god-ray starburst, alpine lake reflection strip,
   shooting stars, navy-blue night.
@@ -1185,7 +1185,7 @@ Tech split in this slice:
 
 ### 41. black-hole (`docs/BLACK_HOLE_VISUAL_OVERHAUL_2026-10.md`)
 
-- **Icon**: Gargantua-style lensed black hole: black shadow, gold/orange accretion disk with
+- **Icon**: great-hole-style lensed black hole: black shadow, gold/orange accretion disk with
   lensed arch over/under, violet-white polar jets, ember sparks, blue galaxy.
 - **Setting / time**: deep space; hole in free space left of board, disk running behind playfield;
   camera orbits every ~90 s (tilted whirlpool <-> edge-on).
@@ -1376,7 +1376,7 @@ Registry entries are in `src/themes/theme-registry.js:325-428`. The groups are: 
 
 ### 47. rainbow-terraces — "Rainbow Terraces: the high country with the sun behind you" (`docs/RAINBOW_TERRACES_VISUAL_OVERHAUL_2026-10.md`)
 
-- **Files.** Module `src/themes/rainbow-terraces/`; icon at `src/themes/rainbow-terraces/rainbow-terraces-theme-icon.png` (registry `:336`), copied to `public/assets/themes/rainbow-terraces-theme-icon.png`. The theme was called Sky Children (id `sky-children`) until 2026-10-18; the old V2 module (`src/themes/sky-children-v2/`) was deleted that day. The registry maps both old ids here.
+- **Files.** Module `src/themes/rainbow-terraces/`; icon at `src/themes/rainbow-terraces/rainbow-terraces-theme-icon.png` (registry `:336`), copied to `public/assets/themes/rainbow-terraces-theme-icon.png`. The theme was called Rainbow Terraces (id `rainbow-terraces`) until 2026-10-18; the old V2 module (`src/themes/rainbow-terraces/`) was deleted that day. The registry maps both old ids here.
 - **Icon.** The Spring Isle close up at the gilded hour: a moss crown with cypresses and a stone gateway hung with a bronze bell, a cream travertine cascade of jade pools, the Mother Fall pouring off its shoulder with the bow's leg standing in her spray, a cumulus tower over a slate storm behind.
 - **Setting.** The eye stands on a stone overlook (a balustrade, a mossy travertine outcrop) at the edge of a high country with the sun low behind it, so the whole frame is composed round the antisolar point.
   - The Spring Isle: an upturned mountain of bedded rock (leaning, lobed), its crown with trees, the gateway and the cascade, the Mother Fall dropping the frame's height into the Deep.
@@ -1483,11 +1483,11 @@ Registry entries are in `src/themes/theme-registry.js:325-428`. The groups are: 
 ### 51. neon-district ("Neon District")
 
 - **Files.** Doc `docs/NEON_DISTRICT_VISUAL_OVERHAUL_2026-10.md` ("the rain canyon"). Captures in `docs/neon-district-captures/` (street, ingame, events, dragon, portrait).
-- **Icon.** A rainy cyberpunk street at night: a pink and cyan neon sign canyon, a wet road reflecting everything, a crosswalk, yellow centre lines.
+- **Icon.** A rainy neon-noir street at night: a pink and cyan neon sign canyon, a wet road reflecting everything, a crosswalk, yellow centre lines.
 - **Look.** A street canyon in the rain, looking up its centre line.
   - Shopfronts, tube-neon blades, interior-mapped lit windows, lanterns and cables, skybridges, gantries, megatowers in smog.
   - The whole city mirrored in the wet road, an endless scroll.
-  - Since 2026-10-18: shops set back into the walls behind wet glass, each with a lit, interior-mapped room of its trade (noodle counter, laundromat drums, mart aisles, arcade cabinets, bar bottles, gym, service counter, calm room) and some shutters down and fly-posted. The district runs its own campaigns on every surface: eight local brands named for the board's verbs (Cascade Cola, Combo Noodles, Stack Savings, Drop Couriers, Level Gym, Next Taxi, Clear Optics, Spin Cycle), Hale's breathing adverts, and Serenity Transit travel posters for the game's other worlds, on LED screens with playlists, floodlit roof boards, paste-up poster walls, animated tube logos and blade words.
+  - Since 2026-10-18: shops set back into the walls behind wet glass, each with a lit, interior-mapped room of its trade (noodle counter, laundromat drums, mart aisles, arcade cabinets, bar bottles, gym, service counter, calm room) and some shutters down and fly-posted. The district runs its own campaigns on every surface: eight local brands named for the board's verbs (Cascade Cola, Combo Noodles, Stack Savings, Drop Couriers, Level Gym, Next Taxi, Clear Optics, Spin Cycle), Sukha's breathing adverts, and Serenity Transit travel posters for the game's other worlds, on LED screens with playlists, floodlit roof boards, paste-up poster walls, animated tube logos and blade words.
 - **Palette.**
   - Hot pink, teal, ultraviolet and gold neon on dark wet asphalt.
   - Five level palettes: signal, harbour, arcade, lantern, ultraviolet.
@@ -1522,7 +1522,7 @@ mountains, box city, neon grid) is Neon Dusk's.
 - **Palette.**
   - Sky: tangerine and gold horizon, coral and dusty rose, mauve, teal-indigo zenith; an orange sun with its green low.
   - Lights: warm bulb gold, flamingo pink and mint neon, lemon; pastel stucco (pink, mint, lemon, lilac).
-  - Pieces (`synthwave-sunset-tetrominos.js`): I `#FFD36E`, O `#FF9440`, T `#F24FAE`, S `#6CF5C9`, Z `#D92B4A`, J `#4FB4FF`, L `#8A55F5` (gate 3/7).
+  - Pieces (`synthwave-sunset-tetrominos.js`): I `#FFD36E`, O `#4FB4FF`, T `#FF9440`, S `#F24FAE`, Z `#6CF5C9`, J `#D92B4A`, L `#8A55F5` (gate 0/7, exact and widened).
 - **Gameplay FX** (`synthwave-sunset-world.js`).
 
   | Event | Response |
@@ -1687,7 +1687,7 @@ mountains, box city, neon grid) is Neon Dusk's.
 - **Palette.**
   - Violet, rose and magenta with amber and gold; cyan crystal and wing rims.
   - Six hours: rose dusk, ember hour, violet hour, blue hour, aurora night, first light. One every 2 minutes, plus the level.
-  - Pieces (`vesper-chrysalis-tetrominos.js:12-19`): I `#9fe8ff`, O `#ffb347`, T `#e0629a`, S `#8a5cff`, Z `#ff7a1a`, J `#c8f4ff`, L `#ffd88a`, GARBAGE `#2a2140`.
+  - Pieces (`vesper-chrysalis-tetrominos.js`): I `#ffd88a`, O `#e0629a`, T `#ffb347`, S `#8a5cff`, Z `#c8f4ff`, J `#ff7a1a`, L `#9fe8ff`, GARBAGE `#2a2140` (gate 0/7, exact and widened).
 - **Gameplay FX** (doc).
 
   | Event | Response |

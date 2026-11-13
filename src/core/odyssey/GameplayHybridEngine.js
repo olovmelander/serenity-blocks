@@ -16,6 +16,8 @@ import { columnsToMask, maskArrayToBits } from '../garbage.js';
 import { VictoryConditionEvaluator } from './VictoryConditionEvaluator.js';
 import { ModifierStack } from './ModifierStack.js';
 import { MechanicsMixer } from './MechanicsMixer.js';
+import { countRubbleRows } from './odyssey-rubble.js';
+import { createOdysseyTide, isOdysseyTideConfig } from './odyssey-tide.js';
 import { bindLegacySessionRng } from '../session-rng.js';
 import { INFINITY_SPAWN_POLICY_BOARD_ANCHOR_V1 } from '../infinity-spawn-policy.js';
 
@@ -43,6 +45,9 @@ function buildStartingRowEntries(rowCount, levelId = 0) {
     });
 }
 
+// The fastest drop the level table reaches (constants.js getDropIntervalForLevel), the survival ramp's limit.
+const MIN_DROP_INTERVAL_MS = 10;
+
 function resolveStartingRowCount(requestedRows, totalRows) {
     const requested = Math.max(0, Math.floor(Number(requestedRows) || 0));
     const maxSeedRows = Math.max(0, totalRows - HIDDEN_ROWS - 4);
@@ -61,6 +66,9 @@ export class GameplayHybridEngine {
         this.victoryEvaluator = new VictoryConditionEvaluator();
         this.modifierStack = new ModifierStack();
         this.mechanicsMixer = new MechanicsMixer();
+        this.rubbleStart = 0;
+        this.rampBaseInterval = null;
+        this.tide = null;
     }
 
     /**
@@ -167,6 +175,15 @@ export class GameplayHybridEngine {
         }
 
         this.seedStartingRows();
+        // The rows a "rubble" goal counts down from (level design audit 2026-11, phase 3).
+        this.rubbleStart = countRubbleRows(this.gameState.boardGrid);
+        this.refreshRubble();
+        // A survival ramp (phase 3) halves the drop interval every `doublingSeconds` of play, from the opening.
+        this.rampBaseInterval = Number(mechanics.speed?.doublingSeconds) > 0 ? this.gameState.dropInterval : null;
+        // The rising tide: rubble rows rise from below on a tightening schedule, gaps from the attempt's seed.
+        this.tide = isOdysseyTideConfig(mechanics.tide)
+            ? createOdysseyTide(mechanics.tide, gameStateOverrides.rngSeed ?? this.levelConfig.id)
+            : null;
 
         console.log('[HybridEngine] GameState created:', {
             isInfinityMode: isInfinityBased,
@@ -180,6 +197,12 @@ export class GameplayHybridEngine {
     }
 
     seedStartingRows() {
+        // A prepared opening (level design audit 2026-11, phase 2) replaces the generic rubble pattern.
+        const opening = this.levelConfig?.mechanics?.board?.opening;
+        if (Array.isArray(opening) && opening.length) {
+            this.seedOpeningRows(opening);
+            return;
+        }
         const requestedRows = Number(this.levelConfig?.mechanics?.board?.startingRows) || 0;
         if (!this.gameState || requestedRows <= 0) {
             return;
@@ -200,6 +223,33 @@ export class GameplayHybridEngine {
         if (result?.topOut) {
             this.gameState.isGameOver = true;
         }
+    }
+
+    /**
+     * Seed authored opening rows: strings listed top to bottom as the player sees them, one character a column,
+     * 'X' a block and '.' an open cell. Rows go in through the same garbage boundary as the rubble, so they look
+     * and settle the same; only the holes are designed, so a lesson's first move can be one placement away.
+     * @param {string[]} rows
+     */
+    seedOpeningRows(rows) {
+        if (!this.gameState) return;
+        const totalRows = this.gameState.boardGrid?.length || (ROWS + HIDDEN_ROWS);
+        const rowCount = resolveStartingRowCount(rows.length, totalRows);
+        if (rowCount <= 0) return;
+        const id = Number(this.levelConfig?.boardSeedId) || this.levelConfig?.id || 0;
+        // The garbage boundary raises the board one row per entry, so the bottom row goes in last.
+        const entries = rows.slice(rows.length - rowCount).map((row) => {
+            const holes = [...row].flatMap((cell, column) => (cell === '.' ? [column] : []));
+            return {
+                type: 'line',
+                attackId: `odyssey-opening-${id}`,
+                variant: 'normal',
+                holeMask: maskArrayToBits(columnsToMask(holes)),
+                color: '#808080',
+            };
+        });
+        const result = applyGarbage(this.gameState, entries, { settleFloatingBlocks: false });
+        if (result?.topOut) this.gameState.isGameOver = true;
     }
 
     /**
@@ -244,10 +294,38 @@ export class GameplayHybridEngine {
             originalOnPieceLock?.(piece, ...args);
         };
 
+        // The rising tide: rows due by now rise between pieces, never under a falling one.
+        const originalSpawnPiece = modifiedCallbacks.spawnPiece;
+        if (this.tide && originalSpawnPiece) {
+            modifiedCallbacks.spawnPiece = (...args) => {
+                if (this.riseTide(modifiedCallbacks)) return undefined;
+                return originalSpawnPiece(...args);
+            };
+        }
+
         // Apply modifier-specific callback wrappers
         modifiedCallbacks = this.modifierStack.applyToCallbacks(modifiedCallbacks, this.gameState);
 
         return modifiedCallbacks;
+    }
+
+    /**
+     * Raise the tide rows due by now. A row that would push the stack past the top is refused by the garbage
+     * boundary, so the run ends here, through the mode's own game-over path (a survival lap then finishes).
+     * @returns {boolean} true when the tide topped the well out
+     */
+    riseTide(callbacks = {}) {
+        if (!this.tide || !this.gameState || this.gameState.isGameOver) return false;
+        const entries = this.tide.take(this.victoryEvaluator.trackedMetrics.time);
+        if (!entries.length) return false;
+        const result = applyGarbage(this.gameState, entries);
+        if (result?.topOut) {
+            if (callbacks.onTideTopOut) callbacks.onTideTopOut();
+            else this.gameState.isGameOver = true;
+            return true;
+        }
+        callbacks.onGarbageApplied?.(entries.length);
+        return false;
     }
 
     /** Lengthen a deadline orb's limit during the attempt (Long Breath). @returns {number} the bonus so far */
@@ -261,6 +339,20 @@ export class GameplayHybridEngine {
      */
     updateTime(elapsedSeconds) {
         this.victoryEvaluator.updateTime(elapsedSeconds);
+        this.applySpeedRamp(elapsedSeconds);
+    }
+
+    /**
+     * Survival ramp: the pieces fall twice as fast every `speed.doublingSeconds` of play (sim time, so a replay
+     * ramps the same), down to the fastest drop the game has.
+     * @param {number} elapsedSeconds
+     */
+    applySpeedRamp(elapsedSeconds) {
+        const doubling = Number(this.levelConfig?.mechanics?.speed?.doublingSeconds);
+        if (!this.gameState || !(this.rampBaseInterval > 0) || !(doubling > 0)) return;
+        const seconds = Math.max(0, Number(elapsedSeconds) || 0);
+        const interval = this.rampBaseInterval * 0.5 ** (seconds / doubling);
+        this.gameState.dropInterval = Math.max(MIN_DROP_INTERVAL_MS, interval);
     }
 
     /**
@@ -282,6 +374,7 @@ export class GameplayHybridEngine {
      */
     checkVictory() {
         if (!this.levelConfig || !this.gameState) return false;
+        this.refreshRubble();
         return this.victoryEvaluator.evaluate(this.gameState, this.levelConfig.victory);
     }
 
@@ -300,6 +393,7 @@ export class GameplayHybridEngine {
      */
     calculateStars() {
         if (!this.levelConfig) return 0;
+        this.refreshRubble();
         return this.victoryEvaluator.calculateStars(
             this.levelConfig.stars,
             this.gameState,
@@ -321,7 +415,19 @@ export class GameplayHybridEngine {
      * @returns {Object}
      */
     getMetrics() {
-        return this.victoryEvaluator.getMetrics();
+        this.refreshRubble();
+        const metrics = this.victoryEvaluator.getMetrics();
+        if (this.tide) {
+            metrics.tideRows = this.tide.risen;
+            metrics.tideNextSeconds = this.tide.secondsUntilNext(metrics.time);
+        }
+        return metrics;
+    }
+
+    /** Count the rubble rows left on the settled board (cheap: one pass over the grid). */
+    refreshRubble() {
+        if (!this.gameState?.boardGrid || this.gameState.isProcessingPhysics) return;
+        this.victoryEvaluator.updateRubble(countRubbleRows(this.gameState.boardGrid), this.rubbleStart);
     }
 
     /**
@@ -356,6 +462,9 @@ export class GameplayHybridEngine {
         this.levelConfig = null;
         this.gameState = null;
         this.victoryEvaluator.reset();
+        this.rubbleStart = 0;
+        this.rampBaseInterval = null;
+        this.tide = null;
         this.modifierStack.clear();
         this.mechanicsMixer.reset();
     }

@@ -44,7 +44,7 @@ describe('Abyme director: staging and delivery order', () => {
         director.onPieceLock(tLock());
         director.onLevelUp({ level: 2 });
         director.onLineClear({ lineCount: 1, clearedRows: [23], cascadeCount: 1 });
-        director.onTSpin({ lineCount: 1 });
+        director.onTwist({ lineCount: 1 });
         director.onBackToBack({ active: true });
         // Nothing reaches the world from a bus handler.
         expect(world.calls).toEqual([]);
@@ -56,7 +56,7 @@ describe('Abyme director: staging and delivery order', () => {
         expect(options).toEqual({ drop: 9, quiet: false });
         expect(world.calls[1]).toEqual(['setLevel', 2, { silent: false }]);
         expect(world.calls[2]).toEqual(['clear', [23], {
-            lines: 1, tspin: true, b2b: true, cascade: 1,
+            lines: 1, twist: true, b2b: true, cascade: 1,
         }]);
         expect(world.calls[3]).toEqual(['combo', 1]);
         // Delivered once: the next frame is quiet.
@@ -109,7 +109,7 @@ describe('Abyme director: staging and delivery order', () => {
     });
 });
 
-describe('Abyme director: cascades, T-spins and back-to-backs', () => {
+describe('Abyme director: cascades, twists and back-to-backs', () => {
     it('folds a cascade wave\'s COMBO depth into that wave\'s clear', () => {
         const director = new AbymeDirector();
         const world = makeWorld();
@@ -136,15 +136,15 @@ describe('Abyme director: cascades, T-spins and back-to-backs', () => {
         expect(world.calls.find(([name]) => name === 'clear')[2].cascade).toBe(1);
     });
 
-    it('ignores B2B active:false and T-spins with no clear to crown', () => {
+    it('ignores B2B active:false and twists with no clear to crown', () => {
         const director = new AbymeDirector();
         const world = makeWorld();
-        director.onTSpin({ lineCount: 0 });
+        director.onTwist({ lineCount: 0 });
         director.onPieceLock(tLock());
         director.onLineClear({ lineCount: 1, clearedRows: [23] });
         director.onBackToBack({ active: false });
         director.flush(world);
-        expect(world.calls.find(([name]) => name === 'clear')[2]).toMatchObject({ tspin: false, b2b: false });
+        expect(world.calls.find(([name]) => name === 'clear')[2]).toMatchObject({ twist: false, b2b: false });
     });
 });
 
@@ -338,7 +338,7 @@ describe('Abyme director: robustness', () => {
                 director.onPieceLock(payload);
                 director.onLineClear(payload);
                 director.onCascade(payload);
-                director.onTSpin(payload);
+                director.onTwist(payload);
                 director.onBackToBack(payload);
                 director.onPerfectClear(payload);
                 director.onLevelUp(payload);

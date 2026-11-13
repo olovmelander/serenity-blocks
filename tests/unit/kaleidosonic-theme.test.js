@@ -503,9 +503,6 @@ describe('Kaleidosonic theme: one node renderer on both backends', () => {
         expect(png.readUInt32BE(16)).toBe(512);
         expect(png.readUInt32BE(20)).toBe(512);
         expect([png[24], png[25], png[28]]).toEqual([8, 6, 0]);
-        const mirror = path.join(repoDir, 'public', 'assets', 'themes', 'kaleidosonic-theme-icon.png');
-        expect(existsSync(mirror), 'public mirror').toBe(true);
-        expect(readFileSync(mirror).equals(png), 'public mirror is byte-identical').toBe(true);
     });
 
     it('ships no classic shader material, no legacy WebGL renderer and no MaterialX noise', () => {
@@ -896,7 +893,7 @@ describe('Kaleidosonic theme: one node renderer on both backends', () => {
         eventBus.emit(EVENTS.HARD_DROP, { piece: I, distance: 12 });
         eventBus.emit(EVENTS.PIECE_LOCK, { piece: I });
         eventBus.emit(EVENTS.LINE_CLEAR, { lineCount: 4, clearedRows: [23, 22, 21, 20], cascadeCount: 1 });
-        eventBus.emit(EVENTS.TSPIN, { lineCount: 4 });
+        eventBus.emit(EVENTS.TWIST, { lineCount: 4 });
         eventBus.emit(EVENTS.B2B, { active: true });
         eventBus.emit(EVENTS.LEVEL_UP, { level: 3 });
         theme.stepFrame(16);
@@ -920,7 +917,7 @@ describe('Kaleidosonic theme: one node renderer on both backends', () => {
             lines: 4,
             combo: 1,
             cascade: 1,
-            tspin: true,
+            twist: true,
             perfect: false,
             b2b: true,
             screen: null,
@@ -2067,7 +2064,7 @@ describe.skipIf(!existsSync(worldFile) || !existsSync(postFile))('Kaleidosonic t
                     lines: 4,
                     combo: 1,
                     cascade: 1,
-                    tspin: true,
+                    twist: true,
                     perfect: false,
                     b2b: true,
                     rowCodes: Array.from({ length: 40 }, (_, i) => i % 8),

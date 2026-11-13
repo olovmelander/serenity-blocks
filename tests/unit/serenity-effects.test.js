@@ -58,7 +58,7 @@ describe('the effects', () => {
     });
 
     it('send only events themes know, every one tagged, set down on the board', () => {
-        const known = new Set(['hardDrop', 'pieceLock', 'lineClear', 'combo', 'levelUp', 'tspin', 'b2b', 'perfectClear']);
+        const known = new Set(['hardDrop', 'pieceLock', 'lineClear', 'combo', 'levelUp', 'twist', 'b2b', 'perfectClear']);
         const ctx = createEffectContext();
         EFFECTS.forEach((effect) => {
             const steps = build(effect.id, ctx);
@@ -136,9 +136,9 @@ describe('the effects', () => {
         expect(locks.map((step) => step.at)).toEqual([0, 1, 2, 3, 4].map((n) => n * LOCK_MS));
     });
 
-    it('T-spin: a T clearing two rows, TSPIN right after its LINE_CLEAR', () => {
-        const steps = build('tspin');
-        expect(types(steps)).toEqual(['pieceLock', 'lineClear', 'tspin']);
+    it('Twist: a T clearing two rows, TWIST right after its LINE_CLEAR', () => {
+        const steps = build('twist');
+        expect(types(steps)).toEqual(['pieceLock', 'lineClear', 'twist']);
         expect(steps[0].payload.piece.shapeKey).toBe('T');
         expect(steps[2].payload).toMatchObject({ lineCount: 2 });
     });
@@ -195,9 +195,9 @@ describe('the effects', () => {
         const locks = steps.filter((step) => step.type === 'pieceLock');
         expect(locks).toHaveLength(12);
         locks.forEach((step) => expect(steps[steps.indexOf(step) - 1].type).toBe('hardDrop'));
-        // A T-spin, a four-wave cascade, and the board emptied at the end.
-        const tspin = steps.find((step) => step.type === 'tspin');
-        expect(steps[steps.indexOf(tspin) - 1].type).toBe('lineClear');
+        // A twist, a four-wave cascade, and the board emptied at the end.
+        const twist = steps.find((step) => step.type === 'twist');
+        expect(steps[steps.indexOf(twist) - 1].type).toBe('lineClear');
         const waves = steps.filter((step) => step.type === 'combo').map((step) => step.payload.comboCount);
         expect(waves).toEqual([2, 3, 4]);
         expect(steps[steps.length - 1].type).toBe('perfectClear');
@@ -232,7 +232,7 @@ describe('each effect stands on its own', () => {
         const themed = createEffectContext({ colorFor: (key) => (key === 'I' ? '#123456' : null) });
         const quad = build('quad', themed)[0].payload.piece;
         expect(quad.color).toBe('#123456');
-        const plain = build('tspin', createEffectContext())[0].payload.piece;
+        const plain = build('twist', createEffectContext())[0].payload.piece;
         expect(plain.color).toBe(COLORS.T);
     });
 });
@@ -250,7 +250,7 @@ describe('through the canonical emitters', () => {
             [EVENTS.LINE_CLEAR]: 'lineClear',
             [EVENTS.COMBO]: 'combo',
             [EVENTS.LEVEL_UP]: 'levelUp',
-            [EVENTS.TSPIN]: 'tspin',
+            [EVENTS.TWIST]: 'twist',
             [EVENTS.B2B]: 'b2b',
             [EVENTS.PERFECT_CLEAR]: 'perfectClear',
         };
@@ -400,5 +400,73 @@ describe('the player', () => {
         expect(tour.at(-1)).toEqual(['fever', EFFECTS.length - 1, EFFECTS.length]);
         expect(player.skip(1)).toBe(false);
         expect(player.touring).toBe(true);
+    });
+
+    describe('on repeat', () => {
+        const round = () => EFFECTS.map((effect) => effect.id);
+        // A round's length depends on what the effect before left (a plain piece after a
+        // clear), so walk the clock until Play all has reached the step wanted.
+        const untilStep = (count) => {
+            for (let ms = 0; tour.length < count && ms < 30 * 60 * 1000; ms += 250) {
+                vi.advanceTimersByTime(250);
+            }
+            expect(tour.length).toBeGreaterThanOrEqual(count);
+        };
+
+        it('starts over from the first effect after the last, round after round', () => {
+            player.setRepeat(true);
+            player.playAll();
+            untilStep(2 * EFFECTS.length + 1);
+            expect(tour.slice(0, 2 * EFFECTS.length).map(([id]) => id)).toEqual([...round(), ...round()]);
+            expect(tour[EFFECTS.length]).toEqual(['lock', 0, EFFECTS.length]);
+            expect(player.touring).toBe(true);
+            // It never reaches the end, so it never says every effect played.
+            expect(done).toBe(0);
+        });
+
+        it('stops at once when asked, wherever it is in a round', () => {
+            player.setRepeat(true);
+            player.playAll();
+            untilStep(EFFECTS.length + 3);
+            player.stop();
+            const sent = emitted.length;
+            const steps = tour.length;
+            vi.advanceTimersByTime(10 * 60 * 1000);
+            expect(emitted).toHaveLength(sent);
+            expect(tour).toHaveLength(steps);
+            expect(states.at(-1)).toEqual({ playing: null, touring: false, ms: 0 });
+        });
+
+        it('follows a change made while a round runs', () => {
+            player.playAll();
+            player.setRepeat(true);
+            untilStep(EFFECTS.length + 1);
+            expect(tour[EFFECTS.length]).toEqual(['lock', 0, EFFECTS.length]);
+            player.setRepeat(false);
+            vi.advanceTimersByTime(10 * 60 * 1000);
+            expect(tour.map(([id]) => id)).toEqual([...round(), ...round()]);
+            expect(player.touring).toBe(false);
+            expect(done).toBe(1);
+        });
+
+        it('steps round the ends: on from the last to the first, back from the first to the last', () => {
+            player.setRepeat(true);
+            player.playAll();
+            expect(player.skip(-1)).toBe(true);
+            expect(tour.at(-1)).toEqual(['fever', EFFECTS.length - 1, EFFECTS.length]);
+            expect(player.skip(1)).toBe(true);
+            expect(tour.at(-1)).toEqual(['lock', 0, EFFECTS.length]);
+            // Later in an effect, back plays this one again, as without repeat.
+            clock += RESTART_MS;
+            player.skip(-1);
+            expect(tour.at(-1)).toEqual(['lock', 0, EFFECTS.length]);
+        });
+
+        it('is off unless asked for, and can start on', () => {
+            expect(player.repeat).toBe(false);
+            const looping = new SerenityEffects({ emit: () => {}, repeat: true });
+            expect(looping.repeat).toBe(true);
+            looping.destroy();
+        });
     });
 });

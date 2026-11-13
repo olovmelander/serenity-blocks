@@ -89,8 +89,8 @@ export function createTraceUniforms() {
          * The spiral: the keystone's place in the image plane (tangent units) and how far the
          * view turns per e-fold of distance from it, radians. 0 is a plain view.
          */
-        twistCentre: uniform(new THREE.Vector2(0, 0)),
-        twist: uniform(0),
+        whirlCentre: uniform(new THREE.Vector2(0, 0)),
+        whirl: uniform(0),
         palette: uniformArray(Array.from({ length: CODE_COUNT }, () => new THREE.Vector4(1, 1, 1, 0)), 'vec4'),
         /** Per slot: [lockP, lockDrop, clearP, clearCount], [4 falling cells], [4 cleared rows], [code, resetP, glowId, glowAge]. */
         anim: uniformArray(Array.from({ length: LEVEL_SLOTS * ANIM_ROWS }, () => new THREE.Vector4(-1, 0, -1, 0)), 'vec4'),
@@ -495,15 +495,15 @@ export function createTraceMaterial({ uniforms: u, boardTex, preset }) {
         // image by an angle that grows with the log of the distance from it, so the scales
         // nested round the keystone turn one against the next, an Escher whirl into the
         // abyss. Continuous everywhere but the keystone itself, where it is held.
-        If(abs(u.twist).greaterThan(1e-4), () => {
+        If(abs(u.whirl).greaterThan(1e-4), () => {
             const fwd = dot(rd, u.camForward);
             const img = vec2(dot(rd, u.camRight), dot(rd, u.camUp)).div(max(fwd, 1e-3));
-            const v = img.sub(u.twistCentre);
+            const v = img.sub(u.whirlCentre);
             const r = max(length(v), 1e-4);
-            const angle = u.twist.mul(log2(r.max(0.012).div(0.6))).mul(0.6931);
+            const angle = u.whirl.mul(log2(r.max(0.012).div(0.6))).mul(0.6931);
             const c = cos(angle);
             const sn = sin(angle);
-            const turned = vec2(v.x.mul(c).sub(v.y.mul(sn)), v.x.mul(sn).add(v.y.mul(c))).add(u.twistCentre);
+            const turned = vec2(v.x.mul(c).sub(v.y.mul(sn)), v.x.mul(sn).add(v.y.mul(c))).add(u.whirlCentre);
             rd.assign(normalize(u.camForward.add(u.camRight.mul(turned.x)).add(u.camUp.mul(turned.y))));
         });
         const t = float(0.02).toVar();

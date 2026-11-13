@@ -9,7 +9,8 @@
  * The navigator's grammar (odyssey-outcome-sheet.js, public/styles/odyssey-outcome.css): the
  * orb's world as the hero in its chapter's light, the orb's name, the stars landing a beat apart
  * and why, the run in figures, then what the clear left (a first-clear theme); the leaderboard
- * has a column of its own, and Continue sits in a footer that never scrolls away.
+ * has a column of its own, and Continue sits in a footer that never scrolls away. The column
+ * is there only where the Steam client offers leaderboards (steam-leaderboard-panel.js).
  */
 
 import { STEAM_LEADERBOARDS } from '../../core/steam/steam-config.js';
@@ -17,6 +18,7 @@ import {
     SteamLeaderboardPanel,
     formatMilliseconds,
     formatNumber,
+    steamLeaderboardsAvailable,
 } from '../components/steam-leaderboard-panel.js';
 import {
     appendKeyHint, createKeystoneSheet, el, isSettingsOverSheet,
@@ -25,6 +27,7 @@ import { FOCUSABLE_SELECTOR } from '../spatial-navigation.js';
 import { createThemeUnlockReward } from './ThemeUnlockReward.js';
 import { createOdysseyStarNotes } from './odyssey-star-notes.js';
 import { describeOdysseyCharms } from '../../core/odyssey/odyssey-charm-bag.js';
+import { hasOdysseyTimeBoard, isOdysseyTimeBoardRun } from '../../core/odyssey/odyssey-time-board.js';
 import { createOdysseyCharmIconNode } from './odyssey-charm-icon-stage.js';
 import { createOdysseyStarRow } from './odyssey-orb-art.js';
 import {
@@ -67,8 +70,10 @@ export function createResultsModal({
         variant: 'results',
     });
     const orb = describeOdysseyOutcomeOrb(levelConfig);
+    // No leaderboards from this Steam client: no column, and nothing said about one.
+    const showLeaderboards = includeLegacyResults && steamLeaderboardsAvailable();
     const { main, side, footer } = createOdysseyOutcomeFrame(modal, panel, {
-        orb, state: 'cleared', side: includeLegacyResults,
+        orb, state: 'cleared', side: showLeaderboards,
     });
 
     // Result first: where the orb lies, its name, the stars and the run. Reward second.
@@ -133,7 +138,7 @@ export function createResultsModal({
         unrankedNotice.appendChild(el(
             'span',
             '',
-            'Run stars are a preview. Campaign progress and leaderboard results were not saved.',
+            'Run stars are a preview. Campaign progress was not saved.',
         ));
         main.appendChild(unrankedNotice);
     }
@@ -143,7 +148,7 @@ export function createResultsModal({
         ? createThemeUnlockReward(results.themeUnlock, { reducedMotion: results.reducedMotion === true }) : null;
     if (themeReward) main.appendChild(themeReward);
 
-    if (includeLegacyResults && side) {
+    if (showLeaderboards && side) {
         // Steam leaderboard panel (level time + total stars), in its own column so a long board
         // never pushes Continue away. Experimental clocks never construct this view because
         // mount() immediately reads cached/live entries from the unversioned legacy boards.
@@ -154,13 +159,14 @@ export function createResultsModal({
         const levelBoard = `${STEAM_LEADERBOARDS.ODYSSEY_LEVEL_TIME_PREFIX}${levelId}`;
         const levelTimeMs = Math.max(1, Math.round((results.time || 0) * 1000));
         // A charmed run is not uploaded to the orb's time board (OdysseyMode._syncSteamStats), so
-        // it is not placed among its times either.
-        const timeRanked = !(results.charms?.length > 0);
+        // it is not placed among its times either; a survival orb has no fastest-first board at all.
+        const timeRanked = isOdysseyTimeBoardRun(levelConfig, results);
+        const showsTimeBoard = hasOdysseyTimeBoard(levelConfig);
 
         leaderboardPanel = new SteamLeaderboardPanel({
             title: 'Odyssey leaderboards',
             boards: [
-                {
+                ...(showsTimeBoard ? [{
                     id: 'level-time',
                     label: 'Orb time',
                     name: levelBoard,
@@ -168,7 +174,7 @@ export function createResultsModal({
                     formatScore: formatMilliseconds,
                     sortOrder: 'asc',
                     pendingLabel: 'You · this run',
-                },
+                }] : []),
                 {
                     id: 'total-stars',
                     label: 'Total stars',
@@ -179,7 +185,7 @@ export function createResultsModal({
                     pendingLabel: 'You · now',
                 },
             ],
-            defaultBoardId: 'level-time',
+            defaultBoardId: showsTimeBoard ? 'level-time' : 'total-stars',
             pageSize: 8,
         });
 

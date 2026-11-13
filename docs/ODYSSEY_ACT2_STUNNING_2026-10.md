@@ -48,7 +48,7 @@ of cold pipeline compile.
 2. **The summit sculpted, and its wind.** Arêtes, rock faces and couloirs in the height field.
    Snow by slope and exposure with wind-scoured ridges, rock that does not stretch on steep faces,
    and a spindrift plume that reads. Varied framing for chapter 5's long stare. *Done (§2), the
-   framing left for later.*
+   framing later (§14).*
 3. **Trees and the treeline.** Softer, back-lit crowns, ragged conifer silhouettes, a far ring of
    forest, and a transition from forest through krummholz and alpine meadow to rock and snow. A
    cheap band of real grass by the rail, in the wind. *Done (§3): the crowns' bands follow the
@@ -158,7 +158,7 @@ and `bakeWorldTextureData` returns an eleventh buffer. The loader's fake worker 
 plate. The forest visibility stamp was re-baked.
 
 **Not done here (moved on).** Varied camera framing for chapter 5's long stare: the summit now
-carries the view.
+carries the view. *Done later (§14).*
 
 ## §3. Trees, their shade, and the treeline (2026-10-25)
 
@@ -773,3 +773,519 @@ integrated GPU.
 **Tests.** The conifer card test pins the layout (needle cards at hero and mid, first in the
 buffer, of the needle kind; the cypress's clump column; no cards at far); the atlas test now
 checks both rows (a spray's middle band full, the sky above it open, nothing past the rim).
+
+## §14. The climb's views (2026-11-02)
+
+Olov asked for more variety on chapter 5's long climb. From L28 to L32 the view was one picture:
+the summit cone dead ahead, sky all round it. The two short moves that were there (a pan right at
+L30, a longer lens at L31-L32) did not change that.
+
+**What limits the camera.** The rail climbs at about 50°. The eye sits 42 u behind the orb, so the
+orb underfoot is about 45° above the eye. `odyssey-ch5-climb-framing` keeps the orb underfoot and
+the next orb in frame. Measured on the real camera, that leaves about ±35° of turn and only a few
+degrees of tilt down. A look straight down to the island is not possible until the shoulder (L33).
+So the variety comes from where the view turns, the lens, and how much of the world shows under
+the summit.
+
+**One view per orb** (`CHAPTER_5_CLIMB_SHOTS` in `OdysseyCameraController.js`). It is the keyframed
+language of chapters 3 and 4, on top of the lift. A parked orb shows exactly its key. The glide to
+the next orb is the pan.
+
+| Orb | View | Turn, tilt, lens |
+|---|---|---|
+| L28 | the ledge, unchanged | 0 |
+| L29 | the summit above, the wall | 0 |
+| L30 | across the west slope: the summit on the right, its plume, the west peak, the horizon | −34°, −4°, +8° |
+| L31 | the horn looms on a long lens, the plume tearing off it | −8°, +4°, −8° |
+| L32 | out east among the clouds, the island and the sea below | +26°, −3°, +9° |
+| L33 | the shoulder: down past the horn to the island, the lake and the kettle below | +8°, −6°, +8° |
+| L34 | unchanged, into the hand-off to space | 0 |
+
+L27, L28 and L34 are as before, so both seams are untouched.
+
+![Before and after at each orb of the climb, L29 to L34, in pairs (before left)](images/odyssey-act2-2026-10-25/climb-views-before-after.jpg)
+
+**Calm.** No pan is more than 35° a glide. Simulated on the real controller (a 1 s orb glide, the
+framing ease on), the turn rate peaks where it did before: the shoulder glides (L32-L34) are 131
+and 180°/s at their peak, against 165 and 172 before, and that peak is the rail bending past the
+summit, not these keys. The opening sweep's peak in chapter 5 is the same as before (318 against
+314°/s).
+
+**The kettle.** At L33 the view now looks down over the summit's kettle of birds. It leaves the
+frame ~0.005 later on the way to L34, so its fade moved to 0.679-0.709 (it was 0.674-0.704). It
+still fades only out of view (`odyssey-act2-fade-out-of-view`).
+
+**Tests.** `odyssey-ch5-climb-framing`:
+
+- The guard for the orb underfoot and the way ahead is unchanged, and holds.
+- The summit stays mid-frame at L29 and L31. (L32 now looks away from it.)
+- A new test pins the views: L30 west of the wall with the summit on the right, L31 the tightest
+  lens, L32 east with the summit at the left edge, L33 the lowest and level. Neighbouring orbs
+  differ by a real turn or lens change.
+- A new test pins the smoothness: the keys change at most 1.5° per 0.001 of progress, hold still
+  at each orb, and the real camera never steps between neighbouring samples.
+
+# The island's leftovers (2026-11-02)
+
+Four items left open by the second audit: boulders, cloud variety, the summit in the tarn, and
+the broadleaf greens.
+
+## §15. Boulders and outcrops for scale (2026-11-02)
+
+**Why.** Grass, rock and flowers are all painted into the ground, so nothing on the meadows said
+how big they are.
+
+**Where** (`ODYSSEY_BOULDERS.anchors` in `world/odyssey-boulders.js`). Fifteen anchors, scored on
+the real rail camera at p 0.16-0.50. A site counts when it is:
+
+- in frame, in the lower part of it, 80-700 u from the eye, and in the line of sight;
+- clear of trees (none within 13 u), the tarn's open meadow, the rail's track and the deer's glade.
+
+The rail sees them from p ~0.16 to ~0.37. On the climb the camera looks up, past them. Flat
+anchors hold a **field group** (a main boulder 14-22 u across and two to four smaller ones round
+it). Slope anchors hold an **outcrop** (three to five slabs along the contour, tilted out of the
+slope). Rocks too near a trunk, the rail, or too buried on a steep slope are dropped: about 40
+stand.
+
+**Size.** The act draws its life at about three times life, and the eye flies 47-90 u up. A main
+boulder is half a tree's height: ~15-40 px from the rail's usual 200-400 u.
+
+**Shape.** Three rocks made in code: an icosphere cut by 7-11 planes, a little lumpy, flattened,
+its underside cut flat. The facets carry their plane's normal and the shoulders the sphere's, so
+the light breaks on flat faces with rounded edges between.
+
+**Tiers.** Each shape at two levels of detail, 320 triangles near and 80 far, switched at 360 u
+from the eye. Six instanced meshes (three shapes, two tiers) share one material. An instance moves
+between tiers only when a rock crosses the switch distance.
+
+**Seating.** The base is the lowest ground under the rock's own (turned) footprint, sunk by 15% of
+its height. It leans with 60% of the slope.
+
+**The light** is the ground's rock: the S-shaped Lambert under the baked sun, the tree shadows and
+the drifting cloud shade, the mineral shade (desaturated, the warm deep tint), and the sky's fill.
+A little lichen sits on the tops, the meadow creeps up the foot, and the ground's air and mist go
+over it. The albedo is darker than the painted scree: the first cut, at the scree's value, read
+as pale eggs on the grass.
+
+![p 0.275, 0.29 and 0.30, before (left) and after (right)](images/odyssey-island-2026-11-02/boulders-before-after.jpg)
+
+![Close crops at p 0.275 and 0.29, before (left) and after (right)](images/odyssey-island-2026-11-02/boulders-close.jpg)
+
+**Cost.** About 40 rocks, at most 320 triangles each (under 13k triangles), six draws and one material
+(one more pipeline to compile). Two texture reads a fragment (the sun plate, the shade plate).
+
+**Tests** (`world/odyssey-boulders.test.js`): the set's size, clear of the tarn's meadow, the rail
+and the deer's glade, clear of every trunk, seated with the underside buried and the top standing
+out, the triangle budget, and outward unit normals.
+
+**Not done.** The rocks cast no shadow on the grass. The forest's shade plate could carry them,
+but the plate is baked with the scatter in the worker.
+
+## §16. Cloud variety (2026-11-02)
+
+**Why.** The audit saw "small puffs, all one size, spread evenly", with no big shapes on the
+horizon. The `banks` layout ([ODYSSEY_CLOUDS_LOOKS_2026-10.md](ODYSSEY_CLOUDS_LOOKS_2026-10.md))
+had grown each role by one factor, so every mass of a role kept its place in the size order.
+
+**What changed** (`BANKS_VARIETY` in `world/odyssey-cloud-looks.js`). Each mass now grows by its
+own share of its role's range, taken from its seed and weighted to the low end, so most grow a
+little and a few a lot:
+
+| Role | Width growth (was) | Height |
+|---|---|---|
+| middle distance (`overhead`) | 1.08-1.62 (1.22) | half the width's growth |
+| horizon row (`strata`) | 1.30-2.05 (1.42) | 0.55 of it |
+| framing masses | 1.08-1.45 (1.12) | 0.45 of it |
+| horizon masses already at full detail | 1.30-1.65 | 0.35 of it |
+
+Growth is always wider than tall: the owner's wide, low shapes, not towers. The big shapes come
+from the masses the field already draws at full detail, so they cost no triangles. Every other
+mass is still held under the width at which the field would promote it to a finer tier
+(`widthBeforeNear`), so the field stays inside its 34k-triangle budget. The paint, the shower's
+masses over the bow and the zenith masses are unchanged.
+
+![p 0.42, 0.50, 0.58 and 0.64, the same clock: before (left) and after (right)](images/odyssey-island-2026-11-02/clouds-before-after.jpg)
+
+**The honest outcome: a modest step.** The middle distance and the near horizon now read as a
+few wide banks among smaller clouds. The far horizon row is still small puffs: those masses are
+at the coarsest tier, and any of them grown past the promotion width costs ~900 triangles the
+budget does not have. Bigger shapes there, or a cloud sea under the climb, need a new budget or a
+cheaper far tier (an impostor, for example), which is a larger piece of work.
+
+**Tests.** The looks and field suites pass unchanged: every grown mass is wider than it shipped,
+clears the live rail by its role's margin, and the field stays under 34,000 triangles.
+
+## §17. The summit in the tarn (2026-11-02): tried and dropped
+
+**Dropped the same day.** The painter's mirror below was tried and taken out again, on the
+owner's choice of the recommendation: the summit showed only as a faint pale wedge, and the tarn
+lost its turquoise. The tarn is back as §6 left it. Kept here for the finding: a true mirror on
+this tarn cannot show the summit from anywhere on the rail.
+
+
+**Why it never showed.** Probed on the rail camera at L20-L23 (p 0.246-0.30), against a fine
+march over the drawn ground:
+
+- The eye looks down on the tarn at 13-29°, so a true mirror's rays rise at 13-29°.
+- The summit stands **52° up** from the tarn, and **20-80° round** from where those rays look
+  (the eye sees the tarn from the south-east; the summit is north of it).
+- So a true mirror there shows the meadow bank, the low hills and the sky. 70-90% of its rays
+  hit land within 1-100 u, at 293-386 u high.
+- The march was not the cause: its 24 steps reach ~1,600 u, and a fine march agreed with it.
+
+No eye on the rail can see the summit in this tarn: the reflection would need the eye to look
+down on the water at about 50°.
+
+**The painter's mirror** (`TARN_MIRROR.paint`). The reflection is painted, as a whole:
+
+- turned round by one angle, so the ray off the tarn's middle looks at the summit (the mirror
+  keeps its width, so both skylines can stay in it);
+- steepened by one factor on its rise, so that ray rises 47°: the apex lands just nearer the eye
+  than the middle (bounded 1-4.5×);
+- the ripple's own tilt added back unbent, and the sun's road kept on the true ray.
+
+Both angles come from the eye and the tarn's middle, so they change smoothly along the rail. The
+bent rays run ~1 km to the summit, so the march takes 30 shorter steps (2.5 u, growing 1.16) and
+three halvings at a hit. In the reflected land, steep faces and broken patches above the snow line
+stay bare rock, so the summit reads as snow and rock rather than a white wedge. The water's sky
+share rises from 0.30 to 0.42, so the reflection shows over the water's own turquoise.
+
+![p 0.246, 0.26 and 0.29, before (left) and after (right)](images/odyssey-island-2026-11-02/tarn-before-after.jpg)
+
+**The outcome: subtle** (why it was dropped). At p 0.26-0.29 a pale, snow-and-rock wedge stands upside down in
+the middle of the water. At p 0.246 the trees hide the part of the tarn that holds it. The tarn
+also reads bluer (more sky, less turquoise). The tarn is ~9° tall on screen, so the massif is
+squashed into a sliver of it whatever the mirror does. Dropped to keep the turquoise pool.
+
+**Cost.** 30 steps of three fetches (was 24) plus three halvings, on the tarn's own pixels only.
+
+## §18. The broadleaf greens: three palettes for the owner (2026-11-02)
+
+**Why.** Round three gave the shore broadleaf one ramp, lime to a deeper blue-green, skewed to
+lime. From the rail the canopy still read as one lime: most trees sit near the lime end, all with
+the same warmth. The palette is the owner's call, so three are offered
+(`world/odyssey-forest-greens.js`, `?odysseyForestGreens=`):
+
+- **`mosaic`, the default (recommended).** Lime is still the majority, with a share of cool
+  blue-greens and a share of warm olive, and a wider value spread (±18%). Neighbouring crowns
+  separate as a mixed broadleaf wood does from above. Its mean stays within a few percent of the
+  species' lime.
+- **`today`.** The round-three ramp exactly, one lever away.
+- **`deep`.** A darker, cooler wood: deep greens and blue-greens, lime only as an accent.
+
+Each tree lands between three poles by two hashes of where it stands. The shade colour follows
+from the crown by the forest's own shade law (`shadeColourFor`). The forest's light bands and the
+leaf cards are untouched. The colour is applied where the renderer fills the forest's instances,
+so the scatter, its golden bytes and the bake worker are unchanged. The far forest painted from
+the shade plate keeps the scatter's colour: its mean is the same within a few percent.
+
+![today, mosaic and deep (columns) at p 0.215, 0.26 and 0.30 (rows)](images/odyssey-island-2026-11-02/greens-options.jpg)
+
+![Close crops of the same: today, mosaic, deep](images/odyssey-island-2026-11-02/greens-options-close.jpg)
+
+**Cost.** None at draw time: one colour per tree, set at build.
+
+**Tests** (`world/odyssey-forest-greens.test.js`): the names, only the green broadleaf touched,
+crowns stay green and vary, the mosaic's mean near the lime. The URL catalogue lists the lever.
+
+# The land behind the mountain (2026-11-02)
+
+Olov chose two land items: *"A beach on the north coast. A wide crescent of pale sand with a few
+grassy dunes behind it, and water that shades from turquoise in the shallows to deep blue further
+out, with a soft white line of foam."* and *"Shape on the plain. Soft hills and hollows, darker
+groves of pine among the autumn trees, and meadows in a few different greens, so it reads as
+countryside rather than a flat map."* The water's colour and foam are the water pass's; this pass
+is the ground under it.
+
+## §19. The north beach, and the plain's swells, groves and meadows (2026-11-02)
+
+**Where it is seen from.** Probed on the game's own camera (position, turn and lens read from the
+live board at 31 stations, p 0.55-0.70): from p ~0.60 to ~0.67 the climb looks out at 40-50°
+(north-east) and 15-25° down. The island's north-east corner is the coast those views see best,
+1,700-2,100 u out. The old coast there fell 100 u in ~200 u, so from above the waterline hid behind
+its own brow: the thin pale line. From 0.68 the island is under the clouds.
+
+**The bay** (`ODYSSEY_NORTH_BEACH` in `world/odyssey-world-height.js`). A crescent cut into that
+corner, its chord from the north coast (420, -2890) to the east coast (1175, -2240), across the
+view, so the crescent spans the frame with its belly toward the camera. In the bay's own frame
+(`odysseyNorthBeachAt`: `u` along the chord, `s` inland of a parabolic waterline 150 u in at the
+middle), the ground is drawn to one profile (`odysseyNorthBeachProfile`):
+
+- a shelving seabed, 26 m deep 380 u out (Dean's profile, near enough), then falling to the sea
+  floor, so the shallows the water colours exist;
+- the beach, 120 u of sand rising 4.5 u (about 2°);
+- dunes, 120-270 u in: low ridges along the shore broken into hummocks, 5-14 u above the sea;
+- a grassy bank back up to the land, never above it.
+
+It is blended in by `odysseyNorthBeachWeight`, exactly zero beyond the horns, past the shelf and up
+the bank, and closed before z -3400 like the coast it sits in. The relief keeps 4% on the beach
+(its ±10 u would break a 2° slope). No tree stands on the sand or the dunes (`siteOnNorthBeach` in
+the scatter; the forest's disc does not reach the coast anyway).
+
+**The paint** (`NORTH_BEACH_PAINT` in `world/odyssey-world-renderer.js`). The same frame in the
+ground shader:
+
+- sand from the water up through the dunes, its inner edge broken by the atlas grain;
+- paler than the island's golden shore sand, with a broad tonal swell along it;
+- wet only in a thin strip at the water (the wet band of the south shore would have made the
+  whole low beach damp and brown);
+- tufts of pale olive dune grass in clumps at two scales, thickening toward the dunes' back, where
+  the meadow takes over;
+- the shelf's bed kept sand-coloured under the shallows, so they read light.
+
+**The plain.**
+
+- **Swells and hollows** (`PLAIN_SWELLS`): five soft, compact rises and dips (10-18 u high,
+  140-210 u in radius) between the lake and the bay. They are clear of the lake (its rims are
+  unchanged) and of the plateau pins (both unchanged). Under the low side sun each has a lit flank
+  and a shaded one.
+- **Dark conifer groves** (`FOREST_PINE_GROVES` in `world/odyssey-forest-scatter.js`). They grow
+  on the autumn side of the plain behind the massif, where their own patch field is in its top
+  slice. The rules:
+  - the darkest conifer of the roster stands there, 0.6 of its value and 1.15 wide;
+  - the carve and the distance thins leave the groves, so they read as masses;
+  - only on the far tier (beyond the rail's 520 u pool gate), so nothing near the rail changes;
+  - the subalpine fir, not the pine: from 1-2 km a fir grove is a pine grove, and the fir already
+    has buckets in those chunks, so the groves add no draw (the pine would have added one, over
+    the 40-bucket station ceiling).
+- **Meadows in three greens** (`PLAIN_MEADOWS`): painted patches over the plain's grass, a few
+  hundred units across with soft painted edges. A fresh yellow-green, a deep blue-green and a warm
+  olive, each a multiplier on the grass colour. North of z -1250 only, so chapters 3-4's meadows
+  are untouched.
+
+![p 0.60, 0.63, 0.65 before (left) and after (right)](images/odyssey-island-2026-11-02/north-land-climb.jpg)
+
+![Close crops at p 0.65 and 0.63, before (left) and after (right): the crescent, the dunes' grassy edge, the dark groves among the autumn trees](images/odyssey-island-2026-11-02/north-land-close.jpg)
+
+**What else moved.**
+
+- The golden relief-total and macro hashes were re-pinned, with a note.
+- The forest visibility mask was re-baked: its stamp changed, its cells did not.
+- The archipelago's NE and NW thresholds were re-emitted. The groves leave the pool, and the
+  swells move a few sites. ⚠️ On main the calibration sim already disagreed with the committed
+  SEAM, NE, NW, WEND and WMID thresholds (terrain changes since their last emission). SEAM, WEND
+  and WMID are left as committed so that the chapter 3-4 forests do not move here. A full
+  re-emission is its own decision.
+- The sim's exempt list mirrors the groves.
+
+**Cost.** One more branch in the ground shader:
+
+- the bay's frame is a few ALU on every ground fragment;
+- the tufts' and meadows' value noise runs only on the bay's and the plain's fragments (three
+  noise calls for the plain);
+- no texture, no draw, no material.
+
+The forest gains ~360 far trees in the groves, with no new bucket at the stations. Not measured
+on the GPU: the climb stations were captured at the capped 30 fps.
+
+**Tests** (`world/odyssey-north-land.test.js`):
+
+- the beach's height band and slope (under 0.12);
+- the shelf deepening outward, shallow 100 u out and 18+ m at its edge;
+- the dunes low: above the beach, 50+ u below the plateau;
+- the relief off the beach;
+- the bay compact (zero beyond the horns, past the shelf and the bank, at z -3400, at the pins and
+  the lake);
+- no tree on the sand or the dunes;
+- the plateau pins and the lake's rims;
+- the swells' real spread;
+- the groves: 200+ dark firs, all on the plain and all far.
+
+**Not done.** The water's turquoise-to-blue and the foam line are the water pass's (the
+shallows are there for them). The groves could also take the painted far forest's tone, beyond the
+draw distance. They stand nearer than that from the climb, so it was not needed.
+
+# The water round the island (2026-11-02)
+
+Olov chose two water items from the lead's list:
+
+- *"Real water for the lake. It would get the same treatment as the swans' pond: reflections of the
+  sky and clouds, a turquoise-to-blue depth colour, and a soft shoreline instead of a hard dark
+  edge."*
+- *"Depth colour around all the coasts. The same shallow-to-deep shading around the rest of the
+  island and the small island to the east, so the whole sea stops looking milky and flat"*, with
+  *"water that shades from turquoise in the shallows to deep blue further out, with a soft white
+  line of foam."*
+
+Both are seen from the top of the climb (L32-L34, p 0.60-0.70). The lake is at the bottom of the
+L33 frame and fills it when the player looks down with the mouse (look-around, 9 degrees).
+
+![Before (left) and after (right), the player looking down: p 0.60, 0.645, 0.653 and 0.66](images/odyssey-water-2026-11-02/lake-and-coasts-before-after.jpg)
+
+![Close, before and after: the lake, the island's east coast, the east isle](images/odyssey-water-2026-11-02/lake-coast-isle-close.jpg)
+
+## §20. The north lake, real water (2026-11-02)
+
+**Before.** A painted disc: a depth tint, a sky-coloured graze and one broad analytic glint. From
+the climb it read as one flat blue patch with a pale band and a hard edge at the bank.
+
+**Now it is the island's one water** (the sea's and the tarn's shared terms, with lake settings in
+`LAKE_WATER`, `world/odyssey-water-looks.js`):
+
+- **The sky and the clouds in it.** The reflected ray takes the sea's stepped sky wash and the
+  cloud masses the CPU picks (the lake's level joined the sea's and the tarn's in the pick, so
+  the masses over the lake are in it). There is no land march: from the climb the reflected rays
+  rise 30-50 degrees and clear the low banks within a few units, so a march would buy a hairline at
+  the far shore for its cost. The summit is never painted in (§17).
+- **Its own pigment** (`LAKE_RAMP`), by the real depth of the drawn bed (macro + relief, as
+  before): turquoise for the first ~3 u, teal to ~10 u (the arms), then blue, and a deep blue in
+  the main basin. It is bluer than the tarn's glacial jade and greener than the sea. The ramp
+  keeps the waters' four flat plates.
+- **A soft shore.** The lake is a blended film now, like the sea. It thins to nothing over the last
+  1.6 u of depth, or three pixels' worth from afar (the depth's own screen footprint), with a pale
+  wet line on the thinnest film. The bank shows through, so there is no drawn edge: the depth
+  buffer still cuts the discs where the carve's rims rise through them, but the film is already
+  clear there.
+- **Ripple and wind.** The sea's ripple, calmed, and the wind's gusts (cat's paws mirror less sky).
+  The fine ripple is finer than a pixel from the climb (the detail bake has no mips) and speckled
+  the clouds in the water, so it fades from 300 to 900 u. A broad, slow undulation (the same bake
+  read ~10x coarser, drifting downwind) bends the reflection instead: the clouds' edges and the
+  sky's plates waver gently.
+- **The light.** The sea's sun core, sun road and glitter, over the baked sun visibility. The land
+  aerial stays (an inland surface hazes like its banks).
+
+**What it looks like.** A turquoise rim, teal arms and a deep blue middle, with the big cumulus
+over the lake standing pale in it. The sky's share is 0.24: higher, and those clouds turned the
+west arm milky.
+
+The `?lakeTint=` review lever chose between the painted lake's six palettes. It is retired with
+them (the board, the world playground and both URL catalogues).
+
+## §21. The sea from above: depth colour round every coast (2026-11-02)
+
+**Why the sea read milky.** The sea already had its depth ramp (turquoise over the sand to a deep
+teal-blue, §6 of the water pass). From the climb it was hidden by the **horizon dissolve**: the sea
+converges on a pale horizon colour by range alone, 60-80% by 1-2 km. That is right for an eye
+looking along the water. But from the climb the sea 1-2 km off lies 20-40 degrees below the eye,
+and it took the same pale wash: the whole sea one milky blue, the coasts' colour gone. The aerial
+haze (`applyAerial`, with its thinner air above) was a smaller share and is kept.
+
+**The dissolve follows the view's angle** (`SEA_HORIZON_DOWN`). It starts to let go where the eye
+looks down more steeply than ~3 degrees and is gone by ~14. The shore orbs look along the water
+at under ~3 degrees wherever the dissolve is strong, so their sea is unchanged. The far sea from
+the climb still meets the haze at the horizon. Now the climb sees turquoise shallows, teal and deep
+blue round the whole island, and round the east isle its shallow terrace inside the surf.
+
+**The reflection from above.** Where the eye looks down on far water, the reflection and its
+fresnel share ride the swell and only 5% of the ripple. The full ripple is finer than a pixel
+there and turned the clouds in the sea into speckle and grain. The shore orbs (under the gate) are
+unchanged.
+
+**A soft surf line from afar** (`SEA_SURF`). The swash front lives in the last 0.75 m of depth,
+under a pixel from the climb, and the foam rings fade to their faint mean with range. So a coast
+from above had no white line. Once a pixel spans more than ~0.3 m of depth, a soft line takes over
+on the waterline:
+
+- about three pixels wide, measured in the depth's own screen footprint, so it keeps its width at
+  any range and slope;
+- it swells as the swash runs up and is broken along the coast by a slow drifting field;
+- it reaches a pixel over the dry side (the opacity follows the foam), so the coast shades into
+  the sand;
+- far off, where one pixel spans the whole surf zone (2-8 m of depth), it thins to 40%. The east
+  isle is 3.5 km off: at full strength it read as a white outline.
+
+**The north beach.** The depth colour reads the real seabed (the macro and relief plates), so the
+land helper's gently shelving north beach gets its turquoise shallows and its surf line with no
+change here.
+
+**Chapter 2 is untouched.** Every change is inside the sea's topside branch (a uniform branch on
+`uSubmerged`); the underside and its root terms are as they were (checked at p 0.07, 0.09, 0.12).
+
+## Checks and cost (§20-§21)
+
+- **Stations** (30 fps, PNG): the climb p 0.55-0.70, the same with the player looking down
+  (p 0.58-0.68), the shore orbs p 0.15-0.21, chapter 4 and early 5 (p 0.25-0.50, no sea in frame,
+  unchanged), chapter 2 p 0.07-0.12 (unchanged). High and Low tiers. Console logs clean.
+- **Tests:**
+  - `world/odyssey-water-looks.test.js` holds the CPU twins of the new terms: both waters' depth
+    colour darkens and turns bluer with depth and never back; the lake's plates step at ~3, 10
+    and 22 u; the dissolve stays whole along the water and is gone looking down; the surf line
+    lies only on the waterline, keeps its pixel width, leaves the near shore to the swash front
+    and thins far off; the lake's film is clear at the waterline; no NaN for any depth or pixel
+    footprint.
+  - `tests/unit/odyssey-water-shaders.test.js` builds the lake and the sea on WGSL and GLSL, on
+    both tiers: no throw, nothing said, no unassigned var reads.
+- **Cost** (not timed at full speed; the owner keeps the GPU on capped captures):
+  - The lake's pixels now pay the sea's terms: two ripple fetches, a gust fetch, one swell fetch,
+    the cloud trace on the high tier (up to 12 ellipsoids, shared with the sea's pick) and two bed
+    fetches. They had two fetches before. The lake is only seen from the climb; through chapters
+    3-4 it is in frame behind the massif, where the depth test rejects it before it shades (it
+    writes no depth and has no discard).
+  - The sea adds one fetch (the surf line's break-up) and a few ALU on topside pixels.
+  - The low tier skips the cloud trace, as before.
+
+## §22. The shore's depth fight (2026-11-03)
+
+Olov: *"now we need to fix the big shore on the back of the island, it flickers against the
+water."*
+
+**Measured first.** The camera was pinned (breathing off) and the board clock frozen, then stepped
+1/30 s a frame. Per pixel, the flicker is the frame-to-frame change that is not steady motion (the
+mean of `|L_i - (L_i-1 + L_i+1)/2|`). At 2560x1440, from the climb (p 0.60-0.67), the flicker lay
+in a bright line on the north beach's waterline, 1.7-2.1 km off.
+
+**The cause: a depth fight.**
+
+- With the clock frozen as well, the line still flickered almost as much. Parked, the camera still
+  moves by 1-5 mm a frame (the follow's damping), about 0.02 px on screen. That cannot flicker an
+  ordinary edge, but it re-rolls a depth fight.
+- With the sea's depth test switched off (a diagnostic only), the line was gone.
+- The camera is `PerspectiveCamera(60, aspect, 0.1, 9000)` with a standard depth buffer. One step of
+  it is about `2^-24 * z^2 / near` along a ray: 2.4 u at 2 km. Looking 15-25 degrees down at the
+  beach's 2-degree sand, the last ~0.7 u of water is inside one step: a band ~20 u wide, right on
+  the waterline. There the film is part-opaque and the surf line is drawn, and the depth test
+  between the film and the sand picked a different winner every frame. In play the camera's
+  breathing moves it far more, so the line shimmered all the time.
+- Ruled out: the terrain's LOD morph (static when parked, and continuous), any depth-texture term
+  (the waters read none) and the far surf line itself (what is left after the fix is the surf and
+  the shallows' rings really moving).
+
+**The fix** (`WATER_SHORE_DEPTH_BIAS` in `world/odyssey-water-looks.js`). The sea's film and the
+north lake's film are drawn 3 depth steps nearer the eye: a pipeline depth bias
+(`polygonOffsetUnits`). It is counted in the depth buffer's own steps, so in the world it grows with
+range exactly as the precision falls: 7 u along the ray at 2 km, 0.16 u at 300 u.
+
+- In the band where the depth test could not decide, the water now always wins. What shows there is
+  the film's own opacity, which reads the real depth over the seabed (the macro and relief plates),
+  and the surf line, which already reads the same height-based depth.
+- The undecided line moves onto the dry sand, 2-4 steps above the water. From the climb that is
+  about 1-4 u up the beach, where the film is fully clear and no foam is drawn.
+- The look of the shallows, the surf line and the beach is unchanged (same-frame crops below).
+- The camera's near and far planes and the depth buffer's kind are not touched.
+
+![p 0.65, x2: before and after frames, then before and after flicker maps (red-yellow = flicker)](images/odyssey-water-2026-11-03/north-beach-flicker-x2.png)
+
+![The same four stepped moments, before (top) and after (bottom), x4](images/odyssey-water-2026-11-03/north-beach-frame-strips.png)
+
+**Every shore, before and after** (in one session, the bias switched off and on; pixels flickering
+by more than 8 and 16 levels of 255):
+
+| Shore | Before | After |
+|---|---|---|
+| North beach, p 0.60 / 0.63 / 0.65 / 0.67 (>16) | 64 / 181 / 267 / 355 | 2 / 10 / 38 / 36 (birds) |
+| North beach, same (>8) | 279 / 463 / 723 / 1253 | 5 / 41 / 127 / 367 (birds) |
+| East coast from the climb, p 0.60 / 0.63 / 0.67 (>8) | 82 / 163 / 43 | 0 / 69 / 27 |
+| North lake's bank, the player looking down at p 0.645 (>8 / >16) | 642 / 230 | 27 / 6 |
+| South beach near, p 0.15, three boxes on the waterline (>8) | 5 / 58 / 27 | 5 / 61 / 39 (the swash, unchanged) |
+| Tarn, p 0.25 and 0.28 | no flicker | no flicker (untouched) |
+| Chapter 2's underside, p 0.09 and 0.12 | | unchanged (as alike as two frames of one moment) |
+
+High and Low tiers render; console logs clean.
+
+**Tests.** `world/odyssey-water-looks.test.js` pins the band with the game's camera numbers:
+
+- a depth step is ~2.4 u at 2 km;
+- without the bias the band lay on the waterline, where the film and the surf line show;
+- with it, from the climb's ranges and angles, the band shows nothing;
+- at any range and angle it is never worse than without the bias, and stays faint;
+- near the eye the bias is under 0.2 u of ray within 300 u;
+- the lake's film is exactly clear on the band.
+
+`tests/unit/odyssey-water-shaders.test.js` checks that both films carry the bias.
+
+**Cost.** None. A depth bias is fixed-function pipeline state: no shader work, and early depth
+rejection still works.
+
+**Not done.** The massif's snow and rock bands and the forest's outlines also shimmer a little under
+sub-pixel camera motion in these maps. That is the ground and the trees, not the water, so it is
+left alone here.

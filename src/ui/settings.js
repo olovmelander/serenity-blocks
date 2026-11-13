@@ -6,13 +6,16 @@
  */
 
 import { DEFAULT_SETTINGS, GAME_MODES } from '../core/constants.js';
+import { CONTROLLER_LAYOUT_VERSION, migrateSerenityPadLayout } from '../core/controller-layout.js';
 import { eventBus, EVENTS } from '../events/event-bus.js';
 import { normalizeCursorSettings } from './components/custom-cursor.js';
 import { resolveThemeId } from '../themes/theme-registry.js';
 import { resolveMusicTrackKey } from '../core/progression/theme-music-catalog.js';
+import { resolveBreathWorldId } from './effects/breathing/breath-catalogue.js';
 import { developerSurfacesEnabled } from './developer-surfaces.js';
 import { findBoundAction, isBindableKey, normalizeBindingKey } from './binding-keys.js';
 import { armTwoPressQuit, canQuitDesktop } from './desktop-quit.js';
+import { mutedPlayers, onChatModerationChange, unmutePlayer } from './chat-moderation.js';
 
 /** Saved game modes the game has since renamed: Fault Lines became Stillfall (2026-10-18). */
 const RENAMED_GAME_MODES = Object.freeze({ 'fault-lines': GAME_MODES.STILLFALL });
@@ -79,6 +82,8 @@ const DEFAULT_CONFIG = {
     // Background Tab Behavior - throttle rendering when tab is hidden
     backgroundTabBehavior: 'reduce', // 'pause' | 'reduce' | 'continue'
     pauseOnFocusLoss: true, // pause a local run on alt-tab, minimize or pad loss (src/ui/focus-pause.js)
+    onlineChat: true, // show players' chat in online lobbies, matches and results (src/ui/chat-moderation.js)
+    publicMatchChat: false, // also in public matches, with players you don't know (the same module)
     keyBindings: {
         moveLeft: 'ArrowLeft',
         moveRight: 'ArrowRight',
@@ -138,8 +143,10 @@ const DEFAULT_CONFIG = {
         hardDrop: 1,
         pause: 9,
     },
+    // View is the Hub's button in every mode (core/controller-layout.js).
+    controllerLayoutVersion: CONTROLLER_LAYOUT_VERSION,
     serenityGamepadBindings: {
-        toggleHub: 3, // Y Button
+        toggleHub: 8, // View/Select: the Serenity Hub, in every mode
         toggleBreathing: 2, // X Button
         randomTheme: 10, // Left stick click
         toggleFullscreen: 11, // Right stick click
@@ -147,7 +154,7 @@ const DEFAULT_CONFIG = {
         nextTrack: 5, // Right bumper
         volumeDown: 6, // Left trigger
         volumeUp: 7, // Right trigger
-        toggleControlHints: 8, // Select/Share
+        toggleControlHints: 3, // Y Button
         openSettings: 9, // Start/Options
         previousBreathingTechnique: 12, // D-pad Up
         nextBreathingTechnique: 13, // D-pad Down
@@ -543,7 +550,12 @@ export class SettingsManager {
                 const loadedKeyBindings = loaded.keyBindings || {};
                 const loadedP2KeyBindings = loaded.player2KeyBindings || {};
                 const loadedSerenityKeyBindings = loaded.serenityKeyBindings || {};
-                const loadedSerenityGamepadBindings = loaded.serenityGamepadBindings || {};
+                // A save from before View became the Hub's button takes the new layout once.
+                const loadedSerenityGamepadBindings = migrateSerenityPadLayout(
+                    loaded.serenityGamepadBindings,
+                    loaded.controllerLayoutVersion,
+                );
+                const controllerLayoutChanged = loaded.controllerLayoutVersion !== CONTROLLER_LAYOUT_VERSION;
                 const sanitizedKeyBindings = sanitizePlayer1KeyBindings({
                     ...DEFAULT_CONFIG.keyBindings,
                     ...loadedKeyBindings,
@@ -585,11 +597,13 @@ export class SettingsManager {
                     ...loaded,
                     backgroundTheme: sanitizedBackgroundTheme,
                     musicTrack: sanitizedMusicTrack,
+                    breathingTechnique: resolveBreathWorldId(loaded.breathingTechnique ?? DEFAULT_CONFIG.breathingTechnique),
                     gameMode: sanitizedGameMode,
                     keyBindings: sanitizedKeyBindings,
                     player2KeyBindings: sanitizedP2KeyBindings,
                     serenityKeyBindings: sanitizedSerenityKeyBindings,
                     serenityGamepadBindings: sanitizedSerenityGamepadBindings,
+                    controllerLayoutVersion: CONTROLLER_LAYOUT_VERSION,
                 };
                 // Each controller's buttons too (they were taken as saved).
                 let gamepadBindingsChanged = false;
@@ -610,8 +624,9 @@ export class SettingsManager {
                 const serenityKeyBindingsChanged = (
                     JSON.stringify(loadedSerenityKeyBindings) !== JSON.stringify(sanitizedSerenityKeyBindings)
                 );
-                const serenityGamepadBindingsChanged = (
-                    JSON.stringify(loadedSerenityGamepadBindings) !== JSON.stringify(sanitizedSerenityGamepadBindings)
+                const serenityGamepadBindingsChanged = controllerLayoutChanged || (
+                    JSON.stringify(loaded.serenityGamepadBindings || {})
+                        !== JSON.stringify(sanitizedSerenityGamepadBindings)
                 );
                 const cursorSettingsChanged = (
                     loaded.customCursorEnabled !== sanitizedCursorSettings.customCursorEnabled
@@ -628,6 +643,9 @@ export class SettingsManager {
                     && loaded.musicTrack !== sanitizedMusicTrack
                 );
                 const gameModeChanged = loaded.gameMode !== undefined && loaded.gameMode !== sanitizedGameMode;
+                // A breathing world renamed since this save (breath-catalogue.js RENAMED_BREATH_WORLDS).
+                const breathingTechniqueChanged = typeof loaded.breathingTechnique === 'string'
+                    && loaded.breathingTechnique !== this.settings.breathingTechnique;
                 if (
                     keyBindingsChanged
                     || gamepadBindingsChanged
@@ -638,6 +656,7 @@ export class SettingsManager {
                     || backgroundThemeChanged
                     || musicTrackChanged
                     || gameModeChanged
+                    || breathingTechniqueChanged
                 ) {
                     this.save({ emitEvent: false });
                 }
@@ -663,6 +682,12 @@ export class SettingsManager {
      */
     reset() {
         this.settings = applyCursorSettingDefaults({ ...DEFAULT_CONFIG });
+        this.normalizedBindings = Object.fromEntries(
+            Object.entries(BINDING_SANITIZERS).map(([key, sanitize]) => {
+                this.settings[key] = sanitize(this.settings[key]);
+                return [key, this.settings[key]];
+            }),
+        );
         this.save();
     }
 
@@ -813,8 +838,8 @@ const GAMEPAD_BUTTON_NAMES = {
     5: 'RB (R1)',
     6: 'LT (L2)',
     7: 'RT (R2)',
-    8: 'Select (Share)',
-    9: 'Start (Options)',
+    8: 'View (Select)',
+    9: 'Menu (Start)',
     10: 'L3',
     11: 'R3',
     12: 'D-Up',
@@ -1333,6 +1358,93 @@ function setupSettingsSheet(listen, signal) {
 }
 
 /**
+ * Credits & legal: the credits, third-party notices and licences and the privacy page, read in
+ * the game (src/ui/legal/legal-documents.js), loaded when the section is first opened.
+ */
+/**
+ * Settings › General › Online chat: chat on or off, chat in public matches (off unless turned
+ * on), and the players muted on this computer (src/ui/chat-moderation.js), each with an Unmute
+ * button.
+ */
+function setupOnlineChatSettings(listen, signal, settingsManager, settings) {
+    const toggle = document.getElementById('online-chat-toggle');
+    if (toggle) {
+        toggle.checked = settings.onlineChat !== false;
+        listen(toggle, 'change', (e) => {
+            settingsManager.update({ onlineChat: e.target.checked });
+            settingsManager.save();
+        });
+    }
+    const publicToggle = document.getElementById('public-chat-toggle');
+    if (publicToggle) {
+        publicToggle.checked = settings.publicMatchChat === true;
+        listen(publicToggle, 'change', (e) => {
+            settingsManager.update({ publicMatchChat: e.target.checked });
+            settingsManager.save();
+        });
+    }
+
+    const list = document.getElementById('chat-muted-list');
+    if (!list) return;
+    const row = ({ steamId, name }) => {
+        const item = document.createElement('li');
+        item.className = 'chat-muted-row';
+        const label = document.createElement('span');
+        label.className = 'chat-muted-name';
+        label.textContent = name || 'A player';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'sb-btn sb-btn--quiet chat-unmute-btn';
+        button.textContent = 'Unmute';
+        button.setAttribute('aria-label', `Unmute ${name || 'this player'}`);
+        button.addEventListener('click', () => {
+            const index = [...list.querySelectorAll('.chat-unmute-btn')].indexOf(button);
+            unmutePlayer(steamId);
+            // The list redraws at once: keep the keyboard on the next row, or the toggle.
+            const buttons = list.querySelectorAll('.chat-unmute-btn');
+            (buttons[Math.min(index, buttons.length - 1)] || toggle)?.focus({ preventScroll: true });
+        });
+        item.append(label, button);
+        return item;
+    };
+    const draw = () => {
+        const muted = mutedPlayers();
+        if (muted.length) {
+            list.replaceChildren(...muted.map(row));
+        } else {
+            const empty = document.createElement('li');
+            empty.className = 'chat-muted-empty';
+            empty.textContent = 'No one is muted.';
+            list.replaceChildren(empty);
+        }
+    };
+    draw();
+    const unsubscribe = onChatModerationChange(draw);
+    signal.addEventListener('abort', unsubscribe, { once: true });
+}
+
+function setupLegalDocuments(listen, signal) {
+    const modal = document.getElementById('settings-modal');
+    const panel = document.getElementById('settings-legal');
+    if (!modal || !panel) return;
+    let loading = null;
+    const load = () => {
+        if (loading || signal.aborted) return;
+        loading = import('./legal/legal-documents.js').then(({ createLegalDocumentsView }) => {
+            if (signal.aborted) return null;
+            const view = createLegalDocumentsView(panel, { signal });
+            view.show('credits');
+            return view;
+        }).catch((error) => {
+            loading = null;
+            console.warn('[Settings] Credits & legal failed to load:', error);
+        });
+    };
+    listen(modal, 'settingsSectionChanged', (event) => { if (event.detail?.tab === 'legal') load(); });
+    if (panel.classList.contains('active')) load();
+}
+
+/**
  * Optional development reference, loaded only when its tab is first selected. Release builds
  * have no such tab (src/ui/developer-surfaces.js).
  */
@@ -1407,7 +1519,9 @@ export function initializeSettingsUI(settingsManager, callbacks) {
 
     // Setup tab switching
     setupSettingsTabs();
+    setupLegalDocuments(listen, controller.signal);
     setupUrlParameterReference(listen, controller.signal);
+    setupOnlineChatSettings(listen, controller.signal, settingsManager, settings);
 
     // Setup controls sub-tab switching
     setupControlsSubTabs();

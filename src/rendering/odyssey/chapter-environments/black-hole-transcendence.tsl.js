@@ -2,12 +2,12 @@
 /**
  * @fileoverview Black Hole Transcendence (Chapter 7) — TSL/WebGPU materials.
  *
- * MASTERPIECE PASS (2026-10): the chapter's hero is one Gargantua-style black hole (see
+ * MASTERPIECE PASS (2026-10): the chapter's hero is one great-hole-style black hole (see
  * black-hole-transcendence.js). The builders here paint it:
  *   - createVoidDomeTSL           near-black deep space, faint magenta/indigo nebulosity
  *   - createAccretionDiskTSL      the thin white-hot band: BOUNDED rigid rotation + a fixed
  *                                 spiral shear (no unbounded winding), view-dependent Doppler
- *   - createGargantuaPhotonRingTSL the razor ring at the shadow's edge
+ *   - createGreatHolePhotonRingTSL the razor ring at the shadow's edge
  *   - createLensedFoldMaterialTSL the lensed far side of the disk, over/under the shadow
  *   - createLensingStarfieldTSL   a far star shell for the ch7 post lens to bend
  *   - corridor dust / infall embers / shards — the near-life particle layers
@@ -17,7 +17,7 @@
  * the chapter crossfade (tests/unit/odyssey-wave46-scope-invariants.test.js counts them).
  * The shared noise is the value-noise lib (never MaterialX noise) — since the seamless pass
  * (2026-10) read from the baked lattice (shared/odyssey-lattice-noise.js: one texture fetch per
- * octave, not eight hashes; the full-frame dome and Gargantua's disk are the big consumers) —
+ * octave, not eight hashes; the full-frame dome and the great hole's disk are the big consumers) —
  * and every billboard is `billboardLocal` — the chapter group is anchored ~1.4 km from the origin.
  */
 
@@ -72,10 +72,10 @@ import { billboardLocal, makeQuadInstancedGeometry } from './shared/odyssey-tsl-
 const TAU = Math.PI * 2;
 
 /**
- * Where Gargantua hangs relative to the eye (world units), shared by ch7's camera lock and
+ * Where the great hole hangs relative to the eye (world units), shared by ch7's camera lock and
  * ch6's omen handoff so the two land on the same spot at the 6->7 seam.
  */
-export const GARGANTUA_LOCK = Object.freeze({
+export const GREAT_HOLE_LOCK = Object.freeze({
     lockDepth: 900,
     // Screen-anchor bias: where the rail runs into the hole. Olov (2026-10-22): "does the path go
     // in to the center of the black hole now?" At 150 up / 26 right (the upper-centre third) the
@@ -97,7 +97,7 @@ const _lockRight = new THREE.Vector3();
  * up vector — the ch7 spline climbs near-vertically, where a world-up basis degenerates).
  * @returns {THREE.Vector3} `out`
  */
-export function resolveGargantuaLockPosition(camera, out) {
+export function resolveGreatHoleLockPosition(camera, out) {
     camera.getWorldDirection(_lockFwd).normalize();
     _lockUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
     _lockRight.crossVectors(_lockFwd, _lockUp);
@@ -105,40 +105,45 @@ export function resolveGargantuaLockPosition(camera, out) {
     _lockRight.normalize();
     _lockUp.crossVectors(_lockRight, _lockFwd).normalize();
     return out.copy(camera.position)
-        .addScaledVector(_lockFwd, GARGANTUA_LOCK.lockDepth)
-        .addScaledVector(_lockUp, GARGANTUA_LOCK.upBias)
-        .addScaledVector(_lockRight, GARGANTUA_LOCK.rightBias);
+        .addScaledVector(_lockFwd, GREAT_HOLE_LOCK.lockDepth)
+        .addScaledVector(_lockUp, GREAT_HOLE_LOCK.upBias)
+        .addScaledVector(_lockRight, GREAT_HOLE_LOCK.rightBias);
 }
 
 /**
  * THE FALL (2026-10-02): the lock's position for a hero `depth` ahead of the eye, its screen bias
  * scaled with the depth (so the hole keeps its place on screen as it recedes to keep its near
  * surface clear of the rail) and eased onto the view axis by `centring`. At depth = lockDepth and
- * centring = 0 this is exactly resolveGargantuaLockPosition (the ch6 omen handoff lands on it).
+ * centring = 0 this is exactly resolveGreatHoleLockPosition (the ch6 omen handoff lands on it).
  * @returns {THREE.Vector3} `out`
  */
-export function resolveGargantuaFallPosition(camera, out, depth = GARGANTUA_LOCK.lockDepth, centring = 0) {
+export function resolveGreatHoleFallPosition(camera, out, depth = GREAT_HOLE_LOCK.lockDepth, centring = 0) {
     camera.getWorldDirection(_lockFwd).normalize();
     _lockUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
     _lockRight.crossVectors(_lockFwd, _lockUp);
     if (_lockRight.lengthSq() < 1e-8) _lockRight.set(1, 0, 0);
     _lockRight.normalize();
     _lockUp.crossVectors(_lockRight, _lockFwd).normalize();
-    const bias = (depth / GARGANTUA_LOCK.lockDepth) * (1 - centring);
+    const bias = (depth / GREAT_HOLE_LOCK.lockDepth) * (1 - centring);
     return out.copy(camera.position)
         .addScaledVector(_lockFwd, depth)
-        .addScaledVector(_lockUp, GARGANTUA_LOCK.upBias * bias)
-        .addScaledVector(_lockRight, GARGANTUA_LOCK.rightBias * bias);
+        .addScaledVector(_lockUp, GREAT_HOLE_LOCK.upBias * bias)
+        .addScaledVector(_lockRight, GREAT_HOLE_LOCK.rightBias * bias);
 }
 
 // ── The singularity window — the shadow's surface opens onto the warp tunnel (the fall) ──
 //
-// The colours of every world the journey has crossed, streaming down the tunnel inside the
-// singularity: ember, deep ocean, island green, snow, aurora, nebula violet, accretion amber,
-// the city's neon. Authored in sRGB; the texture is tagged so the sampler returns linear.
+// THE HOLE'S OWN LIGHT, carried inside (2026-11-02). The tunnel used to stream the colours of
+// every world the journey had crossed (ember, ocean, island green, snow, aurora, violet, amber,
+// neon pink). After the traced dive they read as garish blobs of green and pink once the warp's
+// zoom blur smeared the walls: the hole you just fell through is amber gas round a dark shadow,
+// and the inside did not follow from it. Two families now, in bands down the walls: the disk's gas
+// as it heats (ember, amber, gold, near white) and the cool of the lensed starlight round the
+// shadow (plum, violet, indigo). Authored in sRGB; the texture is tagged so the sampler returns
+// linear.
 const CH7_JOURNEY_PALETTE = Object.freeze([
-    [255, 112, 40], [24, 132, 220], [92, 196, 84], [214, 228, 255],
-    [72, 255, 156], [150, 84, 255], [255, 168, 64], [255, 70, 186],
+    [192, 74, 24], [240, 120, 36], [255, 186, 104], [255, 232, 200],
+    [236, 128, 48], [104, 46, 108], [86, 64, 196], [40, 34, 118],
 ]);
 let _journeyPalette = null;
 function getJourneyPaletteTexture() {
@@ -193,7 +198,7 @@ export const CH7_CROSSING = Object.freeze({
 export function createSingularityWindowTSL(uTime = uniform(0), options = {}) {
     const uPortal = options.uPortal ?? uniform(0);
     const uWarp = options.uWarp ?? uniform(0);
-    const uEyeZ = options.uEyeZ ?? uniform(GARGANTUA_LOCK.lockDepth);
+    const uEyeZ = options.uEyeZ ?? uniform(GREAT_HOLE_LOCK.lockDepth);
     // The tunnel's MOUTH at the 7->8 exit: angular radius (rad) of the opening round the vanishing
     // point, through which the city and its sun are seen (alpha-tested away; 0 = no opening).
     const uOpen = options.uOpen ?? uniform(0);
@@ -364,7 +369,8 @@ export function createSingularityWindowTSL(uTime = uniform(0), options = {}) {
     // At speed the walls darken a touch so the added streak light does not lift the frame's luma.
     const wallGain = oneMinus(speedLook.mul(0.3));
     const streakColor = mix(mix(tint, vec3(1.0, 0.94, 0.84), head.mul(0.45)), starbow, bowMix);
-    const tunnel = tint.mul(filaments.mul(0.15).add(ridges.mul(0.07)).add(0.009)).mul(wallGain)
+    // (The walls a shade lower than they were, 0.15: deep colours, so the streaks carry the light.)
+    const tunnel = tint.mul(filaments.mul(0.12).add(ridges.mul(0.06)).add(0.009)).mul(wallGain)
         .mul(far.mul(0.8).add(0.2)).mul(axisFade)
         .add(streakColor.mul(streaks)
             .mul(warp.mul(1.8).add(0.35)).mul(axisFade))
@@ -456,7 +462,7 @@ export function createVoidDomeTSL(uTime = uniform(0), uEnergy = uniform(0.4), op
 
     const dir = normalize(positionLocal);
     const h = dir.y.mul(0.5).add(0.5);
-    // Never RGB-zero (a Ghibli frame is never dead black), but a void, not a violet room.
+    // Never RGB-zero (a painted frame is never dead black), but a void, not a violet room.
     const base = mix(vec3(0.004, 0.003, 0.010), vec3(0.010, 0.006, 0.022), h);
 
     const q = dir.mul(2.1).add(vec3(0.0, 0.0, uTime.mul(0.004)));
@@ -491,7 +497,7 @@ export function createVoidDomeTSL(uTime = uniform(0), uEnergy = uniform(0.4), op
 // ── Accretion disk — the thin white-hot band (additive, bloom-eligible) ─────────────
 
 /**
- * Gargantua's disk on a RingGeometry (in its local XY plane).
+ * The great hole's disk on a RingGeometry (in its local XY plane).
  *
  * MOTION IS BOUNDED. The old swirl added `uTime * speed(r)` to the angle: the inner orbit
  * outran the outer by ~1.3 rad/s, so within minutes neighbouring radii were hundreds of
@@ -603,7 +609,7 @@ function rimFrame(shadowRadius) {
 
 // ── Photon ring — the razor of light at the shadow's edge (additive, bloom) ─────────
 
-export function createGargantuaPhotonRingTSL(uTime = uniform(0), options = {}) {
+export function createGreatHolePhotonRingTSL(uTime = uniform(0), options = {}) {
     const shadowRadius = options.shadowRadius ?? 132;
     const inner = options.innerRadius ?? shadowRadius;
     const outer = options.outerRadius ?? shadowRadius * 1.075;
@@ -648,7 +654,7 @@ export function createGargantuaPhotonRingTSL(uTime = uniform(0), options = {}) {
 
     const geometry = new THREE.RingGeometry(inner, outer, 256, 2);
     const mesh = new THREE.Mesh(geometry, material);
-    mesh.name = 'gargantua-photon-ring-tsl';
+    mesh.name = 'great-hole-photon-ring-tsl';
     return {
         mesh, material, geometry, uniforms: { uOpacity },
     };
@@ -672,7 +678,7 @@ export function createLensedFoldMaterialTSL(uTime = uniform(0), options = {}) {
         rr, side, above, angle,
     } = rimFrame(shadowRadius);
     // THE IMAGE OF THE FAR DISK (overhaul 2026-10-20). The profile used to run 1.0-1.42 shadow
-    // radii, white-hot and even all round: a thick white donut hugging the shadow. Gargantua's
+    // radii, white-hot and even all round: a thick white donut hugging the shadow. The great hole's
     // read is the far side of the disk bowed OVER the shadow as a broad band — the whole disk,
     // inner edge to outer, compressed into ~1.2 shadow radii above it — and a thin one under it,
     // both carrying the disk's own temperature ladder and concentric lanes, so the lensed image
@@ -849,7 +855,7 @@ export function createCorridorDustTSL(uTime = uniform(0), requestedCount = 460, 
 // ── Infall embers — matter orbiting IN the disk plane (instanced, capped) ────────────
 
 /**
- * A dense ember field the .js parents onto Gargantua's disk pivot (orbit plane = local XZ,
+ * A dense ember field the .js parents onto the great hole's disk pivot (orbit plane = local XZ,
  * laid onto the disk by a +90° X rotation, scaled onto the disk's radii). Motion is GPU-side
  * (uTime + per-instance phase): a tangential orbit and a bounded radial breath.
  * @param {object} uTime shared time uniform
@@ -1134,7 +1140,7 @@ export function createLensingStarfieldTSL(uTime = uniform(0), options = {}) {
 // TSL graph in isolation and fail on validation errors; the masterpiece pass removed the old
 // assembler with the old hero, which silently turned the ch7 entry into an empty scene
 // (pre-merge review). This one assembles TODAY's parts at the shipped proportions (the
-// CH7_GARGANTUA multiples in black-hole-transcendence.js), compact enough for the pilot's
+// CH7_GREAT_HOLE multiples in black-hole-transcendence.js), compact enough for the pilot's
 // ~120 u camera, so the gate exercises every ch7 pipeline again.
 export function createBlackHoleTranscendencePilotTSL() {
     const uTime = uniform(0);
@@ -1149,7 +1155,7 @@ export function createBlackHoleTranscendencePilotTSL() {
         new THREE.MeshBasicNodeMaterial({ color: 0x000000 }),
     );
     face.add(shadow);
-    const photon = createGargantuaPhotonRingTSL(uTime, { innerRadius: S, outerRadius: S * 1.075, shadowRadius: S });
+    const photon = createGreatHolePhotonRingTSL(uTime, { innerRadius: S, outerRadius: S * 1.075, shadowRadius: S });
     face.add(photon.mesh);
     const foldMaterial = createLensedFoldMaterialTSL(uTime, { shadowRadius: S });
     const sweep = Math.PI * 0.8;

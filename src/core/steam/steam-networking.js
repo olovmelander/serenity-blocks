@@ -9,6 +9,7 @@
 
 import { SteamConfig } from './config.js';
 import { readFlag } from '../flags.js';
+import { LOBBY_TYPE_KEY, createdLobbyType } from '../multiplayer/lobby-type.js';
 import { getBinaryEncoder, getBinaryDecoder } from '../network/binary-encoding.js';
 import { NetworkImpairmentHarness, resolveImpairmentBootConfig } from '../network/network-impairment.js';
 import { PeerLiveness } from '../network/peer-liveness.js';
@@ -108,8 +109,14 @@ export class SteamNetworking {
         this.p2pPollingSession = null;
         this.steamId = null;
         this.playerName = null;
-        this.isHost = false;
-        this.hostSteamId = null;
+        /** @type {boolean} */
+        this._isHost = false;
+        /** @type {string|null} */
+        this._hostSteamId = null;
+        /** The host looks gone to this player mid-match (network/host-migration.js). */
+        this._hostSuspected = false;
+        /** @type {string|null} the role last told to the main process */
+        this._p2pPolicySignature = null;
         this.currentLobbyId = null;
         this.connectedPeers = new Map(); // Map<steamId, { name, isAlive, ... }>
         this.messageHandlers = new Map();
@@ -155,6 +162,8 @@ export class SteamNetworking {
         this.peerIntake = new PeerIntake();
         /** @type {Set<(steamId: string, reason: string) => void>} */
         this.peerGoneHandlers = new Set();
+        /** @type {Array<() => void>} */
+        this._steamPeerEventUnsubscribers = [];
 
         // Mock mode for local testing - use mock if Steam API is not available via preload
         this.mockMode = SteamConfig.mockMode || !hasSteamworks;
@@ -250,13 +259,69 @@ export class SteamNetworking {
     }
 
     /**
+     * Whether this player hosts the match, and who its host is. The match is a star through
+     * the host, so the two decide who this computer opens a P2P session with: a host with
+     * every member of its lobby, everyone else with the host alone. Each change is told to
+     * the main process, which holds the sessions (electron/p2p-session-gate.js).
+     */
+    get isHost() {
+        return this._isHost;
+    }
+
+    set isHost(value) {
+        this._isHost = value;
+        this._syncP2PPeerPolicy();
+    }
+
+    get hostSteamId() {
+        return this._hostSteamId;
+    }
+
+    set hostSteamId(value) {
+        // A (new) host is followed: it is no longer the one that looked gone.
+        if (value !== this._hostSteamId) this._hostSuspected = false;
+        this._hostSteamId = value;
+        this._syncP2PPeerPolicy();
+    }
+
+    /**
+     * Whether the host looks gone to this player mid-match (network/host-migration.js). Only
+     * then may another member of the lobby, the player taking over as host, reach this one.
+     * @param {boolean} suspected
+     */
+    setHostSuspected(suspected) {
+        const next = suspected === true;
+        if (next === this._hostSuspected) return;
+        this._hostSuspected = next;
+        this._syncP2PPeerPolicy();
+    }
+
+    /** Tell the main process this player's role when it changed (real Steam only). */
+    _syncP2PPeerPolicy() {
+        if (!ipcRenderer || this.mockMode !== false) return;
+        const policy = {
+            isHost: this._isHost === true,
+            hostSteamId: this._hostSteamId ? String(this._hostSteamId) : null,
+            hostSuspected: this._hostSuspected === true,
+        };
+        const signature = `${policy.isHost}|${policy.hostSteamId}|${policy.hostSuspected}`;
+        if (signature === this._p2pPolicySignature) return;
+        this._p2pPolicySignature = signature;
+        try {
+            Promise.resolve(ipcRenderer.invoke('steam:setP2PPeerPolicy', policy)).catch(() => {});
+        } catch {
+            // Best effort: the main process keeps the role it has.
+        }
+    }
+
+    /**
    * Create a Steam lobby (become host)
    */
     async createLobby(options = {}) {
         this._resetLobbySession();
         const {
             maxPlayers = 8,
-            lobbyType = 'public', // 'public' or 'friends'
+            lobbyType: chosenLobbyType, // 'public' | 'friends' | 'private' (multiplayer/lobby-type.js)
             gameName = 'FFA Match',
             endCondition = 'frags',
             endConditionValue = 10,
@@ -267,6 +332,8 @@ export class SteamNetworking {
         if (!this.lockProtocolSession(requiredProtocolVersion)) {
             throw new Error(`Unsupported required protocol version: ${requiredProtocolVersion}`);
         }
+        // A match is for friends unless its creator chose otherwise.
+        const lobbyType = createdLobbyType(chosenLobbyType);
 
         if (this.mockMode) {
             // Mock lobby for local testing
@@ -308,6 +375,7 @@ export class SteamNetworking {
 
         // Real Steam mode via steamworks.js preload API
         try {
+            await this._requireRelayTransport();
             const lobbyId = await ipcRenderer.invoke('steam:createLobby', { maxPlayers, lobbyType });
             console.log(`✅ Lobby created: ${lobbyId}`);
 
@@ -320,6 +388,13 @@ export class SteamNetworking {
             // Set lobby metadata
             await ipcRenderer.invoke('steam:setLobbyData', lobbyId, 'game_mode', 'ffa');
             await ipcRenderer.invoke('steam:setLobbyData', lobbyId, 'game_name', gameName);
+            // Who can join, for the players who do: their chat and "Join game" follow it.
+            await ipcRenderer.invoke(
+                'steam:setLobbyData',
+                lobbyId,
+                LOBBY_TYPE_KEY,
+                lobbyType,
+            );
             await ipcRenderer.invoke('steam:setLobbyData', lobbyId, 'end_condition', endCondition);
             await ipcRenderer.invoke('steam:setLobbyData', lobbyId, 'end_condition_value', endConditionValue.toString());
             await ipcRenderer.invoke(
@@ -333,6 +408,24 @@ export class SteamNetworking {
         } catch (err) {
             console.error('❌ Failed to create lobby:', err);
             throw err;
+        }
+    }
+
+    /**
+     * Online play runs through Steam's relays only, so no player sees another's IP address
+     * (electron/steam-relay-transport.js). When they could not be started on this computer,
+     * creating or joining a lobby stops here with a reason a player can read. A main process
+     * that does not know the channel answers null, which passes.
+     */
+    async _requireRelayTransport() {
+        let transport = null;
+        try {
+            transport = await ipcRenderer.invoke('steam:getNetworkTransport');
+        } catch {
+            transport = null;
+        }
+        if (transport?.mode === 'unavailable') {
+            throw new Error(transport.message || 'Online play is not available right now.');
         }
     }
 
@@ -368,6 +461,7 @@ export class SteamNetworking {
 
         // Real Steam mode via steamworks.js preload API
         try {
+            await this._requireRelayTransport();
             await ipcRenderer.invoke('steam:joinLobby', lobbyId);
             console.log(`✅ Joined lobby: ${lobbyId}`);
 
@@ -393,6 +487,7 @@ export class SteamNetworking {
             const lobby = lobbies.find((l) => l.id === lobbyId);
             if (lobby) {
                 if (key === 'game_name') return lobby.gameName;
+                if (key === LOBBY_TYPE_KEY) return lobby.lobbyType;
                 if (key === 'end_condition') return lobby.endCondition;
                 if (key === 'end_condition_value') return lobby.endConditionValue;
             }
@@ -1283,10 +1378,14 @@ export class SteamNetworking {
 
         // Close all P2P connections via steamworks.js preload API
         this.connectedPeers.forEach((peerInfo, steamId) => {
-            ipcRenderer.invoke('steam:closeP2PSession', steamId);
+            ipcRenderer.invoke('steam:closeP2PSession', steamId).catch((err) => {
+                console.warn('⚠️ Failed to close P2P session:', err);
+            });
         });
 
-        ipcRenderer.invoke('steam:leaveLobby');
+        ipcRenderer.invoke('steam:leaveLobby').catch((err) => {
+            console.warn('⚠️ Failed to leave lobby:', err);
+        });
         this._resetLobbySession();
         this.isHost = false;
 
@@ -1335,6 +1434,8 @@ export class SteamNetworking {
    * Cleanup on shutdown
    */
     shutdown() {
+        this._steamPeerEventsBound = false;
+        this._steamPeerEventUnsubscribers.splice(0).forEach((unsubscribe) => unsubscribe());
         this._clearNetworkImpairmentTimers();
         this.stopP2PPolling();
         this.incomingSnapshotBaselines.clear();
@@ -1398,7 +1499,9 @@ export class SteamNetworking {
             return;
         }
         try {
-            ipcRenderer.invoke('steam:setLobbyData', this.currentLobbyId, 'status', String(status));
+            ipcRenderer.invoke('steam:setLobbyData', this.currentLobbyId, 'status', String(status)).catch((err) => {
+                console.warn('⚠️ Failed to set lobby status:', err);
+            });
         } catch (err) {
             console.warn('⚠️ Failed to set lobby status:', err);
         }
@@ -1697,6 +1800,7 @@ export class SteamNetworking {
     }
 
     _resetLobbySession() {
+        this._hostSuspected = false;
         this._resetProtocolSession();
         this.connectedPeers.clear();
         this.peerLiveness.clear();
@@ -1706,6 +1810,8 @@ export class SteamNetworking {
         this.hostSteamId = null;
         this.currentLobbyId = null;
         this.resetSnapshotBaselines();
+        // The main process forgets the role with the lobby: tell it afresh in the next one.
+        this._p2pPolicySignature = null;
     }
 
     _hasOutboundProtocolSession(targetSteamId, messageType) {
@@ -2007,6 +2113,12 @@ export class SteamNetworking {
      * peer decodes round-2 state against round-1 data → corrupted/frozen peer board.
      */
     resetSnapshotBaselines() {
+        // A delayed delta still belongs to the old baseline/round. Retire its send
+        // before a new keyframe or lobby can reuse this transport.
+        this.outgoingSnapshotState.forEach((state) => {
+            if (state?.timer != null) clearTimeout(state.timer);
+        });
+        this.outgoingSnapshotState.clear();
         this.lastKeyframeSnapshot = null;
         this.lastBroadcastSnapshot = null;
         this.lastFullSnapshotAt = 0;
@@ -2364,19 +2476,21 @@ export class SteamNetworking {
      * Steam's lobby-member and P2P-failure callbacks, forwarded by the Electron main
      * process (electron/steam-integration.js). A quit or a lobby leave reaches the
      * others at once instead of after the silence timeout.
-     * @param {{on?: (channel: string, callback: (event: any) => void) => unknown}|null} [api]
+     * @param {{on?: (channel: string, callback: (event: any) => void) => (() => void) | void} | null} [api]
      */
     _listenForSteamPeerEvents(api = electronApi) {
         if (this._steamPeerEventsBound || typeof api?.on !== 'function') return;
         this._steamPeerEventsBound = true;
-        api.on('steam:lobbyMember', (event) => {
+        const unsubscribeLobby = api.on('steam:lobbyMember', (event) => {
             if (!event || !this.currentLobbyId || String(event.lobbyId) !== String(this.currentLobbyId)) return;
             if (!LOBBY_DEPARTURES.has(event.change)) return;
             this._reportPeerGone(String(event.steamId), `lobby_${event.change}`);
         });
-        api.on('steam:p2pSessionFailed', (event) => {
+        if (typeof unsubscribeLobby === 'function') this._steamPeerEventUnsubscribers.push(unsubscribeLobby);
+        const unsubscribeP2P = api.on('steam:p2pSessionFailed', (event) => {
             if (event?.steamId && this.currentLobbyId) this._reportPeerGone(String(event.steamId), 'p2p_failed');
         });
+        if (typeof unsubscribeP2P === 'function') this._steamPeerEventUnsubscribers.push(unsubscribeP2P);
     }
 
     /**

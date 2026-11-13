@@ -10,11 +10,29 @@ import {
     resolveCosmicEntryContinuity,
     resolveSummitEarthStaging,
     updateCosmicExpanseEnvironment,
+    CH6_AMBIENT_ALL,
 } from './cosmic-expanse.js';
 
 describe('Cosmic Expanse chapter environment (creative plan ch6)', () => {
+    it('keeps the gas giant solid through the second half of the chapter, by the weight before', () => {
+        // SOLID ON THE WAY INTO THE HOLE (2026-11-02): the 6->7 crossfade left it half see-through
+        // beside the growing hole; the hole covers it and it leaves the frame before ch6 hides.
+        const cp = deriveOdysseyChapterPositions();
+        const group = createCosmicExpanseEnvironment({ particleCount: 200, ambient: CH6_AMBIENT_ALL });
+        const camera = new THREE.PerspectiveCamera(65, 16 / 9, 0.1, 20000);
+        camera.position.set(0, 1200, 0);
+        camera.updateMatrixWorld(true);
+        const planet = () => group.userData.heroPlanet.userData.planet.material.opacity;
+        group.userData.chapterOpacity = 0.4;
+        updateCosmicExpanseEnvironment(group, 0.016, 1.0, camera, cp[6] - 0.001);
+        expect(planet()).toBeGreaterThan(0.99);
+        // Early in the chapter (the rise), the crossfade's weight as before.
+        updateCosmicExpanseEnvironment(group, 0.016, 1.0, camera, cp[5] + ((cp[6] - cp[5]) * 0.2));
+        expect(planet()).toBeLessThan(0.41);
+    });
+
     it('mounts the asteroid garland, star tiers, and streak motes', () => {
-        const group = createCosmicExpanseEnvironment({ particleCount: 200 });
+        const group = createCosmicExpanseEnvironment({ particleCount: 200, ambient: CH6_AMBIENT_ALL });
 
         expect(group.userData.asteroids?.name).toBe('asteroid-garland');
         expect(group.userData.asteroids.count).toBe(12);
@@ -36,7 +54,7 @@ describe('Cosmic Expanse chapter environment (creative plan ch6)', () => {
     });
 
     it('suppresses dense opener clutter until the aurora handoff completes', () => {
-        const group = createCosmicExpanseEnvironment({ particleCount: 200 });
+        const group = createCosmicExpanseEnvironment({ particleCount: 200, ambient: CH6_AMBIENT_ALL });
         group.userData.chapterOpacity = 1;
 
         updateCosmicExpanseEnvironment(group, 0.016, 1.0, null, 0.05);
@@ -50,7 +68,7 @@ describe('Cosmic Expanse chapter environment (creative plan ch6)', () => {
     });
 
     it('keeps the black hole at one place ahead down the corridor, at one size', () => {
-        const group = createCosmicExpanseEnvironment({ particleCount: 200 });
+        const group = createCosmicExpanseEnvironment({ particleCount: 200, ambient: CH6_AMBIENT_ALL });
         const { blackHole } = group.userData;
         const { forward, origin } = group.userData.corridorFrame;
         const ahead = (v) => v.clone().sub(origin).dot(forward);
@@ -80,7 +98,7 @@ describe('Cosmic Expanse chapter environment (creative plan ch6)', () => {
         // corridor ran -Z, leaving the heroes 31-68 deg off a ~49 deg half-FOV forward ray
         // (the gas giant reached ndcX -1.00 by p=0.68). Assert each hero sits within the
         // frustum's angular reach of the corridor axis at BOTH march endpoints.
-        const group = createCosmicExpanseEnvironment({ particleCount: 200 });
+        const group = createCosmicExpanseEnvironment({ particleCount: 200, ambient: CH6_AMBIENT_ALL });
         const { forward, origin } = group.userData.corridorFrame;
         const { blackHole, heroPlanet, galaxy } = group.userData;
 
@@ -182,7 +200,7 @@ describe('Cosmic Expanse chapter environment (creative plan ch6)', () => {
         });
 
         it('shows only the giant, the twilight stars and the aurora carry as the giant rises', () => {
-            const group = createCosmicExpanseEnvironment({ particleCount: 200 });
+            const group = createCosmicExpanseEnvironment({ particleCount: 200, ambient: CH6_AMBIENT_ALL });
             group.userData.chapterOpacity = 1;
             // Camera is null here, so `approach` falls back to the progress value — which
             // is exactly the pre-boundary case: chapter-local reveals are all still 0.
@@ -210,7 +228,7 @@ describe('Cosmic Expanse chapter environment (creative plan ch6)', () => {
     });
 
     it('tumbles the asteroids without losing their stations', () => {
-        const group = createCosmicExpanseEnvironment({ particleCount: 200 });
+        const group = createCosmicExpanseEnvironment({ particleCount: 200, ambient: CH6_AMBIENT_ALL });
         const { asteroids } = group.userData;
         expect(asteroids.userData.seats.length).toBe(36);
         expect(asteroids.userData.spins.length).toBe(36);
@@ -308,20 +326,20 @@ describe('additive DoubleSide materials do not double-bill (Act II->Space §8.6)
 });
 
 // ── THE 6->7 HANDOFF (seamless pass) ──────────────────────────────────────────────────
-// The omen used to glide onto Gargantua's lock by camera HEIGHT, which the eye only reaches
+// The omen used to glide onto the great hole's lock by camera HEIGHT, which the eye only reaches
 // after the boundary — at the crossfade's first frame the two black holes sat apart, and both
 // shadows were forced transparent, so stars showed through the hole.
-describe('omen -> Gargantua handoff runs on progress and keeps one opaque shadow', () => {
+describe('omen -> the great hole handoff runs on progress and keeps one opaque shadow', () => {
     it('completes exactly where chapter 7 first appears, and hides the omen shadow there', async () => {
         const { resolveOmenHandoffWindow } = await import('./cosmic-expanse.js');
-        const { resolveGargantuaLockPosition } = await import('./black-hole-transcendence.tsl.js');
+        const { resolveGreatHoleLockPosition } = await import('./black-hole-transcendence.tsl.js');
         const positions = deriveOdysseyChapterPositions();
         const handoff = resolveOmenHandoffWindow(positions);
         // ch7 is first drawn at the 6->7 seam start (boundary minus ch6's seam half-width).
         expect(handoff.end).toBeCloseTo(0.8487, 3);
         expect(handoff.start).toBeLessThan(handoff.end);
 
-        const group = createCosmicExpanseEnvironment({ particleCount: 200 });
+        const group = createCosmicExpanseEnvironment({ particleCount: 200, ambient: CH6_AMBIENT_ALL });
         group.userData.chapterOpacity = 1;
         const camera = new THREE.PerspectiveCamera(66, 16 / 9, 0.1, 9000);
         camera.position.set(240, 1280, -1170);
@@ -337,14 +355,14 @@ describe('omen -> Gargantua handoff runs on progress and keeps one opaque shadow
 
         updateCosmicExpanseEnvironment(group, 0.016, 1, camera, handoff.end + 1e-4);
         expect(shadow.visible).toBe(false);
-        // ...and the omen sits on the lock, at Gargantua's size: the two coincide.
-        const lock = resolveGargantuaLockPosition(camera, new THREE.Vector3()).sub(group.position);
+        // ...and the omen sits on the lock, at the great hole's size: the two coincide.
+        const lock = resolveGreatHoleLockPosition(camera, new THREE.Vector3()).sub(group.position);
         expect(blackHole.position.distanceTo(lock)).toBeLessThan(1e-3);
         expect(blackHole.scale.x * 24).toBeCloseTo(132, 3);
     });
 
     it('never flips the exempt shadow transparent through the destination staging', () => {
-        const group = createCosmicExpanseEnvironment({ particleCount: 200 });
+        const group = createCosmicExpanseEnvironment({ particleCount: 200, ambient: CH6_AMBIENT_ALL });
         group.userData.chapterOpacity = 0.4;
         updateCosmicExpanseEnvironment(group, 0.016, 2.0, null, 0.55);
         const { shadow } = group.userData.blackHole.userData;

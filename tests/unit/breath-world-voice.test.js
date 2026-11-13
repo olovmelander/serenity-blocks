@@ -105,7 +105,7 @@ describe('The voice of a practice on your own', () => {
     });
 
     it('answers the fire breath\'s two-second out-breath, and has no words for a part too short for them', async () => {
-        guide.currentTechnique = 'wim-hof';
+        guide.currentTechnique = 'volcanic-fire';
         guide.pattern = [3, 0, 2, 0];
         guide.isActive = true;
         start();
@@ -113,18 +113,18 @@ describe('The voice of a practice on your own', () => {
         introDone();
         breath();
         // Three seconds in: "Feed the fire". Two seconds out: its answer, "Release".
-        expect(voice.playCue.mock.calls).toEqual([['worlds/wim-hof_in'], ['worlds/wim-hof_out']]);
+        expect(voice.playCue.mock.calls).toEqual([['worlds/volcanic-fire_in'], ['worlds/volcanic-fire_out']]);
         // One second out has room for nothing.
         voice.playCue.mockClear();
         guide.pattern = [2, 0, 1, 0];
         breath();
-        expect(voice.playCue.mock.calls).toEqual([[expect.stringMatching(/^worlds\/wim-hof_in/)]]);
+        expect(voice.playCue.mock.calls).toEqual([[expect.stringMatching(/^worlds\/volcanic-fire_in/)]]);
         // And a take longer than the breath is never said.
         voice.playCue.mockClear();
         voice.fits = vi.fn(() => false);
         breath();
         expect(voice.playCue).not.toHaveBeenCalled();
-        expect(voice.fits).toHaveBeenCalledWith(expect.stringMatching(/^worlds\/wim-hof_in/), 2);
+        expect(voice.fits).toHaveBeenCalledWith(expect.stringMatching(/^worlds\/volcanic-fire_in/), 2);
     });
 
     it('names a world\'s hold and its rest in the world\'s own words, and varies them', async () => {
@@ -199,7 +199,7 @@ describe('The voice of a practice on your own', () => {
         expect(voice.playVoiceWithCallback).toHaveBeenCalledOnce();
     });
 
-    it('leaves a Hale session to its own voice, even one that takes over a practice', async () => {
+    it('leaves a Sukha session to its own voice, even one that takes over a practice', async () => {
         guide.isActive = true;
         guide.isExternallyControlled = true;
         start();
@@ -285,18 +285,42 @@ describe('The breath tone of a practice on your own', () => {
     });
 
     it('sounds on every breath of the fire breath too, with its words', async () => {
-        guide.currentTechnique = 'wim-hof';
+        guide.currentTechnique = 'volcanic-fire';
         guide.pattern = [3, 0, 2, 0];
         guide.isActive = true;
         start();
         await settle();
         introDone();
         breath();
-        expect(voice.playCue.mock.calls).toEqual([['worlds/wim-hof_in'], ['worlds/wim-hof_out']]);
+        expect(voice.playCue.mock.calls).toEqual([['worlds/volcanic-fire_in'], ['worlds/volcanic-fire_out']]);
         expect(chimes.tone.mock.calls).toEqual([['in', 3], ['out', 2]]);
     });
 
-    it('is on all the time: silent only in a Hale session (it has its own) and once the practice stops', async () => {
+    it('leaves the rest after the fire breath quiet: no words to feed the fire, no tones to pace it', async () => {
+        guide.currentTechnique = 'volcanic-fire';
+        guide.pattern = [3, 0, 2, 0];
+        guide.isActive = true;
+        start();
+        await settle();
+        introDone();
+        breath();
+        voice.playCue.mockClear();
+        chimes.tone.mockClear();
+        // Its thirty breaths done, the guide rests in slow natural breathing.
+        guide.isResting = true;
+        guide.pattern = [4, 1, 6, 1];
+        for (let index = 0; index < CUE_EVERY * 2; index += 1) breath();
+        expect(voice.playCue).not.toHaveBeenCalled();
+        expect(chimes.tone).not.toHaveBeenCalled();
+        expect(voice.stopAll).toHaveBeenCalled();
+        // Begun again while it still rests: no introduction to thirty quick breaths either.
+        voice.playVoiceWithCallback.mockClear();
+        announce('breathingGuideChange');
+        await settle();
+        expect(voice.playVoiceWithCallback).not.toHaveBeenCalled();
+    });
+
+    it('is on all the time: silent only in a Sukha session (it has its own) and once the practice stops', async () => {
         switchOn = false;
         const worldVoice = start();
         guide.isActive = true;

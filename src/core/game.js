@@ -473,6 +473,7 @@ export function restoreBoardState(gameState, snapshot = {}, policy = {}) {
         }
         gameState.boardCache = null;
         gameState.boardCacheDirty = true;
+        invalidateGhostCache(gameState);
     }
 
     if (policy.adoptSpeed) {
@@ -618,7 +619,7 @@ export class GameState {
         this.score = 0;
         this.lines = 0;
         this.level = 1;
-        this.linesUntilNextLevel = 15; // Quadra: 15 lines per level
+        this.linesUntilNextLevel = 15; // 15 lines per level
 
         // Detailed Stats
         this.pieceCounts = {
@@ -727,10 +728,10 @@ export class GameState {
             };
         }
 
-        // Quadra-style garbage: Track last placed piece columns for deterministic holes
+        // Garbage holes: track the last placed piece's columns for deterministic holes
         this.lastPlacedPieceX = [];
 
-        // Quadra-style combo tracking state for deterministic garbage payloads
+        // Combo tracking state for deterministic garbage payloads
         this.comboState = createComboState();
 
         // Store ongoing blind timers for attacks that affect visibility
@@ -763,7 +764,7 @@ export class GameState {
         this.score = 0;
         this.lines = 0;
         this.level = 1;
-        this.linesUntilNextLevel = 15; // Quadra: 15 lines per level
+        this.linesUntilNextLevel = 15; // 15 lines per level
         this.dropInterval = LEVEL_SPEEDS[0];
         this.dropCounter = 0;
         this.lastTime = 0;
@@ -879,7 +880,7 @@ export function spawnPiece(gameState, drawNextPiecesCallback, gameOverCallback) 
     invalidateGhostCache(gameState);
     resetLockState(gameState);
 
-    // Track when piece spawned for Quadra time-based lock bonus.
+    // Track when the piece spawned for the time-based lock bonus.
     gameState.pieceSpawnTime = getGameplayTimeMs(gameState);
 
     // Reset drop counter for new piece (CRITICAL for gravity!)
@@ -1003,8 +1004,8 @@ export function rotate(gameState, dir = 'right', playSoundCallback, addTrailCall
 
     const rotatedShape = rotateShapeMatrix(originalShape, dir);
     if (dir === 'flip') {
-        // 180-degree rotation has no SRS kick table in guideline play; allow the
-        // old horizontal probes so existing "flip" bindings remain useful.
+        // A half turn has no offset list of its own: when it does not fit in place, the piece
+        // tries one and two cells to either side, so the "flip" binding works next to a wall.
         const originalRotation = piece.rotation;
         piece.shape = rotatedShape;
         piece.rotation = toRotation;
@@ -1041,8 +1042,8 @@ export function rotate(gameState, dir = 'right', playSoundCallback, addTrailCall
         }
     }
 
-    // Keep the old edge feel after SRS: if a vertical piece is flush with a side,
-    // try the simple horizontal kicks that players expect from earlier builds.
+    // Last, the plain sideways nudges: an upright piece flush against a wall still turns by
+    // stepping one or two cells away from it, when none of the turn's own offsets fitted.
     if (tryBoardOffsetKicks(LEGACY_WALL_KICKS)) {
         return true;
     }
@@ -1085,7 +1086,7 @@ export function softDrop(gameState, playDropCallback, physicsCallbacks, options 
     )) {
         gameState.currentPiece.y++;
         gameState.lastMoveWasRotation = false;
-        // Quadra: No points for soft drop - only line clears and time-based lock bonus
+        // No points for soft drop - only line clears and the time-based lock bonus
         if (!preserveDropCounter) {
             gameState.dropCounter = 0;
         }
@@ -1215,7 +1216,7 @@ export function hardDrop(gameState, playDropCallback, physicsCallbacks, timing =
         });
     }
 
-    // Quadra: No points for hard drop distance - only line clears and time-based lock bonus
+    // No points for hard drop distance - only line clears and the time-based lock bonus
     resetLockState(gameState);
     lockPiece(gameState, playDropCallback, physicsCallbacks, timing);
     return true;
@@ -1254,7 +1255,7 @@ export function lockPiece(gameState, playDropCallback, physicsCallbacks, timing 
     // Store piece reference before nulling for ripple effect
     const lockedPiece = gameState.currentPiece;
 
-    // Quadra-style time-based lock bonus: max(0, 100-frames)/2
+    // Time-based lock bonus: max(0, 100 - frames) / 2
     // Faster piece placements earn more points (up to 50 for instant lock)
     // One frame ≈ 16.67ms at 60fps
     if (Number.isFinite(gameState.pieceSpawnTime)) {
@@ -1319,9 +1320,9 @@ export function lockPiece(gameState, playDropCallback, physicsCallbacks, timing 
     comboState.sourceColor = themedColor;
     comboState.sourcePiece = lockedPieceSnapshot.shapeKey;
     comboState.sequence = gameState.garbageAttackSequence++;
-    // T-spin 3-corner detection: must be a T-piece, last action must have been a rotation,
+    // Twist 3-corner detection: must be a T-piece, last action must have been a rotation,
     // and at least 3 of the 4 diagonal corners of the 3×3 bounding box must be filled.
-    comboState.tSpin = false;
+    comboState.twist = false;
     if (lockedPieceSnapshot.shapeKey === 'T' && gameState.lastMoveWasRotation) {
         const tx = lockedPieceSnapshot.x;
         const ty = lockedPieceSnapshot.y;
@@ -1336,7 +1337,7 @@ export function lockPiece(gameState, playDropCallback, physicsCallbacks, timing 
             }
         }
         if (filledCorners >= 3) {
-            comboState.tSpin = true;
+            comboState.twist = true;
         }
     }
     gameState.comboState = comboState;

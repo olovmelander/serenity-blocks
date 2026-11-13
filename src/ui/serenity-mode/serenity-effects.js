@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * Theme effects in Serenity Mode: every reaction a theme has to play — a piece locking, a
- * hard drop, line clears, combos, cascades, a T-spin, back-to-back, a perfect clear, a level
+ * hard drop, line clears, combos, cascades, a twist, back-to-back, a perfect clear, a level
  * up — on demand, so you can watch what each world does without playing a game. Two more play
  * the BUILD-UP of fast play (Rush: twenty quick hard drops; Fever: a twelve-clear chain to a
  * perfect clear), where a theme's answers must accumulate rather than pop and restart
@@ -29,7 +29,7 @@ import { rotateShape } from '../../core/pieces.js';
 import { calculateLineClearScore } from '../../core/scoring.js';
 import {
     emitB2B, emitCombo, emitHardDrop, emitLevelUp, emitLineClear, emitPerfectClear, emitPieceLock,
-    emitTSpin,
+    emitTwist,
 } from '../../events/gameplay-events.js';
 
 /** The board's bottom row (the matrix counts the hidden rows above the visible twenty). */
@@ -223,14 +223,14 @@ function rush(s, ctx) {
 
 /**
  * Fever: twelve clearing locks in a row, hard-dropped, each one bigger than the play before —
- * singles into doubles into triples, a T-spin, a four-wave cascade — ending in a quad that
+ * singles into doubles into triples, a twist, a four-wave cascade — ending in a quad that
  * empties the board. A theme counts the combo from one to twelve.
  */
 const FEVER_PIECES = [null, { key: 'I', turns: 0 }, { key: 'O', turns: 0 }, { key: 'L', turns: 1 }];
 
 function fever(s, ctx) {
     freshChain(s, ctx);
-    const plan = [1, 1, 2, 1, 2, 2, 3, 'tspin', 2, 'cascade', 3, 'quad'];
+    const plan = [1, 1, 2, 1, 2, 2, 3, 'twist', 2, 'cascade', 3, 'quad'];
     plan.forEach((step, n) => {
         if (n > 0) s.wait(FEVER_MS);
         if (step === 'quad') {
@@ -241,10 +241,10 @@ function fever(s, ctx) {
             const perfectClearBonus = calculateLineClearScore(4, level, 1, true)
                 - calculateLineClearScore(4, level, 1, false);
             s.emit('perfectClear', { depth: 4, perfectClearBonus });
-        } else if (step === 'tspin') {
+        } else if (step === 'twist') {
             lock(s, ctx, placePiece(ctx, 'T', { column: 3 }), { drop: true, clears: true });
             wave(s, ctx, rowsFromFloor(2), 1);
-            s.emit('tspin', { lineCount: 2 });
+            s.emit('twist', { lineCount: 2 });
         } else if (step === 'cascade') {
             const column = LOCK_COLUMNS[n % LOCK_COLUMNS.length];
             lock(s, ctx, placePiece(ctx, 'S', { column }), { drop: true, clears: true });
@@ -350,8 +350,8 @@ export const EFFECTS = [
     {
         id: 'b2b',
         group: 'chains',
-        label: 'Back-to-back',
-        name: 'Back-to-back · two quads',
+        label: 'Chain',
+        name: 'Chain · two quads',
         build: (s, ctx) => {
             freshChain(s, ctx);
             quad(s, ctx);
@@ -365,23 +365,23 @@ export const EFFECTS = [
         },
     },
     {
-        id: 'tspin',
+        id: 'twist',
         group: 'moments',
-        label: 'T-spin',
-        name: 'T-spin double',
+        label: 'Twist',
+        name: 'Twist · two lines',
         build: (s, ctx) => {
             freshChain(s, ctx);
             // The T turned point-down into its slot: its bar and its point are the two rows.
             lock(s, ctx, placePiece(ctx, 'T', { column: 3 }), { clears: true });
             wave(s, ctx, rowsFromFloor(2), 1);
-            s.emit('tspin', { lineCount: 2 });
+            s.emit('twist', { lineCount: 2 });
         },
     },
     {
         id: 'perfect-clear',
         group: 'moments',
-        label: 'Perfect clear',
-        name: 'Perfect clear · the board empties',
+        label: 'Clean canvas',
+        name: 'Clean canvas · the board empties',
         build: (s, ctx) => {
             freshChain(s, ctx);
             quad(s, ctx);
@@ -415,7 +415,7 @@ export const EFFECTS = [
         id: 'fever',
         group: 'buildup',
         label: 'Fever',
-        name: 'Fever · a twelve-clear chain to a perfect clear',
+        name: 'Fever · a twelve-clear chain to a clean canvas',
         build: fever,
     },
 ];
@@ -466,7 +466,7 @@ const EMITTERS = {
     lineClear: emitLineClear,
     combo: emitCombo,
     levelUp: emitLevelUp,
-    tspin: emitTSpin,
+    twist: emitTwist,
     b2b: emitB2B,
     perfectClear: emitPerfectClear,
 };
@@ -480,7 +480,8 @@ export function emitEffectStep(step) {
 /**
  * Plays effects one at a time: a new one ends the one before it (play never overlaps two
  * locks). "Play all" walks through every effect in the tray's order, and can step forward or
- * back while it does.
+ * back while it does. With repeat on, it goes round again from the first after the last,
+ * until it is stopped.
  *
  * @typedef {{ playing: string|null, touring: boolean, ms: number }} EffectsState `ms`: how long
  *   the playing effect stays lit (its events and the linger after them); 0 when none plays
@@ -497,6 +498,7 @@ export class SerenityEffects {
      * @param {(effect: EffectDefinition, index: number, total: number) => void} [options.onTourStep]
      * @param {() => void} [options.onTourDone] Play all reached the end (not when it was stopped)
      * @param {() => number} [options.now] the clock Play all's previous reads (ms)
+     * @param {boolean} [options.repeat] Play all starts over after the last effect
      */
     constructor({
         emit = emitEffectStep,
@@ -507,6 +509,7 @@ export class SerenityEffects {
         onTourStep = () => {},
         onTourDone = () => {},
         now = () => Date.now(),
+        repeat = false,
     } = {}) {
         this.emit = emit;
         this.setTimer = setTimer;
@@ -515,6 +518,7 @@ export class SerenityEffects {
         this.onTourStep = onTourStep;
         this.onTourDone = onTourDone;
         this.now = now;
+        this.repeat = Boolean(repeat);
         this.ctx = createEffectContext({ colorFor });
         /** @type {any[]} */
         this.timers = [];
@@ -546,16 +550,29 @@ export class SerenityEffects {
     }
 
     /**
+     * Repeat on: Play all goes round again after the last effect (a round already running too).
+     * @param {boolean} on
+     */
+    setRepeat(on) {
+        this.repeat = Boolean(on);
+    }
+
+    /**
      * While Play all runs: on to the next effect now (1), or back (-1): this one again once it
-     * has played a while, else the one before.
+     * has played a while, else the one before. With repeat on, both wrap round the ends.
      * @param {number} direction @returns {boolean} whether it moved
      */
     skip(direction) {
         if (!this.touring) return false;
         let index = this.tourIndex;
         if (direction > 0) index += 1;
-        else if (this.now() - this.tourStartedAt < RESTART_MS) index = Math.max(0, index - 1);
-        if (index >= EFFECTS.length) return false;
+        else if (this.now() - this.tourStartedAt < RESTART_MS) {
+            index = index > 0 || !this.repeat ? Math.max(0, index - 1) : EFFECTS.length - 1;
+        }
+        if (index >= EFFECTS.length) {
+            if (!this.repeat) return false;
+            index = 0;
+        }
         this._tourFrom(index);
         return true;
     }
@@ -565,6 +582,10 @@ export class SerenityEffects {
         this._cancel();
         this.touring = true;
         const next = (index) => {
+            if (index >= EFFECTS.length && this.repeat) {
+                next(0);
+                return;
+            }
             if (index >= EFFECTS.length) {
                 this._settle();
                 this.onTourDone();

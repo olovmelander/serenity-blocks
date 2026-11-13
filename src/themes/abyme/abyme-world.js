@@ -28,8 +28,8 @@ export const DRIFT_SECONDS = 150;
 export const PLUNGE_SECONDS = 2.8;
 const BASE_FOV = 52;
 /** The spiral at a full chain: radians the view turns per e-fold out from the keystone. */
-const TWIST_MAX = 0.42;
-const TWIST_EASE = 0.9;
+const WHIRL_MAX = 0.42;
+const WHIRL_EASE = 0.9;
 const MOOD_EASE = 0.7;
 
 /**
@@ -111,8 +111,8 @@ export class AbymeWorld {
         this.plunged = 0;
         this.gameLevel = 1;
         this.comboCount = 0;
-        this.twist = 0;
-        this.twistOverride = null;
+        this.whirl = 0;
+        this.whirlOverride = null;
         this.flash = 0;
         this.perfectAt = -Infinity;
         this.pulseAt = -Infinity;
@@ -206,17 +206,17 @@ export class AbymeWorld {
      * Rows cleared (absolute rows as LINE_CLEAR names them). A clear the board model cannot
      * place (no rows: an Odyssey flourish) is light only.
      * @param {number[]} rows
-     * @param {{ lines?: number, tspin?: boolean, b2b?: boolean, cascade?: number }} [options]
+     * @param {{ lines?: number, twist?: boolean, b2b?: boolean, cascade?: number }} [options]
      */
     clear(rows, {
-        lines = rows?.length ?? 1, tspin = false, b2b = false, cascade = 1,
+        lines = rows?.length ?? 1, twist = false, b2b = false, cascade = 1,
     } = {}) {
         const cleared = Array.isArray(rows) && rows.length > 0 ? this.board.clear(rows) : [];
         const strength = Math.min(4, Math.max(1, lines)) / 4;
-        this.kick(0.35 + strength * 0.5 + (tspin ? 0.25 : 0) + (b2b ? 0.2 : 0) + Math.max(0, cascade - 1) * 0.1);
+        this.kick(0.35 + strength * 0.5 + (twist ? 0.25 : 0) + (b2b ? 0.2 : 0) + Math.max(0, cascade - 1) * 0.1);
         if (cleared.length === 0) return;
         this.echo.push({
-            time: this.time, kind: 'clear', state: this.board.snapshot(), rows: cleared.slice(0, 4), lines, tspin, b2b,
+            time: this.time, kind: 'clear', state: this.board.snapshot(), rows: cleared.slice(0, 4), lines, twist, b2b,
         });
     }
 
@@ -349,10 +349,10 @@ export class AbymeWorld {
         this.uniforms.radiance.value = radiance;
 
         // The combo winds the spiral: a quarter turn per e-fold at a chain of ten.
-        const wind = this.reducedMotion ? 0 : Math.min(1, Math.max(0, this.comboCount - 1) / 9) * TWIST_MAX;
-        this.twist += (wind - this.twist) * (1 - Math.exp(-TWIST_EASE * Math.max(0, dt)));
-        if (Math.abs(this.twist) < 1e-4 && wind === 0) this.twist = 0;
-        this.uniforms.twist.value = this.twistOverride ?? this.twist;
+        const wind = this.reducedMotion ? 0 : Math.min(1, Math.max(0, this.comboCount - 1) / 9) * WHIRL_MAX;
+        this.whirl += (wind - this.whirl) * (1 - Math.exp(-WHIRL_EASE * Math.max(0, dt)));
+        if (Math.abs(this.whirl) < 1e-4 && wind === 0) this.whirl = 0;
+        this.uniforms.whirl.value = this.whirlOverride ?? this.whirl;
         this.stepMood(1 - Math.exp(-MOOD_EASE * Math.max(0, dt)));
         this.applyMood();
         this.updateCamera(time, phase);
@@ -448,7 +448,7 @@ export class AbymeWorld {
         u.camUp.value.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
         u.camForward.value.setFromMatrixColumn(camera.matrixWorld, 2).normalize().negate();
         const tanY = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-        u.twistCentre.value.set(this.scratch.x * tanY * camera.aspect, this.scratch.y * tanY);
+        u.whirlCentre.value.set(this.scratch.x * tanY * camera.aspect, this.scratch.y * tanY);
     }
 
     /** Rewrite the texture rows of every slot whose shown board changed. */
@@ -541,7 +541,7 @@ export class AbymeWorld {
         this.plunges.length = 0;
         this.plunged = 0;
         this.comboCount = 0;
-        this.twist = 0;
+        this.whirl = 0;
         this.flash = 0;
         this.shake = 0;
         this.perfectAt = -Infinity;

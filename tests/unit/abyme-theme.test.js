@@ -67,7 +67,7 @@ function deferred() {
     return { promise, resolve };
 }
 
-const DIRECTOR_HANDLERS = ['onHardDrop', 'onPieceLock', 'onLineClear', 'onCascade', 'onTSpin', 'onBackToBack',
+const DIRECTOR_HANDLERS = ['onHardDrop', 'onPieceLock', 'onLineClear', 'onCascade', 'onTwist', 'onBackToBack',
     'onPerfectClear', 'calm', 'reset', 'setViewport'];
 
 function createTheme() {
@@ -458,7 +458,7 @@ describe('Abyme theme lifecycle', () => {
         eventBus.emit(EVENTS.PIECE_LOCK, lock);
         eventBus.emit(EVENTS.LINE_CLEAR, { lineCount: 2, clearedRows: [23, 22] });
         eventBus.emit(EVENTS.COMBO, { comboCount: 3 });
-        eventBus.emit(EVENTS.TSPIN, { lineCount: 2 });
+        eventBus.emit(EVENTS.TWIST, { lineCount: 2 });
         eventBus.emit(EVENTS.B2B, { active: true });
         eventBus.emit(EVENTS.PERFECT_CLEAR, { depth: 1 });
         eventBus.emit(EVENTS.LEVEL_UP, { level: 2 });
@@ -466,7 +466,7 @@ describe('Abyme theme lifecycle', () => {
         expect(director.onPieceLock).toHaveBeenCalledWith(lock, true);
         expect(director.onLineClear).toHaveBeenCalledWith({ lineCount: 2, clearedRows: [23, 22] });
         expect(director.onCascade).toHaveBeenCalledWith({ comboCount: 3 });
-        expect(director.onTSpin).toHaveBeenCalledTimes(1);
+        expect(director.onTwist).toHaveBeenCalledTimes(1);
         expect(director.onBackToBack).toHaveBeenCalledWith({ active: true });
         expect(director.onPerfectClear).toHaveBeenCalledTimes(1);
         expect(director.onLevelUp).toHaveBeenCalledWith({ level: 2 }, false);

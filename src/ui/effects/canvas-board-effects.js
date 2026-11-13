@@ -85,8 +85,8 @@ export class CanvasBoardEffects {
         this.hiddenRows = HIDDEN_ROWS;
         this.baseCanvas = baseCanvas;
 
-        // Light primitives in flight; the move in progress (its waves and lines, as
-        // Quadra counts a combo) tints the clears and names the clean canvas.
+        // Light primitives in flight; the move in progress (its chained waves, the
+        // combo, and its lines) tints the clears and names the clean canvas.
         this.lights = [];
         this.comboEnergy = 0;
         this.chainCount = 0;
@@ -485,7 +485,8 @@ export class CanvasBoardEffects {
             delay: i * 0.08,
         }));
         this.spawnBurstParticles(this.width / 2, this.height * 0.75, this.isFocused ? 28 : 18, 80, TONE.GOLD);
-        const kicker = waves >= 2 ? `Combo \u00d7${waves} \u00b7 ${lines} lines` : 'Perfect clear';
+        // A chain leads with what it took; a single clear lets the words stand alone.
+        const kicker = waves >= 2 ? `Combo \u00d7${waves} \u00b7 ${lines} lines` : null;
         this._callout({
             kicker, title: 'Clean canvas', tone: TONE.GOLD, y: 0.48, hold: 760,
         });

@@ -1,19 +1,23 @@
 /**
- * The Hale practice log: the sessions you have sat, kept on this device.
+ * The Sukha practice log: the sessions you have sat, kept on this device.
  *
- * One localStorage entry, `serenity.haleSessions`. Version 2 keeps the totals version 1 had
+ * One localStorage entry, `serenity.sukhaSessions`. Version 2 keeps the totals version 1 had
  * (`count` completed sessions, `seconds` of practice, `last`) so older readers still work, and
  * adds `entries`: one per sitting, newest last, capped at MAX_ENTRIES.
  *
  *   entry = { id, at, seconds, completed, rounds, breaths, holds: [{ round, seconds, suggested, mode }],
  *             intention }
  *
- * A hold's `mode` is 'open' when you chose when to breathe (Base and Elixir): only those are
- * personal records. Timed pauses are part of a rhythm, not a measure of anything.
+ * A hold's `mode` is 'open' when you chose when to breathe (every hold since 2026-11-12: a hold
+ * always ends when you breathe in); an older sitting may hold 'timed'. Holds are kept as a note of
+ * the sitting, never as a score, and are not shown: nothing here compares one hold with another or
+ * names a best. A longer hold is not a better one.
  *
  * Pure functions take the storage they use, so tests and the game share one implementation.
  */
-export const PRACTICE_KEY = 'serenity.haleSessions';
+export const PRACTICE_KEY = 'serenity.sukhaSessions';
+/** Where the log lived before the sessions were renamed (2026-11-03): read once, then moved. */
+export const LEGACY_PRACTICE_KEY = 'serenity.haleSessions';
 export const MAX_ENTRIES = 200;
 /** A sitting shorter than this is not counted as practice (an accidental start). */
 export const MIN_PRACTICE_SECONDS = 60;
@@ -58,7 +62,7 @@ export function readPracticeLog(storage = defaultStorage()) {
     };
     let raw = null;
     try {
-        raw = JSON.parse(storage?.getItem(PRACTICE_KEY) || 'null');
+        raw = JSON.parse(storage?.getItem(PRACTICE_KEY) || storage?.getItem(LEGACY_PRACTICE_KEY) || 'null');
     } catch {
         return empty;
     }
@@ -71,18 +75,6 @@ export function readPracticeLog(storage = defaultStorage()) {
         last: raw.last && typeof raw.last.id === 'string' ? { id: raw.last.id, at: finite(raw.last.at, 0) } : null,
         entries,
     };
-}
-
-/** The longest hold you chose the end of, in seconds (0 when there were none). */
-export function longestOpenHold(holds = []) {
-    return holds.reduce((best, hold) => (hold.mode === 'open' ? Math.max(best, hold.seconds) : best), 0);
-}
-
-/** Your best open hold in one session, across every sitting the log remembers. */
-export function bestHoldFor(log, sessionId) {
-    return log.entries.reduce((best, entry) => (
-        entry.id === sessionId ? Math.max(best, longestOpenHold(entry.holds)) : best
-    ), 0);
 }
 
 const dayKey = (time) => {
@@ -120,9 +112,8 @@ export function summarizePractice(log, now = Date.now()) {
         .reduce((sum, entry) => sum + entry.seconds, 0);
     const bySession = {};
     log.entries.forEach((entry) => {
-        const stats = bySession[entry.id] || { count: 0, bestHold: 0, lastAt: 0 };
+        const stats = bySession[entry.id] || { count: 0, lastAt: 0 };
         if (entry.completed) stats.count += 1;
-        stats.bestHold = Math.max(stats.bestHold, longestOpenHold(entry.holds));
         stats.lastAt = Math.max(stats.lastAt, entry.at);
         bySession[entry.id] = stats;
     });
@@ -140,22 +131,12 @@ export function summarizePractice(log, now = Date.now()) {
 
 /**
  * Add one sitting. A sitting shorter than MIN_PRACTICE_SECONDS is ignored unless it completed.
- * @returns {{recorded: boolean, previousBest: number, longestHold: number, personalBest: boolean,
- *   log: ReturnType<typeof readPracticeLog>}}
+ * @returns {{recorded: boolean, log: ReturnType<typeof readPracticeLog>}}
  */
 export function recordPractice(entry, storage = defaultStorage(), now = Date.now()) {
     const log = readPracticeLog(storage);
     const clean = cleanEntry({ at: now, ...entry });
-    const longestHold = clean ? longestOpenHold(clean.holds) : 0;
-    const previousBest = clean ? bestHoldFor(log, clean.id) : 0;
-    const result = {
-        recorded: false,
-        previousBest,
-        longestHold,
-        // Your first measured hold is a beginning, not a record.
-        personalBest: previousBest > 0 && longestHold > previousBest,
-        log,
-    };
+    const result = { recorded: false, log };
     if (!clean || (!clean.completed && clean.seconds < MIN_PRACTICE_SECONDS)) return result;
     log.entries.push(clean);
     if (log.entries.length > MAX_ENTRIES) log.entries.splice(0, log.entries.length - MAX_ENTRIES);
@@ -164,6 +145,7 @@ export function recordPractice(entry, storage = defaultStorage(), now = Date.now
     log.last = { id: clean.id, at: clean.at };
     try {
         storage?.setItem(PRACTICE_KEY, JSON.stringify(log));
+        storage?.removeItem?.(LEGACY_PRACTICE_KEY);
         result.recorded = true;
     } catch { /* private browsing: the practice still happened */ }
     return result;

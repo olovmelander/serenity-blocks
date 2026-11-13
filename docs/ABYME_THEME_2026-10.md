@@ -106,7 +106,7 @@ PIECE_LOCK/LINE_CLEAR, the echo, the dive), `abyme-trace.js` (the material), `ab
 `abyme-post.js`, `abyme-moods.js`, `abyme-quality.js`, the adapter `abyme-theme.js`, the director
 `abyme-director.js`, layout reads, resolution, the piece palette. Playground:
 `src/playground/effects/abyme.effect.js` (`?effect=abyme`; parameters in its header: `event=`,
-`eventAge=`, `phase=`, `twist=`, `board=1`, `debug=1..4`, `icon=1`, …).
+`eventAge=`, `phase=`, `whirl=`, `board=1`, `debug=1..4`, `icon=1`, …).
 
 ## Limits
 

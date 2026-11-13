@@ -76,7 +76,7 @@ opt-in (`?odysseyCh6GiantAurora=1`): on the tipped pole it stood off the limb as
 ### 2.3 The black hole's lensed image
 
 The far side of the disk is now bowed over the shadow as a broad band (1.0–2.2 shadow radii above,
-a thin arc below) carrying the disk's temperature ladder and lanes — Gargantua's read — instead of a
+a thin arc below) carrying the disk's temperature ladder and lanes — the great hole's read — instead of a
 thick white donut. Chapter 6's omen arrives on its own reveal uniform (its materials' opacity was a
 dead write, so it used to pop in whole at the boundary). In chapter 7 the image fades out as the
 hole outgrows the frame (11° → 22°) and the photon ring dims at the frame's edge.
@@ -135,8 +135,8 @@ hole outgrows the frame (11° → 22°) and the photon ring dims at the frame's 
 - **5→6 rising steps.** After the boundary fix the gate still counts gentle rises (+3–4 luma per
   0.01 p) as the hole materialises and the nebula and comet arrive; main fails the same rule
   (two rises). A build-up, not a pop; left as it is.
-- **Chapter 1's steam** (local 0.8–1.0) is still mostly vapour; the 1→2 gate now has ~15 luma of
-  headroom for a brighter, golder steam with structure.
+- ~~**Chapter 1's steam** (local 0.8–1.0) is still mostly vapour~~ — DONE (2026-11-01): golden steam
+  with billows and depth; see [ODYSSEY_CH1_GENESIS_2026-10.md §5](ODYSSEY_CH1_GENESIS_2026-10.md).
 - **Chapters 3–5** are richer but still cartoon-painted: tree crowns, sticker clouds, a smooth
   summit cone in close shots; not built from the research list: the waterfall, the glory, the
   storm cell, light shafts in air. L27/L28 still look ~45° up the face (a camera-rig change).

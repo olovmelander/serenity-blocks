@@ -49,19 +49,19 @@ const goalTexts = (node) => node.children.map((item) => item.children.map((part)
 describe('Odyssey star outcome: why an attempt earned the stars it did', () => {
     it('marks earned tiers from the engine count and names the next star’s shortfall in the player’s numbers', () => {
         const outcome = describeOdysseyStarOutcome(getLevelById(1), {
-            stars: 2, lines: 23, time: 148, bonuses: [false],
+            stars: 2, lines: 23, time: 80, bonuses: [false],
         });
         expect(outcome.stars).toBe(2);
         expect(outcome.tiers.map((tier) => tier.earned)).toEqual([true, true, false]);
         expect(outcome.tiers.map((tier) => tier.label)).toEqual([
-            'Clear the orb', '20 lines + Under 2:30', '20 lines + Under 2 min + No single-line clears',
+            'Clear the orb', '20 lines + Under 1:25', '20 lines + Under 1:05 + No single-line clears',
         ]);
         expect(outcome.next.tier).toBe('three');
         // A named bonus says what it needs, so it carries no "you:" count.
         expect(outcome.next.missed.map((part) => [part.key, part.actual])).toEqual([
-            ['time', '2:28'], ['bonuses', ''],
+            ['time', '1:20'], ['bonuses', ''],
         ]);
-        expect(formatOdysseyNextStar(outcome)).toBe('Next star: Under 2 min (you: 2:28) · No single-line clears');
+        expect(formatOdysseyNextStar(outcome)).toBe('Next star: Under 1:05 (you: 1:20) · No single-line clears');
     });
 
     it('says so when every star is earned, and never invents a shortfall from numbers it was not given', () => {
@@ -71,7 +71,7 @@ describe('Odyssey star outcome: why an attempt earned the stars it did', () => {
         expect(partial.next.tier).toBe('two');
         expect(partial.next.missed).toEqual([]);
         expect(partial.next.parts.map((part) => part.met)).toEqual([null, null]);
-        expect(formatOdysseyNextStar(partial)).toBe('Next star: 20 lines + Under 2:30.');
+        expect(formatOdysseyNextStar(partial)).toBe('Next star: 20 lines + Under 1:25.');
         expect(formatOdysseyNextStar(describeOdysseyStarOutcome({ stars: {} }, { stars: 1 }))).toBeNull();
         expect(formatOdysseyNextStar(null)).toBeNull();
     });
@@ -103,9 +103,9 @@ describe('Odyssey star outcome: why an attempt earned the stars it did', () => {
 
     it('phrases a mastery orb’s next step in its own units', () => {
         const outcome = describeOdysseyStarOutcome(getLevelById(49), {
-            stars: 1, score: 40000, tetrises: 6, maxCascadeDepth: 2,
+            stars: 1, score: 40000, quads: 3, maxCascadeDepth: 2,
         });
-        expect(formatOdysseyNextStar(outcome)).toBe('Next star: 8+ Quads (you: 6 Quads)');
+        expect(formatOdysseyNextStar(outcome)).toBe('Next star: 4+ Quads (you: 3 Quads)');
     });
 
     it('describes every campaign tier with a readable label and no duplicated requirement', () => {
@@ -131,8 +131,8 @@ describe('Odyssey star outcome: why an attempt earned the stars it did', () => {
 
 describe('Odyssey bonus goals and the stars that ask for them', () => {
     it('names each bonus goal from its own numbers, the same way on every orb', () => {
-        expect(formatOdysseyBonusObjective({ type: 'tetris-count', target: 1, description: 'stale' })).toBe('Clear 1 Quad');
-        expect(formatOdysseyBonusObjective({ type: 'tetris-count', target: 6 })).toBe('Clear 6 Quads');
+        expect(formatOdysseyBonusObjective({ type: 'quad-count', target: 1, description: 'stale' })).toBe('Clear 1 Quad');
+        expect(formatOdysseyBonusObjective({ type: 'quad-count', target: 6 })).toBe('Clear 6 Quads');
         expect(formatOdysseyBonusObjective({ type: 'cascade', target: 8 })).toBe('Trigger 8 cascades');
         expect(formatOdysseyBonusObjective({ type: 'no-singles', description: 'Clear no single lines' }))
             .toBe('No single-line clears');
@@ -148,34 +148,34 @@ describe('Odyssey bonus goals and the stars that ask for them', () => {
     });
 
     it('never names a bonus the star\'s other goals already guarantee', () => {
-        const quadBonus = [{ type: 'no-singles' }, { type: 'tetris-count', target: 6 }];
-        expect(formatOdysseyStarCondition({ lines: 45, tetrises: 6, bonuses: 2 }, 2, quadBonus))
+        const quadBonus = [{ type: 'no-singles' }, { type: 'quad-count', target: 6 }];
+        expect(formatOdysseyStarCondition({ lines: 45, quads: 6, bonuses: 2 }, 2, quadBonus))
             .toBe('45 lines + 6+ Quads + No single-line clears');
         const cascadeBonus = [{ type: 'cascade', target: 3 }, { type: 'no-singles' }];
         expect(formatOdysseyStarCondition({ lines: 40, cascades: 3, bonuses: 1 }, 2, cascadeBonus))
             .toBe('40 lines + 3+ cascades');
         expect(formatOdysseyStarCondition({ lines: 40, cascades: 2, bonuses: 1 }, 2, cascadeBonus))
             .toBe('40 lines + 2+ cascades + One of: Trigger 3 cascades, No single-line clears');
-        expect(formatOdysseyStarCondition({ lines: 20, tetrises: 1 }, 1)).toBe('20 lines + 1 Quad');
+        expect(formatOdysseyStarCondition({ lines: 20, quads: 1 }, 1)).toBe('20 lines + 1 Quad');
     });
 
     it('explains the next star from the goals it names, judging each bonus by its own result', () => {
         const level = {
             stars: {
                 one: { lines: 45 },
-                two: { lines: 45, tetrises: 4 },
-                three: { lines: 45, tetrises: 6, bonuses: 2 },
+                two: { lines: 45, quads: 4 },
+                three: { lines: 45, quads: 6, bonuses: 2 },
             },
-            victory: { bonuses: [{ type: 'no-singles' }, { type: 'tetris-count', target: 6 }] },
+            victory: { bonuses: [{ type: 'no-singles' }, { type: 'quad-count', target: 6 }] },
         };
         // No singles were cleared; the missing piece is the Quads, which its own goal reports.
         const short = describeOdysseyStarOutcome(level, {
-            stars: 2, lines: 45, tetrises: 4, bonuses: [true, false],
+            stars: 2, lines: 45, quads: 4, bonuses: [true, false],
         });
-        expect(short.next.missed.map((part) => part.key)).toEqual(['tetrises']);
+        expect(short.next.missed.map((part) => part.key)).toEqual(['quads']);
         expect(formatOdysseyNextStar(short)).toBe('Next star: 6+ Quads (you: 4 Quads)');
         const singles = describeOdysseyStarOutcome(level, {
-            stars: 2, lines: 45, tetrises: 6, bonuses: [false, true],
+            stars: 2, lines: 45, quads: 6, bonuses: [false, true],
         });
         expect(formatOdysseyNextStar(singles)).toBe('Next star: No single-line clears');
         const guaranteed = describeOdysseyStarOutcome({
@@ -197,7 +197,7 @@ describe('Odyssey star notes list', () => {
 
     it('lists the three goals with earned marks and ends on the next-star line that sets the reading beat', () => {
         const notes = createOdysseyStarNotes(getLevelById(1), {
-            stars: 2, lines: 23, time: 148, bonuses: [false],
+            stars: 2, lines: 23, time: 80, bonuses: [false],
         }, { className: 'ody-flow__star-notes' });
         expect(notes.list.className).toBe('ody-flow__star-notes');
         expect(notes.list.ariaLabel).toBe('Star goals');
@@ -210,10 +210,10 @@ describe('Odyssey star notes list', () => {
         ]);
         expect(notes.list.children.map((item) => item.dataset.earned)).toEqual(['true', 'true', 'false', undefined]);
         expect(notes.list.children[0].ariaLabel).toBe('Clear the orb: earned');
-        expect(notes.list.children[2].ariaLabel).toBe('20 lines + Under 2 min + No single-line clears: not earned');
-        expect(texts(notes.list.children[2])).toEqual(['·', '20 lines + Under 2 min + No single-line clears']);
+        expect(notes.list.children[2].ariaLabel).toBe('20 lines + Under 1:05 + No single-line clears: not earned');
+        expect(texts(notes.list.children[2])).toEqual(['·', '20 lines + Under 1:05 + No single-line clears']);
         expect(notes.list.children[3].textContent)
-            .toBe('Next star: Under 2 min (you: 2:28) · No single-line clears');
+            .toBe('Next star: Under 1:05 (you: 1:20) · No single-line clears');
         expect(notes.words).toHaveLength(4);
         expect(notes.readingWords).toEqual([notes.list.children[3].textContent]);
     });
@@ -286,7 +286,7 @@ describe('Odyssey map orb panel', () => {
         expect(node('level-panel-stars').attributes['aria-label']).toBe('2 of 3 stars earned');
         expect(node('level-panel-goal').textContent).toBe('Clear 20 lines');
         expect(goalTexts(node('level-panel-star-goals'))).toEqual([
-            '1 ★ Clear the orb', '2 ★ 20 lines + Under 2:30', '3 ★ 20 lines + Under 2 min + No single-line clears',
+            '1 ★ Clear the orb', '2 ★ 20 lines + Under 1:25', '3 ★ 20 lines + Under 1:05 + No single-line clears',
         ]);
         expect(node('level-panel-rules-label').textContent).toBe('Rules');
         expect(texts(node('level-panel-rules'))).toEqual(getOdysseyLevelBriefing(level).rules);

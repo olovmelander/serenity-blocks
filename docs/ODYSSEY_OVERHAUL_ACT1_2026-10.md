@@ -121,10 +121,9 @@ JSONs: `$S/lanes/act1/perf/`.
 
 ## 5. Open items
 
-- **The steam veil** (local ~0.8-1.0) is still mostly vapour: the throat walls, near billows and
-  rising sparks/bubbles give it depth, but the last fifth of the climb has nothing else in it. A
-  richer gold would need more light than the 1->2 gate likes; there is now ~15 luma of headroom if
-  the integrator wants to spend it.
+- ~~**The steam veil** (local ~0.8-1.0) is still mostly vapour~~ — DONE (2026-11-01): golden decks
+  of billows the eye climbs through, a glowing heart, gold to the boundary; seam 1->2 PASS 29.5. See
+  [ODYSSEY_CH1_GENESIS_2026-10.md §5](ODYSSEY_CH1_GENESIS_2026-10.md).
 - **The falls read as radial streaks** from below (any vertical line does, looking straight up);
   in motion their streaks pour toward the lens. A side-on view (an orb close-up) shows the curtain.
 - **The rock is a touch soft** at close range (smooth relief between ledges); a curvature/joint term
@@ -133,8 +132,8 @@ JSONs: `$S/lanes/act1/perf/`.
   out of frame at ch2 0.45-0.6. In play they loop through view every 38 s (manta) / 64 s (shark).
 - The selenite chapel's floating basalt shell was removed (the chapel is its molten heart + corona);
   Olov had earlier asked for its crystals to go — if he liked the shell, it is one block to restore.
-- Not tried (in the research list): jellyfish; the Geode-style crystal fire (the chapel has no
-  crystals since Olov's 2026-08 request).
+- Not tried (in the research list): jellyfish (done 2026-11-01, §11); the Geode-style crystal
+  fire (the chapel has no crystals since Olov's 2026-08 request).
 - `serenity-blocks-eagle` (a parked, merged worktree) was checked out at `d557160a` for the perf base
   and left clean there.
 
@@ -391,3 +390,58 @@ past the rail through the middle of the climb, at times a third of the frame tal
 write their own fragment depth, so those draws lose early depth rejection; they are small and few.
 The sea life is now submitted from the boundary rather than from ~85 % steam density, about 1 s of
 drift earlier.
+
+## 10. Passed, never switched off: the breach (2026-10-31)
+
+Olov: *"We need to fix the pop away of the manta and fishes also, the fishes pops away right in
+front of the camera, we need to wait until we have moved past them across the surface of the
+sea."*
+
+**What the player saw.** The glide from orb 10 (eye ~16 u under the surface) to orb 11 carries the
+eye up through the surface. Two hard switches ended the sea's life on the way:
+- **The manta and whale shark** were switched off at `submerged > 0.5`, with the eye still ~5 u
+  under (p ~0.1346), while the manta glided in frame just under the surface ahead.
+- **The fish** were switched off the instant the eye left the water.
+- And the sea is opaque from above, so even kept on they would have vanished behind it.
+
+**What changed** (`composition/odyssey-through-surface.js`):
+- **Drawn while the eye is in the water**, all the way to the surface (`oceanLifeDrawn`; the whales
+  too).
+- **Seen through the surface from above.** An animal under the surface shows through the water to
+  an eye above it, as in clear sea:
+  - the sea's own reflectance (`waterFresnel` on a flat surface) takes a share;
+  - the water takes more of the rest the longer the path under the surface, tinted toward blue.
+  - The animal is drawn over the sea at that share. The visitors and the fish are transparent now,
+    drawn just after the sea (renderOrder 1.5 and 2), still writing depth. Under the water the
+    share is 1, so nothing there changes.
+- **Gone only when it can no longer be seen.** After the breach each animal stays while any of it
+  still shows through the surface (the CPU twin `throughSurfaceShare`). On the real glide they
+  leave by sliding out of the bottom of the frame as the eye rises, or by fading into the water as
+  the view of them grows grazing.
+- **The whales stay opaque.** They keep to the deep, behind the breach, and are never in frame
+  from above.
+
+The arrivals test now plays the glide from orb 10 to orb 11 (24 clock phases, two paces) and
+checks that no animal stops being drawn while it is in frame and would still show. On the old rule
+it fails ("manta switched off in view at p 0.1347").
+
+![Looking down at the manta from 14, 8 and 3 u above the surface (the last also shows a fish school and the whale shark)](images/odyssey-breach-2026-10-31/seen-through-surface.jpg)
+
+![The real glide from orb 10 to orb 11: the fish and the manta stay until they leave the frame](images/odyssey-breach-2026-10-31/breach-glide.jpg)
+
+## 11. Jellyfish in the open water (2026-11-01)
+
+The mid-water between the big animals' passes (§5's "not tried: jellyfish") now holds a drift of 29
+jellyfish: moon jellies, sea nettles and small deep lanterns, each beating and drifting on its own
+slow loop by the clock, placed on the real rail camera, behind the 1->2 steam and seen through the
+surface after the breach by the same rules as the fish. One draw. Record, numbers and pictures:
+[docs/ODYSSEY_CH2_JELLYFISH_2026-11.md](ODYSSEY_CH2_JELLYFISH_2026-11.md).
+
+## 12. Fish modelled in Blender (2026-11-01)
+
+The four schools keep their paths, counts and colours, but the 11-triangle code-built hull is gone:
+the three schools are a jack (214 triangles) and the cruisers a tuna (301), both modelled in
+Blender (`scripts/blender/odyssey/odyssey_fish.py`), with smooth normals that bend with a real body
+wave (growing to the tail, the head yawing against it, the tuna stiffer). Still one draw, now in one
+pass. Record, numbers and pictures:
+[docs/ODYSSEY_BLENDER_FISH_2026-11.md](ODYSSEY_BLENDER_FISH_2026-11.md).

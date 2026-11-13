@@ -260,7 +260,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         name: 'animal',
         category: 'Playground',
         scope: 'playground.html — forest',
-        description: 'Choose which animal the Forest fireflies gather into on four lines or a perfect clear.',
+        description: 'Choose which animal the Forest fireflies gather into on four lines or a clean canvas.',
         values: 'stag, moose, bear, wolf, owl, fox, hare, lynx, boar, capercaillie, squirrel, or hedgehog; '
             + 'any other value leaves the choice to the shuffled round.',
         defaultValue: 'A shuffled round of all twelve, as in the game.',
@@ -510,45 +510,6 @@ export const PLAYGROUND_URL_PARAMETERS = [
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
             'src/playground/effects/stillwater.effect.js',
-        ],
-    },
-    {
-        name: 'camX',
-        category: 'Playground',
-        scope: 'playground.html — ch3-surface-world',
-        description: 'Set Surface World camera X.',
-        values: 'Number in world units.',
-        defaultValue: '0.',
-        example: 'camX=0',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/ch3-surface-world.effect.js',
-        ],
-    },
-    {
-        name: 'camY',
-        category: 'Playground',
-        scope: 'playground.html — ch3-surface-world',
-        description: 'Set Surface World camera height.',
-        values: 'Number in world units.',
-        defaultValue: '6.',
-        example: 'camY=6',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/ch3-surface-world.effect.js',
-        ],
-    },
-    {
-        name: 'camZ',
-        category: 'Playground',
-        scope: 'playground.html — ch3-surface-world',
-        description: 'Set Surface World camera Z.',
-        values: 'Number in world units.',
-        defaultValue: '72.',
-        example: 'camZ=72',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/ch3-surface-world.effect.js',
         ],
     },
     {
@@ -1147,17 +1108,17 @@ export const PLAYGROUND_URL_PARAMETERS = [
             + 'sunset, supernova, synthwave-sunset, thermal-bloom, tornado, verdant-hills, vesper-chrysalis, '
             + 'void-ember, voltage-storm, waves, winter, wolfhour, wolfhour-lunar-sigil',
         description: 'Replay a gameplay reaction in the selected preview.',
-        values: 'Effect-specific cue, commonly lock, clear, combo, quad, tspin, perfect or levelUp (Koi '
+        values: 'Effect-specific cue, commonly lock, clear, combo, quad, twist, perfect or levelUp (Koi '
             + 'Pond, Star Cradle, Serenity Warp, Stellar Drift, Stellar Velocity and Void Ember: lock, '
-            + 'drop, clear, quad, tspin, perfect, levelUp; Vesper Chrysalis: lock, drop, clear, quad, '
-            + 'tspin, perfect, levelUp, break; Stillwater and Moonlit Greenhouse: lock, drop, clear, '
-            + 'quad, tspin, perfect, levelUp, break); cue names are case-sensitive in most effects. '
+            + 'drop, clear, quad, twist, perfect, levelUp; Vesper Chrysalis: lock, drop, clear, quad, '
+            + 'twist, perfect, levelUp, break; Stillwater and Moonlit Greenhouse: lock, drop, clear, '
+            + 'quad, twist, perfect, levelUp, break); cue names are case-sensitive in most effects. '
             + 'Summer: lock, drop, clear, double, triple, quad, combo, streak, spin, perfect, level, '
             + 'over or bouquet. Verdant Hills: lock, drop, clear, double, triple, quad, combo, streak, '
-            + 'spin, perfect, level, over or festival. Rainbow Terraces: lock, drop, clear, quad, tspin, '
+            + 'spin, perfect, level, over or festival. Rainbow Terraces: lock, drop, clear, quad, twist, '
             + 'b2b, perfect, levelUp, newRun, gameOver or break. Rainbark: lock, drop, clear, quad, '
-            + 'tspin, perfect, levelUp, release (the chain held by peak breaks), b2b (the sunshower '
-            + 'starts) or gameOver (Mistfall). Kaleidosonic: lock, drop, clear, quad, tspin, perfect, '
+            + 'twist, perfect, levelUp, release (the chain held by peak breaks), b2b (the sunshower '
+            + 'starts) or gameOver (Mistfall). Kaleidosonic: lock, drop, clear, quad, twist, perfect, '
             + 'levelUp, release (the chain held by peak breaks) or over (the light sinks). Synthwave '
             + 'Sunset: lock, clear, quad, chain (the coaster lifted chain=<n> notches), ride (a chain '
             + 'of chain=<n> breaks and the coaster goes once round its circuit) or levelUp.',
@@ -1505,19 +1466,6 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ],
     },
     {
-        name: 'flowers',
-        category: 'Playground',
-        scope: 'playground.html — ch3-surface-world',
-        description: 'Use the Surface World card-flower comparison.',
-        values: 'card selects cards; other values use the normal flowers.',
-        defaultValue: 'Normal flowers.',
-        example: 'flowers=card',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/ch3-surface-world.effect.js',
-        ],
-    },
-    {
         name: 'focus',
         category: 'Playground',
         scope: 'playground.html — breathing',
@@ -1528,32 +1476,6 @@ export const PLAYGROUND_URL_PARAMETERS = [
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
             'src/playground/effects/breathing.effect.js',
-        ],
-    },
-    {
-        name: 'fog',
-        category: 'Playground',
-        scope: 'playground.html — ch3-surface-world',
-        description: 'Enable Surface World fog.',
-        values: '0 disables; other numeric values enable.',
-        defaultValue: 'On.',
-        example: 'fog=0',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/ch3-surface-world.effect.js',
-        ],
-    },
-    {
-        name: 'fogD',
-        category: 'Playground',
-        scope: 'playground.html — ch3-surface-world',
-        description: 'Set Surface World fog density.',
-        values: 'Nonnegative number.',
-        defaultValue: '0.0016.',
-        example: 'fogD=0.0016',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/ch3-surface-world.effect.js',
         ],
     },
     {
@@ -1663,16 +1585,15 @@ export const PLAYGROUND_URL_PARAMETERS = [
     {
         name: 'fov',
         category: 'Playground',
-        scope: 'playground.html — ch3-surface-world, cinder-drift, crystal-cave, summer, synthwave-sunset, verdant-hills',
+        scope: 'playground.html — cinder-drift, crystal-cave, summer, synthwave-sunset, verdant-hills',
         description: 'Set a custom camera vertical field of view.',
         values: 'Degrees; Cinder Drift, Crystal Cave and Synthwave Sunset require eye and aim; Summer and Verdant Hills need a '
             + 'value above 1.',
-        defaultValue: 'Surface World 55; Cinder Drift, Crystal Cave and Synthwave Sunset custom camera 40; Summer and Verdant '
-            + 'Hills: authored framing.',
+        defaultValue: 'Cinder Drift, Crystal Cave and Synthwave Sunset custom camera 40; Summer and Verdant Hills: authored '
+            + 'framing.',
         example: 'fov=40',
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
-            'src/playground/effects/ch3-surface-world.effect.js',
             'src/playground/effects/cinder-drift.effect.js',
             'src/playground/effects/crystal-cave.effect.js',
             'src/playground/effects/summer.effect.js',
@@ -2367,19 +2288,6 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ],
     },
     {
-        name: 'inspect',
-        category: 'Playground',
-        scope: 'playground.html — deep-ocean',
-        description: 'Follow a manta or whale from above in the Deep Ocean preview.',
-        values: 'manta or whale; an unknown nonempty value follows the first available creature.',
-        defaultValue: 'Off.',
-        example: 'inspect=manta',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/deep-ocean.effect.js',
-        ],
-    },
-    {
         name: 'inspector',
         category: 'Playground',
         scope: 'playground.html (all effects)',
@@ -2404,19 +2312,6 @@ export const PLAYGROUND_URL_PARAMETERS = [
             + 'captures: pair with t=<capture seconds>.',
         sources: [
             'src/playground/effects/verdant-hills.effect.js',
-        ],
-    },
-    {
-        name: 'lakeTint',
-        category: 'Playground',
-        scope: 'playground.html — odyssey-world',
-        description: 'Choose the Act II lake color treatment.',
-        values: 'mirror, ocean, tarn, ghibli, deepstill or alpine.',
-        defaultValue: 'alpine.',
-        example: 'lakeTint=tarn',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/odyssey-world.effect.js',
         ],
     },
     {
@@ -2682,7 +2577,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         name: 'spin',
         category: 'Playground',
         scope: 'playground.html — sunset',
-        description: 'Turn the lanterns of lift as they rise, as a T-spin does.',
+        description: 'Turn the lanterns of lift as they rise, as a twist does.',
         values: '1 enables.',
         defaultValue: 'Off.',
         example: 'locks=10&lift=4&spin=1',
@@ -2916,32 +2811,6 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ],
     },
     {
-        name: 'lookX',
-        category: 'Playground',
-        scope: 'playground.html — ch3-surface-world',
-        description: 'Set Surface World camera target X.',
-        values: 'Number in world units.',
-        defaultValue: '-18.',
-        example: 'lookX=-18',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/ch3-surface-world.effect.js',
-        ],
-    },
-    {
-        name: 'lookY',
-        category: 'Playground',
-        scope: 'playground.html — ch3-surface-world',
-        description: 'Set Surface World camera target height.',
-        values: 'Number in world units.',
-        defaultValue: '24.',
-        example: 'lookY=24',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/ch3-surface-world.effect.js',
-        ],
-    },
-    {
         name: 'lookYaw',
         category: 'Playground',
         scope: 'playground.html — odyssey-world',
@@ -2952,19 +2821,6 @@ export const PLAYGROUND_URL_PARAMETERS = [
         notes: 'Use on playground.html with effect=odyssey-world; reviews a chapter from every angle.',
         sources: [
             'src/playground/effects/odyssey-world.effect.js',
-        ],
-    },
-    {
-        name: 'lookZ',
-        category: 'Playground',
-        scope: 'playground.html — ch3-surface-world',
-        description: 'Set Surface World camera target Z.',
-        values: 'Number in world units.',
-        defaultValue: '-360.',
-        example: 'lookZ=-360',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/ch3-surface-world.effect.js',
         ],
     },
     {
@@ -3005,19 +2861,6 @@ export const PLAYGROUND_URL_PARAMETERS = [
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
             'src/playground/effects/ch8-spire.effect.js',
-        ],
-    },
-    {
-        name: 'mountT',
-        category: 'Playground',
-        scope: 'playground.html — ch4-mountain-peaks',
-        description: 'Set the Mountain Peaks chapter position.',
-        values: 'Number clamped to 0–1.',
-        defaultValue: '0.12.',
-        example: 'mountT=0.12',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/ch4-mountain-peaks.effect.js',
         ],
     },
     {
@@ -3185,19 +3028,6 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ],
     },
     {
-        name: 'opacity',
-        category: 'Playground',
-        scope: 'playground.html — seam-34-landscape',
-        description: 'Set mountain-seam landscape opacity.',
-        values: 'Number from 0 to 1.',
-        defaultValue: '1.',
-        example: 'opacity=0.5',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/seam-34-landscape.effect.js',
-        ],
-    },
-    {
         name: 'orbit',
         category: 'Playground',
         scope: 'playground.html (all effects)',
@@ -3214,7 +3044,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
     {
         name: 'p',
         category: 'Playground',
-        scope: 'playground.html — act2-cloud-deck, ch3-ch4-seam, ch4-mountain-peaks, ch5-sky-drift, '
+        scope: 'playground.html — act2-cloud-deck, '
             + 'ch6-cosmic-expanse, ch7-fall, ch8-neon, odyssey-path-beacons, seam-12-dive',
         description: 'Pin normalized Odyssey camera progress in a chapter/world preview.',
         values: 'Number clamped to 0–1; Act II Cloud Deck caps at 0.999.',
@@ -3223,9 +3053,6 @@ export const PLAYGROUND_URL_PARAMETERS = [
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
             'src/playground/effects/act2-cloud-deck.effect.js',
-            'src/playground/effects/ch3-ch4-seam.effect.js',
-            'src/playground/effects/ch4-mountain-peaks.effect.js',
-            'src/playground/effects/ch5-sky-drift.effect.js',
             'src/playground/effects/ch6-cosmic-expanse.effect.js',
             'src/playground/effects/ch7-fall.effect.js',
             'src/playground/effects/ch8-neon.effect.js',
@@ -3378,7 +3205,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         category: 'Playground',
         scope: 'playground.html — parhelion; game themes: Parhelion',
         description: 'Trigger a named Parhelion reaction.',
-        values: 'lock, harddrop, stonefall, single, clear, double, triple, quad, tspin, apex, perfect, '
+        values: 'lock, harddrop, stonefall, single, clear, double, triple, quad, twist, apex, perfect, '
             + 'echo (case-insensitive).',
         defaultValue: 'No simulated cue.',
         example: 'parhelionPulse=lock',
@@ -3418,14 +3245,13 @@ export const PLAYGROUND_URL_PARAMETERS = [
     {
         name: 'particles',
         category: 'Playground',
-        scope: 'playground.html — ch5-sky-drift, ch6-cosmic-expanse, ch7-fall',
+        scope: 'playground.html — ch6-cosmic-expanse, ch7-fall',
         description: 'Set the particle budget in a chapter preview.',
-        values: 'Sky Drift: 80–420; Cosmic Expanse: 200–1200; Black Hole Fall: 100–1200.',
-        defaultValue: 'Sky Drift 260; Cosmic Expanse 700; Fall 600.',
+        values: 'Cosmic Expanse: 200–1200; Black Hole Fall: 100–1200.',
+        defaultValue: 'Cosmic Expanse 700; Fall 600.',
         example: 'particles=300',
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
-            'src/playground/effects/ch5-sky-drift.effect.js',
             'src/playground/effects/ch6-cosmic-expanse.effect.js',
             'src/playground/effects/ch7-fall.effect.js',
         ],
@@ -3638,14 +3464,13 @@ export const PLAYGROUND_URL_PARAMETERS = [
     {
         name: 'pathProgress',
         category: 'Playground',
-        scope: 'playground.html — ch5-sky-drift, ch6-cosmic-expanse',
+        scope: 'playground.html — ch6-cosmic-expanse',
         description: 'Set path reveal progress independently of camera progress.',
         values: 'Number clamped to 0–1.',
         defaultValue: 'Camera progress.',
         example: 'pathProgress=0.5',
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
-            'src/playground/effects/ch5-sky-drift.effect.js',
             'src/playground/effects/ch6-cosmic-expanse.effect.js',
         ],
     },
@@ -3889,19 +3714,6 @@ export const PLAYGROUND_URL_PARAMETERS = [
             'src/playground/effects/nimbus-veil.effect.js',
             'src/playground/effects/synthwave-sunset.effect.js',
             'src/playground/effects/wolfhour.effect.js',
-        ],
-    },
-    {
-        name: 'pollen',
-        category: 'Playground',
-        scope: 'playground.html — ch3-surface-world',
-        description: 'Enable Surface World pollen.',
-        values: '0 disables; other numeric values enable.',
-        defaultValue: 'On.',
-        example: 'pollen=0',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/ch3-surface-world.effect.js',
         ],
     },
     {
@@ -4392,7 +4204,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         description: 'Set the board row used by a reaction preview.',
         values: 'Board row number, normally 0–19; Black Hole accepts 20.',
         defaultValue: 'Effect-dependent: 12–20; Void Ember 9; Stellar Velocity 9; Serenity Warp 9; Nebula '
-            + 'Flow 9; Rainbark 9 for a lock or a T-spin (the piece\'s lowest row), the floor for a clear (the '
+            + 'Flow 9; Rainbark 9 for a lock or a twist (the piece\'s lowest row), the floor for a clear (the '
             + 'lowest cleared row).',
         example: 'row=15',
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
@@ -4458,29 +4270,14 @@ export const PLAYGROUND_URL_PARAMETERS = [
     {
         name: 'seamT',
         category: 'Playground',
-        scope: 'playground.html — ch3-ch4-seam, seam-12-dive',
+        scope: 'playground.html — seam-12-dive',
         description: 'Set the chapter transition blend position.',
         values: 'Number clamped to 0–1.',
         defaultValue: '0.5.',
         example: 'seamT=0.5',
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
-            'src/playground/effects/ch3-ch4-seam.effect.js',
             'src/playground/effects/seam-12-dive.effect.js',
-        ],
-    },
-    {
-        name: 'season',
-        category: 'Playground',
-        scope: 'playground.html — ch3-lake, ch3-surface-world',
-        description: 'Set Surface World season progression.',
-        values: 'Number, normally 0–1.',
-        defaultValue: '0.',
-        example: 'season=0.5',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/ch3-lake.effect.js',
-            'src/playground/effects/ch3-surface-world.effect.js',
         ],
     },
     {
@@ -4644,34 +4441,6 @@ export const PLAYGROUND_URL_PARAMETERS = [
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
             'src/playground/effects/verdant-hills.effect.js',
-        ],
-    },
-    {
-        name: 'skyT',
-        category: 'Playground',
-        scope: 'playground.html — ch5-sky-drift',
-        description: 'Set the Sky Drift chapter position.',
-        values: 'Number clamped to 0–1.',
-        defaultValue: '0.42.',
-        example: 'skyT=0.42',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/ch5-sky-drift.effect.js',
-        ],
-    },
-    {
-        name: 'snow',
-        category: 'Playground',
-        scope: 'playground.html — ch3-surface-world, ch3-waterfall, seam-34-landscape',
-        description: 'Set snow coverage in Surface World or the mountain seam.',
-        values: 'Number from 0 to 1.',
-        defaultValue: 'Surface World follows season; Waterfall 0; seam landscape 0.84.',
-        example: 'snow=0.8',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/ch3-surface-world.effect.js',
-            'src/playground/effects/ch3-waterfall.effect.js',
-            'src/playground/effects/seam-34-landscape.effect.js',
         ],
     },
     {
@@ -4900,19 +4669,6 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ],
     },
     {
-        name: 'terrainY',
-        category: 'Playground',
-        scope: 'playground.html — ch3-surface-world',
-        description: 'Move Surface World terrain vertically.',
-        values: 'Number in world units.',
-        defaultValue: '-8.',
-        example: 'terrainY=-8',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/ch3-surface-world.effect.js',
-        ],
-    },
-    {
         name: 'tier',
         category: 'Playground',
         scope: 'playground.html — ch7-fall, ch8-city-facades, ch8-neon',
@@ -5087,19 +4843,6 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ],
     },
     {
-        name: 'variant',
-        category: 'Playground',
-        scope: 'playground.html — ch3-butterflies',
-        description: 'Compare the old and new butterfly effect.',
-        values: 'before selects the old effect; other values select after.',
-        defaultValue: 'after.',
-        example: 'variant=before',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/ch3-butterflies.effect.js',
-        ],
-    },
-    {
         name: 'view',
         category: 'Playground',
         scope: 'playground.html — crystal-cave',
@@ -5110,19 +4853,6 @@ export const PLAYGROUND_URL_PARAMETERS = [
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
             'src/playground/effects/crystal-cave.effect.js',
-        ],
-    },
-    {
-        name: 'waterY',
-        category: 'Playground',
-        scope: 'playground.html — ch3-surface-world',
-        description: 'Move Surface World water vertically.',
-        values: 'Number in world units.',
-        defaultValue: '-15.',
-        example: 'waterY=-15',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/ch3-surface-world.effect.js',
         ],
     },
     {
@@ -5143,7 +4873,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         category: 'Playground',
         scope: 'playground.html — breathing',
         description: 'Choose the breathing preview world.',
-        values: 'deep-relaxation, box-breathing, calm-sleep, energizing, coherence, triangle, wim-hof, '
+        values: 'deep-relaxation, box-breathing, calm-sleep, energizing, coherence, triangle, volcanic-fire, '
             + 'ocean-breath, zen-garden, cosmic-breath, forest-breath, electric-storm.',
         defaultValue: 'deep-relaxation.',
         example: 'world=ocean-breath',
@@ -5689,7 +5419,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         [
             'event',
             'Replay one gameplay reaction before the frame.',
-            'lock, drop, clear, quad, tspin, perfect, levelUp, release or over.',
+            'lock, drop, clear, quad, twist, perfect, levelUp, release or over.',
             'Idle.',
             'quad',
         ],
@@ -5697,7 +5427,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ['eventLevel', 'The level an event=levelUp steps to.', 'Integer.', 'level + 1.', '4'],
         [
             'u',
-            'Board column of a lock or T-spin (it lands on the land on that side of the card).',
+            'Board column of a lock or twist (it lands on the land on that side of the card).',
             '0 to 1.',
             '0.22.',
             '0.8',
@@ -5731,7 +5461,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ['recordTop', 'Where the record’s newest bed stands.', 'Geological metres.', '150.', '120'],
         [
             'demo',
-            'Loop a script of locks, clears, a chain, four lines and a T-spin.',
+            'Loop a script of locks, clears, a chain, four lines and a twist.',
             '1 enables; use without a fixed t.',
             'Off.',
             '1',
@@ -5791,7 +5521,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         [
             'event',
             'Fire a gameplay event before the frame.',
-            'lock, drop, clear, quad, tspin, perfect, levelUp, release or over.',
+            'lock, drop, clear, quad, twist, perfect, levelUp, release or over.',
             'None.',
             'quad',
         ],
@@ -5819,7 +5549,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ['iconPitch', 'The icon lens’s pitch above the horizon.', 'Degrees.', '15.', '12'],
         [
             'demo',
-            'Loop a script of locks, clears, a chain and its discharge, four lines and a T-spin.',
+            'Loop a script of locks, clears, a chain and its discharge, four lines and a twist.',
             '1 enables; use without a fixed t.',
             'Off.',
             '1',
@@ -5896,7 +5626,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         [
             'event',
             'Replay one gameplay reaction before the frame.',
-            'lock, drop, clear, quad, tspin, perfect, levelUp, release or over.',
+            'lock, drop, clear, quad, twist, perfect, levelUp, release or over.',
             'Idle.',
             'quad',
         ],
@@ -5904,7 +5634,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ['eventLevel', 'The level an event=levelUp steps to.', 'Integer.', 'level + 1.', '4'],
         [
             'u',
-            'Board column of a lock or T-spin (its gust sets out over the water on that side of the card).',
+            'Board column of a lock or twist (its gust sets out over the water on that side of the card).',
             '0 to 1.',
             '0.22.',
             '0.8',
@@ -5926,7 +5656,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ['clears', 'Among those locks, play this many single-line clears.', 'Integer ≥ 0.', '0.', '4'],
         [
             'demo',
-            'Loop a script of locks, clears, a chain, four lines and a T-spin.',
+            'Loop a script of locks, clears, a chain, four lines and a twist.',
             '1 enables; use without a fixed t.',
             'Off.',
             '1',
@@ -6020,7 +5750,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         [
             'event',
             'Replay one gameplay reaction before the frame.',
-            'lock, drop, clear, quad, tspin, perfect, levelUp or over.',
+            'lock, drop, clear, quad, twist, perfect, levelUp or over.',
             'Idle.',
             'quad',
         ],
@@ -6028,7 +5758,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ['eventLevel', 'The level an event=levelUp steps to.', 'Integer.', 'level + 1.', '4'],
         [
             'u',
-            'Board column of a lock or T-spin (where on the field its sunbeam stands).',
+            'Board column of a lock or twist (where on the field its sunbeam stands).',
             '0 to 1.',
             '0.22.',
             '0.8',
@@ -6046,7 +5776,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ['locks', 'Play this many locks before the frame.', 'Integer ≥ 0.', '0.', '8'],
         [
             'demo',
-            'Loop a script of locks, clears, a chain, four lines and a T-spin.',
+            'Loop a script of locks, clears, a chain, four lines and a twist.',
             '1 enables; use without a fixed t.',
             'Off.',
             '1',
@@ -6209,14 +5939,14 @@ export const PLAYGROUND_URL_PARAMETERS = [
         [
             'event',
             'Replay one gameplay reaction before the frame (morning: a game over, then a new run, the suns rising).',
-            'lock, drop, clear, quad, tspin, perfect, levelUp, over or morning.',
+            'lock, drop, clear, quad, twist, perfect, levelUp, over or morning.',
             'Idle.',
             'quad',
         ],
         ['eventAge', 'Capture this many seconds after the event.', 'Seconds.', '0.6.', '1.4'],
         ['eventLevel', 'The level an event=levelUp steps to.', 'Integer.', 'level + 1.', '4'],
         ['lines', 'Lines in an event=clear.', '1 to 4.', '2.', '3'],
-        ['turns', 'Spin-turns of an event=tspin (a third of a turn of the braid each).', '1 to 3.', '2.', '1'],
+        ['turns', 'Spin-turns of an event=twist (a third of a turn of the braid each).', '1 to 3.', '2.', '1'],
         [
             'combo',
             'Hold a chain of this length (the braid turns faster and opens wider, its ribbons in the sky).',
@@ -6227,7 +5957,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ['locks', 'Play this many locks before the frame.', 'Integer ≥ 0.', '0.', '8'],
         [
             'demo',
-            'Loop a script of locks, clears, a chain, four lines and a T-spin.',
+            'Loop a script of locks, clears, a chain, four lines and a twist.',
             '1 enables; use without a fixed t.',
             'Off.',
             '1',
@@ -6279,7 +6009,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
             'fringe',
             'Rotate the oculus vine-fringe stencil in degrees.',
             'Degrees.',
-            '0 (advances +15° per T-Spin line).',
+            '0 (advances +15° per Twist line).',
             '30',
         ],
         [
@@ -6302,7 +6032,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         [
             'event',
             'Replay one gameplay reaction before the frame.',
-            'lock, drop, clear, quad, tspin, perfect, levelUp, release, over or morning.',
+            'lock, drop, clear, quad, twist, perfect, levelUp, release, over or morning.',
             'Idle.',
             'quad',
         ],
@@ -6310,14 +6040,14 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ['eventLevel', 'The level an event=levelUp steps to.', 'Integer ≥ 1.', 'level + 1.', '3'],
         ['u', 'Board column of a lock or hard drop.', '0 to 1.', '0.52.', '0.3'],
         ['row', 'Board row of a lock or clear.', '0 to 19.', '13.', '15'],
-        ['lines', 'Lines in an event=clear or tspin.', '1 to 4.', '2.', '3'],
+        ['lines', 'Lines in an event=clear or twist.', '1 to 4.', '2.', '3'],
         ['shape', 'Piece code of a lock or drop.', 'I, O, T, S, Z, J or L.', 'I.', 'T'],
         ['peak', 'Combo chain length released on event=release.', 'Integer ≥ 3.', '6.', '7'],
         ['combo', 'Hold an active combo chain of this length.', 'Integer ≥ 0.', '0.', '7'],
         ['b2b', 'Hold a back-to-back level (1–3 oculus waterfall threads + far doline echo).', '0 to 3.', '0.', '2'],
         ['locks', 'Play this many locks before the frame.', 'Integer ≥ 0.', '0.', '6'],
         ['clears', 'Play this many line clears before the frame.', 'Integer ≥ 0.', '0.', '3'],
-        ['demo', 'Loop a script of locks, clears, Sevenfold combo, Cataract quad, and T-Spin.', '1 enables.', 'Off.', '1'],
+        ['demo', 'Loop a script of locks, clears, Sevenfold combo, Cataract quad, and Twist.', '1 enables.', 'Off.', '1'],
     ].map(([name, description, values, defaultValue, value]) => ({
         name,
         category: 'Playground',
@@ -6356,6 +6086,8 @@ export const PLAYGROUND_URL_PARAMETERS = [
             'Off.',
             '1',
         ],
+        ['mode', 'With phase=menu: the current mode, whose light the flock wears.', 'A menu mode id.', 'single.', 'odyssey'],
+        ['row', 'With phase=menu: the current row, where the flock\'s thread starts.', '0 to 7, from the top.', '0.', '7'],
         ['px', 'Hold a horizontal pointer-parallax offset.', '-1 to 1.', '0.', '0.5'],
         ['py', 'Hold a vertical pointer-parallax offset.', '-1 to 1.', '0.', '-0.3'],
         ['noPost', 'Render the raw scene without bloom, waves or grade.', '1 enables.', 'Off.', '1'],
@@ -6369,7 +6101,8 @@ export const PLAYGROUND_URL_PARAMETERS = [
         defaultValue,
         example: `${name}=${value}`,
         notes: 'Use on playground.html with effect=intro-world (First Light, the opening and menu world); '
-            + 't=<seconds> gives a deterministic capture, and t=23.85 shows the first stack locking.',
+            + 't=<seconds> gives a deterministic capture; t=24 shows the first gathering, round the title '
+            + 'or, with phase=menu, round the stage card.',
         sources: ['src/playground/effects/intro-world.effect.js'],
     })),
     ...[
@@ -6497,7 +6230,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         [
             'event',
             'Replay one gameplay reaction before the frame.',
-            'lock, drop, clear, quad, tspin, perfect, levelUp, release or over.',
+            'lock, drop, clear, quad, twist, perfect, levelUp, release or over.',
             'Idle.',
             'quad',
         ],
@@ -6539,7 +6272,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ['clears', 'Among those locks, play this many single-line clears.', 'Integer ≥ 0.', '0.', '4'],
         [
             'demo',
-            'Loop a script of locks, clears, a chain, four lines and a T-spin.',
+            'Loop a script of locks, clears, a chain, four lines and a twist.',
             '1 enables; use without a fixed t.',
             'Off.',
             '1',
@@ -6710,7 +6443,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
             '1',
         ],
         [
-            'twist',
+            'whirl',
             'Hold the spiral the scales wind into outright.',
             'Radians of turn per e-fold toward the keystone; finite number.',
             'The chain’s.',

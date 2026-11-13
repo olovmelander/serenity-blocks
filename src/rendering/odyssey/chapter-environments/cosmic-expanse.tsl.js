@@ -58,14 +58,15 @@ import {
 import { fbm3, ridged3 } from './shared/odyssey-tsl-noise.js';
 import { latticeNoise3 } from './shared/odyssey-lattice-noise.js';
 import {
-    createAccretionDiskTSL as createGargantuaDiskTSL,
-    createGargantuaPhotonRingTSL,
+    createAccretionDiskTSL as createGreatHoleDiskTSL,
+    createGreatHolePhotonRingTSL,
     createLensedFoldMaterialTSL,
 } from './black-hole-transcendence.tsl.js';
 import { ODYSSEY_WORLD_SUN } from './shared/chapter-profile.js';
 import { auroraSurfaceTerm, createPlanetAuroraCrown } from './odyssey-planet-aurora.js';
 import { createRingedGiantTSLSteps } from './odyssey-ringed-giant.tsl.js';
 import { runChapterSteps } from './shared/chapter-build-steps.js';
+import { createGreatHoleLensSteps } from './odyssey-great-hole-lens.tsl.js';
 
 // ── Nebula void dome — FBM galactic backdrop (-100 backstop; must NOT bloom) ──────
 
@@ -286,7 +287,7 @@ export function createLensShellTSL(uTime) {
     return { mesh, material, geometry };
 }
 
-// ── Black-hole OMEN — chapter 7's Gargantua, foreshadowed ────────────────────────────
+// ── Black-hole OMEN — chapter 7's great hole, foreshadowed ────────────────────────────
 //
 // MASTERPIECE PASS (2026-10). The omen used to be its own vocabulary (a purple Keplerian
 // disk on a fixed -1.12 tilt, two pink glow rings, a fresnel "lensing" shell that drew a thin
@@ -294,7 +295,7 @@ export function createLensShellTSL(uTime) {
 // black hole. It is now built from ch7's own builders (black shadow, razor photon ring,
 // lensed fold arcs on a FACE pivot the chapter turns to the eye every frame, and the thin
 // white-hot band on a DISK pivot tilted near edge-on), so the omen the player chases all
-// chapter IS the black hole they fall into. Ratios match CH7_GARGANTUA / CH7_FOLD_ARC_SETTINGS.
+// chapter IS the black hole they fall into. Ratios match CH7_GREAT_HOLE / CH7_FOLD_ARC_SETTINGS.
 
 /** The omen's shadow radius (group-local; the chapter scales the group 1.2 -> 3.4). */
 export const OMEN_SHADOW_RADIUS = 24;
@@ -309,7 +310,7 @@ export function createBlackHoleTSL(uTime, uEnergy) {
  * @param {*} uTime
  * @param {*} uEnergy
  */
-export function* createBlackHoleTSLSteps(uTime, uEnergy) {
+export function* createBlackHoleTSLSteps(uTime, uEnergy, { painted = false, quality = 'high' } = {}) {
     const S = OMEN_SHADOW_RADIUS;
     const time = uTime ?? uniform(0);
     const energy = uEnergy ?? uniform(0.3);
@@ -327,7 +328,7 @@ export function* createBlackHoleTSLSteps(uTime, uEnergy) {
     horizon.name = 'omen-shadow';
     // FADE-EXEMPT (seamless pass, agreed interface with the environment manager): the shadow
     // stays OPAQUE through every crossfade. Forced transparent and faded with the chapter, the
-    // omen's shadow and Gargantua's each covered only part of the hole at the 6->7 seam, and
+    // omen's shadow and the great hole's each covered only part of the hole at the 6->7 seam, and
     // stars showed through it. The chapter drives its visibility instead (exactly one of the
     // two shadows is drawn at any progress — see updateCosmicExpanseEnvironment).
     horizon.userData.odysseyFadeExempt = true;
@@ -338,7 +339,34 @@ export function* createBlackHoleTSLSteps(uTime, uEnergy) {
     // omen popped in whole the frame space opened: +14 luma at the 5->6 boundary once it hangs at
     // its full size. The chapter drives this uniform instead.
     const uReveal = uniform(1);
-    const photon = createGargantuaPhotonRingTSL(time, {
+    if (!painted) {
+        // TRACED (2026-10-31, odyssey-great-hole-lens.tsl.js): the photon ring, the lensed far side
+        // of the disk, the disk and its glowing gas all come out of one material that bends every
+        // view ray round the hole, round this same shadow. The disk's plane is the DISK pivot's
+        // (the pose the painted band had). `?odysseyPaintedHole=1` builds the painted hole again.
+        const diskPivot = new THREE.Group();
+        diskPivot.name = 'omen-disk-pivot';
+        diskPivot.rotation.order = 'ZYX';
+        diskPivot.rotation.set(-(Math.PI / 2 - 0.10), 0, -0.10);
+        face.add(diskPivot);
+        const lens = yield* createGreatHoleLensSteps({ shadowRadius: S, uReveal, quality });
+        face.add(lens.mesh);
+        group.userData.uReveal = uReveal;
+        group.userData.face = face;
+        group.userData.diskPivot = diskPivot;
+        group.userData.shadow = horizon;
+        group.userData.lens = lens;
+        return {
+            group,
+            disk: null,
+            dispose() {
+                horizon.geometry?.dispose?.();
+                horizon.material?.dispose?.();
+                lens.dispose();
+            },
+        };
+    }
+    const photon = createGreatHolePhotonRingTSL(time, {
         shadowRadius: S, innerRadius: S, outerRadius: S * 1.075, uFade: uReveal,
     });
     photon.mesh.name = 'omen-photon-ring';
@@ -364,7 +392,7 @@ export function* createBlackHoleTSLSteps(uTime, uEnergy) {
     diskPivot.rotation.order = 'ZYX';
     diskPivot.rotation.set(-(Math.PI / 2 - 0.10), 0, -0.10);
     face.add(diskPivot);
-    const disk = createGargantuaDiskTSL(time, energy, {
+    const disk = createGreatHoleDiskTSL(time, energy, {
         innerRadius: S * 1.34, outerRadius: S * 4.8, uFade: uReveal,
     });
     disk.mesh.name = 'accretion-disk';
@@ -514,7 +542,7 @@ export function createHeroPlanetSurfaceTSL(uTime, { aurora = true, uAuroraReveal
     // that stays put, which is what a planet actually does.
     const dTerm = dot(normalize(normalWorld), normalize(uLightDir));
     // WAVE 4 (Space overhaul §5) — the continuous diffuse ramp becomes THREE flat value
-    // bands with ~8% soft thresholds, plus a thin warm terminator line (the Ghibli
+    // bands with ~8% soft thresholds, plus a thin warm terminator line (the painted
     // sunset edge, authored width, not physical). Shade is a HUE statement: the night
     // side shifts cool-indigo with saturation held and a non-black floor — never a
     // plain multiply toward black (probe-verified paint, ch6-painted-cosmos).
@@ -842,8 +870,7 @@ export function* createHeroPlanetTSLSteps(uTime, { aurora = true } = {}) {
 
 /**
  * Assemble the converted materials into one group + a single uTime/uEnergy uniform the
- * caller ticks each frame. Mirrors deep-ocean.tsl.js's createDeepOceanPilotTSL — used by
- * the standalone WebGPU pilot validation page. Mesh placement (positions/rotations/scale)
+ * caller ticks each frame. Used by the standalone WebGPU pilot validation page. Mesh placement (positions/rotations/scale)
  * matches createCosmicExpanseEnvironment in cosmic-expanse.js.
  */
 export function createCosmicExpansePilotTSL() {

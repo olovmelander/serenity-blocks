@@ -19,6 +19,7 @@ import {
 } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { context } from 'three/tsl';
+import { hasMaterialXNoise } from './helpers/materialx-noise.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -170,7 +171,7 @@ function problemsOf({
             problems.push(`${name}, ${label} ${stage}: a NaN, Infinity or [object Object] literal`);
         }
     }
-    if (/mx_\w+/.test(`${out.vertex}${out.fragment}`)) problems.push(`${name}, ${label}: MaterialX noise`);
+    if (hasMaterialXNoise(`${out.vertex}${out.fragment}`)) problems.push(`${name}, ${label}: MaterialX noise`);
     const entry = label === 'WGSL' ? [/@vertex/, /@fragment/] : [/void main\(\)/, /void main\(\)/];
     if (!entry[0].test(out.vertex)) problems.push(`${name}, ${label}: the vertex stage has no entry point`);
     if (!entry[1].test(out.fragment)) problems.push(`${name}, ${label}: the fragment stage has no entry point`);
@@ -206,7 +207,7 @@ describe.each(TIERS)('blood moon shaders at %s', (quality) => {
         runtime.update(3, 1 / 60);
         // Something in every table, as a frame mid-game has.
         runtime.cue('lock', {});
-        runtime.cue('tetris', { lineCount: 4 });
+        runtime.cue('quad', { lineCount: 4 });
         runtime.update(3.4, 1 / 60);
 
         const targets = [];
@@ -264,7 +265,7 @@ describe('blood moon under Reduce flashing effects', () => {
         vi.unstubAllGlobals();
     });
 
-    async function lightAfterTetris(reduceFlashing) {
+    async function lightAfterQuad(reduceFlashing) {
         restore.push(vi.spyOn(THREE.TextureLoader.prototype, 'load').mockImplementation(() => new THREE.Texture()));
         restore.push(vi.spyOn(THREE.ImageLoader.prototype, 'load').mockImplementation(() => {}));
         vi.stubGlobal('window', {
@@ -283,7 +284,7 @@ describe('blood moon under Reduce flashing effects', () => {
             sizes: { width: 1600, height: 900 },
         });
         runtime.update(2, 1 / 60);
-        runtime.cue('tetris', { lineCount: 4 });
+        runtime.cue('quad', { lineCount: 4 });
         runtime.update(2.2, 0.2);
         const { eventLight, ripples } = runtime.getDiagnostics();
         runtime.dispose();
@@ -291,8 +292,8 @@ describe('blood moon under Reduce flashing effects', () => {
     }
 
     it('keeps under a tenth of every flare round the moon, and still drops its rings', async () => {
-        const full = await lightAfterTetris(false);
-        const held = await lightAfterTetris(true);
+        const full = await lightAfterQuad(false);
+        const held = await lightAfterQuad(true);
         expect(full.corona).toBeGreaterThan(0.2);
         expect(full.wave).toBeGreaterThan(0.2);
         expect(held.corona).toBeLessThan(full.corona * 0.1);

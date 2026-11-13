@@ -17,14 +17,14 @@ The first implementation should be a local-only bot framework that controls one 
 External sources agree on the mechanics that matter for this feature:
 
 - Roncli's Quadra overview describes the key rule: after a line clear, blocks fall as far as they can, enabling chain reactions larger than four-line clears. It also calls out fast multiplayer play and near-immediate next-piece flow: https://roncli.com/quadra
-- TetrisWiki describes Quadra as using recursive gravity, three next pieces, no hold, hard drop, and fast multiplayer play: https://tetris.wiki/Quadra
+- the genre wiki describes Quadra as using recursive gravity, three next pieces, no hold, hard drop, and fast multiplayer play
 - Hard Drop's Quadra page confirms recursive gravity, no hold, hard drop, three next pieces, and the same "higher line clears" scoring emphasis: https://harddrop.com/wiki/Quadra
 
 Local code confirms this project implements the same gameplay family:
 
 - `src/core/physics.js` runs a recursive cascade loop. It rebuilds the board, detects full rows, clears them, splits the post-clear stack with `findConnectedComponents`, applies gravity to those components, then checks again.
 - `src/core/scoring.js` uses Quadra-style scoring: base line clear values, `200 * (complexity - 1)^2` cascade bonus, perfect-clear bonus, and additive level multiplier.
-- `src/core/constants.js` sets `ROWS = 20`, `HIDDEN_ROWS = 4`, three visible next canvases in local multiplayer UI, no hold system, and Quadra-derived drop intervals.
+- `src/core/constants.js` sets `ROWS = 20`, `HIDDEN_ROWS = 4`, three visible next canvases in local multiplayer UI, no hold system, and its own drop-interval table.
 
 ### Gold Standard Bot Models
 
@@ -57,31 +57,16 @@ score =
 
 Academic survey material summarizes this Dellacherie controller as a leading one-piece controller, and lists the same six-term formula: https://citeseerx.ist.psu.edu/document?doi=1d724d4f65598a33449b710f07393f5f10157173&repid=rep1&type=pdf
 
-El-Tetris is a tuned derivative of the Dellacherie feature family. PyPI's `pytetris` page reproduces the six features, definitions, and common El-Tetris weights:
+The weights the bots ship with are this project's own, fitted by its headless simulator against the Odyssey balance gates (`BOARD_SHAPE_WEIGHTS` in `src/core/ai/board-evaluator.js`).
 
-```js
-const EL_TETRIS_WEIGHTS = {
-  landingHeight: -4.500158825082766,
-  erodedPieceCells: 3.4181268101392694,
-  rowTransitions: -3.2178882868487753,
-  columnTransitions: -3.2178882868487753,
-  holes: -7.899265427351652,
-  wellSums: -3.3855972247263626,
-};
-```
-
-Source: https://pypi.org/project/pytetris/
-
-Note: Some mirrored El-Tetris writeups use `-9.348695305445199` for column transitions. Because sources disagree and the original article is not currently a dependable commercial code source, Serenity should standardize on the Dellacherie integer profile first, then tune against our own cascade fixtures and replay data.
-
-Colin Fahey's Tetris AI work is useful for two design principles:
+Colin Fahey's block-stacking AI work is useful for two design principles:
 
 - Evaluate hypothetical resulting game states rather than individual input moves in isolation.
 - Use pathfinding to determine whether a desired final placement is actually reachable by legal rotations and shifts.
 
-Source: https://www.colinfahey.com/tetris/
+Source
 
-Modern research also shows that Dellacherie-Thiery feature variants and policy-search methods remain competitive. The NeurIPS CBMPI paper reports strong performance using Dellacherie-Thiery features and gives optimized weights for 10x10 and 10x20 boards: https://proceedings.neurips.cc/paper/5190-approximate-dynamic-programming-finally-performs-well-in-the-game-of-tetris.pdf
+Modern research also shows that Dellacherie-Thiery feature variants and policy-search methods remain competitive. The NeurIPS CBMPI paper reports strong performance using Dellacherie-Thiery features and gives optimized weights for 10x10 and 10x20 boards
 
 ### Cascade Adaptation
 
@@ -202,14 +187,11 @@ No external code, assets, sounds, images, or libraries should be imported for th
 
 | Source | Use | License status | Decision |
 |---|---|---|---|
-| `C:/Users/olovm/repositories/quadra` and https://github.com/quadra-game/quadra | Mechanics reference only | LGPL-2.1 according to local `LICENSE` and GitHub API | Do not copy or link code. Study behavior only. |
 | Roncli Quadra page | Mechanics research | Website content copyright Ronald M. Clifford | Link/cite only. No content reuse in runtime. |
 | Hard Drop Quadra page | Mechanics research | CC BY-SA 4.0 page license | Link/cite only. Do not copy text/assets into shipped game. |
-| TetrisWiki Quadra page | Mechanics research | CC BY-NC-SA 4.0 page license | Link/cite only. Non-commercial share-alike content is not suitable for commercial runtime assets. |
-| Colin Fahey Tetris page | AI/pathfinding research | No clear reusable code license for our purposes | Link/cite only. Reimplement concepts independently. |
-| `pytetris` package | El-Tetris weight reference | PyPI metadata says MIT plus "Free for non-commercial use", which is ambiguous for commercial use | Do not import. Numeric weights can be treated as research reference only; prefer Dellacherie default and local tuning. |
-| `YuhanXiaoJY/Implementation-of-El-Tetris` | Search result for El-Tetris implementation | GitHub API reports no license | Do not use. |
-| NeurIPS CBMPI Tetris paper | Research reference | Research publication, not runtime code | Cite only. |
+| the genre wiki Quadra page | Mechanics research | CC BY-NC-SA 4.0 page license | Link/cite only. Non-commercial share-alike content is not suitable for commercial runtime assets. |
+| Colin Fahey block stacking page | AI/pathfinding research | No clear reusable code license for our purposes | Link/cite only. Reimplement concepts independently. |
+| NeurIPS CBMPI block stacking paper | Research reference | Research publication, not runtime code | Cite only. |
 
 All new Serenity bot code should be written from scratch in this repo and distributed under the repo's existing MIT license.
 

@@ -10,7 +10,7 @@
  * they run on the WebGPURenderer and its WebGL2 fallback (one codebase, both backends).
  *
  * Urban Dreams is the highest-contrast world: a neon megastructure over a procedurally
- * lit night city with wet reflections, holographic signage and rain. The live chapter
+ * lit city at night with wet reflections, holographic signage and rain. The live chapter
  * imports ODYSSEY_NOISE_GLSL (od_* value noise), so the `fbm2`/`od_hash21` calls map to
  * `fbm2`/`hash21` from the shared TSL noise lib at the same scales/frequencies.
  *
@@ -155,11 +155,14 @@ export function billboardStageVertical(center, sizeXY) {
 
 // ── Night-sky gradient dome (-100 backstop; must NOT bloom) ───────────────────────
 
-export function createSkyGradientTSL(uTime, uEnergy, { uReveal, uStorm } = {}) {
+export function createSkyGradientTSL(uTime, uEnergy, { uReveal, uStorm, uClear } = {}) {
     const uTimeNode = uTime ?? uniform(0);
     const uEnergyNode = uEnergy ?? uniform(0.45);
     const revealNode = uReveal ?? uniform(0);
     const stormNode = uStorm ?? uniform(0);
+    // The journey's end (0..1): the smog thins to wisps over a clear night, for the journey's
+    // constellation (urban-dreams.js).
+    const clearNode = uClear ?? uniform(0);
     const uOpacity = uniform(1.0);
 
     // 2026-10-20 NEON CITY (after Neon District's sky, neon-district-sky.js createSky): the sky
@@ -186,7 +189,9 @@ export function createSkyGradientTSL(uTime, uEnergy, { uReveal, uStorm } = {}) {
         const n1 = latticeNoise3(vec3(cuv.x.mul(1.1).add(drift), cuv.y.mul(1.1).add(drift.mul(0.6)), 4.2));
         const n2 = latticeNoise3(vec3(cuv.x.mul(3.1).sub(drift.mul(1.7)), cuv.y.mul(3.1).add(drift), 9.1));
         const body = n1.mul(0.62).add(n2.mul(0.38));
-        const cloud = smoothstep(0.34, 0.66, body);
+        // At the journey's end the smog thins from its gaps outward, to wisps over a clear night.
+        const clear = clearNode.toVar();
+        const cloud = smoothstep(clear.mul(0.3).add(0.34), clear.mul(0.24).add(0.66), body);
         const veil = smoothstep(0.03, 0.24, up);
         // The city lights the cloud bottoms: rose over one district, cyan over the next.
         const district = smoothstep(0.38, 0.62, latticeNoise3(vec3(cuv.x.mul(0.16), cuv.y.mul(0.16), 1.3)));
@@ -196,8 +201,11 @@ export function createSkyGradientTSL(uTime, uEnergy, { uReveal, uStorm } = {}) {
         const underlight = mix(vec3(0.09, 0.034, 0.13), tint.mul(0.12), 0.42)
             .mul(exp(up.mul(-1.9)).mul(1.6).add(0.12))
             .mul(billow)
-            .mul(revealNode.mul(0.25).add(1.0));
-        const gap = vec3(0.006, 0.005, 0.016);
+            .mul(revealNode.mul(0.25).add(1.0))
+            .mul(clear.mul(-0.45).add(1.0));
+        // The gaps: smog-dark, then a clear night, deep blue overhead.
+        const night = mix(vec3(0.010, 0.012, 0.03), vec3(0.003, 0.004, 0.014), smoothstep(0.1, 0.8, up));
+        const gap = mix(vec3(0.006, 0.005, 0.016), night, clear);
         const ceiling = mix(gap, underlight, cloud);
         // Sheet lightning inside the smog now and then (Neon District's storm): a patch of the
         // ceiling lit cold from within for a moment (resolveUrbanStorm drives it).
@@ -391,7 +399,7 @@ export function createSynthwaveSunTSL(uTime, uEnergy, { uReveal } = {}) {
 // so the sun rises BEHIND a city that reads kilometres deep — jagged rooflines,
 // setbacks and antenna spikes, partially occluding the disc. No bloom; uOpacity
 // exposed (material.uniforms) so the ecotone crossfade reaches the cards.
-export function createSkylineSilhouetteTSL(uTime = uniform(0), { seedOffset = 0, lift = 0 } = {}) {
+export function createSkylineSilhouetteTSL(uTime = uniform(0), { seedOffset = 0, lift = 0, uFade = null } = {}) {
     const uOpacity = uniform(1);
     const vUv = uv();
     // The silhouette is static; uTime stays in the signature for builder uniformity
@@ -414,7 +422,9 @@ export function createSkylineSilhouetteTSL(uTime = uniform(0), { seedOffset = 0,
     // Near-black silhouette; `lift` nudges the nearer card faintly blue so the two
     // ranks separate (#0A0F1F near, #07050F far — never RGB 0,0,0).
     material.colorNode = vec3(0.027 + lift, 0.02 + lift * 1.4, 0.059 + lift * 2.2);
-    material.opacityNode = mask.mul(uOpacity);
+    // `uFade` (optional, the chapter's): the cards fill the horizon seen from the street; once the
+    // eye rises over the roofs their flat bottom edge would show, so they fade (THE RISE).
+    material.opacityNode = uFade ? mask.mul(uOpacity).mul(uFade) : mask.mul(uOpacity);
     material.transparent = true;
     material.depthWrite = false;
     material.side = THREE.DoubleSide;
@@ -444,7 +454,10 @@ export function createHorizonHazeTSL(uTime = uniform(0)) {
         vec3(0.776, 0.0, 1.0), // deep magenta #C600FF
         oneMinus(vUv.y).mul(0.8).add(t0),
     );
-    const band = smoothstep(0.0, 0.25, vUv.y).mul(oneMinus(smoothstep(0.55, 1.0, vUv.y)));
+    // Feathered ends too (2026-11-01): from the street only the band's middle shows, but the
+    // journey's end rises over the roofs (JOURNEY_END_RISE) and its flat ends showed as panels.
+    const band = smoothstep(0.0, 0.25, vUv.y).mul(oneMinus(smoothstep(0.55, 1.0, vUv.y)))
+        .mul(smoothstep(0.0, 0.22, vUv.x)).mul(oneMinus(smoothstep(0.78, 1.0, vUv.x)));
 
     const material = new THREE.MeshBasicNodeMaterial();
     material.colorNode = colorNode.mul(0.68);
@@ -732,7 +745,7 @@ export function createCityBlocksTSL(uTime, uEnergy, {
     const geometries = [];
     const materials = [];
 
-    // A NIGHT CITY the camera flies over and through. This group is parented into the
+    // A CITY-AT-NIGHT the camera flies over and through. This group is parented into the
     // path-aligned corridor container (urban-dreams.js) and the camera rides that same
     // stage frame, so local -Z is the camera's travel and local +Y is screen-up.
     //

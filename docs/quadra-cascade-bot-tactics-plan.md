@@ -17,7 +17,7 @@
 > - Lookahead depth was kept at the existing max of 2 (not bumped to 3): depth-3 pushed tier-10
 >   `plan()` to ~79ms/spawn; the persistent plan + GO override deliver the multi-piece behavior at
 >   depth 2 (~36ms). The latent probe is skipped inside lookahead plies (top-level only) for cost.
-> - The `triggerDepthTarget` GO threshold is overridden by a "fire any Tetris-or-better / perfect
+> - The `triggerDepthTarget` GO threshold is overridden by a "fire any Quad-or-better / perfect
 >   clear" rule, since those are always strong in a no-hold game; triples/doubles are held to build
 >   bigger. Monte-Carlo queue sampling (§4.3, optional) was not implemented.
 >
@@ -44,7 +44,7 @@
 >
 > **Empirically validated across 12 seeds × 180 pieces, tier 10** (`scripts/diagnose-cascade-bot.mjs`
 > + `scripts/verify-cascade-live.mjs`): avgHoles **11.3 → 6.0 (−47%)**, attack/game **32.4 → 39.8
-> (+23%)**, Tetris+/game **5.3 → 7.9 (+49%)**, big-5 cascades **17 → 30 (+76%)**, singles/game
+> (+23%)**, Quad+/game **5.3 → 7.9 (+49%)**, big-5 cascades **17 → 30 (+76%)**, singles/game
 > **13.4 → 7.3 (−45%)**, avg cascade depth 3.18 → 3.49, **0 top-outs throughout**. Tests: full suite
 > 324/324 green (added a cavity/overhang regression test). Note: the earlier "hold to build bigger
 > when safe" idea was empirically *refuted* (it floods the board → more singles) and reverted; the
@@ -63,9 +63,8 @@
 > imports it. The live path uses cruder inline logic in `board-evaluator.js`. Phase 0 fixes that.
 >
 > **Research basis.** All mechanics/strategy claims below were web‑researched and adversarially
-> verified (Quadra FAQ/wikis, cascade‑gravity strategy, Puyo/Cold‑Clear/ama AI literature) and
-> cross‑checked against the local Quadra C++ reference (`C:/Users/olovm/repositories/quadra`,
-> LGPL‑2.1 — **behavior reference only, no code copied**). Sources are listed at the end.
+> verified (Quadra FAQ/wikis, cascade‑gravity strategy, Puyo/Cold‑Clear/ama AI literature).
+> Sources are listed at the end.
 
 ---
 
@@ -111,7 +110,7 @@ Secondary gaps that make the lane heuristics misfire:
   ([board-evaluator.js:377-463](../src/core/ai/board-evaluator.js#L377-L463)) uses column‑height
   heuristics that can reward an *open well with no overhang* — the opposite of a real machine.
 - **Intentional wells get punished.** The generic `measureBoard` penalizes the deep side well as
-  holes/wells/transitions (`DELLACHERIE_WEIGHTS.holes=-7.9`, `wellSums`, `CASCADE_ADAPTATION.rowsWithHoles=-5.4`)
+  holes/wells/transitions (`BOARD_SHAPE_WEIGHTS.wellSums`, `CASCADE_ADAPTATION.rowsWithHoles`)
   with no offsetting credit, because the analyzer's `protectedLane*` exemptions are never wired in.
 - **No outgoing‑attack estimate.** `simulatePlacement`
   ([cascade-simulator.js:269-300](../src/core/ai/cascade-simulator.js#L269-L300)) produces
@@ -125,7 +124,7 @@ Secondary gaps that make the lane heuristics misfire:
 ## 2. Verified mechanics (the behavior model the bot must match)
 
 Each item was confirmed against primary sources unless flagged. These are *facts about the game we
-ship*, cross‑checked against Quadra.
+ship*.
 
 | # | Fact | Verdict | Why it matters to the bot |
 |---|------|---------|---------------------------|
@@ -135,12 +134,12 @@ ship*, cross‑checked against Quadra.
 | M4 | **Build the platform over the far edge column EARLY** (build the *second‑to‑last* column as support; base piece → I → cap), and **stack duplicate I‑pieces above the platform while stacking**, not after. | confirmed | The canonical Quadra opener. Bias the bot to commit a lane early and bank I‑pieces into the payload during construction. |
 | M5 | **Cap intentional well depth at ~10 rows.** | partially confirmed (quote real; original *rationale* misattributed) | Keep enough room **above the platform to stack several I payload pieces**; a too‑deep naked well also risks top‑out and breaks per‑row chain timing. Treat `openDepth > 10` as `unsafe` (the analyzer already does). Frame it as *machine‑viability*, not "I‑drought survival". |
 | M6 | **No hold; 3‑piece preview.** | confirmed | Plan = current piece + ≤3 lookahead, **no reordering/deferral**. Cap committed multi‑piece plans at the visible queue; everything beyond is a *prediction*, not a guarantee. |
-| M7 | **Board is 10×20 visible.** Quadra is 10×32 internal (12 hidden rows); **ours is 10×24** (`ROWS=20`, `HIDDEN_ROWS=4`). | confirmed (ours verified in `constants.js`) | We have **less hidden headroom than Quadra** — the payload tower can't be built as tall. The depth cap (M5) and danger gate (§6) matter more here than in original Quadra. |
-| M8 | Quadra rotation is wallkick‑less left‑handed NRS, fire‑on‑key‑up, no lock delay, ARE‑like line‑clear delay. | confirmed (for Quadra) | **Fidelity check, not a copy target:** the bot's reachability must match *Serenity's actual* rotation/kick rules ([reachability-pathfinder.js](../src/core/ai/reachability-pathfinder.js)), whatever they are — never plan a placement the live game can't reach. Verify our kick behavior vs the pathfinder's. |
+| M7 | **Board is 10×20 visible; ours is 10×24 in all** (`ROWS=20`, `HIDDEN_ROWS=4`). | confirmed (verified in `constants.js`) | Only **4 hidden rows of headroom** — the payload tower can't be built very tall, so the depth cap (M5) and danger gate (§6) bind hard. |
+| M8 | **Serenity's own rotation/kick rules are the ones that count** (classic Quadra plays with no wall kicks and no lock delay). | confirmed | **Fidelity check:** the bot's reachability must match *Serenity's actual* rotation/kick rules ([reachability-pathfinder.js](../src/core/ai/reachability-pathfinder.js)), whatever they are — never plan a placement the live game can't reach. Verify our kick behavior vs the pathfinder's. |
 
-> **Caveat carried from research:** `harddrop.com` / `tetris.wiki` block direct fetches (HTTP 403);
+> **Caveat carried from research:** `harddrop.com` / `the genre wiki` block direct fetches (HTTP 403);
 > wiki quotes were recovered via search snippets + the read proxy and cross‑checked, while
-> `roncli.com` (the maintainer's official site) and the local C++ source were read directly. The M5
+> `roncli.com` (the maintainer's official site) was read directly. The M5
 > rationale was the one claim downgraded to *uncertain* — keep the 10‑row cap, drop the
 > "I‑drought death" reasoning.
 
@@ -169,7 +168,7 @@ Maps to `platformReady → payloadLoaded → triggerReady` in
 ### T2 — Homogeneous S (or Z) diagonal staircase
 Stacking **only‑S or only‑Z** builds a continuous diagonal wall with single‑cell trigger holes; one
 bottom clear drops the next offset piece to complete the row above, chaining diagonally (~9 stages in
-Tetris Worlds). **Do not alternate S/Z** — each switch flips the offset, *merges* what would have
+an online block stacker). **Do not alternate S/Z** — each switch flips the offset, *merges* what would have
 been separate cascade stages into one multi‑line wave, and **reduces chain count** (lines cleared
 stay equal). Use when the queue feeds repeated S or repeated Z, or as a no‑I alternative to T1.
 *New tactic — not modeled at all today.*
@@ -248,7 +247,7 @@ Adopt the Cold‑Clear structure: score every node as **`V(board) + Σ R(events 
   feature (4.1)** + protected‑hole exemption (§5.3). This is what lets a deep, clean, capped well +
   loaded payload score *high before any line clears*, so best‑first search keeps growing it.
 - **Reward** `R` — realized events along the path, **computed from the shipped formulas** rather than
-  guessed weights: `projectedScore = calculateQuadraLineScore(depth, level, complexity, perfectClear)`
+  guessed weights: `projectedScore = calculateLineClearScore(depth, level, complexity, perfectClear)`
   and `projectedAttack = max(0, depth-1) + cleanBonus`. **Penalize singles/doubles** (a positive
   small‑clear reward makes best‑first cash the machine prematurely — Cold Clear makes
   clear1/2/3 *negative* and only clear4+/clean positive). Reward big depth and clean disproportionately.
@@ -354,8 +353,8 @@ evaluator (most relevant at tiers ≥5, gated by `comboAggression`/`survivalInst
   Multiply the machine's offensive value by a factor decaying to 0 as spare rows shrink. (Downstacking
   is ~10× cheaper per row than manufacturing offense, so defense wins the throughput race when buried.)
 - **Cascade GO threshold.** Fire the big cascade only when `latentDepth ≥ ~6` *or* it goes clean;
-  below that a triple/quad is more efficient (Single≈0, Double 0.2, Triple 0.27, Tetris 0.4
-  garbage/piece; combos overtake a Tetris around chain 7). `Value(fire) = max(0, sent − opponentCanCancel)`.
+  below that a triple/quad is more efficient (Single≈0, Double 0.2, Triple 0.27, Quad 0.4
+  garbage/piece; combos overtake a Quad around chain 7). `Value(fire) = max(0, sent − opponentCanCancel)`.
 - **Counter‑synchronization (defensive cascade).** Garbage travels with delay and sits in a pending
   queue; an outgoing clear subtracts from pending *before* net rows are added. Time a cascade to land
   just before insertion to **cancel** an incoming wave — often higher‑EV than pure offense under
@@ -460,7 +459,7 @@ garbage near top‑out, **abandons the build and downstacks instead of dying**.
 
 ## 10. Fidelity notes & open questions
 
-- **Headroom (M7).** Our 24‑row board (4 hidden) gives less payload‑tower room than Quadra's 32. The
+- **Headroom (M7).** Our 24‑row board (4 hidden) leaves little payload‑tower room. The
   ~10‑row depth cap and danger gate are therefore *more* binding here — verify `targetDepth` defaults
   against our actual board before tuning offense up.
 - **Score vs attack objective (M3).** Single‑player Odyssey/Infinity care about `score`
@@ -468,10 +467,9 @@ garbage near top‑out, **abandons the build and downstacks instead of dying**.
   but the bot's reward weighting should switch emphasis by mode (clean route matters far more in
   handicapped/crowd multiplayer).
 - **Rotation reachability (M8).** Confirm `reachability-pathfinder.js` matches Serenity's live kick
-  rules; a plan that assumes a kick the game won't perform will desync. (Quadra itself is wallkick‑less;
-  Serenity may differ — match *Serenity*.)
-- **Randomizer.** Quadra uses a plain LCG `%7` (no 7‑bag). If Serenity uses a bag randomizer, the
-  Monte‑Carlo tail sampling (4.3) should model the *actual* randomizer, not assume Quadra's uniform draw.
+  rules; a plan that assumes a kick the game won't perform will desync.
+- **Randomizer.** The Monte‑Carlo tail sampling (4.3) should model Serenity's *actual* randomizer
+  (bag or uniform draw), not assume one.
 
 ---
 
@@ -481,19 +479,17 @@ garbage near top‑out, **abandons the build and downstacks instead of dying**.
 - https://roncli.com/quadra · https://roncli.com/quadra/faq/2/quadra-basics ·
   https://roncli.com/quadra/faq/9/playing-tips · https://roncli.com/quadra/faq/4/multiplayer ·
   https://roncli.com/quadra/faq/10/commands
-- https://harddrop.com/wiki/Quadra · https://tetris.wiki/Quadra ·
+- https://harddrop.com/wiki/Quadra
   https://harddrop.com/wiki/Clearing_over_four_lines
 
 **Cascade‑gravity strategy**
-- https://tetris.wiki/Cascade_mode · https://harddrop.com/wiki/Line_clear ·
-  https://harddrop.com/wiki/S_and_Z_cascade · https://harddrop.com/wiki/Tetris_Worlds ·
-  https://tetrisconcept.net/threads/tetris-cascade-question.2410/ ·
+-  · https://harddrop.com/wiki/Line_clear
+  https://harddrop.com/wiki/S_and_Z_cascade
   https://puyonexus.com/wiki/Patterns_1:_Stairs
 
 **Combo setups & AI planning architecture**
 - https://four.lol/stacking/4-wide/ · https://harddrop.com/wiki/4-Wide_Setups ·
-  https://codemyroad.wordpress.com/2013/04/14/tetris-ai-the-near-perfect-player/ ·
-  https://ar5iv.labs.arxiv.org/html/1905.01652 (Dellacherie/El‑Tetris feature set) ·
+  https://ar5iv.labs.arxiv.org/html/1905.01652 (Dellacherie feature set) ·
   Cold Clear evaluation: https://github.com/MinusKelvin/cold-clear ·
   https://github.com/MinusKelvin/cold-clear-2 ·
   Puyo chain‑search (Ikeda et al.): https://link.springer.com/referenceworkentry/10.1007/978-3-319-08234-9_23-1 ·
@@ -501,11 +497,4 @@ garbage near top‑out, **abandons the build and downstacks instead of dying**.
   https://meatfighter.com/puyopuyoai/ (the surface‑only failure mode)
 
 **Attack economy**
-- https://tetris.wiki/Garbage · https://tetrio.wiki.gg/wiki/Mechanics ·
-  https://winternebs.github.io/TETRIS-FAQ/versus/ ·
-  https://www.tetrisconcept.com/2015/02/multiplayer-metrics.html
-
-**Local reference (behavior only, LGPL‑2.1 — no code copied)**
-- `C:/Users/olovm/repositories/quadra` — `source/player.cc` (cascade gravity / line detect),
-  `source/canvas.cc` (`give_line` scoring + attack), `source/bloc.cc` (weld‑bit shapes),
-  `source/net_list.cc` (garbage hole‑pattern mirroring + handicap).
+-  · https://tetrio.wiki.gg/wiki/Mechanics

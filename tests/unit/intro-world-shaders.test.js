@@ -15,6 +15,7 @@ import {
 import * as THREE from 'three/webgpu';
 import { context } from 'three/tsl';
 import { IntroWorld } from '../../src/ui/intro-world/intro-world.js';
+import { materialXNoiseFunctions } from './helpers/materialx-noise.js';
 
 const TIERS = ['High', 'Low'];
 const BACKENDS = [['WGSL', THREE.WGSLNodeBuilder], ['GLSL', THREE.GLSLNodeBuilder]];
@@ -118,13 +119,12 @@ describe.each(TIERS)('First Light shaders at %s', (quality) => {
         world.dispose();
     });
 
-    it('builds the sky, the veils, the seven pieces and the motes from node materials', () => {
+    it('builds the sky, the veils, the murmuration and the motes from node materials', () => {
         const names = Object.keys(built).map((k) => k.replace(/^#\d+ /, ''));
         expect(names).toEqual(expect.arrayContaining([
-            'FirstLightSky', 'FirstLightVeils', 'FirstLightMotes',
-            'FirstLightPieceI', 'FirstLightPieceO', 'FirstLightPieceT', 'FirstLightPieceS',
-            'FirstLightPieceZ', 'FirstLightPieceJ', 'FirstLightPieceL',
+            'FirstLightSky', 'FirstLightVeils', 'FirstLightMurmuration', 'FirstLightMotes',
         ]));
+        expect(names.some((n) => /Piece|Form/.test(n))).toBe(false);
     });
 
     it('writes every material for WebGPU and for the WebGL2 fallback without a word', () => {
@@ -140,7 +140,7 @@ describe.each(TIERS)('First Light shaders at %s', (quality) => {
                     expect(reversedEdges(out[stage]), `${key}, ${label} ${stage}`).toEqual([]);
                     expect(out[stage], `${key}, ${label} ${stage}`).not.toMatch(/\bNaN\b|\bInfinity\b|object Object/);
                 }
-                expect(`${out.vertex}${out.fragment}`, `${key}, ${label}`).not.toMatch(/mx_\w+/);
+                expect(materialXNoiseFunctions(`${out.vertex}${out.fragment}`), `${key}, ${label}`).toEqual([]);
             });
         });
     });
