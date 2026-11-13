@@ -3,9 +3,9 @@ import { getLevelRegistry } from '../core/odyssey/LevelRegistry.js';
 import { migrateOdysseyProgressData } from '../core/odyssey/OdysseyStateManager.js';
 import { THEME_REGISTRY, resolveThemeId } from './theme-registry.js';
 
-// Forest is the starter; the 60 orb worlds retain their own rewards. Two themes have no orb:
+// Forest is the starter; the 60 orb worlds retain their own rewards. Three themes have no orb:
 // they are chapter rewards, leaving every authored orb and save identity intact — Thermal Bloom
-// for completing every orb of chapter 1, Painted Ages for chapter 4.
+// for completing every orb of chapter 1, Painted Ages for chapter 4, Abyme for chapter 7.
 export const ODYSSEY_COLLECTION_REWARDS = Object.freeze([
     Object.freeze({
         type: 'chapter',
@@ -18,6 +18,12 @@ export const ODYSSEY_COLLECTION_REWARDS = Object.freeze([
         chapterId: 4,
         themeIds: Object.freeze(['painted-ages']),
         label: 'Complete every orb in Odyssey Chapter 4 · Mountains & Thin-Air Ascension.',
+    }),
+    Object.freeze({
+        type: 'chapter',
+        chapterId: 7,
+        themeIds: Object.freeze(['abyme']),
+        label: 'Complete every orb in Odyssey Chapter 7 · Black Hole & Abstract Transcendence.',
     }),
 ]);
 

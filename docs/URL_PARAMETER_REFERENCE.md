@@ -5,7 +5,7 @@ in development and built games. Search by parameter name, purpose, theme or tool
 by category. Expand an entry for accepted values, the default, examples and source files.
 The reference only displays documentation; it never applies flags, navigates, or saves settings.
 
-The catalog documents **755 parameter names in 974 scoped entries**. The Odyssey overhaul (2026-10-20)
+The catalog documents **800 parameter names in 1072 scoped entries**. The Odyssey overhaul (2026-10-20)
 added `odysseyNoVisitors` (the whale shark and manta of the deep ocean), `odysseyCh6GiantAurora`
 (the retired crown on the ringed giant) and `odysseyCh7Throttle` (the warp drive held at a fixed
 throttle for captures), with the Act II and chapter 8 lanes' own levers. The Cosmic Noir rebuild
@@ -260,6 +260,16 @@ readers are retired with it: `moonlitForceWebGL`, `moonlitQuality` and its `qual
 `moonlitPerf` and `moonlitBaseline`, its share of `baseline`, and the `boardGuide` and
 `eventPhase` controls of the removed `moonlit-forest-master` playground effect, which also leaves
 the `combo`, `event` and `quality` rows (the old theme read all three while active).
+
+Abyme (2026-10-31), a new theme beside the others (the Odyssey chapter 7 reward; it replaces
+none, so no reader was retired), mirrors Black Hole's flag set rather than the five capture
+flags: `abymeForceWebGL` (with the shared `forceWebGL`), `abymeNoDrs` and `abymeNoDRS` (no dynamic
+resolution), `abymeNoGpuDrs` (no GPU-timing feedback) and its share of `themeValidation` (the
+`window.__ABYME_THEME__` handle). Its `abyme` playground effect reads 26 parameters, catalogued as
+its own rows, and `t`; `clearRow` (the lowest row a replayed clear removes), `twist` (the spiral
+the scales wind into, held outright) and `stress` (play live as a very fast player, a hard drop
+every so many seconds) are new names, and `phase` holds the dive part way into a scale. Use `effect=abyme&t=10&phase=<0..1>` for a
+deterministic playground capture.
 
 Use `?` for the first URL parameter and `&` for additional ones, before any `#` fragment:
 

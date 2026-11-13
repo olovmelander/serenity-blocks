@@ -21,17 +21,17 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('one soundtrack per collectible theme', () => {
     it('covers every current theme exactly once with distinct keys and URLs', () => {
-        expect(THEME_MUSIC_CATALOG).toHaveLength(63);
+        expect(THEME_MUSIC_CATALOG).toHaveLength(64);
         expect(THEME_MUSIC_CATALOG.map((song) => song.themeId)).toEqual(THEME_REGISTRY.map((theme) => theme.id));
         for (const field of ['themeId', 'trackKey', 'path']) {
-            expect(new Set(THEME_MUSIC_CATALOG.map((song) => song[field])).size).toBe(63);
+            expect(new Set(THEME_MUSIC_CATALOG.map((song) => song[field])).size).toBe(64);
         }
         // Placeholders share Blood Moon's file; every recording is its own.
         expect(new Set(THEME_MUSIC_CATALOG.map((song) => song.file)).size).toBe(56);
         expect(THEME_MUSIC_CATALOG.filter((song) => !song.placeholder)).toHaveLength(56);
         expect(THEME_MUSIC_CATALOG.filter((song) => song.placeholder).map((song) => song.themeId)).toEqual([
             'winter', 'tornado', 'verdant-hills', 'chromatic-impasto', 'voltage-storm', 'void-ember',
-            'vesper-chrysalis',
+            'vesper-chrysalis', 'abyme',
         ]);
     });
 

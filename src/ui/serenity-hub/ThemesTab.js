@@ -331,6 +331,7 @@ export class ThemesTab {
             Stillwater: 'droplet',
             Parhelion: 'sun',
             'Thermal Bloom': 'droplet',
+            Abyme: 'target',
         };
         return icons[theme.displayName] || 'palette';
     }

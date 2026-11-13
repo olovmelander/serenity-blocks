@@ -3,12 +3,14 @@
 Status: **Implemented and verified on the feature branch; native playthrough remains pending.**
 Date: 2026-10-08.
 
-The campaign contains **60 orbs and 60 unique orb themes**. With the 2026-10-12 additions, the
-game catalog contains **63 themes in total**: starter Forest, the 60 orb rewards, and two
-chapter completion rewards with no orb of their own — **Thermal Bloom** (`thermal-bloom`),
-earned by completing every orb in Chapter 1, Earth Core & Subterranean Origins (orbs 1–5), and
-**Painted Ages**, earned by completing every orb in Chapter 4, Mountains & Thin-Air Ascension
-(orbs 19–26). Each one's song is earned with the theme. Existing chapter completions receive
+The campaign contains **60 orbs and 60 unique orb themes**. With the 2026-10-12 and 2026-10-31
+additions, the game catalog contains **64 themes in total**: starter Forest, the 60 orb
+rewards, and three chapter completion rewards with no orb of their own — **Thermal Bloom**
+(`thermal-bloom`), earned by completing every orb in Chapter 1, Earth Core & Subterranean
+Origins (orbs 1–5), **Painted Ages**, earned by completing every orb in Chapter 4, Mountains &
+Thin-Air Ascension (orbs 19–26), and **Abyme** (`abyme`), earned by completing every orb in
+Chapter 7, Black Hole & Abstract Transcendence (orbs 49–56). Each one's song is earned with the
+theme. Existing chapter completions receive
 the bonus quietly when the collection reconciles. Every orb, chapter boundary and save
 identity remains unchanged; Rainbark keeps orb 47 and the recording it inherited from Cosmic
 Chimes, the theme it replaced.
@@ -182,6 +184,12 @@ energy. Serenity Warp adds game-shaped geometry before Kaleidosonic's fractal fi
 | 54 | Serenity Warp (`serenity-warp`) | Floating tetromino geometry, luminous particles, and warp imagery turn the game itself into an abstract world. |
 | 55 | Kaleidosonic (`kaleidosonic`) | A kaleidoscopic fractal temple of resonant light, rung by every lock and folded deeper by every cascade, completes the abstract chapter. |
 | 56 | Chromatic Impasto (`chromatic-impasto`) | Thick paint-like flow and expressionist colour move fully into abstraction. |
+
+Completing all eight orbs of this chapter (any stars) also grants **Abyme** (`abyme`): the
+player's own board carved in black stone at every scale at once, the camera falling for ever
+into one of its cells, where every larger scale replays the board a beat later. It was added on
+2026-10-31 as the chapter's collection bonus, through `ODYSSEY_COLLECTION_REWARDS` in
+`src/themes/theme-collection.js`; the chapter's last orb, 56, carries it with its own reward.
 
 ### Chapter 8 — Urban Dreams Encore, orbs 57–60
 
@@ -384,11 +392,12 @@ challenges are unchanged.
 The automated acceptance checks cover:
 
 - Exactly 60 playable orbs, 60 unique orb themes, and 61 active themes including starter Forest
-  (62 since Thermal Bloom was added on 2026-10-12).
+  (64 since the chapter rewards Thermal Bloom and Painted Ages, 2026-10-12, and Abyme,
+  2026-10-31, were added).
 - No active Bioluminescence II catalog entry, orb, reward, selection route, or shipped dependency.
 - No bonus theme routes; each nonstarter active theme has exactly one orb requirement. (Since
-  2026-10-12 the one exception is Thermal Bloom, which has no orb and is the chapter 1
-  collection bonus.)
+  then the exceptions are the chapter collection bonuses, which have no orb: Thermal Bloom for
+  chapter 1, Painted Ages for chapter 4 and Abyme for chapter 7.)
 - Cinder Drift at 1/chapter 1; Vesper at 43/chapter 6; Serenity Warp at 55/chapter 7; Neon Dusk at 58/chapter 8.
 - Chapter ranges, presentations, path positions, and finale behavior consistent with 60 orbs.
 - Successful local and Cloud migration without identity collisions or invented clears.

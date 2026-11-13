@@ -440,6 +440,13 @@ const RAW_THEME_REGISTRY = [
         icon: './thermal-bloom/thermal-bloom-theme-icon.png',
         group: 'biomes',
     },
+    {
+        id: 'abyme',
+        displayName: 'Abyme',
+        module: './abyme/abyme-theme.js',
+        icon: './abyme/abyme-theme-icon.png',
+        group: 'abstract',
+    },
 ];
 
 const HEAVY_GPU_THEME_IDS = new Set([
@@ -501,6 +508,7 @@ const HEAVY_GPU_THEME_IDS = new Set([
     'moonlit-greenhouse',
     'painted-ages',
     'thermal-bloom',
+    'abyme',
     'rainbark',
     'high-coast',
     'sunfall',

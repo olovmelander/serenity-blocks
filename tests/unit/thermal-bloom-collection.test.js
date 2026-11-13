@@ -137,7 +137,7 @@ describe('Thermal Bloom, the chapter 1 collection bonus', () => {
 
         const receipt = complete(collection, state, 5);
         expect(receipt).toEqual({
-            themeIds: ['pyrestorm', THEME], totalOwned: 8, totalThemes: 63, persisted: true, sourceLevelId: 5,
+            themeIds: ['pyrestorm', THEME], totalOwned: 8, totalThemes: 64, persisted: true, sourceLevelId: 5,
         });
         expect(collection.isUnlocked(THEME)).toBe(true);
         expect(collection.exportData().grants[THEME]).toEqual({
@@ -166,7 +166,7 @@ describe('Thermal Bloom, the chapter 1 collection bonus', () => {
         expect(collection.exportData().grants[THEME]).toEqual({
             source: 'chapter', earnedAt: new Date(NOW).toISOString(),
         });
-        expect(collection.getSummary()).toEqual({ owned: 7, total: 63, newCount: 0 });
+        expect(collection.getSummary()).toEqual({ owned: 7, total: 64, newCount: 0 });
         expect(collection.getThemeStatus(THEME)).toMatchObject({ owned: true, isNew: false });
         expect(JSON.parse(storage.getItem(THEME_COLLECTION_STORAGE_KEY)).grants[THEME].source).toBe('chapter');
     });

@@ -3049,6 +3049,12 @@ body.serenity-hub-open .theme-container.active {
     overflow: hidden;
 }
 
+/* --- Abyme Theme (the board carved at every scale: a WebGPU canvas, src/themes/abyme/) --- */
+#abyme-theme {
+    background: #020203;
+    overflow: hidden;
+}
+
 /* --- Thermal Bloom Theme (a steaming hydrothermal basin: a WebGPU canvas, src/themes/thermal-bloom/) --- */
 #thermal-bloom-theme {
     background: #7e97a8;

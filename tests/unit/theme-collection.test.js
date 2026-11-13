@@ -60,7 +60,7 @@ describe('durable Odyssey theme collection', () => {
     it('starts with Forest only and gives every registered theme an attainable route', () => {
         const collection = createCollection();
         expect(collection.getOwnedThemeIds()).toEqual(['forest']);
-        expect(collection.getSummary()).toEqual({ owned: 1, total: 63, newCount: 0 });
+        expect(collection.getSummary()).toEqual({ owned: 1, total: 64, newCount: 0 });
         THEME_REGISTRY.forEach(({ id }) => expect(collection.getThemeStatus(id).requirement.type)
             .not.toBe('unavailable'));
         expect(collection.getThemeStatus('cinder-drift')).toMatchObject({
@@ -77,7 +77,7 @@ describe('durable Odyssey theme collection', () => {
         const unsubscribe = collection.subscribe(listener);
         const receipt = complete(collection, state, 1);
         expect(receipt).toEqual({
-            themeIds: ['cinder-drift'], totalOwned: 2, totalThemes: 63, persisted: true, sourceLevelId: 1,
+            themeIds: ['cinder-drift'], totalOwned: 2, totalThemes: 64, persisted: true, sourceLevelId: 1,
         });
         expect(collection.getThemeStatus('cinder-drift').isNew).toBe(true);
         expect(complete(collection, state, 1).themeIds).toEqual([]);
@@ -89,7 +89,7 @@ describe('durable Odyssey theme collection', () => {
         expect(listener).toHaveBeenCalledTimes(2);
     });
 
-    it('grants all 63 themes over the real 60-orb campaign: one per orb, plus the chapter bonuses', () => {
+    it('grants all 64 themes over the real 60-orb campaign: one per orb, plus the chapter bonuses', () => {
         const collection = createCollection();
         const state = new OdysseyStateManager({ levelRegistry: registry });
         const grants = [];
@@ -99,12 +99,12 @@ describe('durable Odyssey theme collection', () => {
             receipts.push(receipt);
             grants.push(...receipt.themeIds);
         }
-        expect(grants).toHaveLength(62);
-        expect(new Set(grants).size).toBe(62);
+        expect(grants).toHaveLength(63);
+        expect(new Set(grants).size).toBe(63);
         receipts.forEach((receipt, index) => {
-            // Orb 5 closes chapter 1 and orb 26 chapter 4: their receipts also carry the chapter's
-            // bonus (Thermal Bloom, Painted Ages), after the orb's own theme.
-            const bonus = { 5: ['thermal-bloom'], 26: ['painted-ages'] }[index + 1] || [];
+            // Orb 5 closes chapter 1, orb 26 chapter 4 and orb 56 chapter 7: their receipts also
+            // carry the chapter's bonus (Thermal Bloom, Painted Ages, Abyme), after the orb's own theme.
+            const bonus = { 5: ['thermal-bloom'], 26: ['painted-ages'], 56: ['abyme'] }[index + 1] || [];
             expect(receipt.themeIds).toEqual([registry.getLevel(index + 1).theme.primary, ...bonus]);
         });
         // Every chapter ends on its rival duel, so the chapter bonus arrives with the duel orb.
@@ -117,7 +117,7 @@ describe('durable Odyssey theme collection', () => {
         expect(receipts[53].themeIds).toEqual(['serenity-warp']);
         expect(receipts[58].themeIds).toEqual(['neon-district']);
         expect(receipts[59].themeIds).toEqual(['synthwave-sunset']);
-        expect(createCollection().getSummary().owned).toBe(63);
+        expect(createCollection().getSummary().owned).toBe(64);
     });
 
     it('requires every Chapter 4 orb, then awards Painted Ages once with the final missing orb', () => {
@@ -148,7 +148,7 @@ describe('durable Odyssey theme collection', () => {
         const collection = createCollection();
         expect(collection.isUnlocked('painted-ages')).toBe(true);
         expect(collection.getThemeStatus('painted-ages').isNew).toBe(false);
-        expect(collection.getSummary()).toEqual({ owned: 10, total: 63, newCount: 0 });
+        expect(collection.getSummary()).toEqual({ owned: 10, total: 64, newCount: 0 });
         expect(storage.getItem(ODYSSEY_PROGRESS_STORAGE_KEY)).toBe(progress);
         expect(collection.reconcileFromOdyssey().themeIds).toEqual([]);
     });
@@ -327,7 +327,7 @@ describe('durable Odyssey theme collection', () => {
             grants: { 'bioluminescence-2': { source: 'odyssey', levelId: 10 } },
         }));
         const collection = createCollection();
-        expect(collection.getSummary()).toEqual({ owned: 1, total: 63, newCount: 0 });
+        expect(collection.getSummary()).toEqual({ owned: 1, total: 64, newCount: 0 });
         expect(collection.getOwnedThemeIds()).toEqual(['forest']);
         expect(collection.isUnlocked('bioluminescence-2')).toBe(false);
         expect(collection.isUnlocked('bioluminescence')).toBe(false);

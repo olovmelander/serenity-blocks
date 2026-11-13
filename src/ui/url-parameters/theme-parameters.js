@@ -265,6 +265,7 @@ const captureEntries = captureThemes.flatMap(([id, prefix, label, parts, partsNo
 ]);
 
 const rendererAliases = [
+    ['abyme', 'abymeForceWebGL', 'Abyme', ON],
     ['aurora', 'auroraForceWebGL', 'Aurora', ON],
     ['black-hole', 'blackHoleForceWebGL', 'Black Hole', ON],
     ['blood-moon',
@@ -404,7 +405,8 @@ const playbackEntries = [
     ),
 ]);
 
-const validationIds = ['aurora',
+const validationIds = ['abyme',
+    'aurora',
     'black-hole',
     'crystal-cave',
     'fall',
@@ -468,8 +470,8 @@ export const THEME_URL_PARAMETERS = [
     ...simpleSeedEntries,
     toggle(
         'themeValidation',
-        'Aurora, Black Hole, Crystal Cave, Fall, Forest, Golden Forest, Sakura Twilight, Stellar Drift, Summer, '
-            + 'Verdant Hills',
+        'Abyme, Aurora, Black Hole, Crystal Cave, Fall, Forest, Golden Forest, Sakura Twilight, Stellar Drift, '
+            + 'Summer, Verdant Hills',
         'Expose the current theme instance on a theme-specific window debug handle.',
         validationIds.map(source),
     ),
@@ -486,6 +488,19 @@ export const THEME_URL_PARAMETERS = [
         'Black Hole / WebGPU',
         'Disable GPU-timing-driven dynamic resolution feedback.',
         [source('black-hole')],
+    ),
+    ...aliases(
+        ['abymeNoDrs',
+            'abymeNoDRS'],
+        'Abyme',
+        'Disable dynamic render resolution.',
+        [source('abyme')],
+    ),
+    toggle(
+        'abymeNoGpuDrs',
+        'Abyme / WebGPU',
+        'Disable GPU-timing-driven dynamic resolution feedback.',
+        [source('abyme')],
     ),
 
     ...oldCaptureEntries,

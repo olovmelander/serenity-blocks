@@ -23,8 +23,8 @@ describe('Odyssey exclusive orb themes', () => {
     });
 
     it('gives every non-starter theme exactly one route: its own orb, or a chapter bonus', () => {
-        expect(bonusThemes).toEqual(['thermal-bloom', 'painted-ages']);
-        expect(THEME_REGISTRY).toHaveLength(63);
+        expect(bonusThemes).toEqual(['thermal-bloom', 'painted-ages', 'abyme']);
+        expect(THEME_REGISTRY).toHaveLength(64);
         expect(catalog.has('bioluminescence-2')).toBe(false);
         const routes = ['forest', ...orbThemes, ...bonusThemes];
         expect(routes).toHaveLength(THEME_REGISTRY.length);
@@ -40,6 +40,11 @@ describe('Odyssey exclusive orb themes', () => {
             chapterId: 4,
             themeIds: ['painted-ages'],
             label: 'Complete every orb in Odyssey Chapter 4 · Mountains & Thin-Air Ascension.',
+        }, {
+            type: 'chapter',
+            chapterId: 7,
+            themeIds: ['abyme'],
+            label: 'Complete every orb in Odyssey Chapter 7 · Black Hole & Abstract Transcendence.',
         }]);
         expect(registry.getLevel(46).theme.primary).toBe('rainbark');
         expect(catalog.has('rainbark')).toBe(true);

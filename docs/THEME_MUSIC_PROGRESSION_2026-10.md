@@ -7,14 +7,20 @@ Date: 2026-10-08. Status: implemented and verified on the feature branch; native
 > recordings and 7 placeholders (Winter, Tornado, Verdant Hills, Chromatic Impasto, Voltage
 > Storm, Void Ember, Vesper Chrysalis), which still play Blood Moon's file under a URL of
 > their own (2026-10-22). Prompts and status: `docs/SUNO_PLACEHOLDER_PROMPTS_2026-10.md`.
+>
+> **Update 2026-10-31:** **Abyme**, the Chapter 7 completion reward (orbs 49–56), adds a 64th
+> theme and song. Its song is a placeholder: Blood Moon's file under its own URL
+> (`blood-moon.mp3?song=abyme`), so no copy ships. The collection is 56 recordings and 8
+> placeholders.
 
 Every active theme has exactly one soundtrack assignment and its own song file. The active
-collection contains **62 themes and 62 songs**. Forest and **Echoes of the Soul** are available
+collection contains **64 themes and 64 songs**. Forest and **Echoes of the Soul** are available
 on a fresh installation. Successfully completing an Odyssey orb permanently grants its
 theme and song together. Two 2026-10-12 additions have no orb and are earned with a chapter:
 **Thermal Bloom**'s theme and song by completing every orb of Chapter 1 (1–5), **Painted Ages**'
 by completing all eight Chapter 4 orbs (19–26); prior chapter completions receive them quietly
-through collection reconciliation. These additions preserve every existing theme, song
+through collection reconciliation, as **Abyme**'s are by completing all eight Chapter 7 orbs
+(49–56, added 2026-10-31). These additions preserve every existing theme, song
 assignment and orb. Historical verification counts below describe the 2026-10-08 release.
 
 There are **31 existing recordings and 31 placeholder files**. The placeholders are separate,
@@ -25,7 +31,7 @@ bytes (246.51 MiB) to the uncompressed game assets. Git stores identical content
 
 Five older, unassigned recordings remain on disk for compatibility and future use:
 Candlelit Monastery, Cherry Blossom Garden, Falling Pieces, Floating Islands, and Meditation
-Temple. They are outside the active 62-song collection and are not extra starter unlocks.
+Temple. They are outside the active 64-song collection and are not extra starter unlocks.
 
 ## Ownership and playback
 
@@ -53,7 +59,7 @@ track rather than exposing unrelated recordings.
 
 The Music tab keeps locked songs visible with a lock indicator, their associated theme, and
 the precise Odyssey requirement. Collected songs appear first and a collection counter
-starts at **1 / 62**. Inspecting a locked song offers the existing Continue Odyssey route;
+starts at **1 / 64**. Inspecting a locked song offers the existing Continue Odyssey route;
 it does not start a level or grant ownership. Temporary Odyssey playback is identified as
 uncollected when appropriate.
 
@@ -69,7 +75,7 @@ Append `?unlockAll=1` to the game URL, for example
 `&unlockAll=1` instead. This works in both the development server and built game.
 Remove the parameter and reload to restore normal collection access.
 
-The flag makes all 63 themes and their songs available for selection. Collection menus
+The flag makes all 64 themes and their songs available for selection. Collection menus
 label unearned items **Development access** and show available counts separately from
 genuine collection progress. It creates no grants, completed orbs, stars, new-item badges,
 or Cloud ownership. Genuine orb completions still save their usual rewards. Odyssey's
@@ -108,8 +114,8 @@ The source used for all placeholder copies has SHA-256
 ## Assignment inventory
 
 The following inventory is generated from the canonical mapping and the current 60-orb
-campaign. Forest is the sole starter; orb songs follow their theme's orb, while Thermal Bloom
-and Painted Ages follow their Chapter 1 and Chapter 4 completion rewards.
+campaign. Forest is the sole starter; orb songs follow their theme's orb, while Thermal Bloom,
+Painted Ages and Abyme follow their Chapter 1, Chapter 4 and Chapter 7 completion rewards.
 
 | Orb | Theme | Song file | Recording |
 |---|---|---|---|
@@ -176,6 +182,7 @@ and Painted Ages follow their Chapter 1 and Chapter 4 completion rewards.
 | 60 | Synthwave Sunset | `synthwave-sunset-placeholder-song.mp3` | Blood Moon placeholder |
 | Chapter 1 bonus | Thermal Bloom | `thermal-bloom-placeholder-song.mp3` | Blood Moon placeholder |
 | Chapter 4 bonus | Painted Ages | `painted-ages-placeholder-song.mp3` | Blood Moon placeholder |
+| Chapter 7 bonus | Abyme | `blood-moon.mp3?song=abyme` | Blood Moon placeholder (no copy) |
 
 ## Verification
 

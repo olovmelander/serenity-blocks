@@ -1,5 +1,14 @@
 [
   {
+    "themeId": "abyme",
+    "trackKey": "Abyme",
+    "name": "Abyme",
+    "file": "blood-moon.mp3",
+    "path": "./assets/music/blood-moon.mp3?song=abyme",
+    "placeholder": true,
+    "placeholderSource": "blood-moon.mp3"
+  },
+  {
     "name": "Aether Tides",
     "file": "aether-tides.mp3",
     "path": "./assets/music/aether-tides.mp3",

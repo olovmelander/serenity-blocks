@@ -1,4 +1,5 @@
 const THEME_PRIMARY_COLORS = Object.freeze({
+    abyme: '#f0a24b',
     'aether-tides': '#7cc8ff',
     'astral-weave': '#31d7ff',
     aurora: '#59f3cf',
