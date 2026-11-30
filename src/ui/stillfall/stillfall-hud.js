@@ -365,7 +365,7 @@ class StillfallHud {
             }
         });
         this.live = document.createElement('p');
-        this.live.className = 'stillfall-live';
+        this.live.className = 'stillfall-live sb-sr-only';
         this.live.setAttribute('aria-live', 'polite');
         this.panel.appendChild(this.live);
         this.content = document.createElement('div');

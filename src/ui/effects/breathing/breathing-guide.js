@@ -242,7 +242,7 @@ export class BreathingGuide {
         this.chapterNote = el('p', 'breath-guide__chapter-note');
         this.chapter.append(this.chapterEyebrow, this.chapterTitle, this.chapterNote);
         // A session speaks its stages here; the phase word would chatter in a fast round.
-        this.announcer = el('div', 'breath-guide__announcer');
+        this.announcer = el('div', 'breath-guide__announcer sb-sr-only');
         this.announcer.setAttribute('role', 'status');
         this.announcer.setAttribute('aria-live', 'polite');
         this.announcer.setAttribute('aria-atomic', 'true');

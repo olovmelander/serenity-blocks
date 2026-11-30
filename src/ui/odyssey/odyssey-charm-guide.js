@@ -165,7 +165,8 @@ function createHeader(guide, select) {
     bag.appendChild(meter);
     header.appendChild(bag);
 
-    const back = el('button', 'sb-btn sb-ody-charms__close', 'Back to the map');
+    // The sheets' Close tile (keystone.css .sb-sheet__close), named for where it goes.
+    const back = el('button', 'sb-btn sb-sheet__close sb-ody-charms__close', 'Back to the map');
     back.type = 'button';
     back.setAttribute?.('data-charm-guide-action', 'close');
     appendKeyHint(back, 'Esc', 'B');

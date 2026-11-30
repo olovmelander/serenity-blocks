@@ -7,7 +7,8 @@
  * - Join, drop into a game under way, or watch
  * - Join a friend's match by its lobby ID
  *
- * Escape, the close tile and Back all return to the main menu. A failed join keeps
+ * Escape, B and the head's Close return to the main menu (the foot's Back did the same and
+ * went, 2026-11-30). A failed join keeps
  * the browser open with the reason inline (`showError`).
  * Styles: public/styles/keystone-multiplayer.css (#lobby-browser).
  */
@@ -78,13 +79,13 @@ export class LobbyBrowser {
       <div class="sb-mp-sheet lobby-browser-modal" role="dialog" aria-modal="true"
            aria-labelledby="lobby-browser-title" aria-describedby="lobby-browser-lede">
         <div class="sb-mp-sheet__panel">
-          <header class="lobby-browser-header sb-mp-sheet__header">
-            <div class="sb-mp-sheet__heading">
+          <header class="lobby-browser-header sb-mp-sheet__header sb-sheet__head">
+            <div class="sb-mp-sheet__heading sb-sheet__titles">
               <p class="sb-eyebrow">Stack · Online versus</p>
-              <h2 class="sb-mp-sheet__title" id="lobby-browser-title">Online versus</h2>
+              <h2 class="sb-mp-sheet__title sb-sheet__title" id="lobby-browser-title">Online versus</h2>
               <p class="sb-mp-sheet__lede" id="lobby-browser-lede">Join an open match, drop into one under way, or create your own.</p>
             </div>
-            <button type="button" class="sb-btn sb-btn--quiet sb-mp-close" id="close-lobby-browser" aria-label="Close and return to the menu"><span>Close</span><kbd class="sb-kbd" data-key aria-hidden="true">Esc</kbd><kbd class="sb-kbd" data-pad aria-hidden="true">B</kbd></button>
+            <button type="button" class="sb-btn sb-sheet__close sb-mp-close" id="close-lobby-browser" aria-label="Close and return to the menu"><span>Close</span><kbd class="sb-kbd" data-key aria-hidden="true">Esc</kbd><kbd class="sb-kbd" data-pad aria-hidden="true">B</kbd></button>
           </header>
 
           <!-- The matches first; joining a friend by ID is the way in when the list can't
@@ -122,12 +123,11 @@ export class LobbyBrowser {
 
           <footer class="lobby-browser-footer sb-mp-sheet__footer">
             <ul class="sb-hints sb-mp-sheet__hints" aria-hidden="true">
-              <li><kbd class="sb-kbd" data-key>Esc</kbd><kbd class="sb-kbd" data-pad>B</kbd>Back</li>
+              <li><kbd class="sb-kbd" data-key>Esc</kbd><kbd class="sb-kbd" data-pad>B</kbd>Close</li>
               <li><kbd class="sb-kbd" data-key>Tab</kbd>Move</li>
             </ul>
             <p class="lobby-count sb-mp-count" aria-live="polite"><span id="lobby-count">0</span> <span class="lobby-count__label">matches listed</span></p>
             <div class="sb-mp-sheet__actions">
-              <button type="button" class="sb-btn sb-btn--quiet" id="lobby-browser-back">Back</button>
               <button type="button" class="sb-btn sb-btn--primary" id="create-match-btn">${mpIcon('plus', 16)}<span>Create match</span></button>
             </div>
           </footer>
@@ -156,7 +156,6 @@ export class LobbyBrowser {
    */
     setupEventListeners() {
         this.container.querySelector('#close-lobby-browser').addEventListener('click', () => this.cancel());
-        this.container.querySelector('#lobby-browser-back')?.addEventListener('click', () => this.cancel());
         this.container.querySelector('.lobby-browser-overlay').addEventListener('click', () => this.cancel());
         this.container.querySelector('#create-match-btn').addEventListener('click', () => this.showCreateMatchModal());
         this.container.querySelector('#refresh-lobbies-btn').addEventListener('click', () => this.refresh());

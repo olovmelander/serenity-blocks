@@ -478,16 +478,6 @@ body.start-modal-open .breath-guide {
 .breath-guide.is-paused .breath-guide__cycle,
 .breath-guide.is-paused .breath-guide__button--breathe { opacity: 0.45; }
 
-/* Read to screen readers only: a session's stages, a hold that is ready to end. */
-.breath-guide__announcer {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-}
-
 /* The intention you chose, as you arrive and as you rest. */
 .breath-guide__intention {
     display: none;

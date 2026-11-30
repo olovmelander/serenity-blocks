@@ -386,7 +386,7 @@ export class OdysseyHUD {
 
         // State changes are spoken once (used, armed, ended); the countdown is not.
         this.charmsLive = document.createElement('p');
-        this.charmsLive.className = 'charms-live';
+        this.charmsLive.className = 'charms-live sb-sr-only';
         this.charmsLive.role = 'status';
         this.charmsLive.ariaLive = 'polite';
         section.appendChild(this.charmsLive);

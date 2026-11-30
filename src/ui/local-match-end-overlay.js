@@ -142,7 +142,7 @@ export function showLocalMatchEnd({
                 </header>
                 <div class="match-end-scroll-area sb-mp-sheet__body">
                     <table class="lme-table" style="--players:${players.length}">
-                        <caption class="mr-sr">Match statistics for each player</caption>
+                        <caption class="sb-sr-only">Match statistics for each player</caption>
                         <thead><tr><th scope="col" class="lme-stat lme-stat--head">Statistic</th>${head}</tr></thead>
                         ${body}
                     </table>

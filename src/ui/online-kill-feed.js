@@ -250,7 +250,7 @@ export class OnlineKillFeed {
             return `
                 <div class="${classes.join(' ')}">
                     <span class="killer"${killerStyle}>${this._escapeHtml(killerLabel)}</span>
-                    <span class="kf-icon kf-icon--swords" aria-hidden="true"></span><span class="kf-sr">eliminated</span>
+                    <span class="kf-icon kf-icon--swords" aria-hidden="true"></span><span class="sb-sr-only">eliminated</span>
                     <span class="victim"${victimStyle}>${this._escapeHtml(item.victim)}</span>
                 </div>
             `;

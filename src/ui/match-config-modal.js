@@ -2,8 +2,8 @@
  * Match Configuration Modal — "Create a match" (Keystone sheet).
  *
  * UI for configuring and creating new online FFA matches. It replaces the lobby
- * browser while open: Back, the close tile and Escape return to the browser
- * (`onCancel`). A failed create keeps the sheet open with the reason inline.
+ * browser while open: Escape, B, the head's Close and the foot's Back to matches return to
+ * the browser (`onCancel`): one step back in the stack, so the foot names where it goes. A failed create keeps the sheet open with the reason inline.
  * Styles: public/styles/keystone-multiplayer.css (#match-config-modal).
  */
 import { enhanceSegmented } from './components/cosmic-select.js';
@@ -114,12 +114,12 @@ export class MatchConfigModal {
       <div class="match-config-overlay" aria-hidden="true"></div>
       <div class="sb-mp-sheet" role="dialog" aria-modal="true" aria-labelledby="match-config-title">
         <div class="match-config-content sb-mp-sheet__panel">
-          <header class="match-config-header sb-mp-sheet__header">
-            <div class="sb-mp-sheet__heading">
+          <header class="match-config-header sb-mp-sheet__header sb-sheet__head">
+            <div class="sb-mp-sheet__heading sb-sheet__titles">
               <p class="sb-eyebrow">Online versus</p>
-              <h2 class="sb-mp-sheet__title" id="match-config-title">Create a match</h2>
+              <h2 class="sb-mp-sheet__title sb-sheet__title" id="match-config-title">Create a match</h2>
             </div>
-            <button type="button" class="sb-btn sb-btn--quiet sb-mp-close" id="close-match-config" aria-label="Close and return to the match list"><span>Close</span><kbd class="sb-kbd" data-key aria-hidden="true">Esc</kbd><kbd class="sb-kbd" data-pad aria-hidden="true">B</kbd></button>
+            <button type="button" class="sb-btn sb-sheet__close sb-mp-close" id="close-match-config" aria-label="Close and return to the match list"><span>Close</span><kbd class="sb-kbd" data-key aria-hidden="true">Esc</kbd><kbd class="sb-kbd" data-pad aria-hidden="true">B</kbd></button>
           </header>
 
           <form id="match-config-form" class="match-config-form sb-mp-sheet__form" novalidate>
@@ -249,11 +249,11 @@ export class MatchConfigModal {
             <footer class="form-actions sb-mp-sheet__footer">
               <p class="sb-mp-alert" id="match-config-error" role="alert" hidden></p>
               <ul class="sb-hints sb-mp-sheet__hints" aria-hidden="true">
-                <li><kbd class="sb-kbd" data-key>Esc</kbd><kbd class="sb-kbd" data-pad>B</kbd>Back</li>
+                <li><kbd class="sb-kbd" data-key>Esc</kbd><kbd class="sb-kbd" data-pad>B</kbd>Close</li>
                 <li><kbd class="sb-kbd" data-key>Enter</kbd><kbd class="sb-kbd" data-pad>A</kbd>Create</li>
               </ul>
               <div class="sb-mp-sheet__actions">
-                <button type="button" class="sb-btn sb-btn--quiet" id="cancel-match-config">Back</button>
+                <button type="button" class="sb-btn sb-btn--quiet" id="cancel-match-config">Back to matches</button>
                 <button type="submit" class="sb-btn sb-btn--primary" id="create-match-submit">Create match</button>
               </div>
             </footer>

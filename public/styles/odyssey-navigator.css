@@ -290,12 +290,6 @@
     background: rgba(var(--nav-hue-rgb), 0.16);
 }
 
-#odyssey-level-select .odyssey-nav__close {
-    --sb-btn-h: 44px;
-    gap: 10px;
-    padding: 0 12px 0 18px;
-}
-
 /* ---- Body: the ascent beside the stage ---------------------------------------------- */
 #odyssey-level-select .odyssey-nav__body {
     flex: 1 1 auto;

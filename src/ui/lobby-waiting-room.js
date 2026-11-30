@@ -66,7 +66,9 @@ export class LobbyWaitingRoom {
         <div class="watch-controls wr-head">
             <div class="watch-controls-row wr-head__row">
                 <p class="sb-eyebrow">Online lobby</p>
-                <button type="button" class="sb-btn sb-btn--quiet wr-leave" id="leave-lobby-btn">${mpIcon('leave', 16)}<span>Leave</span></button>
+                <!-- The sheets' Close tile (keystone.css .sb-sheet__close) with its own word: Escape and B
+                     leave too, after the in-app confirm. -->
+                <button type="button" class="sb-btn sb-sheet__close wr-leave" id="leave-lobby-btn"><span>Leave</span><kbd class="sb-kbd" data-key aria-hidden="true">Esc</kbd><kbd class="sb-kbd" data-pad aria-hidden="true">B</kbd></button>
             </div>
             <div class="lobby-header-info">
                 <h2 id="room-name" class="wr-title">Connecting…</h2>

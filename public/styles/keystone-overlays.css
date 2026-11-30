@@ -901,19 +901,6 @@
     font-weight: 600;
 }
 
-/* Spoken once per state change; never seen. */
-#odyssey-hud .charms-live {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-    border: 0;
-}
-
 /* Long Breath: the clock flashes as it gains its seconds. */
 #odyssey-hud .time-value.is-extended {
     animation: charm-clock 1.2s ease-out;

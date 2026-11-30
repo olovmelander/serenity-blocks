@@ -15,7 +15,6 @@
 
 /* ---- The sheet ------------------------------------------------------------------ */
 :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) {
-    --sb-sheet-pad: clamp(20px, 2.6vw, 34px);
     box-sizing: border-box;
     padding: clamp(10px, 3vh, 32px) clamp(10px, 2.4vw, 32px);
     background: rgba(5, 4, 14, 0.72);
@@ -97,66 +96,9 @@
     animation: none;
 }
 
-/* ---- Header: eyebrow, title, Close ------------------------------------------------ */
-:is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__head {
-    position: relative;
-    display: flex;
-    flex: none;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px 24px;
-    margin: 0;
-    padding: clamp(22px, 3.4vh, 32px) var(--sb-sheet-pad) clamp(14px, 2.2vh, 20px);
-    border: 0;
-    background: none;
-}
-
-:is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__titles {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    min-width: 0;
-}
-
-:is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__title {
-    flex-shrink: 0;
-    margin: 0;
-    padding: 0;
-    color: var(--sb-text);
-    background: none;
-    -webkit-background-clip: border-box;
-    background-clip: border-box;
-    -webkit-text-fill-color: currentColor;
-    font: 700 var(--sb-fs-title) / 1.08 var(--sb-font-display);
-    letter-spacing: -0.005em;
-    text-align: left;
-    text-transform: none;
-    text-shadow: none;
-    filter: none;
-    animation: none;
-}
-
-:is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__title::after {
-    content: none;
-}
-
-:is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: 2px;
-}
-
+/* ---- Buttons. The head (eyebrow, title, Close) is keystone.css's .sb-sheet__head. ------ */
 :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-btn {
     --sb-btn-h: 44px;
-}
-
-:is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__close {
-    --sb-btn-h: 40px;
-    gap: 10px;
-    padding: 0 10px 0 14px;
 }
 
 :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-btn svg {
@@ -605,7 +547,7 @@
 }
 
 #demo-browser-modal .demo-browser-toolbar {
-    margin: 2px 0 0;
+    margin: 0;
     padding: 0;
     border: 0;
 }
@@ -1172,53 +1114,6 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
     border-top: 1px solid var(--sb-line);
 }
 
-:is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-board-tabs,
-:is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-view-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    padding: 3px;
-    border: 1px solid var(--sb-line);
-    border-radius: 11px;
-    background: rgba(var(--sb-night-rgb), 0.35);
-    width: fit-content;
-}
-
-:is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-tab {
-    position: relative;
-    min-height: 30px;
-    padding: 0 11px;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    background: transparent;
-    box-shadow: none;
-    color: var(--sb-text-muted);
-    font: 600 0.5625rem / 1 var(--sb-font-display);
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    cursor: pointer;
-    transition:
-        background var(--sb-dur-2) var(--sb-ease-lock),
-        color var(--sb-dur-2) var(--sb-ease-lock);
-}
-
-:is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-tab:hover {
-    background: rgba(var(--sb-cream-rgb), 0.06);
-    color: var(--sb-text);
-}
-
-:is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-tab.active {
-    border-color: var(--sb-line-strong);
-    background: rgba(var(--sb-cream-rgb), 0.1);
-    box-shadow: none;
-    color: var(--sb-text);
-}
-
-:is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-tab:focus-visible {
-    outline: 2px solid rgba(var(--sb-cream-rgb), 0.82);
-    outline-offset: 2px;
-}
-
 :is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-entries {
     display: flex;
     flex-direction: column;
@@ -1272,15 +1167,6 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
  * Responsive
  * ================================================================================ */
 @media (max-height: 760px) and (min-width: 701px) {
-    :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__head {
-        padding-top: 20px;
-        padding-bottom: 12px;
-    }
-
-    :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__titles {
-        gap: 9px;
-    }
-
     :is(#game-over-modal, #demo-complete-modal) .stats-header {
         margin-bottom: 16px;
         padding-bottom: 16px;
@@ -1298,7 +1184,6 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
 
 @media (max-width: 700px) {
     :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) {
-        --sb-sheet-pad: 18px;
         padding: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom));
     }
 
@@ -1307,17 +1192,9 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
         border-radius: 22px;
     }
 
-    :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__head {
+    /* Import takes a row of its own under the title. */
+    #demo-browser-modal .sb-sheet__head {
         flex-wrap: wrap;
-        padding-top: 20px;
-    }
-
-    :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__title {
-        font-size: 1.375rem;
-    }
-
-    :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__close kbd {
-        display: none;
     }
 
     #high-scores-modal .hs-row,
@@ -1415,8 +1292,7 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
     #high-scores-modal .hs-row,
     #demo-browser-modal .demo-card,
     #demo-browser-modal .demo-action,
-    #demo-browser-modal .demo-action__label,
-    :is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-tab {
+    #demo-browser-modal .demo-action__label {
         transition: none !important;
     }
 }
@@ -1438,7 +1314,7 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
 }
 .steam-score-sharing button + button { margin-inline-start: .5rem; }
 #level-panel-records summary { cursor: pointer; }
-#level-panel-records summary:focus-visible, .steam-leaderboard-panel :focus-visible {
+#level-panel-records summary:focus-visible, .steam-leaderboard-panel :focus-visible:not(.sb-tab) {
     outline: 2px solid currentColor;
     outline-offset: 2px;
 }

@@ -417,7 +417,7 @@ export class MatchResultsModal {
             }).join('');
             statsTableEl.innerHTML = `
         <table class="stats-table">
-          <caption class="mr-sr">Final standings</caption>
+          <caption class="sb-sr-only">Final standings</caption>
           <thead>
             <tr>
               <th scope="col" class="col-rank"><abbr title="Place">#</abbr></th>

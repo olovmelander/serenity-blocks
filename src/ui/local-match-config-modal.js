@@ -2,13 +2,12 @@
  * Local Match Configuration Modal — "Local versus" (Keystone sheet).
  *
  * UI for configuring local multiplayer matches (2-4 players, each human or bot).
- * Opened by the main menu's Local Versus entry; Escape, the close tile and Back all
- * return to the menu.
+ * Opened by the main menu's Local Versus entry; Escape, B and the head's Close return to the
+ * menu (one way back: the foot's Back did the same and went, 2026-11-30).
  *
  * Layout: one sheet — the PLAYERS zone (a seat card per player
  * with its hue, human/bot, bot skill, handicap and team) and the RULES zone
- * (segmented controls), with Back and the one primary action, Start match, in the
- * footer. Every control is a CosmicSelect over a native <select> (the cosmic cursor
+ * (segmented controls), with the one primary action, Start match, in the footer. Every control is a CosmicSelect over a native <select> (the cosmic cursor
  * works over them; native <select> popups break it). The native <select>s remain the
  * form source of truth, so the emitted config is unchanged: `buildLocalMatchConfig`
  * is pure and keeps its field names. The last setup is remembered locally.
@@ -267,13 +266,13 @@ export class LocalMatchConfigModal {
       <div class="sb-mp-sheet lmc" role="dialog" aria-modal="true"
            aria-labelledby="local-match-config-title" aria-describedby="local-match-config-lede">
         <div class="match-config-content sb-mp-sheet__panel">
-          <header class="match-config-header sb-mp-sheet__header">
-            <div class="sb-mp-sheet__heading">
+          <header class="match-config-header sb-mp-sheet__header sb-sheet__head">
+            <div class="sb-mp-sheet__heading sb-sheet__titles">
               <p class="sb-eyebrow">Stack · Local versus</p>
-              <h2 class="sb-mp-sheet__title" id="local-match-config-title">Local versus</h2>
+              <h2 class="sb-mp-sheet__title sb-sheet__title" id="local-match-config-title">Local versus</h2>
               <p class="sb-mp-sheet__lede" id="local-match-config-lede">Up to four players on one screen — keyboards, controllers or bots.</p>
             </div>
-            <button type="button" class="sb-btn sb-btn--quiet sb-mp-close" id="close-local-match-config" aria-label="Close and return to the menu"><span>Close</span><kbd class="sb-kbd" data-key aria-hidden="true">Esc</kbd><kbd class="sb-kbd" data-pad aria-hidden="true">B</kbd></button>
+            <button type="button" class="sb-btn sb-sheet__close sb-mp-close" id="close-local-match-config" aria-label="Close and return to the menu"><span>Close</span><kbd class="sb-kbd" data-key aria-hidden="true">Esc</kbd><kbd class="sb-kbd" data-pad aria-hidden="true">B</kbd></button>
           </header>
 
           <form id="local-match-config-form" class="match-config-form sb-mp-sheet__form" novalidate>
@@ -396,11 +395,10 @@ export class LocalMatchConfigModal {
             <footer class="lmc-footer form-actions sb-mp-sheet__footer">
               <p class="sb-mp-alert" id="local-match-error" role="alert" hidden></p>
               <ul class="sb-hints sb-mp-sheet__hints" aria-hidden="true">
-                <li><kbd class="sb-kbd" data-key>Esc</kbd><kbd class="sb-kbd" data-pad>B</kbd>Back</li>
+                <li><kbd class="sb-kbd" data-key>Esc</kbd><kbd class="sb-kbd" data-pad>B</kbd>Close</li>
                 <li><kbd class="sb-kbd" data-key>Enter</kbd><kbd class="sb-kbd" data-pad>A</kbd>Start</li>
               </ul>
               <div class="sb-mp-sheet__actions">
-                <button type="button" class="sb-btn sb-btn--quiet" id="cancel-local-match">Back</button>
                 <button type="submit" class="sb-btn sb-btn--primary" id="start-local-match">Start match</button>
               </div>
             </footer>
@@ -425,7 +423,6 @@ export class LocalMatchConfigModal {
     setupEventListeners() {
         const onCancel = () => this.cancel();
         this.container.querySelector('#close-local-match-config')?.addEventListener('click', onCancel);
-        this.container.querySelector('#cancel-local-match')?.addEventListener('click', onCancel);
         this.container.querySelector('.match-config-overlay')?.addEventListener('click', onCancel);
 
         this.container.querySelector('#end-condition')?.addEventListener('change', (e) => {

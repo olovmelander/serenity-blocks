@@ -355,10 +355,10 @@ export class SerenityHub {
         const current = HUB_TABS.find((tab) => tab.id === this.currentTab) || HUB_TABS[0];
         const tabs = HUB_TABS.map((tab) => {
             const selected = tab.id === current.id;
-            return `<button type="button" id="hub-tab-${tab.id}" class="hub-tab${selected ? ' active' : ''}"
+            return `<button type="button" id="hub-tab-${tab.id}" class="hub-tab sb-tab${selected ? ' active' : ''}"
                     data-tab="${tab.id}" role="tab" aria-selected="${selected}" aria-controls="tab-${tab.id}"
                     tabindex="${selected ? 0 : -1}"${tab.ariaLabel ? ` aria-label="${escapeHtml(tab.ariaLabel)}"` : ''}>
-                <span class="hub-tab__icon" aria-hidden="true">${csIcon(tab.icon, 16)}</span>
+                <span class="hub-tab__icon sb-tab__icon" aria-hidden="true">${csIcon(tab.icon, 16)}</span>
                 <span class="hub-tab__label">${escapeHtml(tab.label)}</span>
             </button>`;
         }).join('');
@@ -369,21 +369,19 @@ export class SerenityHub {
             </div>`).join('');
 
         this.panel.innerHTML = `
-            <header class="hub-panel-header">
-                <div class="hub-heading">
+            <header class="hub-panel-header sb-sheet__head">
+                <div class="hub-heading sb-sheet__titles">
                     <p class="sb-eyebrow hub-eyebrow">${escapeHtml(current.eyebrow)}</p>
-                    <h2 id="hub-title" class="hub-title" tabindex="-1" data-focus-ring="none">Serenity Hub</h2>
+                    <h2 id="hub-title" class="hub-title sb-sheet__title" tabindex="-1"
+                        data-focus-ring="none">Serenity Hub</h2>
                 </div>
-                <button type="button" class="hub-close-btn" aria-label="Close Serenity Hub" aria-keyshortcuts="Escape">
-                    <svg class="hub-close-btn__icon" viewBox="0 0 24 24" width="16" height="16" fill="none"
-                        stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-                        <path d="M6.5 6.5l11 11M17.5 6.5l-11 11"></path>
-                    </svg>
+                <button type="button" class="sb-btn sb-sheet__close hub-close-btn" aria-label="Close Serenity Hub"
+                    aria-keyshortcuts="Escape">
                     <span class="hub-close-btn__label">Close</span>
                     ${keycap('Esc', 'key')}${keycap('B', 'pad')}
                 </button>
             </header>
-            <nav class="hub-tabs" role="tablist" aria-label="Serenity Hub sections">${tabs}</nav>
+            <nav class="hub-tabs sb-tabs" role="tablist" aria-label="Serenity Hub sections">${tabs}</nav>
             <div class="hub-tab-content" data-wheel-lock="true">${panels}</div>
             <footer class="hub-footer">
                 <ul class="sb-hints" aria-label="Controls">

@@ -39,26 +39,6 @@
     color: var(--cs-ink-soft);
 }
 
-.steam-leaderboard-tab {
-    border: 1px solid rgba(var(--cs-soft-rgb), 0.18);
-    background: rgba(8, 10, 23, 0.48);
-    color: rgba(232, 237, 255, 0.78);
-}
-
-.steam-leaderboard-tab:hover,
-.steam-leaderboard-tab:focus-visible {
-    border-color: rgba(var(--cs-accent-rgb), 0.48);
-    background: rgba(var(--cs-accent-rgb), 0.10);
-    color: #fff;
-    outline: none;
-}
-
-.steam-leaderboard-tab.active {
-    border-color: rgba(var(--cs-accent-rgb), 0.60);
-    background: rgba(var(--cs-accent-rgb), 0.20);
-    box-shadow: 0 0 16px rgba(var(--cs-accent-rgb), 0.24);
-}
-
 .steam-leaderboard-row {
     border: 1px solid rgba(var(--cs-soft-rgb), 0.12);
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(10, 13, 27, 0.50));

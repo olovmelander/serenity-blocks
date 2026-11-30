@@ -4448,20 +4448,6 @@ body.electron-app #settings-modal.is-scrolling .settings-scroll-container {
     padding: 0;
 }
 
-#game-over-modal h1,
-#settings-modal h1 {
-    background: linear-gradient(135deg, #00ffff, #8b5cf6);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-}
-
-#game-over-modal h1 {
-    font-size: 36px;
-    margin-bottom: 8px;
-    line-height: 1;
-}
-
 /* The game-over restart prompt pulses. (This was `.modal p`, which made every
    paragraph in every menu pulse and turn violet.) */
 #game-over-modal .modal-content > p {
@@ -4766,10 +4752,6 @@ body.electron-app #settings-modal.is-scrolling .settings-scroll-container {
         font-size: 14px;
     }
 
-    #game-over-modal h1 {
-        font-size: 36px;
-    }
-
     #game-over-modal .modal-content > p {
         font-size: 16px;
     }
@@ -4793,71 +4775,7 @@ body.electron-app #settings-modal.is-scrolling .settings-scroll-container {
         font-size: 13px;
     }
 
-    #game-over-modal h1 {
-        font-size: 28px;
-    }
 }
-
-.settings-tabs {
-    display: flex;
-    justify-content: center;
-    gap: 8px;
-    padding: 6px;
-    margin: 0 40px 24px;
-    background: rgba(0, 0, 0, 0.2);
-    border-radius: 16px;
-    border: 1px solid rgba(255, 255, 255, 0.05);
-    flex-shrink: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-}
-
-.settings-tabs::-webkit-scrollbar {
-    display: none;
-}
-
-#settings-modal h1 {
-    flex-shrink: 0;
-    font-size: 32px;
-    letter-spacing: 0.02em;
-    margin: 0;
-    font-weight: 800;
-    text-shadow: 0 0 20px rgba(139, 92, 246, 0.3);
-}
-
-.settings-tab {
-    background: transparent;
-    border: 1px solid transparent;
-    color: rgba(224, 231, 255, 0.6);
-    padding: 10px 24px;
-    cursor: pointer;
-    font-size: 14px;
-    font-family: 'Space Mono', monospace;
-    font-weight: 600;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    border-radius: 12px;
-    margin-bottom: 0;
-    position: relative;
-    overflow: hidden;
-    white-space: nowrap;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-}
-
-.settings-tab:hover {
-    color: #ffffff;
-    background: rgba(255, 255, 255, 0.05);
-    transform: translateY(-1px);
-}
-
-.settings-tab.active {
-    color: #ffffff;
-    background: rgba(139, 92, 246, 0.2);
-    border-color: rgba(139, 92, 246, 0.4);
-    box-shadow: 0 0 20px rgba(139, 92, 246, 0.15);
-}
-
-
 
 .settings-tab-content {
     display: none;
@@ -4902,39 +4820,6 @@ body.electron-app #settings-modal.is-scrolling .settings-scroll-container {
     flex-direction: column;
     gap: 8px;
     margin: 0;
-}
-
-.controls-subtab {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    width: 100%;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.05);
-    color: rgba(224, 231, 255, 0.65);
-    padding: 12px 16px;
-    cursor: pointer;
-    font-size: 14px;
-    font-family: 'Space Mono', monospace;
-    transition: all 0.2s ease;
-    border-radius: 12px;
-    text-align: left;
-}
-
-.controls-subtab:hover,
-.controls-subtab:focus-visible {
-    color: #ffffff;
-    background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(255, 255, 255, 0.1);
-    transform: translateX(4px);
-}
-
-.controls-subtab.active {
-    color: #ffffff;
-    background: rgba(139, 92, 246, 0.2);
-    border-color: rgba(139, 92, 246, 0.4);
-    box-shadow: 0 0 15px rgba(139, 92, 246, 0.15);
 }
 
 .controls-subtab-icon {
@@ -5585,13 +5470,6 @@ body.electron-app #settings-modal.is-scrolling .settings-scroll-container {
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
         scrollbar-width: thin;
-    }
-
-    .controls-subtab {
-        padding: 8px 12px;
-        font-size: 11px;
-        white-space: nowrap;
-        flex-shrink: 0;
     }
 
     .controls-section {
@@ -10154,15 +10032,6 @@ body.cursor-hidden * {
         0 0 60px rgba(100, 200, 255, 0.1);
 }
 
-#demo-complete-modal h1 {
-    font-size: 1.6rem;
-    color: #fbbf24;
-    text-transform: uppercase;
-    letter-spacing: 3px;
-    margin-bottom: 24px;
-    text-shadow: 0 0 20px rgba(251, 191, 36, 0.5);
-}
-
 .demo-complete-buttons {
     display: flex;
     flex-direction: column;
@@ -10259,33 +10128,6 @@ body.cursor-hidden * {
 .steam-leaderboard-updated {
     font-size: 11px;
     color: rgba(148, 163, 184, 0.8);
-}
-
-.steam-leaderboard-board-tabs,
-.steam-leaderboard-view-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-
-.steam-leaderboard-tab {
-    background: rgba(15, 23, 42, 0.6);
-    border: 1px solid rgba(148, 163, 184, 0.2);
-    color: rgba(226, 232, 240, 0.9);
-    padding: 6px 10px;
-    border-radius: 999px;
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    cursor: pointer;
-    transition: all 0.2s ease;
-}
-
-.steam-leaderboard-tab.active {
-    background: rgba(139, 92, 246, 0.35);
-    border-color: rgba(139, 92, 246, 0.6);
-    color: #ffffff;
-    box-shadow: 0 0 12px rgba(139, 92, 246, 0.3);
 }
 
 .steam-leaderboard-list {

@@ -31,7 +31,7 @@
     overflow: hidden;
 }
 
-#settings-modal :is(.cs-settings-icon, .settings-tab__icon, .sb-btn__icon) {
+#settings-modal :is(.cs-settings-icon, .sb-btn__icon) {
     display: inline-block;
     flex: none;
     width: 18px;
@@ -169,94 +169,13 @@
 }
 
 /* ---- Section tabs ---------------------------------------------------------------------- */
-/* Records' mode tabs (#high-scores-modal .hs-tabs) share this strip. A strip with more tabs
-   than its row holds (seven in a dev build, six with the browser's text at 24 or 32 px) wraps
-   to a second row, so every tab stays in view; a single tab wider than the sheet still scrolls,
-   and settings.js brings the active one into view. */
+/* Settings' sections and Records' modes are keystone.css's tab strip (.sb-tabs): a strip with
+   more tabs than its row holds (seven in a dev build, six with the browser's text at 24 or
+   32 px) wraps to another row, so every tab stays in view; a single tab wider than the sheet
+   still scrolls, and settings.js brings the active one into view. Here: its place. */
 #settings-modal .settings-tabs,
 #high-scores-modal .hs-tabs {
-    display: flex;
-    flex: none;
-    flex-wrap: wrap;
-    justify-content: flex-start;
-    gap: 4px;
     margin: 0 var(--sb-sheet-pad) 14px;
-    padding: 5px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    border: 1px solid var(--sb-line);
-    border-radius: 15px;
-    background: rgba(var(--sb-night-rgb), 0.45);
-    box-shadow: none;
-    scrollbar-width: none;
-}
-
-#settings-modal .settings-tabs::-webkit-scrollbar,
-#high-scores-modal .hs-tabs::-webkit-scrollbar {
-    display: none;
-}
-
-#settings-modal .settings-tab,
-#high-scores-modal .hs-tab {
-    position: relative;
-    display: inline-flex;
-    flex: 1 1 0;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    min-width: max-content;
-    min-height: 42px;
-    margin: 0;
-    padding: 0 16px;
-    overflow: visible;
-    border: 1px solid transparent;
-    border-radius: 10px;
-    background: transparent;
-    box-shadow: none;
-    color: var(--sb-text-muted);
-    font: 600 0.65rem / 1 var(--sb-font-display);
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    cursor: pointer;
-    transform: none;
-    transition:
-        color var(--sb-dur-2) var(--sb-ease-lock),
-        background var(--sb-dur-2) var(--sb-ease-lock),
-        border-color var(--sb-dur-2) var(--sb-ease-lock);
-}
-
-#settings-modal .settings-tab .settings-tab__icon {
-    width: 16px;
-    height: 16px;
-    opacity: 0.8;
-}
-
-#settings-modal .settings-tab:hover,
-#high-scores-modal .hs-tab:hover {
-    color: var(--sb-text);
-    background: rgba(var(--sb-cream-rgb), 0.05);
-    transform: none;
-}
-
-#settings-modal .settings-tab.active,
-#high-scores-modal .hs-tab.active {
-    border-color: var(--sb-line-strong);
-    background: linear-gradient(180deg, rgba(var(--sb-cream-rgb), 0.11), rgba(var(--sb-cream-rgb), 0.05));
-    box-shadow: inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.08);
-    color: var(--sb-text);
-}
-
-#settings-modal .settings-tab.active .settings-tab__icon {
-    opacity: 1;
-    color: var(--sb-accent);
-}
-
-#settings-modal .settings-tab:focus-visible,
-#high-scores-modal .hs-tab:focus-visible {
-    outline: 2px solid rgba(var(--sb-cream-rgb), 0.82);
-    outline-offset: 2px;
-    box-shadow: none;
 }
 
 /* ---- Scrolling body ------------------------------------------------------------------- */
@@ -740,39 +659,14 @@
     background: linear-gradient(90deg, var(--sb-line-strong), transparent);
 }
 
-#settings-modal .controls-subtabs {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin: 0;
-    overflow: visible;
-}
-
+/* Each group of control sets is keystone.css's rail (.sb-tabs--rail): the chosen set is the
+   filled tile, focus the ring outside it. Here: the icon, name and status columns, and each
+   player's hue on its icon. */
 #settings-modal .controls-subtab {
     --player-rgb: var(--sb-cream-rgb);
-    position: relative;
     display: grid;
     grid-template-columns: 20px minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    min-height: 40px;
-    margin: 0;
-    padding: 8px 12px;
-    border: 1px solid transparent;
-    border-radius: 12px;
-    background: transparent;
-    box-shadow: none;
-    color: var(--sb-text-muted);
-    font: 600 0.75rem / 1.2 var(--sb-font-display);
-    letter-spacing: 0.01em;
-    text-align: left;
-    cursor: pointer;
-    transform: none;
-    transition:
-        color var(--sb-dur-2) var(--sb-ease-lock),
-        background var(--sb-dur-2) var(--sb-ease-lock),
-        border-color var(--sb-dur-2) var(--sb-ease-lock);
+    padding-block: 8px;
 }
 
 #settings-modal .controls-subtab[data-subtab='player1'],
@@ -782,27 +676,6 @@
 #settings-modal .controls-subtab[data-subtab='gamepad3'] { --player-rgb: var(--sb-mint-rgb); }
 #settings-modal .controls-subtab[data-subtab='gamepad4'] { --player-rgb: var(--sb-gold-rgb); }
 #settings-modal .controls-subtab[data-subtab^='serenity'] { --player-rgb: var(--sb-mint-rgb); }
-
-#settings-modal .controls-subtab:hover,
-#settings-modal .controls-subtab:focus-visible {
-    border-color: transparent;
-    background: rgba(var(--sb-cream-rgb), 0.05);
-    color: var(--sb-text);
-    box-shadow: none;
-    transform: none;
-}
-
-#settings-modal .controls-subtab.active {
-    border-color: rgba(var(--player-rgb), 0.3);
-    background: linear-gradient(90deg, rgba(var(--player-rgb), 0.15), rgba(var(--player-rgb), 0.03) 80%);
-    box-shadow: none;
-    color: var(--sb-text);
-}
-
-#settings-modal .controls-subtab:focus-visible {
-    outline: 2px solid rgba(var(--sb-cream-rgb), 0.82);
-    outline-offset: 2px;
-}
 
 #settings-modal .controls-subtab-icon {
     display: inline-flex;
@@ -1124,11 +997,6 @@
         margin-bottom: 10px;
     }
 
-    #settings-modal .settings-tab,
-    #high-scores-modal .hs-tab {
-        min-height: 38px;
-    }
-
     #settings-modal[data-context='pause'] .settings-pause,
     #settings-modal[data-context='journey'] .settings-pause {
         margin-top: 14px;
@@ -1158,16 +1026,6 @@
 @media (max-width: 700px) {
     #settings-modal > .modal-content {
         height: 100%;
-    }
-
-    /* Wrapped rows fill the strip's width. */
-    #settings-modal .settings-tab {
-        flex: 1 1 auto;
-        padding: 0 14px;
-    }
-
-    #settings-modal .settings-tab span {
-        letter-spacing: 0.12em;
     }
 
     #settings-modal .settings-section,
@@ -1205,6 +1063,7 @@
         grid-template-columns: minmax(0, 1fr);
     }
 
+    /* The rail's groups lie as rows of tiles; a set not chosen keeps a hairline. */
     #settings-modal .controls-subtabs {
         flex-direction: row;
         flex-wrap: wrap;
@@ -1213,6 +1072,9 @@
 
     #settings-modal .controls-subtab {
         width: auto;
+    }
+
+    #settings-modal .controls-subtab:not([aria-current='true']) {
         border-color: var(--sb-line);
     }
 
@@ -1251,21 +1113,14 @@
 }
 
 /* ---- Credits & legal ------------------------------------------------------------------ */
+/* The documents are a tab strip as wide as its tabs (.sb-tabs--fit), on a solid band that
+   stays over the reader as it scrolls. */
 #settings-modal .legal-docs__nav {
     position: sticky;
     top: 0;
     z-index: 1;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
     padding: 8px 0 12px;
     background: var(--sb-surface-solid);
-}
-
-#settings-modal .legal-docs__btn.is-active {
-    border-color: rgba(var(--sb-cream-rgb), 0.45);
-    color: var(--sb-text);
-    background: rgba(var(--sb-cream-rgb), 0.08);
 }
 
 #settings-modal .legal-doc {

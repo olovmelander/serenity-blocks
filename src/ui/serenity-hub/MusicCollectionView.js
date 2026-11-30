@@ -54,7 +54,7 @@ export class MusicCollectionView {
             : 'Each Odyssey world brings a song home. Collect its theme and music together.';
         return `<p class="music-collection-note">${note}</p>`
             + '<section class="music-collection-detail" aria-labelledby="music-detail-title" hidden></section>'
-            + '<p class="hub-sr-only" data-music-collection-status role="status" aria-live="polite"></p>';
+            + '<p class="sb-sr-only" data-music-collection-status role="status" aria-live="polite"></p>';
     }
 
     renderRowCopy(trackKey) {

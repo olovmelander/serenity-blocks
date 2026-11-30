@@ -388,7 +388,7 @@ export class ThemesTab {
                     <div class="themes-toolbar">
                         <div class="themes-control-bar">
                             <div class="themes-search-wrap" role="search">
-                                <label class="hub-sr-only" for="themes-search-input">Search themes</label>
+                                <label class="sb-sr-only" for="themes-search-input">Search themes</label>
                                 <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                     stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
                                     <circle cx="11" cy="11" r="7"></circle>
@@ -443,7 +443,7 @@ export class ThemesTab {
             <button type="button" class="category-pill${pressed ? ' active' : ''}" data-category="${cat.id}"
                     aria-pressed="${pressed}">
                 <span class="pill-text">${escapeHtml(cat.name)}</span>
-                <span class="pill-count">${cat.count}<span class="hub-sr-only"> themes</span></span>
+                <span class="pill-count">${cat.count}<span class="sb-sr-only"> themes</span></span>
             </button>`;
         }).join('');
     }

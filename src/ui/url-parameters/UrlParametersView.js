@@ -28,7 +28,7 @@ export function renderUrlParameter(entry) {
             <p class="url-reference__scope"><strong>Applies to</strong> ${escapeHtml(entry.scope)}</p>
             <details class="url-reference__details">
                 <summary tabindex="0">Values, default and examples
-                    <span class="url-reference__sr"> for ${escapeHtml(entry.name)}</span></summary>
+                    <span class="sb-sr-only"> for ${escapeHtml(entry.name)}</span></summary>
                 <dl>
                     <div><dt>Accepted values</dt><dd>${escapeHtml(entry.values)}</dd></div>
                     <div><dt>Default</dt><dd>${escapeHtml(entry.defaultValue)}</dd></div>

@@ -167,7 +167,7 @@ export class ThemeCollectionView {
     /** Messages that belong to the collection: a failed save, and what the filters now show. */
     renderStatus() {
         return `<p class="theme-collection__save-status" data-collection-save-status role="status" hidden></p>
-            <p class="hub-sr-only" data-collection-status role="status" aria-live="polite"></p>`;
+            <p class="sb-sr-only" data-collection-status role="status" aria-live="polite"></p>`;
     }
 
     collectionNote() {

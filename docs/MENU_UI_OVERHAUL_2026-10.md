@@ -88,6 +88,9 @@ in `fonts.css` with **relative** URLs — absolute `/fonts/...` URLs break under
 | `.sb-meter > i` (`.is-filled`, `.is-current`, `.is-break`) | Progress drawn as cells; the current cell is the keystone |
 | `.sb-divider` | A cleared line of tile dots |
 | `input[type=checkbox].sb-toggle` | Switch whose knob is a tile; on = a lit cream tile on the spectrum track (not coral: toggles stack) |
+| `.sb-sheet__head` (`__titles`, `__title`, `__actions`, `__close`) | Every sheet's head (2026-11-30): eyebrow and title on the left, one Close at the top right. Close is a quiet outlined tile, 40 px, radius 12, the word and its Esc / B keycaps (the keys drop on phones and touch), never a ✕. Side padding is `--sb-sheet-pad` |
+| `.sb-tabs` (`--fit`, `--small`, `--rail`) / `.sb-tab` (`__icon`) | Every sheet's tab bar (2026-11-30). A strip is a night track whose tabs wrap; a rail is the same tabs as a vertical list. The chosen tab (`aria-selected`, `aria-pressed` or `aria-current`) is a filled tile with an inset hairline; focus is only the cream ring outside it. Icons 16 px at 1.8 |
+| `.sb-sr-only` | Read to screen readers, never drawn |
 | `.sb-focus-ring` | The focus ring (below) |
 
 ### 1.6 The focus ring
@@ -1165,14 +1168,16 @@ counts are numbers from the bridge on (`electron/steam-integration.js`,
   versus's read); a popup for it is a product call. Quadra's sound cues (a landing thud
   by fall height, a lower pitch per wave) wait on the audio pass.
 
-- **One sheet primitive.** `keystone-modals.css` (`#… .sb-sheet`-style rules for
-  Settings, Records, Replays, results), `mp-sheet.js` and `keystone-sheet.js` grew the
-  same anatomy three times (open-corner panel, key, head, title, close, body, foot).
-  Promote it to `keystone.css` as `.sb-sheet`. (Multiplayer's labelled Close landed in
-  the 2026-10-21 audit, §8.)
+- ~~**One sheet primitive.**~~ Done 2026-11-30 (§10, pass 3): every sheet's head (eyebrow,
+  title, one Close) is `.sb-sheet__head` and every sheet's tab bar is `.sb-tabs`, both in
+  `keystone.css`. The panel fill, the scrolling body and the foot still live in each family's
+  layer (`keystone-modals.css`, `keystone-multiplayer.css`, `keystone-overlays.css`,
+  `keystone-hub.css`); they differ by surface more than the head did, and promoting them is a
+  smaller follow-up.
 - **More primitives** suggested by the surface work: segmented control, stepper,
-  `.sb-sr-only`, `.sb-empty`, `.sb-tabs`, `.sb-chip--gold/--accent`, and a player-colour
-  helper (`color-mix(in oklab, var(--player-color) 58%, #fff6e9)`).
+  `.sb-empty`, `.sb-chip--gold/--accent`, and a player-colour helper
+  (`color-mix(in oklab, var(--player-color) 58%, #fff6e9)`). `.sb-sr-only` and `.sb-tabs`
+  landed 2026-11-30 (§10, pass 3).
 - `main.js` writes inline colours on the controller status lines (Settings overrides
   them with `!important`); move them to classes when `main.js` has room.
 - `SerenityMode._onKeyPress` should ignore keys typed into text fields centrally (the
@@ -1315,3 +1320,31 @@ fixed shoulders and Q / E, the guide on a pad, Records' first focus), a case eac
 `serenity-mode-keys.test.js` and `breathing-guide.test.js`, and a pass 2 block in
 `keystone-ui-guards.test.js`. Open: the Sukha flow's own screens (preparation, countdown, result)
 outside Serenity Mode were not walked on a pad; no real controller was used.
+
+### Pass 3: one sheet head, one tab bar
+
+§7's open follow-up. Every sheet now opens on one head and switches sections on one tab bar,
+both promoted to `keystone.css` (§1.5), so a player learns "back" and "tabs" once. Ids, classes
+and data attributes that code and tests use stay; the primitive classes sit beside them.
+
+| Defect | What changed | Where |
+|---|---|---|
+| Three sheet heads (`.sb-sheet__*` scoped to five ids, `.sb-mp-sheet__*`, the Hub's own) and Close drawn five ways: plain text on Settings and Replays, outlined on Records only while focused, ✕ and word on the Hub (✕ alone on phones), "Close" spilling out of a 40 px box in Local versus on phones | One head, `.sb-sheet__head`: eyebrow and title left, Close at the top right. Close is a quiet outlined tile (40 px, radius 12, the word and its Esc / B keycaps, no ✕), measured at 1707 x 1067 at 32 px from the panel's top and 34 px from its right on Settings, Records, Replays and the Hub (33 / 35 on the multiplayer sheets, whose panel draws its hairline inside). Phones keep the word and drop the keys; touch-first devices drop the keys. One side padding, `--sb-sheet-pad`, for every sheet's head, strip, body and foot (the multiplayer sheets were 40 px, the Hub 36 px) | `keystone.css`, `index.html`, `SerenityHub.js`, `local-match-config-modal.js`, `lobby-browser.js`, `match-config-modal.js`; the scoped head rules left `keystone-modals.css`, `keystone-multiplayer.css` and `keystone-hub.css` |
+| Close in the head and Back in the foot on Local versus, Online versus and Create a match | Local versus and Online versus: both went to the main menu, so the foot's Back went (the hint reads Esc / B Close). Create a match: both go back one step, to the match list, so Back stays in the foot named for where it goes, **Back to matches** | `local-match-config-modal.js`, `lobby-browser.js`, `match-config-modal.js` |
+| The waiting room's Leave was a small text button with a door glyph and no keys; Odyssey's charm guide and navigator drew Back to the map at 44 px | The same tile with their own words (they do more than close: Leave asks first and leaves the lobby; the Odyssey pages cover the map and name where you land), with their Esc / B keys | `lobby-waiting-room.js`, `odyssey-charm-guide.js`, `LevelSelectOverlay.js`, `odyssey-charms.css`, `odyssey-navigator.css` |
+| Six tab bars: Settings' boxed chips, Records' segmented track, the Hub's underline (its icons forced to a 1.6 stroke), Credits & legal's plain caps, the Controls side list, and the Steam leaderboard's boards and views as violet-glow pills in Records (main.css and overlays-aaa.css). In Settings a focused tab that was not the chosen one read as chosen (the ring on it, the chosen one only filled) | One strip, `.sb-tabs`: a night track whose tabs wrap; the chosen tab a filled tile with an inset hairline; focus only the cream ring 3 px outside, never a fill. Settings, Records, the Hub (no underline; each chosen tab's icon in its own hue), Credits & legal (a strip as wide as its tabs, `--fit`, on its sticky band; still pressed toggles) and the Steam boards and views (`--fit --small`, on game over, Records, Odyssey's results and level panel) use it. Controls is the rail, `.sb-tabs--rail`: the chosen set is the same filled tile and each player's hue stays on its icon (the hue-tinted fill went). Phones: a strip's tabs pair up, two to a row (Settings 5 rows to 4, the Hub's clipped row to 2). Every tab icon at 1.8 (two Settings glyphs were 1.7). Roles, `aria-selected` / `aria-pressed` / `aria-current`, the arrows, and Q / E, LB / RB from pass 2 are unchanged | `keystone.css`, `index.html`, `SerenityHub.js`, `steam-leaderboard-panel.js`, `keystone-settings.css`, `keystone-hub.css`, `keystone-modals.css` |
+| Nine local screen-reader rules | `.sb-sr-only` in `keystone.css`; seven copies gone (the Hub's, the multiplayer captions and kill feed, Odyssey's charm announcer and flow hint, Stillfall's, URL parameters', the breathing guide's). Two stay, being other rules: the menu's mode description (shown as a line in the narrow layout) and the custom select's native control (hidden but focusable, no pointer) | `keystone.css` and the eleven files that used them |
+| Old layers styling what the primitives now draw | Pruned: `#settings-modal h1`, `#game-over-modal h1`, `#demo-complete-modal h1`, `.settings-tabs`, `.settings-tab*`, `.controls-subtab*` and the leaderboard tab rules from `main.css`; the leaderboard tab rules from `overlays-aaa.css` | `main.css`, `overlays-aaa.css` |
+
+Pause keeps its strip (Resume, Serenity Hub, Main menu, Quit game) and no Close; game over and
+replay complete keep their actions in the foot. The Odyssey chapter list, Stillfall's tiers and the
+charm guide's rail are navigators, not sheet tabs, and are unchanged.
+
+Checked with captures before and after (headless Chrome, WebGPU, 1707 x 1067): each head
+(Settings, pause, Records, Replays, game over, Local versus, Online versus, Create a match, the
+waiting room, Odyssey's charm guide and navigator, the Hub) and each tab bar in keyboard mode with
+focus on a tab other than the chosen one, Settings and the Hub with the browser's text at 32 px, and
+a 390 px-wide window (Settings, Records, the Hub, Local versus). Tests: a pass 3 block in
+`keystone-ui-guards.test.js` (every Close on the shared tile, no ✕, no doubled Back, every tab bar on
+`.sb-tabs`, focus never fills, 1.8 strokes, one `.sb-sr-only`); `input-paths-pass2.test.js` and
+`cosmic-select-one-list.test.js` still pass.

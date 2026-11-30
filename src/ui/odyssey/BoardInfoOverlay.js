@@ -112,7 +112,8 @@ export function createBoardInfoOverlay({ autoContinue = true, onAutoContinueChan
                         aria-describedby="odyssey-flow-preference-hint">
                     <span class="odyssey-flow-preference__copy">
                         <span>Flow to the next orb automatically</span>
-                        <small id="odyssey-flow-preference-hint">Chapter arrivals always wait for you.</small>
+                        <small class="sb-sr-only" id="odyssey-flow-preference-hint">
+                            Chapter arrivals always wait for you.</small>
                     </span>
                 </label>
             </div>

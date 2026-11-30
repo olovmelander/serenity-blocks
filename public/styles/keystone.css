@@ -77,6 +77,8 @@
     --sb-r-md: 14px;
     --sb-r-lg: 20px;
     --sb-r-xl: 28px;
+    /* A sheet's side padding: its head, tabs, body and foot share it (narrow windows: 18px). */
+    --sb-sheet-pad: clamp(20px, 2.6vw, 34px);
 
     /* ---- Motion ---------------------------------------------------------------- */
     --sb-ease-lock: cubic-bezier(0.2, 0.9, 0.1, 1);      /* drop, then lock */
@@ -405,6 +407,359 @@ input[type='checkbox'].sb-toggle:focus-visible {
     outline-offset: 3px;
 }
 
+/* ---- Screen-reader text: read out, never drawn ------------------------------------ */
+.sb-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* ==================================================================================
+ * The sheet head: eyebrow, title, one labelled Close
+ * Every sheet (Settings and pause, Records, Replays, results, the multiplayer sheets, the
+ * Hub) opens on the same head, so "back" is learned once: eyebrow and title on the left,
+ * Close at the top right, the same size in the same place on each.
+ *   <header class="sb-sheet__head">
+ *     <div class="sb-sheet__titles"><p class="sb-eyebrow">…</p><h1 class="sb-sheet__title">…</h1></div>
+ *     <button class="sb-btn sb-sheet__close"><span>Close</span><kbd data-key>Esc</kbd><kbd data-pad>B</kbd></button>
+ *   </header>
+ * Close is a quiet outlined tile: the word and its keycap pair, never a ✕. A way back that
+ * does more than close keeps its own words on the same tile (the waiting room's Leave,
+ * Odyssey's Back to the map).
+ * ================================================================================ */
+.sb-sheet__head {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px 24px;
+    margin: 0;
+    padding: clamp(22px, 3.4vh, 32px) var(--sb-sheet-pad) clamp(14px, 2.2vh, 20px);
+    border: 0;
+    background: none;
+}
+
+.sb-sheet__titles {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+}
+
+/* Two classes: the old layers style `.modal h1` (an element and a class). */
+.sb-sheet__head .sb-sheet__title {
+    margin: 0;
+    padding: 0;
+    color: var(--sb-text);
+    background: none;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+    -webkit-text-fill-color: currentColor;
+    font: 700 var(--sb-fs-title) / 1.08 var(--sb-font-display);
+    letter-spacing: -0.005em;
+    text-align: left;
+    text-transform: none;
+    text-shadow: none;
+    filter: none;
+    animation: none;
+}
+
+.sb-sheet__head .sb-sheet__title::after {
+    content: none;
+}
+
+/* The head's right side: Close, and a sheet's own head action beside it (Replays' Import). */
+.sb-sheet__actions {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+/* A head action stands as tall as Close, so both sit on one line. */
+.sb-sheet__actions > .sb-btn {
+    min-height: 40px;
+}
+
+.sb-sheet__close {
+    flex: none;
+    gap: 10px;
+    min-height: 40px;
+    margin: 0;
+    padding: 0 9px 0 14px;
+    border-radius: 12px;
+    border: 1px solid var(--sb-line-strong);
+    background: rgba(var(--sb-cream-rgb), 0.04);
+    box-shadow: none;
+    color: var(--sb-text-muted);
+    font: 600 0.6875rem / 1 var(--sb-font-display);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+}
+
+.sb-sheet__close:hover {
+    color: var(--sb-text);
+    background: rgba(var(--sb-cream-rgb), 0.09);
+    border-color: rgba(var(--sb-cream-rgb), 0.34);
+}
+
+.sb-sheet__close:focus-visible {
+    outline: 2px solid rgba(var(--sb-cream-rgb), 0.85);
+    outline-offset: 3px;
+}
+
+.sb-sheet__close .sb-kbd {
+    min-width: 20px;
+    height: 20px;
+    font-size: 0.625rem;
+}
+
+/* ==================================================================================
+ * Tabs: one tab bar, as a strip or a rail
+ * Strip (.sb-tabs): a night track whose tabs wrap to another row instead of clipping.
+ * Rail (.sb-tabs--rail): the same tabs as a vertical list, for a sheet with many sections.
+ * The chosen tab is a filled tile (raised, cream type, an inset hairline); focus is the cream
+ * ring outside the tab and never a fill, so a focused tab never reads as the chosen one.
+ * Chosen is aria-selected (tabs), aria-pressed (toggle groups) or aria-current (a rail of
+ * views). Icons are optional: 16 px at the family's 1.8 stroke (.sb-tab__icon).
+ * ================================================================================ */
+.sb-tabs {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 4px;
+    margin: 0;
+    /* Room for the focus ring (2 px, 3 px out) inside the track. */
+    padding: 5px;
+    /* A single tab wider than the track (very large text on a phone) still scrolls. */
+    overflow-x: auto;
+    overflow-y: hidden;
+    border: 1px solid var(--sb-line);
+    border-radius: 15px;
+    background: rgba(var(--sb-night-rgb), 0.45);
+    box-shadow: none;
+    scrollbar-width: none;
+    list-style: none;
+}
+
+.sb-tabs::-webkit-scrollbar {
+    display: none;
+}
+
+.sb-tab {
+    position: relative;
+    display: inline-flex;
+    flex: 1 1 0;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-width: max-content;
+    min-height: 42px;
+    margin: 0;
+    padding: 0 16px;
+    overflow: visible;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--sb-text-muted);
+    font: 600 0.65rem / 1 var(--sb-font-display);
+    letter-spacing: 0.16em;
+    text-align: center;
+    text-transform: uppercase;
+    white-space: nowrap;
+    cursor: pointer;
+    filter: none;
+    transform: none;
+    transition:
+        color var(--sb-dur-2) var(--sb-ease-lock),
+        background var(--sb-dur-2) var(--sb-ease-lock),
+        border-color var(--sb-dur-2) var(--sb-ease-lock);
+}
+
+.sb-tab__icon {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: currentColor;
+    opacity: 0.8;
+}
+
+.sb-tab__icon,
+.sb-tab__icon svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.sb-tab__icon svg {
+    width: 16px;
+    height: 16px;
+}
+
+.sb-tab:hover {
+    color: var(--sb-text);
+    background: rgba(var(--sb-cream-rgb), 0.05);
+    transform: none;
+}
+
+.sb-tab:is([aria-selected='true'], [aria-pressed='true'], [aria-current='true']) {
+    border-color: var(--sb-line-strong);
+    background:
+        linear-gradient(180deg, rgba(var(--sb-cream-rgb), 0.11), rgba(var(--sb-cream-rgb), 0.05)),
+        var(--sb-surface-raised);
+    box-shadow: inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.08);
+    color: var(--sb-text);
+}
+
+.sb-tab:is([aria-selected='true'], [aria-pressed='true'], [aria-current='true']) .sb-tab__icon {
+    opacity: 1;
+    color: var(--sb-tab-accent, var(--sb-accent));
+}
+
+.sb-tab:focus-visible {
+    outline: 2px solid rgba(var(--sb-cream-rgb), 0.85);
+    outline-offset: 3px;
+}
+
+/* The focused tab's name reads in cream (a controller's focus draws the ring from focus-ring.js). */
+.sb-tab:focus-visible,
+body.sb-input-gamepad .sb-tab:focus {
+    color: var(--sb-text);
+}
+
+/* A track as wide as its tabs (a document's pages, a leaderboard's boards). */
+.sb-tabs--fit {
+    width: fit-content;
+    max-width: 100%;
+}
+
+.sb-tabs--fit > .sb-tab {
+    flex: 0 0 auto;
+}
+
+/* Small tabs inside a panel (the Steam leaderboards). */
+.sb-tabs--small {
+    gap: 2px;
+    padding: 4px;
+    border-radius: 12px;
+}
+
+.sb-tabs--small > .sb-tab {
+    min-height: 30px;
+    padding: 0 11px;
+    border-radius: 8px;
+    font-size: 0.5625rem;
+    letter-spacing: 0.14em;
+}
+
+.sb-tabs--small > .sb-tab:focus-visible {
+    outline-offset: 2px;
+}
+
+/* Rail: the tabs as a vertical list, no track, their names in sentence case. */
+.sb-tabs--rail {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 2px;
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: none;
+}
+
+.sb-tabs--rail > .sb-tab {
+    flex: none;
+    justify-content: flex-start;
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: 12px;
+    font: 600 0.75rem / 1.2 var(--sb-font-display);
+    letter-spacing: 0.01em;
+    text-align: left;
+    text-transform: none;
+    white-space: normal;
+}
+
+/* Short windows: the head gives the body its room. */
+@media (max-height: 760px) and (min-width: 701px) {
+    .sb-sheet__head {
+        padding-top: 20px;
+        padding-bottom: 12px;
+    }
+
+    .sb-sheet__titles {
+        gap: 9px;
+    }
+
+    .sb-tab {
+        min-height: 38px;
+    }
+}
+
+/* Phones: a strip's tabs pair up, two to a row, and a long name may take two lines. Heads
+   keep the word Close and drop its keys (and the room they take). */
+@media (max-width: 700px) {
+    :root {
+        --sb-sheet-pad: 18px;
+    }
+
+    .sb-tabs:not(.sb-tabs--rail, .sb-tabs--fit) > .sb-tab {
+        flex: 1 1 calc(50% - 2px);
+        min-width: 0;
+        padding: 6px 12px;
+        line-height: 1.3;
+        white-space: normal;
+    }
+
+    .sb-sheet__head {
+        padding-top: 20px;
+    }
+
+    .sb-sheet__head .sb-sheet__title {
+        font-size: 1.375rem;
+    }
+
+    .sb-sheet__close {
+        padding: 0 14px;
+    }
+
+    .sb-sheet__close .sb-kbd {
+        display: none;
+    }
+}
+
+/* Touch-first devices have no keys to show. */
+@media (hover: none) and (pointer: coarse) {
+    .sb-sheet__close .sb-kbd {
+        display: none;
+    }
+}
+
 /* ==================================================================================
  * The focus ring
  * A cream ring around the control a controller (or a keyboard, where the control draws
@@ -458,6 +813,7 @@ input[type='checkbox'].sb-toggle:focus-visible {
 @media (prefers-reduced-motion: reduce) {
     .sb-focus-ring,
     .sb-btn,
+    .sb-tab,
     input[type='checkbox'].sb-toggle,
     input[type='checkbox'].sb-toggle::after {
         transition-duration: 1ms !important;
