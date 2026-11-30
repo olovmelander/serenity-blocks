@@ -77,9 +77,20 @@ export default class BloodMoonTheme extends BaseTheme {
         this.isWebGPU = false;
         this.forceWebGL = false;
         this.recoveryAttempted = false;
+        /** createScene() calls still running (a build starts its own loop when it is ready). */
+        this.scenesBuilding = 0;
     }
 
     async createScene(ownerGeneration = this.lifecycleGeneration) {
+        this.scenesBuilding += 1;
+        try {
+            return await this.buildScene(ownerGeneration);
+        } finally {
+            this.scenesBuilding -= 1;
+        }
+    }
+
+    async buildScene(ownerGeneration) {
         const container = document.getElementById(`${this.name}-theme`);
         if (!container) throw new Error('Blood Moon theme container not found.');
         this.disposeRuntime();
@@ -457,7 +468,11 @@ export default class BloodMoonTheme extends BaseTheme {
     }
 
     resume() {
-        if (!this.runtimeEntry?.ready) return false;
+        // A runtime still being built is resumed like a ready one: createScene() starts the loop
+        // when it is ready. Refusing it left the theme paused for good when the window was hidden
+        // and shown during the build, as nothing else restarts the loop. With no runtime and no
+        // build, only a full restart brings it back.
+        if (!this.runtimeEntry?.ready && this.scenesBuilding === 0) return false;
         const resumed = super.resume();
         if (resumed) {
             this.lastFrameTime = null;
