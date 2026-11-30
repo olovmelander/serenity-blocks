@@ -47,6 +47,20 @@ A deep-sky astrophotography texture for a game's real-time sky. Wide landscape f
 
 </details>
 
+## 30 November 2026: "it feels frozen"
+
+The owner reported that Blood Moon felt frozen, a completely still image. The theme was driven in the real game, in a private headless Chrome on the RTX 5080, with the owner's saved settings: Extreme, render scale 1.5, a 2560 × 1600 screen at 150 %. It never stopped:
+- **Modes:** Solo, Local Versus, Stillfall, Serenity, and Odyssey orb 38.
+- **How it was reached:** picked on the menu, a quick start, the boot pre-warm, and a switch made mid-game.
+- **Interruptions:** Escape and focus-loss pauses, and the window hidden then shown.
+- **Backends:** WebGPU and WebGL2.
+- **Hot play:** three minutes of it, at full fever.
+
+Its clock, camera and water advanced every time, with no console errors. Reduce motion, which holds the scene still on purpose, was off. Two things came out of it:
+
+- **A theme that stayed paused.** When the window was hidden and shown again while a rebuild was still compiling (a quality change, say), `resume()` refused because the runtime was not ready yet, and nothing restarted the loop: the background stayed dark until the next theme change. It was reproduced in the game on main and is fixed: a build in flight (`scenesBuilding`) is resumed and starts its own loop when ready; only a theme with no runtime and no build still asks for a full restart. Tests: `blood-moon-theme.test.js`.
+- **A sky that read as a photograph.** Second to second, nothing above the horizon moved visibly. The moon is fixed, the camera's sway carries the moon, stars and range together, and the cirrus slid about 5 px/s as one sheet. In the opening air and the clear night there was almost no cirrus to see. The cirrus now runs with a visible wind (`CIRRUS_WIND`) at about 25 CSS px a second on a 1707-pixel-wide view. Its finer threads move at another speed than the wisps, so the cloud forms and melts, and broad banks of it drift across, sometimes over the moon. The opening air and the clear night keep a thin veil (cirrus 0.36 and 0.16, were 0.20 and 0.06). The look is unchanged: the same plate, colours and airs. Captures: before and after at t = 8, 18 and 141, and Minimal on WebGL2, all with clean consoles.
+
 ## Why
 
 A fleet review on 2026-10-20 found Blood Moon the thinnest theme by far: a red-tinted moon, red
