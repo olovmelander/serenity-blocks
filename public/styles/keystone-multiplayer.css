@@ -2168,15 +2168,17 @@
 
 /* The seats fill the Players panel, laid out by how many there are (lobby-waiting-room.js sets
    data-seats): two or three in a row, four as two by two, five or six three across, seven or eight
-   four across. A narrow panel drops a column before a card gets under 150 px. */
+   four across. A narrow panel drops a column before a card gets under 150 px. A row stops at
+   18 rem and the rows sit in the panel's middle, so two seats are two calm cards, not two
+   full-height columns. */
 #lobby-waiting-room .lobby-player-grid {
     --seat-cols: 4;
     display: grid;
     flex: 1 1 0;
     grid-template-columns: repeat(auto-fit,
         minmax(max(150px, calc((100% - (var(--seat-cols) - 1) * 12px) / var(--seat-cols))), 1fr));
-    grid-auto-rows: minmax(auto, 1fr);
-    align-content: stretch;
+    grid-auto-rows: minmax(auto, 18rem);
+    align-content: safe center;
     gap: 12px;
     min-height: 0;
     margin: 0 -6px;

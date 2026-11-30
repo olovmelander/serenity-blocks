@@ -498,6 +498,9 @@ describe('keystone UI guards: leftover surfaces (2026-11-30, pass 6)', () => {
     it('R1: the waiting room lays its seats out by their count, ready players lit, names on two lines', () => {
         const mp = css('keystone-multiplayer.css');
         expect(block(mp, '\n#lobby-waiting-room .lobby-player-grid {')).toContain('var(--seat-cols)');
+        // A row stops at 18 rem, centred: two seats are two cards, not two full-height columns.
+        expect(block(mp, '\n#lobby-waiting-room .lobby-player-grid {')).toContain('grid-auto-rows: minmax(auto, 18rem);');
+        expect(block(mp, '\n#lobby-waiting-room .lobby-player-grid {')).toContain('align-content: safe center;');
         expect(mp).toContain("#lobby-waiting-room .lobby-player-grid:is([data-seats='2'], [data-seats='4']) { --seat-cols: 2; }");
         expect(block(mp, '\n#lobby-waiting-room .lobby-player-card.not-ready :is(')).toContain('opacity: 0.55;');
         expect(block(mp, '\n#lobby-waiting-room .lobby-player-card .mp-avatar-card__name {')).toContain('-webkit-line-clamp: 2;');
