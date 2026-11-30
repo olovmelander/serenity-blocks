@@ -63,6 +63,9 @@
     /* ---- Type ---------------------------------------------------------------- */
     --sb-font-display: 'Unbounded', 'Orbitron', 'Segoe UI', system-ui, sans-serif;
     --sb-font-text: 'Manrope', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    /* Real code only (a file name, a command in Credits & legal, a stack trace): the system's
+       own monospace, nothing vendored. */
+    --sb-font-mono: ui-monospace, 'Cascadia Mono', Consolas, 'SF Mono', Menlo, monospace;
     --sb-fs-hero: clamp(2.2rem, 3.6vw, 3.4rem);
     --sb-fs-title: clamp(1.45rem, 2.1vw, 1.9rem);
     /* The surfaces use these by name; a size between two of them stays a literal (14 px is
@@ -128,6 +131,15 @@
        comes from layered fills, hairlines and shadow instead. */
     --sb-shadow-panel: 0 40px 100px rgba(0, 0, 0, 0.5);
     --sb-glow-keystone: 0 0 18px rgba(var(--sb-coral-rgb), 0.5);
+}
+
+/* ---- The page reads in Manrope ----------------------------------------------------- */
+/* main.css set the body in Space Mono, so the launch screens and anything that only
+   inherits spoke it. Space Mono and Orbitron stay loaded for the canvas code that names them;
+   no DOM text falls back to them. index.html links this file in <head>, so it is in force
+   from the startup shell's first frame. */
+body {
+    font-family: var(--sb-font-text);
 }
 
 /* ==================================================================================

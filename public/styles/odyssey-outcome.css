@@ -476,10 +476,14 @@
     font: 500 0.8125rem / 1.5 var(--sb-font-text);
 }
 
+/* One run of text led by its star: a goal that wraps keeps its star beside its first word. */
 #odyssey-results-modal .sb-ody-star-notes__tier {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
+    display: block;
+    max-width: 100%;
+}
+
+#odyssey-results-modal .sb-ody-star-notes__glyph {
+    margin-right: 7px;
 }
 
 #odyssey-results-modal .sb-ody-star-notes__tier.is-earned {

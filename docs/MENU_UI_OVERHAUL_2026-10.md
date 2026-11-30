@@ -49,7 +49,8 @@ from it and the language is named after it: **Keystone**.
 | Text | `--sb-text`, `--sb-text-muted`, `--sb-text-faint` | cream at 100 / 70 / 50 % | Hierarchy (faint was 46 % until 2026-11-30, just under AA). Faint has its own value in two places only: Odyssey's chapter glass (`--ody-ink-faint`, 62 %) and the themed solo ledgers' opaque tints (§10, pass 4) |
 | Status | `--sb-success`, `--sb-warning`, `--sb-danger` | pastel | Never harsh red |
 | Type | `--sb-font-display` | Unbounded | Titles, labels, numbers, buttons, tabs |
-| | `--sb-font-text` | Manrope | Descriptions, rows, body |
+| | `--sb-font-text` | Manrope | Descriptions, rows, body; the page's `body` (2026-11-30) |
+| | `--sb-font-mono` | the system's monospace | Real code only: a file name in Credits & legal, the boot failure's stack (2026-11-30) |
 | | `--sb-fs-hero`, `-title`, `-heading`, `-body`, `-small`, `-caption`, `-label`, `-micro` | clamp(2.2rem, 3.6vw, 3.4rem), clamp(1.45rem, 2.1vw, 1.9rem), then 17 / 15 / 13 / 12 / 11 / 10 px (in rem) | Every type size in the sheets (§1.4) |
 | Shape | `--sb-r-xs … --sb-r-xl` | 6 / 10 / 14 / 20 / 28 px | Radii. The primitives sit on the scale: `.sb-btn` md, `.sb-chip` and `.sb-kbd` xs, `.sb-toggle` and `.sb-tab` sm. 2 and 3 px hairlines stay literals |
 | Space | `--sb-space-1 … --sb-space-6` | 4 / 8 / 12 / 16 / 24 / 32 px | Gaps and padding in `keystone.css`'s primitives (2026-11-30); surfaces may use them |
@@ -72,7 +73,7 @@ in `fonts.css` with **relative** URLs — absolute `/fonts/...` URLs break under
   labels/eyebrows (small caps, `0.2em` tracking), numbers (`tabular-nums`), buttons, tabs.
 - **Manrope** is for reading: descriptions, setting rows, helper text, chat.
 - Orbitron and Space Mono stay loaded only for canvas/HUD code that names them; new UI
-  never uses them. `Inter` and `Rajdhani` were referenced but never bundled — do not use.
+  never uses them, and since 2026-11-30 nothing falls back to them: `body` is Manrope. `Inter` and `Rajdhani` were referenced but never bundled — do not use.
 - Titles in sentence case ("Settings", "Records"); labels without trailing colons;
   buttons start with a verb ("Play", "Find a match", "Choose a session").
 - **Sizes come from the scale** (`--sb-fs-*`, §1.3), written by name: a size equal to a
@@ -1468,3 +1469,39 @@ glyphs and chip, the chevrons) and in `keystone-ui-guards.test.js` (the pad keyc
 tiles, the close glyph, the song note, the helper classes); the Odyssey star, charm copy and flow
 tests follow the words. Open: the chapter recognition line keeps its CSS ✓ and its pill shape, and
 Stillfall's Hint and the versus results' Clean lines keep the set's plain `star` (not Odyssey's).
+
+### Pass 6: leftover surfaces
+
+The last surfaces outside Keystone, and layout slips on a few screens.
+
+| Defect | What changed | Where |
+|---|---|---|
+| E2 The launch screens spoke Space Mono: `body` was Space Mono and nothing reset it, so the startup shell's tagline and breath words, the intro's tagline and prompt, the loading cover, Settings' legal code (and every element that only inherits) were set in it | `body` is Manrope, in `keystone.css` (`--sb-font-text`) and in `main.css` itself; both are linked in `<head>`, so the shell's first frame has it. Spaced capitals take the display face at 500 (the startup, intro and cover taglines, the breath words, now at the 10 px floor, the intro's prompt, the cover's variant line); the prompt's "or click to begin" is a Manrope sentence at 11 px. Real code only (Credits & legal, the boot stack) is in `--sb-font-mono`, the system's own monospace, at 400. A scan of every visible element on the menu, Settings, the Hub, single player, pause, game over, Serenity, Stillfall, both versus modes and the intro finds no text in Space Mono (the menu's mode descriptions, read to screen readers only on the desktop, keep their own rule) | `keystone.css`, `main.css`, `intro-animation.css`, `cinematic-loading.css`, `keystone-settings.css` |
+| H3 The performance overlay (Show FPS counter, F3) was Courier green on black with a red frame rate, styled inline and rebuilt as an HTML string twice a second | A quiet plate in the top-left corner: `--sb-surface`, a hairline, radius md; numbers in Unbounded, tabular; names (quality, mode, GPU, hot sections) in Manrope; status only in `--sb-success` / `--sb-warning` / `--sb-danger` (the old thresholds; frame drops are a warning, not red). The plate is built once; an update writes `textContent` and a `data-status` only where a value changed, toggles `hidden` on empty sections and redraws the graph in the status tokens (read once). No inline styles, no layout reads; shown and hidden by `[hidden]` | `performance-overlay-view.js` (new), `performance-monitor.js`, `keystone-overlays.css` |
+| E1 The startup failure: hard-coded blue-greys, a raw monospace stack, a native scrollbar, a 999px Restart and `outline: none` | A Keystone panel under the logo: "Serenity Blocks could not start", one sentence ("Something went wrong while the game was loading. Restarting usually fixes it."), a primary Restart (focused, the cream ring), and Show details: the failed step and the stack in the system monospace on a thin scroller, with Copy details (the clipboard in the click; refused, the details are selected and the button says Ctrl+C). It needs no module: the inline script fills and wires it, `main.css` and `keystone.css` draw it. Triggered as the audit did, with a desktop bridge missing `.on`. The box shown after the shell has gone (`startup-error-box.js`, red on Arial) is the same panel now | `index.html`, `main.css`, `startup-error-box.js` |
+| E4 `.steam-leaderboard-panel` kept `blur(10px) saturate(130%)` in Records and Odyssey's orb records | Cancelled in the base rule, with an opaque night fill under the gold wash; game over's and Odyssey results' own cancel went. The dead `.sidebar` / `.panel` rules (blur included) left `main.css`: nothing in `src`, `index.html`, `electron` or `public` names them | `overlays-aaa.css`, `keystone-modals.css`, `main.css` |
+| R1 The online waiting room: cards bottom-left in an empty panel, ready players looking dimmed, names cut at 12 characters | The seats fill the Players panel, laid out by their count (`data-seats`): two or three in a row, four as two by two, five or six three across, seven or eight four across; a narrow panel drops a column before a card gets under 150 px. Ready seats are lit in the player's hue with the mint Ready mark; not-ready seats are quieter (neutral line, avatar and name at 55 %). Only a player who just sat down rises in: every roster update used to fade all the cards in again, likely what the audit saw as dimmed. Names take two lines, breaking after `_ . -`. Wide seats show a larger avatar. The frame behind the waiting room and results is opaque, so nothing ghosts through beside a panel sized to its content | `lobby-waiting-room.js`, `keystone-multiplayer.css` |
+| R3 Results voids: four standings rows in a full-height panel (online); a long stats table with no sign it scrolls (local) | Online: the standings panel is as tall as its rows (a long table stops at the column and scrolls), the battle log and chat keep their column; under 77.5em the standings row is `fit-content(62%)` and the log and chat share the rest. Local: while the table runs on below, its foot fades out and a "More below" tile shows; a passive scroll listener and resize measure it, never a frame loop | `keystone-multiplayer.css`, `local-match-end-overlay.js` |
+| H4 Infinity's left panel ran the well's full height with an empty middle; milestone chips and labels at 8-10 px | The plate is as tall as its content, its top on the well's (as single player's score plate). The milestones are a `.sb-meter` row of cells, passed filled in gold, the next the meter's current cell, with their numbers under them (11 px, 10 px in a narrow HUD; the next one cream and `aria-current`); a cell reached locks in once (a transform, no glow). Labels 11 / 10 px. Every value stays | `InfinityHUD.js`, `keystone-solo.css` |
+| H5 The play rail at rest: two dark tiles that read as smudges over bright skies | At rest a cream hairline (26 %) and a near-opaque plate, at 90 % instead of 72 %; touch screens 96 %. Peek still unrolls the names | `keystone-overlays.css` |
+| R4 The online countdown in a round ring | A rounded square, radius xl, its timing unchanged. Local versus' cover countdown (the same light, `countdown-light.js`) was a circle too and follows, so the two stay one | `keystone-multiplayer.css`, `keystone-overlays.css` |
+| Pass 5 find: a star goal that wrapped stranded its star at the panel's left edge | Each goal is one run of text led by its star (a block, the star inline beside the first word), in the ceremony and the results sheet | `odyssey-flow.css`, `odyssey-outcome.css` |
+| Pass 5 find: the chapter recognition line drew a CSS ✓ on a pill | A tile (radius sm) led by the set's `check` once the chapter is complete | `JourneyFlowOverlay.js`, `odyssey-flow.css` |
+
+`#demo-indicator` was already an `.sb-chip` (pass 5) and is unchanged. Checked with captures before
+and after (headless Chrome, WebGPU, 1707 x 1067): the startup shell, the intro's title and prompt,
+a mode's loading cover, the startup failure (closed and with its details open, Copy pressed), the
+performance overlay over play, Records with the Steam boards (the capability shown in a browser),
+the waiting room with 2, 4 of 6 (one not ready, a long name) and 8 players and at 1024 x 768, the
+online countdown and results (4 and 8 players, and 1024 x 768), Local versus' countdown and its
+results at the top and the end of the table, Infinity at 1707 and 1024, the play rail at rest over
+Nimbus Veil, Winter and Cosmic Noir and in its peek, the ceremony's star notes with orb 4's long goal,
+the chapter arrival's line, and Credits & legal's code. The legal code and the Steam panel's before
+frames were taken with the old rule put back on the page. Tests: a pass 6 block in
+`keystone-ui-guards.test.js` (`body` never Space Mono, no blur on the Steam panel, the overlay a plate
+written as text, the failure panel, the seats, the results, Infinity's meter, the rail, the countdowns,
+the star notes and the chapter line), the new `performance-overlay-view.test.js`, and cases in
+`local-match-end-overlay.test.js`, `infinity-hud.test.js` and `startup-error-box.test.js`.
+
+The audit's fix passes 1-6 are done. Pass 7 (the theme icon re-bakes) and pass 8 (the bigger ideas,
+A to E) wait for the owner.

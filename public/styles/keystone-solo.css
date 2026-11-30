@@ -817,18 +817,19 @@
     flex: none;
 }
 
-/* The HUD: as tall as the well, its sections from the top. */
+/* The HUD: a plate as tall as what it says, its top on the well's (as single player's score
+   plate). Until 2026-11-30 it ran the well's full height with an empty middle. */
 #single-player-container.infinity-mode-active #infinity-hud.infinity-hud {
     order: 1;
-    align-self: flex-end;
+    align-self: flex-start;
     position: relative;
     display: flex;
     flex-direction: column;
     gap: 0;
     width: var(--ih-w, 240px);
-    height: var(--board-height);
-    max-height: none;
-    margin: 0 !important;
+    height: auto;
+    max-height: var(--board-height);
+    margin: calc(var(--sp-next-h) + var(--sp-queue-gap)) 0 0 !important;
     padding: 0 !important;
     overflow: hidden;
     border: 1px solid var(--sb-line);
@@ -869,7 +870,7 @@
 
 #infinity-hud .ih-label {
     color: var(--sb-text-faint);
-    font: 600 10px / 1.3 var(--sb-font-display);
+    font: 600 11px / 1.3 var(--sb-font-display);
     letter-spacing: 0.18em;
     text-transform: uppercase;
 }
@@ -922,46 +923,64 @@
     font: 600 12px / 1.3 var(--sb-font-text);
 }
 
-/* The milestones: a row of pips, passed in gold, the next lit. */
+/* The milestones: a meter of cells (keystone.css .sb-meter), one per milestone, its number
+   under it. Passed cells filled in gold, the next the meter's current cell, the rest empty. */
 #infinity-hud .ih-milestones {
+    margin: 14px 0 0;
+    container-type: inline-size;
+}
+
+#infinity-hud .ih-milestones__meter {
+    --sb-accent-rgb: var(--sb-gold-rgb);
+    gap: 4px;
+}
+
+#infinity-hud .ih-milestones__meter > i {
+    height: 8px;
+    transition: background 400ms ease;
+}
+
+/* A milestone reached: its cell locks in. */
+#infinity-hud .ih-milestones__meter > i.is-new {
+    animation: ih-milestone 600ms var(--sb-ease-lock);
+}
+
+@keyframes ih-milestone {
+    from { transform: scaleY(1.9); }
+    to { transform: none; }
+}
+
+#infinity-hud .ih-milestones__labels {
     display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin: 12px 0 0;
+    gap: 4px;
+    margin: 6px 0 0;
     padding: 0;
     list-style: none;
 }
 
-#infinity-hud .ih-milestone {
-    padding: 4px 8px;
-    border: 1px solid var(--sb-line);
-    border-radius: 7px;
+#infinity-hud .ih-milestones__labels li {
+    flex: 1 1 0;
+    min-width: 0;
     color: var(--sb-text-faint);
-    font: 700 10px / 1 var(--sb-font-text);
+    font: 600 11px / 1.2 var(--sb-font-display);
     font-variant-numeric: tabular-nums;
-    transition: color 400ms ease, border-color 400ms ease, background 400ms ease;
+    text-align: center;
+    white-space: nowrap;
 }
 
-#infinity-hud .ih-milestone.is-next {
-    border-color: rgba(var(--sb-aqua-rgb), 0.7);
-    color: var(--sb-text);
-    background: rgba(var(--sb-aqua-rgb), 0.12);
-}
-
-#infinity-hud .ih-milestone.is-passed {
-    border-color: rgba(var(--sb-gold-rgb), 0.6);
+#infinity-hud .ih-milestones__labels li.is-filled {
     color: var(--sb-gold);
-    background: rgba(var(--sb-gold-rgb), 0.12);
 }
 
-#infinity-hud .ih-milestone.is-new {
-    animation: ih-milestone 700ms var(--sb-ease-lock);
+#infinity-hud .ih-milestones__labels li.is-current {
+    color: var(--sb-text);
 }
 
-@keyframes ih-milestone {
-    0% { transform: scale(1); }
-    40% { transform: scale(1.25); box-shadow: 0 0 16px rgba(var(--sb-gold-rgb), 0.6); }
-    100% { transform: scale(1); }
+/* A narrow HUD (a 1024 px window): the numbers a size down so 1,000 keeps clear of 750. */
+@container (max-width: 200px) {
+    #infinity-hud .ih-milestones__labels li {
+        font-size: 10px;
+    }
 }
 
 #infinity-hud .ih-ceiling {
@@ -999,11 +1018,6 @@
     margin-top: 10px;
 }
 
-/* The climb at the head of the HUD, the records at its foot. */
-#infinity-hud .ih-best {
-    margin-top: auto;
-}
-
 #infinity-hud .ih-stat {
     display: flex;
     flex-direction: column;
@@ -1012,7 +1026,7 @@
 }
 
 #infinity-hud .ih-stat .ih-label {
-    font-size: 8px;
+    font-size: 10px;
     letter-spacing: 0.12em;
 }
 
@@ -1212,10 +1226,13 @@ body.sb-input-gamepad .infinity-minimap .minimap-instruction {
 
     #single-player-container.infinity-mode-active #infinity-hud.infinity-hud {
         grid-area: hud;
+        align-self: auto;
         flex-direction: row;
         align-items: stretch;
         width: auto;
         height: var(--sp-strip);
+        max-height: none;
+        margin: 0 !important;
     }
 
     #infinity-hud .ih-kicker,
@@ -1600,7 +1617,7 @@ body.sb-input-gamepad .infinity-minimap .minimap-instruction {
 
 @media (prefers-reduced-motion: reduce) {
     .single-player-stage[data-board='well'][data-danger] #single-player-border,
-    #infinity-hud .ih-milestone.is-new {
+    #infinity-hud .ih-milestones__meter > i.is-new {
         animation: none;
     }
 

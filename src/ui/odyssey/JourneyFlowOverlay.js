@@ -808,7 +808,15 @@ export function createJourneyFlowOverlay({
             const facts = [`Chapter ${completedChapter.id} ${complete ? 'complete' : 'behind you'}`];
             if (counted) facts.push(`${completedChapter.completed} of ${completedChapter.total} orbs`);
             const starred = Number.isFinite(completedChapter.stars) && Number.isFinite(completedChapter.maxStars);
-            recognition.textContent = `${facts.join(' · ')}${starred ? ' · ' : ''}`;
+            recognition.textContent = '';
+            if (complete) {
+                // A chapter complete is marked with the set's check (a CSS ✓ until 2026-11-30).
+                const check = el('span', 'ody-flow__recognition-check');
+                check.ariaHidden = 'true';
+                check.innerHTML = csIcon('check', 14);
+                recognition.appendChild(check);
+            }
+            recognition.appendChild(el('span', '', `${facts.join(' · ')}${starred ? ' · ' : ''}`));
             if (starred) {
                 // The stars counted with Odyssey's one star; "stars" is said to readers.
                 const tally = el('span', 'ody-flow__recognition-stars');

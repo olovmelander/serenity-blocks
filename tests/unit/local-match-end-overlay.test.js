@@ -86,6 +86,37 @@ describe('local versus results overlay', () => {
         expect(listeners.get('modalShown')).toEqual([]);
     });
 
+    it('says there is more below while the table runs on, measured on scroll and resize only', async () => {
+        const { overlay, listeners } = setup();
+        const classes = new Set();
+        const area = {
+            scrollTop: 0,
+            clientHeight: 700,
+            scrollHeight: 900,
+            listeners: {},
+            classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) },
+            addEventListener(type, handler, options) { this.listeners[type] = { handler, options }; },
+        };
+        const query = overlay.querySelector.bind(overlay);
+        overlay.querySelector = (selector) => (selector === '.match-end-scroll-area' ? area : query(selector));
+        const frames = [];
+        vi.stubGlobal('requestAnimationFrame', (callback) => frames.push(callback));
+        const { showLocalMatchEnd } = await import('../../src/ui/local-match-end-overlay.js');
+        showLocalMatchEnd({
+            title: 'Ada wins', winCondition: 'First to 7 frags', players: PLAYERS, onPlayAgain: vi.fn(), onMainMenu: vi.fn(),
+        });
+        expect(overlay.innerHTML).toContain('<div class="lme-more" aria-hidden="true">');
+        frames.forEach((frame) => frame(0));
+        expect(classes.has('has-more')).toBe(true);
+        expect(area.listeners.scroll.options).toEqual({ passive: true });
+        area.scrollTop = 200;
+        area.listeners.scroll.handler();
+        expect(classes.has('has-more')).toBe(false);
+        expect(listeners.get('resize')).toHaveLength(1);
+        overlay.querySelector('#return-to-menu-btn').addEventListener.mock.calls[0][1]();
+        expect(listeners.get('resize')).toEqual([]);
+    });
+
     it('stops listening once a choice on the results has been made', async () => {
         const { overlay, listeners } = setup();
         const onMainMenu = vi.fn();

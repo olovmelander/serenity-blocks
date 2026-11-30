@@ -1183,7 +1183,8 @@
 
 #settings-modal .legal-doc code,
 #settings-modal .legal-doc pre {
-    font-family: "Space Mono", ui-monospace, monospace;
+    font-family: var(--sb-font-mono);
+    font-weight: 400;
     font-size: 0.85em;
 }
 

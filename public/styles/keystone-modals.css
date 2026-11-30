@@ -1066,8 +1066,6 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
     border-radius: var(--sb-r-lg);
     background: rgba(var(--sb-cream-rgb), 0.025);
     box-shadow: none;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
 }
 
 :is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-header {

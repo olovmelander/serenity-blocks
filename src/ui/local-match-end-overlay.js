@@ -147,6 +147,7 @@ export function showLocalMatchEnd({
                         ${body}
                     </table>
                 </div>
+                <div class="lme-more" aria-hidden="true"><span class="lme-more__cue">${csIcon('chevron', 14, 'cs-icon--down')}More below</span></div>
                 <footer class="match-end-actions sb-mp-sheet__footer">
                     <ul class="sb-hints sb-mp-sheet__hints" aria-hidden="true">
                         <li><kbd class="sb-kbd" data-key>Enter</kbd><kbd class="sb-kbd" data-pad>A</kbd>Play again</li>
@@ -162,12 +163,24 @@ export function showLocalMatchEnd({
 
     document.body.appendChild(overlay);
 
+    // A table longer than the sheet says so: a fade at the scroll area's foot and a "More below"
+    // cue while it can scroll further. Measured on scroll and resize only, never per frame.
+    const scrollArea = overlay.querySelector('.match-end-scroll-area');
+    const syncMore = () => {
+        if (!scrollArea) return;
+        const more = scrollArea.scrollTop + scrollArea.clientHeight < scrollArea.scrollHeight - 4;
+        scrollArea.classList.toggle('has-more', more);
+    };
+    scrollArea?.addEventListener('scroll', syncMore, { passive: true });
+    window.addEventListener('resize', syncMore);
+
     let leaving = false;
     let onMenuShown = null;
     const leave = (then) => {
         if (leaving) return;
         leaving = true;
         window.removeEventListener('modalShown', onMenuShown);
+        window.removeEventListener('resize', syncMore);
         closeLayer(overlay);
         overlay.classList.add('is-leaving');
         setTimeout(() => {
@@ -190,6 +203,9 @@ export function showLocalMatchEnd({
     window.addEventListener('modalShown', onMenuShown);
 
     countUp(overlay);
-    requestAnimationFrame(() => overlay.querySelector('#restart-match-btn')?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => {
+        syncMore();
+        overlay.querySelector('#restart-match-btn')?.focus({ preventScroll: true });
+    });
     return overlay;
 }

@@ -19,6 +19,7 @@ function node() {
             contains: (name) => classes.has(name),
         },
         setAttribute: vi.fn(),
+        removeAttribute: vi.fn(),
         appendChild: vi.fn(),
         remove: vi.fn(),
         get innerHTML() { return this._html; },
@@ -79,12 +80,15 @@ describe('Infinity HUD', () => {
         expect(hud.progressText.textContent).toBe('149 rows to 250');
         expect(Number(hud.progressBar.style['--ih-progress'])).toBeCloseTo(1 / 150);
         expect(hud.topRowDisplay.textContent).toBe('899 rows');
+        // The milestones are a meter: a cell each, passed filled, the next the current cell.
+        expect(hud.milestonesDisplay.innerHTML).toContain('class="sb-meter ih-milestones__meter"');
         const [first, second, ...rest] = hud.milestonesDisplay.pips;
         expect(hud.milestones).toEqual([100, 250, 500, 750, 1000]);
-        expect(first.classList.contains('is-passed')).toBe(true);
+        expect(first.classList.contains('is-filled')).toBe(true);
         expect(first.classList.contains('is-new')).toBe(true);
-        expect(second.classList.contains('is-next')).toBe(true);
-        const quiet = (pip) => !pip.classList.contains('is-next') && !pip.classList.contains('is-passed');
+        expect(second.classList.contains('is-current')).toBe(true);
+        expect(second.setAttribute).toHaveBeenCalledWith('aria-current', 'step');
+        const quiet = (pip) => !pip.classList.contains('is-current') && !pip.classList.contains('is-filled');
         expect(rest.every(quiet)).toBe(true);
         // Numbers, grouped.
         expect(hud.stats.score.textContent).toBe((12480).toLocaleString());

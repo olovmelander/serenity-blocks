@@ -303,11 +303,22 @@
             </div>
             <div class="startup-progress sb-progress-line"><i class="startup-progress__fill sb-progress-line__fill"></i></div>
         </div>
-        <!-- Shown by __serenityStartupShell.fail(): a failure before the game is up. -->
-        <div class="startup-failure" id="startup-shell-failure" role="alert" hidden>
-            <p class="startup-failure__title" id="startup-shell-status"></p>
-            <p class="startup-failure__detail" id="startup-shell-detail"></p>
-            <button type="button" class="startup-failure__button" id="startup-shell-restart">Restart</button>
+        <!-- Shown by __serenityStartupShell.fail(): a failure before the game has started. One plain
+             sentence and a Restart; what failed, for a report, folds behind Show details with a
+             Copy. It works before any module loads: the inline script below fills it and wires
+             its two buttons, and its look is main.css and keystone.css (both linked in <head>). -->
+        <div class="startup-failure sb-panel" id="startup-shell-failure" role="alert" hidden>
+            <h2 class="startup-failure__title">Serenity Blocks could not start</h2>
+            <p class="startup-failure__lead">Something went wrong while the game was loading. Restarting usually fixes it.</p>
+            <button type="button" class="sb-btn sb-btn--primary startup-failure__restart" id="startup-shell-restart">Restart</button>
+            <details class="startup-failure__details">
+                <summary class="startup-failure__summary"><span class="startup-failure__show">Show details</span><span class="startup-failure__hide">Hide details</span><svg class="cs-icon cs-icon--down startup-failure__chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></summary>
+                <div class="startup-failure__report" id="startup-shell-report">
+                    <p class="startup-failure__status" id="startup-shell-status"></p>
+                    <pre class="startup-failure__detail" id="startup-shell-detail"></pre>
+                </div>
+                <button type="button" class="sb-btn sb-btn--quiet startup-failure__copy" id="startup-shell-copy"><svg class="cs-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="10.5" height="10.5" rx="2"/><path d="M5.5 14.5V6.5a2 2 0 0 1 2-2h8"/></svg><span class="startup-failure__copy-label">Copy details</span></button>
+            </details>
         </div>
     </div>
 
@@ -2241,6 +2252,36 @@
             };
             document.getElementById('startup-shell-restart')?.addEventListener('click', () => {
                 window.location.reload();
+            });
+            // Copy details: what failed and why, for a report. The clipboard in the click, and
+            // where it is refused, the details selected so the keyboard can copy them.
+            document.getElementById('startup-shell-copy')?.addEventListener('click', async (event) => {
+                const button = event.currentTarget;
+                const label = button.querySelector('.startup-failure__copy-label') || button;
+                const report = document.getElementById('startup-shell-report');
+                const text = [
+                    document.getElementById('startup-shell-status')?.textContent,
+                    document.getElementById('startup-shell-detail')?.textContent,
+                ].filter(Boolean).join('\n');
+                let copied = false;
+                try {
+                    if (navigator.clipboard?.writeText) {
+                        await navigator.clipboard.writeText(text);
+                        copied = true;
+                    }
+                } catch (error) {
+                    copied = false;
+                }
+                if (!copied && report) {
+                    const range = document.createRange();
+                    range.selectNodeContents(report);
+                    const selection = window.getSelection();
+                    selection?.removeAllRanges();
+                    selection?.addRange(range);
+                }
+                label.textContent = copied ? 'Copied' : 'Selected: press Ctrl+C to copy';
+                clearTimeout(button.copyReset);
+                button.copyReset = setTimeout(() => { label.textContent = 'Copy details'; }, 2600);
             });
 
             const reportPhase = (phase, payload = {}) => {

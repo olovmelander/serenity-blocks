@@ -437,3 +437,118 @@ describe('keystone UI guards: every mark in the set (2026-11-30, pass 5)', () =>
         expect(css('main.css')).not.toMatch(/\.setting-select \{[^}]*background-image/);
     });
 });
+
+// Pass 6: leftover surfaces (docs/MENU_UI_OVERHAUL_2026-10.md §10).
+describe('keystone UI guards: leftover surfaces (2026-11-30, pass 6)', () => {
+    it('E2: reads the page in Manrope; no launch text falls back to Space Mono', () => {
+        expect(block(css('keystone.css'), '\nbody {')).toContain('font-family: var(--sb-font-text);');
+        const body = block(css('main.css'), '\nbody {');
+        expect(body).not.toContain('Space Mono');
+        expect(body).toMatch(/font-family: 'Manrope'/);
+        for (const file of ['intro-animation.css', 'cinematic-loading.css']) {
+            expect(css(file), file).not.toContain('Space Mono');
+        }
+        // The taglines, the breath words and the prompt in the display face; real code in the system mono.
+        expect(block(css('main.css'), '\n.sb-breath-guide {')).toContain('var(--sb-font-display');
+        expect(block(css('main.css'), '\n.startup-logo__tagline {')).toContain('var(--sb-font-display');
+        expect(block(css('intro-animation.css'), '\n.intro-subtitle {')).toContain('var(--sb-font-display');
+        expect(css('keystone.css')).toMatch(/--sb-font-mono: ui-monospace,/);
+        expect(css('keystone-settings.css')).not.toContain('Space Mono');
+        expect(block(css('keystone-settings.css'), '#settings-modal .legal-doc code,')).toContain('font-family: var(--sb-font-mono);');
+    });
+
+    it('E4: the Steam leaderboard panel never regains a backdrop blur; the dead sidebar rules stay gone', () => {
+        const panel = block(css('overlays-aaa.css'), '\n.steam-leaderboard-panel {');
+        expect(panel).toContain('backdrop-filter: none;');
+        expect(panel).not.toMatch(/blur\(/);
+        expect(panel.match(/linear-gradient\([^;]*;/)?.[0]).not.toMatch(/rgba\(/);
+        expect(css('main.css')).not.toMatch(/\n\.sidebar \{|\n\.panel \{|\.sidebar \.panel/);
+    });
+
+    it('H3: the performance overlay is a Keystone plate written as text, no inline look', () => {
+        const monitor = source('src/utils/performance-monitor.js');
+        const overlay = monitor.slice(monitor.indexOf('    createOverlay() {'), monitor.indexOf('    exportMetrics() {'));
+        expect(overlay).not.toMatch(/cssText|innerHTML|#0f0|#f00|Courier/);
+        expect(overlay).toContain('createPerformanceOverlayView(');
+        expect(source('src/utils/performance-overlay-view.js')).not.toContain('innerHTML');
+        const plate = block(css('keystone-overlays.css'), '\n#performance-overlay.sb-perf {');
+        expect(plate).toContain('background: var(--sb-surface);');
+        expect(plate).toContain('border-radius: var(--sb-r-md);');
+        expect(plate).toContain('pointer-events: none;');
+        const overlays = css('keystone-overlays.css');
+        [['good', 'success'], ['warn', 'warning'], ['bad', 'danger']].forEach(([status, token]) => expect(overlays)
+            .toContain(`#performance-overlay [data-status='${status}'] { color: var(--sb-${token}); }`));
+    });
+
+    it('E1: the startup failure says it plainly, folds its details, and draws a ring on focus', () => {
+        const html = source('index.html');
+        const panel = html.slice(html.indexOf('id="startup-shell-failure"'), html.indexOf('<div class="background-container">'));
+        expect(panel).toContain('class="sb-btn sb-btn--primary startup-failure__restart" id="startup-shell-restart"');
+        expect(panel).toMatch(/<details class="startup-failure__details">\s*<summary class="startup-failure__summary"><span class="startup-failure__show">Show details<\/span>/);
+        expect(panel).toContain('id="startup-shell-copy"');
+        expect(html).toContain('await navigator.clipboard.writeText(text);');
+        expect(html).toContain('selection?.addRange(range);');
+        const main = css('main.css');
+        const failure = main.slice(main.indexOf('/* A failure before the game has started'), main.indexOf('/* A synchronous compile'));
+        expect(failure).not.toMatch(/outline: none|999px|#[0-9a-f]{6}\b/i);
+        expect(block(main, '\n.startup-failure__summary:focus-visible {')).toContain('outline: 2px solid');
+        expect(source('src/ui/startup-error-box.js')).not.toContain('style.cssText');
+    });
+
+    it('R1: the waiting room lays its seats out by their count, ready players lit, names on two lines', () => {
+        const mp = css('keystone-multiplayer.css');
+        expect(block(mp, '\n#lobby-waiting-room .lobby-player-grid {')).toContain('var(--seat-cols)');
+        expect(mp).toContain("#lobby-waiting-room .lobby-player-grid:is([data-seats='2'], [data-seats='4']) { --seat-cols: 2; }");
+        expect(block(mp, '\n#lobby-waiting-room .lobby-player-card.not-ready :is(')).toContain('opacity: 0.55;');
+        expect(block(mp, '\n#lobby-waiting-room .lobby-player-card .mp-avatar-card__name {')).toContain('-webkit-line-clamp: 2;');
+        // Only a new seat rises in; a roster update no longer fades every card in again.
+        expect(block(mp, '\n#lobby-waiting-room .lobby-player-card {')).not.toContain('animation:');
+        const room = source('src/ui/lobby-waiting-room.js');
+        expect(room).toContain('listEl.dataset.seats = String(Math.max(maxPlayers, players.length));');
+        expect(room).toContain("seated.has(player.steamId) ? '' : 'is-new'");
+    });
+
+    it('R3: results fit their rows; a long local table says there is more below', () => {
+        const mp = css('keystone-multiplayer.css');
+        const centre = block(mp, '\n#match-results-modal .results-center-panel {');
+        expect(centre).toContain('align-self: start;');
+        expect(centre).toContain('max-height: 100%;');
+        expect(mp).toContain('grid-template-rows: fit-content(62%) minmax(0, 1fr);');
+        expect(block(mp, '\n#match-end-overlay .match-end-scroll-area.has-more {')).toContain('mask-image: linear-gradient(');
+        const overlay = source('src/ui/local-match-end-overlay.js');
+        expect(overlay).toContain("scrollArea?.addEventListener('scroll', syncMore, { passive: true });");
+        expect(overlay).not.toMatch(/requestAnimationFrame\(syncMore\)|setInterval/);
+    });
+
+    it("H4: Infinity's plate is as tall as its content, its milestones a meter of cells", () => {
+        const solo = css('keystone-solo.css');
+        const hud = block(solo, '\n#single-player-container.infinity-mode-active #infinity-hud.infinity-hud {');
+        expect(hud).toContain('height: auto;');
+        expect(hud).toContain('max-height: var(--board-height);');
+        expect(hud).not.toMatch(/\n {4}height: var\(--board-height\);/);
+        expect(source('src/ui/infinity/InfinityHUD.js')).toContain('class="sb-meter ih-milestones__meter"');
+        const infinity = solo.slice(solo.indexOf('#infinity-hud .ih-kicker {'), solo.indexOf('/* ---- The tower map'));
+        expect(infinity).not.toMatch(/\.ih-milestone \{|font-size: [89]px/);
+    });
+
+    it('H5: the play rail at rest keeps a cream hairline and a near-opaque plate', () => {
+        const rail = block(css('keystone-overlays.css'), '\n#sb-play-rail {');
+        expect(rail).toContain('border: 1px solid rgba(var(--sb-cream-rgb), 0.26);');
+        expect(Number(rail.match(/\n {4}opacity: ([\d.]+);/)[1])).toBeGreaterThanOrEqual(0.85);
+    });
+
+    it('R4: both countdowns draw a rounded square, not a circle', () => {
+        expect(block(css('keystone-multiplayer.css'), '\n#multiplayer-countdown.multiplayer-countdown::before {'))
+            .toContain('border-radius: var(--sb-r-xl);');
+        expect(block(css('keystone-overlays.css'), '\n.cinematic-countdown__plate {')).toContain('border-radius: var(--sb-r-xl);');
+    });
+
+    it("keeps a wrapped star goal's star with its text; the chapter line is a tile with the set's check", () => {
+        const flow = css('odyssey-flow.css');
+        expect(flow).toContain('.ody-flow__star-notes__tier { display: block; max-width: 100%; }');
+        expect(block(css('odyssey-outcome.css'), '#odyssey-results-modal .sb-ody-star-notes__tier {')).toContain('display: block;');
+        expect(block(flow, '\n.ody-flow__recognition {')).toContain('border-radius: var(--sb-r-sm, 10px);');
+        expect(flow).not.toContain('\\2713');
+        expect(source('src/ui/odyssey/JourneyFlowOverlay.js')).toContain("check.innerHTML = csIcon('check', 14);");
+    });
+});
