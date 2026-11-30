@@ -300,9 +300,9 @@ export class BreathingGuide {
         this.placeButton.setAttribute('aria-pressed', 'false');
         this.pauseButton = button('pause', 'Pause session', 'Pause');
         this.endButton = keycap(button('end', 'End breathing', 'End'), 'Esc');
-        // The pad's End: B in a session (backAction), X in a practice (Serenity's toggleBreathing,
-        // gamepad-controller.js); setExternalControl names the one in use.
-        this.endPadCap = padcap('X');
+        // The pad's End is B wherever the guide runs (backAction): a session asks first, a
+        // practice ends (gamepad-controller.js routes B here in every mode, not only Serenity).
+        this.endPadCap = padcap('B');
         this.endButton.append(this.endPadCap);
         this.controls.append(this.previousButton, this.nextButton, this.placeButton, this.pauseButton, this.endButton);
         // A hold ends when you breathe in: this, Space, a pad's A, or a tap anywhere on the world.
@@ -866,9 +866,16 @@ export class BreathingGuide {
         return true;
     }
 
-    /** A gamepad's B: ask to end the session; asked already, end it. */
+    /**
+     * A gamepad's B, as Escape on the keyboard: a practice of your own ends; a session asks
+     * first, and asked already, ends.
+     */
     backAction() {
-        if (!this.isActive || !this.isExternallyControlled) return false;
+        if (!this.isActive) return false;
+        if (!this.isExternallyControlled) {
+            this.requestEnd();
+            return true;
+        }
         if (!this.confirm.hidden) this._act('confirm-end');
         else this.requestEnd({ fromGamepad: true });
         return true;
@@ -1009,7 +1016,6 @@ export class BreathingGuide {
             this._hideChapter();
         }
         this.endButton.setAttribute('aria-label', this.isExternallyControlled ? 'End session' : 'End breathing');
-        this.endPadCap.textContent = this.isExternallyControlled ? 'B' : 'X';
         this._renderWorld();
         // A session breathes in its worlds, never over the theme.
         this._applyPlace();

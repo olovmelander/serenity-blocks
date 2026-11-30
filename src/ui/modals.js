@@ -16,7 +16,7 @@ import {
 } from './components/steam-leaderboard-panel.js';
 import { csIcon } from './components/cosmic-icons.js';
 import { normalizeWheelDeltaToPixels } from '../utils/wheel-routing.js';
-import { installSheetInput } from './sheet-input.js';
+import { SHEETS, getSheetInitialFocus, installSheetInput } from './sheet-input.js';
 import { installKeyboardMenuNavigation } from './keyboard-menu-navigation.js';
 import { isGameOverArmed, markGameOverShown } from './game-over-arm.js';
 import { statisticsForMode } from '../core/progression/score-statistics.js';
@@ -785,7 +785,11 @@ async function renderRecordsTab(mode) {
         statistics.innerHTML = view.facts;
         const hasSteamRecords = steamLeaderboardsAvailable();
         list.classList?.toggle('has-steam-records', hasSteamRecords);
+        // Focus on the old tab's Play or replay button goes to the new tab's first (Q/E, LB/RB),
+        // not to the page with the button the switch removed.
+        const hadFocus = Boolean(list.contains?.(document.activeElement));
         list.innerHTML = hasSteamRecords ? `<section class="hs-local-records" aria-label="Local records">${view.list}</section>` : view.list;
+        if (hadFocus) refocusRecords();
         if (hasSteamRecords) {
             const host = document.createElement('section');
             host.className = 'hs-steam-records';
@@ -880,6 +884,14 @@ async function renderRecordsTab(mode) {
     }
 }
 
+/** Focus the Records sheet's first control again (its tab's Play or replay, else Close). */
+function refocusRecords() {
+    const sheet = SHEETS.find((entry) => entry.name === 'highScores');
+    const modal = document.getElementById('high-scores-modal');
+    if (!modal?.classList?.contains('visible')) return;
+    getSheetInitialFocus(sheet, modal)?.focus({ preventScroll: true });
+}
+
 /**
  * Move to the previous or next Records tab (Q/E anywhere in the sheet, LB/RB, arrow keys
  * on the tabs). Returns the newly selected tab.
@@ -921,8 +933,9 @@ function installRecordsTabs() {
     // Q and E switch modes from anywhere in the sheet, as in Settings.
     document.addEventListener('keydown', (event) => {
         if (!document.getElementById('high-scores-modal')?.classList.contains('visible')) return;
-        // Settings opened over Records takes Q and E for its own tabs.
+        // Settings or the Serenity Hub opened over Records takes Q and E for its own tabs.
         if (document.getElementById('settings-modal')?.classList.contains('visible')) return;
+        if (event.defaultPrevented || document.body?.classList?.contains('serenity-hub-open')) return;
         if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
         if (event.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
         const key = event.key?.toLowerCase();

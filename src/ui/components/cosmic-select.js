@@ -11,6 +11,13 @@
  * `new FormData(form)`, `change` listeners, `querySelectorAll('select')`, and
  * `.value`/`.disabled` all keep working unchanged) and is synced both ways.
  *
+ * One list for every input (audit 2026-11-30, N1): the mouse, Enter / Space / Alt+Down
+ * and a controller's A all open the same Keystone list, with one check on the chosen
+ * option and one focus model (focus stays on the control, the highlighted option is its
+ * active descendant). Both dropdown kinds expose the same API on `_cosmicSelect`
+ * (`isOpen`, `open`, `close`, `move`, `pick`), which the controller drives
+ * (gamepad-controller.js); `openSelectList()` opens a focused <select>'s list.
+ *
  * Pattern: W3C ARIA APG Select-Only Combobox (dropdown) / radiogroup (segmented).
  */
 
@@ -18,6 +25,29 @@ let cosmicSelectUid = 0;
 function nextId(prefix) {
     cosmicSelectUid += 1;
     return `${prefix}-${cosmicSelectUid}`;
+}
+
+/**
+ * The enabled option `delta` steps from `from`, stopping at either end (a held D-pad
+ * repeats, and a list that wrapped round under a held button lost the player's place).
+ * Disabled options are stepped over. Returns `from` when nothing lies that way.
+ * @param {{disabled?: boolean}[]} options
+ * @param {number} from
+ * @param {number} delta
+ */
+export function stepEnabledOption(options, from, delta) {
+    const direction = Math.sign(delta) || 1;
+    for (let index = from + direction; index >= 0 && index < options.length; index += direction) {
+        if (!options[index].disabled) return index;
+    }
+    return from;
+}
+
+/** The first (direction 1) or last (-1) enabled option, or -1. */
+function edgeEnabledOption(options, direction) {
+    const start = direction > 0 ? -1 : options.length;
+    const index = stepEnabledOption(options, start, direction);
+    return index === start ? -1 : index;
 }
 
 function readOptions(select) {
@@ -188,11 +218,7 @@ export function enhanceSelect(select, { label = null } = {}) {
     };
 
     const moveActive = (delta) => {
-        let index = state.activeIndex;
-        for (let step = 0; step < state.optionEls.length; step += 1) {
-            index = (index + delta + state.optionEls.length) % state.optionEls.length;
-            if (!state.options[index].disabled) { setActive(index); return; }
-        }
+        setActive(stepEnabledOption(state.options, state.activeIndex, delta));
     };
 
     const commitActive = () => {
@@ -238,11 +264,11 @@ export function enhanceSelect(select, { label = null } = {}) {
             break;
         case 'Home':
             event.preventDefault();
-            setActive(0);
+            setActive(edgeEnabledOption(state.options, 1));
             break;
         case 'End':
             event.preventDefault();
-            setActive(state.optionEls.length - 1);
+            setActive(edgeEnabledOption(state.options, -1));
             break;
         case 'Enter':
         case ' ':
@@ -282,16 +308,24 @@ export function enhanceSelect(select, { label = null } = {}) {
         element: wrapper,
         refresh: () => { close(); buildOptions(); },
         syncDisabled,
+        isOpen: () => state.open,
+        open,
+        close: () => close({ focusTrigger: true }),
+        move: moveActive,
+        pick: commitActive,
         destroy: () => {
             close();
             select.removeEventListener('change', renderValue);
             restoreNativeSelect();
             delete select.dataset.cosmicEnhanced;
+            delete trigger._cosmicSelect;
             wrapper.parentNode?.insertBefore(select, wrapper);
             wrapper.remove();
         },
     };
     select._cosmicSelect = api;
+    // The trigger is what holds focus: the controller finds the list's API through it.
+    trigger._cosmicSelect = api;
     return api;
 }
 
@@ -396,14 +430,26 @@ export function enhanceSegmented(select, { label = null } = {}) {
     return api;
 }
 
+/** Keys that open a closed select's list (the native popup opened on these). */
+function opensList(event) {
+    const { key } = event;
+    if (event.ctrlKey || event.metaKey) return false;
+    if (event.altKey) return key === 'ArrowDown' || key === 'ArrowUp';
+    return key === 'Enter' || key === ' ' || key === 'F4';
+}
+
 /**
  * NON-DESTRUCTIVE enhancement for game-wide use. Unlike `enhanceSelect`, this does
  * NOT wrap/replace the native <select> — its closed box keeps the host menu's exact
- * styling and layout. It only suppresses the native OS popup on mouse-open and shows
- * a themed listbox PORTALED to <body> (position: fixed, so it is never clipped by a
- * menu's overflow) that the cosmic cursor can paint over. Keyboard/screen-reader use
- * stays fully native (the freeze is a pointer-only problem), so accessibility is
- * unchanged. This is safe to apply to every menu without breaking layouts.
+ * styling and layout. It suppresses the native OS popup and shows a themed listbox
+ * PORTALED to <body> (position: fixed, so it is never clipped by a menu's overflow)
+ * that the cosmic cursor can paint over. The mouse, Enter / Space / Alt+Down and a
+ * controller's A (through `_cosmicSelect.open()`) all open it; while it is open the
+ * select keeps focus and names the highlighted option as its active descendant:
+ * ↑ ↓ Home End walk it, a letter jumps, Enter or Space picks (one `change`, only when
+ * the value changes), Escape closes and leaves focus on the select. Closed, the arrows
+ * walk on through the menu (keyboard-menu-navigation.js) and the native value is the
+ * form's. This is safe to apply to every menu without breaking layouts.
  */
 export function enhanceSelectOverlay(select) {
     if (!isEnhanceable(select)) return null;
@@ -411,20 +457,29 @@ export function enhanceSelectOverlay(select) {
     select.dataset.cosmicMode = 'overlay';
 
     const doc = select.ownerDocument;
+    const listId = nextId('cosmic-listbox');
     let overlay = null;
     let open = false;
     let cleanupOpen = null;
     let positionFrame = 0;
     let positionStyles = {};
+    let options = [];
+    let optionEls = [];
+    let activeIndex = -1;
+    let typeahead = '';
+    let typeaheadAt = 0;
 
     const closeOverlay = () => {
         if (!open) return;
         open = false;
         select.classList.remove('cosmic-open');
+        ['aria-expanded', 'aria-controls', 'aria-activedescendant'].forEach((name) => select.removeAttribute?.(name));
         cleanupOpen?.();
         cleanupOpen = null;
         overlay?.remove();
         overlay = null;
+        optionEls = [];
+        activeIndex = -1;
     };
 
     const commit = (value) => {
@@ -432,6 +487,36 @@ export function enhanceSelectOverlay(select) {
             select.value = value;
             select.dispatchEvent(new Event('change', { bubbles: true }));
         }
+    };
+
+    const setActive = (index) => {
+        if (index < 0 || index >= optionEls.length || index === activeIndex) return;
+        optionEls[activeIndex]?.classList.remove('is-active');
+        activeIndex = index;
+        const option = optionEls[index];
+        option.classList.add('is-active');
+        select.setAttribute('aria-activedescendant', option.id);
+        option.scrollIntoView?.({ block: 'nearest' });
+    };
+
+    const move = (delta) => {
+        if (open) setActive(stepEnabledOption(options, activeIndex, delta));
+    };
+
+    /** The highlighted option becomes the value; the list closes (focus never left the select). */
+    const pick = (index = activeIndex) => {
+        const option = options[index];
+        if (option && !option.disabled) commit(option.value);
+        closeOverlay();
+    };
+
+    const onTypeahead = (char) => {
+        const now = Date.now();
+        typeahead = (now - typeaheadAt > 600 ? '' : typeahead) + char.toLowerCase();
+        typeaheadAt = now;
+        const match = options.findIndex((option) => !option.disabled
+            && option.label.toLowerCase().startsWith(typeahead));
+        if (match >= 0) setActive(match);
     };
 
     const setPositionStyle = (property, value) => {
@@ -470,46 +555,56 @@ export function enhanceSelectOverlay(select) {
     };
 
     const openOverlay = () => {
-        if (open || select.disabled) return;
+        if (open || select.disabled) return false;
         open = true;
         select.classList.add('cosmic-open');
         overlay = doc.createElement('div');
         positionStyles = {};
         overlay.className = 'cosmic-select__listbox cosmic-select__overlay';
+        overlay.id = listId;
         overlay.setAttribute('role', 'listbox');
-        // The native <select> remains the accessible control; the overlay is a
-        // pointer-only visual layer, so hide it from the a11y tree.
-        overlay.setAttribute('aria-hidden', 'true');
+        overlay.setAttribute('aria-label', resolveAccessibleName(select));
 
-        let activeOption = null;
+        const optionAt = (event) => {
+            const option = event.target?.closest?.('.cosmic-select__option');
+            return option ? Number(option.dataset.index) : -1;
+        };
         overlay.addEventListener('pointerover', (event) => {
-            const option = event.target.closest('.cosmic-select__option');
-            if (!option || option === activeOption) return;
-            activeOption?.classList.remove('is-active');
-            option.classList.add('is-active');
-            activeOption = option;
+            const index = optionAt(event);
+            if (index >= 0) setActive(index);
         });
         overlay.addEventListener('mousedown', (event) => {
-            const option = event.target.closest('.cosmic-select__option');
-            if (!option) return;
+            const index = optionAt(event);
+            if (index < 0) return;
             event.preventDefault(); // keep focus on the select, avoid a blur race
-            if (option.getAttribute('aria-disabled') !== 'true') commit(option.dataset.value);
-            closeOverlay();
+            pick(index);
         });
-        readOptions(select).forEach((opt) => {
+        // A click without a mousedown (a controller pressing the highlighted option).
+        overlay.addEventListener('click', (event) => {
+            const index = optionAt(event);
+            if (index >= 0) pick(index);
+        });
+        options = readOptions(select);
+        optionEls = options.map((opt, index) => {
             const el = doc.createElement('div');
             el.className = 'cosmic-select__option';
+            el.id = nextId('cosmic-option');
             el.setAttribute('role', 'option');
             el.dataset.value = opt.value;
+            el.dataset.index = String(index);
             el.setAttribute('aria-selected', opt.value === select.value ? 'true' : 'false');
             if (opt.disabled) el.setAttribute('aria-disabled', 'true');
             el.textContent = opt.label;
             overlay.appendChild(el);
+            return el;
         });
 
         doc.body.appendChild(overlay);
+        select.setAttribute('aria-expanded', 'true');
+        select.setAttribute('aria-controls', listId);
         position();
-        overlay.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+        const chosen = options.findIndex((opt) => opt.value === select.value && !opt.disabled);
+        setActive(chosen >= 0 ? chosen : edgeEnabledOption(options, 1));
 
         const onOutside = (event) => {
             if (event.target !== select && !overlay.contains(event.target)) closeOverlay();
@@ -532,6 +627,7 @@ export function enhanceSelectOverlay(select) {
             window.removeEventListener('scroll', onScroll, true);
             window.removeEventListener('resize', onResize);
         };
+        return true;
     };
 
     const onMouseDown = (event) => {
@@ -540,19 +636,62 @@ export function enhanceSelectOverlay(select) {
         if (open) closeOverlay();
         else openOverlay();
     };
+
+    const onKeyDown = (event) => {
+        if (select.disabled) return;
+        if (!open) {
+            // The keys that opened the native popup open this list instead (one list for
+            // every input); preventing the keydown keeps the OS popup shut.
+            if (!opensList(event)) return;
+            event.preventDefault();
+            // A held Enter that picked an option repeats: it must not open the list again.
+            if (!event.repeat) openOverlay();
+            return;
+        }
+        const { key } = event;
+        if (key === 'Tab') {
+            closeOverlay();
+            return;
+        }
+        if (event.ctrlKey || event.metaKey) return;
+        if (key === 'ArrowDown' || key === 'ArrowUp') {
+            if (event.altKey) pick();
+            else move(key === 'ArrowDown' ? 1 : -1);
+        } else if (key === 'Home' || key === 'End') {
+            setActive(edgeEnabledOption(options, key === 'Home' ? 1 : -1));
+        } else if (key === 'Enter' || key === ' ') {
+            pick();
+        } else if (key === 'Escape') {
+            // Only the list closes: the sheet under it stays (sheet-input.js, mp-sheet.js and
+            // Settings' own Escape stand aside for a key taken here or for `.cosmic-open`).
+            closeOverlay();
+            event.stopPropagation();
+        } else if (key.length === 1 && !event.altKey) {
+            onTypeahead(key);
+        } else {
+            return;
+        }
+        // The native select would change its value on these keys behind the list.
+        event.preventDefault();
+    };
+
     select.addEventListener('mousedown', onMouseDown);
-    // Hand keyboard back to the native control (no OS popup involved → no freeze).
-    select.addEventListener('keydown', closeOverlay);
+    select.addEventListener('keydown', onKeyDown);
     select.addEventListener('blur', closeOverlay);
 
     const api = {
         element: select,
         refresh: closeOverlay,
         syncDisabled: () => {},
+        isOpen: () => open,
+        open: openOverlay,
+        close: closeOverlay,
+        move,
+        pick: () => pick(),
         destroy: () => {
             closeOverlay();
             select.removeEventListener('mousedown', onMouseDown);
-            select.removeEventListener('keydown', closeOverlay);
+            select.removeEventListener('keydown', onKeyDown);
             select.removeEventListener('blur', closeOverlay);
             delete select.dataset.cosmicEnhanced;
             delete select.dataset.cosmicMode;
@@ -560,6 +699,37 @@ export function enhanceSelectOverlay(select) {
     };
     select._cosmicSelect = api;
     return api;
+}
+
+/**
+ * Open a focused <select>'s Keystone list (Enter or A on it): enhanced now if it was not
+ * yet. Falls back to the native picker only for a select that cannot be enhanced.
+ * @param {HTMLSelectElement} select
+ * @returns {boolean} whether a list opened
+ */
+export function openSelectList(select) {
+    if (!select || select.disabled) return false;
+    const api = select._cosmicSelect || enhanceSelectOverlay(select);
+    if (typeof api?.open === 'function') {
+        if (!api.isOpen?.()) api.open();
+        return true;
+    }
+    try {
+        select.showPicker?.();
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * The open list of the focused dropdown (a select's Keystone list, or an enhanced
+ * combobox's), as its API, or null.
+ * @param {Document} [doc]
+ */
+export function getOpenSelectList(doc = globalThis.document) {
+    const api = doc?.activeElement?._cosmicSelect;
+    return api?.isOpen?.() ? api : null;
 }
 
 /**

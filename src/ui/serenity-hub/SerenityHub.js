@@ -23,6 +23,7 @@ import {
 import { csIcon } from '../components/cosmic-icons.js';
 import { DEFAULT_SETTINGS } from '../../core/constants.js';
 import { describeKey } from '../settings.js';
+import { hubTabKey } from './hub-tab-keys.js';
 
 /** The Hub's sections in strip order. The eyebrow follows the main menu's "Breathe · …" voice. */
 const HUB_TABS = Object.freeze([
@@ -386,7 +387,7 @@ export class SerenityHub {
             <div class="hub-tab-content" data-wheel-lock="true">${panels}</div>
             <footer class="hub-footer">
                 <ul class="sb-hints" aria-label="Controls">
-                    <li>${keycap('&larr;', 'key')}${keycap('&rarr;', 'key')}${keycap('LB', 'pad')}${keycap('RB', 'pad')}
+                    <li>${keycap('Q', 'key')}${keycap('E', 'key')}${keycap('LB', 'pad')}${keycap('RB', 'pad')}
                         Switch tabs</li>
                     <li>${keycap('Enter', 'key')}${keycap('A', 'pad')}Choose</li>
                     <li>${keycap('Esc', 'key')}${keycap('B', 'pad')}Close</li>
@@ -535,9 +536,15 @@ export class SerenityHub {
                 // panel and stop/deactivate the current game mode.
                 e.stopImmediatePropagation();
                 if (!this.closeActiveCollectionDetails()) this.hide();
+            } else if (this.isOpen && !this.sessionsTab?.flowOpen && hubTabKey(e)) {
+                // Q and E switch tabs from anywhere in the Hub, as in Settings and Records. The
+                // Hub's keys win: over Serenity Mode, E does not also open the effects tray.
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                this.stepTabFromKeys(hubTabKey(e));
             } else if (this.isOpen && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
                 && this.isSheetFocused() && this.stepTab(e.key, this.currentTab, { focus: true })) {
-                // Just opened (focus on the title or the sheet): the arrows switch tabs at once.
+                // Focus on the title or the sheet: the arrows switch tabs at once.
                 e.preventDefault();
             }
         };
@@ -730,10 +737,32 @@ export class SerenityHub {
         console.log(`Switched to ${tabName} tab`);
     }
 
-    /** Focus rests on the sheet itself or its title (where it lands when the Hub opens). */
+    /** Focus rests on the sheet itself or its title. */
     isSheetFocused() {
         const active = typeof document !== 'undefined' ? document.activeElement : null;
         return Boolean(active) && (active === this.panel || active.id === 'hub-title');
+    }
+
+    /** The open tab's own tab button. */
+    activeTabButton() {
+        return this.panel?.querySelector?.(`#hub-tab-${this.currentTab}`) || null;
+    }
+
+    /**
+     * Q / E and LB / RB: the previous or next tab from anywhere in the Hub. Focus follows to the
+     * new tab when it sat on a tab, on the sheet or its title, outside the Hub, or in the panel
+     * the switch just hid; a control in the header (Close) keeps it.
+     * @param {'ArrowLeft'|'ArrowRight'} key
+     */
+    stepTabFromKeys(key) {
+        if (!this.stepTab(key)) return false;
+        const active = typeof document !== 'undefined' ? document.activeElement : null;
+        const lost = !active || active === document.body || !this.panel?.contains(active)
+            || Boolean(active.closest?.('.tab-panel:not(.active)'));
+        if (lost || this.isSheetFocused() || active.classList?.contains('hub-tab')) {
+            this.activeTabButton()?.focus?.({ preventScroll: true });
+        }
+        return true;
     }
 
     /**
@@ -911,10 +940,11 @@ export class SerenityHub {
         // Load current tab content if not loaded
         this.loadTabContent(this.currentTab);
 
-        // Focus lands on the title: a screen reader hears the dialog's name, and the arrow
-        // keys switch tabs from here (the focus ring skips it: data-focus-ring="none").
-        const title = this.panel.querySelector?.('#hub-title');
-        if (title?.focus) title.focus({ preventScroll: true });
+        // Focus lands on the open tab, so a controller or keyboard player sees the ring at once
+        // and the arrows walk the strip (audit 2026-11-30, N5; it sat on the title, which draws
+        // no ring). A screen reader hears the dialog's name from aria-labelledby (the title).
+        const tab = this.activeTabButton();
+        if (tab?.focus) tab.focus({ preventScroll: true });
         else this.panel.focus();
 
         // Update icon state
@@ -1064,9 +1094,9 @@ export class SerenityHub {
             closeForSettings: () => this.hide({ resumeGameplay: false }),
             isHubOpen: () => this.isOpen,
 
-            // Tab navigation (LB / RB)
-            switchTabLeft: () => this.stepTab('ArrowLeft'),
-            switchTabRight: () => this.stepTab('ArrowRight'),
+            // Tab navigation: LB / RB, whatever Serenity binds there (gamepad-controller.js)
+            switchTabLeft: () => this.stepTabFromKeys('ArrowLeft'),
+            switchTabRight: () => this.stepTabFromKeys('ArrowRight'),
 
             // Item navigation
             navigate: (direction) => this.handleNavigation(direction),
@@ -1184,6 +1214,14 @@ export class SerenityHub {
             return;
         }
 
+        // On the tab strip (where the Hub opens) left and right walk the tabs, as the arrow
+        // keys do there; up stays, down goes into the open tab.
+        if (currentElement.classList?.contains('hub-tab') && (direction === 'left' || direction === 'right')) {
+            const key = direction === 'left' ? 'ArrowLeft' : 'ArrowRight';
+            this.stepTab(key, currentElement.dataset.tab, { focus: true });
+            return;
+        }
+
         const nextElement = SpatialNavigation.findNextElement(currentElement, direction, activePanel);
         if (nextElement) {
             nextElement.focus();
@@ -1248,15 +1286,16 @@ export class SerenityHub {
             [[keyName('toggleFullscreen')], 'Full screen'],
             [[keyName('exitToMenu')], 'Back to the menu'],
         ];
+        // In the Hub its tabs are LB / RB and Q / E whatever Serenity binds there.
         const inHub = hasGamepad ? [
             [[padName('navigateLeft'), padName('navigateRight')], 'Move'],
             [[padName('confirmSelection')], 'Choose'],
-            [[padName('previousTrack'), padName('nextTrack')], 'Switch tabs'],
+            [['LB', 'RB'], 'Switch tabs'],
             [['R-stick'], 'Scroll'],
             [[padName('closeHub'), padName('toggleHub')], 'Close the hub'],
             [[padName('openSettings')], 'Settings'],
         ] : [
-            [['&larr;', '&rarr;'], 'Switch tabs'],
+            [['Q', 'E'], 'Switch tabs'],
             [['Tab'], 'Move between controls'],
             [['Enter'], 'Choose'],
             [[keyName('toggleHub'), keyName('exitToMenu')], 'Close the hub'],

@@ -104,6 +104,21 @@ describe('Serenity keys', () => {
         expect(ui.toggleEffects).not.toHaveBeenCalled();
     });
 
+    it('leave Q and E to the open Hub\'s tabs, even bound to its own keys (pass 2, N4)', () => {
+        bindings.toggleFullscreen = 'e';
+        bindings.toggleHub = 'q';
+        mode.serenityHub.isOpen = true;
+        press('e');
+        press('Q');
+        expect(ui.toggleFullscreen).not.toHaveBeenCalled();
+        expect(mode.serenityHub.toggle).not.toHaveBeenCalled();
+        mode.serenityHub.isOpen = false;
+        press('e');
+        press('q');
+        expect(ui.toggleFullscreen).toHaveBeenCalledOnce();
+        expect(mode.serenityHub.toggle).toHaveBeenCalledOnce();
+    });
+
     it('repeat while held only for the volume', () => {
         press('ArrowRight', { repeat: true });
         press('h', { repeat: true });

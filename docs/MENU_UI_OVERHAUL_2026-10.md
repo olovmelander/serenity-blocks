@@ -1291,3 +1291,27 @@ Tests: `keystone-ui-guards.test.js` (a block per fix that a scan can hold), the 
 `theme-icon-discs.test.js` (every icon RGBA with transparent corners), and unit tests for the
 cloud note, the first record, the game-over keycaps, the guide's keycaps and the chapter
 title's ring.
+
+### Pass 2: input paths
+
+How keyboard and controller players move through the menus. The decisions of
+[INPUT_HOLD_UP_2026-10.md](INPUT_HOLD_UP_2026-10.md) stand (menu hold-repeat, latches, Escape
+closes one level, arrows never change a setting on the way). Walked in the real game with real key
+events and a simulated pad, logging the focused element after every press, before and after.
+
+| Defect | What changed | Where |
+|---|---|---|
+| N1 Three dropdowns: the mouse opened the Keystone list, Enter the unstyled OS list (and Home / End on a focused select changed the value with no list at all), the pad an inline slate list re-skinned with `!important`, a coral bar and no check | One list for every input. Enter, Space, Alt+Down and A open the portaled `.cosmic-select__overlay` on the chosen option; focus stays on the select, which names the highlighted option (`aria-activedescendant`, the list is no longer `aria-hidden`); ↑ ↓ Home End and letters walk it, stopping at the ends; Enter / A pick (one `change`, only when the value changes); Escape / B close it and leave the sheet open. Both dropdown kinds share one API on `_cosmicSelect` (`isOpen`, `open`, `close`, `move`, `pick`), which the pad drives with the menu hold-repeat. The pad's own select overlay and edit mode, and their CSS re-skin, are gone. Every select checked: Settings (overlay), URL parameters' category (overlay), the Odyssey Records board picker (overlay), the local setup's bot skill, handicap and team (combobox); the local setup's rule rows and Create a match are segmented controls | `cosmic-select.js`, `keyboard-menu-navigation.js`, `gamepad-controller.js`, `keystone-settings.css` |
+| N2 With nothing focused (every reduced-motion player, anyone who clicked to begin) the first ↓ skipped the highlighted mode, by key and by pad | The first arrow key or D-pad press focuses the mode the menu shows and stays; the next press steps (→ then goes to Play). Mouse use is unchanged | `main-menu/main-menu.js`, `main-menu/menu-walk.js`, `gamepad-controller.js` (`processGameModeSelection`) |
+| N7 ↓ stopped at Odyssey; the dock was out of reach by arrows | ↓ from the last mode goes into the dock (Serenity Hub, Records, Replays, Settings, Quit); ← → walk it and stop at its ends; ↑ goes back to the mode the menu shows. → to Play and Tab order unchanged. Checked at 820 px, where the dock is a row of tiles | `menu-walk.js` (one map for keys and pad), `main-menu.js`, `gamepad-controller.js` |
+| N4 The Hub ignored Q / E; its LB / RB rode on Serenity's rebindable song buttons while the footer always printed LB / RB | Q / E switch the Hub's tabs from anywhere in it (not while typing in its search); LB / RB are its tabs whatever Serenity binds there, and an action bound to a shoulder waits while the Hub is open. The Hub's keys win over Serenity Mode: E does not also open the effects tray, even rebound. ← → on a tab still walk the strip (now on the D-pad too). Footer and the controls overlay say Q E / LB RB. Settings and Records already used Q / E and fixed LB / RB; the Odyssey navigator, charm guide and Stillfall atlas are vertical rails with their own keys and keep them | `SerenityHub.js`, `hub-tab-keys.js`, `SerenityMode.js`, `gamepad-controller.js` (`processSerenityModeInput`), `serenity-hub/README.md` |
+| N5 The Hub opened with focus on its title, which draws no ring | It opens on its open tab (`role=tab`), so the ring shows at once; the dialog keeps its name from the title (`aria-labelledby`) | `SerenityHub.js` (`show`) |
+| N8 An empty Records tab focused Close, not its Play | Its Play (`.hs-empty__play`) comes before Close; switching tabs from a Play or replay button puts focus on the new tab's first instead of losing it | `sheet-input.js`, `modals.js` |
+| Pass 1 find: a practice the Hub started outside Serenity Mode had no pad way out (its hints were Serenity's X and ◀▶), and on the main menu the D-pad walked the mode list hidden behind the guide | While the breathing guide is up outside Serenity Mode it owns the pad: B ends a practice (a session asks first, as Escape does), ◀ ▶ change a practice's world, A answers a session, Start opens Settings and View the Hub; held buttons wait for their release either side. In Serenity Mode B ends a practice too (`backAction`). The guide's End and the Hub's "During a practice" keycaps say B | `effects/breathing/breathing-guide-pad.js`, `breathing-guide.js`, `BreathingTab.js`, `gamepad-controller.js` |
+
+Tests: `cosmic-select-one-list.test.js` (keys, mouse and pad on one list, both dropdown kinds),
+`input-paths-pass2.test.js` (the pad on an open list, the first press and the dock, the Hub's
+fixed shoulders and Q / E, the guide on a pad, Records' first focus), a case each in
+`serenity-mode-keys.test.js` and `breathing-guide.test.js`, and a pass 2 block in
+`keystone-ui-guards.test.js`. Open: the Sukha flow's own screens (preparation, countdown, result)
+outside Serenity Mode were not walked on a pad; no real controller was used.

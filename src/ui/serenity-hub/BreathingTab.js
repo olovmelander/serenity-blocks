@@ -192,7 +192,7 @@ export class BreathingTab {
                         <ul class="sb-hints">
                             <li><kbd class="sb-kbd" data-key>←</kbd><kbd class="sb-kbd" data-key>→</kbd>
                                 <kbd class="sb-kbd" data-pad>◀▶</kbd>Change world</li>
-                            <li><kbd class="sb-kbd" data-key>Esc</kbd><kbd class="sb-kbd" data-pad>X</kbd>End it</li>
+                            <li><kbd class="sb-kbd" data-key>Esc</kbd><kbd class="sb-kbd" data-pad>B</kbd>End it</li>
                         </ul>
                     </div>
                 </section>

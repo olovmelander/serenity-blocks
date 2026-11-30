@@ -3,6 +3,7 @@ import { setGlobalRenderScale } from '../../themes/base-theme.js';
 
 import { DEFAULT_SETTINGS, GAME_MODES } from '../constants.js';
 import { SerenityHub } from '../../ui/serenity-hub/SerenityHub.js';
+import { hubTabKey } from '../../ui/serenity-hub/hub-tab-keys.js';
 import { SerenityModeUi } from '../../ui/serenity-mode/serenity-mode-ui.js';
 import { DEFAULT_BREATH_WORLD, getBreathWorld } from '../../ui/effects/breathing/breath-catalogue.js';
 import { canPractise } from '../../ui/effects/breathing/breath-safety.js';
@@ -601,6 +602,8 @@ export class SerenityMode extends BaseGameMode {
         // session's full-screen preparation, countdown and result.
         const ownsKeys = this.serenityHub?.isOpen === true || this.serenityHub?.sessionsTab?.flowOpen === true;
         if (ownsKeys && !HUB_OPEN_ACTIONS.has(action)) return;
+        // Q and E are the open Hub's tabs, whatever Serenity binds to them (the Hub's keys win).
+        if (this.serenityHub?.isOpen === true && hubTabKey(event)) return;
 
         switch (action) {
         case 'exitToMenu':

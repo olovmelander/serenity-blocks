@@ -113,6 +113,36 @@ describe('keystone UI guards: visible slips (2026-11-30)', () => {
         expect(caps.length).toBeGreaterThanOrEqual(4);
         caps.forEach((cap) => expect(cap).toMatch(/data-(key|pad)/));
         expect(keys).toContain('data-pad>◀▶</kbd>Change world');
-        expect(keys).toContain('data-pad>X</kbd>End it');
+        // B ends a practice in every mode (breathing-guide-pad.js; pass 2), as Escape does.
+        expect(keys).toContain('data-pad>B</kbd>End it');
+    });
+});
+
+describe('keystone UI guards: input paths (2026-11-30, pass 2)', () => {
+    it('keeps one option list: no controller overlay, no OS list from Enter', () => {
+        const pad = source('src/ui/gamepad-controller.js');
+        expect(pad).not.toContain('gamepad-select-overlay');
+        expect(pad).not.toContain('59, 130, 246');
+        expect(css('keystone-settings.css')).not.toContain('gamepad-select-overlay');
+        expect(source('src/ui/keyboard-menu-navigation.js')).not.toContain('showPicker');
+        expect(pad).toContain('openSelectList(current)');
+    });
+
+    it('prints the Hub\'s tab keys it really takes: Q E on the keyboard, LB RB on a pad', () => {
+        const hub = source('src/ui/serenity-hub/SerenityHub.js');
+        const footer = hub.slice(hub.indexOf('<footer class="hub-footer">'), hub.indexOf('</footer>'));
+        expect(footer).toContain("${keycap('Q', 'key')}${keycap('E', 'key')}${keycap('LB', 'pad')}${keycap('RB', 'pad')}");
+        expect(footer).not.toContain('&larr;');
+        // The controls overlay's "with the hub open" rows say the same.
+        expect(hub).toContain("[['LB', 'RB'], 'Switch tabs']");
+        expect(hub).toContain("[['Q', 'E'], 'Switch tabs']");
+    });
+
+    it('opens the Hub on its tab, which draws the ring, not on the title', () => {
+        const hub = source('src/ui/serenity-hub/SerenityHub.js');
+        const show = hub.slice(hub.indexOf('    show() {'), hub.indexOf('    hide({'));
+        expect(show).toContain('this.activeTabButton()');
+        expect(show).not.toContain("querySelector?.('#hub-title')");
+        expect(hub).toContain("this.panel.setAttribute('aria-labelledby', 'hub-title');");
     });
 });

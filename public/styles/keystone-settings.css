@@ -1112,28 +1112,6 @@
     display: inline;
 }
 
-/* ---- The controller's select list (gamepad-controller.js styles it inline) --------- */
-.gamepad-select-overlay {
-    padding: 6px !important;
-    border: 1px solid var(--sb-line-strong) !important;
-    border-radius: 12px !important;
-    background: linear-gradient(180deg, rgba(30, 26, 66, 0.98), rgba(14, 12, 34, 0.98)) !important;
-    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5) !important;
-    color: var(--sb-text) !important;
-    font: 600 0.875rem / 1.2 var(--sb-font-text) !important;
-}
-
-.gamepad-select-overlay [data-option-index] {
-    border-radius: 8px;
-}
-
-/* The highlighted option (inline background set by updateSelectOverlayHighlight). */
-.gamepad-select-overlay [data-option-index][style*='59, 130, 246'] {
-    background: rgba(var(--sb-cream-rgb), 0.1) !important;
-    color: var(--sb-cream) !important;
-    box-shadow: inset 3px 0 0 var(--sb-keystone);
-}
-
 /* ---- Responsive ------------------------------------------------------------------------ */
 @media (max-height: 760px) and (min-width: 701px) {
     #settings-modal .setting {
