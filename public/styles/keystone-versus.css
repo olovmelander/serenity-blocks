@@ -374,7 +374,7 @@
     height: var(--board-height);
     overflow: hidden;
     border: 0;
-    border-radius: 0 0 999px 999px;
+    border-radius: 0 0 var(--sb-r-xs) var(--sb-r-xs);
     background: linear-gradient(180deg,
         transparent 0%,
         rgba(var(--sb-cream-rgb), 0.08) 24%,
@@ -549,7 +549,7 @@
     padding: 0 6px;
     overflow: hidden;
     border: 1px solid var(--sb-line);
-    border-radius: 14px;
+    border-radius: var(--sb-r-md);
     background: linear-gradient(180deg, rgba(25, 21, 56, 0.9) 0%, rgba(12, 10, 30, 0.92) 100%);
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.05);
     transform: translateX(-50%);
@@ -637,7 +637,9 @@
     font-variant-numeric: tabular-nums;
 }
 
-/* Narrow windows keep the goal; the mode and the round step aside. */
+/* Narrow windows keep the goal; the mode and the round step aside. In px, unlike the
+   sheets' breakpoints: the bar's type is px, measured against the boards, so the browser's
+   text size does not make it any wider. */
 @media (max-width: 860px) {
     #multiplayer-container .lv-match-bar__mode,
     #multiplayer-container .lv-match-bar__round {
@@ -695,7 +697,7 @@
 #multiplayer-container .lv-ko__note.is-respawn {
     margin-top: calc(4px * var(--lv-u));
     padding: calc(5px * var(--lv-u)) calc(12px * var(--lv-u));
-    border-radius: 999px;
+    border-radius: var(--sb-r-sm);
     background: color-mix(in srgb, var(--player-primary, var(--sb-lavender)) 22%, rgba(9, 8, 24, 0.55));
     color: var(--sb-text);
     font: 700 calc(13px * var(--lv-u)) / 1.3 var(--sb-font-text);
@@ -966,7 +968,7 @@
     margin-top: 6px;
     padding: calc(3px * var(--lv-u)) calc(10px * var(--lv-u));
     border: 1px solid var(--sb-line-strong);
-    border-radius: 999px;
+    border-radius: var(--sb-r-sm);
     background: rgba(12, 10, 30, 0.88);
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.32);
     white-space: nowrap;

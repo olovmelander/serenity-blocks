@@ -46,11 +46,14 @@ from it and the language is named after it: **Keystone**.
 | Support hues | `--sb-gold` / `--sb-rose` / `--sb-sky` | `#f3d28d` / `#f5aed0` / `#94c8ff` | Per-mode identity (tints and lines, never fills) |
 | Surfaces | `--sb-surface`, `--sb-surface-raised`, `--sb-surface-hover` | night glass fills | Panels, rows, hover |
 | Lines | `--sb-line`, `--sb-line-strong` | cream at 10 % / 20 % | Hairlines |
-| Text | `--sb-text`, `--sb-text-muted`, `--sb-text-faint` | cream at 100 / 70 / 50 % | Hierarchy (faint was 46 % until 2026-11-30, just under AA) |
+| Text | `--sb-text`, `--sb-text-muted`, `--sb-text-faint` | cream at 100 / 70 / 50 % | Hierarchy (faint was 46 % until 2026-11-30, just under AA). Faint has its own value in two places only: Odyssey's chapter glass (`--ody-ink-faint`, 62 %) and the themed solo ledgers' opaque tints (§10, pass 4) |
 | Status | `--sb-success`, `--sb-warning`, `--sb-danger` | pastel | Never harsh red |
 | Type | `--sb-font-display` | Unbounded | Titles, labels, numbers, buttons, tabs |
 | | `--sb-font-text` | Manrope | Descriptions, rows, body |
-| Shape | `--sb-r-xs … --sb-r-xl` | 6 / 10 / 14 / 20 / 28 px | Radii |
+| | `--sb-fs-hero`, `-title`, `-heading`, `-body`, `-small`, `-caption`, `-label`, `-micro` | clamp(2.2rem, 3.6vw, 3.4rem), clamp(1.45rem, 2.1vw, 1.9rem), then 17 / 15 / 13 / 12 / 11 / 10 px (in rem) | Every type size in the sheets (§1.4) |
+| Shape | `--sb-r-xs … --sb-r-xl` | 6 / 10 / 14 / 20 / 28 px | Radii. The primitives sit on the scale: `.sb-btn` md, `.sb-chip` and `.sb-kbd` xs, `.sb-toggle` and `.sb-tab` sm. 2 and 3 px hairlines stay literals |
+| Space | `--sb-space-1 … --sb-space-6` | 4 / 8 / 12 / 16 / 24 / 32 px | Gaps and padding in `keystone.css`'s primitives (2026-11-30); surfaces may use them |
+| Layers | `--sb-z-world`, `-hud`, `-rail`, `-sheet`, `-flow-overlay`, `-toast`, `-select-list`, `-warning` | -1 / 100 / 1000 / 2000 / 10020 / 2147460000 / 2147483000 / 2147483600 | z-index, lowest first: the numbers the game always stacked by, named (2026-11-30). Steps between them are written from the nearest name (`calc(var(--sb-z-sheet) + 100)` for Settings over the Hub). index.html's photosensitivity warning keeps its own inline copy (ADR-0021), as SinglePlayerMode keeps the stage's `100`; a guard test holds them equal |
 | Motion | `--sb-ease-lock`, `--sb-ease-breathe`, `--sb-dur-1/2/3`, `--sb-breath` | | See rule 4 |
 
 Per-mode identity: Single Player aqua, Infinity lavender, Local Versus rose, Online Versus
@@ -72,6 +75,21 @@ in `fonts.css` with **relative** URLs — absolute `/fonts/...` URLs break under
   never uses them. `Inter` and `Rajdhani` were referenced but never bundled — do not use.
 - Titles in sentence case ("Settings", "Records"); labels without trailing colons;
   buttons start with a verb ("Play", "Find a match", "Choose a session").
+- **Sizes come from the scale** (`--sb-fs-*`, §1.3), written by name: a size equal to a
+  token is the token. They are rem, so the browser's text size reaches them. The scale runs
+  heading 17, body 15, small 13, caption 12, label 11 and micro 10 px; micro is the floor
+  (plate labels, chips, keycap glyphs). Nothing in Keystone's own type is 9 px since
+  2026-11-30. A size between two steps stays a literal (14 px, 0.875rem: 32 uses, the owner's
+  call whether they snap to 13 or 15).
+- **In-game HUD type is px** on purpose: the HUD is measured against the board, not the
+  reader's text, and its plates have px heights. Local versus and online scale theirs by the
+  board (`calc(… * var(--lv-u))`); a few of those floors (`max(8px, …)`) sit under 10 px and
+  only reach them on small boards.
+- **Breakpoints are em** (px / 16) on the menu and every sheet (Settings, Records and the
+  other modals, the Hub, the multiplayer sheets, the shared head and tab bar), so a larger
+  browser text size takes the narrower layout. A short window still counts in px too, beside
+  the em condition, as the menu's do. Sheet widths are rem (Settings `60rem`, the local setup
+  `67.5rem`), so a sheet grows with the text. The HUD's breakpoints stay px.
 - The tagline is **Stack · Breathe · Ascend** (three verbs; the game changed "Breath" to
   "Breathe" on 2026-11-03).
 
@@ -81,10 +99,10 @@ in `fonts.css` with **relative** URLs — absolute `/fonts/...` URLs break under
 |---|---|
 | `.sb-eyebrow` (`--quiet`) | Spaced capitals with a tile bullet; colour from `--sb-accent-rgb`; line height 1.5 so a wrapped eyebrow never overlaps itself |
 | `.sb-panel` | Night-glass panel |
-| `.sb-btn` (`--primary`, `--quiet`) | 48 px buttons; primary is the coral keystone |
+| `.sb-btn` (`--primary`, `--quiet`) | 48 px buttons, radius md (14 px; 13 until 2026-11-30); primary is the coral keystone |
 | `.sb-kbd[data-key]` / `.sb-kbd[data-pad]` | Keycaps; the body class `sb-input-gamepad` swaps key hints for pad hints |
 | `.sb-hints` | Footer hint list (`<ul class="sb-hints"><li><kbd …>Enter</kbd>Play</li>…`) |
-| `.sb-chip` | Rounded-square tag |
+| `.sb-chip` | Rounded-square tag (radius xs) |
 | `.sb-meter > i` (`.is-filled`, `.is-current`, `.is-break`) | Progress drawn as cells; the current cell is the keystone |
 | `.sb-divider` | A cleared line of tile dots |
 | `input[type=checkbox].sb-toggle` | Switch whose knob is a tile; on = a lit cream tile on the spectrum track (not coral: toggles stack) |
@@ -1348,3 +1366,51 @@ a 390 px-wide window (Settings, Records, the Hub, Local versus). Tests: a pass 3
 `keystone-ui-guards.test.js` (every Close on the shared tile, no ✕, no doubled Back, every tab bar on
 `.sb-tabs`, focus never fills, 1.8 strokes, one `.sb-sr-only`); `input-paths-pass2.test.js` and
 `cosmic-select-one-list.test.js` still pass.
+
+### Pass 4: tokens that hold
+
+Keystone's tokens are now what the stylesheets use (§1.3, §1.4). Mechanical: the look is the
+same except for the three changes meant to show, 9 px type raised to 10 px, pills turned into
+tiles, and the large-text fixes.
+
+| Defect | What changed | Where |
+|---|---|---|
+| Type sizes written as literals: of 345 literal sizes, 130 rem sizes restated a token exactly, and two steps had no token | `--sb-fs-caption` (12 px) and `--sb-fs-micro` (10 px, the floor) join the scale; every rem size equal to a token is the token (pixels unchanged). px sizes stay px: they are the HUD's, measured against the board | `keystone.css` and the nine `keystone-*.css` |
+| 9 px type (26 × 0.5625rem, 14 × 9px), small capitals that do not read | Raised to 10 px (micro, or 10px in the px HUD). Checked where they land: Settings' toggle states and Controls headings and buttons, the Steam board tabs, the Hub's Current mark, the menu's Steam chip and stage facts, the match list head, the waiting room's labels and badges, the online scoreboard head, Infinity's ledger labels, ruler and tower title. All fit (Infinity's "Biggest cascade" wraps to two lines, as it did). Sub-10 sizes left: board-scaled floors (`max(8px, …)`, `clamp(9px, …)`) and a few 8 / 8.5 / 9.5 px HUD captions, for a later pass | as above |
+| 14 px between steps | Left as literals for the owner (32: settings 3, modals 6, multiplayer 17, overlays 3, menu 1, hub 1, solo 1): snap to 13 or 15? | — |
+| Primitives off the radius scale; 33 literal radii equal to a token | `.sb-btn` 13 → 14 (md), `.sb-chip` 7 → 6 (xs), `.sb-toggle` 9 → 10 (sm); the 33 literals are tokens | `keystone.css`, all sheets |
+| Pills (rule 2): the Serenity notice and first-visit keys, Infinity's caption and way home, local versus's respawn note and controls line; garbage meters with `999px` feet | Tiles: sm for the small ones, md for the Serenity pair (their fill is a radial fade, so the corner hardly shows). The four garbage meters' feet are `--sb-r-xs`; on an 8 px meter xs still meets in the middle, so they look as before | `keystone-overlays.css`, `keystone-solo.css`, `keystone-versus.css`, `keystone-online.css` |
+| No spacing tokens | `--sb-space-1…6` (4 to 32 px), used in `keystone.css`'s own primitives (button, hints, sheet head, tabs, rail); surfaces not swept | `keystone.css` |
+| z-index as bare numbers in a dozen files | Eight named layers with the old values, in the old order (§1.3): the scene, the play field, the rail, the sheets, Odyssey's flow pages, toasts, the open list, the warning. Set by name where they live; steps between are written from the nearest name (the Hub's scrim `sheet - 1`, Settings `sheet + 100`, Records `rail + 1`, the confirm `toast + 10000`, the focus ring `select-list - 1000`) | `keystone.css`, `keystone-hub.css`, `keystone-multiplayer.css`, `keystone-overlays.css`, `keystone-modals.css`, `main.css`, `odyssey-flow.css`, `cosmic-select.css` |
+| Breakpoints in px: only the menu followed the browser's text size | em (px / 16) in Settings, the Hub, the multiplayer sheets, and also the modals and `keystone.css`'s head and tab bar (they draw the same sheets); a short window still counts in px too, as the menu's do. Sheet widths in rem. The versus match bar's one query stays px (its type is px; an em query would only hide its mode and round at large text) | `keystone.css`, `keystone-settings.css`, `keystone-hub.css`, `keystone-multiplayer.css`, `keystone-modals.css` |
+| L1 Local versus at 24 / 32 px: rule options ran into each other ("STANDARDBLIND", "HOT POTATO" over "PEACEFUL"), "HANDIC…" ran into its dropdown | Segmented options are never narrower than their longest word with its padding and wrap to another row past that (phones keep three to a row); the seat label's column is `5.25rem` (84 px at 16 px). With the em breakpoints and a rem sheet, the setup is one column at 24 / 32 px and nothing overlaps; at 1024 x 768 with 32 px text it takes the phone layout (five options three to a row), and a rules column squeezed to 520 px at 32 px wraps Attacks and Win condition to a second row. At 16 px two rows shift a few px where a word already pressed into its padding: Attacks at 1024 wide (Standard 84 → 89.5 px, the rest 84 → 81.5) and Create a match's Win condition (Endless 68 → 78, the rest 68 → 66) | `keystone-multiplayer.css` |
+| L2 Settings kept 960 px at 32 px text, its lines wrapping every few words | `--sb-sheet-w: 60rem` and `height: min(50rem, 100%)`: 960 x 800 at 16 px, 1440 at 24 px, the window's width at 32 px. At 32 px Controls takes the stacked layout; its groups' columns are `9.375rem` (150 px at 16 px) so the headings and names keep their room | `keystone-settings.css` |
+| `--sb-text-faint` redefined 16 times | None restates the token, so none went. Kept, each needed: Odyssey's five (`--ody-ink-faint`, 62 %): its chapter glass is 88 % opaque over the lit map, and cream at 50 % holds only 4.6-5.0:1 on the darkest scene; the eleven solo ledger tints (ten in `keystone-solo.css`, Moonlit Greenhouse's in `main.css`): on those themes' lighter ledger fills cream at 50 % drops to 4.2-4.7:1, the tints give 7.5-11:1 | — |
+
+Recounts over `keystone*.css` (declarations; a `font` shorthand counts its size), at this pass's
+start (3f569c5b7) and after:
+
+| | Before | After |
+|---|---|---|
+| Font sizes from a token / literal / local calc | 29 / 345 / 36 | 185 / 189 / 36 |
+| rem literals equal to a token | 130 | 0 |
+| 9 px literals | 40 | 0 |
+| Radii from a token / literal (non-zero) | 48 / 217 | 98 / 167 |
+| Literal radii equal to a token; pills (`999px`) | 33; 8 | 0; 0 |
+| Media queries px-only / em-only / mixed (no size: 38) | 43 / 2 / 10 | 19 / 20 / 16 |
+
+The 19 px-only queries left: `keystone-overlays.css` (18: Odyssey's sheets and the in-game
+overlays) and the versus match bar.
+
+Checked with captures before and after (headless Chrome, WebGPU, 1707 x 1067) and a dump of every
+rendered element's box, type size, radii, colours and z-index on each surface, compared: the menu,
+every Settings tab, Records (with the Steam boards), Replays, the Hub's four tabs, pause, game
+over, the single player and Infinity HUDs (with the tower look's caption and way home), Serenity's
+notice and first keys, Local versus setup, Online versus, Create a match, the waiting room, a
+local versus match (controls line, a knock-out card's respawn note) and an online match. Every
+difference is one of the intended ones or follows from a 10 px label's extra pixel of height.
+Settings and Local versus were also captured at 24 and 32 px text and at 1024 x 768 and 390 x 844,
+and the Hub at 24 and 32 px. Tests: a pass 4 block in `keystone-ui-guards.test.js` (no rem size
+restating a token, no 9 px, no pill, no literal radius on the scale, the primitives' radii, the
+space and layer tokens in order with index.html's and SinglePlayerMode's copies equal, sheet
+breakpoints in em with px only as height guards, the L1 and L2 rules, the faint redefinitions).

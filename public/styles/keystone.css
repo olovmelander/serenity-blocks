@@ -65,10 +65,18 @@
     --sb-font-text: 'Manrope', 'Segoe UI', system-ui, -apple-system, sans-serif;
     --sb-fs-hero: clamp(2.2rem, 3.6vw, 3.4rem);
     --sb-fs-title: clamp(1.45rem, 2.1vw, 1.9rem);
-    --sb-fs-heading: 1.0625rem;
-    --sb-fs-body: 0.9375rem;
-    --sb-fs-small: 0.8125rem;
-    --sb-fs-label: 0.6875rem;
+    /* The surfaces use these by name; a size between two of them stays a literal (14 px is
+       the owner's call). rem, so the browser's text size reaches them. In-game HUD sizes are
+       px on purpose: they are measured against the board, not the reader's text. */
+    --sb-fs-heading: 1.0625rem;  /* 17 px */
+    --sb-fs-body: 0.9375rem;     /* 15 px */
+    --sb-fs-small: 0.8125rem;    /* 13 px */
+    --sb-fs-caption: 0.75rem;    /* 12 px */
+    --sb-fs-label: 0.6875rem;    /* 11 px */
+    /* 10 px, the floor: plate labels, chips, keycap glyphs. No 9 px since 2026-11-30 (small
+       capitals under 10 px do not read); a few HUD captions and board-scaled floors still go
+       under it (docs/MENU_UI_OVERHAUL_2026-10.md §1.4). */
+    --sb-fs-micro: 0.625rem;
     --sb-track-label: 0.2em;
 
     /* ---- Shape (radii follow the logo: soft corners, never pills) ----------- */
@@ -79,6 +87,32 @@
     --sb-r-xl: 28px;
     /* A sheet's side padding: its head, tabs, body and foot share it (narrow windows: 18px). */
     --sb-sheet-pad: clamp(20px, 2.6vw, 34px);
+
+    /* ---- Space: a 4 px step (the primitives below use it; surfaces may) ---------- */
+    --sb-space-1: 4px;
+    --sb-space-2: 8px;
+    --sb-space-3: 12px;
+    --sb-space-4: 16px;
+    --sb-space-5: 24px;
+    --sb-space-6: 32px;
+
+    /* ---- Layers (z-index), lowest first ------------------------------------------ */
+    /* The numbers the game has always stacked by, named. Between them, unnamed: the main
+       menu and closed sheets at 1000 (the rail's layer), Records / Replays / game over one
+       above it, Settings and the match setups at the sheet layer + 100 (over the Hub),
+       Odyssey's results and cinematic cover just under the flow pages (10000-10002), the
+       in-app confirm over the toasts, the focus ring just under the open list, the cursor
+       at the very top. */
+    --sb-z-world: -1;               /* the WebGPU scene (.background-container) */
+    --sb-z-hud: 100;                /* the play field (SinglePlayerMode sets the stage's inline) */
+    --sb-z-rail: 1000;              /* the play rail, Serenity's world bar, tray and hints */
+    --sb-z-sheet: 2000;             /* the Hub, the match browser and results */
+    --sb-z-flow-overlay: 10020;     /* Odyssey's flow pages (odyssey-flow.css) */
+    --sb-z-toast: 2147460000;       /* toasts and the invite toast, over every sheet */
+    --sb-z-select-list: 2147483000; /* an open dropdown list (cosmic-select.css) */
+    /* The photosensitivity warning, over everything but the cursor. index.html draws it from
+       its own inline style before any stylesheet loads (ADR-0021): keep the two equal. */
+    --sb-z-warning: 2147483600;
 
     /* ---- Motion ---------------------------------------------------------------- */
     --sb-ease-lock: cubic-bezier(0.2, 0.9, 0.1, 1);      /* drop, then lock */
@@ -146,14 +180,14 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 12px;
+    gap: var(--sb-space-3);
     min-height: var(--sb-btn-h);
     padding: 0 22px;
-    border-radius: 13px;
+    border-radius: var(--sb-r-md);
     border: 1px solid var(--sb-line-strong);
     background: rgba(var(--sb-cream-rgb), 0.04);
     color: var(--sb-text);
-    font: 600 0.75rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-caption) / 1 var(--sb-font-display);
     letter-spacing: 0.14em;
     text-transform: uppercase;
     text-decoration: none;
@@ -221,11 +255,11 @@
     min-width: 22px;
     height: 22px;
     padding: 0 6px;
-    border-radius: 6px;
+    border-radius: var(--sb-r-xs);
     border: 1px solid var(--sb-line-strong);
     background: rgba(var(--sb-cream-rgb), 0.07);
     color: var(--sb-text-muted);
-    font: 700 0.6875rem / 1 var(--sb-font-text);
+    font: 700 var(--sb-fs-label) / 1 var(--sb-font-text);
     letter-spacing: 0;
     text-transform: none;
 }
@@ -240,10 +274,10 @@
 .sb-kbd[data-pad] {
     display: none;
     min-width: 22px;
-    padding: 0 4px;
+    padding: 0 var(--sb-space-1);
     border-radius: 11px;
     font-family: var(--sb-font-display);
-    font-size: 0.625rem;
+    font-size: var(--sb-fs-micro);
 }
 
 body.sb-input-gamepad .sb-kbd[data-key] {
@@ -280,12 +314,12 @@ body.sb-input-gamepad .sb-when-not-pad {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px 20px;
+    gap: var(--sb-space-2) 20px;
     margin: 0;
     padding: 0;
     list-style: none;
     color: var(--sb-text-faint);
-    font: 600 0.75rem / 1 var(--sb-font-text);
+    font: 600 var(--sb-fs-caption) / 1 var(--sb-font-text);
 }
 
 .sb-hints li {
@@ -309,10 +343,10 @@ body.sb-input-gamepad .sb-hints li.sb-hints__pad-only {
     align-items: center;
     gap: 6px;
     padding: 6px 9px;
-    border-radius: 7px;
+    border-radius: var(--sb-r-xs);
     border: 1px solid var(--sb-line-strong);
     color: var(--sb-text-muted);
-    font: 600 0.625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.14em;
     text-transform: uppercase;
     white-space: nowrap;
@@ -344,7 +378,7 @@ body.sb-input-gamepad .sb-hints li.sb-hints__pad-only {
 }
 
 .sb-meter > i.is-break {
-    margin-right: 4px;
+    margin-right: var(--sb-space-1);
 }
 
 /* ---- Divider: a cleared line of tile dots --------------------------------------- */
@@ -366,7 +400,7 @@ input[type='checkbox'].sb-toggle {
     width: 50px;
     height: 28px;
     margin: 0;
-    border-radius: 9px;
+    border-radius: var(--sb-r-sm);
     border: 1px solid var(--sb-line-strong);
     background: rgba(var(--sb-cream-rgb), 0.05);
     cursor: pointer;
@@ -440,7 +474,7 @@ input[type='checkbox'].sb-toggle:focus-visible {
     flex: none;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 12px 24px;
+    gap: var(--sb-space-3) var(--sb-space-5);
     margin: 0;
     padding: clamp(22px, 3.4vh, 32px) var(--sb-sheet-pad) clamp(14px, 2.2vh, 20px);
     border: 0;
@@ -450,7 +484,7 @@ input[type='checkbox'].sb-toggle:focus-visible {
 .sb-sheet__titles {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--sb-space-3);
     min-width: 0;
 }
 
@@ -483,7 +517,7 @@ input[type='checkbox'].sb-toggle:focus-visible {
     flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
-    gap: 8px;
+    gap: var(--sb-space-2);
 }
 
 /* A head action stands as tall as Close, so both sit on one line. */
@@ -502,7 +536,7 @@ input[type='checkbox'].sb-toggle:focus-visible {
     background: rgba(var(--sb-cream-rgb), 0.04);
     box-shadow: none;
     color: var(--sb-text-muted);
-    font: 600 0.6875rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-label) / 1 var(--sb-font-display);
     letter-spacing: 0.14em;
     text-transform: uppercase;
 }
@@ -521,7 +555,7 @@ input[type='checkbox'].sb-toggle:focus-visible {
 .sb-sheet__close .sb-kbd {
     min-width: 20px;
     height: 20px;
-    font-size: 0.625rem;
+    font-size: var(--sb-fs-micro);
 }
 
 /* ==================================================================================
@@ -538,7 +572,7 @@ input[type='checkbox'].sb-toggle:focus-visible {
     flex: none;
     flex-wrap: wrap;
     justify-content: flex-start;
-    gap: 4px;
+    gap: var(--sb-space-1);
     margin: 0;
     /* Room for the focus ring (2 px, 3 px out) inside the track. */
     padding: 5px;
@@ -567,10 +601,10 @@ input[type='checkbox'].sb-toggle:focus-visible {
     min-width: max-content;
     min-height: 42px;
     margin: 0;
-    padding: 0 16px;
+    padding: 0 var(--sb-space-4);
     overflow: visible;
     border: 1px solid transparent;
-    border-radius: 10px;
+    border-radius: var(--sb-r-sm);
     background: transparent;
     box-shadow: none;
     color: var(--sb-text-muted);
@@ -661,7 +695,7 @@ body.sb-input-gamepad .sb-tab:focus {
 /* Small tabs inside a panel (the Steam leaderboards). */
 .sb-tabs--small {
     gap: 2px;
-    padding: 4px;
+    padding: var(--sb-space-1);
     border-radius: 12px;
 }
 
@@ -669,7 +703,7 @@ body.sb-input-gamepad .sb-tab:focus {
     min-height: 30px;
     padding: 0 11px;
     border-radius: 8px;
-    font-size: 0.5625rem;
+    font-size: var(--sb-fs-micro);
     letter-spacing: 0.14em;
 }
 
@@ -692,21 +726,23 @@ body.sb-input-gamepad .sb-tab:focus {
 .sb-tabs--rail > .sb-tab {
     flex: none;
     justify-content: flex-start;
-    gap: 12px;
+    gap: var(--sb-space-3);
     width: 100%;
     min-width: 0;
     min-height: 40px;
-    padding: 0 12px;
+    padding: 0 var(--sb-space-3);
     border-radius: 12px;
-    font: 600 0.75rem / 1.2 var(--sb-font-display);
+    font: 600 var(--sb-fs-caption) / 1.2 var(--sb-font-display);
     letter-spacing: 0.01em;
     text-align: left;
     text-transform: none;
     white-space: normal;
 }
 
-/* Short windows: the head gives the body its room. */
-@media (max-height: 760px) and (min-width: 701px) {
+/* Short windows: the head gives the body its room. Breakpoints in em (px / 16), as the
+   sheets' own: a larger browser text size takes the narrower layout; a short window still
+   counts in px too. */
+@media (max-height: 47.5em) and (min-width: 43.8125em), (max-height: 760px) and (min-width: 43.8125em) {
     .sb-sheet__head {
         padding-top: 20px;
         padding-bottom: 12px;
@@ -723,7 +759,7 @@ body.sb-input-gamepad .sb-tab:focus {
 
 /* Phones: a strip's tabs pair up, two to a row, and a long name may take two lines. Heads
    keep the word Close and drop its keys (and the room they take). */
-@media (max-width: 700px) {
+@media (max-width: 43.75em) {
     :root {
         --sb-sheet-pad: 18px;
     }
@@ -731,7 +767,7 @@ body.sb-input-gamepad .sb-tab:focus {
     .sb-tabs:not(.sb-tabs--rail, .sb-tabs--fit) > .sb-tab {
         flex: 1 1 calc(50% - 2px);
         min-width: 0;
-        padding: 6px 12px;
+        padding: 6px var(--sb-space-3);
         line-height: 1.3;
         white-space: normal;
     }
@@ -770,8 +806,8 @@ body.sb-input-gamepad .sb-tab:focus {
     position: fixed;
     top: 0;
     left: 0;
-    /* Above every menu layer, below the custom select listbox (2147483000). */
-    z-index: 2147482000;
+    /* Above every menu layer, just under an open dropdown list (2147482000). */
+    z-index: calc(var(--sb-z-select-list) - 1000);
     width: 0;
     height: 0;
     box-sizing: border-box;

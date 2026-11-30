@@ -698,7 +698,7 @@
 
 .single-player-stage[data-board='well'] .single-player-stats-bar .single-player-stat-label {
     color: var(--sb-text-faint);
-    font: 600 9px / 1.2 var(--sb-font-display);
+    font: 600 10px / 1.2 var(--sb-font-display);
     letter-spacing: 0.2em;
     text-transform: uppercase;
 }
@@ -869,7 +869,7 @@
 
 #infinity-hud .ih-label {
     color: var(--sb-text-faint);
-    font: 600 9px / 1.3 var(--sb-font-display);
+    font: 600 10px / 1.3 var(--sb-font-display);
     letter-spacing: 0.18em;
     text-transform: uppercase;
 }
@@ -1039,7 +1039,7 @@
     height: 420px;
     padding: 12px 10px;
     border: 1px solid var(--sb-line);
-    border-radius: 14px;
+    border-radius: var(--sb-r-md);
     background: linear-gradient(180deg, rgba(25, 21, 56, 0.92) 0%, rgba(12, 10, 30, 0.94) 100%);
     box-shadow: 0 14px 34px rgba(0, 0, 0, 0.3);
     cursor: grab;
@@ -1053,7 +1053,7 @@
 
 .infinity-minimap .minimap-title {
     color: var(--sb-text-faint);
-    font: 600 9px / 1 var(--sb-font-display);
+    font: 600 10px / 1 var(--sb-font-display);
     letter-spacing: 0.2em;
     text-align: center;
     text-transform: uppercase;
@@ -1065,7 +1065,7 @@
     flex: 1 1 auto;
     width: 100%;
     min-height: 0;
-    border-radius: 6px;
+    border-radius: var(--sb-r-xs);
     background: rgba(9, 8, 24, 0.6);
     image-rendering: pixelated;
 }
@@ -1102,7 +1102,7 @@ body.sb-input-gamepad .infinity-minimap .minimap-instruction {
     margin: 0 !important;
     padding: 12px 10px !important;
     overflow: hidden;
-    border-radius: 14px !important;
+    border-radius: var(--sb-r-md) !important;
     background: linear-gradient(180deg, rgba(25, 21, 56, 0.92) 0%, rgba(12, 10, 30, 0.94) 100%) !important;
     opacity: 1;
     transform: none;
@@ -1117,7 +1117,7 @@ body.sb-input-gamepad .infinity-minimap .minimap-instruction {
 
 #single-player-container.infinity-mode-active #infinity-minimap .minimap-title {
     margin: 0 !important;
-    font-size: 9px !important;
+    font-size: 10px !important;
 }
 
 /* ---- Portrait: the ledger and the HUD become a strip under the board --------------- */
@@ -1202,7 +1202,7 @@ body.sb-input-gamepad .infinity-minimap .minimap-instruction {
         grid-area: tower;
         width: var(--tower-w);
         padding: 6px 4px !important;
-        border-radius: 10px !important;
+        border-radius: var(--sb-r-sm) !important;
     }
 
     #single-player-container.infinity-mode-active #infinity-minimap .minimap-title,
@@ -1304,7 +1304,7 @@ body.sb-input-gamepad .infinity-minimap .minimap-instruction {
     top: -5px;
     left: 14px;
     color: rgba(var(--sb-cream-rgb), 0.62);
-    font: 600 9px / 1 var(--sb-font-display);
+    font: 600 10px / 1 var(--sb-font-display);
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.08em;
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
@@ -1337,7 +1337,7 @@ body.sb-input-gamepad .infinity-minimap .minimap-instruction {
     right: 10px;
     bottom: 6px;
     color: rgba(var(--sb-cream-rgb), 0.72);
-    font: 600 9px / 1 var(--sb-font-display);
+    font: 600 10px / 1 var(--sb-font-display);
     letter-spacing: 0.14em;
     text-transform: uppercase;
     text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
@@ -1386,7 +1386,7 @@ body.sb-input-gamepad .infinity-minimap .minimap-instruction {
     margin-top: -12px;
     padding: 6px 11px;
     border: 1px solid rgba(var(--sb-aqua-rgb), 0.38);
-    border-radius: 999px;
+    border-radius: var(--sb-r-sm);
     background: rgba(9, 8, 24, 0.82);
     color: var(--sb-cream);
     font: 600 11px / 1.1 var(--sb-font-text);
@@ -1410,7 +1410,7 @@ body.sb-input-gamepad .infinity-minimap .minimap-instruction {
     gap: 6px;
     padding: 4px 11px 4px 4px;
     border: 1px solid rgba(var(--sb-aqua-rgb), 0.4);
-    border-radius: 999px;
+    border-radius: var(--sb-r-sm);
     background: rgba(9, 8, 24, 0.82);
     color: var(--sb-cream);
     font: 600 11px / 1 var(--sb-font-display);
@@ -1525,7 +1525,7 @@ body.sb-input-gamepad .infinity-minimap .minimap-instruction {
     max-width: 156px;
     margin-top: 7px;
     color: var(--sb-text-faint);
-    font: 500 9px / 1.4 var(--sb-font-text);
+    font: 500 10px / 1.4 var(--sb-font-text);
 }
 
 .ia-altimeter.is-first .ia-altimeter__hint {

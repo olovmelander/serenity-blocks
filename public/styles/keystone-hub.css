@@ -48,7 +48,7 @@
 .serenity-hub-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 1999;
+    z-index: calc(var(--sb-z-sheet) - 1);
     background:
         radial-gradient(90% 80% at 50% 45%, rgba(var(--sb-night-rgb), 0.62), rgba(5, 4, 14, 0.86) 100%);
     opacity: 0;
@@ -66,7 +66,7 @@
     position: fixed;
     top: 50%;
     left: 50%;
-    z-index: 2000;
+    z-index: var(--sb-z-sheet);
     display: flex;
     flex-direction: column;
     width: min(1080px, calc(100vw - 48px));
@@ -183,7 +183,7 @@
 
 #serenity-hub-panel .hub-tab-content::-webkit-scrollbar-thumb {
     border: 3px solid transparent;
-    border-radius: 6px;
+    border-radius: var(--sb-r-xs);
     background: rgba(var(--sb-cream-rgb), 0.2) padding-box;
 }
 
@@ -231,7 +231,7 @@
 #serenity-hub-panel .sb-btn:not(.sb-sheet__close) {
     --sb-btn-h: 44px;
     padding: 0 18px;
-    font-size: 0.6875rem;
+    font-size: var(--sb-fs-label);
 }
 
 #serenity-hub-panel .sb-btn .cs-icon {
@@ -331,7 +331,7 @@
     align-items: baseline;
     gap: 10px;
     color: rgb(var(--tc-rgb));
-    font: 600 0.8125rem / 1.45 var(--sb-font-text);
+    font: 600 var(--sb-fs-small) / 1.45 var(--sb-font-text);
     letter-spacing: 0.01em;
 }
 
@@ -402,7 +402,7 @@
     border-radius: 9px;
     background: rgba(13, 11, 30, 0.78);
     color: var(--sb-text);
-    font: 600 0.6875rem / 1.2 var(--sb-font-display);
+    font: 600 var(--sb-fs-label) / 1.2 var(--sb-font-display);
     letter-spacing: 0.1em;
     text-transform: uppercase;
     white-space: nowrap;
@@ -466,7 +466,7 @@
     display: block;
     overflow: hidden;
     color: var(--sb-text);
-    font: 600 0.8125rem / 1.3 var(--sb-font-display);
+    font: 600 var(--sb-fs-small) / 1.3 var(--sb-font-display);
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -474,7 +474,7 @@
 /* Where the browser can tell that the bar is stuck, the name shows only then: above it, the
    featured world already says it. (The bar's height does not change: the button sets it.) */
 @supports (container-type: scroll-state) {
-    @media (min-width: 701px) {
+    @media (min-width: 43.8125em) {
         #serenity-hub-panel .themes-lib__bar { container-type: scroll-state; }
 
         /* Out of sight, not out of the status line: a screen reader still hears which world. */
@@ -548,7 +548,7 @@
 
 #serenity-hub-panel .theme-params-toggle__state {
     color: var(--sb-text-muted);
-    font: 600 0.625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.14em;
     text-transform: uppercase;
 }
@@ -592,7 +592,7 @@
 
 #serenity-hub-panel .theme-param-value {
     color: var(--sb-text);
-    font: 600 0.75rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-caption) / 1 var(--sb-font-display);
     font-variant-numeric: tabular-nums;
     text-align: right;
 }
@@ -681,7 +681,7 @@
     border: 1px solid var(--sb-line-strong);
     background: rgba(var(--sb-night-rgb), 0.45);
     color: var(--sb-text);
-    font: 500 0.9375rem / 1 var(--sb-font-text);
+    font: 500 var(--sb-fs-body) / 1 var(--sb-font-text);
     letter-spacing: 0;
     outline: none;
     box-shadow: none;
@@ -763,7 +763,7 @@
     border-radius: 7px;
     background: transparent;
     color: var(--sb-text-muted);
-    font: 600 0.625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.1em;
     text-transform: uppercase;
     white-space: nowrap;
@@ -808,7 +808,7 @@
     border: 1px solid var(--sb-line);
     background: rgba(var(--sb-cream-rgb), 0.025);
     color: var(--sb-text-muted);
-    font: 600 0.625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.08em;
     text-transform: uppercase;
     white-space: nowrap;
@@ -988,7 +988,7 @@
     margin: 0;
     overflow: hidden;
     color: var(--sb-text);
-    font: 600 0.8125rem / 1.25 var(--sb-font-display);
+    font: 600 var(--sb-fs-small) / 1.25 var(--sb-font-display);
     letter-spacing: 0;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -998,7 +998,7 @@
 #serenity-hub-panel .theme-meta {
     overflow: hidden;
     color: rgba(var(--tc-rgb), 0.82);
-    font: 500 0.75rem / 1.3 var(--sb-font-text);
+    font: 500 var(--sb-fs-caption) / 1.3 var(--sb-font-text);
     font-variant-numeric: tabular-nums;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1021,11 +1021,11 @@
     display: inline-flex;
     align-items: center;
     padding: 5px 7px;
-    border-radius: 6px;
+    border-radius: var(--sb-r-xs);
     border: 1px solid var(--sb-line-strong);
     background: rgba(var(--sb-night-rgb), 0.72);
     color: var(--sb-text);
-    font: 600 0.5625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.16em;
     text-transform: uppercase;
 }
@@ -1047,7 +1047,7 @@
     background: rgba(var(--sb-night-rgb), 0.82);
     color: var(--sb-text);
     /* Two lines on the narrowest cards rather than a clipped one. */
-    font: 600 0.5625rem / 1.35 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1.35 var(--sb-font-display);
     letter-spacing: 0.14em;
     text-align: center;
     text-transform: uppercase;
@@ -1274,14 +1274,14 @@
     align-items: center;
     gap: 12px;
     color: var(--sb-text-faint);
-    font: 600 0.6875rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-label) / 1 var(--sb-font-display);
     font-variant-numeric: tabular-nums;
 }
 
 #serenity-hub-panel .progress-bar-container {
     position: relative;
     padding: 10px 0;
-    border-radius: 6px;
+    border-radius: var(--sb-r-xs);
     cursor: pointer;
 }
 
@@ -1367,7 +1367,7 @@
 #serenity-hub-panel .control-btn.primary {
     width: 58px;
     height: 54px;
-    border-radius: 14px;
+    border-radius: var(--sb-r-md);
     border-color: transparent;
     background: var(--sb-keystone);
     color: var(--sb-keystone-ink);
@@ -1434,7 +1434,7 @@
     gap: 8px;
     min-width: 0;
     color: var(--sb-text-muted);
-    font: 600 0.625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.16em;
     text-transform: uppercase;
     cursor: pointer;
@@ -1505,7 +1505,7 @@
 #serenity-hub-panel .volume-value {
     min-width: 0;
     color: var(--sb-text);
-    font: 600 0.75rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-caption) / 1 var(--sb-font-display);
     font-variant-numeric: tabular-nums;
     text-align: right;
 }
@@ -1565,7 +1565,7 @@
 }
 
 #serenity-hub-panel .mute-text {
-    font: 600 0.6875rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-label) / 1 var(--sb-font-display);
     letter-spacing: 0.14em;
     text-transform: uppercase;
 }
@@ -1609,7 +1609,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
     border: 1px solid var(--sb-line-strong);
     background: none;
     color: var(--sb-text-muted);
-    font: 600 0.625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.14em;
     text-transform: uppercase;
 }
@@ -1715,7 +1715,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
 #serenity-hub-panel .playlist-item-artist {
     margin: 0;
     color: var(--sb-text-faint);
-    font: 500 0.75rem / 1.2 var(--sb-font-text);
+    font: 500 var(--sb-fs-caption) / 1.2 var(--sb-font-text);
 }
 
 #serenity-hub-panel .playlist-item-icon {
@@ -1880,7 +1880,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
     padding: 0;
     border: 0;
     color: rgba(var(--sb-cream-rgb), 0.5);
-    font: 600 0.5625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.22em;
     text-align: left;
     text-transform: uppercase;
@@ -1912,7 +1912,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
     border-radius: 0;
     background: none;
     color: rgba(var(--sb-cream-rgb), 0.84);
-    font: 500 0.9375rem / 1.3 var(--sb-font-text);
+    font: 500 var(--sb-fs-body) / 1.3 var(--sb-font-text);
     text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7);
     transform: none;
 }
@@ -1930,7 +1930,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
     height: 28px;
     padding: 0 8px;
     color: rgb(var(--sb-cream-rgb));
-    font: 600 0.6875rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-label) / 1 var(--sb-font-display);
     letter-spacing: 0.04em;
     text-transform: none;
 }
@@ -1940,7 +1940,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
     padding: 0;
     border-top: 0;
     color: rgba(var(--sb-cream-rgb), 0.5);
-    font: 500 0.8125rem / 1.4 var(--sb-font-text);
+    font: 500 var(--sb-fs-small) / 1.4 var(--sb-font-text);
     font-style: normal;
     text-align: center;
 }
@@ -1950,7 +1950,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
     vertical-align: middle;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 40em) {
     #gamepad-hints-overlay.gamepad-hints {
         align-content: start;
         padding: calc(var(--sb-play-inset, 16px) + var(--sb-play-tile, 40px) + 24px) 20px 32px;
@@ -1981,7 +1981,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
  * height back. The first session's Begin is in view as the tab opens, at 1280 x 720 as
  * at 1600 x 900.
  * ================================================================================ */
-@media (min-width: 761px) {
+@media (min-width: 47.5625em) {
     #serenity-hub-panel .sukha {
         display: grid;
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -2048,14 +2048,14 @@ body.custom-cursor-active.serenity-volume-dragging * {
     max-height: max(120px, calc(46vh - 196px));
 }
 
-@media (max-height: 760px) and (min-width: 761px) {
+@media (max-height: 47.5em) and (min-width: 47.5625em), (max-height: 760px) and (min-width: 47.5625em) {
     #serenity-hub-panel .sukha-card__body { gap: 6px; }
     #serenity-hub-panel .sukha-card h3 { margin-top: 4px; }
     #serenity-hub-panel .sukha-card__facts { margin: 6px 0 10px; }
 }
 
 /* Phones: one column; a tighter opening and a lower band keep Begin in view. */
-@media (max-width: 760px) {
+@media (max-width: 47.5em) {
     #serenity-hub-panel .sukha { gap: 16px; }
     #serenity-hub-panel .sukha__intro h2 { margin: 10px 0 8px; font-size: 1.2rem; }
     #serenity-hub-panel .sukha__intro p { font-size: var(--sb-fs-small); line-height: 1.55; }
@@ -2063,15 +2063,16 @@ body.custom-cursor-active.serenity-volume-dragging * {
 }
 
 /* =================================================================================
- * Responsive
+ * Responsive. Breakpoints in em (px / 16), so a larger browser text size takes the
+ * narrower layout; a short window still counts in px too, as the menu's do.
  * ================================================================================ */
-@media (max-width: 1100px) {
+@media (max-width: 68.75em) {
     #serenity-hub-panel .music-tab {
         grid-template-columns: minmax(0, 1fr);
     }
 }
 
-@media (max-height: 760px) and (min-width: 701px) {
+@media (max-height: 47.5em) and (min-width: 43.8125em), (max-height: 760px) and (min-width: 43.8125em) {
     #serenity-hub-panel { --hub-pad-top: 18px; }
     /* A short sheet: the featured world gives height back to the grid. */
     #serenity-hub-panel .themes-lib__hero { min-height: 188px; }
@@ -2081,7 +2082,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
 }
 
 /* Phones: the sheet fills the screen, hints fold away (touch has no keys). */
-@media (max-width: 700px) {
+@media (max-width: 43.75em) {
     #serenity-hub-panel {
         --hub-pad-top: 16px;
     }
@@ -2193,7 +2194,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
 
 /* A very short sheet (a phone on its side): a stuck bar would take half of what is left, so it
    leaves with the page. The chosen card's own "Press again to use" still applies a theme. */
-@media (max-height: 480px) {
+@media (max-height: 30em), (max-height: 480px) {
     #serenity-hub-panel .themes-lib__bar { position: static; }
 }
 
@@ -2320,7 +2321,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
     outline-offset: 3px;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 45em) {
     #serenity-hub-panel .themes-lib__drift-row { grid-template-columns: 1fr; }
     #serenity-hub-panel .themes-lib__drift-options { justify-content: flex-start; }
 }

@@ -14,14 +14,16 @@
  * ============================================================================== */
 
 #settings-modal {
-    --sb-sheet-w: 960px;
+    /* rem, so the sheet grows with the browser's text (960 px at 16 px; at 24 or 32 px it
+       takes the room the window has instead of wrapping every line). */
+    --sb-sheet-w: 60rem;
     --sb-accent: var(--sb-aqua);
     --sb-accent-rgb: var(--sb-aqua-rgb);
 }
 
 #settings-modal > .modal-content {
     /* One height for every section, so switching tabs never resizes the sheet. */
-    height: min(800px, 100%);
+    height: min(50rem, 100%);
 }
 
 #settings-modal .sb-sprite {
@@ -109,7 +111,7 @@
 #settings-modal .settings-pause__note {
     margin: 5px 0 0;
     color: var(--sb-text-muted);
-    font: 500 0.8125rem / 1.4 var(--sb-font-text);
+    font: 500 var(--sb-fs-small) / 1.4 var(--sb-font-text);
 }
 
 #settings-modal .settings-pause__actions {
@@ -236,7 +238,7 @@
     gap: 10px;
     margin: 16px 0 4px;
     color: rgba(var(--sb-accent-rgb), 0.92);
-    font: 600 0.625rem / 1.2 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1.2 var(--sb-font-display);
     letter-spacing: 0.22em;
     text-transform: uppercase;
 }
@@ -305,7 +307,7 @@
     margin: 0;
     padding: 0;
     color: var(--sb-text);
-    font: 600 0.9375rem / 1.35 var(--sb-font-text);
+    font: 600 var(--sb-fs-body) / 1.35 var(--sb-font-text);
     letter-spacing: 0;
     text-align: left;
     text-transform: none;
@@ -315,7 +317,7 @@
     max-width: 56ch;
     margin: 0;
     color: var(--sb-text-faint);
-    font: 500 0.8125rem / 1.45 var(--sb-font-text);
+    font: 500 var(--sb-fs-small) / 1.45 var(--sb-font-text);
     text-wrap: pretty;
 }
 
@@ -350,7 +352,7 @@
 
 #settings-modal .chat-muted-empty {
     color: var(--sb-text-faint);
-    font: 500 0.8125rem / 1.45 var(--sb-font-text);
+    font: 500 var(--sb-fs-small) / 1.45 var(--sb-font-text);
 }
 
 #settings-modal .setting-status[data-tone='success'] { color: var(--sb-success); }
@@ -374,7 +376,7 @@
 #settings-modal .cs-toggle-state {
     min-width: 2.6em;
     color: var(--sb-text-faint);
-    font: 600 0.5625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.16em;
     text-align: right;
     text-transform: uppercase;
@@ -422,7 +424,7 @@
     height: 28px;
     margin: 0;
     padding: 0;
-    border-radius: 6px;
+    border-radius: var(--sb-r-xs);
     background: transparent;
     cursor: pointer;
 }
@@ -507,7 +509,7 @@
     background: rgba(var(--sb-cream-rgb), 0.04);
     box-shadow: none;
     color: var(--sb-text);
-    font: 600 0.75rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-caption) / 1 var(--sb-font-display);
     font-variant-numeric: tabular-nums;
     text-align: center;
     white-space: nowrap;
@@ -525,7 +527,7 @@
 #settings-modal #render-quality-value {
     min-width: 118px;
     padding: 7px 9px;
-    font-size: 0.6875rem;
+    font-size: var(--sb-fs-label);
 }
 
 /* ---- Select (the cosmic overlay list is styled in cosmic-select.css) --------------- */
@@ -605,7 +607,7 @@
     gap: 10px;
     margin: 14px 2px 0;
     color: var(--sb-text-faint);
-    font: 500 0.8125rem / 1.5 var(--sb-font-text);
+    font: 500 var(--sb-fs-small) / 1.5 var(--sb-font-text);
 }
 
 #settings-modal .settings-note .cs-settings-icon {
@@ -647,7 +649,7 @@
     gap: 12px;
     margin: 0 0 6px 12px;
     color: var(--sb-text-faint);
-    font: 600 0.5625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.26em;
     text-transform: uppercase;
 }
@@ -716,7 +718,7 @@
     background: rgba(var(--sb-cream-rgb), 0.04);
     box-shadow: none;
     color: var(--sb-text);
-    font-size: 0.5625rem;
+    font-size: var(--sb-fs-micro);
     letter-spacing: 0.14em;
 }
 
@@ -797,11 +799,11 @@
     margin: 0;
     padding: 0 14px;
     border: 1px solid var(--sb-line-strong);
-    border-radius: 10px;
+    border-radius: var(--sb-r-sm);
     background: linear-gradient(180deg, rgba(var(--sb-cream-rgb), 0.11), rgba(var(--sb-cream-rgb), 0.04));
     box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     color: var(--sb-text);
-    font: 600 0.8125rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-small) / 1 var(--sb-font-display);
     letter-spacing: 0.02em;
     text-align: center;
     white-space: nowrap;
@@ -815,7 +817,7 @@
 
 #settings-modal .gamepad-input {
     min-width: 132px;
-    font-size: 0.6875rem;
+    font-size: var(--sb-fs-label);
 }
 
 #settings-modal .key-input:hover {
@@ -846,7 +848,7 @@
     background: rgba(var(--sb-aqua-rgb), 0.12);
     box-shadow: inset 0 0 0 1px rgba(var(--sb-aqua-rgb), 0.25);
     color: var(--sb-aqua);
-    font: 600 0.8125rem / 1 var(--sb-font-text);
+    font: 600 var(--sb-fs-small) / 1 var(--sb-font-text);
     letter-spacing: 0;
     animation: sb-listen 1.4s var(--sb-ease-breathe) infinite;
 }
@@ -873,7 +875,7 @@
 #settings-modal .controls-subtab-action {
     --sb-btn-h: 38px;
     padding: 0 14px;
-    font-size: 0.5625rem;
+    font-size: var(--sb-fs-micro);
     box-shadow: none;
 }
 
@@ -895,7 +897,7 @@
     align-items: center;
     gap: 10px;
     color: var(--sb-text-faint) !important;
-    font: 500 0.8125rem / 1.3 var(--sb-font-text);
+    font: 500 var(--sb-fs-small) / 1.3 var(--sb-font-text);
 }
 
 #settings-modal .controls-status-list > div::before {
@@ -936,7 +938,7 @@
 #settings-modal .controls-helper-card h5 {
     margin: 0 0 6px;
     color: var(--sb-text);
-    font: 700 0.9375rem / 1.35 var(--sb-font-text);
+    font: 700 var(--sb-fs-body) / 1.35 var(--sb-font-text);
 }
 
 #settings-modal .controls-helper-card p {
@@ -986,7 +988,9 @@
 }
 
 /* ---- Responsive ------------------------------------------------------------------------ */
-@media (max-height: 760px) and (min-width: 701px) {
+/* Breakpoints in em (px / 16), so a larger browser text size takes the narrower layout; a
+   short window still counts in px too, as the menu's do. */
+@media (max-height: 47.5em) and (min-width: 43.8125em), (max-height: 760px) and (min-width: 43.8125em) {
     #settings-modal .setting {
         min-height: 56px;
         padding: 11px 6px;
@@ -1005,7 +1009,7 @@
     }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 56.25em) {
     #settings-modal .controls-layout {
         grid-template-columns: minmax(0, 1fr);
         gap: 18px;
@@ -1014,7 +1018,8 @@
     #settings-modal .controls-nav {
         position: static;
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        /* rem, as the breakpoint: a group's column grows with the text (150 px at 16 px). */
+        grid-template-columns: repeat(auto-fill, minmax(9.375rem, 1fr));
         gap: 12px;
     }
 
@@ -1023,7 +1028,7 @@
     }
 }
 
-@media (max-width: 700px) {
+@media (max-width: 43.75em) {
     #settings-modal > .modal-content {
         height: 100%;
     }

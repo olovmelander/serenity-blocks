@@ -22,7 +22,7 @@
     --ody-ease-in: cubic-bezier(0.3, 0, 0.8, 0.15);
     position: fixed;
     inset: 0;
-    z-index: 10020;
+    z-index: var(--sb-z-flow-overlay);
     display: flex;
     align-items: flex-start;
     justify-content: center;

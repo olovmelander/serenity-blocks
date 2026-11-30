@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -276,5 +276,117 @@ describe('keystone UI guards: one sheet head, one tab bar (2026-11-30, pass 3)',
             'src/ui/stillfall/stillfall-hud.js', 'src/ui/effects/breathing/breathing-guide.js',
             'src/ui/url-parameters/UrlParametersView.js', 'src/ui/odyssey/BoardInfoOverlay.js']
             .forEach((file) => expect(source(file), file).toContain('sb-sr-only'));
+    });
+});
+
+// Pass 4: tokens that hold (docs/MENU_UI_OVERHAUL_2026-10.md §10).
+describe('keystone UI guards: tokens that hold (2026-11-30, pass 4)', () => {
+    const KEYSTONE = readdirSync(STYLES).filter((file) => /^keystone.*\.css$/.test(file));
+    const uncommented = (text) => text.replace(/\/\*[\s\S]*?\*\//g, '');
+    /** Every `prop: value` in the Keystone sheets whose property matches `prop`. */
+    const declarations = (prop) => KEYSTONE.flatMap((file) => [...uncommented(css(file))
+        .matchAll(new RegExp(`(?<![\\w-])(${prop})\\s*:\\s*([^;{}]+)`, 'g'))]
+        .map((m) => ({ file, prop: m[1], value: m[2].trim() })));
+    const token = (name) => css('keystone.css').match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1].trim();
+    const fontSize = (d) => (d.prop === 'font-size' ? d.value.replace(/\s*!important$/, '')
+        : d.value.match(/^(?:(?:normal|italic|[1-9]00)\s+)*(-?[\d.]+(?:rem|px))(?=\s*\/|\s+(?:var\(|['"a-z]))/i)?.[1]);
+
+    it('names every type size the sheets use, with 10 px as the floor', () => {
+        expect(token('sb-fs-caption')).toBe('0.75rem');
+        expect(token('sb-fs-micro')).toBe('0.625rem');
+        const fonts = declarations('font-size|font');
+        expect(fonts.length).toBeGreaterThan(300);
+        const sizes = fonts.map((d) => ({ ...d, size: fontSize(d) }));
+        // A rem size equal to a token is written as the token.
+        const restated = ['1.0625rem', '0.9375rem', '0.8125rem', '0.75rem', '0.6875rem', '0.625rem'];
+        expect(sizes.filter((d) => restated.includes(d.size)).map((d) => `${d.file}: ${d.value}`)).toEqual([]);
+        // No 9 px type: small capitals under 10 px do not read.
+        const nine = sizes.filter((d) => ['9px', '0.5625rem'].includes(d.size));
+        expect(nine.map((d) => `${d.file}: ${d.value}`)).toEqual([]);
+        expect(fonts.filter((d) => d.value.includes('var(--sb-fs-')).length).toBeGreaterThan(150);
+    });
+
+    it('draws tiles from the radius scale: never a pill, the primitives on the scale', () => {
+        const ks = css('keystone.css');
+        expect(block(ks, '\n.sb-btn {')).toContain('border-radius: var(--sb-r-md);');
+        expect(block(ks, '\n.sb-chip {')).toContain('border-radius: var(--sb-r-xs);');
+        expect(block(ks, "\ninput[type='checkbox'].sb-toggle {")).toContain('border-radius: var(--sb-r-sm);');
+        const radii = declarations('border(?:-(?:top|bottom)-(?:left|right))?-radius');
+        expect(radii.filter((d) => /\b9{3,4}px\b/.test(d.value)).map((d) => `${d.file}: ${d.value}`)).toEqual([]);
+        // A literal equal to a token is written as the token (2 and 3 px hairlines stay literals).
+        const onScale = ['6px', '10px', '14px', '20px', '28px'];
+        expect(radii.filter((d) => d.value.split(/\s+/).some((part) => onScale.includes(part)))
+            .map((d) => `${d.file}: ${d.value}`)).toEqual([]);
+        // The garbage meters' rounded feet.
+        const feet = radii.filter((d) => d.value === '0 0 var(--sb-r-xs) var(--sb-r-xs)').map((d) => d.file);
+        expect(feet.sort()).toEqual([
+            'keystone-online.css', 'keystone-online.css', 'keystone-online.css', 'keystone-versus.css']);
+    });
+
+    it('names space, and the layers in the order the game has always stacked them', () => {
+        expect([1, 2, 3, 4, 5, 6].map((n) => token(`sb-space-${n}`)))
+            .toEqual(['4px', '8px', '12px', '16px', '24px', '32px']);
+        const layers = ['world', 'hud', 'rail', 'sheet', 'flow-overlay', 'toast', 'select-list', 'warning']
+            .map((name) => Number(token(`sb-z-${name}`)));
+        expect(layers.every(Number.isFinite)).toBe(true);
+        expect([...layers].sort((a, b) => a - b)).toEqual(layers);
+        // The warning paints from index.html's own inline style (ADR-0021); the stage's from code.
+        expect(source('index.html'))
+            .toMatch(new RegExp(`#photosensitivity-warning \\{[^}]*z-index: ${token('sb-z-warning')};`));
+        expect(source('src/core/game-modes/SinglePlayerMode.js'))
+            .toContain(`style.setProperty('z-index', '${token('sb-z-hud')}', 'important')`);
+        // Where each named layer is set.
+        expect(css('odyssey-flow.css')).toContain('z-index: var(--sb-z-flow-overlay);');
+        const layer = (file, selector) => block(css(file), selector).match(/z-index: ([^;]+);/)?.[1];
+        expect(layer('cosmic-select.css', '\n.cosmic-select__overlay {')).toBe('var(--sb-z-select-list)');
+        expect(layer('keystone-multiplayer.css', '\n.sb-toast-region,')).toBe('var(--sb-z-toast)');
+        expect(layer('keystone-hub.css', '\n#serenity-hub-panel.serenity-hub-panel {')).toBe('var(--sb-z-sheet)');
+        expect(layer('keystone-overlays.css', '\n#sb-play-rail {')).toBe('var(--sb-z-rail)');
+        expect(layer('main.css', '\n.background-container {')).toBe('var(--sb-z-world)');
+        expect(layer('keystone.css', '\n.sb-focus-ring {')).toBe('calc(var(--sb-z-select-list) - 1000)');
+    });
+
+    it('lays the sheets out by text size: breakpoints in em, px only as a short-window guard', () => {
+        ['keystone.css', 'keystone-settings.css', 'keystone-hub.css', 'keystone-multiplayer.css', 'keystone-modals.css']
+            .forEach((file) => {
+                const queries = uncommented(css(file)).match(/@media[^{]*/g) || [];
+                queries.forEach((query) => {
+                    // A px condition only as a height guard beside a height in em (the menu's way:
+                    // a short window counts in px too).
+                    (query.match(/\((?:min|max)-(?:width|height):\s*\d+px\)/g) || []).forEach((px) => {
+                        expect(px, `${file}: ${query}`).toMatch(/^\((?:min|max)-height:/);
+                        const em = new RegExp(`\\(${px.slice(1, 4)}-height: [\\d.]+em\\)`);
+                        expect(query, `${file}: ${query}`).toMatch(em);
+                    });
+                });
+            });
+        // The versus match bar's one query stays px: its type is px, measured against the boards.
+        expect((uncommented(css('keystone-versus.css')).match(/@media[^{]*px[^{]*/g) || []).map((q) => q.trim()))
+            .toEqual(['@media (max-width: 860px)']);
+        // L2: Settings grows with the text. L1: the local setup's options wrap and its labels have room.
+        expect(block(css('keystone-settings.css'), '#settings-modal {')).toContain('--sb-sheet-w: 60rem;');
+        const mp = css('keystone-multiplayer.css');
+        const segmented = block(mp, '\n.sb-mp-screen .cosmic-segmented {');
+        expect(segmented).toContain('display: flex;');
+        expect(segmented).toContain('flex-wrap: wrap;');
+        expect(block(mp, '\n.sb-mp-screen .cosmic-segmented__seg {')).toContain('min-width: min-content;');
+        expect(block(mp, '\n#local-match-config-modal .lmc-slot .sb-mp-field {'))
+            .toContain('grid-template-columns: minmax(5.25rem, 0.45fr) minmax(0, 1fr);');
+        expect(block(mp, '\n#local-match-config-modal .sb-mp-sheet {')).toContain('--sheet-w: 67.5rem;');
+    });
+
+    it('keeps faint text one token, redefined only where a surface needs its own', () => {
+        const sheets = readdirSync(STYLES).filter((file) => file.endsWith('.css') && file !== 'keystone.css');
+        const own = sheets.flatMap((file) => [...uncommented(css(file)).matchAll(/--sb-text-faint:\s*([^;]+);/g)]
+            .map((m) => ({ file, value: m[1].trim() })));
+        // Odyssey's chapter glass (62 %) and the themed solo ledgers' opaque tints; none restates the token.
+        own.forEach(({ file, value }) => {
+            if (file.startsWith('odyssey-')) expect(value, file).toBe('var(--ody-ink-faint)');
+            else {
+                expect(['keystone-solo.css', 'main.css'], file).toContain(file);
+                expect(value, file).toMatch(/^#[0-9a-f]{6}$/);
+            }
+        });
+        expect(own).toHaveLength(16);
     });
 });
