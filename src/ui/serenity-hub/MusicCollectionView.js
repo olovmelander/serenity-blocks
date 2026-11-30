@@ -125,7 +125,7 @@ export class MusicCollectionView {
                 <img src="${escapeHtml(art)}" alt="" decoding="async" /></span>` : ''}
             <div class="music-collection-detail__body">
             <p class="sb-eyebrow">${eyebrow}</p>
-            <h4 id="music-detail-title" tabindex="-1">${escapeHtml(song.name)}</h4>
+            <h4 id="music-detail-title" tabindex="-1" data-focus-ring="none">${escapeHtml(song.name)}</h4>
             <p>${escapeHtml(copy)}</p>
             <div class="music-collection-detail__actions">
             ${state.owned ? '' : `<button type="button" class="sb-btn sb-btn--primary" data-music-explore

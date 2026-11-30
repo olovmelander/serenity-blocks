@@ -843,6 +843,20 @@ describe('breathing guide under a session', () => {
         expect(guide.confirm.hidden).toBe(true);
     });
 
+    it('pairs each keycap with the pad button that does the same (audit N9, 2026-11-30)', () => {
+        const caps = (node) => node.children.filter((child) => child.tagName === 'KBD')
+            .map((cap) => `${'pad' in cap.dataset ? 'pad' : 'key'}:${cap.textContent}`);
+        // A practice ends on X (Serenity's breathing button), a session asks on B (backAction).
+        expect(caps(guide.endButton)).toEqual(['key:Esc', 'pad:X']);
+        guide.setExternalControl(true);
+        expect(caps(guide.endButton)).toEqual(['key:Esc', 'pad:B']);
+        guide.setExternalControl(false);
+        expect(caps(guide.endButton)).toEqual(['key:Esc', 'pad:X']);
+        // Asked to end, Escape or A carries on (primaryAction).
+        const keepGoing = guide.confirm.children.find((child) => child.dataset.action === 'keep-going');
+        expect(caps(keepGoing)).toEqual(['key:Esc', 'pad:A']);
+    });
+
     it('gives the pause button back its own name after a session ends paused', () => {
         guide.setExternalControl(true);
         guide.start();

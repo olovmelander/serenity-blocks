@@ -23,7 +23,7 @@ import {
     steamLeaderboardsAvailable,
 } from '../components/steam-leaderboard-panel.js';
 import {
-    appendKeyHint, createKeystoneSheet, el, isSettingsOverSheet,
+    appendKeyHint, createKeystoneSheet, el, focusOnlyToAnnounce, isSettingsOverSheet,
 } from './keystone-sheet.js';
 import { FOCUSABLE_SELECTOR } from '../spatial-navigation.js';
 import { createThemeUnlockReward } from './ThemeUnlockReward.js';
@@ -83,8 +83,7 @@ export function createResultsModal({
     // Result first: where the orb lies, its name, the stars and the run. Reward second.
     main.appendChild(el('p', 'sb-eyebrow sb-ody-eyebrow', orb?.number
         ? describeOdysseyOutcomeEyebrow(orb, 'Cleared') : 'Orb complete'));
-    const title = el('h2', 'sb-ody-title', orb?.name || levelConfig?.name || 'Odyssey');
-    title.tabIndex = -1;
+    const title = focusOnlyToAnnounce(el('h2', 'sb-ody-title', orb?.name || levelConfig?.name || 'Odyssey'));
     main.appendChild(title);
     if (results.duel) {
         const {

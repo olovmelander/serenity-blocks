@@ -334,11 +334,17 @@
     margin: 0 0 var(--sp-queue-gap);
 }
 
+/* The caption sits on a small night plate of the tiles' own ink, so it reads over any world
+   (bright skies, snow and grain washed it out); single player, Infinity and Odyssey share it. */
 .single-player-stage[data-board='well'] #single-player-container .single-player-piece-previews::before {
     content: 'Next';
     align-self: center;
     margin-right: calc(var(--sp-next-h) * 0.24);
-    color: var(--sb-text-faint);
+    padding: 0.44em 0.55em 0.44em 0.77em;
+    border: 1px solid var(--sb-line);
+    border-radius: 4px;
+    background: rgba(12, 10, 30, 0.82);
+    color: var(--sb-text-muted);
     font: 600 max(8px, calc(var(--sp-next-h) * 0.15)) / 1 var(--sb-font-display);
     letter-spacing: 0.22em;
     text-transform: uppercase;

@@ -232,6 +232,45 @@ function createDeferred() {
     return { promise, reject, resolve };
 }
 
+describe('game-over ledger and ways back (UI audit 2026-11-30)', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+    });
+
+    const scoresWith = (recordBook) => ({
+        getRank: vi.fn().mockResolvedValue(1),
+        getStatistics: vi.fn().mockResolvedValue({
+            highestLevel: 4, highestScore: 4321, totalGames: 1, totalLines: 17, totalScore: 4321, recordBook,
+        }),
+    });
+
+    it('calls a first game the first record, never "Previous best 0"', async () => {
+        const harness = createModalHarness();
+        const state = createResultState();
+        await showGameOverModal(harness.modalManager, state, scoresWith({ base: {}, runs: {} }));
+        expect(harness.finalStats.innerHTML).toContain('Your first record');
+        expect(harness.finalStats.innerHTML).not.toContain('Previous best');
+    });
+
+    it('measures a later game against the best before it', async () => {
+        const harness = createModalHarness();
+        const runs = { earlier: { mode: 'single', score: 8025 }, infinity: { mode: 'infinity', score: 99999 } };
+        await showGameOverModal(harness.modalManager, createResultState(), scoresWith({ base: {}, runs }));
+        const line = `Previous best ${(8025).toLocaleString()} · ${(3704).toLocaleString()} lower`;
+        expect(harness.finalStats.innerHTML).toContain(line);
+        expect(harness.finalStats.innerHTML).not.toContain('Your first record');
+    });
+
+    it('shows Main menu its keycaps, Esc and the pad\'s B, as Play again has Enter and A', async () => {
+        const harness = createModalHarness();
+        await showGameOverModal(harness.modalManager, createResultState(), scoresWith(undefined));
+        const mainMenu = harness.buttons.innerHTML.slice(harness.buttons.innerHTML.indexOf('id="game-over-main-menu"'));
+        expect(mainMenu).toContain('<kbd class="sb-kbd" data-key aria-hidden="true">Esc</kbd>');
+        expect(mainMenu).toContain('<kbd class="sb-kbd" data-pad aria-hidden="true">B</kbd>');
+    });
+});
+
 describe('game-over modal when the score was not saved (audit SCORE-05)', () => {
     afterEach(() => {
         vi.restoreAllMocks();

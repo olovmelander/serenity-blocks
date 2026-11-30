@@ -46,7 +46,7 @@ from it and the language is named after it: **Keystone**.
 | Support hues | `--sb-gold` / `--sb-rose` / `--sb-sky` | `#f3d28d` / `#f5aed0` / `#94c8ff` | Per-mode identity (tints and lines, never fills) |
 | Surfaces | `--sb-surface`, `--sb-surface-raised`, `--sb-surface-hover` | night glass fills | Panels, rows, hover |
 | Lines | `--sb-line`, `--sb-line-strong` | cream at 10 % / 20 % | Hairlines |
-| Text | `--sb-text`, `--sb-text-muted`, `--sb-text-faint` | cream at 100 / 70 / 46 % | Hierarchy |
+| Text | `--sb-text`, `--sb-text-muted`, `--sb-text-faint` | cream at 100 / 70 / 50 % | Hierarchy (faint was 46 % until 2026-11-30, just under AA) |
 | Status | `--sb-success`, `--sb-warning`, `--sb-danger` | pastel | Never harsh red |
 | Type | `--sb-font-display` | Unbounded | Titles, labels, numbers, buttons, tabs |
 | | `--sb-font-text` | Manrope | Descriptions, rows, body |
@@ -72,7 +72,8 @@ in `fonts.css` with **relative** URLs — absolute `/fonts/...` URLs break under
   never uses them. `Inter` and `Rajdhani` were referenced but never bundled — do not use.
 - Titles in sentence case ("Settings", "Records"); labels without trailing colons;
   buttons start with a verb ("Play", "Find a match", "Choose a session").
-- The tagline is **Stack · Breath · Ascend** (the brand's wording, kept as is).
+- The tagline is **Stack · Breathe · Ascend** (three verbs; the game changed "Breath" to
+  "Breathe" on 2026-11-03).
 
 ### 1.5 Primitives (`keystone.css`)
 
@@ -1264,3 +1265,29 @@ close-and-reopen disarms; with no preload (the web build) neither Quit appears. 
 with a real controller (they are plain focusable buttons on the sheet's spatial navigation,
 as Main menu is). Tests: `tests/unit/desktop-quit.test.js`, the sprite check in
 `keystone-glyphs.test.js`.
+
+## 10. Audit pass (2026-11-30)
+
+The 2026-11-30 UI audit is carried out pass by pass. Each pass was captured in the real game
+(headless Chrome, WebGPU, 1707 x 1067, a private dev server) before and after.
+
+### Pass 1: visible slips
+
+| Defect | What changed | Where |
+|---|---|---|
+| S2 Records' cloud note was a bare paragraph and two white system buttons; "Steam Cloud sync pending" showed in a browser, which has no Steam | One quiet line on a night tile, Retry Steam Cloud and Save local recovery copy as `.sb-btn--quiet`; Import local records too. Said only where the desktop bridge exists: in a browser uploads only queue, nothing is pending and nothing failed. On the desktop a pending or failed sync still always shows its actions | `modals.js` (`recordsCloudNotice`), `keystone-modals.css` (`.hs-cloud`) |
+| S1 The Settings tab strip clipped its last tab (seven tabs in dev builds; six at 24 or 32 px text), the active one could sit off-screen | The strip wraps to a second row (third at 32 px with seven tabs); a strip that still scrolls brings the chosen tab into view. The pause sheet is the same sheet; Records' three tabs are unchanged | `keystone-settings.css`, `settings.js` (`revealSettingsTab`) |
+| N6 Odyssey drew the cream focus ring round its chapter title (and round the completion eyebrow, the results and finale titles) | Words that take focus only to be read out carry `data-focus-ring="none"` (`focusOnlyToAnnounce` in `keystone-sheet.js`); also the Hub's music detail title | `JourneyFlowOverlay.js`, `ResultsModal.js`, `CampaignFinale.js`, `MusicCollectionView.js` |
+| H1 "Next" vanished over bright worlds (Nimbus Veil, Winter, Grainfields) | The caption sits on a small night plate in the tiles' own ink, muted cream; single player, Infinity and Odyssey share it, local versus's queue label matches | `keystone-solo.css`, `keystone-versus.css` (`.next-label`) |
+| H2 Local versus's Deaths / Lines / Score under each board were faint caps on the ground | A night plate of the name plate's family in the line's own height (layout unchanged); labels muted, numbers cream. Checked at 2, 3 and 4 players and at 1024 x 768 | `keystone-versus.css` (`.lv-meta`) |
+| N3 Game over never showed the pad its way back | The hint reads Esc / B Main menu in both modes (the stale keys-only rule is gone); the Main menu button carries Esc and B keycaps as Play again carries Enter and A | `index.html`, `keystone-modals.css`, `modals.js` (`BACK_KEYS`) |
+| N9 Keyboard-only keycaps shown to pad players | The Hub's "During a practice": ← → / D-pad ◀▶ Change world, Esc / X End it (Serenity's pad bindings). The breathing guide's End: Esc / X in a practice, Esc / B in a session; its Continue: Esc / A | `BreathingTab.js`, `breathing-guide.js` |
+| R2 A first game said "Previous best 0 · 18 420 higher" | With no earlier game of the mode it says "Your first record" | `modals.js` (game over) |
+| S8 Faint text was 4.3–4.4:1 over the sheets | `--sb-text-faint` is cream at 50 % (4.8–5.0:1). The local redefinitions stay for pass 4 | `keystone.css` |
+| E3 This doc named the tagline "Stack · Breath · Ascend" | §1.4 matches the game: Stack · Breathe · Ascend | this doc |
+| Chromadelic Highway's theme icon was an opaque square, the one icon of 63 that was not a disc | Its own pixels inside the disc 20 icons share (Galaxy's alpha: radius 256 px, a 1 px antialiased edge), colours untouched, re-packed losslessly (334 KB); the passage palettes re-baked (unchanged) | `src/themes/chromadelic-highway/` |
+
+Tests: `keystone-ui-guards.test.js` (a block per fix that a scan can hold), the new
+`theme-icon-discs.test.js` (every icon RGBA with transparent corners), and unit tests for the
+cloud note, the first record, the game-over keycaps, the guide's keycaps and the chapter
+title's ring.

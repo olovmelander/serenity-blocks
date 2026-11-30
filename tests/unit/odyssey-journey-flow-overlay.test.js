@@ -491,6 +491,8 @@ describe('Odyssey journey flow overlay', () => {
         expect(content.scrollTop).toBe(0);
         expect(document.activeElement).toBe(title);
         expect(title.tabIndex).toBe(-1);
+        // Focused to be read out, not to be pressed: no focus ring round the heading.
+        expect(title.dataset.focusRing).toBe('none');
         document.dispatch('keydown', { key: 'Tab' });
         expect(document.activeElement).toBe(action(modal, 'next'));
         expect(action(modal, 'next').focusOptions?.preventScroll).not.toBe(true);

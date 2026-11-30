@@ -190,8 +190,9 @@ export class BreathingTab {
                     <div class="breath-lib__keys">
                         <p class="sb-eyebrow sb-eyebrow--quiet">During a practice</p>
                         <ul class="sb-hints">
-                            <li><kbd class="sb-kbd">←</kbd><kbd class="sb-kbd">→</kbd>Change world</li>
-                            <li><kbd class="sb-kbd">Esc</kbd>End it</li>
+                            <li><kbd class="sb-kbd" data-key>←</kbd><kbd class="sb-kbd" data-key>→</kbd>
+                                <kbd class="sb-kbd" data-pad>◀▶</kbd>Change world</li>
+                            <li><kbd class="sb-kbd" data-key>Esc</kbd><kbd class="sb-kbd" data-pad>X</kbd>End it</li>
                         </ul>
                     </div>
                 </section>

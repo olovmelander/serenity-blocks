@@ -37,6 +37,20 @@ function setData(node, name, value) {
 }
 
 /**
+ * Words that take focus only so a screen reader starts there (a sheet's title, a chapter's
+ * name): out of the Tab order, and no focus ring drawn round them (src/ui/keystone/
+ * focus-ring.js skips `[data-focus-ring="none"]`; their CSS already drops the outline).
+ * @template {HTMLElement} T
+ * @param {T} node
+ * @returns {T}
+ */
+export function focusOnlyToAnnounce(node) {
+    node.tabIndex = -1;
+    setData(node, 'focusRing', 'none');
+    return node;
+}
+
+/**
  * Keycap hints for a button: the keyboard key and the matching controller button.
  * @param {HTMLElement} button
  * @param {string} key

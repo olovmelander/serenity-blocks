@@ -300,6 +300,10 @@ export class BreathingGuide {
         this.placeButton.setAttribute('aria-pressed', 'false');
         this.pauseButton = button('pause', 'Pause session', 'Pause');
         this.endButton = keycap(button('end', 'End breathing', 'End'), 'Esc');
+        // The pad's End: B in a session (backAction), X in a practice (Serenity's toggleBreathing,
+        // gamepad-controller.js); setExternalControl names the one in use.
+        this.endPadCap = padcap('X');
+        this.endButton.append(this.endPadCap);
         this.controls.append(this.previousButton, this.nextButton, this.placeButton, this.pauseButton, this.endButton);
         // A hold ends when you breathe in: this, Space, a pad's A, or a tap anywhere on the world.
         this.breatheButton = keycap(button('breathe', 'Breathe in now', 'Breathe in'), 'Space');
@@ -319,10 +323,13 @@ export class BreathingGuide {
             el('span', '', 'End session'),
         );
         this.confirmHint.hidden = true;
+        // Esc on the keyboard, A on a pad (primaryAction) carries the session on.
+        const keepGoing = keycap(button('keep-going', 'Continue the session', 'Continue'), 'Esc');
+        keepGoing.append(padcap('A'));
         this.confirm.append(
             el('p', '', 'End this session?'),
             button('confirm-end', 'End session', 'End session'),
-            keycap(button('keep-going', 'Continue the session', 'Continue'), 'Esc'),
+            keepGoing,
             this.confirmHint,
         );
         this.pausedBadge = el('div', 'breath-guide__paused');
@@ -1002,6 +1009,7 @@ export class BreathingGuide {
             this._hideChapter();
         }
         this.endButton.setAttribute('aria-label', this.isExternallyControlled ? 'End session' : 'End breathing');
+        this.endPadCap.textContent = this.isExternallyControlled ? 'B' : 'X';
         this._renderWorld();
         // A session breathes in its worlds, never over the theme.
         this._applyPlace();

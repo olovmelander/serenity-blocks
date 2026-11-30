@@ -417,9 +417,14 @@
     margin: 0 0 8px;
 }
 
+/* On a small night plate, as the solo well's caption (keystone-solo.css): it reads over any world. */
 #multiplayer-container .player-card .next-label {
     display: block;
-    color: var(--sb-text-faint);
+    padding: 0.44em 0.55em 0.44em 0.77em;
+    border: 1px solid var(--sb-line);
+    border-radius: 4px;
+    background: rgba(12, 10, 30, 0.82);
+    color: var(--sb-text-muted);
     font: 600 max(8px, calc(8px * var(--lv-u))) / 1 var(--sb-font-display);
     letter-spacing: 0.22em;
     text-transform: uppercase;
@@ -486,16 +491,27 @@
 }
 
 /* ---- Stats under the board --------------------------------------------------------- */
+/* A night plate of the name plate's family, in the line's own height (the layout is
+   unchanged), so the numbers read over bright worlds (they sat bare on the ground). */
 #multiplayer-container .lv-meta {
     grid-area: meta;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    box-sizing: border-box;
     height: var(--lv-meta-h, 20px);
     margin-top: 6px;
-    padding: 0 calc(4px * var(--lv-u));
+    padding: 0 calc(9px * var(--lv-u));
     overflow: hidden;
+    border: 1px solid var(--sb-line);
+    border-radius: calc(7px * var(--lv-u));
+    background: linear-gradient(180deg, rgba(25, 21, 56, 0.9) 0%, rgba(12, 10, 30, 0.92) 100%);
+}
+
+#multiplayer-container .lv-meta:empty {
+    border-color: transparent;
+    background: none;
 }
 
 #multiplayer-container .lv-meta__stat {
@@ -507,14 +523,14 @@
 }
 
 #multiplayer-container .lv-meta__label {
-    color: var(--sb-text-faint);
+    color: var(--sb-text-muted);
     font: 600 max(8px, calc(8px * var(--lv-u))) / 1 var(--sb-font-display);
     letter-spacing: 0.16em;
     text-transform: uppercase;
 }
 
 #multiplayer-container .lv-meta__value {
-    color: var(--sb-text-muted);
+    color: var(--sb-text);
     font: 700 max(11px, calc(12px * var(--lv-u))) / 1 var(--sb-font-text);
     font-variant-numeric: tabular-nums;
 }

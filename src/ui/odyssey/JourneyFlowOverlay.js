@@ -19,7 +19,7 @@
  * (Continue, Begin chapter, Resume, and Pause while travelling), Esc / B for Map.
  */
 import {
-    appendKeyHint, el, isSettingsOverSheet,
+    appendKeyHint, el, focusOnlyToAnnounce, isSettingsOverSheet,
 } from './keystone-sheet.js';
 import { describeOdysseyCharmsFound } from './odyssey-charm-copy.js';
 import { createOdysseyCharmIconNode } from './odyssey-charm-icon-stage.js';
@@ -188,8 +188,7 @@ export function createJourneyFlowOverlay({
     const recognition = el('p', 'ody-flow__recognition');
     recognition.hidden = true;
     content.appendChild(recognition);
-    const eyebrowNode = el('p', 'ody-flow__eyebrow', eyebrow);
-    eyebrowNode.tabIndex = -1;
+    const eyebrowNode = focusOnlyToAnnounce(el('p', 'ody-flow__eyebrow', eyebrow));
     content.appendChild(eyebrowNode);
     // The orb just finished is the hero of its own completion, not the next destination.
     const achievement = variant === 'completion' && level?.name
@@ -253,8 +252,7 @@ export function createJourneyFlowOverlay({
     if (destinationArt) nextBlock.appendChild(destinationArt);
     let title = variant === 'chapter' ? chapter?.name : nextLevel?.name;
     if (variant === 'completion' && crossesChapter && chapter?.name) title = chapter.name;
-    const titleNode = el('h2', 'ody-flow__title', title || 'The journey continues');
-    titleNode.tabIndex = -1;
+    const titleNode = focusOnlyToAnnounce(el('h2', 'ody-flow__title', title || 'The journey continues'));
     nextBlock.appendChild(titleNode);
     if (chapter) {
         if (chapter?.subtitle) chapterCopy.push(el('p', 'ody-flow__subtitle', chapter.subtitle));

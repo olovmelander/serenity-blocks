@@ -45,7 +45,8 @@
     --sb-line-strong: rgba(var(--sb-cream-rgb), 0.20);
     --sb-text: var(--sb-cream);
     --sb-text-muted: rgba(var(--sb-cream-rgb), 0.70);
-    --sb-text-faint: rgba(var(--sb-cream-rgb), 0.46);
+    /* 50 %: 4.8–5.0:1 over the sheets (46 % was 4.3–4.4:1, just under AA). */
+    --sb-text-faint: rgba(var(--sb-cream-rgb), 0.5);
     --sb-keystone: var(--sb-coral);
     --sb-keystone-rgb: var(--sb-coral-rgb);
     --sb-keystone-strong: #ff9670;

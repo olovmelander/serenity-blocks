@@ -241,11 +241,6 @@
     margin-left: auto;
 }
 
-/* Keyboard-only hints (Esc → Main menu has no controller twin). */
-body.sb-input-gamepad :is(#game-over-modal, #demo-complete-modal, #settings-modal) .sb-hints__keys-only {
-    display: none;
-}
-
 /* Empty states: one tile, one sentence, one way on. */
 :is(#high-scores-modal, #demo-browser-modal) .sb-empty {
     display: flex;
@@ -505,6 +500,50 @@ body.sb-input-gamepad :is(#game-over-modal, #demo-complete-modal, #settings-moda
     color: var(--sb-danger);
     font: 500 0.9375rem / 1.5 var(--sb-font-text);
     text-align: center;
+}
+
+/* Steam Cloud's note (desktop builds, modals.js recordsCloudNotice): one quiet line under the
+   facts with its two ways on, Retry and a recovery copy, as quiet buttons. */
+#high-scores-modal .hs-cloud {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin: 12px 0 0;
+    padding: 10px 10px 10px 16px;
+    border: 1px solid var(--sb-line);
+    border-radius: var(--sb-r-md);
+    background: rgba(var(--sb-cream-rgb), 0.03);
+}
+
+#high-scores-modal .hs-cloud:first-child {
+    margin-top: 0;
+}
+
+#high-scores-modal .hs-cloud__text {
+    flex: 1 1 24ch;
+    min-width: 0;
+    margin: 0;
+    color: var(--sb-text-muted);
+    font: 500 0.8125rem / 1.45 var(--sb-font-text);
+}
+
+#high-scores-modal .hs-cloud__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+#high-scores-modal :is(.hs-cloud__actions, .hs-steam-records) .sb-btn--quiet {
+    --sb-btn-h: 36px;
+    padding: 0 12px;
+    border-radius: 10px;
+    font-size: 0.625rem;
+}
+
+#high-scores-modal .hs-import {
+    margin-top: 10px;
 }
 
 /* =================================================================================

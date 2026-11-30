@@ -47,3 +47,72 @@ describe('keystone UI guards', () => {
         expect(rule).toContain('bottom: auto;');
     });
 });
+
+// The 2026-11-30 audit's first pass ("visible slips"), docs/MENU_UI_OVERHAUL_2026-10.md §10.
+const ROOT = path.resolve(__dirname, '../..');
+const source = (file) => readFileSync(path.join(ROOT, file), 'utf8');
+
+describe('keystone UI guards: visible slips (2026-11-30)', () => {
+    it('keeps faint text at AA: cream at 50 %', () => {
+        expect(css('keystone.css')).toContain('--sb-text-faint: rgba(var(--sb-cream-rgb), 0.5);');
+    });
+
+    it('builds Records\' cloud note and its actions as Keystone quiet buttons, never bare buttons', () => {
+        const modals = source('src/ui/modals.js');
+        const start = modals.indexOf('async function renderRecordsTab');
+        const records = modals.slice(start, modals.indexOf('export function stepRecordsTab'));
+        const buttons = records.split("document.createElement('button')").slice(1);
+        expect(buttons).toHaveLength(3);
+        buttons.forEach((rest) => expect(rest.slice(0, 260)).toMatch(/className = 'sb-btn sb-btn--quiet/));
+        const note = block(css('keystone-modals.css'), '#high-scores-modal .hs-cloud {');
+        expect(note).toContain('border-radius: var(--sb-r-md);');
+    });
+
+    it('wraps a tab strip that outgrows its row instead of clipping its last tab', () => {
+        const strip = '#settings-modal .settings-tabs,\n#high-scores-modal .hs-tabs {';
+        expect(block(css('keystone-settings.css'), strip)).toContain('flex-wrap: wrap;');
+    });
+
+    it('puts the queue\'s caption and the versus stats on night plates, legible over any world', () => {
+        const caption = '#single-player-container .single-player-piece-previews::before {';
+        const solo = block(css('keystone-solo.css'), `.single-player-stage[data-board='well'] ${caption}`);
+        const versusNext = block(css('keystone-versus.css'), '#multiplayer-container .player-card .next-label {');
+        const versusMeta = block(css('keystone-versus.css'), '#multiplayer-container .lv-meta {');
+        for (const rule of [solo, versusNext, versusMeta]) {
+            expect(rule).toMatch(/background: (rgba|linear-gradient)\(/);
+            expect(rule).not.toContain('var(--sb-text-faint)');
+        }
+        expect(versusMeta).toContain('height: var(--lv-meta-h, 20px);');
+    });
+
+    it('never draws the focus ring round a heading that takes focus only to be read out', () => {
+        ['src/ui/odyssey/JourneyFlowOverlay.js', 'src/ui/odyssey/ResultsModal.js', 'src/ui/odyssey/CampaignFinale.js']
+            .forEach((file) => {
+                expect(source(file), file).not.toContain('.tabIndex = -1');
+                expect(source(file), file).toContain('focusOnlyToAnnounce(');
+            });
+        const markup = ['index.html', 'src/ui/serenity-hub/MusicCollectionView.js',
+            'src/ui/serenity-hub/SerenityHub.js'];
+        const headings = markup.flatMap((file) => source(file).match(/<h[1-6][^>]*tabindex="-1"[^>]*>/g) || []);
+        expect(headings.length).toBeGreaterThanOrEqual(2);
+        headings.forEach((tag) => expect(tag).toContain('data-focus-ring="none"'));
+    });
+
+    it('shows game over\'s way back with its pad twin', () => {
+        const html = source('index.html');
+        const foot = html.slice(html.indexOf('id="game-over-buttons"'), html.indexOf('<!-- Replay complete'));
+        expect(foot).toContain('<kbd class="sb-kbd" data-key>Esc</kbd><kbd class="sb-kbd" data-pad>B</kbd>Main menu');
+        expect(html).not.toContain('sb-hints__keys-only');
+        expect(css('keystone-modals.css')).not.toContain('sb-hints__keys-only');
+    });
+
+    it('gives the Hub\'s practice keycaps their pad twins', () => {
+        const tab = source('src/ui/serenity-hub/BreathingTab.js');
+        const keys = tab.slice(tab.indexOf('breath-lib__keys'), tab.indexOf('</ul>', tab.indexOf('breath-lib__keys')));
+        const caps = keys.match(/<kbd[^>]*>/g);
+        expect(caps.length).toBeGreaterThanOrEqual(4);
+        caps.forEach((cap) => expect(cap).toMatch(/data-(key|pad)/));
+        expect(keys).toContain('data-pad>◀▶</kbd>Change world');
+        expect(keys).toContain('data-pad>X</kbd>End it');
+    });
+});

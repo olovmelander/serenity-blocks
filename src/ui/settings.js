@@ -1069,6 +1069,22 @@ function updateSerenityControlsDisplay(settings) {
 }
 
 /**
+ * The tab strip wraps to a second row (keystone-settings.css), so every tab is normally in
+ * view. Where one still cannot fit (a single tab wider than a phone's sheet), the strip
+ * scrolls: bring the chosen tab into it. Reads layout once, on a change of tab only.
+ * @param {HTMLElement} tab
+ */
+function revealSettingsTab(tab) {
+    const strip = tab?.parentElement;
+    if (!strip || !(strip.scrollWidth > strip.clientWidth + 1)) return;
+    const box = strip.getBoundingClientRect?.();
+    const rect = tab.getBoundingClientRect?.();
+    if (!box || !rect) return;
+    if (rect.left < box.left) strip.scrollLeft -= box.left - rect.left + 8;
+    else if (rect.right > box.right) strip.scrollLeft += rect.right - box.right + 8;
+}
+
+/**
  * Sets up settings tab switching
  */
 export function activateSettingsTab(settingsModal, targetTab) {
@@ -1092,6 +1108,7 @@ export function activateSettingsTab(settingsModal, targetTab) {
     tab.setAttribute?.('aria-selected', 'true');
     tab.setAttribute?.('tabindex', '0');
     settingsModal.querySelector(`#settings-${targetTab}`)?.classList.add('active');
+    revealSettingsTab(tab);
     // A new section starts at its top, not where the last one was scrolled to.
     const scroller = settingsModal.querySelector('.settings-scroll-container');
     if (scroller) scroller.scrollTop = 0;

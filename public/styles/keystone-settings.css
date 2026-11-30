@@ -169,11 +169,15 @@
 }
 
 /* ---- Section tabs ---------------------------------------------------------------------- */
-/* Records' mode tabs (#high-scores-modal .hs-tabs) share this strip. */
+/* Records' mode tabs (#high-scores-modal .hs-tabs) share this strip. A strip with more tabs
+   than its row holds (seven in a dev build, six with the browser's text at 24 or 32 px) wraps
+   to a second row, so every tab stays in view; a single tab wider than the sheet still scrolls,
+   and settings.js brings the active one into view. */
 #settings-modal .settings-tabs,
 #high-scores-modal .hs-tabs {
     display: flex;
     flex: none;
+    flex-wrap: wrap;
     justify-content: flex-start;
     gap: 4px;
     margin: 0 var(--sb-sheet-pad) 14px;
@@ -1178,8 +1182,9 @@
         height: 100%;
     }
 
+    /* Wrapped rows fill the strip's width. */
     #settings-modal .settings-tab {
-        flex: 0 0 auto;
+        flex: 1 1 auto;
         padding: 0 14px;
     }
 
