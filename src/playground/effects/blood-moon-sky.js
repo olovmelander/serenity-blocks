@@ -4,12 +4,16 @@ import {
 
 // The upper atmosphere moves on a different clock from the four-minute eclipse.
 // Each entry controls the red airglow, cirrus opacity, violet skylight and stellar visibility.
+// The opening air and the clear night keep a thin veil, so the wind always has cloud to move.
 const AIRS = [
-    [0.35, 0.20, 0.30, 0.86],
-    [1.00, 0.48, 0.12, 0.65],
-    [0.08, 0.06, 1.00, 1.30],
+    [0.35, 0.36, 0.30, 0.86],
+    [1.00, 0.52, 0.12, 0.65],
+    [0.08, 0.16, 1.00, 1.30],
     [0.57, 0.86, 0.50, 0.72],
 ];
+
+/** How fast the cirrus runs, in plate widths a second: wisps, the finer threads, the broad banks. */
+export const CIRRUS_WIND = Object.freeze({ wisps: 0.0085, threads: 0.006, banks: 0.0032 });
 
 export function sampleNightAir(time, target) {
     const cycle = Number.isFinite(time) ? time / 47 : 0;
@@ -75,19 +79,31 @@ export function galacticRift(q, map, U) {
     return texture(map, st).rgb.mul(fade).mul(vec3(0.225, 0.244, 0.33));
 }
 
-/** Airglow behind the hills and two heights of wind-streaked cirrus, sampled in the mirrored sky too. */
+/**
+ * Airglow behind the hills and two heights of wind-streaked cirrus, sampled in the mirrored sky too.
+ * The cirrus visibly lives: it runs with a wind you can see, its finer threads run at another speed
+ * than the wisps (so the cloud forms and melts instead of sliding by as one painted sheet), and
+ * broad banks of it drift across the sky and now and then over the moon, which the veil dims.
+ */
 export function nightAtmosphere(U, clouds, az, el, toMoon, detailed) {
     const air = U.nightAir;
     const azimuth = az.toVar();
     const rise = el.toVar();
-    const drift = U.time.mul(0.009);
-    const warp = sin(azimuth.mul(3.8).add(drift)).mul(0.021);
-    const st = vec2(azimuth.mul(0.58).add(drift.mul(0.31)), rise.add(warp).mul(3.7).sub(drift.mul(0.12)));
+    const { time } = U;
+    const drift = time.mul(0.009);
+    const warp = sin(azimuth.mul(3.8).add(time.mul(0.045))).mul(0.021);
+    const st = vec2(azimuth.mul(0.58).add(time.mul(CIRRUS_WIND.wisps)), rise.add(warp).mul(3.7).sub(drift.mul(0.12)));
     const wisps = texture(clouds, st).r.toVar();
-    const threads = detailed ? texture(clouds, st.mul(vec2(1.85, 1.54)).add(vec2(0.27, 0.61))).r : wisps;
+    const threads = detailed
+        ? texture(clouds, st.mul(vec2(1.85, 1.54)).add(vec2(0.27, 0.61))
+            .add(vec2(time.mul(CIRRUS_WIND.threads), time.mul(-0.0011)))).r
+        : wisps;
     const cloud = clamp(wisps.mul(1.8).add(threads.mul(0.65)).sub(0.08), 0, 1).toVar();
+    // Broad banks: the plate's coarsest structure, read blurred and slow.
+    const bankAt = vec2(azimuth.mul(0.17).add(time.mul(CIRRUS_WIND.banks)), rise.mul(0.8).add(0.37));
+    const bank = smoothstep(0.08, 0.5, texture(clouds, bankAt).level(4).r).toVar();
     const banks = exp(rise.sub(0.12).pow2().mul(-39)).add(0.19);
-    const density = cloud.mul(banks).mul(air.y).toVar();
+    const density = cloud.mul(banks).mul(air.y).mul(bank.mul(1.3).add(0.5)).toVar();
     const lunarScatter = exp(toMoon.sub(1).mul(6)).toVar();
     const glowHeight = rise.sub(warp).sub(sin(azimuth.mul(6.8).sub(drift)).mul(0.008)).sub(0.115);
     const veil = exp(glowHeight.mul(glowHeight).mul(-98)).toVar();
