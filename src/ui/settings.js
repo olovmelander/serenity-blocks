@@ -849,13 +849,36 @@ const GAMEPAD_BUTTON_NAMES = {
     16: 'Home',
 };
 
+/**
+ * Each button as the hint system's pad keycap prints it (`.sb-kbd[data-pad]` across the game:
+ * A, LB, View, ☰ for Menu, ▲▼◀▶ for the D-pad); the words above stay its accessible name.
+ */
+const GAMEPAD_BUTTON_CAPS = Object.freeze([
+    'A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', '☰', 'L3', 'R3', '▲', '▼', '◀', '▶', 'Home',
+]);
+
 /** View (Select), Menu (Start) and Home: the buttons that open and leave menus. */
 const MENU_PAD_BUTTONS = new Set([8, 9, 16]);
 
+/**
+ * A pad binding tile: the button as a pad keycap, its full name ("A (Cross)") as the tile's
+ * accessible name and tooltip. Without a document (tests' stubs) the tile says the name.
+ */
 function renderPadBinding(element, buttonIndex) {
     const name = GAMEPAD_BUTTON_NAMES[buttonIndex] || `Button ${buttonIndex}`;
-    element.textContent = name;
-    nameBinding(element, name);
+    const doc = element.ownerDocument || globalThis.document;
+    if (typeof element.replaceChildren === 'function' && typeof doc?.createElement === 'function') {
+        const cap = doc.createElement('kbd');
+        cap.className = 'sb-kbd sb-kbd--pad';
+        cap.setAttribute('aria-hidden', 'true');
+        cap.textContent = GAMEPAD_BUTTON_CAPS[buttonIndex] || String(buttonIndex);
+        element.replaceChildren(cap);
+    } else {
+        element.textContent = name;
+    }
+    element.title = name;
+    if (element.dataset?.actionLabel) nameBinding(element, name);
+    else element.setAttribute?.('aria-label', name);
 }
 
 /** Buttons already down when a capture starts (the press that opened it). */

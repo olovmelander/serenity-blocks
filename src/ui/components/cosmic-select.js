@@ -21,6 +21,8 @@
  * Pattern: W3C ARIA APG Select-Only Combobox (dropdown) / radiogroup (segmented).
  */
 
+import { csIcon } from './cosmic-icons.js';
+
 let cosmicSelectUid = 0;
 function nextId(prefix) {
     cosmicSelectUid += 1;
@@ -118,10 +120,11 @@ export function enhanceSelect(select, { label = null } = {}) {
 
     const valueEl = doc.createElement('span');
     valueEl.className = 'cosmic-select__value';
+    // The set's chevron turned down (cosmic-icons.js); it turns up while the list is open.
     const chevron = doc.createElement('span');
     chevron.className = 'cosmic-select__chevron';
     chevron.setAttribute('aria-hidden', 'true');
-    chevron.textContent = '▾';
+    chevron.innerHTML = csIcon('chevron', 16, 'cs-icon--down');
     trigger.append(valueEl, chevron);
 
     const listbox = doc.createElement('div');

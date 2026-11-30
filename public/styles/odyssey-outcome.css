@@ -478,7 +478,7 @@
 
 #odyssey-results-modal .sb-ody-star-notes__tier {
     display: inline-flex;
-    align-items: baseline;
+    align-items: center;
     gap: 7px;
 }
 
@@ -486,9 +486,7 @@
     color: var(--sb-text);
 }
 
-#odyssey-results-modal .sb-ody-star-notes__tier.is-earned .sb-ody-star-notes__glyph {
-    color: var(--sb-gold);
-}
+/* Each goal's star is Odyssey's one star (odyssey-shared.css .sb-ody-star), gold once earned. */
 
 #odyssey-results-modal .sb-ody-star-notes__next {
     flex-basis: 100%;

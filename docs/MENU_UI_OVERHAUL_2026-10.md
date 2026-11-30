@@ -100,7 +100,7 @@ in `fonts.css` with **relative** URLs — absolute `/fonts/...` URLs break under
 | `.sb-eyebrow` (`--quiet`) | Spaced capitals with a tile bullet; colour from `--sb-accent-rgb`; line height 1.5 so a wrapped eyebrow never overlaps itself |
 | `.sb-panel` | Night-glass panel |
 | `.sb-btn` (`--primary`, `--quiet`) | 48 px buttons, radius md (14 px; 13 until 2026-11-30); primary is the coral keystone |
-| `.sb-kbd[data-key]` / `.sb-kbd[data-pad]` | Keycaps; the body class `sb-input-gamepad` swaps key hints for pad hints |
+| `.sb-kbd[data-key]` / `.sb-kbd[data-pad]` | Keycaps; the body class `sb-input-gamepad` swaps key hints for pad hints. `.sb-kbd--pad` is the pad cap shown always (a pad binding in Settings › Controls, 2026-11-30) |
 | `.sb-hints` | Footer hint list (`<ul class="sb-hints"><li><kbd …>Enter</kbd>Play</li>…`) |
 | `.sb-chip` | Rounded-square tag (radius xs) |
 | `.sb-meter > i` (`.is-filled`, `.is-current`, `.is-break`) | Progress drawn as cells; the current cell is the keystone |
@@ -171,11 +171,35 @@ footer). Now there is one set, `src/ui/components/cosmic-icons.js`, all 24-unit,
 - **The tile takes the icon's colour,** never coral by default, so the one primary action
   keeps coral (rule 1). When a mode becomes current its tile locks in once (`sb-tile-lock`,
   a scale, never a fall); the old per-icon idle loops (a spinning globe, a 150 % pop) are gone.
-- **Utilities stay conventional:** close, back, search, info, play and the like. The
+- **Utilities stay conventional:** close, chevron, search, info, play and the like. The
   multiplayer sheets (`mpIcon`), scoreboards, toasts and the Odyssey star, crown and lock all
   draw from the same set; Settings has one sprite (`#sb-ico-*`) of the set's drawings.
+- **One drawing, turned or filled where a surface needs it** (2026-11-30, `keystone.css`):
+  `.cs-icon--down` turns the chevron down (every dropdown), `.cs-icon--back` turns it back
+  (All sessions, Serenity's previous theme), `.cs-icon--solid` fills a glyph (a charm in the bag).
+  No Unicode character stands in for a mark: no ◆ ◇ ★ ☆ ✦ ▾ ⏸ ⏹ ♪ × ‹ ›. The arrows and
+  ▲▼◀▶ ☰ inside `.sb-kbd` keycaps are key labels and stay.
+- **Added 2026-11-30:** `charm` (a rounded tile turned 45°; a line for a charm not in the bag,
+  filled for one held), `stop` (the replay's and the effects tour's), `document` (Credits & legal).
+  `mode-local` was redrawn: its two wells' inner walls stood 2 units apart, so at 24 px the gap
+  between them was 0.2 px and the wells merged; now the gap is 1.8 units and each tile clears
+  its walls by 0.6 or more.
+- **Odyssey's star is one glyph in one place:** `ODYSSEY_STAR_GLYPH` in
+  `src/ui/odyssey/odyssey-orb-art.js` (the set's `star`), drawn by `odysseyStarHtml` /
+  `createOdysseyStar` / `createOdysseyStarRow` and styled once (`.sb-ody-star`,
+  `odyssey-shared.css`): the set's 1.8 stroke; earned, filled in `--sb-gold`; not earned, the line
+  alone. Another star look (the audit's idea D, the owner's pick) is that one line.
+- **Retired 2026-11-30**, drawn nowhere and reached by no lookup: `gear` (Controls › Overview
+  shows the sliders), `globe`, `heart`, `triangle`, `butterfly`, `mist`, `rain`, `bowl`,
+  `chime`, `bomb`, `back`, `square` (renamed `stop`), the three unused Sukha glyphs
+  (`sukha-elixir`, `-rest`, `-flow`), the eleven breathing-world glyphs (the worlds show their
+  posters) and the `audio` alias (the sprite's `#sb-ico-audio` is the `volume` drawing).
+  `code` stayed: the URL parameters tab now draws it from the sprite, as Credits & legal draws
+  `document`, instead of inline copies.
 - `tests/unit/keystone-glyphs.test.js` keeps index.html's static copies identical to the
-  module, one tile per identity glyph, every sprite reference resolved, and no stock drawings.
+  module, one tile per identity glyph, every sprite reference resolved, no stock drawings
+  (Feather's star and check joined the list in 2026-11), no glyph that nothing draws, no
+  character marks, the `mode-local` clearances and the one Odyssey star.
 - The app mark (favicon, Windows icon) is the logo's O on a night tile: `docs/desktop-icons.md`.
 
 ---
@@ -1414,3 +1438,33 @@ and the Hub at 24 and 32 px. Tests: a pass 4 block in `keystone-ui-guards.test.j
 restating a token, no 9 px, no pill, no literal radius on the scale, the primitives' radii, the
 space and layer tokens in order with index.html's and SinglePlayerMode's copies equal, sheet
 breakpoints in em with px only as height guards, the L1 and L2 rules, the faint redefinitions).
+
+### Pass 5: every mark in the set
+
+Every mark is a glyph of the one set (§1.8), drawn at its 1.8 stroke; no character stands in for one.
+
+| Defect | What changed | Where |
+|---|---|---|
+| I1 Odyssey drew its star four ways: the set's star stroked at 1.4 (1.6 in the navigator's star goals), Feather's star at stroke 2 in the HUD, ★ / ☆ as text (the map header's fallback line, the orb panel's first frame and its no-document fallbacks), ✦ as text (the ceremony's stars, the chapter's recognition line, the star notes, the theme reward's seal) | One star: `ODYSSEY_STAR_GLYPH` (the set's `star`) in `odyssey-orb-art.js`, drawn by `odysseyStarHtml` / `createOdysseyStar` / `createOdysseyStarRow` and styled once (`.sb-ody-star`): 1.8 stroke, earned filled in `--sb-gold`, not earned the line alone. Counts: the HUD's star goals, the map header line, the orb panel, the ceremony's three stars, its star notes (a line star for a goal not earned, where a `·` stood), the results sheet, the navigator's chapter, stage, route and postcard stars, the finale's tallies and the chapter recognition line ("★ 12 of 15", "stars" said to readers). Decoration: the theme reward's seal wears the line star; the first arrival's orientation list drops ✦ for the eyebrow's tile bullet. The no-document fallbacks say it in words ("2 stars", "2 of 3 stars"). A later star direction (idea D) is the one line | `odyssey-orb-art.js`, `OdysseyHUD.js`, `OdysseyMode.js`, `BoardInfoOverlay.js`, `odyssey-level-panel.js`, `JourneyFlowOverlay.js`, `odyssey-star-notes.js`, `ThemeUnlockReward.js`, `odyssey-navigator-list.js`, `CampaignFinale.js`; `odyssey-shared.css`, `odyssey-aaa.css`, `odyssey-flow.css`, `odyssey-outcome.css`, `odyssey-navigator.css`, `odyssey-finale.css`, `keystone-overlays.css` |
+| I2 Stock drawings in the HUD: Feather's star (stroke 2) and Feather's check (stroke 3) | The set's `star` (through I1) and `check`; both Feather signatures joined the stock list | `OdysseyHUD.js`, `keystone-glyphs.test.js` |
+| I3 Local Versus' glyph merged its wells: inner walls 2 units apart under a 1.8 stroke (0.2 px clear at 24 px) | Redrawn on the brief's proposal, adjusted: walls at 2 / 10.2 and 13.8 / 22 (a 1.8-unit gap), the solid tile 4.8 at (3.7, 13.8), the hollow tile 4.3 at (15.75, 9.45); each clears its walls by 0.8 / 0.6 (the proposal's hollow tile cleared by 0.45 and 0.15). Seen in the menu at its drawn 26 px and on the glyph sheet at 16 / 20 / 24 / 48 px. index.html's copy follows | `cosmic-icons.js`, `index.html` |
+| I4 Unicode marks standing in for icons | ◆ / ◇ charm mark: a new `charm` glyph, a rounded tile turned 45°, filled (`.cs-icon--solid`) in the bag and a line out of it, on the HUD's charm tiles, the charm sprites (map, sheets, guide), the map's first header frame and the ceremony's found line; the charm copy says its lines in words (the ◆ left `ODYSSEY_CHARM_GLYPH` and the spoken words). ▾ in every dropdown: the set's `chevron` turned down (`.cs-icon--down`; open, it turns up); the multiplayer sheets' border-drawn chevron and the legacy purple triangle in main.css went; Settings' selects draw the same chevron path in their background. × closes: `close` (the effects tray, the GPU guidance's dismiss, now a tile, not a pill). ♪ in the song notice: `showSongNotice` puts the set's `note` where the notice's tile bullet stands. Typed → / ← in the Hub's buttons (Explore Sukha sessions, Begin …, All sessions, Continue Odyssey ×2): `chevron`, turned back for All sessions | `cosmic-icons.js`, `odyssey-charm-bag.js`, `odyssey-charm-copy.js`, `odyssey-charm-icon-stage.js`, `cosmic-select.js`, `serenity-effects-tray.js`, `desktop-gpu-remediation.js`, `serenity-notice.js`, `serenity-mode-ui.js`, the four Hub views; `keystone.css`, `cosmic-select.css`, `keystone-multiplayer.css`, `keystone-settings.css`, `keystone-overlays.css`, `odyssey-charms.css`, `main.css` |
+| I5 Replay transport in solid stock shapes (and ⏸ ⏹ in index.html's shell); "Watching replay" an emerald pulsing pill with ▶ in Space Mono | The set's line `play` and `pause`, and `stop` (a rounded square outline); index.html keeps an empty shell that `playback-controls.js` fills. `#demo-indicator` is an `.sb-chip` (tile radius, Unbounded) with the set's `play`, in Single Player's aqua on night, breathing over 5.5 s (`--sb-breath`; still under reduced motion); the emerald rules left main.css | `playback-controls.js`, `index.html`, `keystone-overlays.css`, `main.css` |
+| I6 The retired gear on Controls › Overview › General | The sliders; `gear` left the sprite and the module | `index.html`, `cosmic-icons.js` |
+| I7 25 glyphs drawn nowhere | Every dynamic lookup checked: `csIcon(tab.icon)` (the Hub's four tabs), `intent.icon` (Sukha intentions), `getThemeFallbackIconName` (theme pictograms), the versus results rows, the world bar's tiles, `chatIcon`, `mpIcon` (with the toasts' tones). Retired: globe, heart, triangle, butterfly, mist, rain, bowl, chime, bomb, back, sukha-elixir, sukha-rest, sukha-flow, the eleven breathing-world glyphs, the `audio` alias, and (I6) gear. Kept: `code` (the URL parameters tab now uses a sprite ref, as Credits & legal does with the new `document`), `ocean-tide` (Luminous Tides' pictogram), `sukha-base` (the Hub's sessions entry); `square` became `stop`. A test now fails on any glyph that nothing names, refers to or copies | `cosmic-icons.js`, `index.html`, `serenity-world-bar.js`, `keystone-glyphs.test.js` |
+| S5 Pad bindings spelled out ("A (Cross)", "D-Left", "Menu (Start)") | Each binding tile shows the hint system's pad keycap (`.sb-kbd--pad`: A, LB, View, ☰, ▲▼◀▶ …); the words stay its accessible name (`Move left: D-Left`) and its tooltip. Capture, swap and Escape work as before (the tile still says "Press a button…" while it waits) | `settings.js`, `keystone.css`, `keystone-settings.css` |
+| Serenity's world bar arrows (‹ › as type) | Tiles of the dock's family (radius md, the dock's night gradient) with the set's `chevron`, turned back for previous | `serenity-world-bar.js`, `keystone-overlays.css` |
+
+Checked with captures before and after (headless Chrome, WebGPU, 1707 x 1067): the menu (the
+Local Versus row), Settings (the tab strip, Controls' rail, Player 1's and Serenity's pad bindings,
+a Settings dropdown open, the local setup's dropdowns), the Hub (Breathing's Explore, Sessions'
+Begin and All sessions), Serenity (the world bar, the song notice, the effects tray's close),
+replay playback (playing and paused, the chip) and Odyssey (the map header and orb panel, the charm
+guide, orb 4's HUD with a star earned and a bonus done, the ceremony's stars, notes and found line;
+the navigator after only), and a glyph sheet of every new or redrawn glyph at 16 / 20 / 24 / 48 px.
+Tests: a pass 5 block in `keystone-glyphs.test.js` (no orphan glyphs, the `mode-local` clearances,
+no character marks in `src/ui`, `src/core/game-modes` or index.html, the one Odyssey star, the replay
+glyphs and chip, the chevrons) and in `keystone-ui-guards.test.js` (the pad keycaps, the world bar's
+tiles, the close glyph, the song note, the helper classes); the Odyssey star, charm copy and flow
+tests follow the words. Open: the chapter recognition line keeps its CSS ✓ and its pill shape, and
+Stillfall's Hint and the versus results' Clean lines keep the set's plain `star` (not Odyssey's).

@@ -1,7 +1,7 @@
 /**
  * The effects tray: press an effect and watch what the theme does with it.
  *
- *     ■ EFFECTS                      [ Repeat ]  [ Play all ]  [ × ]
+ *     ■ EFFECTS                      [ Repeat ]  [ Play all ]  [ close ]
  *     Firefly Night
  *     What it does when you play
  *     Pieces       [Lock] [Hard drop]
@@ -14,7 +14,7 @@
  *
  * On a wide screen it stands at the right edge, clear of the middle where the board would be
  * and where the themes play their effects; on a phone it is a short strip along the bottom. It
- * stays until you close it (E, Esc, its ×, the world bar's chip), and closing it is only getting
+ * stays until you close it (E, Esc, its close tile, the world bar's chip), and closing it is only getting
  * it out of the way: what is playing plays on. Play all folds it away by itself, so the theme
  * has the whole screen; the world bar's dock offers Stop meanwhile. It steps aside whenever
  * something else has the screen (the Hub, the breathing guide, the rest veil). While it is in
@@ -30,6 +30,7 @@
  * The effects themselves are serenity-effects.js. Styles: public/styles/keystone-overlays.css
  * (`#serenity-effects`). `.serenity-hub` keeps a press on it from also touching the world.
  */
+import { csIcon } from '../components/cosmic-icons.js';
 import { EFFECTS, EFFECT_GROUPS, effectById } from './serenity-effects.js';
 
 export const TRAY_ID = 'serenity-effects';
@@ -101,7 +102,8 @@ export class SerenityEffectsTray {
         this.playAll = el('button', 'serenity-effects__all', 'Play all');
         this.playAll.type = 'button';
         this.playAll.dataset.action = 'all';
-        const close = el('button', 'serenity-effects__close', '×');
+        const close = el('button', 'serenity-effects__close');
+        close.innerHTML = csIcon('close', 18);
         close.type = 'button';
         close.dataset.action = 'close';
         close.setAttribute('aria-label', 'Close effects');

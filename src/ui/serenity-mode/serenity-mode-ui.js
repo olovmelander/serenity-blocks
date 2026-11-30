@@ -28,7 +28,7 @@ import { SerenityTouch } from './serenity-touch.js';
 import { SerenityEffects } from './serenity-effects.js';
 import { SerenityEffectsTray } from './serenity-effects-tray.js';
 import {
-    hideSerenityNotice, showFirstHints, showSerenityNotice, takeHintVisit,
+    hideSerenityNotice, showFirstHints, showSerenityNotice, showSongNotice, takeHintVisit,
 } from './serenity-notice.js';
 import { ScreenWakeLock } from './serenity-wake-lock.js';
 import { SerenityMediaSession } from './serenity-media-session.js';
@@ -249,7 +249,7 @@ export class SerenityModeUi {
             this.refresh({ announce: true });
             this.describeSong();
             const song = songOf(trackKey);
-            if (song && !this.worldVisible && !this.hubOpen && !this.resting) showSerenityNotice(`♪ ${song.title}`);
+            if (song && !this.worldVisible && !this.hubOpen && !this.resting) showSongNotice(song.title);
         });
         on(window, 'serenityHubVisibilityChange', () => this.syncCover());
         on(window, 'breathingGuideChange', () => this.syncCover());

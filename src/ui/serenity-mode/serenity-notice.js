@@ -6,6 +6,8 @@
  * Styles: public/styles/keystone-overlays.css (`#serenity-notification`, `#serenity-first-hints`).
  */
 
+import { csIcon } from '../components/cosmic-icons.js';
+
 const NOTICE_MS = 2200;
 /** How many visits to Serenity Mode show the key hints, and for how long. */
 export const HINT_VISITS = 3;
@@ -18,8 +20,10 @@ let noticeTimer = null;
  * Show a short notice; a newer one replaces it (and gets its own full time).
  * @param {string} message
  * @param {number} [ms]
+ * @param {{ icon?: string }} [options] a glyph from the set ahead of the words, in place of
+ *   the notice's tile bullet (the song's note)
  */
-export function showSerenityNotice(message, ms = NOTICE_MS) {
+export function showSerenityNotice(message, ms = NOTICE_MS, { icon = null } = {}) {
     if (!message || typeof document === 'undefined') return;
     let notice = document.getElementById('serenity-notification');
     if (!notice) {
@@ -31,12 +35,25 @@ export function showSerenityNotice(message, ms = NOTICE_MS) {
         document.body.appendChild(notice);
     }
     notice.textContent = message;
+    if (icon) {
+        const glyph = document.createElement('span');
+        glyph.className = 'serenity-notification__icon';
+        glyph.setAttribute('aria-hidden', 'true');
+        glyph.innerHTML = csIcon(icon, 18);
+        notice.prepend(glyph);
+    }
+    notice.classList.toggle('has-icon', Boolean(icon));
     notice.classList.add('visible');
     if (noticeTimer !== null) clearTimeout(noticeTimer);
     noticeTimer = setTimeout(() => {
         noticeTimer = null;
         notice.classList.remove('visible');
     }, ms);
+}
+
+/** The song that just began, by name, after the set's note glyph (no music sign in the words). */
+export function showSongNotice(title) {
+    showSerenityNotice(title, NOTICE_MS, { icon: 'note' });
 }
 
 export function hideSerenityNotice() {

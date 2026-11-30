@@ -390,3 +390,50 @@ describe('keystone UI guards: tokens that hold (2026-11-30, pass 4)', () => {
         expect(own).toHaveLength(16);
     });
 });
+
+describe('keystone UI guards: every mark in the set (2026-11-30, pass 5)', () => {
+    it('S5: shows a pad binding as the hints\' pad keycap, the words kept as its name', () => {
+        const settings = source('src/ui/settings.js');
+        expect(settings).toMatch(/cap\.className = 'sb-kbd sb-kbd--pad';/);
+        expect(settings).toMatch(/element\.title = name;/);
+        expect(settings).toContain("'A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', '☰', 'L3', 'R3', '▲', '▼', '◀', '▶'");
+        // The pad cap's look is the hint system's, shown always (data-pad caps hide without a pad).
+        const keystone = css('keystone.css');
+        expect(keystone).toMatch(/\.sb-kbd\[data-pad\],\n\.sb-kbd--pad \{[^}]*border-radius: 11px;/);
+        expect(block(keystone, '\n.sb-kbd[data-pad] {')).toContain('display: none;');
+        expect(block(css('keystone-settings.css'), '#settings-modal .gamepad-input .sb-kbd--pad {')).toContain('height: 26px;');
+    });
+
+    it('Serenity\'s world arrows are tiles of the dock\'s family, not circles', () => {
+        const arrow = block(css('keystone-overlays.css'), '#serenity-world-bar .serenity-world__arrow {');
+        expect(arrow).toContain('border-radius: var(--sb-r-md);');
+        expect(arrow).not.toMatch(/font: /);
+        expect(css('keystone-overlays.css')).toMatch(/\.serenity-world__arrow--prev \.serenity-world__chevron \{ transform: scaleX\(-1\); \}/);
+    });
+
+    it('closes with the set\'s close glyph, not a typed ×, and on tiles, not pills', () => {
+        expect(source('src/ui/serenity-mode/serenity-effects-tray.js')).toContain("close.innerHTML = csIcon('close', 18);");
+        expect(source('src/ui/desktop-gpu-remediation.js')).toContain("{csIcon('close', 16)}</button>");
+        expect(block(css('main.css'), '\n.desktop-gpu-remediation__dismiss {')).toContain('border-radius: var(--sb-r-xs);');
+        expect(block(css('keystone-overlays.css'), '#serenity-effects .serenity-effects__close {')).not.toMatch(/font: /);
+    });
+
+    it('says a new song with the set\'s note, and lists Odyssey\'s first-arrival notes on tiles, not ✦', () => {
+        expect(source('src/ui/serenity-mode/serenity-mode-ui.js')).toContain('showSongNotice(song.title);');
+        expect(source('src/ui/serenity-mode/serenity-notice.js')).toMatch(/showSerenityNotice\(title, NOTICE_MS, \{ icon: 'note' \}\)/);
+        expect(css('keystone-overlays.css')).toContain('#serenity-notification.has-icon::before { display: none; }');
+        const bullet = block(css('odyssey-flow.css'), '.ody-flow__orientation li::before {');
+        expect(bullet).toContain("content: '';");
+        expect(bullet).toContain('border-radius: 2px;');
+    });
+
+    it('turns one glyph with helper classes: down for dropdowns, back for ways back, solid for a held charm', () => {
+        const keystone = css('keystone.css');
+        expect(keystone).toContain('.cs-icon--down { transform: rotate(90deg); }');
+        expect(keystone).toContain('.cs-icon--back { transform: scaleX(-1); }');
+        expect(keystone).toContain('.cs-icon--solid { fill: currentColor; }');
+        // The multiplayer sheets no longer draw their own border chevron.
+        expect(css('keystone-multiplayer.css')).not.toMatch(/cosmic-select__chevron \{[^}]*border-right/);
+        expect(css('main.css')).not.toMatch(/\.setting-select \{[^}]*background-image/);
+    });
+});

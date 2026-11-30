@@ -603,21 +603,7 @@
 }
 
 .sb-mp-screen .cosmic-select__chevron {
-    flex: none;
-    width: 7px;
-    height: 7px;
-    margin: -3px 2px 0 0;
-    border-right: 1.6px solid currentColor;
-    border-bottom: 1.6px solid currentColor;
     color: var(--sb-text-faint);
-    font-size: 0;
-    transform: rotate(45deg);
-    transition: transform var(--sb-dur-2) var(--sb-ease-lock);
-}
-
-.sb-mp-screen .cosmic-select.is-open .cosmic-select__chevron {
-    margin-top: 4px;
-    transform: rotate(-135deg);
 }
 
 .sb-mp-screen .cosmic-select.is-disabled {

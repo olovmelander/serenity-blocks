@@ -4426,14 +4426,17 @@ body.electron-app #settings-modal.is-scrolling .settings-scroll-container {
     margin-bottom: 8px;
 }
 
+/* Dismiss: the set's close glyph on a small tile (rounded square, not a pill). */
 .desktop-gpu-remediation__dismiss {
+    display: inline-grid;
+    place-items: center;
     width: 28px;
     height: 28px;
+    padding: 0;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--sb-r-xs);
     background: rgba(255, 255, 255, 0.08);
     color: #f8fafc;
-    font-size: 18px;
     cursor: pointer;
 }
 
@@ -5081,9 +5084,6 @@ body.electron-app #settings-modal.is-scrolling .settings-scroll-container {
     -moz-appearance: none;
     appearance: none;
     padding-right: 40px;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23c4b5fd' d='M6 9L1 4h10z'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 12px center;
 }
 
 .key-input.listening {
@@ -10038,51 +10038,7 @@ body.cursor-hidden * {
     gap: 12px;
 }
 
-/* Demo Indicator - Watching Replay badge */
-.demo-indicator {
-    position: fixed;
-    top: 20px;
-    left: 50%;
-    transform: translateX(-50%);
-    display: none;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 16px;
-    background: rgba(16, 185, 129, 0.2);
-    border: 1px solid rgba(16, 185, 129, 0.4);
-    border-radius: 20px;
-    z-index: 1000;
-    animation: demo-indicator-pulse 2s ease-in-out infinite;
-}
-
-.demo-indicator.visible {
-    display: flex;
-}
-
-.demo-indicator .demo-icon {
-    color: #10b981;
-    font-size: 0.9rem;
-}
-
-.demo-indicator .demo-text {
-    color: #10b981;
-    font-size: 0.75rem;
-    font-weight: 600;
-    letter-spacing: 1px;
-    text-transform: uppercase;
-}
-
-@keyframes demo-indicator-pulse {
-
-    0%,
-    100% {
-        opacity: 0.8;
-    }
-
-    50% {
-        opacity: 1;
-    }
-}
+/* The replay chip (#demo-indicator) is Keystone's: keystone-overlays.css. */
 
 /* Game Over Modal Buttons */
 .game-over-buttons {

@@ -545,10 +545,11 @@
     border: 1px solid var(--sb-line-strong);
     border-radius: var(--sb-r-sm);
     background-color: rgba(var(--sb-cream-rgb), 0.04);
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23fff6e9' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
-    background-position: right 14px center;
+    /* The set's chevron (cosmic-icons.js `chevron`) turned down, as the combobox draws it. */
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff6e9' stroke-opacity='.7' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.5 6l6 6-6 6' transform='rotate(90 12 12)'/%3E%3C/svg%3E");
+    background-position: right 12px center;
     background-repeat: no-repeat;
-    background-size: 12px 12px;
+    background-size: 16px 16px;
     box-shadow: none;
     color: var(--sb-text);
     font: 600 0.875rem / 1 var(--sb-font-text);
@@ -815,8 +816,17 @@
         transform var(--sb-dur-1) var(--sb-ease-lock);
 }
 
+/* A pad binding is the pad's keycap on the tile (settings.js renderPadBinding), as the hints
+   draw it; its words ("A (Cross)") are the tile's name and tooltip. */
 #settings-modal .gamepad-input {
-    min-width: 132px;
+    font-size: var(--sb-fs-label);
+}
+
+#settings-modal .gamepad-input .sb-kbd--pad {
+    min-width: 26px;
+    height: 26px;
+    border-radius: 13px;
+    color: var(--sb-text);
     font-size: var(--sb-fs-label);
 }
 

@@ -243,7 +243,7 @@ describe('Odyssey map orb panel: the navigator’s card, docked', () => {
         expect(byClass(art, 'sb-orb-art__number')[0].textContent).toBe('8');
         const [row] = doc.map.get('level-panel-stars').children;
         expect(row.className).toBe('sb-star-row level-panel__star-row');
-        expect(row.children.map((star) => star.className)).toEqual(['is-earned', 'is-earned', '']);
+        expect(row.children.map((star) => star.className)).toEqual(['sb-ody-star is-earned', 'sb-ody-star is-earned', 'sb-ody-star']);
         expect(doc.map.get('level-panel-stars').attributes['aria-label']).toBe('2 of 3 stars earned');
         const goals = doc.map.get('level-panel-star-goals').children;
         expect(goals.map((goal) => goal.className)).toEqual(['is-earned', 'is-earned', '']);

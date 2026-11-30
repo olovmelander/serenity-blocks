@@ -93,7 +93,7 @@ function createStarTally(stars, maxStars) {
     tally.ariaHidden = 'true';
     tally.appendChild(el('b', '', String(stars)));
     tally.appendChild(el('small', '', `/${maxStars}`));
-    const star = el('i');
+    const star = el('i', 'sb-ody-star is-earned');
     star.innerHTML = ODYSSEY_STAR_SVG;
     tally.appendChild(star);
     return tally;

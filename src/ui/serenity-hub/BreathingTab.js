@@ -162,7 +162,7 @@ export class BreathingTab {
                         <p>Journeys with a voice through these worlds. Begin with Sukha First Breath: four minutes in three of the worlds above.</p>
                     </div>
                     <button type="button" class="sb-btn breath-open-sessions breath-lib__sukha-button">
-                        Explore Sukha sessions <span aria-hidden="true">→</span></button>
+                        Explore Sukha sessions ${csIcon('chevron', 16)}</button>
                 </section>
                 <section class="breath-lib__settings">
                     <label class="breath-lib__switch">

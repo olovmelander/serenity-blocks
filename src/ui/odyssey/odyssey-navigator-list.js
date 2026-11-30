@@ -19,7 +19,9 @@ import { formatOdysseyMapObjective, formatOdysseyStarCondition } from './objecti
 import { getThemeMusic } from '../../core/progression/theme-music-catalog.js';
 import { getThemeMeta } from '../../themes/theme-registry.js';
 import { resolveHubThemeThumbnailUrl } from '../serenity-hub/theme-thumbnail-manifest.js';
-import { ODYSSEY_CROWN_SVG, ODYSSEY_LOCK_SVG, ODYSSEY_STAR_SVG } from './odyssey-orb-art.js';
+import {
+    ODYSSEY_CROWN_SVG, ODYSSEY_LOCK_SVG, ODYSSEY_STAR_SVG, odysseyStarHtml,
+} from './odyssey-orb-art.js';
 import {
     buildOdysseyNavigatorModel,
     preferredOdysseyChapterOrb,
@@ -61,7 +63,7 @@ function iconUrl(themeId) {
 function starRow(earned, className = '') {
     const row = el('span', className);
     for (let index = 0; index < 3; index += 1) {
-        const star = el('i', index < earned ? 'is-earned' : '');
+        const star = el('i', index < earned ? 'sb-ody-star is-earned' : 'sb-ody-star');
         star.innerHTML = STAR_SVG;
         row.appendChild(star);
     }
@@ -141,7 +143,7 @@ function renderRail(view) {
         title.appendChild(el('span', 'odyssey-chapter-name', chapter.shortName));
         if (chapter.state === 'current') title.appendChild(el('span', 'odyssey-chapter__here', 'You are here'));
         const stars = el('span', 'odyssey-chapter-stars');
-        stars.innerHTML = `${chapter.stars}<small>/${chapter.maxStars}</small>${STAR_SVG}`;
+        stars.innerHTML = `${chapter.stars}<small>/${chapter.maxStars}</small>${odysseyStarHtml(chapter.state !== 'locked')}`;
         const tally = el('span', 'odyssey-chapter__line');
         tally.append(cellMeter(chapter.orbs, 'odyssey-chapter__meter'), stars);
         const body = el('span', 'odyssey-chapter__body');
@@ -179,7 +181,7 @@ function renderStageChapter(view, chapter) {
     if (tally) {
         tally.innerHTML = '';
         const stars = el('span', 'odyssey-stage__tally-stars');
-        stars.innerHTML = `<b>${chapter.stars}</b>/${chapter.maxStars}${STAR_SVG}`;
+        stars.innerHTML = `<b>${chapter.stars}</b>/${chapter.maxStars}${odysseyStarHtml(true)}`;
         const orbs = el('span', 'odyssey-stage__tally-orbs');
         orbs.innerHTML = `<b>${chapter.cleared}</b>/${chapter.orbs.length} orbs`;
         tally.append(stars, orbs);
@@ -356,7 +358,7 @@ function renderPostcard(view, orb) {
             .filter(Boolean);
         goals.replaceChildren(...tiers.map(({ index, text }) => {
             const item = el('li', index < orb.stars ? 'is-earned' : '');
-            item.innerHTML = STAR_SVG;
+            item.innerHTML = odysseyStarHtml(index < orb.stars);
             item.appendChild(el('span', '', text));
             return item;
         }));

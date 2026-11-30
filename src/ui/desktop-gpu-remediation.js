@@ -3,6 +3,7 @@
  * formatting — extracted from main.js (plan §3d god-file ceiling); styles live in
  * public/styles/main.css under `.desktop-gpu-remediation*`.
  */
+import { csIcon } from './components/cosmic-icons.js';
 
 /**
  * @param {object|null} [gpuHealth] desktop runtime GPU health report
@@ -25,7 +26,7 @@ export function formatGpuRemediationHtml(gpuHealth = null) {
     return `
         <div class="desktop-gpu-remediation__header">
             <strong>Desktop GPU Fallback Active</strong>
-            <button type="button" class="desktop-gpu-remediation__dismiss" aria-label="Dismiss GPU guidance">×</button>
+            <button type="button" class="desktop-gpu-remediation__dismiss" aria-label="Dismiss GPU guidance">${csIcon('close', 16)}</button>
         </div>
         <div class="desktop-gpu-remediation__body">
             <div class="desktop-gpu-remediation__status">

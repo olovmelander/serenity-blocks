@@ -20,6 +20,8 @@ import { ODYSSEY_CHARM_REFUSALS } from '../../core/odyssey/odyssey-charm-use.js'
 import { OdysseyCharmIconTray } from './odyssey-charm-icon-stage.js';
 import { OdysseyHudFit } from './odyssey-hud-fit.js';
 import { getInputMode } from '../keystone/input-mode.js';
+import { csIcon } from '../components/cosmic-icons.js';
+import { ODYSSEY_STAR_SVG } from './odyssey-orb-art.js';
 
 /** How long a refused press shows its reason under the tray, and the clock its bought seconds. */
 const CHARM_FLASH_MS = 1400;
@@ -285,13 +287,10 @@ export class OdysseyHUD {
             starRow.className = 'star-row';
             starRow.dataset.star = i + 1;
 
+            // Odyssey's one star (odyssey-orb-art.js), lit in gold as its goal is met.
             const starIcon = document.createElement('div');
-            starIcon.className = 'star-icon';
-            starIcon.innerHTML = `
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z" stroke-width="2"/>
-                </svg>
-            `;
+            starIcon.className = 'star-icon sb-ody-star';
+            starIcon.innerHTML = ODYSSEY_STAR_SVG;
 
             const reqText = document.createElement('div');
             reqText.className = 'star-requirement';
@@ -352,7 +351,7 @@ export class OdysseyHUD {
             if (chip.dataset) chip.dataset.charm = charm.id;
             // The icon slot is drawn into by the icon stage; its glyph shows until then.
             chip.innerHTML = `<span class="charm-chip__icon" data-charm="${charm.id}">`
-                + '<span class="charm-chip__glyph" aria-hidden="true">◆</span>'
+                + `<span class="charm-chip__glyph" aria-hidden="true">${csIcon('charm', 18, 'cs-icon--solid')}</span>`
                 + `<kbd class="charm-chip__key" data-key>${charm.key}</kbd>`
                 + '<kbd class="charm-chip__pad" data-pad hidden></kbd>'
                 + '<span class="charm-chip__count"></span></span>'
@@ -1032,7 +1031,9 @@ export class OdysseyHUD {
     _updateStars(earnedStars) {
         const starRows = this.starsDisplay.querySelectorAll('.star-row');
         starRows.forEach((row, index) => {
-            row.classList.toggle('earned', index + 1 <= earnedStars);
+            const earned = index + 1 <= earnedStars;
+            row.classList.toggle('earned', earned);
+            row.querySelector?.('.sb-ody-star')?.classList.toggle('is-earned', earned);
         });
     }
 
@@ -1076,14 +1077,9 @@ export class OdysseyHUD {
         const bonusItem = this.bonusesDisplay.querySelector(`[data-index="${index}"]`);
         if (!bonusItem) return;
 
+        // The set's check (cosmic-icons.js), at the set's stroke.
         const checkbox = bonusItem.querySelector('.bonus-checkbox');
-        if (checkbox) {
-            checkbox.innerHTML = `
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
-                    <path d="M20 6L9 17L4 12" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
-                </svg>
-            `;
-        }
+        if (checkbox) checkbox.innerHTML = csIcon('check', 12);
         bonusItem.classList.add('is-complete');
         this.completedBonuses.add(index);
         this.metrics.bonuses = this.completedBonuses.size;

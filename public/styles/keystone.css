@@ -270,14 +270,20 @@
     color: var(--sb-keystone-ink);
 }
 
-/* Gamepad glyph keycaps: round face buttons drawn in the brand hues. */
-.sb-kbd[data-pad] {
-    display: none;
+/* Gamepad glyph keycaps: round face buttons drawn in the brand hues. `data-pad` caps show only
+   while a controller is the input; `.sb-kbd--pad` is the same cap shown always (a pad binding
+   in Settings › Controls), its words kept as the tile's accessible name. */
+.sb-kbd[data-pad],
+.sb-kbd--pad {
     min-width: 22px;
     padding: 0 var(--sb-space-1);
     border-radius: 11px;
     font-family: var(--sb-font-display);
     font-size: var(--sb-fs-micro);
+}
+
+.sb-kbd[data-pad] {
+    display: none;
 }
 
 body.sb-input-gamepad .sb-kbd[data-key] {
@@ -440,6 +446,13 @@ input[type='checkbox'].sb-toggle:focus-visible {
     outline: 2px solid rgba(var(--sb-cream-rgb), 0.85);
     outline-offset: 3px;
 }
+
+/* ---- Glyphs (src/ui/components/cosmic-icons.js) ---------------------------------- */
+/* One drawing, turned or filled where a surface needs it: the chevron points down on a
+   dropdown and back on a way back; the charm is filled while it is in the bag. */
+.cs-icon--down { transform: rotate(90deg); }
+.cs-icon--back { transform: scaleX(-1); }
+.cs-icon--solid { fill: currentColor; }
 
 /* ---- Screen-reader text: read out, never drawn ------------------------------------ */
 .sb-sr-only {

@@ -538,19 +538,15 @@
     font-size: 0.8em;
 }
 
-#odyssey-level-select .odyssey-chapter-stars svg {
+/* Odyssey's one star (odyssey-shared.css .sb-ody-star); a shut chapter's is the line alone. */
+#odyssey-level-select .odyssey-chapter-stars .sb-ody-star {
     width: 12px;
     height: 12px;
     margin-left: 2px;
-    fill: var(--sb-gold);
 }
 
 #odyssey-level-select .odyssey-chapter[data-state='locked'] .odyssey-chapter-stars {
     color: var(--sb-text-faint);
-}
-
-#odyssey-level-select .odyssey-chapter[data-state='locked'] .odyssey-chapter-stars svg {
-    fill: rgba(var(--sb-cream-rgb), 0.2);
 }
 
 /* ---- The stage ---------------------------------------------------------------------- */
@@ -630,11 +626,10 @@
     font-size: 1.125rem;
 }
 
-#odyssey-level-select .odyssey-stage__tally svg {
+#odyssey-level-select .odyssey-stage__tally .sb-ody-star {
     width: 13px;
     height: 13px;
     margin-left: 3px;
-    fill: var(--sb-gold);
 }
 
 #odyssey-level-select .odyssey-stage__steps {
@@ -847,26 +842,9 @@
     gap: 6px;
 }
 
-#odyssey-level-select .odyssey-postcard__star-row svg,
-#odyssey-level-select .odyssey-level-stars svg {
-    display: block;
-    width: 100%;
-    height: 100%;
-    fill: rgba(var(--sb-cream-rgb), 0.06);
-    stroke: rgba(var(--sb-cream-rgb), 0.26);
-    stroke-width: 1.4;
-    stroke-linejoin: round;
-}
-
 #odyssey-level-select .odyssey-postcard__star-row i {
     width: 22px;
     height: 22px;
-}
-
-#odyssey-level-select :is(.odyssey-postcard__star-row, .odyssey-level-stars) i.is-earned svg {
-    fill: var(--sb-gold);
-    stroke: #ffe9b8;
-    filter: drop-shadow(0 0 6px rgba(var(--sb-gold-rgb), 0.45));
 }
 
 #odyssey-level-select .odyssey-postcard__description {
@@ -962,23 +940,14 @@
     font: 500 0.8125rem / 1.4 var(--sb-font-text);
 }
 
-#odyssey-level-select .odyssey-postcard__star-goals svg {
-    flex: none;
+#odyssey-level-select .odyssey-postcard__star-goals .sb-ody-star {
     width: 11px;
     height: 11px;
     transform: translateY(1px);
-    fill: rgba(var(--sb-cream-rgb), 0.12);
-    stroke: rgba(var(--sb-cream-rgb), 0.34);
-    stroke-width: 1.6;
 }
 
 #odyssey-level-select .odyssey-postcard__star-goals li.is-earned {
     color: var(--sb-text);
-}
-
-#odyssey-level-select .odyssey-postcard__star-goals li.is-earned svg {
-    fill: var(--sb-gold);
-    stroke: #ffe9b8;
 }
 
 /* ---- The route: the chapter's orbs on its path -------------------------------------- */

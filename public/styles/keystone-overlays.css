@@ -129,15 +129,16 @@
     pointer-events: none;
 }
 
-/* The glyph is drawn by CSS, so a charm's name reads clean in the text around it. */
+/* The set's charm, filled (odyssey-charm-icon-stage.js), until the icon stage draws. */
 .charm-sprite__glyph {
+    display: inline-flex;
     color: var(--sb-lavender);
     font-size: 14px;
-    line-height: 1;
 }
 
-.charm-sprite__glyph::before {
-    content: '◆';
+.charm-sprite__glyph .cs-icon {
+    width: 1em;
+    height: 1em;
 }
 
 .charm-sprite[data-charm-icon='live'] .charm-sprite__glyph {
@@ -574,6 +575,8 @@
 
 #odyssey-hud .star-icon {
     flex: none;
+    width: 14px;
+    height: 14px;
     margin-top: 1px;
 }
 
@@ -714,10 +717,10 @@
     box-shadow: 0 0 0 1px rgba(var(--charm-rgb), 0.14), 0 8px 20px -10px rgba(var(--charm-rgb), 0.7);
 }
 
+/* Until the icon stage draws: the set's charm, filled (in the bag), in the charm's tone. */
 #odyssey-hud .charm-chip__glyph {
+    display: inline-flex;
     color: rgb(var(--charm-rgb));
-    font-size: 18px;
-    line-height: 1;
 }
 
 #odyssey-hud .charm-chip__icon[data-charm-icon='live'] .charm-chip__glyph {
@@ -1654,6 +1657,43 @@ body:not(.serenity-mode) #serenity-notification {
     backdrop-filter: none;
 }
 
+/* Watching replay (#demo-indicator, shown by SinglePlayerMode while a replay plays): a Keystone
+   chip at the top centre, the set's play glyph and the words in Unbounded, in Single Player's
+   aqua. It breathes slowly (rule 4); reduced motion holds it still. */
+#demo-indicator.demo-indicator {
+    position: fixed;
+    top: max(20px, env(safe-area-inset-top));
+    left: 50%;
+    z-index: var(--sb-z-rail);
+    display: none;
+    gap: var(--sb-space-2);
+    padding: 7px 12px 7px 9px;
+    border-color: rgba(var(--sb-aqua-rgb), 0.42);
+    background: rgba(var(--sb-night-rgb), 0.78);
+    color: var(--sb-aqua);
+    font-size: var(--sb-fs-label);
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+
+#demo-indicator.demo-indicator.visible {
+    display: inline-flex;
+    animation: sb-demo-breathe var(--sb-breath) var(--sb-ease-breathe) infinite;
+}
+
+#demo-indicator .cs-icon {
+    flex: none;
+}
+
+@keyframes sb-demo-breathe {
+    0%, 100% { opacity: 0.78; }
+    50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #demo-indicator.demo-indicator.visible { animation: none; }
+}
+
 /* ==================================================================================
  * Replay playback bar (#playback-controls, src/ui/playback-controls.js): a two-row
  * night card in the bottom-left corner, beside the board — the board fills the height,
@@ -2464,19 +2504,19 @@ body:not(.serenity-mode) #serenity-world-bar {
     to { transform: scaleX(1); }
 }
 
-/* The arrows: the guide's tiles, lighter, beside the name they change. */
+/* The arrows: tiles of the dock's family (rounded squares, rule 2) with the set's chevron,
+   beside the name they change; previous turns it back. */
 #serenity-world-bar .serenity-world__arrow {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     width: 52px;
     height: 52px;
-    border-radius: 16px;
-    border: 1px solid rgba(var(--world-ink), 0.2);
-    background: rgba(7, 6, 22, 0.3);
+    padding: 0;
+    border-radius: var(--sb-r-md);
+    border: 1px solid rgba(var(--world-ink), 0.22);
+    background: linear-gradient(180deg, rgba(27, 23, 60, 0.5), rgba(12, 10, 30, 0.6));
     color: rgba(var(--world-ink), 0.88);
-    font: 400 1.6rem / 1 var(--sb-font-display);
-    text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7);
     cursor: pointer;
     transition:
         background var(--sb-dur-2) var(--sb-ease-lock),
@@ -2490,6 +2530,8 @@ body:not(.serenity-mode) #serenity-world-bar {
     color: rgb(var(--world-accent));
 }
 
+#serenity-world-bar .serenity-world__chevron { flex: none; }
+#serenity-world-bar .serenity-world__arrow--prev .serenity-world__chevron { transform: scaleX(-1); }
 #serenity-world-bar .serenity-world__arrow:active:not(:disabled) { transform: translateY(1px); }
 #serenity-world-bar .serenity-world__arrow:disabled { opacity: 0.3; cursor: default; }
 
@@ -2606,8 +2648,7 @@ body:not(.serenity-mode) #serenity-world-bar {
     #serenity-world-bar .serenity-world__arrow {
         width: 44px;
         height: 44px;
-        border-radius: 13px;
-        font-size: 1.35rem;
+        border-radius: 12px;
     }
 
     #serenity-world-bar .serenity-world__eyebrow { margin-bottom: 8px; letter-spacing: 0.16em; }
@@ -2784,11 +2825,13 @@ body:not(.serenity-mode) #serenity-effects {
     color: rgb(var(--fx-accent));
 }
 
+/* Close: the set's close glyph on the tray's tile (its name is the button's aria-label). */
 #serenity-effects .serenity-effects__close {
+    display: inline-grid;
+    place-items: center;
     width: 40px;
     min-height: 40px;
     padding: 0;
-    font: 400 1.25rem / 1 var(--sb-font-display);
     letter-spacing: 0;
 }
 
@@ -3027,6 +3070,15 @@ body.serenity-mode #serenity-notification::before {
 
 body.serenity-mode #serenity-notification.visible {
     transform: translateX(-50%) translateY(0);
+}
+
+/* A notice with a glyph (the song's note) wears it in the bullet's place and hue. */
+#serenity-notification.has-icon::before { display: none; }
+
+#serenity-notification .serenity-notification__icon {
+    display: inline-flex;
+    flex: none;
+    color: rgb(var(--serenity-accent, var(--sb-mint-rgb)));
 }
 
 /* ---- The first visits' keys: a line of keycaps over the world, just above the dock ------ */

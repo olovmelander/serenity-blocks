@@ -93,7 +93,7 @@ function fillList(doc, id, items) {
 
 /**
  * The star goals, each led by its tier's stars (one, two, three), lit in gold once earned. Where
- * no star row can be drawn (no document), the tier reads "2 ★".
+ * no star row can be drawn (no document), the tier says it in words ("2 stars"), never a ★.
  */
 function fillStarGoals(doc, goals) {
     const list = doc.getElementById('level-panel-star-goals');
@@ -112,7 +112,7 @@ function fillStarGoals(doc, goals) {
         } else {
             const fallback = doc.createElement('span');
             fallback.className = 'level-star-goal__tier';
-            fallback.textContent = `${tier} ★`;
+            fallback.textContent = label;
             item.appendChild(fallback);
         }
         const words = doc.createElement('span');
@@ -274,7 +274,7 @@ export function renderOdysseyLevelPanel({
     if (starsNode) {
         const row = createOdysseyStarRow(stars, { className: 'level-panel__star-row' });
         if (row && typeof starsNode.replaceChildren === 'function') starsNode.replaceChildren(row);
-        else starsNode.textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+        else starsNode.textContent = `${stars} of 3 stars`;
         setData(starsNode, 'earned', stars > 0 ? 'true' : 'false');
         starsNode.ariaLabel = `${stars} of 3 stars earned`;
         starsNode.setAttribute?.('aria-label', `${stars} of 3 stars earned`);

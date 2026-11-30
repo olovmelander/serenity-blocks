@@ -14,9 +14,40 @@ import { csIconInner } from '../components/cosmic-icons.js';
 
 // The game's own star, crown and lock (cosmic-icons.js), bare: the orb art's CSS fills or strokes them.
 const bare = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${csIconInner(name)}</svg>`;
-export const ODYSSEY_STAR_SVG = bare('star');
+/**
+ * Odyssey's star: the one glyph every Odyssey surface counts stars with (the map, the orb panel,
+ * the HUD, the ceremony and its notes, the results sheet, the navigator, the finale). Another
+ * star look (the 2026-11-30 audit's idea D) is this one line; odyssey-shared.css .sb-ody-star
+ * strokes it at 1.8 and fills it in gold once earned.
+ */
+export const ODYSSEY_STAR_GLYPH = 'star';
+export const ODYSSEY_STAR_SVG = bare(ODYSSEY_STAR_GLYPH);
 export const ODYSSEY_CROWN_SVG = bare('crown-solid');
 export const ODYSSEY_LOCK_SVG = bare('lock');
+
+/**
+ * One star as markup: filled in gold when earned, the line alone when not.
+ * @param {boolean} [earned]
+ * @param {string} [className] extra classes (a surface's size)
+ */
+export function odysseyStarHtml(earned = true, className = '') {
+    return `<i class="sb-ody-star${earned ? ' is-earned' : ''}${className ? ` ${className}` : ''}" aria-hidden="true">`
+        + `${ODYSSEY_STAR_SVG}</i>`;
+}
+
+/**
+ * One star as a node (see {@link odysseyStarHtml}); null without a document.
+ * @param {boolean} [earned]
+ * @param {string} [className]
+ * @returns {HTMLElement|null}
+ */
+export function createOdysseyStar(earned = true, className = '') {
+    if (!globalThis.document?.createElement) return null;
+    const star = node('i', `sb-ody-star${earned ? ' is-earned' : ''}${className ? ` ${className}` : ''}`);
+    star.setAttribute?.('aria-hidden', 'true');
+    star.innerHTML = ODYSSEY_STAR_SVG;
+    return star;
+}
 
 /**
  * The theme whose artwork shows an orb, from its authored or presented level (the navigator's
@@ -119,7 +150,7 @@ export function createOdysseyStarRow(earned, { className = '', total = 3, label 
         row.setAttribute?.('aria-hidden', 'true');
     }
     for (let index = 0; index < total; index += 1) {
-        const star = node('i', index < count ? 'is-earned' : '');
+        const star = node('i', index < count ? 'sb-ody-star is-earned' : 'sb-ody-star');
         star.innerHTML = ODYSSEY_STAR_SVG;
         row.appendChild(star);
     }

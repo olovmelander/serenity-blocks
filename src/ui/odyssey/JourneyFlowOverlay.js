@@ -24,7 +24,10 @@ import {
 import { describeOdysseyCharmsFound } from './odyssey-charm-copy.js';
 import { createOdysseyCharmIconNode } from './odyssey-charm-icon-stage.js';
 import { getOdysseyLevelBriefing } from './odyssey-level-briefing.js';
-import { createOdysseyOrbArt, odysseyLevelThemeId } from './odyssey-orb-art.js';
+import {
+    ODYSSEY_STAR_SVG, createOdysseyOrbArt, createOdysseyStar, odysseyLevelThemeId,
+} from './odyssey-orb-art.js';
+import { csIcon } from '../components/cosmic-icons.js';
 import { createOdysseyStarNotes } from './odyssey-star-notes.js';
 import { createThemeUnlockReward } from './ThemeUnlockReward.js';
 import { describeOpenings } from '../effects/breathing/breath-openings.js';
@@ -55,6 +58,7 @@ function formatTally(results) {
     return tally.join(' · ');
 }
 
+/** The orb's stars: Odyssey's one star (odyssey-orb-art.js), earned ones filled in gold. */
 function createStarRow(results) {
     if (!Number.isFinite(results?.stars)) return null;
     const stars = Math.max(0, Math.min(3, Math.floor(results.stars)));
@@ -62,7 +66,8 @@ function createStarRow(results) {
     starRow.role = 'img';
     starRow.ariaLabel = `${stars} of 3 stars earned`;
     for (let index = 0; index < 3; index += 1) {
-        const star = el('span', index < stars ? 'is-earned' : '', '✦');
+        const star = el('span', index < stars ? 'sb-ody-star is-earned' : 'sb-ody-star');
+        star.innerHTML = ODYSSEY_STAR_SVG;
         star.ariaHidden = 'true';
         star.style.setProperty('--i', String(index));
         starRow.appendChild(star);
@@ -216,11 +221,18 @@ export function createJourneyFlowOverlay({
     const found = variant === 'completion' ? describeOdysseyCharmsFound(results) : null;
     const foundNode = found ? el('p', 'ody-flow__found') : null;
     if (foundNode) {
-        // Each charm found as its own icon, then the words; the glyph only when there is no icon.
+        // Each charm found as its own icon, then the words; the set's charm (filled: in the bag)
+        // only when there is no icon.
         const icons = found.ids.map((id) => createOdysseyCharmIconNode(id)).filter(Boolean);
         const line = el('span', 'ody-flow__found-line');
         icons.forEach((icon) => line.appendChild(icon));
-        line.appendChild(el('span', '', icons.length ? found.text : found.line));
+        if (!icons.length) {
+            const mark = el('span', 'ody-flow__found-mark');
+            mark.ariaHidden = 'true';
+            mark.innerHTML = csIcon('charm', 18, 'cs-icon--solid');
+            line.appendChild(mark);
+        }
+        line.appendChild(el('span', '', found.text));
         foundNode.appendChild(line);
         if (found.hint) foundNode.appendChild(el('span', 'ody-flow__found-hint', found.hint));
         content.appendChild(foundNode);
@@ -795,10 +807,17 @@ export function createJourneyFlowOverlay({
             const complete = !counted || completedChapter.completed >= completedChapter.total;
             const facts = [`Chapter ${completedChapter.id} ${complete ? 'complete' : 'behind you'}`];
             if (counted) facts.push(`${completedChapter.completed} of ${completedChapter.total} orbs`);
-            if (Number.isFinite(completedChapter.stars) && Number.isFinite(completedChapter.maxStars)) {
-                facts.push(`✦ ${completedChapter.stars} of ${completedChapter.maxStars}`);
+            const starred = Number.isFinite(completedChapter.stars) && Number.isFinite(completedChapter.maxStars);
+            recognition.textContent = `${facts.join(' · ')}${starred ? ' · ' : ''}`;
+            if (starred) {
+                // The stars counted with Odyssey's one star; "stars" is said to readers.
+                const tally = el('span', 'ody-flow__recognition-stars');
+                const star = createOdysseyStar(true);
+                if (star) tally.appendChild(star);
+                tally.appendChild(el('span', '', `${completedChapter.stars} of ${completedChapter.maxStars}`));
+                tally.appendChild(el('span', 'sb-sr-only', ' stars'));
+                recognition.appendChild(tally);
             }
-            recognition.textContent = facts.join(' · ');
             recognition.dataset.complete = String(complete);
             recognition.hidden = false;
         }
