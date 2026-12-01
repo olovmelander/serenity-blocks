@@ -3,7 +3,7 @@
  * online match countdown (ffa-p2p-game-state.js showCountdown): the logo's spectrum walks down
  * the count (lavender for 5 to 3, aqua for 2, mint for 1 and 0) and lands on coral for GO, the
  * colour of every primary action; a line before the count (ROUND OVER) is gold. Each count is a
- * ring of light in its colour over the void, drawn by the CSS from --cd-rgb.
+ * tile of light in its colour over the void (a rounded square), drawn by the CSS from --cd-rgb.
  */
 
 export const COUNTDOWN_HUES = Object.freeze({

@@ -839,16 +839,6 @@ body.sb-input-gamepad #odyssey-board-overlay .level-play-btn::after {
     transform: translateX(14px);
 }
 
-/* The hint is said to readers (and on hover); the line itself stays one line. */
-#odyssey-board-overlay .odyssey-flow-preference__copy small {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-}
-
 /* ---- Entrance: a new orb's card settles in (transform and opacity only) ----------------- */
 #odyssey-board-overlay .odyssey-level-panel.is-entering .level-panel__orb {
     animation: odyssey-map-orb-in 0.5s var(--sb-ease-lock) backwards;

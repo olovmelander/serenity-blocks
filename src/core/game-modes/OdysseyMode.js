@@ -65,6 +65,7 @@ import { scheduleWarmPortalGateWorker } from '../../rendering/transitions/portal
 import { TRANSITION_LAYERS } from '../../rendering/transitions/transition-layer-constants.js';
 import { OdysseyHUD } from '../../ui/odyssey/OdysseyHUD.js';
 import { csIcon } from '../../ui/components/cosmic-icons.js';
+import { odysseyStarHtml } from '../../ui/odyssey/odyssey-orb-art.js';
 import { renderOdysseyLevelPanel, resetOdysseyPanelPlay } from '../../ui/odyssey/odyssey-level-panel.js';
 import { measureOdysseyFreeFrame } from '../../ui/odyssey/odyssey-free-frame.js';
 import {
@@ -3434,7 +3435,7 @@ export class OdysseyMode extends BaseGameMode {
         const progress = document.getElementById('odyssey-header-progress');
         if (stars) {
             const totalStars = this.odysseyState.getTotalStars();
-            stars.textContent = `★ ${totalStars} / ${this.odysseyState.getProgressSummary().maxStars}`;
+            stars.innerHTML = `${odysseyStarHtml(true)} ${Number(totalStars) || 0} / ${Number(this.odysseyState.getProgressSummary().maxStars) || 0}`;
         }
         if (progress) {
             const pct = this.odysseyState.getOverallProgress();

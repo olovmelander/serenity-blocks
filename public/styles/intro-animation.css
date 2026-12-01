@@ -312,7 +312,9 @@
     bottom: 11vh;
     left: 50%;
     transform: translateX(-50%);
-    font-family: 'Space Mono', monospace;
+    /* Spaced capitals: Keystone's display face (its sentence below is Manrope). */
+    font-family: var(--sb-font-display, 'Unbounded', sans-serif);
+    font-weight: 500;
     width: min(90vw, 680px);
     font-size: 0.74rem;
     color: rgba(236, 242, 250, 0.9);
@@ -355,7 +357,8 @@
     left: 50%;
     transform: translateX(-50%);
     z-index: 24;
-    font-family: 'Space Mono', monospace;
+    font-family: var(--sb-font-display, 'Unbounded', sans-serif);
+    font-weight: 500;
     letter-spacing: 0.2em;
     font-size: clamp(0.6rem, 1.5vw, 0.9rem);
     color: rgba(180, 230, 255, 0.85);
@@ -533,9 +536,9 @@
 }
 .intro-subtitle {
     top: calc(100% + 28px);
-    font-family: 'Space Mono', monospace;
+    font-family: var(--sb-font-display, 'Unbounded', sans-serif);
     font-size: clamp(8px, 1vw, 10px);
-    font-weight: 400;
+    font-weight: 500;
     line-height: 1.5;
     letter-spacing: 0.24em;
     word-spacing: 0.12em;
@@ -547,8 +550,9 @@
 .intro-prompt small {
     display: block;
     margin-top: 22px;
-    font-size: 9px;
-    letter-spacing: 0.16em;
+    /* A sentence: Manrope, at Keystone's label size. */
+    font: 500 var(--sb-fs-label, 0.6875rem) / 1.4 var(--sb-font-text, 'Manrope', sans-serif);
+    letter-spacing: 0.04em;
     text-transform: none;
     opacity: 0.55;
 }

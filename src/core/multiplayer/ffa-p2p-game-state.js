@@ -4086,7 +4086,7 @@ export class FFAGameStateP2P {
         if (prefixText) {
             forceFullScreen();
             countdownElement.textContent = prefixText;
-            paintCountdown(countdownElement, prefixText); // gold, a ring of light (ui/countdown-light.js)
+            paintCountdown(countdownElement, prefixText); // gold, a tile of light (ui/countdown-light.js)
             countdownElement.style.animation = 'countdownFadeInScale 0.4s ease-out forwards';
 
             setTimeout(runIfCurrent(() => {

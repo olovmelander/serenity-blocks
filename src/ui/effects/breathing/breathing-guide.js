@@ -242,7 +242,7 @@ export class BreathingGuide {
         this.chapterNote = el('p', 'breath-guide__chapter-note');
         this.chapter.append(this.chapterEyebrow, this.chapterTitle, this.chapterNote);
         // A session speaks its stages here; the phase word would chatter in a fast round.
-        this.announcer = el('div', 'breath-guide__announcer');
+        this.announcer = el('div', 'breath-guide__announcer sb-sr-only');
         this.announcer.setAttribute('role', 'status');
         this.announcer.setAttribute('aria-live', 'polite');
         this.announcer.setAttribute('aria-atomic', 'true');
@@ -300,6 +300,10 @@ export class BreathingGuide {
         this.placeButton.setAttribute('aria-pressed', 'false');
         this.pauseButton = button('pause', 'Pause session', 'Pause');
         this.endButton = keycap(button('end', 'End breathing', 'End'), 'Esc');
+        // The pad's End is B wherever the guide runs (backAction): a session asks first, a
+        // practice ends (gamepad-controller.js routes B here in every mode, not only Serenity).
+        this.endPadCap = padcap('B');
+        this.endButton.append(this.endPadCap);
         this.controls.append(this.previousButton, this.nextButton, this.placeButton, this.pauseButton, this.endButton);
         // A hold ends when you breathe in: this, Space, a pad's A, or a tap anywhere on the world.
         this.breatheButton = keycap(button('breathe', 'Breathe in now', 'Breathe in'), 'Space');
@@ -319,10 +323,13 @@ export class BreathingGuide {
             el('span', '', 'End session'),
         );
         this.confirmHint.hidden = true;
+        // Esc on the keyboard, A on a pad (primaryAction) carries the session on.
+        const keepGoing = keycap(button('keep-going', 'Continue the session', 'Continue'), 'Esc');
+        keepGoing.append(padcap('A'));
         this.confirm.append(
             el('p', '', 'End this session?'),
             button('confirm-end', 'End session', 'End session'),
-            keycap(button('keep-going', 'Continue the session', 'Continue'), 'Esc'),
+            keepGoing,
             this.confirmHint,
         );
         this.pausedBadge = el('div', 'breath-guide__paused');
@@ -859,9 +866,16 @@ export class BreathingGuide {
         return true;
     }
 
-    /** A gamepad's B: ask to end the session; asked already, end it. */
+    /**
+     * A gamepad's B, as Escape on the keyboard: a practice of your own ends; a session asks
+     * first, and asked already, ends.
+     */
     backAction() {
-        if (!this.isActive || !this.isExternallyControlled) return false;
+        if (!this.isActive) return false;
+        if (!this.isExternallyControlled) {
+            this.requestEnd();
+            return true;
+        }
         if (!this.confirm.hidden) this._act('confirm-end');
         else this.requestEnd({ fromGamepad: true });
         return true;

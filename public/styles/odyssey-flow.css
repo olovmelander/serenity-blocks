@@ -22,7 +22,7 @@
     --ody-ease-in: cubic-bezier(0.3, 0, 0.8, 0.15);
     position: fixed;
     inset: 0;
-    z-index: 10020;
+    z-index: var(--sb-z-flow-overlay);
     display: flex;
     align-items: flex-start;
     justify-content: center;
@@ -138,13 +138,15 @@
     text-align: center;
     animation: ody-flow-arrive 550ms var(--ody-ease-out) both;
 }
+/* The chapter behind you, on a tile (rule 2; a pill until 2026-11-30), led by the set's check
+   once the chapter is complete (JourneyFlowOverlay.js). */
 .ody-flow__recognition {
     display: inline-flex;
     align-items: center;
     gap: 8px;
     margin: 0 0 18px;
     padding: 6px 14px 6px 12px;
-    border-radius: 999px;
+    border-radius: var(--sb-r-sm, 10px);
     border: 1px solid color-mix(in srgb, var(--sb-gold, #f3d28d) 40%, transparent);
     background: rgba(243, 210, 141, 0.08);
     color: #f2d7ac;
@@ -153,8 +155,10 @@
     text-transform: uppercase;
     text-wrap: balance;
 }
-.ody-flow__recognition::before { content: '\2713'; font-size: 0.85rem; letter-spacing: 0; }
-.ody-flow__recognition[data-complete='false']::before { display: none; }
+.ody-flow__recognition-check { display: inline-flex; flex: none; }
+.ody-flow__recognition-check svg { display: block; }
+/* The chapter's stars, counted with Odyssey's one star (odyssey-shared.css .sb-ody-star). */
+.ody-flow__recognition-stars { display: inline-flex; align-items: center; gap: 5px; }
 .ody-flow__eyebrow {
     margin: 0 0 12px;
     color: var(--ody-flow-color);
@@ -171,9 +175,9 @@
     text-shadow: 0 0 42px color-mix(in srgb, var(--ody-flow-color) 32%, transparent);
 }
 .ody-flow__score { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 18px; margin: 12px 0 2px; }
-.ody-flow__stars { display: flex; justify-content: center; gap: 12px; margin: 0; color: #5f5a6e; font-size: 24px; line-height: 1; }
+/* Odyssey's one star (odyssey-shared.css .sb-ody-star): gold once earned, the line alone before. */
+.ody-flow__stars { display: flex; justify-content: center; gap: 10px; margin: 0; font-size: 22px; line-height: 1; }
 .ody-flow__stars span { display: inline-block; }
-.ody-flow__stars .is-earned { color: #f2d7ac; text-shadow: 0 0 18px rgba(242, 215, 172, 0.55); }
 .ody-flow__tally { margin: 0; color: #c8c0d7; font-size: 0.82rem; line-height: 1.5; font-variant-numeric: tabular-nums; }
 /* Why these stars: the three goals, earned ones lit, then the next star's shortfall. */
 .ody-flow__star-notes {
@@ -189,12 +193,13 @@
     font-size: 0.78rem;
     line-height: 1.5;
 }
-.ody-flow__star-notes__tier { display: inline-flex; align-items: center; gap: 6px; }
+/* Each goal is one run of text led by its star, so a goal that wraps keeps its star on its first
+   line beside its first word. (As a flex item its text stretched to the row and stranded the star
+   at the panel's left edge, as the old "·" did.) */
+.ody-flow__star-notes__tier { display: block; max-width: 100%; }
 .ody-flow__star-notes__tier.is-earned { color: #e9dcc2; }
-.ody-flow__star-notes__tier.is-earned .ody-flow__star-notes__glyph {
-    color: #f2d7ac;
-    text-shadow: 0 0 10px rgba(242, 215, 172, 0.45);
-}
+/* Each goal's star: Odyssey's one star, gold once that goal is earned. */
+.ody-flow__star-notes__glyph { margin-right: 6px; font-size: 0.95em; }
 .ody-flow__star-notes__next { flex-basis: 100%; margin-top: 2px; color: #c8c0d7; font-variant-numeric: tabular-nums; }
 .ody-flow__next { display: block; }
 .ody-flow__next-label {
@@ -615,14 +620,16 @@
 }
 .ody-flow__orientation li { position: relative; padding-left: 18px; text-wrap: pretty; }
 .ody-flow__orientation li + li { margin-top: 6px; }
+/* A list bullet, not a star: the eyebrow's tile (keystone.css .sb-eyebrow), centred on the first line. */
 .ody-flow__orientation li::before {
-    content: '✦';
+    content: '';
     position: absolute;
-    left: 0;
-    top: 0;
-    color: var(--ody-flow-color);
-    font-size: 0.7em;
-    line-height: 2.2;
+    left: 2px;
+    top: calc((1.55em - 6px) / 2);
+    width: 6px;
+    height: 6px;
+    border-radius: 2px;
+    background: var(--ody-flow-color);
 }
 .ody-flow[data-layout='chapter'] .ody-flow__orientation { animation: ody-flow-rise 800ms 1000ms var(--ody-ease-out) backwards; }
 /* What the clear left in the bag: one line under the ceremony, and the first time, its key. */
@@ -1141,6 +1148,9 @@
     opacity: 0;
     pointer-events: none;
 }
+/* The seal's mark: Odyssey's one star (decoration, its line), in the seal's light. */
+.ody-theme-reward__seal .sb-ody-star { width: 0.9em; height: 0.9em; }
+.ody-theme-reward__seal .sb-ody-star svg { stroke: currentColor; }
 .ody-theme-reward__copy { min-width: 0; flex: 1; }
 .ody-theme-reward__eyebrow {
     margin: 0 0 5px;

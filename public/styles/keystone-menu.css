@@ -175,7 +175,7 @@ body.start-modal-open #start-modal .main-menu-logo {
     gap: 12px;
     margin: 0;
     padding-left: 2px;
-    font: 600 0.625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.38em;
     text-transform: uppercase;
     color: var(--sb-text-faint);
@@ -218,7 +218,7 @@ body.start-modal-open #start-modal .main-menu-logo {
     align-items: center;
     gap: 14px;
     margin: 0 0 6px 16px;
-    font: 600 0.625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.32em;
     text-transform: uppercase;
     color: var(--sb-text-faint);
@@ -291,7 +291,7 @@ body.start-modal-open #start-modal .main-menu-logo {
 
 #start-modal .mode-card-title {
     margin: 0;
-    font: 600 1.0625rem / 1.15 var(--sb-font-display);
+    font: 600 var(--sb-fs-heading) / 1.15 var(--sb-font-display);
     letter-spacing: 0.005em;
     text-transform: none;
     text-align: left;
@@ -374,11 +374,11 @@ body.start-modal-open #start-modal .main-menu-logo {
     position: static;
     grid-column: 3;
     padding: 5px 7px;
-    border-radius: 6px;
+    border-radius: var(--sb-r-xs);
     border: 1px solid var(--sb-line-strong);
     background: transparent;
     color: var(--sb-text-faint);
-    font: 600 0.5625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.14em;
     text-transform: uppercase;
     white-space: nowrap;
@@ -515,7 +515,7 @@ body.start-modal-open #start-modal .main-menu-logo {
     background: rgba(10, 8, 26, 0.62);
     box-shadow: inset 0 0 0 1px rgba(var(--sb-cream-rgb), 0.1);
     color: var(--sb-text);
-    font: 600 0.625rem / 1.3 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1.3 var(--sb-font-display);
     letter-spacing: 0.16em;
     text-transform: uppercase;
     pointer-events: none;
@@ -555,7 +555,7 @@ body.start-modal-open #start-modal .main-menu-logo {
     max-width: 46ch;
     margin: 0 0 24px;
     color: var(--sb-text-muted);
-    font: 500 1.0625rem / 1.6 var(--sb-font-text);
+    font: 500 var(--sb-fs-heading) / 1.6 var(--sb-font-text);
     text-wrap: pretty;
 }
 
@@ -575,7 +575,7 @@ body.start-modal-open #start-modal .main-menu-logo {
 }
 
 #start-modal .sb-stage__fact dt {
-    font: 600 0.5625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.22em;
     text-transform: uppercase;
     color: var(--sb-text-faint);
@@ -754,7 +754,7 @@ body.start-modal-open #start-modal .main-menu-logo {
 
 #start-modal .headphone-text {
     color: var(--sb-text-faint);
-    font: 500 0.75rem / 1 var(--sb-font-text);
+    font: 500 var(--sb-fs-caption) / 1 var(--sb-font-text);
     letter-spacing: 0.01em;
     text-transform: none;
     text-shadow: none;
@@ -897,7 +897,7 @@ body.sb-input-gamepad .main-menu-player-card:focus {
         radial-gradient(90% 90% at 30% 20%, rgba(var(--sb-lavender-rgb), 0.32), transparent 70%),
         rgba(var(--sb-lavender-rgb), 0.1);
     color: var(--sb-text);
-    font: 700 0.9375rem / 1 var(--sb-font-display);
+    font: 700 var(--sb-fs-body) / 1 var(--sb-font-display);
 }
 
 .main-menu-player-card .mmpc-info {
@@ -911,7 +911,7 @@ body.sb-input-gamepad .main-menu-player-card:focus {
     max-width: 180px;
     overflow: hidden;
     color: var(--sb-text);
-    font: 600 0.8125rem / 1.15 var(--sb-font-display);
+    font: 600 var(--sb-fs-small) / 1.15 var(--sb-font-display);
     letter-spacing: 0.005em;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -924,7 +924,7 @@ body.sb-input-gamepad .main-menu-player-card:focus {
     min-width: 0;
     min-height: 18px;
     color: var(--sb-text-muted);
-    font: 500 0.75rem / 1.2 var(--sb-font-text);
+    font: 500 var(--sb-fs-caption) / 1.2 var(--sb-font-text);
     white-space: nowrap;
 }
 
@@ -982,7 +982,7 @@ body.sb-input-gamepad .main-menu-player-card:focus {
     border-radius: var(--sb-r-xs);
     background: transparent;
     color: var(--sb-text-muted);
-    font: 600 0.5625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.14em;
     text-transform: uppercase;
     cursor: pointer;
@@ -1015,7 +1015,7 @@ body.sb-input-gamepad .main-menu-player-card:focus {
 .highscores-icon,
 .odyssey-navigator-icon,
 #settings-btn-global.floating-settings-btn {
-    border-radius: 14px;
+    border-radius: var(--sb-r-md);
     border: 1px solid var(--sb-line-strong);
     background: linear-gradient(180deg, rgba(27, 23, 60, 0.86), rgba(12, 10, 30, 0.9));
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.07);
@@ -1165,8 +1165,8 @@ body.start-modal-open #sukha-sessions-btn.sukha-sessions-entry {
     }
 
     .main-menu-player-card .mmpc-info { gap: 4px; }
-    .main-menu-player-card .mmpc-name { font-size: 0.75rem; }
-    .main-menu-player-card .mmpc-status { font-size: 0.6875rem; }
+    .main-menu-player-card .mmpc-name { font-size: var(--sb-fs-caption); }
+    .main-menu-player-card .mmpc-status { font-size: var(--sb-fs-label); }
 }
 
 /* Desktop builds end the dock with Quit; on a laptop-width screen the footer keeps to one
@@ -1278,7 +1278,7 @@ body.start-modal-open #sukha-sessions-btn.sukha-sessions-entry {
     .main-menu-player-card .mmpc-avatar-container {
         width: 34px;
         height: 34px;
-        border-radius: 10px;
+        border-radius: var(--sb-r-sm);
     }
 
     .main-menu-player-card .mmpc-name {
@@ -1343,7 +1343,7 @@ body.start-modal-open #sukha-sessions-btn.sukha-sessions-entry {
         clip-path: none;
         white-space: normal;
         color: var(--sb-text-faint);
-        font: 500 0.8125rem / 1.4 var(--sb-font-text);
+        font: 500 var(--sb-fs-small) / 1.4 var(--sb-font-text);
         text-align: left;
     }
 

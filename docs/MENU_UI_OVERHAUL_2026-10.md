@@ -46,11 +46,15 @@ from it and the language is named after it: **Keystone**.
 | Support hues | `--sb-gold` / `--sb-rose` / `--sb-sky` | `#f3d28d` / `#f5aed0` / `#94c8ff` | Per-mode identity (tints and lines, never fills) |
 | Surfaces | `--sb-surface`, `--sb-surface-raised`, `--sb-surface-hover` | night glass fills | Panels, rows, hover |
 | Lines | `--sb-line`, `--sb-line-strong` | cream at 10 % / 20 % | Hairlines |
-| Text | `--sb-text`, `--sb-text-muted`, `--sb-text-faint` | cream at 100 / 70 / 46 % | Hierarchy |
+| Text | `--sb-text`, `--sb-text-muted`, `--sb-text-faint` | cream at 100 / 70 / 50 % | Hierarchy (faint was 46 % until 2026-11-30, just under AA). Faint has its own value in two places only: Odyssey's chapter glass (`--ody-ink-faint`, 62 %) and the themed solo ledgers' opaque tints (§10, pass 4) |
 | Status | `--sb-success`, `--sb-warning`, `--sb-danger` | pastel | Never harsh red |
 | Type | `--sb-font-display` | Unbounded | Titles, labels, numbers, buttons, tabs |
-| | `--sb-font-text` | Manrope | Descriptions, rows, body |
-| Shape | `--sb-r-xs … --sb-r-xl` | 6 / 10 / 14 / 20 / 28 px | Radii |
+| | `--sb-font-text` | Manrope | Descriptions, rows, body; the page's `body` (2026-11-30) |
+| | `--sb-font-mono` | the system's monospace | Real code only: a file name in Credits & legal, the boot failure's stack (2026-11-30) |
+| | `--sb-fs-hero`, `-title`, `-heading`, `-body`, `-small`, `-caption`, `-label`, `-micro` | clamp(2.2rem, 3.6vw, 3.4rem), clamp(1.45rem, 2.1vw, 1.9rem), then 17 / 15 / 13 / 12 / 11 / 10 px (in rem) | Every type size in the sheets (§1.4) |
+| Shape | `--sb-r-xs … --sb-r-xl` | 6 / 10 / 14 / 20 / 28 px | Radii. The primitives sit on the scale: `.sb-btn` md, `.sb-chip` and `.sb-kbd` xs, `.sb-toggle` and `.sb-tab` sm. 2 and 3 px hairlines stay literals |
+| Space | `--sb-space-1 … --sb-space-6` | 4 / 8 / 12 / 16 / 24 / 32 px | Gaps and padding in `keystone.css`'s primitives (2026-11-30); surfaces may use them |
+| Layers | `--sb-z-world`, `-hud`, `-rail`, `-sheet`, `-flow-overlay`, `-toast`, `-select-list`, `-warning` | -1 / 100 / 1000 / 2000 / 10020 / 2147460000 / 2147483000 / 2147483600 | z-index, lowest first: the numbers the game always stacked by, named (2026-11-30). Steps between them are written from the nearest name (`calc(var(--sb-z-sheet) + 100)` for Settings over the Hub). index.html's photosensitivity warning keeps its own inline copy (ADR-0021), as SinglePlayerMode keeps the stage's `100`; a guard test holds them equal |
 | Motion | `--sb-ease-lock`, `--sb-ease-breathe`, `--sb-dur-1/2/3`, `--sb-breath` | | See rule 4 |
 
 Per-mode identity: Single Player aqua, Infinity lavender, Local Versus rose, Online Versus
@@ -69,10 +73,26 @@ in `fonts.css` with **relative** URLs — absolute `/fonts/...` URLs break under
   labels/eyebrows (small caps, `0.2em` tracking), numbers (`tabular-nums`), buttons, tabs.
 - **Manrope** is for reading: descriptions, setting rows, helper text, chat.
 - Orbitron and Space Mono stay loaded only for canvas/HUD code that names them; new UI
-  never uses them. `Inter` and `Rajdhani` were referenced but never bundled — do not use.
+  never uses them, and since 2026-11-30 nothing falls back to them: `body` is Manrope. `Inter` and `Rajdhani` were referenced but never bundled — do not use.
 - Titles in sentence case ("Settings", "Records"); labels without trailing colons;
   buttons start with a verb ("Play", "Find a match", "Choose a session").
-- The tagline is **Stack · Breath · Ascend** (the brand's wording, kept as is).
+- **Sizes come from the scale** (`--sb-fs-*`, §1.3), written by name: a size equal to a
+  token is the token. They are rem, so the browser's text size reaches them. The scale runs
+  heading 17, body 15, small 13, caption 12, label 11 and micro 10 px; micro is the floor
+  (plate labels, chips, keycap glyphs). Nothing in Keystone's own type is 9 px since
+  2026-11-30. A size between two steps stays a literal (14 px, 0.875rem: 32 uses, the owner's
+  call whether they snap to 13 or 15).
+- **In-game HUD type is px** on purpose: the HUD is measured against the board, not the
+  reader's text, and its plates have px heights. Local versus and online scale theirs by the
+  board (`calc(… * var(--lv-u))`); a few of those floors (`max(8px, …)`) sit under 10 px and
+  only reach them on small boards.
+- **Breakpoints are em** (px / 16) on the menu and every sheet (Settings, Records and the
+  other modals, the Hub, the multiplayer sheets, the shared head and tab bar), so a larger
+  browser text size takes the narrower layout. A short window still counts in px too, beside
+  the em condition, as the menu's do. Sheet widths are rem (Settings `60rem`, the local setup
+  `67.5rem`), so a sheet grows with the text. The HUD's breakpoints stay px.
+- The tagline is **Stack · Breathe · Ascend** (three verbs; the game changed "Breath" to
+  "Breathe" on 2026-11-03).
 
 ### 1.5 Primitives (`keystone.css`)
 
@@ -80,13 +100,16 @@ in `fonts.css` with **relative** URLs — absolute `/fonts/...` URLs break under
 |---|---|
 | `.sb-eyebrow` (`--quiet`) | Spaced capitals with a tile bullet; colour from `--sb-accent-rgb`; line height 1.5 so a wrapped eyebrow never overlaps itself |
 | `.sb-panel` | Night-glass panel |
-| `.sb-btn` (`--primary`, `--quiet`) | 48 px buttons; primary is the coral keystone |
-| `.sb-kbd[data-key]` / `.sb-kbd[data-pad]` | Keycaps; the body class `sb-input-gamepad` swaps key hints for pad hints |
+| `.sb-btn` (`--primary`, `--quiet`) | 48 px buttons, radius md (14 px; 13 until 2026-11-30); primary is the coral keystone |
+| `.sb-kbd[data-key]` / `.sb-kbd[data-pad]` | Keycaps; the body class `sb-input-gamepad` swaps key hints for pad hints. `.sb-kbd--pad` is the pad cap shown always (a pad binding in Settings › Controls, 2026-11-30) |
 | `.sb-hints` | Footer hint list (`<ul class="sb-hints"><li><kbd …>Enter</kbd>Play</li>…`) |
-| `.sb-chip` | Rounded-square tag |
+| `.sb-chip` | Rounded-square tag (radius xs) |
 | `.sb-meter > i` (`.is-filled`, `.is-current`, `.is-break`) | Progress drawn as cells; the current cell is the keystone |
 | `.sb-divider` | A cleared line of tile dots |
 | `input[type=checkbox].sb-toggle` | Switch whose knob is a tile; on = a lit cream tile on the spectrum track (not coral: toggles stack) |
+| `.sb-sheet__head` (`__titles`, `__title`, `__actions`, `__close`) | Every sheet's head (2026-11-30): eyebrow and title on the left, one Close at the top right. Close is a quiet outlined tile, 40 px, radius 12, the word and its Esc / B keycaps (the keys drop on phones and touch), never a ✕. Side padding is `--sb-sheet-pad` |
+| `.sb-tabs` (`--fit`, `--small`, `--rail`) / `.sb-tab` (`__icon`) | Every sheet's tab bar (2026-11-30). A strip is a night track whose tabs wrap; a rail is the same tabs as a vertical list. The chosen tab (`aria-selected`, `aria-pressed` or `aria-current`) is a filled tile with an inset hairline; focus is only the cream ring outside it. Icons 16 px at 1.8 |
+| `.sb-sr-only` | Read to screen readers, never drawn |
 | `.sb-focus-ring` | The focus ring (below) |
 
 ### 1.6 The focus ring
@@ -149,11 +172,35 @@ footer). Now there is one set, `src/ui/components/cosmic-icons.js`, all 24-unit,
 - **The tile takes the icon's colour,** never coral by default, so the one primary action
   keeps coral (rule 1). When a mode becomes current its tile locks in once (`sb-tile-lock`,
   a scale, never a fall); the old per-icon idle loops (a spinning globe, a 150 % pop) are gone.
-- **Utilities stay conventional:** close, back, search, info, play and the like. The
+- **Utilities stay conventional:** close, chevron, search, info, play and the like. The
   multiplayer sheets (`mpIcon`), scoreboards, toasts and the Odyssey star, crown and lock all
   draw from the same set; Settings has one sprite (`#sb-ico-*`) of the set's drawings.
+- **One drawing, turned or filled where a surface needs it** (2026-11-30, `keystone.css`):
+  `.cs-icon--down` turns the chevron down (every dropdown), `.cs-icon--back` turns it back
+  (All sessions, Serenity's previous theme), `.cs-icon--solid` fills a glyph (a charm in the bag).
+  No Unicode character stands in for a mark: no ◆ ◇ ★ ☆ ✦ ▾ ⏸ ⏹ ♪ × ‹ ›. The arrows and
+  ▲▼◀▶ ☰ inside `.sb-kbd` keycaps are key labels and stay.
+- **Added 2026-11-30:** `charm` (a rounded tile turned 45°; a line for a charm not in the bag,
+  filled for one held), `stop` (the replay's and the effects tour's), `document` (Credits & legal).
+  `mode-local` was redrawn: its two wells' inner walls stood 2 units apart, so at 24 px the gap
+  between them was 0.2 px and the wells merged; now the gap is 1.8 units and each tile clears
+  its walls by 0.6 or more.
+- **Odyssey's star is one glyph in one place:** `ODYSSEY_STAR_GLYPH` in
+  `src/ui/odyssey/odyssey-orb-art.js` (the set's `star`), drawn by `odysseyStarHtml` /
+  `createOdysseyStar` / `createOdysseyStarRow` and styled once (`.sb-ody-star`,
+  `odyssey-shared.css`): the set's 1.8 stroke; earned, filled in `--sb-gold`; not earned, the line
+  alone. Another star look (the audit's idea D, the owner's pick) is that one line.
+- **Retired 2026-11-30**, drawn nowhere and reached by no lookup: `gear` (Controls › Overview
+  shows the sliders), `globe`, `heart`, `triangle`, `butterfly`, `mist`, `rain`, `bowl`,
+  `chime`, `bomb`, `back`, `square` (renamed `stop`), the three unused Sukha glyphs
+  (`sukha-elixir`, `-rest`, `-flow`), the eleven breathing-world glyphs (the worlds show their
+  posters) and the `audio` alias (the sprite's `#sb-ico-audio` is the `volume` drawing).
+  `code` stayed: the URL parameters tab now draws it from the sprite, as Credits & legal draws
+  `document`, instead of inline copies.
 - `tests/unit/keystone-glyphs.test.js` keeps index.html's static copies identical to the
-  module, one tile per identity glyph, every sprite reference resolved, and no stock drawings.
+  module, one tile per identity glyph, every sprite reference resolved, no stock drawings
+  (Feather's star and check joined the list in 2026-11), no glyph that nothing draws, no
+  character marks, the `mode-local` clearances and the one Odyssey star.
 - The app mark (favicon, Windows icon) is the logo's O on a night tile: `docs/desktop-icons.md`.
 
 ---
@@ -1164,14 +1211,16 @@ counts are numbers from the bridge on (`electron/steam-integration.js`,
   versus's read); a popup for it is a product call. Quadra's sound cues (a landing thud
   by fall height, a lower pitch per wave) wait on the audio pass.
 
-- **One sheet primitive.** `keystone-modals.css` (`#… .sb-sheet`-style rules for
-  Settings, Records, Replays, results), `mp-sheet.js` and `keystone-sheet.js` grew the
-  same anatomy three times (open-corner panel, key, head, title, close, body, foot).
-  Promote it to `keystone.css` as `.sb-sheet`. (Multiplayer's labelled Close landed in
-  the 2026-10-21 audit, §8.)
+- ~~**One sheet primitive.**~~ Done 2026-11-30 (§10, pass 3): every sheet's head (eyebrow,
+  title, one Close) is `.sb-sheet__head` and every sheet's tab bar is `.sb-tabs`, both in
+  `keystone.css`. The panel fill, the scrolling body and the foot still live in each family's
+  layer (`keystone-modals.css`, `keystone-multiplayer.css`, `keystone-overlays.css`,
+  `keystone-hub.css`); they differ by surface more than the head did, and promoting them is a
+  smaller follow-up.
 - **More primitives** suggested by the surface work: segmented control, stepper,
-  `.sb-sr-only`, `.sb-empty`, `.sb-tabs`, `.sb-chip--gold/--accent`, and a player-colour
-  helper (`color-mix(in oklab, var(--player-color) 58%, #fff6e9)`).
+  `.sb-empty`, `.sb-chip--gold/--accent`, and a player-colour helper
+  (`color-mix(in oklab, var(--player-color) 58%, #fff6e9)`). `.sb-sr-only` and `.sb-tabs`
+  landed 2026-11-30 (§10, pass 3).
 - `main.js` writes inline colours on the controller status lines (Settings overrides
   them with `!important`); move them to classes when `main.js` has room.
 - `SerenityMode._onKeyPress` should ignore keys typed into text fields centrally (the
@@ -1264,3 +1313,195 @@ close-and-reopen disarms; with no preload (the web build) neither Quit appears. 
 with a real controller (they are plain focusable buttons on the sheet's spatial navigation,
 as Main menu is). Tests: `tests/unit/desktop-quit.test.js`, the sprite check in
 `keystone-glyphs.test.js`.
+
+## 10. Audit pass (2026-11-30)
+
+The 2026-11-30 UI audit is carried out pass by pass. Each pass was captured in the real game
+(headless Chrome, WebGPU, 1707 x 1067, a private dev server) before and after.
+
+### Pass 1: visible slips
+
+| Defect | What changed | Where |
+|---|---|---|
+| S2 Records' cloud note was a bare paragraph and two white system buttons; "Steam Cloud sync pending" showed in a browser, which has no Steam | One quiet line on a night tile, Retry Steam Cloud and Save local recovery copy as `.sb-btn--quiet`; Import local records too. Said only where the desktop bridge exists: in a browser uploads only queue, nothing is pending and nothing failed. On the desktop a pending or failed sync still always shows its actions | `modals.js` (`recordsCloudNotice`), `keystone-modals.css` (`.hs-cloud`) |
+| S1 The Settings tab strip clipped its last tab (seven tabs in dev builds; six at 24 or 32 px text), the active one could sit off-screen | The strip wraps to a second row (third at 32 px with seven tabs); a strip that still scrolls brings the chosen tab into view. The pause sheet is the same sheet; Records' three tabs are unchanged | `keystone-settings.css`, `settings.js` (`revealSettingsTab`) |
+| N6 Odyssey drew the cream focus ring round its chapter title (and round the completion eyebrow, the results and finale titles) | Words that take focus only to be read out carry `data-focus-ring="none"` (`focusOnlyToAnnounce` in `keystone-sheet.js`); also the Hub's music detail title | `JourneyFlowOverlay.js`, `ResultsModal.js`, `CampaignFinale.js`, `MusicCollectionView.js` |
+| H1 "Next" vanished over bright worlds (Nimbus Veil, Winter, Grainfields) | The caption sits on a small night plate in the tiles' own ink, muted cream; single player, Infinity and Odyssey share it, local versus's queue label matches | `keystone-solo.css`, `keystone-versus.css` (`.next-label`) |
+| H2 Local versus's Deaths / Lines / Score under each board were faint caps on the ground | A night plate of the name plate's family in the line's own height (layout unchanged); labels muted, numbers cream. Checked at 2, 3 and 4 players and at 1024 x 768 | `keystone-versus.css` (`.lv-meta`) |
+| N3 Game over never showed the pad its way back | The hint reads Esc / B Main menu in both modes (the stale keys-only rule is gone); the Main menu button carries Esc and B keycaps as Play again carries Enter and A | `index.html`, `keystone-modals.css`, `modals.js` (`BACK_KEYS`) |
+| N9 Keyboard-only keycaps shown to pad players | The Hub's "During a practice": ← → / D-pad ◀▶ Change world, Esc / X End it (Serenity's pad bindings). The breathing guide's End: Esc / X in a practice, Esc / B in a session; its Continue: Esc / A | `BreathingTab.js`, `breathing-guide.js` |
+| R2 A first game said "Previous best 0 · 18 420 higher" | With no earlier game of the mode it says "Your first record" | `modals.js` (game over) |
+| S8 Faint text was 4.3–4.4:1 over the sheets | `--sb-text-faint` is cream at 50 % (4.8–5.0:1). The local redefinitions stay for pass 4 | `keystone.css` |
+| E3 This doc named the tagline "Stack · Breath · Ascend" | §1.4 matches the game: Stack · Breathe · Ascend | this doc |
+| Chromadelic Highway's theme icon was an opaque square, the one icon of 63 that was not a disc | Its own pixels inside the disc 20 icons share (Galaxy's alpha: radius 256 px, a 1 px antialiased edge), colours untouched, re-packed losslessly (334 KB); the passage palettes re-baked (unchanged) | `src/themes/chromadelic-highway/` |
+
+Tests: `keystone-ui-guards.test.js` (a block per fix that a scan can hold), the new
+`theme-icon-discs.test.js` (every icon RGBA with transparent corners), and unit tests for the
+cloud note, the first record, the game-over keycaps, the guide's keycaps and the chapter
+title's ring.
+
+### Pass 2: input paths
+
+How keyboard and controller players move through the menus. The decisions of
+[INPUT_HOLD_UP_2026-10.md](INPUT_HOLD_UP_2026-10.md) stand (menu hold-repeat, latches, Escape
+closes one level, arrows never change a setting on the way). Walked in the real game with real key
+events and a simulated pad, logging the focused element after every press, before and after.
+
+| Defect | What changed | Where |
+|---|---|---|
+| N1 Three dropdowns: the mouse opened the Keystone list, Enter the unstyled OS list (and Home / End on a focused select changed the value with no list at all), the pad an inline slate list re-skinned with `!important`, a coral bar and no check | One list for every input. Enter, Space, Alt+Down and A open the portaled `.cosmic-select__overlay` on the chosen option; focus stays on the select, which names the highlighted option (`aria-activedescendant`, the list is no longer `aria-hidden`); ↑ ↓ Home End and letters walk it, stopping at the ends; Enter / A pick (one `change`, only when the value changes); Escape / B close it and leave the sheet open. Both dropdown kinds share one API on `_cosmicSelect` (`isOpen`, `open`, `close`, `move`, `pick`), which the pad drives with the menu hold-repeat. The pad's own select overlay and edit mode, and their CSS re-skin, are gone. Every select checked: Settings (overlay), URL parameters' category (overlay), the Odyssey Records board picker (overlay), the local setup's bot skill, handicap and team (combobox); the local setup's rule rows and Create a match are segmented controls | `cosmic-select.js`, `keyboard-menu-navigation.js`, `gamepad-controller.js`, `keystone-settings.css` |
+| N2 With nothing focused (every reduced-motion player, anyone who clicked to begin) the first ↓ skipped the highlighted mode, by key and by pad | The first arrow key or D-pad press focuses the mode the menu shows and stays; the next press steps (→ then goes to Play). Mouse use is unchanged | `main-menu/main-menu.js`, `main-menu/menu-walk.js`, `gamepad-controller.js` (`processGameModeSelection`) |
+| N7 ↓ stopped at Odyssey; the dock was out of reach by arrows | ↓ from the last mode goes into the dock (Serenity Hub, Records, Replays, Settings, Quit); ← → walk it and stop at its ends; ↑ goes back to the mode the menu shows. → to Play and Tab order unchanged. Checked at 820 px, where the dock is a row of tiles | `menu-walk.js` (one map for keys and pad), `main-menu.js`, `gamepad-controller.js` |
+| N4 The Hub ignored Q / E; its LB / RB rode on Serenity's rebindable song buttons while the footer always printed LB / RB | Q / E switch the Hub's tabs from anywhere in it (not while typing in its search); LB / RB are its tabs whatever Serenity binds there, and an action bound to a shoulder waits while the Hub is open. The Hub's keys win over Serenity Mode: E does not also open the effects tray, even rebound. ← → on a tab still walk the strip (now on the D-pad too). Footer and the controls overlay say Q E / LB RB. Settings and Records already used Q / E and fixed LB / RB; the Odyssey navigator, charm guide and Stillfall atlas are vertical rails with their own keys and keep them | `SerenityHub.js`, `hub-tab-keys.js`, `SerenityMode.js`, `gamepad-controller.js` (`processSerenityModeInput`), `serenity-hub/README.md` |
+| N5 The Hub opened with focus on its title, which draws no ring | It opens on its open tab (`role=tab`), so the ring shows at once; the dialog keeps its name from the title (`aria-labelledby`) | `SerenityHub.js` (`show`) |
+| N8 An empty Records tab focused Close, not its Play | Its Play (`.hs-empty__play`) comes before Close; switching tabs from a Play or replay button puts focus on the new tab's first instead of losing it | `sheet-input.js`, `modals.js` |
+| Pass 1 find: a practice the Hub started outside Serenity Mode had no pad way out (its hints were Serenity's X and ◀▶), and on the main menu the D-pad walked the mode list hidden behind the guide | While the breathing guide is up outside Serenity Mode it owns the pad: B ends a practice (a session asks first, as Escape does), ◀ ▶ change a practice's world, A answers a session, Start opens Settings and View the Hub; held buttons wait for their release either side. In Serenity Mode B ends a practice too (`backAction`). The guide's End and the Hub's "During a practice" keycaps say B | `effects/breathing/breathing-guide-pad.js`, `breathing-guide.js`, `BreathingTab.js`, `gamepad-controller.js` |
+
+Tests: `cosmic-select-one-list.test.js` (keys, mouse and pad on one list, both dropdown kinds),
+`input-paths-pass2.test.js` (the pad on an open list, the first press and the dock, the Hub's
+fixed shoulders and Q / E, the guide on a pad, Records' first focus), a case each in
+`serenity-mode-keys.test.js` and `breathing-guide.test.js`, and a pass 2 block in
+`keystone-ui-guards.test.js`. Open: the Sukha flow's own screens (preparation, countdown, result)
+outside Serenity Mode were not walked on a pad; no real controller was used.
+
+### Pass 3: one sheet head, one tab bar
+
+§7's open follow-up. Every sheet now opens on one head and switches sections on one tab bar,
+both promoted to `keystone.css` (§1.5), so a player learns "back" and "tabs" once. Ids, classes
+and data attributes that code and tests use stay; the primitive classes sit beside them.
+
+| Defect | What changed | Where |
+|---|---|---|
+| Three sheet heads (`.sb-sheet__*` scoped to five ids, `.sb-mp-sheet__*`, the Hub's own) and Close drawn five ways: plain text on Settings and Replays, outlined on Records only while focused, ✕ and word on the Hub (✕ alone on phones), "Close" spilling out of a 40 px box in Local versus on phones | One head, `.sb-sheet__head`: eyebrow and title left, Close at the top right. Close is a quiet outlined tile (40 px, radius 12, the word and its Esc / B keycaps, no ✕), measured at 1707 x 1067 at 32 px from the panel's top and 34 px from its right on Settings, Records, Replays and the Hub (33 / 35 on the multiplayer sheets, whose panel draws its hairline inside). Phones keep the word and drop the keys; touch-first devices drop the keys. One side padding, `--sb-sheet-pad`, for every sheet's head, strip, body and foot (the multiplayer sheets were 40 px, the Hub 36 px) | `keystone.css`, `index.html`, `SerenityHub.js`, `local-match-config-modal.js`, `lobby-browser.js`, `match-config-modal.js`; the scoped head rules left `keystone-modals.css`, `keystone-multiplayer.css` and `keystone-hub.css` |
+| Close in the head and Back in the foot on Local versus, Online versus and Create a match | Local versus and Online versus: both went to the main menu, so the foot's Back went (the hint reads Esc / B Close). Create a match: both go back one step, to the match list, so Back stays in the foot named for where it goes, **Back to matches** | `local-match-config-modal.js`, `lobby-browser.js`, `match-config-modal.js` |
+| The waiting room's Leave was a small text button with a door glyph and no keys; Odyssey's charm guide and navigator drew Back to the map at 44 px | The same tile with their own words (they do more than close: Leave asks first and leaves the lobby; the Odyssey pages cover the map and name where you land), with their Esc / B keys | `lobby-waiting-room.js`, `odyssey-charm-guide.js`, `LevelSelectOverlay.js`, `odyssey-charms.css`, `odyssey-navigator.css` |
+| Six tab bars: Settings' boxed chips, Records' segmented track, the Hub's underline (its icons forced to a 1.6 stroke), Credits & legal's plain caps, the Controls side list, and the Steam leaderboard's boards and views as violet-glow pills in Records (main.css and overlays-aaa.css). In Settings a focused tab that was not the chosen one read as chosen (the ring on it, the chosen one only filled) | One strip, `.sb-tabs`: a night track whose tabs wrap; the chosen tab a filled tile with an inset hairline; focus only the cream ring 3 px outside, never a fill. Settings, Records, the Hub (no underline; each chosen tab's icon in its own hue), Credits & legal (a strip as wide as its tabs, `--fit`, on its sticky band; still pressed toggles) and the Steam boards and views (`--fit --small`, on game over, Records, Odyssey's results and level panel) use it. Controls is the rail, `.sb-tabs--rail`: the chosen set is the same filled tile and each player's hue stays on its icon (the hue-tinted fill went). Phones: a strip's tabs pair up, two to a row (Settings 5 rows to 4, the Hub's clipped row to 2). Every tab icon at 1.8 (two Settings glyphs were 1.7). Roles, `aria-selected` / `aria-pressed` / `aria-current`, the arrows, and Q / E, LB / RB from pass 2 are unchanged | `keystone.css`, `index.html`, `SerenityHub.js`, `steam-leaderboard-panel.js`, `keystone-settings.css`, `keystone-hub.css`, `keystone-modals.css` |
+| Nine local screen-reader rules | `.sb-sr-only` in `keystone.css`; seven copies gone (the Hub's, the multiplayer captions and kill feed, Odyssey's charm announcer and flow hint, Stillfall's, URL parameters', the breathing guide's). Two stay, being other rules: the menu's mode description (shown as a line in the narrow layout) and the custom select's native control (hidden but focusable, no pointer) | `keystone.css` and the eleven files that used them |
+| Old layers styling what the primitives now draw | Pruned: `#settings-modal h1`, `#game-over-modal h1`, `#demo-complete-modal h1`, `.settings-tabs`, `.settings-tab*`, `.controls-subtab*` and the leaderboard tab rules from `main.css`; the leaderboard tab rules from `overlays-aaa.css` | `main.css`, `overlays-aaa.css` |
+
+Pause keeps its strip (Resume, Serenity Hub, Main menu, Quit game) and no Close; game over and
+replay complete keep their actions in the foot. The Odyssey chapter list, Stillfall's tiers and the
+charm guide's rail are navigators, not sheet tabs, and are unchanged.
+
+Checked with captures before and after (headless Chrome, WebGPU, 1707 x 1067): each head
+(Settings, pause, Records, Replays, game over, Local versus, Online versus, Create a match, the
+waiting room, Odyssey's charm guide and navigator, the Hub) and each tab bar in keyboard mode with
+focus on a tab other than the chosen one, Settings and the Hub with the browser's text at 32 px, and
+a 390 px-wide window (Settings, Records, the Hub, Local versus). Tests: a pass 3 block in
+`keystone-ui-guards.test.js` (every Close on the shared tile, no ✕, no doubled Back, every tab bar on
+`.sb-tabs`, focus never fills, 1.8 strokes, one `.sb-sr-only`); `input-paths-pass2.test.js` and
+`cosmic-select-one-list.test.js` still pass.
+
+### Pass 4: tokens that hold
+
+Keystone's tokens are now what the stylesheets use (§1.3, §1.4). Mechanical: the look is the
+same except for the three changes meant to show, 9 px type raised to 10 px, pills turned into
+tiles, and the large-text fixes.
+
+| Defect | What changed | Where |
+|---|---|---|
+| Type sizes written as literals: of 345 literal sizes, 130 rem sizes restated a token exactly, and two steps had no token | `--sb-fs-caption` (12 px) and `--sb-fs-micro` (10 px, the floor) join the scale; every rem size equal to a token is the token (pixels unchanged). px sizes stay px: they are the HUD's, measured against the board | `keystone.css` and the nine `keystone-*.css` |
+| 9 px type (26 × 0.5625rem, 14 × 9px), small capitals that do not read | Raised to 10 px (micro, or 10px in the px HUD). Checked where they land: Settings' toggle states and Controls headings and buttons, the Steam board tabs, the Hub's Current mark, the menu's Steam chip and stage facts, the match list head, the waiting room's labels and badges, the online scoreboard head, Infinity's ledger labels, ruler and tower title. All fit (Infinity's "Biggest cascade" wraps to two lines, as it did). Sub-10 sizes left: board-scaled floors (`max(8px, …)`, `clamp(9px, …)`) and a few 8 / 8.5 / 9.5 px HUD captions, for a later pass | as above |
+| 14 px between steps | Left as literals for the owner (32: settings 3, modals 6, multiplayer 17, overlays 3, menu 1, hub 1, solo 1): snap to 13 or 15? | — |
+| Primitives off the radius scale; 33 literal radii equal to a token | `.sb-btn` 13 → 14 (md), `.sb-chip` 7 → 6 (xs), `.sb-toggle` 9 → 10 (sm); the 33 literals are tokens | `keystone.css`, all sheets |
+| Pills (rule 2): the Serenity notice and first-visit keys, Infinity's caption and way home, local versus's respawn note and controls line; garbage meters with `999px` feet | Tiles: sm for the small ones, md for the Serenity pair (their fill is a radial fade, so the corner hardly shows). The four garbage meters' feet are `--sb-r-xs`; on an 8 px meter xs still meets in the middle, so they look as before | `keystone-overlays.css`, `keystone-solo.css`, `keystone-versus.css`, `keystone-online.css` |
+| No spacing tokens | `--sb-space-1…6` (4 to 32 px), used in `keystone.css`'s own primitives (button, hints, sheet head, tabs, rail); surfaces not swept | `keystone.css` |
+| z-index as bare numbers in a dozen files | Eight named layers with the old values, in the old order (§1.3): the scene, the play field, the rail, the sheets, Odyssey's flow pages, toasts, the open list, the warning. Set by name where they live; steps between are written from the nearest name (the Hub's scrim `sheet - 1`, Settings `sheet + 100`, Records `rail + 1`, the confirm `toast + 10000`, the focus ring `select-list - 1000`) | `keystone.css`, `keystone-hub.css`, `keystone-multiplayer.css`, `keystone-overlays.css`, `keystone-modals.css`, `main.css`, `odyssey-flow.css`, `cosmic-select.css` |
+| Breakpoints in px: only the menu followed the browser's text size | em (px / 16) in Settings, the Hub, the multiplayer sheets, and also the modals and `keystone.css`'s head and tab bar (they draw the same sheets); a short window still counts in px too, as the menu's do. Sheet widths in rem. The versus match bar's one query stays px (its type is px; an em query would only hide its mode and round at large text) | `keystone.css`, `keystone-settings.css`, `keystone-hub.css`, `keystone-multiplayer.css`, `keystone-modals.css` |
+| L1 Local versus at 24 / 32 px: rule options ran into each other ("STANDARDBLIND", "HOT POTATO" over "PEACEFUL"), "HANDIC…" ran into its dropdown | Segmented options are never narrower than their longest word with its padding and wrap to another row past that (phones keep three to a row); the seat label's column is `5.25rem` (84 px at 16 px). With the em breakpoints and a rem sheet, the setup is one column at 24 / 32 px and nothing overlaps; at 1024 x 768 with 32 px text it takes the phone layout (five options three to a row), and a rules column squeezed to 520 px at 32 px wraps Attacks and Win condition to a second row. At 16 px two rows shift a few px where a word already pressed into its padding: Attacks at 1024 wide (Standard 84 → 89.5 px, the rest 84 → 81.5) and Create a match's Win condition (Endless 68 → 78, the rest 68 → 66) | `keystone-multiplayer.css` |
+| L2 Settings kept 960 px at 32 px text, its lines wrapping every few words | `--sb-sheet-w: 60rem` and `height: min(50rem, 100%)`: 960 x 800 at 16 px, 1440 at 24 px, the window's width at 32 px. At 32 px Controls takes the stacked layout; its groups' columns are `9.375rem` (150 px at 16 px) so the headings and names keep their room | `keystone-settings.css` |
+| `--sb-text-faint` redefined 16 times | None restates the token, so none went. Kept, each needed: Odyssey's five (`--ody-ink-faint`, 62 %): its chapter glass is 88 % opaque over the lit map, and cream at 50 % holds only 4.6-5.0:1 on the darkest scene; the eleven solo ledger tints (ten in `keystone-solo.css`, Moonlit Greenhouse's in `main.css`): on those themes' lighter ledger fills cream at 50 % drops to 4.2-4.7:1, the tints give 7.5-11:1 | — |
+
+Recounts over `keystone*.css` (declarations; a `font` shorthand counts its size), at this pass's
+start (3f569c5b7) and after:
+
+| | Before | After |
+|---|---|---|
+| Font sizes from a token / literal / local calc | 29 / 345 / 36 | 185 / 189 / 36 |
+| rem literals equal to a token | 130 | 0 |
+| 9 px literals | 40 | 0 |
+| Radii from a token / literal (non-zero) | 48 / 217 | 98 / 167 |
+| Literal radii equal to a token; pills (`999px`) | 33; 8 | 0; 0 |
+| Media queries px-only / em-only / mixed (no size: 38) | 43 / 2 / 10 | 19 / 20 / 16 |
+
+The 19 px-only queries left: `keystone-overlays.css` (18: Odyssey's sheets and the in-game
+overlays) and the versus match bar.
+
+Checked with captures before and after (headless Chrome, WebGPU, 1707 x 1067) and a dump of every
+rendered element's box, type size, radii, colours and z-index on each surface, compared: the menu,
+every Settings tab, Records (with the Steam boards), Replays, the Hub's four tabs, pause, game
+over, the single player and Infinity HUDs (with the tower look's caption and way home), Serenity's
+notice and first keys, Local versus setup, Online versus, Create a match, the waiting room, a
+local versus match (controls line, a knock-out card's respawn note) and an online match. Every
+difference is one of the intended ones or follows from a 10 px label's extra pixel of height.
+Settings and Local versus were also captured at 24 and 32 px text and at 1024 x 768 and 390 x 844,
+and the Hub at 24 and 32 px. Tests: a pass 4 block in `keystone-ui-guards.test.js` (no rem size
+restating a token, no 9 px, no pill, no literal radius on the scale, the primitives' radii, the
+space and layer tokens in order with index.html's and SinglePlayerMode's copies equal, sheet
+breakpoints in em with px only as height guards, the L1 and L2 rules, the faint redefinitions).
+
+### Pass 5: every mark in the set
+
+Every mark is a glyph of the one set (§1.8), drawn at its 1.8 stroke; no character stands in for one.
+
+| Defect | What changed | Where |
+|---|---|---|
+| I1 Odyssey drew its star four ways: the set's star stroked at 1.4 (1.6 in the navigator's star goals), Feather's star at stroke 2 in the HUD, ★ / ☆ as text (the map header's fallback line, the orb panel's first frame and its no-document fallbacks), ✦ as text (the ceremony's stars, the chapter's recognition line, the star notes, the theme reward's seal) | One star: `ODYSSEY_STAR_GLYPH` (the set's `star`) in `odyssey-orb-art.js`, drawn by `odysseyStarHtml` / `createOdysseyStar` / `createOdysseyStarRow` and styled once (`.sb-ody-star`): 1.8 stroke, earned filled in `--sb-gold`, not earned the line alone. Counts: the HUD's star goals, the map header line, the orb panel, the ceremony's three stars, its star notes (a line star for a goal not earned, where a `·` stood), the results sheet, the navigator's chapter, stage, route and postcard stars, the finale's tallies and the chapter recognition line ("★ 12 of 15", "stars" said to readers). Decoration: the theme reward's seal wears the line star; the first arrival's orientation list drops ✦ for the eyebrow's tile bullet. The no-document fallbacks say it in words ("2 stars", "2 of 3 stars"). A later star direction (idea D) is the one line | `odyssey-orb-art.js`, `OdysseyHUD.js`, `OdysseyMode.js`, `BoardInfoOverlay.js`, `odyssey-level-panel.js`, `JourneyFlowOverlay.js`, `odyssey-star-notes.js`, `ThemeUnlockReward.js`, `odyssey-navigator-list.js`, `CampaignFinale.js`; `odyssey-shared.css`, `odyssey-aaa.css`, `odyssey-flow.css`, `odyssey-outcome.css`, `odyssey-navigator.css`, `odyssey-finale.css`, `keystone-overlays.css` |
+| I2 Stock drawings in the HUD: Feather's star (stroke 2) and Feather's check (stroke 3) | The set's `star` (through I1) and `check`; both Feather signatures joined the stock list | `OdysseyHUD.js`, `keystone-glyphs.test.js` |
+| I3 Local Versus' glyph merged its wells: inner walls 2 units apart under a 1.8 stroke (0.2 px clear at 24 px) | Redrawn on the brief's proposal, adjusted: walls at 2 / 10.2 and 13.8 / 22 (a 1.8-unit gap), the solid tile 4.8 at (3.7, 13.8), the hollow tile 4.3 at (15.75, 9.45); each clears its walls by 0.8 / 0.6 (the proposal's hollow tile cleared by 0.45 and 0.15). Seen in the menu at its drawn 26 px and on the glyph sheet at 16 / 20 / 24 / 48 px. index.html's copy follows | `cosmic-icons.js`, `index.html` |
+| I4 Unicode marks standing in for icons | ◆ / ◇ charm mark: a new `charm` glyph, a rounded tile turned 45°, filled (`.cs-icon--solid`) in the bag and a line out of it, on the HUD's charm tiles, the charm sprites (map, sheets, guide), the map's first header frame and the ceremony's found line; the charm copy says its lines in words (the ◆ left `ODYSSEY_CHARM_GLYPH` and the spoken words). ▾ in every dropdown: the set's `chevron` turned down (`.cs-icon--down`; open, it turns up); the multiplayer sheets' border-drawn chevron and the legacy purple triangle in main.css went; Settings' selects draw the same chevron path in their background. × closes: `close` (the effects tray, the GPU guidance's dismiss, now a tile, not a pill). ♪ in the song notice: `showSongNotice` puts the set's `note` where the notice's tile bullet stands. Typed → / ← in the Hub's buttons (Explore Sukha sessions, Begin …, All sessions, Continue Odyssey ×2): `chevron`, turned back for All sessions | `cosmic-icons.js`, `odyssey-charm-bag.js`, `odyssey-charm-copy.js`, `odyssey-charm-icon-stage.js`, `cosmic-select.js`, `serenity-effects-tray.js`, `desktop-gpu-remediation.js`, `serenity-notice.js`, `serenity-mode-ui.js`, the four Hub views; `keystone.css`, `cosmic-select.css`, `keystone-multiplayer.css`, `keystone-settings.css`, `keystone-overlays.css`, `odyssey-charms.css`, `main.css` |
+| I5 Replay transport in solid stock shapes (and ⏸ ⏹ in index.html's shell); "Watching replay" an emerald pulsing pill with ▶ in Space Mono | The set's line `play` and `pause`, and `stop` (a rounded square outline); index.html keeps an empty shell that `playback-controls.js` fills. `#demo-indicator` is an `.sb-chip` (tile radius, Unbounded) with the set's `play`, in Single Player's aqua on night, breathing over 5.5 s (`--sb-breath`; still under reduced motion); the emerald rules left main.css | `playback-controls.js`, `index.html`, `keystone-overlays.css`, `main.css` |
+| I6 The retired gear on Controls › Overview › General | The sliders; `gear` left the sprite and the module | `index.html`, `cosmic-icons.js` |
+| I7 25 glyphs drawn nowhere | Every dynamic lookup checked: `csIcon(tab.icon)` (the Hub's four tabs), `intent.icon` (Sukha intentions), `getThemeFallbackIconName` (theme pictograms), the versus results rows, the world bar's tiles, `chatIcon`, `mpIcon` (with the toasts' tones). Retired: globe, heart, triangle, butterfly, mist, rain, bowl, chime, bomb, back, sukha-elixir, sukha-rest, sukha-flow, the eleven breathing-world glyphs, the `audio` alias, and (I6) gear. Kept: `code` (the URL parameters tab now uses a sprite ref, as Credits & legal does with the new `document`), `ocean-tide` (Luminous Tides' pictogram), `sukha-base` (the Hub's sessions entry); `square` became `stop`. A test now fails on any glyph that nothing names, refers to or copies | `cosmic-icons.js`, `index.html`, `serenity-world-bar.js`, `keystone-glyphs.test.js` |
+| S5 Pad bindings spelled out ("A (Cross)", "D-Left", "Menu (Start)") | Each binding tile shows the hint system's pad keycap (`.sb-kbd--pad`: A, LB, View, ☰, ▲▼◀▶ …); the words stay its accessible name (`Move left: D-Left`) and its tooltip. Capture, swap and Escape work as before (the tile still says "Press a button…" while it waits) | `settings.js`, `keystone.css`, `keystone-settings.css` |
+| Serenity's world bar arrows (‹ › as type) | Tiles of the dock's family (radius md, the dock's night gradient) with the set's `chevron`, turned back for previous | `serenity-world-bar.js`, `keystone-overlays.css` |
+
+Checked with captures before and after (headless Chrome, WebGPU, 1707 x 1067): the menu (the
+Local Versus row), Settings (the tab strip, Controls' rail, Player 1's and Serenity's pad bindings,
+a Settings dropdown open, the local setup's dropdowns), the Hub (Breathing's Explore, Sessions'
+Begin and All sessions), Serenity (the world bar, the song notice, the effects tray's close),
+replay playback (playing and paused, the chip) and Odyssey (the map header and orb panel, the charm
+guide, orb 4's HUD with a star earned and a bonus done, the ceremony's stars, notes and found line;
+the navigator after only), and a glyph sheet of every new or redrawn glyph at 16 / 20 / 24 / 48 px.
+Tests: a pass 5 block in `keystone-glyphs.test.js` (no orphan glyphs, the `mode-local` clearances,
+no character marks in `src/ui`, `src/core/game-modes` or index.html, the one Odyssey star, the replay
+glyphs and chip, the chevrons) and in `keystone-ui-guards.test.js` (the pad keycaps, the world bar's
+tiles, the close glyph, the song note, the helper classes); the Odyssey star, charm copy and flow
+tests follow the words. Open: the chapter recognition line keeps its CSS ✓ and its pill shape, and
+Stillfall's Hint and the versus results' Clean lines keep the set's plain `star` (not Odyssey's).
+
+### Pass 6: leftover surfaces
+
+The last surfaces outside Keystone, and layout slips on a few screens.
+
+| Defect | What changed | Where |
+|---|---|---|
+| E2 The launch screens spoke Space Mono: `body` was Space Mono and nothing reset it, so the startup shell's tagline and breath words, the intro's tagline and prompt, the loading cover, Settings' legal code (and every element that only inherits) were set in it | `body` is Manrope, in `keystone.css` (`--sb-font-text`) and in `main.css` itself; both are linked in `<head>`, so the shell's first frame has it. Spaced capitals take the display face at 500 (the startup, intro and cover taglines, the breath words, now at the 10 px floor, the intro's prompt, the cover's variant line); the prompt's "or click to begin" is a Manrope sentence at 11 px. Real code only (Credits & legal, the boot stack) is in `--sb-font-mono`, the system's own monospace, at 400. A scan of every visible element on the menu, Settings, the Hub, single player, pause, game over, Serenity, Stillfall, both versus modes and the intro finds no text in Space Mono (the menu's mode descriptions, read to screen readers only on the desktop, keep their own rule) | `keystone.css`, `main.css`, `intro-animation.css`, `cinematic-loading.css`, `keystone-settings.css` |
+| H3 The performance overlay (Show FPS counter, F3) was Courier green on black with a red frame rate, styled inline and rebuilt as an HTML string twice a second | A quiet plate in the top-left corner: `--sb-surface`, a hairline, radius md; numbers in Unbounded, tabular; names (quality, mode, GPU, hot sections) in Manrope; status only in `--sb-success` / `--sb-warning` / `--sb-danger` (the old thresholds; frame drops are a warning, not red). The plate is built once; an update writes `textContent` and a `data-status` only where a value changed, toggles `hidden` on empty sections and redraws the graph in the status tokens (read once). No inline styles, no layout reads; shown and hidden by `[hidden]` | `performance-overlay-view.js` (new), `performance-monitor.js`, `keystone-overlays.css` |
+| E1 The startup failure: hard-coded blue-greys, a raw monospace stack, a native scrollbar, a 999px Restart and `outline: none` | A Keystone panel under the logo: "Serenity Blocks could not start", one sentence ("Something went wrong while the game was loading. Restarting usually fixes it."), a primary Restart (focused, the cream ring), and Show details: the failed step and the stack in the system monospace on a thin scroller, with Copy details (the clipboard in the click; refused, the details are selected and the button says Ctrl+C). It needs no module: the inline script fills and wires it, `main.css` and `keystone.css` draw it. Triggered as the audit did, with a desktop bridge missing `.on`. The box shown after the shell has gone (`startup-error-box.js`, red on Arial) is the same panel now | `index.html`, `main.css`, `startup-error-box.js` |
+| E4 `.steam-leaderboard-panel` kept `blur(10px) saturate(130%)` in Records and Odyssey's orb records | Cancelled in the base rule, with an opaque night fill under the gold wash; game over's and Odyssey results' own cancel went. The dead `.sidebar` / `.panel` rules (blur included) left `main.css`: nothing in `src`, `index.html`, `electron` or `public` names them | `overlays-aaa.css`, `keystone-modals.css`, `main.css` |
+| R1 The online waiting room: cards bottom-left in an empty panel, ready players looking dimmed, names cut at 12 characters | The seats fill the Players panel, laid out by their count (`data-seats`): two or three in a row, four as two by two, five or six three across, seven or eight four across; a narrow panel drops a column before a card gets under 150 px. A row stops at 18 rem and the rows sit in the panel's middle, so two seats are two cards, not two full-height columns (found in review). Ready seats are lit in the player's hue with the mint Ready mark; not-ready seats are quieter (neutral line, avatar and name at 55 %). Only a player who just sat down rises in: every roster update used to fade all the cards in again, likely what the audit saw as dimmed. Names take two lines, breaking after `_ . -`. Wide seats show a larger avatar. The frame behind the waiting room and results is opaque, so nothing ghosts through beside a panel sized to its content | `lobby-waiting-room.js`, `keystone-multiplayer.css` |
+| R3 Results voids: four standings rows in a full-height panel (online); a long stats table with no sign it scrolls (local) | Online: the standings panel is as tall as its rows (a long table stops at the column and scrolls), the battle log and chat keep their column; under 77.5em the standings row is `fit-content(62%)` and the log and chat share the rest. Local: while the table runs on below, its foot fades out and a "More below" tile shows; a passive scroll listener and resize measure it, never a frame loop | `keystone-multiplayer.css`, `local-match-end-overlay.js` |
+| H4 Infinity's left panel ran the well's full height with an empty middle; milestone chips and labels at 8-10 px | The plate is as tall as its content, its top on the well's (as single player's score plate). The milestones are a `.sb-meter` row of cells, passed filled in gold, the next the meter's current cell, with their numbers under them (11 px, 10 px in a narrow HUD; the next one cream and `aria-current`); a cell reached locks in once (a transform, no glow). Labels 11 / 10 px. Every value stays | `InfinityHUD.js`, `keystone-solo.css` |
+| H5 The play rail at rest: two dark tiles that read as smudges over bright skies | At rest a cream hairline (26 %) and a near-opaque plate, at 90 % instead of 72 %; touch screens 96 %. Peek still unrolls the names | `keystone-overlays.css` |
+| R4 The online countdown in a round ring | A rounded square, radius xl, its timing unchanged. Local versus' cover countdown (the same light, `countdown-light.js`) was a circle too and follows, so the two stay one | `keystone-multiplayer.css`, `keystone-overlays.css` |
+| Pass 5 find: a star goal that wrapped stranded its star at the panel's left edge | Each goal is one run of text led by its star (a block, the star inline beside the first word), in the ceremony and the results sheet | `odyssey-flow.css`, `odyssey-outcome.css` |
+| Pass 5 find: the chapter recognition line drew a CSS ✓ on a pill | A tile (radius sm) led by the set's `check` once the chapter is complete | `JourneyFlowOverlay.js`, `odyssey-flow.css` |
+
+`#demo-indicator` was already an `.sb-chip` (pass 5) and is unchanged. Checked with captures before
+and after (headless Chrome, WebGPU, 1707 x 1067): the startup shell, the intro's title and prompt,
+a mode's loading cover, the startup failure (closed and with its details open, Copy pressed), the
+performance overlay over play, Records with the Steam boards (the capability shown in a browser),
+the waiting room with 2, 4 of 6 (one not ready, a long name) and 8 players and at 1024 x 768, the
+online countdown and results (4 and 8 players, and 1024 x 768), Local versus' countdown and its
+results at the top and the end of the table, Infinity at 1707 and 1024, the play rail at rest over
+Nimbus Veil, Winter and Cosmic Noir and in its peek, the ceremony's star notes with orb 4's long goal,
+the chapter arrival's line, and Credits & legal's code. The legal code and the Steam panel's before
+frames were taken with the old rule put back on the page. Tests: a pass 6 block in
+`keystone-ui-guards.test.js` (`body` never Space Mono, no blur on the Steam panel, the overlay a plate
+written as text, the failure panel, the seats, the results, Infinity's meter, the rail, the countdowns,
+the star notes and the chapter line), the new `performance-overlay-view.test.js`, and cases in
+`local-match-end-overlay.test.js`, `infinity-hud.test.js` and `startup-error-box.test.js`.
+
+The audit's fix passes 1-6 are done. Pass 7 (the theme icon re-bakes) and pass 8 (the bigger ideas,
+A to E) wait for the owner.

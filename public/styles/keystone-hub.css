@@ -17,7 +17,8 @@
  * ============================================================================== */
 
 #serenity-hub-panel {
-    --hub-pad-x: clamp(20px, 2.6vw, 36px);
+    /* The sheets' side padding (keystone.css), so the head, the strip and the tabs line up. */
+    --hub-pad-x: var(--sb-sheet-pad);
     --hub-pad-top: 22px;
     /* One card radius in every tab, one for rows and fields. */
     --hub-card-r: var(--sb-r-md);
@@ -47,7 +48,7 @@
 .serenity-hub-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 1999;
+    z-index: calc(var(--sb-z-sheet) - 1);
     background:
         radial-gradient(90% 80% at 50% 45%, rgba(var(--sb-night-rgb), 0.62), rgba(5, 4, 14, 0.86) 100%);
     opacity: 0;
@@ -65,7 +66,7 @@
     position: fixed;
     top: 50%;
     left: 50%;
-    z-index: 2000;
+    z-index: var(--sb-z-sheet);
     display: flex;
     flex-direction: column;
     width: min(1080px, calc(100vw - 48px));
@@ -124,26 +125,7 @@
     pointer-events: none;
 }
 
-/* ---- Header: eyebrow, title, close ------------------------------------------------ */
-#serenity-hub-panel .hub-panel-header {
-    position: relative;
-    flex: none;
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 16px;
-    padding: clamp(22px, 3.6vh, 34px) var(--hub-pad-x) 18px;
-    border: 0;
-    background: none;
-}
-
-#serenity-hub-panel .hub-heading {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    min-width: 0;
-}
-
+/* ---- Header: keystone.css's sheet head (.sb-sheet__head: eyebrow, title, Close) ------- */
 #serenity-hub-panel .hub-eyebrow {
     --sb-accent-rgb: var(--sb-mint-rgb);
 }
@@ -163,92 +145,9 @@
     margin-top: calc((1.5em - 7px) / 2);
 }
 
-#serenity-hub-panel .hub-title {
-    margin: 0;
-    font: 700 var(--sb-fs-title) / 1.05 var(--sb-font-display);
-    letter-spacing: -0.01em;
-    text-transform: none;
-    color: var(--sb-text);
-    background: none;
-    -webkit-text-fill-color: currentColor;
-    text-shadow: none;
-    filter: none;
-    animation: none;
-}
-
-#serenity-hub-panel .hub-title::after {
-    content: none;
-}
-
-#serenity-hub-panel .hub-close-btn {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 10px;
-    width: auto;
-    height: auto;
-    min-height: 40px;
-    padding: 0 9px 0 14px;
-    border-radius: 12px;
-    border: 1px solid var(--sb-line-strong);
-    background: rgba(var(--sb-cream-rgb), 0.04);
-    color: var(--sb-text-muted);
-    font: 600 0.6875rem / 1 var(--sb-font-display);
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    box-shadow: none;
-    cursor: pointer;
-    transform: none;
-    transition:
-        color var(--sb-dur-2) var(--sb-ease-lock),
-        background var(--sb-dur-2) var(--sb-ease-lock),
-        border-color var(--sb-dur-2) var(--sb-ease-lock);
-}
-
-#serenity-hub-panel .hub-close-btn:hover {
-    color: var(--sb-text);
-    background: rgba(var(--sb-cream-rgb), 0.09);
-    border-color: rgba(var(--sb-cream-rgb), 0.34);
-    transform: none;
-    box-shadow: none;
-}
-
-#serenity-hub-panel .hub-close-btn:active {
-    transform: translateY(1px);
-}
-
-#serenity-hub-panel .hub-close-btn svg {
-    width: 16px;
-    height: 16px;
-}
-
-#serenity-hub-panel .hub-close-btn .sb-kbd {
-    min-width: 20px;
-    height: 20px;
-    font-size: 0.625rem;
-}
-
-/* ---- Tab strip: words, tile icons, a spectrum underline under the chosen tab ------ */
+/* ---- Tab strip: keystone.css's .sb-tabs; a chosen tab's icon lights in its own hue ---- */
 #serenity-hub-panel .hub-tabs {
-    position: relative;
-    flex: none;
-    display: flex;
-    gap: 2px;
-    margin: 0;
-    padding: 0 var(--hub-pad-x);
-    border: 0;
-    border-radius: 0;
-    /* The hairline is painted inside the strip so the underline can sit on it. */
-    background: linear-gradient(var(--sb-line), var(--sb-line)) 0 100% / 100% 1px no-repeat;
-    box-shadow: none;
-    overflow-x: auto;
-    overflow-y: hidden;
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
-}
-
-#serenity-hub-panel .hub-tabs::-webkit-scrollbar {
-    display: none;
+    margin: 0 var(--hub-pad-x);
 }
 
 #serenity-hub-panel .hub-tab[data-tab='themes'] { --tab-rgb: var(--sb-lavender-rgb); }
@@ -257,101 +156,7 @@
 #serenity-hub-panel .hub-tab[data-tab='sessions'] { --tab-rgb: var(--sb-mint-rgb); }
 
 #serenity-hub-panel .hub-tab {
-    position: relative;
-    display: inline-flex;
-    flex: 0 0 auto;
-    align-items: center;
-    gap: 10px;
-    min-height: 52px;
-    margin: 0;
-    padding: 0 16px 2px 12px;
-    border: 0;
-    border-radius: 12px 12px 0 0;
-    background: transparent;
-    color: var(--sb-text-faint);
-    font: 600 0.6875rem / 1 var(--sb-font-display);
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    box-shadow: none;
-    cursor: pointer;
-    transform: none;
-    transition:
-        color var(--sb-dur-2) var(--sb-ease-lock),
-        background var(--sb-dur-2) var(--sb-ease-lock);
-}
-
-#serenity-hub-panel .hub-tab__icon {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 8px;
-    border: 1px solid var(--sb-line);
-    color: rgba(var(--tab-rgb), 0.55);
-    transition:
-        color var(--sb-dur-2) var(--sb-ease-lock),
-        border-color var(--sb-dur-2) var(--sb-ease-lock),
-        background var(--sb-dur-2) var(--sb-ease-lock);
-}
-
-#serenity-hub-panel .hub-tab__icon svg {
-    width: 16px;
-    height: 16px;
-    stroke-width: 1.6;
-}
-
-#serenity-hub-panel .hub-tab:hover {
-    color: var(--sb-text-muted);
-    background: rgba(var(--sb-cream-rgb), 0.035);
-    transform: none;
-}
-
-#serenity-hub-panel .hub-tab.active {
-    color: var(--sb-text);
-    background: linear-gradient(180deg, rgba(var(--tab-rgb), 0) 0%, rgba(var(--tab-rgb), 0.07) 100%);
-    border: 0;
-    box-shadow: none;
-}
-
-#serenity-hub-panel .hub-tab.active .hub-tab__icon {
-    color: rgb(var(--tab-rgb));
-    border-color: rgba(var(--tab-rgb), 0.4);
-    background: rgba(var(--tab-rgb), 0.1);
-    filter: none;
-    transform: none;
-}
-
-#serenity-hub-panel .hub-tab::after {
-    content: '';
-    position: absolute;
-    left: 12px;
-    right: 16px;
-    bottom: 0;
-    height: 2px;
-    border-radius: 2px;
-    background: var(--sb-spectrum);
-    opacity: 0;
-    transform: scaleX(0.2);
-    transform-origin: left center;
-    transition:
-        opacity var(--sb-dur-1) linear,
-        transform var(--sb-dur-3) var(--sb-ease-lock);
-    animation: none;
-}
-
-#serenity-hub-panel .hub-tab.active::after {
-    opacity: 1;
-    transform: none;
-}
-
-/* The strip clips vertically, so its focus ring sits just inside the tab. */
-#serenity-hub-panel .hub-tab:focus-visible {
-    outline: 2px solid rgba(var(--sb-cream-rgb), 0.82);
-    outline-offset: -3px;
-    box-shadow: none;
+    --sb-tab-accent: rgb(var(--tab-rgb));
 }
 
 /* ---- Content: one scroll container for every tab ---------------------------------- */
@@ -378,7 +183,7 @@
 
 #serenity-hub-panel .hub-tab-content::-webkit-scrollbar-thumb {
     border: 3px solid transparent;
-    border-radius: 6px;
+    border-radius: var(--sb-r-xs);
     background: rgba(var(--sb-cream-rgb), 0.2) padding-box;
 }
 
@@ -422,23 +227,11 @@
 }
 
 /* ---- Shared content patterns ---------------------------------------------------- */
-#serenity-hub-panel .hub-sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    clip-path: inset(50%);
-    white-space: nowrap;
-    border: 0;
-}
-
-#serenity-hub-panel .sb-btn {
+/* Not the head's Close, which keeps the sheets' one size (keystone.css .sb-sheet__close). */
+#serenity-hub-panel .sb-btn:not(.sb-sheet__close) {
     --sb-btn-h: 44px;
     padding: 0 18px;
-    font-size: 0.6875rem;
+    font-size: var(--sb-fs-label);
 }
 
 #serenity-hub-panel .sb-btn .cs-icon {
@@ -538,7 +331,7 @@
     align-items: baseline;
     gap: 10px;
     color: rgb(var(--tc-rgb));
-    font: 600 0.8125rem / 1.45 var(--sb-font-text);
+    font: 600 var(--sb-fs-small) / 1.45 var(--sb-font-text);
     letter-spacing: 0.01em;
 }
 
@@ -609,7 +402,7 @@
     border-radius: 9px;
     background: rgba(13, 11, 30, 0.78);
     color: var(--sb-text);
-    font: 600 0.6875rem / 1.2 var(--sb-font-display);
+    font: 600 var(--sb-fs-label) / 1.2 var(--sb-font-display);
     letter-spacing: 0.1em;
     text-transform: uppercase;
     white-space: nowrap;
@@ -673,7 +466,7 @@
     display: block;
     overflow: hidden;
     color: var(--sb-text);
-    font: 600 0.8125rem / 1.3 var(--sb-font-display);
+    font: 600 var(--sb-fs-small) / 1.3 var(--sb-font-display);
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -681,7 +474,7 @@
 /* Where the browser can tell that the bar is stuck, the name shows only then: above it, the
    featured world already says it. (The bar's height does not change: the button sets it.) */
 @supports (container-type: scroll-state) {
-    @media (min-width: 701px) {
+    @media (min-width: 43.8125em) {
         #serenity-hub-panel .themes-lib__bar { container-type: scroll-state; }
 
         /* Out of sight, not out of the status line: a screen reader still hears which world. */
@@ -755,7 +548,7 @@
 
 #serenity-hub-panel .theme-params-toggle__state {
     color: var(--sb-text-muted);
-    font: 600 0.625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.14em;
     text-transform: uppercase;
 }
@@ -799,7 +592,7 @@
 
 #serenity-hub-panel .theme-param-value {
     color: var(--sb-text);
-    font: 600 0.75rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-caption) / 1 var(--sb-font-display);
     font-variant-numeric: tabular-nums;
     text-align: right;
 }
@@ -888,7 +681,7 @@
     border: 1px solid var(--sb-line-strong);
     background: rgba(var(--sb-night-rgb), 0.45);
     color: var(--sb-text);
-    font: 500 0.9375rem / 1 var(--sb-font-text);
+    font: 500 var(--sb-fs-body) / 1 var(--sb-font-text);
     letter-spacing: 0;
     outline: none;
     box-shadow: none;
@@ -970,7 +763,7 @@
     border-radius: 7px;
     background: transparent;
     color: var(--sb-text-muted);
-    font: 600 0.625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.1em;
     text-transform: uppercase;
     white-space: nowrap;
@@ -1015,7 +808,7 @@
     border: 1px solid var(--sb-line);
     background: rgba(var(--sb-cream-rgb), 0.025);
     color: var(--sb-text-muted);
-    font: 600 0.625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.08em;
     text-transform: uppercase;
     white-space: nowrap;
@@ -1195,7 +988,7 @@
     margin: 0;
     overflow: hidden;
     color: var(--sb-text);
-    font: 600 0.8125rem / 1.25 var(--sb-font-display);
+    font: 600 var(--sb-fs-small) / 1.25 var(--sb-font-display);
     letter-spacing: 0;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1205,7 +998,7 @@
 #serenity-hub-panel .theme-meta {
     overflow: hidden;
     color: rgba(var(--tc-rgb), 0.82);
-    font: 500 0.75rem / 1.3 var(--sb-font-text);
+    font: 500 var(--sb-fs-caption) / 1.3 var(--sb-font-text);
     font-variant-numeric: tabular-nums;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1228,11 +1021,11 @@
     display: inline-flex;
     align-items: center;
     padding: 5px 7px;
-    border-radius: 6px;
+    border-radius: var(--sb-r-xs);
     border: 1px solid var(--sb-line-strong);
     background: rgba(var(--sb-night-rgb), 0.72);
     color: var(--sb-text);
-    font: 600 0.5625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.16em;
     text-transform: uppercase;
 }
@@ -1254,7 +1047,7 @@
     background: rgba(var(--sb-night-rgb), 0.82);
     color: var(--sb-text);
     /* Two lines on the narrowest cards rather than a clipped one. */
-    font: 600 0.5625rem / 1.35 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1.35 var(--sb-font-display);
     letter-spacing: 0.14em;
     text-align: center;
     text-transform: uppercase;
@@ -1481,14 +1274,14 @@
     align-items: center;
     gap: 12px;
     color: var(--sb-text-faint);
-    font: 600 0.6875rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-label) / 1 var(--sb-font-display);
     font-variant-numeric: tabular-nums;
 }
 
 #serenity-hub-panel .progress-bar-container {
     position: relative;
     padding: 10px 0;
-    border-radius: 6px;
+    border-radius: var(--sb-r-xs);
     cursor: pointer;
 }
 
@@ -1574,7 +1367,7 @@
 #serenity-hub-panel .control-btn.primary {
     width: 58px;
     height: 54px;
-    border-radius: 14px;
+    border-radius: var(--sb-r-md);
     border-color: transparent;
     background: var(--sb-keystone);
     color: var(--sb-keystone-ink);
@@ -1641,7 +1434,7 @@
     gap: 8px;
     min-width: 0;
     color: var(--sb-text-muted);
-    font: 600 0.625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.16em;
     text-transform: uppercase;
     cursor: pointer;
@@ -1712,7 +1505,7 @@
 #serenity-hub-panel .volume-value {
     min-width: 0;
     color: var(--sb-text);
-    font: 600 0.75rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-caption) / 1 var(--sb-font-display);
     font-variant-numeric: tabular-nums;
     text-align: right;
 }
@@ -1772,7 +1565,7 @@
 }
 
 #serenity-hub-panel .mute-text {
-    font: 600 0.6875rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-label) / 1 var(--sb-font-display);
     letter-spacing: 0.14em;
     text-transform: uppercase;
 }
@@ -1816,7 +1609,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
     border: 1px solid var(--sb-line-strong);
     background: none;
     color: var(--sb-text-muted);
-    font: 600 0.625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.14em;
     text-transform: uppercase;
 }
@@ -1922,7 +1715,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
 #serenity-hub-panel .playlist-item-artist {
     margin: 0;
     color: var(--sb-text-faint);
-    font: 500 0.75rem / 1.2 var(--sb-font-text);
+    font: 500 var(--sb-fs-caption) / 1.2 var(--sb-font-text);
 }
 
 #serenity-hub-panel .playlist-item-icon {
@@ -2087,7 +1880,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
     padding: 0;
     border: 0;
     color: rgba(var(--sb-cream-rgb), 0.5);
-    font: 600 0.5625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.22em;
     text-align: left;
     text-transform: uppercase;
@@ -2119,7 +1912,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
     border-radius: 0;
     background: none;
     color: rgba(var(--sb-cream-rgb), 0.84);
-    font: 500 0.9375rem / 1.3 var(--sb-font-text);
+    font: 500 var(--sb-fs-body) / 1.3 var(--sb-font-text);
     text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7);
     transform: none;
 }
@@ -2137,7 +1930,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
     height: 28px;
     padding: 0 8px;
     color: rgb(var(--sb-cream-rgb));
-    font: 600 0.6875rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-label) / 1 var(--sb-font-display);
     letter-spacing: 0.04em;
     text-transform: none;
 }
@@ -2147,7 +1940,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
     padding: 0;
     border-top: 0;
     color: rgba(var(--sb-cream-rgb), 0.5);
-    font: 500 0.8125rem / 1.4 var(--sb-font-text);
+    font: 500 var(--sb-fs-small) / 1.4 var(--sb-font-text);
     font-style: normal;
     text-align: center;
 }
@@ -2157,7 +1950,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
     vertical-align: middle;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 40em) {
     #gamepad-hints-overlay.gamepad-hints {
         align-content: start;
         padding: calc(var(--sb-play-inset, 16px) + var(--sb-play-tile, 40px) + 24px) 20px 32px;
@@ -2188,7 +1981,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
  * height back. The first session's Begin is in view as the tab opens, at 1280 x 720 as
  * at 1600 x 900.
  * ================================================================================ */
-@media (min-width: 761px) {
+@media (min-width: 47.5625em) {
     #serenity-hub-panel .sukha {
         display: grid;
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -2255,14 +2048,14 @@ body.custom-cursor-active.serenity-volume-dragging * {
     max-height: max(120px, calc(46vh - 196px));
 }
 
-@media (max-height: 760px) and (min-width: 761px) {
+@media (max-height: 47.5em) and (min-width: 47.5625em), (max-height: 760px) and (min-width: 47.5625em) {
     #serenity-hub-panel .sukha-card__body { gap: 6px; }
     #serenity-hub-panel .sukha-card h3 { margin-top: 4px; }
     #serenity-hub-panel .sukha-card__facts { margin: 6px 0 10px; }
 }
 
 /* Phones: one column; a tighter opening and a lower band keep Begin in view. */
-@media (max-width: 760px) {
+@media (max-width: 47.5em) {
     #serenity-hub-panel .sukha { gap: 16px; }
     #serenity-hub-panel .sukha__intro h2 { margin: 10px 0 8px; font-size: 1.2rem; }
     #serenity-hub-panel .sukha__intro p { font-size: var(--sb-fs-small); line-height: 1.55; }
@@ -2270,19 +2063,17 @@ body.custom-cursor-active.serenity-volume-dragging * {
 }
 
 /* =================================================================================
- * Responsive
+ * Responsive. Breakpoints in em (px / 16), so a larger browser text size takes the
+ * narrower layout; a short window still counts in px too, as the menu's do.
  * ================================================================================ */
-@media (max-width: 1100px) {
+@media (max-width: 68.75em) {
     #serenity-hub-panel .music-tab {
         grid-template-columns: minmax(0, 1fr);
     }
 }
 
-@media (max-height: 760px) and (min-width: 701px) {
+@media (max-height: 47.5em) and (min-width: 43.8125em), (max-height: 760px) and (min-width: 43.8125em) {
     #serenity-hub-panel { --hub-pad-top: 18px; }
-    #serenity-hub-panel .hub-panel-header { padding-top: 20px; padding-bottom: 14px; }
-    #serenity-hub-panel .hub-heading { gap: 9px; }
-    #serenity-hub-panel .hub-tab { min-height: 46px; }
     /* A short sheet: the featured world gives height back to the grid. */
     #serenity-hub-panel .themes-lib__hero { min-height: 188px; }
     #serenity-hub-panel .themes-lib__hero-art { min-height: 160px; }
@@ -2291,9 +2082,8 @@ body.custom-cursor-active.serenity-volume-dragging * {
 }
 
 /* Phones: the sheet fills the screen, hints fold away (touch has no keys). */
-@media (max-width: 700px) {
+@media (max-width: 43.75em) {
     #serenity-hub-panel {
-        --hub-pad-x: 16px;
         --hub-pad-top: 16px;
     }
 
@@ -2304,11 +2094,6 @@ body.custom-cursor-active.serenity-volume-dragging * {
         border-radius: var(--sb-r-lg);
     }
 
-    #serenity-hub-panel .hub-panel-header {
-        align-items: center;
-        padding: 18px var(--hub-pad-x) 12px;
-    }
-
     /* Some tabs' eyebrows wrap to two lines here. Room for both, filled from the bottom,
        keeps the title and the tab strip still as the tabs change. */
     #serenity-hub-panel .hub-heading {
@@ -2316,30 +2101,6 @@ body.custom-cursor-active.serenity-volume-dragging * {
         justify-content: flex-end;
         min-height: calc(var(--sb-fs-label) * 3 + 9px + var(--sb-fs-title) * 1.05);
     }
-
-    #serenity-hub-panel .hub-close-btn {
-        width: 40px;
-        padding: 0;
-        justify-content: center;
-    }
-
-    #serenity-hub-panel .hub-close-btn__label,
-    #serenity-hub-panel .hub-close-btn .sb-kbd {
-        display: none;
-    }
-
-    /* Words only, so all four tabs fit a phone's width. */
-    #serenity-hub-panel .hub-tabs { gap: 0; }
-
-    #serenity-hub-panel .hub-tab {
-        min-height: 46px;
-        padding: 0 9px 2px;
-        font-size: 0.5625rem;
-        letter-spacing: 0.12em;
-    }
-
-    #serenity-hub-panel .hub-tab::after { left: 9px; right: 9px; }
-    #serenity-hub-panel .hub-tab__icon { display: none; }
 
     /* The featured world stacks: its art above its words (as the Breathing tab does). */
     #serenity-hub-panel .themes-lib__hero { grid-template-columns: minmax(0, 1fr); min-height: 0; }
@@ -2433,13 +2194,12 @@ body.custom-cursor-active.serenity-volume-dragging * {
 
 /* A very short sheet (a phone on its side): a stuck bar would take half of what is left, so it
    leaves with the page. The chosen card's own "Press again to use" still applies a theme. */
-@media (max-height: 480px) {
+@media (max-height: 30em), (max-height: 480px) {
     #serenity-hub-panel .themes-lib__bar { position: static; }
 }
 
 @media (hover: none) and (pointer: coarse) {
     #serenity-hub-panel .hub-footer { display: none; }
-    #serenity-hub-panel .hub-close-btn .sb-kbd { display: none; }
 }
 
 /* ---- Reduced motion: keep the lock, drop the travel and the breathing -------------- */
@@ -2455,7 +2215,6 @@ body.custom-cursor-active.serenity-volume-dragging * {
         animation: none !important;
     }
 
-    #serenity-hub-panel .hub-tab::after,
     #serenity-hub-panel .theme-card,
     #serenity-hub-panel .theme-card::before,
     #serenity-hub-panel .theme-icon-img,
@@ -2562,7 +2321,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
     outline-offset: 3px;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 45em) {
     #serenity-hub-panel .themes-lib__drift-row { grid-template-columns: 1fr; }
     #serenity-hub-panel .themes-lib__drift-options { justify-content: flex-start; }
 }

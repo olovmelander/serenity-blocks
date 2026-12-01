@@ -4,6 +4,7 @@ import { getOdysseyThemePresentationPalette } from '../../core/odyssey/theme-pre
 import { resolveHubThemeThumbnailUrl } from '../serenity-hub/theme-thumbnail-manifest.js';
 import { el } from './keystone-sheet.js';
 import { countWords } from './journey-pacing.js';
+import { odysseyStarHtml } from './odyssey-orb-art.js';
 
 // Outcome sheets can be rebuilt after visiting Results. The durable award is
 // independent of presentation; this weak ownership never retains old sessions.
@@ -59,7 +60,10 @@ function createArtwork(themeId, { ceremony }) {
         image.addEventListener('error', () => { image.hidden = true; }, { once: true });
         artwork.appendChild(image);
     }
-    artwork.appendChild(el('span', 'ody-theme-reward__seal', '✦'));
+    // The seal that opens on the reward: Odyssey's one star as decoration, its line alone.
+    const seal = el('span', 'ody-theme-reward__seal');
+    seal.innerHTML = odysseyStarHtml(false);
+    artwork.appendChild(seal);
     return artwork;
 }
 

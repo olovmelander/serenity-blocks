@@ -1,33 +1,33 @@
 /**
  * The last-resort box when bootstrap() throws after the startup shell is gone. The
  * message is text, not markup, and a release build has no console to point at, so it
- * offers a restart instead (audit BOOT-02).
+ * offers a restart instead (audit BOOT-02). It is the startup shell's failure panel
+ * (index.html, main.css `.startup-failure`): one plain sentence, Restart, and the error
+ * folded behind Show details.
  * @param {unknown} error
  * @returns {HTMLElement}
  */
 export function showStartupErrorBox(error) {
-    const box = document.createElement('div');
+    const make = (tag, className, text = '') => {
+        const node = document.createElement(tag);
+        node.className = className;
+        if (text) node.textContent = text;
+        return node;
+    };
+    const box = make('div', 'startup-failure startup-failure--late sb-panel');
     box.setAttribute('role', 'alert');
-    box.style.cssText = [
-        'position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%)',
-        'background: rgba(239, 68, 68, 0.9); color: white; padding: 20px; border-radius: 8px',
-        'font-family: Arial, sans-serif; max-width: 500px; z-index: 10000',
-    ].join('; ');
-    const title = document.createElement('h2');
-    title.style.cssText = 'margin: 0 0 10px 0;';
-    title.textContent = 'Failed to Start Game';
-    const message = document.createElement('p');
-    message.style.cssText = 'margin: 0; overflow-wrap: anywhere;';
-    message.textContent = (error instanceof Error ? error.message : '') || String(error);
-    const restart = document.createElement('button');
+    const title = make('h2', 'startup-failure__title', 'Serenity Blocks could not start');
+    const sentence = 'Something went wrong while the game was starting. Restarting usually fixes it.';
+    const lead = make('p', 'startup-failure__lead', sentence);
+    const restart = make('button', 'sb-btn sb-btn--primary startup-failure__restart', 'Restart');
     restart.type = 'button';
-    restart.textContent = 'Restart';
-    restart.style.cssText = [
-        'margin-top: 14px; padding: 6px 18px; border: 1px solid white; border-radius: 6px',
-        'background: transparent; color: white; font: inherit; cursor: pointer',
-    ].join('; ');
     restart.addEventListener('click', () => window.location.reload());
-    box.append(title, message, restart);
+    const details = make('details', 'startup-failure__details');
+    const summary = make('summary', 'startup-failure__summary', 'Show details');
+    const text = (error instanceof Error ? error.message : '') || String(error);
+    const message = make('pre', 'startup-failure__detail', text);
+    details.append(summary, message);
+    box.append(title, lead, restart, details);
     document.body.appendChild(box);
     restart.focus();
     return box;

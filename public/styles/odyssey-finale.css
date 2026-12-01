@@ -276,18 +276,12 @@
     font-size: 0.85em;
 }
 
-.ody-finale__station-stars i {
+/* Odyssey's one star (odyssey-shared.css .sb-ody-star), earned: gold. */
+.ody-finale__station-stars .sb-ody-star {
     display: block;
     width: 11px;
     height: 11px;
     margin-left: 3px;
-}
-
-.ody-finale__station-stars svg {
-    display: block;
-    width: 100%;
-    height: 100%;
-    fill: var(--sb-gold);
 }
 
 /* ---- The last theme, at the ceremony size ------------------------------------------------ */

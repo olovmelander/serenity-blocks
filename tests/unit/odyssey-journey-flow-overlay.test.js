@@ -491,6 +491,8 @@ describe('Odyssey journey flow overlay', () => {
         expect(content.scrollTop).toBe(0);
         expect(document.activeElement).toBe(title);
         expect(title.tabIndex).toBe(-1);
+        // Focused to be read out, not to be pressed: no focus ring round the heading.
+        expect(title.dataset.focusRing).toBe('none');
         document.dispatch('keydown', { key: 'Tab' });
         expect(document.activeElement).toBe(action(modal, 'next'));
         expect(action(modal, 'next').focusOptions?.preventScroll).not.toBe(true);
@@ -968,7 +970,10 @@ describe('Odyssey journey flow overlay', () => {
             },
         });
         const recognition = nodes(modal).find((node) => node.className === 'ody-flow__recognition');
-        expect(recognition.textContent).toBe('Chapter 1 behind you · 1 of 5 orbs · ✦ 1 of 15');
+        // The stars are counted with Odyssey's one star (gold), "stars" said to readers.
+        expect(nodes(recognition).map((node) => node.textContent).join(''))
+            .toBe('Chapter 1 behind you · 1 of 5 orbs · 1 of 15 stars');
+        expect(nodes(recognition).find((node) => node.className === 'sb-ody-star is-earned')).toBeTruthy();
         expect(recognition.dataset.complete).toBe('false');
         modal.dispose();
     });
@@ -993,7 +998,8 @@ describe('Odyssey journey flow overlay', () => {
         })).toBe(true);
         const recognition = nodes(modal).find((node) => node.className === 'ody-flow__recognition');
         expect(recognition.hidden).toBe(false);
-        expect(recognition.textContent).toBe('Chapter 1 complete · 5 of 5 orbs · ✦ 12 of 15');
+        expect(nodes(recognition).map((node) => node.textContent).join(''))
+            .toBe('Chapter 1 complete · 5 of 5 orbs · 12 of 15 stars');
         expect(recognition.dataset.complete).toBe('true');
         const breath = nodes(modal).find((node) => node.className === 'ody-breath');
         expect(breath).toBeTruthy();

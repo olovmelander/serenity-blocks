@@ -20,6 +20,8 @@
  */
 import { watchOdysseyChapterInView } from './odyssey-chapter-look.js';
 import { buildOdysseyNavigatorModel } from './odyssey-navigator-model.js';
+import { odysseyStarHtml } from './odyssey-orb-art.js';
+import { csIcon } from '../components/cosmic-icons.js';
 
 /** A keycap, and the controller button that does the same (body.sb-input-gamepad swaps them). */
 function keys(label, pad) {
@@ -59,11 +61,11 @@ export function createBoardInfoOverlay({ autoContinue = true, onAutoContinueChan
                     </div>
                     <span class="odyssey-map-meter" id="odyssey-map-meter" aria-hidden="true"></span>
                 </div>
-                <span id="odyssey-header-stars" class="odyssey-header-line">★ 0</span>
+                <span id="odyssey-header-stars" class="odyssey-header-line">${odysseyStarHtml(true)} 0</span>
                 <span id="odyssey-header-progress" class="odyssey-header-line">Progress: 0%</span>
                 <button type="button" id="odyssey-header-charms" aria-haspopup="dialog"
                     title="Clearing an orb leaves you a charm. Press 1–4 during an orb to use one."
-                    >◇ No charms yet</button>
+                    >${csIcon('charm', 14)} No charms yet</button>
             </div>
         </div>
         <div id="odyssey-chapter-arrival-card" class="odyssey-chapter-arrival-card" aria-live="polite">
@@ -84,7 +86,7 @@ export function createBoardInfoOverlay({ autoContinue = true, onAutoContinueChan
                         <h2 id="level-panel-name">Orb</h2>
                         <p id="level-panel-chapter" class="level-chapter">Chapter 1</p>
                         <div id="level-panel-stars" class="level-stars" role="img"
-                            aria-label="0 of 3 stars earned">☆☆☆</div>
+                            aria-label="0 of 3 stars earned">${odysseyStarHtml(false).repeat(3)}</div>
                     </div>
                 </div>
                 <p id="level-panel-description" class="level-description"></p>
@@ -112,7 +114,8 @@ export function createBoardInfoOverlay({ autoContinue = true, onAutoContinueChan
                         aria-describedby="odyssey-flow-preference-hint">
                     <span class="odyssey-flow-preference__copy">
                         <span>Flow to the next orb automatically</span>
-                        <small id="odyssey-flow-preference-hint">Chapter arrivals always wait for you.</small>
+                        <small class="sb-sr-only" id="odyssey-flow-preference-hint">
+                            Chapter arrivals always wait for you.</small>
                     </span>
                 </label>
             </div>

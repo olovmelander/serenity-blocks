@@ -1,6 +1,7 @@
 import { getThemeForMusic } from '../../core/progression/theme-music-catalog.js';
 import { getThemeMeta } from '../../themes/theme-registry.js';
 import { THEME_LOCK_ICON } from './ThemeCollectionView.js';
+import { csIcon } from '../components/cosmic-icons.js';
 
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -54,7 +55,7 @@ export class MusicCollectionView {
             : 'Each Odyssey world brings a song home. Collect its theme and music together.';
         return `<p class="music-collection-note">${note}</p>`
             + '<section class="music-collection-detail" aria-labelledby="music-detail-title" hidden></section>'
-            + '<p class="hub-sr-only" data-music-collection-status role="status" aria-live="polite"></p>';
+            + '<p class="sb-sr-only" data-music-collection-status role="status" aria-live="polite"></p>';
     }
 
     renderRowCopy(trackKey) {
@@ -125,11 +126,11 @@ export class MusicCollectionView {
                 <img src="${escapeHtml(art)}" alt="" decoding="async" /></span>` : ''}
             <div class="music-collection-detail__body">
             <p class="sb-eyebrow">${eyebrow}</p>
-            <h4 id="music-detail-title" tabindex="-1">${escapeHtml(song.name)}</h4>
+            <h4 id="music-detail-title" tabindex="-1" data-focus-ring="none">${escapeHtml(song.name)}</h4>
             <p>${escapeHtml(copy)}</p>
             <div class="music-collection-detail__actions">
             ${state.owned ? '' : `<button type="button" class="sb-btn sb-btn--primary" data-music-explore
-                ${route.allowed ? '' : 'disabled'}>Continue Odyssey <span aria-hidden="true">→</span></button>`}
+                ${route.allowed ? '' : 'disabled'}>Continue Odyssey ${csIcon('chevron', 16)}</button>`}
             <button type="button" class="sb-btn music-detail-close" data-music-detail-close>Back to songs</button>
             </div>
             ${state.owned || route.allowed ? ''

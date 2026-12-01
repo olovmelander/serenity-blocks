@@ -116,7 +116,7 @@ describe('Odyssey theme collection reward', () => {
         // The stars land one beat apart.
         const stars = main.children.find((node) => node.className === 'sb-star-row sb-ody-stars');
         expect(stars.children.map((star) => star.style.animationDelay)).toEqual(['250ms', '410ms', '570ms']);
-        expect(stars.children.map((star) => star.className)).toEqual(['is-earned', 'is-earned', '']);
+        expect(stars.children.map((star) => star.className)).toEqual(['sb-ody-star is-earned', 'sb-ody-star is-earned', 'sb-ody-star']);
         expect(stars['aria-label']).toBe('2 of 3 stars');
         modal.dispose();
     });

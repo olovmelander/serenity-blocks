@@ -82,10 +82,11 @@ export const SHEETS = Object.freeze([
         focus: ['.demo-card .btn-play', '#import-demo-btn'],
     },
     {
+        // An empty tab offers its mode's Play (records-view.js): that, not Close, comes first.
         name: 'highScores',
         id: 'high-scores-modal',
         back: 'close-high-scores',
-        focus: ['.play-demo-btn', '#close-high-scores'],
+        focus: ['.play-demo-btn', '.hs-empty__play', '#close-high-scores'],
     },
     {
         name: 'demoComplete',

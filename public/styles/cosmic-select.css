@@ -72,9 +72,11 @@
     white-space: nowrap;
 }
 
+/* The set's chevron (cosmic-select.js draws it turned down); open, it turns up. */
 .cosmic-select__chevron {
+    display: inline-flex;
+    flex: none;
     color: var(--sb-text-muted);
-    font-size: 12px;
     transition: transform var(--sb-dur-2) var(--sb-ease-lock);
 }
 
@@ -145,7 +147,7 @@
     top: auto;
     left: auto;
     right: auto;
-    z-index: 2147483000;
+    z-index: var(--sb-z-select-list);
 }
 
 .cosmic-select__option {

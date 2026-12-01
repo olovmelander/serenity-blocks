@@ -38,11 +38,19 @@ describe('showStartupErrorBox', () => {
 
         expect(body.children).toEqual([box]);
         expect(box.attributes.role).toBe('alert');
-        const [title, message, restart] = box.children;
-        expect(title.textContent).toBe('Failed to Start Game');
+        // The startup shell's failure panel: a plain sentence, Restart, the error folded away.
+        expect(box.className).toBe('startup-failure startup-failure--late sb-panel');
+        const [title, lead, restart, details] = box.children;
+        expect(title.textContent).toBe('Serenity Blocks could not start');
+        expect(lead.textContent).toMatch(/^Something went wrong while the game was starting\./);
+        const [summary, message] = details.children;
+        expect(details.tagName).toBe('details');
+        expect(summary.textContent).toBe('Show details');
         expect(message.textContent).toBe('<img src=x onerror=alert(1)>');
         expect(box).not.toHaveProperty('innerHTML');
+        expect(box.style).toEqual({});
         expect(restart.textContent).toBe('Restart');
+        expect(restart.className).toBe('sb-btn sb-btn--primary startup-failure__restart');
         expect(restart.focus).toHaveBeenCalledOnce();
         restart.click();
         expect(reload).toHaveBeenCalledOnce();
@@ -51,6 +59,6 @@ describe('showStartupErrorBox', () => {
     it('names a thrown non-Error value', () => {
         vi.stubGlobal('document', { body: fakeElement('body'), createElement: fakeElement });
         vi.stubGlobal('window', { location: { reload: vi.fn() } });
-        expect(showStartupErrorBox('init timed out').children[1].textContent).toBe('init timed out');
+        expect(showStartupErrorBox('init timed out').children[3].children[1].textContent).toBe('init timed out');
     });
 });

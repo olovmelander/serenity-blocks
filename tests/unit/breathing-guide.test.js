@@ -549,6 +549,14 @@ describe('breathing over the theme (Serenity Mode)', () => {
 });
 
 describe('breathing guide controls', () => {
+    it('ends a standalone practice on a pad\'s B, as on Escape (UI audit 2026-11-30, pass 2)', () => {
+        expect(guide.backAction()).toBe(false); // nothing to end
+        guide.start();
+        expect(guide.backAction()).toBe(true);
+        expect(guide.isActive).toBe(false);
+        expect(guide.confirm.hidden).toBe(true);
+    });
+
     it('ends a standalone practice on Escape and keeps the key from the mode behind it', () => {
         guide.start();
         const event = key('Escape');
@@ -841,6 +849,20 @@ describe('breathing guide under a session', () => {
         guide.backAction();
         expect(control).toHaveBeenLastCalledWith('end');
         expect(guide.confirm.hidden).toBe(true);
+    });
+
+    it('pairs each keycap with the pad button that does the same (audit N9, 2026-11-30)', () => {
+        const caps = (node) => node.children.filter((child) => child.tagName === 'KBD')
+            .map((cap) => `${'pad' in cap.dataset ? 'pad' : 'key'}:${cap.textContent}`);
+        // B ends a practice and asks to end a session (backAction), in every mode (pass 2).
+        expect(caps(guide.endButton)).toEqual(['key:Esc', 'pad:B']);
+        guide.setExternalControl(true);
+        expect(caps(guide.endButton)).toEqual(['key:Esc', 'pad:B']);
+        guide.setExternalControl(false);
+        expect(caps(guide.endButton)).toEqual(['key:Esc', 'pad:B']);
+        // Asked to end, Escape or A carries on (primaryAction).
+        const keepGoing = guide.confirm.children.find((child) => child.dataset.action === 'keep-going');
+        expect(caps(keepGoing)).toEqual(['key:Esc', 'pad:A']);
     });
 
     it('gives the pause button back its own name after a session ends paused', () => {

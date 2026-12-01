@@ -16,7 +16,7 @@ import {
 } from './components/steam-leaderboard-panel.js';
 import { csIcon } from './components/cosmic-icons.js';
 import { normalizeWheelDeltaToPixels } from '../utils/wheel-routing.js';
-import { installSheetInput } from './sheet-input.js';
+import { SHEETS, getSheetInitialFocus, installSheetInput } from './sheet-input.js';
 import { installKeyboardMenuNavigation } from './keyboard-menu-navigation.js';
 import { isGameOverArmed, markGameOverShown } from './game-over-arm.js';
 import { statisticsForMode } from '../core/progression/score-statistics.js';
@@ -233,6 +233,9 @@ export class ModalManager {
 /** Keycaps for a sheet's primary button: Enter, or A on a controller. */
 const PRIMARY_KEYS = '<kbd class="sb-kbd" data-key aria-hidden="true">Enter</kbd>'
     + '<kbd class="sb-kbd" data-pad aria-hidden="true">A</kbd>';
+/** Keycaps for a sheet's way back: Escape, or B on a controller (sheet-input.js, gamepad-controller.js). */
+const BACK_KEYS = '<kbd class="sb-kbd" data-key aria-hidden="true">Esc</kbd>'
+    + '<kbd class="sb-kbd" data-pad aria-hidden="true">B</kbd>';
 
 function formatDuration(durationMs) {
     const minutes = Math.floor(durationMs / 60000);
@@ -407,16 +410,25 @@ export async function showGameOverModal(
         const snapshot = await highScoreManager.getStatistics();
         const stats = statisticsForMode(snapshot, mode);
         const id = runIdFor(gameState);
-        const previous = snapshot.recordBook ? Object.entries(snapshot.recordBook.runs).reduce((best, [key, run]) => (
-            key !== id && run.mode === mode ? Math.max(best, run.score || 0) : best
-        ), statisticsForMode(snapshot.recordBook.base, mode).highestScore || 0) : null;
+        const book = snapshot.recordBook;
+        const earlier = book
+            ? Object.entries(book.runs || {}).filter(([key, run]) => key !== id && run.mode === mode).map(([, run]) => run)
+            : [];
+        const base = book ? statisticsForMode(book.base, mode) : null;
+        const previous = book
+            ? earlier.reduce((best, run) => Math.max(best, run.score || 0), base.highestScore || 0)
+            : null;
+        // No earlier game of this mode at all: nothing to measure against ("Previous best 0").
+        const firstGame = Boolean(book) && !earlier.length && !base.totalGames && !base.highestScore;
 
         if (!shouldPresent()) {
             return false;
         }
 
         let previousBestRow = '';
-        if (previous !== null) {
+        if (firstGame) {
+            previousBestRow = '<p class="run-previous-best">Your first record</p>';
+        } else if (previous !== null) {
             const difference = Math.abs(score - previous).toLocaleString();
             const direction = score > previous ? 'higher' : 'lower';
             const delta = score === previous ? 'Tied' : `${difference} ${direction}`;
@@ -548,6 +560,7 @@ function presentGameOverModal(modalManager, callbacks, shouldPresent) {
             </button>
             <button type="button" id="game-over-main-menu" class="sb-btn">
                 ${csIcon('home', 16, 'btn-icon-svg')}<span>Main menu</span>
+                ${BACK_KEYS}
             </button>
         `;
 
@@ -729,6 +742,23 @@ function syncRecordsTabs(mode) {
     });
 }
 
+/**
+ * What Records says about Steam Cloud, or null. Only the desktop build (its preload bridge)
+ * can reach Steam: in a browser the sync queue only fills, nothing is pending and nothing
+ * failed, so it says nothing there. On the desktop a pending or failed sync always shows,
+ * with its Retry and recovery copy.
+ * @param {{ cloudIssue?: string|null, pendingUploads?: Map<string, unknown>,
+ *   uploadingEntries?: Map<string, unknown> } | null | undefined} cloud
+ * @param {{ electronAPI?: { invoke?: Function } } | undefined} [win]
+ * @returns {string|null}
+ */
+export function recordsCloudNotice(cloud, win = /** @type {any} */ (globalThis.window)) {
+    if (typeof win?.electronAPI?.invoke !== 'function') return null;
+    const pending = (cloud?.pendingUploads?.size ?? 0) > 0 || (cloud?.uploadingEntries?.size ?? 0) > 0;
+    const recovery = cloud?.cloudIssue || (pending ? 'Steam Cloud sync pending.' : null);
+    return recovery && /cloud|recovery|newer game|quota/i.test(recovery) ? recovery : null;
+}
+
 async function renderRecordsTab(mode) {
     const { modalManager, highScoreManager, onPlayDemo } = recordsContext;
     const list = document.getElementById('high-scores-list');
@@ -755,7 +785,11 @@ async function renderRecordsTab(mode) {
         statistics.innerHTML = view.facts;
         const hasSteamRecords = steamLeaderboardsAvailable();
         list.classList?.toggle('has-steam-records', hasSteamRecords);
+        // Focus on the old tab's Play or replay button goes to the new tab's first (Q/E, LB/RB),
+        // not to the page with the button the switch removed.
+        const hadFocus = Boolean(list.contains?.(document.activeElement));
         list.innerHTML = hasSteamRecords ? `<section class="hs-local-records" aria-label="Local records">${view.list}</section>` : view.list;
+        if (hadFocus) refocusRecords();
         if (hasSteamRecords) {
             const host = document.createElement('section');
             host.className = 'hs-steam-records';
@@ -765,6 +799,7 @@ async function renderRecordsTab(mode) {
             if (window.electronAPI?.isPackaged || steamService.records?.owner) {
                 const button = document.createElement('button');
                 button.type = 'button'; button.textContent = 'Import local records';
+                button.className = 'sb-btn sb-btn--quiet hs-import';
                 button.addEventListener('click', async () => {
                     button.disabled = true;
                     try {
@@ -781,16 +816,22 @@ async function renderRecordsTab(mode) {
                 host.appendChild(button);
             }
         }
-        const cloud = globalThis.window?.cloudSyncManager;
-        const pending = cloud?.pendingUploads?.size > 0 || cloud?.uploadingEntries?.size > 0;
-        const recovery = cloud?.cloudIssue || (pending ? 'Steam Cloud sync pending.' : null);
-        if (recovery && /cloud|recovery|newer game|quota/i.test(recovery)) {
+        const recovery = recordsCloudNotice(globalThis.window?.cloudSyncManager);
+        if (recovery) {
+            // One quiet line with its two ways on (keystone-modals.css .hs-cloud).
+            const notice = document.createElement('div');
+            notice.className = 'hs-cloud';
             const message = document.createElement('p');
+            message.className = 'hs-cloud__text';
             message.setAttribute('role', 'status');
             message.textContent = `Your local progress is saved. ${recovery}`;
-            statistics.appendChild(message);
+            const actions = document.createElement('div');
+            actions.className = 'hs-cloud__actions';
+            notice.append(message, actions);
+            statistics.appendChild(notice);
             const retry = document.createElement('button');
             retry.type = 'button';
+            retry.className = 'sb-btn sb-btn--quiet';
             retry.textContent = 'Retry Steam Cloud';
             retry.onclick = async () => {
                 retry.disabled = true;
@@ -799,6 +840,7 @@ async function renderRecordsTab(mode) {
             };
             const backup = document.createElement('button');
             backup.type = 'button';
+            backup.className = 'sb-btn sb-btn--quiet';
             backup.textContent = 'Save local recovery copy';
             backup.onclick = async () => {
                 const raw = Object.fromEntries(Object.keys(localStorage).filter((key) => key.startsWith('steam-recovery/'))
@@ -816,7 +858,7 @@ async function renderRecordsTab(mode) {
                 link.click();
                 setTimeout(() => URL.revokeObjectURL(link.href), 1000);
             };
-            statistics.append(retry, backup);
+            actions.append(retry, backup);
         }
         const allModes = document.getElementById('hs-all-modes');
         if (allModes) allModes.textContent = allModesLine(stats);
@@ -840,6 +882,14 @@ async function renderRecordsTab(mode) {
         list.innerHTML = '<p class="hs-error">Records could not be loaded. Close this and try again.</p>';
         statistics.innerHTML = '';
     }
+}
+
+/** Focus the Records sheet's first control again (its tab's Play or replay, else Close). */
+function refocusRecords() {
+    const sheet = SHEETS.find((entry) => entry.name === 'highScores');
+    const modal = document.getElementById('high-scores-modal');
+    if (!modal?.classList?.contains('visible')) return;
+    getSheetInitialFocus(sheet, modal)?.focus({ preventScroll: true });
 }
 
 /**
@@ -883,8 +933,9 @@ function installRecordsTabs() {
     // Q and E switch modes from anywhere in the sheet, as in Settings.
     document.addEventListener('keydown', (event) => {
         if (!document.getElementById('high-scores-modal')?.classList.contains('visible')) return;
-        // Settings opened over Records takes Q and E for its own tabs.
+        // Settings or the Serenity Hub opened over Records takes Q and E for its own tabs.
         if (document.getElementById('settings-modal')?.classList.contains('visible')) return;
+        if (event.defaultPrevented || document.body?.classList?.contains('serenity-hub-open')) return;
         if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
         if (event.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
         const key = event.key?.toLowerCase();

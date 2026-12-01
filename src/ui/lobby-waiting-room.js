@@ -29,6 +29,21 @@ import {
 
 const WELCOME = 'Welcome to the lobby.';
 
+/**
+ * A seat's name wraps onto its second line (keystone-multiplayer.css clamps it at two) where a
+ * name joins its words with _ . - rather than mid-word: a break chance after each joiner.
+ * @param {HTMLElement|null|undefined} node the name element (player-card.js set its text)
+ * @param {string} name
+ */
+export function breakNameAtJoins(node, name) {
+    if (!node || !/[_.-]./.test(name) || typeof document === 'undefined') return;
+    node.textContent = '';
+    name.split(/(?<=[_.-])/).forEach((part, index) => {
+        if (index) node.appendChild(document.createElement('wbr'));
+        node.appendChild(document.createTextNode(part));
+    });
+}
+
 export class LobbyWaitingRoom {
     constructor(ffaGameState, onMatchStart, onLeaveLobby = null) {
         this.gameState = ffaGameState;
@@ -66,7 +81,9 @@ export class LobbyWaitingRoom {
         <div class="watch-controls wr-head">
             <div class="watch-controls-row wr-head__row">
                 <p class="sb-eyebrow">Online lobby</p>
-                <button type="button" class="sb-btn sb-btn--quiet wr-leave" id="leave-lobby-btn">${mpIcon('leave', 16)}<span>Leave</span></button>
+                <!-- The sheets' Close tile (keystone.css .sb-sheet__close) with its own word: Escape and B
+                     leave too, after the in-app confirm. -->
+                <button type="button" class="sb-btn sb-sheet__close wr-leave" id="leave-lobby-btn"><span>Leave</span><kbd class="sb-kbd" data-key aria-hidden="true">Esc</kbd><kbd class="sb-kbd" data-pad aria-hidden="true">B</kbd></button>
             </div>
             <div class="lobby-header-info">
                 <h2 id="room-name" class="wr-title">Connecting…</h2>
@@ -558,6 +575,9 @@ export class LobbyWaitingRoom {
             if (focusedKey && focusedKey === button.dataset.focusKey) queueMicrotask(() => button.focus({ preventScroll: true }));
         };
         listEl.innerHTML = '';
+        // A seat rises in once, when its player arrives; a rebuild keeps the others still.
+        const seated = this._seatedIds || new Set();
+        this._seatedIds = new Set(players.map((p) => p.steamId));
 
         players.forEach((player) => {
             const isHost = player.steamId === this.gameState.network.hostSteamId;
@@ -567,7 +587,7 @@ export class LobbyWaitingRoom {
 
             const muted = !isLocal && isMuted(player.steamId);
             const cardEl = document.createElement('div');
-            cardEl.className = `lobby-player-card ${isReady ? 'ready' : 'not-ready'} ${isLocal ? 'local' : ''} ${isHost ? 'host' : ''} ${muted ? 'muted' : ''}`.replace(/\s+/g, ' ').trim();
+            cardEl.className = `lobby-player-card ${isReady ? 'ready' : 'not-ready'} ${isLocal ? 'local' : ''} ${isHost ? 'host' : ''} ${muted ? 'muted' : ''} ${seated.has(player.steamId) ? '' : 'is-new'}`.replace(/\s+/g, ' ').trim();
             cardEl.style.setProperty('--player-color', playerColor);
             cardEl.setAttribute('role', 'listitem');
 
@@ -587,7 +607,10 @@ export class LobbyWaitingRoom {
                 showName: true,
                 vertical: true,
             });
-            if (playerCard) cardEl.appendChild(playerCard);
+            if (playerCard) {
+                breakNameAtJoins(playerCard.querySelector?.('.mp-avatar-card__name'), displayName);
+                cardEl.appendChild(playerCard);
+            }
 
             // Role: host / you / player
             const statusEl = document.createElement('div');
@@ -658,8 +681,10 @@ export class LobbyWaitingRoom {
             listEl.appendChild(cardEl);
         });
 
-        // Empty seats up to max capacity, so the grid always reads as N/max
+        // Empty seats up to max capacity, so the grid always reads as N/max; the grid lays the
+        // seats out by their count (keystone-multiplayer.css).
         const maxPlayers = Math.min(8, parseInt(this.gameState.matchConfig?.maxPlayers, 10) || players.length || 8);
+        listEl.dataset.seats = String(Math.max(maxPlayers, players.length));
         for (let i = players.length; i < maxPlayers; i++) {
             const slot = document.createElement('div');
             slot.className = 'lobby-player-card empty-slot';

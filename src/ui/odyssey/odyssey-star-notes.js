@@ -5,6 +5,7 @@
  */
 import { el } from './keystone-sheet.js';
 import { describeOdysseyStarOutcome, formatOdysseyNextStar } from './objective-copy.js';
+import { ODYSSEY_STAR_SVG } from './odyssey-orb-art.js';
 
 function setData(node, name, value) {
     if (node?.dataset) node.dataset[name] = String(value);
@@ -28,7 +29,9 @@ export function createOdysseyStarNotes(level, results, { className = 'ody-star-n
         const item = el('li', `${className}__tier${tier.earned ? ' is-earned' : ''}`);
         setData(item, 'tier', tier.tier);
         setData(item, 'earned', tier.earned);
-        const glyph = el('span', `${className}__glyph`, tier.earned ? '✦' : '·');
+        // Odyssey's one star (odyssey-orb-art.js): gold for a goal earned, the line for one not.
+        const glyph = el('span', `${className}__glyph sb-ody-star${tier.earned ? ' is-earned' : ''}`);
+        glyph.innerHTML = ODYSSEY_STAR_SVG;
         glyph.ariaHidden = 'true';
         item.appendChild(glyph);
         item.appendChild(el('span', `${className}__label`, tier.label));

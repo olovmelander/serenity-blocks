@@ -11,6 +11,7 @@
 import { csIcon } from './components/cosmic-icons.js';
 import { closeLayer, mpIcon, openLayer } from './components/mp-sheet.js';
 import { escapeHtml, sanitizeCssColor } from '../utils/dom-safety.js';
+import { eventBus, EVENTS } from '../events/event-bus.js';
 
 const FADE_MS = 300;
 const COUNT_UP_MS = 1200;
@@ -142,11 +143,12 @@ export function showLocalMatchEnd({
                 </header>
                 <div class="match-end-scroll-area sb-mp-sheet__body">
                     <table class="lme-table" style="--players:${players.length}">
-                        <caption class="mr-sr">Match statistics for each player</caption>
+                        <caption class="sb-sr-only">Match statistics for each player</caption>
                         <thead><tr><th scope="col" class="lme-stat lme-stat--head">Statistic</th>${head}</tr></thead>
                         ${body}
                     </table>
                 </div>
+                <div class="lme-more" aria-hidden="true"><span class="lme-more__cue">${csIcon('chevron', 14, 'cs-icon--down')}More below</span></div>
                 <footer class="match-end-actions sb-mp-sheet__footer">
                     <ul class="sb-hints sb-mp-sheet__hints" aria-hidden="true">
                         <li><kbd class="sb-kbd" data-key>Enter</kbd><kbd class="sb-kbd" data-pad>A</kbd>Play again</li>
@@ -162,12 +164,25 @@ export function showLocalMatchEnd({
 
     document.body.appendChild(overlay);
 
+    // A table longer than the sheet says so: a fade at the scroll area's foot and a "More below"
+    // cue while it can scroll further. Measured on scroll and on the shared viewport broadcast
+    // (src/utils/viewport.js) only, never per frame and never a raw window resize listener.
+    const scrollArea = overlay.querySelector('.match-end-scroll-area');
+    const syncMore = () => {
+        if (!scrollArea) return;
+        const more = scrollArea.scrollTop + scrollArea.clientHeight < scrollArea.scrollHeight - 4;
+        scrollArea.classList.toggle('has-more', more);
+    };
+    scrollArea?.addEventListener('scroll', syncMore, { passive: true });
+    const stopViewportWatch = eventBus.on(EVENTS.VIEWPORT_RESIZED, syncMore);
+
     let leaving = false;
     let onMenuShown = null;
     const leave = (then) => {
         if (leaving) return;
         leaving = true;
         window.removeEventListener('modalShown', onMenuShown);
+        stopViewportWatch?.();
         closeLayer(overlay);
         overlay.classList.add('is-leaving');
         setTimeout(() => {
@@ -190,6 +205,9 @@ export function showLocalMatchEnd({
     window.addEventListener('modalShown', onMenuShown);
 
     countUp(overlay);
-    requestAnimationFrame(() => overlay.querySelector('#restart-match-btn')?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => {
+        syncMore();
+        overlay.querySelector('#restart-match-btn')?.focus({ preventScroll: true });
+    });
     return overlay;
 }

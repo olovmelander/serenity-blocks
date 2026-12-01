@@ -149,7 +149,8 @@ describe('cosmic select overlay positioning ownership', () => {
         h.windowHandlers.get('scroll')({ target: h.body.children[0] });
         expect(requestAnimationFrame).not.toHaveBeenCalled();
         h.windowHandlers.get('scroll')({ target: h.body });
-        h.select.handlers.get('keydown')();
+        // Escape closes the list (the keyboard walks it now; any key used to close it).
+        h.select.handlers.get('keydown')({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
         expect(cancelAnimationFrame).toHaveBeenCalledOnce();
         expect(h.frames.size).toBe(0);
         expect(h.windowHandlers.has('scroll')).toBe(false);

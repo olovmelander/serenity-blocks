@@ -28,8 +28,6 @@ export const ODYSSEY_CHARM_CAP = 3;
 export const ODYSSEY_PITY_FALLS = 3;
 /** ...but only while fewer than this many of it are held. */
 export const ODYSSEY_PITY_HOLD = 2;
-/** The glyph every charm line opens with. */
-export const ODYSSEY_CHARM_GLYPH = '◆';
 
 /**
  * @typedef {Object} OdysseyCharm

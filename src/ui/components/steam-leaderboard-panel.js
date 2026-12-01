@@ -1,7 +1,7 @@
 /**
  * @fileoverview Steam leaderboard panel (game over, Odyssey results). Board and view
- * switches are toggle buttons (aria-pressed); the game-over sheet draws it in the
- * Keystone language (public/styles/keystone-modals.css).
+ * switches are toggle buttons (aria-pressed) on keystone.css's small tab strip (.sb-tabs); the
+ * game-over sheet draws the rest in the Keystone language (public/styles/keystone-modals.css).
  *
  * The panel exists only where the Steam client offers leaderboards
  * (`steamLeaderboardsAvailable()`): the results sheets build none otherwise, and a panel whose
@@ -277,13 +277,13 @@ export class SteamLeaderboardPanel {
             this.container.appendChild(select);
         } else if (this.boards.length > 1) {
             const boardTabs = document.createElement('div');
-            boardTabs.className = 'steam-leaderboard-board-tabs';
+            boardTabs.className = 'steam-leaderboard-board-tabs sb-tabs sb-tabs--fit sb-tabs--small';
             boardTabs.setAttribute?.('role', 'group');
             boardTabs.setAttribute?.('aria-label', 'Leaderboard');
             this.boards.forEach((board) => {
                 const btn = document.createElement('button');
                 btn.type = 'button';
-                btn.className = 'steam-leaderboard-tab';
+                btn.className = 'steam-leaderboard-tab sb-tab';
                 btn.dataset.boardId = board.id;
                 btn.textContent = board.label;
                 const active = board.id === this.currentBoardId;
@@ -298,13 +298,13 @@ export class SteamLeaderboardPanel {
 
         if (this.views.length > 1) {
             const viewTabs = document.createElement('div');
-            viewTabs.className = 'steam-leaderboard-view-tabs';
+            viewTabs.className = 'steam-leaderboard-view-tabs sb-tabs sb-tabs--fit sb-tabs--small';
             viewTabs.setAttribute?.('role', 'group');
             viewTabs.setAttribute?.('aria-label', 'Players');
             this.views.forEach((view) => {
                 const btn = document.createElement('button');
                 btn.type = 'button';
-                btn.className = 'steam-leaderboard-tab steam-leaderboard-view-tab';
+                btn.className = 'steam-leaderboard-tab steam-leaderboard-view-tab sb-tab';
                 btn.dataset.viewId = view.id;
                 btn.textContent = view.label;
                 const active = view.id === this.currentView;

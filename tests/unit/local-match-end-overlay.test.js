@@ -2,6 +2,19 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 
+// The shared viewport broadcast (src/utils/viewport.js) stands in for raw window resize
+// listeners, which the architecture fitness ratchet forbids.
+const bus = vi.hoisted(() => ({ subs: new Map() }));
+vi.mock('../../src/events/event-bus.js', () => ({
+    EVENTS: { VIEWPORT_RESIZED: 'viewportResized' },
+    eventBus: {
+        on(name, handler) {
+            bus.subs.set(name, [...(bus.subs.get(name) || []), handler]);
+            return () => bus.subs.set(name, (bus.subs.get(name) || []).filter((h) => h !== handler));
+        },
+    },
+}));
+
 // Just what the results overlay touches: one element, its two buttons, window listeners.
 function fakeElement() {
     const classes = new Set();
@@ -57,6 +70,7 @@ describe('local versus results overlay', () => {
     beforeEach(() => {
         vi.resetModules();
         vi.useFakeTimers();
+        bus.subs.clear();
     });
     afterEach(() => {
         vi.useRealTimers();
@@ -84,6 +98,42 @@ describe('local versus results overlay', () => {
         expect(onMainMenu).not.toHaveBeenCalled();
         expect(onPlayAgain).not.toHaveBeenCalled();
         expect(listeners.get('modalShown')).toEqual([]);
+    });
+
+    it('says there is more below, measured on scroll and the viewport broadcast only', async () => {
+        const { overlay, listeners } = setup();
+        const classes = new Set();
+        const area = {
+            scrollTop: 0,
+            clientHeight: 700,
+            scrollHeight: 900,
+            listeners: {},
+            classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) },
+            addEventListener(type, handler, options) { this.listeners[type] = { handler, options }; },
+        };
+        const query = overlay.querySelector.bind(overlay);
+        overlay.querySelector = (selector) => (selector === '.match-end-scroll-area' ? area : query(selector));
+        const frames = [];
+        vi.stubGlobal('requestAnimationFrame', (callback) => frames.push(callback));
+        const { showLocalMatchEnd } = await import('../../src/ui/local-match-end-overlay.js');
+        showLocalMatchEnd({
+            title: 'Ada wins', winCondition: 'First to 7 frags', players: PLAYERS, onPlayAgain: vi.fn(), onMainMenu: vi.fn(),
+        });
+        expect(overlay.innerHTML).toContain('<div class="lme-more" aria-hidden="true">');
+        frames.forEach((frame) => frame(0));
+        expect(classes.has('has-more')).toBe(true);
+        expect(area.listeners.scroll.options).toEqual({ passive: true });
+        area.scrollTop = 200;
+        area.listeners.scroll.handler();
+        expect(classes.has('has-more')).toBe(false);
+        // A smaller window makes the table run on again: the viewport broadcast re-measures.
+        expect(listeners.get('resize')).toBeUndefined();
+        expect(bus.subs.get('viewportResized')).toHaveLength(1);
+        area.clientHeight = 500;
+        bus.subs.get('viewportResized')[0]();
+        expect(classes.has('has-more')).toBe(true);
+        overlay.querySelector('#return-to-menu-btn').addEventListener.mock.calls[0][1]();
+        expect(bus.subs.get('viewportResized')).toEqual([]);
     });
 
     it('stops listening once a choice on the results has been made', async () => {

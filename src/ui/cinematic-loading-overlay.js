@@ -407,8 +407,8 @@ export function setCinematicLoadingOverlayBuilding(building) {
 }
 
 // The countdown (countdown-light.js, shared with the online one): the logo's spectrum walks down
-// the count and lands on coral for GO. Each count is a ring of light in its colour over the void
-// (as the opening's wave and the stack's lock are), not a panel.
+// the count and lands on coral for GO. Each count is a tile of light in its colour over the void
+// (a rounded square, keystone-overlays.css), not a panel.
 
 const COUNTDOWN_BACKDROP_OPACITY = Object.freeze({
     high: '0.84',

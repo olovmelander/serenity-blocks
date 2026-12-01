@@ -267,10 +267,10 @@
         </defs>
     </svg>
 
-    <!-- Demo Playback Indicator - Shows when watching a replay -->
-    <div id="demo-indicator" class="demo-indicator">
-        <span class="demo-icon">▶</span>
-        <span class="demo-text">Watching Replay</span>
+    <!-- Watching replay: a Keystone chip while a replay plays (keystone-overlays.css); the set's play glyph -->
+    <div id="demo-indicator" class="demo-indicator sb-chip" role="status">
+        <svg class="cs-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5v14l11-7L7 5Z"/></svg>
+        <span class="demo-text">Watching replay</span>
     </div>
 
     <!-- The loading screen: the opening world's first frame, painted in CSS (motion only by
@@ -303,11 +303,22 @@
             </div>
             <div class="startup-progress sb-progress-line"><i class="startup-progress__fill sb-progress-line__fill"></i></div>
         </div>
-        <!-- Shown by __serenityStartupShell.fail(): a failure before the game is up. -->
-        <div class="startup-failure" id="startup-shell-failure" role="alert" hidden>
-            <p class="startup-failure__title" id="startup-shell-status"></p>
-            <p class="startup-failure__detail" id="startup-shell-detail"></p>
-            <button type="button" class="startup-failure__button" id="startup-shell-restart">Restart</button>
+        <!-- Shown by __serenityStartupShell.fail(): a failure before the game has started. One plain
+             sentence and a Restart; what failed, for a report, folds behind Show details with a
+             Copy. It works before any module loads: the inline script below fills it and wires
+             its two buttons, and its look is main.css and keystone.css (both linked in <head>). -->
+        <div class="startup-failure sb-panel" id="startup-shell-failure" role="alert" hidden>
+            <h2 class="startup-failure__title">Serenity Blocks could not start</h2>
+            <p class="startup-failure__lead">Something went wrong while the game was loading. Restarting usually fixes it.</p>
+            <button type="button" class="sb-btn sb-btn--primary startup-failure__restart" id="startup-shell-restart">Restart</button>
+            <details class="startup-failure__details">
+                <summary class="startup-failure__summary"><span class="startup-failure__show">Show details</span><span class="startup-failure__hide">Hide details</span><svg class="cs-icon cs-icon--down startup-failure__chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></summary>
+                <div class="startup-failure__report" id="startup-shell-report">
+                    <p class="startup-failure__status" id="startup-shell-status"></p>
+                    <pre class="startup-failure__detail" id="startup-shell-detail"></pre>
+                </div>
+                <button type="button" class="sb-btn sb-btn--quiet startup-failure__copy" id="startup-shell-copy"><svg class="cs-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="10.5" height="10.5" rx="2"/><path d="M5.5 14.5V6.5a2 2 0 0 1 2-2h8"/></svg><span class="startup-failure__copy-label">Copy details</span></button>
+            </details>
         </div>
     </div>
 
@@ -547,30 +558,8 @@
             </div>
         </div>
     </div>
-    <div id="playback-controls" class="playback-controls" style="display: none;">
-        <div class="playback-progress-container">
-            <input type="range" id="pb-progress" class="playback-progress" min="0" max="100" value="0" step="0.1">
-        </div>
-        <div class="playback-controls-row">
-            <div class="playback-info">
-                <span id="playback-time">00:00</span> / <span id="playback-duration">00:00</span>
-            </div>
-            <div class="playback-buttons">
-                <!-- <button id="pb-restart" class="control-btn" title="Restart">⏮</button> -->
-                <button id="pb-play-pause" class="control-btn" title="Play/Pause">⏸</button>
-                <button id="pb-stop" class="control-btn" title="Stop">⏹</button>
-            </div>
-            <div class="playback-speed">
-                <label>Speed:</label>
-                <select id="pb-speed" class="speed-select">
-                    <option value="0.5">0.5x</option>
-                    <option value="1" selected>1.0x</option>
-                    <option value="2">2.0x</option>
-                    <option value="4">4.0x</option>
-                </select>
-            </div>
-        </div>
-    </div>
+    <!-- The replay bar's shell: src/ui/playback-controls.js draws its buttons (the set's play, pause and stop) -->
+    <div id="playback-controls" class="playback-controls" style="display: none;"></div>
 
 
     <div class="game-container multiplayer-container" id="multiplayer-container" style="display: none;">
@@ -897,7 +886,7 @@
 
                     <div class="game-mode-card" data-mode="local-multiplayer" id="local-multiplayer-card-btn" tabindex="0">
                         <div class="mode-card-icon">
-                            <svg class="cs-icon cs-icon--local-mp" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5v14a1.8 1.8 0 0 0 1.8 1.8h4.4A1.8 1.8 0 0 0 11 18.5v-14M13 4.5v14a1.8 1.8 0 0 0 1.8 1.8h4.4a1.8 1.8 0 0 0 1.8-1.8v-14"/><rect class="cs-tile" x="4.6" y="14" width="4.8" height="4.8" rx="1.3" fill="currentColor" stroke="none"/><rect x="15.05" y="9.65" width="3.9" height="3.9" rx="1.15"/></svg>
+                            <svg class="cs-icon cs-icon--local-mp" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5v14a1.8 1.8 0 0 0 1.8 1.8h4.6a1.8 1.8 0 0 0 1.8-1.8v-14M13.8 4.5v14a1.8 1.8 0 0 0 1.8 1.8h4.6a1.8 1.8 0 0 0 1.8-1.8v-14"/><rect class="cs-tile" x="3.7" y="13.8" width="4.8" height="4.8" rx="1.3" fill="currentColor" stroke="none"/><rect x="16.2" y="9.9" width="3.4" height="3.4" rx="1.03"/></svg>
                         </div>
                         <h2 class="mode-card-title">Local Versus</h2>
                         <p class="mode-card-desc">Up to four players on one screen, with friends or bots.</p>
@@ -1025,7 +1014,7 @@
                 </div>
                 <ul class="sb-hints sb-sheet__hints">
                     <li><kbd class="sb-kbd" data-key>Enter</kbd><kbd class="sb-kbd" data-key>Space</kbd><kbd class="sb-kbd" data-pad>A</kbd>Play again</li>
-                    <li class="sb-hints__keys-only"><kbd class="sb-kbd" data-key>Esc</kbd>Main menu</li>
+                    <li><kbd class="sb-kbd" data-key>Esc</kbd><kbd class="sb-kbd" data-pad>B</kbd>Main menu</li>
                 </ul>
             </footer>
         </div>
@@ -1067,7 +1056,8 @@
                 <symbol id="sb-ico-pad" viewBox="0 0 24 24"><path d="M7.2 8.6h9.6c2.4 0 3.9 1.7 4.3 4.2l.3 2.4c.2 1.6-.7 2.7-2 2.7-.8 0-1.5-.4-2.2-1.2l-1-1.1H7.8l-1 1.1c-.7.8-1.4 1.2-2.2 1.2-1.3 0-2.2-1.1-2-2.7l.3-2.4c.4-2.5 1.9-4.2 4.3-4.2Z"/><path d="M7.2 11.6v3.1M5.7 13.2h3M15.6 12.7h.01M18.1 14.1h.01"/></symbol>
                 <symbol id="sb-ico-home" viewBox="0 0 24 24"><path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9.5V19a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5V9.5"/><path d="M9.8 20.5v-5.5h4.4v5.5"/></symbol>
                 <symbol id="sb-ico-lotus" viewBox="0 0 24 24"><path d="M12 5.3c-1.6 1.3-2.5 3.1-2.5 5.2 0 1.2.4 2.4 1 3.3"/><path d="M12 5.3c1.6 1.3 2.5 3.1 2.5 5.2 0 1.2-.4 2.4-1 3.3"/><path d="M7.4 9.6c-1.3.7-2.4 1.8-3 3.4 1.3.3 2.8.1 4.1-.7"/><path d="M16.6 9.6c1.3.7 2.4 1.8 3 3.4-1.3.3-2.8.1-4.1-.7"/><path d="M4.1 16.9c2.4 1.7 5 2.5 7.9 2.5s5.5-.8 7.9-2.5"/></symbol>
-                <symbol id="sb-ico-gear" viewBox="0 0 24 24"><path d="M9.45 5.48L10.21 2.98L13.79 2.98L14.55 5.48L14.81 5.59L17.11 4.35L19.65 6.89L18.41 9.19L18.52 9.45L21.02 10.21L21.02 13.79L18.52 14.55L18.41 14.81L19.65 17.11L17.11 19.65L14.81 18.41L14.55 18.52L13.79 21.02L10.21 21.02L9.45 18.52L9.19 18.41L6.89 19.65L4.35 17.11L5.59 14.81L5.48 14.55L2.98 13.79L2.98 10.21L5.48 9.45L5.59 9.19L4.35 6.89L6.89 4.35L9.19 5.59Z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+                <symbol id="sb-ico-code" viewBox="0 0 24 24"><path d="m9 7-5 5 5 5m6-10 5 5-5 5m-2-14-2 18"/></symbol>
+                <symbol id="sb-ico-document" viewBox="0 0 24 24"><path d="M13.5 3.5h-6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8.5Z"/><path d="M13.5 3.5v5h5"/><path d="M9 13h6M9 16.5h4"/></symbol>
                 <symbol id="sb-ico-keyboard" viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="17" height="11" rx="2.2"/><path d="M7 10h.01M10 10h.01M13 10h.01M16 10h.01M7 13.6h.01M10.2 13.6h6.8"/></symbol>
                 <symbol id="sb-ico-tip" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M8.2 14.1a5.2 5.2 0 1 1 7.6 0c-.8.8-1.2 1.5-1.35 2.35h-4.9c-.15-.85-.55-1.55-1.35-2.35Z"/><path d="M12 6.4v3.1"/></symbol>
                 <symbol id="sb-ico-power" viewBox="0 0 24 24"><path d="M12 3.8v7.4"/><path d="M7.1 6.6a7.2 7.2 0 1 0 9.8 0"/></symbol>
@@ -1113,33 +1103,33 @@
                     <h1 class="sb-sheet__title" id="settings-title">Settings</h1>
                 </div>
                 <div class="sb-sheet__actions">
-                    <button type="button" class="sb-btn sb-btn--quiet sb-sheet__close" id="close-settings">
+                    <button type="button" class="sb-btn sb-sheet__close" id="close-settings">
                         <span>Close</span><kbd class="sb-kbd" data-key aria-hidden="true">Esc</kbd><kbd class="sb-kbd" data-pad aria-hidden="true">B</kbd>
                     </button>
                 </div>
             </header>
 
-            <div class="settings-tabs" role="tablist" aria-label="Settings sections">
-                <button type="button" class="settings-tab active" data-tab="general" role="tab" id="settings-tab-general" aria-selected="true" aria-controls="settings-general">
-                    <svg class="settings-tab__icon" aria-hidden="true" focusable="false"><use href="#sb-ico-sliders"></use></svg><span>General</span>
+            <div class="settings-tabs sb-tabs" role="tablist" aria-label="Settings sections">
+                <button type="button" class="settings-tab sb-tab active" data-tab="general" role="tab" id="settings-tab-general" aria-selected="true" aria-controls="settings-general">
+                    <svg class="settings-tab__icon sb-tab__icon" aria-hidden="true" focusable="false"><use href="#sb-ico-sliders"></use></svg><span>General</span>
                 </button>
-                <button type="button" class="settings-tab" data-tab="display" role="tab" id="settings-tab-display" aria-selected="false" aria-controls="settings-display" tabindex="-1">
-                    <svg class="settings-tab__icon" aria-hidden="true" focusable="false"><use href="#sb-ico-display"></use></svg><span>Display</span>
+                <button type="button" class="settings-tab sb-tab" data-tab="display" role="tab" id="settings-tab-display" aria-selected="false" aria-controls="settings-display" tabindex="-1">
+                    <svg class="settings-tab__icon sb-tab__icon" aria-hidden="true" focusable="false"><use href="#sb-ico-display"></use></svg><span>Display</span>
                 </button>
-                <button type="button" class="settings-tab" data-tab="audio" role="tab" id="settings-tab-audio" aria-selected="false" aria-controls="settings-audio" tabindex="-1">
-                    <svg class="settings-tab__icon" aria-hidden="true" focusable="false"><use href="#sb-ico-audio"></use></svg><span>Audio</span>
+                <button type="button" class="settings-tab sb-tab" data-tab="audio" role="tab" id="settings-tab-audio" aria-selected="false" aria-controls="settings-audio" tabindex="-1">
+                    <svg class="settings-tab__icon sb-tab__icon" aria-hidden="true" focusable="false"><use href="#sb-ico-audio"></use></svg><span>Audio</span>
                 </button>
-                <button type="button" class="settings-tab" data-tab="visual" role="tab" id="settings-tab-visual" aria-selected="false" aria-controls="settings-visual" tabindex="-1">
-                    <svg class="settings-tab__icon" aria-hidden="true" focusable="false"><use href="#sb-ico-visual"></use></svg><span>Visual</span>
+                <button type="button" class="settings-tab sb-tab" data-tab="visual" role="tab" id="settings-tab-visual" aria-selected="false" aria-controls="settings-visual" tabindex="-1">
+                    <svg class="settings-tab__icon sb-tab__icon" aria-hidden="true" focusable="false"><use href="#sb-ico-visual"></use></svg><span>Visual</span>
                 </button>
-                <button type="button" class="settings-tab" data-tab="controls" role="tab" id="settings-tab-controls" aria-selected="false" aria-controls="settings-controls" tabindex="-1">
-                    <svg class="settings-tab__icon" aria-hidden="true" focusable="false"><use href="#sb-ico-pad"></use></svg><span>Controls</span>
+                <button type="button" class="settings-tab sb-tab" data-tab="controls" role="tab" id="settings-tab-controls" aria-selected="false" aria-controls="settings-controls" tabindex="-1">
+                    <svg class="settings-tab__icon sb-tab__icon" aria-hidden="true" focusable="false"><use href="#sb-ico-pad"></use></svg><span>Controls</span>
                 </button>
-                <button type="button" class="settings-tab" data-tab="legal" role="tab" id="settings-tab-legal" aria-selected="false" aria-controls="settings-legal" tabindex="-1">
-                    <svg class="settings-tab__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"/></svg><span>Credits &amp; legal</span>
+                <button type="button" class="settings-tab sb-tab" data-tab="legal" role="tab" id="settings-tab-legal" aria-selected="false" aria-controls="settings-legal" tabindex="-1">
+                    <svg class="settings-tab__icon sb-tab__icon" aria-hidden="true" focusable="false"><use href="#sb-ico-document"></use></svg><span>Credits &amp; legal</span>
                 </button>
-                <button type="button" class="settings-tab" data-tab="url-parameters" role="tab" id="settings-tab-url-parameters" aria-selected="false" aria-controls="settings-url-parameters" tabindex="-1">
-                    <svg class="settings-tab__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" focusable="false"><path d="m9 7-5 5 5 5m6-10 5 5-5 5m-2-14-2 18"/></svg><span>URL parameters</span>
+                <button type="button" class="settings-tab sb-tab" data-tab="url-parameters" role="tab" id="settings-tab-url-parameters" aria-selected="false" aria-controls="settings-url-parameters" tabindex="-1">
+                    <svg class="settings-tab__icon sb-tab__icon" aria-hidden="true" focusable="false"><use href="#sb-ico-code"></use></svg><span>URL parameters</span>
                 </button>
             </div>
 
@@ -1576,10 +1566,10 @@
                         <nav class="controls-nav" aria-label="Control sets">
                             <div class="controls-nav-group">
                                 <h3 class="controls-nav-heading">Overview</h3>
-                                <div class="controls-subtabs">
-                                    <button type="button" class="controls-subtab active" data-subtab="general" aria-controls="controls-general" aria-current="true">
-                                        <span class="controls-subtab-icon" aria-hidden="true">
-                                            <svg class="cs-settings-icon"><use href="#sb-ico-gear"></use></svg>
+                                <div class="controls-subtabs sb-tabs sb-tabs--rail">
+                                    <button type="button" class="controls-subtab sb-tab active" data-subtab="general" aria-controls="controls-general" aria-current="true">
+                                        <span class="controls-subtab-icon sb-tab__icon" aria-hidden="true">
+                                            <svg class="cs-settings-icon"><use href="#sb-ico-sliders"></use></svg>
                                         </span>
                                         <span class="controls-subtab-label">General</span>
                                     </button>
@@ -1587,21 +1577,21 @@
                             </div>
                             <div class="controls-nav-group">
                                 <h3 class="controls-nav-heading">Keyboard</h3>
-                                <div class="controls-subtabs">
-                                    <button type="button" class="controls-subtab" data-subtab="player1" aria-controls="controls-player1">
-                                        <span class="controls-subtab-icon" aria-hidden="true">
+                                <div class="controls-subtabs sb-tabs sb-tabs--rail">
+                                    <button type="button" class="controls-subtab sb-tab" data-subtab="player1" aria-controls="controls-player1">
+                                        <span class="controls-subtab-icon sb-tab__icon" aria-hidden="true">
                                             <svg class="cs-settings-icon"><use href="#sb-ico-keyboard"></use></svg>
                                         </span>
                                         <span class="controls-subtab-label">Player 1</span>
                                     </button>
-                                    <button type="button" class="controls-subtab" data-subtab="player2" aria-controls="controls-player2">
-                                        <span class="controls-subtab-icon" aria-hidden="true">
+                                    <button type="button" class="controls-subtab sb-tab" data-subtab="player2" aria-controls="controls-player2">
+                                        <span class="controls-subtab-icon sb-tab__icon" aria-hidden="true">
                                             <svg class="cs-settings-icon"><use href="#sb-ico-keyboard"></use></svg>
                                         </span>
                                         <span class="controls-subtab-label">Player 2</span>
                                     </button>
-                                    <button type="button" class="controls-subtab" data-subtab="serenity-keyboard" aria-controls="controls-serenity-keyboard">
-                                        <span class="controls-subtab-icon" aria-hidden="true">
+                                    <button type="button" class="controls-subtab sb-tab" data-subtab="serenity-keyboard" aria-controls="controls-serenity-keyboard">
+                                        <span class="controls-subtab-icon sb-tab__icon" aria-hidden="true">
                                             <svg class="cs-settings-icon"><use href="#sb-ico-lotus"></use></svg>
                                         </span>
                                         <span class="controls-subtab-label">Serenity</span>
@@ -1610,37 +1600,37 @@
                             </div>
                             <div class="controls-nav-group">
                                 <h3 class="controls-nav-heading">Gamepads</h3>
-                                <div class="controls-subtabs">
-                                    <button type="button" class="controls-subtab" data-subtab="gamepad1" aria-controls="controls-gamepad1">
-                                        <span class="controls-subtab-icon" aria-hidden="true">
+                                <div class="controls-subtabs sb-tabs sb-tabs--rail">
+                                    <button type="button" class="controls-subtab sb-tab" data-subtab="gamepad1" aria-controls="controls-gamepad1">
+                                        <span class="controls-subtab-icon sb-tab__icon" aria-hidden="true">
                                             <svg class="cs-settings-icon"><use href="#sb-ico-pad"></use></svg>
                                         </span>
                                         <span class="controls-subtab-label">Player 1</span>
                                         <span class="controls-status-dot controller-1" data-controller-status="1"></span>
                                     </button>
-                                    <button type="button" class="controls-subtab" data-subtab="gamepad2" aria-controls="controls-gamepad2">
-                                        <span class="controls-subtab-icon" aria-hidden="true">
+                                    <button type="button" class="controls-subtab sb-tab" data-subtab="gamepad2" aria-controls="controls-gamepad2">
+                                        <span class="controls-subtab-icon sb-tab__icon" aria-hidden="true">
                                             <svg class="cs-settings-icon"><use href="#sb-ico-pad"></use></svg>
                                         </span>
                                         <span class="controls-subtab-label">Player 2</span>
                                         <span class="controls-status-dot controller-2" data-controller-status="2"></span>
                                     </button>
-                                    <button type="button" class="controls-subtab" data-subtab="gamepad3" aria-controls="controls-gamepad3">
-                                        <span class="controls-subtab-icon" aria-hidden="true">
+                                    <button type="button" class="controls-subtab sb-tab" data-subtab="gamepad3" aria-controls="controls-gamepad3">
+                                        <span class="controls-subtab-icon sb-tab__icon" aria-hidden="true">
                                             <svg class="cs-settings-icon"><use href="#sb-ico-pad"></use></svg>
                                         </span>
                                         <span class="controls-subtab-label">Player 3</span>
                                         <span class="controls-status-dot controller-3" data-controller-status="3"></span>
                                     </button>
-                                    <button type="button" class="controls-subtab" data-subtab="gamepad4" aria-controls="controls-gamepad4">
-                                        <span class="controls-subtab-icon" aria-hidden="true">
+                                    <button type="button" class="controls-subtab sb-tab" data-subtab="gamepad4" aria-controls="controls-gamepad4">
+                                        <span class="controls-subtab-icon sb-tab__icon" aria-hidden="true">
                                             <svg class="cs-settings-icon"><use href="#sb-ico-pad"></use></svg>
                                         </span>
                                         <span class="controls-subtab-label">Player 4</span>
                                         <span class="controls-status-dot controller-4" data-controller-status="4"></span>
                                     </button>
-                                    <button type="button" class="controls-subtab" data-subtab="serenity-gamepad" aria-controls="controls-serenity-gamepad">
-                                        <span class="controls-subtab-icon" aria-hidden="true">
+                                    <button type="button" class="controls-subtab sb-tab" data-subtab="serenity-gamepad" aria-controls="controls-serenity-gamepad">
+                                        <span class="controls-subtab-icon sb-tab__icon" aria-hidden="true">
                                             <svg class="cs-settings-icon"><use href="#sb-ico-lotus"></use></svg>
                                         </span>
                                         <span class="controls-subtab-label">Serenity</span>
@@ -2118,12 +2108,14 @@
                 </div>
                 <div class="settings-tab-content" id="settings-legal" role="tabpanel" aria-labelledby="settings-tab-legal">
                     <div class="legal-docs">
-                        <div class="legal-docs__nav" role="group" aria-label="Documents">
-                            <button type="button" class="sb-btn sb-btn--quiet legal-docs__btn" data-legal-doc="credits" aria-pressed="false">Credits</button>
-                            <button type="button" class="sb-btn sb-btn--quiet legal-docs__btn" data-legal-doc="notices" aria-pressed="false">Notices</button>
-                            <button type="button" class="sb-btn sb-btn--quiet legal-docs__btn" data-legal-doc="licences" aria-pressed="false">Licences</button>
-                            <button type="button" class="sb-btn sb-btn--quiet legal-docs__btn" data-legal-doc="privacy" aria-pressed="false">Privacy</button>
-                            <button type="button" class="sb-btn sb-btn--quiet legal-docs__btn" data-legal-doc="copyright" aria-pressed="false">Copyright</button>
+                        <div class="legal-docs__nav">
+                            <div class="legal-docs__tabs sb-tabs sb-tabs--fit" role="group" aria-label="Documents">
+                                <button type="button" class="legal-docs__btn sb-tab" data-legal-doc="credits" aria-pressed="false">Credits</button>
+                                <button type="button" class="legal-docs__btn sb-tab" data-legal-doc="notices" aria-pressed="false">Notices</button>
+                                <button type="button" class="legal-docs__btn sb-tab" data-legal-doc="licences" aria-pressed="false">Licences</button>
+                                <button type="button" class="legal-docs__btn sb-tab" data-legal-doc="privacy" aria-pressed="false">Privacy</button>
+                                <button type="button" class="legal-docs__btn sb-tab" data-legal-doc="copyright" aria-pressed="false">Copyright</button>
+                            </div>
                         </div>
                         <div class="legal-doc" tabindex="0" aria-live="polite" aria-busy="false">
                             <p class="setting-help" role="status">Open this section to read the game's credits, notices, licences, privacy and copyright.</p>
@@ -2152,16 +2144,16 @@
                     <h1 class="sb-sheet__title" id="high-scores-title">Records</h1>
                 </div>
                 <div class="sb-sheet__actions">
-                    <button type="button" id="close-high-scores" class="sb-btn sb-btn--quiet sb-sheet__close">
+                    <button type="button" id="close-high-scores" class="sb-btn sb-sheet__close">
                         <span>Close</span><kbd class="sb-kbd" data-key aria-hidden="true">Esc</kbd><kbd class="sb-kbd" data-pad aria-hidden="true">B</kbd>
                     </button>
                 </div>
             </header>
             <!-- One tab per mode that keeps records (src/ui/records/records-view.js). -->
-            <div class="hs-tabs" id="hs-tabs" role="tablist" aria-label="Records by mode">
-                <button type="button" class="hs-tab active" data-mode="single" role="tab" id="hs-tab-single" aria-selected="true" aria-controls="hs-panel">Single Player</button>
-                <button type="button" class="hs-tab" data-mode="infinity" role="tab" id="hs-tab-infinity" aria-selected="false" aria-controls="hs-panel" tabindex="-1">Infinity</button>
-                <button type="button" class="hs-tab" data-mode="odyssey" role="tab" id="hs-tab-odyssey" aria-selected="false" aria-controls="hs-panel" tabindex="-1">Odyssey</button>
+            <div class="hs-tabs sb-tabs" id="hs-tabs" role="tablist" aria-label="Records by mode">
+                <button type="button" class="hs-tab sb-tab active" data-mode="single" role="tab" id="hs-tab-single" aria-selected="true" aria-controls="hs-panel">Single Player</button>
+                <button type="button" class="hs-tab sb-tab" data-mode="infinity" role="tab" id="hs-tab-infinity" aria-selected="false" aria-controls="hs-panel" tabindex="-1">Infinity</button>
+                <button type="button" class="hs-tab sb-tab" data-mode="odyssey" role="tab" id="hs-tab-odyssey" aria-selected="false" aria-controls="hs-panel" tabindex="-1">Odyssey</button>
             </div>
             <div class="sb-sheet__body hs-body" id="hs-panel" role="tabpanel" aria-labelledby="hs-tab-single">
                 <div id="statistics-section" class="hs-stats"></div>
@@ -2190,7 +2182,7 @@
                         <span>Import file</span>
                     </button>
                     <input type="file" id="import-demo-input" accept=".json" hidden>
-                    <button type="button" id="close-demo-browser" class="sb-btn sb-btn--quiet sb-sheet__close">
+                    <button type="button" id="close-demo-browser" class="sb-btn sb-sheet__close">
                         <span>Close</span><kbd class="sb-kbd" data-key aria-hidden="true">Esc</kbd><kbd class="sb-kbd" data-pad aria-hidden="true">B</kbd>
                     </button>
                 </div>
@@ -2260,6 +2252,36 @@
             };
             document.getElementById('startup-shell-restart')?.addEventListener('click', () => {
                 window.location.reload();
+            });
+            // Copy details: what failed and why, for a report. The clipboard in the click, and
+            // where it is refused, the details selected so the keyboard can copy them.
+            document.getElementById('startup-shell-copy')?.addEventListener('click', async (event) => {
+                const button = event.currentTarget;
+                const label = button.querySelector('.startup-failure__copy-label') || button;
+                const report = document.getElementById('startup-shell-report');
+                const text = [
+                    document.getElementById('startup-shell-status')?.textContent,
+                    document.getElementById('startup-shell-detail')?.textContent,
+                ].filter(Boolean).join('\n');
+                let copied = false;
+                try {
+                    if (navigator.clipboard?.writeText) {
+                        await navigator.clipboard.writeText(text);
+                        copied = true;
+                    }
+                } catch (error) {
+                    copied = false;
+                }
+                if (!copied && report) {
+                    const range = document.createRange();
+                    range.selectNodeContents(report);
+                    const selection = window.getSelection();
+                    selection?.removeAllRanges();
+                    selection?.addRange(range);
+                }
+                label.textContent = copied ? 'Copied' : 'Selected: press Ctrl+C to copy';
+                clearTimeout(button.copyReset);
+                button.copyReset = setTimeout(() => { label.textContent = 'Copy details'; }, 2600);
             });
 
             const reportPhase = (phase, payload = {}) => {
