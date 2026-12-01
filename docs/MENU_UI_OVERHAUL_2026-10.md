@@ -1505,3 +1505,148 @@ the star notes and the chapter line), the new `performance-overlay-view.test.js`
 
 The audit's fix passes 1-6 are done. Pass 7 (the theme icon re-bakes) and pass 8 (the bigger ideas,
 A to E) wait for the owner.
+
+## 11. World key and countdown cells (2026-12-01)
+
+Two of pass 8's bigger ideas, the owner's picks: B1 "world key" and E1 "count in cells". Captured in
+the real game before and after (headless Chrome, WebGPU, 1707 x 1067, a private dev server).
+
+### B1: the HUD takes the world's light
+
+Until now the in-game plates were the same night ink in every world. Each world already has a
+palette baked from its theme icon (`ODYSSEY_THEME_PASSAGE_PALETTES[themeId] = [light, body, second,
+deep, keyLuminance]`, `src/core/odyssey/theme-passage-palettes.js`); the solo HUD now borrows two
+colours from it.
+
+- **The key**, from `second`, colours each plate's one accent edge and the frames. **The label**,
+  from `light`, colours the small capitals labels and the eyebrows. Numbers stay cream.
+- `src/ui/keystone/world-key.js` (pure): `worldKeyFor(themeId)` returns `{ key, keyRgb, label,
+  labelRgb }`, or `null` for a theme with no palette row (the CSS then keeps today's look).
+- `src/ui/keystone/world-key-root.js` writes `--sb-world-key`, `--sb-world-key-rgb`,
+  `--sb-world-label` and `--sb-world-label-rgb` on `<html>` on the event bus's `THEME_CHANGED`
+  (payload `themeName`) and once when installed (from `initMainMenu`, beside the focus ring and the
+  rail); it removes them for a theme with no row, and writes nothing when the theme is the one already
+  applied. Never per frame, no raw window listener, and no colour transition (the theme change has its
+  own; the performance rules animate only opacity and transform).
+- **Contrast.** The key reaches at least 3:1 (a line, WCAG 1.4.11) against the HUD plate's
+  effective colour: the lightest of the ledger's top stop (`rgb(25 21 56 / 92%)`), the Next
+  caption's plate (`rgb(12 10 30 / 82%)`, the most see-through) and the lightest themed ledger fill
+  (Aurora's teal, `rgb(26 54 59 / 98%)`), each over the world's own light. The label sits in a
+  band on the same plate: at least 4.5:1 (small text) and at most 5.6:1, so it stays a label. Today's
+  labels (cream at 50 %) measure 4.1 to 4.2:1 on that plate and 4.5 to 4.8:1 on the ledger itself;
+  the ceiling is 6.5 to 6.9:1 on the ledger, against the numbers' 16:1. A colour short of its floor
+  is mixed toward cream in steps of 1 %; a label past its ceiling is mixed toward the plate's own ink
+  (`rgb(25 21 56)`), as today's translucent labels are, so it keeps its hue but stays a label. Each
+  goes no further than it must. Until the follow-up of the same day there was no ceiling, and the
+  near-white worlds' labels (Forest 13.7:1 on the ledger) read as bright as the numbers.
+- **Coral.** Coral is the one primary-action colour, so neither colour may land near it. Coral's band
+  is OKLCH hue 20 to 70 with chroma of 0.05 or more: the reds, salmons, corals and oranges (coral
+  itself sits at 44). Picked over the warm worlds: Blood Moon's red (30), Cinder Drift's and
+  Pyrestorm's embers (50), Sunset's and Void Ember's oranges (52 to 56) all read as coral's family on
+  the night plates once lifted to their floors; from 70 the ambers and golds (Grainfields' caramel,
+  Tornado's ochre, gold itself at 85) do not, and below 20 the crimsons and pinks (Solar Eclipse's
+  rose, Pyrestorm's plum) do not. A colour in the band turns to hue 72, keeping its lightness, with no
+  more chroma than `--sb-gold` (0.095), so an ember becomes a brass, not a mustard; then it is held
+  to its floor again.
+- **What the rules did** over the 63 rows: 21 keys and 3 labels were only mixed toward cream (the
+  darker keys, such as Pyrestorm's plum `#4f283b` to `#92767d`, Black Hole's blue `#355682` to
+  `#6c819e`, Cosmic Noir's grey `#606060` to `#7e7d7a`; the labels of Fluid Dreams, Luminous Tides
+  and Moonlit Greenhouse, by 1 to 6 %); 54 labels were darkened toward the ink to the ceiling (Forest
+  `#fcfbf8` to `#b1afb9`, Nimbus Veil `#ffe8cd` to `#bcaba2`, Chromatic Impasto `#c7daa8` to
+  `#a4b392`, Winter `#c2fefb` to `#8eb6bf`); and 19 worlds had a colour turned off coral (15 keys, 7
+  labels), among them Cinder Drift (key `#c9692a` to `#aa7d42`, label `#f78934` to `#cfa065`),
+  Pyrestorm (label `#e68144` to `#c4965b`), Sunset (key `#fc8b3c` to `#d2a368`, label `#ffa13a` to
+  `#d4a56a`), Blood Moon (key `#993428` to `#a2753a`, label `#c65133` to `#c3955a`), Void Ember (key
+  `#d8761c` to `#b78a4f`) and Verdant Hills (key `#fc3923` to `#b28449`). Solar Eclipse needed no
+  turn (its key is a rose, its light nearly grey). Labels on the ledger: Forest 6.5:1, Nimbus Veil
+  6.5:1, Cinder Drift 6.6:1 (today 4.5, 4.5 and 4.7:1).
+
+| Surface | Key | Label | Where |
+|---|---|---|---|
+| Single player's ledger | its left edge (the mode's lavender, or a theme's own `--sp-hue`, until now) | Score, Level, Lines, Speed, BPM, PPM | `keystone-solo.css` |
+| Infinity's HUD | none (it has no accent edge) | the Infinity eyebrow and its tile, every label; the gold "Best of this climb" stays gold | `keystone-solo.css` |
+| Stillfall's panel | its left edge (the mode's coral until now) | the eyebrow and labels | `stillfall.css` |
+| Odyssey's orb HUD | none (its accent edge has been hidden since the Keystone pass) | the chapter (its eyebrow, gold until now) and the labels; a reached goal's label stays gold | `keystone-overlays.css` |
+| The "Next" caption (single player, Infinity, Odyssey, Stillfall) | its frame | the word; the four themed captions (Chromatic Impasto, Waves, Blood Moon, Aether Tides) keep their plates and take the label too | `keystone-solo.css` |
+| The play rail at rest | its line (cream at 26 % until now), in every mode but the two versus | | `keystone-overlays.css` |
+| Serenity's world bar | | the eyebrow and its tile (the theme's icon accent until now) | `keystone-overlays.css` |
+
+Every rule keeps today's value as its fallback (`var(--sb-world-key, <today>)`).
+
+**One accent line per plate.** The first pass of the same day added a 2 px top hairline in the key
+to the four plates; on a ledger whose left edge carried another hue the two met at the corner in
+two colours. The hairline went: the key now takes the plate's existing left edge instead
+(`var(--sb-world-key, var(--sp-hue))` on the ledger, `var(--sb-world-key, var(--sb-coral))` on
+Stillfall), and a plate without that edge (Infinity, Odyssey) shows the world in its labels only.
+The themed edges: the eighteen themes that tint the ledger with their own `--sp-hue` in
+`keystone-solo.css` (Bioluminescence, Chromadelic Highway, Himalayan Peak, Grainfields,
+Kaleidosonic, Koi Pond, Black Hole, Luminous Tides, Aurora, Lunara, Ice Temple, Chromatic Impasto,
+Crystal Cave, Cinder Drift, Blood Moon, Aether Tides, Astral Weave, Waves) all have a palette row,
+so the world key replaces their edge tint; their `--sp-hue` still colours the next piece's tile and
+the level bar, and would show on the edge again for a theme without a row.
+
+Left out on purpose: the board walls and the well's frame (`board-look.js`, `board-walls.js`, the
+owner's earlier decisions, and the per-theme `--sp-hue` / `--sp-wall` in `keystone-solo.css`, which
+also keep the ledger's left edge, the next piece's tile and the level bar); the versus surfaces
+(local and online use the players' colours as identity, and the rail there keeps its cream); menus
+and sheets; the themed ledgers' own fills; units and mode marks (Infinity's "rows", the tower map's
+title, Odyssey's goal text and guide link in aqua); Serenity's hint row and dock (they have no
+eyebrow; "lightly" stayed at the eyebrow) and the song's note glyph.
+
+Open for the owner: the warm worlds' keys and labels share one brass family after the turn; the
+near-white worlds' labels, held under the ceiling, are a quiet grey with a touch of the plate's
+violet, close to today's.
+
+Tests: `world-key.test.js` (every palette row at its floors on every plate and the label under its
+ceiling, the near-white lights darkened only as far as the ceiling asks, nothing in coral's band,
+the warm worlds on its gold side with no more than gold's chroma, null for an unknown id, the four
+properties written and removed, THEME_CHANGED followed with one listener, no frame loop), and a
+block in `keystone-ui-guards.test.js` (the left edges and no top hairline, the labels and fallbacks
+on each surface; nothing in
+the versus, menu or sheet stylesheets or the wall modules; no colour transition on a rule that reads
+the key).
+
+### E1: count in cells
+
+The online match countdown and Local Versus' cover countdown (`src/ui/countdown-light.js`, called by
+`ffa-p2p-game-state.js` `showCountdown` and `cinematic-loading-overlay.js`) drew each count as one
+tile of light holding its numeral. They are a meter now (rule 2: meters are rows of cells).
+
+- A row of cells, one per number of the real count and a GO cell: 5 4 3 2 1 GO at a match start and
+  on the cover, 3 2 1 GO after ROUND OVER. The cover passes its `startCount`; the online element
+  reads the length from the counts it has shown (`countdownMeterStart`: a number no lower than the
+  one before opens a new meter), since `showCountdown` hands it only the number on screen.
+- Each count the next cell locks in: `sb-count-lock`, a scale from 0.86 to 1 with opacity, on
+  `--sb-dur-2` and `--sb-ease-lock`, compositor-only. The lit cell carries its numeral in its spectrum
+  hue (`COUNTDOWN_HUES`: lavender, aqua, mint) and a full 2 px line of it; the cells already counted
+  are filled in their hue (36 %) with a hairline of it (85 %), the cells to come are empty outlines
+  (cream at 24 %), and GO lights in coral with "GO". (The first pass of the same day filled counted
+  cells at 9 to 13 %, too close to the empty ones for the row to read as a meter.)
+  The online count's 0 (shown for a frame before GO) lights nothing new.
+- Timing is exactly as before: no timer or delay changed. `ffa-p2p-game-state.js` is untouched; the
+  cover keeps its schedule and lost its tile of light and its per-count WAAPI drops. The online
+  element's own pulse (`countdownPulse`, `countdownGo`, set inline by `showCountdown`) is held still
+  while it shows a meter (`[data-meter]`), so the row never pulses as a whole; its tile of light
+  (`::before`) steps aside.
+- The gold line before the count (ROUND OVER) is unchanged: type on its tile of light, with its fade
+  in and out.
+- Screen readers: the count is announced as before (a `.sb-sr-only` span with the number; the cells
+  are `aria-hidden`), in the same live regions.
+- Reduced motion: no animation, the cell just appears. ADR-0021: one step a second, no flash or
+  strobe.
+- Cells are `clamp(44px, min((90vw - gaps) / cells, 24vh), 220px)` square, radius 18 % of the cell:
+  220 px at 1707 x 1067, the numeral 64 % of it (141 px, near the old tile's 156 px; the first pass
+  drew 160 px cells and a 96 px numeral). Six cells span 1424 px there, 146 px each at 1024 x 768.
+
+| What | Where |
+|---|---|
+| The cells, their states, the meter's start, drawing it (`countdownCells`, `countdownMeterStart`, `drawCountdownMeter`, `paintCountdown`) | `countdown-light.js` |
+| The cover draws its meter in `.cinematic-countdown__text`; its tile of light (`.cinematic-countdown__plate`) went | `cinematic-loading-overlay.js` |
+| `.sb-count-meter`, `.sb-count-cell` (`[data-state=past/current/next]`, `--go`), `sb-count-lock` | `keystone-overlays.css` |
+| The online element with a meter: no tile behind it, no whole-element pulse | `keystone-multiplayer.css` |
+
+Tests: `countdown-light.test.js` (the cell states at every count for 5 and 3, the meter's start over
+a match start and a round restart, the spoken count and hidden cells, the online paint from ROUND
+OVER through GO, the lock's keyframes and reduced motion), `cinematic-loading-overlay.test.js` (the
+cover's meter at each count, no plate), and R4 in `keystone-ui-guards.test.js` now holds the cells'
+rounded squares.

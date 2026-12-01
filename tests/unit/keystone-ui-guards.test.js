@@ -540,10 +540,11 @@ describe('keystone UI guards: leftover surfaces (2026-11-30, pass 6)', () => {
         expect(Number(rail.match(/\n {4}opacity: ([\d.]+);/)[1])).toBeGreaterThanOrEqual(0.85);
     });
 
-    it('R4: both countdowns draw a rounded square, not a circle', () => {
+    it('R4: both countdowns draw rounded squares, not circles', () => {
+        // The online gold line keeps its tile of light; the counts are cells (§11, 2026-12-01).
         expect(block(css('keystone-multiplayer.css'), '\n#multiplayer-countdown.multiplayer-countdown::before {'))
             .toContain('border-radius: var(--sb-r-xl);');
-        expect(block(css('keystone-overlays.css'), '\n.cinematic-countdown__plate {')).toContain('border-radius: var(--sb-r-xl);');
+        expect(block(css('keystone-overlays.css'), '\n.sb-count-cell {')).toContain('border-radius: calc(var(--cd-cell) * 0.18);');
     });
 
     it("keeps a wrapped star goal's star with its text; the chapter line is a tile with the set's check", () => {
@@ -553,5 +554,91 @@ describe('keystone UI guards: leftover surfaces (2026-11-30, pass 6)', () => {
         expect(block(flow, '\n.ody-flow__recognition {')).toContain('border-radius: var(--sb-r-sm, 10px);');
         expect(flow).not.toContain('\\2713');
         expect(source('src/ui/odyssey/JourneyFlowOverlay.js')).toContain("check.innerHTML = csIcon('check', 14);");
+    });
+});
+
+// B1 "world key" and E1 "count in cells" (2026-12-01), docs/MENU_UI_OVERHAUL_2026-10.md §11.
+describe('keystone UI guards: world key and countdown cells (2026-12-01)', () => {
+    const WORLD = /var\(--sb-world-(key|key-rgb|label|label-rgb)\b/;
+
+    it('B1: one accent line per plate: the world key colours the existing left edge, no top hairline', () => {
+        const solo = css('keystone-solo.css');
+        expect(block(solo, ".single-player-stage[data-board='well'] .single-player-stats-bar::before {"))
+            .toContain('background: var(--sb-world-key, var(--sp-hue));');
+        expect(block(css('stillfall.css'), '\n.stillfall-panel::before {'))
+            .toContain('background: var(--sb-world-key, var(--sb-coral));');
+        // The plates keep today's shadows; the 2 px top hairline of the first pass is gone.
+        ['keystone-solo.css', 'stillfall.css', 'keystone-overlays.css'].forEach((file) => {
+            expect(css(file), file).not.toMatch(/inset 0 2px 0 var\(--sb-world-key/);
+        });
+        // Infinity's HUD and Odyssey's have no accent edge, so the key draws no line on them.
+        expect(block(solo, '\n#single-player-container.infinity-mode-active #infinity-hud.infinity-hud {'))
+            .not.toContain('--sb-world-key');
+        expect(block(css('keystone-overlays.css'), '\n#odyssey-hud.odyssey-hud {')).not.toContain('--sb-world-key');
+    });
+
+    it("B1: labels and eyebrows take the label colour, today's colour the fallback; numbers stay cream", () => {
+        const solo = css('keystone-solo.css');
+        const overlays = css('keystone-overlays.css');
+        expect(block(solo, '.single-player-stats-bar .single-player-stat-label {'))
+            .toContain('color: var(--sb-world-label, var(--sb-text-faint));');
+        expect(block(solo, '.single-player-stats-bar .single-player-stat .single-player-stat-value {'))
+            .toContain('color: var(--sb-text);');
+        expect(block(solo, '\n#infinity-hud .ih-kicker {')).toContain('color: var(--sb-world-label, var(--sb-aqua));');
+        expect(block(solo, '\n#infinity-hud .ih-label {')).toContain('color: var(--sb-world-label, var(--sb-text-faint));');
+        expect(block(solo, '\n#infinity-hud .ih-height__value {')).toContain('color: var(--sb-text);');
+        expect(block(css('stillfall.css'), '\n.stillfall-eyebrow,')).toContain('color: var(--sb-world-label, var(--sb-text-faint));');
+        expect(block(overlays, '\n#odyssey-hud .hud-label,\n#odyssey-hud .chapter-label {\n    font-size: 10px;'))
+            .toContain('color: var(--sb-world-label, var(--sb-text-muted));');
+        expect(overlays).toContain('#odyssey-hud .chapter-label {\n    color: var(--sb-world-label, var(--sb-gold));');
+        expect(block(overlays, '\n#serenity-world-bar .serenity-world__eyebrow {'))
+            .toContain('color: var(--sb-world-label, rgb(var(--world-accent)));');
+    });
+
+    it('B1: the Next caption is framed in the key and worded in the label colour; the rail rests on the key', () => {
+        const solo = css('keystone-solo.css');
+        const caption = block(
+            solo,
+            ".single-player-stage[data-board='well'] #single-player-container .single-player-piece-previews::before {",
+        );
+        expect(caption).toContain('border: 1px solid var(--sb-world-key, var(--sb-line));');
+        expect(caption).toContain('color: var(--sb-world-label, var(--sb-text-muted));');
+        const rail = block(
+            css('keystone-overlays.css'),
+            "\n#sb-play-rail:not([data-mode='local-multiplayer'], [data-mode='online-multiplayer']) {",
+        );
+        expect(rail).toContain('border-color: var(--sb-world-key, rgba(var(--sb-cream-rgb), 0.26));');
+        // The themed captions keep their plates and give their colour to the world's label.
+        const themed = solo.match(/piece-previews::before \{[^}]*?\n {4}color: [^;]+;/g);
+        expect(themed.length).toBeGreaterThanOrEqual(5);
+        themed.forEach((rule) => expect(rule).toMatch(/color: var\(--sb-world-label, /));
+    });
+
+    it('B1: leaves the board walls, versus, menus and sheets alone, and transitions no colour', () => {
+        ['keystone-versus.css', 'keystone-online.css', 'keystone-multiplayer.css', 'keystone-menu.css',
+            'keystone-modals.css', 'keystone-settings.css', 'keystone-hub.css', 'keystone.css']
+            .forEach((file) => expect(css(file), file).not.toMatch(WORLD));
+        ['src/ui/board-walls.js', 'src/rendering/board-look.js'].forEach((file) => {
+            expect(source(file), file).not.toMatch(/world-key|--sb-world-/);
+        });
+        // No rule that reads the key changes a colour by transition.
+        for (const file of ['keystone-solo.css', 'keystone-overlays.css', 'stillfall.css']) {
+            const rules = css(file).split('\n}').filter((rule) => WORLD.test(rule));
+            expect(rules.length, file).toBeGreaterThan(0);
+            rules.forEach((rule) => expect(rule, `${file}: ${rule.slice(0, 90)}`)
+                .not.toMatch(/transition[^;]*(color|border|box-shadow|background)/));
+        }
+    });
+
+    it('E1: a counting meter hides the old tile and holds the element still; the gold line keeps both', () => {
+        const mp = css('keystone-multiplayer.css');
+        expect(block(mp, '\n#multiplayer-countdown.multiplayer-countdown[data-meter]::before {')).toContain('display: none;');
+        expect(block(mp, '\n#multiplayer-countdown.multiplayer-countdown[data-meter] {')).toContain('animation: none !important;');
+        expect(mp).toContain('@keyframes countdownFadeInScale');
+        // The callers draw nothing new: ffa-p2p-game-state.js paints each count as before.
+        const ffa = source('src/core/multiplayer/ffa-p2p-game-state.js');
+        expect(ffa.match(/paintCountdown\(/g).length).toBeGreaterThanOrEqual(3);
+        expect(ffa).not.toMatch(/sb-count|drawCountdownMeter/);
+        expect(source('src/ui/cinematic-loading-overlay.js')).not.toMatch(/\.animate\(|cinematic-countdown__plate/);
     });
 });

@@ -14,39 +14,75 @@
     letter-spacing: 0.02em;
 }
 
-/* ---- Countdown: a tile of light per count over the void, a rounded square (rule 2; a circle
-   until 2026-11-30, as the online countdown's); the spectrum walks down the count, GO is coral
-   (cinematic-loading-overlay.js sets the colours and opens each tile with a transform/opacity
-   animation; nothing here repaints). ---------------------------------------------------- */
-.cinematic-countdown {
-    --cd-size: min(46vh, 330px);
-}
-
-.cinematic-countdown__plate {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: var(--cd-size);
-    min-width: 220px;
-    height: var(--cd-size);
-    min-height: 220px;
-    transform: translate(-50%, -50%);
-    border-radius: var(--sb-r-xl);
-    pointer-events: none;
-}
-
+/* ---- Countdown: a meter of cells over the void (rule 2: meters are rows of cells), one per
+   number of the real count and a GO cell (2026-12-01; until then one tile of light per count).
+   countdown-light.js draws it for local versus' cover (.cinematic-countdown__text holds it) and
+   the online countdown (#multiplayer-countdown, keystone-multiplayer.css). Each count the next
+   cell locks in, a scale and opacity on the compositor, its numeral in its spectrum hue
+   (--cd-rgb); the cells already counted stay filled in their hue with a hairline of it, the cells
+   to come are empty outlines; GO lights in coral. One step per second, no flash (ADR-0021);
+   reduced motion: the cell just appears. The cells are as large as the row allows, up to 220 px
+   (the numeral 141 px at 1707 x 1067, near the old tile's 156). ------------------------------ */
 .cinematic-countdown__text {
     position: relative;
     z-index: 1;
-    font: 800 clamp(108px, 14vw, 156px) / 1 var(--sb-font-display);
-    letter-spacing: 0.02em;
-    text-align: center;
     user-select: none;
 }
 
-.cinematic-countdown[data-count='go'] .cinematic-countdown__text {
-    font-size: clamp(88px, 11vw, 128px);
+.sb-count-meter {
+    --cd-gap: clamp(8px, 1vw, 18px);
+    --cd-cell: clamp(44px, min(calc((90vw - (var(--cd-n, 6) - 1) * var(--cd-gap)) / var(--cd-n, 6)), 24vh), 220px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--cd-gap);
+}
+
+.sb-count-cell {
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    width: var(--cd-cell);
+    height: var(--cd-cell);
+    border: 1px solid rgba(var(--sb-cream-rgb), 0.24);
+    border-radius: calc(var(--cd-cell) * 0.18);
+    background: none;
+    color: rgb(var(--cd-rgb));
+    font: 800 calc(var(--cd-cell) * 0.64) / 1 var(--sb-font-display);
+    font-style: normal;
+    letter-spacing: 0.02em;
+    text-shadow: none;
+}
+
+.sb-count-cell[data-state='past'] {
+    border-color: rgba(var(--cd-rgb), 0.85);
+    background: rgba(var(--cd-rgb), 0.36);
+}
+
+.sb-count-cell[data-state='current'] {
+    border: 2px solid rgb(var(--cd-rgb));
+    background:
+        radial-gradient(circle, rgba(var(--cd-rgb), 0.34) 0%, rgba(var(--cd-rgb), 0.2) 75%),
+        rgba(var(--sb-night-rgb), 0.45);
+    box-shadow: 0 0 48px rgba(var(--cd-rgb), 0.3), inset 0 0 30px rgba(var(--cd-rgb), 0.16);
+    text-shadow: 0 0 24px rgba(var(--cd-rgb), 0.55), 0 0 60px rgba(var(--cd-rgb), 0.28);
+    animation: sb-count-lock var(--sb-dur-2) var(--sb-ease-lock) both;
+}
+
+.sb-count-cell--go {
+    font-size: calc(var(--cd-cell) * 0.4);
     letter-spacing: 0.06em;
+}
+
+@keyframes sb-count-lock {
+    from { opacity: 0.35; scale: 0.86; }
+    to { opacity: 1; scale: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sb-count-cell[data-state='current'] {
+        animation: none;
+    }
 }
 
 /* ==================================================================================
@@ -484,16 +520,17 @@
     gap: 8px;
 }
 
+/* Labels and the chapter (the eyebrow) in the world's label colour; numbers stay cream. */
 #odyssey-hud .hud-label,
 #odyssey-hud .chapter-label {
     font-size: 10px;
     line-height: 1.5;
-    color: var(--sb-text-muted);
+    color: var(--sb-world-label, var(--sb-text-muted));
     letter-spacing: 0.12em;
 }
 
 #odyssey-hud .chapter-label {
-    color: var(--sb-gold);
+    color: var(--sb-world-label, var(--sb-gold));
 }
 
 #odyssey-hud .level-name {
@@ -2011,6 +2048,12 @@ body.sb-input-gamepad #playback-controls .playback-progress-container {
     transition: opacity 0.45s ease;
 }
 
+/* In the solo modes and Serenity the resting line is the world key (world-key.js, §11);
+   the versus modes keep cream, their colours being the players'. */
+#sb-play-rail:not([data-mode='local-multiplayer'], [data-mode='online-multiplayer']) {
+    border-color: var(--sb-world-key, rgba(var(--sb-cream-rgb), 0.26));
+}
+
 #sb-play-rail:hover,
 #sb-play-rail:focus-within,
 #sb-play-rail.is-peek {
@@ -2398,12 +2441,14 @@ body:not(.serenity-mode) #serenity-world-bar {
     text-align: center;
 }
 
+/* The eyebrow takes the world key's label colour (world-key.js), as the solo HUD's do; the
+   rest of the bar keeps the theme's own light. */
 #serenity-world-bar .serenity-world__eyebrow {
     display: inline-flex;
     align-items: center;
     gap: 10px;
     margin: 0 0 12px;
-    color: rgb(var(--world-accent));
+    color: var(--sb-world-label, rgb(var(--world-accent)));
     font: 600 var(--sb-fs-label) / 1.4 var(--sb-font-display);
     letter-spacing: var(--sb-track-label);
     text-transform: uppercase;
@@ -2417,7 +2462,7 @@ body:not(.serenity-mode) #serenity-world-bar {
     height: 7px;
     border-radius: 2px;
     background: currentColor;
-    box-shadow: 0 0 10px rgba(var(--world-accent), 0.6);
+    box-shadow: 0 0 10px rgba(var(--sb-world-label-rgb, var(--world-accent)), 0.6);
 }
 
 #serenity-world-bar .serenity-world__name {

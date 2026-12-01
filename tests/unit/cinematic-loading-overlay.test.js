@@ -68,11 +68,21 @@ function createDomHarness() {
             ownerDocument: null,
             children: [],
             parentNode: null,
-            style: {},
+            style: {
+                setProperty(name, value) { this[name] = value; },
+            },
             dataset: {},
+            attributes: {},
             className: '',
             id: '',
             textContent: '',
+            setAttribute(name, value) {
+                this.attributes[name] = String(value);
+            },
+            replaceChildren(...nodes) {
+                [...this.children].forEach((child) => this.removeChild(child));
+                nodes.forEach((node) => this.appendChild(node));
+            },
             appendChild(child) {
                 if (child.parentNode) {
                     child.parentNode.removeChild(child);
@@ -202,8 +212,18 @@ function getCountdownNodes() {
         overlay,
         backdrop: overlay?.querySelector('[data-cinematic-role="backdrop"]') || null,
         layer: overlay?.querySelector('[data-cinematic-role="countdown-layer"]') || null,
-        plate: overlay?.querySelector('[data-cinematic-role="countdown-plate"]') || null,
         text: overlay?.querySelector('[data-cinematic-role="countdown-text"]') || null,
+    };
+}
+
+/** The meter the countdown draws in its text node: the spoken count and each cell's state. */
+function readMeter(text) {
+    const [spoken, meter] = text.children;
+    return {
+        spoken: spoken?.className === 'sb-sr-only' ? spoken.textContent : null,
+        hidden: meter?.attributes['aria-hidden'],
+        cells: (meter?.children || []).map((cell) => `${cell.textContent || '·'}:${cell.dataset.state}`).join(' '),
+        current: (meter?.children || []).find((cell) => cell.dataset.state === 'current') || null,
     };
 }
 
@@ -475,7 +495,7 @@ describe('cinematic loading overlay countdown', () => {
         expect(document.getElementById('cinematic-loading-overlay').ariaLabel).toBe('Loading SINGLE PLAYER');
     });
 
-    it('creates a dedicated countdown plate and keeps the layer visible while active', async () => {
+    it('draws the count as a meter of cells and keeps the layer visible while active', async () => {
         const onCount = vi.fn();
         const onFirstCountVisible = vi.fn();
 
@@ -494,27 +514,27 @@ describe('cinematic loading overlay countdown', () => {
             overlay,
             backdrop,
             layer,
-            plate,
             text,
         } = getCountdownNodes();
 
         expect(overlay).toBeTruthy();
         expect(layer).toBeTruthy();
-        expect(plate).toBeTruthy();
         expect(text).toBeTruthy();
+        // The old tile of light behind the numeral is gone: the cells carry the light.
+        expect(overlay.querySelector('[data-cinematic-role="countdown-plate"]')).toBeNull();
         expect(layer.style.opacity).toBe('1');
-        expect(text.textContent).toBe('5');
+        // Five numbers and GO; the first locks in, the rest to come. Screen readers hear the count.
+        expect(readMeter(text)).toMatchObject({ spoken: '5', hidden: 'true', cells: '5:current ·:next ·:next ·:next ·:next ·:next' });
         // Keystone countdown: lavender for the high counts (docs/MENU_UI_OVERHAUL_2026-10.md).
-        expect(text.style.color).toBe('#b8a4ff');
-        // The plate sits over the live game: no backdrop blur (CORE_UI_PERFORMANCE_FIXES_2026-10).
-        expect(plate.style.backdropFilter ?? '').not.toContain('blur');
+        expect(readMeter(text).current.style['--cd-rgb']).toBe('184, 164, 255');
+        expect(text.style.backdropFilter ?? '').not.toContain('blur');
         expect(backdrop.style.opacity).toBe('0.84');
         expect(onFirstCountVisible).toHaveBeenCalledOnce();
         expect(onCount).toHaveBeenCalledWith(5);
 
         vi.advanceTimersByTime(100);
 
-        expect(text.textContent).toBe('4');
+        expect(readMeter(text)).toMatchObject({ spoken: '4', cells: '·:past 4:current ·:next ·:next ·:next ·:next' });
         expect(layer.style.opacity).toBe('1');
         expect(overlay.isConnected).toBe(true);
 
@@ -535,23 +555,23 @@ describe('cinematic loading overlay countdown', () => {
 
         animationFrames.flush();
 
-        const { text, plate, layer } = getCountdownNodes();
-        // The spectrum walks down the count and lands on coral for GO.
-        expect(text.textContent).toBe('3');
-        expect(text.style.color).toBe('#b8a4ff');
+        const { text, layer } = getCountdownNodes();
+        const hue = () => readMeter(text).current.style['--cd-rgb'];
+        // The spectrum walks down the count and lands on coral for GO; three numbers and GO.
+        expect(readMeter(text)).toMatchObject({ spoken: '3', cells: '3:current ·:next ·:next ·:next' });
+        expect(hue()).toBe('184, 164, 255');
 
         vi.advanceTimersByTime(100);
-        expect(text.textContent).toBe('2');
-        expect(text.style.color).toBe('#9ee8ed');
+        expect(readMeter(text)).toMatchObject({ spoken: '2', cells: '·:past 2:current ·:next ·:next' });
+        expect(hue()).toBe('158, 232, 237');
 
         vi.advanceTimersByTime(100);
-        expect(text.textContent).toBe('1');
-        expect(text.style.color).toBe('#c5f1cf');
+        expect(readMeter(text)).toMatchObject({ spoken: '1', cells: '·:past ·:past 1:current ·:next' });
+        expect(hue()).toBe('197, 241, 207');
 
         vi.advanceTimersByTime(100);
-        expect(text.textContent).toBe('GO');
-        expect(text.style.color).toBe('#ffac88');
-        expect(plate.style.border).toContain('rgba(255, 172, 136');
+        expect(readMeter(text)).toMatchObject({ spoken: 'GO', cells: '·:past ·:past ·:past GO:current' });
+        expect(hue()).toBe('255, 172, 136');
         expect(layer.dataset.count).toBe('go');
         expect(onGo).toHaveBeenCalledOnce();
 
