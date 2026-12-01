@@ -385,6 +385,51 @@ describe('Blood Moon production lifecycle', () => {
         expect(scene.update.mock.calls.at(-1)[1]).toBe(1 / 60);
     });
 
+    it('resumes while its scene still compiles and starts the loop once it is ready', async () => {
+        // A window hidden and shown again during the build (main.js pauses the theme, then
+        // resumes it and restarts the loop). Refusing the resume left it paused for good.
+        const value = theme();
+        const { scene } = allocation();
+        const gate = deferred();
+        scene.prepare.mockReturnValue(gate.promise);
+        const creating = value.createScene();
+        await until(() => scene.prepare.mock.calls.length === 1);
+        expect(value.pause()).toBe(true);
+        expect(value.resume()).toBe(true);
+        value.restartRenderLoop();
+        expect(requestAnimationFrame).not.toHaveBeenCalled();
+        gate.resolve();
+        await creating;
+        expect(value.isPaused).toBe(false);
+        expect(requestAnimationFrame).toHaveBeenCalledTimes(1);
+        value.stepFrame(1000);
+        expect(scene.render).toHaveBeenCalledTimes(1);
+    });
+
+    it('resumes while its renderer is still being created', async () => {
+        const value = theme();
+        const { gpu, scene } = allocation();
+        const gate = deferred();
+        gpu.init.mockReturnValue(gate.promise);
+        const creating = value.createScene();
+        await until(() => gpu.init.mock.calls.length === 1);
+        expect(value.runtimeEntry).toBe(null);
+        expect(value.pause()).toBe(true);
+        expect(value.resume()).toBe(true);
+        gate.resolve();
+        await creating;
+        expect(requestAnimationFrame).toHaveBeenCalledTimes(1);
+        value.stepFrame(1000);
+        expect(scene.render).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks for a full restart when it has no runtime and none is being built', () => {
+        const value = theme();
+        expect(value.pause()).toBe(true);
+        expect(value.resume()).toBe(false);
+        expect(value.isPaused).toBe(true);
+    });
+
     it('reads visible board rectangles after a frame boundary and responds to viewport size', async () => {
         const value = theme();
         const { scene, gpu } = allocation();
