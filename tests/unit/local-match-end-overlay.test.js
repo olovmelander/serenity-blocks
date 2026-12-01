@@ -2,6 +2,19 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 
+// The shared viewport broadcast (src/utils/viewport.js) stands in for raw window resize
+// listeners, which the architecture fitness ratchet forbids.
+const bus = vi.hoisted(() => ({ subs: new Map() }));
+vi.mock('../../src/events/event-bus.js', () => ({
+    EVENTS: { VIEWPORT_RESIZED: 'viewportResized' },
+    eventBus: {
+        on(name, handler) {
+            bus.subs.set(name, [...(bus.subs.get(name) || []), handler]);
+            return () => bus.subs.set(name, (bus.subs.get(name) || []).filter((h) => h !== handler));
+        },
+    },
+}));
+
 // Just what the results overlay touches: one element, its two buttons, window listeners.
 function fakeElement() {
     const classes = new Set();
@@ -57,6 +70,7 @@ describe('local versus results overlay', () => {
     beforeEach(() => {
         vi.resetModules();
         vi.useFakeTimers();
+        bus.subs.clear();
     });
     afterEach(() => {
         vi.useRealTimers();
@@ -86,7 +100,7 @@ describe('local versus results overlay', () => {
         expect(listeners.get('modalShown')).toEqual([]);
     });
 
-    it('says there is more below while the table runs on, measured on scroll and resize only', async () => {
+    it('says there is more below, measured on scroll and the viewport broadcast only', async () => {
         const { overlay, listeners } = setup();
         const classes = new Set();
         const area = {
@@ -112,9 +126,14 @@ describe('local versus results overlay', () => {
         area.scrollTop = 200;
         area.listeners.scroll.handler();
         expect(classes.has('has-more')).toBe(false);
-        expect(listeners.get('resize')).toHaveLength(1);
+        // A smaller window makes the table run on again: the viewport broadcast re-measures.
+        expect(listeners.get('resize')).toBeUndefined();
+        expect(bus.subs.get('viewportResized')).toHaveLength(1);
+        area.clientHeight = 500;
+        bus.subs.get('viewportResized')[0]();
+        expect(classes.has('has-more')).toBe(true);
         overlay.querySelector('#return-to-menu-btn').addEventListener.mock.calls[0][1]();
-        expect(listeners.get('resize')).toEqual([]);
+        expect(bus.subs.get('viewportResized')).toEqual([]);
     });
 
     it('stops listening once a choice on the results has been made', async () => {

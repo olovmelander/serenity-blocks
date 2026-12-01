@@ -11,6 +11,7 @@
 import { csIcon } from './components/cosmic-icons.js';
 import { closeLayer, mpIcon, openLayer } from './components/mp-sheet.js';
 import { escapeHtml, sanitizeCssColor } from '../utils/dom-safety.js';
+import { eventBus, EVENTS } from '../events/event-bus.js';
 
 const FADE_MS = 300;
 const COUNT_UP_MS = 1200;
@@ -164,7 +165,8 @@ export function showLocalMatchEnd({
     document.body.appendChild(overlay);
 
     // A table longer than the sheet says so: a fade at the scroll area's foot and a "More below"
-    // cue while it can scroll further. Measured on scroll and resize only, never per frame.
+    // cue while it can scroll further. Measured on scroll and on the shared viewport broadcast
+    // (src/utils/viewport.js) only, never per frame and never a raw window resize listener.
     const scrollArea = overlay.querySelector('.match-end-scroll-area');
     const syncMore = () => {
         if (!scrollArea) return;
@@ -172,7 +174,7 @@ export function showLocalMatchEnd({
         scrollArea.classList.toggle('has-more', more);
     };
     scrollArea?.addEventListener('scroll', syncMore, { passive: true });
-    window.addEventListener('resize', syncMore);
+    const stopViewportWatch = eventBus.on(EVENTS.VIEWPORT_RESIZED, syncMore);
 
     let leaving = false;
     let onMenuShown = null;
@@ -180,7 +182,7 @@ export function showLocalMatchEnd({
         if (leaving) return;
         leaving = true;
         window.removeEventListener('modalShown', onMenuShown);
-        window.removeEventListener('resize', syncMore);
+        stopViewportWatch?.();
         closeLayer(overlay);
         overlay.classList.add('is-leaving');
         setTimeout(() => {
