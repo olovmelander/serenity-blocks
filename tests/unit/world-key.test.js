@@ -10,7 +10,7 @@ import {
 } from 'vitest';
 import { ODYSSEY_THEME_PASSAGE_PALETTES } from '../../src/core/odyssey/theme-passage-palettes.js';
 import {
-    CORAL_BAND, WORLD_KEY_CONTRAST, WORLD_KEY_PLATES, contrastRatio, effectivePlate, fitWorldColour,
+    CORAL_BAND, WORLD_KEY_CONTRAST, WORLD_KEY_INK, WORLD_KEY_PLATES, contrastRatio, effectivePlate, fitWorldColour,
     hexToRgb, inCoralBand, mixRgb, rgbToOklch, worldKeyFor,
 } from '../../src/ui/keystone/world-key.js';
 import { WORLD_KEY_PROPERTIES, applyWorldKey, installWorldKey } from '../../src/ui/keystone/world-key-root.js';
@@ -46,14 +46,21 @@ describe('the world key', () => {
         }
     });
 
-    it('holds the key to 3:1 and the label to 4.5:1 on every HUD plate, over every world', () => {
-        expect(WORLD_KEY_CONTRAST).toEqual({ key: 3, label: 4.5 });
+    it('holds the key to 3:1, and the label in its band (4.5:1 to 5.6:1), over every world', () => {
+        expect(WORLD_KEY_CONTRAST).toEqual({ key: 3, label: 4.5, labelMax: 5.6 });
         for (const [id, [light]] of ROWS) {
             const { key, label } = worldKeyFor(id);
             for (const plate of platesOver(light)) {
                 expect(contrastRatio(rgbOf(key), plate), `${id} key ${key}`).toBeGreaterThanOrEqual(3);
                 expect(contrastRatio(rgbOf(label), plate), `${id} label ${label}`).toBeGreaterThanOrEqual(4.5);
             }
+            // The ceiling, on the plate the floor is met on: a label stays a label.
+            expect(contrastRatio(rgbOf(label), effectivePlate(rgbOf(light))), `${id} label ${label}`)
+                .toBeLessThanOrEqual(5.6);
+            // On the ledger itself (its ink over the world's light) it is no brighter than about 7:1;
+            // today's labels, cream at 50 %, give 4.5 to 4.8:1 there and the numbers about 16:1.
+            const ledger = mixRgb(rgbOf(light), [25, 21, 56], 0.92);
+            expect(contrastRatio(rgbOf(label), ledger), `${id} label on the ledger`).toBeLessThan(7);
             // The effective plate is the lightest of them.
             const lightest = Math.max(...platesOver(light).map((p) => contrastRatio(p, [0, 0, 0])));
             expect(contrastRatio(effectivePlate(rgbOf(light)), [0, 0, 0])).toBeCloseTo(lightest, 6);
@@ -85,6 +92,22 @@ describe('the world key', () => {
             });
         }
         expect(fitWorldColour('#c9692a', effectivePlate(rgbOf('#f78934')), 3).shifted).toBe(true); // Cinder Drift's ember
+    });
+
+    it("darkens a near-white light toward the plate's ink, only as far as the ceiling asks", () => {
+        for (const id of ['forest', 'nimbus-veil', 'spring', 'summer']) {
+            const [light] = ODYSSEY_THEME_PASSAGE_PALETTES[id];
+            const plate = effectivePlate(rgbOf(light));
+            const fitted = fitWorldColour(light, plate, 4.5, 5.6);
+            expect(contrastRatio(rgbOf(light), plate), id).toBeGreaterThan(5.6);
+            expect(fitted.mix, id).toBe(0);
+            expect(fitted.darken, id).toBeGreaterThan(0);
+            expect(worldKeyFor(id).label).toBe(fitted.hex);
+            const lessDark = mixRgb(rgbOf(light), [...WORLD_KEY_INK], fitted.darken - 0.01);
+            expect(contrastRatio(lessDark, plate), id).toBeGreaterThan(5.6);
+        }
+        // A key has no ceiling: a bright one stays as it is.
+        expect(worldKeyFor('halcyon-apex').key).toBe(ODYSSEY_THEME_PASSAGE_PALETTES['halcyon-apex'][2]);
     });
 
     it('leaves a colour that already reads alone, and mixes a dark one toward cream only as far as it must', () => {

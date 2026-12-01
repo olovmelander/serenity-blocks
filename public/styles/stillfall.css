@@ -39,18 +39,17 @@
     border: 1px solid var(--sb-line);
     border-radius: 16px;
     background: linear-gradient(180deg, rgba(25, 21, 56, 0.92) 0%, rgba(12, 10, 30, 0.94) 100%);
-    /* The world key as a 2 px hairline along the top, as the ledger's (world-key.js). */
-    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.34), inset 0 2px 0 var(--sb-world-key, transparent),
-        inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.05);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.05);
     color: var(--sb-text);
 }
 
+/* Its left edge, as the ledger's: the world key (world-key.js); without one, the mode's coral. */
 .stillfall-panel::before {
     content: '';
     position: absolute;
     inset: 0 auto 0 0;
     width: 3px;
-    background: var(--sb-coral);
+    background: var(--sb-world-key, var(--sb-coral));
 }
 
 .stillfall-panel__content > * {

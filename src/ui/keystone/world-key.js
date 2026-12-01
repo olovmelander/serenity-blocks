@@ -5,14 +5,16 @@
  * Every world already has a palette baked from its theme icon
  * (src/core/odyssey/theme-passage-palettes.js: [light, body, second, deep, keyLuminance]). The
  * HUD takes two colours from it:
- * - the key, from `second`, draws the plates' hairlines and frames. It reaches at least 3:1
+ * - the key, from `second`, colours the plates' accent edges and frames. It reaches at least 3:1
  *   against the HUD plate's effective colour (the plate over the world's own light);
- * - the label, from `light`, colours the small caps labels and the eyebrows. It reaches at least
- *   4.5:1 against the same plate.
- * A colour short of its floor is mixed toward cream, in steps of 1 %, until it reaches it. Neither
- * may land near coral, the one primary-action colour: a colour whose OKLCH hue falls in coral's
- * band with real chroma turns just past the band's gold edge, keeping its lightness, with no more
- * chroma than Keystone's gold, then is held to its floor again.
+ * - the label, from `light`, colours the small caps labels and the eyebrows. It sits in a band
+ *   against the same plate: at least 4.5:1, so it reads, and at most 5.6:1, so it stays a label
+ *   beside the cream numbers (today's labels, cream at 50 %, give 4.1 to 4.2:1 there).
+ * A colour short of its floor is mixed toward cream, in steps of 1 %, until it reaches it; a label
+ * past its ceiling is mixed toward the plate's own ink, as today's labels are, until it is under
+ * it, so it keeps its hue. Neither may land near coral, the one primary-action colour: a colour
+ * whose OKLCH hue falls in coral's band with real chroma turns just past the band's gold edge,
+ * keeping its lightness, with no more chroma than Keystone's gold, then is held to its band again.
  *
  * Pure: no DOM. world-key-root.js writes the result as CSS custom properties when the theme
  * changes. Record: docs/MENU_UI_OVERHAUL_2026-10.md §11.
@@ -21,6 +23,9 @@ import { ODYSSEY_THEME_PASSAGE_PALETTES } from '../../core/odyssey/theme-passage
 
 /** Keystone's cream (--sb-cream): what a colour short of its floor is mixed toward. */
 export const WORLD_KEY_CREAM = Object.freeze([255, 246, 233]);
+
+/** The plates' own night ink (the ledger's top stop): what a label past its ceiling is mixed toward. */
+export const WORLD_KEY_INK = Object.freeze([25, 21, 56]);
 
 /**
  * The HUD's plates as [r, g, b, alpha] (keystone-solo.css): the ledger's lighter stop, the "Next"
@@ -34,8 +39,13 @@ export const WORLD_KEY_PLATES = Object.freeze([
     Object.freeze([26, 54, 59, 0.98]),
 ]);
 
-/** The contrast floors: a hairline (WCAG 1.4.11, 3:1) and small text (1.4.3, 4.5:1). */
-export const WORLD_KEY_CONTRAST = Object.freeze({ key: 3, label: 4.5 });
+/**
+ * The contrast floors, a hairline (WCAG 1.4.11, 3:1) and small text (1.4.3, 4.5:1), and the
+ * label's ceiling: today's labels plus a little, so a near-white light does not read as bright as
+ * the numbers. 5.6:1 on the effective plate is 6.5 to 6.9:1 on the ledger itself, where today's
+ * labels give 4.5 to 4.8:1 and the cream numbers about 16:1.
+ */
+export const WORLD_KEY_CONTRAST = Object.freeze({ key: 3, label: 4.5, labelMax: 5.6 });
 
 /**
  * Coral's band (--sb-coral #ffac88 sits at OKLCH hue 44): hues from 20 to 70, the reds, salmons,
@@ -51,7 +61,7 @@ export const CORAL_BAND = Object.freeze({ from: 20, to: 70, minChroma: 0.05 });
 /** Keystone's gold (--sb-gold #f3d28d). */
 const GOLD_RGB = [243, 210, 141];
 
-/** Mixes toward cream are tried in hundredths. */
+/** Mixes toward cream or ink are tried in hundredths. */
 const MIX_STEPS = 100;
 
 /** @param {string} hex '#rrggbb' @returns {number[]} [r, g, b] 0..255 */
@@ -158,35 +168,52 @@ export function shiftToGold(rgb) {
     return oklchToRgb([L, Math.min(C, rgbToOklch(GOLD_RGB)[1]), CORAL_BAND.to + 2]);
 }
 
-/** The least mix toward cream that reaches a contrast floor over a plate. */
-function mixToFloor(rgb, plate, floor) {
+/**
+ * The least mix toward `toward`, in hundredths, after which `fits` holds over the plate.
+ * @param {number[]} rgb @param {ReadonlyArray<number>} toward @param {number[]} plate
+ * @param {(contrast: number) => boolean} fits
+ */
+function mixUntil(rgb, toward, plate, fits) {
     for (let step = 0; step <= MIX_STEPS; step += 1) {
-        const mixed = mixRgb(rgb, WORLD_KEY_CREAM, step / MIX_STEPS);
-        if (contrastRatio(mixed, plate) >= floor) return { rgb: mixed, mix: step / MIX_STEPS };
+        const mixed = mixRgb(rgb, [...toward], step / MIX_STEPS);
+        if (fits(contrastRatio(mixed, plate))) return { rgb: mixed, mix: step / MIX_STEPS };
     }
-    return { rgb: [...WORLD_KEY_CREAM], mix: 1 };
+    return { rgb: mixRgb(rgb, [...toward], 1), mix: 1 };
 }
 
 /**
- * One world colour made fit for the HUD: held to its contrast floor over the plate, turned off
- * coral's band, held to the floor again.
+ * One world colour made fit for the HUD: held to its contrast band over the plate (up toward
+ * cream to the floor, down toward the plate's ink to the ceiling), turned off coral's band, held to
+ * the band again.
  * @param {string} hex the palette colour
  * @param {number[]} plate the plate's effective colour
  * @param {number} floor the contrast floor
- * @returns {{ hex: string, rgb: number[], mix: number, shifted: boolean, contrast: number }}
+ * @param {number} [ceiling] the contrast ceiling (none for a key)
+ * @returns {{ hex: string, rgb: number[], mix: number, darken: number, shifted: boolean, contrast: number }}
  */
-export function fitWorldColour(hex, plate, floor) {
-    let { rgb, mix } = mixToFloor(hexToRgb(hex), plate, floor);
+export function fitWorldColour(hex, plate, floor, ceiling = Infinity) {
+    let rgb = hexToRgb(hex);
+    let mix = 0;
+    let darken = 0;
     let shifted = false;
-    // Twice at most: 8-bit rounding can leave a turned colour a hair inside the band.
-    for (let turn = 0; turn < 2 && inCoralBand(rgb); turn += 1) {
+    // Three passes at most: a turn off coral, and 8-bit rounding, can each move a colour once more.
+    for (let pass = 0; pass < 3; pass += 1) {
+        const contrast = contrastRatio(rgb, plate);
+        if (contrast < floor) {
+            const up = mixUntil(rgb, WORLD_KEY_CREAM, plate, (c) => c >= floor);
+            ({ rgb } = up);
+            mix = Math.max(mix, up.mix);
+        } else if (contrast > ceiling) {
+            const down = mixUntil(rgb, WORLD_KEY_INK, plate, (c) => c <= ceiling);
+            ({ rgb } = down);
+            darken = Math.max(darken, down.mix);
+        }
+        if (!inCoralBand(rgb)) break;
         shifted = true;
-        const turned = mixToFloor(shiftToGold(rgb), plate, floor);
-        ({ rgb } = turned);
-        mix = Math.min(1, Math.round((mix + turned.mix * (1 - mix)) * 100) / 100);
+        rgb = shiftToGold(rgb);
     }
     return {
-        hex: rgbToHex(rgb), rgb, mix, shifted, contrast: contrastRatio(rgb, plate),
+        hex: rgbToHex(rgb), rgb, mix, darken, shifted, contrast: contrastRatio(rgb, plate),
     };
 }
 
@@ -204,7 +231,7 @@ export function worldKeyFor(themeId) {
     const [light, , second] = ODYSSEY_THEME_PASSAGE_PALETTES[themeId];
     const plate = effectivePlate(hexToRgb(light));
     const key = fitWorldColour(second, plate, WORLD_KEY_CONTRAST.key);
-    const label = fitWorldColour(light, plate, WORLD_KEY_CONTRAST.label);
+    const label = fitWorldColour(light, plate, WORLD_KEY_CONTRAST.label, WORLD_KEY_CONTRAST.labelMax);
     const result = Object.freeze({
         key: key.hex,
         keyRgb: key.rgb.join(', '),

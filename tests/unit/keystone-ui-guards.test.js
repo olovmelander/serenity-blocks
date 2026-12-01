@@ -561,15 +561,20 @@ describe('keystone UI guards: leftover surfaces (2026-11-30, pass 6)', () => {
 describe('keystone UI guards: world key and countdown cells (2026-12-01)', () => {
     const WORLD = /var\(--sb-world-(key|key-rgb|label|label-rgb)\b/;
 
-    it('B1: the solo plates draw a 2 px top hairline in the world key, transparent without one', () => {
+    it('B1: one accent line per plate: the world key colours the existing left edge, no top hairline', () => {
         const solo = css('keystone-solo.css');
-        const hairline = 'inset 0 2px 0 var(--sb-world-key, transparent)';
-        [
-            [solo, ".single-player-stage[data-board='well'] .single-player-stats-bar {"],
-            [solo, '\n#single-player-container.infinity-mode-active #infinity-hud.infinity-hud {'],
-            [css('stillfall.css'), ".single-player-stage[data-board='well'] .stillfall-panel {"],
-            [css('keystone-overlays.css'), '\n#odyssey-hud.odyssey-hud {'],
-        ].forEach(([sheet, selector]) => expect(block(sheet, selector), selector).toContain(hairline));
+        expect(block(solo, ".single-player-stage[data-board='well'] .single-player-stats-bar::before {"))
+            .toContain('background: var(--sb-world-key, var(--sp-hue));');
+        expect(block(css('stillfall.css'), '\n.stillfall-panel::before {'))
+            .toContain('background: var(--sb-world-key, var(--sb-coral));');
+        // The plates keep today's shadows; the 2 px top hairline of the first pass is gone.
+        ['keystone-solo.css', 'stillfall.css', 'keystone-overlays.css'].forEach((file) => {
+            expect(css(file), file).not.toMatch(/inset 0 2px 0 var\(--sb-world-key/);
+        });
+        // Infinity's HUD and Odyssey's have no accent edge, so the key draws no line on them.
+        expect(block(solo, '\n#single-player-container.infinity-mode-active #infinity-hud.infinity-hud {'))
+            .not.toContain('--sb-world-key');
+        expect(block(css('keystone-overlays.css'), '\n#odyssey-hud.odyssey-hud {')).not.toContain('--sb-world-key');
     });
 
     it("B1: labels and eyebrows take the label colour, today's colour the fallback; numbers stay cream", () => {
