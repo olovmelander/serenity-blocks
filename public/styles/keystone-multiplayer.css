@@ -4526,6 +4526,18 @@ body.sb-input-gamepad #invite-toast-container[data-pad-answers='pause'] .invite-
     pointer-events: none;
 }
 
+/* A count or GO is a meter of cells (countdown-light.js; keystone-overlays.css draws the cells,
+   2026-12-01): the cells carry the light, so the tile behind the numeral steps aside, and the
+   element holds still (the inline pulse would scale the whole row each second); each new cell
+   locks in on its own. The gold line before the count (no data-meter) is unchanged. */
+#multiplayer-countdown.multiplayer-countdown[data-meter]::before {
+    display: none;
+}
+
+#multiplayer-countdown.multiplayer-countdown[data-meter] {
+    animation: none !important;
+}
+
 @keyframes countdownFadeInScale {
     from { scale: 0.92; }
     to { scale: 1; }

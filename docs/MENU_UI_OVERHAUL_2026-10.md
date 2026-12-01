@@ -1585,3 +1585,45 @@ properties written and removed, THEME_CHANGED followed with one listener, no fra
 block in `keystone-ui-guards.test.js` (the hairlines, labels and fallbacks on each surface; nothing in
 the versus, menu or sheet stylesheets or the wall modules; no colour transition on a rule that reads
 the key).
+
+### E1: count in cells
+
+The online match countdown and Local Versus' cover countdown (`src/ui/countdown-light.js`, called by
+`ffa-p2p-game-state.js` `showCountdown` and `cinematic-loading-overlay.js`) drew each count as one
+tile of light holding its numeral. They are a meter now (rule 2: meters are rows of cells).
+
+- A row of cells, one per number of the real count and a GO cell: 5 4 3 2 1 GO at a match start and
+  on the cover, 3 2 1 GO after ROUND OVER. The cover passes its `startCount`; the online element
+  reads the length from the counts it has shown (`countdownMeterStart`: a number no lower than the
+  one before opens a new meter), since `showCountdown` hands it only the number on screen.
+- Each count the next cell locks in: `sb-count-lock`, a scale from 0.86 to 1 with opacity, on
+  `--sb-dur-2` and `--sb-ease-lock`, compositor-only. The lit cell carries its numeral in its spectrum
+  hue (`COUNTDOWN_HUES`: lavender, aqua, mint), the cells before it stay lit in their hue but
+  quieter, the cells to come are night tiles with a faint line, and GO lights in coral with "GO".
+  The online count's 0 (shown for a frame before GO) lights nothing new.
+- Timing is exactly as before: no timer or delay changed. `ffa-p2p-game-state.js` is untouched; the
+  cover keeps its schedule and lost its tile of light and its per-count WAAPI drops. The online
+  element's own pulse (`countdownPulse`, `countdownGo`, set inline by `showCountdown`) is held still
+  while it shows a meter (`[data-meter]`), so the row never pulses as a whole; its tile of light
+  (`::before`) steps aside.
+- The gold line before the count (ROUND OVER) is unchanged: type on its tile of light, with its fade
+  in and out.
+- Screen readers: the count is announced as before (a `.sb-sr-only` span with the number; the cells
+  are `aria-hidden`), in the same live regions.
+- Reduced motion: no animation, the cell just appears. ADR-0021: one step a second, no flash or
+  strobe.
+- Cells are `clamp(44px, min((88vw - gaps) / cells, 18vh), 160px)` square, radius 18 % of the cell;
+  160 px at 1707 x 1067.
+
+| What | Where |
+|---|---|
+| The cells, their states, the meter's start, drawing it (`countdownCells`, `countdownMeterStart`, `drawCountdownMeter`, `paintCountdown`) | `countdown-light.js` |
+| The cover draws its meter in `.cinematic-countdown__text`; its tile of light (`.cinematic-countdown__plate`) went | `cinematic-loading-overlay.js` |
+| `.sb-count-meter`, `.sb-count-cell` (`[data-state=past/current/next]`, `--go`), `sb-count-lock` | `keystone-overlays.css` |
+| The online element with a meter: no tile behind it, no whole-element pulse | `keystone-multiplayer.css` |
+
+Tests: `countdown-light.test.js` (the cell states at every count for 5 and 3, the meter's start over
+a match start and a round restart, the spoken count and hidden cells, the online paint from ROUND
+OVER through GO, the lock's keyframes and reduced motion), `cinematic-loading-overlay.test.js` (the
+cover's meter at each count, no plate), and R4 in `keystone-ui-guards.test.js` now holds the cells'
+rounded squares.

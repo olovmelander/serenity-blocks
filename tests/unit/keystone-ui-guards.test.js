@@ -540,10 +540,11 @@ describe('keystone UI guards: leftover surfaces (2026-11-30, pass 6)', () => {
         expect(Number(rail.match(/\n {4}opacity: ([\d.]+);/)[1])).toBeGreaterThanOrEqual(0.85);
     });
 
-    it('R4: both countdowns draw a rounded square, not a circle', () => {
+    it('R4: both countdowns draw rounded squares, not circles', () => {
+        // The online gold line keeps its tile of light; the counts are cells (§11, 2026-12-01).
         expect(block(css('keystone-multiplayer.css'), '\n#multiplayer-countdown.multiplayer-countdown::before {'))
             .toContain('border-radius: var(--sb-r-xl);');
-        expect(block(css('keystone-overlays.css'), '\n.cinematic-countdown__plate {')).toContain('border-radius: var(--sb-r-xl);');
+        expect(block(css('keystone-overlays.css'), '\n.sb-count-cell {')).toContain('border-radius: calc(var(--cd-cell) * 0.18);');
     });
 
     it("keeps a wrapped star goal's star with its text; the chapter line is a tile with the set's check", () => {
@@ -622,5 +623,17 @@ describe('keystone UI guards: world key and countdown cells (2026-12-01)', () =>
             rules.forEach((rule) => expect(rule, `${file}: ${rule.slice(0, 90)}`)
                 .not.toMatch(/transition[^;]*(color|border|box-shadow|background)/));
         }
+    });
+
+    it('E1: a counting meter hides the old tile and holds the element still; the gold line keeps both', () => {
+        const mp = css('keystone-multiplayer.css');
+        expect(block(mp, '\n#multiplayer-countdown.multiplayer-countdown[data-meter]::before {')).toContain('display: none;');
+        expect(block(mp, '\n#multiplayer-countdown.multiplayer-countdown[data-meter] {')).toContain('animation: none !important;');
+        expect(mp).toContain('@keyframes countdownFadeInScale');
+        // The callers draw nothing new: ffa-p2p-game-state.js paints each count as before.
+        const ffa = source('src/core/multiplayer/ffa-p2p-game-state.js');
+        expect(ffa.match(/paintCountdown\(/g).length).toBeGreaterThanOrEqual(3);
+        expect(ffa).not.toMatch(/sb-count|drawCountdownMeter/);
+        expect(source('src/ui/cinematic-loading-overlay.js')).not.toMatch(/\.animate\(|cinematic-countdown__plate/);
     });
 });

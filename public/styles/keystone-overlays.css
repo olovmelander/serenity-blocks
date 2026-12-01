@@ -14,39 +14,73 @@
     letter-spacing: 0.02em;
 }
 
-/* ---- Countdown: a tile of light per count over the void, a rounded square (rule 2; a circle
-   until 2026-11-30, as the online countdown's); the spectrum walks down the count, GO is coral
-   (cinematic-loading-overlay.js sets the colours and opens each tile with a transform/opacity
-   animation; nothing here repaints). ---------------------------------------------------- */
-.cinematic-countdown {
-    --cd-size: min(46vh, 330px);
-}
-
-.cinematic-countdown__plate {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: var(--cd-size);
-    min-width: 220px;
-    height: var(--cd-size);
-    min-height: 220px;
-    transform: translate(-50%, -50%);
-    border-radius: var(--sb-r-xl);
-    pointer-events: none;
-}
-
+/* ---- Countdown: a meter of cells over the void (rule 2: meters are rows of cells), one per
+   number of the real count and a GO cell (2026-12-01; until then one tile of light per count).
+   countdown-light.js draws it for local versus' cover (.cinematic-countdown__text holds it) and
+   the online countdown (#multiplayer-countdown, keystone-multiplayer.css). Each count the next
+   cell locks in, a scale and opacity on the compositor, its numeral in its spectrum hue
+   (--cd-rgb); the cells before it stay lit, quieter; GO lights in coral. One step per second, no
+   flash (ADR-0021); reduced motion: the cell just appears. ---------------------------------- */
 .cinematic-countdown__text {
     position: relative;
     z-index: 1;
-    font: 800 clamp(108px, 14vw, 156px) / 1 var(--sb-font-display);
-    letter-spacing: 0.02em;
-    text-align: center;
     user-select: none;
 }
 
-.cinematic-countdown[data-count='go'] .cinematic-countdown__text {
-    font-size: clamp(88px, 11vw, 128px);
+.sb-count-meter {
+    --cd-gap: clamp(8px, 1vw, 16px);
+    --cd-cell: clamp(44px, min(calc((88vw - (var(--cd-n, 6) - 1) * var(--cd-gap)) / var(--cd-n, 6)), 18vh), 160px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--cd-gap);
+}
+
+.sb-count-cell {
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    width: var(--cd-cell);
+    height: var(--cd-cell);
+    border: 1px solid rgba(var(--sb-cream-rgb), 0.13);
+    border-radius: calc(var(--cd-cell) * 0.18);
+    background: rgba(var(--sb-night-rgb), 0.55);
+    color: rgb(var(--cd-rgb));
+    font: 800 calc(var(--cd-cell) * 0.6) / 1 var(--sb-font-display);
+    font-style: normal;
+    letter-spacing: 0.02em;
+    text-shadow: none;
+}
+
+.sb-count-cell[data-state='past'] {
+    border-color: rgba(var(--cd-rgb), 0.42);
+    background: rgba(var(--cd-rgb), 0.13);
+}
+
+.sb-count-cell[data-state='current'] {
+    border-color: rgba(var(--cd-rgb), 0.8);
+    background:
+        radial-gradient(circle, rgba(var(--cd-rgb), 0.26) 0%, rgba(var(--cd-rgb), 0.14) 75%),
+        rgba(var(--sb-night-rgb), 0.5);
+    box-shadow: 0 0 40px rgba(var(--cd-rgb), 0.2), inset 0 0 28px rgba(var(--cd-rgb), 0.12);
+    text-shadow: 0 0 22px rgba(var(--cd-rgb), 0.5), 0 0 54px rgba(var(--cd-rgb), 0.24);
+    animation: sb-count-lock var(--sb-dur-2) var(--sb-ease-lock) both;
+}
+
+.sb-count-cell--go {
+    font-size: calc(var(--cd-cell) * 0.38);
     letter-spacing: 0.06em;
+}
+
+@keyframes sb-count-lock {
+    from { opacity: 0.35; scale: 0.86; }
+    to { opacity: 1; scale: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sb-count-cell[data-state='current'] {
+        animation: none;
+    }
 }
 
 /* ==================================================================================
