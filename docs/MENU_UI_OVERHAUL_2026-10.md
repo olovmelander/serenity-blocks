@@ -1618,8 +1618,10 @@ tile of light holding its numeral. They are a meter now (rule 2: meters are rows
   one before opens a new meter), since `showCountdown` hands it only the number on screen.
 - Each count the next cell locks in: `sb-count-lock`, a scale from 0.86 to 1 with opacity, on
   `--sb-dur-2` and `--sb-ease-lock`, compositor-only. The lit cell carries its numeral in its spectrum
-  hue (`COUNTDOWN_HUES`: lavender, aqua, mint), the cells before it stay lit in their hue but
-  quieter, the cells to come are night tiles with a faint line, and GO lights in coral with "GO".
+  hue (`COUNTDOWN_HUES`: lavender, aqua, mint) and a full 2 px line of it; the cells already counted
+  are filled in their hue (36 %) with a hairline of it (85 %), the cells to come are empty outlines
+  (cream at 24 %), and GO lights in coral with "GO". (The first pass of the same day filled counted
+  cells at 9 to 13 %, too close to the empty ones for the row to read as a meter.)
   The online count's 0 (shown for a frame before GO) lights nothing new.
 - Timing is exactly as before: no timer or delay changed. `ffa-p2p-game-state.js` is untouched; the
   cover keeps its schedule and lost its tile of light and its per-count WAAPI drops. The online
@@ -1632,8 +1634,9 @@ tile of light holding its numeral. They are a meter now (rule 2: meters are rows
   are `aria-hidden`), in the same live regions.
 - Reduced motion: no animation, the cell just appears. ADR-0021: one step a second, no flash or
   strobe.
-- Cells are `clamp(44px, min((88vw - gaps) / cells, 18vh), 160px)` square, radius 18 % of the cell;
-  160 px at 1707 x 1067.
+- Cells are `clamp(44px, min((90vw - gaps) / cells, 24vh), 220px)` square, radius 18 % of the cell:
+  220 px at 1707 x 1067, the numeral 64 % of it (141 px, near the old tile's 156 px; the first pass
+  drew 160 px cells and a 96 px numeral). Six cells span 1424 px there, 146 px each at 1024 x 768.
 
 | What | Where |
 |---|---|

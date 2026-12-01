@@ -19,8 +19,10 @@
    countdown-light.js draws it for local versus' cover (.cinematic-countdown__text holds it) and
    the online countdown (#multiplayer-countdown, keystone-multiplayer.css). Each count the next
    cell locks in, a scale and opacity on the compositor, its numeral in its spectrum hue
-   (--cd-rgb); the cells before it stay lit, quieter; GO lights in coral. One step per second, no
-   flash (ADR-0021); reduced motion: the cell just appears. ---------------------------------- */
+   (--cd-rgb); the cells already counted stay filled in their hue with a hairline of it, the cells
+   to come are empty outlines; GO lights in coral. One step per second, no flash (ADR-0021);
+   reduced motion: the cell just appears. The cells are as large as the row allows, up to 220 px
+   (the numeral 141 px at 1707 x 1067, near the old tile's 156). ------------------------------ */
 .cinematic-countdown__text {
     position: relative;
     z-index: 1;
@@ -28,8 +30,8 @@
 }
 
 .sb-count-meter {
-    --cd-gap: clamp(8px, 1vw, 16px);
-    --cd-cell: clamp(44px, min(calc((88vw - (var(--cd-n, 6) - 1) * var(--cd-gap)) / var(--cd-n, 6)), 18vh), 160px);
+    --cd-gap: clamp(8px, 1vw, 18px);
+    --cd-cell: clamp(44px, min(calc((90vw - (var(--cd-n, 6) - 1) * var(--cd-gap)) / var(--cd-n, 6)), 24vh), 220px);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -42,33 +44,33 @@
     box-sizing: border-box;
     width: var(--cd-cell);
     height: var(--cd-cell);
-    border: 1px solid rgba(var(--sb-cream-rgb), 0.13);
+    border: 1px solid rgba(var(--sb-cream-rgb), 0.24);
     border-radius: calc(var(--cd-cell) * 0.18);
-    background: rgba(var(--sb-night-rgb), 0.55);
+    background: none;
     color: rgb(var(--cd-rgb));
-    font: 800 calc(var(--cd-cell) * 0.6) / 1 var(--sb-font-display);
+    font: 800 calc(var(--cd-cell) * 0.64) / 1 var(--sb-font-display);
     font-style: normal;
     letter-spacing: 0.02em;
     text-shadow: none;
 }
 
 .sb-count-cell[data-state='past'] {
-    border-color: rgba(var(--cd-rgb), 0.42);
-    background: rgba(var(--cd-rgb), 0.13);
+    border-color: rgba(var(--cd-rgb), 0.85);
+    background: rgba(var(--cd-rgb), 0.36);
 }
 
 .sb-count-cell[data-state='current'] {
-    border-color: rgba(var(--cd-rgb), 0.8);
+    border: 2px solid rgb(var(--cd-rgb));
     background:
-        radial-gradient(circle, rgba(var(--cd-rgb), 0.26) 0%, rgba(var(--cd-rgb), 0.14) 75%),
-        rgba(var(--sb-night-rgb), 0.5);
-    box-shadow: 0 0 40px rgba(var(--cd-rgb), 0.2), inset 0 0 28px rgba(var(--cd-rgb), 0.12);
-    text-shadow: 0 0 22px rgba(var(--cd-rgb), 0.5), 0 0 54px rgba(var(--cd-rgb), 0.24);
+        radial-gradient(circle, rgba(var(--cd-rgb), 0.34) 0%, rgba(var(--cd-rgb), 0.2) 75%),
+        rgba(var(--sb-night-rgb), 0.45);
+    box-shadow: 0 0 48px rgba(var(--cd-rgb), 0.3), inset 0 0 30px rgba(var(--cd-rgb), 0.16);
+    text-shadow: 0 0 24px rgba(var(--cd-rgb), 0.55), 0 0 60px rgba(var(--cd-rgb), 0.28);
     animation: sb-count-lock var(--sb-dur-2) var(--sb-ease-lock) both;
 }
 
 .sb-count-cell--go {
-    font-size: calc(var(--cd-cell) * 0.38);
+    font-size: calc(var(--cd-cell) * 0.4);
     letter-spacing: 0.06em;
 }
 

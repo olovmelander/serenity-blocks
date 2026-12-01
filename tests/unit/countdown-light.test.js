@@ -149,4 +149,20 @@ describe('the countdown light', () => {
         expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\n {4}\.sb-count-cell\[data-state='current'\] \{\n {8}animation: none;/);
         expect(css).not.toMatch(/sb-count-lock[^;]*infinite/);
     });
+
+    it('fills the counted cells in their hue, leaves the cells to come as outlines, and reads at a distance', () => {
+        const css = readFileSync(path.resolve(__dirname, '../../public/styles/keystone-overlays.css'), 'utf8');
+        const rule = (selector) => css.slice(css.indexOf(selector), css.indexOf('\n}', css.indexOf(selector)));
+        const past = rule(".sb-count-cell[data-state='past'] {");
+        const fill = Number(past.match(/background: rgba\(var\(--cd-rgb\), ([\d.]+)\)/)[1]);
+        expect(fill).toBeGreaterThanOrEqual(0.3);
+        expect(fill).toBeLessThanOrEqual(0.4);
+        expect(past).toMatch(/border-color: rgba\(var\(--cd-rgb\), 0\.[5-9]\d*\)/);
+        const cell = rule('\n.sb-count-cell {');
+        expect(cell).toContain('background: none;');
+        expect(rule(".sb-count-cell[data-state='current'] {")).toContain('border: 2px solid rgb(var(--cd-rgb));');
+        // As large as the row allows: 220 px cells, a 141 px numeral at 1707 x 1067.
+        expect(rule('\n.sb-count-meter {')).toContain('24vh), 220px)');
+        expect(cell).toContain('font: 800 calc(var(--cd-cell) * 0.64) / 1 var(--sb-font-display);');
+    });
 });
