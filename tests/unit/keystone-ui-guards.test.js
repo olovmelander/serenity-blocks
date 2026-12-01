@@ -555,3 +555,72 @@ describe('keystone UI guards: leftover surfaces (2026-11-30, pass 6)', () => {
         expect(source('src/ui/odyssey/JourneyFlowOverlay.js')).toContain("check.innerHTML = csIcon('check', 14);");
     });
 });
+
+// B1 "world key" and E1 "count in cells" (2026-12-01), docs/MENU_UI_OVERHAUL_2026-10.md §11.
+describe('keystone UI guards: world key and countdown cells (2026-12-01)', () => {
+    const WORLD = /var\(--sb-world-(key|key-rgb|label|label-rgb)\b/;
+
+    it('B1: the solo plates draw a 2 px top hairline in the world key, transparent without one', () => {
+        const solo = css('keystone-solo.css');
+        const hairline = 'inset 0 2px 0 var(--sb-world-key, transparent)';
+        [
+            [solo, ".single-player-stage[data-board='well'] .single-player-stats-bar {"],
+            [solo, '\n#single-player-container.infinity-mode-active #infinity-hud.infinity-hud {'],
+            [css('stillfall.css'), ".single-player-stage[data-board='well'] .stillfall-panel {"],
+            [css('keystone-overlays.css'), '\n#odyssey-hud.odyssey-hud {'],
+        ].forEach(([sheet, selector]) => expect(block(sheet, selector), selector).toContain(hairline));
+    });
+
+    it("B1: labels and eyebrows take the label colour, today's colour the fallback; numbers stay cream", () => {
+        const solo = css('keystone-solo.css');
+        const overlays = css('keystone-overlays.css');
+        expect(block(solo, '.single-player-stats-bar .single-player-stat-label {'))
+            .toContain('color: var(--sb-world-label, var(--sb-text-faint));');
+        expect(block(solo, '.single-player-stats-bar .single-player-stat .single-player-stat-value {'))
+            .toContain('color: var(--sb-text);');
+        expect(block(solo, '\n#infinity-hud .ih-kicker {')).toContain('color: var(--sb-world-label, var(--sb-aqua));');
+        expect(block(solo, '\n#infinity-hud .ih-label {')).toContain('color: var(--sb-world-label, var(--sb-text-faint));');
+        expect(block(solo, '\n#infinity-hud .ih-height__value {')).toContain('color: var(--sb-text);');
+        expect(block(css('stillfall.css'), '\n.stillfall-eyebrow,')).toContain('color: var(--sb-world-label, var(--sb-text-faint));');
+        expect(block(overlays, '\n#odyssey-hud .hud-label,\n#odyssey-hud .chapter-label {\n    font-size: 10px;'))
+            .toContain('color: var(--sb-world-label, var(--sb-text-muted));');
+        expect(overlays).toContain('#odyssey-hud .chapter-label {\n    color: var(--sb-world-label, var(--sb-gold));');
+        expect(block(overlays, '\n#serenity-world-bar .serenity-world__eyebrow {'))
+            .toContain('color: var(--sb-world-label, rgb(var(--world-accent)));');
+    });
+
+    it('B1: the Next caption is framed in the key and worded in the label colour; the rail rests on the key', () => {
+        const solo = css('keystone-solo.css');
+        const caption = block(
+            solo,
+            ".single-player-stage[data-board='well'] #single-player-container .single-player-piece-previews::before {",
+        );
+        expect(caption).toContain('border: 1px solid var(--sb-world-key, var(--sb-line));');
+        expect(caption).toContain('color: var(--sb-world-label, var(--sb-text-muted));');
+        const rail = block(
+            css('keystone-overlays.css'),
+            "\n#sb-play-rail:not([data-mode='local-multiplayer'], [data-mode='online-multiplayer']) {",
+        );
+        expect(rail).toContain('border-color: var(--sb-world-key, rgba(var(--sb-cream-rgb), 0.26));');
+        // The themed captions keep their plates and give their colour to the world's label.
+        const themed = solo.match(/piece-previews::before \{[^}]*?\n {4}color: [^;]+;/g);
+        expect(themed.length).toBeGreaterThanOrEqual(5);
+        themed.forEach((rule) => expect(rule).toMatch(/color: var\(--sb-world-label, /));
+    });
+
+    it('B1: leaves the board walls, versus, menus and sheets alone, and transitions no colour', () => {
+        ['keystone-versus.css', 'keystone-online.css', 'keystone-multiplayer.css', 'keystone-menu.css',
+            'keystone-modals.css', 'keystone-settings.css', 'keystone-hub.css', 'keystone.css']
+            .forEach((file) => expect(css(file), file).not.toMatch(WORLD));
+        ['src/ui/board-walls.js', 'src/rendering/board-look.js'].forEach((file) => {
+            expect(source(file), file).not.toMatch(/world-key|--sb-world-/);
+        });
+        // No rule that reads the key changes a colour by transition.
+        for (const file of ['keystone-solo.css', 'keystone-overlays.css', 'stillfall.css']) {
+            const rules = css(file).split('\n}').filter((rule) => WORLD.test(rule));
+            expect(rules.length, file).toBeGreaterThan(0);
+            rules.forEach((rule) => expect(rule, `${file}: ${rule.slice(0, 90)}`)
+                .not.toMatch(/transition[^;]*(color|border|box-shadow|background)/));
+        }
+    });
+});

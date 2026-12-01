@@ -344,7 +344,9 @@
     background:
         radial-gradient(100% 58% at 50% -18%, rgba(var(--sb-gold-rgb), 0.1), transparent 62%),
         linear-gradient(180deg, rgba(27, 23, 60, 0.93), rgba(12, 10, 30, 0.95));
-    box-shadow: 0 16px 44px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.06);
+    /* The world key as a 2 px hairline along the top (world-key.js; transparent without one). */
+    box-shadow: 0 16px 44px rgba(0, 0, 0, 0.45), inset 0 2px 0 var(--sb-world-key, transparent),
+        inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.06);
     color: var(--sb-text);
     font-family: var(--sb-font-text);
 }
@@ -484,16 +486,17 @@
     gap: 8px;
 }
 
+/* Labels and the chapter (the eyebrow) in the world's label colour; numbers stay cream. */
 #odyssey-hud .hud-label,
 #odyssey-hud .chapter-label {
     font-size: 10px;
     line-height: 1.5;
-    color: var(--sb-text-muted);
+    color: var(--sb-world-label, var(--sb-text-muted));
     letter-spacing: 0.12em;
 }
 
 #odyssey-hud .chapter-label {
-    color: var(--sb-gold);
+    color: var(--sb-world-label, var(--sb-gold));
 }
 
 #odyssey-hud .level-name {
@@ -2011,6 +2014,12 @@ body.sb-input-gamepad #playback-controls .playback-progress-container {
     transition: opacity 0.45s ease;
 }
 
+/* In the solo modes and Serenity the resting line is the world key (world-key.js, §11);
+   the versus modes keep cream, their colours being the players'. */
+#sb-play-rail:not([data-mode='local-multiplayer'], [data-mode='online-multiplayer']) {
+    border-color: var(--sb-world-key, rgba(var(--sb-cream-rgb), 0.26));
+}
+
 #sb-play-rail:hover,
 #sb-play-rail:focus-within,
 #sb-play-rail.is-peek {
@@ -2398,12 +2407,14 @@ body:not(.serenity-mode) #serenity-world-bar {
     text-align: center;
 }
 
+/* The eyebrow takes the world key's label colour (world-key.js), as the solo HUD's do; the
+   rest of the bar keeps the theme's own light. */
 #serenity-world-bar .serenity-world__eyebrow {
     display: inline-flex;
     align-items: center;
     gap: 10px;
     margin: 0 0 12px;
-    color: rgb(var(--world-accent));
+    color: var(--sb-world-label, rgb(var(--world-accent)));
     font: 600 var(--sb-fs-label) / 1.4 var(--sb-font-display);
     letter-spacing: var(--sb-track-label);
     text-transform: uppercase;
@@ -2417,7 +2428,7 @@ body:not(.serenity-mode) #serenity-world-bar {
     height: 7px;
     border-radius: 2px;
     background: currentColor;
-    box-shadow: 0 0 10px rgba(var(--world-accent), 0.6);
+    box-shadow: 0 0 10px rgba(var(--sb-world-label-rgb, var(--world-accent)), 0.6);
 }
 
 #serenity-world-bar .serenity-world__name {

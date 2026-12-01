@@ -1505,3 +1505,83 @@ the star notes and the chapter line), the new `performance-overlay-view.test.js`
 
 The audit's fix passes 1-6 are done. Pass 7 (the theme icon re-bakes) and pass 8 (the bigger ideas,
 A to E) wait for the owner.
+
+## 11. World key and countdown cells (2026-12-01)
+
+Two of pass 8's bigger ideas, the owner's picks: B1 "world key" and E1 "count in cells". Captured in
+the real game before and after (headless Chrome, WebGPU, 1707 x 1067, a private dev server).
+
+### B1: the HUD takes the world's light
+
+Until now the in-game plates were the same night ink in every world. Each world already has a
+palette baked from its theme icon (`ODYSSEY_THEME_PASSAGE_PALETTES[themeId] = [light, body, second,
+deep, keyLuminance]`, `src/core/odyssey/theme-passage-palettes.js`); the solo HUD now borrows two
+colours from it.
+
+- **The key**, from `second`, draws the hairlines and frames. **The label**, from `light`, colours
+  the small capitals labels and the eyebrows. Numbers stay cream.
+- `src/ui/keystone/world-key.js` (pure): `worldKeyFor(themeId)` returns `{ key, keyRgb, label,
+  labelRgb }`, or `null` for a theme with no palette row (the CSS then keeps today's look).
+- `src/ui/keystone/world-key-root.js` writes `--sb-world-key`, `--sb-world-key-rgb`,
+  `--sb-world-label` and `--sb-world-label-rgb` on `<html>` on the event bus's `THEME_CHANGED`
+  (payload `themeName`) and once when installed (from `initMainMenu`, beside the focus ring and the
+  rail); it removes them for a theme with no row, and writes nothing when the theme is the one already
+  applied. Never per frame, no raw window listener, and no colour transition (the theme change has its
+  own; the performance rules animate only opacity and transform).
+- **Contrast.** The key reaches at least 3:1 (a hairline, WCAG 1.4.11) and the label at least 4.5:1
+  (small text) against the HUD plate's effective colour: the lightest of the ledger's top stop
+  (`rgb(25 21 56 / 92%)`), the Next caption's plate (`rgb(12 10 30 / 82%)`, the most see-through)
+  and the lightest themed ledger fill (Aurora's teal, `rgb(26 54 59 / 98%)`), each over the world's
+  own light. A colour short of its floor is mixed toward cream in steps of 1 %, no further than it
+  must.
+- **Coral.** Coral is the one primary-action colour, so neither colour may land near it. Coral's band
+  is OKLCH hue 20 to 70 with chroma of 0.05 or more: the reds, salmons, corals and oranges (coral
+  itself sits at 44). Picked over the warm worlds: Blood Moon's red (30), Cinder Drift's and
+  Pyrestorm's embers (50), Sunset's and Void Ember's oranges (52 to 56) all read as coral's family on
+  the night plates once lifted to their floors; from 70 the ambers and golds (Grainfields' caramel,
+  Tornado's ochre, gold itself at 85) do not, and below 20 the crimsons and pinks (Solar Eclipse's
+  rose, Pyrestorm's plum) do not. A colour in the band turns to hue 72, keeping its lightness, with no
+  more chroma than `--sb-gold` (0.095), so an ember becomes a brass, not a mustard; then it is held
+  to its floor again.
+- **What the rules did** over the 63 rows: 21 keys and 3 labels were only mixed toward cream (the
+  darker keys, such as Pyrestorm's plum `#4f283b` to `#92767d`, Black Hole's blue `#355682` to
+  `#6c819e`, Cosmic Noir's grey `#606060` to `#7e7d7a`; the labels of Fluid Dreams, Luminous Tides
+  and Moonlit Greenhouse, by 1 to 6 %), and 19 worlds had a colour turned off coral (15 keys, 9
+  labels), among them Cinder Drift (key `#c9692a` to `#aa7d42`, label
+  `#f78934` to `#cfa065`), Pyrestorm (label `#e68144` to `#c4965b`), Sunset (key `#fc8b3c` to
+  `#d2a368`, label `#ffa13a` to `#e0b075`), Blood Moon (key `#993428` to `#a2753a`, label `#c65133`
+  to `#c3955a`), Void Ember (key `#d8761c` to `#b78a4f`) and Verdant Hills (key `#fc3923` to
+  `#b28449`). Solar Eclipse needed no turn (its key is a rose, its light nearly grey).
+
+| Surface | Key | Label | Where |
+|---|---|---|---|
+| Single player's ledger | 2 px top hairline (an inset shadow that follows the corners) | Score, Level, Lines, Speed, BPM, PPM | `keystone-solo.css` |
+| Infinity's HUD | 2 px top hairline | the Infinity eyebrow and its tile, every label; the gold "Best of this climb" stays gold | `keystone-solo.css` |
+| Stillfall's panel | 2 px top hairline | the eyebrow and labels | `stillfall.css` |
+| Odyssey's orb HUD | 2 px top hairline | the chapter (its eyebrow, gold until now) and the labels; a reached goal's label stays gold | `keystone-overlays.css` |
+| The "Next" caption (single player, Infinity, Odyssey, Stillfall) | its frame | the word; the four themed captions (Chromatic Impasto, Waves, Blood Moon, Aether Tides) keep their plates and take the label too | `keystone-solo.css` |
+| The play rail at rest | its line (cream at 26 % until now), in every mode but the two versus | | `keystone-overlays.css` |
+| Serenity's world bar | | the eyebrow and its tile (the theme's icon accent until now) | `keystone-overlays.css` |
+
+Every rule keeps today's value as its fallback (`var(--sb-world-key, <today>)`; the top hairline's
+fallback is transparent, so the plate is exactly as it was).
+
+Left out on purpose: the board walls and the well's frame (`board-look.js`, `board-walls.js`, the
+owner's earlier decisions, and the per-theme `--sp-hue` / `--sp-wall` in `keystone-solo.css`, which
+also keep the ledger's left edge, the next piece's tile and the level bar); the versus surfaces
+(local and online use the players' colours as identity, and the rail there keeps its cream); menus
+and sheets; the themed ledgers' own fills; units and mode marks (Infinity's "rows", the tower map's
+title, Odyssey's goal text and guide link in aqua); Serenity's hint row and dock (they have no
+eyebrow; "lightly" stayed at the eyebrow) and the song's note glyph.
+
+Open for the owner: where `light` is nearly white (Forest, Spring, Summer, Golden Forest, High Coast,
+Sunfall, Nimbus Veil) the labels come out near white, brighter than the 50 % cream they were, so
+labels and numbers are closer in weight; the warm worlds' keys and labels share one brass family
+after the turn.
+
+Tests: `world-key.test.js` (every palette row at its floors on every plate, nothing in coral's band,
+the warm worlds on its gold side with no more than gold's chroma, null for an unknown id, the four
+properties written and removed, THEME_CHANGED followed with one listener, no frame loop), and a
+block in `keystone-ui-guards.test.js` (the hairlines, labels and fallbacks on each surface; nothing in
+the versus, menu or sheet stylesheets or the wall modules; no colour transition on a rule that reads
+the key).

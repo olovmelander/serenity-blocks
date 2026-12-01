@@ -14,6 +14,7 @@ import '../components/toast.js';
 import { installInputModeTracking, getInputMode } from '../keystone/input-mode.js';
 import { installFocusRing } from '../keystone/focus-ring.js';
 import { installPlayRail } from '../keystone/play-rail.js';
+import { installWorldKey } from '../keystone/world-key-root.js';
 import { getThemeIds, getThemeMeta } from '../../themes/theme-registry.js';
 import { getThemeCollection } from '../../themes/theme-collection.js';
 import { BREATH_WORLDS, breathPosterUrl } from '../effects/breathing/breath-catalogue.js';
@@ -760,6 +761,7 @@ export function initMainMenu() {
     installInputModeTracking();
     installFocusRing();
     installPlayRail();
+    installWorldKey();
     menu = new MainMenu(root);
     return menu;
 }
