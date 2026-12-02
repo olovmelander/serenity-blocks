@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three/webgpu';
+import { vec3 } from 'three/tsl';
+import { build } from './helpers/tsl-node-build.js';
 import {
     AIR_REST, AIR_SECONDS, airDrift, createAirs,
 } from '../../src/ui/effects/breathing/stage/breath-airs.js';
@@ -103,5 +106,19 @@ describe('a world\'s airs', () => {
         const airs = createAirs([{ haze: 0.3 }]);
         airs.update(500, 0.2);
         expect(airs.u.haze.value).toBeCloseTo(0.3, 9);
+    });
+});
+
+describe('a world\'s airs in a shader', () => {
+    const BUILDERS = [['WGSL', THREE.WGSLNodeBuilder], ['GLSL', THREE.GLSLNodeBuilder]];
+    it.each(BUILDERS)('builds to %s with every field as a uniform', (_, Builder) => {
+        const airs = createAirs(AIRS);
+        const material = new THREE.MeshBasicNodeMaterial();
+        material.colorNode = airs.u.sky.mul(airs.u.haze).add(vec3(airs.u.sun, 0));
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
+        const out = build(Builder, mesh);
+        expect(out.thrown).toBeUndefined();
+        expect(out.heard).toEqual([]);
+        expect(out.fragment.length).toBeGreaterThan(100);
     });
 });
