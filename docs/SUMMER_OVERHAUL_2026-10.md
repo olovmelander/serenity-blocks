@@ -302,7 +302,8 @@ Kept as they were: the meadow and its flowers, the cottage, the shed and the fla
 birches and spruces, the skerry, the sun's path, the haze, the five hours' palettes, the piece
 colours, the lock, the line clears and the combo's crown. The theme icon was baked again from the
 new look and set beside the old one at picker size: the old one reads better there (warmer, the
-pole larger), so it stays.
+pole larger), so it stays. (Superseded 2026-12-02: re-baked at the old pole size from today's sky,
+recipe in `docs/THEME_ICON_AUDIT_2026-10-23.md`.)
 
 Not done: a rainbow for the sun shower (the sun is ahead of the eye, so a true bow would stand
 behind it); the far ridges and the butterflies; portrait was checked, not tuned (the swans and

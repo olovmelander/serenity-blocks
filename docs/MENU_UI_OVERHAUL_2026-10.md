@@ -1508,7 +1508,7 @@ A to E) wait for the owner.
 
 Pass 7 began on 2026-12-02. Winter was re-baked and Stellar Velocity was checked and kept: its rings
 are today's hoops. The record is in `docs/THEME_ICON_AUDIT_2026-10-23.md`. The other eleven flagged
-icons are still to do.
+icons were re-baked the same day, at the owner's word, so pass 7 is done.
 
 ## 11. World key and countdown cells (2026-12-01)
 
