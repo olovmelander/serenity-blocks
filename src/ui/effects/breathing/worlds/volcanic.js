@@ -265,7 +265,7 @@ function paintSky(c) {
     const ceiling = smoothstep(0.44, 0.6, deck.add(smoothstep(0.1, 1.1, alt).mul(0.3)).sub(0.06 - M.deck).add(A.deck))
         .toVar();
     const vx = vq.x.sub(PLUME_X).toVar();
-    const underlit = exp(vx.mul(vx).mul(-0.42)).mul(exp(alt.max(0).mul(-1.0))).mul(fire).toVar();
+    const underlit = exp(vx.mul(vx).mul(-0.8)).mul(exp(alt.max(0).mul(-1.1))).mul(fire).toVar();
     const edge = ceiling.mul(float(1).sub(ceiling)).mul(4).toVar();
     // The same deck a step toward the fire: where it thins that way, this billow's flank faces the
     // eruption and takes its light; where it thickens, it stands in its neighbour's shadow. Lit
@@ -542,7 +542,7 @@ function paintLake(c) {
     // Seams stay a deeper orange than the fountain: white-yellow belongs to the hero alone.
     const glow = heatColor(seamHeat.add(warmed.mul(0.045))).mul(SEAM_TINT)
         .mul(crack.mul(open.mul(0.88).add(0.12)).add(bleed.mul(0.12)))
-        .mul(warmed.mul(0.62).add(0.7))
+        .mul(warmed.mul(0.72).add(0.68))
         .toVar();
     if (fine) {
         // Where the crust is shattered, a finer craquelure splits the plates. Whole crust adds exactly
@@ -650,16 +650,18 @@ function paintFountain(c) {
             // to the direction the rock was thrown in, and only drifts): no patch of it blinks.
             const streams = gnoise(vec2(s.mul(falling ? 5 : 8).add(falling ? 4.7 : 0), flow.mul(0.05))).toVar();
             if (!falling) {
-                // Rising, the jet is dense and at its hottest, finely beaded.
+                // Rising, the jet is dense and at its hottest: finely beaded streams of spray, whitest
+                // down its middle and a cooler orange toward its edge (a round column, not a beam).
                 const beads = gnoise(vec2(s.mul(23).add(3.1), born.mul(3.8)));
-                return profile.mul(float(0.88).sub(t.mul(0.16))).mul(streams.mul(0.3).add(beads.mul(0.22)).add(0.62));
+                return profile.mul(float(0.9).sub(t.mul(0.16))).mul(float(1).sub(s2.mul(0.34)))
+                    .mul(streams.mul(0.44).add(beads.mul(0.3)).add(0.44));
             }
             // Falling, it has cooled and torn apart: a glowing haze of fine spray, and in it clots
             // of rock, each a small long drop, falling at the pace of the flight. Low down the
             // haze has thinned and the clots are fewer.
             const fallen = t.sub(1).saturate().toVar();
-            const drops = gnoise(vec2(s.mul(7.5).add(1.3), born.mul(1.5))).toVar();
-            const clots = smoothstep(fallen.mul(0.14).add(0.47), fallen.mul(0.14).add(0.66), drops)
+            const drops = gnoise(vec2(s.mul(6.2).add(1.3), born.mul(1.5))).toVar();
+            const clots = smoothstep(fallen.mul(0.14).add(0.44), fallen.mul(0.14).add(0.66), drops)
                 .mul(streams.mul(0.9).add(0.35));
             const cool = float(0.84).sub(fallen.mul(0.42));
             return profile.mul(cool).mul(clots.mul(0.48).add(float(0.52).sub(fallen.mul(0.3))));
@@ -840,8 +842,8 @@ export const MOODS = Object.freeze([
         ashLit: [0.2, 0.075, 0.035],
         stars: 1.25,
         milky: 1,
-        fountain: 0.6,
-        fire: 0.85,
+        fountain: 0.64,
+        fire: 0.93,
         plume: { width: 0.62, density: 0.42 },
         lake: { molten: 0, open: 0.1 },
         lightning: { period: 30, chance: 0, gain: 0 },
