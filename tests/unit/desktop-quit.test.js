@@ -119,9 +119,10 @@ describe('desktop quit', () => {
         expect(quit).toHaveBeenCalledTimes(1);
     });
 
-    it('ends the pause strip with a hidden Quit game that the desktop build reveals', () => {
+    it('ends the pause plate with a hidden Quit game that the desktop build reveals', () => {
         const html = readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
-        const start = html.indexOf('<section class="settings-pause"');
+        const start = html.indexOf('<section class="pb" id="pause-plate"');
+        expect(start).toBeGreaterThan(0);
         const strip = html.slice(start, html.indexOf('</section>', start));
         const buttons = [...strip.matchAll(/<button type="button" id="([a-z-]+)"([^>]*)>/g)];
         const last = buttons[buttons.length - 1];

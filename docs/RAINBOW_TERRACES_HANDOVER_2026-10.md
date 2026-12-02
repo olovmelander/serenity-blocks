@@ -177,7 +177,8 @@ Steps 0 to 2 are done, and step 4 in part (see the third pass above); what is le
   test imports; the world keeps its own pool choice, release and dial. Wire it in, or remove it?
 - **The icon** was re-rendered in the third pass (both copies: `src/themes/rainbow-terraces/rainbow-terraces-theme-icon.png`
   and `public/assets/themes/rainbow-terraces-theme-icon.png`) from the record's icon query, the Rose
-  hour, over a Gilded and a Jade candidate; it is my pick, to be confirmed.
+  hour, over a Gilded and a Jade candidate; it is my pick, to be confirmed. (Superseded 2026-12-02:
+  re-baked from the game's rest camera at Jade morning, recipe in `docs/THEME_ICON_AUDIT_2026-10-23.md`.)
 - **Design changes the critique proposes:** bow-5 removes the fogbow (one of the record's optics),
   and gates-1 lifts the Far Gate's mesa above the horizon. Both change the shipped design: decide
   before they are built.
