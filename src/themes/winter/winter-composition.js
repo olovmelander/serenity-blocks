@@ -7,7 +7,9 @@
  *   LEFT   — the great sentinel spruce, the last light along the horizon and the hero fell;
  *            the fox's first stopping place.
  *   RIGHT  — the stand of ghosts under the moon and its ring, the moon's path over the ice;
- *            the fox's second stopping place.
+ *            the fox's second stopping place. The moon itself is seated in whatever clear sky
+ *            the frame has there (winter-moon-seat.js): beside the stats panel and under the
+ *            settings rail when one plays alone, over the cards when four do.
  *   ABOVE  — the sky the fires burn in: where a locking piece's sparks arrive and what a
  *            chain of clears lights.
  *   BELOW  — the snow itself: the rings of powder a locking piece sends out from under the
@@ -31,6 +33,8 @@ export const PLAYER_SLOTS = 5;
  */
 export const BOARD_SELECTOR = '.player-card[data-player]';
 export const HUD_SELECTOR = '.single-player-stats-bar';
+/** The rail of game controls in the frame's top right corner (src/ui/keystone/play-rail.js). */
+export const RAIL_SELECTOR = '#sb-play-rail';
 export const SOLO_CANVAS_SELECTORS = Object.freeze([
     '#phaser-game-container canvas',
     '#main-game-canvas',
@@ -110,10 +114,12 @@ export function readLayoutRects(doc = globalThis.document, win = globalThis.wind
         if (r) boards[player] = toFractions(r, W, H);
     }
     const hudRect = visibleRect(doc.querySelector(HUD_SELECTOR));
+    const railRect = visibleRect(doc.querySelector(RAIL_SELECTOR));
     return {
         cardCount: cards.length,
         cards,
         hud: hudRect ? toFractions(hudRect, W, H) : null,
+        rail: railRect ? toFractions(railRect, W, H) : null,
         boards,
     };
 }
@@ -133,7 +139,7 @@ export function layoutsDiffer(a, b, eps = 0.004) {
     for (let i = 0; i < PLAYER_SLOTS; i++) {
         if (rectDiff(a.boards?.[i] ?? null, b.boards?.[i] ?? null)) return true;
     }
-    return rectDiff(a.hud, b.hud);
+    return rectDiff(a.hud, b.hud) || rectDiff(a.rail ?? null, b.rail ?? null);
 }
 
 /** The board for a director player slot: its own canvas, else the first board on screen. */

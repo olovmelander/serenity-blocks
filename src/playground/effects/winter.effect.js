@@ -104,9 +104,11 @@ function num(params, key, fallback = 0) {
     return Number.isFinite(v) ? v : fallback;
 }
 
-const BOARD_PX = 'min(clamp(220px, 22vw, 300px), (100vh - 250px) / 2)';
-
-/** A stand-in for the real solo layout (public/styles/main.css) with the real class names. */
+/**
+ * A stand-in for the real solo layout with the real class names, as the game lays it out on a
+ * 16:9 screen (measured in a 1920 × 1080 run, 2026-12: the card with its queue row over the well,
+ * the stats panel beside the well's top, the rail of controls in the top right corner).
+ */
 function mountBoardOverlay(withHud) {
     const root = document.createElement('div');
     root.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:5';
@@ -114,17 +116,14 @@ function mountBoardOverlay(withHud) {
     card.className = 'player-card';
     card.dataset.player = 'solo';
     card.style.cssText = [
-        'position:absolute', 'left:50%', 'top:50%',
-        `width:calc(${BOARD_PX} * 1.19)`,
-        `height:calc(2 * ${BOARD_PX} + 158px)`,
-        'transform:translate(-50%, -50%)', 'background:rgba(21,26,35,0.866)',
-        'border:1px solid rgba(160,190,255,0.4)', 'border-radius:20px',
+        'position:absolute', 'left:50%', 'top:10.74vh', 'width:35.93vh', 'height:78.43vh',
+        'transform:translateX(-50%)',
     ].join(';');
     const board = document.createElement('div');
     board.id = 'single-player-game-canvas';
     board.style.cssText = [
-        'position:absolute', 'left:50%', 'bottom:24px', `width:calc(${BOARD_PX})`, `height:calc(2 * ${BOARD_PX})`,
-        'transform:translateX(-50%)', 'border:1px solid rgba(255,255,255,0.08)',
+        'position:absolute', 'left:0', 'bottom:0', 'width:100%', 'height:71.76vh',
+        'background:rgba(21,26,35,0.866)', 'border:1px solid rgba(160,190,255,0.4)', 'border-radius:6px',
     ].join(';');
     card.append(board);
     root.append(card);
@@ -132,12 +131,17 @@ function mountBoardOverlay(withHud) {
         const hud = document.createElement('div');
         hud.className = 'single-player-stats-bar';
         hud.style.cssText = [
-            'position:absolute', 'top:25%', 'height:50%',
-            'left:calc(50% + min(max(300px, min(35vw, 400px)), (100vh - 200px) / 2) / 2 + 60px)',
-            'width:140px',
+            'position:absolute', 'top:17.4vh', 'height:25.5vh', 'left:calc(50% + 21.67vh)', 'width:22.2vh',
             'background:rgba(14,16,26,0.8)', 'border:1px solid rgba(150,180,255,0.25)', 'border-radius:10px',
         ].join(';');
         root.append(hud);
+        const rail = document.createElement('nav');
+        rail.id = 'sb-play-rail';
+        rail.style.cssText = [
+            'position:absolute', 'top:17px', 'right:18px', 'width:344px', 'height:46px',
+            'background:rgba(14,16,26,0.8)', 'border:1px solid rgba(150,180,255,0.25)', 'border-radius:12px',
+        ].join(';');
+        root.append(rail);
     }
     document.body.appendChild(root);
     return root;
