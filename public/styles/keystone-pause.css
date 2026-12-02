@@ -32,6 +32,12 @@
         rgba(var(--sb-night-rgb), 0.12) 100%);
 }
 
+/* An online match and Odyssey's journey keep their own layer under the plate (data-aside:
+   pause-plate.js), so the veil is even there: nothing behind it competes with the plate's coral. */
+#settings-modal[data-view='plate'][data-aside='false'] {
+    background: rgba(var(--sb-night-rgb), 0.62);
+}
+
 /* The veil comes in a beat quicker than a sheet's scrim, and leaves as fast as the game
    returns (the step-aside rule at the end of this file). */
 #settings-modal.visible[data-view='plate'] {
@@ -155,6 +161,12 @@
     /* main.css gives every .modal h1 a glow and a brightness loop. */
     text-shadow: none;
     animation: none;
+}
+
+/* "Match in progress" keeps to one line. */
+#settings-modal .pb__title[data-long='true'] {
+    font-size: 1.625rem;
+    line-height: 1.2;
 }
 
 #settings-modal .pb__note {
@@ -467,11 +479,15 @@
    with a fade of its own (the rail) returns by that. */
 :where(.single-player-stage, #multiplayer-container, #playback-controls, #demo-indicator, #goal-complete-overlay,
     #sb-play-rail, #serenity-world-bar, #serenity-first-hints, #serenity-effects) {
-    transition: opacity var(--sb-dur-1) var(--sb-ease-lock);
+    transition: opacity var(--sb-dur-1) var(--sb-ease-lock), visibility 0s linear 0s;
 }
 
 body.sb-pause-aside :is(.single-player-stage, #multiplayer-container, #playback-controls, #demo-indicator, #goal-complete-overlay,
     #sb-play-rail, #serenity-world-bar, #serenity-first-hints, #serenity-effects) {
     opacity: 0 !important;
-    transition: opacity var(--sb-dur-2) var(--sb-ease-lock);
+    /* Hidden once the fade is done (a flip, not an animation). The worlds read the board's place
+       from the page and skip what is hidden, so the calm zones they draw behind the well and
+       the ledger fade too (pause-plate.js asks the world to look again). */
+    visibility: hidden;
+    transition: opacity var(--sb-dur-2) var(--sb-ease-lock), visibility 0s linear var(--sb-dur-2);
 }

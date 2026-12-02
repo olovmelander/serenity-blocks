@@ -160,7 +160,9 @@ export function writePausePlate(modal, state) {
         return element;
     };
     set('#pause-mode', copy.eyebrow);
-    set('#pause-title', copy.title);
+    const title = set('#pause-title', copy.title);
+    // A long title ("Match in progress") is set smaller, so it keeps to one line.
+    title?.setAttribute?.('data-long', String(copy.title.length > 13));
     const note = set('#settings-pause-note', copy.note);
     if (note) note.hidden = !copy.note;
     set('#settings-resume-btn > span', copy.resume);
@@ -194,6 +196,16 @@ function reducedMotion(/** @type {any} */ win) {
         || win?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
 }
 
+/**
+ * Ask the world to look at the page again. The worlds draw calm zones behind the well and the
+ * ledger, and re-read where those are only when told (their own scheduleLayoutReads: on frame
+ * time, now and twice more within 1.5 s). The layer that steps aside is hidden once it has
+ * faded, so the zones fade with it, and they return with it on resume.
+ */
+function rereadWorldLayout(/** @type {any} */ win) {
+    win?.serenityBlocks?.themeManager?.activeTheme?.scheduleLayoutReads?.();
+}
+
 /** The active theme's display name (players see "Neon Quarter", not its id), or ''. */
 function worldName(/** @type {any} */ win) {
     const themes = win?.serenityBlocks?.themeManager;
@@ -215,7 +227,11 @@ export function openPauseView(modal, state, {
 } = {}) {
     const view = openingView(state.context);
     showPauseView(modal, view);
-    doc?.body?.classList?.toggle(PAUSE_ASIDE_CLASS, pauseStepsAside(state));
+    const aside = pauseStepsAside(state);
+    doc?.body?.classList?.toggle(PAUSE_ASIDE_CLASS, aside);
+    // Kept on the modal through its closing fade, so the veil does not change as it leaves.
+    modal?.setAttribute?.('data-aside', String(aside));
+    if (aside) rereadWorldLayout(win);
 
     const caption = modal?.querySelector?.('#pause-world');
     if (caption) {
@@ -238,9 +254,18 @@ export function openPauseView(modal, state, {
     return view;
 }
 
-/** Settings has closed: the game layer returns. @param {any} [doc] */
-export function closePauseView(doc = typeof document === 'undefined' ? null : document) {
+/**
+ * Settings has closed: the game layer returns, and the world finds the board again.
+ * @param {any} [doc]
+ * @param {any} [win]
+ */
+export function closePauseView(
+    doc = typeof document === 'undefined' ? null : document,
+    win = typeof window === 'undefined' ? null : window,
+) {
+    const wasAside = doc?.body?.classList?.contains?.(PAUSE_ASIDE_CLASS) === true;
     doc?.body?.classList?.remove(PAUSE_ASIDE_CLASS);
+    if (wasAside) rereadWorldLayout(win);
 }
 
 /** The plate's Settings row: on to the sheet, focus on its current section tab. */

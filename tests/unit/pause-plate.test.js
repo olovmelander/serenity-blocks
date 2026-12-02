@@ -20,7 +20,12 @@ const source = (file) => readFileSync(path.join(repoRoot, file), 'utf8');
 /** A stand-in for #settings-modal: attributes, and the plate's nodes by selector. */
 function createModal() {
     const attrs = {};
-    const node = () => ({ textContent: '', hidden: false, focus: vi.fn() });
+    const node = () => {
+        const own = {};
+        return {
+            textContent: '', hidden: false, focus: vi.fn(), own, setAttribute: (name, value) => { own[name] = value; },
+        };
+    };
     const buttons = ['retry', 'map', 'chapters'].map((action) => ({ hidden: true, dataset: { odysseyAction: action } }));
     const worldName = node();
     const nodes = {
@@ -184,18 +189,60 @@ describe('pause plate: the game steps aside', () => {
         expect(doc.classes.has(PAUSE_ASIDE_CLASS)).toBe(false);
     });
 
-    it('fades one list of layers by opacity alone, and gives them back on resume', () => {
+    it('hides the faded layers from the worlds, and asks the world to look again both ways', () => {
+        const doc = createDoc();
+        const { modal, attrs } = createModal();
+        const scheduleLayoutReads = vi.fn();
+        const win = { serenityBlocks: { themeManager: { activeTheme: { scheduleLayoutReads }, activeThemeName: 'winter' } } };
+        // A paused game: the layer goes, so the world's calm zones behind it must go too.
+        openPauseView(modal, { context: 'pause', modeId: 'single' }, { doc, win });
+        expect(attrs['data-aside']).toBe('true');
+        expect(scheduleLayoutReads).toHaveBeenCalledTimes(1);
+        closePauseView(doc, win);
+        expect(scheduleLayoutReads).toHaveBeenCalledTimes(2);
+        // A second close (the class already gone) asks nothing.
+        closePauseView(doc, win);
+        expect(scheduleLayoutReads).toHaveBeenCalledTimes(2);
+        // An online match and the journey keep their layer: no re-read, and the veil is told so.
+        openPauseView(modal, { context: 'pause', modeId: 'online-multiplayer' }, { doc, win });
+        expect(attrs['data-aside']).toBe('false');
+        closePauseView(doc, win);
+        expect(scheduleLayoutReads).toHaveBeenCalledTimes(2);
+        // A world without the method (not every theme draws calm zones) is left alone.
+        expect(() => openPauseView(modal, { context: 'pause', modeId: 'single' }, { doc, win: themed('forest') })).not.toThrow();
+        // Where the layer stays, the veil is even.
+        const css = source('public/styles/keystone-pause.css');
+        const even = css.slice(css.indexOf("#settings-modal[data-view='plate'][data-aside='false'] {"));
+        expect(even.slice(0, even.indexOf('\n}'))).toContain('background: rgba(var(--sb-night-rgb), 0.62);');
+    });
+
+    it('sets a long title smaller, so "Match in progress" keeps to one line', () => {
+        const { modal, nodes } = createModal();
+        writePausePlate(modal, { context: 'pause', modeId: 'online-multiplayer' });
+        expect(nodes['#pause-title'].own['data-long']).toBe('true');
+        writePausePlate(modal, { context: 'pause', modeId: 'single' });
+        expect(nodes['#pause-title'].own['data-long']).toBe('false');
+        writePausePlate(modal, { context: 'journey', modeId: 'odyssey', onMap: true });
+        expect(nodes['#pause-title'].own['data-long']).toBe('false');
+        const css = source('public/styles/keystone-pause.css');
+        const long = css.slice(css.indexOf("#settings-modal .pb__title[data-long='true'] {"));
+        expect(long.slice(0, long.indexOf('\n}'))).toContain('font-size: 1.625rem;');
+    });
+
+    it('fades one list of layers by opacity, hidden once faded, and gives them back on resume', () => {
         const css = source('public/styles/keystone-pause.css').replace(/\/\*[\s\S]*?\*\//g, '');
         const aside = css.slice(css.indexOf(`body.${PAUSE_ASIDE_CLASS} :is(`));
         const rule = aside.slice(0, aside.indexOf('\n}'));
         expect(rule).toContain('opacity: 0 !important;');
-        expect(rule).toContain('transition: opacity var(--sb-dur-2) var(--sb-ease-lock);');
-        expect(rule).not.toMatch(/display|visibility|transform|width|height/);
+        // The only motion is opacity; visibility flips once the fade is done (0 s, delayed by the fade).
+        expect(rule).toContain('visibility: hidden;');
+        expect(rule).toContain('transition: opacity var(--sb-dur-2) var(--sb-ease-lock), visibility 0s linear var(--sb-dur-2);');
+        expect(rule).not.toMatch(/display|transform|width|height/);
         // One list: the rule that returns the layers names the same ones.
         const list = (text) => text.slice(text.indexOf('(') + 1, text.indexOf(') {')).replace(/\s+/g, ' ');
         const rest = css.slice(css.indexOf('\n:where(.single-player-stage'));
         expect(list(rest)).toBe(list(aside));
-        expect(rest.slice(0, rest.indexOf('\n}'))).toContain('transition: opacity var(--sb-dur-1) var(--sb-ease-lock);');
+        expect(rest.slice(0, rest.indexOf('\n}'))).toContain('transition: opacity var(--sb-dur-1) var(--sb-ease-lock), visibility 0s linear 0s;');
         for (const layer of ['.single-player-stage', '#multiplayer-container', '#sb-play-rail', '#serenity-world-bar',
             '#playback-controls', '#goal-complete-overlay']) {
             expect(list(aside)).toContain(layer);
