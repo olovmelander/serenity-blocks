@@ -21,8 +21,10 @@ import { installKeyboardMenuNavigation } from './keyboard-menu-navigation.js';
 import { isGameOverArmed, markGameOverShown } from './game-over-arm.js';
 import { statisticsForMode } from '../core/progression/score-statistics.js';
 import {
-    RECORD_MODES, allModesLine, loadOdysseyRecords, odysseyTabHtml, recordModeName, scoresTabHtml,
+    RECORD_MODES, RECORD_MODE_CARDS, allModesLine, recordModeName, recordsPageHtml,
 } from './records/records-view.js';
+import { loadRecordsData, skylineOf } from './records/records-data.js';
+import { paintSkyline } from './records/skyline-view.js';
 
 const MENU_SURFACES = '.modal, .serenity-hub-panel, .match-config-modal, #lobby-browser, .sukha-flow, #breathing-guide';
 
@@ -719,16 +721,36 @@ let recordsMode = null;
 let recordsContext = null;
 let recordsRender = 0;
 let recordsBoard = null;
+/**
+ * What the sheet read when it opened (records-data.js) and its skyline (skyline-model.js).
+ * Null until read, and again when the saved data changed under the open sheet (an import, a
+ * Steam Cloud retry): the next render reads it again and redraws the lots.
+ */
+let recordsData = null;
+let recordsSkyline = null;
+
+/** A mode's lot: the menu and the running mode call online versus by its own id. */
+const recordsLotOf = (mode) => (mode === 'online-multiplayer' ? 'versus' : mode);
 
 /**
  * Records opens on the asked mode, else the one on the main menu's stage (hovered, focused
  * or last played, so the mode just played after a game over), else the tab shown last.
  */
 function pickRecordsMode(requested) {
-    if (RECORD_MODES.includes(requested)) return requested;
-    const current = document.querySelector?.('#start-modal .sb-menu')?.dataset?.current;
+    if (RECORD_MODES.includes(recordsLotOf(requested))) return recordsLotOf(requested);
+    const current = recordsLotOf(document.querySelector?.('#start-modal .sb-menu')?.dataset?.current);
     if (RECORD_MODES.includes(current)) return current;
     return recordsMode || RECORD_MODES[0];
+}
+
+/**
+ * An empty lot offers its mode, from the main menu only (never over a game), and only where
+ * the menu has that mode's card and the card can be played (online versus needs Steam).
+ */
+function canStartFromRecords(mode) {
+    if (!document.getElementById('start-modal')?.classList?.contains('visible')) return false;
+    const card = document.getElementById(RECORD_MODE_CARDS[mode]);
+    return Boolean(card) && card.dataset?.disabled !== 'true' && !card.classList?.contains('steam-disabled');
 }
 
 function syncRecordsTabs(mode) {
@@ -769,32 +791,39 @@ async function renderRecordsTab(mode) {
     recordsMode = mode;
     syncRecordsTabs(mode);
     try {
-        const stats = await highScoreManager.getStatistics();
-        // An empty tab offers its mode, from the main menu only (never over a game).
-        const canStart = Boolean(document.getElementById('start-modal')?.classList?.contains('visible'));
-        const view = mode === 'odyssey'
-            ? odysseyTabHtml(await loadOdysseyRecords(), { canStart })
-            : scoresTabHtml(mode, {
-                scores: await highScoreManager.getTopScores(10, { mode }),
-                stats,
-                canWatch: Boolean(onPlayDemo),
-                canStart,
-            });
-        // A newer tab is on its way.
-        if (render !== recordsRender) return;
+        if (!recordsData) {
+            const data = await loadRecordsData(highScoreManager);
+            // A newer tab is on its way (it reads the data itself).
+            if (render !== recordsRender) return;
+            recordsData = data;
+            recordsSkyline = skylineOf(data);
+            paintSkyline(document.getElementById('hs-tabs'), recordsSkyline);
+        }
+        const { stats } = recordsData;
+        const view = recordsPageHtml(mode, recordsData, {
+            canWatch: Boolean(onPlayDemo),
+            canStart: canStartFromRecords(mode),
+            newPlayer: recordsSkyline.empty,
+            perCell: recordsSkyline.lots.find((lot) => lot.id === mode)?.perCell,
+        });
         statistics.innerHTML = view.facts;
-        const hasSteamRecords = steamLeaderboardsAvailable();
+        // Steam keeps boards for the modes that rank a score or a time; the other lots are local.
+        const boards = modeBoards(mode);
+        const hasSteamRecords = steamLeaderboardsAvailable() && boards.length > 0;
         list.classList?.toggle('has-steam-records', hasSteamRecords);
         // Focus on the old tab's Play or replay button goes to the new tab's first (Q/E, LB/RB),
         // not to the page with the button the switch removed.
         const hadFocus = Boolean(list.contains?.(document.activeElement));
         list.innerHTML = hasSteamRecords ? `<section class="hs-local-records" aria-label="Local records">${view.list}</section>` : view.list;
+        // Another lot's page starts at its top.
+        const panel = document.getElementById('hs-panel');
+        if (panel) panel.scrollTop = 0;
         if (hadFocus) refocusRecords();
         if (hasSteamRecords) {
             const host = document.createElement('section');
             host.className = 'hs-steam-records';
             list.appendChild(host);
-            recordsBoard = new SteamLeaderboardPanel({ boards: modeBoards(mode), title: 'Steam records' });
+            recordsBoard = new SteamLeaderboardPanel({ boards, title: 'Steam records' });
             recordsBoard.mount(host);
             if (window.electronAPI?.isPackaged || steamService.records?.owner) {
                 const button = document.createElement('button');
@@ -810,6 +839,7 @@ async function renderRecordsTab(mode) {
                         if (data.odyssey) window.cloudSyncManager?._applyOdyssey(JSON.parse(data.odyssey));
                         if (data.solved) await window.cloudSyncManager?._applyCloudData('stillfall.json', { version: 1, solved: JSON.parse(data.solved) });
                         for (const file of ['stats.json', 'highscores.json', 'odyssey.json', 'stillfall.json']) window.cloudSyncManager?.queueUpload(file);
+                        recordsData = null;
                         await renderRecordsTab(mode);
                     } catch { button.disabled = false; button.textContent = 'Retry local import'; }
                 });
@@ -836,7 +866,9 @@ async function renderRecordsTab(mode) {
             retry.onclick = async () => {
                 retry.disabled = true;
                 await window.cloudSyncManager?.syncFromCloud();
-                if (render === recordsRender) await renderRecordsTab(mode);
+                if (render !== recordsRender) return;
+                recordsData = null;
+                await renderRecordsTab(mode);
             };
             const backup = document.createElement('button');
             backup.type = 'button';
@@ -941,19 +973,24 @@ function installRecordsTabs() {
         const key = event.key?.toLowerCase();
         if (key !== 'q' && key !== 'e') return;
         event.preventDefault();
-        stepRecordsTab(key === 'e' ? 1 : -1);
+        // Focus on a lot follows the choice, as it does for the arrows and LB / RB.
+        const onLot = Boolean(document.activeElement?.closest?.('#hs-tabs'));
+        const next = stepRecordsTab(key === 'e' ? 1 : -1);
+        if (onLot) next?.focus?.({ preventScroll: true });
     });
 }
 
 /**
- * Shows Records: one tab per mode that keeps them (records-view.js)
+ * Shows Records: a skyline of six lots, one per mode that keeps records, each opening its
+ * mode's page (records-view.js). The saved data is read again each time the sheet opens.
  * @param {ModalManager} modalManager - Modal manager instance
  * @param {Object} highScoreManager - High score manager instance
  * @param {Function} [onPlayDemo] - Optional callback to play a demo by ID: (demoId) => void
- * @param {{ mode?: string }} [options] - The tab to open on ('single', 'infinity', 'odyssey')
+ * @param {{ mode?: string }} [options] - The lot to open on: a RECORD_MODES id or a game mode's own
  */
 export async function showHighScoresModal(modalManager, highScoreManager, onPlayDemo = null, { mode = null } = {}) {
     recordsContext = { modalManager, highScoreManager, onPlayDemo };
+    recordsData = null;
     installRecordsTabs();
     await renderRecordsTab(pickRecordsMode(mode));
 

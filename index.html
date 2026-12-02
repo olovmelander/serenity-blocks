@@ -2149,15 +2149,53 @@
                     </button>
                 </div>
             </header>
-            <!-- One tab per mode that keeps records (src/ui/records/records-view.js). -->
-            <div class="hs-tabs sb-tabs" id="hs-tabs" role="tablist" aria-label="Records by mode">
-                <button type="button" class="hs-tab sb-tab active" data-mode="single" role="tab" id="hs-tab-single" aria-selected="true" aria-controls="hs-panel">Single Player</button>
-                <button type="button" class="hs-tab sb-tab" data-mode="infinity" role="tab" id="hs-tab-infinity" aria-selected="false" aria-controls="hs-panel" tabindex="-1">Infinity</button>
-                <button type="button" class="hs-tab sb-tab" data-mode="odyssey" role="tab" id="hs-tab-odyssey" aria-selected="false" aria-controls="hs-panel" tabindex="-1">Odyssey</button>
-            </div>
-            <div class="sb-sheet__body hs-body" id="hs-panel" role="tabpanel" aria-labelledby="hs-tab-single">
-                <div id="statistics-section" class="hs-stats"></div>
-                <div id="high-scores-list" class="hs-list"></div>
+            <!-- Records as a skyline: the six modes that keep records are six lots on one ground
+                 line, and the lots are the tab bar. Every game is a column of cells
+                 (src/ui/records/skyline-model.js); skyline-view.js fills each lot's cells, value,
+                 unit and accessible name, records-view.js its page. -->
+            <div class="hs-scroll">
+                <div class="sk" id="hs-tabs" role="tablist" aria-label="Records by mode">
+                    <button type="button" class="hs-tab sk__lot active" data-mode="single" data-hue="aqua" role="tab" id="hs-tab-single" aria-selected="true" aria-controls="hs-panel">
+                        <span class="sk__cells" aria-hidden="true"></span>
+                        <span class="sk__name">Single Player</span>
+                        <span class="sk__value">—</span>
+                        <span class="sk__unit">no games yet</span>
+                    </button>
+                    <button type="button" class="hs-tab sk__lot" data-mode="infinity" data-hue="lavender" role="tab" id="hs-tab-infinity" aria-selected="false" aria-controls="hs-panel" tabindex="-1">
+                        <span class="sk__cells" aria-hidden="true"></span>
+                        <span class="sk__name">Infinity</span>
+                        <span class="sk__value">—</span>
+                        <span class="sk__unit">not yet</span>
+                    </button>
+                    <button type="button" class="hs-tab sk__lot" data-mode="stillfall" data-hue="coral" role="tab" id="hs-tab-stillfall" aria-selected="false" aria-controls="hs-panel" tabindex="-1">
+                        <span class="sk__cells" aria-hidden="true"></span>
+                        <span class="sk__name">Stillfall</span>
+                        <span class="sk__value">—</span>
+                        <span class="sk__unit">not yet</span>
+                    </button>
+                    <button type="button" class="hs-tab sk__lot" data-mode="odyssey" data-hue="gold" role="tab" id="hs-tab-odyssey" aria-selected="false" aria-controls="hs-panel" tabindex="-1">
+                        <span class="sk__cells" aria-hidden="true"></span>
+                        <span class="sk__name">Odyssey</span>
+                        <span class="sk__value">—</span>
+                        <span class="sk__unit">not yet</span>
+                    </button>
+                    <button type="button" class="hs-tab sk__lot" data-mode="sukha" data-hue="mint" role="tab" id="hs-tab-sukha" aria-selected="false" aria-controls="hs-panel" tabindex="-1">
+                        <span class="sk__cells" aria-hidden="true"></span>
+                        <span class="sk__name">Sukha</span>
+                        <span class="sk__value">—</span>
+                        <span class="sk__unit">not yet</span>
+                    </button>
+                    <button type="button" class="hs-tab sk__lot" data-mode="versus" data-hue="sky" role="tab" id="hs-tab-versus" aria-selected="false" aria-controls="hs-panel" tabindex="-1">
+                        <span class="sk__cells" aria-hidden="true"></span>
+                        <span class="sk__name">Versus</span>
+                        <span class="sk__value">—</span>
+                        <span class="sk__unit">not yet</span>
+                    </button>
+                </div>
+                <div class="sb-sheet__body hs-body" id="hs-panel" role="tabpanel" aria-labelledby="hs-tab-single">
+                    <div id="statistics-section" class="hs-stats"></div>
+                    <div id="high-scores-list" class="hs-list"></div>
+                </div>
             </div>
             <footer class="sb-sheet__foot hs-foot">
                 <p class="hs-all-modes" id="hs-all-modes"></p>
