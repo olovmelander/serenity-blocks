@@ -1,10 +1,16 @@
 /* eslint-disable import/no-unresolved, import/no-extraneous-dependencies */
 /**
  * Zen Garden — a moonlit karesansui, seen from the temple veranda on an autumn night.
- * Inhale: a ring of moonlight travels out from the main stone across the raked sand and the furrow
- * crests sparkle as it passes. Full: it rests wide, shimmering. Exhale: it returns. Empty: it rests
- * against the main stone's moss. The ring also glows up into the low mist, and the garden and the
- * bloom brighten a little with the in-breath.
+ *
+ * The breath's guide is a ring of light on the raked sand round the main stone. Inhale: it travels
+ * out across the furrows as a wide soft glow with a fine thread at its heart, trailing light on the
+ * sand it has crossed, and the sand it encloses lies brighter, so the lit garden grows. Full: it
+ * rests wide, and light wells round it from the far side of the stone to the near side; when the
+ * two arms meet, the hold is over. Exhale: it comes home, its trail now outside it. Empty: it rests
+ * against the main stone's moss and wells round again. Its two resting places stay faintly marked,
+ * so the way still to go shows. The whole garden breathes with it: the key light and the lantern's
+ * flame swell on the in-breath and sink on the out-breath, the ring glows up into the low mist, and
+ * on a narrow screen the ring is drawn in sideways so all of it stays in the frame.
  *
  * The garden is a small ray-traced scene on the backdrop quad rather than a flat painting: a virtual
  * camera seated on the veranda (its eye height and lens shift chosen so the main stone always lands
@@ -18,251 +24,68 @@
  * crest and leaves the grooves in soft blue shade. The stones are sphere-traced: ellipsoids split by
  * fracture planes and weathered by noise, with ledges, cracks, lichen, moss and a damp top; they
  * cast soft moon shadows and darken the sand at their feet. Thin mist lies over the furrows and
- * thickens with distance; beyond the wall, clipped shrubs, two far ridges and a starry sky.
+ * thickens with distance.
  *
- * Warm against the silver-blue: a stone lantern by the wall throws a pool of light on the sand and
- * the plaster behind it, and a Japanese maple reaches over the top-right corner, close to the lens,
- * its leaves glowing crimson with the moon behind them; a few drift down past the lens. Thin cloud
- * shade wanders over the garden, the mist rolls slowly along the breeze, sand grains twinkle.
+ * The back of the garden, far to near: a starry sky and two borrowed ridges; a grove of rounded
+ * crowns and cedars standing in mist; two old cloud-pruned pines whose pads are silvered from
+ * behind (the one toward the light lays its crown's shadow across the far sand); clipped shrubs; and
+ * the wall, bays of plaster between cedar posts on a stone footing under a cap of round tiles.
  *
- * Moods: the autumn moon (the poster), a snowy dawn (snow on the stones, the moss, the wall and the
- * hedges, a bare branch, flakes falling, a low pink sun), a spring dusk (cherry blossom on the branch,
- * petals falling, the afterglow), and a morning rain (grey light, wet sand and stones, thick mist,
- * fine rain, green leaves). Now and then: a meteor over the ridges at night, a bird crossing a bright
- * sky, a single leaf or petal spiralling down past the lens, a bank of mist drifting across the
- * garden; each keeps to the visit's own timetable (u.seed) and rests under reduced motion.
+ * Warm against the silver-blue: a stone lantern stands out in the garden on a moss island of its
+ * own. It is drawn as a turned and six-sided solid (plinth, post, platform, fire box, curling eaves,
+ * jewel), its paper windows lit from within; it throws a pool of warm light that rakes the furrows
+ * round it, and a long shadow. A Japanese maple reaches over the top-right corner, close to the lens
+ * and out of focus, its seven-lobed leaves glowing with the moon behind them; a few fall gently past
+ * the lens, and some lie on the sand. Thin cloud shade wanders over the garden, the mist drifts along
+ * the breeze, sand grains twinkle.
+ *
+ * Moods (zen-moods.js): the autumn moon (the poster), a snowy dawn (snow on the stones, the moss,
+ * the wall, the pines and the lantern, a bare branch, flakes falling, a low pink sun), a spring dusk
+ * (cherry blossom on the branch and in the grove, petals falling and lying, the afterglow), and a
+ * morning rain (grey light, wet sand and stones, thick mist, fine rain, green leaves). Every mood
+ * turns through five airs while the practice runs: clear; bright (the light higher and round to the
+ * other side, crisp shadows, more stars); veiled (thin cloud over the light, the lantern carrying
+ * more); mist (the ground mist deep and glowing); low (the light sunk to gold, long shadows). The
+ * light's own direction turns with them, so the shadows of the stones, the lantern and the pine
+ * swing and lengthen over minutes. Now and then: a meteor over the ridges at night, a bird crossing
+ * a bright sky, a single leaf or petal spiralling down past the lens, a bank of mist drifting across
+ * the garden; each keeps to the visit's own timetable (u.seed) and rests under reduced motion.
+ *
+ * The layout (where everything stands, and the table the shader's loops read) is in zen-layout.js.
  */
-import { Vector4 } from 'three/webgpu';
+import { Vector3 } from 'three/webgpu';
 import {
     Break, Fn, If, Loop, clamp, dot, exp, float, length, max, min, mix, normalize, select, sin, smoothstep, sqrt, step,
-    uniformArray, vec2, vec3, vec4,
+    uniform, vec2, vec3, vec4,
 } from 'three/tsl';
 import {
-    backdropPoint, eventWindow, fadeOut, fbm, fbm3, gnoise, gnoise3, hash21, hash22, layer, shootingStar, starfield,
-    turn,
+    backdropPoint, eventWindow, fadeOut, fbm, gnoise, gnoise3, hash21, hash22, layer, shootingStar, starfield, turn,
 } from '../stage/breath-tsl.js';
-import { MOTE_MOTION, MOTE_SHAPE } from '../stage/breath-motes.js';
+import { createAirs } from '../stage/breath-airs.js';
+import {
+    BORDER_Z, BOUNDS, CAP_H, GRAIN, GROOVE, GROUPS, GROVE_Z, HEDGE_Z, HERO_Y, HERO_Z, LAMP_POOL, LANTERN,
+    LANTERN_ISLE, MAPLE, MAPLE_K, PINES, PINE_SHADE_FROM, PINE_Z, RAKE, RAKE_K, RELIEF, RING_FIT, RING_FULL,
+    RING_GLOW, RING_POOL, RING_REST, RING_THREAD, RING_TRAIL, RING_ZONE, ROCKS, SPIRE, TAU, WALL_H, WALL_Z,
+    createTables, unit,
+} from './zen-layout.js';
+import { AIRS, MOODS } from './zen-moods.js';
 
-const TAU = Math.PI * 2;
-const unit = (v) => {
-    const l = Math.hypot(...v);
-    return v.map((c) => c / l);
-};
+export { MOODS };
 
-/** The main stone's foot lands this far below the hero point (hero units), this far from the eye (m). */
-const HERO_Y = -0.12;
-const HERO_Z = 5;
-/** The rake: tine spacing (m), ridge height (m), and the furrow profile's groove level. */
-const RAKE = 0.15;
-const RAKE_K = TAU / RAKE;
-const RELIEF = 0.11 * RAKE;
-const GROOVE = -1.22;
-/** The rake draws this many rings round an island before the straight furrows begin (it ends in a groove). */
-const RING_ZONE = 3.5 * RAKE;
-/** Sand-grain mirrors that glint (m). */
-const GRAIN = 0.024;
-/** The back wall (m): distance, plaster height and its tiled cap. Clipped shrubs stand beyond it. */
-const WALL_Z = 13;
-const WALL_H = 0.8;
-const CAP_H = 0.3;
-const HEDGE_Z = 14.8;
-/** The moss border at the near edge of the garden (m from the eye). */
-const BORDER_Z = 2.38;
-/** The breath ring's distance from the main stone's moss (m): at rest and at full lungs. */
-const RING_REST = 0.32;
-const RING_FULL = 1.92;
-
-/** A stone lantern on the moss strip by the wall, left of the main stone: x and depth (m), flame height. */
-const LANTERN = {
-    x: -3.1, z: 11.7, flame: 1.38, scale: 1.3,
-};
-/**
- * The lantern's stacked stones, bottom to top: [from, to] height and half-width at each (in its own
- * units: metres before `scale`); the roof sweeps in on a curve. Base, post, collar, platform, fire
- * box, eaves, roof, jewel.
- */
-const LANTERN_PARTS = [
-    [0.0, 0.15, 0.3, 0.26], [0.15, 0.8, 0.085, 0.074], [0.45, 0.51, 0.105, 0.105], [0.8, 0.93, 0.13, 0.25],
-    [0.93, 1.2, 0.17, 0.165], [1.2, 1.255, 0.38, 0.35], [1.255, 1.43, 0.34, 0.06, true], [1.43, 1.55, 0.07, 0.015],
-];
 /** Light thrown back at the stones by the moonlit sand in front of them. */
 const BOUNCE = vec3(...unit([0.15, -0.05, -1]));
 
-/**
- * Three stone groups, each on a moss island (ground ellipse: centre x/z, radii, turn; the main one
- * gets extra rings). A stone is one or two ellipsoids (centre, half-sizes, yaw, lean) split by
- * fracture planes (normal and offset in the stone's own frame): flat faces, sharp edges, and a ledge
- * where two meet. Metres; groups close in toward the middle on narrow screens.
- */
-const GROUPS = [
-    {
-        island: {
-            c: [0.04, 5.0], r: [0.8, 0.62], yaw: 0.25, extra: 2,
-        },
-        rocks: [
-            {
-                c: [0.02, 0.26, 5.04],
-                r: [0.44, 0.95, 0.38],
-                yaw: 0.35,
-                lean: -0.1,
-                cuts: [[[0.35, 1, -0.25], 0.74], [[-1, 0.2, -0.4], 0.32], [[0.55, -0.1, -1], 0.28]],
-            },
-            {
-                c: [-0.42, 0.06, 5.14],
-                r: [0.37, 0.52, 0.31],
-                yaw: -0.5,
-                lean: 0.32,
-                cuts: [[[-0.2, 1, 0.15], 0.37], [[-0.3, 0, -1], 0.24]],
-            },
-        ],
-    },
-    {
-        island: {
-            c: [-2.1, 3.75], r: [0.98, 0.62], yaw: 0.4, extra: 0,
-        },
-        rocks: [
-            {
-                c: [-2.22, -0.02, 3.78],
-                r: [0.64, 0.36, 0.43],
-                yaw: 0.5,
-                lean: 0.07,
-                cuts: [[[0.2, 1, 0.1], 0.33]],
-            },
-            {
-                c: [-1.6, -0.02, 3.62],
-                r: [0.24, 0.28, 0.21],
-                yaw: 0.6,
-                lean: 0.18,
-                cuts: [[[0.9, 0.7, -0.3], 0.17]],
-            },
-        ],
-    },
-    {
-        island: {
-            c: [2.05, 8.0], r: [0.72, 0.56], yaw: -0.3, extra: 0,
-        },
-        rocks: [
-            {
-                c: [2.04, 0.14, 8.0],
-                r: [0.37, 0.68, 0.33],
-                yaw: -0.3,
-                lean: 0.14,
-                cuts: [[[0.5, 1, 0], 0.52], [[-1, 0, -0.3], 0.28]],
-            },
-            {
-                c: [2.4, -0.02, 7.86],
-                r: [0.28, 0.3, 0.25],
-                yaw: 0.2,
-                lean: -0.15,
-                cuts: [[[-0.8, 0.75, -0.2], 0.2]],
-            },
-        ],
-    },
-];
-/** A small seeded generator, so the stones keep their shape from build to build. */
-function seeded(seed) {
-    let state = seed >>> 0;
-    return () => {
-        state = (state + 0x6d2b79f5) | 0;
-        let t = Math.imul(state ^ (state >>> 15), 1 | state);
-        t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-}
-/** Extra fracture planes round a stone: faces at spread headings, each shaving up to `shave` off its ellipsoid. */
-function fractures(r, count, seed, shave) {
-    const rand = seeded(seed);
-    return Array.from({ length: count }, (_, i) => {
-        const heading = (i / count) * TAU + rand() * 1.1;
-        const rise = -0.25 + rand() * 1.0;
-        const n = unit([Math.cos(heading) * Math.cos(rise), Math.sin(rise), Math.sin(heading) * Math.cos(rise)]);
-        const extent = Math.hypot(n[0] * r[0], n[1] * r[1], n[2] * r[2]);
-        return [n, extent * (1 - shave + rand() * shave * 0.75)];
-    });
-}
-const ROCKS = GROUPS.flatMap((group, g) => group.rocks.map((rock, i) => ({
-    ...rock,
-    home: group.island.c[0],
-    cy: Math.cos(rock.yaw),
-    sy: Math.sin(rock.yaw),
-    cl: Math.cos(rock.lean),
-    sl: Math.sin(rock.lean),
-    // The main stone is the most broken; the low reclining stone is worn round.
-    cuts: [
-        ...rock.cuts.map(([n, h]) => [unit(n), h]),
-        ...fractures(rock.r, i === 0 ? 5 : 3, 17 + g * 7 + i * 3, g === 1 ? 0.16 : 0.3),
-    ],
-})));
-/**
- * A Japanese maple branch over the top-right corner, close to the lens (parallax 2.4): a bough and
- * five twigs as tapered segments [from, to, width at each] and their palmate leaves [centre, tip
- * heading, size, shade], in hero units from the screen's top-right corner. Seeded: it never changes.
- */
-const MAPLE_K = 2.4;
-const MAPLE = (() => {
-    const rand = seeded(91);
-    const bough = (t) => {
-        const a = (1 - t) * (1 - t);
-        const b = 2 * (1 - t) * t;
-        const c = t * t;
-        return [a * 0.12 + b * -0.3 + c * -0.86, a * -0.02 + b * 0.0 + c * -0.36];
-    };
-    const segments = [];
-    for (let i = 0; i < 6; i++) {
-        segments.push([bough(i / 6), bough((i + 1) / 6), 0.026 - i * 0.003, 0.026 - (i + 1) * 0.003]);
-    }
-    const leaves = [];
-    // Where each twig leaves the bough, and where it reaches.
-    const twigs = [
-        [0.2, [0.02, -0.2]], [0.4, [-0.12, -0.22]], [0.6, [0.07, -0.19]], [0.8, [-0.16, -0.16]], [1.0, [-0.15, -0.06]],
-    ];
-    twigs.forEach(([at, off]) => {
-        const from = bough(at);
-        const to = [from[0] + off[0], from[1] + off[1]];
-        segments.push([from, to, 0.008, 0.004]);
-        const heading = Math.atan2(off[0], off[1]);
-        for (let k = 0; k < 6; k++) {
-            const along = 0.35 + rand() * 0.75;
-            const centre = [
-                from[0] + off[0] * along + (rand() - 0.5) * 0.11,
-                from[1] + off[1] * along + (rand() - 0.5) * 0.08,
-            ];
-            // [centre, tip heading, size, brightness: leaves deeper in the spray sit in their neighbours' shade]
-            leaves.push([centre, heading + (rand() - 0.5) * 1.9, 0.065 + rand() * 0.04, 0.45 + rand() * 0.55]);
-        }
-    });
-    // The corner region the branch can reach (with room for sway and blur): the shader skips the rest.
-    const reach = [
-        ...segments.flatMap(([from, to, w0]) => [[from[0] - w0, from[1] - w0], [to[0] - w0, to[1] - w0]]),
-        ...leaves.map(([c, , size]) => [c[0] - size, c[1] - size]),
-    ];
-    const left = Math.min(...reach.map((q) => q[0])) - 0.08;
-    const low = Math.min(...reach.map((q) => q[1])) - 0.08;
-    return {
-        segments, leaves, left, low,
-    };
-})();
-
-/** A bounding sphere per group (centre, radius) so the march only runs where a stone may be. */
-const BOUNDS = GROUPS.map((group) => {
-    const centre = [0, 1, 2].map((i) => group.rocks.reduce((sum, rock) => sum + rock.c[i], 0) / group.rocks.length);
-    const radius = Math.max(...group.rocks.map((rock) => (
-        Math.hypot(...rock.c.map((c, i) => c - centre[i])) + Math.max(...rock.r))));
-    return { centre, radius: radius + 0.08, home: group.island.c[0] };
-});
+/** A Japanese maple's leaf has this many lobes. */
+const MOMIJI = 7;
+/** Its outline's radius by heading from the tip: `lobe` is 1 on a lobe's axis and 0 in the cut between two. */
+const momiji = (lobe, angle) => lobe.max(1e-4).pow(0.85).mul(0.78).add(0.2)
+    .mul(angle.cos().mul(0.3).add(0.7));
 
 /** A world vector in a rock's own frame: undo its yaw (about y), then its lean (about z). */
 function intoRock(v, rock) {
     const x1 = v.x.mul(rock.cy).sub(v.z.mul(rock.sy));
     const z1 = v.x.mul(rock.sy).add(v.z.mul(rock.cy));
     return vec3(x1.mul(rock.cl).add(v.y.mul(rock.sl)), v.y.mul(rock.cl).sub(x1.mul(rock.sl)), z1);
-}
-
-/** intoRock for a constant direction, in JS. */
-function intoRockJS([x, y, z], rock) {
-    const x1 = x * rock.cy - z * rock.sy;
-    const z1 = x * rock.sy + z * rock.cy;
-    return [x1 * rock.cl + y * rock.sl, y * rock.cl - x1 * rock.sl, z1];
 }
 
 /** A point's centre on the ground: groups close in toward the middle on narrow screens. */
@@ -332,14 +155,19 @@ const power = (x, n) => {
     return result;
 };
 
+/** The weathering noise moves a stone's surface by at most this much (m). */
+const WEATHER = 0.15;
 /**
- * The stones' signed distance (m): each an ellipsoid cut by its fracture planes, the union weathered
- * by noise. A real shader function (setLayout): the march, the normal, the occlusion and the shadow
- * all call it, so it is emitted once. Pure: the screen's spread comes in as a parameter.
+ * A stone group's signed distance (m): each stone an ellipsoid cut by its fracture planes, the union
+ * weathered by noise. One real shader function per group (setLayout): the march, the normal, the
+ * occlusion and the shadow all call it, and a ray only ever asks the group whose bound it crosses,
+ * so a step costs two stones, not six. Far from every surface the weathering is not read at all: the
+ * distance returned there is a safe lower bound (the noise never reaches WEATHER * 0.62). Pure: the
+ * screen's spread comes in as a parameter.
  */
-const stoneField = /* @__PURE__ */ Fn(([at, spread]) => {
+const stoneFields = GROUPS.map((group, g) => Fn(([at, spread]) => {
     let field = null;
-    ROCKS.forEach((rock) => {
+    ROCKS.filter((rock) => rock.group === g).forEach((rock) => {
         const q = intoRock(at.sub(placed(rock.c, rock.home, spread)), rock).toVar();
         const k0 = q.div(vec3(...rock.r)).length();
         const k1 = q.div(vec3(...rock.r.map((r) => r * r))).length().max(1e-5);
@@ -349,10 +177,19 @@ const stoneField = /* @__PURE__ */ Fn(([at, spread]) => {
         });
         field = field ? min(field, d) : d;
     });
-    return field.sub(gnoise3(at.mul(2.3)).sub(0.5).mul(0.15));
+    const raw = field.toVar();
+    const d = raw.sub(WEATHER * 0.65).toVar();
+    If(raw.lessThan(0.24), () => {
+        d.assign(raw.sub(gnoise3(at.mul(2.3)).sub(0.5).mul(WEATHER)));
+    });
+    return d;
 }).setLayout({
-    name: 'zen_stoneField', type: 'float', inputs: [{ name: 'at', type: 'vec3' }, { name: 'spread', type: 'float' }],
-});
+    name: `zen_stoneField${g}`,
+    type: 'float',
+    inputs: [{ name: 'at', type: 'vec3' }, { name: 'spread', type: 'float' }],
+}));
+/** The groups from the nearest to the farthest: a nearer stone hides a farther one. */
+const NEAR_FIRST = GROUPS.map((group, g) => g).sort((a, b) => GROUPS[a].island.c[1] - GROUPS[b].island.c[1]);
 
 /**
  * Finer weathering that only bends the light: pits, grit and the stone's strata. (The strata are a
@@ -371,23 +208,30 @@ function intoRockBy(v, turnCS) {
 }
 
 /**
+ * The breath ring's own distance from the main stone's moss (m). On a wide screen it is the island's
+ * distance itself, so the ring runs along the raked rings. On a narrower screen the light is drawn in
+ * sideways by `squeeze` (how many metres of the island's distance one metre of ring covers at its
+ * flanks), so the whole ring stays in the frame at full lungs and takes its travel in depth instead.
+ */
+const ringDistance = (isle, squeeze) => isle.d.mul(sqrt(isle.grad.x.mul(isle.grad.x)
+    .mul(squeeze.mul(squeeze).sub(1)).add(1)));
+
+/**
  * Low mist and night air between the eye and a point `t` along the ray, `height` above the sand:
- * the mist lies MIST_H deep, rolls along the breeze, scatters moonlight (more toward the moon), and
- * carries the breath ring's light and the lantern's warmth. A real shader function (the sand, the
- * wall, the lantern and the stones all call it), so the view comes in packed: eyeR = (eye, |dir|),
- * dirD = (dir, -dir.y), scene = (toMoon, drift, time, ring distance), lampF = (lamp, flame).
+ * the mist lies low, rolls along the breeze, scatters the key light (more toward it), and carries the
+ * breath ring's light and the lantern's warmth. A real shader function (the sand, the wall, the
+ * lantern and the stones all call it), so everything comes in packed and it reads no uniform itself:
+ * eyeR = (eye, |dir|), dirD = (dir, -dir.y), scene = (toMoon, drift, time, ring distance),
+ * lampF = (lamp, flame), ringP = (screen spread, ring squeeze), key and fill the light of this air,
+ * hazeC the far air's colour, mistP = (the mist's depth in metres, its density, the far haze's density).
  */
 const veilCache = new Map();
 function makeVeil(look) {
     if (veilCache.has(look.id)) return veilCache.get(look.id);
-    const MOONLIGHT = vec3(...look.light);
-    const SKYLIGHT = vec3(...look.skylight);
     const RING_LIGHT = vec3(...look.ring);
     const WARM = vec3(...look.warm);
-    const HAZE = vec3(...look.haze);
-    const MIST_H = look.mist[0];
-    const veilFn = Fn(([colour, t, height, ringGlow, eyeR, dirD, scene, lampF, spread]) => {
-        const dt = float(MIST_H).sub(height).max(0).div(dirD.w)
+    const veilFn = Fn(([colour, t, height, ringGlow, eyeR, dirD, scene, lampF, ringP, key, fill, hazeC, mistP]) => {
+        const dt = mistP.x.sub(height).max(0).div(dirD.w)
             .min(t)
             .toVar();
         const forward = exp(scene.x.sub(1).mul(2.4)).toVar();
@@ -396,335 +240,53 @@ function makeVeil(look) {
         const c = colour.toVar();
         If(dt.greaterThan(0), () => {
             const mid = eyeR.xyz.add(dirD.xyz.mul(t.sub(dt.mul(0.5)))).toVar();
-            // Wisps drawn out along the breeze (x), slowly rolling.
-            const dens = fbm3(vec3(mid.x.mul(0.22).add(scene.y), mid.z.mul(0.5), scene.z.mul(0.025)), 3);
+            // Wisps drawn out along the breeze (x), drifting and slowly changing their shape.
+            const dens = fbm(vec2(mid.x.mul(0.22).add(scene.y), mid.z.mul(0.5).add(scene.z.mul(0.013))), 3);
             const thick = smoothstep(0.38, 0.66, dens).mul(0.9).add(0.1);
-            const mist = float(1).sub(exp(dt.mul(eyeR.w).mul(thick).mul(-0.5 * look.mist[1])));
+            const mist = float(1).sub(exp(dt.mul(eyeR.w).mul(thick).mul(mistP.y).negate()));
             // The mist carries light: the breath ring glowing up into it, the lantern's warmth near it.
-            const gap = islandField(mid.x, mid.z, GROUPS[0].island, spread).d.sub(scene.w).toVar();
+            const gap = ringDistance(islandField(mid.x, mid.z, GROUPS[0].island, ringP.x), ringP.y).sub(scene.w)
+                .toVar();
             const toLamp = lampF.xyz.sub(mid).toVar();
-            const mistColor = MOONLIGHT.mul(forward.mul(0.15).add(0.075)).add(SKYLIGHT.mul(0.3))
-                .add(RING_LIGHT.mul(exp(gap.mul(gap).mul(-9))).mul(ringGlow.mul(0.15)))
-                .add(WARM.mul(lampF.w).mul(float(0.14).div(dot(toLamp, toLamp).mul(0.9).add(1))));
+            const mistColor = key.mul(forward.mul(0.15).add(0.075)).add(fill.mul(0.3))
+                .add(RING_LIGHT.mul(exp(gap.mul(gap).mul(-5))).mul(ringGlow.mul(0.2)))
+                .add(WARM.mul(lampF.w).mul(float(0.16).div(dot(toLamp, toLamp).mul(0.7).add(1))));
             c.assign(mix(colour, mistColor, mist));
         });
-        const air = float(1).sub(exp(t.mul(eyeR.w).mul(-0.02 * look.mist[2])));
-        return mix(c, HAZE.add(MOONLIGHT.mul(forward).mul(0.025)), air);
+        const air = float(1).sub(exp(t.mul(eyeR.w).mul(mistP.z).negate()));
+        return mix(c, hazeC.add(key.mul(forward).mul(0.025)), air);
     }).setLayout({
         name: `zen_veil_${look.id.replace(/-/g, '_')}`,
         type: 'vec3',
         inputs: [
             { name: 'colour', type: 'vec3' }, { name: 't', type: 'float' }, { name: 'height', type: 'float' },
             { name: 'ringGlow', type: 'float' }, { name: 'eyeR', type: 'vec4' }, { name: 'dirD', type: 'vec4' },
-            { name: 'scene', type: 'vec4' }, { name: 'lampF', type: 'vec4' }, { name: 'spread', type: 'float' },
+            { name: 'scene', type: 'vec4' }, { name: 'lampF', type: 'vec4' }, { name: 'ringP', type: 'vec2' },
+            { name: 'key', type: 'vec3' }, { name: 'fill', type: 'vec3' }, { name: 'hazeC', type: 'vec3' },
+            { name: 'mistP', type: 'vec3' },
         ],
     });
     veilCache.set(look.id, veilFn);
     return veilFn;
 }
 
-/** The hedge's domes: two interleaved sets [slot width, seed, rise], each read at offsets -1, 0, 1. */
-const DOMES = [[1.7, 4.7, 1.3], [2.6, 9.1, 1.15]].flatMap((set) => [-1, 0, 1].map((o) => [...set, o]));
-
-/**
- * Everything the shader repeats (stones, bounds, hedge domes, lantern stones, maple segments and
- * leaves), as shader data read in loops: each loop body compiles once instead of once per item. All
- * of it lives in ONE uniform array (every array is a uniform buffer, and a stage may bind only 12):
- * blocks of vec4 rows, `stride` rows per item; `row(block, i, k)` reads row k of item i.
- */
-function createTables(MOON_DIR) {
-    const rows = [];
-    const block = (items, ...pack) => {
-        const offset = rows.length;
-        items.forEach((item, index) => pack.forEach((fn) => rows.push(new Vector4(...fn(item, index)))));
-        return { offset, stride: pack.length, count: items.length };
-    };
-    const rocks = block(
-        ROCKS,
-        (rock) => [...rock.c, rock.home],
-        (rock) => [rock.cy, rock.sy, rock.cl, rock.sl],
-        (rock) => [...rock.r, Math.min(...rock.r)],
-        (rock) => {
-            // The moonbeam in the rock's scaled frame, and its squared length.
-            const l = intoRockJS(MOON_DIR, rock).map((c, i) => c / rock.r[i]);
-            return [...l, l.reduce((sum, c) => sum + c * c, 0)];
-        },
-    );
-    const bounds = block(BOUNDS, (b) => [...b.centre, b.home], (b) => [b.radius * b.radius, 0, 0, 0]);
-    const domes = block(DOMES, (dome) => dome);
-    // A part's top half-width is stored negative when its sides sweep in on a curve (all are > 0).
-    const parts = block(LANTERN_PARTS, ([from, to, w0, w1, curved]) => [from, to, w0, curved ? -w1 : w1]);
-    const segments = block(
-        MAPLE.segments,
-        ([from, to]) => [...from, ...to],
-        ([from, to, w0, w1]) => [w0, w1, (to[0] - from[0]) ** 2 + (to[1] - from[1]) ** 2, 0],
-    );
-    const leaves = block(
-        MAPLE.leaves,
-        ([c, heading, size]) => [...c, heading, size],
-        ([, , , bright], index) => [bright, 0.6 + (index % 5) * 0.11, index * 1.7, 0],
-    );
-    const data = uniformArray(rows, 'vec4');
-    const row = (at, i, k = 0) => data.element(i.mul(at.stride).add(at.offset + k));
-    return {
-        rocks, bounds, domes, parts, segments, leaves, row,
-    };
-}
-
-/** Dust and dew hanging in the light over the sand. */
-const dust = (count, gain, colorA = [0.7, 0.8, 1.0], colorB = [0.95, 0.95, 0.88]) => ({
-    motion: MOTE_MOTION.wander,
-    count,
-    size: 0.008,
-    speed: 0.25,
-    spread: 0.9,
-    band: [-0.6, 0.35],
-    depth: 2.2,
-    bokeh: 0.1,
-    colorA,
-    colorB,
-    gain,
-});
-/** Leaves or petals coming down from the branch, many passing close to the lens, out of focus. */
-const falling = (shape, count, size, colorA, colorB, gain) => ({
-    motion: MOTE_MOTION.fall,
-    shape,
-    blend: 'alpha',
-    count,
-    size,
-    speed: 0.3,
-    spread: 0.95,
-    depth: 1.6,
-    bokeh: 0.35,
-    spin: 0.5,
-    tumble: 0.8,
-    flutter: 1,
-    colorA,
-    colorB,
-    gain,
-});
-
-/**
- * The versions of this world a visit can show (stage/breath-moods.js); the first is the poster's.
- * Linear RGB. lightDir/light/power: the key light (the moon, or a low sun) — it rakes the furrows and
- * shadows the stones; lightGlow: how much it brightens the sky round it; skylight: the fill from the
- * sky; sandlight: light thrown back off the ground. zenith/horizon/haze: the sky and the air; ring: the
- * breath ring's light; warm/lamp: the lantern. leaves: the branch over the corner ('maple', 'blossom'
- * or 'none'), leaf its colour. snow: how much snow lies on everything (0..1); relief: the furrows'
- * depth; mist: [depth (m), density, distance haze]; stars: amount. Events: meteor (a night sky),
- * bird (crossing a bright sky), faller: what spirals down past the lens now and then.
- */
-export const MOODS = Object.freeze([
-    {
-        id: 'autumn-moon',
-        name: 'Autumn Moon',
-        lightDir: [0.5, 0.45, 0.62],
-        light: [0.62, 0.75, 1.0],
-        power: 0.85,
-        lightGlow: 1,
-        skylight: [0.026, 0.036, 0.062],
-        sandlight: [0.78, 0.8, 0.86],
-        sand: [0.6, 0.59, 0.56],
-        moss: [0.03, 0.07, 0.028],
-        rock: [0.36, 0.34, 0.31],
-        lichen: [0.47, 0.5, 0.45],
-        plaster: [0.36, 0.26, 0.17],
-        tile: [0.06, 0.065, 0.07],
-        hedge: [0.016, 0.027, 0.024],
-        ridge: [0.008, 0.013, 0.026],
-        zenith: [0.003, 0.006, 0.02],
-        horizon: [0.018, 0.028, 0.056],
-        haze: [0.022, 0.032, 0.058],
-        ring: [1.0, 0.94, 0.8],
-        warm: [1.0, 0.6, 0.28],
-        lamp: 1.3,
-        leaves: 'maple',
-        leaf: [0.55, 0.04, 0.03],
-        snow: 0,
-        relief: 1,
-        mist: [0.42, 1, 1],
-        stars: 0.9,
-        mistBank: true,
-        meteor: true,
-        bird: false,
-        faller: 'maple',
-        motes: [
-            falling(MOTE_SHAPE.maple, 14, 0.05, [0.2, 0.03, 0.025], [0.34, 0.07, 0.035], 0.95),
-            dust(40, 0.3),
-        ],
-        bloom: {
-            strength: 0.32, radius: 0.6, threshold: 0.72, breath: 0.4,
-        },
-        grade: {
-            shadows: [0.93, 0.97, 1.05], highlights: [1.03, 1.0, 0.95], saturation: 0.9, contrast: 1.06, vignette: 0.5,
-        },
-        exposure: 1.05,
-    },
-    {
-        id: 'snow-dawn',
-        name: 'Snowy Dawn',
-        lightDir: [-0.55, 0.3, 0.78],
-        light: [1.0, 0.7, 0.52],
-        power: 0.95,
-        lightGlow: 3.2,
-        skylight: [0.1, 0.13, 0.22],
-        sandlight: [0.9, 0.86, 0.88],
-        sand: [0.82, 0.84, 0.9],
-        moss: [0.03, 0.06, 0.03],
-        rock: [0.3, 0.29, 0.28],
-        lichen: [0.42, 0.45, 0.42],
-        plaster: [0.4, 0.3, 0.22],
-        tile: [0.06, 0.065, 0.075],
-        hedge: [0.02, 0.035, 0.032],
-        ridge: [0.1, 0.12, 0.2],
-        zenith: [0.1, 0.15, 0.3],
-        horizon: [0.5, 0.36, 0.4],
-        haze: [0.3, 0.28, 0.36],
-        ring: [1.0, 0.82, 0.66],
-        warm: [1.0, 0.58, 0.3],
-        lamp: 0.7,
-        leaves: 'none',
-        leaf: [0.3, 0.2, 0.15],
-        snow: 1,
-        relief: 0.55,
-        mist: [0.5, 0.7, 1.4],
-        stars: 0,
-        meteor: false,
-        bird: true,
-        faller: null,
-        motes: [
-            {
-                // Snow, falling slowly through the still dawn air; flakes near the lens drift by out of focus.
-                motion: MOTE_MOTION.fall,
-                shape: MOTE_SHAPE.flake,
-                count: 120,
-                size: 0.024,
-                speed: 0.22,
-                spread: 1.0,
-                depth: 2.4,
-                bokeh: 0.22,
-                spin: 0.3,
-                colorA: [0.85, 0.9, 1.0],
-                colorB: [1.0, 0.92, 0.88],
-                gain: 0.75,
-            },
-        ],
-        bloom: {
-            strength: 0.26, radius: 0.6, threshold: 0.86, breath: 0.35,
-        },
-        grade: {
-            shadows: [0.94, 0.98, 1.08],
-            highlights: [1.04, 1.0, 0.97],
-            saturation: 0.95,
-            contrast: 1.04,
-            vignette: 0.42,
-        },
-        exposure: 0.95,
-    },
-    {
-        id: 'spring-dusk',
-        name: 'Spring Dusk',
-        lightDir: [0.42, 0.14, 0.9],
-        light: [1.0, 0.62, 0.46],
-        power: 0.62,
-        lightGlow: 2.6,
-        skylight: [0.05, 0.045, 0.09],
-        sandlight: [0.85, 0.75, 0.75],
-        sand: [0.62, 0.6, 0.58],
-        moss: [0.035, 0.085, 0.03],
-        rock: [0.36, 0.33, 0.31],
-        lichen: [0.47, 0.5, 0.45],
-        plaster: [0.38, 0.27, 0.18],
-        tile: [0.06, 0.06, 0.07],
-        hedge: [0.018, 0.034, 0.024],
-        ridge: [0.03, 0.022, 0.05],
-        zenith: [0.025, 0.025, 0.085],
-        horizon: [0.42, 0.2, 0.15],
-        haze: [0.1, 0.07, 0.1],
-        ring: [1.0, 0.82, 0.78],
-        warm: [1.0, 0.6, 0.3],
-        lamp: 1.3,
-        leaves: 'blossom',
-        leaf: [1.0, 0.62, 0.72],
-        snow: 0,
-        relief: 1,
-        mist: [0.36, 0.8, 1.1],
-        stars: 0.35,
-        meteor: false,
-        bird: true,
-        faller: 'petal',
-        motes: [
-            falling(MOTE_SHAPE.petal, 30, 0.026, [0.5, 0.3, 0.34], [0.66, 0.4, 0.44], 0.9),
-            dust(24, 0.25, [1.0, 0.8, 0.7], [0.9, 0.85, 1.0]),
-        ],
-        bloom: {
-            strength: 0.34, radius: 0.62, threshold: 0.74, breath: 0.4,
-        },
-        grade: {
-            shadows: [0.96, 0.95, 1.06],
-            highlights: [1.05, 0.99, 0.95],
-            saturation: 0.98,
-            contrast: 1.05,
-            vignette: 0.5,
-        },
-        exposure: 1.05,
-    },
-    {
-        id: 'morning-rain',
-        name: 'Morning Rain',
-        lightDir: [0.2, 0.8, 0.55],
-        light: [0.56, 0.6, 0.66],
-        power: 0.62,
-        lightGlow: 0.5,
-        skylight: [0.09, 0.1, 0.12],
-        sandlight: [0.62, 0.62, 0.64],
-        sand: [0.4, 0.4, 0.39],
-        moss: [0.04, 0.1, 0.03],
-        rock: [0.22, 0.22, 0.21],
-        lichen: [0.35, 0.4, 0.33],
-        plaster: [0.3, 0.24, 0.18],
-        tile: [0.04, 0.045, 0.05],
-        hedge: [0.02, 0.045, 0.025],
-        ridge: [0.15, 0.16, 0.18],
-        zenith: [0.15, 0.16, 0.18],
-        horizon: [0.21, 0.22, 0.24],
-        haze: [0.19, 0.2, 0.22],
-        ring: [0.95, 0.95, 0.9],
-        warm: [1.0, 0.6, 0.28],
-        lamp: 1.0,
-        leaves: 'maple',
-        leaf: [0.3, 0.95, 0.2],
-        snow: 0,
-        relief: 0.85,
-        mist: [0.6, 1.4, 2.2],
-        stars: 0,
-        wet: 1,
-        rain: true,
-        mistBank: true,
-        meteor: false,
-        bird: false,
-        faller: 'maple',
-        motes: [
-            falling(MOTE_SHAPE.maple, 6, 0.045, [0.05, 0.12, 0.03], [0.08, 0.16, 0.04], 0.9),
-        ],
-        bloom: {
-            strength: 0.28, radius: 0.6, threshold: 0.8, breath: 0.35,
-        },
-        grade: {
-            shadows: [0.97, 1.0, 1.03], highlights: [1.02, 1.0, 0.98], saturation: 0.88, contrast: 1.04, vignette: 0.45,
-        },
-        exposure: 1.0,
-    },
-]);
-
 export function createZenWorld({ u, quality, mood }) {
     const { octaves } = quality;
     const look = MOODS.find((entry) => entry.id === mood?.id) ?? MOODS[0];
+    // The airs turn the mood's light and weather while the practice runs (see AIRS).
+    const airs = createAirs(AIRS, { seconds: 64 });
+    const air = airs.u;
     const MOON_DIR = unit(look.lightDir);
-    const MOON = vec3(...MOON_DIR);
-    const MOONLIGHT = vec3(...look.light);
-    const MOON_POWER = look.power;
-    const SKYLIGHT = vec3(...look.skylight);
+    /** The key light's direction: the mood's own, turned by the air (written in update). */
+    const MOON = uniform(new Vector3(...MOON_DIR));
+    /**
+     * The breath as this garden follows it (written in update): `paced` carries the ring, with the
+     * stage's own little lag; `swell` is the garden's light (the key light, the lantern's flame),
+     * which follows a little behind the ring. Both start where the breath is, so a garden shown in
+     * the middle of a breath stands right at once instead of sweeping there.
+     */
+    const paced = uniform(0);
+    const swell = uniform(0);
     /** Light thrown back off the pale ground: a little warmer than the light itself. */
     const SANDLIGHT = vec3(...look.sandlight);
     const SAND = vec3(...look.sand);
@@ -735,16 +297,14 @@ export function createZenWorld({ u, quality, mood }) {
     const TILE = vec3(...look.tile);
     const HEDGE = vec3(...look.hedge);
     const RIDGE = vec3(...look.ridge);
-    const SKY_ZENITH = vec3(...look.zenith);
-    const SKY_HORIZON = vec3(...look.horizon);
-    const HAZE = vec3(...look.haze);
     const RING_LIGHT = vec3(...look.ring);
     const WARM = vec3(...look.warm);
-    const LAMP_POWER = look.lamp;
     const MAPLE_LEAF = vec3(...look.leaf);
     /** Snow's own colour: it takes the key light and the sky's fill like the sand does. */
     const SNOW = vec3(0.88, 0.9, 0.95);
     const { snow } = look;
+    /** The ring's light is added to the sand's own: on pale, bright sand it needs more to show as well. */
+    const ringGain = look.ringGain ?? 1;
     const veilFn = makeVeil(look);
     const marchSteps = Math.round(12 + 14 * quality.detail);
     const shadowSteps = quality.detail >= 0.6 ? 5 : 3;
@@ -752,7 +312,14 @@ export function createZenWorld({ u, quality, mood }) {
     const { row } = tables;
     const backdrop = Fn(() => {
         const p = backdropPoint(u).toVar();
-        const breath = u.breathSoft.toVar();
+        const breath = paced;
+        // This air's light: the key (the moon, or a low sun), the sky's fill, the sky and the far air.
+        const MOONLIGHT = vec3(...look.light).mul(air.tint).toVar();
+        const MOON_POWER = float(look.power).mul(air.power).toVar();
+        const SKYLIGHT = vec3(...look.skylight).mul(air.fill).toVar();
+        const SKY_ZENITH = vec3(...look.zenith).mul(air.sky).toVar();
+        const SKY_HORIZON = vec3(...look.horizon).mul(air.sky).toVar();
+        const HAZE = vec3(...look.haze).mul(air.sky).toVar();
 
         // The camera, seated on the veranda. Tall screens look down more steeply, so the garden
         // recedes up the frame; the eye height follows so the main stone's foot stays put.
@@ -779,12 +346,30 @@ export function createZenWorld({ u, quality, mood }) {
         const gz = eye.z.add(tg).toVar();
         const drift = u.time.mul(0.04).add(u.seed.mul(37)).toVar();
         const ringAt = mix(float(RING_REST), float(RING_FULL), breath).toVar();
-        // The lantern's flame: it breathes slowly, never flickers fast.
-        const lampX = float(LANTERN.x).mul(spread.max(0.6)).toVar();
-        const lamp = vec3(lampX, LANTERN.flame, LANTERN.z).toVar();
-        const flame = u.time.mul(1.7).sin().mul(0.05).add(u.time.mul(2.9).add(1.3).sin().mul(0.035))
+        // How far the ring's light is drawn in sideways so that all of it stays in the frame at full
+        // lungs: the frame's edge is a line across the sand (so many metres across per metre of
+        // depth), and the widest ring that stays inside it is the ellipse that touches that line.
+        const ringSqueeze = float(RING_FULL).div(u.ext.x.mul(0.95).div(focal).mul(RING_FIT)
+            .sub(GROUPS[0].island.r[0])
+            .max(0.3)).max(1).toVar();
+        // Where the breath is: going out (the in-breath), coming home (the out-breath) or resting. The
+        // pace of a breath is a half sine through its phase, so `moving` is 0 at both ends of it.
+        const moving = u.phaseT.mul(Math.PI).sin().max(0).toVar();
+        const inPhase = step(u.phase, 0.5).toVar();
+        const outPhase = step(1.5, u.phase).mul(step(u.phase, 2.5)).toVar();
+        const goingOut = inPhase.mul(moving).toVar();
+        const comingHome = outPhase.mul(moving).toVar();
+        // How much of a hold has passed (1 outside a hold, where nothing reads it).
+        const held = mix(u.phaseT, float(1), inPhase.add(outPhase).saturate()).toVar();
+        // The lantern's flame: it swells with the in-breath and wavers slowly, never flickers fast.
+        // What stands off to the sides (the lantern, the pines) closes in with the stones, but less.
+        const closeIn = spread.max(0.6).toVar();
+        const lampX = closeIn.mul(LANTERN.x).toVar();
+        const lamp = vec3(lampX, LANTERN.flame * LANTERN.scale, LANTERN.z).toVar();
+        const flame = u.time.mul(1.7).sin().mul(0.04).add(u.time.mul(2.9).add(1.3).sin().mul(0.025))
             .add(1)
-            .mul(LAMP_POWER)
+            .mul(air.lamp.mul(look.lamp))
+            .mul(swell.mul(0.3).add(0.85))
             .toVar();
         /** Warm light reaching a surface at `at` with normal `n` (inverse square, from the fire box). */
         const lampOn = (at, n) => {
@@ -797,14 +382,20 @@ export function createZenWorld({ u, quality, mood }) {
         const cloudShade = (x, z) => float(1).sub(smoothstep(0.42, 0.7, fbm(vec2(
             x.mul(0.11).add(u.time.mul(0.018)),
             z.mul(0.16).sub(u.time.mul(0.006)),
-        ), 3)).mul(0.24));
+        ), 3)).mul(air.cloud.mul(0.24).min(0.6)));
 
         // The view, packed once for the mist (a shader function every surface calls).
         const eyeR = vec4(eye, reach).toVar();
         const dirD = vec4(dir, down).toVar();
         const scene = vec4(toMoon, drift, u.time, ringAt).toVar();
         const lampF = vec4(lamp, flame).toVar();
-        const view4 = [eyeR, dirD, scene, lampF, spread];
+        const ringP = vec2(spread, ringSqueeze).toVar();
+        const mistP = vec3(
+            air.deep.mul(look.mist[0]),
+            air.mist.mul(0.5 * look.mist[1]),
+            air.haze.mul(0.02 * look.mist[2]),
+        ).toVar();
+        const view4 = [eyeR, dirD, scene, lampF, ringP, MOONLIGHT, SKYLIGHT, HAZE, mistP];
         const veil = (colour, t, height, ringGlow = 1) => veilFn(colour, t, height, float(ringGlow), ...view4);
 
         /** The raked garden floor: sand, moss islands, shadows, the breath ring. */
@@ -813,9 +404,13 @@ export function createZenWorld({ u, quality, mood }) {
             const fx = pxm.mul(tg).toVar();
             const fz = fx.mul(tg).div(eyeH).toVar();
             const ground = vec2(gx, gz).toVar();
-            const isles = GROUPS.map((group) => islandField(gx, gz, group.island, spread));
+            const isles = [
+                ...GROUPS.map((group) => islandField(gx, gz, group.island, spread)),
+                islandField(gx, gz, LANTERN_ISLE, closeIn),
+            ];
+            const extras = [...GROUPS.map((group) => group.island.extra), LANTERN_ISLE.extra];
             const rings = isles.map((isle, index) => ({
-                d: isle.d.sub(GROUPS[index].island.extra * RAKE), grad: isle.grad,
+                d: isle.d.sub(extras[index] * RAKE), grad: isle.grad,
             })).reduce((a, b) => smoothUnion(a, b, 0.7));
 
             // Long rakes, gently meandering as a hand draws them, and the rings round the islands.
@@ -872,20 +467,77 @@ export function createZenWorld({ u, quality, mood }) {
                     .toVar();
                 const blocked = fadeOut(float(0.97).sub(soft), float(0.97).add(soft), miss)
                     .mul(smoothstep(0, 0.2, beam));
-                shade.mulAssign(float(1).sub(blocked.mul(0.92)));
+                shade.mulAssign(float(1).sub(blocked.mul(air.shade).mul(0.92)));
                 const foot = smoothstep(0.95, float(0.35).div(size.w).add(1), o.length());
                 contact.mulAssign(mix(float(0.35), float(1), foot));
             });
+            // The lantern's shadow: a slim post under a broad roof, laid along the light's ray.
+            const lampRel = vec2(gx.sub(lampX), gz.sub(LANTERN.z)).toVar();
+            const cast = vec2(MOON.x, MOON.z).div(MOON.y).mul(-LANTERN.tall * LANTERN.scale).toVar();
+            const up = dot(lampRel, cast).div(dot(cast, cast)).saturate().toVar();
+            const girth = smoothstep(0.5, 0.56, up).mul(fadeOut(0.8, 0.92, up)).mul(0.2)
+                .add(exp(up.sub(0.79).div(0.045).pow2().negate()).mul(0.25))
+                .add(0.12);
+            const blur = up.mul(0.1).add(0.03);
+            const lampShade = fadeOut(girth.sub(blur), girth.add(blur), lampRel.sub(cast.mul(up)).length());
+            shade.mulAssign(float(1).sub(lampShade.mul(air.shade).mul(0.85)));
+            const lampward = lampRel.length().toVar();
+            contact.mulAssign(smoothstep(0.2, 0.62, lampward).mul(0.5).add(0.5));
+            // The pine that stands toward the light lays its crown's shadow across the far sand: each
+            // ground point looks back along the light's ray to the pine's plane, and asks its pads.
+            If(gz.greaterThan(PINE_SHADE_FROM), () => {
+                const back = float(PINE_Z).sub(gz).div(MOON.z).toVar();
+                const sx = gx.add(MOON.x.mul(back)).sub(closeIn.mul(PINES[0].x)).toVar();
+                const sy = MOON.y.mul(back).toVar();
+                const crown = float(0).toVar();
+                If(sy.lessThan(PINES[0].top + 0.6).and(sx.abs().lessThan(PINES[0].reach + 0.6)), () => {
+                    Loop(tables.pines[0].pads.count, ({ i }) => {
+                        const pad = row(tables.pines[0].pads, i).toVar();
+                        const e = vec2(sx.sub(pad.x).div(pad.z), sy.sub(pad.y).div(pad.w)).length();
+                        crown.assign(max(crown, fadeOut(0.5, 1.45, e)));
+                    });
+                });
+                shade.mulAssign(float(1).sub(crown.mul(air.shade).mul(0.72)));
+            });
             shade.mulAssign(cloudShade(gx, gz));
-            const toWall = float(WALL_Z).sub(gz).div(MOON_DIR[2]).toVar();
+            const toWall = float(WALL_Z).sub(gz).div(MOON.z).toVar();
             const pen = toWall.mul(0.035).add(0.03);
-            const overWall = toWall.mul(MOON_DIR[1]).sub(WALL_H + CAP_H);
-            shade.mulAssign(float(1).sub(fadeOut(pen.negate(), pen, overWall).mul(0.9)));
+            const overWall = toWall.mul(MOON.y).sub(WALL_H + CAP_H);
+            shade.mulAssign(float(1).sub(fadeOut(pen.negate(), pen, overWall).mul(air.shade).mul(0.9)));
 
             // The sand: pale granite, a little darker where it lies damp.
             const tone = fbm(ground.mul(0.55), Math.max(3, octaves - 2)).mul(0.26).add(0.87);
             const speck = gnoise(ground.mul(52)).sub(0.5).mul(fadeOut(0.006, 0.02, fz)).mul(0.6);
             const albedo = SAND.mul(tone).mul(speck.add(1)).toVar();
+            if (look.litter) {
+                // What the branch has let fall lies here and there on the sand: a leaf (or a few petals)
+                // to a patch, each where it landed and turned as it landed. Still things: they take the
+                // moon, the lantern and the passing ring as the sand does. Most patches hold nothing, and
+                // far off a leaf is finer than a pixel, so most of the sand skips all of this.
+                const { litter } = look;
+                const patch = ground.div(litter.patch).toVar();
+                const patchId = patch.floor().toVar();
+                const lot = hash22(patchId.add(7.7)).toVar();
+                const leafSize = lot.y.mul(litter.size[1]).add(litter.size[0]).toVar();
+                const seen = fadeOut(0.45, 1.1, fz.div(leafSize)).toVar();
+                If(lot.x.lessThan(litter.share).and(seen.greaterThan(0)), () => {
+                    const where = hash22(patchId.add(53.1)).toVar();
+                    const local = turn(patch.fract().sub(where.mul(0.6).add(0.2)).mul(litter.patch), lot.x.mul(97))
+                        .div(leafSize).toVar();
+                    const r = (litter.petal ? vec2(local.x.div(0.62), local.y) : local).length().toVar();
+                    If(r.lessThan(1.15), () => {
+                        const soft = max(fx, fz).div(leafSize).mul(1.1).add(0.05)
+                            .toVar();
+                        let outline = float(1);
+                        if (!litter.petal) {
+                            const heading = local.x.atan(local.y.add(1e-5)).toVar();
+                            outline = momiji(float(1).sub(heading.mul(MOMIJI / 2).sin().abs()), heading);
+                        }
+                        const lying = fadeOut(outline.sub(soft), outline.add(soft), r).mul(seen);
+                        albedo.assign(mix(albedo, mix(vec3(...litter.a), vec3(...litter.b), where.y), lying.mul(0.92)));
+                    });
+                });
+            }
             const ndl = dot(normal, MOON).toVar();
             // A crisp terminator: sand lit at a low angle shows hard-edged light and shade.
             const lit = smoothstep(-0.02, 0.22, ndl).mul(ndl.max(0)).mul(shade).toVar();
@@ -897,36 +549,68 @@ export function createZenWorld({ u, quality, mood }) {
                 sand.assign(mix(sand, SKY_HORIZON.mul(1.5).add(sand.mul(0.2)), pool.mul(0.5 * look.wet)));
                 sand.addAssign(MOONLIGHT.mul(power(dot(normal, half).max(0), 6)).mul(0.08 * look.wet));
             }
-            // The lantern's pool of warm light; its platform shades the sand right at its foot.
-            const lampward = vec2(gx.sub(lampX), gz.sub(LANTERN.z)).length();
-            const warmth = lampOn(at, normal).mul(smoothstep(1.1, 2.1, lampward).mul(0.8).add(0.2)).toVar();
+            // The lantern's pool of warm light: it rakes the furrows from its own side, so their crests
+            // glow and their far flanks stay cool. Its platform shades the sand right at its foot.
+            const warmth = lampOn(at, normal).mul(smoothstep(0.3, 1.1, lampward).mul(0.85).add(0.15))
+                .mul(LAMP_POOL).toVar();
             sand.addAssign(albedo.mul(warmth));
 
-            // The breath ring: moonlight on the sand at one distance from the main stone's moss. It
-            // lights the crests most, and leaves a faint glow on the sand it has crossed.
-            const d0 = isles[0].d;
-            const g0 = isles[0].grad;
-            const perPx = vec2(g0.x.mul(fx), g0.y.mul(fz)).length();
-            const width = max(float(0.045), perPx.mul(3.2)).toVar();
-            const off = d0.sub(ringAt).toVar();
-            // The ring shimmers as it rests: a slow, drifting unevenness along it (sampled on the
-            // direction round the stone, so there is no seam), each stretch changing over seconds.
-            // Away from the ring its exp() underflows to exactly 0, and so does the ring: read the
-            // shimmer only where it shows.
-            const peak = exp(off.mul(off).div(width.mul(width)).negate()).toVar();
+            // The breath ring, the guide the breath follows: light on the sand at one distance from the
+            // main stone's moss. A wide soft glow carries most of it and a fine thread marks its heart,
+            // so it reads from the corner of the eye, and no patch of sand changes fast as it travels
+            // (a thin bright line sweeping the furrows made every part of the picture jump in turn).
+            // While it moves, light lingers on the sand it has just crossed: the trail swells a little
+            // way behind the thread and fades over a metre, so a glance tells which way the breath is
+            // going. The sand it encloses lies a little brighter, so the lit garden grows with the
+            // in-breath. Its two resting places stay faintly marked, so the way still to go shows.
+            // While the breath is held the ring rests: light wells round it from the far side of the
+            // stone to the near side, the thread brightening where it has come, and when the two arms
+            // meet, the hold is over.
+            const main = isles[0];
+            const stretch = sqrt(main.grad.x.mul(main.grad.x).mul(ringSqueeze.mul(ringSqueeze).sub(1)).add(1)).toVar();
+            const ringD = main.d.mul(stretch).toVar();
+            const perPx = vec2(main.grad.x.mul(fx), main.grad.y.mul(fz)).length().mul(stretch).toVar();
+            const off = ringD.sub(ringAt).toVar();
             const ring = float(0).toVar();
-            If(peak.greaterThan(0), () => {
+            const ringLight = fadeOut(-0.5, 0.5, off).mul(RING_POOL).toVar();
+            // Farther than this from the ring it adds nothing but that pool (its marks lie within reach).
+            If(off.abs().lessThan(2.6), () => {
                 const mainIsle = vec2(spread.mul(GROUPS[0].island.c[0]), GROUPS[0].island.c[1]);
-                const round = ground.sub(mainIsle).add(vec2(1e-4, 0)).normalize();
-                const shimmer = gnoise(round.mul(2.4).add(vec2(u.time.mul(0.11), u.time.mul(-0.07)))).mul(0.42)
-                    .add(0.79);
-                ring.assign(peak.mul(shimmer));
+                // (Sampled on the direction round the stone, so nothing along the ring has a seam.)
+                const round = ground.sub(mainIsle).add(vec2(1e-4, 0)).normalize().toVar();
+                const threadW = max(float(RING_THREAD), perPx.mul(3.2)).toVar();
+                const glowW = max(float(RING_GLOW), perPx.mul(8)).toVar();
+                // The thread shimmers as it rests: a slow, drifting unevenness, changing over seconds.
+                const shimmer = gnoise(round.mul(2.4).add(vec2(u.time.mul(0.11), u.time.mul(-0.07)))).mul(0.3)
+                    .add(0.85);
+                // The hold: round.y is 1 on the far side of the stone and -1 on the near side.
+                const nearSide = float(1).sub(round.y).mul(0.5);
+                const welled = fadeOut(held.mul(1.3).sub(0.3), held.mul(1.3), nearSide);
+                const welling = welled.mul(u.hold).toVar();
+                const resting = u.hold.sub(welling).toVar();
+                ring.assign(exp(off.mul(off).div(threadW.mul(threadW)).negate()).mul(shimmer)
+                    .mul(resting.mul(-0.2).add(welling.mul(0.3)).add(1)));
+                const glow = exp(off.mul(off).div(glowW.mul(glowW)).negate())
+                    .mul(resting.mul(-0.25).add(welling.mul(0.4)).add(1));
+                // The trail lies on the side the ring has come from: inside it on the way out, outside
+                // on the way home. (1.75 brings its swell to 1.)
+                const behind = off.mul(outPhase.mul(2).sub(1)).max(0).toVar();
+                const trail = float(1).sub(exp(behind.div(-0.3))).mul(exp(behind.div(RING_TRAIL).negate()))
+                    .mul(fadeOut(1.8, 2.5, behind))
+                    .mul(goingOut.add(comingHome).mul(1.75));
+                const markW = max(float(0.07), perPx.mul(3)).toVar();
+                const farMark = ringD.sub(RING_FULL).div(markW).toVar();
+                const nearMark = ringD.sub(RING_REST).div(markW).toVar();
+                const marks = exp(farMark.mul(farMark).negate()).mul(float(1).sub(breath))
+                    .add(exp(nearMark.mul(nearMark).negate()).mul(breath));
+                ringLight.addAssign(ring.mul(crest.mul(0.4).add(0.8)).mul(0.42)
+                    .add(glow.mul(0.17))
+                    .add(trail.mul(crest.mul(0.4).add(0.8)).mul(0.24))
+                    .add(marks.mul(crest.mul(0.8).add(0.6)).mul(0.08)));
             });
-            const halo = exp(off.mul(off).div(width.mul(width).mul(6)).negate()).mul(0.22);
-            const wake = smoothstep(ringAt.sub(1.6), ringAt, d0).mul(fadeOut(ringAt.sub(0.05), ringAt.add(0.2), d0))
-                .mul(0.12);
-            const ringLight = ring.mul(crest.mul(1.6).add(0.3)).add(halo).add(wake).toVar();
+            ringLight.mulAssign(ringGain);
             sand.addAssign(RING_LIGHT.mul(albedo).mul(ringLight));
+            // (From here on the ring's light is read by the grains and the moss: in its mood's own strength.)
 
             // Grain mirrors: a few sand grains catch the moon. Each sits in its own cell, is a pixel
             // or two wide on screen, and turns slowly; inside the breath ring they blaze.
@@ -947,14 +631,14 @@ export function createZenWorld({ u, quality, mood }) {
             const visible = fadeOut(0.35, 0.75, fz.div(GRAIN)).toVar();
             const glint = spot.mul(align).mul(twinkle).mul(smoothstep(0.55, 0.65, r2.y)).mul(visible)
                 .mul(shade.mul(0.7).add(0.3));
-            sand.addAssign(MOONLIGHT.mul(glint).mul(ring.mul(9).add(0.5)));
+            sand.addAssign(MOONLIGHT.mul(glint).mul(ring.mul(2.5).add(ringLight.mul(2)).add(0.5)));
             const lampHalf = normalize(lamp.sub(at).normalize().sub(view));
             const lampGlint = power(dot(facet, lampHalf).max(0), 24);
             sand.addAssign(warmth.mul(spot).mul(lampGlint).mul(smoothstep(0.55, 0.65, r2.y)).mul(visible)
                 .mul(6));
 
             // Moss islands with soft, fuzzy edges; a moss border at the near edge of the garden.
-            const nearest = min(isles[0].d, min(isles[1].d, isles[2].d)).toVar();
+            const nearest = min(min(isles[0].d, isles[1].d), min(isles[2].d, isles[3].d)).toVar();
             const edge = max(fx, fz).add(0.015).toVar();
             // gnoise stays within 0.5 ± 0.72, so the fuzz never reaches 0.159 and the wave 0.202: farther
             // than that from every island and from the near border the moss is exactly 0, and the floor
@@ -983,9 +667,13 @@ export function createZenWorld({ u, quality, mood }) {
                     // (The near border is a bank too: it rolls down toward the garden.)
                     const bank = border.greaterThan(nearest.add(fuzz).negate()).toVar();
                     const isleOut = select(
-                        isles[0].d.lessThan(min(isles[1].d, isles[2].d)),
+                        isles[0].d.lessThan(min(isles[1].d, min(isles[2].d, isles[3].d))),
                         isles[0].grad,
-                        select(isles[1].d.lessThan(isles[2].d), isles[1].grad, isles[2].grad),
+                        select(
+                            isles[1].d.lessThan(min(isles[2].d, isles[3].d)),
+                            isles[1].grad,
+                            select(isles[2].d.lessThan(isles[3].d), isles[2].grad, isles[3].grad),
+                        ),
                     ).toVar();
                     const outward = select(bank, vec2(0, 1), isleOut).toVar();
                     const roll = smoothstep(-0.3, 0.0, select(bank, border.negate(), nearest.add(fuzz))).mul(0.9);
@@ -997,7 +685,7 @@ export function createZenWorld({ u, quality, mood }) {
                     mossColor.addAssign(MOONLIGHT.mul(spot).mul(smoothstep(0.9, 0.94, r2.y)).mul(twinkle).mul(shade)
                         .mul(0.25)
                         .mul(visible));
-                    mossColor.addAssign(RING_LIGHT.mul(ring.add(halo)).mul(mossAlbedo).mul(0.8));
+                    mossColor.addAssign(RING_LIGHT.mul(ringLight).mul(mossAlbedo).mul(1.4));
                     mossColor.addAssign(mossAlbedo.mul(warmth).mul(1.4));
                     floor.assign(mix(sand, mossColor, moss));
                 });
@@ -1023,14 +711,16 @@ export function createZenWorld({ u, quality, mood }) {
             If(up.greaterThan(0), () => {
                 const lift = up.max(0).add(0.08).toVar();
                 const cloudQ = vec2(view.x.div(lift).mul(0.9).add(drift.mul(0.3)), float(1).div(lift).mul(1.6));
-                cloud.assign(smoothstep(0.52, 0.8, fbm(cloudQ.mul(vec2(0.5, 1.8)), Math.max(3, octaves - 1)))
+                const cover = float(0.56).sub(air.cloud.mul(0.04)).toVar();
+                const billows = fbm(cloudQ.mul(vec2(0.5, 1.8)), Math.max(3, octaves - 1));
+                cloud.assign(smoothstep(cover, cover.add(0.28), billows)
                     .mul(smoothstep(0.0, 0.08, up)));
                 const silvered = SKY_HORIZON.mul(0.8)
                     .add(MOONLIGHT.mul(exp(toMoon.sub(1).mul(2)).mul(0.08).add(0.012)));
                 sky.assign(mix(sky, silvered, cloud.mul(0.7)));
                 if (look.stars > 0) {
                     sky.addAssign(starfield(p, u, look.stars).mul(smoothstep(0.02, 0.14, up)).mul(float(1).sub(cloud))
-                        .mul(0.85));
+                        .mul(air.stars.mul(0.85)));
                 }
             });
             if (look.meteor) {
@@ -1060,6 +750,111 @@ export function createZenWorld({ u, quality, mood }) {
                 const hill = mix(RIDGE.mul(rim), sky, fog).add(MOONLIGHT.mul(exp(over.min(0).mul(60))).mul(0.01));
                 c.assign(mix(c, hill, mask));
                 c.addAssign(MOONLIGHT.mul(exp(over.mul(over).mul(-1600)).mul(0.012)).mul(1 - fog));
+            });
+
+            // The grove well beyond the wall: rounded crowns and a few cedars, standing in the night
+            // mist that pools at their feet, so they read paler than the hedge and darker than the
+            // ridges. Their tops catch a little of the key light from behind.
+            const tv = float(GROVE_Z).sub(eye.z).toVar();
+            const vy = eye.y.add(dir.y.mul(tv)).toVar();
+            const vx = eye.x.add(dir.x.mul(tv)).toVar();
+            const fv = pxm.mul(tv).mul(1.2).toVar();
+            // (No crown stands 4.4 high and no cedar 6: above that the grove's weight is exactly 0.)
+            If(vy.lessThan(6.6), () => {
+                const top = float(0).toVar();
+                Loop(tables.crowns.count, ({ i }) => {
+                    const set = row(tables.crowns, i).toVar();
+                    const cid = vx.div(set.x).floor().add(set.w).toVar();
+                    const r = hash22(vec2(cid, set.y)).toVar();
+                    const across = vx.sub(cid.add(r.x.mul(0.6).add(0.2)).mul(set.x))
+                        .div(r.y.mul(0.9).add(set.x.mul(0.4))).toVar();
+                    top.assign(max(top, r.x.mul(1.2).add(set.z).mul(sqrt(float(1).sub(across.mul(across)).max(0)))));
+                });
+                // A cedar in some of the slots: a tall cone whose boughs step in tiers.
+                const slot = vx.div(SPIRE).floor().toVar();
+                const rs = hash22(vec2(slot, 3.7)).toVar();
+                const fromAxis = vx.sub(slot.add(rs.x.mul(0.5).add(0.25)).mul(SPIRE)).abs().toVar();
+                const cedarTall = rs.y.mul(2.2).add(3.8).toVar();
+                const tiers = vy.mul(2.4).add(rs.x.mul(7)).fract().mul(0.16)
+                    .add(0.84);
+                const cedar = cedarTall.sub(fromAxis.div(rs.x.mul(0.07).add(0.13)).div(tiers))
+                    .mul(step(0.5, rs.y));
+                top.assign(max(top, cedar));
+                const vq = vec2(vx, vy).toVar();
+                const frayed = gnoise(vq.mul(1.7)).sub(0.5).mul(0.55).add(gnoise(vq.mul(5.5)).sub(0.5).mul(0.2));
+                const inside = top.add(frayed).sub(vy).toVar();
+                const clumps = gnoise(vq.mul(2.1)).mul(0.6).add(gnoise(vq.mul(6.5)).mul(0.4)).toVar();
+                const rimLit = exp(inside.max(0).mul(-3.2));
+                const leafage = mix(HEDGE, vec3(...look.grove), smoothstep(0.42, 0.62, gnoise(vq.mul(0.37).add(9.1))))
+                    .mul(clumps.mul(0.9).add(0.45))
+                    .add(MOONLIGHT.mul(rimLit.mul(0.07).mul(clumps)));
+                const misted = fadeOut(0.5, 3.8, vy).mul(0.5).add(0.36);
+                const grove = mix(leafage, HAZE.mul(1.2).add(MOONLIGHT.mul(0.01)), misted);
+                c.assign(mix(c, grove, smoothstep(fv.negate(), fv, inside)));
+            });
+
+            // Two old pines just beyond the hedge, cloud-pruned: trunks and limbs dark against the
+            // mist, each pad of needles domed above and flat below, silvered along its top.
+            const tp = float(PINE_Z).sub(eye.z).toVar();
+            const py = eye.y.add(dir.y.mul(tp)).toVar();
+            const pineX = eye.x.add(dir.x.mul(tp)).toVar();
+            const fp = pxm.mul(tp).mul(1.2).toVar();
+            PINES.forEach((pine, index) => {
+                const rx = pineX.sub(closeIn.mul(pine.x)).toVar();
+                If(rx.abs().lessThan(pine.reach).and(py.lessThan(pine.top)), () => {
+                    const at = vec2(rx, py).toVar();
+                    const wood = float(0).toVar();
+                    const woodLit = float(0).toVar();
+                    Loop(tables.pines[index].limbs.count, ({ i }) => {
+                        const seg = row(tables.pines[index].limbs, i, 0).toVar();
+                        const wide = row(tables.pines[index].limbs, i, 1).toVar();
+                        const ba = seg.zw.sub(seg.xy).toVar();
+                        const pa = at.sub(seg.xy).toVar();
+                        const h = dot(pa, ba).div(wide.z).saturate().toVar();
+                        const off = pa.sub(ba.mul(h)).toVar();
+                        const width = mix(wide.x, wide.y, h).toVar();
+                        const m = fadeOut(width.sub(fp), width.add(fp), off.length()).toVar();
+                        woodLit.assign(max(woodLit, m.mul(smoothstep(0.0, 1.0, off.x.mul(MOON.x.sign()).div(width)))));
+                        wood.assign(max(wood, m));
+                    });
+                    // Needles fray every pad's outline; its top and the side toward the light are silvered.
+                    const needles = gnoise(at.mul(6.5)).sub(0.5).mul(0.3).add(gnoise(at.mul(19)).sub(0.5).mul(0.14))
+                        .toVar();
+                    const pad = float(0).toVar();
+                    const padLit = float(0).toVar();
+                    const padTop = float(0).toVar();
+                    Loop(tables.pines[index].pads.count, ({ i }) => {
+                        const q = row(tables.pines[index].pads, i).toVar();
+                        const ex = rx.sub(q.x).div(q.z).toVar();
+                        const ey = py.sub(q.y).div(q.w).toVar();
+                        // (The top billows: two or three humps to a pad, each pad its own.)
+                        const billow = gnoise(vec2(ex.mul(1.7).add(q.x.mul(3.1)), q.y.mul(5.3))).mul(0.6).add(0.62);
+                        const r = vec2(ex, select(ey.lessThan(0), ey.mul(2.6), ey.div(billow))).length().add(needles)
+                            .toVar();
+                        const soft = fp.div(q.w).add(0.03).toVar();
+                        const m = fadeOut(float(1).sub(soft), float(1).add(soft), r).toVar();
+                        If(m.greaterThan(pad), () => {
+                            pad.assign(m);
+                            const towardLight = ey.add(ex.mul(MOON.x.sign()).mul(0.4));
+                            padLit.assign(smoothstep(0.3, 1.0, r).mul(smoothstep(-0.2, 0.55, towardLight)));
+                            padTop.assign(smoothstep(0.1, 0.6, ey));
+                        });
+                    });
+                    const clumps = gnoise(at.mul(8)).mul(0.6).add(gnoise(at.mul(23)).mul(0.4)).toVar();
+                    let needleC = HEDGE.mul(clumps.mul(0.9).add(0.25))
+                        .add(MOONLIGHT.mul(padLit.mul(MOON_POWER).mul(0.2)).mul(clumps.mul(0.6).add(0.5)));
+                    if (snow > 0) {
+                        needleC = mix(
+                            needleC,
+                            SNOW.mul(SKYLIGHT.mul(1.5).add(MOONLIGHT.mul(padLit.mul(0.3).add(0.05)))),
+                            padTop.mul(smoothstep(0.25, 0.6, clumps)).mul(snow),
+                        );
+                    }
+                    const bark = vec3(0.013, 0.011, 0.01).mul(gnoise(vec2(rx.mul(30), py.mul(4))).mul(0.6).add(0.7))
+                        .add(MOONLIGHT.mul(woodLit.mul(MOON_POWER).mul(0.045)));
+                    const tree = mix(bark, needleC, pad);
+                    c.assign(mix(c, mix(tree, HAZE, 0.2), max(wood, pad)));
+                });
             });
 
             // Clipped shrubs beyond the wall (o-karikomi): a row of rounded domes, each its own
@@ -1105,7 +900,9 @@ export function createZenWorld({ u, quality, mood }) {
                 c.assign(mix(c, mix(hedge, HAZE, 0.18), smoothstep(fh.negate(), fh, inside)));
             });
 
-            // The wall: a tiled cap over oil-stained plaster, lit only by the moonlit sand below it.
+            // The wall: bays of oil-stained plaster between weathered posts, on a footing of stones,
+            // under a cap of round tiles. The key light stands behind it, so its face is lit only by
+            // the moonlit sand below, and its ridge is edged with light.
             const tw = float(WALL_Z).sub(eye.z).toVar();
             const wy = eye.y.add(dir.y.mul(tw)).toVar();
             const wx = eye.x.add(dir.x.mul(tw)).toVar();
@@ -1113,15 +910,18 @@ export function createZenWorld({ u, quality, mood }) {
             const capTop = float(WALL_H + CAP_H);
             // Over the cap's soft top edge the wall's weight is exactly 0: draw it only below.
             If(wy.lessThan(capTop.add(fw.mul(2))), () => {
-                // Round tiles run up the cap: each catches a little moon on the flank turned toward it.
-                const ribPhase = wx.div(0.26).fract().sub(0.5).mul(Math.PI)
-                    .toVar();
+                // Round tiles run up the cap: each catches a little light on the flank turned toward
+                // it, the valleys between them stay dark, and each ends in a pale disc at the eave.
+                const tileAt = wx.div(0.26).fract().sub(0.5).toVar();
+                const ribPhase = tileAt.mul(Math.PI).toVar();
                 const ribLit = dot(normalize(vec3(ribPhase.sin(), ribPhase.cos().mul(0.9), -0.45)), MOON).max(0);
                 const aged = gnoise(vec2(wx.mul(1.7), wy.mul(4))).toVar();
-                const tileLight = MOONLIGHT.mul(ribLit.mul(0.22).add(0.14).mul(MOON_POWER)).add(SKYLIGHT);
-                const cap = TILE.mul(aged.mul(0.8).add(0.6)).mul(tileLight)
+                const tileLight = MOONLIGHT.mul(ribLit.mul(0.22).add(0.14).mul(MOON_POWER)).add(SKYLIGHT).toVar();
+                const cap = TILE.mul(aged.mul(0.8).add(0.6)).mul(tileLight).mul(ribPhase.cos().mul(0.6).add(0.4))
                     .toVar();
-                // The ridge of the cap is edged with moonlight from behind.
+                const tileEnd = vec2(tileAt.mul(0.26), wy.sub(WALL_H + 0.05)).length();
+                cap.addAssign(TILE.mul(tileLight).mul(fadeOut(0.03, 0.05, tileEnd)).mul(1.4));
+                // The ridge of the cap is edged with light from behind.
                 cap.addAssign(MOONLIGHT.mul(exp(capTop.sub(wy).max(0).mul(-90))).mul(0.09));
                 cap.mulAssign(smoothstep(WALL_H, WALL_H + 0.1, wy).mul(0.65).add(0.35));
                 if (snow > 0) {
@@ -1130,20 +930,38 @@ export function createZenWorld({ u, quality, mood }) {
                     const bank = smoothstep(WALL_H + CAP_H - 0.1, WALL_H + CAP_H - 0.06, wy.add(heap));
                     cap.assign(mix(
                         cap,
-                        SNOW.mul(SKYLIGHT.mul(1.6).add(MOONLIGHT.mul(MOON_POWER * 0.12))),
+                        SNOW.mul(SKYLIGHT.mul(1.6).add(MOONLIGHT.mul(MOON_POWER.mul(0.12)))),
                         bank.mul(snow),
                     ));
                 }
                 const stain = fbm(vec2(wx.mul(0.6), wy.mul(1.5)), Math.max(3, octaves - 1)).toVar();
                 const streaks = gnoise(vec2(wx.mul(9), wy.mul(0.8))).mul(0.25).add(0.85);
-                const plaster = PLASTER.mul(stain.mul(0.75).add(0.45)).mul(streaks).toVar();
-                const bounce = SANDLIGHT.mul(MOON_POWER * 0.22).mul(fadeOut(0, WALL_H, wy).mul(0.5).add(0.5));
+                // A post every 1.82 m and a beam under the eave, of dark weathered cedar; the plaster
+                // of each bay is a shade of its own.
+                const bay = wx.div(1.82).add(0.5).toVar();
+                const fromPost = bay.fract().sub(0.5).abs().mul(1.82)
+                    .toVar();
+                const timber = max(fadeOut(0.045, 0.06, fromPost), smoothstep(WALL_H - 0.085, WALL_H - 0.07, wy));
+                const bayTone = hash21(vec2(bay.floor(), 4.2)).mul(0.22).add(0.89);
+                const plaster = PLASTER.mul(stain.mul(0.75).add(0.45)).mul(streaks).mul(bayTone)
+                    // (The plaster darkens a little into each post, as the damp does.)
+                    .mul(smoothstep(0.05, 0.22, fromPost).mul(0.22).add(0.78));
+                const cedar = vec3(0.07, 0.05, 0.04).mul(gnoise(vec2(wx.mul(45), wy.mul(3))).mul(0.5).add(0.7));
+                // The footing: a course of fitted stones, each its own grey.
+                const stoneAt = vec2(wx.div(0.42).add(wy.mul(0.3)), 1.3).toVar();
+                const footing = fadeOut(0.13, 0.16, wy.add(gnoise(vec2(wx.mul(4.3), 2.2)).mul(0.04)));
+                const joint = smoothstep(0.03, 0.09, stoneAt.x.fract().sub(0.5).abs().mul(-1)
+                    .add(0.5));
+                const course = vec3(0.16, 0.155, 0.15).mul(hash21(stoneAt.floor()).mul(0.5).add(0.6))
+                    .mul(joint.mul(0.6).add(0.4));
+                const surface = mix(mix(plaster, cedar, timber), course, footing).toVar();
+                const bounce = SANDLIGHT.mul(MOON_POWER.mul(0.22)).mul(fadeOut(0, WALL_H, wy).mul(0.5).add(0.5));
                 const under = smoothstep(WALL_H - 0.25, WALL_H, wy);
-                const face = plaster.mul(bounce.add(SKYLIGHT.mul(0.6))).mul(float(1).sub(under.mul(0.65))).toVar();
+                const face = surface.mul(bounce.add(SKYLIGHT.mul(0.6))).mul(float(1).sub(under.mul(0.65))).toVar();
                 face.mulAssign(smoothstep(0.0, 0.07, wy).mul(0.7).add(0.3));
-                // The lantern's glow pools on the plaster behind it.
-                const pool = lampOn(vec3(wx, wy, WALL_Z), vec3(0, 0, -1)).toVar();
-                face.addAssign(plaster.mul(pool).mul(0.9));
+                // The lantern's glow reaches the wall behind it.
+                const pool = lampOn(vec3(wx, wy, WALL_Z), vec3(0, 0, -1)).mul(LAMP_POOL * 0.7).toVar();
+                face.addAssign(surface.mul(pool));
                 cap.addAssign(TILE.mul(pool).mul(1.5));
                 const wall = mix(face, cap, smoothstep(WALL_H - 0.005, WALL_H + 0.005, wy));
                 c.assign(mix(c, veil(wall, tw, wy), fadeOut(capTop.sub(fw), capTop.add(fw), wy)));
@@ -1158,53 +976,104 @@ export function createZenWorld({ u, quality, mood }) {
             col.assign(beyond());
         });
 
-        // The lantern: a card at its own depth, its outline the union of its stacked stones. Its parts
-        // are drawn in its own units (world metres / scale), the fire box's flame at 1.06.
+        // The stone lantern: a card at its own depth, read as a solid. Each of its stacked stones gives
+        // the half-width at this height and how fast that width changes; from the two comes a surface
+        // normal (a turned stone curves away to its edges, a six-sided one shows a flat front and two
+        // flanks), so the key light rims its flank and its roof, and the sky and the sand fill the rest.
         const lt = float(LANTERN.z).sub(eye.z).toVar();
         const lx = eye.x.add(dir.x.mul(lt)).sub(lampX).div(LANTERN.scale).toVar();
         const ly = eye.y.add(dir.y.mul(lt)).div(LANTERN.scale).toVar();
-        If(gz.greaterThan(LANTERN.z).and(lx.abs().lessThan(0.5)).and(ly.lessThan(1.7)), () => {
+        If(gz.greaterThan(LANTERN.z).and(lx.abs().lessThan(0.52)).and(ly.lessThan(1.75)), () => {
             const ax = lx.abs().toVar();
+            // The eaves' ends curl up: the parts that carry them are read a little lower out there.
+            const curl = smoothstep(0.22, 0.43, ax).pow2().toVar();
             const shape = float(1e3).toVar();
+            const halfW = float(1).toVar();
+            const lean = float(0).toVar();
+            const sided = float(0).toVar();
             Loop(tables.parts.count, ({ i }) => {
-                const part = row(tables.parts, i).toVar();
-                const top = part.w.abs().toVar();
-                const s = ly.sub(part.x).div(part.y.sub(part.x)).saturate().toVar();
-                const swept = top.add(float(1).sub(s).mul(float(1).sub(s)).mul(part.z.sub(top)));
-                const hw = mix(mix(part.z, top, s), swept, select(part.w.lessThan(0), float(1), float(0)));
-                shape.assign(min(shape, max(ax.sub(hw), max(part.x.sub(ly), ly.sub(part.y)))));
+                const part = row(tables.parts, i, 0).toVar();
+                const kind = row(tables.parts, i, 1).toVar();
+                const y = ly.sub(curl.mul(kind.z)).toVar();
+                const rise = part.y.sub(part.x).toVar();
+                const upPart = y.sub(part.x).div(rise).saturate().toVar();
+                const toTop = float(1).sub(upPart).toVar();
+                const bulge = sqrt(upPart.mul(toTop).mul(4).max(1e-4)).toVar();
+                const straight = mix(part.z, part.w, upPart);
+                const swept = part.w.add(toTop.mul(toTop).mul(part.z.sub(part.w)));
+                const hw = select(
+                    kind.y.greaterThan(1.5),
+                    part.z.mul(bulge),
+                    select(kind.y.greaterThan(0.5), swept, straight),
+                ).toVar();
+                const d = max(ax.sub(hw), max(part.x.sub(y), y.sub(part.y))).toVar();
+                If(d.lessThan(shape), () => {
+                    shape.assign(d);
+                    halfW.assign(hw);
+                    sided.assign(kind.x);
+                    // How fast the half-width changes with height, for each profile.
+                    lean.assign(select(
+                        kind.y.greaterThan(1.5),
+                        part.z.mul(float(2).sub(upPart.mul(4))).div(bulge.max(0.25)),
+                        select(kind.y.greaterThan(0.5), toTop.mul(part.z.sub(part.w)).mul(-2), part.w.sub(part.z)),
+                    ).div(rise));
+                });
             });
             const lp = pxm.mul(lt).div(LANTERN.scale).toVar();
             const cover = fadeOut(lp.negate(), lp, shape).toVar();
-            // Granite, rounded at its edges: a silver rim on the moon's side, warm light where the fire
-            // box spills onto the platform and under the roof.
-            const inset = shape.negate().max(0).toVar();
-            const edge = fadeOut(0.0, 0.05, inset).toVar();
-            const grain = gnoise(vec2(lx, ly).mul(16)).mul(0.5).add(0.75);
-            const mossTop = smoothstep(1.27, 1.33, ly).mul(gnoise(vec2(lx, ly).mul(9)).mul(0.6).add(0.4));
-            const body = mix(vec3(0.24, 0.23, 0.21).mul(grain), MOSS.mul(1.6), mossTop).toVar();
-            if (snow > 0) {
-                // Snow on the roof and on the platform's ledge.
-                const ledge = smoothstep(1.28, 1.32, ly).add(smoothstep(0.9, 0.915, ly).mul(fadeOut(0.925, 0.94, ly)))
+            If(cover.greaterThan(0), () => {
+                const across = lx.div(halfW.max(1e-3)).clamp(-1, 1).toVar();
+                // Six sides seen face on: the front face spans half the width, the flanks turn 60 degrees.
+                const flank = smoothstep(0.46, 0.54, across.abs()).mul(across.sign()).mul(0.866);
+                const sinF = mix(across, flank, sided).toVar();
+                const cosF = sqrt(float(1).sub(sinF.mul(sinF)).max(0)).toVar();
+                const flat = float(1).div(sqrt(lean.mul(lean).add(1))).toVar();
+                const n = vec3(sinF.mul(flat), lean.negate().mul(flat), cosF.negate().mul(flat)).toVar();
+                const lq = vec2(lx, ly).toVar();
+                // Weathered granite: grain, blotches, moss on the roof and at the foot, worn pale arrises.
+                const grain = gnoise(lq.mul(38)).mul(0.44).add(0.78);
+                const blotch = gnoise(lq.mul(6.5).add(3.3)).mul(0.5).add(0.72);
+                const ragged = gnoise(lq.mul(13)).toVar();
+                const mossy = smoothstep(0.4, 0.85, n.y.add(ragged.sub(0.5).mul(0.9))).mul(0.8)
+                    .add(fadeOut(0.03, 0.17, ly.add(ragged.mul(0.1))).mul(0.55))
                     .saturate();
-                body.assign(mix(body, SNOW.mul(2.2), ledge.mul(snow)));
-            }
-            const roofUp = smoothstep(1.24, 1.3, ly).mul(fadeOut(1.44, 1.48, ly));
-            const lit = edge.mul(smoothstep(0.0, 0.05, lx)).mul(0.5).add(roofUp.mul(0.35));
-            const stoneLight = MOONLIGHT.mul(lit.add(0.06).mul(MOON_POWER)).add(SKYLIGHT.mul(0.5));
-            const glow = exp(ly.sub(1.06).abs().mul(-9)).mul(exp(ax.mul(-5)));
-            const underRoof = smoothstep(1.17, 1.2, ly).mul(fadeOut(1.215, 1.24, ly)).mul(smoothstep(0.15, 0.2, ax));
-            const onPlatform = smoothstep(0.88, 0.91, ly).mul(fadeOut(0.92, 0.935, ly)).mul(smoothstep(0.15, 0.2, ax));
-            const spill = glow.mul(0.5).add(underRoof.mul(1.2)).add(onPlatform);
-            const lantern = body.mul(stoneLight.add(WARM.mul(flame).mul(spill)))
-                .toVar();
-            // The fire box's window: a warm paper glow with a dark centre bar.
-            const pane = smoothstep(0.0, 0.01, float(0.09).sub(ax)).mul(smoothstep(0.96, 0.975, ly))
-                .mul(fadeOut(1.145, 1.16, ly));
-            const bar = smoothstep(0.006, 0.012, ax);
-            const light = WARM.mul(flame).mul(float(2.6).sub(ly.sub(1.06).abs().mul(10))).mul(bar.mul(0.85).add(0.15));
-            lantern.assign(mix(lantern, light, pane));
-            col.assign(mix(col, veil(lantern, lt, ly.mul(LANTERN.scale)), cover));
+                const arris = sided.mul(exp(across.abs().sub(0.5).div(0.07).pow2()
+                    .negate()));
+                const body = mix(
+                    vec3(0.3, 0.29, 0.27).mul(grain).mul(blotch).mul(arris.mul(0.35).add(1)),
+                    MOSS.mul(1.5).mul(ragged.mul(0.6).add(0.7)),
+                    mossy,
+                ).toVar();
+                if (snow > 0) {
+                    // Snow on every face that looks up: the roof, the platform's ledge, the plinth.
+                    body.assign(mix(body, SNOW, smoothstep(0.25, 0.6, n.y.add(ragged.sub(0.5).mul(0.3))).mul(snow)));
+                }
+                // (The key light stands behind the garden: it wraps a little way round the flank turned
+                // toward it, so a turned stone shows a lit edge and a six-sided one a lit face.)
+                const wrap = smoothstep(0.3, 1.0, sinF.mul(MOON.x.sign())).pow2().mul(0.45);
+                const light = MOONLIGHT.mul(dot(n, MOON).max(0).mul(1.25).add(wrap)
+                    .mul(MOON_POWER))
+                    .add(SKYLIGHT.mul(n.y.mul(0.4).add(0.9)))
+                    .add(SANDLIGHT.mul(MOON_POWER.mul(0.16)).mul(float(0.7).sub(n.y.mul(0.3))));
+                // Its own fire: the light spills on the fire box round its windows, runs along the
+                // platform's rim and glows under the eaves.
+                const fromFire = ly.sub(LANTERN.flame).toVar();
+                const spill = exp(fromFire.abs().mul(-7)).mul(exp(ax.mul(-5))).mul(0.5)
+                    .add(exp(ly.sub(0.995).abs().mul(-70)).mul(smoothstep(0.1, 0.19, ax)).mul(0.8))
+                    .add(smoothstep(1.2, 1.25, ly).mul(fadeOut(1.25, 1.275, ly)).mul(1.1));
+                const lantern = body.mul(light.add(WARM.mul(flame).mul(spill))).toVar();
+                // The fire box's windows: paper lit from within. The front one carries a slim lattice;
+                // the two on the flanks are seen aslant.
+                const tallPane = smoothstep(1.035, 1.05, ly).mul(fadeOut(1.2, 1.213, ly.add(lx.mul(lx).mul(3))));
+                const front = fadeOut(0.052, 0.06, ax);
+                const aslant = fadeOut(0.021, 0.028, ax.sub(0.131).abs());
+                const lattice = min(smoothstep(0.003, 0.008, ax), smoothstep(0.003, 0.008, fromFire.sub(0.004).abs()));
+                const paper = WARM.mul(flame).mul(float(2.3).sub(fromFire.abs().mul(7)))
+                    .mul(gnoise(lq.mul(70)).mul(0.14).add(0.93)).toVar();
+                lantern.assign(mix(lantern, paper.mul(lattice.mul(0.86).add(0.14)), front.mul(tallPane)));
+                lantern.assign(mix(lantern, paper.mul(0.55), aslant.mul(tallPane)));
+                col.assign(mix(col, veil(lantern, lt, ly.mul(LANTERN.scale)), cover));
+            });
         });
         // The warm air round the lamp (painted, so it glows on tiers without bloom too).
         const lampFrom = lamp.sub(eye).toVar();
@@ -1215,45 +1084,62 @@ export function createZenWorld({ u, quality, mood }) {
         // The stones, sphere-traced: each is an ellipsoid cut by fracture planes, weathered by noise.
         /** Lichen is crusty, never a flat coat: break each patch up into rosettes. */
         const speckle = (at) => smoothstep(0.35, 0.6, gnoise3(at.mul(29).add(4.4))).mul(0.7).add(0.3);
-        const rockField = (at) => stoneField(at, spread);
-
-        // Only rays that pass near a stone march.
+        // Only rays that pass near a group of stones march, and only through that group's own field:
+        // the nearest group first, a farther one only when the ray came through the nearer untouched.
         const a = dot(dir, dir).toVar();
-        const tStart = float(1e4).toVar();
-        const tEnd = float(0).toVar();
-        Loop(tables.bounds.count, ({ i }) => {
-            const where = row(tables.bounds, i, 0).toVar();
-            const oc = eye.sub(vec3(where.x.add(spread.sub(1).mul(where.w)), where.y, where.z)).toVar();
-            const b = dot(oc, dir).toVar();
-            const disc = b.mul(b).sub(a.mul(dot(oc, oc).sub(row(tables.bounds, i, 1).x))).toVar();
-            const s = sqrt(disc.max(0)).toVar();
-            const near = b.negate().sub(s).div(a);
-            const far = b.negate().add(s).div(a);
-            tStart.assign(select(disc.greaterThan(0), min(tStart, near.max(0.1)), tStart));
-            tEnd.assign(select(disc.greaterThan(0), max(tEnd, far), tEnd));
-        });
-        tEnd.assign(min(tEnd, tg.add(0.1)));
-        If(tStart.lessThan(tEnd), () => {
-            const t = tStart.toVar();
-            const best = float(1e4).toVar();
-            const bestT = tStart.toVar();
-            const hit = float(0).toVar();
-            Loop(marchSteps, () => {
-                const d = rockField(eye.add(dir.mul(t))).toVar();
-                const ratio = d.div(pxm.mul(t)).toVar();
-                If(ratio.lessThan(best), () => {
-                    best.assign(ratio);
-                    bestT.assign(t);
-                });
-                If(ratio.lessThan(0.25), () => {
-                    hit.assign(1);
-                    Break();
-                });
-                t.addAssign(d.mul(0.85).max(0.002));
-                If(t.greaterThan(tEnd), () => {
-                    Break();
+        const best = float(1e4).toVar();
+        const bestT = float(0).toVar();
+        const hit = float(0).toVar();
+        const group = float(0).toVar();
+        NEAR_FIRST.forEach((g) => {
+            const bound = BOUNDS[g];
+            If(hit.lessThan(0.5), () => {
+                const centre = vec3(
+                    float(bound.centre[0]).add(spread.sub(1).mul(bound.home)),
+                    bound.centre[1],
+                    bound.centre[2],
+                );
+                const oc = eye.sub(centre).toVar();
+                const b = dot(oc, dir).toVar();
+                const disc = b.mul(b).sub(a.mul(dot(oc, oc).sub(bound.radius * bound.radius))).toVar();
+                If(disc.greaterThan(0), () => {
+                    const s = sqrt(disc).toVar();
+                    const t = b.negate().sub(s).div(a).max(0.1)
+                        .toVar();
+                    const tEnd = min(b.negate().add(s).div(a), tg.add(0.1)).toVar();
+                    Loop(marchSteps, () => {
+                        If(t.greaterThan(tEnd), () => {
+                            Break();
+                        });
+                        const d = stoneFields[g](eye.add(dir.mul(t)), spread).toVar();
+                        const ratio = d.div(pxm.mul(t)).toVar();
+                        If(ratio.lessThan(best), () => {
+                            best.assign(ratio);
+                            bestT.assign(t);
+                            group.assign(g);
+                        });
+                        If(ratio.lessThan(0.25), () => {
+                            hit.assign(1);
+                            Break();
+                        });
+                        t.addAssign(d.mul(0.85).max(0.002));
+                    });
                 });
             });
+        });
+        /** The field of the group the ray met (one call runs; whole regions of pixels take the same one). */
+        const rockField = (where) => {
+            const d = float(0).toVar();
+            If(group.lessThan(0.5), () => {
+                d.assign(stoneFields[0](where, spread));
+            }).ElseIf(group.lessThan(1.5), () => {
+                d.assign(stoneFields[1](where, spread));
+            }).Else(() => {
+                d.assign(stoneFields[2](where, spread));
+            });
+            return d;
+        };
+        If(best.lessThan(1), () => {
             const at = eye.add(dir.mul(bestT)).toVar();
             const pixel = pxm.mul(bestT).toVar();
             // A soft outer fringe from the closest approach; the stone's foot meets the sand softly.
@@ -1262,24 +1148,29 @@ export function createZenWorld({ u, quality, mood }) {
                 .toVar();
             If(cover.greaterThan(0.002), () => {
                 const e = 0.0035;
-                const probe = (o) => rockField(at.add(o)).sub(grit(at.add(o)));
+                const probe = (o) => {
+                    const where = at.add(o).toVar();
+                    return rockField(where).sub(grit(where)).toVar();
+                };
                 const k1 = vec3(1, -1, -1);
                 const k2 = vec3(-1, -1, 1);
                 const k3 = vec3(-1, 1, -1);
                 const k4 = vec3(1, 1, 1);
-                const normal = normalize(k1.mul(probe(k1.mul(e))).add(k2.mul(probe(k2.mul(e))))
-                    .add(k3.mul(probe(k3.mul(e))))
-                    .add(k4.mul(probe(k4.mul(e))))
+                const p1 = probe(k1.mul(e));
+                const p2 = probe(k2.mul(e));
+                const p3 = probe(k3.mul(e));
+                const p4 = probe(k4.mul(e));
+                const normal = normalize(k1.mul(p1).add(k2.mul(p2)).add(k3.mul(p3)).add(k4.mul(p4))
                     .add(vec3(0, 1e-6, 0))).toVar();
                 // Creases between the stones' faces stay dark: how open the surface is a hand away.
-                const open = rockField(at.add(normal.mul(0.07))).div(0.07).saturate().mul(0.55)
+                const open = rockField(at.add(normal.mul(0.07)).toVar()).div(0.07).saturate().mul(0.55)
                     .add(0.45)
                     .toVar();
                 // The stone's own shadow (a ledge shading the face below it), a short soft march.
                 const sun = float(1).toVar();
                 const st = float(0.04).toVar();
                 Loop(shadowSteps, () => {
-                    const h = rockField(at.add(MOON.mul(st))).toVar();
+                    const h = rockField(at.add(MOON.mul(st)).toVar()).toVar();
                     sun.assign(min(sun, h.mul(10).div(st).saturate()));
                     // Once the shade is total no later step can lift it (min with a value >= 0): stop.
                     If(sun.lessThanEqual(0), () => {
@@ -1330,7 +1221,7 @@ export function createZenWorld({ u, quality, mood }) {
                 });
                 const fill = dot(normal, BOUNCE).mul(0.5).add(0.5).toVar();
                 const ambient = SKYLIGHT.mul(normal.y.mul(0.4).add(0.6))
-                    .add(SANDLIGHT.mul(MOON_POWER * 0.5).mul(fill.mul(fill))
+                    .add(SANDLIGHT.mul(MOON_POWER.mul(0.5)).mul(fill.mul(fill))
                         .mul(fadeOut(0.0, 1.4, at.y).mul(0.4).add(0.6)));
                 const foot = smoothstep(0.0, 0.25, at.y).mul(0.4).add(0.6);
                 const light = MOONLIGHT.mul(direct.mul(MOON_POWER)).add(ambient.mul(open));
@@ -1345,15 +1236,15 @@ export function createZenWorld({ u, quality, mood }) {
                 const facing = float(1).sub(dot(normal, view.negate()).saturate());
                 stone.addAssign(MOONLIGHT.mul(power(facing, 4)).mul(ndl.max(0)).mul(sun).mul(0.2));
                 // The breath ring lights the foot of a stone as it passes.
-                const isle = islandField(at.x, at.z, GROUPS[0].island, spread);
-                const near = isle.d.sub(ringAt).toVar();
+                const near = ringDistance(islandField(at.x, at.z, GROUPS[0].island, spread), ringSqueeze)
+                    .sub(ringAt).toVar();
                 // (Its light comes up off the sand: faces turned down and out take most of it.)
                 const fromSand = normal.y.negate().add(0.35).saturate().mul(0.7)
                     .add(0.3);
-                stone.addAssign(RING_LIGHT.mul(albedo).mul(exp(near.mul(near).mul(-25)))
+                stone.addAssign(RING_LIGHT.mul(albedo).mul(exp(near.mul(near).mul(-9)))
                     .mul(exp(at.y.mul(-4)))
                     .mul(fromSand)
-                    .mul(0.6));
+                    .mul(0.42));
                 col.assign(mix(col, veil(stone, bestT, at.y, 0.2), cover));
             });
         });
@@ -1392,7 +1283,7 @@ export function createZenWorld({ u, quality, mood }) {
         const sway = u.time.mul(0.42).sin().mul(0.012).add(breath.mul(0.01));
         const mq = turn(layer(p, u, MAPLE_K).sub(corner), sway).toVar();
         If(mq.x.greaterThan(MAPLE.left).and(mq.y.greaterThan(MAPLE.low)), () => {
-            const blur = float(0.011);
+            const blur = float(0.016);
             const bark = float(0).toVar();
             const upper = float(0).toVar();
             Loop(tables.segments.count, ({ i }) => {
@@ -1410,7 +1301,7 @@ export function createZenWorld({ u, quality, mood }) {
             let twig = vec3(0.004, 0.003, 0.003).add(MOONLIGHT.mul(upper).mul(0.025));
             if (snow > 0) {
                 // Snow lies along the top of the bough and every twig.
-                twig = mix(twig, SNOW.mul(SKYLIGHT.mul(1.4).add(MOONLIGHT.mul(MOON_POWER * 0.2))), upper.mul(snow));
+                twig = mix(twig, SNOW.mul(SKYLIGHT.mul(1.4).add(MOONLIGHT.mul(MOON_POWER.mul(0.2)))), upper.mul(snow));
             }
             if (look.leaves === 'none') {
                 col.assign(mix(col, twig, bark.mul(0.97)));
@@ -1419,6 +1310,8 @@ export function createZenWorld({ u, quality, mood }) {
                 const leaf = float(0).toVar();
                 const vein = float(0).toVar();
                 const depth = float(0).toVar();
+                const hue = float(0).toVar();
+                const outTo = float(0).toVar();
                 Loop(tables.leaves.count, ({ i }) => {
                     const place = row(tables.leaves, i, 0).toVar();
                     const leafLook = row(tables.leaves, i, 1).toVar();
@@ -1434,20 +1327,22 @@ export function createZenWorld({ u, quality, mood }) {
                         // Five lobes (|sin| keeps the atan seam at the stem; nudged off the origin: atan(0, 0)
                         // is undefined in GLSL).
                         const angle = local.x.atan(local.y.add(1e-5)).toVar();
-                        const lobe = float(1).sub(angle.mul(2.5).sin().abs()).toVar();
-                        // Maple: a broad palm and five lobes that taper to points (lobe^0.6: wide at the base,
-                        // sharp tip), the lower pair smaller. Blossom: five round petals, each notched at its tip.
+                        const lobe = float(1).sub(angle.mul(blossom ? 2.5 : MOMIJI / 2).sin().abs()).toVar();
+                        // Maple: a small palm and seven slender lobes cut deep between, each tapering to a
+                        // point, the middle one longest and the pair at the stem short. Blossom: five round
+                        // petals, each notched at its tip.
                         const outline = blossom
                             ? lobe.max(1e-4).pow(0.3).mul(0.7).add(0.25)
                                 .sub(exp(lobe.sub(1).mul(60)).mul(0.08))
-                            : lobe.max(1e-4).pow(0.6).mul(0.56).add(0.44)
-                                .mul(angle.cos().mul(0.24).add(0.76));
+                            : momiji(lobe, angle);
                         const m = fadeOut(outline.sub(soft), outline.add(soft), r).toVar();
                         // Later leaves lie over earlier ones.
                         depth.assign(mix(depth, leafLook.x, m));
+                        hue.assign(mix(hue, leafLook.w, m));
+                        outTo.assign(mix(outTo, r, m));
                         leaf.assign(max(leaf, m));
                         // Maple: the veins; blossom: the deeper pink at the heart of the flower.
-                        const mark = blossom ? fadeOut(0.12, 0.4, r) : exp(lobe.sub(1).mul(r).mul(r).mul(60)).mul(0.25);
+                        const mark = blossom ? fadeOut(0.12, 0.4, r) : exp(lobe.sub(1).mul(r).mul(r).mul(40)).mul(0.2);
                         vein.assign(mix(vein, mark, m));
                     });
                 });
@@ -1455,7 +1350,11 @@ export function createZenWorld({ u, quality, mood }) {
                 const glowLeaf = blossom
                     ? mix(MAPLE_LEAF, vec3(0.9, 0.3, 0.42), vein.mul(0.7)).mul(backlit.mul(0.16).add(0.05))
                         .mul(depth.mul(0.5).add(0.5))
-                    : MAPLE_LEAF.mul(backlit.mul(0.12).add(0.02)).mul(depth).mul(float(1).sub(vein));
+                    // (Each leaf its own red; lit through, a leaf glows most toward its thin tips, least
+                    // along its veins and where its neighbours shade it.)
+                    : mix(MAPLE_LEAF, vec3(...(look.leafB ?? look.leaf)), hue)
+                        .mul(backlit.mul(0.12).add(0.02)).mul(depth).mul(outTo.mul(0.7).add(0.62))
+                        .mul(float(1).sub(vein));
                 const maple = mix(twig, glowLeaf, leaf.mul(float(1).sub(bark)));
                 col.assign(mix(col, maple, max(leaf, bark).mul(0.97)));
             }
@@ -1478,7 +1377,7 @@ export function createZenWorld({ u, quality, mood }) {
                     .mul(exp(rise.mul(rise).negate())).mul(bankShow)
                     .mul(0.75);
                 // Lit through by the key light: a pale veil that softens whatever lies behind it.
-                col.assign(mix(col, HAZE.mul(1.5).add(MOONLIGHT.mul(0.1 * MOON_POWER + 0.04)), veilAmount));
+                col.assign(mix(col, HAZE.mul(1.5).add(MOONLIGHT.mul(MOON_POWER.mul(0.1).add(0.04))), veilAmount));
             });
         }
 
@@ -1528,11 +1427,8 @@ export function createZenWorld({ u, quality, mood }) {
                     const halfW = sin(t.pow(0.62).mul(Math.PI)).max(0).pow(0.75).mul(0.62);
                     outline = { d: fq.x.abs().sub(halfW).max(fq.y.abs().sub(1)) };
                 } else {
-                    const lobe = float(1).sub(fa.mul(2.5).sin().abs());
-                    outline = {
-                        d: fr.sub(lobe.max(1e-4).pow(0.6).mul(0.56).add(0.44)
-                            .mul(fa.cos().mul(0.24).add(0.76))),
-                    };
+                    const lobe = float(1).sub(fa.mul(MOMIJI / 2).sin().abs()).toVar();
+                    outline = { d: fr.sub(momiji(lobe, fa)) };
                 }
                 const blurred = fadeOut(-0.06, 0.06, outline.d).mul(fallShow).toVar();
                 const tone = petal
@@ -1542,9 +1438,46 @@ export function createZenWorld({ u, quality, mood }) {
             });
         }
 
-        // The garden brightens a little as the lungs fill.
-        return col.mul(breath.mul(0.08).add(0.96));
+        // The whole garden brightens as the lungs fill and dims as they empty.
+        return col.mul(swell.mul(0.15).add(0.9));
     })();
+
+    // The key light's own heading and height, which the airs turn and lift.
+    const heading = Math.atan2(MOON_DIR[0], MOON_DIR[2]);
+    const height = Math.asin(MOON_DIR[1]);
+    const lens = { exposure: look.exposure, bloom: look.bloom.strength };
+    let turned = Number.NaN;
+    let lifted = Number.NaN;
+    let lit = false;
+    let heard = 0;
+    /** Stand the airs where the practice's clock is. Allocates nothing. */
+    function update(frame) {
+        airs.update(frame.air, frame.seed);
+        const { lift } = airs.now;
+        const swing = airs.now.turn;
+        if (swing !== turned || lift !== lifted) {
+            turned = swing;
+            lifted = lift;
+            // The light never sinks to the horizon: the lowest it goes still clears the wall.
+            const rise = Math.max(0.1, height + lift);
+            const x = Math.sin(heading + swing) * Math.cos(rise);
+            const y = Math.sin(rise);
+            const z = Math.cos(heading + swing) * Math.cos(rise);
+            MOON.value.set(x, y, z);
+            tables.setLight(x, y, z);
+        }
+        // A pinned frame and the first one stand where the breath is, and so does the frame after a
+        // break in the breath (the page slept, the practice moved on): no breath moves a quarter of the
+        // lungs between two frames, and a guide that swept to catch up would say what the breath is not.
+        const following = lit && frame.delta > 0 && Math.abs(frame.breath - heard) < 0.25;
+        heard = frame.breath;
+        paced.value += (frame.breath - paced.value) * (following ? 1 - Math.exp(-frame.delta * 3.2) : 1);
+        swell.value += (frame.breath - swell.value) * (following ? 1 - Math.exp(-frame.delta * 2.2) : 1);
+        lit = true;
+        lens.exposure = look.exposure * airs.now.exposure;
+        lens.bloom = look.bloom.strength * airs.now.bloom;
+        frame.tune?.(lens);
+    }
 
     return {
         backdrop,
@@ -1553,5 +1486,6 @@ export function createZenWorld({ u, quality, mood }) {
         grade: look.grade,
         camera: { dolly: 0.04, drift: [0.03, 0.012], period: 70 },
         exposure: look.exposure,
+        update,
     };
 }

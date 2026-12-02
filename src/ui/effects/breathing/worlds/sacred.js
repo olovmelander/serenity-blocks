@@ -4,20 +4,34 @@
  *
  * A gate of four light-beams stands on a black obsidian floor in a violet void. Inside it floats
  * the crystal: a dodecahedron, an icosahedron and a star tetrahedron of glowing edges and faint
- * iridescent glass, around one white-gold core whose light radiates through the haze. Light
- * walks the gate one side per count of four — up the left side on the in-breath, across the top
- * in the full hold, down the right side on the out-breath, back along the floor in the empty
- * hold — a comet head with a fading trail, the sides it has walked still glowing.
+ * iridescent glass, around one white-gold core whose light radiates through the haze.
+ *
+ * The gate is the breath's guide: a square of light, one side to a count of four. A soft pearl of
+ * light walks it — up the left side on the in-breath, across the top in the full hold, down the
+ * right side on the out-breath, back along the floor in the empty hold — and the side it walks
+ * fills with gold behind it and stays lit to the corner it left, so a glance says which phase
+ * this is and how much of it is left. The rest of that side waits as a faint line; the side to
+ * come brightens to that same faint promise as the pearl nears its corner; the side just finished
+ * lets its gold go over the first half of the next phase; a side at rest shows only the square's
+ * own pale outline, in the void's colour. Nothing changes at the instant the pearl turns a corner.
  *
  * Inhale: the crystal unfolds and brightens and the breath's light spreads outward through the
- * mandala inscribed in the floor. Full hold: suspended, turning slowly, light shimmers along its
- * edges. Exhale: it folds back and dims. Empty hold: rest.
+ * mandala inscribed in the floor, as a slow tide. Full hold: suspended, turning slowly, light
+ * shimmers along its edges. Exhale: it folds back and dims. Empty hold: rest.
  *
- * Depth, far to near: stars; a nebulous haze with a faint rose window of circles; the horizon
- * where the floor melts into the haze; the floor in perspective (its mandala foreshortened,
- * its polish mirroring the haze, the gate and the crystal — real mirrored meshes, see
- * sacred-solids.js); the gate and the crystal on the hero plane; golden dust, some of it close
- * to the lens and out of focus. The post pipeline's light shafts stream from the core.
+ * Depth, far to near: stars; a river of light crossing the void, broken by lanes of dust; a
+ * faint rose window of circles; billows of haze that take the crystal's light on the side they
+ * turn to it; the horizon where the floor melts into the haze; two rings of standing stones
+ * round the gate, the near ring turning with the floor's great circle (sacred-stones.js); the
+ * floor in perspective (its mandala foreshortened, its polish mirroring the haze, the stones,
+ * the gate and the crystal — real mirrored meshes, see sacred-solids.js); the gate and the
+ * crystal on the hero plane; golden dust, some of it close to the lens and out of focus. The
+ * post pipeline's light shafts stream from the core.
+ *
+ * Every mood turns through five airs while the practice runs (see AIRS): the temple as it is;
+ * starlit (the air clears, the river and the stars stand out); incense (thick billows gilded by
+ * the crystal, its rays standing in the air); amethyst (a cooler, deeper violet, the inscription
+ * and the stones' lamps glowing against it); ember (gold along the horizon).
  *
  * Layout: the gate must stay clear of the guide's title (the top ~15% of the screen) and of its
  * phase word (from ~70% down), or the light would run behind the text. On a landscape screen
@@ -40,10 +54,12 @@ import {
     backdropPoint, eventWindow, fadeOut, fbm, fbm3, fresnel, gnoise, hash21, layer, shootingStar, starfield, turn,
 } from '../stage/breath-tsl.js';
 import { MOTE_MOTION, MOTE_SHAPE } from '../stage/breath-motes.js';
+import { createAirs } from '../stage/breath-airs.js';
 import { REFERENCE_GATE, createSacredSolids } from './sacred-solids.js';
 import {
     footprint, inscription, inscriptionFrames, lineOf,
 } from './sacred-floor.js';
+import { createStandingStones } from './sacred-stones.js';
 
 /** The gate's centre (hero y) and its half-size on landscape and on tall screens. */
 const GATE_CENTRE = 0.04;
@@ -51,6 +67,9 @@ const GATE_WIDE = 0.52;
 const GATE_TALL = 0.72;
 /** The square's sides in the order the light walks them: start corner (in gate units), direction. */
 const SIDES = [[-1, -1, 0, 1], [-1, 1, 1, 0], [1, 1, 0, -1], [1, -1, -1, 0]];
+/** The lens at rest: the bloom's and the light shafts' strength (the airs turn both). */
+const BLOOM = 0.36;
+const SHAFTS = 0.42;
 /** Sparks: one chance per this much beam (hero units). */
 const SPARK_CELL = 0.028;
 const TAU = Math.PI * 2;
@@ -69,21 +88,21 @@ export const MOODS = Object.freeze([
         whiteGold: [1.0, 0.9, 0.74],
         white: [1.0, 0.97, 0.92],
         far: [0.46, 0.28, 1.0],
-        warm: [1.0, 0.46, 0.6],
+        warm: [1.0, 0.6, 0.42],
         voidLow: [0.018, 0.007, 0.04],
         voidHigh: [0.0016, 0.0014, 0.0075],
         stone: [0.0026, 0.0018, 0.0062],
-        haze: [[0.32, 0.15, 0.75], [0.85, 0.26, 0.52]],
-        hazeGain: 0.17,
+        haze: [[0.3, 0.14, 0.78], [0.62, 0.3, 0.92]],
+        hazeGain: 0.2,
         stars: 0.55,
         mist: { colour: [0.62, 0.42, 1.0], gain: 0.05 },
         meteors: false,
         solids: {
-            tints: [[0.66, 0.5, 1.0], [1.0, 0.72, 0.36], [1.0, 0.7, 0.8]],
-            halos: [[0.42, 0.24, 1.0], [1.0, 0.52, 0.18], [1.0, 0.42, 0.6]],
+            tints: [[0.66, 0.5, 1.0], [1.0, 0.72, 0.36], [1.0, 0.86, 0.66]],
+            halos: [[0.42, 0.24, 1.0], [1.0, 0.52, 0.18], [0.8, 0.46, 1.0]],
             axis: [1.0, 0.9, 0.74],
             mirror: [0.62, 0.55, 1.0],
-            film: [1.0, 0.72, 0.95],
+            film: [1.0, 0.76, 0.9],
         },
         inscription: { gold: [1.0, 0.7, 0.32], whiteGold: [1.0, 0.88, 0.66], amber: [1.0, 0.56, 0.22] },
         dust: { halo: [[1.0, 0.84, 0.52], [1.0, 0.64, 0.34]], air: [[1.0, 0.86, 0.56], [0.82, 0.64, 1.0]] },
@@ -241,6 +260,107 @@ export const MOODS = Object.freeze([
     },
 ]);
 
+/**
+ * The airs every mood passes through while you breathe in it (stage/breath-airs.js): turns of the
+ * temple's air, not of its colours, so every one of them is still the mood's gold on its violet.
+ * haze: how thick the billows hang, tone: a lean of their colour (cooler, warmer); gild: how much of
+ * the crystal's gold they carry; dawn: gold light lying along the horizon; river: the far band of
+ * light; stars; mist: the bank on the floor; horizon: the light pooled where the floor meets the
+ * void; floor: the inscription's own glow; lamps: the standing stones'; space: a tint on the void
+ * itself; shafts, exposure, bloom: the lens. The first is the mood as its poster shows it.
+ */
+const AIRS = Object.freeze([
+    {
+        id: 'temple',
+        haze: 1,
+        tone: [1, 1, 1],
+        gild: 0.15,
+        dawn: 0,
+        river: 1,
+        stars: 1,
+        mist: 1,
+        horizon: 1,
+        floor: 1,
+        lamps: 1,
+        space: [1, 1, 1],
+        shafts: 1,
+        exposure: 1,
+        bloom: 1,
+    },
+    {
+        // The air clears: the far river and the stars stand out sharp, the stones' lamps burn clear.
+        id: 'starlit',
+        haze: 0.3,
+        tone: [0.92, 0.96, 1.08],
+        gild: 0,
+        dawn: 0,
+        river: 2.4,
+        stars: 2.1,
+        mist: 0.5,
+        horizon: 0.7,
+        floor: 1.12,
+        lamps: 1.35,
+        space: [0.9, 0.94, 1.1],
+        shafts: 0.8,
+        exposure: 0.98,
+        bloom: 0.94,
+    },
+    {
+        // Incense: the billows hang thick and take the crystal's gold, its rays stand in the air.
+        id: 'incense',
+        haze: 2.3,
+        tone: [1.12, 1, 0.92],
+        gild: 0.9,
+        dawn: 0.3,
+        river: 0.4,
+        stars: 0.35,
+        mist: 1.9,
+        horizon: 1.5,
+        floor: 0.9,
+        lamps: 0.85,
+        space: [1.12, 1.02, 0.98],
+        shafts: 1.7,
+        exposure: 1.03,
+        bloom: 1.2,
+    },
+    {
+        // Amethyst: a cooler, deeper violet; the floor's inscription and the lamps glow the more against it.
+        id: 'amethyst',
+        haze: 1.3,
+        tone: [0.72, 0.86, 1.28],
+        gild: 0,
+        dawn: 0,
+        river: 1.4,
+        stars: 1.15,
+        mist: 1,
+        horizon: 0.85,
+        floor: 1.4,
+        lamps: 1.4,
+        space: [0.86, 0.92, 1.18],
+        shafts: 0.95,
+        exposure: 1,
+        bloom: 1.05,
+    },
+    {
+        // The horizon takes fire: gold pools along the floor's far edge and climbs into the low haze.
+        id: 'ember',
+        haze: 1.3,
+        tone: [1.16, 0.97, 0.86],
+        gild: 0.8,
+        dawn: 1,
+        river: 0.7,
+        stars: 0.6,
+        mist: 1.5,
+        horizon: 1.6,
+        floor: 1.05,
+        lamps: 1,
+        space: [1.08, 0.98, 0.95],
+        shafts: 1.25,
+        exposure: 1.02,
+        bloom: 1.12,
+    },
+]);
+
 /** A mood's colours as nodes (each world build makes its own). */
 function paletteOf(mood) {
     const v = (rgb) => vec3(...rgb);
@@ -256,6 +376,11 @@ function paletteOf(mood) {
         HAZE_A: v(mood.haze[0]),
         HAZE_B: v(mood.haze[1]),
         hazeGain: mood.hazeGain,
+        riverGain: mood.river ?? 0.26,
+        gild: 0.15,
+        dawnGold: 0,
+        horizonGain: 1,
+        coreHeight: GATE_CENTRE,
         DAWN: mood.dawn ? v(mood.dawn.glow) : null,
         SUNRISE: mood.dawn ? v(mood.dawn.sun) : null,
         dawnX: mood.dawn?.x ?? 0,
@@ -289,16 +414,78 @@ function pathPoint(lap, { gate, centre }, out) {
 }
 
 /**
+ * How brightly a side burns with the breath's gold: walked, promised (the rest of this side, and the
+ * next as it nears), at rest. A side at rest carries none: only the square's own faint outline, in
+ * the void's colour, so gold on the square always means the breath.
+ */
+const SIDE_LIT = 1.0;
+const SIDE_PROMISED = 0.15;
+const SIDE_RESTING = 0;
+/** How far (in sides) one state of the square melts into the next round a corner. */
+const CORNER = 0.07;
+
+/**
  * How brightly the square burns at path position `s` (laps from the bottom-left corner) while
- * the light is at `head`: a hot trail just behind the light, the sides it has walked still
- * glowing and fading as it moves on, and a faint glow everywhere so the square always reads.
- * It depends only on how far the light has gone since passing `s`, so nothing snaps off when a
- * lap ends.
+ * the light is at `head`. The square is the breath's guide, one side to a phase, so it says three
+ * things at a glance. Where the breath is: the side being walked fills behind the light and stays
+ * lit to the corner it left, with a hotter stretch just behind the light. How much of the phase is
+ * left: the rest of that side waits, dim. What comes next: the side to come brightens from rest to
+ * that same dim promise as the light nears its corner. The side just finished lets its light go
+ * over the phase that follows, and the fourth side rests.
+ *
+ * Every state melts into the next round a corner, and each is set so that nothing changes at the
+ * instant the light turns one: the walked side is then full (as the side just finished starts),
+ * the promised side has reached the brightness of an unwalked one, and the finished side has
+ * come down to rest.
  */
 function pathLight(s, head) {
-    const lag = fract(head.sub(s)).toVar();
-    const trail = exp(lag.mul(-15)).mul(smoothstep(0, 0.012, lag));
-    return exp(lag.mul(-2.6)).mul(0.5).add(trail.mul(1.7)).add(0.12);
+    // How far behind the light this point lies along the path, in sides (0..4), and how far along
+    // its own side the light is.
+    const behind = fract(head.sub(s)).mul(4).toVar();
+    const along = fract(head.mul(4)).toVar();
+    // (Its light is far brighter than the screen can show, so it is let go on a curve that looks even:
+    // by the middle of the next phase little of it is left.)
+    const letGo = float(1).sub(smoothstep(0, 0.8, along)).toVar();
+    const finished = mix(float(SIDE_RESTING), float(SIDE_LIT), letGo.mul(letGo)).toVar();
+    const coming = mix(float(SIDE_RESTING), float(SIDE_PROMISED), along).toVar();
+    // Behind the light: this side as far as it is walked, the side before, the one before that;
+    // then (ahead of it, the long way round) the side to come and the rest of this one. The states
+    // change at whole sides past the walked part, and only the nearest change can be under way
+    // (each melts over CORNER, far less than half a side), so one melt does for all four.
+    const past = behind.sub(along).toVar();
+    const change = floor(past.add(0.5)).clamp(0, 3).toVar();
+    const melt = smoothstep(-CORNER, CORNER, past.sub(change));
+    const first = change.lessThan(0.5);
+    const second = change.lessThan(1.5);
+    const third = change.lessThan(2.5);
+    const lit0 = float(SIDE_LIT);
+    const resting = float(SIDE_RESTING);
+    const promised = float(SIDE_PROMISED);
+    const before = select(first, lit0, select(second, finished, select(third, resting, coming)));
+    const after = select(first, finished, select(second, resting, select(third, coming, promised)));
+    const level = mix(before, after, melt);
+    // The fill begins just behind the light (under its glow), and burns hotter for a short stretch.
+    const lit = smoothstep(0, 0.05, behind).toVar();
+    return mix(float(SIDE_PROMISED), level, lit).add(exp(behind.mul(-5)).mul(lit).mul(0.45));
+}
+
+/** pathLight on the CPU, for the gate's corners: the same for every pixel, so worked out once a frame. */
+const smooth01 = (lo, hi, x) => THREE.MathUtils.smoothstep(x, lo, hi);
+const fract1 = (x) => x - Math.floor(x);
+/** The square's states in the order a point passes through them (two filled in per call). */
+const STATES = [SIDE_LIT, 0, SIDE_RESTING, 0, SIDE_PROMISED];
+export function pathLightAt(s, head) {
+    const behind = fract1(head - s) * 4;
+    const along = fract1(head * 4);
+    const letGo = 1 - smooth01(0, 0.8, along);
+    STATES[1] = SIDE_RESTING + (SIDE_LIT - SIDE_RESTING) * letGo * letGo;
+    STATES[3] = SIDE_RESTING + (SIDE_PROMISED - SIDE_RESTING) * along;
+    const past = behind - along;
+    const change = Math.min(3, Math.max(0, Math.floor(past + 0.5)));
+    const melt = smooth01(-CORNER, CORNER, past - change);
+    const level = STATES[change] + (STATES[change + 1] - STATES[change]) * melt;
+    const lit = smooth01(0, 0.05, behind);
+    return SIDE_PROMISED + (level - SIDE_PROMISED) * lit + Math.exp(-5 * behind) * lit * 0.45;
 }
 
 /**
@@ -332,6 +519,7 @@ function gateBeams(g, light, u, blur, {
     const coreI = float(0).toVar();
     const glowI = float(0).toVar();
     const hazeI = float(0).toVar();
+    const outline = float(0).toVar();
     const joints = float(0).toVar();
     const sparks = float(0).toVar();
     SIDES.forEach(([x, y, dx, dy], index) => {
@@ -344,40 +532,48 @@ function gateBeams(g, light, u, blur, {
         coreI.assign(max(coreI, exp(d2.div(coreW2).negate()).mul(lit)));
         glowI.assign(max(glowI, exp(d2.div(glowW2).negate()).mul(lit)));
         hazeI.assign(max(hazeI, lit.div(d2.div(hazeW2).add(1))));
+        // The square itself, whether or not the breath's light is on it: a fine line and a breath of glow.
+        outline.assign(max(outline, exp(d2.div(coreW2).negate()).add(exp(d2.div(glowW2).negate()).mul(0.1))));
         // Corners: the gate's joints, a little brighter than the beams they join.
         joints.addAssign(exp(dot(rel, rel).div(glowW2.mul(0.5)).negate()).mul(corners[index]));
-        // Sparks: every short stretch of beam the light has just crossed may throw one, which
-        // drifts off the beam to one side and fades within about a second.
+        // Motes of light: here and there a stretch of beam the light has just crossed lets one go.
+        // It drifts slowly off the beam to one side and fades over a couple of seconds: a few, soft
+        // and dim, so they read as dust catching the light and never as a dotted line beside it.
         const cell = floor(along.min(side.sub(0.001)).div(SPARK_CELL)).toVar();
         const pick = hash21(vec2(cell, index * 17 + 3)).toVar();
         const lean = hash21(vec2(cell, index * 17 + 9)).toVar();
         const sparkAlong = cell.add(pick.mul(0.6).add(0.2)).mul(SPARK_CELL);
         const since = fract(light.head.sub(sparkAlong.div(side).add(index).div(4))).toVar();
-        const drift = since.mul(lean.mul(0.45).add(0.1)).add(0.004).mul(step(0.5, lean).mul(2).sub(1));
+        const drift = since.mul(lean.mul(0.3).add(0.06)).add(0.006).mul(step(0.5, lean).mul(2).sub(1));
         const across = rel.x.mul(-dy).add(rel.y.mul(dx));
         const ds = vec2(reach.sub(sparkAlong), across.sub(drift));
-        sparks.addAssign(exp(dot(ds, ds).div(blur.add(0.005).mul(blur.add(0.005))).negate())
-            .mul(exp(since.mul(-18))).mul(smoothstep(0.0, 0.006, since)).mul(step(0.5, pick)));
+        sparks.addAssign(exp(dot(ds, ds).div(blur.add(0.007).mul(blur.add(0.007))).negate())
+            .mul(exp(since.mul(-9))).mul(smoothstep(0.0, 0.02, since)).mul(step(0.78, pick)));
     });
     // A blurred core keeps its light: it spreads, so it dims.
     const spread = sqrt(float(0.0034 * 0.0034).div(coreW2.sub(u.px.mul(u.px).mul(1.4)).max(1e-6))).min(1);
-    return WHITE_GOLD.mul(coreI.mul(spread).mul(2.4).add(joints.mul(0.9)).add(sparks.mul(spread).mul(4)))
+    return WHITE_GOLD.mul(coreI.mul(spread).mul(2.4).add(joints.mul(0.9)).add(sparks.mul(spread).mul(1.5)))
         .add(GOLD.mul(glowI).mul(0.5))
-        .add(mix(GOLD, VIOLET, 0.45).mul(hazeI).mul(0.07));
+        .add(mix(GOLD, VIOLET, 0.45).mul(hazeI).mul(0.07))
+        .add(mix(VIOLET, WHITE_GOLD, 0.35).mul(outline).mul(spread).mul(0.3));
 }
 
-/** The travelling light itself: a white-hot head, its glow, and a faint four-point glint. */
+/**
+ * The travelling light itself: a soft pearl, its glow, and a faint four-point glint. It is the
+ * one thing in the temple that moves fast enough to pull at the eye, so it is a glow more than a
+ * point: wide and gentle, no brighter than the beam it fills behind it needs.
+ */
 function cometHead(g, point, { GOLD, WHITE_GOLD, WHITE }) {
     const to = g.sub(point).toVar();
     const h2 = dot(to, to).toVar();
     const x2 = to.x.mul(to.x);
     const y2 = to.y.mul(to.y);
-    const glint = exp(y2.div(0.0032 ** 2).negate()).div(x2.div(0.11 ** 2).add(1))
-        .add(exp(x2.div(0.0032 ** 2).negate()).div(y2.div(0.06 ** 2).add(1)).mul(0.45));
-    return WHITE.mul(exp(h2.div(0.011 ** 2).negate()).mul(5.5))
-        .add(WHITE_GOLD.mul(exp(h2.div(0.034 ** 2).negate()).mul(1.3)))
-        .add(GOLD.mul(float(0.24).div(h2.div(0.1 ** 2).add(1))))
-        .add(WHITE_GOLD.mul(glint).mul(0.4));
+    const glint = exp(y2.div(0.004 ** 2).negate()).div(x2.div(0.075 ** 2).add(1))
+        .add(exp(x2.div(0.004 ** 2).negate()).div(y2.div(0.05 ** 2).add(1)).mul(0.6));
+    return WHITE.mul(exp(h2.div(0.014 ** 2).negate()).mul(2.6))
+        .add(WHITE_GOLD.mul(exp(h2.div(0.045 ** 2).negate()).mul(0.8)))
+        .add(GOLD.mul(float(0.17).div(h2.div(0.12 ** 2).add(1))))
+        .add(WHITE_GOLD.mul(glint).mul(0.16));
 }
 
 /**
@@ -398,7 +594,7 @@ const travellingLight = (g, light, P) => {
  * part of the haze (1 beside the core, a small floor far away). The visit's seed moves the haze.
  */
 function voidAt(s, u, {
-    horizon, top, glow, octaves, lit, P, blurred = false,
+    horizon, top, glow, octaves, lit, P, blurred = false, farAt = s, fine = true,
 }) {
     const {
         VOID_LOW, VOID_HIGH, VIOLET, ROSE, GOLD, HAZE_A, HAZE_B,
@@ -417,15 +613,55 @@ function voidAt(s, u, {
     const lanes = blurred ? float(0.6)
         : smoothstep(0.3, 0.62, gnoise(q.mul(1.7).add(vec2(11.3, 4.4)))).mul(0.75).add(0.25);
     const tone = gnoise(q.mul(0.7).add(vec2(4.2, 1.3)));
-    const hazeColour = mix(HAZE_A, HAZE_B, tone.mul(1.8).sub(0.55).saturate());
+    const hazeColour = mix(HAZE_A, HAZE_B, tone.mul(1.8).sub(0.55).saturate()).toVar();
     const low = exp(s.y.sub(horizon).max(0).mul(-1.1));
+    if (!blurred) {
+        // Far behind everything, a river of light crosses the void: a broad band of the haze's own
+        // colour, brightest along its middle, broken by dark lanes of dust. It is the farthest thing
+        // in the picture (it barely moves as the camera breathes), so the billows, the stones and the
+        // gate all stand before it.
+        const far = farAt.toVar();
+        const cross = far.x.mul(0.3).add(far.y.mul(0.954)).sub(0.62).toVar();
+        const alongBand = far.x.mul(0.954).sub(far.y.mul(0.3)).toVar();
+        const dust = fbm(vec2(alongBand.mul(1.15).add(u.seed.mul(9.3)), cross.mul(3.4)), octaves).toVar();
+        const lanes2 = fine
+            ? fadeOut(0.5, 0.74, fbm(vec2(alongBand.mul(2.6).add(3.7), cross.mul(7.5)), 2)).mul(0.75).add(0.25)
+            : float(0.7);
+        const river = exp(cross.mul(cross).div(0.085).negate())
+            .mul(smoothstep(0.3, 0.72, dust).mul(0.8).add(0.2))
+            .mul(lanes2)
+            .toVar();
+        col.addAssign(mix(HAZE_A, mix(HAZE_B, GOLD, 0.35), river).mul(river).mul(float(P.riverGain).mul(0.5))
+            .mul(glow.mul(0.2).add(0.9)));
+        if (fine) {
+            // The billows take the crystal's light on the side they turn to it: where the haze thins
+            // toward the crystal, its edge glows warmer (one more sample of the field, a step that way).
+            const toward = s.sub(vec2(0, P.coreHeight)).toVar();
+            const step2 = toward.div(toward.length().max(0.05)).mul(-0.16);
+            const nearer = fbm(q.add(step2).mul(vec2(0.8, 1.15)).add(vec2(drift, u.seed.mul(6.1))), 2);
+            const edgeLit = neb.sub(nearer).mul(3.2).saturate().mul(dense)
+                .toVar();
+            hazeColour.assign(mix(hazeColour, mix(HAZE_B, GOLD, 0.6), edgeLit.mul(0.7)));
+            col.addAssign(mix(HAZE_B, GOLD, 0.6).mul(edgeLit).mul(lit.mul(lit)).mul(float(P.hazeGain).mul(0.55))
+                .mul(glow));
+        }
+    }
     col.addAssign(hazeColour.mul(dense.mul(lanes)).mul(low.mul(0.4).add(0.6)).mul(lit.mul(lit)).mul(P.hazeGain)
         .mul(glow.mul(0.3).add(0.85)));
+    // The billows carry some of the crystal's gold: more when the air is thick with it.
+    col.addAssign(GOLD.mul(dense).mul(lit.mul(lit)).mul(float(P.gild).mul(0.03)).mul(glow));
     // Light pooled in the low haze where the floor meets the void, strongest under the core.
     const above = s.y.sub(horizon).toVar();
     const centred = float(1).div(s.x.mul(s.x).mul(1.6).add(1)).toVar();
     const band = exp(above.mul(above).mul(-60)).mul(centred.mul(0.85).add(0.15));
-    col.addAssign(mix(VIOLET, mix(ROSE, GOLD, 0.5), centred.mul(0.55)).mul(band).mul(0.035).mul(glow));
+    col.addAssign(mix(VIOLET, mix(ROSE, GOLD, 0.5), centred.mul(0.55)).mul(band).mul(float(P.horizonGain).mul(0.035))
+        .mul(glow));
+    // In some airs gold lies along the horizon and climbs a little way into the low haze, widest
+    // under the crystal.
+    col.addAssign(mix(ROSE, GOLD, 0.7).mul(exp(above.max(0).mul(-5.5))).mul(exp(above.min(0).mul(9)))
+        .mul(centred.mul(0.6).add(0.4))
+        .mul(float(P.dawnGold).mul(0.06))
+        .mul(glow.mul(0.3).add(0.8)));
     if (P.DAWN) {
         // Dawn: a warm band along the horizon, brightest on the side where the sun will rise.
         const rise = above.max(0).toVar();
@@ -565,6 +801,9 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
     const { octaves, detail } = quality;
     const P = paletteOf(mood);
     const { WHITE_GOLD, GOLD, VIOLET } = P;
+    // The airs turn the temple's air while the practice runs (see AIRS).
+    const airs = createAirs(AIRS, { seconds: 64 });
+    const air = airs.u;
     /** The light's position around the square in laps (0..1), its point, and the hold's depth. */
     const light = {
         head: uniform(0),
@@ -575,13 +814,20 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
         fading: uniform(0),
     };
     const hold = uniform(0);
+    /** How brightly the square burns at its four corners (pathLightAt, each frame). */
+    const cornerLight = uniform(new THREE.Vector4());
+    const cornerArray = [0, 0, 0, 0];
     /** The layout (see layoutFor) and the core's height: the crystal bobs, the painted core follows. */
     const gate = uniform(GATE_WIDE);
     const centre = uniform(GATE_CENTRE);
     const floorY = uniform(GATE_CENTRE - GATE_WIDE);
     const coreY = uniform(GATE_CENTRE);
     const solids = createSacredSolids(u, { hold, floorY, colors: mood.solids });
-    const frame = { gate, centre, P };
+    // The lighter tiers (a phone) keep the near ring of stones, the river and the billows, and leave
+    // out their finest parts: the far ring, the river's dust lanes, the billows' lit edges.
+    const fine = detail >= 0.6;
+    const stones = createStandingStones(u, { far: fine });
+    const square = { gate, centre, P };
 
     const backdrop = Fn(() => {
         const p = backdropPoint(u).toVar();
@@ -595,33 +841,68 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
         const focal = tall.mul(0.3).add(0.75).toVar();
         // Floor features are drawn for the reference gate and scale with the layout.
         const scale = gate.div(REFERENCE_GATE).toVar();
+        // The mood's palette in this air.
+        const aired = {
+            ...P,
+            VOID_LOW: P.VOID_LOW.mul(air.space).toVar(),
+            VOID_HIGH: P.VOID_HIGH.mul(air.space).toVar(),
+            hazeGain: air.haze.mul(P.hazeGain).toVar(),
+            riverGain: air.river.mul(P.riverGain).toVar(),
+            HAZE_A: P.HAZE_A.mul(air.tone).toVar(),
+            HAZE_B: P.HAZE_B.mul(air.tone).toVar(),
+            gild: air.gild,
+            dawnGold: air.dawn,
+            horizonGain: air.horizon,
+        };
         const look = {
-            horizon, top, glow, octaves: Math.max(2, octaves - 2), P,
+            horizon, top, glow, octaves: Math.max(2, octaves - 2), P: aired, fine,
         };
         // The light at the gate's corners (walked at 0, ¼, ½ and ¾ of a lap): the joints and the
-        // posts' feet share it.
-        const corners = [0, 1, 2, 3].map((index) => walked(float(index / 4), light));
-        const beams = { ...frame, corners };
+        // posts' feet share it. The same for every pixel: worked out on the CPU (update).
+        const corners = [cornerLight.x, cornerLight.y, cornerLight.z, cornerLight.w];
+        const beams = { ...square, corners };
 
         // ---------- The void ----------
         const sky = layer(p, u, 0.18).toVar();
         const hero = layer(p, u, 1).toVar();
         const toCore = hero.sub(vec2(0, coreY)).toVar();
         const c2 = dot(toCore, toCore).toVar();
-        // The crystal lights the haze around it.
-        const col = voidAt(sky, u, { ...look, lit: float(0.9).div(c2.mul(0.9).add(1)).add(0.45) }).toVar();
-        const clear = smoothstep(0.08, 0.6, c2);
-        const aboveHorizon = smoothstep(horizon, horizon.add(0.35), sky.y).toVar();
-        col.addAssign(starfield(layer(p, u, 0.04), u, mood.stars).mul(0.4).mul(clear).mul(aboveHorizon));
-        if (mood.meteors) {
-            // Now and then a meteor crosses the night beside the gate.
-            col.addAssign(shootingStar(layer(p, u, 0.04), u, {
-                period: 23, duration: 1.3, chance: 0.6, salt: 2.3, area: [-1.7, 0.25, 1.7, 0.72], color: mood.white,
-            }).mul(clear).mul(aboveHorizon));
-        }
-        const rosette = roseWindow(layer(p, u, 0.5).sub(vec2(0, centre)), u, Math.min(3, octaves - 1), P);
-        col.addAssign(rosette.mul(0.12).mul(glow.mul(0.4).add(0.7)));
-        col.addAssign(constellation(p, u, P, gate, centre).mul(aboveHorizon));
+        // The floor is mixed in below by a mask that is exactly 1 a pixel and a half under the
+        // horizon: there the floor hides the void entirely, so the void is drawn only above that.
+        const floorMask = fadeOut(horizon.sub(u.px.mul(1.5)), horizon.add(u.px.mul(1.5)), p.y).toVar();
+        const col = vec3(0).toVar();
+        If(floorMask.lessThan(1), () => {
+            // The crystal lights the haze around it.
+            col.assign(voidAt(sky, u, {
+                ...look, lit: float(0.9).div(c2.mul(0.9).add(1)).add(0.45), farAt: layer(p, u, 0.05),
+            }));
+            const clear = smoothstep(0.08, 0.6, c2);
+            const aboveHorizon = smoothstep(horizon, horizon.add(0.35), sky.y).toVar();
+            col.addAssign(starfield(layer(p, u, 0.04), u, mood.stars).mul(air.stars.mul(0.4)).mul(clear)
+                .mul(aboveHorizon));
+            if (mood.meteors) {
+                // Now and then a meteor crosses the night beside the gate.
+                col.addAssign(shootingStar(layer(p, u, 0.04), u, {
+                    period: 23, duration: 1.3, chance: 0.6, salt: 2.3, area: [-1.7, 0.25, 1.7, 0.72], color: mood.white,
+                }).mul(clear).mul(aboveHorizon));
+            }
+            const rosette = roseWindow(layer(p, u, 0.5).sub(vec2(0, centre)), u, Math.min(3, octaves - 1), P);
+            col.addAssign(rosette.mul(0.12).mul(glow.mul(0.4).add(0.7)));
+            col.addAssign(constellation(p, u, P, gate, centre).mul(aboveHorizon));
+        });
+
+        // The standing stones round the gate, and their reflections (drawn in below). Far off they
+        // take the colour of the haze low in the void; their feet stand in the floor's mist.
+        const standing = stones.draw(p, {
+            glow,
+            gold: GOLD,
+            whiteGold: WHITE_GOLD,
+            cool: VIOLET,
+            stone: P.OBSIDIAN.mul(1.6).add(P.VOID_LOW.mul(0.1)),
+            air: aired.VOID_LOW.mul(1.1).add(mix(aired.HAZE_A, aired.HAZE_B, 0.35).mul(aired.hazeGain.mul(0.08))),
+            mist: vec3(...mood.mist.colour).mul(mood.mist.gain).mul(air.mist),
+            lamps: air.lamps,
+        });
 
         // ---------- The floor, in perspective ----------
         // A floor point at depth D (focal = the gate's depth) sits `focal * eye / D` below the horizon.
@@ -635,9 +916,8 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
         // uniform control flow, and the floor below is drawn in a per-pixel branch.
         const mandala = floorPoint.div(scale);
         const frames = inscriptionFrames(mandala, u);
-        // The floor is mixed in by a mask that is exactly 0 above the horizon: skip it there. Below
-        // the floor line it is always drawn: the gate's reflection reads its ripple and gloss.
-        const floorMask = fadeOut(horizon.sub(u.px.mul(1.5)), horizon.add(u.px.mul(1.5)), p.y).toVar();
+        // The floor mask (above) is exactly 0 above the horizon: skip the floor there. Below the
+        // floor line it is always drawn: the gate's reflection reads its ripple and gloss.
         const under = floorY.sub(hero.y).toVar();
         const ripple = float(0).toVar();
         const glossGain = float(0).toVar();
@@ -647,10 +927,13 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
             const sheen = fresnel(grazing, 0.08).toVar();
             // The polish: broad, slow variation in how cleanly the stone mirrors (none where a pixel
             // spans more floor than the variation: no shimmer near the horizon).
+            // (Where `near` is 0 both are exactly their resting values: skip the noise there.)
             const near = fadeOut(0.02, 0.15, fp).toVar();
-            const polish = fbm(floorPoint.mul(1.4).add(9.1), 3).sub(0.5).mul(near).add(0.5)
-                .toVar();
-            ripple.assign(gnoise(floorPoint.mul(2.3).add(vec2(3.3, 1.7))).sub(0.5).mul(near));
+            const polish = float(0.5).toVar();
+            If(near.greaterThan(0), () => {
+                polish.assign(fbm(floorPoint.mul(1.4).add(9.1), 3).sub(0.5).mul(near).add(0.5));
+                ripple.assign(gnoise(floorPoint.mul(2.3).add(vec2(3.3, 1.7))).sub(0.5).mul(near));
+            });
             const mirrorGain = sheen.mul(0.85).add(0.09).mul(polish.mul(0.45).add(0.78)).toVar();
             // Bright lights mirror visibly even where the stone reflects little: the polish shows in them.
             glossGain.assign(sheen.mul(0.45).add(0.45).mul(polish.mul(0.3).add(0.85)));
@@ -662,6 +945,10 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
                 ...look, octaves: 2, lit: float(0.9).div(c2m.mul(0.9).add(1)).add(0.45), blurred: true,
             });
             const floorColour = P.OBSIDIAN.add(reflected.mul(mirrorGain)).toVar();
+            // The stones mirrored: each hides the haze the floor would show there, and its lit face and
+            // its lamp lie on the polish.
+            floorColour.mulAssign(float(1).sub(standing.mirrorCover.mul(0.6)));
+            floorColour.addAssign(standing.mirrorColour.mul(glossGain));
             if (mood.marble) {
                 // Pale marble: fine grey veins wandering through the stone (gone where a pixel spans
                 // more floor than a vein is wide).
@@ -695,8 +982,10 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
                     return sum.add(weight.div(dot(toHead, toHead).add(height.mul(height)).mul(45).add(1)));
                 }, float(0));
             floorColour.addAssign(GOLD.mul(bottom.mul(0.16).add(feet.mul(0.16)).add(travelling.mul(0.22))));
-            // The inscription, drawn at the gate's scale: the breath's light spreads outward through it.
-            const reach = u.breathSoft.mul(2.7).add(0.55);
+            // The inscription, drawn at the gate's scale: the breath's light spreads outward through
+            // it, as a tide more than a front (near the lens the floor is magnified: a sharp front
+            // there crossed the picture faster than anything else in it).
+            const reach = u.breathSoft.mul(2.3).add(0.7);
             const wave = u.breathVel.max(0).mul(2.4).min(1);
             const distance = exp(depth.sub(focal).max(0).mul(-0.11));
             // Now and then a wave of light runs out along the lines, centre to great circle (~8 s).
@@ -704,10 +993,12 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
             const surge = vec2(swell.y.mul(3.6).sub(0.2), swell.x.mul(u.life));
             floorColour.addAssign(inscription(mandala, u, {
                 reach, wave, detail, colors: mood.inscription, surge, frames,
-            }).mul(glow.mul(0.22).add(0.2))
+            }).mul(glow.mul(0.22).add(0.2)).mul(air.floor)
                 .mul(distance));
             col.assign(mix(col, floorColour, floorMask));
         });
+        // The stones stand on the floor, before the haze, the stars and the floor beyond them.
+        col.assign(col.mul(float(1).sub(standing.cover)).add(standing.colour));
         // The floor's far edge catches the light: a fine bright line along the horizon.
         const edge = p.y.sub(horizon).div(u.px.mul(2.5).add(0.002));
         const centredEdge = float(1).div(p.x.mul(p.x).mul(2).add(1));
@@ -715,7 +1006,7 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
             .mul(centredEdge.mul(0.07).add(0.008))
             .mul(glow));
         // A low bank of mist on the floor, lit by the crystal.
-        col.addAssign(floorMist(p, hero, u, horizon, mood, glow, float(0), octaves >= 5 ? 3 : 2));
+        col.addAssign(floorMist(p, hero, u, horizon, mood, glow, float(0), octaves >= 5 ? 3 : 2).mul(air.mist));
 
         // ---------- Light in the air: aura, rays, the core ----------
         const above = smoothstep(floorY.sub(0.02), floorY.add(0.08), hero.y).toVar();
@@ -758,7 +1049,7 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
         source: [0, GATE_CENTRE, 1],
         region: GATE_CENTRE - GATE_WIDE + 0.04,
         radius: 0.2,
-        strength: 0.42,
+        strength: SHAFTS,
         threshold: 1.6,
         decay: 0.95,
         length: 0.5,
@@ -766,6 +1057,8 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
         breath: 0.6,
     };
     const layout = layoutFor({ y: 1 }, {});
+    const baseExposure = mood.exposure ?? 1.0;
+    const lens = { exposure: baseExposure, bloom: BLOOM, shafts: SHAFTS };
     const lapPoint = new THREE.Vector2();
     let lastLap = null;
 
@@ -804,7 +1097,7 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
         ],
         shafts,
         bloom: {
-            strength: 0.36, radius: 0.65, threshold: 0.75, breath: 0.5,
+            strength: BLOOM, radius: 0.65, threshold: 0.75, breath: 0.5,
         },
         grade: {
             // Fine bright lines would fringe red and blue toward the corners: keep the lens quiet.
@@ -814,9 +1107,16 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
         },
         camera: { dolly: 0.04, drift: [0.026, 0.012], period: 60 },
         exposure: mood.exposure ?? 1.0,
-        update({
-            time, delta, breathSoft, phase, progress, ext,
-        }) {
+        update(frame) {
+            const {
+                time, delta, breathSoft, phase, progress, ext,
+            } = frame;
+            // The airs: the temple's air and the lens turn by the practice's clock.
+            airs.update(frame.air, frame.seed);
+            lens.exposure = baseExposure * airs.now.exposure;
+            lens.bloom = BLOOM * airs.now.bloom;
+            lens.shafts = SHAFTS * airs.now.shafts;
+            frame.tune?.(lens);
             layoutFor(ext, layout);
             gate.value = layout.gate;
             centre.value = layout.centre;
@@ -840,6 +1140,14 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
             // The full hold wakes the shimmer; it eases in and out over a second or two.
             const target = phase === 1 ? 1 : 0;
             hold.value += (target - hold.value) * (delta > 0 ? 1 - Math.exp(-delta * 1.4) : 1);
+            stones.place(time, layout, frame);
+            // The gate's corners, as pathLight would find them (cross-faded the same way).
+            for (let c = 0; c < 4; c++) {
+                let lit = pathLightAt(c / 4, lap);
+                if (light.fading.value > 0) lit += (pathLightAt(c / 4, light.was.value) - lit) * light.fading.value;
+                cornerArray[c] = lit;
+            }
+            cornerLight.value.fromArray(cornerArray);
             const core = solids.pose(time, breathSoft, layout);
             coreY.value = core;
             shafts.source[1] = core;
