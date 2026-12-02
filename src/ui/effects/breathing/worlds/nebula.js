@@ -1,28 +1,38 @@
 /* eslint-disable import/no-unresolved, import/no-extraneous-dependencies */
 /**
- * Cosmic Nebula — a grand-design spiral galaxy seen through a window in a star-forming nebula.
- * Inhale: the galaxy's arms unwind and open, its core brightens and the walls of gas around it
- * draw back and glow. Exhale: the arms wind and gather inward and the walls close in again.
+ * Cosmic Nebula — a grand-design spiral galaxy seen through a window in a star-forming nebula:
+ * vast, cool and deep (teal and deep blue, with rose and gold as accents).
+ * Inhale: the galaxy's arms unwind and open, its core brightens, its light reaches out over the
+ * clouds so their faces light up from the centre outward, and the walls of gas draw back.
+ * Hold: the scene clock slows (the host), so the galaxy and the gas hang nearly still.
+ * Exhale: the arms wind and gather inward, the light gathers back to the galaxy and the walls
+ * close in again.
  *
  * The nebula is painted as banks of dust and gas at several depths, each emission + absorption,
  * composited front to back so a layer is only shaded where it can be seen. Dense dust darkens
  * everything behind it; its faces toward the galaxy burn as ionisation fronts (white-gold skins
- * over amber dust), steam streams off the lit edges, and the open gas glows teal near the light and
- * rose farther out, gold where it is densest, in a Hubble palette. Cliffs rise along the floor and
- * pillars reach up toward the light (on tall screens walls and pillars also hang from above);
- * dark lanes cross the far glow with backlit rims, and young stars embedded in the gas light
- * pools of it around them. Layers sit at different parallax depths, so the breathing camera
- * slides near banks past far ones.
+ * over amber dust), steam streams off the lit edges, and deep inside, out of the galaxy's light,
+ * the sky's own cool glow still lies on the billows. Cliffs rise along a rolling floor line and
+ * pillars reach up toward the light (on tall screens walls and pillars also hang from above).
+ * Layers sit at different parallax depths, so the breathing camera slides near banks past far ones.
+ *
+ * The far gas has volume: it is read twice, here and a step nearer the galaxy, and where it thins
+ * toward the light its face burns teal while the faces turned away lie in deep blue shade. Rose
+ * hydrogen and gold sulphur keep to regions of their own, so they stay accents and never mix with
+ * the blue into violet. Behind it lies a deep field: stars of four colours and a steep spread of
+ * brightness (nebula-stars.js), a few far galaxies, a young cluster lighting a pool of gas, and
+ * dark dust lanes whose edges are lit from behind.
  *
  * The galaxy is real geometry on the hero plane: an inclined disc mesh paints the smooth light of
- * the disc, its spiral arms, pink HII knots and dark dust lanes (emission + absorption, so a lane
- * on the near side silhouettes against the bulge), and thousands of sprites add resolved stars,
- * blue clusters along the arms and HII knots. Both share one closed-form spiral, so the painted
- * arms and the stars unwind together with the breath. The pattern turns rigidly, like a density
- * wave: it never winds itself up, however long a session runs.
+ * the disc (a warm old disc between the arms, two great arms and fainter spurs between them, dark
+ * dust lanes; emission + absorption, so a lane on the near side silhouettes against the bulge),
+ * and thousands of sprites add resolved stars, blue clusters along the arms and HII knots. Both
+ * share one closed-form spiral, so the painted arms and the stars unwind together with the
+ * breath. The pattern turns rigidly, like a density wave: it never winds itself up, however long a
+ * session runs.
  *
  * A foreground overlay, drawn after the galaxy, holds the nearest dust (dark, out of focus, in the
- * bottom corners), the nearest stars, and a few bright stars with diffraction spikes.
+ * bottom corners), the nearest field stars, and the few stars near the lens, each of its own kind.
  *
  * Moods change the light, not the place: the Hubble palette, emerald and gold (O-III and
  * H-alpha) around a galaxy turned nearly face-on, hydrogen crimson against blue oxygen around one
@@ -30,16 +40,21 @@
  * Specks of dust drift between us and the galaxy, some close to the lens. Now and then a distant
  * nova brightens and fades over several seconds with a faint light echo swelling round it, and a
  * meteor crosses high in the frame.
+ *
+ * Airs (stage/breath-airs.js): every mood passes through four states while the practice runs:
+ * the clear window, a rose hour (hydrogen in season), a deep field (the gas sinks back and the
+ * stars come out) and a gold veil (sulphur in season). See AIRS.
  */
 import * as THREE from 'three/webgpu';
 import {
-    Fn, If, atan, attribute, cos, dot, exp, float, length, log, max, mix, positionGeometry, positionWorld, sin,
+    Fn, If, atan, attribute, cos, dot, exp, float, length, log, mix, positionGeometry, positionWorld, sin,
     smoothstep, step, uniform, uv, vec2, vec3, vec4,
 } from 'three/tsl';
 import {
-    backdropPoint, eventWindow, fadeOut, fbm, fbm3, gnoise, gnoise3, hash21, layer, ridged, shootingStar, smin,
-    starfield, turn,
+    backdropPoint, eventWindow, fadeOut, fbm, gnoise, gnoise3, hash21, layer, ridged, shootingStar, smin, turn,
 } from '../stage/breath-tsl.js';
+import { createAirs } from '../stage/breath-airs.js';
+import { NEAR_STARS, nearStar, starField } from './nebula-stars.js';
 
 const TAU = Math.PI * 2;
 
@@ -66,18 +81,19 @@ const GALAXY_SCALE = 1.16;
  * out, gold S-II where the gas is densest, amber dust under white-gold ionisation fronts.
  */
 const HUBBLE = {
-    void: [0.002, 0.003, 0.009],
-    hAlpha: [1.0, 0.18, 0.4],
-    oiii: [0.08, 0.62, 0.78],
-    sii: [1.0, 0.52, 0.16],
+    void: [0.0014, 0.0034, 0.0105],
+    hAlpha: [1.0, 0.24, 0.3],
+    oiii: [0.06, 0.62, 0.74],
+    deep: [0.035, 0.17, 0.62],
+    sii: [1.0, 0.55, 0.17],
     front: [1.0, 0.86, 0.62],
     amber: [0.62, 0.26, 0.08],
-    maroon: [0.11, 0.028, 0.04],
+    maroon: [0.085, 0.03, 0.04],
     steam: [0.55, 0.74, 0.92],
-    dust: [0.011, 0.007, 0.013],
+    dust: [0.006, 0.008, 0.016],
     old: [1.0, 0.76, 0.5],
-    young: [0.52, 0.68, 1.0],
-    hii: [1.0, 0.42, 0.62],
+    young: [0.5, 0.7, 1.0],
+    hii: [1.0, 0.4, 0.5],
 };
 const paletteOf = (colours) => Object.fromEntries(Object.entries(colours).map(([name, c]) => [name, vec3(...c)]));
 
@@ -174,7 +190,7 @@ function starSeeds(count, random) {
 }
 
 /** The galaxy's resolved stars: additive sprites on the shared spiral. */
-function createStars(u, count, random, pal) {
+function createStars(u, count, random, pal, air) {
     const seeds = starSeeds(count, random);
     const material = new THREE.SpriteNodeMaterial({
         transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
@@ -189,7 +205,8 @@ function createStars(u, count, random, pal) {
         const radius = orbit.x.mul(swellOf(u)).toVar();
         return vec3(cos(angle).mul(radius), orbit.w, sin(angle).mul(radius));
     })();
-    material.scaleNode = look.z.mul(u.breathSoft.mul(0.2).add(0.9));
+    // (The HII knots are small soft glows: at their seeded size they read as flakes.)
+    material.scaleNode = look.z.mul(u.breathSoft.mul(0.2).add(0.9)).mul(mix(float(1), float(0.72), step(1.5, look.x)));
     material.colorNode = Fn(() => {
         const kind = look.x;
         const knot = step(1.5, kind).toVar();
@@ -199,18 +216,19 @@ function createStars(u, count, random, pal) {
         const warm = look.w.mul(7.3).fract();
         const tint = pal.old.mul(mix(float(0.75), float(1.15), warm)).mul(old)
             .add(mix(pal.young, vec3(0.92, 0.95, 1.0), warm.mul(0.6)).mul(young))
-            .add(pal.hii.mul(knot));
+            .add(pal.hii.mul(knot).mul(0.8));
         // Stars that sit in a dust lane are dimmed by it (the painted lanes are drawn beneath).
         const phase = orbit.y.add(woundAt(orbit.x, u).mul(orbit.z.sub(1))).add(wobble);
         const lane = crestProfile(cos(phase.sub(LANE).mul(ARMS)));
         const veiled = float(1).sub(lane.mul(lane).mul(0.7).mul(smoothstep(0.1, 0.25, orbit.x))
             .mul(float(1).sub(knot)));
         const r = length(uv().sub(0.5)).mul(2);
-        const sharp = mix(float(11), float(5), knot);
+        const sharp = mix(float(11), float(7.5), knot);
         const shape = exp(r.mul(r).mul(sharp).negate()).mul(fadeOut(0.72, 1, r));
         const twinkle = sin(u.time.mul(look.w.mul(0.5).add(0.2)).add(look.w.mul(41))).mul(0.12).add(0.88);
         const glow = u.breathSoft.mul(0.45).add(0.75);
-        return tint.mul(shape).mul(look.y).mul(twinkle).mul(glow)
+        return tint.mul(air.galaxy).mul(shape).mul(look.y).mul(twinkle)
+            .mul(glow)
             .mul(veiled)
             .mul(1.3);
     })();
@@ -229,7 +247,7 @@ function createStars(u, count, random, pal) {
  * The disc's smooth light on a quad in the disc plane: old warm disc, blue arms, pink knots, a
  * faint outer glow, and dust lanes that absorb (premultiplied: rgb is added, alpha darkens).
  */
-function createDisc(u, pal) {
+function createDisc(u, pal, air) {
     const material = new THREE.MeshBasicNodeMaterial({
         transparent: true, depthWrite: false, depthTest: false, premultipliedAlpha: true, side: THREE.DoubleSide,
     });
@@ -243,6 +261,7 @@ function createDisc(u, pal) {
         const youngArms = float(0).toVar();
         const knots = float(0).toVar();
         const lane = float(0).toVar();
+        const between = float(0.5).toVar();
         If(r0.lessThan(1.07), () => {
             // Texture rides on the turning, swelling disc.
             const tq = turn(xz.div(swell), spin.negate()).toVar();
@@ -265,16 +284,27 @@ function createDisc(u, pal) {
             knots.assign(smoothstep(0.7, 0.84, gnoise(tq.mul(26.0).add(9.1))).mul(arm.mul(arm))
                 .mul(smoothstep(0.2, 0.36, r0))
                 .mul(fadeOut(0.8, 1.0, r0)));
-            youngArms.assign(broad.mul(broad).mul(0.35).add(arm).mul(span)
+            // Fainter arms between the two great ones, broken into spurs and feathers by the same
+            // slow field that bends the great arms: a grand design is never only two lines.
+            const spurs = crestProfile(cos(phase.mul(ARMS * 2).add(1.9)))
+                .mul(smoothstep(-0.12, 0.16, feather))
+                .mul(smoothstep(0.26, 0.5, r0));
+            youngArms.assign(broad.mul(broad).mul(0.35).add(arm).add(spurs.mul(0.5))
+                .mul(span)
                 .mul(exp(r0.mul(-1.2)))
                 .mul(clumps.mul(0.9).add(0.35))
                 .mul(0.5));
+            between.assign(broad);
         });
         const glow = u.breathSoft.mul(0.5).add(0.7);
-        const light = pal.old.mul(exp(r0.mul(-3.6)).mul(0.22))
+        // The old disc: warm light between the arms too, a little more of it under each arm.
+        const oldDisc = exp(r0.mul(-3.6)).mul(0.22)
+            .add(exp(r0.mul(-2.1)).mul(between.mul(0.6).add(0.5)).mul(fadeOut(0.8, 1.2, r0)).mul(0.075));
+        const light = pal.old.mul(oldDisc)
             .add(pal.young.mul(youngArms))
-            .add(pal.hii.mul(knots.mul(0.35)))
+            .add(pal.hii.mul(knots.mul(0.08)))
             .add(pal.young.mul(fadeOut(0.45, 1.4, r0).mul(0.05)))
+            .mul(air.galaxy)
             .mul(glow);
         // Over the bulge, only the near half of the disc stands in front of it.
         const nearSide = smoothstep(-0.06, 0.1, positionWorld.z);
@@ -303,8 +333,18 @@ const wallRamp = (q, lines, slopes) => {
     return smax(smax(floor, ceiling, 0.3), sides, 0.3);
 };
 
-/** The galaxy's light on the nebula: a broad falloff from the hero. */
-const keyLight = (q) => float(1).div(dot(q, q).mul(0.9).add(1));
+/**
+ * The galaxy's light on the nebula: a broad falloff from the hero. `spread` is how tightly the
+ * light is gathered (the falloff's rate): the in-breath lets it reach out over the clouds, the
+ * out-breath gathers it back to the galaxy.
+ */
+const keyLight = (q, spread) => float(1).div(dot(q, q).mul(spread).add(1));
+/**
+ * Lung fill → the light's gathering: far gas is lit on a full breath, only the near gas on an empty
+ * one. Eased out (quick at first, slow at the top): the lit area grows with the square of the
+ * reach, and an even rise of the whole frame's light is what keeps the breath from flashing.
+ */
+const spreadOf = (u) => mix(float(1.3), float(0.74), u.breathSoft.mul(float(1.7).sub(u.breathSoft.mul(0.7))));
 
 /**
  * A star with a pixel-stable core and a soft halo; returns the glow, its halo alone (all of the glow
@@ -376,13 +416,15 @@ const ridgeAt = (depth, level, width) => {
  * octaves would stripe the dust along the light), while the edge keeps every octave. Rendered as
  * gas, not rock: a translucent fringe; a burning skin on the lit faces, frayed into fibres, with a
  * faint bright line at the very surface; amber light soaking into maroon dust; ionised haze
- * glowing just outside; steam streaming off the lit edges along rays from the light.
+ * glowing just outside; steam streaming off the lit edges along rays from the light. `fronts`
+ * tints the burning skin (the airs turn it); `skyLight` is the sky's own cool glow on the dust
+ * the galaxy's light does not reach.
  * Returns emission and absorption.
  */
 function cloudBank({
-    density, low, toward, light, glow, streaks, detail, hazeTint, pal,
+    density, low, toward, light, glow, streaks, detail, hazeTint, pal, fronts,
     edge = 0.62, rim = 1.6, opacity = 0.96, steam = 0.5, haze = 0.22, line = 0.6, gain = 12,
-    body: bodyGain = 0.3, soft = 1, shade = float(0.5),
+    body: bodyGain = 0.3, soft = 1, shade = float(0.5), skyLight = 0.045,
 }) {
     const exposed = low.sub(toward).mul(gain).saturate().toVar();
     const facing = exposed.mul(exposed).toVar();
@@ -410,57 +452,18 @@ function cloudBank({
         .mul(lumps);
     const glowAbove = exp(outside.mul(-8)).mul(float(1).sub(alpha));
     const vapour = exp(outside.mul(-14)).mul(float(1).sub(alpha)).mul(streaks).mul(exposed.mul(0.8).add(0.2));
-    const emission = mix(pal.sii, pal.front, exp(inside.mul(-30))).mul(skin.mul(lit).mul(rim))
+    // Deep inside, out of the galaxy's light, the sky's own cool glow still lies on the billows:
+    // the dark of a wall is deep blue cloud, never a flat black mass.
+    const ambient = pal.deep.mul(relief.mul(0.7).add(detail.mul(0.5)).add(0.15)).mul(lumps)
+        .mul(float(1).sub(exp(inside.mul(-5))))
+        .mul(exp(inside.mul(-1.5)).mul(0.85).add(0.15))
+        .mul(skyLight);
+    const emission = mix(pal.sii, pal.front, exp(inside.mul(-30))).mul(fronts).mul(skin.mul(lit).mul(rim))
         .add(body.mul(lit).mul(alpha).mul(bodyGain))
-        .add(pal.dust.mul(alpha))
+        .add(pal.dust.add(ambient).mul(alpha))
         .add(hazeTint.mul(glowAbove.mul(lit).mul(haze)))
         .add(pal.steam.mul(vapour.mul(lit).mul(steam)));
     return { emission, absorption: alpha };
-}
-
-/** Bright foreground stars: [x, y] as fractions of the half screen, parallax depth, size, tint. */
-const SPIKED = [
-    [-0.8, 0.6, 1.25, 1.0, [0.85, 0.9, 1.0]],
-    [0.7, 0.5, 1.4, 0.7, [1.0, 0.9, 0.78]],
-    [0.86, -0.36, 1.6, 0.85, [0.82, 0.9, 1.0]],
-    [-0.5, -0.62, 1.3, 0.55, [1.0, 0.95, 0.9]],
-    [0.2, 0.84, 1.15, 0.45, [0.9, 0.92, 1.0]],
-];
-
-/** A star with four diffraction spikes (one telescope: every star shares the spike angle). */
-function spikedStar(p, u, [fx, fy, k, size, tint]) {
-    const q = layer(p, u, k);
-    const at = vec2(u.ext.x.mul(fx), u.ext.y.mul(fy).sub(u.focus));
-    const d = turn(q.sub(at), 0.26).toVar();
-    const r2 = dot(d, d).toVar();
-    const reach = u.breathSoft.mul(0.5).add(0.75).mul(size * 0.18).toVar();
-    // Along each spike the light falls off smoothly; across it a pixel or so wide, wider near the star.
-    const spike = (along, across) => {
-        const fall = along.abs().div(reach).toVar();
-        const width = u.px.mul(float(0.9).add(exp(fall.mul(-6)).mul(2.2 * size)));
-        return exp(across.mul(across).div(width.mul(width)).negate())
-            .mul(float(0.03).div(fall.add(0.03)))
-            .mul(exp(fall.mul(fall).negate()));
-    };
-    // A spike is never wider than px (0.9 + 2.2 size): 10.5 times that off its axis its exp is below
-    // e^-110 and the light is exactly 0, and off both axes so is the core's. Most of the screen
-    // skips them; where only one spike reaches, 0 + spike keeps the sum exactly as it was.
-    const near = u.px.mul(10.5 * (0.9 + 2.2 * size)).toVar();
-    const ax = d.x.abs().toVar();
-    const ay = d.y.abs().toVar();
-    const spikes = float(0).toVar();
-    If(ay.lessThan(near), () => {
-        spikes.addAssign(spike(d.x, d.y));
-    });
-    If(ax.lessThan(near), () => {
-        spikes.addAssign(spike(d.y, d.x));
-    });
-    const core = float(0).toVar();
-    If(ax.max(ay).lessThan(near), () => {
-        core.assign(exp(r2.div(u.px.mul(u.px).mul(3.0 * size)).negate()).mul(6));
-    });
-    const halo = float(1).div(r2.mul(900 / size).add(1)).mul(0.18);
-    return vec3(...tint).mul(core.add(halo).add(spikes.mul(1.6))).mul(size);
 }
 
 /** Paint a layer only where `needed` holds; elsewhere it is empty (no light, no dust). */
@@ -476,38 +479,105 @@ function paintWhere(needed, paint) {
 }
 
 /**
- * The far sky: deep stars, emission clouds threaded with bright filaments — teal close to the
- * galaxy's light, rose farther out, gold where the gas is densest —, a young cluster lighting a
- * pool of gas, and dark dust lanes across it all whose edges are lit from behind.
+ * Small far galaxies behind everything: place (fractions of the half screen), size, flattening,
+ * tilt and warmth. A deep field is full of them, and they make the near galaxy one of many.
+ */
+const FAR_GALAXIES = [
+    [-0.57, 0.52, 0.05, 0.3, 0.5, 0.25],
+    [0.5, 0.78, 0.03, 0.5, -0.9, 0.75],
+    [0.93, 0.03, 0.026, 0.26, 1.9, 0.5],
+    [-0.9, -0.14, 0.022, 0.6, 0.3, 0.9],
+];
+function farGalaxies(q, u) {
+    const sum = vec3(0).toVar();
+    FAR_GALAXIES.forEach(([fx, fy, size, flat, angle, warm]) => {
+        const at = vec2(u.ext.x.mul(fx), u.ext.y.mul(fy).sub(u.focus));
+        const d = turn(q.sub(at), angle).toVar();
+        const e2 = d.x.mul(d.x).add(d.y.mul(d.y).div(flat * flat)).div(size * size).toVar();
+        // Sixteen widths out its light is below e^-19: nothing. Only its own patch of sky pays for it.
+        If(e2.lessThan(16), () => {
+            const light = exp(e2.mul(-1.2)).mul(0.07).add(exp(e2.mul(-14)).mul(0.3));
+            sum.addAssign(mix(vec3(0.7, 0.8, 1.0), vec3(1.0, 0.86, 0.66), warm).mul(light));
+        });
+    });
+    return sum;
+}
+
+/**
+ * The far sky: a deep field of stars and far galaxies, and in front of it the gas, as great
+ * billows with volume. The gas is read twice, here and a step nearer the galaxy: where it thins
+ * toward the light its face looks at the galaxy and burns, where it thickens the face is turned
+ * away and lies in its own shade. Lit faces glow teal, shaded ones deep blue; rose hydrogen and
+ * gold sulphur keep to regions of their own, on the lit faces only, so they stay accents and
+ * never mix with the blue into violet. Filaments thread the billows, a bright skin runs along the
+ * edges that face the light, thick gas dims the stars behind it, a young cluster lights a pool of
+ * gas, and dark dust lanes cross it all with their edges lit from behind.
  */
 function farSky(p, u, {
-    glow, top, octaves, pal,
+    glow, spread, top, octaves, pal, air, accents,
 }) {
     const t = u.time;
-    const col = pal.void.add(starfield(layer(p, u, 0.02), u, 1.0).mul(0.68)).toVar();
+    // (The light's reach already carries most of the breath out here: the gas's own glow swings less.)
+    const gasGlow = u.breathSoft.mul(float(1.6).sub(u.breathSoft.mul(0.6))).mul(0.3).add(0.72).toVar();
+    const qS = layer(p, u, 0.02).toVar();
+    const deep = starField(qS, u, { density: 1.0 }).mul(0.9).add(farGalaxies(qS, u)).toVar();
     const qA = layer(p, u, 0.12).toVar();
     // Each visit moves the gas a little (none at the poster's seed, 0.5); the light stays put.
     const qV = qA.add(u.seed.sub(0.5).mul(vec2(3.7, 2.3))).toVar();
     const warpA = vec2(gnoise(qV.mul(0.6).add(vec2(t.mul(0.01), 0))), gnoise(qV.mul(0.6).add(vec2(5.2, 1.3))))
         .sub(0.5).toVar();
-    const cloudA = fbm3(vec3(qV.mul(1.05).add(warpA.mul(1.6)), t.mul(0.008)), 4).toVar();
-    const wispA = ridged(qV.mul(2.3).add(warpA.mul(2.4)).add(20.0), Math.max(3, octaves - 1)).toVar();
-    const hueA = gnoise(qV.mul(0.45).add(40.0)).toVar();
-    const lightA = keyLight(qA.mul(1.15)).toVar();
-    const brightA = smoothstep(0.3, 0.85, cloudA).toVar();
-    const tintA = mix(pal.oiii, pal.hAlpha, smoothstep(0.42, 0.62, hueA.add(lightA.oneMinus().mul(0.55)).sub(0.12)))
+    const at = qV.mul(1.05).add(warpA.mul(1.6)).toVar();
+    const toLight = qA.div(length(qA).max(0.1)).negate().toVar();
+    const coarse = fbm(at, 3).toVar();
+    const nearer = fbm(at.add(toLight.mul(0.13)), 3);
+    const facing = coarse.sub(nearer).mul(6).add(0.5).saturate()
         .toVar();
-    tintA.assign(mix(tintA, pal.sii, smoothstep(0.6, 0.76, hueA).mul(smoothstep(0.45, 0.75, cloudA)).mul(0.75)));
+    const wispA = ridged(qV.mul(2.3).add(warpA.mul(2.4)).add(20.0), Math.max(3, octaves - 1)).toVar();
+    const density = coarse.add(wispA.mul(0.16)).sub(0.04).toVar();
+    const hueA = gnoise(qV.mul(0.45).add(40.0)).toVar();
+    const lightA = keyLight(qA.mul(1.15), spread).toVar();
+    const body = smoothstep(0.36, 0.72, density).toVar();
+    // Shade: a quarter of the light on the faces turned away, all of it and more on those that look.
+    const lit = facing.mul(facing).mul(1.25).add(0.22).toVar();
     const clusterAt = vec2(u.ext.x.mul(-0.8), top.mul(0.72)).toVar();
     const toCluster = qA.sub(clusterAt).toVar();
     const pool = float(1).div(dot(toCluster, toCluster).mul(14).add(1)).toVar();
-    col.addAssign(tintA.mul(brightA.mul(brightA).mul(wispA.mul(1.5).add(0.25)))
-        .mul(lightA.mul(0.8).add(0.18).add(pool.mul(1.2))).mul(0.5).mul(glow));
+    // The galaxy is seen through a window in the gas: round it the gas thins to a veil.
+    const away = length(qA).toVar();
+    const windowed = smoothstep(0.2, 1.05, away).mul(0.78).add(0.22);
+    const reach = lightA.mul(0.8).add(0.16).mul(windowed).add(pool.mul(1.2))
+        .toVar();
+    // Teal where the light falls, deep blue in the shade and far from the galaxy.
+    const cool = mix(pal.deep.mul(air.deep), pal.oiii.mul(air.teal), smoothstep(0.1, 0.62, lightA.mul(lit))).toVar();
+    // Rose and gold each keep to their own regions (the two ends of one slow field), on lit faces.
+    // (An accent in season spreads: its region grows as well as burning brighter.)
+    const rose = air.rose.mul(accents.rose).toVar();
+    const roseAt = rose.sub(1).mul(-0.07).add(0.58).toVar();
+    // (All of a rose region is rose, its shade a dark wine: blue shade under rose light is violet.)
+    const rosy = smoothstep(roseAt, roseAt.add(0.14), hueA).mul(rose.min(1.4)).saturate();
+    const gold = air.gold.mul(accents.gold).toVar();
+    const goldAt = gold.sub(1).mul(0.06).add(0.3).toVar();
+    const golden = fadeOut(goldAt, goldAt.add(0.12), hueA).mul(smoothstep(0.5, 0.8, density)).mul(facing)
+        .mul(gold.min(1.5))
+        .saturate();
+    const tint = mix(mix(cool, pal.hAlpha, rosy), pal.sii, golden.mul(0.8));
+    const threads = wispA.mul(1.15).add(0.3);
+    const gas = tint.mul(body.mul(body)).mul(threads).mul(lit).mul(reach)
+        .mul(0.34);
+    // A bright skin where a billow's edge faces the light.
+    const skin = body.mul(float(1).sub(body)).mul(4).mul(facing.mul(facing)).mul(reach)
+        .mul(0.12);
+    const col = pal.void.mul(air.space)
+        .add(deep.mul(float(1).sub(body.mul(0.6))).mul(air.stars))
+        .add(gas.add(mix(pal.oiii, vec3(0.86, 0.94, 1.0), 0.55).mul(skin)).mul(gasGlow).mul(air.gas))
+        .toVar();
     // Close to the stars the gas glows nearly white-teal.
-    const nearCluster = pool.mul(pool).mul(brightA.mul(0.5).add(0.1)).mul(0.25);
+    const nearCluster = pool.mul(pool).mul(body.mul(0.5).add(0.1)).mul(0.25);
     col.addAssign(mix(pal.oiii, vec3(0.8, 0.9, 1.0), 0.5).mul(nearCluster).mul(glow));
     col.addAssign(cluster(qA, clusterAt, u).mul(glow));
-    col.addAssign(starfield(layer(p, u, 0.3).add(vec2(13.7, 5.1)), u, 0.4).mul(0.6));
+    // Nearer stars, in front of the gas.
+    col.addAssign(starField(layer(p, u, 0.3).add(vec2(13.7, 5.1)), u, { density: 0.42, depths: 2, seed: 4 })
+        .mul(0.6).mul(air.stars));
     // Dark lanes: sinuous filaments along one contour of a warped field; forward scattering lights
     // their edges in the colour of the glow behind them.
     const qL = layer(p, u, 0.26).add(u.seed.sub(0.5).mul(vec2(2.9, 1.7))).toVar();
@@ -517,12 +587,15 @@ function farSky(p, u, {
     If(laneMask.greaterThan(0), () => {
         // A finer fibrous field frays their edges and thins their cores, so they read as smoke and
         // filaments rather than smooth tubes.
-        const laneN = fbm(qL.mul(vec2(1.5, 2.1)).add(warpA.mul(0.9)).add(60.0), 4).toVar();
-        const shred = gnoise(qL.mul(vec2(7.0, 3.2)).add(warpA.mul(3.0)).add(90.0)).toVar();
+        // (Read from a field squeezed along one axis: an even field's contours close into loops
+        // and read as scribbles; squeezed, they run on as long strands.)
+        const qLs = turn(qL, 0.5).mul(vec2(0.62, 2.5)).toVar();
+        const laneN = fbm(qLs.add(warpA.mul(0.9)).add(60.0), 4).toVar();
+        const shred = gnoise(qLs.mul(vec2(4.2, 1.4)).add(warpA.mul(3.0)).add(90.0)).toVar();
         const laneD = laneN.add(shred.sub(0.5).mul(0.035)).sub(0.58).abs().toVar();
         const laneCore = fadeOut(0.018, 0.05, laneD).mul(laneMask).mul(smoothstep(0.2, 0.6, shred).mul(0.5).add(0.5));
         const laneRim = ridgeAt(laneD, 0.055, 0.016).mul(laneMask).mul(shred.mul(0.9).add(0.15));
-        col.assign(col.mul(float(1).sub(laneCore.mul(0.9))).add(col.mul(laneRim).mul(1.15)));
+        col.assign(col.mul(float(1).sub(laneCore.mul(0.8))).add(col.mul(laneRim).mul(0.5)));
     });
     return col;
 }
@@ -544,10 +617,15 @@ export const MOODS = Object.freeze([
         motes: [[1.0, 0.7, 0.5], [0.55, 0.75, 1.0]],
         nova: [[0.85, 0.92, 1.0], [1.0, 0.3, 0.5]],
         bloom: {
-            strength: 0.55, radius: 0.72, threshold: 0.6, breath: 0.5,
+            strength: 0.55, radius: 0.72, threshold: 0.6, breath: 0.4,
         },
         grade: {
-            shadows: [0.92, 0.95, 1.12], highlights: [1.06, 1.0, 0.94], saturation: 1.1, contrast: 1.05, vignette: 0.4,
+            shadows: [0.92, 0.95, 1.12],
+            highlights: [1.06, 1.0, 0.94],
+            saturation: 1.1,
+            contrast: 1.05,
+            vignette: 0.4,
+            chroma: 0.45,
         },
         exposure: 1.0,
     },
@@ -560,6 +638,7 @@ export const MOODS = Object.freeze([
             void: [0.001, 0.0035, 0.005],
             hAlpha: [1.0, 0.6, 0.1],
             oiii: [0.05, 0.7, 0.4],
+            deep: [0.02, 0.26, 0.24],
             sii: [1.0, 0.4, 0.08],
             front: [1.0, 0.93, 0.7],
             amber: [0.56, 0.33, 0.06],
@@ -596,7 +675,8 @@ export const MOODS = Object.freeze([
         palette: {
             void: [0.004, 0.002, 0.009],
             hAlpha: [0.95, 0.05, 0.13],
-            oiii: [0.12, 0.3, 1.0],
+            oiii: [0.05, 0.4, 0.95],
+            deep: [0.02, 0.13, 0.5],
             sii: [1.0, 0.3, 0.34],
             front: [1.0, 0.82, 0.8],
             amber: [0.52, 0.1, 0.08],
@@ -607,6 +687,8 @@ export const MOODS = Object.freeze([
             young: [0.55, 0.68, 1.0],
             hii: [1.0, 0.36, 0.5],
         },
+        // Hydrogen's own mood: its crimson takes more of the gas.
+        rose: 1.7,
         tilt: 0.28,
         roll: -0.48,
         bulge: 0.5,
@@ -617,7 +699,7 @@ export const MOODS = Object.freeze([
             strength: 0.55, radius: 0.72, threshold: 0.6, breath: 0.5,
         },
         grade: {
-            shadows: [0.98, 0.9, 1.12],
+            shadows: [0.94, 0.95, 1.1],
             highlights: [1.06, 0.98, 0.96],
             saturation: 1.08,
             contrast: 1.06,
@@ -634,6 +716,7 @@ export const MOODS = Object.freeze([
             void: [0.002, 0.002, 0.004],
             hAlpha: [0.62, 0.2, 0.2],
             oiii: [0.22, 0.38, 0.58],
+            deep: [0.06, 0.1, 0.22],
             sii: [0.9, 0.55, 0.3],
             front: [1.0, 0.86, 0.66],
             amber: [0.48, 0.28, 0.13],
@@ -661,11 +744,111 @@ export const MOODS = Object.freeze([
     },
 ]);
 
+/**
+ * The airs every mood passes through while the practice runs (stage/breath-airs.js): which of the
+ * nebula's lights is in season. Every field is a factor on the mood's own constants, so one list
+ * serves all four moods; a mood may override a field of an air under `airs: { <air id>: { ... } }`.
+ *
+ *   teal, deep    the gas's own glow: its lit faces and its shaded ones (colours)
+ *   rose, gold    its two accents: how far each spreads and how strongly it burns
+ *   gas           how brightly the far gas glows          stars    the deep field behind it
+ *   space         the colour of the void between          fronts   the cliffs' burning skins (a colour)
+ *   galaxy        the galaxy's own light (a colour)
+ *   exposure, bloom, saturation, shadows, highlights   the lens, as factors on the mood's own
+ */
+export const AIRS = Object.freeze([
+    {
+        // The mood as its poster shows it.
+        id: 'window',
+        name: 'Clear Window',
+        teal: [1, 1, 1],
+        deep: [1, 1, 1],
+        rose: 1,
+        gold: 1,
+        gas: 1,
+        stars: 1,
+        space: [1, 1, 1],
+        fronts: [1, 1, 1],
+        galaxy: [1, 1, 1],
+        exposure: 1,
+        bloom: 1,
+        saturation: 1,
+        shadows: [1, 1, 1],
+        highlights: [1, 1, 1],
+    },
+    {
+        // Hydrogen in season: the rose spreads over the lit faces, the fronts turn rose gold.
+        id: 'rose',
+        name: 'Rose Hour',
+        teal: [0.84, 0.88, 0.94],
+        deep: [1.0, 0.95, 0.95],
+        rose: 2.8,
+        gold: 0.8,
+        gas: 1.0,
+        stars: 0.95,
+        space: [1.1, 0.95, 1.0],
+        fronts: [1.06, 0.84, 0.86],
+        galaxy: [1.05, 0.97, 0.95],
+        exposure: 1,
+        bloom: 1.04,
+        saturation: 1.02,
+        shadows: [1.02, 0.98, 1.0],
+        highlights: [1.03, 0.98, 0.98],
+    },
+    {
+        // The gas sinks back and the deep field comes out: more stars, far galaxies, a silver-blue
+        // galaxy in a colder, darker sky.
+        id: 'deep',
+        name: 'Deep Field',
+        teal: [0.8, 0.9, 1.1],
+        deep: [0.8, 0.9, 1.15],
+        rose: 0.6,
+        gold: 0.6,
+        gas: 0.52,
+        stars: 1.75,
+        space: [0.8, 0.9, 1.25],
+        fronts: [0.86, 0.9, 1.04],
+        galaxy: [0.92, 0.98, 1.1],
+        exposure: 1,
+        bloom: 1.1,
+        saturation: 0.97,
+        shadows: [0.95, 0.98, 1.06],
+        highlights: [0.98, 1.0, 1.03],
+    },
+    {
+        // Sulphur in season: gold spreads through the thick gas, the fronts burn brighter and the
+        // galaxy's light warms.
+        id: 'gold',
+        name: 'Gold Veil',
+        teal: [1.0, 1.02, 0.9],
+        deep: [0.95, 1.0, 0.95],
+        rose: 0.8,
+        gold: 2.4,
+        gas: 1.08,
+        stars: 0.85,
+        space: [1.0, 1.0, 0.95],
+        fronts: [1.12, 1.02, 0.86],
+        galaxy: [1.06, 1.0, 0.9],
+        exposure: 0.98,
+        bloom: 1.05,
+        saturation: 1.0,
+        shadows: [1.0, 1.0, 0.98],
+        highlights: [1.04, 1.0, 0.94],
+    },
+]);
+
+/** A mood's own airs: the shared list with the mood's overrides laid over each air. */
+const airsFor = (mood) => AIRS.map((entry) => ({ ...entry, ...(mood.airs?.[entry.id] || {}) }));
+
 export function createNebulaWorld({
     u, quality, random, mood = MOODS[0],
 }) {
     const { octaves } = quality;
     const pal = paletteOf(mood.palette);
+    const airs = createAirs(airsFor(mood), { seconds: 64 });
+    const air = airs.u;
+    // How much of the far gas a mood gives to its two accents (the airs turn them from there).
+    const accents = { rose: mood.rose ?? 1, gold: mood.gold ?? 1 };
     const galaxyFit = GALAXY_SCALE * mood.scale;
     // Phones (Low) and the lightest tier skip the finest touches: the crinkled cliff edge and the
     // lit lumps inside the dust. Everything else is the same artwork.
@@ -676,6 +859,8 @@ export function createNebulaWorld({
         const p = backdropPoint(u).toVar();
         const t = u.time;
         const glow = u.breathSoft.mul(0.55).add(0.65).toVar();
+        // The galaxy's light reaches out over the clouds as the lungs fill and gathers back as they empty.
+        const spread = spreadOf(u).toVar();
         // The walls draw back as the lungs fill.
         const open = u.breathSoft.mul(0.14).add(0.92).toVar();
         const bottom = u.ext.y.negate().sub(u.focus).toVar();
@@ -696,20 +881,21 @@ export function createNebulaWorld({
         // Pillars rising toward the light, nearest of the painted layers (on tall screens out of a
         // bank of cloud; a wide screen has no room for it).
         const qC = layer(p, u, 0.75).toVar();
-        const tipL = vec2(u.ext.x.mul(-0.62), max(bottom.add(0.42), -0.72).mul(open)).toVar();
-        const tipR = vec2(u.ext.x.mul(0.7), max(bottom.add(0.34), -0.86).mul(open)).toVar();
-        const tipM = vec2(u.ext.x.mul(-0.36), max(bottom.add(0.28), -1.0).mul(open)).toVar();
+        // (A wide screen's cliffs stand higher in the frame: its pillars rise higher too, clear of them.)
+        const tipL = vec2(u.ext.x.mul(-0.62), mix(float(-0.42), float(-0.72), tall).mul(open)).toVar();
+        const tipR = vec2(u.ext.x.mul(0.7), mix(float(-0.54), float(-0.86), tall).mul(open)).toVar();
+        const tipM = vec2(u.ext.x.mul(-0.36), mix(float(-0.62), float(-1.0), tall).mul(open)).toVar();
         // On tall screens two more hang from the top wall, reaching down toward the galaxy.
         const tipH = vec2(u.ext.x.mul(0.42), float(0.78).mul(open)).toVar();
         const tipH2 = vec2(u.ext.x.mul(-0.2), float(1.02).mul(open)).toVar();
         // Bulges and kinks along each column, so no pillar is a tube.
-        const lumpsC = gnoise(vec2(qC.y.mul(3.2), qC.x.mul(1.5).add(4.0))).sub(0.5).mul(0.09).toVar();
+        const lumpsC = gnoise(vec2(qC.y.mul(3.2), qC.x.mul(1.5).add(4.0))).sub(0.5).mul(0.11).toVar();
         const shapeC = (q) => {
             const rising = smax(smax(
-                pillar(q, vec2(tipL.x.mul(1.3), bottom.sub(0.4)), tipL, 0.3, 0.07),
-                pillar(q, vec2(tipR.x.mul(1.2), bottom.sub(0.4)), tipR, 0.34, 0.08),
+                pillar(q, vec2(tipL.x.mul(1.34), bottom.sub(0.4)), tipL, 0.23, 0.05, 0.075),
+                pillar(q, vec2(tipR.x.mul(1.2), bottom.sub(0.4)), tipR, 0.27, 0.06),
                 0.06,
-            ), pillar(q, vec2(tipM.x.mul(1.1), bottom.sub(0.4)), tipM, 0.18, 0.045), 0.06);
+            ), pillar(q, vec2(tipM.x.mul(1.1), bottom.sub(0.4)), tipM, 0.14, 0.036), 0.06);
             // A wide screen has no room above the galaxy: there the hanging pair is gone entirely. With
             // `tall` at 0 its term is exactly -1 (the pair times 0, minus 1), so only tall screens build it.
             const hangs = float(-1).toVar();
@@ -728,7 +914,8 @@ export function createNebulaWorld({
             return smax(columns.add(lumpsC), floor, 0.1);
         };
         const nearC = shapeC(qC).toVar();
-        const starC = embedded(qC, tipL.add(vec2(0.012, -0.03)), u, { reach: 60 });
+        // (A young star stands just off the tall pillar's head, and lights its edge.)
+        const starC = embedded(qC, tipL.add(vec2(0.06, 0.05)), u, { reach: 60 });
         const starC2 = embedded(qC, tipR.add(vec2(-0.02, -0.05)), u, { reach: 90, core: 1.6 });
         col.addAssign(vec3(0.8, 0.9, 1.0).mul(starC.glow.add(starC2.glow.mul(0.6))).mul(glow));
         behind(paintWhere(nearC.greaterThan(-0.2), () => {
@@ -747,13 +934,14 @@ export function createNebulaWorld({
                 density: densityC(qC, nearC, octaves + 1),
                 low: densityC(qC, nearC, 2),
                 toward: densityC(toward, shapeC(toward), 2),
-                light: keyLight(qC).mul(0.85).add(starC.light.mul(1.4)).add(starC2.light.mul(0.9)),
+                light: keyLight(qC, spread).mul(0.85).add(starC.light.mul(0.85)).add(starC2.light.mul(0.6)),
                 glow,
                 streaks: smoothstep(0.3, 0.8, stream),
                 detail: smoothstep(0.3, 0.8, bumpC).mul(0.8),
                 shade: fine ? bumpC.sub(bumpAtC(qC.sub(outC.mul(0.01)))).mul(4).add(0.5).saturate() : float(0.5),
                 hazeTint: pal.hAlpha,
                 pal,
+                fronts: air.fronts,
                 rim: 2.0,
                 line: 0.2,
                 steam: 0.35,
@@ -770,10 +958,14 @@ export function createNebulaWorld({
             mix(top.add(0.45), 1.2, tall),
             mix(float(0.6), float(1.12), tall),
         ).mul(open).toVar();
-        const rampB = (q) => wallRamp(q, linesB, vec3(0.8, 0.7, 1.0)).min(0.5);
+        // The floor line rolls (a promontory here, a notch there, moved by the visit's seed), so
+        // the cliffs are a skyline and never one even row of the same billow.
+        const rollB = (q) => gnoise(vec2(q.x.mul(0.62).add(u.seed.mul(5.0)).add(1.4), 3.3)).sub(0.5).mul(0.5)
+            .add(gnoise(vec2(q.x.mul(1.7).add(8.2), 6.1)).sub(0.5).mul(0.16));
+        const rampB = (q) => wallRamp(vec2(q.x, q.y.sub(rollB(q))), linesB, vec3(0.8, 0.7, 1.0)).min(0.5);
         const wallB = rampB(qB).toVar();
-        const starB = embedded(qB, vec2(u.ext.x.mul(-0.55), linesB.z.negate().sub(0.06)), u, { reach: 26 });
-        const starB2 = embedded(qB, vec2(u.ext.x.mul(0.5), linesB.z.negate().sub(0.16)), u, { reach: 30 });
+        const starB = embedded(qB, vec2(u.ext.x.mul(-0.55), linesB.z.negate().sub(0.06)), u, { reach: 70 });
+        const starB2 = embedded(qB, vec2(u.ext.x.mul(0.5), linesB.z.negate().sub(0.16)), u, { reach: 70 });
         col.addAssign(vec3(0.78, 0.88, 1.0).mul(starB.glow.add(starB2.glow)).mul(glow).mul(clear));
         // Far above its walls the bank is clear gas whose glow has faded out: skip it there.
         behind(paintWhere(wallB.greaterThan(-0.75), () => {
@@ -797,15 +989,16 @@ export function createNebulaWorld({
                 density: densityB(qB.add(crinkle), wallB, octaves + 1),
                 low: densityB(qB, wallB, 3),
                 toward: densityB(toward, rampB(toward), 3),
-                light: keyLight(qB).add(starB.light.mul(0.9)).add(starB2.light.mul(0.7)),
+                light: keyLight(qB, spread).add(starB.light.mul(0.24)).add(starB2.light.mul(0.24)),
                 soft: 0.7,
                 shade,
                 glow,
                 streaks: smoothstep(0.35, 0.8, stream),
                 detail: smoothstep(0.22, 0.78, detail),
                 // Ionised gas glows teal near the light and rose farther out.
-                hazeTint: mix(pal.oiii, pal.hAlpha, smoothstep(0.5, 1.3, length(qB))),
+                hazeTint: mix(pal.oiii, pal.deep, smoothstep(0.5, 1.3, length(qB))),
                 pal,
+                fronts: air.fronts,
             });
         }));
 
@@ -815,7 +1008,7 @@ export function createNebulaWorld({
         const far = vec3(0).toVar();
         If(seen.greaterThan(0), () => {
             far.assign(farSky(p, u, {
-                glow, top, octaves, pal,
+                glow, spread, top, octaves, pal, air, accents,
             }));
         });
         col.addAssign(far.mul(clear).mul(seen));
@@ -842,8 +1035,8 @@ export function createNebulaWorld({
                 .mul(float(0.004).div(along.abs().add(0.004))).mul(fadeOut(0.0, 0.07, along.abs()));
             const spikes = spikeAt(d.x, d.y).add(spikeAt(d.y, d.x)).mul(2.2);
             // The light echo: a faint ring of lit gas swelling outward in the fading colour.
-            const shellAt = d2.sqrt().sub(nova.y.mul(0.09).add(0.015)).div(nova.y.mul(0.01).add(0.005));
-            const shell = exp(shellAt.mul(shellAt).negate()).mul(smoothstep(0.05, 0.3, nova.y)).mul(0.22);
+            const shellAt = d2.sqrt().sub(nova.y.mul(0.09).add(0.015)).div(nova.y.mul(0.02).add(0.008));
+            const shell = exp(shellAt.mul(shellAt).negate()).mul(smoothstep(0.05, 0.3, nova.y)).mul(0.16);
             const late = vec3(...mood.nova[1]);
             const tint = mix(vec3(...mood.nova[0]), late, smoothstep(0.3, 0.9, nova.y));
             col.addAssign(tint.mul(core.add(halo).add(spikes)).add(late.mul(shell)).mul(nova.x.mul(u.life)).mul(clear));
@@ -852,8 +1045,9 @@ export function createNebulaWorld({
         // The galaxy's bulge and core, behind the disc (its near-side lanes cross in front).
         const g = turn(layer(p, u, 1).div(galaxyScale), -mood.roll).toVar();
         const b2 = dot(vec2(g.x, g.y.div(mood.bulge)), vec2(g.x, g.y.div(mood.bulge))).toVar();
-        const coreGlow = u.breathSoft.mul(0.6).add(0.7);
-        col.addAssign(pal.old.mul(exp(b2.mul(-140)).mul(0.36).add(exp(b2.mul(-22)).mul(0.1))
+        // (Held full, the heart of the galaxy glows a little steadier.)
+        const coreGlow = u.breathSoft.mul(0.6).add(0.7).add(u.hold.mul(u.breathSoft).mul(0.06));
+        col.addAssign(pal.old.mul(air.galaxy).mul(exp(b2.mul(-140)).mul(0.36).add(exp(b2.mul(-22)).mul(0.1))
             .add(float(1).div(b2.mul(60).add(1)).mul(0.045)))
             .mul(coreGlow));
         col.addAssign(vec3(1.0, 0.93, 0.82).mul(exp(b2.mul(-2600)).mul(3.2)).mul(coreGlow));
@@ -865,6 +1059,7 @@ export function createNebulaWorld({
         const p = backdropPoint(u).toVar();
         const t = u.time;
         const glow = u.breathSoft.mul(0.55).add(0.65).toVar();
+        const spread = spreadOf(u).toVar();
         const open = u.breathSoft.mul(0.14).add(0.92).toVar();
         const bottom = u.ext.y.negate().sub(u.focus).toVar();
         const qD = layer(p, u, 1.5).toVar();
@@ -886,12 +1081,14 @@ export function createNebulaWorld({
                 density: densityD(qD, cornerD, Math.max(3, octaves - 1)),
                 low: densityD(qD, cornerD, 2),
                 toward: densityD(toward, corner(toward), 2),
-                light: keyLight(qD).mul(0.55),
+                light: keyLight(qD, spread).mul(0.55),
                 glow,
                 streaks: float(0.5),
                 detail: float(0.3),
                 hazeTint: pal.hAlpha,
                 pal,
+                fronts: air.fronts,
+                skyLight: 0.02,
                 rim: 0.45,
                 line: 0.5,
                 opacity: 0.98,
@@ -902,8 +1099,9 @@ export function createNebulaWorld({
             });
         });
         // The nearest stars, in front of the galaxy: under the breathing camera they slide fastest.
-        const stars = starfield(layer(p, u, 1.8).add(vec2(31.3, 17.9)), u, 0.1).mul(0.8).toVar();
-        SPIKED.forEach((star) => stars.addAssign(spikedStar(p, u, star)));
+        const stars = starField(layer(p, u, 1.8).add(vec2(31.3, 17.9)), u, { density: 0.12, depths: 1, seed: 8 })
+            .mul(0.9).toVar();
+        NEAR_STARS.forEach((star) => stars.addAssign(nearStar(p, u, star)));
         // Now and then a meteor: a thin glint crossing high in the frame.
         stars.addAssign(shootingStar(p, u, {
             period: 37, duration: 1.4, chance: 0.5, salt: 3.7, area: [-1.3, 0.25, 1.3, 0.8], travel: 0.6, gain: 0.8,
@@ -922,7 +1120,7 @@ export function createNebulaWorld({
             const density = smoothstep(0.55, 0.95, fibres.add(body.mul(0.3)).add(grain.mul(0.2)))
                 .mul(smoothstep(0.0, 0.6, body))
                 .toVar();
-            const lit = keyLight(layer(p, u, 1)).mul(glow);
+            const lit = keyLight(layer(p, u, 1), spread).mul(glow);
             // Thin dust lets the light behind it through as a silver edge; dense dust swallows it.
             const rim = density.mul(float(1).sub(density)).mul(4).mul(fibres.mul(0.8).add(0.3));
             return {
@@ -952,9 +1150,17 @@ export function createNebulaWorld({
     const galaxy = new THREE.Group();
     galaxy.rotation.order = 'ZXY';
     galaxy.rotation.set(mood.tilt, 0, mood.roll);
-    galaxy.add(createDisc(u, pal));
-    galaxy.add(createStars(u, Math.max(1500, Math.round(STARS * quality.motes)), random, pal));
+    galaxy.add(createDisc(u, pal, air));
+    galaxy.add(createStars(u, Math.max(1500, Math.round(STARS * quality.motes)), random, pal, air));
 
+    // The lens as the airs turn it: filled in place every frame.
+    const look = {
+        exposure: mood.exposure,
+        bloom: mood.bloom.strength,
+        saturation: mood.grade.saturation,
+        shadows: [...mood.grade.shadows],
+        highlights: [...mood.grade.highlights],
+    };
     return {
         backdrop,
         objects: [galaxy, overlay],
@@ -975,9 +1181,20 @@ export function createNebulaWorld({
         grade: { ...mood.grade },
         camera: { dolly: 0.05, drift: [0.045, 0.022], period: 72 },
         exposure: mood.exposure,
-        update({ ext }) {
+        update(frame) {
+            // The airs turn by the practice's own clock, and the lens turns with them.
+            airs.update(frame.air, frame.seed);
+            const { now } = airs;
+            look.exposure = mood.exposure * now.exposure;
+            look.bloom = mood.bloom.strength * now.bloom;
+            look.saturation = mood.grade.saturation * now.saturation;
+            for (let i = 0; i < 3; i++) {
+                look.shadows[i] = mood.grade.shadows[i] * now.shadows[i];
+                look.highlights[i] = mood.grade.highlights[i] * now.highlights[i];
+            }
+            frame.tune?.(look);
             // Wide screens cap the galaxy; tall ones fit its long axis to the screen's width.
-            const scale = Math.min(galaxyFit, (ext?.x ?? 1.78) * mood.scale);
+            const scale = Math.min(galaxyFit, (frame.ext?.x ?? 1.78) * mood.scale);
             galaxy.scale.setScalar(scale);
             galaxyScale.value = scale;
         },
