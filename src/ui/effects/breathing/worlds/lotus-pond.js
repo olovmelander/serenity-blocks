@@ -101,10 +101,32 @@ export function pondPlane(p, u) {
 }
 
 /**
+ * The CPU twin of `pondPlane`: where a screen point (backdrop space, the camera as it stands) lands
+ * on the pond. Fills `out` with (plane x, depth) and returns it. Allocates nothing.
+ * @param {number} px @param {number} py the screen point
+ * @param {number} extY the screen's half height @param {number} zoom @param {{x: number, y: number}} pan
+ * @param {{x: number, y: number}} out
+ */
+export function pondPoint(px, py, extY, zoom, pan, out) {
+    const slope = lookDown(extY);
+    const horizon = slope + WATERLINE;
+    const z0 = Math.min(slope / Math.max(horizon - py, 0.002), 60);
+    const k = Math.min(1 / z0, 2.5);
+    const shrink = (zoom - 1) * k + 1;
+    const wx = px / shrink + pan.x * k;
+    const wy = py / shrink + pan.y * k;
+    const depth = Math.min(slope / Math.max(horizon - wy, 0.002), 60);
+    out.x = wx * depth;
+    out.y = depth;
+    return out;
+}
+
+/**
  * The lily pads as shader data, read by index inside one loop per depth band: the loop body
  * compiles once instead of once per pad. Returns `padField(plane, planePx, detail)`: the coverage
  * at a point on the pond and, with `detail`, the covering pad's own coordinates (radius 1, the
- * notch along +x), its youth and index, and the water's meniscus around the rims.
+ * notch along +x), its youth and index, its turn (the cosine and sine that take a direction on the
+ * pond into the pad's own coordinates) and size, and the water's meniscus around the rims.
  */
 export function createPadField() {
     const placeRow = [];
@@ -120,6 +142,8 @@ export function createPadField() {
         const cover = float(0).toVar();
         // The winning pad: its local x, y, its youth and its index.
         const best = vec4(2, 0, 0, 0).toVar();
+        // Its turn (cos, sin) and 1 / radius.
+        const turned = vec4(1, 0, 1, 0).toVar();
         const meniscus = float(0).toVar();
         BANDS.forEach(({
             lo, hi, start, end,
@@ -143,10 +167,12 @@ export function createPadField() {
                         const wobble = sin(dir.x.mul(5.3).add(dir.y.mul(2.1)).add(spin.z)).mul(0.03);
                         const inside = float(1).add(wobble).sub(d).toVar();
                         // The notch: a narrow wedge from the centre out through the rim.
-                        const slit = smoothstep(0.975, 0.992, dir.x).mul(smoothstep(0.02, 0.08, d));
+                        const slit = smoothstep(0.987, 0.997, dir.x).mul(smoothstep(0.02, 0.08, d));
                         const here = smoothstep(soft.negate(), soft, inside).mul(float(1).sub(slit)).toVar();
                         if (detail) {
-                            best.assign(select(here.greaterThanEqual(cover.max(0.02)), vec4(q, at.w, spin.w), best));
+                            const wins = here.greaterThanEqual(cover.max(0.02)).toVar();
+                            best.assign(select(wins, vec4(q, at.w, spin.w), best));
+                            turned.assign(select(wins, vec4(spin.xy, at.z, 0), turned));
                             // The water's meniscus: a thin dark line hugging the rim.
                             const outside = inside.negate();
                             meniscus.assign(max(meniscus, fadeOut(soft, soft.add(0.045), outside)
@@ -158,7 +184,7 @@ export function createPadField() {
             });
         });
         return {
-            cover, local: best.xy, young: best.z, seed: best.w, meniscus,
+            cover, local: best.xy, young: best.z, seed: best.w, meniscus, turn: turned.xy, size: turned.z,
         };
     };
 }
