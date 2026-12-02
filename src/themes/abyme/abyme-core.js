@@ -470,10 +470,19 @@ class EchoSlot {
         this.landedKind = '';
         this.landedId = 0;
         this.landedCode = 0;
+        /**
+         * The last few locks that landed here, newest first: each still flares on its own stones
+         * and sends its ring of light over the board, so a new landing never cuts the last one's.
+         * @type {Array<{ id: number, at: number, x: number, y: number, power: number }>}
+         */
+        this.landings = [];
         /** The scale's own clock (the world's, less its lag). */
         this.clock = 0;
     }
 }
+
+/** Landings a scale keeps alight at once (the trace's LANDING_ROWS). */
+export const LANDINGS_KEPT = 4;
 
 /**
  * The history of the board and every scale's replay of it. Times are the world's clock.
@@ -633,6 +642,17 @@ export class AbymeEcho {
         slot.landedKind = entry.quiet ? 'quiet' : entry.kind;
         slot.landedId = entry.id ?? 0;
         slot.landedCode = entry.code ?? 0;
+        if (entry.kind === 'lock' && !entry.quiet && entry.box) {
+            // Where it landed (its cells' centre) and how hard (the height it fell from).
+            slot.landings.unshift({
+                id: entry.id ?? 0,
+                at: slot.landedAt,
+                x: (entry.box[0] + entry.box[2] + 1) / 2,
+                y: (entry.box[1] + entry.box[3] + 1) / 2,
+                power: clamp(0.4 + ((entry.drop ?? 0) / FALL_HEIGHT) * 0.6, 0, 1),
+            });
+            if (slot.landings.length > LANDINGS_KEPT) slot.landings.length = LANDINGS_KEPT;
+        }
         slot.active = null;
         // A change skipped ahead of its end hands the clock straight to the next one.
         slot.lastEnd = Math.min(slot.lastEnd, clock);

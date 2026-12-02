@@ -8,6 +8,7 @@
  * when an icon and its row disagree.
  */
 export const ODYSSEY_THEME_PASSAGE_PALETTES = Object.freeze({
+    abyme: ['#d1edfe', '#5b7091', '#90a8c2', '#0f1729', 0.35],
     'aether-tides': ['#9ec4ee', '#688acb', '#b4517a', '#442d5a', 0.41],
     'astral-weave': ['#a2bce9', '#415776', '#746199', '#23283e', 0.33],
     aurora: ['#7cac9b', '#2a565d', '#843f5e', '#0d1d27', 0.3],

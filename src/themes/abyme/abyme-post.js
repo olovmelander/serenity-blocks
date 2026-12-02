@@ -58,6 +58,9 @@ export class AbymePost {
         this.uGrainFrame = uniform(0);
         /** A meditation tap's ring: centre (uv, y down), radius (screen heights), strength. */
         this.uPulse = uniform(new THREE.Vector4(0.5, 0.5, 0, 0));
+        /** The heat of play (0..1) and a perfect clear's glory (0..1): both widen the bloom. */
+        this.uHeat = uniform(0);
+        this.baseBloom = preset.bloomStrength ?? 0.5;
 
         if (this.disabled) return;
 
@@ -87,12 +90,17 @@ export class AbymePost {
                 // of a tap, so the streaks are smooth rather than stepped copies.
                 const taps = preset.rushTaps ?? 16;
                 const jitter = fract(sin(dot(floor(screenCoordinate.xy), vec2(12.9898, 78.233))).mul(43758.5453));
+                // The stream is a prism: its near taps weigh on the blue, its far ones on the red,
+                // so every light drawn into the keystone trails its own spectrum (the weights sum
+                // to one a channel: a grey stays grey).
                 const sum = vec3(0).toVar();
                 for (let k = 0; k < taps; k += 1) {
                     const reach = this.uRush.mul(jitter.mul(0.5).add(k).mul(0.24 / taps));
-                    sum.addAssign(sceneColor.sample(screenUV.sub(toward.mul(reach))).rgb);
+                    const along = (k + 0.5) / taps;
+                    const weight = vec3(along * 2, 1, (1 - along) * 2);
+                    sum.addAssign(sceneColor.sample(screenUV.sub(toward.mul(reach))).rgb.mul(weight));
                 }
-                picture.assign(mix(picture, sum.div(taps), clamp(this.uRush, 0, 1).mul(0.9)));
+                picture.assign(mix(picture, sum.div(taps), clamp(this.uRush, 0, 1).mul(0.8)));
             }
             const glow = this.bloomNode ? this.bloomNode.rgb : vec3(0);
             // The tap's ring: a soft band of the light's colour spreading over the wells.
@@ -131,7 +139,12 @@ export class AbymePost {
             const mapped = top.mul(top.div(WHITE * WHITE).add(1)).div(top.add(1));
             const toned = hdr.mul(mapped.div(top)).toVar();
             const white = smoothstep(2.2, 9, top).mul(0.7);
-            toned.assign(mix(toned, vec3(dot(toned, vec3(0.2126, 0.7152, 0.0722))).mul(1.05), white.mul(0.35)));
+            const luma = dot(toned, vec3(0.2126, 0.7152, 0.0722)).toVar();
+            toned.assign(mix(toned, vec3(luma).mul(1.05), white.mul(0.35)));
+            // The grade: a little more colour in the lights (more as play heats up), and a toe
+            // that lets the stone fall to true black.
+            toned.assign(mix(vec3(luma), toned, this.uHeat.mul(0.12).add(1.1)).max(0));
+            toned.mulAssign(smoothstep(0, 0.045, luma).mul(0.22).add(0.78));
             // Vignette: the frame's corners fall into the dark of the wells.
             const radial = length(screenUV.sub(0.5).mul(vec2(this.uAspect.div(1.778), 1)).mul(2));
             toned.mulAssign(float(1).sub(smoothstep(0.65, 1.7, radial).mul(0.42)));
@@ -156,7 +169,13 @@ export class AbymePost {
         if (Number.isFinite(frame.rush)) this.uRush.value = bounded(frame.rush, 1.5);
         if (Array.isArray(frame.rushAt)) this.uRushAt.value.set(frame.rushAt[0], frame.rushAt[1]);
         if (Number.isFinite(frame.time)) this.uGrainFrame.value = Math.floor(frame.time * 24) % 4096;
-        if (this.bloomNode && Number.isFinite(frame.bloom)) this.bloomNode.strength.value = frame.bloom;
+        if (Number.isFinite(frame.heat)) this.uHeat.value = bounded(frame.heat);
+        if (this.bloomNode) {
+            // A perfect clear's glory and the heat of play widen the bloom (scaled like a flash:
+            // the glory is one).
+            const lift = bounded(frame.heat) * 0.08 + bounded(frame.glory) * 0.3 * flashScale();
+            this.bloomNode.strength.value = (Number.isFinite(frame.bloom) ? frame.bloom : this.baseBloom) + lift;
+        }
         if (Array.isArray(frame.pulse)) this.uPulse.value.set(frame.pulse[0], frame.pulse[1], frame.pulse[2], frame.pulse[3]);
     }
 

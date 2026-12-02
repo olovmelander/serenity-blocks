@@ -7644,9 +7644,11 @@ export const PLAYGROUND_URL_PARAMETERS = [
         [
             'event',
             'Replay one gameplay cue before the frame.',
-            'lock, clear, quad (a four-line clear: the camera plunges a scale), perfect, reset (a new run empties '
-                + 'the board), pulse (a meditation tap at px, py), level (one mood on) or over (a game over: the '
-                + 'camera climbs a scale out).',
+            'lock, clear, quad (a four-line clear: the camera plunges a scale), twist (the light swings once '
+                + 'round), b2b (the seams are gilded), cascade (an aftershock through the scales; depth=<n>), '
+                + 'perfect, reset (a new run empties the board), pulse (a meditation tap at px, py), level (the '
+                + 'dawn, and one mood on) or over (a game over: the camera climbs a scale out and the seams die '
+                + 'to embers).',
             'Idle.',
             'quad',
         ],
@@ -7682,6 +7684,27 @@ export const PLAYGROUND_URL_PARAMETERS = [
             '1 enables.',
             'Off.',
             '1',
+        ],
+        [
+            'orbit',
+            'Hold the camera’s orbit about the keystone (it circles once every 560 s by itself).',
+            'Degrees; finite number.',
+            'The clock’s.',
+            '115',
+        ],
+        [
+            'crane',
+            'Hold the camera’s crane: 0 skims the tops with half the frame sky, 1 looks down into the wells.',
+            '0 to 1.',
+            'The clock’s.',
+            '0.2',
+        ],
+        [
+            'depth',
+            'The cascade depth event=cascade replays.',
+            'Whole number from 2.',
+            '3.',
+            '4',
         ],
         [
             'whirl',

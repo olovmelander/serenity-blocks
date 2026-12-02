@@ -18,10 +18,11 @@ const STEP = 1 / 60;
  *   fov=52                    vertical field of view (degrees)
  *   phase=0.5                 hold the dive this far into a scale (0..1)
  *   level=2                   the game's level (one mood forward a level)
- *   event=lock|clear|quad|perfect|reset|pulse|level|over   replay a gameplay cue under ?t=
+ *   event=lock|clear|quad|twist|b2b|cascade|perfect|reset|pulse|level|over   replay a gameplay cue under ?t=
+ *   orbit=90  crane=0.5       hold the camera's orbit about the keystone (degrees) and its crane (0 low..1 high)
  *   px=0.25  py=0.55          where a pulse (a meditation tap) lands, screen fractions
  *   eventAge=0.4              seconds between the cue and the frame
- *   lines=1  column=4  row=3  piece=T
+ *   lines=1  column=4  row=3  piece=T  depth=3 (the cascade's)
  *   exposure=1  bloom=0.6     set the post outright
  *   reduce=1                  reduced motion
  *   board=1                   a stand-in board card (composition, calm boxes)
@@ -66,6 +67,8 @@ export function create({
     if (params.has('level')) world.setLevel(number('level', 1), { silent: true });
     if (params.has('debug')) world.uniforms.debug.value = number('debug', 0);
     if (params.has('whirl')) world.whirlOverride = number('whirl', 0);
+    if (params.has('orbit')) world.orbitOverride = (number('orbit', 0) * Math.PI) / 180;
+    if (params.has('crane')) world.craneOverride = Math.min(1, Math.max(0, number('crane', 0.5)));
     if (params.has('combo')) world.combo(number('combo', 0));
     let phaseHold = params.get('icon') === '1' ? 0.3 : null;
     if (params.has('phase')) phaseHold = number('phase', 0);
@@ -142,7 +145,9 @@ export function create({
         if (kind === 'lock') return;
         const lines = kind === 'quad' ? 4 : Math.max(1, Math.min(4, number('lines', 1)));
         const clearRows = Array.from({ length: lines }, (_, i) => 23 - number('clearRow', 1) - i);
-        world.clear(clearRows, { lines });
+        world.clear(clearRows, {
+            lines, twist: kind === 'twist', b2b: kind === 'b2b', cascade: kind === 'cascade' ? number('depth', 3) : 1,
+        });
         if (kind === 'quad') world.plunge(1);
         if (kind === 'perfect') world.perfect();
     };

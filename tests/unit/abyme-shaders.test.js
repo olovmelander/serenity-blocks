@@ -27,11 +27,13 @@ vi.setConfig({ testTimeout: 60_000 });
 const TIERS = Object.keys(QUALITY_PRESETS);
 const BACKENDS = [['WGSL', THREE.WGSLNodeBuilder], ['GLSL', THREE.GLSLNodeBuilder]];
 /**
- * Fragment ceiling: the trace emits the field in four places (march, hit, occlusion, shadow);
- * ~83 KB with the ruins and the falling piece's bounding box. It costs compile time on a first
- * visit, not frame time.
+ * Fragment ceiling: the trace emits the field in four places (march, hit, occlusion, shadow),
+ * and the light it is shaded with is read twice where a polished face mirrors it (the sky, its
+ * stars, the beacon). ~100 KB since the 2026-12 lighting pass (the mist, the beacon, the edges
+ * of light, the boards carved on the sides, the landings' rings and the waves; it was ~83 KB).
+ * It costs compile time on a first visit, not frame time.
  */
-const FRAGMENT_KB = 88;
+const FRAGMENT_KB = 104;
 
 function stubRenderer() {
     return {
@@ -183,6 +185,9 @@ describe.each(TIERS)('Abyme trace at %s', (quality) => {
         expect(fragment).toMatch(/for \( var march : i32 = 0; march < \d+;/);
         expect(fragment).toMatch(/for \( var lv : i32 = 0; lv < 5;/);
         expect(fragment).toMatch(/for \( var fc : i32 = 0; fc < 4;/);
+        // The landings' rows and the waves are read in loops too (never unrolled into copies).
+        expect(fragment).toMatch(/for \( var ld : i32 = 0; ld < 4;/);
+        expect(fragment).toMatch(/for \( var wv : i32 = 0; wv < 6;/);
         if (preset.shadowSteps > 0) expect(fragment).toMatch(/for \( var sh : i32 = 0;/);
         else expect(fragment).not.toMatch(/for \( var sh : i32/);
         if (preset.aoSteps > 0) expect(fragment).toMatch(/for \( var ao : i32 = 1;/);
