@@ -1,42 +1,59 @@
 /* eslint-disable import/no-unresolved, import/no-extraneous-dependencies */
 /**
  * Aurora Dreams — an arctic night on the shore of a still lake, the northern lights over a snow range.
+ * Emerald light over snow.
  *
  * The sky is seen through a painted camera standing on the shore: every pixel is a view ray
  * (azimuth and elevation tangents), so everything recedes in true perspective toward one horizon.
  * The aurora is a set of luminous vertical sheets hung at increasing distances. Each sheet bows away
- * toward the sides and folds as it runs across the sky, so its bright lower hem snakes in perspective;
+ * toward the sides and folds as it runs across the sky, so its bright foot snakes in perspective;
  * where a fold turns edge-on the eye looks along the sheet and it blazes (the path through it is
- * longer). Rays run straight up each sheet (along the field lines), the hem burns green-white over a
- * thin rose fringe, and the body fades through green to violet and magenta at the top. Far sheets
- * crowd down toward the horizon and dim in the air; near ones hang overhead.
+ * longer). Rays run straight up each sheet (along the field lines) and each ends at its own height,
+ * so a curtain's foot is a soft ragged comb with streamers under it (never a drawn line, which reads
+ * as the lit crest of a dark hill); the foot burns green-white over a thin rose fringe, and the body
+ * fades through green to violet and magenta at the top. Far sheets crowd down toward the horizon and
+ * dim in the air; near ones hang overhead.
  *
- * Behind the curtains, stars and a faint Milky Way, lost wherever the aurora burns. Below them: two
- * jagged snow ranges, the far one sunk in the air. Their skylines also shape their faces (each crest
- * runs on down the face as a ridge that wanders as it descends), and an eroded crag field bump-lights
- * them: snow fills the gullies, ledges and aprons and catches the aurora's green-teal light, bare rock
- * ribs stand dark, the shadowed faces sink into blue. A dark forested far shore; then a glass-still
- * lake that mirrors all of it (reflected view rays, Fresnel, slow ripples that only stir the near
- * water). Spruce forest on snowy banks frames both sides, rows of trees standing on the ground plane
- * in perspective (young ones at the water's edge), each reflected about its own foot. Snow falls, a
- * few flakes drifting out of focus past the lens.
+ * Behind the curtains, stars of every brightness (aurora-sky.js) and a faint Milky Way, lost
+ * wherever the aurora burns. Below them: two snow ranges, a great far one sunk in the air and a
+ * lower near one. A range is a row of faces: every crest and every shoulder of its skyline runs on
+ * down as a ridge that wanders as it descends, the flank turned to the curtains takes their own
+ * colour and the other falls into blue shade; an eroded crag field roughens them, snow lies
+ * everywhere but on the steepest ribs. A dark forested far shore; then the lake.
  *
- * Inhale: the curtains brighten, climb and ripple faster (a wave travels along them). Full: they
- * glow and shimmer in place. The long exhale: they dim, sink and slow, and the lake follows.
+ * The lake has water in it. A slow swell lies across the view in long bands and ripples stir the
+ * near water: what a pixel can show of them bends the mirrored picture, and the rest draws the
+ * mirrored lights out up and down, so the curtains lie on the water in long soft streaks that
+ * lengthen toward the eye, the far water is nearly glass, and faint bands of the swell show even
+ * where the lake mirrors only the dark. Spruce forest on snowy banks frames both sides, rows of
+ * trees standing on the ground plane in perspective (young ones at the water's edge): each a round
+ * spire whose flank toward the lake is lit, whorl by whorl, with snow on the upper face of every
+ * bough, and each reflected about its own foot. Snow falls, a few flakes out of focus past the lens.
+ *
+ * Inhale: the curtains brighten, climb and ripple faster (a wave travels along them), and their
+ * light comes up on the snow and the water. Full: they glow and shimmer in place. The long exhale
+ * goes in order, so it can be followed all the way down: the crowns fade first, then the curtains
+ * sink and shorten, the stars come out behind them from the top of the sky downward, and the last
+ * of the light settles on the horizon and the lake.
  *
  * Moods (MOODS): the emerald night of the poster; a great storm with blood-red crowns over the
  * green; snow falling under a young crescent moon with the curtains a faint veil; the blue hour
- * before an arctic dawn. Ice fog smokes on the lake and breathes with the out-breath; frost glints
- * on the banks. Now and then a meteor crosses the sky, and a patch of diffuse aurora pulses three
- * slow times and fades (both timed per visit by `u.seed`, both gone under reduced motion).
+ * before an arctic dawn. Airs (AIRS): while a practice runs every mood turns slowly through five
+ * states of the display: rayed emerald curtains, a quiet low arc of teal under an open sky of
+ * stars, tall curtains with rose crowns, a glow in ice haze, and deep violet tops over a cold sky.
+ * Ice fog smokes on the lake and breathes with the out-breath; frost glints on the banks. Now and
+ * then a meteor crosses the sky, and a patch of diffuse aurora pulses three slow times and fades
+ * (both timed per visit by `u.seed`, both gone under reduced motion).
  */
 import {
     Fn, If, cos, dot, exp, float, floor, fract, max, mix, sin, smoothstep, sqrt, step, vec2, vec3, vec4,
 } from 'three/tsl';
+import { createAirs } from '../stage/breath-airs.js';
 import {
-    backdropPoint, eventWindow, fadeOut, fbm, fresnel, gnoise, hash21, shootingStar, softStep, starfield,
+    backdropPoint, eventWindow, fadeOut, fbm, fresnel, gnoise, hash21, shootingStar, softStep,
 } from '../stage/breath-tsl.js';
 import { MOTE_MOTION, MOTE_SHAPE } from '../stage/breath-motes.js';
+import { auroraStars } from './aurora-sky.js';
 
 /** Focal length of the painted camera in hero units (the short half-axis is 1). */
 const LENS = 1.6;
@@ -49,8 +66,10 @@ const LUMA = vec3(0.2126, 0.7152, 0.0722);
 const MILKY = vec3(0.02, 0.023, 0.033);
 const WATER_TINT = vec3(0.78, 0.9, 0.96);
 const WATER_DEEP = vec3(0.0005, 0.0015, 0.003);
-const SPRUCE = vec3(0.0007, 0.0015, 0.0021);
-const SPRUCE_SNOW = vec3(0.022, 0.048, 0.056);
+/** A spruce's needles in the dark, and what share of the light falling on it they and its snow give back. */
+const SPRUCE = vec3(0.0006, 0.0013, 0.0018);
+const NEEDLE_ALBEDO = 0.07;
+const BOUGH_SNOW = 0.85;
 const FAR_FOREST = vec3(0.0008, 0.0016, 0.0026);
 /** A unit vector, normalised once in JS rather than in every pixel. */
 const unit = (...v) => {
@@ -129,7 +148,7 @@ const CURTAINS = [
         seed: 2.6,
         fold: [10.1, 0.12, 23.3, 0.04],
         rays: 10,
-        tall: 0.85,
+        tall: 0.62,
         gain: 0.65,
         solid: 0,
         lean: 0.28,
@@ -142,7 +161,7 @@ const CURTAINS = [
         seed: 6.2,
         fold: [13.9, 0.1, 31.7, 0.035],
         rays: 8,
-        tall: 0.8,
+        tall: 0.5,
         gain: 0.6,
         solid: 0,
         lean: -0.12,
@@ -152,15 +171,20 @@ const CURTAINS = [
 /**
  * Two snow ranges, far to near: parallax k, crest base and height above the horizon, skyline
  * frequency, how much air lies in front, and the scale and depth of the crags on their faces.
+ * The far one is the great one (it stands over the near range, pale in the air), so the eye
+ * reads two depths of mountain, not one band.
  */
 const RANGES = [
     {
-        k: 0.05, base: 0.02, height: 0.3, freq: 2.1, seed: 21.3, haze: 0.34, rim: 0.7, crag: 11, bump: 0.07,
+        k: 0.05, base: 0.05, height: 0.5, freq: 1.55, seed: 21.3, haze: 0.46, rim: 0.7, crag: 11, bump: 0.02,
     },
     {
-        k: 0.11, base: -0.012, height: 0.42, freq: 1.25, seed: 4.6, haze: 0.06, rim: 1.0, crag: 14, bump: 0.085,
+        k: 0.11, base: -0.012, height: 0.4, freq: 1.7, seed: 4.6, haze: 0.06, rim: 1.0, crag: 12, bump: 0.024,
     },
 ];
+
+/** How straight a crest's flanks run: 1 a ruled tent, 0 a hollow-sided horn. */
+const FLANK = 0.6;
 
 /** Rows of spruce on the banks, far to near: distance (m), cell width (m), seed. The near rows frame the lake. */
 const ROWS = [
@@ -244,30 +268,28 @@ const crags = /* @__PURE__ */ Fn(([p, fine]) => {
 
 /** Pleats per sky unit along a sheet: small folds that turn edge-on to the eye. */
 const PLEATS = 6;
+/** How deep the bright band at a curtain's foot is (altitude, sky units). */
+const HEM_DEPTH = 0.06;
 
 /**
  * One auroral curtain seen along a view ray. `ray` = (azimuth, elevation) tangents.
  * form (distance, arch, hem altitude, seed); fold (freq, depth, freq, depth);
  * flow (travelling-wave phase, drift, shimmer clock, shimmer amount);
  * state (hem lift, height scale, brightness, one pixel per unit distance); look (ray density, tall, gain, solid);
- * lean (how much nearer its left end hangs than its right).
- * Pure: every changing value comes in through the parameters.
+ * manner (lean: how much nearer its left end hangs than its right; smear: how far the water it is
+ * mirrored in draws it out up and down, in altitude per unit distance; rays: how strongly it is
+ * striped, 0 a quiet glow; crown: how brightly its tops burn);
+ * then its emission: the hem, the body, the tops in two steps, and the fringe below the hem.
+ * Pure: every changing value comes in through the parameters, the colours too, so one function
+ * serves every mood and its airs can turn the colours while it hangs.
  *
  * The hem is the bottom of a drapery, not a ridgeline: the sheet curls over on itself in small sharp
  * folds (where it turns edge-on it blazes in a vertical pleat and the hem jogs), the edge wavers
  * finely, the brightest rays run on below it as streamers, and the stars still show through.
- *
- * Built once per mood (its emission colours are part of the function: a layout function is emitted
- * once and reused, so they cannot be read from the mood at call time).
  */
-function makeCurtain(palette, name) {
-    // The emission: a hem, the body, the tops in two steps, and the fringe below the hem.
-    const HEM = vec3(...palette.hem);
-    const GREEN = vec3(...palette.green);
-    const VIOLET = vec3(...palette.violet);
-    const MAGENTA = vec3(...palette.magenta);
-    const ROSE = vec3(...palette.rose);
-    return Fn(([ray, form, fold, flow, state, look, lean]) => {
+const curtain = /* @__PURE__ */ (() => {
+    const sheet = ([ray, form, fold, flow, state, look, manner, HEM, GREEN, VIOLET, MAGENTA, ROSE]) => {
+        const lean = manner.x;
         const a = ray.x.toVar();
         const b = ray.y.toVar();
         const reach = form.x;
@@ -306,6 +328,8 @@ function makeCurtain(palette, name) {
             const blaze = path2.mul(0.45).div(path2.mul(0.09).add(1)).add(0.35).toVar();
             const altitude = b.mul(z);
             const pxw = state.w.mul(z).toVar();
+            // Mirrored in ruffled water a sheet is drawn out up and down: its edges go soft by this much.
+            const blur = manner.y.mul(z).toVar();
             // Pleats: here and there the sheet folds toward the eye, one per cell along it at a random place
             // and strength. Seen edge-on a fold blazes in a thin vertical line, and the hem jogs up or down
             // across it (between folds it drifts back, a sawtooth that never accumulates). Pleats fade out
@@ -341,51 +365,60 @@ function makeCurtain(palette, name) {
             const bundle = noise1(s.mul(look.x.mul(0.3)).add(flow.y.mul(0.8)).add(seed.mul(5))).x.toVar();
             const ray1 = noise1(s.mul(look.x).add(flow.y.mul(1.5)).add(seed.mul(11))).x.toVar();
             const ray2 = gnoise(vec2(s.mul(look.x.mul(2.7)).sub(flow.y.mul(2.2)), flow.z.add(seed.mul(3)))).toVar();
-            const rays = bundle.mul(bundle).mul(0.7).add(0.5)
+            const striped = bundle.mul(bundle).mul(0.7).add(0.5)
                 .mul(mix(float(1), ray1.mul(0.7).add(0.65), coarseLod))
-                .add(ray2.sub(0.5).mul(fineLod).mul(flow.w.mul(0.35).add(0.25)))
-                .max(0)
-                .toVar();
+                .add(ray2.sub(0.5).mul(fineLod).mul(flow.w.mul(0.35).add(0.25)));
+            // A quiet display is a glow with hardly a ray in it; an active one is all rays.
+            const rays = mix(float(0.85), striped, manner.z).max(0).toVar();
             // Fine ripples run along the hem like a flag's edge (smooth waves, not a jagged skyline); they
             // fade out before they could alias.
             const ripple = s.mul(11).add(sin(s.mul(3.7).add(seed.mul(2.1))).mul(1.1)).sub(flow.x.mul(1.3));
             const waver = sin(ripple).mul(0.012).mul(fadeOut(0.12, 0.3, pxw.mul(11)));
             // The hem undulates, ripples finely, jogs at the pleats and climbs with the breath.
+            // (Its long undulations are slight: a foot that rolls like ground reads as a hill's crest.)
             const hem = form.z.add(state.x)
-                .add(sin(s.mul(1.9).add(seed.mul(3.1)).sub(flow.x.mul(1.4))).mul(0.045))
-                .add(noise1(s.mul(0.8).add(seed.mul(5.3))).x.sub(0.5).mul(0.16))
+                .add(sin(s.mul(1.9).add(seed.mul(3.1)).sub(flow.x.mul(1.4))).mul(0.026))
+                .add(noise1(s.mul(0.8).add(seed.mul(5.3))).x.sub(0.5).mul(0.075))
                 .add(noise1(s.mul(4.3).add(seed.mul(2.9)).add(flow.y)).x.sub(0.5).mul(0.035))
                 .add(waver)
-                .add(jog);
+                .add(jog)
+                // Every ray ends at its own height: the foot of a curtain is a ragged comb of them,
+                // which is what tells it from the lit crest of a hill.
+                .add(ray1.sub(0.5).mul(coarseLod).mul(0.055).mul(manner.z.min(1)))
+                .add(ray2.sub(0.5).mul(fineLod).mul(0.02).mul(manner.z.min(1)));
             const dh = altitude.sub(hem).toVar();
             // Tall rays, and bright bundles, reach higher than their neighbours.
             const scale = state.y.mul(look.y).mul(ray1.mul(0.45).add(bundle.mul(0.35)).add(0.55));
             const up = dh.max(0).div(scale).toVar();
             // The sheet starts at a sharp lower edge (about a pixel soft at any distance).
-            const edge = pxw.mul(1.5).max(0.016);
+            const edge = pxw.mul(1.5).max(0.03).add(blur);
             const onset = smoothstep(edge.negate(), edge, dh).toVar();
             const body = exp(up.mul(-1.45)).mul(onset).mul(0.8);
             // The hem burns brightest just above that edge and fades up into the body; the rays stripe it,
             // and its brilliance gathers where they bundle.
             // The hem is the base of the rays, not a rim: a fine comb of bright ray feet with softer gaps
-            // between them (where the rays are too fine to see, an even line).
+            // between them (where the rays are too fine to see, an even band). It is a band with some
+            // depth, never a drawn line: a thin bright line under a faint body reads as the lit crest
+            // of a dark hill, not as the foot of a curtain.
             const fine = mix(float(0.45), smoothstep(0.2, 0.8, ray2), fineLod);
-            const comb = mix(float(0.6), fine.mul(0.7).add(smoothstep(0.35, 0.85, ray1).mul(0.35)), coarseLod).toVar();
-            const hemW = pxw.mul(2).max(0.035);
+            const combed = mix(float(0.6), fine.mul(0.7).add(smoothstep(0.35, 0.85, ray1).mul(0.35)), coarseLod);
+            const comb = mix(float(0.62), combed, manner.z.min(1)).toVar();
+            const hemW = pxw.mul(2).max(HEM_DEPTH).add(blur.mul(1.5)).toVar();
             const hemLine = onset.mul(exp(dh.max(0).div(hemW).negate())).mul(bundle.mul(0.5).add(0.6))
-                .mul(comb.mul(1.1).add(0.22));
+                .mul(comb.mul(1.1).add(0.22))
+                .mul(float(HEM_DEPTH).div(hemW).max(0.3));
             // The body rises in the same rays from the hem, and higher up thins out into separate ones.
             // A pleat's blaze burns brightest along the hem.
             const thin = smoothstep(0.0, 0.8, up).mul(0.6).add(0.4);
             const striated = mix(mix(rays, rays.mul(rays).mul(1.25), thin), comb.mul(1.15).add(0.12), exp(up.mul(-5)));
             const blazeUp = pleat.mul(exp(up.mul(-1.2))).mul(1.3).add(1);
             const profile = body.mul(striated).mul(0.62).mul(mix(float(1), blaze, 0.55)).mul(blazeUp)
-                .add(hemLine.mul(blaze).mul(pleat.mul(1.2).add(1.3)));
+                .add(hemLine.mul(blaze).mul(pleat.mul(1.2).add(0.85)));
             // Below the edge the brightest rays run on as faint streamers, fading downward.
             const sink = dh.negate().max(0);
-            const streamers = exp(sink.div(pxw.mul(4).max(0.06)).negate()).mul(float(1).sub(onset))
+            const streamers = exp(sink.div(pxw.mul(4).max(0.11).add(blur.mul(2))).negate()).mul(float(1).sub(onset))
                 .mul(fine.mul(fine).mul(smoothstep(0.3, 0.8, ray1).mul(0.6).add(0.4)))
-                .mul(0.3);
+                .mul(0.55);
             const roseW = pxw.mul(2).max(0.026);
             const below = dh.add(roseW.mul(1.3));
             // The rose fringe shows only along the strongest stretches of the hem, broken by the rays.
@@ -395,32 +428,40 @@ function makeCurtain(palette, name) {
             const tint = mix(HEM, GREEN, smoothstep(0.0, 0.3, up)).toVar();
             tint.assign(mix(tint, VIOLET, smoothstep(0.3, 1.0, up)));
             tint.assign(mix(tint, MAGENTA, smoothstep(0.8, 1.8, up)));
+            // The crowns burn brighter or fainter than the body (they are the first to go on the out-breath).
+            tint.mulAssign(mix(float(1), manner.w.min(2), smoothstep(0.3, 1.0, up)));
             // The air between: far sheets dim and sink into the horizon.
             const air = exp(z.mul(-0.035)).mul(smoothstep(0.0, 0.05, b));
             // A faint unstructured veil: up through the body, and well below the hem as diffuse aurora, so
             // the sky under a curtain is lit like the sky between its rays, never a dark shape.
             const veil = exp(up.mul(-0.8)).mul(smoothstep(-0.06, 0.05, dh)).mul(0.06)
-                .add(exp(sink.div(0.35).negate()).mul(float(1).sub(onset)).mul(0.045));
+                .add(exp(sink.div(0.24).negate()).mul(float(1).sub(onset)).mul(0.022));
             const light = tint.mul(profile.add(veil)).add(ROSE.mul(rose).add(HEM.mul(streamers)).mul(blaze));
             result.assign(light.mul(patch.mul(air).mul(state.z).mul(look.z)));
         });
         return result;
-    }).setLayout({
-        name: `aur_curtain_${name}`,
+    };
+    return Fn(sheet).setLayout({
+        name: 'aur_curtain',
         type: 'vec3',
         inputs: [
             { name: 'ray', type: 'vec2' }, { name: 'form', type: 'vec4' }, { name: 'fold', type: 'vec4' },
             { name: 'flow', type: 'vec4' }, { name: 'state', type: 'vec4' }, { name: 'look', type: 'vec4' },
-            { name: 'lean', type: 'float' },
+            { name: 'manner', type: 'vec4' }, { name: 'hemGlow', type: 'vec3' }, { name: 'bodyGlow', type: 'vec3' },
+            { name: 'violetGlow', type: 'vec3' }, { name: 'magentaGlow', type: 'vec3' },
+            { name: 'roseGlow', type: 'vec3' },
         ],
     });
-}
+})();
 
 /**
  * A snow-laden spruce as a soft mask. `local` = metres from the foot of the trunk (x across, y up);
- * form = (height, seed, edge width in metres, -). Snow country grows slim spires: drooping whorls of
- * branches every half metre or so, lumpy with needle clumps and snow, under a thin leader.
- * Returns (mask, snow on the branches).
+ * form = (height, seed, edge width in metres, which side the light is on: +1 the right, -1 the
+ * left). Snow country grows slim spires: drooping whorls of branches every half metre or so, lumpy
+ * with needle clumps and snow, under a thin leader. A spire is a round thing: its flank turned to
+ * the curtains takes their light, the other falls into shade, the upper face of every whorl is lit
+ * and loaded with snow, and under each whorl's overhang it is dark.
+ * Returns (mask, snow on the branches, how lit this point of the tree is).
  */
 const spruce = /* @__PURE__ */ Fn(([local, form]) => {
     const h = form.x;
@@ -448,13 +489,19 @@ const spruce = /* @__PURE__ */ Fn(([local, form]) => {
     const reach = max(width, leader).toVar();
     const mask = fadeOut(reach.sub(form.z), reach.add(form.z), ax).mul(fadeOut(0.985, 1.0, t))
         .mul(smoothstep(-0.02, 0.0, t));
-    // Snow clumps on the upper face of each whorl, thicker toward the tips.
-    const snow = smoothstep(0.02, 0.14, tf).mul(fadeOut(0.3, 0.55, tf))
-        .mul(smoothstep(0.35, 0.85, ax.div(reach.max(1e-3))))
-        .mul(smoothstep(0.35, 0.75, jitter.mul(0.6).add(lump.mul(0.5))));
-    return vec2(mask, snow.mul(mask));
+    // Snow lies on the upper face of each whorl, thicker toward the tips; some boughs have shed theirs.
+    const out = ax.div(reach.max(1e-3)).saturate().toVar();
+    const upper = smoothstep(0.02, 0.14, tf).mul(fadeOut(0.34, 0.66, tf)).toVar();
+    const snow = upper.mul(smoothstep(0.1, 0.7, out))
+        .mul(smoothstep(0.18, 0.6, jitter.mul(0.6).add(lump.mul(0.5))));
+    // The light: round the spire (bright toward the edge that faces the curtains, dark toward the
+    // other), on the whorls' upper faces, and gone under each overhang.
+    const round = smoothstep(-0.85, 0.9, local.x.sign().mul(form.w).mul(out));
+    const under = fadeOut(0.72, 0.98, tf).mul(0.75).add(0.25);
+    const light = round.mul(upper.mul(0.6).add(0.4)).mul(under);
+    return vec3(mask, snow.mul(mask), light);
 }).setLayout({
-    name: 'aur_spruce', type: 'vec2', inputs: [{ name: 'local', type: 'vec2' }, { name: 'form', type: 'vec4' }],
+    name: 'aur_spruce', type: 'vec3', inputs: [{ name: 'local', type: 'vec2' }, { name: 'form', type: 'vec4' }],
 });
 
 /**
@@ -488,7 +535,8 @@ const inland = /* @__PURE__ */ Fn(([x, z, scale]) => {
  * One row of the bank forest under a pixel. `q`: the pixel in the row's own layer; `row`: (distance m,
  * cell width m, seed, -); `scene`: (horizon, bank scale, one pixel, ripple shake). Each cell holds a
  * spruce a little off the row's depth, standing only on land: young ones at the water's edge, old ones
- * further in. Its reflection is the same tree turned about its own foot. Returns (mask, snow, upright).
+ * further in. Its reflection is the same tree turned about its own foot. The curtains hang over the
+ * lake, so a tree is lit from the side the water is on. Returns (mask, snow, upright, light).
  */
 const grove = /* @__PURE__ */ Fn(([q, row, scene]) => {
     const z = row.x;
@@ -512,29 +560,36 @@ const grove = /* @__PURE__ */ Fn(([q, row, scene]) => {
     const edge = scene.z.mul(1.3).mul(metres).toVar();
     // Where no tree stands (presence 0) the mask is 0 and the caller mixes the tree and its snow in by
     // it: grow the spruce only where one stands.
-    const tree = vec2(0).toVar();
+    const tree = vec3(0).toVar();
     If(presence.greaterThan(0), () => {
         const height = r2.mul(r2).mul(8).add(8).mul(smoothstep(0.0, 9.0, ground).mul(0.6).add(0.45));
         const lx = q.x.sub(trunk).add(scene.w).mul(metres);
-        tree.assign(spruce(vec2(lx, ly.abs()), vec4(height, r1.mul(13).add(seed), edge, 0)));
+        tree.assign(spruce(vec2(lx, ly.abs()), vec4(height, r1.mul(13).add(seed), edge, trunk.sign().negate())));
     });
-    return vec3(tree.x.mul(presence), tree.y, smoothstep(edge.negate(), edge, ly));
+    return vec4(tree.x.mul(presence), tree.y, smoothstep(edge.negate(), edge, ly), tree.z);
 }).setLayout({
     name: 'aur_grove',
-    type: 'vec3',
+    type: 'vec4',
     inputs: [{ name: 'q', type: 'vec2' }, { name: 'row', type: 'vec4' }, { name: 'scene', type: 'vec4' }],
 });
 
-/** A range's skyline along x (its own units): a broad massif and four ridged octaves (sharp crests at random places). */
+/**
+ * A range's skyline along x (its own units): a broad massif and four ridged octaves (sharp crests at
+ * random places). A crest's flanks run nearly straight (the fold r, eased by a share of its square):
+ * the square alone hollows every flank into a horn.
+ */
 function skyline(x) {
     const ridge = (n) => float(1).sub(n.x.sub(0.5).mul(2).abs());
     const r1 = ridge(noise1(x.mul(1.1).add(3.7))).toVar();
     const r2 = ridge(noise1(x.mul(2.6).add(9.2))).toVar();
     const r3 = ridge(noise1(x.mul(6.1).add(1.9)));
     const r4 = ridge(noise1(x.mul(13.3).add(7.4)));
-    return noise1(x.mul(0.45)).x.mul(0.36).add(r1.mul(r1).mul(0.32)).add(r2.mul(r2).mul(0.2))
-        .add(r3.mul(0.09))
-        .add(r4.mul(0.035));
+    // The two small octaves notch every flank into shoulders and lesser summits.
+    return noise1(x.mul(0.45)).x.mul(0.36)
+        .add(r1.mul(r1.mul(1 - FLANK).add(FLANK)).mul(0.3))
+        .add(r2.mul(r2.mul(1 - FLANK).add(FLANK)).mul(0.2))
+        .add(r3.mul(0.1))
+        .add(r4.mul(0.028));
 }
 
 /**
@@ -553,96 +608,118 @@ function faceSlope(x, depth) {
     const a2 = sqrt(c2.mul(c2).add(soft2.mul(soft2))).toVar();
     const r1 = float(1).sub(a1).add(soft1);
     const r2 = float(1).sub(a2).add(soft2);
-    // d(r^2)/dx = 2 r dr/dx, dr/dx = -(c / |c|soft) dc/dx, dc/dx = 2 dn/dx * frequency
-    const g1 = c1.div(a1).mul(n1.y).mul(r1).mul(-2 * 2 * 1.1 * 0.32);
-    const g2 = c2.div(a2).mul(n2.y).mul(r2).mul(-2 * 2 * 2.6 * 0.2)
+    // d(F r + (1 - F) r^2)/dx = (F + 2 (1 - F) r) dr/dx, dr/dx = -(c / |c|soft) dc/dx, dc/dx = 2 dn/dx * frequency
+    const g1 = c1.div(a1).mul(n1.y).mul(r1.mul(2 * (1 - FLANK)).add(FLANK)).mul(-2 * 1.1 * 0.3);
+    const g2 = c2.div(a2).mul(n2.y).mul(r2.mul(2 * (1 - FLANK)).add(FLANK)).mul(-2 * 2.6 * 0.2)
         .mul(exp(depth.mul(-6)));
-    return noise1(x.mul(0.45)).y.mul(0.45 * 0.36).add(g1).add(g2);
+    // The shoulders and lesser summits run down too, as the flutes between the great ridges: spurs
+    // and gullies that begin at the skyline's own notches and die out a little way down the face.
+    const n3 = noise1(x.mul(6.1).add(1.9)).toVar();
+    const c3 = n3.x.sub(0.5).mul(2).toVar();
+    const soft3 = depth.mul(2.4).add(0.05);
+    const g3 = c3.div(sqrt(c3.mul(c3).add(soft3.mul(soft3)))).mul(n3.y).mul(-2 * 6.1 * 0.1)
+        .mul(exp(depth.mul(-9)));
+    return noise1(x.mul(0.45)).y.mul(0.45 * 0.36).add(g1).add(g2).add(g3);
 }
 
 /**
- * A snow range's face under a pixel. `q`: the pixel in the range's own layer; `shape`: (crest base
- * above the horizon, height, skyline frequency, seed); `rock`: (crag scale, bump depth, crest rim,
- * top of the forest belt); `scene`: (horizon, peak scale, aurora glow, one pixel). Ridges run down
- * from the crests and wander as they descend; an eroded crag field stretched down the fall line
- * bump-lights the face; snow fills the gullies, the ledges and the aprons at the foot while the crag
- * ribs and the steepest upper flanks stay bare rock; dark forest climbs the foot. The aurora is the
- * key light (green-teal on the faces turned to it); the night sky fills the shadows with blue.
- * Returns (colour, coverage). Built once per mood: its key light, sky fill and crest rim colours
- * are part of the function.
+ * How far below a range's skyline a pixel lies (screen units; negative above it). `q`: the pixel
+ * in the range's own layer; `shape`: (crest base above the horizon, height, skyline frequency,
+ * seed); `scene`: (horizon, peak scale, -, -). Asked first, so that what a range hides is not
+ * painted behind it.
  */
-function makeSnowFace(light, name) {
-    const AURORA_LIGHT = vec3(...light.key);
-    const SKY_LIGHT = vec3(...light.fill);
-    const RIM = vec3(...light.rim);
-    return Fn(([q, shape, rock, scene]) => {
-        const horizon = scene.x;
-        const glow = scene.z;
-        const px = scene.w;
-        const base = shape.y;
-        const freq = shape.z;
-        const seed = shape.w;
-        const height = base.mul(scene.y).toVar();
-        const x = q.x.mul(freq).add(seed).toVar();
-        const rise = q.y.sub(horizon).toVar();
-        const depth = horizon.add(shape.x).add(skyline(x).mul(height)).sub(q.y).toVar();
-        const inside = smoothstep(px.mul(-1.5), px.mul(1.5), depth).toVar();
-        // Over the skyline `inside` is exactly 0, and the caller mixes the face in by it: shade the face
-        // only below.
-        const shaded = vec3(0).toVar();
-        If(inside.greaterThan(0), () => {
-            const d = depth.max(0).toVar();
-            // Ridges run down from the crests and wander as they descend.
-            const dx = d.mul(freq).toVar();
-            const wander = noise1(x.mul(0.8).add(dx.mul(2.5)).add(seed)).x.sub(0.5);
-            const xf = x.add(dx.mul(wander).mul(1.2)).toVar();
-            const slope = faceSlope(xf, dx).mul(height).mul(freq).toVar();
-            // Crags: an eroded height field on the face, stretched down the fall line, bump-lights it.
-            const stretch = rock.x.mul(freq).mul(0.5).toVar();
-            // The finest crags (four cycles per crag unit) fade out before they would alias.
-            const fine = fadeOut(0.18, 0.35, rock.x.mul(freq).mul(4).mul(px));
-            const crag = crags(vec2(x.mul(rock.x), q.y.mul(stretch)).add(seed), fine).toVar();
-            const bump = crag.yz.mul(vec2(rock.x.mul(freq), stretch)).mul(rock.y).toVar();
-            const normal = vec3(
-                slope.negate().sub(bump.x),
-                mix(float(0.32), float(0.8), smoothstep(0.0, base.mul(0.8), d)).sub(bump.y),
-                0.62,
-            ).normalize().toVar();
-            const lit = dot(normal, LIGHT_DIR).max(0);
-            // Snow fills the gullies, the ledges and the aprons at the foot; the crag ribs and the steepest
-            // upper flanks stay bare rock.
-            const apron = smoothstep(base.mul(0.25), base.mul(0.7), d);
-            const rib = crag.x.add(slope.abs().mul(0.15)).add(bump.length().mul(0.25))
-                .add(fadeOut(0.0, base.mul(0.3), d).mul(0.03))
-                .sub(apron.mul(0.12));
-            // Ledges: snow dusting the tilted strata across the rock (faded out before they would alias).
-            const strata = q.y.mul(freq).mul(24).add(x.mul(2.2)).add(noise1(x.mul(2.3)).x.mul(3));
-            const ledgeLod = fadeOut(0.12, 0.25, freq.mul(24).mul(px));
-            const ledge = smoothstep(0.6, 0.85, noise1(strata).x).mul(ledgeLod);
-            const snow = fadeOut(0.47, 0.56, rib).max(ledge.mul(0.55)).toVar();
-            // Dark forest climbs the foot of the range.
-            const forest = fadeOut(0.012, rock.w, rise.sub(crag.x.mul(0.03)));
-            const albedo = mix(float(0.13), float(0.9), snow).mul(float(1).sub(forest.mul(0.92)));
-            // Gullies sit in their own shade.
-            const hollow = crag.x.mul(0.8).add(0.55).toVar();
-            const fill = normal.y.mul(0.45).add(0.55).mul(hollow);
-            const face = AURORA_LIGHT.mul(glow).mul(lit).mul(hollow).add(SKY_LIGHT.mul(fill))
-                .mul(albedo)
-                .toVar();
-            // The crest catches the curtains burning behind the range.
-            face.addAssign(RIM.mul(exp(d.div(px.mul(2.5)).negate())).mul(glow).mul(rock.z.mul(0.08)));
-            shaded.assign(face);
-        });
-        return vec4(shaded, inside);
-    }).setLayout({
-        name: `aur_snowFace_${name}`,
-        type: 'vec4',
-        inputs: [
-            { name: 'q', type: 'vec2' }, { name: 'shape', type: 'vec4' }, { name: 'rock', type: 'vec4' },
-            { name: 'scene', type: 'vec4' },
-        ],
-    });
-}
+const crestDepth = /* @__PURE__ */ Fn(([q, shape, scene]) => {
+    const x = q.x.mul(shape.z).add(shape.w);
+    return scene.x.add(shape.x).add(skyline(x).mul(shape.y.mul(scene.y))).sub(q.y);
+}).setLayout({
+    name: 'aur_crestDepth',
+    type: 'float',
+    inputs: [{ name: 'q', type: 'vec2' }, { name: 'shape', type: 'vec4' }, { name: 'scene', type: 'vec4' }],
+});
+
+/**
+ * A snow range's face under a pixel that lies `depth` below its skyline (crestDepth). `q`: the
+ * pixel in the range's own layer; `shape`: (crest base above the horizon, height, skyline
+ * frequency, seed); `rock`: (crag scale, bump depth, crest rim, top of the forest belt); `scene`:
+ * (horizon, peak scale, aurora glow, one pixel); then the light: the key from the curtains, the
+ * fill from the night sky, the rim behind the crests.
+ *
+ * A range is a row of great faces before it is anything else: every crest runs on down as a ridge
+ * that wanders as it descends, and the face either side of it is turned to the light or away from
+ * it, so each peak has a lit flank and a blue one with a soft line between them. On those faces an
+ * eroded crag field stretched down the fall line cuts gullies and ribs; the snow lies everywhere
+ * but on the steepest ribs under the crests, deep and smooth on the aprons at the foot, and dark
+ * forest climbs the foot. The aurora is the key light (its own colour, breathing with it); the
+ * night sky fills the shadows with blue. Returns the colour.
+ */
+const snowFace = /* @__PURE__ */ Fn(([q, depth, shape, rock, scene, KEY, FILL, RIM]) => {
+    const horizon = scene.x;
+    const glow = scene.z;
+    const px = scene.w;
+    const base = shape.y;
+    const freq = shape.z;
+    const seed = shape.w;
+    const height = base.mul(scene.y).toVar();
+    const x = q.x.mul(freq).add(seed).toVar();
+    const rise = q.y.sub(horizon).toVar();
+    const d = depth.max(0).toVar();
+    // Ridges run down from the crests and wander as they descend.
+    const dx = d.mul(freq).toVar();
+    const wander = noise1(x.mul(0.8).add(dx.mul(2.5)).add(seed)).x.sub(0.5);
+    const xf = x.add(dx.mul(wander).mul(1.2)).toVar();
+    const slope = faceSlope(xf, dx).mul(height).mul(freq).toVar();
+    // Crags: an eroded height field on the face, stretched down the fall line, bump-lights it.
+    const stretch = rock.x.mul(freq).mul(0.5).toVar();
+    // The finest crags (four cycles per crag unit) fade out before they would alias.
+    const fine = fadeOut(0.18, 0.35, rock.x.mul(freq).mul(4).mul(px));
+    const crag = crags(vec2(x.mul(rock.x), q.y.mul(stretch)).add(seed), fine).toVar();
+    const bump = crag.yz.mul(vec2(rock.x.mul(freq), stretch)).mul(rock.y).toVar();
+    // The faces lean back more toward the foot (aprons of snow), and stand steep under the crests.
+    const apron = smoothstep(base.mul(0.2), base.mul(0.75), d).toVar();
+    const normal = vec3(
+        slope.negate().sub(bump.x),
+        mix(float(0.34), float(0.95), apron).sub(bump.y),
+        0.6,
+    ).normalize().toVar();
+    // A wide soft key: the curtains are a sky-wide light, so a face turns into shade over a broad
+    // band, never along a ruled line.
+    const facing = dot(normal, LIGHT_DIR).toVar();
+    const lit = smoothstep(-0.08, 0.6, facing).toVar();
+    // Bare rock only where it is too steep for snow to lie: the ribs under the crests.
+    const steep = slope.abs().mul(0.2).add(bump.length().mul(0.5)).add(crag.x.mul(0.35));
+    const bare = smoothstep(0.7, 1.0, steep.add(fadeOut(0.0, base.mul(0.35), d).mul(0.12)))
+        .mul(float(1).sub(apron.mul(0.9)));
+    // Ledges: snow dusting the tilted strata across the rock (faded out before they would alias).
+    const strata = q.y.mul(freq).mul(24).add(x.mul(2.2)).add(noise1(x.mul(2.3)).x.mul(3));
+    const ledgeLod = fadeOut(0.12, 0.25, freq.mul(24).mul(px));
+    const ledge = smoothstep(0.6, 0.85, noise1(strata).x).mul(ledgeLod);
+    const snow = float(1).sub(bare.mul(float(1).sub(ledge.mul(0.5)))).toVar();
+    // Dark forest climbs the foot of the range.
+    const forest = fadeOut(0.012, rock.w, rise.sub(crag.x.mul(0.03)));
+    const albedo = mix(float(0.3), float(0.92), snow).mul(float(1).sub(forest.mul(0.92)));
+    // Gullies sit in their own shade.
+    const hollow = crag.x.mul(0.5).add(0.74).toVar();
+    // The sky's fill lies on every upward face; where the key does not reach the snow is blue.
+    const fill = normal.y.mul(0.5).add(0.5).mul(hollow);
+    // (The curtains fill half the sky: much of their light falls on every face that looks up,
+    // so a shaded flank is dimmer and bluer, never black.)
+    const face = KEY.mul(glow).mul(lit).mul(hollow).mul(0.78)
+        .add(KEY.mul(glow).mul(normal.y.max(0)).mul(hollow).mul(0.5))
+        .add(FILL.mul(fill).mul(float(4.2).sub(lit.mul(2.2))))
+        .mul(albedo)
+        .toVar();
+    // The crest catches the curtains burning behind the range.
+    face.addAssign(RIM.mul(exp(d.div(px.mul(2.5)).negate())).mul(glow).mul(rock.z.mul(0.07)));
+    return face;
+}).setLayout({
+    name: 'aur_snowFace',
+    type: 'vec3',
+    inputs: [
+        { name: 'q', type: 'vec2' }, { name: 'depth', type: 'float' }, { name: 'shape', type: 'vec4' },
+        { name: 'rock', type: 'vec4' }, { name: 'scene', type: 'vec4' }, { name: 'keyLight', type: 'vec3' },
+        { name: 'fillLight', type: 'vec3' }, { name: 'rimLight', type: 'vec3' },
+    ],
+});
 
 /** Snow falling past the lens: most of it soft points, a few flakes out of focus. */
 const SNOW = {
@@ -689,7 +766,7 @@ export const MOODS = Object.freeze([
             stars: 1,
         },
         light: {
-            key: [0.1, 0.165, 0.16],
+            key: [0.075, 0.172, 0.138],
             fill: [0.0045, 0.0085, 0.02],
             rim: [0.2, 0.75, 0.5],
             ambient: 0,
@@ -701,7 +778,12 @@ export const MOODS = Object.freeze([
         pulse: true,
         motes: SNOW,
         grade: {
-            shadows: [0.86, 0.97, 1.08], highlights: [1.0, 1.02, 0.98], saturation: 1.0, contrast: 1.07, vignette: 0.42,
+            shadows: [0.86, 0.97, 1.08],
+            highlights: [1.0, 1.02, 0.98],
+            saturation: 1.0,
+            contrast: 1.07,
+            vignette: 0.42,
+            chroma: 0.35,
         },
         exposure: 1.0,
     },
@@ -741,7 +823,12 @@ export const MOODS = Object.freeze([
         pulse: true,
         motes: { ...SNOW, count: 70, gain: 0.3 },
         grade: {
-            shadows: [0.9, 0.95, 1.06], highlights: [1.03, 1.0, 0.97], saturation: 1.04, contrast: 1.08, vignette: 0.44,
+            shadows: [0.9, 0.95, 1.06],
+            highlights: [1.03, 1.0, 0.97],
+            saturation: 1.04,
+            contrast: 1.08,
+            vignette: 0.44,
+            chroma: 0.35,
         },
         exposure: 1.0,
     },
@@ -800,7 +887,12 @@ export const MOODS = Object.freeze([
             },
         ],
         grade: {
-            shadows: [0.86, 0.95, 1.1], highlights: [1.0, 1.0, 1.02], saturation: 0.92, contrast: 1.06, vignette: 0.44,
+            shadows: [0.86, 0.95, 1.1],
+            highlights: [1.0, 1.0, 1.02],
+            saturation: 0.92,
+            contrast: 1.06,
+            vignette: 0.44,
+            chroma: 0.35,
         },
         exposure: 1.05,
     },
@@ -842,33 +934,145 @@ export const MOODS = Object.freeze([
             ...SNOW, count: 60, gain: 0.25, colorB: [0.85, 0.9, 1.0],
         },
         grade: {
-            shadows: [0.88, 0.95, 1.08], highlights: [1.03, 1.0, 0.98], saturation: 0.95, contrast: 1.04, vignette: 0.4,
+            shadows: [0.88, 0.95, 1.08],
+            highlights: [1.03, 1.0, 0.98],
+            saturation: 0.95,
+            contrast: 1.04,
+            vignette: 0.4,
+            chroma: 0.35,
         },
         exposure: 1.0,
     },
 ]);
 
-const curtainCache = new Map();
-const snowFaceCache = new Map();
-/** The mood's own curtain and snow-face functions, built once per mood. */
-function moodFunctions(look) {
-    const key = look.id.replace(/-/g, '_');
-    if (!curtainCache.has(look.id)) curtainCache.set(look.id, makeCurtain(look.aurora, key));
-    if (!snowFaceCache.has(look.id)) snowFaceCache.set(look.id, makeSnowFace(look.light, key));
-    return { curtain: curtainCache.get(look.id), snowFace: snowFaceCache.get(look.id) };
-}
+/**
+ * The airs every mood passes through while a practice runs (stage/breath-airs.js): states of the
+ * display and of the night under it, as multipliers on the mood's own constants, so one list
+ * serves all four moods. The first is the mood as its poster shows it.
+ *   body, tops    the curtains' colour: the hem and body, and the tops (multipliers)
+ *   crown         how brightly the tops burn over the body
+ *   reach, lift   how tall the curtains stand, and how much higher (or lower) their feet hang
+ *   gain          how bright they are
+ *   rays          how strongly they are striped: under 1 a quiet glowing arc, over 1 all rays
+ *   diffuse       how much of the display's light the air scatters into a glow
+ *   sky, stars    the night sky's colour and how many stars it shows
+ *   fog           the ice fog on the lake
+ *   ruffle        how stirred the lake is: how far it draws the mirrored lights out
+ *   exposure, shadows, saturation   the lens (multipliers on the mood's grade)
+ * Every air keeps the body green: this is the emerald world.
+ */
+export const AIRS = Object.freeze([
+    {
+        id: 'emerald',
+        name: 'Emerald Curtains',
+        body: [1, 1, 1],
+        tops: [1, 1, 1],
+        crown: 1,
+        reach: 1,
+        lift: 0,
+        gain: 1,
+        rays: 1,
+        diffuse: 1,
+        sky: [1, 1, 1],
+        stars: 1,
+        fog: 1,
+        ruffle: 1,
+        exposure: 1,
+        shadows: [1, 1, 1],
+        saturation: 1,
+    },
+    {
+        // The display quietens to a low arc of teal light with hardly a ray in it, over a
+        // lake gone to glass; the sky above it opens, full of stars.
+        id: 'quiet-arc',
+        name: 'Quiet Arc',
+        body: [0.76, 1.0, 1.25],
+        tops: [0.85, 1.0, 1.15],
+        crown: 0.3,
+        reach: 0.6,
+        lift: -0.12,
+        gain: 0.96,
+        rays: 0.3,
+        diffuse: 1.6,
+        sky: [0.85, 0.98, 1.15],
+        stars: 1.55,
+        fog: 0.8,
+        ruffle: 0.55,
+        exposure: 1.03,
+        shadows: [0.96, 1.0, 1.04],
+        saturation: 0.96,
+    },
+    {
+        // It wakes: tall rayed curtains climb the sky with rose crowns, and a breeze draws their
+        // light out long on the water.
+        id: 'rose-crowns',
+        name: 'Rose Crowns',
+        body: [1.06, 1.0, 0.86],
+        tops: [1.5, 0.74, 0.92],
+        crown: 1.9,
+        reach: 1.3,
+        lift: 0.05,
+        gain: 0.9,
+        rays: 1.15,
+        diffuse: 0.9,
+        sky: [1.08, 0.94, 1.0],
+        stars: 0.85,
+        fog: 0.9,
+        ruffle: 1.3,
+        exposure: 0.98,
+        shadows: [1.03, 0.99, 1.0],
+        saturation: 1.06,
+    },
+    {
+        // Ice haze drifts in: the curtains soften into a glow that fills the low sky, the fog
+        // thickens on the lake and the stars go dim.
+        id: 'ice-haze',
+        name: 'Ice Haze',
+        body: [0.94, 1.0, 1.06],
+        tops: [1.0, 1.0, 1.0],
+        crown: 0.7,
+        reach: 0.9,
+        lift: -0.04,
+        gain: 0.9,
+        rays: 0.45,
+        diffuse: 3.2,
+        sky: [1.4, 1.5, 1.5],
+        stars: 0.35,
+        fog: 1.8,
+        ruffle: 0.8,
+        exposure: 1.0,
+        shadows: [1, 1, 1],
+        saturation: 0.9,
+    },
+    {
+        // The haze clears to a deep, cold sky: the green cools toward blue and the tops stand
+        // violet over it, among more stars than before.
+        id: 'violet-deep',
+        name: 'Violet Deep',
+        body: [0.8, 0.95, 1.15],
+        tops: [0.95, 0.9, 1.5],
+        crown: 1.9,
+        reach: 1.1,
+        lift: 0.02,
+        gain: 1.0,
+        rays: 1.05,
+        diffuse: 0.8,
+        sky: [0.76, 0.82, 1.1],
+        stars: 1.45,
+        fog: 0.7,
+        ruffle: 1.0,
+        exposure: 0.98,
+        shadows: [0.96, 0.98, 1.06],
+        saturation: 1.05,
+    },
+]);
 
 export function createAuroraWorld({ u, quality, mood }) {
     const look = MOODS.find((m) => m.id === mood?.id) ?? MOODS[0];
-    const { curtain, snowFace } = moodFunctions(look);
+    const airs = createAirs(AIRS.map((air) => ({ ...air, ...look.airs?.[air.id] })), { seconds: 64 });
+    const A = airs.u;
     const SKY_ZENITH = vec3(...look.sky.zenith);
     const SKY_HORIZON = vec3(...look.sky.horizon);
-    const AIRGLOW = vec3(...look.sky.airglow);
-    const AURORA_LIGHT = vec3(...look.light.key);
-    const SKY_LIGHT = vec3(...look.light.fill);
-    const MIST = vec3(...look.mist);
-    const GREEN = vec3(...look.aurora.green);
-    const HEM = vec3(...look.aurora.hem);
     const curtains = quality.detail >= 0.6 ? CURTAINS : CURTAINS.filter((c) => !c.optional);
     const rows = quality.detail >= 0.6 ? ROWS : ROWS.filter((_, index) => index % 2 === 0 || index === ROWS.length - 1);
     const mwOctaves = Math.max(2, quality.octaves - 2);
@@ -880,27 +1084,79 @@ export function createAuroraWorld({ u, quality, mood }) {
         /** A painted layer under the breathing camera, zoomed about the vanishing point. */
         const view = (q, k) => q.sub(vec2(0, horizon)).div(u.zoom.sub(1).mul(k).add(1)).add(vec2(0, horizon))
             .add(u.pan.mul(k));
-        const breath = u.breathSoft;
+        const breath = u.breathSoft.toVar();
+        // A held breath: the display glows in place, steadier.
+        const held = u.hold.mul(breath).toVar();
+        // The air's colours: the curtains' emission, and with it the light that falls on the snow.
+        const HEM = vec3(...look.aurora.hem).mul(A.body).toVar();
+        const GREEN = vec3(...look.aurora.green).mul(A.body).toVar();
+        const VIOLET = vec3(...look.aurora.violet).mul(A.tops).toVar();
+        const MAGENTA = vec3(...look.aurora.magenta).mul(A.tops).toVar();
+        const ROSE = vec3(...look.aurora.rose).mul(A.tops).toVar();
+        const AIRGLOW = vec3(...look.sky.airglow).mul(A.body).mul(A.diffuse).toVar();
+        // Under a moon (`ambient`) the key is moonlight and keeps its own colour.
+        const AURORA_LIGHT = (look.light.ambient > 0 ? vec3(...look.light.key) : vec3(...look.light.key).mul(A.body))
+            .toVar();
+        const SKY_LIGHT = vec3(...look.light.fill).mul(A.sky).toVar();
+        const RIM = vec3(...look.light.rim).mul(A.body).toVar();
+        const MIST = vec3(...look.mist).mul(A.body).toVar();
         // How brightly the sky burns: it lights the snow, the mist and the water too.
-        const glow = mix(float(0.24), float(1.15), breath).mul(look.gain).toVar();
-        // What lights the snow: the curtains, and under a moon a steady light that does not breathe.
-        const lit = look.light.ambient > 0 ? glow.add(look.light.ambient).toVar() : glow;
+        const glow = mix(float(0.3), float(1.1), breath).mul(A.gain).mul(look.gain).toVar();
+        // What lights the snow: the curtains, and under a moon (or the coming day) a light of its own.
+        // That light is steadier than the curtains', but it too lifts a little with the in-breath:
+        // where the display is only a faint veil, the snow is what shows the breath.
+        const lit = look.light.ambient > 0
+            ? glow.add(breath.mul(0.5).add(0.7).mul(look.light.ambient)).toVar() : glow;
         // This visit's own sky: the curtains hang a little differently each time.
         const visit = u.seed.sub(0.5).toVar();
+        // How tall the frame is: phones see the sheets hanging overhead.
+        const tall = smoothstep(1.25, 1.9, u.ext.y).toVar();
 
         // ── The lake: below the horizon the eye meets the sky in the water ─────────────────────
         const below = fadeOut(horizon.sub(u.px), horizon.add(u.px), p.y).toVar();
         const drop = horizon.sub(p.y).max(0.0015).toVar();
         const zw = float(LENS * EYE).div(drop).min(400).toVar();
         const xw = p.x.mul(zw).div(LENS).toVar();
-        // Slow ripples stir only the near water; the far lake is a mirror.
+        // The water is never quite a mirror. A slow swell lies across the view in long bands and
+        // rolls toward the eye; ripples stir the near water. What a pixel can show of them bends
+        // the mirrored picture (`wobble`); the rest, and all of the far water's, only draws the
+        // mirrored lights out up and down (`smear`, screen units): long soft streaks toward the eye.
         const wobble = vec2(0).toVar();
+        const smear = float(0).toVar();
+        const swell = float(0).toVar();
+        // The banks: the ground under this pixel, how far, how far across, and whether it is land.
+        // Narrow screens pull the banks in so the trees still frame the lake.
+        const bankScale = u.ext.x.div(1.78).clamp(0.55, 1.1).toVar();
+        const land = float(0).toVar();
+        const landEdge = float(0).toVar();
+        const ground = vec4(0).toVar();
         If(below.greaterThan(0), () => {
-            const windA = vec2(u.time.mul(0.05), u.time.mul(-0.12));
-            const windB = vec2(u.time.mul(-0.07), u.time.mul(0.16));
-            const rippleA = gnoise(vec2(xw.mul(0.5), zw.mul(1.4)).add(windA)).sub(0.5);
-            const rippleB = gnoise(vec2(xw.mul(1.2).add(7.1), zw.mul(3.1)).add(windB)).sub(0.5);
-            wobble.assign(vec2(rippleA.mul(0.3), rippleB).mul(exp(zw.mul(-0.05)).mul(0.03)));
+            const groundK = float(NEAR).mul(drop).div(LENS * EYE).min(2.2);
+            const gq = view(p, groundK).toVar();
+            const zg = float(LENS * EYE).div(horizon.sub(gq.y).max(0.0015)).min(600).toVar();
+            const xg = gq.x.mul(zg).div(LENS).toVar();
+            const metre = u.px.mul(zg).div(LENS).toVar();
+            landEdge.assign(inland(xg, zg, bankScale));
+            land.assign(smoothstep(metre.mul(-1.5), metre.mul(1.5), landEdge).mul(below));
+            ground.assign(vec4(gq, xg, zg));
+            // Open water only: a bank's own pixels show no mirror.
+            If(land.lessThan(0.999), () => {
+                const rolling = vec2(u.time.mul(0.012), u.time.mul(0.07));
+                const windA = vec2(u.time.mul(0.05), u.time.mul(-0.12));
+                const windB = vec2(u.time.mul(-0.07), u.time.mul(0.16));
+                const band = gnoise(vec2(xw.mul(0.06), zw.mul(0.42)).add(rolling)).sub(0.5).toVar();
+                const rippleA = gnoise(vec2(xw.mul(0.5), zw.mul(1.4)).add(windA)).sub(0.5);
+                const rippleB = gnoise(vec2(xw.mul(1.2).add(7.1), zw.mul(3.1)).add(windB)).sub(0.5);
+                // A band a pixel can no longer tell apart bends nothing: it only blurs.
+                const shownSwell = exp(zw.mul(-1 / 70));
+                const shownRipple = exp(zw.mul(-1 / 22));
+                swell.assign(band.mul(shownSwell));
+                wobble.assign(vec2(
+                    rippleA.mul(0.3).mul(shownRipple).mul(0.03),
+                    band.mul(shownSwell).mul(0.045).add(rippleB.mul(shownRipple).mul(0.03)),
+                ).mul(A.ruffle));
+                smear.assign(mix(float(0.003), float(0.075), smoothstep(0.0, 0.75, drop)).mul(A.ruffle));
+            });
         });
         const mirrored = vec2(p.x.add(wobble.x), horizon.mul(2).sub(p.y).add(wobble.y).max(horizon));
         const v = mix(p, mirrored, below).toVar();
@@ -908,58 +1164,9 @@ export function createAuroraWorld({ u, quality, mood }) {
         // ── The sky at v ─────────────────────────────────────────────────────────────────────
         const az = v.x.div(LENS).toVar();
         const el = v.y.sub(horizon).div(LENS).max(0.0004).toVar();
-        const flow = vec4(
-            u.breathInt.mul(0.75).add(u.time.mul(0.04)),
-            u.time.mul(0.03),
-            u.time.mul(0.45),
-            smoothstep(0.8, 1.0, u.breath),
-        ).toVar();
-        // The hem climbs and the curtains grow taller and brighter with the breath.
-        const height = mix(float(0.42), float(1.0), breath).mul(look.reach);
-        const state = vec4(breath.mul(0.24).sub(0.06), height, glow, u.px.div(LENS))
+        // The night air itself lifts a little with the in-breath (in the blue hour it is most of the light).
+        const sky = mix(SKY_HORIZON, SKY_ZENITH, smoothstep(0.0, 0.9, el)).mul(A.sky).mul(breath.mul(0.2).add(0.9))
             .toVar();
-        // How tall the frame is: phones see the sheets hanging overhead.
-        const tall = smoothstep(1.25, 1.9, u.ext.y).toVar();
-        const aurora = vec3(0).toVar();
-        const ray = vec2(az, el).toVar();
-        const hang = (c) => curtain(
-            ray,
-            vec4(c.z, c.arch, c.base, visit.mul(2.9).add(c.seed)),
-            vec4(...c.fold),
-            flow,
-            state,
-            vec4(c.rays, c.tall, c.overhead ? tall.mul(c.gain) : c.gain, c.solid),
-            c.lean,
-        );
-        curtains.filter((c) => !c.overhead).forEach((c) => aurora.addAssign(hang(c)));
-        // Sheets overhead only enter tall frames: a landscape frame never pays for them.
-        If(tall.greaterThan(0.001), () => {
-            curtains.filter((c) => c.overhead).forEach((c) => aurora.addAssign(hang(c)));
-        });
-        if (look.pulse) {
-            // Now and then a patch of diffuse aurora pulses below the curtains: it swells and fades
-            // three times over about eleven seconds (every beat ramps over more than a second), and
-            // is gone. The lake mirrors it.
-            const ev = eventWindow(u.time, float(43), float(11), float(0.8), u.seed.mul(61.7).add(4.2)).toVar();
-            const strength = ev.x.mul(u.life).toVar();
-            If(strength.greaterThan(0.001), () => {
-                const centre = vec2(
-                    hash21(vec2(ev.z, 3.7)).sub(0.5).mul(u.ext.x.min(1.5)),
-                    horizon.add(hash21(vec2(ev.z, 8.3)).mul(0.3).add(0.5)),
-                );
-                const d = v.sub(centre).div(vec2(0.5, 0.22));
-                const blob = exp(dot(d, d).negate());
-                const lumpQ = v.mul(vec2(3.2, 5.2)).add(vec2(ev.z.mul(37), u.time.mul(0.05)));
-                const lumps = smoothstep(0.42, 0.78, gnoise(lumpQ));
-                const beat = sin(ev.y.mul(Math.PI * 3)).toVar();
-                const swell = beat.mul(beat).mul(0.8).add(0.2);
-                aurora.addAssign(mix(GREEN, HEM, 0.3).mul(blob.mul(lumps).mul(swell).mul(strength)
-                    .mul(0.6)));
-            });
-        }
-        const shine = dot(aurora, LUMA).toVar();
-
-        const sky = mix(SKY_HORIZON, SKY_ZENITH, smoothstep(0.0, 0.9, el)).toVar();
         // Before dawn: a pale band of the coming day low on one side, warm at the horizon.
         const dawnLow = vec3(0).toVar();
         if (look.dawn) {
@@ -971,95 +1178,185 @@ export function createAuroraWorld({ u, quality, mood }) {
         // Light the aurora scatters into the low air.
         sky.addAssign(AIRGLOW.mul(exp(el.mul(-6))).mul(glow));
         // A bright display lights the whole lower sky a little (scattered light, diffuse aurora).
-        sky.addAssign(AIRGLOW.mul(exp(el.mul(-2.2))).mul(breath.mul(breath)).mul(0.35));
-        if (look.crown) {
-            // A great storm's red: a diffuse glow high overhead, above the curtains, in slow drifting patches.
-            // (Its weight smoothstep(0.3, 0.85, el) is exactly 0 lower down: drawn only above.)
-            If(el.greaterThan(0.3), () => {
-                const patchQ = vec2(az.mul(1.3), el.mul(2.2)).add(vec2(u.time.mul(0.01), visit.mul(7)));
-                const patches = gnoise(patchQ).mul(1.2).sub(0.1)
-                    .max(0);
-                sky.addAssign(vec3(...look.crown).mul(smoothstep(0.3, 0.85, el)).mul(patches).mul(glow));
+        sky.addAssign(AIRGLOW.mul(exp(el.mul(-3.2))).mul(breath.mul(breath)).mul(0.16));
+
+        // ── Two snow ranges: where they stand, before anything is painted behind them ──────────
+        // Tall frames stand the ranges a little higher, so they still hold the lake's far shore.
+        const peaks = mix(float(1), float(1.35), tall).toVar();
+        // In the water a range is drawn out a little too: its crest goes soft and its crags smooth.
+        const terrain = vec4(horizon, peaks, lit, u.px.add(smear.mul(0.35))).toVar();
+        const ranges = RANGES.map((range) => {
+            const q = view(v, range.k).toVar();
+            const shape = vec4(range.base, range.height, range.freq, range.seed);
+            const depth = float(-1).toVar();
+            If(v.y.lessThan(horizon.add(range.base + 0.04).add(peaks.mul(range.height))), () => {
+                depth.assign(crestDepth(q, shape, terrain));
             });
-        }
-        // The Milky Way: a faint band of unresolved stars with dark dust lanes.
-        // It rises from the lower left through the darker middle of the sky.
-        const band = vec2(0.55, 0.835);
-        const rel = v.sub(vec2(-0.45, horizon.add(0.75)));
-        const along = dot(rel, band);
-        const across = dot(rel, vec2(-0.835, 0.55));
-        const core = exp(across.mul(across).mul(-7)).toVar();
-        const milky = vec3(0).toVar();
-        If(core.greaterThan(look.sky.milky > 0 ? 0.004 : 2), () => {
-            const clouds = fbm(vec2(along.mul(2.4), across.mul(5)).add(3.3), mwOctaves);
-            const lanes = fbm(vec2(along.mul(4.6), across.mul(10)).add(9.1), mwOctaves);
-            const dust = smoothstep(0.5, 0.72, lanes).mul(exp(across.mul(across).mul(-40)));
-            milky.assign(MILKY.mul(core.mul(clouds.mul(1.3).sub(0.1).max(0))).mul(float(1).sub(dust.mul(0.75))));
+            const inside = smoothstep(terrain.w.mul(-1.5), terrain.w.mul(1.5), depth).toVar();
+            return {
+                range, q, shape, depth, inside,
+            };
         });
-        // Stars: thicker in the band, fainter behind the bright curtains and in the air near the horizon.
-        const stars = starfield(v, u, core.mul(0.9).add(0.75).mul(look.sky.stars));
-        // The curtains are translucent: the stars dim behind them but stay faintly visible.
-        const clear = float(1).div(shine.mul(1.3).add(1)).mul(smoothstep(0.01, 0.12, el));
-        sky.addAssign(milky.mul(look.sky.milky).add(stars).mul(clear));
-        if (look.moon) {
-            // A young moon: a crescent lit from below the horizon, the rest of the disc in faint
-            // earthshine, a soft glow in the cold air round it. The lake mirrors it.
-            const m = look.moon;
-            const centre = vec2(m.x, horizon.add(m.el));
-            const mq = v.sub(centre).div(m.radius).toVar();
-            const r = mq.length().toVar();
-            const out = r.sub(1).max(0).mul(m.radius).toVar();
-            const out2 = out.mul(out).toVar();
-            const aureole = float(0.05).div(out2.div(0.0016).add(1)).add(float(0.012).div(out2.div(0.06).add(1)));
-            sky.addAssign(vec3(...m.color).mul(aureole).mul(vec3(0.75, 0.85, 1.0)));
-            // From 1.2 pixels past the rim the disc's weight is exactly 0: draw the face only on the disc.
-            If(r.lessThan(u.px.mul(2 / m.radius).add(1)), () => {
-                const disc = softStep(0, float(1).sub(r).mul(m.radius), u, 1.2);
-                const toLimb = dot(mq, vec2(m.limb[0], m.limb[1]));
-                const side = dot(mq, vec2(-m.limb[1], m.limb[0]));
-                const terminator = sqrt(float(1).sub(side.mul(side)).max(0)).mul(m.thin);
-                const crescent = smoothstep(terminator.sub(0.07), terminator.add(0.07), toLimb);
-                const mottle = gnoise(mq.mul(2.6).add(7.7)).mul(0.3).add(0.82);
-                const face = vec3(...m.color).mul(crescent.mul(1.1).add(0.035)).mul(mottle);
-                sky.assign(mix(sky, face, disc));
+        // What stands in front of the sky here: a range's face, or a bank's snow.
+        const hidden = ranges.reduce((most, { inside }) => max(most, inside), land).toVar();
+
+        // ── The curtains, the stars and the moon: only where the sky shows ──────────────────────
+        const aurora = vec3(0).toVar();
+        If(hidden.lessThan(0.999), () => {
+            const flow = vec4(
+                u.breathInt.mul(0.62).add(u.time.mul(0.04)),
+                u.time.mul(0.022),
+                u.time.mul(0.36),
+                smoothstep(0.8, 1.0, u.breath),
+            ).toVar();
+            // The hem climbs and the curtains grow taller and brighter with the breath. On the long
+            // out-breath they go in order: the crowns fade first, then the body sinks, and the hem
+            // and its light on the water are the last to settle.
+            const height = mix(float(0.42), float(1.0), breath).mul(A.reach).mul(look.reach);
+            const state = vec4(breath.mul(0.24).sub(0.06).add(A.lift), height, glow, u.px.div(LENS))
+                .toVar();
+            const crown = mix(float(0.18), float(1), breath.mul(breath)).mul(A.crown).toVar();
+            // The mirror's smear, as altitude per unit distance along a sheet.
+            const drawn = smear.div(LENS).toVar();
+            const ray = vec2(az, el).toVar();
+            const hang = (c) => curtain(
+                ray,
+                vec4(c.z, c.arch, c.base, visit.mul(2.9).add(c.seed)),
+                vec4(...c.fold),
+                flow,
+                state,
+                vec4(c.rays, c.tall, c.overhead ? tall.mul(c.gain) : c.gain, c.solid),
+                vec4(c.lean, drawn, A.rays, crown),
+                HEM,
+                GREEN,
+                VIOLET,
+                MAGENTA,
+                ROSE,
+            );
+            curtains.filter((c) => !c.overhead).forEach((c) => aurora.addAssign(hang(c)));
+            // Sheets overhead only enter tall frames: a landscape frame never pays for them.
+            If(tall.greaterThan(0.001), () => {
+                curtains.filter((c) => c.overhead).forEach((c) => aurora.addAssign(hang(c)));
             });
-        }
-        sky.addAssign(aurora);
-        // Now and then a meteor; the lake mirrors it.
-        sky.addAssign(shootingStar(v, u, {
-            period: 23,
-            duration: 1.3,
-            chance: 0.6,
-            salt: 2.1,
-            area: [u.ext.x.mul(-0.85), horizon.add(0.55), u.ext.x.mul(0.85), horizon.add(1.15)],
-            travel: 0.62,
-            length: 0.34,
-            color: [0.85, 0.95, 1.0],
-            gain: 1.3,
-        }).mul(smoothstep(0.02, 0.1, el)));
+            if (look.pulse) {
+                // Now and then a patch of diffuse aurora pulses below the curtains: it swells and fades
+                // three times over about eleven seconds (every beat ramps over more than a second), and
+                // is gone. The lake mirrors it.
+                const ev = eventWindow(u.time, float(43), float(11), float(0.8), u.seed.mul(61.7).add(4.2)).toVar();
+                const strength = ev.x.mul(u.life).toVar();
+                If(strength.greaterThan(0.001), () => {
+                    const centre = vec2(
+                        hash21(vec2(ev.z, 3.7)).sub(0.5).mul(u.ext.x.min(1.5)),
+                        horizon.add(hash21(vec2(ev.z, 8.3)).mul(0.3).add(0.5)),
+                    );
+                    const d = v.sub(centre).div(vec2(0.5, 0.22));
+                    const blob = exp(dot(d, d).negate());
+                    const lumpQ = v.mul(vec2(3.2, 5.2)).add(vec2(ev.z.mul(37), u.time.mul(0.05)));
+                    const lumps = smoothstep(0.42, 0.78, gnoise(lumpQ));
+                    const beat = sin(ev.y.mul(Math.PI * 3)).toVar();
+                    const swelling = beat.mul(beat).mul(0.8).add(0.2);
+                    aurora.addAssign(mix(GREEN, HEM, 0.3).mul(blob.mul(lumps).mul(swelling).mul(strength)
+                        .mul(0.6)));
+                });
+            }
+            const shine = dot(aurora, LUMA).toVar();
+            if (look.crown) {
+                // A great storm's red: a diffuse glow high overhead, above the curtains, in slow drifting patches.
+                // (Its weight smoothstep(0.3, 0.85, el) is exactly 0 lower down: drawn only above.)
+                If(el.greaterThan(0.3), () => {
+                    const patchQ = vec2(az.mul(1.3), el.mul(2.2)).add(vec2(u.time.mul(0.01), visit.mul(7)));
+                    const patches = gnoise(patchQ).mul(1.2).sub(0.1)
+                        .max(0);
+                    sky.addAssign(vec3(...look.crown).mul(A.tops).mul(smoothstep(0.3, 0.85, el)).mul(patches)
+                        .mul(glow)
+                        .mul(crown.min(1.5)));
+                });
+            }
+            // The Milky Way: a faint band of unresolved stars with dark dust lanes.
+            // It rises from the lower left through the darker middle of the sky.
+            const band = vec2(0.55, 0.835);
+            const rel = v.sub(vec2(-0.45, horizon.add(0.75)));
+            const along = dot(rel, band);
+            const across = dot(rel, vec2(-0.835, 0.55));
+            const core = exp(across.mul(across).mul(-7)).toVar();
+            const milky = vec3(0).toVar();
+            If(core.greaterThan(look.sky.milky > 0 ? 0.004 : 2), () => {
+                const clouds = fbm(vec2(along.mul(2.4), across.mul(5)).add(3.3), mwOctaves);
+                const lanes = fbm(vec2(along.mul(4.6), across.mul(10)).add(9.1), mwOctaves);
+                const dust = smoothstep(0.5, 0.72, lanes).mul(exp(across.mul(across).mul(-40)));
+                milky.assign(MILKY.mul(core.mul(clouds.mul(1.3).sub(0.1).max(0))).mul(float(1).sub(dust.mul(0.75))));
+            });
+            // Stars: thicker in the band, fainter behind the bright curtains and in the air near the
+            // horizon. Ruffled water mirrors none: a point of light is drawn out to nothing.
+            const stars = auroraStars(v, u, core.mul(0.9).add(0.75).mul(A.stars).mul(look.sky.stars), held);
+            // The curtains are translucent: the stars dim behind them but stay faintly visible.
+            const clear = float(1).div(shine.mul(1.3).add(1)).mul(smoothstep(0.01, 0.12, el))
+                .mul(fadeOut(0.004, 0.03, smear));
+            sky.addAssign(milky.mul(look.sky.milky).mul(A.stars.min(1.2)).add(stars).mul(clear));
+            if (look.moon) {
+                // A young moon: a crescent lit from below the horizon, the rest of the disc in faint
+                // earthshine, a soft glow in the cold air round it. The lake mirrors it.
+                const m = look.moon;
+                const centre = vec2(m.x, horizon.add(m.el));
+                const mq = v.sub(centre).div(m.radius).toVar();
+                const r = mq.length().toVar();
+                const out = r.sub(1).max(0).mul(m.radius).toVar();
+                const out2 = out.mul(out).toVar();
+                const aureole = float(0.05).div(out2.div(0.0016).add(1)).add(float(0.012).div(out2.div(0.06).add(1)));
+                sky.addAssign(vec3(...m.color).mul(aureole).mul(vec3(0.75, 0.85, 1.0)));
+                // From 1.2 pixels past the rim the disc's weight is exactly 0: draw the face only on the disc.
+                If(r.lessThan(u.px.mul(2 / m.radius).add(1)), () => {
+                    const disc = softStep(0, float(1).sub(r).mul(m.radius), u, 1.2);
+                    const toLimb = dot(mq, vec2(m.limb[0], m.limb[1]));
+                    const side = dot(mq, vec2(-m.limb[1], m.limb[0]));
+                    const terminator = sqrt(float(1).sub(side.mul(side)).max(0)).mul(m.thin);
+                    const crescent = smoothstep(terminator.sub(0.07), terminator.add(0.07), toLimb);
+                    const mottle = gnoise(mq.mul(2.6).add(7.7)).mul(0.3).add(0.82);
+                    const face = vec3(...m.color).mul(crescent.mul(1.1).add(0.035)).mul(mottle);
+                    sky.assign(mix(sky, face, disc));
+                });
+            }
+            sky.addAssign(aurora);
+            // Now and then a meteor; the lake mirrors it.
+            sky.addAssign(shootingStar(v, u, {
+                period: 23,
+                duration: 1.3,
+                chance: 0.6,
+                salt: 2.1,
+                area: [u.ext.x.mul(-0.85), horizon.add(0.55), u.ext.x.mul(0.85), horizon.add(1.15)],
+                travel: 0.62,
+                length: 0.34,
+                color: [0.85, 0.95, 1.0],
+                gain: 1.3,
+            }).mul(smoothstep(0.02, 0.1, el)));
+        });
         // What the far air looks like: the ranges and the far shore dissolve into it.
-        const haze = SKY_HORIZON.mul(1.25).add(AIRGLOW.mul(glow).mul(0.35)).add(aurora.mul(0.02)).add(dawnLow.mul(0.25))
+        const haze = SKY_HORIZON.mul(A.sky).mul(1.25).add(AIRGLOW.mul(glow).mul(0.35)).add(aurora.mul(0.02))
+            .add(dawnLow.mul(0.25))
             .toVar();
         const col = sky.toVar();
 
-        // ── Two snow ranges ──────────────────────────────────────────────────────────────────
-        // Tall frames stand the ranges a little higher, so they still hold the lake's far shore.
-        const peaks = mix(float(1), float(1.35), tall).toVar();
-        const terrain = vec4(horizon, peaks, lit, u.px).toVar();
-        RANGES.forEach((range) => If(v.y.lessThan(horizon.add(range.base + 0.04).add(peaks.mul(range.height))), () => {
-            const q = view(v, range.k).toVar();
+        // ── The ranges' faces ────────────────────────────────────────────────────────────────
+        ranges.forEach(({
+            range, q, shape, depth, inside,
+        }) => If(inside.greaterThan(0), () => {
             const face = snowFace(
                 q,
-                vec4(range.base, range.height, range.freq, range.seed),
+                depth,
+                shape,
                 vec4(range.crag, range.bump, range.rim, 0.035 + range.k * 0.3),
                 terrain,
-            ).toVar();
+                AURORA_LIGHT,
+                SKY_LIGHT,
+                RIM,
+            );
             // Air between: the far range sinks into the haze, and so does every foot.
-            const foot = exp(q.y.sub(horizon).max(0).mul(-34));
-            col.assign(mix(col, mix(face.xyz, haze, foot.mul(0.3).add(range.haze)), face.w));
+            const foot = exp(q.y.sub(horizon).max(0).mul(-34)).toVar();
+            col.assign(mix(col, mix(face, haze, foot.mul(0.3).add(range.haze)), inside));
             // Mist pooled at the foot of the range.
             const mist = gnoise(vec2(q.x.mul(3), u.time.mul(0.02).add(range.seed))).mul(0.6).add(0.4);
-            col.addAssign(MIST.mul(foot).mul(mist).mul(lit).mul(0.3));
+            col.addAssign(MIST.mul(foot).mul(mist).mul(lit).mul(0.3)
+                .mul(inside));
         }));
 
         // ── The far shore: a dark band of forest along the water, a thin snow line ──────────
@@ -1080,7 +1377,12 @@ export function createAuroraWorld({ u, quality, mood }) {
         const lookDown = drop.div(LENS);
         const slant = sqrt(p.x.div(LENS).mul(p.x.div(LENS)).add(lookDown.mul(lookDown)).add(1));
         const reflect = fresnel(lookDown.div(slant), 0.02).mul(0.85).add(0.08).toVar();
-        const water = col.mul(WATER_TINT).mul(reflect).add(WATER_DEEP);
+        // The swell's flanks: the one turned to the eye mirrors a darker, lower sky, the one turned
+        // away a brighter, higher one. Faint bands of it lie across the whole lake, so the water
+        // is there even where it mirrors nothing but the dark.
+        const flank = swell.mul(A.ruffle).mul(0.9).add(1);
+        const water = col.mul(WATER_TINT).mul(reflect).mul(flank).add(WATER_DEEP)
+            .add(AIRGLOW.mul(glow).mul(swell.max(0)).mul(reflect).mul(0.25));
         col.assign(mix(col, water, below));
 
         // ── Ice fog smoking on the lake ─────────────────────────────────────────────────────
@@ -1094,12 +1396,16 @@ export function createAuroraWorld({ u, quality, mood }) {
                 const depth = dy.negate().max(0).add(0.04).toVar();
                 const fogQ = vec2(p.x.div(depth).mul(0.3), float(0.5).div(depth))
                     .add(vec2(u.time.mul(0.02).add(u.seed.mul(13.1)), u.time.mul(-0.006)));
-                const banks = smoothstep(0.3, 0.75, fbm(fogQ, 3)).toVar();
+                // (Along the far shore the banks close into one even layer: seen edge-on their gaps
+                // would stand as a row of dark dashes on the waterline.)
+                const banks = mix(smoothstep(0.3, 0.75, fbm(fogQ, 3)), float(0.62), exp(depth.sub(0.04).mul(-16)))
+                    .toVar();
                 const under = dy.min(0).toVar();
                 const lay = float(1).div(under.mul(under).div(0.014).add(1));
                 const rise = exp(dy.max(0).div(banks.mul(0.035).add(0.012)).negate());
                 const breathe = float(1.15).sub(breath.mul(0.3));
                 const density = lay.mul(rise).mul(banks.mul(0.8).add(0.2)).mul(breathe)
+                    .mul(A.fog)
                     .mul(look.fog * 0.9)
                     .min(0.85);
                 const fogTint = haze.mul(2.2).add(MIST.mul(lit).mul(0.7));
@@ -1108,51 +1414,43 @@ export function createAuroraWorld({ u, quality, mood }) {
         }
 
         // ── Snowy banks with spruce on both sides ───────────────────────────────────────────
-        // Narrow screens pull the banks in so the trees still frame the lake.
-        const bankScale = u.ext.x.div(1.78).clamp(0.55, 1.1).toVar();
-        // The ground under this pixel: how far, how far across, and whether it is land.
-        const land = float(0).toVar();
-        If(below.greaterThan(0), () => {
-            const groundK = float(NEAR).mul(drop).div(LENS * EYE).min(2.2);
-            const gq = view(p, groundK).toVar();
-            const zg = float(LENS * EYE).div(horizon.sub(gq.y).max(0.0015)).min(600).toVar();
-            const xg = gq.x.mul(zg).div(LENS).toVar();
-            const metre = u.px.mul(zg).div(LENS).toVar();
-            const landEdge = inland(xg, zg, bankScale).toVar();
-            land.assign(smoothstep(metre.mul(-1.5), metre.mul(1.5), landEdge).mul(below));
-            If(land.greaterThan(0), () => {
-                // Wind-packed drifts and sastrugi, bump-lit by the aurora ahead; the bank's low front
-                // face stands in shadow under a snow lip.
-                const drift = noise2(vec2(xg.mul(0.3), zg.mul(0.5))).toVar();
-                const sastrugi = noise2(vec2(xg.mul(1.6), zg.mul(3.2)).add(4.4)).toVar();
-                const groundNormal = vec3(
-                    drift.y.mul(0.3 * 0.7).add(sastrugi.y.mul(1.6 * 0.12)).negate(),
-                    1,
-                    drift.z.mul(0.5 * 0.7).add(sastrugi.z.mul(3.2 * 0.12)).negate(),
-                ).normalize();
-                const groundLit = dot(groundNormal, GROUND_LIGHT).max(0);
-                const lipWidth = zg.mul(0.02).add(0.25);
-                const bankFace = fadeOut(0.25, 0.7, landEdge.div(lipWidth));
-                // Deeper in, the snow lies in the forest's shade.
-                const forestShade = smoothstep(1.0, 7.0, landEdge).mul(0.5).add(bankFace.mul(0.75)).min(0.85);
-                const snowGround = AURORA_LIGHT.mul(lit).mul(groundLit).mul(0.3).add(SKY_LIGHT.mul(1.4))
-                    .mul(drift.x.mul(0.3).add(0.75))
-                    .mul(float(1).sub(forestShade));
-                col.assign(mix(col, snowGround, land));
-                // Frost: here and there an ice crystal on the open snow catches the light and
-                // twinkles slowly (cells of about three pixels, fixed to the ground as the lens moves).
-                const frostQ = gq.div(u.px.mul(3)).toVar();
-                const crystal = hash21(floor(frostQ).add(17.7)).toVar();
-                const spot = fract(frostQ).sub(0.5);
-                const rate = fract(crystal.mul(7)).mul(0.8).add(0.5);
-                const twinkle = sin(u.time.mul(rate).add(crystal.mul(90))).mul(0.5).add(0.5);
-                const frost = smoothstep(0.968, 0.99, crystal).mul(exp(dot(spot, spot).mul(-14)))
-                    .mul(twinkle.mul(twinkle).mul(twinkle));
-                col.addAssign(vec3(0.75, 0.92, 1.0).mul(frost).mul(lit.mul(0.6).add(0.25)).mul(land)
-                    .mul(float(1).sub(forestShade)));
-                const lipBank = landEdge.div(lipWidth).sub(0.85).mul(3);
-                col.addAssign(AURORA_LIGHT.mul(exp(lipBank.mul(lipBank).negate())).mul(lit).mul(land).mul(0.06));
-            });
+        If(land.greaterThan(0), () => {
+            const gq = ground.xy;
+            const xg = ground.z;
+            const zg = ground.w;
+            // Wind-packed drifts and sastrugi, bump-lit by the aurora ahead; the bank's low front
+            // face stands in shadow under a snow lip.
+            const drift = noise2(vec2(xg.mul(0.3), zg.mul(0.5))).toVar();
+            const sastrugi = noise2(vec2(xg.mul(1.6), zg.mul(3.2)).add(4.4)).toVar();
+            const groundNormal = vec3(
+                drift.y.mul(0.3 * 0.7).add(sastrugi.y.mul(1.6 * 0.12)).negate(),
+                1,
+                drift.z.mul(0.5 * 0.7).add(sastrugi.z.mul(3.2 * 0.12)).negate(),
+            ).normalize();
+            const groundLit = dot(groundNormal, GROUND_LIGHT).max(0);
+            const lipWidth = zg.mul(0.02).add(0.25).toVar();
+            const bankFace = fadeOut(0.25, 0.7, landEdge.div(lipWidth));
+            // Deeper in, the snow lies in the forest's shade.
+            const forestShade = smoothstep(1.0, 7.0, landEdge).mul(0.5).add(bankFace.mul(0.75)).min(0.85)
+                .toVar();
+            // The open snow by the water takes the curtains' own colour: emerald light over snow.
+            const snowGround = AURORA_LIGHT.mul(lit).mul(groundLit).mul(0.44).add(SKY_LIGHT.mul(2.0))
+                .mul(drift.x.mul(0.3).add(0.75))
+                .mul(float(1).sub(forestShade));
+            col.assign(mix(col, snowGround, land));
+            // Frost: here and there an ice crystal on the open snow catches the light and
+            // twinkles slowly (cells of about three pixels, fixed to the ground as the lens moves).
+            const frostQ = gq.div(u.px.mul(3)).toVar();
+            const crystal = hash21(floor(frostQ).add(17.7)).toVar();
+            const spot = fract(frostQ).sub(0.5);
+            const rate = fract(crystal.mul(7)).mul(0.8).add(0.5);
+            const twinkle = sin(u.time.mul(rate).add(crystal.mul(90))).mul(0.5).add(0.5);
+            const frost = smoothstep(0.968, 0.99, crystal).mul(exp(dot(spot, spot).mul(-14)))
+                .mul(twinkle.mul(twinkle).mul(twinkle));
+            col.addAssign(vec3(0.75, 0.92, 1.0).mul(frost).mul(lit.mul(0.6).add(0.25)).mul(land)
+                .mul(float(1).sub(forestShade)));
+            const lipBank = landEdge.div(lipWidth).sub(0.85).mul(3);
+            col.addAssign(AURORA_LIGHT.mul(exp(lipBank.mul(lipBank).negate())).mul(lit).mul(land).mul(0.06));
         });
         const open = float(1).sub(land).mul(below).toVar();
 
@@ -1170,8 +1468,12 @@ export function createAuroraWorld({ u, quality, mood }) {
             const rowBand = q.y.lessThan(horizon.add(29 / row.z)).and(q.y.greaterThan(horizon.sub(34 / row.z)));
             If(q.x.abs().greaterThan(shoreline).and(rowBand), () => {
                 const tree = grove(q, vec4(row.z, row.cell, row.seed, 0), scene).toVar();
+                // Needles are nearly black; the snow on the boughs is what shows the light, and it is
+                // what gives a tree its tiers and its lit flank. Far rows stand in the air.
                 const haziness = (1 - Math.exp(-row.z / 70)) * 0.4;
-                const shade = mix(SPRUCE.add(SPRUCE_SNOW.mul(tree.y).mul(lit)), haze, haziness).toVar();
+                const falling = AURORA_LIGHT.mul(lit).mul(tree.w).add(SKY_LIGHT.mul(0.6));
+                const needles = SPRUCE.add(falling.mul(NEEDLE_ALBEDO));
+                const shade = mix(mix(needles, falling.mul(BOUGH_SNOW), tree.y), haze, haziness).toVar();
                 col.assign(mix(col, shade, tree.x.mul(tree.z)));
                 col.assign(mix(col, shade.mul(reflect).add(WATER_DEEP), tree.x.mul(float(1).sub(tree.z)).mul(open)));
             });
@@ -1179,6 +1481,10 @@ export function createAuroraWorld({ u, quality, mood }) {
         return col;
     })();
 
+    // The lens turns with the air: multipliers on the mood's own grade, written into arrays kept here.
+    const lensLook = {
+        exposure: look.exposure, saturation: look.grade.saturation, shadows: [...look.grade.shadows],
+    };
     return {
         backdrop,
         motes: look.motes,
@@ -1188,5 +1494,13 @@ export function createAuroraWorld({ u, quality, mood }) {
         grade: look.grade,
         camera: { dolly: 0.04, drift: [0.035, 0.012], period: 70 },
         exposure: look.exposure,
+        update(frame) {
+            airs.update(frame.air, frame.seed);
+            const { now } = airs;
+            lensLook.exposure = look.exposure * now.exposure;
+            lensLook.saturation = look.grade.saturation * now.saturation;
+            for (let i = 0; i < 3; i++) lensLook.shadows[i] = look.grade.shadows[i] * now.shadows[i];
+            frame.tune(lensLook);
+        },
     };
 }
