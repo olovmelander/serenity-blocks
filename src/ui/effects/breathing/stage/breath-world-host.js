@@ -6,7 +6,7 @@
  * both hand it a WebGPURenderer (WebGPU or its WebGL2 backend), a scene and a camera, so the
  * artwork iterated in the playground is the artwork that ships.
  *
- * A world is { backdrop, objects, motes, bloom, shafts, grade, camera, exposure, update, dispose }.
+ * A world is { backdrop, objects, motes, bloom, shafts, grade, camera, exposure, hold, update, dispose }.
  * It is built in one of its moods (stage/breath-moods.js): a visit picks one, and the host keeps
  * it for the rest of its life, so a session that returns to a world finds the same scene.
  * A session's next world can be built ahead, off screen (prepareWorld), and compiled for the
@@ -18,6 +18,13 @@
  * faster than the breath. Meshes see the real camera move; painted layers follow through
  * `layer(p, u, k)` (breath-tsl.js), so near things slide past far ones. Reduced motion and a
  * session's stillness hold the camera.
+ *
+ * A hold is seen: while the breath is held (lungs full) or resting (lungs empty) the scene clock
+ * slows to a fraction of its pace, eased in and out, so everything a world animates on `u.time`
+ * goes nearly still with the breath and moves again with it. `u.hold` says how held it is.
+ *
+ * The air clock (`u.air`, `frame.air`) counts the seconds a practice has run and never slows:
+ * a world's airs (stage/breath-airs.js) turn its light, colour and weather by it.
  */
 import * as THREE from 'three/webgpu';
 import { positionGeometry, vec4 } from 'three/tsl';
@@ -71,6 +78,8 @@ export function breathPixelRatio(quality, width, height, devicePixelRatio = 1) {
 const SESSION_CALM = {
     grounding: 0.25, active: 0, retention: 1, carry: 0.45, recovery: 0.35, integration: 0.8,
 };
+/** How much of its pace the scene clock gives up while the breath is held (a world may state its own `hold`). */
+const HOLD_STILLNESS = 0.72;
 const CAMERA_DISTANCE = 6;
 /** dolly: how far the view leans in at full lungs; drift: slow wander (hero units); period in seconds. */
 const DEFAULT_RIG = Object.freeze({ dolly: 0.035, drift: [0.03, 0.016], period: 56 });
@@ -141,6 +150,13 @@ export class BreathWorldHost {
         this.lastBreath = null;
         this.calm = 0;
         this.calmTarget = 0;
+        /** 0..1, how held the breath is now (eased), and what it is heading for. */
+        this.hold = 0;
+        this.holdTarget = 0;
+        this.holdStillness = HOLD_STILLNESS;
+        /** Seconds this practice has run: the clock a world's airs turn by. Never slowed. */
+        this.air = 0;
+        this.airPin = null;
         this.reducedMotion = false;
         this.width = 1;
         this.height = 1;
@@ -157,6 +173,10 @@ export class BreathWorldHost {
         this._frameState = {
             time: 0, delta: 0, breath: 0, breathSoft: 0, phase: 0, progress: 0, life: 1, ext: null, zoom: 1, pan: null,
         };
+        // How held the breath is, the practice's seconds (the air clock), the visit seed, and the lens.
+        Object.assign(this._frameState, {
+            hold: 0, air: 0, seed: 0.5, tune: (look) => this.tuneLens(look),
+        });
         this._light = { x: 0.5, y: 0.5, region: null };
         this._lensState = {
             breath: 0, light: null, region: null, aspect: 1,
@@ -189,6 +209,7 @@ export class BreathWorldHost {
         this.world = world;
         this.worldId = pick.worldId;
         this.rig = { ...DEFAULT_RIG, ...world.camera };
+        this.holdStillness = Number.isFinite(world.hold) ? THREE.MathUtils.clamp(world.hold, 0, 1) : HOLD_STILLNESS;
         this.exposure = world.exposure ?? 1;
         this.post?.setWorld(world);
         this._fitCamera();
@@ -333,6 +354,28 @@ export class BreathWorldHost {
         u.breath.value = Number.isFinite(breath) ? THREE.MathUtils.clamp(breath, 0, 1) : 0;
         u.phase.value = phase;
         u.phaseT.value = THREE.MathUtils.clamp(progress, 0, 1);
+        // Phase 1 holds the lungs full, phase 3 rests them empty: the world holds still with both.
+        this.holdTarget = phase === 1 || phase === 3 ? 1 : 0;
+    }
+
+    /**
+     * Pin the air clock (seconds) for a preview or a capture of a later air; null lets it run.
+     * @param {number|null} seconds
+     */
+    setAirClock(seconds) {
+        this.airPin = Number.isFinite(seconds) ? Math.max(0, seconds) : null;
+        if (this.airPin !== null) this.air = this.airPin;
+    }
+
+    /**
+     * A world's airs may turn the lens with them: any of `exposure`, `bloom` (strength),
+     * `shadows`, `highlights`, `saturation`, `contrast`, `vignette`, `shafts` (strength),
+     * `shaftTint`. Called from a world's update, every frame if it likes: it only writes uniforms.
+     */
+    tuneLens(look) {
+        if (!look) return;
+        if (Number.isFinite(look.exposure)) this.exposure = look.exposure;
+        this.post?.tune(look);
     }
 
     setSessionPhase(type) { this.calmTarget = SESSION_CALM[type] ?? 0; }
@@ -387,9 +430,12 @@ export class BreathWorldHost {
     /** Advance scene clocks by `delta` seconds. */
     step(delta) {
         this.calm += (this.calmTarget - this.calm) * (1 - Math.exp(-delta * 0.9));
+        // A hold settles over about half a second and lets go a little more slowly.
+        this.hold += (this.holdTarget - this.hold) * (1 - Math.exp(-delta * (this.holdTarget > this.hold ? 2.4 : 1.7)));
         // Reduced motion freezes ambient drift; the breath itself keeps moving the scene.
-        const pace = this.reducedMotion ? 0 : 1 - this.calm * 0.7;
+        const pace = this.reducedMotion ? 0 : (1 - this.calm * 0.7) * (1 - this.hold * this.holdStillness);
         this.time += delta * pace;
+        if (this.airPin === null) this.air += delta;
         // Occasional events (a meteor, a breaching whale) fade away under stillness and reduced motion.
         this.life += (this._lifeTarget() - this.life) * (1 - Math.exp(-delta * 0.8));
         const { breath } = this.uniforms;
@@ -410,6 +456,8 @@ export class BreathWorldHost {
         this.time = time;
         this.breathIntegral = breathIntegral;
         this.calm = this.calmTarget;
+        this.hold = this.holdTarget;
+        this.air = this.airPin ?? time;
         this.life = this._lifeTarget();
         this.breathSoft = this.uniforms.breath.value;
         this.breathVel = 0;
@@ -425,6 +473,8 @@ export class BreathWorldHost {
         u.life.value = this.life;
         u.breathInt.value = this.breathIntegral;
         u.calm.value = this.calm;
+        u.hold.value = this.hold;
+        u.air.value = this.air;
         u.breathSoft.value = this.breathSoft;
         u.breathVel.value = this.breathVel;
         this._moveCamera();
@@ -440,6 +490,9 @@ export class BreathWorldHost {
             frame.ext = u.ext.value;
             frame.zoom = u.zoom.value;
             frame.pan = u.pan.value;
+            frame.hold = this.hold;
+            frame.air = this.air;
+            frame.seed = u.seed.value;
             this.world.update(frame);
         }
         if (this.post) {

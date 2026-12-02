@@ -472,6 +472,80 @@ describe('breathing world moods', () => {
         host.dispose();
     });
 
+    it('slows the scene while the breath is held, eased in and out, and never the air clock', () => {
+        const { host } = createHost();
+        host.setWorld('box-breathing');
+        host.setBreath({ breath: 1, phase: 1, progress: 0 });
+        // The hold settles in: the first tenth of a second is still close to full pace.
+        host.step(0.1);
+        expect(host.time).toBeGreaterThan(0.08);
+        expect(host.uniforms.hold.value).toBeGreaterThan(0);
+        expect(host.uniforms.hold.value).toBeLessThan(0.3);
+        for (let i = 0; i < 40; i++) host.step(0.1);
+        expect(host.uniforms.hold.value).toBeGreaterThan(0.99);
+        const before = host.time;
+        host.step(1);
+        expect(host.time - before).toBeCloseTo(0.28, 2);
+        // The rest with the lungs empty holds the world too; the out-breath lets it go.
+        host.setBreath({ breath: 0, phase: 3, progress: 0.5 });
+        host.step(1);
+        expect(host.uniforms.hold.value).toBeGreaterThan(0.99);
+        host.setBreath({ breath: 0.5, phase: 2, progress: 0.5 });
+        for (let i = 0; i < 60; i++) host.step(0.1);
+        expect(host.uniforms.hold.value).toBeLessThan(0.01);
+        // The air clock counted every second of it.
+        expect(host.uniforms.air.value).toBeCloseTo(12.1, 6);
+        // A capture lands held or free at once.
+        host.setBreath({ breath: 1, phase: 1, progress: 0.2 });
+        host.seek(30);
+        expect(host.uniforms.hold.value).toBe(1);
+        expect(host.uniforms.air.value).toBe(30);
+        host.dispose();
+    });
+
+    it('lets a world state how still its holds are', () => {
+        const { host } = createHost();
+        host.setWorld('box-breathing');
+        host.world.hold = 0.5;
+        host.holdStillness = 0.5;
+        host.setBreath({ breath: 1, phase: 1 });
+        host.seek(0);
+        host.step(1);
+        expect(host.time).toBeCloseTo(0.5, 6);
+        host.dispose();
+    });
+
+    it('keeps the air clock running under reduced motion and stillness, and pins it on request', () => {
+        const { host } = createHost();
+        host.setWorld('calm-sleep');
+        host.setReducedMotion(true);
+        host.setSessionPhase('retention');
+        host.step(2);
+        expect(host.time).toBe(0);
+        expect(host.uniforms.air.value).toBeCloseTo(2, 6);
+        host.setAirClock(140);
+        host.step(1);
+        expect(host.uniforms.air.value).toBe(140);
+        host.seek(5);
+        expect(host.uniforms.air.value).toBe(140);
+        host.setAirClock(null);
+        host.seek(5);
+        expect(host.uniforms.air.value).toBe(5);
+        host.dispose();
+    });
+
+    it('hands a world the hold, the air clock, the visit seed and the lens each frame', () => {
+        const { host } = createHost();
+        host.setWorld('deep-relaxation', { seed: 0.3 });
+        let seen = null;
+        host.world.update = (frame) => { seen = { ...frame }; frame.tune({ exposure: 1.25 }); };
+        host.setBreath({ breath: 1, phase: 1 });
+        host.seek(40);
+        expect(seen).toMatchObject({ hold: 1, air: 40, seed: 0.3 });
+        expect(host.exposure).toBe(1.25);
+        host.dispose();
+    });
+
     it('lets events happen only while the world is free to move', () => {
         const { host } = createHost();
         host.setWorld('calm-sleep');
