@@ -479,15 +479,21 @@
    with a fade of its own (the rail) returns by that. */
 :where(.single-player-stage, #multiplayer-container, #playback-controls, #demo-indicator, #goal-complete-overlay,
     #sb-play-rail, #serenity-world-bar, #serenity-first-hints, #serenity-effects) {
-    transition: opacity var(--sb-dur-1) var(--sb-ease-lock), visibility 0s linear 0s;
+    transition: opacity var(--sb-dur-1) var(--sb-ease-lock);
 }
 
 body.sb-pause-aside :is(.single-player-stage, #multiplayer-container, #playback-controls, #demo-indicator, #goal-complete-overlay,
     #sb-play-rail, #serenity-world-bar, #serenity-first-hints, #serenity-effects) {
     opacity: 0 !important;
-    /* Hidden once the fade is done (a flip, not an animation). The worlds read the board's place
-       from the page and skip what is hidden, so the calm zones they draw behind the well and
-       the ledger fade too (pause-plate.js asks the world to look again). */
+    transition: opacity var(--sb-dur-2) var(--sb-ease-lock);
+}
+
+/* The worlds read the board cards' place from the page and draw calm zones behind the well and
+   the ledger. A hidden card is skipped, so once the layer has faded its cards are hidden (a
+   flip after the fade, not an animation) and the zones fade with them; pause-plate.js asks the
+   world to look again, and again on resume. The stage itself cannot be hidden from here: the
+   modes set its visibility inline. */
+body.sb-pause-aside .player-card[data-player] {
     visibility: hidden;
-    transition: opacity var(--sb-dur-2) var(--sb-ease-lock), visibility 0s linear var(--sb-dur-2);
+    transition: visibility 0s linear var(--sb-dur-2);
 }

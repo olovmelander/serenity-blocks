@@ -229,26 +229,30 @@ describe('pause plate: the game steps aside', () => {
         expect(long.slice(0, long.indexOf('\n}'))).toContain('font-size: 1.625rem;');
     });
 
-    it('fades one list of layers by opacity, hidden once faded, and gives them back on resume', () => {
+    it('fades one list of layers by opacity alone, and gives them back on resume', () => {
         const css = source('public/styles/keystone-pause.css').replace(/\/\*[\s\S]*?\*\//g, '');
         const aside = css.slice(css.indexOf(`body.${PAUSE_ASIDE_CLASS} :is(`));
         const rule = aside.slice(0, aside.indexOf('\n}'));
         expect(rule).toContain('opacity: 0 !important;');
-        // The only motion is opacity; visibility flips once the fade is done (0 s, delayed by the fade).
-        expect(rule).toContain('visibility: hidden;');
-        expect(rule).toContain('transition: opacity var(--sb-dur-2) var(--sb-ease-lock), visibility 0s linear var(--sb-dur-2);');
-        expect(rule).not.toMatch(/display|transform|width|height/);
+        expect(rule).toContain('transition: opacity var(--sb-dur-2) var(--sb-ease-lock);');
+        expect(rule).not.toMatch(/display|visibility|transform|width|height/);
+        // The board cards alone are hidden, once the fade is done (a flip, 0 s, delayed by the fade):
+        // the worlds skip a hidden card, so their calm zones leave with the board.
+        const cards = css.slice(css.indexOf(`body.${PAUSE_ASIDE_CLASS} .player-card[data-player] {`));
+        const cardRule = cards.slice(0, cards.indexOf('\n}'));
+        expect(cardRule).toContain('visibility: hidden;');
+        expect(cardRule).toContain('transition: visibility 0s linear var(--sb-dur-2);');
         // One list: the rule that returns the layers names the same ones.
         const list = (text) => text.slice(text.indexOf('(') + 1, text.indexOf(') {')).replace(/\s+/g, ' ');
         const rest = css.slice(css.indexOf('\n:where(.single-player-stage'));
         expect(list(rest)).toBe(list(aside));
-        expect(rest.slice(0, rest.indexOf('\n}'))).toContain('transition: opacity var(--sb-dur-1) var(--sb-ease-lock), visibility 0s linear 0s;');
+        expect(rest.slice(0, rest.indexOf('\n}'))).toContain('transition: opacity var(--sb-dur-1) var(--sb-ease-lock);');
         for (const layer of ['.single-player-stage', '#multiplayer-container', '#sb-play-rail', '#serenity-world-bar',
             '#playback-controls', '#goal-complete-overlay']) {
             expect(list(aside)).toContain(layer);
         }
-        // The class is set nowhere else, and the rule is the only one that reads it.
-        expect(css.match(new RegExp(`\\.${PAUSE_ASIDE_CLASS}\\b`, 'g'))).toHaveLength(1);
+        // The class is read by these two rules and nowhere else: the layers, and the cards the worlds read.
+        expect(css.match(new RegExp(`\\.${PAUSE_ASIDE_CLASS}\\b`, 'g'))).toHaveLength(2);
         // An inline !important would beat the rule: the solo stage's opacity is a plain inline value.
         const solo = source('src/core/game-modes/SinglePlayerMode.js');
         expect(solo).toContain("singlePlayerStage.style.setProperty('opacity', '1');");
