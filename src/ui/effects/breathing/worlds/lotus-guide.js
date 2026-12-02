@@ -146,7 +146,7 @@ function orbSprite(state, look) {
     // fades in place) carries the rest.
     const core = exp(r2.mul(-240));
     const pearl = exp(r2.mul(-70)).mul(0.2);
-    const halo = exp(r2.mul(-4.6)).mul(0.06).mul(fadeOut(0.7, 1.0, r));
+    const halo = exp(r2.mul(-4.6)).mul(0.085).mul(fadeOut(0.7, 1.0, r));
     // The core stays under the light shafts' threshold (lotus.js): a pearl, never a lamp that streaks.
     material.colorNode = vec3(...look.core).mul(core.mul(0.76))
         .add(vec3(...look.gold).mul(pearl))

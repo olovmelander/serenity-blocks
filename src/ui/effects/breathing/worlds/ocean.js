@@ -1086,7 +1086,8 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
                 const lead = mix(float(-3.7), float(3.7), flock.y).mul(way).toVar();
                 const seen = resolve(foot, 0.02).mul(u.life).toVar();
                 // A shadow lies away from the sun, as long as the bird is tall over the sun's height.
-                const cast = sun.xz.div(sun.y.max(0.12)).mul(-0.014).toVar();
+                // (No longer than three times its height, however low the sun: a longer one reads as a post.)
+                const cast = sun.xz.div(sun.y.max(0.32)).mul(-0.014).toVar();
                 const lay = vec2(dot(cast, alongShore), dot(cast, seaward)).toVar();
                 const reach2 = dot(lay, lay).add(1e-6).toVar();
                 const birds = float(0).toVar();
