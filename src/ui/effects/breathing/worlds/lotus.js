@@ -55,8 +55,9 @@ const TOUCH_WAVE = 0.12;
 /** breathInt gains about 5 over one 5·0·5·0 cycle (mean lung fill 0.5 over 10 s). */
 const RING_PER_BREATH = 1 / 5;
 
-/** A koi's length on the water (plane units). */
-const KOI_LENGTH = 0.36;
+/** A koi's length on the water (plane units), and how far to either side of the flower its crossing starts and ends. */
+const KOI_LENGTH = 0.27;
+const KOI_SPAN = 1.15;
 
 /** Far-shore lanterns, far out of focus: x, height above the horizon, radius, colour, gain, phase. */
 const LANTERNS = [
@@ -804,10 +805,12 @@ export function createLotusWorld({
                 const heading = select(hash21(vec2(koi.z, 1.1)).greaterThan(0.5), float(1), float(-1)).toVar();
                 const bend = hash21(vec2(koi.z, 4.4)).mul(TAU).toVar();
                 const s = koi.y.mul(2).sub(1).toVar();
-                // It crosses the near water, in front of the flower (where the open water lies), weaving a little.
-                const koiAt = vec2(s.mul(1.6).mul(heading), mix(float(0.56), float(0.8), hash21(vec2(koi.z, 2.3)))
-                    .add(sin(s.mul(2.2).add(bend)).mul(0.1)));
-                const forward = vec2(heading.mul(3.2), cos(s.mul(2.2).add(bend)).mul(0.1 * 2.2 * 2)).normalize()
+                // It crosses the near water, below the flower's image (where the open water lies), weaving a
+                // little and gliding under the near pads; from beyond one edge of the frame to beyond the other.
+                const koiAt = vec2(s.mul(KOI_SPAN).mul(heading), mix(float(0.44), float(0.54), hash21(vec2(koi.z, 2.3)))
+                    .add(sin(s.mul(2.2).add(bend)).mul(0.04)));
+                const forward = vec2(heading.mul(KOI_SPAN * 2), cos(s.mul(2.2).add(bend)).mul(0.04 * 2.2 * 2))
+                    .normalize()
                     .toVar();
                 const kRel = plane.sub(koiAt).toVar();
                 const kq = vec2(dot(kRel, forward), dot(kRel, vec2(forward.y.negate(), forward.x)))
@@ -826,16 +829,25 @@ export function createLotusWorld({
                     .mul(fadeOut(0.96, 1.04, kq.x));
                 // The tail fin fans out behind it; two small pectoral fins near the head.
                 const finT = float(-0.92).sub(kq.x).div(0.45).toVar();
+                // (The tail is forked, and thin enough to see the water through.)
+                const fork = smoothstep(0.5, 1.0, finT).mul(fadeOut(0.02, 0.12, ky.abs()));
                 const fin = fadeOut(finT.mul(0.24).add(0.02), finT.mul(0.24).add(0.02).add(blur), ky.abs())
-                    .mul(smoothstep(-0.05, 0.1, finT)).mul(fadeOut(0.85, 1.05, finT));
-                const pecs = fadeOut(0.06, float(0.06).add(blur), vec2(kq.x.sub(0.35), ky.abs().sub(0.26)).length());
-                const koiMask = max(body, max(fin.mul(0.7), pecs.mul(0.6))).toVar();
+                    .mul(smoothstep(-0.05, 0.1, finT)).mul(fadeOut(0.85, 1.05, finT))
+                    .mul(float(1).sub(fork));
+                const pecAt = vec2(kq.x.sub(0.38).mul(0.7), ky.abs().sub(0.24));
+                const pecs = fadeOut(0.035, float(0.035).add(blur), pecAt.length());
+                const koiMask = max(body, max(fin.mul(0.5), pecs.mul(0.3))).toVar();
                 const patch = smoothstep(0.48, 0.58, gnoise(kq.mul(vec2(1.7, 3.2)).add(koi.z.mul(37)))).toVar();
                 const albedo = mix(vec3(0.86, 0.84, 0.78), vec3(0.95, 0.34, 0.07), patch);
                 const kr = koiAt.sub(vec2(0, 1)).length();
-                const koiLight = pal.ambient.add(WARM.mul(glow).mul(exp(kr.mul(kr).mul(-1.6)).mul(0.5).add(0.04)));
+                // Lit by the night, by the flower, and by the guide orb as it passes over.
+                const flowerOnKoi = exp(kr.mul(kr).mul(-1.6)).mul(0.5).add(0.06);
+                const koiLight = pal.ambient.mul(2).add(WARM.mul(glow).mul(flowerOnKoi))
+                    .add(ORB.mul(orbPool).mul(orbGlow).mul(0.5));
                 // Seen through the water: dimmer, cooler, the surface's sheen over it.
-                const seen = albedo.mul(koiLight).mul(0.55).add(DEEP);
+                // Its back is rounded: it takes the light along the spine and falls darker toward its flanks.
+                const flank = ky.div(halfW.max(0.03)).saturate();
+                const seen = albedo.mul(koiLight).mul(float(1).sub(flank.mul(flank).mul(0.45))).mul(0.55).add(DEEP);
                 pond.assign(mix(pond, pond.mul(0.45).add(seen), koiMask.mul(koiShow).mul(0.8)));
                 // A faint wake on the surface just behind it.
                 const wakeR = vec2(kq.x.add(1.4), ky).length().toVar();

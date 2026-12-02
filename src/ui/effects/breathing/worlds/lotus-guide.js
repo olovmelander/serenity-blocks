@@ -5,9 +5,11 @@
  * Its path is a ring standing on the water around the flower, leaning back a little. The orb
  * touches the water in front of the lotus when the lungs are empty, climbs the left side as they
  * fill, stands over the open flower when they are full and comes down the right side as they
- * empty: its height above the water IS the lung fill, the side it is on says in or out, and a tail
- * of light fades along the path behind it, so one glance tells where the breath is and which way it
- * is going. The whole ring shows as a faint thread, so the way ahead is promised.
+ * empty: its height above the water IS the lung fill, the side it is on says in or out, and a
+ * comet's tail of light fades behind it, so one glance tells where the breath is and which way it
+ * is going. The orb is a soft pearl of light in a glow (a lantern spirit, not a spark). The way
+ * ahead is only hinted, by a faint drift of motes a little clearer for the rest of the phase; the
+ * ring itself is never drawn whole.
  *
  * The orb belongs to the pond: its light falls on the petals it passes (lotus-flower.js), it lies
  * mirrored in the water with a pool of light at its foot, and each time it touches the water a
@@ -18,9 +20,9 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-    Fn, exp, float, fract, mix, smoothstep, uniform, uv, vec3,
+    Fn, If, exp, float, floor, fract, mix, sin, smoothstep, step, uniform, uv, vec2, vec3,
 } from 'three/tsl';
-import { fadeOut } from '../stage/breath-tsl.js';
+import { fadeOut, hash21 } from '../stage/breath-tsl.js';
 import { lookDown, pondPoint } from './lotus-pond.js';
 
 const TAU = Math.PI * 2;
@@ -35,10 +37,16 @@ const CAMERA_DISTANCE = 6;
 export const GUIDE_RING = Object.freeze({
     reach: 0.76, rise: 0.43, skim: 0.035, forward: 0.16, lean: 0.24,
 });
-/** Segments along the thread. */
+/** Segments along the path's ribbon. */
 const THREAD_STEPS = 192;
-/** The thread's width (the ribbon carries a soft line and its glow). */
-const THREAD_WIDTH = 0.17;
+/** The ribbon's half width (world units): room for the tail's soft glow where it is widest. */
+const THREAD_HALF = 0.1;
+/** Motes along the way ahead: cells per turn of the ring (some cells stay empty). */
+const MOTES = 44;
+/** How fast the motes drift on along the path, in cells a second (the orb itself does about 4.4). */
+const MOTE_DRIFT = 0.22;
+/** The time the way ahead takes to show itself after the breath turns (seconds). */
+const REVEAL = 1.6;
 /** The furthest a ring from the orb's touch runs out on the water (plane units). */
 const TOUCH_REACH = 1.55;
 /** The fastest the orb turns to catch up with a breath restarted under it (radians a second). */
@@ -70,18 +78,25 @@ export function guidePoint(angle, out, reach = GUIDE_RING.reach, tall = 1) {
     );
 }
 
-/** The thread: a ribbon along the ring, lying in the ring's own plane (it faces the viewer). */
+/**
+ * The path: a ribbon along the ring, lying in the ring's own plane (it faces the viewer). Its `uv`
+ * is (across 0..1, turn 0..1); `length` is the ring's length in world units.
+ */
 function threadGeometry() {
     const positions = new Float32Array((THREAD_STEPS + 1) * 6);
     const uvs = new Float32Array((THREAD_STEPS + 1) * 4);
     const indices = [];
     const centre = new THREE.Vector3(0, GUIDE_RING.skim + GUIDE_RING.rise, GUIDE_RING.forward);
     const at = new THREE.Vector3();
+    const last = new THREE.Vector3();
     const out = new THREE.Vector3();
+    let length = 0;
     for (let i = 0; i <= THREAD_STEPS; i++) {
         const turn = i / THREAD_STEPS;
         guidePoint(turn * TAU, at);
-        out.copy(at).sub(centre).normalize().multiplyScalar(THREAD_WIDTH * 0.5);
+        if (i > 0) length += at.distanceTo(last);
+        last.copy(at);
+        out.copy(at).sub(centre).normalize().multiplyScalar(THREAD_HALF);
         positions.set([at.x - out.x, at.y - out.y, at.z - out.z, at.x + out.x, at.y + out.y, at.z + out.z], i * 6);
         uvs.set([0, turn, 1, turn], i * 4);
         if (i < THREAD_STEPS) {
@@ -93,46 +108,93 @@ function threadGeometry() {
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     geometry.setIndex(indices);
-    return geometry;
+    return { geometry, length };
 }
 
 /**
- * The thread's light: a faint line all the way round, and the orb's tail along it, bright just
- * behind the orb and fading over half the ring, gold near the orb and rose further back.
- * `image`: the same thread as the water shows it (dimmer, and `shade` breaks and hides it).
+ * The path's light. Behind the orb a comet's tail of light, brightest and widest just behind it,
+ * narrowing and fading to nothing a third of the way round (gold near the orb, rose further back).
+ * Ahead of it the way is only hinted: a faint drift of motes, a little clearer for the rest of the
+ * phase (up to the top, or down to the water), and the far side of the ring dark, so nothing
+ * shows uniformly round the whole ring. `shade`: the same light as the water shows it.
  */
-function threadMaterial(state, look, shade = null) {
+function threadMaterial(u, state, look, ringLength, shade = null) {
     const material = new THREE.MeshBasicNodeMaterial({
         transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     });
     material.colorNode = Fn(() => {
         // Clamped: under MSAA a thin ribbon's coordinates are extrapolated past its edges.
         const across = uv().x.mul(2).sub(1).clamp(-1, 1).toVar();
-        const turn = uv().y.saturate();
+        const off = across.mul(THREAD_HALF).toVar();
+        const off2 = off.mul(off).toVar();
+        const turn = uv().y.saturate().toVar();
         // How far behind the orb this point of the ring is, in turns (0 at the orb, towards 1 ahead of it).
         const behind = fract(state.turn.sub(turn)).toVar();
-        const tail = exp(behind.mul(-9)).mul(0.62).add(exp(behind.mul(-2.6)).mul(0.2));
-        // A little of the orb's light runs ahead of it too, so the tail has no hard front: light comes
-        // to a place on the ring over most of a second, never at once.
         const before = float(1).sub(behind).toVar();
-        const lit = tail.add(exp(before.mul(-17)).mul(0.82)).toVar();
-        // The way still to go in this phase (up to the top, or down to the water) shows a little
-        // clearer than the rest of the ring: how much of the breath is left reads from it.
-        const promised = fadeOut(state.left.sub(0.03), state.left.add(0.03), before).mul(0.028).add(0.011);
-        // A fine line in a wide, faint aura: seen from the corner of the eye it is the aura that reads.
-        const a2 = across.mul(across).toVar();
-        const line = exp(a2.mul(-140)).add(exp(a2.mul(-14)).mul(0.14)).add(exp(a2.mul(-3)).mul(0.035))
-            .mul(fadeOut(0.8, 1.0, across.abs()));
-        const tone = mix(vec3(...look.gold), vec3(...look.rose), smoothstep(0.02, 0.4, behind));
-        const light = tone.mul(lit.mul(0.6)).add(vec3(...look.thread).mul(promised)).mul(line).mul(state.glow)
+        // The tail. A little of the orb's light runs ahead of it too (inside its glow), so the tail has
+        // no hard front: light comes to a place on the ring over most of a second, never at once.
+        // (It gathers over the first few hundredths of a turn, inside the orb's glow: a place on the
+        // ring takes the orb's light and then the tail's, not both in one step.)
+        const fresh = exp(behind.mul(-6.5)).mul(fadeOut(0.14, 0.34, behind)).mul(smoothstep(-0.004, 0.03, behind))
             .toVar();
-        return shade ? shade(light).mul(0.6) : light;
+        const lead = exp(before.mul(-48)).mul(0.6).toVar();
+        const tail = fresh.add(lead).min(1).toVar();
+        // Wide and soft at the head, a fine strand at the end: (sigma, world units).
+        const width = mix(float(0.0045), float(0.015), tail).toVar();
+        const strand = exp(off2.div(width.mul(width)).mul(-0.5)).toVar();
+        const veil = exp(off2.div(width.mul(width)).mul(-0.5 / 9)).mul(0.15).mul(fadeOut(0.7, 1.0, across.abs()));
+        const tone = mix(vec3(...look.gold), vec3(...look.rose), smoothstep(0.02, 0.3, behind));
+        const light = tone.mul(tail.mul(strand.add(veil)).mul(0.5)).toVar();
+
+        // The way ahead: motes adrift along it, each a tiny soft point, a few to a hand's width, some
+        // cells empty, each with its own place, size and slow glimmer; they drift on along the path
+        // far slower than the orb comes. The rest of this phase shows a little clearer (it eases in
+        // as each phase begins), the next phase barely, and the far side not at all.
+        const phaseRest = fadeOut(state.left.sub(0.05), state.left.add(0.01), before).mul(state.reveal);
+        const ahead = phaseRest.mul(0.7).add(fadeOut(0.2, 0.55, before).mul(0.3))
+            .mul(smoothstep(0.02, 0.07, before))
+            .toVar();
+        If(ahead.greaterThan(0.001).and(off.abs().lessThan(0.056)), () => {
+            const drift = fract(u.time.mul(MOTE_DRIFT / MOTES)).toVar();
+            const cell = fract(turn.sub(drift)).mul(MOTES).toVar();
+            const id = floor(cell).toVar();
+            const pick = hash21(vec2(id, 3.1)).toVar();
+            const place = hash21(vec2(id, 7.7)).toVar();
+            const side = hash21(vec2(id, 1.3)).toVar();
+            // (Kept within its cell, so the wrap of the ring's seam never cuts a mote.) Scattered about
+            // the path rather than strung on it: a drift, not a dotted line.
+            const along = fract(cell).sub(place.mul(0.5).add(0.25)).mul(ringLength / MOTES);
+            const aside = off.sub(side.sub(0.5).mul(0.06));
+            const size = pick.mul(0.004).add(0.003);
+            const point = exp(along.mul(along).add(aside.mul(aside)).div(size.mul(size)).negate());
+            const glimmer = sin(u.time.mul(place.mul(0.3).add(0.35)).add(side.mul(TAU))).mul(0.4).add(0.6);
+            const motes = point.mul(step(0.42, pick)).mul(glimmer).mul(pick.mul(0.6).add(0.4));
+            // And a shimmer: the path itself, barely there, in soft patches that drift along with the motes.
+            // (Whole numbers of waves round the ring: no seam where its turn wraps.)
+            const wave = turn.sub(drift).mul(TAU).toVar();
+            const waves = sin(wave.mul(7)).add(sin(wave.mul(11).add(1.3))).add(sin(wave.mul(17).add(2.1)));
+            const patches = smoothstep(0.35, 0.95, waves.mul(1 / 6).add(0.5));
+            const shimmer = exp(off2.mul(-1 / (2 * 0.009 * 0.009))).mul(patches).mul(0.028);
+            light.addAssign(vec3(...look.thread).mul(motes.mul(0.45).add(shimmer).mul(ahead)));
+        });
+        light.mulAssign(state.glow);
+        if (!shade) return light;
+        // Most of the ring is dark at any moment: the water's image (which reads the pads) is made only
+        // where there is light to show.
+        const image = vec3(0).toVar();
+        If(light.x.add(light.y).greaterThan(2e-4), () => {
+            image.assign(shade(light).mul(0.6));
+        });
+        return image;
     })();
     material.opacityNode = float(1);
     return material;
 }
 
-/** The orb: a small warm core in a soft halo. Never a hard disc, never a flash. */
+/**
+ * The orb: a luminous pearl, a lantern spirit rather than a spark. A soft round body of light,
+ * warmest at its heart, in a glow and a wide, faint halo. Never a hard disc, never a flash.
+ */
 function orbSprite(state, look) {
     const material = new THREE.SpriteNodeMaterial({
         transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -140,16 +202,14 @@ function orbSprite(state, look) {
     const r = uv().sub(0.5).length().mul(2)
         .toVar();
     const r2 = r.mul(r).toVar();
-    // A small bright pearl in a wide, faint halo. A moving light pulls at the eye by how much light
-    // moves with it, and a wide low glow is seen from the corner of the eye without pulling at all:
-    // so the pearl is kept small and the halo soft, and the tail behind (which only brightens and
-    // fades in place) carries the rest.
-    const core = exp(r2.mul(-240));
-    const pearl = exp(r2.mul(-70)).mul(0.2);
-    const halo = exp(r2.mul(-4.6)).mul(0.085).mul(fadeOut(0.7, 1.0, r));
-    // The core stays under the light shafts' threshold (lotus.js): a pearl, never a lamp that streaks.
-    material.colorNode = vec3(...look.core).mul(core.mul(0.76))
-        .add(vec3(...look.gold).mul(pearl))
+    // The pearl's body is a soft disc (its rim a few pixels deep), its heart a little brighter. The
+    // body is kept under the light shafts' threshold (lotus.js): a pearl, never a lamp that streaks.
+    const body = fadeOut(0.05, 0.12, r).toVar();
+    const heart = exp(r2.mul(-1 / (0.045 * 0.045)));
+    const glow = exp(r2.mul(-1 / (0.16 * 0.16))).mul(0.075);
+    const halo = exp(r2.mul(-1 / (0.45 * 0.45))).mul(0.012).mul(fadeOut(0.72, 1.0, r));
+    material.colorNode = mix(vec3(...look.gold), vec3(...look.core), heart).mul(body.mul(0.46).add(heart.mul(0.14)))
+        .add(vec3(...look.gold).mul(glow))
         .add(vec3(...look.rose).mul(halo))
         .mul(state.glow);
     material.opacityNode = float(1);
@@ -181,6 +241,8 @@ export function createGuide(u, {
         glow: uniform(1),
         /** How much of the ring is left in this phase, in turns (to the top, or back to the water). */
         left: uniform(0.5),
+        /** How far the rest of this phase has shown itself ahead of the orb (0..1, eased in as it turns). */
+        reveal: uniform(1),
     };
     /** What the painted pond needs to know of the orb (lotus.js). */
     const pond = {
@@ -192,9 +254,12 @@ export function createGuide(u, {
         /** The ring from its last touch: where it started (plane x, depth), its radius and its strength. */
         touch: uniform(new THREE.Vector4(0, 1, 0, 0)),
     };
-    const geometry = threadGeometry();
-    const thread = new THREE.Mesh(geometry, threadMaterial(state, look));
-    const threadImage = new THREE.Mesh(geometry, threadMaterial(state, look, shadeImage || ((c) => c.mul(0.3))));
+    const { geometry, length: ringLength } = threadGeometry();
+    const thread = new THREE.Mesh(geometry, threadMaterial(u, state, look, ringLength));
+    const threadImage = new THREE.Mesh(
+        geometry,
+        threadMaterial(u, state, look, ringLength, shadeImage || ((c) => c.mul(0.3))),
+    );
     const ring = new THREE.Group();
     const ringImage = new THREE.Group();
     ring.add(thread);
@@ -216,6 +281,9 @@ export function createGuide(u, {
     const screen = { x: 0, y: 0 };
     let angle = 0;
     let started = false;
+    /** Which half of the ring the orb is on (true: rising), to ease the way ahead in as it turns. */
+    let rising = true;
+    let shown = 1;
 
     /** A point of the pond's frame in world space (the frame tilts toward the viewer by `elevation`). */
     function toWorld(x, y, z, cosE, sinE, out) {
@@ -248,8 +316,8 @@ export function createGuide(u, {
             if (gap > Math.PI) gap -= TAU;
             if (gap < -Math.PI) gap += TAU;
             const most = delta * CATCH_UP;
-            const step = Math.min(most, Math.max(-most, gap * (1 - Math.exp(-delta * 12))));
-            angle = (angle + step + TAU) % TAU;
+            const move = Math.min(most, Math.max(-most, gap * (1 - Math.exp(-delta * 12))));
+            angle = (angle + move + TAU) % TAU;
         }
         const elevation = Math.asin(Math.min(lookDown(ext.y), 0.95));
         const cosE = Math.cos(elevation);
@@ -269,10 +337,17 @@ export function createGuide(u, {
         state.turn.value = angle / TAU;
         state.left.value = (angle < Math.PI ? Math.PI - angle : TAU - angle) / TAU;
         state.glow.value = gain * (0.9 + 0.12 * fill);
+        // As the breath turns, the way down (or up) shows itself over a second and a half, never at once.
+        const nowRising = angle < Math.PI;
+        if (!(delta > 0)) shown = 1;
+        else if (nowRising !== rising) shown = 0;
+        else shown = Math.min(1, shown + delta / REVEAL);
+        rising = nowRising;
+        state.reveal.value = shown * shown * (3 - 2 * shown);
 
         toWorld(local.x, local.y, local.z, cosE, sinE, world);
         orb.position.copy(world);
-        orb.scale.setScalar(0.46 + 0.08 * fill);
+        orb.scale.setScalar(0.62 + 0.06 * fill);
         if (lamp) {
             lamp.orb.value.copy(world);
             lamp.orbGlow.value = state.glow.value;
@@ -303,6 +378,8 @@ export function createGuide(u, {
     return {
         objects: [ring, ringImage, orb],
         pond,
+        /** The path's own uniforms (where the orb is, how much of the phase is left, how far it shows). */
+        state,
         update,
         dispose() {
             geometry.dispose();

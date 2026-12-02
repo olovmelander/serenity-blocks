@@ -190,6 +190,36 @@ describe('Heart Glow\'s guide on the pond', () => {
         guide.dispose();
     });
 
+    it('shows the way ahead gently: it eases in after each turn of the breath, and is whole when pinned', () => {
+        const guide = createGuide(createBreathUniforms(), { waterline: WATERLINE, look: LOOK });
+        const { reveal, left } = guide.state;
+        guideAt(guide, 2);
+        expect(reveal.value).toBe(1);
+        // Live, through the top of the breath: the rest of the out-breath shows over about 1.6 s.
+        let last = reveal.value;
+        let turnedAt = -1;
+        let steepest = 0;
+        for (let i = 1; i <= 8 * 60; i++) {
+            const s = 2 + i / 60;
+            guideAt(guide, s, 1 / 60);
+            if (turnedAt < 0 && reveal.value < last) {
+                turnedAt = s;
+                // It drops only at the turn itself, where what it lit (the rest of the phase) is nothing.
+                expect(left.value).toBeGreaterThan(0.45);
+            } else if (turnedAt >= 0) {
+                steepest = Math.max(steepest, reveal.value - last);
+            }
+            last = reveal.value;
+        }
+        // (At the top of the breath: the orb follows it with a glide of a few frames.)
+        expect(turnedAt).toBeGreaterThan(4.95);
+        expect(turnedAt).toBeLessThan(5.25);
+        expect(steepest).toBeLessThan(0.025);
+        guideAt(guide, 6.65, 1 / 60);
+        expect(reveal.value).toBe(1);
+        guide.dispose();
+    });
+
     it('writes into the uniforms it made: a frame allocates nothing', () => {
         const lamp = {
             orb: { value: new THREE.Vector3() }, orbMirror: { value: new THREE.Vector3() }, orbGlow: { value: 0 },
