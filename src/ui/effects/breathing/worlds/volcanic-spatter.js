@@ -63,7 +63,7 @@ export function createSpatter(u, scene, {
         const shed = smoothstep(0.2, 0.3, pick).toVar();
         const startY = mix(float(0), scene.height.mul(seed.z.mul(0.3).add(0.6)), shed);
         const lift = mix(scene.height.mul(seed.z.mul(0.2).add(0.8)), scene.height.mul(seed.z.mul(0.12)), shed);
-        const reach = side.mul(mix(scene.height.mul(0.16).add(0.04), scene.height.mul(0.36).add(0.07), shed));
+        const reach = side.mul(mix(scene.height.mul(0.14).add(0.04), scene.height.mul(0.25).add(0.06), shed));
         // Thrown toward or away from the eye, a clot lands lower or higher on the lake.
         const land = pick.sub(0.5).mul(0.06);
         // y(age): leaves startY rising by `lift` at its apex, comes down to the lake at age 1.
