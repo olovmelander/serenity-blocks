@@ -16,6 +16,7 @@ import { developerSurfacesEnabled } from './developer-surfaces.js';
 import { findBoundAction, isBindableKey, normalizeBindingKey } from './binding-keys.js';
 import { armTwoPressQuit, canQuitDesktop } from './desktop-quit.js';
 import { mutedPlayers, onChatModerationChange, unmutePlayer } from './chat-moderation.js';
+import { captureEndedRecently } from './binding-capture-settle.js';
 
 /** Saved game modes the game has since renamed: Fault Lines became Stillfall (2026-10-18). */
 const RENAMED_GAME_MODES = Object.freeze({ 'fault-lines': GAME_MODES.STILLFALL });
@@ -341,7 +342,6 @@ const captureSessions = new WeakMap();
 // The tile whose capture just ended, so the press that finished it (a controller's
 // A, read by menu navigation a frame later) cannot start a new capture at once.
 let lastCapture = { element: null, at: 0 };
-const CAPTURE_SETTLE_MS = 300;
 
 function noteCaptureEnded(element) {
     const now = Date.now();
@@ -351,7 +351,7 @@ function noteCaptureEnded(element) {
 }
 
 function captureJustEnded(element) {
-    return lastCapture.element === element && Date.now() - lastCapture.at < CAPTURE_SETTLE_MS;
+    return lastCapture.element === element && captureEndedRecently(lastCapture.at);
 }
 
 const KEY_NAMES = {
@@ -849,13 +849,36 @@ const GAMEPAD_BUTTON_NAMES = {
     16: 'Home',
 };
 
+/**
+ * Each button as the hint system's pad keycap prints it (`.sb-kbd[data-pad]` across the game:
+ * A, LB, View, ☰ for Menu, ▲▼◀▶ for the D-pad); the words above stay its accessible name.
+ */
+const GAMEPAD_BUTTON_CAPS = Object.freeze([
+    'A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', '☰', 'L3', 'R3', '▲', '▼', '◀', '▶', 'Home',
+]);
+
 /** View (Select), Menu (Start) and Home: the buttons that open and leave menus. */
 const MENU_PAD_BUTTONS = new Set([8, 9, 16]);
 
+/**
+ * A pad binding tile: the button as a pad keycap, its full name ("A (Cross)") as the tile's
+ * accessible name and tooltip. Without a document (tests' stubs) the tile says the name.
+ */
 function renderPadBinding(element, buttonIndex) {
     const name = GAMEPAD_BUTTON_NAMES[buttonIndex] || `Button ${buttonIndex}`;
-    element.textContent = name;
-    nameBinding(element, name);
+    const doc = element.ownerDocument || globalThis.document;
+    if (typeof element.replaceChildren === 'function' && typeof doc?.createElement === 'function') {
+        const cap = doc.createElement('kbd');
+        cap.className = 'sb-kbd sb-kbd--pad';
+        cap.setAttribute('aria-hidden', 'true');
+        cap.textContent = GAMEPAD_BUTTON_CAPS[buttonIndex] || String(buttonIndex);
+        element.replaceChildren(cap);
+    } else {
+        element.textContent = name;
+    }
+    element.title = name;
+    if (element.dataset?.actionLabel) nameBinding(element, name);
+    else element.setAttribute?.('aria-label', name);
 }
 
 /** Buttons already down when a capture starts (the press that opened it). */
@@ -1069,6 +1092,22 @@ function updateSerenityControlsDisplay(settings) {
 }
 
 /**
+ * The tab strip wraps to a second row (keystone-settings.css), so every tab is normally in
+ * view. Where one still cannot fit (a single tab wider than a phone's sheet), the strip
+ * scrolls: bring the chosen tab into it. Reads layout once, on a change of tab only.
+ * @param {HTMLElement} tab
+ */
+function revealSettingsTab(tab) {
+    const strip = tab?.parentElement;
+    if (!strip || !(strip.scrollWidth > strip.clientWidth + 1)) return;
+    const box = strip.getBoundingClientRect?.();
+    const rect = tab.getBoundingClientRect?.();
+    if (!box || !rect) return;
+    if (rect.left < box.left) strip.scrollLeft -= box.left - rect.left + 8;
+    else if (rect.right > box.right) strip.scrollLeft += rect.right - box.right + 8;
+}
+
+/**
  * Sets up settings tab switching
  */
 export function activateSettingsTab(settingsModal, targetTab) {
@@ -1092,6 +1131,7 @@ export function activateSettingsTab(settingsModal, targetTab) {
     tab.setAttribute?.('aria-selected', 'true');
     tab.setAttribute?.('tabindex', '0');
     settingsModal.querySelector(`#settings-${targetTab}`)?.classList.add('active');
+    revealSettingsTab(tab);
     // A new section starts at its top, not where the last one was scrolled to.
     const scroller = settingsModal.querySelector('.settings-scroll-container');
     if (scroller) scroller.scrollTop = 0;

@@ -53,7 +53,7 @@ export function createLevelSelectOverlay() {
                 </div>
                 <div class="odyssey-journey-meter" id="odyssey-journey-meter" aria-hidden="true"></div>
             </div>
-            <button type="button" class="sb-btn odyssey-nav__close" data-navigator-action="close">
+            <button type="button" class="sb-btn sb-sheet__close odyssey-nav__close" data-navigator-action="close">
                 Back to the map ${key('Esc', 'B')}
             </button>
         </header>

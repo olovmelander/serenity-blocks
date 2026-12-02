@@ -31,6 +31,7 @@ import {
     createOdysseyCharmIconLights, createOdysseyCharmStudio,
 } from '../../rendering/odyssey/odyssey-charm-icons.js';
 import { releaseDisposedRenderer, warmWebGpuDevice } from '../../rendering/webgpu-device-warm.js';
+import { csIcon } from '../components/cosmic-icons.js';
 
 const INIT_TIMEOUT_MS = 6000;
 /** How long the stage waits for its async compile before drawing anyway (the glyphs show meanwhile). */
@@ -586,9 +587,11 @@ export function createOdysseyCharmIconNode(charmId, {
     node.className = className;
     if (node.dataset) node.dataset.charm = charmId;
     node.setAttribute?.('aria-hidden', 'true');
-    // The glyph itself is CSS (`::before`), so the charm's name reads clean in the text around it.
+    // The set's charm, filled (cosmic-icons.js): an SVG, so the charm's name reads clean in the
+    // text around it.
     const glyph = doc.createElement('span');
     glyph.className = `${className}__glyph`;
+    glyph.innerHTML = csIcon('charm', 18, 'cs-icon--solid');
     const canvas = doc.createElement('canvas');
     canvas.className = `${className}__canvas`;
     node.appendChild(canvas);

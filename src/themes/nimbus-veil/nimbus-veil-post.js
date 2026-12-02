@@ -39,6 +39,9 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
 import { nvHash21, nvMax3 } from './nimbus-veil-tsl.js';
 
+/** The share of the glare (bloom and the sun's rays) that still falls on what marks itself. */
+export const GLARE_ON_MARK = 0.25;
+
 /**
  * Per-tier look. `rays` = radial taps (0 = none). `msaa` is the scene-pass sample count
  * (WebGPU: 1 or 4): the cloud domes' and towers' silhouettes against the sky are geometry edges.
@@ -74,7 +77,8 @@ const LUMA = vec3(0.2126, 0.7152, 0.0722);
 export function createPassThroughPipeline(renderer, scene, camera) {
     const pipeline = new THREE.RenderPipeline(renderer);
     const scenePass = pass(scene, camera, { samples: 0 });
-    pipeline.outputNode = scenePass;
+    // (The scene's alpha carries a mark, nimbus-veil-albatross.js: the picture is shown opaque.)
+    pipeline.outputNode = vec4(scenePass.rgb, 1.0);
     return {
         render: () => pipeline.render(),
         update() {},
@@ -111,6 +115,8 @@ export class NimbusVeilPost {
         this.uBloomBoost = uniform(0);
         /** The iris: closes a little as play heats, so the colours stay saturated. */
         this.uExposure = uniform(1);
+        /** The veil closed at a run's end (0..1): the light drains, the colour cools. */
+        this.uDusk = uniform(0);
 
         this.bloomNode = null;
         if (look.bloom) {
@@ -138,7 +144,8 @@ export class NimbusVeilPost {
         const outputFn = Fn(() => {
             const st = screenUV;
             const centered = st.sub(0.5);
-            const S = vec3(sceneColor.sample(st).rgb).toVar();
+            const seen = vec4(sceneColor.sample(st)).toVar();
+            const S = vec3(seen.rgb).toVar();
 
             const B = vec3(0.0).toVar();
             if (this.bloomNode) {
@@ -174,7 +181,10 @@ export class NimbusVeilPost {
                     });
                 }
             }
-            const H = S.add(B).mul(this.uExposure).toVar();
+            // A bird marks itself in the scene's alpha (nimbus-veil-albatross.js ALBATROSS_MASK):
+            // the glare is kept off it, so it stays a dark shape against the sun.
+            B.mulAssign(smoothstep(0.4, 0.9, seen.a).mul(1.0 - GLARE_ON_MARK).add(GLARE_ON_MARK));
+            const H = S.add(B).mul(this.uExposure).mul(float(1.0).sub(this.uDusk.mul(0.42))).toVar();
             // Mid-tone contrast before the tone map (the darks are left alone).
             const Lh = max(dot(H, LUMA), 1e-4);
             H.mulAssign(pow(Lh.div(0.22), float(0.14).mul(smoothstep(0.015, 0.08, Lh))));
@@ -188,8 +198,10 @@ export class NimbusVeilPost {
             const mx = nvMax3(T);
             const sat = mx.sub(min(T.x, min(T.y, T.z))).div(max(mx, 1e-4));
             T.assign(mix(vec3(L), T, float(1.0).add(float(0.12).mul(float(1.0).sub(sat)))));
+            // The closed veil: half the colour goes, what is left leans to a cool grey.
+            T.assign(mix(T, vec3(L).mul(vec3(0.88, 0.92, 1.08)), this.uDusk.mul(0.5)));
             const rad = length(centered.mul(vec2(this.uAspect.div(1.778), 1.0)).mul(2.0));
-            T.mulAssign(float(1.0).sub(smoothstep(0.6, 1.4, rad).mul(0.22)));
+            T.mulAssign(float(1.0).sub(smoothstep(0.6, 1.4, rad).mul(this.uDusk.mul(0.28).add(0.22))));
 
             const D = vec3(renderOutput(vec4(clamp(T, 0.0, 1.0), 1.0), THREE.NoToneMapping).rgb).toVar();
             const px = floor(screenCoordinate);
@@ -211,6 +223,7 @@ export class NimbusVeilPost {
         if (params.bloomBoost !== undefined) this.uBloomBoost.value = params.bloomBoost;
         if (params.rays !== undefined) this.uRays.value = params.rays;
         if (params.exposure !== undefined) this.uExposure.value = params.exposure;
+        if (params.dusk !== undefined) this.uDusk.value = params.dusk;
     }
 
     render() {

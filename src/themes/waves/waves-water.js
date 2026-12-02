@@ -20,12 +20,14 @@
  *   heat        hot play (U.heat, 0 at rest): the bands of light come down a little brighter and
  *               may add up further where they overlap (one multiply, one clamp);
  *   ribbons     each locked piece's colour, a comet the flow draws up and over;
- *   foam        the streaks drawn up the face, the boil where the lip comes down, the lip's
- *               white edge, torn into fingers.
+ *   foam        the lace drawn up the face; the lip's white edge, torn into fingers where it
+ *               falls and whole where it has landed (a curtain of white water standing on the
+ *               sea); the carpet of white water on the sea along the line it lands on. The white
+ *               water that stands in the air there is waves-whitewater.js.
  */
 import * as THREE from 'three/webgpu';
 import {
-    Fn, Loop, abs, cameraPosition, clamp, cos, cross, dot, exp, float, int, length, max, min, mix,
+    Fn, If, Loop, abs, cameraPosition, clamp, cos, cross, dot, exp, float, int, length, max, min, mix,
     normalize,
     positionGeometry, positionWorld, reflect, sin, smoothstep, texture, varying, vec2, vec3, vec4,
 } from 'three/tsl';
@@ -51,6 +53,12 @@ export const RING_SPEED = 1.25;
 /** A band of light comes down the tube at this speed (metres a second), from this far ahead. */
 export const BAND_SPEED = 11;
 export const BAND_START = 24;
+/**
+ * The lip lands over this much of its arc (radians short of where it has closed), and a landed
+ * lip keeps this share of its tears closed: the rain that leaves its edge reads the same two.
+ */
+export const LANDING_ARC = 0.5;
+export const LANDED_WHOLE = 0.88;
 
 /**
  * The grid the vertex stage folds: x holds the row parameter (−1..0 the trough, 0..1 the wave),
@@ -110,13 +118,14 @@ export function buildWaveGrid(tier) {
  * @param {object} p
  * @param {object} p.tier     quality tier
  * @param {THREE.Texture} p.noise
+ * @param {THREE.Texture} p.lace     the field of foam cells (waves-tsl.js createFoamLace)
  * @param {object} p.U        shared uniforms (time, sun, warm, glow, ..., light: the hour's colours)
  * @param {object} p.shape    createWaveShape()
  * @param {object} p.rows     { rings, ribbons, bands } uniform arrays; U.counts holds how many
  *                            rings (x) and ribbons (y) are alive
  */
 export function createWater({
-    tier, noise, U, shape, rows,
+    tier, noise, lace: cells, U, shape, rows,
 }) {
     const { geometry } = buildWaveGrid(tier);
     const material = new THREE.MeshBasicNodeMaterial({ side: THREE.FrontSide, fog: false });
@@ -181,7 +190,13 @@ export function createWater({
         // flow only about three to one), frayed finer at their tips.
         const lace = texture(noise, vec2(fc.x.mul(0.62), fc.y.mul(0.2))).a.toVar();
         const torn = smoothstep(WAVE.lipCrest + 0.25, WAVE.lipClosed - 0.4, lip);
-        const reach = mix(float(0.12), float(1.6), torn).mul(U.tear.mul(0.9).add(1.0));
+        // Where the lip has come down it is a curtain that stands on the sea: the tears close as
+        // it lands (torn all the way down, everything the eye sees of the lip on its left was
+        // inside the tears: scraps of water hanging in the air over a flat sea).
+        const landed = smoothstep(WAVE.lipClosed - LANDING_ARC, WAVE.lipClosed - 0.04, lip).toVar();
+        const reach = mix(float(0.12), float(1.6), torn).mul(U.tear.mul(0.9).add(1.0))
+            .mul(float(1.0).sub(landed.mul(LANDED_WHOLE)))
+            .toVar();
         const frayed = texture(noise, vec2(fc.x.mul(2.3).add(0.21), fc.y.mul(0.8))).b;
         const cut = edge.sub(lace.mul(lace).mul(reach)).sub(frayed.sub(0.5).mul(reach).mul(0.3)).toVar();
         // The very edge is spray, not a line: a fine lace of holes and drops (a grain of the
@@ -203,6 +218,19 @@ export function createWater({
             slope.addAssign(across.mul(g4.x.mul(0.3)).add(along.mul(g4.y.mul(0.24))));
         }
         slope.mulAssign(U.ripple);
+
+        // Past the end of the tube, crossing swells lift broad patches of capillary water into
+        // and out of the reflection. Their directions and periods are independent of the ribs.
+        const openSea = smoothstep(3.5, 12, sU.negate()).mul(smoothstep(8, 28, dist)).toVar();
+        const swellFace = float(0).toVar();
+        If(openSea.greaterThan(0.001), () => {
+            const rise = sin(dot(surface, vec2(0.17, 0.69)).add(time.mul(0.54)).add(broad.b.mul(1.4)));
+            const crossSea = sin(dot(surface, vec2(-0.54, 0.21)).sub(time.mul(0.37)).add(broad.a));
+            const resolved = float(1).sub(smoothstep(56, 200, dist));
+            swellFace.assign(rise.mul(0.7).add(crossSea.mul(0.3)).mul(resolved));
+            const amplitude = U.sea.z.mul(0.058).add(U.sea.w.mul(0.023)).add(0.034);
+            slope.addAssign(vec2(crossSea.mul(0.62), rise).mul(openSea).mul(amplitude).mul(resolved));
+        });
 
         // ── Rings: a locked piece's refracting rings ──
         const ringGleam = float(0.0).toVar();
@@ -234,7 +262,12 @@ export function createWater({
         const m2 = m.mul(m);
         // Moving water is a little rough: it mirrors more, and sooner, than still glass.
         const fresnel = m2.mul(m2).mul(0.965).add(0.035).toVar();
-        const R = reflect(V.negate(), N).toVar();
+        // The trough and the sea lie flat: a ripple that tips a ray under the horizon would only
+        // meet the next ripple, so their mirror always looks up (a ray let through drew the sea in
+        // hard dark dashes a texel wide where it lies at a grazing angle).
+        const level = smoothstep(0.8, 0.97, N0.y);
+        const R0 = reflect(V.negate(), N);
+        const R = normalize(mix(R0, vec3(R0.x, abs(R0.y).add(0.03), R0.z), level)).toVar();
 
         // ── The mirror ──
         const sharp = mix(float(0.5), float(0.04), smoothstep(14.0, 420.0, dist));
@@ -258,21 +291,38 @@ export function createWater({
         // ── Light on the water: the bars of light the moving roof lets through, and a sweep of
         //    light when lines clear ──
         const net = float(0.0).toVar();
+        /** The refracted sun projected through two moving folds overhead. */
+        const veins = float(0.0).toVar();
         if (tier.caustics) {
-            // Light that came through the moving roof lands in long soft bars, drawn out along
-            // the flow like everything else on the wall.
-            const c1 = texture(noise, vec2(fc.x.mul(0.21).add(0.13), fc.y.mul(0.03).add(time.mul(0.012)))).b;
-            const c2 = texture(noise, vec2(fc.x.mul(0.55), fc.y.mul(0.07).sub(time.mul(0.02)))).a;
-            net.assign(smoothstep(0.42, 0.8, c1).mul(smoothstep(0.3, 0.75, c2)).mul(2.2));
+            // Project the receiving point back toward the light. A shaft stays coherent
+            // across the roof and wall while the skin of the wave slides through it.
+            const depth = float(2 * WAVE.b).sub(P.y);
+            const roof = P.xz.add(sun.xz.mul(depth).mul(0.95));
+            const aperture = vec2(
+                roof.y.mul(0.062).add(roof.x.mul(0.11)),
+                roof.x.mul(0.074).sub(roof.y.mul(0.018)),
+            ).add(vec2(time.mul(-0.022), time.mul(0.008)));
+            const shutter = texture(noise, aperture).ba.toVar();
+            const warp = shutter.sub(0.5).mul(0.32);
+            const lens = texture(noise, vec2(fc.x.mul(0.15), fc.y.mul(0.049)).add(warp)).ba.toVar();
+            const shaft = smoothstep(0.34, 0.76, shutter.x.add(shutter.y.sub(0.5).mul(0.42))).toVar();
+            net.assign(shaft.mul(shaft).mul(lens.y.mul(0.8).add(1.65)));
+            // Two curved, converging wavefronts. Their meeting lights up briefly as a
+            // cusp, while the lee side falls back into the body colour of the water.
+            const folds = abs(lens.sub(vec2(0.51, 0.59)).add(warp.mul(0.4)));
+            const threads = float(1.0).sub(smoothstep(0.018, 0.17, min(folds.x, folds.y)));
+            veins.assign(threads.mul(threads).mul(shaft.mul(1.6).add(0.13)));
         }
         const sweep = float(0.0).toVar();
-        for (let i = 0; i < BAND_SLOTS; i += 1) {
-            const row = rows.bands.element(i);
+        Loop({
+            start: int(0), end: int(U.counts.z), type: 'int', condition: '<', name: 'bandIndex',
+        }, ({ bandIndex }) => {
+            const row = rows.bands.element(bandIndex);
             const age = time.sub(row.x);
             // A band is a ring round the tube; twisted (a twist), it is a screw of light.
             const x = sZ.add(BAND_START).sub(age.mul(BAND_SPEED)).add(phi.mul(row.w)).div(max(row.z, 0.3));
             sweep.addAssign(exp(x.mul(x).negate()).mul(row.y).mul(smoothstep(0.0, 0.08, age)));
-        }
+        });
         // Hot play lets the bands that overlap add up further (1 at rest: as they always were).
         sweep.assign(min(sweep, U.heat.mul(0.15).add(1.0)));
         const sunFacing = clamp(dot(N0, sun).mul(0.55).add(0.45), 0.0, 1.0);
@@ -288,7 +338,10 @@ export function createWater({
         // curving away from the eye are greener and darker than where they face it (seen square,
         // a thin lip passed almost the whole sky and read as pale milk).
         const slant = max(facing, 0.28);
-        const tau = mix(float(DEEP), sheetThickness(cut).mul(1.5).div(slant), thin);
+        // Streaming sheets overlap, leaving clear jade windows between thicker folds.
+        // The same thickness filters the sky and controls the scattered light inside it.
+        const opticalDepth = broad.b.mul(0.85).add(rib.a.mul(0.35)).add(0.56);
+        const tau = mix(float(DEEP), sheetThickness(cut).mul(1.65).mul(opticalDepth).div(slant), thin);
         const through = transmit(tau, light.absorb).toVar();
         const bend = normalize(V.negate().add(N.sub(N0).mul(0.8)));
         const behind = wavesSky(bend, sun, float(0.6), warm, light);
@@ -302,11 +355,46 @@ export function createWater({
         const ambient = vec3(0.3, 0.4, 0.5).mul(light.skyTint).mul(lift);
         // The water is not one thickness of one stuff: it is drawn out in bands along the flow
         // (gently: strong bands striped the face like a brushed sheet).
-        const bands = rib.b.mul(0.42).add(broad.b.mul(0.46)).add(0.56);
+        const bands = rib.b.mul(0.36).add(broad.b.mul(0.64)).add(0.49);
+        // The wall is thick at its foot and thin toward the roof: deep and blue low down, a
+        // luminous jade higher up, where the light has less water to cross.
+        const height = smoothstep(0.15, 2.5, phi);
+        const depthTone = mix(vec3(0.56, 0.72, 1.13), vec3(1.68, 1.46, 0.9), height);
         const own = light.scatter.mul(ambient.add(lightIn.mul(f6.mul(2.4).add(0.95))))
             .mul(bands)
-            .mul(U.glow.mul(0.6).add(1.0));
+            .mul(depthTone)
+            .mul(U.glow.mul(0.6).add(1.0))
+            .toVar();
+        // The caustic net: threads of light inside the glass, brightest on the wall under the
+        // roof, fainter in the trough at its foot.
+        const netZone = smoothstep(0.2, 1.05, phi).mul(float(1.0).sub(thin.mul(0.78)))
+            .add(smoothstep(-7.0, -0.5, sU).mul(float(1.0).sub(smoothstep(0.0, 0.05, phi))).mul(0.3));
+        own.addAssign(light.scatter.mul(light.sunTint).mul(vec3(2.3, 1.8, 0.96))
+            .mul(veins.mul(netZone))
+            .mul(sunFacing.mul(0.7).add(0.5))
+            .mul(U.glow.mul(0.5).add(1.0)));
         const body = through.mul(behind).mul(thin).add(vec3(1.0).sub(through).mul(own)).toVar();
+        // A thin sheet is not empty glass: the light crossing it is scattered on the way, so the
+        // roof and the lip glow in the water's own colour, most where the sun stands behind them
+        // (without it a thin roof only passed the sky's grey-violet and read as milk, not water).
+        const sheet = float(1.0).sub(exp(tau.mul(-0.9))).mul(thin);
+        body.addAssign(light.scatter.mul(light.sunTint).mul(sheet)
+            .mul(f2.mul(2.6).add(sunFacing.mul(0.75)).add(0.28))
+            .mul(bands)
+            .mul(U.glow.mul(0.4).add(1.0)));
+        // Looking up through the arch, folds of denser water eclipse the light.
+        // One side of each fold catches the refracted sun. They curl with the
+        // sheet and fade into the whitewater before the lip hits the trough.
+        const arch = smoothstep(1.4, 2.75, phi).mul(float(1).sub(smoothstep(4.85, 5.78, phi)));
+        const flutes = sin(sU.mul(1.18).sub(sZ.mul(0.65)).sub(time.mul(0.48))
+            .add(broad.a.mul(2.2))
+            .add(rib.b.mul(0.68))).toVar();
+        const glassShadow = smoothstep(-0.45, 0.80, flutes).mul(arch).mul(0.40);
+        body.mulAssign(vec3(1).sub(vec3(0.96, 0.67, 0.48).mul(glassShadow)));
+        const litFold = float(1).sub(smoothstep(0.07, 0.44, abs(flutes.sub(0.18))));
+        body.addAssign(mix(light.scatter.mul(vec3(2.0, 2.5, 1.35)), light.aureole.mul(0.58), f6.mul(0.73))
+            .mul(arch).mul(litFold).mul(broad.b.mul(0.7).add(0.28))
+            .mul(light.sunTint));
         // The falling lip is full of air: milky, and lit from behind.
         const milk = float(1.0).sub(smoothstep(0.0, 5.0, cut)).mul(torn).mul(lace.mul(0.5).add(0.45));
         const falling = texture(noise, vec2(fc.x.mul(1.1).add(0.4), fc.y.mul(0.045))).a.mul(0.9).add(0.4);
@@ -342,26 +430,102 @@ export function createWater({
         const threads = rib.b.mul(0.9).add(lace.mul(0.6)).add(0.35);
 
         // ── Foam ──
-        // Threads of foam drawn up the face: fine, and never a sheet.
-        const streak = texture(noise, vec2(fc.x.mul(5.2), fc.y.mul(0.09))).b;
-        const thread = texture(noise, vec2(fc.x.mul(9.5).add(0.7), fc.y.mul(0.14))).a;
-        // Each thread starts and ends, and they come in loose skeins, not as a comb.
-        const dash = texture(noise, vec2(fc.x.mul(0.8).add(0.3), fc.y.mul(0.19))).b;
-        const skein = smoothstep(0.5, 0.72, broad.a).mul(smoothstep(0.38, 0.62, dash));
-        const lines = smoothstep(0.82, 0.9, streak).mul(0.5).add(smoothstep(0.84, 0.92, thread).mul(0.35)).mul(skein);
-        const low = float(1.0).sub(smoothstep(0.9, 3.3, phi));
-        // Where the lip comes down on the trough.
-        const down = smoothstep(4.7, 5.7, lip);
-        const fromLanding = sU.sub(sin(lip).mul(WAVE.a)).div(1.5);
-        const boil = exp(fromLanding.mul(fromLanding).negate()).mul(down)
-            .mul(float(1.0).sub(smoothstep(0.0, 0.5, phi)))
-            .mul(broad.b.mul(0.9).add(0.45));
+        // What the last wave's white water left on the sea, drawn up the face as lace: rings of
+        // foam that open and stretch as they climb, in patches, and never a sheet (as long
+        // hairlines they read as scratches on the glass beside the eye).
+        const laceAt = vec2(fc.x.mul(0.42), fc.y.mul(0.13)).add(g3.mul(0.22)).add(g1.mul(0.05));
+        const cell = texture(cells, laceAt).toVar();
+        // A wall between two cells is a thread of foam; some cells have lost theirs, and the
+        // finer cells fill the rafts where the lace is still thick.
+        const whole = smoothstep(0.22, 0.42, cell.b);
+        const wall = float(1.0).sub(smoothstep(0.015, 0.065, cell.r)).mul(whole);
+        const fineWall = float(1.0).sub(smoothstep(0.03, 0.1, cell.g));
+        const patches = smoothstep(0.5, 0.74, broad.a);
+        const tornFilm = smoothstep(0.26, 0.67, rib.a.add(fine.b.sub(0.5).mul(0.53)));
+        const lines = wall.mul(0.56).add(fineWall.mul(patches).mul(0.34)).add(cell.a.mul(patches).mul(0.28))
+            .mul(patches.mul(0.9).add(0.10))
+            .mul(tornFilm);
+        // On the lower face, and on the trough near its foot: not out on the open sea.
+        const low = float(1.0).sub(smoothstep(0.3, 1.9, phi)).mul(smoothstep(-11.0, -1.5, sU));
+        // ── White water: where the lip comes down on the trough ──
+        // A carpet of it on the sea along the line the lip lands on: whole and white at the line,
+        // opening into bubbles and then into threads as the flow carries it across the floor of
+        // the tube to the foot of the face (where the lace above takes it up the wall), and thrown
+        // a little further out in front of the wave. It comes in surges, as the lip does.
+        const fromLine = sU.sub(sin(lip).mul(WAVE.a)).toVar();
+        const span = fromLine.greaterThan(0.0).select(float(1.3), float(2.1));
+        const fromHeap = fromLine.div(span);
+        const touched = smoothstep(WAVE.lipClosed - 0.3, WAVE.lipClosed - 0.03, lip);
+        const surge = texture(noise, vec2(sZ.mul(0.06).add(time.mul(0.045)), time.mul(0.019))).b;
+        const heap = exp(fromHeap.mul(fromHeap).negate()).mul(touched)
+            .mul(float(1.0).sub(smoothstep(0.1, 0.6, phi)))
+            .mul(surge.mul(0.55).add(0.72))
+            .mul(U.sea.z.mul(0.3).add(0.85).add(U.heave.mul(0.3)))
+            .mul(1.7)
+            .add(broad.b.sub(0.5).mul(0.6))
+            .add(rib.b.sub(0.5).mul(0.3))
+            .toVar();
+        // (Finer than the lace, and not drawn out so far: it is churned, not combed.)
+        // (And bent by the water's heights at every scale: straight walls of even width read as
+        // flagstones.)
+        // (Cells a hand across, not a forearm: near the eye the larger ones read as cracked ice.)
+        const frothAt = vec2(fc.x.mul(1.7), fc.y.mul(0.85)).add(g3.mul(0.34))
+            .add(vec2(rib.b, rib.a).sub(0.5).mul(0.3))
+            .add(vec2(fine.b, fine.a).sub(0.5).mul(0.08));
+        const froth = texture(cells, frothAt).toVar();
+        // And bubbles inside the bubbles: a field of cells three times finer again, so the holes
+        // between the walls are lace, not open water cut out with scissors.
+        const fizz = texture(cells, frothAt.mul(2.9).add(vec2(0.31, 0.57))).toVar();
+        // The walls between its bubbles thicken until they meet: a sheet where it is heaped. No
+        // two are one width, no hole is a polygon (its edge is eaten by the water's own noise),
+        // and here and there a whole cell is still full of foam.
+        const thick = clamp(heap.mul(0.3).add(0.03), 0.0, 0.55).mul(fine.a.mul(1.1).add(0.4));
+        const ragged = fine.b.sub(0.5).mul(0.09).add(fizz.g.sub(0.25).mul(0.07));
+        const raft = smoothstep(0.55, 0.76, froth.b).mul(smoothstep(0.4, 1.0, heap));
+        const lacy = smoothstep(0.15, 0.7, heap).mul(smoothstep(0.35, 0.65, broad.a.add(fine.b.mul(0.3))));
+        const bubbled = float(1.0).sub(smoothstep(thick.mul(0.35), thick, froth.r.add(ragged)))
+            .add(float(1.0).sub(smoothstep(thick.mul(0.3), thick.mul(0.85), froth.g)).mul(0.45))
+            .add(float(1.0).sub(smoothstep(0.03, 0.12, fizz.g)).mul(lacy).mul(0.75))
+            .add(froth.a.mul(0.25))
+            .add(raft.mul(fine.b.mul(0.5).add(0.5)));
+        // Where it is heaped it is a sheet with pinholes, not a flat white.
+        const pinholes = smoothstep(0.55, 0.9, fizz.a).mul(0.55);
+        const carpet = max(
+            smoothstep(0.85, 1.25, heap).mul(float(1.0).sub(pinholes)),
+            smoothstep(0.3, 0.8, heap).mul(clamp(bubbled, 0.0, 1.0)),
+        ).toVar();
+        // The landed lip is a fall of water full of air: white in the long streaks of the fall,
+        // whole and white where it stands on the sea.
+        const fallen = float(1.0).sub(smoothstep(0.0, 2.6, edge)).mul(landed);
+        const strand = texture(noise, vec2(fc.x.mul(6.5).add(0.4), fc.y.mul(0.24)));
+        const streaks = smoothstep(0.22, 0.8, strand.a.mul(0.45).add(strand.b.mul(0.3)).add(fine.b.mul(0.25)));
+        // (Streaked, never striped: the white between two strands is thinner, not gone.)
+        const pour = fallen.mul(fallen).mul(streaks.mul(0.5).add(0.42))
+            .add(float(1.0).sub(smoothstep(0.0, 0.4, edge)).mul(landed).mul(streaks.mul(0.3).add(0.5)));
         const white = float(1.0).sub(smoothstep(0.0, reach.mul(0.16).add(0.12), cut)).mul(0.4);
-        const foam = clamp(lines.mul(low).mul(0.32).add(boil).add(white.mul(thin)), 0.0, 1.0).toVar();
+        // (How much lace the sea carries, and how hard its landing boils, are the sea's own state.)
+        const churned = clamp(carpet.add(pour.mul(thin)), 0.0, 1.0).toVar();
+        const foam = clamp(
+            lines.mul(low).mul(U.sea.x.mul(0.4).add(0.22))
+                .add(churned)
+                .add(white.mul(thin)),
+            0.0,
+            1.0,
+        ).toVar();
         const foamLight = ambient.mul(0.9).add(vec3(0.16, 0.2, 0.24).mul(light.skyTint))
             .add(min(lightIn, vec3(1.4)).mul(vec3(0.95, 0.92, 0.8)).mul(0.7))
             .add(through.mul(behind).mul(thin).mul(0.3));
-        const foamColour = vec3(0.8, 0.93, 0.91).mul(foamLight);
+        // White water is white: it stands at the tube's open side under the whole sky, and the
+        // low sun comes through what the lip pours (a fall of it glows where the sun is behind).
+        const openSky = clamp(fromLine.mul(-0.4).add(0.7), 0.35, 1.0);
+        const whiteLight = vec3(0.4, 0.47, 0.54).mul(light.skyTint).mul(openSky)
+            .add(light.sunTint.mul(vec3(0.5, 0.42, 0.32)).mul(f2.mul(0.9).add(0.35)).mul(openSky))
+            .add(behind.mul(thin).mul(0.3));
+        // (Heaped foam is not one flat white: it has hollows.)
+        const hollows = fine.b.mul(0.44).add(froth.r.mul(0.26)).add(0.48);
+        const foamDepth = smoothstep(0.25, 0.86, heap.add(fine.a.sub(0.5).mul(0.6)));
+        const foamColour = mix(vec3(0.55, 0.8, 0.83), vec3(0.94, 0.98, 0.95), foamDepth)
+            .mul(foamLight.add(whiteLight.mul(churned).mul(hollows)));
 
         // ── Compose ──
         const colour = body.mul(float(1.0).sub(fresnel)).add(mirror.mul(fresnel)).toVar();
@@ -371,9 +535,50 @@ export function createWater({
         colour.addAssign(vec3(1.0, 0.66, 0.34).mul(light.fireTint).mul(max(relief, 0.0)).mul(0.085)
             .mul(lift.mul(0.6).add(0.4)));
         colour.assign(mix(colour, foamColour, foam));
+        // In the impact zone air and water churn together. Sample that volume in
+        // world space on both pieces of the sheet so the falling curtain and the
+        // trough meet in a rolling boil with continuous lighting at their seam.
+        const contact = landed.mul(float(1).sub(smoothstep(0.10, 0.81, P.y)))
+            .mul(max(smoothstep(4.86, 5.65, phi), float(1).sub(smoothstep(0.12, 0.84, abs(fromLine)))));
+        If(contact.greaterThan(0.002), () => {
+            const at = vec2(P.x.add(P.y.mul(0.58)), P.z).mul(0.79)
+                .add(vec2(time.mul(-0.115), time.mul(-0.095)));
+            const boil = texture(noise, at).level(1).toVar();
+            const frothy = smoothstep(0.21, 0.78, boil.b.mul(0.66).add(boil.a.mul(0.34)));
+            const shade = vec3(0.26, 0.48, 0.52).mul(light.skyTint);
+            const head = vec3(1.12, 1.17, 1.15).mul(light.skyTint)
+                .add(vec3(0.43, 0.34, 0.22).mul(light.sunTint));
+            colour.assign(mix(colour, mix(shade, head, frothy), contact));
+        });
+        // Entrained air gleams in pockets behind the glass curtain. The tiny
+        // bubbles use the existing foam mip chain so they fade cleanly in the distance.
+        const aeration = smoothstep(0.43, 0.8, broad.a).mul(smoothstep(0.35, 0.68, rib.a));
+        const pearls = smoothstep(0.32, 0.85, fizz.a).mul(aeration).mul(thin)
+            .mul(float(1).sub(fresnel))
+            .mul(float(1).sub(smoothstep(4, 22, dist)));
+        colour.addAssign(mix(light.scatter, light.sunTint, 0.38).mul(pearls).mul(0.42));
+        // The sea's own light, when the hour is dark: what is stirred burns cold for a moment. The
+        // lace on the face, the boil under the lip, every ring a piece lays.
+        const stirred = lines.mul(low).mul(0.5).add(carpet.mul(0.8)).add(ringGleam.mul(0.35))
+            .add(cell.a.mul(low).mul(0.25));
+        colour.addAssign(vec3(0.05, 0.5, 0.95).mul(U.glowing).mul(stirred).mul(0.55));
+        // At moonrise, individual plankton light in the shear behind a breaking
+        // crest. A passing clear wakes another patch and the current carries it on.
+        if (tier.caustics) {
+            If(U.glowing.greaterThan(0.02), () => {
+                const colony = smoothstep(0.52, 0.76, broad.b.add(rib.a.sub(0.5).mul(0.35)));
+                const wake = low.mul(0.22).add(smoothstep(0.12, 0.9, heap).mul(0.51))
+                    .add(sweep.mul(0.78)).add(net.mul(0.16));
+                const sparks = smoothstep(0.36, 0.82, fizz.a).add(smoothstep(0.63, 0.93, froth.a).mul(0.6));
+                colour.addAssign(vec3(0.018, 1.8, 2.6).mul(sparks).mul(colony).mul(wake)
+                    .mul(U.glowing));
+            });
+        }
         // The low sun through the lip's thin torn edge: a fringe of its own light along every lobe,
         // strongest looking toward it, a little of it all along the lip (the water scatters it).
-        const fringe = float(1.0).sub(smoothstep(0.0, reach.mul(0.22).add(0.16), cut)).mul(torn).mul(thin);
+        // (Not where the lip stands on the sea: its foot is white water, not a burning edge.)
+        const fringe = float(1.0).sub(smoothstep(0.0, reach.mul(0.22).add(0.16), cut)).mul(torn).mul(thin)
+            .mul(float(1.0).sub(landed.mul(0.85)));
         const toSun = forward.mul(forward);
         colour.addAssign(light.bloom.mul(light.fireTint).mul(fringe)
             .mul(toSun.mul(toSun).mul(2.2).add(toSun.mul(0.5)).add(0.08))
@@ -389,6 +594,14 @@ export function createWater({
             .mul(net.mul(0.5).add(rib.b.mul(0.3)).add(0.1))
             .mul(thin.mul(0.7).add(0.55))
             .mul(U.heat.mul(0.15).add(0.5)));
+        If(openSea.greaterThan(0.001), () => {
+            // The lee of a swell holds a cool reflection while the high facets catch the disc.
+            colour.mulAssign(float(1).sub(max(swellFace.negate(), 0).mul(openSea).mul(0.17)));
+            const glint = smoothstep(0.993, 0.9997, dot(R, sun));
+            const fleck = smoothstep(0.4, 0.78, fine.b.mul(0.6).add(rib.a.mul(0.4)));
+            colour.addAssign(light.disc.mul(glint).mul(fleck).mul(openSea)
+                .mul(U.sea.w.mul(0.8).add(0.7)));
+        });
         // The far water goes into the haze of the hour.
         const haze = wavesSky(normalize(vec3(V.x.negate(), 0.012, V.z.negate())), sun, float(0.0), warm, light);
         colour.assign(mix(colour, haze, float(1.0).sub(exp(dist.mul(-1 / 420)))));

@@ -18,12 +18,31 @@ import {
     closeLayer, conditionLabel, confirmSheet, describeGoal, mpIcon, openLayer,
 } from './components/mp-sheet.js';
 import { describeMatchLevelRule } from '../core/multiplayer/match-level-rule.js';
+import { describeVersusGameType } from '../core/multiplayer/versus-rules.js';
+import { listVersusAttackRules } from '../core/multiplayer/versus-attack-style.js';
+import { lobbySharesItsId } from '../core/multiplayer/lobby-type.js';
+import { warnHostIfRelayUnreachable } from '../core/steam/relay-network.js';
 import {
     appendChatMessage, chatIcon, chatModerationNote, createSteamProfileButton, isChatOn, isMuted,
     onChatModerationChange, renderChatLog, setPlayerMuted,
 } from './chat-moderation.js';
 
 const WELCOME = 'Welcome to the lobby.';
+
+/**
+ * A seat's name wraps onto its second line (keystone-multiplayer.css clamps it at two) where a
+ * name joins its words with _ . - rather than mid-word: a break chance after each joiner.
+ * @param {HTMLElement|null|undefined} node the name element (player-card.js set its text)
+ * @param {string} name
+ */
+export function breakNameAtJoins(node, name) {
+    if (!node || !/[_.-]./.test(name) || typeof document === 'undefined') return;
+    node.textContent = '';
+    name.split(/(?<=[_.-])/).forEach((part, index) => {
+        if (index) node.appendChild(document.createElement('wbr'));
+        node.appendChild(document.createTextNode(part));
+    });
+}
 
 export class LobbyWaitingRoom {
     constructor(ffaGameState, onMatchStart, onLeaveLobby = null) {
@@ -35,6 +54,7 @@ export class LobbyWaitingRoom {
         this.initialUpdateTimeout = null;
         this.isVisible = false;
         this.leaving = false;
+        this.relayCheckedLobbyId = null; // the lobby whose host was checked for an unreachable relay network
 
         this.createUI();
     }
@@ -61,7 +81,9 @@ export class LobbyWaitingRoom {
         <div class="watch-controls wr-head">
             <div class="watch-controls-row wr-head__row">
                 <p class="sb-eyebrow">Online lobby</p>
-                <button type="button" class="sb-btn sb-btn--quiet wr-leave" id="leave-lobby-btn">${mpIcon('leave', 16)}<span>Leave</span></button>
+                <!-- The sheets' Close tile (keystone.css .sb-sheet__close) with its own word: Escape and B
+                     leave too, after the in-app confirm. -->
+                <button type="button" class="sb-btn sb-sheet__close wr-leave" id="leave-lobby-btn"><span>Leave</span><kbd class="sb-kbd" data-key aria-hidden="true">Esc</kbd><kbd class="sb-kbd" data-pad aria-hidden="true">B</kbd></button>
             </div>
             <div class="lobby-header-info">
                 <h2 id="room-name" class="wr-title">Connecting…</h2>
@@ -70,11 +92,16 @@ export class LobbyWaitingRoom {
 
         <div class="match-info-panel wr-scroll">
             <p class="lobby-objective sb-mp-note" id="lobby-objective"></p>
+            <p class="sb-mp-help">A disconnect forfeits a duel. In a continuing match, rejoin within 10 seconds to reclaim your seat. Leaving as host closes this waiting room.</p>
             <h3 class="sb-mp-label">Match</h3>
             <dl class="match-info-grid wr-facts">
               <div class="info-item">
                 <dt class="info-label">Players</dt>
                 <dd class="info-value" id="max-players-value">–</dd>
+              </div>
+              <div class="info-item">
+                <dt class="info-label">Game type</dt>
+                <dd class="info-value" id="game-type-value">–</dd>
               </div>
               <div class="info-item">
                 <dt class="info-label">Win condition</dt>
@@ -87,6 +114,10 @@ export class LobbyWaitingRoom {
               <div class="info-item">
                 <dt class="info-label">Level</dt>
                 <dd class="info-value" id="level-rule-value">–</dd>
+              </div>
+              <div class="info-item info-item--wrap">
+                <dt class="info-label">Attacks</dt>
+                <dd class="info-value" id="attack-rules-value">–</dd>
               </div>
               <div class="info-item">
                 <dt class="info-label">Host</dt>
@@ -104,6 +135,7 @@ export class LobbyWaitingRoom {
                 </div>
                 <p class="room-code-hint">Share it so friends can join.</p>
              </div>
+             <p class="room-code-hint" id="invite-only-note" hidden>Invite only. Players join from a Steam invite.</p>
              <button type="button" class="sb-btn wr-invite__btn" id="invite-friends-btn">${mpIcon('invite', 16)}<span>Invite friends</span></button>
         </div>
       </div>
@@ -308,6 +340,7 @@ export class LobbyWaitingRoom {
         console.log('📋 Showing waiting room...');
         this.container.classList.remove('hidden');
         openLayer(this.container, () => this.leaveLobby(), { fieldsFirst: true });
+        this.warnHostIfRelayUnreachable();
 
         // Update UI after a brief delay to ensure DOM is ready
         this.initialUpdateTimeout = setTimeout(() => {
@@ -349,6 +382,25 @@ export class LobbyWaitingRoom {
         });
 
         console.log('✅ Waiting room visible');
+    }
+
+    /**
+     * A host whose computer cannot reach Steam's relay network is listed, but no join can
+     * arrive, so the room would just stay empty. Say so, once for each lobby, and go on hosting
+     * (core/steam/relay-network.js, ADR-0023).
+     */
+    warnHostIfRelayUnreachable() {
+        const network = this.gameState?.network;
+        const lobbyId = network?.currentLobbyId;
+        if (!this.gameState?.isHost || !lobbyId || this.relayCheckedLobbyId === lobbyId) return;
+        this.relayCheckedLobbyId = lobbyId;
+        warnHostIfRelayUnreachable(network, {
+            hosting: () => this.isVisible && this.gameState?.isHost === true
+                && this.gameState.network?.currentLobbyId === lobbyId,
+            notify: (message) => window.dispatchEvent(new CustomEvent('serenity:toast', {
+                detail: { message, type: 'warning' },
+            })),
+        }).catch(() => {});
     }
 
     /**
@@ -402,6 +454,18 @@ export class LobbyWaitingRoom {
         }
     }
 
+    /**
+     * Who can join this room (core/multiplayer/lobby-type.js). A public or friends room shows
+     * its lobby ID to pass on; an invite-only room shows the Invite button and no ID.
+     * @param {unknown} type
+     */
+    setLobbyType(type) {
+        const code = this.container?.querySelector('.room-code-display');
+        if (code) code.hidden = !lobbySharesItsId(type);
+        const note = this.$('invite-only-note');
+        if (note) note.hidden = type !== 'private';
+    }
+
     /** Write text only when it changed (the room refreshes every second). */
     setText(id, text) {
         const el = this.$(id);
@@ -419,6 +483,9 @@ export class LobbyWaitingRoom {
         // Max players
         this.setText('max-players-value', `Up to ${config.maxPlayers}`);
         this.setText('max-players-count', config.maxPlayers);
+
+        // Game type: free-for-all (play again at a key) or survivor (rounds)
+        this.setText('game-type-value', describeVersusGameType(config));
 
         // Win condition
         this.setText('win-condition-value', this.getConditionText(config.endCondition));
@@ -442,6 +509,11 @@ export class LobbyWaitingRoom {
 
         // The level rule: a fixed level unless the host turned levelling up on.
         this.setText('level-rule-value', describeMatchLevelRule(config));
+
+        // The attack rules, which only the host chose: a guest reads them here, not in play.
+        // One rule to a line (the value's style keeps the line breaks).
+        this.setText('attack-rules-value', listVersusAttackRules(config)
+            .map((rule) => rule[0].toUpperCase() + rule.slice(1)).join('\n'));
 
         // Objective summary callout
         this.setText('lobby-objective', config.endCondition === 'never'
@@ -503,6 +575,9 @@ export class LobbyWaitingRoom {
             if (focusedKey && focusedKey === button.dataset.focusKey) queueMicrotask(() => button.focus({ preventScroll: true }));
         };
         listEl.innerHTML = '';
+        // A seat rises in once, when its player arrives; a rebuild keeps the others still.
+        const seated = this._seatedIds || new Set();
+        this._seatedIds = new Set(players.map((p) => p.steamId));
 
         players.forEach((player) => {
             const isHost = player.steamId === this.gameState.network.hostSteamId;
@@ -512,7 +587,7 @@ export class LobbyWaitingRoom {
 
             const muted = !isLocal && isMuted(player.steamId);
             const cardEl = document.createElement('div');
-            cardEl.className = `lobby-player-card ${isReady ? 'ready' : 'not-ready'} ${isLocal ? 'local' : ''} ${isHost ? 'host' : ''} ${muted ? 'muted' : ''}`.replace(/\s+/g, ' ').trim();
+            cardEl.className = `lobby-player-card ${isReady ? 'ready' : 'not-ready'} ${isLocal ? 'local' : ''} ${isHost ? 'host' : ''} ${muted ? 'muted' : ''} ${seated.has(player.steamId) ? '' : 'is-new'}`.replace(/\s+/g, ' ').trim();
             cardEl.style.setProperty('--player-color', playerColor);
             cardEl.setAttribute('role', 'listitem');
 
@@ -532,7 +607,10 @@ export class LobbyWaitingRoom {
                 showName: true,
                 vertical: true,
             });
-            if (playerCard) cardEl.appendChild(playerCard);
+            if (playerCard) {
+                breakNameAtJoins(playerCard.querySelector?.('.mp-avatar-card__name'), displayName);
+                cardEl.appendChild(playerCard);
+            }
 
             // Role: host / you / player
             const statusEl = document.createElement('div');
@@ -603,8 +681,10 @@ export class LobbyWaitingRoom {
             listEl.appendChild(cardEl);
         });
 
-        // Empty seats up to max capacity, so the grid always reads as N/max
+        // Empty seats up to max capacity, so the grid always reads as N/max; the grid lays the
+        // seats out by their count (keystone-multiplayer.css).
         const maxPlayers = Math.min(8, parseInt(this.gameState.matchConfig?.maxPlayers, 10) || players.length || 8);
+        listEl.dataset.seats = String(Math.max(maxPlayers, players.length));
         for (let i = players.length; i < maxPlayers; i++) {
             const slot = document.createElement('div');
             slot.className = 'lobby-player-card empty-slot';

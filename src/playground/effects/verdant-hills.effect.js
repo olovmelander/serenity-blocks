@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { sceneSamples } from '../../themes/shared/scene-antialias.js';
 import { disposeVerdantHillsAssets, loadVerdantHillsAssets } from '../../themes/verdant-hills/verdant-hills-assets.js';
+import { VERDANT_HILLS_BALLOON_ROWS } from '../../themes/verdant-hills/verdant-hills-balloons.js';
 import { VerdantHillsWorld } from '../../themes/verdant-hills/verdant-hills-world.js';
 import { VerdantHillsReactions } from '../../themes/verdant-hills/verdant-hills-reactions.js';
 import { VerdantHillsPost } from '../../themes/verdant-hills/verdant-hills-post.js';
@@ -122,6 +123,16 @@ export function create({
         });
         if (post && knob('exposure') !== null) post.exposure = knob('exposure');
     };
+    // ?paint=uZenith:0.03,0.13,0.5;uSkyMid:0.07,0.28,0.72 holds colours of the light rig (its uniform
+    // names) over every weather, for trying a palette before it goes into verdant-hills-moods.js.
+    const paints = (params.get('paint') || '').split(';').map((entry) => {
+        const [name, values = ''] = entry.split(':');
+        const rgb = values.split(',').map(Number);
+        return rgb.length === 3 && rgb.every(Number.isFinite) ? { name, rgb } : null;
+    }).filter(Boolean);
+    const repaint = () => {
+        for (const { name, rgb } of paints) world?.light?.[name]?.value?.setRGB?.(...rgb);
+    };
     // ?bare=1 skips the asset pack: the land, the sky and the grass alone.
     const load = params.get('bare') === '1' ? Promise.resolve(null) : loadVerdantHillsAssets();
     // Milliseconds each stage of the start took, for the capture's diagnostics.
@@ -158,6 +169,18 @@ export function create({
     const listOf = (key) => (params.has(key) ? params.get(key).split(',').map(Number) : []);
     const sheepCam = listOf('sheepCam');
     const sheepLens = listOf('sheepLens');
+    // ?balloonLens=<slot>,<fov> looks at a balloon (its slot: 0-11 the clock's, 12-15 the levels')
+    // from the game's own eye through a long lens.
+    const balloonLens = listOf('balloonLens');
+    const followBalloon = () => {
+        const balloons = world?.balloons;
+        if (!balloons || balloonLens.length < 1 || !Number.isFinite(balloonLens[0])) return;
+        const row = balloons.rows[balloonLens[0] * VERDANT_HILLS_BALLOON_ROWS];
+        if (!row || !(row.w > 0)) return;
+        camera.lookAt(row.x, row.y + 9 * row.w, row.z);
+        camera.fov = balloonLens[1] > 0.5 ? balloonLens[1] : 4;
+        camera.updateProjectionMatrix();
+    };
     const middle = (g) => {
         const { members } = g;
         const x = members.reduce((sum, s) => sum + s.x, 0) / members.length;
@@ -198,8 +221,10 @@ export function create({
         reactions.update(dt);
         const frame = reactions.getFrame();
         world?.update(time, dt, frame);
+        repaint();
         post?.update(frame);
         followFlock();
+        followBalloon();
     };
     // ?event=lock|drop|clear|double|triple|quad|combo|streak|spin|perfect|level|over|festival,
     // placed with ?col=0..9 and ?row=0..19 (0 is the top visible row); ?piece=I|O|T|S|Z|J|L.

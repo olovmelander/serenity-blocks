@@ -20,6 +20,8 @@ import { ODYSSEY_CHARM_REFUSALS } from '../../core/odyssey/odyssey-charm-use.js'
 import { OdysseyCharmIconTray } from './odyssey-charm-icon-stage.js';
 import { OdysseyHudFit } from './odyssey-hud-fit.js';
 import { getInputMode } from '../keystone/input-mode.js';
+import { csIcon } from '../components/cosmic-icons.js';
+import { ODYSSEY_STAR_SVG } from './odyssey-orb-art.js';
 
 /** How long a refused press shows its reason under the tray, and the clock its bought seconds. */
 const CHARM_FLASH_MS = 1400;
@@ -122,6 +124,9 @@ export class OdysseyHUD {
         this.timeLimit = null;
         this.isPaused = false;
         this.isVictoryLap = false;
+        this.isGoalReached = false;
+        this.awardedStars = null;
+        this.goalLabel = null;
 
         this.metrics = {
             lines: 0,
@@ -192,10 +197,10 @@ export class OdysseyHUD {
         const section = document.createElement('div');
         section.className = 'hud-section objective-section';
 
-        const label = document.createElement('div');
-        label.className = 'hud-label';
-        label.textContent = 'Goal';
-        section.appendChild(label);
+        this.goalLabel = document.createElement('div');
+        this.goalLabel.className = 'hud-label';
+        this.goalLabel.textContent = 'Goal';
+        section.appendChild(this.goalLabel);
 
         this.objectiveDisplay = document.createElement('div');
         this.objectiveDisplay.className = 'objective-text';
@@ -282,13 +287,10 @@ export class OdysseyHUD {
             starRow.className = 'star-row';
             starRow.dataset.star = i + 1;
 
+            // Odyssey's one star (odyssey-orb-art.js), lit in gold as its goal is met.
             const starIcon = document.createElement('div');
-            starIcon.className = 'star-icon';
-            starIcon.innerHTML = `
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z" stroke-width="2"/>
-                </svg>
-            `;
+            starIcon.className = 'star-icon sb-ody-star';
+            starIcon.innerHTML = ODYSSEY_STAR_SVG;
 
             const reqText = document.createElement('div');
             reqText.className = 'star-requirement';
@@ -349,7 +351,7 @@ export class OdysseyHUD {
             if (chip.dataset) chip.dataset.charm = charm.id;
             // The icon slot is drawn into by the icon stage; its glyph shows until then.
             chip.innerHTML = `<span class="charm-chip__icon" data-charm="${charm.id}">`
-                + '<span class="charm-chip__glyph" aria-hidden="true">◆</span>'
+                + `<span class="charm-chip__glyph" aria-hidden="true">${csIcon('charm', 18, 'cs-icon--solid')}</span>`
                 + `<kbd class="charm-chip__key" data-key>${charm.key}</kbd>`
                 + '<kbd class="charm-chip__pad" data-pad hidden></kbd>'
                 + '<span class="charm-chip__count"></span></span>'
@@ -383,7 +385,7 @@ export class OdysseyHUD {
 
         // State changes are spoken once (used, armed, ended); the countdown is not.
         this.charmsLive = document.createElement('p');
-        this.charmsLive.className = 'charms-live';
+        this.charmsLive.className = 'charms-live sb-sr-only';
         this.charmsLive.role = 'status';
         this.charmsLive.ariaLive = 'polite';
         section.appendChild(this.charmsLive);
@@ -579,7 +581,8 @@ export class OdysseyHUD {
         this.container.classList.add('is-duel');
         this.objectiveDisplay.textContent = formatOdysseyDuelGoal(botName, this.duel.targetFrags);
         this.guideText.textContent = 'Clear two or more lines with one piece to send attack rows. '
-            + `Topping out ${botName} with an attack scores a knockout. `
+            + `Every time ${botName} tops out, you score a knockout. `
+            + 'Duel pieces come in any order, and a landed piece locks on its next step down. '
             + `Both wells reset after every top-out; the first to ${this.duel.targetFrags} knockouts wins.`;
         this.guide.hidden = false;
 
@@ -946,6 +949,8 @@ export class OdysseyHUD {
         default:
             break;
         }
+        // Once the rules have called the goal, the counter never reads short of it.
+        if (this.isGoalReached) current = Math.max(Number(current) || 0, target);
 
         setText(this.progressValue, type === 'score'
             ? `${current.toLocaleString()} / ${target.toLocaleString()}`
@@ -960,6 +965,11 @@ export class OdysseyHUD {
 
     _checkStars() {
         if (!this.levelConfig) return;
+        // The attempt is over: the stars are the ones the rules awarded.
+        if (this.awardedStars !== null && this.awardedStars !== undefined) {
+            this._updateStars(this.awardedStars);
+            return;
+        }
 
         const { stars } = this.levelConfig;
         let earnedStars = 0;
@@ -1021,7 +1031,9 @@ export class OdysseyHUD {
     _updateStars(earnedStars) {
         const starRows = this.starsDisplay.querySelectorAll('.star-row');
         starRows.forEach((row, index) => {
-            row.classList.toggle('earned', index + 1 <= earnedStars);
+            const earned = index + 1 <= earnedStars;
+            row.classList.toggle('earned', earned);
+            row.querySelector?.('.sb-ody-star')?.classList.toggle('is-earned', earned);
         });
     }
 
@@ -1065,18 +1077,31 @@ export class OdysseyHUD {
         const bonusItem = this.bonusesDisplay.querySelector(`[data-index="${index}"]`);
         if (!bonusItem) return;
 
+        // The set's check (cosmic-icons.js), at the set's stroke.
         const checkbox = bonusItem.querySelector('.bonus-checkbox');
-        if (checkbox) {
-            checkbox.innerHTML = `
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
-                    <path d="M20 6L9 17L4 12" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
-                </svg>
-            `;
-        }
+        if (checkbox) checkbox.innerHTML = csIcon('check', 12);
         bonusItem.classList.add('is-complete');
         this.completedBonuses.add(index);
         this.metrics.bonuses = this.completedBonuses.size;
         this._checkStars();
+    }
+
+    /**
+     * The goal is met and the attempt is over: the counter stands at its goal with a full bar,
+     * the label says so, and the stars are the ones the rules awarded. The mode writes the last
+     * metrics first (odyssey-goal-flourish.js, showOdysseyGoalReached): the loop that fed this
+     * HUD stops with the attempt, and without that last reading the counter stayed short of its
+     * goal under the whole celebration.
+     * @param {{stars?: number}} [reached] the stars the rules awarded
+     */
+    markGoalReached({ stars } = {}) {
+        this.isGoalReached = true;
+        this.container?.classList.add('is-goal-reached');
+        if (this.goalLabel) setText(this.goalLabel, 'Goal reached');
+        if (Number.isFinite(stars)) this.awardedStars = Math.max(0, Math.min(3, Math.floor(stars)));
+        this._updateProgress();
+        this._checkStars();
+        this.fit?.schedule();
     }
 
     /**
@@ -1148,8 +1173,11 @@ export class OdysseyHUD {
         this.completedBonuses.clear();
         this.elapsedTime = 0;
         this.isVictoryLap = false;
+        this.isGoalReached = false;
+        this.awardedStars = null;
+        if (this.goalLabel) setText(this.goalLabel, 'Goal');
         this.timeLabel.textContent = this.timeLimit ? 'Time left' : 'Elapsed';
-        this.container.classList.remove('is-victory-lap');
+        this.container.classList.remove('is-victory-lap', 'is-goal-reached');
         this.progressBar.classList.remove('is-complete');
         this.progressBar.style.width = '0%';
         this._updateProgress();

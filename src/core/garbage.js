@@ -5,29 +5,53 @@
 
 import { COLS, ROWS, HIDDEN_ROWS } from './constants.js';
 import { rebuildBoardGridFromPieces, isPartOfPiece, findCompleteLines } from './board.js';
+import { removeClearedLines, findConnectedComponents } from './cascade-helpers.js';
+import { BLIND_PIECE_TICKS, fullBlindTicks } from './blind.js';
 
+/**
+ * What an attack's rows become on the target (versus attack styles):
+ * - LINES: garbage rows.
+ * - BLIND: no rows. Each normal row hides one of the target's next placed pieces (a 'blind'
+ *   entry), and the clean bonus is a full blind of cleanRows x combo x FULL_BLIND_FACTOR.
+ * - FULL_BLIND: no rows. Every cell on the target's board is hidden for
+ *   rows x combo x FULL_BLIND_FACTOR blind ticks (rows: normal plus clean).
+ */
 export const ATTACK_TYPES = {
     LINES: 'lines',
     CLEAN: 'clean',
     BLIND: 'blind',
     FULL_BLIND: 'full_blind',
-    POTATO: 'potato',
-};
-
-// Handicap levels
-export const HANDICAP_LEVELS = {
-    BEGINNER: 0, // "-" - Easiest
-    APPRENTICE: 1, // "A"
-    INTERMEDIATE: 2, // Default
-    MASTER: 3, // "M"
-    GRANDMASTER: 4, // "+" - Hardest
 };
 
 // Handicap / clean-garbage tuning constants
 export const STAMP_PER_HANDICAP = 3; // Stamps needed to reduce 1 garbage line
-export const CROWD_THRESHOLD = 4; // Players before crowd handicap kicks in
-export const DEFAULT_POTATO_DURATION_MS = 12000;
-export const DEFAULT_POTATO_PENALTY_LINES = 6;
+
+/** Smallest attacking clear (matchConfig.minAttackLines): clears below it send no normal rows. */
+export const MIN_ATTACK_LINES_DEFAULT = 2;
+export const MIN_ATTACK_LINES_CHOICES = Object.freeze([2, 3, 4, 5]);
+
+/**
+ * The smallest clear that attacks, from a match config value (2 when unset or invalid).
+ * @param {unknown} value
+ * @returns {number}
+ */
+export function readMinAttackLines(value) {
+    const lines = Number(value);
+    return MIN_ATTACK_LINES_CHOICES.includes(lines) ? lines : MIN_ATTACK_LINES_DEFAULT;
+}
+
+/**
+ * The rules calculateGarbage plays a versus match by, local and online: the attack style's
+ * rules (matchConfig.attackRules) and the smallest attacking clear.
+ * @param {{ attackRules?: Object|null, minAttackLines?: unknown }|null|undefined} matchConfig
+ * @returns {Object}
+ */
+export function versusAttackRules(matchConfig) {
+    return {
+        ...(matchConfig?.attackRules || {}),
+        minAttackLines: readMinAttackLines(matchConfig?.minAttackLines),
+    };
+}
 
 // Clean-garbage column patterns (deterministic, alternating even/odd rows)
 // Even rows: holes at columns [3, 6]
@@ -125,28 +149,11 @@ function normalizeMaskRow(row, manualColumns) {
     return safeFallback;
 }
 
-function determineAttackType(depth, complexity, cleanRowBonus, rules = {}) {
-    if (rules && rules.forceAttackType) {
-        return rules.forceAttackType;
-    }
-    // Placeholder: default to line-based attack
-    return ATTACK_TYPES.LINES;
-}
-
-function determineAttackParam(attackType, depth, complexity, rules = {}) {
-    if (rules && typeof rules.attackParam === 'number') {
-        return rules.attackParam;
-    }
-    if (attackType === ATTACK_TYPES.BLIND) {
-        return Math.max(0, (rules.blindBaseDuration || 3) + complexity);
-    }
-    if (attackType === ATTACK_TYPES.FULL_BLIND) {
-        return Math.max(0, depth * (rules.fullBlindMultiplier || 2));
-    }
-    if (attackType === ATTACK_TYPES.POTATO) {
-        return Math.max(1000, rules.potatoDurationMs || DEFAULT_POTATO_DURATION_MS);
-    }
-    return 0;
+function determineAttackType(rules = {}) {
+    const forced = rules?.forceAttackType;
+    return forced === ATTACK_TYPES.BLIND || forced === ATTACK_TYPES.FULL_BLIND
+        ? forced
+        : ATTACK_TYPES.LINES;
 }
 
 function cloneEntry(entry) {
@@ -189,6 +196,11 @@ export class GarbageAttack {
         return (this.cleanMasks?.length || 0) + (this.holeMasks?.length || 0);
     }
 
+    /**
+     * The queue entries this attack puts on one target (see ATTACK_TYPES): garbage rows, or
+     * for the blind styles one 'blind' entry per hidden piece and a 'full_blind' entry with
+     * its blind ticks.
+     */
     expandEntries(context = {}) {
         const entries = [];
         const attackId = this.id || 'attack';
@@ -196,16 +208,29 @@ export class GarbageAttack {
         const team = context.team || null;
         const attackerId = context.attackerId || null; // Track attacker for frag attribution
         const attackerName = context.attackerName || null; // Track attacker name directly
+        const normalRows = this.holeMasks?.length || 0;
+        const cleanRows = this.cleanMasks?.length || 0;
+        const blindEntry = (type, ticks) => ({
+            type,
+            attackId,
+            ticks,
+            color,
+            team,
+            attackerId,
+            attackerName,
+            combo: this.complexity,
+            depth: this.depth,
+        });
 
-        if (this.attackType === ATTACK_TYPES.BLIND && this.param > 0) {
-            entries.push({
-                type: 'blind',
-                attackId,
-                duration: this.param,
-                combo: this.complexity,
-                depth: this.depth,
-                attackerId,
-            });
+        if (this.attackType === ATTACK_TYPES.BLIND) {
+            for (let i = 0; i < normalRows; i++) entries.push(blindEntry('blind', BLIND_PIECE_TICKS));
+            if (cleanRows > 0) entries.push(blindEntry('full_blind', fullBlindTicks(cleanRows, this.complexity)));
+            return entries;
+        }
+        if (this.attackType === ATTACK_TYPES.FULL_BLIND) {
+            const rows = normalRows + cleanRows;
+            if (rows > 0) entries.push(blindEntry('full_blind', fullBlindTicks(rows, this.complexity)));
+            return entries;
         }
 
         const totalLines = this.getTotalLines();
@@ -221,7 +246,6 @@ export class GarbageAttack {
                 team,
                 attackerId, // Store who sent this garbage line
                 attackerName,
-                blindTime: 0,
                 connectAbove: ordinal > 0,
                 connectBelow: ordinal < totalLines - 1,
                 isLastInBurst: ordinal === totalLines - 1,
@@ -233,17 +257,6 @@ export class GarbageAttack {
 
         (this.cleanMasks || []).forEach((maskBits) => pushLineEntry(maskBits, 'clean'));
         (this.holeMasks || []).forEach((maskBits) => pushLineEntry(maskBits, 'normal'));
-
-        if (this.attackType === ATTACK_TYPES.FULL_BLIND && this.param > 0) {
-            entries.push({
-                type: 'full_blind',
-                attackId,
-                attackerId,
-                duration: this.param,
-                combo: this.complexity,
-                depth: this.depth,
-            });
-        }
 
         return entries;
     }
@@ -356,40 +369,11 @@ export function applyHandicap(rows, senderState, opponentId, isClean = false) {
 }
 
 /**
- * Apply crowd handicap (for games with 5+ players)
- * @param {number} rows - Base number of garbage rows
- * @param {Object} senderState - Sender's game state
- * @param {number} aliveCount - Number of alive players
- * @param {boolean} isClean - Whether this is a clean attack
- * @returns {number} Adjusted number of rows after crowd handicap
- */
-export function applyCrowdHandicap(rows, senderState, aliveCount, isClean = false) {
-    if (isClean || !senderState || rows <= 0 || aliveCount <= CROWD_THRESHOLD) {
-        return rows;
-    }
-
-    let adjustedRows = rows;
-    let crowdStamps = senderState.handicapCrowd || 0;
-
-    // Consume crowd stamps
-    while (adjustedRows > 0 && crowdStamps >= STAMP_PER_HANDICAP) {
-        adjustedRows--;
-        crowdStamps -= STAMP_PER_HANDICAP;
-    }
-
-    // Update crowd stamps
-    senderState.handicapCrowd = crowdStamps;
-
-    return adjustedRows;
-}
-
-/**
  * Accumulate handicap stamps (called after each piece placement)
  * @param {Object} playerState - Player's game state
  * @param {Object} opponents - Map of opponent IDs to their game states
- * @param {number} aliveCount - Number of alive players
  */
-export function accumulateHandicapStamps(playerState, opponents, aliveCount) {
+export function accumulateHandicapStamps(playerState, opponents) {
     if (!playerState) return;
 
     // Accumulate per-opponent stamps
@@ -407,23 +391,15 @@ export function accumulateHandicapStamps(playerState, opponents, aliveCount) {
             playerState.handicaps[opponentId]++;
         }
     }
-
-    // Accumulate crowd handicap stamps
-    const maxCrowdStamps = Math.max(0, aliveCount - CROWD_THRESHOLD) * STAMP_PER_HANDICAP;
-
-    if (playerState.handicapCrowd < maxCrowdStamps) {
-        playerState.handicapCrowd++;
-    } else {
-        playerState.handicapCrowd = maxCrowdStamps;
-    }
 }
 
 /**
  * Calculate garbage attack from cascade summary
  *
  * Attack formula:
- * 1. Base attack lines:  depth - 1
- * 2. Clean bonus:        (1 + depth) / 2  (integer division)
+ * 1. Base attack lines:  depth - 1, or none when depth is below rules.minAttackLines
+ *    (the smallest attacking clear, 2 by default)
+ * 2. Clean bonus:        (1 + depth) / 2  (integer division), always sent
  * 3. Total attack:       base + clean_bonus (if clean)
  *
  * EXAMPLES:
@@ -449,8 +425,8 @@ export function calculateGarbage(summary, rules = {}) {
     const manualColumns = summary.manualColumns || [];
     const maskMatrix = rawMask.map((row) => normalizeMaskRow(row, manualColumns));
 
-    // Base attack = depth - 1
-    const rowsToSend = Math.max(0, depth - 1);
+    // Base attack = depth - 1, from the smallest attacking clear up.
+    const rowsToSend = depth >= readMinAttackLines(rules?.minAttackLines) ? Math.max(0, depth - 1) : 0;
     const holeMasks = maskMatrix.slice(0, rowsToSend).map(maskArrayToBits);
 
     const sendForPerfectClear = !!summary.sendForPerfectClear;
@@ -464,8 +440,7 @@ export function calculateGarbage(summary, rules = {}) {
         cleanMasks.push(maskArrayToBits(columnsToMask(pattern)));
     }
 
-    const attackType = determineAttackType(depth, complexity, cleanRowBonus, rules);
-    const param = determineAttackParam(attackType, depth, complexity, rules);
+    const attackType = determineAttackType(rules);
 
     return new GarbageAttack({
         depth,
@@ -476,7 +451,6 @@ export function calculateGarbage(summary, rules = {}) {
         cleanMasks,
         sendForPerfectClear,
         attackType,
-        param,
         metadata: {
             manualColumns: manualColumns.slice(),
             sourceColor: summary.sourceColor || null,
@@ -589,6 +563,185 @@ function settleFloatingBlocksAfterGarbage(lockedPieces, totalRows) {
     return totalSteps;
 }
 
+/** Mark the cells of every full row on the board. */
+function markFullRowCells(board) {
+    const marks = board.map((row) => row.map(() => false));
+    findCompleteLines(board, 0).forEach((y) => marks[y].fill(true));
+    return marks;
+}
+
+/** Carry each cell's mark down with the piece the settle moved (only piece.y changes). */
+function followSettledPieces(marks, lockedPieces, startY) {
+    const moved = marks.map((row) => row.map(() => false));
+    for (const piece of lockedPieces) {
+        const fromY = startY.get(piece) ?? piece.y;
+        piece.shape.forEach((row, localY) => {
+            row.forEach((cell, localX) => {
+                if (cell <= 0) return;
+                const x = piece.x + localX;
+                const toRow = moved[Math.floor(piece.y + localY)];
+                if (toRow && x >= 0 && x < COLS) {
+                    toRow[x] = marks[Math.floor(fromY + localY)]?.[x] ?? false;
+                }
+            });
+        });
+    }
+    return moved;
+}
+
+/** Mark the cells of every piece the settle moved, at the place it came to rest. */
+function markMovedCells(lockedPieces, startY, totalRows) {
+    const moved = Array.from({ length: totalRows }, () => Array(COLS).fill(false));
+    for (const piece of lockedPieces) {
+        if ((startY.get(piece) ?? piece.y) === piece.y) continue;
+        piece.shape.forEach((row, localY) => {
+            row.forEach((cell, localX) => {
+                const x = piece.x + localX;
+                const toRow = moved[Math.floor(piece.y + localY)];
+                if (cell > 0 && toRow && x >= 0 && x < COLS) toRow[x] = true;
+            });
+        });
+    }
+    return moved;
+}
+
+/**
+ * Settle the stack over fresh garbage, then clear every row that settle completed and settle
+ * again, until a settle completes nothing. A body dropping into the holes of incoming garbage
+ * can close rows; they go at once. Each pass is one wave of that clear: `waves` lists its rows
+ * and, per row, the cells that fell into it (the holes such a clear would send). Whether the
+ * player is credited for them is the caller's rule (applyGarbage, creditSettleClears).
+ *
+ * A row that was already full before the settle (solid garbage) is not the settle's doing and
+ * stays for the next lock, as it always has. Its cells keep that mark as they fall, so it is
+ * still told apart if the settle drops it onto a row the settle completed.
+ *
+ * Removing rows and splitting what is left use the lock cascade's own helpers; lock-time
+ * cascades themselves are untouched.
+ *
+ * @param {Array<Object>} lockedPieces - Current locked pieces (contents replaced in place)
+ * @param {number} totalRows - Current playfield height
+ * @param {number} firstPlayableRow - First row a line clear may take
+ * @returns {{settledSteps: number, clearedRows: number[],
+ *   waves: Array<{rows: number[], holeMasks: boolean[][]}>}}
+ */
+function settleAndClearCompletedRows(lockedPieces, totalRows, firstPlayableRow) {
+    // Cells that sat in a full row before the first settle; the marks travel with their pieces.
+    let alreadyFull = markFullRowCells(generateGarbageBoard(lockedPieces, totalRows));
+    let settledSteps = 0;
+    const clearedRows = [];
+    const waves = [];
+
+    for (;;) {
+        const startY = new Map(lockedPieces.map((piece) => [piece, piece.y]));
+        settledSteps += settleFloatingBlocksAfterGarbage(lockedPieces, totalRows);
+        const carried = followSettledPieces(alreadyFull, lockedPieces, startY);
+        alreadyFull = carried;
+
+        const board = generateGarbageBoard(lockedPieces, totalRows);
+        const completed = findCompleteLines(board, firstPlayableRow)
+            .filter((y) => carried[y].some((marked) => !marked));
+        if (completed.length === 0) break;
+
+        const moved = markMovedCells(lockedPieces, startY, totalRows);
+        waves.push({ rows: completed.slice(), holeMasks: completed.map((y) => moved[y].slice()) });
+        clearedRows.push(...completed);
+        const survivors = removeClearedLines(lockedPieces, completed);
+        const fragments = findConnectedComponents(generateGarbageBoard(survivors, totalRows));
+        // Callers hold lockedPieces by alias: replace the contents, never the array.
+        lockedPieces.splice(0, lockedPieces.length, ...fragments);
+    }
+
+    return { settledSteps, clearedRows, waves };
+}
+
+/**
+ * Drop every cell the rise lifted above the board's top row (versus overflow). Pieces that
+ * lose cells are split again, so what is left of each falls as its own body.
+ * @param {Array<Object>} lockedPieces - Current locked pieces (contents replaced in place)
+ * @param {number} totalRows - Current playfield height
+ * @returns {number} cells dropped
+ */
+function dropCellsAboveTop(lockedPieces, totalRows) {
+    let dropped = 0;
+    const kept = [];
+    const cut = [];
+    for (const piece of lockedPieces) {
+        let lost = 0;
+        const shape = piece.shape.map((row, localY) => {
+            if (Math.floor(piece.y + localY) >= 0) return row;
+            lost += row.filter((cell) => cell > 0).length;
+            return row.map(() => 0);
+        });
+        if (lost === 0) {
+            kept.push(piece);
+            continue;
+        }
+        dropped += lost;
+        if (shape.some((row) => row.some((cell) => cell > 0))) cut.push({ ...piece, shape });
+    }
+    if (dropped === 0) return 0;
+    const fragments = cut.length > 0
+        ? findConnectedComponents(generateGarbageBoard(cut, totalRows))
+        : [];
+    // Callers hold lockedPieces by alias: replace the contents, never the array.
+    lockedPieces.splice(0, lockedPieces.length, ...kept, ...fragments);
+    return dropped;
+}
+
+/**
+ * The bodies an insertion's rows enter as when attacks hold together (versus): the rows of one
+ * attack are one solid wherever their cells touch, so a part cut off by the holes is a body of
+ * its own; rows of different attacks, and an attack's clean rows and normal rows, never join.
+ * @param {Array<{ attackId: string|null, variant: string, row: number[] }>} rows top to bottom
+ * @returns {Array<{ attackId: string|null, variant: string, first: number, part: number, x: number,
+ *   y: number, shape: number[][] }>} y counts from the first row
+ */
+function attackBodies(rows) {
+    const bodies = [];
+    for (let first = 0; first < rows.length;) {
+        const { attackId, variant } = rows[first];
+        let end = first + 1;
+        while (attackId && end < rows.length && rows[end].attackId === attackId && rows[end].variant === variant) end++;
+        const seen = new Set();
+        const solid = (y, x) => y >= first && y < end && x >= 0 && x < COLS
+            && rows[y].row[x] > 0 && !seen.has(y * COLS + x);
+        let part = 0;
+        for (let start = first * COLS; start < end * COLS; start++) {
+            if (!solid(Math.floor(start / COLS), start % COLS)) continue;
+            const cells = [];
+            const reach = (y, x) => {
+                if (!solid(y, x)) return;
+                seen.add(y * COLS + x);
+                cells.push([y, x]);
+            };
+            reach(Math.floor(start / COLS), start % COLS);
+            for (let i = 0; i < cells.length; i++) {
+                const [y, x] = cells[i];
+                reach(y - 1, x);
+                reach(y + 1, x);
+                reach(y, x - 1);
+                reach(y, x + 1);
+            }
+            const ys = cells.map(([y]) => y);
+            const xs = cells.map(([, x]) => x);
+            const top = Math.min(...ys);
+            const left = Math.min(...xs);
+            const shape = Array.from(
+                { length: Math.max(...ys) - top + 1 },
+                () => Array(Math.max(...xs) - left + 1).fill(0),
+            );
+            cells.forEach(([y, x]) => { shape[y - top][x - left] = 1; });
+            bodies.push({
+                attackId, variant, first, part, x: left, y: top, shape,
+            });
+            part++;
+        }
+        first = end;
+    }
+    return bodies;
+}
+
 /**
  * Insert garbage entries into the playfield with animation support
  *
@@ -597,13 +750,27 @@ function settleFloatingBlocksAfterGarbage(lockedPieces, totalRows) {
  * - Bit 9 → column 0, Bit 8 → column 1, ..., Bit 0 → column 9
  * - 1 bit = HOLE (empty cell), 0 bit = SOLID (garbage block)
  *
+ * Overflow: by default ('refuse') a burst that would lift any cell above the visible rows is
+ * not inserted and reports topOut. Versus play passes overflowPolicy 'spill': the burst always
+ * goes in, cells lifted past the board's top row are lost, and only a blocked spawn ends the
+ * player (Infinity keeps its own roof rule either way).
+ *
+ * Bodies: by default every row is a body of its own, its parts left and right of a hole held
+ * together until the next clear. Versus play passes joinAttackRows (the standard well only):
+ * one attack's rows hold together and nothing else does (attackBodies).
+ *
  * @param {Array<Object>} lockedPieces - Array of locked pieces (modified)
  * @param {Array<Object>} entries - Garbage entries to insert
- * @param {Object} options - Optional animation settings
- * @returns {Object} Result with success, topOut flags, and animation data
+ * @param {Object} options - Optional animation settings, overflowPolicy ('refuse' | 'spill') and
+ *   joinAttackRows
+ * @returns {Object} Result with success, topOut flags, and animation data. linesAfterInsertion
+ *   lists the full rows left on the board; settleClearedRows lists the rows the settle
+ *   completed and cleared before returning, and settleWaves the same rows wave by wave with
+ *   their hole masks; overflowCells counts the cells a spill dropped.
  */
 export function insertGarbageEntries(lockedPieces, entries, options = {}) {
     const { boardGrid, isInfinityMode = false, debug = false } = options;
+    const spill = options.overflowPolicy === 'spill' && !isInfinityMode;
     const log = debug ? console.log : () => { };
     const warn = debug ? console.warn : () => { };
     const lineEntries = entries.filter((entry) => entry.type === 'line');
@@ -614,6 +781,9 @@ export function insertGarbageEntries(lockedPieces, entries, options = {}) {
             garbagePieces: [],
             settledSteps: 0,
             linesAfterInsertion: [],
+            settleClearedRows: [],
+            settleWaves: [],
+            overflowCells: 0,
         };
     }
 
@@ -631,7 +801,7 @@ export function insertGarbageEntries(lockedPieces, entries, options = {}) {
         `[insertGarbageEntries] Highest row: ${highestOccupiedRow}, New highest: ${newHighestRow}, Hidden rows: ${HIDDEN_ROWS}, Total rows: ${totalRows}`,
     );
 
-    if (isInfinityMode ? newHighestRow <= 0 : newHighestRow < HIDDEN_ROWS) {
+    if (!spill && (isInfinityMode ? newHighestRow <= 0 : newHighestRow < HIDDEN_ROWS)) {
         log('[insertGarbageEntries] TOP OUT detected while inserting garbage burst');
         return {
             success: false,
@@ -639,6 +809,9 @@ export function insertGarbageEntries(lockedPieces, entries, options = {}) {
             garbagePieces: [],
             settledSteps: 0,
             linesAfterInsertion: [],
+            settleClearedRows: [],
+            settleWaves: [],
+            overflowCells: 0,
         };
     }
 
@@ -646,9 +819,15 @@ export function insertGarbageEntries(lockedPieces, entries, options = {}) {
     lockedPieces.forEach((piece) => {
         piece.y -= lineEntries.length;
     });
+    const overflowCells = spill && newHighestRow < 0 ? dropCellsAboveTop(lockedPieces, totalRows) : 0;
+    if (overflowCells > 0) {
+        log(`[insertGarbageEntries] Spill dropped ${overflowCells} cell(s) lifted past the top`);
+    }
 
     const baseY = totalRows - lineEntries.length;
     const garbagePieces = [];
+    const joinAttackRows = options.joinAttackRows === true && !isInfinityMode;
+    const joinedRows = [];
 
     lineEntries.forEach((entry, index) => {
         const y = baseY + index;
@@ -682,6 +861,11 @@ export function insertGarbageEntries(lockedPieces, entries, options = {}) {
         log(`[insertGarbageEntries]   solid at columns: [${solidCols.join(', ')}]`);
         log(`[insertGarbageEntries]   variant: ${entry.variant || 'normal'}`);
 
+        if (joinAttackRows) {
+            joinedRows.push({ attackId: entry.attackId || null, variant: entry.variant || 'normal', row });
+            return;
+        }
+
         const garbagePiece = {
             shapeKey: entry.variant === 'clean' ? 'CLEAN_GARBAGE' : 'GARBAGE',
             shape: [row],
@@ -707,18 +891,52 @@ export function insertGarbageEntries(lockedPieces, entries, options = {}) {
         garbagePieces.push(garbagePiece);
     });
 
+    attackBodies(joinedRows).forEach((body) => {
+        const entry = lineEntries[body.first];
+        const garbagePiece = {
+            shapeKey: body.variant === 'clean' ? 'CLEAN_GARBAGE' : 'GARBAGE',
+            shape: body.shape,
+            x: body.x,
+            y: baseY + body.y,
+            color: entry.color || '#808080',
+            pieceId: `${body.attackId || 'garbage'}-${body.first}-${body.part}`,
+            isGarbage: true,
+            garbageMeta: {
+                attackId: body.attackId,
+                variant: body.variant,
+                combo: entry.combo,
+                depth: entry.depth,
+            },
+            animationOffset: options.animated ? lineEntries.length : 0,
+            isAnimating: options.animated || false,
+        };
+        lockedPieces.push(garbagePiece);
+        garbagePieces.push(garbagePiece);
+    });
+
+    const firstPlayableRow = isInfinityMode ? 0 : HIDDEN_ROWS;
     let settledSteps = 0;
+    let settleClearedRows = [];
+    let settleWaves = [];
     if (options.settleFloatingBlocks !== false) {
-        settledSteps = settleFloatingBlocksAfterGarbage(lockedPieces, totalRows);
+        ({ settledSteps, clearedRows: settleClearedRows, waves: settleWaves } = settleAndClearCompletedRows(
+            lockedPieces,
+            totalRows,
+            firstPlayableRow,
+        ));
         if (settledSteps > 0) {
             log(
                 `[insertGarbageEntries] Settled floating blocks with ${settledSteps} fall step(s)`,
             );
         }
+        if (settleClearedRows.length > 0) {
+            log(
+                `[insertGarbageEntries] Cleared ${settleClearedRows.length} settle-completed row(s)`,
+            );
+        }
     }
 
     const postBoard = generateGarbageBoard(lockedPieces, totalRows);
-    const firstPlayableRow = isInfinityMode ? 0 : HIDDEN_ROWS;
     const linesAfterInsertion = findCompleteLines(postBoard, firstPlayableRow);
 
     log('[insertGarbageEntries] ========================================');
@@ -728,21 +946,44 @@ export function insertGarbageEntries(lockedPieces, entries, options = {}) {
         garbagePieces,
         settledSteps,
         linesAfterInsertion,
+        settleClearedRows,
+        settleWaves,
+        overflowCells,
     };
 }
 
 export class GarbageQueue {
-    constructor() {
+    /**
+     * @param {{ maxLines?: number }} [options] maxLines: most rows that may wait at once; rows
+     *   sent past it are dropped (versus play: VERSUS_MAX_PENDING_LINES).
+     */
+    constructor({ maxLines = Infinity } = {}) {
         this.entries = [];
+        this.maxLines = maxLines > 0 ? maxLines : Infinity;
     }
 
     enqueue(entries) {
         if (!entries) return;
         if (Array.isArray(entries)) {
-            entries.forEach((entry) => this.entries.push(cloneEntry(entry)));
+            entries.forEach((entry) => this._push(entry));
             return;
         }
-        this.entries.push(cloneEntry(entries));
+        this._push(entries);
+    }
+
+    _push(entry) {
+        const capped = entry?.type === 'line' || entry?.type === 'blind';
+        if (capped && this.getCappedCount() >= this.maxLines) {
+            if (entry.type !== 'line') return;
+            // The burst this row belonged to now ends at the last of its rows that got in.
+            const last = this.entries[this.entries.length - 1];
+            if (last?.type === 'line' && last.attackId === entry.attackId && !last.isLastInBurst) {
+                last.isLastInBurst = true;
+                last.connectBelow = false;
+            }
+            return;
+        }
+        this.entries.push(cloneEntry(entry));
     }
 
     enqueueAttack(attack, context = {}) {
@@ -755,52 +996,41 @@ export class GarbageQueue {
         return this.entries.reduce((sum, entry) => (entry.type === 'line' ? sum + 1 : sum), 0);
     }
 
+    /** Pending blind pieces ('blind' entries). */
+    getBlindPieceCount() {
+        return this.entries.reduce((sum, entry) => (entry.type === 'blind' ? sum + 1 : sum), 0);
+    }
+
+    /** Entries that count toward maxLines: rows and blind pieces (full blinds do not). */
+    getCappedCount() {
+        return this.entries.reduce(
+            (sum, entry) => (entry.type === 'line' || entry.type === 'blind' ? sum + 1 : sum),
+            0,
+        );
+    }
+
     isEmpty() {
         return this.entries.length === 0;
     }
 
-    takePendingBlindEntries() {
-        const blinds = [];
-        while (this.entries.length > 0 && this.entries[0].type === 'blind') {
-            blinds.push(this.entries.shift());
-        }
-        return blinds;
-    }
-
     /**
-     * Drain any leading blind / full_blind entries. Unlike takePendingBlindEntries
-     * (which only matches 'blind'), this also takes 'full_blind' so a blind attack
-     * at the head of the queue is consumed and no longer blocks the line burst
-     * behind it. Returns the drained entries (each still carries its `duration`).
+     * Take the first burst of rows waiting. Blind entries ahead of it never hold it back: they
+     * wait for placed pieces (blind.js takeSpawnBlinds), the rows go in at the next spawn.
      */
-    takePendingBlindBurst() {
-        const blinds = [];
-        while (
-            this.entries.length > 0
-            && (this.entries[0].type === 'blind' || this.entries[0].type === 'full_blind')
-        ) {
-            blinds.push(this.entries.shift());
-        }
-        return blinds;
-    }
-
     dequeueLineBurst() {
-        if (this.entries.length === 0) {
-            return [];
-        }
-        if (this.entries[0].type !== 'line') {
+        const start = this.entries.findIndex((entry) => entry.type === 'line');
+        if (start < 0) {
             return [];
         }
 
-        const burst = [];
-        while (this.entries.length > 0 && this.entries[0].type === 'line') {
-            const entry = this.entries.shift();
-            burst.push(entry);
-            if (entry.isLastInBurst) {
+        let end = start;
+        while (end < this.entries.length && this.entries[end].type === 'line') {
+            end++;
+            if (this.entries[end - 1].isLastInBurst) {
                 break;
             }
         }
-        return burst;
+        return this.entries.splice(start, end - start);
     }
 
     clear() {
@@ -811,8 +1041,8 @@ export class GarbageQueue {
         return this.entries.map((entry) => cloneEntry(entry));
     }
 
-    static fromSerialized(payload) {
-        const queue = new GarbageQueue();
+    static fromSerialized(payload, options) {
+        const queue = new GarbageQueue(options);
         if (Array.isArray(payload)) {
             payload.forEach((entry) => queue.enqueue(entry));
         }

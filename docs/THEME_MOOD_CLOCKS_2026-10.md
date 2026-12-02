@@ -87,7 +87,7 @@ the short way round the colour wheel; a straight mix of violet and amber is grey
 | Waves | 6 hours | 100, 600 |
 | Winter | 5 hours of the polar day | 96, 480 |
 
-Rainbark's light also turns by the clock (4 moods, 100 s each), so it is seen in every light; its
+Rainbark's light also turns by the clock (6 moods since 2026-11-18, 100 s each: ember and a firefly dusk joined), so it is seen in every light; its
 Climb (the walkway rising a storey into a new zone) still comes only with a level. That moves the
 camera and the grove, so it was left as it is (see Open).
 
@@ -152,14 +152,14 @@ middle, with the level a step along the same walk, so it never pins at the end.
 
 | theme | moods (the first is today's look) | pace |
 | --- | --- | --- |
-| Aurora | quiet night; crowned night (taller rays, red crown); deep midnight (display low, airglow, the Milky Way at its brightest); moonlit night (a small pale moon over the range, silvered ridges, paler display); blue hour (luminous blue sky, twilight rim) | 110 s, rest 0.35, under the existing sky weather |
+| Aurora | quiet night; crowned night (taller rays, red crown); rose night (the whole display rose and crimson, since 2026-11-16); deep midnight (display low, airglow, the Milky Way at its brightest); moonlit night (the moon rises over the range and climbs, silvered ridges, its path on the lake, paler display); blue hour (luminous blue sky, twilight rim, the display teal) | 100 s, rest 0.35, under the existing sky weather; the same phase turns the stars round the pole |
 | Astral Weave | teal river; rose veil; sapphire deep; jade veil; amethyst drift (the gas, the dark, the band, both lamps, filaments, stars; the weave's gain balanced to each) | 100 s, rest 0.35; the level still also changes the loom's figure |
 | Black Hole | gold accretion; blue-white furnace; nebula field; red quiescence; starved ring | 112 s, rest 0.35; scales what the director computes from play, so heat still builds on top; no shader change |
 | Crystal Cave | pale day; noon blaze; amber evening; moonlit cave (the crystals' glow leads); glow-worm night (the shaft all but gone) — the day above, seen through the roof. Since 2026-10-26 the stones change colour too, like Geode's minerals: the families wear the vein the cave shows (`crystal-cave-veins.js`: rainbow vein, amethyst heart, ice hall, emerald vein, fire opal), on a clock of their own so the stones and the light keep meeting in new pairings (they meet again after ~22 min); the crystals, their light on the rock and in the air, and every spark and beam follow, since all read the one `familyColor` array | hours 100 s, rest 0.35; veins 130 s, rest 0.4; a level is an hour and a vein on |
 | Fall | quiet afternoon; amber hour; rose dusk; blue mist; bright October | 110 s, rest 0.35; colour only (static shadow map); play still warms the sun toward late amber |
 | Golden Forest | golden hour; ember sunset; alpenglow; white night (midsummer midnight, mist over the lake); morning gold | 120 s, rest 0.35; the mood is the rest that play deepens from |
 | Neon Dusk | magenta dusk; violet twilight; teal night; ultraviolet midnight; amber dawn | 105 s, rest 0.35; the hard-coded sky/haze/sun/mountain colours became mood uniforms; `comboShift` untouched |
-| Nimbus Veil | golden sunrise; pearl morning; white noon; rose evening; blue hour (an ember sun, first stars behind a uniform `If`) | 110 s, rest 0.35; the sun stays at 9.5° (colour only) |
+| Nimbus Veil | golden sunrise; pearl morning; white noon; rose evening; blue hour (an ember sun, first stars behind a uniform `If`) | 110 s, rest 0.35; the sun stayed at 9.5° (colour only) until the living pass of 2026-11-20, when it began to ride an arc with the hours (9.5°, 14°, 20°, 5.5°, 3.4° under the sea line); its bearing still never changes |
 | Sakura Twilight | afterglow; blue hour; lantern night; moonlit night; plum dawn | 110 s, rest 0.35; colour only (static moon shadow) |
 | Verdant Hills | kite day; honey afternoon; long gold; showers coming (slate cumulus); after the rain (deep blue, sharp ridges) | 110 s, rest 0.35; moods also set cloud cover and exposure; the sun never moves (the oak's shadow is drawn once) |
 | Wolfhour | silver moon; deep midnight; the wolf's hour (grey before dawn); alpenglow; hunter's moon (honey gold, never red — Blood Moon's colour) | 100 s, rest 0.35; the table lives in `wolfhour-hours.js`, used by the theme and the playground alike |

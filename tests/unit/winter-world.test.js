@@ -16,13 +16,14 @@ import { planGhosts } from '../../src/themes/winter/winter-ghosts.js';
 import {
     EYE, FRAME_TREES, GUST_SLOTS, HOURS, HOUR_KEYS, HUSH_HOLD, REST_RIG, RING_SLOTS, SKY_LET_GO, SKY_SLOTS, SPARK_RISE,
     SPIRIT_RUN, STRUM_SLOTS,
-    bearingFor, fovForAspect, moonDirection, pieceColor, powerForCombo,
+    bearingFor, fovForAspect, groundHeight, moonDirection, pieceColor, powerForCombo,
 } from '../../src/themes/winter/winter-core.js';
 import { SHADOW_RECT } from '../../src/themes/winter/winter-field.js';
 import { BEAM_ROWS, BEAM_SETS } from '../../src/themes/winter/winter-fx.js';
 import { spiritPath } from '../../src/themes/winter/winter-fox.js';
 import { FOX_CLIPS, MOUSING } from '../../src/themes/winter/winter-fox-mind.js';
 import { QUALITY, QUALITY_NAMES } from '../../src/themes/winter/winter-quality.js';
+import { SNOW_HEADROOM } from '../../src/themes/winter/winter-weather.js';
 import {
     boardFor, boardPoint, cardUnion, fallbackLayout,
 } from '../../src/themes/winter/winter-composition.js';
@@ -157,7 +158,8 @@ describe('WinterWorld: what it builds', () => {
             expect(state.source).toBe('plan');
             expect(state.groundVertices).toBe((tier.ground[0] + 1) * (tier.ground[1] + 1));
             expect(state.sparks).toBe(tier.sparks);
-            expect(state.snow).toBe(tier.snow);
+            // (The pool holds a flurry's worth: the weather says how much of it is in the air.)
+            expect(state.snow).toBe(Math.round(tier.snow * SNOW_HEADROOM));
             expect(world.prints.count).toBe(tier.prints);
             if (tier.dust > 0) expect(world.parts.dust.count).toBe(tier.dust);
             // Every tree of the plan is planted, the framing ones among them.
@@ -502,8 +504,11 @@ describe('WinterWorld: a piece locks', () => {
         world.onLock({
             u: 0.85, rows: [15], color: '#6de0ff', hardDrop: true,
         });
-        // The next slot of each (the first still runs), harder and reaching farther.
-        expect(world.lastRing).toBe(1);
+        // The next slot of each (the first still runs), harder and reaching farther; a hard drop's
+        // second, tighter ring follows in the slot after.
+        expect(world.lastRing).toBe(2);
+        expect(world.u.ringA[2].value.z).toBeGreaterThan(world.time);
+        expect(world.u.ringC[2].value.w).toBeLessThan(world.u.ringC[1].value.w);
         expect(world.u.ringA[1].value.z).toBe(world.time);
         expect(world.u.ringA[1].value.w).toBeGreaterThan(soft.ring.w);
         expect(world.u.ringC[1].value.w).toBeGreaterThan(soft.reach);
@@ -703,11 +708,15 @@ describe('WinterWorld: lines clear', () => {
         expect(sum(lifted.curtains)).toBeGreaterThan(sum(rest.curtains));
         expect(lifted.storm).toBeGreaterThan(rest.storm);
         expect(lifted.fox.speed).toBeGreaterThan(rest.fox.speed);
-        // ...and it passes.
+        // ...and it passes: the fires are back to what the night alone makes of them by then (they
+        // breathe by themselves, so that is read off a night in which nothing was played).
         step(world, camera, 2.5, 30);
         const after = world.getState();
         expect(after.swell).toBeLessThan(lifted.swell * 0.01);
-        expect(sum(after.curtains)).toBeCloseTo(sum(rest.curtains), 2);
+        const quiet = makeWorld();
+        step(quiet.world, quiet.camera, 0, 30);
+        expect(sum(after.curtains)).toBeCloseTo(sum(quiet.world.getState().curtains), 2);
+        quiet.world.dispose();
         world.dispose();
     });
 
@@ -956,7 +965,11 @@ describe('WinterWorld: the chain', () => {
         step(world, camera, 21, 45);
         const sunk = world.getState();
         expect(sunk.power).toBeLessThan(0.01);
-        expect(sum(sunk.curtains)).toBeCloseTo(sum(rest.curtains), 1);
+        // (Back to what the night alone makes of them at that hour of the clock: they breathe.)
+        const quiet = makeWorld();
+        step(quiet.world, quiet.camera, 0, 45);
+        expect(sum(sunk.curtains)).toBeCloseTo(sum(quiet.world.getState().curtains), 1);
+        quiet.world.dispose();
         expect(sunk.fox.glow).toBeLessThan(0.05);
         world.dispose();
     });
@@ -1311,7 +1324,7 @@ describe('WinterWorld: the fox on the snow', () => {
         world.dispose();
     });
 
-    it('has the fox look to where a piece\'s sparks leave, and round at the viewer when the sky is strummed', () => {
+    it('has the fox look to where a piece\'s sparks leave, and up at the sky when a level brings its stars down', () => {
         const { world, camera } = makeWorld();
         step(world, camera, 0, 2);
         expect(world.mind.attending).toBeNull();
@@ -1340,15 +1353,17 @@ describe('WinterWorld: the fox on the snow', () => {
         expect(turned).toBeGreaterThan(0.05);
         expect([world.mind.pose.x, world.mind.pose.z]).toEqual([untold.mind.pose.x, untold.mind.pose.z]);
         untold.dispose();
-        // A new level: it looks at whoever is playing.
+        // A new level brings a shower of shooting stars down: it stops and looks up at the sky.
         step(world, camera, world.time, world.time + 4);
         world.levelUp(2);
-        expect(world.mind.attending).toMatchObject({ x: EYE.x, y: EYE.y, z: EYE.z });
-        expect(world.mind.attending.until).toBeGreaterThan(world.time);
+        step(world, camera, world.time, world.time + 0.6);
+        expect(world.mind.act).toEqual(['SkyGaze']);
         // Told of a level in silence (a restored game), it is not disturbed.
-        const told = world.mind.attending;
+        const before = { act: world.mind.act, attending: world.mind.attending, meteors: world.counts.meteors };
         world.levelUp(3, { silent: true });
-        expect(world.mind.attending).toBe(told);
+        expect(world.mind.act).toBe(before.act);
+        expect(world.mind.attending).toBe(before.attending);
+        expect(world.counts.meteors).toBe(before.meteors);
         world.dispose();
     });
 
@@ -1365,7 +1380,8 @@ describe('WinterWorld: the fox on the snow', () => {
             const calls = emit.mock.calls.length;
             const { sparks } = world.counts;
             frame(world, camera, t + 1 / 60, 1 / 60);
-            const events = mind.events.map((event) => event.type);
+            // (A paw it puts down as it pulls up leaves a print: pressed into the snow, not thrown.)
+            const events = mind.events.map((event) => event.type).filter((type) => type !== 'print');
             const emitted = emit.mock.calls.slice(calls).map(([options]) => options);
             const where = `${mind.clip} at ${mind.clipTime.toFixed(2)} s`;
             // Nothing is thrown but by something the fox did: one throw for each thing it did.
@@ -1483,6 +1499,52 @@ describe('WinterWorld: the fox on the snow', () => {
     });
 });
 
+describe('WinterWorld: where the foxes are seen', () => {
+    it('lets the foxes stop only where they are seen: beside the card, in the frame, on any screen', () => {
+        for (const size of [LANDSCAPE, PORTRAIT]) {
+            const { world } = makeWorld(TIER, size);
+            const card = cardUnion(world.layout);
+            const eye = world.restCamera();
+            const onScreen = (x, z) => {
+                const v = new THREE.Vector3(x, groundHeight(x, z) + 0.35, z).project(eye);
+                return [v.x * 0.5 + 0.5, 0.5 - v.y * 0.5];
+            };
+            let open = 0;
+            let hidden = 0;
+            const { mind, visitorMind } = world;
+            [mind, visitorMind].forEach((fox) => {
+                const { range } = fox;
+                for (let f = -0.9; f <= 0.9; f += 0.05) {
+                    for (let d = range.near; d <= range.far; d += 0.5) {
+                        const [x, z] = range.place(f, d);
+                        if (!range.open(x, z)) continue;
+                        if (!fox.openAt(x, z)) {
+                            hidden += 1;
+                            continue;
+                        }
+                        open += 1;
+                        // (Most of it: the card may hide no more than a little of the fox's half either side.)
+                        const r = Math.hypot(x, z);
+                        const [sx, sy] = onScreen(x, z);
+                        const [ex] = onScreen(x - (z / r) * 0.55, z + (x / r) * 0.55);
+                        const half = Math.abs(ex - sx);
+                        const label = `${size.join('x')} at ${f.toFixed(2)}, ${d.toFixed(1)} m`;
+                        const overCard = sx > card.x0 - 0.4 * half && sx < card.x1 + 0.4 * half && sy > card.y0 && sy < card.y1;
+                        expect(overCard, label).toBe(false);
+                        expect(sx - half, label).toBeGreaterThan(0);
+                        expect(sx + half, label).toBeLessThan(1);
+                    }
+                }
+            });
+            // Somewhere to stop on every screen; and on the upright one, the board hides some of
+            // what would be open snow on a wide one.
+            expect(open, size.join('x')).toBeGreaterThan(20);
+            if (size === PORTRAIT) expect(hidden).toBeGreaterThan(0);
+            world.dispose();
+        }
+    });
+});
+
 describe('WinterWorld: the frame\'s shape', () => {
     /** The instanced mesh the first framing tree is drawn by, and its matrix there. */
     function firstTree(world) {
@@ -1496,14 +1558,14 @@ describe('WinterWorld: the frame\'s shape', () => {
         };
     }
 
-    it('re-plants for an upright screen: the trees, their shadows, the moon and the fox\'s round', () => {
+    it('re-plants for an upright screen: the trees, their shadows, the moon and the fox\'s snow', () => {
         for (const quality of ['Minimal', TIER]) {
             const { world, camera } = makeWorld(quality);
             const wide = {
                 trees: world.trees,
                 x: world.trees[0].x,
                 moon: world.u.moonDir.value.x,
-                round: world.mind.round.length,
+                snow: world.mind.range.far,
                 shadow: world.u.shadowTex.version,
                 mask: Array.from(world.u.shadowTex.image.data),
                 heart: world.heart.x,
@@ -1532,8 +1594,8 @@ describe('WinterWorld: the frame\'s shape', () => {
             expect(world.u.moonDir.value.toArray()).toEqual(moonDirection(world.aspect));
             expect(world.u.shadowTex.version).toBeGreaterThan(wide.shadow);
             expect(Array.from(world.u.shadowTex.image.data)).not.toEqual(wide.mask);
-            // ...the fox's round is narrower, and the events still have a board to aim at.
-            expect(world.mind.round.length).toBeLessThan(wide.round);
+            // ...the snow the fox roams is drawn nearer, and the events still have a board to aim at.
+            expect(world.mind.range.far).toBeLessThan(wide.snow);
             expect(world.layout.boards[0]).toBeTruthy();
             frame(world, camera, 1, 0);
             world.onLock({ u: 0.5, rows: [19], color: '#5df2a6' });
@@ -1560,7 +1622,7 @@ describe('WinterWorld: the frame\'s shape', () => {
             expect(firstTree(world).x).toBeCloseTo(wide.x, 4);
             expect(Array.from(world.u.shadowTex.image.data)).toEqual(wide.mask);
             expect(world.u.moonDir.value.x).toBeCloseTo(wide.moon, 12);
-            expect(world.mind.round.length).toBeCloseTo(wide.round, 6);
+            expect(world.mind.range.far).toBeCloseTo(wide.snow, 6);
             world.dispose();
         }
     });

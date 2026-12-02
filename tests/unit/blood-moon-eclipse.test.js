@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { Vector4 } from 'three/webgpu';
+import { CIRRUS_WIND, sampleNightAir } from '../../src/playground/effects/blood-moon-sky.js';
 import {
     ECLIPSE, EXPOSURE_FLOOR, eclipseOffset, lunarLight, sampleEclipse,
 } from '../../src/playground/effects/blood-moon-eclipse.js';
@@ -10,6 +12,39 @@ import { BloodMoonMeteors, METEOR } from '../../src/playground/effects/blood-moo
 const luminance = ([r, g, b]) => r * 0.2126 + g * 0.7152 + b * 0.0722;
 
 describe('Blood Moon eclipse', () => {
+    it('changes the air between lunar cycles and crosses each weather transition smoothly', () => {
+        const air = (t) => {
+            const result = new Vector4();
+            sampleNightAir(t, result);
+            return result.toArray();
+        };
+        expect(air(ECLIPSE.period)).not.toEqual(air(0));
+        expect(air(NaN)).toEqual(air(0));
+        for (const time of [-47, 0, 47, 94, 141, 188]) {
+            const before = air(time - 0.01);
+            air(time + 0.01).forEach((value, index) => {
+                expect(value).toBeGreaterThan(0);
+                expect(value).toBeCloseTo(before[index], 5);
+            });
+        }
+    });
+
+    it('keeps a moving veil of cirrus in every air, its layers at different speeds', () => {
+        // The theme read as a still picture: the cirrus slid by as one sheet, and in the opening
+        // and the clear night there was almost none of it to see move.
+        const air = new Vector4();
+        for (let t = 0; t < 188; t += 0.5) {
+            sampleNightAir(t, air);
+            expect(air.y).toBeGreaterThanOrEqual(0.16);
+        }
+        sampleNightAir(0, air);
+        expect(air.y).toBeGreaterThanOrEqual(0.3);
+        // In screen terms the threads (read at 1.85x) run at wisps + threads / 1.85.
+        expect(CIRRUS_WIND.wisps).toBeGreaterThanOrEqual(0.006);
+        expect(Math.abs(CIRRUS_WIND.threads / 1.85)).toBeGreaterThan(CIRRUS_WIND.wisps * 0.25);
+        expect(CIRRUS_WIND.banks).toBeGreaterThan(0);
+    });
+
     it('opens in totality, holds it about two thirds of the cycle, and returns to it', () => {
         const start = sampleEclipse(0);
         expect(start.totality).toBe(1);

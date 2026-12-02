@@ -34,8 +34,8 @@ const CLEAR = {
 
 let syncs;
 
-function device({ highScoreManager } = {}) {
-    const values = new Map();
+/** Pass a device's `values` back in to restart it over the same storage. */
+function device({ highScoreManager, values = new Map() } = {}) {
     vi.stubGlobal('localStorage', {
         getItem: (key) => values.get(key) ?? null,
         setItem: (key, value) => values.set(key, String(value)),
@@ -44,7 +44,9 @@ function device({ highScoreManager } = {}) {
     const state = new OdysseyStateManager();
     const sync = new SteamCloudSyncManager({ getOdysseyState: () => state, highScoreManager });
     syncs.push(sync);
-    return { state, sync, saved: () => JSON.parse(values.get('serenityBlocks_odysseyProgress')) };
+    return {
+        state, sync, values, saved: () => JSON.parse(values.get('serenityBlocks_odysseyProgress')),
+    };
 }
 
 const upload = (sync, file = ODYSSEY) => sync.queueUpload(file, { flush: true });
@@ -225,6 +227,38 @@ describe('Odyssey charms through a cloud upload', () => {
     });
 });
 
+describe('Odyssey progress reaching a device that has never opened the Odyssey', () => {
+    // Audit 2026-11-18 A18-PERS-1: the first device queued an Odyssey upload it had nothing for,
+    // and that entry, retried and never cleared, kept every later download from reaching it.
+    it('arrives after that device first synced against an empty cloud', async () => {
+        const first = device();
+        await first.sync.syncFromCloud();
+
+        const other = device();
+        other.state.completeLevel(1, CLEAR);
+        other.state.completeLevel(2, CLEAR);
+        await other.sync.syncFromCloud();
+        await upload(other.sync);
+        expect(Object.keys(cloudDoc().completedLevels).sort()).toEqual(['1', '2']);
+
+        const restarted = device({ values: first.values });
+        restarted.state.load();
+        await restarted.sync.syncFromCloud();
+
+        expect(restarted.state.completedLevels.size).toBe(2);
+        expect(restarted.sync.pendingUploads.has(ODYSSEY)).toBe(false);
+    });
+
+    it('leaves nothing queued when neither side has a journey', async () => {
+        const { sync } = device();
+
+        await sync.syncFromCloud();
+
+        expect(sync.pendingUploads.has(ODYSSEY)).toBe(false);
+        expect(steam.cloud.has(ODYSSEY)).toBe(false);
+    });
+});
+
 describe('the Odyssey arrival mark', () => {
     it('stays seen through an upload', async () => {
         const { state, sync } = device();
@@ -337,6 +371,68 @@ describe('New Journey with Steam Cloud on', () => {
         state.save();
 
         expect(saved().journeyStartedAt).toBe(stamp);
+    });
+});
+
+describe('an Odyssey clear saved without a star', () => {
+    // Owner decision 2026-11-18 (audit A18-STARS-0): older builds saved stars: 0 when an orb's
+    // one-star tier asked for more than clearing it. The map counts that as a clear, so the
+    // cloud must too: dropping it on a merge erased the clear here and uploaded the erasure.
+    const STARLESS = {
+        stars: 0, bestScore: 450, attempts: 2, themeId: 'cinder-drift', themeIds: ['cinder-drift'],
+    };
+    const clearedFirstOrb = () => odysseyDoc({
+        completedLevels: { 1: STARLESS }, unlockedLevels: [1, 2], currentLevel: 2,
+    });
+    /** Another device's copy, written after anything on this one. */
+    function putInCloud(doc) {
+        steam.cloud.set(ODYSSEY, JSON.stringify(doc));
+        steam.cloud.set('cloud_manifest.json', JSON.stringify({
+            files: { [ODYSSEY]: { hash: 'other-device', updatedAt: Date.parse('2030-01-01T00:00:00.000Z') } },
+        }));
+    }
+
+    it('stays cleared through a sync with a cloud copy that lacks it, and is uploaded', async () => {
+        const values = new Map([['serenityBlocks_odysseyProgress', JSON.stringify(clearedFirstOrb())]]);
+        const { state, sync, saved } = device({ values });
+        state.load();
+        expect(state.isLevelCompleted(1)).toBe(true);
+        putInCloud(odysseyDoc({ onboarding: { arrivalSeen: true } }));
+
+        await sync.syncFromCloud();
+
+        expect(state.isLevelCompleted(1)).toBe(true);
+        expect(state.getTotalStars()).toBe(0);
+        expect(saved().completedLevels[1]).toMatchObject({ stars: 0, bestScore: 450 });
+        expect(cloudDoc().completedLevels[1]).toMatchObject({ stars: 0, bestScore: 450 });
+        expect(cloudDoc().statistics.totalStars).toBe(0);
+    });
+
+    it('arrives from the cloud on a device that has not cleared that orb', async () => {
+        const { state, sync, saved } = device();
+        state.save();
+        putInCloud(clearedFirstOrb());
+
+        await sync.syncFromCloud();
+
+        expect(state.isLevelCompleted(1)).toBe(true);
+        expect(state.isLevelUnlocked(2)).toBe(true);
+        expect(state.getLevelStars(1)).toBe(0);
+        expect(saved().completedLevels[1]).toMatchObject({ stars: 0, bestScore: 450 });
+    });
+
+    it.each([false, true])('merges with a two-star clear of the same orb into two stars (reverse=%s)', (reverse) => {
+        const { sync } = device();
+        const sides = [
+            odysseyDoc({ completedLevels: { 1: { stars: 0, bestScore: 900, attempts: 5 } } }),
+            odysseyDoc({ completedLevels: { 1: { stars: 2, bestScore: 400, attempts: 1 } } }),
+        ];
+        if (reverse) sides.reverse();
+
+        const merged = sync._mergeOdyssey(...sides);
+
+        expect(merged.completedLevels[1]).toMatchObject({ stars: 2, bestScore: 900, attempts: 5 });
+        expect(merged.statistics.totalStars).toBe(2);
     });
 });
 

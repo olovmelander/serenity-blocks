@@ -85,15 +85,23 @@ Techniques worth knowing before changing it:
   The pieces partition the ribbon exactly (they share their cut edges, and a cut inside a segment
   lies on the segment's own sides), so every texel of a stroke is composited once whatever the
   frame rate: a test proves the same paint at 30 and 240 frames a second. Replaying the log lays
-  the same painting again — for a capture (`seek`), on a cloth of another shape after a resize,
-  and on a new world after a quality change or a lost GPU (the theme hands the log over).
+  the same painting again — for a capture (`seek`), at a new size after a resize (out of sight,
+  see below), and on a new world after a quality change or a lost GPU (the theme hands the log
+  over).
 - **A stroke is drawn, not simulated.** There is no fluid solver. The stamp shader lays, inside
   each piece of ribbon: bristles in clumps (a slow value across the stroke), a shallow track on
   every bristle with a deep one here and there, rails at the sides, a pool at the touch-down and a
   lip at the lift-off, a second colour carried on some clumps in bands that break and rejoin,
   bristles that run dry one by one toward the end, a frayed lift-off, and thin paint that catches
   only the high places of the cloth. A knife is the same shader with flat tracks, clean edges and
-  tall rails; a splat is a crater with a thrown rim; a drop is a bead.
+  tall rails; a splat is a crater with a thrown rim; a drop is a bead. Each piece of ribbon is a
+  quad drawn as two triangles, and seldom a parallelogram (a bend's outer side is longer, a
+  swelling or lifting brush makes the sides converge), so its corners carry what is affine in the
+  segment's own frame: the distance across the segment's chord, and the arc length and half-width
+  at the corner's place along it. Interpolation then gives the stamp exact coordinates in both
+  triangles. Before 2026-11-27 the corners carried only "left edge, right edge, arc length here",
+  each triangle interpolated its own map, and every bristle track kinked at the diagonal into a
+  sawtooth a piece long, read as "stair-steps" on thick strokes' edges.
 - **Two targets, no read-back.** `pigment` holds the colour on top and how wet it is; `relief`
   holds how thick the paint stands and what it is made of (gold leaf above zero, fluorescent
   below). Pigment is composited "over". Relief keeps a share of what is underneath (the blend's
@@ -155,11 +163,29 @@ Techniques worth knowing before changing it:
 | Ultra | 1.35 (1,664) | 110% | 2 | 10 | yes | yes | 512 | 60 | on |
 | Extreme | 1.5 (1,920) | 120% | 3 | 12 | yes | yes | 640 | 76 | on |
 
-The lens fringe is High and up. A change of resolution over the same cloth (a render-scale step)
-resamples the paint; only a frame of another shape lays it again from the log, nine thousand
-quads a frame at most. The log holds five thousand entries; a longer game lets go of its oldest
-strokes (they stay in the paint, but a later replay cannot lay them again: the underpainting is
-then blocked in afresh under what is left).
+The lens fringe is High and up.
+
+**A resize keeps the painting (2026-11-27).** The display reads the paint in canvas units, so the
+texture shows correctly at any window size, and nothing touches it while the window moves: the
+surface covers the new frame at once, with the paint mirrored in the cloth's edge where a wider
+frame reaches past it. Once the window has held its size for 0.35 s the paint follows. A texture
+that covers the frame at near the resolution it asks for, or finer, is kept as it is (the paint
+never loses resolution: a window made smaller shows the same paint, and one made larger again
+finds it waiting). Otherwise, while the log holds the whole painting it is laid again at the new
+size out of sight, nine thousand quads a frame at most, and shown once laid; the old painting
+stays on screen until then, and a twist bake asked for meanwhile waits for it. The log holds
+five thousand entries, and a longer game lets go of its oldest strokes (the underpainting first):
+its paint is resampled into the new size instead, since a replay could no longer lay it. The
+picture is never composed afresh for a new shape: a frame wider than the underpainting reached is
+blocked in at the sides only, in the same layers and tubes, each stroke cut where it reaches the
+paint already there (`composeUnderpainting({ beyond })`), in its place in the log when the
+painting is about to be laid again, else live over 1.6 s. Before this, every change of shape threw
+the underpainting away and blocked in another picture, any change at all wiped the canvas and
+laid it again over several frames in view, and in a long game that replay of a trimmed log left
+the cloth all but bare. (Since paint can now be finer than the screen, the surface reads the
+relief's slope no finer than 0.8 of a pixel; at every tier's own resolution the texel still
+decides, and the frame is unchanged: playground captures on WebGPU, WebGL2, Minimal and a phone
+frame match main pixel for pixel.)
 
 ## Assets
 
@@ -320,3 +346,118 @@ the post's output through the WGSL and GLSL node builders at High, Minimal and E
 on a warning, a throw, a stage over 64 KB, MaterialX noise, equal smoothstep edges, a NaN literal,
 a var read before it is assigned, or a laid-out `ci_*` helper that closes over a uniform or a
 texture. All five Chromatic Impasto test files pass.
+
+## Brushwork, composition and gameplay, November 2026
+
+The baseline had a strong idea worth keeping. A lock borrows pigment from the previous piece,
+and the marks the player makes survive on the canvas. The warm raking lamp, cool fill and relief
+shadows already gave those marks weight. At playing distance, repeated square ends, parallel
+rails and isolated bright dabs made the brushes look mechanically cut. Cream occurred mainly
+in short dashes. Pale motes looked flat. Counting nearly identical row sweeps was the main way
+to tell a single, double and triple apart. The older playground mock also hid how the theme
+actually read behind the solo well.
+
+![Old and revised brushwork at the same time, framing and magnification](chromatic-impasto-overhaul/november-comparison.webp)
+
+### Oil, light and linen
+
+The brush rolls onto its shoulder, widens under pressure and lifts to a fine end. Its bristles
+splay in tufts. More oil collects on one edge, which catches a stronger reflection. The relief
+target carries the local oil content in its blue channel, so a wet, smooth knife cut can cross a
+coarser brush pass under the same lamp. The dark lay-in includes dry strokes of coloured
+underpaint. In the spaces between them, individual flax threads cross continuously and soften
+as their spacing approaches a screen pixel. Cream beads reflect the window above a shaded
+underside. Thrown drops stretch at launch, gather at the top of their flight and leave a spot
+where they land.
+
+### How a painting develops
+
+Two large curls anchor the exposed cloth. Each starts with a deep colour, picks up a second
+tube on its shoulder, then receives a light edge. Between locks, the painter revisits one bend
+three times to build it up, makes a free mark and moves on. The five periods have different
+brush movements as well as different pigments. Nocturne coils tightly in ultramarine and yellow.
+Ember opens into lower sweeps of vermilion and ochre. New layers go down in sequence while the
+previous painting remains visible. A finished round receives an ivory signature and holds its
+composition until play starts again.
+
+![Fauve, Nocturne, Ember and Spring at playing distance](chromatic-impasto-overhaul/november-periods.webp)
+
+### What the player paints
+
+| Moment | Mark |
+| --- | --- |
+| Lock and hard drop | A lock pulls a brushstroke of the piece's pigment. A hard drop presses a knife into the cloth, with the impact and thrown paint scaled to the fall distance. |
+| Single, double and triple | One rising wrist flick, two crossing ribbons, or a three-blade fan. Each leaves from the cleared rows. |
+| Four lines | A brief hush, four loaded rows, radial throws and a wreath of overlapping gold leaves. |
+| Twist | A turn without a clear leaves a small three-colour thumbprint in open cloth. A clearing twist winds long strokes back toward the board. |
+| Cascade and back-to-back | A cascade leaves a skipping succession of shrinking paint impacts. Consecutive difficult clears leave a pair of hooked gold cuts. |
+| Combo and release | Each link draws the canvas further around the well. Fluorescent pigment enters at five and gold at eight. A long chain releases a spreading wet sheen. |
+| Perfect clear | A gilded, eight-petal rosette opens beside the well. A delayed perfect-clear notification adds the crown to the clear already in progress. |
+| Level, game over and restart | The painter changes tubes and overpaints at a level change, signs the completed round, then scrapes the cloth for a fresh game. |
+
+![Eighteen gameplay moments with the solo well and queue visible](chromatic-impasto-overhaul/november-events.webp)
+
+The solo well has viridian walls and a dark ledger with linen-coloured lettering. The darker
+piece pigments were lifted while retaining the theme's shape-to-colour assignments. The centre
+of the board stays dark through the strongest events. Reduce Motion holds the airborne ambient
+details in place, and Reduce Flashing attenuates the quad's dark-to-light transition.
+
+![Live solo play after four hard drops](chromatic-impasto-overhaul/november-solo.webp)
+
+At 390 × 844 the queue and ledger leave two strips of visible cloth. The row gestures fit their
+braids and fans into those strips. Droplet launch velocities are solved for the available space
+so each airborne bead and its painted landing agree. Gold leaf frames the ledger together with
+the well. [Portrait four-line clear](chromatic-impasto-overhaul/november-portrait.webp)
+
+The live solo test also started with a prepared four-row stack and one open column. A hard drop
+through the game input cleared all four rows, emptied the well and produced the eight petals
+and gold centre through the game's event director. [In-game perfect clear](chromatic-impasto-overhaul/november-perfect.webp)
+
+### Frame timing and checks
+
+Two isolated production playground builds ran the same 26-second portion of the demo on the
+NVIDIA Blackwell adapter, at High, 1280 × 720 and a 30 FPS cap. Each reached 20 locks, seven
+clears and one four-line clear. The painter used the same 1643 × 924 targets in both runs.
+
+| 95th percentile | Before | Revised |
+| --- | ---: | ---: |
+| Frame interval | 34.2 ms | 33.9 ms |
+| CPU update and render submission | 1.3 ms | 1.4 ms |
+| GPU render timestamp | 0.85 ms | 0.79 ms |
+
+The runs recorded 778 and 779 frame intervals respectively, with 25 resolved GPU timestamps
+each. These are desktop measurements. Portrait was exercised through browser emulation.
+The revised renderer uses the existing paint targets and droplet pools. Linen shading runs
+on exposed cloth, gold reflections on gilded pixels, and period changes skip building the
+dark ground strokes that would be thrown away.
+
+The visual checks covered WebGPU, forced WebGL2, Minimal through Extreme endpoints, the five
+periods, the event gallery, reduced motion and reduced flashing. The playground consoles were
+clear of shader warnings and validation errors. The live game reported Chrome's Windows
+adapter-preference notice. The production application built successfully and passed its boot
+dependency check. The theme and shared regression suites passed 331 tests.
+
+### Reproducing the review
+
+Run `npm run dev:playground` and open
+`/playground.html?effect=chromatic-impasto&board=1&demo=1&maxFps=30` for the animated
+sequence. A fixed `t=12` with `event=perfect&eventAge=1.55` shows the opened rosette.
+The playground uses the shipping painter, materials, camera and post chain together with the
+solo well's stylesheet. The live-game screenshot above comes from an actual round in the game.
+
+## A darker canvas (2026-11-26)
+
+The owner asked for the canvas the paint lies on to be a little darker, with the paint's colours
+left alone. The surface shader now tones the bare cloth by `CANVAS_TONE` (0.6), weighted by how
+bare it is (the square of its cloth cover, as the weave's own thread colour is), so the mid-brown
+linen reads as a deep umber and a stroke thick enough to hide the weave is untouched. Bare cloth
+carries no gloss, so the change is a straight darkening of the cloth and nothing else.
+
+Compared at a fixed `t=12`, and at `t=40` with the solo well, on WebGPU High, the WebGL2 backend
+and the Minimal tier: the linen and the thin lay-in washes are darker, the thick strokes keep
+their colour, and the consoles stayed clean.
+
+The theme icon was re-baked to match, from the same frame as before so its composition is
+unchanged: `playground.html?effect=chromatic-impasto&maxFps=30&hud=0&t=12` at 1280 × 720, the
+square from (2, 0) to (526, 524), resized to 512 px and given the previous icon's disc alpha.
+The Odyssey passage palette was re-baked from it (`node scripts/bake-odyssey-passage-palettes.mjs`).

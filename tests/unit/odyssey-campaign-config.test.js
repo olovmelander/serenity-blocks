@@ -9,13 +9,15 @@ import { ODYSSEY_DUEL_GRAVITY_BY_CHAPTER, ODYSSEY_DUEL_KNOCKOUTS } from '../../s
 
 const DUEL_IDS = [5, 10, 18, 26, 34, 48, 56, 60];
 const DUEL_NAMES = ['Cinder', 'Coral', 'Willow', 'Frost', 'Zephyr', 'Nova', 'Prism', 'Neon'];
-// Level design audit 2026-11 (R8, D8): each rival is at least as smart as the last and faster, but never faster
-// than a strong person. Prism (56) plays at tier 6 like Nova: tier 7's two-piece lookahead made it as hard as the
-// last rival for a person.
-const RIVAL_TIERS = [1, 2, 3, 4, 5, 6, 6, 8];
-const RIVAL_CAPS = [null, null, null, null,
+// Level design pass 4: each rival plays the versus play one tier above the rival before it, with its own
+// hands; no rival carries a judgment of its own. Neon takes the fastest hands R8 allows.
+const RIVAL_TIERS = [1, 2, 3, 4, 5, 6, 7, 8];
+const RIVAL_JUDGMENT = {};
+const RIVAL_CAPS = [
+    { maxApm: 90, reactionMs: [500, 900] }, { maxApm: 120, reactionMs: [420, 760] },
+    { maxApm: 165, reactionMs: [320, 620] }, { maxApm: 230, reactionMs: [240, 480] },
     { maxApm: 270, reactionMs: [200, 380] }, { maxApm: 300, reactionMs: [180, 340] },
-    { maxApm: 330, reactionMs: [160, 320] }, { maxApm: 340, reactionMs: [150, 300] }];
+    { maxApm: 330, reactionMs: [160, 320] }, { maxApm: 360, reactionMs: [140, 280] }];
 
 function cloneLevel(id) {
     return structuredClone(getLevelById(id));
@@ -45,6 +47,7 @@ describe('Odyssey campaign objectives', () => {
                 botName: DUEL_NAMES[index],
                 fragsToWin: ODYSSEY_DUEL_KNOCKOUTS,
                 ...(RIVAL_CAPS[index] ? { botOverrides: RIVAL_CAPS[index] } : {}),
+                ...(RIVAL_JUDGMENT[duel.id] ? { botJudgment: RIVAL_JUDGMENT[duel.id] } : {}),
             });
             expect(duel.metadata.subtitle).toBe(`Rival · ${DUEL_NAMES[index]} · Tier ${RIVAL_TIERS[index]}`);
             expect(duel.metadata.description).toContain(DUEL_NAMES[index]);
@@ -144,6 +147,40 @@ describe('Odyssey campaign objectives', () => {
         expect(normalized.stars.three.score).toBe(authored.victory.primary.target);
         expect(normalized.stars.three.quads).toBe(authored.stars.three.quads);
         expect(normalized.stars.three.maxCascadeDepth).toBe(authored.stars.three.maxCascadeDepth);
+    });
+
+    it.each([
+        [6, { lines: 20, piecesPlaced: 46 }, 1],
+        [6, { lines: 20, piecesPlaced: 45 }, 2],
+        [6, { lines: 20, piecesPlaced: 46, quads: 1 }, 2],
+        [6, {
+            lines: 20, piecesPlaced: 46, quads: 2, time: 55,
+        }, 3],
+        [6, {
+            lines: 20, piecesPlaced: 46, quads: 2, time: 56,
+        }, 2],
+        [22, { cascades: 6, maxCascadeDepth: 4, piecesPlaced: 55 }, 0],
+        [22, { cascades: 7, maxCascadeDepth: 2, piecesPlaced: 55 }, 1],
+        [22, { cascades: 7, maxCascadeDepth: 3, piecesPlaced: 56 }, 2],
+        [22, { cascades: 7, maxCascadeDepth: 3, piecesPlaced: 55 }, 3],
+        [22, { cascades: 7, maxCascadeDepth: 4, piecesPlaced: 56 }, 3],
+        [32, { cascades: 7 }, 0],
+        [32, { cascades: 8 }, 1],
+        [32, { cascades: 18 }, 2],
+        [32, { cascades: 22, maxCascadeDepth: 3 }, 2],
+        [32, { cascades: 22, maxCascadeDepth: 4 }, 3],
+        [41, { score: 23999, time: 85, quads: 4 }, 0],
+        [41, { score: 24000, time: 101, quads: 4 }, 1],
+        [41, { score: 24000, time: 100, quads: 4 }, 2],
+        [41, { score: 24000, time: 85, quads: 3 }, 2],
+        [41, { score: 24000, time: 85, quads: 4 }, 3],
+    ])('scores orb %i at %j as %i stars', (orb, metrics, expectedStars) => {
+        const level = getLevelById(orb);
+        const evaluator = new VictoryConditionEvaluator();
+        Object.assign(evaluator.trackedMetrics, metrics);
+        const bonuses = evaluator.evaluateBonuses(level.victory.bonuses);
+        expect(evaluator.evaluate({}, level.victory)).toBe(expectedStars > 0);
+        expect(evaluator.calculateStars(level.stars, {}, bonuses)).toBe(expectedStars);
     });
 
     it('describes the resolved goals instead of stale authored numbers', () => {

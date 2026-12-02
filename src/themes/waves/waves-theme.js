@@ -13,8 +13,15 @@
  * over the roof; a clear makes the lip throw a sheet of spray and sends a band of light down the
  * tube for every line; a chain of clears holds the barrel open and its water lit, leans the
  * evening toward gold and calls the dolphins over the water (the first of a long chain crosses
- * the sun); and four lines make the wave hold: its clock slows almost to a stop with the biggest
- * throw of all hanging in the air, then everything runs on.
+ * the sun) and into the wall beside the rider; every line makes the white water heave where the
+ * lip lands on the sea; a twist is answered by a spinner dolphin; four lines make the wave hold (its clock slows almost
+ * to a stop with the biggest throw of all hanging in the air, and the tube spits its mist) before
+ * everything runs on; and a perfect clear throws a humpback out of the sea in the eye of the barrel.
+ *
+ * And the sea is never empty or the same for long, whatever the board does: pods ride the wall
+ * and roll through the trough, a turtle or a manta passes under the glass, a whale blows far out,
+ * shearwaters cross the opening (waves-ambient.js), and the sea itself goes from glass to an
+ * offshore wind to a heavy swell to a sparkling chop on a clock of its own (waves-hours.js).
  *
  * And the day turns. The end of the day is only where it starts: a new level sends a set wave
  * down the tube and brings the next hour with it (sunset, afterglow, moonrise, first light, the
@@ -31,29 +38,34 @@
  *   ?wavesTime=<s>      play the wave up to t (from at most 6 s before it, in fixed 1/60 s
  *                     steps), then freeze it (captures)
  *   ?wavesFixedDt=<ms>  fixed frame step
- *   ?wavesParts=sky,water,dolphins,...   draw only these parts
+ *   ?wavesParts=sky,water,life,...   draw only these parts (sky, water, life, mist, rain,
+ *                                    whitewater, landing, spray, foam)
  *   ?wavesFalseColor=1  post debug view
  *
  * The wave is a function of its clock plus a little eased state (how far the barrel is open,
  * where the lens points), so a capture time is played up to in a few fixed steps and the same
  * seek reproduces the same frame.
  *
- * Warm: none (nothing is parked for the manager to compile; the scene pass has one output).
- * Nothing is loaded: the wave, its sky and its dolphins are generated.
+ * Warm: event foam, the animals' skin and their reflections, through the shipped post stack.
+ * Loaded: the sea life's bodies only (assets/sea-life.glb, built in Blender from numbers:
+ * waves-cast.js); the wave, its sky and everything in the air are generated, and the wave runs
+ * without the animals until they arrive, or for good if they never do.
  */
 
 import * as THREE from 'three/webgpu';
 
 import { BaseTheme } from '../base-theme.js';
 import { eventBus, EVENTS } from '../../events/event-bus.js';
+import { MULTIPLAYER_EVENTS } from '../../events/multiplayer-events.js';
 import { registerGpuSurface } from '../../utils/gpu-loss-coordinator.js';
 import { normalizeQuality } from '../../utils/quality.js';
 import { getViewport } from '../../utils/viewport.js';
 import { sceneSamples } from '../shared/scene-antialias.js';
+import { warmParkedSoon } from '../shared/warm-hidden-drawables.js';
 import { WAVES_TETROMINOS } from './waves-tetrominos.js';
 import { WavesWorld, REST_RIG, fovForAspect } from './waves-world.js';
 import { POST_LOOK, WavesPost, createPassThroughPipeline } from './waves-post.js';
-import { PLAYER_SLOTS, readLayoutRects } from './waves-composition.js';
+import { PLAYER_SLOTS, readLayoutRects, watchBoardLayout } from './waves-composition.js';
 import { WAVES_EVENT_HANDLERS, WavesDirector } from './waves-director.js';
 import { approach } from './waves-core.js';
 import { wavesBakes } from './waves-bakes.js';
@@ -234,10 +246,15 @@ export default class WavesTheme extends BaseTheme {
         this.camera = new THREE.PerspectiveCamera(fovForAspect(aspect), aspect, REST_RIG.near, REST_RIG.far);
 
         try {
+            const capture = this.flags.time !== null || this.flags.fixedDt !== null;
+            // Another sea every time the theme is started (which visits come, in what order, where
+            // each leap leaves the water); the same one through a rebuild, and a capture's own.
+            if (!capture && !Number.isFinite(this.seaSeed)) this.seaSeed = 1 + Math.floor(Math.random() * 65535);
             this.world = new WavesWorld({
                 scene: this.scene,
                 quality: this.quality,
-                capture: this.flags.time !== null || this.flags.fixedDt !== null,
+                capture,
+                ...(capture ? {} : { seed: this.seaSeed }),
             }).build();
             this.world.bindCamera(this.camera);
             if (this.flags.parts) this.world.showOnlyParts(this.flags.parts);
@@ -257,6 +274,7 @@ export default class WavesTheme extends BaseTheme {
                 spin: (c) => this.world?.onSpin(c),
                 combo: (n, player) => this.reportCombo(n, player),
                 levelUp: (level) => this.world?.levelUp(level),
+                seaCue: (kind, lines) => this.world?.onSeaCue(kind, lines),
             },
         });
         this.appliedSize = null;
@@ -268,6 +286,16 @@ export default class WavesTheme extends BaseTheme {
 
         this.scheduleLayoutReads();
         this.playTo(this.flags.time ?? this.takeRestartTime(0));
+        const { world } = this;
+        const warm = (roots) => warmParkedSoon(this, () => roots, () => this.renderPicture());
+        warm(this.getWarmupRoots());
+        // On a first visit the pack can still be in flight. Warm its newly attached meshes
+        // without delaying the opening picture or drawing into a replacement world.
+        if (!world.pod.fauna) {
+            world.lifeReady.then(() => {
+                if (isCurrent() && world.pod?.fauna) warm([world.pod.mesh]);
+            });
+        }
 
         if (!this.isPaused) this.animate();
         const backend = this.isWebGPU ? 'WebGPU' : 'WebGL2';
@@ -375,6 +403,13 @@ export default class WavesTheme extends BaseTheme {
         this.clearTrackedResources();
         this.eventUnsubscribers = [];
         const playing = () => this.isActive && !this.isPaused;
+        const cue = (kind, { local = false, lines = null } = {}) => (detail) => {
+            if (playing() && (!local || detail?.isLocal)) this.director?.onSeaCue(kind, lines ? detail?.[lines] : 1);
+        };
+        const endRun = () => {
+            this.resetSession();
+            if (playing()) this.director?.onSeaCue('end');
+        };
 
         Object.keys(WAVES_EVENT_HANDLERS).forEach((key) => {
             const handler = WAVES_EVENT_HANDLERS[key];
@@ -384,6 +419,18 @@ export default class WavesTheme extends BaseTheme {
             }));
         });
         this.eventUnsubscribers.push(
+            watchBoardLayout(() => this.scheduleLayoutReads()),
+            eventBus.on(MULTIPLAYER_EVENTS.GARBAGE_INSERTED, cue('incoming', { local: true, lines: 'linesInserted' })),
+            eventBus.on(MULTIPLAYER_EVENTS.GARBAGE_SENT, cue('outgoing', { local: true, lines: 'totalLines' })),
+            eventBus.on(MULTIPLAYER_EVENTS.GARBAGE_COUNTERED, cue('counter', { local: true, lines: 'linesCanceled' })),
+            eventBus.on(MULTIPLAYER_EVENTS.PLAYER_TOPPED_OUT, cue('topout', { local: true })),
+            eventBus.on(MULTIPLAYER_EVENTS.PLAYER_RESPAWNED, cue('respawn', { local: true })),
+            eventBus.on(MULTIPLAYER_EVENTS.ROUND_OVER, cue('round')),
+            eventBus.on(MULTIPLAYER_EVENTS.ROUND_RESTART, () => this.resetSession()),
+            eventBus.on(MULTIPLAYER_EVENTS.GAME_OVER, (data) => { if (data?.isGameOver) endRun(); }),
+            eventBus.on(EVENTS.ODYSSEY_GOAL_COMPLETE, cue('goal')),
+            eventBus.on(EVENTS.ODYSSEY_VICTORY_LAP_END, cue('victory')),
+            eventBus.on(EVENTS.ODYSSEY_LEVEL_FAILED, endRun),
             eventBus.on(EVENTS.SETTINGS_CHANGED, (p) => this.handleSettingsChanged(p)),
             eventBus.on(EVENTS.VIEWPORT_RESIZED, (v) => {
                 const view = v?.width > 0 && v?.height > 0 ? v : getViewport();
@@ -391,7 +438,7 @@ export default class WavesTheme extends BaseTheme {
             }),
         );
         this.registerEventListener(window, 'settingsChanged', (p) => this.handleSettingsChanged(p));
-        this.registerEventListener(window, 'gameOver', () => this.resetSession());
+        this.registerEventListener(window, 'gameOver', endRun);
 
         const resetPointer = () => {
             this.pointer.x = 0;
@@ -497,10 +544,8 @@ export default class WavesTheme extends BaseTheme {
     // ── layout: events aim at the live board, the calm zones follow the card/HUD ──
 
     /**
-     * No polling and no observers: the board/HUD rects are re-read inside the frame loop, on frame
-     * time, at 0 s, +0.5 s and +1.5 s after a trigger — scene build, resize, resume, the mode
-     * manager's modeStarted/modeActivated/modeStopped, game over. Never from a handler
-     * (getBoundingClientRect forces layout).
+     * Measure the board and HUD in the next frame and again while the UI settles. Mode changes,
+     * a resize and the actual mount of a delayed multiplayer board all use the same schedule.
      */
     scheduleLayoutReads() {
         for (let i = 0; i < LAYOUT_REREAD_OFFSETS.length; i += 1) {
@@ -632,14 +677,18 @@ export default class WavesTheme extends BaseTheme {
         world.update(sim, camera);
         this.easeCalmZones(wall);
 
+        this.renderPicture();
+    }
+
+    renderPicture() {
         if (this.post) {
-            this.post.update(world.getPostState());
+            this.post.update(this.world.getPostState());
             this.post.update({ time: this.time });
             this.post.render();
         } else if (this.passThrough) {
             this.passThrough.render();
         } else {
-            renderer.render(this.scene, camera);
+            this.renderer.render(this.scene, this.camera);
         }
     }
 
@@ -649,9 +698,12 @@ export default class WavesTheme extends BaseTheme {
         return !!(this.world && this.renderer && this.scene && this.camera);
     }
 
-    /** No parked drawables: every part of the wave is in the scene from the first frame. */
+    /** The water is itself drawable and must stay visible for the event mesh it parents. */
     getWarmupRoots() {
-        return [];
+        const { world } = this;
+        if (!world) return [];
+        return [world.parts.water?.mesh, world.spray?.mesh, world.foam?.mesh, world.pod?.fauna && world.pod.mesh]
+            .filter(Boolean);
     }
 
     /** Single-output scene pass: the manager's bare prewarm compileAsync has nothing to poison. */

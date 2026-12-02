@@ -14,7 +14,7 @@ export const AURORA_COLORS = Object.freeze({
     skyHorizon: Object.freeze([0.0085, 0.019, 0.047]),
     airglow: Object.freeze([0.008, 0.022, 0.018]),
     snow: Object.freeze([0.58, 0.66, 0.8]),
-    rock: Object.freeze([0.035, 0.045, 0.07]),
+    rock: Object.freeze([0.105, 0.131, 0.225]),
     water: Object.freeze([0.003, 0.009, 0.018]),
 });
 
@@ -25,6 +25,15 @@ export const PULSE_CYCLE = Object.freeze([
     Object.freeze([0.72, 0.5, 1.0]),
     Object.freeze([1.0, 0.45, 0.85]),
     Object.freeze([0.75, 1.0, 0.45]),
+]);
+
+/** The pillars a level raises along the far shore: gold, rose, mint, ice and lilac. */
+export const PILLAR_TINTS = Object.freeze([
+    Object.freeze([1.0, 0.74, 0.36]),
+    Object.freeze([1.0, 0.42, 0.6]),
+    Object.freeze([0.42, 1.0, 0.7]),
+    Object.freeze([0.45, 0.78, 1.0]),
+    Object.freeze([0.78, 0.56, 1.0]),
 ]);
 
 /** Storm tints the green body leans toward as a clear streak grows. */

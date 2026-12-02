@@ -265,6 +265,24 @@ export function planNeonSigns(towers, opts = {}) {
         });
     };
 
+    // The tube blades already hung on each wall (2026-11-25, the deep chapters audit C9: two
+    // blades on one wall could cross, NEON over BATHS reading "NEATHS"). A blade that would cross
+    // one is moved up or down past it, or left out; every draw is still made, so the rest of the
+    // city is planned as it was.
+    const hung = { [-1]: [], 1: [] };
+    const crosses = (side, y, z, w, h) => hung[side].some((b) => Math.abs(b.z - z) < ((b.w + w) * 0.5) + 0.6
+        && Math.abs(b.y - y) < ((b.h + h) * 0.5) + 1.0);
+    const clearOf = (side, y, z, w, h, lo, hi) => {
+        if (!crosses(side, y, z, w, h)) return y;
+        for (const b of hung[side]) {
+            for (const dir of [1, -1]) {
+                const yy = b.y + (dir * (((b.h + h) * 0.5) + 1.5));
+                if (yy >= lo && yy <= hi && !crosses(side, yy, z, w, h)) return yy;
+            }
+        }
+        return null;
+    };
+
     towers.forEach((tower) => {
         if (tower.z > SIGN_Z.near || tower.z < SIGN_Z.far) return;
         const top = tower.y + tower.height * 0.5;
@@ -283,8 +301,17 @@ export function planNeonSigns(towers, opts = {}) {
                 const yHi = Math.min(top - h * 0.5 - 2, EYE_Y + 14);
                 const yLo = STREET_Y + 10 + h * 0.5;
                 if (yHi <= yLo) continue;
-                const y = range(yLo, yHi);
+                const drawnY = range(yLo, yHi);
                 const zz = tower.z + range(-0.38, 0.38) * tower.depth;
+                const y = clearOf(tower.side, drawnY, zz, w, h, yLo, yHi);
+                if (y === null) {
+                    // (The draws `add` would have made, so nothing after it moves.)
+                    rand(); rand(); rand();
+                    continue;
+                }
+                hung[tower.side].push({
+                    y, z: zz, w, h,
+                });
                 add({
                     kind: SIGN_KIND.tube,
                     vertical: true,
@@ -445,5 +472,69 @@ export function bakeNeonGlow(signs) {
         }
     }
     for (let i = 0; i < texels * rows; i += 1) out[i * 4 + 3] = 1;
+    return out;
+}
+
+/**
+ * The wall glow map: what each sign of the boulevard throws on the wall round it, over corridor z
+ * and the height above the street. Two halves, one a wall (left, then right), each `rows` high.
+ */
+export const NEON_WALL_GLOW = Object.freeze({
+    z0: -800,
+    z1: 440,
+    texels: 512,
+    /** The height the map spans above the street, and its rows a wall. */
+    height: 132,
+    rows: 48,
+});
+
+/**
+ * Bake the wall glow map (2026-11-25): a pool of every wall sign's colour on the wall it hangs on,
+ * long down the wall under a blade, wide over a fascia. RGBA float texels, A unused (1).
+ * @param {object[]} signs planNeonSigns().signs
+ * @returns {Float32Array} texels * (2 * rows) * 4
+ */
+export function bakeNeonWallGlow(signs) {
+    const {
+        z0, z1, texels, height, rows,
+    } = NEON_WALL_GLOW;
+    const out = new Float32Array(texels * rows * 2 * 4);
+    const dz = (z1 - z0) / texels;
+    const dy = height / rows;
+    const add = (right, z, y, rgb, amount, sz, sy) => {
+        const i0 = Math.max(0, Math.floor((z - (3 * sz) - z0) / dz));
+        const i1 = Math.min(texels - 1, Math.ceil((z + (3 * sz) - z0) / dz));
+        const j0 = Math.max(0, Math.floor((y - (3 * sy)) / dy));
+        const j1 = Math.min(rows - 1, Math.ceil((y + (3 * sy)) / dy));
+        for (let j = j0; j <= j1; j += 1) {
+            const yc = (j + 0.5) * dy;
+            const gy = Math.exp(-((yc - y) ** 2) / (2 * sy * sy));
+            for (let i = i0; i <= i1; i += 1) {
+                const zc = z0 + ((i + 0.5) * dz);
+                const g = Math.exp(-((zc - z) ** 2) / (2 * sz * sz)) * gy * amount;
+                const o = ((((right * rows) + j) * texels) + i) * 4;
+                out[o] += rgb[0] * g;
+                out[o + 1] += rgb[1] * g;
+                out[o + 2] += rgb[2] * g;
+            }
+        }
+    };
+    signs.forEach((sign) => {
+        if (sign.roof || sign.kind === SIGN_KIND.screen) return;
+        const right = sign.x > 0 ? 1 : 0;
+        const y = sign.y - STREET_Y;
+        if (sign.kind === SIGN_KIND.fascia) {
+            // A fascia lights the wall over it and the pavement under it.
+            add(right, sign.z, y + 1.5, sign.rgb, 0.5, (sign.w * 0.42) + 1.5, 4.2);
+        } else if (sign.vertical) {
+            // A blade: a tight pool by the tubes and a wide, dim one round it.
+            add(right, sign.z, y, sign.rgb, 0.6, 2.6 + (sign.w * 0.5), (sign.h * 0.42) + 1.5);
+            add(right, sign.z, y, sign.rgb, 0.08, 9 + sign.w, (sign.h * 0.6) + 7);
+        } else {
+            add(right, sign.z, y, sign.rgb, 0.55, (sign.w * 0.4) + 2, sign.h + 2.5);
+            add(right, sign.z, y, sign.rgb, 0.07, (sign.w * 0.6) + 8, sign.h + 9);
+        }
+    });
+    for (let i = 0; i < texels * rows * 2; i += 1) out[(i * 4) + 3] = 1;
     return out;
 }

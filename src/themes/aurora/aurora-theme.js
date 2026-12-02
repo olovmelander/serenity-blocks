@@ -18,6 +18,7 @@ import { QUALITY_PRESETS, normalizeAuroraQuality } from './aurora-quality.js';
 import { AURORA_TETROMINOS } from './aurora-tetrominos.js';
 import { AuroraWorld } from './aurora-world.js';
 import { auroraBakes } from './aurora-bakes.js';
+import { preloadAuroraConifers } from './aurora-conifers.js';
 import { buildWorldBreathing } from '../shared/build-steps.js';
 
 export { QUALITY_PRESETS } from './aurora-quality.js';
@@ -107,7 +108,7 @@ export default class AuroraTheme extends BaseTheme {
 
         // The noise, the range's grid and the shore ice (~60 ms on a first visit) bake in a worker
         // while the renderer comes up; the build below finds them kept.
-        const baking = auroraBakes(this.quality);
+        const baking = Promise.all([auroraBakes(this.quality), preloadAuroraConifers()]);
         const renderer = await this.createRenderer(ownerGeneration);
         if (!renderer) return;
         await baking;
@@ -259,7 +260,11 @@ export default class AuroraTheme extends BaseTheme {
             eventBus.on(EVENTS.SETTINGS_CHANGED, (payload) => this.handleSettingsChanged(payload)),
         );
         this.registerEventListener(window, 'settingsChanged', (payload) => this.handleSettingsChanged(payload));
-        this.registerEventListener(window, 'gameOver', () => this.world?.director.calm());
+        this.registerEventListener(window, 'gameOver', () => {
+            // The run is over: the sky settles, and (where reactions are on) holds its hush.
+            if (this.effectsAllowed()) this.world.director.onGameOver();
+            else this.world?.director.calm();
+        });
         this.registerEventListener(window, 'pointermove', (event) => {
             if (!this.isActive || this.isPaused || event.pointerType === 'touch') return;
             this.pointer.x = THREE.MathUtils.clamp((event.clientX / window.innerWidth) * 2 - 1, -1, 1);

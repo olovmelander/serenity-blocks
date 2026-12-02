@@ -3,6 +3,59 @@ export const PLAYGROUND_URL_PARAMETERS = [
     {
         name: 'air',
         category: 'Playground',
+        scope: 'playground.html — geode',
+        description: 'Hold one of the airs the Geode turns through by its own clock (its light, not its mineral).',
+        values: '0 radiance, 1 blaze, 2 prism, 3 embers, 4 moonstone; a fraction is the melt between two.',
+        defaultValue: 'Unset: the clock turns them, 77 s an air.',
+        example: 'air=3',
+        notes: 'Use on playground.html with effect=geode. level= picks the mineral; the two are independent.',
+        sources: [
+            'src/playground/effects/geode.effect.js',
+        ],
+    },
+    {
+        name: 'visits',
+        category: 'Playground',
+        scope: 'playground.html — geode',
+        description: 'Switch the visits the Geode has by itself off (a sparkle running round the lining, a cluster '
+            + 'ringing, a shower of dust and the rest).',
+        values: '0 disables; any other value keeps them.',
+        defaultValue: 'On.',
+        example: 'visits=0',
+        notes: 'Use on playground.html with effect=geode for a capture of the geode at rest.',
+        sources: [
+            'src/playground/effects/geode.effect.js',
+        ],
+    },
+    {
+        name: 'visit',
+        category: 'Playground',
+        scope: 'playground.html — geode',
+        description: 'Hold one of the visits the Geode has by itself, whatever its clock says.',
+        values: 'shimmer, chime, fall, cascade, swell, fire.',
+        defaultValue: 'None: the schedule the geode keeps.',
+        example: 'visit=fall&visitAge=3',
+        notes: 'Use on playground.html with effect=geode; visitAge picks the moment.',
+        sources: [
+            'src/playground/effects/geode.effect.js',
+        ],
+    },
+    {
+        name: 'visitAge',
+        category: 'Playground',
+        scope: 'playground.html — geode',
+        description: 'Show the visit named by visit this many seconds after it began.',
+        values: 'Seconds, 0 or greater (a visit lasts 5 to 9 s by its kind).',
+        defaultValue: '2.',
+        example: 'visitAge=3',
+        notes: 'Use on playground.html with effect=geode and visit=<kind>.',
+        sources: [
+            'src/playground/effects/geode.effect.js',
+        ],
+    },
+    {
+        name: 'air',
+        category: 'Playground',
         scope: 'playground.html — ch8-neon',
         description: 'Override the chapter-8 neon air uniforms (haze, street mist, glow) without a rebuild.',
         values: 'Comma-separated key:value pairs: hazeDistance, mistDensity, mistGlow, glowGain (numbers), '
@@ -77,6 +130,45 @@ export const PLAYGROUND_URL_PARAMETERS = [
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
             'src/playground/effects/winter.effect.js',
+        ],
+    },
+    {
+        name: 'weather',
+        category: 'Playground',
+        scope: 'playground.html — sakura-twilight',
+        description: 'Hold the Sakura Twilight garden in one air instead of letting its weather clock turn it.',
+        values: 'clear, wind, mackerel, haze, mist or mirror; or 0 to 5.',
+        defaultValue: 'Off (the air turns by itself: one every 84 s, clear first).',
+        example: 'weather=mirror&hour=2',
+        notes: 'Use on playground.html with effect=sakura-twilight.',
+        sources: [
+            'src/playground/effects/sakura-twilight.effect.js',
+        ],
+    },
+    {
+        name: 'hour',
+        category: 'Playground',
+        scope: 'playground.html — sakura-twilight',
+        description: 'Hold the Sakura Twilight night on one hour instead of letting the clock and the level turn it.',
+        values: '0 afterglow, 1 blue hour, 2 lantern night, 3 moonlit night, 4 plum dawn.',
+        defaultValue: 'Off (the night turns by itself: an hour every 110 s, the afterglow first).',
+        example: 'hour=3&weather=mist',
+        notes: 'Use on playground.html with effect=sakura-twilight.',
+        sources: [
+            'src/playground/effects/sakura-twilight.effect.js',
+        ],
+    },
+    {
+        name: 'expose',
+        category: 'Playground',
+        scope: 'playground.html — sakura-twilight',
+        description: 'Hand the built Sakura Twilight world to a probe as window.__SAKURA_WORLD__.',
+        values: '1 to expose it.',
+        defaultValue: 'Off.',
+        example: 'expose=1&t=14',
+        notes: 'Use on playground.html with effect=sakura-twilight. For capture scripts only.',
+        sources: [
+            'src/playground/effects/sakura-twilight.effect.js',
         ],
     },
     {
@@ -616,12 +708,12 @@ export const PLAYGROUND_URL_PARAMETERS = [
         category: 'Playground',
         scope: 'playground.html — aurora, black-hole, chiral-gold, fluid-dreams, galaxy, geode, halcyon-apex, '
             + 'himalayan-peak, ice-temple, kaleidosonic, koi-pond, luminous-tides, lunara, moonlit-greenhouse, '
-            + 'nebula-flow, neon-district, ocean, rainbark, rainbow-terraces, serenity-warp, solar-eclipse, '
+            + 'murmuration, nebula-flow, neon-district, ocean, rainbark, rainbow-terraces, serenity-warp, solar-eclipse, '
             + 'starlight, stellar-drift, stellar-velocity, stillwater, sunset, supernova, thermal-bloom, tornado, '
             + 'vesper-chrysalis, void-ember, voltage-storm, waves, winter',
         description: 'Set the piece/reaction color.',
         values: 'CSS color; encode # as %23; hex works across these previews.',
-        defaultValue: 'Effect palette (Aurora #6cf5ff; Black Hole #f8b24f).',
+        defaultValue: 'Effect palette. Aurora uses #6cf5ff. Black Hole uses the locked piece’s colour.',
         example: 'color=%236cf5ff',
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
@@ -639,6 +731,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
             'src/playground/effects/luminous-tides.effect.js',
             'src/playground/effects/lunara.effect.js',
             'src/playground/effects/moonlit-greenhouse.effect.js',
+            'src/playground/effects/murmuration.effect.js',
             'src/playground/effects/nebula-flow.effect.js',
             'src/playground/effects/neon-district.effect.js',
             'src/playground/effects/ocean.effect.js',
@@ -696,7 +789,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
             + 'clears held: the fireflies fall into step and the moss climbs the columns. In Rainbark '
             + 'it is the chain the canopy holds open (one pool of sunlight per link). In Kaleidosonic '
             + 'it is the chain that holds the trance: the temple grows finer and the lens folds into a '
-            + 'kaleidoscope as it grows.',
+            + 'kaleidoscope as it grows. Black Hole replays 2–16 clears for a combo and 4–16 for a break, with 5 by default.',
         defaultValue: 'Effect-dependent: held state 0; common cue previews 4–7.',
         example: 'combo=5',
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
@@ -753,25 +846,12 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ],
     },
     {
-        name: 'count',
-        category: 'Playground',
-        scope: 'playground.html — logo-warp-transition',
-        description: 'Set the Logo Warp particle count.',
-        values: 'Positive integer.',
-        defaultValue: '60000.',
-        example: 'count=30000',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/logo-warp-transition.effect.js',
-        ],
-    },
-    {
         name: 'cover',
         category: 'Playground',
         scope: 'playground.html — verdant-hills',
         description: 'Set the share of the Verdant Hills sky that lies under cloud.',
         values: 'Number from 0 to 1; the light rig keeps it within 0.02–0.9.',
-        defaultValue: '0.25.',
+        defaultValue: 'The weather\'s own: 0.22 on the kite day.',
         example: 'cover=0.4',
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
@@ -885,6 +965,75 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ],
     },
     {
+        name: 'mood',
+        category: 'Playground',
+        scope: 'playground.html — rainbark',
+        description: 'Hold a mood of the grove’s light wheel, whatever the clock says.',
+        values: 'morning, noon, gold, ember, dusk (the blue hour: the fireflies come out) or pearl.',
+        defaultValue: 'Unset (the clock turns one mood every 100 s).',
+        example: 'mood=dusk',
+        notes: 'Use on playground.html with effect=rainbark.',
+        sources: [
+            'src/playground/effects/rainbark.effect.js',
+        ],
+    },
+    {
+        name: 'mood',
+        category: 'Playground',
+        scope: 'playground.html — murmuration',
+        description: 'Hold one of the flock’s moods, whatever the level and the clock say: 0 wheel (the ring '
+            + 'round the board), 1 wings, 2 drift, 3 gale, 4 veil.',
+        values: 'Number; a fraction is the melt between two moods, and the wheel wraps after 4.',
+        defaultValue: 'Unset (the clock turns one mood every 105 s, and each level one mood more).',
+        example: 'mood=1',
+        notes: 'Use on playground.html with effect=murmuration; give the flock a minute to take the form (t=90).',
+        sources: [
+            'src/playground/effects/murmuration.effect.js',
+        ],
+    },
+    {
+        name: 'happen',
+        category: 'Playground',
+        scope: 'playground.html — rainbark',
+        description: 'Hold one of the grove’s happenings instead of the clock’s own (one comes over the grove '
+            + 'about every 43 s from t = 80 on).',
+        values: 'sunbreak (the beams and flecks swell), gust (the leaves toss, leaves come down) or mistbank '
+            + '(the mist lifts and the air thickens).',
+        defaultValue: 'Unset (the clock decides).',
+        example: 'happen=sunbreak',
+        notes: 'Use on playground.html with effect=rainbark; happenAge sets how far into it the frame stands.',
+        sources: [
+            'src/playground/effects/rainbark.effect.js',
+        ],
+    },
+    {
+        name: 'happenAge',
+        category: 'Playground',
+        scope: 'playground.html — rainbark',
+        description: 'How many seconds into the held happening (happen=) the frame stands.',
+        values: 'Seconds ≥ 0.',
+        defaultValue: 'Just past the happening’s rise.',
+        example: 'happenAge=6',
+        notes: 'Use on playground.html with effect=rainbark&happen=<kind>.',
+        sources: [
+            'src/playground/effects/rainbark.effect.js',
+        ],
+    },
+    {
+        name: 'tune',
+        category: 'Playground',
+        scope: 'playground.html — rainbark',
+        description: 'Override a value the Rainbark world writes each frame, to bisect a look by eye.',
+        values: 'Comma-separated key:number pairs. Keys: beamGain (the beam field’s light), airShade (the '
+            + 'crowns’ shade on the sunlit air between the beams), bow (the Sunshower’s rainbow).',
+        defaultValue: 'The world’s own values.',
+        example: 'tune=beamGain:2,airShade:0.3',
+        notes: 'Use on playground.html with effect=rainbark.',
+        sources: [
+            'src/playground/effects/rainbark.effect.js',
+        ],
+    },
+    {
         name: 'scout',
         category: 'Playground',
         scope: 'playground.html — kaleidosonic',
@@ -952,14 +1101,66 @@ export const PLAYGROUND_URL_PARAMETERS = [
     {
         name: 'dist',
         category: 'Playground',
-        scope: 'playground.html — rainbark',
-        description: 'Set how many rows the previewed hard drop fell (the Knock is harder for a longer fall).',
+        scope: 'playground.html — himalayan-peak, rainbark',
+        description: 'Set how many rows the previewed hard drop fell. Longer drops throw a wider fan of ice in Himalayan Peak and strengthen the Rainbark Knock.',
         values: 'Whole rows, 0 or more; requires event=drop.',
         defaultValue: '14.',
         example: 'dist=18',
-        notes: 'Use on playground.html with effect=rainbark.',
+        notes: 'Use on playground.html with event=drop.',
         sources: [
+            'src/playground/effects/himalayan-peak.effect.js',
             'src/playground/effects/rainbark.effect.js',
+        ],
+    },
+    {
+        name: 'depth',
+        category: 'Playground',
+        scope: 'playground.html — waves',
+        description: 'Choose the cascade step to show as spray skipping along the trough.',
+        values: 'Whole number from 1 to 9.',
+        defaultValue: '3.',
+        example: 'effect=waves&t=18&event=cascade&depth=4&eventAge=1.1',
+        sources: ['src/playground/effects/waves.effect.js'],
+    },
+    {
+        name: 'depth',
+        category: 'Playground',
+        scope: 'playground.html — black-hole',
+        description: 'Choose how many waves feed the accretion disk during a cascade replay.',
+        values: 'Whole number from 2 to 8, including the initial clear.',
+        defaultValue: '3.',
+        example: 'effect=black-hole&t=12&event=cascade&depth=4&eventAge=0.3',
+        notes: 'Waves arrive 0.45 seconds apart. eventAge measures time after the final wave.',
+        sources: [
+            'src/playground/effects/black-hole.effect.js',
+        ],
+    },
+    {
+        name: 'depth',
+        category: 'Playground',
+        scope: 'playground.html — cinder-drift',
+        description: 'Choose which wave of a cascade to replay.',
+        values: 'Whole number starting at 1. The effect reaches full strength on wave 7.',
+        defaultValue: '3.',
+        example: 'effect=cinder-drift&t=20&event=cascade&depth=3&eventAge=0.85',
+        notes: 'Wave 2 introduces two crossing fronts on the exposed lake bank.',
+        sources: [
+            'src/playground/effects/cinder-drift.effect.js',
+            'src/themes/cinder-drift/cinder-drift-crosswaves.js',
+        ],
+    },
+    {
+        name: 'distance',
+        category: 'Playground',
+        scope: 'playground.html — cinder-drift',
+        description: 'Set how far the piece travels before a hard-drop impact.',
+        values: 'Board rows, from 0 to 18 for the full range of impact strengths.',
+        defaultValue: '16.',
+        example: 'effect=cinder-drift&t=20&event=drop&distance=18',
+        notes: 'Longer drops use the same maximum impact strength as an 18-row drop.',
+        sources: [
+            'src/playground/effects/cinder-drift.effect.js',
+            'src/themes/cinder-drift/cinder-drift-world.js',
         ],
     },
     {
@@ -994,25 +1195,12 @@ export const PLAYGROUND_URL_PARAMETERS = [
         scope: 'playground.html — aurora, black-hole',
         description: 'Set launch/drop strength in Aurora and Black Hole reactions.',
         values: 'Number.',
-        defaultValue: '0.',
+        defaultValue: 'Black Hole uses 16 rows for event=drop. Otherwise 0.',
         example: 'drop=1',
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
             'src/playground/effects/aurora.effect.js',
             'src/playground/effects/black-hole.effect.js',
-        ],
-    },
-    {
-        name: 'dur',
-        category: 'Playground',
-        scope: 'playground.html — logo-warp-transition',
-        description: 'Set the Logo Warp transition duration.',
-        values: 'Positive seconds.',
-        defaultValue: '6.5.',
-        example: 'dur=6.5',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/logo-warp-transition.effect.js',
         ],
     },
     {
@@ -1099,7 +1287,34 @@ export const PLAYGROUND_URL_PARAMETERS = [
     {
         name: 'event',
         category: 'Playground',
-        scope: 'playground.html — astral-weave, aurora, black-hole, blood-moon, chiral-gold, '
+        scope: 'playground.html — cinder-drift',
+        description: 'Replay a gameplay event in the volcanic chamber for a timed capture.',
+        values: 'lock, drop, clear, quad, twist, mini, cascade, b2b, perfect, crown, levelUp, gameOver.',
+        defaultValue: 'Unset (ambient scene).',
+        example: 'effect=cinder-drift&t=20&event=b2b&lines=2&eventAge=0.75',
+        notes: 'b2b defaults to a quad. Set lines=2 for a back-to-back twist double. '
+            + 'perfect plays a quad that empties the board. crown adds the crown effect 360 ms after a clear.',
+        sources: [
+            'src/playground/effects/cinder-drift.effect.js',
+        ],
+    },
+    {
+        name: 'eventAge',
+        category: 'Playground',
+        scope: 'playground.html — cinder-drift',
+        description: 'Choose how many seconds after the staged event to capture the chamber.',
+        values: 'Nonnegative number in seconds.',
+        defaultValue: '0.4.',
+        example: 'effect=cinder-drift&t=20&event=crown&eventAge=1.1',
+        notes: 'For crown, the clock starts with the line clear. The perfect-clear crown begins 0.36 seconds later.',
+        sources: [
+            'src/playground/effects/cinder-drift.effect.js',
+        ],
+    },
+    {
+        name: 'event',
+        category: 'Playground',
+        scope: 'playground.html — aether-tides, astral-weave, aurora, black-hole, blood-moon, chiral-gold, '
             + 'chromadelic-highway, cosmic-noir, crystal-cave, fall, fluid-dreams, forest, galaxy, geode, '
             + 'golden-forest, halcyon-apex, himalayan-peak, ice-temple, kaleidosonic, koi-pond, luminous-tides, '
             + 'lunara, moonlit-greenhouse, murmuration, nebula-flow, neon-district, '
@@ -1109,24 +1324,41 @@ export const PLAYGROUND_URL_PARAMETERS = [
             + 'void-ember, voltage-storm, waves, winter, wolfhour, wolfhour-lunar-sigil',
         description: 'Replay a gameplay reaction in the selected preview.',
         values: 'Effect-specific cue, commonly lock, clear, combo, quad, twist, perfect or levelUp (Koi '
-            + 'Pond, Star Cradle, Serenity Warp, Stellar Drift, Stellar Velocity and Void Ember: lock, '
-            + 'drop, clear, quad, twist, perfect, levelUp; Vesper Chrysalis: lock, drop, clear, quad, '
+            + 'Pond, Star Cradle, Serenity Warp, Stellar Drift and Stellar Velocity: lock, '
+            + 'drop, clear, quad, twist, perfect, levelUp; Void Ember: lock, drop, clear, quad, twist, '
+            + 'spin, perfect, crown, levelUp, over; Supernova: lock, drop, clear, quad, twist, spin, b2b, '
+            + 'perfect, crown, break, levelUp, over; Vesper Chrysalis: lock, drop, clear, quad, '
             + 'twist, perfect, levelUp, break; Stillwater and Moonlit Greenhouse: lock, drop, clear, '
             + 'quad, twist, perfect, levelUp, break); cue names are case-sensitive in most effects. '
+            + 'Waves accepts lock, drop, clear, quad, twist, spin, b2b, cascade, perfect, levelUp, incoming, '
+            + 'outgoing, counter, topout, respawn, round, goal, victory and end. Set lines to choose a clear size. '
+            + 'Set combo to hold a chain. '
+            + 'Black Hole accepts lock, drop, clear, double, triple, quad, twist, twist0 (a twist without '
+            + 'a clear), b2b, perfect, cascade, combo, break, level, over and touch. '
+            + 'Astral Weave accepts lock, drop, clear, quad, twist, spin, b2b, perfect, combo, break, cascade, '
+            + 'levelUp, incoming, counter, outgoing, end, goal, victory, round, topout and respawn. '
             + 'Summer: lock, drop, clear, double, triple, quad, combo, streak, spin, perfect, level, '
             + 'over or bouquet. Verdant Hills: lock, drop, clear, double, triple, quad, combo, streak, '
             + 'spin, perfect, level, over or festival. Rainbow Terraces: lock, drop, clear, quad, twist, '
             + 'b2b, perfect, levelUp, newRun, gameOver or break. Rainbark: lock, drop, clear, quad, '
             + 'twist, perfect, levelUp, release (the chain held by peak breaks), b2b (the sunshower '
-            + 'starts) or gameOver (Mistfall). Kaleidosonic: lock, drop, clear, quad, twist, perfect, '
+            + 'starts) or gameOver (Mistfall). Kaleidosonic: lock, drop, clear, quad, cascade, twist, '
+            + 'spin (a twist without lines), b2b, perfect, crown (a delayed Clean canvas), '
             + 'levelUp, release (the chain held by peak breaks) or over (the light sinks). Synthwave '
             + 'Sunset: lock, clear, quad, chain (the coaster lifted chain=<n> notches), ride (a chain '
-            + 'of chain=<n> breaks and the coaster goes once round its circuit) or levelUp.',
+            + 'of chain=<n> breaks and the coaster goes once round its circuit) or levelUp. Nimbus Veil: '
+            + 'lock, hard, clear, quad, combo (a cascade of combo=<n> waves), chain, chainEnd, twist, twist0 '
+            + '(a twist with no lines), b2b, perfect, levelUp, over (the run ends), dawn (it ends and the '
+            + 'next begins) or fever. Lunara accepts lock, drop, clear, cascade, quad, combo, break, '
+            + 'twist, turn (lineless twist), b2b, perfect, crown (a delayed Clean canvas), levelUp or over. '
+            + 'Himalayan Peak accepts lock, drop, clear, quad, cascade, spin, twist, b2b, perfect, crown, chain, break, levelUp and over. '
+            + 'Aether Tides accepts lock, drop, clear, cascade, quad, twist, spin, b2b, perfect, crown, combo, break, levelUp and gameOver.',
         defaultValue: 'Idle in most previews; Lunar Sigil uses lock.',
         example: 'event=lock',
         notes: 'Use on playground.html with effect=<the matching effect ID>. For deterministic replay, '
             + 'pair with t=<capture seconds> where supported.',
         sources: [
+            'src/playground/effects/aether-tides.effect.js',
             'src/playground/effects/astral-weave.effect.js',
             'src/playground/effects/aurora.effect.js',
             'src/playground/effects/black-hole.effect.js',
@@ -1374,6 +1606,202 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ],
     },
     {
+        name: 'place',
+        category: 'Playground',
+        scope: 'playground.html — ch7-fold-places',
+        description: 'Pick which of the fold’s eight places to show (chapter 7, inside the hole).',
+        values: '0 the tide, 1 the lattice, 2 the nave, 3 the flock, 4 the stairs, 5 the jewel, 6 the paint, '
+            + '7 the hall.',
+        defaultValue: '0.',
+        example: 'place=4',
+        notes: 'Use on playground.html with effect=ch7-fold-places.',
+        sources: [
+            'src/playground/effects/ch7-fold-places.effect.js',
+        ],
+    },
+    {
+        name: 'placeB',
+        category: 'Playground',
+        scope: 'playground.html — ch7-fold-places',
+        description: 'Pick the place that opens through the one shown.',
+        values: '0–7, as place.',
+        defaultValue: 'The same place (nothing opening).',
+        example: 'placeB=5',
+        notes: 'Use on playground.html with effect=ch7-fold-places.',
+        sources: [
+            'src/playground/effects/ch7-fold-places.effect.js',
+        ],
+    },
+    {
+        name: 'morph',
+        category: 'Playground',
+        scope: 'playground.html — ch7-fold-places',
+        description: 'Set how far the next place has opened through the one shown.',
+        values: 'Number from 0 to 1.',
+        defaultValue: '0.',
+        example: 'morph=0.4',
+        notes: 'Use on playground.html with effect=ch7-fold-places.',
+        sources: [
+            'src/playground/effects/ch7-fold-places.effect.js',
+        ],
+    },
+    {
+        name: 'door',
+        category: 'Playground',
+        scope: 'playground.html — ch7-fold-places',
+        description: 'Set where in the view the next place opens from.',
+        values: 'Two comma-separated tangents of the view angle: right, up.',
+        defaultValue: '0,0 (the middle).',
+        example: 'door=-0.3,0.16',
+        notes: 'Use on playground.html with effect=ch7-fold-places.',
+        sources: [
+            'src/playground/effects/ch7-fold-places.effect.js',
+        ],
+    },
+    {
+        name: 'straight',
+        category: 'Playground',
+        scope: 'playground.html — ch7-fold-places',
+        description: 'Set how far the hall has straightened from a round tube into the city’s grid.',
+        values: 'Number from 0 to 1.',
+        defaultValue: '1.',
+        example: 'straight=0.3',
+        notes: 'Use on playground.html with effect=ch7-fold-places.',
+        sources: [
+            'src/playground/effects/ch7-fold-places.effect.js',
+        ],
+    },
+    {
+        name: 'pour',
+        category: 'Playground',
+        scope: 'playground.html — ch7-fold-places',
+        description: 'Set the angle of the mouth the city’s light pours into the hall from.',
+        values: 'Radians; 0 for no mouth.',
+        defaultValue: '0.',
+        example: 'pour=0.5',
+        notes: 'Use on playground.html with effect=ch7-fold-places.',
+        sources: [
+            'src/playground/effects/ch7-fold-places.effect.js',
+        ],
+    },
+    {
+        name: 'event',
+        category: 'Playground',
+        scope: 'playground.html — ch7-fold-places',
+        description: 'Hold the fold’s happening at a strength instead of following the clock.',
+        values: 'Number from 0 to 1.',
+        defaultValue: 'The fold’s clock.',
+        example: 'event=1',
+        notes: 'Use on playground.html with effect=ch7-fold-places.',
+        sources: [
+            'src/playground/effects/ch7-fold-places.effect.js',
+        ],
+    },
+    {
+        name: 'age',
+        category: 'Playground',
+        scope: 'playground.html — ch7-fold-places',
+        description: 'Hold how far into its happening the fold is.',
+        values: 'Seconds, 0 to 15.',
+        defaultValue: 'The fold’s clock.',
+        example: 'age=6',
+        notes: 'Use on playground.html with effect=ch7-fold-places.',
+        sources: [
+            'src/playground/effects/ch7-fold-places.effect.js',
+        ],
+    },
+    {
+        name: 'mood',
+        category: 'Playground',
+        scope: 'playground.html — ch7-fold-places',
+        description: 'Hold the fold’s three slow moods instead of following the clock.',
+        values: 'Three comma-separated numbers from 0 to 1.',
+        defaultValue: 'The fold’s clock.',
+        example: 'mood=0.2,0.8,0.5',
+        notes: 'Use on playground.html with effect=ch7-fold-places.',
+        sources: [
+            'src/playground/effects/ch7-fold-places.effect.js',
+        ],
+    },
+    {
+        name: 'turns',
+        category: 'Playground',
+        scope: 'playground.html — ch7-fold-places',
+        description: 'Hold the quarter turns the fold’s clock has counted.',
+        values: 'Number from 0 to 4.',
+        defaultValue: 'The fold’s clock.',
+        example: 'turns=1',
+        notes: 'Use on playground.html with effect=ch7-fold-places.',
+        sources: [
+            'src/playground/effects/ch7-fold-places.effect.js',
+        ],
+    },
+    {
+        name: 'speed',
+        category: 'Playground',
+        scope: 'playground.html — ch7-fold-places',
+        description: 'Set how fast the eye travels through the place.',
+        values: 'Phase per second; 1 is the parked cruise, about 9 a glide.',
+        defaultValue: '1.',
+        example: 'speed=6',
+        notes: 'Use on playground.html with effect=ch7-fold-places.',
+        sources: [
+            'src/playground/effects/ch7-fold-places.effect.js',
+        ],
+    },
+    {
+        name: 'steps',
+        category: 'Playground',
+        scope: 'playground.html — ch7-fold-places',
+        description: 'Set the steps a walked place takes per pixel (the quality tier’s number).',
+        values: 'Whole number from 8 to 64; High 32, Medium 22, Low 14.',
+        defaultValue: '32.',
+        example: 'steps=14',
+        notes: 'Use on playground.html with effect=ch7-fold-places.',
+        sources: [
+            'src/playground/effects/ch7-fold-places.effect.js',
+        ],
+    },
+    {
+        name: 'fov',
+        category: 'Playground',
+        scope: 'playground.html — ch7-fold-places',
+        description: 'Set the lens the place is seen through.',
+        values: 'Vertical field of view in degrees.',
+        defaultValue: '66.',
+        example: 'fov=74',
+        notes: 'Use on playground.html with effect=ch7-fold-places.',
+        sources: [
+            'src/playground/effects/ch7-fold-places.effect.js',
+        ],
+    },
+    {
+        name: 'look',
+        category: 'Playground',
+        scope: 'playground.html — ch7-fold-places',
+        description: 'Turn the eye in the place.',
+        values: 'Two comma-separated angles in degrees: to the right, up.',
+        defaultValue: '0,0.',
+        example: 'look=16,9',
+        notes: 'Use on playground.html with effect=ch7-fold-places.',
+        sources: [
+            'src/playground/effects/ch7-fold-places.effect.js',
+        ],
+    },
+    {
+        name: 'post',
+        category: 'Playground',
+        scope: 'playground.html — ch7-fold-places',
+        description: 'Show the place without the Odyssey’s post (chapter 7’s bloom and grade).',
+        values: '0 leaves the post out; any other value keeps it.',
+        defaultValue: 'On.',
+        example: 'post=0',
+        notes: 'Use on playground.html with effect=ch7-fold-places.',
+        sources: [
+            'src/playground/effects/ch7-fold-places.effect.js',
+        ],
+    },
+    {
         name: 'fallbackHalo',
         category: 'Playground',
         scope: 'playground.html — wolfhour-lunar-sigil',
@@ -1557,32 +1985,6 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ],
     },
     {
-        name: 'forestPaint',
-        category: 'Playground',
-        scope: 'playground.html — act2-cloud-deck',
-        description: 'Preview the painted forest shading experiment.',
-        values: '1 enables.',
-        defaultValue: 'Current forest shading.',
-        example: 'forestPaint=1',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/act2-cloud-deck.effect.js',
-        ],
-    },
-    {
-        name: 'forestV1',
-        category: 'Playground',
-        scope: 'playground.html — act2-cloud-deck',
-        description: 'Preview the retired cone forest in Cloud Deck.',
-        values: '1 enables.',
-        defaultValue: 'Current forest roster.',
-        example: 'forestV1=1',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/act2-cloud-deck.effect.js',
-        ],
-    },
-    {
         name: 'fov',
         category: 'Playground',
         scope: 'playground.html — cinder-drift, crystal-cave, summer, synthwave-sunset, verdant-hills',
@@ -1638,32 +2040,6 @@ export const PLAYGROUND_URL_PARAMETERS = [
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
             'src/playground/effects/seam-12-dive.effect.js',
-        ],
-    },
-    {
-        name: 'gemX',
-        category: 'Playground',
-        scope: 'playground.html — logo-warp-transition',
-        description: 'Set Logo Warp gem center X in pixels.',
-        values: 'Finite number; gemY must also be supplied.',
-        defaultValue: 'Half the viewport width.',
-        example: 'gemX=640',
-        notes: 'Use on playground.html with effect=<the matching effect ID>. Supply both gemX and gemY together.',
-        sources: [
-            'src/playground/effects/logo-warp-transition.effect.js',
-        ],
-    },
-    {
-        name: 'gemY',
-        category: 'Playground',
-        scope: 'playground.html — logo-warp-transition',
-        description: 'Set Logo Warp gem center Y in pixels.',
-        values: 'Finite number; gemX must also be supplied.',
-        defaultValue: 'Half the viewport height minus 31.',
-        example: 'gemY=329',
-        notes: 'Use on playground.html with effect=<the matching effect ID>. Supply both gemX and gemY together.',
-        sources: [
-            'src/playground/effects/logo-warp-transition.effect.js',
         ],
     },
     {
@@ -1729,19 +2105,6 @@ export const PLAYGROUND_URL_PARAMETERS = [
         values: 'Number in world units.',
         defaultValue: '0.',
         example: 'height=100',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/act2-cloud-deck.effect.js',
-        ],
-    },
-    {
-        name: 'heroes',
-        category: 'Playground',
-        scope: 'playground.html — act2-cloud-deck',
-        description: 'Add retired hero landmarks in the Cloud Deck comparison.',
-        values: '1 enables.',
-        defaultValue: 'Off.',
-        example: 'heroes=1',
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
             'src/playground/effects/act2-cloud-deck.effect.js',
@@ -2156,6 +2519,50 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ],
     },
     {
+        name: 'cam',
+        category: 'Playground',
+        scope: 'playground.html — vesper-chrysalis',
+        description: 'A free camera for close looks, in place of the rest rig: from one world point, look at '
+            + 'another (the lake’s mirror follows it).',
+        values: 'x,y,z,tx,ty,tz[,fov]: the eye and the point it looks at (world metres), and the vertical field '
+            + 'of view (degrees); fewer than six numbers keep the rig.',
+        defaultValue: 'The rest rig.',
+        example: 'cam=-6,16,-52,0,16,-70,30',
+        notes: 'Use on playground.html with effect=vesper-chrysalis.',
+        sources: [
+            'src/playground/effects/vesper-chrysalis.effect.js',
+        ],
+    },
+    {
+        name: 'ghost',
+        category: 'Playground',
+        scope: 'playground.html — vesper-chrysalis',
+        description: 'Make the mock board and its HUD all but invisible while the layout still counts: the '
+            + 'chrysalis hangs clear of the board and events aim at it.',
+        values: '1 enables; requires board=1.',
+        defaultValue: 'Off.',
+        example: 'ghost=1',
+        notes: 'Use on playground.html with effect=vesper-chrysalis&board=1.',
+        sources: [
+            'src/playground/effects/vesper-chrysalis.effect.js',
+        ],
+    },
+    {
+        name: 'happen',
+        category: 'Playground',
+        scope: 'playground.html — vesper-chrysalis',
+        description: 'Hold off the evening’s own happenings (a fish rising, a gust, a falling star…): only what '
+            + 'the URL asks for plays.',
+        values: '0 holds them off.',
+        defaultValue: 'On: about one happening every 8 seconds, drawn from the clock (a seek lands on the same '
+            + 'evening).',
+        example: 'happen=0',
+        notes: 'Use on playground.html with effect=vesper-chrysalis.',
+        sources: [
+            'src/playground/effects/vesper-chrysalis.effect.js',
+        ],
+    },
+    {
         name: 'iconY',
         category: 'Playground',
         scope: 'playground.html — ocean, stillwater',
@@ -2312,19 +2719,6 @@ export const PLAYGROUND_URL_PARAMETERS = [
             + 'captures: pair with t=<capture seconds>.',
         sources: [
             'src/playground/effects/verdant-hills.effect.js',
-        ],
-    },
-    {
-        name: 'layers',
-        category: 'Playground',
-        scope: 'playground.html — logo-warp-transition',
-        description: 'Isolate one layer of the Logo Warp preview.',
-        values: 'stage or particles; omit for both.',
-        defaultValue: 'Both layers.',
-        example: 'layers=particles',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/logo-warp-transition.effect.js',
         ],
     },
     {
@@ -2590,10 +2984,11 @@ export const PLAYGROUND_URL_PARAMETERS = [
         name: 'flock',
         category: 'Playground',
         scope: 'playground.html — sunset',
-        description: 'Send this many gulls across the light before the frame.',
-        values: 'Nonnegative integer (the tier caps it).',
+        description: 'Send this many gulls across the light before the frame; a comma list stages a chain, '
+            + 'one call each (with flockAge giving each call its age).',
+        values: 'Nonnegative integer (the tier caps it), or a comma list of them.',
         defaultValue: '0.',
-        example: 'flock=17',
+        example: 'flock=5,9,13&flockAge=14,12,10',
         notes: 'Use on playground.html with effect=sunset.',
         sources: [
             'src/playground/effects/sunset.effect.js',
@@ -2603,10 +2998,94 @@ export const PLAYGROUND_URL_PARAMETERS = [
         name: 'flockAge',
         category: 'Playground',
         scope: 'playground.html — sunset',
-        description: 'How many seconds before the frame the gulls of flock set out (they cross in about 22 s).',
-        values: 'Seconds.',
+        description: 'How many seconds before the frame the gulls of flock set out: they fly 6 s out of '
+            + 'sight, then cross a wide frame in about 27 s.',
+        values: 'Seconds, or a comma list (one a call of flock; one age serves them all).',
         defaultValue: '9.',
         example: 'flock=17&flockAge=11',
+        notes: 'Use on playground.html with effect=sunset.',
+        sources: [
+            'src/playground/effects/sunset.effect.js',
+        ],
+    },
+    {
+        name: 'flockR',
+        category: 'Playground',
+        scope: 'playground.html — sunset',
+        description: 'Pick the line of the flock calls (otherwise the world draws it): under 0.7 the gulls fly '
+            + 'left to right, from 0.7 right to left; within that it lifts the line a little.',
+        values: '0 to 1.',
+        defaultValue: 'The world\'s own draw.',
+        example: 'flock=13&flockAge=16&flockR=0.9',
+        notes: 'Use on playground.html with effect=sunset.',
+        sources: [
+            'src/playground/effects/sunset.effect.js',
+        ],
+    },
+    {
+        name: 'weather',
+        category: 'Playground',
+        scope: 'playground.html — sunset',
+        description: 'Hold the Sunset weather on one sky instead of letting its own clock turn it.',
+        values: 'trade, towers, mackerel, clear or veil; or a phase number (1.5 is half-way from towers to '
+            + 'mackerel).',
+        defaultValue: 'Off (the weather turns by itself: a sky every 94 s, trade first).',
+        example: 'hour=18&weather=towers',
+        notes: 'Use on playground.html with effect=sunset.',
+        sources: [
+            'src/playground/effects/sunset.effect.js',
+        ],
+    },
+    {
+        name: 'moon',
+        category: 'Playground',
+        scope: 'playground.html — sunset',
+        description: 'Hold the Sunset moon on a phase angle instead of letting each day bring the next phase.',
+        values: 'Degrees, 0 to 170: 50 the gibbous moon of the first night, 24 near full, 86 a half moon, '
+            + '120 a crescent.',
+        defaultValue: 'Off (50 on the first night, then the next phase from each noon).',
+        example: 'hour=19.3&moon=120',
+        notes: 'Use on playground.html with effect=sunset.',
+        sources: [
+            'src/playground/effects/sunset.effect.js',
+        ],
+    },
+    {
+        name: 'meteor',
+        category: 'Playground',
+        scope: 'playground.html — sunset',
+        description: 'Let one shooting star fall this many seconds before the frame.',
+        values: 'Seconds (a star falls for about half a second to a second).',
+        defaultValue: 'Off (by night one falls now and then by itself).',
+        example: 'hour=0&meteor=0.3',
+        notes: 'Use on playground.html with effect=sunset.',
+        sources: [
+            'src/playground/effects/sunset.effect.js',
+        ],
+    },
+    {
+        name: 'shower',
+        category: 'Playground',
+        scope: 'playground.html — sunset',
+        description: 'Start the shower of shooting stars an emptied well brings by night, this many seconds '
+            + 'before the frame.',
+        values: 'Seconds (the shower lasts about three).',
+        defaultValue: 'Off.',
+        example: 'hour=0&shower=1.5',
+        notes: 'Use on playground.html with effect=sunset.',
+        sources: [
+            'src/playground/effects/sunset.effect.js',
+        ],
+    },
+    {
+        name: 'b2b',
+        category: 'Playground',
+        scope: 'playground.html — sunset',
+        description: 'Make the event\'s clear a back-to-back: a second wave of light follows the first and sun '
+            + 'dogs stand on the halo.',
+        values: '1 enables.',
+        defaultValue: 'Off.',
+        example: 'event=clear&lines=2&b2b=1',
         notes: 'Use on playground.html with effect=sunset.',
         sources: [
             'src/playground/effects/sunset.effect.js',
@@ -2744,6 +3223,51 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ],
     },
     {
+        name: 'air',
+        category: 'Playground',
+        scope: 'playground.html — fluid-dreams',
+        description: 'Hold one of the airs the dreaming sea turns through by its own clock (how much ink the sky '
+            + 'carries, the bars of cloud on the sea line, mist, how the sea runs, the stars and bubbles, how '
+            + 'high the sun rides).',
+        values: '0 clear dusk, 1 ink tide, 2 glass calm, 3 the bloom, 4 long swell; a fraction is the melt '
+            + 'between two.',
+        defaultValue: 'Unset: the clock turns them, 113 s an air; a level is two airs on.',
+        example: 'air=2&t=20',
+        notes: 'Use on playground.html with effect=fluid-dreams. t= still sets the dusk (100 s each).',
+        sources: [
+            'src/playground/effects/fluid-dreams.effect.js',
+            'src/themes/fluid-dreams/fluid-dreams-sky.js',
+        ],
+    },
+    {
+        name: 'happen',
+        category: 'Playground',
+        scope: 'playground.html — fluid-dreams',
+        description: 'Hold off what the sky does by itself (a falling star, a train of bubbles, a shoal of light '
+            + 'under the surface, a far form sinking, a fountain far out): a still sky for an A/B.',
+        values: '0 holds them off.',
+        defaultValue: 'On: one about every 27 s from t = 12, drawn from the clock (a seek lands on the same sky).',
+        example: 'happen=0',
+        notes: 'Use on playground.html with effect=fluid-dreams. To play one, use event=happen&kind=<name>.',
+        sources: [
+            'src/playground/effects/fluid-dreams.effect.js',
+        ],
+    },
+    {
+        name: 'kind',
+        category: 'Playground',
+        scope: 'playground.html — fluid-dreams',
+        description: 'With event=happen: which of the sky\'s own happenings to play, eventAge seconds before '
+            + 'the frame.',
+        values: 'star, bubbles, shoal, sink or fountain (seed=<n> picks where).',
+        defaultValue: 'star.',
+        example: 'event=happen&kind=shoal&eventAge=6',
+        notes: 'Use on playground.html with effect=fluid-dreams.',
+        sources: [
+            'src/playground/effects/fluid-dreams.effect.js',
+        ],
+    },
+    {
         name: 'values',
         category: 'Playground',
         scope: 'playground.html — rainbow-terraces',
@@ -2835,6 +3359,71 @@ export const PLAYGROUND_URL_PARAMETERS = [
         notes: 'Use on playground.html, for frame-cap measurements.',
         sources: [
             'src/playground/main.js',
+        ],
+    },
+    {
+        name: 'aurora',
+        category: 'Playground',
+        scope: 'playground.html — wolfhour',
+        description: 'Hold the northern lights of Wolfhour at a brightness (a howl lights them by itself).',
+        values: 'Number from 0 to 1.6.',
+        defaultValue: '0: only what the hour and the previewed event light.',
+        example: 'aurora=1',
+        notes: 'Use on playground.html with effect=<the matching effect ID>.',
+        sources: [
+            'src/playground/effects/wolfhour.effect.js',
+        ],
+    },
+    {
+        name: 'reach',
+        category: 'Playground',
+        scope: 'playground.html — wolfhour',
+        description: 'Set how high the northern lights of Wolfhour stand and how many curtains hang.',
+        values: 'Number from 0 (one low ribbon) to 1 (the whole sky).',
+        defaultValue: '0.',
+        example: 'reach=0.6',
+        notes: 'Use on playground.html with effect=<the matching effect ID>.',
+        sources: [
+            'src/playground/effects/wolfhour.effect.js',
+        ],
+    },
+    {
+        name: 'snow',
+        category: 'Playground',
+        scope: 'playground.html — wolfhour',
+        description: 'Hold the snowfall of Wolfhour at an amount.',
+        values: 'Number from 0 to 1.',
+        defaultValue: '0: only what the hour lets fall.',
+        example: 'snow=0.8',
+        notes: 'Use on playground.html with effect=<the matching effect ID>.',
+        sources: [
+            'src/playground/effects/wolfhour.effect.js',
+        ],
+    },
+    {
+        name: 'dust',
+        category: 'Playground',
+        scope: 'playground.html — wolfhour',
+        description: 'Hold the diamond dust of Wolfhour (ice crystals glittering in the air) at an amount.',
+        values: 'Number from 0 to 1.5.',
+        defaultValue: '0: only what the hour and the previewed event light.',
+        example: 'dust=1',
+        notes: 'Use on playground.html with effect=<the matching effect ID>.',
+        sources: [
+            'src/playground/effects/wolfhour.effect.js',
+        ],
+    },
+    {
+        name: 'wind',
+        category: 'Playground',
+        scope: 'playground.html — wolfhour',
+        description: 'Set how hard the wind slants the falling snow of Wolfhour.',
+        values: 'Number from 0 to 1.2.',
+        defaultValue: '0: the wind the hour brings.',
+        example: 'wind=0.5',
+        notes: 'Use on playground.html with effect=<the matching effect ID>.',
+        sources: [
+            'src/playground/effects/wolfhour.effect.js',
         ],
     },
     {
@@ -3061,6 +3650,36 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ],
     },
     {
+        name: 'paint',
+        category: 'Playground',
+        scope: 'playground.html — verdant-hills',
+        description: 'Hold colours of the Verdant Hills light rig over every weather, to try a palette before '
+            + 'it goes into the weather table.',
+        values: 'Semicolon-separated name:r,g,b entries, the name a colour uniform of the light rig '
+            + '(uSunColor, uSkyLight, uBounce, uZenith, uSkyMid, uHorizon, uHorizonSun, uHazeCool, uHazeWarm, '
+            + 'uCloudBase, uCloudTop, uCirrus) and r,g,b linear numbers. Unknown names are ignored.',
+        defaultValue: 'The colours of the weather the day stands in.',
+        example: 'paint=uZenith:0.02,0.1,0.46;uSkyMid:0.06,0.26,0.72',
+        notes: 'Use on playground.html with effect=<the matching effect ID>.',
+        sources: [
+            'src/playground/effects/verdant-hills.effect.js',
+        ],
+    },
+    {
+        name: 'parhelionAir',
+        category: 'Playground',
+        scope: 'playground.html — parhelion; game themes: Parhelion',
+        description: 'Hold one of Parhelion\'s airs instead of letting its weather wheel turn.',
+        values: 'clear, cirrus, crystal, drift, fog (case-insensitive).',
+        defaultValue: 'The wheel turns by the clock.',
+        example: 'parhelionAir=crystal',
+        notes: 'Use on playground.html with effect=<the matching effect ID>. Also read by the listed '
+            + 'game themes while active.',
+        sources: [
+            'src/playground/effects/parhelion.effect.js',
+        ],
+    },
+    {
         name: 'parhelionBloom',
         category: 'Playground',
         scope: 'playground.html — parhelion; game themes: Parhelion',
@@ -3110,6 +3729,34 @@ export const PLAYGROUND_URL_PARAMETERS = [
         values: '1 enables.',
         defaultValue: 'Off.',
         example: 'parhelionCounters=1',
+        notes: 'Use on playground.html with effect=<the matching effect ID>. Also read by the listed '
+            + 'game themes while active.',
+        sources: [
+            'src/playground/effects/parhelion.effect.js',
+        ],
+    },
+    {
+        name: 'parhelionHappenings',
+        category: 'Playground',
+        scope: 'playground.html — parhelion; game themes: Parhelion',
+        description: 'Turn off the things Parhelion plays by itself (a gust, a glint round the ring, a hound flaring).',
+        values: '0 disables.',
+        defaultValue: 'On.',
+        example: 'parhelionHappenings=0',
+        notes: 'Use on playground.html with effect=<the matching effect ID>. Also read by the listed '
+            + 'game themes while active.',
+        sources: [
+            'src/playground/effects/parhelion.effect.js',
+        ],
+    },
+    {
+        name: 'parhelionHour',
+        category: 'Playground',
+        scope: 'playground.html — parhelion; game themes: Parhelion',
+        description: 'Hold a place on Parhelion\'s Lower Sun walk instead of letting the clock walk it.',
+        values: '0 to 2: 0 noon, 1 the golden sun, 1.25 dusk, 1.5 the moonlit night, 1.75 dawn.',
+        defaultValue: 'The clock (and the level) walk it.',
+        example: 'parhelionHour=1.5',
         notes: 'Use on playground.html with effect=<the matching effect ID>. Also read by the listed '
             + 'game themes while active.',
         sources: [
@@ -3206,7 +3853,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         scope: 'playground.html — parhelion; game themes: Parhelion',
         description: 'Trigger a named Parhelion reaction.',
         values: 'lock, harddrop, stonefall, single, clear, double, triple, quad, twist, apex, perfect, '
-            + 'echo (case-insensitive).',
+            + 'echo, b2b, level, over, drops (case-insensitive).',
         defaultValue: 'No simulated cue.',
         example: 'parhelionPulse=lock',
         notes: 'Use on playground.html with effect=<the matching effect ID>. Also read by the listed '
@@ -3267,10 +3914,11 @@ export const PLAYGROUND_URL_PARAMETERS = [
             + 'thermal-bloom, tornado, vesper-chrysalis, void-ember, voltage-storm, waves, winter',
         description: 'Show only named parts of an effect to isolate rendering costs.',
         values: 'Comma-separated part IDs accepted by that effect world. Void Ember also takes rocks for '
-            + 'its three classes of stone, Stellar Drift ice for its boulders, shards and motes. '
+            + 'its three classes of stone, Stellar Drift ice for its boulders, shards, hero rocks and motes. '
             + 'Moonlit Greenhouse takes glass, iron, floor, lanterns, palms, ferns, leaves, vines, '
-            + 'water, pads, reeds, fireflies, moths, motes, dew, blooms, queen and glows. Kaleidosonic '
-            + 'has a single part, temple.',
+            + 'water, pads, reeds, fireflies, moths, motes, dew, blooms, queen and glows. Vesper Chrysalis '
+            + 'takes sky, lake, spires, reeds, chrysalis, threads, wings, blooms, moths, dust, fireflies, '
+            + 'blades, glints, flutter and meteors. Kaleidosonic has a single part, temple.',
         defaultValue: 'All parts.',
         example: 'parts=sky',
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
@@ -3609,13 +4257,14 @@ export const PLAYGROUND_URL_PARAMETERS = [
     {
         name: 'cascade',
         category: 'Playground',
-        scope: 'playground.html — rainbark',
-        description: 'Set the cascade waves of the previewed Rainbark clear (each later wave drops a second sheet).',
-        values: 'Whole waves, 1 or more; requires event=clear.',
-        defaultValue: '1.',
+        scope: 'playground.html — himalayan-peak, rainbark',
+        description: 'Set the cascade depth of the previewed clear. Each wave travels farther down the Himalayan face or drops a second sheet in Rainbark.',
+        values: 'Whole waves, 1 or more.',
+        defaultValue: '3 in Himalayan Peak and 1 in Rainbark.',
         example: 'cascade=2',
-        notes: 'Use on playground.html with effect=rainbark.',
+        notes: 'Use event=cascade in Himalayan Peak and event=clear in Rainbark.',
         sources: [
+            'src/playground/effects/himalayan-peak.effect.js',
             'src/playground/effects/rainbark.effect.js',
         ],
     },
@@ -4013,6 +4662,77 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ],
     },
     {
+        name: 'weather',
+        category: 'Playground',
+        scope: 'playground.html — summer',
+        description: 'Hold the Summer weather at one place on its wheel of six: 0 fair evening, 1 a fresh '
+            + 'breeze, 2 towers over the hills, 3 sun shower, 4 mist on the water, 5 mackerel sky.',
+        values: 'Number on the wheel; a fraction past 0.45 is on the way to the next weather, and 6 is fair again.',
+        defaultValue: 'Not held: the weather turns by the clock, one weather every 76 seconds.',
+        example: 'weather=3',
+        notes: 'Use on playground.html with effect=summer.',
+        sources: [
+            'src/playground/effects/summer.effect.js',
+        ],
+    },
+    {
+        name: 'score',
+        category: 'Playground',
+        scope: 'playground.html — summer',
+        description: 'Add a stand-in for the single-player score panel right of the mock board, and tell the '
+            + 'Summer stage about it, so what opens in the air beside the board keeps clear of it.',
+        values: '1 shows it (with board=1); anything else leaves it out.',
+        defaultValue: 'Off.',
+        example: 'score=1',
+        notes: 'Use on playground.html with effect=summer and board=1.',
+        sources: [
+            'src/playground/effects/summer.effect.js',
+        ],
+    },
+    {
+        name: 'swans',
+        category: 'Playground',
+        scope: 'playground.html — summer',
+        description: 'Send a skein of swans across the Summer lake before the capture, or take the swans off '
+            + 'the lake.',
+        values: 'fly starts a flight flightAge seconds before the capture; 0 hides the swans.',
+        defaultValue: 'The family is on the lake and a skein flies by itself every few minutes.',
+        example: 'swans=fly',
+        notes: 'Use on playground.html with effect=summer. fly is only applied in fixed-time captures: pair '
+            + 'with t=<capture seconds>.',
+        sources: [
+            'src/playground/effects/summer.effect.js',
+        ],
+    },
+    {
+        name: 'flightAge',
+        category: 'Playground',
+        scope: 'playground.html — summer',
+        description: 'How many seconds before the capture the Summer skein of swans set out (with swans=fly).',
+        values: 'Seconds, 0 or more. The first flight is left of the board at about 10 to 14 and right of it '
+            + 'at about 16 to 17.',
+        defaultValue: '7.',
+        example: 'flightAge=13',
+        notes: 'Use on playground.html with effect=summer, swans=fly and t=<capture seconds>.',
+        sources: [
+            'src/playground/effects/summer.effect.js',
+        ],
+    },
+    {
+        name: 'swanAt',
+        category: 'Playground',
+        scope: 'playground.html — summer',
+        description: 'Put the Summer swan family that many seconds into its voyage round the lake at the '
+            + 'capture, whatever the clock.',
+        values: 'Seconds into the voyage (a lap is about 14 minutes; it comes round).',
+        defaultValue: 'Off (the voyage runs with the clock: the family starts in the water left of the board).',
+        example: 'swanAt=660',
+        notes: 'Use on playground.html with effect=summer and t=<capture seconds>.',
+        sources: [
+            'src/playground/effects/summer.effect.js',
+        ],
+    },
+    {
         name: 'reduce',
         category: 'Playground',
         scope: 'playground.html — aurora, black-hole, breathing, cosmic-noir, fluid-dreams, galaxy, geode, '
@@ -4064,13 +4784,14 @@ export const PLAYGROUND_URL_PARAMETERS = [
     {
         name: 'reducedMotion',
         category: 'Playground',
-        scope: 'playground.html — odyssey-path-beacons',
+        scope: 'playground.html — astral-weave, odyssey-path-beacons',
         description: 'Preview reduced-motion behavior.',
         values: '1 enables; reaction micro-previews also accept true/on/yes.',
         defaultValue: 'Off.',
         example: 'reducedMotion=1',
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
+            'src/playground/effects/astral-weave.effect.js',
             'src/playground/effects/odyssey-path-beacons.effect.js',
         ],
     },
@@ -4122,6 +4843,102 @@ export const PLAYGROUND_URL_PARAMETERS = [
         defaultValue: 'Preset value; invalid numeric input falls back to 0.5.',
         example: 'reflect=0.5',
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
+        sources: [
+            'src/playground/effects/neon-dusk.effect.js',
+        ],
+    },
+    {
+        name: 'air',
+        category: 'Playground',
+        scope: 'playground.html — neon-dusk',
+        description: 'Hold one of the dusk’s airs instead of the clock’s own (they turn every 76 s beside the moods).',
+        values: '0 clear, 1 cloud bars, 2 deep sky (the galaxy bright), 3 haze (the sun’s rays in it), 4 lattice '
+            + '(the dome’s grid overhead).',
+        defaultValue: 'Unset (the clock decides; clear at t = 0).',
+        example: 'air=2&t=230',
+        notes: 'Use on playground.html with effect=neon-dusk. t= still sets the mood (105 s each).',
+        sources: [
+            'src/playground/effects/neon-dusk.effect.js',
+            'src/themes/neon-dusk/neon-dusk-clock.js',
+        ],
+    },
+    {
+        name: 'happenings',
+        category: 'Playground',
+        scope: 'playground.html — neon-dusk',
+        description: 'Hold off the sky’s own visitors (a meteor shower, a comet, a satellite, lights racing '
+            + 'along the grid, a flight of gliders): only what the URL asks for plays.',
+        values: '0 holds them off.',
+        defaultValue: 'On: one may come in each 27 s window, drawn from the clock (a seek lands on the same one).',
+        example: 'happenings=0',
+        notes: 'Use on playground.html with effect=neon-dusk.',
+        sources: [
+            'src/playground/effects/neon-dusk.effect.js',
+            'src/themes/neon-dusk/neon-dusk-clock.js',
+        ],
+    },
+    {
+        name: 'happen',
+        category: 'Playground',
+        scope: 'playground.html — neon-dusk',
+        description: 'Begin one of the dusk’s happenings before the frame.',
+        values: 'meteors, comet, satellite, racers or flight (five gliders out of the sun, over the lens).',
+        defaultValue: 'Unset.',
+        example: 'happen=flight&happenAge=12.4',
+        notes: 'Use on playground.html with effect=neon-dusk; happenAge sets how far into it the frame stands.',
+        sources: [
+            'src/playground/effects/neon-dusk.effect.js',
+        ],
+    },
+    {
+        name: 'happenAge',
+        category: 'Playground',
+        scope: 'playground.html — neon-dusk',
+        description: 'How many seconds into the happening (happen=) the frame stands.',
+        values: 'Seconds ≥ 0. A flight lasts 15 s, a comet 22 s.',
+        defaultValue: '2.',
+        example: 'happenAge=10',
+        notes: 'Use on playground.html with effect=neon-dusk&happen=<kind>.',
+        sources: [
+            'src/playground/effects/neon-dusk.effect.js',
+        ],
+    },
+    {
+        name: 'planetAt',
+        category: 'Playground',
+        scope: 'playground.html — neon-dusk',
+        description: 'Pin the ringed planet’s round at a time of its own, whatever t= is.',
+        values: 'Seconds (its round is 560 s: up for about 415 s of it, then down).',
+        defaultValue: 'Unset (it follows the clock).',
+        example: 'planetAt=70',
+        notes: 'Use on playground.html with effect=neon-dusk. The theme icon was baked at planetAt=70.',
+        sources: [
+            'src/playground/effects/neon-dusk.effect.js',
+            'src/themes/neon-dusk/neon-dusk-clock.js',
+        ],
+    },
+    {
+        name: 'streak',
+        category: 'Playground',
+        scope: 'playground.html — neon-dusk',
+        description: 'How many back-to-backs in a row event=b2b plays (the sun’s twins slide farther with each).',
+        values: 'Integer ≥ 1.',
+        defaultValue: '1.',
+        example: 'event=b2b&streak=3&eventAge=0.6',
+        notes: 'Use on playground.html with effect=neon-dusk&event=b2b.',
+        sources: [
+            'src/playground/effects/neon-dusk.effect.js',
+        ],
+    },
+    {
+        name: 'expose',
+        category: 'Playground',
+        scope: 'playground.html — neon-dusk',
+        description: 'Hand the built Neon Dusk world to a probe as window.__NEON_DUSK__.',
+        values: '1 to expose it.',
+        defaultValue: 'Off.',
+        example: 'expose=1&t=20',
+        notes: 'Use on playground.html with effect=neon-dusk. For capture scripts only.',
         sources: [
             'src/playground/effects/neon-dusk.effect.js',
         ],
@@ -4287,17 +5104,17 @@ export const PLAYGROUND_URL_PARAMETERS = [
         description: 'Make procedural preview randomness repeatable.',
         values: 'Integer; the playground clock seed is converted to unsigned 32-bit.',
         defaultValue: 'Harness: 1470239127; Blood Moon 724461, Golden Forest 271, Koi Pond '
-            + '7411 (its school of koi), Luminous Tides 31 (its world), Moonlit Greenhouse 1861 (the '
+            + '7411 (its school of koi), Himalayan Peak 3187 (eagle flight), Luminous Tides 31 (its world), Moonlit Greenhouse 1861 (the '
             + 'garden\'s seed), Rainbow Terraces 33 (its world), Summer 624, Verdant Hills 1107, Wolfhour '
-            + '73013, Logo Warp 98643728.',
+            + '73013.',
         example: 'seed=12345',
         notes: 'Use on playground.html. Also read by the listed game themes while active.',
         sources: [
             'src/playground/effects/blood-moon.effect.js',
             'src/playground/effects/forest.effect.js',
             'src/playground/effects/golden-forest.effect.js',
+            'src/playground/effects/himalayan-peak.effect.js',
             'src/playground/effects/koi-pond.effect.js',
-            'src/playground/effects/logo-warp-transition.effect.js',
             'src/playground/effects/luminous-tides.effect.js',
             'src/playground/effects/moonlit-greenhouse.effect.js',
             'src/playground/effects/rainbow-terraces.effect.js',
@@ -4320,6 +5137,21 @@ export const PLAYGROUND_URL_PARAMETERS = [
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
             'src/playground/effects/odyssey-path-beacons.effect.js',
+        ],
+    },
+    {
+        name: 'sector',
+        category: 'Playground',
+        scope: 'playground.html — chromadelic-highway',
+        description: 'Hold one of the five Chromadelic Highway cosmic voyage sectors instead of letting its 73 s '
+            + 'voyage clock turn them.',
+        values: 'velvet-rift, aurora-slipstream, starlight-crossing, ion-corridor, nebula-heart; or a number '
+            + '0–5 (fractional values blend smoothly between adjacent sectors).',
+        defaultValue: 'Unset (advances one sector every 73 s, independent of the spectrum clock).',
+        example: 'sector=aurora-slipstream',
+        notes: 'Use on playground.html with effect=chromadelic-highway.',
+        sources: [
+            'src/playground/effects/chromadelic-highway.effect.js',
         ],
     },
     {
@@ -4433,14 +5265,30 @@ export const PLAYGROUND_URL_PARAMETERS = [
         category: 'Playground',
         scope: 'playground.html — verdant-hills',
         description: 'Tune the Verdant Hills cumulus.',
-        values: 'Up to five comma-separated numbers, sigma,veil,shade,soft,carve: view-ray extinction per '
-            + 'metre, how fast distance dissolves a cloud, how dark its own shade is, how soft its skin is '
-            + 'and how deep the billows carve. Blank entries keep their values.',
-        defaultValue: '0.008,0.00006,0.68,0.18,1.',
+        values: 'Up to eight comma-separated numbers, sigma,veil,shade,soft,carve,fine,reach,lobe: view-ray '
+            + 'extinction per metre, how fast distance dissolves a cloud, how dark its own shade is, and in '
+            + 'metres how soft its skin is, how far its lobes and its finest billows carve it, how far in '
+            + 'from a heap\'s margin the field counts and how wide one tile of the lobes is. Blank entries '
+            + 'keep their values.',
+        defaultValue: '0.008,0.00004,1,50,900,200,2200,2400.',
         example: 'sky=0.012,,0.6',
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
             'src/playground/effects/verdant-hills.effect.js',
+        ],
+    },
+    {
+        name: 'skyLayers',
+        category: 'Playground',
+        scope: 'playground.html — voltage-storm',
+        description: "Paint only the named layers of the sky's own pass over the cloud's vault (bisecting a look).",
+        values: 'Comma-separated: scud, far (the far thunderheads), curtains (the rain curtains). Empty: the '
+            + 'vault alone.',
+        defaultValue: 'All of them.',
+        example: 'skyLayers=scud,far',
+        notes: 'Use on playground.html with effect=voltage-storm.',
+        sources: [
+            'src/playground/effects/voltage-storm.effect.js',
         ],
     },
     {
@@ -4454,32 +5302,6 @@ export const PLAYGROUND_URL_PARAMETERS = [
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
             'src/playground/effects/ch6-cosmic-expanse.effect.js',
-        ],
-    },
-    {
-        name: 'species',
-        category: 'Playground',
-        scope: 'playground.html — act2-tree-audition',
-        description: 'Show only one species in the tree audition.',
-        values: 'A tree species ID prefix, such as S1; unknown prefixes show all species.',
-        defaultValue: 'All species.',
-        example: 'species=S1',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/act2-tree-audition.effect.js',
-        ],
-    },
-    {
-        name: 'spin',
-        category: 'Playground',
-        scope: 'playground.html — act2-tree-audition',
-        description: 'Rotate trees in the audition preview.',
-        values: '0 disables.',
-        defaultValue: 'On.',
-        example: 'spin=0',
-        notes: 'Use on playground.html with effect=<the matching effect ID>.',
-        sources: [
-            'src/playground/effects/act2-tree-audition.effect.js',
         ],
     },
     {
@@ -4613,6 +5435,20 @@ export const PLAYGROUND_URL_PARAMETERS = [
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
             'src/playground/effects/seam-12-dive.effect.js',
+        ],
+    },
+    {
+        name: 'storm',
+        category: 'Playground',
+        scope: 'playground.html — voltage-storm',
+        description: "Hold the storm's weather at one weight instead of letting the clock turn it.",
+        values: '0 (its lull: the vault lifted, the strip wide, drizzle) to 1 (its break: the tiers low, scud, '
+            + 'squalls, lightning on every beat).',
+        defaultValue: 'Not pinned: the storm gathers, breaks, eases and lulls once in 176 s of t.',
+        example: 'storm=1',
+        notes: 'Use on playground.html with effect=voltage-storm.',
+        sources: [
+            'src/playground/effects/voltage-storm.effect.js',
         ],
     },
     {
@@ -5158,6 +5994,97 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ],
     },
     {
+        name: 'visit',
+        category: 'Playground',
+        scope: 'playground.html — waves',
+        description: 'Send one of the visits the Waves sea makes by itself, now (they also come by the clock).',
+        values: 'ridePod, troughPod, farPod, loneLeap, turtle, manta, whaleBlow, whaleFluke, whaleBreach, birds.',
+        defaultValue: 'None: only the sea’s own schedule.',
+        example: 'visit=ridePod&visitAge=8',
+        notes: 'Use with effect=waves; visitAge picks the moment, visitSeed another draft.',
+        sources: [
+            'src/playground/effects/waves.effect.js',
+        ],
+    },
+    {
+        name: 'visitAge',
+        category: 'Playground',
+        scope: 'playground.html — waves',
+        description: 'Show the visit named by visit this many seconds after it was sent.',
+        values: 'Seconds, 0 or greater.',
+        defaultValue: '4.',
+        example: 'visitAge=6',
+        notes: 'Use with effect=waves&visit=<name>.',
+        sources: [
+            'src/playground/effects/waves.effect.js',
+        ],
+    },
+    {
+        name: 'visitSeed',
+        category: 'Playground',
+        scope: 'playground.html — waves',
+        description: 'Which draft of the visit named by visit the Waves sea sends (how many, where, which way).',
+        values: 'A whole number.',
+        defaultValue: '1.',
+        example: 'visitSeed=3',
+        notes: 'Use with effect=waves&visit=<name>.',
+        sources: [
+            'src/playground/effects/waves.effect.js',
+        ],
+    },
+    {
+        name: 'sea',
+        category: 'Playground',
+        scope: 'playground.html — waves',
+        description: 'Hold the Waves sea at a place on the wheel of its own states, whatever the clock says.',
+        values: 'Number: 0 glass, 1 offshore wind, 2 heavy, 3 sparkling; between, the two blended (1.5).',
+        defaultValue: 'The wheel turns with the clock (a state every 73 s).',
+        example: 'sea=2',
+        notes: 'Use on playground.html with effect=waves.',
+        sources: [
+            'src/playground/effects/waves.effect.js',
+        ],
+    },
+    {
+        name: 'life',
+        category: 'Playground',
+        scope: 'playground.html — waves',
+        description: 'Switch off the visits the Waves sea makes by itself (what the board or visit= sends still comes).',
+        values: '0 switches them off.',
+        defaultValue: 'On.',
+        example: 'life=0',
+        notes: 'Use on playground.html with effect=waves.',
+        sources: [
+            'src/playground/effects/waves.effect.js',
+        ],
+    },
+    {
+        name: 'look',
+        category: 'Playground',
+        scope: 'playground.html — waves',
+        description: 'Point the Waves lens at a place in the world, with a field of view (for close-ups).',
+        values: 'Three comma-separated metres x,y,z, and an optional vertical field of view in degrees.',
+        defaultValue: 'The theme’s own rig.',
+        example: 'look=-2.5,1.8,-12,24',
+        notes: 'Use with effect=waves; eye=x,y,z also moves the lens.',
+        sources: [
+            'src/playground/effects/waves.effect.js',
+        ],
+    },
+    {
+        name: 'eye',
+        category: 'Playground',
+        scope: 'playground.html — waves',
+        description: 'With look: stand the Waves lens somewhere else.',
+        values: 'Three comma-separated metres x,y,z.',
+        defaultValue: 'The rider’s eye in the tube.',
+        example: 'eye=0,2,4&look=0,1,-10',
+        notes: 'Use with effect=waves&look=<x,y,z>.',
+        sources: [
+            'src/playground/effects/waves.effect.js',
+        ],
+    },
+    {
         name: 'season',
         category: 'Playground',
         scope: 'playground.html — thermal-bloom',
@@ -5166,6 +6093,20 @@ export const PLAYGROUND_URL_PARAMETERS = [
             + '3 Deep Cold, 4 Thaw, 5 Bloom, 6 High Summer again); between, the two blended.',
         defaultValue: 'The wheel turns with the clock (a season every 100 s) plus a step a level.',
         example: 'season=3',
+        notes: 'Use on playground.html with effect=thermal-bloom.',
+        sources: [
+            'src/playground/effects/thermal-bloom.effect.js',
+        ],
+    },
+    {
+        name: 'hour',
+        category: 'Playground',
+        scope: 'playground.html — thermal-bloom',
+        description: "Hold the basin's day still at a place on its wheel of hours, whatever the clock says.",
+        values: 'Number at least 0, or a name: 0 Morning, 1 Golden Hour, 2 Dusk, 3 Night, 4 Dawn '
+            + '(5 Morning again); between, the two blended. hour=night works too.',
+        defaultValue: 'The day turns with the clock alone (an hour every 130 s); a level-up never steps it.',
+        example: 'hour=3',
         notes: 'Use on playground.html with effect=thermal-bloom.',
         sources: [
             'src/playground/effects/thermal-bloom.effect.js',
@@ -5387,7 +6328,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         [
             'parts',
             'Draw only these parts.',
-            'Comma list of land, sky, props, cumulus, poplars, motes.',
+            'Comma list of land, sky, props, cumulus, poplars, devils, vultures, motes.',
             'All.',
             'land,sky',
         ],
@@ -5400,6 +6341,17 @@ export const PLAYGROUND_URL_PARAMETERS = [
             '1',
         ],
         ['bloom', 'Override the tier’s bloom.', '0 or 1.', 'The tier’s.', '0'],
+        ['fxaa', 'Override the tier’s closing antialiasing pass.', '0 or 1.', 'The tier’s.', '0'],
+        [
+            'air',
+            'Hold the weather at one air of its wheel (otherwise it turns with the clock, one air every 92 s).',
+            'fair, towers, pools, showers, crystal, mist or dust; or a wheel place (fractions mix).',
+            'The clock’s.',
+            'pools',
+        ],
+        ['happenings', 'Switch the clock’s small happenings off (meteor, lightning in a far bank, the wind’s dust devil).', '0 disables.', 'On.', '0'],
+        ['happen', 'Play one clock happening before the frame.', 'meteor, flicker or gust.', 'None.', 'meteor'],
+        ['happenAge', 'Show that happening this many seconds old.', 'Seconds.', '0.35.', '0.5'],
         ['px', 'Hold the pointer parallax horizontally.', '−1 to 1.', '0.', '0.5'],
         ['py', 'Hold the pointer parallax vertically.', '−1 to 1.', '0.', '-0.3'],
         [
@@ -5449,7 +6401,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
             '0.',
             '6',
         ],
-        ['b2b', 'Hold a back-to-back level (mica glints on the sunlit rock).', '0 to 4.', '0.', '4'],
+        ['b2b', 'Hold a back-to-back level (veins of gold glow across the beds).', '0 to 4.', '0.', '4'],
         ['locks', 'Play this many locks before the frame.', 'Integer ≥ 0.', '0.', '12'],
         [
             'clears',
@@ -5466,6 +6418,23 @@ export const PLAYGROUND_URL_PARAMETERS = [
             'Off.',
             '1',
         ],
+        [
+            'vultures',
+            'Fly one visit of the bearded vultures alone: a thermal (birds circling in a rising column) or a close pass.',
+            'thermal, pass or off (no birds).',
+            'Their own timetable.',
+            'thermal',
+        ],
+        [
+            'vultureAge',
+            'Seconds into that visit (0 is the first bird banking into its circle; an arrival is a few seconds before).',
+            'Seconds, may be negative.',
+            '0.',
+            '15',
+        ],
+        ['vultureSide', 'The side of the board card the visit flies on.', '-1 (left) or 1 (right).', 'The timetable’s.', '-1'],
+        ['vultureVisit', 'Which visit of the timetable to fly (its seeded birds and site).', 'Integer ≥ 0.', '0.', '2'],
+        ['vultureWay', 'A pass flown as its route is written or back along it.', '1 or -1.', 'The timetable’s.', '1'],
     ].map(([name, description, values, defaultValue, value]) => ({
         name,
         category: 'Playground',
@@ -5498,9 +6467,17 @@ export const PLAYGROUND_URL_PARAMETERS = [
             '3',
         ],
         [
+            'phase',
+            'Hold the eruption at a place on its own wheel: 0 strombolian, 1 paroxysm, 2 ash storm, 3 effusive, '
+                + '4 the glow.',
+            'Number ≥ 0; fractions blend neighbours; the wheel goes round (5 is 0 again).',
+            'Not held: the clock and the level turn it.',
+            '1',
+        ],
+        [
             'parts',
             'Draw only these parts.',
-            'Comma list of land, sky, anvil, ash, bolts, jets, bombs, motes.',
+            'Comma list of land, snags, sky, anvil, ash, bolts, jets, fans, whirls, bombs, motes.',
             'Every part.',
             'land,sky',
         ],
@@ -5520,8 +6497,8 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ['look', 'Inspection lens: from the eye, look at a world point.', 'x,y,z[,fov] in metres and degrees.', 'Off.', '-5840,3180,-13260,8'],
         [
             'event',
-            'Fire a gameplay event before the frame.',
-            'lock, drop, clear, quad, twist, perfect, levelUp, release or over.',
+            'Fire a gameplay event before the frame (happen: one of the mountain’s own happenings).',
+            'lock, drop, clear, quad, twist, perfect, levelUp, release, over or happen.',
             'None.',
             'quad',
         ],
@@ -5540,9 +6517,19 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ['color', 'The locked piece’s colour (tints the burst’s fire).', 'Hex colour, with or without #.', 'The T piece’s.', 'C9B5FF'],
         ['peak', 'The chain an event=release breaks (4 or more discharges the storm).', 'Integer ≥ 4.', '6.', '7'],
         ['combo', 'Hold a chain of this length (the storm charges).', 'Integer ≥ 0.', '0.', '6'],
-        ['b2b', 'Hold a back-to-back level (St Elmo’s fire on the summit).', '0 to 4.', '0.', '3'],
+        ['b2b', 'Hold a back-to-back level (sulphur burning blue along the lava’s banks and on the summit).', '0 to 4.', '0.', '3'],
         ['locks', 'Play this many locks before the frame.', 'Integer ≥ 0.', '0.', '8'],
         ['eventLevel', 'The level an event=levelUp steps to.', 'Integer ≥ 2.', 'level + 1.', '4'],
+        [
+            'kind',
+            'Which of the mountain’s own happenings an event=happen fires.',
+            'bomb, rockfall, meteor, embers, jet, stroke, lake or pour.',
+            'bomb.',
+            'rockfall',
+        ],
+        ['ha', 'The first of the three numbers that shape an event=happen (its bearing).', '0 to 1.', '0.5.', '0.2'],
+        ['hb', 'The second of the three numbers that shape an event=happen (its reach).', '0 to 1.', '0.5.', '0.8'],
+        ['hc', 'The third of the three numbers that shape an event=happen (its height or way).', '0 to 1.', '0.5.', '0.3'],
         ['icon', 'Frame the theme icon’s lens (the summit and its column).', '1 enables.', 'Off.', '1'],
         ['iconFov', 'The icon lens’s vertical field of view.', 'Degrees.', '24.', '20'],
         ['iconYaw', 'The icon lens’s heading (degrees right of the view axis).', 'Degrees.', '-22.5.', '-23'],
@@ -5694,11 +6681,11 @@ export const PLAYGROUND_URL_PARAMETERS = [
         [
             'hour',
             'Hold the light at a place on the wheel of the day.',
-            '0 storm break, 1 golden hour, 2 dusk, 3 dawn mist, 4 morning; fractions run the day between them.',
+            '0 storm break, 1 golden hour, 2 dusk, 2.5 harvest moon, 3 dawn mist, 4 morning. Fractions blend the light.',
             'The clock’s.',
             '1',
         ],
-        ['parts', 'Draw only these parts.', 'Comma list of grain, land, lapporten, fort, trees, herd, geese, sky, beams, motes, lens.', 'All.', 'land,sky'],
+        ['parts', 'Draw only these parts.', 'Comma list of grain, land, lapporten, fort, trees, herd, geese, sky, rays, beams, devils, chaff, motes, lens.', 'All.', 'land,sky'],
         ['falseColor', 'Band the pre-tone-map brightness instead of the graded picture.', '1 enables.', 'Off.', '1'],
         [
             'noPost',
@@ -5750,7 +6737,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         [
             'event',
             'Replay one gameplay reaction before the frame.',
-            'lock, drop, clear, quad, twist, perfect, levelUp or over.',
+            'lock, drop, clear, quad, twist, spin, cascade, b2b, perfect (quad then crown), crown, levelUp or over.',
             'Idle.',
             'quad',
         ],
@@ -5854,8 +6841,31 @@ export const PLAYGROUND_URL_PARAMETERS = [
         notes: 'Use on playground.html with effect=grainfields; t=10 with hour=<place> gives a deterministic capture.',
         sources: ['src/playground/effects/grainfields.effect.js'],
     })),
-    // Golden Forest's cranes: a long lens on one bird, or a camera flying beside it.
+    // Golden Forest's air and lens, then its cranes: a long lens on one bird, or a camera flying beside it.
     ...[
+        [
+            'air',
+            'Hold one of the lake’s airs (its weather) instead of letting the clock turn them: still (the lake '
+                + 'as built), burning-sky (a ceiling of high cloud lit from beneath), breeze, clear, mist.',
+            'still, burning-sky, breeze, clear, mist, or 0 to 4.',
+            'Off: the clock turns the airs, one every 96 s.',
+            'burning-sky',
+        ],
+        [
+            'look',
+            'Turn the rest lens to a point in the world (a zoom on the dock, the islet, a ridge); a fourth number '
+                + 'is the field of view. The stage, where events land, keeps the theme’s own framing.',
+            'x,y,z in metres, then optional fov degrees.',
+            'Off: the theme’s own framing.',
+            '150,60,-800,14',
+        ],
+        [
+            'eye',
+            'Move the lens to a point in the world (with look=, a study from above the trees).',
+            'x,y,z in metres.',
+            'Off: the theme’s own eye.',
+            '0,40,14.5',
+        ],
         [
             'crane',
             'From the theme’s own eye, keep one crane in the middle of a long lens: bird i of the kettle (k) or of '
@@ -5915,7 +6925,21 @@ export const PLAYGROUND_URL_PARAMETERS = [
             '1.',
             '3',
         ],
-        ['parts', 'Draw only these parts.', 'Comma list of sky, land, spires, gliders.', 'All.', 'land,sky'],
+        ['parts', 'Draw only these parts.', 'Comma list of sky, land, spires, gliders, dust.', 'All.', 'land,sky'],
+        [
+            'weather',
+            'Hold one of the valley’s weathers (the clock turns them, a little over a minute each).',
+            'clear, cirrus, veil, banks, rain, wet or wind (or its number, 0 to 6).',
+            'The clock’s.',
+            'wet',
+        ],
+        [
+            'moon',
+            'Take the moon out of the sky, or hold its own clock (a pass takes 97 s and crosses the suns at its middle).',
+            'off, or seconds.',
+            'The clock’s.',
+            '47',
+        ],
         ['falseColor', 'Band the pre-tone-map brightness instead of the graded picture.', '1 enables.', 'Off.', '1'],
         ['noPost', 'Show the raw scene through the renderer’s tone map (no bloom or grade).', '1 enables.', 'Off.', '1'],
         ['bloom', 'Override the tier’s bloom.', '0 or 1.', 'The tier’s.', '0'],
@@ -5938,8 +6962,9 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ],
         [
             'event',
-            'Replay one gameplay reaction before the frame (morning: a game over, then a new run, the suns rising).',
-            'lock, drop, clear, quad, twist, perfect, levelUp, over or morning.',
+            'Replay one gameplay reaction before the frame (morning: a game over, then a new run, the suns rising; '
+                + 'spin: a twist that clears nothing; b2b: four lines back to back).',
+            'lock, drop, clear, quad, twist, spin, b2b, perfect, levelUp, over or morning.',
             'Idle.',
             'quad',
         ],
@@ -5947,6 +6972,8 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ['eventLevel', 'The level an event=levelUp steps to.', 'Integer.', 'level + 1.', '4'],
         ['lines', 'Lines in an event=clear.', '1 to 4.', '2.', '3'],
         ['turns', 'Spin-turns of an event=twist (a third of a turn of the braid each).', '1 to 3.', '2.', '1'],
+        ['col', 'The column an event=lock or event=drop lands in (which side of the board its tiles light on).', '0 to 1.', '0.3.', '0.8'],
+        ['piece', 'The piece an event is played with (its colour lights the tiles).', '0 to 6 (I T Z L S J O).', '2.', '4'],
         [
             'combo',
             'Hold a chain of this length (the braid turns faster and opens wider, its ribbons in the sky).',
@@ -6001,9 +7028,16 @@ export const PLAYGROUND_URL_PARAMETERS = [
         [
             'weather',
             'Pin the subterranean micro-weather.',
-            'clear, mist, shower or cloud.',
+            'clear, mist, shower, steam or cloud.',
             'Cycles automatically.',
             'mist',
+        ],
+        [
+            'cloud',
+            'Place a cumulus\'s shadow over the oculus (a cloud crossing the sun).',
+            '-1 entering, 0 over the opening, 1 leaving.',
+            'Passes by the clock (none in a fixed-time capture).',
+            '-0.4',
         ],
         [
             'fringe',
@@ -6299,11 +7333,51 @@ export const PLAYGROUND_URL_PARAMETERS = [
         name: 'visitor',
         category: 'Playground',
         scope: 'playground.html — halcyon-apex',
-        description: 'Fly one of the visitors (the UFOs) over the sanctuary.',
-        values: 'saucer, halcyon, triangle, mothership, orbs or capsule.',
-        defaultValue: 'Off: the schedule alone (one about once a minute, the first some fifteen seconds in).',
-        example: 'visitor=triangle',
-        notes: 'Use on playground.html with effect=halcyon-apex.',
+        description: 'Fly one sortie of the skyfarers (the craft the sanctuary draws) over it.',
+        values: 'Far: lane, convoy, ark. Mid: flyby, orbit, chase, glide, haul, string. Hero: skim, loop, spire, ray, hang, '
+            + 'rite, trio, dock, saucer, halcyon, orbs, capsule. Called by the board: salute, crown.',
+        defaultValue: 'Off: the three streams of traffic alone (the first hero some fifteen seconds in).',
+        example: 'visitor=skim',
+        notes: 'Use on playground.html with effect=halcyon-apex. Live (no t=) it flies again and again.',
+        sources: [
+            'src/playground/effects/halcyon-apex.effect.js',
+        ],
+    },
+    {
+        name: 'visitorSeed',
+        category: 'Playground',
+        scope: 'playground.html — halcyon-apex',
+        description: 'The seed a sortie called with visitor= draws its numbers from (side, height, how many, formation).',
+        values: 'A whole number from 1.',
+        defaultValue: '1',
+        example: 'visitorSeed=4',
+        notes: 'Use on playground.html with effect=halcyon-apex and visitor=.',
+        sources: [
+            'src/playground/effects/halcyon-apex.effect.js',
+        ],
+    },
+    {
+        name: 'traffic',
+        category: 'Playground',
+        scope: 'playground.html — halcyon-apex',
+        description: 'Scheduled traffic in the sky.',
+        values: '0 empties the sky of everything but what visitor= and the board call.',
+        defaultValue: 'On.',
+        example: 'traffic=0',
+        notes: 'Use on playground.html with effect=halcyon-apex: a capture of one event or one sortie.',
+        sources: [
+            'src/playground/effects/halcyon-apex.effect.js',
+        ],
+    },
+    {
+        name: 'zoom',
+        category: 'Playground',
+        scope: 'playground.html — halcyon-apex',
+        description: 'Turn the capture camera for a close look at a hull.',
+        values: '<az>,<el>,<fov>: degrees right and up of the rest aim and the lens; or ship,<fov> to follow the called sortie\'s leader.',
+        defaultValue: 'Off: the theme\'s own rig.',
+        example: 'zoom=ship,12',
+        notes: 'Use on playground.html with effect=halcyon-apex. The world still composes for the rest camera.',
         sources: [
             'src/playground/effects/halcyon-apex.effect.js',
         ],
@@ -6312,7 +7386,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         name: 'visitorAge',
         category: 'Playground',
         scope: 'playground.html — halcyon-apex',
-        description: 'With t=, how many seconds into its route the visitor is shown.',
+        description: 'With t=, how many seconds into its flight the sortie is shown.',
         values: 'Seconds (number).',
         defaultValue: '4',
         example: 'visitorAge=10',
@@ -6367,6 +7441,173 @@ export const PLAYGROUND_URL_PARAMETERS = [
         notes: 'Use on playground.html with effect=fall; t=<s> seeks the squirrel’s day deterministically.',
         sources: ['src/playground/effects/fall.effect.js'],
     })),
+    // Tornado: the storm's own clocks, each held still for a capture.
+    ...[
+        [
+            'kind',
+            'Hold the funnel on one of its kinds: 0 cone, 1 stovepipe, 2 wedge, 3 elephant trunk, 4 rope, '
+                + '5 aloft (off the ground, under the wall cloud).',
+            'Number on the circle of six kinds; a fraction is on the way to the next.',
+            'Not held: the clock turns the kinds, one every 47 seconds.',
+            '2',
+        ],
+        [
+            'weather',
+            'Hold the weather round the storm (where the rain core hangs, how wide the bright gap is, the '
+                + 'mammatus under the anvil) at one second of its clocks.',
+            'Seconds ≥ 0.',
+            'Not held: the weather follows t.',
+            '120',
+        ],
+        [
+            'squall',
+            'Hold the rain over the lens.',
+            '0 (none) to 1 (a squall at its heaviest).',
+            'Not held: a squall crosses every 167 seconds.',
+            '1',
+        ],
+        [
+            'roam',
+            'Hold the funnel’s travel across the field (nearer and further, side to side) at one second.',
+            'Seconds ≥ 0.',
+            'Not held: the funnel roams with t (not at all before 16 s).',
+            '200',
+        ],
+        [
+            'meshes',
+            'Draw only the named meshes (finer than parts=): sky, ground, wheat, poles, body, wall, veil, skirt, '
+                + 'child, twin, ground-dust, dust-front, debris, chaff, bursts, rain, motes, launch, bolts.',
+            'Comma-separated mesh names, with or without the tornado- prefix.',
+            'All meshes.',
+            'wall,sky,ground',
+        ],
+    ].map(([name, description, values, defaultValue, value]) => ({
+        name,
+        category: 'Playground',
+        scope: 'playground.html — tornado',
+        description,
+        values,
+        defaultValue,
+        example: `${name}=${value}`,
+        notes: 'Use on playground.html with effect=tornado.',
+        sources: ['src/playground/effects/tornado.effect.js'],
+    })),
+    {
+        name: 'air',
+        category: 'Playground',
+        scope: 'playground.html — nimbus-veil',
+        description: 'Hold one air over the cloud sea instead of the clock’s own (the air turns on a wheel '
+            + 'of 96 s beside the hours’ 110 s).',
+        values: 'fair, tails (mares’ tails on a quick wind), mackerel (a rippled ceiling), beams (a broken '
+            + 'ceiling: shade on the deck, the sun fanned into beams) or mist (the veils rise, the heads sink).',
+        defaultValue: 'Unset (the clock decides).',
+        example: 'air=mackerel',
+        notes: 'Use on playground.html with effect=nimbus-veil.',
+        sources: [
+            'src/playground/effects/nimbus-veil.effect.js',
+        ],
+    },
+    {
+        name: 'happen',
+        category: 'Playground',
+        scope: 'playground.html — nimbus-veil',
+        description: 'Hold one of the sky’s own happenings in every slot instead of the clock’s (one to a '
+            + 'slot of 36 s, with quiet slots between).',
+        values: 'albatross (albatrosses cross the view), glitter (the motes flash toward the sun), boil (a tower boils up), '
+            + 'meteor (shooting stars; a night hour) or flicker (heat lightning inside a tower; dusk or night).',
+        defaultValue: 'Unset (the clock decides).',
+        example: 'happen=albatross',
+        notes: 'Use on playground.html with effect=nimbus-veil. A held happening begins with its slot: its age is t '
+            + 'modulo 36 s. Each slot has its own albatrosses (how many, which way, how near).',
+        sources: [
+            'src/playground/effects/nimbus-veil.effect.js',
+        ],
+    },
+    {
+        name: 'happenings',
+        category: 'Playground',
+        scope: 'playground.html — nimbus-veil',
+        description: 'Leave the sky’s own happenings out of the frame.',
+        values: '0 disables; any other value keeps them.',
+        defaultValue: 'On.',
+        example: 'happenings=0',
+        notes: 'Use on playground.html with effect=nimbus-veil, for a frame with nothing in it but the hour '
+            + 'and the air.',
+        sources: [
+            'src/playground/effects/nimbus-veil.effect.js',
+        ],
+    },
+    {
+        name: 'chain',
+        category: 'Playground',
+        scope: 'playground.html — nimbus-veil',
+        description: 'How many clears in a row event=chain or event=chainEnd plays, 0.7 s apart (each lights '
+            + 'the next stepping stone on the deck).',
+        values: 'Integer, at least 2.',
+        defaultValue: '5.',
+        example: 'chain=6',
+        notes: 'Use on playground.html with effect=nimbus-veil&event=chain; eventAge counts from the first clear.',
+        sources: [
+            'src/playground/effects/nimbus-veil.effect.js',
+        ],
+    },
+    {
+        name: 'streak',
+        category: 'Playground',
+        scope: 'playground.html — nimbus-veil',
+        description: 'How many back-to-backs event=b2b plays, 2.2 s apart (each lights one more tower’s '
+            + 'lantern).',
+        values: 'Integer, at least 1.',
+        defaultValue: '1.',
+        example: 'streak=3',
+        notes: 'Use on playground.html with effect=nimbus-veil&event=b2b; eventAge counts from the first.',
+        sources: [
+            'src/playground/effects/nimbus-veil.effect.js',
+        ],
+    },
+    {
+        name: 'air',
+        category: 'Playground',
+        scope: 'playground.html — galaxy',
+        description: 'Hold one of the galaxy’s airs instead of the clock’s own (the airs turn on a wheel of '
+            + '127 s beside the palettes’ 100 s, and change its form: nurseries, dust, heart, winding, lean).',
+        values: '0 clear (the rest look), 1 starburst, 2 veiled (thick dust, nearer edge-on), 3 awake (the '
+            + 'nucleus and its halo burn, faint jets stand), 4 tide (the arms open, the disc shows its face).',
+        defaultValue: 'Unset (the clock decides).',
+        example: 'air=2',
+        notes: 'Use on playground.html with effect=galaxy.',
+        sources: [
+            'src/playground/effects/galaxy.effect.js',
+        ],
+    },
+    {
+        name: 'happen',
+        category: 'Playground',
+        scope: 'playground.html — galaxy',
+        description: 'Switch off what the galaxy does by itself (a supernova in an arm, a ripple of star '
+            + 'formation down one, a shower of shooting stars, the nucleus stirring, a flash in the companion: '
+            + 'one about every 29 s), so a capture shows only the event it fired.',
+        values: '0 switches them off; anything else leaves them on.',
+        defaultValue: 'On.',
+        example: 'happen=0',
+        notes: 'Use on playground.html with effect=galaxy. To SEE one, fire it: event=happen&kind=nova.',
+        sources: [
+            'src/playground/effects/galaxy.effect.js',
+        ],
+    },
+    {
+        name: 'kind',
+        category: 'Playground',
+        scope: 'playground.html — galaxy',
+        description: 'Which of the galaxy’s own happenings event=happen fires.',
+        values: 'nova, ripple, shower, stir or flash.',
+        defaultValue: 'nova.',
+        example: 'event=happen&kind=ripple&eventAge=2',
+        notes: 'Use on playground.html with effect=galaxy and event=happen.',
+        sources: [
+            'src/playground/effects/galaxy.effect.js',
+        ],
+    },
     // Abyme keeps its capture controls together: each row names its real source.
     ...[
         [

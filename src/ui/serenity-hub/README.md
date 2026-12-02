@@ -105,16 +105,20 @@ icon for the playing track's panel and for each row's thumbnail.
 | Keyboard | Pad | Action |
 |----------|-----|--------|
 | H | Y | Open or close the hub |
-| ← → on the title or a tab, Home / End on a tab | LB / RB | Switch tabs |
+| Q / E anywhere in the Hub; ← → on a tab, Home / End on a tab | LB / RB (whatever Serenity binds there); D-pad ← → on a tab | Switch tabs |
 | Tab | D-pad | Move between controls |
 | Enter / Space | A | Choose |
 | Esc | B | Close (in search, Esc first clears the text; in Music, it first closes a song's panel) |
 | Enter / A again on the chosen theme card | | Use that theme |
 | ← → / Page Up / Page Down / Home / End on the seek bar | | Seek 5 s / 30 s / to either end |
 
+The Hub opens with focus on its open tab, so the focus ring shows at once (the dialog is named by
+its title through `aria-labelledby`).
+
 While the search field has focus, typed letters stay in the field (Serenity's single-key
 shortcuts are not fired). While the Hub is open it owns the keyboard: of Serenity's own keys only
-H, F and / reach the mode. Bindings for the controls overlay come from
+H, F and / reach the mode, and Q / E are always the Hub's tabs (E does not also open the effects
+tray). Bindings for the controls overlay come from
 `settings.serenityKeyBindings` / `serenityGamepadBindings` over `DEFAULT_*_BINDINGS` (the
 keyboard defaults are `DEFAULT_SETTINGS.serenityKeyBindings` in `src/core/constants.js`).
 

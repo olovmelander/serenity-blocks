@@ -61,13 +61,14 @@ const numeric = (
 );
 
 const captureThemes = [
-    ['aether-tides', 'aether', 'Aether Tides', 'nebula, stars, beams, stardust, cells'],
-    ['astral-weave', 'astralWeave', 'Astral Weave', 'sky, rosette, wefts, warp, hoop, flares, sparks, dust'],
+    ['aether-tides', 'aether', 'Aether Tides', 'nebula, stars, beams, stardust, echoes, filaments'],
+    ['astral-weave', 'astralWeave', 'Astral Weave',
+        'sky, rosette, wefts, warp, hoop, flares, embroidery, sparks, dust, motes'],
     ['bioluminescence',
         'biolum',
         'Bioluminescence',
-        'backdrop, vault, floor, islets, spikes, water, pads, elder, parasols, bells, globes, crystals, '
-        + 'worms, threads, vines, motes, jellies, spores, runners, jets'],
+        'backdrop, vault, floor, islets, spikes, water, pads, elder, parasols, elderVeil, courtVeils, bells, globes, '
+        + 'crystals, worms, threads, vines, motes, jellies, spores, runners, jets, bloom'],
 
     ['chiral-gold',
         'chiralGold',
@@ -91,17 +92,17 @@ const captureThemes = [
     ['galaxy',
         'galaxy',
         'Galaxy',
-        'sky, giants, jetFar, disc, stars, nurseries, jetNear, nucleus, meteors, sparks, seeds, beams'],
+        'sky, giants, jetFar, disc, stars, nurseries, novae, jetNear, nucleus, meteors, sparks, seeds, beams'],
 
-    ['geode', 'geode', 'Geode', 'shell, druzy, crystals, glints, beams, air, shards, wisps, rowBeams'],
+    ['geode', 'geode', 'Geode', 'shell, druzy, crystals, glints, beams, air, glitterFall, shards, wisps, rowBeams'],
 
-    ['grainfields', 'grainfields', 'Grainfields', 'grain, land, lapporten, fort, trees, herd, geese, sky, beams, motes, lens'],
+    ['grainfields', 'grainfields', 'Grainfields', 'grain, land, lapporten, fort, trees, herd, geese, sky, rays, beams, devils, chaff, motes, lens'],
 
     ['halcyon-apex',
         'halcyonApex',
         'Halcyon Apex',
         'sky, ranges, islets, flora, water, site, siteLey, dial, dialLey, crystals, halos, '
-        + 'upfall, beads, motes, birds, visitors, visitorLights, sparks, beacons, wisps, beams'],
+        + 'upfall, beads, motes, birds, visitors, visitorTrails, visitorLights, sparks, beacons, bursts, wisps, beams'],
 
     ['high-coast',
         'highCoast',
@@ -140,10 +141,10 @@ const captureThemes = [
     ['moonlit-greenhouse',
         'greenhouse',
         'Moonlit Greenhouse',
-        'glass, iron, floor, lanterns, palms, ferns, leaves, vines, water, pads, reeds, '
+        'glass, iron, floor, lanterns, palms, ferns, leaves, vines, orchids, water, pads, reeds, '
         + 'fireflies, moths, motes, dew, blooms, queen, glows'],
 
-    ['nebula-flow', 'nebulaFlow', 'Star Cradle', 'nebula, stars, births, jets, flights, blades'],
+    ['nebula-flow', 'nebulaFlow', 'Star Cradle', 'nebula, stars, births, aura, jets, flights, blades'],
 
     ['neon-district',
         'neonDistrict',
@@ -159,9 +160,9 @@ const captureThemes = [
         'backdrop, surface, seabed, branching, tables, brains, sponges, fans, anemones, kelp, grass, '
         + 'school, reefFish, whales, mantas, turtles, jellies, motes, pool'],
 
-    ['painted-ages', 'paintedAges', 'Painted Ages', 'land, sky, props, cumulus, poplars, motes'],
+    ['painted-ages', 'paintedAges', 'Painted Ages', 'land, sky, props, cumulus, poplars, devils, vultures, motes'],
 
-    ['pyrestorm', 'pyrestorm', 'Pyrestorm', 'land, sky, anvil, ash, bolts, jets, bombs, motes'],
+    ['pyrestorm', 'pyrestorm', 'Pyrestorm', 'land, snags, sky, anvil, ash, bolts, jets, fans, whirls, bombs, motes'],
 
     ['rainbark', 'rainbark', 'Rainbark', 'sky, trunks, mist, curls, fx, life'],
 
@@ -177,9 +178,10 @@ const captureThemes = [
 
     ['starlight', 'starlight', 'Starlight', 'sky, stars, figures, streaks'],
 
-    ['stellar-drift', 'stellarDrift', 'Stellar Drift', 'space, boulders, shards, motes, sparks, meteors, heads'],
+    ['stellar-drift', 'stellarDrift', 'Stellar Drift',
+        'space, boulders, shards, heroes, motes, sparks, meteors, heads'],
 
-    ['stellar-velocity', 'stellarVel', 'Stellar Velocity', 'canyon, stars, motes, hoops, bolts, jets'],
+    ['stellar-velocity', 'stellarVel', 'Stellar Velocity', 'canyon, stars, motes, beacons, hoops, shocks, helix, bolts'],
 
     ['stillwater',
         'stillwater',
@@ -187,30 +189,31 @@ const captureThemes = [
         'sky, water, ground, boulders, trunks, boughs, fringe, saplings, ferns, reeds, pads, lilies, '
         + 'caps, spirit, troll, mist, eyes, fireflies, wisps, drops, sparks'],
 
-    ['sunbraid', 'sunbraid', 'Sunbraid', 'sky, land, spires, gliders'],
+    ['sunbraid', 'sunbraid', 'Sunbraid', 'sky, land, spires, gliders, dust'],
 
     ['sunfall', 'sunfall', 'Sunfall', 'sky, cave, jungle, beam, mist, water, roots, birds, gours'],
 
-    ['sunset', 'sunset', 'Sunset', 'sky, sea, lanterns, glows, birds'],
+    ['sunset', 'sunset', 'Sunset', 'sky, sea, islands, lanterns, glows, birds, boat, meteors'],
 
-    ['supernova', 'supernova', 'Supernova', 'sky, nebula, beams, star, ring, loops, embers, streams, sparks'],
+    ['supernova', 'supernova', 'Supernova', 'sky, nebula, beams, aura, star, ring, loops, embers, streams, sparks'],
 
     ['thermal-bloom', 'thermalBloom', 'Thermal Bloom', 'sky, basin, terraces, steam, geyser, flora, fx'],
 
     ['tornado',
         'tornado',
         'Tornado',
-        'sky, ground, wheat, props, funnel, debris, motes, bolts'],
+        'sky, ground, wheat, props, funnel, debris, air, motes, bolts'],
 
     ['vesper-chrysalis',
         'vesperChrysalis',
         'Vesper Chrysalis',
-        'sky, lake, spires, reeds, chrysalis, threads, wings, blooms, moths, dust, fireflies, blades'],
+        'sky, lake, spires, reeds, chrysalis, threads, wings, blooms, moths, dust, fireflies, blades, glints, flutter, meteors'],
 
     ['void-ember',
         'voidEmber',
         'Void Ember',
-        'star, world, boulders, stones, gravel, sky, ring, corona, loops, wind, sparks, comets, shells, beams',
+        'star, world, moon, boulders, stones, gravel, sky, meteors, wanderer, ring, corona, aura, loops, wind, '
+            + 'sparks, comets, shells, beams',
         'rocks also names all three classes of stone (boulders, stones, gravel).'],
 
     ['voltage-storm',
@@ -218,9 +221,9 @@ const captureThemes = [
         'Voltage Storm',
         'sky, water, towers, towerMirror, boltMirror, glows, bolts, sparks, rain'],
 
-    ['waves', 'waves', 'Waves', 'sky, water, dolphins, mist, rain, spray, foam'],
+    ['waves', 'waves', 'Waves', 'sky, water, life, mist, rain, whitewater, landing, spray, foam'],
 
-    ['winter', 'winter', 'Winter', 'sky, ground, trees, prints, snow, dust, sparks, beams, fox, spirit, bear'],
+    ['winter', 'winter', 'Winter', 'sky, ground, trees, prints, meteors, mist, snow, dust, devil, sparks, beams, fox, spirit, bear'],
 ];
 // A row may end with a note on its parts (an alias the world accepts beside the listed names).
 const captureEntries = captureThemes.flatMap(([id, prefix, label, parts, partsNote = '']) => [

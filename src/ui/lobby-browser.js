@@ -7,7 +7,8 @@
  * - Join, drop into a game under way, or watch
  * - Join a friend's match by its lobby ID
  *
- * Escape, the close tile and Back all return to the main menu. A failed join keeps
+ * Escape, B and the head's Close return to the main menu (the foot's Back did the same and
+ * went, 2026-11-30). A failed join keeps
  * the browser open with the reason inline (`showError`).
  * Styles: public/styles/keystone-multiplayer.css (#lobby-browser).
  */
@@ -15,8 +16,35 @@ import {
     closeLayer, conditionLabel, describeGoal, focusSoon, mpIcon, openLayer,
 } from './components/mp-sheet.js';
 import { escapeHtml } from '../utils/dom-safety.js';
+import { compareMatchCompatibility } from '../core/network/match-compatibility.js';
+import { describeVersusGameType, VERSUS_GAME_TYPES } from '../core/multiplayer/versus-rules.js';
+import { describeVersusAttackStyle, VERSUS_ATTACK_STYLES } from '../core/multiplayer/versus-attack-style.js';
 
 const MAX_METER_CELLS = 8;
+
+/**
+ * What kind of room a listed match is, from what its host published: "Free-for-all",
+ * "Survivor · Blind". Standard attacks go unsaid. A room that published neither says nothing.
+ * @param {{ gameType?: unknown, attackStyle?: unknown }} lobby
+ */
+export function describeLobbyKind(lobby) {
+    const words = [];
+    if (VERSUS_GAME_TYPES.includes(/** @type {any} */ (lobby.gameType))) words.push(describeVersusGameType(lobby));
+    if (VERSUS_ATTACK_STYLES.includes(/** @type {any} */ (lobby.attackStyle)) && lobby.attackStyle !== 'standard') {
+        words.push(describeVersusAttackStyle(lobby));
+    }
+    return words.join(' · ');
+}
+
+/**
+ * When a player who drops into a match under way gets to play, by its game type.
+ * @param {{ gameType?: unknown }} lobby
+ */
+function dropInPromise(lobby) {
+    if (lobby.gameType === 'ffa') return ' — you play at a key press';
+    if (lobby.gameType === 'survivor') return ' — you play from the next round';
+    return '';
+}
 
 export class LobbyBrowser {
     constructor(steamNetworking, onJoinLobby, onCreateLobby, onCancel = null) {
@@ -51,13 +79,13 @@ export class LobbyBrowser {
       <div class="sb-mp-sheet lobby-browser-modal" role="dialog" aria-modal="true"
            aria-labelledby="lobby-browser-title" aria-describedby="lobby-browser-lede">
         <div class="sb-mp-sheet__panel">
-          <header class="lobby-browser-header sb-mp-sheet__header">
-            <div class="sb-mp-sheet__heading">
+          <header class="lobby-browser-header sb-mp-sheet__header sb-sheet__head">
+            <div class="sb-mp-sheet__heading sb-sheet__titles">
               <p class="sb-eyebrow">Stack · Online versus</p>
-              <h2 class="sb-mp-sheet__title" id="lobby-browser-title">Online versus</h2>
+              <h2 class="sb-mp-sheet__title sb-sheet__title" id="lobby-browser-title">Online versus</h2>
               <p class="sb-mp-sheet__lede" id="lobby-browser-lede">Join an open match, drop into one under way, or create your own.</p>
             </div>
-            <button type="button" class="sb-btn sb-btn--quiet sb-mp-close" id="close-lobby-browser" aria-label="Close and return to the menu"><span>Close</span><kbd class="sb-kbd" data-key aria-hidden="true">Esc</kbd><kbd class="sb-kbd" data-pad aria-hidden="true">B</kbd></button>
+            <button type="button" class="sb-btn sb-sheet__close sb-mp-close" id="close-lobby-browser" aria-label="Close and return to the menu"><span>Close</span><kbd class="sb-kbd" data-key aria-hidden="true">Esc</kbd><kbd class="sb-kbd" data-pad aria-hidden="true">B</kbd></button>
           </header>
 
           <!-- The matches first; joining a friend by ID is the way in when the list can't
@@ -89,18 +117,17 @@ export class LobbyBrowser {
                 aria-describedby="join-by-id-hint join-by-id-error" />
               <button type="submit" class="sb-btn lobby-join-by-id__btn" id="join-by-id-btn">${mpIcon('join', 16)}<span>Join</span></button>
             </div>
-            <p class="join-by-id-hint sb-mp-help" id="join-by-id-hint">The host sees the ID in their waiting room. Steam invites and Join game work too.</p>
+            <p class="join-by-id-hint sb-mp-help" id="join-by-id-hint">The host of a public or friends match sees the ID in their waiting room. Steam invites and Join game work too.</p>
             <p class="join-by-id-error sb-mp-alert" id="join-by-id-error" role="alert" hidden></p>
           </form>
 
           <footer class="lobby-browser-footer sb-mp-sheet__footer">
             <ul class="sb-hints sb-mp-sheet__hints" aria-hidden="true">
-              <li><kbd class="sb-kbd" data-key>Esc</kbd><kbd class="sb-kbd" data-pad>B</kbd>Back</li>
+              <li><kbd class="sb-kbd" data-key>Esc</kbd><kbd class="sb-kbd" data-pad>B</kbd>Close</li>
               <li><kbd class="sb-kbd" data-key>Tab</kbd>Move</li>
             </ul>
             <p class="lobby-count sb-mp-count" aria-live="polite"><span id="lobby-count">0</span> <span class="lobby-count__label">matches listed</span></p>
             <div class="sb-mp-sheet__actions">
-              <button type="button" class="sb-btn sb-btn--quiet" id="lobby-browser-back">Back</button>
               <button type="button" class="sb-btn sb-btn--primary" id="create-match-btn">${mpIcon('plus', 16)}<span>Create match</span></button>
             </div>
           </footer>
@@ -129,7 +156,6 @@ export class LobbyBrowser {
    */
     setupEventListeners() {
         this.container.querySelector('#close-lobby-browser').addEventListener('click', () => this.cancel());
-        this.container.querySelector('#lobby-browser-back')?.addEventListener('click', () => this.cancel());
         this.container.querySelector('.lobby-browser-overlay').addEventListener('click', () => this.cancel());
         this.container.querySelector('#create-match-btn').addEventListener('click', () => this.showCreateMatchModal());
         this.container.querySelector('#refresh-lobbies-btn').addEventListener('click', () => this.refresh());
@@ -289,7 +315,10 @@ export class LobbyBrowser {
                 const label = this.lobbies.length === 1 ? 'match listed' : 'matches listed';
                 if (labelEl && labelEl.textContent !== label) labelEl.textContent = label;
             })
-            .catch((err) => console.error('Failed to refresh lobbies:', err))
+            .catch((err) => {
+                if (this.isVisible && !this.destroyed) this.showError('Could not refresh Steam matches. Check Steam and refresh to try again.');
+                console.error('Failed to refresh lobbies:', err);
+            })
             .finally(() => { this.refreshPromise = null; });
         return this.refreshPromise;
     }
@@ -302,7 +331,8 @@ export class LobbyBrowser {
         const signature = JSON.stringify(this.lobbies.map((lobby) => [
             lobby.id, lobby.name, lobby.hostName, this.getMaxPlayers(lobby),
             this.getPlayerCount(lobby), this.getLobbyStatus(lobby), lobby.endCondition || 'frags',
-            lobby.endConditionValue ?? null,
+            lobby.endConditionValue ?? null, lobby.gameType ?? null, lobby.attackStyle ?? null,
+            lobby.compatibility ?? null,
         ]));
         if (signature === this.lastLobbyRenderSignature) return;
         this.lastLobbyRenderSignature = signature;
@@ -338,11 +368,19 @@ export class LobbyBrowser {
         const canDropIn = status === 'playing' && current < max;
         const id = this.escapeHtml(lobby.id);
         const name = this.escapeHtml(lobby.name || 'Unnamed match');
+        // A room on another version of the game cannot be played or watched from this one:
+        // say which side has to update instead of offering a join that would be refused.
+        const build = this.getLobbyBuild(lobby);
         let actionBtn;
-        if (joinable) {
+        if (build !== 'same') {
+            const [label, reason] = build === 'newer'
+                ? ['Update to join', `${name} runs a newer version of Serenity Blocks. Update the game to join.`]
+                : ['Older version', `${name} is hosted on an older version of Serenity Blocks. Ask the host to update.`];
+            actionBtn = `<button type="button" class="sb-btn lobby-action btn-disabled btn-other-version" disabled aria-label="${reason}" title="${reason}">${label}</button>`;
+        } else if (joinable) {
             actionBtn = `<button type="button" class="sb-btn lobby-action btn-join" data-lobby-id="${id}" aria-label="Join ${name}">${mpIcon('join', 16)}<span>Join</span></button>`;
         } else if (canDropIn) {
-            actionBtn = `<button type="button" class="sb-btn lobby-action btn-join btn-dropin" data-lobby-id="${id}" aria-label="Drop in to ${name} — you play from the next round">${mpIcon('dropin', 16)}<span>Drop in</span></button>`;
+            actionBtn = `<button type="button" class="sb-btn lobby-action btn-join btn-dropin" data-lobby-id="${id}" aria-label="Drop in to ${name}${dropInPromise(lobby)}">${mpIcon('dropin', 16)}<span>Drop in</span></button>`;
         } else {
             const disabledLabel = status === 'finished' ? 'Finished' : 'Full';
             actionBtn = `<button type="button" class="sb-btn lobby-action btn-disabled" disabled>${disabledLabel}</button>`;
@@ -352,12 +390,20 @@ export class LobbyBrowser {
         const filled = Math.round((Math.min(current, max) / max) * cells);
         const meter = Array.from({ length: cells }, (_, i) => (i < filled ? '<i class="is-filled"></i>' : '<i></i>')).join('');
         const goal = lobby.endConditionValue ? describeGoal(condition, lobby.endConditionValue) : conditionLabel(condition);
+        // Under the name: what kind of room it is, then who hosts it.
+        const about = [
+            describeLobbyKind(lobby),
+            lobby.hostName ? `Hosted by ${lobby.hostName}` : '',
+        ].filter(Boolean).join(' · ');
+        const watchBtn = build === 'same'
+            ? `<button type="button" class="sb-btn sb-btn--quiet lobby-action btn-watch" data-lobby-id="${id}" aria-label="Watch ${name}">${mpIcon('watch', 16)}<span>Watch</span></button>`
+            : '';
 
         return `
       <div class="lobby-item status-${this.escapeHtml(status)}" data-lobby-id="${id}" role="listitem">
         <span class="col-name">
           <strong>${name}</strong>
-          ${lobby.hostName ? `<span class="lobby-host">Hosted by ${this.escapeHtml(lobby.hostName)}</span>` : ''}
+          ${about ? `<span class="lobby-host">${this.escapeHtml(about)}</span>` : ''}
         </span>
         <span class="col-players">
           <span class="sb-meter lobby-capacity" role="img" aria-label="${current} of ${max} players">${meter}</span>
@@ -369,7 +415,7 @@ export class LobbyBrowser {
         </span>
         <span class="col-action">
           ${actionBtn}
-          <button type="button" class="sb-btn sb-btn--quiet lobby-action btn-watch" data-lobby-id="${id}" aria-label="Watch ${name}">${mpIcon('watch', 16)}<span>Watch</span></button>
+          ${watchBtn}
         </span>
       </div>
     `;
@@ -390,6 +436,14 @@ export class LobbyBrowser {
     }
 
     /**
+     * How the room's build stands against this one, from the number its host published
+     * (core/network/match-compatibility.js): 'same', 'older' or 'newer'.
+     */
+    getLobbyBuild(lobby) {
+        return compareMatchCompatibility(lobby.compatibility);
+    }
+
+    /**
    * Resolve a lobby's status, deriving it from capacity when not supplied.
    */
     getLobbyStatus(lobby) {
@@ -402,6 +456,7 @@ export class LobbyBrowser {
    * Check if player can join lobby
    */
     canJoinLobby(lobby) {
+        if (this.getLobbyBuild(lobby) !== 'same') return false;
         const status = this.getLobbyStatus(lobby);
         if (status === 'playing' || status === 'finished') return false;
         if (this.getPlayerCount(lobby) >= this.getMaxPlayers(lobby)) return false;

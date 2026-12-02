@@ -49,6 +49,7 @@
 import * as THREE from 'three/webgpu';
 import {
     CHALICE,
+    COLORS,
     DEG,
     ERUPTIONS,
     EVENT_ROWS,
@@ -120,6 +121,9 @@ import {
     windRunTable,
 } from './thermal-bloom-tsl.js';
 import { tierFor } from './thermal-bloom-quality.js';
+import {
+    createHourState, hourAt, hourColour, hourWheel,
+} from './thermal-bloom-hours.js';
 import { createSky } from './thermal-bloom-sky.js';
 import { createBasin } from './thermal-bloom-basin.js';
 import { createTerracesSteps, stairBakeArgs } from './thermal-bloom-terraces.js';
@@ -132,6 +136,7 @@ import {
 import { createPines } from './thermal-bloom-flora.js';
 import { createSnags } from './thermal-bloom-snags.js';
 import { burstCode, createBursts } from './thermal-bloom-bursts.js';
+import { createAura } from './thermal-bloom-aura.js';
 import { createMotes } from './thermal-bloom-motes.js';
 import {
     bakeCellular, bakeNoise, bakeRamp, bakeVapourNoise,
@@ -337,14 +342,63 @@ function* buildGeyserSteps(world) {
     return geyser;
 }
 
+/** The events' drops (the boil-overs, the jets, the chain's vents) and the great bow, as one part. */
+function buildFx(world) {
+    const bursts = createBursts(world.u, world.tier.burstDrops || 48);
+    const aura = createAura(world.u, world.tex);
+    const group = new THREE.Group();
+    group.name = 'ThermalBloomFxGroup';
+    group.add(bursts.mesh);
+    group.add(aura.mesh);
+    return {
+        mesh: group,
+        bursts,
+        aura,
+        dispose: () => {
+            [bursts, aura].forEach((p) => {
+                p.geometry.dispose();
+                p.material.dispose();
+            });
+        },
+    };
+}
+
+/**
+ * The far columns erupt by themselves: each on its own clock (a period of FAR_ERUPT.period[0] to
+ * [1] seconds by its place in the plan), a taller, denser column for FAR_ERUPT.length seconds.
+ * Closed form in the clock (seek-safe): 0 at rest … 1 in full eruption.
+ */
+export const FAR_ERUPT = Object.freeze({ period: Object.freeze([64, 150]), length: 15, quiet: 45 });
+export function farEruption(index, t) {
+    const h = (((index * 0.6180339887 + 0.137) % 1) + 1) % 1;
+    const period = FAR_ERUPT.period[0] + (FAR_ERUPT.period[1] - FAR_ERUPT.period[0]) * h;
+    const now = Math.max(0, Number(t) || 0);
+    const age = (now + period * ((index * 0.3819660113 + 0.41) % 1)) % period;
+    // (none begins in a session's first FAR_ERUPT.quiet seconds: the basin opens as composed)
+    if (now - age < FAR_ERUPT.quiet) return 0;
+    return smooth(0, 2.2, age) * (1 - smooth(FAR_ERUPT.length * 0.55, FAR_ERUPT.length, age));
+}
+
+/** How long the springs stay cold after a game over before they warm again by themselves (s). */
+export const COLD_HOLD = 9;
+
+/** How long a perfect clear's great bow stands, and how much of it four lines raise (0..1). */
+export const GREAT_BOW = Object.freeze({
+    perfect: Object.freeze({
+        from: 1.4, full: 4.2, hold: 13, gone: 21,
+    }),
+    quad: Object.freeze({
+        from: 1.0, full: 2.6, hold: 6, gone: 11, share: 0.34,
+    }),
+});
+
 /** Builders of the parts that exist so far. */
 const PART_BUILDERS = Object.freeze({
     sky: (world) => createSky(world.u, world.tier, world.tex),
     basin: (world) => createBasin(world.u, world.tier, world.tex),
     steam: buildSteam,
     flora: buildFlora,
-    // The events' drops (the boil-overs, the jets, the chain's vents).
-    fx: (world) => createBursts(world.u, world.tier.burstDrops || 48),
+    fx: buildFx,
 });
 
 /**
@@ -412,12 +466,17 @@ const CLOCK_WRAP = 4096;
  */
 const LADDER_OUT_STEP = 0.3;
 /** Lock springs that may still be fading into the ground beyond the live ones (bounded GPU). */
-const SPRINGS_FADING = 3;
+const SPRINGS_FADING = 5;
 /** A boil-over asked to make room thins away over this long instead of vanishing (seconds). */
 const BOIL_THIN = 0.8;
+/**
+ * The events' steam bodies share the march's slots (what the basin's own steam and the eruptions
+ * leave): newest first, each eased in over `in` seconds and out over `out` when it must give way.
+ */
+const VAPOUR_ADMIT = Object.freeze({ in: 0.35, out: 0.6, margin: 3 });
 /** Boil-overs in the air at once (the oldest beyond BOILS_SOFT thin away to make room). */
 const BOILS_SOFT = 8;
-const BOILS_MAX = 12;
+const BOILS_MAX = 16;
 /** A back-to-back clear's answer at the Consort: a burst off its pool (§3.5), fed by the next. */
 const CONSORT_KICK = Object.freeze({
     delay: 0.15, rise: 0.45, hold: 0.9, fall: 0.8, steam: 0, height: 9,
@@ -451,6 +510,7 @@ function emptyCounts() {
         seasonSteps: 0,
         gameOvers: 0,
         refills: 0,
+        flowers: 0,
     };
 }
 
@@ -499,9 +559,13 @@ export class ThermalBloomWorld {
             sun: hexToLinear(s.sun),
             streamer: hexToLinear(s.streamer || '#E07FA0'),
         }));
-        /** Held values (the playground's season/heat/breath/gust; null = the clock's own). */
+        /** The day (thermal-bloom-hours.js): the hour the clock stands in, blended. */
+        this.hour = createHourState();
+        this._pearlRgb = hexToLinear(COLORS.hazePearl);
+        this._plateauRgb = hexToLinear(COLORS.plateau);
+        /** Held values (the playground's season/hour/heat/breath/gust; null = the clock's own). */
         this.held = {
-            season: null, heat: null, breath: null, gust: null, sunAz: null, sunEl: null,
+            season: null, hour: null, heat: null, breath: null, gust: null, sunAz: null, sunEl: null,
         };
         this._post = {
             exposure: 1,
@@ -604,6 +668,12 @@ export class ThermalBloomWorld {
         this.b2bAt = -1e6;
         this.floodAt = -1e6;
         this.sympathyAt = -1e6;
+        /** The Iris's flower: when it last opened, how many petals' worth (1..4), and its turn. */
+        this.flower = { at: -1e6, level: 1, turn: 0 };
+        /** The springs' own light from play (the chain's heat, a four, a perfect clear): eased. */
+        this.playGlow = 0;
+        /** How cold a game over has left the springs (0..1, eased; they warm again by themselves). */
+        this.cold = 0;
         this.lastB2BBreak = -1e6;
         this.drain = { at: -1e6, refillAt: -1e6 };
         this.lastEventAt = -1e6;
@@ -635,6 +705,11 @@ export class ThermalBloomWorld {
         this.rosettes = [];
         this.drained = 0;
         this.consortWet = 0;
+        /** The events' bodies' stable identities, and how far each is admitted to the march. */
+        this._uid = 0;
+        this._admit = new Map();
+        this._retired = new Set();
+        this._admitAt = null;
         this.phase = time % CLOCK_WRAP;
         this.counts = emptyCounts();
     }
@@ -1513,6 +1588,9 @@ export class ThermalBloomWorld {
      */
     static goOut(b, at) {
         if (b.outAt >= 0) return;
+        // (its wisp keeps the timeline it was born on)
+        b.hotStart = b.start;
+        b.hotLife = b.life;
         if (!b.vent && b.life !== BLOOM_OUT.life) {
             const age = Math.max(0, at - b.start);
             b.start = at - Math.min(BLOOM_OUT.life * 0.98, age * (BLOOM_OUT.life / Math.max(1, b.life)));
@@ -1535,36 +1613,51 @@ export class ThermalBloomWorld {
         if (!u?.tables?.bursts) return;
         const rows = u.tables.bursts;
         let n = 0;
+        // When more are in the air than there are slots, the chain's fountains (its gauge) keep
+        // theirs and then the newest do: what gives way has nearly landed.
+        const wanted = this._burstWant || (this._burstWant = []);
+        wanted.length = 0;
         this.boils = this.boils.filter((b) => t - b.start < ThermalBloomWorld.boilLife(b)
             && !(b.cut >= 0 && t - b.cut >= BOIL_THIN && t - b.start > 3));
-        for (let i = this.boils.length - 1; i >= 0 && n < BURST_SLOTS; i--) {
+        // (pooled: a frame allocates nothing)
+        const spare = this._burstPool || (this._burstPool = []);
+        const want = (start, x, y, z, r, g, b, code) => {
+            if (wanted.length >= spare.length) spare.push({});
+            const w = spare[wanted.length];
+            w.start = start;
+            w.x = x;
+            w.y = y;
+            w.z = z;
+            w.r = r;
+            w.g = g;
+            w.b = b;
+            w.code = code;
+            wanted.push(w);
+        };
+        for (let i = this.boils.length - 1; i >= 0; i--) {
             const b = this.boils[i];
             if (t - b.start > 3) continue;
             const scale = b.cell * (b.hard ? 1.2 + 0.7 * b.drop : 2) * (b.narrow ? 0.55 : 1);
-            rows[n * 2].set(b.x, b.y, b.z, this.toPhase(b.start));
             const kind = b.hard ? BURST_KIND.jet : BURST_KIND.splash;
-            rows[n * 2 + 1].set(b.rgb[0], b.rgb[1], b.rgb[2], burstCode(kind, scale));
-            n += 1;
-            if (b.hard && n < BURST_SLOTS) {
-                rows[n * 2].set(b.x, b.y, b.z, this.toPhase(b.start + 0.05));
-                rows[n * 2 + 1].set(b.rgb[0], b.rgb[1], b.rgb[2], burstCode(BURST_KIND.splash, b.cell * 2.6));
-                n += 1;
+            want(b.start, b.x, b.y, b.z, b.rgb[0], b.rgb[1], b.rgb[2], burstCode(kind, scale));
+            if (b.hard) {
+                const crown = burstCode(BURST_KIND.splash, b.cell * 2.6);
+                want(b.start + 0.05, b.x, b.y, b.z, b.rgb[0], b.rgb[1], b.rgb[2], crown);
             }
         }
         // The Seal: a splash of drops along each new lip as its pool fills and spills.
-        for (let i = this.fills.length - 1; i >= 0 && n < BURST_SLOTS; i--) {
+        for (let i = this.fills.length - 1; i >= 0; i--) {
             const f = this.fills[i];
             const a = t - f.start;
             if (!(a >= 0.3) || a > 3) continue;
             const y = f.side === 1 && this.parts.terraces?.heightAt ? this.parts.terraces.heightAt(f.x, f.z) : 0;
-            rows[n * 2].set(f.x, y, f.z, this.toPhase(f.start + 0.35));
-            rows[n * 2 + 1].set(0.55, 0.95, 1.0, burstCode(BURST_KIND.splash, f.cell * 2.2));
-            n += 1;
+            want(f.start + 0.35, f.x, y, f.z, 0.55, 0.95, 1.0, burstCode(BURST_KIND.splash, f.cell * 2.2));
         }
         // The ladder: each live vent's fountain, lit by the chain's heat; it stops when the chain
         // breaks (a last splash as it blows out).
         const heat = ThermalBloomWorld.heatColour(this.ladderChain(t), this._heatRgb || (this._heatRgb = [0, 0, 0]));
         this.ladder = this.ladder.filter((v) => !(v.out > v.start) || t - v.out < 3);
+        wanted.sort((p, q) => q.start - p.start);
         for (let i = this.ladder.length - 1; i >= 0 && n < BURST_SLOTS; i--) {
             const v = this.ladder[i];
             const blown = v.out > v.start;
@@ -1579,6 +1672,12 @@ export class ThermalBloomWorld {
                 rows[n * 2 + 1].set(vc[0], vc[1], vc[2], burstCode(BURST_KIND.splash, v.cell * 2.2));
                 n += 1;
             }
+        }
+        for (let i = 0; i < wanted.length && n < BURST_SLOTS; i++) {
+            const w = wanted[i];
+            rows[n * 2].set(w.x, w.y, w.z, this.toPhase(w.start));
+            rows[n * 2 + 1].set(w.r, w.g, w.b, w.code);
+            n += 1;
         }
         u.burstCount.value = n;
     }
@@ -1802,7 +1901,12 @@ export class ThermalBloomWorld {
         }
         // A back-to-back clear: the Consort answers with a burst off its pool, the next one
         // feeding it higher (§3.5).
-        if (C.b2b) this.consortKick.feed(t, 1);
+        if (C.b2b) {
+            this.consortKick.feed(t, 1);
+            // …and the Iris blooms: a flower of light opens out of its rim, more petals the longer
+            // the back-to-back chain has run.
+            this.bloomIris(t, Math.max(1, this.b2b));
+        }
         // Each cascade wave past the first kicks a spouter on the mound, higher the deeper it
         // runs; from the third the fumaroles across the basin chuff with it.
         if (C.cascade >= 2) {
@@ -1832,10 +1936,54 @@ export class ThermalBloomWorld {
         p.fedAt = t;
         if (!(t - p.renewAt - RENEW.delay < RENEW.sweep)) p.renewAt = t;
         this.sleeperCol.feed(t, 1);
+        // The whole basin answers: the Iris opens every petal, and the Consort fires with the
+        // Sleeper (the far columns swell near to far, and the great bow stands in the fall-back).
+        this.bloomIris(t, 4);
+        this.consortCol.feed(t, 1);
+        // (and the Chalice with them: three columns stand at once, the only time they do)
+        this.quad.feed(t, 1);
         this.counts.perfects += 1;
         if (clear) this.surge.clear(PERFECT_ALONE, t);
         this.blooms.forEach((b) => { b.life = Math.min(b.life, t - b.start + 0.4); });
         this.lastEventAt = t;
+    }
+
+    /**
+     * The Iris blooms: a flower of light opens out of its rim over a second and a half and fades
+     * over the next four (the basin's shader draws it from `u.flowerAt`). A bloom still opening
+     * is not restarted: it takes the higher level, so quick back-to-back clears build one flower.
+     */
+    bloomIris(t, level = 1) {
+        const f = this.flower;
+        const lv = Math.max(1, Math.min(4, Math.round(Number(level) || 1)));
+        if (t - f.at < 0.9) {
+            f.level = Math.max(f.level, lv);
+            return;
+        }
+        f.at = t;
+        f.level = lv;
+        f.turn = (f.turn + 2.399963) % TAU;
+        this.counts.flowers += 1;
+    }
+
+    /**
+     * How much of the great bow stands at t (0..1) and its outer bow's share: the whole double
+     * bow in a perfect clear's fall-back, a paler single bow while four lines' column rains.
+     */
+    greatBowAt(t, out = { amount: 0, second: 0 }) {
+        const P = GREAT_BOW.perfect;
+        const Q = GREAT_BOW.quad;
+        const pAge = t - this.perfect.at;
+        const pLate = t - this.perfect.fedAt;
+        const perfect = pAge >= 0 && pLate < P.gone
+            ? smooth(P.from, P.full, pAge) * (1 - smooth(P.hold, P.gone, pLate)) : 0;
+        const qAge = t - this.quad.at;
+        const qLate = t - this.quad.kickAt;
+        const quad = qAge >= 0 && qLate < Q.gone
+            ? Q.share * smooth(Q.from, Q.full, qAge) * (1 - smooth(Q.hold, Q.gone, qLate)) : 0;
+        out.amount = Math.max(perfect, quad);
+        out.second = perfect > quad ? 0.5 : 0;
+        return out;
     }
 
     /** A cascade wave's kick at one of the mound's spouters (the oldest kick gives way). */
@@ -2029,7 +2177,7 @@ export class ThermalBloomWorld {
     pushFill(x, z, side, index, start, cell = 2) {
         const code = side * 100 + index;
         const fill = {
-            x, z, start, code, side, cell: Math.max(0.3, cell),
+            x, z, start, code, side, cell: Math.max(0.3, cell), steamAt: start,
         };
         if (this.fills.length >= EVENT_SLOTS.fills) {
             const near = Math.max(0.3, cell) * 1.5;
@@ -2679,14 +2827,21 @@ export class ThermalBloomWorld {
             if (t - this.sympathyAt > every) this.sympathyAt = t;
         }
 
+        // ── A game over: the springs go cold (the colour bleaches, their own light goes out, the
+        // eye draws back), hold it a while, and warm again by themselves; the next run warms them
+        // at once. (The Chalice's pools stay drained until that run: `drained`, below.) ──
+        const coldOn = this.drain.at > this.drain.refillAt && t - this.drain.at < COLD_HOLD;
+        this.cold += ((coldOn ? 1 : 0) - this.cold) * approach(coldOn ? 1 / 1.1 : 1 / 3.2, dt);
+
         // ── The gauges ──
         const heat = this.held.heat !== null ? clamp01(this.held.heat) : null;
         // The eye never widens under the card: its heat stops 0.02 of the screen short of it. A
         // fever keeps it widening past the chain's own cap.
+        // (at a game over the eye closes a little: the pool draws back from its rim)
         const heatTarget = Math.min(
             heat !== null ? heat * 0.5 : eyeHeat(this.combo, this.level) + 0.1 * fever,
             this.eyeHeatCap(),
-        );
+        ) - 0.16 * this.cold;
         this.heat += (heatTarget - this.heat) * approach(this.combo > 0 || fever > 0.05 ? 3 : 1 / 4, dt);
         // (a fever pushes the fingers' wet front a notch and a half past the chain's last)
         const reachTarget = heat !== null ? 1 + heat * 0.96 : fingerReach(this.combo) + 0.18 * fever;
@@ -2700,13 +2855,17 @@ export class ThermalBloomWorld {
         else if (t - this.quad.kickAt < 6) vividTarget = Math.max(vividTarget, 1.18);
         this.vivid += (vividTarget - this.vivid) * approach(1 / VIVID_TAU, dt);
 
+        // ── The day: the hour the clock stands in (held by the playground's hour) ──
+        const hour = hourAt(this.held.hour !== null ? this.held.hour : hourWheel(t), this.hour);
+
         // ── Weather ──
         const breath = this.held.breath !== null ? clamp01(this.held.breath) : breathAt(t);
         const wind = windAt(t, this._wind);
         u.breath.value = breath;
-        // The basin boils harder under hot play: more steam off every vent and pool.
+        // The basin boils harder under hot play: more steam off every vent and pool. A cold dawn
+        // steams hardest of the hours.
         u.steam.value = steamForBreath(breath) * this.seasonValue('steam') * (1 - 0.45 * (this.drained || 0))
-            * (1 + 0.14 * hot + 0.2 * fever);
+            * (1 + 0.14 * hot + 0.2 * fever) * hour.steam;
         const heading = WIND_HEADING + wind.angle; // the breeze leans the steam to the right
         u.windDir.value.set(Math.cos(heading), Math.sin(heading));
         u.windSpeed.value = wind.speed;
@@ -2746,6 +2905,22 @@ export class ThermalBloomWorld {
         u.frontRadius.value = frontR;
         u.heat.value = this.heat;
         u.reach.value = this.reach;
+        // ── The springs' own light: the hour's (the heat shows as the light falls), raised by
+        // play (the chain's heat link by link, a fever, four lines, a perfect clear) and put out
+        // by a game over until the next run ──
+        const quadAge = t - this.quad.kickAt;
+        const quadGlow = 0.55 * smooth(0.3, 1.2, quadAge) * (1 - smooth(4, 9, quadAge));
+        const perfectGlow = t - p.fedAt < 22 ? smooth(0.4, 2.0, t - p.at) * (1 - smooth(12, 22, t - p.fedAt)) : 0;
+        const playTarget = Math.min(1, Math.max(0.85 * smooth(2, 9, this.combo) + 0.3 * fever, quadGlow, perfectGlow));
+        this.playGlow += (playTarget - this.playGlow) * approach(playTarget > this.playGlow ? 2.5 : 0.6, dt);
+        u.glow.value = (hour.glow + this.playGlow * (1.1 - 0.75 * hour.glow)) * (1 - 0.92 * this.cold);
+        u.cold.value = this.cold;
+        u.flowerAt.value = this.toPhase(this.flower.at);
+        u.flowerLevel.value = this.flower.level;
+        u.flowerTurn.value = this.flower.turn;
+        // The great bow (thermal-bloom-aura.js): a perfect clear's, and a paler one at four lines.
+        const bowNow = this.greatBowAt(t, this._bowNow || (this._bowNow = { amount: 0, second: 0 }));
+        this.parts.fx?.aura?.setBow(bowNow.amount, bowNow.second);
 
         // ── The sun: eased toward the solution, never while an eruption is live ──
         const erupting = t - this.quad.kickAt < 20;
@@ -2783,10 +2958,15 @@ export class ThermalBloomWorld {
 
         // ── Post ──
         const post = this._post;
-        // The springs sigh at a game over: the light dims a little until the next run.
-        post.exposure = 1 - 0.12 * (this.drained || 0);
+        // The springs sigh at a game over: the light dims a little until the next run. The hour
+        // sets the eye's adaptation (wide open at night), its saturation and its grade.
+        post.exposure = hour.exposure * (1 - 0.12 * (this.drained || 0));
         post.iris = 1;
-        post.sat = this.seasonValue('sat');
+        post.sat = this.seasonValue('sat') * hour.sat * (1 - 0.3 * this.cold);
+        for (let i = 0; i < 3; i++) {
+            post.gradeShadow[i] = hour.gradeShadow[i];
+            post.gradeLight[i] = hour.gradeLight[i];
+        }
         post.vivid = this.vivid;
         // A perfect clear: the light itself swells for a few seconds (the bloom, never the
         // exposure), as the Sleeper wakes (a second one holds it).
@@ -2826,6 +3006,9 @@ export class ThermalBloomWorld {
                 key: 0,
                 pri: 0,
                 order: 0,
+                id: -1,
+                born: 0,
+                drop: false,
             }));
             this._vapourList = [];
         }
@@ -2845,9 +3028,13 @@ export class ThermalBloomWorld {
          * fast its billows climb in m/s: RISE unless given). A plume trails its vent: its axis bends
          * with the wind's history; any other body leans as one.
          */
-        const add = (kind, seed, x, y, z, h, r0, r1, density, lean, under = null, rise = VAPOUR_RISE) => {
+        // (`id` and `born`: an event body's identity and birth, for the admission; -1 = always shown)
+        const add = (kind, seed, x, y, z, h, r0, r1, density, lean, under, rise = VAPOUR_RISE, id = -1, born = 0) => {
             if (!(density > 1e-3) || !(h > 0.2) || list.length >= pool.length) return;
             const b = pool[list.length];
+            b.id = id;
+            b.born = born;
+            b.drop = false;
             b.rise = rise;
             if (kind === VAPOUR_KIND.plume) plumeDrift(this.time, x, z, h, riseForLean(lean), run, centre, b.drift);
             else rigidDrift(this.time, x, z, h, lean, centre, gustPhase, b.drift);
@@ -2873,6 +3060,8 @@ export class ThermalBloomWorld {
         };
         this._vapourPri = 0;
         this.vapourSources(t, add, plan);
+        this.admitVapour(list, t);
+        // (a safety net: the admission keeps the list within the slots)
         if (list.length > VAPOUR_SLOTS) {
             list.sort((a, b) => a.pri - b.pri || b.density - a.density || b.order - a.order);
             list.length = VAPOUR_SLOTS;
@@ -2892,6 +3081,105 @@ export class ThermalBloomWorld {
             rows[o + 5].set(d[8], d[9], d[10], d[11]);
         }
         u.vapourCount.value = n;
+    }
+
+    /**
+     * The march draws VAPOUR_SLOTS bodies. The basin's own steam and the eruptions always stand;
+     * the events' bodies (those added with an identity) share what is left, newest first. Each
+     * carries an admission (0..1) that eases: one that must give way to newer ones thins away over
+     * VAPOUR_ADMIT.out, and a new one begins only once a slot is free. Under quick play the old
+     * cut (the densest kept, re-chosen every frame) swapped bodies in and out of the march hundreds
+     * of times a minute, each a pop of steam; now nothing is cut while it shows.
+     */
+    admitVapour(list, t) {
+        const admit = this._admit || (this._admit = new Map());
+        const dt = this._admitAt === null || this._admitAt === undefined
+            ? 0 : Math.min(0.1, Math.max(0, t - this._admitAt));
+        this._admitAt = t;
+        const events = this._admitEvents || (this._admitEvents = []);
+        events.length = 0;
+        let fixed = 0;
+        list.forEach((b) => {
+            if (b.id >= 0) events.push(b);
+            else fixed += 1;
+        });
+        if (!events.length) {
+            admit.clear();
+            this._retired?.clear();
+            return;
+        }
+        const budget = Math.max(0, VAPOUR_SLOTS - fixed);
+        events.sort((a, b) => b.born - a.born || a.id - b.id);
+        let showing = 0;
+        events.forEach((b) => {
+            if ((admit.get(b.id) || 0) > 0) showing += 1;
+        });
+        // (when the basin's own steam grows into the events' share, those leaving go faster)
+        const outRate = showing > budget ? 3 : 1;
+        const seen = this._admitSeen || (this._admitSeen = new Set());
+        seen.clear();
+        // (a body that gave its slot up stays gone: one that came back once newer ones had died
+        // would be a plume fading away and then returning)
+        const retired = this._retired || (this._retired = new Set());
+        events.forEach((b, rank) => {
+            seen.add(b.id);
+            if (retired.has(b.id)) {
+                b.drop = true;
+                return;
+            }
+            const was = admit.get(b.id) || 0;
+            let want = rank < budget ? 1 : 0;
+            // (a body begins only well inside the share, so the next few newer ones do not push
+            // it straight back out: no faint blip of steam that comes and goes at once)
+            if (was <= 0 && rank >= budget - VAPOUR_ADMIT.margin) want = 0;
+            if (was <= 0 && want > 0) {
+                if (showing >= budget) want = 0;
+                else showing += 1;
+            }
+            const now = want > was
+                ? Math.min(1, was + dt / VAPOUR_ADMIT.in)
+                : Math.max(0, was - (dt * outRate) / VAPOUR_ADMIT.out);
+            // A capture's first frame (no time has passed) shows what stands at once.
+            const shown = dt === 0 && want > 0 && was === 0 ? 1 : now;
+            if (!(shown > 0)) {
+                admit.delete(b.id);
+                if (was > 0) retired.add(b.id);
+                b.drop = true;
+                return;
+            }
+            admit.set(b.id, shown);
+            b.density *= smooth(0, 1, shown);
+        });
+        admit.forEach((_, id) => {
+            if (!seen.has(id)) admit.delete(id);
+        });
+        retired.forEach((id) => {
+            if (!seen.has(id)) retired.delete(id);
+        });
+        let w = 0;
+        for (let i = 0; i < list.length; i++) {
+            const b = list[i];
+            if (b.drop) b.drop = false;
+            else list[w++] = b;
+        }
+        list.length = w;
+    }
+
+    /**
+     * A stable identity for an event's object (a boil-over, a fill, a rung, a devil, a spring):
+     * its steam bodies are `uid · 8 + part`, and their billows' seed is drawn from it, so no
+     * body changes shape when an older one before it in its list goes.
+     */
+    uidOf(o) {
+        if (!(o.uid >= 0)) {
+            this._uid = (this._uid || 0) + 1;
+            o.uid = this._uid;
+        }
+        return o.uid;
+    }
+
+    seedOf(o, part = 0) {
+        return (this.uidOf(o) * 37 + part * 13 + 11) % 64;
     }
 
     /** The bodies at rest and the events' (see writeVapour). */
@@ -2989,19 +3277,28 @@ export class ThermalBloomWorld {
                 ? smooth(0.6 + delay, 2.4 + delay, perfectAge) * (1 - smooth(14, 22, perfectLate)) : 0;
             // Every third vent breathes a broad low bank drifting off the flats, not a column.
             const bank = i % 3 === 1;
-            const glow = sym > 0 || fever > 0.01;
+            // Each erupts by itself now and then (its own clock): a taller, denser column.
+            const own = bank ? 0 : farEruption(i, t);
+            // By night each is lit from below by its own vent: its pool's pale turquoise (never
+            // an orange, which reads as fire under smoke).
+            const night = 0.3 * u.glow.value;
+            const glow = sym > 0 || fever > 0.01 || night > 0.01 || own > 0.01;
             add(
                 VAPOUR_KIND.plume,
                 seed,
                 p.x,
                 p.base,
                 p.z,
-                p.height * (bank ? 0.42 : 1) * (1 + 0.9 * sym + boil),
-                p.r0 * (bank ? 2.6 : 0.7 + 0.5 * sym + 0.15 * boil),
-                p.r1 * (bank ? 2.0 : 0.9 + 0.6 * sym + 0.3 * boil),
-                0.55 * p.density * steam * (bank ? 0.7 : 1) * (1 + 0.5 * sym + 0.35 * boil),
+                p.height * (bank ? 0.42 : 1) * (1 + 1.2 * sym + boil + 0.85 * own),
+                p.r0 * (bank ? 2.6 : 0.7 + 0.5 * sym + 0.15 * boil + 0.25 * own),
+                p.r1 * (bank ? 2.0 : 0.9 + 0.6 * sym + 0.3 * boil + 0.35 * own),
+                0.55 * p.density * steam * (bank ? 0.7 : 1) * (1 + 0.6 * sym + 0.35 * boil + 0.7 * own),
                 bank ? lean * 2.5 : lean,
-                glow ? [0.5 * sym + 0.3 * fever, 0.42 * sym + 0.19 * fever, 0.3 * sym + 0.09 * fever] : null,
+                glow ? [
+                    0.24 * sym + 0.3 * fever + 0.14 * night + 0.2 * own,
+                    0.2 * sym + 0.19 * fever + 0.42 * night + 0.17 * own,
+                    0.14 * sym + 0.09 * fever + 0.48 * night + 0.12 * own,
+                ] : null,
                 // Their billows climb with their puffs: a far column visibly breathes upward.
                 riseForLean(bank ? lean * 2.5 : lean) * 0.7,
             );
@@ -3102,9 +3399,12 @@ export class ThermalBloomWorld {
         this._vapourPri = 2;
         // The Seal: as each new lip sets and its pool fills, a curtain of steam lifts off the
         // rim (two puffs along it), lit from below by the pool's turquoise, and drifts away.
-        this.fills.forEach((f, i) => {
-            const a = t - f.start;
-            if (!(a >= 0.2) || a > 4.5) return;
+        this.fills.forEach((f) => {
+            // (its steam keeps the time it was born: a top-up holds the pool at the brim, never
+            // re-lifts a curtain already thinning)
+            const steamAt = f.steamAt ?? f.start;
+            const a = t - steamAt;
+            if (!(a >= 0.2) || a > 3.6) return;
             const c = f.cell;
             const y = f.side === 1 && this.parts.terraces?.heightAt ? this.parts.terraces.heightAt(f.x, f.z) : 0;
             // Along the rim: across the Stair, or round the Iris.
@@ -3123,22 +3423,35 @@ export class ThermalBloomWorld {
             const g = 1 - Math.exp(-(a - 0.2) / 0.6);
             const glow = 2.2 * (1 - smooth(0.6, 3.5, a));
             const under = [0.12 * glow, 0.75 * glow, 0.85 * glow];
-            const dens = 1.25 * smooth(0.2, 0.5, a) * (1 - smooth(2.2, 4.5, a));
-            // A curtain: four narrow plumes side by side along the rim, rising as one sheet.
-            for (let k = 0; k < 4; k++) {
-                const off = c * 1.45 * (k - 1.5);
+            // The rows of one clear seal side by side: a newer curtain beside this one (on its
+            // side, within a few cells) takes its place as it rises, so a clear of four rows
+            // reads as one sheet of steam, not four stacked ones (and never fills the march).
+            let newer = 0;
+            this.fills.forEach((o) => {
+                const oAt = o.steamAt ?? o.start;
+                if (o === f || o.side !== f.side || !(oAt > steamAt)) return;
+                if (Math.hypot(o.x - f.x, o.z - f.z) < 2.6 * c) newer += smooth(0.2, 1.4, t - oAt);
+            });
+            const dens = 1.25 * smooth(0.2, 0.75, a) * (1 - smooth(1.8, 3.6, a)) * (1 - smooth(0.5, 1.8, newer));
+            // A curtain: two plumes side by side along the rim, rising as one sheet.
+            const fid = this.uidOf(f) * 8;
+            for (let k = 0; k < 2; k++) {
+                const off = c * 1.7 * (k - 0.5);
                 add(
                     VAPOUR_KIND.plume,
-                    (47 + i * 5 + k) % 64,
+                    this.seedOf(f, k),
                     f.x + rx * off,
                     y + c * 0.7 * Math.max(0, a - 1.4),
                     f.z + rz * off,
-                    c * (2.4 + 5.2 * g) * (0.85 + 0.3 * ((k * 0.618) % 1)),
-                    c * 0.9,
-                    c * (1.5 + 0.9 * g),
+                    c * (2.4 + 5.2 * g) * (0.9 + 0.2 * k),
+                    c * 1.2,
+                    c * (2.1 + 1.2 * g),
                     dens,
                     0.12,
                     under,
+                    undefined,
+                    fid + k,
+                    steamAt,
                 );
             }
         });
@@ -3154,7 +3467,7 @@ export class ThermalBloomWorld {
             // (a fever keeps them climbing past the chain's own count, white-hot)
             const tower = Math.max(0, chain - 6) + 2.5 * this.surgeFever;
             const whiteHot = Math.max(smooth(8, 10, chain), 0.8 * this.surgeFever);
-            this.ladder.forEach((v, i) => {
+            this.ladder.forEach((v) => {
                 const a = t - v.start;
                 if (!(a >= 0)) return;
                 // (a vent the break has not reached yet still stands: the thermometer cools from the top)
@@ -3168,12 +3481,15 @@ export class ThermalBloomWorld {
                 const glow = 2.6 + 0.35 * rung + 2.4 * whiteHot;
                 const vc = v.rgb || heat;
                 const under = [vc[0] * glow, vc[1] * glow, vc[2] * glow];
+                // (the chain's gauge goes before the other events' steam: it is ranked newest)
+                const vid = this.uidOf(v) * 8;
+                const vborn = v.start + 1e5;
                 if (a < 0.6) {
                     // The rung opens with a flash: a bright puff off its spring.
-                    const fl = 1 - smooth(0.1, 0.6, a);
+                    const fl = (1 - smooth(0.1, 0.6, a)) * smooth(0, 0.08, a);
                     add(
                         VAPOUR_KIND.puff,
-                        (41 + i * 3) % 64,
+                        this.seedOf(v, 0),
                         v.x,
                         v.y,
                         v.z,
@@ -3183,6 +3499,9 @@ export class ThermalBloomWorld {
                         1.6 * fl,
                         0.1,
                         [vc[0] * 7 * fl, vc[1] * 7 * fl, vc[2] * 7 * fl],
+                        undefined,
+                        vid,
+                        vborn,
                     );
                 }
                 if (!blown || since < 0.9) {
@@ -3190,7 +3509,7 @@ export class ThermalBloomWorld {
                     const lift = blown ? c * 3.5 * smooth(0, 0.9, since) : 0;
                     add(
                         VAPOUR_KIND.plume,
-                        (11 + i * 5) % 64,
+                        this.seedOf(v, 1),
                         v.x,
                         v.y + lift,
                         v.z,
@@ -3200,6 +3519,9 @@ export class ThermalBloomWorld {
                         1.9 * smooth(0, 0.2, a) * (1 - smooth(0.15, 0.9, since)),
                         0.06,
                         under,
+                        undefined,
+                        vid + 1,
+                        vborn,
                     );
                 }
                 if (blown && since < 2.8) {
@@ -3211,7 +3533,7 @@ export class ThermalBloomWorld {
                     const rz = u.camRight.value.z * away;
                     add(
                         VAPOUR_KIND.puff,
-                        (29 + i * 7) % 64,
+                        this.seedOf(v, 2),
                         v.x + rx * since * c * 2.2,
                         v.y + c * (1.2 + since * 2.6),
                         v.z + rz * since * c * 2.2,
@@ -3221,33 +3543,40 @@ export class ThermalBloomWorld {
                         1.5 * smooth(0.02, 0.25, since) * (1 - smooth(1.4, 2.8, since)),
                         0.25,
                         [under[0] * 0.5, under[1] * 0.5, under[2] * 0.5],
+                        undefined,
+                        vid + 2,
+                        vborn,
                     );
                 }
             });
         }
         // The twist's devils: slender spinning columns off the Iris, their skirts lit from below by
         // the bands they cross (turquoise core, apricot hem), fading in at birth and out at the end.
-        this.devils.forEach((d, i) => {
+        this.devils.forEach((d) => {
             const a = t - d.start;
             if (!(a >= 0) || a > d.life || d.x === undefined) return;
             const fade = smooth(0, 0.6, a) * (1 - smooth(d.life - 1.2, d.life, a));
+            const did = this.uidOf(d) * 8;
             add(
                 VAPOUR_KIND.devil,
-                (53 + i * 3) % 64,
+                this.seedOf(d, 0),
                 d.x,
                 0,
                 d.z,
                 d.height * (0.6 + 0.4 * smooth(0, 1.2, a)),
                 d.radius * 0.7,
                 d.radius * 2.0,
-                3.0 * fade,
+                4.0 * fade,
                 0.04,
                 [0.5 * fade, 0.55 * fade, 0.45 * fade],
+                undefined,
+                did,
+                d.start,
             );
             // Its foot whips the water into a skirt of spray.
             add(
                 VAPOUR_KIND.puff,
-                (55 + i * 3) % 64,
+                this.seedOf(d, 1),
                 d.x,
                 -1,
                 d.z,
@@ -3257,47 +3586,65 @@ export class ThermalBloomWorld {
                 1.4 * fade,
                 0.04,
                 [0.05 * fade, 0.35 * fade, 0.42 * fade],
+                undefined,
+                did + 1,
+                d.start,
             );
         });
-        // The fresh springs keep breathing: a thin wisp off each of the newest while it is hot,
-        // lit in the piece's colour.
-        for (let i = this.blooms.length - 1, n = 0; i >= 0 && n < 4; i--) {
+        // The fresh springs keep breathing: a thin wisp off each while it is hot, lit in the
+        // piece's colour (when the slots are short the oldest thin away to make room).
+        for (let i = this.blooms.length - 1; i >= 0; i--) {
             const bl = this.blooms[i];
-            const a = t - bl.start;
-            const hot = 1 - smooth(bl.life * 0.12, bl.life * 0.3, a);
-            if (!(a > 2.5) || !(hot > 0.02)) continue;
-            n += 1;
+            const born = bl.hotStart ?? bl.start;
+            const a = t - born;
+            const hot = 1 - smooth((bl.hotLife ?? bl.life) * 0.12, (bl.hotLife ?? bl.life) * 0.3, a);
+            const leaving = bl.outAt >= 0 ? 1 - smooth(0, 1.2, t - bl.outAt) : 1;
+            if (!(a > 2.5) || !(hot * leaving > 0.02)) continue;
             const y = bl.side === 1 && this.parts.terraces?.heightAt ? this.parts.terraces.heightAt(bl.x, bl.z) : 0;
             const c = bl.cell || 2;
             const glow = 1.4 * hot;
             add(
                 VAPOUR_KIND.plume,
-                (59 + i) % 64,
+                this.seedOf(bl, 0),
                 bl.x,
                 y,
                 bl.z,
                 c * 5,
                 c * 0.5,
                 c * 2.2,
-                0.55 * hot * smooth(2.5, 4, a),
+                0.55 * hot * leaving * smooth(2.5, 4, a),
                 0.12,
                 [bl.rgb[0] * glow, bl.rgb[1] * glow, bl.rgb[2] * glow],
+                undefined,
+                this.uidOf(bl) * 8,
+                born,
             );
         }
         // The locks' boil-overs: a puff of steam swelling off each, lit from below by the piece's
         // colour while the bloom is fresh, lifting off the ground and drifting downwind as it thins.
-        this.boils.forEach((b) => {
+        this.boils.forEach((b, bi) => {
             const a = t - b.start;
             const life = ThermalBloomWorld.boilLife(b);
             if (!(a >= 0) || a > life) return;
-            const thinning = ThermalBloomWorld.boilThin(b, t);
+            // Quick play never piles a bank of steam over the Stair or the mats: each newer
+            // boil-over close by halves what an older one still breathes (the newest stands whole).
+            // (each newer one counts as it grows, so an older plume thins smoothly, never in a frame)
+            let newer = 0;
+            for (let j = bi + 1; j < this.boils.length; j++) {
+                const o = this.boils[j];
+                if (Math.hypot(o.x - b.x, o.z - b.z) < 12 * b.cell) newer += smooth(0, 1.2, t - o.start);
+            }
+            const thinning = ThermalBloomWorld.boilThin(b, t) * 0.5 ** Math.min(newer, 1.5)
+                * (1 - smooth(1.4, 2.6, newer));
             if (!(thinning > 0.001)) return;
             const c = b.cell * (b.hard ? 1.3 : 1);
             const slim = b.narrow ? 0.4 : 1;
             const g = 1 - Math.exp(-a / 0.9);
-            const glow = 4.5 * (1 - smooth(0.4, 4.5, a)) * thinning;
+            // (born over a fraction of a second, never in a frame: a burst, not a pop)
+            const glow = 3.6 * smooth(0, 0.25, a) * (1 - smooth(0.4, 4.5, a)) * thinning;
             const under = [b.rgb[0] * glow, b.rgb[1] * glow, b.rgb[2] * glow];
-            const density = 1.5 * smooth(0, 0.15, a) * (1 - smooth(life * 0.4, life, a)) * thinning;
+            const density = 1.5 * smooth(0, 0.3, a) * (1 - smooth(life * 0.4, life, a)) * thinning;
+            const bid = this.uidOf(b) * 8;
             // A plume off the new spring: it shoots up out of the boil-over in a second, billowing
             // as it climbs, sheared downwind, its foot lit in the piece's colour; then it lifts
             // off the ground and thins.
@@ -3312,9 +3659,12 @@ export class ThermalBloomWorld {
                     c * (0.7 + 0.5 * gr),
                     c * (1.2 + 2.6 * gr) * slim,
                     c * (1.6 + 3.2 * gr) * slim,
-                    1.3 * smooth(0, 0.08, a) * (1 - smooth(0.5, 1.4, a)) * thinning,
+                    1.3 * smooth(0, 0.22, a) * (1 - smooth(0.5, 1.4, a)) * thinning,
                     0.05,
                     [under[0] * 0.5, under[1] * 0.5, under[2] * 0.5],
+                    undefined,
+                    bid,
+                    b.start,
                 );
             }
             const lift = c * 0.9 * Math.max(0, a - 1.6);
@@ -3331,11 +3681,14 @@ export class ThermalBloomWorld {
                 density,
                 0.05,
                 under,
+                undefined,
+                bid + 1,
+                b.start,
             );
             if (b.hard) {
                 // The plunge's jet of steam, shot up with the drops.
                 const gj = 1 - Math.exp(-a / 0.35);
-                const dj = 1.3 * smooth(0, 0.1, a) * (1 - smooth(1.2, 3.5, a)) * thinning;
+                const dj = 1.3 * smooth(0, 0.2, a) * (1 - smooth(1.2, 3.5, a)) * thinning;
                 add(
                     VAPOUR_KIND.plume,
                     (b.seed + 17) % 64,
@@ -3349,6 +3702,9 @@ export class ThermalBloomWorld {
                     0.08,
                     // (a tall jet: its foot's colour faint, or a quarter of it reads as a pink pole)
                     [under[0] * 0.3, under[1] * 0.3, under[2] * 0.3],
+                    undefined,
+                    bid + 2,
+                    b.start,
                 );
             }
         });
@@ -3374,6 +3730,31 @@ export class ThermalBloomWorld {
         set(u.rim, 'rim');
         set(u.meadow, 'meadow');
         set(u.sunColor, 'sun');
+        // ── The hour's light on the season's colours (season × mul + add, linear) ──
+        const { hour } = this;
+        const lit = (node, pair) => {
+            const v = node.value;
+            v.set(v.x * pair[0][0] + pair[1][0], v.y * pair[0][1] + pair[1][1], v.z * pair[0][2] + pair[1][2]);
+        };
+        lit(u.zenith, hour.zenith);
+        lit(u.haze, hour.haze);
+        lit(u.sunColor, hour.sun);
+        const pearl = hourColour(hour.pearl, this._pearlRgb, this._rgbA);
+        u.pearl.value.set(pearl[0], pearl[1], pearl[2]);
+        // The far rim is painted unlit: the forest and the plateau take the hour's light here.
+        u.rim.value.set(u.rim.value.x * hour.land[0], u.rim.value.y * hour.land[1], u.rim.value.z * hour.land[2]);
+        u.plateau.value.set(
+            this._plateauRgb[0] * hour.land[0],
+            this._plateauRgb[1] * hour.land[1],
+            this._plateauRgb[2] * hour.land[2],
+        );
+        u.land.value.set(hour.land[0], hour.land[1], hour.land[2]);
+        u.stars.value = hour.stars;
+        u.twilight.value.set(hour.twilight[0], hour.twilight[1], hour.twilight[2]);
+        u.earthShadow.value = hour.earthShadow;
+        u.alpen.value.set(hour.alpen[0], hour.alpen[1], hour.alpen[2]);
+        u.shadowHold.value = hour.shadow;
+        u.shadowLong.value = hour.shadowLong;
         // A low sun lights a level floor less: the light is raised to keep the mats in full colour.
         u.sunColor.value.multiplyScalar(SUN_GAIN);
         set(u.streamer, 'streamer');
@@ -3429,6 +3810,8 @@ export class ThermalBloomWorld {
             time: t,
             level: this.level,
             season: SEASONS[this.season].name,
+            hour: this.hour.name,
+            hourWheel: this.hour.wheel,
             seasonSweep: this.seasonSweepAt(t),
             seasonWheel: this.wheel,
             seasonOffset: this.seasonOffset,

@@ -4,6 +4,7 @@ import {
 import { createJourneyFlowOverlay, DEPARTURE_MS } from '../../src/ui/odyssey/JourneyFlowOverlay.js';
 import { getLevelById } from '../../src/core/odyssey/data/levels.js';
 import { CHAPTER_CONFIGS } from '../../src/core/odyssey/data/chapters.js';
+import { getOdysseyChapterLook, odysseyLookHex } from '../../src/core/odyssey/data/chapter-looks.js';
 
 function eventTarget(properties = {}) {
     const listeners = new Map();
@@ -490,6 +491,8 @@ describe('Odyssey journey flow overlay', () => {
         expect(content.scrollTop).toBe(0);
         expect(document.activeElement).toBe(title);
         expect(title.tabIndex).toBe(-1);
+        // Focused to be read out, not to be pressed: no focus ring round the heading.
+        expect(title.dataset.focusRing).toBe('none');
         document.dispatch('keydown', { key: 'Tab' });
         expect(document.activeElement).toBe(action(modal, 'next'));
         expect(action(modal, 'next').focusOptions?.preventScroll).not.toBe(true);
@@ -907,12 +910,15 @@ describe('Odyssey journey flow overlay', () => {
         expect(farewell.hidden).toBe(true);
         expect(markup(modal)).toContain('Chapter 1 complete · Next, Chapter 2');
         expect(markup(modal)).toContain('A new chapter awaits');
+        // The ceremony wears the chapter it closes (the one table's light), the journey the next.
         const colors = modal.style.setProperty.mock.calls.filter(([name]) => name === '--ody-flow-color');
-        expect(colors.at(-1)[1]).toBe('#f3ac77');
+        expect(colors.at(-1)[1]).toBe(odysseyLookHex(getOdysseyChapterLook(1).accent));
+        expect(modal.dataset.odyChapter).toBe('1');
         action(modal, 'next').dispatch('click');
         modal.beginTransit();
         expect(modal.style.setProperty.mock.calls.filter(([name]) => name === '--ody-flow-color').at(-1)[1])
-            .toBe('#8cd3ed');
+            .toBe(odysseyLookHex(getOdysseyChapterLook(2).accent));
+        expect(modal.dataset.odyChapter).toBe('2');
         expect(nodes(modal).find((node) => node.className === 'ody-flow__title').textContent)
             .toBe(CHAPTER_CONFIGS[1].name);
         modal.setScenic('travel');
@@ -964,7 +970,10 @@ describe('Odyssey journey flow overlay', () => {
             },
         });
         const recognition = nodes(modal).find((node) => node.className === 'ody-flow__recognition');
-        expect(recognition.textContent).toBe('Chapter 1 behind you · 1 of 5 orbs · ✦ 1 of 15');
+        // The stars are counted with Odyssey's one star (gold), "stars" said to readers.
+        expect(nodes(recognition).map((node) => node.textContent).join(''))
+            .toBe('Chapter 1 behind you · 1 of 5 orbs · 1 of 15 stars');
+        expect(nodes(recognition).find((node) => node.className === 'sb-ody-star is-earned')).toBeTruthy();
         expect(recognition.dataset.complete).toBe('false');
         modal.dispose();
     });
@@ -989,7 +998,8 @@ describe('Odyssey journey flow overlay', () => {
         })).toBe(true);
         const recognition = nodes(modal).find((node) => node.className === 'ody-flow__recognition');
         expect(recognition.hidden).toBe(false);
-        expect(recognition.textContent).toBe('Chapter 1 complete · 5 of 5 orbs · ✦ 12 of 15');
+        expect(nodes(recognition).map((node) => node.textContent).join(''))
+            .toBe('Chapter 1 complete · 5 of 5 orbs · 12 of 15 stars');
         expect(recognition.dataset.complete).toBe('true');
         const breath = nodes(modal).find((node) => node.className === 'ody-breath');
         expect(breath).toBeTruthy();

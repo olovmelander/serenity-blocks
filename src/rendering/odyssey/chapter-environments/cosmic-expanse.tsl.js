@@ -647,7 +647,7 @@ export function createAsteroidRockTSL() {
     // same single key the gas is painted by. The rose-over-violet rim made a ring of pink candy
     // round the hole in every late-chapter frame.
     // Clamped: a dot of unit vectors can round past 1, and pow of a negative base is NaN, which
-    // bloom spreads into a black block (as the water surface's caustics, odyssey-water-surface.tsl.js).
+    // bloom spreads into a black block (as it once did on the old water surface's caustics).
     const fres = pow(clamp(oneMinus(max(0.0, dot(normalView, positionViewDirection))), 0.0, 1.0), 2.2);
     color = color.add(mix(vec3(0.26, 0.26, 0.48), vec3(1.0, 0.58, 0.26), fres).mul(fres).mul(0.42));
 
@@ -837,11 +837,15 @@ export function* createHeroPlanetTSLSteps(uTime, { aurora = true } = {}) {
     });
     const planet = giant.surface;
     group.add(planet.mesh, giant.rings.mesh, giant.air.mesh);
+    // Its moons (odyssey-giant-moons.js), on the clock: the chapter ticks `giant.update(time)`.
+    if (giant.moons) group.add(giant.moons.mesh);
+    group.userData.giant = giant;
     group.userData.uAuroraReveal = uAuroraReveal;
     group.userData.uLight = uLight;
     group.userData.uLightColor = uLightColor;
 
     const decor = [giant.rings, giant.air];
+    if (giant.moons) decor.push({ geometry: giant.moons.mesh.geometry, material: giant.moons.mesh.material });
     if (aurora) {
         const crown = createPlanetAuroraCrown(
             HERO_PLANET_RADIUS,

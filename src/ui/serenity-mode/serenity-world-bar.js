@@ -4,7 +4,7 @@
  * theme's own light (--world-accent, serenity-theme-accent.js).
  *
  *                        ■ NATURE · 7 OF 10
- *            ‹              Crystal Cave               ›
+ *          [ < ]            Crystal Cave             [ > ]
  *                         ♪ Crystal Cave
  *                       ▪▪▪▪▪▪█▪▪▪            (your themes; the one on screen lit,
  *                                              filling toward the next when it drifts)
@@ -81,10 +81,11 @@ export class SerenityWorldBar {
         top.setAttribute('aria-hidden', 'true');
         bottom.setAttribute('aria-hidden', 'true');
 
+        // Tiles with the set's chevron (turned back for previous), as the dock's tiles below.
         const arrow = (direction, label, key) => {
             const side = direction < 0 ? 'prev' : 'next';
-            const glyph = direction < 0 ? '‹' : '›';
-            const button = el('button', `serenity-world__arrow serenity-world__arrow--${side}`, glyph);
+            const button = el('button', `serenity-world__arrow serenity-world__arrow--${side}`);
+            button.innerHTML = csIcon('chevron', 22, 'serenity-world__chevron');
             button.type = 'button';
             button.dataset.step = String(direction);
             button.setAttribute('aria-label', label);
@@ -142,7 +143,7 @@ export class SerenityWorldBar {
         };
         this.prevChip = tourTile('prev', 'prev', 'Previous effect, or this one again');
         this.nextChip = tourTile('next', 'next', 'Next effect');
-        this.stopChip = tourTile('stop', 'square', 'Stop playing every effect');
+        this.stopChip = tourTile('stop', 'stop', 'Stop playing every effect');
         const dock = el('nav', 'serenity-world__dock');
         dock.setAttribute('aria-label', 'Serenity');
         dock.append(this.driftChip, this.restChip, this.prevChip, this.effectsChip, this.nextChip, this.stopChip);

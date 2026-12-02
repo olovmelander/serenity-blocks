@@ -13,6 +13,7 @@ import {
 } from '../../src/ui/odyssey/odyssey-charm-copy.js';
 import { odysseyCharmBagEntries } from '../../src/core/odyssey/odyssey-charm-bag.js';
 import { getLevelById } from '../../src/core/odyssey/data/levels.js';
+import { csIcon } from '../../src/ui/components/cosmic-icons.js';
 import { CHAPTER_CONFIGS } from '../../src/core/odyssey/data/chapters.js';
 
 const bag = (counts) => odysseyCharmBagEntries({
@@ -24,19 +25,19 @@ const bag = (counts) => odysseyCharmBagEntries({
 describe('Odyssey charm copy: the words the sheets and the map use', () => {
     it('counts the bag in the map header and names every charm held in the tooltip', () => {
         expect(describeOdysseyCharmHeader([])).toEqual({
-            text: '◇ No charms yet',
+            text: 'No charms yet',
             title: 'Clearing an orb leaves you a charm. Press 1–4 during an orb to use one.',
         });
-        expect(describeOdysseyCharmHeader(bag({ tide: 1 })).text).toBe('◆ 1 charm');
+        expect(describeOdysseyCharmHeader(bag({ tide: 1 })).text).toBe('1 charm');
         const five = describeOdysseyCharmHeader(bag({ tide: 2, hearth: 3 }));
-        expect(five.text).toBe('◆ 5 charms');
+        expect(five.text).toBe('5 charms');
         expect(five.title.split('\n')).toEqual([
             'Tide ×2 · clears the bottom 4 rows. Once an attempt.',
             'Hearth ×3 · arm it, and your next top-out clears the well instead of ending the orb.',
         ]);
         const node = { textContent: '', title: '' };
         renderOdysseyCharmHeader(bag({ 'still-air': 1 }), node);
-        expect(node).toEqual({ textContent: '◆ 1 charm', title: 'Still Air ×1 · slows the fall for 20 seconds.' });
+        expect(node).toEqual({ textContent: '1 charm', title: 'Still Air ×1 · slows the fall for 20 seconds.' });
         expect(() => renderOdysseyCharmHeader([], null)).not.toThrow();
     });
 
@@ -45,22 +46,21 @@ describe('Odyssey charm copy: the words the sheets and the map use', () => {
         expect(describeOdysseyCharmsFound({ charmsFound: [] })).toBeNull();
         expect(describeOdysseyCharmsFound({ charmsFound: ['bogus'] })).toBeNull();
         expect(describeOdysseyCharmsFound({ charmsFound: ['tide'] })).toEqual({
-            line: '◆ Found: Tide', text: 'Found: Tide', hint: null, ids: ['tide'], words: ['◆ Found: Tide'],
+            text: 'Found: Tide', hint: null, ids: ['tide'], words: ['Found: Tide'],
         });
         expect(describeOdysseyCharmsFound({ charmsFound: ['hearth', 'tide'], charmsFirstFound: true })).toEqual({
-            line: '◆ Found: Hearth · Tide',
             text: 'Found: Hearth · Tide',
             hint: 'Press 4 during an orb to use it.',
             ids: ['hearth', 'tide'],
-            words: ['◆ Found: Hearth · Tide', 'Press 4 during an orb to use it.'],
+            words: ['Found: Hearth · Tide', 'Press 4 during an orb to use it.'],
         });
     });
 
     it('says which charm the third fall left and the key that uses it, in plain words', () => {
         expect(describeOdysseyCharmPity('long-breath'))
-            .toBe('◆ After three falls here, the road leaves you Long Breath. Press 3 for 30 more seconds.');
+            .toBe('After three falls here, the road leaves you Long Breath. Press 3 for 30 more seconds.');
         expect(describeOdysseyCharmPity('hearth'))
-            .toBe('◆ After three falls here, the road leaves you Hearth. Press 4 to arm it: your next top-out clears the well.');
+            .toBe('After three falls here, the road leaves you Hearth. Press 4 to arm it: your next top-out clears the well.');
         expect(describeOdysseyCharmPity('keel')).toBeNull();
         expect(describeOdysseyCharmPity(null)).toBeNull();
     });
@@ -272,7 +272,9 @@ describe('Odyssey charms on the failure sheet, the results sheet, the map and it
         vi.stubGlobal('document', { createElement: () => ({ innerHTML: '', querySelector: () => null }) });
         const { overlay } = createBoardInfoOverlay();
         expect(overlay.innerHTML).toContain('id="odyssey-header-charms"');
-        expect(overlay.innerHTML).toContain('◇ No charms yet');
+        // The set's charm (a line: nothing in the bag) and the words; no ◇ character.
+        expect(overlay.innerHTML).toContain(`${csIcon('charm', 14)} No charms yet`);
+        expect(overlay.innerHTML).not.toMatch(/[◆◇★☆]/u);
         expect(overlay.innerHTML).toContain('Clearing an orb leaves you a charm');
         expect(overlay.innerHTML).toContain('id="level-panel-charm-hint"');
         expect(overlay.innerHTML).not.toContain('level-panel-charm-list');

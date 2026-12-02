@@ -133,7 +133,14 @@ describe('relief + macro + detail bakes (pure halves)', () => {
         // and 2026-10-26 with the tarn in the meadow (odysseyTarnCarve, the same sculpt delta).
         // ...and 2026-11-02 with the north beach and the plain's swells (ODYSSEY_NORTH_BEACH,
         // PLAIN_SWELLS): the macro gains the bay and the swells, the detail weight drops on the beach.
-        expect(sha(a.total)).toBe('8cc0ef346c8e85bd726209b32f89b7e5');
+        // ...and 2026-11-20 with the tarn redrawn (a drawn shore and a profile across it,
+        // odysseyTarnProfile): the total height under and round the tarn changes, nothing else.
+        // ...and 2026-11-21 with the north lake redrawn the same way (odysseyNorthLakeProfile): the
+        // total height in the lake's box changes, nothing else.
+        // ...and 2026-11-25 with the massif's form grown in Blender (odyssey-massif-form.js replaces the
+        // procedural summit sculpt): the total height over the hero massif changes, nothing outside it;
+        // and the far peak drawn as an older ridge (ridgedMassifRise), its crown where it was.
+        expect(sha(a.total)).toBe('4766ff90d4b492c5634d78748b2f240f');
         expect(a.data.length).toBe(96 * 96 * 4);
         expect(a.total.length).toBe(96 * 96);
         const sample = makeReliefSampler(a);
@@ -146,8 +153,10 @@ describe('relief + macro + detail bakes (pure halves)', () => {
         const m = bakeMacroData(64);
         expect(m.data.length).toBe(64 * 64 * 4);
         // Moved 2026-10-18 with the outer isles (see the relief pin above), and 2026-11-02 with
-        // the north beach and the plain's swells (the same note).
-        expect(sha(m.data)).toBe('85c56ad6b8aba54c9533f7d14d885d7f');
+        // the north beach and the plain's swells (the same note), and 2026-11-21 when the north
+        // lake's bowl left the macro (it is a drawn water now, laid over the whole field), and
+        // 2026-11-25 when the far peak became an older ridge (ridgedMassifRise), its crown unmoved.
+        expect(sha(m.data)).toBe('241d5adae21754d61b4e21496fcdb7a8');
     });
 
     it('bakeWorldTextureData returns every plate with transferable buffers and per-stage timings', () => {
@@ -161,7 +170,9 @@ describe('relief + macro + detail bakes (pure halves)', () => {
         expect(baked.summit.res).toBe(640);
         expect(Object.keys(baked.ms)).toEqual(['relief', 'sunFields', 'atlas', 'detail', 'macro', 'total']);
         const buffers = worldTextureDataBuffers(baked);
-        expect(buffers.length).toBe(11);
+        // (12 since 2026-11-20: the tarn's own plate rides on the sculpt plate's record; 13 since
+        // 2026-11-21: the north lake's too; 14 with the sea's lace on the detail record.)
+        expect(buffers.length).toBe(14);
         buffers.forEach((b) => expect(b).toBeInstanceOf(ArrayBuffer));
         // Detail bake is the pinned cloud silhouette's host: same field, same stats.
         expect(sha(baked.detail.data)).toBe(sha(bakeDetailNormalData().data));

@@ -4,7 +4,7 @@
  */
 
 import { eventBus, EVENTS } from '../events/event-bus.js';
-import { escapeHtml } from './dom-safety.js';
+import { createPerformanceOverlayView } from './performance-overlay-view.js';
 
 const FRAME_BUDGET_MS = 16.67; // 60fps target
 const SAMPLE_SIZE = 60; // 1 second worth of samples at 60fps
@@ -66,12 +66,10 @@ function simplifyGPUName(raw = '') {
     return parts[0] || label;
 }
 
-function escapeAttribute(value = '') {
-    return String(value)
-        .replace(/&/g, '&amp;')
-        .replace(/"/g, '&quot;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
+/** A status band for the overlay: good, then warn, else bad. */
+function statusBand(good, warn) {
+    if (good) return 'good';
+    return warn ? 'warn' : 'bad';
 }
 
 /**
@@ -153,8 +151,9 @@ export class PerformanceMonitor {
         this._loafObserver = null;
         this._initLongTaskObservers();
 
-        // UI overlay element
+        // UI overlay element, and its view (performance-overlay-view.js)
         this.overlayElement = null;
+        this.overlayView = null;
         this.showOverlay = false;
         this.graphCanvas = null;
         this.graphContext = null;
@@ -1269,47 +1268,18 @@ export class PerformanceMonitor {
     }
 
     /**
-     * Create or update performance overlay UI
+     * Build the overlay once (performance-overlay-view.js): a Keystone plate whose numbers are
+     * rewritten as text, never rebuilt. Its look is keystone-overlays.css.
      */
     createOverlay() {
         if (this.overlayElement) return;
 
-        const overlay = document.createElement('div');
-        overlay.id = 'performance-overlay';
-        overlay.style.cssText = `
-            position: fixed;
-            top: 15px;
-            left: 15px;
-            background: rgba(0, 0, 0, 0.9);
-            color: #0f0;
-            font-family: 'Courier New', monospace;
-            font-size: 14px;
-            padding: 16px;
-            border-radius: 8px;
-            z-index: 99999;
-            pointer-events: none;
-            min-width: 280px;
-            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.7);
-            border: 2px solid rgba(0, 255, 0, 0.4);
-        `;
-
-        // Create canvas for frame time graph
-        const canvas = document.createElement('canvas');
-        canvas.width = GRAPH_WIDTH;
-        canvas.height = GRAPH_HEIGHT;
-        canvas.style.cssText = `
-            display: block;
-            margin-top: 8px;
-            border: 1px solid rgba(0, 255, 0, 0.2);
-            border-radius: 3px;
-        `;
-
-        overlay.appendChild(canvas);
-        this.graphCanvas = canvas;
-        this.graphContext = canvas.getContext('2d');
-
-        document.body.appendChild(overlay);
-        this.overlayElement = overlay;
+        const view = createPerformanceOverlayView(document, { graphWidth: GRAPH_WIDTH, graphHeight: GRAPH_HEIGHT });
+        this.overlayView = view;
+        this.graphCanvas = view.canvas;
+        this.graphContext = view.canvas.getContext('2d');
+        document.body.appendChild(view.element);
+        this.overlayElement = view.element;
     }
 
     /**
@@ -1323,7 +1293,7 @@ export class PerformanceMonitor {
         this.setSamplingReason('overlay', true);
         this.createOverlay();
         if (this.overlayElement) {
-            this.overlayElement.style.display = 'block';
+            this.overlayElement.hidden = false;
         }
         this.refreshDesktopGpuDiagnostics();
         this.startOverlayUpdates();
@@ -1338,7 +1308,7 @@ export class PerformanceMonitor {
         this.setSamplingReason('overlay', false);
         this.stopOverlayUpdates();
         if (this.overlayElement) {
-            this.overlayElement.style.display = 'none';
+            this.overlayElement.hidden = true;
         }
     }
 
@@ -1371,7 +1341,8 @@ export class PerformanceMonitor {
     }
 
     /**
-     * Draw frame time graph
+     * Draw frame time graph: the frames against the 60 fps budget, each step in its status
+     * colour (the pastel tokens, read once when the overlay was built).
      */
     drawFrameTimeGraph() {
         if (!this.graphContext) return;
@@ -1379,56 +1350,44 @@ export class PerformanceMonitor {
         const ctx = this.graphContext;
         const width = GRAPH_WIDTH;
         const height = GRAPH_HEIGHT;
+        const colors = this.overlayView?.colors || {};
 
-        // Clear canvas
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.9)';
-        ctx.fillRect(0, 0, width, height);
+        // The plate shows through: the graph draws no fill of its own.
+        ctx.clearRect(0, 0, width, height);
 
-        // Draw budget line (16.67ms for 60fps)
-        const budgetY = height - (FRAME_BUDGET_MS / 33.33) * height; // Scale to 33ms max
-        ctx.strokeStyle = 'rgba(255, 255, 0, 0.5)';
+        // Grid lines, then the budget line (16.67ms for 60fps; the graph runs to 33ms).
+        ctx.strokeStyle = 'rgba(255, 246, 233, 0.06)';
         ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(0, budgetY);
-        ctx.lineTo(width, budgetY);
-        ctx.stroke();
-
-        // Draw frame time graph
-        if (this.frameTimes.length > 1) {
-            const pointSpacing = width / SAMPLE_SIZE;
-
-            ctx.lineWidth = 1.5;
-            ctx.beginPath();
-
-            for (let i = 0; i < this.frameTimes.length; i++) {
-                const frameTime = Math.min(this.frameTimes[i], 33.33); // Cap at 33ms for display
-                const x = i * pointSpacing;
-                const y = height - (frameTime / 33.33) * height;
-
-                // Color based on performance
-                const isGood = this.frameTimes[i] <= FRAME_BUDGET_MS;
-                const isOk = this.frameTimes[i] <= 20;
-                ctx.strokeStyle = isGood ? '#0f0' : isOk ? '#ff0' : '#f00';
-
-                if (i === 0) {
-                    ctx.moveTo(x, y);
-                } else {
-                    ctx.lineTo(x, y);
-                }
-            }
-
-            ctx.stroke();
-        }
-
-        // Draw grid lines
-        ctx.strokeStyle = 'rgba(0, 255, 0, 0.1)';
-        ctx.lineWidth = 0.5;
-        for (let i = 0; i <= 4; i++) {
-            const y = (height / 4) * i;
+        for (let i = 1; i < 4; i++) {
+            const y = Math.round((height / 4) * i) + 0.5;
             ctx.beginPath();
             ctx.moveTo(0, y);
             ctx.lineTo(width, y);
             ctx.stroke();
+        }
+        const budgetY = Math.round(height - (FRAME_BUDGET_MS / 33.33) * height) + 0.5;
+        ctx.strokeStyle = 'rgba(255, 246, 233, 0.28)';
+        ctx.setLineDash?.([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(0, budgetY);
+        ctx.lineTo(width, budgetY);
+        ctx.stroke();
+        ctx.setLineDash?.([]);
+
+        // Each step of the line in the colour of the frame it reaches.
+        if (this.frameTimes.length > 1) {
+            const pointSpacing = width / SAMPLE_SIZE;
+            const yOf = (ms) => height - (Math.min(ms, 33.33) / 33.33) * height;
+            ctx.lineWidth = 1.5;
+            ctx.lineJoin = 'round';
+            for (let i = 1; i < this.frameTimes.length; i++) {
+                const ms = this.frameTimes[i];
+                ctx.strokeStyle = colors[statusBand(ms <= FRAME_BUDGET_MS, ms <= 20)] || '#a6f0c6';
+                ctx.beginPath();
+                ctx.moveTo((i - 1) * pointSpacing, yOf(this.frameTimes[i - 1]));
+                ctx.lineTo(i * pointSpacing, yOf(ms));
+                ctx.stroke();
+            }
         }
     }
 
@@ -1458,21 +1417,19 @@ export class PerformanceMonitor {
         const lows = this.getLowFPS();
         const low1Pct = Number.isFinite(lows.low1Pct) ? lows.low1Pct : safeFPS;
         const low5Pct = Number.isFinite(lows.low5Pct) ? lows.low5Pct : safeFPS;
-        let low1PctColor = '#f00';
-        if (low1Pct >= 55) low1PctColor = '#0f0';
-        else if (low1Pct >= 30) low1PctColor = '#ff0';
         const memoryUsed = Number.isFinite(this.metrics.memoryUsed) ? this.metrics.memoryUsed : 0;
         const memoryLimit = Number.isFinite(this.metrics.memoryLimit) && this.metrics.memoryLimit > 0
             ? this.metrics.memoryLimit
             : null;
         const memoryPercent = memoryLimit ? Math.min((memoryUsed / memoryLimit) * 100, 100) : null;
 
-        // Color coding based on performance
-        const fpsColor = safeFPS >= 55 ? '#0f0' : safeFPS >= 45 ? '#ff0' : '#f00';
-        const frameTimeColor = safeFrameTime <= FRAME_BUDGET_MS ? '#0f0' : safeFrameTime <= 20 ? '#ff0' : '#f00';
-        const memoryColor = memoryPercent === null
-            ? '#0f0'
-            : memoryPercent < 50 ? '#0f0' : memoryPercent < 75 ? '#ff0' : '#f00';
+        // Status by the old thresholds, drawn in the pastel status tokens (never harsh red).
+        const statuses = {
+            fps: statusBand(safeFPS >= 55, safeFPS >= 45),
+            low1: statusBand(low1Pct >= 55, low1Pct >= 30),
+            frame: statusBand(safeFrameTime <= FRAME_BUDGET_MS, safeFrameTime <= 20),
+            memory: memoryPercent === null ? 'good' : statusBand(memoryPercent < 50, memoryPercent < 75),
+        };
 
         // Calculate uptime
         const uptime = ((now - this.startTime) / 1000).toFixed(0);
@@ -1483,14 +1440,11 @@ export class PerformanceMonitor {
         this.displayMetricsCache = {
             fps: safeFPS,
             frameTime: safeFrameTime,
-            fpsColor,
-            frameTimeColor,
-            memoryColor,
+            statuses,
             memoryPercent,
             uptime,
             low1Pct,
             low5Pct,
-            low1PctColor,
             memoryUsed,
             memoryLimit,
             frameDrops: Number.isFinite(this.metrics.frameDrops) ? this.metrics.frameDrops : 0,
@@ -1508,137 +1462,86 @@ export class PerformanceMonitor {
     }
 
     /**
-     * Render the overlay with given metrics
-     * Separated for throttled updates
+     * Render the overlay with given metrics: text and statuses only, through the view
+     * (performance-overlay-view.js), then the graph.
      */
     renderOverlay(displayMetrics) {
-        if (!this.overlayElement) return;
+        if (!this.overlayElement || !this.overlayView) return;
 
-        this.overlayElement.style.display = 'block';
+        if (this.overlayElement.hidden) this.overlayElement.hidden = false;
         const webglRenderer = (typeof window !== 'undefined' && window.activeGPURenderer)
             || this.desktopGpuDiagnostics?.activeWebGLRenderer
             || '';
         const desktopGpuInfo = this.getDesktopGpuOverlayInfo();
+        const statuses = { ...displayMetrics.statuses };
 
-        // Build HTML content with larger, more readable fonts
-        const hotSections = displayMetrics.hotSections || [];
-        const metricsHTML = `
-            <div style="margin-bottom: 10px; border-bottom: 2px solid rgba(0,255,0,0.3); padding-bottom: 6px;">
-                <strong style="color: #0ff; font-size: 16px;">⚡ Performance</strong>
-                <span style="color: #888; font-size: 11px; float: right;">F3</span>
-            </div>
-            <div style="color: #888; font-size: 11px; margin-bottom: 8px;">
-                Quality: <span style="color: #0ff; font-weight: bold;">${this.qualityMode}</span>
-            </div>
-            <div style="color: #888; font-size: 11px; margin-bottom: 8px;">
-                Mode: <span style="color: #0ff; font-weight: bold;">${displayMetrics.collectionMode}</span>
-            </div>
-            ${webglRenderer ? `
-            <div style="color: #888; font-size: 11px; margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 250px;" title="${escapeAttribute(webglRenderer)}">
-                WebGL: <span style="color: #0f0;">${escapeHtml(simplifyGPUName(webglRenderer))}</span>
-            </div>` : ''}
-            ${desktopGpuInfo?.adapterLabel ? `
-            <div style="color: #888; font-size: 11px; margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 250px;" title="${escapeAttribute(desktopGpuInfo.adapterTitle)}">
-                Desktop: <span style="color: #0ff;">${escapeHtml(desktopGpuInfo.adapterLabel)}</span>
-            </div>` : ''}
-            ${desktopGpuInfo?.featureSummary ? `
-            <div style="color: #888; font-size: 10px; margin-bottom: 8px; line-height: 1.4;" title="${escapeAttribute(desktopGpuInfo.switchSummary)}">
-                GPU Status: <span style="color: #8ff;">${escapeHtml(desktopGpuInfo.featureSummary)}</span>
-            </div>` : ''}
-            ${desktopGpuInfo?.healthSummary || desktopGpuInfo?.angleBackend ? `
-            <div style="color: #888; font-size: 10px; margin-bottom: 8px; line-height: 1.4;">
-                ${desktopGpuInfo.healthSummary ? `<span style="color: #ffd166;">${escapeHtml(desktopGpuInfo.healthSummary)}</span>` : ''}
-                ${desktopGpuInfo.angleBackend ? `<span style="color: #8ff;"> · ANGLE: ${escapeHtml(desktopGpuInfo.angleBackend)}</span>` : ''}
-            </div>` : ''}
-
-            <div style="color: ${displayMetrics.fpsColor}; font-weight: bold; font-size: 24px; margin: 8px 0;">
-                ${displayMetrics.fps.toFixed(1)} <span style="font-size: 14px;">FPS</span>
-            </div>
-            <div style="font-size: 12px; margin-bottom: 8px;">
-                <span style="color: #888;">1% low</span>
-                <span style="color: ${displayMetrics.low1PctColor}; font-weight: bold;">${displayMetrics.low1Pct.toFixed(0)}</span>
-                <span style="color: #888;">· 5% low ${displayMetrics.low5Pct.toFixed(0)} fps</span>
-            </div>
-            <div style="margin-top: 8px; color: ${displayMetrics.frameTimeColor}; font-size: 13px;">
-                Frame: ${displayMetrics.frameTime.toFixed(1)}ms / ${FRAME_BUDGET_MS.toFixed(1)}ms
-            </div>
-            ${displayMetrics.memoryUsed > 0 ? `
-                <div style="margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(0,255,0,0.1);">
-                    <div style="color: ${displayMetrics.memoryColor}; font-size: 13px;">
-                        Memory: ${displayMetrics.memoryUsed.toFixed(0)} MB
-                    </div>
-                    ${displayMetrics.memoryLimit ? `
-                        <div style="color: #888; font-size: 11px;">
-                            ${displayMetrics.memoryPercent.toFixed(0)}% of ${displayMetrics.memoryLimit.toFixed(0)} MB
-                        </div>
-                    ` : `
-                        <div style="color: #888; font-size: 11px;">
-                            Memory limit unavailable
-                        </div>
-                    `}
-                </div>
-            ` : ''}
-            <div style="margin-top: 10px; color: #888; font-size: 11px; padding-top: 8px; border-top: 1px solid rgba(0,255,0,0.1);">
-                Drops: <span style="color: ${displayMetrics.frameDrops > 0 ? '#f00' : '#0f0'}">${displayMetrics.frameDrops}</span>
-                · Theme+shared draws: <span style="color: #0ff">${displayMetrics.drawCalls}</span>
-                · Uptime: ${displayMetrics.uptime}s
-                <br />Themes: <span style="color: #0ff">${displayMetrics.themeSwitchCount}</span>
-                · Restores: <span style="color: #0ff">${displayMetrics.contextRestoreCount}</span>
-            </div>
-            ${typeof window !== 'undefined' && window.__oceanBisectStatus ? `
-                <div style="margin-top: 10px; color: #fff; font-size: 11px; padding-top: 8px; border-top: 1px solid rgba(255, 200, 0, 0.4); background: rgba(255, 165, 0, 0.12); padding: 8px; border-radius: 4px;">
-                    <strong style="color: #ffa500;">🔬 Bisect running (${window.__oceanBisectStatus.scope})</strong>
-                    <br />${window.__oceanBisectStatus.idx} / ${window.__oceanBisectStatus.total} · ETA ${window.__oceanBisectStatus.etaSec}s
-                    <br /><span style="color: #ffd; font-size: 10px;">${window.__oceanBisectStatus.name}</span>
-                </div>
-            ` : ''}
-            ${displayMetrics.percentiles && displayMetrics.percentiles.p50 > 0 ? `
-                <div style="margin-top: 10px; color: #888; font-size: 11px; padding-top: 8px; border-top: 1px solid rgba(0,255,0,0.1);">
-                    <strong style="color: #0ff;">Frame Time Tail</strong>
-                    <br />p50: <span style="color: ${displayMetrics.percentiles.p50 <= FRAME_BUDGET_MS ? '#0f0' : '#ff0'}">${displayMetrics.percentiles.p50.toFixed(1)}ms</span>
-                    · p95: <span style="color: ${displayMetrics.percentiles.p95 <= 20 ? '#0f0' : displayMetrics.percentiles.p95 <= 33 ? '#ff0' : '#f00'}">${displayMetrics.percentiles.p95.toFixed(1)}ms</span>
-                    · p99: <span style="color: ${displayMetrics.percentiles.p99 <= 33 ? '#ff0' : '#f00'}">${displayMetrics.percentiles.p99.toFixed(1)}ms</span>
-                    ${this.spikes && this.spikes.length > 0 ? `
-                        <br /><span style="color: #f80;">Spikes(>33ms): ${this.spikes.length}</span>
-                        · last: <span style="color: #fa0;">${this.spikes[this.spikes.length - 1].ms.toFixed(0)}ms</span>
-                        <span style="color: #666; font-size: 10px;">→ window.perfMonitor.getSpikes()</span>
-                    ` : ''}
-                </div>
-            ` : ''}
-            ${displayMetrics.counters && (displayMetrics.counters.callsAvg > 0 || displayMetrics.counters.geometries > 0) ? `
-                <div style="margin-top: 10px; color: #888; font-size: 11px; padding-top: 8px; border-top: 1px solid rgba(0,255,0,0.1);">
-                    <strong style="color: #0ff;">renderer.info</strong>
-                    <br />Calls: <span style="color: ${displayMetrics.counters.callsAvg > 300 ? '#f00' : displayMetrics.counters.callsAvg > 150 ? '#ff0' : '#0f0'}">${displayMetrics.counters.callsAvg.toFixed(0)}</span>
-                    · Tris: <span style="color: ${displayMetrics.counters.trianglesAvg > 3_000_000 ? '#f00' : displayMetrics.counters.trianglesAvg > 1_500_000 ? '#ff0' : '#0f0'}">${(displayMetrics.counters.trianglesAvg / 1000).toFixed(0)}k</span>
-                    <br />Geoms: <span style="color: #0ff">${displayMetrics.counters.geometries}</span>
-                    · Texs: <span style="color: #0ff">${displayMetrics.counters.textures}</span>
-                    · Progs: <span style="color: ${displayMetrics.counters.programs > 80 ? '#ff0' : '#0ff'}">${displayMetrics.counters.programs}</span>
-                </div>
-            ` : ''}
-            <div style="margin-top: 8px; color: #888; font-size: 10px;">
-                Frame Time (60 frames)
-            </div>
-            ${hotSections.length ? `
-                <div style="margin-top: 10px; color: #888; font-size: 10px; padding-top: 8px; border-top: 1px solid rgba(0,255,0,0.1);">
-                    Hot Sections:
-                    ${hotSections.map((section) => {
-        const color = section.avg >= 10 ? '#f00' : section.avg >= 6 ? '#ff0' : '#0f0';
-        return `
-                            <div style="color: ${color}; margin-top: 2px;">
-                                ${section.name}: ${section.avg.toFixed(1)}ms avg (${section.last.toFixed(1)}ms last)
-                            </div>
-                        `;
-    }).join('')}
-                </div>
-            ` : ''}
-        `;
-
-        // Update content (preserve canvas)
-        const canvas = this.graphCanvas;
-        this.overlayElement.innerHTML = metricsHTML;
-        if (canvas && canvas.parentElement !== this.overlayElement) {
-            this.overlayElement.appendChild(canvas);
+        const { percentiles, counters } = displayMetrics;
+        const tail = percentiles && percentiles.p50 > 0 ? {
+            p50: percentiles.p50,
+            p95: percentiles.p95,
+            p99: percentiles.p99,
+            spikes: this.spikes?.length || 0,
+            spikeLastMs: this.spikes?.length ? this.spikes[this.spikes.length - 1].ms : 0,
+        } : null;
+        if (tail) {
+            statuses.p50 = tail.p50 <= FRAME_BUDGET_MS ? 'good' : 'warn';
+            statuses.p95 = statusBand(tail.p95 <= 20, tail.p95 <= 33);
+            statuses.p99 = tail.p99 <= 33 ? 'warn' : 'bad';
         }
+        const hasCounters = counters && (counters.callsAvg > 0 || counters.geometries > 0);
+        if (hasCounters) {
+            statuses.calls = statusBand(counters.callsAvg <= 150, counters.callsAvg <= 300);
+            statuses.tris = statusBand(counters.trianglesAvg <= 1_500_000, counters.trianglesAvg <= 3_000_000);
+            statuses.progs = counters.programs > 80 ? 'warn' : '';
+        }
+        const bisect = typeof window !== 'undefined' ? window.__oceanBisectStatus : null;
+
+        this.overlayView.update({
+            fps: displayMetrics.fps,
+            low1: displayMetrics.low1Pct,
+            low5: displayMetrics.low5Pct,
+            frameMs: displayMetrics.frameTime,
+            budgetMs: FRAME_BUDGET_MS,
+            statuses,
+            quality: this.qualityMode,
+            mode: displayMetrics.collectionMode,
+            renderer: webglRenderer ? simplifyGPUName(webglRenderer) : '',
+            rendererTitle: webglRenderer,
+            desktop: desktopGpuInfo?.adapterLabel || '',
+            desktopTitle: desktopGpuInfo?.adapterTitle || '',
+            gpuStatus: desktopGpuInfo?.featureSummary || '',
+            gpuStatusTitle: desktopGpuInfo?.switchSummary || '',
+            gpuHealth: [desktopGpuInfo?.healthSummary, desktopGpuInfo?.angleBackend ? `ANGLE: ${desktopGpuInfo.angleBackend}` : '']
+                .filter(Boolean).join(' · '),
+            memory: displayMetrics.memoryUsed > 0 ? {
+                usedMb: displayMetrics.memoryUsed,
+                limitMb: displayMetrics.memoryLimit,
+                percent: displayMetrics.memoryPercent,
+            } : null,
+            drops: displayMetrics.frameDrops,
+            draws: displayMetrics.drawCalls,
+            uptime: displayMetrics.uptime,
+            themes: displayMetrics.themeSwitchCount,
+            restores: displayMetrics.contextRestoreCount,
+            bisect: bisect ? {
+                progress: `${bisect.scope}: ${bisect.idx} of ${bisect.total}, ${bisect.etaSec} s left`,
+                name: String(bisect.name ?? ''),
+            } : null,
+            tail,
+            counters: hasCounters ? {
+                calls: counters.callsAvg,
+                triangles: counters.trianglesAvg,
+                geometries: counters.geometries,
+                textures: counters.textures,
+                programs: counters.programs,
+            } : null,
+            hot: (displayMetrics.hotSections || []).map((section) => ({
+                name: section.name,
+                avg: section.avg,
+                last: section.last,
+                status: statusBand(section.avg < 6, section.avg < 10),
+            })),
+        });
 
         // Draw the graph (only when actually updating)
         this.drawFrameTimeGraph();

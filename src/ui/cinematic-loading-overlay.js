@@ -8,7 +8,7 @@
  */
 
 import { createCinematicLoadingSurface } from './cinematic-loading-surface.js';
-import { COUNTDOWN_HUES, countdownGlow, countdownHueKey } from './countdown-light.js';
+import { countdownHueKey, drawCountdownMeter } from './countdown-light.js';
 import { getModeLoadingWordmark } from './mode-loading-wordmarks.js';
 
 const OVERLAY_ID = 'cinematic-loading-overlay';
@@ -21,7 +21,6 @@ const ROLE_TITLE = 'title';
 const ROLE_LOADING = 'loading';
 const ROLE_PROGRESS = 'progress';
 const ROLE_COUNTDOWN_LAYER = 'countdown-layer';
-const ROLE_COUNTDOWN_PLATE = 'countdown-plate';
 const ROLE_COUNTDOWN_TEXT = 'countdown-text';
 
 /**
@@ -203,7 +202,7 @@ export function transitionCinematicLoadingOverlayToCountdown(options = {}) {
     const backdrop = overlay.querySelector(`[data-cinematic-role="${ROLE_BACKDROP}"]`);
     const stars = overlay.querySelector(`[data-cinematic-role="${ROLE_STARS}"]`);
     const content = overlay.querySelector(`[data-cinematic-role="${ROLE_CONTENT}"]`);
-    const { layer, plate, text } = _ensureCountdownLayer(overlay);
+    const { layer, text } = _ensureCountdownLayer(overlay);
 
     let currentCount = startCount;
     let firstCountCallbackTriggered = false;
@@ -227,8 +226,9 @@ export function transitionCinematicLoadingOverlayToCountdown(options = {}) {
             backdrop,
             stars,
             layer,
-            plate,
             text,
+            value,
+            from: startCount,
         });
 
         if (typeof onCount === 'function') {
@@ -245,8 +245,9 @@ export function transitionCinematicLoadingOverlayToCountdown(options = {}) {
             backdrop,
             stars,
             layer,
-            plate,
             text,
+            value: 'GO',
+            from: startCount,
         });
 
         if (typeof onGo === 'function') {
@@ -407,8 +408,8 @@ export function setCinematicLoadingOverlayBuilding(building) {
 }
 
 // The countdown (countdown-light.js, shared with the online one): the logo's spectrum walks down
-// the count and lands on coral for GO. Each count is a ring of light in its colour over the void
-// (as the opening's wave and the stack's lock are), not a panel.
+// the count and lands on coral for GO, drawn as a meter of cells over the void, one per number and
+// a GO cell (keystone-overlays.css), not a panel. Each new cell locks in by CSS.
 
 const COUNTDOWN_BACKDROP_OPACITY = Object.freeze({
     high: '0.84',
@@ -425,14 +426,8 @@ const COUNTDOWN_STARS_OPACITY = Object.freeze({
 
 function _getCountdownVisualState(value) {
     const key = countdownHueKey(value);
-    const { color, rgb } = COUNTDOWN_HUES[key];
     return {
         key,
-        textColor: color,
-        textShadow: countdownGlow(rgb),
-        plateBackground: `radial-gradient(circle, rgba(${rgb}, 0.14) 0%, rgba(${rgb}, 0.05) 42%, transparent 70%)`,
-        plateBorder: `1px solid rgba(${rgb}, 0.34)`,
-        plateShadow: `0 0 46px rgba(${rgb}, 0.16), inset 0 0 38px rgba(${rgb}, 0.1)`,
         backdropOpacity: COUNTDOWN_BACKDROP_OPACITY[key],
         starsOpacity: COUNTDOWN_STARS_OPACITY[key],
     };
@@ -443,8 +438,9 @@ function _applyCountdownVisualState({
     backdrop,
     stars,
     layer,
-    plate,
     text,
+    value,
+    from,
 }) {
     if (backdrop) {
         backdrop.style.opacity = visuals.backdropOpacity;
@@ -454,33 +450,8 @@ function _applyCountdownVisualState({
     }
     // CSS (keystone-overlays.css) styles each count from the layer's data-count.
     if (layer) layer.dataset.count = visuals.key;
-
-    plate.style.background = visuals.plateBackground;
-    plate.style.border = visuals.plateBorder;
-    plate.style.boxShadow = visuals.plateShadow;
-
-    text.style.color = visuals.textColor;
-    text.style.textShadow = visuals.textShadow;
-
-    // Each number drops a few pixels and locks, like a piece landing.
-    const reduced = typeof window !== 'undefined'
-        && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-    if (!reduced && typeof text.animate === 'function') {
-        text.animate(
-            [{ opacity: 0.4, transform: 'translateY(-14px)' }, { opacity: 1, transform: 'none' }],
-            { duration: 320, easing: 'cubic-bezier(0.2, 0.9, 0.1, 1)' },
-        );
-    }
-    // ...and its ring opens out to meet it.
-    if (!reduced && typeof plate.animate === 'function') {
-        plate.animate(
-            [
-                { opacity: 0.3, transform: 'translate(-50%, -50%) scale(0.84)' },
-                { opacity: 1, transform: 'translate(-50%, -50%) scale(1)' },
-            ],
-            { duration: 560, easing: 'cubic-bezier(0.2, 0.9, 0.1, 1)' },
-        );
-    }
+    // The count as its meter: the cells before it quieter, its own locking in (CSS).
+    drawCountdownMeter(text, value, from);
 }
 
 function _createOverlayElement(title) {
@@ -588,16 +559,8 @@ function _ensureCountdownLayer(overlay) {
         overlay.appendChild(layer);
     }
 
-    let plate = layer.querySelector(`[data-cinematic-role="${ROLE_COUNTDOWN_PLATE}"]`);
-    if (!plate) {
-        // Static look lives in keystone-overlays.css (.cinematic-countdown__plate): a night
-        // panel. No backdrop blur — the live game is already drawing.
-        plate = document.createElement('div');
-        plate.className = 'cinematic-countdown__plate';
-        plate.dataset.cinematicRole = ROLE_COUNTDOWN_PLATE;
-        layer.appendChild(plate);
-    }
-
+    // The count's meter (countdown-light.js) is drawn in here; keystone-overlays.css styles it.
+    // No backdrop blur: the live game is already drawing.
     let text = layer.querySelector(`[data-cinematic-role="${ROLE_COUNTDOWN_TEXT}"]`);
     if (!text) {
         text = document.createElement('div');
@@ -606,12 +569,8 @@ function _ensureCountdownLayer(overlay) {
         layer.appendChild(text);
     }
 
-    plate = layer.querySelector(`[data-cinematic-role="${ROLE_COUNTDOWN_PLATE}"]`);
-    text = layer.querySelector(`[data-cinematic-role="${ROLE_COUNTDOWN_TEXT}"]`);
-
     return {
         layer,
-        plate,
         text,
     };
 }

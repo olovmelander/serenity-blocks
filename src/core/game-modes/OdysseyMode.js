@@ -1,3 +1,4 @@
+import { SCORE_DETAIL_FLAGS } from '../steam/leaderboard-score-details.js';
 /**
  * @fileoverview OdysseyMode - Odyssey Mode game mode implementation
  *
@@ -64,7 +65,9 @@ import { scheduleWarmPortalGateWorker } from '../../rendering/transitions/portal
 import { TRANSITION_LAYERS } from '../../rendering/transitions/transition-layer-constants.js';
 import { OdysseyHUD } from '../../ui/odyssey/OdysseyHUD.js';
 import { csIcon } from '../../ui/components/cosmic-icons.js';
+import { odysseyStarHtml } from '../../ui/odyssey/odyssey-orb-art.js';
 import { renderOdysseyLevelPanel, resetOdysseyPanelPlay } from '../../ui/odyssey/odyssey-level-panel.js';
+import { measureOdysseyFreeFrame } from '../../ui/odyssey/odyssey-free-frame.js';
 import {
     clearOdysseyThemePrefetch, prefetchOdysseyLevelThemes, warmOdysseyHoveredLevelTheme,
 } from '../../ui/odyssey/odyssey-theme-prefetch.js';
@@ -76,7 +79,7 @@ import {
     returnToOdysseyWorld, isOdysseyScenicJourney, isOdysseyWorldInterlude, noticeOdysseyEntryAbort,
 } from '../../ui/odyssey/odyssey-journey-flow.js';
 import {
-    completeOdysseyLevel, deferFinishPastCascade, drainAndBankOdysseyLap, settleOdysseyLevelEnd,
+    announceOdysseyGoal, completeOdysseyLevel, deferFinishPastCascade, drainAndBankOdysseyLap, settleOdysseyLevelEnd,
 } from './odyssey-completion.js';
 import {
     applyOdysseyBoardAudioPolicy, captureOdysseyBoardTrack, releaseOdysseyLevelMusic, releaseOdysseyBoardMusic,
@@ -110,7 +113,8 @@ import {
     configureOdysseyBoardPresentation, prepareOdysseyOpponentPresentation, resetOdysseyRoundPresentation,
 } from '../../rendering/phaser/odyssey-board-presentation.js';
 import steamService from '../steam/steam-service.js';
-import { STEAM_LEADERBOARDS } from '../steam/steam-config.js';
+import { odysseyTimeBoardName } from '../steam/steam-catalogue.js';
+import { recordOwner, runIdFor } from '../progression/record-book.js';
 import {
     showCinematicLoadingOverlay,
     dismissCinematicLoadingOverlay,
@@ -118,7 +122,7 @@ import {
     waitForCinematicLoadingOverlayPresented,
 } from '../../ui/cinematic-loading-overlay.js';
 import { COVERED_ENTRY_BUILD_BUDGET_MS, createCinematicLoadingSurface } from '../../ui/cinematic-loading-surface.js';
-import { getOdysseyThemePresentationPalette } from '../odyssey/theme-presentation.js';
+import { odysseyPassageWarmLook, resolveOdysseyPassage } from '../../ui/odyssey/odyssey-passage-look.js';
 import {
     isOdysseyLayoutEditorEnabled,
     isOdysseyDebugExposureEnabled,
@@ -133,7 +137,9 @@ import { clearRetryVeil } from '../../ui/odyssey/retry-veil.js';
 import {
     clearOdysseyStartCue, getOdysseyStartCueTimings, showOdysseyStartCue,
 } from '../../ui/odyssey/odyssey-start-cue.js';
-import { clearOdysseyGoalFlourish, playOdysseyGoalFlourish } from '../../ui/odyssey/odyssey-goal-flourish.js';
+import {
+    clearOdysseyGoalFlourish, playOdysseyGoalFlourish, showOdysseyGoalReached,
+} from '../../ui/odyssey/odyssey-goal-flourish.js';
 import { noticeOdysseyUnreadableSave } from '../../ui/odyssey/odyssey-save-notice.js';
 import { openParallelShaderWindow } from '../../rendering/phaser/phaser-parallel-shaders.js';
 import {
@@ -360,10 +366,11 @@ export class OdysseyMode extends BaseGameMode {
         }
         if (!this.journeyEntryTransition) this.journeyEntryTransition = new JourneyEntryTransition();
         if (!this.journeyReturnTransition) this.journeyReturnTransition = new JourneyReturnTransition();
-        scheduleWarmPortalGate();
+        const warmLook = odysseyPassageWarmLook(this.odysseyState?.currentChapter);
+        scheduleWarmPortalGate(window, warmLook);
         // The gate draws in a worker where it can (the passage keeps streaming while the orb's
         // theme builds): start it and bake its sprites when the page is idle, not at the click.
-        scheduleWarmPortalGateWorker(this.deps?.settingsManager?.get?.()?.effectQuality || 'High');
+        scheduleWarmPortalGateWorker(this.deps?.settingsManager?.get?.()?.effectQuality || 'High', window, warmLook);
 
         // ═══════════════════════════════════════════════════════════════════
         // PERFORMANCE: Suspend the active theme's render loop while in
@@ -1104,32 +1111,12 @@ export class OdysseyMode extends BaseGameMode {
     }
 
     /**
-     * Build Journey-entry particle palette from the selected level theme.
+     * The portal passage for an orb: the colours of its world and the look of its chapter
+     * (ui/odyssey/odyssey-passage-look.js). `options.returning`: the way back out.
      * @private
      */
-    _buildJourneyEntryPalette(levelConfig) {
-        const themeId = levelConfig?.transitionPaletteThemeId
-            || levelConfig?.theme?.transitionPalette
-            || levelConfig?.theme?.primary
-            || null;
-        const themePalette = getOdysseyThemePresentationPalette(themeId);
-        if (themePalette) {
-            return themePalette;
-        }
-
-        const chapterId = levelConfig?.chapter || 1;
-        const chapterColor = this.boardController?.nodeManager?.getChapterColor?.(chapterId)?.clone?.();
-        const primary = chapterColor || null;
-        const accent = chapterColor?.clone?.().offsetHSL(0.02, 0.12, 0.22) || null;
-        const highlight = chapterColor?.clone?.().offsetHSL(0, 0, 0.38) || '#ffffff';
-        const shadow = chapterColor?.clone?.().offsetHSL(0, -0.08, -0.42) || '#05070d';
-
-        return {
-            primary,
-            accent,
-            highlight,
-            shadow,
-        };
+    _buildJourneyEntryPalette(levelConfig, options) {
+        return resolveOdysseyPassage(levelConfig, options);
     }
 
     /**
@@ -1889,6 +1876,10 @@ export class OdysseyMode extends BaseGameMode {
         return settleOdysseyLevelEnd(this, completeOdysseyLevel(this, results));
     }
 
+    _showGoalReached(session) {
+        showOdysseyGoalReached(this, session);
+    }
+
     _celebrateGoalReached(session) {
         const settings = this.deps.settingsManager?.get?.() || {};
         return playOdysseyGoalFlourish(this, session, { reducedMotion: prefersOdysseyReducedMotion(this, settings) });
@@ -1924,6 +1915,7 @@ export class OdysseyMode extends BaseGameMode {
         console.log(`[Odyssey] Level ${session.levelId} failed: ${reason}`);
         await this._drainLevelSession(session);
         if (!this._isLevelSessionCurrent(session, retirementGeneration)) return;
+        eventBus.emit(EVENTS.ODYSSEY_LEVEL_FAILED, { levelId: session.levelId, reason });
 
         // Victory Lap System: Clean up (in case of time failure during victory lap)
         this._hideGoalCompleteOverlay();
@@ -2205,8 +2197,8 @@ export class OdysseyMode extends BaseGameMode {
             getJuice: () => this.boardJuice,
         });
 
-        // Initialize piece bag
-        fillBag(this.gameState.nextPieces, this.gameState.randomGenerator);
+        // Initialize the piece queue (a duel draws each piece on its own; solo orbs deal bags of seven)
+        fillBag(this.gameState.nextPieces, this.gameState.randomGenerator, this.gameState.pieceRandomizer);
 
         // Spawn first piece
         this.gameState.lastTime = performance.now();
@@ -2430,7 +2422,7 @@ export class OdysseyMode extends BaseGameMode {
      * @private
      */
     _enterVictoryLap(session = this._activeLevelSession) {
-        if (!this._isLevelSessionActive(session)) return;
+        if (!this._isLevelSessionActive(session) || session.gameState.goalComplete) return;
         session.gameState.goalComplete = true;
         session.gameState.victoryLapActive = true;
         session.gameState.victoryLapStartTime = performance.now();
@@ -2454,11 +2446,7 @@ export class OdysseyMode extends BaseGameMode {
         // Play celebration sound
         this.deps?.soundManager?.sfxPlayer?.playLevelUp?.();
 
-        // Emit event for other systems
-        eventBus.emit(EVENTS.ODYSSEY_GOAL_COMPLETE, {
-            levelId: this.currentLevelId,
-            metrics: this.levelMetrics,
-        });
+        announceOdysseyGoal(session);
 
         // Set up victory lap input handler
         this._setupVictoryLapInputs();
@@ -3070,6 +3058,7 @@ export class OdysseyMode extends BaseGameMode {
             isMusicContextActive: () => this._odysseyAudioActive && this.isActive
                 && this.isInBoardView && this.boardController === controller,
             getReducedMotion: () => this.deps.settingsManager?.get?.()?.reducedMotion === true,
+            getFrameFree: () => measureOdysseyFreeFrame(),
             // Cold-start: eagerly load only the reveal chapter and its neighbours; the rest load
             // in the background.
             startupChapters: this._computeEagerStartupChapters(revealLevelId),
@@ -3446,7 +3435,7 @@ export class OdysseyMode extends BaseGameMode {
         const progress = document.getElementById('odyssey-header-progress');
         if (stars) {
             const totalStars = this.odysseyState.getTotalStars();
-            stars.textContent = `★ ${totalStars} / ${this.odysseyState.getProgressSummary().maxStars}`;
+            stars.innerHTML = `${odysseyStarHtml(true)} ${Number(totalStars) || 0} / ${Number(this.odysseyState.getProgressSummary().maxStars) || 0}`;
         }
         if (progress) {
             const pct = this.odysseyState.getOverallProgress();
@@ -3668,52 +3657,21 @@ export class OdysseyMode extends BaseGameMode {
         ) {
             return;
         }
-        const { levelId } = session;
-
-        const totalStars = this.odysseyState.getTotalStars();
-        const durationSeconds = Math.max(1, Math.round(results.time || 0));
-        const durationMinutes = Math.max(1, Math.round(durationSeconds / 60));
-        const levelTimeMs = Math.max(1, Math.round((results.time || 0) * 1000));
-        const levelBoard = `${STEAM_LEADERBOARDS.ODYSSEY_LEVEL_TIME_PREFIX}${levelId}`;
-
-        const baseDetails = {
-            score: results.score,
-            duration: durationSeconds,
-            linesCleared: results.lines,
-            highestLevel: levelId,
-            stars: results.stars,
-            totalStars,
+        const time = Number(results.time);
+        const ranksTime = isOdysseyTimeBoardRun(session.levelConfig, results);
+        await this.deps.highScoreManager?.saveCompletion(runIdFor(session), {
             mode: 'odyssey',
-            charms: results.charms || [],
-            version: '1.0.0',
-        };
-
-        // Charmed runs and survival orbs stay off the fastest-first time board (odyssey-time-board.js).
-        const timeBoardEligible = isOdysseyTimeBoardRun(session.levelConfig, results);
-        await Promise.all([
-            steamService.uploadScore(
-                STEAM_LEADERBOARDS.ODYSSEY_TOTAL_STARS,
-                totalStars,
-                {
-                    ...baseDetails,
-                    extraValue: totalStars,
-                    leaderboard: 'odyssey_total_stars',
-                },
-            ),
-            timeBoardEligible && steamService.uploadScore(
-                levelBoard,
-                levelTimeMs,
-                {
-                    ...baseDetails,
-                    timeMs: levelTimeMs,
-                    extraValue: levelTimeMs,
-                    leaderboard: 'odyssey_level_time',
-                },
-            ),
-            steamService.setStat('odyssey_stars', totalStars),
-            steamService.incrementStat('total_lines_cleared', results.lines),
-            steamService.incrementStat('playtime_minutes', durationMinutes),
-        ]);
+            owner: recordOwner(steamService),
+            flags: steamService.isOnline === false ? SCORE_DETAIL_FLAGS.OFFLINE_SUBMISSION : 0,
+            level: Number(session.levelId),
+            lines: results.lines || 0,
+            score: results.score || 0,
+            duration: Math.max(0, Math.round(time || 0)),
+            stars: this.odysseyState.getTotalStars(),
+            timeMs: Math.max(0, Math.round((time || 0) * 1000)),
+            timeBoard: ranksTime ? odysseyTimeBoardName(session.levelId) : null,
+            assisted: !ranksTime,
+        });
     }
 
     /**
@@ -3725,6 +3683,8 @@ export class OdysseyMode extends BaseGameMode {
         // mode state it needs; caller contract (returns the modal element) is unchanged.
         return createResultsModal({
             results,
+            records: this.deps?.highScoreManager,
+            runId: session ? runIdFor(session) : null,
             onClose,
             levelConfig: session?.levelConfig || this.currentLevelConfig,
             levelId: session?.levelId || this.currentLevelId,

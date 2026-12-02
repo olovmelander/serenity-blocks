@@ -42,9 +42,7 @@ import {
     max,
     min,
     mix,
-    mod,
     modelWorldMatrixInverse,
-    normalGeometry,
     normalize,
     normalView,
     oneMinus,
@@ -57,7 +55,6 @@ import {
     step,
     uniform,
     uv,
-    varying,
     vec2,
     vec3,
     vec4,
@@ -65,23 +62,26 @@ import {
 import { acquireChapterLight } from './shared/chapter-light-pool.js';
 import {
     CH8_CITY_LAYOUT,
-    RETROSUN_CITY_POS,
     STREET_Y,
     bakeNeonGlow,
+    bakeNeonWallGlow,
     dealCityTowers,
     planNeonSigns,
 } from './shared/odyssey-neon-city-plan.js';
 import {
-    NEON_AIR,
     createNeonCityUniforms,
     createNeonGlowTexture,
-    neonAir,
+    createNeonWallGlowTexture,
     neonAtmosphere,
     neonCityPos,
     neonGlow,
     neonIgnition,
     neonSpireLight,
 } from './shared/odyssey-neon-light.tsl.js';
+import { neonSkyLite } from './shared/odyssey-neon-sky.tsl.js';
+import { DRUM_FACETS, createNeonFacadeMaterial } from './shared/odyssey-neon-facade.tsl.js';
+import { NEON_WALL_KIT } from './shared/odyssey-neon-wall-kit.js';
+import { planNeonArchitecture } from './shared/odyssey-neon-architecture.js';
 import { hash21 } from './shared/odyssey-tsl-noise.js';
 import { latticeNoise3 } from './shared/odyssey-lattice-noise.js';
 import { makeQuadInstancedGeometry } from './shared/odyssey-tsl-billboard.js';
@@ -272,10 +272,14 @@ export const CH8_RETROSUN_SHADER_SETTINGS = Object.freeze({
  * @param {*} uEnergy uniform(0.45) energy node
  * @param {{uReveal?:*}} opts shared finale reveal uniform (0 idle → 1 ignited)
  */
-export function createSynthwaveSunTSL(uTime, uEnergy, { uReveal } = {}) {
+export function createSynthwaveSunTSL(uTime, uEnergy, { uReveal, uDawn } = {}) {
     const uTimeNode = uTime ?? uniform(0);
     const uEnergyNode = uEnergy ?? uniform(0.45);
     const uRevealNode = uReveal ?? uniform(0.4);
+    // FIRST LIGHT (2026-11-17, the journey's ending): 0 is the evening disc (and chapter 7's copy
+    // of it, which never passes one), 1 the dawn's: gold where it was rose, its cuts thinned to a
+    // few bars of cloud across its foot, brighter.
+    const dawnNode = uDawn ?? uniform(0);
 
     // World half-extents: the disc reads as a colossal sun far down the canyon. Two
     // instances share ONE mesh — index 0 = soft halo (wider, dimmer), index 1 = disc.
@@ -311,9 +315,9 @@ export function createSynthwaveSunTSL(uTime, uEnergy, { uReveal } = {}) {
 
     // VERTICAL SUN GRADIENT: hot white/yellow crown → warm orange belly → hot magenta/pink
     // base, the canonical synthwave ramp. Two mixes give the three-stop blend.
-    const hotTop = vec3(1.25, 0.84, 0.24); // laser-lemon crown
-    const mid = vec3(1.20, 0.28, 0.02); // heavy orange body
-    const base = vec3(1.10, 0.03, 0.18); // hot magenta/pink base
+    const hotTop = mix(vec3(1.25, 0.84, 0.24), vec3(1.42, 1.02, 0.4), dawnNode); // laser-lemon crown
+    const mid = mix(vec3(1.20, 0.28, 0.02), vec3(1.34, 0.5, 0.07), dawnNode); // heavy orange body
+    const base = mix(vec3(1.10, 0.03, 0.18), vec3(1.2, 0.15, 0.13), dawnNode); // hot magenta/pink base
     const lower = mix(base, mid, smoothstep(0.0, 0.55, vTop));
     const discColor = mix(lower, hotTop, smoothstep(0.6, 1.0, vTop));
 
@@ -324,7 +328,7 @@ export function createSynthwaveSunTSL(uTime, uEnergy, { uReveal } = {}) {
     const bandFreq = float(13.0);
     const saw = fract(vTop.mul(bandFreq));
     // cut threshold: ~0 near the top (no gaps) → ~0.85 near the bottom (wide gaps).
-    const cutBelow = smoothstep(0.62, 0.0, vTop).mul(0.85);
+    const cutBelow = smoothstep(0.62, 0.0, vTop).mul(0.85).mul(dawnNode.mul(-0.62).add(1.0));
     const scan = step(cutBelow, saw); // 1 = lit band, 0 = gap
     // Keep the top third fully solid regardless (the hot crown is uninterrupted).
     const scanMask = max(scan, smoothstep(0.6, 0.86, vTop));
@@ -482,10 +486,8 @@ export function createHorizonHazeTSL(uTime = uniform(0)) {
 // ── Procedural night-tower facade (dark glass mass + sparse clustered lit floors) ────
 
 export const CH8_FACADE_VALUE_SETTINGS = Object.freeze({
-    // Window module in world units (one floor ~3.4 u, one bay ~2.6 u) — towers read as
-    // dozens of storeys, not a handful of giant tiles.
-    floorHeight: 3.0,
-    bayWidth: 1.9,
+    // (The window module, a bay and a storey for each style, is NEON_FACADE_MODULE in
+    // shared/odyssey-neon-architecture.js since 2026-11-25: the wall kit stands on it too.)
     // Fraction of a lit floor's windows that are on (runs of 4 bays switch together).
     floorFill: 0.68,
     // Scattered single lit windows on dark floors, as a fraction of occupancy.
@@ -524,209 +526,27 @@ export function createDefaultNeon(uTime, uEnergy, {
         uIgniteRadius: uIgniteRadius ?? uniform(0),
         uDim: uDim ?? uniform(0),
         uRainDensity: uRainDensity ?? uniform(1),
-    }, createNeonGlowTexture(bakeNeonGlow(signs)));
+    }, createNeonGlowTexture(bakeNeonGlow(signs)), createNeonWallGlowTexture(bakeNeonWallGlow(signs)));
 }
 
 /**
- * ONE shared facade NodeMaterial for the whole instanced tower canyon (QW8). Per-instance
+ * ONE shared facade NodeMaterial for every tower box, tier, ledge and drum of the city. Per-instance
  * attributes carry the variation:
  *   aFacade = vec4(seed, occupancy, warmBias, hero)   hero 0 none / 1 cyan / 2 magenta
  *   aDims   = vec3(width, height, depth)              world size (= instance scale)
+ *   aArch   = vec4(style, foot above the street, masonry tint, part)
  *
- * 2026-10 rewrite: a night skyscraper — near-black glass with vertical mullion structure, WHOLE
- * FLOORS lit in clustered runs (most floors dark), warm or cool with rare neon floors; hero
- * towers carry vertical neon edge trim + a crown band. `uCityLight` (0..1.2) switches floors on
- * (the finale ignition), `uDim` gutters whole buildings out one by one (the resolve).
- *
- * 2026-10-20 NEON CITY (after Neon District's facades, neon-district-facades.js): the walls are
- * no longer one flat indigo. They are LIT BY THE CITY — the glow map's shopfront and sign light
- * pooling up the boulevard walls from the street, ledges every few floors catching it from
- * below, wet glass mirroring the glowing mist with rivulets running down it at a glance, the
- * spire's rose light on everything that faces it once it fires — and they stand IN the air
- * (odyssey-neon-light.tsl.js): street mist swallowing their feet, haze thinning their distance.
- * Hero trims are level meters that fill as the ignition ring passes.
+ * The material itself is shared/odyssey-neon-facade.tsl.js (2026-11-25 rebuild: walls with depth,
+ * rooms behind recessed glass, a base, a shaft and a top, the signs' spill, roofs worth flying
+ * over). `uCityLight` (0..1.2) switches floors on (the finale ignition), `uDim` gutters whole
+ * buildings out one by one (the resolve).
  */
 function createFacadeMaterial(uTime, uEnergy, {
-    uCityLight, uDim, neon,
+    uCityLight, uDim, neon, interiors = true,
 } = {}) {
-    const S = CH8_FACADE_VALUE_SETTINGS;
-    const N = neon;
-    const arrivalLight = uCityLight ?? uniform(1);
-    const dim = uDim ?? uniform(0);
-
-    // These are constant per tower/face. Perspective interpolation introduces tiny
-    // per-pixel seed differences that the hashes amplify into speckled, crawling windows.
-    const aFacade = varying(attribute('aFacade', 'vec4'), 'vCityFacade').setInterpolation('flat', 'either');
-    const aDims = varying(attribute('aDims', 'vec3'), 'vCityDimensions').setInterpolation('flat', 'either');
-    const n = varying(normalGeometry, 'vCityFaceNormal').setInterpolation('flat', 'either');
-    // The resolve: whole buildings gutter out as uDim rises (per-building threshold).
-    const gutter = varying(hash21(vec2(aFacade.x, 91.7)), 'vCityGutter').setInterpolation('flat', 'either');
-    // Corridor-space position (linear in the vertex: interpolated, no per-fragment matrix).
-    const pcVarying = neonCityPos(N, 'vCityPos');
-
-    const colorNode = Fn(() => {
-        const seed = aFacade.x;
-        const occupancy = aFacade.y;
-        const warmBias = aFacade.z;
-        const hero = aFacade.w;
-        const pc = pcVarying.toVar();
-
-        const isRoof = step(0.5, abs(n.y));
-        const isSide = oneMinus(isRoof);
-        // ±X faces span the tower's depth, ±Z faces its width.
-        const faceW = mix(aDims.x, aDims.z, step(0.5, abs(n.x)));
-        const towerH = aDims.y;
-
-        const vUv = uv();
-        const fx = vUv.x.mul(faceW);
-        const fy = vUv.y.mul(towerH);
-        const g = vec2(fx.div(S.bayWidth), fy.div(S.floorHeight));
-        const cell = floor(g);
-        const f = fract(g);
-        // Per-face seed so the four faces of one tower don't repeat; floors use the TOWER seed
-        // so a lit floor wraps the whole building.
-        const faceSeed = seed.add(n.x.mul(3.17)).add(n.z.mul(7.31));
-
-        // Antialiased window pane; fades to its mean coverage once a bay is sub-pixel.
-        const fw = fwidth(g).max(vec2(1e-4, 1e-4)).toVar();
-        const paneX = smoothstep(0.14, fw.x.add(0.14), f.x)
-            .mul(oneMinus(smoothstep(fw.x.negate().add(0.86), 0.86, f.x)));
-        const paneY = smoothstep(0.2, fw.y.add(0.2), f.y).mul(oneMinus(smoothstep(fw.y.negate().add(0.88), 0.88, f.y)));
-        const lod = smoothstep(0.22, 0.7, max(fw.x, fw.y)).toVar();
-        const pane = mix(paneX.mul(paneY), 0.5, lod).toVar();
-
-        // ── WHICH windows are lit (the ignition ring raises the city's floor count) ─────
-        const ign = neonIgnition(N, pc);
-        const inWave = ign.level.sub(NEON_AIR.arrivalNeon).div(1 - NEON_AIR.arrivalNeon).toVar();
-        const cityLight = mix(arrivalLight, float(S.ignitedLight), inWave);
-        // HASH BUDGET (seamless pass): one hash per FLOOR, one per tenant RUN, one per WINDOW.
-        const floorRnd = hash21(vec2(cell.y, seed.mul(0.731))).toVar();
-        const floorOn = step(oneMinus(occupancy.mul(cityLight)), floorRnd);
-        const runRnd = hash21(vec2(floor(cell.x.div(4.0)), cell.y.add(faceSeed.mul(11.0))));
-        const winRnd = hash21(cell.add(vec2(faceSeed.mul(5.3), faceSeed.mul(1.9)))).toVar();
-        const inFloor = floorOn.mul(step(1.0 - S.floorFill, runRnd)).mul(step(0.1, winRnd));
-        const single = step(oneMinus(occupancy.mul(S.scatter).mul(cityLight)), winRnd);
-        const aboveLobby = step(1.0, cell.y);
-        const buildingAlive = step(dim, gutter.mul(0.98).add(0.01)).toVar();
-        const lit = max(inFloor, single).mul(aboveLobby).mul(buildingAlive).mul(isSide);
-
-        // ── WHAT colour ───────────────────────────────────────────────────────────
-        const warmRnd = fract(floorRnd.mul(13.37).add(0.37));
-        const isWarm = step(warmRnd, warmBias);
-        const neonFloor = step(0.965, fract(floorRnd.mul(31.71).add(0.11)));
-        const warm = vec3(1.0, 0.56, 0.24).mul(S.warmGain);
-        const cool = vec3(0.52, 0.8, 1.0).mul(S.coolGain);
-        const neonTint = mix(vec3(1.0, 0.18, 0.66), vec3(0.0, 0.85, 1.0), step(0.5, fract(seed.mul(3.7))));
-        const wcolor = mix(mix(cool, warm, isWarm), neonTint.mul(S.neonGain), neonFloor);
-        // Per-window brightness spread (blinds, lamps) + a rare slow flicker.
-        const winGain = fract(winRnd.mul(13.7)).mul(0.5).add(0.5)
-            .mul(mix(1.08, 0.72, f.y))
-            .mul(mix(1.0, step(0.45, fract(f.y.mul(7.0))).mul(0.6).add(0.4), step(0.83, fract(winRnd.mul(7.9)))));
-        const flick = sin(uTime.mul(winRnd.mul(2.0).add(0.4)).add(winRnd.mul(40.0))).mul(0.5).add(0.5);
-        const flicker = mix(1.0, flick.mul(0.6).add(0.4), step(0.985, fract(winRnd.mul(31.1))));
-        const energyGain = uEnergy.mul(0.25).add(0.82).mul(ign.front.mul(0.9).add(1.0));
-        const windows = wcolor.mul(lit).mul(pane).mul(winGain).mul(flicker)
-            .mul(energyGain);
-
-        // ── The city's light on this wall ─────────────────────────────────────────
-        const hAbove = max(pc.y.sub(STREET_Y), 0.0).toVar();
-        const glowSign = neonGlow(N, pc, 0).mul(ign.level).toVar();
-        const glowLow = neonGlow(N, pc, 1).toVar();
-        const lowLit = glowLow.mul(ign.level).toVar();
-        // Walls that face the boulevard take its light in full, the ends of the blocks part of it.
-        const toLane = clamp(n.x.mul(pc.x.sign().negate()), 0.0, 1.0);
-        const facing = toLane.mul(0.85).add(abs(n.z).mul(0.38)).add(0.1);
-        const fromBelow = lowLit.mul(exp(hAbove.mul(-1 / 18))).mul(1.4)
-            .add(glowSign.mul(exp(max(hAbove.sub(14.0), 0.0).mul(-1 / 22))).mul(0.42));
-        // Every other street has its own signs: a per-block tint rising off the outer streets.
-        const streetTint = mix(vec3(0.9, 0.12, 0.55), vec3(0.0, 0.62, 0.85), step(0.5, fract(seed.mul(1.37))));
-        const sideStreet = streetTint.mul(exp(fy.negate().div(14.0))).mul(0.1).mul(ign.level);
-        const skyLight = vec3(0.014, 0.011, 0.028).mul(smoothstep(-60.0, 120.0, pc.y).mul(0.75).add(0.25));
-        const spire = neonSpireLight(N, pc, n);
-        const light = fromBelow.mul(facing).add(sideStreet).add(skyLight).add(spire)
-            .toVar();
-
-        // ── Wall: concrete piers and spandrels, glass between ────────────────────
-        const pier = step(0.94, fract(g.x.mul(0.5).add(0.03)));
-        const tone = fract(seed.mul(0.618)).mul(0.5).add(0.75);
-        const concrete = vec3(0.05, 0.047, 0.06).mul(tone);
-        // A ledge every sixth floor catches the street's light on its underside (low floors).
-        const ledge = oneMinus(smoothstep(0.0, 0.11, f.y)).mul(step(mod(cell.y, 6.0), 0.5)).mul(oneMinus(lod));
-        const ledgeLight = lowLit.mul(exp(hAbove.mul(-1 / 22))).mul(0.8).add(glowSign.mul(0.12))
-            .mul(ledge)
-            .mul(facing);
-        const vdotn = clamp(dot(normalize(normalView), positionViewDirection), 0.0, 1.0);
-        const m = oneMinus(vdotn);
-        const fres = m.mul(m).mul(m).toVar();
-        // Rain runs down the glass: rivulets of brighter, wetter glass that mirror the street.
-        const riv = latticeNoise3(vec3(fx.mul(0.55), fy.mul(0.028).add(uTime.mul(0.32)), seed.mul(0.37)));
-        const wet = mix(float(0.55), smoothstep(0.4, 0.78, riv).mul(0.9).add(0.4), oneMinus(lod));
-        // The glass mirrors the glowing mist, the canyon's light below, and the signs.
-        const mirrored = N.mistLow.mul(1.0)
-            .add(lowLit.mul(exp(hAbove.mul(-1 / 70))).mul(0.32))
-            .add(glowSign.mul(0.2));
-        // The rain thinning over the resolve dries the glass a little.
-        const rainWet = N.uRainDensity.mul(0.4).add(0.6);
-        const glassCol = vec3(0.003, 0.004, 0.01).add(mirrored.mul(fres.mul(0.85).add(0.05)).mul(wet).mul(rainWet));
-        const diffuse = concrete.mul(light);
-        const body = mix(diffuse, glassCol.add(diffuse.mul(0.12)), pane.mul(oneMinus(pier)));
-
-        // Roofs (the eye flies over most of the city's): gravel, plant boxes, a parapet lip that
-        // catches the street's glow, and rain standing in puddles that mirror the lit mist — not
-        // one flat sheen. Roof metres: x across the width, y across the depth.
-        const rx = vUv.x.mul(aDims.x);
-        const rz = vUv.y.mul(aDims.z);
-        const rimDist = min(min(rx, aDims.x.sub(rx)), min(rz, aDims.z.sub(rz)));
-        const parapet = oneMinus(smoothstep(0.35, 0.8, rimDist));
-        const unitCell = floor(vec2(rx, rz).div(4.5));
-        const unitRnd = hash21(unitCell.add(vec2(seed.mul(1.7), seed.mul(0.3))));
-        const unitF = fract(vec2(rx, rz).div(4.5));
-        const unitBox = step(0.68, unitRnd).mul(step(0.18, unitF.x)).mul(step(unitF.x, 0.82))
-            .mul(step(0.22, unitF.y))
-            .mul(step(unitF.y, 0.78))
-            .mul(step(1.2, rimDist));
-        const gravel = latticeNoise3(vec3(rx.mul(0.7), rz.mul(0.7), seed.mul(0.21)));
-        const puddleR = smoothstep(0.58, 0.68, latticeNoise3(vec3(rx.mul(0.09), rz.mul(0.09), seed.mul(0.53))))
-            .mul(oneMinus(unitBox)).mul(oneMinus(parapet));
-        const roofAlbedo = vec3(0.026, 0.025, 0.032).mul(gravel.mul(0.5).add(0.75))
-            .mul(mix(float(1.0), float(0.55), unitBox));
-        const roofLight = skyLight.mul(2.2).add(spire).add(lowLit.mul(0.06)).add(glowSign.mul(0.05));
-        const roof = roofAlbedo.mul(roofLight)
-            .add(concrete.mul(lowLit.mul(0.5).add(skyLight)).mul(parapet).mul(1.6))
-            .add(N.mistLow.mul(fres.mul(0.9).add(0.12)).mul(puddleR.mul(0.85).add(0.15)));
-
-        // ── Hero towers: neon edge meters that fill as the ignition passes + a crown ──
-        const isHero = step(0.5, hero);
-        const heroCol = mix(vec3(0.0, 0.9, 1.0), vec3(1.0, 0.2, 0.7), step(1.5, hero));
-        const edgeDist = min(vUv.x, oneMinus(vUv.x)).mul(faceW);
-        const edgeTrim = oneMinus(smoothstep(0.18, 0.75, edgeDist));
-        const fill = mix(float(0.28), float(1.0), inWave);
-        const meterSeg = smoothstep(0.08, 0.2, abs(fract(fy.mul(0.16)).sub(0.5)));
-        const meter = step(vUv.y, fill).mul(mix(1.0, meterSeg, oneMinus(lod)));
-        const crownDist = oneMinus(vUv.y).mul(towerH);
-        const crownBand = oneMinus(smoothstep(0.4, 1.2, crownDist))
-            .add(smoothstep(5.0, 5.6, crownDist).mul(oneMinus(smoothstep(6.4, 7.0, crownDist))).mul(0.6));
-        const chase = sin(fy.mul(0.09).sub(uTime.mul(1.6)).add(seed)).mul(0.25).add(0.75);
-        const trim = heroCol.mul(edgeTrim.mul(chase).mul(meter).add(crownBand.mul(inWave.mul(0.6).add(0.4))))
-            .mul(isHero).mul(isSide).mul(S.trimGain)
-            .mul(buildingAlive);
-
-        const structure = mix(body, roof, isRoof);
-        // Lit only once the tunnel's mouth opens (`seamReveal`, the 7->8 carry), as the signs,
-        // lanterns, skybridges and traffic already are: the nearest towers fade in under the
-        // warp tunnel, and their window grids drew over its streaks before the city was seen.
-        const lights = windows.add(trim).add(ledgeLight.mul(isSide)).mul(N.seamReveal);
-        const air = neonAir(N, pc, glowLow);
-        // The air: lit windows punch a little further through it than the walls do.
-        return mix(structure.add(lights), air.colour, air.amount)
-            .add(lights.mul(air.amount).mul(oneMinus(air.amount)).mul(0.35));
-    })();
-
-    const material = new THREE.MeshBasicNodeMaterial();
-    material.colorNode = colorNode;
-    material.userData.emitsBloom = true;
-    material.userData.valueTiers = CH8_FACADE_VALUE_SETTINGS;
-    return material;
+    return createNeonFacadeMaterial(uTime, uEnergy, {
+        uCityLight, uDim, neon, interiors, relief: interiors, settings: CH8_FACADE_VALUE_SETTINGS,
+    });
 }
 
 // Shared street datum, the deterministic PRNG and the corridor-space city plan now live in the
@@ -734,16 +554,45 @@ function createFacadeMaterial(uTime, uEnergy, {
 // the very towers the facades draw. Re-exported here for the chapter's existing importers.
 export { CH8_CITY_LAYOUT };
 
+/** One instanced draw of facade parts (the dealt towers' bases, their upper tiers, or their drums). */
+function createFacadeInstances(boxes, material, name, geometry = new THREE.BoxGeometry(1, 1, 1)) {
+    const count = Math.max(1, boxes.length);
+    const mesh = new THREE.InstancedMesh(geometry, material, count);
+    mesh.name = name;
+    mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+    const facadeArray = new Float32Array(count * 4); // seed, occupancy, warmBias, hero
+    const dimsArray = new Float32Array(count * 3); // width, height, depth
+    const archArray = new Float32Array(count * 4); // style, foot above the street, tint, part
+    const scratchMatrix = new THREE.Matrix4();
+    const scratchPos = new THREE.Vector3();
+    const scratchQuat = new THREE.Quaternion();
+    const scratchScale = new THREE.Vector3();
+    boxes.forEach((box, instance) => {
+        scratchPos.set(box.x, box.y, box.z);
+        scratchScale.set(box.width, box.height, box.depth);
+        scratchMatrix.compose(scratchPos, scratchQuat, scratchScale);
+        mesh.setMatrixAt(instance, scratchMatrix);
+        facadeArray.set([box.seed, box.occupancy, box.warmBias, box.hero], instance * 4);
+        dimsArray.set([box.width, box.height, box.depth], instance * 3);
+        archArray.set([box.style ?? 0, box.base ?? 0, box.tint ?? 0.5, box.part ?? 0], instance * 4);
+    });
+    mesh.count = boxes.length;
+    mesh.instanceMatrix.needsUpdate = true;
+    geometry.setAttribute('aFacade', new THREE.InstancedBufferAttribute(facadeArray, 4));
+    geometry.setAttribute('aDims', new THREE.InstancedBufferAttribute(dimsArray, 3));
+    geometry.setAttribute('aArch', new THREE.InstancedBufferAttribute(archArray, 4));
+    mesh.computeBoundingSphere();
+    return mesh;
+}
+
 export function createCityBlocksTSL(uTime, uEnergy, {
-    uCityLight, uIgniteRadius, uDim, bankCount, neon,
+    uCityLight, uIgniteRadius, uDim, bankCount, neon, signs, interiors = true,
 } = {}) {
     const uTimeNode = uTime ?? uniform(0);
     const uEnergyNode = uEnergy ?? uniform(0.45);
 
     const group = new THREE.Group();
     group.name = 'city-blocks-tsl';
-    const geometries = [];
-    const materials = [];
 
     // A CITY-AT-NIGHT the camera flies over and through. This group is parented into the
     // path-aligned corridor container (urban-dreams.js) and the camera rides that same
@@ -758,48 +607,40 @@ export function createCityBlocksTSL(uTime, uEnergy, {
     // Low tier drops the OUTERMOST banks (the skyline cards carry the horizon behind them);
     // the layout is still dealt for every bank so the kept towers are identical on all tiers
     // (dealCityTowers, odyssey-neon-city-plan.js).
+    //
+    // 2026-11-17 THE ARCHITECTURE: every dealt tower is now a building (a style, setbacks,
+    // ledges, a penthouse; shared/odyssey-neon-architecture.js). Its base is still one box in
+    // the dealt order (`city-tower-instances-tsl`); the upper tiers, penthouses and ledges are a
+    // second draw of the same material (`city-tower-tiers-tsl`).
     const dealt = dealCityTowers(bankCount);
-    const TOWER_COUNT = dealt.length;
-    const sharedBox = new THREE.BoxGeometry(1, 1, 1);
+    const architecture = planNeonArchitecture(dealt, signs ?? planNeonSigns(dealt).signs);
     const neonUniforms = neon ?? createDefaultNeon(uTimeNode, uEnergyNode, { uCityLight, uIgniteRadius, uDim });
     const facadeMaterial = createFacadeMaterial(uTimeNode, uEnergyNode, {
-        uCityLight, uIgniteRadius, uDim, neon: neonUniforms,
+        uCityLight, uIgniteRadius, uDim, neon: neonUniforms, interiors,
     });
-    const towers = new THREE.InstancedMesh(sharedBox, facadeMaterial, TOWER_COUNT);
-    towers.name = 'city-tower-instances-tsl';
-    towers.instanceMatrix.setUsage(THREE.StaticDrawUsage);
-
-    const facadeArray = new Float32Array(TOWER_COUNT * 4); // seed, occupancy, warmBias, hero
-    const dimsArray = new Float32Array(TOWER_COUNT * 3); // width, height, depth
-    const scratchMatrix = new THREE.Matrix4();
-    const scratchPos = new THREE.Vector3();
-    const scratchQuat = new THREE.Quaternion();
-    const scratchScale = new THREE.Vector3();
-    dealt.forEach((tower, instance) => {
-        scratchPos.set(tower.x, tower.y, tower.z);
-        scratchScale.set(tower.width, tower.height, tower.depth);
-        scratchMatrix.compose(scratchPos, scratchQuat, scratchScale);
-        towers.setMatrixAt(instance, scratchMatrix);
-        facadeArray[instance * 4] = tower.seed;
-        facadeArray[instance * 4 + 1] = tower.occupancy;
-        facadeArray[instance * 4 + 2] = tower.warmBias;
-        facadeArray[instance * 4 + 3] = tower.hero;
-        dimsArray[instance * 3] = tower.width;
-        dimsArray[instance * 3 + 1] = tower.height;
-        dimsArray[instance * 3 + 2] = tower.depth;
-    });
-    towers.instanceMatrix.needsUpdate = true;
-    sharedBox.setAttribute('aFacade', new THREE.InstancedBufferAttribute(facadeArray, 4));
-    sharedBox.setAttribute('aDims', new THREE.InstancedBufferAttribute(dimsArray, 3));
-    towers.computeBoundingSphere();
+    const towers = createFacadeInstances(architecture.bases, facadeMaterial, 'city-tower-instances-tsl');
     towers.userData.towers = dealt;
-
     group.add(towers);
-    geometries.push(sharedBox);
-    materials.push(facadeMaterial);
+    const tiers = createFacadeInstances(architecture.tiers, facadeMaterial, 'city-tower-tiers-tsl');
+    group.add(tiers);
+    // The drums: the same material on a prism whose uv runs round it.
+    const rounds = architecture.rounds.length
+        ? createFacadeInstances(
+            architecture.rounds,
+            facadeMaterial,
+            'city-tower-rounds-tsl',
+            new THREE.CylinderGeometry(0.5, 0.5, 1, DRUM_FACETS, 1),
+        )
+        : null;
+    if (rounds) group.add(rounds);
 
     return {
-        group, geometries, materials, material: facadeMaterial, towers: dealt,
+        group,
+        geometries: [towers.geometry, tiers.geometry, ...(rounds ? [rounds.geometry] : [])],
+        materials: [facadeMaterial],
+        material: facadeMaterial,
+        towers: dealt,
+        architecture,
     };
 }
 
@@ -1227,7 +1068,7 @@ export function createWetReflectionPlaneTSL(uTime, uEnergy, { neon, uSunVisible 
         const road = oneMinus(smoothstep(S.roadHalf - 0.15, S.roadHalf + 0.15, ax)).toVar();
         const gutter = exp(abs(ax.sub(S.roadHalf - 1.0)).mul(-1.2)).mul(0.24);
         const puddle = smoothstep(0.5, 0.64, n1.add(gutter).add(n2.mul(0.12)))
-            .mul(N.uRainDensity.mul(0.4).add(0.6)).toVar();
+            .mul(N.wet).toVar();
 
         // ── Paint: a double centre line, lane dashes, edge lines, a zebra every block ──
         const aa = fx.add(0.012);
@@ -1254,7 +1095,22 @@ export function createWetReflectionPlaneTSL(uTime, uEnergy, { neon, uSunVisible 
         // ── Light: the shopfronts along the walls, the mist's glow, the spire ──
         const nearWall = exp(max(float(S.walkHalf).sub(ax), 0.0).mul(-1 / 6));
         const shops = glowLow.mul(ign.level).mul(nearWall.mul(1.7).add(0.12));
-        const light = N.mistLow.mul(0.9).add(shops).add(neonSpireLight(N, pc, vec3(0.0, 1.0, 0.0)));
+        // The street lamps' pools (odyssey-neon-wall-kit.js stands the posts): amber, one every
+        // `lampEvery` down each kerb, the two kerbs out of step.
+        const K = NEON_WALL_KIT;
+        const lampSide = x.sign();
+        const lampDz = fract(z.sub(lampSide.mul(K.lampStagger)).sub(K.zNear).div(K.lampEvery).add(0.5)).sub(0.5)
+            .mul(K.lampEvery);
+        const lampDx = ax.sub(K.lampX - K.lampReach);
+        const lampD2 = lampDx.mul(lampDx).add(lampDz.mul(lampDz));
+        const lampPool = float(1.0).div(lampD2.mul(1 / 14).add(1.0))
+            .mul(smoothstep(K.zFar - 215, K.zFar - 190, z)).mul(oneMinus(smoothstep(K.zNear, K.zNear + 12, z)))
+            .mul(ign.level)
+            .toVar();
+        const lampLight = vec3(1.0, 0.55, 0.2).mul(lampPool);
+        const light = N.mistLow.mul(0.9).add(shops).add(neonSpireLight(N, pc, vec3(0.0, 1.0, 0.0)))
+            .add(lampLight.mul(1.5))
+            .add(N.sky.burst.mul(0.3));
 
         // ── Kerb LED strips: dashed, chasing, rose down the left and cyan down the right ──
         const led = stripe(S.kerbHalf, 0.08).mul(step(fract(z.div(2.4)), 0.72));
@@ -1281,7 +1137,10 @@ export function createWetReflectionPlaneTSL(uTime, uEnergy, { neon, uSunVisible 
                 const zz = z.sub(uTimeNode.mul(speed * dir));
                 const cell = floor(zz.div(S.carCell));
                 const h = hash21(vec2(cell, lane * 7.13 + 3.1));
-                const present = step(0.4, h);
+                // The lights down the boulevard let the traffic through in pulses: a slow wave
+                // of denser and thinner traffic rides each lane.
+                const pulse = sin(zz.mul(0.011).add(uTimeNode.mul(0.21 + li * 0.05)).add(lane)).mul(0.24);
+                const present = step(pulse.add(0.42), h);
                 const cz = cell.add(h.mul(0.5).add(0.25)).mul(S.carCell);
                 const dz = zz.sub(cz).sub(2.1);
                 const dx = abs(x.sub(lane).sub(h.sub(0.5).mul(0.9))).sub(0.72);
@@ -1311,7 +1170,7 @@ export function createWetReflectionPlaneTSL(uTime, uEnergy, { neon, uSunVisible 
             .mul(mix(float(0.09), float(0.025), puddle));
         const nrm = normalize(vec3(slope.x, 1.0, slope.y));
         const R = reflect(V, nrm);
-        const sunAt = vec3(RETROSUN_CITY_POS[0], RETROSUN_CITY_POS[1], RETROSUN_CITY_POS[2]);
+        const sunAt = N.sunPos;
         const toSun = normalize(sunAt.sub(pc));
         const cosA = clamp(dot(R, toSun), 0.0, 1.0);
         const disc = smoothstep(0.9855, 0.9905, cosA);
@@ -1326,9 +1185,41 @@ export function createWetReflectionPlaneTSL(uTime, uEnergy, { neon, uSunVisible 
             smoothstep(0.0, 0.55, tDisc),
         );
         const sunRefl = sunCol.mul(disc.mul(1.3).add(aureole)).mul(sunVisible).mul(S.sunReflectGain);
-        const mirror = glowSign.mul(streaks.mul(streaks).mul(1.3).add(0.04))
+        // THE CANYON IN THE WATER (2026-11-17): the mirrored ray is followed across the boulevard
+        // to the wall it meets. Below the roofs it finds that wall's signs (the glow map at the
+        // place it lands) and a scatter of lit windows; above them it finds the sky, so the strip
+        // of sky between the towers lies down the middle of the wet road, with the sun in it.
+        const wallSide = R.x.sign();
+        const tWall = float(S.walkHalf + 1.0).sub(x.mul(wallSide)).div(max(abs(R.x), 0.05)).toVar();
+        const yHit = R.y.mul(tWall).toVar();
+        const zHit = z.add(R.z.mul(tWall)).toVar();
+        const roofLine = sin(zHit.mul(0.071)).mul(16.0).add(sin(zHit.mul(0.023).add(wallSide.mul(1.7))).mul(22.0))
+            .add(84.0);
+        const seeSky = smoothstep(roofLine.sub(8.0), roofLine.add(8.0), yHit).toVar();
+        // Standing water holds the sky whole; the wet asphalt between the puddles only a dim blur
+        // of it, so the road stays dark and the puddles are pools of sky.
+        // Under a closed deck the water holds the cloud's dark belly, not the clear vault.
+        const skyR = neonSkyLite(N.sky, R).min(vec3(0.6, 0.6, 0.6)).mul(mix(float(0.12), float(0.62), puddle))
+            .mul(N.sky.cover.mul(-0.8).add(1.0));
+        const wallSigns = neonGlow(N, vec3(wallSide.mul(30.0), yHit.add(STREET_Y), zHit), 0).mul(ign.level)
+            .mul(exp(max(yHit.sub(46.0), 0.0).mul(-1 / 26)));
+        const winCell = floor(vec2(zHit.div(2.4), yHit.div(3.1)));
+        const winLit = step(0.8, hash21(winCell.add(vec2(wallSide.mul(31.0).add(40.0), 7.0))))
+            .mul(oneMinus(smoothstep(110.0, 260.0, dist)));
+        const wallR = wallSigns.mul(streaks.mul(1.1).add(0.35))
+            .add(vec3(1.0, 0.6, 0.3).mul(winLit).mul(0.07));
+        // Rain rings in the puddles while it falls.
+        const ringCell = floor(vec2(x, z).div(2.6));
+        const ringRnd = hash21(ringCell.add(vec2(11.0, 3.0)));
+        const ringAge = fract(uTimeNode.mul(ringRnd.mul(0.5).add(0.7)).add(ringRnd.mul(9.0)));
+        const ringR = length(fract(vec2(x, z).div(2.6)).sub(0.5));
+        const ring = oneMinus(smoothstep(0.0, 0.035, abs(ringR.sub(ringAge.mul(0.42)))))
+            .mul(oneMinus(ringAge)).mul(N.uRainDensity).mul(oneMinus(smoothstep(40.0, 150.0, dist)));
+        const mirror = mix(wallR.add(glowSign.mul(streaks.mul(streaks).mul(0.9).add(0.04))), skyR, seeSky)
             .add(N.mistLow.mul(0.9))
             .add(sunRefl)
+            .add(N.sky.burst.mul(puddle.mul(0.45).add(0.06)))
+            .add(skyR.add(N.mistLow).mul(ring.mul(0.5)))
             .mul(S.reflectGain);
 
         const col = albedo.mul(light).mul(mix(float(1.0), float(0.5), puddle))
@@ -1337,6 +1228,8 @@ export function createWetReflectionPlaneTSL(uTime, uEnergy, { neon, uSunVisible 
             .add(ledCol.mul(spill))
             .add(cars.mul(road))
             .add(carStreaks.mul(gloss).mul(road))
+            // ...and each lamp's own gleam on the wet ground under it.
+            .add(lampLight.mul(lampPool).mul(lampPool).mul(gloss).mul(0.16))
             .toVar();
         return neonAtmosphere(N, col, pc, glowLow);
     })();

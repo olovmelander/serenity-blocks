@@ -1,11 +1,15 @@
 # Waves — the green room (visual overhaul, 2026-10-09)
 
-**Status: implemented on branch `feature/waves-masterpiece` (worktree `serenity-blocks-waves`).
-A record of what was built and how it was checked — not a backlog.** Replaces the "sculpted
+The November 26 pass revisits the barrel, sea, animals, gameplay reactions and UI on Three.js r187.
+Its audit, captures and verification are recorded under [November 26 visual audit](#november-26-visual-audit).
+
+The original overhaul was implemented on branch `feature/waves-masterpiece` (worktree `serenity-blocks-waves`).
+The November 16 and 17 passes cover light in the roof, sea life, smoother turns and the foam where
+the lip lands. The original overhaul replaces the "sculpted
 surf barrel" (a noise-textured cylinder with a painted sunset behind its far end) with the
 inside of a breaking wave that is shaped and shaded as one: a lip that is thrown and falls, water
-that is glass, and a board whose every move goes into it. Everything is on three 0.186.1 and
-shared by the game and the playground.
+that is glass, and a board whose every move goes into it. That version used Three.js 0.186.1.
+The game and the playground share the same wave world and post-processing.
 
 | Before | After (High, native WebGPU) |
 | --- | --- |
@@ -489,6 +493,455 @@ old 26-drop crown because a callback dropped the leap; this test fails on that) 
 same way. **Not done:**
 the real game, an integrated GPU, and anyone watching a pod leap in motion.
 
+## Third pass: light in the water, a living sea, an effect for every event (2026-11-16)
+
+Olov asked for an audit of everything that makes up the theme and for the theme to be taken to
+"one of the most visually stunning themes in my game": a wave tunnel with convincing water, light
+through it, spray and foam; variety over time; much more, and much more varied, sea life (Blender
+allowed); and an effect of its own for every event, the biggest moments the most spectacular,
+with play still smooth and easy to read.
+
+| Before (2026-10-26) | After |
+| --- | --- |
+| ![before](waves-overhaul/mp-before.jpg) | ![after](waves-overhaul/mp-idle.jpg) |
+| ![before, with the board](waves-overhaul/mp-before-board.jpg) | ![after, with the board](waves-overhaul/mp-idle-board.jpg) |
+
+### What the audit found
+
+Read from 1:1 crops and one capture per event, at the theme's own lens with the board on screen:
+
+- **The face was the weakest half of the frame.** With the card in the middle, the right 40 % of
+  the screen is the wall of the wave two to four metres from the eye. There it was a dark teal
+  smear: its only pattern was noise drawn out along the flow, its weak mirror of the evening lay
+  on it as brown blotches, and its foam was long white hairlines that read as scratches on glass.
+- **The roof passed light but did not hold any.** Thin water was shaded as clear glass: it showed
+  the sky behind it, dimmed. Over the eye of the barrel that sky is the grey-violet of the zenith,
+  so the roof read as milk. A backlit lip glows in the water's own colour; ours did not.
+- **Hard dark dashes on the sea at the foot of the wave**: stair-stepped, a pixel tall, crawling.
+- **Nothing lived in it.** One animal (a lofted dolphin with flat fins, no eye), one move (a
+  ballistic arc), only when a chain reached three clears, and leaving from behind the card: the
+  first third of every leap was hidden. Between chains the sea was empty for ever.
+- **Every event was the same two things at different sizes**: drops off the lip and a band of
+  light on the wall. A twist was a thin arc of drops; two lines were close to invisible a second
+  later; four lines (the biggest thing the board does) was a sparse halo of beads.
+- **The wave never changed.** The hours turned its light (kept: that works), but its foam, its
+  wind and its weight were the same at minute one and minute forty.
+
+### The wave
+
+- **Light in the roof.** A thin sheet now scatters what crosses it: the roof and the lip glow in
+  the hour's water colour, brightest toward the sun (`sheet` in `waves-water.js`: what the sheet
+  keeps of the light, by its thickness, times the hour's scatter). Golden hour is emerald glass
+  with the sun in it; the day is turquoise; moonrise is sapphire. This one term changed the
+  picture more than anything else in the pass.
+- **The face is water, not a smear.** Three things replaced the hairlines and the blotches:
+  *foam lace* low on the face and on the trough at its foot (thin threads between cells, in
+  rafts, drawn up and stretched by the flow); *a net of caustic light* higher up the wall, under
+  the roof that folds it (two nets of cell walls sliding through each other, bright where they
+  meet); and a wall that is deep and blue at its foot and luminous toward the roof. Both nets are
+  read from one new baked texture of foam cells (`bakeFoamLace`: the distance to the nearest wall
+  between jittered cells, so the shader draws a thread as thin as it likes). The first attempt
+  drew them as contour lines of the water's noise and came out as marbled paint (skill note #1302).
+- **The dashes are gone.** A ripple on the flat sea could tip the mirror's ray under the horizon,
+  where it met "dark water" by a hard per-pixel choice. A level surface's mirror now always looks
+  up (#1303).
+- **The sea has states of its own.** Beside the six hours there is a second, slower wheel
+  (`SEA_STATES` in `waves-hours.js`, 73 s a state, no multiple of the hours' 100 s): *glass*,
+  *offshore wind* (the lip tears longer, its rain leaves harder, the plume off the shoulder
+  streams back), *heavy* (the barrel stands wider, the landing boils, more lace) and *sparkling*
+  (a livelier surface, a brighter net). Six hours by four seas, each crossing the other.
+- **Under the moon the sea carries its own light**: what is stirred burns cold for a moment (the
+  lace, the boil under the lip, the rings a piece lays, the edge of anything swimming in it).
+
+| Sunset | Afterglow | Moonrise |
+| --- | --- | --- |
+| ![sunset](waves-overhaul/mp-hour-1.jpg) | ![afterglow](waves-overhaul/mp-hour-2.jpg) | ![moonrise](waves-overhaul/mp-hour-3.jpg) |
+
+| First light | The day | A heavy sea at golden hour |
+| --- | --- | --- |
+| ![first light](waves-overhaul/mp-hour-4.jpg) | ![day](waves-overhaul/mp-hour-5.jpg) | ![heavy](waves-overhaul/mp-sea-heavy.jpg) |
+
+### The sea life
+
+Six animals (seven until 2026-11-17, when the flying fish were taken out: see "Fourth pass"),
+modelled in Blender from numbers (`scripts/blender/waves_sea_life_assets.py`, on the
+Ocean theme's builder: smooth masses and airfoil fins as one signed distance field, meshed,
+decimated, every vertex told what it is). Three are new for Waves: a **bottlenose dolphin** (a deep
+chest, a short stout beak under a round melon, a tall hooked fin, a mouth line, an eye, a
+blowhole), a slender **spinner dolphin** (a long thin beak, an upright fin, three tones in
+bands) and a **shearwater**. The **humpback**, the **manta** and the **green
+turtle** are the Ocean's own designs at Waves' triangle counts. One file, 435 kB
+(`src/themes/waves/assets/sea-life.glb`), read by `waves-cast.js`; the wave runs without it until
+it arrives.
+
+![A leap, close](waves-overhaul/mp-leap.jpg)
+
+**What they do** (`waves-acts.js`: each is written once and is then a closed form of the world's
+clock, like the spray, so it holds with the four-line hold and replays exactly):
+
+| Act | Who | What is seen |
+| --- | --- | --- |
+| ride | dolphins, the turtle, the manta | Inside the wall of the wave beside the rider, their backs to the tube, weaving up and down the face as they go down the line: lit from above through the wave, the net of its light sliding over their backs. |
+| roll | dolphins | Through the trough: backs and fins through the surface and under again, pods abreast, sometimes a calf; with a tall rise, low clean leaps. |
+| leap | dolphins | Out of the trough at the foot of the wave (clear of the card), four ways: a plain arc, a spinner's spin about its own length (two to five turns), a somersault, a breach onto its side. |
+| breach, fluke, blow | the humpback | Far out: thrown clear of the sea and over onto its back; its flukes lifted as it sounds; a spout and a rolling back. |
+| soar | shearwaters | Across the opening in long banked swoops, a few beats as they climb. |
+
+**Seen through the water.** An animal is drawn twice from one buffer: by an ordinary material
+where it is in the air, and by a second one whose depth test passes only *behind* what is already
+drawn, so the part of it behind the surface shows through the glass, turned to the water's colour
+by the metres over it and soft at its edge (#600). A dolphin leaving the face is one body in two
+lights with no seam to manage. And an animal in the air marks itself in the scene's alpha so the
+lens keeps its glare off it: a leap across the sun is a dark wet shape with a burning edge, not
+the pale ghost the bloom and the shafts made of it (#900).
+
+| Riding the wall (a chain of six) | The same under the moon | Rolling through the trough |
+| --- | --- | --- |
+| ![ride](waves-overhaul/mp-ride.jpg) | ![ride, moon](waves-overhaul/mp-ride-moon.jpg) | ![trough](waves-overhaul/mp-trough.jpg) |
+
+**The sea's own visits** (`waves-ambient.js`). Whatever the board does, every eight seconds the
+sea may send something: a pod in the wall (one to four, bottlenose or spinner, perhaps a calf), a
+pod through the trough (away, toward the rider, or across), a far pod over the sun's road, one
+dolphin thrown clear in one of the four ways, a turtle or a manta in the wall, a whale
+(a blow, its flukes, or, one visit in fifty, the whole animal), shearwaters. Which, and every
+number of it, is drawn from the visit's place in time and the world's seed alone: the same second
+always holds the same sea (a seek, a replay, a rebuild), the same kind never comes twice in a
+row, and nothing repeats for many minutes. About one visit in sixteen is a rest.
+
+| A humpback out at sea |
+| --- |
+| ![breach](waves-overhaul/mp-breach.jpg) |
+
+### What the board does now
+
+| The board | The wave (new in this pass in **bold**) |
+| --- | --- |
+| A piece locks | Its colour arcs over the roof and falls from the lip as rain; a crown and rings where it went in. |
+| Hard drop | The same, struck harder, **and the water stands up: a spout in the piece's colour beside the card's foot, white water at its base.** One struck straight after another is a small one (a drop a second otherwise stood a forest of them beside the board). |
+| Lines clear | A sheet of spray off the lip, a ring of light down the tube for every line, **and the white water heaves where the lip lands on the sea: a little for one line, over the rider's head for four** (2026-11-17; until then fish were startled out of the trough). |
+| Twist | The rings come down as a screw, a wheel of spray, **and a spinner dolphin answers with its own: thrown clear, turning on its length, a turn more for every line.** |
+| Four lines | The wave holds with the biggest throw hanging in the air, **and the tube spits: the mist a collapsing barrel squeezes out of itself, blown from behind the rider out through the eye, hanging in the light while the clock is held.** |
+| A chain of clears | Dolphins over the water, one more at three, five, seven and nine clears, the first past seven across the sun, **each flown its own way; from four clears on the pod is also in the wall beside the rider.** |
+| Perfect clear | The whole pod, the sky to gold, **and a humpback thrown out of the sea in the eye of the barrel, fifty to sixty-five metres off, beside the sun's road.** |
+| Level up | A set wave and the next hour, **which comes in on the wing: shearwaters cross the opening as the light turns.** |
+| Game over, a new run | Everything the board called is gone; the sea's own visits go on. |
+
+| A hard drop | Three lines | A twist |
+| --- | --- | --- |
+| ![hard drop](waves-overhaul/mp-drop.jpg) | ![three lines](waves-overhaul/mp-clear3.jpg) | ![twist](waves-overhaul/mp-twist.jpg) |
+
+| Four lines, held | A perfect clear | ...and two seconds later |
+| --- | --- | --- |
+| ![four lines](waves-overhaul/mp-quad.jpg) | ![perfect](waves-overhaul/mp-perfect.jpg) | ![perfect, later](waves-overhaul/mp-perfect-later.jpg) |
+
+### Modules
+
+| Module | Owns |
+| --- | --- |
+| `waves-acts.js` | New. Each animal's acts as closed forms of the clock; the moments they break the surface. Three-free. |
+| `waves-ambient.js` | New. The sea's own visits: which, when, every number of them. Three-free. |
+| `waves-cast.js` | New. Reads the sea-life pack. |
+| `waves-fauna.js` | New. Two materials for the whole cast (in the air, behind the water), one instanced mesh per kind. |
+| `waves-life.js` | Rewritten. Who is in the water now: the sea's visits plus what the board called; writes the renderer's rows, hands the splashes over. |
+| `waves-splash.js` | + a rolling dolphin's bow wave and breath, the whale's white water (written in metres: it is seen at a hundred), a fish's few drops. |
+| `waves-hours.js` | + the sea's states. |
+| `waves-core.js`, `waves-bakes.js` | + the foam-cell bake, kept for the session and baked in the worker with the noise. |
+
+### Cost
+
+On the CPU, measured: the whole world's update (the sea's visits, every act's pose, the rows
+written for the renderer, the splashes) takes 0.010 ms a frame at High with the sea's own visits
+and 0.017 ms with a lock every 0.75 s and a clear every 2 s on top (p99 0.1 ms; node, 3,600 frames,
+against 0.006 ms with no sea life). On the GPU, by construction, not by a timed run (see "Not
+done"). The cast is two shader programs and at most
+twelve small instanced draws, each drawn only while one of its kind is there; an animal is 900 to
+5,200 triangles and at most ten of a kind are drawn. The water's fragment stage reads the same
+twelve textures a pixel as before (three hairline reads went, the lace and the two caustic layers
+came). The foam-cell bake is 50 ms once a session at 256 px (12 ms at 128), in the worker on a
+first visit. Tiers scale the sea with `life` (Minimal draws half of each pod and school) and the
+lower two keep their sky-lookup mirror and no caustic net.
+
+### Verified
+
+- **Playground, WebGPU on the RTX at 30 fps**, every console clean: the six hours, the four seas,
+  each visit, each event at two or three moments, a leap in close-up at three hours, with and
+  without the board; and the **WebGL2 backend**, **Minimal**, **Low** and a **430 x 850 portrait**
+  (frames below). New parameters: `visit=<name>&visitAge=<s>`, `sea=<place>`, `life=0`,
+  `look=x,y,z,fov`, `eye=x,y,z`, `event=spin`.
+- **Staging by numbers before pictures**: every visit's animals were projected through the
+  theme's own lens in node and printed second by second (screen place and size). That found a pod
+  that left the frame after four of its fifteen seconds, a far pod that never entered it and
+  leaps that started behind the card, before a single capture was spent on them (#1711).
+- **In the real game** (a private dev server, headless Chrome on real WebGPU, 30 fps): the theme
+  pinned, a single-player run started, real key presses for a dozen hard drops, then chains, a
+  twist, four lines, a perfect clear, a level and a game over through the game's own event bus.
+  Two runs, no warning or error from the theme or the renderer in either. The first run found
+  the forest of spouts a hard drop a second raised; the second is with the fix.
+- **A second mount in the same renderer** (the playground's `setEffect`, twice): clean console,
+  the animals drawn again (the pack's bodies are shared by every world; only each world's own
+  instanced copies are let go).
+- **Tests**: 455 in 20 suites (every `waves-*` suite, the URL catalogue, the skill's contract).
+  New: `waves-acts` (every act's pose, heading and back, its surface moments), `waves-ambient`
+  (the visits: never the same twice in a row, their shares, the same sea after a seek),
+  `waves-cast` (the pack), `waves-events` (each event's own form, the water every kind of
+  surfacing throws, the sea's states, the night glow). The suites that pinned the one generated
+  dolphin were rewritten for the sea life, and the shader gate now builds the two sea-life
+  materials on WGSL and GLSL at High and Minimal. They found six faults, all fixed: a
+  somersaulting dolphin's back flipped half a turn as its nose passed the vertical; a leap thrown
+  straight up had no back at all (the renderer would have normalised it into NaN); after a seek
+  back the visit cache threw away the visit it had just made, every frame; an animal no longer
+  drawn kept its last row in the buffer; a hero leap starting far out in the trough could be
+  thrown back toward the wave; and a breach from the flat sea started half its sheet under the
+  water. The static gates (types and their ratchet, lint ratchet, architecture fitness,
+  boundaries, theme lifecycle, release gates, performance budgets, the shipped-strings gate) and
+  the build pass.
+
+| In the game: hard drops | A chain of seven | A perfect clear |
+| --- | --- | --- |
+| ![in game](waves-overhaul/mp-in-game-drops.jpg) | ![in game, chain](waves-overhaul/mp-in-game-chain.jpg) | ![in game, perfect](waves-overhaul/mp-in-game-perfect.jpg) |
+
+| WebGL2 backend | Minimal | Portrait |
+| --- | --- | --- |
+| ![webgl2](waves-overhaul/mp-webgl2.jpg) | ![minimal](waves-overhaul/mp-minimal.jpg) | ![portrait](waves-overhaul/mp-portrait.jpg) |
+
+### Not done, and calls that are the owner's
+
+- **Nobody has watched it move.** Every judgement above is from stills at chosen moments: the
+  pace of a ride, a spinner's spin, the whale's fall, how often the sea sends something.
+- **No frame-time measurement.** Captures were kept at 30 fps at the owner's standing request;
+  the cost above is by construction. No integrated GPU, no phone.
+- **Portrait** shows the trough and the sun: the wall where the pods ride is out of frame, and
+  leaps top out behind the card there. The acts are staged for the wide lens.
+- **The theme icon** is the old picture; the roof's glow changed the look enough that it could be
+  retaken.
+- My own doubts, to raise if asked: a pod in the wall passes two to four metres from the eye and
+  is *large* (a third of the screen wide, as a soft dark shape); the perfect clear's whale is
+  closer than a whale would come to a breaking wave; the caustic net high on the wall is drawn,
+  not traced; the sea's cold light under the moon is strong on a riding pod. (The flying fish,
+  half a metre long so a school read from the board, were the fifth doubt: the owner had them
+  taken out the next day.)
+
+## Fourth pass: where the wave meets the sea, and the animals beside the rider (2026-11-17)
+
+Olov, the day after the third pass landed: "the flying fishes we can remove, and we need to
+improve the look and feel of the fishes and turtles swimming close by in the wave. And how can we
+also improve the visuals where the wave meets the surface to the left?" Branch
+`feature/waves-close-sea`.
+
+### Where the lip lands
+
+| Before | After |
+| --- | --- |
+| ![before](waves-overhaul/cs-before-landing.jpg) | ![after](waves-overhaul/cs-landing.jpg) |
+
+**What was wrong.** The lip's edge was torn the same way all along its fall: up to 1.6 m of it
+eaten into tongues. That is right where it is thrown, eight metres ahead and three metres up. But
+the lens shows only the last metre and a half of the lip on the rider's left, where it has come
+down (projected through the rig: its foot runs from 18 % across and 74 % down the screen to the
+left edge), so *everything* the eye saw of the landed lip was inside the tears: scraps of water
+hanging in the air over a flat sea, with a faint pale patch under them. Nothing met anything.
+
+**What is there now**, three layers that are one picture:
+
+- **The lip lands** (`waves-water.js`, `LANDING_ARC`, `LANDED_WHOLE`): the tears close over the
+  last half radian of the fall, so from the touchdown back past the rider the lip is a curtain
+  standing on the sea, torn only where it is still falling. Its lower two and a half metres are a
+  fall of water full of air: white in the long soft strands of the fall, whole where it stands
+  on the sea, with the evening sky coming through it. The burning fringe the low sun gives a torn
+  edge is kept off the foot (it outlined the curtain in salmon).
+- **The carpet** (same shader, one more texture read): white water on the sea along the line
+  the lip lands on, whole at the line, opening into bubbles and then into threads as the flow
+  carries it across the floor of the tube to the foot of the face, where the lace of the third
+  pass takes it up the wall; thrown a little further out in front of the wave. It is drawn from
+  the baked foam cells with walls that thicken with the heap until they meet, whole rafts here
+  and there, and it comes in surges along the line. It is lit as white water under the open sky,
+  not as the dim lace inside the tube.
+- **The white water in the air** (`waves-whitewater.js`, new): 16 to 70 puffs by tier, each on
+  a loop of its own in closed form (a held frame holds them), of three kinds: the **roll** along
+  the foot of the curtain, heaving up and rolling in toward the face; the **burst** at the
+  touchdown, heads of white water thrown up about as high as the eye and out in front of the
+  wave; and **mist**, wide thin veils that drift back with the wind and take the sun. They are
+  drawn *over* the scene, premultiplied, with the sun's glow through them added on top: the old
+  "boil" here was light added to the frame, and on an evening sea as bright as itself it did
+  not show at all (#1306; #1702 is the same fault in sparks).
+
+**Every line is felt there.** `U.heave` follows the lip's throw (a clear, a chain, a set wave,
+hot play), taken up in a third of a second and let go over two: the touchdown is thrown higher
+and wider (over the rider's head for four lines), the roll stands taller, the carpet whitens.
+This is what a plain clear has in place of the flying fish.
+
+| The whole view (sunset, no board) | By day | Four lines |
+| --- | --- | --- |
+| ![wide](waves-overhaul/cs-landing-wide.jpg) | ![day](waves-overhaul/cs-landing-day.jpg) | ![clear](waves-overhaul/cs-clear.jpg) |
+
+### The animals beside the rider
+
+| Before | After |
+| --- | --- |
+| ![before](waves-overhaul/cs-before-turtle.jpg) | ![after](waves-overhaul/cs-turtle.jpg) |
+
+Seen through the wall, an animal was its own colours dimmed toward the water's: a turtle one flat
+olive, a dolphin a dark blob. Now (`waves-fauna.js`, the `under` material):
+
+- **Light from above, through the wave.** The hour's sun less a metre of this water, falling on
+  the back from above and from the open end of the tube, the water's own glow from every side,
+  and a soft sheen down a wet back. The **net of light** the moving surface folds it into slides
+  over the skin: two layers of the foam-cell field, bent by the swell and drawn wide and soft,
+  sharp near the surface and washed out with depth.
+- **Round, and behind moving glass.** A body darkens toward its outline; its outline is shifted
+  a centimetre or two this way and that by the water in front of it, not at all where it breaks
+  the surface (the half in the air and the half behind the water still meet).
+- **The green turtle is painted**: a shell of plates (the foam cells, mirrored about the keel so
+  the middle row is whole and each side answers the other, a dark seam between two, amber
+  streaks through each), a hide of dark scales edged in cream on the head and flippers, a pale
+  plastron. Its front flippers now fly (down and back, feathered coming up) instead of rowing,
+  the rear ones steer, the head looks about. It and the manta, seen closest, have more
+  triangles (3600 and 3000).
+- **The manta is in the wall.** It used to pass under the flat of the trough, where the sea
+  mirrors the sky at the angle the rider sees it from: nothing of it showed. A young one (2.1 to
+  2.5 m across) now flies slowly back past the rider inside the wall, deeper than the pods, its
+  whole shape turned to the glass. Turtles and mantas come by more often (from one of the
+  sea's visits in ten to nearly one in six).
+- **The flying fish are gone**: the act, the visit, the splash, the animal in the pack (rebuilt
+  headless: six animals, 435 kB) and the school a clear startled.
+
+| A pod in the wall | The manta | The wall's light |
+| --- | --- | --- |
+| ![riders](waves-overhaul/cs-riders.jpg) | ![manta](waves-overhaul/cs-manta.jpg) | ![wall](waves-overhaul/cs-wall.jpg) |
+
+**The wall's own net of light** got the same treatment: its threads were the straight walls of
+the cells drawn as hairlines, and read as wire loops laid on the glass. They are bent by the
+water's *heights* and drawn half again as wide. (Bent by its slopes they came out as
+staircases: a slope is mostly its finest octave: #1304.) The landing is #1305, the manta #1307.
+
+### Modules and cost
+
+`waves-whitewater.js` is new (the puffs); `waves-water.js` gained the landing, the carpet and
+the fall; `waves-fauna.js` the light and the paint; `waves-spray.js` lost the additive boil
+(its sheets are all the crest's plume now); `waves-acts.js`, `waves-ambient.js`,
+`waves-splash.js` and `waves-world.js` lost the fish. `parts` gained `whitewater`.
+
+The water's fragment has two more texture reads (the carpet's cells, the fall's strands) on a
+material that fills the screen; the sea life's `under` fragment has up to five (plates, scales,
+grain, two for the net) on a few thousand pixels. The puffs are 50 quads at High, three reads
+each, large on screen only in the lower left. No frame-time measurement was run (captures at
+30 fps, as before).
+
+### Verified
+
+- Playground, High, native WebGPU, console clean on every capture: the landing at golden hour,
+  sunset, afterglow, dawn and day, with and without the board; a one-line and a four-line clear;
+  a chain of seven; the turtle, a pod and the manta close and in the game view; portrait.
+- WebGL2 backend (`forceWebGL=1`) and the Minimal tier: the same picture.
+
+  ![in the game](waves-overhaul/cs-in-game.jpg)
+
+- The real game (headless Chrome, real WebGPU, 30 fps): boot, a run, twelve hard drops, a chain
+  of seven, a twist, four lines, a perfect clear, a level, game over. No warning or error names
+  the theme or the renderer.
+- `tests/unit/waves-*.test.js`: 16 files, among them the new `waves-whitewater.test.js` (counts
+  by tier, the mix of kinds, each spread along its line, drawn over and in order, where the
+  curtain is whole) and the shader gate, which builds the new material and the painted sea life
+  on WGSL and GLSL.
+
+### Not done, and calls that are the owner's
+
+- **Nobody has watched it move**, again: how the puffs roll and how fast the carpet streams are
+  judged from stills a second apart.
+- The white water stands in the lower left of the wide view. In **portrait** the foam carpet
+  near the eye is large (its cells are magnified); it was not retuned for that lens.
+- At the height of a long chain the touchdown is a tall heap of white: spectacular, and close
+  to the sun's road. If it is too much, `BURST_RISE.heave` is the one number.
+- The manta in the wall is big (a fifth of the screen wide at its nearest) and passes behind the
+  next-piece panel on its way; the turtle is the same size as before.
+
+## Fifth pass: no pops, smooth turns, a livelier landing (2026-11-17, later)
+
+Olov, after the fourth pass: "we need to keep improving where the waves meet the surface to the
+left. and the drifting by turtle and fishes in the wave to the right just pops up from nowhere.
+we should have no popping", and then: "when the dolphins turn it look not as smooth". Branch
+`feature/waves-landing-2`.
+
+### No animal appears or vanishes in view
+
+**What was wrong.** A ride (a pod, a turtle, a manta in the wall) began where it was staged and
+ended where its path ran out, and most of those places are in plain view: the turtle's visit began
+5 to 6.5 m ahead, beside the next-piece panel, and a pod going down the line ended 5.4 m ahead.
+Only rides marked `fade` came up out of the deep, and none were. A leap's run-up began 1.5 s
+before it broke the surface, two metres under, where it grew out of nothing in half a second;
+after it went back in it levelled out a metre under and shrank away there. The board's own leaps
+(a chain's dolphins, the twist's spinner) were called 0.3 s before the breach, half a metre under
+the trough.
+
+**Now** (`waves-acts.js`, checked by projecting every act of 80 seeds of every visit at its
+first and last moment through three lenses, scratch `pops.mjs`: no act is visible at either):
+
+- A ride comes up out of the deep at any end ahead of the rider (`RIDE_SEEN`), over 3.2 s, from
+  4.6 m more water than it swims with (`RIDE_EASE`, `RIDE_SINK`; the water hides everything by
+  3.4 m), and sinks back the same way. An end behind the rider it still swims through.
+- A leap's run-up is 2.6 s (`LEAP_LEAD`) on the curve its flight continues, so it starts five
+  metres down. After it goes in it dives on out of sight (`LEAP_WAKE`, `WAKE_DIVE`).
+- A leap given less time (the board calls one 1.1 s ahead now) runs the same path from the same
+  depth, faster at first and easing to its own speed at the breach.
+
+| The turtle 0.5, 1.5, 3 and 8 s into its visit |
+| --- |
+| ![turtle rises](waves-overhaul/l2-turtle-rises.jpg) |
+
+### Turns without a kink
+
+Measured as the angle the heading and the back turn through each 1/60 s frame, over every act of
+40 seeds of every visit (scratch `turns.mjs`):
+
+| | Before (main) | After |
+| --- | --- | --- |
+| A ride: fastest turn | 9.7 rad/s | 0.6 rad/s |
+| A ride: largest jump in turn rate between two frames | 4.4 rad/s | 0.04 rad/s |
+| A leap: largest jump (at the breach and the entry) | 0.38 rad/s | 0.01 rad/s (0.19 in a somersault) |
+
+The causes were three. A ride's path was clamped at its ends, and its heading (read a moment
+either side) swung round in its first and last frames. Its height on the face was a share of the
+lip's reach, and that share bends where the lip lands, five metres ahead: every ride kinked as it
+passed there (`row` is now a share of the closed tube's arc, one angle at every distance). And a
+straight run-up met a curving flight at the breach, a curving flight a levelling wake at the
+entry: the run-up is now the flight's own curve, and the dive comes on at the rate gravity was
+bending the flight. The rise and sink of a ride tip its nose only a little, in proportion to how
+fast it swims (`RIDE_DIVE_PITCH`; counted whole they stood a slow turtle on its nose).
+
+### The landing, again
+
+| Before (the fourth pass) | After |
+| --- | --- |
+| ![before](waves-overhaul/l2-before.jpg) | ![after](waves-overhaul/l2-after.jpg) |
+
+- **The carpet** read as cracked ice near the eye: big even cells. Its cells are now a hand
+  across, their holes are eaten ragged by the water's noise, a field of cells three times finer
+  fills them with lace, and where it is heaped it is a sheet with pinholes.
+- **Spray off the landing** (`createLandingSpray`, new part `landing`): drops thrown up and out
+  over the sea from the landed stretch (not the last 2.4 m before the eye, where a drop is a
+  blot), streaked along their flight, catching the low sun; harder while the lip throws. 96 to
+  420 by tier.
+- **The puffs** read as cotton: their hollows now take the water's green-blue, and their thin
+  edges let the light through.
+
+| Four lines | WebGL2, Minimal, day, moon |
+| --- | --- |
+| ![quad](waves-overhaul/l2-quad.jpg) | ![hours](waves-overhaul/l2-hours.jpg) |
+
+### Verified
+
+Playground at golden hour, day and moon, with and without the board, a four-line clear, WebGL2
+and Minimal, the turtle at 0.5, 1.5, 3 and 8 s; a real-game run (no warning names the theme or the
+renderer); the Waves suites (new: rides that rise and sink only at the ends the eye sees, rides
+and leaps that turn without a kink, short run-ups that start out of sight, the landing spray).
+Skill row #1727.
+
+### Not done
+
+Nobody has watched it move: smoothness was measured, not seen. The porpoising pods far out turn
+at up to 3.5 rad/s at the top of each roll (no jumps); a somersault keeps a small step at the
+entry.
+
 ## Known limits
 
 - Nobody has watched it move. Every check above is a still, a console or a number; the flow,
@@ -509,7 +962,7 @@ the real game, an integrated GPU, and anyone watching a pod leap in motion.
   behind the board. The stars are a hashed lattice of points, enough for the small piece of
   sky the barrel shows.
 - Reflections are one bounce against an ideal pipe. The far shoulder, which is not a pipe, is
-  mirrored as if it were; a dolphin, a drop or a stroke of colour is never mirrored.
+  mirrored as if it were; an animal, a drop or a stroke of colour is never mirrored.
 - On screens whose card reaches from top to bottom (most laptops) a locked piece's stroke
   starts beside the card's upper left corner whatever its column; the column only shifts the
   start by a few per cent of the width. The crown falls beside the card's foot, on the side
@@ -521,10 +974,42 @@ the real game, an integrated GPU, and anyone watching a pod leap in motion.
   unit-tested only.
 - Low and Minimal mirror the sky by direction instead of tracing the tube, and have no bloom,
   no shafts and no bars of light on the face.
-- The dolphin is a lofted body with five fins, built for the distance it is seen from: no
-  eye, no mouth line, no blowhole.
+- The animals are painted by vertex masks, not textures: a dolphin's cape and belly, a turtle's
+  shell as one colour. Enough for the distance and the light they are seen in (mostly against the
+  sun, or through water); up close in full light they are plain.
+- An animal seen through the water is its own shape dimmed, not refracted: it does not bend with
+  the ripples over it.
 - A dolphin's splash far from the eye is drawn as clumps of spray bigger than real drops, so it
   reads at the distance the pod leaps; its water does not wet the face or ripple the sea beyond
   the one ring each break of the surface has always laid.
 - The lint and fitness ratchets report counts below their baselines; the baselines were not
   updated here.
+
+## November 26 visual audit
+
+The first capture put the sunset and its reflection in the same sightline through the barrel.
+That framing survived the revision. Comparing the same instant exposed where the illusion broke.
+
+| Surface | What showed in play | Change |
+| --- | --- | --- |
+| Curl and water wall | The roof formed a regular arch. Repeated cell outlines covered much of the wall. | The upper sheet pitches outward with passing swells. Moving folds change its optical thickness, bend light through the roof and focus it onto the deep face. At moonrise, agitated pockets of water also catch blue plankton light. |
+| Lip and whitewater | The lower lip could leave a straight seam above the trough. The landing often looked like a row of white puffs. | The lip plunges into the trough. Both surfaces sample the same rolling foam at contact. Bursts lean and break into fingers. Airborne beads carry a small bright reflection and a second highlight at their lower edge. |
+| Sky and open sea | Straight cloud bands flattened the view through the opening. The glitter path had little structure across its width. | Low cumulus catches the sun along its edges while high cirrus drifts across it. Cross swells continually break up the reflection. The sun has an amber limb, the moon has surface detail, and a perfect clear briefly puts a colored corona in the spray. |
+| Leaping animals | Against the sun the bottlenose lost its dorsal outline. The wet body and its landing were difficult to relate to the sea. | The Blender model has a taller, swept dorsal fin. The bank separates the fin and flukes in silhouette. Medium and higher tiers mirror the surfaced animals in the swell. A breaching humpback displaces water at both takeoff and re-entry. The six-species pack remains 435,620 bytes. |
+| Events | Additional lines mostly added more light and spray to already bright whitewater. The theme missed versus attacks and several run outcomes. | Doubles split a bow wake, triples peel in three stages, and cascades skip down the wave. Attacks travel in opposite directions along the glass and cross when countered. A twist peels spray into the tube. Four lines suspend the breaking crest. A perfect clear adds the solar corona, pod and breaching whale. |
+| Board and HUD | The violet well and pale caption competed with the sunset. A portrait board could cover the sun. | The solo well and ledger use deep teal with pale sea-glass edges. The next queue has its own dark backing. Pieces keep seven distinct hues. The phone camera uses the measured top of the card to frame the sun above it as its elevation changes. |
+
+[Before and after at the same instant](waves-overhaul/november-barrel.jpg) · [Gameplay event frames](waves-overhaul/november-events.jpg) · [The live solo well](waves-overhaul/november-solo.jpg)
+
+The six hours and four sea states still run on independent clocks. They now change the direction
+of the light, cloud cover, pitch of the roof, texture of the glitter trail and color of the
+whitewater. Camera movement continues to respect reduced motion. The scene uses the existing
+spray and foam pools. On High their 2,472 event quads are idle until needed. The full-screen water
+shader also skips expired clear bands, and the animal reflection shares the existing geometry.
+
+The run outcomes each have their own shape on the exposed water beside the card. A top-out lets a
+foam shelf slump from its middle, a respawn sends a column of rimmed air bubbles up the glass, and
+the end of a run leaves a fading wake of blue plankton. Local and online versus boards that mount
+after their lobby are measured again when they appear, so their events aim past the right card.
+These three outcomes were checked in the playground on WebGPU and WebGL2. The board-tracking path
+is unit-tested; it has not been captured in a live couch or online match.

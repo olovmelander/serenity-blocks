@@ -9,6 +9,7 @@
 import { TRANSITION_LAYERS } from './transition-layer-constants.js';
 import {
     GATE_MAX_FRAME_STEP_MS, advancePortalTravel, createPortalGate, drawPortalGate, portalEase, portalReach,
+    skipStoppedFrames,
 } from './portal-gate.js';
 import { startPortalGateOffThread } from './portal-gate-remote.js';
 import { flashScale } from '../../utils/photosensitivity.js';
@@ -23,8 +24,6 @@ const DEFAULT_TIMINGS = Object.freeze({
 });
 
 const BLACKOUT_READY_THRESHOLD = 0.96;
-/** A gap between frames this long means frames were stopped, not slow (see frameAt). */
-const HOLD_PAUSE_GAP_MS = 1000;
 const ABORT_FADE_MS = 240;
 const WHEEL_LOCK_ATTRIBUTE = 'data-odyssey-wheel-lock';
 /** The share of the opening by which the gate covers the whole frame (readiness waits for it). */
@@ -141,6 +140,8 @@ export class JourneyEntryTransition {
     createRun(config) {
         const anchor = normalizeAnchor(config.anchor);
         const palette = normalizePalette(config.palette);
+        // What this passage is made of and its own seed (odyssey-passage-look.js).
+        const look = config.look ?? config.palette?.look ?? null;
         // A caller can opt in through game settings; the OS preference always wins.
         const reducedMotion = config.reducedMotion === true
             || this.window?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
@@ -160,6 +161,7 @@ export class JourneyEntryTransition {
             // screen at the click has no place to gather: its gate stays centred.
             trackAnchor: anchor.onScreen && typeof config.trackAnchor === 'function' ? config.trackAnchor : null,
             palette,
+            look,
             timings,
             reducedMotion,
             callbacks,
@@ -189,6 +191,11 @@ export class JourneyEntryTransition {
             // Made in mount(), on the page, only when the worker does not draw the gate.
             gate: null,
             remote: null,
+            // Once handed to the worker the canvas is never the page's to size again, not even
+            // after the run lets go of `remote` (the browser throws InvalidStateError).
+            handedOver: false,
+            // dispose() tears a run down at once, and its finish does so again later.
+            tornDown: false,
             // What of the arrival's light the player allows (Reduce flashing).
             flash: flashScale(),
             travelState: { travel: 0, lastTravelAt: null },
@@ -237,9 +244,11 @@ export class JourneyEntryTransition {
         run.remote = startPortalGateOffThread(canvas, {
             qualityPreset: run.qualityPreset,
             palette: run.palette,
+            look: run.look,
             flash: run.flash,
             ...this.measureCanvas(),
         }, this.window);
+        run.handedOver = run.remote !== null;
         if (!run.remote) {
             try {
                 run.dom.ctx = canvas.getContext('2d');
@@ -247,7 +256,7 @@ export class JourneyEntryTransition {
                 run.dom.ctx = null;
             }
             run.gate = createPortalGate({
-                qualityPreset: run.qualityPreset, palette: run.palette, documentRef: this.document,
+                qualityPreset: run.qualityPreset, palette: run.palette, look: run.look, documentRef: this.document,
             });
         }
         this.resizeCanvas(run);
@@ -276,7 +285,7 @@ export class JourneyEntryTransition {
             // A canvas handed to the gate's worker is sized there.
             if (run.remote) {
                 run.remote.resize(width, height, dpr);
-            } else {
+            } else if (!run.handedOver) {
                 canvas.width = Math.max(1, Math.floor(width * dpr));
                 canvas.height = Math.max(1, Math.floor(height * dpr));
             }
@@ -309,12 +318,7 @@ export class JourneyEntryTransition {
         const { clock } = run;
         if (clock.last === null) clock.last = run.reducedMotion ? run.startedAt : now;
         const step = Math.max(0, now - clock.last);
-        // Frames stopped for a while (the window hidden, rAF paused): the readiness hold does not
-        // count that stretch. Alt-tabbing for 10 s during a hold used to come back to "That orb
-        // took too long to open" (audit 2026-10-23).
-        if (step > HOLD_PAUSE_GAP_MS && run.readyTriggered && !run.readySettled) {
-            run.blackoutTriggeredAt = (run.blackoutTriggeredAt ?? now) + step;
-        }
+        skipStoppedFrames(run, step, now);
         clock.t += run.reducedMotion ? step : Math.min(GATE_MAX_FRAME_STEP_MS, step);
         clock.last = now;
         const elapsed = clock.t;
@@ -715,6 +719,8 @@ export class JourneyEntryTransition {
     }
 
     teardown(run = this.activeRun) {
+        if (run?.tornDown) return;
+        if (run) run.tornDown = true;
         // A replaced run can finish its async abort after its successor mounts.
         // It owns its DOM, but must not detach the successor's resize listener.
         if (!this.activeRun || this.activeRun === run) {
@@ -733,7 +739,7 @@ export class JourneyEntryTransition {
             return;
         }
         const canvas = run?.dom?.canvas;
-        if (canvas) {
+        if (canvas && !run.handedOver) {
             canvas.width = 0;
             canvas.height = 0;
         }

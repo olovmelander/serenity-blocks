@@ -102,7 +102,7 @@
     padding: 0 6px;
     overflow: hidden;
     border: 1px solid var(--sb-line);
-    border-radius: 14px;
+    border-radius: var(--sb-r-md);
     background: linear-gradient(180deg, rgba(25, 21, 56, 0.9) 0%, rgba(12, 10, 30, 0.92) 100%);
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.05);
     transform: translateX(-50%);
@@ -153,6 +153,11 @@
 
 #online-multiplayer-container .ov-match-bar > .ov-match-bar__alive {
     color: var(--sb-aqua);
+}
+
+/* The hot potato: who holds it and its rows sent of its target (online-versus-hud.js). */
+#online-multiplayer-container .ov-match-bar > .ov-match-bar__potato {
+    color: var(--sb-coral);
 }
 
 /* ---- Your station ------------------------------------------------------------------ */
@@ -231,7 +236,7 @@
 #online-multiplayer-container .ov-plate__tag {
     padding: 3px 6px;
     border: 1px solid color-mix(in srgb, var(--player-primary, #b8a4ff) 55%, transparent);
-    border-radius: 6px;
+    border-radius: var(--sb-r-xs);
     color: color-mix(in srgb, var(--player-primary, #b8a4ff) 60%, #fff6e9);
     font: 700 max(8px, calc(8px * var(--ov-u))) / 1 var(--sb-font-display);
     letter-spacing: 0.14em;
@@ -401,7 +406,7 @@
     margin: 0;
     overflow: hidden;
     border: 0;
-    border-radius: 0 0 999px 999px;
+    border-radius: 0 0 var(--sb-r-xs) var(--sb-r-xs);
     background: linear-gradient(180deg,
         transparent 0%,
         rgba(var(--sb-cream-rgb), 0.08) 24%,
@@ -677,7 +682,7 @@
     height: auto;
     overflow: hidden;
     border: 0;
-    border-radius: 0 0 999px 999px;
+    border-radius: 0 0 var(--sb-r-xs) var(--sb-r-xs);
     background: linear-gradient(180deg,
         transparent 0%,
         rgba(var(--sb-cream-rgb), 0.08) 24%,
@@ -755,7 +760,7 @@
     height: 40px;
     padding: 0 12px;
     border: 1px solid var(--sb-line-strong);
-    border-radius: 10px;
+    border-radius: var(--sb-r-sm);
     background: rgba(9, 8, 24, 0.7);
     color: var(--sb-text);
     font: 500 13px / 1 var(--sb-font-text);
@@ -775,7 +780,7 @@
     height: 40px;
     padding: 0 14px;
     border: 1px solid var(--sb-line-strong);
-    border-radius: 10px;
+    border-radius: var(--sb-r-sm);
     background: rgba(var(--sb-cream-rgb), 0.05);
     color: var(--sb-text);
     font: 600 10px / 1 var(--sb-font-display);
@@ -865,7 +870,7 @@
     flex: 0 0 8px;
     width: 8px;
     border: 0;
-    border-radius: 0 0 999px 999px;
+    border-radius: 0 0 var(--sb-r-xs) var(--sb-r-xs);
     background: linear-gradient(180deg,
         transparent 0%,
         rgba(var(--sb-cream-rgb), 0.08) 24%,

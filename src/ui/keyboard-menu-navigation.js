@@ -16,6 +16,7 @@
 import { SpatialNavigation } from './spatial-navigation.js';
 import { getOpenSheet, getSheetInitialFocus } from './sheet-input.js';
 import { getTopLayerElement } from './components/mp-sheet.js';
+import { openSelectList } from './components/cosmic-select.js';
 
 const DIRECTIONS = Object.freeze({
     ArrowUp: 'up',
@@ -98,7 +99,9 @@ export function getKeyboardMenuScope(doc = globalThis.document) {
 }
 
 /**
- * Enter on a toggle or a dropdown does what A does: turns the toggle, opens the list.
+ * Enter on a toggle or a dropdown does what A does: turns the toggle, opens the list. An
+ * enhanced select opens its Keystone list on its own keydown first (cosmic-select.js); this
+ * catches one the enhancement has not reached yet, so Enter never opens the OS list.
  * @param {KeyboardEvent} event
  * @param {any} active the focused control (an input or a select)
  */
@@ -108,12 +111,9 @@ function pressControl(event, active) {
         active.click();
         return true;
     }
-    if (active.matches('select') && !active.disabled && typeof active.showPicker === 'function') {
+    if (active.matches('select') && !active.disabled) {
         event.preventDefault();
-        try {
-            active.showPicker();
-        } catch { /* no user activation: Space and Alt+Down still open it */ }
-        return true;
+        return openSelectList(active);
     }
     return false;
 }

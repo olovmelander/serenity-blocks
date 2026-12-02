@@ -8,8 +8,13 @@
  * going PAST the hole, and the hole cannot sit on it (chapter 7 keeps the hole camera-locked).
  *
  * So through chapter 6 the rail ends at the boundary, tapering out just past chapter 7's first
- * node (which sits on it), in the middle of the hole, and the nodes beyond it are not drawn. The
- * far rail retracts across the 5->6 seam (behind the cloud bank, so nothing is seen to move).
+ * node (which sits on it), in the middle of the hole, and the nodes beyond it are not drawn.
+ *
+ * FROM THE FIRST ORB (2026-11-25). Until then the rail past the hole was drawn through chapters 1
+ * to 5 and drawn in across the 5->6 seam. But the fold and the city hang far out in space, and
+ * from the island and the mountain their rail showed as a wire scribbled on the sky: a loop beside
+ * the summit's orb (the fold's spiral), beads on a hairline over the cloud tops. Nothing past the
+ * hole's mouth is drawn now until the eye is inside it, from wherever it is on the journey.
  *
  * NOTHING BEHIND THE HOLE BEFORE WE ARE IN IT (2026-10-22, third pass). Olov: "I dont want to see
  * any of the path behind it before we really get into the black hole." Chapter 7's plunge now
@@ -36,6 +41,10 @@ export const ODYSSEY_PATH_HORIZON = Object.freeze({
     // Without a fall schedule or node positions: the way on is laid out over this fraction of the
     // outgoing seam half-width, ending at the boundary.
     revealFraction: 0.3,
+    // ...and never later than this far past the boundary (progress): where chapter 7's second orb
+    // stood until its orbs were spread through the longer fold (2026-11-17), so the dive lays the
+    // way on out exactly as it did.
+    revealBy: 0.0126,
 });
 
 /** A horizon past the journey's end: nothing is hidden. */
@@ -75,7 +84,8 @@ export function resolveOdysseyPathReveal(chapterPositions, levelPositions = null
         });
     }
     // No node past the inside point: laid out just after it.
-    return { start: inside, end: next ?? inside + (wOut * H.revealFraction) };
+    const by = end + H.revealBy;
+    return { start: inside, end: Math.min(next ?? inside + (wOut * H.revealFraction), Math.max(by, inside + 1e-6)) };
 }
 
 /**
@@ -93,13 +103,8 @@ export function resolveOdysseyPathHorizon(progress, chapterPositions, levelPosit
     if (!Number.isFinite(progress) || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
         return PATH_HORIZON_OPEN;
     }
-    // Seam k sits between chapters k and k+1 and takes chapter k's transition.
-    const wIn = getChapterTransitionForChapter(H.chapter - 1)?.seamWidth ?? 0.0222;
+    // From the first orb to the dive the rail ends at the hole's mouth (see the note at the top).
     const held = end + H.soft;
-    if (progress <= start - wIn) return PATH_HORIZON_OPEN;
-    if (progress < start + wIn) {
-        return HORIZON_FAR + ((held - HORIZON_FAR) * smooth01((progress - (start - wIn)) / (2 * wIn)));
-    }
     // The way on is laid out from the moment the eye is inside the hole to the next node.
     const reveal = resolveOdysseyPathReveal(chapterPositions, levelPositions);
     if (progress <= reveal.start) return held;

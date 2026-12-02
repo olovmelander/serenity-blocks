@@ -18,7 +18,10 @@ import {
     generateBoard, createBoardGrid, rebuildBoardGridFromPieces, markBoardDirty, invalidateGhostCache,
 } from './board.js';
 import { insertGarbageEntries } from './garbage.js';
-import { processPhysics, tryProcessNoClearSync } from './physics.js';
+import { calculateLineClearScore } from './scoring.js';
+import {
+    cancelFixedCascade, processPhysics, startFixedCascade, tryProcessNoClearSync,
+} from './physics.js';
 import { piecePool } from '../utils/object-pool.js';
 import { performanceMonitor } from '../utils/performance-monitor.js';
 import { createInfinityGrid, expandGridIfNeeded } from './infinity-grid.js';
@@ -30,7 +33,7 @@ import {
     synchronizeInfinitySimulationCamera,
     findHighestOccupiedInfinityRow,
 } from './infinity-spawn-policy.js';
-import { createBlindTimers } from './blind.js';
+import { createBlindState, takePieceBlind } from './blind.js';
 import { cascadeShadowEnabled, armCascadeShadow, settleCascadeShadow } from './cascade-shadow.js';
 import { durationMsToTicks, elapsedMsToTicks } from './fixed-tick-clock.js';
 import { createPlayerInputState, resetPlayerInputState } from './player-input-state.js';
@@ -498,11 +501,20 @@ export function restoreBoardState(gameState, snapshot = {}, policy = {}) {
  * a possibly-stale boardGrid; afterwards boardGrid is rebuilt and the cache
  * invalidated in ONE place. Callers must not touch the arrays.
  *
+ * Rows the garbage settle completes are cleared here, on every caller
+ * (settleClearedRows reports them). With creditSettleClears they count as the
+ * player's own clear, as versus play rules: lines, score and level move here and
+ * settleSummary is the attack the clear sends, for the caller to route. Without
+ * it they award nothing (Odyssey).
+ *
  * @param {Object} gameState
  * @param {Array<Object>} entries - Garbage entries (see garbage.js)
- * @param {{debug?: boolean, settleFloatingBlocks?: boolean}} [options]
+ * @param {{debug?: boolean, settleFloatingBlocks?: boolean,
+ *   overflowPolicy?: 'refuse'|'spill', creditSettleClears?: boolean,
+ *   joinAttackRows?: boolean}} [options]
  * @returns {{success: boolean, topOut: boolean, garbagePieces: Array,
- *   settledSteps: number, linesAfterInsertion: number[], rowsAdded: number} | null}
+ *   settledSteps: number, linesAfterInsertion: number[], settleClearedRows: number[],
+ *   settleSummary: Object|null, rowsAdded: number} | null}
  */
 export function applyGarbage(gameState, entries, options = {}) {
     if (!gameState || !Array.isArray(gameState.lockedPieces)) return null;
@@ -542,7 +554,13 @@ export function applyGarbage(gameState, entries, options = {}) {
         isInfinityMode: gameState.isInfinityMode,
         debug: options.debug,
         settleFloatingBlocks: options.settleFloatingBlocks,
+        overflowPolicy: options.overflowPolicy,
+        joinAttackRows: options.joinAttackRows,
     });
+
+    const settleSummary = options.creditSettleClears && result.success
+        ? creditSettleClears(gameState, result.settleWaves)
+        : null;
 
     if (gameState.boardGrid) {
         rebuildBoardGridFromPieces(gameState.lockedPieces, gameState.boardGrid);
@@ -550,7 +568,54 @@ export function applyGarbage(gameState, entries, options = {}) {
     markBoardDirty(gameState);
     synchronizeInfinitySimulationCamera(gameState);
 
-    return { ...result, rowsAdded };
+    return { ...result, settleSummary, rowsAdded };
+}
+
+/**
+ * Count the rows a garbage settle cleared as the player's own clear, wave by wave the way
+ * a lock's cascade counts them: lines, level and score, plus the perfect-clear bonus when
+ * nothing is left. Returns the cascade summary of the attack the clear sends, or null.
+ * @param {Object} gameState
+ * @param {Array<{rows: number[], holeMasks: boolean[][]}>} waves
+ */
+function creditSettleClears(gameState, waves) {
+    if (!Array.isArray(waves) || waves.length === 0) return null;
+    let depth = 0;
+    const holeMask = [];
+    waves.forEach((wave, index) => {
+        const count = wave.rows.length;
+        depth += count;
+        holeMask.push(...wave.holeMasks.map((mask) => mask.slice()));
+        if (gameState.lineClearCounts) {
+            gameState.lineClearCounts[count] = (gameState.lineClearCounts[count] || 0) + 1;
+        }
+        gameState.lines = (gameState.lines || 0) + count;
+        gameState.linesUntilNextLevel = (gameState.linesUntilNextLevel ?? 15) - count;
+        if (gameState.linesUntilNextLevel <= 0) {
+            gameState.linesUntilNextLevel += 15;
+            if (!gameState.disableLevelProgression) {
+                gameState.level += 1;
+                gameState.dropInterval = LEVEL_SPEEDS[Math.min(gameState.level - 1, LEVEL_SPEEDS.length - 1)];
+                if (gameState.speedMultiplier) gameState.dropInterval /= gameState.speedMultiplier;
+            }
+        }
+        gameState.score += calculateLineClearScore(count, gameState.level, index + 1, false);
+    });
+    const perfectClear = !gameState.isInfinityMode && gameState.lockedPieces.length === 0;
+    if (perfectClear) {
+        gameState.score += calculateLineClearScore(depth, gameState.level, waves.length, true)
+            - calculateLineClearScore(depth, gameState.level, waves.length, false);
+    }
+    return {
+        totalLines: depth,
+        depth,
+        comboStages: waves.length,
+        complexity: waves.length,
+        holeMask,
+        manualColumns: [],
+        sendForPerfectClear: perfectClear,
+        source: 'garbage-settle',
+    };
 }
 
 export function getGhostLandingY(gameState) {
@@ -643,6 +708,13 @@ export class GameState {
         this.lockDelay = options.lockDelay ?? LOCK_DELAY_MS;
         this.lockDelayTicks = durationMsToTicks(this.lockDelay, this.simTickMs);
         this.lockResetLimit = options.lockResetLimit ?? LOCK_RESET_LIMIT;
+        // Versus feel (versus-rules.js, applyVersusFeel). 'random' deals every piece on its
+        // own (no bag of seven); 'gravity' locks a resting piece at the next gravity step it
+        // cannot take (a soft drop takes that step at once), with no lock delay to slide in.
+        /** @type {'bag' | 'random'} */
+        this.pieceRandomizer = options.pieceRandomizer === 'random' ? 'random' : 'bag';
+        /** @type {'delay' | 'gravity'} */
+        this.lockStyle = options.lockStyle === 'gravity' ? 'gravity' : 'delay';
         // Puzzle rules (Stillfall), off for every other mode. A finite supply deals
         // only the queued pieces, never a fresh bag; waiting gravity never pulls the
         // piece down or locks it, so only a hard drop places it.
@@ -676,6 +748,7 @@ export class GameState {
         this._hitStopTickSourceMs = 0;
         this._hitStopTickDurationMs = this.simTickMs;
         this.isProcessingPhysics = false;
+        this.useFixedCascade = false;
         this.isStopped = false;
         this.isAlive = true; // For multiplayer: tracks if player is still in the round
         this.isReplay = false;
@@ -734,8 +807,9 @@ export class GameState {
         // Combo tracking state for deterministic garbage payloads
         this.comboState = createComboState();
 
-        // Store ongoing blind timers for attacks that affect visibility
-        this.blindTimers = createBlindTimers();
+        // Blind attacks (blind.js): the board's blind clock and the blind the piece in play
+        // takes when it locks. Hidden cells keep their time on their locked piece.
+        this.blind = createBlindState();
 
         // Deterministic sequence counter for outbound garbage attacks
         this.garbageAttackSequence = 0;
@@ -743,13 +817,13 @@ export class GameState {
         // Handicap system
         this.handicap = 2; // 0=Beginner, 1=Apprentice, 2=Intermediate, 3=Master, 4=Grandmaster
         this.handicaps = {}; // Stamps per opponent: { opponentId: stampCount }
-        this.handicapCrowd = 0; // Crowd handicap stamps (for 5+ players)
     }
 
     /**
      * Resets the game state to initial values
      */
     reset() {
+        cancelFixedCascade(this);
         // A restart mid-physics invalidates in-flight §5.10 shadow samples.
         this.boardMutationEpoch = (this.boardMutationEpoch || 0) + 1;
         this.lockedPieces = [];
@@ -811,11 +885,10 @@ export class GameState {
         }
         this.lastPlacedPieceX = [];
         this.comboState = createComboState();
-        this.blindTimers = createBlindTimers();
+        this.blind = createBlindState();
         this.garbageAttackSequence = 0;
         this.handicap = 2;
         this.handicaps = {};
-        this.handicapCrowd = 0;
     }
 
     /**
@@ -831,13 +904,18 @@ export class GameState {
  * Fills the next pieces bag using 7-bag randomizer
  * @param {Array<string>} nextPieces - Next pieces array to fill
  */
+/** A whole number in [0, n) from a seeded generator (nextInt or a [0,1) function), clamped. */
+function randomIndex(rng, n) {
+    const j = typeof rng?.nextInt === 'function'
+        ? rng.nextInt(n)
+        : Math.floor((typeof rng === 'function' ? rng() : Math.random()) * n);
+    return Math.max(0, Math.min(n - 1, j));
+}
+
 function shuffleBag(rng) {
     const bag = [...PIECE_KEYS];
     for (let i = bag.length - 1; i > 0; i--) {
-        const j = typeof rng?.nextInt === 'function'
-            ? rng.nextInt(i + 1)
-            : Math.floor((typeof rng === 'function' ? rng() : Math.random()) * (i + 1));
-        const swapIndex = Math.max(0, Math.min(i, j));
+        const swapIndex = randomIndex(rng, i + 1);
         const temp = bag[i];
         bag[i] = bag[swapIndex];
         bag[swapIndex] = temp;
@@ -845,7 +923,18 @@ function shuffleBag(rng) {
     return bag;
 }
 
-export function fillBag(nextPieces, rng = Math.random) {
+/**
+ * Top the preview queue up to ten pieces.
+ * @param {string[]} nextPieces
+ * @param {Function|Object} [rng]
+ * @param {'bag'|'random'} [randomizer] 'bag' deals shuffled bags of all seven; 'random'
+ *   draws each piece on its own (versus feel)
+ */
+export function fillBag(nextPieces, rng = Math.random, randomizer = 'bag') {
+    if (randomizer === 'random') {
+        while (nextPieces.length < 10) nextPieces.push(PIECE_KEYS[randomIndex(rng, PIECE_KEYS.length)]);
+        return;
+    }
     while (nextPieces.length < 10) {
         const bag = shuffleBag(rng);
         nextPieces.push(...bag);
@@ -887,7 +976,7 @@ export function spawnPiece(gameState, drawNextPiecesCallback, gameOverCallback) 
     gameState.dropCounter = 0;
 
     const rng = typeof gameState.randomGenerator === 'function' ? gameState.randomGenerator : Math.random;
-    if (!gameState.finiteSupply) fillBag(gameState.nextPieces, rng);
+    if (!gameState.finiteSupply) fillBag(gameState.nextPieces, rng, gameState.pieceRandomizer);
     if (drawNextPiecesCallback) drawNextPiecesCallback();
     gameState.piecesPlaced++;
 
@@ -1096,7 +1185,10 @@ export function softDrop(gameState, playDropCallback, physicsCallbacks, options 
     }
 
     updateGroundedState(gameState, 0);
-    if (!gameState.gravityWaits && shouldLockGroundedPiece(gameState, fixedTick)) {
+    if (
+        !gameState.gravityWaits
+        && (gameState.lockStyle === 'gravity' || shouldLockGroundedPiece(gameState, fixedTick))
+    ) {
         lockPiece(gameState, playDropCallback, physicsCallbacks, { fixedTick, inputPhase });
     }
     return false;
@@ -1134,6 +1226,15 @@ export function processAutoDrop(gameState, delta, playDropCallback, physicsCallb
     const MAX_DROP_STEPS_PER_UPDATE = 32;
 
     if (updateGroundedState(gameState, simulationDelta, elapsedTicks)) {
+        if (gameState.lockStyle === 'gravity') {
+            // A resting piece waits for the next gravity step; failing it locks the piece.
+            gameState.dropCounter += simulationDelta;
+            if (gameState.dropCounter >= dropInterval && !gameState.gravityWaits) {
+                lockPiece(gameState, playDropCallback, physicsCallbacks, { fixedTick });
+                gameState.dropCounter = 0;
+            }
+            return;
+        }
         if (shouldLockGroundedPiece(gameState, fixedTick)) {
             lockPiece(gameState, playDropCallback, physicsCallbacks, { fixedTick });
             gameState.dropCounter = 0;
@@ -1278,6 +1379,9 @@ export function lockPiece(gameState, playDropCallback, physicsCallbacks, timing 
         pieceId: ++gameState._pieceIdCounter,
         color: themedColor,
     };
+    // A blind piece waiting for this one hides it from the moment it lands (blind.js).
+    const blindTicks = takePieceBlind(gameState);
+    if (blindTicks > 0) lockedPieceSnapshot.blindTicks = blindTicks;
 
     if (physicsCallbacks && physicsCallbacks.onPieceLock) {
         physicsCallbacks.onPieceLock(lockedPieceSnapshot);
@@ -1358,28 +1462,36 @@ export function lockPiece(gameState, playDropCallback, physicsCallbacks, timing 
         // physics mutates, diff after it completes (pre/post tap points).
         const shadowSample = cascadeShadowEnabled() ? armCascadeShadow(gameState) : null;
         gameState.isProcessingPhysics = true;
-        if (timing?.fixedTick === true && tryProcessNoClearSync(gameState, physicsCallbacks)) {
+        if ((timing?.fixedTick || gameState.useFixedCascade) && tryProcessNoClearSync(gameState, physicsCallbacks)) {
             gameState.latestPhysicsPromise = null;
             completePhysicsAndSpawn(gameState, physicsCallbacks, shadowSample);
-            if (timing.inputPhase === true && gameState.currentPiece) {
+            if (timing?.inputPhase === true && gameState.currentPiece) {
                 gameState._fixedInputSpawnFrame = gameState.simFrame;
             }
             return;
         }
+        const complete = () => completePhysicsAndSpawn(gameState, physicsCallbacks, shadowSample);
+        const recover = (error) => {
+            console.error('[Game] Physics processing failed:', error);
+            markBoardDirty(gameState);
+            completePhysicsAndSpawn(
+                gameState,
+                physicsCallbacks,
+                null,
+                '[Game] Recovery spawn failed after physics error:',
+            );
+        };
+        if (gameState.useFixedCascade) {
+            try {
+                startFixedCascade(gameState, physicsCallbacks, complete, recover);
+            } catch (error) {
+                recover(error);
+            }
+            return;
+        }
         gameState.latestPhysicsPromise = processPhysics(gameState, physicsCallbacks)
-            .then(() => {
-                completePhysicsAndSpawn(gameState, physicsCallbacks, shadowSample);
-            })
-            .catch((error) => {
-                console.error('[Game] Physics processing failed:', error);
-                markBoardDirty(gameState);
-                completePhysicsAndSpawn(
-                    gameState,
-                    physicsCallbacks,
-                    null,
-                    '[Game] Recovery spawn failed after physics error:',
-                );
-            });
+            .then(complete)
+            .catch(recover);
     }
 }
 
@@ -1418,8 +1530,9 @@ export const MAX_SIMULATION_DELTA_MS = 50;
  * @param {number} time - Current timestamp
  * @param {GameState} gameState - Current game state
  * @param {Object} callbacks - Callbacks for draw, stats, sound, physics
+ * @param {number} [tickDeltaMs] - Elapsed game time when the caller owns a fixed tick
  */
-export function updateGame(time, gameState, callbacks = {}) {
+export function updateGame(time, gameState, callbacks = {}, tickDeltaMs = undefined) {
     const {
         drawCallback, updateStatsCallback, playDropCallback, physicsCallbacks,
     } = callbacks || {};
@@ -1440,7 +1553,7 @@ export function updateGame(time, gameState, callbacks = {}) {
     // PERFORMANCE FIX: Process game logic only when not paused
     if (!gameState.isPaused) {
         const previousTime = Number.isFinite(gameState.lastTime) ? gameState.lastTime : safeTime;
-        const delta = Math.max(0, safeTime - previousTime);
+        const delta = tickDeltaMs ?? Math.max(0, safeTime - previousTime);
         // Raw `delta` stays the wall-clock quantity (sim clock, hit-stop expiry).
         // Player-visible motion runs on the clamped one so a GPU stall cannot be
         // replayed as a burst of moves — see MAX_SIMULATION_DELTA_MS.
@@ -1545,7 +1658,10 @@ export function gameLoop(
             physicsCallbacks,
         });
 
-        if (gameState.isGameOver) {
+        // A stop made inside this frame's own callbacks (an Odyssey orb retires its attempt from
+        // the victory check) found no pending frame to cancel: without this the loop scheduled
+        // itself again and the finished attempt's piece kept falling under the results.
+        if (gameState.isGameOver || gameState.isStopped) {
             return;
         }
 
@@ -1563,48 +1679,6 @@ export function gameLoop(
         // SAFETY: Decrement loop counter even if update/draw callbacks throw
         activeLoopCount--;
     }
-}
-
-/**
- * Starts a new game
- * @param {GameState} gameState - Game state to reset
- * @param {Object} callbacks - Object containing callback functions:
- *   - onStart: Called when game starts
- *   - updateStats: Updates stats display
- *   - spawnPiece: Spawns first piece
- *   - setBackground: Sets initial background
- *   - startRandomThemeChanger: Starts random theme changes (if enabled)
- * @param {Object} settings - Game settings
- */
-export function startGame(gameState, callbacks, settings) {
-    // Reset game state
-    gameState.reset();
-    gameState.lastTime = performance.now();
-
-    // Cancel existing animation frame
-    if (gameState.animationId) {
-        cancelAnimationFrame(gameState.animationId);
-    }
-    activeLoopCount = 0;
-
-    // Initialize bag and spawn first piece
-    const rng = typeof gameState.randomGenerator === 'function' ? gameState.randomGenerator : Math.random;
-    fillBag(gameState.nextPieces, rng);
-    if (callbacks.updateStats) callbacks.updateStats();
-    if (callbacks.spawnPiece) callbacks.spawnPiece();
-
-    // Set background
-    if (settings && settings.backgroundMode === 'Specific' && settings.backgroundTheme) {
-        if (callbacks.setBackground) callbacks.setBackground(settings.backgroundTheme);
-    } else if (callbacks.setBackground) callbacks.setBackground('forest');
-
-    // Start random theme changer if enabled
-    if (settings && settings.backgroundMode === 'Random' && callbacks.startRandomThemeChanger) {
-        callbacks.startRandomThemeChanger();
-    }
-
-    // Start game loop
-    if (callbacks.onStart) callbacks.onStart();
 }
 
 /**
@@ -1631,26 +1705,5 @@ export function resumeGame(gameState) {
     // Phase 3: Clear stale input repeat accumulators to prevent burst moves
     if (typeof window !== 'undefined' && window.inputController) {
         window.inputController.clearTimers();
-    }
-}
-
-/**
- * Handles game over state
- * @param {GameState} gameState - Current game state
- * @param {Object} callbacks - Callbacks for game over handling
- */
-export async function gameOver(gameState, callbacks) {
-    gameState.isGameOver = true;
-
-    if (callbacks.stopRandomThemeChanger) {
-        callbacks.stopRandomThemeChanger();
-    }
-
-    if (callbacks.playGameOver) {
-        callbacks.playGameOver();
-    }
-
-    if (callbacks.onGameOver) {
-        await callbacks.onGameOver(gameState);
     }
 }

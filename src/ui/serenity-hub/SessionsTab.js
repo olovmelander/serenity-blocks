@@ -314,7 +314,7 @@ export class SessionsTab {
             const info = this.getSessionDetails(sessionId);
             const status = this.collection.status('sessions', sessionId);
             const begin = status.open ? `<button type="button" class="sb-btn sukha-card__begin" data-session="${sessionId}">
-                        Begin ${escapeHtml(info.name)} <span aria-hidden="true">→</span>
+                        Begin ${escapeHtml(info.name)} ${csIcon('chevron', 16)}
                     </button>` : `<p class="sukha-card__locked">${THEME_LOCK_ICON}<span>${escapeHtml(status.requirement?.label || 'Not found yet')}</span></p>`;
             return `<article class="sukha-card${status.open ? '' : ' is-locked'}${status.isNew ? ' is-new' : ''}" data-session="${sessionId}">
                 <div class="sukha-card__art" style="background-image:url('${info.poster}')" aria-hidden="true">
@@ -414,7 +414,7 @@ export class SessionsTab {
             <div class="sukha-flow__panel sukha-flow__panel--prepare" data-panel="prepare">
                 <div class="sukha-flow__lead">
                     <button type="button" class="sb-btn sb-btn--quiet sukha-flow__back">
-                        <span aria-hidden="true">←</span> All sessions</button>
+                        ${csIcon('chevron', 16, 'cs-icon--back')} All sessions</button>
                     <span class="sb-eyebrow sukha__eyebrow sukha-flow__facts"></span>
                     <h2 id="sukha-flow-title" class="sukha-flow__name"></h2>
                     <p class="sukha-flow__promise"></p>

@@ -392,3 +392,15 @@ export function bakeWaterNoise(size = 256, seed = 20261009) {
     }
     return data;
 }
+
+/**
+ * A tileable field of foam cells, as bytes (RGBA8): the lace white water leaves on the sea, and
+ * the net sunlight is folded into inside the wave. Each is the distance to the nearest wall
+ * between jittered cells, so a shader draws the walls as thin as it likes:
+ *   R   wall distance for large cells (0 on a wall, toward 1 at a cell's middle);
+ *   G   the same for cells less than half the size;
+ *   B   a number of its own for every large cell (which rafts of lace are whole, which torn);
+ *   A   bubbles: 1 at the middle of each of a fine scatter of dots, 0 between them.
+ */
+// (Moved to src/themes/shared/foam-lace-bake.js, 2026-11-21: the Odyssey sea's whitecaps share it.)
+export { bakeFoamLace } from '../shared/foam-lace-bake.js';

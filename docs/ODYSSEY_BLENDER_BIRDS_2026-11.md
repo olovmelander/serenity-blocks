@@ -505,3 +505,260 @@ Look through `seat-L19` and scrub frames 150-200.
 - **Bigger.** It could cross the top of the view above the rail at two or three seats (L19, L22).
   It would then be about 25 u off in the frame (~95 px), 15 u from the next seat's eye. That is a
   stronger moment, over the middle of the view.
+
+## Staged for the orb close-ups (2026-11-20)
+
+Asked for by Olov: "We need to improve some of the birds, animation and composition in odyssey
+mode as well." The audit below found that the composition was the part that failed, and why.
+
+### What a player actually looks at
+
+A player rests in an orb's **close-up**: the eye 10 u south of the orb and 2 u over it, looking
+at it, so due north and about 12 degrees down, with the HUD along the top 75 px of the frame and
+the orb's panel over its right fifth. Every earlier pass sited the birds, and measured them,
+against the **travelling rail camera** (the tests' "parked view" is that camera stopped at the
+orb's park, not the close-up the board then moves to). The two are different pictures.
+
+Measured in the real game (headless Chrome, 1920 x 1080, High, the orb's own selection flow, a
+save with 40 orbs cleared): for each seat, over 208 s of the board's clock, the share of the time
+a bird of the kind is in the part of the frame the UI leaves free, and how big the biggest is
+(wingtip to wingtip, pixels).
+
+| | before | after |
+|---|---|---|
+| Gulls, L11-L13 | 100 %, 37-49 px, up at the top right | 100 %, 90-97 px |
+| Gulls, L14 / L15 / L16 | 84 % / 25 % / 0 (behind the panel) | 100 %, 92-117 px |
+| Geese, L11-L27 | 0-6 % (under the HUD, 12 px) | 94 % at L12 (17 px), 65 % at L18 (25 px), 41 % at L22 (41 px), 32 % at L24 (57 px), 21 % at L26-L27 (94-99 px) |
+| Eagle, every seat | 0 (20-50 degrees over the top of the frame) | 100 % from L12 to L24 (21 to 74 px), 96 % at L26 and 92 % at L27 (120 px) |
+| Vultures, L28 / L29 / L30 | 0 / 0 / 0 | 100 %, 78-100 px |
+| Vultures, L31-L33 | 100 %, 44-77 px, up under the panel | 100 % at L31-L32 (72-80 px), 70 % at L33, on the open left |
+| No bird at all in frame | L25, L26, L27, L29, L30 | none |
+
+![L13 before and after: the gulls](images/odyssey-birds-staging-2026-11-20/gulls-before-after.jpg)
+
+![L26 before and after: a skein crossing the foot of the wall, the eagle on the left](images/odyssey-birds-staging-2026-11-20/wall-foot-before-after.jpg)
+
+![L29 and L31 before (left) and after: the vultures' column](images/odyssey-birds-staging-2026-11-20/vultures-before-after.jpg)
+
+### How each kind is sited now
+
+A close-up looks north into rising ground, so what it shows of the air is a wedge: from the
+ground up to about 15 degrees over the eye, between the rail (which runs up the left of the
+frame on the shore and the meadow, and straight up the middle at the wall) and the panel. Each
+kind was put into that wedge by search or by hand in a siting lab (below), under clearances from
+the rail, every seat's eye, the ground, the water and the tree crowns.
+
+- **Gulls** (`ODYSSEY_FLIGHTS` gulls, `sites`): twelve loops chosen from some 3,800 tried, each
+  given by its numbers. Some skim the water under the rail (seen from above, white on blue),
+  some wheel over the beach and the forest's edge. They are drawn 7.3 u across (5.75): 5.2 times
+  life, as the goose, the eagle and the vultures already were. Their loops' drift is 8 u (22).
+- **Geese**: the line was 200-500 u north and 150-230 u over the eyes. It now crosses low along
+  the foot of the wall, under the rail where the rail starts up it. Two skeins fly it (nine and
+  seven geese, `skeins`), half a period apart, the second 30 u north and 8 u higher: one minute
+  a crossing, 31 u/s. Both ends of the line are outside every close-up's frame.
+- **The eagle**: its thermal stood at (-96, 612, -616). It now turns low over the forest's edge
+  at the foot of the wall, west of the rail (the rail is a hundred units overhead there), under
+  the skeins' line. From the shore it is a speck turning at the massif's foot that the journey
+  walks up to.
+- **The vultures**: the kettle was a ring round the summit at one height. It is now a column
+  (`heightSpread` 255 u either side of its middle, fourteen birds) that leans as the wall does
+  (`lean`), west of the rail: a thermal filled from its foot to its top, so every seat of the
+  climb has two or three birds at its own height.
+- **When they are drawn**: all four come in with the shore itself (the breach, where the whole
+  island appears), so nothing grows in view on the way; each goes between two orbs neither of
+  whose close-ups, nor the rail camera, has it in frame.
+
+![The eagle from L26, and a skein passing under L27](images/odyssey-birds-staging-2026-11-20/eagle-and-skein.jpg)
+
+### The goose, rebuilt for the near view
+
+The skein used to be 9-35 px a bird; now the wall's first seats see a goose 100-220 px across,
+from level with it and from above, and at that size the old model was a smooth, paddle-winged
+toy. `odyssey_birds.py` builds a finer one (814 triangles, was 326): a long tapered hand, the
+bar of pale covert tips across the wing, the flight feathers told one from the next (every other
+station a shade paler), the back's bars, the white band over the tail, a rounded head with its
+eye, a heavier bill. The hinges and their bands are unchanged, so the keyed beat fits as it did
+(worst stretch 1.32, squash 0.58). The gull, the swallow and the vulture are byte for byte what
+they were.
+
+![The goose in the Blender previews, before (top) and after](images/odyssey-birds-staging-2026-11-20/goose-model.jpg)
+
+![Geese passing under the L27 seat, x3](images/odyssey-birds-staging-2026-11-20/geese-close.jpg)
+
+**The light.** Near, in the afternoon's low sun, plumage lit by the sun's colour alone lost its
+own (the grey forewing went cream, a griffon's sand orange). The sun on feathers now keeps its
+brightness and half its hue (`BIRD_SUN_HUE` in odyssey-bird-rig.js: feathers are lit by the whole
+sky as well as the disc). By day nothing changes.
+
+### Tools
+
+Scratch tools of the session (recipes, not files in the repo):
+
+- **The game's own view**: the real game in a private headless Chrome over CDP, a save seeded
+  with `odysseyState.completeLevel` for orbs 1-40, then `boardController.travelToLevel(id)` (the
+  real selection flow, ending in the close-up), the board clock set with `board.time = t`.
+- **The audit**: run in the page at each seat: the three bird modules imported, every bird's
+  place over 208 s projected with the live camera's own matrices, tallied in the free frame.
+- **The siting lab** (node): the seats' cameras dumped from the game, the CPU height mirror, the
+  forest's tree list and the live rail. It reproduced the game's audit to the pixel before it
+  was used to search. The eagle's first search weighted the wrong seats and put it at the
+  frame's left edge; looking at the frames, then a hand-placed thermal under the climbing rail,
+  did better than the search.
+
+### Tests
+
+- `tests/unit/odyssey-bird-staging.test.js` (new, 16): for each kind, what every seat it is
+  meant for sees in the free frame (share of the time, how many, how big), through the seat's
+  own lens and the narrowest; the clearances; that no goose appears or goes inside a close-up;
+  that no window fades with a bird in a seat's frame or the rail camera's; and that every orb
+  from L11 to L33 has a bird of 24 px or more in its free frame nine tenths of the time (L33
+  six tenths).
+- Twelve older tests pinned the old places, sizes and windows and were re-pinned on purpose
+  (`odyssey-act2-life`, `odyssey-act2-fade-out-of-view`, `odyssey-blender-birds`,
+  `odyssey-summit-birds`); one of them (a gull's bout) read a bout already under way at clock 0
+  as a start, which the new seeds exposed.
+
+### Not verified, and left for the owner
+
+- Nobody has watched the new staging move for long: it was judged from stills, the audit's
+  numbers, one eight-frame strip and the playground's beat strips.
+- **Cost** was not measured again. The eagle (one skinned draw) and the vultures (one draw, 14 x
+  388 triangles) are now drawn from the shore, not only near their old windows; the geese are
+  16 x 814 triangles (were 9 x 326). No new material, pipeline, texture or pass.
+- The west end of the skeins' line lies in the travelling rail camera's frame over the meadow (as
+  the old line's did): a goose sets out there 650-980 u off, a speck in the haze.
+- The skeins pass 9-12 u over the eagle's thermal. They never touch; from the south they cross
+  the same patch of the frame for a second or two a crossing.
+- At L33 the vultures are in frame two thirds of the time (the column's top); L34 has none.
+- A close-up's lens is the one the camera carried there (57-75 degrees by orb): the numbers above
+  are for arriving from the orb before.
+- The swallows (13-28 px from their seats, with the fly-by), the pond's swans and heron, and
+  the butterflies were not touched.
+- Gulls are still small birds in a big picture at most moments (30-60 px seen obliquely); the
+  biggest moments (150-200 px) happen at the frame's edges.
+
+## The swallow, rebuilt for the near view (2026-11-21)
+
+The owner, from a phone, of birds "flying up from below quite close to the pond": "They need to
+be modelled better." They were the meadow's barn swallows: the fly-by (which comes in at the left
+edge of every seat from L16 to L24, 35-45 u off, 25-35 px across at 1080p, over the tarn at L17)
+and the two hunting parties further off. The old model was a six-sided prism under a navy that
+read black, so from above, which is how a seat sees them over the meadow, they were flat black
+cut-outs.
+
+`odyssey_birds.py` builds a new one (514 triangles, was 196; the swallow's budget in the test is
+now 600, like the goose's 900):
+
+- **The body**: ten sides (was six), deep in the chest, a short neck and a domed head a little
+  wider than it; a short wide bill; the eye on each side.
+- **The colours**: a steel blue above that reads blue in the sun, with a gloss along the back;
+  the blue cap comes down to the eye, and the rust is the throat and a small forehead patch, not
+  the whole face; the dark breast band; the cream belly and vent.
+- **The wings**: glossy blue coverts over blackish-brown flight feathers told one from the next
+  (every other station a shade lighter); below, buff coverts and grey flight feathers.
+- **The tail**: the fork, streamers wide enough to show, and the row of white spots (faint from
+  above, full from below, so it never reads as a martin's white rump).
+
+The hinges and their bands are as they were, so the keyed beat fits as before (worst stretch
+1.33, squash 0.21). The gull, the goose, the vulture and the beats are byte for byte what they
+were.
+
+![The swallow in the Blender previews, before (top) and after](images/odyssey-swallow-2026-11-21/swallow-model.jpg)
+
+![Up close in the bird playground, before (left) and after](images/odyssey-swallow-2026-11-21/swallow-near.jpg)
+
+![The fly-by from the L17 and L20 seats, x2.5, before (left) and after](images/odyssey-swallow-2026-11-21/swallow-flyby-in-game.jpg)
+
+**How it was checked.** Close-ups in the bird playground (`?effect=odyssey-birds&bird=swallow`,
+five views, WebGPU and WebGL2, console clean), then the real game in a private headless Chrome:
+the board clock frozen by a getter on `boardController.time`, set just before a pass starts (so
+the fly-by arms at the seat), then to chosen moments of the pass. The seat-by-seat numbers above
+come from projecting `swallowFlybyPositionAt` with each seat's live camera.
+
+**Not changed:** where the swallows fly, their size, the beat, the shader. On a phone the fly-by
+is still a small bird (about 30 px as it comes in); this pass changes what it looks like, not
+how big it is.
+
+**Cost:** the same one draw; 13 swallows (12 and the fly-by) x 514 triangles, about 6.7 k
+(were 2.5 k). No new material, pipeline, texture or pass.
+
+## The gust's fieldfares (2026-11-22)
+
+The owner, from a phone, of "brown colored birds or flying animals flying up from below and then
+down to the trees" in the mountains: "They need to be modelled better in Blender." They were not
+the swallows. They were the birds of the turn's wake (`world/odyssey-turn-wake.js`): as the
+cloud shade crosses the rail between the island's last orb and the mountains' first, a gust lifts
+three parties of eleven birds out of the broadleaf crowns, and they rise over the forest, wheel
+once and settle into trees downwind. Each bird was one quad in the leaves' draw, cut by the alpha
+test into two wings and a body in one flat dark brown, always facing the camera: from the rail
+camera they read as brown boomerangs, 40-80 px across on a phone, beside the Blender gulls,
+swallows and geese.
+
+**The bird.** `odyssey_birds.py` builds a fifth bird, a **fieldfare** (*Turdus pilaris*), 602
+triangles: a flock thrush that lifts out of autumn trees in loose parties, brown as the owner
+saw them. A plump body of twelve sides, a round grey head with a yellow bill tipped dark; the
+chestnut back and scapulars between the wings, the blue-grey crown and nape, the pale grey rump
+over a black square tail; the rust-orange breast spotted black (the spots on every other point of
+each ring, offset ring by ring), the spotted buff flanks, the white belly; brown coverts over dark
+grey-brown flight feathers above, and below the white underwing a fieldfare flashes with every
+beat. A keyed beat (5.2 a second, the broad hand folding on the upstroke) and a new pose, the
+**bound**: between bursts a thrush draws its wings in for a moment. The script checks the bound
+with the beat and the glide (worst stretch 1.33, squash 0.22, like the swallow's swept glide).
+The other birds and their beats are byte for byte what they were.
+
+![The fieldfare in the Blender previews: glide, top, down, bottom, up and the bound, from above,
+below, the front, the side and three quarters](images/odyssey-fieldfares-2026-11-22/fieldfare-model.jpg)
+
+**The draw.** `world/odyssey-wake-fieldfares.js`: one instanced opaque draw of the Blender bird,
+a child of the wake's leaf mesh (shown, hidden and compiled with it; the world's prewarm reveals
+every descendant). The leaves keep their draw, now leaves only. Each bird flies the route it
+always flew (`turnWakeBirdAt`), and the rest follows from that route in closed form:
+
+- it faces along its velocity (the route's derivative), leaning toward the hop where the route
+  rises straight out of the crown; its climb and dive are held softly (toward 0.85 and -0.6 rad,
+  never reached, so the body never stops turning with a corner);
+- it banks by its sideways acceleration (the route's second derivative), but only once it has the
+  speed to turn on its wings (8-22 u/s): a bird lifting out of a crown or dropping into one is
+  level;
+- it beats hard as it climbs out, then flies in bursts of four or five beats and half-second
+  bounds with the body dipping; it glides in on spread wings and flutters into the next crown. The
+  reasons to beat are joined as 1 - (1 - a)(1 - b)(1 - c) on C2 ramps, not by a max, so the wings
+  never change pace with a corner;
+- its tail spreads as it lifts and brakes and twists with the bank.
+
+Lit by the land's own light (the world renderer's `lightAt`: the sun as it falls on that place
+under the drifting and the turning shade), the sky above, the forest bounced up under the wings,
+then the world's own air. Same size in world units as the cut-outs (3.6-4.8 u across).
+
+![Up close in the bird playground (?effect=odyssey-birds&bird=fieldfare): three quarters, the
+side (in a bound), from below, from above over the forest](images/odyssey-fieldfares-2026-11-22/fieldfare-near.jpg)
+
+![The real game, the rail scrolled from L18 across the seam: main (top) and this pass (bottom),
+the same moments of the wake](images/odyssey-fieldfares-2026-11-22/fieldfare-in-game.jpg)
+
+![The same frame near the L19 orb, x2: the cut-outs and the fieldfares](images/odyssey-fieldfares-2026-11-22/fieldfare-in-game-near.jpg)
+
+**How it was checked.** The Blender previews; the bird playground (four views on WebGPU and one on
+WebGL2, console clean); then the real game in a private headless Chrome, 600 x 1300 portrait at 30 fps:
+boot with `?skipIntro=1&unlockAll=1&odysseyDebug=1`, close the journey card, `settleAt(0.232)` on
+the rail camera and move its `targetPosition` to 0.262 over five seconds, as a scroll does; the
+gust lets go at p ~0.25 and the wake is in the air for ~16 s. The same run on a main build gives
+the before. Console: only `THREE.Clock` deprecated, which main prints too.
+
+**Tests.** `odyssey-wake-fieldfares.test.js`: the route and its true velocity and acceleration,
+the frame (right-handed, never flipping, climb and dive and bank within their limits, level at
+lift-off), no corner in the turn, the bank or any wing channel, the rhythm (beats out of the
+crown, bursts and bounds on the way, the glide in, the flutter), and the draw built clean for
+WGSL and GLSL. `odyssey-blender-birds.test.js` now holds the fieldfare with the other four
+(budget 650, facing, hinge weights, its plumage, its skin over every pose it flies).
+
+**Cost.** 33 birds x 602 triangles, about 20 k, one more draw and pipeline, drawn only while a
+wake is in the air (~16 s a crossing); the leaves' draw lost 33 quads. Not GPU-timed.
+
+**Left for the owner.**
+- They read smaller than the cut-outs although their span is the same: a flat chevron always
+  showed its whole span to the eye, a bird seen from behind with its wings up or drawn in shows
+  less. Larger is one number (`WAKE_FIELDFARES.span`); they are already about ten times life
+  beside the trees.
+- The species is my choice (a fieldfare: brown, a flock bird of autumn trees).
+- The leaves the same gust throws are unchanged; against the bright sky some read as dark flecks.

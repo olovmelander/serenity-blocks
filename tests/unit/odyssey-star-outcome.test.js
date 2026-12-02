@@ -6,6 +6,7 @@ import {
     describeOdysseyStarOutcome, formatOdysseyBonusObjective, formatOdysseyNextStar, formatOdysseyStarCondition,
 } from '../../src/ui/odyssey/objective-copy.js';
 import { createOdysseyStarNotes } from '../../src/ui/odyssey/odyssey-star-notes.js';
+import { ODYSSEY_STAR_SVG } from '../../src/ui/odyssey/odyssey-orb-art.js';
 import { describeOdysseyOrbKind, renderOdysseyLevelPanel } from '../../src/ui/odyssey/odyssey-level-panel.js';
 import { getOdysseyLevelBriefing } from '../../src/ui/odyssey/odyssey-level-briefing.js';
 
@@ -43,7 +44,7 @@ function createPanelDocument() {
 }
 
 const texts = (node) => node.children.map((child) => child.textContent);
-// A star goal is its tier's stars (here "2 ★", with no document to draw them) and its words.
+// A star goal is its tier's stars (here "2 stars" in words, with no document to draw them) and its words.
 const goalTexts = (node) => node.children.map((item) => item.children.map((part) => part.textContent).join(' '));
 
 describe('Odyssey star outcome: why an attempt earned the stars it did', () => {
@@ -211,7 +212,14 @@ describe('Odyssey star notes list', () => {
         expect(notes.list.children.map((item) => item.dataset.earned)).toEqual(['true', 'true', 'false', undefined]);
         expect(notes.list.children[0].ariaLabel).toBe('Clear the orb: earned');
         expect(notes.list.children[2].ariaLabel).toBe('20 lines + Under 1:05 + No single-line clears: not earned');
-        expect(texts(notes.list.children[2])).toEqual(['·', '20 lines + Under 1:05 + No single-line clears']);
+        // Each goal is led by Odyssey's one star: gold when earned, the line when not.
+        expect(notes.list.children.slice(0, 3).map((item) => item.children[0].className)).toEqual([
+            'ody-flow__star-notes__glyph sb-ody-star is-earned',
+            'ody-flow__star-notes__glyph sb-ody-star is-earned',
+            'ody-flow__star-notes__glyph sb-ody-star',
+        ]);
+        expect(notes.list.children[2].children[0].innerHTML).toBe(ODYSSEY_STAR_SVG);
+        expect(texts(notes.list.children[2])).toEqual(['', '20 lines + Under 1:05 + No single-line clears']);
         expect(notes.list.children[3].textContent)
             .toBe('Next star: Under 1:05 (you: 1:20) · No single-line clears');
         expect(notes.words).toHaveLength(4);
@@ -256,11 +264,11 @@ describe('Odyssey map orb panel', () => {
         expect(text('level-panel-name')).toBe(level.name);
         expect(text('level-panel-chapter')).toBe('Chapter 1: Earth Core');
         expect(text('level-panel-description')).toBe(level.metadata.description);
-        expect(text('level-panel-stars')).toBe('☆☆☆');
+        expect(text('level-panel-stars')).toBe('0 of 3 stars');
         expect(doc.nodes.get('level-panel-stars').dataset.earned).toBe('false');
         expect(text('level-panel-goal')).toBe('Defeat Cinder · First to 3 knockouts');
         expect(goalTexts(doc.nodes.get('level-panel-star-goals'))).toEqual([
-            '1 ★ Win the match', '2 ★ Win the match + At most 1 top-out', '3 ★ Win the match + No top-outs',
+            '1 star Win the match', '2 stars Win the match + At most 1 top-out', '3 stars Win the match + No top-outs',
         ]);
         expect(text('level-panel-rules-label')).toBe('What changes here');
         expect(texts(doc.nodes.get('level-panel-rules')))
@@ -280,13 +288,14 @@ describe('Odyssey map orb panel', () => {
         }, doc);
         const node = (id) => doc.nodes.get(id);
         expect(node('level-panel-kind').hidden).toBe(true);
-        expect(node('level-panel-stars').textContent).toBe('★★☆');
+        expect(node('level-panel-stars').textContent).toBe('2 of 3 stars');
         expect(node('level-panel-stars').dataset.earned).toBe('true');
         expect(node('level-panel-stars').ariaLabel).toBe('2 of 3 stars earned');
         expect(node('level-panel-stars').attributes['aria-label']).toBe('2 of 3 stars earned');
         expect(node('level-panel-goal').textContent).toBe('Clear 20 lines');
         expect(goalTexts(node('level-panel-star-goals'))).toEqual([
-            '1 ★ Clear the orb', '2 ★ 20 lines + Under 1:25', '3 ★ 20 lines + Under 1:05 + No single-line clears',
+            '1 star Clear the orb', '2 stars 20 lines + Under 1:25',
+            '3 stars 20 lines + Under 1:05 + No single-line clears',
         ]);
         expect(node('level-panel-rules-label').textContent).toBe('Rules');
         expect(texts(node('level-panel-rules'))).toEqual(getOdysseyLevelBriefing(level).rules);

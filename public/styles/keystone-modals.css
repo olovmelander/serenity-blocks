@@ -15,7 +15,6 @@
 
 /* ---- The sheet ------------------------------------------------------------------ */
 :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) {
-    --sb-sheet-pad: clamp(20px, 2.6vw, 34px);
     box-sizing: border-box;
     padding: clamp(10px, 3vh, 32px) clamp(10px, 2.4vw, 32px);
     background: rgba(5, 4, 14, 0.72);
@@ -61,9 +60,9 @@
     transition: opacity 0.3s ease, visibility 0s linear 0s;
 }
 
-/* Above the main menu's own fixed layers (the player card shares z-index 1000). */
+/* One above the main menu's own layer (1000, the rail's: the player card shares it). */
 :is(#high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal).visible {
-    z-index: 1001;
+    z-index: calc(var(--sb-z-rail) + 1);
 }
 
 /* The panel itself, drawn behind the content. */
@@ -97,66 +96,9 @@
     animation: none;
 }
 
-/* ---- Header: eyebrow, title, Close ------------------------------------------------ */
-:is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__head {
-    position: relative;
-    display: flex;
-    flex: none;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px 24px;
-    margin: 0;
-    padding: clamp(22px, 3.4vh, 32px) var(--sb-sheet-pad) clamp(14px, 2.2vh, 20px);
-    border: 0;
-    background: none;
-}
-
-:is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__titles {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    min-width: 0;
-}
-
-:is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__title {
-    flex-shrink: 0;
-    margin: 0;
-    padding: 0;
-    color: var(--sb-text);
-    background: none;
-    -webkit-background-clip: border-box;
-    background-clip: border-box;
-    -webkit-text-fill-color: currentColor;
-    font: 700 var(--sb-fs-title) / 1.08 var(--sb-font-display);
-    letter-spacing: -0.005em;
-    text-align: left;
-    text-transform: none;
-    text-shadow: none;
-    filter: none;
-    animation: none;
-}
-
-:is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__title::after {
-    content: none;
-}
-
-:is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: 2px;
-}
-
+/* ---- Buttons. The head (eyebrow, title, Close) is keystone.css's .sb-sheet__head. ------ */
 :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-btn {
     --sb-btn-h: 44px;
-}
-
-:is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__close {
-    --sb-btn-h: 40px;
-    gap: 10px;
-    padding: 0 10px 0 14px;
 }
 
 :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-btn svg {
@@ -213,7 +155,7 @@
     gap: 14px;
     margin: 0 0 12px;
     color: var(--sb-text-faint);
-    font: 600 0.625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.26em;
     text-transform: uppercase;
 }
@@ -239,11 +181,6 @@
 
 :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__hints {
     margin-left: auto;
-}
-
-/* Keyboard-only hints (Esc → Main menu has no controller twin). */
-body.sb-input-gamepad :is(#game-over-modal, #demo-complete-modal, #settings-modal) .sb-hints__keys-only {
-    display: none;
 }
 
 /* Empty states: one tile, one sentence, one way on. */
@@ -360,7 +297,7 @@ body.sb-input-gamepad :is(#game-over-modal, #demo-complete-modal, #settings-moda
     border: 1px solid var(--sb-line);
     border-radius: 9px;
     color: var(--sb-text-faint);
-    font: 600 0.75rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-caption) / 1 var(--sb-font-display);
     font-variant-numeric: tabular-nums;
 }
 
@@ -387,12 +324,12 @@ body.sb-input-gamepad :is(#game-over-modal, #demo-complete-modal, #settings-moda
 #high-scores-modal .hs-meta {
     margin-top: 7px;
     color: var(--sb-text-muted);
-    font: 500 0.8125rem / 1.3 var(--sb-font-text);
+    font: 500 var(--sb-fs-small) / 1.3 var(--sb-font-text);
 }
 
 #high-scores-modal .hs-date {
     color: var(--sb-text-faint);
-    font: 500 0.8125rem / 1 var(--sb-font-text);
+    font: 500 var(--sb-fs-small) / 1 var(--sb-font-text);
     white-space: nowrap;
 }
 
@@ -404,7 +341,7 @@ body.sb-input-gamepad :is(#game-over-modal, #demo-complete-modal, #settings-moda
 
 /* Odyssey's chapter rows: a name, not a number. */
 #high-scores-modal .hs-score--name {
-    font-size: 1.0625rem;
+    font-size: var(--sb-fs-heading);
     letter-spacing: 0;
 }
 
@@ -415,8 +352,8 @@ body.sb-input-gamepad :is(#game-over-modal, #demo-complete-modal, #settings-moda
     width: auto;
     height: auto;
     padding: 0 12px;
-    border-radius: 10px;
-    font-size: 0.625rem;
+    border-radius: var(--sb-r-sm);
+    font-size: var(--sb-fs-micro);
     letter-spacing: 0.14em;
 }
 
@@ -478,7 +415,7 @@ body.sb-input-gamepad :is(#game-over-modal, #demo-complete-modal, #settings-moda
 #high-scores-modal .hs-stat-label {
     margin: 0;
     color: var(--sb-text-faint);
-    font: 600 0.5625rem / 1.2 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1.2 var(--sb-font-display);
     letter-spacing: 0.22em;
     text-transform: uppercase;
 }
@@ -492,7 +429,7 @@ body.sb-input-gamepad :is(#game-over-modal, #demo-complete-modal, #settings-moda
 #high-scores-modal .hs-all-modes {
     margin: 0;
     color: var(--sb-text-faint);
-    font: 500 0.8125rem / 1.4 var(--sb-font-text);
+    font: 500 var(--sb-fs-small) / 1.4 var(--sb-font-text);
 }
 
 #high-scores-modal .hs-all-modes:empty {
@@ -503,8 +440,52 @@ body.sb-input-gamepad :is(#game-over-modal, #demo-complete-modal, #settings-moda
     margin: 0;
     padding: 24px;
     color: var(--sb-danger);
-    font: 500 0.9375rem / 1.5 var(--sb-font-text);
+    font: 500 var(--sb-fs-body) / 1.5 var(--sb-font-text);
     text-align: center;
+}
+
+/* Steam Cloud's note (desktop builds, modals.js recordsCloudNotice): one quiet line under the
+   facts with its two ways on, Retry and a recovery copy, as quiet buttons. */
+#high-scores-modal .hs-cloud {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin: 12px 0 0;
+    padding: 10px 10px 10px 16px;
+    border: 1px solid var(--sb-line);
+    border-radius: var(--sb-r-md);
+    background: rgba(var(--sb-cream-rgb), 0.03);
+}
+
+#high-scores-modal .hs-cloud:first-child {
+    margin-top: 0;
+}
+
+#high-scores-modal .hs-cloud__text {
+    flex: 1 1 24ch;
+    min-width: 0;
+    margin: 0;
+    color: var(--sb-text-muted);
+    font: 500 var(--sb-fs-small) / 1.45 var(--sb-font-text);
+}
+
+#high-scores-modal .hs-cloud__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+#high-scores-modal :is(.hs-cloud__actions, .hs-steam-records) .sb-btn--quiet {
+    --sb-btn-h: 36px;
+    padding: 0 12px;
+    border-radius: var(--sb-r-sm);
+    font-size: var(--sb-fs-micro);
+}
+
+#high-scores-modal .hs-import {
+    margin-top: 10px;
 }
 
 /* =================================================================================
@@ -566,7 +547,7 @@ body.sb-input-gamepad :is(#game-over-modal, #demo-complete-modal, #settings-moda
 }
 
 #demo-browser-modal .demo-browser-toolbar {
-    margin: 2px 0 0;
+    margin: 0;
     padding: 0;
     border: 0;
 }
@@ -658,14 +639,14 @@ body.sb-input-gamepad :is(#game-over-modal, #demo-complete-modal, #settings-moda
     border-radius: 7px;
     background: rgba(var(--sb-accent-rgb), 0.08);
     color: var(--sb-accent);
-    font: 600 0.5625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.16em;
     text-transform: uppercase;
 }
 
 #demo-browser-modal .demo-date {
     color: var(--sb-text-faint);
-    font: 500 0.8125rem / 1 var(--sb-font-text);
+    font: 500 var(--sb-fs-small) / 1 var(--sb-font-text);
 }
 
 #demo-browser-modal .demo-stats {
@@ -701,7 +682,7 @@ body.sb-input-gamepad :is(#game-over-modal, #demo-complete-modal, #settings-moda
     order: 0;
     margin: 0;
     color: var(--sb-text-faint);
-    font: 600 0.5625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.22em;
     text-transform: uppercase;
 }
@@ -795,7 +776,7 @@ body.sb-input-gamepad :is(#game-over-modal, #demo-complete-modal, #settings-moda
     background: #1d1940;
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
     color: var(--sb-text);
-    font: 600 0.5625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.14em;
     text-transform: uppercase;
     white-space: nowrap;
@@ -826,7 +807,7 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
     border: 0;
     background: none;
     color: var(--sb-text-muted);
-    font: 500 0.9375rem / 1.5 var(--sb-font-text);
+    font: 500 var(--sb-fs-body) / 1.5 var(--sb-font-text);
     font-style: normal;
     text-align: center;
 }
@@ -980,7 +961,7 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
     padding: 0;
     border: 0;
     color: rgba(var(--card-rgb), 0.92);
-    font: 600 0.625rem / 1.2 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1.2 var(--sb-font-display);
     letter-spacing: 0.2em;
     text-transform: uppercase;
 }
@@ -1029,7 +1010,7 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
 :is(#game-over-modal, #demo-complete-modal) .stat-value {
     margin: 0;
     color: var(--sb-text);
-    font: 600 0.9375rem / 1.2 var(--sb-font-display);
+    font: 600 var(--sb-fs-body) / 1.2 var(--sb-font-display);
     font-variant-numeric: tabular-nums;
     letter-spacing: 0;
     text-align: right;
@@ -1085,8 +1066,6 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
     border-radius: var(--sb-r-lg);
     background: rgba(var(--sb-cream-rgb), 0.025);
     box-shadow: none;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
 }
 
 :is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-header {
@@ -1105,7 +1084,7 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
     align-items: center;
     gap: 10px;
     color: rgba(var(--sb-gold-rgb), 0.92);
-    font: 600 0.625rem / 1.2 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1.2 var(--sb-font-display);
     letter-spacing: 0.2em;
     text-transform: uppercase;
 }
@@ -1123,7 +1102,7 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
 :is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-empty,
 :is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-notice {
     color: var(--sb-text-faint);
-    font: 500 0.8125rem / 1.4 var(--sb-font-text);
+    font: 500 var(--sb-fs-small) / 1.4 var(--sb-font-text);
     letter-spacing: 0;
     text-transform: none;
 }
@@ -1131,53 +1110,6 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
 :is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-notice {
     padding-top: 8px;
     border-top: 1px solid var(--sb-line);
-}
-
-:is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-board-tabs,
-:is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-view-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    padding: 3px;
-    border: 1px solid var(--sb-line);
-    border-radius: 11px;
-    background: rgba(var(--sb-night-rgb), 0.35);
-    width: fit-content;
-}
-
-:is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-tab {
-    position: relative;
-    min-height: 30px;
-    padding: 0 11px;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    background: transparent;
-    box-shadow: none;
-    color: var(--sb-text-muted);
-    font: 600 0.5625rem / 1 var(--sb-font-display);
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    cursor: pointer;
-    transition:
-        background var(--sb-dur-2) var(--sb-ease-lock),
-        color var(--sb-dur-2) var(--sb-ease-lock);
-}
-
-:is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-tab:hover {
-    background: rgba(var(--sb-cream-rgb), 0.06);
-    color: var(--sb-text);
-}
-
-:is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-tab.active {
-    border-color: var(--sb-line-strong);
-    background: rgba(var(--sb-cream-rgb), 0.1);
-    box-shadow: none;
-    color: var(--sb-text);
-}
-
-:is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-tab:focus-visible {
-    outline: 2px solid rgba(var(--sb-cream-rgb), 0.82);
-    outline-offset: 2px;
 }
 
 :is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-entries {
@@ -1193,7 +1125,7 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
     gap: 12px;
     padding: 9px 12px;
     border: 1px solid transparent;
-    border-radius: 10px;
+    border-radius: var(--sb-r-sm);
     background: rgba(var(--sb-cream-rgb), 0.025);
     color: var(--sb-text-muted);
     font: 500 0.875rem / 1.3 var(--sb-font-text);
@@ -1213,7 +1145,7 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
 
 :is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-rank {
     color: var(--sb-text-faint);
-    font: 600 0.75rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-caption) / 1 var(--sb-font-display);
     font-variant-numeric: tabular-nums;
 }
 
@@ -1230,18 +1162,10 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
 }
 
 /* =================================================================================
- * Responsive
+ * Responsive. Breakpoints in em (px / 16), as Settings' and the sheet head's: a larger
+ * browser text size takes the narrower layout; a short window still counts in px too.
  * ================================================================================ */
-@media (max-height: 760px) and (min-width: 701px) {
-    :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__head {
-        padding-top: 20px;
-        padding-bottom: 12px;
-    }
-
-    :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__titles {
-        gap: 9px;
-    }
-
+@media (max-height: 47.5em) and (min-width: 43.8125em), (max-height: 760px) and (min-width: 43.8125em) {
     :is(#game-over-modal, #demo-complete-modal) .stats-header {
         margin-bottom: 16px;
         padding-bottom: 16px;
@@ -1257,9 +1181,8 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
     }
 }
 
-@media (max-width: 700px) {
+@media (max-width: 43.75em) {
     :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) {
-        --sb-sheet-pad: 18px;
         padding: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom));
     }
 
@@ -1268,17 +1191,9 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
         border-radius: 22px;
     }
 
-    :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__head {
+    /* Import takes a row of its own under the title. */
+    #demo-browser-modal .sb-sheet__head {
         flex-wrap: wrap;
-        padding-top: 20px;
-    }
-
-    :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__title {
-        font-size: 1.375rem;
-    }
-
-    :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__close kbd {
-        display: none;
     }
 
     #high-scores-modal .hs-row,
@@ -1376,8 +1291,29 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
     #high-scores-modal .hs-row,
     #demo-browser-modal .demo-card,
     #demo-browser-modal .demo-action,
-    #demo-browser-modal .demo-action__label,
-    :is(#game-over-modal, #odyssey-results-modal) .steam-leaderboard-tab {
+    #demo-browser-modal .demo-action__label {
         transition: none !important;
     }
+}
+
+/* The same two lists remain in reading order on narrow displays and Deck. */
+#high-scores-list.has-steam-records {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+    align-items: start;
+    gap: 1rem;
+}
+
+.hs-local-records, .hs-steam-records { min-width: 0; }
+.steam-score-sharing { margin-block: .75rem; }
+.steam-score-sharing p { margin-block: 0 .5rem; }
+.steam-score-sharing button, .steam-leaderboard-panel select, #level-panel-records summary {
+    min-height: 2rem;
+    font: inherit;
+}
+.steam-score-sharing button + button { margin-inline-start: .5rem; }
+#level-panel-records summary { cursor: pointer; }
+#level-panel-records summary:focus-visible, .steam-leaderboard-panel :focus-visible:not(.sb-tab) {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
 }

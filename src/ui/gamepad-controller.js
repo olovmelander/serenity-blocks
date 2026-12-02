@@ -27,6 +27,10 @@ import { createOdysseyMapPadControls } from './odyssey/odyssey-map-input.js';
 import { createOdysseyCharmPadControls } from './odyssey/odyssey-charm-input.js';
 import { isGameOverArmed } from './game-over-arm.js';
 import { canOpenSerenityHub, openSerenityHub } from './serenity-hub/hub-launcher.js';
+import { captureEndedRecently } from './binding-capture-settle.js';
+import { getOpenSelectList, openSelectList } from './components/cosmic-select.js';
+import { dockButtons, dockStep, firstFocusCard } from './main-menu/menu-walk.js';
+import { createBreathingGuidePadControls } from './effects/breathing/breathing-guide-pad.js';
 
 const INSTANT_DAS_REPEAT_LIMIT = COLS;
 const INSTANT_SOFT_DROP_REPEAT_LIMIT = ROWS;
@@ -122,6 +126,11 @@ const GAMEPLAY_BINDING_ACTIONS = Object.freeze(Object.keys(DEFAULT_GAMEPAD_CONFI
 
 /** One Hub press from any route (play, a menu, the open Hub) toggles it once. */
 const HUB_TOGGLE_COOLDOWN_MS = 500;
+/**
+ * The open Hub's tab buttons, whatever Serenity binds to them (its footer prints LB / RB; they
+ * used to ride on the rebindable song buttons). An action bound to one waits while it is open.
+ */
+const HUB_TAB_BUTTONS = new Set([BUTTON_MAP.LB, BUTTON_MAP.RB]);
 /** A menu's own buttons: a Hub binding on one of these leaves the menus their meaning (View opens it there). */
 const MENU_RESERVED_BUTTONS = new Set([
     BUTTON_MAP.A, BUTTON_MAP.B, BUTTON_MAP.LB, BUTTON_MAP.RB, BUTTON_MAP.START,
@@ -205,6 +214,10 @@ export class GamepadController {
         // A panel over the board that owns the first pad while it wants it (the Stillfall
         // puzzle list): its process() returning true takes the whole poll from gameplay.
         this.panelControls = null;
+        // The breathing guide outside Serenity Mode: B ends a practice (breathing-guide-pad.js).
+        this.breathingGuidePad = createBreathingGuidePadControls(this);
+        // Counts polls, so an owner can tell a pad it held last poll from one it takes now.
+        this.pollCount = 0;
         this.connected = [false, false, false, false];
         this.deadzone = 0.25; // Analog stick deadzone
         this.pollInterval = null;
@@ -214,6 +227,10 @@ export class GamepadController {
         this.fixedTickInputAdapter = null;
         this.fixedTickTouchedStates = Array.from({ length: 4 }, () => new Set());
         this.fixedTickHeldActions = Array.from({ length: 4 }, () => new Map());
+        // Told (slot, action) after a pad's gameplay button goes down and has been handled,
+        // whether or not its board took it (local versus: a dead player's button brings them
+        // back in free-for-all).
+        this.seatPressListener = null;
 
         // Serenity Mode support
         this.serenityModeActive = false;
@@ -304,15 +321,6 @@ export class GamepadController {
         this.isInitialized = false;
         // Gate menu toggles until Start is released after a press
         this.waitingForStartRelease = [false, false, false, false];
-        this.selectEditState = {
-            active: false,
-            element: null,
-            overlay: null,
-            highlightIndex: -1,
-            originalIndex: -1,
-            options: [],
-            cleanup: null,
-        };
 
         console.log('[Gamepad] Controller manager initialized');
     }
@@ -507,6 +515,20 @@ export class GamepadController {
             && typeof adapter.resolveGameState === 'function'
             ? adapter
             : null;
+    }
+
+    /** @param {((slot: number, action: string) => void) | null} listener */
+    setSeatPressListener(listener = null) {
+        this.seatPressListener = typeof listener === 'function' ? listener : null;
+    }
+
+    /** A pad's gameplay button went down (after the press was handled). */
+    notifySeatPress(slot, action) {
+        try {
+            this.seatPressListener?.(slot, action);
+        } catch (error) {
+            console.error('[Gamepad] Seat press listener failed:', error);
+        }
     }
 
     resolveFixedTickOwnership(slot) {
@@ -740,6 +762,7 @@ export class GamepadController {
      */
     poll() {
         if (!this.enabled) return;
+        this.pollCount += 1;
 
         const gamepads = navigator.getGamepads();
 
@@ -761,10 +784,7 @@ export class GamepadController {
         }
         if (this.windowUnfocused) {
             this.windowUnfocused = false;
-            for (let slot = 0; slot < this.gamepads.length; slot++) {
-                const fresh = this.connected[slot] && this.gamepads[slot] ? gamepads[this.gamepads[slot].index] : null;
-                if (fresh) this.latchAllHeld(fresh, slot);
-            }
+            this.latchHeldOnConnectedPads(gamepads);
             return;
         }
 
@@ -833,6 +853,12 @@ export class GamepadController {
             }
 
             const menuSheet = this.getMenuSheet();
+            // A breathing practice or session the Hub started over any mode owns the pad while
+            // no sheet covers it: B ends it, as Escape does (Serenity Mode routes its own).
+            if (!menuSheet && this.breathingGuidePad.process(freshGamepad, slot)) {
+                this.clearDasTimers(slot);
+                continue;
+            }
             if (menuSheet?.sheet.odyssey) {
                 this.processOdysseySheetInput(freshGamepad, slot, menuSheet);
                 continue;
@@ -841,6 +867,22 @@ export class GamepadController {
             // The Odyssey map: D-pad and stick step the path, A plays; Start still falls through.
             this.odysseyMapControls?.process(freshGamepad, slot);
 
+            if (slot === 0 && !this.menuNavigationEnabled) {
+                const chat = document.getElementById('chat-input');
+                if (chat?.getClientRects?.().length && !chat.disabled) {
+                    const pressed = Boolean(freshGamepad.buttons[BUTTON_MAP.L_STICK]?.pressed);
+                    if (pressed && !this.chatStickHeld && !this.isGameplayButton(slot, BUTTON_MAP.L_STICK)) {
+                        chat.focus();
+                        this.openTextKeyboard(chat);
+                    }
+                    this.chatStickHeld = pressed;
+                    if (document.activeElement === chat) {
+                        if (freshGamepad.buttons[BUTTON_MAP.B]?.pressed) chat.blur();
+                        this.clearDasTimers(slot);
+                        continue;
+                    }
+                }
+            }
             // Check for game over modal - any button press restarts (only for player 1)
             if (slot === 0) {
                 const gameOverModal = document.getElementById('game-over-modal');
@@ -1002,6 +1044,8 @@ export class GamepadController {
             previous[stateKey] = this.isSerenityButtonPressed(gamepad, bindings, action);
         }
         previous.serenityHubStart = this.isSerenityButtonPressed(gamepad, bindings, 'openSettings');
+        previous.serenityHubLB = Boolean(gamepad.buttons[BUTTON_MAP.LB]?.pressed);
+        previous.serenityHubRB = Boolean(gamepad.buttons[BUTTON_MAP.RB]?.pressed);
         previous.serenityHub_up = previous.serenityPreviousBreathingTechnique
             || this.isAxisNegative(gamepad, AXIS_MAP.LEFT_STICK_Y);
         previous.serenityHub_down = previous.serenityNextBreathingTechnique
@@ -1164,6 +1208,18 @@ export class GamepadController {
         if (hold.latched || now < hold.next) return false;
         hold.next = now + this.menuNavigationRepeatInterval;
         return true;
+    }
+
+    /**
+     * latchAllHeld for every connected pad.
+     * @param {ArrayLike<Gamepad|null>|null} [pads] this poll's navigator.getGamepads(), else read fresh
+     */
+    latchHeldOnConnectedPads(pads = typeof navigator !== 'undefined' ? navigator.getGamepads?.() : null) {
+        if (!pads) return;
+        for (let slot = 0; slot < this.gamepads.length; slot++) {
+            const fresh = this.connected[slot] && this.gamepads[slot] ? pads[this.gamepads[slot].index] : null;
+            if (fresh) this.latchAllHeld(fresh, slot);
+        }
     }
 
     /**
@@ -1345,6 +1401,9 @@ export class GamepadController {
         for (let i = 0; i < this.menuRepeat.length; i++) {
             this.menuRepeat[i] = {};
         }
+        // Buttons still held as the menu takes the pad (the A or B that left a results
+        // screen) wait for their release, as they do for every other menu owner (INPUT-03).
+        this.latchHeldOnConnectedPads();
 
         // Focus the first card or the previously selected one
         if (this.isAnyGamepadConnected() && this.gameModeCards.length > 0) {
@@ -1459,20 +1518,23 @@ export class GamepadController {
         const currentCard = () => this.gameModeCards[this.selectedGameModeIndex]
             || this.gameModeCards.find((card) => card.classList.contains('is-current'))
             || null;
+        // The mode the stage shows (a pointer may have moved it since the pad last did).
+        const shownCard = () => this.gameModeCards.find((card) => card.classList.contains('is-current')) || null;
 
-        // Ensure we are focused inside the menu
+        // Ensure we are focused inside the menu. The press that brings focus in only shows
+        // where it is: a direction does not also step on this poll (audit 2026-11-30, N2: the
+        // first ↓ skipped the highlighted mode for every player who had not used the pad yet).
+        let enteredMenu = false;
         if (!inMenu(current)) {
             // If any direction or Select is pressed, focus the selected/default card
             if ((leftPressed || rightPressed || upPressed || downPressed || aPressed) && this.gameModeCards.length > 0) {
-                const index = this.selectedGameModeIndex >= 0 ? this.selectedGameModeIndex : 0;
-                let candidate = this.gameModeCards[index];
-                if (this.isGameModeCardDisabled(candidate)) {
-                    candidate = this.gameModeCards.find((card) => !this.isGameModeCardDisabled(card)) || null;
-                }
+                const isDisabled = (card) => this.isGameModeCardDisabled(card);
+                const candidate = firstFocusCard(this.gameModeCards, shownCard() || this.gameModeCards[0], isDisabled);
                 if (candidate) {
                     candidate.focus();
                     this.selectedGameModeIndex = this.gameModeCards.indexOf(candidate);
                     current = candidate;
+                    enteredMenu = true;
                 }
             }
         }
@@ -1480,7 +1542,7 @@ export class GamepadController {
         // Helper to handle navigation
         const handleDirection = (direction, pressed, prevKey) => {
             if (!this.menuDirectionFires(slot, prevKey, pressed, Boolean(prevState[prevKey]))
-                || !this.claimMenuAction(slot, direction)) return pressed;
+                || !this.claimMenuAction(slot, direction) || enteredMenu) return pressed;
             if (isCard(current)) {
                 // Right goes to the stage's Play, as the → key does.
                 const play = direction === 'right' ? stage?.querySelector('[data-action="play"]') : null;
@@ -1490,15 +1552,28 @@ export class GamepadController {
                     return pressed;
                 }
                 const container = document.querySelector('.game-mode-cards-container') || document.body;
-                const next = this.findNextEnabledCard(current, direction, container);
+                // Down from the last mode goes on into the dock, as the ↓ key does (menu-walk.js).
+                const next = this.findNextEnabledCard(current, direction, container)
+                    || (direction === 'down' ? dockButtons(menuRoot)[0] : null);
                 if (next) {
                     next.focus();
-                    this.selectedGameModeIndex = this.gameModeCards.indexOf(next);
+                    if (isCard(next)) this.selectedGameModeIndex = this.gameModeCards.indexOf(next);
                     current = next;
                 }
                 return pressed;
             }
             if (!inMenu(current)) return pressed;
+            // The dock: left and right walk it, up goes back to the mode the stage shows.
+            const dock = dockButtons(menuRoot);
+            if (dock.includes(current)) {
+                const next = dockStep(current, direction, { dock, modeCard: shownCard() || currentCard() });
+                if (next) {
+                    next.focus();
+                    if (isCard(next)) this.selectedGameModeIndex = this.gameModeCards.indexOf(next);
+                    current = next;
+                }
+                return pressed;
+            }
             // Left from the stage goes back to the mode it shows, as the ← key does.
             if (direction === 'left' && stage?.contains(current)) {
                 const card = currentCard();
@@ -1572,8 +1647,6 @@ export class GamepadController {
         this.menuNavigationEnabled = true;
         console.log('[Gamepad] Menu navigation enabled');
 
-        this.exitSelectEditMode();
-
         // Clear all previous button states to prevent double-triggering
         // when switching from game mode to menu mode
         this.forgetHeldInput();
@@ -1586,6 +1659,10 @@ export class GamepadController {
                 console.log('[Gamepad] Menu navigation disabled before focus, skipping');
                 return;
             }
+            // Only a sheet takes first focus here. The main menu places its own (the mode it
+            // remembers, main-menu.js focusCurrentForKeys): the page's first control was its
+            // first mode card, so every return to the menu, pad or not, forgot the mode.
+            if (!this.getMenuSheet()) return;
 
             const firstFocusable = this.getFirstFocusableElement();
             if (firstFocusable) {
@@ -1613,7 +1690,8 @@ export class GamepadController {
         this.menuNavigationEnabled = false;
         console.log('[Gamepad] Menu navigation disabled');
 
-        this.exitSelectEditMode({ cancel: true });
+        // An option list left open closes without choosing.
+        getOpenSelectList()?.close();
 
         // Clear all previous button states to prevent double-triggering
         // when switching from menu mode back to game mode
@@ -1628,17 +1706,15 @@ export class GamepadController {
         const prevState = this.previousStates[slot];
         const inputSheet = blockGlobalShortcuts ? this.getMenuSheet()?.element : null;
 
-        // A binding tile is listening: the press is its answer (settings.js), not a move,
-        // a tab change or the Hub. Held buttons stay latched until released.
-        if (document.querySelector?.('#settings-modal .key-input.listening')) {
-            this.latchMenuButtons(gamepad, slot);
+        // A binding tile is listening, or took its answer a moment ago: the press is its answer
+        // (settings.js), not a move, a tab change, Start or the Hub. The capture reads the pads
+        // on its own timer and can end before this poll sees the press, which then looked new.
+        // Everything held stays latched until released.
+        const captureEndedAt = document.getElementById?.('settings-modal')?.getAttribute?.('data-capture-ended');
+        if (document.querySelector?.('#settings-modal .key-input.listening') || captureEndedRecently(captureEndedAt)) {
+            this.latchAllHeld(gamepad, slot);
+            prevState.serenityToggleHub = Boolean(gamepad.buttons[this.getMenuHubButton()]?.pressed);
             return;
-        }
-
-        // Exit select editing if focus changed away
-        if (this.selectEditState.active
-            && document.activeElement !== this.selectEditState.element) {
-            this.exitSelectEditMode({ cancel: true });
         }
 
         // Every controller drives the menus: a second player can resume the match their
@@ -1654,17 +1730,18 @@ export class GamepadController {
         const leftPressed = pressed(BUTTON_MAP.D_LEFT) || this.isAxisNegative(gamepad, AXIS_MAP.LEFT_STICK_X);
         const rightPressed = pressed(BUTTON_MAP.D_RIGHT) || this.isAxisPositive(gamepad, AXIS_MAP.LEFT_STICK_X);
 
-        // An open dropdown (a combobox on the local setup and match screens) takes the pad:
-        // up and down walk its options, A chooses, B closes it. The D-pad used to move focus
-        // off it, so bot skill, handicap and team could not be chosen.
-        const combo = this.getOpenCombobox();
-        if (combo) {
-            if (fires('menuUp', upPressed, 'up')) this.stepCombobox(combo, 'ArrowUp');
-            if (fires('menuDown', downPressed, 'down')) this.stepCombobox(combo, 'ArrowDown');
+        // An open option list takes the pad: up and down walk its options (held, they repeat as
+        // the menus do), A chooses, B closes it and leaves focus on the dropdown. It is the same
+        // Keystone list the mouse and Enter open (cosmic-select.js): a Settings select, the local
+        // setup's bot skill, handicap and team. Left, right and the shoulders wait meanwhile.
+        const list = getOpenSelectList();
+        if (list) {
+            if (fires('menuUp', upPressed, 'up')) list.move(-1);
+            if (fires('menuDown', downPressed, 'down')) list.move(1);
             const aPressed = pressed(BUTTON_MAP.A);
             const bPressed = pressed(BUTTON_MAP.B);
-            if (edge('menuSelect', aPressed, 'select')) this.chooseComboboxOption(combo);
-            if (edge('menuBack', bPressed, 'back')) combo.click();
+            if (edge('menuSelect', aPressed, 'select')) list.pick();
+            if (edge('menuBack', bPressed, 'back')) list.close();
             Object.assign(prevState, {
                 menuUp: upPressed,
                 menuDown: downPressed,
@@ -1675,6 +1752,7 @@ export class GamepadController {
                 menuLB: pressed(BUTTON_MAP.LB),
                 menuRB: pressed(BUTTON_MAP.RB),
                 menuStart: pressed(BUTTON_MAP.START),
+                serenityToggleHub: pressed(this.getMenuHubButton()),
             });
             return;
         }
@@ -1683,21 +1761,11 @@ export class GamepadController {
         this.processMenuScroll(gamepad, inputSheet || this.getMenuSheet()?.element || null);
 
         // D-pad Up / Left stick up - Navigate up
-        if (fires('menuUp', upPressed, 'up')) {
-            if (!(this.selectEditState.active
-                && this.handleControlAdjustment('up'))) {
-                this.navigateMenu('up');
-            }
-        }
+        if (fires('menuUp', upPressed, 'up')) this.navigateMenu('up');
         prevState.menuUp = upPressed;
 
         // D-pad Down / Left stick down - Navigate down
-        if (fires('menuDown', downPressed, 'down')) {
-            if (!(this.selectEditState.active
-                && this.handleControlAdjustment('down'))) {
-                this.navigateMenu('down');
-            }
-        }
+        if (fires('menuDown', downPressed, 'down')) this.navigateMenu('down');
         prevState.menuDown = downPressed;
 
         // D-pad Left / Left stick left - Navigate left (tabs)
@@ -1740,13 +1808,7 @@ export class GamepadController {
 
         // B button - Back/Close
         const bPressed = pressed(BUTTON_MAP.B);
-        if (edge('menuBack', bPressed, 'back')) {
-            if (this.selectEditState.active) {
-                this.exitSelectEditMode({ cancel: true });
-            } else {
-                this.navigateMenuBack();
-            }
-        }
+        if (edge('menuBack', bPressed, 'back')) this.navigateMenuBack();
         prevState.menuBack = bPressed;
 
         // Odyssey's visible controls own its pause/continue rhythm. Global shortcuts
@@ -1781,26 +1843,6 @@ export class GamepadController {
         if (last && last.slot !== slot && now - last.at < MENU_PRESS_MERGE_MS) return false;
         claims[action] = { slot, at: now };
         return true;
-    }
-
-    /** The open dropdown that has focus (an enhanced select's combobox), or null. */
-    getOpenCombobox() {
-        const active = typeof document !== 'undefined' ? document.activeElement : null;
-        return active?.matches?.('[role="combobox"][aria-expanded="true"]') ? active : null;
-    }
-
-    /** Walk an open dropdown's options with its own keys. */
-    stepCombobox(combo, key) {
-        if (typeof KeyboardEvent !== 'function') return;
-        combo.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-    }
-
-    /** Choose the option an open dropdown has highlighted (A), as a click on it does. */
-    chooseComboboxOption(combo) {
-        const listbox = document.getElementById(combo.getAttribute('aria-controls') || '');
-        const option = listbox?.querySelector('.cosmic-select__option.is-active');
-        if (option) option.click();
-        else combo.click();
     }
 
     /**
@@ -1862,6 +1904,8 @@ export class GamepadController {
                     tabs[nextIndex].focus({ preventScroll: true });
                 }
             }
+            // Settings is the top sheet: what lies beneath it (Records, a navigator) stays put.
+            return;
         }
 
         // The Odyssey navigator: LB and RB climb down and up the chapters.
@@ -1949,6 +1993,23 @@ export class GamepadController {
     /**
      * Activate the currently focused menu item
      */
+    openTextKeyboard(field) {
+        const bounds = field.getBoundingClientRect();
+        const rect = {
+            x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
+        };
+        const desktop = globalThis.window?.electronAPI;
+        this.dismissTextKeyboard?.();
+        const remove = desktop?.on?.('steam:keyboardDismissed', () => {
+            if (document.activeElement === field && field.id === 'chat-input') field.blur();
+            remove?.();
+        });
+        this.dismissTextKeyboard = remove;
+        Promise.resolve(desktop?.invoke?.('steam:showKeyboard', rect)).then((opened) => {
+            if (!opened) remove?.();
+        }).catch(() => remove?.());
+    }
+
     activateMenuItem() {
         let current = document.activeElement;
         const sheet = this.getMenuSheet();
@@ -1969,16 +2030,18 @@ export class GamepadController {
             current?.focus({ preventScroll: !sheet.sheet.odyssey });
         }
         if (current && current !== document.body) {
+            if (current.matches('input[type="text"], input:not([type]), input[type="search"], textarea')) {
+                current.focus();
+                this.openTextKeyboard(current);
+                return;
+            }
             if (current.matches('input[type="range"]')) {
                 // Range sliders respond to directional adjustments instead of click
                 return;
             }
+            // A dropdown opens the Keystone list the mouse and Enter open (cosmic-select.js).
             if (current.matches('select')) {
-                if (this.selectEditState.active && this.selectEditState.element === current) {
-                    this.exitSelectEditMode({ confirm: true });
-                } else {
-                    this.enterSelectEditMode(current);
-                }
+                openSelectList(current);
                 return;
             }
             current.click();
@@ -2002,8 +2065,8 @@ export class GamepadController {
             // B while a binding listens is the answer to the capture, not a way out — and
             // so is the B that a capture took a moment ago.
             const settingsModal = sheet.element;
-            const endedAt = Number(settingsModal.getAttribute?.('data-capture-ended')) || 0;
-            if (settingsModal.querySelector?.('.listening') || Date.now() - endedAt < 300) return;
+            const endedAt = settingsModal.getAttribute?.('data-capture-ended');
+            if (settingsModal.querySelector?.('.listening') || captureEndedRecently(endedAt)) return;
             document.getElementById('close-settings')?.click();
             return;
         }
@@ -2060,7 +2123,10 @@ export class GamepadController {
                 return;
             }
             this._toggleCooldown = true;
-            setTimeout(() => { this._toggleCooldown = false; }, 500);
+            // One timer per debounce: an earlier one (cut short by the Hub's handoff to Settings)
+            // must not end this one early.
+            clearTimeout(this._toggleCooldownTimer);
+            this._toggleCooldownTimer = setTimeout(() => { this._toggleCooldown = false; }, 500);
 
             // Try clicking the settings button first
             const settingsBtn = document.getElementById('settings-btn-global');
@@ -2150,244 +2216,7 @@ export class GamepadController {
             return true;
         }
 
-        if (this.selectEditState.active
-            && current === this.selectEditState.element
-            && current.matches('select')) {
-            if (!['left', 'right', 'up', 'down'].includes(direction)) {
-                return true;
-            }
-
-            const delta = (direction === 'left' || direction === 'up') ? -1 : 1;
-            this.moveSelectHighlight(delta);
-            return true;
-        }
-
         return false;
-    }
-
-    enterSelectEditMode(selectElement) {
-        // Clean up any prior state
-        this.exitSelectEditMode();
-
-        const options = Array.from(selectElement.options);
-        if (options.length === 0) {
-            return;
-        }
-
-        const overlay = this.createSelectOverlay(selectElement, options);
-
-        this.selectEditState.active = true;
-        this.selectEditState.element = selectElement;
-        this.selectEditState.overlay = overlay;
-        this.selectEditState.options = options;
-        this.selectEditState.originalIndex = selectElement.selectedIndex;
-        this.selectEditState.highlightIndex = this.findNextSelectableIndex(
-            selectElement.selectedIndex >= 0 ? selectElement.selectedIndex : 0,
-            options,
-            0,
-        );
-
-        selectElement.focus();
-
-        const blurHandler = () => {
-            if (this.selectEditState.active && this.selectEditState.element === selectElement) {
-                this.exitSelectEditMode({ cancel: true });
-            }
-        };
-        selectElement.addEventListener('blur', blurHandler, { once: true });
-        this.selectEditState.cleanup = () => {
-            selectElement.removeEventListener('blur', blurHandler);
-        };
-
-        this.updateSelectOverlayHighlight();
-    }
-
-    exitSelectEditMode(opts = {}) {
-        if (!this.selectEditState.active) {
-            return;
-        }
-
-        const { cancel = false, confirm = false } = opts;
-        const {
-            element,
-            overlay,
-            cleanup,
-            highlightIndex,
-            originalIndex,
-            options,
-        } = this.selectEditState;
-
-        if (cleanup) {
-            cleanup();
-        }
-
-        if (overlay && overlay.parentNode) {
-            overlay.parentNode.removeChild(overlay);
-        }
-
-        if (element) {
-            if (confirm && highlightIndex >= 0 && highlightIndex < options.length) {
-                if (element.selectedIndex !== highlightIndex) {
-                    element.selectedIndex = highlightIndex;
-                    element.dispatchEvent(new Event('change', { bubbles: true }));
-                }
-            } else if (cancel && originalIndex !== -1 && element.selectedIndex !== originalIndex) {
-                element.selectedIndex = originalIndex;
-                element.dispatchEvent(new Event('change', { bubbles: true }));
-            }
-            element.focus();
-        }
-
-        this.selectEditState.active = false;
-        this.selectEditState.element = null;
-        this.selectEditState.overlay = null;
-        this.selectEditState.highlightIndex = -1;
-        this.selectEditState.originalIndex = -1;
-        this.selectEditState.options = [];
-        this.selectEditState.cleanup = null;
-    }
-
-    createSelectOverlay(selectElement, options) {
-        const overlay = document.createElement('div');
-        overlay.className = 'gamepad-select-overlay';
-        overlay.dataset.gamepadSelectOverlay = 'true';
-
-        const rect = selectElement.getBoundingClientRect();
-        overlay.style.position = 'fixed';
-        overlay.style.left = `${rect.left}px`;
-        overlay.style.minWidth = `${rect.width}px`;
-        overlay.style.maxWidth = `${Math.max(rect.width, 220)}px`;
-        overlay.style.maxHeight = '280px';
-        overlay.style.overflowY = 'auto';
-        overlay.style.zIndex = '9999';
-        overlay.style.background = 'rgba(15, 23, 42, 0.95)';
-        overlay.style.border = '1px solid rgba(148, 163, 184, 0.4)';
-        overlay.style.borderRadius = '8px';
-        overlay.style.boxShadow = '0 12px 24px rgba(15, 23, 42, 0.45)';
-        overlay.style.padding = '6px 0';
-        overlay.style.fontFamily = 'inherit';
-        overlay.style.fontSize = '14px';
-        overlay.style.color = '#e2e8f0';
-        overlay.style.visibility = 'hidden';
-
-        options.forEach((option, index) => {
-            const item = document.createElement('div');
-            item.dataset.optionIndex = String(index);
-            item.textContent = option.textContent;
-            item.style.padding = '10px 16px';
-            item.style.cursor = option.disabled ? 'not-allowed' : 'pointer';
-            item.style.opacity = option.disabled ? '0.4' : '1';
-            item.style.transition = 'background 120ms ease, color 120ms ease';
-
-            item.addEventListener('mouseenter', () => {
-                if (option.disabled) return;
-                this.selectEditState.highlightIndex = index;
-                this.updateSelectOverlayHighlight();
-            });
-
-            item.addEventListener('mousedown', (event) => {
-                event.preventDefault();
-            });
-
-            item.addEventListener('click', () => {
-                if (!option.disabled) {
-                    this.selectEditState.highlightIndex = index;
-                    this.updateSelectOverlayHighlight();
-                    this.exitSelectEditMode({ confirm: true });
-                }
-            });
-
-            overlay.appendChild(item);
-        });
-
-        document.body.appendChild(overlay);
-        const overlayHeight = overlay.offsetHeight;
-        const overlayWidth = overlay.offsetWidth;
-        const viewportHeight = window.innerHeight;
-        const viewportWidth = window.innerWidth;
-        let top = rect.bottom + 6;
-        let { left } = rect;
-
-        if (top + overlayHeight > viewportHeight && rect.top > overlayHeight) {
-            top = Math.max(12, rect.top - overlayHeight - 6);
-        }
-
-        if (left + overlayWidth > viewportWidth - 12) {
-            left = Math.max(12, viewportWidth - overlayWidth - 12);
-        }
-
-        overlay.style.top = `${Math.max(12, top)}px`;
-        overlay.style.left = `${Math.max(12, left)}px`;
-        overlay.style.visibility = 'visible';
-        return overlay;
-    }
-
-    updateSelectOverlayHighlight() {
-        const { overlay, highlightIndex } = this.selectEditState;
-        if (!overlay) return;
-
-        const items = overlay.querySelectorAll('[data-option-index]');
-        items.forEach((item, index) => {
-            if (index === highlightIndex) {
-                item.style.background = 'rgba(59, 130, 246, 0.25)';
-                item.style.color = '#f9fafb';
-            } else {
-                item.style.background = 'transparent';
-                item.style.color = '#e2e8f0';
-            }
-        });
-
-        if (highlightIndex >= 0 && highlightIndex < items.length) {
-            const activeItem = items[highlightIndex];
-            if (activeItem && typeof activeItem.scrollIntoView === 'function') {
-                activeItem.scrollIntoView({ block: 'nearest' });
-            }
-        }
-    }
-
-    moveSelectHighlight(delta) {
-        const state = this.selectEditState;
-        if (!state.active || !state.overlay || state.options.length === 0) {
-            return;
-        }
-
-        if (state.highlightIndex < 0) {
-            state.highlightIndex = this.findNextSelectableIndex(0, state.options, 0);
-            this.updateSelectOverlayHighlight();
-            return;
-        }
-
-        const { options } = state;
-        let nextIndex = state.highlightIndex;
-        const optionCount = options.length;
-
-        for (let i = 0; i < optionCount; i++) {
-            nextIndex = (nextIndex + delta + optionCount) % optionCount;
-            const option = options[nextIndex];
-            if (!option.disabled) {
-                state.highlightIndex = nextIndex;
-                this.updateSelectOverlayHighlight();
-                return;
-            }
-        }
-    }
-
-    findNextSelectableIndex(startIndex, options, fallbackIndex = 0) {
-        if (!options.length) return -1;
-
-        let index = startIndex;
-        if (index < 0 || index >= options.length) {
-            index = fallbackIndex;
-        }
-
-        for (let i = 0; i < options.length; i++) {
-            const option = options[(index + i) % options.length];
-            if (!option.disabled) {
-                return (index + i) % options.length;
-            }
-        }
-
-        return -1;
     }
 
     /**
@@ -2542,6 +2371,8 @@ export class GamepadController {
         }
 
         const fixedTickClaimed = this.isFixedTickPlayerClaimed(slot);
+        // The last gameplay button this poll pressed, told to the seat listener at the end.
+        let seatPress = null;
 
         // Process movement (D-pad left/right or left stick X)
         const leftPressed = this.isButtonPressed(gamepad, config.moveLeft)
@@ -2554,6 +2385,7 @@ export class GamepadController {
 
         // Handle left movement
         if (leftPressed && !prevLeft) {
+            seatPress = 'moveLeft';
             // Initial press
             if (fixedTickClaimed) {
                 const result = this.pressFixedTickAction(slot, 'left', 'move', -1);
@@ -2574,6 +2406,7 @@ export class GamepadController {
 
         // Handle right movement
         if (rightPressed && !prevRight) {
+            seatPress = 'moveRight';
             // Initial press
             if (fixedTickClaimed) {
                 const result = this.pressFixedTickAction(slot, 'right', 'move', 1);
@@ -2601,6 +2434,7 @@ export class GamepadController {
         const prevDown = prevState.softDrop || false;
 
         if (downPressed && !prevDown) {
+            seatPress = 'softDrop';
             if (fixedTickClaimed) {
                 const result = this.pressFixedTickAction(slot, 'down', 'softDrop', null);
                 if (result.accepted) performanceMonitor.recordInputAction();
@@ -2621,6 +2455,7 @@ export class GamepadController {
 
         // Process rotation buttons (edge-triggered)
         if (this.isButtonJustPressed(gamepad, config.rotateRight, prevState, 'rotateRight')) {
+            seatPress = 'rotateRight';
             if (fixedTickClaimed) {
                 const result = this.pressFixedTickAction(slot, null, 'rotate', 'right');
                 if (result.accepted) performanceMonitor.recordInputAction();
@@ -2631,6 +2466,7 @@ export class GamepadController {
         }
 
         if (this.isButtonJustPressed(gamepad, config.rotateLeft, prevState, 'rotateLeft')) {
+            seatPress = 'rotateLeft';
             if (fixedTickClaimed) {
                 const result = this.pressFixedTickAction(slot, null, 'rotate', 'left');
                 if (result.accepted) performanceMonitor.recordInputAction();
@@ -2641,6 +2477,7 @@ export class GamepadController {
         }
 
         if (this.isButtonJustPressed(gamepad, config.flip, prevState, 'flip')) {
+            seatPress = 'flip';
             if (fixedTickClaimed) {
                 const result = this.pressFixedTickAction(slot, null, 'rotate', 'flip');
                 if (result.accepted) performanceMonitor.recordInputAction();
@@ -2652,6 +2489,7 @@ export class GamepadController {
 
         // Process hard drop (edge-triggered)
         if (this.isButtonJustPressed(gamepad, config.hardDrop, prevState, 'hardDrop')) {
+            seatPress = 'hardDrop';
             if (fixedTickClaimed) {
                 const result = this.pressFixedTickAction(slot, null, 'hardDrop', null);
                 if (result.accepted) performanceMonitor.recordInputAction();
@@ -2660,6 +2498,7 @@ export class GamepadController {
                 performanceMonitor.recordInputAction();
             }
         }
+        if (seatPress) this.notifySeatPress(slot, seatPress);
 
         // Process pause (edge-triggered)
         if (this.waitingForStartRelease[slot]) {
@@ -3081,7 +2920,12 @@ export class GamepadController {
         const prevState = this.previousStates[slot];
         const callbacks = this.serenityModeCallbacks;
         const bindings = this.getSerenityGamepadBindings();
-        const buttonActive = (action) => this.isSerenityButtonPressed(gamepad, bindings, action);
+        // While the Hub is open LB and RB are its tabs: an action bound to a shoulder waits. Its
+        // press is still recorded (rawActive), so it does not fire as the Hub closes under it.
+        const hubTabsOpen = callbacks.isHubOpen?.() === true;
+        const heldForHub = (action) => hubTabsOpen && HUB_TAB_BUTTONS.has(bindings[action]);
+        const rawActive = (action) => this.isSerenityButtonPressed(gamepad, bindings, action);
+        const buttonActive = (action) => !heldForHub(action) && rawActive(action);
 
         // Resting (Serenity's rest timer has dimmed the screen): any button only wakes it, and
         // nothing else acts until every button is let go.
@@ -3098,8 +2942,8 @@ export class GamepadController {
         }
         prevState.serenityRestWake = anyPressed;
         const onButtonPress = (action, stateKey, handler) => {
-            const pressed = buttonActive(action);
-            if (pressed && !prevState[stateKey]) {
+            const pressed = rawActive(action);
+            if (pressed && !prevState[stateKey] && !heldForHub(action)) {
                 handler();
             }
             prevState[stateKey] = pressed;
@@ -3108,8 +2952,8 @@ export class GamepadController {
 
         // The Hub's button (View unless rebound) opens and closes it: one press, one toggle,
         // whichever route saw it (play, a menu, the open Hub share the cooldown).
-        const hubTogglePressed = buttonActive('toggleHub');
-        if (hubTogglePressed && !prevState.serenityToggleHub) this.toggleSerenityHub();
+        const hubTogglePressed = rawActive('toggleHub');
+        if (hubTogglePressed && !prevState.serenityToggleHub && !heldForHub('toggleHub')) this.toggleSerenityHub();
         prevState.serenityToggleHub = hubTogglePressed;
 
         onButtonPress('toggleBreathing', 'serenityToggleBreathing', () => {
@@ -3130,21 +2974,22 @@ export class GamepadController {
             callbacks.toggleHints?.();
         });
 
+        // The song buttons change the song with the Hub closed; in the Hub they do nothing.
         onButtonPress('previousTrack', 'serenityPreviousTrack', () => {
-            if (callbacks.isHubOpen?.()) {
-                callbacks.switchTabLeft?.();
-            } else {
-                callbacks.previousTrack?.();
-            }
+            if (!callbacks.isHubOpen?.()) callbacks.previousTrack?.();
         });
 
         onButtonPress('nextTrack', 'serenityNextTrack', () => {
-            if (callbacks.isHubOpen?.()) {
-                callbacks.switchTabRight?.();
-            } else {
-                callbacks.nextTrack?.();
-            }
+            if (!callbacks.isHubOpen?.()) callbacks.nextTrack?.();
         });
+
+        // LB and RB switch the open Hub's tabs, as they switch Settings' and Records'.
+        const lbPressed = Boolean(gamepad.buttons[BUTTON_MAP.LB]?.pressed);
+        const rbPressed = Boolean(gamepad.buttons[BUTTON_MAP.RB]?.pressed);
+        if (hubTabsOpen && lbPressed && !prevState.serenityHubLB) callbacks.switchTabLeft?.();
+        if (hubTabsOpen && rbPressed && !prevState.serenityHubRB) callbacks.switchTabRight?.();
+        prevState.serenityHubLB = lbPressed;
+        prevState.serenityHubRB = rbPressed;
 
         const hubOpen = callbacks.isHubOpen?.() === true;
         // The Hub's four directions: the D-pad (its Serenity bindings) and the left stick.
@@ -3191,11 +3036,16 @@ export class GamepadController {
             // resuming play, so no frame of play runs between the two. It used to do nothing.
             const settingsButton = this.getSerenityGamepadBindings().openSettings;
             const startPressed = Number.isInteger(settingsButton) && Boolean(gamepad.buttons[settingsButton]?.pressed);
-            if (startPressed && !prevState.serenityHubStart && callbacks.isHubOpen?.() === true) {
+            if (startPressed && !prevState.serenityHubStart && callbacks.isHubOpen?.() === true
+                && !heldForHub('openSettings')) {
                 if (typeof callbacks.closeForSettings === 'function') callbacks.closeForSettings();
                 else callbacks.closeHub?.();
                 if (callbacks.isHubOpen?.() !== true) {
                     this.hubToggledAt = performance.now();
+                    // A handoff, not a rapid toggle: inside the debounce of the Start that opened
+                    // Settings (before View swapped it for the Hub), the Hub closed and Settings
+                    // never opened, leaving the game paused with nothing on screen.
+                    this._toggleCooldown = false;
                     this.toggleSettings(slot);
                 }
             }
@@ -3217,10 +3067,10 @@ export class GamepadController {
                 callbacks.scrollContent?.(rightStickY * MENU_SCROLL_PX);
             }
             // A press that closes the Hub must not also reach the session behind it.
-            prevState.serenitySessionPrimary = buttonActive('confirmSelection');
-            prevState.serenitySessionBack = buttonActive('closeHub');
-            prevState.serenityWorldLeft = buttonActive('navigateLeft');
-            prevState.serenityWorldRight = buttonActive('navigateRight');
+            prevState.serenitySessionPrimary = rawActive('confirmSelection');
+            prevState.serenitySessionBack = rawActive('closeHub');
+            prevState.serenityWorldLeft = rawActive('navigateLeft');
+            prevState.serenityWorldRight = rawActive('navigateRight');
         } else {
             // With the Hub closed, A and B belong to a Sukha session: A breathes in during an open
             // hold (or pauses), B asks to end; on the session screens they press and step back.
@@ -3254,6 +3104,7 @@ export class GamepadController {
         this.disable();
         this.clearFixedTickInput({ dropPhysicalLatches: true });
         this.fixedTickInputAdapter = null;
+        this.seatPressListener = null;
         this.disableSerenityMode();
         this.bindingConfigCache.fill(null);
         this.serenityBindingCache = null;

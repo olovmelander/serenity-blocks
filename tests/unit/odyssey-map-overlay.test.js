@@ -146,7 +146,10 @@ describe('Odyssey map header: the journey in figures and cells', () => {
         expect(groups[0].children.map((cell) => cell.dataset.state))
             .toEqual(['cleared', 'cleared', 'cleared', 'next', 'locked']);
         expect(groups[1].dataset.state).toBe('locked');
-        expect(doc.map.get('odyssey-map-header').dataset).toMatchObject({ journey: 'ready', odyChapter: '1' });
+        // The header wears the chapter the WORLD shows (the page's, odyssey-chapter-look.js), so it
+        // names none of its own: the chapter the journey has reached is only a figure in it.
+        expect(doc.map.get('odyssey-map-header').dataset).toMatchObject({ journey: 'ready' });
+        expect(doc.map.get('odyssey-map-header').dataset.odyChapter).toBeUndefined();
     });
 
     it('leaves the mode’s lines in place when the journey cannot be read', () => {
@@ -240,7 +243,7 @@ describe('Odyssey map orb panel: the navigator’s card, docked', () => {
         expect(byClass(art, 'sb-orb-art__number')[0].textContent).toBe('8');
         const [row] = doc.map.get('level-panel-stars').children;
         expect(row.className).toBe('sb-star-row level-panel__star-row');
-        expect(row.children.map((star) => star.className)).toEqual(['is-earned', 'is-earned', '']);
+        expect(row.children.map((star) => star.className)).toEqual(['sb-ody-star is-earned', 'sb-ody-star is-earned', 'sb-ody-star']);
         expect(doc.map.get('level-panel-stars').attributes['aria-label']).toBe('2 of 3 stars earned');
         const goals = doc.map.get('level-panel-star-goals').children;
         expect(goals.map((goal) => goal.className)).toEqual(['is-earned', 'is-earned', '']);

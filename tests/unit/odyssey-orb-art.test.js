@@ -2,8 +2,10 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import {
-    createOdysseyOrbArt, createOdysseyStarRow, odysseyLevelThemeId, odysseyOrbArtUrl,
+    ODYSSEY_STAR_GLYPH, ODYSSEY_STAR_SVG, createOdysseyOrbArt, createOdysseyStar, createOdysseyStarRow,
+    odysseyLevelThemeId, odysseyOrbArtUrl, odysseyStarHtml,
 } from '../../src/ui/odyssey/odyssey-orb-art.js';
+import { csIconInner } from '../../src/ui/components/cosmic-icons.js';
 import { LevelRegistry } from '../../src/core/odyssey/LevelRegistry.js';
 
 // ---- A light DOM: elements with children, attributes, datasets and listeners ----
@@ -74,10 +76,21 @@ describe('Odyssey orb art', () => {
 
     it('draws three stars with the earned ones lit, named when asked', () => {
         const row = createOdysseyStarRow(2, { label: '2 of 3 stars' });
-        expect(row.children.map((star) => star.className)).toEqual(['is-earned', 'is-earned', '']);
+        expect(row.children.map((star) => star.className))
+            .toEqual(['sb-ody-star is-earned', 'sb-ody-star is-earned', 'sb-ody-star']);
         expect(row.attributes).toEqual({ role: 'img', 'aria-label': '2 of 3 stars' });
-        expect(createOdysseyStarRow(9).children.filter((star) => star.className === 'is-earned')).toHaveLength(3);
+        expect(createOdysseyStarRow(9).children.filter((star) => star.className === 'sb-ody-star is-earned')).toHaveLength(3);
         expect(createOdysseyStarRow('x').attributes['aria-hidden']).toBe('true');
+    });
+
+    it('draws Odyssey\'s one star from one glyph, as markup and as a node (pass 5)', () => {
+        expect(ODYSSEY_STAR_GLYPH).toBe('star');
+        expect(ODYSSEY_STAR_SVG).toContain(csIconInner(ODYSSEY_STAR_GLYPH));
+        expect(odysseyStarHtml(true)).toBe(`<i class="sb-ody-star is-earned" aria-hidden="true">${ODYSSEY_STAR_SVG}</i>`);
+        expect(odysseyStarHtml(false, 'x')).toBe(`<i class="sb-ody-star x" aria-hidden="true">${ODYSSEY_STAR_SVG}</i>`);
+        const star = createOdysseyStar(false);
+        expect(star.className).toBe('sb-ody-star');
+        expect(star.innerHTML).toBe(ODYSSEY_STAR_SVG);
     });
 
     it('builds nothing without a document', () => {

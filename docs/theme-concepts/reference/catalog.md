@@ -160,7 +160,7 @@ Registry groups: every theme here is `group: 'biomes'` except `tornado` (`'atmos
 - **Icon:** a stepped sandstone pyramid with a glowing cyan doorway, a floating cyan crystal on top, and cyan crystal shards lining a causeway into turquoise water. Peach and lavender dawn clouds.
 - **Setting:** a windless golden dawn seen from a lagoon. An 8-terrace pyramid with a stair through the "heart gate". The Apex crystal floats above it. The Halcyon, a 40 m diamond, hangs before the rising sun over a ring of 9 standing stones, with an upward water-funnel under it. Obelisks, islets with flat-topped acacia-like trees. Everything mirrors in the lagoon.
 - **Palette:** sun gold, sky blue to peach, turquoise shallows, deep teal, cyan crystals and ley light, sandstone. Five palettes (`halcyon-apex-core.js:300+`): golden-dawn, rose-hour, clear-morning, amber-haze, blue-hour.
-- **Pieces** (`:12-19`): I `#8ff5ee`, O `#c9bfa2`, T `#3fd6cf`, S `#8fa84e`, Z `#2a8fa0`, J `#bfd8d6`, L `#d8cba8`, GARBAGE `#5a5e68`. Sandstone, turquoise and moss.
+- **Pieces** (`:12-19`): I `#f4c95d`, O `#2fd9be`, T `#f08aa0`, S `#a98cf2`, Z `#8fcf5b`, J `#e0723f`, L `#4a8fe6`, GARBAGE `#5a5e68`. Sandstone, turquoise and moss.
 - **Motifs:** ley lines (strips of light with an arc-length coordinate), instanced six-sided bipyramid crystals that refract the sun per channel, procedural masonry with baked occlusion, two-plane perspective clouds, beads of water.
 - **Gameplay FX:**
   - Lock: a ring in the lagoon, then a wisp flies to a ley line and a pulse runs the line into a great crystal, which holds the colour about 30 s.
@@ -234,7 +234,7 @@ Registry groups: every theme here is `group: 'biomes'` except `tornado` (`'atmos
 
 - **Icon:** monochrome. A charcoal low-poly faceted mountain mass under a dense star field with the Milky Way band, a dark metallic ring frame. Two bright four-point star glints.
 - **Scene** (`docs/theme-screenshots/wolfhour.png`): a giant photographic moon (`2k_moon.jpg`) half set behind black faceted fBm mountains; dense white stars; faint grey nebula. **Strict black-and-silver**: `WolfhourGrade` is the "black-and-silver night grade" (`wolfhour-grade.js:1-4`). The sky base is nearly black, `vec3(0.0024,0.0027,0.0034)` (`wolfhour-sky.js:113`).
-- **Pieces** (`:12-19`): all silver-greys. I `#ddeeff`, O `#f5f8fa`, T `#b0c4d8`, S `#a0b8cc`, Z `#98a8bc`, J `#708090`, L `#c8d8e8`, GARBAGE `#1a1a1a`. Glow radius 18.
+- **Pieces** (since 2026-11-16, `docs/WOLFHOUR_MASTERPIECE_2026-11.md`): the valley's colours. I `#F1F5FC` moon silver, O `#2DA084` northern lights, T `#DF8D38` ember, S `#8A70EA` dusk violet, Z `#84C8F9` ice, J `#F3A9C1` alpenglow, L `#46608F` granite, GARBAGE `#222a38`. (Before: seven silver-greys from `#ddeeff` to `#708090`.)
 - **Motion:** star twinkle, spirits, ambient particles, ground fog, ambient meteors with trails.
 - **Gameplay FX** (`wolfhour-theme.js:3038-3160`):
   - Lock: a star burst, a mountain pulse and shockwave, and a lunar reaction.
@@ -541,11 +541,15 @@ Status split:
   between the suns. T-spin: the braid twists a third of a turn per spin-turn (the suns change places, every fan's
   colours turn). Back-to-back: the ribbons brighten. Perfect clear: noon (the suns climb, the shadows shrink to the
   towers' feet). Level up: the braid winds on a sixth of a turn. Game over: the suns set; their colours linger on the
-  horizon as afterglow.
+  horizon as afterglow. Since 2026-11-17 each event also writes on the valley (SUNBRAID_LIVING_VALLEY_2026-11.md):
+  ripples of lit tiles in the piece's colour, a dust ring, a ring a line, the colour flooding back behind a front,
+  spiral arms and the gliders' wheel, a twister, rings round the suns, light climbing the towers; a weather wheel
+  (cirrus, an ice veil with sun pillars, cloud banks, rain, a wet mirror plain, wind) and a moon whose eclipses
+  recolour the valley turn beside the braid.
 - **Tech**: WebGPURenderer on both backends, self-shaded `MeshBasicNodeMaterial`s. Shadows are analytic, not shadow
   maps: towers as stacks of flat-topped vertical cylinders (one per tier, from the same profile that draws them),
-  gliders as discs, a soft penumbra from the ray's angular clearance. The towers are swept surfaces built on the CPU
-  (`sunbraid-spire-shape.js`). The mist's light is closed form: each tower's shadow under each sun is a wedge
+  gliders as discs, a soft penumbra from the ray's angular clearance. The towers are jointed monoliths sculpted by
+  script in Blender (`sunbraid-monoliths.js`), their shadow cylinders worked out from their own meshes. The mist's light is closed form: each tower's shadow under each sun is a wedge
   bounded by planes, so the ray's span through it is exact and the exponential mist integrates analytically (no
   march). One baked noise texture shared with the CPU land plan. Post: one scene pass, max-channel bloom above the
   bright floor, the mist pass at reduced resolution, calm zones, hue-preserving filmic.
@@ -599,11 +603,15 @@ Status split:
 - **Gameplay FX**: lock = coloured wind ribbon curls from card edge + seed puff + grass gust + that piece's kite goes
   up for 20 s; clear = white ribbons from both sides at cleared rows, wind freshens, kites climb; quad = clouds open, a
   pool of sunlight and its shaft crosses the valley; combo = whirl of ribbons winding round the board; 7 kites =
-  "festival"; game over = wind dies.
+  "festival"; game over = wind dies. Since 2026-11-16: 3 lines = the meadow blooms in the piece's kite colour; quad =
+  a shaft of sun with fingers sweeping the near valley; perfect clear = a double rainbow drawn across the sky; level up =
+  a hot-air balloon lifts off. Seven weathers by the clock (storm light with shafts, a rainbow after the rain, an
+  afterglow with stars, fireflies and lantern balloons, morning mist in the valley).
 - **Tech**: Blender-headless assets (oaks with foliage-site point clouds, windmill, wall), baked land/cloud maps, one
   cloud field used for sky raymarch + ground shadows + air shafts, grass only where visible.
 - **Avoid reusing**: pastoral green daylight, cumulus, kites/ribbons, wind-blown seeds/petals, oak/meadow flowers,
-  whirl of ribbons round the board, "clouds part, sunlight pool" as the quad.
+  whirl of ribbons round the board, "clouds part, sunlight pool" as the quad, a rainbow for a perfect clear, hot-air
+  balloons, a meadow that blooms in the piece's colour, valley mist.
 
 <a id="serenity-warp"></a>
 
@@ -1248,30 +1256,33 @@ Tech split in this slice:
 
 ### 44. cosmic-noir ("Cosmic Noir")
 
-- **Files.** Doc `docs/COSMIC_NOIR_VISUAL_OVERHAUL_2026-10.md` (rebuilt 2026-10-20; the legacy theme is in `docs/COSMIC_NOIR_PERF_AUDIT_2026-06-30.md`). Captures in `reports/cosmic-noir-overhaul/`.
-- **Icon.** A slatted cylindrical lantern lit from within, a star point at its heart, shafts of light fanning above and below it, grey smoke in black.
-- **Look.** "Smoke in the searchlight." A black-and-white film of deep space.
-  - A pulsar turns in the derelict shutter cage of a lantern left of the card (above it on an upright phone).
-  - Its two beams sweep like a lighthouse's through drifting, layered smoke; the slats cut each beam into a fan of shafts (light through blinds).
-  - Most of the frame is black: the smoke shows only where a beam, the core's glow or an event lights it.
-  - Lens: star-filter spikes and a halo round the core, a glare when a beam looks at us.
+- **Files.** Docs `docs/COSMIC_NOIR_MASTERPIECE_2026-11.md` (the living night, 2026-11-18), `docs/COSMIC_NOIR_LIGHTHOUSE_2026-11.md` (the lighthouse, 2026-11-12), `docs/COSMIC_NOIR_VISUAL_OVERHAUL_2026-10.md` (the film; the legacy theme is in `docs/COSMIC_NOIR_PERF_AUDIT_2026-06-30.md`). Captures in `reports/cosmic-noir-masterpiece/`.
+- **Icon.** A banded lighthouse on a wet rock, its slatted lantern blazing with a star filter's spikes, one beam raking out, stars; black and white, in a disc.
+- **Look.** "The last lighthouse", a black-and-white film.
+  - A lighthouse stands on a low, wet skerry of bedded rock in a dark sea, left of the card (above it on an upright phone); a spiral galaxy rises tipped over the horizon to the right, and another light flashes far out under it.
+  - A lamp turns behind a ring of shutter slats: one beam rakes the sea, its opposite searches the sky, and the lamp's own light leaves between the slats as a fan of shafts.
+  - The sea is black mirror water: it shows the night's glow on every wave's far face, the galaxy as a road toward the eye, white water on crests and round the rock, and smoke lying on it in drifts.
+  - Rollers come in sets and break on the rock every six seconds: a burst of torn water, mist and streaking drops, and white water running off the stone.
+  - The night's weather goes round five acts (clear, scud, squall, clearing, fog), one every 110 s and one a level: torn cloud across the galaxy, rain in the beam, sheet lightning, a fog bank.
 - **Palette.**
-  - Luminance only, graded as a print: a soft black point, a filmic curve, grain at 24 fps, dust.
-  - Five toning stocks on a line walked there and back: cyanotype, silver (home), selenium, sepia, platinum. A stock every 100 s by the clock, one per level-up.
-  - Pieces (`cosmic-noir-tetrominos.js`, unchanged): greys from I `#f8f8ff` to L `#3c4049`, GARBAGE `#16181d`.
-- **Motion.** The beams turn every 14 s (faster with a chain, integrated); the cage turns slowly the other way; the smoke drifts on a slow wind and curls; a slow camera dolly.
-- **Gameplay FX** (doc §4).
+  - Luminance only, graded as a print: a soft black point, a filmic curve, grain at 24 fps, dust. Black and white: a stock's tone is a third of its toner (cyanotype, silver (home), selenium, sepia, platinum), a paper's breath, never a colour.
+  - Pieces (`cosmic-noir-tetrominos.js`): silver prints from paper white to a mid grey, by turns a breath cold and warm: I `#f6f6fa`, O `#dcdad4`, T `#c2c7d0`, S `#aaa7a1`, Z `#939aa6`, J `#807d79`, L `#6c727d`, GARBAGE `#2b2d33`.
+- **Motion.** The beams turn every 14 s (faster with a chain, integrated); rollers run in and break; the cloud's two fields slide through each other; rain falls where there is light; a slow camera dolly.
+- **Gameplay FX** (`docs/COSMIC_NOIR_MASTERPIECE_2026-11.md` §5).
 
   | Event | Response |
   | --- | --- |
-  | Lock | Smoke puffs out of the card's nearer edge, lit from within by a dying ember. |
+  | Lock | Two rings of light run out over the dark water beside the card, over an ember under the sea. |
+  | Clear | The lamp flares; a light echo per line runs over the sea to the horizon. Three lines: a meteor over the board. |
+  | Four lines | The flashbulb (the print turns to its own negative for a moment), and a great wave breaks over the rock at once; the far light answers. |
+  | T-spin | The beam whips once round the sea; the slats spin. |
+  | Back-to-back | A fork of lightning falls to the sea beside the board. |
   | Combo | The lighthouse spins up and the blinds open. |
-  | Clear | The pulsar flares; a light echo per line rings out through the smoke. |
-  | Four lines | The flashbulb: the print turns to its own negative for a moment; four echoes; the slats spin. |
-  | T-spin | The cage spins. |
-  | Level up | A reel change: two cue marks top right, and the print turns to the next stock. |
-- **Tech.** A reduced-resolution smoke march with the beams' cores and the echo shells integrated in closed form, a full-resolution backdrop (stars, lantern and its inside in closed form, lens), a baked four-channel 3D noise (worker bake), a luminance-only film post with calm zones; one node renderer on both backends, no compute, no MRT.
-- **Avoid reusing.** Searchlights or lighthouse beams through smoke, slatted or venetian-blind light, film-stock toning and negative flashes, reel-change cue marks, a monochrome noir grade.
+  | Perfect clear | The galaxy blazes and lets a shower of meteors go; a great wave. |
+  | Level up | A reel change: two cue marks, the film's gate rolls once, and the night turns one act on. |
+  | Game over | The iris closes on the lamp. |
+- **Tech.** One full-screen backdrop at the screen's resolution (a heightfield walk to the sea from a baked height-and-slope field, a distance field for the tower plus a CPU-baked half-float volume for the rock, the sky with a cloud deck read from the sea's own field), the light in the air in closed form in a reduced-resolution target, two instanced quads flown in the vertex stage for the burst and the drops, a luminance-only film post with calm zones, an iris and a gate roll. Four worker bakes (smoke, sea, foam lace, rock). One node renderer on both backends; no compute, no MRT.
+- **Avoid reusing.** A lighthouse on a rock with waves bursting on it; searchlight beams through smoke or rain; slatted or venetian-blind light; a weather wheel of squall, lightning and fog in black and white; film-stock toning, negative flashes, reel-change cue marks, a gate roll and an iris-out; a monochrome noir grade.
 
 <a id="chiral-gold"></a>
 
@@ -1350,7 +1361,8 @@ Registry entries are in `src/themes/theme-registry.js:325-428`. The groups are: 
   - Haze runs `0xb895bd` to `0xffcb92` (`nimbus-veil-tsl.js:148`).
   - Sky ramp: `0xe9b3b8`, `0xffc79a`, `0xa39cd0`, `0x5f7fc6`, `0x2b4f9e` (`:155-158`).
   - Motes: `0xffe6b3`, `0xfff6e0`, `0xffd0a0`, `0xf6e2ff`.
-  - Pieces (`nimbus-veil-tetrominos.js:13-20`) are moonlit pastels: I `#dff6ff`, O `#f6f6ff`, T `#bfc6ff`, S `#cfe9ff`, Z `#aebdff`, J `#9ab0d8`, L `#e2ecff`, GARBAGE `#161a27`. Render mode `glow`.
+  - Pieces (`nimbus-veil-tetrominos.js`) were moonlit pastels until 2026-11-20 and are now seven hues of the light: I `#ffcf6b`, O `#6fb2ff`, T `#ff7d66`, S `#a98bff`, Z `#5fd9c4`, J `#ff86b8`, L `#f3efff`, GARBAGE `#46486a`. Render mode `glow`.
+- **Since this survey (the living pass, 2026-11-20).** The sun rides an arc with five hours and sets under the sea line; an air of its own turns beside them on a plane-projected high cloud (cirrus fibres, a mackerel sky); each event has an instrument of its own (a ripple, waves in echelon, rays, stepping stones on the deck, a corona, lanterns in the towers, the spectrum); ice halos, sundogs and sun pillars are left to Parhelion. See `docs/NIMBUS_VEIL_VISUAL_OVERHAUL_2026-10.md`.
 - **Motifs.**
   - A polar-grid cloud sea of about 33k vertices, displaced by eroded fBm.
   - Cloud tops wrap-lit gold, valleys lavender, silver linings toward the sun (`nimbus-veil-cloudsea.js:1-10`).
@@ -1704,7 +1716,7 @@ mountains, box city, neon grid) is Neon Dusk's.
 
 ### 60. parhelion ("Parhelion")
 
-- **Files.** Icon at `src/themes/parhelion/parhelion-theme-icon.png`. The scene is the playground effect `src/playground/effects/parhelion.effect.js` plus `parhelion-{composition,geometry,materials,optics,particles,post}.js`. The wrapper is `src/themes/parhelion/parhelion-theme.js` (754 lines). There is no overhaul doc.
+- **Files.** Icon at `src/themes/parhelion/parhelion-theme-icon.png`. The scene is the playground effect `src/playground/effects/parhelion.effect.js` plus `parhelion-{composition,geometry,materials,optics,particles,post}.js`; the clock's weather is `src/themes/parhelion/sim/parhelion-weather.js` and the far stones' models `src/themes/parhelion/parhelion-menhir-models.js`. The wrapper is `src/themes/parhelion/parhelion-theme.js`. Record of the 2026-11 living pass: `docs/PARHELION_LIVING_HALO_2026-11.md`.
 - **Icon.** A dark faceted standing stone (the "Vigil Stone") hides the sun. A white 22° halo ring with a red inner edge, sundog flares, an upper tangent arc and a parhelic line sit in a cobalt sky over a pale golden snowfield.
 - **Look** (`parhelion.effect.js:1-12`, visual pass 2026-10-20). A 22° ice-halo display: a dusky lens, red inner edge, sundogs, parhelic line, upper tangent arc, a glittering sun pillar. It frames the Vigil Stone (a weathered backlit standing stone with snow on its ledges and a gold rim) over a contre-jour snowfield of backlit drifts (blue slopes, gold crests) under cobalt sky, with two blue mountain ranges trailing snow banners on the horizon, a rolling bank of ice fog glowing gold toward the sun along the far plain, faint cirrostratus fibres, blowing snow streaming over the drifts, a row of far standing stones casting long shadows toward the viewer, ice glaze and twinkling hoarfrost on the stone, diamond dust glinting in the low air and along the halo (which closes below the horizon as glints on the snow), a glint pool and "hound pillars". Levels ("Lower Sun") turn the plain and the stone's rim visibly golden. On portrait screens the lens widens so the sundogs flank the board.
 - **Palette.**
@@ -1724,9 +1736,11 @@ mountains, box city, neon grid) is Neon Dusk's.
   | PERFECT, "Clear Sky" | The sky clears. |
   | B2B ECHO, "The Hounds Answer" | A fainter repeat. |
   | Every 12 locks, "Full Circle" | A brightness wave runs once around the ring. |
-  | Level up, "Lower Sun" | The light warms. |
+  | Level up, "Lower Sun" | The light warms; a band of gold crosses the plain and the far range flushes rose (2026-11). |
+  | 2026-11 living pass | Hard drop: a gold ring crosses the plain. Four lines: shafts of light round the stone. Twist: the shafts wind into a wheel of three. Back-to-back: a pillar of light over each stone of the avenue in turn. Perfect clear: the night opens on the stars. Run's end: the sun goes under. |
 - **Tech.** All `MeshBasicNodeMaterial`. `setLayout`'d TSL helper Fns (a shader-size test gate), value noise only (no `mx_*`). Diamond dust as one instanced Sprite. One clock in `ParhelionOpticsState`.
-- **Avoid reusing.** Ice halos, sundogs or parhelia, optical arcs, snowfields, monoliths or standing stones (and stone rows), diamond dust, cobalt-and-gold daylight.
+- **Over time (2026-11).** The Lower Sun walks to a golden sun and back through a moonlit night (a paraselene under stars, dusk and dawn with mother-of-pearl cloud); five airs turn beside it (clear, cirrus, crystal, drift, fog); a small happening every 37 s.
+- **Avoid reusing.** Ice halos, sundogs or parhelia, moon halos, optical arcs, snowfields, monoliths or standing stones (and stone rows, light pillars over them), diamond dust, mother-of-pearl cloud, cobalt-and-gold daylight.
 
 ### Cross-cutting: what is already taken (across this set; survey 4)
 

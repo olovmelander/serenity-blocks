@@ -14,6 +14,7 @@ import '../components/toast.js';
 import { installInputModeTracking, getInputMode } from '../keystone/input-mode.js';
 import { installFocusRing } from '../keystone/focus-ring.js';
 import { installPlayRail } from '../keystone/play-rail.js';
+import { installWorldKey } from '../keystone/world-key-root.js';
 import { getThemeIds, getThemeMeta } from '../../themes/theme-registry.js';
 import { getThemeCollection } from '../../themes/theme-collection.js';
 import { BREATH_WORLDS, breathPosterUrl } from '../effects/breathing/breath-catalogue.js';
@@ -30,6 +31,7 @@ import { installStillfallHud, readSolvedStillfall } from '../stillfall/stillfall
 import { odysseyMeterHtml } from '../keystone/odyssey-meter.js';
 import { csIcon } from '../components/cosmic-icons.js';
 import { armTwoPressQuit, canQuitDesktop } from '../desktop-quit.js';
+import { dockButtons, dockStep, firstFocusCard } from './menu-walk.js';
 
 const LAST_MODE_KEY = 'serenity.menu.lastMode';
 const ODYSSEY_PROGRESS_KEY = 'serenityBlocks_odysseyProgress';
@@ -110,6 +112,11 @@ const MODES = {
 };
 
 const MODE_ORDER = ['single', 'infinity', 'stillfall', 'local-multiplayer', 'online-multiplayer', 'serenity', 'sukha', 'odyssey'];
+
+/** @type {Record<string, 'up'|'down'|'left'|'right'>} */
+const ARROW_DIRECTIONS = {
+    ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+};
 
 /** Sukha sessions in the order the breath path opens them (breath-collection.js). */
 const SUKHA_SESSION_ORDER = [...STARTER_SESSIONS, ...BREATH_LADDER.map((step) => step.session)];
@@ -440,18 +447,40 @@ class MainMenu {
             && !document.querySelector('.sukha-flow:not([hidden]), #breathing-guide:not([hidden])');
     }
 
-    /** Arrow keys walk the list; Enter with nothing focused plays the current mode. */
+    /**
+     * Arrow keys walk the list and, below its last mode, the dock (menu-walk.js); Enter with
+     * nothing focused plays the current mode.
+     */
     onKeyDown(event) {
         if (!this.isMenuActive() || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
         const active = document.activeElement;
         const onCard = this.cards.includes(active);
         const idle = !active || active === document.body || active === this.modal;
         const onStage = Boolean(active && this.stage?.contains(active));
+        const direction = ARROW_DIRECTIONS[event.key];
+
+        if (direction && !event.shiftKey) {
+            const dock = dockButtons(this.root);
+            if (dock.includes(active)) {
+                const target = dockStep(active, direction, { dock, modeCard: this.cardFor(this.current) });
+                // ↓ below the dock keeps its native job (a narrow window's page scrolls).
+                if (!target && direction === 'down') return;
+                event.preventDefault();
+                target?.focus();
+                return;
+            }
+        }
 
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             if (!onCard && !idle) return;
             event.preventDefault();
             this.step(event.key === 'ArrowDown' ? 1 : -1, onCard ? active : null);
+            return;
+        }
+        if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && idle) {
+            // The first press only shows where you are, as ↑ ↓ and the D-pad do.
+            event.preventDefault();
+            this.step(0, null);
             return;
         }
         if ((event.key === 'Home' || event.key === 'End') && (onCard || idle)) {
@@ -482,12 +511,23 @@ class MainMenu {
         }
     }
 
+    /**
+     * ↑ or ↓ on the list. With nothing focused the first press only focuses the mode the menu
+     * shows (it used to step past it). ↓ from the last mode goes on into the dock.
+     */
     step(direction, fromCard) {
         const list = this.cards.filter((card) => card.offsetParent !== null);
         if (!list.length) return;
-        const start = fromCard ? list.indexOf(fromCard) : list.indexOf(this.cardFor(this.current));
-        const next = list[Math.max(0, Math.min(list.length - 1, (start < 0 ? 0 : start + direction)))];
-        next?.focus();
+        if (!fromCard || !list.includes(fromCard)) {
+            firstFocusCard(list, this.cardFor(this.current), (card) => this.isDisabled(card))?.focus();
+            return;
+        }
+        const start = list.indexOf(fromCard);
+        if (direction > 0 && start === list.length - 1) {
+            dockButtons(this.root)[0]?.focus();
+            return;
+        }
+        list[Math.max(0, Math.min(list.length - 1, start + direction))]?.focus();
     }
 
     focusCurrentForKeys() {
@@ -721,6 +761,7 @@ export function initMainMenu() {
     installInputModeTracking();
     installFocusRing();
     installPlayRail();
+    installWorldKey();
     menu = new MainMenu(root);
     return menu;
 }

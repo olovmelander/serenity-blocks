@@ -296,19 +296,7 @@
     opacity: 1;
 }
 
-.odyssey-hud .star-row.earned .star-icon {
-    filter: drop-shadow(0 0 7px rgba(var(--ody-gold-rgb), 0.76));
-}
-
-.odyssey-hud .star-icon path {
-    fill: rgba(var(--ody-gold-rgb), 0.14);
-    stroke: rgba(var(--ody-gold-rgb), 0.42);
-}
-
-.odyssey-hud .star-row.earned .star-icon path {
-    fill: var(--ody-gold);
-    stroke: #ffe9a8;
-}
+/* The star itself is Odyssey's one star (odyssey-shared.css .sb-ody-star). */
 
 .odyssey-hud .bonus-empty {
     color: rgba(211, 219, 245, 0.42);

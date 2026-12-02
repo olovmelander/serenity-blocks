@@ -43,12 +43,13 @@
     color: var(--sb-text);
 }
 
+/* Its left edge, as the ledger's: the world key (world-key.js); without one, the mode's coral. */
 .stillfall-panel::before {
     content: '';
     position: absolute;
     inset: 0 auto 0 0;
     width: 3px;
-    background: var(--sb-coral);
+    background: var(--sb-world-key, var(--sb-coral));
 }
 
 .stillfall-panel__content > * {
@@ -60,20 +61,11 @@
     border-top: 0;
 }
 
-.stillfall-live {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-}
-
 .stillfall-eyebrow,
 .stillfall-label,
 .stillfall-progress__label {
     margin: 0;
-    color: var(--sb-text-faint);
+    color: var(--sb-world-label, var(--sb-text-faint));
     font: 600 9px / 1.3 var(--sb-font-display);
     letter-spacing: 0.2em;
     text-transform: uppercase;

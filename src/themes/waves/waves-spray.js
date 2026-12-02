@@ -1,8 +1,9 @@
 /* eslint-disable import/no-unresolved, import/no-extraneous-dependencies */
 /**
  * Waves — water in the air: the lip's standing rain, the spray a clear or a lock throws, and
- * the spindrift (mist where the lip comes down, the plume the offshore wind tears off the
- * shoulder's crest). The white water a dolphin tears up is in waves-splash.js.
+ * the spindrift (the plume the offshore wind tears off the shoulder's crest). The white water a
+ * dolphin tears up is in waves-splash.js; the white water where the lip lands, in
+ * waves-whitewater.js.
  *
  * Everything here is slow motion, like the wave: a drop leaves the lip at the speed the water
  * was drawn over it and falls under a fraction of gravity, so it hangs, turns the low sun into
@@ -15,15 +16,17 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-    Fn, attribute, cameraPosition, cameraViewMatrix, clamp, cos, dot, exp, float, fract, length, max, mix, normalize,
-    positionGeometry, sin, smoothstep, texture, uv, varying, vec2, vec3, vec4,
+    Fn, If, abs, attribute, cameraPosition, cameraViewMatrix, clamp, cos, dot, exp, float, fract, length, max, mix,
+    normalize, positionGeometry, sin, smoothstep, texture, uv, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import {
     FLOW, TAU, WAVE, mulberry32, wavePoint,
 } from './waves-core.js';
+import { GRAVITY } from './waves-acts.js';
+import { LANDED_WHOLE, LANDING_ARC } from './waves-water.js';
 
-/** Gravity in the wave's slow motion (metres a second squared). */
-export const GRAVITY = 0.46;
+/** Gravity in the wave's slow motion (metres a second squared): waves-acts.js has the number. */
+export { GRAVITY };
 
 export const additive = (name) => {
     const material = new THREE.MeshBasicNodeMaterial({
@@ -32,6 +35,7 @@ export const additive = (name) => {
         depthWrite: false,
         blending: THREE.AdditiveBlending,
         premultipliedAlpha: true,
+        forceSinglePass: true,
         // A streak's axes turn with the drop's flight, so its winding does too.
         side: THREE.DoubleSide,
     });
@@ -43,7 +47,7 @@ export const cameraRight = () => vec3(cameraViewMatrix[0].x, cameraViewMatrix[1]
 export const cameraUp = () => vec3(cameraViewMatrix[0].y, cameraViewMatrix[1].y, cameraViewMatrix[2].y);
 
 /** A quad turned to the eye and drawn out along a velocity, as the eye sees it. */
-const streak = (centre, velocity, size, stretchPerSpeed) => {
+export const streak = (centre, velocity, size, stretchPerSpeed) => {
     const viewVel = cameraViewMatrix.mul(vec4(velocity, 0.0)).xyz;
     const speed = length(viewVel.xy);
     const along = viewVel.xy.div(max(speed, 1e-3));
@@ -57,7 +61,7 @@ const streak = (centre, velocity, size, stretchPerSpeed) => {
  * How a drop takes the hour: a little of the sky, and the sun (or the moon) when it stands
  * behind it. `light` = the hour's colours (waves-tsl.js createLight).
  */
-const dropLight = (position, sun, warm, light) => {
+export const dropLight = (position, sun, warm, light) => {
     const toDrop = normalize(position.sub(cameraPosition));
     const forward = clamp(dot(toDrop, sun), 0.0, 1.0);
     const f2 = forward.mul(forward);
@@ -68,10 +72,17 @@ const dropLight = (position, sun, warm, light) => {
         .mul(mix(vec3(1.0), vec3(1.15, 1.0, 0.82), warm));
 };
 
-const bead = () => {
-    const p = uv().sub(0.5).mul(2.0);
-    const d = length(p);
-    return exp(d.mul(d).mul(-5.0)).mul(float(1.0).sub(smoothstep(0.78, 1.0, d)));
+export const bead = () => {
+    // Sky caught in the lower meniscus, with a smaller sun image on the
+    // opposite side. Keep a soft central lobe when a bead is subpixel.
+    const p = uv().sub(0.5).mul(2.0).toVar();
+    const radius2 = dot(p, p);
+    const glint = p.sub(vec2(-0.22, 0.28));
+    const rim = float(1).sub(smoothstep(0.08, 0.44, abs(radius2.sub(0.47))))
+        .mul(smoothstep(-0.04, 0.65, p.y.negate()));
+    return exp(radius2.mul(-3.6)).mul(0.58)
+        .add(exp(dot(glint, glint).mul(-16)).mul(1.05)).add(rim.mul(0.54))
+        .mul(float(1).sub(smoothstep(0.65, 1.0, radius2)));
 };
 
 export const quads = (count) => {
@@ -109,7 +120,10 @@ export function createLipRain({
     const age = fract(s.z.mul(7.31).add(s.x.mul(3.17)).add(U.time.div(life))).mul(life);
     const lip = shape.lipAngle(d);
     const torn = smoothstep(WAVE.lipCrest + 0.25, WAVE.lipClosed - 0.4, lip);
-    const reach = mix(float(0.12), float(1.6), torn).mul(U.tear.mul(0.9).add(1.0));
+    // (The water's own numbers: a landed lip is a whole curtain, and its rain leaves its foot.)
+    const landed = smoothstep(WAVE.lipClosed - LANDING_ARC, WAVE.lipClosed - 0.04, lip);
+    const reach = mix(float(0.12), float(1.6), torn).mul(U.tear.mul(0.9).add(1.0))
+        .mul(float(1.0).sub(landed.mul(LANDED_WHOLE)));
     const row = float(1.0).sub(s.y.mul(reach).mul(0.75).div(lip.mul(WAVE.rho)));
     const from = shape.point(row, z).position;
     const before = shape.point(row.sub(0.014), z).position;
@@ -124,7 +138,7 @@ export function createLipRain({
         .mul(float(1.0).sub(smoothstep(life.mul(0.7), life, age)))
         .mul(smoothstep(0.0, 0.2, centre.y));
     // Bigger where the lip is really falling.
-    const size = s.y.mul(0.026).add(0.014).mul(torn.mul(0.75).add(0.4));
+    const size = s.y.mul(s.y).mul(0.037).add(0.012).mul(torn.mul(0.75).add(0.4));
     const twinkle = sin(U.time.mul(s.w.mul(5.0).add(2.0)).add(s.x.mul(40.0))).mul(0.35).add(0.75);
     material.positionNode = streak(centre, velocity, size, 0.35);
     const vLook = varying(dropLight(centre, U.sun, U.warm, U.light).mul(fade).mul(twinkle), 'vWaveRain');
@@ -166,6 +180,46 @@ function spectrum(hue, amount, rgb, out) {
     return out;
 }
 
+// The simulation keeps its slots and reuse order. The draw stops at the last slot that can
+// contribute now. Future births past it schedule a rescan, as does the last visible slot's
+// expiry. Zero instances skips the draw on both backends while the mesh can still precompile.
+export function createParticleDrawRange(geometry, buffer, lifeOffset) {
+    let limit = 0;
+    let changeAt = Infinity;
+    return {
+        reset() {
+            limit = 0;
+            changeAt = Infinity;
+            geometry.instanceCount = 0;
+        },
+        include(slot) {
+            limit = Math.max(limit, slot + 1);
+            geometry.instanceCount = limit;
+            changeAt = -Infinity;
+        },
+        update(time) {
+            if (time < changeAt) return;
+            changeAt = Infinity;
+            geometry.instanceCount = 0;
+            const { array, stride } = buffer;
+            for (let i = limit - 1; i >= 0; i--) {
+                const at = i * stride;
+                const birth = array[at + 3];
+                const end = birth + Math.max(0.05, array[at + lifeOffset]);
+                if (time >= end) {
+                    if (i === limit - 1) limit = i;
+                } else if (time < birth) {
+                    changeAt = Math.min(changeAt, birth);
+                } else {
+                    geometry.instanceCount = i + 1;
+                    changeAt = Math.min(changeAt, end);
+                    break;
+                }
+            }
+        },
+    };
+}
+
 /**
  * A ring buffer of drops thrown by events. Each is written once, when it leaves:
  * (x, y, z, birth), (vx, vy, vz, size), (r, g, b, life); the vertex stage flies it from there.
@@ -186,6 +240,7 @@ export class SprayPool {
         const { base, geometry } = quads(this.count);
         this.buffer = new THREE.InstancedInterleavedBuffer(this.data, POOL_STRIDE);
         this.buffer.setUsage(THREE.DynamicDrawUsage);
+        this.drawRange = createParticleDrawRange(geometry, this.buffer, 11);
         geometry.setAttribute('aStart', new THREE.InterleavedBufferAttribute(this.buffer, 4, 0));
         geometry.setAttribute('aFlight', new THREE.InterleavedBufferAttribute(this.buffer, 4, 4));
         geometry.setAttribute('aTint', new THREE.InterleavedBufferAttribute(this.buffer, 4, 8));
@@ -204,10 +259,24 @@ export class SprayPool {
         const centre = aStart.xyz.add(aFlight.xyz.mul(t)).add(vec3(0.0, t.mul(t).mul(-0.5 * GRAVITY), 0.0));
         const fade = alive.mul(smoothstep(-0.05, 0.12, centre.y));
         const light = dropLight(centre, U.sun, U.warm, U.light);
-        material.positionNode = streak(centre, velocity, aFlight.w.mul(fade.mul(0.4).add(0.6)), 0.35);
+        // Respawn air pockets are stored with a signed diameter in the same pool.
+        const stretch = aFlight.w.lessThan(0).select(0.04, 0.35);
+        material.positionNode = streak(centre, velocity, abs(aFlight.w).mul(fade.mul(0.4).add(0.6)), stretch);
         // A drop carries the colour of what threw it, and still sparks in the sun.
-        const vLook = varying(aTint.rgb.mul(light.g.mul(0.55).add(0.5)).add(light.mul(0.35)).mul(fade), 'vWaveSpray');
-        material.outputNode = Fn(() => vec4(vLook.mul(bead()), 0.0))();
+        const lit = aTint.rgb.mul(light.g.mul(0.55).add(0.5)).add(light.mul(0.35)).mul(fade);
+        const vLook = varying(vec4(lit, aFlight.w), 'vWaveSpray');
+        material.outputNode = Fn(() => {
+            const shine = bead().toVar();
+            If(vLook.w.lessThan(0), () => {
+                const p = uv().sub(0.5).mul(2).toVar();
+                const r = dot(p, p);
+                const rim = float(1).sub(smoothstep(0.025, 0.21, abs(r.sub(0.64))));
+                const highlight = p.sub(vec2(-0.36, 0.43));
+                shine.assign(rim.mul(p.y.mul(0.36).add(0.62))
+                    .add(exp(dot(highlight, highlight).mul(-22)).mul(1.35)));
+            });
+            return vec4(vLook.rgb.mul(shine), 0);
+        })();
         this.material = material;
         this.mesh = new THREE.Mesh(geometry, material);
         this.mesh.name = 'waves-spray';
@@ -220,6 +289,7 @@ export class SprayPool {
         this.rand = mulberry32(this.seed * 104729 + 3);
         this.cursor = 0;
         this.now = 0;
+        this.drawRange.reset();
         // Born long ago: nothing is in the air.
         for (let i = 0; i < this.count; i += 1) {
             const at = i * POOL_STRIDE;
@@ -274,7 +344,8 @@ export class SprayPool {
 
     /** One drop, leaving (x, y, z) at `time` with a velocity. */
     put(time, x, y, z, vx, vy, vz, size, rgb, life) {
-        const at = this.slotFor(this.now) * POOL_STRIDE;
+        const slot = this.slotFor(this.now);
+        const at = slot * POOL_STRIDE;
         const d = this.data;
         d[at] = x;
         d[at + 1] = y;
@@ -288,6 +359,7 @@ export class SprayPool {
         d[at + 9] = rgb[1];
         d[at + 10] = rgb[2];
         d[at + 11] = life;
+        this.drawRange.include(slot);
         this.buffer.needsUpdate = true;
     }
 
@@ -315,6 +387,39 @@ export class SprayPool {
                 up[0] + (up[1] - up[0]) * rand() ** 0.7,
                 Math.sin(a) * speed + FLOW.z * 0.5 + toward,
                 size * (0.5 + rand()),
+                rgb,
+                life[0] + (life[1] - life[0]) * rand(),
+            );
+        }
+    }
+
+    /**
+     * A column: `n` drops thrown almost straight up from a point on the water, the fastest first,
+     * so it stands for a moment as a spout before it falls back as rain.
+     * @param {number[]} up  upward speed range (m/s); `lean` = (x, z) it leans toward as it rises
+     */
+    column(time, x, y, z, {
+        n = 50, up = [0.9, 2.2], out = 0.16, size = 0.034, rgb = [1, 1, 1], life = [2.4, 3.8], radius = 0.1,
+        lean = [0, 0], beads = 0.03,
+    } = {}) {
+        const { rand } = this;
+        this.now = time;
+        for (let k = 0; k < n; k += 1) {
+            const a = rand() * TAU;
+            const share = rand();
+            const speed = up[0] + (up[1] - up[0]) * share;
+            const r = Math.sqrt(rand()) * radius;
+            const drift = out * (0.4 + rand());
+            this.put(
+                // The fast drops of its head leave first; the slow ones of its foot follow.
+                time + (1 - share) * 0.3 + rand() * 0.05,
+                x + Math.cos(a) * r,
+                y + 0.02,
+                z + Math.sin(a) * r,
+                Math.cos(a) * drift + lean[0] * share + FLOW.u * 0.2,
+                speed,
+                Math.sin(a) * drift + lean[1] * share + FLOW.z * 0.4,
+                size * (0.5 + rand()) + beads * rand() ** 4,
                 rgb,
                 life[0] + (life[1] - life[0]) * rand(),
             );
@@ -376,8 +481,10 @@ export class SprayPool {
         const at = { x: 0, y: 0, z: 0 };
         const next = { x: 0, y: 0, z: 0 };
         for (let k = 0; k < n; k += 1) {
-            const row = 0.04 + (k / n) * 0.9;
-            const where = d + (rand() - 0.5) * 0.5;
+            const phase = k / n;
+            const row = 0.04 + phase * 0.9;
+            const strand = Math.sin(phase * TAU * 3.5);
+            const where = d + strand * 0.56 + (rand() - 0.5) * 0.38;
             wavePoint(row, where, open, at);
             wavePoint(row + 0.02, where, open, next);
             let tx = next.x - at.x;
@@ -385,18 +492,20 @@ export class SprayPool {
             const len = Math.hypot(tx, ty) || 1;
             tx /= len;
             ty /= len;
-            // Off the wall a little (toward the tube's middle), round with the flow, and ahead.
+            // In a concave barrel a tangent by itself takes a bead back through
+            // the glass. The crest peels inward in three twisting ropes of spray.
             const inX = -at.x / (WAVE.a * 1.2);
             const inY = (WAVE.b - at.y) / (WAVE.b * 1.2);
+            const peel = 1.45 + strand * 0.46;
             this.put(
-                time + (k / n) * 0.45,
-                at.x + inX * 0.15,
-                at.y + inY * 0.15,
+                time + phase * 0.60,
+                at.x + inX * 0.28,
+                at.y + inY * 0.28,
                 at.z,
-                tx * turn + inX * 0.4,
-                ty * turn + inY * 0.4,
+                tx * turn + inX * peel,
+                ty * turn + inY * peel,
                 -ahead * (0.7 + rand() * 0.6),
-                size * (0.5 + rand()),
+                size * (0.56 + rand() + 0.5 * strand * strand),
                 rgb,
                 life[0] + (life[1] - life[0]) * rand(),
             );
@@ -414,9 +523,10 @@ export class SprayPool {
 // ── Spindrift ───────────────────────────────────────────────────────────────────────────────
 
 /**
- * Soft sheets of spray: the boil where the lip comes down on the trough, and the plume the
- * offshore wind tears off the shoulder's crest ahead and carries back over the wave.
- * Seeds: x where along its line, y size and height, z loop, w which of the two it is.
+ * Soft sheets of spray: the plume the offshore wind tears off the shoulder's crest ahead and
+ * carries back over the wave. (The white water where the lip comes down is waves-whitewater.js:
+ * it covers what is behind it, and light added to an evening sea does not show.)
+ * Seeds: x where along the crest, y size and height, z loop.
  */
 export function createMist({
     tier, U, shape, noise, seed = 9,
@@ -428,31 +538,24 @@ export function createMist({
         seeds[i * 4] = (i + rand()) / count;
         seeds[i * 4 + 1] = rand();
         seeds[i * 4 + 2] = rand();
-        // Two in five are the boil at the landing; the rest are the plume.
-        seeds[i * 4 + 3] = i % 5 < 2 ? 0 : 1;
+        seeds[i * 4 + 3] = rand();
     }
     const { base, geometry } = quads(count);
     geometry.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 4));
 
     const s = attribute('aSeed', 'vec4');
     const material = additive('waves-spindrift');
-    const plume = s.w;
-    const life = mix(s.z.mul(2.5).add(3.5), s.z.mul(4.0).add(6.0), plume);
+    const life = s.z.mul(4.0).add(6.0);
     const phase = fract(s.z.mul(5.3).add(s.x.mul(2.7)).add(U.time.div(life)));
     const age = phase.mul(life);
-    // The boil: along the line where the lip meets the trough, rolling up and back.
-    const dBoil = shape.landing.sub(2.6).add(s.x.mul(4.4));
-    const foot = shape.point(float(1.0), dBoil.negate()).position;
-    const boil = vec3(foot.x.add(s.y.sub(0.5).mul(1.1)), max(foot.y, 0.0).add(0.3), foot.z)
-        .add(vec3(age.mul(0.16), age.mul(0.24), age.mul(FLOW.z)));
-    // The plume: off the crest ahead, carried up and back over the wave by the wind.
+    // Off the crest ahead, carried up and back over the wave by the wind.
     const dPlume = shape.crest.add(s.x.mul(s.x).mul(62.0)).sub(1.0);
     const top = shape.point(float(1.0), dPlume.negate()).position;
-    const blown = top.add(vec3(1.25, 0.34, FLOW.z * 0.5).mul(age)).add(vec3(0.0, s.y.mul(0.5), 0.0));
-    const centre = mix(boil, blown, plume);
-    const size = mix(s.y.mul(0.7).add(0.9).add(age.mul(0.2)), s.y.mul(2.2).add(2.2).add(age.mul(0.85)), plume);
+    const centre = top.add(vec3(1.25, 0.34, FLOW.z * 0.5).mul(age)).add(vec3(0.0, s.y.mul(0.5), 0.0));
+    const size = s.y.mul(2.2).add(2.2).add(age.mul(0.85));
     const fade = smoothstep(0.0, 0.18, phase).mul(float(1.0).sub(smoothstep(0.45, 1.0, phase)));
-    const strength = mix(float(0.026).add(U.tear.mul(0.05)), float(0.05), plume);
+    // (The offshore wind streams the plume back harder: the sea's own state.)
+    const strength = U.sea.y.mul(0.07).add(0.035);
     // Lit like everything in the air here: mostly by the sun standing behind it.
     const toMist = normalize(centre.sub(cameraPosition));
     const forward = clamp(dot(toMist, U.sun), 0.0, 1.0);
@@ -463,7 +566,7 @@ export function createMist({
             .mul(U.light.fireTint))
         .mul(mix(vec3(1.0), vec3(1.15, 1.0, 0.82), U.warm));
     material.positionNode = centre
-        .add(cameraRight().mul(positionGeometry.x.mul(size).mul(mix(float(1.0), float(1.9), plume))))
+        .add(cameraRight().mul(positionGeometry.x.mul(size).mul(1.9)))
         .add(cameraUp().mul(positionGeometry.y.mul(size)));
     const vLook = varying(light.mul(fade).mul(strength), 'vWaveMist');
     const vSeed = varying(vec4(s.x, s.y, s.z, phase), 'vWaveMistSeed');

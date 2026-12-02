@@ -13,15 +13,23 @@
  */
 
 import { DataUtils } from 'three';
+import { bakeFoamLace } from '../../../themes/shared/foam-lace-bake.js';
 import {
+    ODYSSEY_NORTH_LAKE,
+    ODYSSEY_NORTH_LAKE_PLATE,
     ODYSSEY_SCULPT_PLATE,
     ODYSSEY_TARN,
+    ODYSSEY_TARN_PLATE,
+    odysseyNorthLakeProfile,
     odysseySculptDelta,
+    odysseySummitSculpt,
+    odysseyTarnProfile,
     odysseyWorldDetailWeight,
     odysseyWorldMacro,
     odysseyWorldRelief,
 } from './odyssey-world-height.js';
 import { createTilingValueNoise } from './odyssey-tiling-noise.js';
+import { odysseyMassifGully } from './odyssey-massif-form-decode.js';
 import { bakeGroundAtlasData, bakeGroundSunFieldsData } from './odyssey-ground-bakes.js';
 
 // Re-exported so the worker and the loader import every bake from one module.
@@ -461,7 +469,7 @@ function bakeCloudSilhouette(res, vn) {
 /**
  * The deck's silhouette field, baked and calibrated — the `.a` channel of the detail texture.
  *
- * EXPORTED FOR ITS UNIT GUARD (odyssey-cloud-field.test.js), because this field shipped two
+ * EXPORTED FOR ITS UNIT GUARD (odyssey-world-bakes-golden.test.js), because this field shipped two
  * defects that a screenshot could only show as "a straight line in the sky at ch5" and that
  * cost three bisect sessions between them: a value noise that did not tile, and a rank remap
  * that gave 42,172 tied texels 42,172 different values in texel order. Both are properties of
@@ -475,6 +483,15 @@ export function bakeOdysseyCloudField(res = 256) {
     const field = bakeCloudSilhouette(res, createTilingValueNoise(res));
     const stats = matchCloudHistogram(field, res);
     return { field, stats };
+}
+
+/**
+ * THE SEA'S LACE (2026-11-21 sea audit, item 11): the foam-lace tile (cells, walls, bubbles; see
+ * foam-lace-bake.js) the whitecaps thin into. RGBA8, 256 texels, tiling. Rides on the detail
+ * record (`detail.lace`).
+ */
+export function bakeSeaLaceData(res = 256) {
+    return { res, data: bakeFoamLace(res) };
 }
 
 export function bakeDetailNormalData(res = 256) {
@@ -500,7 +517,7 @@ export function bakeDetailNormalData(res = 256) {
     // Rebake calibration guard: the sum the thresholds actually see must land back on the
     // measured p10/p50/p90 = 0.42/0.58/0.70, or 0.63/0.40 and the gate bands silently change
     // meaning. Logged rather than thrown — a sky that is a little off is a tuning note, not a
-    // reason to refuse to boot — and asserted in odyssey-cloud-field.test.js.
+    // reason to refuse to boot — and asserted in odyssey-world-bakes-golden.test.js.
     const { field: coarse, stats: cloudStats } = bakeOdysseyCloudField(res);
     const data = new Uint16Array(res * res * 4);
     for (let j = 0; j < res; j += 1) {
@@ -518,40 +535,36 @@ export function bakeDetailNormalData(res = 256) {
 // ── vegetation ───────────────────────────────────────────────────────────────────
 
 /**
- * THE SCULPT PLATE (2026-10-25, the summit; 2026-10-26, the tarn): `odysseySculptDelta` at ~1.8 u
- * over ODYSSEY_SCULPT_PLATE, in the relief bake's layout: R the height delta, G/B its slope
- * (central differences), A its curvature. The curvature is taken over a ~6 u stencil and divided by
- * the relief plate's own step, so the shading that reads the two can add them (a couloir 27 u
- * across is what it shows). The square's border is outside both sculpts' reach, so a clamped
- * sampler reads 0 beyond it. The tarn's carve is set against the analytic macro + relief, which
- * only its own box pays for.
+ * THE SCULPT PLATE (2026-10-25 the summit; 2026-11-25 the massif's whole form): `odysseySummitSculpt`
+ * (the massif grown in Blender, odyssey-massif-form-decode.js) at ~1.8 u over ODYSSEY_SCULPT_PLATE, in
+ * the relief bake's layout: R the height delta, G/B its slope (central differences), A its curvature
+ * plus where water gathers. The curvature is taken over the relief plate's own stencil (~9 u, five
+ * texels) and divided by its step, so the shading that adds the two reads the curvature of the drawn
+ * surface: inside the massif the delta carries minus the relief it replaces, and the two cancel. The
+ * gully term (`MASSIF_GULLY_GAIN` x the rain's flow) marks the couloirs and rills the rain cut, finer
+ * than any curvature stencil the relief can share. The square's border is outside the form's reach,
+ * so a clamped sampler reads 0 beyond it. It carries the drawn waters' own plates along (`tarn`, bakeTarnPlateData;
+ * `lake`, bakeNorthLakePlateData): one stage of the bake, one record in the kept copy.
  * @param {number} [res]
- * @returns {{data: Uint16Array, res: number, extent: number, x: number, z: number}}
+ * @returns {{data: Uint16Array, res: number, extent: number, x: number, z: number, tarn: object, lake: object}}
  */
+/** How much of a couloir's cavity the rain's flow adds to the plate's curvature (the shading reads x 9). */
+const MASSIF_GULLY_GAIN = 0.07;
+
 export function bakeSculptPlateData(res = ODYSSEY_SCULPT_PLATE.res) {
     const S = ODYSSEY_SCULPT_PLATE;
     const step = S.extent / (res - 1);
     const x0 = S.x - (S.extent / 2);
     const z0 = S.z - (S.extent / 2);
-    const tarnBox = ODYSSEY_TARN.lobes.reduce((b, lb) => [
-        Math.min(b[0], lb.x - lb.rx), Math.max(b[1], lb.x + lb.rx),
-        Math.min(b[2], lb.z - lb.rz), Math.max(b[3], lb.z + lb.rz),
-    ], [Infinity, -Infinity, Infinity, -Infinity]);
     const h = new Float32Array(res * res);
     for (let j = 0; j < res; j += 1) {
         for (let i = 0; i < res; i += 1) {
-            const x = x0 + (i * step);
-            const z = z0 + (j * step);
-            const inTarn = x >= tarnBox[0] && x <= tarnBox[1] && z >= tarnBox[2] && z <= tarnBox[3];
-            const ground = inTarn
-                ? odysseyWorldMacro(x, z) + (odysseyWorldRelief(x, z) * odysseyWorldDetailWeight(x, z))
-                : 0;
-            h[(j * res) + i] = odysseySculptDelta(x, z, ground);
+            h[(j * res) + i] = odysseySummitSculpt(x0 + (i * step), z0 + (j * step));
         }
     }
     const at = (i, j) => h[(Math.max(0, Math.min(res - 1, j)) * res) + Math.max(0, Math.min(res - 1, i))];
     const reliefStep = RELIEF_EXTENT / 1023;
-    const k = 3;
+    const k = Math.max(1, Math.round(reliefStep / step));
     const data = new Uint16Array(res * res * 4);
     for (let j = 0; j < res; j += 1) {
         for (let i = 0; i < res; i += 1) {
@@ -561,12 +574,70 @@ export function bakeSculptPlateData(res = ODYSSEY_SCULPT_PLATE.res) {
             data[idx + 1] = DataUtils.toHalfFloat((at(i + 1, j) - at(i - 1, j)) / (2 * step));
             data[idx + 2] = DataUtils.toHalfFloat((at(i, j + 1) - at(i, j - 1)) / (2 * step));
             const mean = (at(i + k, j) + at(i - k, j) + at(i, j + k) + at(i, j - k)) / 4;
-            data[idx + 3] = DataUtils.toHalfFloat((mean - c) / reliefStep);
+            const gully = odysseyMassifGully(x0 + (i * step), z0 + (j * step));
+            data[idx + 3] = DataUtils.toHalfFloat(((mean - c) / reliefStep) + (MASSIF_GULLY_GAIN * gully));
         }
     }
     return {
-        data, res, extent: S.extent, x: S.x, z: S.z,
+        data, res, extent: S.extent, x: S.x, z: S.z, tarn: bakeTarnPlateData(), lake: bakeNorthLakePlateData(),
     };
+}
+
+/**
+ * A DRAWN WATER'S PLATE (2026-11-20 the tarn, 2026-11-21 the north lake): the water's form over
+ * its plate, texel centres on the box's grid (texel i's centre is at x0 + (i + 0.5) * width /
+ * resX, as a sampler reads it):
+ *   R = weight * (target - waterY), G = weight (the water's profile), so the shader's height is
+ *       `ground * (1 - G) + waterY * G + R`: exact in the water, whatever the other plates draw;
+ *   B = the distance to the waterline (u, + on land, - in the water), clamped to the bank;
+ *   A = how flat the bank lies by the water (1 on the flats).
+ * Its border is past the bank's reach (weight 0, R 0), so a clamped sampler adds nothing outside.
+ * Only texels within the bank pay for the ground under them (macro + relief + the summit's
+ * sculpt, which the CPU height lays the water over too).
+ * @param {{waterY: number, bank: number}} T the water's spec
+ * @param {{box: readonly number[], resX: number, resZ: number}} P its plate
+ * @param {(x: number, z: number, ground: number) => {target: number, weight: number, d: number, flat: number}} profileAt
+ * @returns {{data: Uint16Array, resX: number, resZ: number, box: readonly number[]}}
+ */
+export function bakeDrawnWaterPlateData(T, P, profileAt) {
+    const [x0, x1, z0, z1] = P.box;
+    const dx = (x1 - x0) / P.resX;
+    const dz = (z1 - z0) / P.resZ;
+    const data = new Uint16Array(P.resX * P.resZ * 4);
+    const bank = DataUtils.toHalfFloat(T.bank);
+    for (let j = 0; j < P.resZ; j += 1) {
+        const z = z0 + ((j + 0.5) * dz);
+        for (let i = 0; i < P.resX; i += 1) {
+            const x = x0 + ((i + 0.5) * dx);
+            const idx = ((j * P.resX) + i) * 4;
+            // Far from the water the profile does not read the ground: skip its cost.
+            const p = profileAt(x, z, NaN);
+            if (p.weight === 0) {
+                data[idx + 2] = bank;
+                continue;
+            }
+            const ground = odysseyWorldMacro(x, z) + (odysseyWorldRelief(x, z) * odysseyWorldDetailWeight(x, z))
+                + odysseySummitSculpt(x, z);
+            const q = profileAt(x, z, ground);
+            data[idx] = DataUtils.toHalfFloat(q.weight * (q.target - T.waterY));
+            data[idx + 1] = DataUtils.toHalfFloat(q.weight);
+            data[idx + 2] = DataUtils.toHalfFloat(Math.max(-T.bank, Math.min(T.bank, q.d)));
+            data[idx + 3] = DataUtils.toHalfFloat(q.flat);
+        }
+    }
+    return {
+        data, resX: P.resX, resZ: P.resZ, box: P.box,
+    };
+}
+
+/** THE TARN'S PLATE (2026-11-20): ODYSSEY_TARN_PLATE, the drawn waters' layout. */
+export function bakeTarnPlateData() {
+    return bakeDrawnWaterPlateData(ODYSSEY_TARN, ODYSSEY_TARN_PLATE, odysseyTarnProfile);
+}
+
+/** THE NORTH LAKE'S PLATE (2026-11-21): ODYSSEY_NORTH_LAKE_PLATE, the drawn waters' layout. */
+export function bakeNorthLakePlateData() {
+    return bakeDrawnWaterPlateData(ODYSSEY_NORTH_LAKE, ODYSSEY_NORTH_LAKE_PLATE, odysseyNorthLakeProfile);
 }
 
 /**
@@ -586,6 +657,7 @@ export function bakeWorldTextureData({ reliefRes, shadowRes }) {
     const atlas = bakeGroundAtlasData();
     const t3 = now();
     const detail = bakeDetailNormalData();
+    detail.lace = bakeSeaLaceData();
     const t4 = now();
     const macro = bakeMacroData();
     const t5 = now();
@@ -615,7 +687,10 @@ export function worldTextureDataBuffers(baked) {
         baked.sunFields.data.buffer,
         baked.atlas.data.buffer, ...baked.atlas.fields.map((f) => f.buffer),
         baked.detail.data.buffer,
+        baked.detail.lace.data.buffer,
         baked.macro.data.buffer,
         baked.summit.data.buffer,
+        baked.summit.tarn.data.buffer,
+        baked.summit.lake.data.buffer,
     ];
 }

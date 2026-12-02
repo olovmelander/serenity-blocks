@@ -5,7 +5,8 @@
 }
 
 body {
-    font-family: 'Space Mono', monospace;
+    /* Keystone's text face (keystone.css restates it as --sb-font-text). */
+    font-family: 'Manrope', 'Segoe UI', system-ui, -apple-system, sans-serif;
     background-color: #0c0a1a;
     height: 100vh;
     /* Use full viewport height */
@@ -180,12 +181,12 @@ body {
     pointer-events: none;
     will-change: transform, opacity;
 }
-/* A guide to breathe by while the space is prepared: the words cross on the breath. */
+/* A guide to breathe by while the space is prepared: the words cross on the breath. Spaced
+   capitals in Keystone's display face, at its 10 px floor. */
 .sb-breath-guide {
     display: grid;
     place-items: center;
-    font-size: 9px;
-    line-height: 1;
+    font: 500 0.625rem / 1 var(--sb-font-display, 'Unbounded', sans-serif);
     letter-spacing: 0.34em;
     text-transform: uppercase;
     color: #cfe0ee;
@@ -259,6 +260,8 @@ body {
 }
 .startup-logo__tagline {
     color: #c8d6e6;
+    font-family: var(--sb-font-display, 'Unbounded', sans-serif);
+    font-weight: 500;
     font-size: clamp(8px, 1vw, 10px);
     letter-spacing: 0.24em;
     word-spacing: 0.12em;
@@ -285,54 +288,123 @@ body {
 /* The breath guide (.sb-breath-guide) and the boot's progress (.sb-progress-line), which follows
    the boot's real milestones (src/ui/startup-progress.js). */
 .startup-shell.is-ready .startup-breath { opacity: 0; transition: opacity 400ms ease-out; }
-/* A failure before the game is up (index.html __serenityStartupShell.fail). */
+/* A failure before the game has started (index.html __serenityStartupShell.fail): the logo and a
+   Keystone panel stacked in the middle. One plain sentence, Restart the one primary action (.sb-btn
+   from keystone.css, linked in <head> so in force from the first frame), and what failed folded
+   behind Show details with its Copy. src/ui/startup-error-box.js draws the same panel when the
+   shell has already gone. */
+.startup-shell--failed {
+    align-content: safe center;
+    row-gap: clamp(20px, 5vh, 48px);
+    overflow-y: auto;
+}
 .startup-shell--failed .startup-loading { display: none; }
-.startup-failure {
-    position: absolute;
-    bottom: max(9%, env(safe-area-inset-bottom));
-    width: min(560px, calc(100vw - 48px));
+.startup-failure.sb-panel {
     display: flex;
-    align-items: center;
     flex-direction: column;
-    gap: 14px;
+    align-items: center;
+    gap: var(--sb-space-4);
+    box-sizing: border-box;
+    width: min(34rem, calc(100vw - 32px));
+    margin: 0 0 var(--sb-space-5);
+    padding: var(--sb-space-6) var(--sb-space-6) var(--sb-space-5);
+    box-shadow: var(--sb-shadow-panel), inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.06);
+    color: var(--sb-text-muted);
+    font: 500 var(--sb-fs-body) / 1.55 var(--sb-font-text);
     text-align: center;
 }
 .startup-failure[hidden] { display: none; }
+/* The same panel when the shell has gone (startup-error-box.js): centred over whatever is left. */
+.startup-failure--late.sb-panel {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    z-index: 10000;
+    margin: 0;
+    transform: translate(-50%, -50%);
+}
 .startup-failure__title {
     margin: 0;
-    color: #e3eef6;
-    font-size: 13px;
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
+    color: var(--sb-text);
+    font: 700 var(--sb-fs-heading) / 1.3 var(--sb-font-display);
 }
-.startup-failure__detail {
+.startup-failure__lead {
+    max-width: 28rem;
     margin: 0;
-    max-height: 7.5em;
-    overflow: auto;
-    color: #9fb4c8;
-    font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
+}
+.startup-failure__restart {
+    min-width: 12rem;
+    margin-top: var(--sb-space-1);
+}
+.startup-failure__details {
+    width: 100%;
+}
+/* Show details: a quiet line of the panel, the set's chevron turning up once open. */
+.startup-failure__summary {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sb-space-2);
+    padding: var(--sb-space-2) var(--sb-space-3);
+    border-radius: var(--sb-r-sm);
+    color: var(--sb-text-muted);
+    font: 600 var(--sb-fs-label) / 1 var(--sb-font-display);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    list-style: none;
+    cursor: pointer;
+    transition: color var(--sb-dur-2) var(--sb-ease-lock), background var(--sb-dur-2) var(--sb-ease-lock);
+}
+.startup-failure__summary::-webkit-details-marker { display: none; }
+.startup-failure__summary:hover {
+    color: var(--sb-text);
+    background: rgba(var(--sb-cream-rgb), 0.06);
+}
+.startup-failure__summary:focus-visible {
+    outline: 2px solid rgba(var(--sb-cream-rgb), 0.85);
+    outline-offset: 3px;
+}
+.startup-failure__hide,
+.startup-failure__details[open] .startup-failure__show { display: none; }
+.startup-failure__details[open] .startup-failure__hide { display: inline; }
+.startup-failure__chevron { transition: transform var(--sb-dur-2) var(--sb-ease-lock); }
+.startup-failure__details[open] .startup-failure__chevron { transform: rotate(-90deg); }
+.startup-failure__report {
+    margin: var(--sb-space-3) 0 0;
+    padding: var(--sb-space-3) var(--sb-space-4);
+    border: 1px solid var(--sb-line);
+    border-radius: var(--sb-r-md);
+    background: rgba(var(--sb-night-rgb), 0.55);
+    text-align: left;
     user-select: text;
 }
-.startup-failure__detail:empty { display: none; }
-.startup-failure__button {
-    padding: 9px 26px;
-    border: 1px solid #9adae066;
-    border-radius: 999px;
-    background: #0b1a33cc;
-    color: #e6f4ff;
-    font: inherit;
-    font-size: 11px;
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
-    cursor: pointer;
+.startup-failure__status {
+    margin: 0 0 var(--sb-space-2);
+    color: var(--sb-text);
+    font: 600 var(--sb-fs-small) / 1.4 var(--sb-font-text);
 }
-.startup-failure__button:hover,
-.startup-failure__button:focus-visible {
-    border-color: #9adae0;
-    background: #13284acc;
-    outline: none;
+.startup-failure__status:empty { display: none; }
+/* The stack: real code, so the system's monospace; a thin cream scrollbar, not the OS's. */
+.startup-failure__detail {
+    max-height: 10.5em;
+    margin: 0;
+    overflow: auto;
+    color: var(--sb-text-muted);
+    font: 400 var(--sb-fs-caption) / 1.5 var(--sb-font-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(var(--sb-cream-rgb), 0.24) transparent;
+}
+.startup-failure__detail:empty { display: none; }
+/* (Scoped past .sb-btn, which keystone.css sets after this file.) */
+.startup-failure .startup-failure__copy {
+    --sb-btn-h: 36px;
+    margin-top: var(--sb-space-3);
+    padding: 0 var(--sb-space-4);
+    font-size: var(--sb-fs-label);
+}
+@media (max-width: 30em) {
+    .startup-failure.sb-panel { padding: var(--sb-space-5) var(--sb-space-4) var(--sb-space-4); }
 }
 /* A synchronous compile would freeze moving loops mid-frame (startup-ident-hold.js): hold still.
    Never through the exit: that motion is the handoff itself (the wordmark travelling into the
@@ -464,7 +536,7 @@ body {
     width: 100%;
     height: 100%;
     overflow: hidden;
-    z-index: -1;
+    z-index: var(--sb-z-world);
 }
 
 #background-canvas {
@@ -518,7 +590,7 @@ body.serenity-hub-open .theme-container.active {
 }
 
 /* The same for inactive theme containers: the DOM layers left in index.html by the CSS-era themes
-   (golden-forest's parallax and god rays, the synthwave and chromadelic layers) animate forever behind whichever theme is playing. Paused until active. */
+   (the synthwave and chromadelic layers) animate forever behind whichever theme is playing. Paused until active. */
 .theme-container:not(.active) * {
     animation-play-state: paused !important;
 }
@@ -2075,104 +2147,9 @@ body.serenity-hub-open .theme-container.active {
 
 /* --- Golden Forest Theme --- */
 #golden-forest-theme {
-    background: linear-gradient(to top, #0a141a, #1a2a3a);
+    /* What shows until the lake draws: the evening it opens on, not a cold blue. */
+    background: linear-gradient(to top, #1a0d06, #3a1c10 55%, #2a1626);
     overflow: hidden;
-}
-
-.sf-parallax {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    width: 200%;
-    height: 100%;
-    will-change: transform;
-}
-
-#sf-layer-1 {
-    animation: slide 240s linear infinite;
-    z-index: 1;
-}
-
-#sf-layer-2 {
-    animation: slide 180s linear infinite;
-    z-index: 3;
-}
-
-#sf-layer-3 {
-    animation: slide 120s linear infinite;
-    z-index: 5;
-}
-
-.god-ray-container {
-    position: absolute;
-    top: -10%;
-    left: 0;
-    width: 100%;
-    height: 110%;
-    animation: god-ray-anim 60s ease-in-out infinite alternate;
-    transform-origin: center top;
-    z-index: 2;
-}
-
-.god-ray {
-    position: absolute;
-    top: 0;
-    background: linear-gradient(to bottom, rgba(255, 255, 220, 0.15) 0%, rgba(255, 255, 220, 0) 70%);
-    transform-origin: top center;
-}
-
-@keyframes god-ray-anim {
-    from {
-        transform: rotate(-10deg);
-    }
-
-    to {
-        transform: rotate(10deg);
-    }
-}
-
-.mist {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    width: 200%;
-    height: 25%;
-    background: linear-gradient(to top, rgba(150, 160, 170, 0.2) 0%, rgba(150, 160, 170, 0) 100%);
-    animation: mist-anim 90s linear infinite;
-    z-index: 4;
-}
-
-@keyframes mist-anim {
-    from {
-        transform: translateX(0%);
-    }
-
-    to {
-        transform: translateX(-50%);
-    }
-}
-
-.forest-spirit {
-    position: absolute;
-    width: 15px;
-    height: 15px;
-    background-color: rgba(180, 220, 255, 0.5);
-    border-radius: 50%;
-    box-shadow: 0 0 10px rgba(180, 220, 255, 0.7), 0 0 20px rgba(180, 220, 255, 0.5);
-    animation: spirit-drift 25s ease-in-out infinite alternate;
-    z-index: 6;
-}
-
-@keyframes spirit-drift {
-    from {
-        transform: translate(var(--x-start), var(--y-start)) scale(1);
-        opacity: 0.7;
-    }
-
-    to {
-        transform: translate(var(--x-end), var(--y-end)) scale(1.2);
-        opacity: 0.9;
-    }
 }
 
 /* --- Desert Oasis Theme - Enchanted Desert Night --- */
@@ -3047,6 +3024,22 @@ body.serenity-hub-open .theme-container.active {
 #moonlit-greenhouse-theme {
     background: #03080b;
     overflow: hidden;
+}
+
+body:has(#moonlit-greenhouse-theme.active) .single-player-stage[data-board='well']:not(:where(.infinity-mode-active, [data-odyssey-board], [data-stillfall])) {
+    --sp-hue: #a9e4cd;
+    --sp-hue-rgb: 169, 228, 205;
+}
+
+body:has(#moonlit-greenhouse-theme.active) .single-player-stage[data-board='well']:not(:where(.infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-danger], [data-still-air])) {
+    --sp-wall: #619c8d;
+    --sp-wall-glow: rgb(75 150 138 / 24%);
+}
+
+body:has(#moonlit-greenhouse-theme.active) .single-player-stage[data-board='well']:not(:where(.infinity-mode-active, [data-odyssey-board], [data-stillfall])) .single-player-stats-bar {
+    --sb-text-faint: #b9cec6;
+    border-color: rgb(190 153 95 / 44%);
+    background: linear-gradient(152deg, rgb(21 48 45 / 97%), rgb(12 23 33 / 97%) 72%);
 }
 
 /* --- Abyme Theme (the board carved at every scale: a WebGPU canvas, src/themes/abyme/) --- */
@@ -4072,40 +4065,6 @@ body.phaser-multiplayer-active #p2-canvas {
     }
 }
 
-/* Sidebar - Updated to complement FFA multiplayer design */
-.sidebar {
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-    background: rgba(18, 23, 31, 0.85);
-    backdrop-filter: blur(10px);
-    border-right: 2px solid rgba(102, 126, 234, 0.3);
-}
-
-.panel {
-    background: rgba(0, 0, 0, 0.3);
-    backdrop-filter: blur(10px);
-    border: 1px solid rgba(102, 126, 234, 0.2);
-    border-radius: 12px;
-    padding: 20px;
-    min-width: 180px;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
-}
-
-.panel h2 {
-    font-family: 'Orbitron', sans-serif;
-    font-weight: 700;
-    color: #ffffff;
-    font-size: 18px;
-    margin-bottom: 15px;
-    text-align: center;
-    background: rgba(102, 126, 234, 0.1);
-    padding: 10px;
-    margin: -20px -20px 15px -20px;
-    border-radius: 12px 12px 0 0;
-    border-bottom: 1px solid rgba(102, 126, 234, 0.3);
-}
-
 .stat-row {
     display: flex;
     justify-content: space-between;
@@ -4182,7 +4141,7 @@ body.phaser-multiplayer-active #p2-canvas {
 
 /* Settings modal must appear above the Serenity Hub (z-index: 2000) */
 #settings-modal.visible {
-    z-index: 2100;
+    z-index: calc(var(--sb-z-sheet) + 100);
 }
 
 /* Keep the shared modal scrim equally bounded in desktop builds. */
@@ -4511,14 +4470,17 @@ body.electron-app #settings-modal.is-scrolling .settings-scroll-container {
     margin-bottom: 8px;
 }
 
+/* Dismiss: the set's close glyph on a small tile (rounded square, not a pill). */
 .desktop-gpu-remediation__dismiss {
+    display: inline-grid;
+    place-items: center;
     width: 28px;
     height: 28px;
+    padding: 0;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--sb-r-xs);
     background: rgba(255, 255, 255, 0.08);
     color: #f8fafc;
-    font-size: 18px;
     cursor: pointer;
 }
 
@@ -4531,20 +4493,6 @@ body.electron-app #settings-modal.is-scrolling .settings-scroll-container {
 .desktop-gpu-remediation__steps {
     margin: 10px 0 0 18px;
     padding: 0;
-}
-
-#game-over-modal h1,
-#settings-modal h1 {
-    background: linear-gradient(135deg, #00ffff, #8b5cf6);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-}
-
-#game-over-modal h1 {
-    font-size: 36px;
-    margin-bottom: 8px;
-    line-height: 1;
 }
 
 /* The game-over restart prompt pulses. (This was `.modal p`, which made every
@@ -4851,10 +4799,6 @@ body.electron-app #settings-modal.is-scrolling .settings-scroll-container {
         font-size: 14px;
     }
 
-    #game-over-modal h1 {
-        font-size: 36px;
-    }
-
     #game-over-modal .modal-content > p {
         font-size: 16px;
     }
@@ -4878,71 +4822,7 @@ body.electron-app #settings-modal.is-scrolling .settings-scroll-container {
         font-size: 13px;
     }
 
-    #game-over-modal h1 {
-        font-size: 28px;
-    }
 }
-
-.settings-tabs {
-    display: flex;
-    justify-content: center;
-    gap: 8px;
-    padding: 6px;
-    margin: 0 40px 24px;
-    background: rgba(0, 0, 0, 0.2);
-    border-radius: 16px;
-    border: 1px solid rgba(255, 255, 255, 0.05);
-    flex-shrink: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-}
-
-.settings-tabs::-webkit-scrollbar {
-    display: none;
-}
-
-#settings-modal h1 {
-    flex-shrink: 0;
-    font-size: 32px;
-    letter-spacing: 0.02em;
-    margin: 0;
-    font-weight: 800;
-    text-shadow: 0 0 20px rgba(139, 92, 246, 0.3);
-}
-
-.settings-tab {
-    background: transparent;
-    border: 1px solid transparent;
-    color: rgba(224, 231, 255, 0.6);
-    padding: 10px 24px;
-    cursor: pointer;
-    font-size: 14px;
-    font-family: 'Space Mono', monospace;
-    font-weight: 600;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    border-radius: 12px;
-    margin-bottom: 0;
-    position: relative;
-    overflow: hidden;
-    white-space: nowrap;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-}
-
-.settings-tab:hover {
-    color: #ffffff;
-    background: rgba(255, 255, 255, 0.05);
-    transform: translateY(-1px);
-}
-
-.settings-tab.active {
-    color: #ffffff;
-    background: rgba(139, 92, 246, 0.2);
-    border-color: rgba(139, 92, 246, 0.4);
-    box-shadow: 0 0 20px rgba(139, 92, 246, 0.15);
-}
-
-
 
 .settings-tab-content {
     display: none;
@@ -4987,39 +4867,6 @@ body.electron-app #settings-modal.is-scrolling .settings-scroll-container {
     flex-direction: column;
     gap: 8px;
     margin: 0;
-}
-
-.controls-subtab {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    width: 100%;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.05);
-    color: rgba(224, 231, 255, 0.65);
-    padding: 12px 16px;
-    cursor: pointer;
-    font-size: 14px;
-    font-family: 'Space Mono', monospace;
-    transition: all 0.2s ease;
-    border-radius: 12px;
-    text-align: left;
-}
-
-.controls-subtab:hover,
-.controls-subtab:focus-visible {
-    color: #ffffff;
-    background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(255, 255, 255, 0.1);
-    transform: translateX(4px);
-}
-
-.controls-subtab.active {
-    color: #ffffff;
-    background: rgba(139, 92, 246, 0.2);
-    border-color: rgba(139, 92, 246, 0.4);
-    box-shadow: 0 0 15px rgba(139, 92, 246, 0.15);
 }
 
 .controls-subtab-icon {
@@ -5281,9 +5128,6 @@ body.electron-app #settings-modal.is-scrolling .settings-scroll-container {
     -moz-appearance: none;
     appearance: none;
     padding-right: 40px;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23c4b5fd' d='M6 9L1 4h10z'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 12px center;
 }
 
 .key-input.listening {
@@ -5549,45 +5393,6 @@ body.electron-app #settings-modal.is-scrolling .settings-scroll-container {
         margin-right: 0;
     }
 
-    .sidebar {
-        order: 1;
-        /* Sidebar at the bottom */
-        width: 100%;
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        grid-template-areas:
-            "stats stats stats stats"
-            "btn1  btn2  btn3  btn4";
-        gap: 10px;
-    }
-
-    .sidebar .panel {
-        background: transparent;
-        border: none;
-        box-shadow: none;
-        padding: 0;
-    }
-
-    .sidebar .panel:nth-of-type(1) {
-        grid-area: stats;
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: space-around;
-        background: rgba(0, 0, 0, 0.6);
-        border: 2px solid #8b5cf6;
-        border-radius: 12px;
-        padding: 5px;
-    }
-
-    .sidebar .panel:nth-of-type(2) {
-        display: none;
-        /* Hide controls panel on mobile */
-    }
-
-    .sidebar .panel h2 {
-        display: none;
-    }
-
     .stat-row {
         font-size: 12px;
         flex: 1 1 auto;
@@ -5670,13 +5475,6 @@ body.electron-app #settings-modal.is-scrolling .settings-scroll-container {
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
         scrollbar-width: thin;
-    }
-
-    .controls-subtab {
-        padding: 8px 12px;
-        font-size: 11px;
-        white-space: nowrap;
-        flex-shrink: 0;
     }
 
     .controls-section {
@@ -6743,188 +6541,15 @@ body.electron-app #settings-modal.is-scrolling .settings-scroll-container {
 }
 
 /* === NIMBUS VEIL THEME === */
+/* What shows for the moment before the scene's first frame: the first hour's sky over its deck. */
 #nimbus-veil-theme {
-    background: radial-gradient(ellipse at center,
-            #1a1a1a 0%,
-            #0f0f0f 30%,
-            #080808 60%,
-            #000000 100%);
+    background: linear-gradient(180deg,
+            #2b4f9e 0%,
+            #a39cd0 34%,
+            #ffcb92 56%,
+            #f1c9c0 72%,
+            #cdb6d6 100%);
     overflow: hidden;
-}
-
-/* Cloud Canvas Layer */
-#nimbus-veil-cloud-canvas {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-    z-index: 2;
-}
-
-/* Subtle Mist Overlay */
-.nimbus-veil-mist-overlay {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: radial-gradient(ellipse at 30% 40%,
-            rgba(255, 255, 255, 0.03) 0%,
-            rgba(255, 255, 255, 0.01) 30%,
-            transparent 60%);
-    pointer-events: none;
-    z-index: 1;
-    animation: nimbus-veil-mist-drift 20s ease-in-out infinite alternate;
-}
-
-@keyframes nimbus-veil-mist-drift {
-    0% {
-        background-position: 0% 0%;
-        opacity: 0.6;
-    }
-
-    50% {
-        background-position: 50% 50%;
-        opacity: 0.8;
-    }
-
-    100% {
-        background-position: 100% 100%;
-        opacity: 0.6;
-    }
-}
-
-/* Pulse Container */
-#nimbus-veil-pulses {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 100px;
-    height: 100px;
-    pointer-events: none;
-    z-index: 10;
-}
-
-/* Pulse Effect - Expanding Cloud Ring */
-.nimbus-veil-pulse {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    border: 2px solid rgba(255, 255, 255, 0.6);
-    border-radius: 50%;
-    box-shadow: 0 0 20px rgba(255, 255, 255, 0.4),
-        inset 0 0 20px rgba(255, 255, 255, 0.2);
-    animation: nimbus-veil-pulse-expand 2.5s ease-out forwards;
-    pointer-events: none;
-}
-
-@keyframes nimbus-veil-pulse-expand {
-    0% {
-        width: 50px;
-        height: 50px;
-        opacity: 1;
-        border-width: 2px;
-        box-shadow: 0 0 20px rgba(255, 255, 255, 0.6),
-            inset 0 0 20px rgba(255, 255, 255, 0.3);
-    }
-
-    50% {
-        opacity: 0.8;
-        border-width: 1.5px;
-        box-shadow: 0 0 40px rgba(255, 255, 255, 0.5),
-            inset 0 0 30px rgba(255, 255, 255, 0.25);
-    }
-
-    100% {
-        width: 400px;
-        height: 400px;
-        opacity: 0;
-        border-width: 0.5px;
-        box-shadow: 0 0 60px rgba(255, 255, 255, 0.3),
-            inset 0 0 40px rgba(255, 255, 255, 0.15);
-    }
-}
-
-/* Wave Container */
-#nimbus-veil-waves {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 100px;
-    height: 100px;
-    pointer-events: none;
-    z-index: 9;
-}
-
-/* Wave Effect - Expanding Cloud Wave */
-.nimbus-veil-wave {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 80px;
-    height: 80px;
-    border: 3px solid rgba(255, 255, 255, 0.7);
-    border-radius: 50%;
-    box-shadow: 0 0 30px rgba(255, 255, 255, 0.5),
-        inset 0 0 30px rgba(255, 255, 255, 0.3);
-    animation: nimbus-veil-wave-expand 3s ease-out forwards;
-    pointer-events: none;
-}
-
-@keyframes nimbus-veil-wave-expand {
-    0% {
-        transform: translate(-50%, -50%) scale(0.3);
-        opacity: 1;
-        border-width: 3px;
-        box-shadow: 0 0 30px rgba(255, 255, 255, 0.7),
-            inset 0 0 30px rgba(255, 255, 255, 0.4);
-    }
-
-    30% {
-        opacity: 0.95;
-        border-width: 2.5px;
-        box-shadow: 0 0 50px rgba(255, 255, 255, 0.6),
-            inset 0 0 40px rgba(255, 255, 255, 0.35);
-    }
-
-    70% {
-        opacity: 0.5;
-        border-width: 1.5px;
-    }
-
-    100% {
-        transform: translate(-50%, -50%) scale(4.5);
-        opacity: 0;
-        border-width: 0.5px;
-        box-shadow: 0 0 80px rgba(255, 255, 255, 0.3),
-            inset 0 0 50px rgba(255, 255, 255, 0.2);
-    }
-}
-
-/* Responsive adjustments for smaller screens */
-@media (max-width: 768px) {
-    #nimbus-veil-cloud-canvas {
-        /* Reduce particle count on mobile via JS */
-    }
-
-    @keyframes nimbus-veil-pulse-expand {
-        100% {
-            width: 300px;
-            height: 300px;
-        }
-    }
-
-    @keyframes nimbus-veil-wave-expand {
-        100% {
-            transform: translate(-50%, -50%) scale(3.5);
-        }
-    }
 }
 
 /* === PYRESTORM THEME === */
@@ -8007,7 +7632,7 @@ body.phaser-multiplayer-active #single-player-container {
     position: fixed !important;
     top: 0 !important;
     left: 0 !important;
-    z-index: 100 !important;
+    z-index: var(--sb-z-hud) !important;
     transform: none !important;
     opacity: 1 !important;
     visibility: visible !important;
@@ -10412,66 +10037,13 @@ body.cursor-hidden * {
         0 0 60px rgba(100, 200, 255, 0.1);
 }
 
-#demo-complete-modal h1 {
-    font-size: 1.6rem;
-    color: #fbbf24;
-    text-transform: uppercase;
-    letter-spacing: 3px;
-    margin-bottom: 24px;
-    text-shadow: 0 0 20px rgba(251, 191, 36, 0.5);
-}
-
 .demo-complete-buttons {
     display: flex;
     flex-direction: column;
     gap: 12px;
 }
 
-/* Demo Indicator - Watching Replay badge */
-.demo-indicator {
-    position: fixed;
-    top: 20px;
-    left: 50%;
-    transform: translateX(-50%);
-    display: none;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 16px;
-    background: rgba(16, 185, 129, 0.2);
-    border: 1px solid rgba(16, 185, 129, 0.4);
-    border-radius: 20px;
-    z-index: 1000;
-    animation: demo-indicator-pulse 2s ease-in-out infinite;
-}
-
-.demo-indicator.visible {
-    display: flex;
-}
-
-.demo-indicator .demo-icon {
-    color: #10b981;
-    font-size: 0.9rem;
-}
-
-.demo-indicator .demo-text {
-    color: #10b981;
-    font-size: 0.75rem;
-    font-weight: 600;
-    letter-spacing: 1px;
-    text-transform: uppercase;
-}
-
-@keyframes demo-indicator-pulse {
-
-    0%,
-    100% {
-        opacity: 0.8;
-    }
-
-    50% {
-        opacity: 1;
-    }
-}
+/* The replay chip (#demo-indicator) is Keystone's: keystone-overlays.css. */
 
 /* Game Over Modal Buttons */
 .game-over-buttons {
@@ -10517,33 +10089,6 @@ body.cursor-hidden * {
 .steam-leaderboard-updated {
     font-size: 11px;
     color: rgba(148, 163, 184, 0.8);
-}
-
-.steam-leaderboard-board-tabs,
-.steam-leaderboard-view-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-
-.steam-leaderboard-tab {
-    background: rgba(15, 23, 42, 0.6);
-    border: 1px solid rgba(148, 163, 184, 0.2);
-    color: rgba(226, 232, 240, 0.9);
-    padding: 6px 10px;
-    border-radius: 999px;
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    cursor: pointer;
-    transition: all 0.2s ease;
-}
-
-.steam-leaderboard-tab.active {
-    background: rgba(139, 92, 246, 0.35);
-    border-color: rgba(139, 92, 246, 0.6);
-    color: #ffffff;
-    box-shadow: 0 0 12px rgba(139, 92, 246, 0.3);
 }
 
 .steam-leaderboard-list {

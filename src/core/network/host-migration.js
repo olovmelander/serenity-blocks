@@ -123,7 +123,7 @@ export class HostMigration {
         if (game.isHost || game._disposed || this.isElectionInProgress) return;
         game._recordNetEvent?.('host_lost', { hostId: this.network.hostSteamId, reason, phase: game.gamePhase });
         if (!this.matchInProgress()) {
-            this._leave();
+            this._leave(reason);
             return;
         }
         console.warn(`⚠️ Host gone (${reason}): electing a successor`);
@@ -168,10 +168,14 @@ export class HostMigration {
         if (waited > (candidates.length + 1) * ELECTION_STEP_MS) this._leave();
     }
 
-    _leave() {
+    /**
+     * @param {string|null} [hostGone] why the host is gone: a session that failed or fell silent
+     *   may be this computer's relay network instead (ui/online-session-exit.js)
+     */
+    _leave(hostGone = null) {
         this.isElectionInProgress = false;
         this.stopMonitoring();
-        emitMultiplayerEvent(MULTIPLAYER_EVENTS.KICKED, { reason: 'host_left' });
+        emitMultiplayerEvent(MULTIPLAYER_EVENTS.KICKED, { reason: 'host_left', hostGone });
     }
 
     /**
@@ -207,11 +211,17 @@ export class HostMigration {
         if (previousHostId === newHostId) return;
         console.log(`🗳️ Following the new host ${newHostId}`);
         this.network.hostSteamId = newHostId;
+        this.network.reconcileLobbyOwner?.(newHostId);
         game.onHostAuthorityChanged?.({ previousHostId, newHostId, source });
         if (game.localPlayerId !== newHostId) {
             game.isHost = false;
             this.network.isHost = false;
             this.startMonitoring();
+            // A follower hears of the change too, so every player can be told who hosts now
+            // (the new host announces its own in becomeHost). The first host is no change.
+            if (previousHostId) {
+                emitMultiplayerEvent(MULTIPLAYER_EVENTS.HOST_MIGRATED, { newHostId, previousHostId });
+            }
         }
     }
 

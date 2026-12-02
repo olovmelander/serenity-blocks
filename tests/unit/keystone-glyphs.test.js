@@ -35,10 +35,11 @@ const SPRITE = {
     pad: 'gamepad',
     home: 'home',
     lotus: 'lotus',
-    gear: 'gear',
     keyboard: 'keyboard',
     tip: 'tip',
     power: 'power',
+    code: 'code',
+    document: 'document',
 };
 
 /** The drawing inside the first <svg> after `marker`. */
@@ -94,6 +95,8 @@ describe('Keystone glyphs', () => {
             'M18 2H6v7a6 6 0 0 0 12 0V2Z', // Lucide trophy
             '14.5 17.5 3 6 3 3 6 3 17.5 14.5', // Lucide swords
             'M12 3C7.58 3 4 6.58 4 11v7', // Material headset
+            'M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77', // Feather star
+            'M20 6L9 17L4 12', // Feather check
         ];
         const files = ['index.html'];
         const walk = (dir) => readdirSync(path.join(repoRoot, dir)).forEach((name) => {
@@ -106,6 +109,114 @@ describe('Keystone glyphs', () => {
         for (const file of files) {
             const text = readFileSync(path.join(repoRoot, file), 'utf8');
             for (const signature of STOCK) expect(text.includes(signature), `${signature} in ${file}`).toBe(false);
+        }
+    });
+});
+
+/** Every .js under src/ui and src/core/game-modes, and index.html: where the icons are drawn. */
+function uiSources() {
+    const files = [path.join(repoRoot, 'index.html')];
+    const walk = (dir) => readdirSync(dir).forEach((name) => {
+        const full = path.join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else if (/\.js$/.test(name) && !/\.test\.js$/.test(name) && name !== 'cosmic-icons.js') files.push(full);
+    });
+    walk(path.join(repoRoot, 'src/ui'));
+    walk(path.join(repoRoot, 'src/core/game-modes'));
+    return files.map((file) => ({ file: path.relative(repoRoot, file), text: readFileSync(file, 'utf8') }));
+}
+
+describe('Keystone glyphs, pass 5 (2026-11-30): every mark in the set', () => {
+    const sources = uiSources();
+    const all = sources.map(({ text }) => text).join('\n');
+
+    it('keeps no glyph that nothing draws (names, sprite symbols or index.html static copies)', () => {
+        const staticCopies = new Set([...Object.values(MODES), ...Object.values(DOCK), 'headphones']);
+        const orphans = COSMIC_ICON_NAMES.filter((name) => !staticCopies.has(name)
+            && !all.includes(`'${name}'`) && !all.includes(`"${name}"`) && !all.includes(`#sb-ico-${name}"`));
+        expect(orphans).toEqual([]);
+        // Retired on 2026-11-30: the gear (Settings is the sliders) and the unused alias.
+        for (const name of ['gear', 'audio', 'square', 'globe', 'heart-glow', 'sukha-flow']) {
+            expect(COSMIC_ICON_NAMES, name).not.toContain(name);
+        }
+    });
+
+    it('draws Local Versus as two wells with a clear gap, each tile clear of its walls', () => {
+        const inner = csIconInner('mode-local');
+        // Wall centrelines: [outer, inner] of each well.
+        const walls = [...inner.matchAll(/M([\d.]+) 4\.5v14a1\.8 1\.8 0 0 0 1\.8 1\.8h([\d.]+)a1\.8 1\.8 0 0 0 1\.8-1\.8v-14/g)]
+            .map(([, x, h]) => [Number(x), Number(x) + 3.6 + Number(h)]);
+        expect(walls).toHaveLength(2);
+        expect(walls[1][0] - walls[0][1] - 1.8, 'clear gap between the inner walls').toBeGreaterThanOrEqual(1.6);
+        const half = 0.9;
+        const [solid] = [...inner.matchAll(/class="cs-tile" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"/g)]
+            .map((m) => m.slice(1).map(Number));
+        expect(solid[0] - (walls[0][0] + half)).toBeGreaterThanOrEqual(0.6);
+        expect((walls[0][1] - half) - (solid[0] + solid[2])).toBeGreaterThanOrEqual(0.6);
+        expect((4.5 + 14 + 1.8 - half) - (solid[1] + solid[2])).toBeGreaterThanOrEqual(0.6);
+        const [hollow] = [...inner.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"/g)].map((m) => m.slice(1).map(Number));
+        // The hollow tile's outer edge is its rectangle plus half the stroke.
+        expect((hollow[0] - half) - (walls[1][0] + half)).toBeGreaterThanOrEqual(0.6 - 1e-9);
+        expect((walls[1][1] - half) - (hollow[0] + hollow[2] + half)).toBeGreaterThanOrEqual(0.6 - 1e-9);
+    });
+
+    it('marks a charm with the set\'s charm glyph and writes no ◆ ◇ ★ ☆ ✦ ▾ ⏸ ⏹ ♪ as marks', () => {
+        expect(csIconInner('charm')).toContain('rotate(45 12 12)');
+        const TEXT_MARKS = /[◆◇★☆✦▾⏸⏹♪]/u;
+        const offenders = sources
+            .filter(({ text }) => TEXT_MARKS.test(text.replace(/^\s*(\*|\/\/).*$/gm, '')))
+            .map(({ file }) => file);
+        expect(offenders).toEqual([]);
+    });
+
+    it('draws Odyssey\'s star in one place: the set\'s star, at 1.8, gold once earned', () => {
+        const art = readFileSync(path.join(repoRoot, 'src/ui/odyssey/odyssey-orb-art.js'), 'utf8');
+        expect(art).toMatch(/export const ODYSSEY_STAR_GLYPH = 'star';/);
+        expect(art).toMatch(/ODYSSEY_STAR_SVG = bare\(ODYSSEY_STAR_GLYPH\)/);
+        const shared = readFileSync(path.join(repoRoot, 'public/styles/odyssey-shared.css'), 'utf8');
+        expect(shared).toMatch(/\.sb-ody-star svg \{[^}]*stroke-width: 1\.8;/);
+        expect(shared).toMatch(/\.sb-ody-star\.is-earned svg \{[^}]*fill: var\(--sb-gold\);/);
+        // No surface strokes or fills the star on its own any more.
+        for (const sheet of ['odyssey-navigator.css', 'odyssey-finale.css', 'odyssey-aaa.css', 'odyssey-flow.css']) {
+            const css = readFileSync(path.join(repoRoot, 'public/styles', sheet), 'utf8');
+            expect(css, sheet).not.toMatch(/star[^{]*\{[^}]*stroke-width: 1\.[46]/);
+            expect(css, sheet).not.toMatch(/star-icon path/);
+        }
+        // The HUD's star and check come from the set.
+        const hud = readFileSync(path.join(repoRoot, 'src/ui/odyssey/OdysseyHUD.js'), 'utf8');
+        expect(hud).toContain('starIcon.innerHTML = ODYSSEY_STAR_SVG');
+        expect(hud).toContain("csIcon('check', 12)");
+    });
+
+    it('plays a replay on the set\'s line play, pause and stop, under a Keystone chip', () => {
+        const controls = readFileSync(path.join(repoRoot, 'src/ui/playback-controls.js'), 'utf8');
+        expect(controls).toMatch(/pause: csIcon\('pause', 18\)/);
+        expect(controls).toMatch(/play: csIcon\('play', 18\)/);
+        expect(controls).toMatch(/stop: csIcon\('stop', 18\)/);
+        expect(controls).not.toMatch(/fill="currentColor"/);
+        expect(html).toMatch(/<div id="demo-indicator" class="demo-indicator sb-chip"/);
+        const chip = svgAfter('<div id="demo-indicator"');
+        expect(chip.tag).toContain('stroke-width="1.8"');
+        expect(chip.inner).toBe(csIconInner('play'));
+        const overlays = readFileSync(path.join(repoRoot, 'public/styles/keystone-overlays.css'), 'utf8');
+        expect(overlays).toMatch(/#demo-indicator\.demo-indicator\.visible \{[^}]*animation: sb-demo-breathe var\(--sb-breath\)/);
+        const main = readFileSync(path.join(repoRoot, 'public/styles/main.css'), 'utf8');
+        expect(main).not.toMatch(/\.demo-indicator[^{]*\{/);
+        expect(overlays).not.toMatch(/#demo-indicator[^{]*\{[^}]*(16, 185, 129|#10b981)/);
+    });
+
+    it('turns the one chevron for every dropdown, the Hub\'s buttons and Serenity\'s world arrows', () => {
+        const select = readFileSync(path.join(repoRoot, 'src/ui/components/cosmic-select.js'), 'utf8');
+        expect(select).toContain("csIcon('chevron', 16, 'cs-icon--down')");
+        const settingsCss = readFileSync(path.join(repoRoot, 'public/styles/keystone-settings.css'), 'utf8');
+        const chevronPath = /<path d="([^"]+)"/.exec(csIconInner('chevron'))[1];
+        expect(settingsCss).toContain(`path d='${chevronPath}' transform='rotate(90 12 12)'`);
+        const bar = readFileSync(path.join(repoRoot, 'src/ui/serenity-mode/serenity-world-bar.js'), 'utf8');
+        expect(bar).toContain("csIcon('chevron', 22, 'serenity-world__chevron')");
+        expect(bar).not.toMatch(/'[‹›]'/);
+        for (const name of ['BreathingTab.js', 'SessionsTab.js', 'ThemeCollectionView.js', 'MusicCollectionView.js']) {
+            const text = readFileSync(path.join(repoRoot, 'src/ui/serenity-hub', name), 'utf8');
+            expect(text, name).not.toMatch(/aria-hidden="true">[→←]<\/span>/);
         }
     });
 });

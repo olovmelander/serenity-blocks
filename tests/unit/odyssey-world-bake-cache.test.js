@@ -25,7 +25,7 @@ import { getLevelRegistry } from '../../src/core/odyssey/LevelRegistry.js';
 const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
 const read = (file) => readFileSync(path.resolve(here, '../../src', file), 'utf8');
 
-const SMALL = { reliefRes: 32, shadowRes: 16, cloudField: false };
+const SMALL = { reliefRes: 32, shadowRes: 16 };
 
 beforeEach(() => { forgetWorldBake(); });
 afterEach(() => {
@@ -53,11 +53,6 @@ describe('the session keeps its bake', () => {
         const sameInputs = startWorldBake({ ...SMALL, forceSync: false, bandCount: 3 });
         expect(sameInputs.reused).toBe(true);
         expect(worldBakeKey({ ...SMALL, bandCount: 1, forceSync: true })).toBe(worldBakeKey(SMALL));
-        // The cloud specs and rail only count when the field is baked.
-        const unbakedField = {
-            ...SMALL, cloudSpecs: [{ id: 'x' }], railSamples: [{ x: 1, y: 2, z: 3 }],
-        };
-        expect(worldBakeKey(unbakedField)).toBe(worldBakeKey(SMALL));
         expect(worldBakeKey({ ...SMALL, shadowRes: 24 })).not.toBe(worldBakeKey(SMALL));
         expect(worldBakeKey({ ...SMALL, scatter: { spacing: 24 } })).not.toBe(worldBakeKey(SMALL));
 
@@ -81,9 +76,7 @@ describe('the session keeps its bake', () => {
 
     it('forgets a bake that failed, so the next request bakes again', async () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
-        const broken = {
-            ...SMALL, cloudField: true, cloudSpecs: [null], forceSync: true,
-        };
+        const broken = { ...SMALL, scatter: { rail: null }, forceSync: true };
         const failed = startWorldBake(broken);
         await expect(failed.done).rejects.toBeTruthy();
         expect(startWorldBake(broken).reused).toBeUndefined();
@@ -122,9 +115,17 @@ class ReplyingWorker {
                 reply({ stage: 'sunFields', sunFields, ms: 1 });
             }
             if (job.lane === 'plates') {
-                for (const stage of ['atlas', 'detail', 'macro', 'summit']) {
-                    reply({ stage, [stage]: { data: new Uint16Array(4) }, ms: 1 });
+                for (const stage of ['atlas', 'detail', 'macro']) {
+                    // (The detail record carries the sea's lace, 2026-11-21.)
+                    const plate = stage === 'detail' ? { data: new Uint16Array(4), lace: { data: new Uint8Array(4) } } : { data: new Uint16Array(4) };
+                    reply({ stage, [stage]: plate, ms: 1 });
                 }
+                // (The sculpt plate carries the tarn's own plate, 2026-11-20.)
+                reply({
+                    stage: 'summit',
+                    summit: { data: new Uint16Array(4), tarn: { data: new Uint16Array(4) }, lake: { data: new Uint16Array(4) } },
+                    ms: 1,
+                });
             }
             reply({ stage: 'done', lane: job.lane, ms: 1 });
         });
@@ -148,11 +149,10 @@ function keptCopy() {
         textures: {
             sunFields: { data: new Uint16Array(SMALL.shadowRes ** 2 * 4), res: SMALL.shadowRes },
             atlas: { data: new Uint16Array(4) },
-            detail: { data: new Uint16Array(4) },
+            detail: { data: new Uint16Array(4), lace: { data: new Uint8Array(4) } },
             macro: { data: new Uint16Array(4) },
-            summit: { data: new Uint16Array(4) },
+            summit: { data: new Uint16Array(4), tarn: { data: new Uint16Array(4) }, lake: { data: new Uint16Array(4) } },
         },
-        cloudField: null,
         scatter: null,
     };
 }
@@ -393,17 +393,23 @@ describe('the IndexedDB store', () => {
         const shortMirror = { ...copy, relief: { ...copy.relief, total: new Float32Array(3) } };
         expect(isUsableStoredWorldBake(shortMirror, request)).toBe(false);
         expect(isUsableStoredWorldBake(copy, { ...request, reliefRes: 64 })).toBe(false);
-        expect(isUsableStoredWorldBake(copy, { ...request, cloudField: true, cloudSpecs: [{}] })).toBe(false);
-        const withField = { ...copy, cloudField: { position: new Float32Array(9), masses: 1 } };
-        expect(isUsableStoredWorldBake(withField, { ...request, cloudField: true, cloudSpecs: [{}] })).toBe(true);
         const withForest = {
             ...copy,
             scatter: {
-                placements: [], buckets: new Map(), stats: { trees: 0 }, shade: { data: new Uint8Array(4) },
+                placements: [], buckets: new Map(), stats: { trees: 0 }, shade: { data: new Uint8Array(4) }, floor: { data: new Uint8Array(4) },
             },
         };
         expect(isUsableStoredWorldBake(withForest, { ...request, scatter: { spacing: 24 } })).toBe(true);
         expect(isUsableStoredWorldBake(null, request)).toBe(false);
+        // A copy kept before the drawn waters' plates rode on the sculpt plate's record (the tarn's
+        // 2026-11-20, the north lake's 2026-11-21) reads as a miss, so the board never draws a
+        // water it has no plate for.
+        ['tarn', 'lake'].forEach((water) => {
+            const summitWithout = { ...copy.textures.summit };
+            delete summitWithout[water];
+            const older = { ...copy, textures: { ...copy.textures, summit: summitWithout } };
+            expect(isUsableStoredWorldBake(older, request), `no ${water} plate`).toBe(false);
+        });
     });
 
     it('is kept only where there is IndexedDB and memory to spare', () => {
@@ -481,7 +487,9 @@ describe('the lake noise kept beside the world (perf audit 2026-10-28)', () => {
         const back = await readStoredLakeBake('L1', { res: 4 }, opts);
         expect(back.data).toBeInstanceOf(Uint16Array);
         expect(back.data[7]).toBe(7);
-        expect(back).toMatchObject({ res: 4, k: 2, periodP: 6, crc32: 123 });
+        expect(back).toMatchObject({
+            res: 4, k: 2, periodP: 6, crc32: 123,
+        });
         expect(await readStoredLakeBake('L2', { res: 4 }, opts)).toBeNull();
         expect(await readStoredLakeBake('L1', { res: 8 }, opts)).toBeNull();
         // The world's copy is untouched by the lake's.

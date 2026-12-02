@@ -16,7 +16,8 @@
     overflow: hidden;
     isolation: isolate;
     color: #d7e6ee;
-    font-family: 'Space Mono', monospace;
+    /* Keystone's faces: sentences in Manrope, the spaced capitals below in Unbounded. */
+    font-family: var(--sb-font-text, 'Manrope', sans-serif);
     pointer-events: auto;
     user-select: none;
 }
@@ -69,6 +70,8 @@
     position: relative;
     margin: 32px 0 0;
     color: #c8d6e6;
+    font-family: var(--sb-font-display, 'Unbounded', sans-serif);
+    font-weight: 500;
     font-size: clamp(8px, 1vw, 10px);
     letter-spacing: 0.24em;
     word-spacing: 0.12em;
@@ -79,6 +82,8 @@
 .cinematic-loading__variant {
     position: relative;
     color: #fff6e9b8;
+    font-family: var(--sb-font-display, 'Unbounded', sans-serif);
+    font-weight: 500;
     font-size: 10px;
     letter-spacing: 0.3em;
     text-indent: 0.3em;

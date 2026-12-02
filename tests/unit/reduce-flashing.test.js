@@ -169,6 +169,7 @@ describe('every world that writes a frame-wide flash scales it', () => {
     });
 
     it.each([
+        ['src/themes/himalayan-peak/himalayan-peak-world.js', /this\.hushDepth \* flashScale\(\)/],
         ['src/themes/crystal-cave/crystal-cave-world.js', /u\.flash\.value = .*flashScale\(\)/],
         ['src/themes/solar-eclipse/solar-eclipse-world.js', /u\.flash\.value = this\.flash \* flashScale\(\)/],
         ['src/themes/starlight/starlight-world.js', /power \* flashScale\(\)/],
@@ -178,6 +179,20 @@ describe('every world that writes a frame-wide flash scales it', () => {
         ['src/themes/chromadelic-highway/chromadelic-highway-world.js', /prefersReducedFlashing\(\) \? 0 :/],
         ['src/themes/voltage-storm/voltage-storm-world.js', /this\.reducedMotion \|\| prefersReducedFlashing\(\)/],
         ['src/themes/rainbow-terraces/rainbow-terraces-world.js', /setReducedMotion\(this\.reduced \|\| prefersReducedFlashing\(\)\)/],
+        // A perfect clear's storm light on the whole land, and the blast's thermal in the column.
+        ['src/themes/pyrestorm/pyrestorm-world.js', /const fs = flashScale\(\);[\s\S]*stormGlow\.valueAt\(time\) \* 0\.95 \* fs/],
+        ['src/themes/pyrestorm/pyrestorm-world.js', /1\.5 \* this\.thermalPower \* fs/],
+        // A quad's sunburst over a third of the sky, and a level's scan bar across all of it.
+        ['src/themes/neon-dusk/neon-dusk-world.js', /this\.raySwell\.valueAt\(t\) \* flashScale\(\)/],
+        ['src/themes/neon-dusk/neon-dusk-world.js', /this\.scan\.energy \* envelope \* flashScale\(\)/],
+        // Lightning far inside a cloud bank (a clock happening, and a deep chain's answer).
+        ['src/themes/painted-ages/painted-ages-world.js', /const scale = flashScale\(\);[\s\S]*h\.age\)[^;]*\* scale;[\s\S]*stormFlickerAt\) \* scale;/],
+        // Parhelion has no flash in its post: its frame-wide lights are written by the optics
+        // state. The burst of shafts round the stone, the night a perfect clear opens, and the
+        // rings that cross the plain.
+        ['src/themes/parhelion/sim/parhelion-optics-state.js', /this\._channel\(CH_RAYS, t\) \* flash/],
+        ['src/themes/parhelion/sim/parhelion-optics-state.js', /this\._channel\(CH_NIGHT, t\)\) \* flash/],
+        ['src/themes/parhelion/sim/parhelion-optics-state.js', /strength \* \(0\.4 \+ 0\.6 \* flash\)/],
     ])('%s', (file, pattern) => {
         expect(read(file)).toMatch(pattern);
     });

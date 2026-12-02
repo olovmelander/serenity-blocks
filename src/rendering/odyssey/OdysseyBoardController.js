@@ -14,8 +14,6 @@ import { OdysseyCameraController } from './OdysseyCameraController.js';
 import { ODYSSEY_WORLD_QUALITY, createOdysseyWorld } from './world/odyssey-world-renderer.js';
 import { awaitWorldBake, startWorldBake } from './world/odyssey-world-bake-loader.js';
 import { makeReliefSampler } from './world/odyssey-world-bake-data.js';
-import { ODYSSEY_CLOUD_FIELD_SPECS } from './world/odyssey-cloud-field-specs.js';
-import { cloudFieldSpecsForLook, resolveCloudLook } from './world/odyssey-cloud-looks.js';
 import { forestLodDistanceForTier } from './world/odyssey-forest-species.js';
 import {
     ONE_WORLD_APPLY_EXPOSURE,
@@ -89,7 +87,9 @@ import { getChapterProfile } from './chapter-environments/shared/chapter-profile
 import { pickByQualityTier } from './chapter-environments/shared/odyssey-quality-tier.js';
 import { applyOdysseyChapterMusic, releaseOdysseyBoardMusic } from '../../core/game-modes/odyssey-audio-policy.js';
 import { setOdysseyGltfRenderer } from './chapter-environments/shared/odyssey-gltf-loader.js';
-import { getOdysseyPathPointAt, resetOdysseyPathLayout, setOdysseyPathLayout } from './path-utils.js';
+import {
+    getOdysseyPathPointAt, getOdysseyWorldRailPointAt, resetOdysseyPathLayout, setOdysseyPathLayout,
+} from './path-utils.js';
 import { createStartupTrace } from './odyssey-startup-trace.js';
 import {
     buildChapterWarmSamples,
@@ -101,8 +101,11 @@ import {
 import { computeTravelFrontier, isHeldAtFrontier } from './odyssey-travel-frontier.js';
 import { resolveOdysseyPathHorizon } from './odyssey-path-horizon.js';
 import { resolveOdysseyPathInflowWeight } from './odyssey-path-inflow.js';
-import { plungeTravelExtraMs, resolveBlackHoleFall } from './transitions/odyssey-black-hole-fall.js';
+import { foldRideBetween, plungeTravelExtraMs, resolveBlackHoleFall } from './transitions/odyssey-black-hole-fall.js';
+import { breachTravelExtraMs, cityRideBetween, cityTravelExtraMs } from './transitions/odyssey-travel-measure.js';
 import { createFoldHypercubes } from './chapter-environments/odyssey-fold-hypercubes.js';
+import { resolveCh1CloseUp } from './odyssey-ch1-close-ups.js';
+import { resolveCh6CloseUp } from './odyssey-ch6-close-ups.js';
 import { prefersReducedMotion } from '../../themes/shared/reduced-motion.js';
 import { foldHypercubeCages } from './transitions/odyssey-fold-rooms.js';
 import { resolveChapterArrivalProgress, resolveOrbParkProgress } from './odyssey-chapter-arrival.js';
@@ -146,6 +149,31 @@ import {
 // Chapter 6's own fog tone — the void the world recedes into. Not the live fog: see the note
 // at the call site for why fading toward the CURRENT sky brightened the world instead.
 const ONE_WORLD_DEPARTURE_TARGET = new THREE.Color(ONE_WORLD_DEPARTURE_VOID);
+/**
+ * FROM ONE ORB TO THE NEXT (2026-11-25; the owner: "now when clicking an orb it snaps very fast").
+ * Measured in the running game, a click or an arrow key to an orb of the same chapter flew the eye
+ * 33 u from close-up to close-up in a fixed 0.8 s, at 100 u/s through the middle; to an orb of
+ * another chapter it rode 254 u of rail in 1.2 s, the view turning 120 degrees on the way. Both
+ * timings were older than the world they cross.
+ *
+ * - Inside a chapter the move is still one glide from close-up to close-up, but its time follows
+ *   the way: `least` ms, plus `perUnit` ms for every world unit the eye has to go, up to `most`
+ *   (the camera eases it with a smootherstep: OdysseyCameraController.updateAnimation).
+ * - A trip a player asks for across chapters rides the rail for at least `tripBase` ms plus
+ *   `tripPerJourney` ms for the whole journey's length (in proportion), up to `tripMost`, and then
+ *   settles into the close-up over `settle` ms. The rides that have their own measure (the fold,
+ *   the city, the journey's flow from an orb to the next, the opening sweep) keep it.
+ */
+export const ODYSSEY_ORB_GLIDE = Object.freeze({
+    least: 900,
+    perUnit: 26,
+    most: 2400,
+    tripBase: 1800,
+    tripPerJourney: 8000,
+    tripMost: 6000,
+    settle: 900,
+});
+
 // Chapters whose orb close-ups look along the rail (see _focusFramingFor), and how far off it.
 // `level`: how much of the rail's climb the close-up flattens out. Chapter 6 turns RIGHT of the
 // rail, further, and climbs with it (2026-10-19): its black hole hangs on the rail's own line
@@ -332,30 +360,20 @@ function readGlideCompileHeadStartMs() {
 
 /**
  * Everything the One World's boot bakes and its build read, for a board at `qualityName`: the
- * world lane, the cloud field and the forest scatter, from the URL levers and the active path
+ * world lane and the forest scatter, from the URL levers and the active path
  * layout (the rail samples).
  */
 function readWorldBuildOptions(qualityName) {
     const weakLane = qualityName === 'Minimal' || qualityName === 'Low';
     const q = ODYSSEY_WORLD_QUALITY[weakLane ? 'low' : 'high'] || ODYSSEY_WORLD_QUALITY.high;
-    const cloudField = !readBooleanUrlFlag('odysseyWorldNoCloudField');
-    const cloudFieldCount = Number.parseInt(readUrlValue('odysseyWorldCloudFieldCount'), 10) || 0;
     const railSamples = Array.from({ length: 48 }, (_, i) => {
-        const pt = getOdysseyPathPointAt(i / 47);
+        const pt = getOdysseyWorldRailPointAt(i / 47);
         return { x: pt.x, y: pt.y, z: pt.z }; // plain points: structured-clone friendly
     });
-    // `?odysseyCloudLook=today|light|banks` (odyssey-cloud-looks.js). The look's layout decides
-    // the specs here, once, so the bake worker and the world sculpt and expect the same masses.
-    const cloudLook = resolveCloudLook(readUrlValue('odysseyCloudLook'));
-    const cloudSpecs = cloudFieldSpecsForLook(
-        cloudLook,
-        cloudFieldCount > 0 ? ODYSSEY_CLOUD_FIELD_SPECS.slice(0, cloudFieldCount) : ODYSSEY_CLOUD_FIELD_SPECS,
-        railSamples,
-    );
     // The forest scatter runs in the bake worker (it needs only the height mirror and the
     // rail); createOdysseyWorld builds the same options object and uses the landed result.
     const forestLodValue = readUrlValue('odysseyForestLod');
-    const scatter = readBooleanUrlFlag('odysseyWorldNoForest') || readBooleanUrlFlag('odysseyWorldForestV1')
+    const scatter = readBooleanUrlFlag('odysseyWorldNoForest')
         ? null
         : {
             spacing: q.treeSpacing,
@@ -367,7 +385,7 @@ function readWorldBuildOptions(qualityName) {
             lodDistance: forestLodDistanceForTier(qualityName),
         };
     return {
-        weakLane, q, cloudField, cloudFieldCount, cloudLook, cloudSpecs, railSamples, scatter,
+        weakLane, q, railSamples, scatter,
     };
 }
 
@@ -380,9 +398,6 @@ function worldBakeRequest(options) {
     return {
         reliefRes: options.q.reliefRes,
         shadowRes: options.q.shadowRes,
-        cloudSpecs: options.cloudSpecs,
-        railSamples: options.railSamples,
-        cloudField: options.cloudField,
         bandCount: Number.parseInt(readUrlValue('odysseyBakeBands'), 10) || undefined,
         scatter: options.scatter,
         forceSync: readBooleanUrlFlag('odysseyWorldBakeSync'),
@@ -561,6 +576,10 @@ export class OdysseyBoardController {
         this.container = container;
         this.getReducedMotion = options.getReducedMotion
             || (() => typeof window !== 'undefined' && window.settings?.reducedMotion === true);
+        // The free frame (FRAME_SHIFT in the camera): the UI's own reader of where it leaves the
+        // picture open, asked a few times a second.
+        this.getFrameFree = typeof options.getFrameFree === 'function' ? options.getFrameFree : null;
+        this._frameFreeAt = -Infinity;
         this.editorMode = !!options.editorMode;
         this.layoutOverride = options.layoutOverride || null;
         this.cinematicJourneyActive = options.cinematicJourneyActive !== false;
@@ -944,10 +963,13 @@ export class OdysseyBoardController {
         };
         this.boundHandlers = {
             mousemove: this.onMouseMove.bind(this),
-            // The look around comes back to the middle when the mouse leaves the window (over the
-            // map's panels it stays where it was: relatedTarget is then the panel).
-            mouseleave: (event) => {
-                if (!event?.relatedTarget) this.cameraController?.setLookPointer?.(0, 0);
+            // The look around comes back to rest when the mouse leaves the map: out of the window,
+            // and onto the map's own panels too. (It used to stay where it was over a panel. But the
+            // look is measured from the free frame's middle now, so the card's edge is a full turn
+            // to the right: reaching for Play would leave the view turned 16 degrees off the orb
+            // for as long as the cursor sat on the card.)
+            mouseleave: () => {
+                this.cameraController?.restLook?.();
             },
             click: this.onClick.bind(this),
             wheel: this.onWheel.bind(this),
@@ -1073,8 +1095,8 @@ export class OdysseyBoardController {
             chapterPositions: this.presentationLayout.chapterPositions,
             chapterLOD: this.chapterLodEnabled,
             // Tune the fast-scroll velocity threshold in-game: ?odysseyLodFastSpeed=0.004 (higher =
-            // only VERY fast scrolls drop detail; lower = medium scrolls do too). Default 0.0015
-            // (must stay below the ~0.0025/frame reachable at the 0.15 maxScrollVelocity cap).
+            // only VERY fast scrolls drop detail; lower = medium scrolls do too). Default 0.001
+            // (must stay below the ~0.0017/frame reachable at the 0.10 maxScrollVelocity cap).
             lodFastThreshold: Number.parseFloat(readUrlValue('odysseyLodFastSpeed')) || undefined,
         });
         this.environmentManager.configureChapterBuilds(this._chapterBuildGate());
@@ -1286,11 +1308,11 @@ export class OdysseyBoardController {
                 this.oneWorld = createOdysseyWorld({
                     prebaked,
                     quality: weakLane ? 'low' : 'high',
-                    // The forest's hero band rides FOREST_LOD_DISTANCE_BY_TIER. Flattened to
-                    // 200 on every tier by owner direction 2026-08-15 (post-carve, the island
-                    // is 26% smaller than when 200 measured over-budget on the integrated
-                    // lane); the plumbing stays so a tier split is a table edit, not a rewire.
+                    // The forest's tiers (FOREST_TIERS): where its near trees hand over to pictures,
+                    // and how many cards each draws.
                     qualityTier: this.qualityName,
+                    // ...and whether its leaves' edges can be softened by MSAA coverage.
+                    sceneMultisampled: this._builtQuality?.sceneSamples !== 0,
                     // The post stack owns exposure and applies ACES after it, so the world
                     // must not apply exposure a second time, and must hand over scene-linear
                     // values rather than the display-referred palette the playground wants.
@@ -1300,25 +1322,12 @@ export class OdysseyBoardController {
                     // Inside the board camera's 9,000 far plane, and inside the shipped
                     // r=4000 atmosphere backstop so the world's sky paints in front of it.
                     skyRadius: ONE_WORLD_SKY_RADIUS,
-                    // Bisect lever for the boot-stall investigation (see the plan's BLOCKER
-                    // note): the sheet's pipeline stays out of the in-game compile when it is
-                    // not mounted.
-                    // ⚠️ POLARITY FLIPPED 2026-08-14 — the owner retired the flat sheet in
-                    // favour of the sculpted field. It is opt-IN now, so the old
-                    // `?odysseyWorldNoClouds` lever no longer has anything to switch off and
-                    // is deliberately NOT read here: a flag that silently does nothing is how
-                    // the `odysseyWorldNoHeroes` bisect produced a wrong conclusion. Use
-                    // `?odysseyWorldCloudSheet=1` to bring the sheet back, and
-                    // `?odysseyWorldNoCloudField=1` to remove the field.
-                    clouds: readBooleanUrlFlag('odysseyWorldCloudSheet'),
-                    // HEROES RETIRED BY THE OWNER, 2026-08-14 — an art-direction call, not a
-                    // perf one (they measured 1-2 timer ticks). Two cloud MODELS in one sky do
-                    // not cohere: the smooth lobed icosphere masses read as a different object
-                    // class next to the deck's flat painted bands, and the owner circled them
-                    // in live play twice. Retired per the ADR-0015 pattern (module + tests +
-                    // this lever retained, mounting stops): ?odysseyWorldHeroes=1 restores the meshes
-                    // AND the deck's hero clearings, which ride the same option.
-                    heroes: readBooleanUrlFlag('odysseyWorldHeroes'),
+                    // The weather opens where the wall clock stands (world/odyssey-weather-clock.js),
+                    // so a session does not start on the last one's weather. The playgrounds leave
+                    // it at the world's 0, where a pinned `?t=` shot repeats.
+                    weatherPhase: (Date.now() / 1000) % 7200,
+                    // BISECT LEVER: ?odysseyWorldNoClouds=1 takes the sky's clouds away (world/odyssey-clouds.js).
+                    clouds: !readBooleanUrlFlag('odysseyWorldNoClouds'),
                     // Bisect lever for the painted-water plan's Wave 0: ?odysseyWorldNoWater=1
                     // removes the sea plate entirely. The water is one ungated DoubleSide
                     // transparent clipmap drawing across the whole act window and NOTHING in
@@ -1333,19 +1342,6 @@ export class OdysseyBoardController {
                     // ships), so `no-forest` REMOVES and forestMs is baseline minus
                     // configuration. docs/ODYSSEY_ACT2_FOREST_PLAN_2026-08.md §5 Wave 0a.
                     forest: !readBooleanUrlFlag('odysseyWorldNoForest'),
-                    // Forest plan Wave 0b — the PAINT PROBE, opt-in and shipping nothing:
-                    // ?odysseyWorldForestPaint=1 swaps the incumbent facet-normal forest for
-                    // blob normals + the banded ramp. Here as well as on the graded playground
-                    // rig because owner decision D0 may want the verdict taken in the real
-                    // game, and a probe only reachable from a rig invites "but does it hold
-                    // up in-game" as an unanswerable question.
-                    forestPaint: readBooleanUrlFlag('odysseyWorldForestPaint'),
-                    // The zoned species roster is the SHIPPED forest since the 2026-08-14
-                    // swap. `?odysseyWorldForestV1=1` restores the incumbent cone forest
-                    // (ADR-0015: retained, one flag from restoration). The migration flag
-                    // `odysseyWorldForestV2` is deliberately NO LONGER READ — a dead lever
-                    // reports innocence, not absence (the odysseyWorldNoHeroes lesson).
-                    forestV2: !readBooleanUrlFlag('odysseyWorldForestV1'),
                     // Ground plan Wave 0a — the ground's own pricing lever, opt-IN and
                     // shipping nothing: ?odysseyWorldFlatGround=1 keeps every triangle and
                     // every draw and withholds only the ground's fragment mesostructure, so
@@ -1369,29 +1365,15 @@ export class OdysseyBoardController {
                         const v = readUrlValue('odysseyForestLod');
                         return ['hero', 'mid', 'far'].includes(v) ? v : null;
                     })(),
-                    // Diagnostic re-shades of the deck, for the "keyed to something other than
-                    // the camera" defect class: ?odysseyWorldCloudDebug=lattice draws the
-                    // clipmap's ring structure over the shipped deck, =alpha draws the opacity
-                    // graph alone, =flat leaves only geometry. See createOdysseyWorld.
-                    cloudDebug: readUrlValue('odysseyWorldCloudDebug') || null,
-                    // The shipped Act II sky since 2026-08-14. `?odysseyWorldNoCloudField=1`
-                    // removes it for bisects; `?odysseyWorldCloudSheet=1` brings the retired
-                    // flat sheet back alongside or instead.
-                    // (Same reads as _readWorldBuildOptions — the bake and the build agree.)
-                    cloudField: !readBooleanUrlFlag('odysseyWorldNoCloudField'),
-                    // `?odysseyForestGreens=` (odyssey-forest-greens.js): the broadleaf palette.
-                    forestGreens: readUrlValue('odysseyForestGreens') || '',
-                    cloudFieldCount: Number.parseInt(readUrlValue('odysseyWorldCloudFieldCount'), 10) || 0,
-                    // `?odysseyCloudLook=` (odyssey-cloud-looks.js): the paint, and the specs the
-                    // bake sculpted, so the landed field matches the masses this build expects.
-                    cloudLook: this._worldBakeOptions?.cloudLook ?? null,
-                    cloudSpecs: this._worldBakeOptions?.cloudSpecs ?? null,
+                    // THE SEA OF CLOUDS under chapter 5's evening (world/odyssey-cloud-sea.js).
+                    // BISECT LEVER: ?odysseyNoCloudSea=1.
+                    cloudSea: !readBooleanUrlFlag('odysseyNoCloudSea'),
                     // Seat the Ch2 god-ray shafts along the real rail's submerged stretch — the
                     // SAME 48 plain points the bake used (item 2.1), so the worker's cloud LOD
                     // promotion and the main thread's seating agree.
                     railSamples: this._worldBakeOptions?.railSamples ?? Array.from(
                         { length: 48 },
-                        (_, i) => getOdysseyPathPointAt(i / 47),
+                        (_, i) => getOdysseyWorldRailPointAt(i / 47),
                     ),
                 });
                 this.scene.add(this.oneWorld.group);
@@ -1420,7 +1402,7 @@ export class OdysseyBoardController {
                 getReducedMotion: this.getReducedMotion,
                 // Tune scroll FEEL in-game. scrollSpeed = sensitivity (the primary mousepad "too
                 // fast" lever): ?odysseyScrollSpeed=0.05 (slower) .. 0.15 (old). Default 0.09.
-                // maxScrollVelocity = the hard-flick cap: ?odysseyMaxScroll=0.1 .. 0.4. Default 0.15.
+                // maxScrollVelocity = the hard-flick cap: ?odysseyMaxScroll=0.05 .. 0.4. Default 0.10.
                 scrollSpeed: Number.parseFloat(readUrlValue('odysseyScrollSpeed')) || undefined,
                 maxScrollVelocity: Number.parseFloat(readUrlValue('odysseyMaxScroll')) || undefined,
             },
@@ -3153,6 +3135,13 @@ export class OdysseyBoardController {
      * @private
      */
     _focusFramingFor(chapterId, progress) {
+        // Chapter 1: down across the shaft onto the lava lake, from a different side at each orb
+        // (odyssey-ch1-close-ups.js); the shared view met the shaft's wall.
+        if (chapterId === 1 && Number.isFinite(progress)) {
+            const end = this.presentationLayout?.chapterPositions?.[1];
+            const view = end > 0 ? resolveCh1CloseUp(progress / end) : null;
+            return { viewDir: view };
+        }
         if (!ODYSSEY_FOCUS_ALONG_RAIL.has(chapterId) || !Number.isFinite(progress)) return { viewDir: null };
         // The SCENE's up, not world up: ch8's city stands on a near-vertical rail, so a world-up
         // framing looked at its orbs almost along the camera's own up and rolled the city to a
@@ -3167,6 +3156,22 @@ export class OdysseyBoardController {
         along.addScaledVector(up, -level * along.dot(up));
         if (along.lengthSq() < 1e-8) return { viewDir: null };
         along.normalize();
+        // Chapter 6: each orb beside the hero of its stretch of the chapter (odyssey-ch6-close-ups.js),
+        // once the chapter has published where its heroes hang; the rail's view until then.
+        if (chapterId === 6) {
+            const positions = this.presentationLayout?.chapterPositions;
+            const env6 = this.environmentManager?.environments?.get(6)?.group?.userData;
+            if (env6?.heroPlaces && positions?.[6] > positions?.[5]) {
+                const t = (p - positions[5]) / (positions[6] - positions[5]);
+                // The hole where it will stand for the eye parked here (it rides the rail).
+                const heroes = this._ch6CloseUpHeroes ?? (this._ch6CloseUpHeroes = { omen: new THREE.Vector3() });
+                heroes.planet = env6.heroPlaces.planet;
+                heroes.galaxyDir = env6.heroPlaces.galaxyDir;
+                if (!env6.omenAt?.(p, heroes.omen)) heroes.omen.copy(env6.heroPlaces.omen);
+                const view = resolveCh6CloseUp(t, getOdysseyPathPointAt(p), along, up, heroes);
+                if (view) return { viewDir: view, up };
+            }
+        }
         return { viewDir: along.applyAxisAngle(up, yaw).normalize(), up };
     }
 
@@ -3221,6 +3226,17 @@ export class OdysseyBoardController {
         const controller = this.cameraController;
         const followProgress = controller?.getFollowProgress?.();
         cam.userData.followProgress = Number.isFinite(followProgress) ? followProgress : null;
+        // How much the eye is in an orb's close-up, eased (0..1): chapter 6 holds its black hole at
+        // its own place while it is (cosmic-expanse.js, the lock), not on the close-up's aim, where
+        // it stood behind the orb's glass (the deep chapters audit, S2). Eased both ways over the
+        // camera's swing in and out, so the hole comes back onto the aim without a jump.
+        const now = performance.now();
+        const step = Math.min(0.1, Math.max(0, (now - (this._closeUpAt ?? now)) / 1000));
+        this._closeUpAt = now;
+        const closeUpTarget = controller?.mode === 'focus' ? 1 : 0;
+        const eased = this._closeUp ?? closeUpTarget;
+        this._closeUp = eased + ((closeUpTarget - eased) * (1 - Math.exp(-step * 3.5)));
+        cam.userData.closeUp = this._closeUp;
         if (!controller?.computeFollowFrame || !Number.isFinite(progress)) {
             cam.userData.railCamera = null;
             return;
@@ -3799,6 +3815,7 @@ export class OdysseyBoardController {
                         this.orbitEarth = createOrbitEarth({
                             haze: this.oneWorld?.hazeFor ?? null,
                             worldAir: this.oneWorld?.earthAirFor ?? null,
+                            qualityTier: this.qualityName,
                         });
                         this.scene.add(this.orbitEarth.mesh);
                     }
@@ -4829,8 +4846,13 @@ export class OdysseyBoardController {
         const reducedMotion = this.cameraController.prefersReducedMotion?.() === true;
         const currentChapter = currentBlendState?.activeChapter ?? targetChapter;
         const traveled = currentChapter !== targetChapter;
+        // Inside the black hole and through the city a trip between orbs rides the rail (both are
+        // longer than their share of progress, and their orbs far apart):
+        // odyssey-black-hole-fall.js foldRideBetween, odyssey-travel-measure.js cityRideBetween.
+        const foldRide = !traveled && (foldRideBetween(currentProgress, targetProgress, chapterPositions)
+            || cityRideBetween(currentProgress, targetProgress, chapterPositions));
 
-        if (traveled || options.chapterArrival === true || options.pathTravel === true) {
+        if (traveled || foldRide || options.chapterArrival === true || options.pathTravel === true) {
             await this._requestGlideChapters(currentChapter, targetChapter);
             if (!isCurrent()) return false;
             // A request can fail, still be pending, or resolve without creating scenery.
@@ -4845,9 +4867,19 @@ export class OdysseyBoardController {
             // Reduced motion cuts instead of gliding 0.9-3.5 s (audit 2026-10-18). A caller's
             // `minTravelDuration` is a floor under the computed trip, never a cap: the black
             // hole's plunge needs its extra time (audit 2026-10-23).
+            // A trip the player asked for with a click or a key across chapters takes its time
+            // (ODYSSEY_ORB_GLIDE); the rides with a measure of their own keep it.
+            const asked = traveled && !foldRide && options.pathTravel !== true && options.chapterArrival !== true
+                && options.minTravelDuration === undefined;
+            const calm = asked ? Math.min(
+                ODYSSEY_ORB_GLIDE.tripMost,
+                ODYSSEY_ORB_GLIDE.tripBase
+                    + (Math.abs(targetProgress - currentProgress) * ODYSSEY_ORB_GLIDE.tripPerJourney),
+            ) : 0;
             const duration = options.travelDuration
                 ?? (reducedMotion ? 0 : Math.max(
                     options.minTravelDuration ?? 0,
+                    calm,
                     this.computeTravelDuration(currentProgress, targetProgress),
                 ));
             const travelOptions = options.pathTravel === true || options.isPaused || options.isCurrent
@@ -4865,7 +4897,19 @@ export class OdysseyBoardController {
         // Chapter arrivals retain the authored follow-camera panorama; ordinary
         // orb selection still brings its node forward for inspection.
         if (options.focus !== false) {
-            let focusDuration = traveled ? 520 : 800;
+            // After a ride the eye settles into the close-up; inside a chapter the move is one glide
+            // from close-up to close-up, timed by how far the eye has to go (ODYSSEY_ORB_GLIDE).
+            let focusDuration = ODYSSEY_ORB_GLIDE.settle;
+            if (!(traveled || foldRide)) {
+                const eye = this.camera?.position;
+                const far = eye?.distanceTo && nodePosition?.isVector3
+                    ? Math.max(0, eye.distanceTo(nodePosition) - (this.cameraController.config?.focusDistance ?? 0))
+                    : 0;
+                focusDuration = Math.round(Math.min(
+                    ODYSSEY_ORB_GLIDE.most,
+                    ODYSSEY_ORB_GLIDE.least + ((Number.isFinite(far) ? far : 0) * ODYSSEY_ORB_GLIDE.perUnit),
+                ));
+            }
             if (reducedMotion) focusDuration = 0;
             const focused = await this.cameraController.focusOnNode(
                 nodePosition,
@@ -5172,6 +5216,13 @@ export class OdysseyBoardController {
         // Publish the travel frontier BEFORE the camera integrates this frame, so a chapter that
         // is not ready is never entered even for one frame.
         this._updateTravelFrontier();
+
+        // The picture's centre follows the part of the frame the UI leaves open (FRAME_SHIFT).
+        if (this.getFrameFree && !this.editorMode && this.time - this._frameFreeAt >= 0.12) {
+            this._frameFreeAt = this.time;
+            const free = this.getFrameFree();
+            if (free) this.cameraController?.setFrameCentre?.(free.x, free.y);
+        }
 
         // Feed director state to the path so it flows toward the head and reacts to beats.
         this.cameraController?.update(delta);
@@ -6050,7 +6101,10 @@ export class OdysseyBoardController {
         // A short trip through the black hole's plunge is given the time to show it (the camera
         // controller slows the trip there: CH7_PLUNGE_TRAVEL).
         const plunge = plungeTravelExtraMs(fromPosition, toPosition, this.presentationLayout?.chapterPositions);
-        return Math.round(900 + (distance * 2600) + plunge);
+        // ...and a short trip through the sea's surface the time to make the breach a moment, and
+        // a ride between two orbs of the city the time to ride its longer rail.
+        const city = cityTravelExtraMs(fromPosition, toPosition, this.presentationLayout?.chapterPositions);
+        return Math.round(900 + (distance * 2600) + plunge + city + breachTravelExtraMs(fromPosition, toPosition));
     }
 
     /**

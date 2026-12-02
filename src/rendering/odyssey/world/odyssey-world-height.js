@@ -23,6 +23,8 @@
  * the far-left flank and the Ch4 hero massif silhouette. Those numbers are pinned by tests.
  */
 
+import { odysseyMassifDelta } from './odyssey-massif-form-decode.js';
+
 /** Sea level. Ch2's ceiling and Ch3's water surface are the same world plane in the shipped build. */
 export const ODYSSEY_SEA_LEVEL = 287.31;
 
@@ -119,7 +121,18 @@ export const ODYSSEY_MASSIFS = Object.freeze([
     }),
     // NOTE the different datum: the shipped far-left flank sits 50u lower than the others.
     Object.freeze({
-        id: 'far-left', x: -1892.7, z: -1639.3, radius: 675, height: 430, exponent: 1.55, footY: 247.5556,
+        id: 'far-left',
+        x: -1892.7,
+        z: -1639.3,
+        radius: 675,
+        height: 430,
+        exponent: 1.55,
+        footY: 247.5556,
+        // Drawn as an older mountain since 2026-11-25 (ridgedMassifRise): a ridge running north-east,
+        // a rounder top, a shoulder down the ridge toward the meadows' view.
+        ridge: Object.freeze({
+            bearing: 0.62, squeeze: 0.62, exponent: 1.25, shoulder: Object.freeze([0.34, 0.62]),
+        }),
     }),
 ]);
 
@@ -178,6 +191,67 @@ const LAND_HALF_WIDTH = 2400;
 const NORTH_SHORE_FROM_Z = -2600;
 const NORTH_SHORE_TO_Z = -3400;
 
+/**
+ * THE SOUTH COAST'S LINE (2026-11-25). The shore every orb from the sea looks at was the contour of
+ * one smoothstep in z: a ruler-straight beach of one width from one side of the frame to the other,
+ * "a kerb" (the coast's audit). It bends now, along x:
+ *   - `bends`: coves (+, the shore laid back inland) and points (-, the land out into the sea), each a
+ *     compact (1 - u^2)^2 bump of `shift` u over `w` u either side of its `x`. The shelf's z is moved by
+ *     their sum, fully from the shore inland and fading out to sea across `seaward` (z), so the deep
+ *     flank (the reef's) keeps its form. The rail's landing and the reef's flank (x -340..90) are left as
+ *     they were: the glade's deer, the horses and the authored pines stand on that bank, and the reef
+ *     is planted on that slope.
+ *   - the beach: within `band` u of the sea's level the ground is laid back in a cove (its slope x
+ *     `cove` at the waterline, a wide flat beach and wide shallows) and stood up on a point (x `point`:
+ *     a narrow strand, the grass and the rock nearer the water), and a cove's beach carries little
+ *     of the relief (`reliefKeep`).
+ * Compact: nothing moves outside the bends' reach in x or seaward of `seaward[0]`.
+ */
+export const ODYSSEY_SOUTH_COAST = Object.freeze({
+    bends: Object.freeze([
+        Object.freeze({ x: -760, w: 200, shift: 32 }),
+        Object.freeze({ x: -490, w: 150, shift: -42 }),
+        Object.freeze({ x: 290, w: 200, shift: 48 }),
+        Object.freeze({ x: 560, w: 140, shift: -32 }),
+    ]),
+    seaward: Object.freeze([-70, -200]),
+    band: 28,
+    cove: 0.25,
+    point: 1.5,
+    /** The shift (u) at which a bend's beach is wholly a cove's or a point's. */
+    full: 36,
+    reliefKeep: 0.3,
+});
+const SC = ODYSSEY_SOUTH_COAST;
+
+/** How far the south shore is laid back (+) or brought out (-) at `x`, u. */
+export function odysseySouthCoastShift(x) {
+    let shift = 0;
+    for (let i = 0; i < SC.bends.length; i += 1) {
+        const b = SC.bends[i];
+        const u = (x - b.x) / b.w;
+        if (u > -1 && u < 1) shift += b.shift * ((1 - (u * u)) ** 2);
+    }
+    return shift;
+}
+
+/** The shore's lay at `x`: the beach band's slope factor at the waterline (< 1 a cove, > 1 a point). */
+function southCoastLay(shift) {
+    const t = Math.min(1, Math.abs(shift) / SC.full);
+    return shift >= 0 ? 1 - ((1 - SC.cove) * t) : 1 + ((SC.point - 1) * t);
+}
+
+/** The beach band laid back or stood up: monotonic, and the ground itself beyond `band`. */
+function southCoastBeach(shift, ground) {
+    if (shift === 0) return ground;
+    const d = ground - ODYSSEY_SEA_LEVEL;
+    const a = Math.abs(d);
+    if (a >= SC.band) return ground;
+    const k = southCoastLay(shift);
+    const t = a / SC.band;
+    return ODYSSEY_SEA_LEVEL + (d * (k + ((1 - k) * t * t * (3 - (2 * t)))));
+}
+
 /** The Ch3 basin — an inland lake bowl, sited past the shoreline rather than in the surf. */
 const BASIN_X = -150;
 const BASIN_Z = -520;
@@ -186,134 +260,87 @@ const BASIN_RZ = 330;
 const BASIN_DEPTH = 42;
 
 /**
- * THE NORTH LAKE (north-island plan Wave 1, owner-directed 2026-08-16). The 1C flyby made
- * the plateau behind the hero massif primary real estate — the climb's bank looks down
- * across it at p ≈ 0.55–0.68 — and the owner marked this shelf for a lake.
+ * THE NORTH LAKE (north-island plan Wave 1, owner-directed 2026-08-16; redrawn 2026-11-21). The
+ * 1C flyby made the plateau behind the hero massif primary real estate (the climb looks down
+ * across it at p 0.55-0.68), and the owner marked this shelf for a lake: "the lake on the edge of
+ * the orange autumn trees, significantly larger." The SITE is the owner's: the hollow at the
+ * massif's north-east foot, the west shore in green meadow under the massif's skirt, the east and
+ * north shores under the autumn birch and maple, the main body in the pocket the climb's rail
+ * camera sees, the water at 354 (below every rim), some 230k u^2 of it (the owner approved
+ * 228-250k).
  *
- * A COMPACT bowl, not a Gaussian like the Ch3 basin: the world-height suite pins the bare
- * plateau at (−220, −1500) to 0.05 u, and a Gaussian's tail still moves that probe by
- * −1.7 u from 300 u away. This profile is EXACTLY zero at rn ≥ 1 (the closing-taper law
- * the north coast paid for, enforced by construction), so the pin — at rn 1.35 — is
- * untouched by arithmetic, not by tolerance.
- *
- * `waterY` is the painted surface's seat (renderer-side). The floor carves to ~366–374
- * under relief; the rim stays at the plateau's own 384–390, so the waterline is drawn by
- * the DEPTH BUFFER where terrain rises through the disc — an organic shoreline for free,
- * with relief supplying the irregularity.
+ * A DRAWN SHORE (2026-11-21, after the tarn's redraw; Olov: "The ponds needs to have a better
+ * shape also"). It was three ellipse lobes joined (a main body, a north-west arm and a waist)
+ * with a noise inset on the rim, carved into the macro field: from the climb it read as a rounded
+ * bean, a swimming-pool cyan blot in a pale ring of rock (the carve's wall, the same steep drop all
+ * round). It is a drawn water now, the tarn's kind (see THE DRAWN WATERS below): an outline drawn
+ * by hand, clockwise from the west end, and a profile across it.
+ *   - the main open water in the rail-visible pocket, a wide shallow beach bay at its near (south)
+ *     end beside a blunt point, a cove on the west shore under the massif's skirt;
+ *   - a peninsula of autumn birch and maple running west from the east shore, an islet off its
+ *     tip, lying across the climb's view, and a north bay behind it;
+ *   - the north-west arm (the owner's) tapering round the conifer point, an islet midway, a far
+ *     basin at its end;
+ *   - the east shore under the gold and red trees, with a promontory and a bay.
+ * Its bank is long and gentle (`bank` 110 u): from 600-1000 u off, the ground eases into the
+ * water instead of dropping (the old wall painted as rock, a pale ring 50 px wide).
  */
-// waterY 374, not the first draft's 378: the plateau's own west edge sits at ~377, and a
-// waterline above it SPILLS — the flat disc would hang past the bowl over lower ground.
-// 374 tucks the surface under every rim azimuth (probed at rn 1.05: 36/36 above water).
-//
-// ⚠️ THE SITE IS OWNER-DIRECTED (2026-08-16, from the capture frames): "the lake on the
-// edge of the orange autumn trees, significantly larger." The autumn birch/maple mass
-// lives on the plateau's north-east (the region divide crosses ~(-435,-1500) to
-// (-537,-1700) up here, autumn to its east), which is ALSO the one plateau band the
-// settled rail camera provably frames — a pure-red debug disc at the earlier
-// circle-site (-450,-1790) never entered ANY 0.63-0.69 frame, while the drift mass
-// shows in all of them. West shore in green meadow, east shore under the orange trees.
-// Three earlier sites and two lying probe cameras are recorded in git history; the
-// lesson that survives: site set-pieces from capture pixels and owner direction, never
-// from a reimplemented camera.
-// FINAL SITE, triangulated with colour-coded debug discs through the DENSE-station rail
-// capture (sparse station lists leave sequence-dependent residual camera lag — see the
-// capture-harness traps): the disc at (100, 400, −1300) is the one that shows, in the
-// hollow at the massif's NE foot, at the west edge of the big autumn drift mass. The
-// lake fills that hollow: massif and conifers over the west shore, the orange birch and
-// maple mass at the east and north shores.
-// The pocket is real terrain: the probed shelf floor runs 343-356 here (the massif skirt
-// stands high over the west shore, the plateau rolls at the north and east), so the
-// water sits at 354 — below every natural rim azimuth — and the bowls only deepen the
-// middle rather than fighting a slope.
-//
-// TRIPLED AND SCULPTED (owner direction 2026-08-16): two overlapping lobes joined by the
-// module's own smoothMax make a bean — the main body in the rail-visible pocket, a
-// north-west arm bending around the conifer point toward the deep plateau (its far end
-// slips over the visual horizon from the rail, which is exactly how a big lake reads).
-// `odysseyNorthLakeRn` below is THE lake metric: the scatter's underwater kill, the
-// lakeshore ring, the contrast-gate exclusion and the tests all call it, so the
-// geometry has one owner and the calibrate-script mirror can no longer drift.
 export const ODYSSEY_NORTH_LAKE = Object.freeze({
     waterY: 354,
-    // Radii are the DISC extents. The shore meander below insets the carve within them,
-    // so the water body averages ~0.64 of these — and the margin that leaves is what
-    // buries the painted disc's own edge under terrain at every azimuth.
-    lobes: Object.freeze([
-        Object.freeze({
-            x: 280, z: -1500, rx: 348, rz: 280, depth: 48,
-        }),
-        Object.freeze({
-            x: -30, z: -1770, rx: 336, rz: 264, depth: 42,
-        }),
-        // The WAIST: the first two-lobe build read as two separate lakes — the neck's
-        // floor stood 6 u above the water (per-lobe rn-0.4 probes never sample it).
-        // This small lobe carves the neck itself, so the bean is one body of water.
-        Object.freeze({
-            x: 130, z: -1640, rx: 202, rz: 168, depth: 36,
-        }),
+    floorY: 320,
+    /** The shore, clockwise from the west end (world x, z). */
+    outline: Object.freeze([
+        [-238, -1858], [-232, -1893], [-200, -1915], [-150, -1925], [-105, -1905], [-60, -1888],
+        [-20, -1890], [18, -1910], [55, -1900], [95, -1876], [135, -1845], [180, -1852],
+        [212, -1880], [250, -1903], [300, -1912], [352, -1905], [395, -1885], [420, -1850],
+        [428, -1808], [426, -1778], [412, -1766], [365, -1764], [318, -1752], [278, -1730],
+        [284, -1702], [330, -1688], [385, -1690], [440, -1700], [490, -1712], [528, -1698],
+        [560, -1672], [566, -1630], [540, -1600], [505, -1588], [522, -1560], [555, -1535],
+        [568, -1495], [556, -1452], [538, -1415], [540, -1380], [520, -1342], [485, -1318],
+        [440, -1322], [395, -1360], [350, -1335], [310, -1345], [275, -1370], [240, -1400],
+        [222, -1440], [195, -1455], [165, -1475], [155, -1510], [178, -1545], [180, -1582],
+        [172, -1612], [160, -1640], [135, -1650], [100, -1655], [60, -1670], [20, -1695],
+        [-25, -1712], [-48, -1738], [-75, -1752], [-125, -1772], [-180, -1808],
+    ].map((p) => Object.freeze(p))),
+    /** Islets: one off the peninsula's tip, one midway along the north-west arm. */
+    islets: Object.freeze([
+        Object.freeze([[205, -1742], [215, -1757], [240, -1761], [254, -1749], [248, -1733], [224, -1729]]
+            .map((p) => Object.freeze(p))),
+        Object.freeze([[-64, -1803], [-54, -1816], [-30, -1819], [-16, -1806], [-26, -1792], [-50, -1791]]
+            .map((p) => Object.freeze(p))),
     ]),
+    isletRise: 4,
+    isletReach: 14,
+    ragged: Object.freeze([6, 2.5]),
+    raggedCells: Object.freeze([70, 26]),
+    // (A broad shelf, stepping down quickly: from the climb, 600-1000 u off, the turquoise is the
+    // water over the shelf, 1-4 u deep, and a narrow shelf left it a pixel wide; on a gentler one the
+    // first unit of water, where the sand shows through, read as a pale ring 15-30 u wide.)
+    shelf: Object.freeze([6, 30]),
+    // (Broad turquoise flats in some bays, a quick drop off others: a band of one width round the
+    // whole shore read as an outline.)
+    shelfVary: 1.3,
+    shelfSlope: Object.freeze([0.22, 0.12]),
+    shelfBank: Object.freeze([3, 14]),
+    drop: 60,
+    floor: 28,
+    roll: 5,
+    bank: 110,
+    beachRise: 2.5,
+    /** One unit of `odysseyNorthLakeRn` beyond the shore, in world units (the lakeshore ring's band). */
+    rnUnit: 300,
+    /** The drawn curve's pieces a span (shore, islets), and the profile's noise scales (u). */
+    curve: Object.freeze({ per: 8, isletPer: 6 }),
+    noise: Object.freeze({ shelfCell: 90, rollCells: Object.freeze([140, 50]), fineRoll: 1.5 }),
 });
 
 /**
- * THE SHORE MEANDER — why the waterline is not an ellipse.
- *
- * Measured on the first tripled build: the painted disc's edge was buried at every
- * azimuth, and the east shore STILL read as a hard geometric arc (the owner's report).
- * The reason is that the carve's own smoothstep reaches zero exactly at rn = 1, so on
- * flat ground — the east shelf is flat to ±2 u — the terrain crosses the water plane
- * within a hair of rn = 1 and the waterline traces the ellipse. Relief cannot break
- * that: it is ±1 u where the carve is ±40 u.
- *
- * So the CARVE BOUNDARY itself meanders, two octaves of the module's own value noise,
- * and the visible waterline is wherever that meandering bowl crosses the water plane —
- * bays, points, and a curvature that has nothing to do with an ellipse.
- *
- * ⚠️ ONE-SIDED BY CONSTRUCTION, and this is the invariant that keeps the paint honest.
- * The renderer draws plain ellipse discs at rn = 1 and knows nothing about this noise;
- * if the meander could push the carve OUTSIDE rn = 1 it would dig ground below the water
- * plane that no disc covers — a dry pit at lake level. The inset is therefore always
- * POSITIVE, so the carve stays strictly inside the disc, and the 0.06 floor keeps a
- * terrain margin (≈ 20 u on the main lobe) that buries the disc edge.
- */
-const NORTH_LAKE_SHORE_MIN_INSET = 0.06;
-const NORTH_LAKE_SHORE_MEANDER = 0.28;
-/** Where the bowl's wall begins, and how hard it cuts the water plane (see the carve). */
-const NORTH_LAKE_WALL_START = 0.74;
-const NORTH_LAKE_WALL_POW = 0.6;
-function northLakeShoreInset(x, z) {
-    const broad = valueNoise((x / 205) + 37.4, (z / 205) - 11.8);
-    const fine = valueNoise((x / 84) - 8.6, (z / 84) + 51.2);
-    return NORTH_LAKE_SHORE_MIN_INSET
-        + (((broad * 0.7) + (fine * 0.3)) * NORTH_LAKE_SHORE_MEANDER);
-}
-
-/**
- * Normalized lake distance, shore meander included: < 1 is inside the carve, and the
- * boundary is the meandering waterline rather than an ellipse. Every consumer — the
- * carve, the scatter's underwater kill, the lakeshore ring, the contrast-gate exclusion
- * and the tests — reads THIS function, so the organic outline is shared by construction
- * instead of by four copies agreeing.
- */
-export function odysseyNorthLakeRn(x, z) {
-    let best = Infinity;
-    const { lobes } = ODYSSEY_NORTH_LAKE;
-    for (let i = 0; i < lobes.length; i += 1) {
-        const lb = lobes[i];
-        const lx = (x - lb.x) / lb.rx;
-        const lz = (z - lb.z) / lb.rz;
-        best = Math.min(best, Math.sqrt((lx * lx) + (lz * lz)));
-    }
-    return best + northLakeShoreInset(x, z);
-}
-
-/**
  * THE NORTH HILLS (north-island plan Wave 2). Three soft swells that break the plateau's
- * pancake horizon behind the lake — the owner's "add hills". Same COMPACT profile as the
- * lake bowl (exactly zero at rn >= 1), for the same reason: the plateau pin and the lake's
- * own rim/water contract must be untouched by arithmetic. Sited so no swell reaches the
- * lake's waterline ring (H2's edge stops 20 u short of the north rim — a shore that RISES
- * beyond the water without lifting it), and all complete well south of the coast taper's
- * release at z = -2600.
+ * pancake horizon behind the lake — the owner's "add hills". A COMPACT profile (exactly zero
+ * at rn >= 1), so the plateau pin is untouched by arithmetic. They were sited so no swell
+ * reached the old lake bowl's waterline ring; the drawn lake (2026-11-21) is applied over the
+ * ground with its own profile, so its waterline and bank are its own whatever a swell adds
+ * under them. All complete well south of the coast taper's release at z = -2600.
  */
 const NORTH_HILLS = Object.freeze([
     Object.freeze({
@@ -653,13 +680,39 @@ export function massifTerm(massif, x, z) {
 // ── the field ────────────────────────────────────────────────────────────────────
 
 /**
- * MACRO form — analytic and smooth. Ocean floor, the landmass that carries the shore, the Ch3
- * basin, and the four canonical peaks joined with a smooth max.
+ * A massif drawn as an OLDER mountain (2026-11-25, the mountain's audit M8: the far peak was the hero's
+ * own needle cone in small): a ridge, longer along `ridge.bearing` than across it, with a rounder top
+ * (`ridge.exponent`) and a lower shoulder down the ridge (`ridge.shoulder`: where along it, as a share of
+ * the radius, and how high, as a share of the crown). Its crown stays the shipped one, exactly, at its
+ * shipped place; nothing reaches past its footprint (the across-ridge squeeze only shrinks it).
+ * @param {{radius: number, height: number, ridge: {bearing: number, squeeze: number, exponent: number, shoulder: number[]}}} m
+ * @param {number} dx
+ * @param {number} dz
  */
-export function odysseyWorldMacro(x, z) {
+function ridgedMassifRise(m, dx, dz) {
+    const R = m.ridge;
+    const c = Math.cos(R.bearing);
+    const sn = Math.sin(R.bearing);
+    const along = (dx * c) + (dz * sn);
+    const across = ((-dx * sn) + (dz * c)) / R.squeeze;
+    const body = Math.max(0, 1 - (Math.hypot(along, across) / m.radius));
+    const top = (body ** R.exponent) * m.height;
+    const sa = along - (R.shoulder[0] * m.radius);
+    const sBody = Math.max(0, 1 - (Math.hypot(sa, across) / (m.radius * 0.55)));
+    const shoulder = (sBody ** R.exponent) * m.height * R.shoulder[1];
+    return smoothMax(top, shoulder, 18);
+}
+
+/**
+ * The landmass and the Ch3 basin at (x, z), before the hills, the isles and the peaks: the shelf from
+ * the abyss to the shore plateau (its z moved by the south coast's bends, `coast`), the inland rise,
+ * both tapered in x and closed by the north coast.
+ */
+function shelfGround(x, z, coast) {
     // Continental shelf climbing from the abyss to the shore plateau, then a gentler inland
     // rise toward the peaks. Both taper laterally so the world returns to open ocean in x.
-    const shelfT = smoothstep01(SHELF_FROM_Z, SHELF_TO_Z, z);
+    const zc = coast === 0 ? z : z + (coast * smoothstep01(SC.seaward[0], SC.seaward[1], z));
+    const shelfT = smoothstep01(SHELF_FROM_Z, SHELF_TO_Z, zc);
     const inlandT = smoothstep01(INLAND_FROM_Z, INLAND_TO_Z, z);
     const lateralN = (x - LAND_X) / LAND_HALF_WIDTH;
     const lateral = Math.max(0, 1 - (lateralN * lateralN));
@@ -668,63 +721,36 @@ export function odysseyWorldMacro(x, z) {
     // `lateral` already returns it to ocean in x. See the constant block above.
     const northT = smoothstep01(NORTH_SHORE_TO_Z, NORTH_SHORE_FROM_Z, z);
     const land = ABYSS_Y + (((SHELF_RISE * shelfT) + (INLAND_RISE * inlandT)) * lateral * northT);
-
     // The Ch3 basin, scooped out so the chapter-3 lake has somewhere to sit.
     const bx = (x - BASIN_X) / BASIN_RX;
     const bz = (z - BASIN_Z) / BASIN_RZ;
     const basin = Math.exp(-((bx * bx) + (bz * bz))) * -BASIN_DEPTH;
+    return { land, basin };
+}
 
-    // The north lake's bowls: flat-ish floors, feathered rims, EXACT zero outside rn=1
-    // per lobe (the compact profile is what keeps the plateau pin honest). The lobes join
-    // through smoothMax so the shoreline waist is a smooth curve, not a crease — and the
-    // shore MEANDER is added to every lobe's radius, so the carve boundary (and therefore
-    // the waterline the depth buffer draws) wanders inside the disc instead of tracing an
-    // ellipse. One noise evaluation per sample, shared by the lobes.
-    //
-    // ⚠️ THE REJECT TEST COMES FIRST, AND IT IS WHY THE BAKE IS STILL FAST. This function
-    // runs once per texel of the macro plate (589k-1M samples at boot) and the shore noise
-    // is two value-noise octaves — by far the most expensive term here. Only 2.0% of the
-    // ±4500 plate is within any lobe, so the noise is evaluated only where it can matter.
-    // The rejection is EXACT rather than a heuristic: the inset is strictly positive
-    // (floor 0.06), so raw rn >= 1 gives rn_eff > 1, and the wall ramp is exactly 0 there.
-    // Squared radii, so the far case costs no sqrt either.
-    let lakeBowl = 0;
-    let nearestLobeRn2 = Infinity;
-    for (let i = 0; i < ODYSSEY_NORTH_LAKE.lobes.length; i += 1) {
-        const lb = ODYSSEY_NORTH_LAKE.lobes[i];
-        const lx = (x - lb.x) / lb.rx;
-        const lz = (z - lb.z) / lb.rz;
-        const rn2 = (lx * lx) + (lz * lz);
-        if (rn2 < nearestLobeRn2) nearestLobeRn2 = rn2;
-    }
-    if (nearestLobeRn2 < 1) {
-        const lakeInset = northLakeShoreInset(x, z);
-        let lakeCarve = 0;
-        for (let i = 0; i < ODYSSEY_NORTH_LAKE.lobes.length; i += 1) {
-            const lb = ODYSSEY_NORTH_LAKE.lobes[i];
-            const lx = (x - lb.x) / lb.rx;
-            const lz = (z - lb.z) / lb.rz;
-            const rn = Math.sqrt((lx * lx) + (lz * lz)) + lakeInset;
-            // ⚠️ A POWER RAMP, NOT A SMOOTHSTEP, AND THAT IS THE WHOLE SHORELINE.
-            //
-            // smoothstep has ZERO derivative at both ends, so a smoothstep bowl approaches its
-            // rim tangentially: measured on the previous build, 9 u inside the boundary the
-            // carve was only 1.3 u deep — a 0.15 slope. The lake floor therefore met the flat
-            // water plane at a grazing angle, and the intersection of two near-parallel
-            // surfaces snaps to whatever the terrain MESH does — straight triangle-edge
-            // segments and hard corners. That is the "sharp edge to the right" the owner saw,
-            // and no amount of shore meander fixes it, because the meander moves the boundary
-            // while the grazing crossing follows the mesh either way.
-            //
-            // `t^0.6` instead: 9 u inside the rim the carve is 10.7 u deep (slope 1.2), so the
-            // floor CUTS the water plane and the waterline lands where the field says it does
-            // — the meander, not the triangulation. The inner crease where the ramp meets the
-            // flat floor sits well under water. Compactness is unchanged: t is 0 at rn >= 1.
-            const wall = Math.max(0, Math.min(1, (1 - rn) / (1 - NORTH_LAKE_WALL_START)));
-            lakeCarve = smoothMax(lakeCarve, (wall ** NORTH_LAKE_WALL_POW) * lb.depth, 8);
-        }
-        lakeBowl = -lakeCarve;
-    }
+/**
+ * How much of a south cove's beach is beach at (x, z), 0..1: the cove's own weight inside the band
+ * round the sea's level. The relief stands back there (a laid-back beach is smooth sand).
+ */
+export function odysseySouthCoastBeachWeight(x, z) {
+    const coast = odysseySouthCoastShift(x);
+    if (coast <= 0 || z > SC.seaward[0]) return 0;
+    const g = shelfGround(x, z, coast);
+    const d = Math.abs(g.land + g.basin - ODYSSEY_SEA_LEVEL);
+    return Math.min(1, coast / SC.full) * (1 - smoothstep01(SC.band * 0.6, SC.band * 1.4, d));
+}
+
+/**
+ * MACRO form — analytic and smooth. Ocean floor, the landmass that carries the shore, the Ch3
+ * basin, and the four canonical peaks joined with a smooth max.
+ */
+export function odysseyWorldMacro(x, z) {
+    // The landmass and the Ch3 basin, the shelf's z moved by the south coast's bends.
+    const coast = odysseySouthCoastShift(x);
+    const shoreline = shelfGround(x, z, coast);
+
+    // (The north lake's bowl lived here until 2026-11-21: it is a drawn water now, applied over
+    // the whole field with the tarn's, odysseyNorthLakeProfile.)
 
     // The north hills: the same compact grammar, positive — and the same exact reject,
     // since smoothstep01(0.25, 1, hn) is 1 (contribution 0) for every hn >= 1.
@@ -756,11 +782,11 @@ export function odysseyWorldMacro(x, z) {
         const ix = x - isle.x;
         const iz = z - isle.z;
         if ((ix * ix) + (iz * iz) >= reach * reach) continue;
-        isles = Math.max(isles, isleRise(isle, isleRadius(isle, x, z), land));
+        isles = Math.max(isles, isleRise(isle, isleRadius(isle, x, z), shoreline.land));
     }
 
     // The north beach is drawn over everything else there (it replaces the steep coast).
-    const ground = northBeachBlend(x, z, land + basin + lakeBowl + hills + isles);
+    const ground = northBeachBlend(x, z, southCoastBeach(coast, shoreline.land + shoreline.basin + hills + isles));
 
     // THE PEAKS RISE FROM THE GROUND, they do not replace it.
     //
@@ -787,7 +813,7 @@ export function odysseyWorldMacro(x, z) {
         const t = Math.max(0, Math.min(1, cone / 0.35));
         const pedestalBlend = t * t * (3 - (2 * t));
         const pedestal = pedestalBlend * (m.footY - ground);
-        const peak = pedestal + ((cone ** m.exponent) * m.height);
+        const peak = pedestal + (m.ridge ? ridgedMassifRise(m, mdx, mdz) : ((cone ** m.exponent) * m.height));
         rise = smoothMax(rise, peak, 26);
     }
 
@@ -824,7 +850,10 @@ export function odysseyWorldDetailWeight(x, z) {
     const weight = 0.16 + (0.84 * strongest);
     // ...and almost none on the north beach: +-10 u of relief would break a 2-degree beach.
     const beachW = odysseyNorthBeachWeight(x, z);
-    return beachW > 0 ? weight * (1 - ((1 - ODYSSEY_NORTH_BEACH.reliefKeep) * beachW)) : weight;
+    // ...and less on a south cove's beach (its sand is laid back).
+    const coveW = odysseySouthCoastBeachWeight(x, z);
+    const kept = coveW > 0 ? 1 - ((1 - ODYSSEY_SOUTH_COAST.reliefKeep) * coveW) : 1;
+    return (beachW > 0 ? weight * (1 - ((1 - ODYSSEY_NORTH_BEACH.reliefKeep) * beachW)) : weight) * kept;
 }
 
 /** LOCAL RELIEF, baked to half-float. Frequency band is set by the bake resolution, not taste. */
@@ -852,134 +881,52 @@ export function odysseyWorldRelief(x, z) {
     return Math.max(-ODYSSEY_RELIEF_SCALE, Math.min(ODYSSEY_RELIEF_SCALE, relief));
 }
 
-// ── THE SUMMIT SCULPTED (2026-10-25, Act II masterpiece pass, step 2) ────────────────────────────
+// ── THE MASSIF'S FORM (2026-11-25, grown as a landform; it replaces the summit sculpt) ─────────
 
 /**
- * THE HERO SUMMIT, SCULPTED. The hero massif is a radial cone (`massifTerm`), and the relief bake
- * (8.8 u texels, ridged noise at ~450 u) cannot draw what makes a summit read as rock: from the
- * chapter-5 climb the eye is 150-550 u from the top for almost half the chapter, where a 5 u
- * ridge spans ~30 px. So the top of the hero gets its own form, at ~2 u (its own bake on the GPU,
- * `bakeSummitSculptData`), added to the drawn surface:
+ * THE HERO MASSIF'S FORM. The hero was a radial cone (`massifTerm`) under ridged noise, with a
+ * procedural top on it (a horn, four aretes, couloirs and a rock step every 22 u). Judged from the
+ * pixels (docs/ODYSSEY_MOUNTAIN_AUDIT_2026-11.md) it read as a cone with a layer cake wrapped round it.
  *
- *   - a HORN: the top ~200 u steepen into a sharper pyramid;
- *   - ARETES: four ridges stand out of the cone, one running straight down toward the climb
- *     (the camera looks up it from bearing ~90 deg the whole chapter, so the eye is led up it to
- *     the top) and two forming the left and right skylines; they meander as they descend;
- *   - FACES hollowed between them, carved by COULOIRS that converge on the top;
- *   - LEDGES: bands of rock steps across the faces.
+ * Now the mountain is grown in Blender (scripts/blender/odyssey/odyssey_massif.py): ridges drawn over
+ * the island's cone (a summit block with a main top, a notch and an eastern top; a long west arete to
+ * the left shoulder, a shorter, stepped east arete to the right one; two ribs down the climb's face;
+ * three ridges at the back), faces hollowed between them and a cirque on the south-east face; rain
+ * cutting gullies into couloirs and dropping fans at their feet, five hard beds standing as broken
+ * cliff bands, frost laying the loose ground at its angle of rest. Inside a clearance kept round the
+ * rail (46 u, opening at 65 degrees past 60 u) and faded out across the massif's foot, so the meadows,
+ * the tarn, the forest's floor and the animals' ground keep their height.
  *
- * Exactly zero beyond `reach` (the cone's middle and the meadows are untouched, and so are the
- * rail's clearances, the orbs' seats and the forest below); a delta in world units over the
- * height the rest of the field draws.
+ * It is shipped as the height it ADDS over the island's ground (macro + relief x weight) on the sculpt
+ * plate's square (`world/odyssey-massif-form.js`, decoded by `odyssey-massif-form-decode.js`), so this
+ * stays one delta over the field, the old sculpt's place: in the CPU height, the sculpt plate the
+ * ground reads, and everything that seats on either.
  */
 export const ODYSSEY_SUMMIT_SCULPT = Object.freeze({
     /** The hero apex (ODYSSEY_MASSIFS' hero). */
     x: -182.7,
     z: -1059.3,
-    /** The sculpt fades out by here (world units from the apex), and is whole inside `core`. */
-    reach: 470,
-    core: 290,
-    /** The bake's square (centred on the apex) and its texels per side (~2 u each). */
-    extent: 1000,
-    res: 512,
-    /** The horn: how much the top rises, and over what radius. */
-    hornHeight: 34,
-    hornRadius: 210,
-    /** The aretes: bearings (radians, from +x toward +z), how far they stand proud and the faces
-     * between them are hollowed (world units), and their half-width (u at the top, + per u). */
-    aretes: Object.freeze([Math.PI / 2, (Math.PI / 2) + 1.96, (Math.PI / 2) - 1.96, (Math.PI / 2) + Math.PI]),
-    areteLift: 24,
-    faceHollow: 18,
-    areteWidth: 9,
-    areteWiden: 0.075,
-    /** Couloirs down the faces: spacing across the face and depth (u). */
-    couloirSpacing: 27,
-    couloirDepth: 9,
-    /** Ledges: their spacing in height and how much of each step is kept (0 = smooth cone). */
-    ledgeSpacing: 22,
-    ledgeStrength: 0.42,
+    /** The form's own square: it is zero beyond its border (ODYSSEY_MASSIF_GRID). */
+    reach: 640,
 });
 
-const SUMMIT = ODYSSEY_SUMMIT_SCULPT;
-const HERO_CONE = Object.freeze({ radius: 603, height: 720, exponent: 1.7 });
+/**
+ * The massif's form at (x, z): the height it adds over the island's ground, world units (0 off its
+ * square and across the massif's foot).
+ * @param {number} x
+ * @param {number} z
+ * @returns {number}
+ */
+export function odysseySummitSculpt(x, z) {
+    return odysseyMassifDelta(x, z);
+}
 
 function smoothstepRange(a, b, x) {
     const u = Math.min(Math.max((x - a) / (b - a), 0), 1);
     return u * u * (3 - (2 * u));
 }
 
-// Angle a - b wrapped to (-pi, pi].
-function angleDelta(a, b) {
-    let d = a - b;
-    while (d > Math.PI) d -= 2 * Math.PI;
-    while (d <= -Math.PI) d += 2 * Math.PI;
-    return d;
-}
-
-/**
- * The summit's sculpted delta at (x, z), world units (0 beyond `reach`).
- * @param {number} x
- * @param {number} z
- * @returns {number}
- */
-export function odysseySummitSculpt(x, z) {
-    const rx = x - SUMMIT.x;
-    const rz = z - SUMMIT.z;
-    const d2 = (rx * rx) + (rz * rz);
-    if (d2 >= SUMMIT.reach * SUMMIT.reach) return 0;
-    const d = Math.sqrt(d2);
-    const envelope = 1 - smoothstepRange(SUMMIT.core, SUMMIT.reach, d);
-    // Features grow in from the very top (a point has no faces) and ride the envelope out.
-    const grow = smoothstepRange(6, 60, d) * envelope;
-    const theta = Math.atan2(rz, rx);
-
-    // The horn.
-    const hornT = Math.max(0, 1 - (d / SUMMIT.hornRadius));
-    const horn = SUMMIT.hornHeight * hornT * hornT;
-
-    // The aretes: lateral distance from each ridge line (which meanders with radius).
-    // Each carries towers and notches along its length (gendarmes), so the skyline is broken.
-    let crest = 0;
-    let crestLift = 0;
-    for (let i = 0; i < SUMMIT.aretes.length; i += 1) {
-        const wobble = (0.13 * Math.sin((d * 0.012) + (i * 1.7))) + (0.05 * Math.sin((d * 0.031) + (i * 2.9)));
-        const lateral = angleDelta(theta, SUMMIT.aretes[i] + wobble) * d;
-        const width = SUMMIT.areteWidth + (SUMMIT.areteWiden * d);
-        const r = Math.exp(-((lateral / width) ** 2));
-        if (r > crest) {
-            crest = r;
-            const towers = valueNoise((d / 34) + (i * 13.1), i * 7.3);
-            crestLift = 0.45 + (1.1 * towers * towers);
-        }
-    }
-    const ridge = (crest * SUMMIT.areteLift * crestLift) - ((1 - crest) * SUMMIT.faceHollow);
-
-    // Couloirs: a ridged noise across the face (arc length about the camera's bearing, so the
-    // atan seam sits on the hidden back face), stretched down the fall line.
-    const across = angleDelta(theta, SUMMIT.aretes[0] + Math.PI) * d;
-    const warp = (valueNoise(d * 0.011, across * 0.004 + 3.1) - 0.5) * 22;
-    const n = valueNoise((across + warp) / SUMMIT.couloirSpacing, (d / 95) + 7.7);
-    const groove = (1 - Math.abs((n * 2) - 1)) ** 3;
-    const couloir = -groove * SUMMIT.couloirDepth * (1 - crest);
-
-    // Ledges: rock steps across the faces, on the cone's own height (warped so they are not rings).
-    const coneT = Math.max(0, 1 - (d / HERO_CONE.radius));
-    const coneH = ((coneT ** HERO_CONE.exponent) * HERO_CONE.height)
-        + ((valueNoise(across * 0.016, d * 0.016) - 0.5) * 26);
-    const step = coneH / SUMMIT.ledgeSpacing;
-    const stepFloor = Math.floor(step);
-    const stepped = (stepFloor + smoothstepRange(0.58, 1, step - stepFloor)) * SUMMIT.ledgeSpacing;
-    // ...in patches: whole bands where the rock is stepped, smooth slabs between them.
-    const ledgePatch = smoothstepRange(0.42, 0.68, valueNoise((across / 80) + 19.4, (d / 60) - 3.3));
-    const ledge = (stepped - coneH) * SUMMIT.ledgeStrength * (1 - crest) * ledgePatch;
-
-    // Fine rock: a ridged texture at ~14 u.
-    const rough = ((1 - Math.abs((valueNoise(x / 14 + 41.3, z / 14 - 7.9) * 2) - 1)) - 0.5) * 5;
-
-    return horn * envelope + ((ridge + couloir + ledge + rough) * grow);
-}
-
-// ── THE TARN (2026-10-26, Act II masterpiece pass, step 6) ──────────────────────────────────
+// ── THE TARN (2026-10-26, Act II masterpiece pass, step 6; redrawn 2026-11-20) ─────────────
 
 /**
  * THE TARN — the pond the chapter-3 basin was scooped for. The macro field has carried an inland
@@ -987,97 +934,405 @@ export function odysseySummitSculpt(x, z) {
  * north lake, the act's only other water above the sea, stands behind the hero massif from every
  * chapter 3-4 station and below the frame through the climb. So a small tarn is set in the basin's
  * meadow at the massif's foot, on the line the chapter-4 eyes look along: in frame and unblocked
- * from L20 to L23 (p 0.246-0.30, scored on the in-game camera), 160-270 u out and 60-80 u below
- * the eye, where its reflected rays rise into the hero massif's face, so the tarn mirrors the
- * mountain (the renderer's tarn material marches them over the height field).
+ * from L18 to L23 (p 0.23-0.30), 100-270 u out and 60-110 u below the eye.
  *
- * Two lobes joined into one bean, a meandering shore, a bowl whose floor is set ABSOLUTELY
- * (`floorY`, under `waterY`) rather than dug a fixed depth: the meadow round it rises from 294 u to
- * ~301 u across it, so a fixed-depth carve would flood the low side or leave the high side dry.
- * With the floor absolute, the waterline lands where the bank meets `waterY`. SITED ON THE FLAT:
- * the first site straddled the massif's foot, its west bank fell 25 u, and the ground shader
- * turned that slope to rock, a grey crater round the water; here the banks stay meadow, and the
- * wall ramp is wide (`TARN_WALL_START`) so they stay gentle. Exactly zero outside the lobes (the
- * forest scatter, the rail's clearances and the orbs see no change there).
+ * A DRAWN SHORE (2026-11-20, Olov: "improve the looks of the pond ... the ponds need to have a
+ * better shape"). It was three ellipses joined, and it read as three circles in a dug bowl: the
+ * lobes showed in the outline, the depth's plates ran in rings round each of them, and the bowl's
+ * wall (the same drop all the way round) stood as a dark ring in the meadow. Now the shore is an
+ * OUTLINE drawn by hand (`outline`, a closed curve through its points, world x and z, clockwise
+ * from the west end), the way a tarn lies in a meadow under a mountain:
+ *   - a small west pool and a wider main water, joined by a strait;
+ *   - one long point running out from the north shore, an islet off its tip;
+ *   - bays of different sizes on the south shore, none opposite another;
+ *   - the east end drawn out into a narrow inlet.
+ * A low noise moves the drawn line a few units in and out (`ragged`), so no stretch of it is a
+ * ruled curve.
+ *
+ * ACROSS THE SHORE the ground is a profile of the distance to that line, not a bowl:
+ *   - under the water a SHELF (the shallows, a gentle slope), then a drop to a floor that rolls
+ *     (`floor`, `roll`). The shelf is wide where the meadow lies flat by the water and narrow
+ *     under a rising bank, as it is in a real pond: so the pale shallows are a broad flat in the
+ *     east and the south-east and a thin line under the north shore;
+ *   - above it a low beach on the same slope, easing over `bank` units into the meadow's own
+ *     ground. Where the meadow stands high over the water (the west) that is a long gentle slope,
+ *     not a wall.
+ * The profile sets the ground ABSOLUTELY inside the shore (the waterline is the drawn line
+ * itself, whatever the meadow's height there was), and it is exactly the meadow's own ground
+ * beyond `bank` (the forest scatter, the rail's clearances and the orbs see no change there).
  */
 export const ODYSSEY_TARN = Object.freeze({
     waterY: 293.0,
-    floorY: 289.8,
-    lobes: Object.freeze([
-        Object.freeze({
-            x: -205, z: -428, rx: 60, rz: 42,
-        }),
-        Object.freeze({
-            x: -262, z: -432, rx: 62, rz: 44,
-        }),
-        Object.freeze({
-            x: -320, z: -440, rx: 50, rz: 36,
-        }),
-    ]),
+    /** The floor is never lower than this (the rolling floor's deepest, with room). */
+    floorY: 288.2,
+    /** The shore, clockwise from the west end (world x, z). */
+    outline: Object.freeze([
+        [-356, -446], [-350, -456], [-337, -463], [-321, -461], [-309, -453], [-300, -449],
+        [-290, -451], [-282, -457], [-274, -465], [-262, -466], [-250, -467], [-243, -464],
+        [-240, -457], [-236, -447], [-231, -441], [-227, -449], [-226, -460], [-220, -464],
+        [-207, -467], [-190, -467], [-174, -464], [-160, -459], [-150, -456], [-140, -449],
+        [-128, -443], [-136, -437], [-146, -428], [-152, -416], [-163, -406], [-178, -400],
+        [-194, -398], [-207, -403], [-214, -411], [-224, -409], [-236, -402], [-250, -398],
+        [-264, -399], [-275, -405], [-284, -413], [-292, -420], [-303, -422], [-318, -424],
+        [-334, -429], [-347, -436],
+    ].map((p) => Object.freeze(p))),
+    /** The islet off the point (its own closed line), and how high its back stands (u). */
+    islet: Object.freeze([
+        [-223.5, -433.5], [-215.5, -438.5], [-205, -436], [-202.5, -429.5], [-210.5, -425.5], [-221, -427],
+    ].map((p) => Object.freeze(p))),
+    isletRise: 1.5,
+    /** How far the low noise moves the drawn line in and out (u), and its two scales (u). */
+    ragged: Object.freeze([2.4, 1.0]),
+    raggedCells: Object.freeze([31, 12]),
+    /**
+     * The shelf: its width under a rising bank and on the flats (u), its slope there, and the
+     * meadow's height over the water at which a bank counts as flat or as rising (u).
+     */
+    shelf: Object.freeze([3, 14]),
+    /** How much a low noise widens and narrows the shelf along the shore (its share either way, doubled). */
+    shelfVary: 0.5,
+    shelfSlope: Object.freeze([0.16, 0.07]),
+    shelfBank: Object.freeze([1.5, 6.5]),
+    /** The drop from the shelf to the floor (u across), the floor's depth and its roll (u). */
+    drop: 15,
+    floor: 3.3,
+    roll: 0.9,
+    /** The bank: how far the profile reaches into the meadow, and how high the beach rises (u). */
+    bank: 34,
+    beachRise: 0.9,
+    /** One unit of `odysseyTarnRn` beyond the shore, in world units. */
+    rnUnit: 48,
     /** The meadow kept open round it (tarn distance): no tree stands nearer, so its banks show. */
     clearing: 1.55,
+    /** How far in from its shore the islet's back is risen whole (u). */
+    isletReach: 4.5,
+    /** The drawn curve's pieces a span (shore, islet), and the profile's noise scales (u). */
+    curve: Object.freeze({ per: 6, isletPer: 5 }),
+    noise: Object.freeze({ shelfCell: 27, rollCells: Object.freeze([38, 15]), fineRoll: 0.25 }),
 });
-const TARN_SHORE_MIN_INSET = 0.05;
-const TARN_SHORE_MEANDER = 0.22;
-const TARN_WALL_START = 0.42;
-const TARN_WALL_POW = 0.6;
 
-function tarnShoreInset(x, z) {
-    const broad = valueNoise((x / 62) + 13.1, (z / 62) - 41.7);
-    const fine = valueNoise((x / 23) - 27.4, (z / 23) + 8.3);
-    return TARN_SHORE_MIN_INSET + (((broad * 0.7) + (fine * 0.3)) * TARN_SHORE_MEANDER);
-}
-
-/** Normalized tarn distance, shore meander included: < 1 inside the carve (the north lake's rule). */
-export function odysseyTarnRn(x, z) {
-    let best = Infinity;
-    for (let i = 0; i < ODYSSEY_TARN.lobes.length; i += 1) {
-        const lb = ODYSSEY_TARN.lobes[i];
-        const lx = (x - lb.x) / lb.rx;
-        const lz = (z - lb.z) / lb.rz;
-        best = Math.min(best, Math.sqrt((lx * lx) + (lz * lz)));
+/** A closed curve through `points` (Catmull-Rom), as a dense polyline: `per` pieces a span. */
+function closedCurve(points, per) {
+    const n = points.length;
+    const out = [];
+    const c = (p0, p1, p2, p3, t) => 0.5 * ((2 * p1) + ((p2 - p0) * t)
+        + (((2 * p0) - (5 * p1) + (4 * p2) - p3) * t * t)
+        + (((3 * p1) - p0 - (3 * p2) + p3) * t * t * t));
+    for (let i = 0; i < n; i += 1) {
+        const p0 = points[(i - 1 + n) % n];
+        const p1 = points[i];
+        const p2 = points[(i + 1) % n];
+        const p3 = points[(i + 2) % n];
+        for (let k = 0; k < per; k += 1) {
+            const t = k / per;
+            out.push([c(p0[0], p1[0], p2[0], p3[0], t), c(p0[1], p1[1], p2[1], p3[1], t)]);
+        }
     }
-    return best + tarnShoreInset(x, z);
+    return out;
 }
 
 /**
- * The tarn's carve at (x, z) over a `ground` height there, world units (<= 0; 0 outside it). The
- * bowl's wall is the north lake's power ramp (it CUTS the water plane, so the waterline follows
- * the meander rather than the mesh), pulling the ground down toward the absolute floor.
+ * A closed polyline cut into chunks of consecutive segments, each with its bounding box, so a
+ * distance query can skip the chunks that cannot hold the nearest point (the tarn's plate bake
+ * asks some hundred thousand of them).
+ */
+function chunkedPolyline(poly, per = 12) {
+    const chunks = [];
+    for (let start = 0; start < poly.length; start += per) {
+        const end = Math.min(poly.length, start + per);
+        let x0 = Infinity;
+        let x1 = -Infinity;
+        let z0 = Infinity;
+        let z1 = -Infinity;
+        // Segment k runs from point k - 1 (the last for k = 0) to point k.
+        for (let k = start; k < end; k += 1) {
+            for (const p of [poly[k], poly[(k - 1 + poly.length) % poly.length]]) {
+                x0 = Math.min(x0, p[0]);
+                x1 = Math.max(x1, p[0]);
+                z0 = Math.min(z0, p[1]);
+                z1 = Math.max(z1, p[1]);
+            }
+        }
+        chunks.push({
+            start, end, x0, x1, z0, z1,
+        });
+    }
+    return { poly, chunks };
+}
+
+/** Signed distance (u) from (x, z) to a chunked closed polyline: negative inside it. */
+function polylineDistance(line, x, z) {
+    const { poly, chunks } = line;
+    const n = poly.length;
+    let best = Infinity;
+    let inside = false;
+    for (let c = 0; c < chunks.length; c += 1) {
+        const ch = chunks[c];
+        const ox = Math.max(ch.x0 - x, 0, x - ch.x1);
+        const oz = Math.max(ch.z0 - z, 0, z - ch.z1);
+        const near = (ox * ox) + (oz * oz) < best;
+        // A crossing to the right of the point can only come from a chunk that spans its z and
+        // reaches past its x.
+        const crosses = z >= ch.z0 && z <= ch.z1 && x <= ch.x1;
+        if (!near && !crosses) continue;
+        for (let k = ch.start; k < ch.end; k += 1) {
+            const a = poly[(k - 1 + n) % n];
+            const ax = a[0];
+            const az = a[1];
+            const ex = poly[k][0] - ax;
+            const ez = poly[k][1] - az;
+            if (near) {
+                const t = Math.max(0, Math.min(1, (((x - ax) * ex) + ((z - az) * ez)) / ((ex * ex) + (ez * ez))));
+                const dx = x - (ax + (ex * t));
+                const dz = z - (az + (ez * t));
+                best = Math.min(best, (dx * dx) + (dz * dz));
+            }
+            if (crosses && (az > z) !== ((az + ez) > z) && x < ((ex * (z - az)) / ez) + ax) inside = !inside;
+        }
+    }
+    return inside ? -Math.sqrt(best) : Math.sqrt(best);
+}
+
+/** Smootherstep on 0..1: no kink in the slope at either end. */
+function drawnEase(v) {
+    const t = Math.max(0, Math.min(1, v));
+    return t * t * t * ((t * ((t * 6) - 15)) + 10);
+}
+
+/**
+ * THE DRAWN WATERS (2026-11-20 the tarn, 2026-11-21 the north lake): a water whose shore is drawn
+ * by hand (`outline`, a closed curve through its points, and `islets`), moved a few units in and
+ * out by a low noise (`ragged`), with the ground across the shore a profile of the distance to
+ * that line:
+ *   - under the water a SHELF (the shallows, a gentle slope; wide where the bank lies flat by the
+ *     water, narrow under a rising bank), then a `drop` to a floor that rolls (`floor`, `roll`);
+ *   - above it a low beach on the same slope, easing over `bank` units into the ground's own;
+ *   - on an islet, a low back risen from its shore (`isletRise` over `isletReach`).
+ * The profile sets the ground ABSOLUTELY in the water (the waterline is the drawn line itself,
+ * whatever the ground there was), and it is exactly the ground's own beyond `bank`. Each water
+ * has its own plate (bakeDrawnWaterPlateData), which the shader takes the water from exactly.
+ * Built once per water from its frozen spec.
+ */
+function makeDrawnWater(W) {
+    const shore = chunkedPolyline(closedCurve(W.outline, W.curve.per));
+    const islets = (W.islets ?? (W.islet ? [W.islet] : []))
+        .map((points) => chunkedPolyline(closedCurve(points, W.curve.isletPer)));
+    /** How far the ragged line can stand from the drawn one (u). */
+    const raggedReach = W.ragged[0] + W.ragged[1];
+    /** Beyond this distance from the drawn line nothing of the water is left (u). */
+    const reach = W.bank + raggedReach;
+    /** The square the profile lives in, [x0, x1, z0, z1]: outside it the ground is its own. */
+    const box = Object.freeze(shore.poly.reduce((b, [x, z]) => [
+        Math.min(b[0], x - reach), Math.max(b[1], x + reach),
+        Math.min(b[2], z - reach), Math.max(b[3], z + reach),
+    ], [Infinity, -Infinity, Infinity, -Infinity]));
+    const ragged = (x, z) => ((valueNoise((x / W.raggedCells[0]) + 13.1, (z / W.raggedCells[0]) - 41.7) - 0.5) * 2 * W.ragged[0])
+        + ((valueNoise((x / W.raggedCells[1]) - 27.4, (z / W.raggedCells[1]) + 8.3) - 0.5) * 2 * W.ragged[1]);
+    /**
+     * Distance (u) to the waterline, the ragged noise included: negative in the water, positive on
+     * land (an islet is land). Outside the box it is the reach plus the way to the box, a lower
+     * bound that keeps growing (so a threshold on it can never cover the rest of the island).
+     */
+    const distance = (x, z) => {
+        if (x <= box[0] || x >= box[1] || z <= box[2] || z >= box[3]) {
+            return reach + Math.hypot(Math.max(box[0] - x, 0, x - box[1]), Math.max(box[2] - z, 0, z - box[3]));
+        }
+        const n = ragged(x, z);
+        let d = polylineDistance(shore, x, z) + n;
+        if (d > 0) return d;
+        // In the water: an islet's shore is a waterline too.
+        for (let i = 0; i < islets.length; i += 1) d = Math.max(d, -(polylineDistance(islets[i], x, z) + n));
+        return d;
+    };
+    /**
+     * The water at (x, z), over the `ground` the rest of the field draws there: the drawn height is
+     * `ground * (1 - weight) + target * weight`. In the water and on an islet the weight is 1 and
+     * the target is the profile's own height; on the bank the target is the beach and the weight
+     * eases from 1 at the waterline to 0 at `bank` units out. Also `d`, the distance to the
+     * waterline, and `flat`, how flat the bank lies by the water there (1 on the flats).
+     */
+    const profile = (x, z, ground) => {
+        const d = distance(x, z);
+        if (d >= W.bank) {
+            return {
+                target: ground, weight: 0, d, flat: 0,
+            };
+        }
+        const flat = 1 - smoothstepRange(W.shelfBank[0], W.shelfBank[1], ground - W.waterY);
+        const slope = W.shelfSlope[0] + ((W.shelfSlope[1] - W.shelfSlope[0]) * flat);
+        const N = W.noise;
+        if (d <= 0) {
+            const s = -d;
+            const shelf = (W.shelf[0] + ((W.shelf[1] - W.shelf[0]) * flat))
+                * ((1 - (W.shelfVary / 2)) + (W.shelfVary * valueNoise((x / N.shelfCell) + 3.9, (z / N.shelfCell) - 6.2)));
+            const floor = W.floor
+                + ((valueNoise((x / N.rollCells[0]) + 5.3, (z / N.rollCells[0]) - 2.1) - 0.5) * 2 * W.roll)
+                + ((valueNoise((x / N.rollCells[1]) - 9.7, (z / N.rollCells[1]) + 4.4) - 0.5) * 2 * N.fineRoll);
+            const lip = slope * shelf;
+            const depth = (slope * Math.min(s, shelf)) + (Math.max(floor - lip, 0) * drawnEase((s - (shelf * 0.7)) / W.drop));
+            return {
+                target: Math.max(W.waterY - depth, W.floorY), weight: 1, d, flat,
+            };
+        }
+        let target = W.waterY + Math.min(slope * d, W.beachRise);
+        let weight = 1 - drawnEase(d / W.bank);
+        for (let i = 0; i < islets.length; i += 1) {
+            const inIslet = -polylineDistance(islets[i], x, z);
+            if (inIslet > -raggedReach) {
+                const back = W.waterY + (W.isletRise * smoothstepRange(0, W.isletReach, inIslet + ragged(x, z)));
+                if (back > (ground * (1 - weight)) + (target * weight)) {
+                    target = back;
+                    weight = 1;
+                }
+            }
+        }
+        return {
+            target, weight, d, flat,
+        };
+    };
+    return {
+        shore, islets, reach, box, distance, profile,
+    };
+}
+
+/** A water's plate: its box at about `texel` u, `resX` across. */
+function drawnWaterPlate(box, resX) {
+    return Object.freeze({
+        box,
+        resX,
+        resZ: Math.round(resX * ((box[3] - box[2]) / (box[1] - box[0]))),
+    });
+}
+
+const TARN = makeDrawnWater(ODYSSEY_TARN);
+const NORTH_LAKE = makeDrawnWater(ODYSSEY_NORTH_LAKE);
+
+/**
+ * The square the tarn's profile lives in, [x0, x1, z0, z1]: outside it the meadow is its own.
+ * (The tarn's plate, the water's mesh and the ground's paint read it.)
+ */
+export const ODYSSEY_TARN_BOX = TARN.box;
+
+/** The drawn shore and the islet's, as dense closed polylines of [x, z] (before the ragged noise). */
+export function odysseyTarnLines() {
+    return { shore: TARN.shore.poly, islet: TARN.islets[0].poly };
+}
+
+/**
+ * THE TARN'S PLATE (2026-11-20): the tarn's form at ~0.6 u over ODYSSEY_TARN_BOX, its own small
+ * texture (bakeTarnPlateData), texel centres on the box's grid. The ground's shader takes the
+ * tarn from it EXACTLY, whatever the macro and relief plates draw under it (see
+ * odysseyTarnProfile): before, the tarn's carve rode on the shared sculpt plate as a delta from
+ * the analytic ground, and the plates the shader rebuilds that ground from stand up to a unit off
+ * it, which on a shelf sloping 1 in 10 moved the waterline by several units, in teeth.
+ */
+export const ODYSSEY_TARN_PLATE = drawnWaterPlate(ODYSSEY_TARN_BOX, 512);
+
+/**
+ * Distance (u) from (x, z) to the tarn's waterline, the ragged noise included: negative in the
+ * water, positive on land (the islet is land). Outside the tarn's box it is the reach plus the
+ * way to the box, a lower bound that keeps growing (not the true distance).
+ * @param {number} x
+ * @param {number} z
+ */
+export function odysseyTarnDistance(x, z) {
+    return TARN.distance(x, z);
+}
+
+/**
+ * Normalized tarn distance: < 1 in the water, 1 on the waterline, `rnUnit` world units a step
+ * beyond it (the measure the forest's clearing reads; see odysseyTarnDistance outside the box).
+ */
+export function odysseyTarnRn(x, z) {
+    return 1 + (TARN.distance(x, z) / ODYSSEY_TARN.rnUnit);
+}
+
+/**
+ * THE TARN AT (x, z), over the `ground` the rest of the field draws there (the drawn waters'
+ * profile; ODYSSEY_TARN's numbers).
+ * @param {number} x
+ * @param {number} z
+ * @param {number} ground
+ * @returns {{target: number, weight: number, d: number, flat: number}}
+ */
+export function odysseyTarnProfile(x, z, ground) {
+    return TARN.profile(x, z, ground);
+}
+
+/**
+ * The tarn's carve at (x, z) over a `ground` height there, world units (0 beyond the bank): the
+ * profile's height less the ground's (odysseyTarnProfile).
  * @param {number} x
  * @param {number} z
  * @param {number} ground the height the rest of the field draws here
  * @returns {number}
  */
 export function odysseyTarnCarve(x, z, ground) {
-    let nearest = Infinity;
-    for (let i = 0; i < ODYSSEY_TARN.lobes.length; i += 1) {
-        const lb = ODYSSEY_TARN.lobes[i];
-        const lx = (x - lb.x) / lb.rx;
-        const lz = (z - lb.z) / lb.rz;
-        nearest = Math.min(nearest, (lx * lx) + (lz * lz));
-    }
-    // Exact reject: the inset is strictly positive, so raw rn >= 1 is outside the carve.
-    if (nearest >= 1) return 0;
-    const inset = tarnShoreInset(x, z);
-    let wall = 0;
-    for (let i = 0; i < ODYSSEY_TARN.lobes.length; i += 1) {
-        const lb = ODYSSEY_TARN.lobes[i];
-        const lx = (x - lb.x) / lb.rx;
-        const lz = (z - lb.z) / lb.rz;
-        const rn = Math.sqrt((lx * lx) + (lz * lz)) + inset;
-        const t = Math.max(0, Math.min(1, (1 - rn) / (1 - TARN_WALL_START)));
-        wall = smoothMax(wall, t ** TARN_WALL_POW, 0.12);
-    }
-    wall = Math.min(1, wall);
-    return (Math.min(ODYSSEY_TARN.floorY, ground) - ground) * wall;
+    const p = TARN.profile(x, z, ground);
+    return (p.target - ground) * p.weight;
+}
+
+/** The square the north lake's profile lives in, [x0, x1, z0, z1]. */
+export const ODYSSEY_NORTH_LAKE_BOX = NORTH_LAKE.box;
+
+/** The north lake's drawn shore and its islets', as dense closed polylines of [x, z]. */
+export function odysseyNorthLakeLines() {
+    return { shore: NORTH_LAKE.shore.poly, islets: NORTH_LAKE.islets.map((l) => l.poly) };
+}
+
+/** The north lake's plate (bakeNorthLakePlateData): ~2.3 u over its box, the tarn's layout. */
+export const ODYSSEY_NORTH_LAKE_PLATE = drawnWaterPlate(ODYSSEY_NORTH_LAKE_BOX, 448);
+
+/**
+ * Distance (u) from (x, z) to the north lake's waterline: negative in the water, positive on land
+ * (the islets are land); outside its box, the reach plus the way to the box.
+ * @param {number} x
+ * @param {number} z
+ */
+export function odysseyNorthLakeDistance(x, z) {
+    return NORTH_LAKE.distance(x, z);
 }
 
 /**
- * THE SCULPT PLATE: one ~1.8 u plate (`bakeSculptPlateData`) for the two places the 8.8 u relief
- * cannot hold the form the eye needs — the hero summit (odysseySummitSculpt) and the tarn
- * (odysseyTarnCarve). A square round both; its border is outside either's reach, so a clamped
- * sampler reads 0 everywhere else.
+ * Normalized lake distance: < 1 in the water, 1 on the waterline, `rnUnit` (300) world units a
+ * step beyond it. THE lake metric: the forest scatter's underwater kill (rn <= 1) and its
+ * lakeshore ring (rn 0.95-1.30, from 15 u in the water to 90 u up the bank) read it.
+ * @param {number} x
+ * @param {number} z
+ */
+export function odysseyNorthLakeRn(x, z) {
+    return 1 + (NORTH_LAKE.distance(x, z) / ODYSSEY_NORTH_LAKE.rnUnit);
+}
+
+/**
+ * THE NORTH LAKE AT (x, z), over the `ground` the rest of the field draws there (the drawn
+ * waters' profile; ODYSSEY_NORTH_LAKE's numbers).
+ * @param {number} x
+ * @param {number} z
+ * @param {number} ground
+ * @returns {{target: number, weight: number, d: number, flat: number}}
+ */
+export function odysseyNorthLakeProfile(x, z, ground) {
+    return NORTH_LAKE.profile(x, z, ground);
+}
+
+/**
+ * The north lake's carve at (x, z) over a `ground` height there (0 beyond its bank).
+ * @param {number} x
+ * @param {number} z
+ * @param {number} ground
+ * @returns {number}
+ */
+export function odysseyNorthLakeCarve(x, z, ground) {
+    const p = NORTH_LAKE.profile(x, z, ground);
+    return (p.target - ground) * p.weight;
+}
+
+/**
+ * THE SCULPT PLATE: one ~1.8 u plate (`bakeSculptPlateData`) for the place the 8.8 u relief
+ * cannot hold the form the eye needs: the hero summit (odysseySummitSculpt). Its border is
+ * outside the summit's reach, so a clamped sampler reads 0 everywhere else. (It carried the tarn
+ * too until 2026-11-20; the tarn has its own plate now, ODYSSEY_TARN_PLATE.)
  */
 export const ODYSSEY_SCULPT_PLATE = Object.freeze({
     x: -182.7,
@@ -1087,15 +1342,17 @@ export const ODYSSEY_SCULPT_PLATE = Object.freeze({
 });
 
 /**
- * What the sculpt plate holds at (x, z): the summit's sculpt plus the tarn's carve, over the
- * `ground` the macro and relief draw there.
+ * The sculpted part of the drawn height at (x, z), over the `ground` the macro and relief draw
+ * there: the summit's sculpt (the sculpt plate), the tarn's carve and the north lake's (each
+ * water's own plate). The waters' boxes lie apart; the lake is laid over the summit's sculpt.
  * @param {number} x
  * @param {number} z
  * @param {number} ground
  * @returns {number}
  */
 export function odysseySculptDelta(x, z, ground) {
-    return odysseySummitSculpt(x, z) + odysseyTarnCarve(x, z, ground);
+    const summit = odysseySummitSculpt(x, z);
+    return summit + odysseyTarnCarve(x, z, ground) + odysseyNorthLakeCarve(x, z, ground + summit);
 }
 
 /**

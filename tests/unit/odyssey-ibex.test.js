@@ -19,6 +19,7 @@ import * as THREE from 'three/webgpu';
 import { context } from 'three/tsl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createOdysseyCameraRig } from './helpers/odyssey-camera-rig.js';
+import { describePerchFailure } from './helpers/odyssey-perch-diag.js';
 import {
     createDeerRig, deerFootAt, deerLeapAt, deerStateAt, planFootfalls, poseDeer,
 } from '../../src/rendering/odyssey/composition/odyssey-deer-herd.js';
@@ -115,15 +116,28 @@ describe('the ibex model', () => {
         expect(model.triangles).toBeLessThanOrEqual(2600);
         const { attributes } = model.geometry;
         const head = model.skeleton.findIndex((b) => b.name === 'head');
+        const jaw = model.skeleton.findIndex((b) => b.name === 'jaw');
         let hornVerts = 0;
+        let beardVerts = 0;
+        let lipVerts = 0;
         for (let i = 0; i < attributes._horn.count; i += 1) {
-            if (attributes._horn.getW(i) < 0.5) continue;
-            hornVerts += 1;
-            // A horn rides the head alone.
-            expect(Math.round(attributes._bones.getX(i) * 255)).toBe(head);
-            expect(attributes._weights.getX(i)).toBeGreaterThan(0.99);
+            const part = attributes._horn.getW(i);
+            if (part > 0.5) {
+                const isBeard = part > 1.5;
+                if (isBeard) beardVerts += 1;
+                else hornVerts += 1;
+                expect(Math.round(attributes._bones.getX(i) * 255)).toBe(isBeard ? jaw : head);
+                expect(attributes._weights.getX(i)).toBeGreaterThan(0.99);
+            } else {
+                for (let j = 0; j < 4; j += 1) {
+                    if (Math.round(attributes._bones.getComponent(i, j) * 255) === jaw
+                        && attributes._weights.getComponent(i, j) > 0.25) lipVerts += 1;
+                }
+            }
         }
         expect(hornVerts).toBeGreaterThan(60);
+        expect(beardVerts).toBeGreaterThan(0);
+        expect(lipVerts).toBeGreaterThan(6);
         // A nanny at life size: about 0.8 m at the withers, the hooves on y = 0, the buck's horns
         // sweeping up to ~1.3 m.
         const box = new THREE.Box3().setFromBufferAttribute(attributes.position);
@@ -195,7 +209,7 @@ describe('the ibex on the rock', () => {
                 const m = stats[i];
                 const leaping = deerLeapAt(animal, t).on;
                 for (const tree of trees) {
-                    m.clear = Math.min(m.clear, Math.hypot(tree.x - s.x, tree.z - s.z) - (0.6 * 4.6 * tree.scaleXZ));
+                    m.clear = Math.min(m.clear, Math.hypot(tree.x - s.x, tree.z - s.z) - (0.6 * tree.skirt));
                 }
                 m.slope = Math.max(m.slope, gradient(s.x, s.z));
                 m.dry = Math.min(m.dry, H(s.x, s.z) - ODYSSEY_SEA_LEVEL);
@@ -247,14 +261,18 @@ describe('the ibex on the rock', () => {
     });
 
     it('stands on the perch rocks: on its rock the hooves bearing weight are on the rock\'s top', () => {
-        const { rocks, topAt } = buildPerchTops(H);
+        const perch = buildPerchTops(H);
+        const { rocks, topAt } = perch;
         expect(rocks).toHaveLength(ODYSSEY_PERCH_ROCKS.length);
         let perchedFrames = 0;
         herd.forEach((animal) => {
             const perches = animal.member.spots.filter((spot) => spot[2] === 1);
             perches.forEach(([px, pz]) => {
                 // Every perch's top stands proud of the shelf where it is stood on.
-                expect(topAt(px, pz) - H(px, pz), `${animal.member.name} perch (${px}, ${pz})`).toBeGreaterThan(0.6);
+                const proud = topAt(px, pz) - H(px, pz);
+                // (A CI-only flake left this -Infinity: on failure the message says what the rocks were.)
+                const why = proud > 0.6 ? '' : describePerchFailure(perch, H, [px, pz]);
+                expect(proud, `${animal.member.name} perch (${px}, ${pz})${why}`).toBeGreaterThan(0.6);
             });
             if (!perches.length) return;
             for (let t = 0; t < animal.loop; t += 0.5) {

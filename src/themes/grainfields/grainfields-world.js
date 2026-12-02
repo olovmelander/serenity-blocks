@@ -6,6 +6,15 @@
  * shelterbelts' trees, the sky with its deck, the locks' sunbeams and the motes in the air; and
  * everything gameplay does to them (grainfields-reactions.js holds the event language).
  *
+ * What an event throws into the air over the stand reads at every hour, storm or not
+ * (grainfields-chaff.js): a lock lifts a puff of chaff in the piece's colour through its beam; a
+ * hard drop bursts a cloud of dust and a fountain of husks out of the barley; a clear's lane of
+ * wind carries the rows' chaff out along it; a twist raises a dust devil that walks the field
+ * (grainfields-devil.js), its flakes wound up round it; four lines burst light through the gate
+ * (grainfields-gate-rays.js) and their gust comes in across the barley with a wall of chaff
+ * streaming past the eye; a perfect clear's still air fills with gold dust rising; a level-up
+ * turns the day in time-lapse, the deck racing over.
+ *
  * How hot play runs (src/themes/shared/gameplay-surge.js) builds the storm's break across a run:
  * calm, the world as it stands; warm, the wind rises in the barley and the beams stand wider;
  * hot, the gusts race over the field, the deck runs faster and tears open even without a chain,
@@ -26,7 +35,7 @@ import {
     DECK, DEG, EYE, PIECE_COLORS, PLACES, RIG, TAU, TIMING, clamp, hexToLinear, rigFor, smooth,
 } from './grainfields-core.js';
 import {
-    HOURS, HourWheel, blendLight, copyLight, createLight, lightAt,
+    HOURS, HourWheel, applyHarvestNight, blendLight, copyLight, createLight, lightAt,
 } from './grainfields-hours.js';
 import { tierFor } from './grainfields-quality.js';
 import {
@@ -42,6 +51,9 @@ import { disposeGrainfieldsAssets, loadGrainfieldsAssets } from './grainfields-a
 import { createGrainSteps } from './grainfields-grain.js';
 import { createBeams } from './grainfields-beams.js';
 import { createMotes } from './grainfields-motes.js';
+import { CHAFF_KIND, DEVIL_WALK, createChaff } from './grainfields-chaff.js';
+import { createDevils } from './grainfields-devil.js';
+import { createGateRays } from './grainfields-gate-rays.js';
 import { createLensEars } from './grainfields-lens.js';
 import { createFort } from './grainfields-fort.js';
 import { createGeese } from './grainfields-geese.js';
@@ -52,10 +64,12 @@ import { createHerd } from './grainfields-herd.js';
 import { createTrample } from './grainfields-trample.js';
 import { createHerdShadow } from './grainfields-herd-shadow.js';
 
-import { GrainfieldsReactions } from './grainfields-reactions.js';
+import { GUST, GrainfieldsReactions, freeColumn } from './grainfields-reactions.js';
 import { cardUnion, fallbackLayout } from './grainfields-composition.js';
 
-export const GRAINFIELDS_PARTS = Object.freeze(['grain', 'land', 'lapporten', 'fort', 'trees', 'herd', 'geese', 'sky', 'beams', 'motes', 'lens']);
+export const GRAINFIELDS_PARTS = Object.freeze([
+    'grain', 'land', 'lapporten', 'fort', 'trees', 'herd', 'geese', 'sky', 'rays', 'beams', 'devils', 'chaff', 'motes', 'lens',
+]);
 export const REST_RIG = Object.freeze({ near: RIG.near, far: RIG.far });
 export const fovForAspect = (aspect) => rigFor(aspect).fov;
 export const PIECE_LINEAR = PIECE_COLORS.map((c) => hexToLinear(c));
@@ -67,8 +81,19 @@ const COUNTERS = [
 const emptyCounts = () => Object.fromEntries(COUNTERS.map((k) => [k, 0]));
 /** Session scalars a rebuild in place carries over. */
 const SNAPSHOT = Object.freeze([
-    'time', 'level', 'combo', 'peak', 'b2b', 'duskFrom', 'duskTarget', 'duskAt', 'levelUpAt',
+    'time', 'level', 'combo', 'peak', 'b2b', 'duskFrom', 'duskTarget', 'duskAt', 'levelUpAt', 'lapseFrom', 'lapseTo',
+    'lapseAt',
 ]);
+
+/**
+ * A level-up turns the day in time-lapse: over `span` seconds the deck runs `run` seconds of its
+ * drift further than the clock alone carries it (clouds racing over, their shadows with them).
+ */
+export const LAPSE = Object.freeze({ span: 5, run: 170 });
+/** A hard drop's burst is whole again this long after the last one (seconds). */
+const BURST_CLEARS = 3.5;
+/** Chaff's gold (linear), for what no piece gives its colour. */
+const CHAFF_GOLD = Object.freeze([1, 0.82, 0.45]);
 
 /** Where a four-line tear aims: the sun's ray to this height over the gate (metres). */
 const GATE_TEAR_HEIGHT = 1800;
@@ -229,7 +254,9 @@ export class GrainfieldsWorld {
         this.overrides = { hour: null };
         this.aspect = 16 / 9;
         this.viewportHeight = 1080;
-        this.layout = fallbackLayout(1920, 1080);
+        this.cssWidth = 1920;
+        this.cssHeight = 1080;
+        this.layout = fallbackLayout(this.cssWidth, this.cssHeight);
         this.layoutLive = false;
         this._camera = null;
         this._ray = [0, 0, 0];
@@ -252,6 +279,9 @@ export class GrainfieldsWorld {
         this.blaze = 0;
 
         this.u = createUniforms();
+        // The way from the eye to the gate (the four-line gust comes out of it).
+        const toGate = Math.hypot(PLACES.gate.x - EYE.x, PLACES.gate.z - EYE.z) || 1;
+        this.u.gustFront.value.set((PLACES.gate.x - EYE.x) / toGate, (PLACES.gate.z - EYE.z) / toGate, GUST.from, 0);
         this.textures = null;
         this.wheel = new HourWheel();
         this._hourLight = createLight();
@@ -291,6 +321,30 @@ export class GrainfieldsWorld {
         this.gustLead = 0;
         /** Flights out launched this run (each stirs where the next goes up). */
         this.skeins = 0;
+        // The level-ups' time-lapse: how far it stood when the last one came, how far it is asked
+        // to run in all, and when that was asked (none yet).
+        this.lapseFrom = 0;
+        this.lapseTo = 0;
+        this.lapseAt = -1e6;
+        /** When the last hard drop burst (its dust is still in the air a few seconds on). */
+        this.burstAt = -1e6;
+        /** The last piece locked: its colour (linear) and the side of the board it fell on. */
+        this.lastLock = { rgb: [1, 0.82, 0.45], side: 1 };
+        this.chaffSeed = 0x2f6e2b1;
+    }
+
+    /** A deterministic draw in [0, 1) for the chaff (reseeded by a seek: captures repeat). */
+    draw() {
+        this.chaffSeed = (this.chaffSeed + 0x6d2b79f5) >>> 0;
+        let z = this.chaffSeed;
+        z = Math.imul(z ^ (z >>> 15), z | 1);
+        z ^= z + Math.imul(z ^ (z >>> 7), z | 61);
+        return ((z ^ (z >>> 14)) >>> 0) / 4294967296;
+    }
+
+    /** How far the level-ups' time-lapses have carried the deck by `time` (seconds of its drift). */
+    lapseRun(time) {
+        return this.lapseFrom + (this.lapseTo - this.lapseFrom) * smooth(0, LAPSE.span, time - this.lapseAt);
     }
 
     // ── Build ─────────────────────────────────────────────────────────────────────
@@ -344,7 +398,10 @@ export class GrainfieldsWorld {
             yield 'takeoffs';
         }
         this.addPart('sky', createSky(u, t, tier));
+        this.addPart('rays', createGateRays(u, t));
         this.addPart('beams', createBeams(u, t, this.reactions));
+        this.addPart('devils', createDevils(u, t, this.reactions));
+        this.addPart('chaff', createChaff(u, t, Math.round(tier.motes * 0.5)));
         this.addPart('motes', createMotes(u, t, tier.motes));
         // The ears by the lens: nearer than it can focus, soft in the bottom corners.
         this.addPart('lens', createLensEars(u, t, { count: tier.lens }));
@@ -401,11 +458,13 @@ export class GrainfieldsWorld {
     /** The post marches the light in the air: the land then leaves the sunlit air to it. */
     setAirMarch(on) { this.u.airMarch.value = on ? 1 : 0; }
 
-    setViewport(width, height, aspect) {
+    setViewport(bufferWidth, bufferHeight, aspect, cssWidth = bufferWidth, cssHeight = bufferHeight) {
         if (aspect > 0) this.aspect = aspect;
         this.u.aspect.value = this.aspect;
-        this.viewportHeight = Math.max(1, height);
-        if (!this.layoutLive) this.layout = fallbackLayout(width, height);
+        this.viewportHeight = Math.max(1, bufferHeight);
+        this.cssWidth = cssWidth;
+        this.cssHeight = cssHeight;
+        if (!this.layoutLive) this.layout = fallbackLayout(this.cssWidth, this.cssHeight);
         this.parts.herd?.setView(this.herdView());
         this.warmTakeoffs();
         // Only the portrait lens looks down into the clearing round the eye.
@@ -415,7 +474,7 @@ export class GrainfieldsWorld {
     setLayout(rects, aspect) {
         if (aspect > 0) this.aspect = aspect;
         this.layoutLive = Boolean(rects);
-        this.layout = rects || fallbackLayout(1920, 1920 / Math.max(0.2, this.aspect));
+        this.layout = rects || fallbackLayout(this.cssWidth, this.cssHeight);
         this.parts.herd?.setView(this.herdView());
         this.warmTakeoffs();
     }
@@ -438,9 +497,9 @@ export class GrainfieldsWorld {
         const tanH = Math.tan(rig.fov * DEG * 0.5) * this.aspect;
         const bearingAt = (x) => rig.yaw + Math.atan((x * 2 - 1) * tanH) / DEG;
         const blocked = [];
-        const card = cardUnion(this.layout);
+        const card = this.layoutLive ? cardUnion(this.layout) : null;
         if (card) blocked.push([bearingAt(card.x0), bearingAt(card.x1)]);
-        const hud = this.layout?.hud;
+        const hud = this.layoutLive ? this.layout?.hud : null;
         if (hud) blocked.push([bearingAt(hud.x0), bearingAt(hud.x1)]);
         return { left: bearingAt(0), right: bearingAt(1), blocked };
     }
@@ -517,7 +576,12 @@ export class GrainfieldsWorld {
             layout: this.layout, aim, deck: this.deckState(), heat: level,
         });
         this.surge.lock(c, this.time);
+        if (gap) {
+            this.lastLock.rgb = gap.rgb;
+            this.lastLock.side = (c?.u ?? 0.5) < 0.5 ? -1 : 1;
+        }
         if (c?.hardDrop && !this.reducedMotion) this.parts.herd?.startle(this.time);
+        if (gap && !this.reducedMotion) this.lockChaff(gap, level);
         if (gap && !this.reducedMotion) {
             // Pigment dust of the piece's colour lifts through the beam (more of it, hotter).
             this.parts.motes?.burst({
@@ -549,11 +613,10 @@ export class GrainfieldsWorld {
         if (lines >= 4) this.counts.quads += 1;
         if (c?.twist) this.counts.twists += 1;
         if (c?.perfect) this.counts.perfects += 1;
-        const before = this.reactions.trails.length;
         const aim = (x, y, d) => this.aim(x, y, d);
         // A tear still open over the gate keeps its place (it is fed, not moved).
         const tearOpen = this.reactions.tear(this.time) > 0.05;
-        this.reactions.clear({ ...c, palette: PIECE_LINEAR }, this.time, { layout: this.layout, aim });
+        const added = this.reactions.clear({ ...c, palette: PIECE_LINEAR }, this.time, { layout: this.layout, aim });
         this.surge.clear(c, this.time);
         if (c?.perfect) this.launchSkein(this.time);
         if ((lines >= 4 || c?.b2b) && !tearOpen) {
@@ -567,6 +630,9 @@ export class GrainfieldsWorld {
         // A twist wheels the herd round, and its whirl lifts a spinning column of chaff.
         if (c?.twist) this.parts.herd?.wheel(this.time);
         const whirl = this.reactions.pulses[this.reactions.pulses.length - 1];
+        if (c?.twist) this.devilChaff(this.reactions.devils[this.reactions.devils.length - 1]);
+        if (lines >= 4) this.gustChaff(this.reactions.rowColour({ ...c, palette: PIECE_LINEAR }));
+        if (c?.perfect) this.stillChaff();
         if (c?.twist && whirl?.kind === 1) {
             this.parts.motes?.burst({
                 x: whirl.x,
@@ -583,7 +649,10 @@ export class GrainfieldsWorld {
             });
         }
         // Chaff of the rows' colours thrown up where each new lane starts (more for each wave).
-        this.reactions.trails.slice(before).forEach((tr) => {
+        const { trails } = this.reactions;
+        for (let lane = trails.length - added; lane < trails.length; lane++) {
+            const tr = trails[lane];
+            this.laneChaff(tr, lines, depth, c?.b2b);
             for (let k = 0; k < 3; k++) {
                 this.parts.motes?.burst({
                     x: tr.x + tr.hx * (8 + k * 9),
@@ -599,7 +668,344 @@ export class GrainfieldsWorld {
                     time: tr.at + k * 0.25,
                 });
             }
-        });
+        }
+    }
+
+    // ── What the events throw into the air (grainfields-chaff.js) ───────────────────
+
+    /**
+     * A flake's colour for a piece's (linear): a petal of that colour, a share of the field's own
+     * gold in it (husks and straw fly with the petals).
+     */
+    flakeColour(rgb, own = 0.75) {
+        return [
+            CHAFF_GOLD[0] + (rgb[0] * 1.5 + 0.1 - CHAFF_GOLD[0]) * own,
+            CHAFF_GOLD[1] + (rgb[1] * 1.5 + 0.1 - CHAFF_GOLD[1]) * own,
+            CHAFF_GOLD[2] + (rgb[2] * 1.5 + 0.1 - CHAFF_GOLD[2]) * own,
+        ];
+    }
+
+    /**
+     * A lock: a puff of chaff in the piece's colour lifts out of the stand where its beam lands.
+     * A hard drop bursts: a cloud of the field's dust, a fountain of husks through it and a crown
+     * of them thrown out low over the ears.
+     */
+    lockChaff(gap, heat = 0) {
+        const { chaff } = this.parts;
+        if (!chaff) return;
+        const r = () => this.draw();
+        const { share } = chaff;
+        const rgb = this.flakeColour(gap.rgb, 0.88);
+        const y = gap.footY + 0.9;
+        // A beam lands 26 to 140 m out: what it throws up is sized to its distance, so a far
+        // lock's puff stands about as tall beside the card as a near one's.
+        const far = clamp(Math.hypot(gap.footX - EYE.x, gap.footZ - EYE.z) / 26, 1, 3.4);
+        const lift = far ** 0.75;
+        // Fast play drops a piece a second: a whole burst for each would stand as one bank of dust
+        // over the gate. A burst is as big as the air has had time to clear since the last one
+        // (a quarter at least), so the first drop after a pause is the one that bursts.
+        const room = gap.hard ? clamp((this.time - this.burstAt) / BURST_CLEARS, 0.25, 1) : 1;
+        if (gap.hard) this.burstAt = this.time;
+        const flakes = Math.round((gap.hard ? 64 * (0.4 + 0.6 * room) : 42) * share * (1 + 0.4 * heat));
+        for (let i = 0; i < flakes; i++) {
+            const a = r() * TAU;
+            const d = Math.sqrt(r()) * gap.radius * 0.6;
+            // A hard drop's crown: one in three goes out low and fast.
+            const crown = gap.hard && i % 3 === 0;
+            const out = (crown ? 5 + r() * 5 : 0.5 + r() * 1.6) * lift;
+            chaff.fly({
+                x: gap.footX + Math.cos(a) * d,
+                y,
+                z: gap.footZ + Math.sin(a) * d,
+                vx: Math.cos(a) * out,
+                vy: (crown ? 1.4 + r() * 2 : (gap.hard ? 6 : 4.2) * (0.6 + r())) * lift,
+                vz: Math.sin(a) * out,
+                life: 3 + r() * 1.8,
+                size: (gap.hard ? 0.085 : 0.075) * (0.7 + r() * 0.8) * far,
+                rgb,
+                seed: r(),
+                time: this.time + r() * (gap.hard ? 0.18 : 0.5),
+            });
+        }
+        // The puff itself. A lock's: a few small clouds of the piece's pigment lifting off the
+        // ears. A hard drop's: a column of the field's dust thrown up through them, small clouds
+        // at many heights (one big one read as a ball), a breath of the pigment in it.
+        const puffs = Math.max(2, Math.round((gap.hard ? 14 * room : 3) * share));
+        for (let i = 0; i < puffs; i++) {
+            const a = r() * TAU;
+            const out = (gap.hard ? 0.8 + r() * 2.4 : 0.3 + r() * 0.7) * lift;
+            const up = (gap.hard ? 1.5 + r() * r() * 11 : 1 + r() * 1.6) * lift;
+            chaff.fly({
+                x: gap.footX + Math.cos(a) * 0.5,
+                y: y - 0.2,
+                z: gap.footZ + Math.sin(a) * 0.5,
+                vx: Math.cos(a) * out,
+                vy: up,
+                vz: Math.sin(a) * out,
+                life: (gap.hard ? 2.6 : 2.3) + r() * 1.2,
+                size: (gap.hard ? 0.45 + r() * 0.35 : 0.4 + r() * 0.25) * far,
+                grow: (gap.hard ? 1.3 + r() * 1.1 : 1 + r() * 0.6) * far,
+                kind: CHAFF_KIND.puff,
+                rgb: gap.rgb,
+                pigment: gap.hard ? 0.12 : 0.25,
+                seed: r(),
+                time: this.time + r() * (gap.hard ? 0.25 : 0.4),
+            });
+        }
+    }
+
+    /** Husks trace the wind in the air above the lane. Their arrangement and rhythm carry the clear. */
+    laneChaff(tr, lines, depth, backToBack) {
+        const { chaff } = this.parts;
+        if (!chaff) return;
+        const r = () => this.draw();
+        const rgb = this.flakeColour(tr.rgb, 0.7);
+        const n = Math.round((22 + 12 * lines + 6 * Math.min(depth, 5)) * chaff.share);
+        const sideX = -tr.hz;
+        const sideZ = tr.hx;
+        for (let i = 0; i < n; i++) {
+            const run = r();
+            let along = 5 + run * run * 40;
+            let across = (r() - 0.5) * tr.width * 0.48;
+            let lift = 1.8 + r() * 2.8;
+            let outward = 0;
+            let beat = 0;
+            if (backToBack) {
+                // A second difficult clear folds two crescents of straw up the same flank in succession.
+                const arc = run * Math.PI;
+                const second = i % 2;
+                along = 8 + (1 - Math.cos(arc)) * 9 + second * 7;
+                across += tr.side * Math.sin(arc) * (4 + second * 1.8);
+                lift += Math.sin(arc) * 5;
+                outward = tr.side * Math.cos(arc) * 2;
+                beat = second * 0.72;
+            } else if (lines === 2) {
+                // The wind divides round a patch of standing barley. The husks mark both banks.
+                const bank = i % 2 ? 1 : -1;
+                across += bank * (0.4 + 0.105 * along);
+                outward = bank * (1.9 + 2 * run);
+                lift += 0.9;
+            } else if (lines === 3) {
+                // Three successively taller, slanting breakers, near to far.
+                const rank = i % 3;
+                along = 7 + rank * 7.5 + run * 5;
+                across += (run - 0.5) * (5 + rank * 3);
+                lift += rank * 1.7 + 2 * Math.sin(run * Math.PI);
+                beat = rank * 0.19;
+            }
+            if (depth > 0) {
+                // Debris from a cascade arrives in separate, rising pulses within the clear.
+                const echo = i % Math.min(4, depth + 1);
+                beat += 0.32 * echo;
+                lift += 1.6 * echo;
+            }
+            const x = tr.x + tr.hx * along + sideX * across;
+            const z = tr.z + tr.hz * along + sideZ * across;
+            const speed = 5 + r() * 7;
+            const sideSpeed = outward + (r() - 0.5) * 1.8;
+            chaff.fly({
+                x,
+                y: groundHeight(x, z) + 0.95,
+                z,
+                vx: tr.hx * speed + sideX * sideSpeed,
+                vy: lift,
+                vz: tr.hz * speed + sideZ * sideSpeed,
+                life: 2.6 + r() * 1.6,
+                size: 0.07 * (0.7 + r() * 0.8),
+                rgb,
+                seed: r(),
+                // Thrown as the lane's head passes: nearest first.
+                time: tr.at + along / 70 + beat + r() * 0.14,
+            });
+        }
+        if (lines === 1 && depth === 0 && !backToBack) return;
+        // The dust follows the same fork, cross-wind ridges, or double crescent. At a full-field
+        // distance the individual husks can fall below a pixel; the translucent banks still read.
+        const bands = backToBack ? 2 : Math.min(lines, 3);
+        const puffs = bands * Math.max(2, Math.round(4 * chaff.share));
+        for (let i = 0; i < puffs; i++) {
+            const band = i % bands;
+            const run = (i + r()) / puffs;
+            let along = 7 + run * 22;
+            let across = 0;
+            let beat = 0;
+            if (backToBack) {
+                along = 8 + (1 - Math.cos(Math.PI * run)) * 9 + band * 7;
+                across = tr.side * Math.sin(Math.PI * run) * (4 + band * 1.8);
+                beat = band * 0.72;
+            } else if (lines === 2) {
+                across = (band ? 1 : -1) * (0.6 + 0.14 * along);
+            } else if (lines === 3) {
+                along = 7 + band * 7.5 + run * 5;
+                across = (run - 0.5) * (5 + band * 3);
+                beat = band * 0.19;
+            }
+            const x = tr.x + tr.hx * along + sideX * across;
+            const z = tr.z + tr.hz * along + sideZ * across;
+            const birth = tr.at + along / 70 + beat + 0.07 * r();
+            chaff.fly({
+                x,
+                y: groundHeight(x, z) + 1.05,
+                z,
+                vx: tr.hx * (3 + r() * 3),
+                vy: 2.1 + band * 0.8 + r() * 1.5,
+                vz: tr.hz * (3 + r() * 3),
+                life: 2.8 + r() * 1.2,
+                size: 0.32 + r() * 0.27,
+                grow: 0.95 + 0.024 * along + r() * 0.6,
+                kind: CHAFF_KIND.puff,
+                rgb: tr.rgb,
+                pigment: 0.35,
+                seed: r(),
+                time: birth + (depth > 0 ? 0.32 * (i % Math.min(4, depth + 1)) : 0),
+            });
+        }
+    }
+
+    /**
+     * A dust devil's own: flakes wound up round it in the last piece's colour (they leave its foot
+     * one after another as it turns, so they stand as a spiral that climbs), and the dust it
+     * flings out round its foot.
+     */
+    devilChaff(devil) {
+        const { chaff } = this.parts;
+        if (!chaff || !devil) return;
+        const r = () => this.draw();
+        const rgb = this.flakeColour(this.lastLock.rgb, 0.8);
+        const n = Math.round(84 * chaff.share * devil.power);
+        const y = groundHeight(devil.x, devil.z) + 0.6;
+        for (let i = 0; i < n; i++) {
+            const born = 0.25 + (i / n) * 4.6;
+            const climb = (3.4 + r() * 2.2) * (devil.height / 12.5);
+            chaff.fly({
+                // Where the devil's foot stands when this flake leaves it.
+                x: devil.x + DEVIL_WALK[0] * born,
+                y,
+                z: devil.z + DEVIL_WALK[1] * born,
+                kind: CHAFF_KIND.wound,
+                radius: devil.radius * (0.55 + r() * 0.6),
+                climb,
+                turn: devil.spin * (0.75 + r() * 0.5),
+                open: 0.15 + r() * 0.06,
+                life: (devil.height / climb) * (0.85 + r() * 0.25),
+                size: 0.08 * (0.7 + r() * 0.8),
+                rgb,
+                seed: r(),
+                time: devil.at + born,
+            });
+        }
+        const puffs = Math.max(3, Math.round(7 * chaff.share * devil.power));
+        for (let i = 0; i < puffs; i++) {
+            const a = r() * TAU;
+            const born = 0.1 + r() * 3.2;
+            chaff.fly({
+                x: devil.x + DEVIL_WALK[0] * born + Math.cos(a) * devil.radius,
+                y: y + 0.2,
+                z: devil.z + DEVIL_WALK[1] * born + Math.sin(a) * devil.radius,
+                vx: Math.cos(a) * (1.5 + r() * 2.5),
+                vy: 0.8 + r() * 1.6,
+                vz: Math.sin(a) * (1.5 + r() * 2.5),
+                life: 2.6 + r() * 1.4,
+                size: 0.4 + r() * 0.3,
+                grow: 1.2 + r() * 0.8,
+                kind: CHAFF_KIND.puff,
+                pigment: 0,
+                seed: r(),
+                time: devil.at + born,
+            });
+        }
+    }
+
+    /**
+     * Four lines' gust: as its front comes in across the stand it tears chaff out of the ears and
+     * carries it past the eye, a wall of husks streaming out of the gate's light (each flake is
+     * thrown when the front reaches it), the field's dust rolling in under it.
+     */
+    gustChaff(rows = CHAFF_GOLD) {
+        const { chaff } = this.parts;
+        if (!chaff) return;
+        const r = () => this.draw();
+        const d = this.u.gustFront.value;
+        const start = this.reactions.gustAt;
+        const tinted = this.flakeColour(rows, 0.45);
+        const n = Math.round(170 * chaff.share);
+        for (let i = 0; i < n; i++) {
+            const ahead = 3 + r() * 92;
+            const across = (r() - 0.5) * (30 + ahead * 0.9);
+            const x = EYE.x + d.x * ahead - d.y * across;
+            const z = EYE.z + d.y * ahead + d.x * across;
+            const speed = 15 + r() * 13;
+            chaff.fly({
+                x,
+                y: groundHeight(x, z) + 0.9 + r() * 0.4,
+                z,
+                vx: -d.x * speed + (r() - 0.5) * 3,
+                vy: 1.2 + r() * 4.4,
+                vz: -d.y * speed + (r() - 0.5) * 3,
+                life: 1.7 + r() * 1.1,
+                size: 0.075 * (0.7 + r() * 0.8),
+                rgb: i % 3 ? CHAFF_GOLD : tinted,
+                seed: r(),
+                time: start + (GUST.from - ahead) / GUST.speed + r() * 0.3,
+            });
+        }
+        const puffs = Math.max(4, Math.round(12 * chaff.share));
+        for (let i = 0; i < puffs; i++) {
+            const ahead = 16 + r() * 80;
+            const across = (r() - 0.5) * (40 + ahead);
+            const x = EYE.x + d.x * ahead - d.y * across;
+            const z = EYE.z + d.y * ahead + d.x * across;
+            chaff.fly({
+                x,
+                y: groundHeight(x, z) + 0.8,
+                z,
+                vx: -d.x * (5 + r() * 4),
+                vy: 1 + r() * 1.5,
+                vz: -d.y * (5 + r() * 4),
+                life: 2.4 + r() * 1.2,
+                size: 0.7 + r() * 0.5,
+                grow: 2.2 + r() * 1.4,
+                kind: CHAFF_KIND.puff,
+                pigment: 0,
+                seed: r(),
+                time: start + (GUST.from - ahead) / GUST.speed + r() * 0.2,
+            });
+        }
+    }
+
+    /**
+     * As the field falls still the seeds let go along two sweeping drifts. The far ends rise first,
+     * then the nearer ears open and the slower cream-coloured seed down follows the geese into the sky.
+     */
+    stillChaff() {
+        const { chaff } = this.parts;
+        if (!chaff) return;
+        const r = () => this.draw();
+        const n = Math.round(180 * chaff.share);
+        for (let i = 0; i < n; i++) {
+            const along = r();
+            const side = i % 2 === 0 ? -1 : 1;
+            const arch = Math.sin(along * Math.PI);
+            const column = 0.08 + 0.31 * along + (r() - 0.5) * 0.09;
+            const u = freeColumn(this.layout, 0, side < 0 ? column : 1 - column);
+            const distance = 13 + 30 * (1 - along) + 4 * arch + r() * 5;
+            const [x, y, z] = this.aim(u, 0.72, distance);
+            chaff.fly({
+                x,
+                y: y + 0.88,
+                z,
+                kind: CHAFF_KIND.wound,
+                radius: 0.3 + r() * 0.55,
+                climb: 0.54 + 0.53 * arch + 0.36 * r(),
+                turn: side * (0.26 + r() * 0.42),
+                open: 0.16,
+                life: 7 + r() * 3,
+                size: (0.042 + r() * 0.036) * (1 + distance / 80),
+                rgb: i % 3 === 0 ? [0.92, 0.62, 0.24] : [1.18, 1.04, 0.72],
+                seed: r(),
+                time: this.time + 0.25 + along * 2.15 + (side + 1) * 0.22 + 0.32 * r(),
+            });
+        }
     }
 
     onCombo(n) {
@@ -628,6 +1034,7 @@ export class GrainfieldsWorld {
         this.reactions.perfect(this.time);
         this.surge.crown(this.time);
         this.launchSkein(this.time);
+        if (!this.reducedMotion) this.stillChaff();
     }
 
     /** A twist that cleared nothing: a small whirl of wind in the stand, and the horses look up. */
@@ -638,6 +1045,7 @@ export class GrainfieldsWorld {
         const whirl = this.reactions.spin(c, this.time, { layout: this.layout, aim });
         if (!whirl || this.reducedMotion) return;
         this.parts.herd?.startle(this.time);
+        this.devilChaff(this.reactions.devils[this.reactions.devils.length - 1]);
         this.parts.motes?.burst({
             x: whirl.x,
             y: groundHeight(whirl.x, whirl.z) + 0.3,
@@ -680,6 +1088,12 @@ export class GrainfieldsWorld {
                 this.reactions.levelUp(time);
                 // A skein of geese lifts off the field and flies out through the gate.
                 this.launchSkein(time);
+                // The day turns in time-lapse: the deck races on from where it stands (never back),
+                // a whole run further than it was already asked to go (a second level-up while the
+                // first still runs adds its own, it does not replace what is left of the first).
+                this.lapseFrom = this.lapseRun(time);
+                this.lapseTo += LAPSE.run;
+                this.lapseAt = time;
             }
         }
         this.wheel.levelUp(n, time, silent || this.reducedMotion);
@@ -719,6 +1133,7 @@ export class GrainfieldsWorld {
         this.wheel.reset();
         this.reactions.reset();
         this.parts.motes?.reset();
+        this.parts.chaff?.reset();
         this.parts.herd?.reset(t);
         this.trample?.clear();
         this.herdShadow?.clear();
@@ -744,6 +1159,14 @@ export class GrainfieldsWorld {
         const L = this.dusk > 0.001
             ? blendLight(this._hourLight, this._duskLight, this.dusk * 0.85, this.light)
             : copyLight(this._hourLight, this.light);
+        applyHarvestNight(L, u.moon.value, this.dusk);
+        // A bank of damp air crosses the valley on a different clock from the sun. The
+        // hollows fill first. Behind it the ridgelines separate again in the clearer air.
+        const front = 0.64 * Math.sin(time * 0.032) + 0.36 * Math.sin(time * 0.071 + 1.6);
+        const humid = smooth(-0.7, 0.85, front);
+        L.cover = clamp(L.cover + 0.09 * front * (1 - this.dusk), 0.08, 0.96);
+        L.hazeDensity *= 0.65 + 0.28 * humid;
+        L.mistDensity *= 0.60 + 0.72 * humid;
         // How hot play runs (once a frame, on the world's clock): see the header.
         const heat = this.surge.sample(time);
         this.heat = heat;
@@ -792,10 +1215,14 @@ export class GrainfieldsWorld {
         // closed form that only grows while play is hot; reduced motion lets a little of it through).
         const motion = this.reducedMotion ? 0.3 : 1;
         this.deckLead += dt * (0.5 * level + 0.9 * fever) * motion;
-        u.drift.value.set((time + this.deckLead) * DECK_WIND[0], (time + this.deckLead) * DECK_WIND[1]);
+        const ran = time + this.deckLead + this.lapseRun(time);
+        u.drift.value.set(ran * DECK_WIND[0], ran * DECK_WIND[1]);
         // The events: gaps, trails, pulses, the storm's break, the tear, the flare, a clear sky
         // (after the drift: the gaps are written against the deck as it stands this frame).
         const fx = this.reactions.writeUniforms(u, time);
+        // (The shafts through the gate are a burst of light over a part of the frame: Reduce
+        // flashing softens them.)
+        fx.rays *= 0.55 + 0.45 * flashScale();
         fx.breaking = open;
         u.breaking.value = open;
         this.fx = fx;
@@ -806,6 +1233,11 @@ export class GrainfieldsWorld {
         const b2b = this.reactions.b2bShown(time);
         const blow = 1 + 0.55 * open + 0.06 * b2b + 0.22 * gale + 0.12 * fever;
         u.windStrength.value = L.wind * blow * (1 - 0.85 * fx.still);
+        // The breeze veers independently of the long cloud deck. Keep the gust texture's own
+        // frame fixed so a slow turn never swings a distant weather front across the horizon.
+        const veer = Math.sin(time * 0.061) * 0.21 + Math.sin(time * 0.023) * 0.16;
+        const windBearing = 0.6075 + veer * motion * (1 - fx.still);
+        u.windDir.value.set(Math.cos(windBearing), Math.sin(windBearing));
         // The beams stand in thicker dust the hotter play runs; under a perfect clear's open sky
         // (no deck for them to come through) they pale.
         this.beamGlow = (1 + 0.08 * level + 0.12 * fever) * (1 - 0.35 * fx.clearSky);
@@ -914,22 +1346,23 @@ export class GrainfieldsWorld {
         // The quads' light: the front's first moments flash over the frame; the rest is the front.
         const frontAge = this.time - this.reactions.flareAt;
         const kick = fx.flare * (1 - smooth(0.3, 1.6, frontAge));
-        // A chain's break lifts the light; four lines flare; a perfect clear's sky is the clearest.
-        // The iris closes as the fever's sun pours in and under a clear sky, so the gold stays gold.
-        // (And as the gate tears open: its light is in the air, so the land need not brighten.)
-        const iris = 1 - 0.07 * fever - 0.1 * fx.clearSky - 0.05 * fx.tear;
-        post.exposure = L.exposure * (1 + 0.05 * fx.breaking + 0.03 * fx.flare) * iris;
+        // Hold the hour's shadows while reserving highlight room for the direct sun,
+        // newly exposed field, and light concentrated in an opening over the gate.
+        const sunlight = L.sunUp * smooth(0.6, 3.5, L.sun[0]);
+        const opening = 0.06 * fx.breaking + 0.11 * fx.clearSky + 0.055 * fx.tear;
+        const iris = 1 / (1 + sunlight * (0.07 + opening + 0.11 * fever) + 0.025 * fx.flare);
+        post.exposure = L.exposure * iris;
         // (A perfect clear's air is rain-washed: crisp, and the colours with it.)
-        post.saturation = 1.12 + 0.06 * fx.breaking + 0.04 * level + 0.06 * fever + 0.06 * fx.clearSky;
+        post.saturation = 1.10 + 0.03 * fx.breaking + 0.025 * level + 0.035 * fever + 0.035 * fx.clearSky;
         // A clear sky lights all the air at once: hold the veil back so the gate stays crisp. The
         // fever's stronger sun is not let into the air (the gold is the land's, not a haze).
-        post.air = ((1 + 0.1 * fx.breaking + 0.06 * fx.tear) * (1 - 0.75 * fx.clearSky)) / (1 + 0.13 * this.blaze);
+        post.air = (1 - 0.72 * fx.clearSky) / (1 + 0.16 * this.blaze + 0.09 * fx.breaking);
         // Each event's kick rides on the light a moment (on a floor under rapid play); held low, so
         // the glare round the sun never veils the fells.
-        post.bloomBoost = (0.22 * fx.breaking + (0.2 * fx.flare + 0.12 * punch) * flashing) * (1 - 0.4 * fx.clearSky);
+        post.bloomBoost = (0.085 * fx.breaking + (0.14 * fx.flare + 0.08 * punch) * flashing) * (1 - 0.4 * fx.clearSky);
         // The flash is added after the exposure: scaled with it, it stays the same share of the
         // picture in a darker-exposed hour (the post scales it for Reduce flashing).
-        post.flash = 0.18 * kick * Math.min(1, L.exposure / 0.92);
+        post.flash = 0.095 * kick * Math.min(1, L.exposure / 0.92);
         post.flashColour = L.glow;
     }
 

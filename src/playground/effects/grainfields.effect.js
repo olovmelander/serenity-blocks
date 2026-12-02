@@ -14,7 +14,7 @@
  *   level=<n>                level n's station of the day (the light also turns with the clock
  *                            alone, one station every 100 s of `t` and never resting)
  *   hour=<place>             hold the light at a wheel place (0 storm break, 1 golden hour, 2 dusk,
- *                            3 dawn mist, 4 morning; fractions run the day between them)
+ *                            2.5 harvest moon, 3 dawn mist, 4 morning; fractions blend the light)
  *   parts=land,sky           draw only these parts
  *   falseColor=1             post debug view: band the pre-tone-map max channel
  *   noPost=1                 raw scene (no bloom/grade, no light in the air)
@@ -27,9 +27,11 @@
  *   look=x,y,z,fov           inspection lens: from the eye, look at a world point with this fov
  *   cam=x,y,z,tx,ty,tz,fov   a free camera: from one world point, look at another (inside the stand,
  *                            a plant against the sky)
- *   event=lock|drop|clear|quad|twist|perfect|levelUp|over   fire a gameplay event...
+ *   event=lock|drop|clear|quad|twist|spin|cascade|b2b|perfect|crown|levelUp|over
+ *                            replay a gameplay event (perfect includes the preceding quad)
  *   eventAge=<s>             ...and show it <s> seconds later (u=<0..1> column, row=<0..19>,
- *                            lines=<1..4>, color=<hex>)
+ *                            lines=<1..4>, color=<hex>). `twist` locks a piece and clears two
+ *                            lines with it; `spin` is the twist that clears nothing
  *   combo=<n>                hold a chain of n (the storm breaks)
  *   locks=<n>                before the event, play n locks
  *   eventLevel=<n>           the level an event=levelUp steps to (default level + 1)
@@ -49,6 +51,8 @@
  *                            its heading toward its left (90 its left side, 180 behind), h over it
  */
 import * as THREE from 'three/webgpu';
+import { mountSoloWellPreview } from '../solo-well-preview.js';
+import { GRAINFIELDS_TETROMINOS } from '../../themes/grainfields/grainfields-tetrominos.js';
 import { GrainfieldsWorld } from '../../themes/grainfields/grainfields-world.js';
 import { GrainfieldsPost, POST_LOOK } from '../../themes/grainfields/grainfields-post.js';
 import { readLayoutRects } from '../../themes/grainfields/grainfields-composition.js';
@@ -86,45 +90,6 @@ function num(params, key, fallback = 0) {
     return Number.isFinite(v) ? v : fallback;
 }
 
-const BOARD_PX = 'min(clamp(220px, 22vw, 300px), (100vh - 250px) / 2)';
-
-/** A stand-in for the real solo layout (public/styles/main.css) with the real class names. */
-function mountBoardOverlay(withHud) {
-    const root = document.createElement('div');
-    root.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:5';
-    const card = document.createElement('div');
-    card.className = 'player-card';
-    card.dataset.player = 'solo';
-    card.style.cssText = [
-        'position:absolute', 'left:50%', 'top:50%',
-        `width:calc(${BOARD_PX} * 1.19)`,
-        `height:calc(2 * ${BOARD_PX} + 158px)`,
-        'transform:translate(-50%, -50%)', 'background:rgba(21,26,35,0.866)',
-        'border:1px solid rgba(139,92,246,0.45)', 'border-radius:20px',
-    ].join(';');
-    const board = document.createElement('div');
-    board.id = 'single-player-game-canvas';
-    board.style.cssText = [
-        'position:absolute', 'left:50%', 'bottom:24px', `width:calc(${BOARD_PX})`, `height:calc(2 * ${BOARD_PX})`,
-        'transform:translateX(-50%)', 'border:1px solid rgba(255,255,255,0.08)',
-    ].join(';');
-    card.append(board);
-    root.append(card);
-    if (withHud) {
-        const hud = document.createElement('div');
-        hud.className = 'single-player-stats-bar';
-        hud.style.cssText = [
-            'position:absolute', 'top:25%', 'height:50%',
-            'left:calc(50% + min(max(300px, min(35vw, 400px)), (100vh - 200px) / 2) / 2 + 60px)',
-            'width:140px',
-            'background:rgba(14,11,26,0.8)', 'border:1px solid rgba(150,110,255,0.25)', 'border-radius:10px',
-        ].join(';');
-        root.append(hud);
-    }
-    document.body.appendChild(root);
-    return root;
-}
-
 export function create({
     scene, camera, renderer, params,
 }) {
@@ -136,7 +101,7 @@ export function create({
     let disposed = false;
     let assets = 'loading';
     let settledFrames = 0;
-    const overlay = params.get('board') === '1' ? mountBoardOverlay(params.get('statsHud') !== '0') : null;
+    const overlay = params.get('board') === '1' ? mountSoloWellPreview('grainfields', GRAINFIELDS_TETROMINOS, params.get('statsHud') !== '0') : null;
     const look = { ...(POST_LOOK[quality] || POST_LOOK.High) };
     if (params.has('bloom')) look.bloom = params.get('bloom') === '1';
     if (params.get('air') === '0') look.air = 0;
@@ -182,13 +147,14 @@ export function create({
     let simTime = 0;
 
     const syncViewport = () => {
-        const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+        const { innerWidth: width, innerHeight: height } = window;
+        const aspect = width / Math.max(1, height);
         camera.aspect = aspect;
         camera.updateProjectionMatrix();
         renderer.getDrawingBufferSize(size);
         if (!world) return;
-        world.setViewport(size.x, size.y, aspect);
-        post?.setSize(window.innerWidth, window.innerHeight, size.x, size.y);
+        world.setViewport(size.x, size.y, aspect, width, height);
+        post?.setSize(width, height, size.x, size.y);
         const rects = overlay ? readLayoutRects() : null;
         world.setLayout(rects, aspect);
         post?.setCalmRects(rects ? [...rects.cards, rects.hud].filter(Boolean) : [], rects ? 1 : 0);
@@ -271,8 +237,20 @@ export function create({
             });
         } else if (eventName === 'clear') world.onClear({ lines, combo: Math.max(1, holdCombo) });
         else if (eventName === 'quad') world.onClear({ lines: 4, combo: Math.max(1, holdCombo) });
-        else if (eventName === 'twist') world.onClear({ lines: 2, twist: true, u });
-        else if (eventName === 'perfect') world.onClear({ lines: 4, perfect: true });
+        else if (eventName === 'twist') {
+            // As in play: the T locks, then its clear arrives with the twist.
+            world.onLock({ rows: [row, row - 1], u, color: params.get('color') ? eventColor : PIECE_COLORS[1] });
+            world.onClear({ lines: 2, twist: true, u });
+        } else if (eventName === 'spin') {
+            world.onLock({ rows: [row, row - 1], u, color: params.get('color') ? eventColor : PIECE_COLORS[1] });
+            world.onSpin({ u });
+        } else if (eventName === 'cascade') world.onClear({ lines, cascade: 3 });
+        else if (eventName === 'b2b') {
+            world.onClear({
+                lines: 2, twist: true, b2b: true, u,
+            });
+            world.onB2B(1);
+        } else if (eventName === 'perfect' || eventName === 'crown') world.onClear({ perfect: true, crown: true });
         else if (eventName === 'levelUp') world.levelUp(num(params, 'eventLevel', level + 1));
         else if (eventName === 'over') world.onGameOver();
     };
@@ -286,7 +264,8 @@ export function create({
         simTime = asked;
         if (!world) return;
         // Events fire inside a short replay before the asked frame (a chain needs time to build).
-        const lead = (eventName ? eventAge : 0) + (holdCombo ? 6 : 0) + warmLocks * 0.6 + 0.5;
+        const crownDelay = eventName === 'perfect' ? 0.55 : 0;
+        const lead = (eventName ? eventAge : 0) + crownDelay + (holdCombo ? 6 : 0) + warmLocks * 0.6 + 0.5;
         const time = Math.max(asked, lead);
         const start = time - lead;
         world.seek(start);
@@ -311,6 +290,12 @@ export function create({
             });
         }
         const eventTime = eventName ? time - eventAge : time;
+        if (crownDelay) {
+            const quadTime = eventTime - crownDelay;
+            stepTo(cursor, quadTime, 0.05);
+            world.onClear({ lines: 4, combo: Math.max(1, holdCombo) });
+            cursor = quadTime;
+        }
         if (eventTime > cursor) stepTo(cursor, eventTime, 0.05);
         if (eventName) {
             fireEvent();
@@ -396,12 +381,13 @@ export function create({
         },
         update(time, dt) {
             simTime = time;
+            lastSeek = null;
             if (world && demo) runDemo(time);
             frame(time, dt);
         },
         seek(time) {
             demoLoop = -1;
-            seekTo(time);
+            if (time !== lastSeek) seekTo(time);
         },
         render() {
             if (!world) {

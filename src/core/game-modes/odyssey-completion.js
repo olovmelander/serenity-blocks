@@ -2,6 +2,15 @@ import { DEMO_LEGACY_SIMULATION_CLOCK } from '../demo/DemoRecorder.js';
 import { canWriteLegacySimulationResults } from './single-player-result-compatibility.js';
 import { getOdysseyCampaignSummary } from '../odyssey/odyssey-campaign-summary.js';
 import { odysseyCharmsUsed } from '../odyssey/odyssey-charm-use.js';
+import { eventBus, EVENTS } from '../../events/event-bus.js';
+
+/** The goal belongs to this attempt, even while another orb's assets are loading. */
+export function announceOdysseyGoal(session) {
+    eventBus.emit(EVENTS.ODYSSEY_GOAL_COMPLETE, {
+        levelId: session.levelId,
+        metrics: session.hybridEngine?.getMetrics() || {},
+    });
+}
 
 /**
  * An orb's end that throws (the save, the campaign summary, the results sheet) must not leave
@@ -47,7 +56,7 @@ export function deferFinishPastCascade(mode, session) {
  * on their way out keeps the clear as well.
  * @returns {Object} the results the sheet shows
  */
-function saveOdysseyClear(mode, session, results) {
+async function saveOdysseyClear(mode, session, results) {
     const { gameState, hybridEngine, levelId } = session;
     const writesLegacyResults = canWriteLegacySimulationResults(session.simulationClock);
 
@@ -125,8 +134,9 @@ function saveOdysseyClear(mode, session, results) {
         }
         finalResults.campaignCompleted = !wasComplete
             && getOdysseyCampaignSummary(mode.levelRegistry, mode.odysseyState).complete;
-        mode._syncSteamStats(finalResults, session).catch((err) => {
-            console.warn('[Odyssey] Steam stats sync failed:', err.message);
+        await mode._syncSteamStats(finalResults, session).catch((err) => {
+            finalResults.recordPending = true;
+            console.warn('[Odyssey] Local finish receipt pending:', err.message);
         });
     }
 
@@ -147,7 +157,7 @@ export async function drainAndBankOdysseyLap(mode, session) {
         if (session.simulationClock === DEMO_LEGACY_SIMULATION_CLOCK && mode.levelStartTime) {
             session.hybridEngine.updateTime(mode._elapsedLevelMs() / 1000);
         }
-        saveOdysseyClear(mode, session, {});
+        await saveOdysseyClear(mode, session, {});
     } catch (error) {
         console.error('[Odyssey] Could not save the clear on the way out:', error);
     }
@@ -162,6 +172,13 @@ export async function completeOdysseyLevel(mode, results) {
     if (session.simulationClock === DEMO_LEGACY_SIMULATION_CLOCK && mode.levelStartTime) {
         session.hybridEngine.updateTime(mode._elapsedLevelMs() / 1000);
     }
+    // The loop that fed the HUD stops with the attempt: the goal's last reading goes out first,
+    // so the counter the player watched reaches its goal. Cosmetic: it can never block the save.
+    try {
+        mode._showGoalReached?.(session);
+    } catch (error) {
+        console.warn('[Odyssey] The goal reading could not be shown:', error);
+    }
     const { retirementGeneration } = mode._retireLevelSession(session);
     const writesLegacyResults = canWriteLegacySimulationResults(session.simulationClock);
 
@@ -173,7 +190,11 @@ export async function completeOdysseyLevel(mode, results) {
     await mode._drainLevelSession(session);
     if (!mode._isLevelSessionCurrent(session, retirementGeneration)) return;
 
-    const finalResults = saveOdysseyClear(mode, session, results);
+    // A showcase announced the goal on lap entry. No-lap and duel wins first reach it here.
+    if (!session.gameState.goalComplete) announceOdysseyGoal(session);
+    const finalResults = await saveOdysseyClear(mode, session, results);
+    // The world answers this clear when its gate opens back onto it (odyssey-world-return.js).
+    mode._orbJustCleared = Number(session.levelId);
 
     // The ceremony arrives through the showpiece's afterglow when the well played one.
     if (await flourish === true) finalResults.showpiece = true;
@@ -191,5 +212,12 @@ export async function completeOdysseyLevel(mode, results) {
 
     const nextLevel = mode._getJourneyFlowDestination(session);
     if (choice === 'next' && nextLevel) await mode._continueJourney(nextLevel);
-    else await mode.returnToBoard({ focusLevelId: choice?.focusLevelId ?? nextLevel?.id });
+    else {
+        // The campaign's last orb, just finished: the map opens on the world's ending.
+        const journeyEnding = finalResults.campaignCompleted === true && choice === 'map';
+        await mode.returnToBoard({
+            focusLevelId: choice?.focusLevelId ?? nextLevel?.id,
+            ...(journeyEnding ? { journeyEnding: true } : {}),
+        });
+    }
 }

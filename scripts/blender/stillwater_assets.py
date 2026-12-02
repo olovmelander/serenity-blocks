@@ -4,10 +4,14 @@
         --out src/themes/stillwater/assets [--only troll,spirit] [--preview <dir>] [--voxel 0.003]
 
 * troll-lod0..3.glb: the theme's own troll, the author's character, drawn clean from numbers:
-  one signed distance field of smooth masses under a mane of
-  matted moss locks (scripts/blender/stillwater/troll_shape.py), meshed once, four LODs, a 21-bone
-  skeleton, every vertex told what it is, baked occlusion (scripts/blender/stillwater/troll.py);
-* spirit-lod0..1.glb: the spirit, built from numbers (scripts/blender/stillwater/spirit.py).
+  signed distance fields of smooth masses under a mane of matted moss locks
+  (scripts/blender/stillwater/troll_shape.py), meshed as five shells (his body, his hair, his
+  mantle, each arm: what moves against its neighbour is not grown into it), four LODs, a 21-bone
+  skeleton, every vertex told what it is, baked occlusion, and the masses his arms keep out of
+  (scripts/blender/stillwater/troll.py);
+* spirit-lod0..1.glb: the spirit, built from numbers (scripts/blender/stillwater/spirit.py);
+* moose.glb: the old moose who comes to the far shallows to drink (scripts/blender/stillwater/moose.py),
+  built only when asked for (`--only moose`).
 
 Both are written in the compact layout src/themes/stillwater/stillwater-rig.js reads
 (scripts/blender/stillwater/figure_glb.py): no clips, the skeleton in the scene's extras; every
@@ -23,6 +27,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+from stillwater import moose as moose_figure  # noqa: E402
 from stillwater import spirit as spirit_figure  # noqa: E402
 from stillwater import troll as troll_figure  # noqa: E402
 
@@ -56,6 +61,8 @@ def main():
         troll_figure.build(out, log=log, preview_dir=preview, voxel=float(args.get('voxel', 0.003)))
     if 'spirit' in only:
         spirit_figure.build(out, log=log)
+    if 'moose' in only:
+        moose_figure.build(out, log=log, preview_dir=preview)
     log('done')
 
 

@@ -8,6 +8,9 @@
 /* ---- Demo-complete modal + .demo-btn: moved to keystone-modals.css ---------- */
 
 /* ---- Steam leaderboard panel --------------------------------------------- */
+/* Records' Steam boards and Odyssey's orb records. A solid night fill like the sheets around it,
+   never a backdrop blur: the panel opens over live WebGPU scenes and a blur re-samples every
+   frame (docs/CORE_UI_PERFORMANCE_FIXES_2026-10.md). */
 .steam-leaderboard-panel {
     --cs-accent: var(--cs-gold);
     --cs-accent-rgb: var(--cs-gold-rgb);
@@ -16,12 +19,12 @@
     border-radius: 16px;
     background:
         radial-gradient(95% 70% at 50% -20%, rgba(var(--cs-accent-rgb), 0.13), transparent 60%),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(10, 13, 27, 0.56));
+        linear-gradient(180deg, rgb(27, 23, 58) 0%, rgb(13, 11, 31) 100%);
     box-shadow:
         0 16px 36px rgba(0, 0, 0, 0.34),
         inset 0 1px 0 rgba(255, 255, 255, 0.05);
-    backdrop-filter: blur(10px) saturate(130%);
-    -webkit-backdrop-filter: blur(10px) saturate(130%);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
 }
 
 .steam-leaderboard-header {
@@ -37,26 +40,6 @@
 .steam-leaderboard-empty,
 .steam-leaderboard-notice {
     color: var(--cs-ink-soft);
-}
-
-.steam-leaderboard-tab {
-    border: 1px solid rgba(var(--cs-soft-rgb), 0.18);
-    background: rgba(8, 10, 23, 0.48);
-    color: rgba(232, 237, 255, 0.78);
-}
-
-.steam-leaderboard-tab:hover,
-.steam-leaderboard-tab:focus-visible {
-    border-color: rgba(var(--cs-accent-rgb), 0.48);
-    background: rgba(var(--cs-accent-rgb), 0.10);
-    color: #fff;
-    outline: none;
-}
-
-.steam-leaderboard-tab.active {
-    border-color: rgba(var(--cs-accent-rgb), 0.60);
-    background: rgba(var(--cs-accent-rgb), 0.20);
-    box-shadow: 0 0 16px rgba(var(--cs-accent-rgb), 0.24);
 }
 
 .steam-leaderboard-row {

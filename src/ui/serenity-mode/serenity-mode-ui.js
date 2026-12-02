@@ -28,7 +28,7 @@ import { SerenityTouch } from './serenity-touch.js';
 import { SerenityEffects } from './serenity-effects.js';
 import { SerenityEffectsTray } from './serenity-effects-tray.js';
 import {
-    hideSerenityNotice, showFirstHints, showSerenityNotice, takeHintVisit,
+    hideSerenityNotice, showFirstHints, showSerenityNotice, showSongNotice, takeHintVisit,
 } from './serenity-notice.js';
 import { ScreenWakeLock } from './serenity-wake-lock.js';
 import { SerenityMediaSession } from './serenity-media-session.js';
@@ -101,8 +101,8 @@ export class SerenityModeUi {
             themeManager,
             settingsManager,
             onPreview: () => this.refresh({ announce: true }),
-            onSettled: (_theme, ok) => {
-                if (!ok) showSerenityNotice('That theme could not open');
+            onSettled: (_theme, ok, { superseded = false } = {}) => {
+                if (!ok && !superseded) showSerenityNotice('That theme could not open');
                 // A theme seen for the first time can take a few seconds to build: say it arrived.
                 this.refresh({ announce: true });
             },
@@ -249,7 +249,7 @@ export class SerenityModeUi {
             this.refresh({ announce: true });
             this.describeSong();
             const song = songOf(trackKey);
-            if (song && !this.worldVisible && !this.hubOpen && !this.resting) showSerenityNotice(`♪ ${song.title}`);
+            if (song && !this.worldVisible && !this.hubOpen && !this.resting) showSongNotice(song.title);
         });
         on(window, 'serenityHubVisibilityChange', () => this.syncCover());
         on(window, 'breathingGuideChange', () => this.syncCover());

@@ -3,7 +3,8 @@
  *
  * - Height: the rows built so far, a bar toward the next milestone with the rows left,
  *   and the milestones themselves (a tenth, a quarter, half, three quarters and all of
- *   the ceiling: 100 … 1,000 rows), passed ones in gold, the next one lit.
+ *   the ceiling: 100 … 1,000 rows) as a meter of cells with their numbers under them:
+ *   passed cells filled in gold, the next the meter's current cell.
  * - This climb: the score, the blocks placed and the lines cleared.
  * - Its best: the biggest cascade, the most lines from one piece, the longest chain, and
  *   how many cascades went off.
@@ -56,7 +57,7 @@ export class InfinityHUD {
                         <span class="ih-next__fill" data-ih="fill"></span></div>
                     <div class="ih-next__caption" data-ih="caption"></div>
                 </div>
-                <ol class="ih-milestones" data-ih="milestones" aria-label="Milestones"></ol>
+                <div class="ih-milestones" data-ih="milestones" role="group" aria-label="Milestones, in rows"></div>
                 <div class="ih-ceiling"><span>Ceiling</span><span data-ih="ceiling">—</span></div>
             </section>
             <section class="ih-session">
@@ -101,14 +102,18 @@ export class InfinityHUD {
         };
     }
 
-    /** Builds the milestone pips for a ceiling. */
+    /** Builds the milestone meter for a ceiling: a cell per milestone (keystone.css .sb-meter), its number under it. */
     _layoutMilestones(maxRows) {
         if (this._last.milestoneCeiling === maxRows) return;
         this._last.milestoneCeiling = maxRows;
         this.milestones = [...new Set(MILESTONE_SHARES.map((share) => Math.max(1, Math.round(maxRows * share))))];
-        this.milestonesDisplay.innerHTML = this.milestones
-            .map((m) => `<li class="ih-milestone" data-milestone="${m}">${m.toLocaleString()}</li>`)
-            .join('');
+        this.milestonesDisplay.innerHTML = `
+            <div class="sb-meter ih-milestones__meter" aria-hidden="true">${this.milestones
+        .map((m) => `<i data-milestone="${m}"></i>`).join('')}</div>
+            <ol class="ih-milestones__labels">${this.milestones
+        .map((m) => `<li>${m.toLocaleString()}</li>`).join('')}</ol>`;
+        this.milestoneCells = [...this.milestonesDisplay.querySelectorAll('[data-milestone]')];
+        this.milestoneLabels = [...this.milestonesDisplay.querySelectorAll('.ih-milestones__labels li')];
         this._last.milestoneState = null;
     }
 
@@ -167,14 +172,19 @@ export class InfinityHUD {
         }).join();
         if (state === this._last.milestoneState) return;
         this._last.milestoneState = state;
-        this.milestonesDisplay.querySelectorAll('.ih-milestone').forEach((pip) => {
-            const m = Number(pip.dataset.milestone);
+        this.milestones.forEach((m, index) => {
+            const cell = this.milestoneCells[index];
+            const label = this.milestoneLabels[index];
             const passed = height >= m;
-            pip.classList.toggle('is-passed', passed);
-            pip.classList.toggle('is-next', m === next);
+            [cell, label].forEach((node) => {
+                node?.classList.toggle('is-filled', passed);
+                node?.classList.toggle('is-current', m === next);
+            });
+            if (m === next) label?.setAttribute('aria-current', 'step');
+            else label?.removeAttribute('aria-current');
             if (passed && !this.achievedMilestones.has(m)) {
                 this.achievedMilestones.add(m);
-                pip.classList.add('is-new');
+                cell?.classList.add('is-new');
             }
         });
     }

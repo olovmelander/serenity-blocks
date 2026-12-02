@@ -61,7 +61,10 @@ export function readSolvedStillfall() {
 
 function writeSolved(ids) {
     try {
-        localStorage.setItem(SOLVED_KEY, JSON.stringify(ids));
+        const next = JSON.stringify(ids);
+        if (localStorage.getItem(SOLVED_KEY) === next) return;
+        localStorage.setItem(SOLVED_KEY, next);
+        eventBus.emit('stillfall:solved');
     } catch { /* storage blocked: the solve still counts for this session */ }
 }
 
@@ -362,7 +365,7 @@ class StillfallHud {
             }
         });
         this.live = document.createElement('p');
-        this.live.className = 'stillfall-live';
+        this.live.className = 'stillfall-live sb-sr-only';
         this.live.setAttribute('aria-live', 'polite');
         this.panel.appendChild(this.live);
         this.content = document.createElement('div');
@@ -595,7 +598,11 @@ class StillfallHud {
         } catch {
             return;
         }
-        const covered = this.covered();
+        // Chromium reports pads to a window in the background, so presses made in another app
+        // undid and restarted here. They are still recorded, so one held as the window
+        // returns waits for its release (the gamepad controller's poll does the same).
+        const away = document.hidden || document.hasFocus?.() === false;
+        const covered = away || this.covered();
         // A shoulder or trigger the player bound to a game control plays that control only.
         const bound = new Set(Object.values(window.settingsManager?.get?.()?.gamepadBindings || {}));
         for (const gamepad of pads || []) {

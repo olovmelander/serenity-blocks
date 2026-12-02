@@ -19,17 +19,22 @@
  * (Continue, Begin chapter, Resume, and Pause while travelling), Esc / B for Map.
  */
 import {
-    appendKeyHint, el, isSettingsOverSheet,
+    appendKeyHint, el, focusOnlyToAnnounce, isSettingsOverSheet,
 } from './keystone-sheet.js';
 import { describeOdysseyCharmsFound } from './odyssey-charm-copy.js';
 import { createOdysseyCharmIconNode } from './odyssey-charm-icon-stage.js';
 import { getOdysseyLevelBriefing } from './odyssey-level-briefing.js';
-import { createOdysseyOrbArt, odysseyLevelThemeId } from './odyssey-orb-art.js';
+import {
+    ODYSSEY_STAR_SVG, createOdysseyOrbArt, createOdysseyStar, odysseyLevelThemeId,
+} from './odyssey-orb-art.js';
+import { csIcon } from '../components/cosmic-icons.js';
 import { createOdysseyStarNotes } from './odyssey-star-notes.js';
 import { createThemeUnlockReward } from './ThemeUnlockReward.js';
 import { describeOpenings } from '../effects/breathing/breath-openings.js';
 import { breathPosterUrl } from '../effects/breathing/breath-catalogue.js';
 import { createChapterBreath, loadBreathPoster, resolveChapterBreathWorld } from './chapter-breath.js';
+import { odysseyChapterColor } from './odyssey-chapter-look.js';
+import { getOdysseyChapterLook } from '../../core/odyssey/data/chapter-looks.js';
 import { countWords, getCompletionHoldMs } from './journey-pacing.js';
 import { resolveHubThemeThumbnailUrl } from '../serenity-hub/theme-thumbnail-manifest.js';
 
@@ -42,10 +47,6 @@ const CEREMONY_SETTLE_MS = { reward: 2700, brief: 1600 };
 const ENTRANCE_ANIMATION_LIMIT_MS = 4000;
 /** Let a chapter's title settle before the breathing light starts to move. */
 const BREATH_DELAY_MS = 900;
-const CHAPTER_COLORS = [
-    '#f3ac77', '#8cd3ed', '#b5d4a2', '#c8d3f0',
-    '#c8b2ed', '#b5a0ee', '#e6a9dd', '#f3b29d',
-];
 
 function formatTally(results) {
     const tally = [];
@@ -57,6 +58,7 @@ function formatTally(results) {
     return tally.join(' · ');
 }
 
+/** The orb's stars: Odyssey's one star (odyssey-orb-art.js), earned ones filled in gold. */
 function createStarRow(results) {
     if (!Number.isFinite(results?.stars)) return null;
     const stars = Math.max(0, Math.min(3, Math.floor(results.stars)));
@@ -64,7 +66,8 @@ function createStarRow(results) {
     starRow.role = 'img';
     starRow.ariaLabel = `${stars} of 3 stars earned`;
     for (let index = 0; index < 3; index += 1) {
-        const star = el('span', index < stars ? 'is-earned' : '', '✦');
+        const star = el('span', index < stars ? 'sb-ody-star is-earned' : 'sb-ody-star');
+        star.innerHTML = ODYSSEY_STAR_SVG;
         star.ariaHidden = 'true';
         star.style.setProperty('--i', String(index));
         starRow.appendChild(star);
@@ -156,11 +159,14 @@ export function createJourneyFlowOverlay({
     const chapterId = chapter?.id || nextLevel?.chapter || level?.chapter || 1;
     // A crossing arrives in the next chapter's breathing world: its picture loads during the ceremony.
     if (crossesChapter) loadBreathPoster(resolveChapterBreathWorld(chapterId)?.poster);
-    const chapterColor = (id) => CHAPTER_COLORS[id - 1] || CHAPTER_COLORS[0];
+    // The overlay wears a chapter (the one table, chapter-looks.js): its light as the accent
+    // colour here, its glass and inks through the stylesheet (data-ody-chapter).
+    const wearChapter = (id) => {
+        modal.dataset.odyChapter = String(getOdysseyChapterLook(id).id);
+        modal.style.setProperty('--ody-flow-color', odysseyChapterColor(id));
+    };
     // A chapter's last ceremony keeps its own colour; the next chapter's arrives with the journey.
-    modal.style.setProperty('--ody-flow-color', chapterColor(
-        variant === 'completion' && crossesChapter ? level.chapter : chapterId,
-    ));
+    wearChapter(variant === 'completion' && crossesChapter ? level.chapter : chapterId);
 
     // The portal's orbits frame the orb's world: the orb just cleared on an ordinary completion,
     // the orb ahead on the opaque cover. A first-time reward brings its own art instead.
@@ -187,8 +193,7 @@ export function createJourneyFlowOverlay({
     const recognition = el('p', 'ody-flow__recognition');
     recognition.hidden = true;
     content.appendChild(recognition);
-    const eyebrowNode = el('p', 'ody-flow__eyebrow', eyebrow);
-    eyebrowNode.tabIndex = -1;
+    const eyebrowNode = focusOnlyToAnnounce(el('p', 'ody-flow__eyebrow', eyebrow));
     content.appendChild(eyebrowNode);
     // The orb just finished is the hero of its own completion, not the next destination.
     const achievement = variant === 'completion' && level?.name
@@ -216,11 +221,18 @@ export function createJourneyFlowOverlay({
     const found = variant === 'completion' ? describeOdysseyCharmsFound(results) : null;
     const foundNode = found ? el('p', 'ody-flow__found') : null;
     if (foundNode) {
-        // Each charm found as its own icon, then the words; the glyph only when there is no icon.
+        // Each charm found as its own icon, then the words; the set's charm (filled: in the bag)
+        // only when there is no icon.
         const icons = found.ids.map((id) => createOdysseyCharmIconNode(id)).filter(Boolean);
         const line = el('span', 'ody-flow__found-line');
         icons.forEach((icon) => line.appendChild(icon));
-        line.appendChild(el('span', '', icons.length ? found.text : found.line));
+        if (!icons.length) {
+            const mark = el('span', 'ody-flow__found-mark');
+            mark.ariaHidden = 'true';
+            mark.innerHTML = csIcon('charm', 18, 'cs-icon--solid');
+            line.appendChild(mark);
+        }
+        line.appendChild(el('span', '', found.text));
         foundNode.appendChild(line);
         if (found.hint) foundNode.appendChild(el('span', 'ody-flow__found-hint', found.hint));
         content.appendChild(foundNode);
@@ -252,8 +264,7 @@ export function createJourneyFlowOverlay({
     if (destinationArt) nextBlock.appendChild(destinationArt);
     let title = variant === 'chapter' ? chapter?.name : nextLevel?.name;
     if (variant === 'completion' && crossesChapter && chapter?.name) title = chapter.name;
-    const titleNode = el('h2', 'ody-flow__title', title || 'The journey continues');
-    titleNode.tabIndex = -1;
+    const titleNode = focusOnlyToAnnounce(el('h2', 'ody-flow__title', title || 'The journey continues'));
     nextBlock.appendChild(titleNode);
     if (chapter) {
         if (chapter?.subtitle) chapterCopy.push(el('p', 'ody-flow__subtitle', chapter.subtitle));
@@ -398,7 +409,9 @@ export function createJourneyFlowOverlay({
     });
     modal.autoContinueMs = autoContinueMs;
     modal.style.setProperty('--ody-flow-hold', `${autoContinueMs}ms`);
-    const isVisible = () => !document.hidden && document.hasFocus?.() !== false;
+    // (a hold timer can outlive its page in a torn-down window or test: no document, not visible)
+    const isVisible = () => typeof document !== 'undefined' && !document.hidden
+        && document.hasFocus?.() !== false;
     const transitStatus = () => {
         if (crossesChapter && presentationVariant === 'transit' && !modal.dataset.chapterShown) {
             return {
@@ -728,7 +741,7 @@ export function createJourneyFlowOverlay({
         modal.dataset.autoState = 'off';
         const departedFrom = presentationVariant;
         stopBreath({ fade: departedFrom === 'chapter' });
-        if (crossesChapter) modal.style.setProperty('--ody-flow-color', chapterColor(chapterId));
+        if (crossesChapter) wearChapter(chapterId);
         const continuation = departedFrom === 'completion';
         presentationVariant = 'transit';
         modal.className = `ody-flow ody-flow--transit${continuation ? ' ody-flow--continuation' : ''}`;
@@ -794,10 +807,25 @@ export function createJourneyFlowOverlay({
             const complete = !counted || completedChapter.completed >= completedChapter.total;
             const facts = [`Chapter ${completedChapter.id} ${complete ? 'complete' : 'behind you'}`];
             if (counted) facts.push(`${completedChapter.completed} of ${completedChapter.total} orbs`);
-            if (Number.isFinite(completedChapter.stars) && Number.isFinite(completedChapter.maxStars)) {
-                facts.push(`✦ ${completedChapter.stars} of ${completedChapter.maxStars}`);
+            const starred = Number.isFinite(completedChapter.stars) && Number.isFinite(completedChapter.maxStars);
+            recognition.textContent = '';
+            if (complete) {
+                // A chapter complete is marked with the set's check (a CSS ✓ until 2026-11-30).
+                const check = el('span', 'ody-flow__recognition-check');
+                check.ariaHidden = 'true';
+                check.innerHTML = csIcon('check', 14);
+                recognition.appendChild(check);
             }
-            recognition.textContent = facts.join(' · ');
+            recognition.appendChild(el('span', '', `${facts.join(' · ')}${starred ? ' · ' : ''}`));
+            if (starred) {
+                // The stars counted with Odyssey's one star; "stars" is said to readers.
+                const tally = el('span', 'ody-flow__recognition-stars');
+                const star = createOdysseyStar(true);
+                if (star) tally.appendChild(star);
+                tally.appendChild(el('span', '', `${completedChapter.stars} of ${completedChapter.maxStars}`));
+                tally.appendChild(el('span', 'sb-sr-only', ' stars'));
+                recognition.appendChild(tally);
+            }
             recognition.dataset.complete = String(complete);
             recognition.hidden = false;
         }

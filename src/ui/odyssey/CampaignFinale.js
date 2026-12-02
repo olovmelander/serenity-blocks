@@ -8,7 +8,9 @@
  * it stays testable against minimal element stubs. Styles: public/styles/odyssey-finale.css,
  * with the orb art and the chapter hues from odyssey-shared.css.
  */
-import { appendKeyHint, el, isSettingsOverSheet } from './keystone-sheet.js';
+import {
+    appendKeyHint, el, focusOnlyToAnnounce, isSettingsOverSheet,
+} from './keystone-sheet.js';
 import { createThemeUnlockReward } from './ThemeUnlockReward.js';
 import { createOdysseyOrbArt, ODYSSEY_STAR_SVG } from './odyssey-orb-art.js';
 
@@ -76,8 +78,7 @@ function createSky(chapters, lifts) {
 function createHead() {
     const head = el('header', 'ody-finale__head');
     head.appendChild(el('p', 'sb-eyebrow ody-finale__eyebrow', 'Odyssey complete'));
-    const title = el('h1', 'ody-finale__title', 'You reached the horizon.');
-    title.tabIndex = -1;
+    const title = focusOnlyToAnnounce(el('h1', 'ody-finale__title', 'You reached the horizon.'));
     head.appendChild(title);
     head.appendChild(el(
         'p',
@@ -92,7 +93,7 @@ function createStarTally(stars, maxStars) {
     tally.ariaHidden = 'true';
     tally.appendChild(el('b', '', String(stars)));
     tally.appendChild(el('small', '', `/${maxStars}`));
-    const star = el('i');
+    const star = el('i', 'sb-ody-star is-earned');
     star.innerHTML = ODYSSEY_STAR_SVG;
     tally.appendChild(star);
     return tally;

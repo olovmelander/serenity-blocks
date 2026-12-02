@@ -6,7 +6,7 @@
  * core/odyssey/odyssey-charm-bag.js.
  */
 import {
-    ODYSSEY_CHARM_GLYPH, ODYSSEY_PITY_FALLS, describeOdysseyCharms, odysseyCharmById, odysseyCharmHelps,
+    ODYSSEY_PITY_FALLS, describeOdysseyCharms, odysseyCharmById, odysseyCharmHelps,
 } from '../../core/odyssey/odyssey-charm-bag.js';
 import { createOdysseyCharmIconNode } from './odyssey-charm-icon-stage.js';
 
@@ -16,14 +16,16 @@ export const ODYSSEY_CHARM_ARRIVAL_NOTE = 'Clearing an orb leaves you a charm. P
 
 /** How the map header says an empty bag, and how a charm is found. */
 const EMPTY_HEADER = Object.freeze({
-    text: '◇ No charms yet',
+    text: 'No charms yet',
     title: 'Clearing an orb leaves you a charm. Press 1–4 during an orb to use one.',
 });
 
 const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
 
 /**
- * The map header's charm line: "◆ 5 charms", with every charm held named in the tooltip.
+ * The map header's charm line in words ("5 charms"), with every charm held named in the tooltip.
+ * The charm mark is the set's `charm` glyph (cosmic-icons.js), drawn by the surfaces, never a
+ * character in the words.
  * @param {readonly { id: string, name: string, line: string, count: number }[]} entries the bag, held charms only
  */
 export function describeOdysseyCharmHeader(entries) {
@@ -31,7 +33,7 @@ export function describeOdysseyCharmHeader(entries) {
     const total = held.reduce((sum, entry) => sum + entry.count, 0);
     if (!total) return { ...EMPTY_HEADER };
     return {
-        text: `${ODYSSEY_CHARM_GLYPH} ${total} ${total === 1 ? 'charm' : 'charms'}`,
+        text: `${total} ${total === 1 ? 'charm' : 'charms'}`,
         title: held.map((entry) => `${entry.name} ×${entry.count} · ${entry.line}`).join('\n'),
     };
 }
@@ -81,19 +83,18 @@ export function renderOdysseyCharmHeader(
 }
 
 /**
- * The ceremony's line for what the clear left: "◆ Found: Tide · Hearth", and, for the first charm
+ * The ceremony's line for what the clear left: "Found: Tide · Hearth", and, for the first charm
  * of the journey, how to use it. Null when the clear left nothing.
  * @param {{ charmsFound?: string[], charmsFirstFound?: boolean } | null} results
- * @returns {{ line: string, hint: string | null, words: string[] } | null}
+ * @returns {{ text: string, hint: string | null, ids: string[], words: string[] } | null}
  */
 export function describeOdysseyCharmsFound(results) {
     const found = describeOdysseyCharms(results?.charmsFound);
     if (!found.length) return null;
     const text = `Found: ${found.map((charm) => charm.name).join(' · ')}`;
-    const line = `${ODYSSEY_CHARM_GLYPH} ${text}`;
     const hint = results?.charmsFirstFound ? `Press ${found[0].key} during an orb to use it.` : null;
     return {
-        line, text, hint, ids: found.map((charm) => charm.id), words: hint ? [line, hint] : [line],
+        text, hint, ids: found.map((charm) => charm.id), words: hint ? [text, hint] : [text],
     };
 }
 
@@ -102,7 +103,7 @@ export function describeOdysseyCharmPity(charmId) {
     const charm = odysseyCharmById(charmId);
     if (!charm) return null;
     const falls = NUMBER_WORDS[ODYSSEY_PITY_FALLS] || String(ODYSSEY_PITY_FALLS);
-    return `${ODYSSEY_CHARM_GLYPH} After ${falls} falls here, the road leaves you ${charm.name}. ${charm.press}`;
+    return `After ${falls} falls here, the road leaves you ${charm.name}. ${charm.press}`;
 }
 
 /**

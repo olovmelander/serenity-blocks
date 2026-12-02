@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { preloadAuroraConifers } from '../../themes/aurora/aurora-conifers.js';
 import { AuroraPost } from '../../themes/aurora/aurora-post.js';
 import { AuroraWorld } from '../../themes/aurora/aurora-world.js';
 
@@ -26,8 +27,11 @@ const ICON_LENS = {
 /**
  * URL parameters (all optional):
  *   quality=High            tier
- *   event=lock|clear|quad|twist|perfect|level|combo|storm|rush   gameplay cue to replay under ?t=
- *                           (storm: a hot run of twelve clearing locks into a fever;
+ *   event=lock|clear|quad|twist|spin|b2b|cascade|perfect|level|over|combo|storm|rush
+ *                           gameplay cue to replay under ?t= (twist: a twist that clears two
+ *                           lines; spin: one that clears none; b2b: a second quad back-to-back;
+ *                           cascade: one lock whose stack settles into &depth= waves; over: the
+ *                           run ends; storm: a hot run of twelve clearing locks into a fever;
  *                           rush: twelve quick locks that clear nothing)
  *   eventAge=0.45           seconds between the cue (a streak's or storm's last) and the frame
  *   lines=1  combo=5  column=4.5  drop=0  color=%236cf5ff
@@ -42,11 +46,9 @@ export function create({
     scene, camera, renderer, params,
 }) {
     const quality = params.get('quality') || 'High';
-    const world = new AuroraWorld({ scene, camera, quality });
-    const post = new AuroraPost({
-        renderer, scene, camera, preset: world.preset,
-    });
-    world.setReducedMotion(params.get('reduce') === '1');
+    let world;
+    let post;
+    let disposed = false;
     const size = new THREE.Vector2();
     let board = null;
     if (params.get('board') === '1') {
@@ -77,6 +79,7 @@ export function create({
         rig.apply(0, rest);
     };
     const syncViewport = () => {
+        if (!world) return;
         renderer.getDrawingBufferSize(size);
         world.prepareCamera(window.innerWidth / window.innerHeight);
         if (iconPose) aimIcon();
@@ -87,7 +90,6 @@ export function create({
             world.setBoardSpan(0, rect.left / window.innerWidth, rect.right / window.innerWidth);
         }
     };
-    syncViewport();
 
     const piece = (color = params.get('color') || '#6cf5ff') => ({
         x: number('column', 4.5) - 1.5,
@@ -101,12 +103,25 @@ export function create({
             director.onLevelUp({ level: 2 });
             return;
         }
+        if (kind === 'over') {
+            director.onGameOver();
+            return;
+        }
         const drop = number('drop', 0);
         if (drop > 0) director.onHardDrop({ distance: drop });
         director.onPieceLock({ piece: piece(color) });
         if (kind === 'lock') return;
-        const count = kind === 'quad' ? 4 : Math.max(1, Math.min(4, kind === 'twist' ? 2 : lines));
-        director.onLineClear({ lineCount: count, clearedRows: Array.from({ length: count }, (_, i) => 23 - i) });
+        if (kind === 'spin') {
+            director.onTwist({ lineCount: 0 });
+            return;
+        }
+        const count = kind === 'quad' || kind === 'b2b' ? 4 : Math.max(1, Math.min(4, kind === 'twist' ? 2 : lines));
+        const depth = kind === 'cascade' ? Math.max(2, Math.floor(number('depth', 4))) : 1;
+        director.onLineClear({
+            lineCount: count, clearedRows: Array.from({ length: count }, (_, i) => 23 - i), cascadeCount: depth,
+        });
+        if (depth > 1) director.onCascade({ comboCount: depth });
+        if (kind === 'b2b') director.onBackToBack({});
         if (kind === 'twist') director.onTwist({ lineCount: count });
         if (kind === 'perfect') director.onPerfectClear({ depth: 1 });
     };
@@ -119,7 +134,9 @@ export function create({
     };
 
     let sought = null;
+    let pendingSeek = null;
     const seek = (time) => {
+        if (!world) { pendingSeek = time; return; }
         if (!Number.isFinite(time) || time === sought) return;
         sought = Math.max(0, time);
         world.reset();
@@ -155,21 +172,35 @@ export function create({
         }
     };
 
-    window.__AURORA_ART__ = { world, post, fire };
+    const ready = preloadAuroraConifers().then(() => {
+        if (disposed) return;
+        world = new AuroraWorld({ scene, camera, quality });
+        post = new AuroraPost({
+            renderer, scene, camera, preset: world.preset,
+        });
+        world.setReducedMotion(params.get('reduce') === '1');
+        syncViewport();
+        if (pendingSeek !== null) seek(pendingSeek);
+        window.__AURORA_ART__ = { world, post, fire };
+    });
+    const render = () => {
+        if (!world || disposed) return;
+        world.renderBuffers(renderer);
+        post.render();
+    };
     return {
         cameraRadius: 1,
         camera() {},
         seek,
-        update(time, dt) { if (!params.has('t')) frame(time, Math.min(0.05, Math.max(0, dt))); },
-        render() {
-            world.renderBuffers(renderer);
-            post.render();
-        },
+        update(time, dt) { if (world && !params.has('t')) frame(time, Math.min(0.05, Math.max(0, dt))); },
+        render,
+        async renderAsync() { await ready; render(); },
         resize: syncViewport,
-        getDiagnostics() { return { ...world.getDiagnostics(), post: post.getDiagnostics() }; },
+        getDiagnostics() { return world ? { ...world.getDiagnostics(), post: post.getDiagnostics() } : null; },
         dispose() {
-            post.dispose();
-            world.dispose();
+            disposed = true;
+            post?.dispose();
+            world?.dispose();
             board?.remove();
             delete window.__AURORA_ART__;
         },

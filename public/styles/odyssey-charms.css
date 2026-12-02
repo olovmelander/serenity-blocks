@@ -227,12 +227,9 @@
     margin-top: -1.5px;
 }
 
+/* Back to the map: the sheets' Close tile (keystone.css .sb-sheet__close), at the head's end. */
 #odyssey-charm-guide .sb-ody-charms__close {
-    --sb-btn-h: 44px;
-    flex: none;
-    gap: 10px;
     margin-left: auto;
-    padding: 0 12px 0 18px;
 }
 
 /* ---- The middle: the rail beside the card, the path under both, centred as one ------- */
@@ -352,9 +349,14 @@
     font-size: 22px;
 }
 
-/* Not in the bag: the icon is drawn grey (its 'empty' look); the glyph fallback fades to match. */
+/* Not in the bag: the icon is drawn grey (its 'empty' look); the glyph fallback is the charm's
+   line alone, faded to match (in the bag it is filled). */
 #odyssey-charm-guide .sb-ody-charm-guide__charm[data-held='false'] .charm-sprite__glyph {
     color: var(--sb-text-faint);
+}
+
+#odyssey-charm-guide .sb-ody-charm-guide__charm[data-held='false'] .charm-sprite__glyph .cs-icon {
+    fill: none;
 }
 
 #odyssey-charm-guide .sb-ody-charm-guide__body {

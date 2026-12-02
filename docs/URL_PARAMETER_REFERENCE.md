@@ -5,7 +5,7 @@ in development and built games. Search by parameter name, purpose, theme or tool
 by category. Expand an entry for accepted values, the default, examples and source files.
 The reference only displays documentation; it never applies flags, navigates, or saves settings.
 
-The catalog documents **790 parameter names in 1060 scoped entries**. The Odyssey overhaul (2026-10-20)
+The catalog documents **824 parameter names in 1105 scoped entries** (counted 2026-11-20). The Odyssey overhaul (2026-10-20)
 added `odysseyNoVisitors` (the whale shark and manta of the deep ocean), `odysseyCh6GiantAurora`
 (the retired crown on the ringed giant) and `odysseyCh7Throttle` (the warp drive held at a fixed
 throttle for captures), with the Act II and chapter 8 lanes' own levers. The Cosmic Noir rebuild
@@ -50,7 +50,7 @@ own `fox`, `plan` and `power`, plus `winterForceWebGL`, `winterTime`, `winterFix
 `winterFalseColor`. The Verdant Hills rebuild added `verdantHillsForceWebGL` and
 `verdantHillsSeed`, its theme joined the ones that answer `themeValidation`, and its
 `verdant-hills` playground effect added `clouds`, `cover` and `kites` plus entries of its own
-for `bare` and `sky`. The Void Ember rebuild retired `voidEmber` (the switch of the debug
+for `bare` and `sky`; its living-day pass added `paint`. The Void Ember rebuild retired `voidEmber` (the switch of the debug
 overlay that went with the old theme), that theme's `serenity.forceWebGL` localStorage fallback
 and the `burst` control of the removed `void-ember-mobile` playground effect, and added the
 capture flags `voidEmberForceWebGL`, `voidEmberTime`, `voidEmberFixedDt`, `voidEmberParts` and
@@ -61,14 +61,24 @@ playground `nopost`, which the theme used to forward from the page URL, and the 
 `vesper-lake`, `vesper-relic` and `vesper-sky` playground effects) and added the capture flags
 `vesperChrysalisTime`, `vesperChrysalisFixedDt`, `vesperChrysalisParts` and
 `vesperChrysalisFalseColor` plus the controls of the rebuilt `vesper-chrysalis` playground
-effect. The foxes' rebuild (Winter's, then Sakura Twilight's, on one shared rig) added `foxCam`,
+effect. Its masterpiece pass (2026-11-16) gave that effect entries of its own for `cam` (a free
+camera for close looks), `ghost` (the mock board all but invisible while its layout still counts)
+and `happen` (`happen=0` holds off the evening's own happenings), and its `parts` now also take
+`glints`, `flutter` and `meteors`. The foxes' rebuild (Winter's, then Sakura Twilight's, on one shared rig) added `foxCam`,
 `foxCamYaw`, `foxCamFov`, `foxAct` and `foxActAge` to the `winter` and `sakura-twilight` playground
 effects, and `foxWhich` to the latter; Sakura Twilight keeping one fox of its pair
-(2026-10-18) retired `foxWhich` again.
+(2026-10-18) retired `foxWhich` again. Nimbus Veil's living pass (2026-11-20) gave the `nimbus-veil`
+playground effect entries of its own for `air`, `happen`, `happenings`, `chain` and `streak`, and more
+cues for `event`.
 The Tornado rebuild added the capture flags `tornadoForceWebGL`, `tornadoTime`,
 `tornadoFixedDt`, `tornadoParts` and `tornadoFalseColor` plus the `tornado` playground effect
 (it reads 25 parameters the other full-world effects already had, so it adds no name of its
 own); the theme it replaces read nothing from the URL, so no reader was retired.
+The Sunset living-sea pass (2026-11-17) gave the `sunset` playground effect `weather`, `moon`,
+`meteor`, `shower` and `b2b` (entries of its own for each) and the event `spin`, and the parts
+`islands`, `boat` and `meteors` to `sunsetParts`.
+The Sunset whole-skein fix (2026-11-17) let `flock` and `flockAge` take a comma list (a chain of
+calls) and added `flockR`, which picks the flock's line.
 The Stillwater rebuild retired that theme's old readers (`stillwaterQuality` and its `quality`
 fallback, `stillwaterPerf`, `stillwaterProfile` and their `profile` alias, `stillwaterValidation`,
 `stillwaterPowerPreference`, `stillwaterLayout`, `stillwaterReactionWarm` and `shafts`) together
@@ -83,7 +93,10 @@ The Starlight rebuild retired the controls of the seven removed `starlight-*` pl
 (`aurora`, `cpu`, `dustOnly`, `period`, `sign` and their own readings of `dust`, `post` and
 `stars`), and added the capture flags `starlightTime`, `starlightFixedDt`, `starlightParts` and
 `starlightFalseColor` (`starlightForceWebGL` was already read) plus the `starlight` playground
-effect (it reads 26 parameters; `clears` is the only name of its own).
+effect (it reads 26 parameters; `clears` is the only name of its own). Its third pass (2026-11-17)
+added `air` (hold the night's air: clear, waves, veil, mist, breeze, shine) and `visitors=0` (no
+satellites or fish), and the event names `b2b`, `cascade`, `gameOver`, `satellite`, `station`,
+`fish` and `comet` for its `event=`.
 The Stellar Velocity rebuild retired that theme's eleven old readers (`stellarVelNoPost`,
 `stellarVelNoMRT`, `stellarVelNoCompute`, `stellarVelBaseline`, `stellarVelSeed`,
 `stellarVelPlayback`, `stellarVelPlaybackLoops`, `stellarVelNoDrs`, `stellarVelNoEnhancements`,
@@ -144,7 +157,8 @@ retired), added the capture flags `thermalBloomForceWebGL`, `thermalBloomTime`,
 effect (every parameter it reads names `thermal-bloom` in its `playground.html` scope).
 Its remake added four entries of its own, `sunAz` and `sunEl` (the sun held), `cam` (a free
 camera for close-ups) and `chain` (a chain built link by link), and `season` now holds a place
-on the year's wheel.
+on the year's wheel. Its living-basin pass added `hour` in its scope (the day held at a place
+on its wheel of hours, by number or by name).
 The Rainbark rebuild added the capture flags `rainbarkForceWebGL`, `rainbarkTime`,
 `rainbarkFixedDt`, `rainbarkParts` and `rainbarkFalseColor` plus the `rainbark` playground
 effect, which reads 27 parameters its sibling effects already had and adds `sheds`, with
@@ -166,7 +180,10 @@ scoped rows, among them `hour` (hold the light on the wheel of hours), `look` (a
 lens for icons and close-ups), `combo`, `peak`, `b2b`, `locks`, `clears` and `recordTop`;
 the old `deposits`, `cascade`, `wet`, `formation`, `view`, `sun` and icon rows are retired.
 Use `effect=painted-ages&t=10&hour=<place>` for a deterministic playground capture; the part
-names are `land`, `sky`, `props`, `cumulus`, `poplars` and `motes`.
+names are `land`, `sky`, `props`, `cumulus`, `poplars`, `devils`, `vultures` and `motes`. The
+2026-11-20 living pass added `air` (hold the weather at one air of its wheel), `happenings`,
+`happen` and `happenAge` (the clock's small happenings), `fxaa`, and the vultures' capture
+controls (`vultures`, `vultureAge`, `vultureSide`, `vultureVisit`, `vultureWay`).
 
 High Coast (2026-10-13), which replaces Mountain, adds the capture flags `highCoastForceWebGL`,
 `highCoastTime`, `highCoastFixedDt`, `highCoastParts` and `highCoastFalseColor`, plus the
@@ -192,7 +209,19 @@ Pyrestorm (2026-10-13), rebuilt from its classic GLSL scene, adds the capture fl
 `combo` (the storm's charge), `peak` (the chain a release breaks), `b2b` and `locks`. The
 classic scene read nothing from the URL, so no reader was retired. Use
 `effect=pyrestorm&t=10&watch=<place>` for a deterministic playground capture; the part names
-are `land`, `sky`, `anvil`, `ash`, `bolts`, `jets`, `bombs` and `motes`.
+are `land`, `snags`, `sky`, `anvil`, `ash`, `bolts`, `jets`, `fans`, `whirls`, `bombs` and
+`motes`. Its living pass (2026-11-18) adds five rows to the effect: `phase` (hold the eruption on
+its own wheel of phases, as `watch` holds the night), `event=happen` with `kind` (one of the
+mountain's own happenings) and `ha`, `hb`, `hc` (the three numbers that shape it).
+
+Neon Dusk's living pass (2026-11-20) adds seven rows to the `neon-dusk` effect: `air` (hold one of
+the five airs that turn beside the moods), `happenings` (0 holds off the sky's visitors), `happen`
+with `happenAge` (begin a meteor shower, a comet, a satellite, the grid's racers or the flight of
+gliders, and stand that far into it), `planetAt` (pin the ringed planet's round), `streak`
+(back-to-backs in a row) and `expose` (the world as `window.__NEON_DUSK__`). Its `event` now also
+takes `hardDrop`, `b2b`, `gameOver`, `sunrise` and `chain` (clearing locks in a row: `count`,
+`every`), and `parts` takes `ridges`. No reader was retired. Use
+`effect=neon-dusk&t=20&happenings=0` for a deterministic capture of the dusk at rest.
 
 Kaleidosonic (2026-10-13), a new theme in Singing Bowl's place, adds the capture flags
 `kaleidosonicForceWebGL`, `kaleidosonicTime`, `kaleidosonicFixedDt`, `kaleidosonicParts` and
@@ -229,15 +258,20 @@ Grainfields (2026-10-18), a new theme in Misty Lake's place, adds the capture fl
 holds the light on the wheel of the day. The eight `mistyLake*` readers of the theme it replaces
 (`ForceWebGL`, `NoPost`, `NoReflection`, `Reflection`, `EnableReflection`, `NoMRT`,
 `NoCompute` and `Debug`) are retired with it. Use `effect=grainfields&t=10&hour=<place>` for a
-deterministic playground capture; the part names are `grain`, `land`, `lapporten`, `trees`, `sky`,
-`beams` and `motes`.
+deterministic playground capture; the part names are `grain`, `land`, `lapporten`, `fort`, `trees`,
+`herd`, `geese`, `sky`, `rays`, `beams`, `devils`, `chaff`, `motes` and `lens` (`rays`, `devils` and
+`chaff` since 2026-11-14: the light through the gate, the twists' dust devils and the events' dust
+and petals), and `event` also takes `spin` (a twist that clears nothing).
 
 Sunbraid (2026-10-20), a new theme in Rainy Window's place, adds the capture flags
 `sunbraidForceWebGL`, `sunbraidTime`, `sunbraidFixedDt`, `sunbraidParts` and `sunbraidFalseColor`;
-the part names are `sky`, `land`, `spires` and `gliders`. Its `sunbraid` playground effect reads 22
+the part names are `sky`, `land`, `spires`, `gliders` and `dust` (`dust` since 2026-11-17: the twists'
+twisters and the hard drops' dust rings). Its `sunbraid` playground effect reads 26
 parameters, catalogued as its own rows; `braid` (hold the three suns' braid at a phase, in degrees)
 and `turns` (the spin-turns of an `event=twist`) are new names, and `event` also takes `morning` (a
-game over, then a new run: the suns rising). Rainy Window read no URL parameters. Use
+game over, then a new run: the suns rising). Since 2026-11-17 it also reads `weather` (hold one of
+the valley's seven weathers), `moon` (`off`, or the moon's own clock in seconds), `col` and `piece`
+(the column and the piece an event is played with), and `event` takes `spin` and `b2b`. Rainy Window read no URL parameters. Use
 `effect=sunbraid&t=10&braid=<degrees>` for a deterministic playground capture.
 
 Sunfall (2026-10-20), a new theme in Moonrise Summit's place, adds the capture flags
@@ -245,10 +279,13 @@ Sunfall (2026-10-20), a new theme in Moonrise Summit's place, adds the capture f
 `sunfallNoPost`; the part names are `sky`, `cave`, `jungle`, `beam`, `mist`, `water`, `roots`,
 `birds` and `gours`. Its `sunfall` playground effect reads 28 parameters, catalogued as its own
 rows; `beamGain` (scale the sunfall pillar's volumetric intensity) is a new name, and `station`
-and `weather` hold the five solar stations and four subterranean microclimates (without them the
+and `weather` hold the five solar stations and the subterranean microclimates (without them the
 stations turn by the clock, `t` included). Moonrise Summit's `moonriseForceWebGL` reader and its
 share of `forceWebGL` are retired with it. Use
-`effect=sunfall&t=40&station=<0..4>&weather=<0..3>` for a deterministic playground capture.
+`effect=sunfall&t=40&station=<0..4>&weather=<0..4>` for a deterministic playground capture.
+Since 2026-11-17 there are five weathers (`clear`, `mist`, `shower`, `steam`, `cloud`) and one
+more parameter, `cloud=<-1..1>`, which places a cumulus's shadow over the oculus
+([SUNFALL_LIVING_DOLINE_2026-11.md](SUNFALL_LIVING_DOLINE_2026-11.md)).
 
 Spring (2026-10-18), a new theme in Moonlit Forest's place, adds the capture flags
 `springForceWebGL`, `springTime`, `springFixedDt`, `springParts` and `springFalseColor`; the part

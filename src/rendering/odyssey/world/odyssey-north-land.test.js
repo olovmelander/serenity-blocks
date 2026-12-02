@@ -7,16 +7,17 @@ import {
     ODYSSEY_SEA_LEVEL,
     odysseyNorthBeachAt,
     odysseyNorthBeachWeight,
+    ODYSSEY_NORTH_LAKE_BOX,
+    odysseyNorthLakeDistance,
+    odysseyNorthLakeLines,
     odysseyNorthLakeRn,
     odysseyWorldDetailWeight,
     odysseyWorldHeight,
     odysseyWorldMacro,
-    odysseyWorldRelief,
 } from './odyssey-world-height.js';
-import {
-    FOREST_PINE_GROVES, forestPineGroveValue, scatterZonedForest, siteOnNorthBeach,
-} from './odyssey-forest-scatter.js';
-import { getOdysseyPathPointAt } from '../path-utils.js';
+import { scatterZonedForest, siteOnNorthBeach } from './odyssey-forest-scatter.js';
+import { forestGoldAt } from './odyssey-forest-composition.js';
+import { getOdysseyWorldRailPointAt } from '../path-utils.js';
 
 // The land behind the mountain (2026-11-02): the north beach and the plain's swells and groves.
 
@@ -104,8 +105,11 @@ describe('the north beach', () => {
         // ...and nowhere near the plateau pins, the lake or the rail.
         expect(odysseyNorthBeachWeight(-700, -1900)).toBe(0);
         expect(odysseyNorthBeachWeight(-220, -2400)).toBe(0);
-        ODYSSEY_NORTH_LAKE.lobes.forEach((lb) => {
-            expect(odysseyNorthBeachWeight(lb.x, lb.z)).toBe(0);
+        // (Nowhere on the north lake's drawn shore, 2026-11-21.)
+        // (The drawn lake's north bay comes within the bay blend's farthest tail, a few hundredths at
+        // most; the lake's profile sets its water absolutely over it.)
+        odysseyNorthLakeLines().shore.forEach(([x, z]) => {
+            expect(odysseyNorthBeachWeight(x, z)).toBeLessThan(0.05);
         });
     });
 
@@ -115,7 +119,7 @@ describe('the north beach', () => {
                 expect(siteOnNorthBeach(...bayPoint(un, s))).toBe(true);
             }
         }
-        const rail = Array.from({ length: 48 }, (_, i) => getOdysseyPathPointAt(i / 47));
+        const rail = Array.from({ length: 48 }, (_, i) => getOdysseyWorldRailPointAt(i / 47));
         const { placements } = scatterZonedForest(odysseyWorldHeight, { rail, visibilityCull: false });
         const onBeach = placements.filter((p) => siteOnNorthBeach(p.x, p.z));
         expect(onBeach).toEqual([]);
@@ -128,19 +132,19 @@ describe('the plain behind the mountain', () => {
         expect(odysseyWorldMacro(-220, -2400)).toBeCloseTo(385.0, 1);
     });
 
-    it('keeps the lake in its bowl: every rim stays above the water', () => {
-        const height = (x, z) => odysseyWorldMacro(x, z)
-            + (odysseyWorldRelief(x, z) * odysseyWorldDetailWeight(x, z));
+    it('keeps the lake in its bowl: its whole bank stays above the water', () => {
+        // The drawn lake's bank (2026-11-21): the ground from a few units off the waterline out to
+        // the bank's reach never dips under the water (no spill over a low rim, no pit by it).
         let worst = Infinity;
-        ODYSSEY_NORTH_LAKE.lobes.forEach((lb) => {
-            for (let a = 0; a < 360; a += 3) {
-                const x = lb.x + (Math.cos((a * Math.PI) / 180) * lb.rx);
-                const z = lb.z + (Math.sin((a * Math.PI) / 180) * lb.rz);
-                if (odysseyNorthLakeRn(x, z) < 1) continue;
-                worst = Math.min(worst, height(x, z) - ODYSSEY_NORTH_LAKE.waterY);
+        const [x0, x1, z0, z1] = ODYSSEY_NORTH_LAKE_BOX;
+        for (let x = x0; x <= x1; x += 6) {
+            for (let z = z0; z <= z1; z += 6) {
+                const d = odysseyNorthLakeDistance(x, z);
+                if (d < 3 || d > ODYSSEY_NORTH_LAKE.bank) continue;
+                worst = Math.min(worst, odysseyWorldHeight(x, z) - ODYSSEY_NORTH_LAKE.waterY);
             }
-        });
-        expect(worst).toBeGreaterThan(1);
+        }
+        expect(worst).toBeGreaterThan(0.2);
     });
 
     it('has real swells and hollows north-east of the lake', () => {
@@ -157,17 +161,20 @@ describe('the plain behind the mountain', () => {
         expect(spread).toBeGreaterThan(25);
     });
 
-    it('stands dark groves of conifer among the autumn trees, on the plain and far from the rail', () => {
-        const rail = Array.from({ length: 48 }, (_, i) => getOdysseyPathPointAt(i / 47));
+    it('stands dark stands of conifer among the autumn trees', () => {
+        const rail = Array.from({ length: 48 }, (_, i) => getOdysseyWorldRailPointAt(i / 47));
         const { placements } = scatterZonedForest(odysseyWorldHeight, { rail, visibilityCull: false });
-        const grove = placements.filter((p) => p.pineGrove);
-        expect(grove.length).toBeGreaterThan(200);
-        grove.forEach((p) => {
-            expect(p.speciesId).toBe(FOREST_PINE_GROVES.species);
-            expect(forestPineGroveValue(p.x, p.z)).toBeLessThan(1);
-            expect(p.z).toBeLessThan(FOREST_PINE_GROVES.plainZ[0]);
-            // Nothing near the rail is touched: the groves are all on the far tier.
-            expect(p.lod).toBe('far');
+        const plain = placements.filter((p) => p.z < -1250 && forestGoldAt(p.x, p.z) > 0.8);
+        const dark = plain.filter((p) => p.speciesId === 'spruce' || p.speciesId === 'fir');
+        const gold = plain.filter((p) => p.speciesId === 'aspen' || p.speciesId === 'maple');
+        expect(dark.length).toBeGreaterThan(200);
+        expect(gold.length).toBeGreaterThan(dark.length);
+        // In stands: a dark tree's nearest neighbours are dark.
+        const sample = dark.filter((_, k) => k % 23 === 0);
+        const kin = sample.filter((p) => {
+            const near = plain.filter((q) => q !== p && Math.hypot(q.x - p.x, q.z - p.z) < 22);
+            return near.filter((q) => dark.includes(q)).length * 2 >= near.length;
         });
+        expect(kin.length / sample.length).toBeGreaterThan(0.7);
     });
 });

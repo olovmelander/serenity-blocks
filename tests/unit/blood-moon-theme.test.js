@@ -4,6 +4,7 @@ import {
 
 import BloodMoonTheme from '../../src/themes/blood-moon/blood-moon-theme.js';
 import { eventBus, EVENTS } from '../../src/events/event-bus.js';
+import { MULTIPLAYER_EVENTS } from '../../src/events/multiplayer-events.js';
 
 const mocks = vi.hoisted(() => ({ renderers: [], options: [], create: vi.fn() }));
 vi.mock('three/webgpu', async (original) => ({
@@ -330,6 +331,22 @@ describe('Blood Moon production lifecycle', () => {
         expect(scene.setCombo).toHaveBeenLastCalledWith(2);
         win.dispatch('gameOver');
         expect(scene.setCombo).toHaveBeenLastCalledWith(0);
+        expect(scene.cue.mock.lastCall[0]).toBe('gameOver');
+    });
+
+    it('registers only local garbage and counters, and settles on the final versus result', async () => {
+        const value = theme();
+        const { scene } = allocation();
+        await value.createScene();
+        eventBus.emit(MULTIPLAYER_EVENTS.GARBAGE_INSERTED, { isLocal: false, linesInserted: 3 });
+        eventBus.emit(MULTIPLAYER_EVENTS.GARBAGE_COUNTERED, { isLocal: false, linesCanceled: 2 });
+        eventBus.emit(MULTIPLAYER_EVENTS.GAME_OVER, { isGameOver: false });
+        eventBus.emit(EVENTS.B2B, { active: false });
+        expect(scene.cue).not.toHaveBeenCalled();
+        eventBus.emit(MULTIPLAYER_EVENTS.GARBAGE_INSERTED, { isLocal: true, linesInserted: 3 });
+        eventBus.emit(MULTIPLAYER_EVENTS.GARBAGE_COUNTERED, { isLocal: true, linesCanceled: 2 });
+        eventBus.emit(MULTIPLAYER_EVENTS.GAME_OVER, { isGameOver: true });
+        expect(scene.cue.mock.calls.map(([kind]) => kind)).toEqual(['garbage', 'counter', 'gameOver']);
     });
 
     it('rebuilds content on quality updates with payload precedence and coalesces the rebuild', async () => {
@@ -366,6 +383,51 @@ describe('Blood Moon production lifecycle', () => {
         expect(requestAnimationFrame).toHaveBeenCalledTimes(2);
         value.stepFrame(20000);
         expect(scene.update.mock.calls.at(-1)[1]).toBe(1 / 60);
+    });
+
+    it('resumes while its scene still compiles and starts the loop once it is ready', async () => {
+        // A window hidden and shown again during the build (main.js pauses the theme, then
+        // resumes it and restarts the loop). Refusing the resume left it paused for good.
+        const value = theme();
+        const { scene } = allocation();
+        const gate = deferred();
+        scene.prepare.mockReturnValue(gate.promise);
+        const creating = value.createScene();
+        await until(() => scene.prepare.mock.calls.length === 1);
+        expect(value.pause()).toBe(true);
+        expect(value.resume()).toBe(true);
+        value.restartRenderLoop();
+        expect(requestAnimationFrame).not.toHaveBeenCalled();
+        gate.resolve();
+        await creating;
+        expect(value.isPaused).toBe(false);
+        expect(requestAnimationFrame).toHaveBeenCalledTimes(1);
+        value.stepFrame(1000);
+        expect(scene.render).toHaveBeenCalledTimes(1);
+    });
+
+    it('resumes while its renderer is still being created', async () => {
+        const value = theme();
+        const { gpu, scene } = allocation();
+        const gate = deferred();
+        gpu.init.mockReturnValue(gate.promise);
+        const creating = value.createScene();
+        await until(() => gpu.init.mock.calls.length === 1);
+        expect(value.runtimeEntry).toBe(null);
+        expect(value.pause()).toBe(true);
+        expect(value.resume()).toBe(true);
+        gate.resolve();
+        await creating;
+        expect(requestAnimationFrame).toHaveBeenCalledTimes(1);
+        value.stepFrame(1000);
+        expect(scene.render).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks for a full restart when it has no runtime and none is being built', () => {
+        const value = theme();
+        expect(value.pause()).toBe(true);
+        expect(value.resume()).toBe(false);
+        expect(value.isPaused).toBe(true);
     });
 
     it('reads visible board rectangles after a frame boundary and responds to viewport size', async () => {

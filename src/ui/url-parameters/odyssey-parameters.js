@@ -304,8 +304,8 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
         'odysseyMaxScroll',
         'Caps manual map travel velocity in journey progress per second.',
         'Finite number; 0 or invalid input uses the default',
+        '0.10',
         '0.15',
-        '0.1',
         {
             sources: [BOARD, 'src/rendering/odyssey/OdysseyCameraController.js'],
         },
@@ -371,6 +371,33 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
     toggle('odysseyPerfGpuSync', 'Waits for GPU completion during journey warmup to separate rendering and wait time.'),
     toggle('odysseyWarmProbe', 'Logs diagnostics for chapter render-warm failures without enabling the overlay.'),
     toggle('odysseyHideLevelNodes', 'Hides orb nodes on the map for scene rendering comparisons.'),
+    parameter(
+        'odysseyFoldStretch',
+        'Keeps the longer rail inside the black hole (chapter 7); disabling lays the shorter rail '
+            + 'there too, for before-and-after comparisons.',
+        OFF,
+        'On',
+        '0',
+        {
+            sources: ['src/rendering/odyssey/path-utils.js'],
+            notes: 'The orbs keep their places, so with it disabled they bunch up inside the hole. '
+                + 'Rails and orbs outside chapter 7 are the same either way.',
+        },
+    ),
+    parameter(
+        'odysseyCityStretch',
+        'Keeps the longer rail through the city (chapter 8 after its seam); disabling lays the shorter '
+            + 'rail there too, for before-and-after comparisons.',
+        OFF,
+        'On',
+        '0',
+        {
+            sources: ['src/rendering/odyssey/path-utils.js'],
+            notes: 'The city, its sun and the orbs keep their places, so with it disabled the journey '
+                + 'ends nearer the city centre and orbs 58-60 bunch up. Rails and orbs before chapter 8 '
+                + 'are the same either way.',
+        },
+    ),
     toggle('odysseyDomeCullOff', 'Keeps the global atmosphere dome visible even when a chapter sky covers it.'),
     toggle('odysseyLightsFirst', 'Builds the initial chapter light set before starting chapter shader compilation.'),
     toggle('odysseyLightsLate', 'Restores late atmosphere-light creation for startup ordering comparisons.'),
@@ -439,16 +466,6 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
         },
     ),
     toggle(
-        'odysseyWorldCloudSheet',
-        'Restores the retired flat cloud sheet for visual comparisons.',
-        { scope: WORLD_SCOPE },
-    ),
-    toggle(
-        'odysseyWorldHeroes',
-        'Restores the retired large cloud meshes and their cloud clearings.',
-        { scope: WORLD_SCOPE },
-    ),
-    toggle(
         'odysseyWorldNoWater',
         'Removes the continuous world water surface for performance comparisons.',
         { scope: WORLD_SCOPE },
@@ -456,19 +473,6 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
     toggle(
         'odysseyWorldNoForest',
         'Removes the continuous world forest for performance comparisons.',
-        { scope: WORLD_SCOPE },
-    ),
-    toggle(
-        'odysseyWorldForestPaint',
-        'Uses experimental painted shading on the legacy forest.',
-        {
-            scope: WORLD_SCOPE,
-            notes: 'This shading belongs to the legacy forest selected with odysseyWorldForestV1=1.',
-        },
-    ),
-    toggle(
-        'odysseyWorldForestV1',
-        'Restores the legacy cone forest instead of the current tree species.',
         { scope: WORLD_SCOPE },
     ),
     toggle(
@@ -493,48 +497,15 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
             scope: WORLD_SCOPE, notes: 'The hero tier can be expensive on integrated graphics.',
         },
     ),
-    parameter(
-        'odysseyWorldCloudDebug',
-        'Replaces flat cloud-sheet shading with a diagnostic view.',
-        'lattice, alpha, grid, mult or flat',
-        'Normal shading',
-        'lattice',
-        {
-            scope: WORLD_SCOPE,
-            notes: 'Requires the flat sheet: odysseyWorldCloudSheet=1.',
-            sources: [BOARD, 'src/rendering/odyssey/world/odyssey-world-renderer.js'],
-        },
+    toggle(
+        'odysseyWorldNoClouds',
+        'Removes the sky\'s clouds for scene comparisons.',
+        { scope: WORLD_SCOPE },
     ),
     toggle(
-        'odysseyWorldNoCloudField',
-        'Removes the sculpted cloud field for scene comparisons.',
+        'odysseyNoCloudSea',
+        'Removes the sea of clouds that gathers below the climb in chapter 5.',
         { scope: WORLD_SCOPE },
-    ),
-    parameter(
-        'odysseyWorldCloudFieldCount',
-        'Limits the sculpted cloud field to its first N cloud masses.',
-        'Positive integer; 0, negative or invalid input uses all masses',
-        'All masses',
-        '4',
-        { scope: WORLD_SCOPE },
-    ),
-    parameter(
-        'odysseyCloudLook',
-        'Chooses how the Act II clouds are painted and laid out, for comparing looks.',
-        'today, light or banks; anything else uses banks',
-        'banks',
-        'today',
-        { scope: WORLD_SCOPE },
-    ),
-    parameter(
-        'odysseyForestGreens',
-        'Chooses the palette of the Act II broadleaf crowns, for comparing greens.',
-        'mosaic, today or deep; anything else uses mosaic',
-        'mosaic',
-        'deep',
-        {
-            scope: WORLD_SCOPE, sources: [BOARD, 'src/rendering/odyssey/world/odyssey-world-renderer.js'],
-        },
     ),
     parameter(
         'odysseyNoWhales',
@@ -691,7 +662,7 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
     ),
     parameter(
         'odysseyCh7Fold',
-        'Holds the black hole’s interior on the warp tunnel (0) or the other dimension (1) once the fall opens it.',
+        'Holds the black hole’s interior on the closing sky (0) or the other dimension (1) once the fall opens it.',
         '0 or 1',
         'Follows the fall',
         '0',

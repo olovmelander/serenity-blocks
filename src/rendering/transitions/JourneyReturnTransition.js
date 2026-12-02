@@ -8,6 +8,7 @@
 import { TRANSITION_LAYERS } from './transition-layer-constants.js';
 import {
     GATE_MAX_FRAME_STEP_MS, advancePortalTravel, createPortalGate, drawPortalGate, portalEase, portalReach,
+    skipStoppedFrames,
 } from './portal-gate.js';
 import { startPortalGateOffThread } from './portal-gate-remote.js';
 import { flashScale } from '../../utils/photosensitivity.js';
@@ -25,6 +26,21 @@ const BLACKOUT_READY_THRESHOLD = 0.96;
 const WHEEL_LOCK_ATTRIBUTE = 'data-odyssey-wheel-lock';
 /** The share of the closing by which the board's gate has shut (readiness waits for it). */
 export const RETURN_GATE_SHUT_AT = 0.88;
+
+/**
+ * The world's light through the gate that opens back onto it, over the reveal (0..1): up over
+ * the first fifth (about 150 ms: a swell, not a flash), gone by `until`, so the world is never
+ * seen through a haze.
+ */
+export const RETURN_WORLD_BLOOM = Object.freeze({ peakAt: 0.2, until: 0.62 });
+
+export function returnWorldBloom(q) {
+    const { peakAt, until } = RETURN_WORLD_BLOOM;
+    if (!(q > 0) || q >= until) return 0;
+    const rise = Math.min(1, q / peakAt);
+    const fall = q <= peakAt ? 1 : 1 - (q - peakAt) / (until - peakAt);
+    return (rise * rise * (3 - 2 * rise)) * (fall * fall * (3 - 2 * fall));
+}
 
 const { clamp01 } = portalEase;
 const easeOutCubic = portalEase.outCubic;
@@ -136,6 +152,8 @@ export class JourneyReturnTransition {
         const departureAnchor = normalizeAnchor(config.departureAnchor);
         const arrivalAnchor = normalizeAnchor(config.arrivalAnchor);
         const palette = normalizePalette(config.palette);
+        // What this passage is made of, its own seed and the world's light (odyssey-passage-look.js).
+        const look = config.look ?? config.palette?.look ?? null;
         // A caller can opt in through game settings; the OS preference always wins.
         const reducedMotion = config.reducedMotion === true
             || this.window?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
@@ -157,6 +175,7 @@ export class JourneyReturnTransition {
             // can say where the orb is now, the gate stays on it.
             trackArrivalAnchor: typeof config.trackArrivalAnchor === 'function' ? config.trackArrivalAnchor : null,
             palette,
+            look,
             timings,
             reducedMotion,
             callbacks,
@@ -183,6 +202,11 @@ export class JourneyReturnTransition {
             // Made in mount(), on the page, only when the worker does not draw the gate.
             gate: null,
             remote: null,
+            // Once handed to the worker the canvas is never the page's to size again, not even
+            // after the run lets go of `remote` (the browser throws InvalidStateError).
+            handedOver: false,
+            // dispose() tears a run down at once, and its finish does so again later.
+            tornDown: false,
             // What of the arrival's light the player allows (Reduce flashing).
             flash: flashScale(),
             travelState: { travel: 0, lastTravelAt: null },
@@ -235,9 +259,11 @@ export class JourneyReturnTransition {
         run.remote = startPortalGateOffThread(canvas, {
             qualityPreset: run.qualityPreset,
             palette: run.palette,
+            look: run.look,
             flash: run.flash,
             ...this.measureCanvas(),
         }, this.window);
+        run.handedOver = run.remote !== null;
         if (!run.remote) {
             try {
                 run.dom.ctx = canvas.getContext('2d');
@@ -245,7 +271,7 @@ export class JourneyReturnTransition {
                 run.dom.ctx = null;
             }
             run.gate = createPortalGate({
-                qualityPreset: run.qualityPreset, palette: run.palette, documentRef: this.document,
+                qualityPreset: run.qualityPreset, palette: run.palette, look: run.look, documentRef: this.document,
             });
         }
         this.resizeCanvas(run);
@@ -287,7 +313,7 @@ export class JourneyReturnTransition {
             // A canvas handed to the gate's worker is sized there.
             if (run.remote) {
                 run.remote.resize(width, height, dpr);
-            } else {
+            } else if (!run.handedOver) {
                 canvas.width = Math.max(1, Math.floor(width * dpr));
                 canvas.height = Math.max(1, Math.floor(height * dpr));
             }
@@ -307,6 +333,7 @@ export class JourneyReturnTransition {
         const { clock } = run;
         if (clock.last === null) clock.last = run.reducedMotion ? run.startedAt : now;
         const step = Math.max(0, now - clock.last);
+        skipStoppedFrames(run, step, now);
         clock.t += run.reducedMotion ? step : Math.min(GATE_MAX_FRAME_STEP_MS, step);
         clock.last = now;
         const elapsed = clock.t;
@@ -523,6 +550,9 @@ export class JourneyReturnTransition {
                 },
                 rim: 1 - q * q,
                 bloom: 0.4 * (1 - q) ** 2,
+                // Surfacing: the world's own light blooms through the gate as it opens, and is
+                // gone before the gate is wide (RETURN_WORLD_BLOOM).
+                worldBloom: returnWorldBloom(q),
                 rush: (1 - q) * 0.6,
             };
         }
@@ -609,12 +639,18 @@ export class JourneyReturnTransition {
                 if (run === this.activeRun) {
                     this.activeRun = null;
                 }
-                this.teardown(run);
-                run.resolve?.(finalResult);
+                // The caller waits on play(): a failed teardown must not leave it waiting forever.
+                try {
+                    this.teardown(run);
+                } finally {
+                    run.resolve?.(finalResult);
+                }
             });
     }
 
     teardown(run = this.activeRun) {
+        if (run?.tornDown) return;
+        if (run) run.tornDown = true;
         // A replaced run can finish its async abort after its successor mounts.
         // It owns its DOM, but must not detach the successor's resize listener.
         if (!this.activeRun || this.activeRun === run) {
@@ -634,7 +670,7 @@ export class JourneyReturnTransition {
             return;
         }
         const canvas = run?.dom?.canvas;
-        if (canvas) {
+        if (canvas && !run.handedOver) {
             canvas.width = 0;
             canvas.height = 0;
         }

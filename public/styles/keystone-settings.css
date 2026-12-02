@@ -14,14 +14,16 @@
  * ============================================================================== */
 
 #settings-modal {
-    --sb-sheet-w: 960px;
+    /* rem, so the sheet grows with the browser's text (960 px at 16 px; at 24 or 32 px it
+       takes the room the window has instead of wrapping every line). */
+    --sb-sheet-w: 60rem;
     --sb-accent: var(--sb-aqua);
     --sb-accent-rgb: var(--sb-aqua-rgb);
 }
 
 #settings-modal > .modal-content {
     /* One height for every section, so switching tabs never resizes the sheet. */
-    height: min(800px, 100%);
+    height: min(50rem, 100%);
 }
 
 #settings-modal .sb-sprite {
@@ -31,7 +33,7 @@
     overflow: hidden;
 }
 
-#settings-modal :is(.cs-settings-icon, .settings-tab__icon, .sb-btn__icon) {
+#settings-modal :is(.cs-settings-icon, .sb-btn__icon) {
     display: inline-block;
     flex: none;
     width: 18px;
@@ -109,7 +111,7 @@
 #settings-modal .settings-pause__note {
     margin: 5px 0 0;
     color: var(--sb-text-muted);
-    font: 500 0.8125rem / 1.4 var(--sb-font-text);
+    font: 500 var(--sb-fs-small) / 1.4 var(--sb-font-text);
 }
 
 #settings-modal .settings-pause__actions {
@@ -169,90 +171,13 @@
 }
 
 /* ---- Section tabs ---------------------------------------------------------------------- */
-/* Records' mode tabs (#high-scores-modal .hs-tabs) share this strip. */
+/* Settings' sections and Records' modes are keystone.css's tab strip (.sb-tabs): a strip with
+   more tabs than its row holds (seven in a dev build, six with the browser's text at 24 or
+   32 px) wraps to another row, so every tab stays in view; a single tab wider than the sheet
+   still scrolls, and settings.js brings the active one into view. Here: its place. */
 #settings-modal .settings-tabs,
 #high-scores-modal .hs-tabs {
-    display: flex;
-    flex: none;
-    justify-content: flex-start;
-    gap: 4px;
     margin: 0 var(--sb-sheet-pad) 14px;
-    padding: 5px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    border: 1px solid var(--sb-line);
-    border-radius: 15px;
-    background: rgba(var(--sb-night-rgb), 0.45);
-    box-shadow: none;
-    scrollbar-width: none;
-}
-
-#settings-modal .settings-tabs::-webkit-scrollbar,
-#high-scores-modal .hs-tabs::-webkit-scrollbar {
-    display: none;
-}
-
-#settings-modal .settings-tab,
-#high-scores-modal .hs-tab {
-    position: relative;
-    display: inline-flex;
-    flex: 1 1 0;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    min-width: max-content;
-    min-height: 42px;
-    margin: 0;
-    padding: 0 16px;
-    overflow: visible;
-    border: 1px solid transparent;
-    border-radius: 10px;
-    background: transparent;
-    box-shadow: none;
-    color: var(--sb-text-muted);
-    font: 600 0.65rem / 1 var(--sb-font-display);
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    cursor: pointer;
-    transform: none;
-    transition:
-        color var(--sb-dur-2) var(--sb-ease-lock),
-        background var(--sb-dur-2) var(--sb-ease-lock),
-        border-color var(--sb-dur-2) var(--sb-ease-lock);
-}
-
-#settings-modal .settings-tab .settings-tab__icon {
-    width: 16px;
-    height: 16px;
-    opacity: 0.8;
-}
-
-#settings-modal .settings-tab:hover,
-#high-scores-modal .hs-tab:hover {
-    color: var(--sb-text);
-    background: rgba(var(--sb-cream-rgb), 0.05);
-    transform: none;
-}
-
-#settings-modal .settings-tab.active,
-#high-scores-modal .hs-tab.active {
-    border-color: var(--sb-line-strong);
-    background: linear-gradient(180deg, rgba(var(--sb-cream-rgb), 0.11), rgba(var(--sb-cream-rgb), 0.05));
-    box-shadow: inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.08);
-    color: var(--sb-text);
-}
-
-#settings-modal .settings-tab.active .settings-tab__icon {
-    opacity: 1;
-    color: var(--sb-accent);
-}
-
-#settings-modal .settings-tab:focus-visible,
-#high-scores-modal .hs-tab:focus-visible {
-    outline: 2px solid rgba(var(--sb-cream-rgb), 0.82);
-    outline-offset: 2px;
-    box-shadow: none;
 }
 
 /* ---- Scrolling body ------------------------------------------------------------------- */
@@ -313,7 +238,7 @@
     gap: 10px;
     margin: 16px 0 4px;
     color: rgba(var(--sb-accent-rgb), 0.92);
-    font: 600 0.625rem / 1.2 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1.2 var(--sb-font-display);
     letter-spacing: 0.22em;
     text-transform: uppercase;
 }
@@ -382,7 +307,7 @@
     margin: 0;
     padding: 0;
     color: var(--sb-text);
-    font: 600 0.9375rem / 1.35 var(--sb-font-text);
+    font: 600 var(--sb-fs-body) / 1.35 var(--sb-font-text);
     letter-spacing: 0;
     text-align: left;
     text-transform: none;
@@ -392,7 +317,7 @@
     max-width: 56ch;
     margin: 0;
     color: var(--sb-text-faint);
-    font: 500 0.8125rem / 1.45 var(--sb-font-text);
+    font: 500 var(--sb-fs-small) / 1.45 var(--sb-font-text);
     text-wrap: pretty;
 }
 
@@ -427,7 +352,7 @@
 
 #settings-modal .chat-muted-empty {
     color: var(--sb-text-faint);
-    font: 500 0.8125rem / 1.45 var(--sb-font-text);
+    font: 500 var(--sb-fs-small) / 1.45 var(--sb-font-text);
 }
 
 #settings-modal .setting-status[data-tone='success'] { color: var(--sb-success); }
@@ -451,7 +376,7 @@
 #settings-modal .cs-toggle-state {
     min-width: 2.6em;
     color: var(--sb-text-faint);
-    font: 600 0.5625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.16em;
     text-align: right;
     text-transform: uppercase;
@@ -499,7 +424,7 @@
     height: 28px;
     margin: 0;
     padding: 0;
-    border-radius: 6px;
+    border-radius: var(--sb-r-xs);
     background: transparent;
     cursor: pointer;
 }
@@ -584,7 +509,7 @@
     background: rgba(var(--sb-cream-rgb), 0.04);
     box-shadow: none;
     color: var(--sb-text);
-    font: 600 0.75rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-caption) / 1 var(--sb-font-display);
     font-variant-numeric: tabular-nums;
     text-align: center;
     white-space: nowrap;
@@ -602,7 +527,7 @@
 #settings-modal #render-quality-value {
     min-width: 118px;
     padding: 7px 9px;
-    font-size: 0.6875rem;
+    font-size: var(--sb-fs-label);
 }
 
 /* ---- Select (the cosmic overlay list is styled in cosmic-select.css) --------------- */
@@ -620,10 +545,11 @@
     border: 1px solid var(--sb-line-strong);
     border-radius: var(--sb-r-sm);
     background-color: rgba(var(--sb-cream-rgb), 0.04);
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23fff6e9' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
-    background-position: right 14px center;
+    /* The set's chevron (cosmic-icons.js `chevron`) turned down, as the combobox draws it. */
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff6e9' stroke-opacity='.7' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.5 6l6 6-6 6' transform='rotate(90 12 12)'/%3E%3C/svg%3E");
+    background-position: right 12px center;
     background-repeat: no-repeat;
-    background-size: 12px 12px;
+    background-size: 16px 16px;
     box-shadow: none;
     color: var(--sb-text);
     font: 600 0.875rem / 1 var(--sb-font-text);
@@ -682,7 +608,7 @@
     gap: 10px;
     margin: 14px 2px 0;
     color: var(--sb-text-faint);
-    font: 500 0.8125rem / 1.5 var(--sb-font-text);
+    font: 500 var(--sb-fs-small) / 1.5 var(--sb-font-text);
 }
 
 #settings-modal .settings-note .cs-settings-icon {
@@ -724,7 +650,7 @@
     gap: 12px;
     margin: 0 0 6px 12px;
     color: var(--sb-text-faint);
-    font: 600 0.5625rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
     letter-spacing: 0.26em;
     text-transform: uppercase;
 }
@@ -736,39 +662,14 @@
     background: linear-gradient(90deg, var(--sb-line-strong), transparent);
 }
 
-#settings-modal .controls-subtabs {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin: 0;
-    overflow: visible;
-}
-
+/* Each group of control sets is keystone.css's rail (.sb-tabs--rail): the chosen set is the
+   filled tile, focus the ring outside it. Here: the icon, name and status columns, and each
+   player's hue on its icon. */
 #settings-modal .controls-subtab {
     --player-rgb: var(--sb-cream-rgb);
-    position: relative;
     display: grid;
     grid-template-columns: 20px minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    min-height: 40px;
-    margin: 0;
-    padding: 8px 12px;
-    border: 1px solid transparent;
-    border-radius: 12px;
-    background: transparent;
-    box-shadow: none;
-    color: var(--sb-text-muted);
-    font: 600 0.75rem / 1.2 var(--sb-font-display);
-    letter-spacing: 0.01em;
-    text-align: left;
-    cursor: pointer;
-    transform: none;
-    transition:
-        color var(--sb-dur-2) var(--sb-ease-lock),
-        background var(--sb-dur-2) var(--sb-ease-lock),
-        border-color var(--sb-dur-2) var(--sb-ease-lock);
+    padding-block: 8px;
 }
 
 #settings-modal .controls-subtab[data-subtab='player1'],
@@ -778,27 +679,6 @@
 #settings-modal .controls-subtab[data-subtab='gamepad3'] { --player-rgb: var(--sb-mint-rgb); }
 #settings-modal .controls-subtab[data-subtab='gamepad4'] { --player-rgb: var(--sb-gold-rgb); }
 #settings-modal .controls-subtab[data-subtab^='serenity'] { --player-rgb: var(--sb-mint-rgb); }
-
-#settings-modal .controls-subtab:hover,
-#settings-modal .controls-subtab:focus-visible {
-    border-color: transparent;
-    background: rgba(var(--sb-cream-rgb), 0.05);
-    color: var(--sb-text);
-    box-shadow: none;
-    transform: none;
-}
-
-#settings-modal .controls-subtab.active {
-    border-color: rgba(var(--player-rgb), 0.3);
-    background: linear-gradient(90deg, rgba(var(--player-rgb), 0.15), rgba(var(--player-rgb), 0.03) 80%);
-    box-shadow: none;
-    color: var(--sb-text);
-}
-
-#settings-modal .controls-subtab:focus-visible {
-    outline: 2px solid rgba(var(--sb-cream-rgb), 0.82);
-    outline-offset: 2px;
-}
 
 #settings-modal .controls-subtab-icon {
     display: inline-flex;
@@ -839,7 +719,7 @@
     background: rgba(var(--sb-cream-rgb), 0.04);
     box-shadow: none;
     color: var(--sb-text);
-    font-size: 0.5625rem;
+    font-size: var(--sb-fs-micro);
     letter-spacing: 0.14em;
 }
 
@@ -920,11 +800,11 @@
     margin: 0;
     padding: 0 14px;
     border: 1px solid var(--sb-line-strong);
-    border-radius: 10px;
+    border-radius: var(--sb-r-sm);
     background: linear-gradient(180deg, rgba(var(--sb-cream-rgb), 0.11), rgba(var(--sb-cream-rgb), 0.04));
     box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     color: var(--sb-text);
-    font: 600 0.8125rem / 1 var(--sb-font-display);
+    font: 600 var(--sb-fs-small) / 1 var(--sb-font-display);
     letter-spacing: 0.02em;
     text-align: center;
     white-space: nowrap;
@@ -936,9 +816,18 @@
         transform var(--sb-dur-1) var(--sb-ease-lock);
 }
 
+/* A pad binding is the pad's keycap on the tile (settings.js renderPadBinding), as the hints
+   draw it; its words ("A (Cross)") are the tile's name and tooltip. */
 #settings-modal .gamepad-input {
-    min-width: 132px;
-    font-size: 0.6875rem;
+    font-size: var(--sb-fs-label);
+}
+
+#settings-modal .gamepad-input .sb-kbd--pad {
+    min-width: 26px;
+    height: 26px;
+    border-radius: 13px;
+    color: var(--sb-text);
+    font-size: var(--sb-fs-label);
 }
 
 #settings-modal .key-input:hover {
@@ -969,7 +858,7 @@
     background: rgba(var(--sb-aqua-rgb), 0.12);
     box-shadow: inset 0 0 0 1px rgba(var(--sb-aqua-rgb), 0.25);
     color: var(--sb-aqua);
-    font: 600 0.8125rem / 1 var(--sb-font-text);
+    font: 600 var(--sb-fs-small) / 1 var(--sb-font-text);
     letter-spacing: 0;
     animation: sb-listen 1.4s var(--sb-ease-breathe) infinite;
 }
@@ -996,7 +885,7 @@
 #settings-modal .controls-subtab-action {
     --sb-btn-h: 38px;
     padding: 0 14px;
-    font-size: 0.5625rem;
+    font-size: var(--sb-fs-micro);
     box-shadow: none;
 }
 
@@ -1018,7 +907,7 @@
     align-items: center;
     gap: 10px;
     color: var(--sb-text-faint) !important;
-    font: 500 0.8125rem / 1.3 var(--sb-font-text);
+    font: 500 var(--sb-fs-small) / 1.3 var(--sb-font-text);
 }
 
 #settings-modal .controls-status-list > div::before {
@@ -1059,7 +948,7 @@
 #settings-modal .controls-helper-card h5 {
     margin: 0 0 6px;
     color: var(--sb-text);
-    font: 700 0.9375rem / 1.35 var(--sb-font-text);
+    font: 700 var(--sb-fs-body) / 1.35 var(--sb-font-text);
 }
 
 #settings-modal .controls-helper-card p {
@@ -1108,30 +997,10 @@
     display: inline;
 }
 
-/* ---- The controller's select list (gamepad-controller.js styles it inline) --------- */
-.gamepad-select-overlay {
-    padding: 6px !important;
-    border: 1px solid var(--sb-line-strong) !important;
-    border-radius: 12px !important;
-    background: linear-gradient(180deg, rgba(30, 26, 66, 0.98), rgba(14, 12, 34, 0.98)) !important;
-    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5) !important;
-    color: var(--sb-text) !important;
-    font: 600 0.875rem / 1.2 var(--sb-font-text) !important;
-}
-
-.gamepad-select-overlay [data-option-index] {
-    border-radius: 8px;
-}
-
-/* The highlighted option (inline background set by updateSelectOverlayHighlight). */
-.gamepad-select-overlay [data-option-index][style*='59, 130, 246'] {
-    background: rgba(var(--sb-cream-rgb), 0.1) !important;
-    color: var(--sb-cream) !important;
-    box-shadow: inset 3px 0 0 var(--sb-keystone);
-}
-
 /* ---- Responsive ------------------------------------------------------------------------ */
-@media (max-height: 760px) and (min-width: 701px) {
+/* Breakpoints in em (px / 16), so a larger browser text size takes the narrower layout; a
+   short window still counts in px too, as the menu's do. */
+@media (max-height: 47.5em) and (min-width: 43.8125em), (max-height: 760px) and (min-width: 43.8125em) {
     #settings-modal .setting {
         min-height: 56px;
         padding: 11px 6px;
@@ -1142,11 +1011,6 @@
         margin-bottom: 10px;
     }
 
-    #settings-modal .settings-tab,
-    #high-scores-modal .hs-tab {
-        min-height: 38px;
-    }
-
     #settings-modal[data-context='pause'] .settings-pause,
     #settings-modal[data-context='journey'] .settings-pause {
         margin-top: 14px;
@@ -1155,7 +1019,7 @@
     }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 56.25em) {
     #settings-modal .controls-layout {
         grid-template-columns: minmax(0, 1fr);
         gap: 18px;
@@ -1164,7 +1028,8 @@
     #settings-modal .controls-nav {
         position: static;
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        /* rem, as the breakpoint: a group's column grows with the text (150 px at 16 px). */
+        grid-template-columns: repeat(auto-fill, minmax(9.375rem, 1fr));
         gap: 12px;
     }
 
@@ -1173,18 +1038,9 @@
     }
 }
 
-@media (max-width: 700px) {
+@media (max-width: 43.75em) {
     #settings-modal > .modal-content {
         height: 100%;
-    }
-
-    #settings-modal .settings-tab {
-        flex: 0 0 auto;
-        padding: 0 14px;
-    }
-
-    #settings-modal .settings-tab span {
-        letter-spacing: 0.12em;
     }
 
     #settings-modal .settings-section,
@@ -1222,6 +1078,7 @@
         grid-template-columns: minmax(0, 1fr);
     }
 
+    /* The rail's groups lie as rows of tiles; a set not chosen keeps a hairline. */
     #settings-modal .controls-subtabs {
         flex-direction: row;
         flex-wrap: wrap;
@@ -1230,6 +1087,9 @@
 
     #settings-modal .controls-subtab {
         width: auto;
+    }
+
+    #settings-modal .controls-subtab:not([aria-current='true']) {
         border-color: var(--sb-line);
     }
 
@@ -1268,21 +1128,14 @@
 }
 
 /* ---- Credits & legal ------------------------------------------------------------------ */
+/* The documents are a tab strip as wide as its tabs (.sb-tabs--fit), on a solid band that
+   stays over the reader as it scrolls. */
 #settings-modal .legal-docs__nav {
     position: sticky;
     top: 0;
     z-index: 1;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
     padding: 8px 0 12px;
     background: var(--sb-surface-solid);
-}
-
-#settings-modal .legal-docs__btn.is-active {
-    border-color: rgba(var(--sb-cream-rgb), 0.45);
-    color: var(--sb-text);
-    background: rgba(var(--sb-cream-rgb), 0.08);
 }
 
 #settings-modal .legal-doc {
@@ -1330,7 +1183,8 @@
 
 #settings-modal .legal-doc code,
 #settings-modal .legal-doc pre {
-    font-family: "Space Mono", ui-monospace, monospace;
+    font-family: var(--sb-font-mono);
+    font-weight: 400;
     font-size: 0.85em;
 }
 

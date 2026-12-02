@@ -121,7 +121,7 @@ export class ThemeCollectionView {
                 <button type="button" class="sb-btn sb-btn--primary themes-lib__use" data-collection-apply></button>
                 <button type="button" class="sb-btn sb-btn--primary themes-lib__explore" data-collection-explore
                     aria-describedby="theme-detail-note" hidden>
-                    Continue Odyssey <span aria-hidden="true">→</span></button>
+                    Continue Odyssey ${csIcon('chevron', 16)}</button>
                 <p class="themes-lib__line" role="status" aria-live="polite">
                     <b class="themes-lib__line-name"></b>
                     <span class="themes-lib__line-fact"></span>
@@ -167,7 +167,7 @@ export class ThemeCollectionView {
     /** Messages that belong to the collection: a failed save, and what the filters now show. */
     renderStatus() {
         return `<p class="theme-collection__save-status" data-collection-save-status role="status" hidden></p>
-            <p class="hub-sr-only" data-collection-status role="status" aria-live="polite"></p>`;
+            <p class="sb-sr-only" data-collection-status role="status" aria-live="polite"></p>`;
     }
 
     collectionNote() {

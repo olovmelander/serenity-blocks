@@ -5,7 +5,7 @@
  *
  *   pigment  rgb = the colour of the paint on top, a = how wet it is (1 = just laid)
  *   relief   r = how thick the paint stands, g = what it is made of (> 0 gold leaf, < 0
- *            fluorescent), a = scratch (the blend's own alpha)
+ *            fluorescent), b = oil-rich thickness, a = scratch (the blend's own alpha)
  *
  * A stroke is not simulated; it is DRAWN into both, once: the painter hands over the piece of
  * ribbon its brush covered this frame (chromatic-impasto-strokes.js) and the stamp shader lays
@@ -17,6 +17,11 @@
  * Two more passes touch the paint: `dry` (wetness falls, by blending alone) and `bake` (the
  * twist a chain of clears has given the display is resampled into the paint, into the spare
  * pair, and the pairs swap).
+ *
+ * The display reads the paint in canvas units, so a texture shows correctly whatever the window
+ * is: a resize never has to touch it at once. When the paint does follow the window it either
+ * resamples what is on the cloth into the new size (`setSize`), or is laid again from the log out
+ * of sight while the old painting stays on screen (`beginRelay` … `endRelay`).
  */
 
 import * as THREE from 'three/webgpu';
@@ -76,17 +81,22 @@ function stampNodes() {
     const point = positionLocal.xy;
 
     // ── A ribbon: u across (−1..1), s along (canvas units), L its length, w its half-width ──
-    const u = uv4.x;
+    // (The distance across, arc length and half-width arrive exact at every point of a piece:
+    // see emitStroke. u is the distance across in half-widths.)
     const s = uv4.y;
     const L = max(uv4.z, 1e-4);
-    const w = max(uv4.w, 1e-4);
+    const w = max(uv4.w, 1e-4).toVar();
+    const u = uv4.x.div(w).toVar();
     const au = abs(u);
     const bw = float(RELIEF.bristle).mul(mix(2.4, 1.0, bristle));
     // Bristles are not a ruler: they sit unevenly in the ferrule, and the head splays a little
     // one way and the other as it travels.
     const laid = u.mul(w).div(bw).add(seed.mul(0.37));
     const uneven = ciTrack(laid.mul(0.31), seed.add(41.0)).sub(0.5).mul(1.7);
-    const splay = ciTrack(s.div(w.mul(1.7)).add(seed.mul(0.53)), seed.add(9.0)).sub(0.5).mul(1.2);
+    const pressure = ciTrack(s.div(w.mul(2.8)).add(seed.mul(0.53)), seed.add(9.0)).toVar();
+    // Pressure spreads the outer tufts more than the centre. A filament bows with its
+    // neighbours, then converges as the brush lifts.
+    const splay = pressure.sub(0.5).mul(u.mul(3.8).add(1.35));
     const bc = laid.add(uneven.add(splay).mul(bristle)).toVar();
     const bi = floor(bc);
     const bf = fract(bc);
@@ -115,7 +125,8 @@ function stampNodes() {
     const lead = clamp(s.sub(w.mul(0.12).mul(h1).mul(bristle)).div(w.mul(0.75)), 0.0, 1.0);
     const capIn = sqrt(max(float(1.0).sub(float(1.0).sub(lead).pow2()), 0.0));
     const startMask = float(1.0).sub(smoothstep(capIn.sub(0.1), capIn.add(0.02), au)).mul(step(0.0005, lead));
-    const liftAt = L.sub(w.mul(mix(0.05, h1.mul(1.2).add(0.12), bristle)));
+    const liftSpread = clump.mul(1.35).add(h1.mul(0.64)).add(au.mul(0.42));
+    const liftAt = L.sub(w.mul(mix(au.mul(0.36).add(0.04), liftSpread, bristle)));
     const endMask = float(1.0).sub(smoothstep(liftAt.sub(w.mul(0.1)), liftAt, s));
     const tail = clamp(L.sub(s).div(w.mul(0.55)), 0.0, 1.0);
     const capOut = sqrt(max(float(1.0).sub(float(1.0).sub(tail).pow2()), 0.0));
@@ -134,7 +145,10 @@ function stampNodes() {
     const ridge = mix(1.0, mix(groove.mul(0.16).add(0.84), groove.mul(0.5).add(0.5), deep), bristle);
     const body = mix(0.95, clump.mul(0.34).add(0.76), bristle);
     const rail = smoothstep(0.42, 0.9, au);
-    const cross = mix(rail.mul(rail).add(0.5), rail.mul(0.55).add(0.72), bristle);
+    // Only the loaded shoulder rolling off the hand consistently keeps a raised rail.
+    const shoulder = clamp(pressure.mul(1.15).add(u.mul(wobble.mul(1.4).add(0.42))), 0.0, 1.0);
+    const railLoad = shoulder.mul(0.75).add(0.36);
+    const cross = mix(rail.mul(rail).mul(railLoad).add(0.52), rail.mul(railLoad).mul(0.48).add(0.68), bristle);
     const brim = float(1.0).sub(smoothstep(0.9, 1.0, au).mul(0.6));
     const pool = exp(s.div(w.mul(0.9)).negate()).mul(0.3);
     const lip = exp(L.sub(s).div(w.mul(0.5)).negate()).mul(mix(0.9, 0.3, bristle));
@@ -148,7 +162,9 @@ function stampNodes() {
         .add(chatter);
 
     // Pigment: the second colour rides on some clumps, in bands that break and rejoin.
-    const carried = clump.mul(0.7).add(h3.mul(0.3)).add(nc.sub(0.5).mul(0.5));
+    const carried = clump.mul(0.63).add(h3.mul(0.19)).add(nc.sub(0.5).mul(0.52))
+        .add(u.mul(pressure.sub(0.5)).mul(0.38))
+        .add(0.13);
     const mR = smoothstep(float(0.9).sub(mixB), float(1.1).sub(mixB), carried).mul(hasB);
     const tube = mix(colA.rgb, colB.rgb, mR).toVar();
     // Broken colour: paint loaded from the palette is never mixed through. Groups of bristles
@@ -171,6 +187,12 @@ function stampNodes() {
         .mul(lighter.mul(0.55).mul(float(1.0).sub(smoothstep(0.04, 0.3, tone))).add(1.0));
     const colR = tint.mul(float(1.0).sub(deeper)).mul(float(1.0).sub(rail.mul(0.12).mul(bristle)))
         .mul(clump.mul(0.1).add(h2.mul(0.05)).add(0.93));
+    // The blade burnishes some passages; stiff bristles leave a more absorbent tooth.
+    // Store this with the relief so that overlapping strokes carry their own finish.
+    const binder = clamp(nc.mul(0.32).add(clump.mul(0.2)).add(supply.mul(0.27))
+        .add(rail.mul(railLoad).mul(0.16))
+        .add(float(1.0).sub(bristle).mul(0.19))
+        .sub(dry.mul(tRel).mul(0.26)), 0.0, 1.0);
 
     // ── A blob: q = local point in radii ──
     const q = uv4.xy;
@@ -204,6 +226,7 @@ function stampNodes() {
     return {
         cov: clamp(select(isBlob, covB, covR), 0.0, 1.0),
         height: max(select(isBlob, hB, hR), 0.0).mul(par2.x),
+        binder: select(isBlob, grain.mul(0.2).add(0.74), binder),
         color: select(isBlob, colBl, colR),
         special: par2.y,
         keep: par2.z,
@@ -258,6 +281,7 @@ export class PaintCanvas {
      */
     constructor({ renderer = null, maxQuads = 2048 } = {}) {
         this.renderer = renderer;
+        /** The paint being laid: its size (texels) and its cloth's half-extent (canvas units). */
         this.width = 0;
         this.height = 0;
         this.halfX = 1;
@@ -265,6 +289,11 @@ export class PaintCanvas {
         this.front = 0;
         this.pigment = [null, null];
         this.relief = [null, null];
+        /**
+         * While a relay runs: the painting the display still shows ({ pigment, relief }), whose
+         * size and cloth the display uniforms still describe. Null otherwise.
+         */
+        this.held = null;
         this.draws = 0;
         this.bakes = 0;
         this.disposed = false;
@@ -273,7 +302,7 @@ export class PaintCanvas {
 
         this.batch = new StrokeBatch(maxQuads, () => this.flush());
 
-        /** Canvas half-extent (canvas units), and one texel in canvas units. */
+        /** What the display reads: its texture's cloth half-extent, and one of its texels (canvas units). */
         this.uHalf = uniform(new THREE.Vector2(1, 1));
         this.uTexel = uniform(new THREE.Vector2(0.002, 0.002));
         this.uFill = uniform(new THREE.Vector4(0, 0, 0, 0));
@@ -281,6 +310,12 @@ export class PaintCanvas {
         this.uBakeTwist = uniform(new THREE.Vector4(0, 0, 0, 1));
         /** The size (texels) of the texture a bake reads. */
         this.uBakeSize = uniform(new THREE.Vector2(1, 1));
+        /**
+         * The cloths (half-extents) a bake reads from and writes to: one cloth, unless a resize
+         * resamples. Past the edge of the cloth it reads lies the paint mirrored in it.
+         */
+        this.uBakeFrom = uniform(new THREE.Vector2(1, 1));
+        this.uBakeTo = uniform(new THREE.Vector2(1, 1));
 
         const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
         blank.needsUpdate = true;
@@ -330,7 +365,8 @@ export class PaintCanvas {
             // The alpha is what the old relief loses: all of it but the share that is kept. (What
             // the paint is made of rides in the same blend, so paint dragged over gold leaf picks
             // a share of it up, as it would.)
-            return vec4(st.height.mul(st.cov), st.special.mul(st.cov), 0.0, st.cov.mul(float(1.0).sub(st.keep)));
+            const laid = st.height.mul(st.cov).toVar();
+            return vec4(laid, st.special.mul(st.cov), laid.mul(st.binder), st.cov.mul(float(1.0).sub(st.keep)));
         })();
         overBlend(this.reliefMaterial);
 
@@ -368,12 +404,13 @@ export class PaintCanvas {
         // game bakes dozens of times: bilinear would melt the bristle tracks a little more each
         // time, this keeps them. Where nothing is twisted every weight but one is zero and the
         // texel is copied exactly.
+        // A resize resamples with the same pass, from one cloth into another (no twist).
         const bakeNode = (source, relief) => Fn(() => {
             // (The quad's v runs down from the top, as the targets' does.)
             const st = uv();
-            const p = vec2(st.x.mul(2.0).sub(1.0), float(1.0).sub(st.y.mul(2.0))).mul(this.uHalf);
+            const p = vec2(st.x.mul(2.0).sub(1.0), float(1.0).sub(st.y.mul(2.0))).mul(this.uBakeTo);
             const tw = ciTwist(p, this.uBakeTwist);
-            const at = ciCanvasUv(tw.point, this.uHalf).mul(this.uBakeSize);
+            const at = ciCanvasUv(tw.point, this.uBakeFrom).mul(this.uBakeSize);
             const base = floor(at.sub(0.5)).add(0.5).toVar();
             const f = at.sub(base).toVar();
             const w0 = f.mul(f.mul(vec2(1.0).sub(f.mul(0.5))).sub(0.5));
@@ -410,68 +447,124 @@ export class PaintCanvas {
     }
 
     /**
-     * Size the painting.
+     * Size the painting: `width` × `height` texels over the cloth ±halfX × ±halfY.
      *
-     * A new resolution over the same cloth (the frame kept its shape: a render-scale step, a
-     * DPR change) keeps the paint: it is resampled into the new targets. A cloth of another
-     * shape, or a first size, starts bare, and the caller replays its log.
+     * What is on the cloth is kept: it is resampled into the new targets at the same place on the
+     * cloth (canvas units), whatever the change of resolution or of shape. A cloth grown wider
+     * holds, past the old edge, the paint mirrored in it, as the display showed it while the
+     * window moved, until the painter blocks that cloth in. A first size, or a cloth with nothing
+     * on it yet, starts bare and the caller lays its log. (Not during a relay: `beginRelay` again.)
      *
      * @returns {'same'|'resampled'|'bare'}
      */
     setSize(width, height, halfX, halfY) {
         const w = Math.max(8, Math.round(width));
         const h = Math.max(8, Math.round(height));
-        const sameCloth = Math.abs(halfX - this.halfX) < 1e-4 && Math.abs(halfY - this.halfY) < 1e-4;
-        this.halfX = halfX;
-        this.halfY = halfY;
-        this.uHalf.value.set(halfX, halfY);
-        this.camera.left = -halfX;
-        this.camera.right = halfX;
-        this.camera.top = halfY;
-        this.camera.bottom = -halfY;
-        this.camera.updateProjectionMatrix();
-        if (w === this.width && h === this.height && this.pigment[0]) {
-            this.uTexel.value.set((2 * halfX) / w, (2 * halfY) / h);
-            return sameCloth ? 'same' : 'bare';
-        }
-        const old = { pigment: this.pigment[this.front], relief: this.relief[this.front] };
-        const oldSize = [this.width, this.height];
+        if (this.pigment[0] && w === this.width && h === this.height
+            && Math.abs(halfX - this.halfX) < 1e-4 && Math.abs(halfY - this.halfY) < 1e-4) return 'same';
+        const keep = this.painted && this.ready && !this.held;
+        // (Paint still waiting in the batch goes onto the old cloth first, and comes along.)
+        if (keep) this.flush();
+        const from = {
+            pigment: this.pigment[this.front],
+            relief: this.relief[this.front],
+            width: this.width,
+            height: this.height,
+            halfX: this.halfX,
+            halfY: this.halfY,
+        };
         const spare = { pigment: this.pigment[1 - this.front], relief: this.relief[1 - this.front] };
-        const keep = sameCloth && this.painted && this.ready;
-        this.width = w;
-        this.height = h;
-        this.uTexel.value.set((2 * halfX) / w, (2 * halfY) / h);
-        for (let i = 0; i < 2; i++) {
-            this.pigment[i] = makeTarget(w, h, `Chromatic Impasto — pigment ${i}`);
-            this.relief[i] = makeTarget(w, h, `Chromatic Impasto — relief ${i}`);
-        }
-        this.front = 0;
+        this.makeCloth(w, h, halfX, halfY);
         if (keep) {
             this.batch.reset();
             this.uBakeTwist.value.set(0, 0, 0, 1);
-            this.uBakeSize.value.set(oldSize[0], oldSize[1]);
-            this.bakeSource[0].value = old.pigment.texture;
-            this.bakeSource[1].value = old.relief.texture;
+            this.uBakeSize.value.set(from.width, from.height);
+            this.uBakeFrom.value.set(from.halfX, from.halfY);
+            this.uBakeTo.value.set(halfX, halfY);
+            this.bakeSource[0].value = from.pigment.texture;
+            this.bakeSource[1].value = from.relief.texture;
             this.into(this.pigment[0], (r) => this.bakeQuads[0].render(r));
             this.into(this.relief[0], (r) => this.bakeQuads[1].render(r));
+            this.bakeSource[0].value = this.blank;
+            this.bakeSource[1].value = this.blank;
         } else {
             this.painted = false;
         }
-        this.bakeSource[0].value = this.blank;
-        this.bakeSource[1].value = this.blank;
-        old.pigment?.dispose();
-        old.relief?.dispose();
+        from.pigment?.dispose();
+        from.relief?.dispose();
         spare.pigment?.dispose();
         spare.relief?.dispose();
         this.point();
         return keep ? 'resampled' : 'bare';
     }
 
-    /** Aim the display's texture nodes at the front pair. */
+    /**
+     * Lay the painting again at another size, out of sight: the display keeps showing the
+     * painting as it is, while the caller clears the new targets and replays its log into them;
+     * `endRelay` then shows them. Asked again before that, the half-laid targets go and the relay
+     * starts over (the old painting stays on screen throughout).
+     *
+     * @returns {'bare'}
+     */
+    beginRelay(width, height, halfX, halfY) {
+        if (!this.ready || (!this.painted && !this.held)) return this.setSize(width, height, halfX, halfY);
+        const w = Math.max(8, Math.round(width));
+        const h = Math.max(8, Math.round(height));
+        this.batch.reset();
+        if (this.held) {
+            this.disposeWorking();
+        } else {
+            this.held = { pigment: this.pigment[this.front], relief: this.relief[this.front] };
+            this.pigment[1 - this.front]?.dispose();
+            this.relief[1 - this.front]?.dispose();
+        }
+        this.makeCloth(w, h, halfX, halfY);
+        this.painted = false;
+        return 'bare';
+    }
+
+    /** Is a painting being laid again out of sight? */
+    get relaying() {
+        return this.held !== null;
+    }
+
+    /** The relay has caught up: the new painting is shown, and the old one let go. */
+    endRelay() {
+        if (!this.held) return;
+        this.held.pigment?.dispose();
+        this.held.relief?.dispose();
+        this.held = null;
+        this.point();
+    }
+
+    /** New working targets and the stamp's camera over the cloth ±halfX × ±halfY. */
+    makeCloth(w, h, halfX, halfY) {
+        this.width = w;
+        this.height = h;
+        this.halfX = halfX;
+        this.halfY = halfY;
+        this.camera.left = -halfX;
+        this.camera.right = halfX;
+        this.camera.top = halfY;
+        this.camera.bottom = -halfY;
+        this.camera.updateProjectionMatrix();
+        for (let i = 0; i < 2; i++) {
+            this.pigment[i] = makeTarget(w, h, `Chromatic Impasto — pigment ${i}`);
+            this.relief[i] = makeTarget(w, h, `Chromatic Impasto — relief ${i}`);
+        }
+        this.front = 0;
+    }
+
+    /**
+     * Aim the display at the front pair, with its cloth and texel; during a relay it stays on the
+     * held painting.
+     */
     point() {
-        if (!this.pigment[this.front]) return;
+        if (this.held || !this.pigment[this.front]) return;
         this.pigmentNode.value = this.pigment[this.front].texture;
         this.reliefNode.value = this.relief[this.front].texture;
+        this.uHalf.value.set(this.halfX, this.halfY);
+        this.uTexel.value.set((2 * this.halfX) / this.width, (2 * this.halfY) / this.height);
     }
 
     /** Run `fn` with the renderer aimed at `target`, nothing cleared, and put everything back. */
@@ -513,7 +606,7 @@ export class PaintCanvas {
         if (!this.ready) return;
         const back = 1 - this.front;
         this.uBakeTwist.value.set(0, 0, 0, 1);
-        this.uBakeSize.value.set(this.width, this.height);
+        this.bakeInPlace();
         this.bakeSource[0].value = this.pigment[this.front].texture;
         this.bakeSource[1].value = this.relief[this.front].texture;
         this.into(this.pigment[back], (r) => this.bakeQuads[0].render(r));
@@ -557,7 +650,7 @@ export class PaintCanvas {
         if (!this.ready) return;
         const back = 1 - this.front;
         this.uBakeTwist.value.set(cx, cy, angle, reach);
-        this.uBakeSize.value.set(this.width, this.height);
+        this.bakeInPlace();
         this.bakeSource[0].value = this.pigment[this.front].texture;
         this.bakeSource[1].value = this.relief[this.front].texture;
         this.into(this.pigment[back], (r) => this.bakeQuads[0].render(r));
@@ -566,13 +659,28 @@ export class PaintCanvas {
         this.point();
     }
 
-    disposeTargets() {
+    /** A bake that reads and writes the working cloth. */
+    bakeInPlace() {
+        this.uBakeSize.value.set(this.width, this.height);
+        this.uBakeFrom.value.set(this.halfX, this.halfY);
+        this.uBakeTo.value.set(this.halfX, this.halfY);
+    }
+
+    /** Let go of the working targets (the held painting, if any, stays). */
+    disposeWorking() {
         for (let i = 0; i < 2; i++) {
             this.pigment[i]?.dispose();
             this.relief[i]?.dispose();
             this.pigment[i] = null;
             this.relief[i] = null;
         }
+    }
+
+    disposeTargets() {
+        this.disposeWorking();
+        this.held?.pigment?.dispose();
+        this.held?.relief?.dispose();
+        this.held = null;
         this.pigmentNode.value = this.blank;
         this.reliefNode.value = this.blank;
         this.bakeSource[0].value = this.blank;

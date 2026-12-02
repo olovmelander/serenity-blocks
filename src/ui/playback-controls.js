@@ -10,6 +10,7 @@
  * and LB / RB change speed while the bar is up; the bar shows those buttons as pad glyphs.
  */
 
+import { csIcon } from './components/cosmic-icons.js';
 import { menuCoversGame } from './sheet-input.js';
 import { createReplayPadControls } from './replay-pad-controls.js';
 
@@ -24,13 +25,11 @@ const ARROW_STEPS = {
 /** A controller glyph keycap (shown only while a pad is the input: keystone.css). */
 const padCap = (label) => `<kbd class="sb-kbd pb-pad" data-pad aria-hidden="true">${label}</kbd>`;
 
-const svg = (body) => '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" '
-    + `aria-hidden="true">${body}</svg>`;
+// The transport is the set's line glyphs (cosmic-icons.js), not solid stock shapes.
 const ICONS = {
-    pause: svg('<rect x="6.4" y="5" width="3.8" height="14" rx="1.3"/>'
-        + '<rect x="13.8" y="5" width="3.8" height="14" rx="1.3"/>'),
-    play: svg('<path d="M8.2 5.7v12.6c0 .7.8 1.2 1.4.8l10-6.3c.6-.4.6-1.2 0-1.6l-10-6.3c-.6-.4-1.4.1-1.4.8Z"/>'),
-    stop: svg('<rect x="6" y="6" width="12" height="12" rx="2.6"/>'),
+    pause: csIcon('pause', 18),
+    play: csIcon('play', 18),
+    stop: csIcon('stop', 18),
 };
 
 // Helper function to format time

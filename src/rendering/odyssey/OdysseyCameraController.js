@@ -7,7 +7,10 @@
 
 import * as THREE from 'three/webgpu';
 import { orbitEarthAt } from './composition/odyssey-orbit-earth.js';
+import { applyArrivalMove } from './odyssey-arrival-move.js';
+import { applyGlideLife } from './odyssey-glide-life.js';
 import { odysseyScrollPace } from './odyssey-scroll-pace.js';
+import { railStretchRate, railStretchReach } from './transitions/odyssey-rail-stretch.js';
 import { ODYSSEY_PATH_HORIZON, resolveOdysseyPathReveal } from './odyssey-path-horizon.js';
 import { ODYSSEY_PATH_DATA } from './path-data.js';
 import {
@@ -26,12 +29,16 @@ import {
     smoother01,
 } from './transitions/odyssey-seam-schedule.js';
 import {
-    plungeTravelMeasure,
-    plungeTravelProgress,
-    plungeTravelTouches,
     resolveBlackHoleFallCamera,
     resolveBlackHoleFallExit,
 } from './transitions/odyssey-black-hole-fall.js';
+// The travel measure a trip eases in: the plunge's, with the breach's weight added to it
+// (transitions/odyssey-travel-measure.js), so a trip slows at the sea's surface as it does at the hole.
+import {
+    journeyTravelMeasure as plungeTravelMeasure,
+    journeyTravelProgress as plungeTravelProgress,
+    journeyTravelTouches as plungeTravelTouches,
+} from './transitions/odyssey-travel-measure.js';
 
 const DEFAULT_CHAPTER_POSITIONS = ODYSSEY_PATH_DATA.chapterPositions || [0, 1];
 // The progress a wheel step is walked through the scroll's pace in (odyssey-scroll-pace.js).
@@ -66,8 +73,10 @@ const MAX_MOVE_STEP_MS = 50;
  * lagging its rail point — and eases onto the rail frame over this long (at most TRAVEL_BLEND_SHARE
  * of the trip). It snapped onto the rail on its first frame: every cross-chapter orb click, the
  * navigator, arrow keys and the D-pad cut the picture from the close-up (audit 2026-10-23).
+ * (450 ms until 2026-11-25: leaving a close-up for a rail that runs another way turned the view
+ * ~70 degrees in that time, 200 degrees a second at its fastest.)
  */
-export const TRAVEL_BLEND_IN_MS = 450;
+export const TRAVEL_BLEND_IN_MS = 900;
 const TRAVEL_BLEND_SHARE = 0.45;
 const PATH_FRAME_GRAVITY_UP = new THREE.Vector3(0, 1, 0);
 const ACT_TRAVEL_SPEEDS = Object.freeze({
@@ -223,6 +232,10 @@ const CHAPTER_FRAMING_OVERRIDES = Object.freeze({
         pitchDeg: -9,
     }),
 });
+
+/** How far under the eye the rail behind the followed point is kept in a stage frame (u), and how
+ * many points of it are tested (see `_railOverEye`). */
+const RAIL_UNDER_EYE = Object.freeze({ clear: 3, samples: 4 });
 
 // Exponential blend rate (per second) for easing between per-chapter framings.
 const FRAMING_BLEND_RATE = 2.4;
@@ -740,6 +753,40 @@ export const LOOK_AROUND = Object.freeze({
 });
 
 /**
+ * THE FREE FRAME (2026-11-25). The map's UI covers part of the picture: the orb's card stands over
+ * the right 344 px (19 % of a 1920 px window, 28 % of a 1280 px one, or a sheet across the bottom
+ * of a narrow one) and the header over the top 76 px. The camera aimed at the middle of the whole
+ * screen, so the orb sat off the middle of what the player could see, and what stood beside it
+ * (the black hole at orb 47, the ringed planet through early space, the sun down the city's avenue)
+ * was under the card.
+ *
+ * The lens is shifted instead: the picture's centre moves to the middle of the free part of the
+ * frame (`setFrameCentre`, measured by the UI). It is a shift of the lens, not a turn of the
+ * camera: the eye, the aim and every pose the camera works out stay as they were, and the whole
+ * picture slides over, as a view camera's rising front does. Nothing that seats itself on the
+ * camera's basis has to know.
+ *
+ * - `share`: how far toward the free area's middle the centre goes (1 = all the way).
+ * - `max`: the furthest it goes, as a share of the screen's width or height (a wider shift
+ *   stretches the far edge of the frame).
+ * - `dampRate`: how fast it eases when the UI comes and goes (1/s); reduced motion sets it at once.
+ */
+export const FRAME_SHIFT = Object.freeze({ share: 1, max: 0.16, dampRate: 3 });
+
+/**
+ * How far the picture's centre goes for a free area whose middle is at (`x`, `y`): both in
+ * half-screens from the screen's middle (x to the right, y up), out as shares of the screen's
+ * width and height.
+ * @param {number} x
+ * @param {number} y
+ * @returns {{ x: number, y: number }}
+ */
+export function resolveFrameShift(x, y) {
+    const limit = (v) => THREE.MathUtils.clamp((Number(v) || 0) * 0.5 * FRAME_SHIFT.share, -FRAME_SHIFT.max, FRAME_SHIFT.max);
+    return { x: limit(x), y: limit(y) };
+}
+
+/**
  * 0..1: how far the journey's-end look up has come at `progress` (0 unless `complete`).
  * @param {number} progress
  * @param {number[]} chapterPositions [s1, ..., sN, 1]
@@ -1113,6 +1160,10 @@ export class OdysseyCameraController {
         this._frameQuat = new THREE.Quaternion();
         // 6->7 hairpin chord (see HAIRPIN_67), never reallocated.
         this._frameChord = new THREE.Vector3();
+        this._railBehindPos = new THREE.Vector3();
+        this._railBehindTan = new THREE.Vector3();
+        this._railBehindNormal = new THREE.Vector3();
+        this._railBehindRight = new THREE.Vector3();
         this._frameChordA = new THREE.Vector3();
         this._frameTravel = new THREE.Vector3();
         this._frameTravelRight = new THREE.Vector3();
@@ -1149,7 +1200,9 @@ export class OdysseyCameraController {
             // 0.4 -> 0.15 to tame super-fast mousepad scrolling; tunable via the board controller
             // (?odysseyMaxScroll=). NOTE: normal swipes rarely reach this cap — scrollSpeed above is
             // the primary "how fast does the mousepad scroll" lever; this only bounds hard flicks.
-            maxScrollVelocity: Number.isFinite(options.maxScrollVelocity) ? options.maxScrollVelocity : 0.15,
+            // Lowered 0.15 -> 0.10 (2026-11-18; the owner: "can we also reduce the max speed when
+            // scrolling with the mouse to travel along the path journey").
+            maxScrollVelocity: Number.isFinite(options.maxScrollVelocity) ? options.maxScrollVelocity : 0.10,
             focusDistance: 10,
             minPosition: 0, // Allow scrolling all the way to Level 1
             maxPosition: 1, // Allow scrolling all the way to the end
@@ -1228,6 +1281,12 @@ export class OdysseyCameraController {
         // eased value, and the offset applied this frame (taken out again at the next update).
         this._lookTarget = { x: 0, y: 0 };
         this._look = { x: 0, y: 0 };
+        // The free frame (FRAME_SHIFT): the middle of what the UI leaves open, asked for and eased,
+        // and the shift the lens carries now (shares of the screen).
+        this._frameTarget = { x: 0, y: 0 };
+        this._frame = { x: 0, y: 0 };
+        this._frameApplied = { x: 0, y: 0 };
+        this._frameSeen = false;
         this._lookOffset = new THREE.Vector3();
         this._lookTurnAxis = new THREE.Vector3();
         this._frameRailEnd = new THREE.Vector3();
@@ -1286,10 +1345,15 @@ export class OdysseyCameraController {
         const rotationAxis = new THREE.Vector3();
         const rotation = new THREE.Matrix4();
 
+        // On today's rail (the fold's longer rail inside the black hole is read from the curve
+        // itself, getPathDataAt): the table's frames are carried from the journey's start, and a
+        // longer middle would turn every frame after it.
+        const lutCurve = this.pathCurve.baseCurve ?? this.pathCurve;
+        this._foldEndNormals = null;
         for (let i = 0; i < count; i++) {
             const t = i / (count - 1);
-            this.pathCurve.getPointAt(t, point);
-            this.pathCurve.getTangentAt(t, tangent).normalize();
+            lutCurve.getPointAt(t, point);
+            lutCurve.getTangentAt(t, tangent).normalize();
 
             if (i === 0) {
                 const seedUp = Math.abs(tangent.dot(PATH_FRAME_GRAVITY_UP)) > 0.92
@@ -1335,8 +1399,23 @@ export class OdysseyCameraController {
      * @param {THREE.Vector3} [optionalTargetTangent]
      * @returns {{position: THREE.Vector3, tangent: THREE.Vector3}}
      */
-    getPathDataAt(t, optionalTargetPos, optionalTargetTangent, optionalTargetNormal, optionalTargetRight) {
+    getPathDataAt(t, optionalTargetPos, optionalTargetTangent, optionalTargetNormal, optionalTargetRight, today = false) {
         const clampedT = THREE.MathUtils.clamp(t, 0, 1);
+        // THE FOLD'S LONGER RAIL (odyssey-path-stretch.js): exact from the curve, its frame turned
+        // to meet the table's at both ends. (`today`: the table's own rail, where the set pieces
+        // were authored: the city's stage frame is read there.)
+        if (!today && this.pathCurve?.inFoldStretch?.(clampedT)) {
+            const ends = this._getFoldEndNormals();
+            const pos = optionalTargetPos || new THREE.Vector3();
+            const tan = optionalTargetTangent || new THREE.Vector3();
+            const normal = optionalTargetNormal || new THREE.Vector3();
+            const right = optionalTargetRight || new THREE.Vector3();
+            if (ends && this.pathCurve.foldFrameAt(clampedT, ends.a, ends.b, pos, tan, normal, right)) {
+                return {
+                    position: pos, tangent: tan, normal, right,
+                };
+            }
+        }
         const { count } = this.pathLut;
         const rawIdx = clampedT * (count - 1);
         const i0 = Math.floor(rawIdx);
@@ -1375,12 +1454,52 @@ export class OdysseyCameraController {
             THREE.MathUtils.lerp(this.pathLut.rights[idx0 + 2], this.pathLut.rights[idx1 + 2], lerp),
         ).normalize();
 
+        // THE CITY'S LONGER RAIL (odyssey-path-stretch.js): today's rail carried on down the
+        // boulevard's axis (0 at its start): the place moves by that, the direction tilts toward
+        // the axis and the table's frame is turned square to it. (In the city the eye rides the
+        // stage's fixed basis anyway.)
+        if (!today && this.pathCurve?.inCityStretch?.(clampedT)) {
+            pos.add(this.pathCurve.cityOffsetAt(clampedT, this._cityOffset || (this._cityOffset = new THREE.Vector3())));
+            this.pathCurve.getTangentAt(clampedT, tan).normalize();
+            right.crossVectors(tan, normal).normalize();
+            normal.crossVectors(right, tan).normalize();
+        }
+
         return {
             position: pos,
             tangent: tan,
             normal,
             right,
         };
+    }
+
+    /**
+     * The table's normals where the fold's longer rail leaves today's line and rejoins it (cached
+     * per table): the rail's frame inside it is carried from the one and arrives on the other.
+     * @private
+     */
+    _getFoldEndNormals() {
+        if (this._foldEndNormals !== null && this._foldEndNormals !== undefined) return this._foldEndNormals;
+        const range = this.pathCurve?.range;
+        if (!range) {
+            this._foldEndNormals = false;
+            return false;
+        }
+        const read = (p) => {
+            const { count } = this.pathLut;
+            const raw = THREE.MathUtils.clamp(p, 0, 1) * (count - 1);
+            const i0 = Math.floor(raw);
+            const i1 = Math.min(i0 + 1, count - 1);
+            const f = raw - i0;
+            const n = this.pathLut.normals;
+            return new THREE.Vector3(
+                THREE.MathUtils.lerp(n[i0 * 3], n[i1 * 3], f),
+                THREE.MathUtils.lerp(n[(i0 * 3) + 1], n[(i1 * 3) + 1], f),
+                THREE.MathUtils.lerp(n[(i0 * 3) + 2], n[(i1 * 3) + 2], f),
+            ).normalize();
+        };
+        this._foldEndNormals = { a: read(range.a), b: read(range.b) };
+        return this._foldEndNormals;
     }
 
     applyLayout(pathCurve, options = {}) {
@@ -1934,6 +2053,7 @@ export class OdysseyCameraController {
         // rebuild the quaternion and discard any camera.rotation.z written before it). Set by
         // applyBreathingMotion() and updatePortalApproach(); 0 = no roll. (masterplan §2 #6)
         this._pendingViewRoll = 0;
+        this.applyFrameShift(deltaTime);
         const teleported = this._teleportPending === true;
         this._teleportPending = false;
         if (teleported) {
@@ -1943,6 +2063,13 @@ export class OdysseyCameraController {
         }
         this.updateDirectorCamera(deltaTime);
         this.updateChapterFraming(deltaTime);
+        // A cut that lands in a close-up (an orb chosen with reduced motion, or any zero-length
+        // trip) runs no follow frame at its new place, and the camera kept the up of the place it
+        // came from: arriving in the city from the fold rolled the city ~70 degrees (deep chapters
+        // audit, 2026-11-25). The framing has just snapped to the new place; take its up too.
+        if (teleported && this.mode !== 'follow' && this.mode !== 'free') {
+            this.followCameraUp.copy(this.computeFollowFrame(this.currentPosition).normal);
+        }
 
         this.updateArrivalShot(deltaTime);
 
@@ -1995,6 +2122,8 @@ export class OdysseyCameraController {
             this.camera.rotateZ(this._pendingViewRoll);
         }
         this.applyFramingRoll();
+        // A chapter arrival's gaze coming round onto its view (odyssey-arrival-move.js).
+        applyArrivalMove(this, deltaTime);
     }
 
     /**
@@ -2097,8 +2226,74 @@ export class OdysseyCameraController {
      * @param {number} y
      */
     setLookPointer(x, y) {
-        this._lookTarget.x = THREE.MathUtils.clamp(Number(x) || 0, -1, 1);
-        this._lookTarget.y = THREE.MathUtils.clamp(Number(y) || 0, -1, 1);
+        // Measured from the middle of the free frame (FRAME_SHIFT), out to its edge (the free part is
+        // as wide to either side of its own middle): with the orb's card over the right of the
+        // screen the cursor reached less than half of the look to the right, and all of it to the left.
+        const from = (v, middle) => {
+            const reach = Math.max(0.2, 1 - Math.abs(middle));
+            return THREE.MathUtils.clamp(((Number(v) || 0) - middle) / reach, -1, 1);
+        };
+        this._lookTarget.x = from(x, this._frameTarget.x * 2);
+        this._lookTarget.y = from(y, this._frameTarget.y * 2);
+    }
+
+    /** The cursor has left the map: the look eases back to rest (the orb in the frame's middle). */
+    restLook() {
+        this._lookTarget.x = 0;
+        this._lookTarget.y = 0;
+    }
+
+    /**
+     * Where the middle of the free part of the frame is (FRAME_SHIFT): in half-screens from the
+     * screen's middle, x to the right, y up. (0, 0) is the whole screen.
+     * @param {number} x
+     * @param {number} y
+     */
+    setFrameCentre(x, y) {
+        const shift = resolveFrameShift(x, y);
+        this._frameTarget.x = shift.x;
+        this._frameTarget.y = shift.y;
+    }
+
+    /** The lens's shift this frame, as shares of the screen's width and height (x right, y up). */
+    getFrameShift() {
+        return this._frameApplied;
+    }
+
+    /**
+     * Ease the lens toward the free frame's middle and write it to the camera (FRAME_SHIFT). The
+     * first one asked for is taken at once, as is every one with reduced motion.
+     * @param {number} deltaTime seconds
+     */
+    applyFrameShift(deltaTime = 0) {
+        const target = this._frameTarget;
+        const eased = this._frame;
+        const asked = target.x !== 0 || target.y !== 0;
+        if (!this._frameSeen || this.prefersReducedMotion()) {
+            eased.x = target.x;
+            eased.y = target.y;
+            if (asked) this._frameSeen = true;
+        } else {
+            const damp = 1 - Math.exp(-FRAME_SHIFT.dampRate * Math.max(0, deltaTime));
+            eased.x += (target.x - eased.x) * damp;
+            eased.y += (target.y - eased.y) * damp;
+            if (Math.abs(target.x - eased.x) < 1e-4) eased.x = target.x;
+            if (Math.abs(target.y - eased.y) < 1e-4) eased.y = target.y;
+        }
+        const applied = this._frameApplied;
+        if (Math.abs(eased.x - applied.x) < 2e-5 && Math.abs(eased.y - applied.y) < 2e-5) return;
+        applied.x = eased.x;
+        applied.y = eased.y;
+        if (!this.camera?.isPerspectiveCamera) return;
+        if (applied.x === 0 && applied.y === 0) {
+            this.camera.clearViewOffset();
+            return;
+        }
+        // A view offset in shares of the frame: the window slides the other way, so the picture's
+        // centre moves by (x, y) on the screen. (setViewOffset takes the camera's aspect from the
+        // full frame it is given, so the frame is given as aspect x 1.)
+        const { aspect } = this.camera;
+        this.camera.setViewOffset(aspect, 1, -applied.x * aspect, applied.y, aspect, 1);
     }
 
     /**
@@ -2244,7 +2439,8 @@ export class OdysseyCameraController {
             const rollAmplitude = cc.rollAmplitude * driftScale * (1 - (seamWeight * 0.82)) * (1 - vistaWeight * 0.55);
             const roll = Math.sin(t * Math.PI * 2 * cc.rollFrequency) * rollAmplitude;
             // Deferred to after lookAt() in update() so it isn't discarded (masterplan §2 #6).
-            this._pendingViewRoll = roll;
+            // Added, not set: a glide's bank (odyssey-glide-life.js) is already in it this frame.
+            this._pendingViewRoll += roll;
         }
     }
 
@@ -2455,11 +2651,14 @@ export class OdysseyCameraController {
         const chapterId = STAGE_FRAME_CHAPTERS[0];
         const tStart = this.chapterPositions[chapterId - 1];
         const tEnd = this.chapterPositions[chapterId] ?? 1;
-        this._stageFrame = computeStageBasis(this.pathCurve, tStart, tEnd) || null;
+        // On today's rail, as the city reads it (urban-dreams.js computeCorridorOrientation).
+        this._stageFrame = computeStageBasis(this.pathCurve?.baseCurve ?? this.pathCurve, tStart, tEnd) || null;
         if (this._stageFrame) {
-            // The set piece is anchored at the chapter's path-range centre (env convention).
-            const a = this.getPathDataAt(tStart).position;
-            const b = this.getPathDataAt(tEnd).position;
+            // The set piece is anchored at the chapter's path-range centre (env convention), on
+            // today's rail like the city (path-utils getChapterPathRange): the city's longer rail
+            // carries the journey's end on down the boulevard, the city stays where it stood.
+            const a = this.getPathDataAt(tStart, undefined, undefined, undefined, undefined, true).position;
+            const b = this.getPathDataAt(tEnd, undefined, undefined, undefined, undefined, true).position;
             this._stageFrame.center = a.add(b).multiplyScalar(0.5);
         }
         return this._stageFrame;
@@ -2787,10 +2986,13 @@ export class OdysseyCameraController {
         const beatSurge = this.directorCamera.beatPulse * this.config.beatDriftScale;
         const energyLift = this.directorCamera.energy * 0.28;
         // Reduced motion: no idle drift; the camera moves only when the player moves it.
+        // (On the fold's and the city's longer rails the same world speed takes more progress:
+        // railStretchRate.)
         const autoVelocity = this.prefersReducedMotion() ? 0 : (worldSpeed / this.travelModel.pathLength)
             * this.config.autoDriftScale
             * (1 + beatSurge + energyLift)
-            * seamSlowdown;
+            * seamSlowdown
+            * (1 / railStretchRate(this.currentPosition, this.chapterPositions));
 
         const targetVelocity = autoVelocity + this.travelModel.inputVelocity;
         const lerp = 1 - Math.exp(-dt * 2.8);
@@ -3060,6 +3262,33 @@ export class OdysseyCameraController {
         return this.moveFreeCamera(new THREE.Vector3(0, 0, distance));
     }
 
+    /**
+     * THE RAIL BEHIND STAYS UNDER THE EYE (2026-11-25, the deep chapters audit). In a stage frame
+     * (the city) the eye sits back along the stage's level forward, not along the rail; where the
+     * rail drops into the city out of the fold (~23 degrees over p 0.955-0.972) its reach behind the
+     * followed point climbed past the eye's height and passed over the lens, a pipe hanging from the
+     * top of the frame onto the orb. Returns how far (along `up`) to lift the eye so the rail
+     * between it and the followed point stays RAIL_UNDER_EYE.clear under it; 0 almost everywhere.
+     * @private
+     */
+    _railOverEye(position, pathPoint, up, eyeHeight, framing) {
+        const length = this.travelModel?.pathLength || 1;
+        const back = Math.max(0, this.directorCamera.followDistance - (framing.camForward ?? 0));
+        let highest = -Infinity;
+        for (let i = 1; i <= RAIL_UNDER_EYE.samples; i += 1) {
+            const t = THREE.MathUtils.clamp(position - ((back * i) / (RAIL_UNDER_EYE.samples * length)), 0, 1);
+            const behind = this.getPathDataAt(
+                t,
+                this._railBehindPos,
+                this._railBehindTan,
+                this._railBehindNormal,
+                this._railBehindRight,
+            ).position;
+            highest = Math.max(highest, behind.sub(pathPoint).dot(up));
+        }
+        return Math.max(0, highest + RAIL_UNDER_EYE.clear - eyeHeight);
+    }
+
     computeFollowFrame(position) {
         const clampedPosition = THREE.MathUtils.clamp(position, 0, 1);
         const {
@@ -3117,11 +3346,16 @@ export class OdysseyCameraController {
             eyeRight = this._frameRightBlend.copy(travelRight).lerp(stage.right, stageWeight).normalize();
             dolly = this._frameDolly.copy(travel).lerp(stage.forward, stageWeight).normalize();
         }
+        const eyeHeight = this.config.followOffset.y + vistaLift + framing.camUp;
         const camPos = this._frameCamPos.copy(pathPoint)
             .addScaledVector(dolly, -(this.directorCamera.followDistance + vistaPullback))
             .addScaledVector(eyeRight, this.config.followOffset.x + framing.camRight)
-            .addScaledVector(cameraUp, this.config.followOffset.y + vistaLift + framing.camUp)
+            .addScaledVector(cameraUp, eyeHeight)
             .addScaledVector(dolly, framing.camForward);
+        if (stage && stageWeight > 0) {
+            const lift = this._railOverEye(clampedPosition, pathPoint, cameraUp, eyeHeight, framing);
+            if (lift > 0) camPos.addScaledVector(cameraUp, lift * stageWeight);
+        }
         const fallEyeOffset = this._frameFallEyeOffset.copy(dolly)
             .multiplyScalar(this._fallCameraFraming.camForward);
         if (forwardOffset > 0) {
@@ -3155,7 +3389,13 @@ export class OdysseyCameraController {
         const rawLookAheadT = clampedPosition
             + (lookAheadDistance * seamStretch * this.directorCamera.drift)
             + vistaWeight * 0.006;
-        const lookAheadT = THREE.MathUtils.clamp(rawLookAheadT, 0, 1);
+        // As far ahead in the world on the fold's and the city's longer rails as anywhere else
+        // (the same value wherever the look-ahead does not reach them).
+        const lookAheadT = THREE.MathUtils.clamp(
+            railStretchReach(clampedPosition, rawLookAheadT, this.chapterPositions),
+            0,
+            1,
+        );
         const { position: lookTarget, tangent: lookTangent } = this.getPathDataAt(
             lookAheadT,
             this._frameLookTarget,
@@ -3334,10 +3574,16 @@ export class OdysseyCameraController {
         const elapsed = now - this.animationStartTime;
         let t = Math.min(elapsed / this.animationDuration, 1);
 
-        // Ease in-out
-        t = t < 0.5
-            ? 4 * t * t * t
-            : 1 - (-2 * t + 2) ** 3 / 2;
+        // Ease in-out. A glide into an orb's close-up takes a smootherstep (2026-11-25): the cubic
+        // runs at three times its mean speed through the middle, which is what made a move from
+        // one orb to the next read as a snap; this one peaks under twice its mean.
+        if (this.animationKind === 'focus') {
+            t = t * t * t * (t * ((t * 6) - 15) + 10);
+        } else {
+            t = t < 0.5
+                ? 4 * t * t * t
+                : 1 - (-2 * t + 2) ** 3 / 2;
+        }
 
         // Interpolate position
         this.camera.position.lerpVectors(
@@ -3421,6 +3667,7 @@ export class OdysseyCameraController {
         this.targetPosition = travel.endPosition;
         this.updateFollowPosition({ position: nextPosition, direct: true });
         this._blendTravelStart(travel);
+        applyGlideLife(this, travel);
 
         if (elapsed >= travel.duration) {
             this.currentPosition = travel.endPosition;
