@@ -1695,7 +1695,8 @@ closes for good (`closeSettingsOutright()`).
 | Rows | Panels of 48 px rows, an icon and a word each. Odyssey only: Retry orb and Back to map during an orb, Chapters on the settled map. Then Settings (with a chevron), Serenity Hub, Main menu and, in desktop builds, Quit game with its two-press confirm (§9) |
 | Hints | ↑ ↓ Choose · Enter Select; on a pad ▲▼ and A (`.sb-kbd[data-key]` / `[data-pad]`) |
 | Colours | The cells and the plate's corner light take `--sb-world-key` (mint without one); the eyebrow, the cue and the caption's label take `--sb-world-label` (§11). Coral is Resume alone |
-| Veil | The modal's backdrop in the plate view: a radial veil of night, 62 % behind the plate and 12 % at the edges, so the world still reads. No `backdrop-filter`. The sheet view keeps the sheets' scrim |
+| Veil | The modal's backdrop in the plate view: a radial veil of night, 62 % behind the plate and 12 % at the edges, so the world still reads. Where the layer under the plate stays (an online match, the journey: `data-aside="false"`), the veil is an even 62 %, so nothing behind it competes with the plate's coral (the map's own Play did). No `backdrop-filter`. The sheet view keeps the sheets' scrim |
+| A long title | "Match in progress" is set at 26 px (`data-long`), so it keeps to one line |
 | Caption | A small night plate at the bottom left, "The world" and the theme's display name (`getThemeMeta(id).displayName`: Neon Quarter, not its id). In a paused game or an online match with a theme on; not on the journey, not under 720 px wide or 560 px high |
 
 What it says:
@@ -1730,9 +1731,19 @@ of a pause keeps the layer away too.
 | A replay | `#playback-controls`, `#demo-indicator` |
 | Every mode | the play rail, `#sb-play-rail` |
 
-What the WebGPU world draws stays: Infinity's tower, and whatever a theme draws for the board (Winter
-keeps a calm, darker zone where the well and the ledger stood). `SinglePlayerMode` set the stage's
-inline opacity `!important`, which no stylesheet can beat; it is a plain inline value now.
+What the WebGPU world draws stays: Infinity's tower. `SinglePlayerMode` set the stage's inline
+opacity `!important`, which no stylesheet can beat; it is a plain inline value now.
+
+**The worlds' calm zones leave with the board.** Many themes draw a calmer, darker zone behind the
+well and the ledger, and read where those are from the page (`readLayoutRects`: a board card that is
+hidden is skipped, and with no card on screen the zones ease out). So:
+- Once the layer has faded, the board cards are hidden (`.player-card[data-player]`: a flip after the
+  fade, not an animation). The stage itself cannot be hidden from a stylesheet, because the modes set
+  its visibility inline, `!important`.
+- `pause-plate.js` asks the active world to look again (`scheduleLayoutReads`, the themes' own
+  frame-time re-read), when the layer steps aside and again when it returns.
+
+Without this, Winter kept a dark ghost column where the well stood.
 
 ### Input
 
@@ -1770,8 +1781,9 @@ inline opacity `!important`, which no stylesheet can beat; it is a plain inline 
 | The plate, the veil, the caption, the step-aside rule | `public/styles/keystone-pause.css` |
 | The markup | `index.html` (`#pause-plate`, `#pause-world`) |
 
-**Left out:** the worlds' own accommodations for the board (a theme's calm zone or shadow where the
-well stood stays while paused); a resume countdown; the online match's HUD (it keeps going, so it
+**Left out:** a world that draws for the board without re-reading the page (it has no
+`scheduleLayoutReads`) keeps what it draws while paused; a resume countdown; a key that hides the
+plate to view the world; the online match's HUD (it keeps going, so it
 stays, under the veil); Serenity's rest veil and its toast; the Hub (it pauses on its own and has no
 plate).
 
