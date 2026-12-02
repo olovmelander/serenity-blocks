@@ -108,7 +108,7 @@ in `fonts.css` with **relative** URLs — absolute `/fonts/...` URLs break under
 | `.sb-divider` | A cleared line of tile dots |
 | `input[type=checkbox].sb-toggle` | Switch whose knob is a tile; on = a lit cream tile on the spectrum track (not coral: toggles stack) |
 | `.sb-sheet__head` (`__titles`, `__title`, `__actions`, `__close`) | Every sheet's head (2026-11-30): eyebrow and title on the left, one Close at the top right. Close is a quiet outlined tile, 40 px, radius 12, the word and its Esc / B keycaps (the keys drop on phones and touch), never a ✕. Side padding is `--sb-sheet-pad` |
-| `.sb-tabs` (`--fit`, `--small`, `--rail`) / `.sb-tab` (`__icon`) | Every sheet's tab bar (2026-11-30). A strip is a night track whose tabs wrap; a rail is the same tabs as a vertical list. The chosen tab (`aria-selected`, `aria-pressed` or `aria-current`) is a filled tile with an inset hairline; focus is only the cream ring outside it. Icons 16 px at 1.8 |
+| `.sb-tabs` (`--fit`, `--small`, `--rail`) / `.sb-tab` (`__icon`) | Every sheet's tab bar (2026-11-30), but Records', which is its skyline since 2026-12-02 (§13). A strip is a night track whose tabs wrap; a rail is the same tabs as a vertical list. The chosen tab (`aria-selected`, `aria-pressed` or `aria-current`) is a filled tile with an inset hairline; focus is only the cream ring outside it. Icons 16 px at 1.8 |
 | `.sb-sr-only` | Read to screen readers, never drawn |
 | `.sb-focus-ring` | The focus ring (below) |
 
@@ -478,6 +478,8 @@ on close.
   "Today"; an empty tab offers its mode from the main menu; all modes' lifetime totals are
   one quiet line in the footer. Scores are stored per mode (IndexedDB v2, a (mode, score)
   index, 100 kept per mode here and in Steam Cloud), so one mode's runs never trim another's.
+  Since 2026-12-02 the tab bar is a skyline of six lots and the sheet is 960 px wide: §13
+  replaces this paragraph's three tabs and its Odyssey meter.
 - **Replays:** cards with a mode chip, date, time and four stats; icon buttons with
   names; Import in the header; a status line instead of `alert`/`confirm`; delete asks
   for a second press; empty, loading and error states.
@@ -1650,3 +1652,171 @@ a match start and a round restart, the spoken count and hidden cells, the online
 OVER through GO, the lock's keyframes and reduced motion), `cinematic-loading-overlay.test.js` (the
 cover's meter at each count, no plate), and R4 in `keystone-ui-guards.test.js` now holds the cells'
 rounded squares.
+
+## 13. Records as a skyline (2026-12-02)
+
+Pass 8's idea C, the owner's pick. Records was three tabs of tables, and an empty one was the first
+thing a new player met. Now the six modes that keep records are six lots on one ground line, every
+game is a column of cells, and the lots are the sheet's tab bar: a player sees what they have built
+before reading a number. Designed as a mock first, then ported; captured in the real game (headless
+Chrome, WebGPU, 1707 x 1067, a private dev server, a throwaway profile seeded through the game's own
+stores).
+
+**Nothing new is saved.** The skyline is drawn from what the game already keeps:
+
+| Lot | Read from |
+|---|---|
+| Single Player, Infinity | the saved games (`high-scores.js`, up to 100 a mode: score, level, lines, duration, cascade, timestamp) and the lifetime statistics |
+| Stillfall | the solved puzzle ids (`serenity.stillfall.solved`) against the bank: 138 puzzles in 12 tiers (`puzzle-bank.js`) |
+| Odyssey | the saved journey against the level registry: 60 orbs in 8 chapters (5, 5, 8, 8, 8, 14, 8, 4) |
+| Sukha | the practice log (`breathwork-practice-log.js`: one entry per sitting with its session, time, seconds and whether it was completed; the totals) against the catalogue's nine sessions |
+| Versus | the online matches in the record book (`record-book.js`, mode `ffa`: win, kills, lines, duration in whole minutes) |
+
+**Local Versus has no lot:** a local match saves nothing, and no save data was added for it. An online
+match keeps no date either, so Versus lists its matches in the order they were saved, without one.
+
+### The model (`src/ui/records/skyline-model.js`)
+
+Pure: no DOM, no storage. `buildSkyline(saved)` returns six lots, each `{ id, name, hue, value, unit,
+columns, empty, spaced, label }`. A column is a list of cell states from the floor up: `on` (lit in
+the lot's hue), `best` (gold), `last` (outlined), `off` (a faint plot). A lot is at most 12 columns
+by 12 rows.
+
+| Lot | Hue | Columns | Height | Value · unit |
+|---|---|---|---|---|
+| Single Player | aqua | the 12 most recent saved games, oldest left | the level reached | best score · "best score" |
+| Infinity | lavender | the 12 most recent saved runs | how long the run lasted | longest run as m:ss · "longest run" |
+| Stillfall | coral | 12 columns: one cell per puzzle in bank order, row by row from the floor | lit when solved | "23 / 138" · "puzzles solved" |
+| Odyssey | gold | one column per chapter, standing apart | one cell per orb, lit when cleared | "14 / 60" · "orbs cleared" |
+| Sukha | mint | one column per session of the catalogue, standing apart | times practised, 12 at most | "4 / 9" · "sessions practised" |
+| Versus | sky | the 12 most recent online matches | a win stands `kills + 1` cells, a loss is one outlined cell | "8 wins" · "of 12 matches" |
+
+- **The best game is always shown.** The best score of a game lot that is older than its twelve
+  latest takes the oldest one's place. Its column is `best`; of two equal scores, the newer.
+- **The newest column is `last`**, unless it is also the best.
+- **Scaling.** Up to twelve, a value is its own height; once the tallest shown is over twelve, all
+  scale so the tallest stands twelve rows. Anything played is at least one cell.
+- **Infinity.** A run with no saved length stands by its score instead, against the best score shown.
+  With no length saved at all, the lot's value is the best score. In Infinity too, gold is the best
+  score (not the longest run), so one rule holds for both game lots.
+- **Odyssey.** A three-star orb is `best`, the next orb to play is `last`. Gold is Odyssey's own hue,
+  so a three-star orb draws like any cleared one; the state is kept for a later look. A chapter of
+  more than twelve orbs (the sixth has fourteen) is eleven cells and a twelfth for the rest: lit when
+  all of those are cleared, `last` when some are or the next orb is among them.
+- **Versus.** The win with the most knockouts is `best` (the newer of two). The value counts every
+  saved match, not only the twelve shown.
+- **Stillfall.** A solve the bank no longer has is not counted. If the bank ever holds more than 144
+  puzzles a cell stands for several: lit when all are solved, `last` when some are.
+- **Sukha.** Times practised counts every sitting the log kept, finished or not (the log drops
+  an unfinished sitting under a minute).
+- **An empty lot** has one `off` cell per column, the value "—" and the unit "no games yet" (Single
+  Player) or "not yet". While every lot is empty the skyline stands 5 rows, not 12.
+- **Untrusted values.** Saved values can arrive through Steam Cloud: each is coerced to a finite,
+  non-negative number, a cell state is one of the four names, and value, unit and label are written
+  as text, never markup (audit SCORE-17).
+
+### The tab bar
+
+`#hs-tabs` is a `role="tablist"` of six `role="tab"` buttons (`.hs-tab.sk__lot`, static in
+`index.html`); `skyline-view.js` fills each with its cells (`aria-hidden`), value, unit and its
+accessible name ("Single Player: best score 18,420", "Versus: no matches yet"). The chosen lot is lit,
+named in its hue, tinted (7 %) and marked with a 3 px line on the ground line; the others sit back
+(cells at 58 %, 80 % under the pointer). Focus is the cream ring inside the lot, for keys and for a
+controller. One tab stop; arrows, Home / End, Q / E and LB / RB move as before, and focus on a lot
+now follows Q / E as it follows the arrows. The sheet opens on the running mode's lot, else the
+menu's, else the lot shown last (online versus is the Versus lot; a mode with no lot changes nothing).
+The saved data is read once each time the sheet opens (and again after an import or a Steam Cloud
+retry); switching lots only draws another page.
+
+- **Width.** The sheet is 60rem (960 px; it was 720). Six lots abreast need all of it: from 860 to
+  980 px the cells are 6 px. Under 860 px the lots stand three by two and the facts two by two. On a
+  phone the cells are 6 px (5 px under 375 px) with a 1 px gap, the numerals smaller, and a name or
+  unit too long for its lot wraps while the lots' rows stay level (subgrid). The smallest lot, at
+  360 px, is 100 x 176 px: far over a 44 px target.
+- **Short windows.** Under 640 px of height, or with the lots three by two in anything but a tall
+  window (a phone), the skyline and its page scroll as one (`.hs-scroll`), so the page is never
+  squeezed under a skyline that will not move.
+- **Whole pixels.** Cells and gaps are px, and the gap between columns that stand apart is rounded
+  down to a whole pixel, so no cell blurs.
+- **Motion.** Each time the sheet opens the columns rise left to right: 10 px and opacity,
+  `--sb-dur-3`, `--sb-ease-lock`, 14 ms apart (`sb-sk-rise`, scoped to `#high-scores-modal.visible`;
+  the last column lands after 1.4 s). The lot's tint and its cells' light fade on opacity alone. No
+  script drives any of it; reduced motion drops the rise and the fades.
+- **Colour.** The lots wear the modes' menu hues (`--sb-mode` in `keystone-menu.css`; a guard test
+  holds them equal). Stillfall's is coral, as in the menu and its own HUD: the mode's identity, not a
+  second primary action. Gold means "your best" in the game lots and Versus, and is Odyssey's hue.
+
+### The six pages
+
+Each page opens with one line that says what a column and a cell of its lot mean (`.hs-legend`, its
+keys drawn as the lot's own cells), then four fact tiles, then its list: one tile with hairlines
+between its rows.
+
+| Lot | Facts | List |
+|---|---|---|
+| Single Player | Best score, Highest level, Games, Average | Top scores (10): level · lines, the date ("Today" in mint), Watch where a replay exists |
+| Infinity | Best cascade, Longest run, Best score, Runs | Best runs (10): cascade · run length · lines |
+| Stillfall | Solved, Remaining, Tiers open, Tiers complete | Tiers: the bank's twelve, each "n of m puzzles solved" and Complete / Open / Locked |
+| Odyssey | Stars, Orbs, Chapters, Three stars | Chapters: orbs and stars, Complete / Up next. The journey's meter of cells left the page: the lot is that picture now |
+| Sukha | Sessions practised, Days practised, Sessions completed, Time practised | Sessions: the catalogue's nine, each "Practised n times" (and how many completed, if fewer) with its last sitting |
+| Versus | Matches, Wins, Knockouts, Most in a match | Latest matches (the lot's twelve, newest first): Win or Loss, knockouts · lines · minutes. No date: a match saves none |
+
+Medal tiles are solid: gold, silver and bronze for the first three games; gold alone for a chapter or
+tier complete and for the match with the most knockouts. An empty lot's page is a sentence, what a
+column of it will be, and its mode's button where the menu has a card that can be played (Play, Begin
+the journey, Choose a session, Find a match): from the main menu only, never over a game, and never
+for online versus without Steam, where it says "Online matches you finish land here." A new player's
+first lot says "Your first game lays the first column." Kept as before: the replay Watch buttons, the
+Steam boards beside the list on the lots Steam ranks (Single Player, Infinity, Odyssey) with Import
+local records, the Steam Cloud note under the facts, the "All modes" line in the foot.
+
+### Where
+
+| What | Where |
+|---|---|
+| The rules: saved data to six lots | `src/ui/records/skyline-model.js` (pure, `// @ts-check`) |
+| Reading the stores, nothing written | `src/ui/records/records-data.js` (`loadRecordsData`, `stillfallRecords`, `sukhaRecords`, `versusRecords`, `skylineOf`) |
+| Drawing the lots | `src/ui/records/skyline-view.js` (`skylineCellsHtml`, `paintSkyline`) |
+| The six pages, their legends and empty states | `src/ui/records/records-view.js` |
+| Opening, choosing a lot, keys | `src/ui/modals.js` (`renderRecordsTab`, `pickRecordsMode`, `canStartFromRecords`) |
+| The lots' markup | `index.html` (`#high-scores-modal` only) |
+| `.sk`, `.sk__lot`, `.sk__cells`, `.sk__col`, `sb-sk-rise`, `.hs-legend`, the restyled facts and list | `keystone-modals.css` |
+
+### Against the mock
+
+The mock drew its own sheet; the game keeps its shared one. What differs on purpose:
+
+- The head is the shared sheet head (§1.5): the title is `--sb-fs-title` (30 px at this size, the
+  mock's was 34), Close is the shared 40 px tile with its keycaps, and the side padding is
+  `--sb-sheet-pad` (34 px, the mock's 32).
+- The panel is solid, as every sheet's (§8); the mock's was 96 % opaque. Its light falls from the
+  title's corner as in the mock.
+- Type sizes are the scale's tokens and rem, the breakpoints em (§1.4); the pixels are the mock's.
+- The lot's tint fades on a layer's opacity, not on its background colour (§1.7 animates opacity and
+  transform only).
+- Watch keeps the set's `play` glyph (the mock typed a ▸, which §1.8 rules out).
+- Odyssey has eight chapters, not the mock's seven, and Sukha's nine columns stand 6 px apart, not 7,
+  so they fit the lot.
+- A new player's skyline is 5 rows (the brief's rule; the mock's empty frame kept 12).
+- Records' tab bar no longer uses `.sb-tabs`: the guard for "every tab bar on `.sb-tabs`" now names
+  the skyline as Records' own.
+
+Three selectors for the old strip (`#high-scores-modal .hs-tabs`, twice, and `.hs-tab` under reduced
+motion) are left in `keystone-settings.css`, where they match nothing or only help; they can go with
+the next change to that file.
+
+Checked with captures: each of the six lots chosen, a new player, one lot empty beside five played,
+1280 x 720, 1024 x 768, 900 x 700, 820 x 1180, 390 x 844 and 360 x 740, reduced motion, keyboard focus
+on a lot, a controller (RB with focus on a lot, the pad hints), the rise as six frames stepped to
+exact times, the Steam boards (the capability shown in a browser) and the Steam Cloud note. Tests:
+`skyline-model.test.js` (every rule above: nothing saved, one game, a hundred, the best outside the
+twelve, a level over twelve, runs with no length, NaN and strings, a bank over 144, a chapter of
+fourteen), `skyline-view.test.js`, `records-view.test.js` (the six pages and their data readers),
+`high-scores-modal-records.test.js` (which lot it opens on, one read per opening, Q / E round the
+six, focus following, the empty lots' buttons), `records-under-settings.test.js`, and a block in
+`keystone-ui-guards.test.js` (the tablist, the menu's hues, the chosen lot and the focus ring, no
+blur, only opacity and transform, reduced motion, the widths, the pure model).
+
+Open: no real controller was used (a simulated pad); the Electron build and Steam itself were not run
+(the boards were shown by setting the capability in a browser); large browser text (24 / 32 px) was
+not captured.
