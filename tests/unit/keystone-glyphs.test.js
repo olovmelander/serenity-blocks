@@ -38,6 +38,10 @@ const SPRITE = {
     keyboard: 'keyboard',
     tip: 'tip',
     power: 'power',
+    // The pause plate's rows (docs/MENU_UI_OVERHAUL_2026-10.md §12).
+    cycle: 'cycle',
+    map: 'map',
+    chevron: 'chevron',
     code: 'code',
     document: 'document',
 };

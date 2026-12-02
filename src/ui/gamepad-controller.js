@@ -16,7 +16,7 @@ import { performanceMonitor } from '../utils/performance-monitor.js';
 import { FOCUSABLE_SELECTOR, SpatialNavigation } from './spatial-navigation.js';
 import { getInputMode, hasGamepadActivity, markInputMode } from './keystone/input-mode.js';
 import {
-    getOpenSheet, getSheetBackControl, getSheetFocusables, getSheetInitialFocus,
+    getOpenSheet, getSheetBackControl, getSheetContainer, getSheetFocusables, getSheetInitialFocus,
 } from './sheet-input.js';
 import { getTopLayerElement, goBackFromTopLayer } from './components/mp-sheet.js';
 import { COLS, ROWS } from '../core/constants.js';
@@ -31,6 +31,7 @@ import { captureEndedRecently } from './binding-capture-settle.js';
 import { getOpenSelectList, openSelectList } from './components/cosmic-select.js';
 import { dockButtons, dockStep, firstFocusCard } from './main-menu/menu-walk.js';
 import { createBreathingGuidePadControls } from './effects/breathing/breathing-guide-pad.js';
+import { closeSettingsOutright, isPausePlate } from './pause-plate.js';
 
 const INSTANT_DAS_REPEAT_LIMIT = COLS;
 const INSTANT_SOFT_DROP_REPEAT_LIMIT = ROWS;
@@ -1069,11 +1070,8 @@ export class GamepadController {
         previous.serenityToggleHub = pressed;
         if (!fires || menuSheet?.name === 'multiplayer' || !this.hubToggleReady()
             || !this.claimMenuAction(slot, 'hub')) return;
-        if (menuSheet?.name === 'settings') {
-            const close = document.getElementById('close-settings');
-            if (!close) return;
-            close.click();
-        }
+        // From the sheet view of a pause Close would only go back to the plate: close for good.
+        if (menuSheet?.name === 'settings' && !closeSettingsOutright()) return;
         if (this.toggleSerenityHub()) this.latchHubButtons(gamepad, slot);
     }
 
@@ -1867,7 +1865,7 @@ export class GamepadController {
 
         // Use Spatial Navigation to find the best next element
         // We restrict the search to the open sheet if there is one
-        const container = sheet?.element.querySelector('.modal-content') || sheet?.element || document.body;
+        const container = getSheetContainer(sheet?.element) || document.body;
 
         const nextElement = SpatialNavigation.findNextElement(current, direction, container);
 
@@ -1884,6 +1882,8 @@ export class GamepadController {
     switchMainTab(direction) {
         const settingsModal = document.getElementById('settings-modal');
         if (settingsModal && settingsModal.classList.contains('visible')) {
+            // The pause plate has no sections: LB and RB wait for the sheet.
+            if (isPausePlate(settingsModal)) return;
             const tabs = Array.from(document.querySelectorAll('.settings-tab'));
             const activeTab = document.querySelector('.settings-tab.active');
 

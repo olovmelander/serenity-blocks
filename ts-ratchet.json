@@ -198,6 +198,7 @@
     "src/ui/online-play-notice.js",
     "src/ui/online-versus-hud.js",
     "src/ui/online-versus-layout.js",
+    "src/ui/pause-plate.js",
     "src/ui/photosensitivity-warning.js",
     "src/ui/serenity-hub/hub-launcher.js",
     "src/ui/serenity-hub/hub-tab-keys.js",
