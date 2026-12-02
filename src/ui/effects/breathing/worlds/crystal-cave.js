@@ -13,13 +13,18 @@
  * stretched slender, leaning out from the middle of the druse, their lower ends inside the rock.
  * They are traced like the hero, so they are as solid as it is: they refract the grotto, catch the
  * beam's source on a facet, and where the fan passes through them they fill with its colour.
- * The rock is lit by the same light: the crystal's glow as a lamp at the heart of the grotto, the
- * fan's colours where they fall, the beam's scatter, and a wet gloss.
+ * The rock is dark and wet, lit by the same light: the crystal's glow as a lamp at the heart of the
+ * grotto, the fan's colours where its sheet of light reaches, the beam's scatter, a wet gloss, and
+ * the misty light behind it lining its silhouette.
+ *
+ * Beyond the cave mouth the grotto is a chamber (CHAMBER, chamberHit): a tunnel of rock that runs
+ * away from the lens and bends off into the haze. The backdrop paints its walls and vault where
+ * each pixel's ray meets them, and paints the floor and everything on it only nearer than that.
  */
 import * as THREE from 'three/webgpu';
 import {
     Fn, cameraPosition, dot, exp, float, max, mix, normalWorld, normalize, positionLocal, positionWorld, reflect,
-    smoothstep, vec2, vec3,
+    smoothstep, sqrt, vec2, vec3,
 } from 'three/tsl';
 import { fbm } from '../stage/breath-tsl.js';
 import { prismBeam, prismFan } from './crystal-light.js';
@@ -126,10 +131,16 @@ export function createOutcropGeometry({
 }
 
 /**
- * Wet rock, lit by what lights the grotto. `light` gives the packed fan and beam (crystal-light.js);
- * `tone` the mood's colours as nodes: `rock` (the stone itself), `ice` (the crystal's glow),
- * `white` (the beam), `air` (the grotto's own dim light), `fanTint`; `haze` as for the quartz;
- * `rest` (returns a node) how far the light has gathered back: the rock keeps a faint sheen of it.
+ * Wet rock, dark, lit by what lights the grotto. `light` gives the packed fan and beam
+ * (crystal-light.js); `tone` the mood's colours as nodes: `rock` (the stone itself, dark), `ice`
+ * (the crystal's glow), `white` (the beam), `air` (the grotto's own dim light), `back` (the misty
+ * light of the grotto behind the rock, which lines its silhouette), `fanTint`; `haze` as for the
+ * quartz; `rest` (returns a node) how far the light has gathered back: the rock keeps a faint sheen.
+ *
+ * The rock is near black: what shows of it is its wet gloss where it turns the crystal's light
+ * toward the lens, the faces that look at the crystal, and a thin bright line round its
+ * silhouette where the misty light behind it grazes the edge. The fan colours it only where its
+ * light really reaches: the rock near the hero plane, on the faces turned to the crystal.
  */
 export function createRockMaterial({
     u, light, tone, haze = null, rest = null, octaves = 3,
@@ -151,30 +162,36 @@ export function createRockMaterial({
             fbm(grainAt.add(vec2(0, 0.05)), octaves).sub(grain),
         ).mul(9);
         const normal = normalize(normalize(normalWorld).sub(rough)).toVar();
-        const albedo = tone.rock.mul(grain.mul(1.5).add(0.2)).toVar();
+        const albedo = tone.rock.mul(grain.mul(1.3).add(0.25)).toVar();
         // The crystal is the grotto's lamp: light from the heart of it, falling off with distance.
         const toLamp = vec3(0, 0.05, 0).sub(at).toVar();
         const far2 = dot(toLamp, toLamp).toVar();
         const lamp = toLamp.div(far2.sqrt().max(1e-3)).toVar();
         const facing = max(dot(normal, lamp), 0).toVar();
         const fall = float(1).div(far2.mul(0.3).add(1)).toVar();
-        // What the lens sees at this point of the rock is what the hero plane's light shows there.
+        // What the lens sees at this point of the rock is what the hero plane's light shows there;
+        // the fan's sheet of light reaches only the rock near that plane.
         const seenAt = at.xy.mul(float(LENS).div(float(LENS).sub(at.z).max(0.5))).toVar();
-        const fanLight = prismFan(seenAt, fan, look).mul(tone.fanTint).toVar();
+        const sheet = exp(at.z.mul(at.z).mul(-0.12));
+        const fanLight = prismFan(seenAt, fan, look).mul(tone.fanTint).mul(sheet).toVar();
         const rays = prismBeam(seenAt, beam).toVar();
-        const lit = tone.air.mul(2)
-            .add(mix(tone.ice, tone.white, 0.45).mul(facing.mul(fall).mul(glow).mul(1.1)))
-            .add(fanLight.mul(facing.mul(0.8).add(0.35)).mul(2.4))
-            .add(tone.white.mul(rays.y.mul(0.5)).mul(facing.mul(0.6).add(0.4)))
+        const lit = tone.air.mul(1.6)
+            .add(mix(tone.ice, tone.white, 0.45).mul(facing.mul(fall).mul(glow).mul(1.2)))
+            .add(fanLight.mul(facing).mul(0.9))
+            .add(tone.white.mul(rays.y.mul(0.4)).mul(facing.mul(0.6).add(0.4)))
             .toVar();
-        // Wet stone: a soft gloss of the lamp where the rock turns it toward the lens.
-        const view = normalize(at.sub(cameraPosition));
+        // Wet stone: a gloss of the lamp where the rock turns it toward the lens.
+        const view = normalize(at.sub(cameraPosition)).toVar();
         const shine = max(dot(reflect(view, normal), lamp), 0).toVar();
         const shine4 = shine.mul(shine).mul(shine).mul(shine).toVar();
-        const gloss = shine4.mul(shine4).mul(shine4).mul(grain.mul(0.8).add(0.3));
-        const wet = tone.ice.mul(glow.mul(fall)).add(fanLight.mul(0.8)).mul(gloss.mul(0.5));
-        const col = albedo.mul(lit).add(wet).toVar();
-        if (rest) col.addAssign(tone.ice.mul(float(rest()).mul(facing).mul(fall).mul(0.012)));
+        const gloss = shine4.mul(shine4).mul(grain.mul(0.8).add(0.3));
+        const wet = tone.ice.mul(glow.mul(fall)).add(fanLight.mul(0.6)).mul(gloss);
+        // The misty light behind grazes the silhouette: a thin bright line round the rock.
+        const edgeOn = float(1).sub(max(dot(normal, view.negate()), 0)).toVar();
+        const edge2 = edgeOn.mul(edgeOn);
+        const rim = edge2.mul(edgeOn).mul(grain.mul(0.6).add(0.6));
+        const col = albedo.mul(lit).add(wet).add(tone.back.mul(rim)).toVar();
+        if (rest) col.addAssign(tone.ice.mul(float(rest()).mul(facing).mul(fall).mul(0.01)));
         if (haze) {
             const beyond = at.z.negate().max(0);
             col.assign(mix(col, haze.colour(), float(1).sub(exp(beyond.mul(-haze.per)))));
@@ -235,8 +252,7 @@ const UP = new THREE.Vector3(0, 1, 0);
  * (radians, outward), tilt toward the lens, turn about its own axis. Their feet are below the frame.
  */
 const NEAR_CRYSTALS = Object.freeze([
-    [-1, 1.0, 2.5, 0.62, 0.34, 0.2, 0.4], [-1, 0.8, 2.9, 0.4, 0.12, 0.3, 2.1],
-    [1, 0.98, 2.4, 0.56, 0.3, 0.16, 1.2], [1, 1.16, 2.8, 0.44, 0.62, 0.25, 3.0],
+    [-1, 1.0, 2.5, 0.62, 0.34, 0.2, 0.4], [1, 1.06, 2.6, 0.5, 0.42, 0.2, 1.2],
 ]);
 
 /**
@@ -300,8 +316,8 @@ function buildDruse(spec, {
         const stretch = point.reach / QUARTZ_LENGTH;
         const girth = point.half / QUARTZ_HALF;
         mesh.scale.set(girth, stretch, girth);
-        // A third of every point is inside the rock (less where the rock is only a knob).
-        const rise = QUARTZ_FOOT * stretch - point.reach * (spec.bury ?? 0.3) + height * 0.35;
+        // A third of every point is inside the rock.
+        const rise = QUARTZ_FOOT * stretch - point.reach * 0.3 + height * 0.35;
         mesh.position.set(point.offset + axis.x * rise, axis.y * rise, point.back + axis.z * rise);
         druse.add(mesh);
     });
@@ -340,55 +356,42 @@ export function createFloorDruses({
     return { group, place };
 }
 
-/**
- * The druses that hang from the vault's lip, one toward each top corner: x as a fraction of the
- * half-width, the longest point, lean, spread, count, seed, and the knob of rock they hang from.
- */
-export const VAULT_DRUSES = Object.freeze([
-    {
-        x: -0.5, size: 0.3, lean: 0.12, spread: 1.4, count: 6, seed: 53, rock: [0.4, 0.34, 0.2], bury: 0.1,
-    },
-    {
-        x: 0.62, size: 0.26, lean: -0.18, spread: 1.3, count: 5, seed: 67, rock: [0.36, 0.3, 0.18], bury: 0.1,
-    },
-]);
 /** The vault's rock is painted a little in front of the hero plane. */
 export const ROCK_K = 1.25;
 
 /**
- * How far below the top of the frame the vault's lip hangs at screen x (a fraction `across` of the
- * half-width), before its ragged edge: the shader's own curve (crystal.js, lipAt).
+ * The chamber beyond the cave mouth: a tunnel of rock with an elliptical section whose floor is
+ * the painted floor. Its axis runs away from the lens and bends toward the screen x where the
+ * passage vanishes into the haze (`bend`, a fraction of the half-width). Hero units, heights from
+ * the eye line (the floor's horizon): `cy` the section's middle, `W` and `H` its half-width and
+ * half-height (a tall screen's chamber is taller in proportion).
  */
-export function vaultLip(across) {
-    const t = Math.min(1, Math.max(0, (Math.abs(across) - 0.32) / (1.05 - 0.32)));
-    return 0.04 + (t * t * (3 - 2 * t)) ** 1.6 * 0.78;
-}
+export const CHAMBER = Object.freeze({
+    cy: 0.35, W: 2.9, H: 1.55, bend: -0.34,
+});
 
 /**
- * Build the vault's druses: each hangs, upside down, from a knob of rock set into the painted lip.
- * `place(ext, focus)` hangs them where this screen's vault is.
+ * Where a pixel's ray meets the chamber's wall. `q` is the pixel in backdrop units, `horizon` the
+ * eye line, `ext` the screen's half extents (nodes). Returns the hit's `depth` (hero distances: 1
+ * is the hero plane; at most 40, toward the passage's far end) and where it lies on the section's
+ * unit circle (`across`, `up`). The ray is (sx, sy) per unit of depth from the eye line; the
+ * quadratic's root is taken in the form that stays finite where the ray runs down the passage.
  */
-export function createVaultDruses({
-    quartz, quartzMaterial, rockMaterial, detail = 1,
-}) {
-    const group = new THREE.Group();
-    const druses = VAULT_DRUSES.map((spec) => {
-        const druse = buildDruse(spec, {
-            quartz, quartzMaterial, rockMaterial, detail,
-        });
-        // Upside down, and tipped a little toward the lens so the knob's face shows.
-        druse.rotation.set(0.3, 0, Math.PI);
-        group.add(druse);
-        return { druse, spec };
-    });
-    function place(ext, focus) {
-        const depth = 1 / ROCK_K;
-        for (let i = 0; i < druses.length; i++) {
-            const { druse, spec } = druses[i];
-            // The knob's rim sits in the rock at the lip's edge.
-            const screenY = ext.y - focus - vaultLip(spec.x) - 0.04;
-            druse.position.set(spec.x * ext.x * depth, (screenY + focus) * depth - focus, LENS * (1 - depth));
-        }
-    }
-    return { group, place };
+export function chamberHit(q, horizon, ext) {
+    const tall = ext.y.sub(1).mul(0.8).add(1).toVar();
+    const { W } = CHAMBER;
+    const H = tall.mul(CHAMBER.H).toVar();
+    const cy = tall.mul(CHAMBER.cy).toVar();
+    const sx = q.x.sub(ext.x.mul(CHAMBER.bend)).toVar();
+    const sy = q.y.sub(horizon).toVar();
+    const h2 = H.mul(H).toVar();
+    const a = sx.mul(sx).div(W * W).add(sy.mul(sy).div(h2));
+    const b = sy.mul(cy).div(h2).mul(-2).toVar();
+    // Negative: the eye is inside the chamber.
+    const c = cy.mul(cy).div(h2).sub(1).toVar();
+    const root = sqrt(b.mul(b).sub(a.mul(c).mul(4)).max(0));
+    const depth = c.mul(2).div(b.negate().sub(root).min(-1e-4)).clamp(0.2, 40).toVar();
+    return {
+        depth, across: sx.mul(depth).div(W), up: sy.mul(depth).sub(cy).div(H), W, H,
+    };
 }
