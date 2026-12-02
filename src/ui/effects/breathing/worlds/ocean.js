@@ -18,10 +18,9 @@
  * the raking light on its berm, hummocks and wind-ripple fields; quartz grains spark. Soft cloud
  * shadows drift over it all, and every fine pattern bows out before the distance would alias it.
  *
- * The beach is not bare: the last high water left a line of weed and shell, an older one lies
- * bleached higher up, someone has walked along the shore (the swash rubs their footprints out as
- * far as it reaches), and now and then a few sanderlings work the water's edge, running up the
- * sand before each wave and following it back down.
+ * The beach is clean (no footprints or wrack: at game size they read as dirt); now and then a few
+ * sanderlings work the water's edge, running up the sand before each wave and following it back
+ * down.
  *
  * Airs (stage/breath-airs.js): every mood turns slowly through clear light, slack glassy water,
  * passing cloud, a sea breeze and a lower sun, and the tide creeps up and down the beach with
@@ -69,9 +68,6 @@ const WEED = vec3(0.06, 0.09, 0.06);
 const FOAM = vec3(0.91, 0.9, 0.885);
 /** The lowest the key light sinks in any air (radians): never under the sea. */
 export const LOWEST_SUN = 0.06;
-/** Someone's footprints along the shore: the stride, and a print's half length and half width (ground units). */
-const STRIDE = 0.062;
-const PRINT = [0.014, 0.0058];
 /**
  * Sanderlings at the water's edge: each bird's place along the shore within the flock, how far up
  * the sand from the water's edge it keeps (ground units), and its own beat.
@@ -753,23 +749,8 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
             const rollB = dot(g, vec2(-0.8, 0.6)).mul(4.3).add(tone.mul(6)).cos();
             const roll = vec2(0.55, 0.83).mul(rollA.mul(0.035)).add(vec2(-0.8, 0.6).mul(rollB.mul(0.025)));
             const form = seaward.mul(berm.negate()).add(roll.mul(float(1).sub(saturated)));
-            // Someone has walked along the shore, above where the water reaches now. Each footprint is
-            // a shallow dip that holds the raking light: a shadowed wall on the sun's side, a lit one
-            // across from it. The swash has rubbed out every print it reached.
-            const trail = c.sub(reachFull).add(0.34).add(along.mul(0.8).add(2.0).sin().mul(0.1)).toVar();
-            const pace = along.div(STRIDE).toVar();
-            // Left, right, left: -1 or 1 by the step's number (a fract, so steps numbered below zero alternate too).
-            const leftRight = pace.floor().mul(0.5).fract().mul(4)
-                .sub(1);
-            const printAt = vec2(pace.fract().sub(0.5).mul(STRIDE), trail.sub(leftRight.mul(0.011))).toVar();
-            const pressed = exp(sq(printAt.x.div(PRINT[0])).add(sq(printAt.y.div(PRINT[1]))).negate())
-                .mul(fadeOut(-0.12, -0.01, c.sub(reachLine)))
-                .mul(resolve(foot, 0.012))
-                .toVar();
-            const printSlope = alongShore.mul(printAt.x.mul(2 / (PRINT[0] * PRINT[0])))
-                .add(seaward.mul(printAt.y.mul(2 / (PRINT[1] * PRINT[1]))))
-                .mul(pressed.mul(0.0019));
-            const slope = mix(windSlope, waveSlope, saturated).add(form).add(printSlope).toVar();
+            // (The beach is clean: no footprints, tracks or wrack. At game size they read as dirt.)
+            const slope = mix(windSlope, waveSlope, saturated).add(form).toVar();
             const sandNormal = normalize(vec3(slope.x.negate(), 1, slope.y.negate())).toVar();
             const lambert = dot(sandNormal, sun).max(0);
             light.assign(SUNLIGHT.mul(lambert.mul(air.power.mul(SUN_POWER)).mul(sunVis))
@@ -796,39 +777,6 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
                 .mul(resolve(foot, 0.04))
                 .mul(float(1).sub(saturated));
             sand.addAssign(light.mul(vec3(0.3, 0.27, 0.24)).mul(shell));
-            // What the water left: near the top of its reach lies a thin, broken line of weed and shell
-            // from the last high water, and higher up the beach an older, bleached one from a bigger tide.
-            // (Both lie still on the beach: their shape has no clock in it.)
-            // (They keep to one band of the beach: outside it they are exactly 0, so skip them there.)
-            If(c.sub(reachFull).add(0.44).abs().lessThan(0.6), () => {
-                const wander = fbm(vec2(along.mul(2.6).add(4.1).add(u.seed.mul(5.3)), 2.3), 2).sub(0.5).toVar();
-                const lastTide = exp(sq(c.sub(reachFull).add(0.1).add(wander.mul(0.24)).div(0.026)).negate()).toVar();
-                const oldTide = exp(sq(c.sub(reachFull).add(0.66).add(wander.mul(0.4)).div(0.04)).negate()).toVar();
-                const clumps = smoothstep(0.32, 0.56, gnoise(vec2(along.mul(8.5), c.mul(3).add(1.7)))).toVar();
-                // Weed lies in fine strands along the shore, where the water laid it down: the level lines
-                // of a noise stretched that way, a few pixels wide, torn into short lengths.
-                const strandAt = vec2(along.mul(15), c.mul(64)).add(warp.mul(1.4)).toVar();
-                const strands = fadeOut(0.05, 0.17, gnoise(strandAt).sub(0.5).abs())
-                    .mul(smoothstep(0.32, 0.54, gnoise(strandAt.mul(vec2(0.45, 0.2)).add(5.5))))
-                    .toVar();
-                const strewn = lastTide.mul(clumps.mul(0.85).add(0.15))
-                    .add(oldTide.mul(clumps.mul(0.5).add(0.12)).mul(0.6))
-                    .mul(strands)
-                    .mul(resolve(foot, 0.018))
-                    .toVar();
-                // Fresh weed is dark; what the bigger tide left has bleached nearly to the sand's own colour.
-                const bleached = oldTide.div(oldTide.add(lastTide).add(1e-4));
-                const weedTone = mix(vec3(0.26, 0.2, 0.12), vec3(0.62, 0.54, 0.42), bleached);
-                sand.assign(mix(sand, sand.mul(weedTone), strewn.mul(0.72)));
-                // Shells and chips of coral gather along the same two lines.
-                const gathered = lastTide.mul(0.5).add(oldTide.mul(0.25)).mul(clumps.mul(0.7).add(0.3));
-                const washedUp = fadeOut(0.12, 0.24, bitAt.mul(vec2(1, 1.5)).length())
-                    .mul(step(float(0.985).sub(gathered.mul(0.2)), hash21(bitCell.add(29.3))))
-                    .mul(resolve(foot, 0.04));
-                sand.addAssign(light.mul(vec3(0.34, 0.31, 0.27)).mul(washedUp));
-            });
-            // Trodden sand is a shade darker in the print.
-            sand.mulAssign(float(1).sub(pressed.mul(0.1)));
             // Quartz grains facing the low sun: tiny sparks on the dry sand that swell and fade slowly.
             const grain = bent.mul(240).floor().toVar();
             const sparkPick = hash21(grain.add(41.7)).toVar();
