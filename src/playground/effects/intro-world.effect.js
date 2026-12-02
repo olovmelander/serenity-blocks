@@ -18,7 +18,9 @@
  *   mode=<id>                    with phase=menu: the current mode (single, odyssey, ...)
  *   row=<0..7>                   with phase=menu: the current row, from the top of the list
  *   px=-1..1&py=-1..1            hold a pointer-parallax offset
+ *   hover=<0..1>                 hold the pointer's grip on the flock at px, py (it parts round it)
  *   noPost=1                     raw scene (no bloom/grade)
+ *   only=sky,veils,flock,motes   draw only these parts (to judge one alone)
  *   reduce=1                     reduced motion
  */
 import * as THREE from 'three/webgpu';
@@ -122,8 +124,16 @@ export function create({
     renderer.toneMapping = THREE.NoToneMapping;
     const world = new IntroWorld({ quality }).build(scene);
     world.bindCamera(camera);
+    if (params.has('only')) {
+        const keep = params.get('only').split(',');
+        const parts = {
+            sky: world.sky, veils: world.veils, flock: world.murmuration, motes: world.motes,
+        };
+        Object.entries(parts).forEach(([name, part]) => { part.mesh.visible = keep.includes(name); });
+    }
     world.setReducedMotion(params.get('reduce') === '1', true);
     world.setPointer(num(params, 'px'), num(params, 'py'));
+    if (params.has('hover')) world.holdPointer(num(params, 'hover', 1));
 
     const phase = params.get('phase') || 'title';
     const menuHold = phase === 'menu' ? num(params, 'menu', 1) : num(params, 'menu', 0);
