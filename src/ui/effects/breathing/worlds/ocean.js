@@ -18,14 +18,25 @@
  * the raking light on its berm, hummocks and wind-ripple fields; quartz grains spark. Soft cloud
  * shadows drift over it all, and every fine pattern bows out before the distance would alias it.
  *
+ * The beach is not bare: the last high water left a line of weed and shell, an older one lies
+ * bleached higher up, someone has walked along the shore (the swash rubs their footprints out as
+ * far as it reaches), and now and then a few sanderlings work the water's edge, running up the
+ * sand before each wave and following it back down.
+ *
+ * Airs (stage/breath-airs.js): every mood turns slowly through clear light, slack glassy water,
+ * passing cloud, a sea breeze and a lower sun, and the tide creeps up and down the beach with
+ * them. They are offsets and multipliers on the mood's own values, so one list serves all four.
+ *
  * Ground units: about twelve metres each. The landscape frame spans some forty metres of beach.
  */
+import { Vector3 } from 'three/webgpu';
 import {
     Fn, If, clamp, dot, exp, float, mix, normalize, pow, reflect, select, smoothstep, step, uniform, vec2, vec3,
 } from 'three/tsl';
 import {
     backdropPoint, eventWindow, fadeOut, fbm, fbm3, fresnel, gnoise, gnoise3, hash21, hash22, layer, voronoi,
 } from '../stage/breath-tsl.js';
+import { createAirs } from '../stage/breath-airs.js';
 
 const TAU = Math.PI * 2;
 /**
@@ -55,7 +66,142 @@ const BREAK_LINE = 1.9;
 const REEF = 2.9;
 
 const WEED = vec3(0.06, 0.09, 0.06);
-const FOAM = vec3(1.0, 0.98, 0.96);
+const FOAM = vec3(0.91, 0.9, 0.885);
+/** The lowest the key light sinks in any air (radians): never under the sea. */
+export const LOWEST_SUN = 0.06;
+/** Someone's footprints along the shore: the stride, and a print's half length and half width (ground units). */
+const STRIDE = 0.062;
+const PRINT = [0.014, 0.0058];
+/**
+ * Sanderlings at the water's edge: each bird's place along the shore within the flock, how far up
+ * the sand from the water's edge it keeps (ground units), and its own beat.
+ */
+const SANDERLINGS = [
+    [0.0, 0.034, 0.0],
+    [0.11, 0.05, 2.1],
+    [0.19, 0.028, 4.4],
+    [0.33, 0.058, 1.2],
+    [0.47, 0.04, 3.3],
+];
+
+/**
+ * How every mood turns while you breathe in it (stage/breath-airs.js): the hour, the weather and
+ * the tide. `sunRise` and `sunTurn` move the key light (radians, added to the mood's own elevation
+ * and azimuth), `tide` moves the waterline down (+) or up (-) the beach (ground units), `yaw`
+ * turns the shore a little under the lens. The rest multiply the mood's own values: the sun's and
+ * the sky's colours, the warmth toward the sun, the key light's power, the cloud shadows, the wind
+ * on the water, spray, glare, the film the backwash leaves, and the lens. The first is the mood
+ * as its poster shows it.
+ */
+const STILL_AIR = Object.freeze({
+    sunRise: 0,
+    sunTurn: 0,
+    tide: 0,
+    yaw: 0,
+    sunTint: [1, 1, 1],
+    skyTint: [1, 1, 1],
+    glow: [1, 1, 1],
+    power: 1,
+    clouds: 1,
+    wind: 1,
+    spray: 1,
+    glare: 1,
+    film: 1,
+    exposure: 1,
+});
+const AIR_OFFSETS = new Set(['sunRise', 'sunTurn', 'tide', 'yaw']);
+const AIRS = [
+    { id: 'clear', ...STILL_AIR },
+    {
+        // Slack water: the wind drops, the lagoon lies like glass and shows its bed.
+        id: 'glass',
+        ...STILL_AIR,
+        sunRise: 0.07,
+        sunTurn: 0.08,
+        tide: -0.04,
+        yaw: -0.02,
+        skyTint: [1.0, 1.03, 1.08],
+        power: 1.04,
+        clouds: 0.4,
+        wind: 0.36,
+        spray: 0.45,
+    },
+    {
+        // Cloud passes over: wide soft shadows cross the beach, the light cools and evens out.
+        id: 'cloud',
+        ...STILL_AIR,
+        tide: 0.07,
+        yaw: 0.03,
+        sunTint: [0.96, 0.98, 1.0],
+        skyTint: [1.16, 1.13, 1.06],
+        glow: [0.88, 0.94, 1.0],
+        power: 0.8,
+        clouds: 3.3,
+        wind: 0.85,
+        exposure: 0.975,
+    },
+    {
+        // A sea breeze: the lagoon ruffles, the glitter spreads, spray drifts over the surf.
+        id: 'breeze',
+        ...STILL_AIR,
+        sunRise: -0.05,
+        sunTurn: -0.06,
+        tide: 0.1,
+        yaw: 0.02,
+        sunTint: [1.0, 0.97, 0.93],
+        clouds: 1.3,
+        wind: 2.0,
+        spray: 2.2,
+        glare: 1.15,
+    },
+    {
+        // Later: the sun lower and further round, long shadows in the ripples, the wet sand a mirror.
+        id: 'low-sun',
+        ...STILL_AIR,
+        sunRise: -0.16,
+        sunTurn: -0.18,
+        tide: -0.09,
+        yaw: -0.03,
+        sunTint: [1.08, 0.87, 0.67],
+        skyTint: [0.94, 0.92, 1.0],
+        glow: [1.24, 0.91, 0.74],
+        power: 1.24,
+        clouds: 0.8,
+        glare: 1.5,
+        film: 1.8,
+        exposure: 0.955,
+    },
+];
+
+/**
+ * A mood's own airs: the list above, with every offset scaled by `turn` and every multiplier's
+ * distance from 1 scaled by it (a mood whose sun already stands on the sea turns less far).
+ */
+function airsFor(turn = 1) {
+    const bend = (key) => (value) => (AIR_OFFSETS.has(key) ? value * turn : 1 + (value - 1) * turn);
+    return AIRS.map((entry) => Object.fromEntries(Object.entries(entry).map(([key, value]) => {
+        if (key === 'id') return [key, value];
+        return [key, Array.isArray(value) ? value.map(bend(key)) : bend(key)(value)];
+    })));
+}
+
+/** The airs a mood turns through (the first is the mood itself). */
+export const oceanAirs = (mood) => airsFor(mood?.airTurn);
+
+/**
+ * Where a mood's key light stands in an air (x to the right, y up, z straight ahead): its own
+ * elevation and azimuth moved by the air, and never under the sea. Fills `out` (a Vector3).
+ * @param {{sun: number[]}} mood @param {{sunRise: number, sunTurn: number}} air
+ */
+export function keyLight(mood, air, out) {
+    const elevation = Math.max(LOWEST_SUN, mood.sun[0] + air.sunRise);
+    const azimuth = mood.sun[1] + air.sunTurn;
+    return out.set(
+        Math.sin(azimuth) * Math.cos(elevation),
+        Math.sin(elevation),
+        Math.cos(azimuth) * Math.cos(elevation),
+    );
+}
 
 /**
  * The versions of this world a visit can show (stage/breath-moods.js); the first is the poster's.
@@ -139,6 +285,7 @@ export const MOODS = Object.freeze([
         // The sun just above the sea: rose and violet light, and the draining sand a mirror of it.
         id: 'rose-dusk',
         name: 'Rose Dusk',
+        airTurn: 0.5,
         sun: [0.12, -0.2],
         sunlight: [1.0, 0.6, 0.46],
         skylight: [0.34, 0.32, 0.54],
@@ -385,18 +532,21 @@ function gullShadow(f, s, span, beat) {
  * into closed loops like light focused by a moving surface (and never into straight-edged cells).
  */
 function causticThreads(point, time) {
-    const a = gnoise(point.mul(0.62).add(vec2(time.mul(0.1), time.mul(-0.07))));
-    const b = gnoise(point.mul(vec2(0.48, 0.71)).add(vec2(5.2, 1.3)).sub(vec2(time.mul(0.06), time.mul(0.09))));
-    return exp(sq(a.sub(0.5)).mul(-160)).add(exp(sq(b.sub(0.5)).mul(-160))).mul(0.85);
+    const a = gnoise(point.mul(0.62).add(vec2(time.mul(0.05), time.mul(-0.035))));
+    const b = gnoise(point.mul(vec2(0.48, 0.71)).add(vec2(5.2, 1.3)).sub(vec2(time.mul(0.03), time.mul(0.045))));
+    return exp(sq(a.sub(0.5)).mul(-140)).add(exp(sq(b.sub(0.5)).mul(-140))).mul(0.8);
 }
 
-/** A caustic net: soft bright lines where the walls of drifting, strongly warped cells run thin. */
+/**
+ * A caustic net: soft bright lines where the walls of drifting, strongly warped cells run thin.
+ * It moves like light on a quiet bed, slowly: a net that hurries makes the whole lagoon flicker.
+ */
 function causticNet(point, time, speed) {
     const at = point.mul(0.45);
-    const warp = vec2(gnoise(at.add(time.mul(0.12))), gnoise(at.add(vec2(4.3, 1.9)).sub(time.mul(0.1))));
+    const warp = vec2(gnoise(at.add(time.mul(0.05))), gnoise(at.add(vec2(4.3, 1.9)).sub(time.mul(0.04))));
     const cells = voronoi(point.add(warp.mul(1.6)), time.mul(speed));
     const wall = cells.y.sub(cells.x);
-    return exp(sq(wall).mul(-38));
+    return exp(sq(wall).mul(-30));
 }
 
 /**
@@ -416,23 +566,15 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
     const { octaves, detail } = quality;
     const fine = detail >= 0.6;
     const m = { ...MOODS[0], ...mood };
-    const [sunElevation, sunAzimuth] = m.sun;
-    const SUN_DIR = [
-        Math.sin(sunAzimuth) * Math.cos(sunElevation),
-        Math.sin(sunElevation),
-        Math.cos(sunAzimuth) * Math.cos(sunElevation),
-    ];
-    const SUNLIGHT = vec3(...m.sunlight);
-    const SKYLIGHT = vec3(...m.skylight);
     const SAND = vec3(...m.sand);
     const BED = vec3(...m.bed);
     const ABSORB = vec3(...m.absorb);
     const DEEP = vec3(...m.deep);
-    const HAZE = vec3(...m.haze);
-    const pal = {
-        sunlight: SUNLIGHT, skyToward: vec3(...m.skyToward), skyAway: vec3(...m.skyAway), skyHigh: vec3(...m.skyHigh),
-    };
     const SUN_POWER = m.sunPower;
+    // The mood as the air has it now (see AIRS): its uniforms, and the key light they move.
+    const airs = createAirs(oceanAirs(m), { seconds: 64 });
+    const air = airs.u;
+    const sun = uniform(keyLight(m, STILL_AIR, new Vector3()));
     const GLINT = m.glint;
     const BIO = m.bio ? vec3(...m.bio) : null;
     // The swash as the breath drives it (see createSwash), copied in each update.
@@ -441,10 +583,23 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
     const uLace = uniform(swash.lace);
     const uOut = uniform(swash.out);
     const uIncoming = uniform(swash.incoming);
-    const sun = vec3(...SUN_DIR);
 
     const backdrop = Fn(() => {
         const p = backdropPoint(u).toVar();
+        // The light as this air has it. It warms a little as the lungs fill: the in-breath is felt
+        // in the colour of the day, not only in the water's reach.
+        const SUNLIGHT = vec3(...m.sunlight).mul(air.sunTint)
+            .mul(mix(vec3(0.985, 1.0, 1.02), vec3(1.045, 1.0, 0.94), u.breathSoft))
+            .toVar();
+        const SKYLIGHT = vec3(...m.skylight).mul(air.skyTint).toVar();
+        const HAZE = vec3(...m.haze).mul(air.glow).toVar();
+        const pal = {
+            sunlight: SUNLIGHT,
+            skyToward: vec3(...m.skyToward).mul(air.glow).toVar(),
+            skyAway: vec3(...m.skyAway).mul(air.skyTint).toVar(),
+            skyHigh: vec3(...m.skyHigh).mul(air.skyTint).toVar(),
+        };
+        const windy = air.wind.toVar();
         const portrait = u.ext.y.sub(1).div(1.16).saturate().toVar();
         const horizon = mix(float(HORIZON[0]), float(HORIZON[1]), portrait).toVar();
         // Cast the screen onto the ground. `near` is the hero's distance over this point's (1 at the
@@ -462,16 +617,19 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
         const mirror = vec3(view.x, toEye.y, view.z).toVar();
         const t = u.time.toVar();
         // The water's own clock runs a little faster while the wave runs in (breath-paced, no jumps).
-        const tide = t.mul(0.75).add(u.breathInt.mul(0.5)).toVar();
+        const tide = t.mul(0.75).add(u.breathInt.mul(0.3)).toVar();
 
         // The beach's own frame: c runs seaward from the mean waterline, `along` follows the shore.
-        const tilt = mix(float(SHORE_TILT[0]), float(SHORE_TILT[1]), portrait).toVar();
+        const tilt = mix(float(SHORE_TILT[0]), float(SHORE_TILT[1]), portrait).add(air.yaw).toVar();
         const cosT = tilt.cos().toVar();
         const sinT = tilt.sin().toVar();
         const rel = g.sub(vec2(0, mix(float(SHORE_AHEAD[0]), float(SHORE_AHEAD[1]), portrait))).toVar();
         const along = rel.x.mul(cosT).sub(rel.y.mul(sinT)).toVar();
-        const c = rel.x.mul(sinT).add(rel.y.mul(cosT)).add(sq(along).mul(BAY)).toVar();
+        // (The tide creeps up and down the beach with the airs: the whole shore shifts under the lens.)
+        const c = rel.x.mul(sinT).add(rel.y.mul(cosT)).add(sq(along).mul(BAY)).sub(air.tide)
+            .toVar();
         const seaward = normalize(vec2(sinT, cosT).add(vec2(cosT, sinT.negate()).mul(along.mul(2 * BAY)))).toVar();
+        const alongShore = vec2(cosT, sinT.negate()).toVar();
 
         // The swash front. A real swash arrives fast, slows at the top of its run and accelerates
         // back down; the breath's ease supplies most of that, this curve the rest.
@@ -483,7 +641,7 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
             .add(along.mul(2.6).add(t.mul(0.07)).sin().mul(0.05))
             .toVar();
         const cusps = gnoise(vec2(along.mul(6), t.mul(0.12))).sub(0.5).mul(0.07).toVar();
-        const reachFull = mix(float(REACH_FULL[0]), float(REACH_FULL[1]), portrait);
+        const reachFull = mix(float(REACH_FULL[0]), float(REACH_FULL[1]), portrait).toVar();
         const front = mix(float(REACH_EMPTY), reachFull, run).add(lobes.mul(run.mul(0.6).add(0.4))).add(cusps.mul(run))
             .toVar();
         // The highest the water climbs: the wet sand ends here.
@@ -512,7 +670,10 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
         // Cloud shadows: soft, slow, much larger than anything on the sand (each visit its own sky).
         const cloud = fbm(g.mul(vec2(0.16, 0.22)).add(vec2(t.mul(0.012), t.mul(-0.005)).add(2.4))
             .add(vec2(u.seed.mul(37), u.seed.mul(-11))), 2);
-        const sunVis = float(1).sub(smoothstep(0.42, 0.8, cloud).mul(m.clouds)).toVar();
+        // More cloud in the air: its shadows are wider as well as deeper (never black: the sky still lights them).
+        const cover = air.clouds.sub(1).mul(0.06).toVar();
+        const sunVis = float(1).sub(smoothstep(float(0.42).sub(cover), float(0.8).sub(cover), cloud)
+            .mul(air.clouds.mul(m.clouds)).min(0.72)).toVar();
 
         // The bore: the white water a wave carries. While the lungs fill it is the swash's own front,
         // churning up the sand; once the out-breath begins the next wave breaks offshore and rolls in
@@ -552,9 +713,10 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
                 .mul(gust.mul(1.2).add(0.4));
             // Chop finer than a pixel is exactly 0: skip its noise there.
             If(chopSeen.greaterThan(0), () => {
-                const chopAt = vec3(g.mul(vec2(26, 34)), tide.mul(0.5)).toVar();
+                const chopAt = vec3(g.mul(vec2(26, 34)), tide.mul(0.24)).toVar();
                 chop.assign(vec2(gnoise3(chopAt), gnoise3(chopAt.add(vec3(5.2, 1.3, 2.7)))).sub(0.5)
                     .mul(chopSeen)
+                    .mul(windy.mul(0.7).add(0.3))
                     .mul(smoothstep(0.3, 0.7, gust).mul(0.8).add(0.5))
                     .mul(smoothstep(0.08, 0.6, depth).mul(0.45).add(0.55)));
             });
@@ -571,66 +733,123 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
         const waves = c.mul(TAU / 0.028).add(warp.mul(7)).add(along.mul(5).sin().mul(1.2)).toVar();
         // Saturated sand runs from the highest reach down to the sea.
         const saturated = smoothstep(-0.02, 0.12, c.sub(reachLine).add(tone.sub(0.5).mul(0.1))).toVar();
-        // Wind ripples lie in fields: crisp where the wind has worked the sand, faint between.
-        const rippleField = smoothstep(0.5, 0.72, warp.mul(0.7).add(tone.mul(0.45)).sub(0.08));
-        const windSlope = windDir.mul(wind.cos().add(wind.mul(2).add(0.6).cos().mul(0.4)))
-            .mul(resolve(foot, 0.022).mul(rippleField.mul(0.1).add(0.008)));
-        const waveSlope = seaward.mul(waves.cos())
-            .mul(resolve(foot, 0.028).mul(smoothstep(0.45, 0.75, warp).mul(0.05).add(0.008)));
-        // The beach's own form under the raking sun: the beach face tilts toward the sea (and the
-        // sun) below a berm crest; above it the backshore rolls in low hummocks.
-        const berm = smoothstep(-0.62, -0.38, c.sub(reachLine)).mul(0.07);
-        const rollA = dot(g, vec2(0.55, 0.83)).mul(3.1).add(warp.mul(5)).cos();
-        const rollB = dot(g, vec2(-0.8, 0.6)).mul(4.3).add(tone.mul(6)).cos();
-        const roll = vec2(0.55, 0.83).mul(rollA.mul(0.035)).add(vec2(-0.8, 0.6).mul(rollB.mul(0.025)));
-        const form = seaward.mul(berm.negate()).add(roll.mul(float(1).sub(saturated)));
-        const slope = mix(windSlope, waveSlope, saturated).add(form).toVar();
-        const sandNormal = normalize(vec3(slope.x.negate(), 1, slope.y.negate())).toVar();
-        const lambert = dot(sandNormal, sun).max(0);
-        const light = SUNLIGHT.mul(lambert.mul(SUN_POWER).mul(sunVis)).add(SKYLIGHT.mul(sandNormal.y.mul(0.3).add(0.3)))
-            .toVar();
-        const speck = hash21(bent.mul(300).floor()).sub(0.5).mul(resolve(foot, 0.007)).mul(0.18);
-        const dryAlbedo = SAND.mul(tone.mul(0.26).add(0.84)).mul(speck.add(1)).toVar();
-        // Damp sand darkens and cools; the nearer the water, the wetter. Old swash marks (fine
-        // lines where earlier waves stopped) stripe the wet band.
-        const wetness = saturated.mul(smoothstep(-0.5, 0.0, x).mul(0.15).add(0.8)).toVar();
-        const marks = fadeOut(0.0, 0.012, c.sub(reachLine).sub(0.09).abs()).mul(0.5)
-            .add(fadeOut(0.0, 0.01, c.sub(reachLine).sub(0.22).add(lobes.mul(0.2)).abs()).mul(0.35))
-            .mul(resolve(foot, 0.02))
-            .toVar();
-        // Above the reach the sand is only damp from earlier, higher waves: a soft step toward dry.
-        const damp = smoothstep(-0.35, 0.0, c.sub(reachLine).add(tone.sub(0.5).mul(0.2))).mul(0.18);
-        const albedo = mix(dryAlbedo.mul(float(1).sub(damp)), dryAlbedo.mul(vec3(0.36, 0.35, 0.36)), wetness)
-            .mul(marks.mul(0.25).add(1));
-        const sand = albedo.mul(light).toVar();
-        // A few bleached shells and coral bits lie scattered on the dry sand.
-        const bitCell = g.mul(45).floor().toVar();
-        const bitAt = g.mul(45).fract().sub(hash22(bitCell).mul(0.6).add(0.2));
-        const shell = fadeOut(0.12, 0.22, bitAt.mul(vec2(1, 1.6)).length()).mul(step(0.993, hash21(bitCell.add(17.1))))
-            .mul(resolve(foot, 0.04))
-            .mul(float(1).sub(saturated));
-        sand.addAssign(light.mul(vec3(0.3, 0.27, 0.24)).mul(shell));
-        // Quartz grains facing the low sun: tiny sparks on the dry sand that swell and fade slowly.
-        const grain = bent.mul(240).floor().toVar();
-        const sparkPick = hash21(grain.add(41.7)).toVar();
-        const spark = step(0.994, sparkPick).mul(sq(sq(t.mul(sparkPick.mul(0.9).add(0.6)).add(sparkPick.mul(90)).sin()
-            .mul(0.5)
-            .add(0.5))))
-            .mul(resolve(foot, 0.008))
-            .mul(float(1).sub(saturated))
-            .mul(sunVis);
-        sand.addAssign(SUNLIGHT.mul(spark).mul(2.2));
-        // A film of water still draining off the sand mirrors the warm sky and the low sun; it is
-        // longest behind the retreating backwash and dries back toward the waterline.
-        const behind = front.sub(c).max(0);
-        const film = exp(behind.mul(mix(float(8), float(4.5), uOut)).negate()).mul(saturated).toVar();
-        const sheen = fresnel(toEye.y, 0.02).mul(2).add(0.065).add(film.mul(0.45 * m.film))
-            .mul(saturated)
-            .mul(m.sheen)
-            .min(0.92);
-        sand.assign(mix(sand, skyRadiance(mirror, sun, pal), sheen));
+        const behind = front.sub(c).max(0).toVar();
         const toward = dot(mirror, sun).max(0).toVar();
-        sand.addAssign(SUNLIGHT.mul(sq(sq(toward)).mul(film.mul(1.1).add(saturated.mul(0.12))).mul(sunVis)));
+        // The beach is seen only where the sea does not cover it: under whole water (`water` exactly 1)
+        // the mix below keeps the sea, so the sea skips the sand's light, its ripples and what lies on it.
+        const sand = vec3(0).toVar();
+        const light = vec3(0).toVar();
+        If(water.lessThan(1), () => {
+            // Wind ripples lie in fields: crisp where the wind has worked the sand, faint between.
+            const rippleField = smoothstep(0.5, 0.72, warp.mul(0.7).add(tone.mul(0.45)).sub(0.08));
+            const windSlope = windDir.mul(wind.cos().add(wind.mul(2).add(0.6).cos().mul(0.4)))
+                .mul(resolve(foot, 0.022).mul(rippleField.mul(0.1).add(0.008)));
+            const waveSlope = seaward.mul(waves.cos())
+                .mul(resolve(foot, 0.028).mul(smoothstep(0.45, 0.75, warp).mul(0.05).add(0.008)));
+            // The beach's own form under the raking sun: the beach face tilts toward the sea (and the
+            // sun) below a berm crest; above it the backshore rolls in low hummocks.
+            const berm = smoothstep(-0.62, -0.38, c.sub(reachLine)).mul(0.07);
+            const rollA = dot(g, vec2(0.55, 0.83)).mul(3.1).add(warp.mul(5)).cos();
+            const rollB = dot(g, vec2(-0.8, 0.6)).mul(4.3).add(tone.mul(6)).cos();
+            const roll = vec2(0.55, 0.83).mul(rollA.mul(0.035)).add(vec2(-0.8, 0.6).mul(rollB.mul(0.025)));
+            const form = seaward.mul(berm.negate()).add(roll.mul(float(1).sub(saturated)));
+            // Someone has walked along the shore, above where the water reaches now. Each footprint is
+            // a shallow dip that holds the raking light: a shadowed wall on the sun's side, a lit one
+            // across from it. The swash has rubbed out every print it reached.
+            const trail = c.sub(reachFull).add(0.34).add(along.mul(0.8).add(2.0).sin().mul(0.1)).toVar();
+            const pace = along.div(STRIDE).toVar();
+            // Left, right, left: -1 or 1 by the step's number (a fract, so steps numbered below zero alternate too).
+            const leftRight = pace.floor().mul(0.5).fract().mul(4)
+                .sub(1);
+            const printAt = vec2(pace.fract().sub(0.5).mul(STRIDE), trail.sub(leftRight.mul(0.011))).toVar();
+            const pressed = exp(sq(printAt.x.div(PRINT[0])).add(sq(printAt.y.div(PRINT[1]))).negate())
+                .mul(fadeOut(-0.12, -0.01, c.sub(reachLine)))
+                .mul(resolve(foot, 0.012))
+                .toVar();
+            const printSlope = alongShore.mul(printAt.x.mul(2 / (PRINT[0] * PRINT[0])))
+                .add(seaward.mul(printAt.y.mul(2 / (PRINT[1] * PRINT[1]))))
+                .mul(pressed.mul(0.0019));
+            const slope = mix(windSlope, waveSlope, saturated).add(form).add(printSlope).toVar();
+            const sandNormal = normalize(vec3(slope.x.negate(), 1, slope.y.negate())).toVar();
+            const lambert = dot(sandNormal, sun).max(0);
+            light.assign(SUNLIGHT.mul(lambert.mul(air.power.mul(SUN_POWER)).mul(sunVis))
+                .add(SKYLIGHT.mul(sandNormal.y.mul(0.3).add(0.3))));
+            const speck = hash21(bent.mul(300).floor()).sub(0.5).mul(resolve(foot, 0.007)).mul(0.18);
+            const dryAlbedo = SAND.mul(tone.mul(0.26).add(0.84)).mul(speck.add(1)).toVar();
+            // Damp sand darkens and cools; the nearer the water, the wetter. Old swash marks (fine
+            // lines where earlier waves stopped) stripe the wet band.
+            const wetness = saturated.mul(smoothstep(-0.5, 0.0, x).mul(0.15).add(0.8)).toVar();
+            const marks = fadeOut(0.0, 0.012, c.sub(reachLine).sub(0.09).abs()).mul(0.5)
+                .add(fadeOut(0.0, 0.01, c.sub(reachLine).sub(0.22).add(lobes.mul(0.2)).abs()).mul(0.35))
+                .mul(resolve(foot, 0.02))
+                .toVar();
+            // Above the reach the sand is only damp from earlier, higher waves: a soft step toward dry.
+            const damp = smoothstep(-0.35, 0.0, c.sub(reachLine).add(tone.sub(0.5).mul(0.2))).mul(0.18);
+            const albedo = mix(dryAlbedo.mul(float(1).sub(damp)), dryAlbedo.mul(vec3(0.36, 0.35, 0.36)), wetness)
+                .mul(marks.mul(0.25).add(1));
+            sand.assign(albedo.mul(light));
+            // A few bleached shells and coral bits lie scattered on the dry sand.
+            const bitCell = g.mul(45).floor().toVar();
+            const bitAt = g.mul(45).fract().sub(hash22(bitCell).mul(0.6).add(0.2)).toVar();
+            const shell = fadeOut(0.12, 0.22, bitAt.mul(vec2(1, 1.6)).length())
+                .mul(step(0.993, hash21(bitCell.add(17.1))))
+                .mul(resolve(foot, 0.04))
+                .mul(float(1).sub(saturated));
+            sand.addAssign(light.mul(vec3(0.3, 0.27, 0.24)).mul(shell));
+            // What the water left: near the top of its reach lies a thin, broken line of weed and shell
+            // from the last high water, and higher up the beach an older, bleached one from a bigger tide.
+            // (Both lie still on the beach: their shape has no clock in it.)
+            // (They keep to one band of the beach: outside it they are exactly 0, so skip them there.)
+            If(c.sub(reachFull).add(0.44).abs().lessThan(0.6), () => {
+                const wander = fbm(vec2(along.mul(2.6).add(4.1).add(u.seed.mul(5.3)), 2.3), 2).sub(0.5).toVar();
+                const lastTide = exp(sq(c.sub(reachFull).add(0.1).add(wander.mul(0.24)).div(0.026)).negate()).toVar();
+                const oldTide = exp(sq(c.sub(reachFull).add(0.66).add(wander.mul(0.4)).div(0.04)).negate()).toVar();
+                const clumps = smoothstep(0.32, 0.56, gnoise(vec2(along.mul(8.5), c.mul(3).add(1.7)))).toVar();
+                // Weed lies in fine strands along the shore, where the water laid it down: the level lines
+                // of a noise stretched that way, a few pixels wide, torn into short lengths.
+                const strandAt = vec2(along.mul(15), c.mul(64)).add(warp.mul(1.4)).toVar();
+                const strands = fadeOut(0.05, 0.17, gnoise(strandAt).sub(0.5).abs())
+                    .mul(smoothstep(0.32, 0.54, gnoise(strandAt.mul(vec2(0.45, 0.2)).add(5.5))))
+                    .toVar();
+                const strewn = lastTide.mul(clumps.mul(0.85).add(0.15))
+                    .add(oldTide.mul(clumps.mul(0.5).add(0.12)).mul(0.6))
+                    .mul(strands)
+                    .mul(resolve(foot, 0.018))
+                    .toVar();
+                // Fresh weed is dark; what the bigger tide left has bleached nearly to the sand's own colour.
+                const bleached = oldTide.div(oldTide.add(lastTide).add(1e-4));
+                const weedTone = mix(vec3(0.26, 0.2, 0.12), vec3(0.62, 0.54, 0.42), bleached);
+                sand.assign(mix(sand, sand.mul(weedTone), strewn.mul(0.72)));
+                // Shells and chips of coral gather along the same two lines.
+                const gathered = lastTide.mul(0.5).add(oldTide.mul(0.25)).mul(clumps.mul(0.7).add(0.3));
+                const washedUp = fadeOut(0.12, 0.24, bitAt.mul(vec2(1, 1.5)).length())
+                    .mul(step(float(0.985).sub(gathered.mul(0.2)), hash21(bitCell.add(29.3))))
+                    .mul(resolve(foot, 0.04));
+                sand.addAssign(light.mul(vec3(0.34, 0.31, 0.27)).mul(washedUp));
+            });
+            // Trodden sand is a shade darker in the print.
+            sand.mulAssign(float(1).sub(pressed.mul(0.1)));
+            // Quartz grains facing the low sun: tiny sparks on the dry sand that swell and fade slowly.
+            const grain = bent.mul(240).floor().toVar();
+            const sparkPick = hash21(grain.add(41.7)).toVar();
+            const sparkBeat = t.mul(sparkPick.mul(0.9).add(0.6)).add(sparkPick.mul(90)).sin();
+            const spark = step(0.994, sparkPick).mul(sq(sq(sparkBeat
+                .mul(0.5)
+                .add(0.5))))
+                .mul(resolve(foot, 0.008))
+                .mul(float(1).sub(saturated))
+                .mul(sunVis);
+            sand.addAssign(SUNLIGHT.mul(spark).mul(2.2));
+            // A film of water still draining off the sand mirrors the warm sky and the low sun; it is
+            // longest behind the retreating backwash and dries back toward the waterline.
+            const film = exp(behind.mul(mix(float(8), float(4.5), uOut)).negate()).mul(saturated).toVar();
+            const sheen = fresnel(toEye.y, 0.02).mul(2).add(0.065).add(film.mul(air.film).mul(0.45 * m.film))
+                .mul(saturated)
+                .mul(m.sheen)
+                .min(0.92);
+            sand.assign(mix(sand, skyRadiance(mirror, sun, pal), sheen));
+            sand.addAssign(SUNLIGHT.mul(sq(sq(toward)).mul(film.mul(1.1).add(saturated.mul(0.12))).mul(sunVis)));
+        });
 
         // The sea is seen only where there is water: on dry sand (`water` exactly 0) the mix below
         // keeps the sand, so the beach skips the sea's colour.
@@ -643,7 +862,7 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
             const bedRipples = waves.cos().mul(resolve(foot, 0.028)).mul(smoothstep(0.4, 0.7, warp).mul(0.08).add(0.02))
                 .add(1);
             // Caustics: two drifting nets, brightest in water a hand deep, fading with depth.
-            const causticPoint = bent.mul(13).add(vec2(tide.mul(0.18), tide.mul(-0.12))).toVar();
+            const causticPoint = bent.mul(13).add(vec2(tide.mul(0.08), tide.mul(-0.055))).toVar();
             // Where the surface runs smooth the light is barely focused: the nets come and go in patches.
             const focus = smoothstep(0.25, 0.65, gust).mul(0.7).add(0.3);
             const causticGain = smoothstep(0.02, 0.15, depth).mul(exp(depth.mul(-1.1))).mul(resolve(foot, 0.07))
@@ -656,13 +875,13 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
             // to the sun on the bed: they are skipped there.
             const sunOnBed = sunVis.mul(0.5).toVar();
             If(causticGain.greaterThan(0), () => {
-                const crossing = () => causticNet(causticPoint.mul(0.71).add(vec2(3.1, 7.7)), tide.add(9), 0.6)
+                const crossing = () => causticNet(causticPoint.mul(0.71).add(vec2(3.1, 7.7)), tide.add(9), 0.26)
                     .mul(1.3)
                     .add(0.35);
                 const net = (fine
-                    ? causticNet(causticPoint, tide, 0.8).mul(crossing())
+                    ? causticNet(causticPoint, tide, 0.36).mul(crossing())
                     : causticThreads(causticPoint, tide)).toVar();
-                sunOnBed.assign(sunVis.mul(0.5).add(net.mul(causticGain).mul(0.9)));
+                sunOnBed.assign(sunVis.mul(0.5).add(net.mul(causticGain).mul(0.72)));
             });
             const bedLit = bedAlbedo.mul(bedRipples)
                 .mul(SUNLIGHT.mul(sunOnBed).add(SKYLIGHT.mul(0.5)))
@@ -688,8 +907,8 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
                     .toVar();
                 const rayBody = raySilhouette(rayF, rayS, raySpan, beat).mul(rayGain).toVar();
                 // The shadow falls away from the sun, blurred by the water between.
-                const shadowF = rayF.add(SUN_DIR[0] * 0.07);
-                const shadowS = rayS.add(SUN_DIR[2] * 0.06);
+                const shadowF = rayF.add(sun.x.mul(0.07));
+                const shadowS = rayS.add(sun.z.mul(0.06));
                 const rayShadow = raySilhouette(shadowF, shadowS, raySpan.mul(1.15), beat)
                     .mul(rayGain);
                 under.mulAssign(float(1).sub(rayShadow.mul(0.32)));
@@ -698,14 +917,20 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
             const facing = clamp(dot(toEye, normal), 0, 1);
             // Far off, where the chop is finer than a pixel, rough patches (cat's paws) scatter the sky
             // and read darker than the glassy water between them.
-            const glassy = float(1).sub(chopSeen).mul(smoothstep(0.35, 0.7, gust)).mul(0.35);
+            const glassy = float(1).sub(chopSeen).mul(smoothstep(0.35, 0.7, gust)).mul(windy.min(1.6).mul(0.35));
             const reflectance = fresnel(facing, 0.02).mul(0.68).mul(float(1).sub(glassy)).toVar();
             seaColor.assign(mix(under, skyRadiance(reflect(view, normal), sun, pal), reflectance));
             // Sun glitter: chop facets that tip the low sun into the lens, along the path toward the sun.
             const path = exp(float(1).sub(toward).mul(-26)).toVar();
-            const glitterNormal = normalize(vec3(chop.x.mul(-2.2), 1, chop.y.mul(-2.2)));
+            // (The facets keep their own steepness in any wind: on slack water there are fewer of them,
+            // never one fused mirror of the sun.)
+            const facet = float(-2.2).div(windy.mul(0.7).add(0.3));
+            const glitterNormal = normalize(vec3(chop.x.mul(facet), 1, chop.y.mul(facet)));
             const half = normalize(sun.add(toEye));
-            const glint = pow(clamp(dot(glitterNormal, half), 1e-4, 1), 700).mul(GLINT).mul(path).mul(sunVis)
+            // (Broad, soft facets: pin-sharp ones come and go too fast to rest the eye on.)
+            // On slack, glassy water the facets are few: the glitter thins out instead of fusing into glare.
+            const glint = pow(clamp(dot(glitterNormal, half), 1e-4, 1), 440).mul(GLINT * 0.6).mul(path).mul(sunVis)
+                .mul(windy.min(1.4).mul(0.8).add(0.2))
                 .mul(resolve(foot, 0.02));
             // Where the chop is finer than a pixel its glints merge into the sun's glitter path: a
             // glowing column toward the low sun, broken into bands by the swell. Where the chop still
@@ -714,10 +939,10 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
             const sunPath = float(0).toVar();
             If(chopSeen.lessThan(1), () => {
                 // Each swell crest catches a thin streak of light, broken along its length.
-                const crestLight = sq(sq(swellA.mul(2.3).add(gust.mul(9)).sin()
+                const crestLight = sq(sq(swellA.mul(1.5).add(gust.mul(9)).sin()
                     .mul(0.5)
                     .add(0.5)));
-                const broken = smoothstep(0.4, 0.75, gnoise(g.mul(vec2(13, 11)).add(t.mul(0.15))));
+                const broken = smoothstep(0.4, 0.75, gnoise(g.mul(vec2(13, 11)).add(t.mul(0.07))));
                 sunPath.assign(exp(tiltToSun.mul(-90)).mul(float(1).sub(chopSeen))
                     .mul(crestLight.mul(broken).add(0.16))
                     .mul(sunVis));
@@ -734,7 +959,8 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
 
         // Out at the break the wave breaks unevenly: its peaks whiten first, the shoulders follow.
         const peaks = mix(float(1), smoothstep(-0.18, 0.12, lobes.negate().add(cusps.mul(3))).mul(0.8).add(0.2), uOut);
-        const white = uBore.mul(peaks).toVar();
+        // (The wave rolling in from the break carries a little less white than the bore on the sand.)
+        const white = uBore.mul(peaks).mul(mix(float(1), float(0.84), uIncoming)).toVar();
         // Bubbles stranded on the sand as the backwash leaves.
         const stranded = exp(behind.mul(-14)).mul(uOut).mul(saturated).toVar();
 
@@ -750,7 +976,9 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
         // skips them.
         If(water.greaterThan(0).or(stranded.greaterThan(0)), () => {
             // Foam rides with the water: up the sand on the uprush, back down on the backwash.
-            const flowing = vec2(along, c.sub(front.mul(0.85)).mul(0.8)).toVar();
+            // (Not quite as far as the front itself runs: the lace lags the water's edge, and a
+            // pattern that slides more slowly under the eye is easier to rest on.)
+            const flowing = vec2(along, c.sub(front.mul(0.68)).mul(0.8)).toVar();
             const swirl = vec2(gnoise(flowing.mul(2.5)), gnoise(flowing.mul(2.5).add(5.2))).sub(0.5).mul(0.3);
             const drifted = flowing.add(swirl).toVar();
             // Foam is densest in a narrow band at the bore; behind the running front fresh churn pulls
@@ -777,9 +1005,9 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
             // the holes open into a web of threads, and the threads finally tear.
             const thin = float(1).sub(density).toVar();
             const weave = () => {
-                const coarse = foamWeb(drifted.mul(vec2(19, 12)), t.mul(0.3), sq(thin).mul(0.42).add(0.08));
+                const coarse = foamWeb(drifted.mul(vec2(19, 12)), t.mul(0.16), sq(thin).mul(0.42).add(0.08));
                 const web = coarse.web.mul(smoothstep(0.04, 0.2, density));
-                const pinholes = () => foamWeb(drifted.mul(vec2(60, 42)).add(7.7), t.mul(0.4), thin.mul(0.34).add(0.04))
+                const pinholes = () => foamWeb(drifted.mul(vec2(60, 42)).add(7.7), t.mul(0.2), thin.mul(0.34).add(0.04))
                     .web;
                 return fine ? web.mul(pinholes()) : web;
             };
@@ -803,7 +1031,7 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
                 .mul(smoothstep(-0.02, 0.0, xb))
                 .mul(white);
             // The very edge of the water is always a thin bright fringe of bubbles.
-            const fringe = exp(sq(x.div(0.008)).negate()).mul(0.8);
+            const fringe = exp(sq(x.div(0.008)).negate()).mul(0.72);
             // Surf on the reef: a ragged white line where the swell breaks, spilling into the lagoon in
             // streaks, swelling and easing as sets come through.
             const reefNoise = gnoise(vec2(along.mul(7), toReef.mul(5).add(t.mul(0.3)))).toVar();
@@ -820,7 +1048,8 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
                 .mul(step(float(1).sub(density.mul(0.5).add(stranded.mul(0.35))), hash21(bubbleCell.add(3.7))))
                 .mul(resolve(foot, 0.012))
                 .mul(0.85);
-            const foam = bore.max(lace.mul(laceSeen)).max(fringe).max(reefSurf)
+            // (The lace is a little sheer: the water shows through it, so it slides under the eye more softly.)
+            const foam = bore.max(lace.mul(laceSeen).mul(0.86)).max(fringe).max(reefSurf)
                 .mul(water)
                 .max(bubbles.mul(water.max(stranded)))
                 .saturate()
@@ -847,6 +1076,33 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
             }
         });
         if (m.gull) {
+            // Now and then a few sanderlings work the water's edge: they run up the sand ahead of
+            // each wave and follow it back down, so each keeps its place just above the swash front
+            // wherever that goes. They come in from one end of the beach and leave by the other.
+            // Between their visits they are exactly 0: skip them.
+            const flock = eventWindow(u.time, float(56), float(40), float(0.75), u.seed.mul(31.7).add(8.3)).toVar();
+            If(flock.x.mul(u.life).greaterThan(0), () => {
+                const way = step(0.5, hash21(vec2(flock.z, 6.1))).mul(2).sub(1).toVar();
+                const lead = mix(float(-3.7), float(3.7), flock.y).mul(way).toVar();
+                const seen = resolve(foot, 0.02).mul(u.life).toVar();
+                // A shadow lies away from the sun, as long as the bird is tall over the sun's height.
+                const cast = sun.xz.div(sun.y.max(0.12)).mul(-0.014).toVar();
+                const lay = vec2(dot(cast, alongShore), dot(cast, seaward)).toVar();
+                const reach2 = dot(lay, lay).add(1e-6).toVar();
+                const birds = float(0).toVar();
+                const shadows = float(0).toVar();
+                SANDERLINGS.forEach(([place, stand, beat]) => {
+                    // Each stops to probe the sand and trots on.
+                    const trot = t.mul(0.9).add(beat).sin().mul(0.035);
+                    const from = vec2(along.sub(lead).sub(way.mul(place)).sub(trot), x.add(stand)).toVar();
+                    birds.assign(birds.max(fadeOut(0.5, 1.2, sq(from.x.div(0.016)).add(sq(from.y.div(0.0085))))));
+                    const down = dot(from, lay).div(reach2).saturate();
+                    shadows.assign(shadows.max(fadeOut(0.004, 0.011, from.sub(lay.mul(down)).length())));
+                });
+                col.mulAssign(float(1).sub(shadows.mul(seen).mul(sunVis).mul(0.4)));
+                // Pale above: from over their heads they are small light shapes on the wet sand.
+                col.assign(mix(col, light.mul(vec3(0.88, 0.86, 0.82)), birds.mul(seen).mul(0.94)));
+            });
             // A gull's shadow sweeps across the beach now and then, from beyond one edge of the frame
             // to beyond the other. Between its flights it is exactly 0: skip it.
             const flight = eventWindow(u.time, float(29), float(8), float(0.6), u.seed.mul(23.9).add(5.5)).toVar();
@@ -865,7 +1121,7 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
         // The far sea melts into the warm haze of the low sun.
         // Toward the sun the haze is lit gold.
         const haze = float(1).sub(exp(far.sub(1).max(0).mul(-0.3)));
-        const sunward = sq(sq(dot(vec2(view.x, view.z), vec2(SUN_DIR[0], SUN_DIR[2])).max(0)));
+        const sunward = sq(sq(dot(vec2(view.x, view.z), sun.xz).max(0)));
         col.assign(mix(col, HAZE.mul(sunward.mul(0.7).add(0.75)), haze.mul(0.2)));
         // Sea spray: a thin veil drifting over the surf, thickest out at the break and over the reef,
         // and above the wave as it spills.
@@ -875,26 +1131,35 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
         const sprayZone = smoothstep(0.4, 2.2, c).mul(0.7)
             .add(exp(sq(toReef.div(0.5)).negate()))
             .add(exp(sq(xb.div(0.25)).negate()).mul(uOut).mul(white).mul(0.8));
-        const spray = smoothstep(0.38, 0.78, sprayField).mul(sprayZone).mul(m.spray).saturate();
+        const spray = smoothstep(0.38, 0.78, sprayField).mul(sprayZone).mul(air.spray.mul(m.spray)).saturate();
         col.assign(mix(col, HAZE.mul(sunward.mul(0.6).add(0.85)), spray.mul(0.26)));
         // The low sun just beyond the frame lays a warm veil over its side of the view.
         const glare = smoothstep(0.5, 0.9, dot(view, sun));
-        if (m.glare > 0) col.addAssign(SUNLIGHT.mul(sq(glare)).mul(m.glare));
-        return col.mul(b.mul(0.08).add(0.96));
+        if (m.glare > 0) col.addAssign(SUNLIGHT.mul(sq(glare)).mul(air.glare.mul(m.glare)));
+        return col.mul(b.mul(0.05).add(0.96));
     })();
 
+    // The lens for this frame, filled in place (the frame loop makes no garbage).
+    const lens = { exposure: m.exposure };
     return {
         backdrop,
         bloom: m.bloom,
         grade: m.grade,
         camera: { dolly: 0.03, drift: [0.03, 0.015], period: 70 },
         exposure: m.exposure,
-        update({ delta, phase, progress }) {
+        update(frame) {
+            const { delta, phase, progress } = frame;
             swash.update(delta, phase, progress);
             uBore.value = swash.bore;
             uLace.value = swash.lace;
             uOut.value = swash.out;
             uIncoming.value = swash.incoming;
+            // The air the practice has reached: where the key light stands, and the lens.
+            airs.update(frame.air, frame.seed);
+            keyLight(m, airs.now, sun.value);
+            // (The lens opens a touch with the in-breath, from a little under the mood's own exposure.)
+            lens.exposure = m.exposure * airs.now.exposure * (0.905 + 0.075 * (frame.breathSoft ?? 0));
+            frame.tune?.(lens);
         },
     };
 }
