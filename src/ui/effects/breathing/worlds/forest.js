@@ -791,7 +791,8 @@ export function createForestWorld({ u, quality, mood = MOODS[0] }) {
             const q = layer(p, u, HERO_DEPTH / bank.d).toVar();
             const base = horizon.sub(ground.div(bank.d)).toVar();
             const tallest = bank.size / bank.d;
-            If(q.y.greaterThan(base.sub(tallest * 0.3)).and(q.y.lessThan(base.add(tallest * 1.04))), () => {
+            // (The oldest fronds lie almost flat and droop a little below the crown.)
+            If(q.y.greaterThan(base.sub(tallest * 0.56)).and(q.y.lessThan(base.add(tallest * 1.04))), () => {
                 const wx = q.x.mul(bank.d / bank.cell).add(bank.seed).toVar();
                 const id = wx.floor().toVar();
                 const pick = hash33(vec3(id, bank.seed, 9.7)).toVar();
@@ -878,8 +879,9 @@ export function createForestWorld({ u, quality, mood = MOODS[0] }) {
             // A tall screen sees a taller arch: the boughs hang lower at its sides, not over the clearing.
             const vault = top.sub(part.hang).sub(side.mul(side).mul(tall.mul(1.1).add(0.5))).toVar();
             // The foliage's broad shape, in layers like boughs. `mass` stays within 0.2..0.8 and the
-            // density falls steeply below the vault, so more than 0.5 below it nothing is drawn.
-            If(cq.y.greaterThan(vault.sub(0.5)), () => {
+            // density falls steeply below the vault: from 0.64 below it the rough density is more than
+            // 0.5 under the opening threshold, the finer shape is not added, and nothing is drawn.
+            If(cq.y.greaterThan(vault.sub(0.64)), () => {
                 const mass = fbm(cq.mul(vec2(1.25, 2.7)).add(part.seed * 7.1).add(u.seed.mul(2.3)), 2)
                     .clamp(0.2, 0.8).toVar();
                 const below = cq.y.sub(vault).toVar();
@@ -959,7 +961,7 @@ export function createForestWorld({ u, quality, mood = MOODS[0] }) {
             const closeness = mix(float(1 / LOG.far[1]), float(1 / LOG.near[1]), t.saturate()).toVar();
             const lies = horizon.sub(ground.mul(closeness)).toVar();
             const girth = closeness.mul(LOG.radius).toVar();
-            If(t.greaterThan(-0.02).and(t.lessThan(1.06)).and(q.y.greaterThan(lies.sub(girth.mul(1.5))))
+            If(t.greaterThan(-0.02).and(t.lessThan(1.06)).and(q.y.greaterThan(lies.sub(girth.mul(2.2))))
                 .and(q.y.lessThan(lies.add(girth.mul(2.4)))), () => {
                 // Old wood is not a ruled cylinder: it bends, and knots swell it.
                 const bend = gnoise(vec2(t.mul(2.3), 6.6)).sub(0.5).mul(0.5);
@@ -1016,7 +1018,7 @@ export function createForestWorld({ u, quality, mood = MOODS[0] }) {
 
         // Dust drifting in the shafts: specks that light up as they cross a beam, rising a little
         // with each in-breath and hanging nearly still through a hold.
-        If(shafts.greaterThan(0.004), () => {
+        If(shafts.greaterThan(0.1), () => {
             const dust = float(0).toVar();
             DUST.forEach(([k, cells, seed, wind]) => {
                 const rising = u.breathInt.mul(-0.01 * cells).sub(u.time.mul(0.003 * cells));
