@@ -31,15 +31,18 @@ const TAU = Math.PI * 2;
 /**
  * The flower's look in the poster's mood: the heart's gold, the sky's light on what faces it
  * (`wrap` 0: only faces turned up; 1: a soft daylight that reaches round), the cast of everything
- * seen in the water, the halo's outer tint, and each ring's pigment (outer to inner; the sepals
- * keep theirs). A mood may override any of it.
+ * seen in the water, the halo's outer tint, the sheen where a petal turns edge-on (at its claw and
+ * at its tip), the colour of the guide orb's light on the petals, and each ring's pigment (outer to
+ * inner; the sepals keep theirs). A mood may override any of it.
  */
 export const LOTUS_LOOK = Object.freeze({
     gold: [1.0, 0.72, 0.32],
-    skylight: [0.012, 0.012, 0.032],
+    skylight: [0.022, 0.011, 0.016],
     wrap: 0,
-    imageTint: [0.72, 0.6, 1.0],
-    halo: [1.0, 0.4, 0.55],
+    imageTint: [1.0, 0.7, 0.72],
+    halo: [1.0, 0.42, 0.44],
+    sheen: [[0.95, 0.5, 0.58], [1.0, 0.82, 0.66]],
+    orb: [1.0, 0.8, 0.52],
     pigments: null,
 });
 /**
@@ -75,9 +78,9 @@ const RINGS = [
         open: 1.76,
         cup: 0.5,
         bend: 0.78,
-        claw: [0.55, 0.02, 0.2],
-        body: [0.86, 0.17, 0.38],
-        tip: [0.98, 0.66, 0.74],
+        claw: [0.58, 0.02, 0.13],
+        body: [0.92, 0.19, 0.32],
+        tip: [1.0, 0.7, 0.7],
         glow: 1,
     },
     {
@@ -90,9 +93,9 @@ const RINGS = [
         open: 1.5,
         cup: 0.55,
         bend: 0.76,
-        claw: [0.6, 0.03, 0.22],
-        body: [0.9, 0.24, 0.44],
-        tip: [1.0, 0.74, 0.8],
+        claw: [0.62, 0.03, 0.14],
+        body: [0.95, 0.26, 0.37],
+        tip: [1.0, 0.78, 0.75],
         glow: 1,
     },
     {
@@ -105,9 +108,9 @@ const RINGS = [
         open: 1.32,
         cup: 0.6,
         bend: 0.74,
-        claw: [0.66, 0.05, 0.24],
-        body: [0.94, 0.34, 0.5],
-        tip: [1.0, 0.82, 0.86],
+        claw: [0.68, 0.05, 0.16],
+        body: [0.97, 0.37, 0.43],
+        tip: [1.0, 0.86, 0.8],
         glow: 1,
     },
 ];
@@ -279,8 +282,10 @@ function petalMaterial(u, light, look, petals, mirror, padField) {
         // The petal's normal on the side we see, in world space, and how squarely it faces us.
         const normal = modelNormalMatrix.mul(placement.normal).normalize().mul(faceDirection).toVar();
         const toward = cameraViewMatrix.mul(vec4(normal, 0)).z.abs().min(1);
-        const along = uv().y.toVar();
-        const side = uv().x.mul(2).sub(1).toVar();
+        // Clamped: under MSAA a petal seen edge-on hands a pixel coordinates extrapolated far outside
+        // 0..1, and exp(-3 * along) then lit one pixel white-hot (bloom made an orb of it).
+        const along = uv().y.saturate().toVar();
+        const side = uv().x.mul(2).sub(1).clamp(-1, 1).toVar();
         const across = side.abs().toVar();
         const claw = attribute('aClaw', 'vec4').toVar();
         const ringGlow = claw.w;
@@ -312,8 +317,15 @@ function petalMaterial(u, light, look, petals, mirror, padField) {
         // Fresnel rim, with a faint violet-to-gold sheen along the petal.
         const m = float(1).sub(toward).toVar();
         const rim = m.mul(m).mul(m).toVar();
-        const sheen = mix(vec3(0.62, 0.5, 0.95), vec3(1.0, 0.78, 0.7), along);
+        const sheen = mix(vec3(...look.sheen[0]), vec3(...look.sheen[1]), along);
         col.addAssign(sheen.mul(rim).mul(pigment.add(0.25)).mul(light.glow.mul(0.12).add(0.14)));
+        // The guide orb passing: it lights the face turned to it and glows through the other.
+        const toOrb = (mirror ? light.orbMirror : light.orb).sub(positionWorld).toVar();
+        const o2 = dot(toOrb, toOrb).toVar();
+        const orbFacing = dot(normal, toOrb.div(o2.max(1e-6).sqrt()));
+        const orbLit = smoothstep(-0.55, 0.65, orbFacing).mul(0.75).add(0.25);
+        col.addAssign(mix(pigment, vec3(1), 0.3).mul(vec3(...look.orb)).mul(orbLit)
+            .mul(light.orbGlow.div(o2.mul(30).add(0.6)).mul(0.11)));
         return mirror ? underwater(col, u, light, look, padField) : col;
     })();
     return material;
@@ -488,6 +500,10 @@ export function createLotus(u, {
         plane: uniform(new THREE.Vector4(0, 1, 0, waterline)),
         /** The heart's brightness: swells with the breath. */
         glow: uniform(1),
+        /** The guide orb as a light (lotus-guide.js writes it): its place, its image's, its brightness. */
+        orb: uniform(new THREE.Vector3(0, waterline + 5, 0)),
+        orbMirror: uniform(new THREE.Vector3(0, waterline - 5, 0)),
+        orbGlow: uniform(0),
     };
     const geometries = {
         bloom: bloomGeometry(rings),
@@ -523,7 +539,9 @@ export function createLotus(u, {
             const petal = layout[index];
             const { ring } = petal;
             const lead = Math.min(1, Math.max(0, breath * 1.3 - petal.order * 0.3 + petal.jitter));
-            const eased = ring.still ? breath : lead * lead * (3 - 2 * lead);
+            // Mostly as the lungs fill (which is eased already), with a little extra ease at each end: a
+            // second full ease on top made the petals race through the middle of every breath.
+            const eased = ring.still ? breath : lead + (lead * lead * (3 - 2 * lead) - lead) * 0.25;
             const angle = ring.closed + (ring.open - ring.closed) * eased + Math.sin(time * 0.33 + petal.sway) * 0.016;
             placePetal(matrices[index], petal, angle);
         }
@@ -571,6 +589,8 @@ export function createLotus(u, {
     return {
         objects: [flower.tilt, image.tilt],
         light,
+        /** How the pond shows something mirrored in it (call inside a material's Fn). */
+        shadeImage: (color) => underwater(color, u, light, look, padField),
         update,
         heartOnScreen,
         dispose() {
