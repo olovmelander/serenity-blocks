@@ -91,7 +91,8 @@ after their icon was made still match their worlds.
 ## 2026-12-02: Winter re-baked, Stellar Velocity kept
 
 Pass 7 of the 2026-11-30 UI audit (`docs/MENU_UI_OVERHAUL_2026-10.md` §10) flagged twelve icons
-whose worlds had changed a lot since their bake, and two of them for their palettes. The icon now
+whose worlds had changed a lot since their bake, Winter among them, and Winter and Stellar Velocity
+for their palettes. The icon now
 feeds three things: the picker and Hub card, the Odyssey orb and its passage colours, and, since
 2026-12-01, the solo HUD's world key (§11 there). A stale icon is wrong in all three places. The
 first two to be checked were Winter and Stellar Velocity.
