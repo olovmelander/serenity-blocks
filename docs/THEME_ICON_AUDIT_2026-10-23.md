@@ -119,11 +119,13 @@ the bear stands up to watch it and the fox stands below.
   - The lighter hours: too little contrast between sky and snow.
   - The spirit earlier in its run (`eventAge=3.5`): its head leaves the disc.
 - **Palette:** the passage palettes were re-baked. Winter's row went from `#c2fefb #2decb0 #5597b8
-  #2f618c` to `#9efbec #7a94be #4feeb7 #4e6a8f`.
+  #2f618c` to `#aafaef #7d96c0 #51efb8 #506c91`.
   - The body is now the snow's lavender blue, not neon green.
   - The world key went from steel blue `#5597b8` (invisible on the rail over Winter's blue sky) to
-    the aurora's green `#4feeb7`.
-  - The HUD labels went from `#8eb6bf` to `#79bbba`.
+    the aurora's green `#51efb8`.
+  - The HUD labels went from `#8eb6bf` to `#81babc`.
+- **Baked twice:** Winter's moon was rebuilt on main the same day (#407), so the icon was captured
+  again with the same recipe after syncing. The values above are from that second bake.
 
 **Stellar Velocity: kept.** The audit compared its icon (rainbow rings round a white sun) with a
 frame that had no pieces laid. The rings are the hoops that locked pieces lay on the course, and
