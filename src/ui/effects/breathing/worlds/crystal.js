@@ -1,17 +1,24 @@
 /* eslint-disable import/no-unresolved, import/no-extraneous-dependencies */
 /**
- * Crystal Prism — a quartz point floating in the heart of a misty crystal grotto, splitting one
- * beam of white light into a spectrum.
- * Inhale: the light fans into colour across the grotto. Exhale: the fan gathers back into white
- * light at the crystal. Empty: the crystal rests, slowly turning, a thin ray still leaving it.
+ * Crystal Prism — a quartz point floating in the heart of a crystal cave, splitting one beam of
+ * white light into a spectrum.
+ * Inhale: the light fans into colour across the grotto, and everything it touches takes it: the
+ * floating crystals, the druses, the rock of the far wall, the wet floor. Exhale: the fan gathers
+ * back into white light at the crystal. Rest (four seconds with empty lungs, a third of this
+ * rhythm): a quiet picture of its own. A thin ray still leaves the crystal; its heart glows on,
+ * and so does every stone that drank the light, softly, from inside, mirrored in the still floor.
  *
  * The crystal is real geometry with a traced material (crystal-gem.js): it refracts the grotto,
  * splits colours at its faces, reflects light inside itself and carries a glowing heart that
- * swells with the breath; splinters of the same quartz float around it at several depths. The
- * grotto is painted in depth: misty air that dissolves into a band of light along the far floor,
- * a distant field of crystals, druses on the floor (the nearest stands where the fan lands),
- * dark rock closing in at the top corners with druses hanging from it and a cleft where the beam
- * comes in, a wet stone floor that mirrors the light, and out-of-focus crystals close to the lens.
+ * swells with the breath. So are the crystals that float round it, the druses that stand on the
+ * floor and the points that rise into the bottom corners close to the lens: the same solid in a
+ * lighter trace (crystal-cave.js stands the druses on outcrops of lit, wet rock, on the painted
+ * floor). The grotto itself is painted in depth: misty air that dissolves into a band of light
+ * along the far floor, giant quartz points leaning across each other far off in the haze, a
+ * distant field of small ones, a wet stone floor that mirrors the light and holds the druses'
+ * glow, and near the lens the rock of the vault and of both walls: one dark mass with a ragged
+ * edge, lit round that edge and on the swells of its face by the light behind it, with druses
+ * hanging from it and a cleft where the beam comes in.
  * The beam and the fan are painted on the hero plane with the same functions the crystal's shader
  * sees (crystal-light.js), so stone and air always agree. Where the fan lands it paints moving
  * rainbow caustics; dust glints wherever light passes. Landscape lights the grotto from the upper
@@ -20,23 +27,30 @@
  * Moods: clear quartz in the blue grotto (the poster); an amethyst cave of violet stone where a
  * cool mist lies thick on the floor and drops fall often; citrine at the golden hour, a low warm
  * beam full of glinting dust; a frost cavern in winter, a silver beam and snow sifting down.
+ * Airs (AIRS): every mood turns slowly through five states of its light and weather: the beam's
+ * angle and colour (midday, a low sun, a moon), how wide the fan opens, mist rising, the floor
+ * standing under water after rain, how strongly the crystals glow at rest.
  * Every mood keeps a low bank of mist on the wet floor, and two rare events: now and then a
  * drop falls from the vault into a pool and rings spread across the floor, and a bead of light
  * climbs the crystal's edges from foot to tip.
  */
 import * as THREE from 'three/webgpu';
 import {
-    Fn, If, Loop, dot, exp, float, floor, fract, length, min, mix, sin, smoothstep, sqrt, uniform, uniformArray, vec2,
-    vec3, vec4,
+    Fn, If, Loop, dot, exp, float, floor, fract, length, max, min, mix, sin, smoothstep, sqrt, uniform, uniformArray,
+    vec2, vec3, vec4,
 } from 'three/tsl';
 import {
     backdropPoint, eventWindow, fadeOut, fbm, fbm3, gnoise, hash21, hash22, layer, ridged,
 } from '../stage/breath-tsl.js';
+import { createAirs } from '../stage/breath-airs.js';
 import { MOTE_MOTION, MOTE_SHAPE } from '../stage/breath-motes.js';
 import {
-    packBeam, packFan, packLook, packSky, prismBeam, prismFan,
+    packBeam, packFan, packLook, packSky, prismBeam, prismFan, prismHalo,
 } from './crystal-light.js';
 import { CLEAR_QUARTZ, createQuartzMaterial, createQuartzSolid } from './crystal-gem.js';
+import {
+    FLOOR_DRUSES, ROCK_K, createFloorDruses, createNearCrystals, createRockMaterial, floorLines,
+} from './crystal-cave.js';
 
 /** Beam travel angle (radians) on a wide screen and on a tall one; the fan bends further clockwise. */
 const BEAM_ANGLE = [-0.26, -1.3];
@@ -210,6 +224,88 @@ export const MOODS = Object.freeze([
 ]);
 
 /**
+ * The airs every mood passes through (stage/breath-airs.js), the mood's own look first. Each is a
+ * state of the grotto's light and weather:
+ *
+ *   turn     the beam's angle, added to the mood's own (radians): the light's source moves
+ *   white    the beam's colour (a multiplier): midday white, the gold of a low sun, a moon's silver
+ *   air      the grotto's own dim light (a multiplier on its haze colours)
+ *   spread   how wide the fan opens
+ *   mist     how much mist lies on the floor and drifts between the crystals
+ *   wet      how much of the floor stands under water (added to the pools' cover)
+ *   after    how strongly the crystals glow on with the light they have drunk, at rest
+ *   glints   how much dust sparkles in the light
+ *   bloom    the lens's glow
+ */
+export const AIRS = Object.freeze([
+    {
+        id: 'clear',
+        name: 'Clear Beam',
+        turn: 0,
+        white: [1, 1, 1],
+        air: [1, 1, 1],
+        spread: 1,
+        mist: 1,
+        wet: 0,
+        after: 1,
+        glints: 1,
+        bloom: 0.3,
+    },
+    {
+        id: 'mist',
+        name: 'Rising Mist',
+        turn: 0.04,
+        white: [1, 1, 1],
+        air: [1.3, 1.3, 1.25],
+        spread: 0.9,
+        mist: 2.3,
+        wet: 0.05,
+        after: 1.1,
+        glints: 0.6,
+        bloom: 0.37,
+    },
+    {
+        id: 'low-sun',
+        name: 'Low Sun',
+        turn: 0.15,
+        white: [1.0, 0.9, 0.72],
+        air: [1.15, 0.98, 0.84],
+        spread: 1.1,
+        mist: 1.25,
+        wet: -0.04,
+        after: 0.8,
+        glints: 1.6,
+        bloom: 0.33,
+    },
+    {
+        id: 'after-rain',
+        name: 'After Rain',
+        turn: -0.03,
+        white: [0.96, 1.0, 1.02],
+        air: [0.92, 1.05, 1.05],
+        spread: 1.04,
+        mist: 1.4,
+        wet: 0.16,
+        after: 1.2,
+        glints: 0.8,
+        bloom: 0.31,
+    },
+    {
+        id: 'moonbeam',
+        name: 'Moonbeam',
+        turn: -0.1,
+        white: [0.76, 0.87, 1.08],
+        air: [0.74, 0.86, 1.18],
+        spread: 0.86,
+        mist: 0.8,
+        wet: 0.03,
+        after: 1.9,
+        glints: 1.3,
+        bloom: 0.3,
+    },
+]);
+
+/**
  * The distant crystal field along the floor line: depth (hero distances), cell width (world
  * units), height range (cells), where clusters thin out (`gap`) and how long they are (`clump`).
  */
@@ -223,40 +319,41 @@ const FAR_FIELD = {
  */
 const DRUSES = [
     {
-        x: -0.74, d: 1.7, size: 0.6, lean: 0.14, spread: 1.5, count: 7, seed: 11,
+        x: 1.02, d: 2.5, size: 0.62, lean: -0.32, spread: 1.2, count: 6, seed: 41,
     },
     {
-        x: 0.66, d: 1.35, size: 0.66, lean: -0.12, spread: 1.6, count: 8, seed: 23,
+        x: 0.34, d: 3.7, size: 0.9, lean: 0.1, spread: 1.3, count: 6, seed: 59,
     },
     {
-        x: -0.2, d: 3.1, size: 0.75, lean: 0.06, spread: 1.3, count: 6, seed: 37,
-    },
-    {
-        x: 1.0, d: 2.4, size: 0.6, lean: -0.32, spread: 1.2, count: 6, seed: 41,
-    },
-];
-/** The rock frame sits a little in front of the hero plane. */
-const ROCK_K = 1.25;
-const VAULT_DRUSES = [
-    {
-        x: -0.5, size: 0.27, lean: -0.1, spread: 1.6, count: 7, seed: 53,
-    },
-    {
-        x: 0.62, size: 0.23, lean: 0.16, spread: 1.4, count: 6, seed: 67,
+        x: -1.06, d: 3.0, size: 0.8, lean: 0.3, spread: 1.2, count: 6, seed: 71,
     },
 ];
 /**
- * Out-of-focus crystals close to the lens at the bottom corners: side, x (fraction of the
- * half-width), lean, length, width.
+ * The giants: far across the grotto, quartz points as tall as a house lean out of the floor and
+ * across each other, pale in the haze. They are what makes it a crystal cave; they stay painted
+ * (at that distance the air has taken all but their faces).
  */
-const NEAR_POINTS = [
-    [-1, 0.98, 0.42, 0.95, 0.12], [-1, 0.76, 0.18, 0.62, 0.09], [-1, 1.12, 0.74, 0.78, 0.11],
-    [1, 0.96, -0.36, 0.85, 0.11], [1, 1.1, -0.68, 0.72, 0.1], [1, 0.79, -0.14, 0.5, 0.08],
+const GIANTS = [
+    {
+        x: -0.56, d: 3.9, size: 3.3, lean: 0.5, spread: 0.9, count: 3, seed: 83,
+    },
+    {
+        x: 0.5, d: 4.6, size: 3.8, lean: -0.42, spread: 1.0, count: 3, seed: 97,
+    },
+    {
+        x: 0.05, d: 5.6, size: 3.6, lean: 0.12, spread: 0.7, count: 2, seed: 113,
+    },
 ];
-/** Floating splinters: angle and radius around the crystal (ellipse units), depth z, size, spin. */
+/**
+ * Floating crystals: angle and radius around the hero (ellipse units), depth z, size (the hero is
+ * 1), spin (radians a second: slow enough that a facet takes seconds to pass through the light),
+ * girth (1: the hero's proportions; less is a slender point, more a stout one).
+ * Three hang in the fan's path and fill with its colour as it opens.
+ */
 const SHARDS = [
-    [0.5, 0.95, -0.9, 0.23, 0.1], [2.35, 0.9, 0.55, 0.2, -0.08], [3.4, 0.8, -1.4, 0.26, 0.06],
-    [4.3, 1.0, 0.9, 0.15, -0.11], [5.5, 0.85, -0.4, 0.19, 0.09], [1.4, 1.05, 1.3, 0.12, -0.07],
+    [0.42, 0.98, -0.9, 0.36, 0.04, 0.8], [2.4, 0.96, 0.6, 0.28, -0.035, 1.15], [3.5, 0.9, -1.6, 0.42, 0.028, 0.72],
+    [4.35, 1.04, 1.0, 0.22, -0.045, 1.3], [5.62, 0.92, -0.5, 0.3, 0.035, 0.9],
+    [2.95, 1.34, -2.8, 0.54, 0.022, 0.85], [6.2, 1.38, -2.2, 0.46, -0.026, 1.05],
 ];
 
 /**
@@ -448,10 +545,12 @@ const druseReach = (lean, soft) => lean.z.add(lean.w).add(0.1).add(soft.mul(2.5)
 export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
     const { octaves } = quality;
     const c3 = (rgb) => vec3(...rgb);
-    const WHITE = c3(mood.white);
+    const airs = createAirs(AIRS.map((air) => ({ ...air })), { seconds: 64 });
+    const A = airs.u;
+    const WHITE = c3(mood.white).mul(A.white);
     const ICE = c3(mood.ice);
-    const AIR_LOW = c3(mood.airLow);
-    const AIR_HIGH = c3(mood.airHigh);
+    const AIR_LOW = c3(mood.airLow).mul(A.air);
+    const AIR_HIGH = c3(mood.airHigh).mul(A.air);
     const GLASS = c3(mood.glass);
     const STONE = c3(mood.stone);
     const FAN_TINT = c3(mood.fanTint);
@@ -464,14 +563,7 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
     const light2 = quality.detail < 0.6;
     // Every painted crystal point is data, walked by a loop in the shader (one copy of its code).
     const floorDruses = druseData([...DRUSES].sort((a, b) => b.d - a.d));
-    const vaultDruses = druseData(VAULT_DRUSES);
-    const nearPoints = uniformArray(NEAR_POINTS.map(([side, x, lean, size]) => new THREE.Vector4(
-        side * x,
-        Math.sin(-lean),
-        Math.cos(-lean),
-        size,
-    )), 'vec4');
-    const nearWidths = uniformArray(NEAR_POINTS.map((point) => point[4]), 'float');
+    const giants = druseData([...GIANTS].sort((a, b) => b.d - a.d));
     // The composition follows the screen's shape: set in update() from the extents.
     // A mood may bring the light in at its own angle (a low golden-hour sun comes in flatter).
     const beamAngle = mood.beamAngle ?? BEAM_ANGLE;
@@ -481,7 +573,7 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
     /** The light's packed parameters, as fresh nodes for each shader that asks. */
     const light = () => {
         const b = u.breathSoft;
-        const spread = mix(float(SPREAD[0]), float(SPREAD[1]), b);
+        const spread = mix(float(SPREAD[0]), float(SPREAD[1]), b).mul(A.spread);
         const reach = mix(float(REACH[0]), float(REACH[1]), b);
         // Brighter as it fans: the in-breath feeds the light, the empty hold rests it.
         const gain = b.mul(1.05).add(0.32);
@@ -496,6 +588,9 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
     const backdrop = Fn(() => {
         const p = backdropPoint(u).toVar();
         const glow = u.breathSoft.mul(0.75).add(0.35).toVar();
+        // How far the light has gathered back: 1 at rest, when the crystals' own glow is what shows.
+        const after = float(1).sub(u.breathSoft).pow2().mul(A.after)
+            .toVar();
         const { fan, look, beam } = light();
         const fanV = fan.toVar();
         const lookV = look.toVar();
@@ -517,7 +612,7 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
         const fanSum = fanLight.x.add(fanLight.y).add(fanLight.z).toVar();
         const rays = prismBeam(q, beamV).toVar();
         // Light scattered in the mist spreads the fan into a soft glow around its bands.
-        const halo = prismFan(q, fanV, vec4(lookV.x.mul(6), lookV.y.mul(5), lookV.z, 0)).mul(FAN_TINT).toVar();
+        const halo = prismHalo(q, fanV, lookV, float(6)).mul(FAN_TINT).toVar();
 
         // The air: a cold teal haze down by the wet floor, deep indigo up in the vault.
         const sky = layer(p, u, 0.12).toVar();
@@ -532,6 +627,8 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
         air.addAssign(AIR_LOW.mul(farGlow).mul(haze.add(0.4)).mul(0.9));
         const nearCrystal = exp(dot(q, q).mul(-1.6)).toVar();
         air.addAssign(ICE.mul(nearCrystal).mul(0.05).mul(glow).mul(haze.add(0.5)));
+        // With the fan gathered back the crystal's own light is what is left: a wide, quiet aura.
+        air.addAssign(ICE.mul(exp(dot(q, q).mul(-0.7))).mul(after.mul(0.022)).mul(haze.add(0.6)));
         air.addAssign(WHITE.mul(rays.y).mul(0.035).mul(haze.mul(0.8).add(0.6)));
         air.addAssign(halo.mul(0.035).mul(haze.add(0.5)));
         // What distant things dissolve into.
@@ -569,7 +666,9 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
             const veinNoise = gnoise(vec2(gx.mul(2.3), depth.mul(2.3)).add(tone.mul(1.4))).sub(0.5);
             // Pale mineral veins, broken: they come and go with the stone's tone.
             const vein = exp(veinNoise.mul(veinNoise).mul(-700)).mul(smoothstep(0.45, 0.7, tone));
-            const wet = smoothstep(0.42, 0.6, fbm(vec2(gx.mul(0.45), depth.mul(0.6)).add(3.3), light2 ? 2 : 3)).toVar();
+            // How much of the floor stands under water is the air's: after rain the pools join up.
+            const pooled = fbm(vec2(gx.mul(0.45), depth.mul(0.6)).add(3.3), light2 ? 2 : 3).add(A.wet);
+            const wet = smoothstep(0.42, 0.6, pooled).toVar();
             // A wet floor is a mirror at grazing angles (far away) and only glossy underfoot.
             const graze = float(1).sub(below.div(sqrt(below.mul(below).add(1)))).toVar();
             const graze2 = graze.mul(graze);
@@ -587,7 +686,7 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
             const farMirror = vec2(q.x.add(ripple.mul(2)), horizon.mul(2).sub(q.y));
             const mirroredAir = mix(AIR_LOW, AIR_HIGH, smoothstep(horizon.sub(0.3), top.add(0.3), farMirror.y))
                 .mul(haze.mul(1.3).add(0.28))
-                .add(prismFan(farMirror, fanV, vec4(lookV.x.mul(6), lookV.y.mul(5), lookV.z, 0)).mul(FAN_TINT).mul(0.1))
+                .add(prismHalo(farMirror, fanV, lookV, float(6)).mul(FAN_TINT).mul(0.1))
                 .add(WHITE.mul(prismBeam(farMirror, beamV).y).mul(0.06));
             // Where the fan meets the floor it lands as moving rainbow caustics. They only carry the
             // fan's light where it lands: where either is exactly 0 they add 0, so skip them there.
@@ -609,14 +708,34 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
                     .toVar();
                 fanFloor.assign(fanLight.mul(caustics).mul(landing).mul(1.3));
             });
+            // The crystal lights the stone under it like a lamp: the floor's grain and veins show
+            // round the middle of the grotto and are lost in the dark toward its sides.
+            const lamp = glow.add(after.mul(0.4)).div(q.x.mul(q.x).add(depth.sub(1).pow2().mul(3)).mul(1.1).add(1));
             const floorBase = STONE.mul(tone.mul(1.3).add(0.35)).add(c3(mood.vein).mul(vein).mul(0.4))
                 .mul(float(1).sub(wet.mul(0.6)))
+                .mul(lamp.mul(lamp).mul(3.2).add(1))
                 .add(AIR_LOW.mul(0.25));
             // The crystal's glow pools on the floor beneath it.
-            const pool = exp(q.x.mul(q.x).mul(-2.5).sub(depth.sub(1).pow2().mul(1.5))).mul(glow).mul(0.06);
+            const pool = exp(q.x.mul(q.x).mul(-2.5).sub(depth.sub(1).pow2().mul(1.5))).mul(glow.add(after.mul(0.6)))
+                .mul(0.06);
             const floorColor = floorBase.add(fanFloor).add(ICE.mul(pool))
                 .add(mirrored.add(mirroredAir).mul(shine))
                 .toVar();
+            // Each druse's outcrop stands on the floor: the stone is darker close under it, and
+            // the wet floor on the lens's side of it holds the druse's own soft light, drawn out
+            // toward us as a reflection in still water is.
+            const shaded = float(0).toVar();
+            const held = float(0).toVar();
+            FLOOR_DRUSES.forEach((druse) => {
+                const dx = gx.sub(u.ext.x.mul(druse.x * druse.d)).div(druse.rock[0] * 0.62).toVar();
+                const dz = depth.sub(druse.d).div(druse.rock[1] * 0.16 + 0.03);
+                shaded.addAssign(exp(dx.mul(dx).add(dz.mul(dz)).negate()));
+                const nearer = float(druse.d).sub(depth).div(druse.d * 0.26);
+                held.addAssign(exp(dx.mul(dx).mul(-1.3)).mul(smoothstep(0.06, 0.3, nearer))
+                    .mul(fadeOut(0.45, 1.5, nearer)));
+            });
+            floorColor.mulAssign(float(1).sub(shaded.min(1).mul(0.55)));
+            floorColor.addAssign(ICE.mul(held).mul(shine.mul(0.7).add(0.3)).mul(after.mul(0.2).add(glow.mul(0.07))));
             If(dripOn.greaterThan(0.002), () => {
                 const { landDepth, landX, age } = dripLanding();
                 // The rings, in floor units round the landing point: circles seen in perspective.
@@ -677,6 +796,28 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
                 });
             });
         }
+        // The giants, far to near. A point reaches at most its length and width (and a margin)
+        // from its foot on the far floor: above horizon + 1.2 they paint nothing.
+        If(p.y.lessThan(horizon.add(1.2)), () => {
+            Loop(giants.count, ({ i }) => {
+                const lean = giants.lean.element(i).toVar();
+                const place = giants.place.element(i).toVar();
+                const dq = layer(p, u, float(1).div(place.z));
+                const root = vec2(u.ext.x.mul(place.y), horizon.sub(ground.div(place.z)));
+                const rel = dq.sub(root).mul(place.z).toVar();
+                const soft = u.px.mul(2.2).mul(place.z).toVar();
+                const { from, local } = druseLocal(rel, lean, place.x);
+                const span = druseReach(lean, soft);
+                If(dot(from, from).lessThan(span.mul(span)), () => {
+                    const shape = quartzShape(local, lean.z, lean.w, soft, float(0)).toVar();
+                    // So far off they take the light as one soft wash, and keep a little of it at rest.
+                    const shade = shadeQuartz(shape, beamSide, halo.mul(0.7), glow.mul(1.6), soft)
+                        .add(ICE.mul(shape.z).mul(after.mul(0.014)));
+                    const veiled = mix(shade, fogColor, place.w.mul(0.86));
+                    col.assign(mix(col, veiled, shape.x.mul(smoothstep(soft.negate(), soft, rel.y))));
+                });
+            });
+        });
         // Druses on the floor, far to near, each fading into the haze by its depth. Every point's
         // reach (druseReach) ends below horizon + 0.29 + 3.3 px, the camera's drift included:
         // above that the points paint nothing, and each paints nothing beyond its reach. (The 0.35
@@ -714,7 +855,7 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
                 rise.mul(5).sub(time.mul(0.012)),
                 time.mul(0.02),
             ), light2 ? 2 : 3);
-            const mist = smoothstep(0.3, 0.74, roll).mul(bank).mul(mood.mist.cover).toVar();
+            const mist = smoothstep(0.3, 0.74, roll).mul(bank).mul(A.mist.mul(mood.mist.cover).min(0.95)).toVar();
             const mistLight = c3(mood.mist.colour).mul(glow.mul(0.3).add(0.85)).add(halo.mul(0.25))
                 .add(WHITE.mul(rays.y).mul(0.05));
             col.assign(mix(col, mistLight, mist));
@@ -724,7 +865,7 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
         const wq = layer(p, u, 0.6).toVar();
         const wispAt = vec3(wq.x.mul(1.3).add(time.mul(0.02)), wq.y.mul(2.4), time.mul(0.025).add(u.seed.mul(5.1)));
         const wisps = fbm3(wispAt, light2 ? 2 : 3);
-        const veil = smoothstep(0.42, 0.78, wisps).toVar();
+        const veil = smoothstep(0.42, 0.78, wisps).mul(A.mist.mul(0.5).add(0.5)).toVar();
         col.addAssign(halo.mul(0.22).add(WHITE.mul(rays.y).mul(0.12)).add(ICE.mul(nearCrystal).mul(0.05).mul(glow))
             .add(AIR_LOW.mul(0.3))
             .mul(veil));
@@ -756,12 +897,12 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
             col.addAssign(WHITE.mul(rays.x.mul(1.3).add(rays.y.mul(0.07))).mul(beamDust).mul(beamGlow));
         });
         // The crystal's own glow on the air behind it (the bloom adds to this on tiers that have it).
-        col.addAssign(ICE.mul(exp(dot(q, q).mul(-14))).mul(0.15).mul(glow));
+        col.addAssign(ICE.mul(exp(dot(q, q).mul(-14))).mul(glow.mul(0.15).add(after.mul(0.07))));
 
         // Dust motes glinting wherever the light passes; where none passes they add exactly 0.
         const glints = (k, cells, seed) => glintField(layer(p, u, k).mul(cells), float(seed), float(cells), u.px, time);
         If(fanSum.add(rays.x).add(rays.y).greaterThan(0).and(open.greaterThan(0)), () => {
-            const sparkle = glints(1.15, 24, 1.3).add(glints(0.85, 38, 7.1).mul(0.7)).mul(mood.glints);
+            const sparkle = glints(1.15, 24, 1.3).add(glints(0.85, 38, 7.1).mul(0.7)).mul(A.glints.mul(mood.glints));
             col.addAssign(fanLight.mul(1.6).add(WHITE.mul(rays.x.mul(1.2).add(rays.y.mul(0.4)))).mul(sparkle)
                 .mul(open));
         });
@@ -772,74 +913,59 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
         const kq = layer(p, u, ROCK_K).toVar();
         const lipAt = (x) => float(0.04).add(smoothstep(0.32, 1.05, x.abs().div(u.ext.x)).pow(1.6).mul(0.78));
 
-        // Druses hanging from the rock (drawn first: the rock hides their roots). Every point's
-        // reach (druseReach) ends above top - 0.62 - 3.2 vaultSoft: below that they paint nothing.
-        const vaultSoft = u.px.mul(1.3).div(ROCK_K).toVar();
-        const vaultFan = fanLight.mul(0.6).toVar();
-        If(kq.y.greaterThan(top.sub(0.7).sub(vaultSoft.mul(4))), () => {
-            Loop(vaultDruses.count, ({ i }) => {
-                const lean = vaultDruses.lean.element(i).toVar();
-                const place = vaultDruses.place.element(i).toVar();
-                const x0 = u.ext.x.mul(place.y).toVar();
-                const rel = vec2(kq.x.sub(x0), top.sub(lipAt(x0)).add(0.03).sub(kq.y)).mul(1 / ROCK_K).toVar();
-                const { from, local } = druseLocal(rel, lean, place.x);
-                const span = druseReach(lean, vaultSoft);
-                If(dot(from, from).lessThan(span.mul(span)), () => {
-                    const shape = quartzShape(local, lean.z, lean.w, vaultSoft, float(0)).toVar();
-                    const shade = shadeQuartz(shape, beamSide, vaultFan, glow, vaultSoft).mul(0.75)
-                        .add(ICE.mul(shape.z.pow2()).mul(nearCrystal.mul(0.3).add(0.02)).mul(glow));
-                    col.assign(mix(col, shade, shape.x.mul(smoothstep(vaultSoft.negate(), vaultSoft, rel.y))));
-                });
-            });
-        });
-
-        // Rock: near black, grained; its lip and the cleft's walls lit by the light that reaches them.
-        // The lip hangs at most 0.404 below lipAt (|fbm - 0.5| <= 0.72, ridged <= 1): further down
-        // the rock's weight is exactly 0, so skip it there.
+        // Rock: the vault's lip and, down both sides of the frame, the grotto's walls, one mass
+        // with a ragged inner edge. Near black and grained; the light of the grotto comes from its
+        // heart, behind this rock, so it wraps round the inner edge and lies on the swells of the
+        // rock's face that turn toward it: the vault and the walls have form, and where the fan
+        // strikes the wall the rock takes its colours. The lip hangs at most 0.404 below lipAt
+        // (|fbm - 0.5| <= 0.72, ridged <= 1) and a wall's face stands at most 0.47 inside the
+        // frame's edge: further in the rock's weight is exactly 0, so skip it there.
         const lipBase = lipAt(kq.x).toVar();
-        If(top.sub(kq.y).lessThan(lipBase.add(0.42)), () => {
-            const toEdge = kq.x.abs().div(u.ext.x).toVar();
+        const side = kq.x.abs().toVar();
+        // A narrow screen has narrow walls.
+        const wallScale = u.ext.x.div(1.78).clamp(0.5, 1).toVar();
+        const wallBase = u.ext.x.mul(0.93).add(wallScale.mul(0.1)).toVar();
+        If(top.sub(kq.y).lessThan(lipBase.add(0.42)).or(side.greaterThan(wallBase.sub(wallScale.mul(0.5)))), () => {
+            const toEdge = side.div(u.ext.x).toVar();
             const crests = ridged(vec2(kq.x.mul(3.2), 0.7), 3).toVar();
             const lip = lipBase.add(fbm(vec2(kq.x.mul(2.1), 3.1), light2 ? 3 : 4).mul(0.2))
                 .add(crests.mul(crests).mul(crests).mul(0.16).mul(smoothstep(0.2, 0.6, toEdge)))
                 .toVar();
-            const intoRock = lip.sub(top.sub(kq.y)).toVar();
+            const intoVault = lip.sub(top.sub(kq.y)).toVar();
+            // The walls bulge along their height and flare toward the floor.
+            const bulge = fbm(vec2(kq.y.mul(1.6).add(kq.x.sign().mul(3.7)), 5.3), light2 ? 3 : 4);
+            const foot = exp(kq.y.sub(bottom).div(0.55).pow2().negate());
+            const intoWall = side.sub(wallBase.sub(bulge.mul(0.26).add(foot.mul(0.16)).mul(wallScale))).toVar();
+            // One mass: where vault and wall meet they round into each other.
+            const meet = float(0.09).sub(intoVault.sub(intoWall).abs()).max(0).div(0.09);
+            const intoRock = max(intoVault, intoWall).add(meet.mul(meet).mul(0.0225)).toVar();
             const kAlong = dot(kq, beamV.xy);
             const kAcross = kq.y.mul(beamV.x).sub(kq.x.mul(beamV.y));
             const cleft = fadeOut(0.05, 0.13, kAcross.abs().add(gnoise(vec2(kAlong.mul(6), 1.7)).sub(0.5).mul(0.07)))
                 .mul(smoothstep(0.3, 0.7, kAlong.negate())).toVar();
             const rock = smoothstep(-0.005, 0.005, intoRock).mul(float(1).sub(cleft)).toVar();
-            const grain = fbm(kq.mul(5.5), light2 ? 2 : 3).toVar();
-            const reaching = halo.mul(0.28).add(WHITE.mul(rays.y.mul(0.6).add(rays.x.mul(0.25))))
-                .add(ICE.mul(nearCrystal).mul(0.08).mul(glow))
-                .add(AIR_LOW.mul(0.5));
-            // The lip is rough: light catches its bumps and misses the hollows between them.
-            const rim = exp(intoRock.max(0).mul(-45)).mul(grain.mul(1.6).sub(0.25).saturate()).add(cleft.mul(0.7));
-            const flecks = glints(ROCK_K, 64, 4.4).mul(exp(intoRock.max(0).mul(-12))).mul(mood.flecks ?? 1);
-            const rockColor = c3(mood.rock).mul(grain.mul(0.9).add(0.5))
-                .add(reaching.mul(rim.mul(0.8).add(flecks.mul(0.8)).add(0.015)));
-            col.assign(mix(col, rockColor, rock));
-        });
-
-        // Out-of-focus crystals close to the lens frame the bottom corners. A point (root -0.5,
-        // soft 0.018) covers nothing beyond max(0.6, length + 0.021) + width + 0.02 from its root
-        // (`local` is `rel` turned), and so nothing above bottom + 1.
-        const nq = layer(p, u, 2.2).toVar();
-        const nearFan = fanLight.mul(0.35).toVar();
-        If(nq.y.lessThan(bottom.add(1.05)), () => {
-            Loop(NEAR_POINTS.length, ({ i }) => {
-                const point = nearPoints.element(i).toVar();
-                const rel = nq.sub(vec2(u.ext.x.mul(point.x), bottom.sub(0.12))).toVar();
-                const span = point.w.add(0.021).max(0.6).add(nearWidths.element(i)).add(0.02);
-                If(dot(rel, rel).lessThan(span.mul(span)), () => {
-                    const local = vec2(
-                        rel.x.mul(point.y).add(rel.y.mul(point.z)),
-                        rel.x.mul(point.z).sub(rel.y.mul(point.y)),
-                    );
-                    const shape = quartzShape(local, point.w, nearWidths.element(i), float(0.018), float(-0.5)).toVar();
-                    const shade = shadeQuartz(shape, beamSide, nearFan, glow, float(0.02)).mul(0.6);
-                    col.assign(mix(col, shade, shape.x.mul(0.97)));
-                });
+            If(rock.greaterThan(0), () => {
+                const grain = fbm(kq.mul(5.5), light2 ? 2 : 3).toVar();
+                // The rock's face swells and hollows: a swell that falls away toward the heart of
+                // the grotto faces its light.
+                const toHeart = kq.negate().div(length(kq).max(0.2)).toVar();
+                const swell = fbm(kq.mul(2.3).add(7.7), 3).toVar();
+                const ahead = fbm(kq.add(toHeart.mul(0.07)).mul(2.3).add(7.7), 3);
+                const facing = swell.sub(ahead).mul(9).add(0.42).saturate()
+                    .toVar();
+                const inside = intoRock.max(0).toVar();
+                const wrap = exp(inside.mul(-6.5)).mul(facing).toVar();
+                const reaching = halo.mul(0.28).add(WHITE.mul(rays.y.mul(0.6).add(rays.x.mul(0.25))))
+                    .add(ICE.mul(nearCrystal).mul(0.08).mul(glow))
+                    .add(ICE.mul(glow.add(after.mul(0.5))).mul(float(0.03).div(dot(kq, kq).mul(0.45).add(1))))
+                    .add(fanLight.mul(0.45))
+                    .add(AIR_LOW.mul(0.5));
+                // The lip is rough: light catches its bumps and misses the hollows between them.
+                const rim = exp(inside.mul(-45)).mul(grain.mul(1.6).sub(0.25).saturate()).add(cleft.mul(0.7));
+                const flecks = glints(ROCK_K, 64, 4.4).mul(exp(inside.mul(-12))).mul(mood.flecks ?? 1);
+                const rockColor = c3(mood.rock).mul(grain.mul(0.9).add(0.5))
+                    .add(reaching.mul(rim.mul(0.8).add(wrap.mul(0.6)).add(flecks.mul(0.8)).add(0.015)));
+                col.assign(mix(col, rockColor, rock));
             });
         });
 
@@ -847,8 +973,19 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
         return col.mul(u.breathSoft.mul(0.12).add(0.94));
     })();
 
-    // The crystal and its splinters share one solid; the splinters take a lighter trace.
+    // The crystal, the floating crystals and the floor's druses share one solid; all but the hero
+    // take a lighter trace, and less of the beam's source, so no small facet lights all at once.
     const solid = createQuartzSolid();
+    /** How far the light has gathered back: at rest the stones glow on with what they have drunk. */
+    const rest = () => float(1).sub(u.breathSoft).pow2().mul(A.after);
+    const sunTint = () => A.white;
+    /** The grotto's air as a stone deeper in it sees it. */
+    const haze = () => AIR_LOW.mul(u.breathSoft.mul(0.5).add(1.3));
+    /**
+     * The painted floor as a plane of the camera's world (crystal-cave.js, floorAt): its height
+     * at depth z is x * (6 - z) / 6 + y. Set with the druses, when the screen's shape changes.
+     */
+    const floorCut = uniform(new THREE.Vector2(-0.28, -0.69));
     const crystalMaterial = createQuartzMaterial({
         u,
         solid,
@@ -860,25 +997,64 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
         exit: 0.3,
         stone: mood.quartz,
         glint: true,
+        rest,
+        sunTint,
     });
-    const shardMaterial = createQuartzMaterial({
-        u, solid, light, bounces: 2, dispersion: quality.detail >= 0.5, glow: 0.35, lit: 0.35, stone: mood.quartz,
+    const stoneMaterial = createQuartzMaterial({
+        u,
+        solid,
+        light,
+        bounces: 2,
+        dispersion: quality.detail >= 0.7,
+        glow: 0.35,
+        lit: 0.5,
+        stone: mood.quartz,
+        source: 0.5,
+        fire: { wide: 3.5, gain: 1.05 },
+        edges: { width: 2.6, gain: 0.55 },
+        haze: { colour: haze, per: 0.085 },
+        rest,
+        sunTint,
+        floor: (z) => floorCut.x.mul(float(6).sub(z).div(6)).add(floorCut.y),
+    });
+    const brightest = Math.max(...mood.stone);
+    const rockMaterial = createRockMaterial({
+        u,
+        light,
+        tone: {
+            rock: c3(mood.stone.map((channel) => (channel / brightest) * 0.42)),
+            ice: ICE,
+            white: WHITE,
+            air: AIR_LOW,
+            fanTint: FAN_TINT,
+        },
+        haze: { colour: haze, per: 0.085 },
+        rest,
+        octaves: light2 ? 2 : 3,
     });
     const crystal = new THREE.Mesh(solid.geometry, crystalMaterial);
     const pose = new THREE.Group();
     // Leaning toward the light, the tip a little toward the viewer so its facets show.
     pose.rotation.set(0.22, 0, 0.32);
     pose.add(crystal);
-    const shards = SHARDS.map(([angle, reach, z, size], index) => {
-        const shard = new THREE.Mesh(solid.geometry, shardMaterial);
-        shard.scale.setScalar(size);
+    const shards = SHARDS.map(([angle, reach, z, size, , girth], index) => {
+        const shard = new THREE.Mesh(solid.geometry, stoneMaterial);
+        shard.scale.set(size * girth, size, size * girth);
         shard.position.set(Math.cos(angle) * reach, Math.sin(angle) * reach, z);
         shard.rotation.set(index * 1.3, index * 0.7, index * 2.1);
         return shard;
     });
+    const druses = createFloorDruses({
+        quartz: solid.geometry, quartzMaterial: stoneMaterial, rockMaterial, detail: quality.detail,
+    });
+    // Crystals close to the lens rise into the bottom corners: the grotto has a near side.
+    const nearCrystals = createNearCrystals({ quartz: solid.geometry, material: stoneMaterial });
     const group = new THREE.Group();
-    group.add(pose, ...shards);
+    group.add(pose, ...shards, druses.group, nearCrystals.group);
+    // The floor's druses stand where the screen's shape puts the floor: placed when it changes.
+    const placed = { x: 0, y: 0, focus: Number.NaN };
 
+    const lens = { bloom: 0.3 };
     // Gentle rays from the crystal: the painted beam and fan carry the light; this only adds air.
     const shafts = {
         source: [0, 0, 1],
@@ -915,9 +1091,24 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
         grade: { vignette: 0.42, ...mood.grade },
         camera: { dolly: 0.04, drift: [0.03, 0.014], period: 60 },
         exposure: 1.0,
-        update({ time, ext, breathSoft }) {
+        update(frame) {
+            const { time, ext, breathSoft } = frame;
+            airs.update(frame.air, frame.seed);
+            lens.bloom = airs.now.bloom;
+            frame.tune(lens);
+            const focus = u.focus.value;
+            if (placed.x !== ext.x || placed.y !== ext.y || placed.focus !== focus) {
+                placed.x = ext.x;
+                placed.y = ext.y;
+                placed.focus = focus;
+                druses.place(ext, focus);
+                nearCrystals.place(ext, focus);
+                const lines = floorLines(ext);
+                floorCut.value.set(lines.horizon + focus, -lines.ground - focus);
+            }
             const tall = THREE.MathUtils.smoothstep(ext.y, 1.05, 1.9);
-            const beam = THREE.MathUtils.lerp(beamAngle[0], beamAngle[1], tall);
+            // The air turns the light's source a little: the beam comes in steeper or flatter.
+            const beam = THREE.MathUtils.lerp(beamAngle[0], beamAngle[1], tall) + airs.now.turn;
             const out = beam - THREE.MathUtils.lerp(BEND[0], BEND[1], tall);
             beamDir.value.set(Math.cos(beam), Math.sin(beam));
             fanDir.value.set(Math.cos(out), Math.sin(out));
@@ -925,7 +1116,7 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
             crystal.rotation.y = time * 0.07;
             // The splinters keep to a ring that is wide on a wide screen and tall on a tall one; it
             // opens a little on the in-breath, as the light fans out, and gathers back on the out-breath.
-            const open = 0.9 + 0.16 * breathSoft;
+            const open = 0.95 + 0.08 * breathSoft;
             const rx = (0.62 + 0.35 * (1 - tall)) * open;
             const ry = (0.5 + 0.55 * tall) * open;
             // A plain loop: this runs every frame, and a forEach with destructuring allocates.
@@ -934,8 +1125,8 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
                 const row = SHARDS[index];
                 const angle = row[0];
                 const reach = row[1];
-                const a = angle + time * 0.012 * (index % 2 ? -1 : 1);
-                const bob = Math.sin(time * 0.3 + index * 2) * 0.02;
+                const a = angle + time * 0.008 * (index % 2 ? -1 : 1);
+                const bob = Math.sin(time * 0.22 + index * 2) * 0.016;
                 shard.position.set(Math.cos(a) * reach * rx, Math.sin(a) * reach * ry + bob, row[2]);
                 shard.rotation.y = time * row[4] + index;
             }
