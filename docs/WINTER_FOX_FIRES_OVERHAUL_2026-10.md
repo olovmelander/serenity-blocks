@@ -386,6 +386,10 @@ window (the largest square this laptop's screen allows), cropped to 84% of the f
 a 512 px circle on a transparent ground. The same file is kept at
 `public/assets/themes/winter-theme-icon.png`.
 
+Superseded 2026-12-02: the icon is now the valley at night with the fox of light crossing the sky
+(recipe in `docs/THEME_ICON_AUDIT_2026-10-23.md`, "2026-12-02: Winter re-baked"). Only the
+`src/themes/winter/` copy exists now.
+
 The fox without a GPU (PNG sheets, from the repository root):
 
     node scripts/fox/preview-fox.mjs --fox=winter --gait=1.5 --frames=8

@@ -1506,6 +1506,10 @@ the star notes and the chapter line), the new `performance-overlay-view.test.js`
 The audit's fix passes 1-6 are done. Pass 7 (the theme icon re-bakes) and pass 8 (the bigger ideas,
 A to E) wait for the owner.
 
+Pass 7 began on 2026-12-02. Winter was re-baked and Stellar Velocity was checked and kept: its rings
+are today's hoops. The record is in `docs/THEME_ICON_AUDIT_2026-10-23.md`. The other eleven flagged
+icons were re-baked the same day, at the owner's word, so pass 7 is done.
+
 ## 11. World key and countdown cells (2026-12-01)
 
 Two of pass 8's bigger ideas, the owner's picks: B1 "world key" and E1 "count in cells". Captured in
