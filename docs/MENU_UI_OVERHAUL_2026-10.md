@@ -1697,10 +1697,12 @@ by 12 rows.
 - **Scaling.** Up to twelve, a value is its own height; once the tallest shown is over twelve, all
   scale so the tallest stands twelve rows. Anything played is at least one cell.
 - **Infinity.** A run with no saved length stands by its score instead, against the best score shown.
-  With no length saved at all, the lot's value is the best score. In Infinity too, gold is the best
-  score (not the longest run), so one rule holds for both game lots.
+  With no length saved at all, the lot's value is the best score. Gold marks the run the lot is
+  named for: the longest run, where runs kept their length (the legend says "Your longest run"), and
+  the best score otherwise. The longest run is always among the twelve shown.
 - **Odyssey.** A three-star orb is `best`, the next orb to play is `last`. Gold is Odyssey's own hue,
-  so a three-star orb draws like any cleared one; the state is kept for a later look. A chapter of
+  so there a cleared orb is a soft gold (50 %) and a three-star orb the full gold; the legend names
+  "Three stars" once there is one. A chapter of
   more than twelve orbs (the sixth has fourteen) is eleven cells and a twelfth for the rest: lit when
   all of those are cleared, `last` when some are or the next orb is among them.
 - **Versus.** The win with the most knockouts is `best` (the newer of two). The value counts every
