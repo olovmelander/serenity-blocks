@@ -446,19 +446,46 @@ function pathLight(s, head) {
     // (Its light is far brighter than the screen can show, so it is let go on a curve that looks even:
     // by the middle of the next phase little of it is left.)
     const letGo = float(1).sub(smoothstep(0, 0.8, along)).toVar();
-    const finished = mix(float(SIDE_RESTING), float(SIDE_LIT), letGo.mul(letGo));
-    const coming = mix(float(SIDE_RESTING), float(SIDE_PROMISED), along);
-    const melt = (edge) => smoothstep(along.add(edge - CORNER), along.add(edge + CORNER), behind);
+    const finished = mix(float(SIDE_RESTING), float(SIDE_LIT), letGo.mul(letGo)).toVar();
+    const coming = mix(float(SIDE_RESTING), float(SIDE_PROMISED), along).toVar();
     // Behind the light: this side as far as it is walked, the side before, the one before that;
-    // then (ahead of it, the long way round) the side to come and the rest of this one.
-    const level = mix(
-        mix(mix(mix(float(SIDE_LIT), finished, melt(0)), float(SIDE_RESTING), melt(1)), coming, melt(2)),
-        float(SIDE_PROMISED),
-        melt(3),
-    );
+    // then (ahead of it, the long way round) the side to come and the rest of this one. The states
+    // change at whole sides past the walked part, and only the nearest change can be under way
+    // (each melts over CORNER, far less than half a side), so one melt does for all four.
+    const past = behind.sub(along).toVar();
+    const change = floor(past.add(0.5)).clamp(0, 3).toVar();
+    const melt = smoothstep(-CORNER, CORNER, past.sub(change));
+    const first = change.lessThan(0.5);
+    const second = change.lessThan(1.5);
+    const third = change.lessThan(2.5);
+    const lit0 = float(SIDE_LIT);
+    const resting = float(SIDE_RESTING);
+    const promised = float(SIDE_PROMISED);
+    const before = select(first, lit0, select(second, finished, select(third, resting, coming)));
+    const after = select(first, finished, select(second, resting, select(third, coming, promised)));
+    const level = mix(before, after, melt);
     // The fill begins just behind the light (under its glow), and burns hotter for a short stretch.
     const lit = smoothstep(0, 0.05, behind).toVar();
     return mix(float(SIDE_PROMISED), level, lit).add(exp(behind.mul(-5)).mul(lit).mul(0.45));
+}
+
+/** pathLight on the CPU, for the gate's corners: the same for every pixel, so worked out once a frame. */
+const smooth01 = (lo, hi, x) => THREE.MathUtils.smoothstep(x, lo, hi);
+const fract1 = (x) => x - Math.floor(x);
+/** The square's states in the order a point passes through them (two filled in per call). */
+const STATES = [SIDE_LIT, 0, SIDE_RESTING, 0, SIDE_PROMISED];
+export function pathLightAt(s, head) {
+    const behind = fract1(head - s) * 4;
+    const along = fract1(head * 4);
+    const letGo = 1 - smooth01(0, 0.8, along);
+    STATES[1] = SIDE_RESTING + (SIDE_LIT - SIDE_RESTING) * letGo * letGo;
+    STATES[3] = SIDE_RESTING + (SIDE_PROMISED - SIDE_RESTING) * along;
+    const past = behind - along;
+    const change = Math.min(3, Math.max(0, Math.floor(past + 0.5)));
+    const melt = smooth01(-CORNER, CORNER, past - change);
+    const level = STATES[change] + (STATES[change + 1] - STATES[change]) * melt;
+    const lit = smooth01(0, 0.05, behind);
+    return SIDE_PROMISED + (level - SIDE_PROMISED) * lit + Math.exp(-5 * behind) * lit * 0.45;
 }
 
 /**
@@ -787,6 +814,9 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
         fading: uniform(0),
     };
     const hold = uniform(0);
+    /** How brightly the square burns at its four corners (pathLightAt, each frame). */
+    const cornerLight = uniform(new THREE.Vector4());
+    const cornerArray = [0, 0, 0, 0];
     /** The layout (see layoutFor) and the core's height: the crystal bobs, the painted core follows. */
     const gate = uniform(GATE_WIDE);
     const centre = uniform(GATE_CENTRE);
@@ -828,8 +858,8 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
             horizon, top, glow, octaves: Math.max(2, octaves - 2), P: aired, fine,
         };
         // The light at the gate's corners (walked at 0, ¼, ½ and ¾ of a lap): the joints and the
-        // posts' feet share it.
-        const corners = [0, 1, 2, 3].map((index) => walked(float(index / 4), light));
+        // posts' feet share it. The same for every pixel: worked out on the CPU (update).
+        const corners = [cornerLight.x, cornerLight.y, cornerLight.z, cornerLight.w];
         const beams = { ...square, corners };
 
         // ---------- The void ----------
@@ -837,26 +867,41 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
         const hero = layer(p, u, 1).toVar();
         const toCore = hero.sub(vec2(0, coreY)).toVar();
         const c2 = dot(toCore, toCore).toVar();
-        // The crystal lights the haze around it.
-        const col = voidAt(sky, u, {
-            ...look, lit: float(0.9).div(c2.mul(0.9).add(1)).add(0.45), farAt: layer(p, u, 0.05),
-        }).toVar();
-        const clear = smoothstep(0.08, 0.6, c2);
-        const aboveHorizon = smoothstep(horizon, horizon.add(0.35), sky.y).toVar();
-        col.addAssign(starfield(layer(p, u, 0.04), u, mood.stars).mul(air.stars.mul(0.4)).mul(clear).mul(aboveHorizon));
-        if (mood.meteors) {
-            // Now and then a meteor crosses the night beside the gate.
-            col.addAssign(shootingStar(layer(p, u, 0.04), u, {
-                period: 23, duration: 1.3, chance: 0.6, salt: 2.3, area: [-1.7, 0.25, 1.7, 0.72], color: mood.white,
-            }).mul(clear).mul(aboveHorizon));
-        }
-        const rosette = roseWindow(layer(p, u, 0.5).sub(vec2(0, centre)), u, Math.min(3, octaves - 1), P);
-        col.addAssign(rosette.mul(0.12).mul(glow.mul(0.4).add(0.7)));
-        col.addAssign(constellation(p, u, P, gate, centre).mul(aboveHorizon));
+        // The floor is mixed in below by a mask that is exactly 1 a pixel and a half under the
+        // horizon: there the floor hides the void entirely, so the void is drawn only above that.
+        const floorMask = fadeOut(horizon.sub(u.px.mul(1.5)), horizon.add(u.px.mul(1.5)), p.y).toVar();
+        const col = vec3(0).toVar();
+        If(floorMask.lessThan(1), () => {
+            // The crystal lights the haze around it.
+            col.assign(voidAt(sky, u, {
+                ...look, lit: float(0.9).div(c2.mul(0.9).add(1)).add(0.45), farAt: layer(p, u, 0.05),
+            }));
+            const clear = smoothstep(0.08, 0.6, c2);
+            const aboveHorizon = smoothstep(horizon, horizon.add(0.35), sky.y).toVar();
+            col.addAssign(starfield(layer(p, u, 0.04), u, mood.stars).mul(air.stars.mul(0.4)).mul(clear)
+                .mul(aboveHorizon));
+            if (mood.meteors) {
+                // Now and then a meteor crosses the night beside the gate.
+                col.addAssign(shootingStar(layer(p, u, 0.04), u, {
+                    period: 23, duration: 1.3, chance: 0.6, salt: 2.3, area: [-1.7, 0.25, 1.7, 0.72], color: mood.white,
+                }).mul(clear).mul(aboveHorizon));
+            }
+            const rosette = roseWindow(layer(p, u, 0.5).sub(vec2(0, centre)), u, Math.min(3, octaves - 1), P);
+            col.addAssign(rosette.mul(0.12).mul(glow.mul(0.4).add(0.7)));
+            col.addAssign(constellation(p, u, P, gate, centre).mul(aboveHorizon));
+        });
 
-        // The standing stones round the gate, and their reflections (drawn in below).
+        // The standing stones round the gate, and their reflections (drawn in below). Far off they
+        // take the colour of the haze low in the void; their feet stand in the floor's mist.
         const standing = stones.draw(p, {
-            horizon, eye, focal, scale, glow, gold: GOLD, whiteGold: WHITE_GOLD, cool: VIOLET, lamps: air.lamps,
+            glow,
+            gold: GOLD,
+            whiteGold: WHITE_GOLD,
+            cool: VIOLET,
+            stone: P.OBSIDIAN.mul(1.6).add(P.VOID_LOW.mul(0.1)),
+            air: aired.VOID_LOW.mul(1.1).add(mix(aired.HAZE_A, aired.HAZE_B, 0.35).mul(aired.hazeGain.mul(0.08))),
+            mist: vec3(...mood.mist.colour).mul(mood.mist.gain).mul(air.mist),
+            lamps: air.lamps,
         });
 
         // ---------- The floor, in perspective ----------
@@ -871,9 +916,8 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
         // uniform control flow, and the floor below is drawn in a per-pixel branch.
         const mandala = floorPoint.div(scale);
         const frames = inscriptionFrames(mandala, u);
-        // The floor is mixed in by a mask that is exactly 0 above the horizon: skip it there. Below
-        // the floor line it is always drawn: the gate's reflection reads its ripple and gloss.
-        const floorMask = fadeOut(horizon.sub(u.px.mul(1.5)), horizon.add(u.px.mul(1.5)), p.y).toVar();
+        // The floor mask (above) is exactly 0 above the horizon: skip the floor there. Below the
+        // floor line it is always drawn: the gate's reflection reads its ripple and gloss.
         const under = floorY.sub(hero.y).toVar();
         const ripple = float(0).toVar();
         const glossGain = float(0).toVar();
@@ -883,10 +927,13 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
             const sheen = fresnel(grazing, 0.08).toVar();
             // The polish: broad, slow variation in how cleanly the stone mirrors (none where a pixel
             // spans more floor than the variation: no shimmer near the horizon).
+            // (Where `near` is 0 both are exactly their resting values: skip the noise there.)
             const near = fadeOut(0.02, 0.15, fp).toVar();
-            const polish = fbm(floorPoint.mul(1.4).add(9.1), 3).sub(0.5).mul(near).add(0.5)
-                .toVar();
-            ripple.assign(gnoise(floorPoint.mul(2.3).add(vec2(3.3, 1.7))).sub(0.5).mul(near));
+            const polish = float(0.5).toVar();
+            If(near.greaterThan(0), () => {
+                polish.assign(fbm(floorPoint.mul(1.4).add(9.1), 3).sub(0.5).mul(near).add(0.5));
+                ripple.assign(gnoise(floorPoint.mul(2.3).add(vec2(3.3, 1.7))).sub(0.5).mul(near));
+            });
             const mirrorGain = sheen.mul(0.85).add(0.09).mul(polish.mul(0.45).add(0.78)).toVar();
             // Bright lights mirror visibly even where the stone reflects little: the polish shows in them.
             glossGain.assign(sheen.mul(0.45).add(0.45).mul(polish.mul(0.3).add(0.85)));
@@ -900,8 +947,8 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
             const floorColour = P.OBSIDIAN.add(reflected.mul(mirrorGain)).toVar();
             // The stones mirrored: each hides the haze the floor would show there, and its lit face and
             // its lamp lie on the polish.
-            floorColour.mulAssign(float(1).sub(standing.mirrorShade.mul(0.6)));
-            floorColour.addAssign(standing.mirrorLight.mul(glossGain));
+            floorColour.mulAssign(float(1).sub(standing.mirrorCover.mul(0.6)));
+            floorColour.addAssign(standing.mirrorColour.mul(glossGain));
             if (mood.marble) {
                 // Pale marble: fine grey veins wandering through the stone (gone where a pixel spans
                 // more floor than a vein is wide).
@@ -951,7 +998,7 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
             col.assign(mix(col, floorColour, floorMask));
         });
         // The stones stand on the floor, before the haze, the stars and the floor beyond them.
-        col.assign(mix(col, P.OBSIDIAN.mul(1.6).add(P.VOID_LOW.mul(0.1)), standing.shade).add(standing.light));
+        col.assign(col.mul(float(1).sub(standing.cover)).add(standing.colour));
         // The floor's far edge catches the light: a fine bright line along the horizon.
         const edge = p.y.sub(horizon).div(u.px.mul(2.5).add(0.002));
         const centredEdge = float(1).div(p.x.mul(p.x).mul(2).add(1));
@@ -1093,7 +1140,14 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
             // The full hold wakes the shimmer; it eases in and out over a second or two.
             const target = phase === 1 ? 1 : 0;
             hold.value += (target - hold.value) * (delta > 0 ? 1 - Math.exp(-delta * 1.4) : 1);
-            stones.place(time, layout.scale, 0.75 + 0.3 * Math.max(0, ext.y - 1));
+            stones.place(time, layout, frame);
+            // The gate's corners, as pathLight would find them (cross-faded the same way).
+            for (let c = 0; c < 4; c++) {
+                let lit = pathLightAt(c / 4, lap);
+                if (light.fading.value > 0) lit += (pathLightAt(c / 4, light.was.value) - lit) * light.fading.value;
+                cornerArray[c] = lit;
+            }
+            cornerLight.value.fromArray(cornerArray);
             const core = solids.pose(time, breathSoft, layout);
             coreY.value = core;
             shafts.source[1] = core;
