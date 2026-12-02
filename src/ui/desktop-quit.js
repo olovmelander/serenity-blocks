@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Quit for the desktop game: the main menu's dock and the pause sheet both end with it.
+ * Quit for the desktop game: the main menu's dock and the pause plate both end with it.
  *
  * Only the desktop build can close itself (`desktop:quit` over the preload bridge; the main
  * process still runs the game's cleanup and the Steam shutdown on the way out). A browser tab

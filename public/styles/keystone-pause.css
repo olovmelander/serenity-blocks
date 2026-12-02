@@ -1,0 +1,477 @@
+/* =================================================================================
+ * KEYSTONE — pause as a breath: the plate over the living world
+ * ---------------------------------------------------------------------------------
+ * In a game, #settings-modal opens on this plate (data-view="plate") instead of the
+ * Settings sheet: the 2D game steps aside, the world stays the picture, Resume is the
+ * one coral, and the Settings row opens the sheet (data-view="sheet",
+ * keystone-settings.css), whose Close comes back here.
+ * Behaviour: src/ui/pause-plate.js (views, copy, the step-aside class), src/ui/settings.js
+ * (context, wiring), src/ui/modals.js (close and Escape).
+ * Record: docs/MENU_UI_OVERHAUL_2026-10.md §12.
+ *
+ * Performance rules: no backdrop-filter (the plate floats over the live WebGPU scene),
+ * and every animation and transition here moves opacity or transform only.
+ * ============================================================================== */
+
+/* ---- The two views ------------------------------------------------------------------ */
+#settings-modal .pb,
+#settings-modal .pb-world {
+    display: none;
+}
+
+#settings-modal[data-view='plate'] > .modal-content {
+    display: none;
+}
+
+/* The veil: darkest behind the plate, thin at the edges so the world still reads. No blur. */
+#settings-modal[data-view='plate'] {
+    padding: 16px;
+    background: radial-gradient(62% 72% at 50% 50%,
+        rgba(var(--sb-night-rgb), 0.62) 0%,
+        rgba(var(--sb-night-rgb), 0.36) 50%,
+        rgba(var(--sb-night-rgb), 0.12) 100%);
+}
+
+/* The veil comes in a beat quicker than a sheet's scrim, and leaves as fast as the game
+   returns (the step-aside rule at the end of this file). */
+#settings-modal.visible[data-view='plate'] {
+    transition: opacity var(--sb-dur-2) ease, visibility 0s linear 0s;
+    animation-duration: var(--sb-dur-2);
+}
+
+#settings-modal[data-view='plate']:not(.visible) {
+    transition: opacity var(--sb-dur-1) ease, visibility var(--sb-dur-1) ease;
+}
+
+/* ---- The plate ---------------------------------------------------------------------- */
+#settings-modal[data-view='plate'] .pb {
+    --pb-key: var(--sb-world-key, var(--sb-mint));
+    --pb-key-rgb: var(--sb-world-key-rgb, var(--sb-mint-rgb));
+    position: relative;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    /* rem, as the sheets: the plate grows with the browser's text (456 px at 16 px). */
+    width: min(28.5rem, 100%);
+    max-height: 100%;
+    margin: auto;
+    padding: 26px 26px 16px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(var(--sb-cream-rgb), 0.28) transparent;
+    border: 1px solid var(--sb-line-strong);
+    border-radius: var(--sb-r-xl);
+    background:
+        radial-gradient(120% 64% at 0% 0%, rgba(var(--pb-key-rgb), 0.17), transparent 64%),
+        linear-gradient(180deg, rgba(28, 24, 62, 0.95) 0%, rgba(12, 10, 30, 0.97) 100%);
+    box-shadow: var(--sb-shadow-panel), inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.07);
+    color: var(--sb-text);
+    font-family: var(--sb-font-text);
+    text-align: left;
+}
+
+/* A short window scrolls the plate inside itself: nothing in it is squeezed. */
+#settings-modal .pb > * {
+    flex: none;
+}
+
+/* Enter: the plate rises 10 px and locks. Opacity and transform only. */
+#settings-modal.visible[data-view='plate'] .pb {
+    animation: pb-rise var(--sb-dur-3) var(--sb-ease-lock) both;
+}
+
+@keyframes pb-rise {
+    from { opacity: 0; transform: translateY(10px) scale(0.97); }
+    to { opacity: 1; transform: none; }
+}
+
+/* ---- Head: the breath beside the words ------------------------------------------------ */
+#settings-modal .pb__head {
+    display: flex;
+    align-items: stretch;
+    gap: 18px;
+}
+
+/* Four cells, a standing piece. Breathing in stacks them from the floor; breathing out
+   clears them from the top. One cycle is Keystone's breath (5.5 s). Opacity only. */
+#settings-modal .pb__breath {
+    display: flex;
+    flex: none;
+    flex-direction: column-reverse;
+    justify-content: center;
+    gap: 5px;
+    padding-top: 3px;
+}
+
+#settings-modal .pb__breath i {
+    position: relative;
+    display: block;
+    width: 16px;
+    height: 16px;
+    border-radius: 5px;
+    box-shadow: inset 0 0 0 1px rgba(var(--sb-cream-rgb), 0.24);
+}
+
+#settings-modal .pb__breath i::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--pb-key);
+    box-shadow: 0 0 14px rgba(var(--pb-key-rgb), 0.5);
+    opacity: 0;
+    animation: pb-cell-1 var(--sb-breath) var(--sb-ease-breathe) infinite;
+}
+
+#settings-modal .pb__breath i:nth-child(2)::before { animation-name: pb-cell-2; }
+#settings-modal .pb__breath i:nth-child(3)::before { animation-name: pb-cell-3; }
+#settings-modal .pb__breath i:nth-child(4)::before { animation-name: pb-cell-4; }
+
+/* In: 0-40 %, one cell every 10 %. Held to 50 %. Out: 50-90 %, top cell first. Rest. */
+@keyframes pb-cell-1 { 0% { opacity: 0; } 10%, 80% { opacity: 1; } 90%, 100% { opacity: 0; } }
+@keyframes pb-cell-2 { 0%, 10% { opacity: 0; } 20%, 70% { opacity: 1; } 80%, 100% { opacity: 0; } }
+@keyframes pb-cell-3 { 0%, 20% { opacity: 0; } 30%, 60% { opacity: 1; } 70%, 100% { opacity: 0; } }
+@keyframes pb-cell-4 { 0%, 30% { opacity: 0; } 40%, 50% { opacity: 1; } 60%, 100% { opacity: 0; } }
+
+#settings-modal .pb__titles {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+/* The mode's name, in the world's label colour (world-key.js); today's accent without one. */
+#settings-modal .pb__mode {
+    color: var(--sb-world-label, rgba(var(--sb-accent-rgb), 0.92));
+}
+
+#settings-modal .pb__title {
+    margin: 0;
+    color: var(--sb-text);
+    font: 600 2.125rem / 1.08 var(--sb-font-display);
+    letter-spacing: -0.01em;
+    /* main.css gives every .modal h1 a glow and a brightness loop. */
+    text-shadow: none;
+    animation: none;
+}
+
+#settings-modal .pb__note {
+    margin: 2px 0 0;
+    color: var(--sb-text-muted);
+    font: 500 var(--sb-fs-body) / 1.45 var(--sb-font-text);
+}
+
+#settings-modal .pb__note[hidden] {
+    display: none;
+}
+
+/* ---- Resume: the one coral ---------------------------------------------------------- */
+#settings-modal .pb__resume {
+    --sb-btn-h: 56px;
+    justify-content: space-between;
+    width: 100%;
+    padding: 0 18px 0 22px;
+    font-size: var(--sb-fs-small);
+}
+
+/* ---- The other ways: panels of rows --------------------------------------------------- */
+#settings-modal .pb__ways {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--sb-line);
+    border-radius: var(--sb-r-md);
+    background: rgba(var(--sb-cream-rgb), 0.025);
+    overflow: hidden;
+}
+
+/* Odyssey's group shows only what the journey offers now; with nothing to offer it is gone.
+   When it shows, the two panels sit a little closer than the plate's other parts. */
+#settings-modal .pb__ways:not(:has(> .pb__way:not([hidden]))) {
+    display: none;
+}
+
+#settings-modal .pb__ways:has(> .pb__way:not([hidden])) + .pb__ways {
+    margin-top: -8px;
+}
+
+#settings-modal .pb__way {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    min-height: 48px;
+    margin: 0;
+    padding: 0 14px 0 16px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--sb-text);
+    font: 500 0.875rem / 1 var(--sb-font-display);
+    letter-spacing: 0.01em;
+    text-align: left;
+    text-transform: none;
+    cursor: pointer;
+}
+
+#settings-modal .pb__way[hidden] {
+    display: none;
+}
+
+/* A hairline between the rows that show. */
+#settings-modal .pb__way:not([hidden]) ~ .pb__way:not([hidden]) {
+    border-top: 1px solid var(--sb-line);
+}
+
+/* Hover and focus light the row: a fill that fades by opacity, never a colour transition. */
+#settings-modal .pb__way::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: rgba(var(--sb-cream-rgb), 0.08);
+    opacity: 0;
+    transition: opacity var(--sb-dur-2) var(--sb-ease-lock);
+    pointer-events: none;
+}
+
+#settings-modal .pb__way:is(:hover, :focus-visible, body.sb-input-gamepad :focus)::before {
+    opacity: 1;
+}
+
+#settings-modal .pb__way-icon,
+#settings-modal .pb__way-more {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--sb-text-muted);
+    overflow: visible;
+}
+
+#settings-modal .pb__way-more {
+    width: 16px;
+    height: 16px;
+    margin-left: auto;
+    color: var(--sb-text-faint);
+}
+
+#settings-modal .pb__way:is(:hover, :focus-visible, body.sb-input-gamepad :focus) .pb__way-icon {
+    color: var(--sb-text);
+}
+
+/* Focus: the cream ring, drawn inside the row so the panel's hairlines stay whole (the rows
+   are marked data-focus-ring="none": focus-ring.js would draw its ring outside them). A
+   controller's focus never matches :focus-visible once the mouse has moved, so the input mode
+   counts too. The ring's corners follow the panel's on the first and last row that show. */
+#settings-modal .pb__way:focus {
+    outline: none;
+}
+
+#settings-modal .pb__way:is(:focus-visible, body.sb-input-gamepad :focus) {
+    box-shadow: inset 0 0 0 2px rgba(var(--sb-cream-rgb), 0.85);
+}
+
+#settings-modal .pb__way:not([hidden]):not(.pb__way:not([hidden]) ~ .pb__way) {
+    border-top-left-radius: calc(var(--sb-r-md) - 1px);
+    border-top-right-radius: calc(var(--sb-r-md) - 1px);
+}
+
+#settings-modal .pb__way:not([hidden]):not(:has(~ .pb__way:not([hidden]))) {
+    border-bottom-left-radius: calc(var(--sb-r-md) - 1px);
+    border-bottom-right-radius: calc(var(--sb-r-md) - 1px);
+}
+
+/* Quit: the last way out, quieter until asked twice (src/ui/desktop-quit.js, §9). */
+#settings-modal .pb__way--quit {
+    color: var(--sb-text-muted);
+}
+
+#settings-modal .pb__way--quit:is(:hover, :focus-visible, body.sb-input-gamepad :focus, .is-confirming) {
+    color: var(--sb-text);
+}
+
+#settings-modal .pb__way--quit.is-confirming {
+    background: rgba(var(--sb-rose-rgb), 0.14);
+}
+
+/* ---- Hints, and the cue the cells keep time for --------------------------------------- */
+#settings-modal .pb__hints {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+    min-height: 26px;
+    color: var(--sb-text-faint);
+    font: 500 var(--sb-fs-caption) / 1 var(--sb-font-text);
+}
+
+#settings-modal .pb__hints > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+#settings-modal .pb__cue {
+    position: absolute;
+    top: 29px;
+    right: 26px;
+    min-width: 6.4em;
+    height: 1em;
+    color: var(--sb-world-label, var(--sb-text-muted));
+    font: 600 var(--sb-fs-caption) / 1 var(--sb-font-text);
+    letter-spacing: 0.02em;
+    pointer-events: none;
+}
+
+#settings-modal .pb__cue b {
+    position: absolute;
+    top: 0;
+    right: 0;
+    font-weight: inherit;
+    white-space: nowrap;
+    opacity: 0;
+    animation: pb-cue-in var(--sb-breath) var(--sb-ease-breathe) infinite;
+}
+
+#settings-modal .pb__cue b + b {
+    animation-name: pb-cue-out;
+}
+
+@keyframes pb-cue-in { 0%, 2% { opacity: 0; } 8%, 42% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes pb-cue-out { 0%, 50% { opacity: 0; } 56%, 86% { opacity: 1; } 94%, 100% { opacity: 0; } }
+
+/* ---- The world's name, as a picture's caption ----------------------------------------- */
+#settings-modal[data-view='plate'] .pb-world:not([hidden]) {
+    position: fixed;
+    left: max(24px, env(safe-area-inset-left, 0px));
+    bottom: max(22px, env(safe-area-inset-bottom, 0px));
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 12px 18px 13px 16px;
+    border: 1px solid var(--sb-line);
+    border-left: 2px solid var(--sb-world-key, var(--sb-mint));
+    border-radius: var(--sb-r-md);
+    background: rgba(12, 10, 30, 0.82);
+}
+
+#settings-modal .pb-world__label {
+    color: var(--sb-world-label, var(--sb-text-muted));
+    font: 600 var(--sb-fs-micro) / 1 var(--sb-font-display);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+}
+
+#settings-modal .pb-world__name {
+    color: var(--sb-text);
+    font: 600 var(--sb-fs-heading) / 1.1 var(--sb-font-display);
+}
+
+/* ---- Small windows -------------------------------------------------------------------- */
+/* Breakpoints in em (px / 16), a short window in px too, as the sheets' are. */
+@media (max-height: 40em), (max-height: 640px) {
+    #settings-modal[data-view='plate'] .pb {
+        gap: 12px;
+        padding: 18px 20px 12px;
+    }
+
+    #settings-modal .pb__title {
+        font-size: 1.625rem;
+    }
+
+    #settings-modal .pb__resume {
+        --sb-btn-h: 48px;
+    }
+
+    #settings-modal .pb__way {
+        min-height: 42px;
+    }
+
+    #settings-modal .pb__cue {
+        top: 21px;
+        right: 20px;
+    }
+}
+
+@media (max-width: 45em), (max-height: 35em), (max-height: 560px) {
+    #settings-modal[data-view='plate'] .pb-world:not([hidden]) {
+        display: none;
+    }
+}
+
+/* Touch-first devices have no keys to hint at. */
+@media (hover: none) and (pointer: coarse) {
+    #settings-modal .pb__hints,
+    #settings-modal .pb__resume .sb-kbd {
+        display: none;
+    }
+}
+
+/* ---- Reduced motion: no rise, two cells lit and still, no cue ---------------------------- */
+/* The system preference, and the game's own Reduce motion (pause-plate.js marks the plate). */
+@media (prefers-reduced-motion: reduce) {
+    #settings-modal.visible[data-view='plate'] .pb {
+        animation: none;
+    }
+
+    #settings-modal .pb__breath i::before {
+        opacity: 1;
+        animation: none;
+    }
+
+    #settings-modal .pb__breath i:nth-child(n + 3)::before {
+        opacity: 0;
+    }
+
+    #settings-modal .pb__cue {
+        display: none;
+    }
+
+    #settings-modal .pb__way::before {
+        transition: none;
+    }
+}
+
+#settings-modal.visible[data-view='plate'] .pb[data-reduced-motion='true'] {
+    animation: none;
+}
+
+#settings-modal .pb[data-reduced-motion='true'] .pb__breath i::before {
+    opacity: 1;
+    animation: none;
+}
+
+#settings-modal .pb[data-reduced-motion='true'] .pb__breath i:nth-child(n + 3)::before {
+    opacity: 0;
+}
+
+#settings-modal .pb[data-reduced-motion='true'] .pb__cue {
+    display: none;
+}
+
+/* ---- The game steps aside --------------------------------------------------------------- */
+/* While the pause is open over a game (body.sb-pause-aside: pause-plate.js; not an online
+   match, which keeps going, and not Odyssey's journey between orbs) the 2D game layer fades
+   out, so the world is the picture: the boards with their queues, ledgers and HUD plates (the
+   solo stage, the versus stage), a replay's controls and chip, Odyssey's goal banner, the play
+   rail and Serenity's bar, hints and tray. Opacity only: no layout, no display. What the
+   WebGPU world draws (Infinity's tower) stays. It returns on resume in --sb-dur-1; a layer
+   with a fade of its own (the rail) returns by that. */
+:where(.single-player-stage, #multiplayer-container, #playback-controls, #demo-indicator, #goal-complete-overlay,
+    #sb-play-rail, #serenity-world-bar, #serenity-first-hints, #serenity-effects) {
+    transition: opacity var(--sb-dur-1) var(--sb-ease-lock);
+}
+
+body.sb-pause-aside :is(.single-player-stage, #multiplayer-container, #playback-controls, #demo-indicator, #goal-complete-overlay,
+    #sb-play-rail, #serenity-world-bar, #serenity-first-hints, #serenity-effects) {
+    opacity: 0 !important;
+    transition: opacity var(--sb-dur-2) var(--sb-ease-lock);
+}

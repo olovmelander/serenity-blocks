@@ -152,7 +152,9 @@ export class SinglePlayerMode extends BaseGameMode {
             // Force display with !important
             singlePlayerStage.style.setProperty('display', 'flex', 'important');
             singlePlayerStage.style.setProperty('visibility', 'visible', 'important');
-            singlePlayerStage.style.setProperty('opacity', '1', 'important');
+            // Not !important: the pause plate fades the stage out while it is open
+            // (body.sb-pause-aside, keystone-pause.css), and an inline !important beats every sheet.
+            singlePlayerStage.style.setProperty('opacity', '1');
             singlePlayerStage.style.setProperty('z-index', '100', 'important');
 
             console.log('[SinglePlayer] Stage display after set:', singlePlayerStage.style.display);

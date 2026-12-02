@@ -642,3 +642,109 @@ describe('keystone UI guards: world key and countdown cells (2026-12-01)', () =>
         expect(source('src/ui/cinematic-loading-overlay.js')).not.toMatch(/\.animate\(|cinematic-countdown__plate/);
     });
 });
+
+// Pause as a breath (docs/MENU_UI_OVERHAUL_2026-10.md §12): the plate over the living world.
+describe('keystone UI guards: pause as a breath (2026-12-02)', () => {
+    const uncommented = (text) => text.replace(/\/\*[\s\S]*?\*\//g, '');
+    const pause = uncommented(css('keystone-pause.css'));
+    const html = source('index.html');
+    const plateStart = html.indexOf('<section class="pb" id="pause-plate"');
+    const plate = html.slice(plateStart, html.indexOf('<div class="modal-content">', plateStart));
+
+    it('keeps one coral on the plate: Resume', () => {
+        expect(plate.match(/sb-btn--primary/g)).toHaveLength(1);
+        expect(plate).toMatch(/<button type="button" id="settings-resume-btn" class="sb-btn sb-btn--primary pb__resume">/);
+        // The plate's own styles draw nothing in coral: the cells and the corner light are the world's key.
+        expect(pause).not.toMatch(/--sb-(coral|keystone)\b|#ffac88/i);
+        expect(pause).toContain('--pb-key: var(--sb-world-key, var(--sb-mint));');
+        expect(block(pause, '\n#settings-modal .pb__mode {')).toContain('color: var(--sb-world-label, rgba(var(--sb-accent-rgb), 0.92));');
+        // Every other way out is a quiet row, never a second button.
+        expect(plate.match(/class="pb__way[ "]/g).length).toBeGreaterThanOrEqual(7);
+        expect(plate.match(/<button[^>]*class="sb-btn/g)).toHaveLength(1);
+    });
+
+    it('draws the veil and the plate with no backdrop-filter', () => {
+        expect(pause).not.toMatch(/backdrop-filter/);
+        expect(block(pause, "\n#settings-modal[data-view='plate'] {")).toMatch(/background: radial-gradient\(/);
+    });
+
+    it('animates opacity and transform only, in every keyframe and transition', () => {
+        const frames = [...pause.matchAll(/@keyframes ([\w-]+) \{([\s\S]*?\})\s*\}/g)];
+        expect(frames.map((m) => m[1]).sort()).toEqual(
+            ['pb-cell-1', 'pb-cell-2', 'pb-cell-3', 'pb-cell-4', 'pb-cue-in', 'pb-cue-out', 'pb-rise'],
+        );
+        for (const [, name, body] of frames) {
+            const props = [...body.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]);
+            expect(props.length, name).toBeGreaterThan(0);
+            expect(props.every((prop) => prop === 'opacity' || prop === 'transform'), name).toBe(true);
+        }
+        const transitions = [...pause.matchAll(/transition:\s*([^;]+);/g)].map((m) => m[1]);
+        expect(transitions.length).toBeGreaterThan(3);
+        for (const value of transitions) {
+            // visibility only as the modal's own hide step, never a drawn property.
+            const parts = value.split(',').map((part) => part.trim().split(/\s+/)[0]);
+            expect(parts.every((part) => ['none', 'opacity', 'transform', 'visibility'].includes(part)), value).toBe(true);
+        }
+        // The rise is the plate's: 10 px and a scale from 0.97, on the lock ease.
+        expect(pause).toMatch(/@keyframes pb-rise \{\s*from \{ opacity: 0; transform: translateY\(10px\) scale\(0\.97\); \}/);
+        expect(pause).toContain('animation: pb-rise var(--sb-dur-3) var(--sb-ease-lock) both;');
+    });
+
+    it('stills the cells under reduced motion: two lit, no cue, no rise', () => {
+        const media = pause.slice(pause.indexOf('@media (prefers-reduced-motion: reduce) {'));
+        const reduced = media.slice(0, media.indexOf('\n}\n'));
+        expect(reduced).toMatch(/\.pb__breath i::before \{\s*opacity: 1;\s*animation: none;\s*\}/);
+        expect(reduced).toMatch(/\.pb__breath i:nth-child\(n \+ 3\)::before \{\s*opacity: 0;\s*\}/);
+        expect(reduced).toMatch(/\.pb__cue \{\s*display: none;\s*\}/);
+        expect(reduced).toMatch(/#settings-modal\.visible\[data-view='plate'\] \.pb \{\s*animation: none;\s*\}/);
+        // The game's own Reduce motion says the same through the plate's mark.
+        expect(block(pause, "\n#settings-modal .pb[data-reduced-motion='true'] .pb__breath i::before {"))
+            .toMatch(/opacity: 1;\s*animation: none;/);
+        expect(block(pause, "\n#settings-modal .pb[data-reduced-motion='true'] .pb__breath i:nth-child(n + 3)::before {"))
+            .toContain('opacity: 0;');
+        expect(block(pause, "\n#settings-modal .pb[data-reduced-motion='true'] .pb__cue {")).toContain('display: none;');
+    });
+
+    it('is a dialog named by its title, with the breath and the cue kept from screen readers', () => {
+        const [tag] = plate.match(/<section[^>]*>/);
+        expect(tag).toContain('role="dialog"');
+        expect(tag).toContain('aria-modal="true"');
+        expect(tag).toContain('aria-labelledby="pause-title"');
+        expect(plate).toMatch(/<h1 class="pb__title" id="pause-title">Paused<\/h1>/);
+        expect(plate).toMatch(/<span class="pb__cue" aria-hidden="true"><b>Breathe in<\/b><b>Breathe out<\/b><\/span>/);
+        expect(plate).toMatch(/<span class="pb__breath" aria-hidden="true">(<i><\/i>){4}<\/span>/);
+    });
+
+    it('keeps the old buttons\' ids on the plate, each row an icon from the sprite and a word', () => {
+        const rows = [...plate.matchAll(/<button type="button" id="([a-z-]+)" class="pb__way[^>]*>\s*<svg class="pb__way-icon"[^>]*><use href="#sb-ico-([a-z]+)"><\/use><\/svg><span>([^<]+)<\/span>/g)]
+            .map(([, id, icon, word]) => [id, icon, word]);
+        expect(rows).toEqual([
+            ['settings-odyssey-retry-btn', 'cycle', 'Retry orb'],
+            ['settings-odyssey-map-btn', 'map', 'Back to map'],
+            ['settings-odyssey-chapters-btn', 'map', 'Chapters'],
+            ['pause-settings-btn', 'sliders', 'Settings'],
+            ['settings-hub-btn', 'lotus', 'Serenity Hub'],
+            ['change-game-mode-btn', 'home', 'Main menu'],
+            ['settings-quit-btn', 'power', 'Quit game'],
+        ]);
+        // Hints that swap keys for pad glyphs, as every Keystone hint does.
+        expect(plate).toContain('<kbd class="sb-kbd" data-key>&uarr;</kbd><kbd class="sb-kbd" data-key>&darr;</kbd>'
+            + '<kbd class="sb-kbd" data-pad>&#9650;&#9660;</kbd>Choose');
+        expect(plate).toContain('<kbd class="sb-kbd" data-key>Enter</kbd><kbd class="sb-kbd" data-pad>A</kbd>Select');
+        // The strip is gone, and the sheet says Back where Close steps back to the plate.
+        expect(html).not.toContain('class="settings-pause"');
+        expect(css('keystone-settings.css')).not.toContain('settings-pause');
+        expect(html).toContain('<span class="settings-close__word">Close</span><span class="settings-close__back">Back</span>');
+        expect(html).toContain('<span class="settings-foot__close">Close</span><span class="settings-foot__back">Back</span>');
+    });
+
+    it('fits small windows: rem width, a short window scrolls the plate inside itself, the caption steps out', () => {
+        const box = block(pause, "\n#settings-modal[data-view='plate'] .pb {");
+        expect(box).toContain('width: min(28.5rem, 100%);');
+        expect(box).toContain('max-height: 100%;');
+        expect(box).toContain('overflow-y: auto;');
+        expect(block(pause, '\n#settings-modal .pb > * {')).toContain('flex: none;');
+        expect(pause).toContain('@media (max-height: 40em), (max-height: 640px) {');
+        expect(pause).toContain('@media (max-width: 45em), (max-height: 35em), (max-height: 560px) {');
+    });
+});

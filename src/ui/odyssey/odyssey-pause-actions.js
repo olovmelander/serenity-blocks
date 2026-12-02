@@ -1,7 +1,7 @@
 /**
- * Retry orb / Back to map, chosen on the pause sheet (Settings while an orb is in progress),
- * and Chapters, chosen on the journey sheet (Settings on the map).
- * The sheet closes and resumes play before the choice arrives, so the restart veil and the
+ * Retry orb / Back to map, chosen on the pause plate (while an orb is in progress), and
+ * Chapters, chosen on the journey plate (Settings on the map): src/ui/pause-plate.js.
+ * The plate closes and resumes play before the choice arrives, so the restart veil and the
  * return transition run over live surfaces exactly as they do after a failed orb.
  */
 
