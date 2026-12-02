@@ -291,79 +291,115 @@ function paintWindow(rp, u, {
 }
 
 /**
- * The far wall, by the light that falls on it: heavy drapes, and in the studio a tall casement
- * they are drawn back from. The folds are a slow wave across the wall, gathered closer here and
- * wider there, pinched in their valleys; the wave's slope is the cloth's normal. The globe, in
- * front of them at the middle, lights the faces turned toward it (so the shading flips from one
- * side of the room to the other, as light from a point does) with a satin sheen where a face looks
- * straight at it, falling off with distance; the lamps light the cloth from the sides in their own
- * warm colour. The casement holds what is left of the evening (`A.key`): a deep blue that pales
- * toward its sill, behind soft glazing bars.
+ * The far wall: heavy drapes hanging from a rail just under the ceiling, far out of focus.
+ *
+ * The cloth is a height field: broad folds of uneven width (a slow noise gathers them here and
+ * spreads them there), each wandering a little as it falls and growing deeper toward the floor,
+ * and under the rail the tight pleats of the heading, which loosen into the folds within a hand's
+ * breadth. Its slope across the wall is the cloth's normal. The globe stands in front of the
+ * middle of the wall and lights it as a point does: the face of each fold that turns toward the
+ * globe takes its blue, the face that turns away and the trough between two folds stay dark, and a
+ * satin sheen runs down every crest that looks between the globe and the lens. So the shading
+ * flips from one side of the room to the other, and the light falls off with distance. The lamps
+ * warm the cloth from the sides, each side from its own edge. The lower cloth sways very slowly
+ * (the rail holds the top still).
+ *
+ * In the studio the two drapes on the left have been pulled a little apart: a tall sliver of night
+ * shows between them, darker than the lit cloth, narrow under the rail and opening toward the
+ * floor, its edges following the folds, with what is left of the evening (`A.key`) low in it and
+ * the moon far out of focus. No line crosses the wall but the rail.
  */
 function paintWall(rp, u, {
-    horizonY, K, M, A, charge,
+    K, M, A, charge,
 }) {
     const w = layer(rp, u, 0.22).toVar();
     const wx = w.x.add(u.seed.mul(3.7)).toVar();
-    const gather = gnoise(vec2(wx.mul(1.1), 3.3));
-    const s = wx.mul(13).add(gather.mul(13))
-        // They lean a little as they fall, and barely stir.
-        .add(sin(w.y.mul(0.9).add(wx.mul(1.3))).mul(0.28))
-        .add(sin(u.time.mul(0.05).add(wx.mul(0.9))).mul(0.1))
+    // The rail runs just under the top of the frame; the cloth hangs from it.
+    const rail = u.ext.y.sub(u.focus).sub(0.075).toVar();
+    const drop = rail.sub(w.y).max(0).toVar();
+    // It sways very slowly: not at all at the rail, a little more toward the hem.
+    const swing = sin(u.time.mul(0.04).add(wx.mul(0.7))).mul(drop.min(1.6).mul(0.018));
+    const gather = gnoise(vec2(wx.mul(0.6), 3.3));
+    const wander = gnoise(vec2(wx.mul(1.1).add(7.1), w.y.mul(0.75))).toVar();
+    const s = wx.add(swing).mul(14).add(gather.mul(5)).add(wander.mul(3))
         .toVar();
-    const height = sin(s).add(sin(s.mul(2)).mul(0.175)).toVar();
-    const slope = cos(s).add(cos(s.mul(2)).mul(0.35)).toVar();
-    const lean = float(1).div(sqrt(slope.mul(slope).mul(1.2).add(1))).toVar();
-    // Less light finds its way into the valleys between two folds.
-    const open = height.mul(0.28).add(0.72).toVar();
-    // The globe stands this far in front of the cloth.
-    const stand = 0.75;
-    const away = float(1).div(sqrt(w.x.mul(w.x).add(w.y.mul(w.y).mul(0.7)).add(stand * stand))).toVar();
-    const facing = slope.mul(w.x).mul(1.1).add(stand).mul(away)
-        .mul(lean)
-        .max(0)
+    const sn = sin(s).toVar();
+    // Rounded crests, pinched troughs: the profile sin(s) - 0.3 sin²(s), and its slope.
+    const height = sn.sub(sn.mul(sn).mul(0.3)).toVar();
+    const slope = cos(s).mul(float(1).sub(sn.mul(0.6)));
+    // The heading's pleats, tight under the rail, loosen into the folds.
+    const head = exp(drop.mul(-5)).toVar();
+    const pleat = wx.mul(30).add(gather.mul(2)).toVar();
+    // The folds deepen toward the floor, where the cloth hangs free.
+    const deep = smoothstep(0, 1.2, drop).mul(0.45).add(0.55);
+    const sx = slope.mul(deep).mul(1.6).add(cos(pleat).mul(head.mul(0.7))).toVar();
+    const tilt = sqrt(sx.mul(sx).add(1)).toVar();
+    // Little light finds its way into the troughs.
+    const occlusion = smoothstep(-1.3, 0.8, height.add(sin(pleat).mul(head.mul(0.4)))).mul(0.88).add(0.12)
         .toVar();
-    const facing2 = facing.mul(facing);
-    const sheen = facing2.mul(facing2).mul(facing2);
+    // The globe stands this far in front of the cloth, level with the middle of the wall.
+    const stand = 0.85;
+    const dist2 = w.x.mul(w.x).add(w.y.mul(w.y).mul(0.8)).add(stand * stand).toVar();
+    const away = float(1).div(sqrt(dist2)).toVar();
+    // Lambert with a little wrap (cloth scatters light round a fold), toward the globe's light:
+    // n = (-sx, 0, 1) / tilt, and the light comes from (-x, -y, stand) / distance.
+    const toward = sx.mul(w.x).add(stand).mul(away).toVar();
+    const diffuse = toward.div(tilt).mul(0.88).add(0.12).max(0);
+    // Satin: a sheen down the crests that turn halfway between the globe and the lens (the lens
+    // looks straight in, so the half vector's length is sqrt(2 + 2 stand / distance)).
+    const halfway = toward.add(1).div(tilt.mul(sqrt(away.mul(stand * 2).add(2)))).max(0)
+        .toVar();
+    const h2 = halfway.mul(halfway);
+    // Out of focus, the sheen is broad.
+    const sheen = h2.mul(h2).mul(h2);
     const fall = away.mul(away).mul(stand * stand);
     const cool = mix(K.VIOLET, K.BLUE, 0.45)
-        .mul(facing.mul(0.62).add(sheen.mul(0.7)).add(0.1).mul(open)
+        .mul(diffuse.mul(occlusion).mul(0.8).add(sheen.mul(occlusion).mul(0.6)).add(0.03)
             .mul(fall)
             .mul(charge)
             .mul(A.wall)
-            .mul(0.11 * M.drapes));
+            .mul(0.13 * M.drapes));
     // The lamps stand out to the sides: each side of the room is lit from its own edge.
     const side = w.x.div(sqrt(w.x.mul(w.x).add(0.25)));
-    const lit = slope.mul(side).mul(-0.55).add(0.7).mul(lean)
+    const lit = sx.mul(side).mul(-0.6).add(0.62).div(tilt)
         .max(0);
     // Their light pools at their own height and thins toward the ceiling and the floor.
-    const pooled = gnoise(vec2(wx.mul(0.9).add(5.1), w.y.mul(0.8))).mul(0.9).add(0.35);
+    const pooled = wander.mul(0.9).add(0.35);
     const reach = smoothstep(0.15, 0.85, w.x.abs().div(u.ext.x)).mul(exp(w.y.sub(0.15).mul(w.y.sub(0.15)).mul(-0.9)))
         .mul(pooled);
-    const warm = vec3(...M.lamps.wash).mul(lit.mul(open).mul(reach).mul(A.warm).mul(0.03 * M.drapes));
-    const wall = cool.add(warm).toVar();
-    if (M.casement) {
-        const cx = u.ext.x.mul(M.casement.x);
-        const half = u.ext.x.mul(M.casement.half);
-        const sill = horizonY.add(0.3);
-        const ox = w.x.sub(cx).toVar();
-        const up = w.y.sub(sill).toVar();
-        // The drapes are drawn back to either side of it, their edge following the folds.
-        const pane = fadeOut(half.mul(0.55), half.mul(1.05), ox.abs().add(height.mul(0.05)))
-            .mul(smoothstep(-0.06, 0.06, up));
-        const bars = float(1).sub(exp(ox.mul(ox).mul(-700)).mul(0.6))
-            .mul(float(1).sub(exp(up.sub(0.62).mul(up.sub(0.62)).mul(-700)).mul(0.6)))
-            .mul(float(1).sub(exp(up.sub(1.3).mul(up.sub(1.3)).mul(-700)).mul(0.6)));
-        // The last of the evening: pale and a little green low over the roofs, deep blue above.
-        const sky = mix(vec3(0.028, 0.05, 0.085), vec3(0.005, 0.01, 0.045), smoothstep(0, 1.2, up));
-        // The moon, far out of focus, in the upper panes: it climbs and sinks too slowly to see, and
-        // shows the more the darker the evening has grown.
-        const moonAt = vec2(half.mul(0.42), sin(u.air.mul(0.004)).mul(0.07).add(0.8));
-        const md = length(vec2(ox, up).sub(moonAt));
-        const moon = fadeOut(0.034, 0.062, md).mul(smoothstep(0, 0.06, md).mul(0.3).add(0.75));
-        const night = vec3(0.036, 0.042, 0.055).mul(moon);
-        wall.assign(mix(wall, sky.mul(A.key).add(night).mul(bars), pane));
+    const warm = vec3(...M.lamps.wash).mul(lit.mul(occlusion).mul(reach).mul(A.warm).mul(0.032 * M.drapes));
+    const cloth = cool.add(warm).toVar();
+    if (M.parting) {
+        const ox = w.x.sub(u.ext.x.mul(M.parting.x)).toVar();
+        // Narrow under the rail, opening toward the floor; the edges follow the folds.
+        const half = smoothstep(0, 1.3, drop).mul(0.7).add(0.3).mul(M.parting.half)
+            .add(wander.sub(0.5).mul(0.06))
+            .add(height.mul(0.018))
+            .toVar();
+        const gap = ox.abs().sub(half).toVar();
+        const open = fadeOut(-0.02, 0.014, gap).mul(smoothstep(0.02, 0.12, drop));
+        // Night outside, darker than the lit cloth: a little evening blue low over the roofs.
+        const sky = mix(vec3(0.011, 0.02, 0.04), vec3(0.002, 0.004, 0.017), smoothstep(0.2, 1.5, w.y.add(0.4)));
+        // The moon, far out of focus, half hidden by a drape: it climbs and sinks too slowly to
+        // see, and shows the more the darker the evening has grown.
+        const moonAt = vec2(M.parting.half * 0.3, rail.sub(sin(u.air.mul(0.004)).mul(0.05).add(0.62)));
+        const md = length(vec2(ox, w.y).sub(moonAt));
+        const moon = fadeOut(0.036, 0.064, md).mul(smoothstep(0, 0.06, md).mul(0.3).add(0.75));
+        const evening = sky.mul(A.key).add(vec3(0.04, 0.046, 0.06).mul(moon));
+        cloth.assign(mix(cloth, evening, open));
     }
+    // The heading hangs from rings on the rail, sagging a little between them.
+    const top = rail.sub(float(1).sub(cos(pleat.mul(0.5)).abs()).mul(0.006)).toVar();
+    const hung = smoothstep(0.008, -0.008, w.y.sub(top));
+    // Above it, the plaster of the wall, lit a little less than the cloth.
+    const plaster = mix(K.VIOLET, K.BLUE, 0.6).mul(fall.mul(charge).mul(A.wall).mul(0.035 * M.drapes));
+    const wall = mix(plaster, cloth, hung).toVar();
+    // The rail: a dark rod whose underside catches the globe's light.
+    const rod = w.y.sub(rail).sub(0.013).toVar();
+    const bar = fadeOut(0.006, 0.013, rod.abs());
+    const under = rod.add(0.007).div(0.004);
+    const lip = exp(under.mul(under).negate()).mul(fall).mul(charge).mul(0.03 * M.drapes);
+    wall.assign(mix(wall, vec3(0.0012, 0.0013, 0.002), bar.mul(0.9)).add(mix(K.VIOLET, K.MAGENTA, 0.3).mul(lip)));
     return wall;
 }
 
@@ -393,7 +429,7 @@ export function paintRoom(rp, u, {
         }));
     } else if (M.drapes > 0) {
         col.addAssign(paintWall(at, u, {
-            horizonY, K, M, A, charge,
+            K, M, A, charge,
         }));
     }
     if (lamps.count) {

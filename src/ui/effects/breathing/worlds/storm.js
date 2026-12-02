@@ -668,7 +668,9 @@ function paintSpark(g, ev, pxg, K) {
  * The versions of this world a visit can show (stage/breath-moods.js); the first is the poster's.
  * Colours are linear RGB (see paletteOf). `lamps` are the room's drifting lights (their tints, how
  * bright, the colour of their light on the drapes, their glint on the glass); `drapes` how much
- * the far wall's cloth shows; `window` swaps drapes and lamps for a rainy window onto a city;
+ * the far wall's cloth shows; `parting` where two drapes are pulled apart onto the evening (x as a
+ * fraction of the half-width, the gap's half-width at the floor); `window` swaps drapes and lamps
+ * for a rainy window onto a city;
  * `neon` hangs two signs on the far wall (their colours); `smoke` how much the hanging smoke shows
  * and how fast it moves; `lacquer` the table's own colour; `dust` the motes'; `touch`/`spark` the
  * rare events (period s, chance per period); `airs` what this mood changes in the shared airs.
@@ -699,7 +701,7 @@ export const MOODS = Object.freeze([
             tints: WARM_LAMPS, gain: 1, wash: [1.0, 0.5, 0.2], glint: [1.0, 0.7, 0.42],
         },
         drapes: 1,
-        casement: { x: -0.63, half: 0.165 },
+        parting: { x: -0.63, half: 0.12 },
         window: false,
         smoke: { gain: 1, speed: 1 },
         lacquer: [0.002, 0.0022, 0.0052],
@@ -818,7 +820,7 @@ export const MOODS = Object.freeze([
  *   lamps, lampTone   how bright the room's lamps are and the colour they lean to
  *   wall, warm        how far the globe's light carries on the drapes, and the lamps' light on them
  *   haze              how much smoke hangs in the air (the globe lights it)
- *   key               how much evening is left in the casement and in its image on the glass
+ *   key               how much evening shows between the parted drapes and in its image on the glass
  *   gas               the filaments' colour: below 0 they turn to the pink end, above to the blue
  *   lace              1: every filament lit, fine, widely forked; 0: a few bold, thick streamers
  *   sway              how widely the threads sway
