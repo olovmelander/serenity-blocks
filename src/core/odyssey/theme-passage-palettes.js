@@ -69,6 +69,6 @@ export const ODYSSEY_THEME_PASSAGE_PALETTES = Object.freeze({
     'void-ember': ['#f4a734', '#c24f08', '#d8761c', '#400303', 0.28],
     'voltage-storm': ['#cedcff', '#3b5893', '#7d94c4', '#0c1c4b', 0.31],
     waves: ['#e8dbde', '#e59c80', '#679797', '#676466', 0.62],
-    winter: ['#c2fefb', '#2decb0', '#5597b8', '#2f618c', 0.68],
+    winter: ['#9efbec', '#7a94be', '#4feeb7', '#4e6a8f', 0.64],
     wolfhour: ['#cfced2', '#606f8b', '#929aab', '#131723', 0.35],
 });

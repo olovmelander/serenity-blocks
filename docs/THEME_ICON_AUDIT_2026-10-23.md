@@ -87,3 +87,47 @@ after their icon was made still match their worlds.
   separately.
 - The other images in `public/assets/themes/` (`astral-weave-icon.png`, `blood-moon-icon.png` and
   the six `*-hub-icon.png`) are referenced by nothing and were left as they are.
+
+## 2026-12-02: Winter re-baked, Stellar Velocity kept
+
+Pass 7 of the 2026-11-30 UI audit (`docs/MENU_UI_OVERHAUL_2026-10.md` §10) flagged twelve icons
+whose worlds had changed a lot since their bake, and two of them for their palettes. The icon now
+feeds three things: the picker and Hub card, the Odyssey orb and its passage colours, and, since
+2026-12-01, the solo HUD's world key (§11 there). A stale icon is wrong in all three places. The
+first two to be checked were Winter and Stellar Velocity.
+
+**Winter: re-baked.** The old icon was the fox of light alone, a neon-green spirit from the
+contour-veil era (the recipe in `docs/WINTER_FOX_FIRES_OVERHAUL_2026-10.md`). Today's world is a
+white spruce valley under the aurora, with a moon, an arctic fox and a polar bear. The new icon is
+that valley in the deepest hour, with clear air and curtains. The fox of light is halfway across
+the sky on a four-line clear, so the theme's idea ("fox fires") is still the subject. On the snow,
+the bear stands up to watch it and the fox stands below.
+
+| theme | query | crop, centre | contrast, saturation, gamma |
+| --- | --- | --- | --- |
+| winter | `t=20&still=1&level=5&weather=clear&form=curtains&event=quad&lines=4&eventAge=5&icon=1&iconFov=46&iconYaw=-0.22&iconPitch=0.12` | 0.96 | 1, 1, 1 |
+
+- **Capture:** 1024 × 1024 at High through `.claude/skills/webgpu-threejs-tsl/scripts/shot.mjs` (a
+  private headless Chrome on the RTX, `maxFps=30`, 4.5 s settle, clean console), on a private dev
+  server.
+- **Disc:** the alpha was copied from the old icon, so the disc is exactly the same. The PNG was
+  re-packed losslessly (373 KB).
+- **Rejected framings:**
+  - The rest view: reads as a generic snowfield at 88 px.
+  - The bear or fox lens: white on white.
+  - The lighter hours: too little contrast between sky and snow.
+  - The spirit earlier in its run (`eventAge=3.5`): its head leaves the disc.
+- **Palette:** the passage palettes were re-baked. Winter's row went from `#c2fefb #2decb0 #5597b8
+  #2f618c` to `#9efbec #7a94be #4feeb7 #4e6a8f`.
+  - The body is now the snow's lavender blue, not neon green.
+  - The world key went from steel blue `#5597b8` (invisible on the rail over Winter's blue sky) to
+    the aurora's green `#4feeb7`.
+  - The HUD labels went from `#8eb6bf` to `#79bbba`.
+
+**Stellar Velocity: kept.** The audit compared its icon (rainbow rings round a white sun) with a
+frame that had no pieces laid. The rings are the hoops that locked pieces lay on the course, and
+they are still in today's world. A fresh frame with ten locks (`t=20&icon=1&iconFov=36&locks=10`)
+gives almost the same picture as the icon. The six voyage regions all read the same at 88 px (a
+white sun in teal cloud). The level palettes (violet, amber) are the run's later colours, not its
+first look. The starbow streaks (`combo=8`) read as speed but go hazy and busy at picker size. The
+icon and its palette row stay as they are.
