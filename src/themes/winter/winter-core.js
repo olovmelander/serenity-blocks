@@ -76,19 +76,100 @@ export function bearingFor(fraction, aspect) {
     return Math.atan(fraction * Math.tan(half));
 }
 
+// ── The rest frame ──────────────────────────────────────────────────────────────
+
+/** Half of what the rest camera sees at an aspect, as tangents: [across, up]. */
+export function restExtent(aspect, out = [0, 0]) {
+    const a = Math.max(0.2, Number.isFinite(aspect) ? aspect : 16 / 9);
+    out[1] = Math.tan((fovForAspect(a) * DEG) / 2);
+    out[0] = out[1] * a;
+    return out;
+}
+
+const extentScratch = [0, 0];
+
+/** The way (a unit vector) through a point of the rest frame (fractions, y down). */
+export function restRay(sx, sy, aspect, out = [0, 0, 0]) {
+    const [hx, hy] = restExtent(aspect, extentScratch);
+    const x = (sx * 2 - 1) * hx;
+    const y = (1 - sy * 2) * hy;
+    const c = Math.cos(REST_RIG.pitch);
+    const s = Math.sin(REST_RIG.pitch);
+    const wy = y * c + s;
+    const wz = y * s - c;
+    const len = Math.hypot(x, wy, wz);
+    out[0] = x / len;
+    out[1] = wy / len;
+    out[2] = wz / len;
+    return out;
+}
+
+/**
+ * Where a way from the eye stands in the rest frame (fractions, y down), and how far along the
+ * lens's axis a unit of it runs (`along`: 1 on the axis, less toward the frame's edge, 0 or
+ * less when it is not in front of the lens at all).
+ */
+export function restPoint(dx, dy, dz, aspect, out = { x: 0.5, y: 0.5, along: 1 }) {
+    const [hx, hy] = restExtent(aspect, extentScratch);
+    const c = Math.cos(REST_RIG.pitch);
+    const s = Math.sin(REST_RIG.pitch);
+    const len = Math.hypot(dx, dy, dz) || 1;
+    const along = (dy * s - dz * c) / len;
+    const up = (dy * c + dz * s) / len;
+    const safe = Math.max(along, 1e-4);
+    out.x = 0.5 + (0.5 * (dx / len)) / safe / hx;
+    out.y = 0.5 - (0.5 * up) / safe / hy;
+    out.along = along;
+    return out;
+}
+
 // ── The moon and the last light ─────────────────────────────────────────────────
 
-/** The moon: a fraction of the half width to the right, well up, and far larger than life. */
+/**
+ * The moon: far larger than life, on the right, over the stand of ghosts. `fraction` (of the
+ * half width) and `elevation` are its home, where it stands when nothing is in its way; where
+ * it really stands is the nearest clear sky to that for the board, the panels and the treetops
+ * the frame holds (moonPlace in winter-composition.js).
+ */
 export const MOON = Object.freeze({
-    fraction: 0.8,
-    elevation: 22.5 * DEG,
-    radius: 2.5 * DEG,
+    fraction: 0.7,
+    elevation: 20.5 * DEG,
+    radius: 2.8 * DEG,
     /** The ring of ice-light stands 22° from it, as it does. */
     halo: 22 * DEG,
+    /** Its face leans: its north stands this far left of straight up, as it does while it climbs. */
+    tilt: 22 * DEG,
+    /**
+     * It is a few days short of full: the share of its disc that is lit, and where on screen the
+     * light comes from (radians from the right, turning left: from the lower left, where the sun
+     * lies under the horizon behind the last light).
+     */
+    lit: 0.9,
+    sunFrom: 204 * DEG,
 });
 
-/** Unit vector toward the moon for an aspect. */
-export function moonDirection(aspect, out = [0, 0, 0]) {
+/**
+ * The way to the sun as the moon's own face sees it: x toward its east, y toward its north, z
+ * toward the eye. The sky's shader lights the ball with it.
+ */
+export function moonSunInFace(out = [0, 0, 0]) {
+    const phase = Math.acos(Math.max(-1, Math.min(1, 2 * MOON.lit - 1)));
+    const lx = Math.cos(MOON.sunFrom) * Math.sin(phase);
+    const ly = Math.sin(MOON.sunFrom) * Math.sin(phase);
+    const c = Math.cos(MOON.tilt);
+    const s = Math.sin(MOON.tilt);
+    out[0] = lx * c + ly * s;
+    out[1] = ly * c - lx * s;
+    out[2] = Math.cos(phase);
+    return out;
+}
+
+/**
+ * Unit vector toward the moon for an aspect: through `place` (a point of the rest frame, as
+ * moonPlace gives it) or, without one, at its home.
+ */
+export function moonDirection(aspect, out = [0, 0, 0], place = null) {
+    if (place) return restRay(place.x, place.y, aspect, out);
     const az = bearingFor(MOON.fraction, aspect);
     const c = Math.cos(MOON.elevation);
     out[0] = Math.sin(az) * c;

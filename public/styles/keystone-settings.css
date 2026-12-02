@@ -1,12 +1,14 @@
 /* =================================================================================
- * KEYSTONE — Settings (#settings-modal), also the pause sheet
+ * KEYSTONE — Settings (#settings-modal), also the pause's sheet view
  * ---------------------------------------------------------------------------------
  * The shared sheet (open corner, header, Close, footer hints) comes from
- * keystone-modals.css, loaded just before this file. Here: the Paused strip,
- * the section tabs, setting rows with helper text, Keystone toggles and spectrum
- * sliders, keycap binding tiles and the Controls sidebar.
- * Behaviour: src/ui/settings.js (tabs, pause context, captures), src/ui/modals.js
- * (open/close, scroll performance mode). Record: docs/MENU_UI_OVERHAUL_2026-10.md.
+ * keystone-modals.css, loaded just before this file. Here: the section tabs, setting
+ * rows with helper text, Keystone toggles and spectrum sliders, keycap binding tiles
+ * and the Controls sidebar. In a game the modal opens on the pause plate
+ * (keystone-pause.css, loaded after this file) and this sheet is one step in from it.
+ * Behaviour: src/ui/settings.js (tabs, pause context, captures), src/ui/pause-plate.js
+ * (the two views), src/ui/modals.js (open/close, scroll performance mode).
+ * Record: docs/MENU_UI_OVERHAUL_2026-10.md.
  *
  * Replaces settings-aaa.css. Zero backdrop-filter (a previous perf pass made it so):
  * Settings opens over live gameplay. The scroll-performance rules for
@@ -48,119 +50,15 @@
     filter: none;
 }
 
-/* ---- Paused strip (while a game is in progress, and Odyssey's journey between orbs) -- */
-#settings-modal .settings-pause {
+/* ---- In a game: one step in from the pause plate ------------------------------------- */
+/* Close, Esc and B go back to the plate there (pause-plate.js), so the sheet says "Back". */
+#settings-modal :is(.settings-close__back, .settings-foot__back),
+#settings-modal:is([data-context='pause'], [data-context='journey']) :is(.settings-close__word, .settings-foot__close) {
     display: none;
 }
 
-#settings-modal[data-context='pause'] .settings-pause,
-#settings-modal[data-context='journey'] .settings-pause {
-    position: relative;
-    display: flex;
-    flex: none;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px 20px;
-    margin: clamp(16px, 2.6vh, 24px) var(--sb-sheet-pad) 0;
-    padding: 14px 14px 14px 18px;
-    border: 1px solid rgba(var(--sb-mint-rgb), 0.3);
-    border-radius: var(--sb-r-lg);
-    background: linear-gradient(90deg, rgba(var(--sb-mint-rgb), 0.13), rgba(var(--sb-mint-rgb), 0.03) 72%);
-}
-
-#settings-modal .settings-pause__state {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    min-width: 0;
-}
-
-/* Two tiles: the pause sign, breathing slowly while the game waits. */
-#settings-modal .settings-pause__glyph {
-    display: inline-flex;
-    gap: 5px;
-    flex: none;
-}
-
-#settings-modal .settings-pause__glyph i {
-    width: 7px;
-    height: 22px;
-    border-radius: 2px;
-    background: var(--sb-mint);
-    box-shadow: 0 0 12px rgba(var(--sb-mint-rgb), 0.45);
-    animation: sb-pause-breathe var(--sb-breath) var(--sb-ease-breathe) infinite;
-}
-
-@keyframes sb-pause-breathe {
-    0%, 100% { opacity: 0.55; }
-    50% { opacity: 1; }
-}
-
-/* Between orbs nothing is paused: the journey strip keeps the ways out, not the sign. */
-#settings-modal[data-context='journey'] .settings-pause__glyph {
-    display: none;
-}
-
-#settings-modal .settings-pause__title {
-    margin: 0;
-    color: var(--sb-text);
-    font: 700 1.125rem / 1.1 var(--sb-font-display);
-}
-
-#settings-modal .settings-pause__note {
-    margin: 5px 0 0;
-    color: var(--sb-text-muted);
-    font: 500 var(--sb-fs-small) / 1.4 var(--sb-font-text);
-}
-
-#settings-modal .settings-pause__actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-
-#settings-modal .settings-pause__resume {
-    min-width: 150px;
-}
-
-/* Odyssey's Retry orb and Back to map only exist mid-orb, Chapters only on the map. */
-#settings-modal .settings-pause__actions .sb-btn[hidden] {
-    display: none;
-}
-
-/* Quit game (desktop builds, src/ui/desktop-quit.js) is the way out of the game, not back into
-   it: the actions take a row of their own and Quit keeps to its far end, quieter than the
-   rest until its first press arms it. */
-#settings-modal .settings-pause__actions:has(> .settings-pause__quit:not([hidden])) {
-    flex: 1 1 100%;
-}
-
-#settings-modal .settings-pause__quit {
-    margin-left: auto;
-    color: var(--sb-text-muted);
-}
-
-#settings-modal .settings-pause__quit:hover,
-#settings-modal .settings-pause__quit:focus-visible {
-    color: var(--sb-text);
-}
-
-#settings-modal .settings-pause__quit.is-confirming {
-    color: var(--sb-danger);
-    border-color: rgba(var(--sb-danger-rgb), 0.5);
-    background: rgba(var(--sb-danger-rgb), 0.1);
-}
-
-/* In a game, Resume is the way back (Back to the map on Odyssey's); Close would say it twice. */
-#settings-modal[data-context='pause'] #close-settings,
-#settings-modal[data-context='journey'] #close-settings {
-    display: none;
-}
-
-#settings-modal[data-context='pause'] .settings-header,
-#settings-modal[data-context='journey'] .settings-header {
-    padding-top: 18px;
+#settings-modal:is([data-context='pause'], [data-context='journey']) :is(.settings-close__back, .settings-foot__back) {
+    display: inline;
 }
 
 /* ---- Header -------------------------------------------------------------------------- */
@@ -981,20 +879,11 @@
     color: var(--sb-text);
 }
 
-/* ---- Footer hints: Close or Resume, by context ------------------------------------- */
+/* ---- Footer hints (Close, or Back in a game: the rule near the top) ------------------ */
 #settings-modal .settings-foot {
     justify-content: flex-end;
     padding-top: 12px;
     padding-bottom: 14px;
-}
-
-#settings-modal .settings-foot__resume,
-#settings-modal[data-context='pause'] .settings-foot__close {
-    display: none;
-}
-
-#settings-modal[data-context='pause'] .settings-foot__resume {
-    display: inline;
 }
 
 /* ---- Responsive ------------------------------------------------------------------------ */
@@ -1009,13 +898,6 @@
     #settings-modal .settings-tabs,
     #high-scores-modal .hs-tabs {
         margin-bottom: 10px;
-    }
-
-    #settings-modal[data-context='pause'] .settings-pause,
-    #settings-modal[data-context='journey'] .settings-pause {
-        margin-top: 14px;
-        padding-top: 10px;
-        padding-bottom: 10px;
     }
 }
 
@@ -1092,14 +974,6 @@
     #settings-modal .controls-subtab:not([aria-current='true']) {
         border-color: var(--sb-line);
     }
-
-    #settings-modal .settings-pause__actions {
-        width: 100%;
-    }
-
-    #settings-modal .settings-pause__actions .sb-btn {
-        flex: 1 1 auto;
-    }
 }
 
 /* Touch-first devices: no key hints, so no footer either. */
@@ -1112,7 +986,6 @@
 /* ---- Reduced motion ------------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
     #settings-modal .settings-tab-content.active,
-    #settings-modal .settings-pause__glyph i,
     #settings-modal .key-input.listening {
         animation: none !important;
     }

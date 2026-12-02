@@ -52,6 +52,7 @@ import { POST_LOOK, WinterPost, createPassThroughPipeline } from './winter-post.
 import { PLAYER_SLOTS, readLayoutRects } from './winter-composition.js';
 import { WINTER_EVENT_HANDLERS, WinterDirector } from './winter-director.js';
 import { approach } from './winter-core.js';
+import { winterBakes } from './winter-bakes.js';
 
 const THEME_ID = 'winter';
 const LOG_PREFIX = '[Winter]';
@@ -209,6 +210,9 @@ export default class WinterTheme extends BaseTheme {
         this.quality = this.pendingQuality ?? normalizeQuality(readSetting(null, 'effectQuality'));
         this.pendingQuality = null;
 
+        // The moon's face is drawn in a worker while the renderer comes up; the world waits on it
+        // in load() and its build finds it in the bake cache.
+        winterBakes(this.quality);
         const renderer = await this.createRenderer(ownerGeneration);
         if (!renderer) return; // cancelled: BaseTheme retires the stale start
         if (!isCurrent()) {

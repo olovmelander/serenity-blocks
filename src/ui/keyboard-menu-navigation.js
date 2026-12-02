@@ -14,7 +14,7 @@
  * own axis adjusts it (left and right on a slider, a segmented toggle or a tab strip).
  */
 import { SpatialNavigation } from './spatial-navigation.js';
-import { getOpenSheet, getSheetInitialFocus } from './sheet-input.js';
+import { getOpenSheet, getSheetContainer, getSheetInitialFocus } from './sheet-input.js';
 import { getTopLayerElement } from './components/mp-sheet.js';
 import { openSelectList } from './components/cosmic-select.js';
 
@@ -86,7 +86,7 @@ export function getKeyboardMenuScope(doc = globalThis.document) {
     if (open) {
         // Odyssey's inert cue still owns input, but nothing in it can take focus.
         if (open.element.inert) return null;
-        const container = /** @type {HTMLElement} */ (open.element.querySelector?.('.modal-content')) || open.element;
+        const container = /** @type {HTMLElement} */ (getSheetContainer(open.element));
         return { element: open.element, container, sheet: open.sheet };
     }
     const layer = getTopLayerElement();

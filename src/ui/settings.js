@@ -1,8 +1,9 @@
 /**
  * @fileoverview Settings Management for Serenity Blocks
  * Handles game settings, persistence to localStorage, and settings UI.
- * The Settings sheet (also the pause sheet in a game) is a Keystone sheet:
- * public/styles/keystone-settings.css, docs/MENU_UI_OVERHAUL_2026-10.md.
+ * The Settings sheet is a Keystone sheet (public/styles/keystone-settings.css). In a game the
+ * same modal is the pause: it opens on the breath plate and the sheet is one step in
+ * (src/ui/pause-plate.js). Record: docs/MENU_UI_OVERHAUL_2026-10.md.
  */
 
 import { DEFAULT_SETTINGS, GAME_MODES } from '../core/constants.js';
@@ -17,6 +18,9 @@ import { findBoundAction, isBindableKey, normalizeBindingKey } from './binding-k
 import { armTwoPressQuit, canQuitDesktop } from './desktop-quit.js';
 import { mutedPlayers, onChatModerationChange, unmutePlayer } from './chat-moderation.js';
 import { captureEndedRecently } from './binding-capture-settle.js';
+import {
+    closePauseView, isPausePlate, openPauseView, openSheetFromPlate, readPauseState, writePausePlate,
+} from './pause-plate.js';
 
 /** Saved game modes the game has since renamed: Fault Lines became Stillfall (2026-10-18). */
 const RENAMED_GAME_MODES = Object.freeze({ 'fault-lines': GAME_MODES.STILLFALL });
@@ -1243,69 +1247,24 @@ function prepareBindingTile(input, listen) {
     });
 }
 
-const PAUSED_MODE_NAMES = {
-    single: 'Single Player',
-    infinity: 'Infinity',
-    serenity: 'Serenity',
-    odyssey: 'Odyssey',
-    'local-multiplayer': 'Local Versus',
-    'online-multiplayer': 'Online Versus',
-    stillfall: 'Stillfall',
-};
-
 /**
- * Settings doubles as the pause sheet: from the main menu it is just Settings; while a
- * game is in progress it gains the Paused strip with Resume and Main menu. Odyssey between
- * orbs (its map, a chapter's arrival, an orb's results) is in a mode but not in a game: the
- * journey strip keeps the ways out there without claiming anything is paused. Without it
- * the map's Settings had no Main menu or Hub at all.
+ * Settings is also the pause: from the main menu it is just Settings (`menu`); while a game
+ * is in progress (`pause`) it opens on the breath plate, with Resume and the ways out.
+ * Odyssey between orbs (its map, a chapter's arrival, an orb's results) is in a mode but not
+ * in a game: the `journey` plate keeps the ways out there without claiming anything is
+ * paused. The plate's words and Odyssey's rows are written here (pause-plate.js).
  * @param {HTMLElement} settingsModal
+ * @param {import('./pause-plate.js').PauseState} [state]
  * @returns {'pause'|'journey'|'menu'}
  */
-export function applySettingsContext(settingsModal) {
+export function applySettingsContext(settingsModal, state = readPauseState()) {
     if (!settingsModal) return 'menu';
-    const onMainMenu = Boolean(document.body?.classList?.contains('start-modal-open'));
-    const app = typeof window !== 'undefined' ? window.serenityBlocks : null;
-    const mode = onMainMenu ? null : app?.gameModeManager?.getCurrentMode?.();
-    const modeId = mode?.getModeId?.();
-    let context = 'menu';
-    if (mode?.isRunning) context = 'pause';
-    else if (modeId === 'odyssey' && mode.isActive) context = 'journey';
-    settingsModal.setAttribute?.('data-context', context);
-    if (context === 'menu') return context;
-
-    const online = modeId === 'online-multiplayer';
-    const name = PAUSED_MODE_NAMES[modeId];
-    const set = (selector, text) => {
-        const element = settingsModal.querySelector?.(selector);
-        if (element) element.textContent = text;
-    };
-    // Odyssey: an orb in progress can be retried or left for the map from here; the settled
-    // map opens its chapter list from here.
-    const orb = context === 'pause' && modeId === 'odyssey' && !mode.isInBoardView ? mode.currentLevelConfig : null;
-    const onMap = context === 'journey' && mode.isOnOdysseyMap?.() === true;
-    const offered = { retry: Boolean(orb), map: Boolean(orb), chapters: onMap };
-    settingsModal.querySelectorAll?.('.settings-pause__odyssey').forEach((button) => {
-        button.hidden = !offered[button.dataset?.odysseyAction];
-    });
-    if (context === 'journey') {
-        set('.settings-pause__title', 'Odyssey');
-        set('#settings-pause-note', onMap
-            ? 'Your journey is saved. The map waits where you left it.'
-            : 'Your journey is saved.');
-        set('#settings-resume-btn > span', onMap ? 'Back to the map' : 'Back to Odyssey');
-        return context;
-    }
-    set('.settings-pause__title', online ? 'Match in progress' : 'Paused');
-    let note = name ? `${name} waits where you left it.` : 'Your game waits where you left it.';
-    if (online) note = 'Online matches keep going while Settings is open.';
-    if (orb) note = `Orb ${orb.id} · ${orb.name} waits where you left it.`;
-    set('#settings-pause-note', note);
-    set('#settings-resume-btn > span', online ? 'Back to the match' : 'Resume');
-    return context;
+    settingsModal.setAttribute?.('data-context', state.context);
+    if (state.context !== 'menu') writePausePlate(settingsModal, state);
+    return state.context;
 }
 
-/** Sheet behaviour: section keys, the pause strip, slider fills. */
+/** Sheet behaviour: section keys, the pause plate and its two views, slider fills. */
 function setupSettingsSheet(listen, signal) {
     const settingsModal = document.getElementById('settings-modal');
     if (!settingsModal) return;
@@ -1337,6 +1296,8 @@ function setupSettingsSheet(listen, signal) {
             if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
             const key = String(event.key || '').toLowerCase();
             if ((key !== 'q' && key !== 'e') || !settingsModal.classList.contains('visible')) return;
+            // The pause plate has no sections: Q and E wait for the sheet.
+            if (isPausePlate(settingsModal)) return;
             if (event.target?.closest?.('select, textarea, input:not([type="range"]):not([type="checkbox"])')) return;
             event.preventDefault();
             stepSettingsTab(settingsModal, key === 'e' ? 1 : -1)?.focus({ preventScroll: true });
@@ -1348,6 +1309,10 @@ function setupSettingsSheet(listen, signal) {
     if (resume) {
         listen(resume, 'click', () => document.getElementById('close-settings')?.click());
     }
+
+    // The plate's Settings row: on to the sheet. The game stays paused under it.
+    const openSheet = document.getElementById('pause-settings-btn');
+    if (openSheet) listen(openSheet, 'click', () => openSheetFromPlate(settingsModal));
 
     // Serenity Hub: close as Resume does, then open the Hub as its tile does. Both happen in
     // this task, so no frame of play runs between them; the Hub pauses again in the modes it
@@ -1369,7 +1334,7 @@ function setupSettingsSheet(listen, signal) {
         });
     });
 
-    // Quit game (desktop builds): the last way out, set apart at the end of the strip. Two
+    // Quit game (desktop builds): the last way out, the plate's last row. Two
     // presses, as the main menu's Quit; the desktop shell still runs the game's cleanup (the
     // Odyssey save, the run's autosave) before the window closes.
     const quit = document.getElementById('settings-quit-btn');
@@ -1387,12 +1352,17 @@ function setupSettingsSheet(listen, signal) {
     if (typeof window !== 'undefined') {
         listen(window, 'modalShown', (event) => {
             if (event.detail?.modalName !== 'settings') return;
-            applySettingsContext(settingsModal);
+            // In a game Settings opens on the pause plate, and the game steps aside.
+            const state = readPauseState();
+            applySettingsContext(settingsModal, state);
+            openPauseView(settingsModal, state);
             settingsModal.querySelectorAll?.('input[type="range"]').forEach(syncRangeFill);
         });
         // A sheet closed while Quit waited for its second press opens again unarmed.
         listen(window, 'modalHidden', (event) => {
-            if (event.detail?.modalName === 'settings') quitControl?.disarm();
+            if (event.detail?.modalName !== 'settings') return;
+            quitControl?.disarm();
+            closePauseView();
         });
     }
 }

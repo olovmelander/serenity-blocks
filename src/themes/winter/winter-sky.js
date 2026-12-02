@@ -6,12 +6,18 @@
  * also uses as the colour of distance), stars and the band of the galaxy, the fires themselves
  * (wAurora) in whatever form the night has given them, the corona when they break up overhead,
  * the spiral a twist winds them into, pillars of light over the far land, the high thin cloud
- * that drifts over on some nights, the moon with its seas, and the ring of ice-light that stands
- * 22° from it when there is ice in the air.
+ * that drifts over on some nights, the moon, and the ring of ice-light that stands 22° from it
+ * when there is ice in the air.
+ *
+ * The moon is a ball, not a disc: its face is a map drawn once on the CPU (winter-moon.js: seas,
+ * rayed craters, the ground's slopes), lit from where the sun lies under the horizon, a few days
+ * short of full, so its craters throw shade along the edge of the lit part. Its light is added
+ * to the air's, as the sky does it: in the twilight its seas take the sky's blue and its unlit
+ * edge is simply sky, and the fires burn in front of it.
  *
  * What only some of the sky needs is branched out, so the rest of the sky does not pay for it:
- * the moon's face is worked out on the moon, the corona, the spiral and the cloud only while
- * there is any.
+ * the moon's face is worked out on the moon and its glow near it, the corona, the spiral and the
+ * cloud only while there is any.
  */
 
 import * as THREE from 'three/webgpu';
@@ -20,7 +26,6 @@ import {
     If,
     abs,
     acos,
-    atan,
     cameraPosition,
     cameraViewMatrix,
     clamp,
@@ -39,14 +44,16 @@ import {
     smoothstep,
     sqrt,
     step,
+    texture,
     vec2,
     vec3,
     vec4,
 } from 'three/tsl';
 import {
-    DEG, LOOK, MOON, RANGE_TOP, wAurora, wCorona, wHash23, wPart, wPillars, wRange, wSky, wSkyTint, wSolidMaterial, wSq,
-    wSwirl, wVeil,
+    DEG, LOOK, MOON, RANGE_TOP, moonSunInFace, wAurora, wCorona, wHash23, wLuma, wPart, wPillars, wRange, wSky,
+    wSkyTint, wSolidMaterial, wSq, wSwirl, wVeil,
 } from './winter-tsl.js';
+import { MOON_ALBEDO_RANGE, MOON_FACE_PAD, MOON_SLOPE_RANGE } from './winter-moon.js';
 
 /** The dome's radius (metres): inside the far plane, beyond the last fell. */
 export const SKY_RADIUS = 30000;
@@ -102,6 +109,19 @@ export function createSky(u, {
         const snowing = min(u.weather.x.mul(1.6), 1.0);
         const seen = u.stars.mul(max(float(1.42).sub(u.weather.y.mul(0.75)).sub(snowing.mul(0.2)), 0.2)).toVar();
 
+        // ── Where the moon is ──
+        // Its disc is drawn in the lens's image plane, so it is round wherever the frame puts it:
+        // laid on the dome, a wide lens stretched it into an egg toward the corner it stands in.
+        // Its radius there is the egg's short axis (tan R over the cosine of its angle off the axis).
+        const cs = dot(dir, u.moonDir).toVar();
+        const vD = cameraViewMatrix.mul(vec4(dir, 0.0)).xyz;
+        const vM = cameraViewMatrix.mul(vec4(u.moonDir, 0.0)).xyz;
+        const offAxis = max(vM.z.negate(), 0.2);
+        const plane = vD.xy.div(max(vD.z.negate(), 0.05)).sub(vM.xy.div(offAxis));
+        const m = plane.mul(offAxis).div(u.moonFace.z).toVar();
+        const r = length(m).toVar();
+        const disc = smoothstep(float(1.0), float(1.0).sub(u.moonFace.y), r).mul(smoothstep(0.0, 0.2, cs)).toVar();
+
         // ── Stars: a jittered grid on the dome, each with its own beat ──
         const sp = dir.xz.div(dir.y.add(0.55)).mul(150.0);
         const cell = floor(sp);
@@ -156,8 +176,8 @@ export function createSky(u, {
             hidden.assign(veil.a);
             cloud.assign(veil.rgb);
         });
-        // (Stars go out behind it sooner than the fires do.)
-        col.addAssign(starlight.mul(u.breath).mul(max(float(1.0).sub(hidden.mul(1.6)), 0.0)));
+        // (Stars go out behind it sooner than the fires do, and none shows through the moon.)
+        col.addAssign(starlight.mul(u.breath).mul(max(float(1.0).sub(hidden.mul(1.6)), 0.0)).mul(float(1.0).sub(disc)));
         col.addAssign(fires);
         col.assign(mix(col, cloud, hidden));
 
@@ -170,47 +190,53 @@ export function createSky(u, {
         }
 
         // ── The moon ──
-        // The disc is drawn in the lens's image plane, so it is round wherever the frame puts it:
-        // laid on the dome, a wide lens stretched it into an egg toward the corner it stands in.
-        // Its radius there is the egg's short axis (tan R over the cosine of its angle off the axis).
-        const cs = dot(dir, u.moonDir).toVar();
-        const vD = cameraViewMatrix.mul(vec4(dir, 0.0)).xyz;
-        const vM = cameraViewMatrix.mul(vec4(u.moonDir, 0.0)).xyz;
-        const offAxis = max(vM.z.negate(), 0.2);
-        const plane = vD.xy.div(max(vD.z.negate(), 0.05)).sub(vM.xy.div(offAxis));
-        const m = plane.mul(offAxis).div(Math.tan(MOON.radius)).toVar();
-        const r = length(m).toVar();
-        const disc = smoothstep(1.0, 0.965, r).mul(smoothstep(0.0, 0.2, cs)).toVar();
+        // (How bright the hour's moonlight is, with a share of its own hue: the rest is the
+        // ivory of sunlit rock, which is what stands out against a cold sky.)
+        const moonLight = mix(vec3(wLuma(u.moonCol)), u.moonCol, LOOK.moonHue).toVar();
+        const through = float(1.0).sub(hidden.mul(0.6)).toVar();
+        /** How much of a pixel is the moon's lit face (its unlit edge is sky to everything else). */
+        const litFace = float(0.0).toVar();
         If(disc.greaterThan(0.0), () => {
-            const limb = sqrt(max(float(1.0).sub(r.mul(r)), 0.0));
-            // Its face, as the full moon's: dark seas with crisp shores, gathered in its upper half;
-            // bright highlands pitted with small craters; and a young crater low down whose rays
-            // run out over half the disc.
-            const broadSeas = u.noise(m.mul(0.3).add(vec2(0.31, 0.62))).r;
-            const smallSeas = u.noise(m.mul(0.62).add(vec2(0.13, 0.47))).a;
-            const fine = u.noise(m.mul(0.5).add(vec2(0.7, 0.2))).a;
-            const north = smoothstep(-0.6, 0.5, m.y.add(m.x.mul(0.2)));
-            const seaField = broadSeas.mul(0.7).add(smallSeas.mul(0.3)).add(north.mul(0.14)).sub(0.07);
-            const sea = smoothstep(LOOK.moonSeaFrom, LOOK.moonSeaFrom + 0.05, seaField.add(fine.sub(0.5).mul(0.08)));
-            const pit = m.mul(4.2);
-            const pitCell = floor(pit);
-            const ph = wHash23(pitCell);
-            // (A crater in one cell of four, anywhere in its cell, of any size: denser or centred,
-            // they lie on a visible grid.)
-            const pitD = length(fract(pit).sub(0.5).sub(ph.xy.sub(0.5).mul(0.72))).div(wSq(ph.z).mul(0.3).add(0.06));
-            const has = step(0.75, fract(ph.z.mul(7.31)));
-            const rim = exp(wSq(pitD.sub(1.0).div(0.25)).negate()).mul(has);
-            const floorDark = smoothstep(1.0, 0.6, pitD).mul(has);
-            const young = m.sub(vec2(-0.12, -0.58));
-            const youngR = length(young);
-            const spokes = u.noise(vec2(atan(young.y, young.x).mul(3.0), 0.43)).r;
-            const rays = smoothstep(0.55, 0.85, spokes).mul(exp(youngR.mul(-2.4))).mul(smoothstep(0.06, 0.12, youngR))
-                .add(exp(wSq(youngR.div(0.05)).negate()).mul(1.4));
-            const highland = float(0.82).add(fine.sub(0.5).mul(0.22)).add(rim.mul(0.22)).sub(floorDark.mul(0.1));
-            const albedo = mix(highland, float(LOOK.moonSea).add(fine.sub(0.5).mul(0.1)), sea).add(rays.mul(0.5));
-            const face = u.moonCol.mul(albedo).mul(limb.mul(0.2).add(0.8)).mul(LOOK.moonGain);
-            // (Cloud over it softens its face and keeps its own light.)
-            col.assign(mix(col, face.mul(float(1.0).sub(hidden.mul(0.55))).add(cloud.mul(hidden.mul(0.55))), disc));
+            // The map is the face seen from in front: the disc turned to the face's own north.
+            const tc = Math.cos(MOON.tilt);
+            const ts = Math.sin(MOON.tilt);
+            const q = vec2(m.x.mul(tc).add(m.y.mul(ts)), m.y.mul(tc).sub(m.x.mul(ts))).toVar();
+            const map = texture(u.moonTex, q.mul(0.5 / MOON_FACE_PAD).add(0.5)).level(u.moonFace.x);
+            // The ball's own normal, tipped by the ground's slope (east, north, and what that
+            // leaves toward the eye).
+            const nz = sqrt(max(float(1.0).sub(r.mul(r)), 0.0)).toVar();
+            const slope = map.yz.sub(0.5).mul(2 * MOON_SLOPE_RANGE * LOOK.moonRelief).toVar();
+            const n = normalize(vec3(q.sub(slope), nz.add(dot(slope, q).div(max(nz, 0.25)))));
+            // Lit as dust is: as bright at the limb as in the middle where the sun is high, and
+            // falling to nothing where it sets, so the edge of the lit part is soft and every
+            // crater along it holds a shadow.
+            const sun = moonSunInFace();
+            const mu0 = dot(n, vec3(sun[0], sun[1], sun[2])).toVar();
+            const lit = clamp(mu0.mul(2.0).div(max(mu0, 0.0).add(nz).add(0.02)), 0.0, 1.1);
+            const ground = map.x.mul(MOON_ALBEDO_RANGE);
+            // (The seas are a shade cooler than the highlands.)
+            const rock = mix(vec3(1.0, 0.945, 0.84), vec3(0.9, 0.93, 1.0), map.w);
+            const face = moonLight.mul(rock).mul(ground).mul(lit.add(LOOK.moonEarth)).mul(LOOK.moonGain);
+            // Its light is added to the air's, but where it is lit it stands before some of the
+            // air too: a moon that kept all of the twilight in front of it was a pale print of
+            // itself. (Cloud over it softens its face; the fires burn in front of it untouched.)
+            litFace.assign(disc.mul(smoothstep(0.0, 0.4, lit)));
+            col.subAssign(air.mul(float(1.0).sub(hidden)).mul(litFace).mul(LOOK.moonSolid));
+            col.addAssign(face.mul(disc).mul(through).mul(u.breath.mul(0.65).add(0.35)));
+        });
+        // Its glow: a little light hugging the limb, and where thin cloud lies over it the rings
+        // its droplets draw: a pale aureole, brown-red at its edge.
+        If(r.lessThan(9.0), () => {
+            const out = max(r.sub(1.0), 0.0).toVar();
+            const near = exp(out.div(-LOOK.moonGlowReach)).mul(LOOK.moonGlow);
+            const aureole = exp(wSq(out.div(1.5)).negate());
+            const rim = exp(wSq(r.sub(3.1).div(0.62)).negate());
+            const rings = vec3(0.86, 0.94, 1.0).mul(aureole).add(vec3(1.0, 0.56, 0.3).mul(rim).mul(0.42))
+                .mul(hidden)
+                .mul(LOOK.moonCorona);
+            // (The air and the cloud lie before the moon too: its unlit edge melts into their glow.)
+            const shown = smoothstep(0.0, 0.2, cs).mul(u.breath.mul(0.65).add(0.35));
+            col.addAssign(moonLight.mul(rings.add(near)).mul(shown));
         });
 
         // ── The ring of ice-light, 22° out: sharp and red inside, soft and blue outside ──
@@ -225,7 +251,8 @@ export function createSky(u, {
         col.addAssign(u.moonCol.mul(ringTone).mul(ring.mul(dogs).mul(u.halo).mul(0.55)).mul(horizon));
         // A pillar of moonlight above and below the disc: plate crystals settling in the coldest
         // air. It stands only when play runs hot (a fever, a back-to-back, a perfect clear).
-        const pillar = exp(wSq(m.x.div(0.5)).negate()).mul(exp(abs(m.y).div(-6.5))).mul(float(1.0).sub(disc));
+        // (It stands in the air before the moon: over its unlit edge as over the sky, off its lit face.)
+        const pillar = exp(wSq(m.x.div(0.5)).negate()).mul(exp(abs(m.y).div(-6.5))).mul(float(1.0).sub(litFace));
         col.addAssign(u.moonCol.mul(pillar.mul(u.heat.w).mul(0.55)).mul(horizon));
         return col;
     })();

@@ -18,6 +18,7 @@ import { csIcon } from './components/cosmic-icons.js';
 import { normalizeWheelDeltaToPixels } from '../utils/wheel-routing.js';
 import { SHEETS, getSheetInitialFocus, installSheetInput } from './sheet-input.js';
 import { installKeyboardMenuNavigation } from './keyboard-menu-navigation.js';
+import { backToPausePlate } from './pause-plate.js';
 import { isGameOverArmed, markGameOverShown } from './game-over-arm.js';
 import { statisticsForMode } from '../core/progression/score-statistics.js';
 import {
@@ -1190,10 +1191,13 @@ export function setupModalUI(modalManager, callbacks) {
     // handles the click event, so no additional handler needed here.
     // The icon's click listener is set up by SerenityHub.createHubIcon().
 
-    // Close settings button
+    // Close settings button. In a game the sheet is one step in from the pause plate: Close,
+    // Escape, B and Start go back to the plate there and the game stays paused; from the plate
+    // (and from the main menu's Settings) they close the modal, which resumes.
     const closeSettingsBtn = document.getElementById('close-settings');
     if (closeSettingsBtn) {
         closeSettingsBtn.addEventListener('click', () => {
+            if (backToPausePlate(modalManager.modals.settings)) return;
             closeSettingsModal(modalManager);
             if (onSettingsClose) onSettingsClose();
         });
@@ -1207,6 +1211,7 @@ export function setupModalUI(modalManager, callbacks) {
             && !event.repeat) {
             event.preventDefault();
             event.stopImmediatePropagation(); // Stop other handlers on same element
+            if (backToPausePlate(modalManager.modals.settings)) return;
             console.log('[Modals] Escape pressed, closing settings modal');
             closeSettingsModal(modalManager);
             if (onSettingsClose) onSettingsClose();

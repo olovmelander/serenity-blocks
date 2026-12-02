@@ -18,7 +18,8 @@ function createSheet() {
         { hidden: true, dataset: { odysseyAction: 'chapters' } },
     ];
     const byId = {
-        '.settings-pause__title': node(),
+        '#pause-mode': node(),
+        '#pause-title': node(),
         '#settings-pause-note': node(),
         '#settings-resume-btn > span': node(),
     };
@@ -39,7 +40,7 @@ function stubApp(mode, { onMainMenu = false } = {}) {
     vi.stubGlobal('window', { serenityBlocks: { gameModeManager: { getCurrentMode: () => mode } } });
 }
 
-describe('Odyssey pause sheet actions', () => {
+describe('Odyssey pause plate actions', () => {
     afterEach(() => {
         vi.unstubAllGlobals();
     });
@@ -56,7 +57,8 @@ describe('Odyssey pause sheet actions', () => {
         expect(applySettingsContext(sheet)).toBe('pause');
         expect(sheet.setAttribute).toHaveBeenCalledWith('data-context', 'pause');
         expect(buttons.map((button) => button.hidden)).toEqual([false, false, true]);
-        expect(byId['.settings-pause__title'].textContent).toBe('Paused');
+        expect(byId['#pause-mode'].textContent).toBe('Odyssey');
+        expect(byId['#pause-title'].textContent).toBe('Paused');
         expect(byId['#settings-pause-note'].textContent).toBe('Orb 7 · Mossy Hollow waits where you left it.');
         expect(byId['#settings-resume-btn > span'].textContent).toBe('Resume');
     });
@@ -91,13 +93,14 @@ describe('Odyssey pause sheet actions', () => {
         expect(applySettingsContext(sheet)).toBe('journey');
         expect(sheet.setAttribute).toHaveBeenCalledWith('data-context', 'journey');
         expect(buttons.map((button) => button.hidden)).toEqual([true, true, false]);
-        expect(byId['.settings-pause__title'].textContent).toBe('Odyssey');
-        expect(byId['#settings-pause-note'].textContent)
-            .toBe('Your journey is saved. The map waits where you left it.');
+        expect(byId['#pause-mode'].textContent).toBe('Odyssey');
+        expect(byId['#pause-title'].textContent).toBe('Journey saved');
+        expect(byId['#settings-pause-note'].textContent).toBe('The map waits where you left it.');
+        expect(byId['#settings-pause-note'].hidden).toBe(false);
         expect(byId['#settings-resume-btn > span'].textContent).toBe('Back to the map');
     });
 
-    it('keeps the journey strip over an arrival or results, without Chapters', () => {
+    it('keeps the journey plate over an arrival or results, without Chapters', () => {
         const { sheet, buttons, byId } = createSheet();
         stubApp({
             isRunning: false,
@@ -107,7 +110,9 @@ describe('Odyssey pause sheet actions', () => {
         });
         expect(applySettingsContext(sheet)).toBe('journey');
         expect(buttons.map((button) => button.hidden)).toEqual([true, true, true]);
-        expect(byId['#settings-pause-note'].textContent).toBe('Your journey is saved.');
+        expect(byId['#pause-title'].textContent).toBe('Journey saved');
+        expect(byId['#settings-pause-note'].textContent).toBe('');
+        expect(byId['#settings-pause-note'].hidden).toBe(true);
         expect(byId['#settings-resume-btn > span'].textContent).toBe('Back to Odyssey');
     });
 
