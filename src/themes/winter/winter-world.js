@@ -63,6 +63,7 @@ import {
     HOUR_KEYS,
     HUSH_HOLD,
     LOOK,
+    MOON,
     REST_RIG,
     RING_FADE,
     SKY_HOLD,
@@ -77,7 +78,9 @@ import {
     WIND,
     approach,
     bakeNoise,
+    bearingFor,
     clamp01,
+    createMoonTexture,
     createNoiseTexture,
     createShadowTexture,
     createWinterUniforms,
@@ -101,6 +104,8 @@ import {
 } from './winter-tsl.js';
 import { loadGhosts, planGhosts } from './winter-ghosts.js';
 import { SHADOW_RECT, bakeMoonShadows, buildGroundFan } from './winter-field.js';
+import { MOON_FACE_PAD, MOON_SEED, bakeMoonFace } from './winter-moon.js';
+import { winterBakes } from './winter-bakes.js';
 import { tierFor } from './winter-quality.js';
 import { createSky } from './winter-sky.js';
 import { createGround } from './winter-ground.js';
@@ -124,6 +129,7 @@ import { createBear, loadBear } from './winter-bear.js';
 import {
     boardFor, boardPoint, cardUnion, fallbackLayout,
 } from './winter-composition.js';
+import { moonPlace } from './winter-moon-seat.js';
 
 export { REST_RIG, fovForAspect };
 
@@ -166,6 +172,15 @@ const GUST_FADE = 3.2;
 /** Clears that may stand queued for a tree's load, and tail flicks for the rings on their way. */
 const MAX_DUMPS = 16;
 const MAX_FLICKS = 8;
+
+/** How much coarser than a pixel the moon's map is read (levels). */
+const MOON_LOD_BIAS = 0.4;
+/** How fast the moon glides to a new seat (per second: most of the way in a second and a half). */
+const MOON_GLIDE = 2.0;
+/** The world's first frames, in which the moon takes its seat at once: the layout is still arriving. */
+const MOON_SEATED_FRAMES = 45;
+/** How far the moon must have come to rest from where the trees' shadows were drawn for it (half a degree). */
+const MOON_SHADOW_SLACK = 0.0087;
 
 export class WinterWorld {
     /**
@@ -232,6 +247,21 @@ export class WinterWorld {
         this.layoutLive = false;
         /** The moon on screen (fractions, y down): where the post's glare hangs. */
         this.heart = { x: 0.9, y: 0.14 };
+        /**
+         * Where the moon is seated in the rest frame for this frame's shape and layout
+         * (winter-moon-seat.js), the way to it, and the way the trees' shadows were last drawn for.
+         * The moon itself (u.moonDir) glides to its seat when the layout moves it.
+         */
+        this.moonSeat = {
+            x: 0.83, y: 0.16, size: 1, radius: 0.065, clear: true,
+        };
+        /** How large it is drawn now, against MOON.radius (it eases to its seat's size). */
+        this.moonSize = 1;
+        this.moonAim = new THREE.Vector3(...moonDirection(this.aspect));
+        this.shadowsFor = new THREE.Vector3(0, 1, 0);
+        this._seatKey = '';
+        /** Frames drawn since the world was built: the moon takes its seat at once in the first of them. */
+        this.lived = 0;
         // It roams the snowfield with a mind of its own: hunts, crosses, sits and watches, rests, romps.
         this.mind = new RoamingFoxMind({ aspect: this.aspect, seed });
         this.visitorMind = new VisitorMind(this.aspect, ((seed ?? 0xf0c5) ^ 0xb1ce) >>> 0);
@@ -413,6 +443,8 @@ export class WinterWorld {
      * @returns {Promise<{ source: 'asset' | 'plan' }>}
      */
     async load() {
+        // (The moon's face is drawn off this thread meanwhile: winter-bakes.js. Never rejects.)
+        const baking = winterBakes(this.quality);
         if (!this.ghosts) this.ghosts = await loadGhosts();
         const { source } = this.ghosts;
         // The ground's fan and the moon shadows are arithmetic: done here, a step at a time,
@@ -424,8 +456,10 @@ export class WinterWorld {
         this._fan = buildGroundFan(this.tier.ground);
         await breath();
         if (this.disposed) return { source };
+        this.seatMoon();
         this._mask = this.shadowMask();
         await breath();
+        await baking;
         return { source };
     }
 
@@ -435,12 +469,15 @@ export class WinterWorld {
         const noise = createNoiseTexture(bakeNoise());
         if (!this._mask || this.plantedFor !== this.aspect) {
             this.plant();
+            this.seatMoon();
             this._mask = this.shadowMask();
         }
         const shadow = createShadowTexture(this._mask, Math.max(2, tier.shadows));
         this._mask = null;
-        this.textures.push(noise, shadow);
-        const u = createWinterUniforms({ noise, shadow });
+        // (The moon's face: found in the bake cache when the worker drew it, drawn here if not.)
+        const moon = createMoonTexture(bakeMoonFace(MOON_SEED, tier.moon), tier.moon);
+        this.textures.push(noise, shadow, moon);
+        const u = createWinterUniforms({ noise, shadow, moon });
         u.shadowRect.value.set(SHADOW_RECT.x0, SHADOW_RECT.z0, 1 / SHADOW_RECT.width, 1 / SHADOW_RECT.depth);
         this.u = u;
 
@@ -526,11 +563,12 @@ export class WinterWorld {
         }));
     }
 
-    /** What the trees throw on the snow, for the moon as this frame's shape has it. */
+    /** What the trees throw on the snow, for the moon where it is seated. */
     shadowMask() {
         const size = this.tier.shadows;
+        this.shadowsFor.copy(this.moonAim);
         if (!(size > 0)) return new Uint8Array(4).fill(255);
-        return bakeMoonShadows(this.trees, this.ghosts, moonDirection(this.aspect), size);
+        return bakeMoonShadows(this.trees, this.ghosts, this.moonAim.toArray(), size);
     }
 
     addPart(name, part) {
@@ -552,10 +590,12 @@ export class WinterWorld {
         if (this.u && bufferWidth > 0 && bufferHeight > 0) this.u.viewport.value.set(bufferWidth, bufferHeight);
         if (Number.isFinite(aspect) && aspect > 0 && aspect !== this.aspect) {
             this.aspect = aspect;
+            if (!this.layoutLive) this.layout = fallbackLayout(this.aspect * 1000, 1000);
             this.compose();
         } else if (this.u) this.fitGlints();
         if (!this.layoutLive) this.layout = fallbackLayout(this.aspect * 1000, 1000);
         this.showFoxes();
+        this.seatMoon();
     }
 
     /**
@@ -563,13 +603,56 @@ export class WinterWorld {
      * events then aim at where the solo board would be.
      */
     setLayout(rects, aspect) {
-        if (Number.isFinite(aspect) && aspect > 0 && aspect !== this.aspect) {
-            this.aspect = aspect;
-            this.compose();
-        }
+        const reshaped = Number.isFinite(aspect) && aspect > 0 && aspect !== this.aspect;
+        if (reshaped) this.aspect = aspect;
         this.layoutLive = Boolean(rects);
         this.layout = rects || fallbackLayout(this.aspect * 1000, 1000);
+        if (reshaped) this.compose();
         this.showFoxes();
+        this.seatMoon();
+    }
+
+    /**
+     * Seat the moon in the clear sky this frame's shape and layout leave it (moonPlace). When the
+     * layout moves its seat it glides there (update()); a new shape of frame, a capture and the
+     * world's first frames put it there at once.
+     */
+    seatMoon(atOnce = false) {
+        const { cards = null, hud = null, rail = null } = this.layout ?? {};
+        const key = `${this.aspect}|${JSON.stringify(cards)}|${JSON.stringify(hud)}|${JSON.stringify(rail)}`;
+        if (key !== this._seatKey) {
+            this._seatKey = key;
+            moonPlace(this.aspect, this.layout, this.moonSeat);
+            const aim = moonDirection(this.aspect, this._from, this.moonSeat);
+            this.moonAim.set(aim[0], aim[1], aim[2]);
+        }
+        if (!this.u) return;
+        if (atOnce || this.capture || this.reducedMotion || this.lived < MOON_SEATED_FRAMES) {
+            this.u.moonDir.value.copy(this.moonAim);
+            this.moonSize = this.moonSeat.size;
+        }
+    }
+
+    /**
+     * The moon on its way to its seat, and the trees' shadows drawn again once it has come to
+     * rest somewhere new (they are tens of milliseconds: not while it moves, and not for a hair).
+     */
+    glideMoon(dt) {
+        const moon = this.u.moonDir.value;
+        const off = moon.distanceToSquared(this.moonAim);
+        const grow = this.moonSeat.size - this.moonSize;
+        if (off > 1e-9 || Math.abs(grow) > 1e-4) {
+            const k = approach(MOON_GLIDE, dt);
+            moon.lerp(this.moonAim, k).normalize();
+            if (moon.distanceToSquared(this.moonAim) < 1e-9) moon.copy(this.moonAim);
+            this.moonSize = Math.abs(grow) > 1e-3 ? this.moonSize + grow * k : this.moonSeat.size;
+            return;
+        }
+        if (this.shadowsFor.distanceToSquared(this.moonAim) > MOON_SHADOW_SLACK * MOON_SHADOW_SLACK && this.treePart) {
+            if (this.shadowCool > 0) this.shadowDue = true;
+            else this.redrawShadows();
+            this.shadowCool = 8;
+        }
     }
 
     /**
@@ -704,14 +787,14 @@ export class WinterWorld {
      * are laid out in fractions of the frame's half width, so an upright screen keeps them all.
      */
     compose() {
-        const moon = moonDirection(this.aspect);
         const glow = glowDirection(this.aspect);
         this.mind.setAspect(this.aspect);
         this.visitorMind.setAspect(this.aspect);
         this.bearMind.setAspect(this.aspect, this.time);
         this.showFoxes();
+        // (A new shape of frame is a new picture: the moon is in its seat at once.)
+        this.seatMoon(true);
         if (!this.u) return;
-        this.u.moonDir.value.set(moon[0], moon[1], moon[2]);
         this.u.glowDir.value.set(glow[0], glow[1]);
         // The corona's rays converge just over the top of the frame, above the board.
         const over = REST_RIG.pitch + (fovForAspect(this.aspect) * DEG) / 2 + 5 * DEG;
@@ -719,8 +802,9 @@ export class WinterWorld {
         this.u.coronaRight.value.set(1, 0, 0);
         this.u.coronaUp.value.set(0, Math.cos(over), Math.sin(over));
         this.fitGlints();
-        // (Between about 10:9 and 2:1 the frame holds its planned 38°: nothing moves.)
-        const moved = this.plantedFor === null || Math.abs(moonDirection(this.plantedFor)[0] - moon[0]) > 1e-4;
+        // (Between about 10:9 and 2:1 the frame holds its planned 38°: no tree moves.)
+        const moved = this.plantedFor === null
+            || Math.abs(bearingFor(1, this.plantedFor) - bearingFor(1, this.aspect)) > 1e-4;
         if (moved && this.treePart) {
             this.plant();
             this.treePart.plant(this.trees);
@@ -790,6 +874,15 @@ export class WinterWorld {
         this._ray.project(camera);
         this.heart.x = Math.max(-0.5, Math.min(1.5, this._ray.x * 0.5 + 0.5));
         this.heart.y = Math.max(-0.5, Math.min(1.5, 0.5 - this._ray.y * 0.5));
+        // How large its disc is drawn (buffer pixels): the level of its map a pixel covers (a
+        // little coarser: a crater's lit rim beside its shadow is a pixel that crawls as the view
+        // breathes), and an edge a pixel and a half wide.
+        const offAxis = Math.max(0.2, -this._ray.set(d.x, d.y, d.z).transformDirection(camera.matrixWorldInverse).z);
+        const tanR = Math.tan(MOON.radius) * this.moonSize;
+        const pixels = Math.max(2, (tanR / offAxis) * this.u.pxScale.value);
+        const texels = this.tier.moon / (2 * MOON_FACE_PAD);
+        const level = Math.max(0, Math.log2(texels / pixels) + MOON_LOD_BIAS);
+        this.u.moonFace.value.set(level, Math.min(0.5, 1.5 / pixels), tanR, 0);
     }
 
     /** The point `depth` metres along the ray through a screen point (fractions, y down). */
@@ -1553,6 +1646,8 @@ export class WinterWorld {
         this.time = sim.time;
         const t = this.time;
         const motion = this.reducedMotion ? 0.3 : 1;
+        this.lived += 1;
+        this.glideMoon(dt);
 
         // ── The heat of play: what the whole night spends ──
         const play = this.play.sample(t);
@@ -2102,6 +2197,10 @@ export class WinterWorld {
             closing: this.closing,
             counts: { ...this.counts },
             source: this.ghosts?.source ?? null,
+            // Where the moon is seated in the frame, and whether that is clear sky.
+            moon: {
+                x: this.moonSeat.x, y: this.moonSeat.y, size: this.moonSeat.size, clear: this.moonSeat.clear,
+            },
             trees: this.trees.length,
             treeTriangles: this.treePart?.triangles ?? 0,
             groundVertices: this.parts.ground?.vertices ?? 0,

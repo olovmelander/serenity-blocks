@@ -14,10 +14,11 @@ import * as THREE from 'three/webgpu';
 import { WINTER_PARTS, WinterWorld } from '../../src/themes/winter/winter-world.js';
 import { planGhosts } from '../../src/themes/winter/winter-ghosts.js';
 import {
-    EYE, FRAME_TREES, GUST_SLOTS, HOURS, HOUR_KEYS, HUSH_HOLD, REST_RIG, RING_SLOTS, SKY_LET_GO, SKY_SLOTS, SPARK_RISE,
-    SPIRIT_RUN, STRUM_SLOTS,
+    EYE, FRAME_TREES, GUST_SLOTS, HOURS, HOUR_KEYS, HUSH_HOLD, MOON, REST_RIG, RING_SLOTS, SKY_LET_GO, SKY_SLOTS,
+    SPARK_RISE, SPIRIT_RUN, STRUM_SLOTS,
     bearingFor, fovForAspect, groundHeight, moonDirection, pieceColor, powerForCombo,
 } from '../../src/themes/winter/winter-core.js';
+import { moonPlace } from '../../src/themes/winter/winter-moon-seat.js';
 import { SHADOW_RECT } from '../../src/themes/winter/winter-field.js';
 import { BEAM_ROWS, BEAM_SETS } from '../../src/themes/winter/winter-fx.js';
 import { spiritPath } from '../../src/themes/winter/winter-fox.js';
@@ -30,6 +31,8 @@ import {
 
 const LANDSCAPE = [1600, 900];
 const PORTRAIT = [430, 932];
+/** The way to the moon's seat for a world's frame and layout (winter-moon-seat.js). */
+const seated = (world) => moonDirection(world.aspect, [0, 0, 0], moonPlace(world.aspect, world.layout));
 /** The tier most of these worlds are built at: every part, small pools, a small shadow map. */
 const TIER = 'Low';
 
@@ -218,7 +221,7 @@ describe('WinterWorld: what it builds', () => {
         expect(scene.children).toHaveLength(0);
         // Built afterwards, it is laid out for the frame it was told about.
         world.build();
-        expect(world.u.moonDir.value.x).toBeCloseTo(moonDirection(430 / 932)[0], 12);
+        expect(world.u.moonDir.value.x).toBeCloseTo(seated(world)[0], 12);
         const [first] = world.trees;
         expect(Math.atan2(first.x, -first.z)).toBeCloseTo(bearingFor(FRAME_TREES[0][0], 430 / 932), 9);
         world.dispose();
@@ -1591,7 +1594,7 @@ describe('WinterWorld: the frame\'s shape', () => {
             expect(sum(drawables(world.parts.trees).map((mesh) => mesh.count))).toBe(world.trees.length);
             // The moon stands nearer the middle, its shadows are drawn again...
             expect(world.u.moonDir.value.x).toBeLessThan(wide.moon);
-            expect(world.u.moonDir.value.toArray()).toEqual(moonDirection(world.aspect));
+            expect(world.u.moonDir.value.toArray()).toEqual(seated(world));
             expect(world.u.shadowTex.version).toBeGreaterThan(wide.shadow);
             expect(Array.from(world.u.shadowTex.image.data)).not.toEqual(wide.mask);
             // ...the snow the fox roams is drawn nearer, and the events still have a board to aim at.
@@ -1722,6 +1725,128 @@ describe('WinterWorld: the polar bear on the lake', () => {
         expect(world.bearMind.pose.over).toBeNull();
         expect(world.bearMind.pose.x).toBeCloseTo(early.x, 6);
         expect(world.bearMind.pose.z).toBeCloseTo(early.z, 6);
+        world.dispose();
+    });
+});
+
+describe('WinterWorld: the moon', () => {
+    /** Four boards side by side with the rail in the corner, as the game lays them out at 16:9. */
+    const FOUR = {
+        cardCount: 4,
+        cards: [0, 1, 2, 3].map((i) => ({
+            x0: (152 + i * 416) / 1920, y0: 148 / 1080, x1: (520 + i * 416) / 1920, y1: 993 / 1080,
+        })),
+        hud: null,
+        rail: {
+            x0: 1814 / 1920, y0: 17 / 1080, x1: 1902 / 1920, y1: 63 / 1080,
+        },
+        boards: [null, null, null, null, null],
+    };
+
+    it('wears its face as a map at the tier\'s size and tells the sky how large it is drawn', () => {
+        for (const quality of QUALITY_NAMES) {
+            const { world, camera } = makeWorld(quality);
+            const map = world.u.moonTex;
+            expect(map.isDataTexture, quality).toBe(true);
+            expect(map.image.width, quality).toBe(QUALITY[quality].moon);
+            expect(map.image.data.length, quality).toBe(QUALITY[quality].moon ** 2 * 4);
+            expect(map.generateMipmaps, quality).toBe(true);
+            expect(map.colorSpace, quality).toBe(THREE.NoColorSpace);
+            frame(world, camera, 1, 1 / 60);
+            const [level, edge, tanR] = world.u.moonFace.value.toArray();
+            expect(level, quality).toBeGreaterThanOrEqual(0);
+            expect(level, quality).toBeLessThan(6);
+            expect(edge, quality).toBeGreaterThan(0);
+            expect(edge, quality).toBeLessThanOrEqual(0.5);
+            expect(tanR, quality).toBeCloseTo(Math.tan(MOON.radius) * world.moonSeat.size, 12);
+            world.dispose();
+            expect(map.source.data, quality).toBeTruthy();
+        }
+    });
+
+    it('is seated for the layout: a capture has it there at once, with the trees\' shadows drawn for it', () => {
+        const { world, camera } = makeWorld();
+        expect(world.u.moonDir.value.toArray()).toEqual(seated(world));
+        expect(world.getState().moon).toEqual({
+            x: world.moonSeat.x, y: world.moonSeat.y, size: 1, clear: true,
+        });
+        expect(world.shadowsFor.toArray()).toEqual(world.moonAim.toArray());
+        const before = world.u.moonDir.value.clone();
+        const { version } = world.u.shadowTex;
+        world.setLayout(FOUR);
+        // Four boards leave it only the strip over them: higher, and smaller.
+        expect(world.moonSeat.size).toBeLessThan(1);
+        expect(world.u.moonDir.value.toArray()).toEqual(seated(world));
+        expect(world.u.moonDir.value.y).toBeGreaterThan(before.y);
+        expect(world.moonSize).toBe(world.moonSeat.size);
+        // Its shadows are drawn again once, on a frame, and not again while it rests.
+        frame(world, camera, 1, 1 / 60);
+        expect(world.u.shadowTex.version).toBeGreaterThan(version);
+        expect(world.shadowsFor.toArray()).toEqual(world.moonAim.toArray());
+        const drawn = world.u.shadowTex.version;
+        step(world, camera, 1, 2);
+        expect(world.u.shadowTex.version).toBe(drawn);
+        // The same layout again moves nothing.
+        world.setLayout({ ...FOUR });
+        step(world, camera, 2, 2.5);
+        expect(world.u.shadowTex.version).toBe(drawn);
+        expect(world.heart.y).toBeLessThan(0.14);
+        world.dispose();
+    });
+
+    it('glides to a new seat while the game runs, and redraws the shadows only when it has come to rest', () => {
+        const scene = new THREE.Scene();
+        const world = new WinterWorld({
+            scene, quality: TIER, ghosts, fox: false, bear: false, seed: 11,
+        }).build();
+        const camera = new THREE.PerspectiveCamera(50, 16 / 9, REST_RIG.near, REST_RIG.far);
+        world.bindCamera(camera);
+        world.setViewport(1600, 900, 16 / 9);
+        // Its first frames: wherever the layout puts it, it is there at once.
+        frame(world, camera, 0, 0);
+        world.setLayout(FOUR);
+        expect(world.u.moonDir.value.toArray()).toEqual(seated(world));
+        world.setLayout(null);
+        expect(world.u.moonDir.value.toArray()).toEqual(seated(world));
+        step(world, camera, 0, 1.5);
+        const rest = world.u.moonDir.value.clone();
+        const { version } = world.u.shadowTex;
+
+        // Later the boards change under it: it sets off for its new seat, it does not jump there.
+        world.setLayout(FOUR);
+        const aim = new THREE.Vector3(...seated(world));
+        expect(world.moonAim.toArray()).toEqual(aim.toArray());
+        expect(world.u.moonDir.value.toArray()).toEqual(rest.toArray());
+        expect(world.moonSize).toBe(1);
+        let last = rest.distanceTo(aim);
+        expect(last).toBeGreaterThan(0.02);
+        for (let i = 1; i <= 30; i++) {
+            frame(world, camera, 1.5 + i / 60, 1 / 60);
+            const off = world.u.moonDir.value.distanceTo(aim);
+            expect(off).toBeLessThan(last);
+            expect(world.u.moonDir.value.length()).toBeCloseTo(1, 9);
+            last = off;
+        }
+        // Half a second on it is well on its way, a little smaller, and the shadows wait for it.
+        expect(last).toBeGreaterThan(1e-4);
+        expect(last).toBeLessThan(rest.distanceTo(aim) * 0.5);
+        expect(world.moonSize).toBeLessThan(1);
+        expect(world.moonSize).toBeGreaterThan(world.moonSeat.size);
+        expect(world.u.shadowTex.version).toBe(version);
+        // The lens follows it: its glare hangs where it is now, and it is drawn at the size it has.
+        expect(world.heart.y).toBeGreaterThan(world.moonSeat.y);
+        expect(world.u.moonFace.value.z).toBeCloseTo(Math.tan(MOON.radius) * world.moonSize, 12);
+
+        step(world, camera, 2, 12);
+        expect(world.u.moonDir.value.toArray()).toEqual(aim.toArray());
+        expect(world.moonSize).toBe(world.moonSeat.size);
+        expect(world.u.shadowTex.version).toBe(version + 1);
+        expect(world.shadowsFor.toArray()).toEqual(aim.toArray());
+
+        // Under reduced motion it does not travel.
+        world.setReducedMotion(true);
+        world.setLayout(null);
+        expect(world.u.moonDir.value.toArray()).toEqual(seated(world));
         world.dispose();
     });
 });
