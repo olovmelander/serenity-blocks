@@ -200,6 +200,7 @@
     "src/ui/online-versus-layout.js",
     "src/ui/pause-plate.js",
     "src/ui/photosensitivity-warning.js",
+    "src/ui/records/skyline-model.js",
     "src/ui/serenity-hub/hub-launcher.js",
     "src/ui/serenity-hub/hub-tab-keys.js",
     "src/ui/serenity-mode/serenity-effects.js",
