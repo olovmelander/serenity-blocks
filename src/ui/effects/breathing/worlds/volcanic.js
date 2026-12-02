@@ -47,7 +47,22 @@ const PLATES = 8;
 /** The plume rises off the lake a little behind the vent, drifting downwind as it climbs. */
 const PLUME_X = 0.06;
 /** Seconds (of the fountain's own slow clock) a thrown clot takes to reach the top of its flight. */
-const FLIGHT = 1.5;
+const FLIGHT = 3;
+/**
+ * The fountain's clots, counted in its own terms: across the fan (per unit of launch direction) and
+ * along a flight (per second of launch time). A clot lives at one (direction, launch time), so it
+ * flies its own arc; how often one passes a point is CLOT_B times the clock's pace (~2.5 a second).
+ */
+const CLOT_S = 20;
+const CLOT_B = 3.4;
+/** Up the middle of the fan the stream breaks into clots: cells across and along their flights. */
+const LUMP_S = 10;
+const LUMP_B = 4;
+/** The falling curtain has torn into separate clots: fewer across, shorter along their flight. */
+const DROP_S = 11;
+const DROP_B = 5.5;
+/** How long the eye holds a moving clot, in launch time: it is drawn out by that much of its path. */
+const BLUR = 0.02;
 /** Volcanic lightning seen through the ash: a cool violet-white, so it never reads as more fire. */
 const BOLT = vec3(0.5, 0.55, 1.0);
 
@@ -220,8 +235,20 @@ function billowRoll(p, drift) {
     return vec2(fbm(q.add(vec2(0, drift)), 2), fbm(q.add(vec2(5.2, 1.3)).sub(vec2(drift, 0)), 2)).mul(0.9);
 }
 
-/** Lava rivers on the distant slopes: vent offset from the summit, downhill lean, meander, seed. */
-const RIVERS = [[-0.015, 0.16, 0.34, 1.3], [0.03, -0.2, 0.3, 4.1], [0.005, -0.02, 0.4, 7.7], [0.6, -0.12, 0.26, 2.9]];
+/**
+ * Lava flows on the far cone, spilling from its summit crater: where on the rim (x from the peak),
+ * which way down the face (x per unit of fall below the skyline), how much they wander, seed.
+ * They spread from the crater and never cross: each one wanders by a share of how far it has
+ * come down, less than the gap to its neighbour.
+ */
+const RIVERS = [[-0.012, -0.46, 0.2, 1.3], [0.004, -0.1, 0.22, 4.1], [0.014, 0.3, 0.18, 7.7]];
+/**
+ * Flows that split from a river partway down: which river, where (fall), how far they lean away,
+ * seed. A flow ends (crusts over) where its seed says, between 0.3 and 0.55 of the way down.
+ */
+const FORKS = [[0, 0.07, -0.3, 2.2], [1, 0.12, 0.28, 5.9], [2, 0.09, 0.34, 8.8], [1, 0.21, -0.24, 3.4]];
+/** A thin trickle on the far shoulder: x (share of the half width), lean, meander, seed. */
+const SHOULDER = [0.6, -0.12, 0.1, 2.9];
 
 /** Night sky, the ash ceiling and the distant slopes, far to near. */
 function paintSky(c) {
@@ -366,22 +393,41 @@ function paintSky(c) {
             .add(EMBER.mul(exp(fall.mul(-30))).mul(0.008))
             .toVar();
         const rivers = float(0).toVar();
-        RIVERS.slice(0, detail >= 0.6 ? 4 : 2).forEach(([x0, lean, wiggle, seed], i) => {
-            // Each river leaves a vent near a summit and wanders downhill, widening a little.
-            const start = i < 3 ? peakX.add(x0) : u.ext.x.mul(x0);
-            const meander = gnoise(vec2(fall.mul(2.2), seed)).sub(0.5).mul(wiggle);
-            const path = start.add(fall.mul(lean)).add(meander.mul(fall.mul(6).min(1)));
+        // One flow: a hot thread with a glow either side, fed in slow pulses that run down it
+        // (fat and bright where fresh, crusting thin between); it widens as it comes down.
+        const lavaFlow = (path, seed, from) => {
             const off = mq.x.sub(path);
-            // Flows crust over in places: a slow pulse runs down each, fat and bright where it is fresh.
             const pulse = gnoise(vec2(fall.mul(5).sub(u.time.mul(0.1)), seed + 3)).mul(1.9).sub(0.55).saturate()
                 .toVar();
-            const width = u.px.mul(1.1).add(fall.mul(0.0045).mul(pulse.add(0.4)));
+            const width = u.px.mul(1.1).add(fall.sub(from * 0.6).mul(0.0045).mul(pulse.add(0.4)));
             const w2 = width.mul(width).toVar();
-            // A hot thread, and the glow it throws on the rock to either side.
             const thread = exp(off.mul(off).div(w2).negate()).add(exp(off.mul(off).div(w2.mul(40)).negate()).mul(0.3));
-            rivers.addAssign(thread.mul(pulse.mul(0.8).add(0.2)).mul(smoothstep(0.01, 0.05, fall))
-                .mul(fadeOut(0.22, 0.56, fall)));
+            const end = 0.3 + ((seed * 0.618) % 1) * 0.25;
+            rivers.addAssign(thread.mul(pulse.mul(0.8).add(0.2)).mul(smoothstep(from + 0.01, from + 0.045, fall))
+                .mul(fadeOut(end - 0.12, end + 0.06, fall)));
+        };
+        // A river's course: away from the crater along its lean, wandering by a share of its fall.
+        const course = ([x0, lean, wiggle, seed]) => peakX.add(x0).add(fall.mul(lean))
+            .add(gnoise(vec2(fall.mul(14), seed)).sub(0.5).mul(fall.mul(wiggle)));
+        // Only the wedge below the crater that the flows spread over pays for them.
+        If(mq.x.sub(peakX).abs().lessThan(fall.mul(0.95).add(0.04)), () => {
+            const rivs = RIVERS.slice(0, detail >= 0.6 ? 3 : 2);
+            const paths = rivs.map((river) => course(river).toVar());
+            // The third breaks out of a vent partway down the flank, not at the crater.
+            rivs.forEach(([, , , seed], i) => lavaFlow(paths[i], seed, i === 2 ? 0.05 : 0));
+            FORKS.filter(([from]) => from < rivs.length).slice(0, detail >= 0.6 ? 4 : 1)
+                .forEach(([from, at, lean, seed]) => {
+                    // A fork leaves its river where it splits and bends gently away from it.
+                    const away = fall.sub(at).max(0);
+                    const wander = gnoise(vec2(fall.mul(13), seed)).sub(0.5).mul(away.mul(0.16));
+                    lavaFlow(paths[from].add(away.mul(lean)).add(wander), seed, at);
+                });
         });
+        if (detail >= 0.6) {
+            const [x0, lean, wiggle, seed] = SHOULDER;
+            const wander = gnoise(vec2(fall.mul(6), seed)).sub(0.5).mul(fall.mul(wiggle));
+            lavaFlow(u.ext.x.mul(x0).add(fall.mul(lean)).add(wander), seed, 0);
+        }
         const flank = rock.add(heatColor(rivers.mul(0.22).add(0.36).min(0.6)).mul(rivers.min(1.2)).mul(0.5 * M.flows)
             .mul(A.flows)
             .mul(fire.mul(0.25).add(0.8)));
@@ -393,7 +439,7 @@ function paintSky(c) {
 /** The caldera's far wall: a dark, ragged silhouette whose rocky foot glows red with the lake's light. */
 function paintWall(c) {
     const {
-        wq, L, fire, C,
+        wq, L, fire, C, M, A,
     } = c;
     const { FIRELIGHT, BASALT, HAZE } = C;
     const h = wq.y.sub(L.shore).max(0).toVar();
@@ -407,8 +453,10 @@ function paintWall(c) {
     const fromLake = exp(h.mul(-14)).mul(fire).mul(nearFire.mul(0.7).add(0.16)).toVar();
     const lit = FIRELIGHT.mul(fromLake).mul(albedo.mul(0.55).add(0.3)).mul(0.5);
     const wall = BASALT.mul(albedo).mul(0.55).add(lit).toVar();
-    // Fume hangs at the cliff's foot.
-    return mix(wall, HAZE.mul(fire).mul(1.1), exp(h.mul(-30)).mul(0.55));
+    // Fume hangs at the cliff's foot, as thick as it lies over the far lake (paintLake's fog), so
+    // the shore between them is no ruled line.
+    const farFog = A.haze.mul(0.4).add(0.6).mul(0.6 + 0.35 * M.thick).min(0.97);
+    return mix(wall, HAZE.mul(fire), exp(h.mul(-30)).mul(farFog));
 }
 
 /**
@@ -418,7 +466,7 @@ function paintWall(c) {
  */
 function paintPlume(c) {
     const {
-        u, across, climb, fire, surge, plumeOctaves, C, M, bolt, L,
+        u, across, climb, fire, surge, height, plumeOctaves, C, M, bolt, L,
     } = c;
     const { FIRELIGHT, EMBER, ASH } = C;
     const drift = u.time.mul(0.045).add(u.breathInt.mul(0.012)).toVar();
@@ -446,7 +494,14 @@ function paintPlume(c) {
         // Undersides that face the fire catch it; the tops of billows fall into their own shadow.
         const facing = smoke.sub(lower).mul(5).add(0.5).saturate();
         const tint = mix(FIRELIGHT, EMBER, smoothstep(0.1, 0.9, climb));
-        const lit = tint.mul(light).mul(facing.mul(facing).mul(1.5).add(0.12)).mul(billow.add(0.3));
+        // The fountain lights the fume over its crown from below, so the lit patch climbs with the
+        // in-breath and sinks with the release.
+        const overCrown = climb.sub(height.mul(0.85)).toVar();
+        const crownLit = exp(across.mul(across).mul(-2.4)).mul(exp(overCrown.max(0).mul(-3)))
+            .mul(smoothstep(height.mul(-0.5), 0, overCrown)).mul(fire)
+            .mul(0.5);
+        const lit = tint.mul(light).add(FIRELIGHT.mul(crownLit)).mul(facing.mul(facing).mul(1.5).add(0.12))
+            .mul(billow.add(0.3));
         glowing.assign(ASH.mul(billow.mul(0.8).add(0.3)).add(lit)
             .add(EMBER.mul(exp(climb.mul(-0.6))).mul(0.02).mul(fire)));
         // Volcanic lightning, seen only as light inside the ash: a lobe of the cloud glows up over a
@@ -606,6 +661,57 @@ function paintLake(c) {
 }
 
 /**
+ * Separate clots in a flight's own coordinates. The flights are cut into cells, `ns` per unit of
+ * launch direction and `nb` per unit of launch time, and each cell carries one clot of its own
+ * size, heat and skin: a clot keeps its cell, and so its look, for its whole flight. It is drawn
+ * round on the screen and drawn out along its path by its speed (the blur a moving glow leaves
+ * on the eye). Where the cells grow smaller than the clots they carry (the narrow stream at the
+ * vent, the top of the flights, where they turn) the clots run together: `sharp` falls to 0 there
+ * and the caller shows their mean instead.
+ *   s, born  the pixel's launch direction (-1..1 across the fan) and launch time
+ *   wide     screen units per unit of launch direction at this point of the flight
+ *   vel      screen units the flight moves per unit of launch time (its path's tangent)
+ */
+function clotField(s, born, wide, vel, ns, nb, salt, u) {
+    const col = s.mul(ns).add(97).toVar();
+    const colId = col.floor().toVar();
+    // Each launch direction throws on its own beat, so no row of clots lines up across the fan.
+    const row = born.mul(nb).add(hash21(vec2(colId, salt)).mul(11.3)).toVar();
+    const id = vec2(colId, row.floor()).toVar();
+    const h = hash22(id.add(salt)).toVar();
+    const k = hash22(id.add(salt + 5.3)).toVar();
+    const o = vec2(col.fract(), row.fract()).sub(h.mul(0.3).add(0.35)).toVar();
+    const cellW = wide.div(ns).toVar();
+    const speed = vel.length().max(1e-4).toVar();
+    // A clot (at most 0.22 of its cell across, drawn out by up to a quarter more along its path,
+    // and by its blur) never reaches its cell's edge, which is 0.35 of a cell from its centre:
+    // where the cell is too short for it the clot shrinks, and too small cells merge.
+    const fit = speed.mul(0.35 / nb - BLUR).div(cellW.mul(0.3)).toVar();
+    const sharp = smoothstep(0.45, 0.9, fit.min(cellW.div(u.px.mul(12)))).toVar();
+    const radius = k.x.mul(k.x).mul(0.11).add(0.11).mul(cellW)
+        .mul(fit.min(1))
+        .max(1e-5)
+        .toVar();
+    const dx = o.x.mul(cellW).add(o.y.mul(vel.x).div(nb));
+    const dy = o.y.mul(vel.y).div(nb);
+    const along = dx.mul(vel.x).add(dy.mul(vel.y)).div(speed);
+    const across = dx.mul(vel.y).sub(dy.mul(vel.x)).div(speed);
+    // Not quite round: each clot is a little squat or tall of its own.
+    const squat = h.y.mul(0.4).add(0.8);
+    const d = vec2(across.div(radius.mul(squat)), along.div(radius.div(squat).add(speed.mul(BLUR)))).length().toVar();
+    const aa = u.px.div(radius).max(0.08).toVar();
+    return {
+        shape: fadeOut(float(1).sub(aa), float(1).add(aa), d).mul(sharp),
+        sharp,
+        // Its own heat, hottest in its heart and cooler at its skin.
+        heat: k.y.sub(0.5).add(fadeOut(0, 1, d).mul(0.6)),
+        // Two more dice for each clot: whether it flies, and when its skin goes dark.
+        roll: h.x.mul(7.31).add(k.y.mul(3.7)).fract(),
+        skin: h.y.mul(5.17).add(k.x.mul(9.3)).fract(),
+    };
+}
+
+/**
  * The fountain: molten rock thrown up from the vent, not flame. Everything in it flies as a thrown
  * thing does: up the middle, slowing, hanging at the top, then falling back down the outside in
  * curtains to the lake. A pixel at a given height is crossed by two of those flights, one still
@@ -615,77 +721,134 @@ function paintLake(c) {
  */
 function paintFountain(c) {
     const {
-        fq, height, flow, fire, spread,
+        fq, u, height, flow, fire, throat, crownHalf,
     } = c;
     // The whole jet leans a little, slowly, more toward its crown.
     const lean = gnoise(vec2(flow.mul(0.09), 3.7)).sub(0.5).mul(0.2);
     const x = fq.x.sub(fq.y.mul(lean)).toVar();
-    const throat = height.mul(0.012).add(0.022).toVar();
-    const crownHalf = height.mul(0.12).add(0.026).mul(spread).toVar();
-    // No two jets reach the same height (the outer ones least), and each one's reach changes
-    // slowly: the crown is a ragged dome, never a level line. (Which jet a pixel belongs to is
-    // only roughly known before its flight is solved; the reach varies slowly enough for that.)
+    // No two jets reach the same height (the outer ones much lower: the spray is a dome, a fan
+    // of throws), and each one's reach changes slowly, so the crown is ragged, never level.
+    // (Which jet a pixel belongs to is only roughly known before its flight is solved; the
+    // reach varies slowly enough for that.)
     const about = x.div(crownHalf.mul(1.5).add(throat)).toVar();
-    const reach = gnoise(vec2(about.mul(1.1).add(7.1), flow.mul(0.07))).mul(0.3).add(0.8)
-        .sub(about.mul(about).mul(0.07))
-        .max(0.35)
+    const reach = gnoise(vec2(about.mul(1.3).add(7.1), flow.mul(0.05))).mul(0.3).add(0.84)
+        .sub(about.mul(about).mul(0.14))
+        .max(0.3)
         .toVar();
+    const top = height.mul(reach).toVar();
     // 0 at the lake, 1 at the top of the flight that passes through this pixel.
-    const yn = fq.y.div(height.mul(reach)).toVar();
-    const heat = float(0).toVar();
-    const reachOut = crownHalf.mul(2).add(throat).mul(2.6);
+    const yn = fq.y.div(top).toVar();
+    const light = vec3(0).toVar();
+    const cover = float(0).toVar();
+    const reachOut = crownHalf.mul(2).add(throat).mul(1.5);
     If(yn.lessThan(1).and(fq.y.greaterThan(-0.01)).and(x.abs().lessThan(reachOut)), () => {
-        // A flight is up at t = 0..1 and down at t = 1..2; it is at this height twice.
+        // A flight is up at t = 0..1 and down at t = 1..2; it is at this height twice, rising near
+        // the axis and falling farther out. Both are solved in closed form, so the spray's body
+        // stands steady and only its clots travel, each along its own arc at its own pace.
         const r = sqrt(float(1).sub(yn).max(0)).toVar();
-        const flight = (t, falling) => {
-            // Rock thrown a little off the vertical is this far out by now.
-            const wide = crownHalf.mul(t).add(throat).toVar();
-            const s = x.div(wide).toVar();
-            // When what is here now left the vent: its texture rides the flight, never the screen.
-            const born = flow.sub(t.mul(FLIGHT)).toVar();
-            const s2 = s.mul(s).toVar();
-            // Full of spray right out to its edge, which is soft.
-            const profile = exp(s2.mul(s2).mul(falling ? -0.3 : -3.2)).toVar();
-            // Where the jet is thick and where it is thin stands still for a long while (it is tied
-            // to the direction the rock was thrown in, and only drifts): no patch of it blinks.
-            const streams = gnoise(vec2(s.mul(falling ? 5 : 8).add(falling ? 4.7 : 0), flow.mul(0.05))).toVar();
-            if (!falling) {
-                // Rising, the jet is dense and at its hottest: finely beaded streams of spray, whitest
-                // down its middle and a cooler orange toward its edge (a round column, not a beam).
-                const beads = gnoise(vec2(s.mul(23).add(3.1), born.mul(3.8)));
-                return profile.mul(float(0.9).sub(t.mul(0.16))).mul(float(1).sub(s2.mul(0.34)))
-                    .mul(streams.mul(0.44).add(beads.mul(0.3)).add(0.44));
-            }
-            // Falling, it has cooled and torn apart: a glowing haze of fine spray, and in it clots
-            // of rock, each a small long drop, falling at the pace of the flight. Low down the
-            // haze has thinned and the clots are fewer.
-            const fallen = t.sub(1).saturate().toVar();
-            const drops = gnoise(vec2(s.mul(6.2).add(1.3), born.mul(1.5))).toVar();
-            const clots = smoothstep(fallen.mul(0.14).add(0.44), fallen.mul(0.14).add(0.66), drops)
-                .mul(streams.mul(0.9).add(0.35));
-            const cool = float(0.84).sub(fallen.mul(0.42));
-            return profile.mul(cool).mul(clots.mul(0.48).add(float(0.52).sub(fallen.mul(0.3))));
-        };
-        const rising = flight(float(1).sub(r), false).toVar();
-        const falling = flight(r.add(1), true).toVar();
-        // At the top of its flight the rock hangs a moment: the crown is a glowing mass.
-        const hang = exp(r.mul(r).mul(-9)).mul(0.2);
-        heat.assign(rising.max(falling).add(rising.min(falling).mul(0.4)).add(falling.mul(hang).mul(2))
-            .mul(smoothstep(0, 0.12, float(1).sub(yn)))
-            .mul(smoothstep(-0.01, 0.02, fq.y)));
+        // One pixel measured in clots along a flight. Near its top a flight hardly moves, so a
+        // pixel spans many launches there and the clots merge into the crown's glowing mass.
+        const alongPx = u.px.mul(FLIGHT).div(top.mul(2).mul(r).max(1e-3)).toVar();
+        const ends = smoothstep(0, 0.1, float(1).sub(yn)).mul(smoothstep(-0.01, 0.02, fq.y)).toVar();
+
+        // Rising: the jet leaves the vent white-yellow and dense, opens into a fan as it climbs, and
+        // breaks into clots that cool through yellow to orange by the top of their flight.
+        const tr = float(1).sub(r).toVar();
+        const wr = crownHalf.mul(tr).add(throat).toVar();
+        const sr = x.div(wr).toVar();
+        const sr2 = sr.mul(sr).toVar();
+        const bornR = flow.sub(tr.mul(FLIGHT)).toVar();
+        // Low down it is one dense stream, finely beaded along its threads (where the fan is too
+        // narrow to part them they merge into its glow).
+        const beadR = fadeOut(0.3, 0.9, u.px.mul(CLOT_S).div(wr).add(alongPx.mul(CLOT_B))).toVar();
+        // The big pattern, a few thicker jets in the fan, is tied to the launch direction.
+        const jetsR = gnoise(vec2(sr.mul(6.5), flow.mul(0.04))).toVar();
+        // The threads braid: each wanders a little across the fan along its length, and the
+        // wandering rides up with the rock.
+        const braid = gnoise(vec2(bornR.mul(1.3), sr.mul(2.5).add(9.1))).sub(0.5).mul(0.18);
+        const lumpR = gnoise(vec2(sr.add(braid).mul(CLOT_S), bornR.mul(CLOT_B))).toVar();
+        const threads = mix(float(0.45), smoothstep(0.38, 0.62, lumpR), beadR);
+        const profileR = exp(sr2.mul(sr2).mul(-1.4)).toVar();
+        const stream = profileR.mul(threads.mul(0.75).add(0.25)).mul(jetsR.mul(0.5).add(0.75));
+        // As it climbs it breaks into clots, which merge again into the crown where they turn.
+        const velR = vec2(sr.mul(crownHalf).negate(), top.mul(-2).mul(r)).div(FLIGHT);
+        const dropR = clotField(sr, bornR, wr, velR, LUMP_S, LUMP_B, 7.3, u);
+        const shareR = profileR.mul(jetsR.mul(0.5).add(0.7)).toVar();
+        const fliesR = smoothstep(dropR.roll.sub(0.06), dropR.roll.add(0.06), shareR).toVar();
+        // A few clots at the fan's upper edges have skinned over and fly dark.
+        const darkShare = smoothstep(0.5, 0.95, tr).mul(sr2).mul(0.45);
+        const darkR = smoothstep(dropR.skin.sub(0.15), dropR.skin.add(0.15), darkShare).toVar();
+        const breakUp = smoothstep(0.35, 0.85, tr).toVar();
+        const clotR = dropR.shape.mul(fliesR).toVar();
+        // The stream, the clots it breaks into, and the glowing spray between them, each at its own
+        // heat (a clot's own heat is its alone: given to the spray round it, it would show its cell).
+        const streamR = stream.mul(float(1).sub(breakUp)).toVar();
+        const lumpsR = clotR.mul(float(1).sub(darkR)).mul(breakUp).toVar();
+        const hazeR = shareR.mul(float(0.7).sub(dropR.sharp.mul(0.3))).mul(breakUp).toVar();
+        const densR = streamR.add(lumpsR).add(hazeR).mul(ends).toVar();
+        const tx = x.div(throat.mul(1.4));
+        const core = exp(tx.mul(tx).negate()).mul(fadeOut(0.0, 0.4, yn)).mul(0.1);
+        const heatR = float(0.88).sub(tr.mul(0.42)).sub(sr2.mul(0.1)).add(core)
+            .toVar();
+        const glowR = heatColor(heatR.add(lumpR.sub(0.5).mul(0.14).mul(beadR))).mul(streamR)
+            .add(heatColor(heatR.add(dropR.heat.mul(0.16))).mul(lumpsR))
+            .add(heatColor(heatR).mul(hazeR))
+            .mul(ends);
+
+        // Falling: cooled to orange and deep red, sparser as it spreads, coming down outside the
+        // rising jet in a broad curtain.
+        const fallen = r.toVar();
+        const wf = crownHalf.mul(r.add(1)).add(throat).toVar();
+        const sf = x.div(wf).toVar();
+        const sf2 = sf.mul(sf).toVar();
+        const bornF = flow.sub(r.add(1).mul(FLIGHT)).toVar();
+        const jetsF = gnoise(vec2(sf.mul(4.4).add(4.7), flow.mul(0.04))).toVar();
+        const velF = vec2(sf.mul(crownHalf).negate(), top.mul(2).mul(r)).div(FLIGHT);
+        const dropF = clotField(sf, bornF, wf, velF, DROP_S, DROP_B, 31.7, u);
+        const sharpF = dropF.sharp;
+        // Most launch directions carry a clot at a time near the jet, few out at the curtain's
+        // edge, and fewer as they fall and spread: it has no outline, only its last clots.
+        const profileF = exp(sf2.mul(-0.9)).toVar();
+        const shareF = profileF.mul(jetsF.mul(0.5).add(0.6)).mul(float(1).sub(fallen.mul(0.45))).toVar();
+        const clotF = dropF.shape.mul(smoothstep(dropF.roll.sub(0.06), dropF.roll.add(0.06), shareF)).toVar();
+        // A falling clot darkens gradually as its skin cools: more of them the farther they fall.
+        const darkF = smoothstep(dropF.skin.sub(0.15), dropF.skin.add(0.15), fallen.mul(0.35).add(0.06)).toVar();
+        // Between the clots, a veil of finer spray streaming down with them.
+        // It is thickest close outside the jet and thins as it spreads and falls.
+        const veilF = smoothstep(0.2, 0.85, gnoise(vec2(sf.mul(9).add(4.1), bornF.mul(2.2)))).mul(0.65).add(0.35)
+            .mul(exp(sf2.mul(-1.6)))
+            .mul(float(1).sub(fallen.mul(0.6)));
+        const lumpsF = clotF.mul(float(1).sub(darkF)).toVar();
+        const hazeF = veilF.mul(0.75).add(shareF.mul(float(1).sub(sharpF)).mul(0.3)).toVar();
+        const densF = lumpsF.add(hazeF).mul(ends).toVar();
+        const heatF = float(0.6).sub(fallen.mul(0.32)).sub(sf2.mul(0.06)).toVar();
+        const glowF = heatColor(heatF.add(dropF.heat.mul(0.18))).mul(lumpsF).add(heatColor(heatF).mul(hazeF)).mul(ends);
+
+        // Clots that have crusted over: dark rock, seen against the glow behind them.
+        const crustR = clotR.mul(darkR).mul(breakUp);
+        const crustF = clotF.mul(darkF);
+        const crust = max(crustR, crustF).mul(ends).toVar();
+
+        // Where the flights turn, the rock hangs a moment and the crown glows as a mass.
+        const hang = exp(r.mul(r).mul(-8)).mul(profileR).mul(ends).mul(0.45);
+        const glow = glowR.add(glowF.mul(1.1)).add(heatColor(float(0.6)).mul(hang));
+        // Skinned-over rock is not black: dull red where its crust is thin, lit a little by the fire.
+        light.assign(glow.mul(float(1).sub(crust.mul(0.94))).add(heatColor(float(0.3)).mul(crust).mul(0.3)));
+        const spray = float(1).sub(float(1).sub(densR.mul(0.95)).mul(float(1).sub(densF.mul(0.75))));
+        cover.assign(max(spray, crust));
     });
-    // The throat is white-hot.
-    const tx = x.div(throat.mul(1.6));
-    const core = exp(tx.mul(tx).negate()).mul(fadeOut(0.0, 0.45, yn.max(0))).mul(0.2);
     // The boil: a dome of molten lava heaving slowly up where the jet leaves the lake.
     const domeW = height.mul(0.1).add(0.07);
     const domeH = height.mul(0.04).add(0.035);
     const heave = gnoise(vec2(fq.x.mul(22), fq.y.mul(12).sub(flow.mul(0.45)))).sub(0.5);
     const dome = exp(fq.x.mul(fq.x).div(domeW.mul(domeW)).add(fq.y.mul(fq.y).div(domeH.mul(domeH))).negate())
-        .mul(heave.mul(0.4).add(0.88));
-    heat.assign(max(heat, dome.mul(0.95)));
-    const flame = heatColor(heat.add(core)).mul(fire.mul(0.3).add(0.8));
-    return vec4(flame, smoothstep(0.06, 0.3, heat).mul(0.88));
+        .mul(heave.mul(0.4).add(0.88))
+        .mul(smoothstep(-0.06, -0.035, fq.y))
+        .toVar();
+    // Its heat, not only its cover, falls off outward: a white-yellow heart, an orange rim.
+    light.assign(max(light, heatColor(dome.mul(0.95))));
+    cover.assign(max(cover, smoothstep(0.06, 0.3, dome)));
+    return vec4(light.mul(fire.mul(0.3).add(0.8)), cover.mul(0.92));
 }
 
 /**
@@ -917,6 +1080,9 @@ export function createVolcanicWorld({
         // The fountain's own clock: unhurried, a little quicker while the lungs fill.
         const flow = u.time.mul(0.6).add(u.breathInt.mul(0.45)).toVar();
         const spread = A.spread.toVar();
+        // The fountain's vent, and how far its fan of throws opens by the top of their flights.
+        const throat = height.mul(0.018).add(0.024).toVar();
+        const crownHalf = height.mul(0.24).add(0.03).mul(spread).toVar();
         // The mood's colours in this air's light.
         const C = {
             ...palette,
@@ -974,7 +1140,8 @@ export function createVolcanicWorld({
             surge,
             height,
             flow,
-            spread,
+            throat,
+            crownHalf,
             fq,
             s,
             wq,
@@ -1010,16 +1177,25 @@ export function createVolcanicWorld({
         // Fume drifting low over the far lake and the foot of the wall, lit from below.
         const fromShore = ps.y.sub(L.shore).toVar();
         If(fromShore.abs().lessThan(0.2 * M.mist[1]), () => {
-            const [, mistSpan] = M.mist;
+            const [mistGain, mistSpan] = M.mist;
             const mistX = pq.x.mul(1.6).add(u.time.mul(0.03 * mistSpan));
+            // The bank swells and dips along the shore, so it never lies along one level line...
+            const swell = gnoise(vec2(pq.x.mul(1.3).add(u.seed.mul(7.1)), u.time.mul(0.01))).sub(0.45)
+                .mul(0.06 * mistSpan);
+            const lifted = fromShore.sub(swell).toVar();
             const mistAt = vec3(mistX, ps.y.mul(5 / mistSpan), u.time.mul(0.05));
             const mist = fbm3(mistAt, 2);
-            const band = exp(fromShore.mul(fromShore).mul(-160 / (M.mist[1] * M.mist[1])));
-            col.addAssign(C.HAZE.mul(band).mul(mist.mul(1.2).add(0.1)).mul(fire).mul(0.6 * M.mist[0]));
+            const band = exp(lifted.mul(lifted).mul(-160 / (mistSpan * mistSpan)));
+            // ...and it drifts in banks with clearer air between them.
+            const banks = smoothstep(0.3, 0.75, mist).mul(1.1).add(0.08);
+            col.addAssign(C.HAZE.mul(band).mul(banks).mul(fire).mul(0.6 * mistGain));
         });
 
-        // Wide enough for the crown's outermost tongues and its sway: no tongue is ever clipped by the test.
-        If(fq.x.abs().lessThan(height.mul(0.9).add(0.16)).and(fq.y.greaterThan(-0.06)).and(s.lessThan(1.45)), () => {
+        // The fan's widest reach (paintFountain's reachOut) plus its lean, and the boil at its foot:
+        // no clot is ever clipped by the test.
+        const fanOut = crownHalf.mul(2).add(throat).mul(1.5).add(height.mul(0.12))
+            .max(height.mul(0.1).add(0.1));
+        If(fq.x.abs().lessThan(fanOut).and(fq.y.greaterThan(-0.06)).and(s.lessThan(1.45)), () => {
             const flame = paintFountain(c).toVar();
             col.assign(col.mul(float(1).sub(flame.a)).add(flame.rgb));
         });
