@@ -107,7 +107,7 @@ describe('Aurora Dreams, its shader', () => {
         const world = createAuroraWorld({ u: createBreathUniforms(), quality: BREATH_QUALITY.High, mood: MOODS[1] });
         const { fragment } = build(THREE.WGSLNodeBuilder, backdropMesh(world));
         expect(fragment.match(/fn aur_curtain\b/g)?.length).toBe(1);
-        expect(fragment.match(/fn aur_snowFace\b/g)?.length).toBe(1);
+        expect(fragment.match(/fn aur_rangeFace\b/g)?.length).toBe(1);
         expect(fragment).not.toMatch(/aur_curtain_\w+/);
     });
 

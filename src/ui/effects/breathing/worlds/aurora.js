@@ -15,11 +15,11 @@
  * dim in the air; near ones hang overhead.
  *
  * Behind the curtains, stars of every brightness (aurora-sky.js) and a faint Milky Way, lost
- * wherever the aurora burns. Below them: two snow ranges, a great far one sunk in the air and a
- * lower near one. A range is a row of faces: every crest and every shoulder of its skyline runs on
- * down as a ridge that wanders as it descends, the flank turned to the curtains takes their own
- * colour and the other falls into blue shade; an eroded crag field roughens them, snow lies
- * everywhere but on the steepest ribs. A dark forested far shore; then the lake.
+ * wherever the aurora burns. Below them: two snow ranges, a wide far one sunk in the air and a nearer
+ * one, both drawn from one landform modelled and lit in Blender (aurora-ranges.js): peaks with fluted
+ * faces and arêtes, rock on the ribs and bands, snow in the gullies, at night values well below the
+ * curtains (faces turned to the brightest curtains catch their light faintly, the rest lie in the
+ * sky's deep blue). A dark forested far shore; then the lake.
  *
  * The lake has water in it. A slow swell lies across the view in long bands and ripples stir the
  * near water: what a pixel can show of them bends the mirrored picture, and the rest draws the
@@ -46,7 +46,7 @@
  * (both timed per visit by `u.seed`, both gone under reduced motion).
  */
 import {
-    Fn, If, cos, dot, exp, float, floor, fract, max, mix, sin, smoothstep, sqrt, step, vec2, vec3, vec4,
+    Fn, If, cos, dot, exp, float, floor, fract, max, mix, sin, smoothstep, sqrt, step, texture, vec2, vec3, vec4,
 } from 'three/tsl';
 import { createAirs } from '../stage/breath-airs.js';
 import {
@@ -54,6 +54,7 @@ import {
 } from '../stage/breath-tsl.js';
 import { MOTE_MOTION, MOTE_SHAPE } from '../stage/breath-motes.js';
 import { auroraStars } from './aurora-sky.js';
+import { RANGE_STRIP, createRangeStrip } from './aurora-ranges.js';
 
 /** Focal length of the painted camera in hero units (the short half-axis is 1). */
 const LENS = 1.6;
@@ -71,13 +72,15 @@ const SPRUCE = vec3(0.0006, 0.0013, 0.0018);
 const NEEDLE_ALBEDO = 0.07;
 const BOUGH_SNOW = 0.85;
 const FAR_FOREST = vec3(0.0008, 0.0016, 0.0026);
+/** How much of the curtains' key and of the sky's fill the ranges' snow gives back (night values). */
+const RANGE_LIGHT = { key: 0.38, sky: 1.7 };
+/** How much of the night's light the lake's swell gives back as a soft sheen. */
+const LAKE_SHEEN = 0.35;
 /** A unit vector, normalised once in JS rather than in every pixel. */
 const unit = (...v) => {
     const l = Math.hypot(...v);
     return vec3(v[0] / l, v[1] / l, v[2] / l);
 };
-/** On the ranges the aurora is the key light: high on the left and in front of them (screen axes). */
-const LIGHT_DIR = unit(-0.74, 0.56, 0.38);
 /** On the shore the curtains hang ahead and above: light from up, a little left and from beyond. */
 const GROUND_LIGHT = unit(-0.35, 0.8, 0.49);
 
@@ -136,7 +139,7 @@ const CURTAINS = [
         seed: 8.9,
         fold: [7.4, 0.08, 17.1, 0.04],
         rays: 12,
-        tall: 0.9,
+        tall: 0.55,
         gain: 0.75,
         solid: 0,
         lean: -0.32,
@@ -148,7 +151,7 @@ const CURTAINS = [
         seed: 2.6,
         fold: [10.1, 0.12, 23.3, 0.04],
         rays: 10,
-        tall: 0.62,
+        tall: 0.45,
         gain: 0.65,
         solid: 0,
         lean: 0.28,
@@ -161,7 +164,7 @@ const CURTAINS = [
         seed: 6.2,
         fold: [13.9, 0.1, 31.7, 0.035],
         rays: 8,
-        tall: 0.5,
+        tall: 0.4,
         gain: 0.6,
         solid: 0,
         lean: -0.12,
@@ -169,22 +172,39 @@ const CURTAINS = [
 ];
 
 /**
- * Two snow ranges, far to near: parallax k, crest base and height above the horizon, skyline
- * frequency, how much air lies in front, and the scale and depth of the crags on their faces.
- * The far one is the great one (it stands over the near range, pale in the air), so the eye
- * reads two depths of mountain, not one band.
+ * Two snow ranges, far to near, drawn from the baked strip (aurora-ranges.js): parallax k; `base`, where
+ * the strip's foot stands against the horizon; `span`, its width per period (hero units / period);
+ * `rise`, its height scale; `shift`, where along the strip it starts (and `wander`, how far a visit
+ * moves that); `haze`, how much air lies in front, and `deep`, how much more over its far ridges;
+ * `light` and `rim`, how much of the curtains' light reaches it. The far range is wider and sunk in
+ * the air and stands lower than the curtains' feet; the near one holds the light.
  */
 const RANGES = [
     {
-        k: 0.05, base: 0.05, height: 0.5, freq: 1.55, seed: 21.3, haze: 0.46, rim: 0.7, crag: 11, bump: 0.02,
+        k: 0.05,
+        base: -0.03,
+        span: 1.45,
+        rise: 0.86,
+        shift: 0.41,
+        wander: 0.37,
+        haze: 0.6,
+        deep: 0.25,
+        light: 0.55,
+        rim: 0.4,
     },
     {
-        k: 0.11, base: -0.012, height: 0.4, freq: 1.7, seed: 4.6, haze: 0.06, rim: 1.0, crag: 12, bump: 0.024,
+        k: 0.11,
+        base: -0.1,
+        span: 0.95,
+        rise: 1.15,
+        shift: 0.0,
+        wander: 0.61,
+        haze: 0.05,
+        deep: 0.3,
+        light: 1.0,
+        rim: 1.0,
     },
 ];
-
-/** How straight a crest's flanks run: 1 a ruled tent, 0 a hollow-sided horn. */
-const FLANK = 0.6;
 
 /** Rows of spruce on the banks, far to near: distance (m), cell width (m), seed. The near rows frame the lake. */
 const ROWS = [
@@ -231,40 +251,6 @@ const noise2 = /* @__PURE__ */ Fn(([p]) => {
     const value = a.add(k1.mul(w.x)).add(k2.mul(w.y)).add(k4.mul(w.x).mul(w.y));
     return vec3(value, dw.mul(vec2(k1.add(k4.mul(w.y)), k2.add(k4.mul(w.x)))));
 }).setLayout({ name: 'aur_noise2', type: 'vec3', inputs: [{ name: 'p', type: 'vec2' }] });
-
-/**
- * Eroded crags: three octaves of value noise where each octave is damped on the slopes of the ones
- * before it (sharp ridges, smooth gullies, as in iq's terrains). `fine` (0..1) keeps the last octave:
- * the caller fades it out before it would alias. Returns (height, gradient) in the coordinates of
- * `p`, so a face can be bump-lit from it.
- */
-const crags = /* @__PURE__ */ Fn(([p, fine]) => {
-    const q = vec2(p).toVar();
-    const height = float(0).toVar();
-    const grad = vec2(0).toVar();
-    const slopes = vec2(0).toVar();
-    // The octave matrix M = [[1.6, -1.2], [1.2, 1.6]] (a turn and a doubling); a gradient found in
-    // octave i's coordinates comes back to p's through (M^T)^i.
-    const back = (g, times) => {
-        let r = g;
-        for (let k = 0; k < times; k++) r = vec2(r.x.mul(1.6).add(r.y.mul(1.2)), r.x.mul(-1.2).add(r.y.mul(1.6)));
-        return r;
-    };
-    let amplitude = 0.5;
-    for (let i = 0; i < 3; i++) {
-        const n = noise2(q).toVar();
-        slopes.addAssign(n.yz);
-        const weight = i === 2 ? fine.mul(amplitude) : float(amplitude);
-        const damp = float(1).div(dot(slopes, slopes).mul(0.6).add(1)).toVar();
-        height.addAssign(n.x.mul(damp).mul(weight));
-        grad.addAssign(back(n.yz, i).mul(damp).mul(weight));
-        q.assign(vec2(q.x.mul(1.6).sub(q.y.mul(1.2)), q.x.mul(1.2).add(q.y.mul(1.6))).add(vec2(3.1, 1.7)));
-        amplitude *= 0.5;
-    }
-    return vec3(height, grad);
-}).setLayout({
-    name: 'aur_crags', type: 'vec3', inputs: [{ name: 'p', type: 'vec2' }, { name: 'fine', type: 'float' }],
-});
 
 /** Pleats per sky unit along a sheet: small folds that turn edge-on to the eye. */
 const PLEATS = 6;
@@ -414,11 +400,14 @@ const curtain = /* @__PURE__ */ (() => {
             const blazeUp = pleat.mul(exp(up.mul(-1.2))).mul(1.3).add(1);
             const profile = body.mul(striated).mul(0.62).mul(mix(float(1), blaze, 0.55)).mul(blazeUp)
                 .add(hemLine.mul(blaze).mul(pleat.mul(1.2).add(0.85)));
-            // Below the edge the brightest rays run on as faint streamers, fading downward.
+            // Below the edge the brightest rays run on a little way as faint streamers. They die fast
+            // (a Gaussian, not an exponential: under a hem that burns near white an exponential tail
+            // stays visible for a fifth of the frame, and the sky under the foot fills like a hill).
             const sink = dh.negate().max(0);
-            const streamers = exp(sink.div(pxw.mul(4).max(0.11).add(blur.mul(2))).negate()).mul(float(1).sub(onset))
+            const drop = sink.div(pxw.mul(3).max(0.04).add(blur.mul(2))).toVar();
+            const streamers = exp(drop.mul(drop).negate()).mul(float(1).sub(onset))
                 .mul(fine.mul(fine).mul(smoothstep(0.3, 0.8, ray1).mul(0.6).add(0.4)))
-                .mul(0.55);
+                .mul(0.45);
             const roseW = pxw.mul(2).max(0.026);
             const below = dh.add(roseW.mul(1.3));
             // The rose fringe shows only along the strongest stretches of the hem, broken by the rays.
@@ -435,7 +424,7 @@ const curtain = /* @__PURE__ */ (() => {
             // A faint unstructured veil: up through the body, and well below the hem as diffuse aurora, so
             // the sky under a curtain is lit like the sky between its rays, never a dark shape.
             const veil = exp(up.mul(-0.8)).mul(smoothstep(-0.06, 0.05, dh)).mul(0.06)
-                .add(exp(sink.div(0.24).negate()).mul(float(1).sub(onset)).mul(0.022));
+                .add(exp(sink.div(0.1).negate()).mul(float(1).sub(onset)).mul(0.006));
             const light = tint.mul(profile.add(veil)).add(ROSE.mul(rose).add(HEM.mul(streamers)).mul(blaze));
             result.assign(light.mul(patch.mul(air).mul(state.z).mul(look.z)));
         });
@@ -574,150 +563,27 @@ const grove = /* @__PURE__ */ Fn(([q, row, scene]) => {
 });
 
 /**
- * A range's skyline along x (its own units): a broad massif and four ridged octaves (sharp crests at
- * random places). A crest's flanks run nearly straight (the fold r, eased by a share of its square):
- * the square alone hollows every flank into a horn.
+ * A snow range's face under a pixel, from its texel of the baked strip: `texel` = (key, sky, depth,
+ * crest), `under` = how far below the skyline the pixel lies (screen units); `gains` = (how brightly
+ * the curtains burn, the key's share, the sky's share, the rim's share); `px` one pixel; then the
+ * colours of the key (the curtains' own, or a moon's), of the night sky's fill, and of the rim.
+ * Night values: the range stands well below the curtains. The key reaches the snow only on the faces
+ * the bake lit (turned up and to the left, where the brightest curtains hang), and faintly; the rest
+ * of the snow is the sky's deep blue, darker in every gully; rock and forest are near black.
  */
-function skyline(x) {
-    const ridge = (n) => float(1).sub(n.x.sub(0.5).mul(2).abs());
-    const r1 = ridge(noise1(x.mul(1.1).add(3.7))).toVar();
-    const r2 = ridge(noise1(x.mul(2.6).add(9.2))).toVar();
-    const r3 = ridge(noise1(x.mul(6.1).add(1.9)));
-    const r4 = ridge(noise1(x.mul(13.3).add(7.4)));
-    // The two small octaves notch every flank into shoulders and lesser summits.
-    return noise1(x.mul(0.45)).x.mul(0.36)
-        .add(r1.mul(r1.mul(1 - FLANK).add(FLANK)).mul(0.3))
-        .add(r2.mul(r2.mul(1 - FLANK).add(FLANK)).mul(0.2))
-        .add(r3.mul(0.1))
-        .add(r4.mul(0.028));
-}
-
-/**
- * The lateral slope of a range's face (d skyline / dx) at `x`, `depth` (in x units) below the crest.
- * Each crest runs on down the face as a ridge that rounds a little as it descends (a smooth |c| whose
- * softness grows with depth), and the smaller crags fade out further down.
- */
-function faceSlope(x, depth) {
-    const n1 = noise1(x.mul(1.1).add(3.7)).toVar();
-    const n2 = noise1(x.mul(2.6).add(9.2)).toVar();
-    const c1 = n1.x.sub(0.5).mul(2).toVar();
-    const c2 = n2.x.sub(0.5).mul(2).toVar();
-    const soft1 = depth.mul(0.5).add(0.03).toVar();
-    const soft2 = depth.mul(1.2).add(0.03).toVar();
-    const a1 = sqrt(c1.mul(c1).add(soft1.mul(soft1))).toVar();
-    const a2 = sqrt(c2.mul(c2).add(soft2.mul(soft2))).toVar();
-    const r1 = float(1).sub(a1).add(soft1);
-    const r2 = float(1).sub(a2).add(soft2);
-    // d(F r + (1 - F) r^2)/dx = (F + 2 (1 - F) r) dr/dx, dr/dx = -(c / |c|soft) dc/dx, dc/dx = 2 dn/dx * frequency
-    const g1 = c1.div(a1).mul(n1.y).mul(r1.mul(2 * (1 - FLANK)).add(FLANK)).mul(-2 * 1.1 * 0.3);
-    const g2 = c2.div(a2).mul(n2.y).mul(r2.mul(2 * (1 - FLANK)).add(FLANK)).mul(-2 * 2.6 * 0.2)
-        .mul(exp(depth.mul(-6)));
-    // The shoulders and lesser summits run down too, as the flutes between the great ridges: spurs
-    // and gullies that begin at the skyline's own notches and die out a little way down the face.
-    const n3 = noise1(x.mul(6.1).add(1.9)).toVar();
-    const c3 = n3.x.sub(0.5).mul(2).toVar();
-    const soft3 = depth.mul(2.4).add(0.05);
-    const g3 = c3.div(sqrt(c3.mul(c3).add(soft3.mul(soft3)))).mul(n3.y).mul(-2 * 6.1 * 0.1)
-        .mul(exp(depth.mul(-9)));
-    return noise1(x.mul(0.45)).y.mul(0.45 * 0.36).add(g1).add(g2).add(g3);
-}
-
-/**
- * How far below a range's skyline a pixel lies (screen units; negative above it). `q`: the pixel
- * in the range's own layer; `shape`: (crest base above the horizon, height, skyline frequency,
- * seed); `scene`: (horizon, peak scale, -, -). Asked first, so that what a range hides is not
- * painted behind it.
- */
-const crestDepth = /* @__PURE__ */ Fn(([q, shape, scene]) => {
-    const x = q.x.mul(shape.z).add(shape.w);
-    return scene.x.add(shape.x).add(skyline(x).mul(shape.y.mul(scene.y))).sub(q.y);
-}).setLayout({
-    name: 'aur_crestDepth',
-    type: 'float',
-    inputs: [{ name: 'q', type: 'vec2' }, { name: 'shape', type: 'vec4' }, { name: 'scene', type: 'vec4' }],
-});
-
-/**
- * A snow range's face under a pixel that lies `depth` below its skyline (crestDepth). `q`: the
- * pixel in the range's own layer; `shape`: (crest base above the horizon, height, skyline
- * frequency, seed); `rock`: (crag scale, bump depth, crest rim, top of the forest belt); `scene`:
- * (horizon, peak scale, aurora glow, one pixel); then the light: the key from the curtains, the
- * fill from the night sky, the rim behind the crests.
- *
- * A range is a row of great faces before it is anything else: every crest runs on down as a ridge
- * that wanders as it descends, and the face either side of it is turned to the light or away from
- * it, so each peak has a lit flank and a blue one with a soft line between them. On those faces an
- * eroded crag field stretched down the fall line cuts gullies and ribs; the snow lies everywhere
- * but on the steepest ribs under the crests, deep and smooth on the aprons at the foot, and dark
- * forest climbs the foot. The aurora is the key light (its own colour, breathing with it); the
- * night sky fills the shadows with blue. Returns the colour.
- */
-const snowFace = /* @__PURE__ */ Fn(([q, depth, shape, rock, scene, KEY, FILL, RIM]) => {
-    const horizon = scene.x;
-    const glow = scene.z;
-    const px = scene.w;
-    const base = shape.y;
-    const freq = shape.z;
-    const seed = shape.w;
-    const height = base.mul(scene.y).toVar();
-    const x = q.x.mul(freq).add(seed).toVar();
-    const rise = q.y.sub(horizon).toVar();
-    const d = depth.max(0).toVar();
-    // Ridges run down from the crests and wander as they descend.
-    const dx = d.mul(freq).toVar();
-    const wander = noise1(x.mul(0.8).add(dx.mul(2.5)).add(seed)).x.sub(0.5);
-    const xf = x.add(dx.mul(wander).mul(1.2)).toVar();
-    const slope = faceSlope(xf, dx).mul(height).mul(freq).toVar();
-    // Crags: an eroded height field on the face, stretched down the fall line, bump-lights it.
-    const stretch = rock.x.mul(freq).mul(0.5).toVar();
-    // The finest crags (four cycles per crag unit) fade out before they would alias.
-    const fine = fadeOut(0.18, 0.35, rock.x.mul(freq).mul(4).mul(px));
-    const crag = crags(vec2(x.mul(rock.x), q.y.mul(stretch)).add(seed), fine).toVar();
-    const bump = crag.yz.mul(vec2(rock.x.mul(freq), stretch)).mul(rock.y).toVar();
-    // The faces lean back more toward the foot (aprons of snow), and stand steep under the crests.
-    const apron = smoothstep(base.mul(0.2), base.mul(0.75), d).toVar();
-    const normal = vec3(
-        slope.negate().sub(bump.x),
-        mix(float(0.34), float(0.95), apron).sub(bump.y),
-        0.6,
-    ).normalize().toVar();
-    // A wide soft key: the curtains are a sky-wide light, so a face turns into shade over a broad
-    // band, never along a ruled line.
-    const facing = dot(normal, LIGHT_DIR).toVar();
-    const lit = smoothstep(-0.08, 0.6, facing).toVar();
-    // Bare rock only where it is too steep for snow to lie: the ribs under the crests.
-    const steep = slope.abs().mul(0.2).add(bump.length().mul(0.5)).add(crag.x.mul(0.35));
-    const bare = smoothstep(0.7, 1.0, steep.add(fadeOut(0.0, base.mul(0.35), d).mul(0.12)))
-        .mul(float(1).sub(apron.mul(0.9)));
-    // Ledges: snow dusting the tilted strata across the rock (faded out before they would alias).
-    const strata = q.y.mul(freq).mul(24).add(x.mul(2.2)).add(noise1(x.mul(2.3)).x.mul(3));
-    const ledgeLod = fadeOut(0.12, 0.25, freq.mul(24).mul(px));
-    const ledge = smoothstep(0.6, 0.85, noise1(strata).x).mul(ledgeLod);
-    const snow = float(1).sub(bare.mul(float(1).sub(ledge.mul(0.5)))).toVar();
-    // Dark forest climbs the foot of the range.
-    const forest = fadeOut(0.012, rock.w, rise.sub(crag.x.mul(0.03)));
-    const albedo = mix(float(0.3), float(0.92), snow).mul(float(1).sub(forest.mul(0.92)));
-    // Gullies sit in their own shade.
-    const hollow = crag.x.mul(0.5).add(0.74).toVar();
-    // The sky's fill lies on every upward face; where the key does not reach the snow is blue.
-    const fill = normal.y.mul(0.5).add(0.5).mul(hollow);
-    // (The curtains fill half the sky: much of their light falls on every face that looks up,
-    // so a shaded flank is dimmer and bluer, never black.)
-    const face = KEY.mul(glow).mul(lit).mul(hollow).mul(0.78)
-        .add(KEY.mul(glow).mul(normal.y.max(0)).mul(hollow).mul(0.5))
-        .add(FILL.mul(fill).mul(float(4.2).sub(lit.mul(2.2))))
-        .mul(albedo)
-        .toVar();
+const rangeFace = /* @__PURE__ */ Fn(([texel, under, gains, px, KEY, FILL, RIM]) => {
+    const key = texel.x.mul(texel.x);
+    const sky = texel.y.mul(texel.y);
+    const face = KEY.mul(gains.x.mul(gains.y).mul(key)).add(FILL.mul(sky.mul(gains.z)));
     // The crest catches the curtains burning behind the range.
-    face.addAssign(RIM.mul(exp(d.div(px.mul(2.5)).negate())).mul(glow).mul(rock.z.mul(0.07)));
-    return face;
+    return face.add(RIM.mul(exp(under.max(0).div(px.mul(2.5)).negate()).mul(gains.x).mul(gains.w.mul(0.05))));
 }).setLayout({
-    name: 'aur_snowFace',
+    name: 'aur_rangeFace',
     type: 'vec3',
     inputs: [
-        { name: 'q', type: 'vec2' }, { name: 'depth', type: 'float' }, { name: 'shape', type: 'vec4' },
-        { name: 'rock', type: 'vec4' }, { name: 'scene', type: 'vec4' }, { name: 'keyLight', type: 'vec3' },
-        { name: 'fillLight', type: 'vec3' }, { name: 'rimLight', type: 'vec3' },
+        { name: 'texel', type: 'vec4' }, { name: 'under', type: 'float' }, { name: 'gains', type: 'vec4' },
+        { name: 'px', type: 'float' }, { name: 'keyLight', type: 'vec3' }, { name: 'fillLight', type: 'vec3' },
+        { name: 'rimLight', type: 'vec3' },
     ],
 });
 
@@ -1076,6 +942,8 @@ export function createAuroraWorld({ u, quality, mood }) {
     const curtains = quality.detail >= 0.6 ? CURTAINS : CURTAINS.filter((c) => !c.optional);
     const rows = quality.detail >= 0.6 ? ROWS : ROWS.filter((_, index) => index % 2 === 0 || index === ROWS.length - 1);
     const mwOctaves = Math.max(2, quality.octaves - 2);
+    // The ranges' landform: one small texture built from numbers, disposed with the world.
+    const strip = createRangeStrip();
 
     const backdrop = Fn(() => {
         const p = backdropPoint(u).toVar();
@@ -1175,10 +1043,12 @@ export function createAuroraWorld({ u, quality, mood }) {
             sky.addAssign(dawnLow.mul(exp(el.div(look.dawn.height).negate())));
             sky.addAssign(dawnLow.mul(vec3(0.35, 0.5, 0.75)).mul(exp(el.div(look.dawn.height * 3).negate())).mul(0.6));
         }
-        // Light the aurora scatters into the low air.
-        sky.addAssign(AIRGLOW.mul(exp(el.mul(-6))).mul(glow));
+        // Light the aurora scatters into the low air: a thin glow along the horizon only. (A wash that
+        // climbs to the curtains' feet fills the sky under every foot, and the foot then reads as the
+        // lit crest of a dark green hill.)
+        sky.addAssign(AIRGLOW.mul(exp(el.mul(-12))).mul(glow).mul(0.7));
         // A bright display lights the whole lower sky a little (scattered light, diffuse aurora).
-        sky.addAssign(AIRGLOW.mul(exp(el.mul(-3.2))).mul(breath.mul(breath)).mul(0.16));
+        sky.addAssign(AIRGLOW.mul(exp(el.mul(-4))).mul(breath.mul(breath)).mul(0.05));
 
         // ── Two snow ranges: where they stand, before anything is painted behind them ──────────
         // Tall frames stand the ranges a little higher, so they still hold the lake's far shore.
@@ -1187,14 +1057,20 @@ export function createAuroraWorld({ u, quality, mood }) {
         const terrain = vec4(horizon, peaks, lit, u.px.add(smear.mul(0.35))).toVar();
         const ranges = RANGES.map((range) => {
             const q = view(v, range.k).toVar();
-            const shape = vec4(range.base, range.height, range.freq, range.seed);
+            // The strip's frame on screen: its foot against the horizon, its height (hero units).
+            const foot = horizon.add(range.base).toVar();
+            const lift = peaks.mul(range.rise * RANGE_STRIP.top).toVar();
+            const texel = vec4(0).toVar();
             const depth = float(-1).toVar();
-            If(v.y.lessThan(horizon.add(range.base + 0.04).add(peaks.mul(range.height))), () => {
-                depth.assign(crestDepth(q, shape, terrain));
+            If(v.y.lessThan(foot.add(lift)), () => {
+                const across = q.x.div(RANGE_STRIP.period * range.span).add(range.shift).add(visit.mul(range.wander));
+                const up = q.y.sub(foot).div(lift).toVar();
+                texel.assign(texture(strip, vec2(across, up)).level(0));
+                depth.assign(texel.w.sub(up).mul(lift));
             });
             const inside = smoothstep(terrain.w.mul(-1.5), terrain.w.mul(1.5), depth).toVar();
             return {
-                range, q, shape, depth, inside,
+                range, q, texel, depth, inside,
             };
         });
         // What stands in front of the sky here: a range's face, or a bank's snow.
@@ -1338,23 +1214,23 @@ export function createAuroraWorld({ u, quality, mood }) {
 
         // ── The ranges' faces ────────────────────────────────────────────────────────────────
         ranges.forEach(({
-            range, q, shape, depth, inside,
+            range, q, texel, depth, inside,
         }) => If(inside.greaterThan(0), () => {
-            const face = snowFace(
-                q,
+            const face = rangeFace(
+                texel,
                 depth,
-                shape,
-                vec4(range.crag, range.bump, range.rim, 0.035 + range.k * 0.3),
-                terrain,
+                vec4(lit, RANGE_LIGHT.key * range.light, RANGE_LIGHT.sky, range.rim),
+                terrain.w,
                 AURORA_LIGHT,
                 SKY_LIGHT,
                 RIM,
             );
-            // Air between: the far range sinks into the haze, and so does every foot.
+            // Air between: the far range sinks into the haze, and so does every foot and far ridge.
             const foot = exp(q.y.sub(horizon).max(0).mul(-34)).toVar();
-            col.assign(mix(col, mix(face, haze, foot.mul(0.3).add(range.haze)), inside));
+            const air = texel.z.mul(range.deep).add(foot.mul(0.3)).add(range.haze).min(0.95);
+            col.assign(mix(col, mix(face, haze, air), inside));
             // Mist pooled at the foot of the range.
-            const mist = gnoise(vec2(q.x.mul(3), u.time.mul(0.02).add(range.seed))).mul(0.6).add(0.4);
+            const mist = gnoise(vec2(q.x.mul(3), u.time.mul(0.02).add(range.shift * 50))).mul(0.6).add(0.4);
             col.addAssign(MIST.mul(foot).mul(mist).mul(lit).mul(0.3)
                 .mul(inside));
         }));
@@ -1381,8 +1257,14 @@ export function createAuroraWorld({ u, quality, mood }) {
         // away a brighter, higher one. Faint bands of it lie across the whole lake, so the water
         // is there even where it mirrors nothing but the dark.
         const flank = swell.mul(A.ruffle).mul(0.9).add(1);
+        // The swell's flanks also catch the night's own light (the curtains', or the moon's): a soft
+        // sheen in long bands that brightens with the in-breath, so the lake breathes too.
+        const sheen = AURORA_LIGHT.mul(lit).mul(swell.mul(1.6).add(0.55).clamp(0, 1.4))
+            .mul(reflect.mul(0.5).add(0.12))
+            .mul(LAKE_SHEEN);
         const water = col.mul(WATER_TINT).mul(reflect).mul(flank).add(WATER_DEEP)
-            .add(AIRGLOW.mul(glow).mul(swell.max(0)).mul(reflect).mul(0.25));
+            .add(AIRGLOW.mul(glow).mul(swell.max(0)).mul(reflect).mul(0.25))
+            .add(sheen);
         col.assign(mix(col, water, below));
 
         // ── Ice fog smoking on the lake ─────────────────────────────────────────────────────
@@ -1488,8 +1370,10 @@ export function createAuroraWorld({ u, quality, mood }) {
     return {
         backdrop,
         motes: look.motes,
+        // A tight glow that hugs the curtains: a wide one hangs a green halo under every bright foot,
+        // and the sky there fills like a hill under a lit crest.
         bloom: {
-            strength: 0.4, radius: 0.7, threshold: 0.55, breath: 0.6,
+            strength: 0.4, radius: 0.08, threshold: 0.7, breath: 0.6,
         },
         grade: look.grade,
         camera: { dolly: 0.04, drift: [0.035, 0.012], period: 70 },
@@ -1501,6 +1385,9 @@ export function createAuroraWorld({ u, quality, mood }) {
             lensLook.saturation = look.grade.saturation * now.saturation;
             for (let i = 0; i < 3; i++) lensLook.shadows[i] = look.grade.shadows[i] * now.shadows[i];
             frame.tune(lensLook);
+        },
+        dispose() {
+            strip.dispose();
         },
     };
 }
