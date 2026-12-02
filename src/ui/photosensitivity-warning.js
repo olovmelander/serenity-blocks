@@ -5,10 +5,11 @@
  * The markup and its style live in index.html (`#photosensitivity-warning`, the first element of
  * <body>, styled inline), so the warning is on screen from the first frame and owes nothing to the
  * stylesheets or the bundle; this module only runs its clock and owns its input. It is plain white
- * on black and still: nothing animates on it or behind it (`body.photosensitivity-warning-active`
+ * on black and still: nothing loops or moves on it or behind it (`body.photosensitivity-warning-active`
  * pauses the loading screen's loops underneath, public/styles/photosensitivity.css). The boot never
  * waits for it: the game keeps loading underneath, and main.js starts the loading screen's own
- * clock when it lifts.
+ * clock when it lifts. It leaves by a fade in two steps (its words, then the black), while the
+ * loading screen behind it begins its own entrance.
  *
  * It leaves on the first of:
  *   - a key, a pad button, a click or a tap once MIN_VISIBLE_MS have passed. A press before that
@@ -16,6 +17,13 @@
  *     and the player never sees a press do nothing;
  *   - AUTO_CONTINUE_MS on screen (time while the window is hidden does not count), so an
  *     unattended launch never sits on it.
+ *
+ * Leaving has two steps. The press is answered at once: the words go. Then the black lifts off
+ * the loading screen. Between the two it may hold the black a moment (`holdForBoot`, at most
+ * MAX_HOLD_MS): the boot warms its first world under the warning, and a lift that lands in the
+ * last of that warm stutters, where a moment later it is smooth. The boot says when nothing
+ * heavy is left to hide (`release()`, src/ui/startup-shell-clock.js); the boot itself still
+ * never waits for the warning.
  *
  * While it is up, every key and pointer event is its own: none reaches the opening behind it (a
  * press that continues the warning must not also skip the title). Function keys and shortcuts
@@ -37,8 +45,19 @@ export const PHOTOSENSITIVITY_WARNING_EVENT = 'serenity:photosensitivity-warning
 export const PHOTOSENSITIVITY_WARNING_MIN_VISIBLE_MS = 2500;
 /** It continues by itself after this long visible. */
 export const PHOTOSENSITIVITY_WARNING_AUTO_CONTINUE_MS = 10000;
-/** The leaving fade (none under reduced motion). */
-export const PHOTOSENSITIVITY_WARNING_FADE_MS = 320;
+/**
+ * The black's lift (none under reduced motion), from the moment it starts to leave to the moment
+ * it is gone: it lifts off the loading screen, which begins its entrance behind it (index.html,
+ * the inline style's `.is-leaving`: 180 ms + 880 ms). Its words have faded before it, with the
+ * press (`.is-continuing`).
+ */
+export const PHOTOSENSITIVITY_WARNING_FADE_MS = 1060;
+/**
+ * With `holdForBoot`, the longest the black stays after a press while the boot is still warming.
+ * Short on purpose: the words take 0.38 s to go, so it is a beat of black, never a screen that
+ * looks hung (1.4 s was tried: on a slow boot the black stood for nearly two seconds).
+ */
+export const PHOTOSENSITIVITY_WARNING_MAX_HOLD_MS = 800;
 export const PHOTOSENSITIVITY_WARNING_GAMEPAD_POLL_MS = 80;
 
 /** Events the warning owns while it covers the page. */
@@ -67,7 +86,8 @@ const FUNCTION_KEY = /^F\d{1,2}$/;
  * @property {'input'|'auto'|'skipped'|'disposed'|'manual'} reason
  * @property {'key'|'pointer'|'gamepad'|null} via
  * @property {number} visibleMs
- * @property {number} dismissedAtMs
+ * @property {number} dismissedAtMs when the black began to lift
+ * @property {number} [heldMs] how long the black was held for the boot after the press
  */
 
 /**
@@ -76,11 +96,13 @@ const FUNCTION_KEY = /^F\d{1,2}$/;
  * @property {number} shownAtMs
  * @property {Promise<PhotosensitivityWarningResult>} dismissed resolves when the warning starts
  *   to leave (the page behind it is visible from then on)
- * @property {() => boolean} isActive true until it starts to leave
+ * @property {() => boolean} isActive true until the black starts to lift
  * @property {() => boolean} isCovering true until it is gone (it owns input until then)
+ * @property {() => void} release the boot has nothing heavy left to hide: a held black lifts now,
+ *   and a later press is not held
  * @property {(reason?: PhotosensitivityWarningResult['reason'], via?: PhotosensitivityWarningResult['via']) => Promise<PhotosensitivityWarningResult>} dismiss
  * @property {() => void} dispose
- * @property {() => { state: string, shownAtMs: number, result: PhotosensitivityWarningResult | null, pendingPress: string | null }} snapshot
+ * @property {() => { state: string, shownAtMs: number, result: PhotosensitivityWarningResult | null, pendingPress: string | null, released?: boolean }} snapshot
  */
 
 /**
@@ -178,6 +200,8 @@ function isSystemKey(event) {
  * @param {number} [options.autoContinueMs]
  * @param {number} [options.fadeMs]
  * @param {number} [options.gamepadPollMs]
+ * @param {boolean} [options.holdForBoot] hold the black after a press until `release()`
+ * @param {number} [options.maxHoldMs] at most this long
  * @param {boolean | (() => boolean)} [options.reduceMotion]
  * @param {() => ArrayLike<any>} [options.getGamepads]
  * @param {(phase: string, payload?: object) => void} [options.reportPhase]
@@ -196,6 +220,9 @@ export function createPhotosensitivityWarning(options = {}) {
     const autoContinueMs = Math.max(minVisibleMs, options.autoContinueMs ?? PHOTOSENSITIVITY_WARNING_AUTO_CONTINUE_MS);
     const fadeMs = Math.max(0, options.fadeMs ?? PHOTOSENSITIVITY_WARNING_FADE_MS);
     const gamepadPollMs = Math.max(16, options.gamepadPollMs ?? PHOTOSENSITIVITY_WARNING_GAMEPAD_POLL_MS);
+    const maxHoldMs = options.holdForBoot === true
+        ? Math.max(0, options.maxHoldMs ?? PHOTOSENSITIVITY_WARNING_MAX_HOLD_MS)
+        : 0;
     const reduceMotion = typeof options.reduceMotion === 'function'
         ? options.reduceMotion
         : () => (typeof options.reduceMotion === 'boolean' ? options.reduceMotion : prefersReducedMotionIn(win));
@@ -209,8 +236,12 @@ export function createPhotosensitivityWarning(options = {}) {
     const report = options.reportPhase ?? ((phase, payload) => defaultReport(win, phase, payload));
 
     const shownAtMs = now();
-    /** @type {'shown'|'ready'|'leaving'|'done'} */
+    /** @type {'shown'|'ready'|'continuing'|'leaving'|'done'} */
     let state = 'shown';
+    /** The press being answered while the black is held. */
+    let continuing = null;
+    let holdTimer = null;
+    let released = false;
     /** @type {PhotosensitivityWarningResult['via'] | null} */
     let pendingPress = null;
     /** @type {PhotosensitivityWarningResult | null} */
@@ -237,7 +268,7 @@ export function createPhotosensitivityWarning(options = {}) {
         }
     };
 
-    const isActive = () => state === 'shown' || state === 'ready';
+    const isActive = () => state === 'shown' || state === 'ready' || state === 'continuing';
     const isCovering = () => state !== 'done';
 
     const listen = (target, type, handler, capture) => {
@@ -273,6 +304,10 @@ export function createPhotosensitivityWarning(options = {}) {
             clearTimer(minTimer);
             minTimer = null;
         }
+        if (holdTimer !== null) {
+            clearTimer(holdTimer);
+            holdTimer = null;
+        }
         listeners.splice(0).forEach((off) => off());
         try {
             element?.remove?.();
@@ -282,19 +317,21 @@ export function createPhotosensitivityWarning(options = {}) {
         report('photosensitivity-warning:gone', { reason: result?.reason ?? null });
     };
 
-    /** @type {PhotosensitivityWarningController['dismiss']} */
-    const dismiss = (reason = 'manual', via = null) => {
-        if (result) return dismissed;
+    /** The black begins to lift: the page behind it is seen from now. */
+    const lift = () => {
+        if (result || !continuing) return;
+        if (holdTimer !== null) {
+            clearTimer(holdTimer);
+            holdTimer = null;
+        }
         const at = now();
         result = {
-            reason, via, visibleMs: Math.max(0, at - shownAtMs), dismissedAtMs: at,
+            reason: continuing.reason,
+            via: continuing.via,
+            visibleMs: Math.max(0, at - shownAtMs),
+            dismissedAtMs: at,
+            heldMs: Math.max(0, at - continuing.at),
         };
-        if (minTimer !== null) {
-            clearTimer(minTimer);
-            minTimer = null;
-        }
-        disarmAuto();
-        stopPoll();
         setState('leaving');
         try {
             element?.classList?.add?.('is-leaving');
@@ -308,7 +345,41 @@ export function createPhotosensitivityWarning(options = {}) {
         const leaveMs = reduceMotion() ? 0 : fadeMs;
         if (leaveMs > 0) setTimer(finish, leaveMs);
         else finish();
+    };
+
+    /** @type {PhotosensitivityWarningController['dismiss']} */
+    const dismiss = (reason = 'manual', via = null) => {
+        if (result || continuing) return dismissed;
+        continuing = { reason, via, at: now() };
+        if (minTimer !== null) {
+            clearTimer(minTimer);
+            minTimer = null;
+        }
+        disarmAuto();
+        stopPoll();
+        // The press is answered at once: the words go.
+        try {
+            element?.classList?.add?.('is-continuing');
+        } catch {
+            // cosmetic only
+        }
+        // Under reduced motion nothing fades and the loading screen holds still: nothing to spare.
+        const holdMs = released || reduceMotion() ? 0 : maxHoldMs;
+        if (holdMs > 0) {
+            setState('continuing');
+            report('photosensitivity-warning:continuing', { reason, via, holdMs });
+            holdTimer = setTimer(lift, holdMs);
+        } else {
+            lift();
+        }
         return dismissed;
+    };
+
+    /** @type {PhotosensitivityWarningController['release']} */
+    const release = () => {
+        if (released) return;
+        released = true;
+        if (state === 'continuing') lift();
     };
 
     const press = (via) => {
@@ -333,7 +404,7 @@ export function createPhotosensitivityWarning(options = {}) {
     };
 
     const armAuto = () => {
-        if (!isActive() || autoTimer !== null) return;
+        if (!isActive() || continuing || autoTimer !== null) return;
         autoArmedAt = now();
         autoTimer = setTimer(() => {
             autoTimer = null;
@@ -426,11 +497,13 @@ export function createPhotosensitivityWarning(options = {}) {
         isActive,
         isCovering,
         dismiss,
+        release,
         dispose() {
             if (!result) {
                 result = {
                     reason: 'disposed', via: null, visibleMs: Math.max(0, now() - shownAtMs), dismissedAtMs: now(),
                 };
+                continuing = continuing ?? { reason: 'disposed', via: null, at: now() };
                 try {
                     doc?.body?.classList?.remove?.(PHOTOSENSITIVITY_WARNING_BODY_CLASS);
                 } catch {
@@ -441,7 +514,7 @@ export function createPhotosensitivityWarning(options = {}) {
             finish();
         },
         snapshot: () => ({
-            state, shownAtMs, result, pendingPress,
+            state, shownAtMs, result, pendingPress, released,
         }),
     };
 }
@@ -467,6 +540,7 @@ function skippedWarning(reason, detail, report) {
         isActive: () => false,
         isCovering: () => false,
         dismiss: () => Promise.resolve(result),
+        release() {},
         dispose() {},
         snapshot: () => ({
             state: 'skipped', shownAtMs: at, result, pendingPress: null,

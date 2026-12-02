@@ -17,6 +17,7 @@ import {
     startupShellShownAtMs,
     tracePhotosensitivityWarning,
     waitForPhotosensitivityWarning,
+    releasePhotosensitivityWarningHold,
     waitForStartupShellSeen,
 } from '../../src/ui/startup-shell-clock.js';
 import { markStartup, onStartupMark } from '../../src/ui/startup-debug.js';
@@ -136,6 +137,24 @@ describe('the loading screen\'s clock', () => {
         expect(lit).not.toHaveBeenCalled();
         await vi.advanceTimersByTimeAsync(1);
         expect(lit).toHaveBeenCalledTimes(1);
+    });
+
+    it('tells the warning the heavy work is over when the boot comes to wait for the ident', async () => {
+        // main.js asks how long the shell has been seen only once the first theme is prepared; a
+        // black held for that work lifts then (and the parked reveal never does: it runs earlier).
+        const warning = { ...fakeWarning(), release: vi.fn() };
+        window.__serenityPhotosensitivityWarning = warning;
+        markStartupShellShown();
+        afterStartupShellReveal(1650, () => {});
+        await flush();
+        expect(warning.release).not.toHaveBeenCalled();
+        waitForStartupShellSeen(4000);
+        expect(warning.release).toHaveBeenCalledTimes(1);
+        // A warning that cannot be released (skipped, an older shape) is left alone.
+        window.__serenityPhotosensitivityWarning = fakeWarning({ active: false });
+        expect(() => releasePhotosensitivityWarningHold()).not.toThrow();
+        window.__serenityPhotosensitivityWarning = { isActive: () => true, release() { throw new Error('gone'); } };
+        expect(() => releasePhotosensitivityWarningHold()).not.toThrow();
     });
 
     it('traces the warning as a boot milestone and records its outcome', async () => {

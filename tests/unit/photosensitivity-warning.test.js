@@ -18,6 +18,7 @@ import {
     PHOTOSENSITIVITY_WARNING_AUTO_CONTINUE_MS,
     PHOTOSENSITIVITY_WARNING_BODY_CLASS,
     PHOTOSENSITIVITY_WARNING_FADE_MS,
+    PHOTOSENSITIVITY_WARNING_MAX_HOLD_MS,
     PHOTOSENSITIVITY_WARNING_ID,
     PHOTOSENSITIVITY_WARNING_MIN_VISIBLE_MS,
     createPhotosensitivityWarning,
@@ -29,6 +30,7 @@ import {
 const MIN = PHOTOSENSITIVITY_WARNING_MIN_VISIBLE_MS;
 const AUTO = PHOTOSENSITIVITY_WARNING_AUTO_CONTINUE_MS;
 const FADE = PHOTOSENSITIVITY_WARNING_FADE_MS;
+const HOLD = PHOTOSENSITIVITY_WARNING_MAX_HOLD_MS;
 
 function classList() {
     const set = new Set();
@@ -185,7 +187,9 @@ describe('the warning on screen', () => {
     });
 
     it('once ready the prompt shows and a press continues at once', () => {
-        const { win, element, reports, warning } = mount();
+        const {
+            win, element, reports, warning,
+        } = mount();
         vi.advanceTimersByTime(MIN);
         expect(element.classList.contains('is-ready')).toBe(true);
         expect(element.dataset.state).toBe('ready');
@@ -309,6 +313,111 @@ describe('the warning on screen', () => {
         expect(element.removed).toBe(true);
         expect(doc.body.classList.contains(PHOTOSENSITIVITY_WARNING_BODY_CLASS)).toBe(false);
         await expect(warning.dismissed).resolves.toMatchObject({ reason: 'disposed' });
+    });
+});
+
+describe('the black holds for the boot', () => {
+    beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-12-02T08:00:00Z'));
+    });
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+    });
+    const held = (options = {}) => mount({ options: { holdForBoot: true, ...options } });
+    const pressAfterMinimum = (win) => {
+        vi.advanceTimersByTime(MIN + 300);
+        win.dispatchEvent(event('keydown', { key: 'Enter' }));
+    };
+
+    it('answers the press at once (the words go) and keeps the black while the boot still warms', () => {
+        const {
+            win, doc, element, reports, warning,
+        } = held();
+        pressAfterMinimum(win);
+        // Answered: the words are told to go. Not lifted: the page behind is still covered.
+        expect(element.classList.contains('is-continuing')).toBe(true);
+        expect(element.classList.contains('is-leaving')).toBe(false);
+        expect(element.dataset.state).toBe('continuing');
+        expect(warning.isActive()).toBe(true);
+        expect(doc.body.classList.contains(PHOTOSENSITIVITY_WARNING_BODY_CLASS)).toBe(true);
+        expect(reports.at(-1)).toMatchObject({ phase: 'photosensitivity-warning:continuing', holdMs: HOLD });
+        expect(warning.snapshot().result).toBeNull();
+        // It still owns input, and a second press changes nothing.
+        const again = event('keydown', { key: ' ' });
+        win.dispatchEvent(again);
+        expect(again.stopImmediatePropagation).toHaveBeenCalled();
+        expect(element.dataset.state).toBe('continuing');
+    });
+
+    it('lifts the moment the boot says nothing heavy is left to hide', async () => {
+        const {
+            win, doc, element, warning,
+        } = held();
+        pressAfterMinimum(win);
+        vi.advanceTimersByTime(400);
+        warning.release();
+        expect(element.classList.contains('is-leaving')).toBe(true);
+        expect(doc.body.classList.contains(PHOTOSENSITIVITY_WARNING_BODY_CLASS)).toBe(false);
+        expect(warning.isActive()).toBe(false);
+        // It was seen until the black began to lift, and it says how long it held.
+        await expect(warning.dismissed).resolves.toMatchObject({
+            reason: 'input', via: 'key', visibleMs: MIN + 700, heldMs: 400,
+        });
+        vi.advanceTimersByTime(FADE);
+        expect(element.removed).toBe(true);
+    });
+
+    it('never holds longer than its limit: a boot that says nothing does not keep the player', () => {
+        const { win, element, warning } = held();
+        pressAfterMinimum(win);
+        vi.advanceTimersByTime(HOLD - 1);
+        expect(element.classList.contains('is-leaving')).toBe(false);
+        vi.advanceTimersByTime(1);
+        expect(element.classList.contains('is-leaving')).toBe(true);
+        expect(warning.snapshot().result).toMatchObject({ heldMs: HOLD });
+        // A late word from the boot changes nothing.
+        warning.release();
+        expect(warning.snapshot().result).toMatchObject({ heldMs: HOLD });
+    });
+
+    it('does not hold once the boot is ready, nor under reduced motion, nor unless the page asks', () => {
+        const ready = held();
+        ready.warning.release();
+        pressAfterMinimum(ready.win);
+        expect(ready.element.classList.contains('is-leaving')).toBe(true);
+        expect(ready.warning.snapshot().result).toMatchObject({ heldMs: 0 });
+
+        const still = held({ reduceMotion: true });
+        pressAfterMinimum(still.win);
+        expect(still.element.removed).toBe(true);
+
+        const plain = mount();
+        pressAfterMinimum(plain.win);
+        expect(plain.element.classList.contains('is-continuing')).toBe(true);
+        expect(plain.element.classList.contains('is-leaving')).toBe(true);
+    });
+
+    it('holds the unattended continue the same way, and dispose still takes it down at once', async () => {
+        const { element, warning, reports } = held();
+        vi.advanceTimersByTime(AUTO);
+        expect(element.dataset.state).toBe('continuing');
+        expect(reports.at(-1)).toMatchObject({ phase: 'photosensitivity-warning:continuing', reason: 'auto' });
+        warning.dispose();
+        expect(element.removed).toBe(true);
+        await expect(warning.dismissed).resolves.toMatchObject({ reason: 'disposed' });
+        // The held lift never fires after it.
+        vi.advanceTimersByTime(HOLD * 2);
+        expect(warning.snapshot().result).toMatchObject({ reason: 'disposed' });
+    });
+
+    it('is asked for by the page: index.html installs the warning with the hold', () => {
+        const page = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+        expect(page).toContain('installPhotosensitivityWarning({ holdForBoot: true });');
+        // A beat of black, never a screen that looks hung.
+        expect(HOLD).toBeGreaterThan(0);
+        expect(HOLD).toBeLessThanOrEqual(1000);
     });
 });
 
