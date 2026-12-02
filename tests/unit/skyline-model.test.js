@@ -178,6 +178,24 @@ describe('Infinity\'s lot', () => {
         expect(infinity.label).toBe('Infinity: longest run 6:44');
     });
 
+    it('marks the longest run gold, not the best score, since the lot is named for the longest run', () => {
+        const infinity = lot({
+            infinity: {
+                games: games(3, (i) => ({ score: [900, 500, 400][i], duration: [100, 300, 200][i] })),
+            },
+        }, 'infinity');
+        expect(states(infinity)).toEqual(['on', 'best', 'last']);
+        expect(infinity.value).toBe('5:00');
+        // The longest run is always shown, even when it is older than the twelve most recent.
+        const many = lot({
+            infinity: {
+                games: games(14, (i) => ({ score: 1000 - i, duration: i === 0 ? 900 : 60 + i })),
+            },
+        }, 'infinity');
+        expect(states(many)[0]).toBe('best');
+        expect(heights(many)[0]).toBe(12);
+    });
+
     it('stands a run with no saved length by its score, against the best score shown', () => {
         const infinity = lot({
             infinity: {

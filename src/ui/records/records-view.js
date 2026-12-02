@@ -206,7 +206,10 @@ export function scoresTabHtml(mode, {
         ['on', mode === 'infinity'
             ? 'One column is one run, as tall as the time it lasted'
             : 'One column is one game, as tall as the level it reached'],
-        ['best', 'Your best score'],
+        // Infinity's lot is named for its longest run, so gold marks that one there.
+        ['best', mode === 'infinity' && scores.some((score) => recordNumber(score.duration) > 0)
+            ? 'Your longest run'
+            : 'Your best score'],
         ['last', 'Your latest'],
     ]);
     const showReplay = scores.some((score) => score.demoId);
@@ -245,6 +248,7 @@ export function odysseyTabHtml(odyssey, { canStart = false } = {}) {
     const nextIsOpen = Boolean(upNext) && !odyssey.completedIds?.has(odyssey.next);
     const legend = legendHtml('odyssey', [
         ['on', 'One column is one chapter; each cell is an orb you cleared'],
+        ...(recordNumber(odyssey.threeStars) > 0 ? [['best', 'Three stars']] : []),
         ...(nextIsOpen ? [['last', 'The next orb']] : []),
     ]);
     const rows = chapters.map((chapter) => {

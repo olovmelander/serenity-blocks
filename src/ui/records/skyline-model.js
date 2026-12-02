@@ -152,10 +152,12 @@ function emptyLot(lot, {
 
 /**
  * The saved games a game lot shows: the twelve most recent, oldest left, with the best
- * score always among them (it takes the oldest one's place when it is older than all twelve).
+ * one always among them (it takes the oldest one's place when it is older than all twelve).
+ * The best is the highest `rank`: the score, unless the lot is named for something else.
  * @param {unknown} games
+ * @param {(game: { score: number, level: number, duration: number }) => number} [rank]
  */
-function shownGames(games) {
+function shownGames(games, rank = (game) => game.score) {
     const played = list(games)
         .filter((game) => game && typeof game === 'object')
         .map((game, index) => ({
@@ -166,9 +168,9 @@ function shownGames(games) {
             index,
         }))
         .sort((a, b) => a.at - b.at || a.index - b.index);
-    // The best score; of two equal ones, the newer.
+    // The best; of two equal ones, the newer.
     const best = played.reduce(
-        (top, game) => (!top || game.score >= top.score ? game : top),
+        (top, game) => (!top || rank(game) >= rank(top) ? game : top),
         /** @type {any} */ (null),
     );
     const shown = played.slice(-SKYLINE_COLUMNS);
@@ -218,7 +220,9 @@ function singleLot(saved, formatNumber) {
  */
 function infinityLot(saved, formatNumber) {
     const lot = SKYLINE_LOTS[1];
-    const games = shownGames(saved?.games);
+    // Gold marks the run the lot is named for: the longest, where runs kept their length.
+    const timed = list(saved?.games).some((game) => count(game?.duration) > 0);
+    const games = shownGames(saved?.games, timed ? (game) => game.duration : undefined);
     if (!games.played.length) {
         return emptyLot(lot, { columns: SKYLINE_COLUMNS, unit: 'not yet', none: 'no runs yet' });
     }

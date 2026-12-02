@@ -146,8 +146,10 @@ describe('Records, Odyssey', () => {
         // The lot is the journey as cells now; the page no longer repeats it as a meter.
         expect(facts).not.toContain('sb-meter');
         expect(facts).toContain('data-hue="gold"');
+        // A three-star orb is the full gold in the lot, so the legend names it once there is one.
         expect(legendOf(facts)).toEqual([
             ['on', 'One column is one chapter; each cell is an orb you cleared'],
+            ['best', 'Three stars'],
             ['last', 'The next orb'],
         ]);
         expect(list).toContain('2 of 2 orbs · 5 of 6 stars');

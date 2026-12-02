@@ -390,6 +390,9 @@
 /* Gold is "your best" in the game lots (and Odyssey's own hue). */
 #high-scores-modal .sk__col i.is-best { background: var(--sb-gold); }
 #high-scores-modal .sk__col i.is-last { background: transparent; box-shadow: inset 0 0 0 1px var(--hue); }
+/* Odyssey's own hue is gold, so there a cleared orb is a soft gold and a three-star orb the full one. */
+#high-scores-modal .sk__lot[data-hue='gold'] .sk__col i.is-on,
+#high-scores-modal .hs-legend[data-hue='gold'] .hs-legend__key.is-on { background: rgba(var(--sb-gold-rgb), 0.5); }
 
 #high-scores-modal .sk__name {
     margin-top: 19px;
