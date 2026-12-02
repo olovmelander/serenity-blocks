@@ -433,7 +433,9 @@ export class BreathWorldHost {
         // A hold settles over about half a second and lets go a little more slowly.
         this.hold += (this.holdTarget - this.hold) * (1 - Math.exp(-delta * (this.holdTarget > this.hold ? 2.4 : 1.7)));
         // Reduced motion freezes ambient drift; the breath itself keeps moving the scene.
-        const pace = this.reducedMotion ? 0 : (1 - this.calm * 0.7) * (1 - this.hold * this.holdStillness);
+        // A session's stillness and a held breath do not add up: the stiller of the two sets the pace
+        // (a long retention keeps the slow life it always had).
+        const pace = this.reducedMotion ? 0 : 1 - Math.max(this.calm * 0.7, this.hold * this.holdStillness);
         this.time += delta * pace;
         if (this.airPin === null) this.air += delta;
         // Occasional events (a meteor, a breaching whale) fade away under stillness and reduced motion.
