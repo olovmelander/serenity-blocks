@@ -76,7 +76,7 @@ through grey (a test checks every colour of every pair half-way).
 | `winter-ghosts.js` | Reads the baked snow ghosts (`assets/snow-ghosts.bin`); generates turned stand-ins when it cannot. |
 | `winter-field.js` | The ground as numbers: the fan of quads the eye looks over, and the trees' moon shadows drawn once on the CPU. |
 | `winter-tsl.js` | Hashes, the baked noise texture, the shared uniforms, and the light: the sky function, the aurora, the air, the powder rings, the gusts, the shadow lookup. |
-| `winter-sky.js` | The dome: gradient and last light, stars, the moon and its seas, the 22° ring with its dogs, the fires. |
+| `winter-sky.js` | The dome: gradient and last light, stars, the moon (a ball lit from the side, its face a baked map), the 22° ring with its dogs, the fires. |
 | `winter-ground.js` | Snow, ice and fells in one material: sastrugi, the moon's path, sparkle, rock and wood on the fells, the ice's mirror, snow snakes, the rings, the fox's shadow. |
 | `winter-trees.js` | The snow ghosts, instanced by kind and level of detail. |
 | `winter-snowfall.js` | The snowfall and the diamond dust. |
@@ -87,6 +87,9 @@ through grey (a test checks every colour of every pair half-way).
 | `winter-world.js` | Owns the uniforms, the parts, the camera rig and the choreography. Shared with the playground effect, so what is iterated there ships. |
 | `winter-director.js` | Renderer-free: stages bus events per player and resolves one lock and one clear per frame. |
 | `winter-composition.js` | Three-free: reads the live card, board and HUD rects and maps board columns and rows onto the screen. |
+| `winter-moon.js` | Three-free: the moon's face as a map drawn once (seas, craters, rays, the ground's slopes), kept in the bake cache. |
+| `winter-moon-seat.js` | Three-free: where the moon stands for a frame's shape and layout (the clear sky nearest its home). |
+| `winter-bakes.js`, `winter-bake.worker.js` | The moon's map drawn in a module Worker on a first visit. |
 | `winter-post.js` | One scene pass, bloom, and one output pass. |
 | `winter-quality.js` | The six tiers. |
 | `winter-theme.js` | Lifecycle, renderer selection, settings, layout watch, GPU-loss recovery, capture flags. |
@@ -1090,3 +1093,117 @@ fox's errand (`fox.errand`, `visitor.errand`).
 itself behind the card's edge at times. The fox walks more than it used to (casting and creeping
 are at a walk); if it should trot more, `FOX_ERRANDS` and `travelPace` are where. Not yet seen in
 a real game session.
+
+## The moon: a ball with its own face, seated in clear sky (2026-12-02)
+
+The ask: "We need to improve the look and design and placement of the moon in the winter theme."
+
+### What was wrong
+
+- **Its look.** A flat disc. Its seas were a noise read cut at a threshold, so they were grey
+  patches with torn edges on a pale ground: a paper map of a planet, not the moon. It had no light
+  of its own direction (the same brightness from limb to limb), it replaced the sky behind it
+  instead of standing in it, and at rest it was hardly brighter than the twilight round it.
+- **Its place.** One fixed bearing and height (0.8 of the half width, 22.5° up) put it in the top
+  right corner of a 16:9 frame, its upper limb 38 px from the edge. With one board the rail of
+  controls, when it unrolls its names, lay over its upper third; with four boards it stood on the
+  fourth card's header. It was never beside anything in the picture, only in the corner of it.
+
+| ![In the game, before and after](winter-fox-fires/moon3-ingame.webp) |
+| --- |
+
+### What changed
+
+| | Before | Now |
+| --- | --- | --- |
+| **Face** (`winter-moon.js`) | Three noise reads and a crater grid per pixel of the disc. | A map drawn once on the CPU: the seas where they lie on the near side (the ocean in the west, the two round seas in the north, the chain down the east), each an ellipse on the ball pulled about and ravelled so none is an ellipse; highlands, brightest in the south; 620 craters, many small and few large, fewer on the seas; six young craters with rays of their own lengths. Everything is laid out on the sphere and seen from in front, so a sea by the limb is the narrow oval it is in the sky. The map also holds the ground's slopes and where the seas are. |
+| **Light** (`winter-sky.js`) | None: one flat brightness. | It is a ball lit from the lower left, where the sun lies under the horizon behind the last light, a few days short of full (`MOON.lit` 0.9). Lit as dust is (as bright at the limb as in the middle, falling to nothing where the sun sets), with the map's slopes tipping the normal, so the edge of the lit part is soft and the craters along it hold shadows. That edge is what makes it a ball at 140 px. |
+| **In the sky** | Mixed over the sky: a sticker. Stars showed through nothing because it replaced them. | Its light is added to the air's. Its unlit edge is simply sky (with a trace of ashen light), the fires burn in front of it, stars are put out behind its whole disc, and its lit face stands before a little over half of the air (`moonSolid`), which is what gives the seas their grey instead of the twilight's blue. Highlands are ivory, seas a shade cooler. |
+| **Glow** | The sky's wide aureole only. | A little light hugging the limb (`moonGlow`), in front of the disc too, so the unlit edge melts into it; and where thin cloud lies over it, the rings its droplets draw: a pale aureole, brown-red at its edge (`moonCorona`), as strong as the cloud is thick there. |
+| **Place** (`winter-moon-seat.js`) | Fixed: the corner. | It has a home (0.7 of the half width, 20.5° up: over the stand of ghosts, the tall one's top under it) and is seated in the clear sky nearest that home for what the frame holds: inside the frame, off the cards, the stats panel and the rail, over the far range, beside the treetops. |
+| **Size** | 2.5° of radius. | 2.8°; and where no sky is wide enough (the strip over four boards) it is drawn at 0.88 or 0.76 of that rather than behind a card. |
+
+| ![Its face as it is drawn: the map, and the map lit](winter-fox-fires/moon3-face.webp) |
+| --- |
+| ![Through the hours, under the fires, in the ice haze and under a flurry's cloud](winter-fox-fires/moon3-hours.webp) |
+| ![Two boards and four](winter-fox-fires/moon3-layouts.webp) |
+
+### How it is built
+
+- **`winter-moon.js`** (three-free). `bakeMoonFace(seed, size)` returns size × size × 4 bytes:
+  how bright the ground is, its slope east and north as the eye in front sees it (a slope along
+  the radius is seen squeezed toward the limb), and how much of it is sea. What changes slowly
+  (the broad mottling, the shores before they are ravelled) is worked out on a grid half as fine
+  and read between its points; craters and rays are stamped only where they reach; the corners
+  past the limb repeat the limb, level, so nothing filters in an edge. 260 ms at 512 on this
+  machine, cold. It is kept in the shared bake cache.
+- **`winter-bakes.js`, `winter-bake.worker.js`.** The map is drawn in a module Worker: the theme
+  starts it before it asks for a renderer, the world's `load()` waits on the same one (the
+  playground gets it too), and `build()` finds it in the cache. Without a Worker the build draws
+  it, as every other theme's bakes do.
+- **`winter-sky.js`.** Where the moon is (its image-plane coordinates, as before) is worked out
+  first, so the stars can be put out behind it. Its face is one read of the map at an explicit
+  level, inside the branch on its disc; the level and the width of its edge come from the size it
+  is drawn at in buffer pixels (`u.moonFace`, set by `projectMoon`), a little coarser than a
+  pixel: a crater's lit rim beside its shadow is otherwise one pixel that crawls as the view
+  breathes. Its glow and the cloud's rings are in a second branch on the distance from it. The
+  pillar of the ice haze now covers its unlit edge as it covers the sky and keeps off its lit
+  face: with the pillar cut out of the whole disc the unlit edge was a dark crescent in the haze.
+- **`winter-moon-seat.js`** (three-free). `moonPlace(aspect, layout)` weighs every place in the
+  right of the rest frame (a coarse grid, then a fine one round the best of it): its distance from
+  home in radii, plus what stands nearer its limb than the room it likes (the frame's edge, a
+  panel or the rail, a card, a framing tree as a row of discs from the plan, the far range under
+  it), each with its own weight. Where the best of them still trespasses it tries the smaller
+  sizes. A function of the frame's shape and the layout alone. `restRay` and `restPoint` in
+  `winter-core.js` carry a point of the rest frame out along a way and back.
+- **`winter-world.js`.** `seatMoon()` runs when the frame's shape or the layout changes (the
+  layout now reads the rail's rect too: `RAIL_SELECTOR`). A new shape, a capture, reduced motion
+  and the world's first 45 frames put the moon in its seat at once; later it glides there
+  (`glideMoon`, most of the way in a second and a half) and its size eases with it. The trees'
+  shadows are drawn again only once it has come to rest more than half a degree from where they
+  were drawn for.
+
+### Tiers
+
+The map is 512 texels a side from Medium up and 256 at Low and Minimal. Nothing else differs:
+every tier and both backends draw the same moon.
+
+### Reproduce
+
+```
+http://localhost:5173/playground.html?effect=winter&t=20&maxFps=30&still=1&board=1
+  &level=1..5            the hours
+  &weather=ice-haze      the rings and the pillar; flurry: under cloud
+  &power=1               the fires in front of it
+  &P.moonGain=1          and moonHue, moonRelief, moonEarth, moonSolid, moonGlow, moonGlowReach, moonCorona
+```
+
+`board=1` now mounts the layout the game really has at 16:9 (the card with its queue row, the
+stats panel beside the well's top, the rail unrolled in the corner); the world's diagnostics name
+the seat (`moon: { x, y, size, clear }`).
+
+### Verification
+
+Playground, WebGPU on the RTX at 1920 × 1080: the five hours, the fires at full charge, ice haze,
+flurry, a perfect clear; High, Ultra, Low and Minimal; the WebGL2 backend; 390 × 844 on both
+backends; 1280 × 720. No console warning or error in any. Real game, headless Chrome: one board at
+1920 × 1080 and at 1707 × 1067, two, three and four boards. In each the moon is in clear sky; with
+four it is at 0.76 of its size in the strip over the cards.
+
+The sky's fragment at High is 43.2 KiB of GLSL (41.3 of WGSL) against the 48 KiB gate: 0.6 KiB
+under what it was. GPU time a frame at 30 fps, 1080p, the branch against main in turn: High 0.92
+and 1.17 ms against 0.93 and 0.94; Minimal 0.33 and 0.38 against 0.37 and 0.45 (a capped probe is
+that noisy: no difference to be seen).
+
+Tests: `winter-moon.test.js` (the rest frame there and back; the light's side and share; the seat
+beside one board, two and four, in six shapes of frame, the same every time; the map the same from
+the same seed, its seas and highlands where they lie, its slopes about level and within what it
+holds), `winter-bake-worker.test.js` (the job names the bake the build asks for),
+`winter-world.test.js` (the map at the tier's size, the seat at once in a capture, the glide and
+the one redraw of the shadows in a live world).
+
+**Open:** the theme icon and `docs/theme-screenshots` still show the old moon. On an upright phone
+the sky between the framing trees is narrower than the moon's room, so it stands a little nearer a
+treetop than it likes. The rail is read when the layout is read (at a start, a resize, a mode
+change): if it unrolls its names later, the moon does not move for it; at 720 lines its lower edge
+then comes within a few pixels of the moon's upper limb.

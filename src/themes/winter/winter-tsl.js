@@ -49,6 +49,7 @@ import {
     GUST_SPEED,
     HOURS,
     ICE_Y,
+    MOON,
     RING_FADE,
     RING_REACH,
     RING_SLOTS,
@@ -235,6 +236,20 @@ export function createNoiseTexture(field, size = NOISE_SIZE) {
     return tex;
 }
 
+/** The moon's face (winter-moon.js) as a texture: one map of the disc, mipped. */
+export function createMoonTexture(data, size) {
+    const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = true;
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.name = 'winter-moon-face';
+    tex.needsUpdate = true;
+    return tex;
+}
+
 /** The trees' moon shadows as a texture over the snowfield: 1 = in the light, 0 = shadowed. */
 export function createShadowTexture(data, size) {
     const tex = new THREE.DataTexture(data, size, size, THREE.RedFormat, THREE.UnsignedByteType);
@@ -305,12 +320,21 @@ export const LOOK = {
     fellRelief: 0.5,
     rangeAir: 0.56,
     rangeRock: 0.7,
-    // The moon's face: its brightness (scene-linear, × the hour's moon colour) and its seas'
-    // albedo against the highlands' 1.
-    moonGain: 1.6,
-    moonSea: 0.4,
-    // Where the seas' field turns to sea (higher: fewer, smaller seas).
-    moonSeaFrom: 0.56,
+    // The moon's face: its brightness (scene-linear, × the hour's moonlight), how much of the
+    // hour's own colour it keeps (the rest is the ivory of sunlit rock), how deep its craters
+    // shade where the light rakes them, and the ashen light on the part the sun does not reach.
+    moonGain: 1.0,
+    moonHue: 0.2,
+    moonRelief: 1.0,
+    moonEarth: 0.022,
+    // How much of the air in front of its lit face it stands before (0: all of the twilight
+    // lies over it, and its seas are sky).
+    moonSolid: 0.55,
+    // The glow that hugs its limb (its strength, and how many radii out it falls to a third), and
+    // the coloured rings thin cloud draws round it.
+    moonGlow: 0.16,
+    moonGlowReach: 0.8,
+    moonCorona: 0.5,
     // The snow's surface: broad swells (their slope, and the noise tiles per metre) and the long
     // ripple's share of its old strength.
     snowSwell: 0.8,
@@ -416,6 +440,12 @@ export function createWinterUniforms(textures) {
         stars: uniform(hour.stars),
         /** Cells of sparkle across one unit of the snow's screen-even grid (set on resize). */
         glintGrid: uniform(170),
+        /**
+         * The moon's face as the frame draws it: (the level of its map a pixel covers, the width
+         * of its edge in radii: a pixel and a half, the tangent of its radius: it is drawn smaller
+         * where the sky is narrow, spare). The world sets it with the lens.
+         */
+        moonFace: uniform(new THREE.Vector4(0, 0.03, Math.tan(MOON.radius), 0)),
         /** The ring of ice-light round the moon (0..1). */
         halo: uniform(0.12),
         /** How bright each sheet of the aurora burns. */
@@ -494,6 +524,7 @@ export function createWinterUniforms(textures) {
         skyC: [],
         noiseTex: textures.noise,
         shadowTex: textures.shadow,
+        moonTex: textures.moon ?? null,
     };
     for (let i = 0; i < RING_SLOTS; i++) {
         u.ringA.push(uniform(new THREE.Vector4(0, 0, -100, 0)));
