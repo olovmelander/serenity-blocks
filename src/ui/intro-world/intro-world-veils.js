@@ -10,8 +10,9 @@
  * with a twist so it folds), then billowed in the vertex stage by two travelling waves whose
  * amplitude follows the breath; the waves' derivatives give the bent normal, so a fold turned
  * edge-on to the eye glows brightest, as a sheet of light does (light ∝ path length through
- * it). The silk's fibres run along it; its body is a deep jewel tone, and razor-thin cyan
- * filaments run down its middle and along its hem.
+ * it). It is shot silk: its light gathers toward one hem, its deep jewel tone turns toward aqua
+ * where a fold turns to the eye, and it is spun of fine threads of light that run its whole
+ * length, each rising and sinking on its own, a bead of light travelling down one of them.
  *
  * Additive and premultiplied (`outputNode = vec4(rgb, 0)`): it adds light and leaves the
  * target's alpha alone. The opening draws each veil out along its length (`u.unfurl`) with a
@@ -29,6 +30,9 @@ import {
     dot,
     exp,
     float,
+    floor,
+    fract,
+    fwidth,
     max,
     min,
     mix,
@@ -36,6 +40,7 @@ import {
     positionGeometry,
     sin,
     smoothstep,
+    step,
     texture,
     varying,
     vec2,
@@ -58,7 +63,7 @@ export const VEILS = Object.freeze([
         width: 5.6,
         twist: [1.05, 1.15, 0.4],
         wave: [1.15, 0.55, 3.2, 7.5],
-        colors: ['#2a1e6e', '#007a8c', '#035563'],
+        colors: ['#3a2a96', '#007a8c', '#0a7a66'],
         gain: 1.0,
         soft: 0.0,
     },
@@ -68,7 +73,7 @@ export const VEILS = Object.freeze([
         width: 0.75,
         twist: [0.6, 0.8, 1.7],
         wave: [0.7, 0.25, 2.4, 6.0],
-        colors: ['#3b2a8f', '#007a8c', '#007a8c'],
+        colors: ['#5a45c8', '#0a8aa0', '#12a07e'],
         gain: 1.0,
         soft: 0.0,
     },
@@ -79,7 +84,7 @@ export const VEILS = Object.freeze([
         twist: [0.9, 0.7, 2.6],
         wave: [2.2, 0.9, 2.0, 5.0],
         colors: ['#2a1e66', '#3b2a8f', '#0a4a5e'],
-        gain: 0.15,
+        gain: 0.24,
         soft: 0.35,
     },
     {
@@ -89,7 +94,7 @@ export const VEILS = Object.freeze([
         twist: [0.8, 0.9, 0.9],
         wave: [0.45, 0.2, 2.2, 5.0],
         colors: ['#007a8c', '#2a1e66', '#2a1e66'],
-        gain: 0.22,
+        gain: 0.26,
         soft: 1.0,
     },
 ]);
@@ -129,6 +134,7 @@ export function buildVeilGeometry(veils = VEILS, { along = ALONG, across = ACROS
     veils.forEach((veil, vi) => {
         const curve = new THREE.CatmullRomCurve3(veil.points.map((p) => new THREE.Vector3(...p)), false, 'centripetal');
         const length = curve.getLength();
+        const threads = Math.max(3, Math.min(13, Math.round(veil.width * 2.2)));
         for (let i = 0; i <= along; i++) {
             const s = i / along;
             curve.getPointAt(s, C);
@@ -170,7 +176,8 @@ export function buildVeilGeometry(veils = VEILS, { along = ALONG, across = ACROS
                 sv[k * 4] = s;
                 sv[k * 4 + 1] = v;
                 sv[k * 4 + 2] = vi;
-                sv[k * 4 + 3] = veil.soft;
+                // How out of focus it is, and under it the number of threads it is spun of.
+                sv[k * 4 + 3] = threads + 0.25 + 0.5 * veil.soft;
                 wave[k * 4] = veil.wave[0];
                 wave[k * 4 + 1] = veil.wave[1];
                 wave[k * 4 + 2] = veil.wave[2];
@@ -204,7 +211,7 @@ export function buildVeilGeometry(veils = VEILS, { along = ALONG, across = ACROS
 }
 
 /**
- * @param {object} u shared uniforms: time, breath, unfurl, veilGain
+ * @param {object} u shared uniforms: time, breath, unfurl, veilGain, tint
  * @param {THREE.Texture} grainTex
  */
 export function createVeils(u, grainTex) {
@@ -262,53 +269,86 @@ export function createVeils(u, grainTex) {
         const sv = vSV;
         const ss = clamp(sv.x, 0.0, 1.0).toVar();
         const vv = clamp(sv.y, -1.0, 1.0).toVar();
-        const soft = sv.w;
+        // (Packed with the fibre count: see `buildVeilGeometry`.)
+        const count = floor(sv.w).toVar();
+        const soft = clamp(fract(sv.w).sub(0.25).mul(2.0), 0.0, 1.0).toVar();
+        const which = sv.z.toVar();
         const V = normalize(cameraPosition.sub(vWorld));
-        const facing = abs(dot(normalize(vN), V));
+        const facing = abs(dot(normalize(vN), V)).toVar();
         // Light ∝ the path through the sheet: brightest where a fold turns edge-on (capped, so
         // folds stacked on the glow stay a deep tone).
-        const graze = min(float(0.32).div(max(facing, 0.1)), 2.0);
-        // The profile across: a body that falls off fast (across⁴; the soft veils keep the wider
-        // across²) with a fine hem along one edge in its own tone, and the razor-thin core: one
-        // filament down the middle, 0.15 units wide in the world (so the thread is all core).
-        const across = float(1.0).sub(vv.mul(vv));
-        const core = across.mul(across);
-        const profile = mix(core.mul(core), core, soft);
-        const hem = exp(vv.sub(0.8).div(0.045).pow2().negate()).mul(0.9)
-            .add(exp(vv.add(0.88).div(0.035).pow2().negate()).mul(0.3));
-        const filament = exp(vv.mul(vHalf).div(0.1).pow2().negate());
-        // Silk: fibres run along the sheet; a slow cloud of density over them.
+        const graze = min(float(0.5).div(max(facing, 0.14)), 2.2).toVar();
+        // The profile across: its light gathers toward one hem and thins toward the other (the
+        // soft veils keep an even, wide body).
+        const across = float(1.0).sub(vv.mul(vv)).toVar();
+        const lean = smoothstep(-1.0, -0.5, vv).mul(float(1.0).sub(smoothstep(-0.5, 1.0, vv)).pow(1.5));
+        const profile = mix(lean.mul(across), across.mul(across), soft).toVar();
+        // Silk: a slow cloud of density along the sheet, soft fibres in its body.
         const fibreUv = vec2(
-            vv.mul(1.1).add(sin(ss.mul(9.0).add(sv.z)).mul(0.06)),
+            vv.mul(1.1).add(sin(ss.mul(9.0).add(which)).mul(0.06)),
             ss.mul(vLen.div(300.0)).add(u.time.mul(0.004)),
         );
-        const fibres = texture(grainTex, fibreUv).level(0.5).g;
-        const cloudUv = vec2(ss.mul(vLen.div(90.0)).sub(u.time.mul(0.006)), vv.mul(0.35).add(sv.z.mul(0.21)));
+        const weave = texture(grainTex, fibreUv).level(0.5).g;
+        const cloudUv = vec2(ss.mul(vLen.div(90.0)).sub(u.time.mul(0.006)), vv.mul(0.35).add(which.mul(0.21)));
         const cloud = texture(grainTex, cloudUv).level(1.0).r;
-        const silk = mix(fibres.mul(0.45).add(0.68), float(0.85), soft);
-        const density = mix(smoothstep(0.2, 0.85, cloud).mul(0.9).add(0.25), float(0.75), soft);
-        const body = profile.mul(silk).mul(density).add(hem.mul(float(1.0).sub(soft.mul(0.8))).mul(0.6))
-            .mul(graze)
-            .toVar();
+        const silk = mix(weave.mul(0.45).add(0.68), float(0.85), soft);
+        const density = mix(smoothstep(0.2, 0.85, cloud).mul(0.85).add(0.3), float(0.75), soft);
+        const body = profile.mul(silk).mul(density).mul(graze).toVar();
         // A soft knee on the body: where folds stack, the sheet deepens instead of washing out.
         body.assign(body.div(body.mul(0.5).add(1.0)));
         // Its ends fade; the opening draws it out along its length with a bright front.
         const ends = smoothstep(0.0, 0.14, ss).mul(float(1.0).sub(smoothstep(0.82, 1.0, ss)));
-        const front = u.unfurl.mul(1.25).sub(0.1);
-        const drawn = float(1.0).sub(smoothstep(front.sub(0.09), front.add(0.02), ss));
+        const front = u.unfurl.mul(1.25).sub(0.1).toVar();
+        const drawn = float(1.0).sub(smoothstep(front.sub(0.09), front.add(0.02), ss)).toVar();
         // The front being drawn: a thin line of light across the sheet, not a blob.
         const edge = exp(ss.sub(front).div(0.014).pow2().negate()).mul(float(1.0).sub(smoothstep(0.7, 1.0, u.unfurl)));
         const breath = u.breath.mul(0.5).add(0.72);
-        // The body is the veil's own deep tone; the cores are cyan (#6CEBFF) to aqua (#8FFFE0)
-        // along it, at 0.85, sharp veils only.
-        const cores = mix(vec3(0.15, 0.831, 1.0), vec3(0.275, 1.0, 0.745), ss);
+
+        // The threads: the sheet is spun of fine filaments of light running its whole length,
+        // each a hair wide in the world, each rising and sinking on its own along the way, so no
+        // one of them is a drawn wire. Where the sheet turns edge on they run together and blaze.
+        // (Unevenly spaced, and swaying a little across the sheet: evenly ruled they are staff lines.)
+        const v01 = vv.mul(0.5).add(0.5).toVar();
+        const fx = v01.add(sin(v01.mul(11.0).add(which.mul(2.0))).mul(0.034))
+            .add(sin(ss.mul(vLen.div(23.0)).add(v01.mul(5.0)).add(which)).mul(0.016))
+            .mul(count)
+            .toVar();
+        const strand = floor(fx).toVar();
+        const off = fract(fx).sub(0.5).toVar();
+        const hair = float(0.034).mul(count).div(vHalf.mul(2.0)).toVar();
+        // (Never finer than the pixels: a thinner thread only flickers. It keeps its light.)
+        const wide = max(hair, fwidth(fx).mul(0.75)).toVar();
+        const thread = exp(off.div(wide).pow2().negate()).mul(hair.div(wide));
+        const tide = texture(grainTex, vec2(
+            strand.mul(0.173).add(which.mul(0.31)),
+            ss.mul(vLen.div(150.0)).add(u.time.mul(0.007)).add(strand.mul(0.071)),
+        )).level(0.0).r;
+        const lit = smoothstep(0.42, 0.8, tide).toVar();
+        // One strand in four is lavender, the rest run from cyan to mint along the veil.
+        const kind = fract(strand.mul(0.381).add(which.mul(0.17)));
+        const aqua = mix(vec3(0.15, 0.831, 1.0), vec3(0.275, 1.0, 0.745), ss);
+        const strandCol = mix(aqua, vec3(0.52, 0.4, 1.0), step(0.74, kind));
+        // A bead of light runs along the leading strand.
+        const lead = step(abs(strand.sub(floor(count.mul(0.28)))), 0.5);
+        const run = sin(ss.mul(vLen.div(3.4)).sub(u.time.mul(0.33)).add(which.mul(2.1))).mul(0.5).add(0.5);
+        const bead = lead.mul(run.mul(run).mul(run)).mul(0.9);
         const crisp = float(1.0).sub(soft);
         const sharp = crisp.mul(crisp).mul(crisp);
-        const threads = filament.mul(sharp).mul(0.6).mul(drawn).add(edge.mul(profile.mul(0.5).add(filament)).mul(0.7));
-        const rgb = vCol.rgb.mul(body.mul(drawn)).add(cores.mul(threads))
+        const threads = thread.mul(lit.mul(lit).mul(0.62).add(0.05).add(bead)).mul(across.pow(0.5)).mul(sharp).mul(drawn)
+            .add(edge.mul(profile.mul(0.5).add(thread.mul(0.6))).mul(0.7));
+
+        // Its colour: the veil's own deep tone, turning toward aqua and mint where the sheet
+        // turns edge-on to the eye and toward violet where it faces it, as shot silk does.
+        const turn = float(1.0).sub(facing).toVar();
+        const shot = mix(vec3(0.2, 0.1, 0.62), mix(vec3(0.06, 0.52, 0.6), vec3(0.2, 0.62, 0.42), ss), smoothstep(0.25, 0.9, turn));
+        const tone = mix(vCol.rgb, shot.mul(0.42), float(0.4).sub(soft.mul(0.25)));
+        const rgb = tone.mul(body.mul(drawn)).add(strandCol.mul(threads))
             .mul(ends).mul(vCol.w)
             .mul(breath)
-            .mul(u.veilGain);
+            .mul(u.veilGain)
+            .toVar();
+        // The current mode lends the veils a breath of its light.
+        rgb.assign(mix(rgb, u.tint.rgb.mul(dot(rgb, vec3(0.2126, 0.7152, 0.0722)).mul(1.6)), u.tint.w.mul(0.7)));
         return vec4(max(rgb, vec3(0.0)), 0.0);
     });
     material.outputNode = lightFn();

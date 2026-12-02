@@ -59,6 +59,29 @@ player play safely and a note on the store page.
   No "don't show again" is offered. *(2026-11-03: a shipped desktop build started without
   `SERENITY_ENABLE_DIAGNOSTICS=1` honours none of the skips; dev runs, diagnostics runs and
   browser previews keep them.)*
+- *(2026-12-02, the start-up pass: what changed inside this decision, and what did not.)* The
+  warning is still the first element, still white on black, still worded as it was, and nothing
+  on it loops or moves. Its typography was set (a hairline caution mark, the heading in the
+  display face, the way to the setting under a rule), and its only changes over time are soft
+  fades, none under reduced motion: the way on comes up over half a second once it has been
+  read (it used to cut in), and it leaves in two steps: its words go with the press (0.38 s),
+  then the black lifts over 1.06 s (`PHOTOSENSITIVITY_WARNING_FADE_MS`) while the loading screen
+  behind it begins its own entrance, so the night wakes out of the black instead of cutting in.
+  **One amendment to "it leaves on a press":** the press is still answered at once (the words
+  go), but the *black* may wait up to 0.8 s (`PHOTOSENSITIVITY_WARNING_MAX_HOLD_MS`, asked for by
+  the page with `holdForBoot`) while the boot is still warming its first world under it, because
+  a loading screen revealed in the last of that warm stutters. The boot says when the heavy
+  work is over (`release()`, called from `waitForStartupShellSeen` in
+  `src/ui/startup-shell-clock.js`); a boot that says nothing costs the player those 0.8 s and
+  no more, there is no hold under reduced motion, and the boot itself still never waits for
+  the warning.
+  Under the warning the loading screen's loops are still paused, but what *arrives* on it now
+  stands settled rather than at its unseen first frame, so it is all painted while the warning
+  is still (held unseen it was all painted in the frame the warning began to leave: 0.7 s
+  before that frame on a first launch, 0.25 s now). The rule that gave every element under
+  `<body>` the default pointer is gone (it restyled the whole page as the class was removed);
+  the warning's own inline style sets the pointer. `tests/unit/startup-first-light.test.js`
+  holds these.
 
 ### 2. Reduce flashing effects is its own setting, read live, and never folded into Reduce motion
 

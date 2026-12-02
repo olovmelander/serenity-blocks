@@ -50,9 +50,9 @@ export const BLOOM_THRESHOLD = 1.0;
 export const BLOOM_KNEE = 0.35;
 export const BLOOM_RADIUS = 0.45;
 /** Calm rects the output pass evaluates (menu navigation, card, header, title…). */
-export const CALM_RECTS_MAX = 5;
-/** Waves alive at once: the opening's exhale, the begin wave, a stack's lock. */
-export const WAVES_MAX = 3;
+export const CALM_RECTS_MAX = 6;
+/** Waves alive at once: the opening's exhale, the begin wave, a gathering's close, a touch. */
+export const WAVES_MAX = 4;
 
 const roundBoxSdf = /* @__PURE__ */ Fn(([p, rect, radius]) => {
     const c = rect.xy.add(rect.zw).mul(0.5);
@@ -143,17 +143,22 @@ export class IntroWorldPost {
 
         const outputFn = Fn(() => {
             const st = screenUV.toVar();
-            const px = st.mul(this.uViewport);
-            const aspect = vec2(this.uAspect, 1.0);
+            const px = st.mul(this.uViewport).toVar();
+            const aspect = vec2(this.uAspect, 1.0).toVar();
 
             // ── Calm zones ──
-            const hScale = this.uViewport.y.div(1080.0);
+            // (A slot with nothing in it costs nothing: most are empty most of the time, and this
+            // pass runs on every pixel of the frame.)
+            const hScale = this.uViewport.y.div(1080.0).toVar();
             const calm = float(0.0).toVar();
             for (let i = 0; i < CALM_RECTS_MAX; i++) {
                 const r = this.uCalm[i];
-                const sdf = roundBoxSdf(px, r.mul(vec4(this.uViewport, this.uViewport)), hScale.mul(18.0));
-                const inside = float(1.0).sub(smoothstep(-40.0, 30.0, sdf)).mul(step(0.001, r.z.sub(r.x)));
-                calm.assign(max(calm, inside.mul(this.calmLevels[i])));
+                const level = this.calmLevels[i];
+                If(level.greaterThan(0.001), () => {
+                    const sdf = roundBoxSdf(px, r.mul(vec4(this.uViewport, this.uViewport)), hScale.mul(18.0));
+                    const inside = float(1.0).sub(smoothstep(-40.0, 30.0, sdf)).mul(step(0.001, r.z.sub(r.x)));
+                    calm.assign(max(calm, inside.mul(level)));
+                });
             }
 
             // ── The exhale waves: a ring of light, and the picture bent where it passes ──
@@ -161,25 +166,32 @@ export class IntroWorldPost {
             const waveLight = vec3(0.0).toVar();
             for (let i = 0; i < WAVES_MAX; i++) {
                 const w = this.uWaves[i];
-                const rel = st.sub(w.xy).mul(aspect).toVar();
-                const d = length(rel);
-                // A thin front that bends the picture as it passes, its light only a hairline.
-                const x = d.sub(w.z).div(0.045);
-                const ring = exp(x.mul(x).negate()).mul(w.w);
-                const lead = exp(d.sub(w.z).div(0.009).pow2().negate()).mul(w.w);
-                const way = normalize(rel.add(vec2(1e-5, 0.0)));
-                bend.addAssign(way.div(aspect).mul(ring.mul(x).mul(-0.012)));
-                // The front wears the logo's spectrum round it: lavender to the left, mint to the
-                // right. (White at this level reads as a grey disc drawn over the world.)
-                const front = mix(vec3(0.47, 0.37, 1.0), vec3(0.42, 0.9, 0.72), way.x.mul(0.5).add(0.5));
-                waveLight.addAssign(front.mul(lead.mul(0.055).add(ring.mul(0.006))));
+                If(w.w.greaterThan(0.0005), () => {
+                    const rel = st.sub(w.xy).mul(aspect).toVar();
+                    const d = length(rel);
+                    // A soft front, wider as it goes, that bends the picture a little as it passes.
+                    // No drawn line: a hairline of light reads as a ring drawn over the world.
+                    const x = d.sub(w.z).div(w.z.mul(0.07).add(0.05)).toVar();
+                    const ring = exp(x.mul(x).negate()).mul(w.w).toVar();
+                    const way = normalize(rel.add(vec2(1e-5, 0.0)));
+                    bend.addAssign(way.div(aspect).mul(ring.mul(x).mul(-0.008)));
+                    // It wears the logo's spectrum through its depth: lavender behind, aqua in its
+                    // crest, mint ahead.
+                    const depth = smoothstep(-1.2, 1.2, x).toVar();
+                    const front = mix(
+                        mix(vec3(0.47, 0.37, 1.0), vec3(0.3, 0.78, 0.9), smoothstep(0.0, 0.5, depth)),
+                        vec3(0.42, 0.9, 0.66),
+                        smoothstep(0.5, 1.0, depth),
+                    );
+                    waveLight.addAssign(front.mul(ring.mul(0.02)));
+                });
             }
             const sst = st.sub(bend).toVar();
             const S = vec3(sceneColor.sample(sst).rgb).toVar();
             if (look.fringe) {
                 const fromCentre = sst.sub(0.5);
                 const r2 = fromCentre.dot(fromCentre);
-                const spread = fromCentre.mul(r2.mul(0.0006).add(length(bend).mul(0.6)));
+                const spread = fromCentre.mul(r2.mul(0.0006).add(length(bend).mul(0.2)));
                 If(length(spread).greaterThan(1e-4), () => {
                     S.assign(vec3(
                         sceneColor.sample(sst.sub(spread)).level(0).r,

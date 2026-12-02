@@ -63,6 +63,7 @@ export function showCinematicLoadingOverlay(title, { themeManager } = {}) {
 
     const overlay = _createOverlayElement(title);
     if (themeManager) loadingSurfaces.set(overlay, createCinematicLoadingSurface(themeManager));
+    _carryMenuLight(overlay);
 
     document.body.appendChild(overlay);
 
@@ -452,6 +453,29 @@ function _applyCountdownVisualState({
     if (layer) layer.dataset.count = visuals.key;
     // The count as its meter: the cells before it quieter, its own locking in (CSS).
     drawCountdownMeter(text, value, from);
+}
+
+/**
+ * The handoff from the main menu. The cover has to cut in at once (see `_createOverlayElement`),
+ * so the menu's light is carried onto it instead: a glow in the current mode's hue stands where
+ * the stage card stood, opens out across the frame and lets go, and the cut reads as the mode's
+ * light flooding the frame and settling into the void. One element, transform and opacity only.
+ * @param {HTMLElement} overlay
+ */
+function _carryMenuLight(overlay) {
+    if (!document.body?.classList?.contains('start-modal-open')) return;
+    const menu = document.querySelector('#start-modal .sb-menu');
+    const rect = menu?.querySelector('.sb-stage')?.getBoundingClientRect?.();
+    if (!rect || !(rect.width > 0 && rect.height > 0)) return;
+    const rgb = String(getComputedStyle(menu).getPropertyValue('--sb-mode-rgb') || '').trim();
+    if (!/^\d+\s*,\s*\d+\s*,\s*\d+$/.test(rgb)) return;
+    const carry = document.createElement('div');
+    carry.className = 'cinematic-loading__carry';
+    carry.ariaHidden = 'true';
+    carry.style.setProperty('--sb-carry-x', `${Math.round(rect.left + rect.width / 2)}px`);
+    carry.style.setProperty('--sb-carry-y', `${Math.round(rect.top + rect.height / 2)}px`);
+    carry.style.setProperty('--sb-carry-rgb', rgb);
+    overlay.querySelector(`[data-cinematic-role="${ROLE_BACKDROP}"]`)?.appendChild(carry);
 }
 
 function _createOverlayElement(title) {

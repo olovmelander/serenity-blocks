@@ -11,8 +11,11 @@
  *     whose body follows it, banking, folding, bulging, splitting and closing on the breath;
  *   - its line: the flock's middle as a spline the world writes every frame, so its path can be
  *     any shape (the loop round the title, the circuit round the menu's stage card);
- *   - the gathering: on every third breath the whole flock pours into a ring of light fitted to
- *     the title, holds it, and unravels;
+ *   - the gatherings: every few breaths the whole flock pours into a formation of light fitted
+ *     to the title (a halo, a spiral, twin rings, a lotus, a frame...), holds it, and unravels,
+ *     each in its own way and at its own interval, so a player who lingers never sees the same
+ *     thing come round on a clock; behind the menu the same breaths close it round the card;
+ *   - the modes' characters: how the flock flies while each mode of the menu is current;
  *   - the camera's poses for the opening, the title and the menu, and the curves between them.
  */
 
@@ -55,6 +58,67 @@ export const MODE_HUES = Object.freeze({
     sukha: BRAND.mint,
     odyssey: BRAND.gold,
 });
+
+/**
+ * How the flock flies while a mode is current: its own temper, on top of the mode's light.
+ * Multipliers on the flock's free flight unless noted. `pace` its speed along its path; `stir`
+ * how fast its folds and banking run; `span` its length; `width`, `fold`, `bank` its body;
+ * `split` a floor on how far it parts into two streams (0..1); `light` its brightness; `breath`
+ * how deeply it swells with the breath; `beads` how many beads of light travel along it and
+ * `beadPace` how fast (lengths a second); `shed` how many of its motes drift off it (0..1) and
+ * `shedWay` which way (1 up, -1 down); `streak` how far its motes draw out along their flight.
+ */
+const CALM = Object.freeze({
+    pace: 1,
+    stir: 1,
+    span: 1,
+    width: 1,
+    fold: 1,
+    bank: 1,
+    split: 0,
+    light: 1,
+    breath: 1,
+    beads: 0,
+    beadPace: 0.25,
+    shed: 0,
+    shedWay: 1,
+    streak: 1,
+});
+export const MODE_CHARACTERS = Object.freeze({
+    // Tempo: the flock as it is, steady.
+    single: CALM,
+    // Endless: a long unbroken band, its head all but on its own tail.
+    infinity: Object.freeze({
+        ...CALM, pace: 0.85, span: 1.5, width: 0.82, fold: 0.8, bank: 0.85, light: 0.92, beads: 1, beadPace: 0.11,
+    }),
+    // Stillness: slow and heavy, its light sifting down out of it.
+    stillfall: Object.freeze({
+        ...CALM, pace: 0.42, stir: 0.5, span: 0.88, width: 0.94, fold: 0.7, bank: 0.5, shed: 1, shedWay: -1, streak: 0.7,
+    }),
+    // Two: it flies as two streams, side by side.
+    'local-multiplayer': Object.freeze({
+        ...CALM, pace: 1.18, stir: 1.2, width: 1.08, bank: 1.2, split: 0.92, streak: 1.3,
+    }),
+    // Signals: quick, with beads of light running down it.
+    'online-multiplayer': Object.freeze({
+        ...CALM, pace: 1.3, stir: 1.4, width: 0.9, beads: 4, beadPace: 0.42, streak: 1.5,
+    }),
+    // Breath: broad and soft, swelling with every breath.
+    serenity: Object.freeze({
+        ...CALM, pace: 0.68, stir: 0.6, width: 1.24, fold: 0.6, bank: 0.6, breath: 2.4, light: 0.92, streak: 0.7,
+    }),
+    // The session: slower still, almost all breath.
+    sukha: Object.freeze({
+        ...CALM, pace: 0.52, stir: 0.45, span: 1.12, width: 1.12, fold: 0.4, bank: 0.4, breath: 3.2, light: 0.9, streak: 0.5,
+    }),
+    // Ascent: brisk and long, sparks rising off it.
+    odyssey: Object.freeze({
+        ...CALM, pace: 1.12, stir: 1.1, span: 1.14, width: 0.96, shed: 1, shedWay: 1, light: 1.05, streak: 1.4,
+    }),
+});
+export const CALM_CHARACTER = CALM;
+/** The keys of a character, for blending one into the next. */
+export const CHARACTER_KEYS = Object.freeze(Object.keys(CALM));
 
 // ── The breath ──────────────────────────────────────────────────────────────────
 
@@ -119,24 +183,34 @@ export const lerp = (a, b, t) => a + (b - a) * t;
 // ── The opening ─────────────────────────────────────────────────────────────────
 
 /** The opening's own length: the camera keeps settling after the cover has gone. */
-export const OPENING_SECONDS = 5.2;
+export const OPENING_SECONDS = 6.4;
 /** How far (in units of a lane's speed) everything rises extra while the world opens. */
 export const OPENING_RISE = 9;
+/** How far round the title the flock sweeps as it enters, beyond its place (radians). */
+export const OPENING_LAP = TAU * 1.22;
 
 /**
  * What the opening looks like at progress p (0 = the frame under the loading screen,
- * 1 = settled): the camera's travel, how far the veils are drawn, the light, the exhale wave.
+ * 1 = settled). It is one breath out: the first light swells from below (`dawn`), a wave of
+ * light leaves the title and wakes the sky as it passes (`wave`, `waveFade`), the veils are
+ * drawn out (`unfurl`), and the flock pours up out of the light and
+ * sweeps a lap round the title to its place (`lap` 1 → 0, with `surge` its light and its speed),
+ * while the eye rises and draws back (`travel`).
  */
 export function openingState(p) {
     const q = clamp01(p);
+    const bell = (a, b, c) => smoothstep(a, b, q) * (1 - smoothstep(b, c, q));
     return {
         travel: easeGlide(q),
         rise: easeOutCubic(q),
-        unfurl: smoothstep(0.0, 0.62, q),
-        light: smoothstep(0.0, 0.55, q),
-        wave: q < 0.62 ? smoothstep(0.0, 0.62, q) : 1,
-        waveFade: 1 - smoothstep(0.18, 0.62, q),
-        halo: smoothstep(0.32, 0.86, q),
+        unfurl: smoothstep(0.04, 0.6, q),
+        light: smoothstep(0.0, 0.5, q),
+        wave: q < 0.56 ? smoothstep(0.02, 0.56, q) : 1,
+        waveFade: 1 - smoothstep(0.2, 0.56, q),
+        halo: smoothstep(0.26, 0.8, q),
+        dawn: bell(0.0, 0.22, 0.8),
+        lap: 1 - (0.7 * smoothstep(0, 0.98, q) + 0.3 * easeOutCubic(q)),
+        surge: bell(0.04, 0.3, 0.86),
     };
 }
 
@@ -147,8 +221,9 @@ export const REF_CAMERA = Object.freeze({ z: 34, fov: 38 });
 
 /** Poses: position, the point looked at, vertical field of view (degrees). */
 export const POSES = Object.freeze({
-    // Close, looking down into the light below: the opening lifts the eye from it to the horizon.
-    open: { pos: [0, 3.2, 18], look: [0, -7.5, -12], fov: 46 },
+    // Close and low, the light below in the foot of the frame (as the loading screen paints it):
+    // the opening lifts the eye and draws it back.
+    open: { pos: [0, 2.4, 19], look: [0, -3.4, -12], fov: 46 },
     title: { pos: [0, 0.2, 34], look: [0, 0.6, 0], fov: 38 },
     // A little higher and tilted up: the light sinks to the foot of the frame behind the cards.
     menu: { pos: [0.8, 1.4, 33], look: [1.6, 3.8, 0], fov: 40 },
@@ -468,6 +543,7 @@ function circuitAngle(m, s) {
  * @param {object|null} [options.circuit] from `stageCircuit`
  * @param {number} [options.onCircuit] how far it has moved to the circuit (0..1)
  * @param {number} [options.risen] the opening's progress (0..1): it pours up out of the light
+ *   below as a narrow jet, head first, and fans out into its sheet as it takes its line
  * @param {(x: number, y: number, z: number) => number[]} [options.toWorld] a screen fraction on the
  *   plane z, in the world
  * @param {number} [options.worldPerFrame] world units across one frame height at the flock's depth
@@ -476,7 +552,10 @@ export function writeFlockLine(m, out, {
     circuit = null, onCircuit = 0, risen = 1, toWorld = null, worldPerFrame = 1,
 } = {}) {
     const n = FLOCK_POINTS;
-    const drop = halfHeightAt(MURMURATION.z) * 1.5;
+    // Where it pours from: a point in the light, under the foot of the frame.
+    const sourceX = m.center[0] + m.radii[0] * 0.18;
+    const sourceY = m.center[1] - halfHeightAt(MURMURATION.z) * 1.55;
+    const entering = risen < 1;
     for (let i = 0; i < n; i++) {
         const s = (i - 1) / (n - 3);
         const sc = clamp01(s);
@@ -502,8 +581,12 @@ export function writeFlockLine(m, out, {
             z = lerp(z, wz, k);
             share = lerp(1, (c.clear * 0.72 * worldPerFrame) / Math.max(1e-3, m.width), k);
         }
-        // While the world opens it pours up out of the light below, head first.
-        y -= drop * (1 - easeOutCubic(risen * 1.3 - sc * 0.3));
+        if (entering) {
+            const e = easeOutCubic(risen * 3 - sc * 1.5);
+            x = lerp(sourceX, x, e);
+            y = lerp(sourceY, y, e);
+            share *= lerp(0.22, 1, e);
+        }
         out[i * 4] = x;
         out[i * 4 + 1] = y;
         out[i * 4 + 2] = z;
@@ -512,84 +595,221 @@ export function writeFlockLine(m, out, {
     return out;
 }
 
-/**
- * The murmuration at time t. `menu` (0..1) calms it behind the menu; `motion` (0..1) calms it for
- * reduced motion; `gather` (0..1) how far it has poured into the ring round the title; `close`
- * (0..1) how far it has closed round the stage card. A closed form of time, so a seek lands where
- * playing would.
- */
-export function murmurationAt({
-    time, breath = 0, aspect = 16 / 9, menu = 0, motion = 1, gather = 0, close = 0,
-}) {
-    const M = MURMURATION;
-    const hh = halfHeightAt(M.z);
-    const hw = hh * Math.max(0.56, aspect);
-    const tall = smoothstep(1.25, 0.85, aspect);
-    const m = easeInOutCubic(menu);
-    // It draws in a little on the in-breath.
-    const draw = 1 - 0.07 * breath;
-    const rx = M.rx * hw * draw;
-    const ry = M.ry * hh * draw;
-    // Out-breaths open it into two streams, more on some breaths than others.
-    const split = (0.5 - 0.5 * Math.cos((TAU * time) / 40)) * (1 - breath) * 0.85 * motion * (1 - 0.6 * m);
-    const ringBreath = 0.97 + 0.06 * breath;
-    return {
-        center: [0, 0.02 * hh, M.z],
-        radii: [rx, ry, M.zAmp * (0.4 + 0.6 * motion)],
-        head: time * M.speed + 0.6,
-        span: M.span,
-        width: M.width * (1 + 0.1 * breath) * lerp(1, 0.7, tall),
-        thick: M.thick,
-        fold: M.fold * (0.35 + 0.65 * motion),
-        split,
-        // A wave of banking: about two and a half turns along it, rolling from head to tail.
-        bank: [2.5, time * 1.5, 1.3 * motion, 0.35],
-        wobble: time * 0.21,
-        bulge: time * 0.5,
-        light: (0.8 + 0.35 * breath) * (1 - 0.4 * m),
-        swirl: time * 0.3,
-        // The ring it gathers into stands round the title (the world fits it to the wordmark's
-        // rect when it has one). It breathes with the breath while it holds.
-        ring: [0, 0.02 * hh, hw * lerp(0.4, 0.84, tall) * ringBreath, hh * lerp(0.48, 0.4, tall) * ringBreath],
-        ringBreath,
-        ringTube: 0.8,
-        gather: clamp01(gather),
-        close: clamp01(close),
-    };
-}
+// ── The gatherings ──────────────────────────────────────────────────────────────
 
-/** The gathering's rhythm: once every three breaths, from the in-breath through the out-breath. */
-export const GATHER = Object.freeze({
-    every: 3 * BREATH_PERIOD,
-    first: 2 * BREATH_PERIOD,
+/**
+ * A formation the flock gathers into round the title: the shape it draws, how it gets there and
+ * how long it stays.
+ *   `gap`      seconds from this gathering's start to the next one's (whole breaths, so each
+ *              comes in on an in-breath);
+ *   `approach`, `hold`, `release`   seconds it pours in, stands, and lets go;
+ *   `turns`    times its line winds round the title (1 a closed ring), `spiral` how far its
+ *              outer end stands off (a share of the radius);
+ *   `petals`, `petalAmp`   lobes that swell its outline outward;
+ *   `square`   0..1: its outline squared off, from an ellipse toward a frame;
+ *   `powY`     over 1, its outline is drawn to points at its sides, an eye;
+ *   `twin`     it parts into two rings, the outer this much wider, turning against each other;
+ *   `arc`      it opens over and under the title into two arcs at its sides (0..0.5);
+ *   `pivot`    the part of the flock that joins first (0 its head, 1 its tail, 0.5 its middle);
+ *   `scatter`  0..1: the motes join in an order of their own, so it condenses like mist;
+ *   `wind`     radians each mote winds round the title on its way in (and unwinds on its way out);
+ *   `swell`    it forms wide and draws in (above 0), or forms close and opens (below);
+ *   `scale`    its size against the ring fitted to the wordmark; `light`, `tube`, `spin` its
+ *              brightness, its thickness and how fast it turns.
+ */
+const FORM = Object.freeze({
+    gap: 30,
     approach: 3.7,
     hold: 3.1,
     release: 4.6,
+    turns: 1,
+    spiral: 0,
+    petals: 0,
+    petalAmp: 0,
+    square: 0,
+    powY: 1,
+    twin: 0,
+    arc: 0,
+    pivot: 0,
+    scatter: 0,
+    wind: 0,
+    swell: 0,
+    scale: Object.freeze([1, 1]),
+    light: 1,
+    tube: 0.8,
+    spin: 1,
 });
-export const GATHER_SECONDS = GATHER.approach + GATHER.hold + GATHER.release;
+export const FORMATIONS = Object.freeze([
+    { ...FORM, name: 'halo' },
+    {
+        ...FORM, name: 'spiral', turns: 1.85, spiral: 0.62, approach: 4.4, hold: 4.2, release: 4.0, wind: 2.4, light: 1.3, tube: 0.7, spin: 1.7,
+    },
+    {
+        ...FORM, name: 'twin', gap: 40, twin: 0.24, pivot: 0.5, wind: -1.3, hold: 5.6, light: 1.3, tube: 0.5,
+    },
+    {
+        ...FORM, name: 'lotus', gap: 20, petals: 8, petalAmp: 0.2, scatter: 1, swell: 0.35, approach: 3.9, hold: 3.6, release: 3.6, light: 1.12, tube: 0.55, spin: 0.5,
+    },
+    {
+        ...FORM, name: 'frame', square: 0.86, scale: Object.freeze([0.84, 0.8]), pivot: 1, tube: 0.5, spin: 0.7,
+    },
+    {
+        ...FORM, name: 'eye', gap: 40, powY: 1.65, scale: Object.freeze([1.14, 1.0]), scatter: 0.6, wind: 1.4, hold: 6.0, tube: 0.6, spin: 0.8,
+    },
+    {
+        ...FORM, name: 'arcs', gap: 20, arc: 0.3, pivot: 0.5, swell: -0.22, approach: 3.4, hold: 2.6, release: 3.4, light: 0.85, tube: 0.6, spin: 0.6,
+    },
+    {
+        ...FORM, name: 'mist', scatter: 1, swell: 0.5, wind: 0.8, hold: 3.4,
+    },
+].map((form) => Object.freeze(form)));
 
-/** Which gathering (k) a moment belongs to and how far into it (seconds), or null between them. */
-export function gatherSlot(t) {
-    if (t < GATHER.first) return null;
-    const k = Math.floor((t - GATHER.first) / GATHER.every);
-    const tau = t - GATHER.first - k * GATHER.every;
-    return tau < GATHER_SECONDS ? { k, tau, start: t - tau } : null;
+/**
+ * A formation's outline at angle theta, as shares of the ring's two radii: the CPU twin of what
+ * the murmuration's vertex stage draws (intro-world-murmuration.js), for the tests that hold the
+ * formations clear of the wordmark. `rank` (0..1) is how far along the formation's line the point
+ * lies (a spiral stands off further toward its outer end); `outer` picks a twin's outer ring.
+ * @returns {number[]} [x, y]
+ */
+export function formationOutline(form, theta, rank = 0, outer = false) {
+    const cs = Math.cos(theta);
+    const sn = Math.sin(theta);
+    const petal = (0.5 - 0.5 * Math.cos(theta * form.petals)) * form.petalAmp;
+    const reach = (1 + rank * form.spiral) * (1 + petal) * (outer ? 1 + form.twin : 1);
+    const boxed = Math.max(Math.abs(cs), Math.abs(sn), 0.5) ** -form.square;
+    return [
+        reach * cs * boxed * form.scale[0],
+        reach * Math.sign(sn) * Math.abs(sn) ** form.powY * boxed * form.scale[1],
+    ];
 }
 
 /**
- * How far the flock has gathered (0..1), the flash as the ring closes and that moment, at tau
- * seconds into a gathering: it pours in on the in-breath, closes at its top, holds, and lets go on
- * the out-breath.
+ * What the same breaths do behind the menu, in turn: the flock closes round the stage card into
+ * a frame (`close`), a frame of two streams (`twin`), a frame a bead of light runs round (`bead`),
+ * or it draws in to a short bright comet and runs a lap of the card (`comet`).
  */
-export function gatherPhase(tau) {
-    const { approach, hold, release } = GATHER;
+export const MENU_FORMS = Object.freeze([
+    Object.freeze({
+        name: 'frame', close: 1, twin: 0, comet: 0, bead: 0,
+    }),
+    Object.freeze({
+        name: 'comet', close: 0, twin: 0, comet: 1, bead: 0,
+    }),
+    Object.freeze({
+        name: 'twin', close: 1, twin: 1, comet: 0, bead: 0,
+    }),
+    Object.freeze({
+        name: 'beaded', close: 1, twin: 0, comet: 0, bead: 1,
+    }),
+]);
+
+/** The first gathering comes after two breaths; the formations then follow their own gaps. */
+export const GATHER = Object.freeze({
+    first: 2 * BREATH_PERIOD,
+    cycle: FORMATIONS.reduce((sum, form) => sum + form.gap, 0),
+});
+/** A formation's whole length, pour to release. */
+export const gatherSeconds = (form) => form.approach + form.hold + form.release;
+
+/**
+ * Which gathering (k) a moment belongs to, its formation and how far into it (seconds), or null
+ * between gatherings.
+ */
+export function gatherSlot(t) {
+    if (t < GATHER.first) return null;
+    const since = t - GATHER.first;
+    const lap = Math.floor(since / GATHER.cycle);
+    let tau = since - lap * GATHER.cycle;
+    for (let i = 0; i < FORMATIONS.length; i++) {
+        const form = FORMATIONS[i];
+        if (tau < form.gap) {
+            if (tau >= gatherSeconds(form)) return null;
+            return {
+                k: lap * FORMATIONS.length + i, form, tau, start: t - tau,
+            };
+        }
+        tau -= form.gap;
+    }
+    return null;
+}
+
+/**
+ * How far the flock has gathered (0..1), the flash as the formation closes and how long ago that
+ * was, at tau seconds into a gathering: it pours in on the in-breath, closes at its top, holds,
+ * and lets go on the out-breath.
+ */
+export function gatherPhase(tau, form = FORMATIONS[0]) {
+    const { approach, hold, release } = form;
     let join;
     if (tau < approach) join = easeInOutCubic(tau / approach);
     else if (tau < approach + hold) join = 1;
     else join = 1 - easeInOutCubic((tau - approach - hold) / release);
     const sinceLock = tau - approach * 0.96;
     const flash = sinceLock >= 0 ? Math.exp(-sinceLock * 1.7) : 0;
-    return { join: clamp01(join), flash, locked: sinceLock >= 0 && tau < approach + hold };
+    // How far through the whole gathering (0..1), for what runs across all of it.
+    const through = clamp01(tau / gatherSeconds(form));
+    return {
+        join: clamp01(join), flash, sinceLock, through, locked: sinceLock >= 0 && tau < approach + hold,
+    };
+}
+
+/**
+ * The murmuration at time t. `menu` (0..1) calms it behind the menu; `motion` (0..1) calms it for
+ * reduced motion; `gather` (0..1) how far it has poured into its formation round the title;
+ * `close` (0..1) how far it has closed round the stage card. A closed form of time, so a seek
+ * lands where playing would. What the player has changed comes in from outside: `flight` and
+ * `stir` (the clocks of its path and of its folds, which a mode's character paces), `character`
+ * (the current mode's, blended), `form` (the formation it is gathering into), `swirl` (that
+ * formation's own turning), `lap` (1 → 0: its sweep round the title as the world opens), `comet`
+ * (0..1: drawn in to a short bright comet) and `ahead` (radians it has run on beyond its flight).
+ */
+export function murmurationAt({
+    time, breath = 0, aspect = 16 / 9, menu = 0, motion = 1, gather = 0, close = 0,
+    flight = time, stir = time, character = CALM, form = FORMATIONS[0], swirl = time * 0.3,
+    lap = 0, comet = 0, ahead = 0,
+}) {
+    const M = MURMURATION;
+    const c = character;
+    const hh = halfHeightAt(M.z);
+    const hw = hh * Math.max(0.56, aspect);
+    const tall = smoothstep(1.25, 0.85, aspect);
+    const m = easeInOutCubic(menu);
+    // It draws in a little on the in-breath.
+    const draw = 1 - 0.07 * breath;
+    // (As the world opens it sweeps in wide of the title, and draws in to its loop.)
+    const wide = 1 + 0.26 * Math.sqrt(Math.max(0, lap)) * motion;
+    const rx = M.rx * hw * draw * wide;
+    const ry = M.ry * hh * draw * wide;
+    // Out-breaths open it into two streams, more on some breaths than others.
+    const parted = (0.5 - 0.5 * Math.cos((TAU * time) / 40)) * (1 - breath) * 0.85 * motion * (1 - 0.6 * m);
+    const split = Math.max(parted, c.split * motion);
+    const ringBreath = 0.97 + 0.06 * breath;
+    return {
+        center: [0, 0.02 * hh, M.z],
+        radii: [rx, ry, M.zAmp * (0.4 + 0.6 * motion)],
+        head: flight * M.speed + 0.6 - lap * OPENING_LAP * motion + ahead,
+        // (A comet: drawn in to a third of its length, slim and smooth, its light in its head.)
+        span: Math.min(TAU * 0.97, M.span * c.span) * (1 - 0.64 * comet),
+        width: M.width * (1 + 0.1 * breath * c.breath) * c.width * lerp(1, 0.7, tall) * (1 - 0.5 * comet),
+        thick: M.thick,
+        // (Under reduced motion it lies all but flat: a sheet that folds without banking shows rungs.)
+        fold: M.fold * (0.08 + 0.92 * motion) * c.fold * (1 - 0.75 * comet),
+        split,
+        // A wave of banking: about two and a half turns along it, rolling from head to tail.
+        bank: [2.5, stir * 1.5, 1.3 * motion * c.bank * (1 - 0.7 * comet), 0.35],
+        wobble: time * 0.21,
+        bulge: stir * 0.5,
+        light: (0.8 + 0.35 * breath * Math.min(2.2, c.breath)) * (1 - 0.4 * m) * c.light * (1 - 0.3 * comet),
+        swirl,
+        // The formation it gathers into stands round the title (the world fits it to the wordmark's
+        // rect when it has one). It breathes with the breath while it holds.
+        ring: [0, 0.02 * hh, hw * lerp(0.4, 0.84, tall) * ringBreath, hh * lerp(0.48, 0.4, tall) * ringBreath],
+        ringBreath,
+        ringTube: form.tube,
+        form,
+        gather: clamp01(gather),
+        close: clamp01(close),
+    };
 }
 
 // ── The motes ───────────────────────────────────────────────────────────────────

@@ -158,12 +158,24 @@ describe('the flock\'s line', () => {
         expect(line[6 * 4 + 3]).toBe(1);
     });
 
-    it('rises out of the light as the world opens, head first', () => {
-        const low = writeFlockLine(m, new Float32Array(FLOCK_POINTS * 4), { risen: 0.4 });
-        const high = writeFlockLine(m, new Float32Array(FLOCK_POINTS * 4), { risen: 1 });
-        const dropAt = (i) => high[i * 4 + 1] - low[i * 4 + 1];
-        expect(dropAt(1)).toBeGreaterThan(0);
-        expect(dropAt(FLOCK_POINTS - 2)).toBeGreaterThan(dropAt(1));
+    it('pours up out of the light below as the world opens: a narrow jet, head first', () => {
+        const at = (risen) => writeFlockLine(m, new Float32Array(FLOCK_POINTS * 4), { risen });
+        const [hidden, early, there] = [at(0), at(0.2), at(1)];
+        const hh = halfHeightAt(MURMURATION.z);
+        const [head, tail] = [1, FLOCK_POINTS - 2];
+        const away = (line, i) => Math.hypot(line[i * 4] - there[i * 4], line[i * 4 + 1] - there[i * 4 + 1]);
+        // Before it opens the whole flock is one point under the foot of the frame, drawn narrow.
+        for (const i of [head, 12, tail]) {
+            expect(hidden[i * 4 + 1]).toBeLessThan(-hh * 1.4);
+            expect(hidden[i * 4]).toBeCloseTo(hidden[head * 4], 6);
+            expect(hidden[i * 4 + 3]).toBeLessThan(0.3);
+        }
+        // Its head is well on its way while its tail has yet to leave the light.
+        expect(away(early, head)).toBeLessThan(away(hidden, head) * 0.5);
+        expect(away(early, tail)).toBeCloseTo(away(hidden, tail), 6);
+        // It fans out into its sheet as it takes its line.
+        expect(early[head * 4 + 3]).toBeGreaterThan(early[tail * 4 + 3]);
+        expect(there[tail * 4 + 3]).toBe(1);
     });
 
     it('pours onto the circuit head first', () => {
@@ -301,6 +313,86 @@ describe('the world behind the menu', () => {
         world.setReducedMotion(true, true);
         world.seek(25, { opening: 60, menu: 1 });
         expect(world.closingNow()).toBeNull();
+        world.dispose();
+    });
+
+    it('takes its turns round the card: a frame, a comet, a frame of two streams, a beaded frame', () => {
+        const world = flying(menu());
+        // The hold of the first four gatherings (they start at 20, 50, 80 and 120 s).
+        const rounds = [[25, 'frame'], [56.4, 'comet'], [86.5, 'twin'], [125.7, 'beaded']].map(([t, name]) => {
+            world.seek(t, { opening: 60, menu: 1 });
+            expect(world.getState().round).toBe(name);
+            return { name, closed: world.closed, rows: world.murmuration.mesh.material };
+        });
+        // The comet runs its lap without closing round the card; the frames close.
+        expect(rounds.find((r) => r.name === 'comet').closed).toBe(0);
+        for (const name of ['frame', 'twin', 'beaded']) expect(rounds.find((r) => r.name === name).closed).toBeCloseTo(1, 6);
+        // Between gatherings it flies free.
+        world.seek(40, { opening: 60, menu: 1 });
+        expect(world.getState().round).toBeNull();
+        world.dispose();
+    });
+
+    it('gathers into a formation of its own each time on the title', () => {
+        const world = flying();
+        world.setMode('title', { immediate: true });
+        const seen = [25.2, 56.4, 86.5, 125.7, 145.2, 176.7, 214.7, 235.4].map((t) => {
+            world.seek(t, { opening: 60, menu: 0 });
+            return world.getState().formation;
+        });
+        expect(seen).toEqual(['halo', 'spiral', 'twin', 'lotus', 'frame', 'eye', 'arcs', 'mist']);
+        // Never while the world is still opening.
+        world.seek(25.2, { opening: 2, menu: 0 });
+        expect(world.getState().formation).toBeNull();
+        world.dispose();
+    });
+
+    it('takes a new mode\'s temper over a moment, and its light as a pulse from its head', () => {
+        const world = flying(menu('single'));
+        run(world, 4);
+        expect(world.pulse).toBeNull();
+        const before = world.line.slice();
+        world.setMenuLayout(menu('odyssey'));
+        expect(world.pulse).toMatchObject({ s: 0 });
+        // The next frame answers, and nothing jumps: the flock's line barely moves in one frame.
+        world.update(1 / 30);
+        const step = Math.max(...Array.from(world.line, (v, i) => Math.abs(v - before[i])));
+        expect(step).toBeLessThan(0.5);
+        expect(world.character.shed).toBeGreaterThan(0);
+        expect(world.character.shed).toBeLessThan(0.2);
+        run(world, 3);
+        expect(world.character.shed).toBeGreaterThan(0.99);
+        expect(world.character.shedWay).toBeGreaterThan(0.99);
+        // The glow from below and the veils take a breath of the mode's light.
+        expect(world.u.tint.value.w).toBeGreaterThan(0.1);
+        expect(world.u.tint.value.x).toBeGreaterThan(world.u.tint.value.z);
+        world.dispose();
+    });
+
+    it('parts round the pointer while it moves, and lets go once it rests', () => {
+        const world = flying(menu());
+        run(world, 1);
+        expect(world.pointerHold).toBe(0);
+        world.setPointer(0.3, -0.2);
+        run(world, 1);
+        expect(world.pointerHold).toBeGreaterThan(0.9);
+        run(world, 8);
+        expect(world.pointerHold).toBeLessThan(0.05);
+        world.dispose();
+    });
+
+    it('answers a touch anywhere with a ripple through the sky', () => {
+        const world = flying(menu());
+        run(world, 1);
+        const waves = () => world.getPostState().waves;
+        expect(waves().length).toBe(0);
+        world.pick(0.2, 0.4);
+        world.update(1 / 30);
+        expect(waves()).toHaveLength(1);
+        expect(waves()[0].x).toBeCloseTo(0.6, 6);
+        expect(waves()[0].y).toBeCloseTo(0.3, 6);
+        run(world, 2);
+        expect(waves().length).toBe(0);
         world.dispose();
     });
 
