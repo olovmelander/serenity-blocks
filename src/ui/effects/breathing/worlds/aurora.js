@@ -76,6 +76,8 @@ const FAR_FOREST = vec3(0.0008, 0.0016, 0.0026);
 const RANGE_LIGHT = { key: 0.38, sky: 1.7 };
 /** How much of the night's light the lake's swell gives back as a soft sheen. */
 const LAKE_SHEEN = 0.35;
+/** The same where the display is only a faint veil and the night's own light carries the breath. */
+const LAKE_SHEEN_QUIET = 1.3;
 /** A unit vector, normalised once in JS rather than in every pixel. */
 const unit = (...v) => {
     const l = Math.hypot(...v);
@@ -376,9 +378,13 @@ const curtain = /* @__PURE__ */ (() => {
             // Tall rays, and bright bundles, reach higher than their neighbours.
             const scale = state.y.mul(look.y).mul(ray1.mul(0.45).add(bundle.mul(0.35)).add(0.55));
             const up = dh.max(0).div(scale).toVar();
-            // The sheet starts at a sharp lower edge (about a pixel soft at any distance).
+            // The foot fades out into the sky: every ray's lower end thins over its own length (a bundle's
+            // reaches lower), so the bottom of a curtain is light running out, never an edge with the
+            // night under it filled like a hill. Squared, the fade's toe is gentle.
             const edge = pxw.mul(1.5).max(0.03).add(blur);
-            const onset = smoothstep(edge.negate(), edge, dh).toVar();
+            const fade = ray1.mul(0.08).add(bundle.mul(0.05)).add(0.04).mul(manner.z.min(1).mul(0.5).add(0.5));
+            const rise = smoothstep(edge.negate().sub(fade), edge, dh);
+            const onset = rise.mul(rise).toVar();
             const body = exp(up.mul(-1.45)).mul(onset).mul(0.8);
             // The hem burns brightest just above that edge and fades up into the body; the rays stripe it,
             // and its brilliance gathers where they bundle.
@@ -421,10 +427,11 @@ const curtain = /* @__PURE__ */ (() => {
             tint.mulAssign(mix(float(1), manner.w.min(2), smoothstep(0.3, 1.0, up)));
             // The air between: far sheets dim and sink into the horizon.
             const air = exp(z.mul(-0.035)).mul(smoothstep(0.0, 0.05, b));
-            // A faint unstructured veil: up through the body, and well below the hem as diffuse aurora, so
-            // the sky under a curtain is lit like the sky between its rays, never a dark shape.
-            const veil = exp(up.mul(-0.8)).mul(smoothstep(-0.06, 0.05, dh)).mul(0.06)
-                .add(exp(sink.div(0.1).negate()).mul(float(1).sub(onset)).mul(0.006));
+            // A faint unstructured veil up through the body. It thins out over a long way round the foot
+            // (fully lit well above it, gone well below), so the night under a curtain meets the veiled
+            // sky between its rays without an edge: a veil that ends at the foot leaves the open sky
+            // under it looking like a dark filled shape, a hill behind the aurora.
+            const veil = exp(up.mul(-0.8)).mul(smoothstep(-0.2, 0.25, dh)).mul(0.06);
             const light = tint.mul(profile.add(veil)).add(ROSE.mul(rose).add(HEM.mul(streamers)).mul(blaze));
             result.assign(light.mul(patch.mul(air).mul(state.z).mul(look.z)));
         });
@@ -965,7 +972,14 @@ export function createAuroraWorld({ u, quality, mood }) {
         // Under a moon (`ambient`) the key is moonlight and keeps its own colour.
         const AURORA_LIGHT = (look.light.ambient > 0 ? vec3(...look.light.key) : vec3(...look.light.key).mul(A.body))
             .toVar();
-        const SKY_LIGHT = vec3(...look.light.fill).mul(A.sky).toVar();
+        // Where the display is only a faint veil (a moon's or the coming day's light, `ambient`), the
+        // night's own light carries the breath: the sky's fill on the snow and the air itself lift more
+        // with the in-breath there, and the lake's sheen is stronger (in the emerald night a strong
+        // sheen would turn the water milky; there the curtains carry the breath).
+        const quiet = look.light.ambient > 0;
+        const SKY_LIGHT = (quiet ? vec3(...look.light.fill).mul(breath.mul(0.8).add(0.6)) : vec3(...look.light.fill))
+            .mul(A.sky)
+            .toVar();
         const RIM = vec3(...look.light.rim).mul(A.body).toVar();
         const MIST = vec3(...look.mist).mul(A.body).toVar();
         // How brightly the sky burns: it lights the snow, the mist and the water too.
@@ -974,7 +988,7 @@ export function createAuroraWorld({ u, quality, mood }) {
         // That light is steadier than the curtains', but it too lifts a little with the in-breath:
         // where the display is only a faint veil, the snow is what shows the breath.
         const lit = look.light.ambient > 0
-            ? glow.add(breath.mul(0.5).add(0.7).mul(look.light.ambient)).toVar() : glow;
+            ? glow.add(breath.mul(0.7).add(0.6).mul(look.light.ambient)).toVar() : glow;
         // This visit's own sky: the curtains hang a little differently each time.
         const visit = u.seed.sub(0.5).toVar();
         // How tall the frame is: phones see the sheets hanging overhead.
@@ -1033,7 +1047,8 @@ export function createAuroraWorld({ u, quality, mood }) {
         const az = v.x.div(LENS).toVar();
         const el = v.y.sub(horizon).div(LENS).max(0.0004).toVar();
         // The night air itself lifts a little with the in-breath (in the blue hour it is most of the light).
-        const sky = mix(SKY_HORIZON, SKY_ZENITH, smoothstep(0.0, 0.9, el)).mul(A.sky).mul(breath.mul(0.2).add(0.9))
+        const sky = mix(SKY_HORIZON, SKY_ZENITH, smoothstep(0.0, 0.9, el)).mul(A.sky)
+            .mul(quiet ? breath.mul(0.4).add(0.8) : breath.mul(0.2).add(0.9))
             .toVar();
         // Before dawn: a pale band of the coming day low on one side, warm at the horizon.
         const dawnLow = vec3(0).toVar();
@@ -1171,7 +1186,8 @@ export function createAuroraWorld({ u, quality, mood }) {
             sky.addAssign(milky.mul(look.sky.milky).mul(A.stars.min(1.2)).add(stars).mul(clear));
             if (look.moon) {
                 // A young moon: a crescent lit from below the horizon, the rest of the disc in faint
-                // earthshine, a soft glow in the cold air round it. The lake mirrors it.
+                // earthshine, a soft glow in the cold air round it that swells with the in-breath (the falling
+                // snow catches its light). The lake mirrors it.
                 const m = look.moon;
                 const centre = vec2(m.x, horizon.add(m.el));
                 const mq = v.sub(centre).div(m.radius).toVar();
@@ -1179,7 +1195,7 @@ export function createAuroraWorld({ u, quality, mood }) {
                 const out = r.sub(1).max(0).mul(m.radius).toVar();
                 const out2 = out.mul(out).toVar();
                 const aureole = float(0.05).div(out2.div(0.0016).add(1)).add(float(0.012).div(out2.div(0.06).add(1)));
-                sky.addAssign(vec3(...m.color).mul(aureole).mul(vec3(0.75, 0.85, 1.0)));
+                sky.addAssign(vec3(...m.color).mul(aureole).mul(vec3(0.75, 0.85, 1.0)).mul(breath.mul(0.7).add(0.65)));
                 // From 1.2 pixels past the rim the disc's weight is exactly 0: draw the face only on the disc.
                 If(r.lessThan(u.px.mul(2 / m.radius).add(1)), () => {
                     const disc = softStep(0, float(1).sub(r).mul(m.radius), u, 1.2);
@@ -1261,7 +1277,7 @@ export function createAuroraWorld({ u, quality, mood }) {
         // sheen in long bands that brightens with the in-breath, so the lake breathes too.
         const sheen = AURORA_LIGHT.mul(lit).mul(swell.mul(1.6).add(0.55).clamp(0, 1.4))
             .mul(reflect.mul(0.5).add(0.12))
-            .mul(LAKE_SHEEN);
+            .mul(quiet ? LAKE_SHEEN_QUIET : LAKE_SHEEN);
         const water = col.mul(WATER_TINT).mul(reflect).mul(flank).add(WATER_DEEP)
             .add(AIRGLOW.mul(glow).mul(swell.max(0)).mul(reflect).mul(0.25))
             .add(sheen);
@@ -1373,7 +1389,7 @@ export function createAuroraWorld({ u, quality, mood }) {
         // A tight glow that hugs the curtains: a wide one hangs a green halo under every bright foot,
         // and the sky there fills like a hill under a lit crest.
         bloom: {
-            strength: 0.4, radius: 0.08, threshold: 0.7, breath: 0.6,
+            strength: 0.15, radius: 0.08, threshold: 1.0, breath: 0.6,
         },
         grade: look.grade,
         camera: { dolly: 0.04, drift: [0.035, 0.012], period: 70 },

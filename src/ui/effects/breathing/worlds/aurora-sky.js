@@ -61,7 +61,7 @@ const starLayer = /* @__PURE__ */ Fn(([p, cells, seed, amount, px, t, floorLight
 export function auroraStars(p, u, density, steady) {
     // Small screens hold fewer pixels per unit of sky: thin the field so it never reads as snow.
     const room = clamp(float(1).div(u.px.mul(450)), 0.3, 1.1).mul(density).toVar();
-    const drift = smoothstep(0.22, 0.78, gnoise(p.mul(1.15).add(vec2(5.3, 11.9)))).mul(1.35).add(0.25).toVar();
+    const drift = smoothstep(0.22, 0.78, gnoise(p.mul(1.15).add(vec2(5.3, 11.9)))).mul(1.15).add(0.5).toVar();
     const still = float(steady).toVar();
     const layer = (at, cells, seed, amount, floorLight, peak) => starLayer(
         at,
