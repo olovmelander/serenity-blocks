@@ -13,10 +13,20 @@
  * (turquoise shallows over white sand, rich blue farther out), the bed seen through the moving
  * surface with caustics dancing on it, a Fresnel reflection of the golden-hour sky that grows
  * toward the grazing top of the frame, and the sun's glitter: chop facets near by, merging into a
- * glowing, swell-banded path far off. Foam is a web of round holes that open as it thins: dense
- * at the bore, pulled into streamers behind it, a ribbon at the water's edge. The dry beach takes
- * the raking light on its berm, hummocks and wind-ripple fields; quartz grains spark. Soft cloud
- * shadows drift over it all, and every fine pattern bows out before the distance would alias it.
+ * glowing, swell-banded path far off. Foam is lace: fine, sheer threads between drifting cells,
+ * brightest where they meet, that thicken where it is dense (at the bore) and, as it thins, narrow
+ * and tear into ribbons.
+ *
+ * The water's edge is where the eye goes. A crisp band of bright bubbly foam leads the uprush and
+ * thins to a sheer line on the backwash. As the water draws back it leaves the sand glazed with a
+ * sheer film that mirrors the open sky; the film drains down the slope, its edge receding softly
+ * with a few rivulets reaching up the sand past it, and lace and a soft damp swash mark at the
+ * top of the run are left lying on the sand, fading over seconds. The shoreline's lobes and cusps reshape only while the water climbs, so
+ * what the backwash leaves stays exactly where it was left.
+ *
+ * The dry beach takes the raking light on its berm, hummocks and wind-ripple fields; quartz grains
+ * spark. Soft cloud shadows drift over it all, and every fine pattern bows out before the distance
+ * would alias it.
  *
  * The beach is clean (no footprints or wrack: at game size they read as dirt); now and then a few
  * sanderlings work the water's edge, running up the sand before each wave and following it back
@@ -28,7 +38,7 @@
  *
  * Ground units: about twelve metres each. The landscape frame spans some forty metres of beach.
  */
-import { Vector3 } from 'three/webgpu';
+import { Vector2, Vector3 } from 'three/webgpu';
 import {
     Fn, If, clamp, dot, exp, float, mix, normalize, pow, reflect, select, smoothstep, step, uniform, vec2, vec3,
 } from 'three/tsl';
@@ -387,6 +397,16 @@ function outFor(phase, at) {
     return phase === 1 ? 0 : 1;
 }
 
+/**
+ * The swash mark (the soft damp line the water leaves at the top of its run) through each phase
+ * of the breath: laid down as the backwash begins, fading through it, washed away by the uprush
+ * (and under water through a hold on full lungs).
+ */
+export function markFor(phase, at) {
+    if (phase === 2) return 1 - ramp(0.3, 1, at) * 0.55;
+    return phase === 3 ? 0.45 : 0;
+}
+
 /** The foam lace through each phase of the breath. */
 function laceFor(phase, at) {
     switch (phase) {
@@ -546,16 +566,48 @@ function causticNet(point, time, speed) {
 }
 
 /**
- * Foam lace: white filaments between round holes where bubble rafts have burst open. `radius` is
- * the holes' size in cells (about 0.15: dense foam, a few pin-holes; 0.5: a torn web of threads).
- * Returns the web's coverage and the nearest cell (for bubbles).
+ * Foam lace: fine threads of bubbles along the walls between drifting cells, bent so no wall runs
+ * straight. A thread is sheer, not a cut-out: soft at its edges, brightest at its core and where
+ * threads meet, fading toward the water's own colour along its thin runs. Dense foam thickens its
+ * threads; as it thins the threads narrow and then tear, so thin lace is ribbons, not a sheet with
+ * holes. `density` 0..1; `px`: one pixel in cell units. Returns coverage 0..~0.9.
  */
-function foamWeb(point, time, radius) {
+function foamLace(point, time, density, px) {
+    const bend = vec2(gnoise(point.mul(0.5)), gnoise(point.mul(0.5).add(vec2(3.7, 8.1)))).toVar();
+    const cells = voronoi(point.add(bend.sub(0.5).mul(1.1)), time).toVar();
+    // How far from a cell's heart toward the wall it shares with the next (1 on the wall): the
+    // holes come out rounded and the threads swell where three cells meet, as foam's do.
+    const toWall = cells.x.div(cells.y.max(1e-4)).toVar();
+    // The denser the foam, the smaller the holes; each hole is its own size.
+    const size = hash21(vec2(cells.z.mul(37), 1.3)).mul(0.25).add(0.85);
+    const soft = px.mul(5).toVar();
+    const open = mix(float(0.86), float(0.56), density).mul(size).min(float(1).sub(soft.mul(2.2)))
+        .toVar();
+    const thread = smoothstep(open.sub(soft), open.add(soft), toWall);
+    // Brightness along the thread: its core, the joins (farthest from every cell's heart) and a
+    // slow swell along its run; thin runs between joins sink toward the water's colour.
+    const core = smoothstep(open, open.mul(0.5).add(0.5), toWall);
+    const join = smoothstep(0.34, 0.66, cells.x);
+    const sheer = core.mul(0.3).add(join.mul(0.4)).add(bend.x.mul(0.3))
+        .mul(0.62)
+        .add(0.28);
+    // Thin lace loses whole runs of thread: what is left are ribbons.
+    const kept = smoothstep(0.42, 0.56, bend.y.add(density.mul(0.75)));
+    // Dense foam is a sheer veil under its threads, so it reads as foam and not as a net.
+    return thread.mul(kept).mul(sheer).max(smoothstep(0.4, 0.95, density).mul(0.34));
+}
+
+/**
+ * Pin-holes in dense foam: a few small holes, `radius` in cells (0: none at all). Only some cells
+ * hold one. Returns the foam left between them.
+ */
+function pinholes(point, time, radius) {
     // Warped at the scale of the cells themselves, so no hole is a circle.
     const bend = vec2(gnoise(point.mul(0.55)), gnoise(point.mul(0.55).add(vec2(3.7, 8.1)))).sub(0.5).mul(0.9);
     const cells = voronoi(point.add(bend), time).toVar();
-    const hole = hash21(vec2(cells.z.mul(37), 1.3)).mul(0.35).add(0.75).mul(radius);
-    return { web: smoothstep(hole, hole.add(0.05), cells.x), cells };
+    const pick = hash21(vec2(cells.z.mul(37), 1.3)).toVar();
+    const hole = pick.mul(0.35).add(0.75).mul(radius).mul(step(0.6, pick));
+    return smoothstep(hole.sub(0.05), hole, cells.x);
 }
 
 export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
@@ -579,6 +631,12 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
     const uLace = uniform(swash.lace);
     const uOut = uniform(swash.out);
     const uIncoming = uniform(swash.incoming);
+    // The shoreline's own clock: it runs only while the water climbs (see update), so the line
+    // the water reached and what the backwash leaves on the sand stay where they were left.
+    const shoreClock = uniform(0);
+    // The swash mark's strength (markFor, glided) and where this wave's stranded lace is scattered.
+    const uMark = uniform(0);
+    const strandOffset = uniform(new Vector2());
 
     const backdrop = Fn(() => {
         const p = backdropPoint(u).toVar();
@@ -632,11 +690,12 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
         const b = u.breathSoft.toVar();
         const run = b.mul(float(1.5).sub(b.mul(0.5))).toVar();
         // Lobes and cusps: the front never runs up as a straight line, and each wave reaches a
-        // little differently as the field drifts.
-        const lobes = fbm(vec2(along.mul(0.9).add(1.7).add(u.seed.mul(9.1)), t.mul(0.03)), 3).sub(0.5).mul(0.6)
-            .add(along.mul(2.6).add(t.mul(0.07)).sin().mul(0.05))
+        // little differently as the field drifts (on the shoreline's clock: only while it climbs).
+        const shoreT = shoreClock.toVar();
+        const lobes = fbm(vec2(along.mul(0.9).add(1.7).add(u.seed.mul(9.1)), shoreT.mul(0.03)), 3).sub(0.5).mul(0.6)
+            .add(along.mul(2.6).add(shoreT.mul(0.07)).sin().mul(0.05))
             .toVar();
-        const cusps = gnoise(vec2(along.mul(6), t.mul(0.12))).sub(0.5).mul(0.07).toVar();
+        const cusps = gnoise(vec2(along.mul(6), shoreT.mul(0.12))).sub(0.5).mul(0.07).toVar();
         const reachFull = mix(float(REACH_FULL[0]), float(REACH_FULL[1]), portrait).toVar();
         const front = mix(float(REACH_EMPTY), reachFull, run).add(lobes.mul(run.mul(0.6).add(0.4))).add(cusps.mul(run))
             .toVar();
@@ -766,7 +825,7 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
                 .toVar();
             // Above the reach the sand is only damp from earlier, higher waves: a soft step toward dry.
             const damp = smoothstep(-0.35, 0.0, c.sub(reachLine).add(tone.sub(0.5).mul(0.2))).mul(0.18);
-            const albedo = mix(dryAlbedo.mul(float(1).sub(damp)), dryAlbedo.mul(vec3(0.36, 0.35, 0.36)), wetness)
+            const albedo = mix(dryAlbedo.mul(float(1).sub(damp)), dryAlbedo.mul(vec3(0.53, 0.52, 0.53)), wetness)
                 .mul(marks.mul(0.25).add(1));
             sand.assign(albedo.mul(light));
             // A few bleached shells and coral bits lie scattered on the dry sand.
@@ -788,15 +847,63 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
                 .mul(float(1).sub(saturated))
                 .mul(sunVis);
             sand.addAssign(SUNLIGHT.mul(spark).mul(2.2));
-            // A film of water still draining off the sand mirrors the warm sky and the low sun; it is
-            // longest behind the retreating backwash and dries back toward the waterline.
-            const film = exp(behind.mul(mix(float(8), float(4.5), uOut)).negate()).mul(saturated).toVar();
-            const sheen = fresnel(toEye.y, 0.02).mul(2).add(0.065).add(film.mul(air.film).mul(0.45 * m.film))
-                .mul(saturated)
-                .mul(m.sheen)
-                .min(0.92);
-            sand.assign(mix(sand, skyRadiance(mirror, sun, pal), sheen));
-            sand.addAssign(SUNLIGHT.mul(sq(sq(toward)).mul(film.mul(1.1).add(saturated.mul(0.12))).mul(sunVis)));
+            // Wet sand is glossy: a little of the sky lies in it everywhere the water has been.
+            const gloss = fresnel(toEye.y, 0.02).mul(2).add(0.065).mul(saturated)
+                .mul(m.sheen);
+            sand.assign(mix(sand, skyRadiance(mirror, sun, pal), gloss));
+            sand.addAssign(SUNLIGHT.mul(sq(sq(toward)).mul(saturated.mul(0.12)).mul(sunVis)));
+            // The backwash film: water still draining off the sand. Right behind the retreating edge
+            // it is a whole sheet that mirrors the sky; as it drains its upper edge recedes, softly,
+            // and the water runs off down the slope: long seaward rivulets of sheen reach up the sand
+            // past it. Ahead of the uprush the sand is only glazed, smoothly, from the last wave;
+            // right at the water's edge either way the film is fresh and glassy. Where there is no
+            // film it is exactly 0: skip.
+            // (Its depth swells and narrows along the shore, so it is never one even band.)
+            const taper = gnoise(vec2(along.mul(1.7), u.seed.mul(9).add(2.1))).toVar();
+            const filmDepth = mix(float(0.3), float(0.85), uOut).mul(taper.mul(0.8).add(0.6));
+            const film = float(1).sub(behind.div(filmDepth)).max(0).mul(saturated)
+                .toVar();
+            If(film.greaterThan(0), () => {
+                // The rills run seaward, long and narrow, between a few broad shallow troughs; the
+                // ripples and the broad warp of the beach set the rest. The deepest hold water longest.
+                const rills = gnoise(vec2(along.mul(26), c.mul(2.6)).add(vec2(4.4, 1.9)));
+                const troughs = gnoise(vec2(along.mul(2.3), c.mul(1.5)).add(vec2(7.1, 2.6)));
+                const relief = rills.sub(0.5).mul(0.9).add(troughs.sub(0.5).mul(0.7)).add(warp.sub(0.5).mul(0.3))
+                    .add(waves.cos().mul(0.02))
+                    .add(0.5);
+                const holds = smoothstep(relief.sub(0.22), relief.add(0.22), film.mul(1.4).sub(0.16));
+                // Drained sand keeps a dull sheen, only a little darker than the film beside it; a few
+                // rivulets still carry water down from above the receding edge.
+                const whole = sq(film).toVar();
+                // (They wander as they run, and each is short.)
+                const runAt = vec2(along.mul(16).add(troughs.mul(3)), c.mul(3.2)).add(vec2(1.3, 6.2));
+                const runs = smoothstep(0.6, 0.72, gnoise(runAt));
+                const draining = whole.mul(holds.mul(0.16).add(0.84))
+                    .add(runs.mul(film).mul(sq(float(1).sub(film))).mul(1.3));
+                // (Where the rivulets would be finer than a few pixels, a phone, the film drains smoothly.)
+                const pool = mix(whole, draining, uOut.mul(resolve(foot, 0.06))).toVar();
+                const fresh = sq(fadeOut(0, taper.mul(0.2).add(0.11), behind)).mul(saturated).toVar();
+                // The film lies on the ripples: the sky in it streaks along them. Clouds drift over the
+                // sky it mirrors (out of the frame, so only seen here): soft mauve shapes against the
+                // glow, deeper in a cloudy air.
+                const filmMirror = normalize(mirror.add(vec3(slope.x, 0, slope.y).mul(-1.6))).toVar();
+                const aloft = g.add(filmMirror.xz.div(filmMirror.y.max(0.15)).mul(3))
+                    .mul(vec2(0.8, 1.1))
+                    .add(vec2(t.mul(0.01).add(u.seed.mul(17)), u.seed.mul(-5)));
+                const cloudy = smoothstep(0.42, 0.7, fbm(aloft, 2)).mul(air.clouds.mul(0.12).add(0.6)).min(0.85);
+                const cloudLight = pal.skyAway.mul(0.62).add(SUNLIGHT.mul(0.3));
+                // The film is thin glass: it mirrors the open sky overhead, blue-white (the glassiest,
+                // freshest part most), and it is sheer, so the sand's ripples show through it.
+                const skyOver = mix(pal.skyHigh, vec3(dot(pal.skyAway, vec3(0.43))), 0.45).mul(1.3);
+                const mirrored = mix(skyRadiance(filmMirror, sun, pal), cloudLight, cloudy);
+                const filmSky = mix(mirrored, skyOver, fresh.mul(0.3).add(0.45));
+                const mirrorGain = float(0.38 * m.film).mul(air.film).add(0.08).min(0.8);
+                const sheer = float(1).sub(fresh.mul(0.3));
+                // (The sand seen through the water is a little cooler.)
+                sand.mulAssign(mix(vec3(1), vec3(0.84, 0.92, 1.0), pool.mul(0.7).mul(m.sheen)));
+                sand.assign(mix(sand, filmSky, pool.mul(mirrorGain).mul(sheer).min(0.52).mul(m.sheen)));
+                sand.addAssign(SUNLIGHT.mul(sq(sq(toward)).mul(pool.mul(0.15).add(fresh.mul(0.15))).mul(sunVis)));
+            });
         });
 
         // The sea is seen only where there is water: on dry sand (`water` exactly 0) the mix below
@@ -909,8 +1016,12 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
         const peaks = mix(float(1), smoothstep(-0.18, 0.12, lobes.negate().add(cusps.mul(3))).mul(0.8).add(0.2), uOut);
         // (The wave rolling in from the break carries a little less white than the bore on the sand.)
         const white = uBore.mul(peaks).mul(mix(float(1), float(0.84), uIncoming)).toVar();
-        // Bubbles stranded on the sand as the backwash leaves.
-        const stranded = exp(behind.mul(-14)).mul(uOut).mul(saturated).toVar();
+        // Lace and bubbles stranded on the sand as the backwash leaves: fresh at the retreating edge,
+        // gone a little over two seconds after it passed (exactly 0 beyond).
+        const stranded = sq(fadeOut(0, 0.5, behind)).mul(uOut).mul(saturated).toVar();
+        // The swash mark: a soft damp line where the water topped out (the front at full lungs).
+        const xm = c.sub(reachFull.add(lobes).add(cusps)).toVar();
+        const markNear = fadeOut(0.016, 0.04, xm.abs()).mul(uMark).toVar();
 
         // The running bore stands a hand high against the low sun ahead: it throws a short soft
         // shadow onto the wet sand it is about to cover.
@@ -919,14 +1030,20 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
             .mul(sunVis);
         sand.mulAssign(float(1).sub(boreShadow.mul(0.4)));
         const col = mix(sand, seaColor, water).toVar();
-        // Foam rides with the water or is stranded by it. Above the reach none rides (`water` 0) and
-        // none is stranded (`saturated` 0): foam and plankton are exactly 0 there, so the dry beach
-        // skips them.
-        If(water.greaterThan(0).or(stranded.greaterThan(0)), () => {
+        // Foam rides with the water or is left by it. Above the reach none rides (`water` 0), none
+        // is stranded (`saturated` 0) and the swash mark is not near: foam and plankton are exactly
+        // 0 there, so the dry beach skips them.
+        If(water.greaterThan(0).or(stranded.greaterThan(0)).or(markNear.greaterThan(0)), () => {
             // Foam rides with the water: up the sand on the uprush, back down on the backwash.
             // (Not quite as far as the front itself runs: the lace lags the water's edge, and a
-            // pattern that slides more slowly under the eye is easier to rest on.)
-            const flowing = vec2(along, c.sub(front.mul(0.68)).mul(0.8)).toVar();
+            // pattern that slides more slowly under the eye is easier to rest on.) What the backwash
+            // leaves on the sand lies still, on the ground itself, a new scatter each wave.
+            const onSand = x.lessThan(0).toVar();
+            const flowing = select(
+                onSand,
+                vec2(along, c.mul(0.8)).add(strandOffset),
+                vec2(along, c.sub(front.mul(0.68)).mul(0.8)),
+            ).toVar();
             const swirl = vec2(gnoise(flowing.mul(2.5)), gnoise(flowing.mul(2.5).add(5.2))).sub(0.5).mul(0.3);
             const drifted = flowing.add(swirl).toVar();
             // Foam is densest in a narrow band at the bore; behind the running front fresh churn pulls
@@ -942,22 +1059,27 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
                 .mul(0.45);
             const churn = exp(xb.max(0).mul(-2.2)).mul(gate).mul(streamer).mul(white.mul(0.75))
                 .mul(float(1).sub(uOut));
-            const density = exp(xb.max(0).mul(-10)).mul(gate).mul(white.mul(0.8))
+            const afloat = exp(xb.max(0).mul(-10)).mul(gate).mul(white.mul(0.8))
                 .add(churn)
                 .add(exp(wet.mul(-12)).mul(smoothstep(0.3, 0.6, streams).mul(0.3).add(0.25)))
                 .add(exp(wet.mul(-2.4)).mul(streamer).mul(uLace))
-                .max(rafts)
-                .saturate()
-                .toVar();
-            // Lace is stretched along the flow. Dense foam is solid white with pin-holes; as it thins
-            // the holes open into a web of threads, and the threads finally tear.
-            const thin = float(1).sub(density).toVar();
+                .max(rafts);
+            // Lace left on the sand is thinner, mostly in the streamers' lines, and thins as it ages.
+            const left = stranded.mul(streamer.mul(0.4).add(0.12));
+            const density = select(onSand, left, afloat).saturate().toVar();
+            // Lace is stretched along the flow. Dense foam is a sheet with pin-holes; as it thins it
+            // opens into threads, and the threads narrow and tear into ribbons. It drifts on the
+            // shoreline's clock, so lace stranded on the sand lies still while the backwash runs.
             const weave = () => {
-                const coarse = foamWeb(drifted.mul(vec2(19, 12)), t.mul(0.16), sq(thin).mul(0.42).add(0.08));
-                const web = coarse.web.mul(smoothstep(0.04, 0.2, density));
-                const pinholes = () => foamWeb(drifted.mul(vec2(60, 42)).add(7.7), t.mul(0.2), thin.mul(0.34).add(0.04))
-                    .web;
-                return fine ? web.mul(pinholes()) : web;
+                const web = foamLace(drifted.mul(vec2(25, 17)), shoreT.mul(0.1), density, foot.mul(13))
+                    .mul(smoothstep(0.04, 0.2, density));
+                // (Only the densest foam is pricked: threads are not cut into dashes.)
+                const holes = () => pinholes(
+                    drifted.mul(vec2(60, 42)).add(7.7),
+                    shoreT.mul(0.12),
+                    smoothstep(0.6, 0.95, density).mul(0.3),
+                );
+                return fine ? web.mul(holes()) : web;
             };
             // Far off the lace bows out (laceSeen exactly 0): unless the plankton reads it, skip it there.
             const laceSeen = resolve(foot, 0.025).toVar();
@@ -978,8 +1100,14 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
             )
                 .mul(smoothstep(-0.02, 0.0, xb))
                 .mul(white);
-            // The very edge of the water is always a thin bright fringe of bubbles.
-            const fringe = exp(sq(x.div(0.008)).negate()).mul(0.72);
+            // The water's leading edge: a crisp band of bright foam, sharp toward the sand, its seaward
+            // side broken into bubbles. It leads the uprush wide and thins to a sheer line on the
+            // backwash. (It rides the front, so its bubbles do not slide along it.)
+            const frontWidth = mix(float(0.03), float(0.011), uOut).toVar();
+            const bubbly = gnoise(vec2(along.mul(80), x.mul(30).add(shoreT.mul(0.05)))).sub(0.5);
+            const fringe = fadeOut(frontWidth.mul(0.4), frontWidth, x.add(bubbly.mul(frontWidth)))
+                .mul(mix(float(0.95), float(0.66), uOut))
+                .mul(resolve(foot, 0.012).mul(0.6).add(0.4));
             // Surf on the reef: a ragged white line where the swell breaks, spilling into the lagoon in
             // streaks, swelling and easing as sets come through.
             const reefNoise = gnoise(vec2(along.mul(7), toReef.mul(5).add(t.mul(0.3)))).toVar();
@@ -989,17 +1117,30 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
             const spill = exp(toReef.min(0).mul(6)).mul(fadeOut(-0.01, 0.02, toReef))
                 .mul(smoothstep(0.5, 0.72, reefNoise));
             const reefSurf = surfLine.add(spill.mul(0.55)).mul(sets);
-            // Bubbles: fine bright specks in the foam, and stranded on the sand as the backwash leaves.
+            // The swash mark: where the water topped out it leaves a soft damp line on the sand, a few
+            // pixels wide and only a little darker, beaded with a few bubbles. It comes and goes
+            // along the shore, narrowing and fading in from its ends.
+            const markWave = gnoise(vec2(along.mul(9), 2.7)).sub(0.5).mul(0.012);
+            const markRun = smoothstep(0.36, 0.64, gnoise(vec2(along.mul(4), shoreT.mul(0.05).add(8.3)))).toVar();
+            const markWidth = markRun.mul(0.005).add(0.004).max(foot.mul(1.6));
+            const mark = exp(sq(xm.add(markWave).div(markWidth)).negate()).mul(markNear).mul(markRun)
+                .toVar();
+            col.mulAssign(float(1).sub(mark.mul(float(1).sub(water)).mul(0.08)));
+            // Bubbles: fine bright specks in the foam; on the sand only along the swash mark and in
+            // the lace the backwash left (lines, never a field of specks).
             const bubbleCell = drifted.mul(vec2(150, 95)).floor().toVar();
             const bubbleAt = drifted.mul(vec2(150, 95)).fract().sub(hash22(bubbleCell).mul(0.5).add(0.25));
-            const bubbles = fadeOut(0.1, 0.24, bubbleAt.length())
-                .mul(step(float(1).sub(density.mul(0.5).add(stranded.mul(0.35))), hash21(bubbleCell.add(3.7))))
+            const bubbleOdds = select(onSand, mark.mul(0.16).add(lace.mul(stranded).mul(0.3)), density.mul(0.5));
+            const bubbles = fadeOut(0.1, 0.26, bubbleAt.length())
+                .mul(step(float(1).sub(bubbleOdds), hash21(bubbleCell.add(3.7))))
                 .mul(resolve(foot, 0.012))
                 .mul(0.85);
-            // (The lace is a little sheer: the water shows through it, so it slides under the eye more softly.)
-            const foam = bore.max(lace.mul(laceSeen).mul(0.86)).max(fringe).max(reefSurf)
-                .mul(water)
-                .max(bubbles.mul(water.max(stranded)))
+            // (The lace is a little sheer: the water shows through it, so it slides under the eye more
+            // softly. Left on the sand it is sheerer still: thin bubbles on wet sand.)
+            const afloatFoam = bore.max(lace.mul(laceSeen).mul(0.86)).max(fringe).max(reefSurf);
+            const leftFoam = lace.mul(laceSeen).mul(0.7);
+            const foam = afloatFoam.mul(water).max(leftFoam.mul(float(1).sub(water)))
+                .max(bubbles.mul(water.max(stranded).max(markNear)))
                 .saturate()
                 .toVar();
             // Churned foam is lumpy: sunlit tops, blue-grey hollows.
@@ -1015,7 +1156,7 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
                 // the fringe and the reef surf, faintly through the lace; foam stranded by the backwash
                 // keeps twinkling on the sand, and the gliding ray trails light from its wing tips.
                 const stirred = bore.mul(1.5).add(fringe.mul(0.75)).add(reefSurf.mul(0.7))
-                    .add(lace.mul(density).mul(0.45))
+                    .add(lace.mul(0.6).add(density.mul(0.2)).mul(density).mul(0.75))
                     .mul(water)
                     .add(foam.mul(0.3))
                     .add(bubbles.mul(stranded).mul(1.6));
@@ -1085,11 +1226,15 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
         // The low sun just beyond the frame lays a warm veil over its side of the view.
         const glare = smoothstep(0.5, 0.9, dot(view, sun));
         if (m.glare > 0) col.addAssign(SUNLIGHT.mul(sq(glare)).mul(air.glare.mul(m.glare)));
-        return col.mul(b.mul(0.05).add(0.96));
+        return col.mul(b.mul(0.075).add(0.95));
     })();
 
     // The lens for this frame, filled in place (the frame loop makes no garbage).
     const lens = { exposure: m.exposure };
+    const markGlide = { value: 0, velocity: 0 };
+    let lastTime = null;
+    let lastPhase = null;
+    let waves = 0;
     return {
         backdrop,
         bloom: m.bloom,
@@ -1097,12 +1242,28 @@ export function createOceanWorld({ u, quality, mood = MOODS[0] }) {
         camera: { dolly: 0.03, drift: [0.03, 0.015], period: 70 },
         exposure: m.exposure,
         update(frame) {
-            const { delta, phase, progress } = frame;
+            const {
+                delta, phase, progress, time,
+            } = frame;
             swash.update(delta, phase, progress);
             uBore.value = swash.bore;
             uLace.value = swash.lace;
             uOut.value = swash.out;
             uIncoming.value = swash.incoming;
+            // The shoreline reshapes only while the water climbs (a little faster then, to keep its
+            // variety): through the backwash it holds, so what is left on the sand stays put. A
+            // pinned frame (no time step) takes a steady stand-in on the scene clock.
+            const live = delta > 0 && lastTime !== null;
+            if (!live) shoreClock.value = time * 0.8;
+            else if (phase <= 1) shoreClock.value += (time - lastTime) * 1.6;
+            lastTime = time;
+            // Each wave strands its own scatter of lace: a new one as the water tops out, when the
+            // last wave's has long gone (it fades with `out` early in the uprush).
+            if (!live) waves = Math.floor(time / 8);
+            else if (phase === 2 && lastPhase !== 2) waves += 1;
+            lastPhase = phase;
+            strandOffset.value.set(((waves * 0.6180339) % 1) * 40, ((waves * 0.3819661) % 1) * 40);
+            uMark.value = glide(markGlide, markFor(phase, Math.min(1, Math.max(0, progress))), delta, 2.2);
             // The air the practice has reached: where the key light stands, and the lens.
             airs.update(frame.air, frame.seed);
             keyLight(m, airs.now, sun.value);
