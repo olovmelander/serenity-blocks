@@ -20,13 +20,14 @@
  * Beyond the cave mouth the grotto is a chamber (CHAMBER, chamberHit): a tunnel of rock that runs
  * away from the lens and bends off into the haze. The backdrop paints its walls and vault where
  * each pixel's ray meets them, and paints the floor and everything on it only nearer than that.
+ * Its rock is broken into plates (rockFacets), tilted each its own way and lying in ledges.
  */
 import * as THREE from 'three/webgpu';
 import {
-    Fn, cameraPosition, dot, exp, float, max, mix, normalWorld, normalize, positionLocal, positionWorld, reflect,
-    smoothstep, sqrt, vec2, vec3,
+    Fn, cameraPosition, dot, exp, float, floor, fract, max, min, mix, normalWorld, normalize, positionLocal,
+    positionWorld, reflect, select, smoothstep, sqrt, vec2, vec3, vec4,
 } from 'three/tsl';
-import { fbm } from '../stage/breath-tsl.js';
+import { fbm, hash22 } from '../stage/breath-tsl.js';
 import { prismBeam, prismFan } from './crystal-light.js';
 
 /** The stage camera stands this far from the hero plane (stage/breath-world-host.js). */
@@ -395,3 +396,30 @@ export function chamberHit(q, horizon, ext) {
         depth, across: sx.mul(depth).div(W), up: sy.mul(depth).sub(cy).div(H), W, H,
     };
 }
+
+/**
+ * Broken rock: a jittered lattice's two nearest points. Each cell is a plate of rock; the caller
+ * stretches the lattice so the plates lie as ledges. Returns (F1, F2, the nearest cell's offset
+ * from floor(p)): F2 - F1 is about 0 on a crack between plates, and the caller takes the nearest
+ * cell's own hashes (hash22 of floor(p) + offset) to tilt each plate its own way and to find its
+ * middle. Pure: emitted once.
+ */
+export const rockFacets = /* @__PURE__ */ Fn(([p]) => {
+    const n = floor(p).toVar();
+    const f = fract(p).toVar();
+    const f1 = float(8).toVar();
+    const f2 = float(8).toVar();
+    const nearest = vec2(0).toVar();
+    for (let j = -1; j <= 1; j++) {
+        for (let i = -1; i <= 1; i++) {
+            const h = hash22(n.add(vec2(i, j))).toVar();
+            const r = vec2(i, j).add(h.mul(0.8).add(0.1)).sub(f);
+            const d = dot(r, r).toVar();
+            const closer = d.lessThan(f1);
+            f2.assign(select(closer, f1, min(f2, d)));
+            nearest.assign(select(closer, vec2(i, j), nearest));
+            f1.assign(min(f1, d));
+        }
+    }
+    return vec4(sqrt(f1), sqrt(f2), nearest);
+}).setLayout({ name: 'prism_rock_facets', type: 'vec4', inputs: [{ name: 'p', type: 'vec2' }] });
