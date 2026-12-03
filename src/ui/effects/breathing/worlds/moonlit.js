@@ -231,7 +231,7 @@ export const MOODS = Object.freeze([
             zenith: [0.002, 0.0038, 0.013],
             horizon: [0.019, 0.018, 0.03],
             haze: [0.075, 0.042, 0.022],
-            cloud: [0.01, 0.009, 0.014],
+            cloud: [0.0095, 0.0058, 0.0036],
         },
         stars: 0.5,
         milkyWay: false,
@@ -646,6 +646,8 @@ export function createMoonlitWorld({ u, quality, mood }) {
                     .mul(aloft)
                     .mul(0.05 * moonGain));
             }
+            // The sky as it stands behind the moon's disc: what a cloud's body darkens.
+            const behind = c.toVar();
             // The moon.
             If(dist.lessThan(radius.add(u.px.mul(3))), () => {
                 const q = toMoon.div(radius).toVar();
@@ -702,9 +704,14 @@ export function createMoonlitWorld({ u, quality, mood }) {
             // the limb and turns faintly amber a little way out, as real moonlit cloud does.
             const ringed = out.mul(17).cos().mul(exp(out.mul(-6.5)).mul(0.13)).toVar();
             const corona = vec3(ringed.negate(), ringed.mul(-0.3), ringed).add(1);
-            const lit = silver.mul(corona).mul(forward).mul(through.mul(dens).add(thin.mul(0.45)))
-                .add(silver.mul(facing).mul(float(1).sub(heart.mul(0.6))).mul(0.016));
-            const body = cloudTone.mul(float(1.3).sub(heart.mul(0.45))).add(lit);
+            // The silver gathers close to the moon (the forward scatter, squared, falls off fast): far
+            // from it a bank is a dark shape against the night, as moonlit cloud is, never a lit
+            // daytime cumulus. Its body is the sky behind it darkened (deeper in its heart) and turned a
+            // little toward the cloud's own colour, so it sinks below the sky wherever it stands.
+            const near = forward.mul(forward).mul(1.1).toVar();
+            const lit = silver.mul(corona).mul(near).mul(through.mul(dens).add(thin.mul(0.45)))
+                .add(silver.mul(facing).mul(float(1).sub(heart.mul(0.6))).mul(near).mul(0.03));
+            const body = mix(behind.mul(0.5), cloudTone.mul(0.8), 0.22).mul(float(1).sub(heart.mul(0.35))).add(lit);
             c.assign(mix(c, body, float(1).sub(exp(dens.mul(-2.8)))));
             // The cloud that now and then drifts across the moon: ragged, dark-bodied, silver-rimmed.
             If(passing.greaterThan(0.001), () => {
