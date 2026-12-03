@@ -406,6 +406,10 @@ export function createMoonlitWorld({ u, quality, mood }) {
     const HAZE = vec3(...look.sky.haze);
     const CLOUD = vec3(...look.sky.cloud);
     const moonGain = Math.sqrt(moon.gain);
+    // A crescent's light is faint, so there the breath leans harder on it: its glow swells brighter
+    // and reaches further, the Milky Way and the stars lift with the in-breath, and the glints come
+    // brighter down the water. Only the crescent's night builds these.
+    const crescent = Boolean(moon.phase);
     const { octaves } = quality;
     // Lighter tiers drop the shortest ripples (their pixels could not show them); the slope those
     // ripples would have added stays, as roughness, so the path keeps its width on every tier.
@@ -448,7 +452,8 @@ export function createMoonlitWorld({ u, quality, mood }) {
         // The breath is the moonlight: everything the moon lights swells with it. `glow` is its
         // strength, `swell` how far it reaches, `skyLift` what it does to the whole night air.
         const glow = b.mul(0.88).add(0.62).mul(float(1).sub(dim)).toVar();
-        const swell = b.mul(0.55).add(0.75).toVar();
+        const swell = (crescent ? b.mul(1.1).add(0.5) : b.mul(0.55).add(0.75)).toVar();
+        const kindle = crescent ? b.mul(0.9).add(0.5).toVar() : null;
         const skyLift = b.mul(0.6).add(0.95).mul(float(1).sub(dim.mul(0.4))).toVar();
 
         /** The night sky's gradient at elevation e above the horizon (screen units), brighter toward the moon. */
@@ -581,11 +586,12 @@ export function createMoonlitWorld({ u, quality, mood }) {
                 .toVar();
             // In fog the moon wears a broad corona.
             if (look.fog > 0) halo.addAssign(lorentz(out2s, 0.22).mul(0.08 * look.fog));
-            c.addAssign(MOONLIGHT.mul(halo.add(vec3(0.8, 0.92, 1.12).mul(veil).mul(0.006))).mul(glow).mul(moonGain));
+            const aureole = MOONLIGHT.mul(halo.add(vec3(0.8, 0.92, 1.12).mul(veil).mul(0.006))).mul(glow).mul(moonGain);
+            c.addAssign(kindle ? aureole.mul(kindle) : aureole);
             // Stars: drowned by moonlight near the moon, by the haze low down and by the veil; the
             // whole field lifts a little with the breath and steadies while it is held.
             const starVeil = smoothstep(0.04, 0.4, e).mul(smoothstep(radius.mul(1.6), radius.mul(6), dist))
-                .mul(float(1).sub(veil.mul(0.55))).mul(b.mul(0.3).add(0.8))
+                .mul(float(1).sub(veil.mul(0.55))).mul(crescent ? b.mul(0.5).add(0.68) : b.mul(0.3).add(0.8))
                 .toVar();
             const starCount = A.stars.mul(0.6 * look.stars).toVar();
             if (look.milkyWay) {
@@ -611,7 +617,7 @@ export function createMoonlitWorld({ u, quality, mood }) {
                         .mul(float(1).sub(dust.mul(0.85))));
                 });
                 c.addAssign(band.mul(smoothstep(0.0, 0.12, e)).mul(smoothstep(radius.mul(1.2), radius.mul(4), dist))
-                    .mul(A.stars.min(1.3)).mul(b.mul(0.25).add(0.85)));
+                    .mul(A.stars.min(1.3)).mul(b.mul(0.6).add(0.62)));
                 c.addAssign(nightStars(p, u, core.mul(1.1).add(1).mul(starCount), held).mul(starVeil));
             } else {
                 c.addAssign(nightStars(p, u, starCount, held).mul(starVeil));
@@ -850,9 +856,10 @@ export function createMoonlitWorld({ u, quality, mood }) {
             // The reflected sky: averaged over the blur (the far sea mirrors higher, darker sky too).
             const mirror = skyGradient(er.add(by.mul(0.5)), s.x).toVar();
             const dm = s.sub(moonC).toVar();
-            mirror.addAssign(MOONLIGHT.mul(blurredLobe(dm, radius.add(0.05), bx, by).mul(0.12)
+            const moonInWater = MOONLIGHT.mul(blurredLobe(dm, radius.add(0.05), bx, by).mul(0.12)
                 .add(blurredLobe(dm, radius.add(swell.mul(0.2)), bx, by).mul(0.055))
-                .add(blurredLobe(dm, swell.mul(0.75), bx, by).mul(0.026))).mul(glow).mul(moonGain));
+                .add(blurredLobe(dm, swell.mul(0.75), bx, by).mul(0.026))).mul(glow).mul(moonGain);
+            mirror.addAssign(kindle ? moonInWater.mul(kindle) : moonInWater);
             const shore = withLand(mirror, s.x, er, u.px.mul(1.5).add(by.mul(0.3)));
             const fres = fresnel(dot(ray, normal).negate(), 0.02).toVar();
             const water = DEEP.mul(float(1).sub(fres)).add(shore.mul(fres)).toVar();
@@ -883,7 +890,7 @@ export function createMoonlitWorld({ u, quality, mood }) {
             const drawn = b.mul(1.25).add(0.08).toVar();
             const reached = fadeOut(drawn, drawn.add(0.72), down).toVar();
             const glitter = blurredDisc(dm, moonPath, bx, by).mul(fres).mul(reachDown).mul(reached)
-                .mul(b.mul(0.62).add(0.58).mul(MOON_GLINT * moon.gain))
+                .mul((crescent ? b.mul(0.9).add(0.4) : b.mul(0.62).add(0.58)).mul(MOON_GLINT * moon.gain))
                 .mul(float(1).sub(dim))
                 .toVar();
             // Where the light is densest the cells fill up, but never into one solid sheet.
