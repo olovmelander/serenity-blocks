@@ -71,6 +71,8 @@ const PATHS = {
     home: '<path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9.5V19a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5V9.5"/><path d="M9.8 20.5v-5.5h4.4v5.5"/>',
     /** Quit the desktop game (src/ui/desktop-quit.js). An action, not a place: no tile. */
     power: '<path d="M12 3.8v7.4"/><path d="M7.1 6.6a7.2 7.2 0 1 0 9.8 0"/>',
+    /** Odyssey's map, on the pause plate's Back to map and Chapters (a folded sheet: an action's mark, no tile). */
+    map: '<path d="M9 4.5 3.5 6.5v13L9 17.5l6 2 5.5-2v-13L15 6.5l-6-2Z"/><path d="M9 4.5v13M15 6.5v13"/>',
     potato: '<path class="cs-potato-body" d="M8 18.4c-2.6-1.8-3.3-5.8-1.6-9.1s5.3-4.9 8.6-3.9c3.6 1.1 5.3 4.8 3.8 8.3-1.7 4.1-7 6.8-10.8 4.7Z"/><path class="cs-potato-eye" d="M9.2 10.3h.01M13.9 8.5h.01M15.2 13.6h.01M10.8 15.2h.01"/><path class="cs-potato-spark" d="M18 4.2l1.2-1.7M20 6.2l2-.2"/>',
     /** An Odyssey charm: a rounded tile turned 45°. A line for one not in the bag; `.cs-icon--solid` fills it for one held. */
     charm: '<rect x="6.5" y="6.5" width="11" height="11" rx="2.6" transform="rotate(45 12 12)"/>',

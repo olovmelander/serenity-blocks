@@ -26,6 +26,29 @@
     inset: 0;
     background: var(--sb-void-sky);
 }
+/* The handoff from the menu (cinematic-loading-overlay.js `_carryMenuLight`): the stage card's
+   light, in the mode's hue, stands where the card stood, opens out and lets go. Without the
+   animation (reduced motion) it is not shown at all. */
+.cinematic-loading__carry {
+    position: absolute;
+    left: var(--sb-carry-x, 50%);
+    top: var(--sb-carry-y, 50%);
+    width: 130vmax;
+    height: 130vmax;
+    margin: -65vmax 0 0 -65vmax;
+    border-radius: 50%;
+    background: radial-gradient(
+        closest-side,
+        rgba(var(--sb-carry-rgb, 158, 232, 237), 0.42) 0%,
+        rgba(var(--sb-carry-rgb, 158, 232, 237), 0.16) 34%,
+        rgba(var(--sb-carry-rgb, 158, 232, 237), 0.04) 62%,
+        transparent 78%
+    );
+    opacity: 0;
+    pointer-events: none;
+    animation: cinematic-loading-carry 1.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+    will-change: transform, opacity;
+}
 .cinematic-loading__sky { position: absolute; inset: 0; pointer-events: none; }
 .cinematic-loading__content {
     position: relative;
@@ -103,6 +126,10 @@
 .cinematic-loading[data-phase='countdown'] .cinematic-loading__footer {
     opacity: 0;
     transition: opacity 220ms ease-out;
+}
+@keyframes cinematic-loading-carry {
+    from { opacity: 0.95; transform: scale(0.34); }
+    to { opacity: 0; transform: scale(1.1); }
 }
 @keyframes cinematic-loading-arrive {
     from { opacity: 0; transform: translateY(6px); }

@@ -8,6 +8,146 @@ WebGPURenderer**, the WebGL2 backend as its fallback, and redesigns the loading 
 the logo it keeps. The boot's machinery (startup pipeline, studio-ident hold, boot warp, title
 handoff, menu wordmark flight, parked menu renderer) is kept and fed by the new world.
 
+## The start-up (2026-12-02)
+
+The second half of the pass below: the three screens before the title, and the two joins between
+them. Filmed in the real game at 60 frames a second (a screencast from the first paint) and
+judged frame by frame.
+
+**What the audit found.**
+
+| Was | Is |
+|---|---|
+| The warning: default type, a heading in tracked capitals, a button and a hint, centred on black. Correct, and unstyled | The same words, white on black and still (ADR-0021), set as a designed screen: a hairline caution mark, the heading in the display face over a short rule, the body in a measure of 600 px, the way to the setting under a hairline, the button in the display face. The way on fades up once it has been read (it cut in) |
+| Warning to loading screen: a 0.32 s cross-fade straight onto the finished loading screen | **The night wakes.** The warning's words go first, then the black lifts over a second, and under it the loading screen makes its entrance: the stars come out, the light comes up from below, the logo arrives, the small flock opens round it, the guide comes in last |
+| The loading screen: a logo on a gradient, with a halo, a tiled grid of stars and motes, a breath guide and a line | The sky's stars and motes each at a place of their own (no grid), and round the logo **a small flock**: two bands of light, each an arc thick with motes in the great flock's colours, circling the logo the way the great flock flies, on a ring that opens on the in-breath and draws in on the out-breath. The seed of the murmuration, and the breath guide made visible |
+| Loading screen to the world: the cover faded over 2.4 s of a 3.2 s handoff, so the world's opening (the first light, the flock pouring up) played half hidden behind it; the world's stars began at a quarter of their light, so the sky dipped dark between the two star fields | **First light.** The night opens onto the world in the first 1.4 s: the sky goes, the light from below swells and goes with it, the small flock drifts a little wider and is gone, and the great flock pours up into a sky whose stars are already out. The wordmark still grows into the title over the whole handoff |
+
+**No light pillars.** Shafts of light fanning up from the foot of the frame were built for the
+loading screen and for the world's opening, and removed the same day: the owner disliked them
+("god rays or light pillars from the bottom of the screen"). The light from below swells and
+breathes; nothing stands up out of it. A test holds this.
+
+**Smooth: what was found, and what was measured.** Presented frames were timed across both
+joins (a screencast's frame stamps), in a fresh browser each run (a first launch, the worst case).
+
+- *The warning's lift, the page alone* (the bundle held back, so only the page's own cost
+  shows). Everything on the loading screen that arrives used to wait at an unseen first frame, so
+  the whole screen was first painted in the frame the warning began to leave: that frame came
+  0.7 s after the key on a first launch (0.2 s on later ones). It now stands settled under the
+  still warning and is painted there, where nothing shows, and plays from its start as the
+  warning lifts: 0.25 s on a first launch, 0.1 to 0.2 s after. The rule that set the pointer on
+  every element under `<body>` restyled the whole page as the class went (18 ms); the warning
+  sets its own pointer now (10 ms).
+- *The warning's lift, the boot under it.* The boot warms its first world under the warning
+  (ADR-0021), in main-thread tasks of up to 0.45 s. A press at the earliest moment lands in that
+  warm, and the lift then stutters on main and here alike. A press is still answered at once (the
+  words go), but the black now waits for the boot to say the warm is over, 0.8 s at most
+  (`holdForBoot`; 1.4 s was tried and left the black standing for nearly two seconds on a slow
+  boot). It helps when the warm has under a second left, which is the usual case for a press at
+  the minimum on a quick boot; on a slow boot the limit passes and the lift meets the warm as
+  before.
+- *Layers that stay.* A part whose layer was made as its animation began, or dropped as it ended,
+  cost a late frame at that moment. Every part that arrives or leaves keeps its layer from the
+  first frame (`will-change`).
+- *Nothing drawn again mid-flight.* A scale on an ancestor made the browser draw a band's blurred
+  glow again at the larger size. The small flock no longer flies outward on the exit (it also
+  read as a drawn ring sweeping the sky), and its glow carries the hint that keeps it as drawn.
+- *A slow start.* The GPU is busiest in the frames the world is first drawn at full size, and a
+  frame or two comes late there on main too (the main thread is idle then: it is the GPU). Every
+  part of the exit now leaves slowly at first, so a late frame shows nothing.
+- *The whole boot against main* (the dev build of each, served side by side, ten and eleven
+  first launches over three rounds while the pass was being tuned, on a machine busy with other
+  work). The longest gap between presented frames in the 1.6 s after the lift: 275 to 460 ms on
+  main, 165 to 480 ms here. Across the handoff: 140 to 310 ms on main, 200 to 370 ms here. On
+  launches after the first (the same browser profile, three each): 50 to 200 ms at the lift and
+  55 to 300 ms across the handoff on main, 105 to 580 ms and 115 to 200 ms here. **Read: level with main, inside the noise of that machine;
+  no gain shown in the whole boot.** The gains above are real where they were isolated; what
+  remains at both joins is the boot's own work (the warm under the lift, the world's first
+  full-size frames at the handoff), which this pass did not reschedule. One quiet run, filmed for
+  the sheets, held every gap across the handoff under 50 ms.
+
+**The pieces.** `index.html` (the warning's inline style and markup; the loading screen's
+markup), `public/styles/main.css` (`.startup-shell__*`, `.startup-logo__ring`,
+`.startup-logo__flock`, the `.is-warp-out` exit), `public/styles/photosensitivity.css` (what
+holds under the warning), `src/ui/photosensitivity-warning.js` (the two steps and the hold),
+`src/ui/startup-shell-clock.js` (the boot's word that the warm is over),
+`scripts/generate-loading-sky.mjs` (the stars, the motes and the small flock's motes, from seeds;
+`--check` in the tests), `tests/unit/startup-first-light.test.js`.
+
+**Not changed.** The boot's order and its clocks (the warning's 2.5 s and 10 s, the ident's 4 s,
+the 3.2 s handoff), the watchdogs, the boot warp and its aurora. The mode loading covers share
+the sky's parts and so lost the grid too; they did not get the small flock.
+
+**Next, if the joins are to be smoother than main:** start the intro's renderer under the warning
+(it is made only after the ident's 4 s, and its start costs 0.1 to 0.15 s of the loading screen's
+motion), and find what the GPU does in the first frames of the handoff (the main thread is idle
+there).
+
+**For the owner's eye:** the small flock round the logo (its brightness, its pace, whether two
+bands is right); whether the warning's caution mark is welcome; the length of the lift (1.06 s)
+and the beat of black before it on an eager press.
+
+## The masterpiece pass (2026-12-02)
+
+An audit of the whole journey (loading screen, opening, title, menu, the step into a game) and a
+rebuild of what it found weak. What already worked is kept and built on: the flock is still a
+closed form of time placed in the vertex stage, still fitted to the real interface, and the calm
+zones still hold the light down behind text. Where the sections below differ, this one is what
+ships. No part was added: the same four draws and the same twelve pipelines.
+
+**What the audit found, and what it is now.**
+
+| Was | Is |
+|---|---|
+| Stars: two layers of round dots sized in lattice units, fat polka dots at 1080p | Three depths sized in pixels (a fine dust, a middle field, a few bright ones with a soft glint on High), on a lattice on the plane ahead so none is cut by its cell; thicker along a **river of stars**, a faint band of star cloud with dark lanes across the upper sky |
+| The light from below: a soft band | The same glow; it swells with the first light as the world opens. (Shafts of light standing up out of it were tried and removed the same day: the owner disliked light pillars from the foot of the frame) |
+| Veils: a hairline core over a body too dim to see, so they read as wires | **Shot silk spun of fine threads**: each veil is a bundle of hair-fine filaments (aqua, one in four lavender) that rise and sink on their own along its length, a bead of light travelling down one; the body's tone turns toward aqua where a fold turns to the eye |
+| The opening: the flock rose straight up from below; a thin grey ring left the logo; the eye began looking down on a band across the middle of the frame, not on what the loading screen paints | **First light.** The eye begins low with the glow in the foot of the frame (as the loading screen paints it). The glow swells, a soft wave leaves the title and the stars and the river come up behind its front, glittering as it passes. The flock pours up out of the light as a narrow jet and **sweeps a whole lap round the title**, wide of it, fanning out into its sheet, to its place. 6.4 s |
+| The gathering: the same ellipse every 30 s | **Eight formations** in turn (halo, spiral, twin rings turning against each other, lotus, frame, eye, two arcs, a halo condensed like mist), each with its own way in and out (head first, tail first, from the middle, or every mote at once; winding in; drawing in from wide), its own hold and its own gap (20, 30 or 40 s): four minutes before a formation comes round again |
+| Behind the menu: the same frame every 30 s | **Four rounds** on the same breaths: a frame, a comet that draws in and laps the card, a frame of two streams, a frame a bead of light runs round |
+| A mode lent the flock its hue | Its hue, on the flock, the veils and the glow from below, and **a temper of its own** (`MODE_CHARACTERS`): Single Player steady; Infinity a long band all but closed on itself; Stillfall slow, its light sifting down out of it; Local Versus two streams; Online Versus quick, with beads of light running down it; Serenity and Sukha broad and slow, swelling with the breath; Odyssey brisk, sparks rising off it. A change of mode runs down the flock as a pulse of the new light and the temper glides in |
+| The pointer moved the eye; a click near the flock sent a pulse along it | The flock also **parts round the pointer** while it moves, and takes a little light from it; a click anywhere sends a ripple through the sky |
+| Into a game: the cover cut in cold, and the world went on drawing under it | The stage card's light, in the mode's hue, is **carried onto the cover**: it stands where the card stood, opens out and lets go. The world draws nothing while a cover hides it, so the mode that is loading has the GPU |
+| Loading screens: stars and rising motes were tiled gradients, and the eye picked out the grid | Every star and mote stands at a place of its own (box-shadows in viewport units, generated once from a seed); the rise still loops without a seam |
+| The wave: a hairline of light, a drawn ring | A soft front that widens as it goes, in the logo's spectrum through its depth |
+
+**The motes of the flock** are drawn out a little along their flight (more as it sweeps in, pours
+across to the card or runs a lap), so it reads as silk and not as sand; each stream has a place of
+its own in the spectrum; one mote in four hundred is an ember of the logo's coral.
+
+**Reading.** The formations are held clear of the wordmark by a test (`formationOutline`, at
+least 45 px at 1707 x 1067; the motes also flow round its rect as before). The begin prompt has a
+calm zone of its own. A narrow flock (in a gutter, or as it pours in) carries less light a mote.
+
+**Cost.** Sampled cool (the playground at 30 fps, 1920 x 1080, timestamp queries), GPU time a frame:
+
+| Tier | main | this pass |
+|---|---|---|
+| High, title | 0.54 ms | 0.44 ms |
+| High, menu | 0.45 ms | 0.43 ms |
+| Medium, title | 0.32 ms | 0.30 ms |
+| Low, title | 0.18 ms | 0.17 ms |
+
+The richer sky and flock are paid for by the output pass, which now skips the wave and calm-zone
+slots that are idle (it computed all of them on every pixel). Low drops the fine dust of stars and
+their thickening along the river. The intro's pipelines at a cold boot: twelve, as before, settled
+in 0.30 to 0.38 s against 0.24 to 0.32 s on main (three launches each, both served from a private
+dev server). Uncapped frame rates were not measured.
+
+**Checked.** Playground, fixed times: the opening frame by frame, the eight formations, every
+mode behind the mock menu, the four rounds, High / Medium / Low, the WebGL2 backend, 390 x 844,
+2560 x 1080, 1280 x 720, reduced motion; consoles clean. The real game in a private headless
+Chrome on WebGPU at 30 fps: the boot from the loading screen through the opening to the title, the
+step into the menu, all eight modes, and Play into Single Player. In the real game the largest move
+of any point of the flock's line in one frame, across all the mode changes, is 0.7 world units,
+and the world's clock stands still while the cover is up.
+
+**For the owner's eye** (judged from stills and measurements, not yet in motion on the owner's
+screen): whether the lap round the title is too lively for the first seconds (`OPENING_LAP`, one
+number); the comet's look; how strong each mode's temper should be; the mode's tint on the glow
+(`u.tint`, 0.22).
+
 ## Fitted to the interface (2026-11-04)
 
 The murmuration below was a spray on the title and, behind the menu, almost nothing: it flew "to

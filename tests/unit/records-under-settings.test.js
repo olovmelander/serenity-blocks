@@ -39,7 +39,8 @@ function tab(mode, selected = false) {
 /** Records open on Single Player, Settings over it on General. */
 function recordsUnderSettings() {
     const settingsTabs = [tab('general', true), tab('display')];
-    const recordsTabs = [tab('single', true), tab('infinity'), tab('odyssey')];
+    // Records' tabs are the skyline's six lots.
+    const recordsTabs = [tab('single', true), ...['infinity', 'stillfall', 'odyssey', 'sukha', 'versus'].map((mode) => tab(mode))];
     const settings = { id: 'settings-modal', classList: classes('modal', 'visible'), contains: () => false };
     const records = {
         id: 'high-scores-modal',
@@ -105,6 +106,6 @@ describe('Settings over Records', () => {
         keydown('e');
 
         expect(recordsTabs[0].classList.contains('active')).toBe(true);
-        expect(recordsTabs[1].classList.contains('active')).toBe(false);
+        recordsTabs.slice(1).forEach((recordsTab) => expect(recordsTab.classList.contains('active')).toBe(false));
     });
 });

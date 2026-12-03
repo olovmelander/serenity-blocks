@@ -83,8 +83,11 @@
     </script>
     <!-- The photosensitivity warning's style (ADR-0021), inline so the warning paints with the
          first frame and owes nothing to the stylesheets below. Plain white on black and still:
-         its only motion is the fade it leaves by, and none under reduced motion. The markup is
-         the first element of <body>; src/ui/photosensitivity-warning.js runs its clock. -->
+         nothing on it loops or moves. Its only changes are two soft fades, and none under reduced
+         motion: the way on comes up once it has been read, and it leaves in two steps, its words
+         first and then the black over the loading screen, so the night behind it wakes rather
+         than cuts in. The markup is the first element of <body>;
+         src/ui/photosensitivity-warning.js runs its clock. -->
     <style id="photosensitivity-warning-style">
         #photosensitivity-warning {
             position: fixed;
@@ -93,87 +96,152 @@
             display: grid;
             place-items: center;
             box-sizing: border-box;
-            padding: 24px 16px;
+            padding: 32px 20px;
             overflow: auto;
             background: #000;
             color: #fff;
             font-family: 'Manrope', 'Segoe UI', system-ui, -apple-system, sans-serif;
             font-size: 17px;
-            line-height: 1.6;
+            line-height: 1.7;
             text-align: center;
             -webkit-font-smoothing: antialiased;
             opacity: 1;
+            cursor: default;
         }
         #photosensitivity-warning:focus { outline: none; }
         #photosensitivity-warning .photosensitivity-warning__panel {
-            width: min(640px, 100%);
+            width: min(600px, 100%);
             margin: auto;
         }
+        /* A still mark over the heading: the sign for caution, drawn as a hairline. */
+        #photosensitivity-warning .photosensitivity-warning__mark {
+            display: block;
+            width: 44px;
+            height: 44px;
+            margin: 0 auto 22px;
+            fill: none;
+            stroke: #fff;
+            stroke-width: 1.5;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+        }
+        /* Spaced capitals in the game's display face (the system's until it has loaded). */
         #photosensitivity-warning .photosensitivity-warning__title {
-            margin: 0 0 24px;
-            font-size: 22px;
-            font-weight: 700;
-            line-height: 1.3;
-            letter-spacing: 0.14em;
+            margin: 0;
+            padding-left: 0.3em;
+            font-family: 'Unbounded', 'Manrope', 'Segoe UI', system-ui, -apple-system, sans-serif;
+            font-size: 15px;
+            font-weight: 600;
+            line-height: 1.5;
+            letter-spacing: 0.3em;
             text-transform: uppercase;
         }
-        #photosensitivity-warning p { margin: 0 0 16px; }
+        #photosensitivity-warning .photosensitivity-warning__rule {
+            width: 56px;
+            height: 1px;
+            margin: 22px auto 28px;
+            background: #fff;
+            opacity: 0.4;
+        }
+        #photosensitivity-warning .photosensitivity-warning__body p {
+            margin: 0 0 18px;
+            color: #f1f1f1;
+            text-wrap: pretty;
+        }
+        #photosensitivity-warning .photosensitivity-warning__body p:last-child { margin-bottom: 0; }
         #photosensitivity-warning .photosensitivity-warning__setting {
-            margin-top: 24px;
-            color: #d9d9d9;
+            margin: 28px 0 0;
+            padding-top: 24px;
+            border-top: 1px solid #2e2e2e;
+            color: #c9c9c9;
+            font-size: 15.5px;
+            line-height: 1.65;
         }
         #photosensitivity-warning .photosensitivity-warning__setting strong {
             color: #fff;
             font-weight: 700;
         }
+        /* The path stands on a line of its own (and keeps its full stop). */
+        #photosensitivity-warning .photosensitivity-warning__setting strong::before {
+            content: '\A';
+            white-space: pre;
+        }
         /* The path to the setting reads as one thing (it broke after "Reduce"). */
         @media (min-width: 560px) {
             #photosensitivity-warning .photosensitivity-warning__setting strong { white-space: nowrap; }
         }
-        /* The way on appears once the warning has been on screen long enough to be read. */
+        /* The way on comes up once the warning has been on screen long enough to be read. */
         #photosensitivity-warning .photosensitivity-warning__actions {
-            margin-top: 32px;
+            margin-top: 34px;
             visibility: hidden;
             opacity: 0;
         }
         #photosensitivity-warning.is-ready .photosensitivity-warning__actions {
             visibility: visible;
             opacity: 1;
+            transition: opacity 520ms ease-out;
         }
         #photosensitivity-warning .photosensitivity-warning__continue {
             appearance: none;
-            margin: 0 0 14px;
-            padding: 12px 36px;
-            border: 2px solid #fff;
-            border-radius: 10px;
+            min-width: 208px;
+            margin: 0 0 16px;
+            padding: 15px 38px 15px calc(38px + 0.22em);
+            border: 1.5px solid #fff;
+            border-radius: 12px;
             background: transparent;
             color: #fff;
-            font: inherit;
-            font-weight: 700;
-            letter-spacing: 0.12em;
+            font-family: 'Unbounded', 'Manrope', 'Segoe UI', system-ui, -apple-system, sans-serif;
+            font-size: 12.5px;
+            font-weight: 600;
+            line-height: 1;
+            letter-spacing: 0.22em;
             text-transform: uppercase;
             cursor: pointer;
         }
+        #photosensitivity-warning .photosensitivity-warning__continue:hover {
+            background: #ffffff24;
+        }
         #photosensitivity-warning .photosensitivity-warning__continue:focus-visible {
-            outline: 3px solid #fff;
-            outline-offset: 4px;
+            outline: 2px solid #fff;
+            outline-offset: 5px;
         }
         #photosensitivity-warning .photosensitivity-warning__hint {
             margin: 0;
-            color: #bfbfbf;
-            font-size: 15px;
+            color: #9c9c9c;
+            font-size: 13.5px;
+            letter-spacing: 0.02em;
+        }
+        /* Leaving, in two steps. The press is answered at once: the words go (.is-continuing).
+           Then the black lifts off the loading screen behind it (.is-leaving;
+           src/ui/photosensitivity-warning.js PHOTOSENSITIVITY_WARNING_FADE_MS is that lift). The
+           black may wait a moment between the two, while the boot finishes warming under it. */
+        #photosensitivity-warning.is-continuing .photosensitivity-warning__panel {
+            opacity: 0;
+            transition: opacity 380ms ease-out;
         }
         #photosensitivity-warning.is-leaving {
             opacity: 0;
             pointer-events: none;
-            transition: opacity 320ms ease-out;
+            transition: opacity 880ms cubic-bezier(0.4, 0, 0.2, 1) 180ms;
         }
         @media (max-width: 480px) {
-            #photosensitivity-warning { font-size: 15px; }
-            #photosensitivity-warning .photosensitivity-warning__title { font-size: 18px; }
+            #photosensitivity-warning { font-size: 15px; line-height: 1.62; padding: 24px 18px; }
+            #photosensitivity-warning .photosensitivity-warning__mark { width: 36px; height: 36px; margin-bottom: 18px; }
+            #photosensitivity-warning .photosensitivity-warning__title { font-size: 12.5px; letter-spacing: 0.24em; padding-left: 0.24em; }
+            #photosensitivity-warning .photosensitivity-warning__rule { margin: 18px auto 22px; }
+            #photosensitivity-warning .photosensitivity-warning__setting { margin-top: 22px; padding-top: 20px; font-size: 14px; }
+            #photosensitivity-warning .photosensitivity-warning__actions { margin-top: 26px; }
+        }
+        @media (max-height: 560px) {
+            #photosensitivity-warning .photosensitivity-warning__mark { display: none; }
+            #photosensitivity-warning .photosensitivity-warning__rule { margin: 14px auto 18px; }
+            #photosensitivity-warning .photosensitivity-warning__setting { margin-top: 18px; padding-top: 16px; }
+            #photosensitivity-warning .photosensitivity-warning__actions { margin-top: 20px; }
         }
         @media (prefers-reduced-motion: reduce) {
-            #photosensitivity-warning.is-leaving { transition: none; }
+            #photosensitivity-warning.is-leaving,
+            #photosensitivity-warning.is-continuing .photosensitivity-warning__panel,
+            #photosensitivity-warning.is-ready .photosensitivity-warning__actions { transition: none; }
         }
     </style>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
@@ -205,6 +273,7 @@
     <link rel="stylesheet" href="/styles/keystone-hub.css">
     <link rel="stylesheet" href="/styles/keystone-modals.css">
     <link rel="stylesheet" href="/styles/keystone-settings.css">
+    <link rel="stylesheet" href="/styles/keystone-pause.css">
     <link rel="stylesheet" href="/styles/url-parameters.css">
     <link rel="stylesheet" href="/styles/keystone-overlays.css">
     <link rel="stylesheet" href="/styles/odyssey-shared.css">
@@ -229,12 +298,15 @@
          behind it (the body class above pauses the loading screen's loops from their first frame,
          public/styles/photosensitivity.css). The game keeps loading underneath.
          src/ui/photosensitivity-warning.js runs its clock and owns its input: it leaves on a key,
-         a pad button, a click or a tap after 2.5 s, or by itself after 10 s.
+         a pad button, a click or a tap after 2.5 s, or by itself after 10 s. The loading screen
+         behind it starts its entrance the moment it begins to leave, so the two overlap.
          ?photosensitivityWarning=0 (or skipIntro=1) skips it for harnesses. The wording is the
          industry's; keep it, and keep this element first. -->
     <section id="photosensitivity-warning" class="photosensitivity-warning" role="dialog" aria-modal="true" aria-labelledby="photosensitivity-warning-title" aria-describedby="photosensitivity-warning-body" tabindex="-1" data-state="shown">
         <div class="photosensitivity-warning__panel">
+            <svg class="photosensitivity-warning__mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path d="M24 7.5 43 40.5H5L24 7.5Z"/><path d="M24 20v10.5"/><path d="M24 35.2v.3"/></svg>
             <h1 class="photosensitivity-warning__title" id="photosensitivity-warning-title">Photosensitivity warning</h1>
+            <div class="photosensitivity-warning__rule" aria-hidden="true"></div>
             <div class="photosensitivity-warning__body" id="photosensitivity-warning-body">
                 <p>A very small percentage of people may experience epileptic seizures or blackouts when exposed to certain light patterns or flashing lights. This game contains flashing lights and visual effects that may trigger discomfort or seizures for people with photosensitive epilepsy.</p>
                 <p>Immediately stop playing and consult a doctor if you experience dizziness, altered vision, eye or muscle twitches, loss of awareness, disorientation, or any involuntary movement.</p>
@@ -251,7 +323,9 @@
         // moment the page has parsed, long before the game bundle (ADR-0021).
         import { installPhotosensitivityWarning } from './src/ui/photosensitivity-warning.js';
 
-        installPhotosensitivityWarning();
+        // A press while the boot is still warming its first world holds the black a moment, so
+        // the loading screen is not revealed in the middle of that work (it stutters there).
+        installPhotosensitivityWarning({ holdForBoot: true });
     </script>
     <svg width="0" height="0" style="position:absolute">
         <defs>
@@ -274,19 +348,32 @@
     </div>
 
     <!-- The loading screen: the opening world's first frame, painted in CSS (motion only by
-         transform and opacity, so it keeps moving while shaders compile: ADR-0020). The light
-         rises from below in the logo's spectrum, motes rise through it, and a halo breathes
-         behind the logo with a guide to breathe by (in for 4 s, out for 6 s: the world's own
-         breath). The line follows the boot's real milestones (src/ui/startup-progress.js). -->
+         transform and opacity, so it keeps moving while shaders compile: ADR-0020). The night
+         wakes as the photosensitivity warning lifts: the stars come out, the light rises from
+         below in the logo's spectrum, motes rise through it, the logo arrives, and a small
+         flock of light begins to circle it (two bands, the great flock's seed) on a ring that
+         breathes with the guide
+         under it (in for 4 s, out for 6 s: the world's own breath). The line follows the boot's
+         real milestones (src/ui/startup-progress.js). When the world behind it is ready the
+         light swells, the small flock lets go, and the wordmark grows into the title (main.css
+         `.is-warp-out`).
+         The wrappers (__sky, __dawn, __ring) carry the entrance and the exit; what they hold
+         carries the loops, so a paused hold or the exit never jumps a loop. -->
     <div id="startup-shell" class="startup-shell" role="status" aria-label="Serenity Blocks. Preparing your space.">
-        <div class="startup-shell__haze sb-void-light" aria-hidden="true"></div>
-        <div class="startup-shell__stars sb-starfield sb-void-stars" aria-hidden="true"></div>
-        <div class="startup-shell__motes sb-void-motes" aria-hidden="true"><i></i><i></i></div>
+        <div class="startup-shell__dawn" aria-hidden="true">
+            <div class="startup-shell__haze sb-void-light"></div>
+            <div class="startup-shell__first-light"></div>
+        </div>
+        <div class="startup-shell__sky" aria-hidden="true">
+            <div class="startup-shell__stars sb-starfield sb-void-stars"></div>
+            <div class="startup-shell__motes sb-void-motes"><i></i><i></i></div>
+        </div>
         <div class="startup-shell__vignette sb-void-vignette" aria-hidden="true"></div>
 
         <div class="startup-logo" id="startup-logo-group">
             <img id="startup-logo-image" class="startup-logo__image" src="" alt="Serenity Blocks logo" hidden>
             <div class="startup-logo__glow sb-void-halo" aria-hidden="true"></div>
+            <div class="startup-logo__ring" aria-hidden="true"><span class="startup-logo__flock"><b><i></i></b><b><i></i></b></span></div>
             <div class="startup-logo__name">
                 <svg class="startup-logo__name-text startup-logo__mark" viewBox="0 0 650 248" width="650" height="248" role="img" aria-label="Serenity Blocks" focusable="false">
                     <use href="./assets/branding/serenity-blocks-logo.svg#sb-wordmark-base"/>
@@ -1043,60 +1130,81 @@
         </div>
     </div>
 
-    <!-- Settings — also the pause sheet: settings.js marks data-context="pause" while a
-         game is in progress (Paused strip with Resume, Main menu and, on desktop, Quit game). Keystone layer:
-         public/styles/keystone-settings.css. -->
+    <!-- Settings, and the pause. settings.js marks data-context ("pause" while a game is in
+         progress, "journey" on Odyssey between orbs, "menu" otherwise); pause-plate.js marks
+         data-view. In a game the modal opens on the breath plate (data-view="plate"): the game
+         steps aside, the world stays the picture, Resume is the one coral, and the Settings row
+         opens the sheet (data-view="sheet"), whose Close goes back to the plate. From the main
+         menu it is just the sheet. Keystone layer: public/styles/keystone-settings.css (sheet),
+         keystone-pause.css (plate). Record: docs/MENU_UI_OVERHAUL_2026-10.md §12. -->
     <div id="settings-modal" class="modal" data-wheel-lock="true" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <svg class="sb-sprite" width="0" height="0" aria-hidden="true" focusable="false">
+            <symbol id="sb-ico-sliders" viewBox="0 0 24 24"><path d="M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9"/><rect x="13" y="5.5" width="4" height="4" rx="1.2"/><rect x="7" y="14.5" width="4" height="4" rx="1.2"/></symbol>
+            <symbol id="sb-ico-display" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="11.5" rx="2.4"/><path d="M9 20h6M12 16v4"/></symbol>
+            <symbol id="sb-ico-audio" viewBox="0 0 24 24"><path d="M11 5 6.5 9H3v6h3.5l4.5 4V5Z"/><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5"/><path d="M18.5 7a7 7 0 0 1 0 10"/></symbol>
+            <symbol id="sb-ico-visual" viewBox="0 0 24 24"><path d="M11 3.5 12.9 8l4.6 1.9-4.6 1.9L11 16.4l-1.9-4.6-4.6-1.9L9.1 8 11 3.5Z"/><path d="M17.8 14.4l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1Z"/></symbol>
+            <symbol id="sb-ico-pad" viewBox="0 0 24 24"><path d="M7.2 8.6h9.6c2.4 0 3.9 1.7 4.3 4.2l.3 2.4c.2 1.6-.7 2.7-2 2.7-.8 0-1.5-.4-2.2-1.2l-1-1.1H7.8l-1 1.1c-.7.8-1.4 1.2-2.2 1.2-1.3 0-2.2-1.1-2-2.7l.3-2.4c.4-2.5 1.9-4.2 4.3-4.2Z"/><path d="M7.2 11.6v3.1M5.7 13.2h3M15.6 12.7h.01M18.1 14.1h.01"/></symbol>
+            <symbol id="sb-ico-home" viewBox="0 0 24 24"><path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9.5V19a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5V9.5"/><path d="M9.8 20.5v-5.5h4.4v5.5"/></symbol>
+            <symbol id="sb-ico-lotus" viewBox="0 0 24 24"><path d="M12 5.3c-1.6 1.3-2.5 3.1-2.5 5.2 0 1.2.4 2.4 1 3.3"/><path d="M12 5.3c1.6 1.3 2.5 3.1 2.5 5.2 0 1.2-.4 2.4-1 3.3"/><path d="M7.4 9.6c-1.3.7-2.4 1.8-3 3.4 1.3.3 2.8.1 4.1-.7"/><path d="M16.6 9.6c1.3.7 2.4 1.8 3 3.4-1.3.3-2.8.1-4.1-.7"/><path d="M4.1 16.9c2.4 1.7 5 2.5 7.9 2.5s5.5-.8 7.9-2.5"/></symbol>
+            <symbol id="sb-ico-code" viewBox="0 0 24 24"><path d="m9 7-5 5 5 5m6-10 5 5-5 5m-2-14-2 18"/></symbol>
+            <symbol id="sb-ico-document" viewBox="0 0 24 24"><path d="M13.5 3.5h-6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8.5Z"/><path d="M13.5 3.5v5h5"/><path d="M9 13h6M9 16.5h4"/></symbol>
+            <symbol id="sb-ico-keyboard" viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="17" height="11" rx="2.2"/><path d="M7 10h.01M10 10h.01M13 10h.01M16 10h.01M7 13.6h.01M10.2 13.6h6.8"/></symbol>
+            <symbol id="sb-ico-tip" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M8.2 14.1a5.2 5.2 0 1 1 7.6 0c-.8.8-1.2 1.5-1.35 2.35h-4.9c-.15-.85-.55-1.55-1.35-2.35Z"/><path d="M12 6.4v3.1"/></symbol>
+            <symbol id="sb-ico-power" viewBox="0 0 24 24"><path d="M12 3.8v7.4"/><path d="M7.1 6.6a7.2 7.2 0 1 0 9.8 0"/></symbol>
+            <symbol id="sb-ico-cycle" viewBox="0 0 24 24"><path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"/><path d="M20.5 4.5V10H15"/></symbol>
+            <symbol id="sb-ico-map" viewBox="0 0 24 24"><path d="M9 4.5 3.5 6.5v13L9 17.5l6 2 5.5-2v-13L15 6.5l-6-2Z"/><path d="M9 4.5v13M15 6.5v13"/></symbol>
+            <symbol id="sb-ico-chevron" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></symbol>
+        </svg>
+        <aside class="pb-world" id="pause-world" hidden>
+            <span class="pb-world__label">The world</span><span class="pb-world__name" id="pause-world-name"></span>
+        </aside>
+        <section class="pb" id="pause-plate" role="dialog" aria-modal="true" aria-labelledby="pause-title" aria-describedby="settings-pause-note">
+            <span class="pb__cue" aria-hidden="true"><b>Breathe in</b><b>Breathe out</b></span>
+            <header class="pb__head">
+                <span class="pb__breath" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+                <div class="pb__titles">
+                    <p class="sb-eyebrow pb__mode" id="pause-mode">Serenity Blocks</p>
+                    <h1 class="pb__title" id="pause-title">Paused</h1>
+                    <p class="pb__note" id="settings-pause-note">Your game waits where you left it.</p>
+                </div>
+            </header>
+            <button type="button" id="settings-resume-btn" class="sb-btn sb-btn--primary pb__resume">
+                <span>Resume</span><kbd class="sb-kbd" data-key aria-hidden="true">Esc</kbd><kbd class="sb-kbd" data-pad aria-hidden="true">B</kbd>
+            </button>
+            <!-- Odyssey only: Retry orb and Back to map during an orb, Chapters on the map. -->
+            <div class="pb__ways pb__ways--odyssey">
+                <button type="button" id="settings-odyssey-retry-btn" class="pb__way settings-pause__odyssey" data-focus-ring="none" data-odyssey-action="retry" hidden>
+                    <svg class="pb__way-icon" aria-hidden="true" focusable="false"><use href="#sb-ico-cycle"></use></svg><span>Retry orb</span>
+                </button>
+                <button type="button" id="settings-odyssey-map-btn" class="pb__way settings-pause__odyssey" data-focus-ring="none" data-odyssey-action="map" hidden>
+                    <svg class="pb__way-icon" aria-hidden="true" focusable="false"><use href="#sb-ico-map"></use></svg><span>Back to map</span>
+                </button>
+                <button type="button" id="settings-odyssey-chapters-btn" class="pb__way settings-pause__odyssey" data-focus-ring="none" data-odyssey-action="chapters" hidden>
+                    <svg class="pb__way-icon" aria-hidden="true" focusable="false"><use href="#sb-ico-map"></use></svg><span>Chapters</span>
+                </button>
+            </div>
+            <div class="pb__ways">
+                <button type="button" id="pause-settings-btn" class="pb__way" data-focus-ring="none" aria-haspopup="dialog">
+                    <svg class="pb__way-icon" aria-hidden="true" focusable="false"><use href="#sb-ico-sliders"></use></svg><span>Settings</span><svg class="pb__way-more" aria-hidden="true" focusable="false"><use href="#sb-ico-chevron"></use></svg>
+                </button>
+                <button type="button" id="settings-hub-btn" class="pb__way" data-focus-ring="none">
+                    <svg class="pb__way-icon" aria-hidden="true" focusable="false"><use href="#sb-ico-lotus"></use></svg><span>Serenity Hub</span>
+                </button>
+                <button type="button" id="change-game-mode-btn" class="pb__way" data-focus-ring="none">
+                    <svg class="pb__way-icon" aria-hidden="true" focusable="false"><use href="#sb-ico-home"></use></svg><span>Main menu</span>
+                </button>
+                <!-- Desktop builds only (src/ui/desktop-quit.js): two presses close the game. -->
+                <button type="button" id="settings-quit-btn" class="pb__way pb__way--quit" data-focus-ring="none" hidden>
+                    <svg class="pb__way-icon" aria-hidden="true" focusable="false"><use href="#sb-ico-power"></use></svg><span>Quit game</span>
+                </button>
+            </div>
+            <footer class="pb__hints">
+                <span><kbd class="sb-kbd" data-key>&uarr;</kbd><kbd class="sb-kbd" data-key>&darr;</kbd><kbd class="sb-kbd" data-pad>&#9650;&#9660;</kbd>Choose</span>
+                <span><kbd class="sb-kbd" data-key>Enter</kbd><kbd class="sb-kbd" data-pad>A</kbd>Select</span>
+            </footer>
+        </section>
+
         <div class="modal-content">
-            <svg class="sb-sprite" width="0" height="0" aria-hidden="true" focusable="false">
-                <symbol id="sb-ico-sliders" viewBox="0 0 24 24"><path d="M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9"/><rect x="13" y="5.5" width="4" height="4" rx="1.2"/><rect x="7" y="14.5" width="4" height="4" rx="1.2"/></symbol>
-                <symbol id="sb-ico-display" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="11.5" rx="2.4"/><path d="M9 20h6M12 16v4"/></symbol>
-                <symbol id="sb-ico-audio" viewBox="0 0 24 24"><path d="M11 5 6.5 9H3v6h3.5l4.5 4V5Z"/><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5"/><path d="M18.5 7a7 7 0 0 1 0 10"/></symbol>
-                <symbol id="sb-ico-visual" viewBox="0 0 24 24"><path d="M11 3.5 12.9 8l4.6 1.9-4.6 1.9L11 16.4l-1.9-4.6-4.6-1.9L9.1 8 11 3.5Z"/><path d="M17.8 14.4l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1Z"/></symbol>
-                <symbol id="sb-ico-pad" viewBox="0 0 24 24"><path d="M7.2 8.6h9.6c2.4 0 3.9 1.7 4.3 4.2l.3 2.4c.2 1.6-.7 2.7-2 2.7-.8 0-1.5-.4-2.2-1.2l-1-1.1H7.8l-1 1.1c-.7.8-1.4 1.2-2.2 1.2-1.3 0-2.2-1.1-2-2.7l.3-2.4c.4-2.5 1.9-4.2 4.3-4.2Z"/><path d="M7.2 11.6v3.1M5.7 13.2h3M15.6 12.7h.01M18.1 14.1h.01"/></symbol>
-                <symbol id="sb-ico-home" viewBox="0 0 24 24"><path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9.5V19a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5V9.5"/><path d="M9.8 20.5v-5.5h4.4v5.5"/></symbol>
-                <symbol id="sb-ico-lotus" viewBox="0 0 24 24"><path d="M12 5.3c-1.6 1.3-2.5 3.1-2.5 5.2 0 1.2.4 2.4 1 3.3"/><path d="M12 5.3c1.6 1.3 2.5 3.1 2.5 5.2 0 1.2-.4 2.4-1 3.3"/><path d="M7.4 9.6c-1.3.7-2.4 1.8-3 3.4 1.3.3 2.8.1 4.1-.7"/><path d="M16.6 9.6c1.3.7 2.4 1.8 3 3.4-1.3.3-2.8.1-4.1-.7"/><path d="M4.1 16.9c2.4 1.7 5 2.5 7.9 2.5s5.5-.8 7.9-2.5"/></symbol>
-                <symbol id="sb-ico-code" viewBox="0 0 24 24"><path d="m9 7-5 5 5 5m6-10 5 5-5 5m-2-14-2 18"/></symbol>
-                <symbol id="sb-ico-document" viewBox="0 0 24 24"><path d="M13.5 3.5h-6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8.5Z"/><path d="M13.5 3.5v5h5"/><path d="M9 13h6M9 16.5h4"/></symbol>
-                <symbol id="sb-ico-keyboard" viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="17" height="11" rx="2.2"/><path d="M7 10h.01M10 10h.01M13 10h.01M16 10h.01M7 13.6h.01M10.2 13.6h6.8"/></symbol>
-                <symbol id="sb-ico-tip" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M8.2 14.1a5.2 5.2 0 1 1 7.6 0c-.8.8-1.2 1.5-1.35 2.35h-4.9c-.15-.85-.55-1.55-1.35-2.35Z"/><path d="M12 6.4v3.1"/></symbol>
-                <symbol id="sb-ico-power" viewBox="0 0 24 24"><path d="M12 3.8v7.4"/><path d="M7.1 6.6a7.2 7.2 0 1 0 9.8 0"/></symbol>
-            </svg>
-
-            <section class="settings-pause" id="settings-pause" aria-label="Game paused">
-                <div class="settings-pause__state">
-                    <span class="settings-pause__glyph" aria-hidden="true"><i></i><i></i></span>
-                    <div class="settings-pause__copy">
-                        <p class="settings-pause__title">Paused</p>
-                        <p class="settings-pause__note" id="settings-pause-note">Your game waits where you left it.</p>
-                    </div>
-                </div>
-                <div class="settings-pause__actions">
-                    <button type="button" id="settings-resume-btn" class="sb-btn sb-btn--primary settings-pause__resume">
-                        <span>Resume</span><kbd class="sb-kbd" data-key aria-hidden="true">Esc</kbd><kbd class="sb-kbd" data-pad aria-hidden="true">B</kbd>
-                    </button>
-                    <button type="button" id="settings-odyssey-retry-btn" class="sb-btn settings-pause__odyssey" data-odyssey-action="retry" hidden>
-                        <span>Retry orb</span>
-                    </button>
-                    <button type="button" id="settings-odyssey-map-btn" class="sb-btn settings-pause__odyssey" data-odyssey-action="map" hidden>
-                        <span>Back to map</span>
-                    </button>
-                    <button type="button" id="settings-odyssey-chapters-btn" class="sb-btn settings-pause__odyssey" data-odyssey-action="chapters" hidden>
-                        <span>Chapters</span>
-                    </button>
-                    <button type="button" id="settings-hub-btn" class="sb-btn settings-pause__hub">
-                        <svg class="sb-btn__icon" aria-hidden="true" focusable="false"><use href="#sb-ico-lotus"></use></svg><span>Serenity Hub</span>
-                    </button>
-                    <button type="button" id="change-game-mode-btn" class="sb-btn settings-pause__menu">
-                        <svg class="sb-btn__icon" aria-hidden="true" focusable="false"><use href="#sb-ico-home"></use></svg><span>Main menu</span>
-                    </button>
-                    <!-- Desktop builds only (src/ui/desktop-quit.js): two presses close the game. -->
-                    <button type="button" id="settings-quit-btn" class="sb-btn settings-pause__quit" hidden>
-                        <svg class="sb-btn__icon" aria-hidden="true" focusable="false"><use href="#sb-ico-power"></use></svg><span>Quit game</span>
-                    </button>
-                </div>
-            </section>
-
             <header class="settings-header sb-sheet__head">
                 <div class="sb-sheet__titles">
                     <p class="sb-eyebrow" id="settings-eyebrow">Preferences</p>
@@ -1104,7 +1212,7 @@
                 </div>
                 <div class="sb-sheet__actions">
                     <button type="button" class="sb-btn sb-sheet__close" id="close-settings">
-                        <span>Close</span><kbd class="sb-kbd" data-key aria-hidden="true">Esc</kbd><kbd class="sb-kbd" data-pad aria-hidden="true">B</kbd>
+                        <span class="settings-close__word">Close</span><span class="settings-close__back">Back</span><kbd class="sb-kbd" data-key aria-hidden="true">Esc</kbd><kbd class="sb-kbd" data-pad aria-hidden="true">B</kbd>
                     </button>
                 </div>
             </header>
@@ -2131,7 +2239,7 @@
                 <ul class="sb-hints sb-sheet__hints">
                     <li><kbd class="sb-kbd" data-key>Q</kbd><kbd class="sb-kbd" data-key>E</kbd><kbd class="sb-kbd" data-pad>LB</kbd><kbd class="sb-kbd" data-pad>RB</kbd>Switch section</li>
                     <li><kbd class="sb-kbd" data-key>Enter</kbd><kbd class="sb-kbd" data-pad>A</kbd>Change</li>
-                    <li><kbd class="sb-kbd" data-key>Esc</kbd><kbd class="sb-kbd" data-pad>B</kbd><span class="settings-foot__close">Close</span><span class="settings-foot__resume">Resume</span></li>
+                    <li><kbd class="sb-kbd" data-key>Esc</kbd><kbd class="sb-kbd" data-pad>B</kbd><span class="settings-foot__close">Close</span><span class="settings-foot__back">Back</span></li>
                 </ul>
             </footer>
         </div>
@@ -2149,15 +2257,53 @@
                     </button>
                 </div>
             </header>
-            <!-- One tab per mode that keeps records (src/ui/records/records-view.js). -->
-            <div class="hs-tabs sb-tabs" id="hs-tabs" role="tablist" aria-label="Records by mode">
-                <button type="button" class="hs-tab sb-tab active" data-mode="single" role="tab" id="hs-tab-single" aria-selected="true" aria-controls="hs-panel">Single Player</button>
-                <button type="button" class="hs-tab sb-tab" data-mode="infinity" role="tab" id="hs-tab-infinity" aria-selected="false" aria-controls="hs-panel" tabindex="-1">Infinity</button>
-                <button type="button" class="hs-tab sb-tab" data-mode="odyssey" role="tab" id="hs-tab-odyssey" aria-selected="false" aria-controls="hs-panel" tabindex="-1">Odyssey</button>
-            </div>
-            <div class="sb-sheet__body hs-body" id="hs-panel" role="tabpanel" aria-labelledby="hs-tab-single">
-                <div id="statistics-section" class="hs-stats"></div>
-                <div id="high-scores-list" class="hs-list"></div>
+            <!-- Records as a skyline: the six modes that keep records are six lots on one ground
+                 line, and the lots are the tab bar. Every game is a column of cells
+                 (src/ui/records/skyline-model.js); skyline-view.js fills each lot's cells, value,
+                 unit and accessible name, records-view.js its page. -->
+            <div class="hs-scroll">
+                <div class="sk" id="hs-tabs" role="tablist" aria-label="Records by mode">
+                    <button type="button" class="hs-tab sk__lot active" data-mode="single" data-hue="aqua" role="tab" id="hs-tab-single" aria-selected="true" aria-controls="hs-panel">
+                        <span class="sk__cells" aria-hidden="true"></span>
+                        <span class="sk__name">Single Player</span>
+                        <span class="sk__value">—</span>
+                        <span class="sk__unit">no games yet</span>
+                    </button>
+                    <button type="button" class="hs-tab sk__lot" data-mode="infinity" data-hue="lavender" role="tab" id="hs-tab-infinity" aria-selected="false" aria-controls="hs-panel" tabindex="-1">
+                        <span class="sk__cells" aria-hidden="true"></span>
+                        <span class="sk__name">Infinity</span>
+                        <span class="sk__value">—</span>
+                        <span class="sk__unit">not yet</span>
+                    </button>
+                    <button type="button" class="hs-tab sk__lot" data-mode="stillfall" data-hue="coral" role="tab" id="hs-tab-stillfall" aria-selected="false" aria-controls="hs-panel" tabindex="-1">
+                        <span class="sk__cells" aria-hidden="true"></span>
+                        <span class="sk__name">Stillfall</span>
+                        <span class="sk__value">—</span>
+                        <span class="sk__unit">not yet</span>
+                    </button>
+                    <button type="button" class="hs-tab sk__lot" data-mode="odyssey" data-hue="gold" role="tab" id="hs-tab-odyssey" aria-selected="false" aria-controls="hs-panel" tabindex="-1">
+                        <span class="sk__cells" aria-hidden="true"></span>
+                        <span class="sk__name">Odyssey</span>
+                        <span class="sk__value">—</span>
+                        <span class="sk__unit">not yet</span>
+                    </button>
+                    <button type="button" class="hs-tab sk__lot" data-mode="sukha" data-hue="mint" role="tab" id="hs-tab-sukha" aria-selected="false" aria-controls="hs-panel" tabindex="-1">
+                        <span class="sk__cells" aria-hidden="true"></span>
+                        <span class="sk__name">Sukha</span>
+                        <span class="sk__value">—</span>
+                        <span class="sk__unit">not yet</span>
+                    </button>
+                    <button type="button" class="hs-tab sk__lot" data-mode="versus" data-hue="sky" role="tab" id="hs-tab-versus" aria-selected="false" aria-controls="hs-panel" tabindex="-1">
+                        <span class="sk__cells" aria-hidden="true"></span>
+                        <span class="sk__name">Versus</span>
+                        <span class="sk__value">—</span>
+                        <span class="sk__unit">not yet</span>
+                    </button>
+                </div>
+                <div class="sb-sheet__body hs-body" id="hs-panel" role="tabpanel" aria-labelledby="hs-tab-single">
+                    <div id="statistics-section" class="hs-stats"></div>
+                    <div id="high-scores-list" class="hs-list"></div>
+                </div>
             </div>
             <footer class="sb-sheet__foot hs-foot">
                 <p class="hs-all-modes" id="hs-all-modes"></p>

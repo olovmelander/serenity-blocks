@@ -184,6 +184,8 @@ scene directly with ACES tone mapping. At High the grove is 0.80 M blossom trian
 The theme icon is a frame of the new scene (the house style: a 512 px full-bleed circle on
 a transparent ground), from the playground's `icon=1` lens:
 `playground.html?effect=sakura-twilight&orbit=0&hud=0&seed=271&icon=1&t=9&event=clear&eventAge=1.6`.
+(Superseded 2026-12-02: the icon is now the lantern lake with the mountain, torii and cherries,
+recipe in `docs/THEME_ICON_AUDIT_2026-10-23.md`.)
 Shown at picker size beside the previous icon and two neighbours:
 
 ![icon](sakura-twilight-overhaul/icon-at-picker-size.jpg)

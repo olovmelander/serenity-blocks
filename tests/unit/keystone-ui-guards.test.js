@@ -69,11 +69,12 @@ describe('keystone UI guards: visible slips (2026-11-30)', () => {
     });
 
     it('wraps a tab strip that outgrows its row instead of clipping its last tab', () => {
-        // Since pass 3 every strip is keystone.css's .sb-tabs (Settings and Records among them).
+        // Since pass 3 every strip is keystone.css's .sb-tabs (Settings among them). Records' tab bar
+        // has been its skyline since 2026-12-02 (its own block below); its lots wrap three by two.
         expect(block(css('keystone.css'), '\n.sb-tabs {')).toContain('flex-wrap: wrap;');
         const html = source('index.html');
         expect(html).toContain('<div class="settings-tabs sb-tabs" role="tablist"');
-        expect(html).toContain('<div class="hs-tabs sb-tabs" id="hs-tabs" role="tablist"');
+        expect(html).toContain('<div class="sk" id="hs-tabs" role="tablist"');
     });
 
     it('puts the queue\'s caption and the versus stats on night plates, legible over any world', () => {
@@ -222,12 +223,12 @@ describe('keystone UI guards: one sheet head, one tab bar (2026-11-30, pass 3)',
         expect(board).toContain("'steam-leaderboard-board-tabs sb-tabs sb-tabs--fit sb-tabs--small'");
         expect(board).toContain("'steam-leaderboard-view-tabs sb-tabs sb-tabs--fit sb-tabs--small'");
         expect(board).toContain("btn.className = 'steam-leaderboard-tab sb-tab';");
-        // Every tab in them is a .sb-tab.
+        // Every tab in them is a .sb-tab. (Records' tabs are the skyline's lots: the block below.)
         const tabs = [
-            ...tagsWith(html, 'class="settings-tab '), ...tagsWith(html, 'class="hs-tab '),
+            ...tagsWith(html, 'class="settings-tab '),
             ...tagsWith(html, 'class="controls-subtab '), ...tagsWith(html, 'data-legal-doc='),
         ];
-        expect(tabs).toHaveLength(7 + 3 + 9 + 5);
+        expect(tabs).toHaveLength(7 + 9 + 5);
         tabs.forEach((tag) => expect(tag).toContain(' sb-tab'));
         // eslint-disable-next-line no-template-curly-in-string
         expect(hub).toContain("class=\"hub-tab sb-tab${selected ? ' active' : ''}\"");
@@ -276,6 +277,137 @@ describe('keystone UI guards: one sheet head, one tab bar (2026-11-30, pass 3)',
             'src/ui/stillfall/stillfall-hud.js', 'src/ui/effects/breathing/breathing-guide.js',
             'src/ui/url-parameters/UrlParametersView.js', 'src/ui/odyssey/BoardInfoOverlay.js']
             .forEach((file) => expect(source(file), file).toContain('sb-sr-only'));
+    });
+});
+
+// Records as a skyline (2026-12-02), docs/MENU_UI_OVERHAUL_2026-10.md §13. Records' tab bar is
+// the skyline: six lots, one per mode that keeps records, each a tab holding its cells.
+describe('keystone UI guards: Records as a skyline (2026-12-02)', () => {
+    const LOTS = [
+        ['single', 'aqua', 'single'], ['infinity', 'lavender', 'infinity'], ['stillfall', 'coral', 'stillfall'],
+        ['odyssey', 'gold', 'odyssey'], ['sukha', 'mint', 'sukha'], ['versus', 'sky', 'online-multiplayer'],
+    ];
+    const html = source('index.html');
+    const sheet = html.slice(html.indexOf('<div id="high-scores-modal"'), html.indexOf('<div id="demo-browser-modal"'));
+    const modals = css('keystone-modals.css');
+    /** Records' own layer: its block, and its rules by width and for reduced motion. */
+    const records = modals.slice(modals.indexOf(' * Records (#high-scores-modal)'), modals.indexOf(' * Replays (#demo-browser-modal)'));
+    const everyRule = modals.split('\n}').filter((rule) => /#high-scores-modal[^{]*\.(sk|hs-)/.test(rule));
+
+    it('is a tablist of six tabs, one lot per mode, each naming its panel', () => {
+        expect(sheet).toContain('<div class="sk" id="hs-tabs" role="tablist" aria-label="Records by mode">');
+        const lots = sheet.match(/<button\b[^>]*role="tab"[^>]*>/g);
+        expect(lots).toHaveLength(6);
+        lots.forEach((tag, index) => {
+            const [mode, hue] = LOTS[index];
+            expect(tag).toContain('type="button"');
+            expect(tag).toContain('class="hs-tab sk__lot');
+            expect(tag).toContain(`data-mode="${mode}"`);
+            expect(tag).toContain(`data-hue="${hue}"`);
+            expect(tag).toContain(`id="hs-tab-${mode}"`);
+            expect(tag).toContain('aria-controls="hs-panel"');
+            // One tab stop: the chosen lot. The arrows, Home / End and Q / E move from there.
+            expect(tag).toContain(`aria-selected="${index === 0}"`);
+            expect(tag.includes('tabindex="-1"')).toBe(index !== 0);
+        });
+        expect(sheet).toContain('id="hs-panel" role="tabpanel" aria-labelledby="hs-tab-single"');
+        // The cells are decoration; the lot's name, value and unit are its words.
+        expect(sheet.match(/<span class="sk__cells" aria-hidden="true"><\/span>/g)).toHaveLength(6);
+        ['sk__name', 'sk__value', 'sk__unit'].forEach((part) => {
+            expect(sheet.match(new RegExp(`<span class="${part}">`, 'g')), part).toHaveLength(6);
+        });
+        expect(sheet).not.toContain('sb-tabs');
+        // Its keys: the arrows and Home / End on the lots, Q / E anywhere in the sheet, LB / RB.
+        const wiring = source('src/ui/modals.js');
+        const keys = wiring.slice(wiring.indexOf('function installRecordsTabs'), wiring.indexOf('export async function showHighScoresModal'));
+        ['ArrowRight', 'ArrowLeft', 'Home', 'End', "key !== 'q' && key !== 'e'"].forEach((key) => expect(keys).toContain(key));
+        expect(source('src/ui/gamepad-controller.js')).toContain("recordsModal.querySelectorAll('.hs-tab')");
+        expect(sheet).toContain('<kbd class="sb-kbd" data-pad>LB</kbd><kbd class="sb-kbd" data-pad>RB</kbd>Switch mode');
+    });
+
+    it('wears the modes\' menu hues, coral for Stillfall as in the menu', () => {
+        const menu = css('keystone-menu.css');
+        LOTS.forEach(([, hue, menuMode]) => {
+            expect(menu, menuMode).toContain(
+                `[data-current='${menuMode}'] { --sb-mode-rgb: var(--sb-${hue}-rgb); --sb-mode: var(--sb-${hue}); }`,
+            );
+            if (hue === 'aqua') return;
+            expect(records, hue).toContain(`[data-hue='${hue}'] { --hue: var(--sb-${hue}); --hue-rgb: var(--sb-${hue}-rgb); }`);
+        });
+        // Gold is "your best"; a plot is faint cream; the latest is an outline in the lot's hue.
+        expect(records).toContain('.sk__col i.is-best { background: var(--sb-gold); }');
+        expect(records).toContain('.sk__col i.is-last { background: transparent; box-shadow: inset 0 0 0 1px var(--hue); }');
+    });
+
+    it('lights the chosen lot and marks it on the ground line; focus only rings', () => {
+        expect(block(records, '#high-scores-modal .sk__cells {')).toContain('opacity: 0.58;');
+        expect(block(records, "#high-scores-modal .sk__lot[aria-selected='true'] .sk__cells {")).toContain('opacity: 1;');
+        expect(block(records, "#high-scores-modal .sk__lot[aria-selected='true'] {")).toContain('color: var(--hue);');
+        const marker = block(records, "#high-scores-modal .sk__lot[aria-selected='true']::after {");
+        expect(marker).toContain('top: calc(var(--sk-ground) - 1px);');
+        expect(marker).toContain('background: var(--hue);');
+        const focus = block(records, '#high-scores-modal .sk__lot:focus-visible,');
+        expect(focus).toContain('body.sb-input-gamepad #high-scores-modal .sk__lot:focus {');
+        expect(focus).toContain('outline: 2px solid');
+        expect(focus).not.toMatch(/background|opacity/);
+    });
+
+    it('never blurs what lies behind it', () => {
+        expect(everyRule.length).toBeGreaterThan(40);
+        everyRule.forEach((rule) => expect(rule, rule.slice(0, 80)).not.toMatch(/backdrop-filter|(?<![\w-])filter\s*:|blur\(/));
+    });
+
+    it('moves only opacity and transform: the columns rise once as the sheet opens, 14 ms apart', () => {
+        const rise = block(records, '#high-scores-modal.visible .sk__col {');
+        expect(rise).toContain('animation: sb-sk-rise var(--sb-dur-3) var(--sb-ease-lock) both;');
+        expect(rise).toContain('animation-delay: calc(var(--i, 0) * 14ms);');
+        const frames = modals.slice(modals.indexOf('@keyframes sb-sk-rise {'), modals.indexOf('\n}', modals.indexOf('@keyframes sb-sk-rise {')));
+        expect(frames).toContain('from { opacity: 0; transform: translateY(10px); }');
+        expect(frames).toContain('to { opacity: 1; transform: none; }');
+        const moving = everyRule.flatMap((rule) => rule.match(/(?<![\w-])(transition|animation)\s*:[^;]+;/g) || []);
+        expect(moving.length).toBeGreaterThanOrEqual(3);
+        moving.forEach((declaration) => {
+            if (declaration.startsWith('animation')) expect(declaration).toMatch(/^animation: (sb-sk-rise |none)/);
+            else expect(declaration).toMatch(/^transition: (opacity var\(--sb-dur-2\) var\(--sb-ease-lock\)|none !important);$/);
+        });
+        // No script drives it: the model and the view never ask for a frame or a timer.
+        ['src/ui/records/skyline-model.js', 'src/ui/records/skyline-view.js', 'src/ui/records/records-view.js']
+            .forEach((file) => expect(source(file), file).not.toMatch(/requestAnimationFrame|setInterval|setTimeout|\.animate\(/));
+    });
+
+    it('does not rise under reduced motion', () => {
+        const reduced = modals.slice(modals.indexOf('/* ---- Reduced motion'));
+        const still = reduced.slice(reduced.indexOf('@media (prefers-reduced-motion: reduce) {'));
+        const [animations, transitions] = still.split('animation: none !important;');
+        expect(animations).toContain('#high-scores-modal .sk__col,');
+        const fades = transitions.slice(0, transitions.indexOf('transition: none !important;'));
+        expect(fades).toContain('#high-scores-modal .sk__cells,');
+        expect(fades).toContain('#high-scores-modal .sk__lot::before,');
+    });
+
+    it('is 960 px wide, stands five rows for a new player, and goes three by two under 860 px', () => {
+        expect(block(records, '\n#high-scores-modal {')).toContain('--sb-sheet-w: 60rem;');
+        expect(block(records, "#high-scores-modal .sk[data-rows='5'] {")).toContain('--sk-rows: 5;');
+        expect(block(records, '#high-scores-modal .sk {')).toContain('grid-template-columns: repeat(6, minmax(0, 1fr));');
+        const narrow = modals.slice(modals.indexOf('@media (max-width: 53.75em) {\n    #high-scores-modal .sk {'));
+        expect(narrow.slice(0, narrow.indexOf('\n}\n'))).toContain('grid-template-columns: repeat(3, minmax(0, 1fr));');
+        // The solid panel every sheet is drawn on, lit from the title's corner here.
+        const panel = block(records, '#high-scores-modal > .modal-content::before {');
+        expect(panel).toMatch(/linear-gradient\(180deg, rgb\(/);
+        expect(panel.match(/linear-gradient\([^;]*;/)[0]).not.toContain('rgba(');
+    });
+
+    it('keeps the rules in a pure model, and writes what it shows as text', () => {
+        const model = source('src/ui/records/skyline-model.js');
+        expect(model.startsWith('// @ts-check')).toBe(true);
+        expect(model).not.toMatch(/\b(document|window|localStorage|indexedDB)\b|^import /m);
+        const view = source('src/ui/records/skyline-view.js');
+        expect(view).toContain('value.textContent = lot.value;');
+        expect(view).toContain('unit.textContent = lot.unit;');
+        expect(view).toContain("tab.setAttribute('aria-label', lot.label);");
+        // Nothing new is saved for Records: its data layer only reads.
+        expect(source('src/ui/records/records-data.js'))
+            .not.toMatch(/setItem|removeItem|\.put\(|saveScore|saveCompletion|importHighScores|importStatistics/);
     });
 });
 
@@ -640,5 +772,111 @@ describe('keystone UI guards: world key and countdown cells (2026-12-01)', () =>
         expect(ffa.match(/paintCountdown\(/g).length).toBeGreaterThanOrEqual(3);
         expect(ffa).not.toMatch(/sb-count|drawCountdownMeter/);
         expect(source('src/ui/cinematic-loading-overlay.js')).not.toMatch(/\.animate\(|cinematic-countdown__plate/);
+    });
+});
+
+// Pause as a breath (docs/MENU_UI_OVERHAUL_2026-10.md §12): the plate over the living world.
+describe('keystone UI guards: pause as a breath (2026-12-02)', () => {
+    const uncommented = (text) => text.replace(/\/\*[\s\S]*?\*\//g, '');
+    const pause = uncommented(css('keystone-pause.css'));
+    const html = source('index.html');
+    const plateStart = html.indexOf('<section class="pb" id="pause-plate"');
+    const plate = html.slice(plateStart, html.indexOf('<div class="modal-content">', plateStart));
+
+    it('keeps one coral on the plate: Resume', () => {
+        expect(plate.match(/sb-btn--primary/g)).toHaveLength(1);
+        expect(plate).toMatch(/<button type="button" id="settings-resume-btn" class="sb-btn sb-btn--primary pb__resume">/);
+        // The plate's own styles draw nothing in coral: the cells and the corner light are the world's key.
+        expect(pause).not.toMatch(/--sb-(coral|keystone)\b|#ffac88/i);
+        expect(pause).toContain('--pb-key: var(--sb-world-key, var(--sb-mint));');
+        expect(block(pause, '\n#settings-modal .pb__mode {')).toContain('color: var(--sb-world-label, rgba(var(--sb-accent-rgb), 0.92));');
+        // Every other way out is a quiet row, never a second button.
+        expect(plate.match(/class="pb__way[ "]/g).length).toBeGreaterThanOrEqual(7);
+        expect(plate.match(/<button[^>]*class="sb-btn/g)).toHaveLength(1);
+    });
+
+    it('draws the veil and the plate with no backdrop-filter', () => {
+        expect(pause).not.toMatch(/backdrop-filter/);
+        expect(block(pause, "\n#settings-modal[data-view='plate'] {")).toMatch(/background: radial-gradient\(/);
+    });
+
+    it('animates opacity and transform only, in every keyframe and transition', () => {
+        const frames = [...pause.matchAll(/@keyframes ([\w-]+) \{([\s\S]*?\})\s*\}/g)];
+        expect(frames.map((m) => m[1]).sort()).toEqual(
+            ['pb-cell-1', 'pb-cell-2', 'pb-cell-3', 'pb-cell-4', 'pb-cue-in', 'pb-cue-out', 'pb-rise'],
+        );
+        for (const [, name, body] of frames) {
+            const props = [...body.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]);
+            expect(props.length, name).toBeGreaterThan(0);
+            expect(props.every((prop) => prop === 'opacity' || prop === 'transform'), name).toBe(true);
+        }
+        const transitions = [...pause.matchAll(/transition:\s*([^;]+);/g)].map((m) => m[1]);
+        expect(transitions.length).toBeGreaterThan(3);
+        for (const value of transitions) {
+            // visibility only as the modal's own hide step, never a drawn property.
+            const parts = value.split(',').map((part) => part.trim().split(/\s+/)[0]);
+            expect(parts.every((part) => ['none', 'opacity', 'transform', 'visibility'].includes(part)), value).toBe(true);
+        }
+        // The rise is the plate's: 10 px and a scale from 0.97, on the lock ease.
+        expect(pause).toMatch(/@keyframes pb-rise \{\s*from \{ opacity: 0; transform: translateY\(10px\) scale\(0\.97\); \}/);
+        expect(pause).toContain('animation: pb-rise var(--sb-dur-3) var(--sb-ease-lock) both;');
+    });
+
+    it('stills the cells under reduced motion: two lit, no cue, no rise', () => {
+        const media = pause.slice(pause.indexOf('@media (prefers-reduced-motion: reduce) {'));
+        const reduced = media.slice(0, media.indexOf('\n}\n'));
+        expect(reduced).toMatch(/\.pb__breath i::before \{\s*opacity: 1;\s*animation: none;\s*\}/);
+        expect(reduced).toMatch(/\.pb__breath i:nth-child\(n \+ 3\)::before \{\s*opacity: 0;\s*\}/);
+        expect(reduced).toMatch(/\.pb__cue \{\s*display: none;\s*\}/);
+        expect(reduced).toMatch(/#settings-modal\.visible\[data-view='plate'\] \.pb \{\s*animation: none;\s*\}/);
+        // The game's own Reduce motion says the same through the plate's mark.
+        expect(block(pause, "\n#settings-modal .pb[data-reduced-motion='true'] .pb__breath i::before {"))
+            .toMatch(/opacity: 1;\s*animation: none;/);
+        expect(block(pause, "\n#settings-modal .pb[data-reduced-motion='true'] .pb__breath i:nth-child(n + 3)::before {"))
+            .toContain('opacity: 0;');
+        expect(block(pause, "\n#settings-modal .pb[data-reduced-motion='true'] .pb__cue {")).toContain('display: none;');
+    });
+
+    it('is a dialog named by its title, with the breath and the cue kept from screen readers', () => {
+        const [tag] = plate.match(/<section[^>]*>/);
+        expect(tag).toContain('role="dialog"');
+        expect(tag).toContain('aria-modal="true"');
+        expect(tag).toContain('aria-labelledby="pause-title"');
+        expect(plate).toMatch(/<h1 class="pb__title" id="pause-title">Paused<\/h1>/);
+        expect(plate).toMatch(/<span class="pb__cue" aria-hidden="true"><b>Breathe in<\/b><b>Breathe out<\/b><\/span>/);
+        expect(plate).toMatch(/<span class="pb__breath" aria-hidden="true">(<i><\/i>){4}<\/span>/);
+    });
+
+    it('keeps the old buttons\' ids on the plate, each row an icon from the sprite and a word', () => {
+        const rows = [...plate.matchAll(/<button type="button" id="([a-z-]+)" class="pb__way[^>]*>\s*<svg class="pb__way-icon"[^>]*><use href="#sb-ico-([a-z]+)"><\/use><\/svg><span>([^<]+)<\/span>/g)]
+            .map(([, id, icon, word]) => [id, icon, word]);
+        expect(rows).toEqual([
+            ['settings-odyssey-retry-btn', 'cycle', 'Retry orb'],
+            ['settings-odyssey-map-btn', 'map', 'Back to map'],
+            ['settings-odyssey-chapters-btn', 'map', 'Chapters'],
+            ['pause-settings-btn', 'sliders', 'Settings'],
+            ['settings-hub-btn', 'lotus', 'Serenity Hub'],
+            ['change-game-mode-btn', 'home', 'Main menu'],
+            ['settings-quit-btn', 'power', 'Quit game'],
+        ]);
+        // Hints that swap keys for pad glyphs, as every Keystone hint does.
+        expect(plate).toContain('<kbd class="sb-kbd" data-key>&uarr;</kbd><kbd class="sb-kbd" data-key>&darr;</kbd>'
+            + '<kbd class="sb-kbd" data-pad>&#9650;&#9660;</kbd>Choose');
+        expect(plate).toContain('<kbd class="sb-kbd" data-key>Enter</kbd><kbd class="sb-kbd" data-pad>A</kbd>Select');
+        // The strip is gone, and the sheet says Back where Close steps back to the plate.
+        expect(html).not.toContain('class="settings-pause"');
+        expect(css('keystone-settings.css')).not.toContain('settings-pause');
+        expect(html).toContain('<span class="settings-close__word">Close</span><span class="settings-close__back">Back</span>');
+        expect(html).toContain('<span class="settings-foot__close">Close</span><span class="settings-foot__back">Back</span>');
+    });
+
+    it('fits small windows: rem width, a short window scrolls the plate inside itself, the caption steps out', () => {
+        const box = block(pause, "\n#settings-modal[data-view='plate'] .pb {");
+        expect(box).toContain('width: min(28.5rem, 100%);');
+        expect(box).toContain('max-height: 100%;');
+        expect(box).toContain('overflow-y: auto;');
+        expect(block(pause, '\n#settings-modal .pb > * {')).toContain('flex: none;');
+        expect(pause).toContain('@media (max-height: 40em), (max-height: 640px) {');
+        expect(pause).toContain('@media (max-width: 45em), (max-height: 35em), (max-height: 560px) {');
     });
 });

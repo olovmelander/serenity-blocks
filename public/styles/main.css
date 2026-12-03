@@ -70,6 +70,46 @@ body {
     z-index: -1;
     background: var(--sb-void-sky);
 }
+/* ---- The boot's own parts. The loading screen is the night before first light, and it wakes:
+   the wrappers below carry each part's entrance (and, under .is-warp-out, its exit); what they
+   hold carries the loops. Base styles are the settled look, so with no animation at all (reduced
+   motion) everything simply stands there. ---- */
+.startup-shell__sky,
+.startup-shell__dawn {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+/* The stars come out. (Every part that arrives or leaves keeps a layer of its own from the
+   first frame: one made as its animation began, or dropped as it ended, cost a hitch then.) */
+.startup-shell__sky {
+    animation: sb-wake 2.8s ease-out both;
+    will-change: opacity;
+}
+.startup-shell::before,
+.startup-shell__vignette { will-change: opacity; }
+/* The light comes up from below. */
+.startup-shell__dawn {
+    transform-origin: 50% 100%;
+    animation: sb-dawn-rise 3s cubic-bezier(0.22, 1, 0.36, 1) both;
+    will-change: transform, opacity;
+}
+/* The first light itself: unseen until the world is ready, then it swells from below as the
+   loading screen opens onto the world's own dawn (.is-warp-out). */
+.startup-shell__first-light {
+    position: absolute;
+    left: -20%;
+    right: -20%;
+    bottom: -24%;
+    height: 96%;
+    opacity: 0;
+    transform-origin: 50% 100%;
+    background:
+        radial-gradient(52% 58% at 50% 100%, #9ef2f44d 0%, #30c6d62e 34%, transparent 72%),
+        radial-gradient(40% 46% at 22% 100%, #7a68ff2e, transparent 74%),
+        radial-gradient(40% 46% at 80% 100%, #3cd6b429, transparent 74%);
+    will-change: transform, opacity;
+}
 /* ---- The loading language's parts, shared by the boot's loading screen (index.html) and
    every mode's loading cover (cinematic-loading-overlay.js). A host sets --sb-breath (one
    breath, 40 % of it the inhale) and --sb-breath-delay. Motion is transform/opacity only,
@@ -96,25 +136,63 @@ body {
 }
 .sb-void-motes i {
     position: absolute;
-    left: -5%;
-    width: 110%;
+    left: 0;
     top: 0;
-    height: 200vh;
-    background-image:
-        radial-gradient(1.3px 1.3px at 37px 61px, #fff6e9e6 70%, transparent),
-        radial-gradient(1px 1px at 141px 19vh, #c9bcffd9 70%, transparent),
-        radial-gradient(1.6px 1.6px at 227px 11vh, #bdf2f4cc 70%, transparent);
-    /* Tiles a quarter of the screen tall: the rise loops seamlessly after one screen. */
-    background-size: 263px 25vh;
+    width: 1px;
+    height: 1px;
+    border-radius: 50%;
+    /* Every mote at a place of its own (generated once with a seeded draw; tiled gradients drew
+       a grid), each drawn again one screen lower: the rise loops seamlessly after one screen. */
+    box-shadow:
+        41.63vw 19.20vh 0 0.30px #c9bcffd9, 41.63vw 119.20vh 0 0.30px #c9bcffd9, 8.33vw 49.25vh 0 0.17px #bdf2f4cc, 8.33vw 149.25vh 0 0.17px #bdf2f4cc,
+        7.22vw 96.40vh 0 0.25px #bdf2f4cc, 7.22vw 196.40vh 0 0.25px #bdf2f4cc, 91.10vw 15.87vh 0 0.20px #fff6e9e6, 91.10vw 115.87vh 0 0.20px #fff6e9e6,
+        13.43vw 51.59vh 0 0.20px #fff6e9e6, 13.43vw 151.59vh 0 0.20px #fff6e9e6, 74.95vw 22.79vh 0 0.22px #bdf2f4cc, 74.95vw 122.79vh 0 0.22px #bdf2f4cc,
+        27.05vw 87.76vh 0 0.17px #fff6e9e6, 27.05vw 187.76vh 0 0.17px #fff6e9e6, 28.40vw 7.84vh 0 0.26px #bdf2f4cc, 28.40vw 107.84vh 0 0.26px #bdf2f4cc,
+        34.07vw 78.25vh 0 0.15px #c9bcffd9, 34.07vw 178.25vh 0 0.15px #c9bcffd9, 7.77vw 35.44vh 0 0.30px #c9bcffd9, 7.77vw 135.44vh 0 0.30px #c9bcffd9,
+        94.94vw 79.34vh 0 0.30px #bdf2f4cc, 94.94vw 179.34vh 0 0.30px #bdf2f4cc, 37.18vw 62.74vh 0 0.25px #c9bcffd9, 37.18vw 162.74vh 0 0.25px #c9bcffd9,
+        75.13vw 47.62vh 0 0.23px #c9bcffd9, 75.13vw 147.62vh 0 0.23px #c9bcffd9, 75.97vw 66.09vh 0 0.20px #c9bcffd9, 75.97vw 166.09vh 0 0.20px #c9bcffd9,
+        17.17vw 32.21vh 0 0.32px #fff6e9e6, 17.17vw 132.21vh 0 0.32px #fff6e9e6, 17.85vw 27.68vh 0 0.31px #bdf2f4cc, 17.85vw 127.68vh 0 0.31px #bdf2f4cc,
+        12.06vw 9.09vh 0 0.18px #c9bcffd9, 12.06vw 109.09vh 0 0.18px #c9bcffd9, 95.48vw 40.91vh 0 0.28px #bdf2f4cc, 95.48vw 140.91vh 0 0.28px #bdf2f4cc,
+        40.17vw 97.27vh 0 0.23px #bdf2f4cc, 40.17vw 197.27vh 0 0.23px #bdf2f4cc, 76.96vw 18.84vh 0 0.31px #fff6e9e6, 76.96vw 118.84vh 0 0.31px #fff6e9e6,
+        94.80vw 98.94vh 0 0.32px #bdf2f4cc, 94.80vw 198.94vh 0 0.32px #bdf2f4cc, 56.42vw 72.06vh 0 0.28px #c9bcffd9, 56.42vw 172.06vh 0 0.28px #c9bcffd9,
+        46.55vw 86.08vh 0 0.31px #fff6e9e6, 46.55vw 186.08vh 0 0.31px #fff6e9e6, 51.73vw 30.90vh 0 0.22px #c9bcffd9, 51.73vw 130.90vh 0 0.22px #c9bcffd9,
+        50.59vw 15.36vh 0 0.21px #fff6e9e6, 50.59vw 115.36vh 0 0.21px #fff6e9e6, 103.41vw 55.22vh 0 0.29px #fff6e9e6, 103.41vw 155.22vh 0 0.29px #fff6e9e6,
+        92.92vw 84.62vh 0 0.25px #fff6e9e6, 92.92vw 184.62vh 0 0.25px #fff6e9e6, 48.01vw 43.37vh 0 0.16px #fff6e9e6, 48.01vw 143.37vh 0 0.16px #fff6e9e6,
+        94.11vw 30.03vh 0 0.28px #c9bcffd9, 94.11vw 130.03vh 0 0.28px #c9bcffd9, 22.43vw 91.08vh 0 0.19px #bdf2f4cc, 22.43vw 191.08vh 0 0.19px #bdf2f4cc,
+        82.22vw 87.69vh 0 0.32px #bdf2f4cc, 82.22vw 187.69vh 0 0.32px #bdf2f4cc, 90.57vw 61.15vh 0 0.30px #bdf2f4cc, 90.57vw 161.15vh 0 0.30px #bdf2f4cc,
+        63.47vw 81.51vh 0 0.18px #c9bcffd9, 63.47vw 181.51vh 0 0.18px #c9bcffd9, 83.52vw 45.30vh 0 0.27px #fff6e9e6, 83.52vw 145.30vh 0 0.27px #fff6e9e6,
+        81.41vw 90.32vh 0 0.20px #fff6e9e6, 81.41vw 190.32vh 0 0.20px #fff6e9e6, 84.95vw 33.09vh 0 0.15px #c9bcffd9, 84.95vw 133.09vh 0 0.15px #c9bcffd9,
+        23.97vw 8.81vh 0 0.20px #c9bcffd9, 23.97vw 108.81vh 0 0.20px #c9bcffd9, 92.27vw 85.51vh 0 0.18px #bdf2f4cc, 92.27vw 185.51vh 0 0.18px #bdf2f4cc,
+        10.82vw 8.11vh 0 0.28px #c9bcffd9, 10.82vw 108.11vh 0 0.28px #c9bcffd9, 21.74vw 26.73vh 0 0.16px #bdf2f4cc, 21.74vw 126.73vh 0 0.16px #bdf2f4cc,
+        14.90vw 82.97vh 0 0.17px #c9bcffd9, 14.90vw 182.97vh 0 0.17px #c9bcffd9, 54.99vw 27.54vh 0 0.20px #fff6e9e6, 54.99vw 127.54vh 0 0.20px #fff6e9e6,
+        6.55vw 43.12vh 0 0.26px #bdf2f4cc, 6.55vw 143.12vh 0 0.26px #bdf2f4cc, 67.61vw 27.45vh 0 0.29px #bdf2f4cc, 67.61vw 127.45vh 0 0.29px #bdf2f4cc,
+        80.48vw 38.08vh 0 0.18px #bdf2f4cc, 80.48vw 138.08vh 0 0.18px #bdf2f4cc, 51.47vw 68.49vh 0 0.21px #c9bcffd9, 51.47vw 168.49vh 0 0.21px #c9bcffd9,
+        86.58vw 68.75vh 0 0.26px #bdf2f4cc, 86.58vw 168.75vh 0 0.26px #bdf2f4cc, 21.49vw 28.23vh 0 0.26px #fff6e9e6, 21.49vw 128.23vh 0 0.26px #fff6e9e6,
+        58.95vw 50.15vh 0 0.32px #fff6e9e6, 58.95vw 150.15vh 0 0.32px #fff6e9e6, 77.81vw 52.51vh 0 0.21px #bdf2f4cc, 77.81vw 152.51vh 0 0.21px #bdf2f4cc,
+        54.71vw 69.38vh 0 0.29px #bdf2f4cc, 54.71vw 169.38vh 0 0.29px #bdf2f4cc, 63.97vw 33.87vh 0 0.19px #fff6e9e6, 63.97vw 133.87vh 0 0.19px #fff6e9e6,
+        101.15vw 41.97vh 0 0.16px #fff6e9e6, 101.15vw 141.97vh 0 0.16px #fff6e9e6, -3.17vw 46.59vh 0 0.16px #bdf2f4cc, -3.17vw 146.59vh 0 0.16px #bdf2f4cc,
+        90.06vw 65.43vh 0 0.20px #fff6e9e6, 90.06vw 165.43vh 0 0.20px #fff6e9e6, 95.49vw 64.41vh 0 0.26px #bdf2f4cc, 95.49vw 164.41vh 0 0.26px #bdf2f4cc,
+        54.39vw 18.01vh 0 0.27px #bdf2f4cc, 54.39vw 118.01vh 0 0.27px #bdf2f4cc, 102.75vw 98.67vh 0 0.31px #c9bcffd9, 102.75vw 198.67vh 0 0.31px #c9bcffd9,
+        -3.17vw 23.98vh 0 0.15px #fff6e9e6, -3.17vw 123.98vh 0 0.15px #fff6e9e6, 51.56vw 93.14vh 0 0.24px #c9bcffd9, 51.56vw 193.14vh 0 0.24px #c9bcffd9,
+        88.27vw 59.30vh 0 0.32px #bdf2f4cc, 88.27vw 159.30vh 0 0.32px #bdf2f4cc, 28.53vw 56.99vh 0 0.17px #bdf2f4cc, 28.53vw 156.99vh 0 0.17px #bdf2f4cc,
+        56.16vw 5.51vh 0 0.20px #bdf2f4cc, 56.16vw 105.51vh 0 0.20px #bdf2f4cc, 50.03vw 16.65vh 0 0.16px #c9bcffd9, 50.03vw 116.65vh 0 0.16px #c9bcffd9;
     opacity: 0.55;
     animation: sb-motes-rise 70s linear infinite;
     will-change: transform;
 }
 .sb-void-motes i + i {
-    background-image:
-        radial-gradient(2px 2px at 91px 7vh, #fff6e9b3 65%, transparent),
-        radial-gradient(1.4px 1.4px at 301px 16vh, #b8a4ffb3 70%, transparent);
-    background-size: 389px 33.3333vh;
+    box-shadow:
+        19.38vw 92.95vh 0 0.53px #fff6e9b3, 19.38vw 192.95vh 0 0.53px #fff6e9b3, 95.53vw 20.25vh 0 0.49px #b8a4ffb3, 95.53vw 120.25vh 0 0.49px #b8a4ffb3,
+        86.77vw 12.78vh 0 0.41px #b8a4ffb3, 86.77vw 112.78vh 0 0.41px #b8a4ffb3, 99.52vw 25.53vh 0 0.54px #fff6e9b3, 99.52vw 125.53vh 0 0.54px #fff6e9b3,
+        68.47vw 90.21vh 0 0.45px #b8a4ffb3, 68.47vw 190.21vh 0 0.45px #b8a4ffb3, 17.77vw 79.39vh 0 0.48px #b8a4ffb3, 17.77vw 179.39vh 0 0.48px #b8a4ffb3,
+        37.49vw 7.17vh 0 0.52px #fff6e9b3, 37.49vw 107.17vh 0 0.52px #fff6e9b3, 104.07vw 72.96vh 0 0.53px #fff6e9b3, 104.07vw 172.96vh 0 0.53px #fff6e9b3,
+        38.33vw 90.61vh 0 0.44px #b8a4ffb3, 38.33vw 190.61vh 0 0.44px #b8a4ffb3, 28.12vw 19.07vh 0 0.45px #fff6e9b3, 28.12vw 119.07vh 0 0.45px #fff6e9b3,
+        45.06vw 2.82vh 0 0.52px #fff6e9b3, 45.06vw 102.82vh 0 0.52px #fff6e9b3, 88.19vw 33.56vh 0 0.41px #b8a4ffb3, 88.19vw 133.56vh 0 0.41px #b8a4ffb3,
+        18.81vw 17.31vh 0 0.50px #fff6e9b3, 18.81vw 117.31vh 0 0.50px #fff6e9b3, 11.26vw 8.65vh 0 0.41px #fff6e9b3, 11.26vw 108.65vh 0 0.41px #fff6e9b3,
+        57.20vw 65.35vh 0 0.53px #b8a4ffb3, 57.20vw 165.35vh 0 0.53px #b8a4ffb3, 24.70vw 50.88vh 0 0.47px #b8a4ffb3, 24.70vw 150.88vh 0 0.47px #b8a4ffb3,
+        -1.36vw 66.24vh 0 0.55px #fff6e9b3, -1.36vw 166.24vh 0 0.55px #fff6e9b3, 66.41vw 45.03vh 0 0.40px #fff6e9b3, 66.41vw 145.03vh 0 0.40px #fff6e9b3,
+        52.45vw 68.25vh 0 0.52px #b8a4ffb3, 52.45vw 168.25vh 0 0.52px #b8a4ffb3, 92.99vw 38.47vh 0 0.54px #b8a4ffb3, 92.99vw 138.47vh 0 0.54px #b8a4ffb3,
+        82.29vw 39.30vh 0 0.54px #fff6e9b3, 82.29vw 139.30vh 0 0.54px #fff6e9b3, 13.15vw 30.93vh 0 0.45px #b8a4ffb3, 13.15vw 130.93vh 0 0.45px #b8a4ffb3;
     opacity: 0.42;
     animation-duration: 44s;
 }
@@ -131,33 +209,120 @@ body {
 .sb-starfield::after {
     content: '';
     position: absolute;
-    inset: 0;
+    left: 0;
+    top: 0;
+    width: 1px;
+    height: 1px;
+    border-radius: 50%;
     opacity: 0.55;
     animation: sb-star-twinkle 4.8s ease-in-out -1.6s infinite;
     animation-play-state: inherit;
     will-change: opacity;
 }
-/* Each star tiles at its own coprime period, so no row or column of them lines up. */
+/* Every star stands at a place of its own (a box-shadow in viewport units, generated once with a
+   seeded draw), so the sky never tiles: tiled gradients drew rows and columns the eye picked out.
+   Two groups, so they can twinkle against each other. */
 .sb-starfield::before {
-    background-image:
-        radial-gradient(1px 1px at 23px 31px, #e2f6ff 90%, transparent),
-        radial-gradient(1px 1px at 113px 97px, #93b8c7 90%, transparent),
-        radial-gradient(1.5px 1.5px at 227px 167px, #b5dace 70%, transparent),
-        radial-gradient(1px 1px at 71px 211px, #d9e4ff 90%, transparent),
-        radial-gradient(1.2px 1.2px at 331px 59px, #fff3e0cc 80%, transparent),
-        radial-gradient(1px 1px at 157px 283px, #b9c9f2 90%, transparent);
-    background-size: 197px 193px, 257px 239px, 467px 397px, 353px 311px, 599px 521px, 431px 449px;
+    box-shadow:
+        4.89vw 84.90vh 0 0.35px #b7dbe5a6, 14.71vw 93.46vh 0 0.35px #cfc0eff2, 72.98vw 81.56vh 0 0 #e8e0ffcc,
+        9.82vw 0.02vh 0 0 #c9eeff59, 19.39vw 67.64vh 0 0 #e8e0ffa6, 81.01vw 105.22vh 0 0 #b7dbe580,
+        63.99vw 54.36vh 0 0 #fff3e080, 92.15vw 4.87vh 0 0 #b7dbe5a6, 109.88vw 92.39vh 0 0 #c9eeffcc,
+        20.74vw 111.10vh 0 0 #c9eeff80, 77.01vw 53.78vh 0 0.35px #e8e0fff2, 74.52vw 19.94vh 0 0 #e2f6ff59,
+        10.20vw 14.81vh 0 0 #e2f6ff59, 57.95vw 68.78vh 0 0 #d4f4f280, 9.47vw 16.37vh 1.4px 0.7px #e2f6fff2,
+        101.82vw 19.78vh 0 0.35px #c9eeffa6, 62.98vw 67.01vh 0 0 #b7dbe580, 66.16vw 14.93vh 0 0 #cfc0efa6,
+        106.55vw 97.26vh 0 0 #b7dbe580, 79.74vw 75.38vh 0 0 #d4f4f259, 59.25vw 43.97vh 0 0 #cfc0ef59,
+        87.55vw 93.90vh 0 0 #e8e0ff59, 26.54vw 102.10vh 0 0.35px #fff3e0a6, 12.53vw 76.86vh 0 0 #b7dbe559,
+        26.99vw 17.19vh 0 0 #c9eeff59, 100.15vw 18.38vh 0 0 #b7dbe5cc, 82.46vw 38.89vh 0 0 #d9e4ffa6,
+        69.05vw 113.61vh 1.4px 0.7px #e8e0fff2, 114.73vw 69.38vh 0 0.35px #e2f6fff2, 35.98vw 31.94vh 0 0 #fff3e059,
+        26.38vw 28.94vh 0 0 #c9eeff80, 100.40vw 9.62vh 0 0.35px #e8e0ffa6, 21.09vw 22.39vh 0 0 #d4f4f2a6,
+        50.89vw 46.69vh 0 0 #d4f4f259, 6.87vw 60.89vh 0 0 #d4f4f259, 96.36vw 4.93vh 0 0 #cfc0efcc,
+        95.52vw 95.44vh 0 0 #cfc0efa6, 25.76vw 72.00vh 0 0.35px #c9eefff2, 58.15vw 72.41vh 0 0 #d9e4ffcc,
+        93.06vw 68.62vh 0 0.35px #e2f6ffa6, 96.58vw 44.58vh 0 0 #b7dbe580, 103.14vw 88.75vh 0 0 #e2f6ff59,
+        108.21vw 40.13vh 0 0.35px #e8e0ffcc, 51.13vw 8.84vh 1.4px 0.7px #e8e0fff2, 48.19vw 5.47vh 0 0 #c9eeff80,
+        109.84vw 44.81vh 0 0 #d4f4f2cc, 10.21vw 110.29vh 0 0 #d9e4ffa6, 31.14vw 30.75vh 0 0 #d4f4f2a6,
+        6.29vw 15.04vh 0 0 #b7dbe5cc, 71.48vw 69.84vh 0 0.35px #fff3e0a6, 110.70vw 23.42vh 0 0 #b7dbe5a6,
+        19.72vw 38.89vh 0 0.35px #e8e0ffa6, 13.63vw 18.28vh 0 0 #e8e0ff59, 55.97vw 81.22vh 0 0 #e2f6ffcc,
+        31.82vw 19.90vh 0 0 #e8e0ff80, 33.67vw 4.44vh 0 0 #d9e4ffa6, 73.84vw 93.48vh 0 0.35px #cfc0efa6,
+        96.34vw 94.08vh 0 0 #d9e4ff59, 71.74vw 48.39vh 0 0.35px #cfc0efcc, 97.11vw 111.83vh 0 0.35px #e8e0ffa6,
+        35.17vw 95.72vh 1.4px 0.7px #e2f6fff2, 52.48vw 69.46vh 0 0 #e2f6ffcc, 48.04vw 0.66vh 0 0 #d9e4ff59,
+        62.15vw 10.76vh 0 0 #d4f4f280, 33.45vw 76.07vh 0 0 #d9e4ff59, 17.09vw 103.71vh 0 0 #fff3e080,
+        17.39vw 102.12vh 0 0 #cfc0efcc, 58.81vw 57.94vh 0 0 #fff3e0cc, 113.16vw 29.31vh 0 0.35px #d4f4f2a6,
+        29.89vw 66.33vh 0 0 #c9eeffcc, 113.49vw 98.38vh 0 0 #e2f6ff59, 45.78vw 102.92vh 1.4px 0.7px #c9eefff2,
+        40.87vw 0.49vh 0 0.35px #e2f6ffcc, 7.87vw 96.83vh 0 0 #cfc0efcc, 58.25vw 14.95vh 0 0.35px #c9eefff2,
+        45.95vw 10.09vh 0 0 #cfc0efcc, 83.17vw 88.22vh 0 0 #cfc0ef59, 83.77vw 14.97vh 0 0 #e8e0ffcc,
+        84.57vw 56.44vh 0 0 #d4f4f2a6, 43.77vw 37.75vh 0 0 #e2f6ff80, 15.94vw 36.16vh 0 0 #fff3e0cc,
+        80.22vw 38.97vh 0 0 #d9e4ffa6, 48.62vw 26.40vh 0 0.35px #e2f6ffa6, 106.04vw 74.15vh 0 0 #d9e4ff59,
+        20.58vw 107.35vh 0 0 #d9e4ff80, 111.07vw 22.43vh 0 0 #cfc0ef59, 86.42vw 45.18vh 0 0 #c9eeff80,
+        64.30vw 105.23vh 0 0.35px #cfc0eff2, 14.50vw 46.18vh 0 0.35px #d4f4f2f2, 41.58vw 20.43vh 0 0.35px #e8e0fff2,
+        20.23vw 115.85vh 0 0 #c9eeffcc, 48.79vw 103.69vh 1.4px 0.7px #e2f6fff2, 27.84vw 44.67vh 0 0 #e2f6ff59,
+        93.72vw 29.33vh 0 0.35px #c9eeffcc, 113.54vw 3.91vh 0 0.35px #d9e4ffa6, 47.52vw 51.46vh 0 0 #b7dbe559,
+        34.80vw 48.71vh 0 0 #fff3e0a6, 93.60vw 21.79vh 0 0 #c9eeffa6, 12.16vw 94.34vh 0 0 #e8e0ff59,
+        89.49vw 43.06vh 0 0 #d4f4f259, 7.57vw 105.74vh 0 0 #c9eeffcc, 38.07vw 80.44vh 1.4px 0.7px #cfc0eff2,
+        84.69vw 3.24vh 0 0.35px #d9e4fff2, 108.71vw 106.04vh 0 0 #b7dbe5cc, 63.45vw 95.30vh 0 0.35px #e2f6fff2,
+        104.50vw 24.97vh 0 0 #b7dbe559, 96.09vw 99.96vh 0 0 #fff3e0a6, 4.58vw 109.80vh 0 0 #e2f6ffcc,
+        84.10vw 25.86vh 0 0.35px #c9eefff2, 53.58vw 96.88vh 0 0 #b7dbe580, 39.19vw 113.77vh 0 0 #fff3e0a6,
+        91.55vw 7.97vh 0 0 #fff3e0a6, 105.77vw 19.51vh 1.4px 0.7px #fff3e0f2, 37.18vw 39.08vh 0 0 #d4f4f259,
+        54.53vw 28.41vh 0 0 #e8e0ffcc, 9.05vw 14.09vh 0 0 #fff3e0a6, 7.03vw 27.03vh 0 0 #e2f6ff80,
+        105.63vw 26.67vh 0 0 #cfc0ef80, 59.26vw 8.22vh 0 0 #d9e4ff80, 43.72vw 83.97vh 0 0.35px #e8e0ffcc,
+        91.72vw 94.64vh 0 0 #cfc0ef59, 78.26vw 28.80vh 0 0.35px #e2f6ffa6, 15.82vw 79.64vh 0 0 #cfc0ef80,
+        80.31vw 91.31vh 0 0 #e8e0ff59, 9.34vw 78.39vh 0 0 #c9eeffa6, 11.31vw 2.11vh 0 0 #cfc0efa6,
+        28.24vw 106.34vh 0 0.35px #fff3e0cc, 48.94vw 48.79vh 0 0 #d9e4ffa6, 5.94vw 93.80vh 0 0 #d4f4f280,
+        80.25vw 67.37vh 0 0.35px #d9e4fff2, 111.41vw 96.49vh 0 0 #b7dbe5a6, 66.89vw 69.05vh 0 0.35px #d9e4fff2,
+        0.62vw 74.52vh 1.4px 0.7px #d9e4fff2, 38.95vw 98.89vh 0 0 #fff3e080, 46.75vw 28.56vh 0 0 #d9e4ffcc,
+        84.33vw 22.35vh 0 0 #e2f6ff59, 22.08vw 9.68vh 0 0 #e2f6ff59, 10.67vw 99.77vh 0 0 #e2f6ffcc,
+        104.52vw 35.63vh 0 0 #fff3e059, 56.71vw 81.87vh 0 0 #cfc0ef80, 62.16vw 95.77vh 0 0 #fff3e059,
+        13.90vw 25.62vh 0 0 #d9e4ffcc, 6.72vw 11.16vh 0 0 #fff3e059, 104.91vw 51.72vh 0 0 #fff3e080,
+        104.40vw 42.07vh 0 0 #e2f6ff80, 49.47vw 8.85vh 0 0.35px #d9e4fff2, 9.52vw 96.71vh 0 0 #d9e4ffcc,
+        2.73vw 13.89vh 0 0.35px #c9eeffcc, 91.96vw 46.91vh 0 0.35px #b7dbe5a6, 44.42vw 101.84vh 0 0.35px #d4f4f2a6;
 }
 .sb-starfield::after {
     --sb-star-min: 0.18;
     --sb-star-max: 0.7;
-    background-image:
-        radial-gradient(1px 1px at 53px 159px, #cfc0ef 90%, transparent),
-        radial-gradient(1.5px 1.5px at 179px 67px, #c9eeff 75%, transparent),
-        radial-gradient(1px 1px at 311px 241px, #b7dbe5 90%, transparent),
-        radial-gradient(1px 1px at 97px 373px, #e8e0ff 90%, transparent),
-        radial-gradient(1.3px 1.3px at 419px 131px, #d4f4f2 80%, transparent);
-    background-size: 307px 283px, 389px 347px, 509px 431px, 461px 409px, 683px 557px;
+    box-shadow:
+        110.51vw 84.48vh 0 0 #e8e0ff80, 26.38vw 0.62vh 0 0.35px #c9eefff2, 85.70vw 39.30vh 0 0.35px #cfc0eff2,
+        19.02vw 21.42vh 0 0 #e2f6ffcc, 76.84vw 29.99vh 0 0 #c9eeffa6, 53.75vw 22.13vh 0 0 #d9e4ffa6,
+        94.13vw 8.92vh 0 0 #b7dbe580, 79.24vw 41.19vh 0 0 #d9e4ffa6, 40.96vw 32.63vh 0 0 #fff3e0a6,
+        67.90vw 14.86vh 0 0.35px #e2f6ffcc, 22.95vw 75.01vh 0 0.35px #cfc0efcc, 104.21vw 77.41vh 0 0 #fff3e0cc,
+        63.78vw 102.08vh 0 0.35px #b7dbe5f2, 109.34vw 111.20vh 0 0 #d9e4ffcc, 106.40vw 74.83vh 0 0 #c9eeff80,
+        115.43vw 14.03vh 0 0.35px #b7dbe5cc, 28.45vw 112.65vh 0 0 #e2f6ff59, 12.55vw 107.55vh 0 0.35px #d4f4f2cc,
+        7.96vw 88.77vh 0 0 #fff3e080, 77.96vw 12.20vh 0 0 #e8e0ff80, 47.17vw 49.42vh 0 0 #e2f6ff80,
+        99.26vw 42.61vh 0 0 #c9eeff59, 56.56vw 1.28vh 0 0 #c9eeffa6, 3.63vw 23.86vh 0 0 #c9eeffa6,
+        55.77vw 24.37vh 1.4px 0.7px #e2f6fff2, 78.63vw 107.10vh 0 0 #fff3e059, 35.98vw 52.08vh 0 0 #e2f6ffa6,
+        108.80vw 68.00vh 0 0 #b7dbe580, 26.77vw 92.14vh 0 0 #cfc0efcc, 32.83vw 66.87vh 0 0 #cfc0ef80,
+        18.80vw 84.90vh 0 0 #c9eeff80, 17.53vw 27.58vh 0 0 #e8e0ffa6, 79.06vw 66.24vh 0 0.35px #d4f4f2f2,
+        84.79vw 7.97vh 0 0 #cfc0ef80, 37.70vw 47.74vh 0 0 #e2f6ffa6, 80.67vw 113.81vh 1.4px 0.7px #d4f4f2f2,
+        101.76vw 74.17vh 1.4px 0.7px #d9e4fff2, 24.19vw 87.09vh 0 0 #fff3e0a6, 72.60vw 73.24vh 0 0 #d9e4ffcc,
+        63.29vw 5.68vh 0 0 #c9eeffa6, 34.20vw 75.06vh 0 0.35px #cfc0efa6, 63.09vw 7.72vh 0 0 #b7dbe559,
+        17.61vw 65.02vh 0 0 #e2f6ff80, 86.48vw 83.99vh 0 0 #e2f6ffa6, 27.32vw 52.29vh 0 0 #c9eeffa6,
+        72.55vw 38.54vh 0 0 #cfc0efa6, 10.12vw 25.94vh 0 0 #fff3e080, 1.78vw 72.99vh 0 0 #d4f4f2cc,
+        5.64vw 75.67vh 0 0.35px #e8e0fff2, 64.95vw 4.44vh 0 0 #c9eeffcc, 69.83vw 19.52vh 0 0 #e8e0ffcc,
+        53.21vw 24.89vh 0 0 #d4f4f259, 93.22vw 30.97vh 1.4px 0.7px #b7dbe5f2, 112.42vw 43.40vh 0 0 #d4f4f2a6,
+        105.81vw 0.05vh 0 0.35px #d9e4ffa6, 24.27vw 56.82vh 0 0 #e8e0ffa6, 80.83vw 29.95vh 0 0 #d4f4f2cc,
+        46.41vw 29.65vh 0 0 #b7dbe580, 20.26vw 9.64vh 0 0 #e8e0ffa6, 1.69vw 89.11vh 0 0 #e2f6ffcc,
+        62.02vw 13.52vh 0 0 #e8e0ffcc, 93.60vw 65.33vh 0 0 #b7dbe580, 89.36vw 110.34vh 0 0.35px #cfc0eff2,
+        111.97vw 112.21vh 0 0 #e2f6ff59, 46.04vw 32.39vh 1.4px 0.7px #e8e0fff2, 110.89vw 40.69vh 0 0 #c9eeff59,
+        11.75vw 89.49vh 0 0 #e2f6ff59, 43.91vw 53.76vh 0 0.35px #cfc0efcc, 104.28vw 71.52vh 0 0 #d4f4f2cc,
+        59.29vw 33.47vh 0 0 #cfc0efa6, 64.65vw 114.06vh 0 0 #fff3e0a6, 6.59vw 41.92vh 0 0 #d4f4f259,
+        12.06vw 21.80vh 0 0 #cfc0efa6, 69.33vw 26.54vh 0 0 #d9e4ffcc, 74.73vw 90.83vh 0 0 #c9eeff80,
+        29.61vw 31.10vh 0 0 #d9e4ffa6, 15.49vw 7.99vh 0 0 #c9eeff59, 100.76vw 10.11vh 0 0 #b7dbe580,
+        66.91vw 33.73vh 0 0 #cfc0efcc, 9.32vw 51.02vh 0 0.35px #d4f4f2a6, 103.35vw 76.03vh 0 0 #d9e4ff80,
+        96.31vw 5.11vh 0 0 #e8e0ffcc, 71.21vw 82.75vh 0 0 #fff3e0a6, 46.71vw 91.21vh 0 0 #cfc0efa6,
+        29.77vw 51.08vh 0 0 #e8e0ffa6, 52.07vw 3.37vh 0 0 #e2f6ffcc, 48.57vw 72.72vh 0 0.35px #cfc0eff2,
+        32.14vw 29.12vh 0 0 #cfc0efa6, 72.57vw 33.34vh 0 0 #c9eeff59, 40.82vw 49.14vh 0 0.35px #fff3e0f2,
+        76.02vw 20.06vh 0 0 #c9eeffa6, 110.74vw 68.07vh 0 0 #b7dbe559, 113.41vw 76.62vh 0 0.35px #d4f4f2a6,
+        53.77vw 0.28vh 0 0 #c9eeff80, 106.95vw 0.13vh 0 0.35px #e8e0fff2, 56.88vw 52.93vh 0 0 #fff3e059,
+        59.33vw 1.32vh 0 0 #d9e4ff80, 98.75vw 63.36vh 0 0.35px #b7dbe5f2, 95.92vw 2.71vh 0 0.35px #fff3e0f2,
+        5.68vw 90.91vh 0 0 #cfc0efa6, 87.68vw 82.62vh 0 0 #b7dbe5a6, 79.97vw 111.38vh 0 0 #d9e4ffa6,
+        105.72vw 53.67vh 0 0.35px #c9eeffa6, 51.15vw 113.39vh 0 0.35px #b7dbe5a6, 77.98vw 45.15vh 0 0 #cfc0ef80,
+        10.82vw 28.48vh 0 0.35px #fff3e0cc, 40.99vw 91.23vh 0 0 #fff3e0cc, 62.87vw 37.54vh 0 0.35px #d4f4f2cc,
+        56.09vw 0.96vh 0 0 #d9e4ffcc, 0.99vw 34.65vh 0 0 #e8e0ff59, 54.16vw 37.78vh 0 0 #fff3e0a6,
+        86.74vw 100.49vh 0 0 #d4f4f2cc, 45.18vw 66.72vh 0 0 #e8e0ff80, 68.81vw 52.33vh 0 0 #d9e4ffcc,
+        39.27vw 94.81vh 0 0 #e8e0ff59, 13.30vw 60.16vh 0 0 #e2f6ffcc, 56.34vw 97.49vh 0 0 #e8e0ff59,
+        32.95vw 22.13vh 0 0 #d9e4ff59, 29.98vw 71.55vh 0 0 #c9eeff59, 71.80vw 71.89vh 0 0 #fff3e080,
+        74.17vw 45.38vh 0 0 #d4f4f280, 109.57vw 40.93vh 0 0 #e8e0ff59, 102.68vw 65.60vh 0 0 #d9e4ffa6,
+        108.11vw 78.79vh 0 0 #e2f6ffa6, 73.58vw 106.84vh 0 0 #c9eeff59, 73.15vw 59.94vh 0 0.35px #d4f4f2f2,
+        76.78vw 90.14vh 0 0 #b7dbe580, 20.53vw 105.47vh 0 0 #d4f4f2cc, 14.17vw 105.69vh 0 0 #c9eeffa6,
+        103.10vw 45.82vh 0 0 #fff3e080;
     animation-duration: 6.7s;
     animation-delay: -4.3s;
 }
@@ -236,10 +401,350 @@ body {
     flex-direction: column;
     gap: 32px;
     transform: translateY(var(--sb-logo-y, -8px));
-    animation: sb-logo-arrive 1.6s ease-out both;
+    animation: sb-logo-arrive 1.6s ease-out 0.2s both;
+    will-change: transform, opacity;
 }
 /* The halo behind the logo (.sb-void-halo). */
 .startup-logo__glow { inset: -34vh -26vw; }
+/* The small flock: two bands of light that circle the logo, the seed of the murmuration that
+   pours up when the world opens. Each is an arc of light (a hairline in a soft glow, thinning to
+   nothing at both ends) thick with motes, in the great flock's colours and flying its way:
+   lavender at its head, aqua through its body, mint at its tail. They stand where the flock's
+   halo will stand round the title, and they are the guide to breathe by made visible: the ring
+   they fly opens on the in-breath and draws in on the out-breath, and they trade their light as
+   it does. (A drawn ellipse, even a lit one, read as a badge's outline, not as light.)
+   A band is drawn on a circle that its wrapper squashes into the ring's ellipse, so it only ever
+   turns: transform and opacity, as everything here. */
+.startup-logo__ring {
+    /* Wide enough to clear the logo and its tagline, and never wider than a narrow screen. */
+    --sb-ring-w: min(calc(var(--sb-logo-loading-width) * 1.62), 90vw);
+    --sb-ring-h: calc(var(--sb-ring-w) * 0.655);
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: var(--sb-ring-w);
+    height: var(--sb-ring-h);
+    margin: calc(var(--sb-ring-h) * -0.5) 0 0 calc(var(--sb-ring-w) * -0.5);
+    pointer-events: none;
+    animation: sb-ring-arrive 2.4s cubic-bezier(0.22, 1, 0.36, 1) 0.9s both;
+    will-change: transform, opacity;
+}
+.startup-logo__flock {
+    --r: calc(var(--sb-ring-w) * 0.5);
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: var(--sb-ring-w);
+    height: var(--sb-ring-w);
+    margin-top: calc(var(--sb-ring-w) * -0.5);
+    /* (The ring's height against its width, as above; the breath's keyframes carry it too.) */
+    transform: scale(1, 0.655);
+    animation: sb-breath-ring var(--sb-breath) ease-in-out var(--sb-breath-delay) infinite both;
+    will-change: transform;
+}
+.startup-logo__flock b {
+    position: absolute;
+    inset: 0;
+    animation: sb-flock-circle 58s linear infinite;
+    will-change: transform;
+}
+/* The second band starts across the ring from the first and flies a little slower, so the first
+   draws up on it and passes, once in a few minutes. */
+.startup-logo__flock b + b {
+    transform: rotate(180deg);
+    animation-name: sb-flock-circle-far;
+    animation-duration: 76s;
+}
+/* A band's arc of light. */
+.startup-logo__flock i {
+    position: absolute;
+    inset: 0;
+    animation: sb-flock-light var(--sb-breath) ease-in-out var(--sb-breath-delay) infinite both;
+    /* (transform too: without the hint a scale above it re-draws its blurred glow at that size.) */
+    will-change: transform, opacity;
+}
+.startup-logo__flock b + b i { animation-name: sb-flock-light-far; }
+.startup-logo__flock i::before,
+.startup-logo__flock i::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    padding: 1.5px;
+    /* From just ahead of its head (the top, flying anticlockwise) back along it to its tail. */
+    background: conic-gradient(
+        from -14deg,
+        #b8a4ff00 0deg, #b8a4ffb3 16deg, #aac7f6f2 52deg, #9ee8edf2 96deg,
+        #c5f1cf99 134deg, #c5f1cf00 172deg, #b8a4ff00 360deg
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.startup-logo__flock i::after {
+    inset: -9px;
+    padding: 14px;
+    opacity: 0.6;
+    filter: blur(12px);
+}
+.startup-logo__flock b + b i::before,
+.startup-logo__flock b + b i::after {
+    background: conic-gradient(
+        from -12deg,
+        #b8a4ff00 0deg, #b8a4ff99 14deg, #aac7f6e6 38deg, #9ee8ede6 66deg,
+        #c5f1cf80 92deg, #c5f1cf00 118deg, #b8a4ff00 360deg
+    );
+}
+.startup-logo__flock b::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 1px;
+    height: 1px;
+    border-radius: 50%;
+    /* Generated (scripts/generate-loading-sky.mjs): each mote a share of the ring's radius. */
+    box-shadow:
+        calc(var(--r) * 0.9907) calc(var(--r) * -0.2388) 3px 0.65px #a5d5f2b5, calc(var(--r) * 0.9861) calc(var(--r) * -0.1914) 0.5px 0.16px #a7eae6c0,
+        calc(var(--r) * 0.4972) calc(var(--r) * -0.8620) 3px 0.68px #b6aafdae, calc(var(--r) * 0.5915) calc(var(--r) * -0.8507) 0.5px 0.16px #a9cbf5c2,
+        calc(var(--r) * 0.9895) calc(var(--r) * -0.1165) 0.5px 0.18px #acebe2e4, calc(var(--r) * 0.9755) calc(var(--r) * 0.1327) 0.5px 0.22px #9fe4eeda,
+        calc(var(--r) * 0.9285) calc(var(--r) * -0.3471) 0.5px 0.32px #a8cef4e4, calc(var(--r) * 0.9267) calc(var(--r) * -0.3615) 3px 0.98px #9fe6eee6,
+        calc(var(--r) * 0.9028) calc(var(--r) * -0.5194) 0.5px 0.52px #a2e9ead5, calc(var(--r) * 0.9868) calc(var(--r) * -0.1841) 0.5px 0.23px #a7eae6c5,
+        calc(var(--r) * 0.9345) calc(var(--r) * -0.4595) 0.5px 0.17px #a3dbf0ea, calc(var(--r) * 0.9437) calc(var(--r) * -0.3837) 0.5px 0.30px #a7eae6b4,
+        calc(var(--r) * 0.9522) calc(var(--r) * -0.3602) 0.5px 0.43px #a4d8f1b6, calc(var(--r) * 0.6949) calc(var(--r) * -0.6892) 3px 0.61px #a1dfefe1,
+        calc(var(--r) * 0.9891) calc(var(--r) * -0.1279) 0.5px 0.20px #a4e9e8e2, calc(var(--r) * 0.6201) calc(var(--r) * -0.7453) 0.5px 0.18px #a3daf1d0,
+        calc(var(--r) * 0.9731) calc(var(--r) * 0.2174) 3px 0.95px #adece1e9, calc(var(--r) * 1.0054) calc(var(--r) * -0.2692) 3px 0.68px #a7d0f3e4,
+        calc(var(--r) * 0.6824) calc(var(--r) * -0.6844) 0.5px 0.53px #abc6f6d0, calc(var(--r) * 0.5790) calc(var(--r) * -0.8391) 0.5px 0.16px #b3b0fcad,
+        calc(var(--r) * 1.0321) calc(var(--r) * -0.1330) 0.5px 0.30px #a4d7f1d5, calc(var(--r) * 0.8861) calc(var(--r) * -0.5070) 0.5px 0.16px #a1e0efb5,
+        calc(var(--r) * 1.0331) calc(var(--r) * 0.1219) 3px 0.59px #a0e9ebcf, calc(var(--r) * 0.9335) calc(var(--r) * 0.3495) 0.5px 0.16px #a8eae5bf,
+        calc(var(--r) * 0.4873) calc(var(--r) * -0.8409) 0.5px 0.49px #afbcf9bc, calc(var(--r) * 0.9641) calc(var(--r) * -0.0683) 0.5px 0.17px #a0e3eee8,
+        calc(var(--r) * 0.5351) calc(var(--r) * -0.8101) 0.5px 0.17px #acc3f7c4, calc(var(--r) * 0.8971) calc(var(--r) * -0.4523) 0.5px 0.31px #a4d9f1c3,
+        calc(var(--r) * 0.9323) calc(var(--r) * -0.3537) 0.5px 0.50px #a9caf5e7, calc(var(--r) * 0.5538) calc(var(--r) * -0.8216) 0.5px 0.48px #afbcf9b0,
+        calc(var(--r) * 0.9951) calc(var(--r) * 0.0153) 0.5px 0.18px #a3e9e9ea, calc(var(--r) * 0.2272) calc(var(--r) * -0.9758) 3px 0.76px #afbcf97b,
+        calc(var(--r) * 0.9165) calc(var(--r) * 0.4149) 0.5px 0.45px #afece0a4, calc(var(--r) * 0.6279) calc(var(--r) * -0.8080) 0.5px 0.34px #afbcf9a4,
+        calc(var(--r) * 0.1871) calc(var(--r) * -0.9593) 0.5px 0.37px #b0baf98a, calc(var(--r) * 0.9654) calc(var(--r) * 0.3982) 0.5px 0.16px #afece0d7,
+        calc(var(--r) * 0.9857) calc(var(--r) * 0.1063) 0.5px 0.16px #b6eedaed, calc(var(--r) * 0.8768) calc(var(--r) * -0.5221) 3px 0.79px #a9cbf5b2,
+        calc(var(--r) * 0.9530) calc(var(--r) * -0.2462) 3px 0.59px #a1e1efe2, calc(var(--r) * 0.7439) calc(var(--r) * -0.6648) 0.5px 0.18px #abc6f6e7,
+        calc(var(--r) * 0.9970) calc(var(--r) * -0.2202) 0.5px 0.18px #9fe8ecc0, calc(var(--r) * 0.9289) calc(var(--r) * -0.3844) 0.5px 0.18px #a5d5f2bf,
+        calc(var(--r) * 0.1392) calc(var(--r) * -0.9722) 0.5px 0.29px #b4adfc83, calc(var(--r) * 0.7194) calc(var(--r) * -0.6448) 0.5px 0.16px #b0baf9cd,
+        calc(var(--r) * 0.7496) calc(var(--r) * -0.6637) 3px 0.92px #a7d2f3ab, calc(var(--r) * 0.7872) calc(var(--r) * -0.5950) 0.5px 0.49px #a9cbf5d7,
+        calc(var(--r) * 0.0615) calc(var(--r) * -0.9968) 0.5px 0.38px #b8a4ff6f, calc(var(--r) * 1.0203) calc(var(--r) * 0.0042) 3px 0.74px #a4e9e9b0,
+        calc(var(--r) * 0.9925) calc(var(--r) * 0.1599) 0.5px 0.16px #a9ebe4bf, calc(var(--r) * 0.9326) calc(var(--r) * -0.4604) 3px 0.82px #a8cdf4e0,
+        calc(var(--r) * 0.9224) calc(var(--r) * -0.2319) 0.5px 0.21px #a5d6f2cf, calc(var(--r) * 0.9609) calc(var(--r) * -0.2874) 0.5px 0.33px #9fe8ecbd,
+        calc(var(--r) * 0.9496) calc(var(--r) * 0.3307) 0.5px 0.21px #a5eae8a8, calc(var(--r) * 0.9965) calc(var(--r) * -0.1264) 0.5px 0.16px #a6eae7bc,
+        calc(var(--r) * 0.8858) calc(var(--r) * 0.4355) 0.5px 0.22px #a7eae6c3, calc(var(--r) * 0.8714) calc(var(--r) * -0.5695) 0.5px 0.52px #a4d9f1d9,
+        calc(var(--r) * 0.1895) calc(var(--r) * -0.9795) 0.5px 0.23px #b6aafe8c, calc(var(--r) * 0.9209) calc(var(--r) * -0.3987) 0.5px 0.23px #9ee7edc4,
+        calc(var(--r) * 0.9359) calc(var(--r) * -0.3031) 0.5px 0.16px #a2e9eae6, calc(var(--r) * 0.9375) calc(var(--r) * -0.3237) 0.5px 0.21px #a5eae7da,
+        calc(var(--r) * 0.9813) calc(var(--r) * 0.3119) 0.5px 0.44px #baeed8d4, calc(var(--r) * 0.9679) calc(var(--r) * -0.1610) 3px 0.99px #a1dfefe7,
+        calc(var(--r) * 0.6027) calc(var(--r) * -0.7574) 0.5px 0.22px #a5d6f2c3, calc(var(--r) * 0.5818) calc(var(--r) * -0.7747) 0.5px 0.18px #a4d7f1c6,
+        calc(var(--r) * 0.9445) calc(var(--r) * -0.3409) 0.5px 0.52px #a1e9ebc9, calc(var(--r) * 0.8009) calc(var(--r) * -0.5426) 0.5px 0.17px #a0e8ecdb,
+        calc(var(--r) * 0.7692) calc(var(--r) * -0.6424) 0.5px 0.37px #a6d4f2b1, calc(var(--r) * 1.0002) calc(var(--r) * -0.1011) 0.5px 0.16px #a3e9e9bd,
+        calc(var(--r) * 0.4789) calc(var(--r) * -0.8958) 0.5px 0.16px #b7a7fe9b, calc(var(--r) * 0.9420) calc(var(--r) * -0.3895) 0.5px 0.16px #a0e2efb5,
+        calc(var(--r) * 0.9086) calc(var(--r) * -0.4199) 0.5px 0.40px #a2dfefcf, calc(var(--r) * 0.7520) calc(var(--r) * -0.6321) 3px 0.89px #aebef8dd,
+        calc(var(--r) * 0.6641) calc(var(--r) * -0.7938) 3px 0.82px #a4d9f1bf, calc(var(--r) * 0.5660) calc(var(--r) * -0.8177) 0.5px 0.28px #abc6f6c4,
+        calc(var(--r) * 0.8946) calc(var(--r) * -0.4058) 0.5px 0.17px #a8cdf4d0, calc(var(--r) * 1.0121) calc(var(--r) * -0.2392) 0.5px 0.16px #9fe8ecea,
+        calc(var(--r) * 0.4685) calc(var(--r) * -0.8865) 0.5px 0.16px #b2b4fb95, calc(var(--r) * 0.9155) calc(var(--r) * -0.2991) 0.5px 0.42px #a3e9e9ed,
+        calc(var(--r) * 0.9547) calc(var(--r) * -0.2879) 0.5px 0.16px #a7d1f3fb, calc(var(--r) * 0.9922) calc(var(--r) * 0.2635) 0.5px 0.29px #b3edddca,
+        calc(var(--r) * 0.8145) calc(var(--r) * 0.6312) 0.5px 0.16px #bdefd5af, calc(var(--r) * 0.7532) calc(var(--r) * -0.6506) 0.5px 0.21px #9fe6ede5,
+        calc(var(--r) * 0.8231) calc(var(--r) * -0.5441) 0.5px 0.17px #a3daf1de, calc(var(--r) * 0.9954) calc(var(--r) * -0.3077) 0.5px 0.19px #9fe5eee7,
+        calc(var(--r) * 0.9120) calc(var(--r) * -0.4536) 0.5px 0.47px #a3dbf0bc, calc(var(--r) * 0.9808) calc(var(--r) * 0.2078) 3px 0.82px #b2eddeb4,
+        calc(var(--r) * 0.9449) calc(var(--r) * 0.4267) 0.5px 0.49px #a5eae8be, calc(var(--r) * 0.9872) calc(var(--r) * -0.1789) 0.5px 0.16px #9ee8edc8,
+        calc(var(--r) * 0.9367) calc(var(--r) * -0.3644) 0.5px 0.23px #a8cdf4bd, calc(var(--r) * 1.0169) calc(var(--r) * 0.2016) 0.5px 0.26px #aeece1ed,
+        calc(var(--r) * 1.0099) calc(var(--r) * 0.0296) 0.5px 0.16px #b1ecdecc, calc(var(--r) * 0.8269) calc(var(--r) * 0.6125) 0.5px 0.16px #baeed8b6,
+        calc(var(--r) * 1.0027) calc(var(--r) * -0.0602) 0.5px 0.18px #a1e9ebb7, calc(var(--r) * 0.9193) calc(var(--r) * 0.0498) 0.5px 0.20px #9fe6eeb5,
+        calc(var(--r) * 0.8826) calc(var(--r) * 0.4778) 0.5px 0.53px #b7eed9a2, calc(var(--r) * 0.9908) calc(var(--r) * -0.1721) 3px 0.89px #a2ddf0c4,
+        calc(var(--r) * 0.9462) calc(var(--r) * -0.3089) 0.5px 0.51px #a0e2efe4, calc(var(--r) * 0.8723) calc(var(--r) * -0.4587) 0.5px 0.37px #9fe6eee2,
+        calc(var(--r) * 0.9793) calc(var(--r) * -0.2865) 0.5px 0.16px #a5eae7bf, calc(var(--r) * 0.8866) calc(var(--r) * -0.5440) 3px 0.95px #a8cef4e5,
+        calc(var(--r) * 0.9992) calc(var(--r) * 0.0884) 0.5px 0.42px #b2eddeb8, calc(var(--r) * 0.6514) calc(var(--r) * -0.7612) 0.5px 0.16px #a7d0f3ad,
+        calc(var(--r) * 0.7204) calc(var(--r) * -0.6444) 0.5px 0.21px #a0e2efd6, calc(var(--r) * 0.7179) calc(var(--r) * 0.6973) 0.5px 0.43px #afece0a1,
+        calc(var(--r) * 0.9953) calc(var(--r) * 0.1112) 0.5px 0.37px #b7eedab2, calc(var(--r) * 0.9926) calc(var(--r) * 0.1523) 0.5px 0.17px #9ee7edb0,
+        calc(var(--r) * 0.9365) calc(var(--r) * -0.4032) 3px 0.88px #a1e9ebbb, calc(var(--r) * 0.7918) calc(var(--r) * -0.6058) 0.5px 0.16px #9fe8ece4,
+        calc(var(--r) * 0.8785) calc(var(--r) * -0.4111) 0.5px 0.16px #a5d6f2ce, calc(var(--r) * 0.9631) calc(var(--r) * -0.2538) 3px 0.73px #a0e4eee4,
+        calc(var(--r) * 0.6485) calc(var(--r) * -0.7156) 0.5px 0.31px #a8cff4d8, calc(var(--r) * 1.0303) calc(var(--r) * 0.1165) 0.5px 0.56px #acebe3da,
+        calc(var(--r) * 0.8897) calc(var(--r) * -0.4508) 0.5px 0.16px #a4d7f1ed, calc(var(--r) * 0.4015) calc(var(--r) * -0.8869) 0.5px 0.21px #b8a5ffab,
+        calc(var(--r) * 1.0005) calc(var(--r) * -0.1917) 0.5px 0.49px #a0e2efbf, calc(var(--r) * 0.5462) calc(var(--r) * -0.7991) 0.5px 0.19px #abc7f6bc,
+        calc(var(--r) * 0.9477) calc(var(--r) * 0.3239) 0.5px 0.23px #baeed8bc, calc(var(--r) * 0.5401) calc(var(--r) * -0.8068) 0.5px 0.51px #a8cff4c9,
+        calc(var(--r) * 0.9790) calc(var(--r) * -0.1959) 0.5px 0.40px #a1e9eaee, calc(var(--r) * 0.9924) calc(var(--r) * 0.0279) 3px 0.73px #a3e9e9e3,
+        calc(var(--r) * 0.9784) calc(var(--r) * 0.1301) 3px 0.92px #9fe8ecd8, calc(var(--r) * 0.9419) calc(var(--r) * -0.2176) 0.5px 0.16px #a1e9ebe2,
+        calc(var(--r) * 1.0367) calc(var(--r) * -0.1043) 0.5px 0.19px #b0ecdfe9, calc(var(--r) * 0.9777) calc(var(--r) * -0.0992) 0.5px 0.16px #a4e9e8ca,
+        calc(var(--r) * 0.9324) calc(var(--r) * -0.3161) 0.5px 0.17px #a2ddf0db, calc(var(--r) * 1.0346) calc(var(--r) * -0.1090) 0.5px 0.16px #aaebe4e5,
+        calc(var(--r) * 0.2990) calc(var(--r) * -0.9416) 0.5px 0.40px #b7a7fea4, calc(var(--r) * 0.8966) calc(var(--r) * -0.3941) 3px 0.79px #9ee7edd3,
+        calc(var(--r) * 0.8813) calc(var(--r) * -0.4790) 0.5px 0.44px #aac9f5bc, calc(var(--r) * 0.8065) calc(var(--r) * -0.6197) 0.5px 0.16px #a8cef4b2,
+        calc(var(--r) * 0.9432) calc(var(--r) * 0.3559) 0.5px 0.20px #b4eddcd6, calc(var(--r) * 0.9519) calc(var(--r) * -0.3191) 0.5px 0.16px #a6eae7d2,
+        calc(var(--r) * 0.9825) calc(var(--r) * 0.0050) 0.5px 0.18px #a7eae6d5, calc(var(--r) * 0.8878) calc(var(--r) * -0.4993) 3px 0.61px #a2def0b3,
+        calc(var(--r) * 0.9775) calc(var(--r) * -0.0875) 0.5px 0.16px #a2ddf0cf, calc(var(--r) * 0.4952) calc(var(--r) * -0.8559) 0.5px 0.16px #b2b4fbb5,
+        calc(var(--r) * 1.0252) calc(var(--r) * -0.1127) 0.5px 0.17px #a0e8ebde, calc(var(--r) * 0.9988) calc(var(--r) * -0.1387) 0.5px 0.16px #a0e2effa,
+        calc(var(--r) * 0.8813) calc(var(--r) * -0.4363) 0.5px 0.43px #a2ddf0e6, calc(var(--r) * 1.0043) calc(var(--r) * 0.0211) 0.5px 0.16px #acebe2bf,
+        calc(var(--r) * 0.9971) calc(var(--r) * -0.0017) 3px 0.99px #aaebe4dd, calc(var(--r) * 0.9996) calc(var(--r) * -0.0970) 0.5px 0.16px #a3dcf0c5,
+        calc(var(--r) * 0.8953) calc(var(--r) * -0.4859) 0.5px 0.19px #abc7f6b1, calc(var(--r) * 0.9187) calc(var(--r) * -0.3510) 0.5px 0.22px #a8eae5db,
+        calc(var(--r) * 0.9797) calc(var(--r) * 0.2267) 0.5px 0.46px #acebe2b2, calc(var(--r) * 0.8964) calc(var(--r) * -0.4147) 3px 0.83px #a9cbf5c7,
+        calc(var(--r) * 0.9528) calc(var(--r) * -0.3623) 0.5px 0.16px #a4e9e9bf, calc(var(--r) * 1.0063) calc(var(--r) * 0.0067) 0.5px 0.19px #a6eae7c0,
+        calc(var(--r) * 1.0060) calc(var(--r) * -0.1543) 0.5px 0.21px #a4d8f1c1, calc(var(--r) * 0.8088) calc(var(--r) * -0.6172) 0.5px 0.45px #acc4f7b3,
+        calc(var(--r) * 0.9981) calc(var(--r) * -0.0873) 3px 0.61px #aeece1c7, calc(var(--r) * 0.6074) calc(var(--r) * -0.8381) 0.5px 0.16px #abc6f6c3,
+        calc(var(--r) * 0.9312) calc(var(--r) * -0.4053) 0.5px 0.18px #9fe4eede, calc(var(--r) * 0.9540) calc(var(--r) * -0.3167) 0.5px 0.23px #a2e9eaba,
+        calc(var(--r) * 0.6156) calc(var(--r) * -0.7910) 0.5px 0.16px #b1b6faad, calc(var(--r) * 0.5670) calc(var(--r) * 0.8296) 0.5px 0.19px #c5f1cf61,
+        calc(var(--r) * 0.9094) calc(var(--r) * -0.3156) 0.5px 0.50px #a7cff4fc, calc(var(--r) * 0.7158) calc(var(--r) * -0.7095) 0.5px 0.57px #a6d4f2cb,
+        calc(var(--r) * 0.9874) calc(var(--r) * -0.1185) 0.5px 0.53px #a4d8f1ed, calc(var(--r) * 0.9630) calc(var(--r) * 0.2808) 0.5px 0.38px #afece0a7,
+        calc(var(--r) * 0.9505) calc(var(--r) * -0.2670) 0.5px 0.30px #9ee8eded, calc(var(--r) * 0.9284) calc(var(--r) * -0.5219) 0.5px 0.16px #a8cff4e2,
+        calc(var(--r) * 0.9851) calc(var(--r) * -0.2592) 0.5px 0.17px #a2def0bc, calc(var(--r) * 0.9991) calc(var(--r) * 0.1063) 0.5px 0.48px #a2e9eab4,
+        calc(var(--r) * 0.7874) calc(var(--r) * -0.5616) 0.5px 0.24px #abc6f6e5, calc(var(--r) * 0.5320) calc(var(--r) * -0.8306) 0.5px 0.50px #acc3f7c7,
+        calc(var(--r) * 0.9500) calc(var(--r) * -0.2983) 0.5px 0.17px #a5d6f2f3, calc(var(--r) * 0.8486) calc(var(--r) * -0.5073) 3px 0.59px #abc6f6d2,
+        calc(var(--r) * 0.9972) calc(var(--r) * -0.2449) 0.5px 0.32px #a6d4f2dd, calc(var(--r) * 0.9519) calc(var(--r) * -0.3646) 0.5px 0.25px #a0e3eec1,
+        calc(var(--r) * 0.6278) calc(var(--r) * -0.7388) 0.5px 0.31px #b0b9f9c4, calc(var(--r) * 0.0000) calc(var(--r) * -0.9906) 0.5px 0.56px #b8a4ff48,
+        calc(var(--r) * 0.9101) calc(var(--r) * -0.3455) 0.5px 0.16px #a9caf5eb, calc(var(--r) * 0.9311) calc(var(--r) * 0.3637) 0.5px 0.57px #b7eedac4,
+        calc(var(--r) * 0.4469) calc(var(--r) * -0.8933) 0.5px 0.19px #acc3f7c1, calc(var(--r) * 0.4687) calc(var(--r) * -0.8518) 0.5px 0.36px #b2b5fbb2,
+        calc(var(--r) * 0.3666) calc(var(--r) * -0.9610) 0.5px 0.51px #b0b9f99e, calc(var(--r) * 0.6486) calc(var(--r) * -0.8072) 0.5px 0.16px #b1b6fac0,
+        calc(var(--r) * 0.9607) calc(var(--r) * -0.2961) 0.5px 0.16px #a5eae8b8, calc(var(--r) * 0.4191) calc(var(--r) * -0.8805) 3px 0.79px #b5acfdb2,
+        calc(var(--r) * 1.0174) calc(var(--r) * -0.2086) 0.5px 0.19px #9fe6eee9, calc(var(--r) * 0.7862) calc(var(--r) * -0.5606) 0.5px 0.17px #acc4f7de,
+        calc(var(--r) * 0.3991) calc(var(--r) * -0.8879) 0.5px 0.29px #a6d2f3b0, calc(var(--r) * 0.9900) calc(var(--r) * -0.2082) 0.5px 0.16px #a5eae7d5,
+        calc(var(--r) * 1.0200) calc(var(--r) * -0.0301) 0.5px 0.16px #afece0c5, calc(var(--r) * 0.4039) calc(var(--r) * -0.8873) 0.5px 0.35px #b4aefcaf,
+        calc(var(--r) * 0.9815) calc(var(--r) * -0.2076) 0.5px 0.26px #a1e9ebc5, calc(var(--r) * 0.9718) calc(var(--r) * -0.3092) 0.5px 0.25px #a2e9eabd,
+        calc(var(--r) * 0.4889) calc(var(--r) * -0.8601) 0.5px 0.21px #b1b7fab3, calc(var(--r) * 0.8687) calc(var(--r) * 0.4288) 0.5px 0.20px #b2eddebf,
+        calc(var(--r) * 0.9531) calc(var(--r) * -0.2431) 0.5px 0.34px #a0e8eced, calc(var(--r) * 0.7410) calc(var(--r) * -0.6647) 0.5px 0.16px #a8cef4ad,
+        calc(var(--r) * 0.7171) calc(var(--r) * -0.7124) 0.5px 0.16px #aac8f5bc, calc(var(--r) * 0.5935) calc(var(--r) * -0.7653) 3px 0.69px #a2def0d1,
+        calc(var(--r) * 1.0421) calc(var(--r) * -0.0077) 0.5px 0.16px #9fe5eee0, calc(var(--r) * 0.2935) calc(var(--r) * -0.9306) 0.5px 0.16px #b4affca7,
+        calc(var(--r) * 0.8631) calc(var(--r) * 0.5048) 0.5px 0.18px #b5eddcb7, calc(var(--r) * 0.9444) calc(var(--r) * -0.4038) 0.5px 0.16px #a8cff4e0,
+        calc(var(--r) * 0.9740) calc(var(--r) * -0.2755) 0.5px 0.17px #a3e9e9df, calc(var(--r) * 0.9862) calc(var(--r) * -0.2469) 0.5px 0.16px #a5d5f2b3,
+        calc(var(--r) * 0.9986) calc(var(--r) * -0.1986) 0.5px 0.16px #a2dcf0b9, calc(var(--r) * 0.5390) calc(var(--r) * 0.8622) 0.5px 0.35px #c3f1d058,
+        calc(var(--r) * 0.7124) calc(var(--r) * 0.7161) 0.5px 0.17px #c4f1d084, calc(var(--r) * 0.8124) calc(var(--r) * -0.5875) 0.5px 0.16px #aac8f5b5,
+        calc(var(--r) * 0.8299) calc(var(--r) * -0.5315) 0.5px 0.17px #acc4f7da, calc(var(--r) * 0.9943) calc(var(--r) * -0.0642) 0.5px 0.26px #a6eae7ba,
+        calc(var(--r) * 0.8858) calc(var(--r) * -0.4303) 0.5px 0.16px #9ee8eded, calc(var(--r) * 0.8295) calc(var(--r) * 0.5535) 0.5px 0.47px #b7eedac2,
+        calc(var(--r) * 0.9429) calc(var(--r) * 0.2719) 0.5px 0.34px #a8eae5df, calc(var(--r) * 0.9888) calc(var(--r) * -0.0283) 3px 0.72px #9fe8ede5,
+        calc(var(--r) * 0.8875) calc(var(--r) * -0.5108) 0.5px 0.18px #aac9f5eb, calc(var(--r) * 0.9079) calc(var(--r) * -0.3397) 0.5px 0.25px #a2e9eae1,
+        calc(var(--r) * 0.7101) calc(var(--r) * -0.6813) 0.5px 0.19px #aebff8cc, calc(var(--r) * 0.7944) calc(var(--r) * -0.6361) 0.5px 0.16px #a7d1f3b1,
+        calc(var(--r) * 0.8717) calc(var(--r) * 0.4969) 0.5px 0.50px #b1ecde98, calc(var(--r) * 0.8846) calc(var(--r) * -0.5035) 0.5px 0.18px #9fe8ecb6,
+        calc(var(--r) * 1.0477) calc(var(--r) * -0.0973) 0.5px 0.36px #9fe5eef5, calc(var(--r) * 0.6171) calc(var(--r) * -0.7804) 0.5px 0.20px #a4d8f1d7,
+        calc(var(--r) * 0.9174) calc(var(--r) * -0.4052) 0.5px 0.17px #a6eae7c5, calc(var(--r) * 0.8916) calc(var(--r) * -0.4165) 0.5px 0.16px #9fe7eddb,
+        calc(var(--r) * 0.7732) calc(var(--r) * -0.6141) 0.5px 0.36px #a4d9f1cf, calc(var(--r) * 0.5764) calc(var(--r) * -0.7809) 0.5px 0.16px #a8cff4cb,
+        calc(var(--r) * 0.8892) calc(var(--r) * -0.3669) 3px 0.84px #a6d3f3f3, calc(var(--r) * 0.8218) calc(var(--r) * -0.6375) 0.5px 0.16px #adc1f7d7,
+        calc(var(--r) * 0.9946) calc(var(--r) * -0.1433) 0.5px 0.16px #a8eae6b8, calc(var(--r) * 0.9128) calc(var(--r) * -0.4123) 3px 0.65px #a3e9e9ef,
+        calc(var(--r) * 0.9235) calc(var(--r) * -0.3371) 0.5px 0.16px #a4e9e8e1, calc(var(--r) * 0.9177) calc(var(--r) * -0.3602) 3px 0.97px #a6d2f3d9,
+        calc(var(--r) * 0.7504) calc(var(--r) * -0.6350) 0.5px 0.26px #b0baf9d5, calc(var(--r) * 0.9782) calc(var(--r) * -0.3485) 0.5px 0.16px #a0e2eff9,
+        calc(var(--r) * 0.6655) calc(var(--r) * -0.7413) 3px 0.71px #a8cef4df, calc(var(--r) * 0.9744) calc(var(--r) * 0.2427) 0.5px 0.22px #b5eddbac,
+        calc(var(--r) * 0.9402) calc(var(--r) * -0.4069) 0.5px 0.16px #a1e9ebbf, calc(var(--r) * 0.9792) calc(var(--r) * 0.0929) 0.5px 0.16px #b6eedbde,
+        calc(var(--r) * 0.7770) calc(var(--r) * -0.6052) 0.5px 0.16px #9ee8edd6, calc(var(--r) * 0.5103) calc(var(--r) * 0.8661) 0.5px 0.16px #c1f0d249,
+        calc(var(--r) * 0.5759) calc(var(--r) * -0.8611) 0.5px 0.16px #acc3f7c4, calc(var(--r) * 0.9822) calc(var(--r) * -0.2742) 0.5px 0.34px #a9ebe4c1,
+        calc(var(--r) * 0.9074) calc(var(--r) * -0.4317) 0.5px 0.20px #aac7f6c7, calc(var(--r) * 0.9754) calc(var(--r) * -0.1970) 0.5px 0.18px #a5d6f2f9,
+        calc(var(--r) * 0.9544) calc(var(--r) * -0.3140) 0.5px 0.16px #a6d3f3bf, calc(var(--r) * 0.7673) calc(var(--r) * -0.6698) 0.5px 0.50px #acc3f7b5,
+        calc(var(--r) * 0.8060) calc(var(--r) * -0.5738) 3px 0.62px #acc4f7ba, calc(var(--r) * 0.9895) calc(var(--r) * 0.1664) 0.5px 0.18px #a4e9e9bd,
+        calc(var(--r) * 0.5427) calc(var(--r) * -0.8242) 0.5px 0.16px #afbcf9b7, calc(var(--r) * 0.8171) calc(var(--r) * -0.5130) 0.5px 0.39px #a1e9ebc3,
+        calc(var(--r) * 0.7618) calc(var(--r) * -0.7088) 0.5px 0.16px #a1e1efdb, calc(var(--r) * 0.0660) calc(var(--r) * -0.9962) 3px 0.87px #b3b1fb6b,
+        calc(var(--r) * 0.7004) calc(var(--r) * -0.7196) 3px 0.62px #a4d8f1aa, calc(var(--r) * 0.2421) calc(var(--r) * -0.9631) 0.5px 0.17px #acc3f79d,
+        calc(var(--r) * 0.6787) calc(var(--r) * -0.7189) 0.5px 0.29px #a4d8f1d0, calc(var(--r) * 0.9227) calc(var(--r) * -0.3251) 0.5px 0.32px #a4d7f1bf,
+        calc(var(--r) * 0.9498) calc(var(--r) * -0.4266) 0.5px 0.17px #9ee7edec, calc(var(--r) * 0.9950) calc(var(--r) * -0.1581) 0.5px 0.17px #aeece1ba,
+        calc(var(--r) * 0.9858) calc(var(--r) * -0.0243) 3px 0.92px #b0ecdfe3, calc(var(--r) * 0.8927) calc(var(--r) * 0.4212) 0.5px 0.36px #bff0d4bd,
+        calc(var(--r) * 0.9692) calc(var(--r) * 0.3487) 0.5px 0.16px #a8eae5c9, calc(var(--r) * 0.9830) calc(var(--r) * 0.2024) 0.5px 0.17px #b8eed9b8,
+        calc(var(--r) * 0.8351) calc(var(--r) * 0.5539) 0.5px 0.17px #beefd496, calc(var(--r) * 0.7322) calc(var(--r) * -0.6856) 0.5px 0.25px #acc5f6b6,
+        calc(var(--r) * 0.9410) calc(var(--r) * -0.3443) 0.5px 0.16px #9ee8edc1, calc(var(--r) * 0.3870) calc(var(--r) * -0.9111) 0.5px 0.18px #abc7f6ab,
+        calc(var(--r) * 0.9800) calc(var(--r) * -0.0955) 0.5px 0.16px #a1dfefdd, calc(var(--r) * 0.9168) calc(var(--r) * -0.3674) 0.5px 0.16px #a1e9ead0,
+        calc(var(--r) * 0.8698) calc(var(--r) * -0.4990) 0.5px 0.37px #9fe8ecbf, calc(var(--r) * 0.8860) calc(var(--r) * 0.4395) 3px 0.64px #bbefd7b8,
+        calc(var(--r) * 0.9317) calc(var(--r) * -0.4075) 0.5px 0.19px #a6eae7be, calc(var(--r) * 0.8088) calc(var(--r) * -0.5436) 0.5px 0.18px #a1e9ebba,
+        calc(var(--r) * 0.9804) calc(var(--r) * 0.0378) 0.5px 0.16px #b4eddceb, calc(var(--r) * 0.6292) calc(var(--r) * -0.8321) 3px 0.78px #b3b0fcd2,
+        calc(var(--r) * 0.7617) calc(var(--r) * -0.6413) 0.5px 0.18px #aac9f5b3, calc(var(--r) * 0.2802) calc(var(--r) * -0.9503) 0.5px 0.17px #b8a4ff87,
+        calc(var(--r) * 0.8955) calc(var(--r) * -0.4631) 0.5px 0.39px #a0e2efea, calc(var(--r) * 0.3169) calc(var(--r) * -0.9448) 0.5px 0.23px #b4adfd9d,
+        calc(var(--r) * 0.7245) calc(var(--r) * -0.6653) 0.5px 0.18px #abc6f6e1, calc(var(--r) * 0.4025) calc(var(--r) * -0.9218) 0.5px 0.19px #afbcf9a0,
+        calc(var(--r) * 1.0123) calc(var(--r) * 0.0804) 0.5px 0.21px #b5eddcba, calc(var(--r) * 0.4048) calc(var(--r) * -0.9030) 0.5px 0.19px #abc6f6ac,
+        calc(var(--r) * 0.9660) calc(var(--r) * -0.2728) 0.5px 0.17px #a0e8ebb9, calc(var(--r) * 0.7056) calc(var(--r) * -0.7329) 0.5px 0.19px #a7d1f3a9,
+        calc(var(--r) * 0.9248) calc(var(--r) * 0.3416) 0.5px 0.46px #b4eddcd7, calc(var(--r) * 0.1222) calc(var(--r) * -0.9909) 0.5px 0.16px #afbbf981,
+        calc(var(--r) * 0.9719) calc(var(--r) * 0.2240) 3px 0.77px #9fe8ecd5, calc(var(--r) * 0.5390) calc(var(--r) * -0.8471) 0.5px 0.19px #a4d8f1a0,
+        calc(var(--r) * 0.9404) calc(var(--r) * -0.3501) 0.5px 0.28px #a6d4f2c4, calc(var(--r) * 0.7948) calc(var(--r) * -0.5869) 0.5px 0.16px #a3dcf0d8,
+        calc(var(--r) * 0.9244) calc(var(--r) * -0.3738) 0.5px 0.16px #a1e0efe8, calc(var(--r) * 0.9212) calc(var(--r) * -0.4064) 3px 0.62px #a0e4eec8,
+        calc(var(--r) * 0.7890) calc(var(--r) * -0.5949) 3px 0.95px #9fe8ecd8, calc(var(--r) * 0.9270) calc(var(--r) * -0.3280) 0.5px 0.25px #9fe5eecc,
+        calc(var(--r) * 0.9855) calc(var(--r) * 0.1964) 0.5px 0.22px #a6eae7b8, calc(var(--r) * 0.1090) calc(var(--r) * -0.9752) 0.5px 0.16px #b8a4ff7a,
+        calc(var(--r) * 0.6319) calc(var(--r) * -0.7590) 0.5px 0.31px #aac8f6cf, calc(var(--r) * 0.6957) calc(var(--r) * -0.7141) 0.5px 0.23px #b2b4fbe5,
+        calc(var(--r) * 1.0034) calc(var(--r) * 0.0843) 0.5px 0.17px #a0e8ece7, calc(var(--r) * 0.7137) calc(var(--r) * -0.7214) 3px 0.60px #b0baf9b6,
+        calc(var(--r) * 1.0338) calc(var(--r) * 0.1058) 0.5px 0.23px #abebe3d2, calc(var(--r) * 1.0378) calc(var(--r) * -0.0799) 0.5px 0.19px #a2def0e7,
+        calc(var(--r) * 0.9538) calc(var(--r) * -0.3607) 0.5px 0.17px #9fe8ecb9, calc(var(--r) * 0.9221) calc(var(--r) * 0.3399) 0.5px 0.18px #acebe2b3;
+}
+.startup-logo__flock b + b::before {
+    box-shadow:
+        calc(var(--r) * 0.7473) calc(var(--r) * -0.6603) 0.5px 0.16px #a3e9e9e4, calc(var(--r) * 0.6267) calc(var(--r) * -0.7817) 0.5px 0.51px #a7cff4af,
+        calc(var(--r) * 0.9542) calc(var(--r) * -0.5224) 0.5px 0.16px #b2eddeb0, calc(var(--r) * 0.7760) calc(var(--r) * -0.6239) 0.5px 0.16px #a4d9f1d6,
+        calc(var(--r) * 0.9209) calc(var(--r) * -0.4276) 0.5px 0.16px #b2eddec2, calc(var(--r) * 0.7279) calc(var(--r) * -0.7069) 0.5px 0.16px #a3e9e9c6,
+        calc(var(--r) * 0.8407) calc(var(--r) * -0.5007) 0.5px 0.48px #9fe5eeca, calc(var(--r) * 0.5152) calc(var(--r) * -0.8349) 0.5px 0.18px #b0b9fac1,
+        calc(var(--r) * 0.5051) calc(var(--r) * -0.8388) 0.5px 0.25px #b0b8fad1, calc(var(--r) * 0.6584) calc(var(--r) * -0.7468) 3px 0.63px #a3daf1dc,
+        calc(var(--r) * 0.7062) calc(var(--r) * -0.6998) 0.5px 0.16px #a6eae7da, calc(var(--r) * 0.5981) calc(var(--r) * -0.8198) 0.5px 0.17px #a4daf1bc,
+        calc(var(--r) * 0.5239) calc(var(--r) * -0.8693) 0.5px 0.16px #a8cef4af, calc(var(--r) * 0.9041) calc(var(--r) * -0.4598) 0.5px 0.17px #b3edddb8,
+        calc(var(--r) * 0.6724) calc(var(--r) * -0.7371) 0.5px 0.18px #abc7f6c0, calc(var(--r) * 0.4117) calc(var(--r) * -0.9077) 0.5px 0.17px #a3dbf0c3,
+        calc(var(--r) * 0.6409) calc(var(--r) * -0.7719) 3px 0.62px #a3dcf0a5, calc(var(--r) * 0.8511) calc(var(--r) * -0.4861) 0.5px 0.43px #a1e9ebbb,
+        calc(var(--r) * 0.9209) calc(var(--r) * -0.4208) 0.5px 0.16px #afece098, calc(var(--r) * 0.9848) calc(var(--r) * 0.1736) 0.5px 0.17px #c4f1cf3c,
+        calc(var(--r) * 0.8906) calc(var(--r) * -0.3823) 0.5px 0.16px #abebe3cd, calc(var(--r) * 0.9805) calc(var(--r) * -0.1049) 0.5px 0.50px #bdefd590,
+        calc(var(--r) * 0.2170) calc(var(--r) * -1.0019) 0.5px 0.17px #b4aefc8e, calc(var(--r) * 0.7714) calc(var(--r) * -0.6593) 3px 0.65px #9ee8edab,
+        calc(var(--r) * 0.6119) calc(var(--r) * -0.8079) 0.5px 0.16px #a7d2f3c0, calc(var(--r) * 0.8798) calc(var(--r) * -0.4679) 0.5px 0.17px #a0e2efc5,
+        calc(var(--r) * 0.7668) calc(var(--r) * -0.6618) 0.5px 0.16px #a8eae5a0, calc(var(--r) * 0.4701) calc(var(--r) * -0.8601) 0.5px 0.19px #b0b9faac,
+        calc(var(--r) * 0.5454) calc(var(--r) * -0.7879) 0.5px 0.23px #a8cdf4a6, calc(var(--r) * 0.6283) calc(var(--r) * -0.7798) 0.5px 0.49px #a0e9ebb0,
+        calc(var(--r) * 0.5171) calc(var(--r) * -0.8559) 0.5px 0.16px #a5d7f29c, calc(var(--r) * 0.7868) calc(var(--r) * -0.6098) 3px 1.00px #a8eae5d5,
+        calc(var(--r) * 0.9449) calc(var(--r) * -0.3224) 0.5px 0.16px #bbefd6b9, calc(var(--r) * 0.7443) calc(var(--r) * -0.6276) 0.5px 0.36px #a0e2efbc,
+        calc(var(--r) * 0.7360) calc(var(--r) * -0.6558) 0.5px 0.42px #a7d2f3af, calc(var(--r) * 0.6944) calc(var(--r) * -0.7253) 0.5px 0.16px #a3e9e9aa,
+        calc(var(--r) * 0.9637) calc(var(--r) * -0.2768) 0.5px 0.16px #a6eae799, calc(var(--r) * 0.6776) calc(var(--r) * -0.7265) 0.5px 0.41px #9fe6ee9f,
+        calc(var(--r) * 0.9573) calc(var(--r) * -0.2772) 0.5px 0.16px #b1ecdfc5, calc(var(--r) * 0.2210) calc(var(--r) * -0.9764) 3px 0.63px #adc0f89d,
+        calc(var(--r) * 0.8466) calc(var(--r) * -0.5101) 0.5px 0.16px #a7eae6d7, calc(var(--r) * 0.9194) calc(var(--r) * -0.4208) 3px 0.91px #b4eddca5,
+        calc(var(--r) * 0.7123) calc(var(--r) * -0.6984) 0.5px 0.22px #a3daf1c2, calc(var(--r) * 0.7249) calc(var(--r) * -0.6859) 0.5px 0.17px #a1dfefbd,
+        calc(var(--r) * 0.6742) calc(var(--r) * -0.7366) 0.5px 0.16px #a6d4f2bd, calc(var(--r) * 0.7690) calc(var(--r) * -0.6458) 0.5px 0.25px #9fe5eea8,
+        calc(var(--r) * 0.7838) calc(var(--r) * -0.6121) 0.5px 0.21px #9fe8ece2, calc(var(--r) * 0.6099) calc(var(--r) * -0.7646) 0.5px 0.19px #a1e9ebc7,
+        calc(var(--r) * 0.5050) calc(var(--r) * -0.8403) 0.5px 0.16px #a2ddf0b0, calc(var(--r) * 0.9002) calc(var(--r) * -0.3817) 3px 0.79px #a4e9e8b0,
+        calc(var(--r) * 0.6567) calc(var(--r) * -0.7452) 3px 0.71px #a8cff4a0, calc(var(--r) * 0.9726) calc(var(--r) * -0.2794) 0.5px 0.49px #adebe28d,
+        calc(var(--r) * 0.7016) calc(var(--r) * -0.7080) 0.5px 0.48px #a2ddf0ac, calc(var(--r) * 0.6643) calc(var(--r) * -0.7451) 3px 0.94px #abc6f6cb,
+        calc(var(--r) * 0.8301) calc(var(--r) * -0.5191) 0.5px 0.51px #a0e3eecb, calc(var(--r) * 0.7013) calc(var(--r) * -0.6783) 3px 0.86px #9fe8ecbb,
+        calc(var(--r) * 0.8686) calc(var(--r) * -0.4961) 0.5px 0.47px #9ee7edc2, calc(var(--r) * 0.7273) calc(var(--r) * -0.6778) 0.5px 0.38px #a0e8eca8,
+        calc(var(--r) * 0.6677) calc(var(--r) * -0.7473) 0.5px 0.23px #a9cbf5b1, calc(var(--r) * 0.8308) calc(var(--r) * -0.5851) 0.5px 0.16px #a1e9ebbd,
+        calc(var(--r) * 0.6843) calc(var(--r) * -0.7620) 3px 0.98px #a6d2f3ba, calc(var(--r) * 0.9321) calc(var(--r) * -0.3566) 0.5px 0.18px #b3edddb9,
+        calc(var(--r) * 0.7758) calc(var(--r) * -0.6174) 0.5px 0.17px #a1e9ebb2, calc(var(--r) * 0.9611) calc(var(--r) * -0.2401) 0.5px 0.19px #aeece0ad,
+        calc(var(--r) * 0.6158) calc(var(--r) * -0.7811) 0.5px 0.17px #acc3f7cd, calc(var(--r) * 0.3964) calc(var(--r) * -0.9323) 3px 0.70px #a8cef4ac,
+        calc(var(--r) * 0.9191) calc(var(--r) * -0.3442) 0.5px 0.45px #9fe8ecbb, calc(var(--r) * 0.8868) calc(var(--r) * -0.4844) 0.5px 0.21px #a1dfefab,
+        calc(var(--r) * 0.4588) calc(var(--r) * -0.9051) 0.5px 0.16px #aacaf5b6, calc(var(--r) * 0.8809) calc(var(--r) * -0.4181) 0.5px 0.20px #9fe8edd3,
+        calc(var(--r) * 0.7726) calc(var(--r) * -0.6023) 0.5px 0.16px #adece1ce, calc(var(--r) * 0.3320) calc(var(--r) * -0.9249) 0.5px 0.16px #aebef899,
+        calc(var(--r) * 0.7506) calc(var(--r) * -0.6805) 0.5px 0.18px #a0e9ebac, calc(var(--r) * 0.8131) calc(var(--r) * -0.5424) 0.5px 0.43px #b1ecdfbb,
+        calc(var(--r) * 0.5714) calc(var(--r) * -0.8141) 0.5px 0.26px #9fe8edb8, calc(var(--r) * 0.5529) calc(var(--r) * -0.8537) 0.5px 0.46px #a7d0f3be,
+        calc(var(--r) * 0.5503) calc(var(--r) * -0.8278) 0.5px 0.16px #adc0f8d2, calc(var(--r) * 0.7999) calc(var(--r) * -0.5965) 0.5px 0.16px #a6eae7c2,
+        calc(var(--r) * 0.8948) calc(var(--r) * -0.4790) 0.5px 0.16px #a0e2efd9, calc(var(--r) * 0.7584) calc(var(--r) * -0.6543) 0.5px 0.16px #a0e2efa8,
+        calc(var(--r) * 0.7365) calc(var(--r) * -0.6413) 3px 0.79px #a6d3f3c4, calc(var(--r) * 0.7802) calc(var(--r) * -0.6279) 0.5px 0.30px #a2dcf0a9,
+        calc(var(--r) * 0.8846) calc(var(--r) * -0.5149) 0.5px 0.30px #a5eae7dc, calc(var(--r) * 0.8176) calc(var(--r) * -0.6086) 0.5px 0.16px #9fe6edad,
+        calc(var(--r) * 0.2991) calc(var(--r) * -0.9655) 0.5px 0.39px #b4b0fc99, calc(var(--r) * 0.7024) calc(var(--r) * -0.6842) 3px 0.66px #a0e8ecd9,
+        calc(var(--r) * 0.7881) calc(var(--r) * -0.6223) 0.5px 0.16px #a3e9e9af, calc(var(--r) * 0.6591) calc(var(--r) * -0.7459) 0.5px 0.22px #a3daf1c6,
+        calc(var(--r) * 0.7783) calc(var(--r) * -0.6151) 3px 0.91px #a5eae8ba, calc(var(--r) * 0.6842) calc(var(--r) * -0.7496) 0.5px 0.21px #a4d8f1a8,
+        calc(var(--r) * 0.6344) calc(var(--r) * -0.7754) 0.5px 0.24px #a5d6f2a9, calc(var(--r) * 0.8901) calc(var(--r) * -0.4116) 0.5px 0.20px #aaebe4b5,
+        calc(var(--r) * 0.5102) calc(var(--r) * -0.8772) 0.5px 0.18px #a2ddf0c0, calc(var(--r) * 0.6695) calc(var(--r) * -0.7387) 0.5px 0.54px #a0e3eeca,
+        calc(var(--r) * 0.7894) calc(var(--r) * -0.5897) 0.5px 0.18px #9fe4eee5, calc(var(--r) * 0.9476) calc(var(--r) * -0.3536) 0.5px 0.16px #b9eed894,
+        calc(var(--r) * 0.2428) calc(var(--r) * -0.9672) 0.5px 0.18px #b8a5ff9d, calc(var(--r) * 0.8962) calc(var(--r) * -0.4647) 0.5px 0.16px #b0ecdfd8,
+        calc(var(--r) * 0.8377) calc(var(--r) * -0.5712) 3px 0.80px #acebe29f, calc(var(--r) * 0.6974) calc(var(--r) * -0.7185) 0.5px 0.46px #a1e9ebb1,
+        calc(var(--r) * 0.7172) calc(var(--r) * -0.6677) 0.5px 0.16px #a3e9e9ca, calc(var(--r) * 0.5461) calc(var(--r) * -0.8514) 0.5px 0.17px #acc2f79f,
+        calc(var(--r) * 0.7881) calc(var(--r) * -0.6041) 0.5px 0.16px #9fe4eede, calc(var(--r) * 0.7409) calc(var(--r) * -0.6637) 0.5px 0.54px #a8cff4ce,
+        calc(var(--r) * 0.1212) calc(var(--r) * -0.9796) 0.5px 0.17px #b4affc76, calc(var(--r) * 0.2023) calc(var(--r) * -0.9902) 0.5px 0.16px #afbcf988,
+        calc(var(--r) * 0.6705) calc(var(--r) * -0.7451) 0.5px 0.16px #a2e9eaad, calc(var(--r) * 0.1920) calc(var(--r) * -0.9923) 0.5px 0.23px #a9caf57d,
+        calc(var(--r) * 0.8237) calc(var(--r) * -0.5667) 3px 0.90px #aaebe4bd, calc(var(--r) * 0.8290) calc(var(--r) * -0.6015) 0.5px 0.20px #a4d9f1ba,
+        calc(var(--r) * 0.8547) calc(var(--r) * -0.5226) 0.5px 0.16px #9ee8edcf, calc(var(--r) * 0.8855) calc(var(--r) * -0.4981) 0.5px 0.19px #afece0be,
+        calc(var(--r) * 0.4121) calc(var(--r) * -0.8923) 0.5px 0.16px #a5d5f292, calc(var(--r) * 0.2527) calc(var(--r) * -0.9775) 0.5px 0.18px #a9ccf48c,
+        calc(var(--r) * 0.6898) calc(var(--r) * -0.7175) 0.5px 0.50px #a7d1f3a8, calc(var(--r) * 0.8193) calc(var(--r) * -0.5353) 0.5px 0.16px #a9ebe5d0,
+        calc(var(--r) * 0.9874) calc(var(--r) * -0.2187) 0.5px 0.16px #a8eae58c, calc(var(--r) * 0.7259) calc(var(--r) * -0.6858) 3px 0.62px #a7eae6c2,
+        calc(var(--r) * 0.5951) calc(var(--r) * -0.7954) 0.5px 0.16px #a2dfefa5, calc(var(--r) * 0.7880) calc(var(--r) * -0.6112) 0.5px 0.17px #acebe2c0,
+        calc(var(--r) * 0.6226) calc(var(--r) * -0.7849) 0.5px 0.16px #acc3f7ae, calc(var(--r) * 0.9356) calc(var(--r) * -0.3996) 0.5px 0.19px #a2e9eab4,
+        calc(var(--r) * 0.9389) calc(var(--r) * -0.3300) 0.5px 0.19px #b5eddbbb, calc(var(--r) * 0.7062) calc(var(--r) * -0.6752) 0.5px 0.31px #9fe4eec5,
+        calc(var(--r) * 0.9214) calc(var(--r) * -0.3890) 0.5px 0.49px #adece1bc, calc(var(--r) * 0.8905) calc(var(--r) * -0.4893) 0.5px 0.35px #a5eae8c8,
+        calc(var(--r) * 0.8128) calc(var(--r) * -0.5798) 0.5px 0.33px #a7eae6c0, calc(var(--r) * 0.0218) calc(var(--r) * -1.0437) 0.5px 0.45px #b8a4ff52,
+        calc(var(--r) * 0.9159) calc(var(--r) * -0.3910) 0.5px 0.42px #9ee8edd6, calc(var(--r) * 0.8471) calc(var(--r) * -0.5249) 0.5px 0.25px #afece0bd,
+        calc(var(--r) * 0.9182) calc(var(--r) * -0.3803) 0.5px 0.16px #a9eae5a3, calc(var(--r) * 0.9193) calc(var(--r) * -0.3851) 3px 0.89px #a6eae7c1,
+        calc(var(--r) * 0.2550) calc(var(--r) * -0.9725) 3px 0.61px #acc4f69c, calc(var(--r) * 0.5114) calc(var(--r) * -0.8559) 3px 0.83px #a6d2f3ce,
+        calc(var(--r) * 0.4537) calc(var(--r) * -0.8690) 0.5px 0.16px #a2ddf0aa, calc(var(--r) * 0.8092) calc(var(--r) * -0.5805) 0.5px 0.37px #acebe2cb,
+        calc(var(--r) * 0.8722) calc(var(--r) * -0.4414) 0.5px 0.20px #9fe8ecbe, calc(var(--r) * 0.9229) calc(var(--r) * -0.3773) 0.5px 0.16px #b8eed9ba,
+        calc(var(--r) * 0.8623) calc(var(--r) * -0.4930) 0.5px 0.29px #abebe3a1, calc(var(--r) * 0.7238) calc(var(--r) * -0.6593) 0.5px 0.21px #9fe4eec9,
+        calc(var(--r) * 0.6831) calc(var(--r) * -0.7471) 0.5px 0.16px #a4d8f1a5, calc(var(--r) * 0.9647) calc(var(--r) * -0.3094) 0.5px 0.41px #aaebe4bb,
+        calc(var(--r) * 0.8786) calc(var(--r) * -0.4723) 0.5px 0.26px #b1ecdfb8, calc(var(--r) * 0.6960) calc(var(--r) * -0.7376) 0.5px 0.16px #a7d1f39e,
+        calc(var(--r) * 0.6805) calc(var(--r) * -0.7552) 0.5px 0.41px #9fe4eec4, calc(var(--r) * 0.4674) calc(var(--r) * -0.8953) 0.5px 0.16px #adc1f7b1,
+        calc(var(--r) * 0.9644) calc(var(--r) * -0.1892) 0.5px 0.40px #aeece1a5, calc(var(--r) * 0.7436) calc(var(--r) * -0.6911) 0.5px 0.16px #a4e9e89f,
+        calc(var(--r) * 0.5856) calc(var(--r) * -0.8442) 0.5px 0.44px #afbbf9d2, calc(var(--r) * 0.7902) calc(var(--r) * -0.6084) 0.5px 0.16px #a2def0bf,
+        calc(var(--r) * 0.7145) calc(var(--r) * -0.6997) 0.5px 0.18px #9fe5eed0, calc(var(--r) * 0.4153) calc(var(--r) * -0.9262) 0.5px 0.16px #a5d7f2ac,
+        calc(var(--r) * 0.8008) calc(var(--r) * -0.5877) 0.5px 0.20px #a3daf1ac, calc(var(--r) * 0.7599) calc(var(--r) * -0.6736) 0.5px 0.30px #a1e1efcc,
+        calc(var(--r) * 0.9631) calc(var(--r) * -0.2587) 0.5px 0.16px #b5eddba9, calc(var(--r) * 0.6783) calc(var(--r) * -0.7777) 0.5px 0.55px #a1e9ebd7,
+        calc(var(--r) * 0.4020) calc(var(--r) * -0.8984) 0.5px 0.16px #b2b4fba2, calc(var(--r) * 0.8774) calc(var(--r) * -0.5112) 0.5px 0.22px #a9eae5ba,
+        calc(var(--r) * 0.7504) calc(var(--r) * -0.6859) 0.5px 0.53px #9fe5eec6, calc(var(--r) * 0.7913) calc(var(--r) * -0.6005) 0.5px 0.22px #a6d4f2a3,
+        calc(var(--r) * 0.2247) calc(var(--r) * -0.9716) 0.5px 0.32px #adc0f875, calc(var(--r) * 0.7890) calc(var(--r) * -0.6183) 3px 0.66px #a7eae6ad,
+        calc(var(--r) * 0.2853) calc(var(--r) * -0.9630) 0.5px 0.20px #a7d1f39e, calc(var(--r) * 0.6070) calc(var(--r) * -0.7766) 0.5px 0.23px #a8cef4a6,
+        calc(var(--r) * 0.4813) calc(var(--r) * -0.8706) 0.5px 0.22px #a6d3f2bc, calc(var(--r) * 0.6574) calc(var(--r) * -0.7259) 3px 0.76px #a4d7f1ba,
+        calc(var(--r) * 0.8102) calc(var(--r) * -0.5889) 0.5px 0.19px #a3dbf0ce, calc(var(--r) * 0.5335) calc(var(--r) * -0.8405) 0.5px 0.27px #aebef8ab,
+        calc(var(--r) * 0.9291) calc(var(--r) * -0.3632) 3px 0.73px #b5eddb9a, calc(var(--r) * 0.9051) calc(var(--r) * -0.4101) 0.5px 0.16px #a6eae799;
+}
+/* (the end of the small flock) */
 .startup-logo__name {
     position: relative;
     width: var(--sb-logo-loading-width);
@@ -284,6 +789,8 @@ body {
     align-items: center;
     flex-direction: column;
     gap: 18px;
+    animation: sb-wake 1.4s ease-out 1.5s both;
+    will-change: opacity;
 }
 /* The breath guide (.sb-breath-guide) and the boot's progress (.sb-progress-line), which follows
    the boot's real milestones (src/ui/startup-progress.js). */
@@ -412,6 +919,7 @@ body {
    its wordmark in place beside the arriving title until the cover was removed. */
 .startup-shell:is(.sb-lit--static, .sb-lit--paused):not(.is-warp-out) :is(
     .startup-shell__haze, .startup-shell__motes i, .startup-shell__stars,
+    .startup-logo__flock, .startup-logo__flock b, .startup-logo__flock i,
     .startup-logo__glow, .startup-logo__name-text, .startup-logo__tile,
     .startup-breath__word, .startup-progress::after
 ) { animation-play-state: paused !important; }
@@ -422,21 +930,38 @@ body {
 .startup-shell.sb-warp-arming .startup-logo__name-text,
 .startup-shell.sb-warp-arming .startup-logo { animation: none; }
 .startup-shell.sb-warp-arming .startup-logo__glow { opacity: 0.87; transform: scale(1.04); }
+/* The exit is first light. The night opens onto the world behind it early in the opening (the
+   world's own dawn and the flock pouring up out of it are the show, and a slow veil hid them):
+   the sky goes first, the light from below swells and goes with it, the small flock lets go, and
+   the wordmark grows into the title.
+   Every part of it leaves slowly at first. The moment the world is first drawn at full size the
+   GPU is at its busiest, and a frame or two can come late there: what has barely begun to move
+   shows nothing of it, where a fast start jumped. */
 .startup-shell.is-warp-out { pointer-events: none; }
 .startup-shell.is-warp-out::before,
 .startup-shell.is-warp-out > :not(.startup-logo),
 .startup-shell.is-warp-out .startup-logo__glow,
 .startup-shell.is-warp-out .startup-logo__image {
-    animation: sb-background-open var(--sb-opening-duration, 3200ms) ease-in-out both;
+    animation: sb-background-open var(--sb-opening-duration, 3200ms) cubic-bezier(0.3, 0, 0.4, 1) both;
+}
+.startup-shell.is-warp-out > .startup-shell__dawn {
+    animation-name: sb-dawn-open;
+    animation-timing-function: ease-in-out;
+}
+.startup-shell.is-warp-out .startup-shell__first-light {
+    animation: sb-first-light calc(var(--sb-opening-duration, 3200ms) * 0.6) cubic-bezier(0.4, 0, 0.3, 1) both;
+}
+.startup-shell.is-warp-out .startup-logo__ring {
+    animation: sb-ring-release calc(var(--sb-opening-duration, 3200ms) * 0.36) cubic-bezier(0.5, 0, 0.5, 1) both;
 }
 .startup-shell.is-warp-out .startup-loading,
 .startup-shell.is-warp-out .startup-logo__tagline {
     /* Clear the supporting copy before the growing wordmark reaches its line. */
-    animation: sb-tagline-release 240ms ease-out both;
+    animation: sb-tagline-release 420ms ease-in-out both;
 }
 .startup-shell.is-warp-out .startup-logo__name-text {
     transform-origin: center;
-    animation: sb-wordmark-connect var(--sb-opening-duration, 3200ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: sb-wordmark-connect var(--sb-opening-duration, 3200ms) cubic-bezier(0.42, 0, 0.16, 1) both;
 }
 .startup-shell.is-hidden { opacity: 0; pointer-events: none; transition-duration: 1.2s; }
 .startup-shell.is-hidden .startup-logo { animation: sb-logo-depart 1.2s ease-in-out both; }
@@ -498,7 +1023,48 @@ body {
 @keyframes sb-logo-depart { to { opacity: 0; transform: translateY(-20px) scale(1.025); } }
 @keyframes sb-background-open {
     0% { opacity: 1; }
-    75%, 100% { opacity: 0; }
+    44%, 100% { opacity: 0; }
+}
+/* The light from below holds while the first light swells in it, then goes. */
+@keyframes sb-dawn-open {
+    0%, 14% { opacity: 1; transform: scale(1); }
+    56%, 100% { opacity: 0; transform: scale(1.14); }
+}
+@keyframes sb-first-light {
+    0% { opacity: 0; transform: scale(0.86); }
+    46% { opacity: 1; }
+    100% { opacity: 0; transform: scale(1.3); }
+}
+/* The small flock lets go: it drifts a little wider and is gone as the first light swells. (Flung
+   out across the frame it was a drawn ring sweeping the sky.) */
+@keyframes sb-ring-release {
+    0% { opacity: 1; transform: scale(1); }
+    100% { opacity: 0; transform: scale(1.2); }
+}
+/* Entrances: each runs from its start to the element's own settled style. */
+@keyframes sb-wake { from { opacity: 0; } }
+@keyframes sb-dawn-rise { from { opacity: 0; transform: translate3d(0, 10%, 0) scale(0.96); } }
+@keyframes sb-ring-arrive { from { opacity: 0; transform: scale(0.86); } }
+/* The ring opens on the in-breath (40 % of the breath) and draws in on the out-breath; its two
+   lights trade places as it does. */
+@keyframes sb-flock-circle { to { transform: rotate(-360deg); } }
+@keyframes sb-flock-circle-far {
+    from { transform: rotate(180deg); }
+    to { transform: rotate(-180deg); }
+}
+/* The ring opens on the in-breath (40 % of the breath) and draws in on the out-breath (its
+   height stays 0.655 of its width), and its two bands trade their light as it does. */
+@keyframes sb-breath-ring {
+    0%, 100% { transform: scale(0.96, 0.629); }
+    40% { transform: scale(1.04, 0.681); }
+}
+@keyframes sb-flock-light {
+    0%, 100% { opacity: 0.34; }
+    40% { opacity: 1; }
+}
+@keyframes sb-flock-light-far {
+    0%, 100% { opacity: 0.85; }
+    40% { opacity: 0.4; }
 }
 @keyframes sb-tagline-release { to { opacity: 0; } }
 @keyframes sb-wordmark-connect {

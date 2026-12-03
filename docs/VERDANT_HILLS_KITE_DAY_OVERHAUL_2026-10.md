@@ -625,7 +625,8 @@ time; a game in which the clears were earned by play.
 at 1280 × 720 (the capture is byte-identical from run to run), with a slight lift in saturation
 and contrast, baked as a 512 × 512 circle on a transparent ground. `icon=1` is a long lens on
 the kites over the valley under the oak's leaves, with the swing hidden so its ropes do not
-cross them.
+cross them. (Superseded 2026-12-02: re-baked from today's sky with a wider lens, recipe in
+`docs/THEME_ICON_AUDIT_2026-10-23.md`.)
 
 ## What was removed
 

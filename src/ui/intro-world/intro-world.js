@@ -12,12 +12,19 @@
  *     menu (the light lower, calmer; the murmuration on a circuit round the stage card, down the
  *     free gutters of the layout, in the current mode's light, with a thread of light from the
  *     current row into the card), blended over a second and a half;
- *   - the gathering: on every third breath on the title the whole flock pours into a ring of
- *     light fitted to the wordmark, and a wave of light leaves it as the ring closes; behind the
- *     menu, on the same breath, it closes round the stage card into a frame of light;
+ *   - the gatherings: every few breaths on the title the whole flock pours into a formation of
+ *     light fitted to the wordmark (a halo, a spiral, twin rings, a lotus, a frame, an eye, two
+ *     arcs, a halo condensed like mist), each with its own way in and out and its own interval,
+ *     and a wave of light leaves it as it closes; behind the menu the same breaths close it
+ *     round the stage card into a frame, a frame of two streams, a frame a bead of light runs
+ *     round, or draw it in to a comet that laps the card;
+ *   - the modes: the current mode lends the flock, the veils and the glow from below its light,
+ *     and gives the flock a temper of its own (intro-world-core.js `MODE_CHARACTERS`); a change
+ *     of mode runs down the flock as a pulse of the new light;
  *   - the music: the flock swells and brightens with the soundtrack's level;
- *   - the player's touch: the pointer's parallax, a click that sends a pulse of light along the
- *     flock, the begin wave when the title is dismissed.
+ *   - the player's touch: the pointer's parallax, the flock parting round the pointer, a click
+ *     that sends a ripple through the sky and a pulse of light along the flock, the begin wave
+ *     when the title is dismissed.
  * Everything is a function of time except what the player does, so `seek(t)` reproduces any
  * moment of the opening (the playground's fixed-time captures).
  */
@@ -25,12 +32,17 @@
 import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
 import {
+    CALM_CHARACTER,
+    CHARACTER_KEYS,
     FLOCK_POINTS,
-    GATHER,
+    FORMATIONS,
+    MENU_FORMS,
+    MODE_CHARACTERS,
     MODE_HUES,
     MURMURATION,
     OPENING_RISE,
     OPENING_SECONDS,
+    TAU,
     breathAt,
     cameraPoseAt,
     clamp01,
@@ -53,21 +65,37 @@ import { createVeils } from './intro-world-veils.js';
 import { createMurmuration } from './intro-world-murmuration.js';
 import { createMotes } from './intro-world-motes.js';
 
-/** Content per tier (the intro renderer maps its HIGH / MEDIUM / LOW budget onto these). */
+/**
+ * Content per tier (the intro renderer maps its HIGH / MEDIUM / LOW budget onto these). `streak`:
+ * how far the motes draw out along their flight (fewer motes each carry more light, and a long
+ * bright dash reads as a grain of rice, not as silk).
+ */
 export const WORLD_TIERS = Object.freeze({
     High: {
-        murmuration: 110000, motes: 1800, grain: true, bevel: 3, post: 'High', dprCap: 2,
+        murmuration: 110000, motes: 1800, grain: true, glints: true, streak: 1, post: 'High', dprCap: 2,
     },
     Medium: {
-        murmuration: 52000, motes: 1100, grain: true, bevel: 2, post: 'Medium', dprCap: 1.5,
+        murmuration: 52000, motes: 1100, grain: true, glints: false, streak: 0.8, post: 'Medium', dprCap: 1.5,
     },
     Low: {
-        murmuration: 18000, motes: 600, grain: false, bevel: 1, post: 'Low', dprCap: 1,
+        murmuration: 18000, motes: 600, grain: false, glints: false, streak: 0.45, post: 'Low', dprCap: 1,
     },
 });
 
 const MODE_SECONDS = 1.6;
 const BEGIN_WAVE_SECONDS = 1.7;
+const TOUCH_WAVE_SECONDS = 1.5;
+const GATHER_WAVE_SECONDS = 2.4;
+/** How fast the flock takes a new mode's temper, and the sky its light. */
+const CHARACTER_GLIDE = 4.6;
+/** Its length comes on slower: the tail has a long way to travel round the card. */
+const SPAN_GLIDE = 1.5;
+const TINT_GLIDE = 3.2;
+/** The pointer's hold on the flock: its reach (frame heights), and how long it lasts once still. */
+const POINTER_REACH = 0.075;
+const POINTER_LINGER = 2.4;
+/** How far the motes draw out along their flight at rest. */
+const STREAK = 1.15;
 /** The murmuration's light at 110 000 motes; fewer motes each carry more (the same total light). */
 const MURMUR_GAIN = 1.25;
 const MURMUR_REFERENCE = 110000;
@@ -102,6 +130,10 @@ export class IntroWorld {
             aspect: uniform(16 / 9),
             light: uniform(new THREE.Vector4(0, 1, 1, 1)),
             haloDir: uniform(new THREE.Vector3(0, 0.02, -1)),
+            // The sky: the wake's front (an angle from the title), the river of stars' gain,
+            // one pixel's angle. The mode's light on the glow: rgb, amount.
+            sky: uniform(new THREE.Vector3(9, 1, 0.0007)),
+            tint: uniform(new THREE.Vector4(0, 0, 0, 0)),
             unfurl: uniform(1),
             veilGain: uniform(1),
             moteGain: uniform(1),
@@ -122,6 +154,21 @@ export class IntroWorld {
         this.menuAt = -Infinity;
         this.pointer = { x: 0, y: 0 };
         this.pointerTarget = { x: 0, y: 0 };
+        // Where the pointer is on the screen (it parts the flock), and its hold while it moves.
+        this.pointerAt = { x: 0, y: 0 };
+        this.pointerMovedAt = -Infinity;
+        this.pointerHold = 0;
+        this.pointerHeld = null;
+        // The clocks a mode's temper paces: the flock's flight, its folds, its beads of light.
+        this.flight = 0;
+        this.stir = 0;
+        this.beadPhase = 0;
+        this.character = { ...CALM_CHARACTER };
+        this.characterLead = { ...CALM_CHARACTER };
+        this.characterTarget = CALM_CHARACTER;
+        this.modeKey = null;
+        this.skyTint = [0, 0, 0];
+        this.touchWave = null;
         this.audio = 0;
         this.motion = 1;
         this.motionTarget = 1;
@@ -153,7 +200,7 @@ export class IntroWorld {
     build(scene) {
         this.scene = scene;
         this.grain = bakeGrainTexture(128);
-        this.sky = createSky(this.u, this.grain, { grain: this.tier.grain });
+        this.sky = createSky(this.u, this.grain, { grain: this.tier.grain, glints: this.tier.glints });
         this.veils = createVeils(this.u, this.grain);
         this.murmuration = createMurmuration(this.u, { count: this.tier.murmuration });
         this.murmuration.setGain(MURMUR_GAIN * (MURMUR_REFERENCE / this.tier.murmuration));
@@ -204,12 +251,26 @@ export class IntroWorld {
         } else {
             this.modeHueOn = 0;
         }
+        const mode = next?.mode ?? null;
+        // A new mode: its light runs down the flock as a pulse, from its head.
+        if (mode && this.modeKey && mode !== this.modeKey && this.onStage > 0.5) {
+            this.pulse = { at: this.time, s: 0, amp: 0.75 };
+            this.flockFlash = Math.max(this.flockFlash, 0.16);
+        }
+        this.modeKey = mode;
+        this.characterTarget = (mode && MODE_CHARACTERS[mode]) || CALM_CHARACTER;
         if (next && !this.flown) this.flown = LAYOUT_RECTS.reduce((all, key) => ({ ...all, [key]: next[key] ? { ...next[key] } : null }), {});
     }
 
     setPointer(x, y) {
         this.pointerTarget.x = Math.max(-1, Math.min(1, x || 0));
         this.pointerTarget.y = Math.max(-1, Math.min(1, y || 0));
+        this.pointerMovedAt = this.time;
+    }
+
+    /** Hold the pointer's grip on the flock at a strength (fixed-time captures), or null to free it. */
+    holdPointer(strength) {
+        this.pointerHeld = Number.isFinite(strength) ? clamp01(strength) : null;
     }
 
     setAudio(level) {
@@ -283,6 +344,7 @@ export class IntroWorld {
      */
     pick(ndcX, ndcY) {
         if (!this.camera || !this._flockLine) return false;
+        this.touchWave = { at: this.time, x: ndcX * 0.5 + 0.5, y: 0.5 - ndcY * 0.5 };
         let best = -1;
         let bestD = Infinity;
         this._flockLine.forEach((p, i) => {
@@ -293,7 +355,7 @@ export class IntroWorld {
             }
         });
         if (best < 0 || bestD > 0.5) return false;
-        this.pulse = { at: this.time, s: best / (this._flockLine.length - 1) };
+        this.pulse = { at: this.time, s: best / (this._flockLine.length - 1), amp: 1 };
         return true;
     }
 
@@ -307,8 +369,28 @@ export class IntroWorld {
         this.time += step;
         this.pointer.x = damp(this.pointer.x, this.pointerTarget.x, 2.2, step);
         this.pointer.y = damp(this.pointer.y, this.pointerTarget.y, 2.2, step);
+        this.pointerAt.x = damp(this.pointerAt.x, this.pointerTarget.x, 16, step);
+        this.pointerAt.y = damp(this.pointerAt.y, this.pointerTarget.y, 16, step);
+        const moving = this.time - this.pointerMovedAt < POINTER_LINGER;
+        this.pointerHold = this.pointerHeld ?? damp(this.pointerHold, moving ? 1 : 0, moving ? 5 : 1.4, step);
         this.motion = damp(this.motion, this.motionTarget, 2.5, step);
         this.flockFlash *= Math.exp(-step * 2.4);
+        // The mode's temper comes on over a breath of a second, and paces the flock's clocks. It
+        // follows a value that itself follows the mode, so it starts and lands softly: a flock
+        // that took a new length at full speed from the first frame lurched.
+        const c = this.character;
+        const lead = this.characterLead;
+        const to = this.characterTarget;
+        for (const key of CHARACTER_KEYS) {
+            const rate = key === 'span' ? SPAN_GLIDE : CHARACTER_GLIDE;
+            lead[key] = damp(lead[key], to[key], rate, step);
+            c[key] = damp(c[key], lead[key], rate, step);
+        }
+        this.flight += step * c.pace;
+        this.stir += step * c.stir;
+        this.beadPhase += step * c.beadPace;
+        const lend = this.modeHueOn * this.onStage;
+        for (let i = 0; i < 3; i++) this.skyTint[i] = damp(this.skyTint[i], this.modeHue[i] * lend, TINT_GLIDE, step);
         this.glideLayout(step);
         this.pose();
     }
@@ -376,8 +458,16 @@ export class IntroWorld {
             this.menuAt = -Infinity;
         }
         this.pointer = { ...this.pointerTarget };
+        this.pointerAt = { ...this.pointerTarget };
+        this.pointerHold = this.pointerHeld ?? 0;
         this.motion = this.motionTarget;
         this.riseBase = riseClock(this.time) * (0.35 + 0.65 * this.motion);
+        // A seek lands where the mode's temper has long since come on.
+        this.character = { ...this.characterTarget };
+        this.characterLead = { ...this.characterTarget };
+        this.flight = this.time * this.character.pace;
+        this.stir = this.time * this.character.stir;
+        this.beadPhase = this.time * this.character.beadPace;
         // A seek lands where the layout has long since settled.
         const onMenu = this.mode === 'menu' && this.layout;
         this.onStage = onMenu ? 1 : 0;
@@ -388,6 +478,8 @@ export class IntroWorld {
         }
         this.threadAmount = onMenu && this.threadFits(this.layout) ? 1 : 0;
         this.tintLine(null);
+        const lend = this.modeHueOn * this.onStage;
+        this.skyTint = this.modeHue.map((v) => v * lend);
         this.pose();
     }
 
@@ -414,14 +506,20 @@ export class IntroWorld {
         // The world is luminous from its first frame (the eye starts in the light below); the
         // opening adds the veils, the halo and the last of the light.
         // The veils are the murmuration's sky now, not the show: they keep to a quieter light.
-        u.veilGain.value = (0.7 + 0.3 * open.light) * (1 - 0.45 * menu) * 0.55;
+        u.veilGain.value = (0.7 + 0.3 * open.light) * (1 - 0.4 * menu) * 0.62 * (1 + this.audio * 0.2);
         u.moteGain.value = (0.7 + 0.3 * open.light) * (1 - 0.25 * menu) * (1 + this.audio * 0.35);
         const haloGain = (1 - menu) * open.halo * (this.titleRect ? 1 : 0.6);
-        const hazeGain = (0.85 + 0.15 * open.light) * (1 - 0.18 * menu);
+        // The first light: the glow from below swells as the world opens, and settles.
+        const hazeGain = (0.85 + 0.15 * open.light) * (1 - 0.18 * menu) * (1 + 0.8 * open.dawn);
         u.light.value.set(breath, hazeGain, haloGain * (1 + this.audio * 0.4), 0.7 + 0.3 * open.light);
+        // The current mode's light on the glow and the veils.
+        const tint = this.skyTint;
+        const lent = Math.max(tint[0], tint[1], tint[2]);
+        u.tint.value.set(tint[0], tint[1], tint[2], 0.22 * clamp01(lent));
 
         this.updateCamera(open, breath, menu);
         this.updateHalo();
+        this.poseSky(open, menu);
         this.poseMurmuration(open, breath, menu);
         this.sky.follow(this.camera);
     }
@@ -459,18 +557,38 @@ export class IntroWorld {
     }
 
     /**
-     * The gathering in progress, if any: how far the flock has poured into the ring and the flash
-     * as it closes. Every third breath, on the title only (behind the menu the ring would cross
-     * the navigation); never during the opening or under reduced motion.
+     * The sky: the wake's front as the world opens (the stars and the river come up behind it),
+     * the river of stars (quieter behind the menu) and one pixel's angle (the stars are sized by
+     * it).
+     */
+    poseSky(open, menu) {
+        const cam = this.camera;
+        if (!cam) return;
+        const tanHalf = Math.tan((cam.fov * Math.PI) / 360);
+        const px = (2 * tanHalf) / Math.max(1, this.viewport.height);
+        let wake = 0;
+        if (this.opening) {
+            const reach = Math.atan((0.04 + open.wave * 1.25) * 2 * tanHalf);
+            wake = reach + smoothstep(0.9, 1, open.wave) * 8;
+        }
+        this.u.sky.value.set(wake, 1 - 0.4 * menu, px);
+    }
+
+    /**
+     * The gathering in progress, if any: its formation, how far the flock has poured into it and
+     * the flash as it closes. On the title only (behind the menu the same breath closes it round
+     * the card); never during the opening or under reduced motion.
      */
     gatheringNow(menu) {
         const slot = gatherSlot(this.time);
         if (!slot || !this.opening || this.openingProgress() < 1 || this.motion < 0.5) return null;
         // It lets go as the menu comes in.
-        const phase = gatherPhase(slot.tau);
+        const phase = gatherPhase(slot.tau, slot.form);
         const away = 1 - smoothstep(0, 0.5, menu);
         if (away <= 0) return null;
-        return { ...phase, join: phase.join * away, tau: slot.tau };
+        return {
+            ...phase, join: phase.join * away, tau: slot.tau, k: slot.k, form: slot.form,
+        };
     }
 
     /** A screen fraction (y down) on the plane z, through the live camera. */
@@ -551,16 +669,24 @@ export class IntroWorld {
         return list;
     }
 
-    /** The ring stands round the wordmark and its tagline, wherever the camera has drifted. */
+    /**
+     * The formation stands round the wordmark and its tagline, wherever the camera has drifted:
+     * its ring is fitted to them, and each formation takes its own size against that ring.
+     */
     fitRing(m) {
         const r = this.titleRect;
-        if (!r) return;
+        const [sx, sy] = m.form.scale;
+        if (!r) {
+            m.ring[2] *= sx;
+            m.ring[3] *= sy;
+            return;
+        }
         const { width: W, height: H } = this.viewport;
         const { z } = MURMURATION;
         const cx = (r.x + r.width / 2) / W;
         const cy = (r.y + r.height * 0.56) / H;
-        const ax = Math.min((r.width * 0.73 + 30) / W, 0.47) * m.ringBreath;
-        const ay = Math.min((r.height * 0.73 + 100) / H, 0.44) * m.ringBreath;
+        const ax = Math.min((r.width * 0.73 + 30) / W, 0.47) * m.ringBreath * sx;
+        const ay = Math.min((r.height * 0.73 + 100) / H, 0.44) * m.ringBreath * sy;
         const [x, y] = this.toPlane(cx, cy, z);
         const [xr] = this.toPlane(cx + ax, cy, z);
         const yt = this.toPlane(cx, cy - ay, z)[1];
@@ -600,24 +726,39 @@ export class IntroWorld {
         });
     }
 
-    /** Behind the menu the same breath closes the flock round the stage card, and lets it go. */
+    /**
+     * Behind the menu the same breaths gather the flock round the stage card, each in its turn
+     * (intro-world-core.js `MENU_FORMS`): a frame, a comet that laps the card, a frame of two
+     * streams, a frame a bead of light runs round.
+     */
     closingNow() {
         const slot = gatherSlot(this.time);
         if (!slot || this.motion < 0.5 || this.onStage <= 0) return null;
-        const phase = gatherPhase(slot.tau);
+        const phase = gatherPhase(slot.tau, slot.form);
         const here = smoothstep(0.5, 1, this.onStage);
-        return { join: phase.join * here, flash: phase.flash * here };
+        return {
+            join: phase.join * here,
+            flash: phase.flash * here,
+            through: phase.through,
+            here,
+            form: MENU_FORMS[slot.k % MENU_FORMS.length],
+        };
     }
 
     poseMurmuration(open, breath, menu) {
         const cam = this.camera;
         if (!cam) return;
         const { aspect } = this.viewport;
+        const c = this.character;
         const gathering = this.gatheringNow(menu);
         const closing = this.closingNow();
-        this.closed = closing ? closing.join : 0;
+        const round = closing?.form ?? MENU_FORMS[0];
+        const framed = closing ? closing.join * round.close : 0;
+        const comet = closing ? closing.join * round.comet : 0;
+        this.closed = framed;
         this._gatherWave = null;
         this.murmuration.setRects(this.panels(menu));
+        const form = gathering?.form ?? FORMATIONS[0];
         const m = murmurationAt({
             time: this.time,
             breath,
@@ -625,27 +766,63 @@ export class IntroWorld {
             menu,
             motion: this.motion,
             gather: gathering ? gathering.join : 0,
-            close: closing ? closing.join : 0,
+            close: framed,
+            flight: this.flight,
+            stir: this.stir,
+            character: c,
+            form,
+            // Each gathering turns at its own pace, from its own place.
+            swirl: gathering ? gathering.tau * 0.3 * form.spin + gathering.k * 2.4 : this.time * 0.3,
+            lap: this.opening ? open.lap : 1,
+            comet,
+            // The comet runs one lap of the card while it lasts.
+            ahead: closing && round.comet ? TAU * easeInOutCubic(closing.through) * closing.here : 0,
         });
         this.fitRing(m);
         // The music: the flock swells and brightens with the soundtrack's level.
         m.width *= 1 + this.audio * 0.12;
         const flash = Math.max(this.flockFlash, gathering ? gathering.flash * 0.6 : 0, closing ? closing.flash * 0.45 : 0);
-        m.light *= (0.3 + 0.7 * open.light) * (1 + flash * 1.2) * (1 + this.audio * 0.55);
+        m.light *= (0.3 + 0.7 * open.light) * (1 + flash * 1.2) * (1 + this.audio * 0.55)
+            * lerp(1, form.light, gathering ? gathering.join : 0);
+        // Its motes draw out along their flight: more as it sweeps in, pours across to the card
+        // or runs its lap, less under reduced motion.
+        const crossing = Math.sin(Math.PI * clamp01(this.onStage));
+        m.streak = STREAK * this.tier.streak * c.streak * (0.3 + 0.7 * this.motion)
+            * (1 + 1.6 * open.surge + 0.9 * crossing + 1.4 * comet);
+        // A frame of two streams stays parted all the way round.
+        const twinned = closing ? closing.join * round.twin : 0;
+        m.split = Math.max(m.split, 0.9 * twinned);
+        m.parted = twinned;
+        m.beads = Math.max(c.beads, closing ? closing.join * round.bead : 0);
+        m.beadPhase = this.beadPhase;
+        m.shed = c.shed * (0.2 + 0.8 * this.motion) * (1 - framed);
+        m.shedWay = c.shedWay;
         if (this.pulse) {
             m.pulse = this.time - this.pulse.at;
             m.pulseAt = this.pulse.s;
-            m.pulseAmp = 1;
+            m.pulseAmp = this.pulse.amp ?? 1;
             if (m.pulse > 4) this.pulse = null;
+        } else if (comet > 0.001) {
+            // The comet's light stands in its head.
+            m.pulse = 0;
+            m.pulseAt = 0.1;
+            m.pulseAmp = comet * 0.7;
         }
         this.murmuration.write(m, MURMURATION.z);
+        // The pointer: where it is on the screen (frame heights, y down) and its hold.
+        this.murmuration.writePointer(
+            (this.pointerAt.x * 0.5 + 0.5) * aspect,
+            0.5 - this.pointerAt.y * 0.5,
+            POINTER_REACH,
+            this.pointerHold * (0.25 + 0.75 * this.motion),
+        );
         const circuit = this.onStage > 0.001 && this.flown?.stage ? stageCircuit(this.flown, aspect) : null;
         const frame = 2 * (cam.position.z - MURMURATION.z) * Math.tan((cam.fov * Math.PI) / 360);
         writeFlockLine(m, this.line, {
             circuit,
             onCircuit: this.onStage,
             risen: this.openingProgress(),
-            toWorld: (x, y, z) => this.toPlane(x, y, z),
+            toWorld: this._toWorld || (this._toWorld = (x, y, z) => this.toPlane(x, y, z)),
             worldPerFrame: frame,
         });
         this.murmuration.writeLine(this.line);
@@ -661,13 +838,12 @@ export class IntroWorld {
             p.x = v.x;
             p.y = v.y;
         });
-        if (gathering) {
-            const sinceLock = gathering.tau - GATHER.approach * 0.96;
-            if (sinceLock >= 0 && sinceLock < 2.4) {
-                const c = this.titleCentre() || { x: 0.5, y: 0.47 };
-                this._gatherWave = { x: c.x, y: c.y, age: sinceLock };
-            }
+        if (gathering && gathering.sinceLock >= 0 && gathering.sinceLock < GATHER_WAVE_SECONDS) {
+            const centre = this.titleCentre() || { x: 0.5, y: 0.47 };
+            this._gatherWave = { x: centre.x, y: centre.y, age: gathering.sinceLock };
         }
+        this._formName = gathering ? form.name : null;
+        this._roundName = closing ? round.name : null;
     }
 
     // ── What the post needs ─────────────────────────────────────────────────────
@@ -697,9 +873,22 @@ export class IntroWorld {
                 });
             }
         }
-        // The gathering: as the ring closes, a wave of light leaves the title.
+        // A touch: a ripple through the sky from where the player touched it.
+        if (this.touchWave) {
+            const k = (this.time - this.touchWave.at) / TOUCH_WAVE_SECONDS;
+            if (k >= 1) this.touchWave = null;
+            else {
+                waves.push({
+                    x: this.touchWave.x,
+                    y: this.touchWave.y,
+                    radius: 0.01 + easeOutCubic(k) * 0.42,
+                    strength: (1 - smoothstep(0.05, 1, k)) * 0.6 * Math.max(0.3, this.motion),
+                });
+            }
+        }
+        // The gathering: as the formation closes, a wave of light leaves the title.
         if (this._gatherWave) {
-            const k = this._gatherWave.age / 2.4;
+            const k = this._gatherWave.age / GATHER_WAVE_SECONDS;
             waves.push({
                 x: this._gatherWave.x,
                 y: this._gatherWave.y,
@@ -714,6 +903,13 @@ export class IntroWorld {
             calm.push({
                 x0: r.x / W, y0: r.y / H, x1: (r.x + r.width) / W, y1: (r.y + r.height) / H, level: 0.35 * (1 - menu),
             });
+            // The begin prompt under it is small type: the light behind it is held lower.
+            const q = r.prompt;
+            if (q) {
+                calm.push({
+                    x0: q.x / W, y0: q.y / H, x1: (q.x + q.width) / W, y1: (q.y + q.height) / H, level: 0.6 * (1 - menu),
+                });
+            }
         }
         return {
             exposure: (0.88 + 0.12 * open.light) * (1 - 0.12 * menu),
@@ -736,6 +932,9 @@ export class IntroWorld {
             motes: this.tier.motes,
             onStage: Math.round(this.onStage * 1000) / 1000,
             thread: Math.round(this.threadAmount * 1000) / 1000,
+            formation: this._formName ?? null,
+            round: this._roundName ?? null,
+            character: this.modeKey,
         };
     }
 

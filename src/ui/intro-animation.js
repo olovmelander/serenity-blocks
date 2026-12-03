@@ -61,6 +61,17 @@ function isElementVisible(element) {
     return element.getClientRects?.().length > 0;
 }
 
+/**
+ * A mode's loading cover (cinematic-loading-overlay.js) is up and opaque over the menu: painted,
+ * still loading and not yet asked to leave.
+ * @returns {boolean}
+ */
+function loadingCoverUp() {
+    if (typeof document === 'undefined') return false;
+    const data = document.getElementById('cinematic-loading-overlay')?.dataset;
+    return Boolean(data && data.phase === 'loading' && data.presented === 'true' && data.leaving !== 'true');
+}
+
 function hasBlockingIntroModal() {
     if (typeof document === 'undefined') return false;
     if (document.body?.classList.contains('serenity-hub-open')) return true;
@@ -379,6 +390,9 @@ export class IntroAnimation {
     shouldDrawFrame() {
         const { container } = this;
         if (container?.style?.display === 'none' || container?.classList?.contains('hidden')) return false;
+        // A mode's loading cover is up over the menu: nothing of the world shows, and the frames
+        // it would draw only take the GPU from the mode that is loading.
+        if (!this.isActive && loadingCoverUp()) return false;
         if (this.fpsCapEnabled === undefined) this.fpsCapEnabled = !readFlag('noThemeFpsCap', false);
         if (!this.fpsCapEnabled) return true;
         return shouldRenderAtTargetFps(this.framePacer, performance.now(), resolveTargetFps());

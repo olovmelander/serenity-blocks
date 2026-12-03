@@ -6,7 +6,9 @@
  *   body.photosensitivity-warning-active   while the launch warning covers the page (its own
  *       style is inline in index.html so it paints with the first frame). Nothing may move
  *       behind the warning: the loading screen's loops are paused here, from their first frame,
- *       so the opening plays whole once the warning lifts; the custom cursor stays away.
+ *       and what arrives on it (the sky, the light, the logo, the ring, the guide) stands as it
+ *       will when settled, so it is all painted while the warning is still and plays from its
+ *       start when the warning lifts; the custom cursor stays away.
  *
  *   html.sb-reduce-flashing   Settings > Visual > Reduce flashing effects. The DOM flashes become
  *       a still highlight or a slow glow. Frame-wide flashes in the worlds and on the board are
@@ -19,15 +21,20 @@ body.photosensitivity-warning-active .startup-shell *::before,
 body.photosensitivity-warning-active .startup-shell *::after {
     animation-play-state: paused !important;
 }
+/* The entrances do not wait at their unseen first frame. Held there, the whole loading screen was
+   painted in the one frame the warning began to leave: on a first launch that frame came 0.7 s
+   late. Standing settled under the still warning, it is painted there, where nothing shows; when
+   the class goes each entrance starts from its beginning, with the black still over it. */
+body.photosensitivity-warning-active .startup-shell :is(
+    .startup-shell__sky, .startup-shell__dawn, .startup-logo, .startup-logo__ring,
+    .startup-logo__tile, .startup-loading
+) {
+    animation: none !important;
+}
+/* (The pointer is the warning's own while it covers the page: its inline style sets it. A rule
+   here for every element under the body made the class's removal restyle the whole page.) */
 body.photosensitivity-warning-active .custom-cursor-container {
     display: none !important;
-}
-body.photosensitivity-warning-active,
-body.photosensitivity-warning-active * {
-    cursor: default;
-}
-body.photosensitivity-warning-active #photosensitivity-warning .photosensitivity-warning__continue {
-    cursor: pointer;
 }
 
 /* ---- Reduce flashing effects --------------------------------------------------------------- */

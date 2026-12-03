@@ -183,8 +183,9 @@
     margin-left: auto;
 }
 
-/* Empty states: one tile, one sentence, one way on. */
-:is(#high-scores-modal, #demo-browser-modal) .sb-empty {
+/* Replays' empty state: one tile, one sentence, one way on. (Records' empty lots have
+   their own page, .hs-empty.) */
+#demo-browser-modal .sb-empty {
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -197,7 +198,7 @@
     text-align: center;
 }
 
-:is(#high-scores-modal, #demo-browser-modal) .sb-empty__icon {
+#demo-browser-modal .sb-empty__icon {
     display: grid;
     place-items: center;
     width: 52px;
@@ -208,7 +209,7 @@
     color: var(--sb-accent);
 }
 
-:is(#high-scores-modal, #demo-browser-modal) .sb-empty__title {
+#demo-browser-modal .sb-empty__title {
     max-width: 34ch;
     margin: 0;
     color: var(--sb-text);
@@ -216,7 +217,7 @@
     text-wrap: balance;
 }
 
-:is(#high-scores-modal, #demo-browser-modal) .sb-empty__text {
+#demo-browser-modal .sb-empty__text {
     max-width: 44ch;
     margin: -4px 0 0;
     color: var(--sb-text-muted);
@@ -224,105 +225,410 @@
     text-wrap: pretty;
 }
 
-:is(#high-scores-modal, #demo-browser-modal) .sb-empty .sb-btn {
+#demo-browser-modal .sb-empty .sb-btn {
     margin-top: 6px;
 }
 
 /* =================================================================================
- * Records (#high-scores-modal)
+ * Records (#high-scores-modal): a skyline you built
+ * The six modes that keep records are six lots on one ground line, and the lots are the
+ * sheet's tab bar. Every game is a column of cells (src/ui/records/skyline-model.js holds
+ * the rules, skyline-view.js draws the cells). Under them is the chosen lot's page: one
+ * line that says what a column and a cell mean, its facts, its list (records-view.js).
+ * Record: docs/MENU_UI_OVERHAUL_2026-10.md §13.
  * ================================================================================ */
 #high-scores-modal {
-    --sb-sheet-w: 720px;
+    --sb-sheet-w: 60rem;
     --sb-accent: var(--sb-gold);
     --sb-accent-rgb: var(--sb-gold-rgb);
+}
+
+/* The panel's light falls from the title's corner. Solid, as every sheet's. */
+#high-scores-modal > .modal-content::before {
+    border-color: var(--sb-line-strong);
+    background:
+        radial-gradient(120% 70% at 0% 0%, rgba(var(--sb-gold-rgb), 0.07), transparent 60%),
+        linear-gradient(180deg, rgb(28, 24, 62) 0%, rgb(12, 10, 30) 100%);
+}
+
+/* The skyline and its page. The skyline stands still and the page scrolls under it; in a
+   short window they scroll as one (see Responsive). */
+#high-scores-modal .hs-scroll {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+/* ---- The skyline: the tab bar ------------------------------------------------------- */
+#high-scores-modal .sk {
+    --sk-cell: 8px;
+    --sk-gap: 2px;
+    /* Rows a column can stand (data-rows: 5 while every lot is empty, a new player's). */
+    --sk-rows: 12;
+    --sk-top: 18px;
+    /* Where the ground line lies in a lot: 6 px under its cells. */
+    --sk-ground: calc(var(--sk-top) + var(--sk-rows) * (var(--sk-cell) + var(--sk-gap)) + 6px);
+    position: relative;
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0;
+    margin: 0 var(--sb-sheet-pad);
+    overflow: hidden;
+    border: 1px solid var(--sb-line);
+    border-radius: var(--sb-r-lg);
+    background: linear-gradient(180deg, rgba(var(--sb-night-rgb), 0.55), rgba(var(--sb-night-rgb), 0.2));
+}
+
+#high-scores-modal .sk[data-rows='5'] {
+    --sk-rows: 5;
+}
+
+/* A lot: its cells standing on the ground line, then its name, its value and what the value
+   counts. The ground line is the lot's own background, so it lies under every lot's cells
+   whether the lots stand six in a row or three by two. */
+#high-scores-modal .sk__lot {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-template-rows: auto auto auto auto;
+    align-content: start;
+    justify-items: start;
+    min-width: 0;
+    margin: 0;
+    padding: var(--sk-top) 12px 14px 14px;
+    border: 0;
+    border-left: 1px solid var(--sb-line);
+    border-radius: 0;
+    background: linear-gradient(var(--sb-line-strong), var(--sb-line-strong)) 0 var(--sk-ground) / 100% 1px no-repeat border-box;
+    box-shadow: none;
+    color: var(--sb-text-muted);
+    font: inherit;
+    letter-spacing: normal;
+    text-align: left;
+    text-transform: none;
+    cursor: pointer;
+}
+
+/* Names and units that wrap (a phone, large text) keep every lot's rows level. */
+@supports (grid-template-rows: subgrid) {
+    #high-scores-modal .sk__lot {
+        grid-row: span 4;
+        grid-template-rows: subgrid;
+    }
+}
+
+#high-scores-modal .sk__lot:first-child {
+    border-left: 0;
+}
+
+/* The lots wear the modes' menu hues (keystone-menu.css --sb-mode). Stillfall's is coral,
+   as in the menu and its own HUD: the mode's identity, not a second primary action. */
+#high-scores-modal :is(.sk__lot, .hs-legend) { --hue: var(--sb-aqua); --hue-rgb: var(--sb-aqua-rgb); }
+#high-scores-modal :is(.sk__lot, .hs-legend)[data-hue='lavender'] { --hue: var(--sb-lavender); --hue-rgb: var(--sb-lavender-rgb); }
+#high-scores-modal :is(.sk__lot, .hs-legend)[data-hue='coral'] { --hue: var(--sb-coral); --hue-rgb: var(--sb-coral-rgb); }
+#high-scores-modal :is(.sk__lot, .hs-legend)[data-hue='gold'] { --hue: var(--sb-gold); --hue-rgb: var(--sb-gold-rgb); }
+#high-scores-modal :is(.sk__lot, .hs-legend)[data-hue='mint'] { --hue: var(--sb-mint); --hue-rgb: var(--sb-mint-rgb); }
+#high-scores-modal :is(.sk__lot, .hs-legend)[data-hue='sky'] { --hue: var(--sb-sky); --hue-rgb: var(--sb-sky-rgb); }
+
+/* The lot's tint is a layer that fades (opacity only): cream under the pointer, the lot's
+   hue once chosen. */
+#high-scores-modal .sk__lot::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: rgb(var(--sb-cream-rgb));
+    opacity: 0;
+    transition: opacity var(--sb-dur-2) var(--sb-ease-lock);
+}
+
+#high-scores-modal .sk__lot:hover::before {
+    opacity: 0.04;
+}
+
+#high-scores-modal .sk__lot[aria-selected='true']::before {
+    background: rgb(var(--hue-rgb));
+    opacity: 0.07;
+}
+
+/* The cells stand on the ground line. The lots not chosen sit back. */
+#high-scores-modal .sk__cells {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--sk-gap);
+    width: 100%;
+    height: calc(var(--sk-rows) * (var(--sk-cell) + var(--sk-gap)));
+    opacity: 0.58;
+    transition: opacity var(--sb-dur-2) var(--sb-ease-lock);
+}
+
+/* Columns that stand apart (a chapter, a session): 5 px more between them, and never wider
+   than the lot (more columns stand closer, on whole pixels so no cell blurs). */
+#high-scores-modal .sk__lot--spaced .sk__cells {
+    gap: calc(var(--sk-gap) + 5px);
+    gap: clamp(var(--sk-gap), round(down, calc((100% - var(--sk-cols, 7) * var(--sk-cell)) / (var(--sk-cols, 7) - 1)), 1px), calc(var(--sk-gap) + 5px));
+}
+
+#high-scores-modal .sk__col {
+    display: flex;
+    flex: none;
+    flex-direction: column-reverse;
+    gap: var(--sk-gap);
+}
+
+#high-scores-modal .sk__col i {
+    display: block;
+    width: var(--sk-cell);
+    height: var(--sk-cell);
+    border-radius: 2.5px;
+    background: var(--hue);
+}
+
+#high-scores-modal .sk__col i.is-off { background: rgba(var(--sb-cream-rgb), 0.09); }
+/* Gold is "your best" in the game lots (and Odyssey's own hue). */
+#high-scores-modal .sk__col i.is-best { background: var(--sb-gold); }
+#high-scores-modal .sk__col i.is-last { background: transparent; box-shadow: inset 0 0 0 1px var(--hue); }
+/* Odyssey's own hue is gold, so there a cleared orb is a soft gold and a three-star orb the full one. */
+#high-scores-modal .sk__lot[data-hue='gold'] .sk__col i.is-on,
+#high-scores-modal .hs-legend[data-hue='gold'] .hs-legend__key.is-on { background: rgba(var(--sb-gold-rgb), 0.5); }
+
+#high-scores-modal .sk__name {
+    margin-top: 19px;
+    font: 600 var(--sb-fs-micro) / 1.2 var(--sb-font-display);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+#high-scores-modal .sk__value {
+    margin-top: 5px;
+    color: var(--sb-text);
+    font: 600 1.1875rem / 1.1 var(--sb-font-display);
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+}
+
+/* A value of nine characters or more (a score in the millions) in smaller numerals. */
+#high-scores-modal .sk__value--long {
+    font-size: 1rem;
+    line-height: 1.3;
+}
+
+#high-scores-modal .sk__unit {
+    margin-top: 2px;
+    color: var(--sb-text-faint);
+    font: 500 var(--sb-fs-caption) / 1.3 var(--sb-font-text);
+}
+
+#high-scores-modal .sk__lot:hover .sk__cells {
+    opacity: 0.8;
+}
+
+/* The chosen lot is lit, named in its hue and marked on the ground line. */
+#high-scores-modal .sk__lot[aria-selected='true'] {
+    color: var(--hue);
+}
+
+#high-scores-modal .sk__lot[aria-selected='true'] .sk__cells {
+    opacity: 1;
+}
+
+#high-scores-modal .sk__lot[aria-selected='true']::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(var(--sk-ground) - 1px);
+    height: 3px;
+    background: var(--hue);
+}
+
+/* Focus is the cream ring inside the lot, never a fill. A controller's focus draws the same
+   ring (its .focus() does not match :focus-visible once the mouse has been used). */
+#high-scores-modal .sk__lot:focus-visible,
+body.sb-input-gamepad #high-scores-modal .sk__lot:focus {
+    outline: 2px solid rgba(var(--sb-cream-rgb), 0.85);
+    outline-offset: -3px;
+    border-radius: var(--sb-r-md);
+}
+
+/* The skyline is built again each time the sheet opens: its columns rise left to right. */
+#high-scores-modal.visible .sk__col {
+    animation: sb-sk-rise var(--sb-dur-3) var(--sb-ease-lock) both;
+    animation-delay: calc(var(--i, 0) * 14ms);
+}
+
+@keyframes sb-sk-rise {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
+}
+
+/* ---- The chosen lot's page ----------------------------------------------------------- */
+#high-scores-modal .hs-body {
+    padding: 18px var(--sb-sheet-pad) 8px;
 }
 
 #high-scores-modal .hs-list {
     padding: 0;
 }
 
+/* What a column and a cell of this lot mean, said once over the facts. */
+#high-scores-modal .hs-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 22px;
+    margin: 0 0 16px;
+    color: var(--sb-text-muted);
+    font: 500 var(--sb-fs-small) / 1.4 var(--sb-font-text);
+}
+
+#high-scores-modal .hs-legend__item {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#high-scores-modal .hs-legend__key {
+    display: inline-block;
+    flex: none;
+    width: 9px;
+    height: 9px;
+    border-radius: 2.5px;
+    background: var(--hue);
+}
+
+#high-scores-modal .hs-legend__key.is-best { background: var(--sb-gold); }
+#high-scores-modal .hs-legend__key.is-last { background: transparent; box-shadow: inset 0 0 0 1px var(--hue); }
+
+/* The lot's facts lead, above its list. */
+#high-scores-modal .hs-stats {
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+#high-scores-modal .hs-stats:empty {
+    display: none;
+}
+
+/* Fact tiles: the name in small caps, then the number. */
+#high-scores-modal .hs-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin: 0;
+}
+
+/* The number sits on the tile's floor, so a row's numbers stay level when one name wraps. */
+#high-scores-modal .hs-stat {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-width: 0;
+    margin: 0;
+    padding: 13px 16px 14px;
+    border: 1px solid var(--sb-line);
+    border-radius: var(--sb-r-md);
+    background: rgba(var(--sb-cream-rgb), 0.03);
+    box-shadow: none;
+}
+
+#high-scores-modal .hs-stat-label {
+    margin: 0;
+    color: var(--sb-text-muted);
+    font: 600 var(--sb-fs-micro) / 1.2 var(--sb-font-display);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+}
+
+#high-scores-modal .hs-stat-value {
+    margin: 7px 0 0;
+    color: var(--sb-text);
+    font: 600 1.5rem / 1.05 var(--sb-font-display);
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+}
+
+/* The list's label: plain small caps over the list (no rule beside it here). */
+#high-scores-modal .sb-sheet__section-title {
+    display: block;
+    margin: 22px 0 10px;
+    color: var(--sb-text-muted);
+    font: 600 var(--sb-fs-label) / 1.2 var(--sb-font-display);
+    letter-spacing: 0.14em;
+}
+
+#high-scores-modal .sb-sheet__section-title::after {
+    content: none;
+}
+
+/* The list is one tile; its rows are parted by hairlines. */
 #high-scores-modal .hs-leaderboard {
     display: flex;
     flex-direction: column;
-    gap: 4px;
     margin: 0;
     padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--sb-line);
+    border-radius: var(--sb-r-md);
     list-style: none;
 }
 
 #high-scores-modal .hs-row {
-    --medal-rgb: var(--sb-cream-rgb);
     display: grid;
     grid-template-columns: 34px minmax(0, 1fr) auto;
     align-items: center;
-    column-gap: 18px;
-    min-height: 62px;
-    padding: 10px 14px 10px 12px;
-    border: 1px solid transparent;
-    border-radius: var(--sb-r-md);
-    background: rgba(var(--sb-cream-rgb), 0.025);
+    column-gap: 14px;
+    min-height: 58px;
+    padding: 0 12px 0 14px;
+    border: 0;
+    border-top: 1px solid var(--sb-line);
+    border-radius: 0;
+    background: none;
     box-shadow: none;
     transform: none;
-    transition:
-        background var(--sb-dur-2) var(--sb-ease-lock),
-        border-color var(--sb-dur-2) var(--sb-ease-lock);
 }
 
 #high-scores-modal .hs-leaderboard--demos .hs-row {
-    grid-template-columns: 34px minmax(0, 1fr) auto 104px;
+    grid-template-columns: 34px minmax(0, 1fr) auto auto;
 }
 
-#high-scores-modal .hs-row:hover {
-    border-color: var(--sb-line);
-    background: rgba(var(--sb-cream-rgb), 0.05);
-    box-shadow: none;
-    transform: none;
-}
-
-#high-scores-modal .hs-row--gold { --medal-rgb: var(--sb-gold-rgb); }
-#high-scores-modal .hs-row--silver { --medal-rgb: 214, 219, 232; }
-#high-scores-modal .hs-row--bronze { --medal-rgb: 226, 170, 128; }
-
-#high-scores-modal .hs-row:is(.hs-row--gold, .hs-row--silver, .hs-row--bronze) {
-    background: linear-gradient(90deg, rgba(var(--medal-rgb), 0.07), rgba(var(--sb-cream-rgb), 0.02) 60%);
-    box-shadow: none;
+#high-scores-modal .hs-row:first-child {
+    border-top: 0;
 }
 
 #high-scores-modal .hs-rank {
     display: grid;
     place-items: center;
-    width: 32px;
-    height: 32px;
-    box-sizing: border-box;
-    border: 1px solid var(--sb-line);
-    border-radius: 9px;
-    color: var(--sb-text-faint);
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: rgba(var(--sb-cream-rgb), 0.06);
+    color: var(--sb-text-muted);
     font: 600 var(--sb-fs-caption) / 1 var(--sb-font-display);
-    font-variant-numeric: tabular-nums;
 }
 
-/* Gold, silver and bronze tiles for the first three. */
-#high-scores-modal .hs-row:is(.hs-row--gold, .hs-row--silver, .hs-row--bronze) .hs-rank {
-    border-color: rgba(var(--medal-rgb), 0.6);
-    background: rgba(var(--medal-rgb), 0.16);
-    color: rgb(var(--medal-rgb));
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
-}
+/* Gold, silver and bronze tiles for the first three; gold alone for a chapter or tier
+   complete and for the match with the most knockouts. */
+#high-scores-modal .hs-row--gold .hs-rank { background: var(--sb-gold); color: #2a2110; }
+#high-scores-modal .hs-row--silver .hs-rank { background: rgba(var(--sb-cream-rgb), 0.78); color: #1c1a2c; }
+#high-scores-modal .hs-row--bronze .hs-rank { background: #d9a37c; color: #2a1a10; }
 
 #high-scores-modal .hs-main {
     min-width: 0;
+    padding: 9px 0;
 }
 
 #high-scores-modal .hs-score {
     color: var(--sb-text);
-    font: 600 1.3125rem / 1 var(--sb-font-display);
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -0.005em;
+    font: 600 var(--sb-fs-heading) / 1.15 var(--sb-font-display);
     text-shadow: none;
 }
 
 #high-scores-modal .hs-meta {
-    margin-top: 7px;
+    margin-top: 3px;
     color: var(--sb-text-muted);
     font: 500 var(--sb-fs-small) / 1.3 var(--sb-font-text);
 }
@@ -333,28 +639,18 @@
     white-space: nowrap;
 }
 
-/* A record set today, a chapter complete: lit in the sheet's gold. */
+/* A record set today, a session sat today. */
 #high-scores-modal .hs-date--lit {
-    color: var(--sb-accent);
-    font-weight: 600;
-}
-
-/* Odyssey's chapter rows: a name, not a number. */
-#high-scores-modal .hs-score--name {
-    font-size: var(--sb-fs-heading);
-    letter-spacing: 0;
+    color: var(--sb-mint);
 }
 
 #high-scores-modal .hs-play {
     --sb-btn-h: 36px;
     justify-self: end;
     gap: 8px;
-    width: auto;
-    height: auto;
-    padding: 0 12px;
-    border-radius: var(--sb-r-sm);
-    font-size: var(--sb-fs-micro);
-    letter-spacing: 0.14em;
+    min-width: 104px;
+    padding: 0 14px;
+    font-size: var(--sb-fs-label);
 }
 
 #high-scores-modal .hs-play svg {
@@ -364,6 +660,7 @@
     stroke-width: 1.4;
 }
 
+/* A game with no replay keeps the column, so the dates stay in line. */
 #high-scores-modal .hs-play--empty {
     display: block;
     min-height: 1px;
@@ -372,64 +669,39 @@
     background: none;
 }
 
-/* The tab's facts lead, above its list. */
-#high-scores-modal .hs-stats {
-    margin: 2px 0 26px;
-    padding: 0;
-    border: 0;
-}
-
-#high-scores-modal .hs-stats:empty {
-    display: none;
-}
-
-/* Fact tiles, in the main-menu stage style: the number, then its name in small caps. */
-#high-scores-modal .hs-stats-grid {
+/* An empty lot's page: what will stand here, and a way to go and play it. */
+#high-scores-modal .hs-empty {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    justify-items: center;
     gap: 8px;
-    margin: 0;
+    padding: 34px 16px 30px;
+    text-align: center;
 }
 
-#high-scores-modal .hs-stat {
-    display: flex;
-    flex-direction: column-reverse;
-    justify-content: flex-end;
-    gap: 10px;
-    margin: 0;
-    padding: 16px 18px 15px;
-    border: 1px solid var(--sb-line);
-    border-radius: var(--sb-r-md);
-    background: rgba(var(--sb-cream-rgb), 0.03);
-    box-shadow: none;
-}
-
-#high-scores-modal .hs-stat-value {
+#high-scores-modal .hs-empty__title {
     margin: 0;
     color: var(--sb-text);
-    font: 600 1.25rem / 1 var(--sb-font-display);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
+    font: 600 1.25rem / 1.2 var(--sb-font-display);
+    text-wrap: balance;
 }
 
-#high-scores-modal .hs-stat-label {
-    margin: 0;
-    color: var(--sb-text-faint);
-    font: 600 var(--sb-fs-micro) / 1.2 var(--sb-font-display);
-    letter-spacing: 0.22em;
-    text-transform: uppercase;
+#high-scores-modal .hs-empty__note {
+    max-width: 46ch;
+    margin: 0 0 12px;
+    color: var(--sb-text-muted);
+    font: 500 var(--sb-fs-body) / 1.5 var(--sb-font-text);
+    text-wrap: pretty;
 }
 
-/* Odyssey: the journey as cells, under its facts. */
-#high-scores-modal .hs-progress {
-    margin-top: 16px;
+#high-scores-modal .hs-foot {
+    padding: 14px var(--sb-sheet-pad) 16px;
 }
 
 /* All modes' lifetime totals: one quiet line beside the hints. */
 #high-scores-modal .hs-all-modes {
     margin: 0;
     color: var(--sb-text-faint);
-    font: 500 var(--sb-fs-small) / 1.4 var(--sb-font-text);
+    font: 500 var(--sb-fs-caption) / 1.4 var(--sb-font-text);
 }
 
 #high-scores-modal .hs-all-modes:empty {
@@ -1198,22 +1470,21 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
 
     #high-scores-modal .hs-row,
     #high-scores-modal .hs-leaderboard--demos .hs-row {
-        grid-template-columns: 32px minmax(0, 1fr) auto;
+        grid-template-columns: 28px minmax(0, 1fr) auto;
         grid-template-areas:
             'rank main play'
             'rank date play';
-        row-gap: 6px;
-        column-gap: 14px;
+        row-gap: 4px;
+        column-gap: 12px;
+        padding-top: 10px;
+        padding-bottom: 10px;
     }
 
     #high-scores-modal .hs-rank { grid-area: rank; }
-    #high-scores-modal .hs-main { grid-area: main; }
+    #high-scores-modal .hs-main { grid-area: main; padding: 0; }
     #high-scores-modal .hs-date { grid-area: date; }
-    #high-scores-modal .hs-play { grid-area: play; }
-
-    #high-scores-modal .hs-stats-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
+    #high-scores-modal .hs-date:empty { display: none; }
+    #high-scores-modal .hs-play { grid-area: play; min-width: 0; }
 
     #demo-browser-modal .demo-browser-toolbar {
         width: 100%;
@@ -1271,6 +1542,94 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
     }
 }
 
+/* ---- Records' skyline by width ---------------------------------------------------------
+   Six lots abreast need the sheet's full width; a little narrower and the cells are 6 px.
+   Under 860 px the lots stand three by two and the facts two by two. On a phone the cells
+   and numerals are smaller, and a name or a unit too long for its lot wraps (the lots' rows
+   stay level: subgrid). Each lot is far larger than a 44 px touch target at every width. */
+@media (max-width: 61.25em) {
+    #high-scores-modal .sk {
+        --sk-cell: 6px;
+    }
+}
+
+@media (max-width: 53.75em) {
+    #high-scores-modal .sk {
+        --sk-cell: 8px;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    #high-scores-modal .sk__lot:nth-child(3n + 1) {
+        border-left: 0;
+    }
+
+    /* The second row's top hairline moves its cells down a pixel, and its ground line with them. */
+    #high-scores-modal .sk__lot:nth-child(n + 4) {
+        border-top: 1px solid var(--sb-line);
+        background-position-y: calc(var(--sk-ground) + 1px);
+    }
+
+    #high-scores-modal .hs-stats-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 32.5em) {
+    #high-scores-modal .sk {
+        --sk-cell: 6px;
+        --sk-gap: 1px;
+        --sk-top: 12px;
+    }
+
+    #high-scores-modal .sk__lot {
+        padding: var(--sk-top) 8px 10px 10px;
+    }
+
+    #high-scores-modal .sk__col i {
+        border-radius: 2px;
+    }
+
+    #high-scores-modal .sk__name {
+        margin-top: 15px;
+    }
+
+    #high-scores-modal .sk__value {
+        margin-top: 4px;
+        font-size: var(--sb-fs-body);
+    }
+
+    #high-scores-modal .sk__value--long {
+        font-size: var(--sb-fs-caption);
+    }
+
+    #high-scores-modal .hs-stat-value {
+        font-size: 1.25rem;
+    }
+}
+
+@media (max-width: 23.4em) {
+    #high-scores-modal .sk {
+        --sk-cell: 5px;
+    }
+}
+
+/* A short window (and the lots three by two in anything but a tall one): the skyline and its
+   page scroll as one, so the page is never squeezed under a skyline that will not move. */
+@media (max-height: 40em), (max-width: 53.75em) and (max-height: 56.25em) {
+    #high-scores-modal .hs-scroll {
+        display: block;
+        overflow-x: hidden;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        scrollbar-color: rgba(var(--sb-cream-rgb), 0.2) transparent;
+    }
+
+    #high-scores-modal .hs-body {
+        overflow: visible;
+    }
+}
+
 /* Touch-first devices have no keys to hint at. */
 @media (hover: none) and (pointer: coarse) {
     :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal) .sb-sheet__hints,
@@ -1282,13 +1641,15 @@ body.sb-input-gamepad #demo-browser-modal .demo-action:focus .demo-action__label
 /* ---- Reduced motion ----------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
     :is(#settings-modal, #high-scores-modal, #demo-browser-modal, #game-over-modal, #demo-complete-modal).visible > .modal-content,
+    #high-scores-modal .sk__col,
     #demo-browser-modal .demo-card,
     #demo-browser-modal .demo-empty,
     :is(#game-over-modal, #demo-complete-modal) .stat-card {
         animation: none !important;
     }
 
-    #high-scores-modal .hs-row,
+    #high-scores-modal .sk__cells,
+    #high-scores-modal .sk__lot::before,
     #demo-browser-modal .demo-card,
     #demo-browser-modal .demo-action,
     #demo-browser-modal .demo-action__label {

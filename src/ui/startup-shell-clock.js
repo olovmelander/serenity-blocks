@@ -71,12 +71,29 @@ export function startupShellShownAtMs() {
 }
 
 /**
+ * The boot has nothing heavy left to hide under the warning: a press no longer holds the black,
+ * and a black already held lifts now (src/ui/photosensitivity-warning.js `release`).
+ */
+export function releasePhotosensitivityWarningHold() {
+    try {
+        photosensitivityWarning()?.release?.();
+    } catch {
+        // the warning is cosmetic to the boot
+    }
+}
+
+/**
  * Resolves once the loading screen has been seen for `ms` (never before the warning lifts), so
  * the ident reads as an intentional ident, not a flash, even when the boot is fast.
+ *
+ * main.js asks this once the first theme is prepared (warmed, or its warm skipped), and nowhere
+ * earlier while the warning is up, so the asking is also the boot's word that the heavy work
+ * the warning was hiding is over.
  * @param {number} ms
  * @returns {Promise<void>}
  */
 export function waitForStartupShellSeen(ms) {
+    releasePhotosensitivityWarningHold();
     return waitForPhotosensitivityWarning().then(() => {
         const remaining = shown ? ms - (now() - shownAtMs) : 0;
         if (remaining <= 0) return undefined;

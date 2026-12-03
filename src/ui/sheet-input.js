@@ -165,6 +165,15 @@ export function menuCoversGame(doc = globalThis.document, { exclude = [], includ
     return Boolean(layer?.getClientRects?.().length);
 }
 
+/**
+ * The part of an open sheet that holds its controls, for the arrow keys and the D-pad: its
+ * panel, or Settings' pause plate while that is the view (pause-plate.js).
+ */
+export function getSheetContainer(element) {
+    const plate = element?.getAttribute?.('data-view') === 'plate' ? element.querySelector?.('.pb') : null;
+    return plate || element?.querySelector?.('.modal-content') || element || null;
+}
+
 /** Visible, focusable controls inside a sheet, in document order. */
 export function getSheetFocusables(element) {
     if (!element?.querySelectorAll) return [];
