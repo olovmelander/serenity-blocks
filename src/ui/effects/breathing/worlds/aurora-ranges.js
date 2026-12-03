@@ -3,11 +3,11 @@
  * Aurora Dreams' snow ranges as one small texture, made in code from numbers (no file is loaded).
  *
  * A painted skyline run down a face cannot put one ridge in front of another, and its faces come out
- * as flat planes: the ranges are therefore a modelled landform. An alpine range was grown in Blender
+ * as flat planes: the ranges are therefore a modelled landform. An alpine range was grown (in Node)
  * as a heightfield that tiles across: peaks along a wandering divide, each face fluted into ribs and
  * gullies that run down from the summit, arêtes where the faces meet, foothill spurs, droplet
  * erosion; snow where the slope lets it lie, bare rock on the steep ribs and bands, dark forest up
- * the low valleys. It was rendered from the front in Cycles (orthographic, tipped down a few
+ * the low valleys. Blender rendered it from the front in Cycles (orthographic, tipped down a few
  * degrees, which is how a range many kilometres off is seen) twice, once lit only by a broad key from
  * high on the left (the brightest curtains) and once only by the night sky, and its depth taken in a
  * third pass. The four numbers per texel, bottom row first:
@@ -22,6 +22,7 @@
  * reads the empty sky. The strip repeats across (u wraps) and is `period` hero units wide when drawn
  * at span 1; its frame is `top` periods tall. The data (aurora-ranges-data.js) is the bytes as four
  * planes, each byte the difference from the one before it in its plane, zlib, base64: 40 KB.
+ * The pipeline that makes it: scripts/blender/aurora_ranges/README.md.
  */
 import * as THREE from 'three/webgpu';
 import { unzlibSync } from 'three/examples/jsm/libs/fflate.module.js';
