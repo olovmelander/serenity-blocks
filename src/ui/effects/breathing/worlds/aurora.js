@@ -141,9 +141,9 @@ const CURTAINS = [
         seed: 8.9,
         fold: [7.4, 0.08, 17.1, 0.04],
         rays: 12,
-        tall: 0.55,
+        tall: 0.7,
         gain: 0.75,
-        solid: 0,
+        solid: 0.25,
         lean: -0.32,
     },
     {
@@ -267,7 +267,8 @@ const HEM_DEPTH = 0.06;
  * manner (lean: how much nearer its left end hangs than its right; smear: how far the water it is
  * mirrored in draws it out up and down, in altitude per unit distance; rays: how strongly it is
  * striped, 0 a quiet glow; crown: how brightly its tops burn);
- * then its emission: the hem, the body, the tops in two steps, and the fringe below the hem.
+ * then its emission: the hem, the body, the tops in two steps, and the fringe below the hem; and
+ * `kindle`, how hot the drapes' bright knots burn.
  * Pure: every changing value comes in through the parameters, the colours too, so one function
  * serves every mood and its airs can turn the colours while it hangs.
  *
@@ -276,7 +277,7 @@ const HEM_DEPTH = 0.06;
  * finely, the brightest rays run on below it as streamers, and the stars still show through.
  */
 const curtain = /* @__PURE__ */ (() => {
-    const sheet = ([ray, form, fold, flow, state, look, manner, HEM, GREEN, VIOLET, MAGENTA, ROSE]) => {
+    const sheet = ([ray, form, fold, flow, state, look, manner, HEM, GREEN, VIOLET, MAGENTA, ROSE, kindle]) => {
         const lean = manner.x;
         const a = ray.x.toVar();
         const b = ray.y.toVar();
@@ -362,9 +363,19 @@ const curtain = /* @__PURE__ */ (() => {
             // fade out before they could alias.
             const ripple = s.mul(11).add(sin(s.mul(3.7).add(seed.mul(2.1))).mul(1.1)).sub(flow.x.mul(1.3));
             const waver = sin(ripple).mul(0.012).mul(fadeOut(0.12, 0.3, pxw.mul(11)));
+            // The sheet is a ribbon hung in drapes a few hundred pixels wide: where a drape turns toward
+            // the eye its hem drops and burns, where it turns away the hem lifts and the lower curtain
+            // fades almost to nothing. So no bright foot runs on for long: one long, even glow line reads
+            // as the lit crest of a dark hill, not as a curtain. Drapes keep about the same width on
+            // screen at any distance (narrowing with the sheet, a far one breaks into a row of small
+            // lobes that read as tassels).
+            const dq = s.mul(float(2.3).div(reach)).toVar();
+            const drapeN = noise1(dq.mul(1.8).add(seed.mul(9.1)).add(flow.y.mul(0.3))).x.mul(0.5)
+                .add(sin(dq.mul(4.5).add(seed.mul(4.1)).sub(flow.y.mul(0.5))).mul(0.25).add(0.25));
+            const toward = smoothstep(0.38, 0.72, drapeN).toVar();
             // The hem undulates, ripples finely, jogs at the pleats and climbs with the breath.
-            // (Its long undulations are slight: a foot that rolls like ground reads as a hill's crest.)
             const hem = form.z.add(state.x)
+                .add(float(0.5).sub(toward).mul(0.1))
                 .add(sin(s.mul(1.9).add(seed.mul(3.1)).sub(flow.x.mul(1.4))).mul(0.026))
                 .add(noise1(s.mul(0.8).add(seed.mul(5.3))).x.sub(0.5).mul(0.075))
                 .add(noise1(s.mul(4.3).add(seed.mul(2.9)).add(flow.y)).x.sub(0.5).mul(0.035))
@@ -432,7 +443,21 @@ const curtain = /* @__PURE__ */ (() => {
             // sky between its rays without an edge: a veil that ends at the foot leaves the open sky
             // under it looking like a dark filled shape, a hill behind the aurora.
             const veil = exp(up.mul(-0.8)).mul(smoothstep(-0.2, 0.25, dh)).mul(0.06);
-            const light = tint.mul(profile.add(veil)).add(ROSE.mul(rose).add(HEM.mul(streamers)).mul(blaze));
+            // Under a drape turned toward the eye a few of the brightest rays hang on far below the hem as
+            // faint tails (striped, never a fill), so the sky under the curtain holds faint rays.
+            const tails = exp(sink.div(0.4).negate()).mul(float(1).sub(onset))
+                .mul(smoothstep(0.55, 0.85, ray1).mul(fine))
+                .mul(toward.mul(toward))
+                .mul(0.1);
+            // The drapes: bright knots where they turn toward the eye (as hot as `kindle`), faint,
+            // nearly missing stretches where they turn away, so the night shows through between them.
+            // A turned-away stretch has no foot at all: its rays come in faintly from nothing some way
+            // above the hem (a faint foot, brightest at its lower edge, would draw the smooth crest of
+            // a hill between the knots).
+            const knot = toward.mul(kindle).toVar();
+            const drape = mix(knot, knot.max(0.3), smoothstep(0.1, 0.8, up));
+            const light = tint.mul(profile.add(veil)).add(ROSE.mul(rose).add(HEM.mul(streamers.add(tails))).mul(blaze))
+                .mul(drape);
             result.assign(light.mul(patch.mul(air).mul(state.z).mul(look.z)));
         });
         return result;
@@ -445,7 +470,7 @@ const curtain = /* @__PURE__ */ (() => {
             { name: 'flow', type: 'vec4' }, { name: 'state', type: 'vec4' }, { name: 'look', type: 'vec4' },
             { name: 'manner', type: 'vec4' }, { name: 'hemGlow', type: 'vec3' }, { name: 'bodyGlow', type: 'vec3' },
             { name: 'violetGlow', type: 'vec3' }, { name: 'magentaGlow', type: 'vec3' },
-            { name: 'roseGlow', type: 'vec3' },
+            { name: 'roseGlow', type: 'vec3' }, { name: 'kindle', type: 'float' },
         ],
     });
 })();
@@ -1110,6 +1135,9 @@ export function createAuroraWorld({ u, quality, mood }) {
             // The mirror's smear, as altitude per unit distance along a sheet.
             const drawn = smear.div(LENS).toVar();
             const ray = vec2(az, el).toVar();
+            // How hot the drapes' knots burn: hotter as the lungs fill (more so where the display is only
+            // a faint veil, so it still carries the breath).
+            const kindle = (quiet ? mix(float(1.0), float(2.3), breath) : mix(float(1.3), float(2.0), breath)).toVar();
             const hang = (c) => curtain(
                 ray,
                 vec4(c.z, c.arch, c.base, visit.mul(2.9).add(c.seed)),
@@ -1123,6 +1151,7 @@ export function createAuroraWorld({ u, quality, mood }) {
                 VIOLET,
                 MAGENTA,
                 ROSE,
+                kindle,
             );
             curtains.filter((c) => !c.overhead).forEach((c) => aurora.addAssign(hang(c)));
             // Sheets overhead only enter tall frames: a landscape frame never pays for them.
