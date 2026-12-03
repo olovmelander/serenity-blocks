@@ -159,9 +159,11 @@ export function createStandingStones(u, { far = true } = {}) {
      * `glow`: the breath's light; `gold`, `whiteGold`: the mood's light; `cool`: the void's colour, on
      * the faces turned away; `stone`: the bare stone; `air`: the colour the haze gives things far
      * off; `mist`: the floor's low haze, round their feet; `lamps`: how brightly their caps burn.
+     * `flankGain`, `rimGain` (numbers): how much of the crystal's light the lit face and the bright
+     * line down its edge take (a mood against a bright sky keeps the face dark and the line warm).
      */
     function draw(p, {
-        glow, gold, whiteGold, cool, stone, air, mist, lamps,
+        glow, gold, whiteGold, cool, stone, air, mist, lamps, flankGain = 0.05, rimGain = 0.14,
     }) {
         // Transmittance of what lies behind, and the light put in its place.
         const pass = float(1).toVar();
@@ -236,7 +238,7 @@ export function createStandingStones(u, { far = true } = {}) {
                     const clear = float(1).sub(haze).toVar();
                     // The violet sky lights both faces from above, the shadowed one the more.
                     const sky = smoothstep(0.25, 1, rise).mul(0.006).add(0.0025).mul(float(1).sub(lit.mul(0.5)));
-                    const light = gold.mul(face.mul(0.05).add(rim.mul(0.14))).mul(ring.light)
+                    const light = gold.mul(face.mul(flankGain).add(rim.mul(rimGain))).mul(ring.light)
                         .add(cool.mul(sky))
                         .mul(clear)
                         .add(whiteGold.mul(glint).mul(lamps.mul(0.6)).mul(float(1).sub(haze.mul(0.6))))

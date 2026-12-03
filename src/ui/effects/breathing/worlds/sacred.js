@@ -228,6 +228,12 @@ export const MOODS = Object.freeze([
         stars: 0.18,
         dawn: { glow: [0.26, 0.11, 0.06], sun: [0.55, 0.24, 0.09], x: -1.05 },
         marble: 0.5,
+        // The standing stones are dark against the bright morning sky: the light is behind them,
+        // so each shows as a silhouette with only a narrow warm line down its lit edge, its foot
+        // softened by the mist but no paler than the haze far off (mist: a share of the bank's light).
+        stones: {
+            body: [0.016, 0.012, 0.02], flank: 0.014, rim: 0.26, mist: 0.5,
+        },
         mist: { colour: [1.0, 0.74, 0.6], gain: 0.1 },
         meteors: false,
         solids: {
@@ -898,10 +904,12 @@ export function createSacredWorld({ u, quality, mood = MOODS[0] }) {
             gold: GOLD,
             whiteGold: WHITE_GOLD,
             cool: VIOLET,
-            stone: P.OBSIDIAN.mul(1.6).add(P.VOID_LOW.mul(0.1)),
+            stone: mood.stones ? vec3(...mood.stones.body) : P.OBSIDIAN.mul(1.6).add(P.VOID_LOW.mul(0.1)),
             air: aired.VOID_LOW.mul(1.1).add(mix(aired.HAZE_A, aired.HAZE_B, 0.35).mul(aired.hazeGain.mul(0.08))),
-            mist: vec3(...mood.mist.colour).mul(mood.mist.gain).mul(air.mist),
+            mist: vec3(...mood.mist.colour).mul(mood.mist.gain * (mood.stones?.mist ?? 1)).mul(air.mist),
             lamps: air.lamps,
+            flankGain: mood.stones?.flank,
+            rimGain: mood.stones?.rim,
         });
 
         // ---------- The floor, in perspective ----------
