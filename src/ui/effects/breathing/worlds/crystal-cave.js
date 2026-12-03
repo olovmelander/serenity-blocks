@@ -399,16 +399,17 @@ export function chamberHit(q, horizon, ext) {
 
 /**
  * Broken rock: a jittered lattice's two nearest points. Each cell is a plate of rock; the caller
- * stretches the lattice so the plates lie as ledges. Returns (F1, F2, the nearest cell's own two
- * hashes): F2 - F1 is about 0 on a crack between plates, and the hashes tilt each plate its own
- * way. Pure: emitted once.
+ * stretches the lattice so the plates lie as ledges. Returns (F1, F2, the nearest cell's offset
+ * from floor(p)): F2 - F1 is about 0 on a crack between plates, and the caller takes the nearest
+ * cell's own hashes (hash22 of floor(p) + offset) to tilt each plate its own way and to find its
+ * middle. Pure: emitted once.
  */
 export const rockFacets = /* @__PURE__ */ Fn(([p]) => {
     const n = floor(p).toVar();
     const f = fract(p).toVar();
     const f1 = float(8).toVar();
     const f2 = float(8).toVar();
-    const id = vec2(0).toVar();
+    const nearest = vec2(0).toVar();
     for (let j = -1; j <= 1; j++) {
         for (let i = -1; i <= 1; i++) {
             const h = hash22(n.add(vec2(i, j))).toVar();
@@ -416,9 +417,9 @@ export const rockFacets = /* @__PURE__ */ Fn(([p]) => {
             const d = dot(r, r).toVar();
             const closer = d.lessThan(f1);
             f2.assign(select(closer, f1, min(f2, d)));
-            id.assign(select(closer, h, id));
+            nearest.assign(select(closer, vec2(i, j), nearest));
             f1.assign(min(f1, d));
         }
     }
-    return vec4(sqrt(f1), sqrt(f2), id);
+    return vec4(sqrt(f1), sqrt(f2), nearest);
 }).setLayout({ name: 'prism_rock_facets', type: 'vec4', inputs: [{ name: 'p', type: 'vec2' }] });

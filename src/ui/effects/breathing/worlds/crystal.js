@@ -729,17 +729,19 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
                 // The rock's relief: it is broken into plates, longer along the passage than round it, so
                 // they lie in ledges. Each plate is tilted its own way: one turned toward the lamp (the
                 // crystal, nearer the hero plane) catches its light, one turned away holds the dark, and
-                // the cracks between them are dark. Near the hero plane a few veins of quartz run through
-                // the plates. Far down the passage the haze has taken it all, and it is not drawn.
+                // the cracks between them are dark. Near the hero plane a few plates hold a short vein of
+                // quartz. Far down the passage the haze has taken it all, and it is not drawn.
                 const shade = float(0.62).toVar();
                 const mineral = float(1).toVar();
                 const vein = float(0).toVar();
                 If(beyond.lessThan(26), () => {
                     // Broad swells of the rock, which also bend the cracks so no plate is a tile.
                     const swell = gnoise(vec2(arc.mul(0.9), beyond.mul(0.22)).add(2.3)).sub(0.5).toVar();
-                    const plates = rockFacets(vec2(arc.mul(3.4), beyond.mul(0.3)).add(swell.mul(1.3)).add(4.1))
-                        .toVar();
-                    const tilt = fract(plates.zw.mul(vec2(13.7, 7.9))).sub(0.5).toVar();
+                    const plateAt = vec2(arc.mul(3.4), beyond.mul(0.3)).add(swell.mul(1.3)).add(4.1).toVar();
+                    const plates = rockFacets(plateAt).toVar();
+                    // The plate's own two hashes (its cell's): they tilt it and say where its middle is.
+                    const plate = hash22(floor(plateAt).add(plates.zw)).toVar();
+                    const tilt = fract(plate.mul(vec2(13.7, 7.9))).sub(0.5).toVar();
                     const near = fadeOut(10, 26, beyond).toVar();
                     // Close to the hero plane the stone has a grain, which chips the plates' edges.
                     const grain = float(0).toVar();
@@ -759,9 +761,19 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
                     shade.assign(mix(shade, facing.mul(1.15).add(0.1).mul(crack.mul(0.4).add(0.6)), near));
                     // Some plates have crusted over with paler mineral.
                     mineral.assign(mix(float(1), fract(tilt.x.mul(5.3).add(tilt.y)).mul(0.5).add(0.72), near));
-                    // Quartz veins: where the broad swells cross their middle, through some plates only,
-                    // stopping at the cracks; near the hero plane, where the light can reach them.
-                    vein.assign(exp(swell.mul(swell).mul(-7000)).mul(step(0.55, plates.w)).mul(crack)
+                    // A vein of quartz in some plates: a short streak through the plate's middle, about
+                    // along its ledge, thin, and tapering to nothing at both ends well inside the plate
+                    // (under a third of a cell long: a plate is about a cell). Near the hero plane only,
+                    // where the light can reach it. Seen from a step back, a glint in the rock.
+                    const toMiddle = plates.zw.add(plate.mul(0.8).add(0.1)).sub(fract(plateAt)).toVar();
+                    const turn = plate.x.sub(0.5).mul(1.1);
+                    const way = vec2(turn.sin(), turn.cos()).toVar();
+                    const along = dot(toMiddle, way).div(0.15);
+                    const taper = float(1).sub(along.mul(along)).max(0).toVar();
+                    const across = toMiddle.x.mul(way.y).sub(toMiddle.y.mul(way.x));
+                    const thin = u.px.mul(d).mul(2.2).add(0.004).mul(taper.mul(0.6).add(0.4));
+                    vein.assign(exp(across.div(thin).pow2().negate()).mul(taper.mul(taper)).mul(step(0.62, plate.y))
+                        .mul(crack)
                         .mul(fadeOut(5, 11, beyond)));
                 });
                 const lampLight = mix(ICE, WHITE, 0.35).mul(glow.add(after.mul(0.45))).toVar();
@@ -769,11 +781,11 @@ export function createCrystalWorld({ u, quality, mood = MOODS[0] }) {
                 const wall = WALL_ROCK.mul(mineral).mul(AIR_LOW.mul(2.4).add(lampLight.mul(lit.mul(fall).mul(1.5))))
                     .toVar();
                 // Where the fan's sheet of light reaches the wall it lays the spectrum on the faces of the
-                // rock that turn to the crystal, and fills the quartz veins with its colours.
+                // rock that turn to the crystal, and its colours catch in the quartz veins.
                 // (The fan's own light at this pixel stands for its light at the wall just behind.)
                 const sheet = exp(beyond.mul(beyond).mul(-0.05)).toVar();
                 wall.addAssign(fanLight.mul(sheet).mul(lit.mul(mineral)).mul(0.13));
-                wall.addAssign(fanLight.mul(sheet).mul(1.4).add(lampLight.mul(fall).mul(0.12)).mul(vein));
+                wall.addAssign(fanLight.mul(sheet).mul(0.7).add(lampLight.mul(fall).mul(0.07)).mul(vein));
                 col.assign(mix(wall, fogColor, float(1).sub(exp(beyond.mul(-0.055)))));
             });
 
