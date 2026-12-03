@@ -140,9 +140,11 @@ export function inscription(f, u, {
     const bindus = lineOf(dotDistance.sub(0.03).max(0), tangentFp.add(fpRadial).mul(0.5), 0.006).mul(1.3);
 
     // The breath's light spreads from the centre: lines inside its reach glow, beyond it rest dim.
-    const lit = fadeOut(reach.sub(0.35), reach.add(0.35), r).mul(0.72).add(0.28).toVar();
+    // (The lit reach ends in a long soft shore, and the swell that rides it while the lungs fill is
+    // broad and faint: the light arrives over a second or two wherever it arrives.)
+    const lit = fadeOut(reach.sub(0.95), reach.add(0.95), r).mul(0.7).add(0.3).toVar();
     const front = r.sub(reach);
-    const crest = exp(front.mul(front).div(fpRadial.mul(fpRadial).add(0.0045)).negate()).mul(wave);
+    const crest = exp(front.mul(front).div(fpRadial.mul(fpRadial).add(0.2)).negate()).mul(wave);
 
     const gold = vec3(...(colors?.gold ?? [1.0, 0.7, 0.32]));
     const whiteGold = vec3(...(colors?.whiteGold ?? [1.0, 0.88, 0.66]));
@@ -156,7 +158,7 @@ export function inscription(f, u, {
         .add(gold.mul(rings.add(rosary.mul(0.8)).add(bindus)))
         .add(amber.mul(spokes.mul(0.55).add(ticks.mul(0.6))))
         .mul(glowing)
-        .add(gold.mul(crest).mul(0.55));
+        .add(gold.mul(crest).mul(0.07));
     return surge ? lines.add(whiteGold.mul(surgeBand).mul(0.05)) : lines;
 }
 

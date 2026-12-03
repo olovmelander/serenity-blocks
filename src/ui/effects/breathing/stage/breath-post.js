@@ -212,6 +212,25 @@ export class BreathPost {
     }
 
     /**
+     * Turn the lens while a world is on screen (its airs): any of `exposure`, `bloom` (strength),
+     * `shadows`, `highlights`, `saturation`, `contrast`, `vignette`, `shafts` (strength) and
+     * `shaftTint`. Only uniforms are written; what is left out stays as the world set it.
+     */
+    tune(look) {
+        if (Number.isFinite(look.exposure)) this.uExposure.value = look.exposure;
+        if (Number.isFinite(look.bloom)) this.bloomBase = look.bloom;
+        if (look.shadows) this.uShadowTint.value.setRGB(look.shadows[0], look.shadows[1], look.shadows[2]);
+        if (look.highlights) this.uHighlightTint.value.setRGB(look.highlights[0], look.highlights[1], look.highlights[2]);
+        if (Number.isFinite(look.saturation)) this.uSaturation.value = look.saturation;
+        if (Number.isFinite(look.contrast)) this.uContrast.value = look.contrast;
+        if (Number.isFinite(look.vignette)) this.uVignette.value = look.vignette;
+        if (this.shafts) {
+            if (Number.isFinite(look.shafts)) this.shafts.strength = look.shafts;
+            if (look.shaftTint) this.uShaftTint.value.setRGB(look.shaftTint[0], look.shaftTint[1], look.shaftTint[2]);
+        }
+    }
+
+    /**
      * Per-frame lens state.
      * @param {{breath: number, light?: {x: number, y: number}|null, region?: number|null, aspect: number}} state
      *   `light` is the shafts' source in screen uv (y = 0 at the top); `region` the screen uv y
