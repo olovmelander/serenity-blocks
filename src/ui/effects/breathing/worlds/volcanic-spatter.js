@@ -106,8 +106,26 @@ export function createSpatter(u, scene, {
     material.positionNode = vec3(x, y, seed.y.sub(0.5).mul(0.3));
     // How many fly follows the fountain: a smooth share, never a pop.
     const flying = smoothstep(pick.sub(0.12), pick.add(0.12), scene.share);
-    const c = uv().sub(0.5).mul(2);
-    const shape = exp(c.dot(c).mul(-3.6)).mul(fadeOut(0.75, 1.0, c.length()));
+    const c = uv().sub(0.5).mul(2).toVar();
+    let shape;
+    if (kind === 'clots') {
+        // A clot is no clean ellipse: blunt ahead (+y, along its flight) and drawn out a little
+        // behind, with dents and lobes of its own (its outline's second and third harmonics, turned
+        // its own way). They only bite inward, so it stays inside its sprite. Its skin is soft.
+        const g = vec2(fract(seed.z.mul(13.7)), fract(seed.w.mul(7.9))).sub(0.5).toVar();
+        const lobe = g.length();
+        const cy = c.y.mul(c.y.sign().mul(0.12).add(1.12)).toVar();
+        const rr = vec2(c.x, cy).length().toVar();
+        const cs = c.x.div(rr.max(1e-3)).toVar();
+        const sn = cy.div(rr.max(1e-3)).toVar();
+        const c2 = cs.mul(cs).sub(sn.mul(sn)).mul(g.x).add(cs.mul(sn).mul(2).mul(g.y));
+        const c3 = cs.mul(cs.mul(cs).mul(4).sub(3)).mul(g.y)
+            .add(sn.mul(float(3).sub(sn.mul(sn).mul(4))).mul(g.x));
+        const d = rr.mul(c2.add(lobe).mul(0.3).add(c3.add(lobe).mul(0.18)).add(1)).toVar();
+        shape = exp(d.mul(d).mul(-3.2)).mul(fadeOut(0.5, 1.0, d));
+    } else {
+        shape = exp(c.dot(c).mul(-3.6)).mul(fadeOut(0.75, 1.0, c.length()));
+    }
     // A few big bright clots, many faint ones.
     const weight = seed.x.mul(seed.x).mul(1.4).add(0.3);
     const strength = fade.mul(flying).mul(gain).mul(weight).mul(mix(1, 0.5, u.calm));
