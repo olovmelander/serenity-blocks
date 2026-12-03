@@ -6,6 +6,7 @@ import { BreathWorldHost } from '../../src/ui/effects/breathing/stage/breath-wor
 import { AIR_REST, createAirs } from '../../src/ui/effects/breathing/stage/breath-airs.js';
 import { AIRS, MOODS } from '../../src/ui/effects/breathing/worlds/nebula.js';
 import { NEAR_STARS } from '../../src/ui/effects/breathing/worlds/nebula-stars.js';
+import { COLUMNS } from '../../src/ui/effects/breathing/worlds/nebula-pillars.js';
 
 /** The lightest tier draws without a post pipeline, so a stub renderer is enough to mount a world. */
 function createHost() {
@@ -94,6 +95,24 @@ describe('Cosmic Nebula\'s airs', () => {
         expect(looks[1]).toBe(looks[0]);
         expect(looks[1].shadows).toBe(looks[0].shadows);
         host.dispose();
+    });
+});
+
+describe('Cosmic Nebula\'s dust columns', () => {
+    it('lets every column rise out of the ridge with its head well clear of its root', () => {
+        // [foot x, tip x, tip y wide, tip y tall, foot width, neck width, bow, head, root wide, root tall]
+        COLUMNS.forEach((col, index) => {
+            expect(col, `column ${index}`).toHaveLength(10);
+            const [, , tipWide, tipTall, w0, w1, , , rootWide, rootTall] = col;
+            // A column tapers up from its foot, and shows at least its head above its root.
+            expect(w0).toBeGreaterThan(w1);
+            expect(tipWide - rootWide, `column ${index} wide`).toBeGreaterThanOrEqual(0.1);
+            expect(tipTall - rootTall, `column ${index} tall`).toBeGreaterThanOrEqual(0.1);
+        });
+        // The first two are the great ones, the only ones with a rounded head.
+        expect(COLUMNS.filter((col) => col[7] > 0)).toHaveLength(2);
+        expect(COLUMNS[0][7]).toBeGreaterThan(0);
+        expect(COLUMNS[1][7]).toBeGreaterThan(0);
     });
 });
 

@@ -6,12 +6,14 @@
  * nebula, so an arm that swells past the dust passes behind it):
  *
  *   the columns  (near) two great columns leaning in toward the galaxy, the left one with a finger
- *                off its shoulder, shorter ones of their own widths and leans, the low dark floor
- *                they stand on, and a few small dark globules adrift in the gas, each with a tail
- *                turned away from the light;
+ *                off its shoulder, shorter ones of their own widths and leans, each widening at its
+ *                root into foothills that fall away below the frame, and a few small dark globules
+ *                adrift in the gas, each with a tail turned away from the light;
  *   the ridge    (far) a lower skyline of spurs and valleys behind them, its dust a little bluer
  *                (more of the sky's glow lies on it), the gas showing through its notches.
  *
+ * The light has eroded the columns: their heads and flanks break up into lumps and knots, and fingers
+ * of denser dust reach out of the lit faces toward the galaxy.
  * The dust is dense and dark inside, threaded with striations drawn out up the columns, and lit
  * only where the galaxy's light (or a young star's) reaches it: a thin ionisation front burns along
  * the edges that face the light, gold where the light is strong and rose where it is weaker, with
@@ -86,19 +88,22 @@ export function column(q, base, tip, w0, w1, bow = 0, capped = false) {
 /**
  * The near columns. Feet stand below the frame. Each: the foot's x and the tip's x as fractions of
  * the half width (a tall screen keeps them apart), the tip's height on a wide screen and on a tall
- * one, the width at the foot and at the neck (layer units), a bow, and the radius of a rounded head
- * fuller than the neck (0: none). The first two are the great ones.
+ * one, the width at the foot and at the neck (layer units), a bow, the radius of a rounded head
+ * fuller than the neck (0: none), and the height of its root on a wide screen and a tall one: where
+ * it rises out of the ridge (below it the column widens into foothills and sinks into the ridge's
+ * dark dust; a tall screen shows the short ones whole, in front of the ridge). The first two are
+ * the great ones.
  */
 export const COLUMNS = Object.freeze([
     // The great column on the left: the tallest, leaning in toward the galaxy, a broad head.
-    [-0.88, -0.72, 0.02, -0.8, 0.34, 0.07, 0.05, 0.11],
+    [-0.88, -0.72, 0.02, -0.8, 0.34, 0.07, 0.05, 0.11, -0.64, -1.14],
     // The second great one, at the right edge: shorter, leaning in.
-    [0.96, 0.8, -0.3, -1.04, 0.24, 0.08, -0.04, 0.085],
+    [0.96, 0.8, -0.3, -1.04, 0.24, 0.08, -0.04, 0.085, -0.66, -1.16],
     // Shorter ones, each of its own width and lean.
-    [-0.38, -0.46, -0.66, -1.3, 0.16, 0.05, -0.03, 0],
-    [0.3, 0.4, -0.76, -1.72, 0.1, 0.03, 0.02, 0],
-    [-0.03, -0.07, -0.88, -1.94, 0.22, 0.075, 0, 0],
-    [0.63, 0.58, -0.62, -1.48, 0.17, 0.055, 0.03, 0],
+    [-0.38, -0.46, -0.66, -1.3, 0.16, 0.05, -0.03, 0, -0.84, -9],
+    [0.3, 0.4, -0.76, -1.72, 0.1, 0.03, 0.02, 0, -0.9, -9],
+    [-0.03, -0.07, -0.88, -1.94, 0.22, 0.075, 0, 0, -1.0, -9],
+    [0.63, 0.58, -0.62, -1.48, 0.17, 0.055, 0.03, 0, -0.82, -9],
 ]);
 
 /** Fingers off a column (rounded at both ends): base and tip as (x fraction, y wide, y tall). */
@@ -202,13 +207,35 @@ export function dustBanks(p, u, {
 
     // ── the columns ──────────────────────────────────────────────────────────
     const foot = bottom.sub(0.3).toVar();
-    const columns = COLUMNS.map(([fx, tx, yWide, yTall, w0, w1, bow, head]) => {
+    // The ridge's floor line (its skyline rolls about it; the columns' roots stand near it).
+    const lowF = mix(float(-0.76), float(-1.12), tall).toVar();
+    const columns = COLUMNS.map(([fx, tx, yWide, yTall, w0, w1, bow, head, rootWide, rootTall]) => {
         const base = vec2(u.ext.x.mul(fx), foot).toVar();
         const tip = at(tx, yWide, yTall);
         // A head sits a little below the tip, on the column's axis.
         const crown = head > 0 ? tip.sub(tip.sub(base).normalize().mul(head * 0.45)).toVar() : null;
+        // Where the column rises out of the ridge: the root's height, the axis's x there and the
+        // column's width there.
+        const rootY = mix(float(rootWide), float(rootTall), tall).toVar();
+        const atRoot = rootY.sub(foot).div(tip.y.sub(foot)).clamp(0, 1).toVar();
+        const rest = float(1).sub(atRoot);
+        const rootX = mix(base.x, tip.x, atRoot).toVar();
+        const rootW = rest.mul(rest).mul(w0 - w1).add(w1).toVar();
+        // How far its foothills fall from the root: at least half a unit, and always below the frame.
+        const drop = rootY.sub(rootY.sub(0.5).min(bottom.sub(0.02))).toVar();
         return {
-            base, tip, width: [w0, w1], bow, head, crown,
+            base,
+            tip,
+            width: [w0, w1],
+            bow,
+            head,
+            crown,
+            rootX,
+            rootW,
+            rootY,
+            drop,
+            // (A slender column's head is eroded more gently, so no piece of it is cut off.)
+            erosion: head > 0 ? 1 : w1 * 5,
         };
     });
     const fingers = FINGERS.map(({ base, tip, width }) => ({ base: at(...base), tip: at(...tip), width }));
@@ -224,10 +251,24 @@ export function dustBanks(p, u, {
     const nearShape = (q) => {
         let shape = null;
         columns.forEach(({
-            base, tip, width, bow, head, crown,
+            base, tip, width, bow, head, crown, rootX, rootW, rootY, drop,
         }) => {
             let c = column(q, base, tip, width[0], width[1], bow);
             if (crown) c = smax(c, float(head).sub(length(q.sub(crown))), 0.05);
+            // Its base widens below the root into foothills of dust that fall away below the frame
+            // (a height above the point, divided by the slope's stretch to stay a distance; and never
+            // nearer than the root's own height: high above a steep slope the division alone reads
+            // as near the surface, and the edge's roughness raised flakes of dust there).
+            // (They never level off inside the frame: on a tall screen that drew a line across it.)
+            const fall = rootW.mul(0.6).add(0.04);
+            const close = exp(q.x.sub(rootX).abs().sub(rootW).max(0)
+                .div(fall)
+                .negate());
+            const slope = close.mul(drop).div(fall);
+            const foothill = rootY.sub(drop).add(close.mul(drop)).sub(q.y)
+                .div(slope.mul(slope).add(1).sqrt())
+                .min(rootY.sub(q.y));
+            c = smax(c, foothill, 0.05);
             shape = shape ? smax(shape, c, 0.05) : c;
         });
         fingers.forEach(({ base, tip, width }) => {
@@ -284,6 +325,42 @@ export function dustBanks(p, u, {
             : float(0);
         const fibreAt = vec2(qN.x.mul(34.0), qN.y.mul(11.0)).add(warpN.mul(3.0));
         const fibres = fine ? smoothstep(0.52, 0.8, gnoise(fibreAt)) : null;
+        // Erosion: the light eats the dust unevenly, so the edges break up, most of all round the
+        // great heads. Fingers reach out toward the light (a field drawn out along its rays, so each
+        // lump of dust that resists it stands as a finger pointing at the galaxy), with bites between
+        // them; on the flanks the edge breaks into knots (rounded lumps; their creases are kept
+        // shallow, as deep ones cut thin slivers off a column's edge).
+        let crowns = float(0);
+        [...columns, ...fingers].forEach(({ tip, erosion = 0.7 }) => {
+            const e = qN.sub(tip);
+            crowns = crowns.add(exp(dot(e, e).mul(-30)).mul(erosion));
+        });
+        crowns = crowns.min(1).toVar();
+        // Below its root a column sinks into the ridge's dark dust: its light dies away there.
+        let rooted = float(1);
+        columns.forEach(({ rootX, rootW, rootY }) => {
+            const beside = qN.x.sub(rootX).div(rootW.mul(2.5).add(0.03));
+            const sunk = smoothstep(rootY.add(0.05), rootY.sub(0.14), qN.y)
+                .mul(exp(beside.mul(beside).negate()));
+            rooted = rooted.mul(float(1).sub(sunk.mul(0.55)));
+        });
+        const dLow = sN.add(roughAt(qN, 2)).toVar();
+        const dToward = nearShape(towardN).add(roughAt(towardN, 2)).toVar();
+        const litSide = dLow.sub(dToward).div(0.045).mul(1.3).saturate()
+            .toVar();
+        const lenN = length(qN).toVar();
+        const rays = gnoise(outN.mul(30.0).add(vec2(lenN.mul(14.0), lenN.mul(10.0))).add(warpN.mul(0.8)));
+        const reachOut = smoothstep(0.5, 0.82, rays).mul(0.042).sub(smoothstep(0.5, 0.25, rays).mul(0.018))
+            .mul(crowns.mul(litSide));
+        const knots = fine
+            ? gnoise(qN.mul(19.0).add(warpN.mul(4.0)).add(11.0)).sub(0.5).abs().mul(2)
+                .sub(0.12)
+                .mul(crowns.mul(0.025).add(0.016))
+                // (and the heads themselves are lumped, so none is a smooth dome)
+                .add(gnoise(qN.mul(8.5).add(warpN.mul(1.5)).add(23.0)).sub(0.47).mul(crowns.mul(0.07)))
+            : float(0);
+        // (Only near the dust's body, so no knot or finger floats free of its column.)
+        const eroded = reachOut.add(knots).mul(smoothstep(-0.035, -0.008, dLow));
         // Wisps evaporating off the heads toward the light: soft streaks along rays from the galaxy.
         const stream = gnoise3(vec3(outN.mul(30.0), length(qN).mul(6.0).sub(u.breathInt.mul(0.06))));
         let heads = float(0);
@@ -292,12 +369,11 @@ export function dustBanks(p, u, {
             heads = heads.add(exp(dot(d, d).mul(-70)));
         });
         // The feet of the columns lie deep in the nebula, in their own shade.
-        const footShade = smoothstep(bottom.sub(0.1), bottom.add(0.9), qN.y).mul(0.7).add(0.3);
-        const dLow = sN.add(roughAt(qN, 2)).toVar();
+        const footShade = smoothstep(bottom.sub(0.1), bottom.add(0.9), qN.y).mul(0.7).add(0.3).mul(rooted);
         return lightDust({
-            d: sN.add(roughAt(qN, octaves)).add(billow),
+            d: sN.add(roughAt(qN, octaves)).add(billow).add(eroded),
             dLow,
-            dToward: nearShape(towardN).add(roughAt(towardN, 2)),
+            dToward,
             reach: 0.045,
             light: keyLight(qN, spread).mul(0.9).mul(footShade)
                 .add(starL.light.mul(0.85))
@@ -326,7 +402,6 @@ export function dustBanks(p, u, {
 
     // ── the ridge ────────────────────────────────────────────────────────────
     const qF = layer(p, u, 0.42).toVar();
-    const lowF = mix(float(-0.76), float(-1.12), tall).toVar();
     const ceilF = mix(top.add(0.45), float(1.2), tall).toVar();
     const sideF = mix(u.ext.x.mul(1.3), float(1.02), tall).toVar();
     // (A narrow screen sees less of the skyline: it rolls faster there.)
