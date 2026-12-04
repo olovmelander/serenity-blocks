@@ -104,7 +104,9 @@ rounds for CPU-bound themes, item 9) and a screenshot comparison.
    wet weather (the mirror plain) costs 1.17×** (worst window 340 → 289 fps) and **Kaleidosonic's chain-8
    trance 1.15× at rest**; both stay over 240 in Performance mode, but Sunbraid is in item 4's list and its
    wet weather is the state to optimize it in. Run the other 33 pairs
-   (`plans\perf-lidopen-own-full-127.json`, about 45 minutes) before calling the own states done.
+   (`node drive.mjs $RAW/plans/perf-lidopen-own-full-127.json`, about 45 minutes; it has the same tags as
+   day 2's own-state run, and the driver skips every cell already on disk, so only the 33 missing themes
+   run) before calling the own states done.
 
 7. **What November added, where there is headroom.** Twelve themes lost 14-31 % in their worst window
    (record §6), most of them far above 240: Luminous Tides 640 → 456, Waves 676 → 523, Sunset 919 → 733,
@@ -198,7 +200,7 @@ Work the queue top first. Every theme keeps its look and effects: no-pixel-chang
 that changes pixels (pixel ratio, MSAA, removing parts) only with my approval. Prove each change with an
 interleaved A/B against main (three rounds for CPU-bound themes) on the quiet machine in Performance
 mode with the lid open, and a screenshot comparison against the shots in
-bench-out\perf-lidopen-high-vsync\shots\. Judge 240 at the panel's cadence (under 0.5 % late frames in
+C:\Users\olovm\bench-runs\theme-fleet-2026-12\bench-out\perf-lidopen-high-vsync\shots\. Judge 240 at the panel's cadence (under 0.5 % late frames in
 every window, --vsync=1 --target-fps=240) and keep the uncapped worst window from falling. One theme or
 one shared change per branch; record the before and after in the record.
 ```
