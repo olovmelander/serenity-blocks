@@ -1,4 +1,4 @@
-# Theme fleet against 240 fps on High: the baseline (2026-12-03)
+# Theme fleet against 240 fps on High: the baseline (2026-12-03 and 04)
 
 The performance of all 63 themes, measured and recorded, with no code changed. Optimization comes
 later, with these results as its foundation; the queue for it is in
@@ -9,21 +9,26 @@ what the November overhauls cost.
 The target the optimization works toward: **240 fps on High on this laptop, the other tiers aligned to
 it, without losing any theme's look or effects.**
 
-This session ran on 2026-12-03 from 12:40 to about 17:40 and covered steps 0-3. Tiers (step 4), the
-theme-own states (step 5, prepared and ready) and the profiles (step 6) are for the next session; the
-handover says how to resume.
+Two sessions. **Day 1** (2026-12-03, 12:40-17:40, lid closed) covered steps 0-3: the November cost, the
+fleet uncapped, the fleet at the 178 fps cadence the closed lid allows, the loads. **Day 2** (2026-12-04,
+08:22-15:45, lid open at the owner's request) found that with the lid open the bench presents at the
+panel's 240 Hz, and ran the fleet there with repeats (§7b, §8b), the tiers (§9), the theme-own states for
+30 themes (§10), the profiles (§11) and the hang probe (§13).
 
 ## 1. Outcome
 
-Targets at High, pass or fail per theme (§5-§8):
+Targets at High, pass or fail per theme (§5-§10):
 
 | Target | Pass | Notes |
 |---|---:|---|
 | ≥ 240 fps uncapped in the worst window (average) | **63/63** | lowest: Thermal Bloom 258, Grainfields 284, Fluid Dreams 285 |
-| 240 frame by frame: under 0.5 % of frames over 4.17 ms in every window (uncapped stand-in for a 240 Hz panel) | **11/63** | 22 themes at 1 % or more; worst Fluid Dreams 19.6 %, Thermal Bloom 18.0 % |
-| At the panel's cadence (178 fps, lid closed): under 0.5 % late frames in every window | **61/63** | over: sunset 2.36 %, murmuration 0.56 % |
-| Loads no worse than 2026-10-29 (0.75 s cold, 0.52 s warm to shown) and no switch frame over 100 ms | **26/63** | medians 0.79 s cold, 0.47 s warm; 35 over cold, 23 over warm, 0 with a frame over 100 ms |
-| Tiers aligned and at 240 | not measured | §9: next session; the code audit lists what to expect |
+| **At 240 Hz on the panel (lid open): under 0.5 % late frames in every window** (median of three runs where near the line) | **60/63** | miss: Fluid Dreams 2.0-2.4 %, Thermal Bloom 1.05-1.4 %, Forest 0.47-0.68 % (storms); on the line: Fall 0.48, Painted Ages 0.47 (§7b) |
+| 240 frame by frame uncapped: under 0.5 % of frames over 4.17 ms (day 1's stand-in for the panel) | 11/63 | far harsher than the panel itself (§7b): uncapped, the loop's own jitter lands in the tail |
+| At the 178 fps cadence (lid closed, day 1): under 0.5 % late frames | 61/63 | sunset 2.36 %, murmuration 0.56 % (§7) |
+| Loads no worse than 2026-10-29 (0.75 s cold, 0.52 s warm to shown) and no switch frame over 100 ms, at 240 Hz | **27/63** | medians 0.80 s cold, 0.45 s warm; 35 over cold, 19 over warm, 0 with a frame over 100 ms (§8b; day 1 at 178 fps: 26/63) |
+| Tiers at 240 (worst window, uncapped) | **Minimal, Low, Medium 63/63; Ultra 57/63; Extreme 52/63** | median cost against High 0.26× / 0.33× / 0.74× / 1.32× / 1.65× (§9a) |
+| Tiers in order (each below High cheaper than the one above) | **59/63** | out of order: Sakura Twilight (Medium dearer than High), Wolfhour (Ultra cheaper than High), Chromadelic Highway and Stellar Velocity (Minimal dearer than Low) |
+| Theme-own states at 240 | **30/30 run** | only Sunbraid's wet weather (1.17×) and Kaleidosonic's trance at rest (1.15×) cost 10 % or more; 33 themes not run (§10) |
 
 **The worst ten at High** (worst window, uncapped, median of the quiet runs): Thermal Bloom 258 fps,
 Grainfields 284, Fluid Dreams 285, Verdant Hills 307, Kaleidosonic 325, Summer 332, Sunbraid 337,
@@ -35,12 +40,21 @@ Moonlit Greenhouse 339, Sunfall 346, Spring 351. All are GPU-bound.
 Cave, Koi Pond at rest), the rest within 10 %. The power mode is worth more than that: the same October
 code runs a median 1.35× faster in today's Performance mode than in October's Balanced run.
 
-**Throttling**: once, 6-7 s of software thermal slowdown in one cell (Kaleidosonic, step 1 run 1), which
-was re-measured at once; otherwise the uncapped cells sat at the 175 W power cap, as expected.
+**Where the time goes** (§11, measured unless marked): the slow scene themes spend 60-93 % of their GPU
+time in one pass, the main scene pass with 4× MSAA at 1.15-1.25× (grass, barley and land inside it);
+Fluid Dreams' liquid shell is 1.51 ms of its storm frame; Fall and Forest are main-thread bound in the
+storm; loads wait on their shader pipelines (Rainbark's near trunks 1.1 s, Neon Quarter's shops built
+twice); Winter's 1/6 s hitch and Grainfields' and Thermal Bloom's first-effect stalls are pipelines built
+synchronously on first use. Synthwave Sunset's slow spell slows the whole CPU side (suspected: the CPU's
+chiplets).
 
-**Blocked or left out**: five cells of about 370 hung after the load and were retried (§13; cause open); tiers,
-theme-own states and profiles did not fit in the session (handover §3); 240 Hz on screen cannot be
-judged with the lid closed (§2; handover §4).
+**Throttling**: once on day 1, 6-7 s of software thermal slowdown in one cell (Kaleidosonic, step 1 run
+1), re-measured at once; none in any of day 2's 616 cells (at most 83 °C). Uncapped cells sit at the
+175 W power cap, as expected.
+
+**Blocked or left out**: the page freezes after a load in about 1 % of uncapped cells, never yet at vsync
+(10 of 830 against 0 of 158; §13; suspected a vsync-off effect, not settled); 33 themes' own states not
+run (§10); Balanced mode and long play not measured (handover §3).
 
 ## 2. Conditions
 
@@ -59,6 +73,20 @@ Checked at 12:40 and logged through the session. None failed.
 | GPU at idle | P8, 40-42 °C, 6-14 W. |
 | GPU log | `nvidia-smi` once a second all session: temperature, clocks, power, limit, utilisation and the five slowdown reasons (below, "Throttling"). |
 | Foreign GPU load | Per process, once a second (PDH `GPU Engine … engtype_3D`). Another session's headless-Chrome captures ran until about 13:37 (1-3 % of the 3D engine; 64 % during one cell). From then on the machine was quiet. |
+
+**Day 2 (2026-12-04, from 08:22): the lid open.** The owner asked for Performance mode with the lid and
+the screen open. Everything else as day 1 (`conditions-day2.json` in the raw directory):
+
+| | |
+|---|---|
+| Power mode | Lenovo Performance, Current Power Limit **175 W** (Default 80, Max 175). |
+| Power | On AC (97 %). Windows plan Balanced, as day 1. |
+| Lid | **Open, screen on.** |
+| Displays, GPU | One: the built-in panel, 2560×1600 at 240 Hz, 150 %, on the RTX (driver 573.24, unchanged). The Radeon 610M is listed but inactive. |
+| Display cadence | A bare page with vsync on: **240.0 fps** off-screen (p50 4.2 ms, p99 4.3 ms), 189.8 fps on-screen (missed vblanks with the window over the desktop). Nimbus Veil with `--vsync=1 --target-fps=240`: **238.3 / 239.8 / 239.9 fps** (tag `perf-lidopen-display-check-a`). **With the lid open the bench presents at the panel's 240 Hz**; the 178 fps ceiling of day 1 (and of October's §6) was the closed lid. Day 2's cadence runs judge 240 on the panel directly (§7b). |
+| GPU at idle | P8, 40-43 °C, 6-17 W. |
+| GPU log | `logs\nvidia-smi-1s-day2.csv`, the same fields as day 1. |
+| Foreign GPU load | Desktop apps only (VS Code, Edge, WhatsApp, Copilot, the shell); no other session's captures. Recorded per cell as on day 1. |
 
 ## 3. Builds and commits
 
@@ -385,6 +413,117 @@ presents at about 178 fps with the lid closed (§2), so each frame has 5.6 ms he
 | void-ember | 179 | 0.00 / 0.00 / 0.00 | 6.8 / 6.8 / 7.4 |
 | wolfhour | 180 | 0.00 / 0.00 / 0.00 | 6.8 / 7.0 / 7.0 |
 
+### 7b. At 240 Hz on the panel, lid open (day 2): the section to work from
+
+Main `0f789ca3d`, High, `--vsync=1 --target-fps=240`, the bench's default windows (rest 6 s, storms 8 s), a
+second visit and shots, **lid open: the panel presents at 240 Hz** (bare page 240.0 fps, §2), so each frame
+has 4.17 ms and a late frame is a missed vblank. Day 1's run of the same build with the lid closed ran at
+178 fps (5.6 ms a frame); its column is beside it. Tag `perf-lidopen-high-vsync`.
+
+- **57/63 themes under 0.5 % late frames in every window at 240 Hz** (day 1 at 178 fps: 61/63); 6 at 0.5 % or more: fluid-dreams 2.02 %, thermal-bloom 1.11 %, forest 0.63 %, fall 0.58 %, verdant-hills 0.58 %, painted-ages 0.52 %.
+- **62/63 hold 235 fps or more in every window**; below: winter 234.
+- Throttling: no slowdown second in any cell.
+
+| Theme | Lowest window fps | Late % rest / storm 1 / storm 2 (240 Hz) | Worst late % at 178 fps (day 1) | Longest frame ms rest / s1 / s2 |
+|---|---:|---:|---:|---:|
+| fluid-dreams | 235 | 0.00 / 0.84 / 2.02 | 0.14 | 4.4 / 20.7 / 8.6 |
+| thermal-bloom | 237 | 0.00 / 0.37 / 1.11 | 0.28 | 4.6 / 33.3 / 8.5 |
+| forest | 237 | 0.00 / 0.63 / 0.26 | 0.35 | 5.2 / 25.0 / 8.4 |
+| fall | 237 | 0.00 / 0.11 / 0.58 | 0.28 | 4.5 / 70.8 / 16.9 |
+| verdant-hills | 238 | 0.00 / 0.00 / 0.58 | 0.21 | 5.0 / 4.7 / 16.7 |
+| painted-ages | 238 | 0.00 / 0.16 / 0.52 | 0.35 | 5.0 / 29.1 / 16.6 |
+| pyrestorm | 238 | 0.00 / 0.05 / 0.47 | 0.00 | 4.4 / 8.3 / 25.1 |
+| moonlit-greenhouse | 238 | 0.00 / 0.00 / 0.47 | 0.19 | 4.6 / 4.7 / 25.1 |
+| chromatic-impasto | 237 | 0.00 / 0.42 / 0.05 | 0.14 | 4.5 / 62.5 / 8.3 |
+| summer | 238 | 0.42 / 0.05 / 0.21 | 0.28 | 25.0 / 8.3 / 12.5 |
+| voltage-storm | 238 | 0.28 / 0.42 / 0.05 | 0.19 | 29.2 / 29.2 / 8.3 |
+| bioluminescence | 238 | 0.00 / 0.42 / 0.10 | 0.09 | 4.5 / 24.9 / 8.5 |
+| ocean | 238 | 0.00 / 0.42 / 0.10 | 0.35 | 5.0 / 20.8 / 8.2 |
+| rainbark | 239 | 0.00 / 0.00 / 0.42 | 0.28 | 4.3 / 5.6 / 20.8 |
+| synthwave-sunset | 239 | 0.00 / 0.42 / 0.26 | 0.09 | 4.6 / 16.7 / 8.5 |
+| halcyon-apex | 238 | 0.00 / 0.37 / 0.16 | 0.14 | 4.4 / 37.4 / 8.5 |
+| neon-district | 238 | 0.00 / 0.37 / 0.00 | 0.35 | 4.6 / 41.8 / 4.4 |
+| vesper-chrysalis | 238 | 0.00 / 0.00 / 0.37 | 0.28 | 4.4 / 4.9 / 25.0 |
+| chiral-gold | 238 | 0.00 / 0.37 / 0.10 | 0.35 | 4.4 / 20.8 / 8.3 |
+| waves | 238 | 0.00 / 0.37 / 0.05 | 0.14 | 4.5 / 20.9 / 8.4 |
+| luminous-tides | 238 | 0.00 / 0.00 / 0.37 | 0.00 | 4.3 / 4.4 / 20.8 |
+| sunfall | 239 | 0.00 / 0.37 / 0.10 | 0.09 | 4.8 / 20.9 / 8.4 |
+| golden-forest | 238 | 0.35 / 0.10 / 0.16 | 0.36 | 20.9 / 8.3 / 8.3 |
+| ice-temple | 238 | 0.00 / 0.32 / 0.21 | 0.35 | 4.4 / 16.7 / 16.7 |
+| lunara | 238 | 0.00 / 0.32 / 0.21 | 0.14 | 4.6 / 25.0 / 12.5 |
+| himalayan-peak | 239 | 0.07 / 0.00 / 0.31 | 0.00 | 8.4 / 4.4 / 25.0 |
+| tornado | 239 | 0.00 / 0.31 / 0.00 | 0.07 | 4.3 / 20.9 / 4.3 |
+| high-coast | 239 | 0.00 / 0.31 / 0.05 | 0.21 | 4.4 / 20.8 / 8.3 |
+| astral-weave | 239 | 0.00 / 0.31 / 0.10 | 0.09 | 4.3 / 16.7 / 8.3 |
+| geode | 239 | 0.00 / 0.31 / 0.05 | 0.07 | 4.4 / 16.6 / 8.4 |
+| koi-pond | 238 | 0.28 / 0.10 / 0.10 | 0.21 | 20.9 / 8.3 / 8.4 |
+| chromadelic-highway | 239 | 0.28 / 0.00 / 0.05 | 0.28 | 20.9 / 4.4 / 8.4 |
+| sakura-twilight | 239 | 0.28 / 0.21 / 0.16 | 0.21 | 12.4 / 8.4 / 8.5 |
+| stillwater | 237 | 0.00 / 0.26 / 0.00 | 0.28 | 4.4 / 50.2 / 4.6 |
+| rainbow-terraces | 239 | 0.00 / 0.00 / 0.26 | 0.14 | 4.7 / 4.4 / 20.8 |
+| nebula-flow | 239 | 0.00 / 0.26 / 0.00 | 0.21 | 4.4 / 16.7 / 4.5 |
+| winter | 234 | 0.14 / 0.26 / 0.05 | 0.28 | 162.5 / 20.8 / 8.3 |
+| spring | 239 | 0.00 / 0.26 / 0.05 | 0.07 | 4.5 / 12.6 / 25.0 |
+| wolfhour | 238 | 0.00 / 0.21 / 0.00 | 0.00 | 4.6 / 29.2 / 4.6 |
+| supernova | 239 | 0.00 / 0.00 / 0.21 | 0.07 | 4.4 / 4.7 / 20.8 |
+| grainfields | 238 | 0.21 / 0.16 / 0.05 | 0.14 | 20.7 / 54.1 / 8.6 |
+| murmuration | 239 | 0.07 / 0.21 / 0.21 | 0.56 | 8.3 / 16.7 / 20.9 |
+| aether-tides | 239 | 0.21 / 0.10 / 0.10 | 0.28 | 16.7 / 12.6 / 12.6 |
+| aurora | 239 | 0.07 / 0.21 / 0.05 | 0.28 | 8.4 / 25.3 / 8.4 |
+| crystal-cave | 239 | 0.21 / 0.16 / 0.16 | 0.35 | 12.5 / 8.4 / 8.4 |
+| black-hole | 239 | 0.21 / 0.05 / 0.05 | 0.09 | 12.5 / 8.5 / 8.4 |
+| galaxy | 240 | 0.21 / 0.05 / 0.05 | 0.07 | 8.4 / 8.2 / 8.4 |
+| stellar-drift | 240 | 0.21 / 0.05 / 0.05 | 0.14 | 8.4 / 8.5 / 8.5 |
+| starlight | 235 | 0.07 / 0.16 / 0.05 | 0.14 | 16.8 / 83.4 / 12.5 |
+| stellar-velocity | 238 | 0.00 / 0.05 / 0.16 | 0.09 | 5.0 / 8.3 / 42.0 |
+| shifting-sands | 239 | 0.00 / 0.16 / 0.00 | 0.21 | 4.3 / 16.6 / 4.4 |
+| kaleidosonic | 239 | 0.00 / 0.16 / 0.05 | 0.07 | 4.4 / 12.8 / 8.3 |
+| neon-dusk | 240 | 0.14 / 0.10 / 0.16 | 0.09 | 8.3 / 16.8 / 12.4 |
+| sunset | 239 | 0.14 / 0.16 / 0.10 | 2.36 | 16.7 / 12.5 / 12.6 |
+| nimbus-veil | 240 | 0.14 / 0.10 / 0.00 | 0.14 | 12.5 / 8.3 / 4.4 |
+| solar-eclipse | 240 | 0.14 / 0.10 / 0.05 | 0.00 | 12.4 / 12.4 / 8.3 |
+| cinder-drift | 240 | 0.14 / 0.10 / 0.10 | 0.21 | 12.5 / 12.5 / 8.4 |
+| parhelion | 240 | 0.14 / 0.05 / 0.10 | 0.07 | 8.3 / 8.3 / 8.4 |
+| void-ember | 240 | 0.07 / 0.10 / 0.10 | 0.00 | 8.5 / 8.4 / 8.4 |
+| blood-moon | 240 | 0.07 / 0.05 / 0.00 | 0.00 | 8.2 / 8.4 / 4.4 |
+| serenity-warp | 240 | 0.07 / 0.05 / 0.05 | 0.07 | 8.3 / 8.4 / 8.3 |
+| sunbraid | 240 | 0.00 / 0.05 / 0.05 | 0.00 | 4.8 / 8.3 / 8.3 |
+| cosmic-noir | 240 | 0.00 / 0.05 / 0.00 | 0.00 | 4.4 / 8.3 / 4.5 |
+
+**Repeats (ADR-0016).** The six themes over 0.5 %, the two at 0.47 % and Winter and Sunset (day 1's worst)
+ran twice more, interleaved (`perf-lidopen-high-vsync-rep1`, `-rep2`, right after the fleet). Worst
+window's late % in the three runs, and the verdict on the median:
+
+| Theme | Run 1 / rep 1 / rep 2: worst late % | Window | Over 0.5 % | Verdict |
+|---|---:|---|---:|---|
+| fluid-dreams | 2.02 / 2.29 / 2.41 | storm 2 | 3/3 | **misses 240** |
+| thermal-bloom | 1.11 / 1.38 / 1.05 | storm 2 | 3/3 | **misses 240** |
+| forest | 0.63 / 0.47 / 0.68 | storm 1 | 2/3 | **misses 240** (median 0.63) |
+| fall | 0.58 / 0.42 / 0.48 | storms | 1/3 | at the line (median 0.48) |
+| painted-ages | 0.52 / 0.47 / 0.42 | storm 2 | 1/3 | at the line (median 0.47) |
+| verdant-hills | 0.58 / 0.37 / 0.42 | storms | 1/3 | passes (median 0.42) |
+| pyrestorm | 0.47 / 0.16 / 0.00 | storm 2 | 0/3 | passes |
+| moonlit-greenhouse | 0.47 / 0.21 / 0.47 | storms | 0/3 | passes, at the line |
+| winter | 0.26 / 0.26 / 0.37 | - | 0/3 | passes, but **one 163-167 ms frame at rest in every run** |
+| sunset | 0.16 / 0.47 / 0.21 | - | 0/3 | passes (day 1: 2.36 % at 178 fps, not repeated) |
+
+**At 240 Hz on the panel: 60/63 themes hold under 0.5 % late frames** on the median of their runs;
+**Fluid Dreams, Thermal Bloom and Forest miss**, all three in the storms, none at rest. Fall and Painted
+Ages sit on the line. The uncapped stand-in (§5, 11/63) was far harsher than the panel: uncapped, the
+loop's own jitter lands in the tail, while at vsync a frame that finishes inside 4.17 ms is on time.
+
+**Winter's rest hitch** is the same frame in every run on both days, lid open or closed, vsync or
+uncapped: 163-178 ms, 0.22-0.25 s into the rest window (about 3.3 s after the load). Its long-animation-
+frame entry has no script and 0 ms of blocking, and the main thread is about 1 ms busy a frame around
+it: the frame waits on something outside the page's JavaScript. **Measured** (§11f): the visiting fox's
+fur pipeline, built synchronously in the GPU process (109 ms of a 177 ms task) the first time the fox is
+drawn. A player sees one 1/6 s hitch a few seconds after switching to Winter.
+
+**First-use stalls at 240 Hz** (storm 1's longest frame; storm 2 clean): Starlight 83 ms, Fall 71 ms (all
+three runs), Chromatic Impasto 63 ms, Grainfields 54 ms, Stillwater 50 ms, Neon Quarter 42 ms, Halcyon
+Apex 37 ms, Thermal Bloom 33-38 ms, Painted Ages 25-29 ms.
+
+
 ## 8. Loads (step 3)
 
 From the same run (vsync on; uncapped loads are not valid). "Shown" is the time from the switch to the
@@ -461,10 +600,201 @@ visit in a fresh app, warm the second. The targets: no worse than the 2026-10-29
 | astral-weave | 0.52 | 12 | 0 | 0.41 | 13 | 0 | - |
 | parhelion | 0.51 | 16 | 0 | 0.38 | 11 | 0 | - |
 
-## 9. Graphics tiers (step 4): not measured yet
+### 8b. Loads at 240 Hz (day 2)
 
-The tier matrix (Minimal, Low, Medium, Ultra and Extreme against a High run from the same session, with
-`tier-matrix.mjs`) did not fit in this session; it is the first run of the next one (handover §3).
+From the same run (vsync on, 240 Hz). "Shown" is the time from the switch to the new theme's first frame on
+screen; "freeze" is the longest frame during the switch. Cold is the first visit in a fresh app, warm the
+second. Targets: no worse than the 2026-10-29 medians (0.75 s cold, 0.52 s warm), no switch frame over 100 ms.
+
+- **Medians: cold 0.80 s, warm 0.45 s** (day 1 at 178 fps: 0.79 / 0.47; October: 0.75 / 0.52); median freeze cold 25 ms, warm 13 ms.
+- **27/63 themes meet all three load targets** (day 1: 26/63). Cold over 0.75 s: 35; warm over 0.52 s: 19; a switch frame over 100 ms: 0.
+
+| Theme | Cold shown s (day 1) | Cold freeze ms | Warm shown s (day 1) | Warm freeze ms | Over target |
+|---|---:|---:|---:|---:|---|
+| rainbark | 1.66 (2.05) | 58 | 0.50 (0.55) | 21 | cold |
+| spring | 1.43 (1.47) | 38 | 0.67 (0.68) | 13 | cold, warm |
+| stellar-drift | 1.41 (1.36) | 38 | 0.38 (0.38) | 25 | cold |
+| neon-district | 1.35 (1.30) | 46 | 0.62 (0.63) | 42 | cold, warm |
+| moonlit-greenhouse | 1.33 (1.31) | 29 | 0.89 (0.87) | 13 | cold, warm |
+| pyrestorm | 1.33 (1.10) | 25 | 0.63 (0.60) | 21 | cold, warm |
+| thermal-bloom | 1.31 (1.24) | 29 | 0.55 (0.56) | 13 | cold, warm |
+| summer | 1.28 (1.24) | 54 | 0.92 (0.90) | 25 | cold, warm |
+| rainbow-terraces | 1.23 (1.20) | 17 | 0.58 (0.62) | 17 | cold, warm |
+| high-coast | 1.16 (1.17) | 54 | 0.67 (0.68) | 13 | cold, warm |
+| painted-ages | 1.15 (1.13) | 42 | 0.49 (0.51) | 13 | cold |
+| verdant-hills | 1.15 (1.15) | 50 | 0.69 (0.67) | 21 | cold, warm |
+| cosmic-noir | 1.14 (1.12) | 25 | 0.38 (0.38) | 13 | cold |
+| grainfields | 1.12 (1.08) | 58 | 0.85 (0.83) | 17 | cold, warm |
+| himalayan-peak | 1.07 (1.07) | 71 | 0.45 (0.45) | 17 | cold |
+| forest | 1.01 (0.99) | 58 | 0.69 (0.68) | 17 | cold, warm |
+| fluid-dreams | 1.00 (0.97) | 25 | 0.40 (0.41) | 12 | cold |
+| fall | 0.95 (0.96) | 67 | 0.62 (0.65) | 17 | cold, warm |
+| voltage-storm | 0.95 (0.74) | 34 | 0.38 (0.40) | 13 | cold |
+| koi-pond | 0.89 (0.87) | 21 | 0.54 (0.53) | 17 | cold, warm |
+| sakura-twilight | 0.89 (0.92) | 58 | 0.70 (0.70) | 25 | cold, warm |
+| bioluminescence | 0.89 (0.86) | 17 | 0.74 (0.72) | 13 | cold, warm |
+| golden-forest | 0.89 (0.89) | 50 | 0.66 (0.68) | 21 | cold, warm |
+| nebula-flow | 0.88 (1.02) | 21 | 0.45 (0.48) | 17 | cold |
+| luminous-tides | 0.87 (0.87) | 25 | 0.41 (0.41) | 13 | cold |
+| stillwater | 0.86 (0.84) | 25 | 0.57 (0.59) | 13 | cold, warm |
+| solar-eclipse | 0.84 (0.82) | 29 | 0.37 (0.38) | 8 | cold |
+| sunfall | 0.84 (0.71) | 25 | 0.63 (0.47) | 21 | cold, warm |
+| winter | 0.83 (0.82) | 42 | 0.51 (0.53) | 37 | cold |
+| nimbus-veil | 0.83 (0.82) | 17 | 0.39 (0.38) | 8 | cold |
+| crystal-cave | 0.82 (0.76) | 54 | 0.42 (0.44) | 17 | cold |
+| ocean | 0.80 (0.80) | 17 | 0.46 (0.50) | 21 | cold |
+| serenity-warp | 0.79 (0.78) | 13 | 0.38 (0.38) | 8 | cold |
+| sunset | 0.77 (0.75) | 33 | 0.41 (0.42) | 29 | cold |
+| ice-temple | 0.76 (0.79) | 21 | 0.40 (0.43) | 13 | cold |
+| kaleidosonic | 0.75 (0.73) | 17 | 0.37 (0.37) | 13 | - |
+| black-hole | 0.74 (0.74) | 29 | 0.37 (0.38) | 17 | - |
+| shifting-sands | 0.74 (0.85) | 17 | 0.55 (0.59) | 13 | warm |
+| murmuration | 0.73 (0.75) | 38 | 0.42 (0.42) | 38 | - |
+| vesper-chrysalis | 0.73 (0.85) | 21 | 0.49 (0.52) | 17 | - |
+| synthwave-sunset | 0.72 (0.72) | 25 | 0.47 (0.50) | 13 | - |
+| sunbraid | 0.71 (0.70) | 21 | 0.49 (0.50) | 13 | - |
+| chiral-gold | 0.71 (0.69) | 29 | 0.47 (0.52) | 17 | - |
+| aether-tides | 0.71 (0.67) | 46 | 0.46 (0.45) | 25 | - |
+| cinder-drift | 0.71 (0.68) | 17 | 0.50 (0.53) | 13 | - |
+| waves | 0.70 (0.70) | 25 | 0.40 (0.42) | 21 | - |
+| void-ember | 0.68 (0.70) | 17 | 0.43 (0.45) | 25 | - |
+| neon-dusk | 0.68 (0.65) | 21 | 0.43 (0.45) | 13 | - |
+| wolfhour | 0.65 (0.66) | 59 | 0.44 (0.45) | 25 | - |
+| starlight | 0.65 (0.65) | 17 | 0.38 (0.40) | 12 | - |
+| aurora | 0.64 (0.62) | 21 | 0.41 (0.43) | 8 | - |
+| geode | 0.64 (0.67) | 21 | 0.38 (0.39) | 8 | - |
+| halcyon-apex | 0.63 (0.62) | 17 | 0.47 (0.48) | 13 | - |
+| blood-moon | 0.63 (0.64) | 46 | 0.43 (0.43) | 38 | - |
+| chromadelic-highway | 0.63 (0.65) | 50 | 0.41 (0.42) | 17 | - |
+| lunara | 0.62 (0.61) | 54 | 0.48 (0.47) | 13 | - |
+| stellar-velocity | 0.58 (0.57) | 13 | 0.38 (0.37) | 13 | - |
+| chromatic-impasto | 0.57 (0.59) | 25 | 0.38 (0.40) | 13 | - |
+| supernova | 0.57 (0.60) | 13 | 0.37 (0.38) | 12 | - |
+| galaxy | 0.56 (0.58) | 25 | 0.37 (0.39) | 17 | - |
+| tornado | 0.53 (0.53) | 17 | 0.43 (0.47) | 13 | - |
+| parhelion | 0.52 (0.51) | 17 | 0.38 (0.38) | 13 | - |
+| astral-weave | 0.47 (0.52) | 17 | 0.40 (0.41) | 13 | - |
+
+## 9. Graphics tiers (step 4)
+
+### 9a. The matrix (day 2, measured)
+
+Uncapped (`--vsync=0`), the October night windows (rest 4 s, storms 4 s, no second visit), every tier of a
+theme back to back with High first, so each theme's tiers are compared within minutes (ADR-0016). Day 2,
+tags `perf-lidopen-tier-<Tier>`. "Cost" is the worst window's frame time against the same theme's High.
+
+- **Median cost against High**: Minimal 0.26×, Low 0.33×, Medium 0.74×, High 1.00×, Ultra 1.32×, Extreme 1.65×.
+- **Themes at 240 fps or more in their worst window**: Minimal 63/63, Low 63/63, Medium 63/63, High 63/63, Ultra 57/63, Extreme 52/63.
+- **Under 240**: High: none; Ultra: thermal-bloom 141, fluid-dreams 179, grainfields 200, moonlit-greenhouse 221, sunbraid 238, kaleidosonic 239; Extreme: thermal-bloom 94, fluid-dreams 132, moonlit-greenhouse 162, grainfields 166, verdant-hills 184, kaleidosonic 185, spring 191, sunbraid 195, stellar-velocity 205, summer 205, high-coast 212.
+- **Tiers in order** (each tier at least 5 % cheaper than the one above, or within it): 59/63; out of order: chromadelic-highway (Minimal costs more than Low); sakura-twilight (Medium costs more than High); stellar-velocity (Minimal costs more than Low); wolfhour (High costs more than Ultra).
+- Medium saving under 10 %: aether-tides, astral-weave, aurora, bioluminescence, chiral-gold, chromadelic-highway, chromatic-impasto, golden-forest, halcyon-apex, lunara, ocean, parhelion, stellar-drift, synthwave-sunset, tornado, vesper-chrysalis, wolfhour. Extreme within 5 % of Ultra: wolfhour.
+- Throttling: no slowdown second in any tier cell.
+
+**The code audit against the numbers** (record §9, read on day 1):
+
+- forest family and Aurora/Crystal Cave (4× canvas at Minimal and Low, 1× + FXAA at Medium): aurora Min 0.28 / Low 0.28 / Med 0.97 / Ult 1.24 / Ext 2.38; crystal-cave Min 0.18 / Low 0.24 / Med 0.64 / Ult 1.17 / Ext 1.48; golden-forest Min 0.45 / Low 0.48 / Med 1.02 / Ult 1.21 / Ext 1.52; fall Min 0.37 / Low 0.49 / Med 0.81 / Ult 1.19 / Ext 1.35; forest Min 0.32 / Low 0.38 / Med 0.80 / Ult 1.18 / Ext 1.43; summer Min 0.51 / Low 0.53 / Med 0.74 / Ult 1.27 / Ext 1.65; sakura-twilight Min 0.39 / Low 0.40 / Med 1.08 / Ult 1.08 / Ext 1.33; verdant-hills Min 0.24 / Low 0.35 / Med 0.56 / Ult 1.25 / Ext 1.70.
+- Wolfhour (no antialiasing at Medium): wolfhour Min 0.38 / Low 0.40 / Med 0.96 / Ult 0.92 / Ext 0.96.
+- own dynamic resolution (Neon Dusk, Nimbus Veil, Synthwave Sunset): neon-dusk Min 0.27 / Low 0.30 / Med 0.86 / Ult 1.07 / Ext 1.62; nimbus-veil Min 0.19 / Low 0.32 / Med 0.62 / Ult 1.18 / Ext 1.44; synthwave-sunset Min 0.27 / Low 0.40 / Med 0.96 / Ult 1.02 / Ext 1.11.
+- MSAA only at Ultra and Extreme (Thermal Bloom): thermal-bloom Min 0.21 / Low 0.34 / Med 0.62 / Ult 1.83 / Ext 2.74.
+- inherit 4× on every tier (Parhelion, Murmuration): parhelion Min 0.32 / Low 0.68 / Med 0.94 / Ult 1.18 / Ext 1.32; murmuration Min 0.17 / Low 0.35 / Med 0.80 / Ult 1.25 / Ext 1.59.
+
+| Theme | High fps | Minimal | Low | Medium | Ultra | Extreme | Out of step |
+|---|---:|---:|---:|---:|---:|---:|---|
+| thermal-bloom | 258 | 1223 (0.21×) | 763 (0.34×) | 414 (0.62×) | 141 (1.83×) | 94 (2.74×) | - |
+| fluid-dreams | 320 | 1618 (0.20×) | 795 (0.40×) | 443 (0.72×) | 179 (1.78×) | 132 (2.42×) | - |
+| moonlit-greenhouse | 342 | 1839 (0.19×) | 1448 (0.24×) | 717 (0.48×) | 221 (1.55×) | 162 (2.11×) | - |
+| grainfields | 280 | 1054 (0.27×) | 900 (0.31×) | 553 (0.51×) | 200 (1.40×) | 166 (1.69×) | - |
+| verdant-hills | 312 | 1277 (0.24×) | 887 (0.35×) | 560 (0.56×) | 250 (1.25×) | 184 (1.70×) | - |
+| kaleidosonic | 326 | 1971 (0.17×) | 982 (0.33×) | 482 (0.68×) | 239 (1.37×) | 185 (1.76×) | - |
+| spring | 347 | 1222 (0.28×) | 1129 (0.31×) | 608 (0.57×) | 251 (1.38×) | 191 (1.81×) | - |
+| sunbraid | 340 | 1506 (0.23×) | 979 (0.35×) | 519 (0.65×) | 238 (1.43×) | 195 (1.75×) | - |
+| stellar-velocity | 653 | 2151 (0.30×) | 3613 (0.18×) | 1204 (0.54×) | 345 (1.89×) | 205 (3.19×) | Minimal costs more than Low |
+| summer | 338 | 660 (0.51×) | 641 (0.53×) | 458 (0.74×) | 265 (1.27×) | 205 (1.65×) | - |
+| high-coast | 396 | 2330 (0.17×) | 1715 (0.23×) | 823 (0.48×) | 275 (1.44×) | 212 (1.87×) | - |
+| sunfall | 346 | 1270 (0.27×) | 901 (0.38×) | 514 (0.67×) | 285 (1.22×) | 242 (1.43×) | - |
+| murmuration | 387 | 2233 (0.17×) | 1092 (0.35×) | 484 (0.80×) | 309 (1.25×) | 244 (1.59×) | - |
+| neon-district | 439 | 2594 (0.17×) | 2441 (0.18×) | 808 (0.54×) | 310 (1.42×) | 248 (1.77×) | - |
+| bioluminescence | 457 | 2894 (0.16×) | 1726 (0.26×) | 507 (0.90×) | 337 (1.35×) | 273 (1.68×) | Medium saves <10 % |
+| luminous-tides | 465 | 2168 (0.21×) | 1431 (0.32×) | 722 (0.64×) | 340 (1.37×) | 274 (1.70×) | - |
+| rainbow-terraces | 519 | 1553 (0.33×) | 877 (0.59×) | 741 (0.70×) | 370 (1.40×) | 290 (1.79×) | - |
+| galaxy | 659 | 3666 (0.18×) | 2528 (0.26×) | 1022 (0.64×) | 430 (1.53×) | 294 (2.24×) | - |
+| painted-ages | 528 | 2461 (0.21×) | 1532 (0.34×) | 814 (0.65×) | 392 (1.34×) | 312 (1.69×) | - |
+| waves | 515 | 2957 (0.17×) | 2062 (0.25×) | 901 (0.57×) | 396 (1.30×) | 313 (1.65×) | - |
+| crystal-cave | 476 | 2672 (0.18×) | 1969 (0.24×) | 741 (0.64×) | 408 (1.17×) | 322 (1.48×) | - |
+| winter | 596 | 2481 (0.24×) | 2114 (0.28×) | 993 (0.60×) | 428 (1.39×) | 330 (1.80×) | - |
+| forest | 473 | 1495 (0.32×) | 1239 (0.38×) | 589 (0.80×) | 401 (1.18×) | 332 (1.43×) | - |
+| starlight | 657 | 3119 (0.21×) | 3065 (0.21×) | 1184 (0.56×) | 458 (1.44×) | 335 (1.96×) | - |
+| void-ember | 636 | 3070 (0.21×) | 2099 (0.30×) | 1070 (0.59×) | 427 (1.49×) | 335 (1.90×) | - |
+| nebula-flow | 593 | 2096 (0.28×) | 1466 (0.40×) | 802 (0.74×) | 423 (1.40×) | 339 (1.75×) | - |
+| stillwater | 625 | 2261 (0.28×) | 1937 (0.32×) | 814 (0.77×) | 469 (1.33×) | 349 (1.79×) | - |
+| pyrestorm | 609 | 2821 (0.22×) | 1926 (0.32×) | 1004 (0.61×) | 459 (1.33×) | 352 (1.73×) | - |
+| rainbark | 608 | 2829 (0.21×) | 1783 (0.34×) | 810 (0.75×) | 449 (1.36×) | 368 (1.65×) | - |
+| nimbus-veil | 535 | 2776 (0.19×) | 1692 (0.32×) | 858 (0.62×) | 452 (1.18×) | 372 (1.44×) | - |
+| golden-forest | 573 | 1282 (0.45×) | 1184 (0.48×) | 565 (1.02×) | 472 (1.21×) | 377 (1.52×) | Medium saves <10 % |
+| supernova | 740 | 3416 (0.22×) | 2180 (0.34×) | 1137 (0.65×) | 457 (1.62×) | 377 (1.96×) | - |
+| voltage-storm | 881 | 3590 (0.25×) | 3340 (0.26×) | 1205 (0.73×) | 580 (1.52×) | 380 (2.32×) | - |
+| sakura-twilight | 507 | 1315 (0.39×) | 1259 (0.40×) | 470 (1.08×) | 472 (1.08×) | 381 (1.33×) | Medium costs more than High |
+| aurora | 955 | 3401 (0.28×) | 3383 (0.28×) | 985 (0.97×) | 770 (1.24×) | 401 (2.38×) | Medium saves <10 % |
+| ocean | 756 | 1332 (0.57×) | 1333 (0.57×) | 749 (1.01×) | 548 (1.38×) | 410 (1.84×) | Medium saves <10 % |
+| fall | 560 | 1509 (0.37×) | 1152 (0.49×) | 691 (0.81×) | 470 (1.19×) | 414 (1.35×) | - |
+| ice-temple | 775 | 3308 (0.23×) | 2422 (0.32×) | 1034 (0.75×) | 543 (1.43×) | 422 (1.84×) | - |
+| cosmic-noir | 731 | 2761 (0.26×) | 1745 (0.42×) | 1085 (0.67×) | 529 (1.38×) | 424 (1.72×) | - |
+| himalayan-peak | 874 | 3362 (0.26×) | 2726 (0.32×) | 1247 (0.70×) | 556 (1.57×) | 446 (1.96×) | - |
+| sunset | 743 | 3558 (0.21×) | 2752 (0.27×) | 1023 (0.73×) | 568 (1.31×) | 461 (1.61×) | - |
+| koi-pond | 729 | 3062 (0.24×) | 2311 (0.32×) | 913 (0.80×) | 580 (1.26×) | 466 (1.56×) | - |
+| geode | 879 | 3172 (0.28×) | 2533 (0.35×) | 1260 (0.70×) | 668 (1.32×) | 532 (1.65×) | - |
+| cinder-drift | 886 | 3619 (0.24×) | 2668 (0.33×) | 1237 (0.72×) | 664 (1.34×) | 542 (1.64×) | - |
+| lunara | 916 | 3668 (0.25×) | 3419 (0.27×) | 965 (0.95×) | 696 (1.32×) | 552 (1.66×) | Medium saves <10 % |
+| shifting-sands | 912 | 3862 (0.24×) | 2833 (0.32×) | 1362 (0.67×) | 758 (1.20×) | 569 (1.60×) | - |
+| neon-dusk | 926 | 3384 (0.27×) | 3055 (0.30×) | 1076 (0.86×) | 869 (1.07×) | 571 (1.62×) | - |
+| serenity-warp | 1021 | 3757 (0.27×) | 3419 (0.30×) | 1199 (0.85×) | 759 (1.35×) | 613 (1.67×) | - |
+| vesper-chrysalis | 891 | 2702 (0.33×) | 2517 (0.35×) | 882 (1.01×) | 767 (1.16×) | 622 (1.43×) | Medium saves <10 % |
+| halcyon-apex | 811 | 2601 (0.31×) | 2570 (0.32×) | 858 (0.94×) | 749 (1.08×) | 624 (1.30×) | Medium saves <10 % |
+| synthwave-sunset | 760 | 2860 (0.27×) | 1896 (0.40×) | 792 (0.96×) | 746 (1.02×) | 682 (1.11×) | Medium saves <10 % |
+| chiral-gold | 823 | 3499 (0.24×) | 3224 (0.26×) | 880 (0.93×) | 784 (1.05×) | 686 (1.20×) | Medium saves <10 % |
+| tornado | 1109 | 3178 (0.35×) | 3133 (0.35×) | 1132 (0.98×) | 863 (1.29×) | 692 (1.60×) | Medium saves <10 % |
+| solar-eclipse | 1091 | 3657 (0.30×) | 2824 (0.39×) | 1328 (0.82×) | 833 (1.31×) | 712 (1.53×) | - |
+| aether-tides | 1120 | 3619 (0.31×) | 3254 (0.34×) | 1130 (0.99×) | 931 (1.20×) | 744 (1.50×) | Medium saves <10 % |
+| black-hole | 1097 | 2802 (0.39×) | 1300 (0.84×) | 1286 (0.85×) | 902 (1.22×) | 785 (1.40×) | - |
+| stellar-drift | 1217 | 4129 (0.29×) | 3552 (0.34×) | 1307 (0.93×) | 992 (1.23×) | 846 (1.44×) | Medium saves <10 % |
+| chromatic-impasto | 1152 | 3485 (0.33×) | 3573 (0.32×) | 1217 (0.95×) | 1059 (1.09×) | 867 (1.33×) | Medium saves <10 % |
+| chromadelic-highway | 1155 | 2660 (0.43×) | 2867 (0.40×) | 1195 (0.97×) | 1020 (1.13×) | 871 (1.33×) | Minimal costs more than Low; Medium saves <10 % |
+| parhelion | 1169 | 3656 (0.32×) | 1725 (0.68×) | 1250 (0.94×) | 993 (1.18×) | 884 (1.32×) | Medium saves <10 % |
+| astral-weave | 1169 | 4202 (0.28×) | 3626 (0.32×) | 1198 (0.98×) | 1121 (1.04×) | 934 (1.25×) | Medium saves <10 % |
+| wolfhour | 998 | 2621 (0.38×) | 2484 (0.40×) | 1041 (0.96×) | 1079 (0.92×) | 1043 (0.96×) | High costs more than Ultra; Medium saves <10 %; Extreme ≈ Ultra |
+| blood-moon | 2046 | 3870 (0.53×) | 3304 (0.62×) | 2430 (0.84×) | 1754 (1.17×) | 1420 (1.44×) | - |
+
+**What it says:**
+
+- **Minimal, Low and Medium hold 240 in every theme** with a wide margin (a median 0.27×, 0.33× and 0.74×
+  of High's frame time). The lower tiers are not where the 240 target is at risk.
+- **Ultra and Extreme cost a median 1.32× and 1.65× of High**, and that is where the slow themes fall
+  under 240 (list above). **Thermal Bloom is the outlier**: 1.83× at Ultra and 2.74× at Extreme, because
+  its MSAA starts at Ultra (the audit below); Aurora's Extreme is 2.38×.
+- **Out of order** (a tier dearer than the one above it): Sakura Twilight's Medium costs more than its High
+  (1.08×); Wolfhour's Ultra is cheaper than its High and its Medium, High, Ultra and Extreme are all within
+  8 % of each other; Chromadelic Highway's and Stellar Velocity's Minimal cost more than their Low.
+- **Medium saves under 10 % in 17 themes** (list above): for them Medium is High with less to see, not a
+  cheaper tier. Golden Forest (1.02×), Aurora (0.97×), Wolfhour (0.96×) and Synthwave Sunset (0.96×) save
+  nothing at all.
+- **Synthwave Sunset's tiers barely differ from Medium up** (0.96×, 1.00×, 1.02×, 1.11×), as its own dynamic
+  resolution would make them; Neon Dusk's and Nimbus Veil's spread normally.
+- **No tier cell throttled.** Two cells hung (Verdant Hills at High, Shifting Sands at Ultra, twice each,
+  §13); both themes' six tiers ran again back to back at the end of the day (tag unchanged), so their
+  rows compare like every other.
+
+**The code audit against the numbers** (§9b, read on day 1):
+
+- The forest family's and Aurora's / Crystal Cave's **4× canvas at Minimal and Low does not make those
+  tiers dearer than Medium** (0.18-0.53× against Medium's 0.64-1.08×): the lower pixel ratio outweighs the
+  samples. It stays a look inconsistency (antialiasing that gets worse going up a tier), not a cost one.
+- **Wolfhour's Medium** (no antialiasing) costs 0.96× of High: it loses the antialiasing and saves nothing.
+- **Thermal Bloom's MSAA from Ultra** is measured: 1.83× / 2.74×.
+- **Parhelion and Murmuration** (4× on every tier): Parhelion's Low is 0.68× against its Minimal's 0.32×.
+- The 22 themes whose MSAA ignores the antialiasing toggle cannot show in this matrix: it ran with
+  antialiasing on, the default.
+
+### 9b. The code audit (day 1, read only)
 
 The October record's tier consistency issues (handover 2026-10-27 §4 item 5) were checked against
 today's code by reading it (nothing measured):
@@ -501,11 +831,71 @@ today's code by reading it (nothing measured):
   in Black Hole. **Ultra and Extreme** have identical post rows in 19 themes (about 13 in October);
   every theme still differs there by the policy's pixel-ratio cap (1.35 against 1.5).
 
-The measured matrix will show which of these cost frame time.
+§9a above holds these against the measured matrix.
 
-## 10. Theme-own states (step 5): prepared, not measured yet
+## 10. Theme-own states (step 5)
 
-Prepared, not run (handover §3). Each theme's doc and code were read for the moods, hours, weather,
+### 10a. Forced against plain (day 2, measured)
+
+Each theme ran a plain cell and, right after it, a cell forced into its heaviest own state from
+`--eval-file` (`tools\own\<theme>.js`, the state named below), uncapped, rest 4 s and two 4 s storms (tags
+`perf-lidopen-own-plain`, `-forced`, `-forced2` for Neon Quarter's fog). Themes with their own dynamic resolution ran both
+cells at a fixed scale. "Cost" is the plain cell's fps over the forced cell's (above 1 = the state is dearer).
+
+- **2 of 31 forced states cost 10 % or more** at rest or in the worst window: sunbraid 1.17× worst / 1.16× rest, kaleidosonic 0.99× worst / 1.15× rest.
+- **Under 240 fps in a forced state**: none.
+- Forcing failed or a cell erred: none.
+
+| Theme | Forced state | Plain worst / rest fps | Forced worst / rest fps | Cost worst / rest |
+|---|---|---:|---:|---:|
+| sunbraid | wet weather, the mirror plain (doc: 2.29-2.47 vs 1.93 ms) | 340 / 369 | 289 / 316 | 1.17× / 1.16× |
+| fluid-dreams | bloom air + bubble train | 321 / 692 | 302 / 685 | 1.06× / 1.01× |
+| summer | sun shower (doc: 2.0-2.3 vs 1.85-2.15 ms) | 340 / 355 | 332 / 346 | 1.02× / 1.02× |
+| fall | great fall air + geese (doc: 1.04 vs 0.88 ms) | 559 / 621 | 549 / 595 | 1.02× / 1.04× |
+| thermal-bloom | far-column eruptions | 257 / 370 | 253 / 379 | 1.02× / 0.98× |
+| cosmic-noir | squall act (doc: p95 4.37 vs 1.24 ms) | 731 / 933 | 719 / 872 | 1.02× / 1.07× |
+| nimbus-veil | night + mackerel sky + albatross (doc: 0.94-1.05 vs 0.83-0.90 ms) | 533 / 557 | 525 / 536 | 1.02× / 1.04× |
+| bioluminescence | visiting jellies | 461 / 498 | 455 / 518 | 1.01× / 0.96× |
+| moonlit-greenhouse | harvest-moon night | 344 / 415 | 341 / 417 | 1.01× / 0.99× |
+| sunfall | cave cloud weather | 350 / 377 | 347 / 378 | 1.01× / 1.00× |
+| forest | rising mist air | 481 / 572 | 478 / 575 | 1.01× / 1.00× |
+| spring | light night under building heaps (doc: 2.3-2.4 vs 2.1 ms) | 351 / 380 | 349 / 383 | 1.01× / 0.99× |
+| luminous-tides | sea-mist night | 465 / 709 | 462 / 701 | 1.00× / 1.01× |
+| parhelion | starlit night + crystal air (shafts) by URL | 1156 / 1276 | 1155 / 1257 | 1.00× / 1.02× |
+| supernova | stormy star + eruption | 734 / 1066 | 734 / 1050 | 1.00× / 1.02× |
+| galaxy | awake air + meteor shower | 663 / 818 | 663 / 808 | 1.00× / 1.01× |
+| murmuration | five-star shower | 382 / 457 | 384 / 468 | 1.00× / 0.98× |
+| neon-district | downpour + sheet lightning | 434 / 459 | 436 / 458 | 1.00× / 1.00× |
+| sunset | midnight + towers sky | 738 / 854 | 743 / 850 | 0.99× / 1.00× |
+| kaleidosonic | chain-8 trance (rest window only) | 322 / 476 | 324 / 414 | 0.99× / 1.15× |
+| painted-ages | sunset hour (doc: about 2x the morning) | 526 / 635 | 531 / 635 | 0.99× / 1.00× |
+| rainbark | dusk mood + mistbank + Crown Light | 608 / 676 | 613 / 692 | 0.99× / 0.98× |
+| geode | blaze air | 876 / 1115 | 884 / 1112 | 0.99× / 1.00× |
+| void-ember | wanderer comet (born 2-28 s after the seek) | 636 / 1005 | 643 / 1032 | 0.99× / 0.97× |
+| grainfields | harvest-moon night (storm break, the dearest, is the rest window) | 280 / 309 | 285 / 322 | 0.98× / 0.96× |
+| neon-district (2) | fog (wide halos) | 434 / 459 | 445 / 467 | 0.98× / 0.98× |
+| waves | moon hour + heavy sea | 518 / 661 | 533 / 678 | 0.97× / 0.98× |
+| high-coast | dawn mist (golden hour, the dearest measured, is the rest window) | 388 / 408 | 400 / 421 | 0.97× / 0.97× |
+| synthwave-sunset | night under mackerel (doc: 0.57 vs 0.50 ms) | 766 / 815 | 800 / 819 | 0.96× / 1.00× |
+| verdant-hills | afterglow weather (stars, fireflies); storm light is reached by the storm | 307 / 325 | 323 / 326 | 0.95× / 0.99× |
+| shifting-sands | front weather (doc: 0.62 vs 0.55 ms) | 815 / 867 | 884 / 970 | 0.92× / 0.89× |
+
+**What it says:** the storm already reaches what costs. **Only Sunbraid's wet weather (the mirror plain)
+costs more in every window** (1.17×: 340 → 289 fps worst, 369 → 316 at rest), as its doc measured, and
+**Kaleidosonic's chain-8 trance at rest** (1.15×, 476 → 414; its storm windows were already in a trance
+of their own). Cosmic Noir's squall, whose doc measured p95 4.37 against 1.24 ms at 30 fps, costs 2-7 %
+here: the squall's cost is far under the frame at this machine's uncapped rate. **No forced state takes a
+theme under 240 fps.** "Forced" means the world's hold call ran without an error; the cells ran without
+shots, so that the state was on screen is the code's word, not a picture's.
+
+**Not run (time, owner 2026-12-04):** 33 themes, mostly those whose heaviest own state is a colour or
+uniform change (list below); their pairs are written (`plans\perf-lidopen-own-full-127.json`, about 45
+minutes). The 30 run were the docs-measured heavier states first, then the slowest at High, plus Forest and
+Verdant Hills.
+
+### 10b. How the states were chosen (day 1)
+
+Each theme's doc and code were read for the moods, hours, weather,
 visitors and happenings the storm does not reach, and for a way to force the heaviest of them in a
 running world (`tools/step5-{A,B,C}.md`, one block per theme with file:line).
 
@@ -534,9 +924,128 @@ running world (`tools/step5-{A,B,C}.md`, one block per theme with file:line).
 
 ## 11. Where the time goes (step 6)
 
-The profiles of step 6 (per-pass GPU time, cost census, CPU profiles) did not fit in this session;
-they are §3 of the handover. What the fleet cells already show is below. Each line is **suspected**
-until a profile measures it.
+Day 2 ran the profiles (66 cells, tags `perf-lidopen-s6-*`; the full output is `tools\step6-digest.md` in
+the raw directory): for the themes that miss a target or stand closest to it, the GPU time per render
+pass (`pass-profile.js`, the theme capped at 60 fps, so the GPU clocks lower and the milliseconds read
+higher than uncapped: compare shares, not absolutes), what hiding each part of the scene saves
+(`cost-census.js`, uncapped; the savings overlap, they do not add up), both again during the storm, CPU
+profiles of storm 1 and of the first switch on the unminified build, and GPU traces of storm 1.
+
+### 11a. The scene kind: one pass is most of the frame (measured)
+
+In every scene-kind theme the **main scene pass, drawn with 4× MSAA at 1.15-1.25× the window's pixel
+size, is 60-93 % of the GPU time**. The census names what in it costs most:
+
+| Theme | GPU ms/frame (60 fps cap) | Scene pass | Its target | Dearest parts (ms saved when hidden, uncapped) |
+|---|---:|---:|---|---|
+| Grainfields | 3.06 | 2.23 | 1964×1227, 4× | the two nearest barley patches 0.74 (ears 0.41, stems 0.34), larch tufts 0.31 (2 × 7.4k instances); half-resolution light in the air 0.32 and clouds 0.32 |
+| Sunfall | 2.93 | 2.13 | 1964×1227, 4× | six instanced jungle sets 0.12-0.24 each (about 1.1 together); a full-size quad pass 0.62 |
+| Sunbraid | 2.68 | 2.10 | 1964×1227, 4× | the land mesh 1.29; light in the air 0.39 |
+| Verdant Hills | 2.64 | 1.92 | 2135×1333, 4× | near grass 0.90 (18k instances), far grass 0.30 (40k); cumulus 0.47 at half size |
+| Spring | 2.55 | 2.37 | 1964×1227, 4× | the meadow 0.49, the river 0.41, the forest 0.28 |
+| Thermal Bloom | 2.54 | 1.81 | 1964×1227, 1× | the basin 0.71, the steam 0.49; a half-size quad pass 0.38 |
+| High Coast | 2.49 | 1.55 | 1964×1227, 4× | the sea 0.35, the old pine 0.19; **the final canvas pass 0.84** (a copy elsewhere costs 0.05-0.10) |
+| Summer | 2.44 | 1.88 | 2135×1333, 4× | the meadow 1.12 (far grass 22k 0.18, near grass 10k 0.16), the woods 0.29, the sky 0.26 |
+
+So the first levers are the scene pass's size and samples, and the grass, barley and land shaders inside
+it. Changing the pixel ratio or MSAA changes pixels: the owner decides (handover §2).
+
+### 11b. The effect kind: what the storm adds (measured)
+
+| Theme | GPU ms/frame, storm (rest) | Where it goes |
+|---|---:|---|
+| Fluid Dreams | 3.57 | the scene pass 3.28 (1×); **the liquid shell mesh alone is 1.51 of the 2.32 ms uncapped frame** |
+| Thermal Bloom | 3.84 (2.54) | the scene pass +0.75 ms; a half-size quad pass 0.38 → 0.92 ms |
+| Kaleidosonic | 3.12 | the scene pass 2.68; its one object (the kaleidoscope) 1.66 ms |
+| Moonlit Greenhouse | 2.71 | the scene pass 1.34; **one half-size quad pass 1.04 ms** |
+| Verdant Hills | 3.02 (2.64) | near grass 0.83, far grass 0.58 |
+| Painted Ages | 1.72 | the land 0.77; sky, halos, pennants, cumulus, vultures 0.21-0.27 each |
+| Fall | 1.22 | **not GPU-bound**: uncapped frame 1.73 ms, 1.49 ms with the whole scene hidden |
+| Forest | 1.38 | **not GPU-bound**: uncapped frame 1.93 ms, 1.65 ms with the whole scene hidden |
+
+**Fall's storm is CPU work** (measured): 40 % of the main thread's time in storm 1 is the theme's own code
+(`step` 191 ms/s, `write` 85 ms/s, `fallTerrainHeight` 61 ms/s, unminified build). Forest is the same family
+and the same shape (**suspected**, no CPU profile). Their late frames at 240 Hz (§7b) are therefore main-
+thread frames, not GPU frames.
+
+### 11c. First-use stalls (storm 1 CPU profiles)
+
+- **Grainfields (measured: CPU texture uploads).** 54 + 37 ms frames 1.5 s into storm 1; `writeTexture`
+  357 ms/s and `writeBuffer` 181 ms/s of the main thread (36 % and 18 %), with the theme's `paint` above
+  them: a texture painted on the CPU and uploaded as the effects start.
+- **Starlight** (71 + 89 ms), **Chromatic Impasto** (71 ms), **Thermal Bloom** (56 ms), **Painted Ages**
+  (37 ms): the long frames are long animation frames whose time is in the frame's rendering (85-92 ms
+  render, 35-41 ms of it blocking in Starlight), and `submit` leads the profile. **Suspected**: a
+  pipeline or resource built on the effect's first use; the storm-1 GPU traces (§11f) say which.
+- **Fall, Halcyon Apex, Neon Quarter, Stillwater** had no frame over 25 ms in their profiled run but 37-71
+  ms frames in the 240 Hz runs (Fall in all three): they come and go between runs.
+- Every profile also holds one 190-280 ms long animation frame with no script and no blocking at the
+  profiler's start: the profiler's own pause, not the theme.
+
+### 11d. Loads wait on shader pipelines (measured)
+
+A first switch becomes `running` a median **15 ms after its last pipeline compiles**; across the 63 themes
+of the 240 Hz run the two correlate at 0.84. Every load pipeline is compiled asynchronously, and the
+main thread is **idle 44-67 % of a slow switch** (load CPU profiles); the theme's own code is 1-14 % of it
+(Spring's terrain `ledgeAt` 14 %, Summer 10 %, Moonlit Greenhouse 7 %, Pyrestorm's `plainHeight` and
+`vnoise` 7 %). The slowest switches and what holds them:
+
+| Theme | Running ms | Pipelines | Last one ends ms | The longest |
+|---|---:|---:|---:|---|
+| Rainbark | 1409-1542 | 27 | 1395-1525 | near trunks 1063-1113 ms, sky 835, far trunks 788 |
+| Spring | 1177-1438 | 43 | 1163-1421 | river 207; **its first pipeline starts only at 919 ms** (terrain built first) |
+| Stellar Drift | 1142-1156 | 20 | 1127-1141 | space 464, starting at 677 ms |
+| Neon Quarter | 1094-1147 | 63 | 1071-1128 | **the shops pipeline compiled twice** (652 + 570 ms) |
+| Moonlit Greenhouse | 1077-1188 | 49 | 1062-1168 | water 352, leaves 241 + 241 |
+| Thermal Bloom | 1036-1056 | 30 | 1017-1041 | basin 508-564 |
+| Summer | 1029-1184 | 68 | 1001-1124 | the most pipelines of any theme |
+
+So the levers are one long pipeline (Rainbark's trunks, Thermal Bloom's basin), a duplicate (Neon Quarter's
+shops), the number of pipelines (Summer 68, Neon Quarter 63) and CPU work before the first compile
+(Spring). Each of these is a load change, not a look change.
+
+### 11e. Synthwave Sunset's slow spell, and run-to-run dips (measured: CPU-wide; cause suspected)
+
+Synthwave ran eight times, interleaved, with and without its dynamic resolution: **one slow run of
+eight** (DRS on: 551 / 520 / 502 fps against 768-844), none of the four with `synthwaveNoDRS=1` (too few to
+clear DRS). In the slow run the pixel ratio (1.25), the canvas (2135×1333) and the draw calls (103-107)
+were the same, the GPU was 45 % busy against 65-71 %, and the theme's CPU time per frame was 3.5 ms
+against 2.2. **Per frame, every part of the main thread's work was 1.5-2× slower** (`writeBuffer` 0.52
+against 0.28 ms, three 0.46 against 0.27, the theme's own code 0.06 against 0.04): not one function
+that went wrong. The CPU is a **Ryzen 9 9955HX3D** (16 cores in two chiplets, one with 3D V-Cache).
+**Suspected**: the renderer's thread placed on the other chiplet, or held at a lower clock, for a whole
+run. The ~20 % dips of Shifting Sands in the hang probe (806-835 against 1000 fps, §13) and Ice Temple's
+day-1 run (573 against 752-770) look like the same effect. For the optimization session: an A/B of a
+CPU-bound theme uncapped needs three or more interleaved rounds.
+
+### 11f. First-use builds in the GPU traces (measured)
+
+Storm-1 GPU traces (`--trace-gpu=1`, unminified build, uncapped; `tools\trace-scan.mjs` lists the GPU
+process's and the renderer's long tasks and what ran inside them) for the nine themes with first-use stalls,
+and one of Winter for its rest hitch:
+
+- **Winter's rest hitch is the visiting fox's fur pipeline, built synchronously.** About 3 s after the load
+  (6.4 s into the trace) one GPU-process task of **177 ms**: `APICreateRenderPipeline`
+  `renderPipeline_WinterFoxVisitorFur` 109 ms (its DXC compile 40 ms), while the renderer waits the whole
+  177 ms in `DawnClientSerializer::Flush`. The fox's fur is first drawn then, and its pipeline is not
+  among the load's asynchronous ones.
+- **Grainfields' storm-1 stall**: `renderPipeline_GrainfieldsDevil` (the dust devil) 51 ms and
+  `renderPipeline_GrainfieldsGateRays` 30 ms, built synchronously at the start of storm 1 (renderer waits
+  59 + 34 ms), on top of the CPU texture uploads of §11c.
+- **Thermal Bloom's**: `renderPipeline_ThermalBloomAura` 35 ms at its first use (renderer waits 38 ms).
+- **Starlight, Chromatic Impasto, Fall, Halcyon Apex, Neon Quarter, Painted Ages, Stillwater**: no long
+  GPU-process task in storm 1 of the traced run (their stalls come and go, §11c). **Suspected** the same
+  kind; a trace of a run that stalls would show it.
+- **In every trace**, at 3.1-4.6 s, two 21-35 ms tasks of the same shape (a 584-664-byte flush the renderer
+  waits on): the bench's own steps around the settle, not the themes.
+- **The loads** show the shader modules compiled on the GPU process's main thread (20-50 ms each:
+  Neon Quarter's shops 31 ms, Thermal Bloom's basin 31 ms, Stillwater's water 21 ms), which is where the
+  load-time freezes of §8 come from.
+
+So the first-use stalls measured so far are **pipelines that are not warmed during the load**: the fix
+kind is warming them (or building them asynchronously before first use), which changes no pixel.
+
+### 11g. From the fleet cells (day 1)
 
 **The slow themes are GPU-bound.** In their worst window the 12 slowest keep the GPU 94-97 % busy at the
 175 W cap, with 15-137 draw calls a frame (Kaleidosonic 15, Fluid Dreams 17, Sunbraid 30, Summer 137).
@@ -600,6 +1109,9 @@ against about 1 ms, GPU 20-30 %. Suspected: its own dynamic resolution re-choosi
   about 13:37 (1-3 % of the 3D engine in most cells, 64 % during Luminous Tides). Run 1 is kept as
   recorded but left out of the medians; run 2 repeated it on a quiet machine right after step 0.
 - **No condition failed**: the power limit stayed 175 W, the machine stayed on AC with the lid closed.
+- **Day 2 (lid open): no slowdown second in any of the 616 cells** (the 240 Hz fleet and repeats, the
+  profiles, the tiers, the own states, the probe); the GPU peaked at 83 °C, and no foreign process held 1 %
+  or more of the 3D engine during any cell.
 
 ## 13. Instrument notes
 
@@ -610,6 +1122,36 @@ against about 1 ms, GPU 20-30 %. Suspected: its own dynamic resolution re-choosi
   reset in the Windows event log, no Electron process left behind. Every retry passed. Whether the page
   froze (a player would feel that) or only the eval call did is open: the probe is the first item of
   the handover §3.
+- **The hang probe (day 2, `perf-lidopen-ss-hang-*`, 12 Shifting Sands cells on main, retries off):**
+  three arms interleaved four times: the twist shim as `--eval-file`, a trivial `--eval-file` (`1`), and
+  **no `--eval-file` at all**. **One cell hung, in the no-eval arm** (round 3): the load completed (marks
+  through `full`, 0.89 s to shown), then the rest window's script, which ends on a plain 4 s
+  `setTimeout`, did not answer in its 34 s, and the cell ended with `exec-timeout` after the load phase
+  only. The console held only the usual start-up warnings. So the hang is **not caused by the eval
+  snippet**: right after a load the page stops answering the bench's `executeJavaScript` for 30 s or
+  more, whatever the bench sends. Shifting Sands hung in 3 of its 18 probe and step-1 attempts over the
+  two days (day 1: 2 of 6, day 2: 1 of 12). A watchdog inside the page (a `requestAnimationFrame` and
+  `setTimeout` heartbeat written to `localStorage`, read by the worker after a timeout) or a CDP
+  `Runtime.evaluate` on its own session when `executeJavaScript` times out would show more; both are
+  bench changes (`scripts/`), not game changes.
+- **So far the hangs come only with vsync off.** Every hang was in an uncapped cell
+  (`disable-gpu-vsync` + `disable-frame-rate-limit`, the bench's frame-rate mode): **0 of 158 attempts at
+  vsync, 10 of 830 uncapped** (1.2 %) over the two days. At that rate 158 vsync attempts would expect
+  about 1.9 hangs, and none would still happen about 15 % of the time: **suggestive, not proof**. The 10:
+  Void Ember, Fluid Dreams and Parhelion (day 1), Shifting Sands 5× (twice on day 1, once in the probe,
+  twice at Ultra in the tier run), Verdant Hills at High twice (tier run). The shipping game never sets
+  either switch (only the benches and dev scripts do), so a player always runs with vsync.
+- **During a hang the page stops drawing (measured).** In every hung attempt the GPU ran at 99-100 %
+  through the start and the load, then fell to **0-0.2 % for the whole wait** (50 s of the once-a-second
+  log; clocks at idle), where a healthy uncapped cell keeps it busy to the end of its storms. With
+  timers unanswered as well (the probe's rest window ends on a `setTimeout`), the renderer is stuck, not
+  just the bench's call: **a real freeze of the page, in the vsync-off mode only**. A retry right after
+  a hang hung again twice (Verdant Hills at High, Shifting Sands at Ultra), so the state that brings it
+  on can last minutes. **Suspected**: a stall in Chromium's presentation path with vsync and the frame
+  limit off (for example a canvas texture that never comes back), which no player configuration
+  reaches. What would settle it: about 100 loads of Shifting Sands and Verdant Hills **at vsync** (no
+  hang there clears the player path), and, for the cause, a CPU sample of the renderer and a GPU trace
+  taken during a hang.
 - **Run-to-run spread is wider than October's for a few themes.** On `ed2c3ee5`, Parhelion, Black Hole
   and Solar Eclipse read 755-871 fps at rest in step 0 with the GPU half busy, and 1296-1323 fps in the
   A/B an hour later. On main, Ice Temple read 614 fps at rest in run 2 against 890-993 in the other runs,
@@ -644,6 +1186,14 @@ Outside the repo, in `C:\Users\olovm\bench-runs\theme-fleet-2026-12\`:
   (`tools\own\<theme>.js`), the step-5 research notes (`tools\step5-{A,B,C}.md`) and the tier code audit
   (`tools\tier-consistency-audit.md`).
 
-The reports under `reports/theme-fleet-bench/2026-12-03-perf-lidclosed-*` hold each run's `meta.json`
+Day 2 added: `conditions-day2.json`; `logs\nvidia-smi-1s-day2.csv`, `logs\trace-scan\` (the GPU-trace digests),
+`logs\chain-day2.log`; the tags `perf-lidopen-*` (the 240 Hz fleet and repeats, `-tier-<Tier>`,
+`-own-plain/-forced/-forced2`, `-ss-hang-*`, and step 6's `-s6-passes`, `-s6-census`, `-s6-passes-storm`,
+`-s6-census-storm`, `-s6-cpuprof` with `<theme>.storm1.cpuprofile`, `-s6-tracegpu` with
+`<theme>.gpu.trace.json` at about 800 MB each, `-s6-loadprof` with `<theme>.load1.cpuprofile`,
+`-s6-synth-*`); and in `tools\`: `cad240.mjs`, `tiers-report.mjs`, `own-report.mjs`, `step6-report.mjs`
+(writes `step6-digest.md`), `mkplan-step6.mjs`, `trace-scan.mjs`, `rep240.mjs`, `day2-checks.mjs`.
+
+The reports under `reports/theme-fleet-bench/2026-12-03-perf-lidclosed-*` and `2026-12-04-perf-lidopen-*` hold each run's `meta.json`
 (commit, step, windows, conditions, the raw path), `summary.json` (per theme, with the GPU temperature,
 power, throttle seconds and foreign load during the cell) and `table.md`.

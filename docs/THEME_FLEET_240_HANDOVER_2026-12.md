@@ -1,204 +1,204 @@
-# Theme fleet against 240 fps: handover (2026-12-03)
+# Theme fleet against 240 fps: handover (2026-12-03 and 04)
 
 The measurements are in [THEME_FLEET_240_2026-12.md](THEME_FLEET_240_2026-12.md). This page is the
-queue for the optimization session that follows, and the plan for finishing the measurements first.
+queue for the optimization session that follows. The day-1 version of this page (the plan for finishing
+the measurements) is in the branch history.
 
 The target: **240 fps on High on this laptop, the other tiers aligned to it, without losing any theme's
-look or effects.** No code was changed in the measuring session.
+look or effects.** No code was changed in the measuring sessions.
 
 ## 1. Where it stands
 
-Measured on 2026-12-03 (record §1 has the table): main `0f789ca3d` at High, Performance mode 175 W, lid
-closed, dGPU only.
+Measured on 2026-12-03 (lid closed) and 2026-12-04 (lid open, the panel at 240 Hz): main `0f789ca3d` at
+High, Performance mode 175 W, on AC, dGPU only (record §1 has the table, §2 the conditions).
 
-- **Steps 0-3 done**: the fleet uncapped (twice, plus repeats), October's code on the same machine with
-  an interleaved A/B on 27 themes, and the fleet at the panel's cadence with loads and shots.
-- **All 63 themes average over 240 fps uncapped**; only **11/63** keep frames over 4.17 ms under 0.5 %
-  in every window, so most would stutter now and then on a real 240 Hz panel. At the 178 fps cadence
-  **61/63** stay under 0.5 % late frames. Loads: **26/63** meet October's
-  medians and the 100 ms freeze limit (medians 0.79 s cold, 0.47 s warm).
-- **November cost** twelve themes 14-31 % (A/B); the power mode gives 1.35× (same code, October's
-  Balanced run against today's Performance).
-- **Not done**: tiers (step 4), theme-own states (step 5, ready to run), profiles (step 6), the eval-hang
-  probe. §3 says how to resume.
+- **Every step is done**: the November cost (step 0), the fleet uncapped (step 1), the fleet at the
+  panel's cadence with loads and shots (steps 2-3, at 178 fps with the lid closed and **at 240 Hz with
+  the lid open**), the tiers (step 4), the theme-own states (step 5), where the time goes (step 6) and
+  the hang probe.
+- **At 240 Hz on the panel, 60/63 themes stay under 0.5 % late frames** in every window (the median of
+  three runs where a theme was near the line). **Fluid Dreams, Thermal Bloom and Forest miss**, all in
+  the effect storms; Fall and Painted Ages sit on the line. Uncapped, all 63 average over 240 fps in
+  their worst window (lowest Thermal Bloom 258).
+- **Loads**: 27/63 meet October's medians (0.75 s first visit, 0.52 s revisit); medians 0.80 / 0.45 s;
+  no switch frame over 100 ms anywhere.
+- **Tiers**: Minimal, Low and Medium hold 240 in all 63 themes; Ultra in 57, Extreme in 52 (a median
+  1.32× and 1.65× of High's frame time); four themes have a tier out of order (record §9a).
+- **Theme-own states**: 30 themes run (the docs-measured heavier states first, then the slowest): only Sunbraid's
+  wet weather (1.17×) and Kaleidosonic's trance at rest (1.15×) cost 10 % or more, and none goes under 240
+  (record §10a). The other 33, mostly colour-only states, are written but not run.
+- **Not measured**: Balanced mode (the 80-95 W a player gets without switching to Performance), long play
+  (minutes in one storm, the higher levels), other machines. §3 has the commands.
 
 ## 2. The queue, ranked by what a player would feel most
 
 Each item: what a player would feel, the numbers (record section), the cause as far as it is known
 (**measured** or **suspected**), and what to do first. Optimization must keep every theme's look and
-effects (no-pixel-change fixes first); prove each change with an interleaved A/B against main.
+effects (no-pixel-change fixes first); prove each change with an interleaved A/B against main (three
+rounds for CPU-bound themes, item 9) and a screenshot comparison.
 
-1. **Check the hang first (cheap, could be the worst).** Five bench cells of about 370 stopped answering
-   right after a complete load for a minute (record §13). If the page froze, a player switching to that
-   theme would see a frozen game. Shifting Sands hung in 2 of its 6 attempts on main. Cause: **unknown**. Run
-   the probe (§3 item 4) before anything else.
+1. **Stutter at 240 Hz: Fluid Dreams, Thermal Bloom, Forest.** Measured on the panel in three runs
+   (record §7b): in their storms, Fluid Dreams drops 2.0-2.4 % of frames (storm 2), Thermal Bloom
+   1.05-1.4 % (storm 2), Forest 0.47-0.68 % (storm 1). Fall (median 0.48 %) and Painted Ages (0.47 %)
+   are on the line. Causes (record §11b):
+   - **Fluid Dreams, measured**: its liquid shell is 1.51 ms of a 2.32 ms uncapped storm frame. First:
+     the shell's fragment cost (its shader, its overdraw).
+   - **Thermal Bloom, measured**: in the storm the scene pass grows by 0.75 ms and a half-size quad pass
+     goes from 0.38 to 0.92 ms; the basin costs 0.54-0.71 ms. First: the half-size pass during effects.
+   - **Forest and Fall, measured for Fall, suspected for Forest**: not GPU-bound (1.2-1.4 ms of GPU a
+     frame). 40 % of Fall's storm-1 main thread is its own code (`step`, `write`, `fallTerrainHeight`).
+     First: that per-frame code, which changes no pixel.
 
-2. **Stutter at 240 Hz in the slowest themes.** All 63 average over 240 uncapped, but in their worst
-   window these keep many frames over the 4.17 ms a 240 Hz panel allows (record §5): Fluid Dreams
-   19.6 % (285 fps), Thermal Bloom 18.0 % (258), Grainfields 14.1 % (284), Summer 14.0 % (332), Spring
-   4.6 % (351), Verdant Hills 4.0 % (307), Moonlit Greenhouse 3.2 % (339), Kaleidosonic 2.4 % (325),
-   High Coast 2.5 % (387), Sunfall 2.1 % (346). Cause: **suspected GPU work per pixel**: all are 94-97 %
-   GPU-bound at the 175 W cap with few draw calls (record §11). Two kinds: in Fluid Dreams (+2.07 ms),
-   Thermal Bloom (+1.18), Kaleidosonic (+1.17) and Moonlit Greenhouse (+0.53) the storm's effects add
-   most of it; in Grainfields, Verdant Hills, Summer, Sunbraid, Spring and Sunfall the scene costs it at
-   rest. First: `pass-profile.js` / `pass-profile-storm.js` and the cost censuses on these ten.
+2. **Hitches a player sees once.** A single long frame each (record §7b, §11c):
+   - **Winter: 163-178 ms, about 3.3 s after every switch to it**, in every run on both days, vsync or
+     not. Its long-animation-frame entry has no script and no blocking: the frame waits outside the
+     page's JavaScript. **Measured** (record §11f): the
+     visiting fox's fur pipeline (`WinterFoxVisitorFur`) is built synchronously in the GPU process the first
+     time the fox is drawn, 109 ms of a 177 ms task the page waits on. First: build it with the load's
+     asynchronous pipelines (or warm it), which changes no pixel.
+   - **The first time an effect fires** (storm 1): Starlight 71-89 ms, Fall 71 ms (three runs of three at
+     240 Hz), Chromatic Impasto 63-72, Grainfields 54-57, Stillwater 37-50, Neon Quarter 42, Halcyon Apex
+     37, Thermal Bloom 33-56, Painted Ages 25-37. **Grainfields, measured**: a texture painted on the CPU
+     and uploaded (`writeTexture` 36 % of the main thread in storm 1). **Grainfields' dust devil (51 ms) and gate rays (30 ms)
+     and Thermal Bloom's aura (35 ms) are pipelines built synchronously on first use** (GPU traces, record
+     §11f); the other stalls did not occur in their traced run and stay **suspected** the same kind.
+   First: Grainfields' painted texture (paint it before play or in slices); warm the first-use
+   pipelines during the load, as the warm-frame work did for other themes.
 
-3. **A hitch the first time an effect fires.** Storm 1's longest frame against storm 2's (record §5):
-   Starlight 89 ms (2 frames over 33 ms), Chromatic Impasto 72 ms, Grainfields 57 ms (2 over 33 ms),
-   Thermal Bloom 39 ms, Stillwater 37 ms, Painted Ages 35 ms. A player sees these the first time a combo
-   or a perfect clear lands in a session. Cause: **suspected** first-use pipeline or material builds.
-   First: `--profile=1` (CPU in storm 1) and `--trace-gpu=1` on the unminified build.
+3. **Switching themes.** 27/63 meet the load targets (record §8, §8b). **Measured** (record §11d): a switch
+   waits on its shader pipelines; it starts running a median 15 ms after its last pipeline compiles
+   (correlation 0.84 over 63 themes), with the main thread idle half the time. The levers, none of which
+   changes a pixel:
+   - one long pipeline: **Rainbark's near trunks 1.06-1.11 s** (its sky 0.84 s and far trunks 0.79 s
+     behind it), Thermal Bloom's basin 0.51-0.56 s, Stellar Drift's space 0.46 s, Moonlit Greenhouse's
+     water 0.35 s;
+   - a duplicate: **Neon Quarter's shops pipeline is compiled twice** (0.65 + 0.57 s);
+   - many pipelines: Summer 68, Neon Quarter 63, Moonlit Greenhouse 49;
+   - CPU work before the first compile: Spring's terrain (its first pipeline starts at 0.92 s).
 
-4. **Switching themes.** Median first visit 0.79 s against October's 0.75 s, revisit 0.47 s against 0.52 s; 35 themes over 0.75 s cold, 23 over 0.52 s warm, 0 with a switch frame over 100 ms. Slowest first visits: rainbark 2.05 s, spring 1.47 s, stellar-drift 1.36 s, moonlit-greenhouse 1.31 s, neon-district 1.30 s, summer 1.24 s, thermal-bloom 1.24 s, rainbow-terraces 1.20 s (record §8). Cause: not profiled yet; `--profile-load=1` on the unminified build splits a load into tasks.
+4. **Headroom for Balanced mode and weaker GPUs.** Uncapped worst windows (record §5): Thermal Bloom 258,
+   Grainfields 284, Fluid Dreams 285, Verdant Hills 307, Kaleidosonic 325, Summer 332, Sunbraid 337,
+   Moonlit Greenhouse 339, Sunfall 346, Spring 351 fps. Balanced mode runs about 1.35× slower, which
+   puts these at or under 240. **Measured** (record §11a): the main scene pass, 4× MSAA at 1.15-1.25× the
+   window, is 60-93 % of their GPU time. Inside it: Sunbraid's land 1.29 ms, Summer's meadow 1.12,
+   Verdant Hills' near grass 0.90, Grainfields' nearest barley 0.74, Spring's meadow 0.49 and river 0.41.
+   **High Coast's final canvas pass costs 0.84 ms** where a copy elsewhere costs 0.05-0.10: worth a look
+   first. The pass's pixel ratio and MSAA change pixels, so they are the owner's call; the shaders
+   inside it come first.
 
-5. **Late frames at the panel's cadence.** At the 178 fps cadence, 2 theme(s) reach 0.5 % late frames or more in a window: sunset 2.36 %, murmuration 0.56 % (record §7). At 240 Hz the budget is a quarter smaller.
+5. **The tiers.** Measured (record §9a): Minimal, Low and Medium hold 240 everywhere, so the tiers to
+   work on are the top two and the order:
+   - **Ultra and Extreme** cost a median 1.32× and 1.65× of High. Under 240 at Ultra: Thermal Bloom 141,
+     Fluid Dreams 179, Grainfields 200, Moonlit Greenhouse 221, Sunbraid 238, Kaleidosonic 239; at Extreme
+     eleven, down to Thermal Bloom 94. **Thermal Bloom's MSAA from Ultra costs 1.83× / 2.74×**, the largest
+     tier step in the fleet. Items 1 and 4 lift these with them; what Ultra and Extreme may cost against
+     High is the owner's call.
+   - **Out of order**: Sakura Twilight's Medium costs more than its High (1.08×); Wolfhour's Medium, High,
+     Ultra and Extreme are within 8 % of each other (Ultra the cheapest) and Medium has no antialiasing;
+     Chromadelic Highway's and Stellar Velocity's Minimal cost more than their Low.
+   - **Medium saves under 10 %** in 17 themes (record §9a); for them Medium is High with less to see.
+   - The code audit's other items (record §9b) are look consistency, not cost: the forest family's 4×
+     canvas at Minimal and Low still costs far less than Medium.
 
-6. **Synthwave Sunset's slow spell.** One run of four ran at a third of the speed (251 fps against
-   752-765), the main thread 2-3 ms busy per frame against about 1, the GPU 20-30 %. If it happens in
-   play it is a long stretch of stutter. Cause: **suspected** its own dynamic resolution re-choosing every
-   0.5 s, or a CPU-heavy own state. First: repeated `--profile=1` runs with and without
-   `synthwaveNoDRS=1` until a slow one is caught.
+6. **Theme-own states.** Measured for 30 themes (record §10a): the storm already reaches what costs. **Sunbraid's
+   wet weather (the mirror plain) costs 1.17×** (worst window 340 → 289 fps) and **Kaleidosonic's chain-8
+   trance 1.15× at rest**; both stay over 240 in Performance mode, but Sunbraid is in item 4's list and its
+   wet weather is the state to optimize it in. Run the other 33 pairs
+   (`plans\perf-lidopen-own-full-127.json`, about 45 minutes) before calling the own states done.
 
 7. **What November added, where there is headroom.** Twelve themes lost 14-31 % in their worst window
    (record §6), most of them far above 240: Luminous Tides 640 → 456, Waves 676 → 523, Sunset 919 → 733,
    Void Ember 784 → 637, Supernova 898 → 744, Nimbus Veil 641 → 534, Nebula Flow 684 → 573, Geode 1039 →
    878, Shifting Sands 1098 → 897, Galaxy 778 → 672 fps; Sunbraid (437 → 337) and Fluid Dreams (410 →
-   285) are in item 2. Not felt in Performance mode today; in Balanced (about 1.35× slower, record §5)
-   they are what pushes a theme toward 240. Cause: **measured** that it is the November code (A/B);
-   **suspected** where (record §11: scene in Sunbraid, Sunset, Luminous Tides, Nimbus Veil, Waves,
-   Nebula Flow; effects in Fluid Dreams, Supernova, Void Ember, Shifting Sands).
+   285) are in items 1 and 4. Not felt in Performance mode; in Balanced they are what pushes a theme
+   toward 240. Cause: **measured** that it is the November code (A/B); **suspected** where (record §11g).
 
-8. **The tiers.** Not measured yet (§3 item 2). By reading the code (record §9): seven themes (Aurora
-   and the forest family) draw 4× samples at Minimal and Low but 1 at Medium, so the cheaper tiers may
-   cost more; Wolfhour has no antialiasing at Medium; 22 themes force 4× MSAA from High up whatever the
-   antialiasing toggle says; Neon Dusk's, Nimbus Veil's and Synthwave Sunset's dynamic resolution never
-   acts at a 240 target. Measure first, then align.
+8. **The freeze after a load (bench mode only so far).** In about 1 % of uncapped bench cells the page stops
+   right after a complete load: it draws nothing (the GPU idles for the whole minute) and answers nothing
+   (record §13). **Measured**: 10 of 830 uncapped attempts over the two days, **0 of 158 at vsync**;
+   Shifting Sands 5×, Verdant Hills 2×, Void Ember, Fluid Dreams, Parhelion; a retry right after a hang
+   can hang again. The shipping game always runs with vsync, so **suspected** a stall of the bench's
+   vsync-off mode that no player meets, but 0 of 158 is not proof (about a 15 % chance at the uncapped
+   rate). First: about 100 loads of Shifting Sands and Verdant Hills at `--vsync=1`; if any hangs, it is a
+   player freeze and goes to the top of this queue. Until then, benches treat a hang as an instrument
+   effect: retry in a fresh app.
 
-9. **Themes that vary run to run.** Ice Temple (573 against 752-770 fps), and on October's build
-   Parhelion, Black Hole and Solar Eclipse (755-871 against 1202-1323). A player might feel it as a theme
-   that is sometimes slower; the cause is **unknown**. Any A/B on these needs three rounds or more.
+9. **Themes that vary run to run.** Synthwave Sunset ran slow in one run of eight on day 2 (and one of
+   four on day 1), Shifting Sands dipped 20 % in two of twelve probe cells, Ice Temple once on day 1.
+   **Measured** in Synthwave's slow run: every part of the main thread's work was 1.5-2× slower per
+   frame, with the same resolution and draw calls (record §11e). **Suspected**: the renderer's thread on
+   the other chiplet of the Ryzen 9 9955HX3D, or at a lower clock, for a whole run. A player would feel
+   it as a theme that is sometimes slower. For the optimization work: three or more interleaved rounds
+   for any A/B of a CPU-bound theme.
 
-## 3. Finishing the measurements (next session, before any optimization)
+## 3. The runs, and what is left
 
-The 2026-12-03 session stopped after the cadence fleet (steps 0-3 complete) because the machine had to
-be shut down that evening. Left, in this order:
+Everything is in `C:\Users\olovm\bench-runs\theme-fleet-2026-12\` (record §14). The day-2 tags (record §14): `perf-lidopen-high-vsync` (+ `-rep1`, `-rep2`), `-tier-<Tier>`,
+`-own-plain/-forced/-forced2`, `-s6-*` (step 6), `-ss-hang-*` (the probe); day 1's are `perf-lidclosed-*`.
+The reports are under `reports/theme-fleet-bench/2026-12-0{3,4}-*`. The step-6 digest is
+`tools\step6-digest.md`, the trace digests `logs\trace-scan\`.
 
-1. **Tiers (step 4)**: the whole fleet at Minimal, Low, Medium, Ultra and Extreme against a High run of
-   the same session. The plan is written: every tier of a theme back to back, High first, 378 cells,
-   about 3.6 h.
-2. **Theme-own states (step 5)**: written and ready, not run. `plans/perf-lidclosed-own-full.json` holds
-   127 cells, about 80 min: for each theme a plain cell, then the same theme forced into its heaviest
-   own state from `tools/own/<theme>.js` (Neon Quarter has two). The order puts the themes whose docs
-   measured a heavier state first (Cosmic Noir, Sunbraid, Spring, Painted Ages, Fall), then the
-   slowest at High. Themes with their own dynamic resolution run both cells at a fixed scale. The
-   research behind each state (what it is, how to force it, what the docs measured) is in
-   `tools/step5-{A,B,C}.md`; record §10 lists the states that cannot be forced.
-3. **Where the time goes (step 6)** for every theme that misses a target (§2 lists them with what is
-   known): `pass-profile.js` (GPU per pass at a 60 fps cap) or the session's storm variant, `cost-census.js` /
-   `cost-census-storm.js`, `--profile=1` (CPU in storm 1) and `--profile-load=1` on the unminified
-   build. Write each cause as measured or suspected.
-4. **The eval hang probe** (12 cells, retries off): Shifting Sands with the twist shim, with no eval and
-   with a trivial `1` eval, four rounds. It tells whether the five exec-timeouts of 2026-12-03 were the
-   page freezing (a player would feel it) or the bench's eval call (record §13).
+Left, if wanted (about 30 minutes each, none needed before optimizing items 1-4):
 
-Plans and tools are in `C:\Users\olovm\bench-runs\theme-fleet-2026-12\` (plans\, tools\); the record's
-§14 lists what is where. The runner skips cells that already have a good result in the same tag, so a
-plan can be restarted.
+- **Balanced mode**: the ten slowest themes uncapped with the laptop in Balanced (Fn+Q; 80-95 W). This is
+  what a player who does not switch to Performance gets.
+- **Long play**: the five slowest with `--rest-ms=60000 --storm-ms=600000` (the storm's level climbs every
+  3 s in one long window, to levels the 4-8 s windows never reach), looking for drift in frame time or
+  heap.
+- **The hang at vsync**: about 100 loads of Shifting Sands and Verdant Hills at `--vsync=1` (item 8).
 
-### Resume, step by step
+### Resume
 
 ```powershell
-# 0. The worktree the tools run from (scripts/theme-fleet-bench.mjs, the page reducers). Keep it until
-#    the measurements are done; if it is gone, re-create it at the branch:
-#    git worktree add .claude/worktrees/fleet-1203 perf/fleet-baseline-2026-12
-#    and junction node_modules to the main checkout's.
 $RAW = 'C:\Users\olovm\bench-runs\theme-fleet-2026-12'
+# The worktree the tools run from (scripts/theme-fleet-bench.mjs, the page reducers). If it is gone:
+#   git worktree add .claude/worktrees/fleet-1203 perf/fleet-baseline-2026-12  (junction node_modules)
 
-# 1. Conditions (stop if one fails): Performance mode, AC, lid closed + "Do nothing", one display, dGPU only.
-nvidia-smi -q -d POWER | Select-String 'Current Power Limit'      # expect 175 W
-Get-CimInstance Win32_Battery | Select-Object BatteryStatus, EstimatedChargeRemaining   # 2 = AC
-powercfg /q SCHEME_CURRENT SUB_BUTTONS LIDACTION                  # AC index 0 = Do nothing
+# Conditions: Performance mode (or Balanced for that run), AC, the lid OPEN (record §2: with the lid
+# closed Chromium presents at about 178 fps, not the panel's 240), one display, dGPU only.
+nvidia-smi -q -d POWER | Select-String 'Current Power Limit'      # 175 W in Performance
 
-# 2. Loggers (append to the same files; the analysis reads them by time).
-Start-Process nvidia-smi -WindowStyle Hidden -ArgumentList '--query-gpu=timestamp,pstate,temperature.gpu,power.draw,enforced.power.limit,clocks.gr,clocks.sm,clocks.mem,utilization.gpu,clocks_event_reasons.active,clocks_event_reasons.sw_power_cap,clocks_event_reasons.hw_slowdown,clocks_event_reasons.hw_thermal_slowdown,clocks_event_reasons.sw_thermal_slowdown,clocks_event_reasons.hw_power_brake_slowdown,temperature.gpu.tlimit','--format=csv,noheader','-l','1','-f',"$RAW\logs\nvidia-smi-1s-day2.csv"
+# Loggers. Pass nvidia-smi's query as ONE argument string: PowerShell splits a comma list into separate
+# arguments and nvidia-smi exits at once (it did on day 2). -f overwrites, so give each day a new file.
+$q = 'timestamp,pstate,temperature.gpu,power.draw,enforced.power.limit,clocks.gr,clocks.sm,clocks.mem,utilization.gpu,clocks_event_reasons.active,clocks_event_reasons.sw_power_cap,clocks_event_reasons.hw_slowdown,clocks_event_reasons.hw_thermal_slowdown,clocks_event_reasons.sw_thermal_slowdown,clocks_event_reasons.hw_power_brake_slowdown,temperature.gpu.tlimit'
+Start-Process nvidia-smi -WindowStyle Hidden -ArgumentList "--query-gpu=$q --format=csv,noheader -l 1 -f `"$RAW\logs\nvidia-smi-1s-day3.csv`""
 Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',"$RAW\tools\gpu-proc-log.ps1",'-Out',"$RAW\logs\gpu-proc.jsonl"
-#    nvidia-smi -f overwrites its file, hence a new name; tools\analyze.mjs reads every logs\nvidia-smi-1s*.csv.
 
-# 3. Serve the builds (static; no rebuild). The October reference (port 4362) is not needed again: the
-#    November cost is settled. Check the ports are free first: Get-NetTCPConnection -State Listen -LocalPort 4361,4363
+# Serve the builds (static). Check the ports first: Get-NetTCPConnection -State Listen -LocalPort 4361,4363
 Set-Location C:\Users\olovm\repos\serenity-blocks\.claude\worktrees\fleet-1203
 Start-Process node -WindowStyle Hidden -ArgumentList "node_modules/vite/bin/vite.js preview --outDir $RAW\builds\main-0f789ca3d --port 4361 --strictPort --host 127.0.0.1"
 Start-Process node -WindowStyle Hidden -ArgumentList "node_modules/vite/bin/vite.js preview --outDir $RAW\builds\main-0f789ca3d-unmin --port 4363 --strictPort --host 127.0.0.1"
 
-# 4. Display check, then the plans (each one theme per bench call, quiet guard, one retry).
+# Display check (expect ~240 fps off-screen with the lid open), then plans one theme per bench call.
 Set-Location $RAW\tools
 Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
-& C:\Users\olovm\repos\serenity-blocks\node_modules\electron\dist\electron.exe "$RAW\tools\vsync-probe.cjs" | Add-Content "$RAW\logs\display-checks.jsonl"   # expect ~177 fps
-node drive.mjs $RAW/plans/perf-lidclosed-ss-hang.json      # 12 cells, ~8 min
-node mkplan.mjs tiers perf-lidclosed-tier                  # writes plans/perf-lidclosed-tier.json
-node drive.mjs $RAW/plans/perf-lidclosed-tier.json         # ~3.6 h
-node drive.mjs $RAW/plans/perf-lidclosed-own-full.json     # 127 cells, ~80 min
-#    Plain against forced: node analyze.mjs compare perf-lidclosed-own-forced perf-lidclosed-own-plain
-#    (Neon Quarter's fog cell is in perf-lidclosed-own-forced2).
-#    Tier table: $env:BENCH_OUT="$RAW/bench-out"; node <worktree>/scripts/lib/theme-bench-tools/tier-matrix.mjs High=perf-lidclosed-tier-High Minimal=perf-lidclosed-tier-Minimal ...
+& C:\Users\olovm\repos\serenity-blocks\node_modules\electron\dist\electron.exe "$RAW\tools\vsync-probe.cjs"
+node mkplan.mjs vsync <tag> <theme,theme,...>      # cadence cells; mkplan.mjs fleet-uncapped / tiers / ab
+node mkplan-step6.mjs <prefix> scene=... effect=... hitch=... loads=... synth=<rounds>
+node drive.mjs $RAW/plans/<plan>.json              # quiet guard, one retry, skips good cells
 ```
 
-A new day is a new session for ADR-0016: compare tiers only with the High run made in the same plan,
-and the own-state forced cells only with their plain partner. Today's fleet and A/B numbers are not
-re-used as the High baseline for tiers.
+## 4. Lid open or closed
 
-## 4. Results that need a lid-open run
-
-With the lid closed Chromium presents at about 178 fps whatever the panel's 240 Hz (record §2), so
-these were judged by uncapped headroom or at 178 fps and need confirming with the lid open on the
-panel at 240 Hz:
-
-- **240 frame by frame.** The share of frames over 4.17 ms (record §5) comes from uncapped cells, where
-  the loop's own jitter is in the tail. On the panel at 240 Hz, run the cadence fleet
-  (`node mkplan.mjs vsync <tag>`) for the 22 themes with 1 % or more and a handful under 0.5 % as
-  controls. Expect the late-frame percentages of §7 to rise: at 178 fps each frame has 5.6 ms, at
-  240 only 4.17.
-- **Late frames and loads at 240 Hz.** Steps 2 and 3 ran at the 178 fps cadence; a switch paced at
-  240 Hz gives each frame less time, so the longest switch frames and the late-frame counts may change.
-- **The bare-page probe first** (`vsync-probe.cjs`): with the lid open it should read about 240 on the
-  panel. If it reads about 178 the ceiling of October's §6 is back and a lid-open run says nothing new.
-
-Two optional runs that would close the record's blind spots (record §5, and the "solid picture" check of
-2026-12-03), about 30 minutes each:
-
-- **Long play**: the five slowest themes with `--rest-ms=60000 --storm-ms=600000` (the storm's level
-  climbs every 3 s in one long window, so it reaches the high levels the 4-8 s windows never see),
-  looking for a slow drift in frame time or heap.
-- **Balanced mode**: the ten slowest themes uncapped with the laptop in Balanced (80-95 W). In October's
-  Balanced run they were 193-278 fps; this is what a player who does not switch to Performance gets.
+With the lid closed the bench (and Chromium generally on this laptop) presents at about 178 fps whatever
+the panel's 240 Hz; with the lid open it presents at 240.0 (record §2). Uncapped frame rates do not
+depend on it. **Measure anything at the panel's cadence with the lid open.** Day 1's cadence section
+(record §7) is kept for the comparison; day 2's (§7b) is the one to work from.
 
 ## 5. Starter prompt for the optimization session
 
-For the next session (finish the measurements, then start the queue). Paste as is:
+Paste as is, when the owner says to start:
 
 ```text
-Continue the 240 fps theme-fleet work from docs/THEME_FLEET_240_HANDOVER_2026-12.md on branch
-perf/fleet-baseline-2026-12 (docs and reports only; it is not merged). Read the handover and the record
-docs/THEME_FLEET_240_2026-12.md first, and ADR-0016.
+Optimize the theme fleet toward 240 fps on High from docs/THEME_FLEET_240_HANDOVER_2026-12.md (branch
+perf/fleet-baseline-2026-12, docs and reports only, or main once it is merged). Read the handover's queue
+(§2) and the record docs/THEME_FLEET_240_2026-12.md (§7b, §11 for the measured causes), and ADR-0016.
 
-Part 1, measure (change nothing under src/): follow the handover's §3 "Resume, step by step": check the
-conditions (Performance mode 175 W, AC, lid closed with lid action "Do nothing", one display, dGPU only;
-stop if one fails), start the loggers and the servers, run a display check, then
-  1. the eval hang probe (plans/perf-lidclosed-ss-hang.json, 12 cells, retries off),
-  2. the tier matrix (node mkplan.mjs tiers perf-lidclosed-tier, ~3.6 h) and tier-matrix.mjs against its
-     own High; judge it by the record's targets and check the code audit's §9 items against the numbers,
-  3. the theme-own pairs (plans/perf-lidclosed-own-full.json, ~80 min),
-  4. step 6 for every theme in the handover's queue that misses a target: pass-profile.js (or
-     tools/pass-profile-storm.js for the effect kind), cost-census.js / cost-census-storm.js,
-     --profile=1 and --profile-load=1 on the unminified build (port 4363). Write each cause as measured
-     or suspected.
-Keep the machine quiet (no vitest, lint, builds or other GPU work during a run); repeat anything out of
-line, interleaved, until two runs agree. Add the results to the record (§9-§11) and the handover (§2),
-keep raw data in C:\Users\olovm\bench-runs\theme-fleet-2026-12, commit docs and reports on the branch,
-push, and do not merge until I say so.
-
-Part 2, only when I say so: optimize from the queue, top first, toward 240 fps on High frame by frame
-(under 0.5 % of frames over 4.17 ms in every window) with the other tiers aligned, without losing any
-theme's look or effects. Prove each change with an interleaved A/B against main and a screenshot
-comparison.
+Work the queue top first. Every theme keeps its look and effects: no-pixel-change fixes first; anything
+that changes pixels (pixel ratio, MSAA, removing parts) only with my approval. Prove each change with an
+interleaved A/B against main (three rounds for CPU-bound themes) on the quiet machine in Performance
+mode with the lid open, and a screenshot comparison against the shots in
+bench-out\perf-lidopen-high-vsync\shots\. Judge 240 at the panel's cadence (under 0.5 % late frames in
+every window, --vsync=1 --target-fps=240) and keep the uncapped worst window from falling. One theme or
+one shared change per branch; record the before and after in the record.
 ```

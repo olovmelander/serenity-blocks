@@ -1,0 +1,6255 @@
+{
+  "meta": {
+    "tag": "perf-lidopen-own-forced",
+    "baseUrl": "http://127.0.0.1:4361",
+    "quality": "High",
+    "targetFps": 0,
+    "vsync": false,
+    "size": [
+      1707,
+      1067
+    ],
+    "scale": 1.5,
+    "anchor": "nimbus-veil",
+    "query": {},
+    "lowPowerGpu": false,
+    "switches": "",
+    "startedAt": "2026-12-04T13:55:33.452Z",
+    "host": "LAPTOP-F5V3G28E",
+    "cpu": "AMD Ryzen 9 9955HX3D 16-Core Processor         ",
+    "step": "step 5 own states: forced",
+    "commit": "0f789ca3d",
+    "themes": 30,
+    "endedAt": "2026-12-04T14:33:54.345Z",
+    "windows": {
+      "restMs": 4000,
+      "stormMs": 4000,
+      "secondVisit": false
+    },
+    "rawCells": "C:\\Users\\olovm\\bench-runs\\theme-fleet-2026-12\\bench-out\\perf-lidopen-own-forced\\cells",
+    "conditions": {
+      "checkedAt": "2026-12-04T08:22+01:00",
+      "powerMode": "Lenovo Performance: nvidia-smi Current/Requested Power Limit 175 W (Default 80 W, Max 175 W), as day 1",
+      "ac": "on AC (PowerLineStatus Online, Win32_Battery BatteryStatus 2, 97 %)",
+      "lid": "OPEN, screen on (owner, 2026-12-04: 'today we run in performance mode with the lid and screen on the computer open')",
+      "windowsPower": "plan Balanced (Balanserat), as day 1",
+      "displays": "one active display: the built-in panel, 2560x1600 at 240 Hz, scale 150 % (1707x1067 CSS px), on the RTX 5080 Laptop GPU",
+      "gpuMode": "dGPU only: the RTX drives the panel; Radeon 610M listed with status Unknown (not active); NVIDIA driver 573.24 (unchanged)",
+      "displayCadence": {
+        "barePageOffScreen": "240.0 fps (p50 4.2 ms, p99 4.3 ms), vsync on, window placed like the bench's (day 1, lid closed: 177.2)",
+        "barePageOnScreen": "189.8 fps (p50 4.2 ms, p90 8.4 ms: every few frames a missed vblank with the window over the desktop; day 1: 141.2)",
+        "nimbusVeilVsync240": "rest 238.3 fps, storms 239.8 / 239.9 (tag perf-lidopen-display-check-a; day 1 lid closed 177.9 / 177.3 / 178.0)",
+        "reading": "with the lid open Chromium presents at the panel's 240 Hz: the ~178 fps ceiling was the lid-closed state. Day-2 cadence runs judge 240 on the panel directly"
+      },
+      "benchWindow": "1707x1067 at scale 1.5 (the bench default), off-screen, shown inactive, as day 1",
+      "software": "Electron 44.9.3 (bench); the same three builds as day 1 (main 0f789ca3d minified on :4361, unminified on :4363); the October reference is not served on day 2",
+      "idleGpu": "P8, 40-43 C, 6-17 W before the runs",
+      "foreignLoad": "desktop apps only on the GPU (VS Code, Edge, WhatsApp, Copilot, shell); two idle chrome-devtools MCP servers; no other Claude session running captures. The driver records foreign GPU work per cell",
+      "loggers": "logs/nvidia-smi-1s-day2.csv (same fields as day 1, no header), logs/gpu-proc.jsonl (appended)"
+    },
+    "note": "Run one theme per bench call by the session driver (quiet-machine guard); every cell carries its GPU log (session.gpu) and the foreign GPU load beside it (session.foreignGpuPct, % of the 3D engine)."
+  },
+  "rows": [
+    {
+      "theme": "sunbraid",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 1265,
+        "fps": 316.4,
+        "p50": 3.2,
+        "p95": 3.6,
+        "p99": 4.04,
+        "max": 5.1,
+        "overBudget": 6,
+        "overBudgetPct": 0.5,
+        "janks": 1,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 3.07,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.54,
+          "utility": 0,
+          "renderer": 0.48
+        },
+        "presentFps": 316.3,
+        "busyP50": 2.8,
+        "busyP95": 3.2,
+        "cpuInRender": {
+          "n": 1266,
+          "p50": 5.5,
+          "p95": 6.2
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1266,
+          "p50": 30,
+          "p95": 30
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "sunbraid",
+        "gpuUtil": {
+          "n": 20,
+          "util": 97,
+          "clockMHz": 2390,
+          "powerW": 174.3,
+          "tempC": 80.3
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 4.8,
+          "utility": 0,
+          "renderer": 1.5
+        }
+      },
+      "storm1": {
+        "frames": 1206,
+        "fps": 301.5,
+        "p50": 3.3,
+        "p95": 3.8,
+        "p99": 4.2,
+        "max": 8,
+        "overBudget": 6,
+        "overBudgetPct": 0.5,
+        "janks": 2,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 3.23,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.54,
+          "utility": 0,
+          "renderer": 0.48
+        },
+        "presentFps": 301.5,
+        "busyP50": 2.9,
+        "busyP95": 3.4,
+        "cpuInRender": {
+          "n": 1207,
+          "p50": 5.7,
+          "p95": 6.6
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1207,
+          "p50": 30,
+          "p95": 30
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "sunbraid",
+        "gpuUtil": {
+          "n": 20,
+          "util": 97.3,
+          "clockMHz": 2370.7,
+          "powerW": 174.4,
+          "tempC": 80.3
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 4.8,
+          "utility": 0,
+          "renderer": 1.5
+        }
+      },
+      "storm2": {
+        "frames": 1157,
+        "fps": 289.4,
+        "p50": 3.4,
+        "p95": 4,
+        "p99": 6.6,
+        "max": 15.1,
+        "overBudget": 37,
+        "overBudgetPct": 3.2,
+        "janks": 26,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 3.36,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.54,
+          "utility": 0,
+          "renderer": 0.48
+        },
+        "presentFps": 289.4,
+        "busyP50": 3,
+        "busyP95": 3.5,
+        "cpuInRender": {
+          "n": 1158,
+          "p50": 5.8,
+          "p95": 6.8
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1158,
+          "p50": 30,
+          "p95": 30
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "sunbraid",
+        "gpuUtil": {
+          "n": 20,
+          "util": 97.1,
+          "clockMHz": 2314.6,
+          "powerW": 174.2,
+          "tempC": 80.5
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 4.8,
+          "utility": 0,
+          "renderer": 1.5
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 177,
+        "running": 708.5,
+        "settled": 708.5,
+        "shown": 955.7,
+        "full": 3075.6,
+        "timedOut": false,
+        "pipelines": 23,
+        "syncPipelines": 1,
+        "pipeLast": 253.4,
+        "longestFrameMs": 20.8,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T13:56:49.861Z",
+        "endedAt": "2026-12-04T13:57:22.117Z",
+        "gpu": {
+          "maxTempC": 81,
+          "meanPowerW": 170.8,
+          "maxPowerW": 174.97,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 29
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "grainfields",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 1288,
+        "fps": 322.2,
+        "p50": 3.2,
+        "p95": 3.7,
+        "p99": 4.2,
+        "max": 5.7,
+        "overBudget": 8,
+        "overBudgetPct": 0.6,
+        "janks": 2,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 3.02,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.63,
+          "utility": 0,
+          "renderer": 0.64
+        },
+        "presentFps": 322,
+        "busyP50": 2.9,
+        "busyP95": 3.4,
+        "cpuInRender": {
+          "n": 1289,
+          "p50": 5,
+          "p95": 6
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1289,
+          "p50": 61,
+          "p95": 61
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "grainfields",
+        "gpuUtil": {
+          "n": 20,
+          "util": 97.3,
+          "clockMHz": 2387.8,
+          "powerW": 172.7,
+          "tempC": 77.7
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.1,
+          "utility": 0,
+          "renderer": 2
+        }
+      },
+      "storm1": {
+        "frames": 1164,
+        "fps": 291.1,
+        "p50": 3.3,
+        "p95": 4.1,
+        "p99": 4.9,
+        "max": 56.3,
+        "overBudget": 27,
+        "overBudgetPct": 2.3,
+        "janks": 11,
+        "over16": 2,
+        "over33": 2,
+        "gpuMsEst": 3.34,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.63,
+          "utility": 0,
+          "renderer": 0.61
+        },
+        "presentFps": 291,
+        "busyP50": 3.1,
+        "busyP95": 3.8,
+        "cpuInRender": {
+          "n": 1165,
+          "p50": 5.3,
+          "p95": 6.7
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1165,
+          "p50": 65,
+          "p95": 65
+        },
+        "longTasks": 1,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "grainfields",
+        "gpuUtil": {
+          "n": 20,
+          "util": 97.3,
+          "clockMHz": 2291.6,
+          "powerW": 171.8,
+          "tempC": 77.8
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.1,
+          "utility": 0,
+          "renderer": 1.9
+        }
+      },
+      "storm2": {
+        "frames": 1139,
+        "fps": 284.8,
+        "p50": 3.4,
+        "p95": 4.4,
+        "p99": 7.2,
+        "max": 12.5,
+        "overBudget": 62,
+        "overBudgetPct": 5.4,
+        "janks": 25,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 3.43,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.63,
+          "utility": 0,
+          "renderer": 0.64
+        },
+        "presentFps": 284.8,
+        "busyP50": 3.2,
+        "busyP95": 4,
+        "cpuInRender": {
+          "n": 1140,
+          "p50": 5.4,
+          "p95": 7.005
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1140,
+          "p50": 65,
+          "p95": 65
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "grainfields",
+        "gpuUtil": {
+          "n": 20,
+          "util": 97.8,
+          "clockMHz": 2346.6,
+          "powerW": 172,
+          "tempC": 78.5
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.1,
+          "utility": 0,
+          "renderer": 2
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 414.8,
+        "running": 897.8,
+        "settled": 897.8,
+        "shown": 1141.4,
+        "full": 3265.6,
+        "timedOut": false,
+        "pipelines": 40,
+        "syncPipelines": 0,
+        "pipeLast": 763.1,
+        "longestFrameMs": 23.8,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:20:32.411Z",
+        "endedAt": "2026-12-04T14:21:04.615Z",
+        "gpu": {
+          "maxTempC": 80,
+          "meanPowerW": 169.2,
+          "maxPowerW": 175.02,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 30
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "verdant-hills",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 1305,
+        "fps": 326.3,
+        "p50": 3,
+        "p95": 3.6,
+        "p99": 5.68,
+        "max": 15,
+        "overBudget": 22,
+        "overBudgetPct": 1.7,
+        "janks": 21,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.97,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.63,
+          "utility": 0,
+          "renderer": 0.77
+        },
+        "presentFps": 326.3,
+        "busyP50": 2.7,
+        "busyP95": 3.2,
+        "cpuInRender": {
+          "n": 1306,
+          "p50": 3.2,
+          "p95": 4.6
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1306,
+          "p50": 64,
+          "p95": 64
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "verdant-hills",
+        "gpuUtil": {
+          "n": 20,
+          "util": 96.8,
+          "clockMHz": 2293.8,
+          "powerW": 171,
+          "tempC": 75.3
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.1,
+          "utility": 0,
+          "renderer": 2.4
+        }
+      },
+      "storm1": {
+        "frames": 1290,
+        "fps": 322.6,
+        "p50": 3.1,
+        "p95": 3.7,
+        "p99": 4.41,
+        "max": 7.5,
+        "overBudget": 15,
+        "overBudgetPct": 1.2,
+        "janks": 9,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.98,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.63,
+          "utility": 0,
+          "renderer": 0.99
+        },
+        "presentFps": 322.6,
+        "busyP50": 2.7,
+        "busyP95": 3.3,
+        "cpuInRender": {
+          "n": 1291,
+          "p50": 2.6,
+          "p95": 3.5
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1291,
+          "p50": 64,
+          "p95": 64
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "verdant-hills",
+        "gpuUtil": {
+          "n": 20,
+          "util": 96,
+          "clockMHz": 2285.2,
+          "powerW": 172.3,
+          "tempC": 75.9
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.1,
+          "utility": 0,
+          "renderer": 3.1
+        }
+      },
+      "storm2": {
+        "frames": 1292,
+        "fps": 323.2,
+        "p50": 3.1,
+        "p95": 3.8,
+        "p99": 4.96,
+        "max": 10.3,
+        "overBudget": 21,
+        "overBudgetPct": 1.6,
+        "janks": 18,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 3,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.7,
+          "utility": 0,
+          "renderer": 1.09
+        },
+        "presentFps": 323.1,
+        "busyP50": 2.7,
+        "busyP95": 3.24,
+        "cpuInRender": {
+          "n": 1293,
+          "p50": 2.1,
+          "p95": 3.2
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1293,
+          "p50": 64,
+          "p95": 64
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "verdant-hills",
+        "gpuUtil": {
+          "n": 20,
+          "util": 96.8,
+          "clockMHz": 2247.8,
+          "powerW": 171.8,
+          "tempC": 75.9
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.3,
+          "utility": 0,
+          "renderer": 3.4
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 584.2,
+        "running": 1097.9,
+        "settled": 1097.9,
+        "shown": 1345.1,
+        "full": 3467.4,
+        "timedOut": false,
+        "pipelines": 46,
+        "syncPipelines": 0,
+        "pipeLast": 764.4,
+        "longestFrameMs": 23.5,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:33:21.657Z",
+        "endedAt": "2026-12-04T14:33:54.345Z",
+        "gpu": {
+          "maxTempC": 79,
+          "meanPowerW": 171.9,
+          "maxPowerW": 174.84,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 29
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "summer",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 1384,
+        "fps": 346.2,
+        "p50": 2.9,
+        "p95": 4.8,
+        "p99": 5.73,
+        "max": 14.1,
+        "overBudget": 149,
+        "overBudgetPct": 10.8,
+        "janks": 149,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.75,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.05,
+          "utility": 0,
+          "renderer": 0.83
+        },
+        "presentFps": 346.1,
+        "busyP50": 2.6,
+        "busyP95": 3.9,
+        "cpuInRender": {
+          "n": 1385,
+          "p50": 5,
+          "p95": 7.8
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1385,
+          "p50": 138,
+          "p95": 138
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "summer",
+        "gpuUtil": {
+          "n": 20,
+          "util": 95.1,
+          "clockMHz": 2248.1,
+          "powerW": 172.3,
+          "tempC": 76
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.4,
+          "utility": 0,
+          "renderer": 2.6
+        }
+      },
+      "storm1": {
+        "frames": 1363,
+        "fps": 340.8,
+        "p50": 2.8,
+        "p95": 4.7,
+        "p99": 5.48,
+        "max": 9.8,
+        "overBudget": 147,
+        "overBudgetPct": 10.8,
+        "janks": 200,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.81,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.05,
+          "utility": 0,
+          "renderer": 0.99
+        },
+        "presentFps": 340.9,
+        "busyP50": 2.3,
+        "busyP95": 4,
+        "cpuInRender": {
+          "n": 1364,
+          "p50": 3.3,
+          "p95": 7
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1364,
+          "p50": 143,
+          "p95": 143
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "summer",
+        "gpuUtil": {
+          "n": 20,
+          "util": 95.8,
+          "clockMHz": 2221.6,
+          "powerW": 172.4,
+          "tempC": 76.5
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.4,
+          "utility": 0,
+          "renderer": 3.1
+        }
+      },
+      "storm2": {
+        "frames": 1328,
+        "fps": 332,
+        "p50": 2.8,
+        "p95": 4.9,
+        "p99": 5.5,
+        "max": 13,
+        "overBudget": 162,
+        "overBudgetPct": 12.2,
+        "janks": 190,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.84,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.02,
+          "utility": 0,
+          "renderer": 1.06
+        },
+        "presentFps": 332,
+        "busyP50": 2.3,
+        "busyP95": 4.2,
+        "cpuInRender": {
+          "n": 1329,
+          "p50": 2.5,
+          "p95": 6.6
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1329,
+          "p50": 143,
+          "p95": 143
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "summer",
+        "gpuUtil": {
+          "n": 20,
+          "util": 94.3,
+          "clockMHz": 2215.7,
+          "powerW": 172.6,
+          "tempC": 77
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.3,
+          "utility": 0,
+          "renderer": 3.3
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 494.2,
+        "running": 1073.4,
+        "settled": 1073.4,
+        "shown": 1316.5,
+        "full": 3436.8,
+        "timedOut": false,
+        "pipelines": 68,
+        "syncPipelines": 0,
+        "pipeLast": 869.3,
+        "longestFrameMs": 22.2,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:07:06.497Z",
+        "endedAt": "2026-12-04T14:07:38.959Z",
+        "gpu": {
+          "maxTempC": 79,
+          "meanPowerW": 171,
+          "maxPowerW": 174.5,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 28
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "sunfall",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 1512,
+        "fps": 377.8,
+        "p50": 2.6,
+        "p95": 3.2,
+        "p99": 3.6,
+        "max": 4.6,
+        "overBudget": 4,
+        "overBudgetPct": 0.3,
+        "janks": 4,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.54,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.66,
+          "utility": 0,
+          "renderer": 0.61
+        },
+        "presentFps": 377.9,
+        "busyP50": 2.3,
+        "busyP95": 2.8,
+        "cpuInRender": {
+          "n": 1513,
+          "p50": 6.2,
+          "p95": 7.6
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1513,
+          "p50": 40,
+          "p95": 40
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "sunfall",
+        "gpuUtil": {
+          "n": 20,
+          "util": 96,
+          "clockMHz": 2365.7,
+          "powerW": 172.9,
+          "tempC": 78
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.2,
+          "utility": 0,
+          "renderer": 1.9
+        }
+      },
+      "storm1": {
+        "frames": 1466,
+        "fps": 366.2,
+        "p50": 2.7,
+        "p95": 3.5,
+        "p99": 4,
+        "max": 5.7,
+        "overBudget": 8,
+        "overBudgetPct": 0.5,
+        "janks": 11,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.63,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.63,
+          "utility": 0,
+          "renderer": 0.61
+        },
+        "presentFps": 366.3,
+        "busyP50": 2.4,
+        "busyP95": 3.2,
+        "cpuInRender": {
+          "n": 1467,
+          "p50": 5.4,
+          "p95": 7.6
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1467,
+          "p50": 40,
+          "p95": 42
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "sunfall",
+        "gpuUtil": {
+          "n": 20,
+          "util": 96.3,
+          "clockMHz": 2365.1,
+          "powerW": 173.2,
+          "tempC": 78
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.1,
+          "utility": 0,
+          "renderer": 1.9
+        }
+      },
+      "storm2": {
+        "frames": 1387,
+        "fps": 346.9,
+        "p50": 2.8,
+        "p95": 3.7,
+        "p99": 7.38,
+        "max": 11,
+        "overBudget": 32,
+        "overBudgetPct": 2.3,
+        "janks": 35,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.78,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.63,
+          "utility": 0,
+          "renderer": 0.61
+        },
+        "presentFps": 346.8,
+        "busyP50": 2.5,
+        "busyP95": 3.3,
+        "cpuInRender": {
+          "n": 1388,
+          "p50": 6,
+          "p95": 8.1
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1388,
+          "p50": 42,
+          "p95": 42
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "sunfall",
+        "gpuUtil": {
+          "n": 20,
+          "util": 96.4,
+          "clockMHz": 2321.4,
+          "powerW": 172.8,
+          "tempC": 78.5
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.1,
+          "utility": 0,
+          "renderer": 1.9
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 195.4,
+        "running": 659.1,
+        "settled": 659.1,
+        "shown": 903.4,
+        "full": 3024.3,
+        "timedOut": false,
+        "pipelines": 35,
+        "syncPipelines": 1,
+        "pipeLast": 356.8,
+        "longestFrameMs": 31.3,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:08:23.150Z",
+        "endedAt": "2026-12-04T14:08:55.225Z",
+        "gpu": {
+          "maxTempC": 79,
+          "meanPowerW": 172.7,
+          "maxPowerW": 174.58,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 29
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "thermal-bloom",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 1514,
+        "fps": 378.5,
+        "p50": 2.6,
+        "p95": 3,
+        "p99": 3.59,
+        "max": 5.2,
+        "overBudget": 5,
+        "overBudgetPct": 0.3,
+        "janks": 7,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.52,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.6,
+          "utility": 0,
+          "renderer": 0.67
+        },
+        "presentFps": 378.5,
+        "busyP50": 2.3,
+        "busyP95": 2.7,
+        "cpuInRender": {
+          "n": 1515,
+          "p50": 6.3,
+          "p95": 7.4
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1515,
+          "p50": 33,
+          "p95": 33
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "thermal-bloom",
+        "gpuUtil": {
+          "n": 20,
+          "util": 95.3,
+          "clockMHz": 2226.9,
+          "powerW": 173.2,
+          "tempC": 78.6
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5,
+          "utility": 0,
+          "renderer": 2.1
+        }
+      },
+      "storm1": {
+        "frames": 1193,
+        "fps": 298.4,
+        "p50": 3.3,
+        "p95": 4.1,
+        "p99": 4.91,
+        "max": 39.1,
+        "overBudget": 25,
+        "overBudgetPct": 2.1,
+        "janks": 12,
+        "over16": 1,
+        "over33": 1,
+        "gpuMsEst": 3.21,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.5,
+          "utility": 0,
+          "renderer": 0.61
+        },
+        "presentFps": 298.3,
+        "busyP50": 3,
+        "busyP95": 3.7,
+        "cpuInRender": {
+          "n": 1194,
+          "p50": 7.5,
+          "p95": 9.5
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1194,
+          "p50": 33,
+          "p95": 34
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "thermal-bloom",
+        "gpuUtil": {
+          "n": 20,
+          "util": 95.8,
+          "clockMHz": 2263.9,
+          "powerW": 173.2,
+          "tempC": 79.2
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 4.7,
+          "utility": 0,
+          "renderer": 1.9
+        }
+      },
+      "storm2": {
+        "frames": 1011,
+        "fps": 252.9,
+        "p50": 3.9,
+        "p95": 4.7,
+        "p99": 7.19,
+        "max": 13.8,
+        "overBudget": 145,
+        "overBudgetPct": 14.3,
+        "janks": 27,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 3.79,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.44,
+          "utility": 0,
+          "renderer": 0.58
+        },
+        "presentFps": 252.8,
+        "busyP50": 3.5,
+        "busyP95": 4.1,
+        "cpuInRender": {
+          "n": 1012,
+          "p50": 9,
+          "p95": 10.9
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1012,
+          "p50": 34,
+          "p95": 34
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "thermal-bloom",
+        "gpuUtil": {
+          "n": 20,
+          "util": 95.8,
+          "clockMHz": 2309.7,
+          "powerW": 172.8,
+          "tempC": 79.8
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 4.5,
+          "utility": 0,
+          "renderer": 1.8
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 406.1,
+        "running": 1242.7,
+        "settled": 1242.7,
+        "shown": 1485.7,
+        "full": 3608.1,
+        "timedOut": false,
+        "pipelines": 30,
+        "syncPipelines": 0,
+        "pipeLast": 603.1,
+        "longestFrameMs": 53.6,
+        "framesOver50": 1,
+        "framesOver100": 0,
+        "frozenMs": 54,
+        "longTaskMaxMs": 60,
+        "longTaskSumMs": 60,
+        "longTasks": 1,
+        "topLoafs": [
+          {
+            "start": 14625.3,
+            "dur": 60.4,
+            "block": 10.2,
+            "render": 60.2,
+            "scripts": [
+              {
+                "d": 38.6,
+                "fn": "",
+                "url": "",
+                "inv": "FrameRequestCallback"
+              },
+              {
+                "d": 19.7,
+                "fn": "",
+                "url": "",
+                "inv": "FrameRequestCallback"
+              }
+            ]
+          }
+        ]
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:01:59.531Z",
+        "endedAt": "2026-12-04T14:02:32.271Z",
+        "gpu": {
+          "maxTempC": 81,
+          "meanPowerW": 167.4,
+          "maxPowerW": 174.8,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 29
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "spring",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 1531,
+        "fps": 382.8,
+        "p50": 2.6,
+        "p95": 3.2,
+        "p99": 3.97,
+        "max": 4.8,
+        "overBudget": 3,
+        "overBudgetPct": 0.2,
+        "janks": 7,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.53,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.66,
+          "utility": 0,
+          "renderer": 0.67
+        },
+        "presentFps": 382.8,
+        "busyP50": 2.3,
+        "busyP95": 2.8,
+        "cpuInRender": {
+          "n": 1532,
+          "p50": 4.4,
+          "p95": 5.5
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1532,
+          "p50": 79,
+          "p95": 79
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "spring",
+        "gpuUtil": {
+          "n": 20,
+          "util": 96.8,
+          "clockMHz": 2377.9,
+          "powerW": 172.4,
+          "tempC": 76
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.2,
+          "utility": 0,
+          "renderer": 2.1
+        }
+      },
+      "storm1": {
+        "frames": 1476,
+        "fps": 369,
+        "p50": 2.7,
+        "p95": 3.6,
+        "p99": 4.7,
+        "max": 5.6,
+        "overBudget": 30,
+        "overBudgetPct": 2,
+        "janks": 47,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.63,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.66,
+          "utility": 0,
+          "renderer": 0.67
+        },
+        "presentFps": 369,
+        "busyP50": 2.4,
+        "busyP95": 3.12,
+        "cpuInRender": {
+          "n": 1477,
+          "p50": 4.5,
+          "p95": 6.02
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1477,
+          "p50": 79,
+          "p95": 79
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "spring",
+        "gpuUtil": {
+          "n": 20,
+          "util": 97,
+          "clockMHz": 2369.7,
+          "powerW": 172.4,
+          "tempC": 76.5
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.2,
+          "utility": 0,
+          "renderer": 2.1
+        }
+      },
+      "storm2": {
+        "frames": 1397,
+        "fps": 349.3,
+        "p50": 2.9,
+        "p95": 4.32,
+        "p99": 5,
+        "max": 5.3,
+        "overBudget": 70,
+        "overBudgetPct": 5,
+        "janks": 70,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.76,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.63,
+          "utility": 0,
+          "renderer": 0.64
+        },
+        "presentFps": 349.3,
+        "busyP50": 2.5,
+        "busyP95": 4,
+        "cpuInRender": {
+          "n": 1398,
+          "p50": 4.8,
+          "p95": 7.8
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1398,
+          "p50": 79,
+          "p95": 79
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "spring",
+        "gpuUtil": {
+          "n": 20,
+          "util": 96.3,
+          "clockMHz": 2362.1,
+          "powerW": 172.4,
+          "tempC": 77
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.1,
+          "utility": 0,
+          "renderer": 2
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 987.2,
+        "running": 1567.6,
+        "settled": 1567.6,
+        "shown": 1812.1,
+        "full": 3935.5,
+        "timedOut": false,
+        "pipelines": 43,
+        "syncPipelines": 0,
+        "pipeLast": 1158.1,
+        "longestFrameMs": 43.7,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T13:58:06.965Z",
+        "endedAt": "2026-12-04T13:58:40.115Z",
+        "gpu": {
+          "maxTempC": 79,
+          "meanPowerW": 171.6,
+          "maxPowerW": 174.74,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 30
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "kaleidosonic",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 1654,
+        "fps": 413.6,
+        "p50": 2.4,
+        "p95": 3,
+        "p99": 4,
+        "max": 5.6,
+        "overBudget": 4,
+        "overBudgetPct": 0.2,
+        "janks": 13,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.32,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.57,
+          "utility": 0,
+          "renderer": 0.67
+        },
+        "presentFps": 413.6,
+        "busyP50": 1.9,
+        "busyP95": 2.53,
+        "cpuInRender": {
+          "n": 1655,
+          "p50": 3.5,
+          "p95": 4.8
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1655,
+          "p50": 16,
+          "p95": 16
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "kaleidosonic",
+        "gpuUtil": {
+          "n": 20,
+          "util": 95.8,
+          "clockMHz": 2589.3,
+          "powerW": 174.2,
+          "tempC": 80.6
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 4.9,
+          "utility": 0,
+          "renderer": 2.1
+        }
+      },
+      "storm1": {
+        "frames": 1375,
+        "fps": 343.9,
+        "p50": 2.9,
+        "p95": 3.8,
+        "p99": 5.83,
+        "max": 14.2,
+        "overBudget": 56,
+        "overBudgetPct": 4.1,
+        "janks": 56,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.81,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.5,
+          "utility": 0,
+          "renderer": 0.61
+        },
+        "presentFps": 343.8,
+        "busyP50": 2.4,
+        "busyP95": 3,
+        "cpuInRender": {
+          "n": 1376,
+          "p50": 4.3,
+          "p95": 5.7
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1376,
+          "p50": 16,
+          "p95": 16
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "kaleidosonic",
+        "gpuUtil": {
+          "n": 20,
+          "util": 96.5,
+          "clockMHz": 2523.6,
+          "powerW": 173.9,
+          "tempC": 80.8
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 4.7,
+          "utility": 0,
+          "renderer": 1.9
+        }
+      },
+      "storm2": {
+        "frames": 1295,
+        "fps": 323.9,
+        "p50": 3.1,
+        "p95": 3.9,
+        "p99": 5.3,
+        "max": 9,
+        "overBudget": 50,
+        "overBudgetPct": 3.9,
+        "janks": 46,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.99,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.5,
+          "utility": 0,
+          "renderer": 0.54
+        },
+        "presentFps": 323.9,
+        "busyP50": 2.6,
+        "busyP95": 3.1,
+        "cpuInRender": {
+          "n": 1296,
+          "p50": 4.8,
+          "p95": 6
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1296,
+          "p50": 16,
+          "p95": 16
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "kaleidosonic",
+        "gpuUtil": {
+          "n": 20,
+          "util": 97,
+          "clockMHz": 2524.3,
+          "powerW": 174.1,
+          "tempC": 81.7
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 4.7,
+          "utility": 0,
+          "renderer": 1.7
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 26.4,
+        "running": 741.8,
+        "settled": 741.8,
+        "shown": 986.1,
+        "full": 3107.6,
+        "timedOut": false,
+        "pipelines": 15,
+        "syncPipelines": 0,
+        "pipeLast": 86.1,
+        "longestFrameMs": 25,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:05:49.500Z",
+        "endedAt": "2026-12-04T14:06:21.795Z",
+        "gpu": {
+          "maxTempC": 82,
+          "meanPowerW": 170.6,
+          "maxPowerW": 174.82,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 28
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "moonlit-greenhouse",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 1669,
+        "fps": 417.3,
+        "p50": 2.4,
+        "p95": 2.7,
+        "p99": 3.4,
+        "max": 4.7,
+        "overBudget": 1,
+        "overBudgetPct": 0.1,
+        "janks": 2,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.3,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.76,
+          "utility": 0,
+          "renderer": 0.7
+        },
+        "presentFps": 417.3,
+        "busyP50": 1,
+        "busyP95": 2,
+        "cpuInRender": {
+          "n": 1670,
+          "p50": 2.7,
+          "p95": 3.9
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1670,
+          "p50": 52,
+          "p95": 52
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "moonlit-greenhouse",
+        "gpuUtil": {
+          "n": 20,
+          "util": 96,
+          "clockMHz": 2405.3,
+          "powerW": 173,
+          "tempC": 79
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.5,
+          "utility": 0,
+          "renderer": 2.2
+        }
+      },
+      "storm1": {
+        "frames": 1527,
+        "fps": 381.9,
+        "p50": 2.6,
+        "p95": 3.2,
+        "p99": 4.07,
+        "max": 7.5,
+        "overBudget": 4,
+        "overBudgetPct": 0.3,
+        "janks": 11,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.52,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.7,
+          "utility": 0,
+          "renderer": 0.67
+        },
+        "presentFps": 381.8,
+        "busyP50": 2.1,
+        "busyP95": 2.7,
+        "cpuInRender": {
+          "n": 1528,
+          "p50": 5.7,
+          "p95": 7.5
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1528,
+          "p50": 52,
+          "p95": 52
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "moonlit-greenhouse",
+        "gpuUtil": {
+          "n": 20,
+          "util": 96.2,
+          "clockMHz": 2407.2,
+          "powerW": 173.2,
+          "tempC": 79.7
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.3,
+          "utility": 0,
+          "renderer": 2.1
+        }
+      },
+      "storm2": {
+        "frames": 1365,
+        "fps": 341.4,
+        "p50": 2.9,
+        "p95": 3.4,
+        "p99": 7,
+        "max": 15.2,
+        "overBudget": 34,
+        "overBudgetPct": 2.5,
+        "janks": 34,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.81,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.66,
+          "utility": 0,
+          "renderer": 0.7
+        },
+        "presentFps": 341.4,
+        "busyP50": 1.1,
+        "busyP95": 2.4,
+        "cpuInRender": {
+          "n": 1366,
+          "p50": 2.4,
+          "p95": 4.6
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1366,
+          "p50": 52,
+          "p95": 52
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "moonlit-greenhouse",
+        "gpuUtil": {
+          "n": 20,
+          "util": 95.8,
+          "clockMHz": 2429.7,
+          "powerW": 172.2,
+          "tempC": 80.3
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.2,
+          "utility": 0,
+          "renderer": 2.2
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 552.3,
+        "running": 1353.3,
+        "settled": 1353.3,
+        "shown": 1596.2,
+        "full": 3718.4,
+        "timedOut": false,
+        "pipelines": 49,
+        "syncPipelines": 0,
+        "pipeLast": 796.1,
+        "longestFrameMs": 34.3,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:09:39.870Z",
+        "endedAt": "2026-12-04T14:10:12.673Z",
+        "gpu": {
+          "maxTempC": 81,
+          "meanPowerW": 168.9,
+          "maxPowerW": 175.24,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 29
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "high-coast",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 1683,
+        "fps": 420.8,
+        "p50": 2.4,
+        "p95": 2.9,
+        "p99": 3.1,
+        "max": 4.6,
+        "overBudget": 1,
+        "overBudgetPct": 0.1,
+        "janks": 1,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.28,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.66,
+          "utility": 0,
+          "renderer": 0.74
+        },
+        "presentFps": 420.7,
+        "busyP50": 2,
+        "busyP95": 2.5,
+        "cpuInRender": {
+          "n": 1684,
+          "p50": 3.7,
+          "p95": 4.7
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1684,
+          "p50": 43,
+          "p95": 43
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "high-coast",
+        "gpuUtil": {
+          "n": 20,
+          "util": 96,
+          "clockMHz": 2290.2,
+          "powerW": 173.3,
+          "tempC": 77.3
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.2,
+          "utility": 0,
+          "renderer": 2.3
+        }
+      },
+      "storm1": {
+        "frames": 1629,
+        "fps": 407.3,
+        "p50": 2.4,
+        "p95": 3,
+        "p99": 3.3,
+        "max": 4.7,
+        "overBudget": 1,
+        "overBudgetPct": 0.1,
+        "janks": 1,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.36,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.66,
+          "utility": 0,
+          "renderer": 0.74
+        },
+        "presentFps": 407.3,
+        "busyP50": 2,
+        "busyP95": 2.6,
+        "cpuInRender": {
+          "n": 1630,
+          "p50": 3.8,
+          "p95": 4.9
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1630,
+          "p50": 43,
+          "p95": 43
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "high-coast",
+        "gpuUtil": {
+          "n": 20,
+          "util": 96,
+          "clockMHz": 2272.2,
+          "powerW": 173.1,
+          "tempC": 77.9
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.2,
+          "utility": 0,
+          "renderer": 2.3
+        }
+      },
+      "storm2": {
+        "frames": 1600,
+        "fps": 400,
+        "p50": 2.5,
+        "p95": 3,
+        "p99": 3.2,
+        "max": 4.8,
+        "overBudget": 1,
+        "overBudgetPct": 0.1,
+        "janks": 1,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.4,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.63,
+          "utility": 0,
+          "renderer": 0.74
+        },
+        "presentFps": 400,
+        "busyP50": 2.1,
+        "busyP95": 2.6,
+        "cpuInRender": {
+          "n": 1601,
+          "p50": 3.9,
+          "p95": 5
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1601,
+          "p50": 43,
+          "p95": 43
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "high-coast",
+        "gpuUtil": {
+          "n": 20,
+          "util": 96,
+          "clockMHz": 2257.1,
+          "powerW": 173,
+          "tempC": 78
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.1,
+          "utility": 0,
+          "renderer": 2.3
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 580.1,
+        "running": 1212.3,
+        "settled": 1212.3,
+        "shown": 1453.9,
+        "full": 3578.5,
+        "timedOut": false,
+        "pipelines": 43,
+        "syncPipelines": 0,
+        "pipeLast": 1449.7,
+        "longestFrameMs": 62.9,
+        "framesOver50": 1,
+        "framesOver100": 0,
+        "frozenMs": 63,
+        "longTaskMaxMs": 60,
+        "longTaskSumMs": 60,
+        "longTasks": 1,
+        "topLoafs": [
+          {
+            "start": 14929.9,
+            "dur": 61.3,
+            "block": 10.6,
+            "render": 60.4,
+            "scripts": [
+              {
+                "d": 59.7,
+                "fn": "",
+                "url": "",
+                "inv": "FrameRequestCallback"
+              }
+            ]
+          }
+        ]
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:21:49.436Z",
+        "endedAt": "2026-12-04T14:22:22.237Z",
+        "gpu": {
+          "maxTempC": 79,
+          "meanPowerW": 170.9,
+          "maxPowerW": 174.29,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 29
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "neon-district",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 1832,
+        "fps": 458.3,
+        "p50": 2.2,
+        "p95": 2.5,
+        "p99": 3.2,
+        "max": 6.6,
+        "overBudget": 1,
+        "overBudgetPct": 0.1,
+        "janks": 2,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.07,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.95,
+          "utility": 0,
+          "renderer": 0.83
+        },
+        "presentFps": 458.1,
+        "busyP50": 1.6,
+        "busyP95": 1.9,
+        "cpuInRender": {
+          "n": 1833,
+          "p50": 3.1,
+          "p95": 3.6
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1833,
+          "p50": 82,
+          "p95": 82
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "neon-district",
+        "gpuUtil": {
+          "n": 20,
+          "util": 95,
+          "clockMHz": 2384.3,
+          "powerW": 172.8,
+          "tempC": 78.6
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.1,
+          "utility": 0,
+          "renderer": 2.6
+        }
+      },
+      "storm1": {
+        "frames": 1743,
+        "fps": 435.9,
+        "p50": 2.2,
+        "p95": 2.69,
+        "p99": 6.9,
+        "max": 15.3,
+        "overBudget": 37,
+        "overBudgetPct": 2.1,
+        "janks": 38,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.18,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.95,
+          "utility": 0,
+          "renderer": 0.86
+        },
+        "presentFps": 435.9,
+        "busyP50": 1.6,
+        "busyP95": 2,
+        "cpuInRender": {
+          "n": 1744,
+          "p50": 3.2,
+          "p95": 3.785
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1744,
+          "p50": 82,
+          "p95": 82
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "neon-district",
+        "gpuUtil": {
+          "n": 20,
+          "util": 95,
+          "clockMHz": 2376.9,
+          "powerW": 172.8,
+          "tempC": 78.5
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.1,
+          "utility": 0,
+          "renderer": 2.7
+        }
+      },
+      "storm2": {
+        "frames": 1758,
+        "fps": 439.6,
+        "p50": 2.3,
+        "p95": 2.62,
+        "p99": 3.1,
+        "max": 6.3,
+        "overBudget": 3,
+        "overBudgetPct": 0.2,
+        "janks": 4,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.16,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.95,
+          "utility": 0,
+          "renderer": 0.8
+        },
+        "presentFps": 439.5,
+        "busyP50": 1.7,
+        "busyP95": 2,
+        "cpuInRender": {
+          "n": 1759,
+          "p50": 3.3,
+          "p95": 3.8
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1759,
+          "p50": 82,
+          "p95": 82
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "neon-district",
+        "gpuUtil": {
+          "n": 20,
+          "util": 95,
+          "clockMHz": 2390.1,
+          "powerW": 169.6,
+          "tempC": 78.7
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.1,
+          "utility": 0,
+          "renderer": 2.5
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 136.6,
+        "running": 1329.9,
+        "settled": 1329.9,
+        "shown": 1574.3,
+        "full": 3696.2,
+        "timedOut": false,
+        "pipelines": 64,
+        "syncPipelines": 1,
+        "pipeLast": 585.8,
+        "longestFrameMs": 49.9,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:14:46.829Z",
+        "endedAt": "2026-12-04T14:15:19.610Z",
+        "gpu": {
+          "maxTempC": 79,
+          "meanPowerW": 168.3,
+          "maxPowerW": 174.66,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 28
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "murmuration",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 1871,
+        "fps": 467.9,
+        "p50": 2.1,
+        "p95": 2.5,
+        "p99": 2.73,
+        "max": 5.2,
+        "overBudget": 1,
+        "overBudgetPct": 0.1,
+        "janks": 1,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.6,
+          "utility": 0,
+          "renderer": 0.7
+        },
+        "presentFps": 467.7,
+        "busyP50": 1.7,
+        "busyP95": 2.1,
+        "cpuInRender": {
+          "n": 1872,
+          "p50": 3.3,
+          "p95": 4
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1872,
+          "p50": 16,
+          "p95": 16
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "murmuration",
+        "gpuUtil": {
+          "n": 20,
+          "util": 93.5,
+          "clockMHz": 2541.1,
+          "powerW": 174.1,
+          "tempC": 76.7
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5,
+          "utility": 0,
+          "renderer": 2.2
+        }
+      },
+      "storm1": {
+        "frames": 1535,
+        "fps": 383.6,
+        "p50": 2.5,
+        "p95": 3.6,
+        "p99": 6.1,
+        "max": 17.9,
+        "overBudget": 26,
+        "overBudgetPct": 1.7,
+        "janks": 27,
+        "over16": 1,
+        "over33": 0,
+        "gpuMsEst": 2.45,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.57,
+          "utility": 0,
+          "renderer": 0.64
+        },
+        "presentFps": 383.8,
+        "busyP50": 2.1,
+        "busyP95": 3.1,
+        "cpuInRender": {
+          "n": 1536,
+          "p50": 3.9,
+          "p95": 5.9
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1536,
+          "p50": 16,
+          "p95": 16
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "murmuration",
+        "gpuUtil": {
+          "n": 20,
+          "util": 93.8,
+          "clockMHz": 2512.3,
+          "powerW": 173.5,
+          "tempC": 76.1
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 4.9,
+          "utility": 0,
+          "renderer": 2
+        }
+      },
+      "storm2": {
+        "frames": 1692,
+        "fps": 423.3,
+        "p50": 2.3,
+        "p95": 3.3,
+        "p99": 3.6,
+        "max": 17.4,
+        "overBudget": 7,
+        "overBudgetPct": 0.4,
+        "janks": 7,
+        "over16": 1,
+        "over33": 0,
+        "gpuMsEst": 2.24,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.57,
+          "utility": 0,
+          "renderer": 0.67
+        },
+        "presentFps": 423.1,
+        "busyP50": 1.9,
+        "busyP95": 2.8,
+        "cpuInRender": {
+          "n": 1693,
+          "p50": 3.5,
+          "p95": 5.4
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1693,
+          "p50": 16,
+          "p95": 16
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "murmuration",
+        "gpuUtil": {
+          "n": 20,
+          "util": 95,
+          "clockMHz": 2561.4,
+          "powerW": 173.8,
+          "tempC": 77.6
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 4.9,
+          "utility": 0,
+          "renderer": 2.1
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 320.8,
+        "running": 885.9,
+        "settled": 885.9,
+        "shown": 1131,
+        "full": 3253.6,
+        "timedOut": false,
+        "pipelines": 15,
+        "syncPipelines": 0,
+        "pipeLast": 359.7,
+        "longestFrameMs": 37.2,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:23:06.669Z",
+        "endedAt": "2026-12-04T14:23:39.014Z",
+        "gpu": {
+          "maxTempC": 80,
+          "meanPowerW": 171.3,
+          "maxPowerW": 174.79,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 29
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "bioluminescence",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 2073,
+        "fps": 518.2,
+        "p50": 1.9,
+        "p95": 2.6,
+        "p99": 3.2,
+        "max": 4.6,
+        "overBudget": 1,
+        "overBudgetPct": 0,
+        "janks": 2,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.84,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.86,
+          "utility": 0,
+          "renderer": 0.96
+        },
+        "presentFps": 518.2,
+        "busyP50": 1.5,
+        "busyP95": 1.9,
+        "cpuInRender": {
+          "n": 2074,
+          "p50": 2.8,
+          "p95": 3.6
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2074,
+          "p50": 56,
+          "p95": 56
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "bioluminescence",
+        "gpuUtil": {
+          "n": 20,
+          "util": 95.3,
+          "clockMHz": 2325.8,
+          "powerW": 172.3,
+          "tempC": 78.9
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.8,
+          "utility": 0,
+          "renderer": 3
+        }
+      },
+      "storm1": {
+        "frames": 1875,
+        "fps": 468.9,
+        "p50": 2,
+        "p95": 3,
+        "p99": 6.63,
+        "max": 11.5,
+        "overBudget": 43,
+        "overBudgetPct": 2.3,
+        "janks": 43,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.04,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.86,
+          "utility": 0,
+          "renderer": 0.96
+        },
+        "presentFps": 468.8,
+        "busyP50": 1.6,
+        "busyP95": 2.2,
+        "cpuInRender": {
+          "n": 1876,
+          "p50": 2.9,
+          "p95": 4.1
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1876,
+          "p50": 56,
+          "p95": 56
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "bioluminescence",
+        "gpuUtil": {
+          "n": 20,
+          "util": 95.5,
+          "clockMHz": 2219.8,
+          "powerW": 170.3,
+          "tempC": 78.9
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.8,
+          "utility": 0,
+          "renderer": 3
+        }
+      },
+      "storm2": {
+        "frames": 1819,
+        "fps": 454.9,
+        "p50": 2.2,
+        "p95": 3,
+        "p99": 3.88,
+        "max": 9.7,
+        "overBudget": 14,
+        "overBudgetPct": 0.8,
+        "janks": 16,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.07,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.76,
+          "utility": 0,
+          "renderer": 0.9
+        },
+        "presentFps": 454.7,
+        "busyP50": 1.8,
+        "busyP95": 2.1,
+        "cpuInRender": {
+          "n": 1820,
+          "p50": 3,
+          "p95": 3.7
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1820,
+          "p50": 56,
+          "p95": 56
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "bioluminescence",
+        "gpuUtil": {
+          "n": 20,
+          "util": 94.3,
+          "clockMHz": 2294.3,
+          "powerW": 172.4,
+          "tempC": 79.8
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.5,
+          "utility": 0,
+          "renderer": 2.8
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 259,
+        "running": 886,
+        "settled": 886,
+        "shown": 1127.9,
+        "full": 3250.9,
+        "timedOut": false,
+        "pipelines": 55,
+        "syncPipelines": 0,
+        "pipeLast": 505.4,
+        "longestFrameMs": 20.8,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:25:41.973Z",
+        "endedAt": "2026-12-04T14:26:14.320Z",
+        "gpu": {
+          "maxTempC": 80,
+          "meanPowerW": 170.9,
+          "maxPowerW": 175.59,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 29
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "nimbus-veil",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 2144,
+        "fps": 536.1,
+        "p50": 1.9,
+        "p95": 2.2,
+        "p99": 2.66,
+        "max": 8.9,
+        "overBudget": 8,
+        "overBudgetPct": 0.4,
+        "janks": 8,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.78,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.66,
+          "utility": 0,
+          "renderer": 0.83
+        },
+        "presentFps": 536,
+        "busyP50": 1.4,
+        "busyP95": 1.8,
+        "cpuInRender": {
+          "n": 2145,
+          "p50": 2.8,
+          "p95": 3.4
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2145,
+          "p50": 25,
+          "p95": 25
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "nimbus-veil",
+        "gpuUtil": {
+          "n": 20,
+          "util": 95.5,
+          "clockMHz": 2427.8,
+          "powerW": 173.6,
+          "tempC": 78.3
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.2,
+          "utility": 0,
+          "renderer": 2.6
+        }
+      },
+      "storm1": {
+        "frames": 2100,
+        "fps": 525,
+        "p50": 1.9,
+        "p95": 2.2,
+        "p99": 2.7,
+        "max": 8.4,
+        "overBudget": 13,
+        "overBudgetPct": 0.6,
+        "janks": 13,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.81,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.7,
+          "utility": 0,
+          "renderer": 0.83
+        },
+        "presentFps": 525.1,
+        "busyP50": 1.5,
+        "busyP95": 1.8,
+        "cpuInRender": {
+          "n": 2101,
+          "p50": 2.8,
+          "p95": 3.4
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2101,
+          "p50": 25,
+          "p95": 25
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "nimbus-veil",
+        "gpuUtil": {
+          "n": 20,
+          "util": 95,
+          "clockMHz": 2406.9,
+          "powerW": 173.7,
+          "tempC": 78.8
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.3,
+          "utility": 0,
+          "renderer": 2.6
+        }
+      },
+      "storm2": {
+        "frames": 2099,
+        "fps": 524.9,
+        "p50": 1.9,
+        "p95": 2.2,
+        "p99": 2.6,
+        "max": 9.2,
+        "overBudget": 8,
+        "overBudgetPct": 0.4,
+        "janks": 8,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.81,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.7,
+          "utility": 0,
+          "renderer": 0.83
+        },
+        "presentFps": 524.8,
+        "busyP50": 1.5,
+        "busyP95": 1.8,
+        "cpuInRender": {
+          "n": 2100,
+          "p50": 2.85,
+          "p95": 3.4
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2100,
+          "p50": 25,
+          "p95": 25
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "nimbus-veil",
+        "gpuUtil": {
+          "n": 20,
+          "util": 95,
+          "clockMHz": 2386.6,
+          "powerW": 173.3,
+          "tempC": 79.1
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.3,
+          "utility": 0,
+          "renderer": 2.6
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 28.2,
+        "running": 697.4,
+        "settled": 697.4,
+        "shown": 938.3,
+        "full": 3060.4,
+        "timedOut": false,
+        "pipelines": 24,
+        "syncPipelines": 0,
+        "pipeLast": 122.7,
+        "longestFrameMs": 18.2,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:04:33.166Z",
+        "endedAt": "2026-12-04T14:05:05.219Z",
+        "gpu": {
+          "maxTempC": 80,
+          "meanPowerW": 153.8,
+          "maxPowerW": 175.2,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 16
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "forest",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 2299,
+        "fps": 574.8,
+        "p50": 1.7,
+        "p95": 2.4,
+        "p99": 3.5,
+        "max": 4.2,
+        "overBudget": 0,
+        "overBudgetPct": 0,
+        "janks": 1,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.57,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.14,
+          "utility": 0,
+          "renderer": 1.18
+        },
+        "presentFps": 574.8,
+        "busyP50": 1.4,
+        "busyP95": 2,
+        "cpuInRender": {
+          "n": 2300,
+          "p50": 1.8,
+          "p95": 3
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2300,
+          "p50": 66,
+          "p95": 66
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "forest",
+        "gpuUtil": {
+          "n": 20,
+          "util": 90.5,
+          "clockMHz": 2285.3,
+          "powerW": 171.4,
+          "tempC": 76.3
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.7,
+          "utility": 0,
+          "renderer": 3.7
+        }
+      },
+      "storm1": {
+        "frames": 1997,
+        "fps": 499.3,
+        "p50": 1.9,
+        "p95": 2.6,
+        "p99": 6.91,
+        "max": 9.4,
+        "overBudget": 24,
+        "overBudgetPct": 1.2,
+        "janks": 25,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.84,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.98,
+          "utility": 0,
+          "renderer": 1.31
+        },
+        "presentFps": 499.2,
+        "busyP50": 1.8,
+        "busyP95": 2.1,
+        "cpuInRender": {
+          "n": 1998,
+          "p50": 1.3,
+          "p95": 2.4
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1998,
+          "p50": 66,
+          "p95": 66
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "forest",
+        "gpuUtil": {
+          "n": 20,
+          "util": 91.7,
+          "clockMHz": 2307.1,
+          "powerW": 165.4,
+          "tempC": 76.3
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.2,
+          "utility": 0,
+          "renderer": 4.1
+        }
+      },
+      "storm2": {
+        "frames": 1913,
+        "fps": 478.3,
+        "p50": 2,
+        "p95": 2.5,
+        "p99": 3.1,
+        "max": 7.9,
+        "overBudget": 8,
+        "overBudgetPct": 0.4,
+        "janks": 11,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.72,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.86,
+          "utility": 0,
+          "renderer": 1.28
+        },
+        "presentFps": 478.3,
+        "busyP50": 1.9,
+        "busyP95": 2.1,
+        "cpuInRender": {
+          "n": 1914,
+          "p50": 1.3,
+          "p95": 1.5
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1914,
+          "p50": 66,
+          "p95": 66
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "forest",
+        "gpuUtil": {
+          "n": 20,
+          "util": 82.2,
+          "clockMHz": 2449,
+          "powerW": 166.7,
+          "tempC": 76.8
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.8,
+          "utility": 0,
+          "renderer": 4
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 344.8,
+        "running": 850.2,
+        "settled": 850.2,
+        "shown": 1091.4,
+        "full": 3216.1,
+        "timedOut": false,
+        "pipelines": 49,
+        "syncPipelines": 0,
+        "pipeLast": 611.6,
+        "longestFrameMs": 22.7,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:32:04.269Z",
+        "endedAt": "2026-12-04T14:32:36.796Z",
+        "gpu": {
+          "maxTempC": 79,
+          "meanPowerW": 166.1,
+          "maxPowerW": 175.61,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 30
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "fall",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 2383,
+        "fps": 594.6,
+        "p50": 1.6,
+        "p95": 2.2,
+        "p99": 2.8,
+        "max": 122.6,
+        "overBudget": 3,
+        "overBudgetPct": 0.1,
+        "janks": 3,
+        "over16": 1,
+        "over33": 1,
+        "gpuMsEst": 1.54,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.08,
+          "utility": 0,
+          "renderer": 1.15
+        },
+        "presentFps": 595.7,
+        "busyP50": 1.2,
+        "busyP95": 1.7,
+        "cpuInRender": {
+          "n": 2384,
+          "p50": 1.6,
+          "p95": 2.6
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2384,
+          "p50": 66,
+          "p95": 66
+        },
+        "longTasks": 1,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "fall",
+        "gpuUtil": {
+          "n": 20,
+          "util": 91.7,
+          "clockMHz": 2065.7,
+          "powerW": 168,
+          "tempC": 75.5
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.5,
+          "utility": 0,
+          "renderer": 3.6
+        }
+      },
+      "storm1": {
+        "frames": 2195,
+        "fps": 548.8,
+        "p50": 1.7,
+        "p95": 2.3,
+        "p99": 4.42,
+        "max": 8,
+        "overBudget": 24,
+        "overBudgetPct": 1.1,
+        "janks": 24,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.66,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.98,
+          "utility": 0,
+          "renderer": 1.34
+        },
+        "presentFps": 548.7,
+        "busyP50": 1.5,
+        "busyP95": 1.9,
+        "cpuInRender": {
+          "n": 2196,
+          "p50": 1,
+          "p95": 1.8
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2196,
+          "p50": 68,
+          "p95": 68
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "fall",
+        "gpuUtil": {
+          "n": 20,
+          "util": 91.3,
+          "clockMHz": 2142.5,
+          "powerW": 165.1,
+          "tempC": 75.7
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.2,
+          "utility": 0,
+          "renderer": 4.2
+        }
+      },
+      "storm2": {
+        "frames": 2290,
+        "fps": 572.5,
+        "p50": 1.7,
+        "p95": 2.2,
+        "p99": 2.7,
+        "max": 7.3,
+        "overBudget": 4,
+        "overBudgetPct": 0.2,
+        "janks": 4,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.6,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.95,
+          "utility": 0,
+          "renderer": 1.31
+        },
+        "presentFps": 572.4,
+        "busyP50": 1.5,
+        "busyP95": 1.8,
+        "cpuInRender": {
+          "n": 2291,
+          "p50": 1,
+          "p95": 1.2
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2291,
+          "p50": 68,
+          "p95": 68
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "fall",
+        "gpuUtil": {
+          "n": 20,
+          "util": 91.8,
+          "clockMHz": 2226.3,
+          "powerW": 169.3,
+          "tempC": 75.9
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.1,
+          "utility": 0,
+          "renderer": 4.1
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 330.9,
+        "running": 839.6,
+        "settled": 839.6,
+        "shown": 1080.9,
+        "full": 3202.8,
+        "timedOut": false,
+        "pipelines": 52,
+        "syncPipelines": 2,
+        "pipeLast": 2391.9,
+        "longestFrameMs": 53.3,
+        "framesOver50": 1,
+        "framesOver100": 0,
+        "frozenMs": 53,
+        "longTaskMaxMs": 54,
+        "longTaskSumMs": 54,
+        "longTasks": 1,
+        "topLoafs": [
+          {
+            "start": 16653.5,
+            "dur": 54.6,
+            "block": 4.2,
+            "render": 54.2,
+            "scripts": [
+              {
+                "d": 53.4,
+                "fn": "",
+                "url": "",
+                "inv": "FrameRequestCallback"
+              }
+            ]
+          }
+        ]
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:00:41.822Z",
+        "endedAt": "2026-12-04T14:01:15.070Z",
+        "gpu": {
+          "maxTempC": 79,
+          "meanPowerW": 168.3,
+          "maxPowerW": 174.43,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 29
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "painted-ages",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 2540,
+        "fps": 635.1,
+        "p50": 1.5,
+        "p95": 2,
+        "p99": 2.76,
+        "max": 34.7,
+        "overBudget": 5,
+        "overBudgetPct": 0.2,
+        "janks": 5,
+        "over16": 3,
+        "over33": 1,
+        "gpuMsEst": 1.47,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.82,
+          "utility": 0,
+          "renderer": 0.86
+        },
+        "presentFps": 634.9,
+        "busyP50": 1,
+        "busyP95": 1.3,
+        "cpuInRender": {
+          "n": 2541,
+          "p50": 1.6,
+          "p95": 2.6
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2541,
+          "p50": 27,
+          "p95": 27
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "painted-ages",
+        "gpuUtil": {
+          "n": 20,
+          "util": 93.3,
+          "clockMHz": 2401.4,
+          "powerW": 168.5,
+          "tempC": 76.8
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.7,
+          "utility": 0,
+          "renderer": 2.7
+        }
+      },
+      "storm1": {
+        "frames": 2123,
+        "fps": 530.7,
+        "p50": 1.8,
+        "p95": 2.5,
+        "p99": 6.28,
+        "max": 10.8,
+        "overBudget": 35,
+        "overBudgetPct": 1.6,
+        "janks": 35,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.77,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.73,
+          "utility": 0,
+          "renderer": 0.83
+        },
+        "presentFps": 530.6,
+        "busyP50": 1.3,
+        "busyP95": 2,
+        "cpuInRender": {
+          "n": 2124,
+          "p50": 2.2,
+          "p95": 5.5
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2124,
+          "p50": 27,
+          "p95": 27
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "painted-ages",
+        "gpuUtil": {
+          "n": 20,
+          "util": 94.1,
+          "clockMHz": 2364.1,
+          "powerW": 170.2,
+          "tempC": 77.8
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.4,
+          "utility": 0,
+          "renderer": 2.6
+        }
+      },
+      "storm2": {
+        "frames": 2170,
+        "fps": 542.5,
+        "p50": 1.8,
+        "p95": 2.6,
+        "p99": 3.73,
+        "max": 10,
+        "overBudget": 14,
+        "overBudgetPct": 0.6,
+        "janks": 17,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.7,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.86,
+          "utility": 0,
+          "renderer": 0.93
+        },
+        "presentFps": 542.5,
+        "busyP50": 1.3,
+        "busyP95": 2.1,
+        "cpuInRender": {
+          "n": 2171,
+          "p50": 3,
+          "p95": 5.7
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2171,
+          "p50": 29,
+          "p95": 30
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "painted-ages",
+        "gpuUtil": {
+          "n": 20,
+          "util": 92,
+          "clockMHz": 2393.9,
+          "powerW": 172.8,
+          "tempC": 79.4
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.8,
+          "utility": 0,
+          "renderer": 2.9
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 377.6,
+        "running": 1054.9,
+        "settled": 1054.9,
+        "shown": 1298.5,
+        "full": 3421.6,
+        "timedOut": false,
+        "pipelines": 28,
+        "syncPipelines": 0,
+        "pipeLast": 506.7,
+        "longestFrameMs": 38.1,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T13:59:24.526Z",
+        "endedAt": "2026-12-04T13:59:57.198Z",
+        "gpu": {
+          "maxTempC": 80,
+          "meanPowerW": 168.9,
+          "maxPowerW": 175.04,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 29
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "waves",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 2711,
+        "fps": 677.7,
+        "p50": 1.4,
+        "p95": 1.8,
+        "p99": 2.9,
+        "max": 9.9,
+        "overBudget": 13,
+        "overBudgetPct": 0.5,
+        "janks": 13,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.34,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.95,
+          "utility": 0,
+          "renderer": 0.93
+        },
+        "presentFps": 677.7,
+        "busyP50": 1,
+        "busyP95": 1.3,
+        "cpuInRender": {
+          "n": 2712,
+          "p50": 2,
+          "p95": 2.6
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2712,
+          "p50": 24,
+          "p95": 25
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.2,
+        "canvasSize": [
+          2049,
+          1280
+        ],
+        "active": "waves",
+        "gpuUtil": {
+          "n": 20,
+          "util": 90.8,
+          "clockMHz": 2225.1,
+          "powerW": 168.6,
+          "tempC": 76.8
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.1,
+          "utility": 0,
+          "renderer": 2.9
+        }
+      },
+      "storm1": {
+        "frames": 2390,
+        "fps": 597.7,
+        "p50": 1.6,
+        "p95": 2.1,
+        "p99": 3.11,
+        "max": 9.5,
+        "overBudget": 14,
+        "overBudgetPct": 0.6,
+        "janks": 15,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.53,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.89,
+          "utility": 0,
+          "renderer": 0.86
+        },
+        "presentFps": 597.5,
+        "busyP50": 1.1,
+        "busyP95": 1.6,
+        "cpuInRender": {
+          "n": 2391,
+          "p50": 2.2,
+          "p95": 3.2
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2391,
+          "p50": 29,
+          "p95": 31
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.2,
+        "canvasSize": [
+          2049,
+          1280
+        ],
+        "active": "waves",
+        "gpuUtil": {
+          "n": 20,
+          "util": 91.7,
+          "clockMHz": 2220.8,
+          "powerW": 170.5,
+          "tempC": 77.4
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.9,
+          "utility": 0,
+          "renderer": 2.7
+        }
+      },
+      "storm2": {
+        "frames": 2132,
+        "fps": 532.8,
+        "p50": 1.9,
+        "p95": 2.2,
+        "p99": 2.9,
+        "max": 4.5,
+        "overBudget": 2,
+        "overBudgetPct": 0.1,
+        "janks": 2,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.77,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.82,
+          "utility": 0,
+          "renderer": 0.77
+        },
+        "presentFps": 532.7,
+        "busyP50": 1.3,
+        "busyP95": 1.7,
+        "cpuInRender": {
+          "n": 2133,
+          "p50": 2.8,
+          "p95": 3.6
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2133,
+          "p50": 33,
+          "p95": 33
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.2,
+        "canvasSize": [
+          2049,
+          1280
+        ],
+        "active": "waves",
+        "gpuUtil": {
+          "n": 20,
+          "util": 94.3,
+          "clockMHz": 2216,
+          "powerW": 172.5,
+          "tempC": 78
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.7,
+          "utility": 0,
+          "renderer": 2.4
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 129.9,
+        "running": 639.3,
+        "settled": 639.3,
+        "shown": 882.4,
+        "full": 3005,
+        "timedOut": false,
+        "pipelines": 27,
+        "syncPipelines": 1,
+        "pipeLast": 235.7,
+        "longestFrameMs": 41.5,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:17:59.555Z",
+        "endedAt": "2026-12-04T14:18:31.713Z",
+        "gpu": {
+          "maxTempC": 79,
+          "meanPowerW": 167,
+          "maxPowerW": 174.56,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 29
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "fluid-dreams",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 2740,
+        "fps": 685.3,
+        "p50": 1.4,
+        "p95": 1.8,
+        "p99": 2.5,
+        "max": 12.2,
+        "overBudget": 9,
+        "overBudgetPct": 0.3,
+        "janks": 9,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.29,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.79,
+          "utility": 0,
+          "renderer": 0.9
+        },
+        "presentFps": 685,
+        "busyP50": 1.1,
+        "busyP95": 1.4,
+        "cpuInRender": {
+          "n": 2741,
+          "p50": 2.9,
+          "p95": 3.8
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2741,
+          "p50": 17,
+          "p95": 17
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "fluid-dreams",
+        "gpuUtil": {
+          "n": 20,
+          "util": 88.5,
+          "clockMHz": 2638.5,
+          "powerW": 170.6,
+          "tempC": 78.8
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.6,
+          "utility": 0,
+          "renderer": 2.8
+        }
+      },
+      "storm1": {
+        "frames": 1603,
+        "fps": 401.1,
+        "p50": 2.3,
+        "p95": 4.29,
+        "p99": 5,
+        "max": 10.5,
+        "overBudget": 64,
+        "overBudgetPct": 4,
+        "janks": 99,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.33,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.54,
+          "utility": 0,
+          "renderer": 0.64
+        },
+        "presentFps": 400.8,
+        "busyP50": 1.9,
+        "busyP95": 3.8,
+        "cpuInRender": {
+          "n": 1604,
+          "p50": 5.1,
+          "p95": 10.8
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1604,
+          "p50": 17,
+          "p95": 17
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "fluid-dreams",
+        "gpuUtil": {
+          "n": 20,
+          "util": 93.3,
+          "clockMHz": 2649.8,
+          "powerW": 172.5,
+          "tempC": 79.7
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 4.8,
+          "utility": 0,
+          "renderer": 2
+        }
+      },
+      "storm2": {
+        "frames": 1209,
+        "fps": 302.3,
+        "p50": 3.4,
+        "p95": 4.5,
+        "p99": 4.9,
+        "max": 7.2,
+        "overBudget": 99,
+        "overBudgetPct": 8.2,
+        "janks": 6,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 3.17,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.44,
+          "utility": 0,
+          "renderer": 0.51
+        },
+        "presentFps": 302.3,
+        "busyP50": 2.9,
+        "busyP95": 4,
+        "cpuInRender": {
+          "n": 1210,
+          "p50": 8.4,
+          "p95": 11.6
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1210,
+          "p50": 17,
+          "p95": 17
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "fluid-dreams",
+        "gpuUtil": {
+          "n": 20,
+          "util": 95.7,
+          "clockMHz": 2677.7,
+          "powerW": 173.7,
+          "tempC": 81
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 4.5,
+          "utility": 0,
+          "renderer": 1.6
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 67.8,
+        "running": 933.9,
+        "settled": 933.9,
+        "shown": 1177.1,
+        "full": 3298.6,
+        "timedOut": false,
+        "pipelines": 16,
+        "syncPipelines": 0,
+        "pipeLast": 130,
+        "longestFrameMs": 22.1,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:03:16.768Z",
+        "endedAt": "2026-12-04T14:03:49.166Z",
+        "gpu": {
+          "maxTempC": 81,
+          "meanPowerW": 170.3,
+          "maxPowerW": 175.25,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 26
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "rainbark",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 2769,
+        "fps": 692.3,
+        "p50": 1.4,
+        "p95": 1.7,
+        "p99": 2.7,
+        "max": 10.2,
+        "overBudget": 16,
+        "overBudgetPct": 0.6,
+        "janks": 17,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.34,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.98,
+          "utility": 0,
+          "renderer": 0.99
+        },
+        "presentFps": 692.2,
+        "busyP50": 0.7,
+        "busyP95": 1.1,
+        "cpuInRender": {
+          "n": 2770,
+          "p50": 1.2,
+          "p95": 2
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2770,
+          "p50": 28,
+          "p95": 28
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "rainbark",
+        "gpuUtil": {
+          "n": 20,
+          "util": 93,
+          "clockMHz": 2436.9,
+          "powerW": 172.6,
+          "tempC": 79
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.2,
+          "utility": 0,
+          "renderer": 3.1
+        }
+      },
+      "storm1": {
+        "frames": 2633,
+        "fps": 658.3,
+        "p50": 1.5,
+        "p95": 1.8,
+        "p99": 2.1,
+        "max": 5.2,
+        "overBudget": 1,
+        "overBudgetPct": 0,
+        "janks": 1,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.42,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.92,
+          "utility": 0,
+          "renderer": 0.96
+        },
+        "presentFps": 658.2,
+        "busyP50": 0.7,
+        "busyP95": 1.2,
+        "cpuInRender": {
+          "n": 2634,
+          "p50": 1.2,
+          "p95": 2
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2634,
+          "p50": 28,
+          "p95": 28
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "rainbark",
+        "gpuUtil": {
+          "n": 20,
+          "util": 93.3,
+          "clockMHz": 2441.1,
+          "powerW": 173.5,
+          "tempC": 79.7
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6,
+          "utility": 0,
+          "renderer": 3
+        }
+      },
+      "storm2": {
+        "frames": 2451,
+        "fps": 613,
+        "p50": 1.6,
+        "p95": 1.9,
+        "p99": 2.6,
+        "max": 10.5,
+        "overBudget": 17,
+        "overBudgetPct": 0.7,
+        "janks": 17,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.4,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.86,
+          "utility": 0,
+          "renderer": 0.9
+        },
+        "presentFps": 612.8,
+        "busyP50": 0.7,
+        "busyP95": 1.2,
+        "cpuInRender": {
+          "n": 2452,
+          "p50": 1.2,
+          "p95": 2.2
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2452,
+          "p50": 28,
+          "p95": 28
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "rainbark",
+        "gpuUtil": {
+          "n": 20,
+          "util": 86,
+          "clockMHz": 2384,
+          "powerW": 172.7,
+          "tempC": 79.9
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.8,
+          "utility": 0,
+          "renderer": 2.8
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 296.2,
+        "running": 1729.2,
+        "settled": 1729.2,
+        "shown": 1972,
+        "full": 4094.3,
+        "timedOut": false,
+        "pipelines": 27,
+        "syncPipelines": 0,
+        "pipeLast": 525.4,
+        "longestFrameMs": 40.2,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:24:24.306Z",
+        "endedAt": "2026-12-04T14:24:57.383Z",
+        "gpu": {
+          "maxTempC": 81,
+          "meanPowerW": 172.2,
+          "maxPowerW": 174.67,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 30
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "luminous-tides",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 2803,
+        "fps": 700.8,
+        "p50": 1.4,
+        "p95": 1.7,
+        "p99": 2.5,
+        "max": 14.6,
+        "overBudget": 15,
+        "overBudgetPct": 0.5,
+        "janks": 15,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.3,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.92,
+          "utility": 0,
+          "renderer": 0.99
+        },
+        "presentFps": 700.8,
+        "busyP50": 1,
+        "busyP95": 1.3,
+        "cpuInRender": {
+          "n": 2804,
+          "p50": 1.7,
+          "p95": 2.3
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2804,
+          "p50": 23,
+          "p95": 23
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "luminous-tides",
+        "gpuUtil": {
+          "n": 20,
+          "util": 91,
+          "clockMHz": 2170.8,
+          "powerW": 168.3,
+          "tempC": 77.1
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6,
+          "utility": 0,
+          "renderer": 3.1
+        }
+      },
+      "storm1": {
+        "frames": 2424,
+        "fps": 606.3,
+        "p50": 1.6,
+        "p95": 2.3,
+        "p99": 2.6,
+        "max": 6.6,
+        "overBudget": 1,
+        "overBudgetPct": 0,
+        "janks": 1,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.56,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.79,
+          "utility": 0,
+          "renderer": 0.99
+        },
+        "presentFps": 606.1,
+        "busyP50": 1.2,
+        "busyP95": 1.8,
+        "cpuInRender": {
+          "n": 2425,
+          "p50": 2,
+          "p95": 2.8
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2425,
+          "p50": 23,
+          "p95": 24
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "luminous-tides",
+        "gpuUtil": {
+          "n": 20,
+          "util": 94.3,
+          "clockMHz": 2177.2,
+          "powerW": 171,
+          "tempC": 78.3
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.6,
+          "utility": 0,
+          "renderer": 3.1
+        }
+      },
+      "storm2": {
+        "frames": 1850,
+        "fps": 462.4,
+        "p50": 2.1,
+        "p95": 2.7,
+        "p99": 6.35,
+        "max": 9,
+        "overBudget": 25,
+        "overBudgetPct": 1.4,
+        "janks": 26,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 2.08,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.63,
+          "utility": 0,
+          "renderer": 0.96
+        },
+        "presentFps": 462.4,
+        "busyP50": 1.8,
+        "busyP95": 2.2,
+        "cpuInRender": {
+          "n": 1851,
+          "p50": 2.4,
+          "p95": 3.4
+        },
+        "gpu": null,
+        "draws": {
+          "n": 1851,
+          "p50": 24,
+          "p95": 24
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "luminous-tides",
+        "gpuUtil": {
+          "n": 20,
+          "util": 96.3,
+          "clockMHz": 2186.2,
+          "powerW": 173.6,
+          "tempC": 78.9
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.1,
+          "utility": 0,
+          "renderer": 3
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 244.8,
+        "running": 819,
+        "settled": 819,
+        "shown": 1061.3,
+        "full": 3183,
+        "timedOut": false,
+        "pipelines": 23,
+        "syncPipelines": 0,
+        "pipeLast": 334.4,
+        "longestFrameMs": 20.8,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:16:42.821Z",
+        "endedAt": "2026-12-04T14:17:15.302Z",
+        "gpu": {
+          "maxTempC": 79,
+          "meanPowerW": 169.3,
+          "maxPowerW": 174.5,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 29
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "galaxy",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 3233,
+        "fps": 808.2,
+        "p50": 1.2,
+        "p95": 1.5,
+        "p99": 2.54,
+        "max": 7.6,
+        "overBudget": 21,
+        "overBudgetPct": 0.6,
+        "janks": 22,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.15,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.02,
+          "utility": 0,
+          "renderer": 0.99
+        },
+        "presentFps": 808.1,
+        "busyP50": 0.5,
+        "busyP95": 1,
+        "cpuInRender": {
+          "n": 3234,
+          "p50": 0.8,
+          "p95": 1.9
+        },
+        "gpu": null,
+        "draws": {
+          "n": 3234,
+          "p50": 26,
+          "p95": 26
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "galaxy",
+        "gpuUtil": {
+          "n": 20,
+          "util": 92.7,
+          "clockMHz": 2377.6,
+          "powerW": 172.2,
+          "tempC": 78.8
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.3,
+          "utility": 0,
+          "renderer": 3.1
+        }
+      },
+      "storm1": {
+        "frames": 2920,
+        "fps": 730,
+        "p50": 1.4,
+        "p95": 1.7,
+        "p99": 2.1,
+        "max": 8.7,
+        "overBudget": 6,
+        "overBudgetPct": 0.2,
+        "janks": 6,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.27,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.95,
+          "utility": 0,
+          "renderer": 0.93
+        },
+        "presentFps": 729.9,
+        "busyP50": 0.5,
+        "busyP95": 1.1,
+        "cpuInRender": {
+          "n": 2921,
+          "p50": 0.9,
+          "p95": 2
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2921,
+          "p50": 26,
+          "p95": 26
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "galaxy",
+        "gpuUtil": {
+          "n": 20,
+          "util": 93,
+          "clockMHz": 2397.2,
+          "powerW": 172.2,
+          "tempC": 80
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.1,
+          "utility": 0,
+          "renderer": 2.9
+        }
+      },
+      "storm2": {
+        "frames": 2653,
+        "fps": 663.3,
+        "p50": 1.5,
+        "p95": 1.8,
+        "p99": 2.1,
+        "max": 4.6,
+        "overBudget": 2,
+        "overBudgetPct": 0.1,
+        "janks": 2,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.42,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.92,
+          "utility": 0,
+          "renderer": 0.9
+        },
+        "presentFps": 663.3,
+        "busyP50": 0.6,
+        "busyP95": 1.2,
+        "cpuInRender": {
+          "n": 2654,
+          "p50": 1,
+          "p95": 2.2
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2654,
+          "p50": 26,
+          "p95": 26
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "galaxy",
+        "gpuUtil": {
+          "n": 20,
+          "util": 94,
+          "clockMHz": 2362.5,
+          "powerW": 173.2,
+          "tempC": 80.2
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6,
+          "utility": 0,
+          "renderer": 2.8
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 88.5,
+        "running": 501.2,
+        "settled": 501.2,
+        "shown": 756.6,
+        "full": 2876.3,
+        "timedOut": false,
+        "pipelines": 24,
+        "syncPipelines": 0,
+        "pipeLast": 164.9,
+        "longestFrameMs": 24.9,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:26:58.431Z",
+        "endedAt": "2026-12-04T14:27:30.491Z",
+        "gpu": {
+          "maxTempC": 80,
+          "meanPowerW": 169,
+          "maxPowerW": 174.92,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 29
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "synthwave-sunset",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 3274,
+        "fps": 818.5,
+        "p50": 1.1,
+        "p95": 1.9,
+        "p99": 2.63,
+        "max": 13.6,
+        "overBudget": 23,
+        "overBudgetPct": 0.7,
+        "janks": 24,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 0.95,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.21,
+          "utility": 0,
+          "renderer": 1.18
+        },
+        "presentFps": 818.4,
+        "busyP50": 0.9,
+        "busyP95": 1.6,
+        "cpuInRender": {
+          "n": 3275,
+          "p50": 2.1,
+          "p95": 4
+        },
+        "gpu": null,
+        "draws": {
+          "n": 3275,
+          "p50": 52,
+          "p95": 52
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "synthwave-sunset",
+        "gpuUtil": {
+          "n": 20,
+          "util": 77.7,
+          "clockMHz": 2578,
+          "powerW": 156.9,
+          "tempC": 74.8
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.9,
+          "utility": 0,
+          "renderer": 3.7
+        }
+      },
+      "storm1": {
+        "frames": 3260,
+        "fps": 814.8,
+        "p50": 1.2,
+        "p95": 2,
+        "p99": 2.7,
+        "max": 11,
+        "overBudget": 17,
+        "overBudgetPct": 0.5,
+        "janks": 17,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 0.96,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.21,
+          "utility": 0,
+          "renderer": 1.22
+        },
+        "presentFps": 814.8,
+        "busyP50": 0.9,
+        "busyP95": 1.6,
+        "cpuInRender": {
+          "n": 3261,
+          "p50": 2.1,
+          "p95": 4.1
+        },
+        "gpu": null,
+        "draws": {
+          "n": 3261,
+          "p50": 52,
+          "p95": 52
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "synthwave-sunset",
+        "gpuUtil": {
+          "n": 20,
+          "util": 78,
+          "clockMHz": 2553.8,
+          "powerW": 161.6,
+          "tempC": 76.8
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.9,
+          "utility": 0,
+          "renderer": 3.8
+        }
+      },
+      "storm2": {
+        "frames": 3199,
+        "fps": 799.9,
+        "p50": 1.2,
+        "p95": 2,
+        "p99": 2.9,
+        "max": 12.1,
+        "overBudget": 14,
+        "overBudgetPct": 0.4,
+        "janks": 14,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 0.98,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.21,
+          "utility": 0,
+          "renderer": 1.18
+        },
+        "presentFps": 799.7,
+        "busyP50": 0.9,
+        "busyP95": 1.6,
+        "cpuInRender": {
+          "n": 3200,
+          "p50": 2.1,
+          "p95": 4.1
+        },
+        "gpu": null,
+        "draws": {
+          "n": 3200,
+          "p50": 52,
+          "p95": 52
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "synthwave-sunset",
+        "gpuUtil": {
+          "n": 20,
+          "util": 78.5,
+          "clockMHz": 2604.2,
+          "powerW": 164.4,
+          "tempC": 76.9
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.9,
+          "utility": 0,
+          "renderer": 3.7
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 87,
+        "running": 677.4,
+        "settled": 677.4,
+        "shown": 915.7,
+        "full": 3038.6,
+        "timedOut": false,
+        "pipelines": 49,
+        "syncPipelines": 0,
+        "pipeLast": 234.8,
+        "longestFrameMs": 40.7,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:12:13.607Z",
+        "endedAt": "2026-12-04T14:12:45.840Z",
+        "gpu": {
+          "maxTempC": 77,
+          "meanPowerW": 162.5,
+          "maxPowerW": 174.23,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 18
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "sunset",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 3398,
+        "fps": 849.6,
+        "p50": 1.1,
+        "p95": 1.5,
+        "p99": 2.3,
+        "max": 11.2,
+        "overBudget": 17,
+        "overBudgetPct": 0.5,
+        "janks": 18,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.03,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.18,
+          "utility": 0,
+          "renderer": 1.12
+        },
+        "presentFps": 849.4,
+        "busyP50": 0.7,
+        "busyP95": 1,
+        "cpuInRender": {
+          "n": 3399,
+          "p50": 1.6,
+          "p95": 2.8
+        },
+        "gpu": null,
+        "draws": {
+          "n": 3399,
+          "p50": 22,
+          "p95": 22
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "sunset",
+        "gpuUtil": {
+          "n": 20,
+          "util": 87.2,
+          "clockMHz": 2354.3,
+          "powerW": 164.4,
+          "tempC": 76.3
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.8,
+          "utility": 0,
+          "renderer": 3.5
+        }
+      },
+      "storm1": {
+        "frames": 3201,
+        "fps": 800.2,
+        "p50": 1.2,
+        "p95": 1.6,
+        "p99": 2.3,
+        "max": 10.7,
+        "overBudget": 10,
+        "overBudgetPct": 0.3,
+        "janks": 11,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.1,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.14,
+          "utility": 0,
+          "renderer": 1.12
+        },
+        "presentFps": 800,
+        "busyP50": 0.8,
+        "busyP95": 1.1,
+        "cpuInRender": {
+          "n": 3202,
+          "p50": 1.5,
+          "p95": 2.8
+        },
+        "gpu": null,
+        "draws": {
+          "n": 3202,
+          "p50": 23,
+          "p95": 25
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "sunset",
+        "gpuUtil": {
+          "n": 20,
+          "util": 88.2,
+          "clockMHz": 2331.6,
+          "powerW": 165.2,
+          "tempC": 77.3
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.7,
+          "utility": 0,
+          "renderer": 3.5
+        }
+      },
+      "storm2": {
+        "frames": 2970,
+        "fps": 742.5,
+        "p50": 1.3,
+        "p95": 1.6,
+        "p99": 2.73,
+        "max": 10.2,
+        "overBudget": 21,
+        "overBudgetPct": 0.7,
+        "janks": 21,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.12,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.08,
+          "utility": 0,
+          "renderer": 1.06
+        },
+        "presentFps": 742.3,
+        "busyP50": 0.8,
+        "busyP95": 1.2,
+        "cpuInRender": {
+          "n": 2971,
+          "p50": 1.5,
+          "p95": 2.8
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2971,
+          "p50": 25,
+          "p95": 25
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "sunset",
+        "gpuUtil": {
+          "n": 20,
+          "util": 83,
+          "clockMHz": 2308.8,
+          "powerW": 166.8,
+          "tempC": 77.7
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.5,
+          "utility": 0,
+          "renderer": 3.3
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 207.3,
+        "running": 692,
+        "settled": 692,
+        "shown": 931.6,
+        "full": 3054.2,
+        "timedOut": false,
+        "pipelines": 23,
+        "syncPipelines": 0,
+        "pipeLast": 292.4,
+        "longestFrameMs": 38.7,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:19:16.002Z",
+        "endedAt": "2026-12-04T14:19:48.071Z",
+        "gpu": {
+          "maxTempC": 78,
+          "meanPowerW": 167.1,
+          "maxPowerW": 174.16,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 29
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "cosmic-noir",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 3486,
+        "fps": 871.5,
+        "p50": 1.1,
+        "p95": 2,
+        "p99": 2.3,
+        "max": 7.8,
+        "overBudget": 7,
+        "overBudgetPct": 0.2,
+        "janks": 7,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.15,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.57,
+          "utility": 0,
+          "renderer": 0.7
+        },
+        "presentFps": 871.2,
+        "busyP50": 0.8,
+        "busyP95": 1.1,
+        "cpuInRender": {
+          "n": 3404,
+          "p50": 0.9,
+          "p95": 1.2
+        },
+        "gpu": null,
+        "draws": {
+          "n": 3487,
+          "p50": 5,
+          "p95": 5
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "cosmic-noir",
+        "gpuUtil": {
+          "n": 20,
+          "util": 100,
+          "clockMHz": 2362.7,
+          "powerW": 173.9,
+          "tempC": 80.2
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 4.9,
+          "utility": 0,
+          "renderer": 2.2
+        }
+      },
+      "storm1": {
+        "frames": 3233,
+        "fps": 808.4,
+        "p50": 1.2,
+        "p95": 2.1,
+        "p99": 2.5,
+        "max": 5.3,
+        "overBudget": 3,
+        "overBudgetPct": 0.1,
+        "janks": 3,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.24,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.54,
+          "utility": 0,
+          "renderer": 0.7
+        },
+        "presentFps": 807.7,
+        "busyP50": 0.9,
+        "busyP95": 1.2,
+        "cpuInRender": {
+          "n": 3196,
+          "p50": 0.9,
+          "p95": 1.3
+        },
+        "gpu": null,
+        "draws": {
+          "n": 3234,
+          "p50": 5,
+          "p95": 5
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "cosmic-noir",
+        "gpuUtil": {
+          "n": 20,
+          "util": 100,
+          "clockMHz": 2372.7,
+          "powerW": 173.9,
+          "tempC": 81
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 4.8,
+          "utility": 0,
+          "renderer": 2.2
+        }
+      },
+      "storm2": {
+        "frames": 2873,
+        "fps": 718.6,
+        "p50": 1.4,
+        "p95": 2.4,
+        "p99": 2.7,
+        "max": 5.7,
+        "overBudget": 2,
+        "overBudgetPct": 0.1,
+        "janks": 2,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.39,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.5,
+          "utility": 0,
+          "renderer": 0.61
+        },
+        "presentFps": 718.3,
+        "busyP50": 1.1,
+        "busyP95": 1.4,
+        "cpuInRender": {
+          "n": 2847,
+          "p50": 1.1,
+          "p95": 2.07
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2874,
+          "p50": 5,
+          "p95": 5
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "cosmic-noir",
+        "gpuUtil": {
+          "n": 20,
+          "util": 100,
+          "clockMHz": 2355.8,
+          "powerW": 173.9,
+          "tempC": 81
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 4.7,
+          "utility": 0,
+          "renderer": 1.9
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 463.9,
+        "running": 1113.8,
+        "settled": 1113.8,
+        "shown": 1359.1,
+        "full": 3481.1,
+        "timedOut": false,
+        "pipelines": 9,
+        "syncPipelines": 0,
+        "pipeLast": 502.4,
+        "longestFrameMs": 20.9,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T13:55:33.452Z",
+        "endedAt": "2026-12-04T13:56:06.013Z",
+        "gpu": {
+          "maxTempC": 81,
+          "meanPowerW": 173,
+          "maxPowerW": 174.56,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 30
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "shifting-sands",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 3881,
+        "fps": 970.2,
+        "p50": 1,
+        "p95": 1.4,
+        "p99": 2.1,
+        "max": 8.7,
+        "overBudget": 16,
+        "overBudgetPct": 0.4,
+        "janks": 16,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.02,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.11,
+          "utility": 0,
+          "renderer": 1.09
+        },
+        "presentFps": 970,
+        "busyP50": 0.7,
+        "busyP95": 1,
+        "cpuInRender": {
+          "n": 3882,
+          "p50": 1.2,
+          "p95": 1.8
+        },
+        "gpu": null,
+        "draws": {
+          "n": 3882,
+          "p50": 20,
+          "p95": 20
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "shifting-sands",
+        "gpuUtil": {
+          "n": 20,
+          "util": 99,
+          "clockMHz": 2280.5,
+          "powerW": 171.7,
+          "tempC": 77.1
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.6,
+          "utility": 0,
+          "renderer": 3.4
+        }
+      },
+      "storm1": {
+        "frames": 3798,
+        "fps": 949.4,
+        "p50": 1,
+        "p95": 1.4,
+        "p99": 2.2,
+        "max": 9.9,
+        "overBudget": 21,
+        "overBudgetPct": 0.6,
+        "janks": 21,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.04,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.08,
+          "utility": 0,
+          "renderer": 1.09
+        },
+        "presentFps": 949.2,
+        "busyP50": 0.7,
+        "busyP95": 1,
+        "cpuInRender": {
+          "n": 3799,
+          "p50": 1.2,
+          "p95": 1.8
+        },
+        "gpu": null,
+        "draws": {
+          "n": 3799,
+          "p50": 20,
+          "p95": 20
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "shifting-sands",
+        "gpuUtil": {
+          "n": 20,
+          "util": 99,
+          "clockMHz": 2268.9,
+          "powerW": 172.3,
+          "tempC": 77
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.5,
+          "utility": 0,
+          "renderer": 3.4
+        }
+      },
+      "storm2": {
+        "frames": 3534,
+        "fps": 883.5,
+        "p50": 1.1,
+        "p95": 1.5,
+        "p99": 2.1,
+        "max": 8.3,
+        "overBudget": 12,
+        "overBudgetPct": 0.3,
+        "janks": 12,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.12,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.05,
+          "utility": 0,
+          "renderer": 1.06
+        },
+        "presentFps": 882.9,
+        "busyP50": 0.8,
+        "busyP95": 1.1,
+        "cpuInRender": {
+          "n": 3535,
+          "p50": 1.4,
+          "p95": 2
+        },
+        "gpu": null,
+        "draws": {
+          "n": 3535,
+          "p50": 20,
+          "p95": 20
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "shifting-sands",
+        "gpuUtil": {
+          "n": 20,
+          "util": 99,
+          "clockMHz": 2283.6,
+          "powerW": 171.3,
+          "tempC": 78
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.4,
+          "utility": 0,
+          "renderer": 3.3
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 256.6,
+        "running": 685.2,
+        "settled": 685.2,
+        "shown": 928.7,
+        "full": 3047.8,
+        "timedOut": false,
+        "pipelines": 20,
+        "syncPipelines": 0,
+        "pipeLast": 328.6,
+        "longestFrameMs": 20.2,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:10:57.176Z",
+        "endedAt": "2026-12-04T14:11:29.461Z",
+        "gpu": {
+          "maxTempC": 80,
+          "meanPowerW": 170.5,
+          "maxPowerW": 174.83,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 29
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "void-ember",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 4131,
+        "fps": 1032.4,
+        "p50": 0.9,
+        "p95": 1.35,
+        "p99": 2.1,
+        "max": 3.6,
+        "overBudget": 0,
+        "overBudgetPct": 0,
+        "janks": 0,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 0.88,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.24,
+          "utility": 0,
+          "renderer": 1.22
+        },
+        "presentFps": 1032.3,
+        "busyP50": 0.6,
+        "busyP95": 0.9,
+        "cpuInRender": {
+          "n": 4132,
+          "p50": 1.1,
+          "p95": 1.7
+        },
+        "gpu": null,
+        "draws": {
+          "n": 4132,
+          "p50": 31,
+          "p95": 31
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "void-ember",
+        "gpuUtil": {
+          "n": 20,
+          "util": 90.5,
+          "clockMHz": 2401.7,
+          "powerW": 169.6,
+          "tempC": 75.8
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 7,
+          "utility": 0,
+          "renderer": 3.8
+        }
+      },
+      "storm1": {
+        "frames": 3034,
+        "fps": 758.4,
+        "p50": 1.3,
+        "p95": 1.8,
+        "p99": 4.77,
+        "max": 14.2,
+        "overBudget": 31,
+        "overBudgetPct": 1,
+        "janks": 31,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.22,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.02,
+          "utility": 0,
+          "renderer": 1.02
+        },
+        "presentFps": 758.2,
+        "busyP50": 0.6,
+        "busyP95": 1,
+        "cpuInRender": {
+          "n": 3035,
+          "p50": 1,
+          "p95": 1.8
+        },
+        "gpu": null,
+        "draws": {
+          "n": 3035,
+          "p50": 31,
+          "p95": 31
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "void-ember",
+        "gpuUtil": {
+          "n": 20,
+          "util": 92.3,
+          "clockMHz": 2381.5,
+          "powerW": 167.3,
+          "tempC": 76.9
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.3,
+          "utility": 0,
+          "renderer": 3.2
+        }
+      },
+      "storm2": {
+        "frames": 2571,
+        "fps": 642.6,
+        "p50": 1.5,
+        "p95": 1.8,
+        "p99": 2.5,
+        "max": 9.7,
+        "overBudget": 14,
+        "overBudgetPct": 0.5,
+        "janks": 14,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.48,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.86,
+          "utility": 0,
+          "renderer": 0.9
+        },
+        "presentFps": 642.5,
+        "busyP50": 0.6,
+        "busyP95": 1.2,
+        "cpuInRender": {
+          "n": 2572,
+          "p50": 1,
+          "p95": 2
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2572,
+          "p50": 31,
+          "p95": 31
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "void-ember",
+        "gpuUtil": {
+          "n": 20,
+          "util": 95.4,
+          "clockMHz": 2318.9,
+          "powerW": 172.2,
+          "tempC": 77.8
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 5.8,
+          "utility": 0,
+          "renderer": 2.8
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 250.3,
+        "running": 618.2,
+        "settled": 618.2,
+        "shown": 861.8,
+        "full": 2982.8,
+        "timedOut": false,
+        "pipelines": 29,
+        "syncPipelines": 0,
+        "pipeLast": 331.2,
+        "longestFrameMs": 19.3,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:30:47.574Z",
+        "endedAt": "2026-12-04T14:31:19.713Z",
+        "gpu": {
+          "maxTempC": 79,
+          "meanPowerW": 166.7,
+          "maxPowerW": 174.74,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 28
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "supernova",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 4198,
+        "fps": 1049.6,
+        "p50": 0.9,
+        "p95": 1.3,
+        "p99": 2.4,
+        "max": 9.6,
+        "overBudget": 26,
+        "overBudgetPct": 0.6,
+        "janks": 27,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 0.85,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.24,
+          "utility": 0,
+          "renderer": 1.22
+        },
+        "presentFps": 1049.1,
+        "busyP50": 0.6,
+        "busyP95": 0.8,
+        "cpuInRender": {
+          "n": 4199,
+          "p50": 1,
+          "p95": 1.4
+        },
+        "gpu": null,
+        "draws": {
+          "n": 4199,
+          "p50": 23,
+          "p95": 23
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "supernova",
+        "gpuUtil": {
+          "n": 20,
+          "util": 89.7,
+          "clockMHz": 2405.7,
+          "powerW": 168,
+          "tempC": 77.8
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 7,
+          "utility": 0,
+          "renderer": 3.8
+        }
+      },
+      "storm1": {
+        "frames": 3713,
+        "fps": 928.3,
+        "p50": 1,
+        "p95": 1.5,
+        "p99": 2.19,
+        "max": 9.8,
+        "overBudget": 16,
+        "overBudgetPct": 0.4,
+        "janks": 16,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 0.98,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.14,
+          "utility": 0,
+          "renderer": 1.18
+        },
+        "presentFps": 927.9,
+        "busyP50": 0.7,
+        "busyP95": 1.1,
+        "cpuInRender": {
+          "n": 3714,
+          "p50": 1.2,
+          "p95": 1.9
+        },
+        "gpu": null,
+        "draws": {
+          "n": 3714,
+          "p50": 23,
+          "p95": 23
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "supernova",
+        "gpuUtil": {
+          "n": 20,
+          "util": 91.3,
+          "clockMHz": 2357.8,
+          "powerW": 168.7,
+          "tempC": 78.4
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.7,
+          "utility": 0,
+          "renderer": 3.7
+        }
+      },
+      "storm2": {
+        "frames": 2937,
+        "fps": 734.2,
+        "p50": 1.4,
+        "p95": 1.7,
+        "p99": 2.06,
+        "max": 4.3,
+        "overBudget": 0,
+        "overBudgetPct": 0,
+        "janks": 1,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.27,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 1.95,
+          "utility": 0,
+          "renderer": 1.06
+        },
+        "presentFps": 734.1,
+        "busyP50": 1,
+        "busyP95": 1.3,
+        "cpuInRender": {
+          "n": 2938,
+          "p50": 1.8,
+          "p95": 2.4
+        },
+        "gpu": null,
+        "draws": {
+          "n": 2938,
+          "p50": 23,
+          "p95": 23
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "supernova",
+        "gpuUtil": {
+          "n": 20,
+          "util": 93.5,
+          "clockMHz": 2341.3,
+          "powerW": 171.8,
+          "tempC": 79.8
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.1,
+          "utility": 0,
+          "renderer": 3.3
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 154.5,
+        "running": 534.7,
+        "settled": 534.7,
+        "shown": 775.7,
+        "full": 2895.8,
+        "timedOut": false,
+        "pipelines": 22,
+        "syncPipelines": 0,
+        "pipeLast": 210.5,
+        "longestFrameMs": 14.1,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:29:31.106Z",
+        "endedAt": "2026-12-04T14:30:03.221Z",
+        "gpu": {
+          "maxTempC": 80,
+          "meanPowerW": 170.3,
+          "maxPowerW": 174.45,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 28
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "geode",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 4448,
+        "fps": 1111.9,
+        "p50": 0.9,
+        "p95": 1.3,
+        "p99": 2.1,
+        "max": 9.6,
+        "overBudget": 18,
+        "overBudgetPct": 0.4,
+        "janks": 18,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 0.8,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.24,
+          "utility": 0,
+          "renderer": 1.25
+        },
+        "presentFps": 1111.5,
+        "busyP50": 0.5,
+        "busyP95": 0.9,
+        "cpuInRender": {
+          "n": 4449,
+          "p50": 1,
+          "p95": 1.6
+        },
+        "gpu": null,
+        "draws": {
+          "n": 4449,
+          "p50": 23,
+          "p95": 23
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "geode",
+        "gpuUtil": {
+          "n": 20,
+          "util": 88.8,
+          "clockMHz": 2400.3,
+          "powerW": 167.5,
+          "tempC": 76.8
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 7,
+          "utility": 0,
+          "renderer": 3.9
+        }
+      },
+      "storm1": {
+        "frames": 3943,
+        "fps": 985.5,
+        "p50": 1,
+        "p95": 1.4,
+        "p99": 2.5,
+        "max": 9.4,
+        "overBudget": 22,
+        "overBudgetPct": 0.6,
+        "janks": 23,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 0.92,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.18,
+          "utility": 0,
+          "renderer": 1.18
+        },
+        "presentFps": 985.3,
+        "busyP50": 0.6,
+        "busyP95": 1,
+        "cpuInRender": {
+          "n": 3944,
+          "p50": 1,
+          "p95": 1.7
+        },
+        "gpu": null,
+        "draws": {
+          "n": 3944,
+          "p50": 23,
+          "p95": 23
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "geode",
+        "gpuUtil": {
+          "n": 20,
+          "util": 90.3,
+          "clockMHz": 2378.7,
+          "powerW": 168.7,
+          "tempC": 76.6
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.8,
+          "utility": 0,
+          "renderer": 3.7
+        }
+      },
+      "storm2": {
+        "frames": 3535,
+        "fps": 883.8,
+        "p50": 1.1,
+        "p95": 1.5,
+        "p99": 2.3,
+        "max": 9.1,
+        "overBudget": 10,
+        "overBudgetPct": 0.3,
+        "janks": 10,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 1.04,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.11,
+          "utility": 0,
+          "renderer": 1.09
+        },
+        "presentFps": 883.7,
+        "busyP50": 0.5,
+        "busyP95": 1,
+        "cpuInRender": {
+          "n": 3536,
+          "p50": 0.9,
+          "p95": 1.825
+        },
+        "gpu": null,
+        "draws": {
+          "n": 3536,
+          "p50": 23,
+          "p95": 23
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.15,
+        "canvasSize": [
+          1964,
+          1227
+        ],
+        "active": "geode",
+        "gpuUtil": {
+          "n": 20,
+          "util": 92.3,
+          "clockMHz": 2393.4,
+          "powerW": 170.5,
+          "tempC": 78.3
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 6.6,
+          "utility": 0,
+          "renderer": 3.4
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 120.7,
+        "running": 594.4,
+        "settled": 594.4,
+        "shown": 840.7,
+        "full": 2960.6,
+        "timedOut": false,
+        "pipelines": 22,
+        "syncPipelines": 0,
+        "pipeLast": 197.2,
+        "longestFrameMs": 28.3,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:28:14.937Z",
+        "endedAt": "2026-12-04T14:28:46.950Z",
+        "gpu": {
+          "maxTempC": 79,
+          "meanPowerW": 169.5,
+          "maxPowerW": 174.18,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 30
+        },
+        "foreignGpuPct": 0
+      }
+    },
+    {
+      "theme": "parhelion",
+      "quality": "High",
+      "ok": true,
+      "error": null,
+      "rest": {
+        "frames": 5029,
+        "fps": 1257.1,
+        "p50": 0.8,
+        "p95": 1.1,
+        "p99": 2,
+        "max": 10.7,
+        "overBudget": 14,
+        "overBudgetPct": 0.3,
+        "janks": 15,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 0.64,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.27,
+          "utility": 0,
+          "renderer": 1.38
+        },
+        "presentFps": 1256.9,
+        "busyP50": 0.4,
+        "busyP95": 0.7,
+        "cpuInRender": {
+          "n": 5030,
+          "p50": 0.7,
+          "p95": 1.2
+        },
+        "gpu": null,
+        "draws": {
+          "n": 5030,
+          "p50": 24,
+          "p95": 24
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "parhelion",
+        "gpuUtil": {
+          "n": 20,
+          "util": 80.4,
+          "clockMHz": 2609.9,
+          "powerW": 161.7,
+          "tempC": 76.4
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 7.1,
+          "utility": 0,
+          "renderer": 4.3
+        }
+      },
+      "storm1": {
+        "frames": 4712,
+        "fps": 1178.2,
+        "p50": 0.8,
+        "p95": 1.1,
+        "p99": 2,
+        "max": 8.5,
+        "overBudget": 16,
+        "overBudgetPct": 0.3,
+        "janks": 16,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 0.71,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.27,
+          "utility": 0,
+          "renderer": 1.38
+        },
+        "presentFps": 1177.3,
+        "busyP50": 0.5,
+        "busyP95": 0.7,
+        "cpuInRender": {
+          "n": 4713,
+          "p50": 0.8,
+          "p95": 1.2
+        },
+        "gpu": null,
+        "draws": {
+          "n": 4713,
+          "p50": 24,
+          "p95": 24
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "parhelion",
+        "gpuUtil": {
+          "n": 20,
+          "util": 84,
+          "clockMHz": 2616.6,
+          "powerW": 167.2,
+          "tempC": 78
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 7.1,
+          "utility": 0,
+          "renderer": 4.3
+        }
+      },
+      "storm2": {
+        "frames": 4621,
+        "fps": 1155,
+        "p50": 0.8,
+        "p95": 1.2,
+        "p99": 2.18,
+        "max": 8.4,
+        "overBudget": 17,
+        "overBudgetPct": 0.4,
+        "janks": 17,
+        "over16": 0,
+        "over33": 0,
+        "gpuMsEst": 0.73,
+        "limit": "ok",
+        "procCores": {
+          "browser": 0,
+          "gpu": 2.27,
+          "utility": 0,
+          "renderer": 1.34
+        },
+        "presentFps": 1154.8,
+        "busyP50": 0.5,
+        "busyP95": 0.7,
+        "cpuInRender": {
+          "n": 4622,
+          "p50": 0.8,
+          "p95": 1.2
+        },
+        "gpu": null,
+        "draws": {
+          "n": 4622,
+          "p50": 24,
+          "p95": 24
+        },
+        "longTasks": 0,
+        "pixelRatio": 1.25,
+        "canvasSize": [
+          2135,
+          1333
+        ],
+        "active": "parhelion",
+        "gpuUtil": {
+          "n": 20,
+          "util": 84.6,
+          "clockMHz": 2524.9,
+          "powerW": 168.6,
+          "tempC": 78.5
+        },
+        "procCpu": {
+          "browser": 0,
+          "gpu": 7.1,
+          "utility": 0,
+          "renderer": 4.2
+        }
+      },
+      "gpu": null,
+      "load1": {
+        "firstPresent": 41.1,
+        "running": 458,
+        "settled": 458,
+        "shown": 697.3,
+        "full": 2818.2,
+        "timedOut": false,
+        "pipelines": 21,
+        "syncPipelines": 0,
+        "pipeLast": 91.6,
+        "longestFrameMs": 19,
+        "framesOver50": 0,
+        "framesOver100": 0,
+        "frozenMs": 0,
+        "longTaskMaxMs": 0,
+        "longTaskSumMs": 0,
+        "longTasks": 0,
+        "topLoafs": []
+      },
+      "load2": null,
+      "session": {
+        "startedAt": "2026-12-04T14:13:29.929Z",
+        "endedAt": "2026-12-04T14:14:01.987Z",
+        "gpu": {
+          "maxTempC": 79,
+          "meanPowerW": 166.9,
+          "maxPowerW": 174.23,
+          "powerLimitW": 175,
+          "thermalFlagSeconds": 0,
+          "powerCapSeconds": 20
+        },
+        "foreignGpuPct": 0
+      }
+    }
+  ]
+}
