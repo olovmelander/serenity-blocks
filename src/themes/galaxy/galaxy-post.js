@@ -45,6 +45,7 @@ import {
     vec4,
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
 import { gxHash21, gxLuma, gxMax3 } from './galaxy-tsl.js';
 import { flashScale } from '../../utils/photosensitivity.js';
@@ -119,6 +120,8 @@ export class GalaxyPost {
      */
     constructor(renderer, scene, camera, params = {}) {
         const look = params.look || POST_LOOK.High;
+        // The game's Anti-aliasing switch: FXAA on the finished picture (sceneFxaa() in the theme).
+        const smooth = params.fxaa === true;
         this.look = look;
         this.pipeline = new THREE.RenderPipeline(renderer);
         this.scenePass = pass(scene, camera, { samples: params.samples ?? look.msaa ?? 0 });
@@ -291,7 +294,7 @@ export class GalaxyPost {
         });
 
         this.pipeline.outputColorTransform = false;
-        this.pipeline.outputNode = outputFn();
+        this.pipeline.outputNode = smooth && !falseColor ? fxaa(outputFn()) : outputFn();
         this.pipeline.needsUpdate = true;
     }
 

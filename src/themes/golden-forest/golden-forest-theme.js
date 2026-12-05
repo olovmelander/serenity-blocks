@@ -326,6 +326,7 @@ export default class GoldenForestTheme extends BaseTheme {
             quality: this.quality,
             light: this.world.light,
             samples,
+            antialias: this.getAntialiasEnabled(),
         });
         this.boardPoll = 0;
         return true;

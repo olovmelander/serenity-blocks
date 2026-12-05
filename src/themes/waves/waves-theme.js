@@ -60,7 +60,7 @@ import { MULTIPLAYER_EVENTS } from '../../events/multiplayer-events.js';
 import { registerGpuSurface } from '../../utils/gpu-loss-coordinator.js';
 import { normalizeQuality } from '../../utils/quality.js';
 import { getViewport } from '../../utils/viewport.js';
-import { sceneSamples } from '../shared/scene-antialias.js';
+import { postLookWithAntialias, sceneSamples } from '../shared/scene-antialias.js';
 import { warmParkedSoon } from '../shared/warm-hidden-drawables.js';
 import { WAVES_TETROMINOS } from './waves-tetrominos.js';
 import { WavesWorld, REST_RIG, fovForAspect } from './waves-world.js';
@@ -376,7 +376,7 @@ export default class WavesTheme extends BaseTheme {
     }
 
     setupPost() {
-        const look = POST_LOOK[this.quality] || POST_LOOK.High;
+        const look = postLookWithAntialias(POST_LOOK[this.quality] || POST_LOOK.High, this.getAntialiasEnabled());
         this.post = null;
         this.passThrough = null;
         try {

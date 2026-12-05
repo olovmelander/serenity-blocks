@@ -364,6 +364,7 @@ export default class FallTheme extends BaseTheme {
             quality: this.quality,
             light: this.world.light,
             samples,
+            antialias: this.getAntialiasEnabled(),
         });
         this.boardPoll = 0;
     }
