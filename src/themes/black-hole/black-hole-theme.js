@@ -10,6 +10,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { BaseTheme } from '../base-theme.js';
+import { sceneFxaa } from '../shared/scene-antialias.js';
 import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { registerGpuSurface } from '../../utils/gpu-loss-coordinator.js';
 import { getViewport } from '../../utils/viewport.js';
@@ -219,6 +220,7 @@ export default class BlackHoleTheme extends BaseTheme {
             scene: this.scene,
             camera: this.camera,
             preset: this.qualityPreset,
+            fxaa: sceneFxaa(this.quality, this.getAntialiasEnabled()),
         });
         this.resolution = new ResolutionController({
             minScale: this.qualityPreset.minScale,

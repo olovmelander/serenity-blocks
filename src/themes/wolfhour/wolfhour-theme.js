@@ -1752,11 +1752,19 @@ export default class WolfhourTheme extends BaseTheme {
         });
     }
 
-    handleResize() {
+    /**
+     * The theme manager's resize: a window resize, and Settings > Render quality, which reaches a
+     * theme only this way (applyGlobalRenderScale). sizeRenderer() leaves an unchanged canvas be.
+     * @param {number} width
+     * @param {number} height
+     */
+    resize(width, height) {
+        this.handleResize(width, height);
+    }
+
+    handleResize(width = window.innerWidth, height = window.innerHeight) {
         if (!this.camera || !this.renderer) return;
 
-        const width = window.innerWidth;
-        const height = window.innerHeight;
         const aspect = width / height;
         const frustumSize = 1000;
 
@@ -5788,12 +5796,15 @@ export default class WolfhourTheme extends BaseTheme {
         this.runtimeRebuildInFlight = true;
         try {
             this.resetRuntimeScene({ preserveLifecycle: true });
+            // resetRuntimeScene() stopped the theme, which took the antialiasing watch away.
+            const antialiasAtBuild = this.getAntialiasEnabled();
             await this.createScene();
             if (!this.isActive || !this.renderer || !this.scene) {
                 throw new Error(`Runtime rebuild did not restore an active scene (${reason})`);
             }
             this.hasStarted = true;
             this.lifecycleState = 'running';
+            this.watchAntialiasSetting(antialiasAtBuild);
             console.log(`[Wolfhour] Runtime rebuild complete (${reason})`);
             return true;
         } catch (error) {

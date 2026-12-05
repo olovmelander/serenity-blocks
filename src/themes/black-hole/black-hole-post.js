@@ -13,6 +13,7 @@ import {
     vec2, vec3, vec4,
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { edgeFxaa } from '../shared/edge-fxaa.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 
@@ -32,9 +33,10 @@ export class BlackHolePost {
     /**
      * @param {object} options
      * @param {object} options.preset quality preset; `enablePost: false` renders directly
+     * @param {boolean} [options.fxaa] the game's Anti-aliasing switch: FXAA on the finished picture
      */
     constructor({
-        renderer, scene, camera, preset, tone = 'neutral',
+        renderer, scene, camera, preset, tone = 'neutral', fxaa: smooth = false,
     }) {
         this.renderer = renderer;
         this.scene = scene;
@@ -73,7 +75,7 @@ export class BlackHolePost {
         this.bloomNode.setResolutionScale(preset.bloomScale);
 
         this.pipeline.outputColorTransform = false;
-        this.pipeline.outputNode = Fn(() => {
+        const finished = Fn(() => {
             // Sum the refraction of every ripple in flight, then read the scene once.
             const bend = vec2(0).toVar();
             Loop(this.rippleCount, ({ i }) => {
@@ -118,6 +120,7 @@ export class BlackHolePost {
             display.addAssign(grain.sub(0.5).div(255));
             return vec4(clamp(display, 0, 1), 1);
         })();
+        this.pipeline.outputNode = smooth ? edgeFxaa(finished) : finished;
     }
 
     /**

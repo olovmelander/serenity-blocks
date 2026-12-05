@@ -22,6 +22,7 @@
  *   --trace-gpu=1 (the GPU process's WebGPU work from the switch to the end of the storms, <cell>.gpu.trace.json)
  *   --profile=1 (CPU profile of storm 1)  --low-power=1 (the integrated GPU)  --query=k=v,k2=v2
  *   --switches=name,name:value (extra Chromium switches)  --skip-existing=1  --no-second-visit=1  --shots=0  --out=reports/theme-fleet-bench
+ *   --antialias=0 (the game's Anti-aliasing switch off before the first switch, as Settings sets it)
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -160,6 +161,7 @@ async function main() {
             exitAfterEval: a['exit-after-eval'] === '1',
             hardTimeoutMs: num(a['hard-timeout-ms'], 240_000),
             evalTimeoutMs: num(a['eval-timeout-ms'], 60_000),
+            antialias: a.antialias !== '0',
         };
         const specPath = path.join(scratch, `${themeId}.spec.json`);
         fs.writeFileSync(specPath, JSON.stringify(spec));

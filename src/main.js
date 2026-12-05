@@ -1565,11 +1565,8 @@ class SerenityBlocks {
             console.log(`[Display] Render scale set to: ${renderScale} (effective DPR: ${this.displayManager.getEffectivePixelRatio(renderScale)})`);
         }
 
-        // Apply antialiasing setting for Three.js themes
-        if (enableAntialiasing !== undefined) {
-            setGlobalAntialias(enableAntialiasing);
-            console.log(`[Display] Antialiasing set to: ${enableAntialiasing}`);
-        }
+        // Apply antialiasing setting for Three.js themes (setGlobalAntialias logs it)
+        if (enableAntialiasing !== undefined) setGlobalAntialias(enableAntialiasing);
 
         try {
             // Always use native display resolution (auto mode)
@@ -3895,6 +3892,9 @@ class SerenityBlocks {
 
         // Reduce flashing effects: the worlds read it live; the stylesheet's hook follows here.
         if (changes.reduceFlashing !== undefined) applyReduceFlashingClass(settings.reduceFlashing === true);
+        // Anti-aliasing, from every way in (the switch, Steam Cloud, a preset): the worlds restart at
+        // it (BaseTheme.watchAntialiasSetting) once this change's listeners have run.
+        if (changes.enableAntialiasing !== undefined) setGlobalAntialias(settings.enableAntialiasing !== false);
 
         // Handle theme mode changes
         if ((changes.backgroundMode || changes.backgroundTheme) && settings.backgroundMode === 'Specific') {

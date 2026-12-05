@@ -600,7 +600,8 @@ describe('Stellar Velocity theme: one node renderer on both backends', () => {
         expect(theme.post).toBe(mocks.posts[0]);
         expect(theme.post).toMatchObject({ renderer: theme.renderer, scene: theme.scene, camera: theme.camera });
         // (This post takes no noise texture: its grain is hashed.)
-        expect(theme.post.params).toEqual({ look: POST_LOOK.High, falseColor: false });
+        // High with the game's Anti-aliasing on: FXAA closes the picture (shared/scene-antialias.js sceneFxaa).
+        expect(theme.post.params).toEqual({ look: POST_LOOK.High, falseColor: false, fxaa: true });
         // The world is handed the renderer: it paints the canyon's own target inside update().
         expect(theme.world.renderer).toBe(theme.renderer);
         expect(theme.passThrough).toBeNull();

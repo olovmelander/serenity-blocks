@@ -198,6 +198,7 @@ async function main() {
         cell.phases.start = await exec(buildStartSource({
             quality: spec.quality, targetFps: spec.targetFps, anchorTheme: spec.anchorTheme,
             introWaitMs: spec.introWaitMs ?? 12_000,
+            antialias: spec.antialias !== false,
         }));
         if (cell.phases.start?.error) throw new Error(cell.phases.start.error);
         log('start', JSON.stringify({ dpr: cell.phases.start.dpr, adapter: cell.phases.start.adapter, anchor: cell.phases.start.anchor }));

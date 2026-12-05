@@ -25,7 +25,7 @@ const bounded = (value) => (Number.isFinite(value) ? THREE.MathUtils.clamp(value
 
 export class CrystalCavePost {
     constructor({
-        renderer, scene, camera, quality = 'High', atmosphere = null,
+        renderer, scene, camera, quality = 'High', atmosphere = null, antialias = true,
     }) {
         this.renderer = renderer;
         this.scene = scene;
@@ -91,7 +91,8 @@ export class CrystalCavePost {
             return vec4(clamp(display, 0, 1), 1);
         });
         this.pipeline.outputColorTransform = false;
-        this.pipeline.outputNode = fxaa(graded());
+        // FXAA closes the picture, unless the game's Anti-aliasing is off.
+        this.pipeline.outputNode = antialias ? fxaa(graded()) : graded();
     }
 
     update(frame = {}) {

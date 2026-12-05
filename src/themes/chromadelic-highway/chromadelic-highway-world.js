@@ -1433,10 +1433,12 @@ export class ChromadelicWorld {
      *   - Hard drop: unmistakable V-chevron shock slam snapping down the highway glass + sharp
      *     curb & pylon flash (gracefully rate-limited so rapid slamming never strobes!).
      */
-    onPieceLock(data = null) {
+    onPieceLock(data = null, { visible = true } = {}) {
         this.rekindle();
         const hard = this.hardDropPending;
         this.hardDropPending = false;
+        // Settings > Piece lock ripple off: the play still wakes the road; nothing lights up.
+        if (!visible) return;
         const { level } = this.heat;
         this.env.railTick.hit(hard ? 1.5 : 1.0, this.time);
         this.env.roadPulse.hit((hard ? 0.34 : 0.2) * (1 + level), this.time);

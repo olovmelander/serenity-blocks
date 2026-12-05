@@ -62,6 +62,7 @@ import { POST_LOOK, MoonlitGreenhousePost, createPassThroughPipeline } from './m
 import { PLAYER_SLOTS, readLayoutRects } from './moonlit-greenhouse-composition.js';
 import { MOONLIT_GREENHOUSE_EVENT_HANDLERS, MoonlitGreenhouseDirector } from './moonlit-greenhouse-director.js';
 import { buildWorldBreathing } from '../shared/build-steps.js';
+import { postLookWithAntialias } from '../shared/scene-antialias.js';
 
 const THEME_ID = 'moonlit-greenhouse';
 const LOG_PREFIX = '[Moonlit Greenhouse]';
@@ -364,7 +365,7 @@ export default class MoonlitGreenhouseTheme extends BaseTheme {
     }
 
     setupPost() {
-        const look = POST_LOOK[this.quality] || POST_LOOK.High;
+        const look = postLookWithAntialias(POST_LOOK[this.quality] || POST_LOOK.High, this.getAntialiasEnabled());
         this.post = null;
         this.passThrough = null;
         try {

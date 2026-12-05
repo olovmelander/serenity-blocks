@@ -308,6 +308,7 @@ export default class SakuraTwilightTheme extends BaseTheme {
             quality: this.quality,
             light: this.world.light,
             samples,
+            antialias: this.getAntialiasEnabled(),
             prime: () => this.world.primeShadows(this.renderer),
         });
         this.boardPoll = 0;

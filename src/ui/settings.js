@@ -76,13 +76,9 @@ const DEFAULT_CONFIG = {
     vsyncEnabled: true,
     targetFrameRate: 60, // 30 | 60 | 120 | 144 | 240 | 0 (unlimited)
     effectQuality: 'High', // 'Minimal' | 'Low' | 'Medium' | 'High' | 'Ultra' | 'Extreme' | 'Custom'
-    // Advanced Graphics Settings
+    // Advanced Graphics Settings. Bloom, shadows, motion blur, particle and texture quality were
+    // stored here with no switch and nothing reading them; removed 2026-12-05 (the tier sets them).
     enableAntialiasing: true,
-    enableMotionBlur: false,
-    enableBloom: true,
-    enableShadows: true,
-    particleQuality: 'high', // 'low' | 'medium' | 'high' | 'ultra'
-    textureQuality: 'high', // 'low' | 'medium' | 'high' | 'ultra'
     showFPSCounter: false,
     // Background Tab Behavior - throttle rendering when tab is hidden
     backgroundTabBehavior: 'reduce', // 'pause' | 'reduce' | 'continue'
@@ -2089,12 +2085,13 @@ export function initializeSettingsUI(settingsManager, callbacks) {
         if (percent <= 80) return 'Balanced';
         if (percent <= 95) return 'High';
         if (percent <= 105) return 'Native';
-        if (percent <= 125) return 'Quality';
-        return 'Ultra';
+        return 'Quality';
     };
 
     if (renderQualitySlider && renderQualityValue) {
-        const currentScale = settings.renderScale ?? 1.0;
+        // The worlds apply 50-125 % (clampRenderScale in utils/desktop-performance-policy.js); a scale
+        // saved above that by an older slider shows as what is drawn.
+        const currentScale = Math.min(1.25, Math.max(0.5, settings.renderScale ?? 1.0));
         const currentPercent = Math.round(currentScale * 100);
         renderQualitySlider.value = currentPercent;
         renderQualityValue.textContent = `${currentPercent}% (${getRenderQualityLabel(currentPercent)})`;
