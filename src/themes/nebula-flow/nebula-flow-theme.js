@@ -53,6 +53,7 @@
 import * as THREE from 'three/webgpu';
 
 import { BaseTheme } from '../base-theme.js';
+import { sceneFxaa } from '../shared/scene-antialias.js';
 import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { registerGpuSurface } from '../../utils/gpu-loss-coordinator.js';
 import { normalizeQuality } from '../../utils/quality.js';
@@ -360,6 +361,7 @@ export default class NebulaFlowTheme extends BaseTheme {
             this.post = new NebulaFlowPost(this.renderer, this.scene, this.camera, {
                 look,
                 falseColor: this.flags.falseColor,
+                fxaa: sceneFxaa(this.quality, this.getAntialiasEnabled()),
             });
         } catch (error) {
             console.warn(`${LOG_PREFIX} Post stack failed; rendering pass-through:`, error);

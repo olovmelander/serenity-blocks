@@ -49,9 +49,14 @@ describe('scene-pass antialiasing tiers', () => {
 });
 
 describe.each(Object.entries(POSTS))('%s lens antialiasing', (id, Post) => {
-    const create = (quality, samples) => {
+    const create = (quality, samples, antialias = true) => {
         const post = new Post({
-            renderer: fakeRenderer(), scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), quality, samples,
+            renderer: fakeRenderer(),
+            scene: new THREE.Scene(),
+            camera: new THREE.PerspectiveCamera(),
+            quality,
+            samples,
+            antialias,
         });
         owned.push(post);
         return post;
@@ -64,12 +69,19 @@ describe.each(Object.entries(POSTS))('%s lens antialiasing', (id, Post) => {
         expect(nodeType(post.pipeline.outputNode)).not.toBe('FXAANode');
     });
 
-    it('keeps FXAA on a single-sampled pass (Medium, or antialiasing off)', () => {
-        for (const [quality, samples] of [['Medium', sceneSamples('Medium')], ['High', sceneSamples('High', false)]]) {
-            const post = create(quality, samples);
+    it('keeps FXAA on Medium\'s single-sampled pass with the game\'s antialiasing on', () => {
+        const post = create('Medium', sceneSamples('Medium'));
+        expect(post.samples, id).toBe(0);
+        expect(post.scenePass.options.samples).toBe(0);
+        expect(nodeType(post.pipeline.outputNode)).toBe('FXAANode');
+    });
+
+    it('draws no MSAA and no FXAA with the game\'s antialiasing off', () => {
+        for (const quality of ['High', 'Medium']) {
+            const post = create(quality, sceneSamples(quality, false), false);
             expect(post.samples, `${id} ${quality}`).toBe(0);
             expect(post.scenePass.options.samples).toBe(0);
-            expect(nodeType(post.pipeline.outputNode)).toBe('FXAANode');
+            expect(nodeType(post.pipeline.outputNode), `${id} ${quality}`).not.toBe('FXAANode');
         }
     });
 

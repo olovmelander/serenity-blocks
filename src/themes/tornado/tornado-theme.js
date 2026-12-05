@@ -54,6 +54,7 @@
 import * as THREE from 'three/webgpu';
 
 import { BaseTheme } from '../base-theme.js';
+import { postLookWithAntialias } from '../shared/scene-antialias.js';
 import { warmParkedSoon } from '../shared/warm-hidden-drawables.js';
 import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { registerGpuSurface } from '../../utils/gpu-loss-coordinator.js';
@@ -364,7 +365,7 @@ export default class TornadoTheme extends BaseTheme {
     }
 
     setupPost() {
-        const look = POST_LOOK[this.quality] || POST_LOOK.High;
+        const look = postLookWithAntialias(POST_LOOK[this.quality] || POST_LOOK.High, this.getAntialiasEnabled());
         this.post = null;
         this.passThrough = null;
         try {

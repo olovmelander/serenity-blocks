@@ -5,8 +5,11 @@
  *
  * From High up the pass takes 4× MSAA, as Rainbow Terraces' does: trunks, needles, ridgelines and
  * shorelines against a bright sky or water then step smoothly instead of in single pixels. Below
- * High, and with the game's antialiasing setting off, the pass stays single-sampled and the theme
- * keeps whatever it did before (FXAA, or nothing).
+ * High the pass stays single-sampled and the theme keeps its FXAA, where it has one.
+ *
+ * The game's Anti-aliasing switch reaches every theme (owner, 2026-12-05): on, each draws its
+ * tier's smoothing (MSAA, FXAA, or FXAA on a theme drawn by shaders, sceneFxaa()); off, none at
+ * all, no MSAA and no FXAA.
  *
  * A planar `reflector()` drawn beside such a pass takes the same count: a material drawn into
  * targets of two sample counts compiles two pipelines
@@ -39,4 +42,42 @@ export function sceneSamples(quality, antialias = true) {
  */
 export function canvasAntialias(antialias, sceneDrawsToCanvas) {
     return Boolean(antialias && sceneDrawsToCanvas);
+}
+
+/**
+ * A theme's post look (its tier's `POST_LOOK` entry) with the game's antialiasing setting applied,
+ * for the themes whose look table carries their smoothing (`msaa`: a sample count or a flag;
+ * `fxaa`: a flag). On: the tier's look, the same object. Off: a copy with the scene pass
+ * single-sampled and no FXAA; everything else stays as the tier sets it. A look with neither key
+ * comes back as it is.
+ * @template {{ msaa?: number | boolean, fxaa?: boolean }} T
+ * @param {T} look the tier's post look
+ * @param {boolean} [antialias] the game's antialiasing setting
+ * @returns {T}
+ */
+export function postLookWithAntialias(look, antialias = true) {
+    if (antialias || !look) return look;
+    const has = (key) => Object.prototype.hasOwnProperty.call(look, key);
+    if (!has('msaa') && !has('fxaa')) return look;
+    const off = { ...look };
+    if (has('msaa')) off.msaa = typeof look.msaa === 'boolean' ? false : 0;
+    if (has('fxaa')) off.fxaa = false;
+    return off;
+}
+
+/** Tiers that close a shader-drawn theme's picture with FXAA: Medium up, as Sunset's and Koi Pond's do. */
+const FXAA_TIERS = Object.freeze({
+    Extreme: true, Ultra: true, High: true, Medium: true,
+});
+
+/**
+ * Whether a theme drawn by shaders on one screen-filling surface (nothing in it has a mesh edge for
+ * MSAA to resolve) closes its picture with FXAA: from Medium up with the game's antialiasing on,
+ * never with it off.
+ * @param {string} quality effect-quality tier name
+ * @param {boolean} [antialias] the game's antialiasing setting
+ * @returns {boolean}
+ */
+export function sceneFxaa(quality, antialias = true) {
+    return antialias !== false && Object.prototype.hasOwnProperty.call(FXAA_TIERS, quality);
 }
