@@ -1,0 +1,50 @@
+{
+  "tag": "perf-lidopen-own-forced",
+  "baseUrl": "http://127.0.0.1:4361",
+  "quality": "High",
+  "targetFps": 0,
+  "vsync": false,
+  "size": [
+    1707,
+    1067
+  ],
+  "scale": 1.5,
+  "anchor": "nimbus-veil",
+  "query": {},
+  "lowPowerGpu": false,
+  "switches": "",
+  "startedAt": "2026-12-04T13:55:33.452Z",
+  "host": "LAPTOP-F5V3G28E",
+  "cpu": "AMD Ryzen 9 9955HX3D 16-Core Processor         ",
+  "step": "step 5 own states: forced",
+  "commit": "0f789ca3d",
+  "themes": 30,
+  "endedAt": "2026-12-04T14:33:54.345Z",
+  "windows": {
+    "restMs": 4000,
+    "stormMs": 4000,
+    "secondVisit": false
+  },
+  "rawCells": "C:\\Users\\olovm\\bench-runs\\theme-fleet-2026-12\\bench-out\\perf-lidopen-own-forced\\cells",
+  "conditions": {
+    "checkedAt": "2026-12-04T08:22+01:00",
+    "powerMode": "Lenovo Performance: nvidia-smi Current/Requested Power Limit 175 W (Default 80 W, Max 175 W), as day 1",
+    "ac": "on AC (PowerLineStatus Online, Win32_Battery BatteryStatus 2, 97 %)",
+    "lid": "OPEN, screen on (owner, 2026-12-04: 'today we run in performance mode with the lid and screen on the computer open')",
+    "windowsPower": "plan Balanced (Balanserat), as day 1",
+    "displays": "one active display: the built-in panel, 2560x1600 at 240 Hz, scale 150 % (1707x1067 CSS px), on the RTX 5080 Laptop GPU",
+    "gpuMode": "dGPU only: the RTX drives the panel; Radeon 610M listed with status Unknown (not active); NVIDIA driver 573.24 (unchanged)",
+    "displayCadence": {
+      "barePageOffScreen": "240.0 fps (p50 4.2 ms, p99 4.3 ms), vsync on, window placed like the bench's (day 1, lid closed: 177.2)",
+      "barePageOnScreen": "189.8 fps (p50 4.2 ms, p90 8.4 ms: every few frames a missed vblank with the window over the desktop; day 1: 141.2)",
+      "nimbusVeilVsync240": "rest 238.3 fps, storms 239.8 / 239.9 (tag perf-lidopen-display-check-a; day 1 lid closed 177.9 / 177.3 / 178.0)",
+      "reading": "with the lid open Chromium presents at the panel's 240 Hz: the ~178 fps ceiling was the lid-closed state. Day-2 cadence runs judge 240 on the panel directly"
+    },
+    "benchWindow": "1707x1067 at scale 1.5 (the bench default), off-screen, shown inactive, as day 1",
+    "software": "Electron 44.9.3 (bench); the same three builds as day 1 (main 0f789ca3d minified on :4361, unminified on :4363); the October reference is not served on day 2",
+    "idleGpu": "P8, 40-43 C, 6-17 W before the runs",
+    "foreignLoad": "desktop apps only on the GPU (VS Code, Edge, WhatsApp, Copilot, shell); two idle chrome-devtools MCP servers; no other Claude session running captures. The driver records foreign GPU work per cell",
+    "loggers": "logs/nvidia-smi-1s-day2.csv (same fields as day 1, no header), logs/gpu-proc.jsonl (appended)"
+  },
+  "note": "Run one theme per bench call by the session driver (quiet-machine guard); every cell carries its GPU log (session.gpu) and the foreign GPU load beside it (session.foreignGpuPct, % of the 3D engine)."
+}
