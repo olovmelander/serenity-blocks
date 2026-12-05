@@ -313,8 +313,7 @@ an effect) beside the shots in
 C:\Users\olovm\bench-runs\theme-fleet-2026-12\bench-out\perf-lidopen-high-vsync\shots\. Keep the
 Anti-aliasing switch working in every theme you change (on: the tier's smoothing; off: no MSAA and no
 FXAA; src/themes/shared/scene-antialias.js), and every other Display and Visual setting with it
-(tests/unit/theme-settings-contract.test.js and theme-post-look-antialias.test.js must stay green). Show
-me every change of look. One theme per
-branch from origin/main; record the before and after in the record. Push, but don't merge until I
-say so.
+(tests/unit/theme-settings-contract.test.js and theme-post-look-antialias.test.js must stay green).
+Show me every change of look. One theme per branch from origin/main; record the before and after in
+the record. Push, but don't merge until I say so.
 ```
