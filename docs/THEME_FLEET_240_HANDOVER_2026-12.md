@@ -291,8 +291,10 @@ at 125 %).
 If either is not merged yet, ask me whether to merge it now; start every theme branch from main once
 both are in.
 
-Conditions: Performance mode, on AC, the lid open (the panel at 240 Hz), quiet machine. Start the
-loggers as handover §3 shows, and stop your own servers and loggers by PID when you are done.
+Conditions: Performance mode, on AC, the lid open (the panel at 240 Hz), quiet machine. The machine
+was left in Balanced mode with the lid closed on 12-05, so check before any measurement: nvidia-smi's
+power limit 175 W (95 W = Balanced) and the display probe at about 240 fps; if not, ask me to switch.
+Start the loggers as handover §3 shows, and stop your own servers and loggers by PID when you are done.
 
 Step 0, the freeze check (queue item 8): about 100 loads of Shifting Sands and Verdant Hills at
 --vsync=1. If any load freezes, stop and tell me. If none does, add the count to the record's §13.
