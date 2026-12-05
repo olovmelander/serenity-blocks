@@ -71,9 +71,11 @@ holds the numbers and causes for each item.
   branches start: edge smoothing is one of their levers, every theme changed must keep the switch
   working (on: the tier's smoothing; off: none), and a theme's before is measured on main with the
   switch on. What the new FXAA costs (High, uncapped, rest windows, switch on against off, two
-  interleaved rounds, 2026-12-05): 0.05 to 0.2 ms a frame in the twelve, Kaleidosonic's full FXAA 0.2
-  to 0.3 ms (309-336 fps on, 340-360 off: under 400 either way, so it stays in the queue); no other of
-  the twelve drops under 400 (lowest: Stellar Velocity 484, Galaxy 491). Table:
+  interleaved rounds, 2026-12-05, **in Balanced mode (95 W GPU limit) with the lid closed**, not the
+  baseline's Performance mode): 0.05 to 0.2 ms a frame in the twelve, Kaleidosonic's full FXAA 0.2 to
+  0.3 ms (309-336 fps on, 340-360 off: under 400 either way, so it stays in the queue); no other of the
+  twelve drops under 400 even at 95 W (lowest: Stellar Velocity 484, Galaxy 491). The fps are Balanced
+  fps, lower than the record's: compare them with each other, not with the baseline. Table:
   `C:\Users\olovm\bench-runs\settings-aa\fxaa-cost-table.md`. The fleet bench's `--antialias=0`
   measures a theme with the switch off.
 - **Order**: one theme, or one shared change, per branch from origin/main. Push each branch, and merge

@@ -832,9 +832,10 @@ today's code by reading it (nothing measured):
     moved through the real Settings controls) then found Stillwater and Moonlit Greenhouse still at 4×
     with the switch off, and Wolfhour deaf to render quality and to the switch after a quality
     rebuild; all three fixed on the branch. The FXAA's price (High, uncapped, rest windows, on
-    against off, two interleaved rounds on the branch's build, no foreign GPU load): 0.05 to 0.2 ms
-    a frame, Kaleidosonic 0.2 to 0.3 ms (309-336 fps on, 340-360 off); none of the twelve crosses
-    400 because of it (`C:\Users\olovm\bench-runs\settings-aa\fxaa-cost-table.md`, cells
+    against off, two interleaved rounds on the branch's build, no foreign GPU load; **Balanced
+    mode, 95 W GPU limit, lid closed**, so its fps are not comparable with §5's): 0.05 to 0.2 ms a
+    frame, Kaleidosonic 0.2 to 0.3 ms (309-336 fps on, 340-360 off); none of the twelve crosses 400
+    because of it, even at 95 W (`C:\Users\olovm\bench-runs\settings-aa\fxaa-cost-table.md`, cells
     `bench-out\fxaa-ab-{ON,OFF}-r{1,2}`).
   - **The other Display and Visual settings** (audited 2026-12-05, same branch): Graphics quality
     reached Chromadelic Highway, Neon Dusk, Nimbus Veil and Synthwave Sunset only at their next load,
