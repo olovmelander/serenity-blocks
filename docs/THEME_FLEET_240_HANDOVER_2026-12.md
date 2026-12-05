@@ -48,7 +48,8 @@ holds the numbers and causes for each item.
   The owner judges every change of look before it merges.
 - **Done for a theme**: the worst window at 400 or more on High uncapped; under 0.5 % late frames at
   240 Hz; its tiers still in order; the screenshots approved.
-- **First, the settings fix** (built 2026-12-05, branch `fix/settings-aa-toggle`): every Display and
+- **The settings fix, in main** (built 2026-12-05 on `fix/settings-aa-toggle`, merged the same evening
+  in PR #412, before these docs): every Display and
   Visual setting reaches all 63 themes, the same way (owner, 2026-12-05), held by
   `tests/unit/theme-settings-contract.test.js`. Graphics quality now applies live in the four themes
   that took it only at their next load (Chromadelic Highway, Neon Dusk, Nimbus Veil, Synthwave
@@ -67,8 +68,8 @@ holds the numbers and causes for each item.
   Wolfhour (render quality and anti-aliasing), Stillwater and Moonlit Greenhouse (MSAA with the
   switch off). Render quality stops at 125 % (the worlds
   clamp there; 130-150 % drew the same), and five stored settings with no switch and no reader
-  (bloom, shadows, motion blur, particle and texture quality) are gone. Merge it before the theme
-  branches start: edge smoothing is one of their levers, every theme changed must keep the switch
+  (bloom, shadows, motion blur, particle and texture quality) are gone. Every theme branch starts from
+  a main that has it: edge smoothing is one of their levers, every theme changed must keep the switch
   working (on: the tier's smoothing; off: none), and a theme's before is measured on main with the
   switch on. What the new FXAA costs (High, uncapped, rest windows, switch on against off, two
   interleaved rounds, 2026-12-05, **in Balanced mode (95 W GPU limit) with the lid closed**, not the
@@ -284,12 +285,10 @@ Read first: the plan at the top of docs/THEME_FLEET_240_HANDOVER_2026-12.md and 
 record docs/THEME_FLEET_240_2026-12.md (§5 for the fleet, §7b for 240 Hz, §11 for where the time goes)
 and ADR-0016. Raw data and bench tools: C:\Users\olovm\bench-runs\theme-fleet-2026-12\.
 
-Before any theme, two branches belong in main: perf/fleet-baseline-2026-12 (these docs and reports)
-and fix/settings-aa-toggle (every Display and Visual setting in all 63 themes the same way, proven live
-in all 63; FXAA for the 12 shader-drawn themes, edge-only in the ten star skies; render quality capped
-at 125 %).
-If either is not merged yet, ask me whether to merge it now; start every theme branch from main once
-both are in.
+Both of 12-05's branches are in main: fix/settings-aa-toggle (PR #412: every Display and Visual
+setting in all 63 themes the same way, proven live in all 63; FXAA for the 12 shader-drawn themes,
+edge-only in the ten star skies; render quality capped at 125 %) and perf/fleet-baseline-2026-12
+(PR #413: these docs and reports). Start every theme branch from origin/main.
 
 Conditions: Performance mode, on AC, the lid open (the panel at 240 Hz), quiet machine. The machine
 was left in Balanced mode with the lid closed on 12-05, so check before any measurement: nvidia-smi's
@@ -319,5 +318,7 @@ Anti-aliasing switch working in every theme you change (on: the tier's smoothing
 FXAA; src/themes/shared/scene-antialias.js), and every other Display and Visual setting with it
 (tests/unit/theme-settings-contract.test.js and theme-post-look-antialias.test.js must stay green).
 Show me every change of look. One theme per branch from origin/main; record the before and after in
-the record. Push, but don't merge until I say so.
+the record. New text must not spell one theme's id, which the IP-string gate holds (the record calls
+that theme Gold Helix, §4): run npm run check:ip-strings before each push. Push, but don't merge until
+I say so.
 ```

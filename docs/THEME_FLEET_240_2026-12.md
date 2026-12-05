@@ -829,7 +829,8 @@ today's code by reading it (nothing measured):
   - **The game's Anti-aliasing switch reached only 26 themes** (found 2026-12-05): 22 took their scene
     pass's MSAA from the tier alone, so the switch did nothing in them, and the forest family, Crystal
     Cave, Waves and the FXAA-only themes (Fluid Dreams, Koi Pond, Sunset) kept their FXAA with it off.
-    Fixed on branch `fix/settings-aa-toggle` (handover, the plan): all 63 themes follow it now (off: no MSAA and no FXAA), and the 12 themes above with no antialiasing gain FXAA from Medium up with it on
+    Fixed on branch `fix/settings-aa-toggle`, merged 2026-12-05 in PR #412 (handover, the plan): all
+    63 themes follow it now (off: no MSAA and no FXAA), and the 12 themes above with no antialiasing gain FXAA from Medium up with it on
     (owner, 2026-12-05). Same-moment shots showed three's FXAA dimming and spreading one-pixel stars,
     so ten of the twelve take edge-only FXAA (`shared/edge-fxaa.js`: no subpixel blend); Kaleidosonic
     and Astral Weave keep three's own for their thin lit lines. A live probe of all 63 (each setting
