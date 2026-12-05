@@ -46,7 +46,7 @@ import {
     vec4,
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
-import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
+import { edgeFxaa } from '../shared/edge-fxaa.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
 import { svHash21, svLuma, svMax3 } from './stellar-velocity-tsl.js';
 import { flashScale } from '../../utils/photosensitivity.js';
@@ -403,7 +403,7 @@ export class StellarVelocityPost {
         });
 
         this.pipeline.outputColorTransform = false;
-        this.pipeline.outputNode = smooth && !falseColor ? fxaa(outputFn()) : outputFn();
+        this.pipeline.outputNode = smooth && !falseColor ? edgeFxaa(outputFn()) : outputFn();
         this.pipeline.needsUpdate = true;
     }
 

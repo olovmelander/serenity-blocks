@@ -13,7 +13,7 @@ import {
     vec2, vec3, vec4,
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
-import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
+import { edgeFxaa } from '../shared/edge-fxaa.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 
@@ -120,7 +120,7 @@ export class BlackHolePost {
             display.addAssign(grain.sub(0.5).div(255));
             return vec4(clamp(display, 0, 1), 1);
         })();
-        this.pipeline.outputNode = smooth ? fxaa(finished) : finished;
+        this.pipeline.outputNode = smooth ? edgeFxaa(finished) : finished;
     }
 
     /**

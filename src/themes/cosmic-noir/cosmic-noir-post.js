@@ -46,7 +46,7 @@ import {
     vec4,
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
-import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
+import { edgeFxaa } from '../shared/edge-fxaa.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
 import {
     FILM_STOCKS, STOCK_HOME, cnHash21, cnLuma, cnMax3,
@@ -315,7 +315,7 @@ export class CosmicNoirPost {
         });
 
         this.pipeline.outputColorTransform = false;
-        this.pipeline.outputNode = smooth && !falseColor ? fxaa(outputFn()) : outputFn();
+        this.pipeline.outputNode = smooth && !falseColor ? edgeFxaa(outputFn()) : outputFn();
         this.pipeline.needsUpdate = true;
     }
 

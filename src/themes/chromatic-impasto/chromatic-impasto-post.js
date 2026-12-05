@@ -43,7 +43,7 @@ import {
     vec4,
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
-import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
+import { edgeFxaa } from '../shared/edge-fxaa.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
 import { ciHash21, ciLuma, ciMax3 } from './chromatic-impasto-tsl.js';
 import { flashScale } from '../../utils/photosensitivity.js';
@@ -264,7 +264,7 @@ export class ChromaticImpastoPost {
         });
 
         this.pipeline.outputColorTransform = false;
-        this.pipeline.outputNode = smooth && !falseColor ? fxaa(outputFn()) : outputFn();
+        this.pipeline.outputNode = smooth && !falseColor ? edgeFxaa(outputFn()) : outputFn();
         this.pipeline.needsUpdate = true;
     }
 

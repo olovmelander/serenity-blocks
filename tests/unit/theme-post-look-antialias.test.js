@@ -25,6 +25,7 @@ import * as iceTemple from '../../src/themes/ice-temple/ice-temple-post.js';
 import * as kaleidosonic from '../../src/themes/kaleidosonic/kaleidosonic-post.js';
 import * as koiPond from '../../src/themes/koi-pond/koi-pond-post.js';
 import * as lunara from '../../src/themes/lunara/lunara-post.js';
+import * as moonlitGreenhouse from '../../src/themes/moonlit-greenhouse/moonlit-greenhouse-post.js';
 import * as nebulaFlow from '../../src/themes/nebula-flow/nebula-flow-post.js';
 import * as neonDistrict from '../../src/themes/neon-district/neon-district-post.js';
 import * as ocean from '../../src/themes/ocean/ocean-post.js';
@@ -35,6 +36,7 @@ import * as solarEclipse from '../../src/themes/solar-eclipse/solar-eclipse-post
 import * as starlight from '../../src/themes/starlight/starlight-post.js';
 import * as stellarDrift from '../../src/themes/stellar-drift/stellar-drift-post.js';
 import * as stellarVelocity from '../../src/themes/stellar-velocity/stellar-velocity-post.js';
+import * as stillwater from '../../src/themes/stillwater/stillwater-post.js';
 import * as sunset from '../../src/themes/sunset/sunset-post.js';
 import * as supernova from '../../src/themes/supernova/supernova-post.js';
 import * as thermalBloom from '../../src/themes/thermal-bloom/thermal-bloom-post.js';
@@ -58,12 +60,14 @@ const LOOKS = {
     'ice-temple': iceTemple,
     'koi-pond': koiPond,
     lunara,
+    'moonlit-greenhouse': moonlitGreenhouse,
     'neon-district': neonDistrict,
     ocean,
     rainbark,
     'rainbow-terraces': rainbowTerraces,
     'serenity-warp': serenityWarp,
     'stellar-drift': stellarDrift,
+    stillwater,
     sunset,
     'thermal-bloom': thermalBloom,
     tornado,
@@ -78,6 +82,28 @@ const FXAA_ONLY = new Set(['fluid-dreams', 'koi-pond', 'sunset', 'waves']);
 const TIERS = ['Extreme', 'Ultra', 'High', 'Medium', 'Low', 'Minimal'];
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const IMPORT_LOOK = /import \{[^}]*\bpostLookWithAntialias\b[^}]*\} from '\.\.\/shared\/scene-antialias\.js';/;
+
+describe('every post look that turns MSAA on reaches the switch', () => {
+    // The whole fleet, so a new look table cannot skip it: through postLookWithAntialias(), or
+    // the theme hands its scene pass `getAntialiasEnabled() ? look.msaa : 0` itself.
+    const TAKES = /postLookWithAntialias\(|getAntialiasEnabled\(\) \? (?:this\.)?look\.msaa : 0/;
+    const themesDir = path.join(ROOT, 'src/themes');
+    const withMsaa = fs.readdirSync(themesDir).filter((id) => {
+        const post = path.join(themesDir, id, `${id}-post.js`);
+        if (!fs.existsSync(post)) return false;
+        const src = fs.readFileSync(post, 'utf8');
+        return src.includes('export const POST_LOOK') && /\bmsaa: (?:true|[1-9])/.test(src);
+    });
+
+    it('finds the look tables with MSAA', () => {
+        expect(withMsaa.length).toBeGreaterThan(20);
+    });
+
+    it.each(withMsaa)('%s', (id) => {
+        const theme = fs.readFileSync(path.join(themesDir, id, `${id}-theme.js`), 'utf8');
+        expect(theme).toMatch(TAKES);
+    });
+});
 
 describe('postLookWithAntialias', () => {
     it('hands the tier\'s look back as it is with antialiasing on', () => {
@@ -173,6 +199,14 @@ const postClass = (mod) => {
     expect(found).toHaveLength(1);
     return found[0][1];
 };
+// Edge-only FXAA (shared/edge-fxaa.js) where one-pixel stars and painted texture carry the look: three's
+// FXAA blends them into their neighbours. Three's own where thin lit lines do (Kaleidosonic, Astral Weave).
+const FXAA_EDGES = new Set([
+    'galaxy', 'aether-tides', 'supernova', 'stellar-velocity', 'cosmic-noir', 'black-hole', 'chromatic-impasto',
+    'nebula-flow', 'solar-eclipse', 'starlight',
+]);
+/** 0 for edge-only FXAA, null for three's own (which has no such setting). */
+const subpixel = (node) => node?.subpixelBlending ?? null;
 const FXAA_CALL = 'fxaa: sceneFxaa(this.quality, this.getAntialiasEnabled()),';
 const IMPORT_FXAA = "import { sceneFxaa } from '../shared/scene-antialias.js';";
 
@@ -241,6 +275,7 @@ describe('the scene pass follows the switch (three kinds of look table)', () => 
             const off = make(false);
             owned.push(on, off);
             expect(nodeType(on.pipeline.outputNode), `${id} ${tier} on`).toBe('FXAANode');
+            expect(subpixel(on.pipeline.outputNode), `${id} ${tier} kind`).toBe(FXAA_EDGES.has(id) ? 0 : null);
             expect(nodeType(off.pipeline.outputNode), `${id} ${tier} off`).not.toBe('FXAANode');
         }
     });
@@ -258,6 +293,7 @@ describe('the scene pass follows the switch (three kinds of look table)', () => 
             const off = make(false);
             owned.push(on, off);
             expect(nodeType(on.pipeline.outputNode), `${tier} on`).toBe('FXAANode');
+            expect(subpixel(on.pipeline.outputNode), `${tier} kind`).toBe(0);
             expect(nodeType(off.pipeline.outputNode), `${tier} off`).not.toBe('FXAANode');
         }
     });

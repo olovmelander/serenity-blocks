@@ -45,7 +45,7 @@ import {
     vec4,
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
-import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
+import { edgeFxaa } from '../shared/edge-fxaa.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
 import { gxHash21, gxLuma, gxMax3 } from './galaxy-tsl.js';
 import { flashScale } from '../../utils/photosensitivity.js';
@@ -294,7 +294,7 @@ export class GalaxyPost {
         });
 
         this.pipeline.outputColorTransform = false;
-        this.pipeline.outputNode = smooth && !falseColor ? fxaa(outputFn()) : outputFn();
+        this.pipeline.outputNode = smooth && !falseColor ? edgeFxaa(outputFn()) : outputFn();
         this.pipeline.needsUpdate = true;
     }
 
