@@ -87,6 +87,19 @@ describe('the theme fleet takes every display and visual setting', () => {
         const missing = ids.filter((id) => !takes(themeSource(id)));
         expect(missing).toEqual([]);
     });
+
+    it('Render quality, live: every theme class takes the manager\'s resize (applyGlobalRenderScale)', () => {
+        const own = (id) => fs.readFileSync(path.join(THEMES, id, `${id}-theme.js`), 'utf8');
+        const missing = ids.filter((id) => !/^ {4}resize\(\w+, \w+\) \{/m.test(own(id)));
+        expect(missing).toEqual([]);
+    });
+
+    it('Anti-aliasing, live: a theme that rebuilds without start() watches the setting again', () => {
+        // stop() takes the watch away; Wolfhour's quality rebuild stops and builds in place.
+        const inPlace = ids.filter((id) => themeSource(id).includes('preserveLifecycle'));
+        expect(inPlace.length).toBeGreaterThan(0);
+        expect(inPlace.filter((id) => !themeSource(id).includes('watchAntialiasSetting('))).toEqual([]);
+    });
 });
 
 class TestTheme extends BaseTheme {
