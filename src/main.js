@@ -1565,11 +1565,8 @@ class SerenityBlocks {
             console.log(`[Display] Render scale set to: ${renderScale} (effective DPR: ${this.displayManager.getEffectivePixelRatio(renderScale)})`);
         }
 
-        // Apply antialiasing setting for Three.js themes
-        if (enableAntialiasing !== undefined) {
-            setGlobalAntialias(enableAntialiasing);
-            console.log(`[Display] Antialiasing set to: ${enableAntialiasing}`);
-        }
+        // Apply antialiasing setting for Three.js themes (setGlobalAntialias logs it)
+        if (enableAntialiasing !== undefined) setGlobalAntialias(enableAntialiasing);
 
         try {
             // Always use native display resolution (auto mode)
