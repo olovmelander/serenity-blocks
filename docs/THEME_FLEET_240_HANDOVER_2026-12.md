@@ -48,6 +48,34 @@ holds the numbers and causes for each item.
   The owner judges every change of look before it merges.
 - **Done for a theme**: the worst window at 400 or more on High uncapped; under 0.5 % late frames at
   240 Hz; its tiers still in order; the screenshots approved.
+- **First, the settings fix** (built 2026-12-05, branch `fix/settings-aa-toggle`): every Display and
+  Visual setting reaches all 63 themes, the same way (owner, 2026-12-05), held by
+  `tests/unit/theme-settings-contract.test.js`. Graphics quality now applies live in the four themes
+  that took it only at their next load (Chromadelic Highway, Neon Dusk, Nimbus Veil, Synthwave
+  Sunset), Piece lock ripple reaches the same four, and Anti-aliasing applies live in every theme (a
+  restart at the new setting, as a new quality tier does). Anti-aliasing on: every theme draws its
+  tier's smoothing as before, and the 12 shader-drawn themes that had none gain FXAA from Medium up:
+  edge-only FXAA (`shared/edge-fxaa.js`, three's FXAA without its subpixel blend, so one-pixel stars
+  stay sharp) in Galaxy, Aether Tides, Supernova, Stellar Velocity, Cosmic Noir, Black Hole,
+  Chromatic Impasto, Nebula Flow, Solar Eclipse and Starlight; three's full FXAA in Kaleidosonic and
+  Astral Weave (thin lit lines). The owner may swap any of the twelve (same-moment shots in
+  `C:\Users\olovm\bench-runs\settings-aa\fxaa-choice\`). Off: no MSAA and no FXAA. Before, 22 themes
+  took their MSAA from the tier alone, and the forest family, Crystal Cave, Waves and the FXAA-only
+  themes kept their FXAA with the switch off. Shared `postLookWithAntialias()` and `sceneFxaa()` in
+  `src/themes/shared/scene-antialias.js`. Proved live in all 63 (each setting moved through the real
+  Settings controls: `C:\Users\olovm\bench-runs\settings-aa\settings-probe.js`), which found and fixed
+  Wolfhour (render quality and anti-aliasing), Stillwater and Moonlit Greenhouse (MSAA with the
+  switch off). Render quality stops at 125 % (the worlds
+  clamp there; 130-150 % drew the same), and five stored settings with no switch and no reader
+  (bloom, shadows, motion blur, particle and texture quality) are gone. Merge it before the theme
+  branches start: edge smoothing is one of their levers, every theme changed must keep the switch
+  working (on: the tier's smoothing; off: none), and a theme's before is measured on main with the
+  switch on. What the new FXAA costs (High, uncapped, rest windows, switch on against off, two
+  interleaved rounds, 2026-12-05): 0.05 to 0.2 ms a frame in the twelve, Kaleidosonic's full FXAA 0.2
+  to 0.3 ms (309-336 fps on, 340-360 off: under 400 either way, so it stays in the queue); no other of
+  the twelve drops under 400 (lowest: Stellar Velocity 484, Galaxy 491). Table:
+  `C:\Users\olovm\bench-runs\settings-aa\fxaa-cost-table.md`. The fleet bench's `--antialias=0`
+  measures a theme with the switch off.
 - **Order**: one theme, or one shared change, per branch from origin/main. Push each branch, and merge
   only when the owner says.
   0. The freeze check at vsync (queue item 8, about 30 minutes). If any load freezes, it comes first.
@@ -252,9 +280,14 @@ stunning as today, or more.
 
 Read first: the plan at the top of docs/THEME_FLEET_240_HANDOVER_2026-12.md and its queue (§2), the
 record docs/THEME_FLEET_240_2026-12.md (§5 for the fleet, §7b for 240 Hz, §11 for where the time goes)
-and ADR-0016. They live on branch perf/fleet-baseline-2026-12 (docs and reports only); if it is not
-merged into main yet, merge it into your work branch first. Raw data and bench tools:
-C:\Users\olovm\bench-runs\theme-fleet-2026-12\.
+and ADR-0016. Raw data and bench tools: C:\Users\olovm\bench-runs\theme-fleet-2026-12\.
+
+Before any theme, two branches belong in main: perf/fleet-baseline-2026-12 (these docs and reports)
+and fix/settings-aa-toggle (every Display and Visual setting in all 63 themes the same way, proven live
+in all 63; FXAA for the 12 shader-drawn themes, edge-only in the ten star skies; render quality capped
+at 125 %).
+If either is not merged yet, ask me whether to merge it now; start every theme branch from main once
+both are in.
 
 Conditions: Performance mode, on AC, the lid open (the panel at 240 Hz), quiet machine. Start the
 loggers as handover §3 shows, and stop your own servers and loggers by PID when you are done.
@@ -264,7 +297,8 @@ Step 0, the freeze check (queue item 8): about 100 loads of Shifting Sands and V
 
 Then the twelve themes under 400, in the plan's order: Thermal Bloom, Grainfields, Fluid Dreams; then
 Verdant Hills, Kaleidosonic, Summer, Sunbraid, Moonlit Greenhouse, Sunfall, Spring; then Murmuration
-(profile it first) and High Coast. Start each theme from what the record measured.
+(profile it first) and High Coast. Start each theme from what the record measured; main has moved
+since the baseline's 0f789ca3d, so measure each theme's before on today's main.
 
 The look: a theme may change, but it must stay itself (the same place, the same character) and be at
 least as visually stunning; use the work to make it more beautiful where you can. Be smart: what
@@ -276,7 +310,11 @@ Done for a theme: the uncapped worst window at 400 or more on High, under 0.5 % 
 (--vsync=1 --target-fps=240), its tiers still in order, proven by an interleaved A/B against main
 (three rounds for CPU-bound themes), and before/after screenshots at the same moments (at rest and in
 an effect) beside the shots in
-C:\Users\olovm\bench-runs\theme-fleet-2026-12\bench-out\perf-lidopen-high-vsync\shots\. Show me every
-change of look. One theme per branch from origin/main; record the before and after in the record.
-Push, but don't merge until I say so.
+C:\Users\olovm\bench-runs\theme-fleet-2026-12\bench-out\perf-lidopen-high-vsync\shots\. Keep the
+Anti-aliasing switch working in every theme you change (on: the tier's smoothing; off: no MSAA and no
+FXAA; src/themes/shared/scene-antialias.js), and every other Display and Visual setting with it
+(tests/unit/theme-settings-contract.test.js and theme-post-look-antialias.test.js must stay green). Show
+me every change of look. One theme per
+branch from origin/main; record the before and after in the record. Push, but don't merge until I
+say so.
 ```

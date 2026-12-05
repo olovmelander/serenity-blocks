@@ -821,6 +821,25 @@ today's code by reading it (nothing measured):
     High up, follows the toggle). Thermal Bloom gets MSAA only at Ultra and Extreme.
   - A 4× canvas under a post chain, where it changes no pixel: Crystal Cave, Wolfhour, Murmuration,
     Parhelion.
+  - **The game's Anti-aliasing switch reached only 26 themes** (found 2026-12-05): 22 took their scene
+    pass's MSAA from the tier alone, so the switch did nothing in them, and the forest family, Crystal
+    Cave, Waves and the FXAA-only themes (Fluid Dreams, Koi Pond, Sunset) kept their FXAA with it off.
+    Fixed on branch `fix/settings-aa-toggle` (handover, the plan): all 63 themes follow it now (off: no
+    MSAA and no FXAA), and the 12 themes above with no antialiasing gain FXAA from Medium up with it on
+    (owner, 2026-12-05). Same-moment shots showed three's FXAA dimming and spreading one-pixel stars,
+    so ten of the twelve take edge-only FXAA (`shared/edge-fxaa.js`: no subpixel blend); Kaleidosonic
+    and Astral Weave keep three's own for their thin lit lines. A live probe of all 63 (each setting
+    moved through the real Settings controls) then found Stillwater and Moonlit Greenhouse still at 4×
+    with the switch off, and Wolfhour deaf to render quality and to the switch after a quality
+    rebuild; all three fixed on the branch. The FXAA's price (High, uncapped, rest windows, on
+    against off, two interleaved rounds on the branch's build, no foreign GPU load): 0.05 to 0.2 ms
+    a frame, Kaleidosonic 0.2 to 0.3 ms (309-336 fps on, 340-360 off); none of the twelve crosses
+    400 because of it (`C:\Users\olovm\bench-runs\settings-aa\fxaa-cost-table.md`, cells
+    `bench-out\fxaa-ab-{ON,OFF}-r{1,2}`).
+  - **The other Display and Visual settings** (audited 2026-12-05, same branch): Graphics quality
+    reached Chromadelic Highway, Neon Dusk, Nimbus Veil and Synthwave Sunset only at their next load,
+    and Piece lock ripple not at all; Anti-aliasing applied only when a world reloaded, in every
+    theme. All fixed, and held for all 63 themes by `tests/unit/theme-settings-contract.test.js`.
 - **Dynamic resolution that never acts: still applies.** Neon Dusk, Nimbus Veil and Synthwave Sunset now
   judge frames against the player's target, but keep a 16.6 ms floor (`expectedFrameMs`,
   `neon-dusk-theme.js:537-540` and the same lines in the other two) and step down only above about
