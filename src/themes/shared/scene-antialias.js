@@ -40,3 +40,19 @@ export function sceneSamples(quality, antialias = true) {
 export function canvasAntialias(antialias, sceneDrawsToCanvas) {
     return Boolean(antialias && sceneDrawsToCanvas);
 }
+
+/**
+ * A theme's post look (its tier's `POST_LOOK` entry) with the game's antialiasing setting applied,
+ * for the themes whose look table carries the scene pass's MSAA (`msaa`: a sample count or a flag).
+ * On: the tier's look, the same object. Off: a copy with the scene pass single-sampled, as
+ * sceneSamples() gives the themes above; everything else, FXAA included, stays as the tier sets it.
+ * A look with no `msaa` (FXAA-only themes) comes back as it is.
+ * @template {{ msaa?: number | boolean }} T
+ * @param {T} look the tier's post look
+ * @param {boolean} [antialias] the game's antialiasing setting
+ * @returns {T}
+ */
+export function postLookWithAntialias(look, antialias = true) {
+    if (antialias || !look || !Object.prototype.hasOwnProperty.call(look, 'msaa')) return look;
+    return { ...look, msaa: typeof look.msaa === 'boolean' ? false : 0 };
+}

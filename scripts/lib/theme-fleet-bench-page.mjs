@@ -165,8 +165,15 @@ export const BENCH_BOOTSTRAP = `(() => {
   };
 })();`;
 
-/** Waits for the app to boot, applies the bench settings and starts Single Player on the anchor. */
-export function buildStartSource({ quality, targetFps, anchorTheme, introWaitMs }) {
+/**
+ * Waits for the app to boot, applies the bench settings and starts Single Player on the anchor.
+ * `antialias: false` turns the game's Anti-aliasing switch off as Settings does (the setting, then
+ * the display apply); a theme reads it when it is built, so every theme switched to after this
+ * builds without it.
+ */
+export function buildStartSource({
+    quality, targetFps, anchorTheme, introWaitMs, antialias = true,
+}) {
     return `(async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const t0 = performance.now();
@@ -183,6 +190,10 @@ export function buildStartSource({ quality, targetFps, anchorTheme, introWaitMs 
     backgroundMode: 'Specific',
     backgroundTheme: ${JSON.stringify(anchorTheme)},
   });
+  if (${antialias === false}) {
+    app.settingsManager.update({ enableAntialiasing: false });
+    if (typeof app.applyDisplaySettings === 'function') await app.applyDisplaySettings(app.settingsManager.get());
+  }
   window.dispatchEvent(new CustomEvent('startGameWithMode', { detail: { mode: 'single' } }));
   const t1 = performance.now();
   const tm = app.themeManager;
@@ -212,7 +223,10 @@ export function buildStartSource({ quality, targetFps, anchorTheme, introWaitMs 
     anchor: tm.activeTheme && tm.activeTheme.name,
     mode: app.gameModeManager.getCurrentModeId && app.gameModeManager.getCurrentModeId(),
     dpr: window.devicePixelRatio, inner: [window.innerWidth, window.innerHeight],
-    settings: { effectQuality: s.effectQuality, targetFrameRate: s.targetFrameRate, renderScale: s.renderScale, backgroundMode: s.backgroundMode },
+    settings: {
+      effectQuality: s.effectQuality, targetFrameRate: s.targetFrameRate, renderScale: s.renderScale,
+      backgroundMode: s.backgroundMode, enableAntialiasing: s.enableAntialiasing !== false,
+    },
     adapter,
   };
 })()`;
