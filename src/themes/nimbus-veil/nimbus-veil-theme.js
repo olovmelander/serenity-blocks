@@ -179,6 +179,8 @@ export default class NimbusVeilTheme extends BaseTheme {
         this.setupPostProcessing();
         this.resize(window.innerWidth, window.innerHeight);
         this.setupEventListeners();
+        // Settings > Graphics quality, live: a new tier rebuilds the world where it stands.
+        this.watchQualitySetting(() => this.getGraphicsQuality(), () => this.currentQuality);
         if (this.flags.baseline) this.installBaselineHelpers();
 
         // A parked (pre-warmed) theme owns no live loop or DOM watch; resume() restarts both.
@@ -368,12 +370,14 @@ export default class NimbusVeilTheme extends BaseTheme {
             && window.settings?.backgroundComboEffects !== false;
         const finite = (value, fallback) => (Number.isFinite(value) ? value : fallback);
 
+        // Settings > Piece lock ripple: the light where a piece lands (what it counts goes on).
+        const lockRipple = () => window.settings?.pieceLockRipple !== false;
         const lockUnsub = eventBus.on(EVENTS.PIECE_LOCK, () => {
             if (!this.isActive) return;
             // The true combo is bookkeeping, never gated by a visual setting (combo-tracker.js).
             // What this lock carries in: the chain it may extend (0 once one broke).
             const chain = this.comboTracker.notePieceLocked();
-            if (reactive()) this.world?.onPieceLock({ chain });
+            if (reactive()) this.world?.onPieceLock({ chain, visible: lockRipple() });
         });
         // Same tick as, and just before, the PIECE_LOCK of the same piece.
         const hardDropUnsub = eventBus.on(EVENTS.HARD_DROP, () => {

@@ -93,7 +93,12 @@ describe('neon-dusk theme wiring', () => {
         eventBus.emit(EVENTS.LINE_CLEAR, { lineCount: 3 });
         eventBus.emit(EVENTS.COMBO, { comboCount: 4 });
         eventBus.emit(EVENTS.LEVEL_UP, { level: 2 });
-        expect(world.onPieceLock).toHaveBeenCalledWith(piece);
+        expect(world.onPieceLock).toHaveBeenCalledWith(piece, { visible: true });
+        // Settings > Piece lock ripple off: the world still hears the lock (its chain), with no light.
+        win.settings.pieceLockRipple = false;
+        eventBus.emit(EVENTS.PIECE_LOCK, { piece });
+        expect(world.onPieceLock).toHaveBeenLastCalledWith(piece, { visible: false });
+        win.settings.pieceLockRipple = true;
         expect(world.onLineClear).toHaveBeenCalledWith(3, { cascade: 1 });
         expect(world.onCombo).toHaveBeenCalledWith(4);
         expect(world.onLevelUp).toHaveBeenCalledTimes(1);

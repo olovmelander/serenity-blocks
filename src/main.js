@@ -3895,6 +3895,9 @@ class SerenityBlocks {
 
         // Reduce flashing effects: the worlds read it live; the stylesheet's hook follows here.
         if (changes.reduceFlashing !== undefined) applyReduceFlashingClass(settings.reduceFlashing === true);
+        // Anti-aliasing, from every way in (the switch, Steam Cloud, a preset): the worlds restart at
+        // it (BaseTheme.watchAntialiasSetting) once this change's listeners have run.
+        if (changes.enableAntialiasing !== undefined) setGlobalAntialias(settings.enableAntialiasing !== false);
 
         // Handle theme mode changes
         if ((changes.backgroundMode || changes.backgroundTheme) && settings.backgroundMode === 'Specific') {

@@ -1292,7 +1292,7 @@ export class NeonDuskWorld {
      * A hard drop lands harder: a pillar of light strikes up out of the glass where it rose, a
      * square shock runs out along the grid's lines, a stronger ripple, more pixels, a bigger thump.
      */
-    onPieceLock(piece) {
+    onPieceLock(piece, { visible = true } = {}) {
         const r = this.rand;
         const t = this.time;
         const hard = this.hardDropAt === t;
@@ -1303,6 +1303,8 @@ export class NeonDuskWorld {
         this.combo.notePieceLocked();
         this.lastLockAt = t;
         this.lastLockCleared = false;
+        // Settings > Piece lock ripple off: the chain above still counts; nothing lights up.
+        if (!visible) return;
 
         const type = pieceType(piece);
         const color = pieceColor(piece, type, this._color);
