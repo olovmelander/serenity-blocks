@@ -8,80 +8,50 @@ import * as THREE from 'three/webgpu';
 import { postLookWithAntialias, sceneFxaa } from '../../src/themes/shared/scene-antialias.js';
 import * as aetherTides from '../../src/themes/aether-tides/aether-tides-post.js';
 import * as astralWeave from '../../src/themes/astral-weave/astral-weave-post.js';
-import * as bioluminescence from '../../src/themes/bioluminescence/bioluminescence-post.js';
 import { BlackHolePost } from '../../src/themes/black-hole/black-hole-post.js';
 import { QUALITY_PRESETS as BLACK_HOLE_PRESETS } from '../../src/themes/black-hole/black-hole-quality.js';
-import * as chiralGold from '../../src/themes/chiral-gold/chiral-gold-post.js';
 import * as chromaticImpasto from '../../src/themes/chromatic-impasto/chromatic-impasto-post.js';
-import * as cinderDrift from '../../src/themes/cinder-drift/cinder-drift-post.js';
 import * as cosmicNoir from '../../src/themes/cosmic-noir/cosmic-noir-post.js';
 import { CrystalCavePost } from '../../src/themes/crystal-cave/crystal-cave-post.js';
-import * as fluidDreams from '../../src/themes/fluid-dreams/fluid-dreams-post.js';
 import * as galaxy from '../../src/themes/galaxy/galaxy-post.js';
-import * as geode from '../../src/themes/geode/geode-post.js';
-import * as halcyonApex from '../../src/themes/halcyon-apex/halcyon-apex-post.js';
-import * as himalayanPeak from '../../src/themes/himalayan-peak/himalayan-peak-post.js';
-import * as iceTemple from '../../src/themes/ice-temple/ice-temple-post.js';
 import * as kaleidosonic from '../../src/themes/kaleidosonic/kaleidosonic-post.js';
 import * as koiPond from '../../src/themes/koi-pond/koi-pond-post.js';
-import * as lunara from '../../src/themes/lunara/lunara-post.js';
-import * as moonlitGreenhouse from '../../src/themes/moonlit-greenhouse/moonlit-greenhouse-post.js';
 import * as nebulaFlow from '../../src/themes/nebula-flow/nebula-flow-post.js';
-import * as neonDistrict from '../../src/themes/neon-district/neon-district-post.js';
-import * as ocean from '../../src/themes/ocean/ocean-post.js';
-import * as rainbark from '../../src/themes/rainbark/rainbark-post.js';
 import * as rainbowTerraces from '../../src/themes/rainbow-terraces/rainbow-terraces-post.js';
-import * as serenityWarp from '../../src/themes/serenity-warp/serenity-warp-post.js';
 import * as solarEclipse from '../../src/themes/solar-eclipse/solar-eclipse-post.js';
 import * as starlight from '../../src/themes/starlight/starlight-post.js';
-import * as stellarDrift from '../../src/themes/stellar-drift/stellar-drift-post.js';
 import * as stellarVelocity from '../../src/themes/stellar-velocity/stellar-velocity-post.js';
-import * as stillwater from '../../src/themes/stillwater/stillwater-post.js';
 import * as sunset from '../../src/themes/sunset/sunset-post.js';
 import * as supernova from '../../src/themes/supernova/supernova-post.js';
 import * as thermalBloom from '../../src/themes/thermal-bloom/thermal-bloom-post.js';
-import * as tornado from '../../src/themes/tornado/tornado-post.js';
-import * as vesperChrysalis from '../../src/themes/vesper-chrysalis/vesper-chrysalis-post.js';
-import * as voidEmber from '../../src/themes/void-ember/void-ember-post.js';
-import * as voltageStorm from '../../src/themes/voltage-storm/voltage-storm-post.js';
-import * as waves from '../../src/themes/waves/waves-post.js';
 import * as winter from '../../src/themes/winter/winter-post.js';
 
-// The themes whose post look table carries their smoothing (the scene pass's MSAA, FXAA) and that take
-// the game's antialiasing switch through postLookWithAntialias() (the other post themes read it themselves).
-const LOOKS = {
-    bioluminescence,
-    'chiral-gold': chiralGold,
-    'cinder-drift': cinderDrift,
-    'fluid-dreams': fluidDreams,
-    geode,
-    'halcyon-apex': halcyonApex,
-    'himalayan-peak': himalayanPeak,
-    'ice-temple': iceTemple,
-    'koi-pond': koiPond,
-    lunara,
-    'moonlit-greenhouse': moonlitGreenhouse,
-    'neon-district': neonDistrict,
-    ocean,
-    rainbark,
-    'rainbow-terraces': rainbowTerraces,
-    'serenity-warp': serenityWarp,
-    'stellar-drift': stellarDrift,
-    stillwater,
-    sunset,
-    'thermal-bloom': thermalBloom,
-    tornado,
-    'vesper-chrysalis': vesperChrysalis,
-    'void-ember': voidEmber,
-    'voltage-storm': voltageStorm,
-    waves,
-    winter,
-};
-// No MSAA in the look table (Waves takes its scene pass's samples from sceneSamples() instead).
-const FXAA_ONLY = new Set(['fluid-dreams', 'koi-pond', 'sunset', 'waves']);
 const TIERS = ['Extreme', 'Ultra', 'High', 'Medium', 'Low', 'Minimal'];
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const IMPORT_LOOK = /import \{[^}]*\bpostLookWithAntialias\b[^}]*\} from '\.\.\/shared\/scene-antialias\.js';/;
+const LOOK_CALL = 'postLookWithAntialias(POST_LOOK[this.quality] || POST_LOOK.High, this.getAntialiasEnabled())';
+
+// The themes whose post look table carries their smoothing (the scene pass's MSAA, FXAA) and that take
+// the game's antialiasing switch through postLookWithAntialias() (the other post themes read it themselves).
+// Found on disk by that call, so a theme that takes it up later is checked too.
+const LOOK_IDS = fs.readdirSync(path.join(ROOT, 'src/themes')).filter((id) => {
+    const dir = path.join(ROOT, 'src/themes', id);
+    const theme = path.join(dir, `${id}-theme.js`);
+    return fs.existsSync(path.join(dir, `${id}-post.js`)) && fs.existsSync(theme)
+        && fs.readFileSync(theme, 'utf8').includes(LOOK_CALL);
+});
+const LOOKS = Object.fromEntries(await Promise.all(LOOK_IDS.map(async (id) => (
+    [id, await import(`../../src/themes/${id}/${id}-post.js`)]
+))));
+// No MSAA in the look table (Waves takes its scene pass's samples from sceneSamples() instead).
+const FXAA_ONLY = new Set(['fluid-dreams', 'koi-pond', 'sunset', 'waves']);
+
+describe('the themes that pass their post look through the switch', () => {
+    it('are all found, the FXAA-only four among them', () => {
+        expect(LOOK_IDS.length).toBeGreaterThanOrEqual(26);
+        expect(LOOK_IDS).toEqual(expect.arrayContaining([...FXAA_ONLY, 'moonlit-greenhouse', 'stillwater', 'winter']));
+    });
+});
 
 describe('every post look that turns MSAA on reaches the switch', () => {
     // The whole fleet, so a new look table cannot skip it: through postLookWithAntialias(), or
@@ -172,8 +142,7 @@ describe.each(Object.entries(LOOKS))('%s post look and the antialiasing switch',
     it('passes its look through the switch where the theme builds its post', () => {
         const source = fs.readFileSync(path.join(ROOT, 'src/themes', id, `${id}-theme.js`), 'utf8');
         expect(source).toMatch(IMPORT_LOOK);
-        const call = 'postLookWithAntialias(POST_LOOK[this.quality] || POST_LOOK.High, this.getAntialiasEnabled())';
-        expect(source).toContain(call);
+        expect(source).toContain(LOOK_CALL);
     });
 });
 
