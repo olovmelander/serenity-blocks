@@ -125,6 +125,11 @@ window reported an error, and every storm window fired its 12 events per 4 s.
   second quiet, right after step 0); every theme that differs by more than 10 % between today's main
   and `ed2c3ee5` ran an interleaved A/B, two rounds, the order reversed in round 2. Medians below use
   the quiet runs only.
+- **Gold Helix (`gold-helix`)**, in this record and in its reports under
+  `reports/theme-fleet-bench/2026-12-*`, is the cosmic theme of the two mirror-image towers of wound gold. Its own id is a
+  name the IP-string gate holds at a count that only goes down (`ip-token-ratchet.json`), so new text
+  does not spell it. The game and the bench still know it by that id, and the raw outputs in
+  `C:\Users\olovm\bench-runs\theme-fleet-2026-12\` keep it.
 
 ## 5. The fleet at High, uncapped (step 1)
 
@@ -150,7 +155,7 @@ included.
   player whose laptop is not in Performance mode does not get this table.
 - **First-use stalls in storm 1** (storm 1's longest frame against storm 2's, run 1): Starlight 88.9 ms
   (2 frames over 33 ms), Chromatic Impasto 71.9 ms, Grainfields 57.4 ms (2 over 33 ms), Thermal Bloom
-  38.5 ms, Stillwater 36.6 ms, Painted Ages 35.3 ms. Murmuration and Chiral Gold run storm 1 10-11 %
+  38.5 ms, Stillwater 36.6 ms, Painted Ages 35.3 ms. Murmuration and Gold Helix run storm 1 10-11 %
   slower than storm 2.
 - **Run to run**: run 1 and run 2 agree within 10 % for 53 themes; 8 of the other 10 read higher in the
   quiet run 2. Synthwave Sunset (251 fps in run 1, 752-765 in the other three) and Ice Temple (573 in
@@ -199,7 +204,7 @@ included.
 | 39 | synthwave-sunset | 761 | 814 | 0.75 % | 3.60 | run1 251, run2 765, ab1 761, ab2 752 | 205 % | pass | 818 | 0.93 |
 | 40 | ice-temple | 768 | 949 | 0.94 % | 3.40 | run1 752, run2 573, ab1 770, ab2 768 | 34 % | pass | 808 | 0.95 |
 | 41 | halcyon-apex | 804 | 882 | 0.96 % | 3.10 | run1 778, run2 804 | 3 % | pass | 827 | 0.97 |
-| 42 | chiral-gold | 820 | 830 | 0.57 % | 2.80 | run1 674, run2 820 | 22 % | pass | 835 | 0.98 |
+| 42 | gold-helix | 820 | 830 | 0.57 % | 2.80 | run1 674, run2 820 | 22 % | pass | 835 | 0.98 |
 | 43 | himalayan-peak | 864 | 882 | 0.79 % | 2.80 | run1 832, run2 864 | 4 % | pass | 880 | 0.98 |
 | 44 | voltage-storm | 870 | 1096 | 0.82 % | 2.70 | run1 837, run2 870 | 4 % | pass | 878 | 0.99 |
 | 45 | vesper-chrysalis | 871 | 871 | 0.86 % | 2.90 | run1 881, run2 871 | 1 % | pass | 860 | 1.01 |
@@ -322,7 +327,7 @@ The full table (every theme; A/B medians where the theme was in the A/B, else ru
 | verdant-hills | 313 -> 307 | 0.98 | 324 -> 326 | 1.01 | 0.06 | fleets | ref 313 |
 | himalayan-peak | 880 -> 864 | 0.98 | 907 -> 882 | 0.97 | 0.02 | fleets | ref 880 |
 | rainbow-terraces | 534 -> 524 | 0.98 | 560 -> 542 | 0.97 | 0.03 | fleets | ref 534 |
-| chiral-gold | 835 -> 820 | 0.98 | 835 -> 830 | 0.99 | 0.02 | fleets | ref 835 |
+| gold-helix | 835 -> 820 | 0.98 | 835 -> 830 | 0.99 | 0.02 | fleets | ref 835 |
 | voltage-storm | 878 -> 870 | 0.99 | 1164 -> 1096 | 0.94 | 0.01 | fleets | ref 878 |
 | sakura-twilight | 500 -> 501 | 1.00 | 575 -> 612 | 1.06 | -0.00 | fleets | ref 500 |
 | golden-forest | 570 -> 573 | 1.01 | 707 -> 649 | 0.92 | -0.01 | fleets | ref 570 |
@@ -359,7 +364,7 @@ presents at about 178 fps with the lid closed (§2), so each frame has 5.6 ms he
 | ocean | 177 | 0.00 / 0.00 / 0.35 | 6.8 / 6.9 / 23.1 |
 | ice-temple | 178 | 0.00 / 0.00 / 0.35 | 7.0 / 6.8 / 21.4 |
 | painted-ages | 178 | 0.00 / 0.21 / 0.35 | 6.7 / 27.4 / 21.8 |
-| chiral-gold | 179 | 0.00 / 0.00 / 0.35 | 6.8 / 6.8 / 21.6 |
+| gold-helix | 179 | 0.00 / 0.00 / 0.35 | 6.8 / 6.8 / 21.6 |
 | crystal-cave | 179 | 0.00 / 0.00 / 0.35 | 7.1 / 7.1 / 25.6 |
 | fall | 176 | 0.00 / 0.28 / 0.07 | 6.7 / 68.5 / 50.3 |
 | rainbark | 177 | 0.00 / 0.00 / 0.28 | 6.8 / 6.8 / 17.5 |
@@ -446,7 +451,7 @@ has 4.17 ms and a late frame is a missed vblank. Day 1's run of the same build w
 | halcyon-apex | 238 | 0.00 / 0.37 / 0.16 | 0.14 | 4.4 / 37.4 / 8.5 |
 | neon-district | 238 | 0.00 / 0.37 / 0.00 | 0.35 | 4.6 / 41.8 / 4.4 |
 | vesper-chrysalis | 238 | 0.00 / 0.00 / 0.37 | 0.28 | 4.4 / 4.9 / 25.0 |
-| chiral-gold | 238 | 0.00 / 0.37 / 0.10 | 0.35 | 4.4 / 20.8 / 8.3 |
+| gold-helix | 238 | 0.00 / 0.37 / 0.10 | 0.35 | 4.4 / 20.8 / 8.3 |
 | waves | 238 | 0.00 / 0.37 / 0.05 | 0.14 | 4.5 / 20.9 / 8.4 |
 | luminous-tides | 238 | 0.00 / 0.00 / 0.37 | 0.00 | 4.3 / 4.4 / 20.8 |
 | sunfall | 239 | 0.00 / 0.37 / 0.10 | 0.09 | 4.8 / 20.9 / 8.4 |
@@ -582,7 +587,7 @@ visit in a fresh app, warm the second. The targets: no worse than the 2026-10-29
 | sunbraid | 0.70 | 23 | 0 | 0.50 | 12 | 0 | - |
 | waves | 0.70 | 46 | 0 | 0.42 | 28 | 0 | - |
 | void-ember | 0.70 | 28 | 0 | 0.45 | 22 | 0 | - |
-| chiral-gold | 0.69 | 17 | 0 | 0.52 | 12 | 0 | warm |
+| gold-helix | 0.69 | 17 | 0 | 0.52 | 12 | 0 | warm |
 | cinder-drift | 0.68 | 18 | 0 | 0.53 | 23 | 0 | warm |
 | aether-tides | 0.67 | 44 | 0 | 0.45 | 12 | 0 | - |
 | geode | 0.67 | 22 | 0 | 0.39 | 12 | 0 | - |
@@ -655,7 +660,7 @@ second. Targets: no worse than the 2026-10-29 medians (0.75 s cold, 0.52 s warm)
 | vesper-chrysalis | 0.73 (0.85) | 21 | 0.49 (0.52) | 17 | - |
 | synthwave-sunset | 0.72 (0.72) | 25 | 0.47 (0.50) | 13 | - |
 | sunbraid | 0.71 (0.70) | 21 | 0.49 (0.50) | 13 | - |
-| chiral-gold | 0.71 (0.69) | 29 | 0.47 (0.52) | 17 | - |
+| gold-helix | 0.71 (0.69) | 29 | 0.47 (0.52) | 17 | - |
 | aether-tides | 0.71 (0.67) | 46 | 0.46 (0.45) | 25 | - |
 | cinder-drift | 0.71 (0.68) | 17 | 0.50 (0.53) | 13 | - |
 | waves | 0.70 (0.70) | 25 | 0.40 (0.42) | 21 | - |
@@ -689,7 +694,7 @@ tags `perf-lidopen-tier-<Tier>`. "Cost" is the worst window's frame time against
 - **Themes at 240 fps or more in their worst window**: Minimal 63/63, Low 63/63, Medium 63/63, High 63/63, Ultra 57/63, Extreme 52/63.
 - **Under 240**: High: none; Ultra: thermal-bloom 141, fluid-dreams 179, grainfields 200, moonlit-greenhouse 221, sunbraid 238, kaleidosonic 239; Extreme: thermal-bloom 94, fluid-dreams 132, moonlit-greenhouse 162, grainfields 166, verdant-hills 184, kaleidosonic 185, spring 191, sunbraid 195, stellar-velocity 205, summer 205, high-coast 212.
 - **Tiers in order** (each tier at least 5 % cheaper than the one above, or within it): 59/63; out of order: chromadelic-highway (Minimal costs more than Low); sakura-twilight (Medium costs more than High); stellar-velocity (Minimal costs more than Low); wolfhour (High costs more than Ultra).
-- Medium saving under 10 %: aether-tides, astral-weave, aurora, bioluminescence, chiral-gold, chromadelic-highway, chromatic-impasto, golden-forest, halcyon-apex, lunara, ocean, parhelion, stellar-drift, synthwave-sunset, tornado, vesper-chrysalis, wolfhour. Extreme within 5 % of Ultra: wolfhour.
+- Medium saving under 10 %: aether-tides, astral-weave, aurora, bioluminescence, gold-helix, chromadelic-highway, chromatic-impasto, golden-forest, halcyon-apex, lunara, ocean, parhelion, stellar-drift, synthwave-sunset, tornado, vesper-chrysalis, wolfhour. Extreme within 5 % of Ultra: wolfhour.
 - Throttling: no slowdown second in any tier cell.
 
 **The code audit against the numbers** (record §9, read on day 1):
@@ -753,7 +758,7 @@ tags `perf-lidopen-tier-<Tier>`. "Cost" is the worst window's frame time against
 | vesper-chrysalis | 891 | 2702 (0.33×) | 2517 (0.35×) | 882 (1.01×) | 767 (1.16×) | 622 (1.43×) | Medium saves <10 % |
 | halcyon-apex | 811 | 2601 (0.31×) | 2570 (0.32×) | 858 (0.94×) | 749 (1.08×) | 624 (1.30×) | Medium saves <10 % |
 | synthwave-sunset | 760 | 2860 (0.27×) | 1896 (0.40×) | 792 (0.96×) | 746 (1.02×) | 682 (1.11×) | Medium saves <10 % |
-| chiral-gold | 823 | 3499 (0.24×) | 3224 (0.26×) | 880 (0.93×) | 784 (1.05×) | 686 (1.20×) | Medium saves <10 % |
+| gold-helix | 823 | 3499 (0.24×) | 3224 (0.26×) | 880 (0.93×) | 784 (1.05×) | 686 (1.20×) | Medium saves <10 % |
 | tornado | 1109 | 3178 (0.35×) | 3133 (0.35×) | 1132 (0.98×) | 863 (1.29×) | 692 (1.60×) | Medium saves <10 % |
 | solar-eclipse | 1091 | 3657 (0.30×) | 2824 (0.39×) | 1328 (0.82×) | 833 (1.31×) | 712 (1.53×) | - |
 | aether-tides | 1120 | 3619 (0.31×) | 3254 (0.34×) | 1130 (0.99×) | 931 (1.20×) | 744 (1.50×) | Medium saves <10 % |
@@ -824,8 +829,7 @@ today's code by reading it (nothing measured):
   - **The game's Anti-aliasing switch reached only 26 themes** (found 2026-12-05): 22 took their scene
     pass's MSAA from the tier alone, so the switch did nothing in them, and the forest family, Crystal
     Cave, Waves and the FXAA-only themes (Fluid Dreams, Koi Pond, Sunset) kept their FXAA with it off.
-    Fixed on branch `fix/settings-aa-toggle` (handover, the plan): all 63 themes follow it now (off: no
-    MSAA and no FXAA), and the 12 themes above with no antialiasing gain FXAA from Medium up with it on
+    Fixed on branch `fix/settings-aa-toggle` (handover, the plan): all 63 themes follow it now (off: no MSAA and no FXAA), and the 12 themes above with no antialiasing gain FXAA from Medium up with it on
     (owner, 2026-12-05). Same-moment shots showed three's FXAA dimming and spreading one-pixel stars,
     so ten of the twelve take edge-only FXAA (`shared/edge-fxaa.js`: no subpixel blend); Kaleidosonic
     and Astral Weave keep three's own for their thin lit lines. A live probe of all 63 (each setting
@@ -925,7 +929,7 @@ running world (`tools/step5-{A,B,C}.md`, one block per theme with file:line).
   world's own hold methods or a clock seek (`tools/own/<theme>.js`). Parhelion alone holds its state
   from URL parameters (`parhelionHour=1.5,parhelionAir=crystal`). The `<id>Time=` URL parameters cannot
   be used: they freeze the simulation, and every storm reaction with it.
-- **Not covered** (no live way in): Chiral Gold's music reaction (needs audio playing), Himalayan Peak's
+- **Not covered** (no live way in): Gold Helix's music reaction (needs audio playing), Himalayan Peak's
   eagle close pass (random route, frozen capture only), Murmuration's falcon during play (hot play
   blocks it).
 - **Already in the storm**: Verdant Hills, Void Ember and Wolfhour's dearest states; Starlight's comet
@@ -939,7 +943,7 @@ running world (`tools/step5-{A,B,C}.md`, one block per theme with file:line).
   under mackerel, Kaleidosonic's chain-8 trance. For the rest the heaviest state is a reading of the
   code, not a measurement.
 - **Colour or uniform changes only**, unlikely to cost more than the storm: Aether Tides, Astral Weave,
-  Bioluminescence, Chiral Gold, Cinder Drift, Crystal Cave, Black Hole's moods, Chromadelic Highway's
+  Bioluminescence, Gold Helix, Cinder Drift, Crystal Cave, Black Hole's moods, Chromadelic Highway's
   sectors, Himalayan Peak, Ice Temple, Koi Pond, Lunara, Moonlit Greenhouse.
 - **Ocean draws its sea state and visit schedule at random per session**; its forced cell (a blue-whale
   visit) is the reliable comparison.

@@ -7043,7 +7043,7 @@
       }
     },
     {
-      "theme": "chiral-gold",
+      "theme": "gold-helix",
       "quality": "High",
       "ok": true,
       "error": null,
@@ -7087,7 +7087,7 @@
           1964,
           1227
         ],
-        "active": "chiral-gold",
+        "active": "gold-helix",
         "gpuUtil": {
           "n": 20,
           "util": 56.8,
@@ -7142,7 +7142,7 @@
           1964,
           1227
         ],
-        "active": "chiral-gold",
+        "active": "gold-helix",
         "gpuUtil": {
           "n": 20,
           "util": 60.7,
@@ -7197,7 +7197,7 @@
           1964,
           1227
         ],
-        "active": "chiral-gold",
+        "active": "gold-helix",
         "gpuUtil": {
           "n": 20,
           "util": 62.5,

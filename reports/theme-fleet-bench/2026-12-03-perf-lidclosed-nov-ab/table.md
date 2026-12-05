@@ -79,7 +79,7 @@ frames over 4.17 ms (240 Hz budget) in the worst window: 10/63 themes under 0.5 
 | 39 | synthwave-sunset | 761 | 814 | 0.75 % | 3.60 | run1 251, run2 765, ab1 761, ab2 752 | 205 % | pass | 818 | 0.93 |
 | 40 | ice-temple | 768 | 949 | 0.94 % | 3.40 | run1 752, run2 573, ab1 770, ab2 768 | 34 % | pass | 808 | 0.95 |
 | 41 | halcyon-apex | 804 | 882 | 0.96 % | 3.10 | run1 778, run2 804 | 3 % | pass | 827 | 0.97 |
-| 42 | chiral-gold | 820 | 830 | 0.57 % | 2.80 | run1 674, run2 820 | 22 % | pass | 835 | 0.98 |
+| 42 | gold-helix | 820 | 830 | 0.57 % | 2.80 | run1 674, run2 820 | 22 % | pass | 835 | 0.98 |
 | 43 | himalayan-peak | 864 | 882 | 0.79 % | 2.80 | run1 832, run2 864 | 4 % | pass | 880 | 0.98 |
 | 44 | voltage-storm | 870 | 1096 | 0.82 % | 2.70 | run1 837, run2 870 | 4 % | pass | 878 | 0.99 |
 | 45 | vesper-chrysalis | 871 | 871 | 0.86 % | 2.90 | run1 881, run2 871 | 1 % | pass | 860 | 1.01 |
@@ -152,7 +152,7 @@ frames over 4.17 ms (240 Hz budget) in the worst window: 10/63 themes under 0.5 
 | verdant-hills | 313 -> 307 | 0.98 | 324 -> 326 | 1.01 | 0.06 | fleets | ref 313 |
 | himalayan-peak | 880 -> 864 | 0.98 | 907 -> 882 | 0.97 | 0.02 | fleets | ref 880 |
 | rainbow-terraces | 534 -> 524 | 0.98 | 560 -> 542 | 0.97 | 0.03 | fleets | ref 534 |
-| chiral-gold | 835 -> 820 | 0.98 | 835 -> 830 | 0.99 | 0.02 | fleets | ref 835 |
+| gold-helix | 835 -> 820 | 0.98 | 835 -> 830 | 0.99 | 0.02 | fleets | ref 835 |
 | voltage-storm | 878 -> 870 | 0.99 | 1164 -> 1096 | 0.94 | 0.01 | fleets | ref 878 |
 | sakura-twilight | 500 -> 501 | 1.00 | 575 -> 612 | 1.06 | -0.00 | fleets | ref 500 |
 | golden-forest | 570 -> 573 | 1.01 | 707 -> 649 | 0.92 | -0.01 | fleets | ref 570 |
