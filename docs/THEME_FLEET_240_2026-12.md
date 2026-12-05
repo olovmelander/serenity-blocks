@@ -7,7 +7,9 @@ later, with these results as its foundation; the queue for it is in
 what the November overhauls cost.
 
 The target the optimization works toward: **240 fps on High on this laptop, the other tiers aligned to
-it, without losing any theme's look or effects.**
+it, without losing any theme's look or effects.** On 2026-12-05 the owner set the bar for that work:
+every theme at least 400 fps on High (twelve are under it, §5), and every theme at least as visually
+stunning as today; its look may change if it stays itself (handover, the plan).
 
 Two sessions. **Day 1** (2026-12-03, 12:40-17:40, lid closed) covered steps 0-3: the November cost, the
 fleet uncapped, the fleet at the 178 fps cadence the closed lid allows, the loads. **Day 2** (2026-12-04,
@@ -948,7 +950,8 @@ size, is 60-93 % of the GPU time**. The census names what in it costs most:
 | Summer | 2.44 | 1.88 | 2135×1333, 4× | the meadow 1.12 (far grass 22k 0.18, near grass 10k 0.16), the woods 0.29, the sky 0.26 |
 
 So the first levers are the scene pass's size and samples, and the grass, barley and land shaders inside
-it. Changing the pixel ratio or MSAA changes pixels: the owner decides (handover §2).
+it. Changing the pixel ratio or MSAA changes pixels; the owner decided on 2026-12-05 that a theme's
+look may change if it stays itself and at least as stunning (handover, the plan).
 
 ### 11b. The effect kind: what the storm adds (measured)
 

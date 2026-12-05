@@ -4,8 +4,64 @@ The measurements are in [THEME_FLEET_240_2026-12.md](THEME_FLEET_240_2026-12.md)
 queue for the optimization session that follows. The day-1 version of this page (the plan for finishing
 the measurements) is in the branch history.
 
-The target: **240 fps on High on this laptop, the other tiers aligned to it, without losing any theme's
-look or effects.** No code was changed in the measuring sessions.
+The target: **240 fps on High on this laptop, the other tiers aligned to it.** The owner's plan below
+(2026-12-05) sets the bar for the optimization: **every theme at least 400 fps on High, and every theme
+at least as visually stunning as today.** No code was changed in the measuring sessions.
+
+## The plan (owner's decisions, 2026-12-05)
+
+Decided before the optimization starts (2026-12-06). It sets the order and the rules; the queue in §2
+holds the numbers and causes for each item.
+
+- **The floor: every theme at least 400 fps on High**, uncapped, in its slowest window (record §5). At
+  400 a theme still holds 240 in Balanced mode (about 1.35× slower, record §5) and on Ultra (a median
+  1.32× of High, record §9a). The fleet's median is about 650; that is the stretch goal, not the bar.
+  The slowest themes are slow because they draw more. **Twelve themes are under 400 today:**
+
+  | Theme | Worst window fps (record §5) | Where the time goes (measured, record §11) |
+  |---|---:|---|
+  | Thermal Bloom | 258 | in the storm the scene pass grows 0.75 ms and a half-size quad pass goes 0.38 → 0.92 ms; the basin 0.71, the steam 0.49 (scene pass at 1×) |
+  | Grainfields | 284 | the scene pass 2.23 of 3.06 ms; the two nearest barley patches 0.74, larch tufts 0.31; a texture painted on the CPU in storm 1 (§11c) |
+  | Fluid Dreams | 285 | the liquid shell mesh, 1.51 of a 2.32 ms uncapped storm frame |
+  | Verdant Hills | 307 | near grass 0.90 (18k instances), far grass 0.30, cumulus 0.47 |
+  | Kaleidosonic | 325 | the kaleidoscope, 1.66 ms of a 2.68 ms scene pass; the chain-8 trance 1.15× at rest (§10a) |
+  | Summer | 332 | the meadow 1.12, the woods 0.29, the sky 0.26 |
+  | Sunbraid | 337 | the land mesh 1.29, light in the air 0.39; wet weather 1.17× (§10a) |
+  | Moonlit Greenhouse | 339 | one half-size quad pass 1.04 ms |
+  | Sunfall | 349 | six instanced jungle sets, about 1.1 together; a full-size quad pass 0.62 |
+  | Spring | 351 | the meadow 0.49, the river 0.41, the forest 0.28 |
+  | Murmuration | 380 | not profiled: profile first. The audit found its 4× canvas under a post chain, where the 4× changes no pixel (§9b) |
+  | High Coast | 387 | the final canvas pass 0.84 (a copy elsewhere costs 0.05-0.10), the sea 0.35 |
+
+  Neon Quarter (432) is next above the line.
+- **Looks may change, if each theme stays itself and at least as stunning.** The owner, 2026-12-05: the
+  themes do not need to look exactly as they do today, but they need to be similar and visually
+  stunning, equally or more; be smart when optimizing, and use the work to make them more beautiful.
+  So every part is a lever: the scene pass's MSAA and pixel ratio, how grass, barley and land are drawn,
+  distance detail, half-size passes, the shape of an effect. Each is judged by the result, not by pixel
+  equality. Smartest first: work that changes no pixel, then what looks the same, then what looks
+  different and at least as good. Never a plain trim that leaves a theme poorer. This replaces the
+  earlier rule that High stays pixel-identical.
+- **Every change shows its before and after**: an interleaved A/B against main (three rounds for
+  CPU-bound themes, queue item 9) and screenshots at the same moments, at rest and in an effect, beside
+  the shots in `C:\Users\olovm\bench-runs\theme-fleet-2026-12\bench-out\perf-lidopen-high-vsync\shots\`.
+  The owner judges every change of look before it merges.
+- **Done for a theme**: the worst window at 400 or more on High uncapped; under 0.5 % late frames at
+  240 Hz; its tiers still in order; the screenshots approved.
+- **Order**: one theme, or one shared change, per branch from origin/main. Push each branch, and merge
+  only when the owner says.
+  0. The freeze check at vsync (queue item 8, about 30 minutes). If any load freezes, it comes first.
+  1. Thermal Bloom, Grainfields, Fluid Dreams: the slowest three, and they stutter or hitch at 240 Hz
+     (queue items 1, 2).
+  2. Verdant Hills, Kaleidosonic, Summer, Sunbraid (judge it in wet weather, item 6), Moonlit
+     Greenhouse, Sunfall, Spring.
+  3. Murmuration (profile first), High Coast.
+  4. One branch for the hitches and loads that change no pixel: Winter's fox fur pipeline, the
+     first-use pipelines, Neon Quarter's shops built twice, Rainbark's near trunks (items 2, 3).
+  5. Forest and Fall: main-thread bound, they miss 240 Hz in their storms (item 1).
+  6. The tiers: Ultra and Extreme against the new High, and the four themes out of order (item 5).
+
+  About one session per theme: the GPU benches run one at a time on this machine.
 
 ## 1. Where it stands
 
@@ -33,9 +89,8 @@ High, Performance mode 175 W, on AC, dGPU only (record §1 has the table, §2 th
 ## 2. The queue, ranked by what a player would feel most
 
 Each item: what a player would feel, the numbers (record section), the cause as far as it is known
-(**measured** or **suspected**), and what to do first. Optimization must keep every theme's look and
-effects (no-pixel-change fixes first); prove each change with an interleaved A/B against main (three
-rounds for CPU-bound themes, item 9) and a screenshot comparison.
+(**measured** or **suspected**), and what to do first. The plan above sets the order of work and the
+rules for the look; this queue holds the detail.
 
 1. **Stutter at 240 Hz: Fluid Dreams, Thermal Bloom, Forest.** Measured on the panel in three runs
    (record §7b): in their storms, Fluid Dreams drops 2.0-2.4 % of frames (storm 2), Thermal Bloom
@@ -83,8 +138,8 @@ rounds for CPU-bound themes, item 9) and a screenshot comparison.
    window, is 60-93 % of their GPU time. Inside it: Sunbraid's land 1.29 ms, Summer's meadow 1.12,
    Verdant Hills' near grass 0.90, Grainfields' nearest barley 0.74, Spring's meadow 0.49 and river 0.41.
    **High Coast's final canvas pass costs 0.84 ms** where a copy elsewhere costs 0.05-0.10: worth a look
-   first. The pass's pixel ratio and MSAA change pixels, so they are the owner's call; the shaders
-   inside it come first.
+   first. Under the plan above, the pass's pixel ratio and MSAA are levers like any other, judged by
+   the look.
 
 5. **The tiers.** Measured (record §9a): Minimal, Low and Medium hold 240 everywhere, so the tiers to
    work on are the top two and the order:
@@ -189,18 +244,39 @@ depend on it. **Measure anything at the panel's cadence with the lid open.** Day
 
 ## 5. Starter prompt for the optimization session
 
-Paste as is, when the owner says to start:
+Paste as is, when the owner says to start (it follows the plan at the top of this page):
 
 ```text
-Optimize the theme fleet toward 240 fps on High from docs/THEME_FLEET_240_HANDOVER_2026-12.md (branch
-perf/fleet-baseline-2026-12, docs and reports only, or main once it is merged). Read the handover's queue
-(§2) and the record docs/THEME_FLEET_240_2026-12.md (§7b, §11 for the measured causes), and ADR-0016.
+Optimize the theme fleet: every theme at least 400 fps on High, and every theme at least as visually
+stunning as today, or more.
 
-Work the queue top first. Every theme keeps its look and effects: no-pixel-change fixes first; anything
-that changes pixels (pixel ratio, MSAA, removing parts) only with my approval. Prove each change with an
-interleaved A/B against main (three rounds for CPU-bound themes) on the quiet machine in Performance
-mode with the lid open, and a screenshot comparison against the shots in
-C:\Users\olovm\bench-runs\theme-fleet-2026-12\bench-out\perf-lidopen-high-vsync\shots\. Judge 240 at the panel's cadence (under 0.5 % late frames in
-every window, --vsync=1 --target-fps=240) and keep the uncapped worst window from falling. One theme or
-one shared change per branch; record the before and after in the record.
+Read first: the plan at the top of docs/THEME_FLEET_240_HANDOVER_2026-12.md and its queue (§2), the
+record docs/THEME_FLEET_240_2026-12.md (§5 for the fleet, §7b for 240 Hz, §11 for where the time goes)
+and ADR-0016. They live on branch perf/fleet-baseline-2026-12 (docs and reports only); if it is not
+merged into main yet, merge it into your work branch first. Raw data and bench tools:
+C:\Users\olovm\bench-runs\theme-fleet-2026-12\.
+
+Conditions: Performance mode, on AC, the lid open (the panel at 240 Hz), quiet machine. Start the
+loggers as handover §3 shows, and stop your own servers and loggers by PID when you are done.
+
+Step 0, the freeze check (queue item 8): about 100 loads of Shifting Sands and Verdant Hills at
+--vsync=1. If any load freezes, stop and tell me. If none does, add the count to the record's §13.
+
+Then the twelve themes under 400, in the plan's order: Thermal Bloom, Grainfields, Fluid Dreams; then
+Verdant Hills, Kaleidosonic, Summer, Sunbraid, Moonlit Greenhouse, Sunfall, Spring; then Murmuration
+(profile it first) and High Coast. Start each theme from what the record measured.
+
+The look: a theme may change, but it must stay itself (the same place, the same character) and be at
+least as visually stunning; use the work to make it more beautiful where you can. Be smart: what
+changes no pixel first, then what looks the same, then what looks different and at least as good;
+never a plain trim that leaves a theme poorer. MSAA, pixel ratio, how grass and land are drawn,
+distance detail, half-size passes and an effect's shape are all levers, judged by the result.
+
+Done for a theme: the uncapped worst window at 400 or more on High, under 0.5 % late frames at 240 Hz
+(--vsync=1 --target-fps=240), its tiers still in order, proven by an interleaved A/B against main
+(three rounds for CPU-bound themes), and before/after screenshots at the same moments (at rest and in
+an effect) beside the shots in
+C:\Users\olovm\bench-runs\theme-fleet-2026-12\bench-out\perf-lidopen-high-vsync\shots\. Show me every
+change of look. One theme per branch from origin/main; record the before and after in the record.
+Push, but don't merge until I say so.
 ```
