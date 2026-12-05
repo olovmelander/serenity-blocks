@@ -1,9 +1,14 @@
 /* eslint-disable import/no-unresolved, import/no-extraneous-dependencies */
 /**
  * Moonlit Waters — a full moon over a quiet sea at night, seen through a long lens from a few
- * metres above the water.
- * Inhale: the moonlight swells, an ice halo opens round the moon and the moon-path widens into a
- * field of sparkles. Hold: the sea stills. Exhale: the path narrows and dims.
+ * metres above the water. Silver on navy: the picture is the moon and its path.
+ *
+ * The breath is the moonlight. Inhale: the moon's glow swells and reaches further, the whole night
+ * air lifts, the cloud banks' silver linings brighten, the stars come up a little, the ice halo
+ * opens, and the moon-path widens and runs down the water toward the eye. Hold: the night stands
+ * still (the stage slows its clock, and this world asks for a stiller hold than most), the stars
+ * stop twinkling and the water between the sparkles takes a steady sheen. Exhale: the light draws
+ * back, the path narrows and withdraws to a short column of glints far out under the moon.
  *
  * The sea is ray-traced, not painted. Every pixel below the horizon is a point on the water
  * plane; its normal comes from a sum of directional waves, from long swell to short ripples, and
@@ -15,25 +20,33 @@
  * is dealt out as countless tiny points that come and go, and the nearest of them, too close for
  * a lens focused on the moon, swell into soft bokeh discs.
  *
- * The sky: a moon with the near side's real maria and ray craters, an aureole, a 22° ice halo
- * that opens with the in-breath, stars washed out near the moon, two decks of cloud in
- * perspective with silver edges where they pass the moon, a low cloud bank far out either side of
- * the moon's open horizon, and islands standing in a band of sea mist.
+ * The sky (its parts are in moonlit-sky.js): the moon with the near side's real plains and ray
+ * craters, an aureole, an ice halo, stars of every brightness washed out near the moon, banks of
+ * billowed cloud seen from the side with the moon behind them (silver edges, lit flanks, dark
+ * hearts, a faint corona where thin cloud passes close to the moon), a low cloud bank far out
+ * either side of the moon's open horizon, and islands standing in a band of sea mist.
  *
  * Moods (MOODS): the full moon of the poster; a thin crescent under the Milky Way; a harvest moon
- * just risen, amber over a road of gold; a misty night where fog banks roll over the islands and a
- * lighthouse's slow beam turns in them. A far light burns at sea (a boat's lantern, a lamp on the
- * shore) with its column in the water. Now and then a meteor crosses the sky, a fish jumps in the
- * moon-path and its rings spread through the glitter, or a cloud drifts across the moon and the
- * moonlight dims and returns over seconds (timed per visit by `u.seed`, gone under reduced motion).
+ * just risen, amber over a road of gold; a misty night where fog lies over the islands and a
+ * lighthouse's slow beam turns in it. A far light burns at sea (a boat's lantern, a lamp on the
+ * shore) with its column in the water.
+ *
+ * Airs (AIRS): while a practice runs, every mood turns slowly through five states of the night:
+ * clear, a veil of ice cloud (the halo stands whole), broken cloud on a freshening wind, the deep
+ * clear small hours with the moon higher over a glassy sea, and sea smoke on the horizon.
+ *
+ * Now and then a meteor crosses the sky, a fish jumps in the moon-path and its rings spread
+ * through the glitter, or a cloud drifts across the moon and the moonlight dims and returns over
+ * seconds (timed per visit by `u.seed`, gone under reduced motion).
  */
 import {
-    Fn, If, cos, dot, exp, float, mix, normalize, reflect, sin, smoothstep, sqrt, step, vec2, vec3,
+    Fn, If, cos, dot, exp, float, mix, normalize, reflect, sin, smoothstep, sqrt, vec2, vec3,
 } from 'three/tsl';
+import { createAirs } from '../stage/breath-airs.js';
 import {
-    backdropPoint, eventWindow, fadeOut, fbm, fresnel, gnoise, hash21, shootingStar, softStep, starfield, voronoi,
-    warpedFbm,
+    backdropPoint, eventWindow, fadeOut, fbm, fresnel, gnoise, hash21, shootingStar, softStep, voronoi,
 } from '../stage/breath-tsl.js';
+import { moonFace, nightStars, puffs } from './moonlit-sky.js';
 
 /** Focal length in hero units (the screen's short half-axis is 1) on a wide screen: a long lens — big moon, long path. */
 const LENS = 5;
@@ -52,8 +65,9 @@ const MOON_GLINT = 6;
 const SPARKLE_SHARE = 0.7;
 const SPARKLE = 4;
 
-const MOON_HIGHLAND = vec3(1.0, 0.955, 0.87);
-const MOON_MARE = vec3(0.64, 0.63, 0.62);
+/** Where the cloud field is cut into banks: lower, and more of the sky is cloud. */
+const CLOUD_CUT = 0.615;
+
 const DEEP = vec3(0.0010, 0.0028, 0.0068);
 const SUBSURFACE = vec3(0.003, 0.012, 0.016);
 const LAND = vec3(0.0024, 0.0038, 0.0082);
@@ -79,32 +93,6 @@ const WAVES = Array.from({ length: 22 }, (_, i) => {
         phase: (i * 2.17) % (2 * Math.PI),
     };
 });
-
-/** The near side's dark plains, [x, y, rx, ry, weight] on the unit disc (x east, y north), as seen from the north. */
-const MARIA = [
-    [-0.23, 0.54, 0.31, 0.28, 1.0], // Imbrium
-    [0.27, 0.47, 0.18, 0.17, 1.15], // Serenitatis
-    [0.49, 0.15, 0.18, 0.22, 1.15], // Tranquillitatis
-    [0.84, 0.3, 0.075, 0.14, 1.3], // Crisium
-    [0.79, -0.14, 0.13, 0.22, 1.0], // Fecunditatis
-    [0.56, -0.26, 0.08, 0.09, 0.8], // Nectaris
-    [-0.72, 0.25, 0.22, 0.45, 0.9], // Procellarum
-    [-0.51, 0.1, 0.16, 0.16, 0.8], // Insularum
-    [-0.27, -0.34, 0.22, 0.17, 0.7], // Nubium
-    [-0.39, -0.18, 0.11, 0.09, 0.7], // Cognitum
-    [-0.57, -0.41, 0.09, 0.1, 0.72], // Humorum
-    [0.0, 0.83, 0.42, 0.055, 0.6], // Frigoris
-    [0.06, 0.23, 0.13, 0.06, 0.6], // Vaporum
-    [0.0, 0.03, 0.08, 0.06, 0.4], // Sinus Medii
-];
-/** Bright young craters and their ray systems: [x, y, reach of the rays, brightness, seed]. */
-const RAY_CRATERS = [
-    [-0.144, -0.686, 0.95, 1.0, 1], // Tycho
-    [-0.338, 0.167, 0.45, 0.7, 2], // Copernicus
-    [-0.61, 0.14, 0.28, 0.5, 3], // Kepler
-    [-0.675, 0.4, 0.12, 0.9, 4], // Aristarchus
-    [0.7, 0.277, 0.25, 0.5, 5], // Proclus
-];
 
 /** A Lorentzian lobe 1 / (1 + (d/w)²) of a squared distance: soft, long-tailed, and no cusp at d = 0. */
 const lorentz = (d2, w) => float(1).div(d2.mul(1 / (w * w)).add(1));
@@ -135,63 +123,13 @@ function blurredLobe(d, w, bx, by) {
     return w2.div(ax2.mul(ay2).sqrt()).div(q2.add(1));
 }
 
-/** The moon's face at disc point q (|q| <= 1): maria, crater-pocked highlands, ray craters, a faint limb. */
-function moonFace(q) {
-    const nz = float(1).sub(dot(q, q)).max(0).sqrt()
-        .toVar();
-    const plains = float(0).toVar();
-    MARIA.forEach(([x, y, rx, ry, weight]) => {
-        const d = q.sub(vec2(x, y)).div(vec2(rx, ry));
-        plains.addAssign(exp(dot(d, d).negate()).mul(weight));
-    });
-    // Wandering shores: the plains' coastlines meander, but seen from Earth they fade over a
-    // little distance rather than ending in an ink line (a hard edge reads as paint, not basalt).
-    const ragged = fbm(q.mul(4.2).add(vec2(7.1, 2.3)), 4).sub(0.5).mul(0.4)
-        .add(gnoise(q.mul(16).add(vec2(2.9, 6.1))).sub(0.5).mul(0.12));
-    const mare = smoothstep(0.3, 0.66, plains.add(ragged)).toVar();
-    const grain = fbm(q.mul(9).add(vec2(1.3, 8.2)), 3).toVar();
-    // Old highlands are pocked with craters: bright rims, darker floors (no shadows at full moon).
-    const pits = voronoi(q.mul(6.5).add(1.7), float(0)).toVar();
-    const size = hash21(vec2(pits.z.mul(41), 5.5)).mul(0.22).add(0.2).toVar();
-    const rims = smoothstep(size.mul(0.55), size, pits.x).mul(fadeOut(size, size.mul(1.6), pits.x));
-    const floors = fadeOut(size.mul(0.2), size.mul(0.9), pits.x);
-    const pocks = rims.mul(0.035).sub(floors.mul(0.05)).mul(step(0.55, hash21(vec2(pits.z.mul(17), 9.1))));
-    const highland = MOON_HIGHLAND.mul(grain.mul(0.3).add(0.8).add(pocks.mul(float(1).sub(mare))));
-    // The plains differ too: some bluish (titanium-rich), some browner.
-    const basalt = float(0.97).sub(plains.min(1.4).mul(0.1)).sub(grain.mul(0.18)).mul(1.12);
-    const tone = mix(vec3(0.95, 0.97, 1.03), vec3(1.04, 1.0, 0.95), fbm(q.mul(2.3).add(vec2(4.4, 0.6)), 2));
-    const albedo = mix(highland, MOON_MARE.mul(tone).mul(basalt), mare).toVar();
-    const bright = float(0).toVar();
-    RAY_CRATERS.forEach(([x, y, reach, gain, seed]) => {
-        const off = q.sub(vec2(x, y)).toVar();
-        const d = off.length().max(1e-3).toVar();
-        // Rays are a function of direction only (a point on a circle fed to the noise: no seam).
-        const dir = off.div(d);
-        const streaks = smoothstep(0.5, 0.9, gnoise(dir.mul(2.4).add(seed * 7.3)))
-            .add(smoothstep(0.55, 0.9, gnoise(dir.mul(5).add(seed * 3.1))).mul(0.4));
-        // The rays start beyond the crater's own bright collar and fade with distance.
-        const fall = fadeOut(0, reach, d).mul(smoothstep(0.04, 0.16, d));
-        bright.addAssign(streaks.mul(fall).mul(fall).mul(0.26)
-            .add(exp(d.mul(d).mul(-1400)).mul(0.9))
-            .add(exp(d.mul(d).mul(-260)).mul(0.3))
-            .mul(gain));
-    });
-    // Small fresh craters: bright specks scattered over the highlands.
-    const cell = voronoi(q.mul(12).add(3.7), float(0));
-    const fresh = smoothstep(0.86, 0.98, hash21(vec2(cell.z.mul(37), 1.3))).mul(exp(cell.x.mul(cell.x).mul(-25)));
-    bright.addAssign(fresh.mul(float(1).sub(mare.mul(0.6))).mul(0.16));
-    // The full moon is nearly flat-lit: only a whisper of limb darkening.
-    const limb = mix(float(0.76), float(1), nz.sqrt());
-    return albedo.add(MOON_HIGHLAND.mul(bright).mul(0.5)).mul(limb);
-}
-
 /**
  * The versions of this world a visit can show (stage/breath-moods.js); the first is the poster's.
  * `moon`: where it stands (`at`, a fraction of the screen height, or `rise` above the horizon; `x`
  * across), its radius, the colour of its light, its face and its glints, how much light it gives
  * (`gain`), the ice halo (`ring`), and for a crescent how thin it is and where its lit limb faces;
- * `sky`: zenith, horizon, haze and cloud colours; `stars`; `milkyWay`; `clouds` how clear the
- * decks are (0 as drawn, higher thinner); `bank` the low cloud bank; `mist` the band of sea mist
+ * `sky`: zenith, horizon, haze and cloud colours; `stars`; `milkyWay`; `clouds` how clear of
+ * cloud banks the sky is (0 as drawn, higher clearer); `bank` the low cloud bank; `mist` the band of sea mist
  * on the horizon and `fog` banks of sea fog rolling over it; `beacon`: a far light (a boat's
  * lantern, a lighthouse with a slow beam through fog).
  */
@@ -258,7 +196,7 @@ export const MOODS = Object.freeze([
         },
         stars: 1.25,
         milkyWay: true,
-        clouds: 0.2,
+        clouds: 0.13,
         bank: 0.6,
         mist: 0.5,
         fog: 0,
@@ -293,11 +231,11 @@ export const MOODS = Object.freeze([
             zenith: [0.002, 0.0038, 0.013],
             horizon: [0.019, 0.018, 0.03],
             haze: [0.075, 0.042, 0.022],
-            cloud: [0.01, 0.009, 0.014],
+            cloud: [0.0095, 0.0058, 0.0036],
         },
         stars: 0.5,
         milkyWay: false,
-        clouds: 0.1,
+        clouds: 0.05,
         bank: 0.8,
         mist: 1,
         fog: 0,
@@ -355,15 +293,123 @@ export const MOODS = Object.freeze([
     },
 ]);
 
+/**
+ * The airs every mood passes through while a practice runs (stage/breath-airs.js): states of the
+ * night's light, weather and wind, as multipliers and offsets on the mood's own constants, so one
+ * list serves all four moods. The first is the mood as its poster shows it.
+ *   sky, haze   the sky's colour (a multiplier) and how much horizon haze there is
+ *   cloud       how much more (or less) of the sky the cloud banks take
+ *   veil        a thin sheet of ice cloud high up: it spreads the moonlight, thins the stars and
+ *               stands the ice halo round the moon
+ *   stars       how many stars the night shows
+ *   wind        how ruffled the sea is: a broad scattered path, or a narrow glassy one
+ *   mist        the band of sea mist on the horizon
+ *   lift        how much higher the moon has climbed (hero units)
+ *   moonTint    the colour of the moonlight
+ *   exposure, shadows, saturation   the lens (multipliers on the mood's grade)
+ */
+export const AIRS = Object.freeze([
+    {
+        id: 'clear',
+        name: 'Clear Night',
+        sky: [1, 1, 1],
+        haze: 1,
+        cloud: 0,
+        veil: 0,
+        stars: 1,
+        wind: 1,
+        mist: 1,
+        lift: 0,
+        moonTint: [1, 1, 1],
+        exposure: 1,
+        shadows: [1, 1, 1],
+        saturation: 1,
+    },
+    {
+        // A veil of ice cloud comes over: the moon wears its halo, the whole sky lifts to steel blue.
+        id: 'ice-veil',
+        name: 'Ice Veil',
+        sky: [1.16, 1.25, 1.34],
+        haze: 1.25,
+        cloud: -0.05,
+        veil: 1,
+        stars: 0.5,
+        wind: 0.9,
+        mist: 1.3,
+        lift: 0.015,
+        moonTint: [1.0, 0.99, 0.95],
+        exposure: 1.03,
+        shadows: [1.0, 1.0, 1.0],
+        saturation: 0.94,
+    },
+    {
+        // Broken cloud crosses on a freshening wind: silver linings, a broad scattered path.
+        id: 'broken-cloud',
+        name: 'Broken Cloud',
+        sky: [0.82, 0.88, 1.0],
+        haze: 0.9,
+        cloud: 0.09,
+        veil: 0.15,
+        stars: 0.8,
+        wind: 1.22,
+        mist: 0.85,
+        lift: 0.03,
+        moonTint: [0.95, 0.98, 1.04],
+        exposure: 0.98,
+        shadows: [0.97, 1.0, 1.04],
+        saturation: 1.04,
+    },
+    {
+        // The small hours: the cloud has gone, the moon stands higher over a glassy sea, and the
+        // sky is deep and full of stars.
+        id: 'deep-night',
+        name: 'Deep Night',
+        sky: [0.6, 0.76, 1.02],
+        haze: 0.7,
+        cloud: -0.2,
+        veil: 0,
+        stars: 1.8,
+        wind: 0.78,
+        mist: 0.7,
+        lift: 0.055,
+        moonTint: [0.92, 0.97, 1.06],
+        exposure: 0.96,
+        shadows: [0.95, 0.99, 1.05],
+        saturation: 1.08,
+    },
+    {
+        // Sea smoke: mist rises off the water, the horizon glows and the light turns to pewter.
+        id: 'sea-smoke',
+        name: 'Sea Smoke',
+        sky: [1.02, 1.09, 1.14],
+        haze: 1.8,
+        cloud: -0.07,
+        veil: 0.4,
+        stars: 0.65,
+        wind: 0.86,
+        mist: 2.1,
+        lift: 0.03,
+        moonTint: [1.04, 1.0, 0.94],
+        exposure: 1.02,
+        shadows: [1.02, 1.0, 0.98],
+        saturation: 0.9,
+    },
+]);
+
 export function createMoonlitWorld({ u, quality, mood }) {
     const look = MOODS.find((m) => m.id === mood?.id) ?? MOODS[0];
     const { moon } = look;
-    const MOONLIGHT = vec3(...moon.light);
-    const GLINT = vec3(...moon.glint);
+    const airs = createAirs(AIRS.map((air) => ({ ...air, ...look.airs?.[air.id] })), { seconds: 64 });
+    const A = airs.u;
     const ZENITH = vec3(...look.sky.zenith);
     const HORIZON_SKY = vec3(...look.sky.horizon);
     const HAZE = vec3(...look.sky.haze);
     const CLOUD = vec3(...look.sky.cloud);
+    const moonGain = Math.sqrt(moon.gain);
+    // A crescent's light is faint, so there the breath leans harder on it: its glow swells brighter
+    // and reaches further, the Milky Way and the stars lift with the in-breath, and the glints come
+    // brighter down the water. Only the crescent's night builds these.
+    const crescent = Boolean(moon.phase);
     const { octaves } = quality;
     // Lighter tiers drop the shortest ripples (their pixels could not show them); the slope those
     // ripples would have added stays, as roughness, so the path keeps its width on every tier.
@@ -377,14 +423,19 @@ export function createMoonlitWorld({ u, quality, mood }) {
     const backdrop = Fn(() => {
         const p = backdropPoint(u).toVar();
         const b = u.breathSoft.toVar();
+        // A held breath, lungs full: the picture stands still, and steadier.
+        const held = u.hold.mul(b).toVar();
+        const MOONLIGHT = vec3(...moon.light).mul(A.moonTint).toVar();
+        const GLINT = vec3(...moon.glint).mul(A.moonTint).toVar();
         // Layout follows the screen: the horizon sinks on tall screens (more sea), the moon stays upper-middle.
         const tall = u.ext.y.sub(1).max(0).toVar();
         const bottom = u.ext.y.negate().sub(u.focus).toVar();
         const yh = bottom.add(u.ext.y.mul(2).mul(tall.min(1.2).mul(0.1).add(HORIZON_AT))).toVar();
-        // The moon: high over the sea, or (a rising moon) a set height over the horizon.
-        const moonY = moon.rise ? yh.add(moon.rise) : bottom.add(u.ext.y.mul(2 * moon.at));
+        // The moon: high over the sea, or (a rising moon) a set height over the horizon. It climbs
+        // a little as the night's airs turn.
+        const moonY = (moon.rise ? yh.add(moon.rise) : bottom.add(u.ext.y.mul(2 * moon.at))).add(A.lift);
         const moonC = vec2(moon.x, moonY).toVar();
-        const radius = tall.mul(0.035).add(moon.radius).mul(b.mul(0.025).add(1)).toVar();
+        const radius = tall.mul(0.035).add(moon.radius).mul(b.mul(0.03).add(1)).toVar();
         // Tall screens get a longer lens: the sea at the bottom stays far enough away to keep fine
         // ripples (no magnified blobs), and the moon-path runs all the way down the frame.
         const lens = tall.mul(0.5 * LENS).add(LENS).toVar();
@@ -398,15 +449,20 @@ export function createMoonlitWorld({ u, quality, mood }) {
         const passAt = vec2(mix(float(-1.7), float(1.7), pass.y), passY).mul(radius)
             .toVar();
         const dim = passing.mul(exp(dot(passAt, passAt).div(radius.mul(radius).mul(1.3)).negate())).mul(0.6).toVar();
-        const glow = b.mul(1.0).add(0.5).mul(float(1).sub(dim)).toVar();
+        // The breath is the moonlight: everything the moon lights swells with it. `glow` is its
+        // strength, `swell` how far it reaches, `skyLift` what it does to the whole night air.
+        const glow = b.mul(0.88).add(0.62).mul(float(1).sub(dim)).toVar();
+        const swell = (crescent ? b.mul(1.1).add(0.5) : b.mul(0.55).add(0.75)).toVar();
+        const kindle = crescent ? b.mul(0.9).add(0.5).toVar() : null;
+        const skyLift = b.mul(0.6).add(0.95).mul(float(1).sub(dim.mul(0.4))).toVar();
 
         /** The night sky's gradient at elevation e above the horizon (screen units), brighter toward the moon. */
         const skyGradient = (e, x) => {
             const up = e.max(0);
-            const base = mix(HORIZON_SKY, ZENITH, float(1).sub(exp(up.mul(-2))));
+            const base = mix(HORIZON_SKY, ZENITH, float(1).sub(exp(up.mul(-2)))).mul(A.sky);
             const mx = x.sub(moon.x);
             const moonward = exp(mx.mul(mx).mul(-0.8)).mul(0.8).add(0.45);
-            return base.add(HAZE.mul(exp(up.mul(-9))).mul(moonward).mul(b.mul(0.3).add(0.85)));
+            return base.mul(skyLift).add(HAZE.mul(A.haze).mul(exp(up.mul(-9))).mul(moonward).mul(b.mul(0.5).add(0.8)));
         };
 
         /** Islands on the horizon, far to near, at sky point (x, elevation); `blur` softens their outline (reflections). */
@@ -465,13 +521,15 @@ export function createMoonlitWorld({ u, quality, mood }) {
         const mist = (x, dy) => {
             const haze = vec3(0).toVar();
             If(dy.abs().lessThan(0.45), () => {
-                // Thin above the horizon, deeper over the water (the far sea is foreshortened under it).
-                const width = mix(float(0.07), float(0.024), smoothstep(-0.004, 0.004, dy));
+                // Thin above the horizon, deeper over the water (the far sea is foreshortened under
+                // it); the band stands a little taller on the in-breath.
+                const width = mix(float(0.07), float(0.024), smoothstep(-0.004, 0.004, dy)).mul(b.mul(0.3).add(0.88));
                 const lay = float(1).div(dy.mul(dy).div(width.mul(width)).add(1)).mul(fadeOut(0.25, 0.45, dy.abs()));
                 const drift = fbm(vec2(x.mul(1.3).add(seaT.mul(0.008)), dy.mul(9).add(3.3)), 3);
                 const mx = x.sub(moon.x);
                 const moonward = exp(mx.mul(mx).mul(-0.9)).mul(1.4).add(0.5);
-                haze.assign(HAZE.mul(lay).mul(drift.mul(1.2).add(0.2)).mul(moonward).mul(glow.mul(0.6).add(0.6))
+                haze.assign(HAZE.mul(lay).mul(drift.mul(1.2).add(0.2)).mul(moonward).mul(glow.mul(0.7).add(0.5))
+                    .mul(A.mist)
                     .mul(look.mist));
             });
             return haze;
@@ -498,22 +556,44 @@ export function createMoonlitWorld({ u, quality, mood }) {
             const e = p.y.sub(yh).max(0).toVar();
             const toMoon = p.sub(moonC).toVar();
             const dist = toMoon.length().toVar();
-            const out = dist.sub(radius).max(0).toVar();
+            const away = toMoon.div(dist.max(1e-3)).toVar();
+            // How far outside the moon's light this is: outside the disc, or (a crescent) outside the
+            // lit limb, which is where its glow comes from; the dark of the disc wears none.
+            const out = (moon.phase
+                ? p.sub(moonC.add(vec2(moon.phase.limb[0], moon.phase.limb[1]).mul(radius.mul(0.72)))).length()
+                    .sub(radius.mul(0.3))
+                : dist.sub(radius)).max(0).toVar();
             const out2 = out.mul(out).toVar();
+            const out2s = out2.div(swell.mul(swell)).toVar();
+            const aloft = smoothstep(0.02, 0.22, e).toVar();
+            const wind = seaT.mul(0.0045).toVar();
             const c = skyGradient(e, p.x).toVar();
+            // A veil of ice cloud, high up: long soft streaks leaning across the sky. It spreads
+            // the moonlight into a broad glow and thins the stars behind it.
+            const veilAt = vec2(
+                p.x.mul(0.5).add(e.mul(0.45)).add(wind.mul(1.6)).add(visit.mul(9)),
+                e.mul(2.6).sub(p.x.mul(0.22)).add(4.4),
+            );
+            const veil = smoothstep(0.26, 0.8, fbm(veilAt, 3)).mul(0.8).add(0.2).mul(A.veil)
+                .mul(aloft)
+                .toVar();
             // The aureole and the moonlit air around it; its reach grows with the in-breath as well as
             // its brightness: the moonlight swells.
-            const swell = b.mul(0.45).add(0.8);
-            const out2s = out2.div(swell.mul(swell));
             const halo = lorentz(out2, 0.035).mul(0.16).add(lorentz(out2s, 0.13).mul(0.07))
                 .add(lorentz(out2s, 0.32).mul(0.03))
-                .add(lorentz(dist.mul(dist), 0.7).mul(0.022 * (moon.aureole ?? 1)))
+                .add(lorentz(dist.mul(dist).div(swell.mul(swell)), 0.7).mul(0.026 * (moon.aureole ?? 1)))
+                .add(lorentz(out2s, 0.26).mul(veil).mul(0.075))
                 .toVar();
             // In fog the moon wears a broad corona.
             if (look.fog > 0) halo.addAssign(lorentz(out2s, 0.22).mul(0.08 * look.fog));
-            c.addAssign(MOONLIGHT.mul(halo).mul(glow).mul(Math.sqrt(moon.gain)));
-            // Stars: drowned by moonlight near the moon and by the haze low down.
-            const starVeil = smoothstep(0.04, 0.4, e).mul(smoothstep(radius.mul(1.6), radius.mul(6), dist)).toVar();
+            const aureole = MOONLIGHT.mul(halo.add(vec3(0.8, 0.92, 1.12).mul(veil).mul(0.006))).mul(glow).mul(moonGain);
+            c.addAssign(kindle ? aureole.mul(kindle) : aureole);
+            // Stars: drowned by moonlight near the moon, by the haze low down and by the veil; the
+            // whole field lifts a little with the breath and steadies while it is held.
+            const starVeil = smoothstep(0.04, 0.4, e).mul(smoothstep(radius.mul(1.6), radius.mul(6), dist))
+                .mul(float(1).sub(veil.mul(0.55))).mul(crescent ? b.mul(0.5).add(0.68) : b.mul(0.3).add(0.8))
+                .toVar();
+            const starCount = A.stars.mul(0.6 * look.stars).toVar();
             if (look.milkyWay) {
                 // The Milky Way stands up out of the sea on the left and leans across the sky: a band
                 // of unresolved stars split by dark dust lanes, warm and brightest toward its core
@@ -536,10 +616,11 @@ export function createMoonlitWorld({ u, quality, mood }) {
                     band.assign(light.mul(core).mul(clouds.mul(1.4).sub(0.15).max(0))
                         .mul(float(1).sub(dust.mul(0.85))));
                 });
-                c.addAssign(band.mul(smoothstep(0.0, 0.12, e)).mul(smoothstep(radius.mul(1.2), radius.mul(4), dist)));
-                c.addAssign(starfield(p, u, core.mul(1.1).add(1).mul(0.6 * look.stars)).mul(starVeil));
+                c.addAssign(band.mul(smoothstep(0.0, 0.12, e)).mul(smoothstep(radius.mul(1.2), radius.mul(4), dist))
+                    .mul(A.stars.min(1.3)).mul(b.mul(0.6).add(0.62)));
+                c.addAssign(nightStars(p, u, core.mul(1.1).add(1).mul(starCount), held).mul(starVeil));
             } else {
-                c.addAssign(starfield(p, u, 0.6 * look.stars).mul(starVeil));
+                c.addAssign(nightStars(p, u, starCount, held).mul(starVeil));
             }
             // Now and then a meteor.
             c.addAssign(shootingStar(p, u, {
@@ -553,21 +634,32 @@ export function createMoonlitWorld({ u, quality, mood }) {
                 color: [0.85, 0.92, 1.0],
                 gain: 1.1,
             }).mul(starVeil.mul(0.6).add(0.4)));
-            if (moon.ring > 0) {
-                // A 22 degree ice halo opens with the in-breath: a sharp, faintly red inner edge, a soft blue-white outside.
-                const ringR = mix(float(0.34), float(0.6), b).add(tall.mul(0.05)).toVar();
+            // The ice halo: a ring of light round the moon that opens with the in-breath, a faintly
+            // red inner edge, blue-white outside. It stands whole in a veil; in clear air a full
+            // moon wears only a faint one. Both its edges are soft, so the sky inside it never
+            // reads as a dark disc.
+            {
+                const ringGain = A.veil.mul(0.55 + 0.45 * moon.ring).add(0.34 * moon.ring);
+                const ringR = mix(float(0.42), float(0.55), b).add(tall.mul(0.05)).toVar();
                 const dd = dist.sub(ringR).toVar();
-                const width = mix(float(0.02), float(0.09), smoothstep(-0.01, 0.01, dd));
+                const width = mix(float(0.055), float(0.12), smoothstep(-0.04, 0.04, dd));
                 const ring = exp(dd.mul(dd).div(width.mul(width)).negate());
-                const veil = gnoise(toMoon.div(dist.max(1e-3)).mul(2.2).add(vec2(seaT.mul(0.003), 4.4))).mul(1.2)
-                    .max(0.3);
-                const tint = mix(vec3(1.0, 0.78, 0.6), vec3(0.75, 0.86, 1.0), smoothstep(-0.01, 0.07, dd));
-                c.addAssign(tint.mul(ring).mul(veil).mul(smoothstep(0.08, 0.85, b)).mul(0.045 * moon.ring));
+                const broken = gnoise(away.mul(2.2).add(vec2(seaT.mul(0.003), 4.4))).mul(0.9).add(0.3);
+                const tint = mix(vec3(1.0, 0.82, 0.68), vec3(0.76, 0.87, 1.0), smoothstep(-0.03, 0.06, dd));
+                const open = smoothstep(0.05, 0.85, b).mul(A.veil.mul(0.25).oneMinus()).add(A.veil.mul(0.25));
+                c.addAssign(tint.mul(MOONLIGHT).mul(ring).mul(broken).mul(ringGain)
+                    .mul(open)
+                    .mul(aloft)
+                    .mul(0.05 * moonGain));
             }
+            // The sky as it stands behind the moon's disc: what a cloud's body darkens.
+            const behind = c.toVar();
             // The moon.
             If(dist.lessThan(radius.add(u.px.mul(3))), () => {
                 const q = toMoon.div(radius).toVar();
-                let face = moonFace(q).mul(vec3(...moon.face)).mul(b.mul(0.12).add(1).mul(0.8));
+                // The disc keeps its own colour through the airs (half their tint): it is the moon.
+                let face = moonFace(q).mul(vec3(...moon.face)).mul(A.moonTint.mul(0.5).add(0.5))
+                    .mul(b.mul(0.2).add(0.94).mul(0.8));
                 if (moon.phase) {
                     // A crescent, lit by the sun below the horizon; the rest of the disc in earthshine.
                     const { thin, limb } = moon.phase;
@@ -583,42 +675,63 @@ export function createMoonlitWorld({ u, quality, mood }) {
                 }
                 c.assign(mix(c, face, softStep(0, radius.sub(dist), u, 1.2)));
             });
-            // Two decks of cloud in perspective, thinned round the moon; their thin edges near the
-            // moon light up silver with forward-scattered moonlight. Each visit has its own sky.
-            const clearing = float(1).sub(exp(dist.mul(dist).div(radius.mul(radius).mul(7)).negate()).mul(0.75));
-            const aloft = smoothstep(0.02, 0.22, e).toVar();
-            const forward = lorentz(out2, 0.08).mul(1.5).add(lorentz(out2, 0.32).mul(0.3));
-            const silver = MOONLIGHT.mul(forward).mul(glow).mul(Math.sqrt(moon.gain)).toVar();
-            const deck = (scale, aspect, lift, speed, seed, count) => {
-                const depth = float(1).div(e.add(lift));
-                const drift = seaT.mul(speed);
-                const q = vec2(p.x.mul(depth).mul(aspect), depth.mul(2.4)).mul(scale).add(vec2(drift, seed));
-                return warpedFbm(q, drift.mul(0.4).add(seed), count);
-            };
-            const clear = look.clouds;
-            const highSeed = visit.mul(23).add(11.7);
-            const lowSeed = visit.mul(17).add(3.1);
-            const highField = deck(0.7, 0.5, 0.55, 0.0032, highSeed, Math.max(3, octaves - 1));
-            const highDeck = smoothstep(0.5 + clear, 0.82 + clear, highField)
-                .mul(clearing).mul(aloft).mul(0.7);
-            const lowDeck = smoothstep(0.5 + clear, 0.72 + clear, deck(1.0, 0.9, 0.4, 0.005, lowSeed, octaves))
-                .mul(clearing).mul(aloft);
-            [highDeck, lowDeck].forEach((density) => {
-                const dens = density.toVar();
-                const edge = dens.mul(float(1).sub(dens)).mul(4);
-                const body = CLOUD.mul(float(1).sub(dens.mul(0.45))).add(silver.mul(edge.mul(0.9).add(0.2)));
-                c.assign(mix(c, body, float(1).sub(exp(dens.mul(-2.6)))));
-            });
+            // Banks of cloud, seen from the side as a long lens sees them: where a slow field says
+            // cloud gathers, billows build its body. The moon stands behind them, so their thin
+            // edges burn silver, their moon-facing flanks are lit and their hearts stay dark; the
+            // light they catch falls off with their distance from the moon, and it reaches further
+            // on the in-breath. Each visit has its own sky.
+            const clearing = float(1).sub(exp(dist.mul(dist).div(radius.mul(radius).mul(6)).negate()).mul(0.86));
+            const forward = lorentz(out2, 0.09).mul(0.95).add(lorentz(out2s, 0.34).mul(0.32)).toVar();
+            const silver = MOONLIGHT.mul(glow).mul(moonGain).toVar();
+            const cloudTone = CLOUD.mul(A.sky).mul(skyLift).toVar();
+            const cq = vec2(p.x.add(wind).add(visit.mul(23)), e.add(visit.mul(3)).add(0.7)).toVar();
+            // Long banks: the slow field is drawn out along the horizon.
+            const mass = fbm(cq.mul(vec2(0.5, 1.5)).add(vec2(0, 3.1)), 3).toVar();
+            const bq = cq.mul(vec2(1.5, 2.1)).add(vec2(wind.mul(0.5), 7.7)).toVar();
+            // (Never fewer than four octaves: with three the billows are noodles, not cloud.)
+            const shape = puffs(bq, Math.max(4, octaves)).toVar();
+            // The same billows a step toward the moon: where they fall away, this flank faces it.
+            const shapeToward = puffs(bq.sub(away.mul(vec2(1.5, 2.1)).mul(0.05)), 3);
+            const field = mass.mul(0.7).add(shape.mul(0.42)).toVar();
+            const cut = A.cloud.negate().add(CLOUD_CUT + look.clouds).toVar();
+            // A nearly clear sky has no banks at all: the lone peaks a high cut leaves are blots.
+            const banked = smoothstep(-0.17, -0.07, A.cloud.sub(look.clouds));
+            const dens = smoothstep(cut, cut.add(0.15), field).mul(clearing).mul(aloft).mul(banked)
+                .toVar();
+            // How deep in the bank this is: 0 along its edge, 1 in its heart.
+            const heart = smoothstep(cut.add(0.08), cut.add(0.3), field).toVar();
+            const thin = dens.mul(float(1).sub(dens)).mul(4);
+            const facing = shape.sub(shapeToward).mul(6).add(0.45).saturate()
+                .toVar();
+            // Moonlight comes through where the bank is thin, most on the flank that faces the
+            // moon, and the billows' own relief shows in it.
+            const through = exp(heart.mul(-2.4)).mul(facing.mul(0.9).add(0.4)).mul(shape.mul(0.7).add(0.6));
+            // Thin cloud close to the moon wears a corona: the light it passes is blue-white by
+            // the limb and turns faintly amber a little way out, as real moonlit cloud does.
+            const ringed = out.mul(17).cos().mul(exp(out.mul(-6.5)).mul(0.13)).toVar();
+            const corona = vec3(ringed.negate(), ringed.mul(-0.3), ringed).add(1);
+            // The silver gathers close to the moon (the forward scatter, squared, falls off fast): far
+            // from it a bank is a dark shape against the night, as moonlit cloud is, never a lit
+            // daytime cumulus. Its body is the sky behind it darkened (deeper in its heart) and turned a
+            // little toward the cloud's own colour, so it sinks below the sky wherever it stands.
+            const near = forward.mul(forward).mul(1.1).toVar();
+            const lit = silver.mul(corona).mul(near).mul(through.mul(dens).add(thin.mul(0.45)))
+                .add(silver.mul(facing).mul(float(1).sub(heart.mul(0.6))).mul(near).mul(0.03));
+            const body = mix(behind.mul(0.5), cloudTone.mul(0.8), 0.22).mul(float(1).sub(heart.mul(0.35))).add(lit);
+            c.assign(mix(c, body, float(1).sub(exp(dens.mul(-2.8)))));
             // The cloud that now and then drifts across the moon: ragged, dark-bodied, silver-rimmed.
             If(passing.greaterThan(0.001), () => {
                 // Its billows travel with it; thin parts let the moon glow through.
                 const rel = p.sub(moonC.add(passAt)).div(radius.mul(vec2(3.2, 1.1))).toVar();
-                const shape = exp(dot(rel, rel).negate());
-                const rag = warpedFbm(rel.mul(vec2(2.6, 2.2)).add(vec2(pass.z.mul(30), 1.7)), seaT.mul(0.01), 4);
-                const dens = smoothstep(0.38, 0.72, rag).mul(smoothstep(0.08, 0.6, shape)).mul(passing).toVar();
-                const edge = dens.mul(float(1).sub(dens)).mul(4);
-                const body = CLOUD.mul(float(1).sub(dens.mul(0.45))).add(silver.mul(edge.mul(1.0).add(0.2)));
-                c.assign(mix(c, body, float(1).sub(exp(dens.mul(-2.8)))));
+                const form = exp(dot(rel, rel).negate());
+                const rag = puffs(rel.mul(vec2(2.4, 1.6)).add(vec2(pass.z.mul(30), seaT.mul(0.004).add(1.7))), 4);
+                const wisp = smoothstep(0.3, 0.75, rag.mul(form.mul(0.8).add(0.5))).mul(smoothstep(0.08, 0.6, form))
+                    .mul(passing)
+                    .toVar();
+                const edge = wisp.mul(float(1).sub(wisp)).mul(4);
+                const drifting = cloudTone.mul(float(1).sub(wisp.mul(0.45)))
+                    .add(silver.mul(forward).mul(edge.mul(1.0).add(0.2)));
+                c.assign(mix(c, drifting, float(1).sub(exp(wisp.mul(-2.8)))));
             });
             if (look.bank > 0) {
                 // A low bank of cloud far out over the sea, either side of the moon's open horizon: dark
@@ -636,7 +749,7 @@ export function createMoonlitWorld({ u, quality, mood }) {
                     const billow = fbm(vec2(p.x.mul(9), e.mul(26)).add(vec2(seaT.mul(0.006), 3.1)), 3);
                     const moonward = exp(bx.mul(bx).mul(-1.2)).toVar();
                     const crest = exp(crown.sub(e).max(0).mul(-45)).mul(moonward.mul(0.9).add(0.1)).mul(glow);
-                    const bank = mix(CLOUD, skyGradient(float(0), p.x), fadeOut(0.002, 0.05, e).mul(0.6))
+                    const bank = mix(cloudTone, skyGradient(float(0), p.x), fadeOut(0.002, 0.05, e).mul(0.6))
                         .mul(billow.mul(0.6).add(0.7))
                         .add(MOONLIGHT.mul(crest).mul(0.3));
                     c.assign(mix(c, bank, inside.mul(0.78 * look.bank)));
@@ -723,8 +836,9 @@ export function createMoonlitWorld({ u, quality, mood }) {
                 splash.assign(exp(d.mul(d).div(0.3).negate()).mul(fadeOut(0.04, 0.16, grow)).mul(jumping));
                 rings.mulAssign(fade.mul(jumping).mul(float(0.5).div(w)));
             });
-            // The sea roughens a touch on the in-breath: more facets find the moon, the path widens.
-            const gain = b.mul(0.6).add(0.75).toVar();
+            // The sea roughens on the in-breath, and with the night's wind: more facets find the
+            // moon, the path widens.
+            const gain = b.mul(0.7).add(0.7).mul(A.wind).toVar();
             const normal = normalize(vec3(sx.mul(gain).negate(), 1, sz.mul(gain).negate())).toVar();
             const bounce = reflect(ray, normal).toVar();
             // Where the reflected ray meets the painted sky (a ray bounced below the horizon meets the next wave: call it the horizon).
@@ -742,9 +856,10 @@ export function createMoonlitWorld({ u, quality, mood }) {
             // The reflected sky: averaged over the blur (the far sea mirrors higher, darker sky too).
             const mirror = skyGradient(er.add(by.mul(0.5)), s.x).toVar();
             const dm = s.sub(moonC).toVar();
-            mirror.addAssign(MOONLIGHT.mul(blurredLobe(dm, radius.add(0.05), bx, by).mul(0.12)
-                .add(blurredLobe(dm, radius.add(0.16), bx, by).mul(0.05))
-                .add(blurredLobe(dm, float(0.6), bx, by).mul(0.022))).mul(glow).mul(Math.sqrt(moon.gain)));
+            const moonInWater = MOONLIGHT.mul(blurredLobe(dm, radius.add(0.05), bx, by).mul(0.12)
+                .add(blurredLobe(dm, radius.add(swell.mul(0.2)), bx, by).mul(0.055))
+                .add(blurredLobe(dm, swell.mul(0.75), bx, by).mul(0.026))).mul(glow).mul(moonGain);
+            mirror.addAssign(kindle ? moonInWater.mul(kindle) : moonInWater);
             const shore = withLand(mirror, s.x, er, u.px.mul(1.5).add(by.mul(0.3)));
             const fres = fresnel(dot(ray, normal).negate(), 0.02).toVar();
             const water = DEEP.mul(float(1).sub(fres)).add(shore.mul(fres)).toVar();
@@ -764,12 +879,18 @@ export function createMoonlitWorld({ u, quality, mood }) {
             // each fading in and out over about a second as the facets come and go.
             const moonPath = radius.mul(b.mul(0.12).add(1)).toVar();
             // 0 at the horizon, 1 at the bottom of the screen.
-            const near = smoothstep(0.3, 1.0, below.div(yh.sub(bottom))).toVar();
+            const down = below.div(yh.sub(bottom)).toVar();
+            const near = smoothstep(0.3, 1.0, down).toVar();
             // A tall screen looks steeply down at its bottom, where few facets can tilt far enough to
             // catch the moon: lend the near water a little more light so the path runs all the way down.
             const reachDown = near.mul(tall).mul(0.7).add(1);
-            const glitter = blurredDisc(dm, moonPath, bx, by).mul(fres).mul(reachDown)
-                .mul(b.mul(0.8).add(0.45).mul(MOON_GLINT * moon.gain))
+            // The path's reach follows the breath: with empty lungs it lies far out, a short column
+            // of glints under the moon; the in-breath draws it down the water to the eye.
+            // (A long soft front: the glints at its edge come on over seconds, never in a line.)
+            const drawn = b.mul(1.25).add(0.08).toVar();
+            const reached = fadeOut(drawn, drawn.add(0.72), down).toVar();
+            const glitter = blurredDisc(dm, moonPath, bx, by).mul(fres).mul(reachDown).mul(reached)
+                .mul((crescent ? b.mul(0.9).add(0.4) : b.mul(0.62).add(0.58)).mul(MOON_GLINT * moon.gain))
                 .mul(float(1).sub(dim))
                 .toVar();
             // Where the light is densest the cells fill up, but never into one solid sheet.
@@ -790,7 +911,9 @@ export function createMoonlitWorld({ u, quality, mood }) {
                 const lit = mix(litNow, litNext, smoothstep(0, 1, tick.fract()));
                 const glint = exp(grid.x.mul(grid.x).mul(-20)).mul(hash21(vec2(grid.z.mul(29), 7.7)).mul(0.4).add(0.6));
                 const delivered = chance.mul(0.126 * SPARKLE);
-                const sheen = glitter.sub(delivered).max(0).mul(0.5);
+                // While the breath is held the water between the sparkles takes a steady sheen: a
+                // road of still silver under points that hardly move.
+                const sheen = glitter.sub(delivered).max(0).mul(0.5).add(glitter.mul(held).mul(0.1));
                 water.addAssign(GLINT.mul(sheen.add(glint.mul(lit).mul(SPARKLE))));
             });
             // Out-of-focus glints close to the lens: the long lens is focused on the moon, so the
@@ -829,7 +952,7 @@ export function createMoonlitWorld({ u, quality, mood }) {
                 const mq = vec2(p.x.div(lean).mul(0.6), float(0.9).div(lean)).add(vec2(seaT.mul(0.012), 0));
                 const wisps = smoothstep(0.5, 0.8, fbm(mq, 3)).mul(fadeOut(0.02, 0.3, below))
                     .mul(smoothstep(0.003, 0.02, below));
-                water.addAssign(HAZE.mul(wisps).mul(0.35 + look.fog * 0.6));
+                water.addAssign(HAZE.mul(wisps).mul(A.mist.mul(0.35 + look.fog * 0.6)));
             });
             sea.assign(water);
         });
@@ -841,11 +964,12 @@ export function createMoonlitWorld({ u, quality, mood }) {
             const dy = p.y.sub(yh).toVar();
             If(dy.lessThan(0.45).and(dy.greaterThan(-0.6)), () => {
                 const drift = seaT.mul(0.006).toVar();
-                const ridge = fbm(vec2(p.x.mul(1.3).add(drift).add(visit.mul(7)), 2.2), 3);
-                const top = smoothstep(0.3, 0.7, ridge).mul(0.3).add(0.015)
+                // Long low swells of fog, their tops soft and breathing a little higher on the in-breath.
+                const ridge = fbm(vec2(p.x.mul(0.8).add(drift).add(visit.mul(7)), 2.2), 2);
+                const top = smoothstep(0.25, 0.75, ridge).mul(0.2).add(0.05).mul(b.mul(0.14).add(0.93))
                     .toVar();
-                const inside = smoothstep(-0.06, 0.02, top.sub(dy));
-                const billow = fbm(vec2(p.x.mul(2.6).add(drift.mul(1.6)), dy.mul(5).sub(drift)).add(5.5), 3);
+                const billow = fbm(vec2(p.x.mul(2.6).add(drift.mul(1.6)), dy.mul(5).sub(drift)).add(5.5), 3).toVar();
+                const inside = smoothstep(-0.16, 0.03, top.sub(dy).add(billow.sub(0.5).mul(0.12)));
                 const deep = dy.min(0);
                 const over = float(1).div(deep.mul(deep).div(0.06).add(1));
                 const mx = p.x.sub(moon.x);
@@ -882,6 +1006,10 @@ export function createMoonlitWorld({ u, quality, mood }) {
         return col;
     })();
 
+    // The lens turns with the air: multipliers on the mood's own grade, written into arrays kept here.
+    const lensLook = {
+        exposure: 1, saturation: look.grade.saturation, shadows: [...look.grade.shadows],
+    };
     return {
         backdrop,
         bloom: {
@@ -890,5 +1018,15 @@ export function createMoonlitWorld({ u, quality, mood }) {
         grade: look.grade,
         camera: { dolly: 0.02, drift: [0.03, 0.01], period: 80 },
         exposure: 1.0,
+        // The 7-second hold is this rhythm's heart: the night stands nearly still through it.
+        hold: 0.8,
+        update(frame) {
+            airs.update(frame.air, frame.seed);
+            const { now } = airs;
+            lensLook.exposure = now.exposure;
+            lensLook.saturation = look.grade.saturation * now.saturation;
+            for (let i = 0; i < 3; i++) lensLook.shadows[i] = look.grade.shadows[i] * now.shadows[i];
+            frame.tune(lensLook);
+        },
     };
 }

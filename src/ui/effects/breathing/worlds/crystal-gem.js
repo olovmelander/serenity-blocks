@@ -20,7 +20,7 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-    Fn, If, Loop, cameraPosition, clamp, dot, exp, float, length, max, min, modelWorldMatrix,
+    Fn, If, Loop, cameraPosition, clamp, dot, exp, float, length, max, min, mix, modelWorldMatrix,
     modelWorldMatrixInverse, normalLocal, normalize, positionLocal, positionWorld, reflect, sin, smoothstep,
     sqrt, step, uniformArray, vec3, vec4,
 } from 'three/tsl';
@@ -266,7 +266,10 @@ const quartzInner = /* @__PURE__ */ Fn(([start, run, reach, beam, gains, coreCol
     const nearest = clamp(dot(start.xz, run.xz).negate().div(lateral), 0, reach);
     const closest = start.add(run.mul(nearest)).toVar();
     const miss = dot(closest.xz, closest.xz);
-    const chord = min(sqrt(float(Math.PI / CORE_SHARP).div(lateral)), reach);
+    // Seen end-on the thread would add up over its whole length into one hard point of light (a
+    // floating stone turning its axis toward the lens flashed): it never counts for more than a
+    // short stretch of itself.
+    const chord = min(sqrt(float(Math.PI / CORE_SHARP).div(lateral)), reach.min(0.16));
     const middle = exp(closest.y.mul(closest.y).mul(-4.5));
     const filament = exp(miss.mul(-CORE_SHARP)).mul(chord).mul(middle).mul(30);
     // The heart: a spindle of light at the centre, along the axis, multiplied by the facets.
@@ -290,7 +293,7 @@ const quartzInner = /* @__PURE__ */ Fn(([start, run, reach, beam, gains, coreCol
     const s = clamp(b.mul(e).sub(d).div(parallel), 0, reach);
     const at = start.add(run.mul(s)).toVar();
     const off = at.sub(beam.mul(dot(at, beam))).toVar();
-    const crossing = min(sqrt(float(Math.PI / BEAM_SHARP).div(parallel)), reach);
+    const crossing = min(sqrt(float(Math.PI / BEAM_SHARP).div(parallel)), reach.min(0.3));
     const ray = exp(dot(off, off).mul(-BEAM_SHARP)).mul(crossing).mul(4);
     return coreColor.mul(filament.add(body).mul(gains.x).add(heart.mul(gains.y)))
         .add(vec3(1, 0.98, 0.95).mul(ray).mul(gains.z))
@@ -320,16 +323,34 @@ const quartzInner = /* @__PURE__ */ Fn(([start, run, reach, beam, gains, coreCol
  *   light leaves by glows with the spectrum already separating inside it
  * @param {object} [options.stone] the quartz and its grotto's colours (see CLEAR_QUARTZ)
  * @param {boolean} [options.glint] now and then a glint runs up the stone's edges (a rare event)
+ * @param {number} [options.source] how much of the beam's source this stone mirrors: a small
+ *   stone that turns, or one of many, takes less, so no facet of it lights up all at once
+ * @param {object} [options.haze] the grotto's air between the lens and this stone: `colour` (a
+ *   function that returns a node) and `per` (how much of it a unit of distance beyond the hero
+ *   plane lays over the stone)
+ * @param {() => object} [options.rest] returns a node, 0..1: how far the light has gathered back.
+ *   A stone that has drunk the light keeps a little of it: its edges and its body glow on, softly
+ * @param {(z: object) => object} [options.floor] returns the floor's height (a node) at a world
+ *   depth `z`: nothing of the stone is drawn below it (a druse's points grow out of the floor)
+ * @param {() => object} [options.sunTint] returns a colour node the beam's light is multiplied by
+ *   (the world's airs turn the beam warmer or cooler)
+ * @param {{wide: number, gain: number}} [options.fire] how this stone's facets see the fan: its
+ *   bands `wide` times wider and `gain` times as bright (a small stone: no facet flashes)
+ * @param {{width: number, gain: number}} [options.edges] the line of light along the stone's
+ *   edges: its width in pixels (1.3 without) and its strength
  */
 export function createQuartzMaterial({
     u, solid, light, bounces = 3, dispersion = true, glow = 1, lit = 0, phantoms = false, exit = 0,
-    stone: palette = CLEAR_QUARTZ, glint: edgeGlint = false,
+    stone: palette = CLEAR_QUARTZ, glint: edgeGlint = false, source = 1, haze = null, rest = null, floor = null,
+    sunTint = null, fire = null, edges = null,
 }) {
     const tone = { ...CLEAR_QUARTZ, ...palette };
     const c3 = (rgb) => vec3(...rgb);
     const CORE_COLOR = c3(tone.core);
     const BODY_COLOR = c3(tone.body);
     const material = new THREE.MeshBasicNodeMaterial();
+    // A stone that grows out of the floor shows nothing of itself below it.
+    if (floor) material.maskNode = positionWorld.y.greaterThan(floor(positionWorld.z).add(0.03));
     material.colorNode = Fn(() => {
         const {
             fan, look, beam, sky,
@@ -337,7 +358,12 @@ export function createQuartzMaterial({
         const fanV = fan.toVar();
         const lookV = look.toVar();
         const beamV = beam.toVar();
-        const skyV = sky.toVar();
+        const skyV = (source === 1 ? sky : sky.mul(vec4(source, 1, 1, 1))).toVar();
+        // The fan as this stone's facets see it. A flat facet shows one direction of the grotto
+        // all over, so as the fan opens across that direction the whole facet would light at once:
+        // a small stone sees the fan's bands wider and fainter, and takes its colour as a slow wash.
+        const lookSeen = fire
+            ? vec4(lookV.x.mul(fire.wide), lookV.y.mul(fire.wide), lookV.z.mul(fire.gain), 0).toVar() : lookV;
         const centre = modelWorldMatrix.mul(vec4(0, 0, 0, 1)).xyz.toVar();
         const scale = length(modelWorldMatrix.mul(vec4(1, 0, 0, 0)).xyz).toVar();
         const toWorld = (d) => normalize(modelWorldMatrix.mul(vec4(d, 0)).xyz);
@@ -346,13 +372,13 @@ export function createQuartzMaterial({
         const env = (d) => prismEnvironment(
             toWorld(d),
             fanV,
-            lookV,
+            lookSeen,
             beamV,
             skyV,
             c3(tone.env.low),
             c3(tone.env.high),
             c3(tone.env.band),
-            c3(tone.sun),
+            sunTint ? c3(tone.sun).mul(sunTint()) : c3(tone.sun),
             c3(tone.fanTint),
         );
 
@@ -390,12 +416,13 @@ export function createQuartzMaterial({
 
         // The inner light swells with the breath; the beam's path through the stone is always lit.
         const breath = u.breathSoft;
-        const coreGain = breath.mul(breath).mul(1.3).add(0.3).mul(glow)
+        const coreGain = breath.mul(breath).mul(1.2).add(0.42).mul(glow)
             .toVar();
-        // The heart never quite goes out: it rests as a soft glow and swells on the in-breath.
-        const heartGain = breath.mul(breath).mul(1.1).add(0.5).mul(glow)
+        // The heart never goes out: it rests as a soft light of its own and swells on the in-breath.
+        const heartGain = breath.mul(breath).mul(0.95).add(0.78).mul(glow)
             .toVar();
-        const beamGain = skyV.x.mul(0.9).toVar();
+        // Only the crystal the beam passes through shows the beam's path inside it.
+        const beamGain = (exit > 0 ? skyV.x.mul(0.9) : float(0)).toVar();
         const beamLocal = toLocal(vec3(beamV.x, beamV.y, 0)).toVar();
         const gains = vec3(coreGain, heartGain, beamGain).toVar();
         const coreColor = CORE_COLOR.toVar();
@@ -476,7 +503,10 @@ export function createQuartzMaterial({
         const distance = length(positionWorld.sub(cameraPosition));
         const pixel = u.px.mul(distance).div(6).div(scale).max(1e-4);
         const toEdge = solid.edge(origin, facet);
-        const edge = exp(toEdge.div(pixel.mul(1.3)).pow2().negate()).toVar();
+        // (A small stone that drifts takes a softer, fainter line: a hair-thin bright edge crawls
+        // from pixel to pixel as it moves.)
+        const edge = exp(toEdge.div(pixel.mul(edges ? edges.width : 1.3)).pow2().negate())
+            .mul(edges ? edges.gain : 1).toVar();
         // A wider, fainter inner sheen along each edge: light trapped where two faces meet.
         const sheen = exp(toEdge.div(pixel.mul(6)).pow2().negate()).mul(0.12);
 
@@ -504,6 +534,14 @@ export function createQuartzMaterial({
             lines = lines.add(c3(tone.sun).mul(edge.mul(4).add(sheen.mul(6)).mul(bead).add(band.mul(0.07))));
         }
         const col = stone.add(surface).add(lines).toVar();
+        if (rest) {
+            // The light it has drunk: with the fan gathered back, the stone glows on from inside,
+            // most where it is thickest, and its edges hold a fine line of it.
+            const kept = float(rest()).toVar();
+            const deep = exp(dot(origin.xz, origin.xz).mul(-26).sub(origin.y.mul(origin.y).mul(5))).mul(0.6).add(0.05);
+            col.addAssign(CORE_COLOR.mul(kept).mul(deep.mul(float(1).sub(fresnelIn)).mul(0.26)
+                .add(edge.mul(0.09)).add(sheen.mul(0.2))));
+        }
         if (exit > 0) {
             // Where the light leaves the stone it is already splitting: the fan, drawn as if it had
             // travelled further (its bands apart), glows through the exit side of the crystal.
@@ -516,6 +554,11 @@ export function createQuartzMaterial({
             const away = smoothstep(0.3, 0.6, length(centre.xy));
             const transmit = float(1).sub(fresnelIn).mul(0.7).add(0.3);
             col.addAssign(prismFan(seenAt, fanV, lookV).mul(lit).mul(away).mul(transmit));
+        }
+        if (haze) {
+            // Aerial perspective: a stone further into the grotto stands deeper in its air.
+            const beyond = positionWorld.z.negate().max(0);
+            col.assign(mix(col, haze.colour(), float(1).sub(exp(beyond.mul(-haze.per)))));
         }
         return col;
     })();

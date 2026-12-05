@@ -18,7 +18,7 @@
  *   beam = (travel direction x, y, core width, halo width)
  */
 import {
-    Fn, If, Loop, cos, dot, exp, float, length, max, mix, normalize, sin, smoothstep, vec2, vec3, vec4,
+    Fn, If, cos, dot, exp, float, length, max, mix, normalize, sin, smoothstep, sqrt, vec2, vec3, vec4,
 } from 'three/tsl';
 import { fadeOut } from '../stage/breath-tsl.js';
 
@@ -45,6 +45,8 @@ const SAMPLE_COLORS = Array.from({ length: FAN_SAMPLES }, (_, k) => spectrumRGB(
 const SAMPLE_SUM = SAMPLE_COLORS.reduce((sum, c) => sum.map((v, i) => v + c[i]), [0, 0, 0]);
 /** Scales the fan so that all bands together (the white core) have unit luminance. */
 const WHITE_NORM = 1 / (0.2126 * SAMPLE_SUM[0] + 0.7152 * SAMPLE_SUM[1] + 0.0722 * SAMPLE_SUM[2]);
+/** The colour of all the bands together: the fan's white. */
+const SAMPLE_WHITE = SAMPLE_SUM.map((v) => v * WHITE_NORM);
 
 /** spectrumRGB as a node, for a wavelength the shader picks at run time. */
 const spectrum = (t) => vec3(
@@ -78,11 +80,15 @@ export const prismFan = /* @__PURE__ */ Fn(([q, fan, look]) => {
         const ray = vec2(fan.x.mul(c0).sub(fan.y.mul(s0)), fan.x.mul(s0).add(fan.y.mul(c0))).toVar();
         const cs = cos(pitch).toVar();
         const sn = sin(pitch).toVar();
-        // One loop over the wavelengths: the body is emitted once, the colour comes from the index.
-        Loop(FAN_SAMPLES, ({ i }) => {
+        // One band per wavelength, written out: each band's colour is a constant of the build (a
+        // loop would work the same colour out again at every pixel, six smoothsteps a band), and
+        // this function is emitted once however many callers it has.
+        SAMPLE_COLORS.forEach((rgb, index) => {
             const off = q.y.mul(ray.x).sub(q.x.mul(ray.y)).mul(inv);
-            sum.addAssign(spectrum(float(i).div(FAN_SAMPLES - 1)).mul(exp(off.mul(off).mul(-0.5))));
-            ray.assign(vec2(ray.x.mul(cs).add(ray.y.mul(sn)), ray.y.mul(cs).sub(ray.x.mul(sn))));
+            sum.addAssign(vec3(...rgb).mul(exp(off.mul(off).mul(-0.5))));
+            if (index < FAN_SAMPLES - 1) {
+                ray.assign(vec2(ray.x.mul(cs).add(ray.y.mul(sn)), ray.y.mul(cs).sub(ray.x.mul(sn))));
+            }
         });
     });
     // Spreading: the same light covers a wider band further out.
@@ -91,6 +97,45 @@ export const prismFan = /* @__PURE__ */ Fn(([q, fan, look]) => {
     name: 'prism_fan',
     type: 'vec3',
     inputs: [{ name: 'q', type: 'vec2' }, { name: 'fan', type: 'vec4' }, { name: 'look', type: 'vec4' }],
+});
+
+/**
+ * The fan's light scattered wide by the mist: the same bands, each blurred `wide` times its width,
+ * in closed form. So many bands so far blurred are one soft lobe: a Gaussian across the fan as wide
+ * as the bands and their spread together, white where the bands still lie on top of each other and
+ * leaning toward its side of the spectrum where they have drawn apart. (Summing the nine bands
+ * again for a glow nobody sees the bands of cost a second fan at every pixel.)
+ */
+export const prismHalo = /* @__PURE__ */ Fn(([q, fan, look, wide]) => {
+    const spread = fan.z.toVar();
+    const r = length(q).toVar();
+    const along = dot(q, fan.xy);
+    const lit = smoothstep(-0.03, 0.05, along).mul(fadeOut(fan.w.mul(0.3), fan.w, r)).mul(look.z).toVar();
+    const glow = vec3(0).toVar();
+    If(lit.notEqual(0), () => {
+        const pitch = spread.mul(2 / (FAN_SAMPLES - 1));
+        const width = look.x.mul(wide).add(r.mul(max(pitch.mul(0.62), look.y.mul(wide.mul(0.83))))).toVar();
+        // The bands' centres are spread evenly over r * spread either side of the fan's axis.
+        const reach = r.mul(spread).toVar();
+        const apart = reach.mul(reach).div(3).toVar();
+        const total = width.mul(width).add(apart).toVar();
+        const across = q.y.mul(fan.x).sub(q.x.mul(fan.y)).toVar();
+        const lobe = exp(across.mul(across).div(total).mul(-0.5)).mul(width.div(sqrt(total)));
+        // Which wavelength is likeliest here, and how much of the white is left.
+        const pure = apart.div(total).toVar();
+        const t = across.div(reach.max(1e-4)).mul(pure).clamp(-1, 1).mul(-0.5)
+            .add(0.5);
+        const tone = mix(vec3(...SAMPLE_WHITE), spectrum(t).mul(FAN_SAMPLES * WHITE_NORM * 0.8), pure.mul(pure));
+        glow.assign(tone.mul(lobe).mul(look.x.mul(wide).div(width)).mul(lit));
+    });
+    return glow;
+}).setLayout({
+    name: 'prism_halo',
+    type: 'vec3',
+    inputs: [
+        { name: 'q', type: 'vec2' }, { name: 'fan', type: 'vec4' }, { name: 'look', type: 'vec4' },
+        { name: 'wide', type: 'float' },
+    ],
 });
 
 /**

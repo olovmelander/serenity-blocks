@@ -11,6 +11,11 @@
  *   phaseT     progress through the phase 0..1       breathInt  integral of breath (breath-paced flow)
  *   time       scene seconds; frozen under reduced motion, slowed while a session holds still
  *   calm       0..1, how still the scene should be (retention, integration)
+ *   hold       0..1, how held the breath is (eased): 1 through a hold with the lungs full or a rest
+ *              with them empty. The host already slows `time` by it; use it to still what does
+ *              not run on `time`, or to let a held breath glow steadier
+ *   air        seconds this practice has run, never slowed or frozen: the clock a world's airs
+ *              (stage/breath-airs.js) turn by. Only for change too slow to see as motion
  *   ext        half extents of the screen; the short axis is always 1
  *   focus      how far above screen centre the hero sits, in the same units
  *   px         one device pixel in those units (pixel-stable edges and stars)
@@ -48,6 +53,8 @@ export function createBreathUniforms() {
         phase: uniform(0),
         phaseT: uniform(0),
         calm: uniform(0),
+        hold: uniform(0),
+        air: uniform(0),
         ext: uniform(new THREE.Vector2(16 / 9, 1)),
         focus: uniform(0.14),
         px: uniform(1 / 450),
