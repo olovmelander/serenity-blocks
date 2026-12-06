@@ -1,8 +1,9 @@
 /**
  * Chapter 8, the 2026-11-25 rebuild of its walls: the facade's bays, the forms a tower takes and
  * the parts that carry its top, the walls' kit (clear of the signs, on the facade's own bays), the
- * wall glow map, and the wheel by the end of the line (where the rail can see it). Pure plans; the
- * materials are built to WGSL by urban-neon-shaders.test.js, which walks every material.
+ * wall glow map, and the wheel by the end of the line (where the rail can see it, clear of every
+ * building). Pure plans; the materials are built to WGSL by urban-neon-shaders.test.js, which walks
+ * every material.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -311,5 +312,61 @@ describe('chapter 8: the wheel by the end of the line', () => {
             // The upper half and more of the rim; the foot stands behind the wall's own roofs.
             expect(seen / 64).toBeGreaterThan(0.5);
         });
+    });
+
+    it('stands clear of every building: nothing in the city reaches into its disc or its legs', () => {
+        // 2026-12-06, Olov: "in chapter 8 the ferris wheel go straight into the sky scraper wall".
+        // The wheel is drawn on one flat quad in the plane z = hub z: any solid that plane passes
+        // through within the disc's reach shows the rim running into a wall. The reach covers the
+        // rim's lamps and the cabins hanging under their pins (1.076 radii at the foot).
+        const R = W.radius;
+        const reach = R * 1.08;
+        const AROUND = 1; // corridor units kept round every solid, in the disc's plane
+        const OFF_PLANE = 2; // and across it
+        const box = (name, s, half = [s.width * 0.5, s.height * 0.5, s.depth * 0.5]) => ({
+            name,
+            lo: [s.x - half[0], s.y - half[1], s.z - half[2]],
+            hi: [s.x + half[0], s.y + half[1], s.z + half[2]],
+        });
+        const solids = [
+            ...towers.map((t) => box(`tower r${t.rank} b${t.bank} s${t.side}`, t)),
+            ...plan.bases.map((s) => box('base', s)),
+            ...plan.tiers.map((s) => box('tier', s)),
+            ...plan.rounds.map((s) => box('drum', s)),
+            ...['boxes', 'pyramids', 'tanks'].flatMap((k) => plan.gear[k].map((s) => box(`gear ${k}`, s))),
+            // A sign is a panel: across the boulevard when it faces down it, along it when it
+            // faces the lane.
+            ...signs.map((s) => box(`sign ${s.text ?? s.kind}`, s, s.facing === 0
+                ? [s.w * 0.5, s.h * 0.5, 1] : [1, s.h * 0.5, s.w * 0.5])),
+            // A skybridge's deck (8 deep, 6 high), with room to spare.
+            ...bridges.map((b) => box('skybridge', b, [b.span * 0.5, 5, 6])),
+        ];
+        expect(solids.length).toBeGreaterThan(towers.length * 2);
+        const clashesAt = ([cx, cy, cz]) => {
+            const under = towers.find((t) => Math.abs(t.x - cx) < t.width * 0.5 && Math.abs(t.z - cz) < t.depth * 0.5);
+            const roof = STREET_Y + under.height;
+            return solids.filter((s) => {
+                if (cz < s.lo[2] - OFF_PLANE || cz > s.hi[2] + OFF_PLANE) return false;
+                const lo = [s.lo[0] - AROUND, s.lo[1] - AROUND];
+                const hi = [s.hi[0] + AROUND, s.hi[1] + AROUND];
+                const nx = Math.min(Math.max(cx, lo[0]), hi[0]);
+                const ny = Math.min(Math.max(cy, lo[1]), hi[1]);
+                if (Math.hypot(nx - cx, ny - cy) < reach) return true;
+                // The legs, from the hub down and out to the roof they stand on (their feet rest on it).
+                for (let down = 0; down <= W.under * R; down += 0.25) {
+                    const y = cy - down;
+                    if (y < roof + AROUND + 0.5) break;
+                    const hit = [-1, 1].some((k) => {
+                        const x = cx + (k * 0.3 * down);
+                        return x > lo[0] && x < hi[0] && y > lo[1] && y < hi[1];
+                    });
+                    if (hit) return true;
+                }
+                return false;
+            }).map((s) => s.name);
+        };
+        expect(clashesAt(W.hub)).toEqual([]);
+        // The check sees the fault it pins: the 2026-11-25 hub ran its rim into the DROP tower.
+        expect(clashesAt([-46, 27, -199])).toContain('tower r13 b1 s-1');
     });
 });
