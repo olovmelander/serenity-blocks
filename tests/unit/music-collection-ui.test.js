@@ -71,7 +71,7 @@ describe('the theme-linked soundtrack collection', () => {
         expect(rows).toContain('locked. View unlock details');
         expect(rows).not.toContain('placeholder');
         expect(rows).not.toContain('aria-disabled');
-        expect(tab.nameToKey('Echoes of the Soul')).toBe('EchoesOfTheSoul');
+        expect(tab.nameToKey('Forest')).toBe('EchoesOfTheSoul');
     });
 
     it('gives every song its world as artwork, on its row and when it plays', () => {

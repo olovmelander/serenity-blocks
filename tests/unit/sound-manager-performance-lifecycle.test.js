@@ -54,7 +54,7 @@ function createManager({ gainWired = true } = {}) {
     const manager = new SoundManager();
     manager.musicAccess.collection = { isUnlocked: () => true };
     manager.songsData = [
-        { name: 'Echoes of the Soul', path: '/a.mp3' },
+        { name: 'Forest', path: '/a.mp3' },
         { name: 'Blood Moon', path: '/b.mp3' },
         { name: 'Aurora', path: '/c.mp3' },
     ];

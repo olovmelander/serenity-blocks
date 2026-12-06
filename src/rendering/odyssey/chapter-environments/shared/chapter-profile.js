@@ -219,7 +219,7 @@ export const ODYSSEY_CHAPTER_PROFILES = Object.freeze([
         },
         node: { style: ODYSSEY_NODE_STYLES.BUBBLE_PEARL },
         anchor: 'lightShaft',
-        audioTrack: 'OceanDeep',
+        audioTrack: 'Ocean',
         transitionOut: '2-3',
         transition: {
             id: '2-3',

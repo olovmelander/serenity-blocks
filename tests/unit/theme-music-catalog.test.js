@@ -47,6 +47,9 @@ describe('one soundtrack per collectible theme', () => {
 
     it('names every recording after its theme, and ships nothing else in the music folder', () => {
         for (const song of THEME_MUSIC_CATALOG) {
+            // The owner, 2026-12-06: a song has the same title as its theme in the game.
+            const theme = THEME_REGISTRY.find((entry) => entry.id === song.themeId);
+            expect(song.name, song.themeId).toBe(theme.displayName);
             expect(song.file, song.themeId).toBe(`${song.themeId}.mp3`);
             expect(song.path, song.themeId).toBe(`./assets/music/${song.themeId}.mp3`);
         }
@@ -76,10 +79,10 @@ describe('one soundtrack per collectible theme', () => {
         expect(files).toContain(file);
     });
 
-    it('keeps Forest’s existing default recording and stable default key', () => {
+    it('titles Forest’s song Forest and keeps its stable default key', () => {
         const forest = getThemeMusic('forest');
         expect(forest).toMatchObject({
-            name: 'Echoes of the Soul',
+            name: 'Forest',
             file: 'forest.mp3',
             trackKey: DEFAULT_MUSIC_TRACK,
             placeholder: false,
@@ -89,8 +92,8 @@ describe('one soundtrack per collectible theme', () => {
     });
 
     it.each([
-        ['ocean', 'OceanDeep'], ['geode', 'GeodeCrystalline'],
-        ['murmuration', 'Murmuration'], ['parhelion', 'EtherealEchoes'],
+        ['ocean', 'Ocean'], ['geode', 'Geode'],
+        ['murmuration', 'Murmuration'], ['parhelion', 'Parhelion'],
         ['rainbark', 'Rainbark'], ['grainfields', 'Grainfields'], ['spring', 'Spring'],
         ['sunbraid', 'Sunbraid'],
     ])('preserves the authored %s recording as %s', (themeId, trackKey) => {
@@ -189,6 +192,10 @@ describe('one soundtrack per collectible theme', () => {
         expect(files).not.toContain('rainy-window.mp3');
         // The 2026-12-06 take carries the title too, in Suno's own tag format.
         expect(id3Title(`${musicFolder}/sunbraid.mp3`)).toBe('Sunbraid');
+        // So do the four songs retitled with their themes' names the same day.
+        for (const themeId of ['forest', 'ocean', 'geode', 'parhelion']) {
+            expect(id3Title(`${musicFolder}/${themeId}.mp3`)).toBe(getThemeMusic(themeId).name);
+        }
     });
 
     it('resolves known retired aliases, but never revives Bioluminescence II', () => {
@@ -223,7 +230,7 @@ describe('one soundtrack per collectible theme', () => {
         }
         expect(getSongForTheme('forest', [])).toBeNull();
         expect(getSongForTheme('moonlit', shippedManifest)).toBeNull();
-        expect(getThemeForSong('Ocean', themes)).toBeNull();
+        expect(getThemeForSong('NoSuchSong', themes)).toBeNull();
         expect(getThemeForSong('OceanDeep', ['forest'])).toBeNull();
         expect(getSongPath('removed-track', shippedManifest)).toBe(getThemeMusic('forest').path);
     });
@@ -241,7 +248,7 @@ describe('one soundtrack per collectible theme', () => {
         const archived = [
             'candlelit-monastery.mp3', 'cherry-blossom-garden.mp3', 'falling-pieces.mp3',
             'floating-islands.mp3', 'meditation-temple.mp3', 'echoes-of-the-soul.mp3',
-            'geode-crystalline.mp3', 'ethereal-echoes.mp3', 'crystal-cave.mp3',
+            'geode-crystalline.mp3', 'ethereal-echoes.mp3', 'crystal-cave.mp3', 'halcyon-apex.mp3',
         ];
         for (const file of archived) {
             expect(existsSync(`${oldSongs}/2026-12-06/${file}`), file).toBe(true);

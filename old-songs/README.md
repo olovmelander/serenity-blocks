@@ -26,6 +26,7 @@ Blood Moon's song.
 | `ethereal-echoes.mp3` | Parhelion | Ethereal Echoes | Replaced by the 2026-12-06 take (now `parhelion.mp3`) |
 | `fluid-dreams.mp3` | Fluid Dreams | Fluid Dreams | Replaced by the 2026-12-06 take |
 | `geode-crystalline.mp3` | Geode | Geode Crystalline | Replaced by the 2026-12-06 take (now `geode.mp3`) |
+| `halcyon-apex.mp3` | Halcyon Apex | Halcyon Apex | Replaced by the 2026-12-06 take |
 | `lunara.mp3` | Lunara | Lunara | Replaced by the 2026-12-06 take |
 | `murmuration.mp3` | Murmuration | Murmuration | Replaced by the 2026-12-06 take |
 | `neon-dusk.mp3` | Neon Dusk | Neon Dusk | Replaced by the 2026-12-06 take |
@@ -41,14 +42,18 @@ Blood Moon's song.
 
 Ocean's song was not replaced, only renamed: `ocean-deep.mp3` became `ocean.mp3`.
 
+The titles above are the ones these files had in the game. The same day every song took its
+theme's name: Echoes of the Soul is now Forest, Ocean Deep is Ocean, Geode Crystalline is Geode
+and Ethereal Echoes is Parhelion.
+
 ## Bringing a song back
 
 1. Move the old file over the theme's current one, under the current name:
    `git mv -f old-songs/2026-12-06/crystal-cave.mp3 public/assets/music/crystal-cave.mp3`.
    First move the current take into a new dated folder here if it should be kept.
-2. Keep the song's title in the catalog as it is. Saved settings remember a song by its title
-   (`Crystal Cave` is stored as `CrystalCave`), so a new title needs an entry in
-   `RETIRED_TRACK_KEYS` in `theme-music-catalog.js`.
+2. Keep the song's title in the catalog as it is: every song is titled with its theme's name.
+   Saved settings remember a song by its title (`Crystal Cave` is stored as `CrystalCave`), so a
+   new title needs an entry in `RETIRED_TRACK_KEYS` in `theme-music-catalog.js`.
 3. Run `node generate-songs.js` to rebuild `public/assets/music/songs.json`.
 4. Run `npx vitest run tests/unit/theme-music-catalog.test.js`. It checks that every file in the
    music folder is named after its theme and that nothing else is there.
