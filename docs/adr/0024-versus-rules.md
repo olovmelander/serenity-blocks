@@ -97,6 +97,13 @@ not. The frozen rival of the old campaign instrument (`frozenRival`) keeps the e
 `tests/unit/odyssey-bot-match.test.js` and `tests/unit/odyssey-bot-round-attribution.test.js`
 pin both.
 
+## Note, 2026-12-06: Odyssey's own rows
+
+"One body per row" above is a garbage row as the insertion makes it: whole until the next clear, then the runs
+between its gaps. That still holds for versus-style garbage in Infinity and in Odyssey's rival duels. An Odyssey
+orb's starting rows and its rising tide are now solid rows, one body each until cleared
+(`src/core/solid-rows.js`, docs/ODYSSEY_LEVEL_DESIGN_PHASE3_2026-11.md). No versus rule changed.
+
 ## Consequences
 
 - A tall side stack is no longer fatal; players dig out of situations that used to end a round.

@@ -81,6 +81,8 @@ export function createOdysseyTide(config, seed) {
                 entries.push({
                     type: 'line',
                     attackId: 'odyssey-tide',
+                    // Each stays one row until it is cleared (core/solid-rows.js).
+                    solidRow: `odyssey-tide-${risen}`,
                     variant: 'normal',
                     holeMask: maskArrayToBits(columnsToMask([nextGap()])),
                     color: '#808080',

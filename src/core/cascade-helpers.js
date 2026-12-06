@@ -13,6 +13,7 @@
  * differential gate rather than changing only one path.
  */
 import { HIDDEN_ROWS, COLORS } from './constants.js';
+import { isSolidRowId } from './solid-rows.js';
 
 const CASCADE_DEBUG = false;
 /* eslint-disable no-console */
@@ -44,7 +45,8 @@ export function isPartOfPiece(boardX, boardY, piece) {
 
 /**
  * Splits the board into connected components (individual blocks or clusters)
- * Uses flood fill algorithm to find connected blocks with the same ID. A hidden cell's blind
+ * Uses flood fill algorithm to find connected blocks with the same ID; a solid row's cells are one
+ * component whether they touch or not (solid-rows.js). A hidden cell's blind
  * time (cell.blind, blind.js) goes with it onto its new piece; only cells with the same blind
  * time join (one piece's cells always share it, so this never splits a piece in play).
  * @param {Array<Array>} boardData - The current board state
@@ -127,7 +129,49 @@ export function findConnectedComponents(boardData) {
         }
     }
 
-    return pieces;
+    return joinSolidRows(pieces);
+}
+
+/**
+ * A solid row is one body whether its cells touch or not (solid-rows.js): the flood fill above
+ * finds the runs between its gaps apart, and they are joined again here, in the place of the
+ * first run found.
+ * @param {Array<Object>} pieces findConnectedComponents' components, in reading order
+ * @returns {Array<Object>}
+ */
+function joinSolidRows(pieces) {
+    /** @type {Map<string, Object>} */
+    let whole = null;
+    const joined = [];
+    for (const piece of pieces) {
+        if (!isSolidRowId(piece.pieceId)) {
+            joined.push(piece);
+            continue;
+        }
+        if (!whole) whole = new Map();
+        const first = whole.get(piece.pieceId);
+        if (!first) {
+            whole.set(piece.pieceId, piece);
+            joined.push(piece);
+            continue;
+        }
+        const x = Math.min(first.x, piece.x);
+        const y = Math.min(first.y, piece.y);
+        const right = Math.max(first.x + first.shape[0].length, piece.x + piece.shape[0].length);
+        const bottom = Math.max(first.y + first.shape.length, piece.y + piece.shape.length);
+        const shape = Array.from({ length: bottom - y }, () => Array(right - x).fill(0));
+        [first, piece].forEach((part) => {
+            part.shape.forEach((row, localY) => {
+                row.forEach((cell, localX) => {
+                    if (cell > 0) shape[part.y - y + localY][part.x - x + localX] = 1;
+                });
+            });
+        });
+        first.x = x;
+        first.y = y;
+        first.shape = shape;
+    }
+    return joined;
 }
 
 /**

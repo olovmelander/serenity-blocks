@@ -38,6 +38,8 @@ function buildStartingRowEntries(rowCount, levelId = 0) {
         return {
             type: 'line',
             attackId: `odyssey-start-${levelId}`,
+            // Each stays one row until it is cleared (core/solid-rows.js).
+            solidRow: `odyssey-start-${levelId}-${index}`,
             variant: 'normal',
             holeMask,
             color: '#808080',
@@ -228,7 +230,8 @@ export class GameplayHybridEngine {
     /**
      * Seed authored opening rows: strings listed top to bottom as the player sees them, one character a column,
      * 'X' a block and '.' an open cell. Rows go in through the same garbage boundary as the rubble, so they look
-     * and settle the same; only the holes are designed, so a lesson's first move can be one placement away.
+     * and settle the same (each one solid row); only the holes are designed, so a lesson's first move can be one
+     * placement away. Nothing is settled as they go in: a row may hang in the air on purpose (orb 2's lone block).
      * @param {string[]} rows
      */
     seedOpeningRows(rows) {
@@ -238,11 +241,12 @@ export class GameplayHybridEngine {
         if (rowCount <= 0) return;
         const id = Number(this.levelConfig?.boardSeedId) || this.levelConfig?.id || 0;
         // The garbage boundary raises the board one row per entry, so the bottom row goes in last.
-        const entries = rows.slice(rows.length - rowCount).map((row) => {
+        const entries = rows.slice(rows.length - rowCount).map((row, index) => {
             const holes = [...row].flatMap((cell, column) => (cell === '.' ? [column] : []));
             return {
                 type: 'line',
                 attackId: `odyssey-opening-${id}`,
+                solidRow: `odyssey-opening-${id}-${index}`,
                 variant: 'normal',
                 holeMask: maskArrayToBits(columnsToMask(holes)),
                 color: '#808080',

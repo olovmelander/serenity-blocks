@@ -258,10 +258,12 @@ describe('bounded Odyssey mastery search', () => {
             });
         const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
+            // (Sixteen pieces: on orb 55's thirty solid rows this seed's plan first clears with
+            // its seventh piece when it may look that far; within ten it clears nothing.)
             const candidate = await searchMastery({
                 levelId: 55,
                 seed: 9101,
-                maxPieces: 10,
+                maxPieces: 16,
                 maxNodes: 12500,
                 maxNodesPerPlan: 1250,
                 wallBudgetMs: 30000,

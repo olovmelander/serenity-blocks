@@ -76,6 +76,7 @@
     "src/core/scoring.js",
     "src/core/session-rng.js",
     "src/core/simulation-tick.js",
+    "src/core/solid-rows.js",
     "src/core/steam/relay-network.js",
     "src/core/steam/steam-networking.js",
     "src/core/stillfall/puzzle-bank.js",

@@ -6,6 +6,7 @@
 import { COLS, ROWS, HIDDEN_ROWS } from './constants.js';
 import { rebuildBoardGridFromPieces, isPartOfPiece, findCompleteLines } from './board.js';
 import { removeClearedLines, findConnectedComponents } from './cascade-helpers.js';
+import { isSolidRowId, solidRowId } from './solid-rows.js';
 import { BLIND_PIECE_TICKS, fullBlindTicks } from './blind.js';
 
 /**
@@ -690,6 +691,14 @@ function dropCellsAboveTop(lockedPieces, totalRows) {
 }
 
 /**
+ * The id of a garbage piece that did not ask to be a solid row: never read as one, whatever the
+ * attack that sent it is called (solid-rows.js; an attack's id can come from another player).
+ * @param {string} id
+ * @returns {string}
+ */
+const plainRowId = (id) => (isSolidRowId(id) ? `row:${id}` : id);
+
+/**
  * The bodies an insertion's rows enter as when attacks hold together (versus): the rows of one
  * attack are one solid wherever their cells touch, so a part cut off by the holes is a body of
  * its own; rows of different attacks, and an attack's clean rows and normal rows, never join.
@@ -756,8 +765,10 @@ function attackBodies(rows) {
  * player (Infinity keeps its own roof rule either way).
  *
  * Bodies: by default every row is a body of its own, its parts left and right of a hole held
- * together until the next clear. Versus play passes joinAttackRows (the standard well only):
- * one attack's rows hold together and nothing else does (attackBodies).
+ * together until the next clear. An entry with `solidRow` (a name unique on the board) stays
+ * whole for good: Odyssey's starting rows and rising tide (solid-rows.js). Versus play passes
+ * joinAttackRows (the standard well only): one attack's rows hold together and nothing else does
+ * (attackBodies), and `solidRow` is not read.
  *
  * @param {Array<Object>} lockedPieces - Array of locked pieces (modified)
  * @param {Array<Object>} entries - Garbage entries to insert
@@ -872,7 +883,11 @@ export function insertGarbageEntries(lockedPieces, entries, options = {}) {
             x: 0,
             y,
             color: entry.color || '#808080',
-            pieceId: `${entry.attackId || 'garbage'}-${index}`,
+            // A row that asks to stay whole carries a solid row's id (`solidRow`: its name, unique
+            // on the board; solid-rows.js). Any other row is whole only until the next clear.
+            pieceId: typeof entry.solidRow === 'string' && entry.solidRow
+                ? solidRowId(entry.solidRow)
+                : plainRowId(`${entry.attackId || 'garbage'}-${index}`),
             isGarbage: true,
             garbageMeta: {
                 attackId: entry.attackId || null,
@@ -899,7 +914,7 @@ export function insertGarbageEntries(lockedPieces, entries, options = {}) {
             x: body.x,
             y: baseY + body.y,
             color: entry.color || '#808080',
-            pieceId: `${body.attackId || 'garbage'}-${body.first}-${body.part}`,
+            pieceId: plainRowId(`${body.attackId || 'garbage'}-${body.first}-${body.part}`),
             isGarbage: true,
             garbageMeta: {
                 attackId: body.attackId,

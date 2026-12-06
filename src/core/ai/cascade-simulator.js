@@ -1,4 +1,5 @@
 import { COLS, HIDDEN_ROWS, ROWS } from '../constants.js';
+import { isSolidRowId } from '../solid-rows.js';
 import { cloneBoardGrid, createBoardGrid } from '../board.js';
 
 function isFilled(cell) {
@@ -98,6 +99,12 @@ function findComponents(boardGrid) {
                 }
             }
 
+            // A solid row is one body whether its cells touch or not (core/solid-rows.js).
+            const whole = isSolidRowId(id) ? components.find((component) => component.id === id) : null;
+            if (whole) {
+                whole.cells.push(...cells);
+                continue;
+            }
             components.push({
                 id,
                 cells,
