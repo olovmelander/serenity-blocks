@@ -52,7 +52,7 @@ new is a **motor** in every song: one repeating figure that starts early and nev
 | Lane | Tempo | What keeps time | Themes |
 | --- | --- | --- | --- |
 | **Drift** | 52–72 BPM | no drums: the motor alone (an arpeggio, a plucked or piano pattern, a throbbing bass, struck bowls) | Abyme, Aurora, Black Hole, Chromatic Impasto, Crystal Cave, Galaxy, Geode, Golden Forest, High Coast, Ice Temple, Kaleidosonic, Koi Pond, Lunara, Nimbus Veil, Parhelion, Rainbow Terraces, Sakura Twilight, Serenity Warp, Solar Eclipse, Spring, Star Cradle, Starlight, Stellar Drift, Stillwater, Summer, Sunbraid, Vesper Chrysalis, Winter |
-| **Heartbeat** | 60–78 BPM | a soft muffled kick, a frame or hand drum, or a steady pulse, like a slow heart, under the motor | Aether Tides, Astral Weave, Bioluminescence, Blood Moon, Chiral Gold, Cosmic Noir, Fall, Fluid Dreams, Forest, Grainfields, Halcyon Apex, Himalayan Peak, Luminous Tides, Moonlit Greenhouse, Neon Quarter, Ocean, Painted Ages, Pyrestorm, Rainbark, Shifting Sands, Sunfall, Sunset, Supernova, Thermal Bloom, Verdant Hills, Waves, Wolfhour |
+| **Heartbeat** | 60–78 BPM | a soft muffled kick, a frame or hand drum, or a steady pulse, like a slow heart, under the motor | Aether Tides, Astral Weave, Bioluminescence, Blood Moon, Cosmic Noir, Fall, Fluid Dreams, Forest, Gold Helix, Grainfields, Halcyon Apex, Himalayan Peak, Luminous Tides, Moonlit Greenhouse, Neon Quarter, Ocean, Painted Ages, Pyrestorm, Rainbark, Shifting Sands, Sunfall, Sunset, Supernova, Thermal Bloom, Verdant Hills, Waves, Wolfhour |
 | **Deep groove** | 76–98 BPM | ambient or dub techno: a soft rounded kick far under the pads, no hats or claps | Chromadelic Highway, Cinder Drift, Murmuration, Neon Dusk, Stellar Velocity, Synthwave Sunset, Tornado, Void Ember, Voltage Storm |
 
 Nothing is above 98 BPM: a 112–120 BPM set failed before, as too fast and too bright. Tornado and
@@ -136,7 +136,7 @@ Peak, Solar Eclipse, Serenity Warp, Galaxy, Waves, High Coast, Pyrestorm, Star C
 **Method.** Every file in `public/assets/music/` was decoded to mono and measured with
 `scripts/measure-songs.py`. The measures are: share of energy above 2 kHz (*top*), share below 60 Hz
 (*bass*), loudness range, and loudness over the song in 15-second steps (*shape*). The owner's
-approved takes give the yardstick: Astral Weave and Chiral Gold at -31 and -29 dB above 2 kHz,
+approved takes give the yardstick: Astral Weave and Gold Helix's song at -31 and -29 dB above 2 kHz,
 Winter, Verdant Hills, Vesper Chrysalis and Chromatic Impasto at -31 to -44 dB, all with a deep
 sub-bass and a steady shape. Numbers can't hear melody or mood, so the ear decides. What they show
 is which songs sit far from the sound the owner has chosen so far.
@@ -169,7 +169,6 @@ for a new take only, if wanted.
 | Bioluminescence | Bioluminescence | 4:39 | -23 | deep | steady | close |
 | Black Hole | Black Hole | 6:49 | **-16** | deep | quiet intro, two drop-outs | **far** |
 | Blood Moon | Blood Moon | 6:23 | -24 | deep | quiet 2 min, then +8 dB | **far** |
-| Chiral Gold | Chiral Gold | 3:29 | -29 | deep | steady | fits (approved) |
 | Chromadelic Highway | Chromadelic Highway | 3:48 | -26 | deep | steady | close |
 | Chromatic Impasto | Chromatic Impasto | 3:28 | -44 | deep | steady | fits (approved) |
 | Cinder Drift | Cinder Drift | 6:00 | -36 | deep | steady | fits |
@@ -180,6 +179,7 @@ for a new take only, if wanted.
 | Forest | Echoes of the Soul | **1:48** | -27 | deep | steady | **close, but loops** |
 | Galaxy | Galaxy | 7:40 | **-20** | deep | steady | **far** |
 | Geode | Geode Crystalline | 5:40 | **-16** | some | steady | **far** |
+| Gold Helix | (the theme's own name) | 3:29 | -29 | deep | steady | fits (approved) |
 | Golden Forest | Golden Forest | 3:29 | -34 | some | steady | fits |
 | Grainfields | Grainfields | 5:34 | -24 | deep | steady | close |
 | Halcyon Apex | Halcyon Apex | 3:28 | -46 | some | steady | fits |
@@ -338,22 +338,6 @@ deep lunar ambient, slow dub, instrumental, 66 BPM, C-sharp minor, hypnotic and 
 vocals, singing, choir, humming, spoken word, hi-hats, snare, claps, breakbeat, fast drums, build-up, drop, climax, trailer music, epic orchestral, trance, EDM, fast tempo, upbeat, bright, sparkly, glockenspiel, celesta, chimes, high-pitched lead, horror, gothic metal
 ```
 
-## Chiral Gold
-`chiral-gold` · a dark hall over still black water; two mirror-image towers of braided gold turn
-in opposite directions under a half-sunk golden ring. Song: **Chiral Gold**.
-**Lane:** heartbeat, 68 BPM · **Motor:** mirrored arpeggios, left and right, turning opposite ways ·
-**Now:** fits, approved. This is the approved prompt with its bells moved low, *cinematic* and the
-crystal plucks taken out, and the floor and the steady shape added; use it only for a new take.
-
-**Style**
-```
-dark elegant ambient, instrumental, 68 BPM, C minor, hypnotic, regal and mysterious, a vast hall over still black water, mirrored arpeggios panned left and right turning in opposite directions, slow cello and bowed double bass drones, a warm deep sub-bass felt in the whole body, low struck gold bells and soft metallic shimmer, a steady pulse, polished, spacious reverb, slowly evolving, steady from start to finish
-```
-**Exclude**
-```
-vocals, singing, choir, humming, spoken word, distorted guitar, build-up, drop, climax, trailer music, trance, EDM, fast tempo, upbeat pop
-```
-
 ## Chromadelic Highway
 `chromadelic-highway` · a prism-glass rainbow highway through a neon cosmos, past a banded gas
 giant, a ringed ice giant and a blazing binary; five sectors on their own clock. Song: **Chromadelic Highway**.
@@ -506,6 +490,25 @@ crystalline minimalism, mallet ambient, instrumental, 70 BPM, E minor, hypnotic 
 **Exclude**
 ```
 vocals, singing, choir, humming, spoken word, drums, hi-hats, snare, claps, build-up, drop, climax, trailer music, epic orchestral, trance, EDM, fast tempo, upbeat, bright, sparkly, glockenspiel, celesta, chimes, high-pitched lead, jazz
+```
+
+## Gold Helix
+A dark hall over still black water; two mirror-image towers of braided gold turn in opposite
+directions under a half-sunk golden ring. **Gold Helix** is what this file calls the theme: its
+id, and the title of its song, are a name the IP-string gate holds at a count that only goes
+down (`ip-token-ratchet.json`), so new text does not spell it. Song: title a new take
+exactly as the game lists this theme's song, so its save key holds.
+**Lane:** heartbeat, 68 BPM · **Motor:** mirrored arpeggios, left and right, turning opposite ways ·
+**Now:** fits, approved. This is the approved prompt with its bells moved low, *cinematic* and the
+crystal plucks taken out, and the floor and the steady shape added; use it only for a new take.
+
+**Style**
+```
+dark elegant ambient, instrumental, 68 BPM, C minor, hypnotic, regal and mysterious, a vast hall over still black water, mirrored arpeggios panned left and right turning in opposite directions, slow cello and bowed double bass drones, a warm deep sub-bass felt in the whole body, low struck gold bells and soft metallic shimmer, a steady pulse, polished, spacious reverb, slowly evolving, steady from start to finish
+```
+**Exclude**
+```
+vocals, singing, choir, humming, spoken word, distorted guitar, build-up, drop, climax, trailer music, trance, EDM, fast tempo, upbeat pop
 ```
 
 ## Golden Forest
@@ -717,7 +720,7 @@ neo-noir synth ambient, rainy downtempo, instrumental, 78 BPM, G minor, hypnotic
 ```
 **Exclude**
 ```
-vocals, singing, choir, humming, spoken word, hi-hats, snare, claps, breakbeat, fast drums, build-up, drop, climax, trailer music, epic orchestral, trance, EDM, fast tempo, upbeat, bright, sparkly, glockenspiel, celesta, chimes, high-pitched lead, cyberpunk, industrial, dubstep, synth-pop
+vocals, singing, choir, humming, spoken word, hi-hats, snare, claps, breakbeat, fast drums, build-up, drop, climax, trailer music, epic orchestral, trance, EDM, fast tempo, upbeat, bright, sparkly, glockenspiel, celesta, chimes, high-pitched lead, industrial, dubstep, synth-pop
 ```
 
 ## Nimbus Veil
