@@ -1,5 +1,9 @@
 # Suno prompts for the placeholder songs
 
+> **Superseded for new takes (2026-12-06):** [SUNO_HYPNOTIC_PROMPTS_2026-12.md](SUNO_HYPNOTIC_PROMPTS_2026-12.md)
+> has a hypnotic prompt for every theme and an audit of the songs in the game. This file stays as
+> the record of what these songs were made from, and *Placing a finished track* below still applies.
+
 Date: 2026-10-24. 32 of the 63 themes played Blood Moon's recording as a placeholder
 (`placeholder: true` in `public/assets/music/songs.json`). This file has one instrumental Suno
 prompt for each, written from what the theme shows today (its theme file header and
@@ -8,7 +12,13 @@ prompt for each, written from what the theme shows today (its theme file header 
 **Status (2026-11-04):** 29 are recorded and in the game. Each one is wired to its theme in
 `AUTHORED_SONGS` and titled as its placeholder was, so saved track keys still hold. **Still
 placeholders:** Tornado, Void Ember, Voltage Storm. Their prompts were rewritten on 2026-11-04
-(see *The calm brief*). **Abyme** gets a prompt here too: the theme is
+(see *The calm brief*), and on 2026-12-01 again as ambient techno with a soft kick in
+[SUNO_AMBIENT_TECHNO_PROMPTS_2026-12.md](SUNO_AMBIENT_TECHNO_PROMPTS_2026-12.md). That file
+comes first now, and the beatless prompts here are the fallback.
+
+**Status (2026-12-06):** Tornado, Void Ember and Voltage Storm are recorded and in the game (from
+[SUNO_HYPNOTIC_PROMPTS_2026-12.md](SUNO_HYPNOTIC_PROMPTS_2026-12.md)), so no theme plays
+the placeholder now. **Abyme** gets a prompt here too: the theme is
 not in the game yet, and it will play the placeholder when it lands unless a song is ready.
 
 ## How to use
@@ -93,9 +103,10 @@ The prompts name no artists, because Suno rejects artist names.
 Save it as `public/assets/music/<theme-id>.mp3` (for example `astral-weave.mp3`) with its title
 tag set to the song's name, add `'<theme-id>': ['<Song Name>', '<theme-id>.mp3']` to
 `AUTHORED_SONGS` in `src/core/progression/theme-music-catalog.js`, and run
-`node generate-songs.js`. Then update the counts and the placeholder list in
-`tests/unit/theme-music-catalog.test.js`, the count and the list in `CREDITS.md`, and
-`scripts/validate-theme-music.mjs` if the theme is the placeholder it plays (Void Ember today).
+`node generate-songs.js`. Then update the counts in `tests/unit/theme-music-catalog.test.js`,
+the count and the list in `CREDITS.md`, and the counts in `scripts/validate-theme-music.mjs`.
+To replace a theme's song, first move the old file into `old-songs/<date>/` and list it in
+`old-songs/README.md`.
 
 ---
 

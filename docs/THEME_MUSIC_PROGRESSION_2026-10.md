@@ -11,6 +11,14 @@ Date: 2026-10-08. Status: implemented and verified on the feature branch; native
 > **Update 2026-11-04:** Winter, Verdant Hills, Vesper Chrysalis and Chromatic Impasto have
 > recordings of their own. The collection is 60 recordings and 3 placeholders (Tornado, Voltage
 > Storm, Void Ember).
+>
+> **Update 2026-12-06:** Tornado, Voltage Storm and Void Ember have recordings of their own, so
+> the collection is **63 recordings and no placeholders**. 14 songs got a new take
+> (`docs/SUNO_HYPNOTIC_PROMPTS_2026-12.md`). Every song file is now named after its theme id,
+> for example `forest.mp3`, `geode.mp3`, `ocean.mp3` and `parhelion.mp3`. Titles were kept, so
+> saved track keys still hold. The replaced takes and the five unassigned recordings below moved
+> to `old-songs/2026-12-06/`, which does not ship (`old-songs/README.md`). The file names in
+> the inventory below are those of 2026-10-08.
 
 Every active theme has exactly one soundtrack assignment and its own song file. The active
 collection contains **62 themes and 62 songs**. Forest and **Echoes of the Soul** are available

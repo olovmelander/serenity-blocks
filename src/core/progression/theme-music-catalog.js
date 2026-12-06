@@ -3,22 +3,24 @@ import { THEME_REGISTRY, resolveThemeId } from '../../themes/theme-registry.js';
 /** Forest and its soundtrack are the starting collection, including offline fallback. */
 export const DEFAULT_MUSIC_TRACK = 'EchoesOfTheSoul';
 
-// These recordings already belong to a theme. Explicit titles preserve saved track keys,
-// including the names which differ from their theme (Ocean, Geode and Parhelion).
+// These recordings already belong to a theme. Every file is named after its theme
+// (public/assets/music/<theme-id>.mp3). Explicit titles preserve saved track keys, including the
+// names which differ from their theme (Forest, Ocean, Geode and Parhelion). A take that is replaced
+// keeps its title, so its key holds; the old file moves to old-songs/<date>/ (old-songs/README.md).
 const AUTHORED_SONGS = Object.freeze({
-    forest: ['Echoes of the Soul', 'echoes-of-the-soul.mp3'],
+    forest: ['Echoes of the Soul', 'forest.mp3'],
     'himalayan-peak': ['Himalayan Peak', 'himalayan-peak.mp3'],
     'ice-temple': ['Ice Temple', 'ice-temple.mp3'],
     spring: ['Spring', 'spring.mp3'],
     wolfhour: ['Wolfhour', 'wolfhour.mp3'],
-    ocean: ['Ocean Deep', 'ocean-deep.mp3'],
+    ocean: ['Ocean Deep', 'ocean.mp3'],
     aurora: ['Aurora', 'aurora.mp3'],
     galaxy: ['Galaxy', 'galaxy.mp3'],
     'aether-tides': ['Aether Tides', 'aether-tides.mp3'],
     sunbraid: ['Sunbraid', 'sunbraid.mp3'],
     rainbark: ['Rainbark', 'rainbark.mp3'],
     starlight: ['Starlight', 'starlight.mp3'],
-    geode: ['Geode Crystalline', 'geode-crystalline.mp3'],
+    geode: ['Geode Crystalline', 'geode.mp3'],
     bioluminescence: ['Bioluminescence', 'bioluminescence.mp3'],
     'shifting-sands': ['Shifting Sands', 'shifting-sands.mp3'],
     grainfields: ['Grainfields', 'grainfields.mp3'],
@@ -36,7 +38,7 @@ const AUTHORED_SONGS = Object.freeze({
     stillwater: ['Stillwater', 'stillwater.mp3'],
     'blood-moon': ['Blood Moon', 'blood-moon.mp3'],
     'stellar-drift': ['Stellar Drift', 'stellar-drift.mp3'],
-    parhelion: ['Ethereal Echoes', 'ethereal-echoes.mp3'],
+    parhelion: ['Ethereal Echoes', 'parhelion.mp3'],
     // Recorded for themes that had played the placeholder, titled as the placeholder was, so
     // every saved track key still holds (2026-10-24; prompts in
     // docs/SUNO_PLACEHOLDER_PROMPTS_2026-10.md).
@@ -70,9 +72,14 @@ const AUTHORED_SONGS = Object.freeze({
     'verdant-hills': ['Verdant Hills', 'verdant-hills.mp3'],
     'vesper-chrysalis': ['Vesper Chrysalis', 'vesper-chrysalis.mp3'],
     'chromatic-impasto': ['Chromatic Impasto', 'chromatic-impasto.mp3'],
+    // Recorded 2026-12-06 (docs/SUNO_HYPNOTIC_PROMPTS_2026-12.md), titled as their placeholders
+    // were: the last three themes that played Blood Moon's recording.
+    tornado: ['Tornado', 'tornado.mp3'],
+    'voltage-storm': ['Voltage Storm', 'voltage-storm.mp3'],
+    'void-ember': ['Void Ember', 'void-ember.mp3'],
 });
 
-/** What a theme without a recording of its own plays. */
+/** What a theme without a recording of its own plays (none since 2026-12-06; a new theme would). */
 const PLACEHOLDER_SOURCE = 'blood-moon.mp3';
 
 /** One stable selection key and one URL for each collectible theme. */
@@ -93,7 +100,7 @@ export const THEME_MUSIC_CATALOG = Object.freeze(THEME_REGISTRY.map((theme) => {
         placeholder: !authored,
         ...(!authored ? { placeholderSource: PLACEHOLDER_SOURCE } : {}),
         ...(theme.id === 'murmuration' ? {
-            bpm: 96,
+            bpm: 92, // the 2026-12-06 take; nothing reads this today
             phraseBeats: 16,
             energyCurve: Object.freeze([0.24, 0.58, 0.92]),
         } : {}),
