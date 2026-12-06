@@ -248,6 +248,70 @@ function stratumAt(strata, hw) {
 const _rock = new ImprovedNoise();
 
 /**
+ * The rock at one place on the wall: its radius from the axis (the shaft's base radius with the
+ * relief, the strata's ledges, the colonnade's grooves and the spouts), and the stratum it is in.
+ * The wall's grid is these samples; the sea vent seats its stacks against the same rock.
+ * @param {object} plan from planEarthCoreShaft
+ * @param {number} azimuth round the axis (0 = toward the vista)
+ * @param {number} h height above the lake
+ * @returns {{ r: number, st: object, f: number, ledgeAmt: number }}
+ */
+function sampleShaftWall(plan, azimuth, h) {
+    const { strata, falls } = plan;
+    const baseR = shaftRadiusAt(h);
+    const cx = Math.cos(azimuth);
+    const sz = Math.sin(azimuth);
+    // Rock relief: broad lumps and mid bulges, read on the unit circle so the ring closes.
+    const lumps = _rock.noise(cx * 1.25, (h / 38) + 3.1, sz * 1.25) * 6.5
+        + (_rock.noise((cx * 3.4) + 7.7, h / 13, sz * 3.4) * 2.4);
+    // Strata undulate a few units round the shaft, so no ledge is a level ring.
+    const warp = _rock.noise(cx * 2.1, 0.37, (sz * 2.1) + 11.0) * 3.2;
+    const hw = h + warp;
+    const st = stratumAt(strata, hw);
+    const f = Math.min(1, Math.max(0, (hw - st.base) / st.thickness));
+    // Each ledge is BROKEN along its length: only some reaches of it stand out.
+    const ledgeRun = smooth01((_rock.noise((cx * 2.6) + (st.hash * 17), st.hash * 31, sz * 2.6) + 0.15) / 0.5);
+    const ledgeAmt = smooth01((f - 0.78) / 0.18) * ledgeRun;
+    const ledge = st.ledge * ledgeAmt;
+    // The face below a ledge leans back a little as it rises.
+    const lean = 1.4 * f;
+    // Colonnade bands: vertical jointing, a V-groove between flat-faced columns.
+    let col = 0;
+    if (st.band === 0) {
+        const u = ((azimuth / (Math.PI * 2)) * st.columns) + (st.hash * 5.3);
+        const tri = Math.abs((u - Math.floor(u)) - 0.5) * 2;
+        col = (1 - tri) * 1.5;
+    } else if (st.band === 1) {
+        col = _rock.noise(cx * 9.0, h / 3.2, sz * 9.0) * 1.1; // rough tuff
+    }
+    const fine = _rock.noise((cx * 15) + 2.2, h / 4.0, sz * 15) * 0.55;
+    // Spouts: the lip juts out where each fall leaves the wall, with a channel cut below it.
+    let spout = 0;
+    for (let k = 0; k < falls.length; k += 1) {
+        const arc = angleDelta(azimuth, falls[k].azimuth) * baseR;
+        const across = Math.exp(-((arc / 5.5) ** 2));
+        const dh = h - falls[k].lipH;
+        spout += 7.0 * across * Math.exp(-((dh / 3.2) ** 2));
+        spout -= 2.6 * Math.exp(-((arc / 3.2) ** 2)) * smooth01(-dh / 8) * smooth01((dh + falls[k].lipH) / 6);
+    }
+    return {
+        r: baseR + lumps + lean - ledge + col + fine - spout, st, f, ledgeAmt,
+    };
+}
+
+/**
+ * The wall's radius from the axis at an azimuth and a height above the lake: where the rock's face
+ * is (the grid's vertices are these; between them the face is their facets).
+ * @param {object} plan from planEarthCoreShaft
+ * @param {number} azimuth round the axis (0 = toward the vista, +90 deg = `plan.right`)
+ * @param {number} h height above the lake
+ * @returns {number}
+ */
+export function shaftWallRadius(plan, azimuth, h) {
+    return sampleShaftWall(plan, azimuth, h).r;
+}
+
+/**
  * Grid rows displaced per build step, and index rows per step. The grid is the chapter's largest
  * single piece of build work (~0.3-0.5 ms a row in a Node measurement); see chapter-build-steps.js.
  */
@@ -272,60 +336,23 @@ export function buildShaftWallGeometry(plan) {
  * @returns {Generator<void, THREE.BufferGeometry, unknown>}
  */
 export function* buildShaftWallGeometrySteps(plan) {
-    const {
-        axis, lakeY, strata, falls,
-    } = plan;
+    const { axis, lakeY } = plan;
     const cols = SHAFT.COLS;
     const rows = Math.round((SHAFT.H_TOP - SHAFT.H_BOTTOM) / SHAFT.ROW_STEP) + 1;
     const count = cols * rows;
     const positions = new Float32Array(count * 3);
     const strataAttr = new Float32Array(count * 4);
     const open = new Uint8Array(count);
-    const fallAz = falls.map((f) => f.azimuth);
 
     for (let j = 0; j < rows; j += 1) {
         const h = SHAFT.H_BOTTOM + (j * SHAFT.ROW_STEP);
-        const baseR = shaftRadiusAt(h);
         const mouth = shaftMouthHalfAngle(h);
         for (let i = 0; i < cols; i += 1) {
             const azimuth = ((i / cols) * Math.PI * 2) - Math.PI;
             const d = plan.dirAt(azimuth);
-            const cx = Math.cos(azimuth);
-            const sz = Math.sin(azimuth);
-            // Rock relief: broad lumps and mid bulges, read on the unit circle so the ring closes.
-            const lumps = _rock.noise(cx * 1.25, (h / 38) + 3.1, sz * 1.25) * 6.5
-                + (_rock.noise((cx * 3.4) + 7.7, h / 13, sz * 3.4) * 2.4);
-            // Strata undulate a few units round the shaft, so no ledge is a level ring.
-            const warp = _rock.noise(cx * 2.1, 0.37, (sz * 2.1) + 11.0) * 3.2;
-            const hw = h + warp;
-            const st = stratumAt(strata, hw);
-            const f = Math.min(1, Math.max(0, (hw - st.base) / st.thickness));
-            // Each ledge is BROKEN along its length: only some reaches of it stand out.
-            const ledgeRun = smooth01((_rock.noise((cx * 2.6) + (st.hash * 17), st.hash * 31, sz * 2.6) + 0.15) / 0.5);
-            const ledgeAmt = smooth01((f - 0.78) / 0.18) * ledgeRun;
-            const ledge = st.ledge * ledgeAmt;
-            // The face below a ledge leans back a little as it rises.
-            const lean = 1.4 * f;
-            // Colonnade bands: vertical jointing, a V-groove between flat-faced columns.
-            let col = 0;
-            if (st.band === 0) {
-                const u = ((azimuth / (Math.PI * 2)) * st.columns) + (st.hash * 5.3);
-                const tri = Math.abs((u - Math.floor(u)) - 0.5) * 2;
-                col = (1 - tri) * 1.5;
-            } else if (st.band === 1) {
-                col = _rock.noise(cx * 9.0, h / 3.2, sz * 9.0) * 1.1; // rough tuff
-            }
-            const fine = _rock.noise((cx * 15) + 2.2, h / 4.0, sz * 15) * 0.55;
-            // Spouts: the lip juts out where each fall leaves the wall, with a channel cut below it.
-            let spout = 0;
-            for (let k = 0; k < falls.length; k += 1) {
-                const arc = angleDelta(azimuth, fallAz[k]) * baseR;
-                const across = Math.exp(-((arc / 5.5) ** 2));
-                const dh = h - falls[k].lipH;
-                spout += 7.0 * across * Math.exp(-((dh / 3.2) ** 2));
-                spout -= 2.6 * Math.exp(-((arc / 3.2) ** 2)) * smooth01(-dh / 8) * smooth01((dh + falls[k].lipH) / 6);
-            }
-            const r = baseR + lumps + lean - ledge + col + fine - spout;
+            const {
+                r, st, f, ledgeAmt,
+            } = sampleShaftWall(plan, azimuth, h);
             const v = (j * cols) + i;
             positions[v * 3] = axis.x + (d.x * r);
             positions[(v * 3) + 1] = lakeY + h;

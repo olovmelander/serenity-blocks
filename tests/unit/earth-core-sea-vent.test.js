@@ -1,10 +1,11 @@
 /**
  * The sea vent and the lake's events (earth-core-sea-vent.js, earth-core-lake-events.js): what
  * stands where the shaft opens onto the sea floor, and what the lake throws and the shaft drops.
- * A test can hold the geometry (the stacks are wound to be seen from outside and stand on the
- * lip; nothing of them is in the follow camera's frame when their presence starts to fade), the
- * handoff curves, and that every material builds for WebGPU (WGSL) and the WebGL2 fallback (GLSL)
- * on a device-less renderer. The look is capture-verified (ADR-0007).
+ * A test can hold the geometry (the stacks are wound to be seen from outside, closed, stand on the
+ * lip with what is under it in the rock, and the climb never looks into one; nothing of them is in
+ * the follow camera's frame when their presence starts to fade), the handoff curves, and that
+ * every material builds for WebGPU (WGSL) and the WebGL2 fallback (GLSL) on a device-less
+ * renderer. The look is capture-verified (ADR-0007).
  */
 import {
     beforeAll, describe, expect, it, vi,
@@ -12,10 +13,13 @@ import {
 import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
 import {
+    CHIMNEY_SEAT,
     SEA_VENT_BUBBLES_BY_TIER,
     SEA_VENT_CHIMNEYS,
+    SEA_VENT_REVEAL,
     SEA_VENT_SPARKS_BY_TIER,
     buildSeaVentChimneys,
+    chimneySeatRadius,
     buildSeaVentPlumes,
     createSeaVent,
     seaVentDarkness,
@@ -30,7 +34,7 @@ import {
 } from '../../src/rendering/odyssey/chapter-environments/earth-core-lake-events.js';
 import { sampleEarthCoreClock } from '../../src/rendering/odyssey/chapter-environments/earth-core-clock.js';
 import {
-    SHAFT, planEarthCoreShaft, shaftRadiusAt,
+    SHAFT, planEarthCoreShaft, shaftRadiusAt, shaftWallRadius,
 } from '../../src/rendering/odyssey/chapter-environments/earth-core-shaft.js';
 import { createEarthCoreEnvironment } from '../../src/rendering/odyssey/chapter-environments/earth-core.js';
 import { STEAM_QUENCH_EXIT_HALF_WIDTH } from '../../src/rendering/odyssey/composition/odyssey-steam-quench.js';
@@ -92,29 +96,74 @@ describe('the sea vent — its stacks', () => {
 
     it('winds them to be seen from outside', () => {
         // Each vertex's normal against the direction from its own ring's centre: the flanks face out.
-        const { geometry } = built;
+        const { geometry, stacks } = built;
         const pos = geometry.getAttribute('position');
         const nrm = geometry.getAttribute('normal');
         const vent = geometry.getAttribute('aVent');
         let outward = 0;
         let total = 0;
-        const sides = 18;
-        let v = 0;
-        while (v + sides <= pos.count) {
-            // The mouth's centre vertex (aVent.w = 1) ends a stack: skip it.
-            if (vent.getW(v) > 0.5) { v += 1; continue; }
-            let cx = 0; let cz = 0;
-            for (let i = 0; i < sides; i += 1) { cx += pos.getX(v + i); cz += pos.getZ(v + i); }
-            cx /= sides; cz /= sides;
-            for (let i = 0; i < sides; i += 3) {
-                const d = (nrm.getX(v + i) * (pos.getX(v + i) - cx)) + (nrm.getZ(v + i) * (pos.getZ(v + i) - cz));
-                if (d > 0) outward += 1;
-                total += 1;
+        stacks.forEach(({
+            first, rings, sides, mouthCentre, footCentre,
+        }) => {
+            expect(vent.getW(mouthCentre)).toBe(1);
+            expect(vent.getW(footCentre)).toBe(0);
+            for (let ring = 0; ring < rings; ring += 1) {
+                const v = first + (ring * sides);
+                let cx = 0; let cz = 0;
+                for (let i = 0; i < sides; i += 1) { cx += pos.getX(v + i); cz += pos.getZ(v + i); }
+                cx /= sides; cz /= sides;
+                for (let i = 0; i < sides; i += 3) {
+                    const d = (nrm.getX(v + i) * (pos.getX(v + i) - cx)) + (nrm.getZ(v + i) * (pos.getZ(v + i) - cz));
+                    if (d > 0) outward += 1;
+                    total += 1;
+                }
             }
-            v += sides;
-        }
+        });
         expect(total).toBeGreaterThan(500);
         expect(outward / total).toBeGreaterThan(0.95);
+        // The foot cap faces down, out of the stack.
+        stacks.forEach(({ footCentre }) => expect(nrm.getY(footCentre)).toBeLessThan(-0.5));
+    });
+
+    it('closes every stack: solid rock, never a tube (2026-12-06, "we should not see right in to them")', () => {
+        // Every edge is shared by exactly two triangles: no open foot, no open rim.
+        const idx = built.geometry.index.array;
+        const edges = new Map();
+        for (let t = 0; t < idx.length; t += 3) {
+            for (let k = 0; k < 3; k += 1) {
+                const a = idx[t + k];
+                const b = idx[t + ((k + 1) % 3)];
+                const key = a < b ? (a * 1e6) + b : (b * 1e6) + a;
+                edges.set(key, (edges.get(key) ?? 0) + 1);
+            }
+        }
+        const open = [...edges.values()].filter((n) => n !== 2).length;
+        expect(edges.size).toBeGreaterThan(10000);
+        expect(open).toBe(0);
+    });
+
+    it('keeps what is under the lip in the rock, behind the throat\'s wall', () => {
+        // Until 2026-12-06 the flared feet reached in through the throat's wall and hung in the
+        // open over the hole: from the climb, ragged undersides at the frame's edges.
+        const pos = built.geometry.getAttribute('position');
+        const lipY = plan.lakeY + SHAFT.H_TOP;
+        let under = 0;
+        for (let v = 0; v < pos.count; v += 1) {
+            const y = pos.getY(v);
+            if (y >= lipY) continue;
+            under += 1;
+            const dx = pos.getX(v) - plan.axis.x;
+            const dz = pos.getZ(v) - plan.axis.z;
+            const az = Math.atan2((dx * right.x) + (dz * right.z), (dx * vista.x) + (dz * vista.z));
+            const r = Math.hypot(dx, dz);
+            const h = y - plan.lakeY;
+            // In the throat, behind the wall's face; in the flare, outside the neck (the climb sees
+            // the flare only through it).
+            const rock = shaftWallRadius(plan, az, Math.min(h, SHAFT.H_THROAT_TOP)) + CHIMNEY_SEAT.margin;
+            expect(r, `vertex ${v} at h ${h.toFixed(1)}`).toBeGreaterThan(rock - 1e-6);
+            expect(r).toBeGreaterThan(chimneySeatRadius(plan, az, h) - 1e-6);
+        }
+        expect(under).toBeGreaterThan(SEA_VENT_CHIMNEYS.length * 18 * 4);
     });
 
     it('is a few thousand triangles, and the plumes a few thousand more', () => {
@@ -134,7 +183,7 @@ describe('the sea vent — its stacks', () => {
 describe('the sea vent — its handoff', () => {
     it('is not there from the low shaft, is whole through the crossing, and is gone before the chapter is', () => {
         expect(seaVentPresence(0.0, BOUNDARY)).toBe(0);
-        expect(seaVentPresence(0.039, BOUNDARY)).toBe(0);
+        expect(seaVentPresence(0.030, BOUNDARY)).toBe(0);
         expect(seaVentPresence(0.050, BOUNDARY)).toBe(1);
         expect(seaVentPresence(BOUNDARY, BOUNDARY)).toBe(1);
         expect(seaVentPresence(BOUNDARY + 0.014, BOUNDARY)).toBe(1);
@@ -148,6 +197,26 @@ describe('the sea vent — its handoff', () => {
             prev = v;
         }
         expect(seaVentPresence(NaN, BOUNDARY)).toBe(1);
+    });
+
+    it('comes in a little earlier than the steam, and gently (2026-12-06, "seen a bit earlier")', () => {
+        // Until then it came in over 0.005 from 0.0235 before the boundary: none at 0.042, whole
+        // at 0.046 (all but a pop, with the steam already open). Now it gathers as the climb nears
+        // the throat and is whole by the time the steam opens.
+        const start = BOUNDARY - SEA_VENT_REVEAL.lead;
+        expect(start).toBeLessThan(BOUNDARY - 0.03);
+        expect(SEA_VENT_REVEAL.span).toBeGreaterThanOrEqual(0.008);
+        expect(seaVentPresence(start, BOUNDARY)).toBe(0);
+        expect(seaVentPresence(0.040, BOUNDARY)).toBeGreaterThan(0.5);
+        expect(seaVentPresence(0.042, BOUNDARY)).toBeGreaterThan(0.9);
+        expect(seaVentPresence(BOUNDARY - 0.0215, BOUNDARY)).toBe(1);
+        let prev = 0;
+        for (let p = start; p <= start + SEA_VENT_REVEAL.span; p += 0.0001) {
+            const v = seaVentPresence(p, BOUNDARY);
+            expect(v).toBeGreaterThanOrEqual(prev - 1e-12);
+            expect(v - prev).toBeLessThan(0.02);
+            prev = v;
+        }
     });
 
     it('lets the sparks of life show only while the water is dark', () => {
@@ -186,6 +255,78 @@ describe('the sea vent — its handoff', () => {
         const cam5 = rig.poseAt(rig.layout.levelPositionsById[5]);
         const seen = mouths.filter((m) => rig.inFrame(cam5, world.copy(m.top).add(group.position), 1)).length;
         expect(seen).toBeGreaterThanOrEqual(4);
+    });
+
+    it('never shows the climb the inside of a stack, nor its foot (the real chapter, the real camera)', () => {
+        // Rays from the follow camera's eye through the frame, from where the stacks come in to the
+        // crossing. The shaft's wall is opaque and seen from inside: a ray is stopped where it
+        // leaves the hollow (shaftWallRadius). In front of that, the nearest face of a stack must be
+        // an outside one (until 2026-12-06 rays went in at the open feet: 36-51 of 1,440 at
+        // 0.036-0.046), and never the foot's cap.
+        stubCanvasDocument();
+        const group = createEarthCoreEnvironment({ qualityTier: 'High', clockOffset: 0 });
+        group.updateMatrixWorld(true);
+        const shaft = group.userData.shaftPlan;
+        const { chimneys } = group.userData.seaVent.userData.seaVent;
+        chimneys.updateMatrixWorld(true);
+        const caps = new Set(buildSeaVentChimneys(shaft).stacks.map((s) => s.footCentre));
+        const probe = new THREE.Mesh(chimneys.geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+        probe.matrixWorld.copy(chimneys.matrixWorld);
+        const toLocal = group.matrixWorld.clone().invert();
+        const inHollow = (q) => {
+            const h = q.y - shaft.lakeY;
+            if (h < SHAFT.H_BOTTOM || h > SHAFT.H_TOP) return null;
+            const dx = q.x - shaft.axis.x;
+            const dz = q.z - shaft.axis.z;
+            const az = Math.atan2(
+                (dx * shaft.right.x) + (dz * shaft.right.z),
+                (dx * shaft.vista.x) + (dz * shaft.vista.z),
+            );
+            return Math.hypot(dx, dz) < shaftWallRadius(shaft, az, h);
+        };
+        const rig = createOdysseyCameraRig();
+        const boundary = rig.cp[1];
+        const ray = new THREE.Raycaster();
+        const o = new THREE.Vector3();
+        const d = new THREE.Vector3();
+        const q = new THREE.Vector3();
+        const n = new THREE.Vector3();
+        const ndc = new THREE.Vector2();
+        let seen = 0;
+        [boundary - 0.025, boundary - 0.019, boundary - 0.013].forEach((p) => {
+            const cam = rig.poseAt(p);
+            cam.aspect = 1.6;
+            cam.updateProjectionMatrix();
+            cam.updateMatrixWorld(true);
+            for (let j = 0; j < 24; j += 1) {
+                for (let i = 0; i < 38; i += 1) {
+                    ndc.set((((i + 0.5) / 38) * 2) - 1, 1 - (((j + 0.5) / 24) * 2));
+                    ray.setFromCamera(ndc, cam);
+                    const hit = ray.intersectObject(probe, false)[0];
+                    if (!hit) continue;
+                    // Where does the wall stop this ray?
+                    o.copy(ray.ray.origin).applyMatrix4(toLocal);
+                    d.copy(ray.ray.direction).transformDirection(toLocal);
+                    let wall = Infinity;
+                    let was = inHollow(o);
+                    for (let t = 0.5; t < hit.distance; t += 0.5) {
+                        const now = inHollow(q.copy(o).addScaledVector(d, t));
+                        if (was === true && now === false) { wall = t; break; }
+                        if (now !== null) was = now;
+                    }
+                    if (hit.distance >= wall) continue;
+                    seen += 1;
+                    n.copy(hit.face.normal).transformDirection(probe.matrixWorld);
+                    const where = `p ${p.toFixed(4)} ndc ${ndc.x.toFixed(2)},${ndc.y.toFixed(2)}`;
+                    expect(n.dot(ray.ray.direction), `inside of a stack @ ${where}`).toBeLessThan(0);
+                    const f = hit.faceIndex * 3;
+                    const idx = probe.geometry.index.array;
+                    const onCap = [idx[f], idx[f + 1], idx[f + 2]].some((v) => caps.has(v));
+                    expect(onCap, `a foot @ ${where}`).toBe(false);
+                }
+            }
+        });
+        expect(seen).toBeGreaterThan(200);
     });
 });
 
