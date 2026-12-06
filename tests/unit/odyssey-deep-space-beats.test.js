@@ -1,6 +1,6 @@
 /**
  * DEEP SPACE, ONE THING AT A TIME (2026-10-24, step 5 of docs/ODYSSEY_INTO_SPACE_2026-10.md).
- * Past the 5->6 boundary the Earth's aurora and the planetrise come first; the Milky Way, the gas
+ * Past the 5->6 boundary the Earth's aurora comes first; the Milky Way, the gas
  * and the black hole's light used to arrive in the same 0.005 of progress under them. Each now
  * comes up in clear sky after the one before (DEEP_SPACE_BEATS), played here by progress and on
  * the real chapter 6 driven by the game's own camera.
@@ -30,7 +30,9 @@ const at = (f) => b + span * f;
 
 describe('DEEP_SPACE_BEATS — by progress', () => {
     it('is whole without a layout, nothing before its beat and whole after it', () => {
-        expect(resolveDeepSpaceBeats(0.8, null)).toEqual({ milkyWay: 1, nebula: 1, hole: 1 });
+        expect(resolveDeepSpaceBeats(0.8, null)).toEqual({
+            giant: 1, milkyWay: 1, nebula: 1, hole: 1,
+        });
         Object.entries(DEEP_SPACE_BEATS).forEach(([name, [from, to]]) => {
             expect(resolveDeepSpaceBeats(at(from) - 1e-4, cp)[name], name).toBe(0);
             expect(resolveDeepSpaceBeats(at(to) + 1e-4, cp)[name], name).toBe(1);
@@ -39,20 +41,18 @@ describe('DEEP_SPACE_BEATS — by progress', () => {
         for (let p = b; p <= cp[6]; p += 0.001) sweep.push([p, resolveDeepSpaceBeats(p, cp)]);
         sweep.slice(1).forEach(([p, s], i) => {
             const before = sweep[i][1];
-            ['milkyWay', 'nebula', 'hole'].forEach((k) => {
+            ['giant', 'milkyWay', 'nebula', 'hole'].forEach((k) => {
                 expect(s[k], `${k} @${p.toFixed(3)}`).toBeGreaterThanOrEqual(before[k]);
             });
         });
     });
 
-    it('waits for the aurora to go out and the giant to rise, then comes up one thing at a time', () => {
-        const [mwFrom] = DEEP_SPACE_BEATS.milkyWay;
-        const first = orbitEarthAt(at(mwFrom), cp);
-        expect(first.aurora).toBeLessThan(0.05);
-        expect(first.planetRise).toBeGreaterThan(0.99);
-        expect(mwFrom).toBeGreaterThanOrEqual(ORBIT_EARTH_SCHEDULE.rise[1]);
+    it('waits for the aurora to go out, then comes up one thing at a time: the giant first', () => {
+        const [giantFrom] = DEEP_SPACE_BEATS.giant;
+        expect(orbitEarthAt(at(giantFrom), cp).aurora).toBeLessThan(0.05);
+        expect(DEEP_SPACE_BEATS.milkyWay[0]).toBeGreaterThanOrEqual(ORBIT_EARTH_SCHEDULE.auroraOut[1]);
         // Each starts once the one before is well under way, and is whole after it.
-        const order = ['milkyWay', 'nebula', 'hole'];
+        const order = ['giant', 'milkyWay', 'nebula', 'hole'];
         for (let i = 1; i < order.length; i += 1) {
             const [from, to] = DEEP_SPACE_BEATS[order[i]];
             const [, beforeTo] = DEEP_SPACE_BEATS[order[i - 1]];
