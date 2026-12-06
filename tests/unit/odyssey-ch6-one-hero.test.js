@@ -62,12 +62,12 @@ describe('Odyssey chapter 6: one hero at a time (real camera, real heroes)', () 
     }
     const outOfFrame = (r) => r.behind || Math.abs(r.x) > 1 || Math.abs(r.y) > 1;
 
-    it('keys every view on an orb of the chapter, from after the planetrise to before the hole', () => {
+    it('keys every view on an orb of the chapter, from after the view over the Earth to before the hole', () => {
         // The keys sit on the parks of L38..L45 (a re-layout must move them with the orbs).
         const parks = [38, 39, 40, 41, 42, 43, 44, 45].map((id) => tOf(park(id)));
         expect(CHAPTER_6_SHOTS.length).toBe(parks.length);
         CHAPTER_6_SHOTS.forEach((key, i) => expect(key.t, `key ${i}`).toBeCloseTo(parks[i], 2));
-        // Zero through the planetrise and from L45 on: the rail into the hole (RAIL_END_AIM), the hole's
+        // Zero over the Earth and from L45 on: the rail into the hole (RAIL_END_AIM), the hole's
         // hand-off to chapter 7's lock and the 6->7 seam are as they were.
         const handoff = resolveOmenHandoffWindow(cp);
         [0, 0.1, CHAPTER_6_SHOTS[0].t, CHAPTER_6_SHOTS[CHAPTER_6_SHOTS.length - 1].t, tOf(handoff.start), 0.95, 1]

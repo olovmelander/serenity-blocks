@@ -303,7 +303,7 @@ export const ORBIT_EARTH_SCHEDULE = Object.freeze({
     sunAtBoundary: -7,
     sunEnd: -18,
     /** The aurora: in across [b - auroraIn[0], b - auroraIn[1]], out across
-     * [b + auroraOut[0], b + auroraOut[1]] (up until the giant is clear of the limb). */
+     * [b + auroraOut[0], b + auroraOut[1]]. */
     auroraIn: Object.freeze([0.20, 0.08]),
     auroraOut: Object.freeze([0.14, 0.24]),
     /** The view leans down by this much (degrees) on a lens this much wider (the Earth below
@@ -314,19 +314,9 @@ export const ORBIT_EARTH_SCHEDULE = Object.freeze({
     leanIn: 0.30,
     holdTo: 0.10,
     leanOut: 0.38,
-    /** THE PLANETRISE (step 4): the ringed giant hangs `riseDeg` below its seat (seen from the
-     * rail at the rise's middle), behind the limb, and rises to it across [b - rise[0],
-     * b + rise[1]], so it comes up over the Earth's edge while the aurora is up. */
-    rise: Object.freeze([0.06, 0.30]),
-    riseDeg: 38,
-    /** ...slanted this far (degrees, about the line to it): it comes up from lower right, so it
-     * rises in the right third of the frame, clear of the rail and the orbs on it (2026-10-25:
-     * rising straight up it stood behind the rail with an orb in front of it). Depth, slant and
-     * window were searched on the real camera: its rings keep >= 0.16 (ndc height) from every orb
-     * and from the rail at 16:9 and 4:3, where the old rise overlapped both (by 0.26 and 0.17).
-     * The orb that passes level with its seat (p ~0.77) is why it rises slowly: it is still low
-     * and to the right when that orb goes by. */
-    riseSlant: -45,
+    /* (No planetrise since 2026-12-06: the ringed giant rose over the Earth's edge on an arc by
+     * progress, `rise` [0.06, 0.30], `riseDeg` 38, `riseSlant` -45, and slid against the stars on
+     * the way. It hangs at its one place now, cosmic-expanse.js PLANET_WORLD_SEAT.) */
     /** THE ONE ALTITUDE: the schedule's own height (the dip below) takes over from the eye's
      * climbed height across [b - late[0], b - late[1]] (the two within ~10 % there; from the
      * boundary on the schedule's alone, as the world is gone and the eye rises faster than it). */
@@ -360,10 +350,9 @@ const smooth01 = (x) => {
  * @param {number} p journey progress 0..1
  * @param {number[]} chapterPositions the live chapter boundaries
  * @returns {{ presence: number, dip: number, altitude: number, sunElevation: number,
- *   aurora: number, lookDownDeg: number, widenDeg: number, planetRise: number, frontSin: number,
+ *   aurora: number, lookDownDeg: number, widenDeg: number, frontSin: number,
  *   veil: number, cloudsAway: number, covers: boolean }} dip and sunElevation in radians; altitude in Earth radii; aurora 0..1; the
- *   view's lean (negative = down) and lens widening in degrees; planetRise 0..1, how far the giant
- *   has risen from behind the limb to its seat (1 without a layout); frontSin, the sine of the
+ *   view's lean (negative = down) and lens widening in degrees; frontSin, the sine of the
  *   depression the Earth has come in to from its limb (1 = all of it); veil 0..1, how much of the
  *   world's air it still wears; cloudsAway 0..1, how far the world's clouds have gone into it;
  *   covers, whether it now covers the world (the world's surfaces are hidden)
@@ -380,7 +369,6 @@ export function orbitEarthAt(p, chapterPositions, eyeHeight = null) {
         aurora: 0,
         lookDownDeg: 0,
         widenDeg: 0,
-        planetRise: 1,
         frontSin: 1,
         veil: 0,
         cloudsAway: 0,
@@ -427,7 +415,6 @@ export function orbitEarthAt(p, chapterPositions, eyeHeight = null) {
         aurora: aurora * presence,
         lookDownDeg: -S.lean * lean,
         widenDeg: S.widen * lean,
-        planetRise: smooth01((p - (b - (span * S.rise[0]))) / (span * (S.rise[0] + S.rise[1]))),
         frontSin: 1.5,
         veil,
         cloudsAway,
