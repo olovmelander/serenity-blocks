@@ -96,19 +96,19 @@
     "placeholder": false
   },
   {
-    "name": "Echoes of the Soul",
-    "file": "echoes-of-the-soul.mp3",
-    "path": "./assets/music/echoes-of-the-soul.mp3",
     "themeId": "forest",
     "trackKey": "EchoesOfTheSoul",
+    "name": "Echoes of the Soul",
+    "file": "forest.mp3",
+    "path": "./assets/music/forest.mp3",
     "placeholder": false
   },
   {
-    "name": "Ethereal Echoes",
-    "file": "ethereal-echoes.mp3",
-    "path": "./assets/music/ethereal-echoes.mp3",
     "themeId": "parhelion",
     "trackKey": "EtherealEchoes",
+    "name": "Ethereal Echoes",
+    "file": "parhelion.mp3",
+    "path": "./assets/music/parhelion.mp3",
     "placeholder": false
   },
   {
@@ -136,11 +136,11 @@
     "placeholder": false
   },
   {
-    "name": "Geode Crystalline",
-    "file": "geode-crystalline.mp3",
-    "path": "./assets/music/geode-crystalline.mp3",
     "themeId": "geode",
     "trackKey": "GeodeCrystalline",
+    "name": "Geode Crystalline",
+    "file": "geode.mp3",
+    "path": "./assets/music/geode.mp3",
     "placeholder": false
   },
   {
@@ -235,7 +235,7 @@
     "name": "Murmuration",
     "file": "murmuration.mp3",
     "path": "./assets/music/murmuration.mp3",
-    "bpm": 96,
+    "bpm": 92,
     "phraseBeats": 16,
     "energyCurve": [
       0.24,
@@ -271,11 +271,11 @@
     "placeholder": false
   },
   {
-    "name": "Ocean Deep",
-    "file": "ocean-deep.mp3",
-    "path": "./assets/music/ocean-deep.mp3",
     "themeId": "ocean",
     "trackKey": "OceanDeep",
+    "name": "Ocean Deep",
+    "file": "ocean.mp3",
+    "path": "./assets/music/ocean.mp3",
     "placeholder": false
   },
   {
@@ -450,10 +450,9 @@
     "themeId": "tornado",
     "trackKey": "Tornado",
     "name": "Tornado",
-    "file": "blood-moon.mp3",
-    "path": "./assets/music/blood-moon.mp3?song=tornado",
-    "placeholder": true,
-    "placeholderSource": "blood-moon.mp3"
+    "file": "tornado.mp3",
+    "path": "./assets/music/tornado.mp3",
+    "placeholder": false
   },
   {
     "themeId": "verdant-hills",
@@ -475,19 +474,17 @@
     "themeId": "void-ember",
     "trackKey": "VoidEmber",
     "name": "Void Ember",
-    "file": "blood-moon.mp3",
-    "path": "./assets/music/blood-moon.mp3?song=void-ember",
-    "placeholder": true,
-    "placeholderSource": "blood-moon.mp3"
+    "file": "void-ember.mp3",
+    "path": "./assets/music/void-ember.mp3",
+    "placeholder": false
   },
   {
     "themeId": "voltage-storm",
     "trackKey": "VoltageStorm",
     "name": "Voltage Storm",
-    "file": "blood-moon.mp3",
-    "path": "./assets/music/blood-moon.mp3?song=voltage-storm",
-    "placeholder": true,
-    "placeholderSource": "blood-moon.mp3"
+    "file": "voltage-storm.mp3",
+    "path": "./assets/music/voltage-storm.mp3",
+    "placeholder": false
   },
   {
     "name": "Waves",

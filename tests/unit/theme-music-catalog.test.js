@@ -1,4 +1,6 @@
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import {
+    existsSync, readFileSync, readdirSync, statSync,
+} from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
     afterEach, describe, expect, it, vi,
@@ -16,6 +18,18 @@ import { getMusicManifest, getAllowedTrackKeys } from '../../src/audio/music-man
 const musicFolder = fileURLToPath(new URL('../../public/assets/music/', import.meta.url));
 const files = readdirSync(musicFolder);
 const shippedManifest = JSON.parse(readFileSync(`${musicFolder}/songs.json`, 'utf8'));
+const oldSongs = fileURLToPath(new URL('../../old-songs/', import.meta.url));
+
+/** A Suno file's own title tag: ID3v2.4, TIT2 in UTF-8. */
+function id3Title(file) {
+    const head = readFileSync(file).subarray(0, 4096);
+    expect(head.subarray(0, 4).toString('latin1')).toBe('ID3\u0004');
+    const at = head.indexOf('TIT2', 10, 'latin1');
+    expect(at).toBeGreaterThan(9);
+    const body = head.subarray(at + 10, at + 10 + head.readUInt32BE(at + 4));
+    expect(body[0]).toBe(3);
+    return body.subarray(1).toString('utf8').replace(/\0+$/, '');
+}
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -26,12 +40,20 @@ describe('one soundtrack per collectible theme', () => {
         for (const field of ['themeId', 'trackKey', 'path']) {
             expect(new Set(THEME_MUSIC_CATALOG.map((song) => song[field])).size).toBe(63);
         }
-        // Placeholders share Blood Moon's file; every recording is its own.
-        expect(new Set(THEME_MUSIC_CATALOG.map((song) => song.file)).size).toBe(60);
-        expect(THEME_MUSIC_CATALOG.filter((song) => !song.placeholder)).toHaveLength(60);
-        expect(THEME_MUSIC_CATALOG.filter((song) => song.placeholder).map((song) => song.themeId)).toEqual([
-            'tornado', 'voltage-storm', 'void-ember',
-        ]);
+        // Every theme has a recording of its own since 2026-12-06: no placeholder is left.
+        expect(new Set(THEME_MUSIC_CATALOG.map((song) => song.file)).size).toBe(63);
+        expect(THEME_MUSIC_CATALOG.filter((song) => song.placeholder)).toEqual([]);
+    });
+
+    it('names every recording after its theme, and ships nothing else in the music folder', () => {
+        for (const song of THEME_MUSIC_CATALOG) {
+            expect(song.file, song.themeId).toBe(`${song.themeId}.mp3`);
+            expect(song.path, song.themeId).toBe(`./assets/music/${song.themeId}.mp3`);
+        }
+        // Replaced takes and unassigned recordings live in old-songs/, which the build never copies.
+        expect([...files].sort()).toEqual(
+            [...THEME_MUSIC_CATALOG.map((song) => song.file), 'songs.json'].sort(),
+        );
     });
 
     it.each([
@@ -39,6 +61,9 @@ describe('one soundtrack per collectible theme', () => {
         ['verdant-hills', 'VerdantHills', 'verdant-hills.mp3'],
         ['vesper-chrysalis', 'VesperChrysalis', 'vesper-chrysalis.mp3'],
         ['chromatic-impasto', 'ChromaticImpasto', 'chromatic-impasto.mp3'],
+        ['tornado', 'Tornado', 'tornado.mp3'],
+        ['voltage-storm', 'VoltageStorm', 'voltage-storm.mp3'],
+        ['void-ember', 'VoidEmber', 'void-ember.mp3'],
     ])('gives %s its own recording under the key it had as a placeholder', (themeId, trackKey, file) => {
         expect(getThemeMusic(themeId)).toMatchObject({
             trackKey, file, path: `./assets/music/${file}`, placeholder: false,
@@ -55,7 +80,7 @@ describe('one soundtrack per collectible theme', () => {
         const forest = getThemeMusic('forest');
         expect(forest).toMatchObject({
             name: 'Echoes of the Soul',
-            file: 'echoes-of-the-soul.mp3',
+            file: 'forest.mp3',
             trackKey: DEFAULT_MUSIC_TRACK,
             placeholder: false,
         });
@@ -162,14 +187,8 @@ describe('one soundtrack per collectible theme', () => {
         expect(getThemeMusic('rainy-window')).toBe(getThemeMusic('sunbraid'));
         expect(THEME_MUSIC_CATALOG.map((song) => song.trackKey)).not.toContain('RainyWindow');
         expect(files).not.toContain('rainy-window.mp3');
-        // The recording's own title tag was retitled with it: ID3v2.3, TIT2 in UTF-16 with a BOM.
-        const head = readFileSync(`${musicFolder}/sunbraid.mp3`).subarray(0, 4096);
-        expect(head.subarray(0, 4).toString('latin1')).toBe('ID3\u0003');
-        const at = head.indexOf('TIT2', 10, 'latin1');
-        expect(at).toBeGreaterThan(9);
-        const body = head.subarray(at + 10, at + 10 + head.readUInt32BE(at + 4));
-        expect([...body.subarray(0, 3)]).toEqual([1, 0xff, 0xfe]);
-        expect(body.subarray(3).toString('utf16le')).toBe('Sunbraid');
+        // The 2026-12-06 take carries the title too, in Suno's own tag format.
+        expect(id3Title(`${musicFolder}/sunbraid.mp3`)).toBe('Sunbraid');
     });
 
     it('resolves known retired aliases, but never revives Bioluminescence II', () => {
@@ -215,21 +234,27 @@ describe('one soundtrack per collectible theme', () => {
         expect(getAllowedTrackKeys()).toEqual(THEME_MUSIC_CATALOG.map((song) => song.trackKey));
     });
 
-    it('generates deterministically without adding unassigned legacy recordings to the collection', () => {
+    it('generates deterministically and keeps the old recordings out of the game', () => {
         expect(buildSongsManifest([...files].reverse(), shippedManifest)).toEqual(shippedManifest);
-        const legacy = [
+        // A stray old file in the folder still never joins the collection.
+        expect(buildSongsManifest([...files, 'meditation-temple.mp3'], shippedManifest)).toEqual(shippedManifest);
+        const archived = [
             'candlelit-monastery.mp3', 'cherry-blossom-garden.mp3', 'falling-pieces.mp3',
-            'floating-islands.mp3', 'meditation-temple.mp3',
+            'floating-islands.mp3', 'meditation-temple.mp3', 'echoes-of-the-soul.mp3',
+            'geode-crystalline.mp3', 'ethereal-echoes.mp3', 'crystal-cave.mp3',
         ];
-        for (const file of legacy) {
-            expect(files).toContain(file);
-            expect(shippedManifest.some((song) => song.file === file)).toBe(false);
+        for (const file of archived) {
+            expect(existsSync(`${oldSongs}/2026-12-06/${file}`), file).toBe(true);
+        }
+        const renamed = ['echoes-of-the-soul.mp3', 'geode-crystalline.mp3', 'ethereal-echoes.mp3', 'ocean-deep.mp3'];
+        for (const file of renamed) {
+            expect(files).not.toContain(file);
         }
     });
 
     it('preserves other curated metadata while enforcing canonical ownership and paths', () => {
         const songs = buildSongsManifest(files, [{
-            file: 'echoes-of-the-soul.mp3',
+            file: 'forest.mp3',
             name: 'Wrong title',
             path: '/wrong.mp3',
             themeId: 'blood-moon',

@@ -15,5 +15,5 @@ npx wrangler@4 pages deploy ../dist --project-name serenity-blocks --branch main
 Any other `--branch` gives a preview address instead. Check afterwards:
 
 ```bash
-curl -s -o /dev/null -w "%{http_code}\n" -H "Range: bytes=0-99" https://serenity-blocks.pages.dev/assets/music/echoes-of-the-soul.mp3   # 206
+curl -s -o /dev/null -w "%{http_code}\n" -H "Range: bytes=0-99" https://serenity-blocks.pages.dev/assets/music/forest.mp3   # 206
 ```

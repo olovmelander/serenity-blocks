@@ -258,15 +258,15 @@ try {
     await installFixture();
     report.checks.fresh = await page.evaluate(() => window.__musicAudit.snapshot());
     assert.equal(report.checks.fresh.summary.owned, 1);
-    assert.equal(report.checks.fresh.summary.total, 62);
+    assert.equal(report.checks.fresh.summary.total, 63);
     assert.deepEqual(report.checks.fresh.selectable, ['EchoesOfTheSoul']);
-    assert.equal(report.checks.fresh.rows, 62);
+    assert.equal(report.checks.fresh.rows, 63);
     await page.locator('#play-pause').click();
     await page.waitForFunction(() => window.__musicAudit.sound.getActualTrackKey() === 'EchoesOfTheSoul'
         && !window.__musicAudit.sound.audioElement?.paused
         && window.__musicAudit.sound.audioElement?.currentTime > 0.05);
     report.checks.defaultPlayback = await page.evaluate(() => window.__musicAudit.media());
-    assert.match(report.checks.defaultPlayback.src, /echoes-of-the-soul\.mp3/);
+    assert.match(report.checks.defaultPlayback.src, /forest\.mp3/);
     const target = await page.evaluate(() => {
         const audit = window.__musicAudit;
         return audit.getSong(audit.registry.getLevel(1).theme.primary);
@@ -346,7 +346,7 @@ try {
     assert.equal(report.checks.cloud.accepted, true);
     assert.ok(report.checks.cloud.selectable.includes('Winter'));
     assert.equal(report.checks.cloud.summary.owned, 3);
-    assert.match(report.checks.cloud.count, /3\s*\/\s*62/);
+    assert.match(report.checks.cloud.count, /3\s*\/\s*63/);
 
     report.checks.scope = await page.evaluate(async () => {
         const audit = window.__musicAudit;
@@ -367,7 +367,8 @@ try {
         && !window.__musicAudit.sound.audioElement?.paused
         && window.__musicAudit.sound.audioElement?.currentTime > 0.05, report.checks.scope.trackKey);
     report.checks.placeholderPlayback = await page.evaluate(() => window.__musicAudit.media());
-    assert.match(report.checks.placeholderPlayback.src, /blood-moon\.mp3\?song=void-ember/);
+    // Void Ember has its own recording since 2026-12-06 (it was Blood Moon's placeholder before).
+    assert.match(report.checks.placeholderPlayback.src, /void-ember\.mp3/);
     assert.ok(report.checks.placeholderPlayback.duration > 1);
     report.checks.resume = await page.evaluate(async () => {
         const audit = window.__musicAudit;
@@ -437,7 +438,7 @@ async function runRuntimeProbe() {
     });
     const bootReady = () => live.waitForFunction(() => window.startupPipelineSnapshot?.menuReady
         && window.serenityBlocks?.themeManager?.activeThemeName
-        && window.serenityBlocks?.soundManager?.songsData?.length === 62, null, { timeout: 60000 });
+        && window.serenityBlocks?.soundManager?.songsData?.length === 63, null, { timeout: 60000 });
     const media = () => live.evaluate(() => {
         const sound = window.serenityBlocks.soundManager;
         return {
@@ -516,7 +517,7 @@ async function runRuntimeProbe() {
         assert.equal(runtime.steps.forest.theme, 'forest');
         assert.equal(runtime.steps.forest.collection.owned, 1);
         assert.deepEqual(runtime.steps.forest.selectable, ['EchoesOfTheSoul']);
-        assert.match(runtime.steps.forest.src, /echoes-of-the-soul\.mp3/);
+        assert.match(runtime.steps.forest.src, /forest\.mp3/);
         runtime.steps.refused = await live.evaluate(() => ({
             accepted: window.serenityBlocks.soundManager.setTrack('CinderDrift'),
             selected: window.serenityBlocks.soundManager.musicTrack,
