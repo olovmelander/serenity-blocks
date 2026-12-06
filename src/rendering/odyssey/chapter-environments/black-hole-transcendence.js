@@ -89,6 +89,21 @@ import {
 } from './black-hole-transcendence.tsl.js';
 import { runChapterSteps } from './shared/chapter-build-steps.js';
 import { createGreatHoleLensSteps } from './odyssey-great-hole-lens.tsl.js';
+import { greatHoleArrivalAt } from './odyssey-great-hole-life.js';
+import {
+    GREAT_HOLE_WHOLE,
+    advanceGreatHoleGlide,
+    createGreatHoleGlide,
+    endGreatHoleGlide,
+    greatHoleBeatsShown,
+    greatHoleGlideLeft,
+    greatHoleGlideSeconds,
+    greatHolePlaceShown,
+    greatHoleShownSettled,
+    readGreatHoleMove,
+    showGreatHolePlace,
+    startGreatHoleGlide,
+} from './odyssey-great-hole-handover.js';
 import { closingSkyClock } from './odyssey-closing-sky.tsl.js';
 
 export const BLACK_HOLE_TRANSCENDENCE_CONFIG = {
@@ -428,6 +443,9 @@ export function* buildBlackHoleTranscendenceEnvironmentSteps(options = {}) {
             shadowRadius: CH7_GREAT_HOLE.shadowRadius,
             uReveal: uniform(0),
             quality: tier === CH7_QUALITY_TIERS.low ? 'low' : 'high',
+            // (`arrival`: it draws how far the hole had caught fire when chapter 6's omen handed
+            // it over, odyssey-great-hole-handover.js. Whole, it is the lens as it was.)
+            arrival: true,
         });
         lens.mesh.visible = false;
         distantHole.userData.face.add(lens.mesh);
@@ -514,7 +532,7 @@ export function* buildBlackHoleTranscendenceEnvironmentSteps(options = {}) {
  * the frame whatever the spline does — including the near-vertical climb, where the old
  * world-up `lookAt` basis degenerated. Writes the world centre into `lensWorldPos`.
  */
-export function poseGreatHole(group, camera, time = 0, glide = 0, fall = null) {
+export function poseGreatHole(group, camera, time = 0, glide = 0, fall = null, ride = null) {
     const { distantHole } = group.userData;
     if (!distantHole || !camera?.position) return false;
     const fallState = fall ?? blackHoleFallAtRest();
@@ -543,13 +561,18 @@ export function poseGreatHole(group, camera, time = 0, glide = 0, fall = null) {
         _lockDir.lerp(_toSun, glide).normalize();
         _heroWorld.copy(camera.position).addScaledVector(_lockDir, lockDist);
     }
-    group.userData.lensWorldPos?.copy(_heroWorld);
     // The hero's scale: the shadow subtends the fall's angular radius from the eye (exactly 1 at
     // rest, where the lock already subtends it).
-    const heroDistance = _heroWorld.distanceTo(camera.position);
-    const heroScale = grown
-        ? Math.max(1e-3, (heroDistance * Math.sin(fallState.alpha)) / CH7_GREAT_HOLE.shadowRadius)
+    const ownDistance = _heroWorld.distanceTo(camera.position);
+    const ownScale = grown
+        ? Math.max(1e-3, (ownDistance * Math.sin(fallState.alpha)) / CH7_GREAT_HOLE.shadowRadius)
         : 1;
+    // ONE HOLE ACROSS TWO CHAPTERS (`ride`, resolveGreatHoleRide): still on its way here from
+    // where it was last shown, this far off its own place and its own size there.
+    if (ride) _heroWorld.set(_heroWorld.x + ride.x, _heroWorld.y + ride.y, _heroWorld.z + ride.z);
+    const heroDistance = ride ? _heroWorld.distanceTo(camera.position) : ownDistance;
+    const heroScale = ride ? ownScale * Math.exp(ride.grow) : ownScale;
+    group.userData.lensWorldPos?.copy(_heroWorld);
     distantHole.scale.setScalar(heroScale);
     group.userData.heroScale = heroScale;
     const windowUniforms = distantHole.userData.singularity;
@@ -619,6 +642,46 @@ export function resolveCloseUpLockCamera(camera, release = 0) {
     _closeUpCamera.quaternion.copy(camera.quaternion).slerp(rail.quaternion, w);
     _closeUpCamera.updateMatrixWorld(true);
     return _closeUpCamera;
+}
+
+const _holePlace = new THREE.Vector3();
+const _holeTarget = {
+    x: 0, y: 0, z: 0, radius: 0,
+};
+const _holeRide = {
+    x: 0, y: 0, z: 0, grow: 0,
+};
+
+/**
+ * How far the hole still is from the place and size poseGreatHole has just given it, on its way
+ * there from where the hole was last shown (odyssey-great-hole-handover.js); null once it is there.
+ * A glide starts when this chapter takes the hole over from chapter 6's omen, and on a player's
+ * move to an orb; only while the hole is an object in the sky (inside it there is no place to
+ * glide from). Where the hole is shown settled, or nobody showed it last frame, there is none.
+ */
+function resolveGreatHoleRide(group, moved, settled, fall, time, seconds, glideSeconds) {
+    const { distantHole } = group.userData;
+    const glide = group.userData.holeGlide ?? (group.userData.holeGlide = createGreatHoleGlide());
+    const before = settled ? null : greatHolePlaceShown(time);
+    if (!before) {
+        endGreatHoleGlide(glide);
+    } else if ((before.by !== 7 || moved) && !fall.active) {
+        _holePlace.copy(distantHole.position).add(group.position);
+        _holeTarget.x = _holePlace.x;
+        _holeTarget.y = _holePlace.y;
+        _holeTarget.z = _holePlace.z;
+        _holeTarget.radius = CH7_GREAT_HOLE.shadowRadius * (group.userData.heroScale ?? 1);
+        startGreatHoleGlide(glide, before, _holeTarget, glideSeconds);
+    } else {
+        advanceGreatHoleGlide(glide, seconds);
+    }
+    const left = greatHoleGlideLeft(glide);
+    if (!(left > 0)) return null;
+    _holeRide.x = glide.x * left;
+    _holeRide.y = glide.y * left;
+    _holeRide.z = glide.z * left;
+    _holeRide.grow = glide.grow * left;
+    return _holeRide;
 }
 
 function resolveShadowTakeover(chapterPositions) {
@@ -799,7 +862,8 @@ export function updateBlackHoleTranscendenceEnvironment(group, delta, time, came
     // hold eases onto the gaze: inside, the tunnel is wherever the eye looks (and the dome and
     // far stars stop drawing on exactly that promise). Identical to the render camera otherwise.
     const lockCamera = resolveFallLockCamera(resolveCloseUpLockCamera(camera, fall.portal), fall.portal);
-    if (!poseGreatHole(group, lockCamera, time, carry?.glide ?? 0, fall) && group.userData.distantHole) {
+    const posed = poseGreatHole(group, lockCamera, time, carry?.glide ?? 0, fall);
+    if (!posed && group.userData.distantHole) {
         // No-camera fallback (smoke tests): a slow precession in place.
         group.userData.distantHole.rotation.z -= delta * 0.025;
     }
@@ -808,15 +872,39 @@ export function updateBlackHoleTranscendenceEnvironment(group, delta, time, came
     const { distantHole, sunCopy } = group.userData;
     const hero = distantHole?.userData;
     const open = carry?.open ?? 0;
+    // ONE HOLE ACROSS TWO CHAPTERS (odyssey-great-hole-handover.js): what the journey's camera
+    // did this frame, and how far the hole's arrival has come. Chapter 6 follows that in time and
+    // this lens draws the same beats, so the hole taking over here is the hole that was there.
+    // Whole without a journey, where it is shown settled, and where chapter 6 is not showing it.
+    const journey = readGreatHoleMove(group.userData, camera, time);
+    const settled = journey.settles || greatHoleShownSettled(time);
+    const holeArrival = greatHoleArrivalAt(settled ? GREAT_HOLE_WHOLE : greatHoleBeatsShown(time));
+    // (The painted hole, `?odysseyCh7PaintedHole=1`, has no arrival: its shadow is always whole.)
+    const shadowShare = hero?.lens ? Math.max(1e-3, Math.sqrt(holeArrival.shadow)) : 1;
+    let drawsHole = false;
     if (hero?.horizon) {
         const takeover = resolveShadowTakeover(chapterPositions);
         // ...and across the 7->8 window the tunnel's mouth opens from the vanishing point; once it
         // has passed the frame's edges the window is gone.
         hero.horizon.visible = (!Number.isFinite(cameraProgress) || takeover === null
             || cameraProgress > takeover) && open < 0.999;
+        drawsHole = hero.horizon.visible;
         // Re-asserted until the environment manager honours `odysseyFadeExempt` (until then
         // it still writes a crossfade opacity into this material every frame of a seam).
         if (hero.horizon.material) hero.horizon.material.opacity = 1;
+        // The shadow's share of its full size (it opens in the dark: greatHoleArrivalAt).
+        hero.horizon.scale.setScalar(shadowShare);
+    }
+    // IT STARTS WHERE IT WAS SHOWN. A move to an orb past the seam (to 47 or 48, or between
+    // them) jumps the rail in one frame while the eye glides there, and this hole stood at once
+    // at its new place and size: chapter 6's omen swapped for it 18 % larger and 7 % of the
+    // frame's height away. It glides there from where the hole was last shown, by either chapter.
+    if (posed && journey.live && drawsHole) {
+        const glideSeconds = greatHoleGlideSeconds(camera);
+        const ride = resolveGreatHoleRide(group, journey.moved, settled, fall, time, delta, glideSeconds);
+        if (ride) poseGreatHole(group, lockCamera, time, carry?.glide ?? 0, fall, ride);
+        _holePlace.copy(distantHole.position).add(group.position);
+        showGreatHolePlace(7, _holePlace, CH7_GREAT_HOLE.shadowRadius * (group.userData.heroScale ?? 1), time);
     }
     // The post lens shrinks with the hole: no warp — and no bloom mask — around the new sun. It
     // also grows with the fall (the shadow's world radius scales with the hero), and `portal`
@@ -986,10 +1074,15 @@ export function updateBlackHoleTranscendenceEnvironment(group, delta, time, came
             * (1 - THREE.MathUtils.smoothstep(holeDeg, CH7_TRACED_HOLE.ringFrom, CH7_TRACED_HOLE.ringTo));
         tracer.uniforms.reveal.value = ring;
         tracer.uniforms.gas.value = ring > 1e-3 ? Math.min(1, band / ring) : 0;
-        tracer.mesh.visible = !!hero.horizon?.visible && ring > 0.002;
+        // How far it has arrived (greatHoleArrivalAt): the hairline of starlight, the ring
+        // catching, the front of the fire. Whole: the lens as it was composed.
+        tracer.uniforms.fireFront.value = holeArrival.front;
+        tracer.uniforms.ringFire.value = holeArrival.ringFire;
+        tracer.uniforms.starlight.value = holeArrival.starlight;
+        tracer.mesh.visible = !!hero.horizon?.visible && ring * holeArrival.lit > 0.002;
         // The eye goes in: the lens's carrier stays ahead of it.
         if (tracer.mesh.visible || band * painted > 0.002) {
-            tracer.update(hero.diskPivot, delta, 1, camera?.position ?? null);
+            tracer.update(hero.diskPivot, delta, shadowShare, camera?.position ?? null);
         }
     }
     if (hero?.uDiskFade) hero.uDiskFade.value = band * painted;

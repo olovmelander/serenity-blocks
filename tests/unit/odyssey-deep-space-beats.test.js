@@ -15,13 +15,15 @@ import {
     DEEP_SPACE_LEAD,
     DEEP_SPACE_PACE,
     followDeepSpaceBeats,
-    OMEN_RIDE_SECONDS,
-    resolveOmenRideLag,
     resolveDeepSpaceBeats,
     updateCosmicExpanseEnvironment,
     CH6_AMBIENT_ALL,
 } from '../../src/rendering/odyssey/chapter-environments/cosmic-expanse.js';
 import { GREAT_HOLE_ARRIVAL } from '../../src/rendering/odyssey/chapter-environments/odyssey-great-hole-life.js';
+import {
+    GREAT_HOLE_HANDOVER,
+    resetGreatHoleHandover,
+} from '../../src/rendering/odyssey/chapter-environments/odyssey-great-hole-handover.js';
 import { createBakedVoidSkyTSL } from '../../src/rendering/odyssey/chapter-environments/odyssey-cosmic-backdrop.js';
 import { getChapterPathRange } from '../../src/rendering/odyssey/path-utils.js';
 import { ORBIT_EARTH_SCHEDULE, orbitEarthAt } from '../../src/rendering/odyssey/composition/odyssey-orbit-earth.js';
@@ -258,47 +260,11 @@ describe('the beats play out in time (DEEP_SPACE_PACE)', () => {
     });
 });
 
-describe('the hole glides with the eye on a move (OMEN_RIDE_SECONDS)', () => {
+describe('the hole glides with the eye on a move (odyssey-great-hole-handover.js)', () => {
     // It rides the path and grows by progress; a move to an orb jumps the progress in one frame,
     // and its place and size stepped with it while the eye took ~1.4 s to arrive.
-    const playing = { settles: false, moved: false };
-    const moving = { settles: false, moved: true };
-    const settled = { settles: true, moved: false };
-
-    it('stays where it was on the frame of the move, eases there, and is on the path after the glide', () => {
-        const state = {};
-        expect(resolveOmenRideLag(state, 0.80, 0.016, settled)).toBe(0);
-        expect(resolveOmenRideLag(state, 0.8001, 0.016, playing)).toBe(0);
-        // The move: +0.009 of progress in one frame. Shown where it was.
-        expect(resolveOmenRideLag(state, 0.8091, 0.016, moving)).toBeCloseTo(-0.009, 9);
-        let last = -0.009;
-        const steps = [];
-        for (let t = 0; t < OMEN_RIDE_SECONDS - 0.05; t += 0.1) {
-            const lag = resolveOmenRideLag(state, 0.8091, 0.1, playing);
-            expect(lag).toBeGreaterThanOrEqual(last);
-            steps.push(lag - last);
-            last = lag;
-        }
-        expect(last).toBeCloseTo(0, 6);
-        // Eased at both ends: the first and last steps are the smallest.
-        expect(steps[0]).toBeLessThan(Math.max(...steps) * 0.25);
-        expect(steps[steps.length - 1]).toBeLessThan(Math.max(...steps) * 0.25);
-        expect(resolveOmenRideLag(state, 0.8092, 0.1, playing)).toBe(0);
-    });
-
-    it('does not ride where the place is shown settled, and picks a second move up from where it is', () => {
-        const state = {};
-        resolveOmenRideLag(state, 0.80, 0.016, settled);
-        expect(resolveOmenRideLag(state, 0.83, 0.016, settled)).toBe(0);
-        resolveOmenRideLag(state, 0.84, 0.016, moving);
-        const half = resolveOmenRideLag(state, 0.84, OMEN_RIDE_SECONDS / 2, playing);
-        expect(half).toBeCloseTo(-0.005, 6);
-        // A second move while it rides: from where it is shown (0.835), not from the first start.
-        expect(resolveOmenRideLag(state, 0.85, 0.016, moving)).toBeCloseTo(0.835 - 0.85, 6);
-        expect(resolveOmenRideLag(state, Number.NaN, 0.016, moving)).toBe(0);
-    });
-
-    it('on the real chapter 6: no step in the hole\'s size or place on the move from L43 to L44', () => {
+    const setUp = () => {
+        resetGreatHoleHandover();
         const env = createCosmicExpanseEnvironment({ particleCount: 200 });
         const range = getChapterPathRange(6);
         env.position.set(range.center.x, range.center.y, range.center.z);
@@ -314,25 +280,83 @@ describe('the hole glides with the eye on a move (OMEN_RIDE_SECONDS)', () => {
             updateCosmicExpanseEnvironment(env, seconds, 1, cam, p);
             return { scale: hole.scale.x, place: hole.position.clone() };
         };
-        const live = { teleportCount: 1, settleCount: 1, inCloseUp: true };
+        return { liveRig, seenAt };
+    };
+    const live = { teleportCount: 1, settleCount: 1, inCloseUp: true };
+    const settledAt = { ...live, settleDeepSpace: true };
+
+    it('on the real chapter 6: no step in the hole\'s size or place on the move from L43 to L44', () => {
+        const { liveRig, seenAt } = setUp();
         const from = seenAt(liveRig.parkOf(43), 0.016, live);
-        const there = seenAt(liveRig.parkOf(44), 0.016, { ...live, settleDeepSpace: true });
+        const there = seenAt(liveRig.parkOf(44), 0.016, settledAt);
         expect(there.scale).toBeGreaterThan(from.scale * 1.01);
         // Back at L43, settled; then the move.
-        seenAt(liveRig.parkOf(43), 0.016, { ...live, settleDeepSpace: true });
+        seenAt(liveRig.parkOf(43), 0.016, settledAt);
         const moved = { ...live, teleportCount: 2 };
         const first = seenAt(liveRig.parkOf(44), 0.016, moved);
         expect(first.scale).toBeCloseTo(from.scale, 6);
-        expect(first.place.distanceTo(from.place)).toBeLessThan(1e-6 + there.place.distanceTo(from.place) * 0.01);
+        expect(first.place.distanceTo(from.place)).toBeLessThan(1e-6);
         let last = first;
-        for (let t = 0; t < OMEN_RIDE_SECONDS + 0.1; t += 0.1) {
+        const steps = [];
+        for (let t = 0; t < GREAT_HOLE_HANDOVER.glideSeconds + 0.05; t += 0.1) {
             const now = seenAt(liveRig.parkOf(44), 0.1, moved);
             // Never more than a fifth of the way in a tenth of a second.
             expect(Math.abs(now.scale - last.scale)).toBeLessThan(Math.abs(there.scale - from.scale) * 0.2);
+            steps.push(now.place.distanceTo(last.place));
             last = now;
         }
-        expect(last.scale).toBeCloseTo(there.scale, 6);
-        expect(last.place.distanceTo(there.place)).toBeLessThan(1e-6);
+        // Eased at both ends, as the eye's glide is: the first and last steps are the smallest.
+        expect(steps[0]).toBeLessThan(Math.max(...steps) * 0.25);
+        expect(steps[steps.length - 1]).toBeLessThan(Math.max(...steps) * 0.25);
+        // There exactly once the glide is over, and it stays.
+        expect(last.scale).toBe(there.scale);
+        expect(last.place.distanceTo(there.place)).toBe(0);
+        expect(seenAt(liveRig.parkOf(44), 0.1, moved).place.distanceTo(there.place)).toBe(0);
+    });
+
+    it('goes there in a straight line: a move over many orbs does not swing it along the rail\'s bends', () => {
+        // It used to ride there by a progress that lagged the rail's, and from L48 back to L44 the
+        // rail's bends took it across the sky (8.9 degrees of hole to 11.2 and down to 4.5).
+        const { liveRig, seenAt } = setUp();
+        const there = seenAt(liveRig.parkOf(40), 0.016, settledAt);
+        const from = seenAt(liveRig.parkOf(46), 0.016, settledAt);
+        const moved = { ...live, teleportCount: 2 };
+        const way = there.place.clone().sub(from.place);
+        const length = way.length();
+        way.normalize();
+        let along = -1e-9;
+        let { scale } = from;
+        for (let t = 0; t < GREAT_HOLE_HANDOVER.glideSeconds + 0.05; t += 0.05) {
+            const now = seenAt(liveRig.parkOf(40), 0.05, moved);
+            const gone = now.place.clone().sub(from.place);
+            const on = gone.dot(way);
+            // On the line from where it stood to where it belongs, never off it and never back.
+            expect(gone.clone().addScaledVector(way, -on).length()).toBeLessThan(length * 1e-9 + 1e-6);
+            expect(on).toBeGreaterThanOrEqual(along);
+            along = on;
+            // And its size goes one way only, from the one to the other.
+            expect(now.scale).toBeLessThanOrEqual(scale + 1e-12);
+            expect(now.scale).toBeGreaterThanOrEqual(there.scale - 1e-12);
+            ({ scale } = now);
+        }
+        expect(along).toBeCloseTo(length, 6);
+    });
+
+    it('takes the eye\'s own time, picks a second move up from where it is, and does not glide where shown settled', () => {
+        const { liveRig, seenAt } = setUp();
+        const from = seenAt(liveRig.parkOf(43), 0.016, settledAt);
+        const there = seenAt(liveRig.parkOf(44), 0.016, settledAt);
+        // Shown settled: at its place at once.
+        expect(seenAt(liveRig.parkOf(43), 0.016, settledAt).place.distanceTo(from.place)).toBe(0);
+        // The eye's glide takes 2 s: half-way after 1 s (the ease is even about its middle).
+        const moved = { ...live, teleportCount: 2, glideSeconds: 2 };
+        seenAt(liveRig.parkOf(44), 0, moved);
+        const half = seenAt(liveRig.parkOf(44), 1, moved);
+        expect(half.place.distanceTo(from.place)).toBeCloseTo(there.place.distanceTo(from.place) / 2, 6);
+        // A second move while it glides: from where it is shown, not from where it would be.
+        const back = seenAt(liveRig.parkOf(43), 0, { ...moved, teleportCount: 3 });
+        expect(back.place.distanceTo(half.place)).toBeLessThan(1e-9);
+        expect(back.scale).toBeCloseTo(half.scale, 9);
     });
 });
 
