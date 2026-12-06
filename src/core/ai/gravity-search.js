@@ -1,7 +1,8 @@
 import { COLS, HIDDEN_ROWS, SHAPES } from '../constants.js';
 import { rotateShapeMatrix } from '../game.js';
 import { calculateLineClearScore } from '../scoring.js';
-import { settleLabelledBoard } from '../stillfall/stillfall-cascade.js';
+import { SOLID_ROW_LABEL, settleLabelledBoard } from '../stillfall/stillfall-cascade.js';
+import { isSolidRowId } from '../solid-rows.js';
 import { reachableLandings, visitReachableLandings } from '../stillfall/stillfall-reach.js';
 import { computeProjectedAttack } from './cascade-simulator.js';
 import {
@@ -85,7 +86,11 @@ export function readGravityBoard(grid, first = HIDDEN_ROWS) {
             const key = cell.id ?? cell;
             if (!labels.has(key)) {
                 const garbage = cell.type === 'GARBAGE' || cell.type === 'CLEAN_GARBAGE';
-                labels.set(key, (labels.size + 1) * (garbage ? -1 : 1));
+                // A solid row keeps to one body across its gaps (core/solid-rows.js); the settle
+                // reads that from its label (SOLID_ROW_LABEL).
+                labels.set(key, isSolidRowId(key)
+                    ? -(SOLID_ROW_LABEL + labels.size + 1)
+                    : (labels.size + 1) * (garbage ? -1 : 1));
             }
             cells[y * COLS + x] = labels.get(key);
         }

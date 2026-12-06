@@ -60,6 +60,59 @@ the fastest-first "Orb time" board (Steam upload and results sheet), since lasti
 2. Do regular players reach 3 minutes on orb 39, and only strong players 5?
 3. Does digging out orb 8 feel like the chapter's twist, or too short (a regular player needs about 50 s)?
 
+## Rubble rows stay rows (2026-12-06)
+
+Olov, of orb 8: *"When we have rubble rows in the orbs in Odyssey mode they behave strangely when you clear the first
+row or rows of the rubble."*
+
+**What happened.** A garbage row went in as one piece, but a piece only holds together where its cells touch. After
+every clear the board is split again into same-id cells that touch, so from the first clear anywhere on the board
+each rubble row was the loose runs between its gaps. A run with nothing under it fell into the gaps of the row below,
+and the runs resting on it followed. The starting rows were never settled as they went in, so this happened once, at
+the first clear.
+
+Orb 8, the top row cleared by an L's stem (`#` rubble, letters the player's pieces):
+
+```
+before the clear    what it did         what it does now
+.J........          ..........          ..........
+.J........          ..........          .J........
+JJ.LLLTTT.          .J........          .J........
+###L###T##          .J.LLLTTT.          JJ.LLLTTT.
+##.###.###          JJ.###.###          ##.###.###
+#.###.##.#          #####.##..          #.###.##.#
+.###.####.          ####.#####          .###.####.
+####.#####          ####.#####          ####.#####
+#####.####          #####.####          #####.####
+```
+
+Four rubble cells changed place, a gap crossed from the left wall to the right, a gap ended up under an overhang, and
+the piece lying on the rubble sank two rows into it. Measured on every orb, with a full row cleared on top of the
+starting rows: rubble cells moved on 17 of the 29 orbs that start with the generic rows (2 to 8 cells; 20 on orb 55's thirty
+rows). The three digging orbs are 8, 21 and 42.
+
+**What changed.** An orb's starting rows (generic and authored) and the rising tide's rows are **solid rows**: one
+body each, gaps and all, until cleared (`src/core/solid-rows.js`). The id says it, because a body's id is the one
+thing that survives every clear, and every split reads it: the game's (`cascade-helpers.js`) and the bots' two
+(`ai/cascade-simulator.js`, and the labelled board in `stillfall/stillfall-cascade.js` that `ai/gravity-search.js`
+plays on). A solid row comes down whole when a row under it goes.
+
+- The opening boards are the same boards. Nothing in them moves at the first clear on any orb.
+- Orb 2's opening still works: its lone block hangs in the air on purpose and is a row of its own, so the first clear
+  drops it.
+- Versus attacks, Infinity and the garbage in Odyssey's rival duels are unchanged (ADR-0024): there a row is still
+  whole only until the next clear.
+- A first try held the rows together as one mass, as a versus attack's rows are. The generic pattern's diagonal gaps
+  cut a wedge of it free, and the wedge fell at the first clear.
+
+**Tests.** `tests/unit/solid-rows.test.js`: the board above on the resolver and on the live physics, both bot
+simulators against the game, every orb's first clear, a solid row falling whole, orb 2's lesson, and other rows
+unchanged. `odyssey-mastery-search.test.js` looks sixteen pieces ahead instead of ten: on orb 55 that seed's plan
+no longer clears a line within ten.
+
+**Not checked.** The star times of the orbs with rows were set with the old behaviour. The design rules and balance
+tests pass unchanged; the benchmark that sets star times was not re-run.
+
 ## Follow-ups
 
 - **Star-time rounding.** The ladder rounds time-only three-star times to the nearest 5 s, which can land just under

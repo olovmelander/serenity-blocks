@@ -50,6 +50,14 @@ import { COLS, COLORS, HIDDEN_ROWS } from '../constants.js';
  *   a view of a scratch buffer, to read before the next call
  */
 
+/**
+ * SOLID ROWS on a labelled board (core/solid-rows.js): a body id at or below -SOLID_ROW_LABEL is a
+ * solid row, one fragment whether its cells touch or not. The bots label a board's cells with
+ * numbers (ai/gravity-search.js readGravityBoard), and this is how a solid row's id reads there.
+ * No puzzle body has such an id.
+ */
+export const SOLID_ROW_LABEL = 1 << 20;
+
 // Scratch buffers, grown on demand and reused: the resolver is synchronous and never re-entered.
 let size = 0;
 /** Body id per cell (0 empty). */
@@ -252,6 +260,16 @@ function settle(
                 if (x < COLS - 1 && ids[cell + 1] === id && seen[cell + 1] !== stamp) {
                     seen[cell + 1] = stamp;
                     stack[depth++] = cell + 1;
+                }
+                if (id <= -SOLID_ROW_LABEL) {
+                    // A solid row: the rest of its row too, across its gaps.
+                    const base = cell - x;
+                    for (let other = base; other < base + COLS; other += 1) {
+                        if (ids[other] === id && seen[other] !== stamp) {
+                            seen[other] = stamp;
+                            stack[depth++] = other;
+                        }
+                    }
                 }
             }
             fragId[fragment] = id;
