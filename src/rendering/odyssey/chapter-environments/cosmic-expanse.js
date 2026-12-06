@@ -81,11 +81,13 @@ import { latticeNoise3 } from './shared/odyssey-lattice-noise.js';
 import { fbm3, ridged3 } from './shared/odyssey-tsl-noise.js';
 import { billboardLocal, makeQuadInstancedGeometry } from './shared/odyssey-tsl-billboard.js';
 import { pickStellarClass } from './odyssey-stellar-ramp.js';
+import { giantEclipseAt } from './odyssey-giant-eclipse.js';
 import { runChapterSteps } from './shared/chapter-build-steps.js';
 import { pickByQualityTier } from './shared/odyssey-quality-tier.js';
 import { createSpiralGalaxySteps } from './odyssey-spiral-galaxy.tsl.js';
+import { eyesOpenNode } from './odyssey-eyes-open.js';
 import { createSpaceMotes, updateSpaceMotes } from './odyssey-space-motes.js';
-import { greatHoleWakeAt } from './odyssey-great-hole-life.js';
+import { followGreatHoleWake, greatHoleArrivalAt, greatHoleWakeAt } from './odyssey-great-hole-life.js';
 import { createGalaxyNova } from './odyssey-galaxy-nova.js';
 import { setGreatHoleWake } from './odyssey-great-hole-lens.tsl.js';
 
@@ -698,7 +700,8 @@ export const COSMIC_ENTRY_CONTINUITY_SETTINGS = Object.freeze({
  * Past the 5->6 boundary the Earth's aurora is up over its edge (composition/odyssey-orbit-earth.js)
  * until ~0.24 of the chapter, and the dome's Milky Way, the gas and the black hole's light all used
  * to arrive in the same 0.005 of p under them, on the space gate. Each now comes up in clear sky
- * after the one before, as the Earth falls away: the ringed giant (2026-12-06, below), the
+ * after the one before, as the Earth falls away: the galaxy while the aurora goes out and the
+ * ringed giant once it has (2026-12-06, below), the
  * Milky Way (the dome's painted cosmos, and the far star tier seated in its band), then the gas
  * (the nebula field and sprites, and the disk light that paints them), then the black hole's
  * light (its disk, rings and lens; its shadow is there from the boundary, a void at the rail's
@@ -706,11 +709,17 @@ export const COSMIC_ENTRY_CONTINUITY_SETTINGS = Object.freeze({
  * gate still decides whether space is drawn at all; these only stage what is in it.
  */
 export const DEEP_SPACE_BEATS = Object.freeze({
+    // THE GALAXY COMES OUT AS THE AURORA GOES OUT (2026-12-06): on the move from the L37 park to
+    // the L38 park, where the aurora falls from a third of its light to nothing. It rode the
+    // camera's height before (the entry continuity's hero ramp), so each orb's close-up showed it
+    // at a different strength, a see-through ghost at L37 and L38.
+    galaxy: Object.freeze([0.20, 0.226]),
     // THE GIANT'S OWN BEAT (2026-12-06). It hangs at its one place (PLANET_WORLD_SEAT) and no longer
     // rises over the Earth's edge on an arc; while the view leans over the Earth that place lies
     // behind the rail and its orbs (fading up there after dark, as it did before the arc, it would
-    // stand behind them). So it fades up once the view has lifted clear of them and the aurora is
-    // out: after the L38 park, on the glide to L39, whose view is the giant's own, and whole there.
+    // stand behind them). So it comes out once the view has lifted clear of them and the aurora is
+    // out: after the L38 park, on the move to L39, whose view is the giant's own, and whole there.
+    // It comes out of the Earth's shadow (odyssey-giant-eclipse.js); it no longer fades.
     giant: Object.freeze([0.23, 0.30]),
     milkyWay: Object.freeze([0.30, 0.43]),
     nebula: Object.freeze([0.38, 0.52]),
@@ -718,7 +727,7 @@ export const DEEP_SPACE_BEATS = Object.freeze({
 });
 
 const DEEP_SPACE_WHOLE = Object.freeze({
-    giant: 1, milkyWay: 1, nebula: 1, hole: 1,
+    galaxy: 1, giant: 1, milkyWay: 1, nebula: 1, hole: 1,
 });
 /** The hole at full blaze and alive (odyssey-great-hole-life.js), for callers without a journey. */
 const AWAKE = Object.freeze({
@@ -730,7 +739,7 @@ const AWAKE = Object.freeze({
  * without a layout.
  * @param {number} progress global journey progress
  * @param {number[]} chapterPositions the live chapter boundaries
- * @returns {{ giant: number, milkyWay: number, nebula: number, hole: number }}
+ * @returns {{ galaxy: number, giant: number, milkyWay: number, nebula: number, hole: number }}
  */
 export function resolveDeepSpaceBeats(progress, chapterPositions) {
     const b = chapterPositions?.[5];
@@ -741,11 +750,137 @@ export function resolveDeepSpaceBeats(progress, chapterPositions) {
     const span = c - b;
     const at = ([from, to]) => rampBetween(progress, b + span * from, b + span * to);
     return {
+        galaxy: at(DEEP_SPACE_BEATS.galaxy),
         giant: at(DEEP_SPACE_BEATS.giant),
         milkyWay: at(DEEP_SPACE_BEATS.milkyWay),
         nebula: at(DEEP_SPACE_BEATS.nebula),
         hole: at(DEEP_SPACE_BEATS.hole),
     };
+}
+
+/**
+ * THE BEATS PLAY OUT IN TIME (2026-12-06, docs/ODYSSEY_INTO_SPACE_2026-10.md section 11). Olov: the
+ * giant, the galaxy and the hole "just pops up in front of the eyes from nowhere". Measured in the
+ * real game: an orb chosen in its own chapter moves the rail's progress in ONE frame (the eye then
+ * glides ~1.4 s), so a beat keyed to progress went from nothing to whole in that frame. A beat is
+ * now a TARGET that what is shown follows no faster than this: the least seconds from nothing to
+ * whole (`up`) and back (`down`). On the slow drift along the rail the target itself is slower
+ * than that, and the show follows it exactly.
+ */
+export const DEEP_SPACE_PACE = Object.freeze({
+    galaxy: Object.freeze({ up: 6, down: 2.5 }),
+    giant: Object.freeze({ up: 7, down: 2.5 }),
+    milkyWay: Object.freeze({ up: 6, down: 2.5 }),
+    nebula: Object.freeze({ up: 6, down: 2.5 }),
+    hole: Object.freeze({ up: 8, down: 3 }),
+});
+
+/**
+ * ONE THING AT A TIME, IN TIME TOO. A move over several orbs sets several beats going in the same
+ * frame. Each waits for the one before it (the order of DEEP_SPACE_BEATS) to be this far out, or
+ * as far out as it is going, before it starts. A move to the next orb is not held up: the beat
+ * before is already out. Only a move queues them: on a ride between chapters or a scroll the
+ * progress passes the beats in their order by itself, and each just keeps its pace.
+ */
+export const DEEP_SPACE_LEAD = 0.4;
+
+/**
+ * What is shown of each beat, `seconds` after `shown`, on its way to `target` (DEEP_SPACE_PACE,
+ * DEEP_SPACE_LEAD).
+ * @param {?Record<string, number>} shown what was shown (null: nothing yet, so the target itself)
+ * @param {Record<string, number>} target resolveDeepSpaceBeats at the eye's progress
+ * @param {number} seconds since `shown`
+ * @param {Record<string, { up: number, down: number }>} [pace]
+ * @param {number} [lead] how far out the beat before must be for the next to start (0: no queue)
+ * @returns {Record<string, number>}
+ */
+export function followDeepSpaceBeats(shown, target, seconds, pace = DEEP_SPACE_PACE, lead = DEEP_SPACE_LEAD) {
+    if (!shown) return target;
+    const dt = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+    /** @type {Record<string, number>} */
+    const next = {};
+    let leadShown = 1;
+    let leadTarget = 1;
+    for (const key of Object.keys(target)) {
+        const from = shown[key];
+        const to = target[key];
+        const rate = pace[key];
+        if (Number.isFinite(from) && rate) {
+            const waits = lead > 0 && to > from && leadShown < Math.min(lead, leadTarget) - 1e-9;
+            next[key] = waits ? from : from + THREE.MathUtils.clamp(to - from, -dt / rate.down, dt / rate.up);
+        } else {
+            next[key] = to;
+        }
+        leadShown = next[key];
+        leadTarget = to;
+    }
+    return next;
+}
+
+/**
+ * Whether the beats must be shown at their targets now, with nothing playing out: no live journey
+ * camera (a headless caller, a test), the first frame, a place opened settled (the map opening on
+ * an orb; a capture asking with `camera.userData.settleDeepSpace`), or a jump that is not a
+ * player's move to an orb (a capture harness parking the rail camera). A player's move to an orb
+ * jumps too, with the eye in or going into a close-up: that one plays out.
+ * @param {object} state the environment's userData (holds what was seen last frame)
+ * @param {?THREE.Camera} camera
+ * @returns {{ settles: boolean, moved: boolean }} `settles`: show the targets now; `moved`: this
+ *   frame is a player's move to an orb (the jump that plays out)
+ */
+function readDeepSpaceMove(state, camera) {
+    const seen = camera?.userData;
+    const live = seen && Number.isFinite(seen.teleportCount);
+    const jumped = live && seen.teleportCount !== state.deepSpaceJumps;
+    const opened = live && seen.settleCount !== state.deepSpaceOpenings;
+    const asked = seen?.settleDeepSpace === true;
+    if (asked) seen.settleDeepSpace = false;
+    if (live) {
+        state.deepSpaceJumps = seen.teleportCount;
+        state.deepSpaceOpenings = seen.settleCount;
+    }
+    const settles = !live || !state.deepSpaceShown || asked || opened || (jumped && !seen.inCloseUp);
+    const moved = Boolean(jumped) && !settles;
+    // The arrivals queue up (DEEP_SPACE_LEAD) from a move until they have all landed.
+    if (settles) state.deepSpaceQueued = false;
+    else if (moved) state.deepSpaceQueued = true;
+    return { settles, moved };
+}
+
+/**
+ * THE HOLE GLIDES WITH THE EYE (2026-12-06). It rides the path (resolveOmenPathPlace) and grows as
+ * the rail closes on it (resolveOmenSpineScale), both by progress, and a move to an orb jumps the
+ * progress in one frame: its place stepped about a degree and its size up to 9 % in that frame,
+ * while the eye took ~1.4 s to arrive. On such a move it rides from where it was shown to where it
+ * belongs over this many seconds, eased at both ends as the eye's glide is.
+ */
+export const OMEN_RIDE_SECONDS = 1.4;
+
+/**
+ * How far the hole still is from its place on the path, in journey progress (0 once it is
+ * there; negative while it catches up with a move forward).
+ * @param {object} state the environment's userData (holds the ride)
+ * @param {number} progress the rail's progress this frame
+ * @param {number} seconds since the last frame
+ * @param {{ settles: boolean, moved: boolean }} move readDeepSpaceMove's answer for this frame
+ * @returns {number}
+ */
+export function resolveOmenRideLag(state, progress, seconds, move) {
+    if (!Number.isFinite(progress)) return 0;
+    if (!state.omenRide) state.omenRide = { from: 0, t: OMEN_RIDE_SECONDS, shown: Number.NaN };
+    const ride = state.omenRide;
+    if (move.settles || !Number.isFinite(ride.shown)) {
+        ride.from = 0;
+        ride.t = OMEN_RIDE_SECONDS;
+    } else if (move.moved) {
+        ride.from = ride.shown - progress;
+        ride.t = 0;
+    } else {
+        ride.t = Math.min(OMEN_RIDE_SECONDS, ride.t + (Number.isFinite(seconds) && seconds > 0 ? seconds : 0));
+    }
+    const lag = ride.t >= OMEN_RIDE_SECONDS ? 0 : ride.from * (1 - smoothstep01(ride.t / OMEN_RIDE_SECONDS));
+    ride.shown = progress + lag;
+    return lag;
 }
 
 function smoothstep01(value) {
@@ -1152,6 +1287,7 @@ export function* buildCosmicExpanseEnvironmentSteps(options = {}) {
         coreExp: 2.6,
         twinkle: false,
         bandShare: CH6_STARFIELD.bandShare,
+        comesOut: true,
         name: 'void-stars-far',
     });
     if (starsFar) {
@@ -1711,6 +1847,14 @@ function createSuctionParticles(uniforms, count) {
     return points;
 }
 
+/**
+ * How the far star tier comes out on the Milky Way's beat (odyssey-eyes-open.js): a star's rank is
+ * its magnitude's own draw (0..1, even) raised to `skew`, so the bright few lead and most of the
+ * field, the faint dust, comes in together at the end, as at dusk; each star takes `soft` of the
+ * arrival to come up.
+ */
+export const FAR_STARS_ARRIVAL = Object.freeze({ skew: 2, soft: 0.3 });
+
 function createVoidStars(uniforms, count, opts = {}) {
     const {
         radiusMin = CH6_STARFIELD.far.radiusMin,
@@ -1726,6 +1870,9 @@ function createVoidStars(uniforms, count, opts = {}) {
         // under a twinkling one is what makes the twinkle read). Near tier: per-star twinkle.
         twinkle = true,
         bandShare = 0,
+        // The tier comes out brightest first on its own arrival (FAR_STARS_ARRIVAL): it then
+        // carries `userData.uOut` (0..1, whole at 1).
+        comesOut = false,
         name = 'void-stars',
     } = opts;
 
@@ -1852,10 +1999,17 @@ function createVoidStars(uniforms, count, opts = {}) {
     // skewed faint — a real sky is a dust of faint stars with a few bright ones, not an
     // even snowfall of identical dots.
     const magnitude = pow(fract(aTwinkle.mul(1.37)), 2.5).mul(0.82).add(0.18);
-    material.opacityNode = core.add(halo).add(spike).add(floorTerm)
+    // THE FAR STARS COME OUT AS AT DUSK (2026-12-06, odyssey-eyes-open.js): the tier rose at one
+    // strength, every star a faint copy of itself. Each now comes up in its turn by the same draw
+    // its magnitude is made from, the bright few first and the faint dust last; whole at 1.
+    const uOut = comesOut ? uniform(1) : null;
+    const shown = uOut
+        ? varying(eyesOpenNode(pow(fract(aTwinkle.mul(1.37)), FAR_STARS_ARRIVAL.skew), uOut, FAR_STARS_ARRIVAL.soft))
+        : null;
+    const starLight = core.add(halo).add(spike).add(floorTerm)
         .mul(magnitude)
-        .mul(scint)
-        .mul(materialOpacity);
+        .mul(scint);
+    material.opacityNode = (shown ? starLight.mul(shown) : starLight).mul(materialOpacity);
     material.transparent = true;
     material.depthWrite = false;
     material.blending = THREE.AdditiveBlending;
@@ -1866,6 +2020,7 @@ function createVoidStars(uniforms, count, opts = {}) {
     // both cover the stars they stand in front of (they are additive, so nothing else changes).
     points.renderOrder = CH6_STAR_DRAW_ORDER;
     points.frustumCulled = false;
+    if (uOut) points.userData.uOut = uOut;
     return points;
 }
 
@@ -2503,15 +2658,52 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
     group.userData.summitEarthStaging = staging;
     // DEEP SPACE, ONE THING AT A TIME (DEEP_SPACE_BEATS): by global progress on the journey;
     // headless callers (a chapter-local progress) see the chapter whole.
-    const deep = camera ? resolveDeepSpaceBeats(cameraProgress, chapterPositions) : DEEP_SPACE_WHOLE;
+    // What is SHOWN follows those targets in time (DEEP_SPACE_PACE): a move to an orb jumps the
+    // progress in one frame, and each arrival then plays out while the eye glides and settles.
+    const deepTarget = camera ? resolveDeepSpaceBeats(cameraProgress, chapterPositions) : DEEP_SPACE_WHOLE;
+    const deepMove = readDeepSpaceMove(group.userData, camera);
+    const deepFollowed = deepMove.settles
+        ? deepTarget
+        : followDeepSpaceBeats(
+            group.userData.deepSpaceShown,
+            deepTarget,
+            delta,
+            DEEP_SPACE_PACE,
+            group.userData.deepSpaceQueued ? DEEP_SPACE_LEAD : 0,
+        );
+    if (group.userData.deepSpaceQueued
+        && Object.keys(deepTarget).every((key) => deepFollowed[key] === deepTarget[key])) {
+        group.userData.deepSpaceQueued = false;
+    }
+    // A capture can hold any beat at a value, to photograph one moment of an arrival:
+    // camera.userData.deepSpaceHold = { giant: 0.4 }.
+    const deepHold = camera?.userData?.deepSpaceHold;
+    const deep = deepHold ? { ...deepFollowed, ...deepHold } : deepFollowed;
+    group.userData.deepSpaceShown = deep;
     group.userData.deepSpaceBeats = deep;
+    group.userData.deepSpaceTargets = deepTarget;
     // The earth, once shown from the summit, never dips back out (the ask was that we
     // "still see it" once space darkens) — hence max() against the staged hero reveal. On the
     // journey the giant has its own beat instead (DEEP_SPACE_BEATS.giant); headless callers see it
     // by the summit window.
-    const earthReveal = camera
+    const giantOut = camera
         ? deep.giant
         : Math.max(entryState.heroReveal, staging.earthReveal);
+    // How much of the giant is THERE (its opacity): a solid body within the first moments, while
+    // it is still black in the Earth's shadow; the shadow then slides off it
+    // (odyssey-giant-eclipse.js). Nothing is seen through it on the way.
+    const giantThere = giantEclipseAt(giantOut).there;
+    // The galaxy has its beat on the journey too; headless callers see it by the entry's hero ramp.
+    const galaxyOut = camera ? deep.galaxy : entryState.heroReveal;
+    // How much of the galaxy is THERE (its opacity): all of it from the first of its light, which
+    // comes out brightest first on `galaxyOut` (its `uOut`, SPIRAL_GALAXY_ARRIVAL). The painted
+    // quad (`?odysseyCh6PaintedGalaxy=1`) has no arrival of its own and fades as it did.
+    const galaxyComesOut = group.userData.galaxy?.userData?.uOut;
+    if (galaxyComesOut) galaxyComesOut.value = galaxyOut;
+    const galaxyThere = galaxyComesOut ? Math.sign(Math.max(0, galaxyOut)) : galaxyOut;
+    group.userData.heroArrivals = {
+        giantOut, giantThere, galaxyOut, galaxyThere,
+    };
 
     const { blackHole, debris } = group.userData;
     // THE HEROES' PLACES (2026-10-19): one point in the world each, for the active layout.
@@ -2522,9 +2714,13 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
     const handoffWindow = resolveOmenHandoffWindow(chapterPositions);
     // Progress from the boundary to the 6->7 lock — by PROGRESS with a camera (global), the
     // headless caller's chapter-local value otherwise. Never the camera's height.
+    // (On a move to an orb the hole glides to its new place and size with the eye:
+    // resolveOmenRideLag.)
+    const omenRideLag = camera ? resolveOmenRideLag(group.userData, cameraProgress, delta, deepMove) : 0;
     const toLock = (camera && Number.isFinite(cameraProgress) && handoffWindow)
         ? THREE.MathUtils.clamp(
-            (cameraProgress - chapterPositions[5]) / Math.max(1e-6, handoffWindow.end - chapterPositions[5]),
+            (cameraProgress + omenRideLag - chapterPositions[5])
+                / Math.max(1e-6, handoffWindow.end - chapterPositions[5]),
             0,
             1,
         )
@@ -2540,18 +2736,46 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
     // (2026-10-24) On the journey it comes up last, in clear sky, as the Earth falls away
     // (DEEP_SPACE_BEATS.hole); headless, over the chapter's first half as before.
     const holeBeat = camera ? deep.hole : smoothstep01(THREE.MathUtils.clamp(beatT / 0.5, 0, 1));
-    const omenReveal = spaceReveal * holeBeat;
+    // IT WAS THERE ALL ALONG (2026-12-06, odyssey-great-hole-life.js greatHoleArrivalAt): its
+    // whole picture no longer fades in see-through round a shadow growing out of a point. The
+    // shadow comes to its full size in the dark before the Milky Way (the giant's beat: black on
+    // black), the Milky Way's light then finds it (a round absence with a hairline of bent
+    // starlight), and on its own beat it catches fire from the inside out. Headless callers, who
+    // have no journey, see the three on the one ramp they always had.
+    const omenArrival = greatHoleArrivalAt({
+        dark: camera ? deep.giant : holeBeat,
+        found: camera ? deep.milkyWay : holeBeat,
+        fire: holeBeat,
+    });
+    group.userData.omenArrival = omenArrival;
+    // (`omenReveal` is the space gate's share of the hole's light alone now: it decides whether
+    // the lens draws at all, and the arrival above decides what it draws.)
+    const omenReveal = spaceReveal;
     if (blackHole?.userData?.uReveal) blackHole.userData.uReveal.value = omenReveal;
+    const omenLensUniforms = blackHole?.userData?.lens?.uniforms;
+    if (omenLensUniforms?.fireFront) {
+        omenLensUniforms.fireFront.value = omenArrival.front;
+        omenLensUniforms.ringFire.value = omenArrival.ringFire;
+        omenLensUniforms.starlight.value = omenArrival.starlight;
+    }
     // THE HOLE WAKES (odyssey-great-hole-life.js): an ember where its light first shows, the full
     // blaze at the last orb before the mouth, alive on the clock between. Headless callers see it
     // awake and alive.
-    setGreatHoleWake(camera && Number.isFinite(cameraProgress) && Number.isFinite(chapterPositions?.[6])
+    // IN TIME (followGreatHoleWake): a move to an orb jumps the progress, and the blaze stepped
+    // with it. It follows now, on the frames the beats above play out; where they are shown
+    // settled (readDeepSpaceMove), so is the wake.
+    const omenWakeTarget = camera && Number.isFinite(cameraProgress) && Number.isFinite(chapterPositions?.[6])
         ? greatHoleWakeAt(
             cameraProgress,
             chapterPositions[5] + spaceSpan * DEEP_SPACE_BEATS.hole[0],
             chapterPositions[6],
         )
-        : AWAKE);
+        : AWAKE;
+    const omenWake = deepMove.settles
+        ? omenWakeTarget
+        : followGreatHoleWake(group.userData.omenWake, omenWakeTarget, delta);
+    group.userData.omenWake = omenWake;
+    setGreatHoleWake(omenWake);
     if (blackHole) {
         // THE HOLE RIDES THE PATH (resolveOmenPathPlace): placed by the progress the eased eye
         // stands at (the board's `followProgress`; a scroll eases the eye ~0.14 s behind the rail,
@@ -2561,7 +2785,7 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
         // layout, the old entry pose.
         blackHole.scale.setScalar(resolveOmenSpineScale(toLock));
         const followProgress = camera?.userData?.followProgress;
-        const omenProgress = Number.isFinite(followProgress) ? followProgress : cameraProgress;
+        const omenProgress = (Number.isFinite(followProgress) ? followProgress : cameraProgress) + omenRideLag;
         if (heroPlaces && camera && Number.isFinite(omenProgress)) {
             resolveOmenPathPlace(omenProgress, handoffWindow.end, blackHole.position).sub(group.position);
         } else if (heroPlaces) {
@@ -2601,16 +2825,18 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
         if (shadow) {
             shadow.visible = omenShadowLive;
             if (shadow.material) shadow.material.opacity = 1;
-            // THE SHADOW OPENS WITH THE OMEN'S ARRIVAL. An opaque occluder cannot fade, so it used
-            // to appear whole the frame the chapter let it draw — a black disc on the aurora ahead
-            // of its own light. It grows out of a point as the light around it fades in.
-            shadow.scale.setScalar(Math.max(1e-3, Math.sqrt(omenReveal)));
+            // THE SHADOW OPENS IN THE DARK. An opaque occluder cannot fade, so it used to appear
+            // whole the frame the chapter let it draw — a black disc on the aurora ahead of its own
+            // light — and then (2026-10-20) grew out of a point with that light, a dot on the Milky
+            // Way at orb 41. It opens once the aurora is out and before the Milky Way is up
+            // (`omenArrival.shadow`, its share of its full area): black on black.
+            shadow.scale.setScalar(Math.max(1e-3, Math.sqrt(omenReveal * omenArrival.shadow)));
         }
         // The traced hole round that shadow (odyssey-great-hole-lens.tsl.js): one circle with it,
         // the disk in the disk pivot's plane, drawn exactly while the omen's shadow is.
         const tracer = blackHole.userData.lens;
         if (tracer) {
-            tracer.mesh.visible = omenShadowLive && omenReveal > 0.002;
+            tracer.mesh.visible = omenShadowLive && omenReveal * omenArrival.lit > 0.002;
             if (tracer.mesh.visible) tracer.update(blackHole.userData.diskPivot, delta, shadow?.scale.x ?? 1);
         }
     }
@@ -2646,6 +2872,8 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
         heroPlanet.scale.setScalar(PLANET_WORLD_SEAT.radius / HERO_PLANET_RADIUS);
         // Its moons circle on the clock (odyssey-giant-moons.js); nothing here reads the camera.
         heroPlanet.userData.giant?.update?.(time);
+        // How far out of the Earth's shadow it has come (odyssey-giant-eclipse.js).
+        heroPlanet.userData.giant?.setOut?.(giantOut);
         if (heroPlaces) {
             // One place, by nothing at all (PLANET_WORLD_SEAT): neither progress nor an orb
             // close-up moves it.
@@ -2653,6 +2881,12 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
             if (heroPlanet.userData.posedRevision !== heroPlaces.revision) {
                 heroPlanet.quaternion.setFromUnitVectors(SPINE_WORLD_UP, heroPlaces.planetPole);
                 heroPlanet.userData.uLight?.value.copy(heroPlaces.planetLight);
+                // The Earth is below: its shadow leaves the giant downward, the top lit first.
+                heroPlanet.userData.giant?.aimShadow?.(
+                    SPINE_WORLD_UP,
+                    heroPlaces.planetLight,
+                    heroPlaces.planetPole,
+                );
                 heroPlanet.userData.posedRevision = heroPlaces.revision;
             }
         } else {
@@ -2697,7 +2931,8 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
         } else {
             galaxy.position.set(APPROACH.galaxyA.x, APPROACH.galaxyA.y, APPROACH.galaxyA.z);
         }
-        galaxy.userData.nova?.update(time);
+        // (A nova waits for the galaxy to have come out.)
+        galaxy.userData.nova?.update(time, galaxyOut);
         // The quad's disc reaches 0.47 of its side: size it to the seat's angular radius.
         // (The disc's radius in the mesh's own units: the quad's feathered edge, or the spiral's arms.)
         galaxy.scale.setScalar((GALAXY_SKY_SEAT.distance * Math.tan(GALAXY_SKY_SEAT.angularRadius))
@@ -2862,12 +3097,17 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
 
     const entryTargets = group.userData.entryContinuity;
     if (entryTargets) {
-        // The far tier is the Milky Way's (a share of it is seated in the galactic band).
-        entryTargets.stars.forEach((object) => setOpacityScale(
-            object,
-            entryState.starReveal * spaceReveal * deep.milkyWay,
-            chapterOpacity,
-        ));
+        // The far tier is the Milky Way's (a share of it is seated in the galactic band): there
+        // from the first of that beat, its stars coming out brightest first on it (FAR_STARS_ARRIVAL).
+        entryTargets.stars.forEach((object) => {
+            const starsOut = object.userData.uOut;
+            if (starsOut) starsOut.value = deep.milkyWay;
+            setOpacityScale(
+                object,
+                entryState.starReveal * spaceReveal * (starsOut ? Math.sign(deep.milkyWay) : deep.milkyWay),
+                chapterOpacity,
+            );
+        });
         // STARS BEFORE DARK (Wave 3): the near tier alone may arrive pre-boundary,
         // fading up across [summitEnd, ch6Start] to a capped ceiling while the sky is
         // still blue. max() with the normal staging so the boundary hand-off can only
@@ -2905,10 +3145,10 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
         // while the chapter is still drawn to ~0.885, so it never pops. (Its rise keeps the weight.)
         const giantWeight = camera && Number.isFinite(cameraProgress) && chapterPositions
             && cameraProgress > (chapterPositions[5] + chapterPositions[6]) / 2 ? 1 : chapterOpacity;
-        entryTargets.earth.forEach((object) => setOpacityScale(object, earthReveal, giantWeight));
+        entryTargets.earth.forEach((object) => setOpacityScale(object, giantThere, giantWeight));
         entryTargets.heroes.forEach((object) => setOpacityScale(
             object,
-            entryState.heroReveal * spaceReveal,
+            galaxyThere * spaceReveal,
             chapterOpacity,
         ));
         entryTargets.nebula.forEach((object) => setOpacityScale(

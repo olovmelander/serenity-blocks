@@ -814,3 +814,137 @@ odyssey-deep-space-beats.test.js puts the giant's beat first, after the aurora.
 ![Top: main, the giant rising from the Earth's edge and climbing up through the stars. Bottom: now, the same stations (p 0.762, 0.774, 0.780, 0.786, 0.792, 0.800): the Earth and its aurora alone, then the giant fading up at its one place (0.780-0.786), and from there the frame as on main](images/odyssey-into-space-2026-12-06/giant-one-place-before-after.jpg)
 
 ![Now, the run into the hole (p 0.836, 0.844, 0.853): the galaxy upper left, the black hole, the giant lower right](images/odyssey-into-space-2026-12-06/giant-hero-frame.jpg)
+
+## §11. Nothing pops up: the giant, the galaxy and the hole arrive (2026-12-06)
+
+Olov, from the live game: *"I love the placements of these but it feels like they just pop up in
+front of the eyes from nowhere, can we do this in a smarter way without drifting?"*
+
+**Why they popped.** Measured in the real game, on a click from orb 38 to orb 39:
+
+- An orb chosen in its own chapter moves the rail's progress in **one frame**. The eye then glides
+  to the close-up for about 1.4 s.
+- Each hero's reveal was a function of that progress, so it went from nothing to whole in that
+  one frame, in the middle of the screen.
+- Any partial state was the whole picture at part strength: a see-through copy with stars
+  showing through it.
+- All three seats are in the frame from the first moment of space (the giant at centre behind the
+  rail, the galaxy upper left, the hole upper centre), so no turn of the camera could bring them
+  in. Moving them was ruled out in §10.
+
+So the places stay and the arrivals change. Each hero now has a cause for appearing where it
+stands, and each arrival takes seconds.
+
+### The arrivals play out in time
+
+`DEEP_SPACE_BEATS` are now targets. What is shown follows them no faster than `DEEP_SPACE_PACE`
+(`followDeepSpaceBeats`):
+
+| Beat | Nothing to whole | Whole to nothing |
+|---|---|---|
+| galaxy | 6 s | 2.5 s |
+| giant | 7 s | 2.5 s |
+| Milky Way, gas | 6 s | 2.5 s |
+| hole | 8 s | 3 s |
+
+- **A move to an orb** (a click or a key in the same chapter) jumps the progress. The arrivals
+  then play out while the eye glides and settles. After a move over several orbs they also queue:
+  each waits until the one before is 40 % out (`DEEP_SPACE_LEAD`).
+- **The drift, a scroll, a ride between chapters** move the progress continuously. Each beat keeps
+  its pace and none waits for another. On the idle drift the targets are slower than the pace, so
+  the picture follows the beats as they are laid out.
+- **A place opened settled is shown whole**, with nothing playing: the map opening on an orb
+  (`settleAt`), a capture harness parking the rail camera, headless callers and tests.
+- The camera controller counts its jumps and its settled openings (`teleportCount`,
+  `settleCount`); the board hands them to the chapter with `inCloseUp`
+  (`readDeepSpaceMove`). A capture that cuts to an orb's close-up asks for a settled frame with
+  `camera.userData.settleDeepSpace = true`, and can hold any beat at a value with
+  `camera.userData.deepSpaceHold = { giant: 0.4 }`.
+
+**The galaxy has its own beat** (`DEEP_SPACE_BEATS.galaxy`, [0.20, 0.226]): the move from the L37
+park to the L38 park, where the aurora goes out. It rode the camera's height before, so each
+close-up showed it at a different strength.
+
+### The giant comes out of the Earth's shadow
+
+`odyssey-giant-eclipse.js`. Orb 38 is "Blood Moon"; the giant's arrival on the move to orb 39
+rhymes with it.
+
+| `giantOut` | What is seen |
+|---|---|
+| 0 – 0.08 | It becomes a solid body while still black. Only the stars behind it go out. |
+| 0.05 – 0.24 | Found: a deep copper globe with an indigo night rim, the rings a faint copper thread, lightning on the dark face. |
+| 0.25 – 1 | The shadow slides off it, withdrawing toward the Earth. The limb farthest from the Earth lights first through an ember-to-gold edge; the front ring arc leaves the copper last. |
+| 1 | Every shadow term is exactly 1: today's picture. |
+
+One soft, slightly curved edge in the giant's own space crosses rings, globe, air and moons alike.
+Nothing is seen through the giant at any stage.
+
+### The galaxy and the Milky Way: the eyes open
+
+`odyssey-eyes-open.js`. As the aurora dies the eye adapts, and the faint things come out brightest
+first.
+
+| `galaxyOut` | What is seen |
+|---|---|
+| 0 – 0.15 | The core alone, a faint point. |
+| 0.05 – 0.35 | The bulge blooms. The galaxy's brightest suns come out one by one across the whole disc, so its size is known early. |
+| 0.3 – 0.9 | The disc's light comes up together, from the bar to the rim. |
+| 0.45 – 1 | The rim, the dust shade and the many faint suns. The nova only from 0.9. |
+
+A first version opened the arms outward on a front. On film it read as a small galaxy swelling
+into a big one, so it was replaced: the suns mark the full size first and the light fills in.
+
+The Milky Way band comes up with its core clouds leading and its faint reaches last
+(`VOID_SKY_ARRIVAL`). The far stars come out brightest first, a few and then many
+(`FAR_STARS_ARRIVAL`). Chapter 7 seats the same dome and builds none of this.
+
+### The hole was there all along
+
+`odyssey-great-hole-life.js` (`greatHoleArrivalAt`), `odyssey-great-hole-lens.tsl.js` (option
+`arrival`; chapter 7's hole is unchanged).
+
+| Driven by | What is seen |
+|---|---|
+| the giant's beat | The shadow opens to its full size, unlit, black on black. Never on the aurora. |
+| the Milky Way's beat | Found: a round absence in the band with a pale hairline ring of bent starlight. |
+| the hole's beat, 0 – 0.1 | The hairline turns to flame. |
+| 0.2 – 0.37 (orb 42) | An ember arc lifts off; a ring of fire with a gold inner band. |
+| 0.61 (orb 43), 0.83 (orb 44) | The fire runs outward through the disk: wings, then nearly whole. |
+| 1 (orb 45 on) | Today's picture exactly. |
+
+Before, the whole picture faded in see-through round a shadow that grew out of a point.
+
+- **The wake** (heat, gain, corona, life) follows in time too (`followGreatHoleWake`).
+- **The hole glides with the eye.** It rides the path and grows by progress, so on a move its
+  place stepped about a degree and its size up to 9 % in one frame. It now rides there over
+  `OMEN_RIDE_SECONDS` (1.4 s), eased as the eye's glide is (`resolveOmenRideLag`).
+
+### Measured
+
+Every click from orb 37 to orb 45, filmed in the real game in one session:
+
+- no beat changes by more than 0.009 in any one frame (before: 0 to 1 in one frame);
+- the hole's scale never steps by more than 0.017 in a frame (before: the whole step, up to 0.45).
+
+At value 1 each hero is today's picture, so the run into the hole (orbs 45-48) is unchanged.
+
+### Tests
+
+- `odyssey-deep-space-beats.test.js`: the pace, the queue after a move and none on a ride, the
+  settled openings, the hold, the galaxy's beat, the hole's glide (no step in its size or place on
+  the move from L43 to L44).
+- `odyssey-giant-eclipse.test.js`, `odyssey-eyes-open.test.js`, `odyssey-great-hole-life.test.js`:
+  each arrival's stages as pure functions, value 1 as today's inputs, both backends.
+
+### Left as it is
+
+- Going from orb 44 or earlier straight to orb 47 or later shows chapter 7's hole whole at once
+  (the 6 to 7 hand-over).
+- At orbs 40-42 the hole stands half behind the next orb on the rail, as before.
+
+![Top: before, the giant at 25, 50 and 75 %: a see-through copy. Bottom: now, the same move: found in the dark, then the Earth's shadow slides off it](images/odyssey-into-space-2026-12-06/arrival-giant.jpg)
+
+![Top: before, the galaxy fading as a whole. Bottom: now: the core, the suns that mark its size, then its light](images/odyssey-into-space-2026-12-06/arrival-galaxy.jpg)
+
+![Top: before, the hole growing out of a point, see-through. Bottom: now: found by the Milky Way's light, then on fire from the inside out](images/odyssey-into-space-2026-12-06/arrival-hole.jpg)

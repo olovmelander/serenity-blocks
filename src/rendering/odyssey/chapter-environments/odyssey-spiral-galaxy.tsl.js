@@ -25,13 +25,76 @@ import * as THREE from 'three/webgpu';
 import {
     Fn, abs, atan, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, cos, dot, exp,
     float, floor, fract, fwidth, length, log, log2, materialOpacity, max, min, mix, modelWorldMatrix,
-    modelWorldMatrixInverse, normalize, positionGeometry, positionLocal, screenSize, sin, smoothstep, sqrt,
+    modelWorldMatrixInverse, normalize, positionGeometry, positionLocal, pow, screenSize, sin, smoothstep, sqrt,
     step, texture, uniform, uv, varyingProperty, vec2, vec3, vec4,
 } from 'three/tsl';
+import {
+    eyesOpenNode, eyesOpenShown, lightRank, lightRankNode,
+} from './odyssey-eyes-open.js';
 import { SPIRAL_GALAXY_NOISE, bakeSpiralGalaxyNoiseSteps } from './odyssey-spiral-galaxy-noise.js';
-import { SPIRAL_GALAXY_SUNS, planSpiralGalaxySuns } from './odyssey-spiral-galaxy-suns.js';
+import {
+    SPIRAL_GALAXY_ARRIVAL, SPIRAL_GALAXY_SUNS, planSpiralGalaxySuns,
+} from './odyssey-spiral-galaxy-suns.js';
+
+export { SPIRAL_GALAXY_ARRIVAL };
 
 const TAU = Math.PI * 2;
+const ARRIVAL = SPIRAL_GALAXY_ARRIVAL;
+const LUMA = [0.2126, 0.7152, 0.0722];
+
+/**
+ * The rank of the disc's light in the galaxy's arrival (SPIRAL_GALAXY_ARRIVAL.disc; 0 comes last, 1
+ * first), where it has `luminance`, `radius` from the core.
+ */
+const discRank = (luminance, radius) => lightRankNode(
+    float(ARRIVAL.brightest).mul(exp(radius.div(-ARRIVAL.disc.scale))),
+    ARRIVAL.faintest,
+    ARRIVAL.brightest,
+).mul(ARRIVAL.disc.radial)
+    .add(lightRankNode(luminance, ARRIVAL.faintest, ARRIVAL.brightest).mul(ARRIVAL.disc.own))
+    .add(ARRIVAL.disc.base);
+
+/** The rank of a sun of `magnitude` (0..1) in the galaxy's arrival. */
+const sunRank = (magnitude) => pow(clamp(magnitude, 0.0, 1.0), ARRIVAL.suns.curve).mul(ARRIVAL.suns.first);
+
+/**
+ * How much of the disc's light of `luminance`, `radius` from the core (the galaxy's own units),
+ * shows when the galaxy has come `out` (0..1): the shader's own arithmetic, for tests and tuning.
+ * @param {number} luminance scene-linear
+ * @param {number} radius
+ * @param {number} out
+ * @returns {number} 0..1
+ */
+export function spiralGalaxyDiscShownAt(luminance, radius, out) {
+    const D = ARRIVAL.disc;
+    const around = ARRIVAL.brightest * Math.exp(-radius / D.scale);
+    const rank = D.base + (lightRank(around, ARRIVAL.faintest, ARRIVAL.brightest) * D.radial)
+        + (lightRank(luminance, ARRIVAL.faintest, ARRIVAL.brightest) * D.own);
+    return eyesOpenShown(rank, out, D.soft);
+}
+
+/**
+ * How much of the bulge's light of `luminance` (the core included) shows when the galaxy has come
+ * `out`.
+ * @param {number} luminance scene-linear
+ * @param {number} out
+ * @returns {number} 0..1
+ */
+export function spiralGalaxyBulgeShownAt(luminance, out) {
+    const rank = lightRank(luminance, ARRIVAL.bulge.faintest, ARRIVAL.brightest);
+    return eyesOpenShown(rank, out, ARRIVAL.bulge.soft);
+}
+
+/**
+ * How much of a sun of `magnitude` (0..1, the plan's) shows when the galaxy has come `out`.
+ * @param {number} magnitude
+ * @param {number} out
+ * @returns {number} 0..1
+ */
+export function spiralGalaxySunShownAt(magnitude, out) {
+    const rank = (Math.min(1, Math.max(0, magnitude)) ** ARRIVAL.suns.curve) * ARRIVAL.suns.first;
+    return eyesOpenShown(rank, out, ARRIVAL.suns.soft);
+}
 
 /** The galaxy's frame (the theme's GALAXY): radius where the arms end, the slab, the anatomy. */
 export const SPIRAL_GALAXY = Object.freeze({
@@ -95,8 +158,12 @@ const PATTERN_RATE = 0.0085;
  * @param {number} [options.gain] light gain
  * @param {*} [options.uTime] time uniform (the arms' slow drift, the suns' streaming and twinkle)
  * @param {'high'|'low'} [options.quality]
+ * @param {*} [options.uOut] how far the galaxy has come out, 0..1 (SPIRAL_GALAXY_ARRIVAL); whole
+ *   without one. Also on the mesh as `userData.uOut`.
  */
-export function* createSpiralGalaxySteps({ gain = 1, uTime = null, quality = 'high' } = {}) {
+export function* createSpiralGalaxySteps({
+    gain = 1, uTime = null, quality = 'high', uOut = null,
+} = {}) {
     const G = SPIRAL_GALAXY;
     const P = SPIRAL_GALAXY_PALETTE;
     const { mips } = yield* bakeSpiralGalaxyNoiseSteps();
@@ -119,6 +186,7 @@ export function* createSpiralGalaxySteps({ gain = 1, uTime = null, quality = 'hi
 
     const u = {
         time: uTime ?? uniform(0),
+        out: uOut ?? uniform(1),
         winding: uniform(G.winding),
         gain: uniform(gain),
         core: uniform(new THREE.Vector3(...P.core)),
@@ -279,10 +347,25 @@ export function* createSpiralGalaxySteps({ gain = 1, uTime = null, quality = 'hi
         const cluster = spheroid(ro, rd, tMid, CLUSTER_RADIUS, 1.0).toVar();
         const near = u.core.mul(bulge.x.mul(BULGE_PEAK)).add(u.nucleus.mul(cluster.x.mul(CLUSTER_PEAK)));
         const far = u.core.mul(bulge.y.mul(BULGE_PEAK)).add(u.nucleus.mul(cluster.y.mul(CLUSTER_PEAK)));
-        const col = near.add(acc).add(far.mul(T)).mul(u.gain);
         const veil = T.x.add(T.y).add(T.z).div(3.0);
-        // The chapter's staging fades it (materialOpacity), light and dust together.
-        return vec4(col.mul(materialOpacity), float(1.0).sub(veil).mul(materialOpacity));
+        // IT COMES OUT BRIGHTEST FIRST, AND DOES NOT SWELL (SPIRAL_GALAXY_ARRIVAL, odyssey-eyes-
+        // open.js): the core at once and the bulge round it by their own light; the disc's light
+        // together and later, once the suns have shown the galaxy's size, with the dust that lies
+        // on it. Whole at `out` 1: each share is exactly 1 there. The chapter's crossfade still
+        // fades light and dust together (materialOpacity).
+        const luma = vec3(...LUMA);
+        const bulgeShown = eyesOpenNode(
+            lightRankNode(dot(near.add(far.mul(T)), luma).mul(u.gain), ARRIVAL.bulge.faintest, ARRIVAL.brightest),
+            u.out,
+            ARRIVAL.bulge.soft,
+        ).toVar();
+        const discShown = eyesOpenNode(
+            discRank(dot(acc, luma).mul(u.gain), length(pm.xz)),
+            u.out,
+            ARRIVAL.disc.soft,
+        ).toVar();
+        const col = near.mul(bulgeShown).add(acc.mul(discShown)).add(far.mul(T).mul(bulgeShown)).mul(u.gain);
+        return vec4(col.mul(materialOpacity), float(1.0).sub(veil).mul(discShown).mul(materialOpacity));
     })();
     material.colorNode = out.xyz;
     material.opacityNode = out.w;
@@ -292,6 +375,7 @@ export function* createSpiralGalaxySteps({ gain = 1, uTime = null, quality = 'hi
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'spiral-galaxy';
     mesh.userData.discRadius = G.radius;
+    mesh.userData.uOut = u.out;
     mesh.frustumCulled = false;
     mesh.renderOrder = SPIRAL_GALAXY_DRAW_ORDER.disc;
     yield 'galaxy';
@@ -386,7 +470,10 @@ function createSuns(u, count) {
             .div(max(clip.w, 1.0).mul(pixelAngle));
         const px = clamp(raw, 1.05, screenSize.y.mul(0.012));
         const paid = clamp(raw.div(px), 0.42, 1.0);
-        vLight.assign(light.mul(paid.mul(paid)).mul(u.gain).mul(SPIRAL_GALAXY_SUNS.gain));
+        const sun = light.mul(paid.mul(paid)).mul(u.gain).mul(SPIRAL_GALAXY_SUNS.gain).toVar();
+        // THE SUNS COME OUT AS STARS DO AT DUSK, the brightest first wherever they are in the disc
+        // (SPIRAL_GALAXY_ARRIVAL.suns): they show how large the galaxy is before its light comes up.
+        vLight.assign(sun.mul(eyesOpenNode(sunRank(mag), u.out, ARRIVAL.suns.soft)));
         const half = screenSize.mul(0.5);
         return vec4(clip.xy.add(positionGeometry.xy.mul(px.mul(2.0)).div(half).mul(clip.w)), clip.z, clip.w);
     })();

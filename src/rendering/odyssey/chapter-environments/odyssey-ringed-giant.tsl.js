@@ -14,6 +14,9 @@
  *    giant by the depth buffer and the near half veils it;
  *  - a thin atmosphere shell lit from its limb.
  *
+ * All of them, and the moons, take the Earth's shadow on one line while the giant comes out of it
+ * (odyssey-giant-eclipse.js: `aimShadow`, `setOut`); out of it, that is a multiplication by one.
+ *
  * Everything is built at chapter creation; at run time only uniforms move (ADR-0020). Lit by ONE
  * world-space light (`uLight`, a direction toward the source) so the terminator is a property of
  * the giant in the world, not of where the camera stands. Every fragment is bounded (no pow of a
@@ -67,6 +70,14 @@ import { orbitEarthTransmittance } from '../composition/odyssey-orbit-earth.js';
 import { keepOdysseyTexture } from './shared/odyssey-resident-textures.js';
 import { runChapterSteps } from './shared/chapter-build-steps.js';
 import { createGiantMoons, giantMoonShade } from './odyssey-giant-moons.js';
+import {
+    aimGiantEclipse,
+    createGiantEclipseUniforms,
+    GIANT_ECLIPSE,
+    giantEclipseAt,
+    giantEclipseLight,
+    giantEclipseReach,
+} from './odyssey-giant-eclipse.js';
 import { flashScale } from '../../../utils/photosensitivity.js';
 
 /** Seconds one flow read takes to run its half-cycle (two reads cross-fade, so shear never winds up). */
@@ -162,6 +173,10 @@ function createSurface(u, radius, segments, moonRows = null) {
         const V = normalize(modelWorldMatrixInverse.mul(vec4(cameraPosition.sub(positionWorld), 0.0)).xyz).toVar();
         const mu0 = dot(n, S).toVar();
         const mu = clamp(dot(n, V), 0.0, 1.0).toVar();
+        // The Earth's shadow on this point (odyssey-giant-eclipse.js): all 1 once it is out.
+        const eclipse = giantEclipseLight(u, radius);
+        const sunE = eclipse.sun.toVar();
+        const lightE = eclipse.light.toVar();
 
         const lat = asin(clamp(n.y, -1.0, 1.0)).toVar();
         const lon = atan(n.z, n.x).add(u.uTime.mul(SPIN_RATE)).toVar();
@@ -246,18 +261,25 @@ function createSurface(u, radius, segments, moonRows = null) {
         // The moons' shadows run across the cloud tops (odyssey-giant-moons.js).
         const moonShade = moonRows ? giantMoonShade(moonRows, n, S) : float(1.0);
         const lit = u.uLightColor.mul(dusk).mul(diffuse.mul(day).mul(1.12)).mul(ringShade.mul(0.94).add(0.06))
-            .mul(moonShade);
+            .mul(moonShade)
+            .mul(sunE);
         // The night side keeps the sky's light and the rings' shine on the hemisphere facing their lit face.
         const dark = oneMinus(day);
         // (2026-11-17: the night side was black against a black sky, a bite out of the globe; it
         // keeps a deep indigo now, the sky's own light, and twice the rings' shine: a sphere.)
         const ringshine = max(n.y.mul(step(0.0, sY).mul(2.0).sub(1.0)).add(0.25), 0.0).mul(0.06);
-        const night = vec3(...NIGHT_SKYLIGHT).add(vec3Of(P.ringIce).mul(u.uLightColor).mul(ringshine))
+        // (In the Earth's shadow the sky's light comes up as the giant is found, and the rings shine
+        // by the share of them that is lit.)
+        const night = vec3(...NIGHT_SKYLIGHT).mul(eclipse.sky)
+            .add(vec3Of(P.ringIce).mul(u.uLightColor).mul(ringshine.mul(eclipse.lit)))
             .mul(dark.mul(0.8).add(0.2));
         const surface = albedo.mul(lit.add(night)).toVar();
+        // While the shadow is on it the whole face is a night side: the storms show across it, and
+        // the light drowns them as it comes.
+        const darkE = oneMinus(day.mul(lightE)).toVar();
         // Storms on the night side: lightning flickers in the belts, each cell on its own clock
         // (whether, when and where from the lattice at whole numbers), through `uFlash`.
-        If(dark.greaterThan(0.25), () => {
+        If(darkE.greaterThan(0.25), () => {
             const B = GIANT_BOLTS;
             const g = vec2(lon.div(Math.PI * 2).mul(B.lon), latN.mul(B.lat)).toVar();
             const cell = g.floor().toVar();
@@ -274,15 +296,19 @@ function createSurface(u, radius, segments, moonRows = null) {
             const off = g.fract().sub(where).div(0.2);
             // In the belts (the dark bands), under the cloud's own texture.
             const flash = exp(dot(off, off).negate()).mul(stroke).mul(fires).mul(band.a.mul(0.8).add(0.2));
-            surface.addAssign(vec3(0.5, 0.62, 1.0).mul(flash.mul(dark).mul(u.uFlash).mul(0.5))
+            surface.addAssign(vec3(0.5, 0.62, 1.0).mul(flash.mul(darkE).mul(eclipse.sky).mul(u.uFlash).mul(0.5))
                 .mul(mottle.mul(0.6).add(0.9)));
         });
 
         // The air: a veil toward the limb on the day side; a thin glow keeps the night limb apart from the sky.
         const rim = oneMinus(mu);
         const rim2 = rim.mul(rim);
-        surface.assign(mix(surface, vec3Of(P.haze).mul(u.uLightColor).mul(day).mul(0.42), rim2.mul(rim2).mul(0.5)));
-        surface.addAssign(vec3(...NIGHT_SKYLIGHT).mul(rim2.mul(rim2)).mul(dark).mul(2.4));
+        surface.assign(mix(
+            surface,
+            vec3Of(P.haze).mul(u.uLightColor).mul(sunE).mul(day.mul(0.42)),
+            rim2.mul(rim2).mul(0.5),
+        ));
+        surface.addAssign(vec3(...NIGHT_SKYLIGHT).mul(rim2.mul(rim2)).mul(dark).mul(eclipse.sky.mul(2.4)));
         return surface;
     })();
     // Seen through the Earth's air as it rises over the limb (orbitEarthTransmittance).
@@ -337,8 +363,10 @@ function createRings(u, radius) {
         const pen = along.mul(0.012).add(0.008);
         const shade = mix(float(1.0), smoothstep(oneMinus(pen), pen.add(1.0), away), step(0.0, along));
         const ice = mix(vec3Of(P.ringDust), vec3Of(P.ringIce), prof.y).mul(prof.z.mul(0.66).add(0.48));
-        const lit = u.uLightColor.mul(scatter).mul(shade).mul(1.85);
-        const dim = vec3(...NIGHT_SKYLIGHT).mul(0.7).mul(oneMinus(exp(tau.mul(-2.0))));
+        // The Earth's shadow crosses the rings on the same line as the globe.
+        const eclipse = giantEclipseLight(u, radius, null, GIANT_ECLIPSE.ringGlow);
+        const lit = u.uLightColor.mul(scatter).mul(shade).mul(1.85).mul(eclipse.sun);
+        const dim = vec3(...NIGHT_SKYLIGHT).mul(0.7).mul(oneMinus(exp(tau.mul(-2.0)))).mul(eclipse.sky);
         const color = ice.mul(lit.add(dim));
         const alpha = oneMinus(exp(tau.div(muV).negate()))
             .mul(smoothstep(GIANT_RINGS.from, GIANT_RINGS.from + 0.01, rr))
@@ -375,7 +403,9 @@ function createAtmosphere(u, radius) {
     const day = smoothstep(-0.2, 0.35, limbSun);
     const sunsetBand = smoothstep(-0.3, -0.02, limbSun).mul(oneMinus(smoothstep(0.02, 0.32, limbSun)));
     const backlight = pow(clamp(dot(rayDir, sunN), 0.0, 1.0), 6.0);
-    const haloColor = mix(vec3Of(P.haze), vec3(1.0, 0.5, 0.25), sunsetBand.mul(0.8)).mul(u.uLightColor);
+    // Lit where the limb it glows over is out of the Earth's shadow.
+    const haloColor = mix(vec3Of(P.haze), vec3(1.0, 0.5, 0.25), sunsetBand.mul(0.8)).mul(u.uLightColor)
+        .mul(giantEclipseLight(u, radius, closest).sun);
     const strength = thickness.mul(day.mul(0.55).add(sunsetBand.mul(0.45)).add(backlight.mul(1.2)));
     material.colorNode = haloColor.mul(strength).mul(orbitEarthTransmittance(rayDir));
     material.opacityNode = clamp(strength, 0.0, 1.0).mul(materialOpacity);
@@ -414,6 +444,13 @@ export function* createRingedGiantTSLSteps(uTime, options = {}) {
         uLightColor: options.uLightColor ?? uniform(new THREE.Vector3(1.0, 0.88, 0.7)),
         // How much of a flash to show (photosensitivity, ADR-0021): the night side's lightning.
         uFlash: uniform(1),
+        // The Earth's shadow on it (odyssey-giant-eclipse.js): out of it until the chapter plays it.
+        ...createGiantEclipseUniforms(),
+    };
+    const eclipse = { reach: giantEclipseReach(), out: 1 };
+    const playEclipse = () => {
+        const at = giantEclipseAt(eclipse.out, eclipse.reach);
+        u.uEclipse.value.set(at.edge, at.found, at.lit, eclipse.reach.top);
     };
     // The moons first: the cloud tops read their rows for the shadows they throw.
     const moons = options.moons === false ? null : createGiantMoons(u, radius);
@@ -431,6 +468,19 @@ export function* createRingedGiantTSLSteps(uTime, options = {}) {
         air,
         moons,
         uniforms: u,
+        /**
+         * Point the Earth's shadow: its edge leaves toward the Earth, so the side `away` from the
+         * Earth is lit first (world directions; `light` toward the light, `pole` the giant's).
+         */
+        aimShadow(away, light, pole) {
+            eclipse.reach = aimGiantEclipse(u, away, light, pole);
+            playEclipse();
+        },
+        /** How far out of the Earth's shadow it is, 0..1 (giantEclipseAt). */
+        setOut(out) {
+            eclipse.out = out;
+            playEclipse();
+        },
         /** Per frame: the moons' places on the clock and the player's flash setting. */
         update(time) {
             moons?.update(time);

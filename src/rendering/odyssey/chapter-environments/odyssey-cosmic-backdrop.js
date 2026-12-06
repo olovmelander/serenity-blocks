@@ -37,6 +37,7 @@ import {
 import {
     COSMIC_BACKDROP_DEFAULTS, GALACTIC_BAND_AXIS, bakeCosmicBackdropRows,
 } from './odyssey-cosmic-backdrop-bake.js';
+import { eyesOpenNode, lightRankNode } from './odyssey-eyes-open.js';
 import { keepOdysseyTexture } from './shared/odyssey-resident-textures.js';
 
 // The bake math lives in odyssey-cosmic-backdrop-bake.js (three-free, so a Worker can run it).
@@ -219,12 +220,27 @@ export function bakeCosmicBackdropTextureSliced(options = {}, { sliceMs = 4 } = 
 }
 
 /**
+ * THE MILKY WAY COMES OUT, BRIGHTEST FIRST (2026-12-06, odyssey-eyes-open.js). It rose as one
+ * multiply on everything over the floor: a flat veil getting stronger. Now each part of the painted
+ * cosmos comes up by its own light over the floor (scene luminance of the bake, `brightest` the
+ * band's core clouds, `faintest` its far reaches): the core clouds lead and the faint extents
+ * follow, each taking `soft` of the arrival, wide enough that the bake's painted bands never show
+ * as steps on the way.
+ */
+export const VOID_SKY_ARRIVAL = Object.freeze({
+    brightest: 0.14,
+    faintest: 0.002,
+    soft: 0.55,
+});
+
+/**
  * The baked void dome — same contract as the retired FBM dome (BackSide sphere 2400,
  * renderOrder −100, depthWrite off, opacity driven by uVoidSkyOpacity, energy
  * breathing) with the field read from the bake. The sky does not drift (see below).
- * `uGlow` (0..1, default 1) raises the painted cosmos — the Milky Way's band and its pockets —
- * out of the floor: at 0 every texel is held at the floor's top, so the dome still owns the
- * background, near-black, while the Milky Way waits (chapter 6's DEEP_SPACE_BEATS).
+ * `uGlow` (0..1; whole without one, as chapter 7 seats it) raises the painted cosmos — the Milky
+ * Way's band and its pockets — out of the floor, brightest first (VOID_SKY_ARRIVAL): at 0 every
+ * texel is held at the floor's top, so the dome still owns the background, near-black, while the
+ * Milky Way waits (chapter 6's DEEP_SPACE_BEATS); at 1 it is the bake itself.
  */
 export function createBakedVoidSkyTSL(
     // eslint-disable-next-line no-unused-vars -- uTime stays in the signature for callers
@@ -232,7 +248,7 @@ export function createBakedVoidSkyTSL(
     uEnergy,
     uOpacity = uniform(1),
     bakeOptions = {},
-    uGlow = uniform(1),
+    uGlow = null,
 ) {
     const energy = uEnergy ?? uniform(0.3);
     const bake = bakeCosmicBackdropTextureSliced(bakeOptions);
@@ -251,8 +267,19 @@ export function createBakedVoidSkyTSL(
     // the flat NoToneMapping rig cannot show. Now dimmer AND desaturated toward its
     // own luma, so the backdrop reads as depth rather than as a rival subject.
     const field = textureNode(bake.texture, drift).rgb;
-    const floorTop = vec3(...(bakeOptions.floorTop ?? COSMIC_BACKDROP_DEFAULTS.floorTop));
-    const baked = mix(min(field, floorTop), field, uGlow).mul(energy.mul(0.5).add(0.7));
+    let cosmos = field;
+    if (uGlow) {
+        // (Built only for a dome that stages its glow: a whole sky pays one fetch, as before.)
+        const floorTop = vec3(...(bakeOptions.floorTop ?? COSMIC_BACKDROP_DEFAULTS.floorTop));
+        const floor = min(field, floorTop);
+        const rank = lightRankNode(
+            dot(field.sub(floor), vec3(0.2126, 0.7152, 0.0722)),
+            VOID_SKY_ARRIVAL.faintest,
+            VOID_SKY_ARRIVAL.brightest,
+        );
+        cosmos = mix(floor, field, eyesOpenNode(rank, uGlow, VOID_SKY_ARRIVAL.soft));
+    }
+    const baked = cosmos.mul(energy.mul(0.5).add(0.7));
     const bakedLuma = dot(baked, vec3(0.2126, 0.7152, 0.0722));
     // Desaturation 0.34 -> 0.16 (2026-10-03): the Milky Way keeps its blue-and-gold.
     material.colorNode = mix(baked, vec3(bakedLuma), float(0.16)).mul(0.45);
