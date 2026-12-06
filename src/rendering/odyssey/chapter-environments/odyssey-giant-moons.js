@@ -37,6 +37,7 @@ import {
 } from 'three/tsl';
 import { latticeNoise3 } from './shared/odyssey-lattice-noise.js';
 import { orbitEarthTransmittance } from '../composition/odyssey-orbit-earth.js';
+import { giantEclipseLight } from './odyssey-giant-eclipse.js';
 
 /**
  * The moons: orbit radius and own radius (giant radii), seconds for one orbit of the innermost
@@ -103,7 +104,8 @@ export function giantMoonShade(rows, n, S) {
 
 /**
  * Build the moons for a giant of `radius` (the group's own units).
- * @param {object} u the giant's shared uniforms: { uLight, uLightColor }
+ * @param {object} u the giant's shared uniforms: { uLight, uLightColor } and, when the giant can
+ *   stand in the Earth's shadow, the shadow's (odyssey-giant-eclipse.js)
  * @param {number} radius
  * @returns {{ mesh: THREE.InstancedMesh, rows: *, update: (time: number) => void, dispose: () => void }}
  */
@@ -133,8 +135,13 @@ export function createGiantMoons(u, radius) {
         // The giant's shine on the side that faces it (it fills a fifth of the moon's sky).
         const toGiant = normalize(centre.xyz.negate());
         const shine = max(dot(n, toGiant), 0.0).mul(0.05);
-        const lit = u.uLightColor.mul(sunlit.mul(1.15)).add(vec3(1.0, 0.82, 0.6).mul(shine));
-        return albedo.mul(lit).add(albedo.mul(vec3(0.012, 0.016, 0.03)));
+        // The Earth's shadow leaves the moons on the same line as the giant; the giant shines on
+        // them by the share of it that is lit.
+        const eclipse = u.uEclipse ? giantEclipseLight(u, radius, null, 1, false) : null;
+        const sun = eclipse ? u.uLightColor.mul(eclipse.sun) : u.uLightColor;
+        const lit = sun.mul(sunlit.mul(1.15)).add(vec3(1.0, 0.82, 0.6).mul(eclipse ? shine.mul(eclipse.lit) : shine));
+        const sky = albedo.mul(vec3(0.012, 0.016, 0.03));
+        return albedo.mul(lit).add(eclipse ? sky.mul(eclipse.sky) : sky);
     })().mul(orbitEarthTransmittance(normalize(positionWorld.sub(cameraPosition))));
     const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 28, 18), material, GIANT_MOONS.moons.length);
     mesh.name = 'hero-planet-moons';

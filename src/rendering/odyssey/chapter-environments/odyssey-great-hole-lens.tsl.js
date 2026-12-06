@@ -33,6 +33,7 @@ import {
 } from 'three/tsl';
 import { GREAT_HOLE_GAS, bakeGreatHoleGasSteps } from './odyssey-great-hole-gas.js';
 import {
+    GREAT_HOLE_ARRIVAL,
     GREAT_HOLE_INNER_ORBIT_SECONDS,
     GREAT_HOLE_KNOTS,
     greatHoleLifeAt,
@@ -90,6 +91,13 @@ export const GREAT_HOLE_LENS_CARRIER = Object.freeze({
     /** The depth each fragment writes is pulled this share nearer (see the material's depthNode). */
     depthPull: 0.985,
 });
+
+/**
+ * THE HAIRLINE OF BENT STARLIGHT (GREAT_HOLE_ARRIVAL, an arriving lens only): before the hole has
+ * any fire of its own, the sky's light that grazes it piles up just outside the shadow. Pale and
+ * cool against the Milky Way's warm glow, and against the flame that takes the ring over.
+ */
+const STARLIGHT = Object.freeze({ colour: [0.78, 0.87, 1.0], skirt: 0.07 });
 
 /** The plunge's flat band's light, against the traced disk's gas alone (see createBand). */
 const BAND_GAIN = 1.35;
@@ -254,10 +262,17 @@ function sampleGasSmooth(gasTex, uv, lod) {
  * Returns (p, radius, towardCamera, order, travelled, pixelAngle) -> vec4(emission, opacity), with
  * `p` in the disk's frame (+Y its normal) and lengths in Schwarzschild radii.
  */
-function makeShadeDisk(gasTex, u, detail) {
+function makeShadeDisk(gasTex, u, detail, arrival = false) {
     const H = GREAT_HOLE_HOLE;
+    const A = GREAT_HOLE_ARRIVAL;
     const rowsPerRadius = GREAT_HOLE_GAS.height / (H.DISK_OUTER - H.DISK_INNER);
     return (p, radius, towardCamera, order, travelled, pixelAngle) => {
+        // THE DISK CATCHES FIRE FROM THE INSIDE OUT (GREAT_HOLE_ARRIVAL, an arriving lens only):
+        // how far behind the front of ignition this gas lies. Not yet reached, it is not there; at
+        // the front it is an ember; `burn` radii behind it, the disk as composed.
+        const past = arrival ? u.fireFront.sub(radius).toVar() : null;
+        const caught = arrival ? smoothstep(0, A.catch, past).toVar() : null;
+        const burning = arrival ? smoothstep(0, A.burn, past).toVar() : null;
         const turn = atan(p.z, p.x).div(TAU).toVar();
         const orbit = pow(float(H.DISK_INNER).div(radius), 1.5);
         const shear = orbit.sub(RIGID_RATE);
@@ -335,16 +350,19 @@ function makeShadeDisk(gasTex, u, detail) {
         const warmth = pow(float(H.DISK_INNER).div(radius), 0.9);
         // (the waking hole's heat and light, and the flare's swell on the inner disk: LIFE)
         const swell = LIFE.flare.mul(LIFE.life).mul(exp(radius.sub(H.DISK_INNER).div(-1.9))).toVar();
-        const heat = warmth.mul(pow(beaming, 0.9)).mul(u.diskHeat).mul(LIFE.heat).mul(swell.mul(0.22).add(1))
+        const lit = warmth.mul(pow(beaming, 0.9)).mul(u.diskHeat).mul(LIFE.heat).mul(swell.mul(0.22).add(1))
             .mul(density.mul(0.42).add(0.74));
+        const heat = arrival ? lit.mul(mix(float(A.emberHeat), float(1), burning)) : lit;
         const power = pow(warmth, 2.4).mul(pow(beaming, 1.7)).mul(density.mul(density.add(0.35)));
-        const raw = blackbody(heat).mul(power).mul(u.diskGain).mul(LIFE.gain)
+        const blaze = blackbody(heat).mul(power).mul(u.diskGain).mul(LIFE.gain)
             .mul(swell.mul(1.5).add(1))
             .mul(2.7);
+        const raw = arrival ? blaze.mul(mix(float(A.emberGain), float(1), burning)) : blaze;
         // A shoulder on the brightest channel: filaments stay filaments instead of one white plate.
         const peak = max(max(raw.r, raw.g), raw.b);
         const emission = raw.mul(float(1.25).div(peak.div(2.6).add(1)));
         const alpha = float(1).sub(exp(density.mul(envelope).mul(-3.4).div(grazing.add(0.1))));
+        if (arrival) return vec4(emission.mul(envelope), alpha).mul(caught);
         return vec4(emission.mul(envelope), alpha);
     };
 }
@@ -368,8 +386,14 @@ function createGasTexture(gas) {
  * @param {number} options.shadowRadius the chapter's shadow sphere radius (group-local units)
  * @param {*} [options.uReveal] 0..1 uniform: the hole's light arriving (premultiplied fade)
  * @param {'high'|'low'} [options.quality]
+ * @param {boolean} [options.arrival] build the hole's arrival into it (GREAT_HOLE_ARRIVAL: the
+ *   hairline of bent starlight, the front of ignition; `uniforms.starlight`, `ringFire`,
+ *   `fireFront`). Chapter 6's omen arrives; chapter 7's great hole is always whole and builds
+ *   without it (a uniform at its whole value would still be paid for at every pixel).
  */
-export function* createGreatHoleLensSteps({ shadowRadius, uReveal = uniform(1), quality = 'high' }) {
+export function* createGreatHoleLensSteps({
+    shadowRadius, uReveal = uniform(1), quality = 'high', arrival = false,
+}) {
     const H = GREAT_HOLE_HOLE;
     const Q = GREAT_HOLE_LENS_QUALITY[quality] ?? GREAT_HOLE_LENS_QUALITY.high;
     const gas = yield* bakeGreatHoleGasSteps();
@@ -397,6 +421,12 @@ export function* createGreatHoleLensSteps({ shadowRadius, uReveal = uniform(1), 
         /** The disk's and the corona's share of the light (the photon ring keeps `reveal` alone):
          * chapter 7 fades the gas as the disk sweeps past while the ring rides the silhouette out. */
         gas: uniform(1),
+        /** THE ARRIVAL (greatHoleArrivalAt; read only by a lens built with `arrival`): the front of
+         * ignition in Schwarzschild radii, the photon ring's share of flame, and the hairline of
+         * bent starlight. Defaults: the hole whole. */
+        fireFront: uniform(GREAT_HOLE_ARRIVAL.frontTo),
+        ringFire: uniform(1),
+        starlight: uniform(0),
     };
 
     const material = new THREE.MeshBasicNodeMaterial();
@@ -408,7 +438,7 @@ export function* createGreatHoleLensSteps({ shadowRadius, uReveal = uniform(1), 
     material.fog = false;
     material.userData.emitsBloom = true;
 
-    const shadeDisk = makeShadeDisk(gasTex, u, Q.detail);
+    const shadeDisk = makeShadeDisk(gasTex, u, Q.detail, arrival);
 
     material.outputNode = Fn(() => {
         const rayWorld = normalize(positionWorld.sub(cameraPosition)).toVar();
@@ -479,7 +509,11 @@ export function* createGreatHoleLensSteps({ shadowRadius, uReveal = uniform(1), 
                     .mul(smoothstep(1.6, H.DISK_INNER * 1.05, length(mid)))
                     .mul(smoothstep(H.BOUND - 0.4, H.DISK_OUTER * 0.72, length(mid)))
                     .mul(nearCap(ring));
-                const column = sheet.mul(length(next.sub(position))).mul(reach).toVar();
+                // (The corona is the lit gas's: it comes with the front of ignition, an arriving lens only.)
+                const columnWhole = sheet.mul(length(next.sub(position))).mul(reach);
+                const column = (arrival
+                    ? columnWhole.mul(smoothstep(0, GREAT_HOLE_ARRIVAL.burn, u.fireFront.sub(ring)))
+                    : columnWhole).toVar();
                 const cSpeed = sqrt(float(0.5).div(max(ring.sub(1), 0.62)));
                 const cTangent = vec3(mid.z.negate(), 0, mid.x).div(max(ring, 0.05));
                 const cShift = sqrt(cSpeed.mul(cSpeed).oneMinus())
@@ -540,7 +574,16 @@ export function* createGreatHoleLensSteps({ shadowRadius, uReveal = uniform(1), 
             .mul(front);
         const side = dot(away, vec3(direction.z, 0, direction.x.negate())).mul(0.5).mul(u.doppler).add(1);
         const ringGain = u.ringGain.mul(u.diskGain).mul(LIFE.gain).mul(flared.mul(0.5).add(1)).mul(2.4);
-        colour.addAssign(blackbody(u.diskHeat.mul(LIFE.heat).mul(1.02)).mul(ring.mul(side)).mul(ringGain));
+        const flame = blackbody(u.diskHeat.mul(LIFE.heat).mul(1.02)).mul(ring.mul(side)).mul(ringGain);
+        if (arrival) {
+            // THE HAIRLINE OF BENT STARLIGHT, until the ring catches fire (GREAT_HOLE_ARRIVAL).
+            const hair = exp(beyond.div(0.035).negate()).add(exp(beyond.div(0.22).negate()).mul(STARLIGHT.skirt))
+                .mul(select(inbound, outside, float(0)))
+                .mul(front);
+            colour.addAssign(flame.mul(u.ringFire).add(vec3(...STARLIGHT.colour).mul(hair).mul(u.starlight)));
+        } else {
+            colour.addAssign(flame);
+        }
 
         // What is behind still shows: past the hole, what the gas leaves of the sky (`through`);
         // in the shadow, what the gas on the near side leaves of the chapter's own shadow sphere.

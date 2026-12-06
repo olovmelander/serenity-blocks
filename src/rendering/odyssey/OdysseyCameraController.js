@@ -1069,6 +1069,12 @@ export class OdysseyCameraController {
         // The progress the EASED follow eye stands at (see updateFollowPosition): a scroll eases
         // the eye ~0.14 s behind currentPosition, a direct move (travel, teleport) puts it there.
         this.followProgress = this.startPosition;
+        // How many jumps the camera has settled (a teleport, a cut, an orb chosen in its own
+        // chapter), and how many times it was opened settled (settleAt). Chapter 6 reads them to
+        // tell a player's move, whose arrivals play out in time, from a capture's or the map's
+        // opening, which must show the place whole (cosmic-expanse.js, followDeepSpaceBeats).
+        this.teleportCount = 0;
+        this.settleCount = 0;
         // Travel frontier — 1 means "no limit". Only the board lowers it.
         this.travelFrontier = 1;
         this.lookAtTarget = new THREE.Vector3();
@@ -2057,6 +2063,7 @@ export class OdysseyCameraController {
         const teleported = this._teleportPending === true;
         this._teleportPending = false;
         if (teleported) {
+            this.teleportCount += 1;
             Object.assign(this.directorCamera, this.directorCameraTarget);
             this.cinematicConfig.baseFov = this.directorCamera.fovBase;
             this._framingInitialized = false; // updateChapterFraming snaps to the target
@@ -3933,6 +3940,7 @@ export class OdysseyCameraController {
         this.setDirectorState(directorState);
         this.setCurrentPosition(position);
         this._teleportPending = true;
+        this.settleCount += 1;
         this.update(0);
     }
 }

@@ -3226,6 +3226,12 @@ export class OdysseyBoardController {
         const controller = this.cameraController;
         const followProgress = controller?.getFollowProgress?.();
         cam.userData.followProgress = Number.isFinite(followProgress) ? followProgress : null;
+        // The camera's jumps, its settled openings and whether the eye is in (or going into) an
+        // orb's close-up: chapter 6 plays its arrivals out in time on a player's move and shows
+        // them whole after any other jump (cosmic-expanse.js, followDeepSpaceBeats).
+        cam.userData.teleportCount = controller?.teleportCount ?? null;
+        cam.userData.settleCount = controller?.settleCount ?? null;
+        cam.userData.inCloseUp = controller?.mode === 'focus';
         // How much the eye is in an orb's close-up, eased (0..1): chapter 6 holds its black hole at
         // its own place while it is (cosmic-expanse.js, the lock), not on the close-up's aim, where
         // it stood behind the orb's glass (the deep chapters audit, S2). Eased both ways over the

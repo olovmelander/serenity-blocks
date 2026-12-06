@@ -349,7 +349,11 @@ export function* createBlackHoleTSLSteps(uTime, uEnergy, { painted = false, qual
         diskPivot.rotation.order = 'ZYX';
         diskPivot.rotation.set(-(Math.PI / 2 - 0.10), 0, -0.10);
         face.add(diskPivot);
-        const lens = yield* createGreatHoleLensSteps({ shadowRadius: S, uReveal, quality });
+        // (`arrival`: the omen is found by the Milky Way's light and then catches fire,
+        // odyssey-great-hole-life.js greatHoleArrivalAt; the chapter drives it.)
+        const lens = yield* createGreatHoleLensSteps({
+            shadowRadius: S, uReveal, quality, arrival: true,
+        });
         face.add(lens.mesh);
         group.userData.uReveal = uReveal;
         group.userData.face = face;

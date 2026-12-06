@@ -166,11 +166,112 @@ export function greatHoleWakeAt(p, from, to) {
     const full = to - W.lifeOut[0];
     const wake = smooth01((p - from) / (full - from));
     const life = 1 - smooth01((p - (to - W.lifeOut[0])) / (W.lifeOut[0] - W.lifeOut[1]));
+    return greatHoleWakeShares(wake, life);
+}
+
+/** The waking hole's shares of its full blaze at `wake` (0 its first light .. 1 the full blaze). */
+function greatHoleWakeShares(wake, life) {
+    const W = GREAT_HOLE_WAKE;
     return {
         wake,
         heat: W.heat + ((1 - W.heat) * wake),
         gain: W.gain + ((1 - W.gain) * wake),
         corona: W.corona + ((1 - W.corona) * wake),
         life,
+    };
+}
+
+/**
+ * IT WAKES IN TIME (2026-12-06). A move to an orb in its own chapter jumps the journey's progress
+ * in one frame, and the blaze stepped with it: a tenth brighter between two frames on each of the
+ * last orbs. What is shown follows the wake at `p` no faster than this many seconds from the first
+ * light to the full blaze (and back); on the slow drift along the rail it follows it exactly.
+ * THE DIVE STILL BEGINS FROM THE FULL BLAZE: over the stretch before the mouth where the clock's
+ * life hands back to the plain disk (`life` 1 -> 0), what is shown is drawn up to the wake at `p`
+ * whatever the time, so a quick ride in from an early orb cannot leave the hole short of its
+ * blaze (chapter 6 stops writing the wake soon after, and chapter 7's hole keeps what it wrote).
+ */
+export const GREAT_HOLE_WAKE_SECONDS = 14;
+
+/**
+ * The wake shown `seconds` after `shown`, on its way to `target` (greatHoleWakeAt).
+ * @param {?{ wake: number }} shown what was shown last (null: nothing yet, so the target)
+ * @param {{ wake: number, heat: number, gain: number, corona: number, life: number }} target
+ * @param {number} seconds
+ * @returns {{ wake: number, heat: number, gain: number, corona: number, life: number }}
+ */
+export function followGreatHoleWake(shown, target, seconds) {
+    if (!shown || !Number.isFinite(shown.wake) || !Number.isFinite(target.wake)) return target;
+    const dt = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+    const most = dt / GREAT_HOLE_WAKE_SECONDS;
+    const followed = shown.wake + Math.min(most, Math.max(-most, target.wake - shown.wake));
+    // (Rising, both terms are at most the target's wake; falling, the first is at least it.)
+    const wake = Math.max(followed, target.wake * (1 - target.life));
+    return wake === target.wake ? target : greatHoleWakeShares(wake, target.life);
+}
+
+/**
+ * THE HOLE IS FOUND, THEN CATCHES FIRE (2026-12-06, docs/ODYSSEY_INTO_SPACE_2026-10.md section 11).
+ * Olov: the hole "just pops up in front of the eyes from nowhere". Its whole traced picture used to
+ * fade in at once, see-through (37 % at orb 42, 61 % at 43), round a shadow growing out of a point.
+ * Now it was there all along, and three things happen to it, each with a cause:
+ *
+ *   - IN THE DARK (`dark`: the sky after the aurora, before the Milky Way) its shadow comes to its
+ *     full size, black on black: the only sign is a near star going out behind it.
+ *   - FOUND (`found`: the Milky Way coming up behind it): a round absence in the band, and round it
+ *     a hairline of starlight bent round the hole (`starlight`).
+ *   - FIRE (`fire`: its own beat): the photon ring catches first (`ringFire`, the hairline turning
+ *     from starlight to flame), then a front of ignition runs out through the disk from its inner
+ *     edge (`front`, Schwarzschild radii). Gas the front has not reached is not there; gas at the
+ *     front is an ember; `burn` radii behind it the disk is at its full heat. The lensed arcs over
+ *     and under the shadow follow by themselves (they are the same disk, bent), the corona with
+ *     the gas under it.
+ *
+ * Everything whole (1, 1, 1) is the hole as it was composed: no starlight, the ring all flame, the
+ * front past the disk's rim by more than `burn`.
+ */
+export const GREAT_HOLE_ARRIVAL = Object.freeze({
+    /** The front of ignition (Schwarzschild radii) with no fire yet, and with all of it. */
+    frontFrom: 1.5,
+    frontTo: 14.2,
+    /** The front's way out: this share of it runs with the beat, the rest with the beat's fourth
+     * power. It leaves the ring at once (no pause between the ring catching and the disk), takes
+     * its time through the inner disk, which carries most of the light (run evenly, orb 42 already
+     * held most of the picture), and crosses the faint outer disk last and fastest. */
+    frontEven: 0.7,
+    /** Radii behind the front over which gas catches (is there at all) and comes to full heat. */
+    catch: 0.7,
+    burn: 1.8,
+    /** The catching gas's heat and light, as shares of the burning disk's. */
+    emberHeat: 0.5,
+    emberGain: 0.22,
+    /** The share of the fire's beat over which the photon ring turns from starlight to flame. */
+    ringCatch: 0.1,
+    /** The hairline's light with the Milky Way whole (the flame ring's is ~2.2), and the share of
+     * the Milky Way's beat it waits out: the absence shows in the glow first, the hairline after
+     * (on the rail a thin circle stood alone on a sky still dark). */
+    starlight: 0.6,
+    starlightFrom: 0.2,
+});
+
+/**
+ * How far the hole's arrival has come.
+ * @param {{ dark?: number, found?: number, fire?: number }} beats 0..1 each (default whole)
+ * @returns {{ shadow: number, starlight: number, ringFire: number, front: number, lit: number }}
+ *   `shadow`: the shadow's share of its full area; `lit`: whether the lens has anything to draw
+ */
+export function greatHoleArrivalAt({ dark = 1, found = 1, fire = 1 } = {}) {
+    const A = GREAT_HOLE_ARRIVAL;
+    const clamp01 = (x) => (Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : 1);
+    const f = clamp01(fire);
+    const ringFire = smooth01(f / A.ringCatch);
+    const bent = smooth01((clamp01(found) - A.starlightFrom) / (1 - A.starlightFrom));
+    const starlight = A.starlight * bent * (1 - ringFire);
+    return {
+        shadow: smooth01(clamp01(dark)),
+        starlight,
+        ringFire,
+        front: A.frontFrom + ((A.frontTo - A.frontFrom) * ((A.frontEven * f) + ((1 - A.frontEven) * (f ** 4)))),
+        lit: Math.max(starlight / A.starlight, f > 0 ? 1 : 0),
     };
 }

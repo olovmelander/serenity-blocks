@@ -22,6 +22,53 @@ export const SPIRAL_GALAXY_SUNS = Object.freeze({
     seed: 0x9a1a2026,
 });
 
+/**
+ * THE GALAXY COMES OUT, BRIGHTEST FIRST (2026-12-06, odyssey-eyes-open.js). Olov: it "just pops up
+ * in front of the eyes from nowhere". It faded up whole, a see-through copy of itself at every
+ * stage. Now its arrival (`out`, 0..1) shows each part in the order the eye would find it as the
+ * aurora beside it dies:
+ *   0.00-0.15  the core alone, a star that was not there;
+ *   0.05-0.35  the bulge blooms round it, and the galaxy's brightest suns come out one by one
+ *              ACROSS THE WHOLE DISC, as stars do at dusk: a sparse sprinkle that already shows
+ *              how large the thing is;
+ *   0.30-0.90  the light of the disc comes up between those suns, all of it within the same
+ *              stretch of the arrival, the inner arms a little ahead of the outer;
+ *   0.45-1.00  the faint rim, the dust lanes' shade on the sky, the many faint suns.
+ * IT MUST NOT SWELL. The first version opened from the inside out on a front: every stage was a
+ * finished small galaxy, its outline travelled outward for three seconds, and the eye read a thing
+ * growing, coming nearer. So its size is given first, by points, and the light that follows comes
+ * up on something whose size is already known: where the disc's light starts differs by much less
+ * from the bar to the rim (a sixth of the arrival) than the time it takes at any one place (half).
+ * Scene-linear luminance of the galaxy's own light: `brightest` is its core, `faintest` its rim.
+ */
+export const SPIRAL_GALAXY_ARRIVAL = Object.freeze({
+    brightest: 1.6,
+    faintest: 0.006,
+    /**
+     * The bulge, the core in it: by its own light alone, the core at once, each brightness taking
+     * `soft` of the arrival. A round glow with a star in it, no galaxy in small.
+     */
+    bulge: Object.freeze({ soft: 0.4, faintest: 0.02 }),
+    /**
+     * The disc (its arms, its bar, the glow between the arms, its dust): one rank `base` for all of
+     * it, so it comes up together and after the bulge, plus `own` of a pixel's own light and
+     * `radial` of the disc's light at its distance from the core (the brightest there, falling by
+     * e every `scale` of the galaxy's own units): a ridge or the inner disc leads what lies round
+     * it by a little. (By its own light alone an arm's ridge beat the glow between the arms all
+     * the way to the rim, and the galaxy came out as a wire drawing of itself.)
+     */
+    disc: Object.freeze({
+        soft: 0.5, base: 0.05, own: 0.28, radial: 0.12, scale: 14,
+    }),
+    /**
+     * A sun comes out by its own magnitude alone, wherever it is in the disc: the brightest
+     * (magnitude 1) ranks `first`, just after the core; the brightest of the one in fifty that
+     * carry the picture are out by a third of the arrival, before the disc lights up, and the many
+     * faint ones come with the disc's light and after.
+     */
+    suns: Object.freeze({ first: 0.92, curve: 0.75, soft: 0.27 }),
+});
+
 /** The galaxy's frame (SPIRAL_GALAXY, repeated here so the plan stays three-free). */
 const RADIUS = 100;
 const SCALE_LENGTH = 27;

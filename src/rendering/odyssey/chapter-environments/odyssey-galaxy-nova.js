@@ -48,6 +48,12 @@ export const GALAXY_NOVA = Object.freeze({
     reducedShare: 0.45,
     /** Draw order: after the galaxy's suns (-0.89), before the giant. */
     drawOrder: -0.885,
+    /**
+     * A nova waits for its galaxy: while the galaxy is still coming out (its arrival under this,
+     * odyssey-spiral-galaxy-suns.js SPIRAL_GALAXY_ARRIVAL) there is none, and it comes up with the
+     * arrival's last tenth. One blazing in arms that are not there yet would be a star from nowhere.
+     */
+    afterGalaxy: 0.9,
 });
 
 const smooth01 = (x) => {
@@ -132,12 +138,17 @@ export function createGalaxyNova(discRadius) {
     mesh.renderOrder = GALAXY_NOVA.drawOrder;
     return {
         mesh,
-        update(time) {
+        /**
+         * @param {number} time seconds
+         * @param {number} [out] how far the galaxy has come out (0..1): a nova waits for it
+         */
+        update(time, out = 1) {
             const nova = galaxyNovaAt(time);
             const r = nova.radius * discRadius;
             mesh.position.set(Math.cos(nova.angle) * r, Math.sin(nova.angle) * r, 0);
             const share = flashScale() < 1 ? GALAXY_NOVA.reducedShare : 1;
-            uLevel.value = nova.level * share;
+            const galaxyIsOut = smooth01((out - GALAXY_NOVA.afterGalaxy) / (1 - GALAXY_NOVA.afterGalaxy));
+            uLevel.value = nova.level * share * galaxyIsOut;
             uWarm.value = nova.warm;
             // Always drawn (a quad a few pixels across that adds nothing between novae): hidden
             // until its first light, its pipeline would be built on the frame it first shone.
