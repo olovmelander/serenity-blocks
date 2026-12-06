@@ -90,6 +90,17 @@ import { createSpaceMotes, updateSpaceMotes } from './odyssey-space-motes.js';
 import { followGreatHoleWake, greatHoleArrivalAt, greatHoleWakeAt } from './odyssey-great-hole-life.js';
 import { createGalaxyNova } from './odyssey-galaxy-nova.js';
 import { setGreatHoleWake } from './odyssey-great-hole-lens.tsl.js';
+import {
+    advanceGreatHoleGlide,
+    createGreatHoleGlide,
+    endGreatHoleGlide,
+    greatHoleGlideLeft,
+    greatHoleGlideSeconds,
+    greatHolePlaceShown,
+    showGreatHoleBeats,
+    showGreatHolePlace,
+    startGreatHoleGlide,
+} from './odyssey-great-hole-handover.js';
 
 /**
  * Cosmic Expanse environment configuration
@@ -329,7 +340,14 @@ export const SUMMIT_EARTH_REVEAL = Object.freeze({
     starsBeforeDark: 0.5,
 });
 
+/** The least seconds the hole's shadow takes to open at the mouth on a ride that came too fast
+ * for it to have opened in its own time (see `atMouth` in the update). */
+export const OMEN_MOUTH_OPEN_SECONDS = 0.4;
 const _omenLock = new THREE.Vector3();
+const _omenShown = new THREE.Vector3();
+const _omenPlace = {
+    x: 0, y: 0, z: 0, radius: 0,
+};
 const _keyLocal = new THREE.Vector3();
 const _galaxyFacing = new THREE.Vector3();
 const _cometLight = new THREE.Vector3();
@@ -845,42 +863,6 @@ function readDeepSpaceMove(state, camera) {
     if (settles) state.deepSpaceQueued = false;
     else if (moved) state.deepSpaceQueued = true;
     return { settles, moved };
-}
-
-/**
- * THE HOLE GLIDES WITH THE EYE (2026-12-06). It rides the path (resolveOmenPathPlace) and grows as
- * the rail closes on it (resolveOmenSpineScale), both by progress, and a move to an orb jumps the
- * progress in one frame: its place stepped about a degree and its size up to 9 % in that frame,
- * while the eye took ~1.4 s to arrive. On such a move it rides from where it was shown to where it
- * belongs over this many seconds, eased at both ends as the eye's glide is.
- */
-export const OMEN_RIDE_SECONDS = 1.4;
-
-/**
- * How far the hole still is from its place on the path, in journey progress (0 once it is
- * there; negative while it catches up with a move forward).
- * @param {object} state the environment's userData (holds the ride)
- * @param {number} progress the rail's progress this frame
- * @param {number} seconds since the last frame
- * @param {{ settles: boolean, moved: boolean }} move readDeepSpaceMove's answer for this frame
- * @returns {number}
- */
-export function resolveOmenRideLag(state, progress, seconds, move) {
-    if (!Number.isFinite(progress)) return 0;
-    if (!state.omenRide) state.omenRide = { from: 0, t: OMEN_RIDE_SECONDS, shown: Number.NaN };
-    const ride = state.omenRide;
-    if (move.settles || !Number.isFinite(ride.shown)) {
-        ride.from = 0;
-        ride.t = OMEN_RIDE_SECONDS;
-    } else if (move.moved) {
-        ride.from = ride.shown - progress;
-        ride.t = 0;
-    } else {
-        ride.t = Math.min(OMEN_RIDE_SECONDS, ride.t + (Number.isFinite(seconds) && seconds > 0 ? seconds : 0));
-    }
-    const lag = ride.t >= OMEN_RIDE_SECONDS ? 0 : ride.from * (1 - smoothstep01(ride.t / OMEN_RIDE_SECONDS));
-    ride.shown = progress + lag;
-    return lag;
 }
 
 function smoothstep01(value) {
@@ -2714,12 +2696,9 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
     const handoffWindow = resolveOmenHandoffWindow(chapterPositions);
     // Progress from the boundary to the 6->7 lock — by PROGRESS with a camera (global), the
     // headless caller's chapter-local value otherwise. Never the camera's height.
-    // (On a move to an orb the hole glides to its new place and size with the eye:
-    // resolveOmenRideLag.)
-    const omenRideLag = camera ? resolveOmenRideLag(group.userData, cameraProgress, delta, deepMove) : 0;
     const toLock = (camera && Number.isFinite(cameraProgress) && handoffWindow)
         ? THREE.MathUtils.clamp(
-            (cameraProgress + omenRideLag - chapterPositions[5])
+            (cameraProgress - chapterPositions[5])
                 / Math.max(1e-6, handoffWindow.end - chapterPositions[5]),
             0,
             1,
@@ -2742,12 +2721,40 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
     // black), the Milky Way's light then finds it (a round absence with a hairline of bent
     // starlight), and on its own beat it catches fire from the inside out. Headless callers, who
     // have no journey, see the three on the one ramp they always had.
-    const omenArrival = greatHoleArrivalAt({
-        dark: camera ? deep.giant : holeBeat,
+    // THE HOLE WAKES (odyssey-great-hole-life.js): an ember where its light first shows, the full
+    // blaze at the last orb before the mouth, alive on the clock between. Headless callers see it
+    // awake and alive.
+    const omenWakeTarget = camera && Number.isFinite(cameraProgress) && Number.isFinite(chapterPositions?.[6])
+        ? greatHoleWakeAt(
+            cameraProgress,
+            chapterPositions[5] + spaceSpan * DEEP_SPACE_BEATS.hole[0],
+            chapterPositions[6],
+        )
+        : AWAKE;
+    // THE DIVE BEGINS WITH THE WHOLE SHADOW. The plunge's window onto the inside is drawn on the
+    // hole's shadow, so the shadow must be open by the mouth however fast the ride came (a chapter
+    // skipped from the mountain crosses all of space in under a second, and nothing has had time
+    // to arrive). Past the last orb before the mouth only a ride goes (the next orb is chapter
+    // 7's): over the stretch where the clock's life hands back to the plain disk the shadow is
+    // drawn open, as the wake is drawn up, but no faster than OMEN_MOUTH_OPEN_SECONDS. Its light
+    // is not hurried: a hole that had not caught fire yet is dived into dark, and nothing pops.
+    const mouthTarget = camera ? 1 - omenWakeTarget.life : 0;
+    const mouthShown = group.userData.omenMouthOpen;
+    const atMouth = deepMove.settles || !Number.isFinite(mouthShown)
+        ? mouthTarget
+        : Math.min(mouthTarget, mouthShown + (Math.max(0, delta) / OMEN_MOUTH_OPEN_SECONDS));
+    group.userData.omenMouthOpen = atMouth;
+    const omenBeats = {
+        dark: camera ? Math.max(deep.giant, atMouth) : holeBeat,
         found: camera ? deep.milkyWay : holeBeat,
         fire: holeBeat,
-    });
+    };
+    const omenArrival = greatHoleArrivalAt(omenBeats);
     group.userData.omenArrival = omenArrival;
+    // ONE HOLE ACROSS TWO CHAPTERS (odyssey-great-hole-handover.js): chapter 7's great hole draws
+    // these same beats, so the swap at the seam cannot change how far the hole has caught fire.
+    const liveJourney = Number.isFinite(camera?.userData?.teleportCount);
+    if (liveJourney) showGreatHoleBeats(omenBeats, time, deepMove.settles);
     // (`omenReveal` is the space gate's share of the hole's light alone now: it decides whether
     // the lens draws at all, and the arrival above decides what it draws.)
     const omenReveal = spaceReveal;
@@ -2758,19 +2765,9 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
         omenLensUniforms.ringFire.value = omenArrival.ringFire;
         omenLensUniforms.starlight.value = omenArrival.starlight;
     }
-    // THE HOLE WAKES (odyssey-great-hole-life.js): an ember where its light first shows, the full
-    // blaze at the last orb before the mouth, alive on the clock between. Headless callers see it
-    // awake and alive.
-    // IN TIME (followGreatHoleWake): a move to an orb jumps the progress, and the blaze stepped
-    // with it. It follows now, on the frames the beats above play out; where they are shown
-    // settled (readDeepSpaceMove), so is the wake.
-    const omenWakeTarget = camera && Number.isFinite(cameraProgress) && Number.isFinite(chapterPositions?.[6])
-        ? greatHoleWakeAt(
-            cameraProgress,
-            chapterPositions[5] + spaceSpan * DEEP_SPACE_BEATS.hole[0],
-            chapterPositions[6],
-        )
-        : AWAKE;
+    // THE WAKE IN TIME (followGreatHoleWake): a move to an orb jumps the progress, and the blaze
+    // stepped with it. It follows now, on the frames the beats above play out; where they are
+    // shown settled (readDeepSpaceMove), so is the wake.
     const omenWake = deepMove.settles
         ? omenWakeTarget
         : followGreatHoleWake(group.userData.omenWake, omenWakeTarget, delta);
@@ -2785,7 +2782,7 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
         // layout, the old entry pose.
         blackHole.scale.setScalar(resolveOmenSpineScale(toLock));
         const followProgress = camera?.userData?.followProgress;
-        const omenProgress = (Number.isFinite(followProgress) ? followProgress : cameraProgress) + omenRideLag;
+        const omenProgress = Number.isFinite(followProgress) ? followProgress : cameraProgress;
         if (heroPlaces && camera && Number.isFinite(omenProgress)) {
             resolveOmenPathPlace(omenProgress, handoffWindow.end, blackHole.position).sub(group.position);
         } else if (heroPlaces) {
@@ -2812,6 +2809,42 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
                 resolveGreatHoleLockPosition(lockCamera, _omenLock).sub(group.position);
                 blackHole.position.lerp(_omenLock, lock);
             }
+        }
+        // THE HOLE GLIDES WITH THE EYE (odyssey-great-hole-handover.js). It rides the path and grows
+        // as the rail closes on it, both by progress, and a move to an orb jumps the progress in
+        // one frame while the eye glides there: its place stepped about a degree and its size up
+        // to 9 % in that frame. And a move back from an orb past the seam (47 or 48 to 46 and
+        // earlier) swaps chapter 7's hole for this one in a frame, where the two do not stand in
+        // one place: 7's has begun to loom, and in a close-up it sits on the rail's view. Either
+        // way it starts where the hole was last shown and glides to its own place in a straight
+        // line, over the eye's own glide. On the slow rail the two coincide at the swap and the
+        // hole is always at its place: the glide has nothing to do.
+        if (liveJourney && omenShadowLive) {
+            const glide = group.userData.omenGlide ?? (group.userData.omenGlide = createGreatHoleGlide());
+            const before = deepMove.settles ? null : greatHolePlaceShown(time);
+            _omenShown.copy(blackHole.position).add(group.position);
+            if (!before) {
+                endGreatHoleGlide(glide);
+            } else if (before.by !== 6 || deepMove.moved) {
+                _omenPlace.x = _omenShown.x;
+                _omenPlace.y = _omenShown.y;
+                _omenPlace.z = _omenShown.z;
+                _omenPlace.radius = OMEN_SHADOW_RADIUS * blackHole.scale.x;
+                startGreatHoleGlide(glide, before, _omenPlace, greatHoleGlideSeconds(camera));
+            } else {
+                advanceGreatHoleGlide(glide, delta);
+            }
+            const left = greatHoleGlideLeft(glide);
+            if (left > 0) {
+                blackHole.position.set(
+                    blackHole.position.x + (glide.x * left),
+                    blackHole.position.y + (glide.y * left),
+                    blackHole.position.z + (glide.z * left),
+                );
+                blackHole.scale.multiplyScalar(Math.exp(glide.grow * left));
+                _omenShown.copy(blackHole.position).add(group.position);
+            }
+            showGreatHolePlace(6, _omenShown, OMEN_SHADOW_RADIUS * blackHole.scale.x, time);
         }
         // Square to the eye (ch7's great hole pose): the shadow faces the camera and the disk
         // band reads across the frame wherever the corridor turns.

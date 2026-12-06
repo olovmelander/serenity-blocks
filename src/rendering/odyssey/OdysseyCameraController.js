@@ -745,6 +745,9 @@ export function invertSweepPacing(table, share) {
  */
 export const RAIL_END_AIM = Object.freeze({ lead: 0.008, releaseEarly: 0.010, releaseLate: 0.004 });
 
+/** Seconds over which the eye's breathing offset is let go when a glide to an orb begins. */
+export const BREATH_RELEASE_SECONDS = 0.6;
+
 export const LOOK_AROUND = Object.freeze({
     yawDeg: 16,
     pitchDeg: 9,
@@ -1303,6 +1306,15 @@ export class OdysseyCameraController {
         // free camera) and eased back in, so it never resumes at full amplitude in one frame.
         this._breathWeight = 1;
         this._breathApplied = false;
+        // The up coming round over a glide to an orb (_glideFollowUp).
+        this._upGlide = {
+            active: false, time: 0, seconds: 1, from: new THREE.Vector3(), to: new THREE.Vector3(),
+        };
+        // The breath letting go as a glide to an orb begins (_releaseBreath).
+        this._breathWasApplied = false;
+        this._breathReleasing = false;
+        this._breathReleaseTime = 0;
+        this._breathReleaseFrom = new THREE.Vector3();
         this._breathForward = new THREE.Vector3();
         this._breathRight = new THREE.Vector3();
         this._breathUp = new THREE.Vector3();
@@ -2047,6 +2059,7 @@ export class OdysseyCameraController {
         this.breatheTime += deltaTime;
         // Take last frame's breathing offset back out so the follow/animation maths always
         // starts from the un-breathed pose (the offset is re-applied after the follow).
+        this._breathWasApplied = this._breathApplied;
         if (this._breathApplied) {
             this.camera.position.sub(this._breathOffset);
             this._breathApplied = false;
@@ -2074,9 +2087,26 @@ export class OdysseyCameraController {
         // trip) runs no follow frame at its new place, and the camera kept the up of the place it
         // came from: arriving in the city from the fold rolled the city ~70 degrees (deep chapters
         // audit, 2026-11-25). The framing has just snapped to the new place; take its up too.
+        // ...AND A GLIDE BRINGS IT ROUND (2026-12-06). A move to an orb in its own chapter is a
+        // jump of the rail too, with the eye gliding to the new close-up: the up snapped on the
+        // glide's first frame, and the whole view rolled with it between two frames (1.5 degrees
+        // from orb 43 to orb 47, the giant stepping 2 % of the frame). It now comes round over
+        // the glide; only a cut still takes it at once.
         if (teleported && this.mode !== 'follow' && this.mode !== 'free') {
-            this.followCameraUp.copy(this.computeFollowFrame(this.currentPosition).normal);
+            const up = this.computeFollowFrame(this.currentPosition).normal;
+            const glides = this.isAnimating && this.animationKind === 'focus' && this.animationDuration > 0;
+            if (glides) {
+                this._upGlide.active = true;
+                this._upGlide.time = 0;
+                this._upGlide.seconds = Math.max(0.3, this.animationDuration / 1000);
+                this._upGlide.from.copy(this.followCameraUp);
+                this._upGlide.to.copy(up);
+            } else {
+                this._upGlide.active = false;
+                this.followCameraUp.copy(up);
+            }
         }
+        this._glideFollowUp(deltaTime);
 
         this.updateArrivalShot(deltaTime);
 
@@ -2363,6 +2393,54 @@ export class OdysseyCameraController {
         this._lookApplied = false;
     }
 
+    /** The camera's up coming round to the new close-up's over a glide to an orb (see update()). */
+    _glideFollowUp(deltaTime) {
+        const glide = this._upGlide;
+        if (!glide.active) return;
+        // The follow camera and the free camera keep their own up.
+        if (this.mode === 'follow' || this.mode === 'free') {
+            glide.active = false;
+            return;
+        }
+        glide.time += Math.max(0, deltaTime);
+        const t = Math.min(1, glide.time / glide.seconds);
+        // Smootherstep, as the glide itself (updateAnimation).
+        const eased = t * t * t * (t * ((t * 6) - 15) + 10);
+        this.followCameraUp.copy(glide.from).lerp(glide.to, eased).normalize();
+        if (t >= 1) {
+            this.followCameraUp.copy(glide.to);
+            glide.active = false;
+        }
+    }
+
+    /**
+     * THE BREATH LETS GO (2026-12-06). A glide to an orb starts from the eye's place without its
+     * breathing offset, and the breathing stopped on that frame: the eye lost the whole offset it
+     * had (0.4-0.6 u) between two frames. An orb's close-up looks at an orb a dozen units away, so
+     * the view swung about 3 degrees with it, and everything far (the black hole, the giant)
+     * stepped ~3 % of the frame's width the moment an orb was chosen. The offset the eye had is
+     * now let go over BREATH_RELEASE_SECONDS, eased at both ends, on top of the glide. Only where
+     * the breathing was on the frame before, and not in the plunge into an orb or the free camera,
+     * which never had it.
+     * @param {number} deltaTime seconds
+     */
+    _releaseBreath(deltaTime) {
+        const gliding = this.isAnimating && this.mode === 'focus' && !this.portalApproach?.active;
+        if (!gliding || !this._breathWasApplied) return;
+        if (!this._breathReleasing) {
+            this._breathReleasing = true;
+            this._breathReleaseTime = 0;
+            this._breathReleaseFrom.copy(this._breathOffset);
+        }
+        this._breathReleaseTime += Math.max(0, deltaTime);
+        const t = Math.min(1, this._breathReleaseTime / BREATH_RELEASE_SECONDS);
+        const left = 1 - (t * t * (3 - (2 * t)));
+        if (!(left > 0)) return;
+        this._breathOffset.copy(this._breathReleaseFrom).multiplyScalar(left);
+        this.camera.position.add(this._breathOffset);
+        this._breathApplied = true;
+    }
+
     /**
      * The camera's position without this frame's breathing and look-around offsets: where an
      * animation starting now starts from (they are added again on top of it).
@@ -2402,8 +2480,10 @@ export class OdysseyCameraController {
         // switched breathing on at full amplitude — a 0.4-0.6 u one-frame twitch (pre-merge review).
         if (this.mode === 'free' || this.portalApproach?.active || (this.isAnimating && this.mode === 'focus')) {
             this._breathWeight = 0;
+            this._releaseBreath(deltaTime);
             return;
         }
+        this._breathReleasing = false;
         this._breathWeight += (1 - this._breathWeight) * (1 - Math.exp(-Math.max(0, deltaTime) * 1.5));
         const breath = this._breathWeight;
 

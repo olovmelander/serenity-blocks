@@ -3232,6 +3232,11 @@ export class OdysseyBoardController {
         cam.userData.teleportCount = controller?.teleportCount ?? null;
         cam.userData.settleCount = controller?.settleCount ?? null;
         cam.userData.inCloseUp = controller?.mode === 'focus';
+        // The seconds the eye's glide to an orb takes while it runs (0 otherwise): what moves with
+        // the eye (the black hole, odyssey-great-hole-handover.js) takes as long.
+        cam.userData.glideSeconds = controller?.isAnimating && controller.animationKind === 'focus'
+            ? Math.max(0, (controller.animationDuration ?? 0) / 1000)
+            : 0;
         // How much the eye is in an orb's close-up, eased (0..1): chapter 6 holds its black hole at
         // its own place while it is (cosmic-expanse.js, the lock), not on the close-up's aim, where
         // it stood behind the orb's glass (the deep chapters audit, S2). Eased both ways over the

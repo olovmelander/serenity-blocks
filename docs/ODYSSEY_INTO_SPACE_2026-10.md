@@ -917,8 +917,9 @@ Before, the whole picture faded in see-through round a shadow that grew out of a
 
 - **The wake** (heat, gain, corona, life) follows in time too (`followGreatHoleWake`).
 - **The hole glides with the eye.** It rides the path and grows by progress, so on a move its
-  place stepped about a degree and its size up to 9 % in one frame. It now rides there over
-  `OMEN_RIDE_SECONDS` (1.4 s), eased as the eye's glide is (`resolveOmenRideLag`).
+  place stepped about a degree and its size up to 9 % in one frame. It now glides there with the
+  eye. (It first rode there by a progress that lagged the rail's; §12 replaced that the same day
+  with a straight glide, and carried the hole across the 6→7 seam.)
 
 ### Measured
 
@@ -939,8 +940,8 @@ At value 1 each hero is today's picture, so the run into the hole (orbs 45-48) i
 
 ### Left as it is
 
-- Going from orb 44 or earlier straight to orb 47 or later shows chapter 7's hole whole at once
-  (the 6 to 7 hand-over).
+- ~~Going from orb 44 or earlier straight to orb 47 or later shows chapter 7's hole whole at once
+  (the 6 to 7 hand-over).~~ This was the pop Olov saw next: fixed in §12.
 - At orbs 40-42 the hole stands half behind the next orb on the rail, as before.
 
 ![Top: before, the giant at 25, 50 and 75 %: a see-through copy. Bottom: now, the same move: found in the dark, then the Earth's shadow slides off it](images/odyssey-into-space-2026-12-06/arrival-giant.jpg)
@@ -948,3 +949,119 @@ At value 1 each hero is today's picture, so the run into the hole (orbs 45-48) i
 ![Top: before, the galaxy fading as a whole. Bottom: now: the core, the suns that mark its size, then its light](images/odyssey-into-space-2026-12-06/arrival-galaxy.jpg)
 
 ![Top: before, the hole growing out of a point, see-through. Bottom: now: found by the Milky Way's light, then on fire from the inside out](images/odyssey-into-space-2026-12-06/arrival-hole.jpg)
+
+## §12. One hole across two chapters: it grows without a jump (2026-12-06)
+
+Olov, after playing §11 on the live game: *"Looks good, but the black hole doesn't grow and
+appear smoothly, there is like a pop from one shape to the final shape. I want the black hole to
+grow smoothly in the animation, no sudden jumps from one shape to another."*
+
+**The audit.** Every move between orbs 37 and 49 was filmed in the real game, and what is drawn of
+the hole was logged on every frame: which chapter draws it, its place on screen, its size, and
+how far out its fire has run. Four separate jumps were found.
+
+| What jumped | Where | Measured, in one frame |
+|---|---|---|
+| The hole itself | A move to orb 47 or 48 from an earlier orb | From orb 43 to 47: the fire's front 7.4 to 14.2 radii, the hole 18 % larger, 7 % of the frame's height away |
+| The hole's place | A move back over several orbs | From orb 48 to 44 it swung across the sky over half a second: 8.9° of hole to 11.2° and down to 4.5° |
+| The eye | Every move to an orb | The eye lost its breathing offset (0.5 u): the view swung 3°, the giant stepped 3 % of the frame's width |
+| The eye's roll | Some moves to an orb | The up vector snapped to the new orb's: a roll of 1.5° |
+
+### Why the hole jumped
+
+The black hole is two objects. Chapter 6 draws its omen until the rail reaches the 6→7 seam
+(progress 0.8487, between orbs 46 and 47), and chapter 7 draws the great hole from there. They
+swap in one frame. On the slow rail the two were solved to coincide at the swap.
+
+- A move to an orb jumps the rail in one frame (§11), so a move to orb 47 or 48 made the swap
+  wherever the omen happened to stand.
+- Chapter 7's hole was always whole. §11 made the omen catch fire in time, so the swap put a
+  finished hole in place of one still catching.
+- Chapter 7's hole stood at once at its own place and size for the new orb.
+
+§11 listed this as left alone. It was the pop.
+
+### One record of the hole
+
+`odyssey-great-hole-handover.js`. What is shown of the hole is one record that both chapters read
+and write.
+
+- **How far it has arrived.** Chapter 6 follows the three beats of `greatHoleArrivalAt` in time
+  and shows them (`showGreatHoleBeats`). Chapter 7's lens is now built with `arrival` too and
+  draws the same beats (`greatHoleBeatsShown`): the shadow's share, the hairline of starlight,
+  the ring catching, the front of the fire. The fire runs on outward on whichever is drawn.
+  Whole, chapter 7's lens is exactly the lens it was.
+- **Where it stood and how large.** The chapter drawing the hole writes its shadow's place and
+  radius (`showGreatHolePlace`). A chapter that takes the hole over, and a chapter whose hole a
+  move has just thrown across the sky, starts from there (`greatHolePlaceShown`) and glides to
+  its own place.
+- A record is good for the frame it was written on and the next. Where nobody showed the hole,
+  where the journey is shown settled, and without a journey's camera, the hole is whole at its
+  own place, as before.
+
+### The glide is a straight line
+
+§11 moved the omen by a progress that lagged the rail's. Along a bending rail that swings the
+hole's seat round, and from outside the rail (where the gliding eye is) the hole swept across the
+sky. A glide now goes straight through the world from where the hole was shown to where it
+belongs, and its size from one to the other by ratio (`startGreatHoleGlide`). It takes the eye's
+own glide (`camera.userData.glideSeconds`, which the board publishes) and eases as the eye does,
+so the hole is at its place when the view comes to rest. `resolveOmenRideLag` is gone.
+
+### The eye starts a glide without a jolt
+
+`OdysseyCameraController.js`. Both were on every chapter's orbs, not only in space.
+
+- **The breath lets go** (`_releaseBreath`, `BREATH_RELEASE_SECONDS` 0.6 s). The breathing offset
+  stopped on the frame a glide began. It is now let go over 0.6 s, eased at both ends.
+- **The up comes round** (`_glideFollowUp`). A jump of the rail in a close-up took the new
+  place's up at once (2026-11-25, for cuts). With a glide it now comes round over the glide; a cut
+  still takes it at once.
+
+### The mouth
+
+A chapter skipped from the mountain crosses all of space in under a second, and nothing has time
+to arrive. The plunge's window is drawn on the hole's shadow, so the shadow must be open by the
+mouth: past the last orb it is drawn open over at least `OMEN_MOUTH_OPEN_SECONDS` (0.4 s). The
+hole's light is not hurried. A hole that had not caught fire is dived into dark, and goes on
+catching fire when the eye comes back out.
+
+### Measured
+
+Filmed in the real game at 30 frames a second: every click from orb 37 to 48, the moves across
+the swap (43→47, 47→48, 48→46, 48→44), the long moves (38→46, 38→47), the dive (47→49→48) and a
+chapter skipped from orb 34 into the hole. The largest change between two frames:
+
+| | Before | Now |
+|---|---|---|
+| The fire's front, on the move 43→47 | 6.8 radii, on the frame of the click | 0.13 radii, in the middle of its run |
+| The hole's size, same move | 1.21° (18 %), on the frame of the click | 0.06°, in the middle of the glide |
+| The hole's place on the frame of a click | up to 17 % of a half-screen | under 0.3 % |
+| The eye on the frame of a click (the giant's place) | 5.5 % of a half-screen | under 0.6 % |
+| The hole's size on the move 48→44 | 8.9° to 11.2° to 4.5° in half a second | one way, 8.9° down to 7.0° |
+
+No change is at a click or at the swap any more. Moving back, the fire goes out at its own pace
+(3 s from whole to nothing): 0.27 radii a frame at most. WebGPU and the WebGL2 fallback give the
+same numbers; the console is clean on both.
+
+### Tests
+
+- `odyssey-great-hole-handover.test.js`: the record, the move reading, the glide; and on the two
+  real chapters with the game's camera: the moves 43→47, 48→46, 47→48 and 38→47 (the hole still
+  in the dark), a settled opening, a headless caller, and a ride into the mouth.
+- `odyssey-deep-space-beats.test.js`: the glide on chapter 6 (no step on the move 43→44, a
+  straight line on the move 46→40, the eye's own time, a second move picked up mid-glide).
+- `OdysseyCameraController.glide-start.test.js`: the breath lets go, a stale offset is never put
+  back, the up comes round and a cut takes it at once.
+
+### Left as it is
+
+- Leaving a close-up for a ride (orb 47 to 49), chapter 7's hole swings from the close-up's seat
+  to the rail's with its fastest step first (the board's `closeUp` ease). It is quick, not a jump.
+- On a chapter skip into the hole the wake (its heat and brightness) is still drawn up to full
+  over the last stretch before the mouth in a few frames. With the fire not yet out, only the
+  ring shows it.
+- The picture behind the hole on a move past the seam: chapter 7's sky fades in by the rail's
+  progress, as every seam's does.
+
+![Top: before, the move from orb 43 to orb 47: the frame before the click, and the next one. Bottom: now, the same two frames and the glide after them](images/odyssey-into-space-2026-12-06/hole-handover-before-after.jpg)
