@@ -9,7 +9,7 @@
  * from orb 39 to 48). The chapter's heroes hang at one place each in the world
  * (cosmic-expanse.js resolveCh6HeroPlaces), so a close-up can be aimed at one of them instead:
  * the orb stays in the middle and the hero of that stretch of the chapter stands beside it.
- *   - the first orbs keep the rail's view (the planetrise over the Earth's limb);
+ *   - the first orbs keep the rail's view (the giant over the Earth's limb);
  *   - then the giant, beside the orb, a little further out at every orb as it falls behind;
  *   - then the galaxy;
  *   - then the black hole, beside the orb (never behind it, where its disk became wings on the
@@ -27,7 +27,7 @@ import * as THREE from 'three/webgpu';
  * 38 0.25, 39 0.33, 40 0.42, 41 0.50, 42 0.58, 43 0.63, 44 0.67, 45 0.75, 46 0.83, 47 0.91, 48 0.99).
  */
 export const CH6_CLOSE_UPS = Object.freeze([
-    // (Before 0.12: the rail's own view, the planetrise.)
+    // (Before 0.12: the rail's own view, the giant over the Earth.)
     Object.freeze({
         t: 0.12, hero: 'planet', ax: 24, ay: -6,
     }),

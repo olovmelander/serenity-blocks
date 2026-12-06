@@ -32,11 +32,11 @@ import {
     createCosmicExpanseEnvironment,
     updateCosmicExpanseEnvironment,
     GALAXY_SKY_SEAT,
+    DEEP_SPACE_BEATS,
     resolveCh6HeroPlaces,
     resolveOmenHandoffWindow,
     SUMMIT_EARTH_REVEAL,
 } from '../../src/rendering/odyssey/chapter-environments/cosmic-expanse.js';
-import { ORBIT_EARTH_SCHEDULE } from '../../src/rendering/odyssey/composition/odyssey-orbit-earth.js';
 import {
     HERO_PLANET_RADIUS,
     OMEN_SHADOW_RADIUS,
@@ -184,15 +184,13 @@ describe('Odyssey chapter 6 hero framing (real camera + real spline)', () => {
         };
     };
 
-    // The planetrise (docs/ODYSSEY_INTO_SPACE_2026-10.md §4): until it ends the giant is still
-    // coming up over the Earth's edge, partly behind it by design, seen on the game's camera
-    // leaning down over the Earth (tests/unit/odyssey-planetrise.test.js); this bare follow frame
-    // has no lean.
-    const planetriseEnd = ch6Start + (ch6End - ch6Start) * ORBIT_EARTH_SCHEDULE.rise[1];
+    // The galaxy comes up with the Milky Way (DEEP_SPACE_BEATS), after the view has leaned over the
+    // Earth; this bare follow frame has no lean.
+    const milkyWayFrom = ch6Start + (ch6End - ch6Start) * DEEP_SPACE_BEATS.milkyWay[0];
 
     // ONE HERO AT A TIME (CHAPTER_6_SHOTS, 2026-11-02): from L38 to L45 each orb turns the view to
     // its own hero, so the checks that want all three heroes in one frame hold outside that run:
-    // the planetrise at the entry, and the run into the hole at the end.
+    // the entry over the Earth, and the run into the hole at the end.
     const viewsRun = (progress) => {
         const t = (progress - ch6Start) / (ch6End - ch6Start);
         return t > CHAPTER_6_SHOTS[0].t && t < CHAPTER_6_SHOTS[CHAPTER_6_SHOTS.length - 1].t;
@@ -202,10 +200,10 @@ describe('Odyssey chapter 6 hero framing (real camera + real spline)', () => {
         samples.filter((progress) => !viewsRun(progress)).forEach((progress) => {
             const frame = frameAt(controller, chapterPositions, 6, progress);
             const heroes = heroesAt(env, frame.camPos, progress);
-            if (progress < planetriseEnd) delete heroes.heroPlanet;
-            // The galaxy (lower left since 2026-10-31) comes up with the Milky Way, after the
-            // planetrise: while the view still leans over the Earth it may wait past the left edge.
-            if (progress < planetriseEnd) delete heroes.galaxy;
+            // The galaxy (lower left since 2026-10-31) comes up with the Milky Way: while the view
+            // still leans over the Earth it may wait past the left edge. The giant hangs at its one
+            // place from the first frame (no planetrise since 2026-12-06).
+            if (progress < milkyWayFrom) delete heroes.galaxy;
             ASPECTS.forEach((aspect) => {
                 Object.entries(heroes).forEach(([name, world]) => {
                     const r = project(frame, world, aspect);
@@ -289,24 +287,21 @@ describe('Odyssey chapter 6 hero framing (real camera + real spline)', () => {
         });
     });
 
-    it('raises the gas giant after dark from behind the Earth, then holds ONE place in the world', () => {
+    it('brings the gas giant up at ONE place in the world, after the aurora, and never moves it', () => {
         // Owner 2026-10-20: "how can we not have the planets like moving as we move along the
         // odyssey path? I want them to be placed in space on 1 place." The giant used to be held
         // at a fixed SCREEN spot on the rail camera from its rise to p 0.775 (PLANET_SEAM_LOCK),
-        // so it slid ~32 deg against the stars as the camera turned — moving with you. It hangs at
-        // one world point (PLANET_WORLD_SEAT), same place, same pole, same size, whatever the
-        // camera does; it may only move on screen by the parallax of the camera's own travel.
-        // ONE MOVE, THE PLANETRISE (2026-10-24, docs/ODYSSEY_INTO_SPACE_2026-10.md §4; the agreed
-        // plan: "the planet rises over Earth's edge"). The Earth's limb always lies below the
-        // level and the seat above it, so a giant that never moved could never be behind the
-        // Earth. Before the rise it hangs at ONE point below the limb; it rises on ONE arc to the
-        // seat, by progress alone (an orb close-up never moves it), and never moves again.
+        // so it slid ~32 deg against the stars as the camera turned — moving with you. Then, from
+        // 2026-10-24, it rose by progress on an arc from behind the Earth's limb to its seat, and
+        // slid against the stars on the way (owner 2026-12-06: "i dont want this planet to like
+        // drift in like it does"). It hangs at ONE world point (PLANET_WORLD_SEAT), same place, same
+        // pole, same size, from the summit to the end of the chapter; on the journey it fades up on
+        // its own beat (DEEP_SPACE_BEATS.giant), once the view is off the Earth. It may only move on
+        // screen by the parallax of the camera's own travel, and an orb close-up never moves it.
         const cpAll = getActiveOdysseyChapterPositions();
         const skySpan = cpAll[5] - cpAll[4];
         const span = cpAll[6] - cpAll[5];
         const revealStart = cpAll[5] - skySpan * SUMMIT_EARTH_REVEAL.startBeforeBoundary;
-        const riseFrom = cpAll[5] - span * ORBIT_EARTH_SCHEDULE.rise[0];
-        const riseTo = cpAll[5] + span * ORBIT_EARTH_SCHEDULE.rise[1];
         const places = resolveCh6HeroPlaces(cpAll);
         const cam = new THREE.PerspectiveCamera(BEYOND.fovBase, 16 / 9, 0.1, 20000);
         const measure = (progress, orbEye = false, bare = false) => {
@@ -336,58 +331,39 @@ describe('Odyssey chapter 6 hero framing (real camera + real spline)', () => {
             };
         };
 
-        // Not in the daylight: hidden until after dark, and faded up while it is behind the Earth.
+        // Not in the daylight, nor over the Earth: hidden until its beat, and whole after it.
         expect(measure(revealStart - 0.01).opacity).toBeLessThan(0.01);
-        expect(revealStart).toBeLessThan(riseFrom);
-        const below = measure(revealStart);
-        expect(measure(riseFrom).opacity).toBeGreaterThan(0.6);
-        // On the rail's own frame (`bare`): the rise ends in the glide to L39, where the view turns to
-        // the giant (CHAPTER_6_SHOTS), so in game it ends nearer the middle of the frame.
-        const risen = measure(riseTo, false, true);
-        expect(risen.opacity).toBeGreaterThan(0.95);
-        expect(below.world.distanceTo(places.planetBelow)).toBeLessThan(1e-6);
-        expect(risen.world.distanceTo(places.planet)).toBeLessThan(1e-6);
-        expect(risen.behind).toBe(false);
-        // Lower right, clear of the rail.
-        expect(risen.x).toBeGreaterThan(0.15);
-        expect(risen.y).toBeLessThan(0);
-        // A large planet: its world radius reads at >= 7 deg from the rail.
-        const radius = HERO_PLANET_RADIUS * risen.scale;
-        expect(THREE.MathUtils.radToDeg(Math.asin(radius / risen.dist))).toBeGreaterThan(7);
-        const arc = places.planet.distanceTo(places.planetRiseCentre);
-        let prev = below;
-        let prevHeight = -Infinity;
+        const first = measure(revealStart);
+        expect(measure(cpAll[5] + span * DEEP_SPACE_BEATS.giant[0]).opacity).toBeLessThan(0.01);
+        expect(measure(cpAll[5] + span * DEEP_SPACE_BEATS.giant[1]).opacity).toBeGreaterThan(0.95);
+        expect(first.world.distanceTo(places.planet)).toBeLessThan(1e-6);
+        // At its seat's own moment, on the rail's own frame (`bare`): lower right, clear of the rail,
+        // and a large planet (its world radius reads at >= 7 deg).
+        const seated = measure(cpAll[5] + span * 0.4, false, true);
+        expect(seated.behind).toBe(false);
+        expect(seated.x).toBeGreaterThan(0.15);
+        expect(seated.y).toBeLessThan(0);
+        const radius = HERO_PLANET_RADIUS * seated.scale;
+        expect(THREE.MathUtils.radToDeg(Math.asin(radius / seated.dist))).toBeGreaterThan(7);
+        let prev = first;
         for (let p = revealStart; p <= ch6End; p += 0.003) {
             const where = `@p=${p.toFixed(4)}`;
             const r = measure(p);
             const orb = measure(p, true);
-            // By progress alone; one size.
+            // ONE place, ONE pole, ONE size — on the rail and with the eye off it.
             expect(orb.world.distanceTo(r.world), `orb eye moved it ${where}`).toBeLessThan(1e-6);
-            expect(r.scale).toBeCloseTo(below.scale, 9);
-            if (p <= riseFrom) {
-                expect(r.world.distanceTo(places.planetBelow), `moved below the limb ${where}`).toBeLessThan(1e-6);
-            } else if (p < riseTo) {
-                // On the arc, and only ever up it.
-                expect(r.world.distanceTo(places.planetRiseCentre), `off the arc ${where}`).toBeCloseTo(arc, 3);
-                const height = r.world.clone().sub(places.planetRiseCentre).normalize().y;
-                expect(height, `fell back ${where}`).toBeGreaterThanOrEqual(prevHeight - 1e-9);
-                prevHeight = height;
-            } else {
-                // ONE place, ONE pole — on the rail and with the eye off it.
-                expect(r.world.distanceTo(places.planet), `moved ${where}`).toBeLessThan(1e-6);
-                expect(r.quaternion.angleTo(risen.quaternion), `turned ${where}`).toBeLessThan(1e-6);
-                // Against the sky it moves only by the parallax of the camera's own travel.
-                if (prev.world.distanceTo(places.planet) < 1e-6) {
-                    const step = r.world.clone().sub(r.camPos).normalize()
-                        .angleTo(prev.world.clone().sub(prev.camPos).normalize());
-                    const parallax = r.camPos.distanceTo(prev.camPos) / Math.min(r.dist, prev.dist);
-                    expect(step, `slid against the sky ${where}`).toBeLessThanOrEqual(parallax * 1.02 + 1e-9);
-                }
+            expect(r.world.distanceTo(places.planet), `moved ${where}`).toBeLessThan(1e-6);
+            expect(r.quaternion.angleTo(first.quaternion), `turned ${where}`).toBeLessThan(1e-6);
+            expect(r.scale).toBeCloseTo(first.scale, 9);
+            // Against the sky it moves only by the parallax of the camera's own travel.
+            const step = r.world.clone().sub(r.camPos).normalize()
+                .angleTo(prev.world.clone().sub(prev.camPos).normalize());
+            const parallax = r.camPos.distanceTo(prev.camPos) / Math.min(r.dist, prev.dist);
+            expect(step, `slid against the sky ${where}`).toBeLessThanOrEqual(parallax * 1.02 + 1e-9);
+            if (p >= cpAll[5] && !viewsRun(p)) {
                 expect(r.behind, `behind ${where}`).toBe(false);
-                if (!viewsRun(p)) {
-                    expect(Math.abs(r.x), `ndcX ${where}`).toBeLessThan(0.88);
-                    expect(Math.abs(r.y), `ndcY ${where}`).toBeLessThan(0.88);
-                }
+                expect(Math.abs(r.x), `ndcX ${where}`).toBeLessThan(0.88);
+                expect(Math.abs(r.y), `ndcY ${where}`).toBeLessThan(0.88);
             }
             prev = r;
         }

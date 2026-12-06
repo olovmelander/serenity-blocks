@@ -1,6 +1,7 @@
 /**
  * THE EARTH BELOW (2026-10-24, steps 2-4 of docs/ODYSSEY_INTO_SPACE_2026-10.md): the round
- * planet the 5->6 climb leaves, its aurora, and the planetrise over its edge. What is pinned here:
+ * planet the 5->6 climb leaves and its aurora (the ringed giant's rise over its edge is gone since
+ * 2026-12-06: it hangs at one place, odyssey-planetrise.test.js). What is pinned here:
  * the schedule (`orbitEarthAt`, pure), the draw order that keeps the Earth in front of space and
  * behind the journey, and the shaders building clean on both backends.
  */
@@ -42,12 +43,11 @@ describe('orbitEarthAt — the Earth, its sun, its aurora and the planetrise by 
     const sweep = [];
     for (let p = b - span; p <= b + span; p += 0.0005) sweep.push([p, orbitEarthAt(p, cp)]);
 
-    it('is nothing without a layout, with the giant at its seat', () => {
+    it('is nothing without a layout', () => {
         const none = orbitEarthAt(0.75, null);
         expect(none.presence).toBe(0);
         expect(none.aurora).toBe(0);
         expect(none.lookDownDeg).toBe(0);
-        expect(none.planetRise).toBe(1);
     });
 
     it('is there before the departure greys anything, stays through the boundary and sinks out, with no step', () => {
@@ -92,22 +92,6 @@ describe('orbitEarthAt — the Earth, its sun, its aurora and the planetrise by 
             expect(s.sunElevation, `p ${p.toFixed(4)}`).toBeLessThan(0);
         });
         sweep.forEach(([, s]) => expect(s.aurora).toBeLessThanOrEqual(s.presence));
-    });
-
-    it('raises the giant once, while the aurora is up and the Earth is whole', () => {
-        const from = b - span * S.rise[0];
-        const to = b + span * S.rise[1];
-        expect(orbitEarthAt(from - 0.001, cp).planetRise).toBe(0);
-        expect(orbitEarthAt(to + 0.001, cp).planetRise).toBe(1);
-        let prev = 0;
-        sweep.forEach(([p, s]) => {
-            expect(s.planetRise, `p ${p.toFixed(4)}`).toBeGreaterThanOrEqual(prev);
-            prev = s.planetRise;
-        });
-        // It comes up through the aurora's height, over a whole Earth.
-        expect(orbitEarthAt((from + to) / 2, cp).aurora).toBeGreaterThan(0.9);
-        expect(orbitEarthAt(from, cp).presence).toBeGreaterThanOrEqual(ORBIT_EARTH_COVERS);
-        expect(orbitEarthAt(to, cp).presence).toBeGreaterThanOrEqual(ORBIT_EARTH_COVERS);
     });
 
     it('leans the view down over the Earth and back to the rail before it sinks', () => {
