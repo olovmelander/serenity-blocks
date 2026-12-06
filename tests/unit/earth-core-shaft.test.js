@@ -17,6 +17,7 @@ import {
     planEarthCoreShaft,
     shaftMouthHalfAngle,
     shaftRadiusAt,
+    shaftWallRadius,
 } from '../../src/rendering/odyssey/chapter-environments/earth-core-shaft.js';
 import { createLavaFloorTSL } from '../../src/rendering/odyssey/chapter-environments/earth-core.tsl.js';
 
@@ -122,6 +123,22 @@ describe('Earth Core shaft — the wall geometry', () => {
             if (h < 20 && Math.abs(az) < shaftMouthHalfAngle(h) - ((12 * Math.PI) / 180)) inMouth += 1;
         }
         expect(inMouth).toBe(0);
+    });
+
+    it('is shaftWallRadius at every vertex: what seats on the rock (the sea vent stacks) finds it', () => {
+        const pos = wall.geometry.getAttribute('position');
+        const cols = SHAFT.COLS;
+        let checked = 0;
+        for (let v = 0; v < pos.count; v += 37) {
+            const i = v % cols;
+            const h = SHAFT.H_BOTTOM + (Math.floor(v / cols) * SHAFT.ROW_STEP);
+            const azimuth = ((i / cols) * Math.PI * 2) - Math.PI;
+            const r = Math.hypot(pos.getX(v) - plan.axis.x, pos.getZ(v) - plan.axis.z);
+            expect(pos.getY(v) - plan.lakeY).toBeCloseTo(h, 3);
+            expect(r, `vertex ${v}`).toBeCloseTo(shaftWallRadius(plan, azimuth, h), 3);
+            checked += 1;
+        }
+        expect(checked).toBeGreaterThan(1000);
     });
 });
 
