@@ -607,7 +607,7 @@ function resolveChapter5Framing(t) {
  * right, the rail between them; then the black hole rose between the two. The heroes stay where
  * they are in the world (they lie on one diagonal through the hole), so the composition comes from
  * the camera alone. Each orb holds its own view, in the keyframed language of chapters 3-5:
- *   - the planetrise orbs (L35-L38) as before;
+ *   - the orbs over the Earth (L35-L38) as before;
  *   - L39 the ringed giant, on a long lens, the galaxy out of frame;
  *   - L40-L41 the galaxy and the Milky Way's band, before the hole's light comes up, the giant out
  *     at the lower right;
@@ -618,7 +618,7 @@ function resolveChapter5Framing(t) {
  * L44 0.617, L45 0.695.
  */
 export const CHAPTER_6_SHOTS = Object.freeze([
-    shotKey(0.227, 0), // L38: the giant over the Earth's limb (the planetrise), as before
+    shotKey(0.227, 0), // L38: the giant over the Earth's limb, as before
     shotKey(0.305, 20, -8, -10), // L39: the ringed giant, close on a long lens, the galaxy out of frame
     shotKey(0.383, -6, 5, -8), // L40: turning to the galaxy, the giant leaving at the lower right
     shotKey(0.461, -22, 10, -6), // L41: the galaxy and the Milky Way's band

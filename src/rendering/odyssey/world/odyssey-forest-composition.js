@@ -11,8 +11,8 @@ import {
  *   Landfall     stone pines behind the beach, two groups of them a gate the rail flies through
  *   Greenwood    the closed wood of oak and beech west of the rail, with a skirt of hazel and thorn
  *   Meadow       left open: the horses' grass, a few great oaks alone on it
- *   Waterside    willows and birches on the tarn's far bank and the lake's, in clumps with gaps; on the
- *                islet one bent pine
+ *   Waterside    birches with oaks and a beech on the tarn's far bank and the lake's, in clumps with gaps;
+ *                on the islet one bent pine (no weeping willow: FOREST_RETIRED)
  *   Blossom      one river of cherry down a fold of the massif's shoulder to the meadow's edge
  *   Goldwood     the east: aspen in clones, each clone turned one colour together, red maples at their
  *                edges, dark islands of spruce between
@@ -229,11 +229,12 @@ export const FOREST_HEROES = Object.freeze([
     hero('oak-great', -206, -266, 1.15, 5.5, 11),
     hero('beech-tall', -226, -304, 1.12, 1.8, 8),
     hero('oak-great', -428, -344, 1.2, 2.9, 16),
-    // the tarn: the islet's bent pine, a willow at each end, birches and a maple on the far bank
+    // the tarn: the islet's bent pine, an oak at its west end and a beech at its east, a young oak,
+    // birches and a maple on the far bank (they stand where the weeping willows stood: FOREST_RETIRED)
     hero('bent-pine', -206.2, -430.6, 1.1, 0.5, 4),
-    hero('willow-old', -374, -466, 1.18, 0.4, 10),
-    hero('willow-old', -119, -450, 1.05, 2.2, 9),
-    hero('willow-round', -296, -472, 1.1, 4, 7),
+    hero('oak-wide', -374, -466, 0.9, 0.4, 10),
+    hero('beech-dome', -119, -450, 0.88, 2.2, 9),
+    hero('oak-young', -296, -472, 1.3, 4, 7),
     hero('birch-clump', -244, -476, 1.1, 2.8, 6),
     hero('birch-one', -186, -474, 1.1, 0.3, 4),
     hero('maple-spread', -150, -470, 1.05, 1.4, 8),
@@ -264,6 +265,14 @@ export const FOREST_CYPRESS_ROWS = Object.freeze([
 ]);
 
 // ── communities ─────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Specimens still baked into the models but planted nowhere. The weeping willows (owner, 2026-12-06: "in
+ * chapter 3 and 4 i do not want these trees with the straight down haning leaves and branches"): their
+ * whips fell in columns round the tarn. Oaks, a beech and the birches that already grew there stand in
+ * their places. No community or hero may name one of these.
+ */
+export const FOREST_RETIRED = Object.freeze(['willow-old', 'willow-round']);
 
 const C = (spec) => Object.freeze(spec);
 /** Who lives in each wood: [specimen, weight] lists by role. */
@@ -296,9 +305,9 @@ export const FOREST_COMMUNITIES = Object.freeze({
         patch: 40,
     }),
     waterside: C({
-        giant: [['willow-old', 1]],
-        canopy: [['birch-one', 2.2], ['birch-clump', 1.8], ['willow-round', 1.6], ['willow-old', 0.8], ['aspen-broad', 0.0]],
-        edge: [['birch-young', 1.4], ['willow-round', 1.0], ['hazel', 1.4], ['birch-clump', 0.8]],
+        giant: [['oak-wide', 1]],
+        canopy: [['birch-one', 2.2], ['birch-clump', 1.8], ['oak-wide', 1.6], ['beech-dome', 0.8], ['aspen-broad', 0.0]],
+        edge: [['birch-young', 1.4], ['oak-young', 1.0], ['hazel', 1.4], ['birch-clump', 0.8]],
         young: [['birch-young', 2], ['oak-young', 0.5]],
         shrub: [['thicket', 2.4], ['hazel', 1.4]],
         open: [['thicket', 1.6], ['birch-young', 1]],

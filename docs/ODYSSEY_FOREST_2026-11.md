@@ -29,7 +29,7 @@ Every wood has a place on the journey and a reason in the land.
 | **Landfall** | stone pines, old ones leaning to the sea, juniper under them | a gate the rail flies through, the beach left clean |
 | **Greenwood** | oak and beech, birch at its edge, hazel and thorn round it | the dark closed mass left of the rail: depth, and a wall to the meadow |
 | **The meadow** | open; three great oaks, a birch clump | breathing room: the horses, the light, the view to the tarn |
-| **Waterside** | birch and willow in clumps on the far bank, a bent pine on the islet | the tarn framed, its near bank open so the water shows |
+| **Waterside** | birch with oak and beech in clumps on the far bank, a bent pine on the islet | the tarn framed, its near bank open so the water shows |
 | **Blossom** | one river of cherry down a fold to the meadow | one place to look at, with bays and strays, not a sprinkle |
 | **Goldwood** | aspen in clones, each clone one colour; maple stands; islands of spruce | the east, read from the climb as a mosaic |
 | **Slopes** | spruce, fir and larch in tongues up the fall line, Scots pine on the ribs | lines that climb with the eye; lit chutes between |
@@ -41,6 +41,14 @@ its open ground. **Cover** says how deep into the wood a place is. 32 **heroes**
 
 Held from the owner's earlier words: no autumn up the mountain (2026-11-17), the horses' meadow open, the
 red maple kept as a single accent by the tarn and in stands on the east.
+
+**No weeping willow (owner, 2026-12-06):** "in chapter 3 and 4 i do not want these trees with the straight
+down haning leaves and branches". The willows' whips fell in columns round the tarn (18 of them: three heroes
+and the Waterside wood). The Waterside wood now plants a wide oak as its giant, wide oaks and a dome beech
+among its birches, and young oaks at its edge. The three tarn heroes are a wide oak (west end), a dome beech
+(east end) and a young oak, at the willows' places and sizes. `willow-old` and `willow-round` stay in the
+baked models but are listed in `FOREST_RETIRED`, which no community or hero may name (pinned in
+`odyssey-forest.test.js` and `odyssey-forest-scatter.test.js`).
 
 ## The planting (`world/odyssey-forest-scatter.js`)
 

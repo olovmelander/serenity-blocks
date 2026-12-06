@@ -47,8 +47,16 @@ export const NEON_WHEEL = Object.freeze({
      * roof at y 4), a block past the end of the rail (z -123) and at the foot of the DROP tower. Every
      * wheel tried further off (past the last rank, or on the far roofs) was hidden from the rail by
      * the wall's own towers: the eye rides 60 to 76 u over the street, level with their roofs.
+     *
+     * 2026-12-06, Olov: "in chapter 8 the ferris wheel go straight into the sky scraper wall". At
+     * [-46, 27, -199] the disc's plane cut through the DROP tower (the next bank's rank 13: its lane
+     * face at x -59, z -213 to -190) and its screen: the rim's left seventh ran into the wall. Now
+     * the hub stands toward the front of the same roof, 8 u in front of that face and 8 u behind the
+     * block ahead (rank 11's back at z -174), and 5 u nearer the lane, where the rail still sees it
+     * past rank 10's corner. Every part of the city stands clear of the disc
+     * (urban-city-walls.test.js).
      */
-    hub: Object.freeze([-46, 27, -199]),
+    hub: Object.freeze([-41, 28, -182]),
     radius: 20,
     spokes: 20,
     cabins: 14,
