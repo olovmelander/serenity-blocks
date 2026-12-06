@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { buildShoreDistance, scatterZonedForest } from './odyssey-forest-scatter.js';
 import { FOREST_SPECIMENS } from './odyssey-forest-models-decode.js';
 import {
-    FOREST_BEACH, FOREST_CEILINGS, FOREST_DISC, FOREST_HEROES, FOREST_MASSIF, forestBlossomAt, forestGoldAt, siteOnNorthBeach,
+    FOREST_BEACH, FOREST_CEILINGS, FOREST_DISC, FOREST_HEROES, FOREST_MASSIF, FOREST_RETIRED, forestBlossomAt, forestGoldAt,
+    siteOnNorthBeach,
 } from './odyssey-forest-composition.js';
 import { FOREST_ANIMAL_GROUND, FOREST_ANIMAL_REACH, FOREST_ROCKS } from './odyssey-forest-keepouts.js';
 import { SEA_BEACH } from './odyssey-water-looks.js';
@@ -98,8 +99,10 @@ describe('the ground a tree may stand on', () => {
 describe('the composition', () => {
     const near = (id) => T.filter((p) => p.speciesId === id);
 
-    it('plants every kind it has', () => {
-        FOREST_SPECIMENS.forEach((s, i) => expect(T.some((p) => p.specimen === i), s.id).toBe(true));
+    it('plants every kind it has, but the retired ones', () => {
+        FOREST_SPECIMENS.forEach((s, i) => {
+            expect(T.some((p) => p.specimen === i), s.id).toBe(!FOREST_RETIRED.includes(s.id));
+        });
         expect(FOREST.stats.trees).toBeGreaterThan(15000);
         expect(FOREST.stats.trees).toBeLessThan(30000);
     });
@@ -111,11 +114,17 @@ describe('the composition', () => {
         });
     });
 
-    it('keeps stone pines to the coast, willows to the water, cherries to their river', () => {
+    it('plants no weeping willow: the tarn of chapters 3-4 is wooded with birch, oak and beech (owner, 2026-12-06)', () => {
+        // "in chapter 3 and 4 i do not want these trees with the straight down haning leaves and branches"
+        expect(near('willow').map(at)).toEqual([]);
+        const bank = trees.filter((p) => odysseyTarnDistance(p.x, p.z) < 70);
+        const count = (species) => bank.filter((p) => p.speciesId === species).length;
+        expect(count('birch')).toBeGreaterThan(40);
+        expect(count('oak') + count('beech')).toBeGreaterThan(40);
+    });
+
+    it('keeps stone pines to the coast, cherries to their river', () => {
         near('stone-pine').forEach((p) => { if (shoreAt(p.x, p.z) > 190) refuse(p, 'inland'); });
-        near('willow').forEach((p) => {
-            if (Math.min(odysseyTarnDistance(p.x, p.z), odysseyNorthLakeDistance(p.x, p.z)) > 70) refuse(p, 'far from the water');
-        });
         near('cherry').filter((p) => !p.framing).forEach((p) => {
             if (forestBlossomAt(p.x, p.z) < -1.65) refuse(p, 'off its river');
         });

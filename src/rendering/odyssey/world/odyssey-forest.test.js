@@ -16,7 +16,7 @@ import { buildForestMesh, createForestTextures } from './odyssey-forest-mesh.js'
 import {
     ODYSSEY_FOREST_SPECIES, forestColours, forestTier, getForestSpecies, shadeColourFor,
 } from './odyssey-forest-species.js';
-import { FOREST_COMMUNITIES, FOREST_HEROES } from './odyssey-forest-composition.js';
+import { FOREST_COMMUNITIES, FOREST_HEROES, FOREST_RETIRED } from './odyssey-forest-composition.js';
 
 /**
  * THE TREES (2026-11-24): the specimens grown in Blender, the texture the vertex shader pulls them from,
@@ -359,9 +359,18 @@ describe('the composition names only trees that exist', () => {
                 expect(c[role].length, `${name} ${role}`).toBeGreaterThan(0);
                 c[role].forEach(([id]) => {
                     expect(forestSpecimenIndex(id), `${name} ${role} ${id}`).toBeGreaterThanOrEqual(0);
+                    expect(FOREST_RETIRED, `${name} ${role} ${id}`).not.toContain(id);
                 });
             });
         });
-        FOREST_HEROES.forEach((h) => expect(forestSpecimenIndex(h.id), h.id).toBeGreaterThanOrEqual(0));
+        FOREST_HEROES.forEach((h) => {
+            expect(forestSpecimenIndex(h.id), h.id).toBeGreaterThanOrEqual(0);
+            expect(FOREST_RETIRED, h.id).not.toContain(h.id);
+        });
+    });
+
+    it('retires only kinds the models still carry: the weeping willows (owner, 2026-12-06)', () => {
+        expect(FOREST_RETIRED).toEqual(['willow-old', 'willow-round']);
+        FOREST_RETIRED.forEach((id) => expect(forestSpecimenIndex(id), id).toBeGreaterThanOrEqual(0));
     });
 });

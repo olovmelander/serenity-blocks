@@ -81,7 +81,6 @@ import { latticeNoise3 } from './shared/odyssey-lattice-noise.js';
 import { fbm3, ridged3 } from './shared/odyssey-tsl-noise.js';
 import { billboardLocal, makeQuadInstancedGeometry } from './shared/odyssey-tsl-billboard.js';
 import { pickStellarClass } from './odyssey-stellar-ramp.js';
-import { ORBIT_EARTH_SCHEDULE, orbitEarthAt } from '../composition/odyssey-orbit-earth.js';
 import { runChapterSteps } from './shared/chapter-build-steps.js';
 import { pickByQualityTier } from './shared/odyssey-quality-tier.js';
 import { createSpiralGalaxySteps } from './odyssey-spiral-galaxy.tsl.js';
@@ -411,19 +410,25 @@ export const OMEN_SPINE_ANCHOR = Object.freeze({
 });
 
 /**
- * The gas giant's place once the seam's screen seat lets go: the seat's own spot (ndc (0.25,
- * -0.4) at 1050 u) for the path camera at `at` (a fraction of the Space span past the
- * boundary, inside the hand-over window), in the spine's frame there.
+ * THE RINGED GIANT'S ONE PLACE: a point in the world, written in the spine's frame at `at` (a
+ * fraction of the Space span past the boundary): `along` its tangent, `up`, `right`.
  */
 export const PLANET_WORLD_SEAT = Object.freeze({
-    // ONE PLACE FOR ITS WHOLE VISIBLE SPAN (overhaul 2026-10-20). Olov: "how can we not have the
-    // planets like moving as we move along the odyssey path? I want them to be placed in space on 1
-    // place." The giant used to be held at a fixed SCREEN spot (on the rail camera) from its rise
-    // to p 0.775 and only then handed to a world point — in that window it slid 31.6 deg against
-    // the stars, the "moves with us" read. It now hangs here from the first frame it shows: solved
-    // on the real camera (BEYOND pinned, seam framing blended) so it holds the lower right of the
-    // frame from p 0.722 to the 6->7 seam at 4:3, 16:9 and 21:9, clear of the rail and of the
-    // hole's disk band, ~900 u out at p 0.80 and closing to ~770 (it grows by approach alone).
+    // ONE PLACE, FROM THE FIRST FRAME IT SHOWS (overhaul 2026-10-20; again since 2026-12-06). Olov:
+    // "how can we not have the planets like moving as we move along the odyssey path? I want them
+    // to be placed in space on 1 place." Solved on the real camera (BEYOND pinned, seam framing
+    // blended) so it holds the lower right of the frame to the 6->7 seam at 4:3, 16:9 and 21:9,
+    // clear of the rail and of the hole's disk band: the third hero of the frame on the run into
+    // the hole, with the galaxy upper left and the hole between them. ~900 u out at p 0.80, closing
+    // to ~770 (it grows by approach alone). It fades up here after dark (SUMMIT_EARTH_REVEAL) and
+    // never moves.
+    // NO PLANETRISE (2026-12-06). From 2026-10-24 it rose by progress on a 38 deg arc from behind
+    // the Earth's limb up to this seat, and slid ~21 deg against the stars on the way (Olov: "i dont
+    // want this planet to like drift in like it does"). A giant that rose over the limb without
+    // moving would have to hang >= 20 deg below the level, and the run into the hole looks ~12 deg
+    // up with the hole in the middle (its frame ends ~21 deg below the level), so the run's frame
+    // could only ever show a sliver of it. The owner chose the frame of the three heroes over the
+    // rise.
     at: 0.4,
     along: 655.3,
     up: -277.5,
@@ -431,17 +436,11 @@ export const PLANET_WORLD_SEAT = Object.freeze({
     // World radius (8.5 deg from the p 0.80 view): a large planet whose rings span a third of
     // the frame's width, not a striped ball.
     radius: 133,
-    // The pole: the camera's up at the seat tipped TOWARD the rail by `poleTilt` (so the rings
-    // open into an ellipse and their north face, lit from the hole, faces the eye), then rolled
-    // about the line of sight.
+    // The pole: the rail's up at `at` made square to the line from the giant back to the rail,
+    // tipped TOWARD the rail by `poleTilt` (so the rings open into an ellipse and their north face,
+    // lit from the hole, faces the eye), then rolled about that line.
     poleTilt: THREE.MathUtils.degToRad(18),
     poleRoll: THREE.MathUtils.degToRad(-14),
-    // NOT NEARER (2026-11-01, a flyby tried and left out): bringing the seat nearer along its line
-    // from the planetrise's rail point (shrunk to the same angle) let it sink out past the lower
-    // right before the hole's light comes up, but from chapter 5's lower eye a nearer giant shows
-    // over the Earth's limb before its rise (even at half the distance), and it comes inside the
-    // Earth's near disc (ORBIT_EARTH.nearRadius). Hiding it would need a deeper, faster rise; the
-    // owner asked for the slow one. tests/unit/odyssey-planetrise.test.js pins both.
 });
 
 /**
@@ -547,11 +546,6 @@ const _heroPlaces = {
     revision: 0,
     omen: new THREE.Vector3(),
     planet: new THREE.Vector3(),
-    // The planetrise (see below): where the giant hangs before it, and the arc it rises on (a
-    // turn about the rail point at the rise's middle, about this horizontal axis).
-    planetBelow: new THREE.Vector3(),
-    planetRiseCentre: new THREE.Vector3(),
-    planetRiseAxis: new THREE.Vector3(1, 0, 0),
     galaxy: new THREE.Vector3(),
     // Where the galaxy turns to face, once: the spine at the chapter's middle.
     galaxyFaces: new THREE.Vector3(),
@@ -563,22 +557,25 @@ const _heroPlaces = {
 };
 const _seatOrigin = new THREE.Vector3();
 const _toRail = new THREE.Vector3();
-const _riseTurn = new THREE.Quaternion();
 
 /**
- * The turn that carries the giant from its seat back down the planetrise's arc at `rise` (0 = it
- * hangs below the limb, 1 = it is at its seat): identity at the seat.
+ * The ringed giant's place and pole for `seat` (PLANET_WORLD_SEAT's form) in a chapter 6 that
+ * starts at `ch6Start` and runs `span` of the journey. Pure but for the scratch vectors.
+ * @returns {THREE.Vector3} `place`
  */
-export function resolvePlanetRiseTurn(places, rise, out = new THREE.Quaternion()) {
-    const down = (1 - THREE.MathUtils.clamp(rise, 0, 1)) * THREE.MathUtils.degToRad(ORBIT_EARTH_SCHEDULE.riseDeg);
-    return out.setFromAxisAngle(places.planetRiseAxis, -down);
-}
-
-/** The giant's world place at `rise` on the planetrise's arc (see resolveCh6HeroPlaces). */
-export function resolvePlanetRisePlace(places, rise, out = new THREE.Vector3()) {
-    resolvePlanetRiseTurn(places, rise, _riseTurn);
-    return out.copy(places.planet).sub(places.planetRiseCentre).applyQuaternion(_riseTurn)
-        .add(places.planetRiseCentre);
+export function resolvePlanetSeat(ch6Start, span, seat, place, pole) {
+    const seatP = THREE.MathUtils.clamp(ch6Start + span * seat.at, 0, 1);
+    resolveSpineFramePoint(seatP, seat, place);
+    // The rail's up at the seat made square to the line back to the rail, tipped toward the rail,
+    // rolled about that line.
+    resolveSpineFramePoint(seatP, { along: 0, up: 0, right: 0 }, _seatOrigin);
+    _toRail.copy(_seatOrigin).sub(place).normalize();
+    pole.copy(_spineUp).addScaledVector(_toRail, -_spineUp.dot(_toRail)).normalize()
+        .multiplyScalar(Math.cos(seat.poleTilt))
+        .addScaledVector(_toRail, Math.sin(seat.poleTilt))
+        .normalize()
+        .applyAxisAngle(_toRail, seat.poleRoll);
+    return place;
 }
 
 /**
@@ -595,19 +592,9 @@ export function resolveCh6HeroPlaces(chapterPositions) {
     const key = `${handoff.end}|${ch6Start}|${span}`;
     if (_heroPlaces.curve !== curve || _heroPlaces.key !== key) {
         resolveSpineFramePoint(handoff.end, OMEN_SPINE_ANCHOR, _heroPlaces.omen);
-        resolveSpineFramePoint(ch6Start + span * PLANET_WORLD_SEAT.at, PLANET_WORLD_SEAT, _heroPlaces.planet);
+        resolvePlanetSeat(ch6Start, span, PLANET_WORLD_SEAT, _heroPlaces.planet, _heroPlaces.planetPole);
         resolveSpineFramePoint(ch6Start + span * GALAXY_WORLD_SEAT.at, GALAXY_WORLD_SEAT, _heroPlaces.galaxy);
         curve.getPointAt(THREE.MathUtils.clamp(ch6Start + span * 0.5, 0, 1), _heroPlaces.galaxyFaces);
-        // The giant's pole: the spine's up at its seat made square to the line back to the rail,
-        // tipped toward the rail, rolled about that line.
-        const seatP = THREE.MathUtils.clamp(ch6Start + span * PLANET_WORLD_SEAT.at, 0, 1);
-        resolveSpineFramePoint(seatP, { along: 0, up: 0, right: 0 }, _seatOrigin);
-        _toRail.copy(_seatOrigin).sub(_heroPlaces.planet).normalize();
-        _heroPlaces.planetPole.copy(_spineUp).addScaledVector(_toRail, -_spineUp.dot(_toRail)).normalize()
-            .multiplyScalar(Math.cos(PLANET_WORLD_SEAT.poleTilt))
-            .addScaledVector(_toRail, Math.sin(PLANET_WORLD_SEAT.poleTilt))
-            .normalize()
-            .applyAxisAngle(_toRail, PLANET_WORLD_SEAT.poleRoll);
         // Its light is the black hole's disk: one fixed direction, giant -> omen.
         _heroPlaces.planetLight.copy(_heroPlaces.omen).sub(_heroPlaces.planet).normalize();
         // The galaxy's sky direction, from the spine frame at the chapter's middle.
@@ -618,23 +605,6 @@ export function resolveCh6HeroPlaces(chapterPositions) {
             .addScaledVector(_spineUp, GALAXY_SKY_SEAT.up)
             .addScaledVector(_spineRight, GALAXY_SKY_SEAT.right)
             .normalize();
-        // THE PLANETRISE (docs/ODYSSEY_INTO_SPACE_2026-10.md §4). The Earth's limb always lies below
-        // the level and the giant's seat above it, so before it rises the giant hangs at ONE point
-        // `riseDeg` straight below its seat, seen from the rail at the rise's middle, behind the
-        // limb. It rises on one arc about that rail point to its seat (`orbitEarthAt().planetRise`),
-        // turned with the arc so it looks as it will hang, and never moves again.
-        const R = ORBIT_EARTH_SCHEDULE;
-        resolveSpineFramePoint(
-            ch6Start + span * ((R.rise[1] - R.rise[0]) / 2),
-            { along: 0, up: 0, right: 0 },
-            _heroPlaces.planetRiseCentre,
-        );
-        _toRail.copy(_heroPlaces.planet).sub(_heroPlaces.planetRiseCentre);
-        _heroPlaces.planetRiseAxis.crossVectors(_toRail, SPINE_WORLD_UP).normalize()
-            // Slanted (riseSlant): it comes up from lower right, so it rises in the right third of
-            // the frame, clear of the rail and its orbs, while the camera turns.
-            .applyAxisAngle(_toRail.normalize(), THREE.MathUtils.degToRad(R.riseSlant));
-        resolvePlanetRisePlace(_heroPlaces, 0, _heroPlaces.planetBelow);
         _heroPlaces.curve = curve;
         _heroPlaces.key = key;
         _heroPlaces.revision += 1;
@@ -725,10 +695,10 @@ export const COSMIC_ENTRY_CONTINUITY_SETTINGS = Object.freeze({
 
 /**
  * DEEP SPACE, ONE THING AT A TIME (2026-10-24, step 5 of docs/ODYSSEY_INTO_SPACE_2026-10.md).
- * Past the 5->6 boundary the Earth's aurora is up and the ringed giant rises over its edge
- * (composition/odyssey-orbit-earth.js) until ~0.30 of the chapter, and the dome's Milky Way, the
- * gas and the black hole's light all used to arrive in the same 0.005 of p under them, on the
- * space gate. Each now comes up in clear sky after the one before, as the Earth falls away: the
+ * Past the 5->6 boundary the Earth's aurora is up over its edge (composition/odyssey-orbit-earth.js)
+ * until ~0.24 of the chapter, and the dome's Milky Way, the gas and the black hole's light all used
+ * to arrive in the same 0.005 of p under them, on the space gate. Each now comes up in clear sky
+ * after the one before, as the Earth falls away: the ringed giant (2026-12-06, below), the
  * Milky Way (the dome's painted cosmos, and the far star tier seated in its band), then the gas
  * (the nebula field and sprites, and the disk light that paints them), then the black hole's
  * light (its disk, rings and lens; its shadow is there from the boundary, a void at the rail's
@@ -736,12 +706,20 @@ export const COSMIC_ENTRY_CONTINUITY_SETTINGS = Object.freeze({
  * gate still decides whether space is drawn at all; these only stage what is in it.
  */
 export const DEEP_SPACE_BEATS = Object.freeze({
+    // THE GIANT'S OWN BEAT (2026-12-06). It hangs at its one place (PLANET_WORLD_SEAT) and no longer
+    // rises over the Earth's edge on an arc; while the view leans over the Earth that place lies
+    // behind the rail and its orbs (fading up there after dark, as it did before the arc, it would
+    // stand behind them). So it fades up once the view has lifted clear of them and the aurora is
+    // out: after the L38 park, on the glide to L39, whose view is the giant's own, and whole there.
+    giant: Object.freeze([0.23, 0.30]),
     milkyWay: Object.freeze([0.30, 0.43]),
     nebula: Object.freeze([0.38, 0.52]),
     hole: Object.freeze([0.44, 0.68]),
 });
 
-const DEEP_SPACE_WHOLE = Object.freeze({ milkyWay: 1, nebula: 1, hole: 1 });
+const DEEP_SPACE_WHOLE = Object.freeze({
+    giant: 1, milkyWay: 1, nebula: 1, hole: 1,
+});
 /** The hole at full blaze and alive (odyssey-great-hole-life.js), for callers without a journey. */
 const AWAKE = Object.freeze({
     heat: 1, gain: 1, corona: 1, life: 1,
@@ -752,7 +730,7 @@ const AWAKE = Object.freeze({
  * without a layout.
  * @param {number} progress global journey progress
  * @param {number[]} chapterPositions the live chapter boundaries
- * @returns {{ milkyWay: number, nebula: number, hole: number }}
+ * @returns {{ giant: number, milkyWay: number, nebula: number, hole: number }}
  */
 export function resolveDeepSpaceBeats(progress, chapterPositions) {
     const b = chapterPositions?.[5];
@@ -763,6 +741,7 @@ export function resolveDeepSpaceBeats(progress, chapterPositions) {
     const span = c - b;
     const at = ([from, to]) => rampBetween(progress, b + span * from, b + span * to);
     return {
+        giant: at(DEEP_SPACE_BEATS.giant),
         milkyWay: at(DEEP_SPACE_BEATS.milkyWay),
         nebula: at(DEEP_SPACE_BEATS.nebula),
         hole: at(DEEP_SPACE_BEATS.hole),
@@ -2527,8 +2506,12 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
     const deep = camera ? resolveDeepSpaceBeats(cameraProgress, chapterPositions) : DEEP_SPACE_WHOLE;
     group.userData.deepSpaceBeats = deep;
     // The earth, once shown from the summit, never dips back out (the ask was that we
-    // "still see it" once space darkens) — hence max() against the staged hero reveal.
-    const earthReveal = Math.max(entryState.heroReveal, staging.earthReveal);
+    // "still see it" once space darkens) — hence max() against the staged hero reveal. On the
+    // journey the giant has its own beat instead (DEEP_SPACE_BEATS.giant); headless callers see it
+    // by the summit window.
+    const earthReveal = camera
+        ? deep.giant
+        : Math.max(entryState.heroReveal, staging.earthReveal);
 
     const { blackHole, debris } = group.userData;
     // THE HEROES' PLACES (2026-10-19): one point in the world each, for the active layout.
@@ -2664,16 +2647,13 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
         // Its moons circle on the clock (odyssey-giant-moons.js); nothing here reads the camera.
         heroPlanet.userData.giant?.update?.(time);
         if (heroPlaces) {
-            // From behind the Earth's limb up to its seat (the planetrise, by progress alone, so an
-            // orb close-up never moves it); headless callers see it at its seat.
-            const rise = camera ? orbitEarthAt(cameraProgress, chapterPositions).planetRise : 1;
-            resolvePlanetRisePlace(heroPlaces, rise, heroPlanet.position).sub(group.position);
-            if (heroPlanet.userData.posedRevision !== heroPlaces.revision || heroPlanet.userData.posedRise !== rise) {
-                resolvePlanetRiseTurn(heroPlaces, rise, _riseTurn);
-                heroPlanet.quaternion.setFromUnitVectors(SPINE_WORLD_UP, heroPlaces.planetPole).premultiply(_riseTurn);
-                heroPlanet.userData.uLight?.value.copy(heroPlaces.planetLight).applyQuaternion(_riseTurn);
+            // One place, by nothing at all (PLANET_WORLD_SEAT): neither progress nor an orb
+            // close-up moves it.
+            heroPlanet.position.copy(heroPlaces.planet).sub(group.position);
+            if (heroPlanet.userData.posedRevision !== heroPlaces.revision) {
+                heroPlanet.quaternion.setFromUnitVectors(SPINE_WORLD_UP, heroPlaces.planetPole);
+                heroPlanet.userData.uLight?.value.copy(heroPlaces.planetLight);
                 heroPlanet.userData.posedRevision = heroPlaces.revision;
-                heroPlanet.userData.posedRise = rise;
             }
         } else {
             heroPlanet.position.set(APPROACH.planetA.x, APPROACH.planetA.y, APPROACH.planetA.z);
