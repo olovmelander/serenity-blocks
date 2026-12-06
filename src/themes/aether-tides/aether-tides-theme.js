@@ -42,6 +42,7 @@
 import * as THREE from 'three/webgpu';
 
 import { BaseTheme } from '../base-theme.js';
+import { sceneFxaa } from '../shared/scene-antialias.js';
 import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { MULTIPLAYER_EVENTS } from '../../events/multiplayer-events.js';
 import { registerGpuSurface } from '../../utils/gpu-loss-coordinator.js';
@@ -335,6 +336,7 @@ export default class AetherTidesTheme extends BaseTheme {
             this.post = new AetherTidesPost(this.renderer, this.scene, this.camera, {
                 look,
                 falseColor: this.flags.falseColor,
+                fxaa: sceneFxaa(this.quality, this.getAntialiasEnabled()),
             });
         } catch (error) {
             console.warn(`${LOG_PREFIX} Post stack failed; rendering pass-through:`, error);

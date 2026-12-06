@@ -1647,6 +1647,8 @@ export default class ChromadelicHighwayTheme extends BaseTheme {
         this.setupPostProcessing();
         this.resize(window.innerWidth, window.innerHeight);
         this.setupEventListeners();
+        // Settings > Graphics quality, live: a new tier rebuilds the world where it stands.
+        this.watchQualitySetting(() => this.getCurrentQualityLevel(), () => this.activeQualityLevel);
         // A parked theme (pre-warmed, or rebuilt behind the menu) watches nothing; resume() installs it.
         if (!this.isPaused) this.installLayoutWatch();
 
@@ -1940,6 +1942,8 @@ export default class ChromadelicHighwayTheme extends BaseTheme {
         this.clearEventSubscriptions();
         this.removeResizeListener();
         const reactive = () => this.isActive && window.settings?.backgroundComboEffects !== false;
+        // Settings > Piece lock ripple: the light where a piece lands (what it counts goes on).
+        const lockRipple = () => window.settings?.pieceLockRipple !== false;
 
         const lockUnsub = eventBus.on(EVENTS.PIECE_LOCK, (data) => {
             if (!this.isActive) return;
@@ -1952,8 +1956,8 @@ export default class ChromadelicHighwayTheme extends BaseTheme {
             this.comboTracker.notePieceLocked();
             if (reactive()) {
                 // The most frequent event is the quietest: a rail tick and a sleek single-lane ripple.
-                this.pushReactiveEnvelope({ particle: 0.15, ambient: 0.1 });
-                this.world?.onPieceLock(data);
+                if (lockRipple()) this.pushReactiveEnvelope({ particle: 0.15, ambient: 0.1 });
+                this.world?.onPieceLock(data, { visible: lockRipple() });
                 if (chain >= 2 && this.comboTracker.combo === 0) this.world?.onChain(0);
             }
         });
@@ -1961,7 +1965,7 @@ export default class ChromadelicHighwayTheme extends BaseTheme {
         // Same tick as, and just before, the PIECE_LOCK of the same piece: the lock slams.
         const hardDropUnsub = eventBus.on(EVENTS.HARD_DROP, () => {
             if (!reactive()) return;
-            this.pushReactiveEnvelope({ particle: 0.12 });
+            if (lockRipple()) this.pushReactiveEnvelope({ particle: 0.12 });
             this.world?.onHardDrop();
         });
 

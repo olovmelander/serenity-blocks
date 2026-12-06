@@ -46,6 +46,7 @@ import {
     vec4,
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { edgeFxaa } from '../shared/edge-fxaa.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
 import {
     FILM_STOCKS, STOCK_HOME, cnHash21, cnLuma, cnMax3,
@@ -135,6 +136,8 @@ export class CosmicNoirPost {
      */
     constructor(renderer, scene, camera, params = {}) {
         const look = params.look || POST_LOOK.High;
+        // The game's Anti-aliasing switch: FXAA on the finished picture (sceneFxaa() in the theme).
+        const smooth = params.fxaa === true;
         this.look = look;
         this.pipeline = new THREE.RenderPipeline(renderer);
         this.scenePass = pass(scene, camera, { samples: 0 });
@@ -312,7 +315,7 @@ export class CosmicNoirPost {
         });
 
         this.pipeline.outputColorTransform = false;
-        this.pipeline.outputNode = outputFn();
+        this.pipeline.outputNode = smooth && !falseColor ? edgeFxaa(outputFn()) : outputFn();
         this.pipeline.needsUpdate = true;
     }
 

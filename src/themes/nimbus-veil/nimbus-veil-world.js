@@ -1200,21 +1200,23 @@ export class NimbusWorld {
      * is a chain of two or more and no clear follows within CHAIN_GRACE, the chain has ended
      * (see update()).
      */
-    onPieceLock({ chain = 0 } = {}) {
+    onPieceLock({ chain = 0, visible = true } = {}) {
         const at = this.time;
         const hard = this.hardDropPending;
         this.hardDropPending = false;
         this.chainWatch = chain >= 2 ? chain : 0;
         this.chainWatchAt = at;
-        this.surge.lock({ hardDrop: hard }, at);
-        this.glow.hit(0.08, at);
-        this.warmth.hit(0.05, at);
-        this.dip.hit(hard ? 0.45 : 0.15, at);
         // A lock that comes while the veil is closed opens it: the safety net.
         if (this.duskGoal > 0) {
             this.duskGoal = 0;
             this.duskRate = 1.8;
         }
+        // Settings > Piece lock ripple off: the chain and the veil above go on; nothing lights up.
+        if (!visible) return;
+        this.surge.lock({ hardDrop: hard }, at);
+        this.glow.hit(0.08, at);
+        this.warmth.hit(0.05, at);
+        this.dip.hit(hard ? 0.45 : 0.15, at);
         const ripple = this.triggerRipple(hard ? 1.0 : 0.62, hard ? 0.27 : 0.16);
         // A few glints lift off the deck where it landed; more the quicker the hand.
         const glints = Math.round((hard ? 4 : 2) + 7 * this.heat.level);

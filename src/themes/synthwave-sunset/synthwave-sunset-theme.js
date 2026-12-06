@@ -51,6 +51,8 @@ const STAGED_WAVES = 4;
 function createStage() {
     return {
         lock: null,
+        /** Settings > Piece lock ripple: whether the lock lights the rims (the chain counts either way). */
+        lockVisible: true,
         hardDrop: false,
         /** Rows the hard-dropped piece fell. */
         dropDistance: 0,
@@ -207,6 +209,8 @@ export default class SynthwaveSunsetTheme extends BaseTheme {
         this.setupPostProcessing();
         this.resize(window.innerWidth, window.innerHeight);
         this.setupEventListeners();
+        // Settings > Graphics quality, live: a new tier rebuilds the world where it stands.
+        this.watchQualitySetting(() => this.getGraphicsQuality(), () => this.currentQuality);
         if (this.flags.baseline) this.installBaselineHelpers();
 
         // A parked (pre-warmed) theme owns no live loop or DOM watch; resume() restarts both.
@@ -397,13 +401,17 @@ export default class SynthwaveSunsetTheme extends BaseTheme {
         // Only the local board drives the world (a rival's or a second player's board does not).
         const local = (data) => data?.player === undefined || data.player === 1;
         const stage = this.staged;
+        // Settings > Piece lock ripple: the light where a piece lands (what it counts goes on).
+        const lockRipple = () => window.settings?.pieceLockRipple !== false;
         // The true combo is bookkeeping, not decoration (src/core/combo-tracker.js): it follows
         // every local lock and clear whatever the setting, so reactions switched on mid-run pick
         // the chain up where it really stands. Only what reaches the world is gated.
         const lockUnsub = eventBus.on(EVENTS.PIECE_LOCK, (data) => {
             if (!this.isActive || !local(data)) return;
             this.combo.notePieceLocked();
-            if (reactive()) stage.lock = data?.piece ?? {};
+            if (!reactive()) return;
+            stage.lock = data?.piece ?? {};
+            stage.lockVisible = lockRipple();
         });
         const clearUnsub = eventBus.on(EVENTS.LINE_CLEAR, (data) => {
             if (!this.isActive || !local(data)) return;
@@ -561,7 +569,9 @@ export default class SynthwaveSunsetTheme extends BaseTheme {
         const { world } = this;
         const { combo } = this.combo;
         if (stage.levelUps > 0) world.onLevelUp({ react: stage.levelReact });
-        if (stage.lock) world.onPieceLock(stage.lock, { hardDrop: stage.hardDrop, distance: stage.dropDistance });
+        if (stage.lock && stage.lockVisible) {
+            world.onPieceLock(stage.lock, { hardDrop: stage.hardDrop, distance: stage.dropDistance });
+        }
         for (let i = 0; i < stage.waves; i += 1) {
             world.onLineClear(stage.waveLines[i], {
                 cascade: stage.waveDepth[i],
@@ -578,6 +588,7 @@ export default class SynthwaveSunsetTheme extends BaseTheme {
         if (stage.lock && stage.waves === 0) world.onChain(0);
         else if (stage.waves > 0) world.onChain(combo);
         stage.lock = null;
+        stage.lockVisible = true;
         stage.hardDrop = false;
         stage.dropDistance = 0;
         stage.waves = 0;

@@ -32,7 +32,7 @@ const SATURATION = 1.14;
 
 export class SummerPost {
     constructor({
-        renderer, scene, camera, quality = 'High', light = null, samples = 0,
+        renderer, scene, camera, quality = 'High', light = null, samples = 0, antialias = true,
     }) {
         this.renderer = renderer;
         this.scene = scene;
@@ -102,7 +102,8 @@ export class SummerPost {
             return renderOutput(vec4(clamp(toned, 0, 1), 1), THREE.NoToneMapping);
         })();
         // A multisampled pass is already smooth; FXAA over it would only soften the edges.
-        this.pipeline.outputNode = this.samples > 0 ? graded : fxaa(graded);
+        // FXAA where the scene pass is single-sampled (Medium), and none with the game's Anti-aliasing off.
+        this.pipeline.outputNode = this.samples > 0 || !antialias ? graded : fxaa(graded);
     }
 
     /**

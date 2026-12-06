@@ -179,6 +179,8 @@ export default class NeonDuskTheme extends BaseTheme {
         this.setupPostProcessing();
         this.resize(window.innerWidth, window.innerHeight);
         this.setupEventListeners();
+        // Settings > Graphics quality, live: a new tier rebuilds the world where it stands.
+        this.watchQualitySetting(() => this.getGraphicsQuality(), () => this.currentQuality);
         if (this.flags.baseline) this.installBaselineHelpers();
 
         // A parked (pre-warmed) theme owns no live loop or DOM watch; resume() restarts both.
@@ -386,8 +388,10 @@ export default class NeonDuskTheme extends BaseTheme {
         const dropUnsub = eventBus.on(EVENTS.HARD_DROP, () => {
             if (reactive()) this.world?.onHardDrop?.();
         });
+        // Settings > Piece lock ripple: the light where a piece lands (what it counts goes on).
+        const lockRipple = () => window.settings?.pieceLockRipple !== false;
         const lockUnsub = eventBus.on(EVENTS.PIECE_LOCK, (data) => {
-            if (reactive()) this.world?.onPieceLock(data?.piece);
+            if (reactive()) this.world?.onPieceLock(data?.piece, { visible: lockRipple() });
         });
         const clearUnsub = eventBus.on(EVENTS.LINE_CLEAR, (data) => {
             if (reactive()) this.world?.onLineClear(data?.lineCount ?? 1, { cascade: data?.cascadeCount ?? 1 });

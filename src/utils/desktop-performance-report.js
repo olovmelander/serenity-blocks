@@ -47,10 +47,6 @@ export function getDesktopSettingsSnapshot(appInstance = null) {
         renderScale: settings?.renderScale ?? 1,
         backgroundTabBehavior: settings?.backgroundTabBehavior ?? null,
         enableAntialiasing: settings?.enableAntialiasing ?? true,
-        enableBloom: settings?.enableBloom ?? true,
-        enableShadows: settings?.enableShadows ?? true,
-        particleQuality: settings?.particleQuality ?? null,
-        textureQuality: settings?.textureQuality ?? null,
         qualityTier: performancePolicy?.qualityTier ?? settings?.effectQuality ?? null,
         internalRenderResolution: performancePolicy?.internalRenderResolution ?? null,
     };

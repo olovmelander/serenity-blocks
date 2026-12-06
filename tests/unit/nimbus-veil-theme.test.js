@@ -90,7 +90,7 @@ describe('nimbus-veil theme wiring', () => {
         eventBus.emit(EVENTS.PERFECT_CLEAR, { depth: 4 });
         eventBus.emit(EVENTS.LEVEL_UP, { level: 2 });
         expect(world.onHardDrop).toHaveBeenCalledTimes(1);
-        expect(world.onPieceLock).toHaveBeenCalledWith({ chain: 0 });
+        expect(world.onPieceLock).toHaveBeenCalledWith({ chain: 0, visible: true });
         expect(world.onLineClear).toHaveBeenCalledWith(3, { cascade: 1, combo: 1, chainStep: true });
         expect(world.onCombo).toHaveBeenCalledWith(4);
         expect(world.onTwist).toHaveBeenCalledWith(0);
@@ -101,15 +101,20 @@ describe('nimbus-veil theme wiring', () => {
         // The true combo comes from the lock sequence (ComboTracker), not from COMBO's depth: a
         // second clearing lock is combo 2, and the lock after it carries the chain in.
         eventBus.emit(EVENTS.PIECE_LOCK, { piece: { type: 'I' } });
-        expect(world.onPieceLock).toHaveBeenLastCalledWith({ chain: 1 });
+        expect(world.onPieceLock).toHaveBeenLastCalledWith({ chain: 1, visible: true });
         eventBus.emit(EVENTS.LINE_CLEAR, { lineCount: 1, cascadeCount: 1 });
         expect(world.onLineClear).toHaveBeenLastCalledWith(1, { cascade: 1, combo: 2, chainStep: true });
         eventBus.emit(EVENTS.LINE_CLEAR, { lineCount: 1, cascadeCount: 2 });
         expect(world.onLineClear).toHaveBeenLastCalledWith(1, { cascade: 2, combo: 2, chainStep: false });
         eventBus.emit(EVENTS.PIECE_LOCK, { piece: { type: 'O' } });
-        expect(world.onPieceLock).toHaveBeenLastCalledWith({ chain: 2 });
+        expect(world.onPieceLock).toHaveBeenLastCalledWith({ chain: 2, visible: true });
         eventBus.emit(EVENTS.PIECE_LOCK, { piece: { type: 'S' } });
-        expect(world.onPieceLock).toHaveBeenLastCalledWith({ chain: 0 });
+        expect(world.onPieceLock).toHaveBeenLastCalledWith({ chain: 0, visible: true });
+        // Settings > Piece lock ripple off: the world still hears the lock (its chain), with no light.
+        win.settings.pieceLockRipple = false;
+        eventBus.emit(EVENTS.PIECE_LOCK, { piece: { type: 'Z' } });
+        expect(world.onPieceLock).toHaveBeenLastCalledWith({ chain: 0, visible: false });
+        win.settings.pieceLockRipple = true;
 
         // A paused (parked) theme's clock stands still: nothing is queued onto it.
         theme.isPaused = true;

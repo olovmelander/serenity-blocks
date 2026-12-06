@@ -38,6 +38,7 @@
 import * as THREE from 'three/webgpu';
 
 import { BaseTheme } from '../base-theme.js';
+import { postLookWithAntialias } from '../shared/scene-antialias.js';
 import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { registerGpuSurface } from '../../utils/gpu-loss-coordinator.js';
 import { normalizeQuality } from '../../utils/quality.js';
@@ -331,7 +332,7 @@ export default class NeonDistrictTheme extends BaseTheme {
     }
 
     setupPost() {
-        const tierLook = POST_LOOK[this.quality] || POST_LOOK.High;
+        const tierLook = postLookWithAntialias(POST_LOOK[this.quality] || POST_LOOK.High, this.getAntialiasEnabled());
         const look = this.flags.glass === 0 ? { ...tierLook, glass: 0 } : tierLook;
         this.post = null;
         this.passThrough = null;

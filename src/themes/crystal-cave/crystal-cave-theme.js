@@ -238,6 +238,7 @@ export default class CrystalCaveTheme extends BaseTheme {
             camera: this.camera,
             quality: this.quality,
             atmosphere: this.world.getAtmosphere(),
+            antialias: this.getAntialiasEnabled(),
         });
         return true;
     }

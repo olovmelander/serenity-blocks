@@ -1,0 +1,49 @@
+{
+  "tag": "perf-lidclosed-high-uncapped-rep1",
+  "baseUrl": "http://127.0.0.1:4361",
+  "quality": "High",
+  "targetFps": 0,
+  "vsync": false,
+  "size": [
+    1707,
+    1067
+  ],
+  "scale": 1.5,
+  "anchor": "nimbus-veil",
+  "query": {},
+  "lowPowerGpu": false,
+  "switches": "",
+  "startedAt": "2026-12-03T12:41:19.494Z",
+  "host": "LAPTOP-F5V3G28E",
+  "cpu": "AMD Ryzen 9 9955HX3D 16-Core Processor         ",
+  "step": "throttle repeat 1: Kaleidosonic then Serenity Warp, High uncapped, right after step 1",
+  "commit": "0f789ca3d",
+  "themes": 2,
+  "endedAt": "2026-12-03T12:42:30.493Z",
+  "windows": {
+    "restMs": 4000,
+    "stormMs": 4000,
+    "secondVisit": false
+  },
+  "rawCells": "C:\\Users\\olovm\\bench-runs\\theme-fleet-2026-12\\bench-out\\perf-lidclosed-high-uncapped-rep1\\cells",
+  "conditions": {
+    "checkedAt": "2026-12-03T12:40+01:00",
+    "powerMode": "Lenovo Performance: nvidia-smi Current/Requested Power Limit 175 W (Default 80 W, Max 175 W); Balanced read 80-95 W in October",
+    "ac": "on AC (PowerLineStatus Online, Win32_Battery BatteryStatus 2, 97 %)",
+    "lid": "closed (GUID_LIDSWITCH_STATE_CHANGE read 'closed' 12:40); lid action on AC: Do nothing (powercfg LIDACTION AC index 0); sleep on AC: never",
+    "windowsPower": "plan Balanced with the 'Best performance' overlay (ded574b5); CPU boost Aggressive; AC minimum processor state 80 %",
+    "displays": "one active display: the built-in panel (SDC421B, embedded DisplayPort), 2560x1600 at 240 Hz, scale 150 % (1707x1067 CSS px); Windows keeps it active with the lid closed (console display state 'on')",
+    "gpuMode": "dGPU only (MUX): Radeon 610M not present, the RTX 5080 Laptop GPU drives the panel; NVIDIA driver 573.24 (October record: hybrid mode)",
+    "displayCadence": {
+      "barePageOffScreen": "177.2 fps (p50 5.6 ms, p99 6.6 ms), vsync on, window placed like the bench's",
+      "barePageOnScreen": "141.2 fps (p50 5.9 ms, p90 11.3 ms)",
+      "nimbusVeilVsync240": "rest 177.9 fps, storms 177.3 / 178.0 (tag perf-lidclosed-display-check-a)",
+      "reading": "the ~178 fps Chromium cadence of record §6/§14: 240 on screen cannot be judged with the lid closed; 240 is judged by uncapped headroom"
+    },
+    "benchWindow": "1707x1067 at scale 1.5 (the bench default), off-screen, shown inactive",
+    "software": "Electron 44.9.3 (bench), three 0.187.0 on main 0f789ca3d, three 0.186.1 on ed2c3ee5; builds made with VITE_DEV_HARNESS=1 (production, minified; one unminified main build for profiles)",
+    "idleGpu": "P8, 40-42 C, 6-14 W before the runs",
+    "foreignLoad": "another Claude session ran 30 fps headless-Chrome WebGPU captures (breathing worlds, worktree bw-a) through the session: 1.5-4 % of the 3D engine per minute. The driver records it per cell (foreignGpuPct) and waits only for heavy foreign work (>= 8 % or vitest/builds/lint)"
+  },
+  "note": "Run one theme per bench call by the session driver (quiet-machine guard); every cell carries its GPU log (session.gpu) and the foreign GPU load beside it (session.foreignGpuPct, % of the 3D engine)."
+}

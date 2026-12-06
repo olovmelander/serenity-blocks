@@ -44,6 +44,7 @@
 import * as THREE from 'three/webgpu';
 
 import { BaseTheme } from '../base-theme.js';
+import { postLookWithAntialias } from '../shared/scene-antialias.js';
 import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { registerGpuSurface } from '../../utils/gpu-loss-coordinator.js';
 import { normalizeQuality } from '../../utils/quality.js';
@@ -235,12 +236,14 @@ export default class VesperChrysalisTheme extends BaseTheme {
         this.camera = new THREE.PerspectiveCamera(fovForAspect(aspect), aspect, REST_RIG.near, REST_RIG.far);
 
         try {
+            // The mirror takes the scene pass's samples (one pipeline per material, not two).
+            const look = postLookWithAntialias(POST_LOOK[this.quality] || POST_LOOK.High, this.getAntialiasEnabled());
             const world = new VesperWorld({
                 scene: this.scene,
                 quality: this.quality,
                 capture: this.flags.time !== null || this.flags.fixedDt !== null,
                 renderer,
-                mirrorSamples: (POST_LOOK[this.quality] || POST_LOOK.High).msaa ?? 0,
+                mirrorSamples: look.msaa ?? 0,
             });
             // A few parts to a step with a breath between (shared/build-steps.js). The theme owns
             // the world once it is whole; a build that throws half-way, or a start stopped
@@ -340,7 +343,7 @@ export default class VesperChrysalisTheme extends BaseTheme {
     }
 
     setupPost() {
-        const look = POST_LOOK[this.quality] || POST_LOOK.High;
+        const look = postLookWithAntialias(POST_LOOK[this.quality] || POST_LOOK.High, this.getAntialiasEnabled());
         this.post = null;
         this.passThrough = null;
         try {

@@ -240,6 +240,8 @@ export class BaseTheme {
         if (restartRun) this.applyRestartRun(restartRun);
 
         const startGeneration = ++this.lifecycleGeneration;
+        /** The antialiasing setting this build reads (watchAntialiasSetting). */
+        const antialiasAtBuild = this.getAntialiasEnabled();
         this.lifecycleState = 'starting';
         this.isActive = true;
         this.isPaused = false;
@@ -386,9 +388,40 @@ export class BaseTheme {
 
         this.hasStarted = true;
         this.lifecycleState = 'running';
+        this.watchAntialiasSetting(antialiasAtBuild);
 
         console.log('[BaseTheme] Theme start complete:', this.name);
         return undefined;
+    }
+
+    /**
+     * Settings > Anti-aliasing, live in every theme. A theme's smoothing is chosen when it builds
+     * (its scene pass's samples, its FXAA, its canvas), so a change restarts it at the new setting
+     * (restartForSettings), as a new quality tier does. Registered when a start completes, with the
+     * setting the build read; it goes with the theme's other tracked listeners.
+     * @param {boolean} builtWith the antialiasing setting the build read
+     */
+    watchAntialiasSetting(builtWith) {
+        if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+        this.unwatchAntialiasSetting();
+        const differs = () => this.getAntialiasEnabled() !== builtWith;
+        // After every listener of the same change has run (main.js sets the global switch in its own).
+        this._antialiasWatch = () => queueMicrotask(() => {
+            if (this.isActive && !this.cleanupComplete && differs()) this.restartForSettings();
+        });
+        // Its own listener, not a tracked one: a theme that rebuilds in place (createScene again,
+        // which clears the tracked listeners) keeps it; stop() takes it away.
+        window.addEventListener('settingsChanged', this._antialiasWatch);
+        // A change made while the theme was building came before the watch: catch it up now.
+        if (differs()) this.restartForSettings();
+    }
+
+    /** Take watchAntialiasSetting()'s listener away (stop(), cleanup()). */
+    unwatchAntialiasSetting() {
+        if (this._antialiasWatch && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+            window.removeEventListener('settingsChanged', this._antialiasWatch);
+        }
+        this._antialiasWatch = null;
     }
 
     /**
@@ -471,6 +504,7 @@ export class BaseTheme {
         this.isActive = false;
         this.isPaused = false;
         this.lifecycleState = 'stopped';
+        this.unwatchAntialiasSetting();
         if (wasRunning) {
             console.log('[BaseTheme] Stopping theme:', this.name);
         }
@@ -990,6 +1024,7 @@ export class BaseTheme {
             try {
                 this.cancelAnimationFrames();
                 this.clearTrackedResources();
+                this.unwatchAntialiasSetting();
                 this.clearEventUnsubscribers();
                 this.removeCommonResizeHandlers();
                 this.removeRendererResilience();
@@ -1628,6 +1663,51 @@ export class BaseTheme {
     takeRestartTime(fallback = 0) {
         const time = this.restartRun?.time;
         return Number.isFinite(time) ? time : fallback;
+    }
+
+    /**
+     * Rebuild for a setting the theme takes only when it builds (a new quality tier): one full
+     * restart that carries the run on (the clock and level, captureRestartRun()), as Aurora and
+     * Black Hole do for their own tiers. A theme parked behind the menu waits: resume() hands it
+     * back for the restart.
+     */
+    restartForSettings() {
+        if (this._settingsRestartQueued) return;
+        this._settingsRestartQueued = true;
+        const generation = this.lifecycleGeneration;
+        queueMicrotask(() => {
+            this._settingsRestartQueued = false;
+            if (!this.isActive || this.cleanupComplete || generation !== this.lifecycleGeneration) return;
+            if (this.isPaused) {
+                this.rebuildPending = true;
+                return;
+            }
+            this.pendingRestartRun = this.captureRestartRun();
+            this.start(this.webglRenderer, {
+                assetManager: this.assetManager,
+                audioManager: this.audioManager,
+                onRuntimeFailure: this.onRuntimeFailure,
+            }).catch((error) => this.onRuntimeFailure?.(error));
+        });
+    }
+
+    /**
+     * Settings > Graphics quality, live, for a theme that reads its tier only when it builds: when
+     * the tier the settings ask for (`wanted`) is not the one the world was built at (`built`), the
+     * theme restarts at it (restartForSettings), as the themes with a quality handler of their own
+     * do. Call it once the scene is built; the listener goes with the theme's other tracked ones.
+     * @param {() => string} wanted the tier the settings ask for now
+     * @param {() => string} built the tier the world was built at
+     */
+    watchQualitySetting(wanted, built) {
+        if (typeof window === 'undefined') return;
+        if (this._qualityWatch) window.removeEventListener('settingsChanged', this._qualityWatch);
+        // After every listener of the same change has run (main.js sets window.settings in its own).
+        this._qualityWatch = () => queueMicrotask(() => {
+            if (!this.isActive || this.cleanupComplete) return;
+            if (wanted() !== built()) this.restartForSettings();
+        });
+        this.registerEventListener(window, 'settingsChanged', this._qualityWatch);
     }
 
     restartRenderLoop() {
