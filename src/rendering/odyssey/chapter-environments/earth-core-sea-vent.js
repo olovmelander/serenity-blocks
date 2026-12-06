@@ -60,7 +60,7 @@ import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js';
 import { noise3, ridged3 } from './shared/odyssey-tsl-noise.js';
 import { makeQuadInstancedGeometry } from './shared/odyssey-tsl-billboard.js';
 import { pickByQualityTier } from './shared/odyssey-quality-tier.js';
-import { SHAFT } from './earth-core-shaft.js';
+import { SHAFT, shaftWallRadius } from './earth-core-shaft.js';
 import { EARTH_CORE_THROUGH_STEAM_ORDER, basaltRandom, earthCoreNoise01 } from './earth-core.tsl.js';
 
 const DEG = Math.PI / 180;
@@ -106,6 +106,19 @@ const CHIMNEY_ROW_STEP = 2.0;
 const CHIMNEY_SIDES = 18;
 /** How far under the lip a chimney's foot is buried. */
 const CHIMNEY_FOOT = 12;
+/**
+ * How a stack's foot is seated in the rock (world units). 2026-12-06, Olov: "we should not see
+ * right in to them and the edges at the bottom". The stacks stand in the lip's flare, most of them
+ * over the hole, and their flared feet reached in through the throat's wall below it: the climb
+ * looked up at open, ragged undersides and into the hollow tubes. Now every point of a stack in
+ * the throat stands at least `margin` behind the wall's face at its own height, and what stands in
+ * the flare at least `margin` outside the neck (SHAFT.H_THROAT_TOP, the narrowest the shaft gets:
+ * the climb sees the flare only through it). So a stack goes down into the rock instead of ending
+ * in the open, and its foot is closed. Over the lip the seat draws in by `lean` per unit of
+ * height, so a flank that hangs over the hole meets its foot on a slope, not on a ledge lit from
+ * below. The margin covers the wall's facets between its grid's columns.
+ */
+export const CHIMNEY_SEAT = Object.freeze({ margin: 2.0, lean: 1.0 });
 /** How high a plume rolls over its chimney's mouth before it has broken up. */
 const PLUME_HEIGHT = 38;
 const PLUME_ROWS = 16;
@@ -121,22 +134,32 @@ const smooth01 = (x) => {
 };
 
 /**
+ * When the stacks come in, as progress before the 1->2 boundary: they start to show `lead` before
+ * it and are whole `lead - span` before it. 2026-12-06, Olov: "these pillars needs to be seen a bit
+ * earlier". Until then they came in over 0.005 from 0.0235 before the boundary, all but at once as
+ * the steam opened (the station at 0.042 had none, 0.046 had them whole). Now they gather out of
+ * the throat's dark mouth round the First Heart as the climb nears it (from ~0.033) and are whole
+ * by the time the steam opens (~0.043).
+ */
+export const SEA_VENT_REVEAL = Object.freeze({ lead: 0.0315, span: 0.0095 });
+
+/**
  * How much of the vent is there for a camera at `progress`: 0 from the lake and the low shaft, 1
  * through the crossing, 0 again before the chapter group leaves the scene (boundary + the 1->2
  * ecotone's half-width, 0.0222).
  *
- * In: with the steam, as it closes over the throat. From the low shaft the vent's mouth is a hole
- * in the rock overhead with the First Heart in it; the stacks beyond resolve out of the vapour as
- * the climb enters it (they are 90-140 u up in thick steam then: faint shapes), they are not seen
- * through clear air against the vault. Out: in the follow camera's view the chimneys have long
- * left the frame; this is for a free camera that looks back down, and the plumes' last shreds.
+ * In: as the climb nears the throat (SEA_VENT_REVEAL). From the low shaft the vent's mouth is a
+ * hole in the rock overhead with the First Heart in it; the stacks beyond gather in it as dark
+ * shapes round the Heart, and are whole by the time the steam closes over the throat. Out: in the
+ * follow camera's view the chimneys have long left the frame; this is for a free camera that looks
+ * back down, and the plumes' last shreds.
  * @param {number} progress camera progress
  * @param {number} boundary the 1->2 chapter boundary
  * @returns {number} 0..1
  */
 export function seaVentPresence(progress, boundary) {
     if (!Number.isFinite(progress) || !Number.isFinite(boundary)) return 1;
-    return smooth01((progress - (boundary - 0.0235)) / 0.005)
+    return smooth01((progress - (boundary - SEA_VENT_REVEAL.lead)) / SEA_VENT_REVEAL.span)
         * (1 - smooth01((progress - (boundary + 0.0150)) / 0.0065));
 }
 
@@ -157,8 +180,10 @@ const _rock = new ImprovedNoise();
 /**
  * One chimney as rings round a leaning, wandering centreline: a flared foot of piled pillows, a
  * knobbly tapering stack with flanges (the shelves a smoker grows), a beehive swelling under the
- * mouth, and an open ragged rim with the mouth sunk inside it.
- * @returns {{ positions: number[], indices: number[], vent: number[], top: THREE.Vector3, mouthR: number }}
+ * mouth, and an open ragged rim with the mouth sunk inside it. What is under the lip is held
+ * behind the shaft's rock (seatBehindWall) and the foot is closed.
+ * @returns {{ positions: number[], indices: number[], vent: number[], top: THREE.Vector3, mouthR: number,
+ *   rows: number, footCentre: number, mouthCentre: number }}
  */
 function buildChimney(spec, plan, lipY, vertexOffset) {
     const random = basaltRandom(1009 + (spec.seed * 31));
@@ -204,7 +229,9 @@ function buildChimney(spec, plan, lipY, vertexOffset) {
             // The rim is broken: its last rows rise and fall round the mouth.
             const rim = f > 0.96 ? (_rock.noise(ca * 2.9, spec.seed * 1.3, sa * 2.9) * 2.4 * ((f - 0.96) / 0.04)) : 0;
             const r = girth * (1 + lumps);
-            positions.push(cx + (ca * r), y + rim, cz + (sa * r));
+            // Seated, a flank keeps its knobbles (lumps >= -0.38), so it is still rock.
+            const p = seatBehindWall(plan, cx + (ca * r), y + rim, cz + (sa * r), lipY, girth * (lumps + 0.38));
+            positions.push(p.x, p.y, p.z);
             vent.push(f, seed, y - lipY, 0);
         }
         if (j === rows) top = new THREE.Vector3(cx, y, cz);
@@ -226,16 +253,70 @@ function buildChimney(spec, plan, lipY, vertexOffset) {
     for (let i = 0; i < CHIMNEY_SIDES; i += 1) {
         indices.push(ringStart + ((i + 1) % CHIMNEY_SIDES), ringStart + i, centre);
     }
+    // The foot is closed too: a stack is solid rock, never a tube, whatever looks up at it.
+    const footCentre = vertexOffset + (positions.length / 3);
+    let fx = 0;
+    let fz = 0;
+    for (let i = 0; i < CHIMNEY_SIDES; i += 1) {
+        fx += positions[i * 3];
+        fz += positions[(i * 3) + 2];
+    }
+    const foot = seatBehindWall(plan, fx / CHIMNEY_SIDES, y0 - 1.0, fz / CHIMNEY_SIDES, lipY, 0);
+    positions.push(foot.x, foot.y, foot.z);
+    vent.push(0, seed, y0 - 1.0 - lipY, 0);
+    for (let i = 0; i < CHIMNEY_SIDES; i += 1) {
+        indices.push(vertexOffset + i, vertexOffset + ((i + 1) % CHIMNEY_SIDES), footCentre);
+    }
     return {
-        positions, indices, vent, top, mouthR,
+        positions, indices, vent, top, mouthR, rows, footCentre, mouthCentre: centre,
     };
+}
+
+/**
+ * The least distance from the shaft's axis a point of a stack `h` over the lake keeps
+ * (CHIMNEY_SEAT): in the throat, `margin` behind the wall's face; in the lip's flare, `margin`
+ * outside the neck; over the lip, the neck's seat drawn in by `lean` per unit of height.
+ * @param {object} plan from planEarthCoreShaft
+ * @param {number} azimuth round the axis
+ * @param {number} h height above the lake
+ * @returns {number}
+ */
+export function chimneySeatRadius(plan, azimuth, h) {
+    const rock = shaftWallRadius(plan, azimuth, Math.min(h, SHAFT.H_THROAT_TOP));
+    return rock + CHIMNEY_SEAT.margin - (CHIMNEY_SEAT.lean * Math.max(0, h - SHAFT.H_TOP));
+}
+
+/**
+ * Hold a point of a stack at least at its seat (chimneySeatRadius) plus `relief` (the rock's own
+ * knobbles, >= 0), pushing it straight out from the axis if it stood nearer. Only the foot and the
+ * first units over the lip are ever moved.
+ * @returns {{x: number, y: number, z: number}}
+ */
+function seatBehindWall(plan, x, y, z, lipY, relief) {
+    // Over the lip the seat has drawn in to the axis within (margin + the neck's radius) / lean.
+    if (y - lipY > 40) return { x, y, z };
+    const dx = x - plan.axis.x;
+    const dz = z - plan.axis.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 1e-6) return { x, y, z };
+    const azimuth = Math.atan2(
+        (dx * plan.right.x) + (dz * plan.right.z),
+        (dx * plan.vista.x) + (dz * plan.vista.z),
+    );
+    const seat = chimneySeatRadius(plan, azimuth, y - plan.lakeY) + relief;
+    if (dist >= seat) return { x, y, z };
+    const k = seat / dist;
+    return { x: plan.axis.x + (dx * k), y, z: plan.axis.z + (dz * k) };
 }
 
 /**
  * Every chimney (each with a lesser stack or two at its shoulder) in one indexed geometry.
  * Attributes: position, normal, aVent = (fraction up the stack, seed, height over the lip, mouth).
+ * `stacks` is each stack's layout in it: its first vertex, its rings of `sides` vertices from the
+ * foot up, then its mouth's and its foot's centre vertices.
  * @param {object} plan from planEarthCoreShaft
- * @returns {{ geometry: THREE.BufferGeometry, mouths: {top: THREE.Vector3, r: number, seed: number}[] }}
+ * @returns {{ geometry: THREE.BufferGeometry, mouths: {top: THREE.Vector3, r: number, seed: number}[],
+ *   stacks: {first: number, rings: number, sides: number, mouthCentre: number, footCentre: number}[] }}
  */
 export function buildSeaVentChimneys(plan) {
     const lipY = plan.lakeY + SHAFT.H_TOP;
@@ -243,12 +324,21 @@ export function buildSeaVentChimneys(plan) {
     const vent = [];
     const indices = [];
     const mouths = [];
+    const stacks = [];
     const add = (spec, smokes) => {
-        const part = buildChimney(spec, plan, lipY, positions.length / 3);
+        const first = positions.length / 3;
+        const part = buildChimney(spec, plan, lipY, first);
         part.positions.forEach((v) => positions.push(v));
         part.vent.forEach((v) => vent.push(v));
         part.indices.forEach((v) => indices.push(v));
         if (smokes) mouths.push({ top: part.top, r: part.mouthR, seed: (spec.seed * 0.137) % 1 });
+        stacks.push({
+            first,
+            rings: part.rows + 1,
+            sides: CHIMNEY_SIDES,
+            mouthCentre: part.mouthCentre,
+            footCentre: part.footCentre,
+        });
     };
     SEA_VENT_CHIMNEYS.forEach((spec) => {
         add(spec, true);
@@ -275,7 +365,7 @@ export function buildSeaVentChimneys(plan) {
     geometry.computeVertexNormals();
     geometry.computeBoundingSphere();
     geometry.computeBoundingBox();
-    return { geometry, mouths };
+    return { geometry, mouths, stacks };
 }
 
 /**
