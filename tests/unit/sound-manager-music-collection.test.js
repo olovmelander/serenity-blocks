@@ -173,10 +173,10 @@ describe('temporary Odyssey music ownership', () => {
         manager.clearOdysseyMusicContext(first, { restore: false });
         expect(manager.audioElement.paused).toBe(true);
         const second = manager.setOdysseyMusicContext({ trackKey: 'CinderDrift' });
-        const third = manager.setOdysseyMusicContext({ trackKey: 'OceanDeep' });
+        const third = manager.setOdysseyMusicContext({ trackKey: 'Ocean' });
         expect(manager.clearOdysseyMusicContext(second)).toBe(false);
         await manager.trackSwitchPromise;
-        expect(manager.musicTrack).toBe('OceanDeep');
+        expect(manager.musicTrack).toBe('Ocean');
         manager.clearOdysseyMusicContext(third);
         await manager.trackSwitchPromise;
         expect(manager.musicTrack).toBe('Aurora');

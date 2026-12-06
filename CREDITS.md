@@ -8,15 +8,15 @@ All 63 tracks were made by Olov Melander with Suno (AI music generation). Each f
 cover image that Suno generated with it.
 
 Aether Tides · Astral Weave · Aurora · Bioluminescence · Black Hole · Blood Moon · Chiral Gold ·
-Chromadelic Highway · Chromatic Impasto · Cinder Drift · Cosmic Noir · Crystal Cave ·
-Echoes of the Soul · Ethereal Echoes · Fall · Fluid Dreams · Galaxy · Geode Crystalline ·
-Golden Forest · Grainfields · Halcyon Apex · High Coast · Himalayan Peak · Ice Temple ·
-Kaleidosonic · Koi Pond · Luminous Tides · Lunara · Moonlit Greenhouse · Murmuration · Neon Dusk ·
-Neon Quarter · Nimbus Veil · Ocean Deep · Painted Ages · Pyrestorm · Rainbark · Rainbow Terraces ·
-Sakura Twilight · Serenity Warp · Shifting Sands · Solar Eclipse · Spring · Star Cradle ·
-Starlight · Stellar Drift · Stellar Velocity · Stillwater · Summer · Sunbraid · Sunfall · Sunset ·
-Supernova · Synthwave Sunset · Thermal Bloom · Tornado · Verdant Hills · Vesper Chrysalis ·
-Void Ember · Voltage Storm · Waves · Winter · Wolfhour
+Chromadelic Highway · Chromatic Impasto · Cinder Drift · Cosmic Noir · Crystal Cave · Fall ·
+Fluid Dreams · Forest · Galaxy · Geode · Golden Forest · Grainfields · Halcyon Apex · High Coast ·
+Himalayan Peak · Ice Temple · Kaleidosonic · Koi Pond · Luminous Tides · Lunara ·
+Moonlit Greenhouse · Murmuration · Neon Dusk · Neon Quarter · Nimbus Veil · Ocean · Painted Ages ·
+Parhelion · Pyrestorm · Rainbark · Rainbow Terraces · Sakura Twilight · Serenity Warp ·
+Shifting Sands · Solar Eclipse · Spring · Star Cradle · Starlight · Stellar Drift ·
+Stellar Velocity · Stillwater · Summer · Sunbraid · Sunfall · Sunset · Supernova ·
+Synthwave Sunset · Thermal Bloom · Tornado · Verdant Hills · Vesper Chrysalis · Void Ember ·
+Voltage Storm · Waves · Winter · Wolfhour
 
 ## Voice
 

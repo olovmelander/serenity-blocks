@@ -7,7 +7,7 @@ measurements of the songs the game ships. **This file comes first for every new 
 [SUNO_AMBIENT_TECHNO_PROMPTS_2026-12.md](SUNO_AMBIENT_TECHNO_PROMPTS_2026-12.md) stay as the record
 of what the songs in the game were made from.
 
-**Status (2026-12-06):** 17 songs from this file are in the game, among them the three themes that
+**Status (2026-12-06):** 18 songs from this file are in the game, among them the three themes that
 had no song of their own. See *Recorded 2026-12-06*.
 
 ## The brief
@@ -95,15 +95,17 @@ and 104).
 
 ## Recorded 2026-12-06
 
-17 songs were recorded from this file and are in the game:
+18 songs were recorded from this file and are in the game:
 - **The three that had no song:** Tornado, Voltage Storm and Void Ember. No theme plays Blood Moon's song now.
 - **Forest:** the first song a new player hears.
-- **13 replaced takes:** Astral Weave, Chromatic Impasto, Crystal Cave, Fluid Dreams, Geode, Lunara,
-  Murmuration, Neon Dusk, Parhelion, Rainbark, Starlight, Sunbraid and Vesper Chrysalis.
+- **14 replaced takes:** Astral Weave, Chromatic Impasto, Crystal Cave, Fluid Dreams, Geode, Halcyon
+  Apex, Lunara, Murmuration, Neon Dusk, Parhelion, Rainbark, Starlight, Sunbraid and Vesper Chrysalis.
 
 The takes they replaced, and five older recordings no theme used, are in `old-songs/2026-12-06/`
 (see `old-songs/README.md`). Since that day every song file is named after its theme id
-(`forest.mp3`, `geode.mp3`, `parhelion.mp3`). The titles stayed, so saved song choices still hold.
+(`forest.mp3`, `geode.mp3`, `parhelion.mp3`), and every song has its theme's name as the game
+shows it: Echoes of the Soul became Forest, Ocean Deep became Ocean, Geode Crystalline became
+Geode and Ethereal Echoes became Parhelion. Saved song choices carry over.
 The audit below describes the songs as they were before.
 
 | Theme | Song | Length | Top (dB > 2 kHz) | Bass (dB) | Shape | Verdict |
@@ -112,12 +114,13 @@ The audit below describes the songs as they were before.
 | Chromatic Impasto | Chromatic Impasto | 3:40 | -43 | -5.8 | steady, fades out | fits |
 | Crystal Cave | Crystal Cave | 3:53 | -46 | -4.1 | steady, fades out | fits |
 | Fluid Dreams | Fluid Dreams | 4:39 | -27 | -4.3 | steady | fits |
-| Forest | Echoes of the Soul | 3:50 | -38 | -5.6 | steady | fits (no longer loops every 1:48) |
-| Geode | Geode Crystalline | 3:40 | -44 | **-9.2** | steady | close (thin bass) |
+| Forest | Forest | 3:50 | -38 | -5.6 | steady | fits (no longer loops every 1:48) |
+| Geode | Geode | 3:40 | -44 | **-9.2** | steady | close (thin bass) |
+| Halcyon Apex | Halcyon Apex | 3:30 | -41 | -5.0 | steady | fits |
 | Lunara | Lunara | 3:38 | -37 | -4.4 | steady | fits |
 | Murmuration | Murmuration | 3:49 | -35 | -2.6 | steady | fits |
 | Neon Dusk | Neon Dusk | 3:33 | **-21** | -3.9 | steady | **still bright** |
-| Parhelion | Ethereal Echoes | 3:49 | -29 | -1.8 | steady | fits |
+| Parhelion | Parhelion | 3:49 | -29 | -1.8 | steady | fits |
 | Rainbark | Rainbark | 4:37 | -29 | -4.1 | quiet first minute, then steady | fits |
 | Starlight | Starlight | 3:45 | -36 | -4.1 | steady | fits |
 | Sunbraid | Sunbraid | 3:32 | -35 | -2.9 | steady | fits |
@@ -447,7 +450,7 @@ vocals, singing, choir, humming, spoken word, hi-hats, snare, claps, breakbeat, 
 
 ## Forest
 `forest` · the old wood on a firefly night: spruce, pine and birch along a moonlit ride, an owl,
-foxfire on the stumps, five airs. The starter theme. Song: **Echoes of the Soul**.
+foxfire on the stumps, five airs. The starter theme. Song: **Forest**.
 **Lane:** heartbeat, 64 BPM · **Motor:** a five-note felted piano figure that loops and shifts one
 note at a time · **Now:** close, but 1:48 long and the only song a new player owns, so it repeats.
 Aim for 4–5 minutes.
@@ -479,7 +482,7 @@ vocals, singing, choir, humming, spoken word, drums, hi-hats, snare, claps, buil
 ## Geode
 `geode` · inside a great hollow geode: a warm agate heart at the far end, druzy in every jewel
 colour, crystal clusters that ring and keep light; the minerals turn by the clock.
-Song: **Geode Crystalline**.
+Song: **Geode**.
 **Lane:** drift, 70 BPM · **Motor:** low marimba and vibraphone interlocking, one note changing at a
 time · **Now:** far (-16 dB top, one of the five brightest).
 
@@ -742,7 +745,7 @@ vocals, singing, choir, humming, spoken word, drums, hi-hats, snare, claps, buil
 ## Ocean
 `ocean` · a reef canyon at the edge of the blue: sun shafts wandering over coral and sand, a silver
 school, kelp, and whales, mantas and turtles passing; six hours down to a moonlit sea.
-Song: **Ocean Deep**.
+Song: **Ocean**.
 **Lane:** heartbeat, 62 BPM · **Motor:** a sub-bass tide swelling on a slow eight-beat cycle, and a
 heartbeat heard through water · **Now:** close (-28 dB top).
 
@@ -774,7 +777,7 @@ vocals, singing, choir, humming, spoken word, hi-hats, snare, claps, breakbeat, 
 ## Parhelion
 `parhelion` · the hidden sun and its hounds: the 22° halo and the sundogs round a Vigil Stone that
 hides the sun behind the board, an avenue of menhirs, a moonlit night on the Lower Sun's walk.
-Song: **Ethereal Echoes**.
+Song: **Parhelion**.
 **Lane:** drift, 58 BPM · **Motor:** a repeating low lithophone pattern, like struck stone ·
 **Now:** close (dark and deep, but drops out for about 45 seconds near the end).
 

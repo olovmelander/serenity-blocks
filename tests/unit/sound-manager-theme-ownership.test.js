@@ -42,10 +42,10 @@ afterEach(() => {
 describe('music-linked theme ownership', () => {
     it('does not switch or persist a locked theme from a music callback', async () => {
         const { manager, dropdown } = setup();
-        manager.musicTrack = 'OceanDeep';
+        manager.musicTrack = 'Ocean';
         manager.themeManager.isThemeUnlocked.mockReturnValue(false);
-        await manager.applyAutoThemeChange('OceanDeep');
-        expect(manager.musicTrack).toBe('OceanDeep');
+        await manager.applyAutoThemeChange('Ocean');
+        expect(manager.musicTrack).toBe('Ocean');
         expect(manager.themeManager.switchTheme).not.toHaveBeenCalled();
         expect(manager.settingsManager.save).not.toHaveBeenCalled();
         expect(dropdown.value).toBe('forest');
@@ -62,7 +62,7 @@ describe('music-linked theme ownership', () => {
     it('persists the actual owned fallback, not the requested theme that failed', async () => {
         const { manager, dropdown } = setup();
         manager.themeManager.switchTheme.mockResolvedValue('forest');
-        await manager.applyAutoThemeChange('OceanDeep');
+        await manager.applyAutoThemeChange('Ocean');
         expect(manager.settingsManager.update).toHaveBeenCalledWith({ backgroundTheme: 'forest' });
         expect(dropdown.value).toBe('forest');
     });
@@ -74,7 +74,7 @@ describe('music-linked theme ownership', () => {
             manager.themeManager.themeIntentGeneration += 1;
             return new Promise((resolve) => { pending.push(resolve); });
         });
-        const first = manager.applyAutoThemeChange('OceanDeep');
+        const first = manager.applyAutoThemeChange('Ocean');
         await tick();
         const second = manager.applyAutoThemeChange('Winter');
         await tick();
@@ -94,7 +94,7 @@ describe('music-linked theme ownership', () => {
             manager.themeManager.themeIntentGeneration += 1;
             return new Promise((resolve) => { finish = resolve; });
         });
-        const pending = manager.applyAutoThemeChange('OceanDeep');
+        const pending = manager.applyAutoThemeChange('Ocean');
         await tick();
         manager.themeManager.themeIntentGeneration += 1;
         manager.themeManager.activeThemeName = 'winter';
@@ -107,7 +107,7 @@ describe('music-linked theme ownership', () => {
         const { manager } = setup();
         let finish;
         manager.themeManager.switchTheme.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
-        const pending = manager.applyAutoThemeChange('OceanDeep');
+        const pending = manager.applyAutoThemeChange('Ocean');
         await tick();
         await manager.applyAutoThemeChange('UnknownTrack');
         manager.themeManager.activeThemeName = 'ocean';
@@ -120,7 +120,7 @@ describe('music-linked theme ownership', () => {
         const { manager } = setup();
         let finish;
         manager.themeManager.switchTheme.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
-        const pending = manager.applyAutoThemeChange('OceanDeep');
+        const pending = manager.applyAutoThemeChange('Ocean');
         await tick();
         manager.suspendThemeLinkedMusic();
         manager.themeManager.activeThemeName = 'ocean';
@@ -132,7 +132,7 @@ describe('music-linked theme ownership', () => {
     it('handles a rejected switch without writing an unearned selection or unhandled rejection', async () => {
         const { manager } = setup();
         manager.themeManager.switchTheme.mockRejectedValue(new Error('renderer unavailable'));
-        await expect(manager.applyAutoThemeChange('OceanDeep')).resolves.toBeUndefined();
+        await expect(manager.applyAutoThemeChange('Ocean')).resolves.toBeUndefined();
         expect(manager.settingsManager.update).not.toHaveBeenCalled();
     });
 });

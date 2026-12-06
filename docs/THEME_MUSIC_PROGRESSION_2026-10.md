@@ -13,10 +13,12 @@ Date: 2026-10-08. Status: implemented and verified on the feature branch; native
 > Storm, Void Ember).
 >
 > **Update 2026-12-06:** Tornado, Voltage Storm and Void Ember have recordings of their own, so
-> the collection is **63 recordings and no placeholders**. 14 songs got a new take
+> the collection is **63 recordings and no placeholders**. 15 songs got a new take
 > (`docs/SUNO_HYPNOTIC_PROMPTS_2026-12.md`). Every song file is now named after its theme id,
 > for example `forest.mp3`, `geode.mp3`, `ocean.mp3` and `parhelion.mp3`. Titles were kept, so
-> saved track keys still hold. The replaced takes and the five unassigned recordings below moved
+> saved track keys still hold. Later that day every song took its theme's name (owner): Forest,
+> Ocean, Geode and Parhelion were retitled, the old keys resolve to the new ones, and Forest keeps
+> its key `EchoesOfTheSoul`. The replaced takes and the five unassigned recordings below moved
 > to `old-songs/2026-12-06/`, which does not ship (`old-songs/README.md`). The file names in
 > the inventory below are those of 2026-10-08.
 

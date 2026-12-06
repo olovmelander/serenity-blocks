@@ -1,26 +1,30 @@
 import { THEME_REGISTRY, resolveThemeId } from '../../themes/theme-registry.js';
 
-/** Forest and its soundtrack are the starting collection, including offline fallback. */
+/**
+ * Forest and its soundtrack are the starting collection, including offline fallback. The key
+ * keeps the song's first title, Echoes of the Soul: every save and cloud copy holds it, and
+ * players never see a key. The song itself is titled Forest since 2026-12-06.
+ */
 export const DEFAULT_MUSIC_TRACK = 'EchoesOfTheSoul';
 
 // These recordings already belong to a theme. Every file is named after its theme
-// (public/assets/music/<theme-id>.mp3). Explicit titles preserve saved track keys, including the
-// names which differ from their theme (Forest, Ocean, Geode and Parhelion). A take that is replaced
+// (public/assets/music/<theme-id>.mp3), and every song is titled with its theme's name as the
+// game shows it (owner, 2026-12-06); a retitle retires the old key below. A take that is replaced
 // keeps its title, so its key holds; the old file moves to old-songs/<date>/ (old-songs/README.md).
 const AUTHORED_SONGS = Object.freeze({
-    forest: ['Echoes of the Soul', 'forest.mp3'],
+    forest: ['Forest', 'forest.mp3'],
     'himalayan-peak': ['Himalayan Peak', 'himalayan-peak.mp3'],
     'ice-temple': ['Ice Temple', 'ice-temple.mp3'],
     spring: ['Spring', 'spring.mp3'],
     wolfhour: ['Wolfhour', 'wolfhour.mp3'],
-    ocean: ['Ocean Deep', 'ocean.mp3'],
+    ocean: ['Ocean', 'ocean.mp3'],
     aurora: ['Aurora', 'aurora.mp3'],
     galaxy: ['Galaxy', 'galaxy.mp3'],
     'aether-tides': ['Aether Tides', 'aether-tides.mp3'],
     sunbraid: ['Sunbraid', 'sunbraid.mp3'],
     rainbark: ['Rainbark', 'rainbark.mp3'],
     starlight: ['Starlight', 'starlight.mp3'],
-    geode: ['Geode Crystalline', 'geode.mp3'],
+    geode: ['Geode', 'geode.mp3'],
     bioluminescence: ['Bioluminescence', 'bioluminescence.mp3'],
     'shifting-sands': ['Shifting Sands', 'shifting-sands.mp3'],
     grainfields: ['Grainfields', 'grainfields.mp3'],
@@ -38,7 +42,7 @@ const AUTHORED_SONGS = Object.freeze({
     stillwater: ['Stillwater', 'stillwater.mp3'],
     'blood-moon': ['Blood Moon', 'blood-moon.mp3'],
     'stellar-drift': ['Stellar Drift', 'stellar-drift.mp3'],
-    parhelion: ['Ethereal Echoes', 'parhelion.mp3'],
+    parhelion: ['Parhelion', 'parhelion.mp3'],
     // Recorded for themes that had played the placeholder, titled as the placeholder was, so
     // every saved track key still holds (2026-10-24; prompts in
     // docs/SUNO_PLACEHOLDER_PROMPTS_2026-10.md).
@@ -122,7 +126,10 @@ const themesByTrack = new Map(THEME_MUSIC_CATALOG.map((song) => [song.trackKey, 
  * became "Spring" (both 2026-10-18), "Rainy Window" became "Sunbraid" (2026-10-20), and
  * "Moonrise Summit" became "Sunfall" (2026-10-20). A recording retitled with its theme's
  * name changes key the same way: "Midsommar" became "Summer" (2026-10-25), "Neon District"
- * became "Neon Quarter" and "Nebula Flow" became "Star Cradle" (2026-10-26).
+ * became "Neon Quarter" and "Nebula Flow" became "Star Cradle" (2026-10-26). On 2026-12-06 every
+ * song took its theme's name: "Ocean Deep" became "Ocean", "Geode Crystalline" became "Geode" and
+ * "Ethereal Echoes" became "Parhelion". Forest's song became "Forest" with its key unchanged
+ * (DEFAULT_MUSIC_TRACK).
  */
 const RETIRED_TRACK_KEYS = new Map([
     ['ElectricDreams', 'Murmuration'],
@@ -137,6 +144,9 @@ const RETIRED_TRACK_KEYS = new Map([
     ['Midsommar', 'Summer'],
     ['NeonDistrict', 'NeonQuarter'],
     ['NebulaFlow', 'StarCradle'],
+    ['OceanDeep', 'Ocean'],
+    ['GeodeCrystalline', 'Geode'],
+    ['EtherealEchoes', 'Parhelion'],
 ]);
 
 /**

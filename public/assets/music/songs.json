@@ -96,22 +96,6 @@
     "placeholder": false
   },
   {
-    "themeId": "forest",
-    "trackKey": "EchoesOfTheSoul",
-    "name": "Echoes of the Soul",
-    "file": "forest.mp3",
-    "path": "./assets/music/forest.mp3",
-    "placeholder": false
-  },
-  {
-    "themeId": "parhelion",
-    "trackKey": "EtherealEchoes",
-    "name": "Ethereal Echoes",
-    "file": "parhelion.mp3",
-    "path": "./assets/music/parhelion.mp3",
-    "placeholder": false
-  },
-  {
     "themeId": "fall",
     "trackKey": "Fall",
     "name": "Fall",
@@ -128,6 +112,14 @@
     "placeholder": false
   },
   {
+    "themeId": "forest",
+    "trackKey": "EchoesOfTheSoul",
+    "name": "Forest",
+    "file": "forest.mp3",
+    "path": "./assets/music/forest.mp3",
+    "placeholder": false
+  },
+  {
     "name": "Galaxy",
     "file": "galaxy.mp3",
     "path": "./assets/music/galaxy.mp3",
@@ -137,8 +129,8 @@
   },
   {
     "themeId": "geode",
-    "trackKey": "GeodeCrystalline",
-    "name": "Geode Crystalline",
+    "trackKey": "Geode",
+    "name": "Geode",
     "file": "geode.mp3",
     "path": "./assets/music/geode.mp3",
     "placeholder": false
@@ -272,8 +264,8 @@
   },
   {
     "themeId": "ocean",
-    "trackKey": "OceanDeep",
-    "name": "Ocean Deep",
+    "trackKey": "Ocean",
+    "name": "Ocean",
     "file": "ocean.mp3",
     "path": "./assets/music/ocean.mp3",
     "placeholder": false
@@ -284,6 +276,14 @@
     "name": "Painted Ages",
     "file": "painted-ages.mp3",
     "path": "./assets/music/painted-ages.mp3",
+    "placeholder": false
+  },
+  {
+    "themeId": "parhelion",
+    "trackKey": "Parhelion",
+    "name": "Parhelion",
+    "file": "parhelion.mp3",
+    "path": "./assets/music/parhelion.mp3",
     "placeholder": false
   },
   {

@@ -75,8 +75,8 @@ export function getAvailableSongs() {
 
 /**
  * Converts a display name to an internal key
- * @param {string} name - Display name (e.g., "Ocean Deep")
- * @returns {string} Internal key (e.g., "OceanDeep")
+ * @param {string} name - Display name (e.g., "Rainbow Terraces")
+ * @returns {string} Internal key (e.g., "RainbowTerraces")
  */
 export function nameToKey(name) {
     return THEME_MUSIC_CATALOG.find((song) => song.name === name)?.trackKey

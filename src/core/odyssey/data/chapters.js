@@ -80,7 +80,7 @@ export const CHAPTER_CONFIGS = [
         },
 
         music: {
-            track: 'OceanDeep',
+            track: 'Ocean',
             crossfadeDuration: 4000,
             transitionOutStinger: 'surface-breach',
         },

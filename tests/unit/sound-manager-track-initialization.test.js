@@ -52,7 +52,7 @@ describe('shared music manifest and owner initialization', () => {
         const second = manager.initializeTracks();
         expect(second).toBe(first);
         expect(fetch).toHaveBeenCalledOnce();
-        request.resolve(manifest(['Echoes of the Soul', 'Blood Moon']));
+        request.resolve(manifest(['Forest', 'Blood Moon']));
         expect(await first).toBe(manager);
         expect(await second).toBe(manager);
         expect(manager.trackNames).toEqual(['EchoesOfTheSoul', 'BloodMoon']);
@@ -70,7 +70,7 @@ describe('shared music manifest and owner initialization', () => {
         const second = new SoundManager();
         const pending = [first.initializeTracks(), second.initializeTracks(), loadSongs()];
         expect(fetch).toHaveBeenCalledOnce();
-        request.resolve(manifest(['Echoes of the Soul', 'Ocean Deep']));
+        request.resolve(manifest(['Forest', 'Ocean']));
         await Promise.all(pending);
         expect(first.musicTrack).toBe('EchoesOfTheSoul');
         expect(second.trackNames).toEqual(first.trackNames);
@@ -80,14 +80,14 @@ describe('shared music manifest and owner initialization', () => {
 
     it('returns the fallback after an HTTP failure and retries on a later request', async () => {
         fetch.mockResolvedValueOnce({ ok: false, status: 503 })
-            .mockResolvedValueOnce(manifest(['Ocean Deep']));
+            .mockResolvedValueOnce(manifest(['Ocean']));
         const manager = new SoundManager();
         await manager.initializeTracks();
         expect(manager.trackNames).toEqual(['EchoesOfTheSoul']);
         expect(manager.pendingTrackInitialization).toBeNull();
         await manager.initializeTracks();
         expect(fetch).toHaveBeenCalledTimes(2);
-        expect(manager.trackNames).toEqual(['EchoesOfTheSoul', 'OceanDeep']);
+        expect(manager.trackNames).toEqual(['EchoesOfTheSoul', 'Ocean']);
     });
 
     it('shares a failed request fallback and permits a later network retry', async () => {
@@ -96,8 +96,8 @@ describe('shared music manifest and owner initialization', () => {
         const first = loadSongs();
         expect(loadSongs()).toBe(first);
         request.reject(new Error('Offline'));
-        expect((await first)[0].name).toBe('Echoes of the Soul');
-        expect((await loadSongs()).map((song) => song.name)).toEqual(['Echoes of the Soul', 'Aurora']);
+        expect((await first)[0].name).toBe('Forest');
+        expect((await loadSongs()).map((song) => song.name)).toEqual(['Forest', 'Aurora']);
         expect(fetch).toHaveBeenCalledTimes(2);
     });
 
@@ -124,10 +124,10 @@ describe('shared music manifest and owner initialization', () => {
         const replacement = manager.initializeTracks();
         expect(replacement).not.toBe(retired);
         expect(fetch).toHaveBeenCalledOnce();
-        request.resolve(manifest(['Ocean Deep']));
+        request.resolve(manifest(['Ocean']));
         await Promise.all([retired, replacement]);
         expect(dropdown.appendChild).toHaveBeenCalledTimes(2);
-        expect(manager.trackNames).toEqual(['EchoesOfTheSoul', 'OceanDeep']);
+        expect(manager.trackNames).toEqual(['EchoesOfTheSoul', 'Ocean']);
         expect(manager.pendingTrackInitialization).toBeNull();
     });
 });
