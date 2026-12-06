@@ -276,6 +276,9 @@ with the clouds … feel totally disconnected to the world with mountains ocean 
 
 ## §4. The planetrise (2026-10-24)
 
+*(Superseded by §10, 2026-12-06: the giant no longer rises. It hangs at one place and fades up
+on its own beat, once the view is off the Earth.)*
+
 **What changed.**
 
 - **The geometry.** The Earth's limb always lies below the level line, and the ringed giant's seat
@@ -751,3 +754,63 @@ The planetrise test now also pins the draw order (stars < body < rings < air < t
 ![Before (left) and after (right) at p 0.760, 0.766 and 0.772: the giant comes up from behind the limb, the aurora in front of it](images/odyssey-into-space-2026-10-31/planetrise-behind-earth.jpg)
 
 ![The rings at p 0.785, before (left: a star drawn over the ring) and after](images/odyssey-into-space-2026-10-31/rings-over-stars.jpg)
+
+## §10. The giant never moves: no planetrise, its own beat (2026-12-06)
+
+Olov, from the live game (chapter 6, the orb map): *"i dont want this planet to like drift in like
+it does, we need to do this smarter when we travelling out to space."*
+
+**Why it drifted.** Since §4 the giant rose by scroll progress on a 38° arc, from a point behind
+the limb to its seat (`riseDeg`, `riseSlant`, the `rise` window). On the real camera it slid from
+ndc (0.52, -0.87) to (0.15, -0.17), 21° up against the stars, while the camera turned only a few
+degrees. The stars stood still and the planet moved through them.
+
+**The planetrise without moving, tried and dropped.** A real planetrise needs no motion: the
+planet hangs still and the limb sinks under it as the eye climbs. That needs the giant at least
+20° below the level (the limb is at -9.6° at p 0.745 and the giant must be behind it while it
+fades up). It was built and it worked: the rings came up over the edge first, then the body, at
+one place. But the run into the hole (orbs 45-48) looks ~12° up, with the hole in the middle, so
+its frame ends ~21° below the level and the giant left the frame of the three heroes. Olov: *"Now
+the hero frame with the galaxy, black hole and the gas giant does not work, we only see the galaxy
+and the black hole, not the gas giant."* Given the choice, he kept the frame and gave up the rise.
+
+**What changed:**
+- **One place, from the first frame.** The giant hangs at its seat, the place solved on 2026-10-20
+  for the lower right of the frame on the run into the hole (`PLANET_WORLD_SEAT`, unchanged). It
+  is posed once (`resolvePlanetSeat`): one place, one pole, one size. The arc and its machinery
+  are gone: `rise`, `riseDeg`, `riseSlant`, `orbitEarthAt().planetRise`, `resolvePlanetRiseTurn`,
+  `resolvePlanetRisePlace`, and the hero places `planetBelow`, `planetRiseCentre` and
+  `planetRiseAxis`.
+- **Its own beat** (`DEEP_SPACE_BEATS.giant`, [0.23, 0.30] of the Space span). While the view
+  leans over the Earth (to ~p 0.776), the seat lies in the middle of the frame, behind the rail and
+  its orbs. Faded up there after dark, as it was before the arc, it would stand behind them; the
+  rings overlapped the rail by 0.24 ndc heights. So it fades up once the view has lifted clear and
+  the aurora is out:
+  - none at the L38 park (p 0.7808);
+  - it fades in on the glide to L39, whose view is the giant's own;
+  - it is whole at the L39 park (p 0.7899);
+  - then the Milky Way (0.30), the gas, the hole's light.
+
+  Each hero has its own stretch now: the Earth and the aurora at orbs 35-38, the giant at 39,
+  the galaxy at 40-41, the hole from 42. Headless callers still see it by the summit window.
+- Everything else is main's: the lean, the aurora, the Milky Way, the orb views
+  (`CHAPTER_6_SHOTS`) and the close-ups. The close-ups of orbs 37 and 38 now show the orb, the
+  Earth with its aurora and the galaxy, with no giant yet. Orb 35's close-up no longer has a ring
+  tip at its bottom edge.
+
+**Measured** (tests/unit/odyssey-planetrise.test.js, now the giant's reveal):
+- invisible at the L38 park, whole at L39's;
+- one place from the summit to the end of the chapter;
+- wholly above the Earth's edge whenever it shows;
+- while it fades, its rings stay clear of the rail and of every orb at 16:9 and 4:3;
+- the draw order of §9 still holds.
+
+odyssey-ch6-hero-framing.test.js:
+- holds it to one place, with any orb eye, moving against the sky only by parallax;
+- keeps all three heroes in the frame on the run into the hole, as before.
+
+odyssey-deep-space-beats.test.js puts the giant's beat first, after the aurora.
+
+![Top: main, the giant rising from the Earth's edge and climbing up through the stars. Bottom: now, the same stations (p 0.762, 0.774, 0.780, 0.786, 0.792, 0.800): the Earth and its aurora alone, then the giant fading up at its one place (0.780-0.786), and from there the frame as on main](images/odyssey-into-space-2026-12-06/giant-one-place-before-after.jpg)
+
+![Now, the run into the hole (p 0.836, 0.844, 0.853): the galaxy upper left, the black hole, the giant lower right](images/odyssey-into-space-2026-12-06/giant-hero-frame.jpg)

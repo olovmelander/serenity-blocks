@@ -27,7 +27,7 @@ describe('Cosmic Expanse chapter environment (creative plan ch6)', () => {
         group.userData.chapterOpacity = 0.4;
         updateCosmicExpanseEnvironment(group, 0.016, 1.0, camera, cp[6] - 0.001);
         expect(planet()).toBeGreaterThan(0.99);
-        // Early in the chapter (the rise), the crossfade's weight as before.
+        // Early in the chapter, the crossfade's weight as before.
         updateCosmicExpanseEnvironment(group, 0.016, 1.0, camera, cp[5] + ((cp[6] - cp[5]) * 0.2));
         expect(planet()).toBeLessThan(0.41);
     });
@@ -116,11 +116,8 @@ describe('Cosmic Expanse chapter environment (creative plan ch6)', () => {
 
         [0, 1].forEach((progress) => {
             updateCosmicExpanseEnvironment(group, 0.016, 1.0, null, progress);
-            // At the chapter's first frame the giant still hangs behind the Earth's limb, below
-            // its seat, unseen (the planetrise; tests/unit/odyssey-planetrise.test.js keeps it
-            // there): it is held to the frame once it has risen.
-            const heroes = progress === 0 ? [blackHole, galaxy] : [blackHole, heroPlanet, galaxy];
-            heroes.forEach((hero) => {
+            // The giant hangs at its one place from the first frame (no planetrise since 2026-12-06).
+            [blackHole, heroPlanet, galaxy].forEach((hero) => {
                 expect(offAxis(hero)).toBeLessThan(40);
             });
         });
@@ -207,7 +204,7 @@ describe('Cosmic Expanse chapter environment (creative plan ch6)', () => {
                 });
         });
 
-        it('shows only the giant, the twilight stars and the aurora carry as the giant rises', () => {
+        it('shows only the giant, the twilight stars and the aurora carry as the giant fades up', () => {
             const group = createCosmicExpanseEnvironment({ particleCount: 200, ambient: CH6_AMBIENT_ALL });
             group.userData.chapterOpacity = 1;
             // Camera is null here, so `approach` falls back to the progress value — which
@@ -229,7 +226,7 @@ describe('Cosmic Expanse chapter environment (creative plan ch6)', () => {
             // (The aurora is the Earth below's since 2026-10-24: composition/odyssey-orbit-earth.js.)
             expect(group.userData.voidSky.visible).toBe(false);
             expect(group.userData.diskLight.intensity).toBe(0);
-            // ...and by the window's end the giant is fully risen.
+            // ...and by the window's end the giant is fully up.
             updateCosmicExpanseEnvironment(group, 0.016, 1.0, null, summitEnd);
             expect(group.userData.heroPlanet.userData.planet.material.opacity).toBeGreaterThan(0.95);
         });
