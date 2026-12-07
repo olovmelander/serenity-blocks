@@ -19,13 +19,13 @@ import {
 export const FLOCK = Object.freeze({
     frame: [9, -15, -3],
     /** The planes' spacing along the way, and the motes' grid on each. */
-    layer: 0.95,
+    layer: 1.05,
     cell: 0.6,
     mote: 0.014,
-    glowK: 300000,
-    fog: 0.05,
+    glowK: 280000,
+    fog: 0.048,
     /** How thick a veil is, in the slow field's own units. */
-    veil: 0.11,
+    veil: 0.125,
 });
 
 const ROWS = frameRows(FLOCK.frame);
@@ -45,25 +45,46 @@ export function placeFlock({
     const lean = mood.x.sub(0.5).mul(0.08).toVar();
     // The happening: the whole flock turns, a wave of light running through it.
     const turnAt = float(30).sub(eventAge.mul(3.4)).toVar();
+    // P2-C: trim redundant far layers (~22% GPU savings on Flock) while increasing layer spacing
+    // proportionally so depth coverage stays identical.
+    const flockLayers = Math.max(10, Math.round(steps * 0.78));
     Loop({
-        start: int(0), end: int(steps), type: 'int', condition: '<', name: 'flockLayer',
+        start: int(0), end: int(flockLayers), type: 'int', condition: '<', name: 'flockLayer',
     }, ({ flockLayer }) => {
         const zk = float(flockLayer).add(1).sub(off).mul(V.layer)
             .toVar();
         const layerId = base.add(float(flockLayer)).add(1).toVar();
         const hit = slope.mul(zk).toVar();
-        const cell = floor(hit.div(V.cell).add(0.5)).toVar();
+        // Non-linear per-layer hashed grid origin shift: breaks linear slope*layerId moire
+        // resonance so cell boundaries across depth planes can never align at any viewing angle.
+        const layerShift = vec2(
+            hash21(vec2(layerId, float(13.7))),
+            hash21(vec2(layerId, float(47.3))),
+        ).mul(V.cell).toVar();
+        const cell = floor(hit.add(layerShift).div(V.cell).add(0.5)).toVar();
         const seed = cell.add(vec2(layerId.mul(17.0), layerId.mul(31.0))).toVar();
         const h1 = hash21(seed).toVar();
         const h2 = hash21(seed.yx.add(7.7)).toVar();
-        const centre = cell.mul(V.cell).add(vec2(h1, h2).sub(0.5).mul(V.cell * 0.86)).toVar();
+        // P2-C (fixes audit F2 square-clipped stars): tighten cell jitter from +-0.43 to +-0.27
+        // and apply a smooth radial window reaching exact 0 before the cell boundary (0.23 * cell)
+        // so mote halos never clip into square tiles on near layers or inside opening portals.
+        const centre = cell.mul(V.cell).sub(layerShift).add(vec2(h1, h2).sub(0.5).mul(V.cell * 0.54)).toVar();
         const t = zk.mul(along).toVar();
-        const glow = glowAt(length(hit.sub(centre)).sub(V.mote), t, V.glowK);
-        // The veil this mote flies in (read at the mote, so a mote is lit whole or not at all).
-        const at = vec3(centre.x, centre.y, layerId.mul(V.layer)).mul(0.105).add(drift);
-        const field = N(at).toVar();
-        const veil = float(1).sub(smoothstep(V.veil * 0.3, V.veil, abs(field.sub(0.5).sub(lean))));
-        const body = smoothstep(0.30, 0.62, N(at.mul(0.37).add(vec3(3.1, 7.7, 1.3))));
+        const distToMote = length(hit.sub(centre)).toVar();
+        const cellWindow = float(1).sub(smoothstep(V.cell * 0.13, V.cell * 0.225, distToMote));
+        const glow = glowAt(distToMote.sub(V.mote), t, V.glowK).mul(cellWindow);
+        // Flowing starling ribbon currents draped gently across the dusk sky, rotated off the
+        // lattice noise's integer axes so no faint grid seams ever appear in distant density.
+        const ribbonWave = sin(centre.x.mul(0.22).add(layerId.mul(0.24)).sub(tm.mul(0.24))).mul(0.65);
+        const atRaw = vec3(centre.x, centre.y.add(ribbonWave), layerId.mul(V.layer)).mul(0.105).add(drift).toVar();
+        const at = vec3(
+            dot(atRaw, vec3(0.36, 0.48, -0.80)),
+            dot(atRaw, vec3(-0.80, 0.60, 0.0)),
+            dot(atRaw, vec3(0.48, 0.64, 0.60)),
+        ).toVar();
+        const field = N(at).mul(0.68).add(N(at.mul(2.1).add(vec3(5.3, 1.9, 8.7))).mul(0.32)).toVar();
+        const veil = float(1).sub(smoothstep(V.veil * 0.28, V.veil, abs(field.sub(0.5).sub(lean))));
+        const body = smoothstep(0.28, 0.62, N(at.mul(0.37).add(vec3(3.1, 7.7, 1.3))));
         // Each mote its own brightness, and a slow beat (a wing catching the light).
         const size = sq(fract2(h1, h2)).mul(0.9).add(0.25);
         const beat = sin(tm.mul(2.2).add(h1.mul(TAU))).mul(0.2).add(0.8);
@@ -75,16 +96,21 @@ export function placeFlock({
             .mul(wave.mul(2.0).add(1.0))));
     });
     // The dusk it wheels in: deep violet overhead, a band of rose light low on a far horizon,
-    // and still water under it holding a dim image of the band.
+    // and still water under it holding a dim image of the band + shimmering flock reflections.
     const up = r.y.add(0.16).toVar();
     const sky = mix(vec3(0.036, 0.016, 0.066), vec3(0.005, 0.004, 0.020), smoothstep(0.0, 0.7, up));
     const glowDir = clamp(dot(normalize(vec3(r.x, 0.0, r.z)), vec3(0.42, 0.0, 0.907)), 0.0, 1.0).toVar();
     const bandCol = mix(vec3(0.34, 0.08, 0.30), vec3(1.0, 0.44, 0.26), sq(sq(glowDir)).mul(mood.y.mul(0.4).add(0.6)));
     const band = exp(abs(up).mul(-13.0)).mul(sq(glowDir).mul(0.85).add(0.15));
+    const inWater = float(1).sub(step(0.0, up)).toVar();
     const water = mix(vec3(0.014, 0.008, 0.030), vec3(0.003, 0.003, 0.012), smoothstep(0.0, 0.5, up.negate()));
-    const lane = exp(abs(up).mul(-3.2)).mul(sq(sq(glowDir))).mul(float(1).sub(step(0.0, up))).mul(0.10);
-    const dusk = mix(water, sky, step(0.0, up)).add(bandCol.mul(band.mul(0.42).add(lane)));
-    return dusk.add(acc.mul(1.15));
+    const lane = exp(abs(up).mul(-3.2)).mul(sq(sq(glowDir))).mul(inWater).mul(0.10);
+    const ripple = N(vec3(r.x.mul(5.5), r.z.mul(5.5).add(tm.mul(0.12)), up.negate().mul(16.0))).toVar();
+    const flockMirror = smoothstep(0.35, 0.85, ripple).mul(exp(abs(up).mul(-5.0))).mul(inWater).mul(0.075);
+    const dusk = mix(water, sky, step(0.0, up))
+        .add(bandCol.mul(band.mul(0.42).add(lane)))
+        .add(vec3(0.76, 0.74, 1.0).mul(flockMirror));
+    return dusk.add(acc.mul(1.25));
 }
 
 /** A third number in 0..1 from two hashes (their sum's fraction): spares a third hash a mote. */

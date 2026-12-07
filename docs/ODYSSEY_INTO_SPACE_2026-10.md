@@ -794,7 +794,7 @@ and the black hole, not the gas giant."* Given the choice, he kept the frame and
   Each hero has its own stretch now: the Earth and the aurora at orbs 35-38, the giant at 39,
   the galaxy at 40-41, the hole from 42. Headless callers still see it by the summit window.
 - Everything else is main's: the lean, the aurora, the Milky Way, the orb views
-  (`CHAPTER_6_SHOTS`) and the close-ups. The close-ups of orbs 37 and 38 now show the orb, the
+  (`CHAPTER_6_SHOTS`; retired 2026-12-07 for one held frame, §15) and the close-ups. The close-ups of orbs 37 and 38 now show the orb, the
   Earth with its aurora and the galaxy, with no giant yet. Orb 35's close-up no longer has a ring
   tip at its bottom edge.
 
@@ -1065,3 +1065,228 @@ same numbers; the console is clean on both.
   progress, as every seam's does.
 
 ![Top: before, the move from orb 43 to orb 47: the frame before the click, and the next one. Bottom: now, the same two frames and the glide after them](images/odyssey-into-space-2026-12-06/hole-handover-before-after.jpg)
+
+## §13. The hole holds still on the drift toward it (2026-12-07)
+
+Olov, after the look-around fix: "the black hole still moves around a bit while we drift towards
+it, and it also have som kind of small reshape at one certain point, like something locks and it
+shanges the shape and alignment a little. that is not smooth."
+
+The "one certain point" was the 6→7 swap (p 0.8487, between orbs 46 and 47): chapter 7's hole
+took over with three things of its own that chapter 6's omen did not share.
+
+- **The disk's tilt.** Chapter 7's hole turned slowly about the view axis by the clock (up to
+  3.4°); the omen never did. In the frame of the swap the disk turned by however far the clock had
+  got: 1.1° half a minute into a session. The turn is gone (`poseGreatHole`).
+- **The gas.** Each lens ran its own phase for the disk's flow, advanced only while it drew, so the
+  whole pattern of the gas changed in that frame. The phase now runs on the hole's one clock, with
+  its life (`diskTurns`, odyssey-great-hole-lens.tsl.js), and a lens takes that clock over on the
+  frame after the other stops drawing (it waited 150 ms).
+- **The bend of the sky.** The omen bends the stars round itself (OMEN_LENS, 0.45 over a reach of
+  0.6), and the board stops reading its target at the swap. Chapter 7's target carried no
+  strength, and the post's chapter-7 lens rises with the director's chapter-7 weight, which is nil
+  at the seam's start: the bend fell to nothing within half a second, then grew back across the
+  seam. Chapter 7's target now carries the omen's lens to chapter 7's start, where its own has come
+  up to it (`greatHoleLensCarry`).
+
+"Moves around a bit": the hole is seated on the camera's aim, and that aim swayed with the
+breathing (the eye moves half a unit while looking at a point thirty-odd units ahead) and rolled
+with it. The hole swayed against the stars and the giant every four to five seconds while
+everything else far away held still. The aim it is seated on now leaves the breathing's sway and
+roll out (`getAimCamera`), as it leaves the look around out: the breathing moves the view over the
+hole and the stars alike.
+
+### Measured
+
+The real game, idle drift from orb 46 to the mouth, pointer at 62 % of the width:
+
+| | Before | Now |
+|---|---|---|
+| The disk's tilt at the swap | 1.145° in one frame | 0.001° |
+| The hole (crop) between the two frames of the swap | mean change 25.4 (neighbours 3–7), luma 104 → 88 | 3.4 (neighbours 3.1–3.4), 99.4 → 99.3 |
+| The hole's brightness over the second after the swap | 88 → 80 | 99.3 → 98.7 |
+| The post lens after the swap | 0.45 → 0.00 in 0.5 s | 0.45 held |
+| The hole's sway against the stars, across (rms, orbs 46–47 / 47–48 / 48–mouth) | 0.078° / 0.067° / 0.033° | 0.011° / 0.020° / 0.007° |
+| The same, up and down | 0.040° / 0.043° / 0.040° | 0.019° / 0.048° / 0.022° |
+
+### Tests
+
+`odyssey-hole-look-around.test.js`: the aim leaves the breathing out; neither disk turns by the
+clock at the swap; the gas hands over in phase on the next frame; the post lens holds through the
+swap into chapter 7's own.
+
+(The sway is what is left once a smooth curve is taken out of each stretch. From orb 47 to 48 the
+rail's own turn bends more than that curve follows, so up and down shows no gain there.)
+
+### Left as it is
+
+- The hole still turns slowly against the stars as the rail's aim turns: 2.2° down from orb 47 to
+  48 and 4.3° from 48 to the mouth, smoothly. It is seated on the rail's aim so that the rail runs
+  into its middle; holding it still against the stars would take the rail's end off it. (Superseded the
+  same day: the owner chose the hole that holds still, §14.)
+
+## §14. The hole hangs in one place (2026-12-07)
+
+**Adopted the same day.** Olov, after the trial: "I like this hanging". It is the default;
+`?odysseyHoleHangs=0` shows the path-locked hole it replaced.
+
+Olov: "the black hole still moves around a bit and not feel as stable as the galaxy and the gas
+giant." What is left after §13 is the hole's design. Chapter 6's omen rides the path (owner
+2026-10-19 and 10-22) and chapter 7's hole is held on the rail's aim, so the hole goes wherever the
+rail's end goes. The rail's end is a near point: the eye rides above the rail and the rail bends,
+so its direction swings ~13° across the sky between orb 40 and the mouth. The galaxy is a fixed
+direction and the giant one point in the world. No far hole can both hold still against the stars
+and keep the rail's end in its middle.
+
+`odyssey-great-hole-place.js` hangs the hole at ONE world point,
+`GREAT_HOLE_WORLD_SEAT`. That point is solved in the real game from the camera lock at orb 48, where
+the run-in begins, so the dive starts exactly as before. Only the direction is new: the distance
+and the size on screen are each chapter's own as before. Across the run-in (orb 48 to the mouth) it
+eases onto the camera lock, and from the mouth on it is the lock.
+
+### Measured (real game, idle drift, pointer centred)
+
+| The hole against the stars, per trip | Path-locked | Hanging | The giant |
+|---|---|---|---|
+| 44 → 45 | 0.95° | 0.09° | 0.21° |
+| 45 → 46 | 3.65° | 0.37° | 1.01° |
+| 46 → 47 | 0.94° | 0.27° | 1.03° |
+| 47 → 48 | 2.85° | 0.23° | 1.03° |
+| 37 → 38 (probe) | 10.0° | 0.46° | 0.72° |
+
+At orb 48 the two holes are on the same spot of the screen (−0.317, −0.021 against −0.317, −0.024),
+the swap at the seam is still invisible (0.001°), and the dive is unchanged.
+
+### What it costs
+
+The rail's end leaves the middle. In shadow radii from the centre it is 1.0–1.7 from orb 36 to 43
+(beside the hole), 0.9 at orb 44 (its rim), 0.6 at 45, and inside from orb 46 (0.33, 0.12, 0.24).
+Path-locked it was 0.1–0.3 all chapter.
+
+### The twist at the swap (found on the trial, fixed)
+
+Olov on the trial: "now we have a short twist of the black hole at one point of time." The hanging
+seat levelled the hole on the up of whichever seat camera the chapter handed it. Chapter 6 hands in
+the aim camera, which carries the rail's up. Chapter 7 hands in its close-up camera whenever the
+board's close-up weight is above zero, and that camera is set by its quaternion alone and keeps a
+default up. The weight eases toward zero and never reaches it, so after any orb's close-up chapter 7
+used that camera for good, and at the 6→7 swap the hole's level jumped from the rail's up to world
+up.
+
+| Real game, after an orb's close-up | Before | After |
+|---|---|---|
+| The disk's turn in the swap frame | 4.13° | 0.0007° |
+| The hole's place in the same frame | 0.001° | 0.0007° |
+
+The seat is now levelled on the render camera's up, which both chapters see
+(`resolveGreatHoleHangingSeat`'s `up`). A drive that never opened a close-up did not show the
+twist, which is why the trial's first measurements missed it. Hanging also shortens the first-frame
+step of a move to orb 48: 2.8° path-locked, 0.21° hanging.
+
+### Tests
+
+`odyssey-hole-hangs.test.js` pins the hanging hole: one direction from orb 36 to orb 48, the size
+it had, the swap, the disk level across the swap after a close-up, and the lock from the mouth on.
+`odyssey-ch6-hero-framing.test.js` pins the chapter 6 framing both ways: the hanging hole (toward
+its place from the rail and from an orb's eye, parallax only, the rail's end under two radii off,
+on the shadow from orb 44 and in the middle from orb 46), and the old path-locked checks under
+`setGreatHoleHangs(false)`.
+
+## §15. The hero frame, aligned: one frame from orb 39 into the hole (2026-12-07)
+
+Olov: "the pieces are in place, and now we need to align them. The placement of every element
+must be perfect. Start with the hero shot ... Then follow the path into space and into the black
+hole, and make every view along the way hold up just as well: nothing pops in, jumps or drifts out
+of place. The camera matters as much as the placements: it should move smoothly along the path and
+always frame the key elements well, with the black hole held steady as we approach it."
+
+### What was wrong
+
+The three heroes each hang at one place (§10, §14), but the frame did not. The follow aim rode the
+rail's look-ahead, the rail bends, and each orb had a pan of its own (`CHAPTER_6_SHOTS`, "one hero
+at a time", 2026-11-02). Between orbs 39 and 44 the hole crossed half the window and back, the
+giant left the frame, and the galaxy came in from outside it. The seats had been solved for other
+views, so even from orb 45, where the frame did hold, the giant's rings ran off the right and the
+bottom of the window, its body lay half under the level card, and the galaxy's arm was on the left
+edge.
+
+### One frame
+
+- **The aim** (`CHAPTER_6_HERO_AIM` in `OdysseyCameraController.js`). From 0.17 to 0.305 of the
+  chapter (between orbs 37 and 38, to orb 39) the follow aim turns off the rail onto the one view
+  that holds the hole on its lock's spot of the frame, and stays on it to orb 48. It is applied
+  last in `computeFollowFrame`, after the lean off the Earth, so nothing turns it again. The turn
+  runs with the lift off the Earth (`ORBIT_EARTH_SCHEDULE.leanOut` 0.38). Across the run-in it
+  lets go onto the rail's end with the hole, where the two views already agree.
+- **No pans.** `CHAPTER_6_SHOTS` is gone; `resolveChapterFramingForProgress(6, t)` is zero for the
+  whole chapter. This replaces the per-orb views of 2026-11-02. Each orb's own hero is its
+  close-up's now.
+- **The seats, solved on that frame** in the real game at orb 46 (1464x958): the galaxy upper
+  left, the hole in the middle, the giant lower right, on one diagonal through the hole.
+  `PLANET_WORLD_SEAT` is 979.7 / −439.2 / 688.1 with radius 140 (it was 655.3 / −277.5 / 490.7,
+  radius 133): half as far again from the eye, so it slides 0.05 of the frame over orbs 42 to 48
+  where it slid 0.08, and reads 6.0° at orb 39 and 6.7° at orb 48 (it read ~9°).
+  `GALAXY_SKY_SEAT` is (0.9482, 0.0268, −0.3165) at 9.5° (it was (0.88, −0.02, −0.44) at 10°).
+- **The giant's light** (`PLANET_WORLD_SEAT.lightDepth` 0.675). The giant now stands behind the
+  hole, and lit along the true line from the hole it showed a flat full disc with white rings. Its
+  light is reckoned from 0.675 of the way out to it: from the hole's side of the frame and a little
+  behind, a terminator down the body and the ring's shadow across it, as before.
+- **The giant in front of the hole's light** (`PLANET_WORLD_SEAT.frontOfHole` 0.78,
+  `resolveGiantDrawDepth`). The hole is drawn 900 u from the eye and its lens lies over whatever
+  is drawn behind its light. At the new seat (~1180 u) the growing disk veiled the giant from
+  p 0.867, and its fall into the hole (`GIANT_BLACK_HOLE_INFALL`) played unseen. Every part of the
+  giant is now rasterised no further off than 0.78 of the hole's light on its own line of sight:
+  the same place and size on screen, a nearer depth (`uDepthScale`, one `vertexNode` on the
+  surface, rings, air and moons; `positionWorld` and `normalWorld` are untouched, so light and
+  shadow do not change). 0.78 is where the fall ends, so the two meet without a step. It comes
+  forward between 0.55 and 0.70 of the chapter, where nothing lies between the two depths.
+- **The close-ups** (`CH6_CLOSE_UPS`). Re-keyed to the new seats and to the free frame beside the
+  level card: the giant holds one place beside the orb (orbs 37–40), the galaxy stands 25° out
+  (41–42), and the hole's orbs begin at orb 43, always to the orb's right (`side: 1`).
+
+### Measured (real game, 1464x958, no card; ndc)
+
+| p | Hole before | Hole now | Giant before | Giant now | Galaxy before | Galaxy now |
+|---|---|---|---|---|---|---|
+| 0.790 (orb 39) | −0.35, 0.24 | 0.00, −0.03 | 0.16, −0.24 | 0.43, −0.45 | −1.42, 1.02 | −0.43, 0.41 |
+| 0.800 (orb 40) | 0.20, −0.34 | 0.00, −0.03 | 0.89, −0.86 | 0.45, −0.47 | −0.49, 0.05 | −0.45, 0.43 |
+| 0.810 | 0.52, −0.50 | 0.01, −0.03 | 1.59, −1.14 | 0.46, −0.48 | −0.18, −0.19 | −0.45, 0.44 |
+| 0.825 (orb 44) | 0.10, −0.35 | 0.01, −0.03 | 0.71, −0.85 | 0.47, −0.49 | −0.51, 0.04 | −0.45, 0.46 |
+| 0.845 (orb 46) | −0.01, −0.07 | 0.00, −0.03 | 0.55, −0.54 | 0.49, −0.49 | −0.67, 0.38 | −0.47, 0.46 |
+| 0.860 (orb 48) | 0.00, −0.04 | 0.00, −0.03 | 0.60, −0.54 | 0.51, −0.50 | −0.67, 0.41 | −0.48, 0.47 |
+
+- The hole stays within 0.004 of one spot on a wheel run from p 0.799 to 0.8585, with no step at
+  the 6→7 swap (8.34° to 8.35°).
+- The camera turns at most 0.76° per 0.0005 of progress from the view over the Earth to the run-in
+  (the pans turned up to 3°).
+- The comet's chord crosses the top of the held frame from right to left (ndc y 0.65–0.9 at orbs
+  39–44), over the galaxy's upper edge and clear of the giant.
+- The dive is what it was. From orb 48 the hole grows in the middle to the mouth; the giant stands
+  whole in front of the disk's glow, falls toward the hole from the mouth and slips behind the
+  shadow's edge at p 0.8755; the hole fills the frame at 0.879, the ring of starlight closes, and
+  the fold opens. The rail's 170° hairpin is taken inside the hole (`HAIRPIN_67`).
+
+### Tests
+
+- `odyssey-ch6-one-frame.test.js` (new; replaces `odyssey-ch6-one-hero.test.js`): no pans; the
+  hole on the lock's spot at every orb from 39 to 48 and between them; the galaxy and the giant
+  whole at 1464x958 and 16:9 and inside the frame from 4:3 to 21:9; the diagonal; the frame the
+  same at orb 40 and orb 48; the giant lit from the side; the orb underfoot and the next orb in
+  the frame; the turn under 1.2° per 0.0005; and the giant's draw depth (where it stands until the
+  hole has light, its whole face this side of the light from orb 46 through the fall, no step,
+  true depth at the fall's end).
+- `odyssey-ch6-close-ups.test.js`: each hero whole in the free frame beside the card; the hole on
+  the orb's right whichever side of the rail it lies on.
+- `odyssey-seam-camera-continuity.test.js`: the 6→7 seam's aim limit (7° per 0.001) holds to where
+  the hole is centred (`CH7_FALL.centred`); past it, inside the hole, the limit is 26°.
+- `odyssey-ch6-hero-framing.test.js`: all three heroes inside the frame through the whole chapter.
+
+### Left as it is
+
+- With the level card open the lens shifts to the free frame, so the hole sits at ndc x −0.25 and
+  the giant's outer ring runs under the card. The body stays clear of it.
+- In the hole's close-ups (orbs 43–48) the galaxy's upper arm reaches under the header.
+- The giant's rings and air write no depth, so where the hole's glow is brightest it still lies
+  over them. The body and the moons are in front.
+- `?odysseyHoleHangs=0` no longer shows the picture from before this section: the seats and the
+  aim are solved for the hanging hole.

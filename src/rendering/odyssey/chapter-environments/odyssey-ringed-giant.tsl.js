@@ -28,6 +28,7 @@ import {
     asin,
     atan,
     cameraPosition,
+    cameraProjectionMatrix,
     clamp,
     cos,
     dot,
@@ -46,6 +47,7 @@ import {
     normalize,
     oneMinus,
     positionLocal,
+    positionView,
     positionWorld,
     pow,
     sin,
@@ -446,6 +448,8 @@ export function* createRingedGiantTSLSteps(uTime, options = {}) {
         uFlash: uniform(1),
         // The Earth's shadow on it (odyssey-giant-eclipse.js): out of it until the chapter plays it.
         ...createGiantEclipseUniforms(),
+        // The share of its distance from the eye it is drawn at (setDrawDepth): 1 = where it is.
+        uDepthScale: uniform(1),
     };
     const eclipse = { reach: giantEclipseReach(), out: 1 };
     const playEclipse = () => {
@@ -462,6 +466,14 @@ export function* createRingedGiantTSLSteps(uTime, options = {}) {
     const rings = createRings(u, radius);
     yield;
     const air = createAtmosphere(u, radius);
+    // THE DEPTH IT IS DRAWN AT (setDrawDepth). Every part is rasterised at `uDepthScale` of its
+    // distance from the eye, along its own line of sight: a point scaled about the eye projects
+    // onto itself, so the giant keeps its place and its size on screen and only its depth changes.
+    // One factor for all the parts, so they hide one another exactly as at their true depth; the
+    // shading reads the true world position (the varyings are untouched).
+    const clip = cameraProjectionMatrix.mul(vec4(positionView.mul(u.uDepthScale), 1.0));
+    [surface, rings, air].forEach((part) => { part.material.vertexNode = clip; });
+    if (moons) moons.mesh.material.vertexNode = clip;
     return {
         surface,
         rings,
@@ -480,6 +492,14 @@ export function* createRingedGiantTSLSteps(uTime, options = {}) {
         setOut(out) {
             eclipse.out = out;
             playEclipse();
+        },
+        /**
+         * Draw it nearer than it is: at `scale` (0..1] of its distance from the eye, in place on
+         * screen. For a giant that hangs further off than something drawn with a depth of its own
+         * that it should stand in front of (chapter 6: the black hole's disk).
+         */
+        setDrawDepth(scale) {
+            u.uDepthScale.value = Number.isFinite(scale) && scale > 0 ? Math.min(1, scale) : 1;
         },
         /** Per frame: the moons' places on the clock and the player's flash setting. */
         update(time) {

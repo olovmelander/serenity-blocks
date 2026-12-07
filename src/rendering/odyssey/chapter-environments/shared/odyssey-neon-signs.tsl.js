@@ -67,7 +67,9 @@ import {
     neonGlyphFor,
 } from './odyssey-neon-glyphs.js';
 import { SIGN_KIND, mulberry32 } from './odyssey-neon-city-plan.js';
-import { NEON_SPIRE_XZ, neonAir, neonIgnition } from './odyssey-neon-light.tsl.js';
+import {
+    NEON_SPIRE_XZ, neonAir, neonIgnition, neonPortalMask, neonPortalOpacity,
+} from './odyssey-neon-light.tsl.js';
 
 /** Characters a sign can spell (two vec4s of glyph ids). */
 export const NEON_SIGN_MAX_GLYPHS = 8;
@@ -363,9 +365,9 @@ export function createNeonSigns(N, signs, glyphTex) {
         return mix(emit, air.colour, air.amount).add(emit.mul(air.amount).mul(float(1.0).sub(air.amount)).mul(0.3));
     })();
 
-    // The 7->8 carry: the signs arrive through the tunnel's mouth (opacity times the
-    // manager's crossfade weight, which reaches the material as `opacity`).
-    material.opacityNode = materialOpacity.mul(N.seamReveal);
+    // The 7->8 carry: the signs arrive strictly inside the circular portal mouth.
+    material.opacityNode = neonPortalOpacity(N, materialOpacity, vCorner).mul(N.seamReveal);
+    material.alphaTest = 0.005;
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'neon-city-signs';
     mesh.frustumCulled = false;
@@ -415,7 +417,7 @@ export function createNeonSignHalos(N, signs) {
         .mul(float(1.0).sub(smoothstep(0.82, 1.0, air.amount)))
         .mul(pos.w)
         .mul(ign.level.mul(0.8).add(0.2).add(ign.front.mul(0.5)));
-    const vLight = varying(tint.rgb.mul(strength), 'vNeonHalo');
+    const vLight = varying(tint.rgb.mul(strength).mul(neonPortalMask(N, pos.xyz)), 'vNeonHalo');
 
     const uOpacity = uniform(1);
     const material = new THREE.MeshBasicNodeMaterial({

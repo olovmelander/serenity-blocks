@@ -345,11 +345,13 @@ describe('the time inside', () => {
         expect(odysseyScrollPace(mid, cp) * CH7_FOLD_STRETCH.rate).toBeCloseTo(outside, 1);
     });
 
-    it('lays the way on out during the dive exactly where it did', () => {
-        // The first node past the inside point used to be orb 50, at 0.8835; it is far on now,
-        // and the reveal keeps its old end.
+    it('lays the way on out after the closing starlight ring pinches and before Orb 49 parks', () => {
+        // P1-C: path reveal waits until the Closing Ring pinches (foldFrom = 0.150, p = 0.8844) so
+        // no bright hairpin rail slashes across the starlight ring, finishing by 0.8894 before Tide park.
         const reveal = resolveOdysseyPathReveal(cp, layout.levelPositions);
-        expect(reveal.start).toBe(resolveBlackHoleInsideProgress(cp));
-        expect(reveal.end).toBeCloseTo(0.8835, 6);
+        expect(reveal.start).toBeGreaterThan(resolveBlackHoleInsideProgress(cp));
+        expect(reveal.start).toBeCloseTo(0.8844, 4);
+        expect(reveal.end).toBeCloseTo(0.8894, 4);
+        expect(reveal.end).toBeLessThan(rig.parkOf(49));
     });
 });

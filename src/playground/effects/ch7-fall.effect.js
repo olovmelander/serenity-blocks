@@ -21,6 +21,22 @@ import {
     createBlackHoleTranscendenceEnvironment,
     updateBlackHoleTranscendenceEnvironment,
 } from '../../rendering/odyssey/chapter-environments/black-hole-transcendence.js';
+import {
+    createCosmicExpanseEnvironment,
+    updateCosmicExpanseEnvironment,
+} from '../../rendering/odyssey/chapter-environments/cosmic-expanse.js';
+import {
+    createUrbanDreamsEnvironment,
+    updateUrbanDreamsEnvironment,
+} from '../../rendering/odyssey/chapter-environments/urban-dreams.js';
+import { resolveOdysseyPathHorizon } from '../../rendering/odyssey/odyssey-path-horizon.js';
+import {
+    CH7_FOLD_ROOMS,
+    resolveFoldRoom,
+    resolveFoldRoomAnchors,
+} from '../../rendering/odyssey/transitions/odyssey-fold-rooms.js';
+import { resolveBlackHoleFall } from '../../rendering/odyssey/transitions/odyssey-black-hole-fall.js';
+import { getLevelRegistry } from '../../core/odyssey/LevelRegistry.js';
 import { OdysseyCameraController } from '../../rendering/odyssey/OdysseyCameraController.js';
 import { OdysseyDirector } from '../../rendering/odyssey/composition/OdysseyDirector.js';
 import { OdysseyPathRenderer } from '../../rendering/odyssey/OdysseyPathRenderer.js';
@@ -73,9 +89,28 @@ export function create({ scene, camera, params }) {
     });
     scene.add(env);
 
+    // Optional `?ch6=1`: mount Chapter 6 (Cosmic Expanse) alongside Chapter 7 to verify the 6->7
+    // gas giant tidal infall into the black hole and pitch-clean shadow live.
+    const ch6Env = params.get('ch6') === '1'
+        ? createCosmicExpanseEnvironment({
+            particleCount: Math.max(100, Math.min(800, Math.floor(num(params, 'particles', 400)))),
+            qualityTier: params.get('tier') || 'High',
+        })
+        : null;
+    if (ch6Env) scene.add(ch6Env);
+
+    // Optional `?city=1`: mount Chapter 8 (Urban Dreams) alongside Chapter 7 to verify the 7->8
+    // portal aperture, upright city alignment, zero near-tower bleed, and Retrosun handoff live.
+    const cityEnv = params.get('city') === '1'
+        ? createUrbanDreamsEnvironment({ qualityTier: params.get('tier') || 'High' })
+        : null;
+    if (cityEnv) scene.add(cityEnv);
+
+    const { levelPositions } = getLevelRegistry().getPresentationLayout();
     const pathRenderer = new OdysseyPathRenderer(scene, { aaa: true });
     pathRenderer.buildPath(pathData);
     pathRenderer.setProgress(cameraProgress);
+    pathRenderer.setHorizon(resolveOdysseyPathHorizon(cameraProgress, chapterPositions, levelPositions));
 
     const director = new OdysseyDirector({ chapterPositions });
     const cameraRig = new OdysseyCameraController(camera, pathCurve, {
@@ -123,6 +158,39 @@ export function create({ scene, camera, params }) {
             directorState = director.update(delta, { ascentProgress: cameraProgress, blendState: blendAt(cameraProgress) });
             driveCamera();
             updateBlackHoleTranscendenceEnvironment(env, delta, time, camera, cameraProgress, directorState);
+            if (ch6Env) {
+                const blend = blendAt(cameraProgress);
+                const w6 = blend.ecotoneWeights?.[6] ?? blend.weights?.[6] ?? 0;
+                ch6Env.userData.chapterOpacity = w6;
+                ch6Env.visible = w6 > 0.002;
+                if (ch6Env.visible) {
+                    updateCosmicExpanseEnvironment(ch6Env, delta, time, camera, cameraProgress, directorState);
+                }
+            }
+            if (cityEnv) {
+                const blend = blendAt(cameraProgress);
+                const w8 = blend.ecotoneWeights?.[8] ?? blend.weights?.[8] ?? 0;
+                cityEnv.userData.chapterOpacity = w8;
+                cityEnv.userData.chapterCoverage = Math.min(1, w8 * 2);
+                cityEnv.visible = w8 > 0 || cameraProgress > chapterPositions[7] - 0.02;
+                updateUrbanDreamsEnvironment(cityEnv, delta, time, camera, cameraProgress, directorState);
+            }
+            const fallNow = resolveBlackHoleFall(cameraProgress, chapterPositions);
+            if (fallNow.fold > 0.001) {
+                const r = resolveFoldRoom(cameraProgress, resolveFoldRoomAnchors(chapterPositions), chapterPositions);
+                const roomA = CH7_FOLD_ROOMS[Math.min(CH7_FOLD_ROOMS.length - 1, Math.floor(r.index))] ?? CH7_FOLD_ROOMS[0];
+                const roomB = CH7_FOLD_ROOMS[Math.min(CH7_FOLD_ROOMS.length - 1, Math.floor(r.index) + 1)] ?? roomA;
+                const m = r.morph ?? 0;
+                pathRenderer.setFoldRailTint(
+                    roomA.cage[0] + ((roomB.cage[0] - roomA.cage[0]) * m),
+                    roomA.cage[1] + ((roomB.cage[1] - roomA.cage[1]) * m),
+                    roomA.cage[2] + ((roomB.cage[2] - roomA.cage[2]) * m),
+                    fallNow.fold * 0.72,
+                );
+            } else {
+                pathRenderer.setFoldRailTint(1, 0.71, 0.35, 0);
+            }
+            pathRenderer.setHorizon(resolveOdysseyPathHorizon(cameraProgress, chapterPositions, levelPositions));
             pathRenderer.setProgress(cameraProgress);
             pathRenderer.update(delta, directorState);
         },
@@ -130,6 +198,14 @@ export function create({ scene, camera, params }) {
             if (window.__CH7_FALL__) delete window.__CH7_FALL__;
             scene.remove(env);
             disposeObject(env);
+            if (ch6Env) {
+                scene.remove(ch6Env);
+                disposeObject(ch6Env);
+            }
+            if (cityEnv) {
+                scene.remove(cityEnv);
+                disposeObject(cityEnv);
+            }
             pathRenderer.dispose();
             director.dispose();
         },

@@ -84,7 +84,10 @@ export function placePaint({
         const gleam = gauss(fract(h.x.mul(0.05).sub(wet.mul(0.11)).add(sh)).sub(0.5).mul(7.0)).mul(event);
         const haze = float(1).sub(exp(t.mul(-V.haze)));
         const lit = mix(pigment.mul(light).add(vec3(1.0, 0.94, 0.86).mul(gleam).mul(0.22)), gloom, haze);
-        const nearFade = smoothstep(V.near, V.near + 2.6, zk);
+        // P2-F (audit C10): ease nearest stroke planes in smoothly (squared ramp over 3.4 u) so
+        // foreground brush strokes arrive with weight instead of translucent ghosting.
+        const nearLin = smoothstep(V.near, V.near + 3.4, zk);
+        const nearFade = nearLin.mul(nearLin);
         const cover = stroke(d, 0.0, aa).mul(step(0.02, width)).mul(nearFade).toVar();
         acc.addAssign(lit.mul(cover).mul(through));
         // Thick paint casts a soft shade on what lies behind it, just under its lower edge.

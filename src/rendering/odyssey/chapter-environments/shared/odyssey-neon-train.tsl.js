@@ -25,6 +25,7 @@ import {
     float,
     floor,
     fract,
+    materialOpacity,
     max,
     mix,
     normalGeometry,
@@ -42,7 +43,7 @@ import {
 import { STREET_Y } from './odyssey-neon-city-plan.js';
 import { NEON_TRAIN, NEON_TRAIN_LINES, resolveNeonTrain } from './odyssey-neon-clock.js';
 import {
-    neonAtmosphere, neonCityPos, neonGlow, neonIgnition,
+    neonAtmosphere, neonCityPos, neonGlow, neonIgnition, neonPortalMask, neonPortalOpacity,
 } from './odyssey-neon-light.tsl.js';
 import { neonSkyLite } from './odyssey-neon-sky.tsl.js';
 import { hash21 } from './odyssey-tsl-noise.js';
@@ -115,6 +116,8 @@ export function createNeonTrain(N) {
         const lights = lampCol.mul(lamps).add(vec3(1.0, 0.72, 0.42).mul(mouth).mul(0.55)).mul(ign.level).mul(N.seamReveal);
         return neonAtmosphere(N, steel.mul(sky.add(bounce)).add(lights), pc, vec3(0.0, 0.0, 0.0));
     })();
+    structureMaterial.opacityNode = neonPortalOpacity(N, materialOpacity, pcStructure);
+    structureMaterial.alphaTest = 0.005;
     const structure = new THREE.InstancedMesh(structureGeometry, structureMaterial, parts.length);
     structure.name = 'neon-train-structure';
     structure.instanceMatrix.setUsage(THREE.StaticDrawUsage);
@@ -207,6 +210,8 @@ export function createNeonTrain(N) {
             .mul(N.seamReveal);
         return neonAtmosphere(N, shell.mul(sky).add(lights), pc, vec3(0.0, 0.0, 0.0));
     })();
+    carMaterial.opacityNode = neonPortalOpacity(N, materialOpacity, pcCar);
+    carMaterial.alphaTest = 0.005;
     cars.material = carMaterial;
     group.add(cars);
 
@@ -236,18 +241,21 @@ export function createNeonTrain(N) {
     ribbonMaterial.uniforms = { uOpacity };
     // From the train's tail back along the line: 0.9 of the train's length again.
     const ribbonLength = aRibbon.w.mul(0.9);
-    ribbonMaterial.positionNode = vec3(
+    const ribbonPos = vec3(
         aRibbon.y.add(positionGeometry.x.mul(T.carWidth * 0.8)),
         ribbonNose.y.add(T.carHeight * 0.52),
         ribbonNose.x.add(aRibbon.z.mul(aRibbon.w.add(positionGeometry.z.mul(ribbonLength)))),
     );
+    ribbonMaterial.positionNode = ribbonPos;
     const ribbonCol = flat(mix(vec3(1.0, 0.3, 0.55), vec3(0.2, 0.8, 1.0), step(0.5, aRibbon.x)), 'vRibbonCol');
+    const ribbonMask = varying(neonPortalMask(N, ribbonPos), 'vRibbonPortal');
     ribbonMaterial.outputNode = Fn(() => {
         const st = uv();
         const across = float(1.0).sub(abs(st.x.sub(0.5)).mul(2.0)).max(0.0);
         const fade = float(1.0).sub(st.y);
         return vec4(ribbonCol.mul(across.mul(across)).mul(fade.mul(fade)).mul(0.22).mul(uOpacity)
-            .mul(N.seamReveal), 0.0);
+            .mul(N.seamReveal)
+            .mul(ribbonMask), 0.0);
     })();
     const ribbons = new THREE.Mesh(ribbonGeometry, ribbonMaterial);
     ribbons.name = 'neon-train-ribbons';

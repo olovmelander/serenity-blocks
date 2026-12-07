@@ -101,13 +101,23 @@ import {
 import { computeTravelFrontier, isHeldAtFrontier } from './odyssey-travel-frontier.js';
 import { resolveOdysseyPathHorizon } from './odyssey-path-horizon.js';
 import { resolveOdysseyPathInflowWeight } from './odyssey-path-inflow.js';
-import { foldRideBetween, plungeTravelExtraMs, resolveBlackHoleFall } from './transitions/odyssey-black-hole-fall.js';
+import {
+    foldRideBetween,
+    plungeTravelExtraMs,
+    resolveBlackHoleFall,
+    resolveBlackHoleInsideProgress,
+} from './transitions/odyssey-black-hole-fall.js';
 import { breachTravelExtraMs, cityRideBetween, cityTravelExtraMs } from './transitions/odyssey-travel-measure.js';
 import { createFoldHypercubes } from './chapter-environments/odyssey-fold-hypercubes.js';
 import { resolveCh1CloseUp } from './odyssey-ch1-close-ups.js';
 import { resolveCh6CloseUp } from './odyssey-ch6-close-ups.js';
 import { prefersReducedMotion } from '../../themes/shared/reduced-motion.js';
-import { foldHypercubeCages } from './transitions/odyssey-fold-rooms.js';
+import {
+    CH7_FOLD_ROOMS,
+    foldHypercubeCages,
+    resolveFoldRoom,
+    resolveFoldRoomAnchors,
+} from './transitions/odyssey-fold-rooms.js';
 import { resolveChapterArrivalProgress, resolveOrbParkProgress } from './odyssey-chapter-arrival.js';
 import { odysseyScrollPace } from './odyssey-scroll-pace.js';
 import {
@@ -180,8 +190,12 @@ export const ODYSSEY_ORB_GLIDE = Object.freeze({
 // ahead, so a close-up turned left put it under the level card, and a levelled one cut it off at
 // the top of the frame; this way the rail runs from the orb up into the hole, with the giant low
 // on the left, clear of the orb's ring.
+// Chapter 7 rides a 671 u stretched spiral turning through all 360 deg of compass headings:
+// looking along the local spiral tangent (+18 deg hero angle) keeps every Fold orb framed ahead
+// of its room's centerpiece instead of snapping 90-180 deg backwards at Orbs 50, 54, and 55 (P2-A).
 const ODYSSEY_FOCUS_ALONG_RAIL = new Map([
     [6, { yaw: THREE.MathUtils.degToRad(-40), level: 0 }],
+    [7, { yaw: THREE.MathUtils.degToRad(18), level: 0.25 }],
     [8, { yaw: THREE.MathUtils.degToRad(30), level: 0.6 }],
 ]);
 
@@ -1095,8 +1109,8 @@ export class OdysseyBoardController {
             chapterPositions: this.presentationLayout.chapterPositions,
             chapterLOD: this.chapterLodEnabled,
             // Tune the fast-scroll velocity threshold in-game: ?odysseyLodFastSpeed=0.004 (higher =
-            // only VERY fast scrolls drop detail; lower = medium scrolls do too). Default 0.001
-            // (must stay below the ~0.0017/frame reachable at the 0.10 maxScrollVelocity cap).
+            // only VERY fast scrolls drop detail; lower = medium scrolls do too). Default 0.00065
+            // (must stay below the ~0.00103/frame reachable at the 0.062 maxScrollVelocity cap).
             lodFastThreshold: Number.parseFloat(readUrlValue('odysseyLodFastSpeed')) || undefined,
         });
         this.environmentManager.configureChapterBuilds(this._chapterBuildGate());
@@ -1401,8 +1415,8 @@ export class OdysseyBoardController {
                 startPosition: revealSeat?.parkProgress ?? this.presentationLayout.levelPositions[0] ?? 0,
                 getReducedMotion: this.getReducedMotion,
                 // Tune scroll FEEL in-game. scrollSpeed = sensitivity (the primary mousepad "too
-                // fast" lever): ?odysseyScrollSpeed=0.05 (slower) .. 0.15 (old). Default 0.09.
-                // maxScrollVelocity = the hard-flick cap: ?odysseyMaxScroll=0.05 .. 0.4. Default 0.10.
+                // fast" lever): ?odysseyScrollSpeed=0.04 (slower) .. 0.15 (old). Default 0.072.
+                // maxScrollVelocity = the hard-flick cap: ?odysseyMaxScroll=0.03 .. 0.4. Default 0.062.
                 scrollSpeed: Number.parseFloat(readUrlValue('odysseyScrollSpeed')) || undefined,
                 maxScrollVelocity: Number.parseFloat(readUrlValue('odysseyMaxScroll')) || undefined,
             },
@@ -3148,8 +3162,11 @@ export class OdysseyBoardController {
         // random tilt in every close-up.
         const up = this.cameraController?.getSceneUp?.(chapterId) ?? new THREE.Vector3(0, 1, 0);
         const p = Math.min(1, Math.max(0, progress));
-        const ahead = getOdysseyPathPointAt(Math.min(1, p + 0.004));
-        const behind = getOdysseyPathPointAt(Math.max(0, p - 0.004));
+        // Inside chapter 7's 15x stretched spiral, +-0.004 spans ~150 u (~70 deg of arc); use a
+        // tighter local tangent sample so the close-up aligns cleanly with the orb's own curve.
+        const step = chapterId === 7 ? 0.0005 : 0.004;
+        const ahead = getOdysseyPathPointAt(Math.min(1, p + step));
+        const behind = getOdysseyPathPointAt(Math.max(0, p - step));
         const along = new THREE.Vector3().subVectors(ahead, behind);
         const { yaw, level } = ODYSSEY_FOCUS_ALONG_RAIL.get(chapterId);
         // Keep the close-up near level in that frame, whatever the rail's climb (by `level`).
@@ -3163,7 +3180,8 @@ export class OdysseyBoardController {
             const env6 = this.environmentManager?.environments?.get(6)?.group?.userData;
             if (env6?.heroPlaces && positions?.[6] > positions?.[5]) {
                 const t = (p - positions[5]) / (positions[6] - positions[5]);
-                // The hole where it will stand for the eye parked here (it rides the rail).
+                // The hole where it will stand for the eye parked here (its one place,
+                // odyssey-great-hole-place.js; on the rail with `?odysseyHoleHangs=0`).
                 const heroes = this._ch6CloseUpHeroes ?? (this._ch6CloseUpHeroes = { omen: new THREE.Vector3() });
                 heroes.planet = env6.heroPlaces.planet;
                 heroes.galaxyDir = env6.heroPlaces.galaxyDir;
@@ -3189,6 +3207,11 @@ export class OdysseyBoardController {
     _syncHeroCamera() {
         const cam = this.camera;
         if (!cam?.userData) return;
+        // The view without the mouse's look around and the breathing
+        // (OdysseyCameraController.getAimCamera): the black hole seats on it, so the cursor turns
+        // the view over the hole instead of dragging the hole to the middle of the screen, and the
+        // breathing sways the view over the hole and the stars alike. Null while neither is on.
+        cam.userData.aimCamera = this.cameraController?.getAimCamera?.() ?? null;
         if (this.cameraController?.isFreeMode?.() !== true) {
             this._heroAnchor = null;
             cam.userData.heroCamera = null;
@@ -3307,6 +3330,23 @@ export class OdysseyBoardController {
         const cp = this.presentationLayout?.chapterPositions;
         const fall = cp ? resolveBlackHoleFall(cameraProgress, cp) : null;
         const fold = fall?.fold ?? 0;
+        // P2-E: harmonize Chapter 7's rail accent subtly with the active Fold room's palette
+        // while inside the Fold, returning to accretion amber during the plunge.
+        if (this.pathRenderer?.setFoldRailTint) {
+            if (fold > 0.001 && cp) {
+                const anchors = resolveFoldRoomAnchors(cp);
+                const r = resolveFoldRoom(cameraProgress, anchors, cp);
+                const roomA = CH7_FOLD_ROOMS[Math.min(CH7_FOLD_ROOMS.length - 1, Math.floor(r.index))] ?? CH7_FOLD_ROOMS[0];
+                const roomB = CH7_FOLD_ROOMS[Math.min(CH7_FOLD_ROOMS.length - 1, Math.floor(r.index) + 1)] ?? roomA;
+                const m = r.morph ?? 0;
+                const cr = roomA.cage[0] + ((roomB.cage[0] - roomA.cage[0]) * m);
+                const cg = roomA.cage[1] + ((roomB.cage[1] - roomA.cage[1]) * m);
+                const cb = roomA.cage[2] + ((roomB.cage[2] - roomA.cage[2]) * m);
+                this.pathRenderer.setFoldRailTint(cr, cg, cb, fold * 0.72);
+            } else {
+                this.pathRenderer.setFoldRailTint(1, 0.71, 0.35, 0);
+            }
+        }
         // Until the first fold frame the cubes (made hidden at startup, so they compiled with the
         // board) wait; their clock starts on that frame, as it did when they were made on it.
         if (!this._foldHypercubesLive) {
@@ -4906,8 +4946,16 @@ export class OdysseyBoardController {
 
         this.cameraController.setCurrentPosition(targetProgress);
         // Chapter arrivals retain the authored follow-camera panorama; ordinary
-        // orb selection still brings its node forward for inspection.
-        if (options.focus !== false) {
+        // orb selection still brings its node forward for inspection — EXCEPT when an orb's
+        // physical node sits BEFORE the black hole's event horizon (Orb 49 at 0.8709) while its
+        // park sits INSIDE The Tide (0.8941): focusing on the mouth node would whip the camera
+        // 35.8 u backwards across the 170° hairpin right back out of the black hole (P1-A).
+        const blackHoleInside = resolveBlackHoleInsideProgress(chapterPositions);
+        const crossedBlackHoleHorizon = targetChapter === 7
+            && Number.isFinite(blackHoleInside)
+            && levelProgress < blackHoleInside
+            && targetProgress > blackHoleInside;
+        if (options.focus !== false && !crossedBlackHoleHorizon) {
             // After a ride the eye settles into the close-up; inside a chapter the move is one glide
             // from close-up to close-up, timed by how far the eye has to go (ODYSSEY_ORB_GLIDE).
             let focusDuration = ODYSSEY_ORB_GLIDE.settle;

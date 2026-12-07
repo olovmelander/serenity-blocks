@@ -66,29 +66,29 @@ import { latticeNoise3 } from './shared/odyssey-lattice-noise.js';
 import { createFoldRoomUniforms, foldSpaceColour } from './odyssey-fold-space.tsl.js';
 import { CH7_CLOSING_SKY, closingSkyColour } from './odyssey-closing-sky.tsl.js';
 import { billboardLocal, makeQuadInstancedGeometry } from './shared/odyssey-tsl-billboard.js';
+import { GREAT_HOLE_LOCK } from './odyssey-great-hole-lock.js';
 
 const TAU = Math.PI * 2;
 
-/**
- * Where the great hole hangs relative to the eye (world units), shared by ch7's camera lock and
- * ch6's omen handoff so the two land on the same spot at the 6->7 seam.
- */
-export const GREAT_HOLE_LOCK = Object.freeze({
-    lockDepth: 900,
-    // Screen-anchor bias: where the rail runs into the hole. Olov (2026-10-22): "does the path go
-    // in to the center of the black hole now?" At 150 up / 26 right (the upper-centre third) the
-    // rail's drawn end met the shadow 0.8-1.1 shadow radii below its centre, at the rim, all
-    // through chapter 6. Measured on the real path camera, this places the centre on that end
-    // (within ~0.26 radii from p 0.78 to chapter 6's last node), so the rail climbs into the
-    // middle of the hole; chapter 6's seat (OMEN_SPINE_ANCHOR) is solved from it.
-    upBias: 29,
-    rightBias: 4,
-    shadowRadius: 132,
-});
+export { GREAT_HOLE_LOCK };
 
 const _lockFwd = new THREE.Vector3();
 const _lockUp = new THREE.Vector3();
 const _lockRight = new THREE.Vector3();
+
+/**
+ * The camera the black hole is seated on (2026-12-07): the held free-look camera while the eye
+ * looks around freely (the board's `userData.heroCamera`), else the view without the mouse's look
+ * around and the breathing (`userData.aimCamera`, OdysseyCameraController.getAimCamera), else the
+ * render camera. So neither kind of looking carries the hole, nor does the breathing's sway and
+ * roll: the cursor turns the view over a hole that stays on the rail's end, and the breathing moves
+ * the view over the hole and the stars alike.
+ * @param {THREE.Camera} camera the render camera
+ * @returns {THREE.Camera}
+ */
+export function resolveHeroSeatCamera(camera) {
+    return camera?.userData?.heroCamera ?? camera?.userData?.aimCamera ?? camera;
+}
 
 /**
  * World position of the lock: `lockDepth` ahead of the eye on the CAMERA'S basis (its own
@@ -260,7 +260,10 @@ export function createSingularityWindowTSL(uTime = uniform(0), options = {}) {
                 const frontCol = spectrum.mul(edge).mul(C.front)
                     .add(mix(vec3(...C.frontColour), negative, 0.6).mul(halo).mul(C.halo))
                     .mul(live);
-                body.assign(mix(body, fold, inFold).add(frontCol));
+                // P1-E: ease The Tide's luminance gently up across the opening wave (0.48 -> 1.0)
+                // so the Fold blooms warmly out of the pinched golden starlight instead of jumping +44 luma.
+                const crossingLift = smoothstep(0.0, 0.55, crossing).mul(0.52).add(0.48);
+                body.assign(mix(body, fold.mul(crossingLift), inFold).add(frontCol));
             });
         });
         return body.add(light);
@@ -585,6 +588,10 @@ export const CH7_CORRIDOR_DUST_SETTINGS = Object.freeze({
  */
 export function createCorridorDustTSL(uTime = uniform(0), requestedCount = 460, options = {}) {
     const uWarp = options.uWarp ?? uniform(0);
+    // P1-D: angular shadow-exclusion mask so dust motes never float inside the opaque black
+    // event horizon before `portal` opens (mirrors Ch6's SPACE_MOTES shadow mask).
+    const uShadowCos = options.uShadowCos ?? uniform(1.0);
+    const uShadowMask = options.uShadowMask ?? uniform(0.0);
     const count = Math.max(
         CH7_CORRIDOR_DUST_SETTINGS.minCount,
         Math.min(Math.floor(requestedCount), CH7_CORRIDOR_DUST_SETTINGS.maxCount),
@@ -665,6 +672,12 @@ export function createCorridorDustTSL(uTime = uniform(0), requestedCount = 460, 
         .mul(CH7_CORRIDOR_DUST_SETTINGS.breatheSwing)
         .add(CH7_CORRIDOR_DUST_SETTINGS.breatheBase);
     const travelFade = smoothstep(0.0, 0.09, travel).mul(oneMinus(smoothstep(0.84, 1.0, travel)));
+    const cosToEyeAxis = center.z.negate().div(length(center).max(1e-4));
+    const outsideShadow = mix(
+        float(1.0),
+        oneMinus(smoothstep(uShadowCos.sub(0.04), uShadowCos, cosToEyeAxis)),
+        uShadowMask,
+    );
 
     const uOpacity = uniform(1); // ecotone crossfade (backlog #4)
     const material = new THREE.MeshBasicNodeMaterial();
@@ -676,7 +689,7 @@ export function createCorridorDustTSL(uTime = uniform(0), requestedCount = 460, 
         CH7_CORRIDOR_DUST_SETTINGS.opacityCap,
     // The wrap is hidden throughout the plunge too: interpolating this feather with a
     // nonzero resting alpha exposed a partial-depth jump whenever 0 < warp < 1.
-    ).mul(uOpacity).mul(travelFade).mul(warp.mul(0.55).add(0.45));
+    ).mul(uOpacity).mul(travelFade.mul(outsideShadow)).mul(warp.mul(0.55).add(0.45));
     material.uniforms = { uOpacity }; // ecotone crossfade bridge
     material.transparent = true;
     material.depthWrite = false;
@@ -689,7 +702,12 @@ export function createCorridorDustTSL(uTime = uniform(0), requestedCount = 460, 
     mesh.frustumCulled = false;
     mesh.userData.readability = CH7_CORRIDOR_DUST_SETTINGS;
     return {
-        mesh, material, geometry, uniforms: { uOpacity, uWarp },
+        mesh,
+        material,
+        geometry,
+        uniforms: {
+            uOpacity, uWarp, uShadowCos, uShadowMask,
+        },
     };
 }
 

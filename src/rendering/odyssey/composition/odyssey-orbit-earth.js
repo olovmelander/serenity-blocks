@@ -308,7 +308,9 @@ export const ORBIT_EARTH_SCHEDULE = Object.freeze({
     auroraOut: Object.freeze([0.14, 0.24]),
     /** The view leans down by this much (degrees) on a lens this much wider (the Earth below
      * and the next orbs above both fit): in across [b - inFrom, b - leanIn], held to b + holdTo,
-     * back across [b + holdTo, b + leanOut]. */
+     * back across [b + holdTo, b + leanOut]. (From orb 38 the camera's aim turns onto chapter 6's
+     * hero frame and has the last word, OdysseyCameraController.js CHAPTER_6_HERO_AIM: the lean's
+     * last degrees no longer show.) */
     lean: 26,
     widen: 8,
     leanIn: 0.30,

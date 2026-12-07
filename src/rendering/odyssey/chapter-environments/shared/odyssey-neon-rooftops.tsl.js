@@ -25,6 +25,7 @@ import {
     float,
     floor,
     fract,
+    materialOpacity,
     max,
     mix,
     modelViewMatrix,
@@ -45,7 +46,7 @@ import { STREET_Y } from './odyssey-neon-city-plan.js';
 import { NEON_GEAR_KIND } from './odyssey-neon-architecture.js';
 import { NEON_KIT_KIND } from './odyssey-neon-wall-kit.js';
 import {
-    neonAtmosphere, neonCityPos, neonGlow, neonIgnition, neonSpireLight, neonWallGlow,
+    neonAtmosphere, neonCityPos, neonGlow, neonIgnition, neonPortalMask, neonPortalOpacity, neonSpireLight, neonWallGlow,
 } from './odyssey-neon-light.tsl.js';
 import { neonSkyLite } from './odyssey-neon-sky.tsl.js';
 
@@ -139,6 +140,8 @@ function createGearMaterial(N) {
         const lit = albedo.mul(light).mul(oneMinus(isLamp.add(isSignal).min(1.0).mul(0.8)));
         return neonAtmosphere(N, lit.add(glow), pc, vec3(0.0, 0.0, 0.0));
     })();
+    material.opacityNode = neonPortalOpacity(N, materialOpacity, pcVarying);
+    material.alphaTest = 0.005;
     material.userData.emitsBloom = true;
     return material;
 }
@@ -208,7 +211,8 @@ function createBeacons(N, beacons) {
     material.vertexNode = cameraProjectionMatrix.mul(vec4(view.xy.add(positionGeometry.xy.mul(size)), view.z, 1.0));
     const breath = sin(N.uTime.mul(1.25).add(beacon.w.mul(6.283))).mul(0.42).add(0.58);
     const vBeacon = varying(
-        mix(vec3(1.0, 0.1, 0.06), vec3(0.75, 0.9, 1.0), look.x).mul(breath).mul(N.seamReveal),
+        mix(vec3(1.0, 0.1, 0.06), vec3(0.75, 0.9, 1.0), look.x).mul(breath).mul(N.seamReveal)
+            .mul(neonPortalMask(N, beacon.xyz)),
         'vBeaconLight',
     );
     material.outputNode = Fn(() => {

@@ -125,6 +125,18 @@ export function createNeonCityUniforms(base, glowTex, wallGlowTex = null) {
          * shine over the warp tunnel before the mouth reaches them; they arrive through it.
          */
         seamReveal: uniform(1),
+        /**
+         * 7->8 PORTAL-CONE MASK (P3-A): chapter 7's Hall window sits at nearSurface = 150 u,
+         * while chapter 8's near towers, signs and street sit 10..145 u ahead of the eye and
+         * previously passed the depth test OVER the Hall walls outside the circular aperture.
+         * `portalAxis` is the portal center ray in corridor space; `portalCos` is cos(uOpen) while
+         * the mouth opens, 1.1 while closed, and -2.0 when inactive (mask === 1.0 identically).
+         * `portalSolid` boosts opacity inside the aperture so the revealed city & spire read solid.
+         */
+        portalAxis: uniform(new THREE.Vector3(0, 0, -1)),
+        portalCos: uniform(-2.0),
+        portalFeather: uniform(0.008),
+        portalSolid: uniform(0.0),
         /** 0..1 eased ignition (mirror of the spire's uReveal). */
         reveal: uniform(0),
         /** Mist at the street (lit by the city) and the smog above (scene-linear). */
@@ -154,6 +166,26 @@ export function createNeonCityUniforms(base, glowTex, wallGlowTex = null) {
  */
 export function neonCityPos(N, name = 'vNeonCity') {
     return varying(N.cityFromWorld.mul(vec4(positionWorld, 1.0)).xyz, name);
+}
+
+/**
+ * 0..1 aperture gate for the 7->8 portal mouth: 1 strictly inside the circular opening
+ * (cos(theta) > portalCos), 0 outside (preventing near Ch8 towers/signs from bleeding over the
+ * Hall walls), and identically 1 everywhere once `portalCos == -2` (outside the reveal).
+ */
+export function neonPortalMask(N, cityPos) {
+    const toFrag = cityPos.sub(N.camCity);
+    const len = length(toFrag).max(1e-4);
+    const cosAng = dot(toFrag.div(len), N.portalAxis);
+    return smoothstep(N.portalCos, N.portalCos.add(N.portalFeather), cosAng);
+}
+
+/**
+ * Opacity node for Ch8 foreground geometry: boosts opacity toward solid inside the opening
+ * portal mouth (`portalSolid`) while clipping everything outside the circular aperture to 0.
+ */
+export function neonPortalOpacity(N, baseOpacity, cityPos) {
+    return mix(baseOpacity, float(1.0), N.portalSolid).mul(neonPortalMask(N, cityPos));
 }
 
 /**

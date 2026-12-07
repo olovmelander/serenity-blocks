@@ -426,9 +426,13 @@ describe('chapter 8: the wheel by the end of the line', () => {
         expect(cityTowers.renderOrder).toBe(0);
         // ...and while the tunnel's mouth opens, as their alpha carries it.
         group.userData.chapterCoverage = 1;
-        updateUrbanDreamsEnvironment(group, 0.016, 1.0, null, getActiveOdysseyChapterPositions()[7] - 0.004);
+        updateUrbanDreamsEnvironment(group, 0.016, 1.0, null, getActiveOdysseyChapterPositions()[7] - 0.008);
         expect(group.userData.neon.seamReveal.value).toBeGreaterThan(0);
         expect(group.userData.neon.seamReveal.value).toBeLessThan(0.999);
+        expect(signPanels.renderOrder).toBe(0);
+        // The city's reveal is whole at a quarter of the mouth's opening; the signs still wait for all of it.
+        updateUrbanDreamsEnvironment(group, 0.016, 1.0, null, getActiveOdysseyChapterPositions()[7] - 0.004);
+        expect(group.userData.neon.seamReveal.value).toBeGreaterThanOrEqual(0.999);
         expect(signPanels.renderOrder).toBe(0);
     });
 });

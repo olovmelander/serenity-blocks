@@ -147,6 +147,14 @@ const LIFE = {
 let lifeClock = 0;
 let lifeStamp = -1;
 let lifeOwner = null;
+/**
+ * The disk's turns (its gas's rigid turn and flow phases), on the same clock and for the same
+ * reason (2026-12-07). Each lens kept its own, advanced only while it drew: chapter 7's great hole
+ * took over from chapter 6's omen at the 6->7 swap with its gas a different phase round the hole
+ * (0.06 against 0.49 of the rigid turn on the owner's drift), and the whole disk's pattern changed
+ * in that frame. Olov: "som kind of small reshape at one certain point".
+ */
+let diskTurns = 0;
 /** A lens that has not ticked for this long (ms) has stopped drawing: another may take the clock. */
 const LIFE_OWNER_STALE_MS = 150;
 
@@ -167,16 +175,23 @@ export function getGreatHoleLifeClock() {
 }
 
 /**
- * Advance the shared clock by `dt` and write its state. Called by each lens's update(). One lens
- * owns the clock at a time, so two lenses updating in one frame (the hand-over's) advance it
- * once; when the owner stops ticking (it is hidden), the other takes the clock over.
+ * Advance the shared clock (and the disk's turns) by `dt` and write its state. Called by each
+ * lens's update(). One lens owns the clock at a time, so two lenses updating in one frame (the
+ * hand-over's) advance it once; when the owner stops ticking (it is hidden), the other takes the
+ * clock over on its next frame: the owner's last tick is then more than half a frame old. (It
+ * waited LIFE_OWNER_STALE_MS: the hole's life stood still for some frames where chapter 7's hole
+ * took over from chapter 6's, and with the disk's turns on this clock its gas would have too.)
  */
 function tickGreatHoleLife(dt, owner) {
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    if (lifeOwner === owner || lifeOwner === null || now - lifeStamp > LIFE_OWNER_STALE_MS) {
+    const step = Math.max(0, Number.isFinite(dt) ? dt : 0);
+    const stale = Math.min(LIFE_OWNER_STALE_MS, step * 500);
+    if (lifeOwner === owner || lifeOwner === null || now - lifeStamp > stale) {
         lifeOwner = owner;
         lifeStamp = now;
-        lifeClock += Math.max(0, Number.isFinite(dt) ? dt : 0);
+        lifeClock += step;
+        diskTurns += step / INNER_ORBIT_SECONDS;
+        if (diskTurns > GREAT_HOLE_DISK_MOTION.turnsWrap) diskTurns -= GREAT_HOLE_DISK_MOTION.turnsWrap;
     }
     const state = greatHoleLifeAt(lifeClock);
     for (let i = 0; i < state.knots.length; i += 1) {
@@ -617,7 +632,6 @@ export function* createGreatHoleLensSteps({
     mesh.name = 'great-hole-lens';
     mesh.frustumCulled = false;
 
-    let turns = 0;
     /** @type {THREE.Mesh[]} */
     const bands = [];
     const _pos = new THREE.Vector3();
@@ -667,9 +681,9 @@ export function* createGreatHoleLensSteps({
                 // Rows: the disk's X, its normal (Y) and Z, in world space.
                 u.worldToDisk.value.set(_x.x, _x.y, _x.z, _n.x, _n.y, _n.z, _z.x, _z.y, _z.z);
             }
+            // The disk's turns are the hole's, shared by every lens (diskTurns).
             tickGreatHoleLife(dt, mesh);
-            turns += Math.max(0, Number.isFinite(dt) ? dt : 0) / INNER_ORBIT_SECONDS;
-            if (turns > GREAT_HOLE_DISK_MOTION.turnsWrap) turns -= GREAT_HOLE_DISK_MOTION.turnsWrap;
+            const turns = diskTurns;
             const cycle = turns / FLOW_PERIOD;
             const a = cycle - Math.floor(cycle);
             const b = (cycle + 0.5) - Math.floor(cycle + 0.5);

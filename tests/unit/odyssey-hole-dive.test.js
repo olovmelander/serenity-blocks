@@ -70,7 +70,7 @@ describe('the hole looms on the way in', () => {
     it('poses the hole bigger on the run-in, the lock\'s size before it', () => {
         const group = createBlackHoleTranscendenceEnvironment({ particleCount: 100 });
         const scaleAt = (p) => {
-            poseGreatHole(group, rig.poseAt(p), 0, 0, resolveBlackHoleFall(p, cp));
+            poseGreatHole(group, rig.poseAt(p), 0, resolveBlackHoleFall(p, cp));
             return group.userData.heroScale;
         };
         expect(scaleAt(runFrom - 0.002)).toBe(1);

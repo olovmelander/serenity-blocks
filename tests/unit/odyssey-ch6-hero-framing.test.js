@@ -11,10 +11,11 @@
  * ~33 deg vertical half-FOV — the gas giant reached ndcX -1.00 by p=0.68, i.e. entirely
  * off the left of the screen for most of the chapter.
  */
-import { describe, expect, it } from 'vitest';
+import {
+    afterEach, describe, expect, it,
+} from 'vitest';
 import * as THREE from 'three';
 import {
-    CHAPTER_6_SHOTS,
     OdysseyCameraController,
     resolveChapterFramingForProgress,
 } from '../../src/rendering/odyssey/OdysseyCameraController.js';
@@ -49,6 +50,11 @@ import {
     ODYSSEY_PATH_HORIZON,
     resolveOdysseyPathHorizon,
 } from '../../src/rendering/odyssey/odyssey-path-horizon.js';
+import {
+    resolveGreatHoleHangingSeat,
+    resolveGreatHolePlace,
+    setGreatHoleHangs,
+} from '../../src/rendering/odyssey/chapter-environments/odyssey-great-hole-place.js';
 
 // Chapters 5-7 run the BEYOND act camera language (followDistance 42, fovBase 66).
 const BEYOND = ODYSSEY_CAMERA_PROFILES[ODYSSEY_ACTS.BEYOND];
@@ -77,8 +83,9 @@ function createRealController() {
 
 /**
  * Settled follow frame for a chapter at a global progress. computeFollowFrame returns
- * SHARED scratch vectors, so everything is cloned before the next call. `bare` leaves out the
- * chapter's own angular views (CHAPTER_6_SHOTS): the follow frame along the rail itself.
+ * SHARED scratch vectors, so everything is cloned before the next call. `bare` leaves out a
+ * chapter's own angular views (chapter 6 has had none since 2026-12-07, when its per-orb pans gave
+ * way to one held frame: tests/unit/odyssey-ch6-one-frame.test.js).
  */
 function frameAt(controller, chapterPositions, chapterId, progress, bare = false) {
     const start = chapterPositions[chapterId - 1];
@@ -188,16 +195,10 @@ describe('Odyssey chapter 6 hero framing (real camera + real spline)', () => {
     // Earth; this bare follow frame has no lean.
     const milkyWayFrom = ch6Start + (ch6End - ch6Start) * DEEP_SPACE_BEATS.milkyWay[0];
 
-    // ONE HERO AT A TIME (CHAPTER_6_SHOTS, 2026-11-02): from L38 to L45 each orb turns the view to
-    // its own hero, so the checks that want all three heroes in one frame hold outside that run:
-    // the entry over the Earth, and the run into the hole at the end.
-    const viewsRun = (progress) => {
-        const t = (progress - ch6Start) / (ch6End - ch6Start);
-        return t > CHAPTER_6_SHOTS[0].t && t < CHAPTER_6_SHOTS[CHAPTER_6_SHOTS.length - 1].t;
-    };
-
-    it('keeps all three heroes inside the frame at the entry and on the run into the hole', () => {
-        samples.filter((progress) => !viewsRun(progress)).forEach((progress) => {
+    // ONE FRAME (2026-12-07): the per-orb pans of 2026-11-02 are gone, so all three heroes stand in
+    // the frame through the whole chapter (how exactly: tests/unit/odyssey-ch6-one-frame.test.js).
+    it('keeps all three heroes inside the frame through the whole chapter', () => {
+        samples.forEach((progress) => {
             const frame = frameAt(controller, chapterPositions, 6, progress);
             const heroes = heroesAt(env, frame.camPos, progress);
             // The galaxy (lower left since 2026-10-31) comes up with the Milky Way: while the view
@@ -217,55 +218,87 @@ describe('Odyssey chapter 6 hero framing (real camera + real spline)', () => {
         });
     });
 
-    it('sets the black hole at the end of the rail from the first frame, and flies into it', () => {
+    // THE HOLE HANGS IN ONE PLACE (odyssey-great-hole-place.js, the owner 2026-12-07); the checks
+    // named "path-locked" hold the hole it replaced, which `?odysseyHoleHangs=0` still shows.
+    afterEach(() => setGreatHoleHangs(null));
+    const place = resolveGreatHolePlace(chapterPositions, new THREE.Vector3());
+
+    // The entry over the Earth, on the rail's own camera.
+    const entryComposition = () => {
+        const { frame, cam } = liveCamera(ch6Start);
+        const heroes = heroesAt(env, cam, ch6Start);
+        return {
+            cam,
+            heroes,
+            bh: project(frame, heroes.blackHole, 16 / 9),
+            planet: project(frame, heroes.heroPlanet, 16 / 9),
+            galaxy: project(frame, heroes.galaxy, 16 / 9),
+        };
+    };
+    // The gas giant low and right of the rail, the galaxy a far jewel upper-LEFT (the level card
+    // owns the right edge), both clear of the hole.
+    const expectEntryCompanions = ({ bh, planet, galaxy }) => {
+        expect(planet.x).toBeGreaterThan(0.15);
+        expect(planet.y).toBeLessThan(0);
+        expect(galaxy.x).toBeLessThan(-0.25);
+        expect(galaxy.y).toBeGreaterThan(0.25);
+        // The giant hangs LOW, below the hole, so its clearance is 2-D (as at the exit).
+        expect(
+            Math.hypot(planet.x - bh.x, planet.y - bh.y),
+            `planet ${planet.x.toFixed(2)},${planet.y.toFixed(2)} vs bh ${bh.x.toFixed(2)},${bh.y.toFixed(2)}`,
+        ).toBeGreaterThan(0.3);
+        expect(planet.y).toBeLessThan(bh.y - 0.2);
+        expect(Math.abs(planet.x - galaxy.x)).toBeGreaterThan(0.6);
+    };
+    // Exit (owner direction 2026-08-15): the rail flies STRAIGHT INTO the black hole — it IS the
+    // transition into chapter 7. The hole sits on the flight axis; the other heroes stay clear of
+    // the dive line.
+    const expectDiveIntoTheHole = () => {
+        const frame = frameAt(controller, chapterPositions, 6, ch6End);
+        const heroes = heroesAt(env, frame.camPos, ch6End);
+        const bh = project(frame, heroes.blackHole, 16 / 9);
+        const planet = project(frame, heroes.heroPlanet, 16 / 9);
+        const galaxy = project(frame, heroes.galaxy, 16 / 9);
+        expect(Math.abs(bh.x), `dive ndcX ${bh.x.toFixed(2)}`).toBeLessThan(0.2);
+        expect(Math.abs(bh.y), `dive ndcY ${bh.y.toFixed(2)}`).toBeLessThan(0.25);
+        expect(bh.offAxis, `dive off-axis ${bh.offAxis.toFixed(1)} deg`).toBeLessThan(10);
+        // The giant hangs LOW, below the dive line (2026-10-19), so its clearance is 2-D.
+        expect(
+            Math.hypot(planet.x - bh.x, planet.y - bh.y),
+            `planet ${planet.x.toFixed(2)},${planet.y.toFixed(2)} vs bh ${bh.x.toFixed(2)},${bh.y.toFixed(2)}`,
+        ).toBeGreaterThan(0.3);
+        expect(planet.y).toBeLessThan(bh.y - 0.2);
+        expect(
+            Math.abs(galaxy.x - bh.x),
+            `galaxy ${galaxy.x.toFixed(2)} vs bh ${bh.x.toFixed(2)}`,
+        ).toBeGreaterThan(0.3);
+    };
+
+    it('hangs the black hole at its one place from the first frame, and flies into it', () => {
+        // Entry composition: from the first frame the hole stands toward its one place in the
+        // world, a little below the middle of the rail's view (the rail's end is above it here and
+        // closes on it: the rail test below).
+        const entry = entryComposition();
+        const toHole = entry.heroes.blackHole.clone().sub(entry.cam.position);
+        expect(toHole.angleTo(place.clone().sub(entry.cam.position))).toBeLessThan(1e-6);
+        expect(Math.abs(entry.bh.x), `entry ndcX ${entry.bh.x.toFixed(2)}`).toBeLessThan(0.3);
+        expect(entry.bh.y, `entry ndcY ${entry.bh.y.toFixed(2)}`).toBeGreaterThan(-0.4);
+        expect(entry.bh.y, `entry ndcY ${entry.bh.y.toFixed(2)}`).toBeLessThan(0.1);
+        expectEntryCompanions(entry);
+        expectDiveIntoTheHole();
+    });
+
+    it('path-locked: sets the black hole at the end of the rail from the first frame, and flies into it', () => {
+        setGreatHoleHangs(false);
         // Entry composition: the omen rides the path (resolveOmenPathPlace, 2026-10-22), so from
         // the first frame it sits where the rail heads, in the upper centre where chapter 7 will
-        // hold it; the gas giant low and right of the rail, the galaxy a far jewel upper-LEFT (the
-        // level card owns the right edge).
-        {
-            const { frame, cam } = liveCamera(ch6Start);
-            const heroes = heroesAt(env, cam, ch6Start);
-            const bh = project(frame, heroes.blackHole, 16 / 9);
-            const planet = project(frame, heroes.heroPlanet, 16 / 9);
-            const galaxy = project(frame, heroes.galaxy, 16 / 9);
-            expect(Math.abs(bh.x), `entry ndcX ${bh.x.toFixed(2)}`).toBeLessThan(0.25);
-            expect(bh.y, `entry ndcY ${bh.y.toFixed(2)}`).toBeGreaterThan(0);
-            expect(bh.y, `entry ndcY ${bh.y.toFixed(2)}`).toBeLessThan(0.35);
-            expect(planet.x).toBeGreaterThan(0.15);
-            expect(planet.y).toBeLessThan(0);
-            expect(galaxy.x).toBeLessThan(-0.25);
-            expect(galaxy.y).toBeGreaterThan(0.25);
-            // The giant hangs LOW, below the hole, so its clearance is 2-D (as at the exit).
-            expect(
-                Math.hypot(planet.x - bh.x, planet.y - bh.y),
-                `planet ${planet.x.toFixed(2)},${planet.y.toFixed(2)} vs bh ${bh.x.toFixed(2)},${bh.y.toFixed(2)}`,
-            ).toBeGreaterThan(0.3);
-            expect(planet.y).toBeLessThan(bh.y - 0.2);
-            expect(Math.abs(planet.x - galaxy.x)).toBeGreaterThan(0.6);
-        }
-        // Exit (owner direction 2026-08-15): the rail flies STRAIGHT INTO the black
-        // hole — it IS the transition into chapter 7. The hole sits on the flight
-        // axis; the other heroes stay clear of the dive line.
-        {
-            const frame = frameAt(controller, chapterPositions, 6, ch6End);
-            const heroes = heroesAt(env, frame.camPos, ch6End);
-            const bh = project(frame, heroes.blackHole, 16 / 9);
-            const planet = project(frame, heroes.heroPlanet, 16 / 9);
-            const galaxy = project(frame, heroes.galaxy, 16 / 9);
-            expect(Math.abs(bh.x), `dive ndcX ${bh.x.toFixed(2)}`).toBeLessThan(0.2);
-            expect(Math.abs(bh.y), `dive ndcY ${bh.y.toFixed(2)}`).toBeLessThan(0.25);
-            expect(bh.offAxis, `dive off-axis ${bh.offAxis.toFixed(1)} deg`).toBeLessThan(10);
-            // The giant hangs LOW, below the dive line (2026-10-19), so its clearance is 2-D.
-            expect(
-                Math.hypot(planet.x - bh.x, planet.y - bh.y),
-                `planet ${planet.x.toFixed(2)},${planet.y.toFixed(2)} vs bh ${bh.x.toFixed(2)},${bh.y.toFixed(2)}`,
-            ).toBeGreaterThan(0.3);
-            expect(planet.y).toBeLessThan(bh.y - 0.2);
-            expect(
-                Math.abs(galaxy.x - bh.x),
-                `galaxy ${galaxy.x.toFixed(2)} vs bh ${bh.x.toFixed(2)}`,
-            ).toBeGreaterThan(0.3);
-        }
+        // hold it.
+        const entry = entryComposition();
+        expect(Math.abs(entry.bh.x), `entry ndcX ${entry.bh.x.toFixed(2)}`).toBeLessThan(0.25);
+        expect(entry.bh.y, `entry ndcY ${entry.bh.y.toFixed(2)}`).toBeGreaterThan(0);
+        expect(entry.bh.y, `entry ndcY ${entry.bh.y.toFixed(2)}`).toBeLessThan(0.35);
+        expectEntryCompanions(entry);
+        expectDiveIntoTheHole();
     });
 
     it('closes on the heroes rather than letting them shrink away', () => {
@@ -338,13 +371,14 @@ describe('Odyssey chapter 6 hero framing (real camera + real spline)', () => {
         expect(measure(cpAll[5] + span * DEEP_SPACE_BEATS.giant[1]).opacity).toBeGreaterThan(0.95);
         expect(first.world.distanceTo(places.planet)).toBeLessThan(1e-6);
         // At its seat's own moment, on the rail's own frame (`bare`): lower right, clear of the rail,
-        // and a large planet (its world radius reads at >= 7 deg).
+        // and a large planet (its world radius reads at ~6 deg; ~9 at the nearer seat it had until
+        // 2026-12-07, where its rings ran off the frame).
         const seated = measure(cpAll[5] + span * 0.4, false, true);
         expect(seated.behind).toBe(false);
         expect(seated.x).toBeGreaterThan(0.15);
         expect(seated.y).toBeLessThan(0);
         const radius = HERO_PLANET_RADIUS * seated.scale;
-        expect(THREE.MathUtils.radToDeg(Math.asin(radius / seated.dist))).toBeGreaterThan(7);
+        expect(THREE.MathUtils.radToDeg(Math.asin(radius / seated.dist))).toBeGreaterThan(5.5);
         let prev = first;
         for (let p = revealStart; p <= ch6End; p += 0.003) {
             const where = `@p=${p.toFixed(4)}`;
@@ -360,7 +394,7 @@ describe('Odyssey chapter 6 hero framing (real camera + real spline)', () => {
                 .angleTo(prev.world.clone().sub(prev.camPos).normalize());
             const parallax = r.camPos.distanceTo(prev.camPos) / Math.min(r.dist, prev.dist);
             expect(step, `slid against the sky ${where}`).toBeLessThanOrEqual(parallax * 1.02 + 1e-9);
-            if (p >= cpAll[5] && !viewsRun(p)) {
+            if (p >= cpAll[5]) {
                 expect(r.behind, `behind ${where}`).toBe(false);
                 expect(Math.abs(r.x), `ndcX ${where}`).toBeLessThan(0.88);
                 expect(Math.abs(r.y), `ndcY ${where}`).toBeLessThan(0.88);
@@ -369,7 +403,61 @@ describe('Odyssey chapter 6 hero framing (real camera + real spline)', () => {
         }
     });
 
-    it('rides the black hole on the path, then locks it onto chapter 7 just before the seam', () => {
+    it('hangs the black hole toward one place all chapter, and it is chapter 7\'s hole at the seam', () => {
+        // Olov 2026-12-07: "the black hole still moves around a bit and not feel as stable as the
+        // galaxy and the gas giant", then, of the hanging hole: "I like this". Riding the path it
+        // swung ~13 deg across the sky with the rail's end. It now stands toward ONE world point
+        // from every eye, on the rail and off it, so against the stars it moves only by the
+        // parallax of the eye's own travel, as the giant does. Its distance, and so its size, is
+        // still the path's: it closes as fast as the rail runs and only grows.
+        const handoff = resolveOmenHandoffWindow(chapterPositions);
+        const pathLength = getOdysseyPathCurve().getLength();
+        const toPlace = (cam) => place.clone().sub(cam.position);
+        const first = omenAt(ch6Start, false, true);
+        let prev = { ...first, p: ch6Start };
+        for (let p = ch6Start + 0.003; p < handoff.start; p += 0.003) {
+            const r = omenAt(p, false, true);
+            const where = `@p=${p.toFixed(4)}`;
+            const dir = r.world.clone().sub(r.cam.position);
+            expect(dir.angleTo(toPlace(r.cam)), `off its place ${where}`).toBeLessThan(1e-6);
+            // From an orb's close-up too: the eye off the rail and turned away.
+            const orb = omenAt(p, true);
+            expect(
+                orb.world.clone().sub(orb.cam.position).angleTo(toPlace(orb.cam)),
+                `off its place from the orb eye ${where}`,
+            ).toBeLessThan(1e-6);
+            // Against the sky it moves only by the parallax of the camera's own travel.
+            const step = dir.angleTo(prev.world.clone().sub(prev.cam.position));
+            const parallax = r.cam.position.distanceTo(prev.cam.position)
+                / Math.min(toPlace(r.cam).length(), toPlace(prev.cam).length());
+            expect(step, `slid against the sky ${where}`).toBeLessThanOrEqual(parallax * 1.02 + 1e-9);
+            // It closes on the eye as fast as the rail runs, and only grows; ahead and in frame.
+            const travelled = (p - prev.p) * pathLength;
+            expect(prev.dist - r.dist, `closing ${where}`).toBeGreaterThan(travelled * 0.7);
+            expect(prev.dist - r.dist, `closing ${where}`).toBeLessThan(travelled * 1.3);
+            expect(r.deg, `shrank ${where}`).toBeGreaterThanOrEqual(prev.deg - 1e-9);
+            expect(r.behind).toBe(false);
+            expect(Math.abs(r.x), `ndcX ${where}`).toBeLessThan(0.88);
+            expect(Math.abs(r.y), `ndcY ${where}`).toBeLessThan(0.88);
+            prev = { ...r, p };
+        }
+        // At the hand-over it IS chapter 7's hole: on the lock of the seat that hangs (the same seat
+        // chapter 7 holds it on up to orb 48), at ch7's size.
+        const atEnd = omenAt(handoff.end);
+        const seat = resolveGreatHoleHangingSeat(atEnd.cam, place, 0, new THREE.PerspectiveCamera(), atEnd.cam.up);
+        expect(seat).not.toBe(atEnd.cam);
+        expect(atEnd.world.distanceTo(resolveGreatHoleLockPosition(seat, new THREE.Vector3()))).toBeLessThan(1e-3);
+        expect(atEnd.world.clone().sub(atEnd.cam.position).angleTo(toPlace(atEnd.cam))).toBeLessThan(1e-6);
+        expect(atEnd.scale).toBeCloseTo(GREAT_HOLE_LOCK.shadowRadius / OMEN_SHADOW_RADIUS, 6);
+        // One size in the world (overhaul 2026-10-20): it grows on screen by approach alone —
+        // a great black hole from the first frame (~6 deg), ~1.3x by the lock, no scripted swell.
+        expect(atEnd.deg / first.deg).toBeGreaterThan(1.1);
+        expect(atEnd.deg / first.deg).toBeLessThan(1.6);
+        expect(first.deg).toBeGreaterThan(5);
+    });
+
+    it('path-locked: rides the black hole on the path, then locks it onto chapter 7 just before the seam', () => {
+        setGreatHoleHangs(false);
         // Owner 2026-10-19: "i want the black hole for example to be locked on the spine path
         // instead pf drifting towards it and then lock just before we go into the black hole and
         // chapter 7". It used to march across a quarter of the frame on the camera's height and
@@ -382,8 +470,7 @@ describe('Odyssey chapter 6 hero framing (real camera + real spline)', () => {
         const curve = getOdysseyPathCurve();
         const pathLength = curve.getLength();
         // Measured on the rail's own frame (`bare`): the omen is placed by progress, never by the aim
-        // (the orb-eye check below), so the views of CHAPTER_6_SHOTS move it on screen by design.
-        // They are zero from L45 on, before the hand-off (the views test below).
+        // (the orb-eye check below).
         // Where the rail heads on the path camera: the vanishing point of its tangent.
         const offFromHeading = (progress, r) => {
             const frame = frameAt(controller, chapterPositions, 6, progress, true);
@@ -441,7 +528,41 @@ describe('Odyssey chapter 6 hero framing (real camera + real spline)', () => {
         expect(first.deg).toBeGreaterThan(5);
     });
 
-    it('runs the rail into the middle of the hole, not its rim', () => {
+    // How far the rail's drawn end (it tapers out at the path horizon, odyssey-path-horizon.js)
+    // stands from the hole's centre on the rail's camera at `p`, in shadow radii.
+    const railEndOffHole = (p) => {
+        const { levelPositions } = layout;
+        const tanHalf = Math.tan(THREE.MathUtils.degToRad(BEYOND.fovBase / 2));
+        const hole = omenAt(p);
+        const radius = (OMEN_SHADOW_RADIUS * hole.scale) / hole.dist / tanHalf;
+        const horizon = resolveOdysseyPathHorizon(p, chapterPositions, levelPositions);
+        const end = project(
+            frameAt(controller, chapterPositions, 6, p),
+            getOdysseyPathCurve().getPointAt(Math.min(1, horizon - (ODYSSEY_PATH_HORIZON.soft / 2))),
+            16 / 9,
+        );
+        // x aspect-corrected.
+        return Math.hypot(((end.x - hole.x) * 16) / 9, end.y - hole.y) / radius;
+    };
+
+    it('runs the rail beside the hanging hole, onto its shadow by orb 44 and into its middle from orb 46', () => {
+        // What hanging costs, and the owner took (2026-12-07): the rail's end is a near point that
+        // swings across the sky, so it cannot stay in the middle of a hole that holds still. It
+        // runs beside the hole early in the chapter (never two shadow radii off), is on the shadow
+        // from orb 44, and in the middle, as before, from orb 46 to the chapter's last node.
+        const { levelPositions } = layout;
+        const lastNode = Math.max(...levelPositions.filter((x) => x > ch6Start && x < ch6End - 1e-6));
+        for (let p = ch6Start + 0.03; p <= lastNode + 1e-9; p += 0.004) {
+            const off = railEndOffHole(p);
+            let most = 2;
+            if (p >= levelPositions[45]) most = 0.4;
+            else if (p >= levelPositions[43]) most = 1;
+            expect(off, `rail end ${off.toFixed(2)} radii off the centre @p=${p.toFixed(4)}`).toBeLessThan(most);
+        }
+    });
+
+    it('path-locked: runs the rail into the middle of the hole, not its rim', () => {
+        setGreatHoleHangs(false);
         // Olov 2026-10-22: "does the path go in to the center of the black hole now?" The rail's
         // drawn end (it tapers out at the path horizon, odyssey-path-horizon.js) met the shadow
         // 0.8-1.1 shadow radii below its centre all chapter; the hole now sits where that end

@@ -32,7 +32,11 @@ import { uniform } from 'three/tsl';
 import { acquireChapterLight } from './shared/chapter-light-pool.js';
 import { getChapterProfile } from './shared/chapter-profile.js';
 import { pickByQualityTier } from './shared/odyssey-quality-tier.js';
-import { resolveSunCarry } from './urban-dreams-sun-carry.js';
+import {
+    CH7_EXIT_MOUTH_MAX,
+    resolveSunCarry,
+    resolveSunCarryAxis,
+} from './urban-dreams-sun-carry.js';
 import { flashScale } from '../../../utils/photosensitivity.js';
 import {
     RETROSUN_CITY_POS,
@@ -288,8 +292,8 @@ function createCityBlocks(uniforms, tier = CH8_QUALITY_TIERS.high, neon = null, 
     return group;
 }
 
-function createNeonCitySpire(uniforms) {
-    const { group } = createNeonCitySpireTSL(uniforms.uTime, uniforms.uEnergy);
+function createNeonCitySpire(uniforms, neon = null) {
+    const { group } = createNeonCitySpireTSL(uniforms.uTime, uniforms.uEnergy, { neon });
     group.name = 'neon-megastructure-spire';
     return group;
 }
@@ -514,14 +518,14 @@ export function* buildUrbanDreamsEnvironmentSteps(options = {}) {
     // is PARTIALLY OCCLUDED and reads distant + enormous, plus the magenta-violet haze
     // band that supplies the chapter's missing mid-value layer.
     const skylineFar = createSkylineSilhouetteTSL(uniforms.uTime, {
-        seedOffset: 31, lift: 0, uFade: uniforms.uSkylineFade,
+        seedOffset: 31, lift: 0, uFade: uniforms.uSkylineFade, neon,
     });
     skylineFar.mesh.position.set(...CH8_RETROSUN_STAGE.skylineFar);
     skylineFar.mesh.scale.set(1.08, 0.9, 1);
     skylineFar.mesh.renderOrder = -88;
     corridor.add(skylineFar.mesh);
     const skylineNear = createSkylineSilhouetteTSL(uniforms.uTime, {
-        seedOffset: 0, lift: 0.012, uFade: uniforms.uSkylineFade,
+        seedOffset: 0, lift: 0.012, uFade: uniforms.uSkylineFade, neon,
     });
     skylineNear.mesh.position.set(...CH8_RETROSUN_STAGE.skylineNear);
     skylineNear.mesh.renderOrder = -86;
@@ -535,7 +539,7 @@ export function* buildUrbanDreamsEnvironmentSteps(options = {}) {
     ].map(([front, at, seedOffset]) => {
         const lift = front === skylineNear ? 0.012 : 0;
         const card = createSkylineSilhouetteTSL(uniforms.uTime, {
-            seedOffset: seedOffset + 7, lift, uFade: uniforms.uSkylineFade,
+            seedOffset: seedOffset + 7, lift, uFade: uniforms.uSkylineFade, neon,
         });
         card.mesh.position.set(...at);
         card.mesh.rotation.y = Math.PI;
@@ -627,7 +631,7 @@ export function* buildUrbanDreamsEnvironmentSteps(options = {}) {
     group.userData.rain = rain;
     yield;
 
-    const spire = createNeonCitySpire(uniforms);
+    const spire = createNeonCitySpire(uniforms, neon);
     corridor.add(spire);
     group.userData.spire = spire;
 
@@ -733,6 +737,8 @@ export function* buildUrbanDreamsEnvironmentSteps(options = {}) {
  */
 export const SKYLINE_RISE_FADE = Object.freeze([50, 120]);
 const _skylineEye = new THREE.Vector3();
+const _portalSunWorld = new THREE.Vector3();
+const _portalAxisWorld = new THREE.Vector3();
 
 export function updateUrbanDreamsEnvironment(group, delta, time, camera, ...updateArgs) {
     // ChapterEnvironmentManager calls update(group, delta, time, camera, cameraProgress,
@@ -760,12 +766,16 @@ export function updateUrbanDreamsEnvironment(group, delta, time, camera, ...upda
     // punches tower-shaped holes in chapter 7's sky. A sort key, not a material change: no
     // pipeline is rebuilt. The manager's COVERAGE weight (the staggered schedule for opaque
     // content, full by the 7->8 boundary) decides it when present, the crossfade weight otherwise.
+    const positions = getActiveOdysseyChapterPositions();
+    const seamCarry = resolveSunCarry(cameraProgress, positions);
     const { cityTowers } = group.userData;
     if (cityTowers) {
         const towerWeight = group.userData.chapterCoverage ?? group.userData.chapterOpacity ?? 1;
-        cityTowers.renderOrder = towerWeight >= 0.999 ? -150 : 0;
+        const portalOpenDone = !seamCarry?.active || seamCarry.open >= 0.999;
+        const occludeEarly = towerWeight >= 0.999 && portalOpenDone;
+        cityTowers.renderOrder = occludeEarly ? -150 : 0;
         (group.userData.occluders || []).forEach(([mesh, order]) => {
-            mesh.renderOrder = towerWeight >= 0.999 ? order : 0;
+            mesh.renderOrder = occludeEarly ? order : 0;
         });
     }
 
@@ -782,7 +792,6 @@ export function updateUrbanDreamsEnvironment(group, delta, time, camera, ...upda
     // ~88 % ignited, and the crane fired after the ignition was over. Now: a dark arrival,
     // ignition across chapter-local 0.35→0.9 (camera crane + bloom swell together), then a
     // settle. Unknown progress (pilot/standalone) idles at a lit baseline.
-    const positions = getActiveOdysseyChapterPositions();
     const local = Number.isFinite(cameraProgress)
         ? urbanLocalProgress(cameraProgress, positions[7], positions[8] ?? 1)
         : null;
@@ -899,8 +908,24 @@ export function updateUrbanDreamsEnvironment(group, delta, time, camera, ...upda
             });
             neon.sky.sunDir.value.copy(neon.sunPos.value).sub(neon.camCity.value).normalize();
         }
-        const seamCarry = resolveSunCarry(cameraProgress, positions);
-        neon.seamReveal.value = seamCarry ? THREE.MathUtils.smoothstep(seamCarry.open, 0.15, 0.85) : 1;
+        const portalActive = Boolean(seamCarry?.active && seamCarry.open < 0.999 && camera?.position);
+        if (portalActive) {
+            _portalSunWorld.set(...CH8_RETROSUN_STAGE.sun).applyMatrix4(corridor.matrixWorld);
+            resolveSunCarryAxis(camera, _portalSunWorld, seamCarry.glide, _portalAxisWorld);
+            neon.portalAxis.value.copy(_portalAxisWorld)
+                .transformDirection(neon.cityFromWorld.value)
+                .normalize();
+            const openRad = seamCarry.open * CH7_EXIT_MOUTH_MAX;
+            neon.portalCos.value = openRad <= 0.004
+                ? 1.1
+                : Math.cos(openRad * 0.985);
+            neon.portalSolid.value = THREE.MathUtils.smoothstep(seamCarry.open, 0.01, 0.18);
+            neon.seamReveal.value = THREE.MathUtils.smoothstep(seamCarry.open, 0.02, 0.28);
+        } else {
+            neon.portalCos.value = -2.0;
+            neon.portalSolid.value = 0.0;
+            neon.seamReveal.value = seamCarry ? THREE.MathUtils.smoothstep(seamCarry.open, 0.02, 0.28) : 1;
+        }
         // THE SIGNS DRAW BEFORE THE WHEEL (2026-12-07). Olov: "In the last chapter, these two signs
         // gets in front of the ferris wheel, that looks strange, they sit on the buildings behind."
         // The wheel is steel on a see-through quad that writes no depth, drawn at -70; the signs,
@@ -911,11 +936,14 @@ export function updateUrbanDreamsEnvironment(group, delta, time, camera, ...upda
         // is whole they go ahead of what stands behind them, after the walls they hang on (a flush
         // sign still wins its wall's depth); at opacity 1 the frame is otherwise the same, and the
         // wheel then lays its steel over them. Their alpha also carries the tunnel's mouth, so they
-        // wait for that too: a half-shown sign drawn first would hide what stands behind it.
+        // wait for that too, the mouth wholly open (the city's reveal is whole at a quarter of it now,
+        // and the portal still masks them until it is open): a half-shown sign drawn first would
+        // hide what stands behind it.
         const { signPanels } = group.userData;
         if (signPanels) {
+            const mouthOpening = Boolean(seamCarry?.active && seamCarry.open < 0.999);
             const whole = (group.userData.chapterCoverage ?? group.userData.chapterOpacity ?? 1) >= 0.999
-                && neon.seamReveal.value >= 0.999;
+                && neon.seamReveal.value >= 0.999 && !mouthOpening;
             signPanels.renderOrder = whole ? CH8_SIGNS_FIRST : 0;
         }
         if (neon.sunVisible) {

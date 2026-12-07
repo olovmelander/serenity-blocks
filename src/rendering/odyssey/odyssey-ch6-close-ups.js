@@ -16,37 +16,59 @@
  *     glass), the rail running from the orb into it; it grows by approach.
  * Each key is a chapter-local t (the orb's own progress through the chapter) with the hero and
  * where it stands: `ax` degrees to its own side of the view (the side it already lies on, seen
- * along the rail) and `ay` degrees up. Between keys the angles ease; a hero changes at a key.
+ * along the rail; `side` names it instead, 1 right, -1 left) and `ay` degrees up. Between keys the
+ * angles ease; a hero changes at a key.
+ *
+ * FITTED TO THE HERO FRAME (2026-12-07, the owner: "The placement of every element must be perfect
+ * ... always frame the key elements well"). The heroes were re-seated on the rail's hero frame that
+ * day (cosmic-expanse.js; the galaxy 8 deg nearer the hole, the giant further out) and the orbs
+ * had moved along the chapter since these keys were written, so at 1.53:1 with the orb's card open:
+ * orb 43 fell among the galaxy's orbs, where the lit hole stands behind the orb and its disk showed
+ * as two wings on the glass; the giant, further out at every orb, lay half under the card at orbs
+ * 39 and 40; and the galaxy was cut by the left edge at orbs 42 and 43. Now the hero of each
+ * close-up is whole in the free frame beside the card (36 deg to either side of the orb there, 31
+ * up and down): the giant holds one place above the orb's right, the galaxy stands nearer, and the
+ * hole's orbs begin at orb 43. On the galaxy's orbs the three stand as on the rail's hero frame,
+ * with the orb where the hole is.
  *
  * Pure (three.js vectors only), so the board and its tests share it.
  */
 import * as THREE from 'three/webgpu';
 
 /**
- * The close-ups' keys, by chapter-local t of the orb (chapter 6's orbs: 35 at 0, 36 0.08, 37 0.17,
- * 38 0.25, 39 0.33, 40 0.42, 41 0.50, 42 0.58, 43 0.63, 44 0.67, 45 0.75, 46 0.83, 47 0.91, 48 0.99).
+ * The close-ups' keys, by chapter-local t of the orb (chapter 6's orbs: 35 to 37 at 0.16, 38 0.23,
+ * 39 0.31, 40 0.38, 41 0.46, 42 0.54, 43 0.58, 44 0.62, 45 0.70, 46 0.77, 47 0.84, 48 0.92).
  */
+/** @type {ReadonlyArray<Readonly<{ t: number, hero: string, ax: number, ay: number, side?: number }>>} */
 export const CH6_CLOSE_UPS = Object.freeze([
     // (Before 0.12: the rail's own view, the giant over the Earth.)
+    // The giant: one place above the orb's right, whole with its rings beside the card. (24 / -6
+    // to 38 / -10 until 2026-12-07: further out at every orb, and under the card from orb 39.)
     Object.freeze({
-        t: 0.12, hero: 'planet', ax: 24, ay: -6,
+        t: 0.12, hero: 'planet', ax: 24, ay: -4,
     }),
     Object.freeze({
-        t: 0.40, hero: 'planet', ax: 38, ay: -10,
+        t: 0.40, hero: 'planet', ax: 25, ay: -3,
     }),
     // (The galaxy and the hole stand a little above the orb, low enough that the hole's disk band
     // and the galaxy's arms stay inside the frame.)
+    // The galaxy: 25 deg out (28 to 32 until 2026-12-07, its arm on the left edge), which leaves
+    // the hole behind the orb and the giant whole at the lower right.
     Object.freeze({
-        t: 0.46, hero: 'galaxy', ax: 28, ay: 4,
+        t: 0.44, hero: 'galaxy', ax: 25, ay: 4,
     }),
     Object.freeze({
-        t: 0.60, hero: 'galaxy', ax: 32, ay: 3,
+        t: 0.56, hero: 'galaxy', ax: 25, ay: 3,
+    }),
+    // The hole, from orb 43 (0.58; from 0.61 until 2026-12-07, which had come to lie past orb 43).
+    // Always to the orb's right: it lies almost dead ahead on the rail, where "its own side" is a
+    // coin's toss from orb to orb. 22 deg out (26 to 23 until 2026-12-07): its ring clear of the
+    // card, the rail's orbs still between the orb and it.
+    Object.freeze({
+        t: 0.57, hero: 'omen', ax: 22, ay: 6, side: 1,
     }),
     Object.freeze({
-        t: 0.61, hero: 'omen', ax: 26, ay: 6,
-    }),
-    Object.freeze({
-        t: 1.00, hero: 'omen', ax: 23, ay: 5,
+        t: 1.00, hero: 'omen', ax: 22, ay: 5, side: 1,
     }),
 ]);
 
@@ -69,7 +91,7 @@ const _view = new THREE.Vector3();
 /**
  * The key in force at `t`, eased toward the next key with the same hero.
  * @param {number} t chapter-local 0..1
- * @returns {{hero: string, ax: number, ay: number} | null}
+ * @returns {{hero: string, ax: number, ay: number, side?: number} | null}
  */
 export function resolveCh6CloseUpKey(t) {
     const keys = CH6_CLOSE_UPS;
@@ -78,9 +100,18 @@ export function resolveCh6CloseUpKey(t) {
         const k = keys[i];
         if (t < k.t) continue;
         const next = keys[i + 1];
-        if (!next || next.hero !== k.hero) return { hero: k.hero, ax: k.ax, ay: k.ay };
+        if (!next || next.hero !== k.hero) {
+            return {
+                hero: k.hero, ax: k.ax, ay: k.ay, side: k.side,
+            };
+        }
         const f = THREE.MathUtils.smoothstep(t, k.t, next.t);
-        return { hero: k.hero, ax: THREE.MathUtils.lerp(k.ax, next.ax, f), ay: THREE.MathUtils.lerp(k.ay, next.ay, f) };
+        return {
+            hero: k.hero,
+            ax: THREE.MathUtils.lerp(k.ax, next.ax, f),
+            ay: THREE.MathUtils.lerp(k.ay, next.ay, f),
+            side: k.side,
+        };
     }
     return null;
 }
@@ -115,9 +146,10 @@ export function resolveCh6CloseUp(t, orb, along, up, places, out = new THREE.Vec
     }
     if (_subject.lengthSq() < 1e-8) return null;
     _subject.normalize();
-    // The hero's own side, seen along the rail: it stays on the side it already lies on.
+    // The hero's own side, seen along the rail: it stays on the side it already lies on (or the
+    // side its key names).
     _right.crossVectors(along, up);
-    const side = _right.dot(_subject) >= 0 ? 1 : -1;
+    const side = key.side ?? (_right.dot(_subject) >= 0 ? 1 : -1);
     // Turn the view off the hero: about the up by its side's angle, then down by `ay`, so the hero
     // stands that far to its side and above the middle (where the orb is).
     _view.copy(_subject).applyAxisAngle(up, THREE.MathUtils.degToRad(side * key.ax));

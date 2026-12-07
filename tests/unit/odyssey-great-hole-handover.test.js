@@ -237,10 +237,12 @@ describe('on the two real chapters', () => {
         expect(there.front).toBe(GREAT_HOLE_ARRIVAL.frontTo);
         const from = frame(rig.parkOf(43), 0.016, settled);
         expect(from.by).toBe(6);
-        // Still catching fire at orb 43, smaller, and elsewhere.
+        // Still catching fire at orb 43, and smaller. (It hangs toward one place now,
+        // odyssey-great-hole-place.js, so it is no longer elsewhere on the sky as it was riding the
+        // path: what is left to glide is its distance from the eye, a few units, and its size.)
         expect(from.front).toBeLessThan(GREAT_HOLE_ARRIVAL.frontTo - 5);
         expect(from.radius).toBeLessThan(there.radius * 0.9);
-        expect(from.place.distanceTo(there.place)).toBeGreaterThan(there.radius * 0.5);
+        expect(from.place.distanceTo(there.place)).toBeGreaterThan(1);
 
         // The move: the rail jumps past the seam in one frame.
         const first = frame(rig.parkOf(47), 0.016, moved);

@@ -75,7 +75,17 @@ import {
     createAsteroidRockTSL,
 } from './cosmic-expanse.tsl.js';
 import { createBakedVoidSkyTSL, GALACTIC_BAND_AXIS } from './odyssey-cosmic-backdrop.js';
-import { GREAT_HOLE_LOCK, resolveGreatHoleLockPosition } from './black-hole-transcendence.tsl.js';
+import {
+    GREAT_HOLE_LOCK,
+    resolveGreatHoleFallPosition,
+    resolveGreatHoleLockPosition,
+    resolveHeroSeatCamera,
+} from './black-hole-transcendence.tsl.js';
+import {
+    resolveBlackHoleFall,
+    resolveBlackHoleFallDepth,
+} from '../transitions/odyssey-black-hole-fall.js';
+import { greatHoleHangs, resolveGreatHoleHangingSeat, resolveGreatHolePlace } from './odyssey-great-hole-place.js';
 import { createNebulaFieldTSLSteps } from './odyssey-nebula-field.js';
 import { latticeNoise3 } from './shared/odyssey-lattice-noise.js';
 import { fbm3, ridged3 } from './shared/odyssey-tsl-noise.js';
@@ -91,6 +101,7 @@ import { followGreatHoleWake, greatHoleArrivalAt, greatHoleWakeAt } from './odys
 import { createGalaxyNova } from './odyssey-galaxy-nova.js';
 import { setGreatHoleWake } from './odyssey-great-hole-lens.tsl.js';
 import {
+    OMEN_LENS,
     advanceGreatHoleGlide,
     createGreatHoleGlide,
     endGreatHoleGlide,
@@ -344,6 +355,9 @@ export const SUMMIT_EARTH_REVEAL = Object.freeze({
  * for it to have opened in its own time (see `atMouth` in the update). */
 export const OMEN_MOUTH_OPEN_SECONDS = 0.4;
 const _omenLock = new THREE.Vector3();
+// THE HOLE HANGS IN ONE PLACE (odyssey-great-hole-place.js): where, and its seat camera.
+const _omenHangPlace = new THREE.Vector3();
+const _omenHangSeat = new THREE.PerspectiveCamera();
 const _omenShown = new THREE.Vector3();
 const _omenPlace = {
     x: 0, y: 0, z: 0, radius: 0,
@@ -356,6 +370,39 @@ const _spineTangent = new THREE.Vector3();
 const _spineRight = new THREE.Vector3();
 const _spineUp = new THREE.Vector3();
 const SPINE_WORLD_UP = new THREE.Vector3(0, 1, 0);
+const _giantBaseWorld = new THREE.Vector3();
+const _giantHoleWorld = new THREE.Vector3();
+const _giantHoleDir = new THREE.Vector3();
+const _giantTargetWorld = new THREE.Vector3();
+const _giantPosWorld = new THREE.Vector3();
+const _giantCamUp = new THREE.Vector3();
+const _giantToHole = new THREE.Vector3();
+const _giantBaseQuat = new THREE.Quaternion();
+const _giantTiltQuat = new THREE.Quaternion();
+
+/**
+ * THE GAS GIANT PULLED INTO THE BLACK HOLE (2026-12-07).
+ * Across the Act I plunge past ch7Start (0.8709 -> 0.8789), instead of alpha-fading in front of
+ * the accretion disk (where its depthWrite sphere punched a grey silhouette before popping), the
+ * ringed giant stays 100% solid, curves smoothly inward along the accretion disk's sweep behind
+ * the molten front gas, warms in the blazing amber light, tilts its rings toward the disk plane,
+ * shrinks into the gravity well, and slips cleanly behind the opaque event horizon shadow before
+ * hiding at zero visible pixels.
+ */
+export const GIANT_BLACK_HOLE_INFALL = Object.freeze({
+    /** Progress past ch7Start over which the giant spirals into the event horizon shadow. */
+    span: 0.0080,
+    /** Minimum world scale ratio at full swallow (~1.6 deg, deep inside the 40+ deg shadow). */
+    endScale: 0.16,
+    /** Downward-inward orbital arc amplitude along the accretion disk sweep (world units). */
+    arcDrop: 92,
+    /** Target depth ratio relative to holeDist (0.78 keeps the whole sphere cleanly in front of
+     * the raymarched disk's ~0.985*holeDist depth plane — zero diagonal chord slice — while
+     * sitting strictly behind the opaque pitch-black event horizon sphere's near wall). */
+    targetDepthRatio: 0.78,
+    /** Maximum ring/pole tilt toward the accretion plane (radians) as tidal torque takes hold. */
+    tidalTiltRad: 0.52,
+});
 
 /**
  * THE GAS GIANT HOLDS ITS PLACE THROUGH THE 5->6 HAND-OFF (owner report 2026-10-02: "seen very
@@ -439,9 +486,9 @@ export const PLANET_WORLD_SEAT = Object.freeze({
     // to be placed in space on 1 place." Solved on the real camera (BEYOND pinned, seam framing
     // blended) so it holds the lower right of the frame to the 6->7 seam at 4:3, 16:9 and 21:9,
     // clear of the rail and of the hole's disk band: the third hero of the frame on the run into
-    // the hole, with the galaxy upper left and the hole between them. ~900 u out at p 0.80, closing
-    // to ~770 (it grows by approach alone). It fades up here after dark (SUMMIT_EARTH_REVEAL) and
-    // never moves.
+    // the hole, with the galaxy upper left and the hole between them. ~1310 u out at p 0.80, closing
+    // to ~1190 at orb 48 (it grows by approach alone; ~900 to ~770 until 2026-12-07). It fades up
+    // here after dark (SUMMIT_EARTH_REVEAL) and never moves.
     // NO PLANETRISE (2026-12-06). From 2026-10-24 it rose by progress on a 38 deg arc from behind
     // the Earth's limb up to this seat, and slid ~21 deg against the stars on the way (Olov: "i dont
     // want this planet to like drift in like it does"). A giant that rose over the limb without
@@ -449,19 +496,73 @@ export const PLANET_WORLD_SEAT = Object.freeze({
     // up with the hole in the middle (its frame ends ~21 deg below the level), so the run's frame
     // could only ever show a sliver of it. The owner chose the frame of the three heroes over the
     // rise.
+    // THE HERO FRAME, ALIGNED (2026-12-07, the owner: "The placement of every element must be
+    // perfect ... each element sitting precisely where it belongs in the frame"). On the frame the
+    // camera now holds from orb 39 to orb 48 (OdysseyCameraController.js, CHAPTER_6_HERO_AIM) the
+    // seat before this one (655.3 / -277.5 / 490.7, radius 133) stood too far to the side and too
+    // large: its rings ran off the right and the bottom of a 1.53:1 window, the body lay half under
+    // the level card, and the hole's disk wing touched its top. And so near the rail, it slid 0.08
+    // of the frame from orb 42 to orb 48 as the eye passed it. Solved in the real game from the
+    // frame at orb 46: ndc (0.50, -0.49) at 1464x958, on the diagonal from the galaxy through the
+    // hole, and half as far again from the eye (~1230 u there), so it slides 0.05 over those orbs
+    // and the frame holds from orb to orb.
     at: 0.4,
-    along: 655.3,
-    up: -277.5,
-    right: 490.7,
-    // World radius (8.5 deg from the p 0.80 view): a large planet whose rings span a third of
-    // the frame's width, not a striped ball.
-    radius: 133,
+    along: 979.7,
+    up: -439.2,
+    right: 688.1,
+    // World radius. At this seat it reads 6.0 deg at orb 39 and 6.7 at orb 48 (133 at the nearer
+    // seat read ~9): whole in the frame with its rings from orb 39 to orb 48 at 1.53:1 and wider,
+    // its body clear of the level card, and smaller than the hole it stands beside.
+    radius: 140,
     // The pole: the rail's up at `at` made square to the line from the giant back to the rail,
     // tipped TOWARD the rail by `poleTilt` (so the rings open into an ellipse and their north face,
     // lit from the hole, faces the eye), then rolled about that line.
     poleTilt: THREE.MathUtils.degToRad(18),
     poleRoll: THREE.MathUtils.degToRad(-14),
+    // WHERE ITS LIGHT IS RECKONED FROM: this far out from the rail toward the giant (1 = the giant
+    // itself). The giant stands behind the hole now, and lit from where it truly stands the hole's
+    // light fell on its face: a flat full disc with white rings, as bright as the hole's own disk.
+    // Reckoned from where the giant stood before (beside the hole, a little nearer than it), the
+    // light comes from the hole's side of the frame and a little behind, as it did: a terminator
+    // down the body, the ring's shadow across it, the far rings dark.
+    lightDepth: 0.675,
+    // IN FRONT OF THE HOLE'S LIGHT (resolveGiantDrawDepth). The hole is drawn 900 u from the eye
+    // (GREAT_HOLE_LOCK; further as it grows) and its lens lies over whatever is drawn behind the
+    // hole's light, so at this seat (~1180 u out on the run into the hole) the growing disk's glow
+    // veiled the giant from p 0.867: a washed disc, then dark rings without a body, then nothing, a
+    // little before the mouth, and the fall into the hole (GIANT_BLACK_HOLE_INFALL) played unseen
+    // behind it. The giant is drawn no further off than `frontOfHole` of the hole's light on its
+    // own line of sight (in place and in size on screen: odyssey-ringed-giant.tsl.js,
+    // setDrawDepth): beside the hole and a little nearer, as it is lit. 0.78 is the share its fall
+    // ends at (GIANT_BLACK_HOLE_INFALL.targetDepthRatio), so the two meet with no step, and every
+    // point of its face stays this side of the light, which the lens reckons at 0.985 of each
+    // ray's closest approach to the hole. (Its body and moons are what the depth sorts: its rings
+    // and air write none, and the lens adds its glow over them as before.)
+    frontOfHole: 0.78,
+    // It comes forward over these chapter-local progresses, where nothing lies between the two
+    // depths on its lines of sight: the Earth is long below the frame and the hole's disk has not
+    // grown out to it (it reaches the giant's rings near orb 47, 0.84).
+    frontFrom: 0.55,
+    frontTo: 0.7,
 });
+
+/**
+ * THE DEPTH THE GIANT IS DRAWN AT, as a share of its true distance from the eye (1 = where it
+ * stands): never behind the hole's light on its own line of sight (PLANET_WORLD_SEAT.frontOfHole).
+ * The hole's lens writes its light at each ray's closest approach to the hole, `holeDist` times
+ * the cosine of the angle off the hole, so that is the depth the giant is held in front of.
+ * @param {number} giantDist the giant's distance from the eye
+ * @param {number} holeDist the hole's distance from the eye
+ * @param {number} cosOff cosine of the angle at the eye between the giant and the hole
+ * @param {number} [weight] 0..1, how far it has come forward (PLANET_WORLD_SEAT.frontFrom/frontTo)
+ * @returns {number} (0, 1]
+ */
+export function resolveGiantDrawDepth(giantDist, holeDist, cosOff, weight = 1) {
+    if (!(giantDist > 0) || !(holeDist > 0) || !(cosOff > 0) || !(weight > 0)) return 1;
+    const front = PLANET_WORLD_SEAT.frontOfHole * holeDist * Math.min(1, cosOff);
+    if (front >= giantDist) return 1;
+    return THREE.MathUtils.lerp(1, front / giantDist, Math.min(1, weight));
+}
 
 /**
  * THE GALAXY AT INFINITY (overhaul 2026-10-20): a fixed direction of the sky, as the stars are,
@@ -475,13 +576,18 @@ export const GALAXY_SKY_SEAT = Object.freeze({
     // (0.897, 0.1661, -0.4096) held it upper left, ndc ~(-0.5, 0.65) at 16:9 through the chapter;
     // this holds it ~(-0.53, 0.33), level with the hole and clear of its disk band, inside the frame
     // at 4:3 too, gone off the left edge only on the dive.
-    along: 0.88,
-    up: -0.02,
-    right: -0.44,
+    // THE HERO FRAME, ALIGNED (2026-12-07): (0.88, -0.02, -0.44) held it at ndc ~(-0.67, 0.42)
+    // of the hero frame at 1.53:1, its arm on the left edge, and cut in half there with the level
+    // card open (the lens shifts left to the free frame's middle). Solved in the real game from
+    // the frame at orb 46: ndc (-0.47, 0.46), on the diagonal through the hole to the giant.
+    along: 0.9482,
+    up: 0.0268,
+    right: -0.3165,
     distance: 1600,
     // 10 deg (7 until 2026-10-31): the Galaxy theme's disc and suns (odyssey-spiral-galaxy.tsl.js)
     // want the room to read as a galaxy, not a badge.
-    angularRadius: THREE.MathUtils.degToRad(10),
+    // 9.5 since 2026-12-07: whole in the free frame beside the level card at 1.53:1.
+    angularRadius: THREE.MathUtils.degToRad(9.5),
 });
 
 /**
@@ -615,8 +721,16 @@ export function resolveCh6HeroPlaces(chapterPositions) {
         resolvePlanetSeat(ch6Start, span, PLANET_WORLD_SEAT, _heroPlaces.planet, _heroPlaces.planetPole);
         resolveSpineFramePoint(ch6Start + span * GALAXY_WORLD_SEAT.at, GALAXY_WORLD_SEAT, _heroPlaces.galaxy);
         curve.getPointAt(THREE.MathUtils.clamp(ch6Start + span * 0.5, 0, 1), _heroPlaces.galaxyFaces);
-        // Its light is the black hole's disk: one fixed direction, giant -> omen.
-        _heroPlaces.planetLight.copy(_heroPlaces.omen).sub(_heroPlaces.planet).normalize();
+        // Its light is the black hole's disk: one fixed direction toward the omen, taken from
+        // `lightDepth` of the way out from the rail to the giant (PLANET_WORLD_SEAT.lightDepth).
+        resolveSpineFramePoint(
+            THREE.MathUtils.clamp(ch6Start + span * PLANET_WORLD_SEAT.at, 0, 1),
+            { along: 0, up: 0, right: 0 },
+            _seatOrigin,
+        );
+        _heroPlaces.planetLight.copy(_heroPlaces.omen)
+            .sub(_seatOrigin.lerp(_heroPlaces.planet, PLANET_WORLD_SEAT.lightDepth))
+            .normalize();
         // The galaxy's sky direction, from the spine frame at the chapter's middle.
         const midP = THREE.MathUtils.clamp(ch6Start + span * 0.5, 0, 1);
         resolveSpineFramePoint(midP, { along: 0, up: 0, right: 0 }, _seatOrigin);
@@ -632,25 +746,12 @@ export function resolveCh6HeroPlaces(chapterPositions) {
     return _heroPlaces;
 }
 
+// THE OMEN BENDS THE SKY: OMEN_LENS (odyssey-great-hole-handover.js), carried on by chapter 7.
+
 /**
  * The omen's group scale at `toLock` (0 = the boundary, 1 = the hand-over): ch7's shadow radius
  * at the lock, 1 / (1 + approachGain) of it at the boundary, smoothstepped between.
  */
-/**
- * THE OMEN BENDS THE SKY (2026-10-19). The black hole used to be painted on an unbent sky until
- * the 6->7 seam switched chapter 7's lens on. It now publishes a lens target from its place on the
- * rail (lensWorldPos, read by the board): the stars and the Milky Way are pulled round it more as
- * it nears — strength from `from` to `to` across the chapter's progress to the lock, where it
- * holds while chapter 7's lens rises past it across the seam — over a shorter `reach` than
- * chapter 7's, so the orbs in the middle of the frame are left alone.
- */
-export const OMEN_LENS = Object.freeze({
-    from: 0.15,
-    // Just under chapter 7's at its first frame (~0.49 with the music at rest), which then takes over.
-    to: 0.45,
-    reach: 0.6,
-});
-
 export function resolveOmenSpineScale(toLock) {
     const lockScale = GREAT_HOLE_LOCK.shadowRadius / OMEN_SHADOW_RADIUS;
     const A = OMEN_SPINE_ANCHOR;
@@ -1152,7 +1253,10 @@ export function* buildCosmicExpanseEnvironmentSteps(options = {}) {
     // hole stands for the eye at a given progress (it rides the rail, closing as the eye does).
     group.userData.heroPlaces = resolveCh6HeroPlaces(getActiveOdysseyChapterPositions());
     group.userData.omenAt = (progress, out) => {
-        const handoff = resolveOmenHandoffWindow(getActiveOdysseyChapterPositions());
+        const positions = getActiveOdysseyChapterPositions();
+        // Hanging (odyssey-great-hole-place.js), it is where it hangs for every eye.
+        if (greatHoleHangs()) return resolveGreatHolePlace(positions, out);
+        const handoff = resolveOmenHandoffWindow(positions);
         return handoff ? resolveOmenPathPlace(progress, handoff.end, out) : null;
     };
 
@@ -2352,7 +2456,9 @@ function createStreakMotes(uniforms, count) {
 // galaxy and the hole (ndc y 0.2-0.5 at orbs 40-44, off the top of the giant's own view at orb
 // 39), solved in the spine's frame at the chapter's middle (36 deg right and 15 up to 40 deg left
 // and 9 up). And rare: it takes `crossing` of each period to cross, and the sky is empty for the
-// rest.
+// rest. (Those per-orb views gave way to one held frame on 2026-12-07, OdysseyCameraController.js
+// CHAPTER_6_HERO_AIM. On it the same chord crosses the top of the sky from right to left, ndc y
+// 0.65-0.9 at orbs 39-44: above the hole and over the galaxy's upper edge, clear of the giant.)
 export const COMET_PATH = Object.freeze({
     a: new THREE.Vector3(583, 459, -1088),
     b: new THREE.Vector3(-808, 11, -834),
@@ -2783,8 +2889,30 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
         blackHole.scale.setScalar(resolveOmenSpineScale(toLock));
         const followProgress = camera?.userData?.followProgress;
         const omenProgress = Number.isFinite(followProgress) ? followProgress : cameraProgress;
+        // Never the gaze: the held free-look camera, or the view without the mouse's look around
+        // (2026-12-07: with the pointer to one side the lock slid the hole off the rail's end onto
+        // the middle of the turned view, toward the giant, and held it there).
+        // THE HOLE HANGS IN ONE PLACE (odyssey-great-hole-place.js): seated
+        // on the line to its one place in the world, and its lock with it (chapter 7 holds it
+        // there too, and lets it go onto the camera lock only past orb 48).
+        const hangPlace = greatHoleHangs() && camera?.isCamera
+            ? resolveGreatHolePlace(chapterPositions, _omenHangPlace) : null;
+        const lockCamera = resolveGreatHoleHangingSeat(
+            resolveHeroSeatCamera(camera),
+            hangPlace,
+            0,
+            _omenHangSeat,
+            camera?.up,
+        );
         if (heroPlaces && camera && Number.isFinite(omenProgress)) {
-            resolveOmenPathPlace(omenProgress, handoffWindow.end, blackHole.position).sub(group.position);
+            resolveOmenPathPlace(omenProgress, handoffWindow.end, blackHole.position);
+            if (hangPlace && lockCamera?.position) {
+                // As far from the eye as the path has it (so as large), toward the one place.
+                const ahead = blackHole.position.distanceTo(lockCamera.position);
+                blackHole.position.copy(hangPlace).sub(lockCamera.position).setLength(ahead)
+                    .add(lockCamera.position);
+            }
+            blackHole.position.sub(group.position);
         } else if (heroPlaces) {
             blackHole.position.copy(heroPlaces.omen).sub(group.position);
         } else {
@@ -2795,7 +2923,6 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
         // fraction of a degree apart — they were solved to coincide). Needs a REAL camera (a view
         // direction); its size is already ch7's there.
         let omenShadowLive = true;
-        const lockCamera = camera?.userData?.heroCamera ?? camera;
         if (camera?.isCamera && handoffWindow && Number.isFinite(cameraProgress)) {
             // Strictly past the window end is where ch7 (and its shadow) is on screen.
             omenShadowLive = cameraProgress <= handoffWindow.end;
@@ -2805,7 +2932,7 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
             const closeUp = THREE.MathUtils.clamp(camera.userData?.heroCamera ? 0 : (camera.userData?.closeUp ?? 0), 0, 1);
             const lock = THREE.MathUtils.smoothstep(cameraProgress, handoffWindow.start, handoffWindow.end) * (1 - closeUp);
             if (lock > 0) {
-                // The hero camera while looking around (see black-hole-transcendence.js).
+                // The hero camera while looking around (resolveHeroSeatCamera).
                 resolveGreatHoleLockPosition(lockCamera, _omenLock).sub(group.position);
                 blackHole.position.lerp(_omenLock, lock);
             }
@@ -2894,6 +3021,16 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
         }
     }
 
+    const ch7Start = chapterPositions?.[6];
+    let giantInfall = 0;
+    if (camera?.isCamera && Number.isFinite(cameraProgress) && Number.isFinite(ch7Start)
+        && cameraProgress > ch7Start) {
+        const raw = THREE.MathUtils.clamp((cameraProgress - ch7Start) / GIANT_BLACK_HOLE_INFALL.span, 0, 1);
+        const s = raw * raw * (3 - (2 * raw));
+        // Zero initial velocity at ch7Start (seamless join with Ch6), accelerating like gravity.
+        giantInfall = s * (0.35 + (0.65 * s));
+    }
+
     const { heroPlanet } = group.userData;
     if (heroPlanet) {
         // Its place in the world (PLANET_WORLD_SEAT) — the seam's screen seat below hands over
@@ -2901,30 +3038,116 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
         // ONE PLACE, ONE POSE, ONE SIZE (overhaul 2026-10-20): the world point it has from its first
         // visible frame (PLANET_WORLD_SEAT), its pole fixed in the world, its world radius fixed —
         // it grows only as the camera closes on it, and its spin lives in the cloud shader (the
-        // group never turns, so the rings never swing). Nothing here reads the camera.
-        heroPlanet.scale.setScalar(PLANET_WORLD_SEAT.radius / HERO_PLANET_RADIUS);
+        // group never turns, so the rings never swing). Nothing here reads the camera until ch7Start,
+        // where the black hole's gravity pulls the giant smoothly into the event horizon shadow.
+        const baseScale = PLANET_WORLD_SEAT.radius / HERO_PLANET_RADIUS;
+        heroPlanet.scale.setScalar(
+            baseScale * THREE.MathUtils.lerp(1, GIANT_BLACK_HOLE_INFALL.endScale, giantInfall),
+        );
         // Its moons circle on the clock (odyssey-giant-moons.js); nothing here reads the camera.
         heroPlanet.userData.giant?.update?.(time);
         // How far out of the Earth's shadow it has come (odyssey-giant-eclipse.js).
         heroPlanet.userData.giant?.setOut?.(giantOut);
         if (heroPlaces) {
-            // One place, by nothing at all (PLANET_WORLD_SEAT): neither progress nor an orb
-            // close-up moves it.
-            heroPlanet.position.copy(heroPlaces.planet).sub(group.position);
-            if (heroPlanet.userData.posedRevision !== heroPlaces.revision) {
-                heroPlanet.quaternion.setFromUnitVectors(SPINE_WORLD_UP, heroPlaces.planetPole);
-                heroPlanet.userData.uLight?.value.copy(heroPlaces.planetLight);
-                // The Earth is below: its shadow leaves the giant downward, the top lit first.
-                heroPlanet.userData.giant?.aimShadow?.(
-                    SPINE_WORLD_UP,
-                    heroPlaces.planetLight,
-                    heroPlaces.planetPole,
+            if (giantInfall > 0 && camera?.isCamera) {
+                const fall = resolveBlackHoleFall(cameraProgress, chapterPositions);
+                const holeDepth = resolveBlackHoleFallDepth(fall.alpha);
+                // The hole's own seat camera, so the giant falls into the hole where it stands.
+                const lockCam = resolveHeroSeatCamera(camera);
+                resolveGreatHoleFallPosition(lockCam, _giantHoleWorld, holeDepth, fall.centring);
+                const holeDist = _giantHoleWorld.distanceTo(lockCam.position);
+                const shadowR = holeDist * Math.sin(fall.alpha);
+                _giantHoleDir.copy(_giantHoleWorld).sub(lockCam.position).normalize();
+                const nearWall = holeDist - shadowR;
+                const targetDepth = Math.min(
+                    holeDist * GIANT_BLACK_HOLE_INFALL.targetDepthRatio,
+                    Math.max(nearWall + 140, 690),
                 );
-                heroPlanet.userData.posedRevision = heroPlaces.revision;
+                _giantTargetWorld.copy(lockCam.position).addScaledVector(_giantHoleDir, targetDepth);
+                _giantBaseWorld.copy(heroPlaces.planet);
+                _giantPosWorld.lerpVectors(_giantBaseWorld, _giantTargetWorld, giantInfall);
+                // Graceful downward-inward orbital arc following the glowing accretion disk's swoop.
+                const arc = Math.sin(giantInfall * Math.PI) * (1 - (giantInfall * 0.35));
+                _giantCamUp.set(0, 1, 0).applyQuaternion(lockCam.quaternion);
+                _giantPosWorld.addScaledVector(_giantCamUp, -GIANT_BLACK_HOLE_INFALL.arcDrop * arc);
+                heroPlanet.position.copy(_giantPosWorld).sub(group.position);
+
+                _giantBaseQuat.setFromUnitVectors(SPINE_WORLD_UP, heroPlaces.planetPole);
+                _giantTiltQuat.setFromAxisAngle(_giantHoleDir, GIANT_BLACK_HOLE_INFALL.tidalTiltRad * giantInfall);
+                heroPlanet.quaternion.copy(_giantTiltQuat).multiply(_giantBaseQuat);
+                heroPlanet.userData.posedRevision = -1;
+
+                if (heroPlanet.userData.uLight) {
+                    _giantToHole.copy(_giantHoleWorld).sub(_giantPosWorld);
+                    if (_giantToHole.lengthSq() > 1e-6) _giantToHole.normalize();
+                    else _giantToHole.copy(heroPlaces.planetLight);
+                    heroPlanet.userData.uLight.value.copy(heroPlaces.planetLight)
+                        .lerp(_giantToHole, Math.min(1, giantInfall * 1.35))
+                        .normalize();
+                }
+                if (heroPlanet.userData.uLightColor) {
+                    const heat = Math.sin(Math.min(1, giantInfall * 1.15) * Math.PI * 0.5);
+                    heroPlanet.userData.uLightColor.value.set(
+                        THREE.MathUtils.lerp(1.0, 1.85, heat),
+                        THREE.MathUtils.lerp(0.86, 1.05, heat),
+                        THREE.MathUtils.lerp(0.66, 0.42, heat),
+                    );
+                }
+            } else {
+                // One place, by nothing at all (PLANET_WORLD_SEAT): neither progress nor an orb
+                // close-up moves it.
+                heroPlanet.position.copy(heroPlaces.planet).sub(group.position);
+                if (heroPlanet.userData.posedRevision !== heroPlaces.revision) {
+                    heroPlanet.quaternion.setFromUnitVectors(SPINE_WORLD_UP, heroPlaces.planetPole);
+                    heroPlanet.userData.uLight?.value.copy(heroPlaces.planetLight);
+                    heroPlanet.userData.uLightColor?.value.set(1.0, 0.86, 0.66);
+                    // The Earth is below: its shadow leaves the giant downward, the top lit first.
+                    heroPlanet.userData.giant?.aimShadow?.(
+                        SPINE_WORLD_UP,
+                        heroPlaces.planetLight,
+                        heroPlaces.planetPole,
+                    );
+                    heroPlanet.userData.posedRevision = heroPlaces.revision;
+                }
             }
         } else {
             heroPlanet.position.set(APPROACH.planetA.x, APPROACH.planetA.y, APPROACH.planetA.z);
         }
+        // IN FRONT OF THE HOLE'S LIGHT (resolveGiantDrawDepth), wherever the lines above stood it.
+        let giantDrawDepth = 1;
+        const ch6Start = chapterPositions?.[5];
+        if (heroPlaces && camera?.isCamera && Number.isFinite(cameraProgress)
+            && Number.isFinite(ch6Start) && Number.isFinite(ch7Start) && ch7Start > ch6Start) {
+            const forward = THREE.MathUtils.smoothstep(
+                (cameraProgress - ch6Start) / (ch7Start - ch6Start),
+                PLANET_WORLD_SEAT.frontFrom,
+                PLANET_WORLD_SEAT.frontTo,
+            );
+            if (forward > 0) {
+                // The hole where it is drawn for this eye: the lock's place, further off as it grows.
+                const fall = resolveBlackHoleFall(cameraProgress, chapterPositions);
+                const lockCam = resolveHeroSeatCamera(camera);
+                resolveGreatHoleFallPosition(
+                    lockCam,
+                    _giantHoleWorld,
+                    resolveBlackHoleFallDepth(fall.alpha),
+                    fall.centring ?? 0,
+                );
+                _giantHoleDir.copy(_giantHoleWorld).sub(camera.position);
+                _giantToHole.copy(heroPlanet.position).add(group.position).sub(camera.position);
+                const holeDist = _giantHoleDir.length();
+                const giantDist = _giantToHole.length();
+                if (holeDist > 1e-6 && giantDist > 1e-6) {
+                    giantDrawDepth = resolveGiantDrawDepth(
+                        giantDist,
+                        holeDist,
+                        _giantHoleDir.dot(_giantToHole) / (holeDist * giantDist),
+                        forward,
+                    );
+                }
+            }
+        }
+        heroPlanet.userData.giant?.setDrawDepth?.(giantDrawDepth);
         // THE AURORA DARKNESS GATE (owner report 2026-08-16). The crown's own night
         // mask only knows the PLANET's terminator; during the ascent the planet's
         // night side faces a bright daylight sky and the curtains blazed at full
@@ -3174,10 +3397,14 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
         // SOLID ON THE WAY INTO THE HOLE (2026-11-02): the "earth" here is the gas giant. Faded by the
         // 6->7 crossfade it hung half see-through beside the growing hole (0.53 at p 0.870), the disk
         // and the shadow showing through it. Through the chapter's second half it keeps its own
-        // opacity: the growing shadow covers it from ~0.878 and it leaves the frame's foot by ~0.880,
-        // while the chapter is still drawn to ~0.885, so it never pops. (Its rise keeps the weight.)
-        const giantWeight = camera && Number.isFinite(cameraProgress) && chapterPositions
-            && cameraProgress > (chapterPositions[5] + chapterPositions[6]) / 2 ? 1 : chapterOpacity;
+        // opacity (its arrival, `giantThere`), and through the hole's pull on it (GIANT_BLACK_HOLE_INFALL)
+        // too, so the depth-writing sphere never turns into a grey silhouette; it is hidden only once
+        // it is wholly behind the opaque shadow (giantInfall >= 0.995).
+        let giantWeight = chapterOpacity;
+        if (camera && Number.isFinite(cameraProgress) && chapterPositions
+            && cameraProgress > (chapterPositions[5] + chapterPositions[6]) / 2) {
+            giantWeight = giantInfall >= 0.995 ? 0 : 1;
+        }
         entryTargets.earth.forEach((object) => setOpacityScale(object, giantThere, giantWeight));
         entryTargets.heroes.forEach((object) => setOpacityScale(
             object,
@@ -3189,14 +3416,19 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
             entryState.nebulaReveal * spaceReveal * deep.nebula,
             chapterOpacity,
         ));
+        // Clear Ch6's near corridor dust & streaks just before ch7Start (matching spaceMotes) so
+        // stray specks never float inside Ch7's pitch-black event horizon shadow during the plunge.
+        const plungeDustClear = (camera && Number.isFinite(cameraProgress) && Number.isFinite(ch7Start))
+            ? (1 - rampBetween(cameraProgress, ch7Start - 0.009, ch7Start - 0.0015))
+            : 1;
         entryTargets.clutter.forEach((object) => setOpacityScale(
             object,
-            entryState.clutterReveal * spaceReveal,
+            entryState.clutterReveal * spaceReveal * plungeDustClear,
             chapterOpacity,
         ));
         (entryTargets.streaks ?? []).forEach((object) => setOpacityScale(
             object,
-            entryState.clutterReveal * spaceReveal * pull,
+            entryState.clutterReveal * spaceReveal * pull * plungeDustClear,
             chapterOpacity,
         ));
     }

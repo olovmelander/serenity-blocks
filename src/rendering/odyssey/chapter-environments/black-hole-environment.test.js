@@ -83,7 +83,7 @@ describe('Black Hole chapter environment (creative plan ch7)', () => {
         camera.position.set(267, 1358, -1146);
         camera.lookAt(camera.position.x - 0.2, camera.position.y + 10, camera.position.z + 0.1);
         camera.updateMatrixWorld(true);
-        expect(poseGreatHole(group, camera, 3)).toBe(true);
+        expect(poseGreatHole(group, camera)).toBe(true);
         const { distantHole } = group.userData;
         group.updateMatrixWorld(true);
         const hero = distantHole.getWorldPosition(new THREE.Vector3());

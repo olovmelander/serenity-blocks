@@ -137,12 +137,15 @@ export function placeStairs({
             .mul(climbing.mul(1.6).add(1.0));
         const nosing = stroke(float(0.5).sub(tri).mul(PERIOD), 0.022, aa).mul(onTop).mul(melt);
         const rail = stroke(abs(sides), 0.04, aa).mul(max(onTop, onSide));
-        // A side shows the glass's depth: lighter under the steps, darker toward the underside.
-        const sideLight = smoothstep(-STAIRS.thick, 0.3, v).mul(0.05).add(0.012);
+        // A side shows the glass's depth: lighter under the steps, with subtle prism bounce on
+        // undersides so distant Escher flights gleam like luminous crystal rather than flat slabs.
+        const sideLight = smoothstep(-STAIRS.thick, 0.3, v).mul(0.065).add(0.016);
+        const underBounce = glass.mul(0.022).mul(float(1).sub(onTop));
         const face = glass.mul(stepLight).mul(onTop)
             .add(glass.mul(sideLight).mul(onSide))
-            .add(glass.mul(0.007).add(vec3(0.002, 0.002, 0.007)));
-        const sheen = film(v.mul(0.5).add(u.mul(0.03)).add(mood.y.mul(0.3))).mul(float(1).sub(onTop)).mul(0.016);
+            .add(underBounce)
+            .add(glass.mul(0.008).add(vec3(0.002, 0.002, 0.007)));
+        const sheen = film(v.mul(0.5).add(u.mul(0.03)).add(mood.y.mul(0.3))).mul(float(1).sub(onTop)).mul(0.026);
         const lines = mix(glass, vec3(1, 1, 1), 0.5).mul(nosing.mul(0.7).add(rail.mul(0.42)));
         const fog = exp(t.mul(-V.fog));
         col.assign(mix(air, face.add(sheen).add(lines), fog));

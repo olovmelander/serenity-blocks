@@ -360,10 +360,27 @@ describe('omen -> the great hole handoff runs on progress and keeps one opaque s
 
         updateCosmicExpanseEnvironment(group, 0.016, 1, camera, handoff.end + 1e-4);
         expect(shadow.visible).toBe(false);
-        // ...and the omen sits on the lock, at the great hole's size: the two coincide.
-        const lock = resolveGreatHoleLockPosition(camera, new THREE.Vector3()).sub(group.position);
+        // ...and the omen sits on the lock, at the great hole's size: the two coincide. The lock of
+        // the seat that hangs toward the hole's one place (odyssey-great-hole-place.js), which is
+        // the seat chapter 7 holds its hole on there too.
+        const {
+            resolveGreatHoleHangingSeat, resolveGreatHolePlace, setGreatHoleHangs,
+        } = await import('./odyssey-great-hole-place.js');
+        const place = resolveGreatHolePlace(positions, new THREE.Vector3());
+        const seat = resolveGreatHoleHangingSeat(camera, place, 0, new THREE.PerspectiveCamera(), camera.up);
+        expect(seat).not.toBe(camera);
+        const lock = resolveGreatHoleLockPosition(seat, new THREE.Vector3()).sub(group.position);
         expect(blackHole.position.distanceTo(lock)).toBeLessThan(1e-3);
         expect(blackHole.scale.x * 24).toBeCloseTo(132, 3);
+        // Path-locked (`?odysseyHoleHangs=0`), it is the camera's own lock.
+        setGreatHoleHangs(false);
+        try {
+            updateCosmicExpanseEnvironment(group, 0.016, 1, camera, handoff.end + 1e-4);
+            const own = resolveGreatHoleLockPosition(camera, new THREE.Vector3()).sub(group.position);
+            expect(blackHole.position.distanceTo(own)).toBeLessThan(1e-3);
+        } finally {
+            setGreatHoleHangs(null);
+        }
     });
 
     it('never flips the exempt shadow transparent through the destination staging', () => {

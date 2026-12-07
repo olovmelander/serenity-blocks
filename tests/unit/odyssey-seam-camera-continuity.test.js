@@ -13,7 +13,6 @@
  *   - 7->8: a 78 deg quaternion step (the city's stage basis adopted only after the boundary).
  * and in live play a wall-clock FOV pulse (+7-8 deg) fired at seam entry and again at the boundary.
  */
-import { orbitEarthAt } from '../../src/rendering/odyssey/composition/odyssey-orbit-earth.js';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import {
@@ -23,10 +22,12 @@ import {
 } from '../../src/rendering/odyssey/OdysseyCameraController.js';
 import { getLevelRegistry } from '../../src/core/odyssey/LevelRegistry.js';
 import { getOdysseyPathCurve } from '../../src/rendering/odyssey/path-utils.js';
+import { orbitEarthAt } from '../../src/rendering/odyssey/composition/odyssey-orbit-earth.js';
 import { resolveChapterBlendState } from '../../src/rendering/odyssey/ChapterEnvironmentManager.js';
 import { CHAPTER_CONFIGS } from '../../src/core/odyssey/data/chapters.js';
 import { getCameraProfileForChapter } from '../../src/rendering/odyssey/chapter-environments/shared/chapter-profile.js';
 import { seamHalfWidth, seamWindowAt } from '../../src/rendering/odyssey/transitions/odyssey-seam-schedule.js';
+import { CH7_FALL } from '../../src/rendering/odyssey/transitions/odyssey-black-hole-fall.js';
 
 const STEP = 0.0005;
 // Per-seam limits, per 0.001 p of progress: eye (u), look target (u), aim (deg). Plain travel
@@ -44,6 +45,15 @@ const LIMITS = Object.freeze({
     6: { eye: 8, target: 10, view: 7 },
     7: { eye: 11, target: 8, view: 7 },
 });
+// THE PLUNGE (6->7; the chapter 7 audit, 2026-12-07). The rail's 170 deg hairpin lies inside the
+// black hole, and the aim used to start round it at the boundary, so the visible dive pitched
+// ~29 deg nose-up with the hole still small. HAIRPIN_67 now starts once the hole fills the frame,
+// and the aim comes round inside it, where the picture is the hole (locked to the camera), its
+// disk sweeping past and then the ring of starlight closing on the view's middle: seen in the game
+// as one fall, not a pan (the 48 -> 49 trip, frame by frame, 2026-12-07). So the seam's own limit
+// holds for the dive, up to where the hole is centred and spans the frame's height
+// (CH7_FALL.centred), and the plunge after it has its own.
+const PLUNGE_VIEW_LIMIT = 26;
 
 function createController() {
     const layout = getLevelRegistry().getPresentationLayout();
@@ -101,14 +111,21 @@ describe('Odyssey seam camera continuity (real camera, live spline)', () => {
             const boundary = chapterPositions[source];
             const w = seamHalfWidth(source);
             let prev = null;
-            const worst = { eye: 0, target: 0, view: 0 };
+            const worst = {
+                eye: 0, target: 0, view: 0, plungeView: 0,
+            };
+            const plungeFrom = source === 6
+                ? boundary + (chapterPositions[7] - boundary) * CH7_FALL.centred
+                : Infinity;
             for (let p = boundary - w - 0.001; p <= boundary + w + 0.001 + 1e-9; p += STEP) {
                 const pose = settledPose(controller, camera, chapterPositions, p);
                 if (prev) {
                     const scale = 0.001 / STEP;
                     worst.eye = Math.max(worst.eye, pose.eye.distanceTo(prev.eye) * scale);
                     worst.target = Math.max(worst.target, pose.target.distanceTo(prev.target) * scale);
-                    worst.view = Math.max(worst.view, THREE.MathUtils.radToDeg(pose.dir.angleTo(prev.dir)) * scale);
+                    const view = THREE.MathUtils.radToDeg(pose.dir.angleTo(prev.dir)) * scale;
+                    if (p > plungeFrom) worst.plungeView = Math.max(worst.plungeView, view);
+                    else worst.view = Math.max(worst.view, view);
                 }
                 prev = pose;
             }
@@ -116,6 +133,7 @@ describe('Odyssey seam camera continuity (real camera, live spline)', () => {
             expect(worst.eye, `${where} eye u/0.001p`).toBeLessThan(LIMITS[source].eye);
             expect(worst.target, `${where} target u/0.001p`).toBeLessThan(LIMITS[source].target);
             expect(worst.view, `${where} aim deg/0.001p`).toBeLessThan(LIMITS[source].view);
+            expect(worst.plungeView, `${where} aim deg/0.001p in the plunge`).toBeLessThan(PLUNGE_VIEW_LIMIT);
         });
     }
 

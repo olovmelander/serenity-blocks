@@ -75,14 +75,21 @@ export function placeHall({
         .add(magenta.mul(lineTurn).mul(0.32))
         .mul(float(1).sub(small))
         .add(mix(cyan, magenta, 0.5).mul(small).mul(0.035));
+    // P2-F / Act III Beat 1: enrich the Hall corridor with a wet-floor neon sheen and distant
+    // Retrosun ember reflection down its center so it launches directly into the Neon Boulevard.
+    const isFloor = flat.mul(step(hy, 0.0)).toVar();
+    const centerStrip = exp(hx.mul(hx).mul(-0.42)).mul(isFloor).mul(straight);
+    const floorSheen = mix(magenta, vec3(1.0, 0.52, 0.32), smoothstep(0.0, 0.14, pour))
+        .mul(centerStrip).mul(run.mul(0.45).add(0.35)).mul(0.18);
     // The city's light pouring in through the mouth (`pour`: the mouth's angle), strongest on the
     // walls beside it and reaching out along them in soft rays.
     const fromMouth = max(atan(sinT, max(rd.z, 1e-3)).sub(pour), 0.0);
     const rays = N(vec3(cx.mul(2.6), cy.mul(2.6), tm.mul(0.06))).mul(0.6).add(0.4);
     const spill = exp(fromMouth.mul(-2.4)).mul(rays).mul(smoothstep(0.0, 0.12, pour));
     const wall = vec3(0.004, 0.002, 0.012)
-        .add(vec3(0.014, 0.003, 0.026).mul(float(1).sub(flat).mul(0.6).add(0.2)))
-        .add(vec3(1.0, 0.40, 0.40).mul(spill).mul(0.10));
-    return wall.add(lines.mul(0.8)).add(paneCol.mul(pane).mul(0.30)).mul(fog)
-        .add(vec3(0.014, 0.003, 0.028).mul(float(1).sub(fog)));
+        .add(vec3(0.016, 0.004, 0.030).mul(float(1).sub(flat).mul(0.6).add(0.2)))
+        .add(vec3(1.0, 0.42, 0.38).mul(spill).mul(0.14))
+        .add(floorSheen);
+    return wall.add(lines.mul(0.88)).add(paneCol.mul(pane).mul(0.34)).mul(fog)
+        .add(vec3(0.016, 0.004, 0.032).mul(float(1).sub(fog)));
 }

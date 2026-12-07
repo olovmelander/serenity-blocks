@@ -17,19 +17,18 @@ Three things do the heavy lifting:
 There is **no** official Three.js or Khronos/WebGPU MCP (verified). This pairing is the
 closest thing to a "best practice" stack.
 
-### Setup: Claude Code is wired; Codex and Antigravity are not
+### Browser setup
 
-Claude Code gets the MCP **from the repo**: [`.mcp.json`](../.mcp.json) declares
-`chrome-devtools` using the `cmd /c npx` pattern Windows requires, pinned to a known-good
-version. Because it is committed, a fresh clone has the visual loop with no per-machine
-setup — approve the server once when Claude Code prompts, then reload the session. The
-skill sits in `<repo>/.claude/skills/webgpu-threejs-tsl/`.
+Claude Code and Codex use the same pinned Chrome DevTools MCP on Windows. Keep the
+package version and launch arguments in sync when updating the two project configs.
 
-Codex and Antigravity read the same skill from `<repo>/.agents/skills/`, but neither has
-the screenshot MCP wired up (verified 2026-08-19: `~/.codex/config.toml` declares only
-`playwright`, and `~/.gemini/config/mcp_config.json` is empty) — so they cannot close the
-visual loop through this MCP today. Antigravity's IDE has a native agentic browser and can
-screenshot the playground without it. The playground itself is tool-agnostic.
+- **Claude Code** reads [`.mcp.json`](../.mcp.json). Approve the server when prompted and
+  reload the session. The skill lives in `<repo>/.claude/skills/webgpu-threejs-tsl/`.
+- **Codex** reads [`.codex/config.toml`](../.codex/config.toml) when the repository is
+  trusted. Run `codex mcp list` from the repo to check that `chrome-devtools` is enabled.
+  The skill lives in `<repo>/.agents/skills/webgpu-threejs-tsl/`.
+- **Antigravity** reads the same skill from `<repo>/.agents/skills/`. Its IDE can
+  capture the playground with its native browser.
 
 ---
 
@@ -151,10 +150,9 @@ working precedent for KTX2 asset loading.
 ## Where assets come from (optional)
 
 Authoring is code-first. When a theme needs **art** (a backdrop, a prop GLB), hand-import a
-commercial-safe asset. The ComfyUI and Blender MCP servers this section used to describe
-lived under `C:\AI` on a machine that is gone (see the banner in
-[ASSET_PIPELINE_BLACKWELL.md](ASSET_PIPELINE_BLACKWELL.md)); they are not configured on the
-current machine, so do not assume they exist.
+commercial-safe asset. Blender MCP is configured per user on the current machine.
+The former `C:\AI` asset pipeline, including ComfyUI, lived on the retired machine.
+See the banner in [ASSET_PIPELINE_BLACKWELL.md](ASSET_PIPELINE_BLACKWELL.md).
 
 **Licensing is a hard rule:** only commercial-safe assets — CC0, CC-BY (with attribution),
 MIT, Apache. The user is in the EU, so Tencent/Hunyuan-licensed models are off-limits.

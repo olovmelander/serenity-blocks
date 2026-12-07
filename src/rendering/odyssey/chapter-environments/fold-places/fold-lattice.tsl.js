@@ -55,8 +55,9 @@ export function placeLattice({
     const pale = mix(vec3(1.0, 0.86, 0.58), vec3(0.98, 0.74, 0.80), mood.y).toVar();
     // The happening: a bright wave of light running out along the beams.
     const waveAt = eventAge.mul(4.6).sub(6.0).toVar();
+    const latSteps = Math.max(V.minSteps, Math.round(steps * 0.85));
     Loop({
-        start: int(0), end: int(Math.max(V.minSteps, steps)), type: 'int', condition: '<', name: 'latStep',
+        start: int(0), end: int(latSteps), type: 'int', condition: '<', name: 'latStep',
     }, () => {
         const p = vec3(r.x.mul(t).add(V.eye[0]), r.y.mul(t).add(V.eye[1]), r.z.mul(t).add(zEye)).toVar();
         const wind = p.z.sub(zEye).mul(V.twist).add(tm.mul(0.011)).toVar();
@@ -83,10 +84,11 @@ export function placeLattice({
             Break();
         });
     });
-    // The air it stands in: umber dark, a warm light low on one side, a cool depth on the other.
+    // P2-F: deepen the surrounding void to obsidian-indigo so the incandescent golden beams
+    // and hypercube stand out with crisp figure-ground separation instead of amber-on-amber wash.
     const warm = clamp(dot(r, vec3(-0.52, -0.38, 0.76)), 0.0, 1.0);
-    const air = vec3(0.006, 0.003, 0.002)
-        .add(vec3(0.11, 0.030, 0.006).mul(sq(sq(warm))))
-        .add(vec3(0.010, 0.004, 0.016).mul(smoothstep(-0.2, 0.9, r.y)));
+    const air = vec3(0.0025, 0.0035, 0.012)
+        .add(vec3(0.085, 0.024, 0.008).mul(sq(sq(warm))))
+        .add(vec3(0.008, 0.018, 0.052).mul(smoothstep(-0.2, 0.9, r.y)));
     return acc.add(air);
 }

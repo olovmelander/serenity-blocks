@@ -315,6 +315,46 @@ export class OdysseyPathRenderer {
         if (uHorizon) uHorizon.value = Number.isFinite(horizon) ? horizon : PATH_HORIZON_OPEN;
     }
 
+    /**
+     * Smoothly harmonize Chapter 7's rail emissive/haze color with the active Fold room's palette
+     * (P2-E). Mutates only row 6 of the shared uniform arrays — zero allocations, zero recompiles.
+     * @param {number} r linear/sRGB-normalized 0..1 red
+     * @param {number} g 0..1 green
+     * @param {number} b 0..1 blue
+     * @param {number} blend 0 = default accretion amber, 1 = full room tint
+     */
+    setFoldRailTint(r, g, b, blend = 0) {
+        const recipe = this._chapterUniforms?.recipe;
+        const emis = recipe?.emis?.array?.[6];
+        const haze = recipe?.haze?.array?.[6];
+        if (!emis || !haze) return;
+        if (!this._ch7BaseRail) {
+            this._ch7BaseRail = {
+                emis: [emis.x, emis.y, emis.z],
+                haze: [haze.x, haze.y, haze.z],
+            };
+        }
+        const t = Math.min(1, Math.max(0, Number.isFinite(blend) ? blend : 0));
+        const be = this._ch7BaseRail.emis;
+        const bh = this._ch7BaseRail.haze;
+        // Convert room palette sRGB-like [r,g,b] softly into linear energy (~pow 2.0) to match colorVec.
+        const lr = r * r;
+        const lg = g * g;
+        const lb = b * b;
+        emis.set(
+            be[0] + ((lr - be[0]) * t),
+            be[1] + ((lg - be[1]) * t),
+            be[2] + ((lb - be[2]) * t),
+            emis.w,
+        );
+        haze.set(
+            bh[0] + ((lr - bh[0]) * t),
+            bh[1] + ((lg - bh[1]) * t),
+            bh[2] + ((lb - bh[2]) * t),
+            haze.w,
+        );
+    }
+
     getChapterColor(chapterId) {
         // QW12: return a cached per-chapter THREE.Color (built once) instead of allocating
         // a new THREE.Color on every call. This is called ~8×/frame on the always-on path

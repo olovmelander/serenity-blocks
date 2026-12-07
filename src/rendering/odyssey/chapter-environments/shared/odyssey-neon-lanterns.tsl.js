@@ -32,7 +32,7 @@ import {
     vec4,
 } from 'three/tsl';
 import { mulberry32, linearRgb } from './odyssey-neon-city-plan.js';
-import { neonAir, neonIgnition } from './odyssey-neon-light.tsl.js';
+import { neonAir, neonIgnition, neonPortalMask } from './odyssey-neon-light.tsl.js';
 
 /** Where the strings hang (corridor units). */
 export const NEON_LANTERNS = Object.freeze({
@@ -127,7 +127,10 @@ export function createNeonLanterns(N) {
     const flicker = sin(N.uTime.mul(c.w.mul(9.0).add(3.0)).add(c.w.mul(40.0))).mul(0.05).add(0.95);
     // A lantern is warm paper lit from inside; a cable segment only catches a little of it.
     const gain = mix(float(1.25), float(0.05), cable).mul(ign.level.mul(0.5).add(0.5)).mul(flicker);
-    const vLight = varying(c.rgb.mul(gain).mul(float(1.0).sub(air.amount.mul(0.9))), 'vNeonLantern');
+    const vLight = varying(
+        c.rgb.mul(gain).mul(float(1.0).sub(air.amount.mul(0.9))).mul(neonPortalMask(N, centre)),
+        'vNeonLantern',
+    );
 
     const uOpacity = uniform(1);
     const material = new THREE.MeshBasicNodeMaterial({

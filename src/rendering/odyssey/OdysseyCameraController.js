@@ -14,6 +14,12 @@ import { railStretchRate, railStretchReach } from './transitions/odyssey-rail-st
 import { ODYSSEY_PATH_HORIZON, resolveOdysseyPathReveal } from './odyssey-path-horizon.js';
 import { ODYSSEY_PATH_DATA } from './path-data.js';
 import {
+    greatHoleHangs,
+    greatHoleRelease,
+    resolveGreatHoleAimDirection,
+    resolveGreatHolePlaceOn,
+} from './chapter-environments/odyssey-great-hole-place.js';
+import {
     ODYSSEY_ACTS,
     getChapterProfile,
 } from './chapter-environments/shared/chapter-profile.js';
@@ -29,6 +35,7 @@ import {
     smoother01,
 } from './transitions/odyssey-seam-schedule.js';
 import {
+    isBlackHolePlungeTrip,
     resolveBlackHoleFallCamera,
     resolveBlackHoleFallExit,
 } from './transitions/odyssey-black-hole-fall.js';
@@ -64,6 +71,8 @@ const CHAPTER_1_LOOK_FADE_RANGE = 0.035;
 const CHAPTER_1_LAVA_SURFACE_Y = -40; // world; chapterRange.start.y (-30) + LAVA_LAKE_Y (-10)
 const CHAPTER_1_EYE_CLEARANCE = 6; // eye stays this far above the lava, never in or on it
 const FREE_CAMERA_WORLD_UP = new THREE.Vector3(0, 1, 0);
+/** The view axis a camera rolls about (Object3D.rotateZ), for taking a roll back out of a pose. */
+const AIM_VIEW_AXIS = Object.freeze(new THREE.Vector3(0, 0, 1));
 // The most a glide, focus or portal move advances in one frame (ms). They ran on the wall
 // clock, so a 400 ms main-thread stall moved a glide 8.8% in one frame (audit 2026-10-18);
 // past this step a stall now lengthens the move instead of jumping it.
@@ -602,36 +611,17 @@ function resolveChapter5Framing(t) {
 }
 
 /**
- * CHAPTER 6, ONE HERO AT A TIME (2026-11-02, the owner: "a more well compositioned chapter 6").
- * From p ~0.78 to 0.81 every frame was one picture: the galaxy upper left, the ringed giant lower
- * right, the rail between them; then the black hole rose between the two. The heroes stay where
- * they are in the world (they lie on one diagonal through the hole), so the composition comes from
- * the camera alone. Each orb holds its own view, in the keyframed language of chapters 3-5:
- *   - the orbs over the Earth (L35-L38) as before;
- *   - L39 the ringed giant, on a long lens, the galaxy out of frame;
- *   - L40-L41 the galaxy and the Milky Way's band, before the hole's light comes up, the giant out
- *     at the lower right;
- *   - L42-L44 the hole rising, the view tilted up so the giant sinks to the corner.
- * From L45 on the keys are zero: the rail runs into the hole (RAIL_END_AIM), the hole is handed
- * to chapter 7's lock on the aim (resolveOmenHandoffWindow), and the 6->7 seam is untouched.
- * Orbs (chapter-local t): L38 0.227, L39 0.305, L40 0.383, L41 0.461, L42 0.539, L43 0.577,
- * L44 0.617, L45 0.695.
+ * CHAPTER 6 HOLDS ONE FRAME (2026-12-07; the owner: "always frame the key elements well, with the
+ * black hole held steady as we approach it"). From 2026-11-02 ("a more well compositioned chapter
+ * 6") each orb from 38 to 45 held a pan of its own here (CHAPTER_6_SHOTS: the giant on a long lens
+ * at orb 39, the galaxy and the Milky Way at orbs 40 and 41, the view tilted up at the rising hole
+ * from 42 to 44), composed round a hole that rode the rail. The hole hangs at one place in the
+ * world now (odyssey-great-hole-place.js), and under those pans it stood low in the frame, the
+ * giant cut by the corner and the top half empty. The chapter's view is ONE frame instead, held by
+ * the aim (CHAPTER_6_HERO_AIM, below): the heroes arrive in it one after another (cosmic-expanse.js,
+ * DEEP_SPACE_BEATS), and each orb's close-up still stands beside the hero of its stretch
+ * (odyssey-ch6-close-ups.js). So the chapter has no angular shots: its framing is its base.
  */
-export const CHAPTER_6_SHOTS = Object.freeze([
-    shotKey(0.227, 0), // L38: the giant over the Earth's limb, as before
-    shotKey(0.305, 20, -8, -10), // L39: the ringed giant, close on a long lens, the galaxy out of frame
-    shotKey(0.383, -6, 5, -8), // L40: turning to the galaxy, the giant leaving at the lower right
-    shotKey(0.461, -22, 10, -6), // L41: the galaxy and the Milky Way's band
-    shotKey(0.539, -10, 10, -4), // L42: the black hole rises right of the galaxy
-    shotKey(0.577, -6, 8, -2), // L43: the hole, the giant sunk to the corner
-    shotKey(0.617, -2, 5, 0), // L44: settling onto the rail
-    shotKey(0.695, 0), // L45: the rail into the hole, as before
-]);
-const CHAPTER_6_BASE = CHAPTER_FRAMING_OVERRIDES[6];
-function resolveChapter6Framing(t) {
-    const out = { ...DEFAULT_CHAPTER_FRAMING, ...CHAPTER_6_BASE };
-    return addKeyframedShots(out, THREE.MathUtils.clamp(t, 0, 1), CHAPTER_6_SHOTS);
-}
 
 // ── Chapter 8 Urban — FINALE CRANE arc ────────────────────────────────────────────
 // ONE clock with the env + post (composition/odyssey-stage-frame.js urbanIgnition): the
@@ -744,6 +734,27 @@ export function invertSweepPacing(table, share) {
  * the hole filling the view.
  */
 export const RAIL_END_AIM = Object.freeze({ lead: 0.008, releaseEarly: 0.010, releaseLate: 0.004 });
+
+/**
+ * THE HERO FRAME (2026-12-07, the owner: "The placement of every element must be perfect ... The
+ * camera ... should move smoothly along the path and always frame the key elements well, with the
+ * black hole held steady as we approach it"). Chapter 6's three heroes hang where they are in the
+ * world: the galaxy a direction of the sky, the ringed giant one point, the black hole one point
+ * (odyssey-great-hole-place.js). The follow aim rode the rail's look-ahead, and the rail bends, so
+ * the three swung through the frame, and each orb's own pan (CHAPTER 6 HOLDS ONE FRAME, above)
+ * turned after one of them. From `from` to `to` (fractions of chapter 6's span: between orbs 37 and
+ * 38 to orb 39) the aim now turns off the rail onto the ONE view that holds the hole on its lock's
+ * spot of the frame (resolveGreatHoleAimDirection: the hanging seat's own axis), and stays on it
+ * to orb 48. One steady frame, the hole on one spot of it from every eye, in which the galaxy, the
+ * giant, the Milky Way and the hole's light arrive one after another (DEEP_SPACE_BEATS); the
+ * heroes' seats are solved on it (cosmic-expanse.js: the galaxy upper left, the hole in the
+ * middle, the giant lower right, on one diagonal). The turn runs with the view's lift off the
+ * Earth (ORBIT_EARTH_SCHEDULE's lean): the galaxy arrives at orb 38 clear of the header, over a
+ * strip of the Earth's limb, and orb 39 is on the frame. Across the run-in the aim lets go with
+ * the hole (greatHoleRelease) onto the rail's end (RAIL_END_AIM), where the two views already
+ * agree, so the dive is what it was.
+ */
+export const CHAPTER_6_HERO_AIM = Object.freeze({ from: 0.17, to: 0.305 });
 
 /** Seconds over which the eye's breathing offset is let go when a glide to an orb begins. */
 export const BREATH_RELEASE_SECONDS = 0.6;
@@ -858,7 +869,6 @@ function resolveChapterFramingForProgress(
     if (chapterId === 3) return resolveChapter3Framing(inChapterProgress);
     if (chapterId === 4) return resolveChapter4Framing(inChapterProgress);
     if (chapterId === 5) return resolveChapter5Framing(inChapterProgress);
-    if (chapterId === 6) return resolveChapter6Framing(inChapterProgress);
     if (chapterId === 7) return resolveChapter7Framing(inChapterProgress, chapterPositions, reducedMotion);
     if (chapterId === 8) return resolveChapter8Framing(inChapterProgress);
     return resolveChapterFraming(chapterId);
@@ -877,7 +887,10 @@ export { resolveChapterFramingForProgress };
 // near-vertical rail, and squeezing that swing into the first half of a 0.0324 p window swung
 // the eye ~8 u per 0.001 p (3x plain travel); at 0.7 the city is ~80 % aligned at the boundary
 // — it is fully drawn there, so the residual is a few degrees of roll — and the swing is gentle.
-const BASIS_ALIGN_END = Object.freeze({ stage: 0.7, stageAim: 0.7, worldUp: 0.5 });
+// 7->8 PORTAL ALIGNMENT (P3-B): complete stage-basis vertical alignment by t = 0.28..0.34 of
+// seam78 (p ≈ 0.9538..0.9557, right as The Hall finishes its corridor breath and the portal opens)
+// so the Neon City and Retrosun stand upright inside the portal instead of hanging -51°..-17° sideways.
+const BASIS_ALIGN_END = Object.freeze({ stage: 0.28, stageAim: 0.34, worldUp: 0.5 });
 
 function chapterAtProgress(progress, chapterPositions) {
     for (let index = 0; index < chapterPositions.length - 1; index += 1) {
@@ -1017,14 +1030,18 @@ function resolveJourneyFallCamera(progress, chapterPositions, reducedMotion) {
 // turn rather than anticipating it. The window starts AT the boundary — ch6's dive onto the
 // omen (pinned by odyssey-ch6-hero-framing.test.js) is untouched — and is sized in 6->7 seam
 // half-widths, so a re-layout carries it.
+// P1-B: the raw spline stays straight (< 2° pitch change) from p = 0.868 to p = 0.8785, with
+// the 170° hairpin occurring inside the black hole (p = 0.8795..0.892). Starting the wide chord
+// at startSeams = 0.36 (p ≈ 0.8789, once the shadow already dominates the frame) keeps the
+// visible plunge dead straight down the gravity well instead of pitching +29° nose-up mid-dive.
 export const HAIRPIN_67 = Object.freeze({
     boundaryIndex: 6, // chapterPositions[6] = the 6->7 boundary
-    startSeams: 0, // window starts AT the boundary
-    endSeams: 2.07, // ... and ends this many seam half-widths past it (~0.046 p, 116 u)
-    chordSeams: 1.35, // peak chord half-span H, in seam half-widths (~0.03 p, 76 u)
-    lag: 0.25, // chord centre trails the camera by lag * h
-    rampIn: 0.2, // weight ramps at the edges: the look-ahead point already sits round the bend at
-    rampOut: 0.2, // the boundary, so a short ramp swung the aim ~20 u per 0.001 p onto the chord
+    startSeams: 0.36, // start once the horizon swallows the frame (~0.8789)
+    endSeams: 2.10, // finish gently inside The Tide (~0.9175)
+    chordSeams: 1.15, // damped chord half-span H, in seam half-widths
+    lag: 0.22, // chord centre trails the camera slightly
+    rampIn: 0.25,
+    rampOut: 0.22,
 });
 
 function buildChapterBoundaryPositions(chapterPositions) {
@@ -1200,18 +1217,15 @@ export class OdysseyCameraController {
             // Input SENSITIVITY: how far one wheel/mousepad delta moves the target. Mousepads emit
             // a flood of small deltas, so a high value makes a single swipe run the target far ahead
             // and the camera race across the map (the "way too fast" feel). Lowered 0.5 -> 0.15 ->
-            // 0.09; tunable in-game via the board controller (?odysseyScrollSpeed=).
-            scrollSpeed: Number.isFinite(options.scrollSpeed) ? options.scrollSpeed : 0.09,
+            // 0.09 -> 0.072; tunable in-game via the board controller (?odysseyScrollSpeed=).
+            scrollSpeed: Number.isFinite(options.scrollSpeed) ? options.scrollSpeed : 0.072,
             // Cap on manual scroll velocity (progress units/sec). A hard wheel flick used to
             // build unbounded velocity and teleport across the map; this keeps the travel readable
             // AND lets the background render-warm + per-chapter LOD stay ahead of the player. The
             // gentle cinematic auto-drift is well under this, so it only bites flicks. Lowered
-            // 0.4 -> 0.15 to tame super-fast mousepad scrolling; tunable via the board controller
-            // (?odysseyMaxScroll=). NOTE: normal swipes rarely reach this cap — scrollSpeed above is
-            // the primary "how fast does the mousepad scroll" lever; this only bounds hard flicks.
-            // Lowered 0.15 -> 0.10 (2026-11-18; the owner: "can we also reduce the max speed when
-            // scrolling with the mouse to travel along the path journey").
-            maxScrollVelocity: Number.isFinite(options.maxScrollVelocity) ? options.maxScrollVelocity : 0.10,
+            // 0.4 -> 0.15 -> 0.10 -> 0.062 (2026-12-07; tuned for brisk yet readable full-speed
+            // mousepad travel along the rail); tunable via ?odysseyMaxScroll=.
+            maxScrollVelocity: Number.isFinite(options.maxScrollVelocity) ? options.maxScrollVelocity : 0.062,
             focusDistance: 10,
             minPosition: 0, // Allow scrolling all the way to Level 1
             maxPosition: 1, // Allow scrolling all the way to the end
@@ -1298,7 +1312,21 @@ export class OdysseyCameraController {
         this._frameSeen = false;
         this._lookOffset = new THREE.Vector3();
         this._lookTurnAxis = new THREE.Vector3();
+        // The view without the look around and the breathing (getAimCamera): its aim, the aim once
+        // turned, the view-axis roll taken back out, and the camera it is published on while either
+        // moves the eye.
+        this._aimQuaternion = new THREE.Quaternion();
+        this._turnedQuaternion = new THREE.Quaternion();
+        this._afterTurn = new THREE.Quaternion();
+        this._aimUnroll = new THREE.Quaternion();
+        this._aimRoll = 0;
+        this._aimEye = new THREE.Vector3();
+        this._aimMatrix = new THREE.Matrix4();
+        this._aimCamera = null;
+        this._aimLive = false;
         this._frameRailEnd = new THREE.Vector3();
+        this._frameHeroAim = new THREE.Vector3();
+        this._frameHeroPlace = new THREE.Vector3();
         this._frameRailEndScratch = new THREE.Vector3();
         this._lookApplied = false;
         this._breathOffset = new THREE.Vector3();
@@ -1608,15 +1636,15 @@ export class OdysseyCameraController {
         for (let left = Math.abs(wheel); left > 1e-9; left -= SCROLL_PACE_WALK) {
             paced += direction * Math.min(left, SCROLL_PACE_WALK) * odysseyScrollPace(paced, this.chapterPositions);
         }
-        const advance = paced - this.targetPosition;
+        const maxLead = Math.max(0.02, this.config.maxScrollVelocity * 1.25);
+        const minTarget = Math.max(this.config.minPosition, this.currentPosition - maxLead);
+        const maxTarget = Math.min(this.maxTravelPosition(), this.currentPosition + maxLead);
+        const clampedTarget = THREE.MathUtils.clamp(paced, minTarget, maxTarget);
+        const advance = clampedTarget - this.targetPosition;
 
-        this.targetPosition = THREE.MathUtils.clamp(
-            paced,
-            this.config.minPosition,
-            this.maxTravelPosition(),
-        );
+        this.targetPosition = clampedTarget;
         this.travelModel.lastInputAt = performance.now();
-        this.travelModel.inputVelocity += advance * 2.4;
+        this.travelModel.inputVelocity += advance * 1.1;
     }
 
     findNearestLevel(position) {
@@ -1738,6 +1766,9 @@ export class OdysseyCameraController {
                     to: plungeTravelMeasure(clampedPosition, this.chapterPositions),
                 }
                 : null,
+            // Distinguish the 6->7 black-hole dive from other weighted travels (3's ocean breach
+            // and 8's Fold exit) so Chapter 8's and Chapter 3's authored arrival moves still play.
+            blackHolePlunge: isBlackHolePlungeTrip(startPosition, clampedPosition, this.chapterPositions),
             // The pose the trip eases out of (TRAVEL_BLEND_IN_MS), without this frame's breathing.
             from: {
                 position: fromPosition,
@@ -2142,6 +2173,7 @@ export class OdysseyCameraController {
         // Free camera is driven directly from its quaternion to avoid lookAt singularities.
         if (this.mode === 'free') {
             this._appliedFallEyeOffset.set(0, 0, 0);
+            this._aimLive = false;
             this.camera.quaternion.copy(this.freeCameraQuaternion);
             this.camera.updateMatrixWorld(true);
             return;
@@ -2149,8 +2181,12 @@ export class OdysseyCameraController {
 
         this.camera.up.copy(this.followCameraUp || FREE_CAMERA_WORLD_UP);
         this.camera.lookAt(this.lookAtTarget);
-        // The look around's turn toward the cursor (LOOK_AROUND), on the aimed view.
+        // The view as it would be without the look around and the breathing (getAimCamera), then
+        // the look's turn toward the cursor (LOOK_AROUND) on the aimed view.
+        const looking = this._captureAimPose();
         this.applyLookTurn();
+        if (looking) this._turnedQuaternion.copy(this.camera.quaternion);
+        this._aimRoll = looking ? (this._pendingViewRoll || 0) : 0;
 
         // Re-apply the subtle breathing / portal-approach roll about the local view axis,
         // AFTER lookAt has set the orientation (masterplan §2 #6 — this roll was previously
@@ -2161,6 +2197,90 @@ export class OdysseyCameraController {
         this.applyFramingRoll();
         // A chapter arrival's gaze coming round onto its view (odyssey-arrival-move.js).
         applyArrivalMove(this, deltaTime);
+        this._publishAimPose(looking);
+    }
+
+    /**
+     * THE VIEW WITHOUT THE LOOK AROUND (2026-12-07). Olov: "As we drift towards the black hole it
+     * like moves to the right towards the gas giant and kind locks ... I want it to appear and feel
+     * stable." The black hole is seated on the camera's basis from the 6->7 lock on (GREAT_HOLE_LOCK),
+     * and the camera's basis carried the cursor's turn: with the pointer to the right the view turns
+     * ~7-16 deg right, the rail and orbs slide left on the screen, and the hole slid off the rail's
+     * end onto the middle of the screen, toward the giant, and stayed there. The heroes seat on this
+     * camera instead: the eye where it is, aimed as the camera would be with the cursor in the middle
+     * (the look's eye shift taken out of the aim too), with every turn that comes after the look's
+     * (a framing's roll, an arrival's gaze). Null while the look rests in the middle, in free look and
+     * with reduced motion: the render camera is that view then.
+     *
+     * ...AND WITHOUT THE BREATHING (2026-12-07, the same day). Olov: "the black hole still moves
+     * around a bit while we drift towards it". The breathing sways the eye half a unit about its
+     * place while it looks at a target thirty-odd units ahead, so the aim swung 0.2-0.4 deg every
+     * four to five seconds, and it rolls the view about its axis (as a glide's bank does): the hole,
+     * seated on that aim, swayed and rolled against the stars and the giant while everything else
+     * far away held still. The aim is now taken from where the eye stands without the breathing's
+     * offset, and the view-axis roll (breathing, a glide's bank, an orb plunge's suction) is taken
+     * back out: the hole holds its place in the sky like the stars do, and the breathing moves the
+     * view over all of them alike. Live whenever the look or the breathing is on.
+     * @returns {THREE.PerspectiveCamera|null}
+     */
+    getAimCamera() {
+        return this._aimLive ? this._aimCamera : null;
+    }
+
+    /**
+     * Right after lookAt, before the look's turn: the aim the eye would have without the look
+     * around and the breathing (from where the eye stands without their shifts, at the same target).
+     * @returns {boolean} whether the look or the breathing moves the view this frame
+     * @private
+     */
+    _captureAimPose() {
+        const { x, y } = this._look;
+        const rolls = Math.abs(this._pendingViewRoll || 0) > 1e-9;
+        if (!this._lookApplied && !this._breathApplied && !rolls && Math.abs(x) < 1e-5 && Math.abs(y) < 1e-5) {
+            this._aimLive = false;
+            return false;
+        }
+        this._restingPosition(this._aimEye);
+        // A camera's lookAt: eye first (Object3D.lookAt for cameras).
+        this._aimMatrix.lookAt(this._aimEye, this.lookAtTarget, this.camera.up);
+        this._aimQuaternion.setFromRotationMatrix(this._aimMatrix);
+        return true;
+    }
+
+    /**
+     * At the end of the update: the aim with whatever was turned after the look's turn (all of it
+     * about the view's own axes, so it carries over as a right-multiplied delta) except the pending
+     * view roll, published on the aim camera with the render camera's eye and lens.
+     * @param {boolean} looking what _captureAimPose returned this frame
+     * @private
+     */
+    _publishAimPose(looking) {
+        if (!looking) {
+            this._aimLive = false;
+            return;
+        }
+        const cam = this.camera;
+        if (!this._aimCamera) this._aimCamera = new THREE.PerspectiveCamera(cam.fov, cam.aspect, cam.near, cam.far);
+        const aim = this._aimCamera;
+        if (aim.fov !== cam.fov || aim.aspect !== cam.aspect || aim.near !== cam.near || aim.far !== cam.far) {
+            aim.fov = cam.fov;
+            aim.aspect = cam.aspect;
+            aim.near = cam.near;
+            aim.far = cam.far;
+            aim.updateProjectionMatrix();
+        }
+        this._afterTurn.copy(this._turnedQuaternion).invert().multiply(cam.quaternion);
+        // The pending roll was the first turn after the look's (update()), the left-most factor here:
+        // the same turn the other way, on the left, takes it back out.
+        if (this._aimRoll) {
+            this._afterTurn.premultiply(this._aimUnroll.setFromAxisAngle(AIM_VIEW_AXIS, -this._aimRoll));
+        }
+        // The render camera's eye (the traced hole's shader measures from it), only the turn out.
+        aim.position.copy(cam.position);
+        aim.up.copy(cam.up);
+        aim.quaternion.copy(this._aimQuaternion).multiply(this._afterTurn);
+        aim.updateMatrixWorld(true);
+        this._aimLive = true;
     }
 
     /**
@@ -2254,6 +2374,34 @@ export class OdysseyCameraController {
             this._frameThrow,
         );
         out.copy(end);
+        return weight;
+    }
+
+    /**
+     * How far the follow aim is held on the hero frame (CHAPTER_6_HERO_AIM), and that frame's view
+     * axis from this eye.
+     * @param {number} position the camera's progress
+     * @param {THREE.Vector3} camPos the eye
+     * @param {THREE.Vector3} cameraUp the frame's up
+     * @param {THREE.Vector3} out the view axis (unit), written when the weight is > 0
+     * @returns {number} 0..1
+     * @private
+     */
+    _resolveHeroAim(position, camPos, cameraUp, out) {
+        // Only while the hole hangs: path-locked (`?odysseyHoleHangs=0`) it rides the rail's end,
+        // and so must the aim.
+        if (!greatHoleHangs()) return 0;
+        const positions = this.chapterPositions;
+        const start = positions?.[5];
+        const end = positions?.[6];
+        if (!(end > start)) return 0;
+        const { from, to } = CHAPTER_6_HERO_AIM;
+        const x = THREE.MathUtils.clamp((((position - start) / (end - start)) - from) / (to - from), 0, 1);
+        // Smootherstep in, and out with the hole's own release across the run-in.
+        const weight = (x * x * x * (x * ((x * 6) - 15) + 10)) * (1 - greatHoleRelease(position, positions));
+        if (weight <= 0) return 0;
+        const place = resolveGreatHolePlaceOn(this.pathCurve, positions, this._frameHeroPlace);
+        if (!place || !resolveGreatHoleAimDirection(camPos, place, cameraUp, out)) return 0;
         return weight;
     }
 
@@ -3055,7 +3203,7 @@ export class OdysseyCameraController {
         const dt = Math.max(0, deltaTime || 0);
         // The player's share decays whatever holds the drift (drift off, the frontier): the board
         // reads it as "still scrolling" and keeps background warming waiting until it does.
-        this.travelModel.inputVelocity *= Math.exp(-dt * 2.4);
+        this.travelModel.inputVelocity *= Math.exp(-dt * 3.2);
         if (!this.config.idleAutoDrift || this.mode !== 'follow') {
             return;
         }
@@ -3554,6 +3702,20 @@ export class OdysseyCameraController {
                         aim.applyQuaternion(this._frameQuat);
                     }
                 }
+                lookTarget.copy(camPos).addScaledVector(aim, distance);
+            }
+        }
+
+        // THE HERO FRAME (CHAPTER_6_HERO_AIM): the aim's DIRECTION turned onto the view that holds
+        // the black hole still (distance kept). After the angular shots, so it has the last word:
+        // at full weight the frame is that view whatever leans on the aim (the last of the lean
+        // over the Earth, ORBIT_EARTH_SCHEDULE, runs on past orb 39).
+        const heroWeight = this._resolveHeroAim(clampedPosition, camPos, cameraUp, this._frameHeroAim);
+        if (heroWeight > 0) {
+            const aim = this._frameAim.copy(lookTarget).sub(camPos);
+            const distance = aim.length();
+            if (distance > 1e-4) {
+                aim.divideScalar(distance).lerp(this._frameHeroAim, heroWeight).normalize();
                 lookTarget.copy(camPos).addScaledVector(aim, distance);
             }
         }

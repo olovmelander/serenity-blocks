@@ -28,15 +28,20 @@ describe('odysseyScrollPace — the wheel slows through the climb into space', (
     // (in the world: the longer rails take more progress for the same world, see above)
     for (let p = 0; p <= 1; p += 0.0005) sweep.push([p, odysseyScrollPace(p, cp) * railStretchRate(p, cp)]);
 
-    it('is 1 without a layout, through the act before the climb, and once the view is back on the rail', () => {
+    it('is 1 without a layout, before the climb, and in calm stretches; slows through the black hole plunge and city portal', () => {
         expect(odysseyScrollPace(0.7, null)).toBe(1);
         expect(odysseyScrollPace(Number.NaN, cp)).toBe(1);
-        sweep.filter(([p]) => p < 0.64 || p > cp[6]).forEach(([p, pace]) => {
+        // Before the climb into space and in calm mid-Fold / late-City stretches: pace is 1 in world units.
+        const calm = ([p]) => p < 0.64 || (p > 0.897 && p < 0.941) || p > 0.970;
+        sweep.filter(calm).forEach(([p, pace]) => {
             if (railStretchRate(p, cp) === 1) expect(pace, `p ${p.toFixed(4)}`).toBe(1);
             else expect(pace, `p ${p.toFixed(4)}`).toBeCloseTo(1, 12);
         });
+        // P1-E & P3-E: manual scrolling also slows smoothly through the black hole plunge and 7->8 portal reveal.
+        expect(odysseyScrollPace(0.879, cp)).toBeLessThan(0.55);
+        expect(odysseyScrollPace(0.955, cp)).toBeLessThan(0.65);
         // (the last of the sunset under the sinking Earth is a breath, not a brake)
-        sweep.filter(([p]) => p > climbEnd + 0.004).forEach(([p, pace]) => {
+        sweep.filter(([p]) => p > climbEnd + 0.004 && p < cp[6] - 0.015).forEach(([p, pace]) => {
             expect(pace, `p ${p.toFixed(4)}`).toBeGreaterThan(0.99);
         });
     });
@@ -86,11 +91,17 @@ describe('the camera honours the pace', () => {
         throw new Error(`no clear place after ${from}`);
     };
 
-    it('caps a hard flick at 0.10 of the journey a second (was 0.15; the owner, 2026-11-18)', () => {
+    it('caps a hard flick at 0.062 of the journey a second and bounds runaway mousepad target lead', () => {
         const controller = make();
-        expect(controller.config.maxScrollVelocity).toBe(0.10);
+        expect(controller.config.maxScrollVelocity).toBe(0.062);
         // Still well over the idle drift, which it must never hold back.
         expect(controller.config.maxScrollVelocity).toBeGreaterThan(0.01);
+        // Sustained full-speed trackpad swipes never build a multi-chapter runaway backlog.
+        controller.setCurrentPosition(0.2);
+        controller.targetPosition = 0.2;
+        for (let i = 0; i < 60; i += 1) controller.scroll(0.24);
+        expect(controller.targetPosition - controller.currentPosition)
+            .toBeLessThanOrEqual((controller.config.maxScrollVelocity * 1.25) + 1e-6);
     });
 
     it('moves the wheel\'s target by the pace, and caps its speed by it', () => {

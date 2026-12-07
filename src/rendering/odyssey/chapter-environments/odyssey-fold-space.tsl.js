@@ -34,6 +34,8 @@ import {
     exp,
     float,
     int,
+    length,
+    max,
     mix,
     normalize,
     screenSize,
@@ -59,7 +61,9 @@ export const CH7_FOLD = Object.freeze({
      * wide and `front` strong.
      */
     wave: Object.freeze({
-        reach: 2.1, width: 0.075, edge: 0.014, front: 0.42,
+        // P2-D: tightened from 2.1 rad (120 deg, 2x viewport half-diagonal) to 1.38 rad (79 deg)
+        // so room transitions sweep organically across the full ride instead of finishing halfway.
+        reach: 1.38, width: 0.08, edge: 0.016, front: 0.44, bend: 0.032,
     }),
 });
 
@@ -88,6 +92,9 @@ export function createFoldRoomUniforms() {
         mood: uniform(new THREE.Vector3(0.5, 0.5, 0.5)),
         event: uniform(new THREE.Vector4(0, 0, 0, 0)),
         flash: uniform(1),
+        // P2-D: incoming room's signature palette tint so each transition rim harmonizes with
+        // the arriving dimension instead of repeating the exact same rainbow ring 8 times.
+        tint: uniform(new THREE.Vector3(0.85, 0.78, 1.0)),
     };
 }
 
@@ -107,22 +114,29 @@ export function foldSpaceColour({
 }) {
     const R = room ?? createFoldRoomUniforms();
     const V = CH7_FOLD;
-    // ROOT-PINNED before every branch: what more than one place reads.
+    // ── THE NEXT ROOM OPENING THROUGH THIS ONE ──
+    const W = V.wave;
     const view = normalize(vec3(ray.x, ray.y, ray.z.negate())).toVar('fvView');
-    const rd = normalize(R.turn.mul(view)).toVar('fvRd');
+    const cosDoor = clamp(dot(view, R.door), -1.0, 1.0);
+    const theta = acos(cosDoor).toVar('fvTheta');
+    const wave = R.morph.mul(W.reach + W.width).sub(W.width).toVar('fvWave');
+    const inNext = float(1).sub(smoothstep(wave.sub(W.width), wave.add(W.width), theta))
+        .mul(step(0.0005, R.morph)).toVar('fvInNext');
+    const off = theta.sub(wave).div(W.edge).toVar('fvOff');
+    const live = smoothstep(0.0, 0.06, R.morph).mul(float(1).sub(smoothstep(0.82, 0.98, R.morph))).toVar('fvLive');
+    // P2-D: subtle gravitational lensing deflection along the sweeping wave front so the
+    // outgoing dimension visibly bends and melts into the incoming one (zero derivatives, safe at theta=0).
+    const tang = view.sub(R.door.mul(cosDoor));
+    const tangLen = max(length(tang), 1e-4);
+    const bendAmt = exp(off.mul(off).mul(-0.35)).mul(live).mul(W.bend);
+    const warpedView = normalize(view.add(tang.div(tangLen).mul(bendAmt)));
+    const rd = normalize(R.turn.mul(warpedView)).toVar('fvRd');
     const tm = time.mul(motion).toVar('fvTime');
     const zEye = phase.mul(V.travel).toVar('fvEye');
     // One pixel's angle (radians), for line widths: from the lens, never a screen derivative.
     const pix = float(2).div(cameraProjectionMatrix.element(1).y.mul(screenSize.y)).toVar('fvPix');
     // A fixed random fraction of a step for each ray (by its direction, so it holds on the scene).
     const jitter = hash21(vec2(view.x.mul(731.7).add(view.z.mul(113.1)), view.y.mul(1931.3))).toVar('fvJitter');
-
-    // ── THE NEXT ROOM OPENING THROUGH THIS ONE ──
-    const W = V.wave;
-    const theta = acos(clamp(dot(view, R.door), -1.0, 1.0)).toVar('fvTheta');
-    const wave = R.morph.mul(W.reach + W.width).sub(W.width).toVar('fvWave');
-    const inNext = float(1).sub(smoothstep(wave.sub(W.width), wave.add(W.width), theta))
-        .mul(step(0.0005, R.morph)).toVar('fvInNext');
     const out = vec3(0).toVar('fvOut');
     const ctx = {
         rd,
@@ -156,12 +170,11 @@ export function foldSpaceColour({
             out.addAssign(col.mul(weight));
         });
     });
-    // The wave's front: the rim of a lens, a thin edge of light split into its colours (violet
-    // inside, red out), lit only while the wave is under way.
-    const off = theta.sub(wave).div(W.edge);
-    const live = smoothstep(0.0, 0.05, R.morph).mul(float(1).sub(smoothstep(0.62, 0.8, R.morph)));
+    // The wave's front: palette-harmonized rim blending 65% incoming room signature light with
+    // 35% prismatic dispersion across the gravitational lensing edge.
     const spectrum = vec3(0.5).add(vec3(0.5).mul(cos(off.mul(0.9).add(vec3(0.0, 2.1, 4.2)))));
-    const rim = spectrum.mul(exp(off.mul(off).negate())).mul(live).mul(W.front);
+    const frontPalette = mix(spectrum, R.tint, 0.65);
+    const rim = frontPalette.mul(exp(off.mul(off).negate())).mul(live).mul(W.front);
     return out.add(rim);
 }
 
