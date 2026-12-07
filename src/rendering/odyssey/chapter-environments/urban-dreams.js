@@ -132,6 +132,13 @@ export const CH8_RETROSUN_STAGE = Object.freeze({
 });
 
 /**
+ * Where the signs draw once the city is whole (update()): after the towers (-150), their tiers
+ * and drums (-149), the roofs' and walls' kit (-148) and the train (-147), and before everything
+ * that stands behind them, the wheel (-70) among it.
+ */
+export const CH8_SIGNS_FIRST = -146;
+
+/**
  * Per-quality-tier set dressing (seamless pass). Chapters used to get only a particle count,
  * so Lane B (Medium, the iGPU) paid the full High city. `high` is the authored city. Medium
  * keeps the composition and thins the rain; Low also drops the two outermost tower banks
@@ -639,6 +646,8 @@ export function* buildUrbanDreamsEnvironmentSteps(options = {}) {
     const signs = yield* createNeonSignStackSteps(neon, neonPlan, tier);
     corridor.add(signs);
     group.userData.signs = signs;
+    // The signs themselves (not their halos) go ahead of the wheel once the city is whole: update().
+    group.userData.signPanels = signs.getObjectByName('neon-city-signs') ?? null;
     // The glow map and the glyph atlas are bound only inside TSL node graphs, where teardown's
     // traverse cannot see them: register them (OD-11), or an evicted or disposed chapter 8 held
     // their GPU copies until a garbage collection (audit 2026-10-23).
@@ -892,6 +901,23 @@ export function updateUrbanDreamsEnvironment(group, delta, time, camera, ...upda
         }
         const seamCarry = resolveSunCarry(cameraProgress, positions);
         neon.seamReveal.value = seamCarry ? THREE.MathUtils.smoothstep(seamCarry.open, 0.15, 0.85) : 1;
+        // THE SIGNS DRAW BEFORE THE WHEEL (2026-12-07). Olov: "In the last chapter, these two signs
+        // gets in front of the ferris wheel, that looks strange, they sit on the buildings behind."
+        // The wheel is steel on a see-through quad that writes no depth, drawn at -70; the signs,
+        // made transparent:true by the manager for the 7->8 crossfade as the towers are, kept the
+        // default order 0 and were drawn after it, over its steel, wherever they stood behind it:
+        // the DROP screens from the last stretch of the rail (one on the DROP tower, right behind
+        // it; two further down the canyon). Like the towers, once the city
+        // is whole they go ahead of what stands behind them, after the walls they hang on (a flush
+        // sign still wins its wall's depth); at opacity 1 the frame is otherwise the same, and the
+        // wheel then lays its steel over them. Their alpha also carries the tunnel's mouth, so they
+        // wait for that too: a half-shown sign drawn first would hide what stands behind it.
+        const { signPanels } = group.userData;
+        if (signPanels) {
+            const whole = (group.userData.chapterCoverage ?? group.userData.chapterOpacity ?? 1) >= 0.999
+                && neon.seamReveal.value >= 0.999;
+            signPanels.renderOrder = whole ? CH8_SIGNS_FIRST : 0;
+        }
         if (neon.sunVisible) {
             // The disc itself switches over at the hand-over (chapter 7's copy is identical);
             // its reflection has no twin there, so it rises after it (local ~0.05 -> 0.15).

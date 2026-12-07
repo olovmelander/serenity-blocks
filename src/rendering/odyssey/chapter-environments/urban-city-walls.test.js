@@ -2,7 +2,7 @@
  * Chapter 8, the 2026-11-25 rebuild of its walls: the facade's bays, the forms a tower takes and
  * the parts that carry its top, the walls' kit (clear of the signs, on the facade's own bays), the
  * wall glow map, and the wheel by the end of the line (where the rail can see it, clear of every
- * building). Pure plans; the materials are built to WGSL by urban-neon-shaders.test.js, which walks
+ * building, its steel over the signs behind it). Pure plans; the materials are built to WGSL by urban-neon-shaders.test.js, which walks
  * every material.
  */
 import { describe, expect, it } from 'vitest';
@@ -11,15 +11,15 @@ import {
     planNeonArchitecture,
 } from './shared/odyssey-neon-architecture.js';
 import {
-    NEON_WALL_GLOW, STREET_Y, bakeNeonWallGlow, dealCityTowers, planNeonSigns,
+    NEON_WALL_GLOW, SIGN_KIND, STREET_Y, bakeNeonWallGlow, dealCityTowers, planNeonSigns,
 } from './shared/odyssey-neon-city-plan.js';
 import { NEON_KIT_KIND, NEON_WALL_KIT, planNeonWallKit } from './shared/odyssey-neon-wall-kit.js';
 import { seatNeonSkybridges } from './shared/odyssey-neon-skybridges.tsl.js';
 import { NEON_WHEEL } from './shared/odyssey-neon-wheel.tsl.js';
 import { NEON_GEAR } from './shared/odyssey-neon-rooftops.tsl.js';
 import { CH8_WET_STREET_SETTINGS } from './urban-dreams.tsl.js';
-import { getOdysseyPathCurve } from '../path-utils.js';
-import { createUrbanDreamsEnvironment } from './urban-dreams.js';
+import { getActiveOdysseyChapterPositions, getOdysseyPathCurve } from '../path-utils.js';
+import { CH8_SIGNS_FIRST, createUrbanDreamsEnvironment, updateUrbanDreamsEnvironment } from './urban-dreams.js';
 
 const towers = dealCityTowers(6);
 const { signs } = planNeonSigns(towers);
@@ -368,5 +368,67 @@ describe('chapter 8: the wheel by the end of the line', () => {
         expect(clashesAt(W.hub)).toEqual([]);
         // The check sees the fault it pins: the 2026-11-25 hub ran its rim into the DROP tower.
         expect(clashesAt([-46, 27, -199])).toContain('tower r13 b1 s-1');
+    });
+
+    it('lays its steel over the signs that stand behind it', () => {
+        // 2026-12-07, Olov: "In the last chapter, these two signs gets in front of the ferris wheel,
+        // that looks strange, they sit on the buildings behind." The wheel writes no depth, so what
+        // stands behind it must be drawn before it. From the rail's last stretch the DROP screens
+        // stand behind its disc: the eye at p 0.995, on arriving at orb 60, in its close-up,
+        // and in orb 59's close-up (probed in the game, 2026-12-07).
+        const reach = W.radius * 1.08;
+        const behindDisc = (eye, point) => {
+            const t = (hz - eye[2]) / (point[2] - eye[2]);
+            if (!(t > 0 && t < 1)) return false;
+            return Math.hypot(eye[0] + (t * (point[0] - eye[0])) - hx, eye[1] + (t * (point[1] - eye[1])) - hy) < reach;
+        };
+        const panel = (s) => {
+            const points = [];
+            for (let a = -0.5; a <= 0.5; a += 0.125) {
+                for (let b = -0.5; b <= 0.5; b += 0.125) {
+                    points.push(s.facing === 1
+                        ? [s.x, s.y + (b * s.h), s.z + (a * s.w)]
+                        : [s.x + (a * s.w), s.y + (b * s.h), s.z]);
+                }
+            }
+            return points;
+        };
+        const eyes = [[1.9, 9.1, -55.6], [-0.8, 16.2, -83.7], [6.4, 1, -115.2], [9.9, -9, -73.1]];
+        const behind = signs.filter((s) => eyes.some((eye) => panel(s).some((point) => behindDisc(eye, point))));
+        // The screen on the DROP tower, right behind the wheel, among them.
+        const dropScreen = behind.filter((s) => s.kind === SIGN_KIND.screen && s.text === 'DROP');
+        expect(dropScreen.some((s) => s.z < hz && s.z > hz - 20)).toBe(true);
+        // The skybridges pass under it.
+        const bridgeBehind = bridges.filter((b) => eyes.some((eye) => [-0.5, 0, 0.5].some((a) => [-5, 5]
+            .some((dy) => behindDisc(eye, [b.x + (a * b.span), b.y + dy, b.z])))));
+        expect(bridgeBehind).toEqual([]);
+
+        const group = createUrbanDreamsEnvironment();
+        const {
+            wheel, signPanels, cityTowers, occluders,
+        } = group.userData;
+        expect(signPanels.name).toBe('neon-city-signs');
+        expect(signPanels.material.depthWrite).not.toBe(false);
+        const walls = [
+            cityTowers,
+            ...occluders.map(([mesh]) => mesh).filter((mesh) => /city-tower|neon-roof|neon-train/.test(mesh.name)),
+        ];
+        expect(walls.length).toBeGreaterThan(4);
+        // The city whole: the signs go after the walls they hang on and before the wheel.
+        updateUrbanDreamsEnvironment(group, 0.016, 1.0, null, 0.99);
+        expect(signPanels.renderOrder).toBe(CH8_SIGNS_FIRST);
+        expect(signPanels.renderOrder).toBeLessThan(wheel.renderOrder);
+        walls.forEach((mesh) => expect(mesh.renderOrder).toBeLessThan(signPanels.renderOrder));
+        // While the city fades in they keep the default order, with the towers...
+        group.userData.chapterCoverage = 0.5;
+        updateUrbanDreamsEnvironment(group, 0.016, 1.0, null, 0.99);
+        expect(signPanels.renderOrder).toBe(0);
+        expect(cityTowers.renderOrder).toBe(0);
+        // ...and while the tunnel's mouth opens, as their alpha carries it.
+        group.userData.chapterCoverage = 1;
+        updateUrbanDreamsEnvironment(group, 0.016, 1.0, null, getActiveOdysseyChapterPositions()[7] - 0.004);
+        expect(group.userData.neon.seamReveal.value).toBeGreaterThan(0);
+        expect(group.userData.neon.seamReveal.value).toBeLessThan(0.999);
+        expect(signPanels.renderOrder).toBe(0);
     });
 });

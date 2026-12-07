@@ -167,6 +167,9 @@ export function createNeonWheel(N) {
     mesh.position.set(W.hub[0], W.hub[1] + ((W.over - W.under) * R * 0.5), W.hub[2]);
     mesh.frustumCulled = false;
     // After the Retrosun (-95), the skyline cards (-88, -86) and the street (-80), all behind it.
+    // It writes no depth, so whatever stands behind it must be drawn first: the towers do, and
+    // the signs do once the city is whole (CH8_SIGNS_FIRST, urban-dreams.js; the DROP screens
+    // stand behind it from the rail).
     mesh.renderOrder = -70;
     return mesh;
 }
