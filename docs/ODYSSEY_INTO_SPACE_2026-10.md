@@ -1337,6 +1337,9 @@ solved from today's eye.
 - **The hole across the seam.** The hole's hand-over record is in world coordinates, and chapter
   7's hanging place is today's place plus the carry, so the hole is one object across the 6→7 seam
   as before (§12, §14).
+- **The omen's traced hole is traced to where it is drawn.** Its lens reads the hole's place during
+  the chapter's update, before the group is moved on by the carry, and the rays start at the real
+  eye. `placeHole()` reads the place again after the move (see "The pop at orb 46" below).
 - **The corridor field** carries chapters 6 and on.
 - **The camera's path table.** `_buildPathLut` holds today's rail, and `getPathDataAt` adds the
   exact offset where it is read. Sampled into the Float32 table and interpolated, the longer rail
@@ -1381,6 +1384,43 @@ alone at 60 Hz, let go at the cap:
 | 46 | p 0.8748 | 21° |
 | 48 | p 0.8795 | 49° |
 
+### The pop at orb 46 (the owner's trial)
+
+Olov, trying the longer rail with a trackpad: the hole should be "smooth and does not lock and
+change shape, position suddenly. it is like a sudden jump where it changes size", and "It pops close
+to orb 46". The omen hands the hole to chapter 7 at the 6→7 seam (p 0.849, just past orb 46). In the
+real game (fresh load, a trip to orb 44, full-speed swipes on) that swap had two faults.
+
+- **The omen was traced to the wrong place.** This came from this section's own work.
+  - Chapter 6 draws for today's eye, and its group is moved on by the carry afterwards.
+  - The omen's traced lens (`odyssey-great-hole-lens.tsl.js`) reads the hole's place from its mesh
+    in `update()`, which runs before that move. The rays start at the real eye, so the traced hole
+    was the carry nearer than its own shadow.
+  - By orb 46 it showed 8.7° round a 7.1° shadow, a tenth of the frame's height lower. Chapter 7's
+    hole, placed right, took over 18 % smaller and higher in one frame. The error grew with the
+    carry from orb 35 on, so the hero frame on the longer rail showed the hole too large as well.
+  - Fix: the lens's `placeHole()` reads the place again once the group stands at rest + carry
+    (`updateCosmicExpanseEnvironment`). A move changes neither the size nor the disk's frame.
+  - At the swap the traced hole now goes from 7.10° to 7.15°, the approach's own growth in a frame,
+    and moves 3e-4 of the frame's half-width. Orbs 40, 44 and 46 on the longer rail and on today's
+    (`?odysseySpaceStretch=0`) show the galaxy, the giant and the hole in the same place, at the same
+    size, to 0.001.
+- **Chapter 7 was drawn before it had compiled.**
+  - The drain compiles and warms chapters only while the player is idle (`_canRunBackgroundTask`).
+    With the wheel going from the trip on, chapter 7 was first drawn at 9.15 s un-compiled and was
+    warmed at 12.81 s, after the swipes.
+  - The live map makes pipelines async and skips a draw until its pipeline is ready, so the hole
+    was gone for two frames.
+  - Fix: within a seam's preload distance (`_ensureBoundaryAssets`) both its chapters compile now,
+    wheel or not (`_warmChapterAhead`). It uses the live-loop-safe compile a glide already runs
+    under, and the warm render follows while no glide flies. Chapter 7 is drawn from 0.0222 before
+    its boundary and preloaded from 0.07, so the compile has 0.048 of progress to run in.
+  - A trip warms the seams where it ends as it sets out: a trip inside chapter 6 to orb 47 or 48
+    ends where chapter 7 is drawn, and no glide compile covers a trip inside one chapter.
+  - In the same run chapter 7 compiled at 5.4 s, during the trip to orb 44, and was warmed as the
+    trip landed (7.2 s). The swap at 9.5 s changed the frame by 4.7 (mean luma step, the frames on
+    either side 3.5–4.4). Before, it changed by 20–22, then came two frames without the hole.
+
 ### Measured (real game, 1464x958, 30 fps, idle drift)
 
 | | Today's rail | Longer rail |
@@ -1410,6 +1450,8 @@ alone at 60 Hz, let go at the cap:
     and through a glide into a close-up and back. The eye matches to 1e-6, and so does the turn,
     except while `RAIL_END_AIM` holds (5e-4 rad).
   - The heroes are today's in the world (to 1e-6) and on the screen.
+  - The omen's traced hole is traced to where it is drawn, and from the eye it is today's: its
+    place from the eye, its size and its disk's frame. Without `placeHole()` it is 62.6 u off.
   - today's camera stand-in
   - the corridor's backdrop carried
   - trips eased in the world
@@ -1421,6 +1463,14 @@ alone at 60 Hz, let go at the cap:
   - New: a swipe let go at the cap at orb 40 rests with the hole at rest; at orb 44, short of the
     mouth.
   - Changed: "a breath, not a brake" now ends where the hole's window begins.
+- `odyssey-chapter-readiness.test.js`, new: the chapter the eye nears compiles under the wheel.
+  - It compiles only inside the seam's preload distance, once, with the drain's gate closed, and is
+    then warmed.
+  - Under a glide it compiles but is not warmed.
+  - A failed compile is tried again a second later, not on every frame.
+  - Nothing happens before the board is live or with the live compile off.
+  - The drain does not warm a chapter twice.
+  - `travelToLevel` warms the seams where it ends before the glide.
 - Restated to read chapter 6's places through the carry:
   - `odyssey-ch6-hero-framing`, `odyssey-ch6-one-frame`
   - `odyssey-great-hole-handover`, `odyssey-hole-hangs`, `odyssey-seam-camera-continuity`

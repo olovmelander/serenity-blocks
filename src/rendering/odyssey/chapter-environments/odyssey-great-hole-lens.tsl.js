@@ -693,6 +693,19 @@ export function* createGreatHoleLensSteps({
             u.flowMix.value = Math.abs((2 * a) - 1);
         },
         /**
+         * The hole's place again, from where the mesh now stands: for a chapter that moves the
+         * lens's group after update(). Chapter 6 draws its far scene for today's eye and then moves
+         * it on by the eye's carry (cosmic-expanse.js updateCosmicExpanseEnvironment), and the rays
+         * are traced from the real eye: traced to the place update() read, the omen stood the carry
+         * nearer than its own shadow (8.7 degrees round a 7.1-degree shadow by orb 46), and chapter
+         * 7's hole took over 18 % smaller and a tenth of the frame higher. A move changes nothing
+         * else update() wrote: the size and the disk's frame are the same.
+         */
+        placeHole() {
+            mesh.updateWorldMatrix(true, false);
+            u.hole.value.setFromMatrixPosition(mesh.matrixWorld);
+        },
+        /**
          * The plunge's band: the same gas as the traced disk, drawn flat on a ring in `diskPivot`'s
          * local XY plane (+Z its normal), over the traced disk's own extent (the plunge to past the
          * outer edge). Chapter 7 hands the hole to it once the eye nears the march sphere, so the

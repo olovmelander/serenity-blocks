@@ -2680,7 +2680,9 @@ const _motesOrigin = new THREE.Vector3();
  * every eye it is today's picture: the heroes, the hanging hole, the nebulae and the far dust hold
  * the frames the owner signed off, while the rail and the orbs are the longer rail's. The near
  * dust (the motes) is the longer rail's too: world-fixed where the eye really is, so it streams
- * past at the eye's own speed. The lens target is published in the world, carry and all.
+ * past at the eye's own speed. The lens target is published in the world, carry and all, and the
+ * omen's traced hole is traced to where it is drawn (the lens's placeHole): the rays start at the
+ * real eye.
  *
  * Manager calls update(group, delta, time, camera, cameraProgress, directorState).
  */
@@ -2697,6 +2699,9 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
     (group.userData.eyeCarry ??= new THREE.Vector3()).copy(carry);
     updateCosmicExpanseForToday(group, delta, time, todayEye(group, camera, carry), ...updateArgs);
     if (rest) group.position.copy(rest).add(carry);
+    // The omen's traced hole is traced from the real eye, so it is traced to where it now stands.
+    const omenLens = group.userData.blackHole?.userData?.lens;
+    if (omenLens?.mesh?.visible) omenLens.placeHole();
     if (lens && lensCarry) {
         lens.add(carry);
         lensCarry.copy(carry);

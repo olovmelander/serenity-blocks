@@ -161,6 +161,118 @@ describe('a glide compiles what it flies to', () => {
     });
 });
 
+// The black hole "pops close to orb 46" (owner, 2026-12-07). Measured in the real game: a trip to
+// orb 44 and swipes on from there drew chapter 7 at the 6->7 seam before it had compiled (the
+// drain waits for the wheel to rest), and the hole was gone for two frames while its pipelines were
+// made. The chapter the eye nears now compiles within its seam's preload distance, wheel or not.
+describe('the chapter the eye nears compiles under the wheel', () => {
+    const CP7 = 0.8709; // chapter 7's start: the 6->7 boundary
+    function nearingSeven({ animating = false } = {}) {
+        const envs = {
+            6: { group: {}, prewarmed: true, _renderWarmed: true },
+            7: { group: {}, prewarmed: false },
+        };
+        const board = boardWith({ environments: envs });
+        board.isActive = true;
+        board.liveCompileEnabled = true;
+        board.presentationLayout = { chapterPositions: [0, 0.1, 0.2, 0.3, 0.4, 0.7543, CP7, 0.95, 1] };
+        board.environmentManager.getBoundaryTransition = (ch) => (ch === 6
+            ? { seamWidth: 0.0222, preloadDistance: 0.07 } : { seamWidth: 0.0133, preloadDistance: 0.05 });
+        board._requestChapterEnvironment = vi.fn(() => Promise.resolve(true));
+        board.cameraController = { isAnimating: animating };
+        // The player is busy: the drain's gate would hold it all back.
+        board._canRunBackgroundTask = vi.fn(() => false);
+        board._compileChapter = vi.fn(async (ch) => { envs[ch].prewarmed = true; return true; });
+        board._renderWarmChapterOffscreen = vi.fn(() => true);
+        return { board, envs };
+    }
+    const settle = () => new Promise((resolve) => { setTimeout(resolve, 0); });
+
+    it('compiles and warms the chapter past the seam inside its preload distance, once, and nothing before it', async () => {
+        const { board, envs } = nearingSeven();
+        board._ensureBoundaryAssets(CP7 - 0.08); // orb 41 or so: not yet
+        await settle();
+        expect(board._compileChapter).not.toHaveBeenCalled();
+
+        board._ensureBoundaryAssets(CP7 - 0.06); // inside the 0.07, the seam still 0.038 ahead
+        board._ensureBoundaryAssets(CP7 - 0.059); // the next frame, the compile under way
+        await settle();
+        expect(board._compileChapter).toHaveBeenCalledTimes(1);
+        expect(board._compileChapter).toHaveBeenCalledWith(7);
+        expect(board._renderWarmChapterOffscreen).toHaveBeenCalledTimes(1);
+        expect(envs[7]._renderWarmed).toBe(true);
+        expect(board._canRunBackgroundTask).not.toHaveBeenCalled();
+
+        board._ensureBoundaryAssets(CP7 - 0.03); // warm: nothing more
+        await settle();
+        expect(board._compileChapter).toHaveBeenCalledTimes(1);
+    });
+
+    it('compiles under a glide too, leaving the warm render for after it (as the drain does)', async () => {
+        const { board, envs } = nearingSeven({ animating: true });
+        board._ensureBoundaryAssets(CP7 - 0.03);
+        await settle();
+        expect(board._compileChapter).toHaveBeenCalledWith(7);
+        expect(envs[7].prewarmed).toBe(true);
+        expect(board._renderWarmChapterOffscreen).not.toHaveBeenCalled();
+        expect(envs[7]._renderWarmed).not.toBe(true);
+    });
+
+    it('tries a failed compile again a second later, not on every frame of the window', async () => {
+        const { board } = nearingSeven();
+        let clock = 5000;
+        vi.spyOn(performance, 'now').mockImplementation(() => clock);
+        board._compileChapter = vi.fn(async () => false);
+        board._ensureBoundaryAssets(CP7 - 0.03);
+        await settle();
+        clock += 16;
+        board._ensureBoundaryAssets(CP7 - 0.03);
+        await settle();
+        expect(board._compileChapter).toHaveBeenCalledTimes(1);
+        clock += 1000;
+        board._ensureBoundaryAssets(CP7 - 0.03);
+        await settle();
+        expect(board._compileChapter).toHaveBeenCalledTimes(2);
+        expect(board._renderWarmChapterOffscreen).not.toHaveBeenCalled();
+    });
+
+    it('waits for the board to be live, and never with the live compile off', async () => {
+        const { board } = nearingSeven();
+        board.isActive = false;
+        board._ensureBoundaryAssets(CP7 - 0.03);
+        board.isActive = true;
+        board.liveCompileEnabled = false;
+        board._ensureBoundaryAssets(CP7 - 0.03);
+        await settle();
+        expect(board._compileChapter).not.toHaveBeenCalled();
+    });
+
+    it('leaves the drain nothing to warm twice', async () => {
+        const { board, envs } = nearingSeven();
+        board._canRunBackgroundTask = () => true;
+        board._liveFocusChapter = () => 6;
+        board.prewarmQueue.push(7);
+        board.queuedPrewarmChapters.add(7);
+        // The drain's compile lands after the eye's warm.
+        board._compileChapter = vi.fn(async () => {
+            envs[7].prewarmed = true;
+            envs[7]._renderWarmed = true;
+            return true;
+        });
+        await board._drainPrewarmQueue();
+        expect(board._renderWarmChapterOffscreen).not.toHaveBeenCalled();
+    });
+
+    it('travelToLevel warms the seams where it ends as it sets out', () => {
+        const src = read('rendering/odyssey/OdysseyBoardController.js');
+        const travel = src.slice(src.indexOf('    async travelToLevel('), src.indexOf('    cancelTravel() {'));
+        const warm = travel.indexOf('this._ensureBoundaryAssets(targetProgress);');
+        const glide = travel.indexOf('await this.cameraController.travelToPosition(');
+        expect(warm).toBeGreaterThan(-1);
+        expect(glide).toBeGreaterThan(warm);
+    });
+});
+
 // The original hypercube code, verbatim (2026-10-26), as the reference the new path must match bit
 // for bit.
 const CORNERS = Array.from({ length: 16 }, (_, i) => [

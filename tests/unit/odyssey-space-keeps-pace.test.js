@@ -199,6 +199,49 @@ describe('chapter 6\'s heroes stand where they stood on today\'s rail', () => {
             });
         });
     });
+
+    // The owner, of the longer rail: the hole "pops close to orb 46 ... like a sudden jump where it
+    // changes size". The omen's traced lens read the hole's place while chapter 6 drew for today's
+    // eye, before its group was moved on by the carry, and the rays start at the real eye: the omen
+    // was traced the carry nearer than its own shadow (8.7 degrees round a 7.1-degree shadow by orb
+    // 46), and chapter 7's hole took over 18 % smaller and a tenth of the frame higher.
+    it('the omen\'s traced hole: traced from the real eye to where it is drawn, the picture today\'s', () => {
+        const shots = [1, null].map((rate) => {
+            layRail(rate);
+            const rig = createOdysseyCameraRig();
+            const env = createCosmicExpanseEnvironment({ particleCount: 60 });
+            env.userData.chapterOpacity = 1;
+            const { lens } = env.userData.blackHole.userData;
+            const out = [];
+            const { cp } = rig;
+            for (let p = cp[5] + 0.004; p <= cp[6] - 0.001; p += 0.006) {
+                const cam = rig.poseAt(p);
+                updateCosmicExpanseEnvironment(env, 0.016, 10, cam, p);
+                env.updateMatrixWorld(true);
+                const hole = lens.uniforms.hole.value;
+                out.push(lens.mesh.visible ? {
+                    carry: cam.userData.railCarry.length(),
+                    offDrawn: hole.distanceTo(lens.mesh.getWorldPosition(new THREE.Vector3())),
+                    fromEye: hole.clone().sub(cam.position),
+                    rs: lens.uniforms.rs.value,
+                    disk: lens.uniforms.worldToDisk.value.clone(),
+                } : null);
+            }
+            return out;
+        });
+        const [today, longer] = shots;
+        expect(longer.length).toBe(today.length);
+        expect(longer.filter((s) => s && s.carry > 50).length, 'traced with the eye well off today\'s rail').toBeGreaterThan(3);
+        today.forEach((shot, i) => {
+            const there = longer[i];
+            expect(Boolean(there), `sample ${i}: drawn on both rails or neither`).toBe(Boolean(shot));
+            if (!shot) return;
+            expect(there.offDrawn, `sample ${i}: traced where it is drawn`).toBeLessThan(1e-6);
+            expect(there.fromEye.distanceTo(shot.fromEye), `sample ${i}: from the eye`).toBeLessThan(1e-6);
+            expect(there.rs, `sample ${i}: size`).toBeCloseTo(shot.rs, 9);
+            there.disk.elements.forEach((e, k) => expect(e, `sample ${i}: disk frame ${k}`).toBeCloseTo(shot.disk.elements[k], 9));
+        });
+    });
 });
 
 describe('today\'s camera (the stand-in)', () => {

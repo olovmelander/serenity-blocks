@@ -2057,8 +2057,10 @@ export class OdysseyBoardController {
                     await this._compileChapter(ch);
                     this._liveCompileTimings = this._liveCompileTimings || {};
                     this._liveCompileTimings[ch] = Math.round(performance.now() - compileStart);
-                    // The chapter may have been evicted / the board torn down while compiling.
+                    // The chapter may have been evicted / the board torn down while compiling, or
+                    // warmed meanwhile on the eye's approach (_warmChapterAhead).
                     if (!this.isActive || this.environmentManager?.environments?.get(ch) !== env) continue;
+                    if (env._renderWarmed) continue;
                 }
                 const warmStart = performance.now();
                 const warmed = this._renderWarmChapterOffscreen(ch, env);
@@ -4903,6 +4905,10 @@ export class OdysseyBoardController {
             ? resolveChapterArrivalProgress(targetChapter, levelProgress, chapterPositions)
             : resolveOrbParkProgress(targetChapter, levelProgress, chapterPositions);
         const currentProgress = this.cameraController.getCurrentPosition();
+        // The chapters drawn where the trip ends compile as it sets out (_warmChapterAhead): a trip
+        // inside chapter 6 to orb 47 or 48 ends where chapter 7 is drawn, and the glide's own
+        // compile (_compileGlideChapters) covers the chapters it travels between, not that one.
+        if (this.presentationLayout) this._ensureBoundaryAssets(targetProgress);
         const currentBlendState = this.environmentManager?.getBlendState(currentProgress);
         const reducedMotion = this.cameraController.prefersReducedMotion?.() === true;
         const currentChapter = currentBlendState?.activeChapter ?? targetChapter;
@@ -6400,7 +6406,7 @@ export class OdysseyBoardController {
         const chapterPositions = this.presentationLayout.chapterPositions || [];
         for (let sourceChapter = 1; sourceChapter < (chapterPositions.length - 1); sourceChapter += 1) {
             const boundaryPosition = chapterPositions[sourceChapter];
-            const transition = this.environmentManager?.getBoundaryTransition(sourceChapter);
+            const transition = this.environmentManager?.getBoundaryTransition?.(sourceChapter);
             if (!Number.isFinite(boundaryPosition) || !transition) continue;
 
             if (Math.abs(cameraProgress - boundaryPosition) <= transition.preloadDistance) {
@@ -6410,8 +6416,43 @@ export class OdysseyBoardController {
                 this._requestChapterEnvironment(sourceChapter + 1).catch((error) => {
                     console.warn(`[OdysseyBoard] Boundary preload failed for chapter ${sourceChapter + 1}:`, error);
                 });
+                this._warmChapterAhead(sourceChapter);
+                this._warmChapterAhead(sourceChapter + 1);
             }
         }
+    }
+
+    /**
+     * THE CHAPTER THE EYE NEARS IS READY BEFORE IT IS DRAWN (2026-12-07). The drain compiles and
+     * warms the chapters only while the player lets it (_canRunBackgroundTask), and a player who
+     * keeps the wheel going never does: on a trip to orb 44 and swipes on from there, chapter 7 was
+     * first drawn at the 6->7 seam un-compiled. Its pipelines were still being made (the live map
+     * makes them async and skips a draw until its pipeline is ready), so the black hole was gone for
+     * two frames and then back. Within a seam's preload distance (the chapter on its far side is
+     * drawn from one seam-width before the boundary: 0.048 of progress ahead at the 6->7 seam) its
+     * chapters compile now, whatever the wheel does, through the live-loop-safe compile a glide
+     * already runs under it; the cheap warm render follows while no glide flies (as the drain's).
+     * @param {number} chapterId
+     * @private
+     */
+    _warmChapterAhead(chapterId) {
+        if (this._disposed || !this.isActive || !this.liveCompileEnabled) return;
+        const env = this.environmentManager?.environments?.get(chapterId);
+        if (!env || env._renderWarmed || env._warmingAhead) return;
+        // (A compile that failed is tried again a second later, not on every frame of the window.)
+        if (performance.now() < (env._warmAheadAfter ?? 0)) return;
+        env._warmingAhead = true;
+        this._compileChapter(chapterId)
+            .then((compiled) => {
+                if (!compiled) env._warmAheadAfter = performance.now() + 1000;
+                if (!compiled || this._disposed || !this.isActive || this.cameraController?.isAnimating) return;
+                if (this.environmentManager?.environments?.get(chapterId) !== env || env._renderWarmed) return;
+                if (this._renderWarmChapterOffscreen(chapterId, env)) env._renderWarmed = true;
+            })
+            .catch(() => {})
+            .finally(() => {
+                env._warmingAhead = false;
+            });
     }
 
     /**
