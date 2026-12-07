@@ -122,8 +122,10 @@ export function applyArrivalMove(controller, deltaTime, now = performance.now())
     if (!move) return 0;
     const travel = controller.pathTravel;
     if (!move.travel && move.landedAt === null && travel?.active) {
-        if (travel.plunge) {
-            // The dive into the hole is its own arrival.
+        const isBlackHoleDive = travel.blackHolePlunge === undefined ? Boolean(travel.plunge) : Boolean(travel.blackHolePlunge);
+        if (isBlackHoleDive) {
+            // The dive into the hole is its own arrival; Chapter 8's Fold exit and Chapter 3's
+            // ocean breach keep their authored arrival cranes.
             controller.arrivalMove = null;
             return 0;
         }

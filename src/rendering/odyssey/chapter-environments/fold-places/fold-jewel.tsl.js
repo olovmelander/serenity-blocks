@@ -111,14 +111,16 @@ export function placeJewel({
         const edge = float(1).div(float(1).add(near.mul(near).mul(400000.0)));
         const next = reflect(dir, nHit).toVar();
         const glint = clamp(dot(next, key), 0.0, 1.0);
-        // (A glint is a point: a low power lit a whole facet as a pale wedge.)
+        // P2-F: lower dispersion glint from pow 256 to pow 64 with chromatic diamond fire so
+        // facets catch vivid spectral flashes as you glide past.
         const g16 = sq(sq(sq(sq(glint))));
-        const fire = sq(sq(sq(sq(g16))));
+        const fire = sq(sq(g16));
         const spectrum = film(idHit.mul(0.137).add(near.mul(3.0)).add(mood.x.mul(0.5)));
+        const fireTint = mix(vec3(1.0, 0.95, 0.88), film(idHit.mul(0.23).add(glint.mul(4.5)).add(mood.x)), 0.68);
         // (Each throw's edges fainter than the last, so the near facets read first.)
-        acc.addAssign(spectrum.mul(0.7).add(vec3(0.3, 0.3, 0.3)).mul(edge).mul(sq(kept))
-            .mul(0.26));
-        acc.addAssign(vec3(1.0, 0.95, 0.88).mul(fire).mul(kept).mul(0.3));
+        acc.addAssign(spectrum.mul(0.75).add(vec3(0.25, 0.25, 0.25)).mul(edge).mul(sq(kept))
+            .mul(0.28));
+        acc.addAssign(fireTint.mul(fire).mul(kept).mul(0.55));
         facet.assign(facet.mul(3.7).add(idHit).add(float(jewelBounce).mul(11.0)));
         pos.assign(pos.add(dir.mul(t1)));
         dir.assign(next);
@@ -128,13 +130,22 @@ export function placeJewel({
     // way, drawn where the ray left the gem (so the world lies still on its facet).
     const fh = hash21(vec2(facet, 3.3)).toVar();
     const world = floor(fract(fh.add(mood.z.mul(0.5))).mul(6.0)).toVar();
-    // (Each facet at its own scale, so no two show the same weave.)
+    // P2-F: differentiate the 6 journey-memory worlds inside facets instead of reusing one
+    // generic noise weave — magma cracks (0), ocean caustics (1), banded island/alpine/orbit
+    // horizons (2..4), and pinpoint starfields (5).
     const at = pos.mul(fh.mul(0.9).add(0.7)).add(vec3(fh.mul(31.0), fh.mul(17.0), tm.mul(0.03))).toVar();
     const field = N(at.mul(0.9)).toVar();
     const fine = N(at.mul(2.6).add(vec3(3.1, 7.7, 1.3))).toVar();
     const seam = sq(sq(sq(float(1).sub(abs(fine.mul(2).sub(1)))))).toVar();
-    const scene = mix(pick(world, JEWEL_WORLDS.low), pick(world, JEWEL_WORLDS.high), smoothstep(0.25, 0.75, field))
-        .add(pick(world, JEWEL_WORLDS.seam).mul(seam).mul(field.mul(0.8).add(0.3)));
+    const bands = smoothstep(0.24, 0.78, sin(at.y.mul(3.4).add(field.mul(2.4))).mul(0.5).add(0.5)).toVar();
+    const stars = sq(sq(smoothstep(0.68, 0.95, N(at.mul(6.8).add(vec3(7.1, 2.3, 4.9)))))).toVar();
+    const isBandWorld = smoothstep(1.4, 1.6, world).mul(float(1).sub(smoothstep(4.4, 4.6, world)));
+    const isSpaceWorld = smoothstep(4.4, 4.6, world);
+    const pattern = mix(smoothstep(0.25, 0.75, field), bands, isBandWorld);
+    const detail = mix(seam.mul(field.mul(0.9).add(0.35)), stars.mul(2.4), isSpaceWorld)
+        .mul(mix(float(1.15), float(0.45), isBandWorld));
+    const scene = mix(pick(world, JEWEL_WORLDS.low), pick(world, JEWEL_WORLDS.high), pattern)
+        .add(pick(world, JEWEL_WORLDS.seam).mul(detail));
     // The happening: one world's light floods every facet for a while.
     // (As a tint through the worlds, which keep their darks: mixed over them it was a veil.)
     const flood = pick(floor(fract(mood.z.mul(3.0)).mul(6.0)), JEWEL_WORLDS.seam).mul(2.4);

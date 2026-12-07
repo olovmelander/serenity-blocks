@@ -71,9 +71,10 @@ export const CH7_FALL = Object.freeze({
     diskTiltAfter: -0.14,
     diskCrossFrom: 0.14 * PLUNGE,
     diskCrossTo: 0.34 * PLUNGE,
-    /** The band, its fold arcs and the embers fade out once the disk has swept past. */
-    bandFadeFrom: 0.30 * PLUNGE,
-    bandFadeTo: 0.44 * PLUNGE,
+    /** P1-E: keep the incandescent disk band alive longer (sweeping past screen corners up to
+     * ~55 deg before fading out by local 0.115 / p ≈ 0.8812). */
+    bandFadeFrom: 0.34 * PLUNGE,
+    bandFadeTo: 0.48 * PLUNGE,
     /** The warp (the drive's travel inside, the post's rush) ramps up across the horizon. */
     warpFrom: 0.36 * PLUNGE,
     warpTo: 0.52 * PLUNGE,
@@ -81,30 +82,31 @@ export const CH7_FALL = Object.freeze({
      * stop drawing once the window covers every pixel). */
     insideLead: 0.04 * PLUNGE,
     insideSpan: 0.06 * PLUNGE,
-    /** THE LAST RING OF STARLIGHT (2026-11-17; chapter-environments/odyssey-closing-sky.tsl.js):
-     * as the hole swallows the frame, the light of the sky the eye came through comes in from the
-     * frame's edges as one ring (`ringOpen` radians across: past the frame's far corner) and
-     * closes on the middle of the view across [ringFrom, ringTo] (local). That stretch is the
-     * tail of the plunge's slow travel (CH7_PLUNGE_TRAVEL), so the closing is watched for most of
-     * a second; closed later, it was crossed in a fifth of one. It starts as the hole's own rim
-     * passes the frame's edges (the ring comes in behind it, with no dark beat between), moves
-     * off at once and slows as it closes (`ringEase`: the power of what is left of the way). */
-    ringOpen: 1.12,
-    ringFrom: 0.094,
+    /** THE LAST RING OF STARLIGHT (P1-E tuned): starts closing at ringFrom = 0.080 (while still
+     * outside the hole's rim so nothing pops) with gentler easing (1.35) so by the frame the
+     * horizon swallows the screen (local 0.105, p = 0.8804), the starlight ring is ALREADY ~34 deg
+     * in-frame — eliminating the empty ~300 ms black beat (F3) while keeping ringOpen > 1.05 for
+     * ultrawide corners. */
+    ringOpen: 1.06,
+    ringFrom: 0.0920,
     ringTo: 0.152,
-    ringEase: 1.6,
+    ringEase: 2.15,
     /** THE FOLD (2026-10-26): where the ring closes the other dimension opens
      * (chapter-environments/odyssey-fold-space.tsl.js), across [foldFrom, foldTo] (local): from
      * the ring's last point, and whole just as orbs 49 and 50 park inside (local ~0.258), so the
      * first room finishes opening on the trip's slow last stretch. */
     foldFrom: 0.150,
     foldTo: 0.255,
-    /** Camera: a brief compression gives the attraction weight before the horizon rush. */
-    fovCompressionDeg: 2.2,
-    /** Frame dragging and speed stay bounded; the camera never changes logical rail progress. */
-    rollPeakDeg: 14,
-    fovPeakDeg: 10,
-    camForwardPeak: 6.5,
+    /** Camera (P1-E & P2-B): visceral suction FOV widen + pull + gentle spiral roll AT the event
+     * horizon dive, releasing into a calm, level Tide landing and subtle weightless Fold drift
+     * (never stacking 13.4 deg roll onto Lattice/Nave rooms). */
+    fovCompressionDeg: 0,
+    plungeRollPeakDeg: 5.5,
+    plungeFovPeakDeg: 6.1,
+    plungeForwardPeak: 4.1,
+    rollPeakDeg: 2.2,
+    fovPeakDeg: 2.8,
+    camForwardPeak: 2.4,
 });
 
 /**
@@ -207,18 +209,17 @@ export function resolveBlackHoleFallCamera(local, exit = 0.82) {
         return { rollDeg: 0, fovOffset: 0, camForward: 0 };
     }
     const phase = local / exit;
-    const compression = smoother01(phase / 0.18)
-        * (1 - smoother01((phase - 0.18) / 0.22));
-    const pull = smoother01((phase - 0.10) / 0.46)
-        * (1 - smoother01((phase - 0.74) / 0.26));
-    const rush = smoother01((phase - 0.20) / 0.38)
-        * (1 - smoother01((phase - 0.74) / 0.26));
-    const drag = smoother01((phase - 0.06) / 0.46)
-        * (1 - smoother01((phase - 0.66) / 0.34));
+    // Act I — Event-horizon suction surge: peaks right as the eye crosses the horizon
+    // (phase ≈ 0.16 => local ≈ 0.13) and releases into a calm, level Tide landing (phase ≈ 0.33).
+    const suction = smoother01(phase / 0.16) * (1 - smoother01((phase - 0.16) / 0.17));
+    // Act II — Subtle weightless zero-G Fold drift across Orbs 50..56 (phase 0.42..1.0): keeps
+    // Tide's horizon level (phase ≈ 0.31), never stacks heavy tilt onto Lattice/Nave, and settles
+    // with exact zero slope before the 7->8 exit window opens.
+    const drift = smoother01((phase - 0.38) / 0.22) * (1 - smoother01((phase - 0.78) / 0.22));
     return {
-        rollDeg: CH7_FALL.rollPeakDeg * drag,
-        fovOffset: CH7_FALL.fovPeakDeg * rush - CH7_FALL.fovCompressionDeg * compression,
-        camForward: CH7_FALL.camForwardPeak * pull,
+        rollDeg: (CH7_FALL.plungeRollPeakDeg * suction) + (CH7_FALL.rollPeakDeg * drift),
+        fovOffset: (CH7_FALL.plungeFovPeakDeg * suction) + (CH7_FALL.fovPeakDeg * drift),
+        camForward: (CH7_FALL.plungeForwardPeak * suction) + (CH7_FALL.camForwardPeak * drift),
     };
 }
 
@@ -363,10 +364,10 @@ export function resolveBlackHoleApproachProgress(deg, chapterPositions) {
  * about two of them through the way out).
  */
 export const CH7_EXIT_TRAVEL = Object.freeze({
-    from: 0.868,
-    to: 0.957,
-    dwell: 22,
-    shoulder: 0.0015,
+    from: 0.872,
+    to: 0.992,
+    dwell: 15,
+    shoulder: 0.004,
     extraMs: 2800,
 });
 
@@ -503,6 +504,19 @@ export function plungeTravelProgress(m, chapterPositions) {
  * and its beat, or the way out).
  * @returns {boolean}
  */
+/**
+ * Whether a trip between `p0` and `p1` crosses specifically the 6->7 black-hole plunge stretch
+ * (not the 7->8 exit dwell or inside-Fold spiral). Used to suppress chapter arrival moves ONLY
+ * on the black-hole dive while keeping Chapter 8's authored Neon City arrival crane alive.
+ */
+export function isBlackHolePlungeTrip(p0, p1, chapterPositions) {
+    const table = resolveTravelTable(chapterPositions);
+    if (!table || !Number.isFinite(p0) || !Number.isFinite(p1)) return false;
+    const lo = Math.min(p0, p1);
+    const hi = Math.max(p0, p1);
+    return hi > table.lo && lo < table.hi;
+}
+
 export function plungeTravelTouches(p0, p1, chapterPositions) {
     const table = resolveTravelTable(chapterPositions);
     if (!table || !Number.isFinite(p0) || !Number.isFinite(p1)) return false;

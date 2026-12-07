@@ -79,37 +79,45 @@ export function placeCradle({
         const stands = step(0.56, ch).toVar();
         const xl = colAt.sub(col).sub(0.5).sub(ch2.sub(0.5).mul(0.35)).mul(V.apart)
             .toVar();
-        // Its tip, at a height that keeps its place in the frame whatever the plane's depth.
-        // (Mostly low, a few towering: the hash squared.)
-        const top = zk.mul(sq(ch2).mul(0.62).sub(0.36)).toVar();
+        // Its tip, at a height that keeps its place in the frame whatever the plane's depth,
+        // perturbed by fine wisps so even the nearest pillar crowns break up into dust filaments.
+        const topNoise = N(vec3(xl.mul(1.2).add(col.mul(6.7)), layerId.mul(2.9), 4.3)).sub(0.5);
+        const top = zk.mul(sq(ch2).mul(0.62).sub(0.36)).add(topNoise.mul(1.15)).toVar();
         const scale = ch.sub(0.56).mul(3.4).add(0.55);
         const below = max(top.sub(hit.y), 0.0).toVar();
         const taper = sqrt(min(below.div(V.taper), 1.0));
-        // Dust eats the edges, more so toward the tip.
+        // P2-F (audit F4): two-octave turbulent erosion breaks up the smooth tapered "capsule"
+        // silhouette into ragged, filamentous Pillars-of-Creation dust clouds.
         const erode = N(vec3(xl.mul(0.55).add(col.mul(3.7)), hit.y.mul(0.45), layerId.mul(1.9).add(tm.mul(0.015))))
+            .sub(0.5).toVar();
+        const wisp = N(vec3(xl.mul(1.75).add(col.mul(9.1)), hit.y.mul(1.55).sub(tm.mul(0.02)), layerId.mul(3.1)))
             .sub(0.5).toVar();
         // Great lumps and shoulders down its length, and a lean.
         const lump = N(vec3(col.mul(5.3).add(layerId), hit.y.mul(0.16), 3.3)).sub(0.5);
         const lean = hit.y.sub(top).mul(ch2.sub(0.5).mul(0.35));
-        // (The dust's bite fades with the width toward the tip, so the tip is round, not cut.)
-        const hw = taper.mul(V.width).mul(scale.mul(lump.mul(1.1).add(1.0)).add(erode.mul(0.9))).toVar();
+        // (The dust's bite fades with the width toward the tip, so the tip is jagged yet organic.)
+        const hw = taper.mul(V.width)
+            .mul(scale.mul(lump.mul(1.1).add(1.0)).add(erode.mul(0.85)).add(wisp.mul(0.52)))
+            .toVar();
         xl.subAssign(lean);
         const d = abs(xl).sub(hw).toVar();
         const t = zk.mul(along).toVar();
         const aa = t.mul(pix).mul(1.6).add(0.01).toVar();
         const nearFade = smoothstep(V.near, V.near + 3.0, zk);
-        // (No sliver where the pillar has narrowed to nothing: a width under a pixel shows nothing.)
-        const cover = stroke(d, 0.0, aa).mul(smoothstep(0.0, aa, hw)).mul(stands).mul(nearFade)
+        // Soft wispy feathering at the silhouette edge gives volumetric dust depth.
+        const edgeSoft = aa.add(float(0.14).mul(wisp.add(0.5)));
+        const cover = stroke(d, 0.0, edgeSoft).mul(smoothstep(0.0, aa, hw)).mul(stands).mul(nearFade)
             .toVar();
         // Lit at its edge from behind, on the side toward the light, and most at its tip.
-        const rimIn = float(1).sub(clamp(d.negate().div(V.width * 0.28), 0.0, 1.0));
+        const rimIn = float(1).sub(clamp(d.negate().div(V.width * 0.34), 0.0, 1.0));
         const side = clamp(xl.mul(sign(lightDir.x)).div(max(hw, 0.2)).mul(0.6).add(0.4), 0.0, 1.0);
         const nearTip = exp(below.mul(-0.55));
-        const rim = sq(sq(rimIn)).mul(side.mul(0.8).add(0.2)).mul(nearTip.mul(1.6).add(0.3));
-        // Dust: near black, warmer where it thins, a breath of the nebula's light through it.
-        const dust = mix(vec3(0.0035, 0.0018, 0.0016), vec3(0.010, 0.005, 0.005), erode.add(0.5))
-            .add(rose.mul(0.006).mul(nearTip));
-        const lit = dust.add(mix(gold, vec3(1.0, 0.92, 0.80), nearTip).mul(rim).mul(0.55)
+        const rim = sq(sq(rimIn)).mul(side.mul(0.8).add(0.2)).mul(nearTip.mul(1.6).add(0.35))
+            .mul(wisp.mul(0.5).add(0.85));
+        // Dust: near black, warmer where it thins, a backlit volumetric sheen through its wisps.
+        const dust = mix(vec3(0.0035, 0.0018, 0.0016), vec3(0.012, 0.006, 0.006), erode.add(wisp.mul(0.4)).add(0.5))
+            .add(rose.mul(0.009).mul(nearTip.add(rimIn.mul(0.4))));
+        const lit = dust.add(mix(gold, vec3(1.0, 0.92, 0.80), nearTip).mul(rim).mul(0.62)
             .mul(toLight.mul(0.6).add(0.4)));
         // Farther pillars sink into the nebula's glow.
         const haze = float(1).sub(exp(t.mul(-V.haze)));

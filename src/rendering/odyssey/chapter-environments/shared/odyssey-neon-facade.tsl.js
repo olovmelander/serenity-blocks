@@ -47,6 +47,7 @@ import {
     fract,
     fwidth,
     length,
+    materialOpacity,
     max,
     min,
     mix,
@@ -72,6 +73,7 @@ import {
     neonCityPos,
     neonGlow,
     neonIgnition,
+    neonPortalOpacity,
     neonSpireLight,
     neonWallGlow,
 } from './odyssey-neon-light.tsl.js';
@@ -734,6 +736,8 @@ export function createNeonFacadeMaterial(uTime, uEnergy, {
     const material = new THREE.MeshBasicNodeMaterial();
     material.name = 'odyssey-neon-facade';
     material.colorNode = colorNode;
+    material.opacityNode = neonPortalOpacity(N, materialOpacity, pcVarying);
+    material.alphaTest = 0.005;
     material.userData.emitsBloom = true;
     material.userData.valueTiers = S;
     return material;

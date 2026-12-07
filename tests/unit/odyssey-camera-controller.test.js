@@ -407,6 +407,11 @@ describe('Odyssey camera comfort policy', () => {
         controller.setCurrentPosition(layout.chapterPositions[6]
             + (layout.chapterPositions[7] - layout.chapterPositions[6]) * 0.55);
     };
+    // The authored motion there, in the Fold's weightless drift: a roll of CH7_FALL.rollPeakDeg
+    // (2.2 deg) and a lens of fovPeakDeg (2.8) since the chapter 7 audit of 2026-12-07, which kept
+    // the heavy roll (14 deg until then) off the Fold's rooms.
+    const AUTHORED_ROLL = 1.5;
+    const AUTHORED_FOV = 2;
 
     it('removes breathing and chapter-7 fall offsets from the live game setting and restores authored motion', () => {
         let reducedMotion = false;
@@ -415,8 +420,8 @@ describe('Odyssey camera comfort policy', () => {
         });
         moveToFall(controller, layout);
         step(controller);
-        expect(controller._fallCameraFraming.rollDeg).toBeGreaterThan(10);
-        expect(controller._fallCameraFraming.fovOffset).toBeGreaterThan(5);
+        expect(controller._fallCameraFraming.rollDeg).toBeGreaterThan(AUTHORED_ROLL);
+        expect(controller._fallCameraFraming.fovOffset).toBeGreaterThan(AUTHORED_FOV);
         expect(controller._breathOffset.length()).toBeGreaterThan(0);
 
         reducedMotion = true;
@@ -431,7 +436,7 @@ describe('Odyssey camera comfort policy', () => {
 
         reducedMotion = false;
         step(controller);
-        expect(controller._fallCameraFraming.rollDeg).toBeGreaterThan(10);
+        expect(controller._fallCameraFraming.rollDeg).toBeGreaterThan(AUTHORED_ROLL);
         expect(controller._breathOffset.length()).toBeGreaterThan(0);
     });
 
@@ -451,7 +456,7 @@ describe('Odyssey camera comfort policy', () => {
         query.matches = false;
         step(controller);
         expect(controller.prefersReducedMotion()).toBe(false);
-        expect(controller._fallCameraFraming.rollDeg).toBeGreaterThan(10);
+        expect(controller._fallCameraFraming.rollDeg).toBeGreaterThan(AUTHORED_ROLL);
         expect(controller._breathOffset.length()).toBeGreaterThan(0);
         expect(matchMedia).toHaveBeenCalledOnce();
     });
@@ -463,7 +468,7 @@ describe('Odyssey camera comfort policy', () => {
         const { controller: calm } = createRealPathController({ startPosition, reducedMotion: true });
         const { controller: authored } = createRealPathController({ startPosition, reducedMotion: false });
         expect(calm._fallCameraFraming).toEqual({ rollDeg: 0, fovOffset: 0, camForward: 0 });
-        expect(authored._fallCameraFraming.rollDeg).toBeGreaterThan(10);
+        expect(authored._fallCameraFraming.rollDeg).toBeGreaterThan(AUTHORED_ROLL);
     });
 });
 

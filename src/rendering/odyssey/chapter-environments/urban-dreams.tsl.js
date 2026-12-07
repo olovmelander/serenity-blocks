@@ -76,6 +76,7 @@ import {
     neonCityPos,
     neonGlow,
     neonIgnition,
+    neonPortalOpacity,
     neonSpireLight,
 } from './shared/odyssey-neon-light.tsl.js';
 import { neonSkyLite } from './shared/odyssey-neon-sky.tsl.js';
@@ -217,6 +218,8 @@ export function createSkyGradientTSL(uTime, uEnergy, { uReveal, uStorm, uClear }
 
     const material = new THREE.MeshBasicNodeMaterial();
     material.colorNode = colorNode;
+    // (No portal gate here: this dome is the standalone pilot page's backstop and has no neon
+    // rig; the game's sky is odyssey-neon-sky.tsl.js.)
     material.opacityNode = uOpacity;
     material.uniforms = { uOpacity }; // ecotone crossfade bridge (manager reads material.uniforms)
     material.side = THREE.BackSide;
@@ -403,7 +406,9 @@ export function createSynthwaveSunTSL(uTime, uEnergy, { uReveal, uDawn } = {}) {
 // so the sun rises BEHIND a city that reads kilometres deep — jagged rooflines,
 // setbacks and antenna spikes, partially occluding the disc. No bloom; uOpacity
 // exposed (material.uniforms) so the ecotone crossfade reaches the cards.
-export function createSkylineSilhouetteTSL(uTime = uniform(0), { seedOffset = 0, lift = 0, uFade = null } = {}) {
+export function createSkylineSilhouetteTSL(uTime = uniform(0), {
+    seedOffset = 0, lift = 0, uFade = null, neon = null,
+} = {}) {
     const uOpacity = uniform(1);
     const vUv = uv();
     // The silhouette is static; uTime stays in the signature for builder uniformity
@@ -428,7 +433,8 @@ export function createSkylineSilhouetteTSL(uTime = uniform(0), { seedOffset = 0,
     material.colorNode = vec3(0.027 + lift, 0.02 + lift * 1.4, 0.059 + lift * 2.2);
     // `uFade` (optional, the chapter's): the cards fill the horizon seen from the street; once the
     // eye rises over the roofs their flat bottom edge would show, so they fade (THE RISE).
-    material.opacityNode = uFade ? mask.mul(uOpacity).mul(uFade) : mask.mul(uOpacity);
+    const cardOpacity = neon?.portalSolid ? mix(uOpacity, float(1.0), neon.portalSolid) : uOpacity;
+    material.opacityNode = uFade ? mask.mul(cardOpacity).mul(uFade) : mask.mul(cardOpacity);
     material.transparent = true;
     material.depthWrite = false;
     material.side = THREE.DoubleSide;
@@ -730,7 +736,9 @@ const spireBandCoverage = /* @__PURE__ */ Fn(([phase, start, duty]) => {
     ],
 });
 
-function createConduitMaterial(uTime, uEnergy, { colorA, colorB, uReveal } = {}) {
+function createConduitMaterial(uTime, uEnergy, {
+    colorA, colorB, uReveal, neon = null,
+} = {}) {
     const uColorA = uniform(new THREE.Color(colorA ?? CYAN));
     const uColorB = uniform(new THREE.Color(colorB ?? MAGENTA));
     // Finale reveal ramp (0 baseline glow → 1 full payoff) so the spire ignites as the
@@ -781,7 +789,7 @@ function createConduitMaterial(uTime, uEnergy, { colorA, colorB, uReveal } = {})
     const uOpacity = uniform(1); // ecotone crossfade (backlog #4)
     const material = new THREE.MeshBasicNodeMaterial();
     material.colorNode = body.add(coreColor.mul(litGlow).mul(0.92));
-    material.opacityNode = uOpacity;
+    material.opacityNode = neon?.portalSolid ? mix(uOpacity, float(1.0), neon.portalSolid) : uOpacity;
     material.uniforms = { uOpacity }; // ecotone crossfade bridge
     material.transparent = true;
     material.depthWrite = true;
@@ -795,7 +803,7 @@ function createConduitMaterial(uTime, uEnergy, { colorA, colorB, uReveal } = {})
  * NodeMaterials; the torus frames, cone crown, and beacon PointLight are
  * MeshBasic/light primitives left as-is (they render on WebGPURenderer unchanged).
  */
-export function createNeonCitySpireTSL(uTime, uEnergy) {
+export function createNeonCitySpireTSL(uTime, uEnergy, { neon = null } = {}) {
     const uTimeNode = uTime ?? uniform(0);
     const uEnergyNode = uEnergy ?? uniform(0.45);
     // FINALE REVEAL uniform — the chapter update() ramps this 0→1 as path progress nears
@@ -830,10 +838,10 @@ export function createNeonCitySpireTSL(uTime, uEnergy) {
     // materials + 2 shared frame materials and reuse them by parity. 8 pipelines → 4. All cores
     // share the one uReveal so the spire still ignites as one; per-tier size is geometry only.
     const conduitEven = createConduitMaterial(uTimeNode, uEnergyNode, {
-        colorA: CYAN, colorB: MAGENTA, uReveal,
+        colorA: CYAN, colorB: MAGENTA, uReveal, neon,
     });
     const conduitOdd = createConduitMaterial(uTimeNode, uEnergyNode, {
-        colorA: MAGENTA, colorB: CYAN, uReveal,
+        colorA: MAGENTA, colorB: CYAN, uReveal, neon,
     });
     materials.push(conduitEven, conduitOdd);
 
@@ -1237,7 +1245,7 @@ export function createWetReflectionPlaneTSL(uTime, uEnergy, { neon, uSunVisible 
     const uOpacity = uniform(1); // ecotone crossfade (backlog #4)
     const material = new THREE.MeshBasicNodeMaterial();
     material.colorNode = colorNode;
-    material.opacityNode = uOpacity;
+    material.opacityNode = neonPortalOpacity(N, uOpacity, pcVarying);
     material.uniforms = { uOpacity }; // ecotone crossfade bridge
     material.transparent = true;
     material.depthWrite = false;

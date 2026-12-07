@@ -55,6 +55,8 @@ import { flashScale } from '../../../utils/photosensitivity.js';
 import { resolveFoldClock } from '../transitions/odyssey-fold-clock.js';
 import { foldStretchMeasure } from '../transitions/odyssey-fold-stretch.js';
 import {
+    CH7_FOLD_PLACE_IDS,
+    CH7_FOLD_ROOMS,
     advanceFoldShow,
     createFoldShow,
     followFoldRoom,
@@ -69,7 +71,11 @@ import {
     resolveBlackHoleFall,
     resolveBlackHoleFallDepth,
 } from '../transitions/odyssey-black-hole-fall.js';
-import { CH7_SUN_CARRY, resolveSunCarry } from './urban-dreams-sun-carry.js';
+import {
+    CH7_EXIT_MOUTH_MAX,
+    resolveSunCarry,
+    resolveSunCarryAxis,
+} from './urban-dreams-sun-carry.js';
 import { createSynthwaveSunTSL } from './urban-dreams.tsl.js';
 import { resolveRetrosunReveal, resolveRetrosunStage, resolveUrbanEnergy } from './urban-dreams.js';
 import { createBakedVoidSkyTSL } from './odyssey-cosmic-backdrop.js';
@@ -77,7 +83,6 @@ import {
     createAccretionDiskTSL,
     createGreatHolePhotonRingTSL,
     createLensedFoldMaterialTSL,
-    createTranscendenceShardsTSL,
     createLensingStarfieldTSL,
     createCorridorDustTSL,
     createInfallEmberFieldTSL,
@@ -86,12 +91,14 @@ import {
     CH7_STARFIELD,
     GREAT_HOLE_LOCK,
     resolveGreatHoleFallPosition,
+    resolveHeroSeatCamera,
 } from './black-hole-transcendence.tsl.js';
 import { runChapterSteps } from './shared/chapter-build-steps.js';
 import { createGreatHoleLensSteps } from './odyssey-great-hole-lens.tsl.js';
 import { greatHoleArrivalAt } from './odyssey-great-hole-life.js';
 import {
     GREAT_HOLE_WHOLE,
+    OMEN_LENS,
     advanceGreatHoleGlide,
     createGreatHoleGlide,
     endGreatHoleGlide,
@@ -104,7 +111,17 @@ import {
     showGreatHolePlace,
     startGreatHoleGlide,
 } from './odyssey-great-hole-handover.js';
+import {
+    greatHoleHangs,
+    greatHoleRelease,
+    resolveGreatHoleHangingSeat,
+    resolveGreatHolePlace,
+} from './odyssey-great-hole-place.js';
 import { closingSkyClock } from './odyssey-closing-sky.tsl.js';
+
+// THE HOLE HANGS IN ONE PLACE (odyssey-great-hole-place.js): where, and its seat camera.
+const _hangPlace = new THREE.Vector3();
+const _hangSeat = new THREE.PerspectiveCamera();
 
 export const BLACK_HOLE_TRANSCENDENCE_CONFIG = {
     id: 7,
@@ -147,8 +164,6 @@ export const CH7_GREAT_HOLE = Object.freeze({
     photonRazor: 1.6,
     // Infall embers are authored at ~70-260 u; scaled onto the disk's radii.
     emberScale: 2.2,
-    // Slow precession of the whole hero about the view axis (rad/s).
-    precession: 0.012,
 });
 
 /**
@@ -216,21 +231,13 @@ export function foldRushCalm(p, fold, chapterPositions) {
 /** Where along its way the fold is when the eye comes in: the clock's time within this span. */
 export const CH7_FOLD_ENTRY_SPAN = 512;
 
-// The tunnel mouth's final angular radius (rad): past the corners of a 70 deg-FOV frame.
-const CH7_EXIT_MOUTH_MAX = 80 * (Math.PI / 180);
-
 // Camera-lock scratch (reused every frame — no per-frame allocation).
 const _up = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _back = new THREE.Vector3();
 const _heroWorld = new THREE.Vector3();
 const _basis = new THREE.Matrix4();
-const _spin = new THREE.Quaternion();
-const _zAxis = new THREE.Vector3(0, 0, 1);
-const _fwd = new THREE.Vector3();
-const _toSun = new THREE.Vector3();
 const _lockDir = new THREE.Vector3();
-const _axis = new THREE.Vector3();
 const _roomTurn = new THREE.Quaternion();
 const _noTurn = new THREE.Quaternion();
 const _roomMatrix = new THREE.Matrix4();
@@ -363,15 +370,6 @@ function scaleBridge(uOpacity, factor) {
     uOpacity.value = (uOpacity.__odysseyBaseOpacity ?? 1) * factor;
 }
 
-function createTranscendenceShards(uniforms) {
-    // Instanced billboard quads (THREE.Points renders as 1px on WebGPU). The vertical drift
-    // runs in the TSL material (uTime + uCameraY), so update() only feeds the camera Y.
-    const { mesh, uniforms: driftUniforms } = createTranscendenceShardsTSL(uniforms.uTime);
-    mesh.name = 'transcendence-shards';
-    mesh.userData.driftUniforms = driftUniforms;
-    return mesh;
-}
-
 function createLensingStarfield(uniforms, count = CH7_STARFIELD.count) {
     // A full far shell behind everything — the ch7 post lens bends it round the shadow.
     const { mesh } = createLensingStarfieldTSL(uniforms.uTime, { count });
@@ -483,10 +481,10 @@ export function* buildBlackHoleTranscendenceEnvironmentSteps(options = {}) {
     corridorDust.userData.flowUniforms = dustUniforms;
     yield;
 
-    const shards = createTranscendenceShards(uniforms);
-    group.add(shards);
-    group.userData.shards = shards;
-    yield;
+    // P2-E: retired orphaned transcendence-shards (previously fixed at [272, 1356.7, -1993.2],
+    // 720-880 u off-course from every Fold orb). Keeps createTranscendenceShardsTSL exported in
+    // .tsl.js while saving a dead instanced draw and per-frame uniform update.
+    group.userData.shards = null;
 
     // The 7->8 carry's sun copy and the real Retrosun's stage (computed once: the layout is
     // fixed by the time chapters are created).
@@ -532,7 +530,7 @@ export function* buildBlackHoleTranscendenceEnvironmentSteps(options = {}) {
  * the frame whatever the spline does — including the near-vertical climb, where the old
  * world-up `lookAt` basis degenerated. Writes the world centre into `lensWorldPos`.
  */
-export function poseGreatHole(group, camera, time = 0, glide = 0, fall = null, ride = null) {
+export function poseGreatHole(group, camera, glide = 0, fall = null, ride = null) {
     const { distantHole } = group.userData;
     if (!distantHole || !camera?.position) return false;
     const fallState = fall ?? blackHoleFallAtRest();
@@ -549,16 +547,7 @@ export function poseGreatHole(group, camera, time = 0, glide = 0, fall = null, r
     if (glide > 0 && sunWorld) {
         _lockDir.copy(_heroWorld).sub(camera.position);
         const lockDist = _lockDir.length();
-        _lockDir.normalize();
-        camera.getWorldDirection(_fwd).normalize();
-        _toSun.copy(sunWorld).sub(camera.position).normalize();
-        if (_fwd.angleTo(_toSun) > CH7_SUN_CARRY.maxOffAxis) {
-            _axis.crossVectors(_fwd, _toSun);
-            if (_axis.lengthSq() > 1e-10) {
-                _toSun.copy(_fwd).applyAxisAngle(_axis.normalize(), CH7_SUN_CARRY.maxOffAxis);
-            }
-        }
-        _lockDir.lerp(_toSun, glide).normalize();
+        resolveSunCarryAxis(camera, sunWorld, glide, _lockDir);
         _heroWorld.copy(camera.position).addScaledVector(_lockDir, lockDist);
     }
     // The hero's scale: the shadow subtends the fall's angular radius from the eye (exactly 1 at
@@ -587,9 +576,12 @@ export function poseGreatHole(group, camera, time = 0, glide = 0, fall = null, r
     _up.crossVectors(_back, _right).normalize();
     _basis.makeBasis(_right, _up, _back);
     distantHole.quaternion.setFromRotationMatrix(_basis);
-    // Slow precession about the view axis — bounded, so it never drifts the composition.
-    _spin.setFromAxisAngle(_zAxis, Math.sin(time * CH7_GREAT_HOLE.precession) * 0.06);
-    distantHole.quaternion.multiply(_spin);
+    // NO PRECESSION (2026-12-07). The hero turned slowly about the view axis by the clock (up to
+    // 3.4 degrees), and chapter 6's omen, which hands the hole over to this one at the 6->7 seam,
+    // never did: the disk turned by however far the clock had got in the frame the two swapped
+    // (1.1 degrees half a minute into a session). Olov: "som kind of small reshape at one certain
+    // point, like something locks and it changes the shape and alignment a little". Both are
+    // seated the same way now, so the swap is invisible.
     return true;
 }
 
@@ -601,13 +593,15 @@ export function poseGreatHole(group, camera, time = 0, glide = 0, fall = null, r
  */
 const _blendCamera = new THREE.PerspectiveCamera();
 /**
- * The camera the hero locks to: the held free-look camera, slerped onto the live gaze by `toLive`.
- * @param {THREE.Camera} camera the render camera (its userData.heroCamera set while free-looking)
+ * The camera the hero locks to: the held free-look camera, or the view without the mouse's look
+ * around (resolveHeroSeatCamera), slerped onto the live gaze by `toLive`.
+ * @param {THREE.Camera} camera the render camera (its userData.heroCamera set while free-looking,
+ *   its userData.aimCamera while the mouse's look around is off centre)
  * @param {number} toLive 0 = the held direction, 1 = the live gaze
  */
 export function resolveFallLockCamera(camera, toLive) {
-    const held = camera?.userData?.heroCamera;
-    if (!held) return camera;
+    const held = resolveHeroSeatCamera(camera);
+    if (held === camera || !held) return camera;
     if (!(toLive > 0)) return held;
     if (toLive >= 1) return camera;
     _blendCamera.position.copy(camera.position);
@@ -628,7 +622,8 @@ const _closeUpCamera = new THREE.PerspectiveCamera();
  */
 export function resolveCloseUpLockCamera(camera, release = 0) {
     const rail = camera?.userData?.railCamera;
-    const w = Math.min(1, Math.max(0, camera?.userData?.closeUp ?? 0)) * (1 - Math.min(1, Math.max(0, release)));
+    const opened = Math.min(1, Math.max(0, release));
+    const w = Math.min(1, Math.max(0, camera?.userData?.closeUp ?? 0)) * (1 - opened);
     if (!rail || !(w > 0) || camera?.userData?.heroCamera) return camera;
     if (_closeUpCamera.fov !== camera.fov || _closeUpCamera.aspect !== camera.aspect
         || _closeUpCamera.near !== camera.near || _closeUpCamera.far !== camera.far) {
@@ -639,7 +634,12 @@ export function resolveCloseUpLockCamera(camera, release = 0) {
         _closeUpCamera.updateProjectionMatrix();
     }
     _closeUpCamera.position.lerpVectors(camera.position, rail.position, w);
-    _closeUpCamera.quaternion.copy(camera.quaternion).slerp(rail.quaternion, w);
+    // From the view without the mouse's look around (eased onto the live gaze as the window
+    // opens, as resolveFallLockCamera does, so the hand-back at w = 0 meets it).
+    const aim = camera?.userData?.aimCamera;
+    _closeUpCamera.quaternion.copy(aim ? aim.quaternion : camera.quaternion);
+    if (aim && opened > 0) _closeUpCamera.quaternion.slerp(camera.quaternion, opened);
+    _closeUpCamera.quaternion.slerp(rail.quaternion, w);
     _closeUpCamera.updateMatrixWorld(true);
     return _closeUpCamera;
 }
@@ -682,6 +682,31 @@ function resolveGreatHoleRide(group, moved, settled, fall, time, seconds, glideS
     _holeRide.z = glide.z * left;
     _holeRide.grow = glide.grow * left;
     return _holeRide;
+}
+
+/**
+ * THE LENS GOES ON WITH THE HOLE (2026-12-07). Chapter 6's omen bends the sky round itself
+ * (OMEN_LENS: 0.45 over a reach of 0.6 by the lock), and the board stops reading its lens target
+ * the frame chapter 7's shadow takes the hole over, at the start of the 6->7 seam. Chapter 7's
+ * target carried no strength of its own, and the post's lens for chapter 7 rises with the
+ * director's chapter-7 weight, which is nil at the start of that seam: the bend of the sky fell from
+ * 0.45 to nothing in half a second after the swap (and its reach from 0.6 to the whole frame), then
+ * grew back across the seam. Olov: "it also have som kind of small reshape at one certain point,
+ * like something locks and it shanges the shape and alignment a little". Chapter 7's target now
+ * carries the omen's whole lens on to chapter 7's start, where chapter 7's own (fully present there:
+ * the director's weight is on the staggered schedule) has come up to it, and lets go of it over the
+ * seam's second half. The post takes the larger of the two, so the swap changes nothing, and past
+ * chapter 7's start chapter 7's own is the larger: the dive's lens is as it was.
+ * @param {number} progress the camera's progress on the path
+ * @param {number[]} chapterPositions
+ * @returns {number} 0..1, the share of the omen's full lens (1 to chapter 7's start, 0 by the seam's end)
+ */
+export function greatHoleLensCarry(progress, chapterPositions) {
+    const ch7Start = chapterPositions?.[6];
+    if (!Number.isFinite(progress) || !Number.isFinite(ch7Start)) return 0;
+    const seamWidth = getChapterTransitionForChapter(6)?.seamWidth ?? 0.0222;
+    if (!(seamWidth > 0)) return 0;
+    return 1 - THREE.MathUtils.smoothstep(progress, ch7Start, ch7Start + seamWidth);
 }
 
 function resolveShadowTakeover(chapterPositions) {
@@ -763,7 +788,9 @@ export function advanceWarpDrive(state, delta, progress, warp, opts = {}) {
  * frame's edges (~51 deg of hole on a 16:9 frame), gone between `ringFrom` and `ringTo` degrees.
  * `?odysseyPaintedHole=1` builds the painted hole and keeps it throughout.
  */
-export const CH7_TRACED_HOLE = Object.freeze({ ringFrom: 58, ringTo: 70 });
+// P1-E: keep the traced incandescent photon ring blazing right to the viewport corners as the
+// eye crosses the event horizon.
+export const CH7_TRACED_HOLE = Object.freeze({ ringFrom: 62, ringTo: 71.5 });
 
 function readPaintedHoleFlag() {
     if (typeof window === 'undefined' || !window.location?.search) return false;
@@ -861,8 +888,18 @@ export function updateBlackHoleTranscendenceEnvironment(group, delta, time, came
     // following the gaze — while the hole is an object in the sky. As its window opens the
     // hold eases onto the gaze: inside, the tunnel is wherever the eye looks (and the dome and
     // far stars stop drawing on exactly that promise). Identical to the render camera otherwise.
-    const lockCamera = resolveFallLockCamera(resolveCloseUpLockCamera(camera, fall.portal), fall.portal);
-    const posed = poseGreatHole(group, lockCamera, time, carry?.glide ?? 0, fall);
+    // THE HOLE HANGS IN ONE PLACE (odyssey-great-hole-place.js): seated on the line to its one place in
+    // the world up to orb 48, and eased onto that lock across the run-in to the mouth.
+    const hangPlace = greatHoleHangs() && camera?.isCamera
+        ? resolveGreatHolePlace(chapterPositions, _hangPlace) : null;
+    const lockCamera = resolveGreatHoleHangingSeat(
+        resolveFallLockCamera(resolveCloseUpLockCamera(camera, fall.portal), fall.portal),
+        hangPlace,
+        greatHoleRelease(cameraProgress, chapterPositions),
+        _hangSeat,
+        camera?.up,
+    );
+    const posed = poseGreatHole(group, lockCamera, carry?.glide ?? 0, fall);
     if (!posed && group.userData.distantHole) {
         // No-camera fallback (smoke tests): a slow precession in place.
         group.userData.distantHole.rotation.z -= delta * 0.025;
@@ -902,7 +939,7 @@ export function updateBlackHoleTranscendenceEnvironment(group, delta, time, came
     if (posed && journey.live && drawsHole) {
         const glideSeconds = greatHoleGlideSeconds(camera);
         const ride = resolveGreatHoleRide(group, journey.moved, settled, fall, time, delta, glideSeconds);
-        if (ride) poseGreatHole(group, lockCamera, time, carry?.glide ?? 0, fall, ride);
+        if (ride) poseGreatHole(group, lockCamera, carry?.glide ?? 0, fall, ride);
         _holePlace.copy(distantHole.position).add(group.position);
         showGreatHolePlace(7, _holePlace, CH7_GREAT_HOLE.shadowRadius * (group.userData.heroScale ?? 1), time);
     }
@@ -913,6 +950,9 @@ export function updateBlackHoleTranscendenceEnvironment(group, delta, time, came
         group.userData.lensWorldPos.lensRadius = CH7_GREAT_HOLE.shadowRadius
             * (group.userData.heroScale ?? 1) * (1 - open);
         group.userData.lensWorldPos.portal = fall.portal;
+        // The omen's bend of the sky, carried on from the swap (greatHoleLensCarry).
+        group.userData.lensWorldPos.lensStrength = OMEN_LENS.to * greatHoleLensCarry(cameraProgress, chapterPositions);
+        group.userData.lensWorldPos.lensReach = OMEN_LENS.reach;
     }
     const windowUniforms = hero?.singularity;
     // The warp drive: travel speed -> throttle -> the tunnel's phase (see advanceWarpDrive).
@@ -987,7 +1027,14 @@ export function updateBlackHoleTranscendenceEnvironment(group, delta, time, came
             u.placeA.value = show.from;
             u.placeB.value = show.to;
             u.morph.value = show.morph;
-            u.door.value.set(show.door[0], show.door[1], 1).normalize();
+            // P2-D: softly harmonize the transition rim with the incoming room's palette and anchor
+            // the opening door gently closer to the forward path axis (Tide/Hall stay dead center).
+            const nextRoom = CH7_FOLD_ROOMS.find((room) => CH7_FOLD_PLACE_IDS[room.place] === show.to);
+            if (u.tint && nextRoom?.cage) {
+                u.tint.value.set(nextRoom.cage[0], nextRoom.cage[1], nextRoom.cage[2]);
+            }
+            const doorPull = (show.door[0] === 0 && show.door[1] === 0) ? 1 : 0.65;
+            u.door.value.set(show.door[0] * doorPull, show.door[1] * doorPull, 1).normalize();
             u.exit.value = show.exit;
             u.straight.value = r.straight;
             u.pour.value = open * CH7_EXIT_MOUTH_MAX;
@@ -1147,7 +1194,8 @@ export function updateBlackHoleTranscendenceEnvironment(group, delta, time, came
         // looking around freely shows them running past instead of radiating from every view.
         corridorDust.quaternion.copy(lockCamera.quaternion);
     }
-    const dustWarp = corridorDust?.userData?.flowUniforms?.uWarp;
+    const dustFlow = corridorDust?.userData?.flowUniforms;
+    const dustWarp = dustFlow?.uWarp;
     if (dustWarp) {
         // The dust drifts as motes of light, and streaks only while the eye glides between orbs in
         // the fold (the warp drive's punch): not at rest, and no longer through the plunge, where
@@ -1155,6 +1203,14 @@ export function updateBlackHoleTranscendenceEnvironment(group, delta, time, came
         const fold = windowUniforms?.uFold?.value ?? 0;
         const glide = THREE.MathUtils.smoothstep(group.userData.warpDrive?.throttle ?? 0, 0.5, 1.4);
         dustWarp.value = fall.warp * fold * glide;
+    }
+    if (dustFlow?.uShadowCos && dustFlow?.uShadowMask) {
+        const coneAngle = (fall.inside ?? 0) > 0.5
+            ? ((fall.ring ?? 0) * 1.04) + 0.03
+            : ((fall.alpha ?? CH7_FALL.restAlpha) * 1.06) + 0.03;
+        const shadowAngle = Math.min(Math.PI * 0.49, Math.max(0.03, coneAngle));
+        dustFlow.uShadowCos.value = Math.cos(shadowAngle);
+        dustFlow.uShadowMask.value = 1 - THREE.MathUtils.smoothstep(fall.fold ?? 0, 0.0, 0.35);
     }
 
     // Vertical shard drift runs in the TSL material; feed it the camera Y.

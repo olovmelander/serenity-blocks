@@ -289,16 +289,17 @@ export function followFoldRoom(lag, dt) {
 }
 
 /** The hypercube round each orb (step 4): its size (half-width at rest; the orb's glass is ~2.1
- * across), and how it fades near the eye (so a cage never sweeps through the lens) and far off. */
+ * across), and how it fades near the eye (so a cage stays subtly present at focus ~14 u without
+ * sweeping through the lens) and leaves cleanly before The Hall / 7->8 portal opens (P2-E). */
 export const CH7_FOLD_CAGE = Object.freeze({
     size: 3.4,
-    nearFrom: 10,
-    nearTo: 28,
+    nearFrom: 6,
+    nearTo: 18,
     farFrom: 260,
     farTo: 420,
-    /** ...and they are gone as the mouth opens onto the city (local chapter-7 progress). */
-    outFrom: 0.86,
-    outTo: 0.95,
+    /** Gone cleanly before The Hall opens (Orb 56 parks at local 0.861). */
+    outFrom: 0.81,
+    outTo: 0.865,
 });
 
 /**

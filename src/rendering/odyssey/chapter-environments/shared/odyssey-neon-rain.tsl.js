@@ -42,7 +42,7 @@ import {
     vec4,
 } from 'three/tsl';
 import { STREET_Y, mulberry32 } from './odyssey-neon-city-plan.js';
-import { neonGlow, neonIgnition } from './odyssey-neon-light.tsl.js';
+import { neonGlow, neonIgnition, neonPortalMask } from './odyssey-neon-light.tsl.js';
 
 /** The box of air the rain falls through (corridor units, centred on the eye in x and z). */
 export const NEON_RAIN_BOX = Object.freeze({
@@ -127,7 +127,7 @@ export function createNeonRain(N, count, opts = {}) {
         // A thin streak spread over a pixel and a half keeps its energy.
         .mul(float(0.05).mul(pxPerUnit).div(widthPx).mul(0.75)
             .add(0.25));
-    const vLight = varying(energy, 'vNeonRainLight');
+    const vLight = varying(energy.mul(neonPortalMask(N, head)), 'vNeonRainLight');
 
     const uOpacity = uniform(1); // 7->8 crossfade bridge (rain used to POP in at the seam)
     const material = new THREE.MeshBasicNodeMaterial({

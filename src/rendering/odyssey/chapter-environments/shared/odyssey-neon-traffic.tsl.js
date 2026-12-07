@@ -39,7 +39,7 @@ import {
     vec4,
 } from 'three/tsl';
 import { mulberry32 } from './odyssey-neon-city-plan.js';
-import { neonAir } from './odyssey-neon-light.tsl.js';
+import { neonAir, neonPortalMask } from './odyssey-neon-light.tsl.js';
 
 /** Canyon lanes run z from FAR to NEAR (corridor units); cross-town lanes x within ±CROSS. */
 export const NEON_TRAFFIC = Object.freeze({
@@ -129,7 +129,11 @@ export function createNeonTraffic(N, count, opts = {}) {
         cross,
     );
     const near = smoothstep(4.0, 22.0, length(centre.sub(N.camCity)));
-    const vLight = varying(colour.mul(through).mul(ends).mul(near).mul(N.uEnergy.mul(0.2).add(0.9)), 'vNeonTraffic');
+    const vLight = varying(
+        colour.mul(through).mul(ends).mul(near).mul(N.uEnergy.mul(0.2).add(0.9))
+            .mul(neonPortalMask(N, centre)),
+        'vNeonTraffic',
+    );
     const vCross = varying(cross, 'vNeonTrafficCross');
 
     const uOpacity = uniform(1);

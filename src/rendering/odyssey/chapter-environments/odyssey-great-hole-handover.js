@@ -41,6 +41,21 @@ export const GREAT_HOLE_HANDOVER = Object.freeze({
 /** The hole whole: every beat of its arrival out. */
 export const GREAT_HOLE_WHOLE = Object.freeze({ dark: 1, found: 1, fire: 1 });
 
+/**
+ * THE OMEN BENDS THE SKY (2026-10-19). The black hole used to be painted on an unbent sky until
+ * the 6->7 seam switched chapter 7's lens on. Chapter 6's omen publishes a lens target from its
+ * place on the rail (lensWorldPos, read by the board): the stars and the Milky Way are pulled round
+ * it more as it nears — strength from `from` to `to` across the chapter's progress to the lock —
+ * over a shorter `reach` than chapter 7's, so the orbs in the middle of the frame are left alone.
+ * Chapter 7's hole carries that lens on from the swap while its own rises past it across the seam
+ * (black-hole-transcendence.js, greatHoleLensCarry): one hole, one bend of the sky.
+ */
+export const OMEN_LENS = Object.freeze({
+    from: 0.15,
+    to: 0.45,
+    reach: 0.6,
+});
+
 const record = {
     dark: 1,
     found: 1,

@@ -28,6 +28,7 @@ import {
     createFoldRoomUniforms,
     foldSpaceColour,
 } from '../../rendering/odyssey/chapter-environments/odyssey-fold-space.tsl.js';
+import { CH7_FOLD_PLACE_IDS, CH7_FOLD_ROOMS } from '../../rendering/odyssey/transitions/odyssey-fold-rooms.js';
 import { resolveFoldClock } from '../../rendering/odyssey/transitions/odyssey-fold-clock.js';
 import { CHAPTER_CONFIGS } from '../../core/odyssey/data/chapters.js';
 import { OdysseyDirector } from '../../rendering/odyssey/composition/OdysseyDirector.js';
@@ -69,6 +70,10 @@ export function create({
     room.placeA.value = num(params, 'place', 0);
     room.placeB.value = num(params, 'placeB', room.placeA.value);
     room.morph.value = num(params, 'morph', 0);
+    const targetRoom = CH7_FOLD_ROOMS.find((r) => CH7_FOLD_PLACE_IDS[r.place] === room.placeB.value);
+    if (room.tint && targetRoom?.cage) {
+        room.tint.value.set(targetRoom.cage[0], targetRoom.cage[1], targetRoom.cage[2]);
+    }
     room.straight.value = num(params, 'straight', 1);
     room.pour.value = num(params, 'pour', 0);
     const door = list(params, 'door');

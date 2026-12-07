@@ -276,7 +276,7 @@ export function createNeonSkyDome(N, { octaves = 3 } = {}) {
     const material = new THREE.MeshBasicNodeMaterial();
     material.name = 'odyssey-neon-sky';
     material.colorNode = colorNode;
-    material.opacityNode = uOpacity;
+    material.opacityNode = N.portalSolid ? mix(uOpacity, float(1.0), N.portalSolid) : uOpacity;
     material.uniforms = { uOpacity }; // ecotone crossfade bridge (manager reads material.uniforms)
     material.side = THREE.BackSide;
     material.transparent = true;

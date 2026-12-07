@@ -399,6 +399,10 @@ three filled the frame.
 hand), and a giant flyby was tried and left out. The three heroes lie on one diagonal through the
 hole, so any frame with the hole in its middle holds all three. Only the view can choose.
 
+> **Superseded 2026-12-07.** The per-orb views below are retired: chapter 6 holds one frame from
+> orb 39 to the hole, with each orb's own hero in its close-up. See
+> [ODYSSEY_INTO_SPACE_2026-10.md](ODYSSEY_INTO_SPACE_2026-10.md) §15.
+
 **One view per orb** (`CHAPTER_6_SHOTS` in `OdysseyCameraController.js`), in the keyframed language
 of chapters 3-5. A parked orb shows exactly its key, and the glide to the next orb is the pan.
 

@@ -24,6 +24,7 @@ import {
     floor,
     fract,
     fwidth,
+    materialOpacity,
     max,
     min,
     mix,
@@ -36,7 +37,7 @@ import {
     vec3,
 } from 'three/tsl';
 import { STREET_Y } from './odyssey-neon-city-plan.js';
-import { neonAir, neonCityPos } from './odyssey-neon-light.tsl.js';
+import { neonAir, neonCityPos, neonPortalOpacity } from './odyssey-neon-light.tsl.js';
 import { hash21 } from './odyssey-tsl-noise.js';
 import { latticeNoise3 } from './odyssey-lattice-noise.js';
 
@@ -106,6 +107,8 @@ export function createNeonCarpet(N) {
     const material = new THREE.MeshBasicNodeMaterial();
     material.name = 'odyssey-neon-carpet';
     material.colorNode = colorNode;
+    material.opacityNode = neonPortalOpacity(N, materialOpacity, pcVarying);
+    material.alphaTest = 0.005;
     material.fog = false;
     material.side = THREE.FrontSide;
     const geometry = new THREE.PlaneGeometry(C.size, C.size, 1, 1);
@@ -177,6 +180,8 @@ export function createNeonFarTowers(N, towers) {
     const material = new THREE.MeshBasicNodeMaterial();
     material.name = 'odyssey-neon-far-towers';
     material.colorNode = colorNode;
+    material.opacityNode = neonPortalOpacity(N, materialOpacity, pcVarying);
+    material.alphaTest = 0.005;
     material.fog = false;
     const mesh = new THREE.InstancedMesh(box, material, count);
     mesh.name = 'neon-far-towers';

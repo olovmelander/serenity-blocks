@@ -73,24 +73,25 @@ describe('the ch7 fall schedule', () => {
         expect(resolveBlackHoleFall(at(0.12), positions).band).toBe(0);
     });
 
-    it('compresses during attraction, then pulls forward and holds a wider view inside the warp', () => {
+    it('surges suction FOV/roll at the horizon, lands level in Tide, and holds weightless drift inside the Fold', () => {
         const exit = resolveBlackHoleFallExit(positions);
-        const attraction = resolveBlackHoleFallCamera(exit * 0.18, exit);
-        expect(attraction.fovOffset).toBeLessThan(-1.5);
-        expect(attraction.camForward).toBeGreaterThan(0);
+        // Act I suction peaks right at the event horizon (phase ~0.16 => local ~0.13).
+        const plunge = resolveBlackHoleFallCamera(exit * 0.16, exit);
+        expect(plunge.fovOffset).toBeCloseTo(CH7_FALL.plungeFovPeakDeg, 6);
+        expect(plunge.rollDeg).toBeCloseTo(CH7_FALL.plungeRollPeakDeg, 6);
+        expect(plunge.camForward).toBeCloseTo(CH7_FALL.plungeForwardPeak, 6);
 
-        // The rush builds inside the warp (the dive itself is on the glide from level 49): by local
-        // 0.44 the view has pulled forward, widened and rolled.
-        const rush = resolveBlackHoleFallCamera(0.44, exit);
-        expect(rush.fovOffset).toBeGreaterThan(8);
-        expect(rush.camForward).toBeGreaterThan(5);
-        expect(rush.rollDeg).toBeGreaterThan(12);
+        // Releases into a calm, level Tide landing (phase ~0.33 => Orb 49 park).
+        const tide = resolveBlackHoleFallCamera(exit * 0.33, exit);
+        expect(tide.rollDeg).toBeLessThan(0.5);
+        expect(tide.fovOffset).toBeLessThan(0.5);
 
-        const inside = resolveBlackHoleFallCamera(exit * 0.62, exit);
-        expect(inside.rollDeg).toBe(CH7_FALL.rollPeakDeg);
-        expect(inside.fovOffset).toBe(CH7_FALL.fovPeakDeg);
-        expect(inside.camForward).toBe(CH7_FALL.camForwardPeak);
-        const state = resolveBlackHoleFall(at(exit * 0.62), positions);
+        // Act II weightless zero-G Fold drift (never stacking 13+ deg roll onto Lattice/Nave).
+        const inside = resolveBlackHoleFallCamera(exit * 0.68, exit);
+        expect(inside.rollDeg).toBeCloseTo(CH7_FALL.rollPeakDeg, 6);
+        expect(inside.fovOffset).toBeCloseTo(CH7_FALL.fovPeakDeg, 6);
+        expect(inside.camForward).toBeCloseTo(CH7_FALL.camForwardPeak, 6);
+        const state = resolveBlackHoleFall(at(exit * 0.68), positions);
         expect(state.camForward).toBeCloseTo(inside.camForward, 9);
     });
 
@@ -138,12 +139,15 @@ describe('the ch7 fall schedule', () => {
 
     it('feeds the chapter-7 framing and removes fall motion under reduced motion', () => {
         setOdysseyCameraReducedMotion(false);
-        const framing = resolveChapterFramingForProgress(7, 0.41);
-        expect(framing.rollDeg).toBeGreaterThan(10);
-        expect(framing.fovOffset).toBeGreaterThan(4);
-        expect(framing.camForward).toBeGreaterThan(5);
+        const plunge = resolveChapterFramingForProgress(7, 0.13);
+        expect(plunge.rollDeg).toBeGreaterThan(4);
+        expect(plunge.fovOffset).toBeGreaterThan(5.5);
+        expect(plunge.camForward).toBeGreaterThan(3.8);
+        const fold = resolveChapterFramingForProgress(7, 0.55);
+        expect(fold.rollDeg).toBeGreaterThan(1.5);
+        expect(fold.rollDeg).toBeLessThan(3);
         setOdysseyCameraReducedMotion(true);
-        const calm = resolveChapterFramingForProgress(7, 0.41);
+        const calm = resolveChapterFramingForProgress(7, 0.115);
         expect(calm.rollDeg).toBe(0);
         expect(calm.camForward).toBe(0);
         expect(calm.fovOffset).toBe(0);
@@ -179,8 +183,8 @@ describe('the ch7 fall schedule', () => {
             controller.applyBaseFov(dt);
         };
         draw(at(0.55));
-        expect(controller._activeFraming.rollDeg).toBeGreaterThan(10);
-        expect(camera.fov).toBeGreaterThan(70);
+        expect(controller._activeFraming.rollDeg).toBeGreaterThan(1.5);
+        expect(camera.fov).toBeGreaterThan(66);
         for (let p = at(0.55); p < seamStart; p += step) draw(Math.min(p + step, seamStart));
         draw(seamStart);
         expect(controller._activeFraming.rollDeg).toBeCloseTo(0, 9);

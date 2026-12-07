@@ -38,6 +38,7 @@ import {
     neonAtmosphere,
     neonGlow,
     neonIgnition,
+    neonPortalOpacity,
 } from './odyssey-neon-light.tsl.js';
 
 /** [target z, y (deck centre), seed] down the canyon (corridor units). */
@@ -139,8 +140,9 @@ export function createNeonSkybridges(N, towers) {
         return neonAtmosphere(N, max(col, vec3(0.0)), pc);
     })();
 
-    // The 7->8 carry: arrive through the tunnel's mouth (times the manager's crossfade weight).
-    material.opacityNode = materialOpacity.mul(N.seamReveal);
+    // The 7->8 carry: arrive strictly inside the circular portal mouth.
+    material.opacityNode = neonPortalOpacity(N, materialOpacity, pcV).mul(N.seamReveal);
+    material.alphaTest = 0.005;
     const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, seats.length));
     mesh.name = 'neon-skybridges';
     mesh.count = seats.length;

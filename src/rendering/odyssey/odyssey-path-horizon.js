@@ -28,7 +28,7 @@
  * level nodes (they scale out the same way), so the two can never disagree. Pure: no three.js.
  */
 import { getChapterTransitionForChapter } from './chapter-environments/shared/chapter-profile.js';
-import { resolveBlackHoleInsideProgress } from './transitions/odyssey-black-hole-fall.js';
+import { CH7_FALL, resolveBlackHoleInsideProgress } from './transitions/odyssey-black-hole-fall.js';
 
 export const ODYSSEY_PATH_HORIZON = Object.freeze({
     // The chapter whose end the rail vanishes into (1-indexed): 6, Space.
@@ -41,10 +41,10 @@ export const ODYSSEY_PATH_HORIZON = Object.freeze({
     // Without a fall schedule or node positions: the way on is laid out over this fraction of the
     // outgoing seam half-width, ending at the boundary.
     revealFraction: 0.3,
-    // ...and never later than this far past the boundary (progress): where chapter 7's second orb
-    // stood until its orbs were spread through the longer fold (2026-11-17), so the dive lays the
-    // way on out exactly as it did.
-    revealBy: 0.0126,
+    // P1-C: reveal the Fold rail AFTER the Closing Ring of Starlight pinches (foldFrom = 0.150,
+    // p ≈ 0.8844), unfurling cleanly into The Tide by p = 0.8894 (still well before Orb 49's park
+    // at 0.8941) so no bright hairpin rail slashes across the sacred starlight ring.
+    revealBy: 0.0185,
 });
 
 /** A horizon past the journey's end: nothing is hidden. */
@@ -77,15 +77,25 @@ export function resolveOdysseyPathReveal(chapterPositions, levelPositions = null
         // No fall schedule: laid out over the end of the chapter.
         return { start: end - (wOut * H.revealFraction), end };
     }
+    // P1-C: wait until the closing starlight ring pinches and The Tide begins opening (foldFrom)
+    // before laying out the Fold rail, keeping the contracting starlight ring pure and unobstructed.
+    const ch8Start = chapterPositions?.[H.chapter + 1];
+    const foldStart = Number.isFinite(ch8Start) && ch8Start > end
+        ? end + ((ch8Start - end) * CH7_FALL.foldFrom)
+        : inside;
+    const revealStart = Math.max(inside, foldStart);
     let next = null;
     if (Array.isArray(levelPositions)) {
         levelPositions.forEach((x) => {
-            if (x > inside + 1e-6 && (next === null || x < next)) next = x;
+            if (x > revealStart + 1e-6 && (next === null || x < next)) next = x;
         });
     }
-    // No node past the inside point: laid out just after it.
+    // No node past the reveal start: laid out just after it.
     const by = end + H.revealBy;
-    return { start: inside, end: Math.min(next ?? inside + (wOut * H.revealFraction), Math.max(by, inside + 1e-6)) };
+    return {
+        start: revealStart,
+        end: Math.min(next ?? revealStart + (wOut * H.revealFraction), Math.max(by, revealStart + 1e-6)),
+    };
 }
 
 /**

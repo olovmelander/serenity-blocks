@@ -39,6 +39,13 @@ export const ODYSSEY_SCROLL_PACE = Object.freeze({
     /** ...counted while the sun is near this elevation (deg; a Gaussian this wide). */
     sunsetAt: 3,
     sunsetWidth: 10,
+    /** Compact C1-smooth drag bells for the Act I black-hole plunge & Act III Chapter 8 reveal. */
+    plungeDrag: 2.2,
+    plungeLocalAt: 0.115,
+    plungeHalfWidth: 0.0155,
+    exitDrag: 1.65,
+    exitOffset: -0.0055,
+    exitHalfWidth: 0.014,
     /** Never slower than this share of the wheel's speed. */
     floor: 0.15,
     /** The progress step the rates are measured over (either side). */
@@ -71,7 +78,26 @@ export function odysseyScrollPace(progress, chapterPositions) {
     const sunDeg = here.sunElevation * DEG;
     const sunset = Math.abs(ahead.sunElevation - behind.sunElevation) * DEG * per * here.presence
         * Math.exp(-(((sunDeg - P.sunsetAt) / P.sunsetWidth) ** 2));
-    const pace = 1 / (1 + (climb / P.climbRate) + (lean / P.leanRate) + (sunset / P.sunsetRate));
+    const ch7Start = chapterPositions?.[6];
+    const ch8Start = chapterPositions?.[7];
+    let plungeTerm = 0;
+    let exitTerm = 0;
+    if (Number.isFinite(ch7Start) && Number.isFinite(ch8Start) && ch8Start > ch7Start) {
+        const plungeAt = ch7Start + ((ch8Start - ch7Start) * P.plungeLocalAt);
+        const dp = (progress - plungeAt) / P.plungeHalfWidth;
+        if (Math.abs(dp) < 1) {
+            const k = 1 - (dp * dp);
+            plungeTerm = P.plungeDrag * k * k;
+        }
+        const exitAt = ch8Start + P.exitOffset;
+        const de = (progress - exitAt) / P.exitHalfWidth;
+        if (Math.abs(de) < 1) {
+            const k = 1 - (de * de);
+            exitTerm = P.exitDrag * k * k;
+        }
+    }
+    const pace = 1 / (1 + (climb / P.climbRate) + (lean / P.leanRate) + (sunset / P.sunsetRate)
+        + plungeTerm + exitTerm);
     // Inside the black hole and through the city the rail is longer in the world than its share of
     // progress (odyssey-rail-stretch.js): the wheel moves the eye as far in the world as anywhere.
     return Math.max(P.floor, Math.min(1, pace)) / railStretchRate(progress, chapterPositions);

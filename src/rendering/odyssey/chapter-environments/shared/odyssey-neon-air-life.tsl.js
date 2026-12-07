@@ -48,7 +48,9 @@ import {
     vec4,
 } from 'three/tsl';
 import { STREET_Y, mulberry32 } from './odyssey-neon-city-plan.js';
-import { neonCityPos, neonGlow, neonIgnition } from './odyssey-neon-light.tsl.js';
+import {
+    neonCityPos, neonGlow, neonIgnition, neonPortalMask,
+} from './odyssey-neon-light.tsl.js';
 import { latticeNoise3 } from './odyssey-lattice-noise.js';
 
 function quadGeometry(count, attributes, corners = [-1, -1, 1, 1]) {
@@ -162,7 +164,11 @@ export function createNeonSteam(N, vents) {
         .add(N.mistLow.mul(2.2))
         .add(N.sky.haze.mul(1.4));
     const fade = smoothstep(0.0, 0.14, age).mul(float(1.0).sub(age)).mul(float(1.0).sub(age));
-    const vLight = varying(light.mul(fade).mul(N.uRainDensity.mul(0.6).add(0.75)).mul(N.seamReveal), 'vSteamLight');
+    const vLight = varying(
+        light.mul(fade).mul(N.uRainDensity.mul(0.6).add(0.75)).mul(N.seamReveal)
+            .mul(neonPortalMask(N, centre)),
+        'vSteamLight',
+    );
     const vSeed = varying(vec2(puff.w, age), 'vSteamSeed');
     material.outputNode = Fn(() => {
         const q = uv().sub(0.5).mul(2.0);
@@ -253,7 +259,8 @@ export function createNeonSearchlights(N, lamps) {
     material.vertexNode = cameraProjectionMatrix.mul(modelViewMatrix).mul(vec4(point, 1.0));
     const ign = neonIgnition(N, lampPos.xyz);
     const vGain = varying(
-        ign.level.mul(N.seamReveal).mul(N.sky.dawn.mul(-0.85).add(1.0)).mul(N.uEnergy.mul(0.3).add(0.8)),
+        ign.level.mul(N.seamReveal).mul(N.sky.dawn.mul(-0.85).add(1.0)).mul(N.uEnergy.mul(0.3).add(0.8))
+            .mul(neonPortalMask(N, point)),
         'vLampGain',
     );
     material.outputNode = Fn(() => {
@@ -297,7 +304,8 @@ export function createNeonSunShafts(N) {
     material.vertexNode = cameraProjectionMatrix.mul(vec4(view.xy.add(positionGeometry.xy.mul(half)), view.z, 1.0));
     // Shafts need a gap for the sun to come through: none under a closed deck, most after rain.
     const vGain = varying(
-        shaft.y.mul(N.sky.cover.mul(-1.15).add(1.0).max(0.0)).mul(N.seamReveal).mul(N.sunVisible ?? float(1.0)),
+        shaft.y.mul(N.sky.cover.mul(-1.15).add(1.0).max(0.0)).mul(N.seamReveal).mul(N.sunVisible ?? float(1.0))
+            .mul(neonPortalMask(N, centre)),
         'vShaftGain',
     );
     const vSeed = varying(shaft.z, 'vShaftSeed');
@@ -447,7 +455,8 @@ export function createNeonHologram(N, seat) {
     group.name = 'neon-hologram';
     group.position.set(seat.x, seat.y, seat.z);
     const ign = neonIgnition(N, vec3(seat.x, seat.y, seat.z));
-    const live = ign.level.mul(N.seamReveal).mul(N.sky.dawn.mul(-0.55).add(1.0));
+    const live = ign.level.mul(N.seamReveal).mul(N.sky.dawn.mul(-0.55).add(1.0))
+        .mul(neonPortalMask(N, vec3(seat.x, seat.y, seat.z)));
     // A slow breath and a faint drop-out now and then: a projection, not a lamp.
     const breath = sin(N.uTime.mul(0.9)).mul(0.08).add(0.92)
         .mul(float(1.0).sub(smoothstep(0.985, 1.0, sin(N.uTime.mul(0.37)).mul(0.5).add(0.5)).mul(0.35)));

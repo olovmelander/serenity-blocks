@@ -13,6 +13,7 @@
 import {
     Loop, abs, atan, exp, float, floor, fract, int, length, max, min, mix, select, smoothstep, sqrt, step, vec2, vec3,
 } from 'three/tsl';
+import { hash21 } from '../shared/odyssey-tsl-noise.js';
 import {
     N, frameRows, gauss, sq, stroke, turn,
 } from './fold-tools.tsl.js';
@@ -33,7 +34,7 @@ export const NAVE = Object.freeze({
         half: 0.56, sill: -0.6, spring: 0.9, offset: 0.5,
     }),
     /** The shafts of storm light from the bright side's windows: their way, and the samples a ray takes of them. */
-    shaft: Object.freeze({ way: [-0.74, -0.58, 0.34], samples: 8 }),
+    shaft: Object.freeze({ way: [-0.74, -0.58, 0.34], samples: 10 }),
 });
 
 const ROWS = frameRows(NAVE.frame);
@@ -162,10 +163,11 @@ export function placeNave({
     const wayLen = Math.hypot(...S.way);
     const way = S.way.map((c) => c / wayLen);
     const lit = float(0).toVar();
+    const shaftDither = fract(jitter.add(hash21(vec2(r.x.mul(1417.3), r.y.mul(2719.1))).mul(0.5))).toVar();
     Loop({
         start: int(0), end: int(S.samples), type: 'int', condition: '<', name: 'naveShaft',
     }, ({ naveShaft }) => {
-        const ts = tHit.mul(float(naveShaft).add(jitter).div(S.samples)).toVar();
+        const ts = tHit.mul(float(naveShaft).add(shaftDither).div(S.samples)).toVar();
         const px = ex.add(dx.mul(ts));
         const py = abs(oy.add(dy.mul(ts)).add(V.floor)).sub(V.floor);
         const pz = r.z.mul(ts).add(zEye);

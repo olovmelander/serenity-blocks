@@ -147,10 +147,9 @@ describe('OdysseyBoardController chapter framing', () => {
         });
     });
 
-    it.each([6, 35, 49, 57])('parks an ordinary click on opener %i past its seam, focusing the orb', async (levelId) => {
-        // Audit 2026-10-18: parked at its own progress, L6 sat in full 1->2 steam and L49 had
-        // chapters 6 and 7 both at full coverage. The scenery parks as an arrival does; the
-        // camera still comes forward to the orb where it was authored.
+    it.each([6, 35, 57])('parks an ordinary click on opener %i past its seam, focusing the orb', async (levelId) => {
+        // Audit 2026-10-18: parked at its own progress, L6 sat in full 1->2 steam. The scenery
+        // parks as an arrival does; the camera still comes forward to the orb where it was authored.
         const { controller, nodePosition } = createNavigationController();
         const level = registry.resolveLevelPresentation(levelId);
         controller.presentationLayout = layout;
@@ -163,6 +162,24 @@ describe('OdysseyBoardController chapter framing', () => {
         expect(destination).toBeGreaterThan(level.pathPosition);
         expect(resolveChapterBlendState(destination, CHAPTER_CONFIGS, layout.chapterPositions).inSeam).toBe(false);
         expect(controller.cameraController.focusOnNode).toHaveBeenCalledWith(nodePosition, expect.any(Number), expect.any(Object));
+    });
+
+    it('parks an ordinary click on opener 49 inside The Tide without whipping backwards across the horizon', async () => {
+        // P1-A: Orb 49 sits at the black hole mouth (0.8709) while its Tide park sits past the
+        // 170 deg hairpin (0.8941). Calling focusOnNode on the pre-horizon mouth node flew 35.8 u
+        // backwards out of the black hole; clicking Orb 49 now stays inside The Tide cleanly.
+        const { controller } = createNavigationController();
+        const level = registry.resolveLevelPresentation(49);
+        controller.presentationLayout = layout;
+        controller.nodeManager.nodes = new Map([[49, { config: level, pathPosition: level.pathPosition }]]);
+        controller.environmentManager.getBlendState.mockReturnValue({ activeChapter: 7 });
+        await controller.travelToLevel(49);
+        const [destination] = controller.cameraController.setCurrentPosition.mock.calls[0];
+        const arrival = resolveChapterArrivalProgress(7, level.pathPosition, layout.chapterPositions);
+        expect(destination).toBe(arrival);
+        expect(destination).toBeGreaterThan(level.pathPosition);
+        expect(resolveChapterBlendState(destination, CHAPTER_CONFIGS, layout.chapterPositions).inSeam).toBe(false);
+        expect(controller.cameraController.focusOnNode).not.toHaveBeenCalled();
     });
 
     it('parks an ordinary click on chapter 1\'s closing orb before its seam, focusing the orb', async () => {

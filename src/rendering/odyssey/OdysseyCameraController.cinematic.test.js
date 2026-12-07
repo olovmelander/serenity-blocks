@@ -100,8 +100,10 @@ describe('OdysseyCameraController cinematic language (2026-10)', () => {
         expect(Math.abs(node.x)).toBeLessThan(0.9);
         expect(node.y).toBeGreaterThan(-1);
 
-        // Any scroll releases it.
-        controller.scroll(-0.2);
+        // Scrolling back past the shot's start releases it. (The wheel is slower since the 2026-12-07
+        // audit, scrollSpeed 0.072: a scroll of -0.2 now stays inside the last 0.3 %, where the shot
+        // still holds.)
+        controller.scroll(-0.4);
         for (let i = 0; i < 60; i += 1) controller.update(1 / 60);
         expect(controller._arrivalWeight).toBeLessThan(0.2);
     });

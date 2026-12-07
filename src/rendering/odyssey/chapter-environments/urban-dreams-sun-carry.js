@@ -16,28 +16,65 @@
  * 7's seam half-width, so the carry tracks the crossfade through any re-layout.
  */
 
+import * as THREE from 'three/webgpu';
 import { getChapterTransitionForChapter } from './shared/chapter-profile.js';
+
+/** Maximum angular radius (rad) of the 7->8 exit portal mouth (past 16:9 corners). */
+export const CH7_EXIT_MOUTH_MAX = (80 * Math.PI) / 180;
 
 export const CH7_SUN_CARRY = Object.freeze({
     // The great hole leaves its lock and settles on the sun's direction.
-    glideEnd: 0.5,
-    // The tunnel's mouth opens from the vanishing point until it passes the frame's edges.
-    openStart: 0.08,
+    glideStart: 0.08,
+    glideEnd: 0.46,
+    // The tunnel's mouth opens AFTER Orb 56's park (p = 0.9484, t ≈ 0.114) and after The Hall
+    // takes its corridor breath (p ≈ 0.9505, t = 0.18), clearing the frame by t = 0.54.
+    openStart: 0.18,
     openEnd: 0.54,
-    // The sun copy (seen only through the mouth) is at full strength before the mouth is wide.
-    fillStart: 0.04,
-    fillEnd: 0.14,
+    // The sun copy (seen only through the mouth) ignites inside The Hall right as the mouth
+    // opens, so parked at Orb 56 (The Paint) there is zero premature glow.
+    fillStart: 0.14,
+    fillEnd: 0.24,
     // The thin disk band, its lensed fold arcs and the infall embers collapse into the light.
     bandFadeEnd: 0.42,
     // Dust, shards and the far starfield are gone by the boundary: no chapter-7 motif lingers
     // over the city.
     motifExitEnd: 0.5,
     // The copy hands the sun to chapter 8 here (both drawn identically, so the swap is exact).
-    handover: 0.56,
+    handover: 0.57,
     // The glide target is held within this angle of the view axis (rad), so the hero never
     // leaves the frame even if the sun is still off-screen when the window opens.
     maxOffAxis: 0.42,
 });
+
+const _carryFwd = new THREE.Vector3();
+const _carrySun = new THREE.Vector3();
+const _carryAxis = new THREE.Vector3();
+
+/**
+ * Shared world-space unit direction of the 7->8 portal vanishing point (used identically by
+ * Chapter 7's `poseGreatHole` and Chapter 8's portal-cone mask so the city reveals strictly
+ * inside the circular aperture with zero drift or 1-frame lag).
+ * @param {THREE.Camera} camera
+ * @param {THREE.Vector3|null} sunWorld
+ * @param {number} glide 0..1 carry glide weight
+ * @param {THREE.Vector3} out
+ * @returns {THREE.Vector3} `out`
+ */
+export function resolveSunCarryAxis(camera, sunWorld, glide, out) {
+    camera.getWorldDirection(_carryFwd).normalize();
+    out.copy(_carryFwd);
+    if (!(glide > 0) || !sunWorld) return out;
+    _carrySun.copy(sunWorld).sub(camera.position);
+    if (_carrySun.lengthSq() < 1e-10) return out;
+    _carrySun.normalize();
+    if (_carryFwd.angleTo(_carrySun) > CH7_SUN_CARRY.maxOffAxis) {
+        _carryAxis.crossVectors(_carryFwd, _carrySun);
+        if (_carryAxis.lengthSq() > 1e-10) {
+            _carrySun.copy(_carryFwd).applyAxisAngle(_carryAxis.normalize(), CH7_SUN_CARRY.maxOffAxis);
+        }
+    }
+    return out.lerp(_carrySun, glide).normalize();
+}
 
 function smoothstep01(x) {
     const t = Math.min(1, Math.max(0, x));
@@ -59,7 +96,7 @@ export function resolveSunCarry(progress, chapterPositions) {
     const C = CH7_SUN_CARRY;
     const ramp = (a, b) => smoothstep01((progress - (start + a * width)) / ((b - a) * width));
     return {
-        glide: ramp(0, C.glideEnd),
+        glide: ramp(C.glideStart, C.glideEnd),
         open: ramp(C.openStart, C.openEnd),
         fill: ramp(C.fillStart, C.fillEnd),
         band: 1 - ramp(0, C.bandFadeEnd),

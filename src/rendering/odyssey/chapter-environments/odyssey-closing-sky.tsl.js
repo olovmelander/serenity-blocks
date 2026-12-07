@@ -38,8 +38,8 @@ import { latticeNoise3 } from './shared/odyssey-lattice-noise.js';
 const TAU = Math.PI * 2;
 
 export const CH7_CLOSING_SKY = Object.freeze({
-    /** The ring's radius (rad) before it closes: past the frame's far corner. */
-    open: 1.12,
+    /** The ring's radius (rad) before it closes: matches CH7_FALL.ringOpen (> 1.05 for ultrawide). */
+    open: 1.06,
     /** Its width (rad) wide open, and nearly closed. */
     widthOpen: 0.13,
     widthClosed: 0.03,
