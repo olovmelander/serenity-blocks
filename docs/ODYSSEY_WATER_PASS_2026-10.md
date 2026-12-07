@@ -432,3 +432,35 @@ The wind texture in the foreground (item 7: weigh it against the no-grain rule o
 the crossing-wave lattice (item 15: it changes the second wave train), the dark mirror beyond the
 window, caustics, the emergence collage, the shore's land reflection phases 2-3, the cloud floor's
 coast-fit clear air, the sea's cloud shade by the sun's height, the sand-side swash foam.
+
+## Snell's window shows the world above (2026-12-07)
+
+Olov, from the climb (orb 10, ~16 u down): "the mountains and clouds and the world that we see
+from under the surface ... does not look like the world above". The window drew a cloud layer of
+its own (value noise 380 u up) and a massif marched in 14 steps of x1.45 over the macro shape
+alone (the summit's sculpt left out), painted in height bands: a low grey block under a sky the
+world above never had. Every part of it is now the world's own, met along the refracted ray
+(`snellWindowWorld`, odyssey-ocean-window.js):
+
+- **The dome's sky**: `domeAirAt`, the one function the dome draws (gotcha #137), with the high
+  sky's cirrus and altocumulus on their shells met from the surface.
+- **The sky's heaps**: the waters' cloud table (`waterCloudsAlong`), filled for the window while
+  the eye is under the sea (`selectWindowClouds`: each cloud's image refracted into the cone on
+  its own bearing). The sky's cloud states now update while the volumes are hidden; they stood
+  still from the dive on, so the window had none to show.
+- **The land as the ground draws it**: marched over macro + relief + the summit's sculpt
+  (`windowLandAt`), lit by the normal of all three plates and painted by the massif's own snow
+  and rock rules (`windowLandLit`: couloirs, ribs, the sunward faces, the cliffs, the ~40 u
+  break-up).
+- **A march that does not pass over a summit** (`SNELL_WINDOW.march`): each step 0.6 of the
+  ray's height over the land, between a floor that is fine only over the high land and a reach.
+  On the CPU against a 1 u march over the island from the climb, every bearing to 38 degrees up:
+  19 rays in 27,360 show sky for land (150 for 30 steps of x1.15, whose summit floated over a
+  sliver of sky), ~20 steps on average.
+
+The land and the heaps are the High tier's (the waters' reflections); Low shows the dome's sky and
+its high cloud. The sea binds 12 textures and samplers on High (9 on Low; the limit is 16).
+Checked in the real game, headless Chrome: WebGPU High at p 0.1169, 0.1291 and 0.1349, and the
+orb-10 eye aimed at the massif beside the view from 2 u over the sea; WebGL2 High; WebGPU Low;
+consoles clean. Cost not measured on a GPU: the window's land band (rays under 38 degrees) marches
+~25 turns of three fetches where it marched ~12 of two, and the heaps' loop runs on its whole disc.

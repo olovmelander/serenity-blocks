@@ -90,7 +90,13 @@ export function createOdysseyClouds({
         gather = evening?.sea ?? 0;
         shown = visible && uOn.value > 0;
         mesh.visible = shown;
-        // (Where they are is asked for even when none is drawn: their shadows and reflections are.)
+        // Where they are is asked for even when none is drawn: their shadows and reflections are, and
+        // under the sea, where the volumes are not drawn, Snell's window traces them (2026-12-07: their
+        // places stood still from the dive on, so the window had none to show, or last visit's).
+        for (let i = 0; i < clouds.length; i += 1) {
+            if (clouds[i].lane?.role === 'floor' && gather < 0.002) continue;
+            cloudAt(clouds[i], time, states[i], world);
+        }
         if (!visible || !camera) return;
         camera.getWorldPosition(eye);
         if (inFrame) inFrame(eye);
@@ -99,7 +105,7 @@ export function createOdysseyClouds({
         order.length = 0;
         for (let i = 0; i < clouds.length; i += 1) {
             if (clouds[i].lane?.role === 'floor' && gather < 0.002) continue;
-            const s = cloudAt(clouds[i], time, states[i], world);
+            const s = states[i];
             if (s.cover < 0.004 || s.eaten > 0.98) continue;
             const e = cloudExtent(s);
             sphere.center.set(s.x, s.y + (e.up * 0.5), s.z);

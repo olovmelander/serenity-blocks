@@ -47,7 +47,7 @@ import {
     ODYSSEY_BOW, antisolarSchedule, bowSkyLight, bowSpectrum,
 } from './odyssey-sky-optics.js';
 import { showerBowVolume } from './odyssey-shower.js';
-import { WATER_CLOUD_SLOTS, selectWaterClouds } from './odyssey-water-clouds.js';
+import { WATER_CLOUD_SLOTS, selectWaterClouds, selectWindowClouds } from './odyssey-water-clouds.js';
 import { buildNorthLakeSurface, buildTarnSurface, tarnOpenWater } from './odyssey-tarn-surface.js';
 import {
     LAKE_WATER, SEA_ABSORB_GAIN, SEA_AIR, SEA_BEACH, SEA_CAPS, SEA_CREST_GLOW, SEA_GLOSS, SEA_SUN_GLITTER, SEA_SURF_BREAK, SEA_WET, SEA_FILM, SEA_HORIZON_DOWN, SEA_RAMP, SEA_SURF,
@@ -3408,7 +3408,8 @@ export function createOdysseyWorld({
     // `gloss` (the sea only, SEA_GLOSS): { v, h, on } the reflection's lobe along the view's vertical
     // and across it (slope spreads the mirrored ray by 2 sigma up and down, by 2 sigma sin(dip)
     // sideways), and whether it is drawn here; null builds the mirror as before (the tarn, the lake).
-    const waterCloudsAlong = (O, R, skyIn, gloss = null) => {
+    // `lift` (a node, Snell's window only): the masses' own light scaled, as the window lifts its air.
+    const waterCloudsAlong = (O, R, skyIn, gloss = null, lift = null) => {
         if (!q.waterReflections) return skyIn;
         const sky = vec3(skyIn).toVar();
         const col = vec3(sky).toVar();
@@ -3480,7 +3481,8 @@ export function createOdysseyWorld({
             }
             If(cov.greaterThan(0.002), () => {
                 const up = smoothstep(r2.x, float(0.75), qc.y);
-                const lit = mix(waterCloudBase, waterCloudTop, up);
+                const shaded = mix(waterCloudBase, waterCloudTop, up);
+                const lit = lift ? shaded.mul(lift) : shaded;
                 const haze = clamp(float(1).sub(exp(tStar.mul(uAerialK).negate())), 0, 0.82).mul(0.42);
                 col.assign(mix(col, mix(lit, sky, haze), cov));
             });
@@ -3512,10 +3514,90 @@ export function createOdysseyWorld({
     const waterPlateUv = (xz) => xz.div(float(RELIEF_EXTENT)).add(0.5);
     // `blur` (a node, the sea only): return a SOFT share, smoothstep(-blur, blur) of the most the
     // land rises over the ray (radians, its gap over the distance run), marching on past the first
-    // hit until the share is whole; null builds the hit test as before (the tarn, the window).
-    const waterMarchLand = (P, R, {
-        heightAt, steps, firstStep, stepGrowth, soft, ceiling = null, blur = null,
+    // hit until the share is whole; null builds the hit test as before (the tarn).
+    // `bisect` (Snell's window, 2026-12-07): halve the step the land was met in that many times, in
+    // the same loop (`steps + bisect` turns: march, then bisect), so a skyline seen far off is not
+    // the steps' stair; 0 builds the single halving as before. `clearance` (with `least` and `most`,
+    // SNELL_WINDOW.march): each step that share of the ray's height over the land under it, held
+    // between a floor and a reach that grow with range; the floor is fine only over the high land
+    // (`least.from`), where a summit's spires are thinner than a step, and wide over the low, whose
+    // broad hills a grazing ray would otherwise creep over until its steps ran out.
+    const waterMarchLandBisect = (P, R, {
+        heightAt, steps, firstStep, stepGrowth, soft, ceiling, bisect, clearance = null, least = null, most = null,
     }) => {
+        const tPrev = float(0).toVar();
+        const tCur = float(firstStep).toVar();
+        const gapMin = float(1e6).toVar();
+        const tClose = float(firstStep).toVar();
+        // Once the land is met: the last step over it (lo) and the first under it (hi > 0).
+        const lo = float(0).toVar();
+        const hi = float(-1).toVar();
+        Loop({
+            start: int(0), end: int(steps + bisect), type: 'int', condition: '<', name: 'wmb',
+        }, ({ wmb }) => {
+            If(hi.greaterThan(0), () => {
+                const tMid = lo.add(hi).mul(0.5).toVar();
+                const qm = P.add(R.mul(tMid)).toVar();
+                If(heightAt(qm.xz).greaterThan(qm.y), () => {
+                    hi.assign(tMid);
+                }).Else(() => {
+                    lo.assign(tMid);
+                });
+            }).Else(() => {
+                If(wmb.greaterThanEqual(int(steps)), () => {
+                    Break();
+                });
+                const qr = P.add(R.mul(tCur)).toVar();
+                if (ceiling !== null) {
+                    If(qr.y.greaterThan(ceiling), () => {
+                        Break();
+                    });
+                }
+                const landY = heightAt(qr.xz).toVar();
+                const gap = qr.y.sub(landY).toVar();
+                If(gap.lessThan(gapMin), () => {
+                    gapMin.assign(gap);
+                    tClose.assign(tCur);
+                });
+                If(gap.lessThan(0), () => {
+                    lo.assign(tPrev);
+                    hi.assign(tCur);
+                });
+                tPrev.assign(tCur);
+                if (clearance !== null) {
+                    const floorShare = mix(
+                        float(least.low),
+                        float(least.high),
+                        smoothstep(float(least.from[0]), float(least.from[1]), landY),
+                    );
+                    tCur.addAssign(clamp(
+                        gap.mul(clearance),
+                        tCur.mul(floorShare).add(least.plus),
+                        tCur.mul(most.share).add(most.plus),
+                    ));
+                } else {
+                    tCur.assign(tCur.mul(stepGrowth).add(firstStep));
+                }
+            });
+        });
+        const hit = hi.greaterThan(0);
+        const tLand = select(hit, lo.add(hi).mul(0.5), tClose).toVar();
+        const landW = select(
+            hit,
+            float(1),
+            float(1).sub(smoothstep(float(0), max(float(soft), tClose.mul(0.02)), gapMin)),
+        ).toVar();
+        return { tLand, landW };
+    };
+    const waterMarchLand = (P, R, {
+        heightAt, steps, firstStep, stepGrowth = null, soft, ceiling = null, blur = null, bisect = 0,
+        clearance = null, least = null, most = null,
+    }) => {
+        if (bisect > 0 && !blur) {
+            return waterMarchLandBisect(P, R, {
+                heightAt, steps, firstStep, stepGrowth, soft, ceiling, bisect, clearance, least, most,
+            });
+        }
         const tHit = float(-1).toVar();
         const tPrev = float(0).toVar();
         const tCur = float(firstStep).toVar();
@@ -3606,6 +3688,143 @@ export function createOdysseyWorld({
         const ndl = clamp(dot(n, uSunDir), 0, 1);
         const grain = noise2(H.xz.mul(0.045)).mul(0.35).add(0.82);
         const lit = land.mul(grain).mul(uSunColour.mul(ndl.mul(vis).mul(T.sunLit)).add(uShadowTint.mul(T.ambient)));
+        const haze = clamp(
+            float(1).sub(exp(tLand.mul(uAerialK).negate())).mul(AERIAL_RATE_LAND),
+            0,
+            AERIAL_CEIL_LAND,
+        );
+        return mix(lit, airOnR, haze);
+    };
+    /**
+     * THE LAND IN SNELL'S WINDOW (2026-12-07). Olov, from the climb: the mountains seen up through the
+     * surface do "not look like the world above". The window took the mirrors' land: the macro shape
+     * alone (the summit's sculpt left out, so the massif stood ~9 degrees low), lit by the relief's
+     * slope without the macro's or the summit's, painted by height bands: a low grey ridge with no
+     * snow in its couloirs. Seen up through the surface the land is now the drawn surface,
+     * `windowLandAt` (macro + relief + the summit's sculpt, what the march meets), its normal from all
+     * three plates as the ground builds it, and its paint the ground's own rules for the massif's
+     * form (MASSIF_SNOW): snow lower in the couloirs and higher on the ribs (the plates' curvature),
+     * less on the faces the sun works, none on the cliffs, its edge broken at ~40 u, crisp above the
+     * snow line; rock on the steep and above the treeline in patches; the beach, the meadow and the
+     * forest's cover below. Lit by the baked sun, and hazed only by the air between the surface and
+     * the land (gotcha #186). Read inside the window's land branch: every fetch at level 0.
+     */
+    const windowSculptUv = (xz) => xz.sub(vec2(ODYSSEY_SCULPT_PLATE.x, ODYSSEY_SCULPT_PLATE.z))
+        .div(float(ODYSSEY_SCULPT_PLATE.extent))
+        .add(0.5);
+    const windowLandAt = (xz) => {
+        const m = texture(macroTex, waterPlateUv(xz)).level(0);
+        return m.r.add(texture(heightTex, waterPlateUv(xz)).level(0).r.mul(m.g))
+            .add(texture(summitTex, windowSculptUv(xz)).level(0).r);
+    };
+    const windowHero = ODYSSEY_MASSIFS.find((m) => m.id === 'hero');
+    // The half width of a snowfield's or a scree patch's edge in the window (the ground's clamps it
+    // between SNOW_CRISP.edge's ends by the pixel; seen up through the surface the massif is far).
+    const WINDOW_LAND_EDGE = 0.1;
+    const windowLandLit = (H, tLand, airOnR) => {
+        const S = MASSIF_SNOW;
+        const uvP = waterPlateUv(H.xz);
+        const m = texture(macroTex, uvP).level(0).toVar();
+        const a = texture(heightTex, uvP).level(0).toVar();
+        const s = texture(summitTex, windowSculptUv(H.xz)).level(0).toVar();
+        const height = m.r.add(a.r.mul(m.g)).add(s.r).toVar();
+        const n = normalize(vec3(
+            a.g.mul(m.g).add(m.b).add(s.g).negate(),
+            1,
+            a.b.mul(m.g).add(m.a).add(s.b).negate(),
+        )).toVar();
+        const slope = clamp(float(1).sub(n.y), 0, 1).toVar();
+        const curvature = clamp(a.a.mul(m.g).add(s.a).mul(9.0), -1, 1).toVar();
+        const gully = max(curvature, 0);
+        const crest = max(curvature.negate(), 0).toVar();
+        const heroR = length(H.xz.sub(vec2(windowHero.x, windowHero.z)));
+        const heroW = float(1).sub(smoothstep(
+            float(windowHero.radius * 0.55),
+            float(windowHero.radius * 0.95),
+            heroR,
+        )).toVar();
+        const heroCrestW = float(1).sub(smoothstep(
+            float(windowHero.radius * 0.80),
+            float(windowHero.radius * 1.05),
+            heroR,
+        )).toVar();
+        const jitterRaw = texture(detailTex, H.xz.mul(0.0016)).level(0).b.toVar();
+        const snowBreak = texture(detailTex, H.xz.mul(S.breakScale)).level(0).b.sub(0.5).toVar();
+        const faceFlat = n.xz;
+        const sunward = dot(faceFlat.div(max(length(faceFlat), float(1e-4))), vec2(...SEA_SUN_FLAT))
+            .mul(smoothstep(float(0.06), float(0.25), slope));
+        const mantle = heroCrestW.mul(smoothstep(float(S.mantle[0]), float(S.mantle[1]), height));
+        const jitter = jitterRaw.sub(0.5).mul(mix(float(92), float(46), heroW)).toVar();
+        const snowHeight = height.add(jitter)
+            .add(gully.mul(mix(float(70), float(S.couloir), heroW)))
+            .sub(crest.mul(float(S.rib).mul(heroW)))
+            .sub(sunward.mul(float(S.sunward).mul(heroW)))
+            .add(snowBreak.mul(float(S.breakReach).mul(heroW)));
+        const cliffGate = mix(float(0.62), float(S.cliff[0]), heroW).toVar();
+        const cliffSpan = mix(float(0.14), float(S.cliff[1] - S.cliff[0]), heroW);
+        const wSnow = smoothstep(float(620), float(730), snowHeight)
+            .mul(float(1).sub(smoothstep(cliffGate, cliffGate.add(cliffSpan), slope)))
+            .mul(float(1).sub(smoothstep(
+                float(0.18),
+                float(0.40),
+                crest.mul(float(GROUND_SNOW_CREST_STRIP).mul(float(1).sub(mantle.mul(0.35)))),
+            )))
+            .toVar();
+        // Crisp above the snow line as the ground's, over an edge of fixed width (no derivative in a
+        // branch; the ground's own edge is its pixel, and the window squeezes a far one into each).
+        const crispOf = (w) => smoothstep(float(0.5 - WINDOW_LAND_EDGE), float(0.5 + WINDOW_LAND_EDGE), w);
+        const kSnow = mix(
+            wSnow,
+            crispOf(wSnow),
+            smoothstep(float(SNOW_CRISP.from[0]), float(SNOW_CRISP.from[1]), height),
+        ).toVar();
+        // The rock as the ground lays it: the steep in patches over the treeline, and the altitude in
+        // patches above it, each patch's edge broken on the hero by the snow's own break-up and the gullies.
+        const patchBreak = snowBreak.mul(0.55).sub(gully.mul(0.18)).mul(heroCrestW).toVar();
+        const slopeRockPatch = smoothstep(
+            jitterRaw.mul(0.55).add(patchBreak).add(0.18),
+            jitterRaw.mul(0.55).add(patchBreak).add(0.30),
+            smoothstep(float(0.13), float(0.42), slope),
+        );
+        const wRock = clamp(max(
+            mix(
+                smoothstep(float(0.17), float(0.40), slope),
+                slopeRockPatch,
+                smoothstep(float(380), float(440), height),
+            ),
+            smoothstep(
+                jitterRaw.mul(0.62).add(patchBreak).add(0.12),
+                jitterRaw.mul(0.62).add(patchBreak).add(0.26),
+                smoothstep(float(440), float(700), height.add(jitter)),
+            ),
+        ), 0, 1).toVar();
+        const kRock = mix(
+            wRock,
+            crispOf(wRock.add(snowBreak.mul(0.35).mul(heroW))),
+            smoothstep(float(ROCK_CRISP_FROM[0]), float(ROCK_CRISP_FROM[1]), height),
+        ).mul(float(1).sub(kSnow)).toVar();
+        // The low land as the mirrors paint it: the beach, the meadow and the forest's cover.
+        const cover = texture(
+            forestShadeTex,
+            H.xz.sub(vec2(FOREST_SHADE_PLATE.x, FOREST_SHADE_PLATE.z)).div(FOREST_SHADE_PLATE.extent).add(0.5),
+        ).level(0).g;
+        const meadow = mix(vec3(...ODYSSEY_GROUND_PALETTE.grass.damp), vec3(0.075, 0.13, 0.05), cover);
+        const low = mix(
+            mix(
+                vec3(...SEA_BEACH.dry).mul(vec3(...SEA_WET.dark)),
+                vec3(...SEA_BEACH.dry),
+                smoothstep(float(ODYSSEY_SEA_LEVEL + 1.2), float(ODYSSEY_SEA_LEVEL + 2.0), height),
+            ),
+            meadow,
+            smoothstep(float(ODYSSEY_SEA_LEVEL + 3.5), float(ODYSSEY_SEA_LEVEL + 5.5), height),
+        );
+        const albedo = low.mul(clamp(float(1).sub(kSnow).sub(kRock), 0, 1))
+            .add(vec3(...ODYSSEY_GROUND_PALETTE.rock.dry).mul(kRock))
+            .add(vec3(...ODYSSEY_GROUND_PALETTE.snow.dry).mul(kSnow));
+        const vis = texture(sunVisTex, uvP).level(0).r;
+        const ndl = clamp(dot(n, uSunDir), 0, 1);
+        const lit = albedo.mul(uSunColour.mul(ndl.mul(vis).mul(TARN_MIRROR.sunLit))
+            .add(uShadowTint.mul(TARN_MIRROR.ambient)));
         const haze = clamp(
             float(1).sub(exp(tLand.mul(uAerialK).negate())).mul(AERIAL_RATE_LAND),
             0,
@@ -4056,19 +4275,34 @@ export function createOdysseyWorld({
     const uSkySun = ODYSSEY_EVENING_U.sunDir;
     // THE HIGH SKY (odyssey-high-clouds.js): cirrus and altocumulus, each on its own shell, over the gradient.
     const highSky = createHighClouds({ load: clouds });
-    const skyAir = highSky.over({
-        base: eveningDome(skyAirAt(skyGradDir), skyDir, uSunColour),
-        dir: skyDir,
-        eye: cameraPosition,
-        time: uTime,
-        sunDir: uSkySun,
-        sunColour: uSunColour,
-        shade: mix(skyColourFor(float(0.30)), vec3(0.78, 0.82, 0.92), float(0.35)),
-        hour: eveningCirrusColour,
-        coverOf: eveningCirrusCover,
-        // ...and gone as the departure darkens the zenith: the eye is climbing out of the air.
-        keep: float(1).sub(smoothstep(float(0.0), float(0.3), uFadeZenith)),
-    })
+    /**
+     * THE DOME'S AIR IN A DIRECTION, FROM AN EYE (2026-12-07): the gradient under the evening's dome, with the
+     * high sky's cirrus and altocumulus over it. The dome draws it along the view ray; Snell's window draws it
+     * along the ray refracted out through the surface (odyssey-ocean-window.js), so the window holds this sky
+     * and no other. `gradDir` is the gradient's direction (the dome's measures from the limb); `air`, if
+     * the caller has read it already, is the gradient's air (`skyAirAt`); `lift` and `cloudGain` (the
+     * window's) scale the air and the high cloud's own light.
+     */
+    const domeAirAt = (dir, eye, {
+        gradDir = null, air = null, lift = null, cloudGain = null,
+    } = {}) => {
+        const domeAir = eveningDome(air ?? skyAirAt(gradDir ?? vec3(dir.x, limbUp(dir.y), dir.z)), dir, uSunColour);
+        return highSky.over({
+            base: lift ? domeAir.mul(lift) : domeAir,
+            dir,
+            eye,
+            time: uTime,
+            sunDir: uSkySun,
+            sunColour: uSunColour,
+            shade: mix(skyColourFor(float(0.30)), vec3(0.78, 0.82, 0.92), float(0.35)),
+            hour: eveningCirrusColour,
+            coverOf: eveningCirrusCover,
+            // ...and gone as the departure darkens the zenith: the eye is climbing out of the air.
+            keep: float(1).sub(smoothstep(float(0.0), float(0.3), uFadeZenith)),
+            gain: cloudGain,
+        });
+    };
+    const skyAir = domeAirAt(skyDir, cameraPosition, { gradDir: skyGradDir })
         .add(vec3(1, 0.86, 0.66).mul(
             smoothstep(float(0.90), float(1), dot(skyDir, uSkySun)).pow(3).mul(0.3),
         ))
@@ -4988,8 +5222,11 @@ export function createOdysseyWorld({
                     .mul(snellWindow.mul(0.85).add(0.15)));
             });
             // THE WORLD IN THE WINDOW (odyssey-ocean-window.js): near the surface the window holds
-            // the sky, its cloud, the sun's glare and the island along its rim, refracted through
-            // the ripples; from deeper it is the flat glow it was. The land march is the High tier's.
+            // the world above, refracted through the ripples: the dome's own sky and high cloud, the
+            // sky's heaps where they stand this frame (the waters' cloud table, filled for the window
+            // while the eye is under the sea), the island as the ground draws it along the rim and
+            // the sun's glare; from deeper it is the flat glow it was. The heaps and the land are the
+            // High tier's (the waters' reflections).
             const windowFlat = skyColourSubmergedUp.mul(1.30).toVar();
             const windowWorld = snellWindowWorld({
                 incident: ceilIn,
@@ -4998,20 +5235,17 @@ export function createOdysseyWorld({
                 at: positionWorld,
                 flat: windowFlat,
                 presence: uSnellWorld,
-                time: uTime,
                 sunDir: uSunDir,
                 sunColour: vec3(...WINDOW_SUN),
                 lift: uWindowLift,
                 skyAt: skyAirAt,
-                noiseTex: detailTex,
+                airAt: domeAirAt,
+                cloudsAlong: (O, R, sky, cloudLift) => waterCloudsAlong(O, R, sky, null, cloudLift),
                 march: q.waterReflections ? (P, R) => waterMarchLand(P, R, {
-                    heightAt: (xz) => {
-                        const m = texture(macroTex, waterPlateUv(xz)).level(0);
-                        return m.r.add(texture(heightTex, waterPlateUv(xz)).level(0).r.mul(m.g));
-                    },
+                    heightAt: windowLandAt,
                     ...SNELL_WINDOW.march,
                 }) : null,
-                landLit: waterLandLit,
+                landLit: windowLandLit,
             });
             // (2026-11-21: the filaments are the window's own light, ~1.3x it, a crossing capped at
             // ~1.6x; and the whole window is pre-lifted against the water's filter that the medium
@@ -6328,13 +6562,24 @@ export function createOdysseyWorld({
                 waterCloudProjView.multiplyMatrices(viewCamera.projectionMatrix, viewCamera.matrixWorldInverse);
                 waterCloudFrustum.setFromProjectionMatrix(waterCloudProjView);
                 viewCamera.getWorldPosition(waterCloudEye);
-                uWaterCloudCount.value = selectWaterClouds(
-                    skyClouds.states,
-                    waterCloudEye,
-                    waterCloudInView,
-                    WATER_CLOUD_LEVELS,
-                    waterCloudRows,
-                );
+                // Under the sea no mirror image can be in view (every water lies over the eye): the
+                // table holds the clouds Snell's window shows instead, seen up through the surface.
+                uWaterCloudCount.value = waterCloudEye.y < ODYSSEY_SEA_LEVEL
+                    ? selectWindowClouds(
+                        skyClouds.states,
+                        waterCloudEye,
+                        waterCloudInView,
+                        ODYSSEY_SEA_LEVEL,
+                        waterCloudRows,
+                        SNELL_WINDOW.eta,
+                    )
+                    : selectWaterClouds(
+                        skyClouds.states,
+                        waterCloudEye,
+                        waterCloudInView,
+                        WATER_CLOUD_LEVELS,
+                        waterCloudRows,
+                    );
             } else {
                 uWaterCloudCount.value = 0;
             }

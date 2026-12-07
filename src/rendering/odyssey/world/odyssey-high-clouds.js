@@ -70,9 +70,12 @@ export function createHighClouds({ load = true } = {}) {
      * @param {(colour: Node, sun: Node) => Node} c.hour   the hour's colour of high cloud
      * @param {(cover: Node) => Node} c.coverOf
      * @param {Node} c.keep       0..1: how much of them there is (the departure takes them)
+     * @param {Node} [c.gain]     their own light's scale over `base` (Snell's window lifts the air behind them
+     *                            further than its cloud); absent, they are drawn as the dome draws them
      */
     function over(c) {
         const H = HIGH_SKY;
+        const lit = (colour) => (c.gain ? colour.mul(c.gain) : colour);
         const wind = vec2(...CLOUD_WIND);
         const across = vec2(-CLOUD_WIND[1], CLOUD_WIND[0]);
         const shell = (dy, height) => {
@@ -112,13 +115,13 @@ export function createHighClouds({ load = true } = {}) {
                     .mul(uOn)
                     // (Toward the sun the eye looks along the wind: the tails stand up there as bars of light.)
                     .mul(float(1).sub(smoothstep(float(0.80), float(0.97), dot(c.dir, c.sunDir)).mul(0.6)));
-                out.assign(mix(out, sunny.mul(glow.mul(0.12).add(1)), cirrus));
+                out.assign(mix(out, lit(sunny.mul(glow.mul(0.12).add(1))), cirrus));
                 // The altocumulus, each cell lit on the side it turns to the sun.
                 const flock = smoothstep(float(H.cells.gather[0]), float(H.cells.gather[1]), mg.a).toVar();
                 const cell = m.g.mul(flock).toVar();
                 const body = smoothstep(float(H.cells.edge[0]), float(H.cells.edge[1]), cell).toVar();
-                const lit = clamp(m.g.sub(m2.g).mul(1.7).add(0.62), 0, 1);
-                const cellCol = mix(c.shade, sunny.mul(1.04), lit.mul(0.8).add(0.2));
+                const sunSide = clamp(m.g.sub(m2.g).mul(1.7).add(0.62), 0, 1);
+                const cellCol = lit(mix(c.shade, sunny.mul(1.04), sunSide.mul(0.8).add(0.2)));
                 const cells = body.mul(H.cells.alpha).mul(low).mul(exp(tM.div(-9500)).mul(0.9).add(0.1)).mul(c.keep)
                     .mul(uOn)
                     .mul(smoothstep(float(0.0), float(500), float(H.cells.height).sub(c.eye.y)));
