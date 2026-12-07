@@ -13,7 +13,7 @@ import {
 import * as THREE from 'three/webgpu';
 import { OdysseyCameraController } from '../../src/rendering/odyssey/OdysseyCameraController.js';
 import { getLevelRegistry } from '../../src/core/odyssey/LevelRegistry.js';
-import { getOdysseyPathCurve } from '../../src/rendering/odyssey/path-utils.js';
+import { getOdysseyPathCurve, resolveRailCarry } from '../../src/rendering/odyssey/path-utils.js';
 import { OdysseyDirector } from '../../src/rendering/odyssey/composition/OdysseyDirector.js';
 import {
     createCosmicExpanseEnvironment,
@@ -89,12 +89,15 @@ describe('the hole hangs in one place', () => {
     };
     const place = resolveGreatHolePlace(cp, new THREE.Vector3());
     const run = resolveGreatHoleHangWindow(cp);
+    // CHAPTER 6 IS LONGER IN SPACE (odyssey-space-stretch.js): the far scene keeps pace with the eye,
+    // the camera's carry from today's place.
+    const carried = (point, camera, p) => point.clone().add(resolveRailCarry(camera, p));
 
     it('hangs where the camera lock has it on the rail\'s own view at orb 48, where the run-in begins', () => {
         expect(run.from).toBeCloseTo(levelPositions[47], 2);
         const camera = rail.at(run.from);
         const lock = resolveGreatHoleLockPosition(rail.aim(), new THREE.Vector3());
-        const off = deg(lock.clone().sub(camera.position).angleTo(place.clone().sub(camera.position)));
+        const off = deg(lock.clone().sub(camera.position).angleTo(carried(place, camera, run.from).sub(camera.position)));
         // Solved in the real game, where it is within 0.1 deg of the lock at 1000x1040, 1600x900 and
         // 1280x1024. This rig's resting eye stands ~2.4 u off the game's (same director, same look
         // target), which puts it ~0.6 deg off here; a seat solved on a bare camera was 1.5 deg off.
@@ -129,7 +132,7 @@ describe('the hole hangs in one place', () => {
             const hangs = holeAt(envs, camera, p);
             const where = `@p=${p.toFixed(4)}`;
             const dir = hangs.at.clone().sub(camera.position);
-            const off = deg(dir.angleTo(place.clone().sub(camera.position)));
+            const off = deg(dir.angleTo(carried(place, camera, p).sub(camera.position)));
             expect(off, `${off.toFixed(3)} deg off its place ${where}`).toBeLessThan(0.05);
             // As far from the eye, and as large, as before: only the direction is new. (Within a
             // hundredth of a unit: in the lock window the two places it blends are in line now.)
@@ -137,7 +140,7 @@ describe('the hole hangs in one place', () => {
             expect(hangs.radius).toBeCloseTo(locked.radius, 6);
             if (prev) worstStep = Math.max(worstStep, deg(dir.angleTo(prev)));
             prev = dir;
-            const toGiant = envs.six.userData.heroPlaces.planet.clone().sub(camera.position);
+            const toGiant = carried(envs.six.userData.heroPlaces.planet, camera, p).sub(camera.position);
             if (prevGiant) giantStep = Math.max(giantStep, deg(toGiant.angleTo(prevGiant)));
             prevGiant = toGiant;
         }

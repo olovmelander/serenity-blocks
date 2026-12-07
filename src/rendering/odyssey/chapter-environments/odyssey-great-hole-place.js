@@ -23,9 +23,15 @@
  * Only the hole's DIRECTION hangs: its distance from the eye, and so its size on screen, is what
  * each chapter gave it before. Chapter 6 keeps the omen's distance (the path's), chapter 7 the
  * lock's depth and the fall's growth.
+ *
+ * CHAPTER 6 IS LONGER IN SPACE (2026-12-07, odyssey-space-stretch.js). The place is solved on
+ * today's rail (the raw rail under the re-paced one), and the far scene keeps pace with the eye:
+ * the hole is drawn `carry` from it (path-utils resolveRailCarry, the eye's offset from where it
+ * would stand on today's rail), so from every eye it is where it was. From the run-in on the
+ * carry is the rail's whole offset, and the dive is today's, moved.
  */
 import * as THREE from 'three/webgpu';
-import { getOdysseyPathCurve } from '../path-utils.js';
+import { getOdysseyRawPathCurve } from '../path-utils.js';
 import { CH7_APPROACH } from '../transitions/odyssey-black-hole-fall.js';
 import { GREAT_HOLE_LOCK } from './odyssey-great-hole-lock.js';
 
@@ -85,18 +91,24 @@ const _right = new THREE.Vector3();
 const _up = new THREE.Vector3();
 
 /**
- * The world point the hole hangs at for the active layout (cached per curve and run-in start).
+ * The world point the hole hangs at for the active layout (cached per curve and run-in start):
+ * today's place (on today's rail), moved by `carry` when one is given (the eye's offset from
+ * today's rail: path-utils resolveRailCarry; the far scene keeps pace with it). Chapter 6's own
+ * update draws for today's camera and is moved by the carry as a whole, so it asks without one.
  * @param {number[]} chapterPositions
  * @param {THREE.Vector3} out
+ * @param {?THREE.Vector3} [carry]
  * @returns {THREE.Vector3|null} `out`, or null without a layout
  */
-export function resolveGreatHolePlace(chapterPositions, out) {
-    return resolveGreatHolePlaceOn(getOdysseyPathCurve(), chapterPositions, out);
+export function resolveGreatHolePlace(chapterPositions, out, carry = null) {
+    const place = resolveGreatHolePlaceOn(getOdysseyRawPathCurve(), chapterPositions, out);
+    if (place && carry) place.add(carry);
+    return place;
 }
 
 /**
- * The same on a given rail: the camera aims on its own curve (OdysseyCameraController.js,
- * CHAPTER_6_HERO_AIM), which in the game is the active one.
+ * The same on a given rail: the camera aims on today's rail under its own curve
+ * (OdysseyCameraController.js, CHAPTER_6_HERO_AIM), which in the game is the active one.
  * @param {{getPointAt: Function, getTangentAt: Function}} curve
  * @param {number[]} chapterPositions
  * @param {THREE.Vector3} out

@@ -398,6 +398,23 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
                 + 'are the same either way.',
         },
     ),
+    parameter(
+        'odysseySpaceStretch',
+        'Sets how much longer the rail through space is (chapter 6, orbs 35 to 48): each gap between '
+            + 'orbs is this many times the shorter rail\'s mean gap there.',
+        'A number of 1 or more; 0, 1, off or false lays the shorter rail',
+        '1.75',
+        '0',
+        {
+            sources: [
+                'src/rendering/odyssey/path-utils.js',
+                'src/rendering/odyssey/transitions/odyssey-space-stretch.js',
+            ],
+            notes: 'The orbs keep their progress and the far scene keeps pace with the eye, so the giant, '
+                + 'the galaxy and the black hole hold the same frame at any rate. The run-in into the '
+                + 'black hole is the same either way.',
+        },
+    ),
     toggle('odysseyDomeCullOff', 'Keeps the global atmosphere dome visible even when a chapter sky covers it.'),
     toggle('odysseyLightsFirst', 'Builds the initial chapter light set before starting chapter shader compilation.'),
     toggle('odysseyLightsLate', 'Restores late atmosphere-light creation for startup ordering comparisons.'),

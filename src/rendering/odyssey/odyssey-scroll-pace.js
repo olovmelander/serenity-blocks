@@ -24,10 +24,21 @@
  * pace). With these rates the climb runs at 1-4 (one breath of ~7 as the nearest cumulus passes),
  * a little under the sky's own pace: it is the journey's climax, taken slowly. The passage from the
  * clouds to the rail's return (p 0.66-0.80) takes ~2.8x the wheel of a stretch of sky.
+ *
+ * THE HOLE LOOMS AT THE WHEEL'S PACE TOO (2026-12-07). Olov: "now when we scroll full speed in space
+ * we get sucked in the black hole so quickly, or atleast everything feels very abrupt if we scroll
+ * full speed with the track pad." From orb 48's park the hole grows from 8.4 deg to swallowing the
+ * frame (72 deg, CH7_APPROACH) within 0.019 of progress, and nothing slowed the wheel there but the
+ * plunge's bell, centred past it: a touchpad at the speed cap crossed the whole swallow in 0.57 s.
+ * The wheel now weighs the hole's growth on screen as it weighs the climb's: |d ln radius| per 0.01
+ * at `holeRate` (the climb's own rate) halves it, so the swallow takes ~1.4 s at the cap. The growth
+ * starts at once at orb 48's park and stops at once at the horizon, so it is read through a smooth
+ * window `holeWindow` either side: the wheel eases in from just past orb 47, never lurches.
  */
 import { worldClimbScale } from './world/odyssey-world-act-gate.js';
 import { orbitEarthAt } from './composition/odyssey-orbit-earth.js';
 import { railStretchRate } from './transitions/odyssey-rail-stretch.js';
+import { CH7_APPROACH, CH7_FALL, resolveBlackHoleApproachAlpha } from './transitions/odyssey-black-hole-fall.js';
 
 export const ODYSSEY_SCROLL_PACE = Object.freeze({
     /** The climb's rate (|d ln scale| per 0.01 of progress) at which the wheel runs at half speed. */
@@ -46,6 +57,13 @@ export const ODYSSEY_SCROLL_PACE = Object.freeze({
     exitDrag: 1.65,
     exitOffset: -0.0055,
     exitHalfWidth: 0.014,
+    /** The hole's growth on screen on the way in (|d ln angular radius| per 0.01 of progress) at
+     * which the wheel runs at half speed: the climb's rate, so an e-fold of the hole weighs as one
+     * of the climb (see the header). */
+    holeRate: 0.33,
+    /** ...read through a Hann window this wide (progress) either side, sampled this many times. */
+    holeWindow: 0.008,
+    holeSamples: 24,
     /** Never slower than this share of the wheel's speed. */
     floor: 0.15,
     /** The progress step the rates are measured over (either side). */
@@ -54,6 +72,31 @@ export const ODYSSEY_SCROLL_PACE = Object.freeze({
 
 const ln = (x) => Math.log(Math.max(x, 1e-6));
 const DEG = 180 / Math.PI;
+
+/**
+ * The hole's growth on screen at `progress` on the way in, |d ln angular radius| per 0.01 of
+ * progress, read through a Hann window `holeWindow` either side: ln radius integrated against the
+ * window's slope (the window is 0 at its ends, so that is its derivative's average), `holeSamples`
+ * times. 0 away from the approach (CH7_APPROACH: orb 48's park to the horizon).
+ * @param {number} progress
+ * @param {number} ch7Start
+ * @param {number} ch8Start
+ * @returns {number}
+ */
+function holeGrowth(progress, ch7Start, ch8Start) {
+    const P = ODYSSEY_SCROLL_PACE;
+    const W = P.holeWindow;
+    const from = ch7Start - CH7_APPROACH.runIn;
+    const to = ch7Start + ((ch8Start - ch7Start) * CH7_FALL.horizon);
+    if (progress <= from - W || progress >= to + W) return 0;
+    const ds = (2 * W) / P.holeSamples;
+    let sum = 0;
+    for (let i = 0; i < P.holeSamples; i += 1) {
+        const s = -W + ((i + 0.5) * ds);
+        sum += ln(resolveBlackHoleApproachAlpha(progress + s, ch7Start, ch8Start)) * Math.sin((Math.PI * s) / W);
+    }
+    return Math.max(0, sum * ((Math.PI * ds) / (2 * W * W))) * 0.01;
+}
 
 /**
  * The wheel's pace at journey progress `progress`: 1 elsewhere, down to `floor` where the climb
@@ -82,7 +125,9 @@ export function odysseyScrollPace(progress, chapterPositions) {
     const ch8Start = chapterPositions?.[7];
     let plungeTerm = 0;
     let exitTerm = 0;
+    let hole = 0;
     if (Number.isFinite(ch7Start) && Number.isFinite(ch8Start) && ch8Start > ch7Start) {
+        hole = holeGrowth(progress, ch7Start, ch8Start);
         const plungeAt = ch7Start + ((ch8Start - ch7Start) * P.plungeLocalAt);
         const dp = (progress - plungeAt) / P.plungeHalfWidth;
         if (Math.abs(dp) < 1) {
@@ -97,7 +142,7 @@ export function odysseyScrollPace(progress, chapterPositions) {
         }
     }
     const pace = 1 / (1 + (climb / P.climbRate) + (lean / P.leanRate) + (sunset / P.sunsetRate)
-        + plungeTerm + exitTerm);
+        + (hole / P.holeRate) + plungeTerm + exitTerm);
     // Inside the black hole and through the city the rail is longer in the world than its share of
     // progress (odyssey-rail-stretch.js): the wheel moves the eye as far in the world as anywhere.
     return Math.max(P.floor, Math.min(1, pace)) / railStretchRate(progress, chapterPositions);

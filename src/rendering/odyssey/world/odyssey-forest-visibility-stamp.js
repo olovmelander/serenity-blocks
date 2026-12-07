@@ -18,7 +18,7 @@
  */
 
 import { odysseyWorldHeight, ODYSSEY_SEA_LEVEL } from './odyssey-world-height.js';
-import { getOdysseyPathCurve } from '../path-utils.js';
+import { getOdysseyRawPathCurve } from '../path-utils.js';
 
 const RAIL_SAMPLES = 96;
 const HEIGHT_GRID = 24;
@@ -41,10 +41,9 @@ function mixFloat(hash, value) {
  */
 export function forestVisibilityStamp() {
     let h = 2166136261 >>> 0;
-    // The rail the island is seen from: today's line (the fold's longer rail inside the black hole,
-    // odyssey-path-stretch.js, is never in sight of the island).
-    const curve = getOdysseyPathCurve();
-    const rail = curve.baseCurve ?? curve;
+    // The rail the island is seen from: today's line itself (the longer rails, odyssey-path-stretch.js:
+    // chapter 6's re-paced one, the fold's and the city's, are never in sight of the island).
+    const rail = getOdysseyRawPathCurve();
     for (let i = 0; i < RAIL_SAMPLES; i += 1) {
         const p = i / (RAIL_SAMPLES - 1);
         const pt = rail.getPointAt(p);

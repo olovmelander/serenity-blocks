@@ -18,6 +18,7 @@ import {
     journeyTravelMeasure, journeyTravelProgress, journeyTravelTouches,
 } from '../../src/rendering/odyssey/transitions/odyssey-travel-measure.js';
 import { cityStretchArea } from '../../src/rendering/odyssey/transitions/odyssey-city-stretch.js';
+import { spaceStretchArea } from '../../src/rendering/odyssey/transitions/odyssey-space-stretch.js';
 import {
     BREACH_BURST, breachBurstLife, breachLight, crownDropAt, surfaceCrossing,
 } from '../../src/rendering/odyssey/composition/odyssey-breach-burst.js';
@@ -46,10 +47,11 @@ describe('the travel measure weighs the surface of the sea', () => {
         });
         const whole = breachTravelArea(1);
         expect(whole).toBeGreaterThan(0.05);
-        // (and, past chapter 8's seam, the city's longer rail: tests/unit/odyssey-city-longer.test.js)
+        // (and the longer rails of chapter 6 and, past chapter 8's seam, of the city:
+        // tests/unit/odyssey-space-longer.test.js, tests/unit/odyssey-city-longer.test.js)
         [0.16, 0.3, 0.6, 0.86, 0.9, 1].forEach((p) => {
             expect(journeyTravelMeasure(p, cp)).toBeCloseTo(plungeTravelMeasure(p, cp) + whole
-                + cityStretchArea(p, cp), 12);
+                + cityStretchArea(p, cp) + spaceStretchArea(p, cp), 12);
         });
     });
 

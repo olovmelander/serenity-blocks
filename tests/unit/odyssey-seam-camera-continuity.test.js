@@ -28,6 +28,7 @@ import { CHAPTER_CONFIGS } from '../../src/core/odyssey/data/chapters.js';
 import { getCameraProfileForChapter } from '../../src/rendering/odyssey/chapter-environments/shared/chapter-profile.js';
 import { seamHalfWidth, seamWindowAt } from '../../src/rendering/odyssey/transitions/odyssey-seam-schedule.js';
 import { CH7_FALL } from '../../src/rendering/odyssey/transitions/odyssey-black-hole-fall.js';
+import { railStretchRate } from '../../src/rendering/odyssey/transitions/odyssey-rail-stretch.js';
 
 const STEP = 0.0005;
 // Per-seam limits, per 0.001 p of progress: eye (u), look target (u), aim (deg). Plain travel
@@ -121,8 +122,13 @@ describe('Odyssey seam camera continuity (real camera, live spline)', () => {
                 const pose = settledPose(controller, camera, chapterPositions, p);
                 if (prev) {
                     const scale = 0.001 / STEP;
-                    worst.eye = Math.max(worst.eye, pose.eye.distanceTo(prev.eye) * scale);
-                    worst.target = Math.max(worst.target, pose.target.distanceTo(prev.target) * scale);
+                    // The eye and its target per 0.001 of the WORLD measure: on chapter 6's longer
+                    // rail (odyssey-space-stretch.js, from orb 35 on the 5->6 boundary to the run-in
+                    // before 6->7) a unit of progress covers rate(p) times the world, so they cover
+                    // that much more per 0.001 p with nothing stepping. The aim stays per progress.
+                    const world = scale / railStretchRate(p - (STEP / 2), chapterPositions);
+                    worst.eye = Math.max(worst.eye, pose.eye.distanceTo(prev.eye) * world);
+                    worst.target = Math.max(worst.target, pose.target.distanceTo(prev.target) * world);
                     const view = THREE.MathUtils.radToDeg(pose.dir.angleTo(prev.dir)) * scale;
                     if (p > plungeFrom) worst.plungeView = Math.max(worst.plungeView, view);
                     else worst.view = Math.max(worst.view, view);

@@ -11,6 +11,7 @@ import { applyArrivalMove } from './odyssey-arrival-move.js';
 import { applyGlideLife } from './odyssey-glide-life.js';
 import { odysseyScrollPace } from './odyssey-scroll-pace.js';
 import { railStretchRate, railStretchReach } from './transitions/odyssey-rail-stretch.js';
+import { spaceStretchArea } from './transitions/odyssey-space-stretch.js';
 import { ODYSSEY_PATH_HORIZON, resolveOdysseyPathReveal } from './odyssey-path-horizon.js';
 import { ODYSSEY_PATH_DATA } from './path-data.js';
 import {
@@ -1089,6 +1090,20 @@ export class OdysseyCameraController {
         // The progress the EASED follow eye stands at (see updateFollowPosition): a scroll eases
         // the eye ~0.14 s behind currentPosition, a direct move (travel, teleport) puts it there.
         this.followProgress = this.startPosition;
+        // THE FAR SCENE KEEPS PACE (2026-12-07, chapter 6's longer rail: odyssey-space-stretch.js).
+        // How far the eye is from where it would stand on today's rail: chapter 6's re-paced rail
+        // (odyssey-space-repaced-curve.js spaceOffsetAt) moves every frame of the path by the offset at its
+        // progress, and this follows the eye through every move the same way its position does (a
+        // follow frame takes its progress's offset, an ease eases it, a glide to an orb glides it
+        // to the orb's). Chapter 6's far scene, authored on today's rail, is placed this far from
+        // today's place, so from every eye it is today's picture (path-utils resolveRailCarry).
+        // Published on the camera (userData.railCarry), as the aim and hero cameras are.
+        this.railCarry = new THREE.Vector3();
+        this._carryFrom = new THREE.Vector3();
+        this._carryTo = new THREE.Vector3();
+        this._carryEase = new THREE.Vector3();
+        this._carryGlides = false;
+        if (camera?.userData) camera.userData.railCarry = this.railCarry;
         // How many jumps the camera has settled (a teleport, a cut, an orb chosen in its own
         // chapter), and how many times it was opened settled (settleAt). Chapter 6 reads them to
         // tell a player's move, whose arrivals play out in time, from a capture's or the map's
@@ -1327,6 +1342,8 @@ export class OdysseyCameraController {
         this._frameRailEnd = new THREE.Vector3();
         this._frameHeroAim = new THREE.Vector3();
         this._frameHeroPlace = new THREE.Vector3();
+        this._frameHeroCarry = new THREE.Vector3();
+        this._frameLookCarry = new THREE.Vector3();
         this._frameRailEndScratch = new THREE.Vector3();
         this._lookApplied = false;
         this._breathOffset = new THREE.Vector3();
@@ -1395,10 +1412,16 @@ export class OdysseyCameraController {
         // itself, getPathDataAt): the table's frames are carried from the journey's start, and a
         // longer middle would turn every frame after it.
         const lutCurve = this.pathCurve.baseCurve ?? this.pathCurve;
+        // Its places on today's rail itself: chapter 6's longer rail (odyssey-path-stretch.js
+        // spaceOffsetAt) is added exactly where the table is read (getPathDataAt), not sampled
+        // into it. (Sampled, the table drew the offset in straight lines between samples 1.2 u
+        // apart and rounded it with the place: the eye stood up to 0.07 u off its carry, a third
+        // of a pixel the far scene rippled by as it travelled. THE FAR SCENE KEEPS PACE.)
+        const placeCurve = lutCurve.rawCurve ?? lutCurve;
         this._foldEndNormals = null;
         for (let i = 0; i < count; i++) {
             const t = i / (count - 1);
-            lutCurve.getPointAt(t, point);
+            placeCurve.getPointAt(t, point);
             lutCurve.getTangentAt(t, tangent).normalize();
 
             if (i === 0) {
@@ -1481,6 +1504,9 @@ export class OdysseyCameraController {
             THREE.MathUtils.lerp(this.pathLut.positions[idx0 + 1], this.pathLut.positions[idx1 + 1], lerp),
             THREE.MathUtils.lerp(this.pathLut.positions[idx0 + 2], this.pathLut.positions[idx1 + 2], lerp),
         );
+        // CHAPTER 6'S LONGER RAIL: the table holds today's rail; its offset is exact (_buildPathLut),
+        // so the eye moved back by its carry is today's eye (0 before the stretch, and without one).
+        pos.add(this._railOffsetAt(clampedT, this._lutSpaceOffset || (this._lutSpaceOffset = new THREE.Vector3())));
 
         tan.set(
             THREE.MathUtils.lerp(this.pathLut.tangents[idx0], this.pathLut.tangents[idx1], lerp),
@@ -1636,15 +1662,38 @@ export class OdysseyCameraController {
         for (let left = Math.abs(wheel); left > 1e-9; left -= SCROLL_PACE_WALK) {
             paced += direction * Math.min(left, SCROLL_PACE_WALK) * odysseyScrollPace(paced, this.chapterPositions);
         }
+        // THE LEAD IS PACED TOO (2026-12-07): the target runs at most `maxLead` ahead of the eye in
+        // the wheel's own measure (walked by the pace, as the wheel is), not in progress, so a
+        // swipe let go at the cap glides about as far in the world, and as long, everywhere. In
+        // progress the lead carried a glide ~2/3 of chapter 6's longer rail on, into the hole, and
+        // ran ~8 s through the climb into space.
         const maxLead = Math.max(0.02, this.config.maxScrollVelocity * 1.25);
-        const minTarget = Math.max(this.config.minPosition, this.currentPosition - maxLead);
-        const maxTarget = Math.min(this.maxTravelPosition(), this.currentPosition + maxLead);
+        const minTarget = Math.max(this.config.minPosition, this._pacedLeadEnd(-1, maxLead, paced));
+        const maxTarget = Math.min(this.maxTravelPosition(), this._pacedLeadEnd(1, maxLead, paced));
         const clampedTarget = THREE.MathUtils.clamp(paced, minTarget, maxTarget);
         const advance = clampedTarget - this.targetPosition;
 
         this.targetPosition = clampedTarget;
         this.travelModel.lastInputAt = performance.now();
         this.travelModel.inputVelocity += advance * 1.1;
+    }
+
+    /**
+     * Where the wheel's lead ends in `direction`: `measure` of the wheel's own measure from the eye,
+     * walked by the pace as the wheel is (scroll). The walk stops once it is past `until`, the
+     * wheel's own target: the lead cannot bind short of it.
+     * @param {number} direction 1 ahead, -1 back
+     * @param {number} measure the lead, in the wheel's measure
+     * @param {number} until the wheel's target
+     * @returns {number} progress
+     * @private
+     */
+    _pacedLeadEnd(direction, measure, until) {
+        let at = this.currentPosition;
+        for (let left = measure; left > 1e-9 && (direction > 0 ? at < until : at > until); left -= SCROLL_PACE_WALK) {
+            at += direction * Math.min(left, SCROLL_PACE_WALK) * odysseyScrollPace(at, this.chapterPositions);
+        }
+        return at;
     }
 
     findNearestLevel(position) {
@@ -1840,11 +1889,13 @@ export class OdysseyCameraController {
     /**
      * @param {THREE.Vector3} nodePosition
      * @param {number} [duration]
-     * @param {{viewDir?: THREE.Vector3, up?: THREE.Vector3}} [options] viewDir: the direction to
-     *   look at the orb ALONG (unit). Default: from +z, the fixed framing every chapter used to
-     *   share. up: the scene's up for the eye's small lift (default world up).
+     * @param {{viewDir?: THREE.Vector3, up?: THREE.Vector3, railProgress?: number}} [options]
+     *   viewDir: the direction to look at the orb ALONG (unit). Default: from +z, the fixed framing
+     *   every chapter used to share. up: the scene's up for the eye's small lift (default world
+     *   up). railProgress: the orb's progress on the rail, so the eye's offset from today's rail
+     *   glides to the orb's (railCarry; without it the offset holds).
      */
-    focusOnNode(nodePosition, duration = 800, { viewDir = null, up = null } = {}) {
+    focusOnNode(nodePosition, duration = 800, { viewDir = null, up = null, railProgress = null } = {}) {
         this._cancelActiveAnimation(false);
         this.portalApproach = null;
         this.mode = 'focus';
@@ -1852,6 +1903,10 @@ export class OdysseyCameraController {
         this.animationKind = 'focus';
         this.animationStartTime = performance.now();
         this.animationDuration = duration;
+        this._carryFrom.copy(this.railCarry);
+        if (Number.isFinite(railProgress)) this._railOffsetAt(railProgress, this._carryTo);
+        else this._carryTo.copy(this.railCarry);
+        this._carryGlides = true;
 
         this._restingPosition(this.animationStartPos);
         if (viewDir?.isVector3 && viewDir.lengthSq() > 1e-8) {
@@ -1879,6 +1934,8 @@ export class OdysseyCameraController {
             this.lookAtTarget.copy(this.animationEndLookAt);
             this.camera.fov = this.animationEndFov;
             this.camera.updateProjectionMatrix();
+            this.railCarry.copy(this._carryTo);
+            this._carryGlides = false;
             this.isAnimating = false;
             this.animationKind = null;
             return Promise.resolve(true);
@@ -2086,6 +2143,9 @@ export class OdysseyCameraController {
      * @param {number} deltaTime
      */
     update(deltaTime) {
+        // The carry stays published on the camera (a caller that clears its userData loses it).
+        const seen = this.camera?.userData;
+        if (seen && seen.railCarry !== this.railCarry) seen.railCarry = this.railCarry;
         // Update breathing time
         this.breatheTime += deltaTime;
         // Take last frame's breathing offset back out so the follow/animation maths always
@@ -2400,8 +2460,16 @@ export class OdysseyCameraController {
         // Smootherstep in, and out with the hole's own release across the run-in.
         const weight = (x * x * x * (x * ((x * 6) - 15) + 10)) * (1 - greatHoleRelease(position, positions));
         if (weight <= 0) return 0;
-        const place = resolveGreatHolePlaceOn(this.pathCurve, positions, this._frameHeroPlace);
-        if (!place || !resolveGreatHoleAimDirection(camPos, place, cameraUp, out)) return 0;
+        // Today's place, moved with this eye (THE FAR SCENE KEEPS PACE, railCarry): the hole is
+        // drawn there for every eye on chapter 6's longer rail, so from every eye it is today's aim.
+        const place = resolveGreatHolePlaceOn(
+            this.pathCurve?.rawCurve ?? this.pathCurve,
+            positions,
+            this._frameHeroPlace,
+        );
+        if (!place) return 0;
+        place.add(this._railOffsetAt(position, this._frameHeroCarry));
+        if (!resolveGreatHoleAimDirection(camPos, place, cameraUp, out)) return 0;
         return weight;
     }
 
@@ -3186,10 +3254,15 @@ export class OdysseyCameraController {
 
     _getSeamSlowdown(progress) {
         let slowdown = 1;
-        for (let index = 1; index < this.chapterPositions.length - 1; index += 1) {
-            const boundary = this.chapterPositions[index];
+        // Measured in the world on chapter 6's longer rail (odyssey-space-stretch.js), so the drift
+        // slows over as much of it, and as long, as it did (the drift's progress pace is already
+        // divided by the rail's rate). Progress itself everywhere else.
+        const positions = this.chapterPositions;
+        const at = progress + spaceStretchArea(progress, positions);
+        for (let index = 1; index < positions.length - 1; index += 1) {
+            const boundary = positions[index];
             if (!Number.isFinite(boundary)) continue;
-            const distance = Math.abs(progress - boundary);
+            const distance = Math.abs(at - (boundary + spaceStretchArea(boundary, positions)));
             const window = 0.03;
             if (distance <= window) {
                 const local = THREE.MathUtils.smoothstep(distance / window, 0, 1);
@@ -3625,9 +3698,12 @@ export class OdysseyCameraController {
             + (lookAheadDistance * seamStretch * this.directorCamera.drift)
             + vistaWeight * 0.006;
         // As far ahead in the world on the fold's and the city's longer rails as anywhere else
-        // (the same value wherever the look-ahead does not reach them).
+        // (the same value wherever the look-ahead does not reach them). Chapter 6's longer rail
+        // keeps today's picture (THE FAR SCENE KEEPS PACE, railCarry): there the aim reaches as far
+        // in progress as it did, to today's rail moved by this eye's own offset, so from every eye
+        // it is today's aim (and the same value wherever eye and aim share an offset).
         const lookAheadT = THREE.MathUtils.clamp(
-            railStretchReach(clampedPosition, rawLookAheadT, this.chapterPositions),
+            railStretchReach(clampedPosition, rawLookAheadT, this.chapterPositions, { space: false }),
             0,
             1,
         );
@@ -3638,6 +3714,8 @@ export class OdysseyCameraController {
             this._frameThrow,
             this._frameThrow,
         );
+        lookTarget.sub(this._railOffsetAt(lookAheadT, this._frameLookCarry))
+            .add(this._railOffsetAt(clampedPosition, this._frameLookCarry));
         // Past the journey's end the look-ahead used to CLAMP onto the final node, so the aim
         // collapsed toward the camera's own feet over the last ~1.4% of the path. Continue the
         // look target along the end tangent instead (world-equivalent distance).
@@ -3764,12 +3842,17 @@ export class OdysseyCameraController {
             this.followCameraUp.copy(normal);
             this._appliedFallEyeOffset.copy(fallEyeOffset);
             this.followProgress = position;
+            this._carryGlides = false;
+            this._railOffsetAt(position, this.railCarry);
             return;
         }
 
         this.camera.position.sub(this._appliedFallEyeOffset)
             .lerp(camPos.sub(fallEyeOffset), positionBlend)
             .add(fallEyeOffset);
+        // The eye's offset from today's rail eases with it.
+        this._carryGlides = false;
+        this.railCarry.lerp(this._railOffsetAt(position, this._carryEase), positionBlend);
         this._appliedFallEyeOffset.copy(fallEyeOffset);
         this.lookAtTarget.lerp(lookTarget, lookBlend);
         this.followCameraUp.lerp(normal, lookBlend).normalize();
@@ -3840,6 +3923,8 @@ export class OdysseyCameraController {
             this.animationEndPos,
             t,
         );
+        // ...and the eye's offset from today's rail with it (a glide to an orb: focusOnNode).
+        if (this._carryGlides) this.railCarry.lerpVectors(this._carryFrom, this._carryTo, t);
 
         // Interpolate look-at
         this.lookAtTarget.lerpVectors(
@@ -3859,6 +3944,7 @@ export class OdysseyCameraController {
 
         // End animation
         if (elapsed >= this.animationDuration) {
+            this._carryGlides = false;
             this.isAnimating = false;
             this.animationKind = null;
             if (this.mode === 'follow') {
@@ -4077,6 +4163,8 @@ export class OdysseyCameraController {
             this.isAnimating = false;
             this.animationKind = null;
         }
+        // (A glide cut short leaves the eye, and its offset from today's rail, where they were.)
+        this._carryGlides = false;
 
         this._resolveAnimation(resolveValue);
     }
@@ -4110,6 +4198,28 @@ export class OdysseyCameraController {
             position: nextPosition,
             direct: options.direct !== false,
         });
+    }
+
+    /**
+     * Chapter 6's re-paced rail's offset from today's at progress `p` (0 without the stretch).
+     * @param {number} p
+     * @param {THREE.Vector3} out
+     * @returns {THREE.Vector3}
+     * @private
+     */
+    _railOffsetAt(p, out) {
+        const curve = this.pathCurve;
+        if (typeof curve?.spaceOffsetAt !== 'function' || !Number.isFinite(p)) return out.set(0, 0, 0);
+        return curve.spaceOffsetAt(THREE.MathUtils.clamp(p, 0, 1), out);
+    }
+
+    /**
+     * How far the eye is from where it would stand on today's rail (THE FAR SCENE KEEPS PACE, see
+     * the constructor): chapter 6's far scene is placed this far from today's place.
+     * @returns {THREE.Vector3} live: copy it to keep it
+     */
+    getRailCarry() {
+        return this.railCarry;
     }
 
     /**

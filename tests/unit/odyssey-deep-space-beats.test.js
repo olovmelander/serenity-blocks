@@ -174,7 +174,7 @@ describe('the beats play out in time (DEEP_SPACE_PACE)', () => {
 
     describe('on the real chapter 6', () => {
         const env = createCosmicExpanseEnvironment({ particleCount: 200 });
-        const range = getChapterPathRange(6);
+        const range = getChapterPathRange(6, { raw: true });
         env.position.set(range.center.x, range.center.y, range.center.z);
         env.userData.yStart = range.start.y;
         env.userData.yEnd = range.end.y;
@@ -266,7 +266,7 @@ describe('the hole glides with the eye on a move (odyssey-great-hole-handover.js
     const setUp = () => {
         resetGreatHoleHandover();
         const env = createCosmicExpanseEnvironment({ particleCount: 200 });
-        const range = getChapterPathRange(6);
+        const range = getChapterPathRange(6, { raw: true });
         env.position.set(range.center.x, range.center.y, range.center.z);
         env.userData.yStart = range.start.y;
         env.userData.yEnd = range.end.y;
@@ -278,7 +278,9 @@ describe('the hole glides with the eye on a move (odyssey-great-hole-handover.js
             Object.keys(cam.userData).forEach((key) => { delete cam.userData[key]; });
             Object.assign(cam.userData, seen);
             updateCosmicExpanseEnvironment(env, seconds, 1, cam, p);
-            return { scale: hole.scale.x, place: hole.position.clone() };
+            // In the world: the chapter is moved with the eye's carry on its longer rail
+            // (odyssey-space-stretch.js), so its group stands somewhere else at every eye.
+            return { scale: hole.scale.x, place: hole.position.clone().add(env.position) };
         };
         return { liveRig, seenAt };
     };
@@ -362,7 +364,7 @@ describe('the hole glides with the eye on a move (odyssey-great-hole-handover.js
 
 describe('chapter 6 stages its sky on the beats', () => {
     const env = createCosmicExpanseEnvironment({ particleCount: 200, ambient: CH6_AMBIENT_ALL });
-    const range = getChapterPathRange(6);
+    const range = getChapterPathRange(6, { raw: true });
     env.position.set(range.center.x, range.center.y, range.center.z);
     env.userData.yStart = range.start.y;
     env.userData.yEnd = range.end.y;

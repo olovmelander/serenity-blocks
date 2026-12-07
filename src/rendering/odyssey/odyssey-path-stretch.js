@@ -32,6 +32,15 @@
  * there is today's tilted toward the axis (`getTangentAt`), and its frames are today's turned
  * square to it (`_cityFrame`); in the city the camera rides the stage's fixed basis anyway, and its
  * table adds the same offset to today's positions.
+ *
+ * SPACE'S LONGER RAIL (2026-12-07; the schedule: transitions/odyssey-space-stretch.js). Under both
+ * of them lies today's rail RE-PACED through chapter 6 (odyssey-space-repaced-curve.js, the `baseCurve`
+ * they are built on): at every progress it points exactly where today's points, and a unit of
+ * progress covers `spaceStretchRate` times the world. So a point there is today's plus the
+ * stretch's extra world laid along today's own direction so far (`spaceOffsetAt`, 0 before orb 35),
+ * and from the run-in on it is today's moved by that whole offset: the dive, the fold and the city
+ * are today's, moved. Its directions, and so every frame carried along it, are today's to the bit.
+ * Today's rail itself stays at hand as `rawCurve` (the far scene of chapter 6 is authored on it).
  */
 import * as THREE from 'three/webgpu';
 import {
@@ -43,6 +52,11 @@ import {
     cityStretchRange,
     cityStretchRate,
 } from './transitions/odyssey-city-stretch.js';
+import {
+    spaceStretchArea,
+    spaceStretchRange,
+} from './transitions/odyssey-space-stretch.js';
+import { OdysseySpaceRepacedCurve } from './odyssey-space-repaced-curve.js';
 import { computeStageBasis } from './composition/odyssey-stage-frame.js';
 
 export const FOLD_SPIRAL = Object.freeze({
@@ -287,7 +301,8 @@ export class OdysseyFoldStretchedCurve extends THREE.CatmullRomCurve3 {
      * @param {string} curveType
      * @param {number} tension
      * @param {number[]} chapterPositions the layout's chapter boundaries
-     * @param {{ fold?: boolean, city?: boolean }} [stretches] which longer rails to lay (both)
+     * @param {{ fold?: boolean, city?: boolean, space?: boolean }} [stretches] which longer rails
+     *   to lay (all)
      */
     constructor(points, curveType, tension, chapterPositions, stretches = {}) {
         super(points, false, curveType, tension);
@@ -299,9 +314,16 @@ export class OdysseyFoldStretchedCurve extends THREE.CatmullRomCurve3 {
         this.cityRange = stretches.city === false ? null : cityStretchRange(this.chapterPositions);
         this._section = null;
         this._carry = null;
-        /** Today's rail, as a plain curve over the same points (the camera builds its path table
-         * on it, and today's frames come from it: three carries them along `getTangentAt`). */
-        this.baseCurve = new THREE.CatmullRomCurve3(points.map((v) => v.clone()), false, curveType, tension);
+        /** The rail under the fold and the city: today's, re-paced through chapter 6 when space's
+         * longer rail is laid (the camera builds its path table on it, and today's frames come from
+         * it: three carries them along `getTangentAt`, which is today's). */
+        this.baseCurve = stretches.space === false || !spaceStretchRange(this.chapterPositions)
+            ? new THREE.CatmullRomCurve3(points.map((v) => v.clone()), false, curveType, tension)
+            : new OdysseySpaceRepacedCurve(points, curveType, tension, this.chapterPositions);
+        /** Today's rail itself, never re-paced. */
+        this.rawCurve = this.baseCurve.rawCurve ?? this.baseCurve;
+        /** Space's stretch (chapter 6, orb 35 to the run-in), or null. */
+        this.spaceRange = this.baseCurve.spaceRange ?? null;
         this._v = new THREE.Vector3();
         this._w = new THREE.Vector3();
         this._frameCache = null;
@@ -319,8 +341,20 @@ export class OdysseyFoldStretchedCurve extends THREE.CatmullRomCurve3 {
 
     /** The extra world (units of the journey's length) the laid stretches put before `u`. */
     _extraArea(u) {
-        return (this.range ? foldStretchArea(u, this.chapterPositions) : 0)
+        return (this.spaceRange ? spaceStretchArea(u, this.chapterPositions) : 0)
+            + (this.range ? foldStretchArea(u, this.chapterPositions) : 0)
             + (this.cityRange ? cityStretchArea(u, this.chapterPositions) : 0);
+    }
+
+    /**
+     * How far the rail under the fold and the city is from today's at `u` (space's re-pacing):
+     * 0 before orb 35, its whole offset from the run-in on.
+     * @param {number} u progress
+     * @param {THREE.Vector3} [target]
+     * @returns {THREE.Vector3}
+     */
+    spaceOffsetAt(u, target = new THREE.Vector3()) {
+        return this.baseCurve.spaceOffsetAt ? this.baseCurve.spaceOffsetAt(u, target) : target.set(0, 0, 0);
     }
 
     /**
@@ -386,20 +420,20 @@ export class OdysseyFoldStretchedCurve extends THREE.CatmullRomCurve3 {
 
     getPointAt(u, target = new THREE.Vector3()) {
         if (this.inCityStretch(u) && this.carryAxis()) {
-            super.getPointAt(u, target);
+            this.baseCurve.getPointAt(u, target);
             return target.add(this.cityOffsetAt(u, this._w));
         }
-        if (!this.inFoldStretch(u) || !this.section()) return super.getPointAt(u, target);
+        if (!this.inFoldStretch(u) || !this.section()) return this.baseCurve.getPointAt(u, target);
         return this._lerpRow(this._section.positions, this._sectionIndex(u), target);
     }
 
     getTangentAt(u, target = new THREE.Vector3()) {
         if (this.inCityStretch(u) && this.carryAxis()) {
             // d/du (today's + axis x length x area) = length x (today's direction + axis x (rate - 1)).
-            super.getTangentAt(u, target);
+            this.baseCurve.getTangentAt(u, target);
             return target.addScaledVector(this._carry, cityStretchRate(u, this.chapterPositions) - 1).normalize();
         }
-        if (!this.inFoldStretch(u) || !this.section()) return super.getTangentAt(u, target);
+        if (!this.inFoldStretch(u) || !this.section()) return this.baseCurve.getTangentAt(u, target);
         return this._lerpRow(this._section.tangents, this._sectionIndex(u), target).normalize();
     }
 
@@ -456,6 +490,7 @@ export class OdysseyFoldStretchedCurve extends THREE.CatmullRomCurve3 {
      */
     computeFrenetFrames(segments, closed) {
         const frames = this.baseCurve.computeFrenetFrames(segments, closed);
+        // (Space's re-pacing keeps today's directions: its frames are today's.)
         if ((!this.range || !this.section()) && !this.cityRange) return frames;
         const plan = this._planFrames(Array.from({ length: segments + 1 }, (_, i) => i / segments), frames, segments);
         return plan;
@@ -469,9 +504,9 @@ export class OdysseyFoldStretchedCurve extends THREE.CatmullRomCurve3 {
      */
     railSamplePlan(segments) {
         const fold = !!this.range && !!this.section();
-        if (!fold && !this.cityRange) return null;
+        if (!fold && !this.cityRange && !this.spaceRange) return null;
         const base = this.baseCurve.computeFrenetFrames(segments, false);
-        const ranges = [fold ? this.range : null, this.cityRange].filter(Boolean);
+        const ranges = [this.spaceRange, fold ? this.range : null, this.cityRange].filter(Boolean);
         const us = [];
         const length = this.getLength();
         const ringWorld = length / segments;
@@ -546,23 +581,25 @@ export class OdysseyFoldStretchedCurve extends THREE.CatmullRomCurve3 {
 }
 
 /**
- * The journey's curve with the fold's and the city's stretches (or plain today's curve without
- * them).
+ * The journey's curve with space's, the fold's and the city's stretches (or plain today's curve
+ * without them).
  * @param {THREE.Vector3[]} points
  * @param {string} curveType
  * @param {number} tension
  * @param {number[]} chapterPositions
- * @param {{ fold?: boolean, city?: boolean }} [stretches] which longer rails to lay (both)
+ * @param {{ fold?: boolean, city?: boolean, space?: boolean }} [stretches] which longer rails to
+ *   lay (all; space's at the session's rate, odyssey-space-stretch.js)
  * @returns {THREE.CatmullRomCurve3}
  */
 export function createOdysseyPathCurve(points, curveType, tension, chapterPositions, stretches = {}) {
     const fold = stretches.fold !== false && !!foldStretchRange(chapterPositions);
     const city = stretches.city !== false && !!cityStretchRange(chapterPositions);
-    if (!fold && !city) {
+    const space = stretches.space !== false && !!spaceStretchRange(chapterPositions);
+    if (!fold && !city && !space) {
         const curve = new THREE.CatmullRomCurve3(points);
         curve.curveType = curveType;
         curve.tension = tension;
         return curve;
     }
-    return new OdysseyFoldStretchedCurve(points, curveType, tension, chapterPositions, { fold, city });
+    return new OdysseyFoldStretchedCurve(points, curveType, tension, chapterPositions, { fold, city, space });
 }
