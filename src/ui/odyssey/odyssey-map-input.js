@@ -68,6 +68,8 @@ export function stepOdysseyMapSelection({
 /** The map answers keys and the pad only while it is the thing on screen. */
 export function canNavigateOdysseyMap(mode, doc = globalThis.document) {
     if (!mode?.isActive || !mode.isInBoardView || mode.isEnteringLevel || mode.levelCompleting) return false;
+    // Built again under its cover for new settings (odyssey-map-settings-rebuild.js).
+    if (mode._mapSettingsRebuild) return false;
     if (isOdysseyWorldInterlude(mode) || mode._isOdysseyNavigatorOpen?.() || mode._firstArrival) return false;
     if (doc && (getOpenSheet(doc) || doc.getElementById?.('odyssey-flow-overlay'))) return false;
     return true;
