@@ -88,7 +88,8 @@ import { pickByQualityTier } from './chapter-environments/shared/odyssey-quality
 import { applyOdysseyChapterMusic, releaseOdysseyBoardMusic } from '../../core/game-modes/odyssey-audio-policy.js';
 import { setOdysseyGltfRenderer } from './chapter-environments/shared/odyssey-gltf-loader.js';
 import {
-    getOdysseyPathPointAt, getOdysseyWorldRailPointAt, resetOdysseyPathLayout, setOdysseyPathLayout,
+    getOdysseyPathPointAt, getOdysseyRawPathPointAt, getOdysseyWorldRailPointAt, resetOdysseyPathLayout,
+    resolveRailCarry, setOdysseyPathLayout,
 } from './path-utils.js';
 import { createStartupTrace } from './odyssey-startup-trace.js';
 import {
@@ -107,7 +108,9 @@ import {
     resolveBlackHoleFall,
     resolveBlackHoleInsideProgress,
 } from './transitions/odyssey-black-hole-fall.js';
-import { breachTravelExtraMs, cityRideBetween, cityTravelExtraMs } from './transitions/odyssey-travel-measure.js';
+import {
+    breachTravelExtraMs, cityRideBetween, cityTravelExtraMs, spaceTravelDistance,
+} from './transitions/odyssey-travel-measure.js';
 import { createFoldHypercubes } from './chapter-environments/odyssey-fold-hypercubes.js';
 import { resolveCh1CloseUp } from './odyssey-ch1-close-ups.js';
 import { resolveCh6CloseUp } from './odyssey-ch6-close-ups.js';
@@ -170,8 +173,9 @@ const ONE_WORLD_DEPARTURE_TARGET = new THREE.Color(ONE_WORLD_DEPARTURE_VOID);
  *   the way: `least` ms, plus `perUnit` ms for every world unit the eye has to go, up to `most`
  *   (the camera eases it with a smootherstep: OdysseyCameraController.updateAnimation).
  * - A trip a player asks for across chapters rides the rail for at least `tripBase` ms plus
- *   `tripPerJourney` ms for the whole journey's length (in proportion), up to `tripMost`, and then
- *   settles into the close-up over `settle` ms. The rides that have their own measure (the fold,
+ *   `tripPerJourney` ms for the whole journey's length (in proportion, chapter 6's longer rail at
+ *   its length in the world: spaceTravelDistance), up to `tripMost`, and then settles into the
+ *   close-up over `settle` ms. The rides that have their own measure (the fold,
  *   the city, the journey's flow from an orb to the next, the opening sweep) keep it.
  */
 export const ODYSSEY_ORB_GLIDE = Object.freeze({
@@ -3085,7 +3089,10 @@ export class OdysseyBoardController {
         }
         this.selectedLevelId = seat.levelId;
         this.nodeManager.setNodeSelected?.(seat.levelId, true);
-        cc.focusOnNode(nodePosition, 0, this._focusFramingFor(seat.chapter, seat.levelProgress));
+        cc.focusOnNode(nodePosition, 0, {
+            ...this._focusFramingFor(seat.chapter, seat.levelProgress),
+            railProgress: seat.levelProgress,
+        });
         this._revealSeatLevelId = seat.levelId;
         return true;
     }
@@ -3165,8 +3172,11 @@ export class OdysseyBoardController {
         // Inside chapter 7's 15x stretched spiral, +-0.004 spans ~150 u (~70 deg of arc); use a
         // tighter local tangent sample so the close-up aligns cleanly with the orb's own curve.
         const step = chapterId === 7 ? 0.0005 : 0.004;
-        const ahead = getOdysseyPathPointAt(Math.min(1, p + step));
-        const behind = getOdysseyPathPointAt(Math.max(0, p - step));
+        // Chapter 6 on today's rail: its longer rail keeps today's picture (its far scene keeps
+        // pace with the eye, path-utils resolveRailCarry), so each of its close-ups is today's.
+        const railPointAt = chapterId === 6 ? getOdysseyRawPathPointAt : getOdysseyPathPointAt;
+        const ahead = railPointAt(Math.min(1, p + step));
+        const behind = railPointAt(Math.max(0, p - step));
         const along = new THREE.Vector3().subVectors(ahead, behind);
         const { yaw, level } = ODYSSEY_FOCUS_ALONG_RAIL.get(chapterId);
         // Keep the close-up near level in that frame, whatever the rail's climb (by `level`).
@@ -3186,7 +3196,7 @@ export class OdysseyBoardController {
                 heroes.planet = env6.heroPlaces.planet;
                 heroes.galaxyDir = env6.heroPlaces.galaxyDir;
                 if (!env6.omenAt?.(p, heroes.omen)) heroes.omen.copy(env6.heroPlaces.omen);
-                const view = resolveCh6CloseUp(t, getOdysseyPathPointAt(p), along, up, heroes);
+                const view = resolveCh6CloseUp(t, railPointAt(p), along, up, heroes);
                 if (view) return { viewDir: view, up };
             }
         }
@@ -4925,7 +4935,8 @@ export class OdysseyBoardController {
             const calm = asked ? Math.min(
                 ODYSSEY_ORB_GLIDE.tripMost,
                 ODYSSEY_ORB_GLIDE.tripBase
-                    + (Math.abs(targetProgress - currentProgress) * ODYSSEY_ORB_GLIDE.tripPerJourney),
+                    + (spaceTravelDistance(currentProgress, targetProgress, this.presentationLayout?.chapterPositions)
+                        * ODYSSEY_ORB_GLIDE.tripPerJourney),
             ) : 0;
             const duration = options.travelDuration
                 ?? (reducedMotion ? 0 : Math.max(
@@ -4970,10 +4981,12 @@ export class OdysseyBoardController {
                 ));
             }
             if (reducedMotion) focusDuration = 0;
+            // (railProgress: the far scene's carry glides with the eye to the orb's: path-utils
+            // resolveRailCarry.)
             const focused = await this.cameraController.focusOnNode(
                 nodePosition,
                 options.focusDuration ?? focusDuration,
-                this._focusFramingFor(targetChapter, levelProgress),
+                { ...this._focusFramingFor(targetChapter, levelProgress), railProgress: levelProgress },
             );
             if (focused === false) return false;
         }
@@ -5399,17 +5412,25 @@ export class OdysseyBoardController {
             // THE EARTH BELOW: where it is (presence, the eye's height, the setting sun) is one
             // function of progress, shared with the camera's lean over it.
             const eye = this.camera?.position;
+            // Its height and ground track from TODAY'S eye: on chapter 6's longer rail the eye
+            // stands the rail's carry from where it stood (path-utils resolveRailCarry), and the
+            // Earth, like the chapter's far scene, is today's picture from every eye.
+            const today = eye
+                ? (this._orbitEarthEye || (this._orbitEarthEye = new THREE.Vector3())).copy(eye)
+                    .sub(resolveRailCarry(this.camera, cameraProgress, this._orbitEarthCarry
+                        || (this._orbitEarthCarry = new THREE.Vector3())))
+                : null;
             // THE ONE ALTITUDE: the eye's own height over the sea as the world sees it (its height
             // in the scene over the climb's scale toward the point beneath it, the same function
             // of progress the world shrinks by this frame).
             const cp = this.presentationLayout?.chapterPositions;
             const climb = cp ? worldClimbScale(cameraProgress, cp[4], cp[5]) : 1;
-            const eyeHeight = eye ? Math.max(0, eye.y - ODYSSEY_SEA_LEVEL) / climb : null;
+            const eyeHeight = today ? Math.max(0, today.y - ODYSSEY_SEA_LEVEL) / climb : null;
             const earth = orbitEarthAt(cameraProgress, cp, eyeHeight);
             this._orbitEarthSun = orbitEarthSunDirection(earth.sunElevation, this._orbitEarthSun);
-            if (eye) {
+            if (today) {
                 this._orbitEarthTrack = this._orbitEarthTrack || new THREE.Vector3();
-                this._orbitEarthTrack.set(eye.x, 0, eye.z).multiplyScalar(ORBIT_EARTH.trackPerUnit);
+                this._orbitEarthTrack.set(today.x, 0, today.z).multiplyScalar(ORBIT_EARTH.trackPerUnit);
             }
             this.orbitEarth.update({
                 altitude: earth.altitude,
@@ -6156,7 +6177,8 @@ export class OdysseyBoardController {
     }
 
     computeTravelDuration(fromPosition, toPosition) {
-        const distance = Math.abs((toPosition ?? 0) - (fromPosition ?? 0));
+        // (Chapter 6's longer rail at its length in the world: odyssey-space-stretch.js.)
+        const distance = spaceTravelDistance(fromPosition, toPosition, this.presentationLayout?.chapterPositions);
         // A short trip through the black hole's plunge is given the time to show it (the camera
         // controller slows the trip there: CH7_PLUNGE_TRAVEL).
         const plunge = plungeTravelExtraMs(fromPosition, toPosition, this.presentationLayout?.chapterPositions);

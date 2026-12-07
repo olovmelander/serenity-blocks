@@ -32,6 +32,7 @@ import {
     getChapterPathRange,
     getOdysseyPathCurve,
     getOdysseyPathPointAt,
+    resolveRailCarry,
 } from '../path-utils.js';
 import { getChapterProfile } from '../chapter-environments/shared/chapter-profile.js';
 import { computeStageBasis, stageBasisToQuaternion } from './odyssey-stage-frame.js';
@@ -47,6 +48,14 @@ const CHAPTER_COUNT = 8;
 // Staggered backdrop depths (world units BEHIND the corridor centre, along the local
 // view/tangent). Nearer layers parallax more; far layers anchor the horizon.
 const SHEET_DEPTHS = [-90, -180, -320, -460];
+
+// THE FAR SCENE KEEPS PACE (2026-12-07, chapter 6 is longer in space: odyssey-space-stretch.js).
+// Every chapter's backdrop is placed on today's rail. From chapter 6 on it is moved by the eye's
+// carry (path-utils resolveRailCarry: the eye's offset from where it would stand on today's rail)
+// and parallaxes against today's eye, as chapter 6's own far scene does (cosmic-expanse.js), so it
+// is today's picture through chapter 6 and today's moved with the rail beyond (the carry is the
+// rail's whole offset there).
+const CARRIED_FROM_CHAPTER = 6;
 
 // How far the particulate field hugs the path (camera is "inside" the biome).
 const PARTICULATE_SPREAD = 95;
@@ -187,6 +196,8 @@ export class OdysseyCorridorField {
         this._worldUp = new THREE.Vector3(0, 1, 0);
         this._scratchOffset = new THREE.Vector3();
         this._camPos = new THREE.Vector3();
+        this._carry = new THREE.Vector3();
+        this._todayPos = new THREE.Vector3();
 
         // One shared time uniform ticked each frame for all drift.
         this._uTime = uniform(0);
@@ -257,10 +268,11 @@ export class OdysseyCorridorField {
      */
     _buildChapter(chapterId, journeyCurve) {
         // Placed on today's rail like the chapters' set pieces (path-utils getChapterPathRange):
-        // the longer rails (odyssey-path-stretch.js) do not move a chapter's backdrop.
-        const curve = journeyCurve?.baseCurve ?? journeyCurve;
+        // the longer rails (odyssey-path-stretch.js) do not move a chapter's backdrop, and from
+        // chapter 6 on the eye's carry does, at each update (CARRIED_FROM_CHAPTER).
+        const curve = journeyCurve?.rawCurve ?? journeyCurve?.baseCurve ?? journeyCurve;
         const profile = getChapterProfile(chapterId);
-        const range = getChapterPathRange(chapterId);
+        const range = getChapterPathRange(chapterId, { raw: true });
         const bounds = this._chapterBounds[chapterId - 1];
         const center = range ? range.center.clone() : new THREE.Vector3(0, chapterId * 40, 0);
 
@@ -406,6 +418,7 @@ export class OdysseyCorridorField {
             layers,
             uniforms: uniformsList,
             bounds,
+            carried: chapterId >= CARRIED_FROM_CHAPTER,
         };
     }
 
@@ -677,6 +690,7 @@ export class OdysseyCorridorField {
         this._uTime.value += deltaTime;
 
         if (camera) this._camPos.copy(camera.position);
+        const carry = camera ? resolveRailCarry(camera, progress, this._carry) : this._carry.set(0, 0, 0);
 
         for (let i = 0; i < this._chapters.length; i += 1) {
             const record = this._chapters[i];
@@ -698,6 +712,8 @@ export class OdysseyCorridorField {
             // Parallax: shift each layer along the camera-to-layer offset projected on
             // the layer tangent. Nearer (higher parallax) layers move more. Particulate
             // fields (follow=true) ride with the camera so the camera stays inside them.
+            // From chapter 6 on, against today's eye and moved by the carry (CARRIED_FROM_CHAPTER).
+            const eye = record.carried ? this._todayPos.copy(this._camPos).sub(carry) : this._camPos;
             for (let l = 0; l < record.layers.length; l += 1) {
                 const layer = record.layers[l];
                 if (layer.follow) {
@@ -706,13 +722,12 @@ export class OdysseyCorridorField {
                     continue;
                 }
                 const amount = layer.parallax * this.parallaxStrength;
-                if (amount === 0) {
-                    layer.object.position.copy(layer.basePos);
-                    continue;
-                }
+                layer.object.position.copy(layer.basePos);
+                if (record.carried) layer.object.position.add(carry);
+                if (amount === 0) continue;
                 // Offset opposite to the camera's lateral motion for a parallax sense.
-                this._scratchOffset.copy(this._camPos).sub(layer.basePos).multiplyScalar(amount);
-                layer.object.position.copy(layer.basePos).add(this._scratchOffset);
+                this._scratchOffset.copy(eye).sub(layer.basePos).multiplyScalar(amount);
+                layer.object.position.add(this._scratchOffset);
             }
         }
     }

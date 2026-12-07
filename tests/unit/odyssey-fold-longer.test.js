@@ -19,12 +19,8 @@ import { describe, expect, it } from 'vitest';
 
 import { OdysseyCameraController } from '../../src/rendering/odyssey/OdysseyCameraController.js';
 import {
-    ODYSSEY_PATH_CURVE_TYPE,
-    ODYSSEY_PATH_TENSION,
-    getActiveOdysseyPathData,
     getOdysseyPathCurve,
 } from '../../src/rendering/odyssey/path-utils.js';
-import { createOdysseyPathCurve } from '../../src/rendering/odyssey/odyssey-path-stretch.js';
 import {
     CH7_FOLD_STRETCH,
     foldStretchArea,
@@ -55,8 +51,10 @@ const rig = createOdysseyCameraRig();
 const { cp, layout } = rig;
 const range = foldStretchRange(cp);
 const curve = getOdysseyPathCurve();
-const points = getActiveOdysseyPathData().controlPoints.map((pt) => new THREE.Vector3(pt.x, pt.y, pt.z));
-const plain = createOdysseyPathCurve(points, ODYSSEY_PATH_CURVE_TYPE, ODYSSEY_PATH_TENSION, null);
+// Today's rail under the fold: since 2026-12-07 it is re-paced through chapter 6 (space's longer
+// rail, odyssey-space-stretch.js), so from the run-in on it is today's moved by one offset. The fold's
+// stretch is measured against it, as it was against today's.
+const plain = curve.baseCurve;
 const FOLD_ORBS = [49, 50, 51, 52, 53, 54, 55, 56];
 
 /** The world length of the rail between two progress values, walked in fine steps. */

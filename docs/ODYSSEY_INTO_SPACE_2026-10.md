@@ -1290,3 +1290,158 @@ edge.
   over them. The body and the moons are in front.
 - `?odysseyHoleHangs=0` no longer shows the picture from before this section: the seats and the
   aim are solved for the hanging hole.
+
+## §16. Chapter 6, longer in space (2026-12-07)
+
+Olov, the same day the hero frame "looks amazing and perfect": "I want to make chapter 6 a bit
+longer in space. Right now we have too many orbs packed into a short distance, so I want the path
+to be longer, with a bit more space between the orbs ... keeping it as visually stunning as it is
+now." The calls taken: 1.75 times as long, even gaps between the orbs, the far scene keeps pace with
+the eye, and the run-in from orb 48 into the mouth stays as it is.
+
+### The longer rail
+
+- **The stretch** (`CH6_SPACE_STRETCH`, `transitions/odyssey-space-stretch.js`). From orb 35 (the
+  5→6 boundary) to orb 48's park (`runIn` 0.0095 before chapter 7's start) the rail is 1.75 times
+  as long in the world, +204 u. Its extra world is a monotone cubic through the orbs, so every gap
+  from orb 35 to orb 48 is 36.7 u. Before, they were ~23 u, and 42→43→44 were 11.5 u. The rate
+  never drops under 1, so the eye's world speed never jumps.
+- **Progress is unchanged.** The chapter keeps its share of progress and every orb keeps its
+  progress, so every beat, shot and close-up keyed to progress is unchanged. Only the world moves,
+  as on the fold's and the city's longer rails.
+- **The re-paced rail** (`OdysseySpaceRepacedCurve`, `odyssey-space-repaced-curve.js`). It is
+  today's point plus the stretch's offset (a Hermite table of 4096 samples), with today's tangents.
+  From the run-in on, it is today's rail moved by one offset, so the dive, chapter 7 and chapter 8
+  are today's, moved. The fold's and the city's rails are laid over it (`baseCurve`), and
+  `rawCurve` is today's rail. The forest's visibility stamp reads today's rail
+  (`getOdysseyRawPathCurve`).
+- **Travel weighs the world:**
+  - the wheel's pace (`railStretchRate` = space × fold × city)
+  - the idle drift
+  - orb trips (`odyssey-travel-measure.js`, `spaceTravelDistance`)
+- `?odysseySpaceStretch=<k>` sets the rate for a session; 0 or 1 lays today's rail.
+
+### The far scene keeps pace
+
+On the longer rail the eye stands ~200 u off today's spot by orb 48, and the hero frame (§15) was
+solved from today's eye.
+
+- **The carry.** The eye's offset from today's rail at its progress is `railCarry`. It is published
+  on `camera.userData.railCarry` and read through `resolveRailCarry`.
+- **Chapter 6 is drawn for today's eye.** The chapter is drawn for `OdysseyTodayCamera`
+  (`composition/odyssey-today-camera.js`, the render camera moved back by the carry), and its group
+  then stands at rest + carry. So from every eye the galaxy, the giant and the hole stand where they
+  stood in today's frame.
+- **What still moves.** The motes stay fixed in the world: they, the orbs and the rail show the eye
+  moving.
+- **The hole across the seam.** The hole's hand-over record is in world coordinates, and chapter
+  7's hanging place is today's place plus the carry, so the hole is one object across the 6→7 seam
+  as before (§12, §14).
+- **The corridor field** carries chapters 6 and on.
+- **The camera's path table.** `_buildPathLut` holds today's rail, and `getPathDataAt` adds the
+  exact offset where it is read. Sampled into the Float32 table and interpolated, the longer rail
+  put the eye up to 0.069 u off its carried pose and turned it 3e-4 rad. Eye less carry is now
+  today's eye to 2.5e-13.
+
+### The wheel at full speed (the owner's trial)
+
+Olov: "now when we scroll full speed in space we get sucked in the black hole so quickly, or
+atleast everything feels very abrupt if we scroll full speed with the track pad." Both causes were
+there on today's rail too; the longer chapter made them plain.
+
+- **The lead was progress.** A wheel's target may run ahead of the eye by 1.25 s of travel at the
+  speed cap, 0.0775. That was counted in progress while the cap is paced. On chapter 6's longer rail
+  that is two thirds of the chapter: a swipe let go at orb 44 glided 0.076 on in 4 s, into the
+  tunnel. The lead is now walked by the pace, as the wheel itself is (`_pacedLeadEnd`), so a glide
+  is as long in the world and in time everywhere. Through the climb into space it had run ~8 s.
+- **Nothing slowed the swallow.** From orb 48's park the hole grows from 8.4° to 72° within 0.019
+  of progress (`CH7_APPROACH`), and the plunge's bell is centred past it. At the cap the swallow
+  took 0.57 s. `odysseyScrollPace` now weighs the hole's growth on screen as it weighs the climb's:
+  |d ln radius| per 0.01 at `holeRate` 0.33 (the climb's rate) halves the wheel.
+- **The ease.** The growth starts at once at orb 48's park and stops at once at the horizon, so it
+  is read through a Hann window `holeWindow` 0.008 either side. The wheel eases in from just past
+  orb 47, with the hole still at rest.
+
+| Full-speed wheel (real game, 30 fps) | Before | Now |
+|---|---|---|
+| Let go at orb 44: glides on | 0.076 in 4.0 s, to p 0.906 (in the tunnel) | 0.040 in 2.8 s, to p 0.8697 (short of the mouth) |
+| Held: orb 48 → mouth | 0.17 s | 0.41 s |
+| Held: mouth → the hole fills the frame (p 0.879) | 0.29 s | 0.77 s |
+| Held: the hole 8.4° → 43.6° on screen | 0.53 s | 1.35 s |
+| The eye through the run-in / at the rim | 142 / ~95 u/s | 58–121 / 32–43 u/s |
+
+On the pace alone, at the cap, orb 48's park to the horizon takes 0.57 s before and 1.37 s now. The
+hole's fastest growth on screen is 13.6 e-folds a second before and 6.5 now. The camera controller
+alone at 60 Hz, let go at the cap:
+
+| Let go at orb | Comes to rest at | The hole's radius there |
+|---|---|---|
+| 40 | p 0.8377, between orbs 45 and 46 | at rest |
+| 44 | p 0.8682, the run-in | 12° |
+| 46 | p 0.8748 | 21° |
+| 48 | p 0.8795 | 49° |
+
+### Measured (real game, 1464x958, 30 fps, idle drift)
+
+| | Today's rail | Longer rail |
+|---|---|---|
+| Orb 35 → orb 48 | 122.4 s | 202.7 s (×1.66) |
+| Orb 39 → orb 48 (the held frame) | 81.7 s | 144.3 s (×1.77) |
+| Gaps, orbs 37–47 | 9.7–10.2 s, two of 4.9 s (42→43→44) | 14.9–15.8 s |
+| The eye's world speed | 2.0–2.4 u/s | 2.1–2.4 u/s |
+| The hole in the held frame (ndc) | x −0.001..0.013, y −0.031..−0.020 | x −0.003..0.013, y −0.031..−0.019 |
+
+- The far scene is the same picture at every orb. The heroes' directions in the close-ups agree
+  to 1e-4. A close-up's own pose moves with time, so frames taken a moment apart differ.
+- The same draw calls. 1.5 % more triangles: the rail's rings, more of them through chapter 6, as
+  far apart in the world as elsewhere.
+- No console errors; only the old `THREE.Clock` deprecation warning.
+
+### Tests
+
+- `odyssey-space-longer.test.js` (new):
+  - the schedule (orb 35 to the run-in, the gaps evened on the live layout, its extra world the
+    integral of its rate, clear of the fold, a rate of 1 laying today's rail)
+  - the re-paced rail (today's to the bit before orb 35, today's direction at every progress, one
+    offset from the run-in on, every gap as long in the world, the journey's scale kept)
+  - the fold and the city laid on it, chapters 7 and 8 moved with it, the carry, the rail's rings
+- `odyssey-space-keeps-pace.test.js` (new):
+  - The camera moved back by its carry is today's camera, parked from the 5→6 seam to the mouth
+    and through a glide into a close-up and back. The eye matches to 1e-6, and so does the turn,
+    except while `RAIL_END_AIM` holds (5e-4 rad).
+  - The heroes are today's in the world (to 1e-6) and on the screen.
+  - today's camera stand-in
+  - the corridor's backdrop carried
+  - trips eased in the world
+- `odyssey-scroll-pace.test.js`:
+  - New: the swallow at the cap (over 1.25 s; the run-in over 0.38 s; the fastest growth under 7
+    e-folds a second).
+  - New: the lead the same in the wheel's measure on open path, on chapter 6's rail, in the climb
+    and backwards.
+  - New: a swipe let go at the cap at orb 40 rests with the hole at rest; at orb 44, short of the
+    mouth.
+  - Changed: "a breath, not a brake" now ends where the hole's window begins.
+- Restated to read chapter 6's places through the carry:
+  - `odyssey-ch6-hero-framing`, `odyssey-ch6-one-frame`
+  - `odyssey-great-hole-handover`, `odyssey-hole-hangs`, `odyssey-seam-camera-continuity`
+  - `odyssey-planetrise`, `odyssey-deep-space-beats`, `odyssey-eyes-open`, `odyssey-giant-eclipse`
+  - `odyssey-space-alive`, `odyssey-stars-before-dark`, `odyssey-planet-aurora-gate`,
+    `odyssey-breach`
+  - `odyssey-fold-longer`, `odyssey-city-longer`
+  - `odyssey-board-controller`, `cosmic-expanse-environment`
+
+### Left as it is
+
+- **The rail's end is farther from the hole's centre** than on today's rail. It is up to 0.53
+  shadow radii at the chapter's start (0.35 today) and 0.39 against 0.29 at orb 46, and the same by
+  orb 48. The limit in `odyssey-ch6-hero-framing.test.js` is 0.55, from 0.4. The hole keeps pace;
+  the rail really is longer.
+- **`RAIL_END_AIM` aims at the drawn rail's end**, which is the longer rail's. From p 0.849 to orb
+  48's park the camera turns up to 3e-4 rad (0.02°) off today's view.
+- **Trips into orbs 36 and 37 swing the view 11–13° a frame**, on both rails. This is older than
+  this section and not part of it.
+- **A swipe let go at the cap from orb 46 on still glides past the mouth**, to a hole of 21°–49°.
+  That is as far in the world as a glide anywhere, and the idle drift takes the eye on from there.
+- **The hole's last growth is still fast at the cap.** From 53° to 72° (the rim crossing the
+  frame's corners) it runs at ~6.5 e-folds a second, because the wheel's floor (0.15) holds there.
+  Trips linger at the rim (the beat in `CH7_PLUNGE_TRAVEL`); the wheel does not.

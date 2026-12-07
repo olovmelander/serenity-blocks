@@ -41,7 +41,7 @@ describe('stars before dark', () => {
     function buildEnv() {
         vi.stubGlobal('window', { location: { search: '' } });
         const group = createCosmicExpanseEnvironment({ particleCount: 200 });
-        const range = getChapterPathRange(6);
+        const range = getChapterPathRange(6, { raw: true });
         group.userData.yStart = range.start.y;
         group.userData.yEnd = range.end.y;
         group.userData.chapterOpacity = 1;

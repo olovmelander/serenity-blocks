@@ -237,7 +237,7 @@ describe('chapter 6 plays the arrivals', () => {
     const { cp } = rig;
     const at = (f) => cp[5] + ((cp[6] - cp[5]) * f);
     const env = createCosmicExpanseEnvironment({ particleCount: 200, ambient: CH6_AMBIENT_ALL });
-    const range = getChapterPathRange(6);
+    const range = getChapterPathRange(6, { raw: true });
     env.position.set(range.center.x, range.center.y, range.center.z);
     env.userData.yStart = range.start.y;
     env.userData.yEnd = range.end.y;

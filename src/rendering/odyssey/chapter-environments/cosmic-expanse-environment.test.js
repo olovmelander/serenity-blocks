@@ -366,7 +366,11 @@ describe('omen -> the great hole handoff runs on progress and keeps one opaque s
         const {
             resolveGreatHoleHangingSeat, resolveGreatHolePlace, setGreatHoleHangs,
         } = await import('./odyssey-great-hole-place.js');
-        const place = resolveGreatHolePlace(positions, new THREE.Vector3());
+        // (Moved with the eye's carry: the far scene keeps pace with it on chapter 6's longer rail,
+        // odyssey-space-stretch.js; a bare camera's carry is the rail's offset at its progress.)
+        const { resolveRailCarry } = await import('../path-utils.js');
+        const carry = resolveRailCarry(camera, handoff.end + 1e-4);
+        const place = resolveGreatHolePlace(positions, new THREE.Vector3(), carry);
         const seat = resolveGreatHoleHangingSeat(camera, place, 0, new THREE.PerspectiveCamera(), camera.up);
         expect(seat).not.toBe(camera);
         const lock = resolveGreatHoleLockPosition(seat, new THREE.Vector3()).sub(group.position);

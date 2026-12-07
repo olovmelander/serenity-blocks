@@ -49,7 +49,7 @@
 
 import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
-import { getActiveOdysseyChapterPositions, getChapterPathRange } from '../path-utils.js';
+import { getActiveOdysseyChapterPositions, getChapterPathRange, resolveRailCarry } from '../path-utils.js';
 import { prefersReducedMotion } from '../../../themes/shared/reduced-motion.js';
 import { flashScale } from '../../../utils/photosensitivity.js';
 import { resolveFoldClock } from '../transitions/odyssey-fold-clock.js';
@@ -121,6 +121,7 @@ import { closingSkyClock } from './odyssey-closing-sky.tsl.js';
 
 // THE HOLE HANGS IN ONE PLACE (odyssey-great-hole-place.js): where, and its seat camera.
 const _hangPlace = new THREE.Vector3();
+const _hangCarry = new THREE.Vector3();
 const _hangSeat = new THREE.PerspectiveCamera();
 
 export const BLACK_HOLE_TRANSCENDENCE_CONFIG = {
@@ -889,9 +890,11 @@ export function updateBlackHoleTranscendenceEnvironment(group, delta, time, came
     // hold eases onto the gaze: inside, the tunnel is wherever the eye looks (and the dome and
     // far stars stop drawing on exactly that promise). Identical to the render camera otherwise.
     // THE HOLE HANGS IN ONE PLACE (odyssey-great-hole-place.js): seated on the line to its one place in
-    // the world up to orb 48, and eased onto that lock across the run-in to the mouth.
+    // the world up to orb 48, and eased onto that lock across the run-in to the mouth. Moved with the
+    // eye's carry on chapter 6's longer rail (path-utils resolveRailCarry), as chapter 6 draws it.
     const hangPlace = greatHoleHangs() && camera?.isCamera
-        ? resolveGreatHolePlace(chapterPositions, _hangPlace) : null;
+        ? resolveGreatHolePlace(chapterPositions, _hangPlace, resolveRailCarry(camera, cameraProgress, _hangCarry))
+        : null;
     const lockCamera = resolveGreatHoleHangingSeat(
         resolveFallLockCamera(resolveCloseUpLockCamera(camera, fall.portal), fall.portal),
         hangPlace,

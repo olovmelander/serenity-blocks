@@ -21,7 +21,9 @@ import {
     SUMMIT_EARTH_REVEAL,
     updateCosmicExpanseEnvironment,
 } from '../../src/rendering/odyssey/chapter-environments/cosmic-expanse.js';
-import { getChapterPathRange, getOdysseyPathCurve } from '../../src/rendering/odyssey/path-utils.js';
+import {
+    getChapterPathRange, getOdysseyPathCurve, resolveRailCarry,
+} from '../../src/rendering/odyssey/path-utils.js';
 import {
     ORBIT_EARTH,
     createOrbitEarth,
@@ -37,7 +39,7 @@ describe('the ringed giant fades up at its one place, once the view is off the E
     const span = cp[6] - cp[5];
     const revealStart = cp[5] - (cp[5] - cp[4]) * SUMMIT_EARTH_REVEAL.startBeforeBoundary;
     const env = createCosmicExpanseEnvironment({ particleCount: 200 });
-    const range = getChapterPathRange(6);
+    const range = getChapterPathRange(6, { raw: true });
     env.position.set(range.center.x, range.center.y, range.center.z);
     env.userData.yStart = range.start.y;
     env.userData.yEnd = range.end.y;
@@ -74,7 +76,9 @@ describe('the ringed giant fades up at its one place, once the view is off the E
             rings: extent(rings),
             body: extent(body),
             opacity: giant.userData.planet.material.opacity,
-            world: giant.getWorldPosition(new THREE.Vector3()),
+            // In today's picture: the far scene keeps pace with the eye on chapter 6's longer rail
+            // (odyssey-space-stretch.js), drawn the eye's carry from today's place.
+            world: giant.getWorldPosition(new THREE.Vector3()).sub(resolveRailCarry(cam, p)),
         };
     };
 

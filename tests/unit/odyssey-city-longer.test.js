@@ -19,13 +19,9 @@ import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
 import {
-    ODYSSEY_PATH_CURVE_TYPE,
-    ODYSSEY_PATH_TENSION,
-    getActiveOdysseyPathData,
     getChapterPathRange,
     getOdysseyPathCurve,
 } from '../../src/rendering/odyssey/path-utils.js';
-import { createOdysseyPathCurve } from '../../src/rendering/odyssey/odyssey-path-stretch.js';
 import {
     CH8_CITY_STRETCH,
     cityStretchArea,
@@ -36,6 +32,7 @@ import {
     railStretchArea,
     railStretchMeasure,
     railStretchProgress,
+    railStretchRanges,
     railStretchRate,
     railStretchReach,
 } from '../../src/rendering/odyssey/transitions/odyssey-rail-stretch.js';
@@ -60,8 +57,10 @@ const rig = createOdysseyCameraRig();
 const { cp, layout } = rig;
 const range = cityStretchRange(cp);
 const curve = getOdysseyPathCurve();
-const points = getActiveOdysseyPathData().controlPoints.map((pt) => new THREE.Vector3(pt.x, pt.y, pt.z));
-const plain = createOdysseyPathCurve(points, ODYSSEY_PATH_CURVE_TYPE, ODYSSEY_PATH_TENSION, null);
+// Today's rail under the city: since 2026-12-07 it is re-paced through chapter 6 (space's longer
+// rail, odyssey-space-stretch.js), so from the run-in on it is today's moved by one offset. The city's
+// stretch is measured against it, as it was against today's.
+const plain = curve.baseCurve;
 const CITY_ORBS = [57, 58, 59, 60];
 const L = curve.getLength();
 
@@ -137,7 +136,7 @@ describe("the city's schedule", () => {
         for (let p = 0; p <= 0.97; p += 0.0137) {
             [0.001, 0.0157, -0.004].forEach((d) => {
                 const target = p + d;
-                const touches = [foldStretchRange(cp), range].some((r) => Math.max(p, target) > r.a
+                const touches = railStretchRanges(cp).some((r) => Math.max(p, target) > r.a
                     && Math.min(p, target) < r.b);
                 if (!touches) expect(railStretchReach(p, target, cp)).toBe(target);
             });

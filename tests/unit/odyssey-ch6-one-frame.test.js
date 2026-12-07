@@ -13,7 +13,9 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { resolveChapterFramingForProgress } from '../../src/rendering/odyssey/OdysseyCameraController.js';
 import { createOdysseyCameraRig } from './helpers/odyssey-camera-rig.js';
-import { getChapterPathRange, getOdysseyPathCurve } from '../../src/rendering/odyssey/path-utils.js';
+import {
+    getChapterPathRange, getOdysseyPathCurve, resolveRailCarry,
+} from '../../src/rendering/odyssey/path-utils.js';
 import {
     createCosmicExpanseEnvironment,
     GALAXY_SKY_SEAT,
@@ -55,7 +57,8 @@ describe('Odyssey chapter 6 holds one frame (real camera, real heroes)', () => {
     const { cp, layout } = rig;
     const curve = getOdysseyPathCurve();
     const env = createCosmicExpanseEnvironment({ particleCount: 200 });
-    const range = getChapterPathRange(6);
+    // (On today's rail, where the chapter is authored: it is moved with the eye's carry.)
+    const range = getChapterPathRange(6, { raw: true });
     env.position.set(range.center.x, range.center.y, range.center.z);
     env.userData.yStart = range.start.y;
     env.userData.yEnd = range.end.y;
@@ -86,7 +89,8 @@ describe('Odyssey chapter 6 holds one frame (real camera, real heroes)', () => {
         return {
             cam,
             hole: at(blackHole.getWorldPosition(new THREE.Vector3())),
-            place: at(place),
+            // Its one place, moved with the eye's carry (the far scene keeps pace with the eye).
+            place: at(place.clone().add(resolveRailCarry(cam, p))),
             lock: at(resolveGreatHoleLockPosition(cam, new THREE.Vector3())),
             giant: at(giantWorld),
             // Half heights of the frame (ndc y): the giant's body, its outermost ring, the galaxy.

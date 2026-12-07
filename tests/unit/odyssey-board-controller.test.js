@@ -267,8 +267,9 @@ describe('OdysseyBoardController chapter framing', () => {
         const { controller, nodePosition } = createNavigationController();
         await expect(controller.travelToLevel(6)).resolves.toBe(true);
         // (520 ms until 2026-11-25: the settle into the close-up after a ride.)
+        // (railProgress: the orb's, so chapter 6's far scene keeps pace with the eye's glide there.)
         expect(controller.cameraController.focusOnNode)
-            .toHaveBeenCalledWith(nodePosition, ODYSSEY_ORB_GLIDE.settle, { viewDir: null });
+            .toHaveBeenCalledWith(nodePosition, ODYSSEY_ORB_GLIDE.settle, { viewDir: null, railProgress: 0.2 });
     });
 
     it('does not publish a panoramic arrival superseded during travel', async () => {
@@ -318,7 +319,8 @@ describe('OdysseyBoardController chapter framing', () => {
         expect(controller.cameraController.travelToPosition).not.toHaveBeenCalled();
         // One glide from close-up to close-up, timed by the way (a fixed 800 ms until 2026-11-25).
         const [, glide] = controller.cameraController.focusOnNode.mock.calls.at(-1);
-        expect(controller.cameraController.focusOnNode).toHaveBeenCalledWith(nodePosition, glide, { viewDir: null });
+        expect(controller.cameraController.focusOnNode)
+            .toHaveBeenCalledWith(nodePosition, glide, { viewDir: null, railProgress: 0.2 });
         expect(glide).toBeGreaterThanOrEqual(ODYSSEY_ORB_GLIDE.least);
         expect(glide).toBeLessThanOrEqual(ODYSSEY_ORB_GLIDE.most);
     });

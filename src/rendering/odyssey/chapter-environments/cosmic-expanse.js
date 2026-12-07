@@ -61,7 +61,10 @@ import {
 } from 'three/tsl';
 import { acquireChapterLight } from './shared/chapter-light-pool.js';
 import { getChapterTransitionForChapter } from './shared/chapter-profile.js';
-import { getActiveOdysseyChapterPositions, getChapterPathRange, getOdysseyPathCurve } from '../path-utils.js';
+import {
+    getActiveOdysseyChapterPositions, getChapterPathRange, getOdysseyRawPathCurve, resolveRailCarry,
+} from '../path-utils.js';
+import { OdysseyTodayCamera } from '../composition/odyssey-today-camera.js';
 import {
     createVoidSkyTSL,
     createBlackHoleTSLSteps,
@@ -362,6 +365,12 @@ const _omenShown = new THREE.Vector3();
 const _omenPlace = {
     x: 0, y: 0, z: 0, radius: 0,
 };
+// The hole's place shown by the other chapter, in today's picture (the record is the world's).
+const _omenBefore = {
+    x: 0, y: 0, z: 0, radius: 0, by: 0,
+};
+const _omenShownWorld = new THREE.Vector3();
+const NO_CARRY = Object.freeze(new THREE.Vector3());
 const _keyLocal = new THREE.Vector3();
 const _galaxyFacing = new THREE.Vector3();
 const _cometLight = new THREE.Vector3();
@@ -629,7 +638,9 @@ export function resolveOmenHandoffWindow(chapterPositions) {
  * @returns {THREE.Vector3} `out`
  */
 export function resolveSpineFramePoint(progress, seat, out) {
-    const curve = getOdysseyPathCurve();
+    // On today's rail: the chapter is drawn for today's camera and moved with the eye
+    // (updateCosmicExpanseEnvironment, THE FAR SCENE KEEPS PACE).
+    const curve = getOdysseyRawPathCurve();
     const at = THREE.MathUtils.clamp(progress, 0, 1);
     curve.getPointAt(at, out);
     curve.getTangentAt(at, _spineTangent).normalize();
@@ -657,7 +668,7 @@ const _omenPathSeat = { along: 0, up: 0, right: 0 };
  * @returns {THREE.Vector3} `out`
  */
 export function resolveOmenPathPlace(progress, handoffEnd, out) {
-    const ahead = Math.max(0, handoffEnd - progress) * getOdysseyPathCurve().getLength();
+    const ahead = Math.max(0, handoffEnd - progress) * getOdysseyRawPathCurve().getLength();
     const k = (OMEN_SPINE_ANCHOR.along + ahead) / OMEN_SPINE_ANCHOR.along;
     _omenPathSeat.along = OMEN_SPINE_ANCHOR.along * k;
     _omenPathSeat.up = OMEN_SPINE_ANCHOR.up * k;
@@ -714,7 +725,8 @@ export function resolveCh6HeroPlaces(chapterPositions) {
     if (!handoff) return null;
     const ch6Start = chapterPositions[5];
     const span = chapterPositions[6] - ch6Start;
-    const curve = getOdysseyPathCurve();
+    // Today's places, on today's rail (the chapter is moved with the eye as a whole).
+    const curve = getOdysseyRawPathCurve();
     const key = `${handoff.end}|${ch6Start}|${span}`;
     if (_heroPlaces.curve !== curve || _heroPlaces.key !== key) {
         resolveSpineFramePoint(handoff.end, OMEN_SPINE_ANCHOR, _heroPlaces.omen);
@@ -1241,7 +1253,9 @@ export function* buildCosmicExpanseEnvironmentSteps(options = {}) {
     group.userData.chapterId = 6;
     group.userData.yStart = COSMIC_EXPANSE_CONFIG.yStart;
     group.userData.yEnd = COSMIC_EXPANSE_CONFIG.yEnd;
-    const chapterRange = getChapterPathRange(6);
+    // On today's rail: the chapter is authored there, drawn for today's camera and moved with
+    // the eye (updateCosmicExpanseEnvironment, THE FAR SCENE KEEPS PACE).
+    const chapterRange = getChapterPathRange(6, { raw: true });
     const fallbackCenterY = (COSMIC_EXPANSE_CONFIG.yStart + COSMIC_EXPANSE_CONFIG.yEnd) / 2;
     const chapterCenterY = chapterRange?.center.y ?? fallbackCenterY;
     if (chapterRange) {
@@ -1626,6 +1640,9 @@ export function* buildCosmicExpanseEnvironmentSteps(options = {}) {
         });
     });
 
+    // Where the group stands for today's camera; each update moves it on by the eye's carry.
+    group.userData.restPosition = group.position.clone();
+    group.userData.lensCarry = new THREE.Vector3();
     return group;
 }
 
@@ -2651,8 +2668,101 @@ function setupCosmicLighting(group) {
     group.add(rimLight);
 }
 
+const _railCarry = new THREE.Vector3();
+const _motesOrigin = new THREE.Vector3();
+
+/**
+ * CHAPTER 6 IS LONGER IN SPACE (2026-12-07, odyssey-space-stretch.js): THE FAR SCENE KEEPS PACE.
+ * The chapter's rail is today's re-paced (odyssey-space-repaced-curve.js), and the eye on it stands
+ * `carry` from where it would stand on today's rail (path-utils resolveRailCarry). The whole
+ * chapter is authored on today's rail; it is drawn for TODAY'S CAMERA (the render camera moved
+ * back by the carry: composition/odyssey-today-camera.js) and then moved on by the carry, so from
+ * every eye it is today's picture: the heroes, the hanging hole, the nebulae and the far dust hold
+ * the frames the owner signed off, while the rail and the orbs are the longer rail's. The near
+ * dust (the motes) is the longer rail's too: world-fixed where the eye really is, so it streams
+ * past at the eye's own speed. The lens target is published in the world, carry and all.
+ *
+ * Manager calls update(group, delta, time, camera, cameraProgress, directorState).
+ */
 export function updateCosmicExpanseEnvironment(group, delta, time, camera = null, ...updateArgs) {
-    // Manager calls update(group, delta, time, camera, cameraProgress, directorState).
+    const [cameraProgress = null] = updateArgs;
+    const { restPosition: rest, lensCarry, lensWorldPos: lens } = group.userData;
+    const carry = camera?.position
+        ? resolveRailCarry(camera, cameraProgress, _railCarry)
+        : _railCarry.set(0, 0, 0);
+    if (rest) group.position.copy(rest);
+    // (Last frame's carry out of the lens first: the body does not write it on every path.)
+    if (lens && lensCarry) lens.sub(lensCarry);
+    // What the body shares with chapter 7 in the world it moves by this (the hole's hand-over).
+    (group.userData.eyeCarry ??= new THREE.Vector3()).copy(carry);
+    updateCosmicExpanseForToday(group, delta, time, todayEye(group, camera, carry), ...updateArgs);
+    if (rest) group.position.copy(rest).add(carry);
+    if (lens && lensCarry) {
+        lens.add(carry);
+        lensCarry.copy(carry);
+    }
+    updateCh6SpaceMotes(group, camera, cameraProgress, delta, carry);
+}
+
+/** A place shown in the world (the hole's hand-over record), moved back by the carry into `out`. */
+function todayPlaceOf(shown, carry, out) {
+    out.x = shown.x - carry.x;
+    out.y = shown.y - carry.y;
+    out.z = shown.z - carry.z;
+    out.radius = shown.radius;
+    out.by = shown.by;
+    return out;
+}
+
+/**
+ * The eye moved back by the carry: TODAY'S CAMERA for a camera (with the cameras hung on it), and a
+ * bare position for a bare eye (a probe: the tests' and the tools' eyes without a view).
+ */
+function todayEye(group, camera, carry) {
+    const { userData } = group;
+    if (camera?.isCamera) {
+        if (!userData.todayCamera) userData.todayCamera = new OdysseyTodayCamera();
+        return userData.todayCamera.pose(camera, carry);
+    }
+    if (!camera?.position) return camera;
+    if (!userData.todayProbe) userData.todayProbe = new THREE.Object3D();
+    userData.todayProbe.position.copy(camera.position).sub(carry);
+    return userData.todayProbe;
+}
+
+/**
+ * SPACE THAT MOVES PAST YOU (odyssey-space-motes.js): in once the Earth has fallen away, pulled
+ * toward the hole as it rises, gone before the mouth (the dive keeps its own light). World-fixed
+ * where the eye really is: the motes' field is moved back by the carry the group was moved on by.
+ */
+function updateCh6SpaceMotes(group, camera, cameraProgress, delta, carry) {
+    const { spaceMotes } = group.userData;
+    if (!spaceMotes) return;
+    const chapterPositions = getActiveOdysseyChapterPositions();
+    const chapterOpacity = group.userData.chapterOpacity ?? 1;
+    let motesReveal = 0;
+    let motesPull = 0;
+    if (camera && Number.isFinite(cameraProgress) && chapterPositions) {
+        const cp5 = chapterPositions[5];
+        const cp6 = chapterPositions[6];
+        motesReveal = rampBetween(cameraProgress, cp5 + SPACE_MOTES_STAGE.inFrom, cp5 + SPACE_MOTES_STAGE.inTo)
+            * (1 - rampBetween(cameraProgress, cp6 - SPACE_MOTES_STAGE.outFrom, cp6 - SPACE_MOTES_STAGE.outTo))
+            * chapterOpacity;
+        motesPull = rampBetween(cameraProgress, cp6 - SPACE_MOTES_STAGE.pullFrom, cp6 - SPACE_MOTES_STAGE.pullTo);
+    }
+    spaceMotes.mesh.position.copy(carry).negate();
+    updateSpaceMotes(spaceMotes, camera, _motesOrigin.copy(group.position).sub(carry), delta, {
+        reveal: motesReveal,
+        pull: motesPull,
+        hole: group.userData.lensWorldPos ?? null,
+    });
+}
+
+/**
+ * The chapter's update for TODAY'S CAMERA (updateCosmicExpanseEnvironment), with the group at its
+ * rest place: everything here is today's.
+ */
+function updateCosmicExpanseForToday(group, delta, time, camera = null, ...updateArgs) {
     const [cameraProgress = null, directorState = null] = updateArgs;
     const { uniforms } = group.userData;
     if (uniforms?.uTime) {
@@ -2948,7 +3058,11 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
         // hole is always at its place: the glide has nothing to do.
         if (liveJourney && omenShadowLive) {
             const glide = group.userData.omenGlide ?? (group.userData.omenGlide = createGreatHoleGlide());
-            const before = deepMove.settles ? null : greatHolePlaceShown(time);
+            // The record is the world's (chapter 7 draws in it): this body draws for today's camera,
+            // so the place shown is read and written moved by the eye's carry.
+            const carry = group.userData.eyeCarry ?? NO_CARRY;
+            const shown = deepMove.settles ? null : greatHolePlaceShown(time);
+            const before = shown ? todayPlaceOf(shown, carry, _omenBefore) : null;
             _omenShown.copy(blackHole.position).add(group.position);
             if (!before) {
                 endGreatHoleGlide(glide);
@@ -2971,7 +3085,7 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
                 blackHole.scale.multiplyScalar(Math.exp(glide.grow * left));
                 _omenShown.copy(blackHole.position).add(group.position);
             }
-            showGreatHolePlace(6, _omenShown, OMEN_SHADOW_RADIUS * blackHole.scale.x, time);
+            showGreatHolePlace(6, _omenShownWorld.copy(_omenShown).add(carry), OMEN_SHADOW_RADIUS * blackHole.scale.x, time);
         }
         // Square to the eye (ch7's great hole pose): the shadow faces the camera and the disk
         // band reads across the frame wherever the corridor turns.
@@ -3225,26 +3339,7 @@ export function updateCosmicExpanseEnvironment(group, delta, time, camera = null
 
     const chapterOpacity = group.userData.chapterOpacity ?? 1;
 
-    // SPACE THAT MOVES PAST YOU (odyssey-space-motes.js): in once the Earth has fallen away, pulled
-    // toward the hole as it rises, gone before the mouth (the dive keeps its own light).
-    const { spaceMotes } = group.userData;
-    if (spaceMotes) {
-        let motesReveal = 0;
-        let motesPull = 0;
-        if (camera && Number.isFinite(cameraProgress) && chapterPositions) {
-            const cp5 = chapterPositions[5];
-            const cp6 = chapterPositions[6];
-            motesReveal = rampBetween(cameraProgress, cp5 + SPACE_MOTES_STAGE.inFrom, cp5 + SPACE_MOTES_STAGE.inTo)
-                * (1 - rampBetween(cameraProgress, cp6 - SPACE_MOTES_STAGE.outFrom, cp6 - SPACE_MOTES_STAGE.outTo))
-                * chapterOpacity;
-            motesPull = rampBetween(cameraProgress, cp6 - SPACE_MOTES_STAGE.pullFrom, cp6 - SPACE_MOTES_STAGE.pullTo);
-        }
-        updateSpaceMotes(spaceMotes, camera, group.position, delta, {
-            reveal: motesReveal,
-            pull: motesPull,
-            hole: group.userData.lensWorldPos ?? null,
-        });
-    }
+    // (The motes, the near dust, are drawn for the real eye: updateCh6SpaceMotes.)
     // THE VOID SKY OWNS THE BACKGROUND BEFORE THE WORLD LETS GO (seamless pass). It used to
     // ride `spaceArrival` too, which is still ~0.52 at p 0.7765 — the frame the One World
     // switches off — so the colour behind the departing sky changed from the world's to the

@@ -24,6 +24,7 @@ import {
     getActiveOdysseyChapterPositions,
     getChapterPathRange,
     getOdysseyPathCurve,
+    getOdysseySpaceOffsetAt,
 } from '../../src/rendering/odyssey/path-utils.js';
 import {
     ODYSSEY_ACTS,
@@ -148,7 +149,8 @@ describe('Odyssey chapter 6 hero framing (real camera + real spline)', () => {
     const ch6End = chapterPositions[6];
 
     const env = createCosmicExpanseEnvironment({ particleCount: 200 });
-    const range = getChapterPathRange(6);
+    // (On today's rail, where the chapter is authored: it is moved with the eye's carry.)
+    const range = getChapterPathRange(6, { raw: true });
     env.position.set(range.center.x, range.center.y, range.center.z);
     env.userData.yStart = range.start.y;
     env.userData.yEnd = range.end.y;
@@ -222,6 +224,10 @@ describe('Odyssey chapter 6 hero framing (real camera + real spline)', () => {
     // named "path-locked" hold the hole it replaced, which `?odysseyHoleHangs=0` still shows.
     afterEach(() => setGreatHoleHangs(null));
     const place = resolveGreatHolePlace(chapterPositions, new THREE.Vector3());
+    // CHAPTER 6 IS LONGER IN SPACE (odyssey-space-stretch.js): the far scene keeps pace with the eye,
+    // drawn its carry from today's place (a bare camera's carry is the rail's offset at its progress).
+    const carryAt = (p) => getOdysseySpaceOffsetAt(p, new THREE.Vector3());
+    const placeAt = (p) => place.clone().add(carryAt(p));
 
     // The entry over the Earth, on the rail's own camera.
     const entryComposition = () => {
@@ -280,7 +286,7 @@ describe('Odyssey chapter 6 hero framing (real camera + real spline)', () => {
         // closes on it: the rail test below).
         const entry = entryComposition();
         const toHole = entry.heroes.blackHole.clone().sub(entry.cam.position);
-        expect(toHole.angleTo(place.clone().sub(entry.cam.position))).toBeLessThan(1e-6);
+        expect(toHole.angleTo(placeAt(ch6Start).sub(entry.cam.position))).toBeLessThan(1e-6);
         expect(Math.abs(entry.bh.x), `entry ndcX ${entry.bh.x.toFixed(2)}`).toBeLessThan(0.3);
         expect(entry.bh.y, `entry ndcY ${entry.bh.y.toFixed(2)}`).toBeGreaterThan(-0.4);
         expect(entry.bh.y, `entry ndcY ${entry.bh.y.toFixed(2)}`).toBeLessThan(0.1);
@@ -357,6 +363,9 @@ describe('Odyssey chapter 6 hero framing (real camera + real spline)', () => {
             return {
                 ...project(frame, world, 16 / 9),
                 world,
+                // Its place in today's picture (the far scene keeps pace with the eye).
+                today: world.clone().sub(carryAt(progress)),
+                todayEye: frame.camPos.clone().sub(carryAt(progress)),
                 camPos: frame.camPos.clone(),
                 quaternion: giant.getWorldQuaternion(new THREE.Quaternion()),
                 opacity: giant.userData.planet.material.opacity,
@@ -369,7 +378,7 @@ describe('Odyssey chapter 6 hero framing (real camera + real spline)', () => {
         const first = measure(revealStart);
         expect(measure(cpAll[5] + span * DEEP_SPACE_BEATS.giant[0]).opacity).toBeLessThan(0.01);
         expect(measure(cpAll[5] + span * DEEP_SPACE_BEATS.giant[1]).opacity).toBeGreaterThan(0.95);
-        expect(first.world.distanceTo(places.planet)).toBeLessThan(1e-6);
+        expect(first.today.distanceTo(places.planet)).toBeLessThan(1e-6);
         // At its seat's own moment, on the rail's own frame (`bare`): lower right, clear of the rail,
         // and a large planet (its world radius reads at ~6 deg; ~9 at the nearer seat it had until
         // 2026-12-07, where its rings ran off the frame).
@@ -386,13 +395,14 @@ describe('Odyssey chapter 6 hero framing (real camera + real spline)', () => {
             const orb = measure(p, true);
             // ONE place, ONE pole, ONE size — on the rail and with the eye off it.
             expect(orb.world.distanceTo(r.world), `orb eye moved it ${where}`).toBeLessThan(1e-6);
-            expect(r.world.distanceTo(places.planet), `moved ${where}`).toBeLessThan(1e-6);
+            expect(r.today.distanceTo(places.planet), `moved ${where}`).toBeLessThan(1e-6);
             expect(r.quaternion.angleTo(first.quaternion), `turned ${where}`).toBeLessThan(1e-6);
             expect(r.scale).toBeCloseTo(first.scale, 9);
-            // Against the sky it moves only by the parallax of the camera's own travel.
+            // Against the sky it moves only by the parallax of the camera's own travel (today's: the
+            // far scene keeps pace with the eye on the longer rail).
             const step = r.world.clone().sub(r.camPos).normalize()
                 .angleTo(prev.world.clone().sub(prev.camPos).normalize());
-            const parallax = r.camPos.distanceTo(prev.camPos) / Math.min(r.dist, prev.dist);
+            const parallax = r.todayEye.distanceTo(prev.todayEye) / Math.min(r.dist, prev.dist);
             expect(step, `slid against the sky ${where}`).toBeLessThanOrEqual(parallax * 1.02 + 1e-9);
             if (p >= cpAll[5]) {
                 expect(r.behind, `behind ${where}`).toBe(false);
@@ -412,24 +422,26 @@ describe('Odyssey chapter 6 hero framing (real camera + real spline)', () => {
         // still the path's: it closes as fast as the rail runs and only grows.
         const handoff = resolveOmenHandoffWindow(chapterPositions);
         const pathLength = getOdysseyPathCurve().getLength();
-        const toPlace = (cam) => place.clone().sub(cam.position);
+        const toPlace = (cam, p) => placeAt(p).sub(cam.position);
         const first = omenAt(ch6Start, false, true);
         let prev = { ...first, p: ch6Start };
         for (let p = ch6Start + 0.003; p < handoff.start; p += 0.003) {
             const r = omenAt(p, false, true);
             const where = `@p=${p.toFixed(4)}`;
             const dir = r.world.clone().sub(r.cam.position);
-            expect(dir.angleTo(toPlace(r.cam)), `off its place ${where}`).toBeLessThan(1e-6);
+            expect(dir.angleTo(toPlace(r.cam, p)), `off its place ${where}`).toBeLessThan(1e-6);
             // From an orb's close-up too: the eye off the rail and turned away.
             const orb = omenAt(p, true);
             expect(
-                orb.world.clone().sub(orb.cam.position).angleTo(toPlace(orb.cam)),
+                orb.world.clone().sub(orb.cam.position).angleTo(toPlace(orb.cam, p)),
                 `off its place from the orb eye ${where}`,
             ).toBeLessThan(1e-6);
-            // Against the sky it moves only by the parallax of the camera's own travel.
+            // Against the sky it moves only by the parallax of the camera's own travel (today's
+            // travel: the far scene keeps pace with the eye on the longer rail).
             const step = dir.angleTo(prev.world.clone().sub(prev.cam.position));
-            const parallax = r.cam.position.distanceTo(prev.cam.position)
-                / Math.min(toPlace(r.cam).length(), toPlace(prev.cam).length());
+            const parallax = r.cam.position.clone().sub(carryAt(p))
+                .distanceTo(prev.cam.position.clone().sub(carryAt(prev.p)))
+                / Math.min(toPlace(r.cam, p).length(), toPlace(prev.cam, prev.p).length());
             expect(step, `slid against the sky ${where}`).toBeLessThanOrEqual(parallax * 1.02 + 1e-9);
             // It closes on the eye as fast as the rail runs, and only grows; ahead and in frame.
             const travelled = (p - prev.p) * pathLength;
@@ -444,10 +456,12 @@ describe('Odyssey chapter 6 hero framing (real camera + real spline)', () => {
         // At the hand-over it IS chapter 7's hole: on the lock of the seat that hangs (the same seat
         // chapter 7 holds it on up to orb 48), at ch7's size.
         const atEnd = omenAt(handoff.end);
-        const seat = resolveGreatHoleHangingSeat(atEnd.cam, place, 0, new THREE.PerspectiveCamera(), atEnd.cam.up);
+        const seat = resolveGreatHoleHangingSeat(
+            atEnd.cam, placeAt(handoff.end), 0, new THREE.PerspectiveCamera(), atEnd.cam.up,
+        );
         expect(seat).not.toBe(atEnd.cam);
         expect(atEnd.world.distanceTo(resolveGreatHoleLockPosition(seat, new THREE.Vector3()))).toBeLessThan(1e-3);
-        expect(atEnd.world.clone().sub(atEnd.cam.position).angleTo(toPlace(atEnd.cam))).toBeLessThan(1e-6);
+        expect(atEnd.world.clone().sub(atEnd.cam.position).angleTo(toPlace(atEnd.cam, handoff.end))).toBeLessThan(1e-6);
         expect(atEnd.scale).toBeCloseTo(GREAT_HOLE_LOCK.shadowRadius / OMEN_SHADOW_RADIUS, 6);
         // One size in the world (overhaul 2026-10-20): it grows on screen by approach alone —
         // a great black hole from the first frame (~6 deg), ~1.3x by the lock, no scripted swell.
@@ -567,6 +581,10 @@ describe('Odyssey chapter 6 hero framing (real camera + real spline)', () => {
         // drawn end (it tapers out at the path horizon, odyssey-path-horizon.js) met the shadow
         // 0.8-1.1 shadow radii below its centre all chapter; the hole now sits where that end
         // points. From the chapter's first stretch to its last node the end stays in the middle.
+        // CHAPTER 6 IS LONGER IN SPACE (2026-12-07, odyssey-space-stretch.js): the hole keeps pace
+        // with the eye and the rail is longer, so its end is farther off than the hole's place in
+        // today's picture: up to 0.53 radii from the middle at the chapter's start (0.35 on today's
+        // rail), closing on today's from orb 46 to orb 48.
         const { levelPositions } = layout;
         const lastNode = Math.max(...levelPositions.filter((x) => x > ch6Start && x < ch6End - 1e-6));
         const curve = getOdysseyPathCurve();
@@ -582,7 +600,7 @@ describe('Odyssey chapter 6 hero framing (real camera + real spline)', () => {
             );
             // In shadow radii from the hole's centre (x aspect-corrected).
             const off = Math.hypot(((end.x - hole.x) * 16) / 9, end.y - hole.y) / radius;
-            expect(off, `rail end ${off.toFixed(2)} radii off the centre @p=${p.toFixed(4)}`).toBeLessThan(0.4);
+            expect(off, `rail end ${off.toFixed(2)} radii off the centre @p=${p.toFixed(4)}`).toBeLessThan(0.55);
         }
     });
 

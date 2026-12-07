@@ -226,7 +226,7 @@ describe('on the real chapter 6', () => {
     const rig = createOdysseyCameraRig();
     const { cp } = rig;
     const env = createCosmicExpanseEnvironment({ particleCount: 200 });
-    const range = getChapterPathRange(6);
+    const range = getChapterPathRange(6, { raw: true });
     env.position.set(range.center.x, range.center.y, range.center.z);
     env.userData.yStart = range.start.y;
     env.userData.yEnd = range.end.y;

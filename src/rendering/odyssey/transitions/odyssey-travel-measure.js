@@ -20,13 +20,15 @@
  * The same holds going down (orb 11 back to 10 is a dive in).
  *
  * The camera controller eases its trips in `journeyTravelMeasure` (the plunge's measure plus the
- * breach's, plus the city's longer rail), and the board adds `journeyTravelExtraMs`. Pure.
+ * breach's, plus the city's and chapter 6's longer rails), and the board adds
+ * `journeyTravelExtraMs`. Pure.
  */
 import { ODYSSEY_BREACH_P } from '../world/odyssey-world-height.js';
 import {
     plungeTravelExtraMs, plungeTravelMeasure, plungeTravelTouches,
 } from './odyssey-black-hole-fall.js';
 import { cityStretchArea, cityStretchRange } from './odyssey-city-stretch.js';
+import { spaceStretchArea, spaceStretchRange } from './odyssey-space-stretch.js';
 
 export const BREACH_TRAVEL = Object.freeze({
     /** How much more a unit of progress near the surface weighs than open path. */
@@ -91,9 +93,10 @@ export function breachTravelArea(p, at = ODYSSEY_BREACH_P) {
 
 /**
  * The journey's travel measure at progress `p`: progress plus the plunge's and the breach's extra
- * weight up to it, and the city's longer rail's extra world (odyssey-city-stretch.js: a trip along
- * it eases in the world, as one through the fold does) (monotone, so it inverts). A trip eased in
- * this measure slows at all of them.
+ * weight up to it, and the extra world of the city's and chapter 6's longer rails
+ * (odyssey-city-stretch.js, odyssey-space-stretch.js: a trip along them eases in the world, as one
+ * through the fold does) (monotone, so it inverts). A trip eased in this measure slows at all of
+ * them.
  * @param {number} p path progress
  * @param {number[]} chapterPositions live chapter boundaries
  * @returns {number}
@@ -101,7 +104,7 @@ export function breachTravelArea(p, at = ODYSSEY_BREACH_P) {
 export function journeyTravelMeasure(p, chapterPositions) {
     if (!Number.isFinite(p)) return p;
     return plungeTravelMeasure(p, chapterPositions) + breachTravelArea(p)
-        + cityStretchArea(p, chapterPositions);
+        + cityStretchArea(p, chapterPositions) + spaceStretchArea(p, chapterPositions);
 }
 
 /**
@@ -140,10 +143,35 @@ export function cityTravelTouches(p0, p1, chapterPositions) {
     return Math.max(p0, p1) > r.a && Math.min(p0, p1) < r.b;
 }
 
-/** Whether a trip passes through any weighted stretch (the plunge's, the breach's or the city's). */
+/** Whether a trip passes through chapter 6's longer rail. */
+export function spaceTravelTouches(p0, p1, chapterPositions) {
+    const r = spaceStretchRange(chapterPositions);
+    if (!r || !Number.isFinite(p0) || !Number.isFinite(p1)) return false;
+    return Math.max(p0, p1) > r.a && Math.min(p0, p1) < r.b;
+}
+
+/**
+ * CHAPTER 6 IS LONGER IN SPACE (2026-12-07, odyssey-space-stretch.js): how far apart two places
+ * are for a trip's time, in progress with chapter 6's extra world in it (plain progress anywhere
+ * else: the plunge, the breach and the city are given their time on top, journeyTravelExtraMs).
+ * @param {number} p0
+ * @param {number} p1
+ * @param {number[]} chapterPositions
+ * @returns {number} >= 0
+ */
+export function spaceTravelDistance(p0, p1, chapterPositions) {
+    const a = Number.isFinite(p0) ? p0 : 0;
+    const b = Number.isFinite(p1) ? p1 : 0;
+    return Math.abs((b + spaceStretchArea(b, chapterPositions)) - (a + spaceStretchArea(a, chapterPositions)));
+}
+
+/**
+ * Whether a trip passes through any weighted stretch (the plunge's, the breach's, the city's or
+ * chapter 6's).
+ */
 export function journeyTravelTouches(p0, p1, chapterPositions) {
     return plungeTravelTouches(p0, p1, chapterPositions) || breachTravelTouches(p0, p1)
-        || cityTravelTouches(p0, p1, chapterPositions);
+        || cityTravelTouches(p0, p1, chapterPositions) || spaceTravelTouches(p0, p1, chapterPositions);
 }
 
 /**
