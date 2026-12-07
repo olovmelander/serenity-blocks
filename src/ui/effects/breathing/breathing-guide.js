@@ -470,6 +470,20 @@ export class BreathingGuide {
         return coarse && QUALITY_ORDER.indexOf(name) > QUALITY_ORDER.indexOf('Low') ? 'Low' : name;
     }
 
+    /**
+     * A parked stage built at another Graphics quality goes, so the practice that wants it next
+     * builds at the tier now chosen; a parked stage used to carry the old tier into every practice
+     * started within STAGE_IDLE_MS. Asked only as a practice starts or a world is prepared, never
+     * mid-practice (paused, or back from over the theme): rebuilding then would blink the world,
+     * so the new tier waits for the next practice.
+     */
+    _dropStaleStage() {
+        const { stage } = this;
+        if (!stage || stage.running || stage.qualityName === this._resolveQuality()) return;
+        this.stage = null;
+        try { stage.dispose(); } catch { /* a half-built renderer may already be gone */ }
+    }
+
     // ── Lifecycle ───────────────────────────────────────────────────────────
 
     start() {
@@ -490,6 +504,7 @@ export class BreathingGuide {
         // Next frame, so the entrance transition has a starting state to leave.
         this._later(() => this.root.classList.add('is-open'), 20);
         this._syncLayout();
+        this._dropStaleStage();
         // Not placed yet: _applyPlace attaches the world, or veils the theme.
         this._veiled = null;
         this._applyPlace();
@@ -726,6 +741,7 @@ export class BreathingGuide {
         const warm = (stage) => {
             Promise.resolve(stage.prepare?.(worldId)).catch((error) => this._stageFailed(error, stage));
         };
+        this._dropStaleStage();
         if (this.stage) {
             warm(this.stage);
             return;

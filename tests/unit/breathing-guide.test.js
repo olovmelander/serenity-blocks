@@ -66,9 +66,13 @@ beforeEach(async () => {
                 if (stageFails) throw new Error('no GPU');
                 this.container = container;
                 this.options = options;
-                ['setFocus', 'setSessionPhase', 'setBreath', 'stop', 'dispose'].forEach((name) => { this[name] = vi.fn(); });
+                // As the real stage: the tier it was built at, and whether its loop runs.
+                this.qualityName = options.quality;
+                this.running = false;
+                ['setFocus', 'setSessionPhase', 'setBreath', 'dispose'].forEach((name) => { this[name] = vi.fn(); });
+                this.stop = vi.fn(() => { this.running = false; });
                 this.setWorld = vi.fn(() => Promise.resolve());
-                this.start = vi.fn(() => Promise.resolve());
+                this.start = vi.fn(() => { this.running = true; return Promise.resolve(); });
                 this.prepare = vi.fn(() => Promise.resolve());
                 this.prepareNext = vi.fn(() => Promise.resolve());
                 stages.push(this);
@@ -313,6 +317,69 @@ describe('breathing guide and its world', () => {
         frame(2500);
         expect(text(guide.phaseWord)).toBe('Breathe in');
         expect(Number(guide.root.style['--breath'])).toBeGreaterThan(0);
+    });
+
+    describe('a Graphics quality chosen since the stage was built', () => {
+        const chooseTier = (effectQuality) => { win.settingsManager = { get: () => ({ effectQuality }) }; };
+
+        it('builds the next practice at the new tier instead of on the parked stage', async () => {
+            guide.start();
+            await settle();
+            guide.stop();
+            chooseTier('Low');
+            guide.start();
+            await settle();
+            expect(stages).toHaveLength(2);
+            expect(stages[0].dispose).toHaveBeenCalledOnce();
+            expect(stages[1].options.quality).toBe('Low');
+            expect(guide.stage).toBe(stages[1]);
+            expect(stages[1].start).toHaveBeenCalledOnce();
+        });
+
+        it('keeps the parked stage when the tier is the same', async () => {
+            guide.start();
+            await settle();
+            guide.stop();
+            guide.start();
+            await settle();
+            expect(stages).toHaveLength(1);
+            expect(stages[0].dispose).not.toHaveBeenCalled();
+        });
+
+        it('never rebuilds mid-practice: paused, or back from over the theme', async () => {
+            guide.setVeilAllowed(true);
+            guide.start();
+            await settle();
+            chooseTier('Low');
+            guide.pause();
+            guide.resume();
+            guide._act('place');
+            expect(guide.isOverTheme).toBe(true);
+            guide._act('place');
+            await settle();
+            expect(guide.isOverTheme).toBe(false);
+            expect(stages).toHaveLength(1);
+            expect(stages[0].dispose).not.toHaveBeenCalled();
+            // The new tier waits for the next practice.
+            guide.stop();
+            guide.start();
+            await settle();
+            expect(stages).toHaveLength(2);
+            expect(stages[1].options.quality).toBe('Low');
+        });
+
+        it('prepares a session\'s first world at the new tier too', async () => {
+            guide.start();
+            await settle();
+            guide.stop();
+            chooseTier('Ultra');
+            guide.prepare('zen-garden');
+            await settle();
+            expect(stages).toHaveLength(2);
+            expect(stages[0].dispose).toHaveBeenCalledOnce();
+            expect(stages[1].options.quality).toBe('Ultra');
+            expect(stages[1].prepare).toHaveBeenCalledWith('zen-garden');
+        });
     });
 
     it('drops a lost stage and builds a fresh one on the next start', async () => {
