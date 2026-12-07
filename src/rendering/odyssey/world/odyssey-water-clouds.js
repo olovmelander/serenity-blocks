@@ -79,6 +79,56 @@ export function selectWaterClouds(states, eye, inView, mirrorLevels, rows) {
         }
         if (best > 0) scratchPicks.push({ s, score: best });
     }
+    return writePicks(rows);
+}
+
+/**
+ * THE CLOUDS IN SNELL'S WINDOW (2026-12-07). Olov, from the climb: "the mountains and clouds ... that we see
+ * from under the surface ... does not look like the world above." The window drew a noise layer of its own;
+ * it now traces the sky's own masses, as the waters do, but their images seen straight up through the
+ * surface instead of mirrored in it. Pick the clouds whose image can be in view from an eye under the sea,
+ * largest on screen first, into the same rows as `selectWaterClouds`.
+ *
+ * A cloud seen from the surface over the eye at elevation e is refracted down into the cone of the window, to
+ * an angle from the zenith whose sine is cos(e) / eta, on its own bearing; the sphere tested against the
+ * frustum stands that way from the eye, as large as the cloud looks in the air (its image under water is
+ * never larger).
+ *
+ * @param {Array<object>} states the sky's clouds this frame (odyssey-clouds.js `states`)
+ * @param {{x:number,y:number,z:number}} eye the camera position, under the sea
+ * @param {(x:number, y:number, z:number, r:number) => boolean} inView a sphere-in-frustum test
+ * @param {number} seaLevel the sea's surface
+ * @param {Array<{x:number,y:number,z:number,w:number}>} rows 3 x WATER_CLOUD_SLOTS rows, written in place
+ * @param {number} [eta] water's refractive index against air
+ * @returns {number}
+ */
+export function selectWindowClouds(states, eye, inView, seaLevel, rows, eta = 1.333) {
+    scratchPicks.length = 0;
+    if (!(eye.y < seaLevel)) return 0;
+    const reach = 100;
+    for (let i = 0; i < states.length; i += 1) {
+        const s = states[i];
+        if (!MIRRORED.has(s.role) || s.cover < 0.25 || s.eaten > 0.6) continue;
+        const p = waterCloudProxy(s, scratchProxy);
+        const dx = p.x - eye.x;
+        const dy = p.y - seaLevel;
+        const dz = p.z - eye.z;
+        if (dy <= 0) continue;
+        const across = Math.max(Math.hypot(dx, dz), 1e-3);
+        const dist = Math.hypot(across, dy);
+        const sinT = Math.min(across / (dist * eta), 1);
+        const cosT = Math.sqrt(1 - (sinT * sinT));
+        const k = (reach * sinT) / across;
+        const r = (reach * Math.max(p.a, p.b, p.c)) / dist;
+        if (inView(eye.x + (dx * k), eye.y + (reach * cosT), eye.z + (dz * k), r + (reach * 0.02))) {
+            scratchPicks.push({ s, score: s.w / Math.max(dist, 1) });
+        }
+    }
+    return writePicks(rows);
+}
+
+/** Write the picks, largest first, as the shaders' rows; returns how many. */
+function writePicks(rows) {
     scratchPicks.sort((m, n) => n.score - m.score);
     const count = Math.min(scratchPicks.length, Math.floor(rows.length / 3));
     for (let i = 0; i < count; i += 1) {

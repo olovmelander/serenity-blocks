@@ -21,7 +21,10 @@ import { CLOUD_INSTANCE, createCloudGeometry, createCloudMaterial } from './odys
 import { CLOUD_TIERS, cloudTier, createOdysseyClouds } from './odyssey-clouds.js';
 import { createHighClouds } from './odyssey-high-clouds.js';
 import { seaFloorAt } from './odyssey-cloud-sea.js';
-import { WATER_CLOUD_SLOTS, selectWaterClouds, waterCloudProxy } from './odyssey-water-clouds.js';
+import {
+    WATER_CLOUD_SLOTS, selectWaterClouds, selectWindowClouds, waterCloudProxy,
+} from './odyssey-water-clouds.js';
+import { SNELL_WINDOW } from './odyssey-ocean-window.js';
 import { ODYSSEY_MASSIFS, ODYSSEY_SEA_LEVEL, odysseyWorldHeight } from './odyssey-world-height.js';
 import { getOdysseyPathPointAt } from '../path-utils.js';
 
@@ -445,9 +448,13 @@ describe('the tracer', () => {
         });
         distances.slice(1).forEach((d, k) => expect(d).toBeLessThan(distances[k] + 1400));
         expect(distances[0]).toBeGreaterThan(distances.at(-1));
-        // Under water there is no asking.
+        // Under water none is drawn, but where they are is still known: Snell's window shows them.
+        const drifting = sky.states.findIndex((s) => s.role === 'fair' && s.cover > 0.25);
+        expect(drifting).toBeGreaterThanOrEqual(0);
+        const before = { x: sky.states[drifting].x, z: sky.states[drifting].z };
         sky.update(200, camera, false);
         expect(sky.mesh.visible).toBe(false);
+        expect(Math.hypot(sky.states[drifting].x - before.x, sky.states[drifting].z - before.z)).toBeGreaterThan(1);
         sky.dispose();
         expect(CLOUD_INSTANCE.layout.length * 4).toBe(CLOUD_INSTANCE.stride);
     });
@@ -511,5 +518,39 @@ describe('the clouds in the water', () => {
         // Under the plane there is no mirror.
         expect(selectWaterClouds(states(400), { ...eye, y: 100 }, () => true, [ODYSSEY_SEA_LEVEL], rows)).toBe(0);
         expect(selectWaterClouds([], eye, () => true, [ODYSSEY_SEA_LEVEL], rows)).toBe(0);
+    });
+
+    it('seen from under the sea are the clouds Snell\'s window shows, each on its own bearing in the cone', () => {
+        const rows = rowsOf();
+        // The climb near orb 10, 16 u under the surface.
+        const eye = { x: -12, y: ODYSSEY_SEA_LEVEL - 16, z: -1 };
+        const all = states(400);
+        const n = selectWindowClouds(all, eye, () => true, ODYSSEY_SEA_LEVEL, rows);
+        expect(n).toBeGreaterThan(0);
+        expect(n).toBeLessThanOrEqual(WATER_CLOUD_SLOTS);
+        rows.slice(0, n * 3).forEach((r) => expect([r.x, r.y, r.z, r.w].every(Number.isFinite)).toBe(true));
+        // The rows hold the clouds where they stand: the shaders trace the ray refracted out into the air.
+        expect(rows[0].y).toBeGreaterThan(ODYSSEY_SEA_LEVEL);
+        // A cloud is tested where its image stands under the water: inside the window's cone, on the
+        // cloud's own bearing, its angle from the zenith the one the surface refracts its elevation to.
+        const fair = all.find((s) => s.role === 'fair' && s.cover > 0.5 && s.eaten < 0.3);
+        expect(fair).toBeDefined();
+        const p = waterCloudProxy(fair, {});
+        let seen = null;
+        selectWindowClouds([fair], eye, (x, y, z) => {
+            seen = { x: x - eye.x, y: y - eye.y, z: z - eye.z };
+            return true;
+        }, ODYSSEY_SEA_LEVEL, rows);
+        expect(seen).not.toBeNull();
+        const fromZenith = Math.atan2(Math.hypot(seen.x, seen.z), seen.y);
+        expect(fromZenith).toBeLessThan(Math.asin(1 / SNELL_WINDOW.eta));
+        const elevation = Math.atan2(p.y - ODYSSEY_SEA_LEVEL, Math.hypot(p.x - eye.x, p.z - eye.z));
+        expect(Math.sin(fromZenith)).toBeCloseTo(Math.cos(elevation) / SNELL_WINDOW.eta, 6);
+        expect(Math.atan2(seen.z, seen.x)).toBeCloseTo(Math.atan2(p.z - eye.z, p.x - eye.x), 6);
+        // Out of view, an eye over the sea, or an empty sky: none.
+        expect(selectWindowClouds(all, eye, () => false, ODYSSEY_SEA_LEVEL, rows)).toBe(0);
+        const overTheSea = { ...eye, y: ODYSSEY_SEA_LEVEL + 5 };
+        expect(selectWindowClouds(all, overTheSea, () => true, ODYSSEY_SEA_LEVEL, rows)).toBe(0);
+        expect(selectWindowClouds([], eye, () => true, ODYSSEY_SEA_LEVEL, rows)).toBe(0);
     });
 });

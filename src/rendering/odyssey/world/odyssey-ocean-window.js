@@ -9,21 +9,22 @@
  * folded into a cone 48.6 degrees wide over the eye: this module puts it there.
  *
  *   INSIDE THE WINDOW the view ray is refracted out through the rippled surface (water to air),
- *   and what it meets is drawn: the sky's own gradient with its pale horizon squeezed against the
- *   rim, drifting cloud, the island's shore, forest and massif standing in a band along the rim on
- *   the side they really lie (the land march the sea's mirror already uses, along the refracted
- *   ray instead of the reflected one), and the sun's glare, shattered by the ripples it comes
- *   through.
+ *   and what it meets is drawn: the dome's own sky with its pale horizon squeezed against the
+ *   rim and its high cloud, the sky's heaps where they stand, the island's shore, forest and
+ *   massif standing in a band along the rim on the side they really lie (marched over the surface
+ *   the ground draws, along the refracted ray, and painted by the ground's own rules), and the
+ *   sun's glare, shattered by the ripples it comes through (since 2026-12-07; the window drew a
+ *   cloud layer and a massif of its own before, and they did not look like the world above).
  *
  *   OUTSIDE IT the surface is a mirror of the water below (total internal reflection): the
  *   reflected ray's own dip picks the plate it shows, so every swell and ripple facet turns a
  *   different depth of water toward the eye and the mirror moves as the sea does.
  *
- * Built from the caller's own nodes (the world's sky, its land march, its plates), so the window
- * can never show a different world from the one the breach arrives in. Gated twice: by the tier
- * in JavaScript (the caller passes no `march` and the land is not built) and by a uniform the CPU
- * writes (`snellWindowGate`): deeper than `reach` the water between has taken the picture and the
- * window is the flat glow it always was, at no cost.
+ * Built from the caller's own nodes (the world's sky, its clouds, its land march, its plates), so
+ * the window can never show a different world from the one the breach arrives in. Gated twice: by
+ * the tier in JavaScript (the caller passes no `march` and the land is not built) and by a uniform
+ * the CPU writes (`snellWindowPresence`): deeper than `reach` the water between has taken the
+ * picture and the window is the flat glow it always was, at no cost.
  */
 import {
     If, atan, clamp, dot, exp, float, length, max, min, mix, normalize, reflect, refract, select, smoothstep, sqrt,
@@ -36,14 +37,36 @@ export const SNELL_WINDOW = Object.freeze({
     /** The eye's depth (u) the world shows in the window within; the picture fades over `fade`. */
     reach: 92,
     fade: 40,
-    /** The land march along the refracted ray: steps that grow with range, out to ~3.3 km. */
+    /**
+     * The land march along the refracted ray (2026-12-07), then `bisect` halvings of the step the
+     * land was met in (gotcha #186). The massif's skyline is ~1.1 km off: 14 steps growing x1.45
+     * put ~550 u between two looks there and drew it as a low block, and any step that grows with
+     * range alone (30 of x1.15: ~190 u there) passes over the summit's spires, so its top floated
+     * over a sliver of sky. Each step is `clearance` of the ray's height over the land under it
+     * (long over the sea and the sky, short where it skims the land), held between a floor, `least`
+     * (`low` of the range plus `plus` over the low land, `high` over the land above `from`) and a
+     * reach, `most`. Measured on the CPU against a 1 u march over the island's own heights from
+     * the climb, every bearing to 38 degrees up: 19 rays in 27,360 show sky for land (150 for 30
+     * steps of x1.15), none of them low, in ~20 steps on average. `ceiling`: over every summit
+     * (the hero's stands at ~958).
+     */
     march: Object.freeze({
-        steps: 14, firstStep: 12, stepGrowth: 1.45, soft: 7, ceiling: 1400,
+        steps: 32,
+        firstStep: 6,
+        soft: 7,
+        ceiling: 1000,
+        bisect: 5,
+        clearance: 0.6,
+        least: Object.freeze({
+            low: 0.12, high: 0.03, plus: 3, from: Object.freeze([420, 620]),
+        }),
+        most: Object.freeze({ share: 0.3, plus: 10 }),
     }),
-    /** The cloud the window shows: a drifting layer this far over the sea, puffs this size. */
-    cloud: Object.freeze({
-        height: 380, scale: 0.0013, drift: Object.freeze([0.0021, 0.0013]), edge: Object.freeze([0.50, 0.78]),
-    }),
+    /**
+     * Rays steeper than this (the sine of their elevation over the sea) meet no land and are not
+     * marched: from the whole climb the hero's summit stands 32-33 degrees (0.53) over the sea.
+     */
+    landTop: 0.62,
     /** The sun through the surface: a glare lobe and a core, in units of the sun's colour. */
     // (glare 0.55 -> 0.8, 2026-11-21: the window is the light source of the water under it.)
     sun: Object.freeze({ glare: 0.8, core: 3.2 }),
@@ -110,17 +133,29 @@ export function snellWindowLift(hazeY, zenithY, depthU, spec = SNELL_WINDOW) {
 
 /**
  * The window's picture for one fragment of the sea's underside.
+ *
+ * THE WORLD ABOVE, NOT A PICTURE OF ONE (2026-12-07). Olov, from the climb: "the mountains and
+ * clouds and the world that we see from under the surface ... does not look like the world above".
+ * The window drew a cloud layer of its own (value noise 380 u up), and a massif marched coarsely
+ * over the macro shape alone and painted in height bands: a low grey block under a sky the world
+ * above never had. Every part of it is now the world's own, met along the refracted ray: the
+ * dome's air and its high cloud (`airAt`, the function the dome draws, gotcha #137), the sky's
+ * heaps where they stand this frame (`cloudsAlong`), and the land as the ground draws it (`march`
+ * over the drawn surface, `landLit` with the massif's own snow).
+ *
  * @param {object} ctx TSL nodes and builders from the world's renderer
  * @param {*} ctx.incident unit vec3, from the eye to the surface
  * @param {*} ctx.normal unit vec3, the surface's normal (up)
  * @param {*} ctx.at vec3, the fragment's world position
  * @param {*} ctx.flat vec3, the flat window colour (what shows where the world does not)
  * @param {*} ctx.presence float uniform, `snellWindowPresence`
- * @param {*} ctx.time float uniform
  * @param {*} ctx.sunDir unit vec3 uniform
  * @param {*} ctx.sunColour vec3 uniform
- * @param {(dir: *) => *} ctx.skyAt the world's air in a direction
- * @param {*} ctx.noiseTex the world's tiling detail texture (b = value noise)
+ * @param {(dir: *) => *} ctx.skyAt the world's air in a direction (the gradient: the land's haze)
+ * @param {(dir: *, eye: *, opts: {air: *, lift: *, cloudGain: *}) => *} ctx.airAt the dome's sky in a
+ *   direction from an eye, its high cloud over it (`air` the gradient's, already read)
+ * @param {((O: *, R: *, sky: *, lift: *) => *)|null} [ctx.cloudsAlong] the sky's heaps met along a ray,
+ *   over `sky` (null: none)
  * @param {((P: *, R: *) => {tLand: *, landW: *})|null} [ctx.march] the land march (null: no land)
  * @param {((H: *, t: *, air: *) => *)|null} [ctx.landLit] the land's colour where the march lands
  * @returns {*} vec3 node (a var; built at the caller's Fn root)
@@ -154,46 +189,29 @@ export function snellWindowWorld(ctx, spec = SNELL_WINDOW) {
         )).toVar();
         // A soft rim edge on the window's own normal (not a switch on |refr|^2).
         const through = smoothstep(float(rimCos - 0.002), float(rimCos + 0.006), dot(I, ctx.normal));
-        const skyRaw = ctx.skyAt(airDir).toVar();
-        const sky = skyRaw.mul(lift).toVar();
-        // Cloud: one drifting layer, read where the refracted ray meets it. Two scales of the
-        // tile's value noise, so the puffs have lobes; lit from above, cool beneath.
-        const cl = spec.cloud;
-        // (By the level ray's height: the wobble then shifts a cloud ~60 u, not swaps it.)
-        const reachXZ = airDir.xz.div(max(levelDir.y, float(0.06))).mul(cl.height);
-        const cUv = ctx.at.xz.add(reachXZ).mul(cl.scale)
-            .add(vec2(ctx.time.mul(cl.drift[0]), ctx.time.mul(cl.drift[1])));
-        // THREE octaves, each on its own turned lattice. The tile's value noise has square cells:
-        // read on one grid (or with one octave carrying the shape) a cloud came out as a rounded
-        // square with the finer octave speckled inside it, which read as a texture tile on the
-        // window. No two of these lattices share an axis, and none carries the outline alone.
-        const turned = (uvIn, c, sn, k, ox, oy) => vec2(
-            uvIn.x.mul(c).sub(uvIn.y.mul(sn)),
-            uvIn.x.mul(sn).add(uvIn.y.mul(c)),
-        ).mul(k).add(vec2(ox, oy));
-        const cN = texture(ctx.noiseTex, turned(cUv, 0.956, 0.292, 1, 0, 0)).b.mul(0.40)
-            .add(texture(ctx.noiseTex, turned(cUv, 0.755, -0.656, 1.43, 0.37, 0.11)).b.mul(0.36))
-            .add(texture(ctx.noiseTex, turned(cUv, 0.292, 0.956, 2.9, 0.71, 0.53)).b.mul(0.24));
-        // (Softer with depth: the water between blurs a cloud into a paler patch of sky.)
-        const cover = smoothstep(float(cl.edge[0]), float(cl.edge[1]), cN)
-            .mul(smoothstep(float(0.03), float(0.16), levelDir.y))
-            .mul(ctx.presence.mul(0.75).add(0.25));
-        const cloudLit = mix(
-            vec3(0.80, 0.86, 0.95),
-            mix(ctx.sunColour, vec3(1, 1, 1), 0.5).mul(1.06),
-            smoothstep(float(cl.edge[0]), float(cl.edge[1] + 0.16), cN),
-        );
-        const world = mix(sky, cloudLit.mul(min(lift, float(spec.light.cloudLift))), cover.mul(0.9)).toVar();
+        // The air on the ray, as the gradient gives it (unlifted: the land's haze is this air).
+        const airRaw = ctx.skyAt(airDir).toVar();
+        // A cloud's own light is lifted less than the air behind it (`light.cloudLift`).
+        const cloudLift = min(lift, float(spec.light.cloudLift)).toVar();
+        // The sky as the dome draws it, its cirrus and altocumulus on their shells met from where the
+        // ray leaves the water (the high sky's own mips: this branch is on a uniform)...
+        const air = vec3(ctx.airAt(airDir, ctx.at, { air: airRaw, lift, cloudGain: cloudLift })).toVar();
+        // ...and the sky's heaps, each where it stands this frame, over it.
+        const world = vec3(ctx.cloudsAlong ? ctx.cloudsAlong(ctx.at, airDir, air, cloudLift) : air).toVar();
         if (ctx.march && ctx.landLit) {
             // The island, where the refracted ray runs into it: a band along the rim on its side.
             // Only where a level sea would let the ray out: a lone facet tilted into the window
             // far outside it shows sky (a glint), never a dark piece of land (a stain on the lid).
-            const { tLand, landW } = ctx.march(ctx.at, airDir);
-            const H = ctx.at.add(airDir.mul(tLand));
-            // (The level picture puts the island in the window's outer ~2 degrees: full weight across
+            // (The level picture puts the island in the window's outer degrees: full weight across
             // the rim and the crinkle's reach.)
-            const inWindow = smoothstep(float(rimCos - 0.045), float(rimCos - 0.01), ctx.incident.y);
-            world.assign(mix(world, ctx.landLit(H, tLand, skyRaw).mul(lift), landW.mul(inWindow)));
+            const inWindow = smoothstep(float(rimCos - 0.045), float(rimCos - 0.01), ctx.incident.y).toVar();
+            // Marched only by a ray low enough to meet the land (a branch per pixel: the march and
+            // the land's paint read their plates at level 0, gotcha #300).
+            If(airDir.y.lessThan(spec.landTop).and(inWindow.greaterThan(0.001)), () => {
+                const { tLand, landW } = ctx.march(ctx.at, airDir);
+                const H = ctx.at.add(airDir.mul(tLand)).toVar();
+                world.assign(mix(world, ctx.landLit(H, tLand, airRaw).mul(lift), landW.mul(inWindow)));
+            });
         }
         // The sun: its glare on the side of the window it stands, a hot core where a facet lines
         // the ray up with it (the ripples shatter it and it dances).
