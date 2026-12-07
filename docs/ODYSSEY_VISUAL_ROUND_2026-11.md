@@ -133,7 +133,9 @@ quota before its report, so this part is written from its code and from the lead
 - **The wheel at the end of the line** (`shared/odyssey-neon-wheel.tsl.js`): the last orb's own text
   is "the sun sets behind a lit ferris wheel". The city had the sun and no wheel. It stands on a low
   roof past the end of the rail, the sun at its shoulder: one quad and one small shader, lamps round
-  the rim that chase.
+  the rim that chase. 2026-12-07: the quad writes no depth, and the signs were drawn after it, so the
+  DROP screens behind it (one on the DROP tower) showed over its steel from the last orbs. Once the city is whole the
+  signs now draw before it, after the walls they hang on (`CH8_SIGNS_FIRST`, `urban-dreams.js`).
 - **Kept**: the avenue to the gridded spire on the sun, the puzzle's own billboards, the wet street.
 
 **Cost**: the city builds in 22 ms on the CPU on High (18 before; Medium 14 from 10, Low 8 from 5);
