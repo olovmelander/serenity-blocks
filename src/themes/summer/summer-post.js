@@ -9,6 +9,10 @@
  * in the scene pass from High up (`samples`, shared/scene-antialias.js; the lake's mirror
  * matches it), FXAA on a single-sampled pass. Low and Minimal draw the same scene directly
  * with ACES tone mapping (the canvas's MSAA).
+ *
+ * The bloom and the sun shafts are drawn at their own pace (shared/paced-passes.js): at most 120
+ * times a second, and at once when the lens moves. Drawn on every frame, their fifteen small
+ * passes took half a millisecond of a frame that lasts 2.7 (docs/theme-fleet-400/summer.md).
  */
 import * as THREE from 'three/webgpu';
 import {
@@ -20,6 +24,7 @@ import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { godrays } from 'three/addons/tsl/display/GodraysNode.js';
 import { bilateralBlur } from 'three/addons/tsl/display/BilateralBlurNode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { PacedPasses } from '../shared/paced-passes.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 import { summerTier } from './summer-quality.js';
 
@@ -89,6 +94,7 @@ export class SummerPost {
             return vec4(texel.mul(knee).mul(limit), 1);
         });
         this.bloomNode.setResolutionScale(this.tier.bloomScale);
+        this.paced = new PacedPasses().add(this.bloomNode).add(this.godraysNode).add(this.shaftsBlur);
         this.pipeline.outputColorTransform = false;
         const graded = Fn(() => {
             const toned = acesFilmicToneMapping(lit.add(this.bloomNode.rgb).max(0), this.uExposure).toVar();
@@ -177,8 +183,10 @@ export class SummerPost {
 
     render() {
         if (this.disposed) return;
-        if (this.pipeline) this.pipeline.render();
-        else {
+        if (this.pipeline) {
+            this.paced.begin(this.camera, this.renderer);
+            this.pipeline.render();
+        } else {
             const previousTone = this.renderer.toneMapping;
             const previousExposure = this.renderer.toneMappingExposure;
             try {
@@ -212,6 +220,7 @@ export class SummerPost {
         this.shaftsBlur?.dispose?.();
         disposeBloomNodeDeep(this.bloomNode);
         this.pipeline?.dispose();
+        this.paced = null;
         this.scenePass = null;
         this.godraysNode = null;
         this.shaftsBlur = null;

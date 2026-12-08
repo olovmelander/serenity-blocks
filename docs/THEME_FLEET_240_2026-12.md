@@ -1225,3 +1225,8 @@ Day 2 added: `conditions-day2.json`; `logs\nvidia-smi-1s-day2.csv`, `logs\trace-
 The reports under `reports/theme-fleet-bench/2026-12-03-perf-lidclosed-*` and `2026-12-04-perf-lidopen-*` hold each run's `meta.json`
 (commit, step, windows, conditions, the raw path), `summary.json` (per theme, with the GPU temperature,
 power, throttle seconds and foreign load during the cell) and `table.md`.
+
+## 15. The optimization pass (from 2026-12-08)
+
+One file per theme in [theme-fleet-400/](theme-fleet-400/), written on that theme's own branch: its before
+and after, what changed, and every change of its look. One file each, so the branches merge in any order.
