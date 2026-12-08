@@ -236,7 +236,10 @@ export class SummerAtmosphere {
             .add(light.uSunColor.mul(rays.mul(0.22)));
         const dome = new THREE.Mesh(this.own(new THREE.SphereGeometry(3200, 48, 24)), material);
         dome.name = 'SummerSky';
-        dome.renderOrder = -100;
+        // Drawn after the land and the lake (the lake's order is 2), behind them all: the depth
+        // test then leaves only the sky that shows to be shaded, in the frame and in the lake's
+        // mirror. Drawn first, as it was, every pixel of it was shaded and half of them covered.
+        dome.renderOrder = 3;
         dome.frustumCulled = false;
         dome.matrixAutoUpdate = false;
         this.sky = dome;

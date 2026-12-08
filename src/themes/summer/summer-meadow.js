@@ -25,6 +25,8 @@ import {
 import { drainSteps, stepClock } from '../shared/build-steps.js';
 
 const NEAR_VARIANTS = 2;
+/** Steps of depth nearestFirst() sorts the plants into: 256 to each doubling of the distance. */
+const DEPTH_STEPS = 2048;
 const { smoothstep: ramp } = THREE.MathUtils;
 
 function hash2(ix, iz, seed) {
@@ -72,8 +74,8 @@ export class SummerMeadow {
         };
         /** Flower counts by kind, for diagnostics and tests. */
         this.census = Object.fromEntries(SUMMER_FLOWERS.map((flower) => [flower.id, 0]));
-        const [x, , z] = summerEye(SUMMER_VIEWS.landscape);
-        this.eye = { x, z };
+        const [x, y, z] = summerEye(SUMMER_VIEWS.landscape);
+        this.eye = { x, y, z };
     }
 
     own(resource) {
@@ -111,6 +113,38 @@ export class SummerMeadow {
         return { x: eye.x + Math.sin(angle) * depth, z: eye.z - Math.cos(angle) * depth, depth };
     }
 
+    /**
+     * The order to draw a list of plants in: nearest the lens first. A draw goes through its
+     * instances in order, and the depth test then spares every sample a nearer plant has already
+     * covered. Drawn as they were scattered, the meadow wrote each pixel of the multisampled frame
+     * many times over. The picture is the same in any order.
+     *
+     * Sorted into steps of depth, even in its logarithm as the plants are spread (spot()): one
+     * pass over the list, where a full sort of the far grass would hold the build past its slice.
+     * @returns {Uint32Array} indices into the list's plants
+     */
+    nearestFirst(plants) {
+        const count = plants.length / 7;
+        const { eye } = this;
+        const depth = new Uint16Array(count);
+        const starts = new Uint32Array(DEPTH_STEPS + 1);
+        for (let i = 0; i < count; i += 1) {
+            const o = i * 7;
+            const range = Math.hypot(plants[o] - eye.x, plants[o + 1] - eye.y, plants[o + 2] - eye.z);
+            // (from half a metre out to 128: past the far shore)
+            const at = Math.floor((Math.log2(Math.max(range, 0.5)) + 1) * (DEPTH_STEPS / 8));
+            depth[i] = Math.min(DEPTH_STEPS - 1, at);
+            starts[depth[i] + 1] += 1;
+        }
+        for (let s = 0; s < DEPTH_STEPS; s += 1) starts[s + 1] += starts[s];
+        const order = new Uint32Array(count);
+        for (let i = 0; i < count; i += 1) {
+            order[starts[depth[i]]] = i;
+            starts[depth[i]] += 1;
+        }
+        return order;
+    }
+
     /** One draw of `geometry` for a list of plants (x, y, z, yaw, scale, phase, hue). */
     plant(geometry, material, plants, name) {
         return drainSteps(this.plantSteps(geometry, material, plants, name, stepClock(SUMMER_SLICE_MS)));
@@ -122,9 +156,11 @@ export class SummerMeadow {
         const count = plants.length / 7;
         const roots = new Float32Array(count * 4);
         const turns = new Float32Array(count * 4);
+        yield* this.breathe(clock);
+        const order = this.nearestFirst(plants);
         for (let i = 0; i < count; i += 1) {
             yield* this.breathe(clock, i, 512);
-            const o = i * 7;
+            const o = order[i] * 7;
             roots.set([plants[o], plants[o + 1], plants[o + 2], plants[o + 5]], i * 4);
             turns.set([Math.cos(plants[o + 3]), Math.sin(plants[o + 3]), plants[o + 4], plants[o + 6]], i * 4);
         }
