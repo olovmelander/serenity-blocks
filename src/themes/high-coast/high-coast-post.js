@@ -14,6 +14,15 @@
  *
  * Tone mapping happens exactly once: renderer.toneMapping = NoToneMapping and the pipeline's
  * outputColorTransform is off (the output node encodes sRGB itself).
+ *
+ * The shafts' march (fourteen steps a pixel, each a read of the scene's colour and of its depth)
+ * was in the output pass and most of its cost: 0.72 ms of a 2.8 ms frame on High (2026-12-08).
+ * It now fills a map of its own at half the frame's size (SHAFT_MAP_SCALE), which the output pass
+ * reads once: the shafts are wide, soft light, and a quarter of the marches draw the same haze
+ * with less grain in it.
+ *
+ * The bloom and that map are drawn at their own pace (shared/paced-passes.js): at most 120 times
+ * a second, and at once when the lens moves, over a scene that is itself drawn on every frame.
  */
 import * as THREE from 'three/webgpu';
 import {
@@ -31,6 +40,7 @@ import {
     mix,
     pass,
     renderOutput,
+    rtt,
     screenCoordinate,
     screenUV,
     select,
@@ -46,6 +56,7 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
 import { sceneSamples } from '../shared/scene-antialias.js';
+import { PacedPasses } from '../shared/paced-passes.js';
 import { hcHash21, hcLuma, hcMax3 } from './high-coast-tsl.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 
@@ -80,6 +91,8 @@ export const POST_LOOK = Object.freeze(Object.fromEntries(Object.entries(LOOKS)
 export const BLOOM_THRESHOLD = 1.05;
 export const BLOOM_KNEE = 0.45;
 export const BLOOM_RADIUS = 0.55;
+/** The sun shafts' map, as a part of the frame's width and height. */
+export const SHAFT_MAP_SCALE = 0.5;
 /** Calm rects (board cards + HUD) the output pass evaluates. */
 export const CALM_RECTS_MAX = 5;
 
@@ -125,6 +138,8 @@ export class HighCoastPost {
         const look = params.look || POST_LOOK.High;
         this.look = look;
         this.samples = params.samples ?? 0;
+        this.renderer = renderer;
+        this.camera = camera;
         this.pipeline = new THREE.RenderPipeline(renderer);
         this.scenePass = pass(scene, camera, { samples: this.samples });
         const sceneColor = this.scenePass.getTextureNode('output');
@@ -176,6 +191,36 @@ export class HighCoastPost {
             });
         }
 
+        // ── Sun shafts: a short march toward the sun over the open sky, into a map of its own ──
+        // (the light a pixel gathers along its way to the sun, faded by how far that is)
+        this.shaftMap = null;
+        if (sceneDepth) {
+            const march = Fn(() => {
+                const here = uv();
+                const toSun = this.uSun.xy.sub(here);
+                const reach = length(toSun.mul(vec2(this.uAspect, 1.0)));
+                // (worked out once a pixel, before the loop that reads it)
+                const jitter = hcHash21(screenCoordinate.xy).mul(0.9).toVar();
+                const sum = float(0.0).toVar();
+                const N = 14;
+                Loop(N, ({ i }) => {
+                    const f = float(i).add(jitter).div(N).mul(0.72);
+                    const at = here.add(toSun.mul(f));
+                    const d = sceneDepth.sample(at).r;
+                    const open = step(0.99999, d);
+                    const bright = hcMax3(vec3(sceneColor.sample(at).rgb));
+                    // Only the sun's neighbourhood emits.
+                    const near = exp(length(this.uSun.xy.sub(at).mul(vec2(this.uAspect, 1.0))).mul(-5.5));
+                    sum.addAssign(open.mul(min(bright, 6.0)).mul(near).mul(float(1.0).sub(float(i).div(N).mul(0.6))));
+                });
+                const lit = sum.div(N).mul(exp(reach.mul(-1.6)));
+                return vec4(lit, lit, lit, 1.0);
+            })();
+            // Drawn only while the sun shows (render()).
+            this.shaftMap = rtt(march, null, null, { autoUpdate: false, resolutionScale: SHAFT_MAP_SCALE });
+        }
+        const { shaftMap } = this;
+
         const falseColor = params.falseColor === true;
 
         const outputFn = Fn(() => {
@@ -194,26 +239,11 @@ export class HighCoastPost {
 
             const S = vec3(sceneColor.sample(screenUV).rgb).toVar();
 
-            // ── Sun shafts: two short marches toward the sun over the open sky ──
+            // ── Sun shafts: the map above, in the hour's colour ──
             const shafts = vec3(0.0).toVar();
-            if (sceneDepth) {
+            if (shaftMap) {
                 If(this.uSun.w.greaterThan(0.01), () => {
-                    const toSun = this.uSun.xy.sub(screenUV);
-                    const reach = length(toSun.mul(vec2(this.uAspect, 1.0)));
-                    const sum = float(0.0).toVar();
-                    const N = 14;
-                    Loop(N, ({ i }) => {
-                        const f = float(i).add(hcHash21(screenCoordinate.xy).mul(0.9)).div(N).mul(0.72);
-                        const at = screenUV.add(toSun.mul(f));
-                        const d = sceneDepth.sample(at).r;
-                        const open = step(0.99999, d);
-                        const bright = hcMax3(vec3(sceneColor.sample(at).rgb));
-                        // Only the sun's neighbourhood emits.
-                        const near = exp(length(this.uSun.xy.sub(at).mul(vec2(this.uAspect, 1.0))).mul(-5.5));
-                        sum.addAssign(open.mul(min(bright, 6.0)).mul(near).mul(float(1.0).sub(float(i).div(N).mul(0.6))));
-                    });
-                    const fall = exp(reach.mul(-1.6));
-                    shafts.assign(this.uShaftColour.mul(sum.div(N)).mul(this.uSun.w).mul(fall).mul(0.32));
+                    shafts.assign(this.uShaftColour.mul(shaftMap.sample(screenUV).r).mul(this.uSun.w).mul(0.32));
                 });
             }
 
@@ -283,6 +313,9 @@ export class HighCoastPost {
         this.fxaaNode = smooth ? fxaa(outputFn()) : null;
         this.pipeline.outputNode = this.fxaaNode || outputFn();
         this.pipeline.needsUpdate = true;
+
+        // The bloom's passes and the shafts' march at their own pace (shared/paced-passes.js).
+        this.paced = new PacedPasses().add(this.bloomNode).add(this.shaftMap);
     }
 
     /** Per-frame values (all optional). */
@@ -325,12 +358,20 @@ export class HighCoastPost {
     }
 
     render() {
+        this.paced.begin(this.camera, this.renderer);
+        // The shafts are marched only while the sun shows (the output pass reads them only then).
+        if (this.shaftMap && this.uSun.value.w > 0.01) this.shaftMap.textureNeedsUpdate = true;
         this.pipeline.render();
     }
 
     dispose() {
         this.scenePass?.dispose();
         if (this.bloomNode) disposeBloomNodeDeep(this.bloomNode);
+        this.shaftMap?.dispose();
+        this.shaftMap = null;
+        this.paced = null;
+        this.renderer = null;
+        this.camera = null;
         // FXAA reads the graded picture through a render target of its own.
         this.fxaaNode?.textureNode?.dispose?.();
         this.pipeline?.dispose();
