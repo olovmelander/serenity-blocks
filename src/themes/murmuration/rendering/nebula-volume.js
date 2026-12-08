@@ -24,6 +24,18 @@
  *
  * Every noise helper has a layout, so the builder emits real WGSL functions instead of
  * inlining an FBM at each call site.
+ *
+ * HELD (`held: true`: the theme asks for it where its post stack can add the sky). All of the
+ * above but the shooting stars turns slowly: the gas drifts a hundredth of a unit a second, the
+ * stars twinkle under half a time a second, and the lens moves a few pixels a second. It is also
+ * most of the scene's cost (23 noise lookups and four star grids a pixel: 0.88 of the scene's
+ * 1.55 ms on High, 2026-12-08). Held, it is drawn into a texture of the frame's own size by
+ * `draw()`, when the theme's pace says so (at most 120 times a second, and at once when the lens
+ * moves: shared/paced-passes.js), and the post stack's output pass adds that texture to the swarm
+ * (post/render-pipeline.js, `sky`). The swarm is drawn additively, so the sum is the picture the
+ * dome drew under it. The dome in the scene then has only the shooting stars, which are quick: it
+ * draws them on every frame, and is not drawn at all while there are none (`sync()`), so the
+ * scene's multisampled targets are not filled twice a frame.
  */
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
@@ -193,10 +205,13 @@ const heroStars = /* @__PURE__ */ Fn(([s, time, pixel, glint]) => {
 });
 
 /**
- * @param {{ detail?: 'low'|'high' }} [options] low = three octaves and one warp (Minimal/Low)
+ * @param {{ detail?: 'low'|'high', toe?: number, held?: boolean }} [options] low = three octaves
+ *   and one warp (Minimal/Low); held = the sky drawn into a texture by `draw()`, for the post
+ *   stack to add, and only the shooting stars on the dome (see the header)
  */
 export function createNebulaSky(options = {}) {
     const high = options.detail !== 'low';
+    const held = options.held === true;
     // The shader does the work; the sphere only has to cover the view.
     const geometry = new THREE.SphereGeometry(180, 12, 8);
 
@@ -227,11 +242,15 @@ export function createNebulaSky(options = {}) {
     const fbmCloud = makeFbm(high ? 5 : 3, high ? 'murm_fbm5' : 'murm_fbm3');
     const fbmWarp = makeFbm(high ? 3 : 2, high ? 'murm_fbm3w' : 'murm_fbm2w');
 
-    const fragmentNode = Fn(() => {
+    /** Where a fragment looks, and its tangent-plane coordinates (the frame is about ±0.61 × ±0.34 at 16:9). */
+    const lookAlong = () => {
         const dir = normalize(positionWorld.sub(cameraPosition)).toVar();
-        // Tangent-plane coordinates: the frame is about ±0.61 × ±0.34 at 16:9.
         const s = dir.xy.div(max(dir.z.negate(), float(0.05))).toVar();
+        return { dir, s };
+    };
 
+    /** 1 to 4: the ground, the gas, the stars and the swarm's light in the dust (inside a Fn). */
+    const nightAt = (dir, s) => {
         // 1. Ground
         const ground = mix(
             vec3(0.012, 0.006, 0.028),
@@ -308,7 +327,24 @@ export function createNebulaSky(options = {}) {
         const heroes = heroStars(s.add(uParallax.mul(0.02)).add(vec2(1.3, 7.7)), uTime, uPixel, float(high ? 1 : 0));
         stars = stars.add(heroes.mul(dust.mul(0.5).add(0.5))).mul(uMood.y);
 
-        // 5. What happens by itself.
+        // 4. The swarm's light in the dust: a faint glow round the swarm, each wing in its own
+        // colour, brighter where there is gas to catch it. Play lifts it.
+        const wingTint = mix(uWingA, uWingB, smoothstep(-0.5, 0.5, s.x));
+        // Strongest over the swarm's ring, less in the hole the board stands in.
+        const ring = length(vec2(s.x.div(0.66), s.y.div(0.31))).sub(0.62).div(0.42);
+        const reach = exp(ring.mul(ring).negate());
+        const catchLight = float(0.3).add(density.mul(1.1)).add(threads.mul(1.4)).mul(dust.mul(0.6).add(0.4));
+        const scatterGain = float(0.022).add(uPulse.mul(0.04)).add(uFlash.mul(0.09));
+        const scatter = wingTint.mul(reach.mul(catchLight).mul(scatterGain));
+
+        const night = ground.add(warmed).add(scatter).toVar();
+        // (Minimal has no post stack to sink the gas into the night: a toe of its own.)
+        if (toe > 0) night.assign(max(night.sub(toe), vec3(0.0)).mul(1.0 + toe * 6.0));
+        return night.add(stars);
+    };
+
+    /** 5. What happens by itself: the shooting stars (inside a Fn). */
+    const shootingAt = (s) => {
         const happenings = vec3(0.0).toVar();
         // Shooting stars: a head, and a streak behind it that thins to nothing.
         const streakW = max(uPixel.mul(0.9), float(0.0008)).toVar();
@@ -331,39 +367,94 @@ export function createNebulaSky(options = {}) {
             happenings.addAssign(mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 0.96, 0.9), tail)
                 .mul(streak.mul(0.9).add(headGlow.mul(0.8)).mul(life)));
         });
+        return happenings;
+    };
 
-        // 4. The swarm's light in the dust: a faint glow round the swarm, each wing in its own
-        // colour, brighter where there is gas to catch it. Play lifts it.
-        const wingTint = mix(uWingA, uWingB, smoothstep(-0.5, 0.5, s.x));
-        // Strongest over the swarm's ring, less in the hole the board stands in.
-        const ring = length(vec2(s.x.div(0.66), s.y.div(0.31))).sub(0.62).div(0.42);
-        const reach = exp(ring.mul(ring).negate());
-        const catchLight = float(0.3).add(density.mul(1.1)).add(threads.mul(1.4)).mul(dust.mul(0.6).add(0.4));
-        const scatterGain = float(0.022).add(uPulse.mul(0.04)).add(uFlash.mul(0.09));
-        const scatter = wingTint.mul(reach.mul(catchLight).mul(scatterGain));
+    const domeMaterial = (colorNode) => {
+        const made = new MeshBasicNodeMaterial({
+            side: THREE.BackSide,
+            depthWrite: false,
+            depthTest: false,
+            fog: false,
+        });
+        made.colorNode = colorNode;
+        made.emissiveNode = vec3(0.0); // the sky is not a bloom source
+        made.userData.emitsBloom = false;
+        return made;
+    };
 
-        const night = ground.add(warmed).add(scatter).toVar();
-        // (Minimal has no post stack to sink the gas into the night: a toe of its own.)
-        if (toe > 0) night.assign(max(night.sub(toe), vec3(0.0)).mul(1.0 + toe * 6.0));
-        return night.add(stars).add(happenings);
-    })();
+    // Held: the night goes into a texture of the frame's size, in the scene pass's own half floats
+    // and with its filter (the output pass reads both through the same lens fringe), without mips.
+    const target = held ? new THREE.RenderTarget(1, 1, {
+        type: THREE.HalfFloatType,
+        depthBuffer: false,
+        samples: 0,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        generateMipmaps: false,
+    }) : null;
+    if (target) target.texture.name = 'murmuration-sky';
+    const nightMaterial = held ? domeMaterial(Fn(() => {
+        const { dir, s } = lookAlong();
+        return nightAt(dir, s);
+    })()) : null;
 
-    const material = new MeshBasicNodeMaterial({
-        side: THREE.BackSide,
-        depthWrite: false,
-        depthTest: false,
-        fog: false,
-    });
-    material.colorNode = fragmentNode;
-    material.emissiveNode = vec3(0.0); // the sky is not a bloom source
-    material.userData.emitsBloom = false;
+    // The dome in the scene: the whole sky, or (held) the shooting stars alone.
+    const material = domeMaterial(Fn(() => {
+        const { dir, s } = lookAlong();
+        return held ? shootingAt(s) : nightAt(dir, s).add(shootingAt(s));
+    })());
 
     const mesh = new THREE.Mesh(geometry, material);
     mesh.renderOrder = -1000;
     mesh.frustumCulled = false;
 
+    let heldScene = null;
+    let night = null;
+    if (held) {
+        night = new THREE.Mesh(geometry, nightMaterial);
+        night.frustumCulled = false;
+        heldScene = new THREE.Scene();
+        heldScene.add(night);
+    }
+    const bufferSize = new THREE.Vector2();
+    /**
+     * Held: draw the night into its texture, at the drawing buffer's size, through the scene's
+     * lens. The theme calls it on the frames its pace makes due, before it draws the scene.
+     */
+    const draw = held ? (renderer, camera) => {
+        renderer.getDrawingBufferSize(bufferSize);
+        const width = Math.max(1, Math.round(bufferSize.x));
+        const height = Math.max(1, Math.round(bufferSize.y));
+        if (target.width !== width || target.height !== height) target.setSize(width, height);
+        const before = renderer.getRenderTarget();
+        renderer.setRenderTarget(target);
+        renderer.render(heldScene, camera);
+        renderer.setRenderTarget(before);
+    } : null;
+
+    /** Frames the held dome has still to be drawn in, so its pipeline is made with the world's. */
+    let warm = 2;
+    /**
+     * Once a frame, after the show has written the shooting stars: a held dome is drawn only while
+     * there is one to draw (and in the world's first frames). A dome that is not held always is.
+     */
+    const sync = () => {
+        if (!held) return;
+        mesh.visible = warm > 0 || uMeteorCount.value > 0;
+        if (warm > 0) warm -= 1;
+    };
+
     return {
         mesh,
+        /**
+         * Held: the texture the post stack adds, `draw(renderer, camera)` that fills it, and the
+         * dome that is drawn into it (`night`). Else null.
+         */
+        target,
+        draw,
+        night,
+        sync,
         uniforms: {
             uTime,
             uHeat,
@@ -384,6 +475,8 @@ export function createNebulaSky(options = {}) {
         dispose: () => {
             geometry.dispose();
             material.dispose();
+            nightMaterial?.dispose();
+            target?.dispose();
         },
     };
 }
