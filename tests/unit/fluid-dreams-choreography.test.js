@@ -109,6 +109,8 @@ function problem(choreo) {
         const threaded = g === GROUP_HERO && threadOn(choreo);
         // An empty group must not be hit: its sphere lies wholly under the sea, where nothing is traced.
         if (live[g] === 0 && !threaded && !(bound.y + bound.w < 0)) return `empty group ${g} can be hit`;
+        // The thread's own bound (an upright cylinder round its axis) is there only while the thread is.
+        if (!threaded && (census.z !== 0 || census.w !== 0)) return `group ${g} bounds a thread it has not got`;
         const balls = ballsOf(choreo, g);
         for (let i = 0; i < balls.length; i++) {
             const ball = balls[i];
@@ -130,6 +132,7 @@ function problem(choreo) {
             ]) {
                 const reach = Math.hypot(stem.x - bound.x, y - bound.y, stem.z - bound.z) + off;
                 if (reach > bound.w + 1e-6) return `the thread at y=${y} is outside the Great Drop's bound`;
+                if (!(off < census.z && y < census.w)) return `the thread at y=${y} is outside its own bound`;
             }
         }
     }

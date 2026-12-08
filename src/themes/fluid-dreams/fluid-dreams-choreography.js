@@ -46,12 +46,12 @@ import {
     DYE_HOLD,
     DYE_SLOTS,
     FLIGHT_TIME,
-    GROUP_BLEND,
     GROUP_CAPACITY,
     GROUP_COUNT,
     GROUP_HERO,
     GROUP_KIN,
     GROUP_LEFT,
+    GROUP_MARGIN,
     GROUP_RIGHT,
     GROUP_START,
     HERO,
@@ -77,11 +77,6 @@ import {
 } from './fluid-dreams-core.js';
 
 const GRAVITY = 9.8;
-/**
- * How far past a group's surface its pull on the sea's union is still worth marching for: the
- * meniscus, plus what the group's own union swells it by.
- */
-const boundMargin = (g) => SMOOTH_K * 4.4 + GROUP_BLEND[g] * 1.4;
 const FLIGHT_SLOTS = 8;
 const JET_SLOTS = 14;
 /**
@@ -1544,6 +1539,8 @@ export class FluidChoreography {
             const row = groups[g * 2];
             groups[g * 2 + 1].x = n;
             groups[g * 2 + 1].y = g === GROUP_HERO ? this.hero.body : 0;
+            groups[g * 2 + 1].z = 0;
+            groups[g * 2 + 1].w = 0;
             if (n === 0 && !(g === GROUP_HERO && this.stem.off < 4)) {
                 row.x = 0;
                 row.y = -1000;
@@ -1577,6 +1574,11 @@ export class FluidChoreography {
                 z1 = Math.max(z1, this.stem.z + reach);
                 y0 = Math.min(y0, 0);
                 y1 = Math.max(y1, this.stem.cap);
+                // The thread's own bound: an upright cylinder. A corkscrew's field leans (it reads
+                // less than the true distance), so its pull reaches that much farther.
+                const pull = GROUP_MARGIN[g] * ((1 + this.vortex.helix * 1.5) / 0.8);
+                groups[g * 2 + 1].z = reach + pull;
+                groups[g * 2 + 1].w = this.stem.cap + pull;
             }
             // nothing under the sea is seen: the sphere need not reach down for it
             y0 = Math.max(y0, -0.8);
@@ -1592,7 +1594,7 @@ export class FluidChoreography {
             row.x = cx;
             row.y = cy;
             row.z = cz;
-            row.w = radius + boundMargin(g);
+            row.w = radius + GROUP_MARGIN[g];
         }
     }
 
