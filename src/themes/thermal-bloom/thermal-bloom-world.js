@@ -66,6 +66,7 @@ import {
     RECORD_ROWS,
     SEASONS,
     SPOUTER_BURBLE,
+    STEAM_LEAN,
     STEAM_SLOTS,
     TAU,
     BLOOM_CODE,
@@ -75,6 +76,9 @@ import {
     VAPOUR_KIND,
     VAPOUR_ROWS_PER,
     VAPOUR_SLOTS,
+    bloomReach,
+    plumeReach,
+    vapourBox,
     approach,
     aspectWeights,
     bloomLife,
@@ -908,6 +912,41 @@ export class ThermalBloomWorld {
         this.writePlumes();
     }
 
+    /**
+     * Where each plume can touch the ground (its shadow under this frame's sun and wind, its vent's
+     * ring), into the rows after the plumes' own: tbPlumeShade's first test. Written last in a
+     * frame, once the plumes, the sun and the wind stand.
+     */
+    writePlumeReach() {
+        const { u } = this;
+        const rows = u.tables.plumes;
+        const sun = u.sunDir.value;
+        const perMetre = u.shadowLong.value / Math.max(sun.y, 0.15);
+        const lean = u.windSpeed.value * STEAM_LEAN;
+        const out = this._plumeReach || (this._plumeReach = [0, 0, 0, 0, 0, 0, 0, 0]);
+        const n = Math.min(STEAM_SLOTS, u.steamCount.value);
+        for (let i = 0; i < n; i++) {
+            const A = rows[i * 2];
+            const B = rows[i * 2 + 1];
+            plumeReach(
+                A.x,
+                A.y,
+                A.z,
+                A.w,
+                B.x,
+                B.y,
+                B.w,
+                sun.x * perMetre,
+                sun.z * perMetre,
+                u.windDir.value.x * lean,
+                u.windDir.value.y * lean,
+                out,
+            );
+            rows[STEAM_SLOTS * 2 + i * 2].set(out[0], out[1], out[2], out[3]);
+            rows[STEAM_SLOTS * 2 + i * 2 + 1].set(out[4], out[5], out[6], out[7]);
+        }
+    }
+
     /** The steam plumes into their rows, far to near (the sheets draw in slot order). */
     writePlumes() {
         const { u, plan } = this;
@@ -926,6 +965,7 @@ export class ThermalBloomWorld {
         this.threadSlot = order.findIndex((p) => p.kind === PLUME_KIND.thread);
         this.threadDensity = this.threadSlot >= 0 ? order[this.threadSlot].density : 0;
         this.plumeBase = rows.map((r) => r.clone());
+        this.writePlumeReach();
         // The columns this tier draws no sheets for stand in the sky as analytic ghosts, seen
         // from the rest camera: (azimuth, base elevation, half-width, top elevation), radians.
         const camH = plan.rig.height;
@@ -1852,8 +1892,33 @@ export class ThermalBloomWorld {
             // as the phase it went out at (BLOOM_OUT).
             if (b.outAt >= 0) rows[at + i * 2].w = -this.toPhase(b.outAt);
             rows[at + i * 2 + 1].set(b.rgb[0], b.rgb[1], b.rgb[2], code);
+            // (and where it can draw at all: the shaders' first test)
+            const reach = bloomReach(b.span, b.length) * 1.02;
+            u.tables.bloomReach[i].set(b.x, b.z, reach * reach, b.side);
         });
         u.bloomCount.value = this.blooms.length;
+        // Each side's blooms in one circle: about their middle, out to the farthest one's reach.
+        for (let side = 0; side < 2; side++) {
+            let n = 0;
+            let cx = 0;
+            let cz = 0;
+            this.blooms.forEach((b) => {
+                if (b.side !== side) return;
+                n += 1;
+                cx += b.x;
+                cz += b.z;
+            });
+            if (n > 0) {
+                cx /= n;
+                cz /= n;
+            }
+            let radius = 0;
+            this.blooms.forEach((b) => {
+                if (b.side !== side) return;
+                radius = Math.max(radius, Math.hypot(b.x - cx, b.z - cz) + bloomReach(b.span, b.length) * 1.02);
+            });
+            u.bloomBound[side].value.set(cx, cz, n > 0 ? radius * radius : 0, 0);
+        }
     }
 
     /** Lines cleared: the Seal (four: the eruption; perfect: the Sleeper). Copy what is kept. */
@@ -2955,6 +3020,8 @@ export class ThermalBloomWorld {
         }
         // The steam bodies, sorted by the camera just placed.
         this.writeVapour(t);
+        // Where each plume's shadow lies under the sun and the wind just set.
+        this.writePlumeReach();
 
         // ── Post ──
         const post = this._post;
@@ -3079,6 +3146,10 @@ export class ThermalBloomWorld {
             rows[o + 3].set(d[0], d[1], d[2], d[3]);
             rows[o + 4].set(d[4], d[5], d[6], d[7]);
             rows[o + 5].set(d[8], d[9], d[10], d[11]);
+            const boxOut = this._vapourBox || (this._vapourBox = [0, 0, 0, 0, 0, 0]);
+            const box = vapourBox(b.x, b.y, b.z, b.h, b.r0, b.r1, d, boxOut);
+            rows[o + 6].set(box[0], box[1], box[2], 0);
+            rows[o + 7].set(box[3], box[4], box[5], 0);
         }
         u.vapourCount.value = n;
     }

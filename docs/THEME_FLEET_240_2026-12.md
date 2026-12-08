@@ -1180,6 +1180,19 @@ against about 1 ms, GPU 20-30 %. Suspected: its own dynamic resolution re-choosi
   reaches. What would settle it: about 100 loads of Shifting Sands and Verdant Hills **at vsync** (no
   hang there clears the player path), and, for the cause, a CPU sample of the renderer and a GPU trace
   taken during a hang.
+- **The freeze check at vsync (2026-12-08, `opt-freeze-vsync-01..50`): 200 loads, none froze.** Fifty
+  fresh apps each for Shifting Sands and Verdant Hills on main `59bd3d4da`, High, `--vsync=1
+  --target-fps=240`, retries off; every cell loads its theme twice (first and second visit) and plays
+  a rest window and two storms. **0 errors and 0 load time-outs in 100 cells.** Shifting Sands: shown
+  after a median 806 ms on the first visit (longest 944) and 558 ms on the second (651), longest gap
+  between two frames in play 25 ms, 0.10 % late frames of 59 787. Verdant Hills: 1261 ms (1565) and
+  710 ms (907), longest gap 14 ms, 0.25 % late of 59 728. With the 158 earlier attempts that is **0
+  freezes in 258 cells at vsync against 10 in 830 uncapped**, and these two themes had 7 of those 10.
+  At the fleet's uncapped rate 258 cells would expect about 3.1 freezes, and none would happen about
+  1 time in 23; at these two themes' own uncapped rate it is far less likely still. The player path
+  (always vsync) is clear as far as a bench can show; the cause of the vsync-off freeze stays open
+  and matters only to the benches. The run shared the GPU with this session's playground probes for
+  much of its 84 minutes, which makes its late-frame figures an upper bound.
 - **Run-to-run spread is wider than October's for a few themes.** On `ed2c3ee5`, Parhelion, Black Hole
   and Solar Eclipse read 755-871 fps at rest in step 0 with the GPU half busy, and 1296-1323 fps in the
   A/B an hour later. On main, Ice Temple read 614 fps at rest in run 2 against 890-993 in the other runs,
@@ -1225,3 +1238,8 @@ Day 2 added: `conditions-day2.json`; `logs\nvidia-smi-1s-day2.csv`, `logs\trace-
 The reports under `reports/theme-fleet-bench/2026-12-03-perf-lidclosed-*` and `2026-12-04-perf-lidopen-*` hold each run's `meta.json`
 (commit, step, windows, conditions, the raw path), `summary.json` (per theme, with the GPU temperature,
 power, throttle seconds and foreign load during the cell) and `table.md`.
+
+## 15. The optimization pass (from 2026-12-08)
+
+One file per theme in [theme-fleet-400/](theme-fleet-400/), written on that theme's own branch: its before
+and after, what changed, and every change of its look. One file each, so the branches merge in any order.

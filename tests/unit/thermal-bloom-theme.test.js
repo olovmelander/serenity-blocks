@@ -430,7 +430,7 @@ const I = {
 
 /** The pixel-ratio cap each quality tier renders under (the render scale and DPR still apply). */
 const PIXEL_RATIO_CAPS = [
-    ['Minimal', 0.7], ['Low', 0.85], ['Medium', 1.0], ['High', 1.15], ['Ultra', 1.35], ['Extreme', 1.6],
+    ['Minimal', 0.7], ['Low', 0.85], ['Medium', 1.0], ['High', 1.1], ['Ultra', 1.35], ['Extreme', 1.6],
 ];
 
 describe('Thermal Bloom theme: one node renderer on both backends', () => {
