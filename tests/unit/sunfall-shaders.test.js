@@ -284,6 +284,8 @@ describe.each(TIERS)('sunfall shaders at %s', (quality) => {
         const look = resolveSunfallPostLook(quality);
         const post = new SunfallPost(fakeRenderer(), scene, camera, { look, u: world.u, ...variant });
         expect(Boolean(post.bloomNode)).toBe(look.bloom);
+        // The bloom keeps its own pace (shared/paced-passes.js); the scene and the air do not.
+        expect(post.paced.nodes).toEqual([post.bloomNode].filter(Boolean));
         const stages = [['output', post.pipeline.outputNode, STAGE_BUDGET], ['air', post.compositeNode, AIR_BUDGET]];
         const problems = [];
         const materials = [];

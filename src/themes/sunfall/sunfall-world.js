@@ -33,9 +33,12 @@ import {
     solveBowSun,
 } from './sunfall-core.js';
 import { applyCameraBreath } from '../shared/camera-breath.js';
-import { resolveSunfallQuality } from './sunfall-quality.js';
+import { SUNFALL_PIXEL_RATIO_CAP, resolveSunfallQuality } from './sunfall-quality.js';
 import { bakeAllSunfallTexturesSteps, bakeUnderstoryGridSteps } from './sunfall-bake.js';
 import { drainSteps, stepClock } from '../shared/build-steps.js';
+import { attributeFloats } from '../shared/attribute-floats.js';
+import { freshGeometry } from '../shared/fresh-geometry.js';
+import { CROWN_LOD, crownLevel, simplifyCrownSteps } from './sunfall-crown-lod.js';
 import { disposeSunfallAssets, loadSunfallAssets } from './sunfall-assets.js';
 import { sunfallBakes } from './sunfall-bakes.js';
 import { cameraRigFor } from './sunfall-composition.js';
@@ -50,6 +53,43 @@ import {
 import { buildSunfallLife } from './sunfall-life.js';
 
 const DEG = Math.PI / 180;
+/**
+ * The index lists a crown's lesser levels are drawn from, worked out once for each authored crown
+ * (keyed by its vertex array, which every start's view of the asset shares).
+ * @type {WeakMap<object, Uint16Array[]>}
+ */
+const CROWN_LEVELS = new WeakMap();
+
+/**
+ * A crown variant's geometry at each level of detail: the authored one, then one view per
+ * `CROWN_LOD.triangles` over the same vertices with a shorter index list. The views are the
+ * world's own to dispose (`track`). Written as steps: the first build of a session works the
+ * lists out, and yields on `clock` while it does.
+ */
+function* crownGeometriesSteps(authored, track, clock) {
+    const key = authored.attributes.position.array;
+    let lists = CROWN_LEVELS.get(key);
+    if (!lists) {
+        const positions = attributeFloats(authored.attributes.position, 3);
+        lists = yield* simplifyCrownSteps(positions, authored.index.array, CROWN_LOD.triangles, clock);
+        CROWN_LEVELS.set(key, lists);
+    }
+    return [authored, ...lists.map((list) => {
+        const geometry = freshGeometry(authored);
+        // (a view of a crown an earlier build drew carries that build's instances)
+        geometry.deleteAttribute('aCrown');
+        geometry.deleteAttribute('aGrow');
+        geometry.setIndex(new THREE.BufferAttribute(list, 1));
+        return track(geometry);
+    })];
+}
+
+/** How large a tier's frame is beside High's: a finer frame keeps more of a crown's triangles. */
+function crownDetail(tier) {
+    const ratio = SUNFALL_PIXEL_RATIO_CAP[tier] ?? SUNFALL_PIXEL_RATIO_CAP.High;
+    return ratio / SUNFALL_PIXEL_RATIO_CAP.High;
+}
+
 /** How long one slice of the jungle's build runs before it yields to the page (ms). */
 const BUILD_SLICE_MS = 8;
 /** The sunfall's gold in a fever (linear): a deep late-afternoon gold, never cream. */
@@ -303,6 +343,8 @@ export class SunfallWorld {
             });
         }
         const material = this._track(createCrownMaterial(this.u));
+        const eye = this.rig.position;
+        const detail = crownDetail(this.preset.tier);
         const m = new THREE.Matrix4();
         const q = new THREE.Quaternion();
         const sc = new THREE.Vector3();
@@ -316,16 +358,40 @@ export class SunfallWorld {
                 yield 'crowns';
                 clock.restart();
             }
-            const geometry = crowns[variant];
             const mine = sites.filter((site) => Math.min(crowns.length - 1, Math.max(0, site.variant)) === variant);
             if (!mine.length) continue;
-            const mesh = new THREE.InstancedMesh(geometry, material, mine.length);
-            const data = new Float32Array(mine.length * 4);
-            const grow = new Float32Array(mine.length * 4);
-            const growAttr = new THREE.InstancedBufferAttribute(grow, 4).setUsage(THREE.DynamicDrawUsage);
-            this.growAttrs.push(growAttr);
-            const meshIndex = this.growAttrs.length - 1;
-            mine.forEach((site, k) => {
+            // One draw per level of detail in use: the crowns seen large from the authored
+            // mesh, the rest from fewer of its triangles (sunfall-crown-lod.js). The sites are
+            // walked in the plan's order whatever draw each goes to, so the dice fall as before.
+            const geometries = yield* crownGeometriesSteps(crowns[variant], (geometry) => this._track(geometry), clock);
+            const levels = mine.map((site) => crownLevel(
+                site.radius,
+                Math.hypot(site.x - eye[0], site.top - eye[1], site.z - eye[2]),
+                detail,
+            ));
+            const draws = new Map();
+            for (let level = 0; level <= CROWN_LOD.triangles.length; level += 1) {
+                const count = levels.reduce((n, l) => n + (l === level ? 1 : 0), 0);
+                if (!count) continue;
+                const grow = new Float32Array(count * 4);
+                const growAttr = new THREE.InstancedBufferAttribute(grow, 4).setUsage(THREE.DynamicDrawUsage);
+                this.growAttrs.push(growAttr);
+                draws.set(level, {
+                    mesh: new THREE.InstancedMesh(geometries[level], material, count),
+                    data: new Float32Array(count * 4),
+                    grow,
+                    growAttr,
+                    meshIndex: this.growAttrs.length - 1,
+                    filled: 0,
+                });
+            }
+            mine.forEach((site, i) => {
+                const draw = draws.get(levels[i]);
+                const {
+                    mesh, data, grow, meshIndex,
+                } = draw;
+                const k = draw.filled;
+                draw.filled += 1;
                 const vs = site.radius * (vs0 + vs1 * site.tone);
                 p.set(site.x, site.top, site.z);
                 // Crowns are never round: an elliptical footprint and a small lean each.
@@ -344,12 +410,14 @@ export class SunfallWorld {
                 if (!this.crownIndex.has(cell)) this.crownIndex.set(cell, []);
                 this.crownIndex.get(cell).push([meshIndex, k, p.x, p.z]);
             });
-            geometry.setAttribute('aCrown', new THREE.InstancedBufferAttribute(data, 4));
-            geometry.setAttribute('aGrow', growAttr);
-            mesh.instanceMatrix.needsUpdate = true;
-            mesh.computeBoundingSphere();
-            mesh.renderOrder = 10;
-            group.add(mesh);
+            for (const { mesh, data, growAttr } of draws.values()) {
+                mesh.geometry.setAttribute('aCrown', new THREE.InstancedBufferAttribute(data, 4));
+                mesh.geometry.setAttribute('aGrow', growAttr);
+                mesh.instanceMatrix.needsUpdate = true;
+                mesh.computeBoundingSphere();
+                mesh.renderOrder = 10;
+                group.add(mesh);
+            }
         }
         yield 'crowns';
         yield* this._buildUnderstorySteps(group);

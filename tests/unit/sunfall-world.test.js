@@ -25,8 +25,9 @@ describe('sunfall-world', () => {
             group.traverse((o) => { if (o.isMesh) meshes += 1; });
             expect(meshes, part).toBeGreaterThan(0);
         }
-        // Every crown of the plan the High tier keeps across six instanced variants, plus the
-        // surface forest round the oculus rim (its trunks drawn by one more instanced mesh).
+        // Every crown of the plan the High tier keeps across six instanced variants (each drawn
+        // at up to four levels of detail: tests/unit/sunfall-crown-lod.test.js), plus the surface
+        // forest round the oculus rim (its trunks drawn by one more instanced mesh).
         let crowns = 0;
         world.partGroups.get('jungle').traverse((o) => { if (o.isInstancedMesh && o.geometry.attributes.aCrown) crowns += o.count; });
         expect(crowns).toBeGreaterThan(world.assets.plan.count + 40);
