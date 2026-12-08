@@ -2,6 +2,7 @@
   "note": "Files that carry // @ts-check and may never lose it (Phase 3a, grow-only). Grow via scripts/ts-ratchet-check.mjs --update.",
   "capturedAt": "2026-07-13",
   "checkedFiles": [
+    "src/audio/odyssey-journey-audio.js",
     "src/core/blind.js",
     "src/core/board.js",
     "src/core/breath-signal.js",
