@@ -24,7 +24,12 @@ The breathing guide's narration was made by Olov Melander with ElevenLabs (AI te
 
 ## Sound
 
-The sound effects, the two launch sounds included, are synthesised in code by the game itself.
+The sound effects, the two launch sounds and Odyssey's journey swells and tones included, are
+synthesised in code by the game itself.
+
+Six of Odyssey's chapter ambiences (Earth Core, Deep Ocean, Surface World, Mountains, Sky & Drift
+and Urban Encore, in `public/assets/audio/odyssey/`) were made by Olov Melander with ElevenLabs
+(AI sound generation), then filtered and levelled for the game.
 
 ## Pictures made with AI tools
 

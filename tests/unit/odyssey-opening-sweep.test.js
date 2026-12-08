@@ -280,11 +280,14 @@ describe('the board holds at orb 1 until the way is ready, then flies', () => {
         board._odysseyMusicChapter = 6;
         board._openingSweepActive = true;
         board._applyChapterMusic = vi.fn(() => true);
-        board.soundManager = { playOdysseyStinger: vi.fn() };
+        board.journeyAudio = { playSeam: vi.fn() };
         expect(board._syncChapterMusic(3)).toBe(false);
         expect(board._startChapterMusicBridge(3, {}, '2-3')).toBe(false);
-        board._playThresholdStinger('2-3', 1);
-        expect(board.soundManager.playOdysseyStinger).not.toHaveBeenCalled();
+        board._playSeamSound('3-4', 1);
+        expect(board.journeyAudio.playSeam).not.toHaveBeenCalled();
         expect(board._applyChapterMusic).not.toHaveBeenCalled();
+        board._openingSweepActive = false;
+        board._playSeamSound('3-4', 0.8);
+        expect(board.journeyAudio.playSeam).toHaveBeenCalledWith('3-4', 0.8);
     });
 });

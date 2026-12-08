@@ -17,7 +17,7 @@
  * city's sun). So every profile authors veilScale = ringScale = particleScale = 0, and a
  * component no profile asks for is NOT BUILT: zero meshes, zero materials, zero pipelines at
  * warm-up and zero draws at a seam (was 3 draws: quad + torus + 180-instance burst). The class
- * stays — it still resolves the profiles the audio stingers read, keeps the trigger/seam-phase
+ * stays — it still resolves each seam's profile, keeps the trigger/seam-phase
  * API the board calls, and re-builds a component if a future profile authors a scale again.
  */
 
