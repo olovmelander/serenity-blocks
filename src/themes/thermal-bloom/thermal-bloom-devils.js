@@ -95,7 +95,10 @@ export function createDevils(u, tier, tex) {
     const A = rowA(aDevil);
     const B = rowB(aDevil);
     const age = u.time.sub(A.z);
-    const live = step(0.0, age).mul(step(age, A.w)).mul(step(0.5, B.x)).mul(step(aDevil.add(0.5), float(u.devilCount)));
+    // (where the post marches the vapour the devils are its spinning bodies and this lathe's opacity
+    // is exactly 0: it folds away, so no fragment reads its noise only to be discarded)
+    const live = step(0.0, age).mul(step(age, A.w)).mul(step(0.5, B.x)).mul(step(aDevil.add(0.5), float(u.devilCount)))
+        .mul(float(1.0).sub(u.vapourOn));
     const h01 = positionGeometry.y;
     const theta = positionGeometry.x.mul(TAU);
     // The axis leans downwind as the whirl climbs and sways sinuously in time; the foot stays put.

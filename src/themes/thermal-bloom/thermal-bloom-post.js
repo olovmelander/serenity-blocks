@@ -99,7 +99,7 @@ export const POST_LOOK = Object.freeze({
         bloomResolution: 0.45,
         shimmer: true,
         vapour: Object.freeze({
-            steps: 18, scale: 0.5, detail: true, mistSteps: 8,
+            steps: 18, scale: 0.42, detail: true, mistSteps: 8,
         }),
     }),
     Ultra: Object.freeze({

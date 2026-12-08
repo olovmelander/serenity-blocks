@@ -179,7 +179,10 @@ export function createSteam(u, tier, tex) {
         const slot = aSheet.x;
         const A = rowA(slot);
         const B = rowB(slot);
-        const live = step(slot.add(0.5), float(u.steamCount));
+        // Where the post marches the vapour every plume is one of its bodies, and a sheet's opacity
+        // is exactly 0 (the fragment's `marched`): the sheets fold away with the empty slots, so no
+        // fragment pays for the billows and the self-shadow taps of steam that cannot show.
+        const live = step(slot.add(0.5), float(u.steamCount)).mul(float(1.0).sub(u.vapourOn));
         const frac = positionGeometry.y.mul(QUAD_TALL);
         const h = frac.mul(A.w);
         const swell = swellOf(B);
@@ -428,15 +431,20 @@ export function createMist(u, tier, tex) {
         const rho = warm.mul(smoothstep(0.52, 0.85, n1.mul(0.65).add(n2.mul(0.35)))).mul(u.steam)
             .mul(float(1.0).sub(hole.mul(0.8)));
         const alpha = min(rho.mul(0.2), 0.22).mul(smoothstep(30.0, 90.0, dist)).toVar();
-        let sunShare = float(0.62);
-        if (tier.anticrepuscular) {
-            // The plumes' shadows run through the low mist as darker lanes, converging toward
-            // the antisolar point (anticrepuscular rays at the scale of the basin).
-            sunShare = sunShare.mul(exp(tbPlumeShade(u, P).shade.mul(u.steam).mul(-1.2)));
-            alpha.mulAssign(float(1.15));
-        }
-        const lit = u.sunColor.mul(sunShare.mul(tbCloudShade(u, P))).add(mix(u.haze, u.zenith, 0.5).mul(0.3));
-        const col = tbAerial(u, lit, dist, V.negate());
+        if (tier.anticrepuscular) alpha.mulAssign(float(1.15));
+        // Patchy as it is, most of a sheet is clear air: only where it shows is its light worked
+        // out (the plumes' shadows, the clouds', the air between).
+        const col = vec3(0.0).toVar();
+        If(alpha.greaterThan(0.0), () => {
+            let sunShare = float(0.62);
+            if (tier.anticrepuscular) {
+                // The plumes' shadows run through the low mist as darker lanes, converging toward
+                // the antisolar point (anticrepuscular rays at the scale of the basin).
+                sunShare = sunShare.mul(exp(tbPlumeShade(u, P).shade.mul(u.steam).mul(-1.2)));
+            }
+            const lit = u.sunColor.mul(sunShare.mul(tbCloudShade(u, P))).add(mix(u.haze, u.zenith, 0.5).mul(0.3));
+            col.assign(tbAerial(u, lit, dist, V.negate()));
+        });
         return vec4(col.mul(alpha), alpha);
     });
     const material = tbFxMaterial('ThermalBloomMist');

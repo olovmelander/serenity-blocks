@@ -87,7 +87,7 @@ const PIXEL_RATIO_CAP = Object.freeze({
     Minimal: 0.7,
     Low: 0.85,
     Medium: 1.0,
-    High: 1.15,
+    High: 1.1,
     Ultra: 1.35,
     Extreme: 1.6,
 });
