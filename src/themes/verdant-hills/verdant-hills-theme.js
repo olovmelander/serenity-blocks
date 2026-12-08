@@ -34,13 +34,8 @@ const REST_TARGET_M = 200;
 /** How far the mouse leans the camera sideways and up or down, in metres. */
 const PARALLAX_LATERAL_M = 0.6;
 const PARALLAX_VERTICAL_M = 0.25;
-/**
- * How many pixels a tier draws to each of the window's. High was 1.25: at 1.15 (what most themes
- * draw at on High) the heaviest moments of play hold 400 frames a second on the reference laptop,
- * and the multisampled grass reads the same (docs/theme-fleet-400/verdant-hills.md).
- */
 const PIXEL_RATIO_CAP = Object.freeze({
-    Extreme: 1.5, Ultra: 1.35, High: 1.15, Medium: 1, Low: 0.9, Minimal: 0.75,
+    Extreme: 1.5, Ultra: 1.35, High: 1.25, Medium: 1, Low: 0.9, Minimal: 0.75,
 });
 
 // The preset a tier reports to generic readers. What it really draws is set by

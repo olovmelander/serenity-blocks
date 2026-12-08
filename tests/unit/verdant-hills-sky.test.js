@@ -3,6 +3,7 @@ import {
 } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { VerdantHillsLight } from '../../src/themes/verdant-hills/verdant-hills-light.js';
+import { VerdantHillsPost } from '../../src/themes/verdant-hills/verdant-hills-post.js';
 import { VERDANT_HILLS_TIERS } from '../../src/themes/verdant-hills/verdant-hills-quality.js';
 import { VerdantHillsSky } from '../../src/themes/verdant-hills/verdant-hills-sky.js';
 
@@ -38,6 +39,35 @@ function countingRenderer(size = { width: 1920, height: 1080 }) {
     };
     return renderer;
 }
+
+describe('Verdant Hills lens: the soft light keeps its own pace', () => {
+    const lens = (quality, light) => new VerdantHillsPost({
+        renderer: countingRenderer(),
+        scene: new THREE.Scene(),
+        camera: new THREE.PerspectiveCamera(),
+        quality,
+        light,
+        samples: 0,
+    });
+
+    it('paces the light between the clouds and the bloom, and leaves the scene to every frame', () => {
+        const light = new VerdantHillsLight({ tier: MARCHED, rng: seededRandom(5) });
+        const post = lens('High', light);
+        expect(post.shaftsNode).toBeTruthy();
+        expect(post.paced.nodes).toEqual([post.shaftsNode, post.bloomNode]);
+        expect(post.paced.nodes).not.toContain(post.scenePass);
+        post.dispose();
+        expect(post.paced).toBeNull();
+        light.dispose();
+    });
+
+    it('has nothing to pace on a tier the canvas draws', () => {
+        const post = lens('Low', null);
+        expect(post.pipeline).toBeUndefined();
+        expect(post.paced).toBeNull();
+        post.dispose();
+    });
+});
 
 describe('Verdant Hills sky: the march keeps its own pace', () => {
     let light;

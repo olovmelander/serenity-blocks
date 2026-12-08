@@ -14,6 +14,10 @@
  * As play heats (verdant-hills-surge.js) the light warms and the shafts thicken, so the iris
  * closes a little and the grade leans richer: the greens stay deep and the darks stay dark
  * rather than the valley washing pale. Nothing here flashes.
+ *
+ * The light between the clouds and the bloom are drawn at their own pace (shared/paced-passes.js):
+ * at most 120 times a second, and at once when the lens has moved half a pixel. Both are wide,
+ * soft light over clouds that drift a hair a frame; the scene under them is drawn on every frame.
  */
 import * as THREE from 'three/webgpu';
 import {
@@ -24,6 +28,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { PacedPasses } from '../shared/paced-passes.js';
 import { verdantHillsTier } from './verdant-hills-quality.js';
 import { createVerdantHillsWorn, wearVerdantHillsFrame } from './verdant-hills-surge.js';
 
@@ -69,6 +74,7 @@ export class VerdantHillsPost {
         this.uFar = uniform(30000);
         this.uShaftTexel = uniform(new THREE.Vector2(1 / 640, 1 / 360));
         this.drawing = new THREE.Vector2();
+        this.paced = null;
         if (this.disabled) return;
         this.pipeline = new THREE.RenderPipeline(renderer);
         this.scenePass = pass(scene, camera, { samples: this.samples });
@@ -96,6 +102,7 @@ export class VerdantHillsPost {
             return vec4(texel.mul(knee).mul(limit), 1);
         });
         this.bloomNode.setResolutionScale(this.tier.bloomScale);
+        this.paced = new PacedPasses().add(this.shaftsNode).add(this.bloomNode);
         this.pipeline.outputColorTransform = false;
         const graded = Fn(() => {
             const toned = acesFilmicToneMapping(lit.add(this.bloomNode.rgb).max(0), this.uExposure).toVar();
@@ -188,8 +195,10 @@ export class VerdantHillsPost {
         if (this.disposed) return;
         this.aim();
         this.light?.cloudPass?.render(this.renderer, this.camera);
-        if (this.pipeline) this.pipeline.render();
-        else {
+        if (this.pipeline) {
+            this.paced.begin(this.camera, this.renderer);
+            this.pipeline.render();
+        } else {
             const previousTone = this.renderer.toneMapping;
             const previousExposure = this.renderer.toneMappingExposure;
             try {
@@ -227,6 +236,7 @@ export class VerdantHillsPost {
         this.shaftsNode = null;
         this.bloomNode = null;
         this.pipeline = null;
+        this.paced = null;
         this.renderer = null;
         this.scene = null;
         this.camera = null;

@@ -4,49 +4,51 @@ Part of the optimization pass the fleet record sets up
 ([THEME_FLEET_240_2026-12.md](../THEME_FLEET_240_2026-12.md), §15). The bar: 400 fps or more in the
 worst window on High, and a theme at least as stunning as before.
 
+**Verdant Hills clears the bar with no change to its look**: the worst window goes from 284-292 to
+427-435 fps, and rest from 306-311 to 465-478.
+
 Branch `perf/fleet-400-verdant-hills`, from main `59bd3d4da`. Measured on the record's machine in
 Performance mode, on AC, lid open, GPU power limit 175 W, the game at 1707 × 1067 (display scale 1.5).
 
+The branch's first commit reached the bar by drawing High at 1.15 times the window's pixels instead of
+1.25, a change of look. Its second commit paces the soft light (below) and puts High back at 1.25: the
+pixel ratio is main's again, and the bar holds with room.
+
 ## Result
 
-Interleaved A/B, uncapped, average fps per window. Two builds of the branch were measured: one with
-the two changes that leave the picture alone, and the final one, which also draws High at 1.15 times
-the window's pixels instead of 1.25.
+Interleaved A/B, three rounds (`opt-vh-ab3`), uncapped, average fps per window:
 
 | | rest | storm 1 | storm 2 (the worst window) |
 |---|---:|---:|---:|
-| main, round 1 | 312 | 307 | 290 |
-| main, round 2 | 305 | 303 | 290 |
-| main, round 3 | 306 | 302 | 293 |
-| main, round 4 | 304 | 295 | 288 |
-| branch at 1.25, round 1 | 412 | 401 | 384 |
-| branch at 1.25, round 2 | 424 | 404 | 391 |
-| **branch (final, 1.15)**, round 1 | **448** | **434** | **411** |
-| **branch (final, 1.15)**, round 2 | **444** | **426** | **414** |
+| main, round 1 | 311 | 305 | 292 |
+| main, round 2 | 307 | 302 | 291 |
+| main, round 3 | 306 | 300 | 284 |
+| **branch**, round 1 | **478** | **459** | **435** |
+| **branch**, round 2 | **466** | **450** | **428** |
+| **branch**, round 3 | **465** | **447** | **427** |
 
-Rounds 1 and 2 of main ran beside the branch at 1.25 (`opt-vh-ab1`, `opt-vh-ab1b`), rounds 3 and 4 beside
-the final branch (`opt-vh-ab2`). No run throttled: the GPU peaked at 71 to 81 °C with no second of thermal
-slowdown.
+The two earlier builds of the branch, measured the same day against a main at 288-293 in the worst
+window (`opt-vh-ab1`, `-ab1b`, `-ab2`): the first two changes alone, at 1.25, gave 412-424 at rest and
+401-404 / 384-391 in the storms; with High at 1.15 they gave 444-448 and 426-434 / 411-414. No run
+throttled.
 
 At the panel's 240 Hz (`--vsync=1 --target-fps=240`), late frames in rest / storm 1 / storm 2:
-main 0.00 / 0.00 / 0.47 %, branch 0.00 / 0.31 / 0.00 %. Both under 0.5 %.
+main 0.00 / 0.00 / 0.47 %, branch 0.00 / 0.00 / 0.26 %. Both under 0.5 %.
 
-The tiers, rest / storm 1 / storm 2, main and the branch on the same day (`opt-vh-tiersA`, `-tiersB`).
+The tiers, rest / storm 1 / storm 2, main and the branch on the same day (`opt-vh-tiersA`, `-tiersB3`).
 In order, and each one faster than main's:
 
 | | main | branch |
 |---|---:|---:|
-| Minimal | 1812 / 1424 / 1134 | 1899 / 1498 / 1179 |
-| Low | 1013 / 913 / 823 | 1277 / 1085 / 867 |
-| Medium | 567 / 504 / 515 | 724 / 623 / 535 |
-| High | 304 / 298 / 286 | 449 / 426 / 414 |
-| Ultra | 242 / 238 / 229 | 337 / 327 / 313 |
-| Extreme | 182 / 178 / 173 | 260 / 249 / 240 |
+| Minimal | 1812 / 1424 / 1134 | 1889 / 1469 / 1154 |
+| Low | 1013 / 913 / 823 | 1247 / 1061 / 846 |
+| Medium | 567 / 504 / 515 | 949 / 754 / 587 |
+| High | 304 / 298 / 286 | 463 / 445 / 424 |
+| Ultra | 242 / 238 / 229 | 372 / 356 / 337 |
+| Extreme | 182 / 178 / 173 | 281 / 269 / 255 |
 
-Only High's pixel ratio changed; the other tiers gain from the meadow's order and the clouds' pace
-alone.
-
-GPU time per pass, milliseconds a frame (timestamp queries in the game):
+GPU time per pass, milliseconds a frame (timestamp queries in the game, taken on the branch's first
+commit, at 1.15):
 
 | | rest, main | rest, branch | storm, main | storm, branch |
 |---|---:|---:|---:|---:|
@@ -56,13 +58,14 @@ GPU time per pass, milliseconds a frame (timestamp queries in the game):
 | the output pass and the bloom chain | 0.15 | 0.14 | 0.16 | 0.14 |
 | **all** | **2.72** | **2.19** | **2.82** | **2.24** |
 
-The profile runs at about 60 frames a second, where the clouds are still marched on every frame, so
-its cumulus line is the price of one march and its total is a frame at that pace. Uncapped, at 440
-frames a second, one frame in six marches: 0.08 ms a frame in the playground, from 0.48.
+The profile runs at about 60 frames a second, where the clouds, the light between them and the bloom
+are still drawn on every frame, so each line is the price of one draw and the total is a frame at that
+pace. Uncapped, at 440 frames a second, one frame in six marches the clouds: 0.08 ms a frame in the
+playground, from 0.48.
 
 ## What changed without changing the picture
 
-Two things, and they are most of the gain: 305-312 → 412-424 fps at rest.
+Three things. The first two take rest from 305-312 to 412-424 fps; the third, to 465-478.
 
 1. **The meadow is drawn nearest the lens first.** Each draw of grass or flowers went through its plants
    in the order they were scattered, so most blades were drawn and then covered by a nearer one, and
@@ -82,25 +85,29 @@ Two things, and they are most of the gain: 305-312 → 412-424 fps at rest.
    fresh march by a mean of 0.19 of 255 (0.03 % of the pixels by more than 8 levels), against 24.9 for
    not following the turn at all.
 
+3. **The light between the clouds and the bloom are drawn at their own pace**: at most 120 times a
+   second, and at once when the lens has moved half a pixel (`src/themes/shared/paced-passes.js`, the
+   same file as on Summer's, Sunbraid's and Moonlit Greenhouse's branches). Both are wide, soft light:
+   the shafts are marched through clouds that drift a hair a frame, and the bloom is twelve small
+   passes. They are little GPU time (0.2 ms together) but thirteen passes to set up on every frame,
+   and at the same pixel ratio the worst storm gains more than their GPU time alone: 384-391 to
+   427-435 fps. Up to a display rate of 120 Hz nothing changes: every frame draws them. Above it the scene is still drawn on every frame, and the soft
+   light over it is at most 8 ms old. A capture at a fixed moment is the same as the first commit's
+   (a maximum difference of 1 of 255 on WebGPU, 0 on WebGL2).
+
 ## What changed in the look
 
-One step, on High only, for the last 9 to 16 fps of the worst storm (384-391 → 411-414):
-
-- **High's pixel ratio is 1.15, not 1.25.** The frame is 1964 × 1227 on this display instead of
-  2135 × 1333; the grass is still multisampled 4×. 1.15 is what most themes draw at on High (Medium is
-  1.0, Ultra 1.35). In the game's own shots at the display's size the two frames read the same; enlarged
-  twice, the daisies' petals and the far oaks are a touch softer at 1.15. The owner judges it:
-  `pair-rest-grass-1x.png`, `pair-rest-grass-2x.png`, `pair-rest-hills-1x.png` and `pair-rest-sky-1x.png`
-  (main left, branch right) in the folder named below.
-
-If the finer frame is wanted back, the first two changes alone give 412-424 at rest and 401-404 /
-384-391 in the storms: only the second storm misses the bar, by 9 to 16 fps. It is one number in
-`src/themes/verdant-hills/verdant-hills-theme.js` (`PIXEL_RATIO_CAP`).
+Nothing. The first commit drew High at 1.15 times the window's pixels, not 1.25; with the paced
+passes the worst storm holds 427-435 at 1.25, so `PIXEL_RATIO_CAP` in
+`src/themes/verdant-hills/verdant-hills-theme.js` is main's again. (The pairs that showed the step,
+`pair-rest-*.png` in the folder named below, are kept for reference: at 1.15 the daisies' petals and
+the far oaks were a touch softer when enlarged twice.)
 
 Before and after from the game at the same moments, in
 `bench-runs\theme-fleet-2026-12\bench-out\perf-lidopen-high-vsync\shots\`:
 `verdant-hills.rest.opt-before.jpg` and `.opt-after.jpg`, `verdant-hills.storm.opt-before.jpg` and
-`.opt-after.jpg`; and side by side at full size in `bench-runs\theme-fleet-2026-12\opt\verdant-hills\shots\`.
+`.opt-after.jpg` (the after shots are the final build's); and in
+`bench-runs\theme-fleet-2026-12\opt\verdant-hills\shots\`.
 
 ## What the meadow's cost is made of
 
@@ -124,9 +131,10 @@ Measured, because each guess was wrong at first, and the other grass themes will
 
 ## Raw data
 
-`C:\Users\olovm\bench-runs\theme-fleet-2026-12\`: `bench-out\opt-vh-ab1-*`, `opt-vh-ab1b-*` (the branch at
-1.25) and `opt-vh-ab2-*` (the final branch), `opt-vh-vsyncA` and `-B` (240 Hz, with shots),
-`opt-vh-tiersA-*` and `-tiersB-*`, `opt-vh-after-passes` and `-passes-storm`, `opt-vh-before-passes`, `-passes-storm`,
-`-census` and `-census-storm` (main); `builds\vh-w1` (the branch at 1.25), `builds\vh-w2` (the final
-branch), `builds\main-59bd3d4da`; `opt\verdant-hills\pg\` (playground probes `probe-*.txt`, captures and
-difference maps) and `opt\verdant-hills\patch\` (the experiments, `e*.mjs`).
+`C:\Users\olovm\bench-runs\theme-fleet-2026-12\`: `bench-out\opt-vh-ab3-*` (the final branch,
+three rounds), `opt-vh-ab1-*`, `opt-vh-ab1b-*` (the first two changes at 1.25) and `opt-vh-ab2-*` (the first
+commit, at 1.15), `opt-vh-vsyncA` (main at 240 Hz) and `-vsyncB3` (the final branch), `opt-vh-tiersA-*` and
+`-tiersB3-*`, `opt-vh-after-passes` and `-passes-storm`, `opt-vh-before-passes`, `-passes-storm`,
+`-census` and `-census-storm` (main); `builds\vh-w1` (the first two changes at 1.25), `builds\vh-w2` (the first
+commit), `builds\vh-w3` (the final branch), `builds\main-59bd3d4da`; `opt\verdant-hills\pg\` (playground probes `probe-*.txt`, captures and
+difference maps) and `opt\verdant-hills\patch\` (the experiments, `e*.mjs`; `p7.mjs` is the paced passes).
