@@ -14,6 +14,11 @@
  *
  * Tone mapping happens exactly once: renderer.toneMapping = NoToneMapping and the pipeline's
  * outputColorTransform is off (the output node encodes sRGB itself).
+ *
+ * The bloom and the shafts' light map are drawn at their own pace (shared/paced-passes.js): at most
+ * 120 times a second, and at once when the lens moves. Both are soft light over a scene that is
+ * itself drawn every frame, and on a fast display their thirteen passes cost more of the frame
+ * than the picture they add.
  */
 import * as THREE from 'three/webgpu';
 import {
@@ -46,6 +51,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { PacedPasses } from '../shared/paced-passes.js';
 import { sceneSamples } from '../shared/scene-antialias.js';
 import { spHash21, spLuma, spMax3 } from './spring-tsl.js';
 import { flashScale } from '../../utils/photosensitivity.js';
@@ -132,6 +138,8 @@ export class SpringPost {
         const look = params.look || POST_LOOK.High;
         this.look = look;
         this.samples = params.samples ?? 0;
+        this.renderer = renderer;
+        this.camera = camera;
         this.pipeline = new THREE.RenderPipeline(renderer);
         this.scenePass = pass(scene, camera, { samples: this.samples });
         const sceneColor = this.scenePass.getTextureNode('output');
@@ -310,6 +318,7 @@ export class SpringPost {
         this.fxaaNode = smooth ? fxaa(outputFn()) : null;
         this.pipeline.outputNode = this.fxaaNode || outputFn();
         this.pipeline.needsUpdate = true;
+        this.paced = new PacedPasses().add(this.bloomNode).add(this.shaftLight);
     }
 
     /** Per-frame values (all optional). */
@@ -352,6 +361,7 @@ export class SpringPost {
     }
 
     render() {
+        this.paced.begin(this.camera, this.renderer);
         if (this.shaftLight && this.uSun.value.w > 0.01) this.shaftLight.textureNeedsUpdate = true;
         this.pipeline.render();
     }
@@ -368,6 +378,9 @@ export class SpringPost {
         this.bloomNode = null;
         this.fxaaNode = null;
         this.pipeline = null;
+        this.paced = null;
+        this.renderer = null;
+        this.camera = null;
     }
 }
 

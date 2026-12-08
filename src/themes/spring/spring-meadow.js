@@ -46,7 +46,7 @@ import {
     vec4,
 } from 'three/tsl';
 import { SPRING_SLICE_MS, mulberry32 } from './spring-core.js';
-import { aerial } from './spring-light.js';
+import { aerialAt } from './spring-light.js';
 import { EYE } from './spring-plan.js';
 import {
     groundHeight, groundNormal, knollOutside, valueNoise, waterEdge,
@@ -344,6 +344,9 @@ export class SpringMeadow {
         const st = uv();
         const { root, paint } = plant;
         const air = varying(plant.air.gust, 'springGrassAir');
+        // The haze and the mist between the eye and the blade, worked out at its vertices (the
+        // meadow's draws carry no transform: a plant's position is its place in the world).
+        const haze = varying(aerialAt(u, plant.position), 'springGrassHaze');
         material.colorNode = Fn(() => {
             const P = positionWorld;
             const field = texture(tex.noise, root.xz.div(40.0));
@@ -367,7 +370,7 @@ export class SpringMeadow {
             // A gust lays the blades over: their backs catch a little more of the sky.
             const lit = blade.mul(facing).add(glow).mul(sun).mul(0.42)
                 .add(blade.mul(sky).mul(air.mul(st.y).mul(0.3).add(1.25)));
-            return vec4(aerial(u, P, lit), 1.0);
+            return vec4(lit.mul(haze.w).add(haze.xyz), 1.0);
         })();
         return material;
     }
@@ -432,6 +435,8 @@ export class SpringMeadow {
         const { paint, turn } = plant;
         const shine = varying(opened, 'springFlowerOpened');
         const played = varying(this.gameLight(attribute('aRoot', 'vec4').xyz, head.w), 'springFlowerLight');
+        // (The air at the vertices, as for the grass.)
+        const haze = varying(aerialAt(u, plant.position), 'springFlowerHaze');
         material.colorNode = Fn(() => {
             const P = positionWorld;
             const V = normalize(P.sub(u.eye));
@@ -458,7 +463,7 @@ export class SpringMeadow {
                 // petal takes less of it: under quick hands the anemones' glow paled the whole knoll).
                 .add(played.mul(petal.mul(0.8).add(0.2)).mul(1.6)
                     .mul(float(1.0).sub(dot(tone, vec3(0.33)).mul(petal).mul(PALE_HOLD * 0.6))));
-            return vec4(aerial(u, P, lit), 1.0);
+            return vec4(lit.mul(haze.w).add(haze.xyz), 1.0);
         })();
         return material;
     }
