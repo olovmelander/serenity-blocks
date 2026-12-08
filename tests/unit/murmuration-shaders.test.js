@@ -257,8 +257,12 @@ describe.each(TIERS)('murmuration shaders at %s', (quality) => {
                 stretch: preset.stretch,
             });
             const sky = createNebulaSky({ detail: preset.skyDetail });
-            disposers.push(() => swarm.dispose(), () => sky.dispose(), () => sim.dispose());
-            [['swarm', swarm.mesh], ['sky', sky.mesh]].forEach(([name, mesh]) => {
+            // As the theme mounts it: the night drawn into a texture, and the dome that shows it.
+            const held = createNebulaSky({ detail: preset.skyDetail, held: true });
+            disposers.push(() => swarm.dispose(), () => sky.dispose(), () => held.dispose(), () => sim.dispose());
+            [
+                ['swarm', swarm.mesh], ['sky', sky.mesh], ['held sky', held.mesh], ['night', held.night],
+            ].forEach(([name, mesh]) => {
                 const [out, heard] = listening(() => build(Builder, mesh, mesh.material));
                 built.push({
                     name, label, out, heard,
@@ -271,12 +275,30 @@ describe.each(TIERS)('murmuration shaders at %s', (quality) => {
 
     it('builds the swarm and the sky for WebGPU and for the WebGL2 fallback without a word, under budget', () => {
         expect(built.flatMap(problemsOf)).toEqual([]);
-        expect(built).toHaveLength(4);
+        expect(built).toHaveLength(8);
         // The swarm on WebGPU reads the simulation's storage buffers; on WebGL2, its attributes.
         const swarmWgsl = built.find((b) => b.name === 'swarm' && b.label === 'WGSL');
         const swarmGlsl = built.find((b) => b.name === 'swarm' && b.label === 'GLSL');
         expect(swarmWgsl.out.vertex).toMatch(/var<storage/);
         expect(swarmGlsl.out.vertex).toMatch(/aFluidPosition/);
+    });
+
+    it('holds the night in a texture: the dome in the scene keeps only the shooting stars', () => {
+        const heavy = /\bmurm_(noise3|stars|heroStars|fbm\w*)\s*\(/;
+        const loop = /\b(for|while)\s*\(|\bloop\s*\{/;
+        BACKENDS.forEach(([label]) => {
+            const fragment = (name) => built.find((b) => b.name === name && b.label === label).out.fragment;
+            // Drawn into the texture: the gas and the stars, and no shooting stars (the sky's only loop).
+            expect(fragment('night'), label).toMatch(heavy);
+            expect(fragment('night'), label).toMatch(/\bmurm_stars\s*\(/);
+            expect(fragment('night'), label).not.toMatch(loop);
+            // The dome in the scene: the shooting stars' loop and nothing of the night.
+            expect(fragment('held sky'), label).not.toMatch(heavy);
+            expect(fragment('held sky'), label).toMatch(loop);
+            // Not held (the default), one dome draws both.
+            expect(fragment('sky'), label).toMatch(heavy);
+            expect(fragment('sky'), label).toMatch(loop);
+        });
     });
 
     it('turns the hot swarm\'s hue in one laid-out helper, called once a stage', () => {
@@ -345,4 +367,39 @@ describe.each(TIERS)('murmuration shaders at %s', (quality) => {
             }
         },
     );
+
+    it('adds a held sky in the output pass, read where the scene is read: three more reads', () => {
+        const profile = getSwarmPostProfile(quality);
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera();
+        const held = createNebulaSky({ detail: preset.skyDetail, held: true });
+        const reads = (sky) => {
+            const post = new SwarmPostPipeline(fakeRenderer(true), scene, camera, {
+                ...profile, useMRT: preset.useMRT, sky,
+            });
+            const material = new THREE.NodeMaterial();
+            material.fragmentNode = post.postProcessing.outputNode;
+            const quad = new THREE.QuadMesh(material);
+            try {
+                const [out, heard] = listening(
+                    () => build(THREE.WGSLNodeBuilder, quad, material, postRenderer(), scene, quad.camera),
+                );
+                expect(problemsOf({
+                    name: 'post with sky', label: 'WGSL', out, heard,
+                })).toEqual([]);
+                return (out.fragment.match(/\btextureSample\w*\s*\(/g) ?? []).length;
+            } finally {
+                post.dispose();
+                material.dispose();
+            }
+        };
+        try {
+            // The scene through the lens's colour fringe is three reads; the sky's are three more.
+            const without = reads(null);
+            expect(without).toBeGreaterThanOrEqual(3);
+            expect(reads(held.target.texture)).toBe(without + 3);
+        } finally {
+            held.dispose();
+        }
+    });
 });

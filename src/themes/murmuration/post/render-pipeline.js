@@ -17,6 +17,9 @@
  *
  * The motes' streaks and focus blur are drawn per mote by the swarm renderer, not here.
  *
+ * With a held sky (`params.sky`, rendering/nebula-volume.js) the scene pass holds the swarm alone
+ * and step 2 adds the sky's texture to it, read through the same three offsets.
+ *
  * Quality knobs are profile-driven; runtime updates flow through updateDynamic().
  */
 import * as WEBGPU from 'three/webgpu';
@@ -35,6 +38,7 @@ import {
     pass,
     sin,
     smoothstep,
+    texture,
     uniform,
     vec2,
     vec3,
@@ -213,9 +217,13 @@ export class SwarmPostPipeline {
         // Chromatic aberration: stronger toward edges (where eye focus is loose).
         const edgeBoost = float(1.0).add(dist.mul(0.6));
         const chromaOffset = centered.mul(this.uChromaticStrength).mul(edgeBoost);
-        const sampleR = sceneColor.sample(uvNode.add(chromaOffset));
-        const sampleG = sceneColor.sample(uvNode);
-        const sampleB = sceneColor.sample(uvNode.sub(chromaOffset));
+        // A held sky is not in the scene pass (the swarm is drawn additively over nothing there):
+        // it is added here, read where the scene is read, so the sum is the scene with its sky.
+        const sky = params.sky ? texture(params.sky) : null;
+        const lit = (at) => (sky ? sceneColor.sample(at).add(vec4(sky.sample(at).rgb, 0.0)) : sceneColor.sample(at));
+        const sampleR = lit(uvNode.add(chromaOffset));
+        const sampleG = lit(uvNode);
+        const sampleB = lit(uvNode.sub(chromaOffset));
         const chroma = vec4(sampleR.r, sampleG.g, sampleB.b, sampleG.a);
 
         const withBloom = chroma.add(this.bloomNode);
