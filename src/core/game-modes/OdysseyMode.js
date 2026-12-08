@@ -103,6 +103,7 @@ import {
     hideOdysseyNavigator, renderOdysseyNavigatorList, showOdysseyNavigator,
 } from '../../ui/odyssey/odyssey-navigator-list.js';
 import { installOdysseyMapInputWithCharmGuide } from '../../ui/odyssey/odyssey-charm-guide.js';
+import { watchOdysseyMapSettings } from '../../ui/odyssey/odyssey-map-settings-rebuild.js';
 import {
     activateOdysseyCharm, createOdysseyCharmRun, syncOdysseyCharmHud, tryOdysseyHearth,
 } from '../odyssey/odyssey-charm-use.js';
@@ -421,6 +422,9 @@ export class OdysseyMode extends BaseGameMode {
         // Arrows, the D-pad and A travel and play on the map; the charm chip and Y open the charm guide.
         this._disposeMapInput?.();
         this._disposeMapInput = installOdysseyMapInputWithCharmGuide(this);
+        // A new Graphics quality or Anti-aliasing chosen on the map is built as Settings closes.
+        this._disposeMapSettings?.();
+        this._disposeMapSettings = watchOdysseyMapSettings(this);
         odysseyOpening.startOdysseyOpeningSweep(this);
 
         // Console debug handles — DEV/capture-tooling only. testOdysseyLevel unlocks levels
@@ -671,6 +675,8 @@ export class OdysseyMode extends BaseGameMode {
         this._pauseActionUnsubscribe = null;
         this._disposeMapInput?.();
         this._disposeMapInput = null;
+        this._disposeMapSettings?.();
+        this._disposeMapSettings = null;
         this._firstArrival?.cancel();
         releaseOdysseyLevelMusic(this);
         if (this.boardController) releaseOdysseyBoardMusic(this.boardController);

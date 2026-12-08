@@ -13,7 +13,8 @@
  * What a change can do to a built board: the render scale applies live (a resize, as the themes
  * resize); the tier and the antialiasing are built into it (chapter and world lanes, particle
  * counts, the scene pass's MSAA), so they take effect when the board is next built: under the next
- * return gate, or on the next visit (see `qualityRebuildReason`).
+ * return gate, as Settings closes over the map (ui/odyssey/odyssey-map-settings-rebuild.js), or on
+ * the next visit (see `qualityRebuildReason`).
  */
 
 import { getGlobalAntialias, getGlobalRenderScale } from '../../themes/base-theme.js';

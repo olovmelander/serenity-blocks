@@ -53,7 +53,10 @@ beforeEach(async () => {
         preloadAsyncRenderPipelines: () => Promise.resolve(),
     }));
     vi.doMock('../../src/ui/effects/breathing/stage/breath-world-host.js', () => ({
-        BREATH_QUALITY: { High: { pixelRatio: 1.5, maxPixels: 2.4e6, frameInterval: 0 } },
+        BREATH_QUALITY: {
+            High: { pixelRatio: 1.5, maxPixels: 2.4e6, frameInterval: 0 },
+            Low: { pixelRatio: 1, maxPixels: 1e6, frameInterval: 1000 / 30 },
+        },
         BreathWorldHost: class {
             constructor() {
                 this.worldId = null;
@@ -189,6 +192,89 @@ describe('breath stage', () => {
         stage.dispose();
         expect(frames.size).toBe(0);
         expect(doc.listenerCount('visibilitychange')).toBe(0);
+    });
+});
+
+describe('breath stage, its frame rate', () => {
+    const capAt = (targetFrameRate) => {
+        window.serenityBlocks = { settingsManager: { get: () => ({ targetFrameRate }) } };
+    };
+
+    async function onScreen(options) {
+        const stage = new BreathStage(looseNode(), options);
+        stage.setWorld('zen-garden');
+        await stage.start();
+        return stage;
+    }
+
+    let now;
+    beforeEach(() => { now = 1000; });
+
+    /** Runs the frame loop on a display of `hz` for two seconds: the frames it drew a second. */
+    function drawnPerSecond(hz) {
+        const before = hosts[0].renders;
+        for (let i = 0; i < hz * 2; i += 1) {
+            now += 1000 / hz;
+            const due = [...frames.values()];
+            frames.clear();
+            for (const callback of due) callback(now);
+        }
+        return (hosts[0].renders - before) / 2;
+    }
+
+    it('draws at the player\'s Target Frame Rate on a faster display, as the themes do', async () => {
+        capAt(60);
+        const stage = await onScreen();
+        expect(drawnPerSecond(240)).toBeCloseTo(60, 0);
+        stage.dispose();
+    });
+
+    it('never falls below the target on a display that matches it', async () => {
+        capAt(60);
+        const stage = await onScreen();
+        expect(drawnPerSecond(60)).toBeCloseTo(60, 0);
+        stage.dispose();
+    });
+
+    it('reads the Target Frame Rate live, so a change in Settings shows at once', async () => {
+        capAt(60);
+        const stage = await onScreen();
+        drawnPerSecond(240);
+        capAt(30);
+        expect(drawnPerSecond(240)).toBeCloseTo(30, 0);
+        stage.dispose();
+    });
+
+    it('draws every refresh when uncapped, or with no settings to read', async () => {
+        capAt(0);
+        const stage = await onScreen();
+        expect(drawnPerSecond(240)).toBeCloseTo(240, 0);
+        delete window.serenityBlocks;
+        expect(drawnPerSecond(240)).toBeCloseTo(240, 0);
+        stage.dispose();
+    });
+
+    it('keeps the cheap tiers\' own 30 when the player allows more', async () => {
+        capAt(60);
+        const stage = await onScreen({ quality: 'Low' });
+        expect(drawnPerSecond(240)).toBeCloseTo(30, 0);
+        stage.dispose();
+    });
+
+    it('keeps the system\'s reduced motion at 30, as before', async () => {
+        window.matchMedia = () => ({ matches: true });
+        capAt(60);
+        const stage = await onScreen();
+        expect(drawnPerSecond(240)).toBeCloseTo(30, 0);
+        stage.dispose();
+    });
+
+    it('lifts the player\'s cap with ?noThemeFpsCap=1, as for the themes (benches)', async () => {
+        window.location = { search: '?noThemeFpsCap=1' };
+        capAt(60);
+        const stage = await onScreen();
+        expect(drawnPerSecond(240)).toBeCloseTo(240, 0);
+        stage.dispose();
     });
 });
 

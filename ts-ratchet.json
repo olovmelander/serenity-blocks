@@ -198,6 +198,7 @@
     "src/ui/odyssey/odyssey-cover-paint.js",
     "src/ui/odyssey/odyssey-free-frame.js",
     "src/ui/odyssey/odyssey-map-cover.js",
+    "src/ui/odyssey/odyssey-map-settings-rebuild.js",
     "src/ui/odyssey/odyssey-theme-prefetch.js",
     "src/ui/online-play-notice.js",
     "src/ui/online-versus-hud.js",

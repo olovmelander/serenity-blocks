@@ -11,12 +11,22 @@
  * compositor thread while nothing is visible, and the canvas returns. Nothing compiles on screen.
  * In a Sukha session the next stage's world is built and compiled ahead, while the current one
  * breathes (prepareNext), so its blink is just the dip.
+ *
+ * It draws at the player's Target Frame Rate, as the themes do (theme-frame-pacer.js), or at 30
+ * where its tier or the system's reduced motion asks for less (_targetFps).
  */
 import * as THREE from 'three/webgpu';
 import { BreathWorldHost, BREATH_QUALITY, breathPixelRatio } from './breath-world-host.js';
 import {
     beginAsyncRenderPipelines, preloadAsyncRenderPipelines,
 } from '../../../../rendering/async-render-pipelines.js';
+import { readFlag } from '../../../../core/flags.js';
+import {
+    createFramePacer, resetFramePacer, resolveTargetFps, shouldRenderAtTargetFps,
+} from '../../../../themes/theme-frame-pacer.js';
+
+/** The frame rate the system's reduced motion holds the stage to (Low and Minimal's own, too). */
+const SLOW_FPS = 30;
 
 const INIT_TIMEOUT_MS = 6000;
 const DIP_MS = 420;
@@ -83,11 +93,15 @@ export class BreathStage {
         this.sessionPhase = null;
         this.breath = { breath: 0, phase: 0, progress: 0 };
         this.initPromise = null;
+        this.pacer = createFramePacer();
+        // `?noThemeFpsCap=1` lifts the player's cap here too, as for the themes (benches).
+        this.fpsCapEnabled = !readFlag('noThemeFpsCap', false);
         this._motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)') || null;
         this._frame = (now) => this._animate(now);
         this._onMotion = (event) => this.host?.setReducedMotion(event.matches);
         this._onVisibility = () => {
             this.lastFrame = null;
+            resetFramePacer(this.pacer);
             if (document.hidden) this._cancelFrame();
             else this._requestFrame();
         };
@@ -167,6 +181,7 @@ export class BreathStage {
             this.onState?.('ready');
         }
         this.lastFrame = null;
+        resetFramePacer(this.pacer);
         this._requestFrame();
     }
 
@@ -330,12 +345,27 @@ export class BreathStage {
         this.frameId = null;
     }
 
+    /**
+     * The frame rate this stage draws at, 0 for every display refresh: the player's Target Frame
+     * Rate (Settings, read live), or 30 where the tier (Low, Minimal) or the system's reduced
+     * motion asks for that, whichever is lower. It drew every display refresh before (240 a second
+     * on a 240 Hz panel), whatever the player had capped the game to.
+     * @returns {number}
+     */
+    _targetFps() {
+        const { frameInterval } = this.quality;
+        const tier = frameInterval > 0 ? Math.round(1000 / frameInterval) : 0;
+        const own = this._motionQuery?.matches ? Math.min(SLOW_FPS, tier || SLOW_FPS) : tier;
+        const player = this.fpsCapEnabled ? resolveTargetFps() : 0;
+        if (!own || !player) return own || player;
+        return Math.min(own, player);
+    }
+
     _animate(now) {
         this.frameId = null;
         if (!this.running || this.disposed || document.hidden) return;
         this._requestFrame();
-        const interval = this._motionQuery?.matches ? 1000 / 30 : this.quality.frameInterval;
-        if (this.lastFrame !== null && now - this.lastFrame < interval - 0.5) return;
+        if (!shouldRenderAtTargetFps(this.pacer, now, this._targetFps())) return;
         const delta = this.lastFrame === null ? 1 / 60 : Math.min((now - this.lastFrame) / 1000, 0.1);
         this.lastFrame = now;
         this._draw(delta);
