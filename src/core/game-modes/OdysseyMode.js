@@ -918,7 +918,6 @@ export class OdysseyMode extends BaseGameMode {
                         ownLoadingSurface?.uncover();
                         this.isInBoardView = false;
                         this.entryPhase = 'revealing';
-                        this._playJourneyTransitionCue('arrival');
                         if (source !== 'journey-flow') this._showLevelIntro(levelConfig);
                         this._beginGameplayReveal({ fastReveal: true });
                         return true;
@@ -1220,22 +1219,12 @@ export class OdysseyMode extends BaseGameMode {
     }
 
     /**
-     * Entry audio cues for burst/reveal.
+     * Setting off into an orb: a soft bloom in the chapter's own key (the board's journey sound), in
+     * place of the game's piece sounds. The reveal has no cue of its own: the bloom carries it.
      * @private
      */
     _playJourneyTransitionCue(cue) {
-        const sfxPlayer = this.deps?.soundManager?.sfxPlayer;
-        if (!sfxPlayer) return;
-
-        if (cue === 'burst') {
-            sfxPlayer.playRotate?.();
-            sfxPlayer.playDrop?.();
-            return;
-        }
-
-        if (cue === 'arrival') {
-            sfxPlayer.playLevelUp?.();
-        }
+        if (cue === 'burst') this.boardController?.playJourneyTone?.();
     }
 
     _restoreBoardCameraAfterEntryAbort() {

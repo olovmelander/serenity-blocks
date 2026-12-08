@@ -22,7 +22,7 @@ import {
     ONE_WORLD_SKY_RADIUS,
 } from './world/odyssey-world-grade.js';
 import {
-    ODYSSEY_BREACH_P, ODYSSEY_MASSIFS, ODYSSEY_SEA_LEVEL, odysseyWorldHeight,
+    ODYSSEY_MASSIFS, ODYSSEY_SEA_LEVEL, odysseyWorldHeight,
 } from './world/odyssey-world-height.js';
 import { reportWorldBuildFailure } from './world/world-build-failure-report.js';
 import { ONE_WORLD_CHAPTERS } from './chapter-environments/registry.js';
@@ -73,6 +73,8 @@ import { ODYSSEY_PATH_DATA } from './path-data.js';
 import { OdysseyTslPipeline } from './odyssey-post/odyssey-tsl-pipeline.js';
 import { OdysseyDirector } from './composition/OdysseyDirector.js';
 import { OdysseyAudioReactor } from './composition/OdysseyAudioReactor.js';
+import { odysseySoundMix } from './composition/odyssey-sound-mix.js';
+import { OdysseyJourneyAudio } from '../../audio/odyssey-journey-audio.js';
 import { OdysseyAtmosphere } from './composition/OdysseyAtmosphere.js';
 import { OdysseyCorridorField } from './composition/odyssey-corridor-field.js';
 import { OdysseyDebugOverlay, isOdysseyAAADebugEnabled } from './composition/odyssey-debug-overlay.js';
@@ -82,7 +84,7 @@ import {
 } from '../../themes/theme-frame-pacer.js';
 import { readFlag } from '../../core/flags.js';
 import { warmMipmapPipelines } from '../mipmap-pipeline-warm.js';
-import { ChapterThresholdDirector, getOdysseyThresholdProfile } from './transitions/ChapterThresholdDirector.js';
+import { ChapterThresholdDirector } from './transitions/ChapterThresholdDirector.js';
 import { getChapterProfile } from './chapter-environments/shared/chapter-profile.js';
 import { pickByQualityTier } from './chapter-environments/shared/odyssey-quality-tier.js';
 import { applyOdysseyChapterMusic, releaseOdysseyBoardMusic } from '../../core/game-modes/odyssey-audio-policy.js';
@@ -657,7 +659,7 @@ export class OdysseyBoardController {
         // The chapter whose music the board opens with when it is not the focus chapter (the
         // opening sweep opens at orb 1 and flies to an orb in this chapter: its track throughout).
         this.openingMusicChapter = Number.isFinite(options.musicChapter) ? options.musicChapter : null;
-        // While the opening sweep holds and flies: no chapter music changes, no seam stingers.
+        // While the opening sweep holds and flies: no chapter music changes, no seam sounds.
         this._openingSweepActive = false;
         // One World's pipelines are compiled by the post-reveal queue (_worldCompiledForSweep).
         this._oneWorldCompiled = false;
@@ -963,9 +965,11 @@ export class OdysseyBoardController {
         this.selectionSequence = 0;
         this.activeSeamBoundaryId = null;
         this.seamMusicBoundaryId = null;
-        // WAVE 5: the 2->3 stinger is deferred from ecotone entry and released the frame the
-        // eye breaks the surface (ODYSSEY_BREACH_P). Null when nothing is pending.
-        this._pendingBreachStinger = null;
+        // The journey's own sound: chapter beds, the music's muffle under the sea and with the
+        // black hole, the hole's tone, seam swells (odyssey-journey-audio.js). Made on the first
+        // frame that has a sound manager, after the warm-up scrub.
+        this.journeyAudio = null;
+        this._soundMix = null;
         this.lastCameraProgress = 0;
         this.levelData = [];
         this.progressData = null;
@@ -5014,7 +5018,7 @@ export class OdysseyBoardController {
      * the start until every chapter on the way is built, compiled and warmed (or OPENING_SWEEP's
      * cap), then glides there and frames the orb as a click would (its panel follows through
      * onLevelSelect). The music stays on the track the board opened with, and the seams it crosses
-     * play no stingers. Any scroll, orb choice or teardown ends it.
+     * play no swells. Any scroll, orb choice or teardown ends it.
      * @param {number} levelId
      * @param {{isCurrent?: () => boolean}} [options]
      * @returns {Promise<boolean>} whether it arrived and framed the orb
@@ -5316,6 +5320,7 @@ export class OdysseyBoardController {
                 blendState,
             });
         }
+        this._updateJourneySound(delta, cameraProgress, blendState);
 
         this.pathRenderer?.update(delta, this.cinematicJourneyActive ? directorState : null);
 
@@ -5471,14 +5476,6 @@ export class OdysseyBoardController {
         if (this.airMotes) this.airMotes.update(this.time, cameraProgress);
         if (this.meadowLife) this.meadowLife.update(this.time, cameraProgress);
         if (this.spindrift) this.spindrift.update(this.time, cameraProgress);
-
-        // WAVE 5: release the deferred breach stinger ON the constant — the frame the eye
-        // breaks the surface, not the frame the ecotone begins (see _handleChapterSeam).
-        if (this._pendingBreachStinger && cameraProgress >= ODYSSEY_BREACH_P) {
-            const { seamIntensity, transition } = this._pendingBreachStinger;
-            this._pendingBreachStinger = null;
-            this._playThresholdStinger('2-3', seamIntensity, transition);
-        }
 
         // Update chapter environments based on camera position
         if (this.environmentManager && this.camera) {
@@ -5728,7 +5725,7 @@ export class OdysseyBoardController {
         const savedSeam = this.activeSeamBoundaryId;
         const savedSound = this.soundManager;
         this._isWarmingUp = true;
-        this.soundManager = null; // mute music/stingers during the scrub
+        this.soundManager = null; // no music changes or journey sound during the scrub
         const warmupStartedAt = performance.now();
         const syncGpu = readBooleanUrlFlag('odysseyPerfGpuSync');
         const warmupStats = {
@@ -6001,6 +5998,7 @@ export class OdysseyBoardController {
      */
     pauseRendering() {
         releaseOdysseyBoardMusic(this, { restore: false });
+        this.journeyAudio?.pause();
         if (this.isRenderingPaused) return;
         this.isRenderingPaused = true;
         this.isActive = false;
@@ -6020,6 +6018,7 @@ export class OdysseyBoardController {
 
         this.isRenderingPaused = false;
         this.isActive = true;
+        this.journeyAudio?.resume();
         // The container shows again before resume: take a resize it was too hidden to take, or
         // one that came while it was hidden at its old size, and give the post stack back the
         // size its targets had before the park released them (releaseParkedTargets).
@@ -6242,17 +6241,10 @@ export class OdysseyBoardController {
                 direction,
                 intensity: seamIntensity,
             });
-            // WAVE 5: THE BREACH IS AN AUDIO MOMENT, NOT AN ECOTONE ONE. The 2->3 stinger is
-            // the surface-break, and it must land the frame the EYE breaks the surface —
-            // ODYSSEY_BREACH_P, bisected in Wave 0 — not when the camera enters the ecotone
-            // ~0.03 of progress (tens of metres of water) earlier. Deferred here, released in
-            // the update loop on the constant; travelling backwards (a re-dive) keeps the
-            // immediate stinger, because there is no breach on the way down.
-            if (boundaryId === '2-3' && direction > 0) {
-                this._pendingBreachStinger = { seamIntensity, transition };
-            } else {
-                this._playThresholdStinger(boundaryId, seamIntensity, transition);
-            }
+            // The seam's swell. The breach (2-3) and the plunge (6-7) have none: the music
+            // opening as the eye breaks the surface, and the hole's own tone, are those seams'
+            // sound (odyssey-sound-mix.js), and both follow the eye itself.
+            this._playSeamSound(boundaryId, seamIntensity);
             // Bridge to the chapter the camera is heading INTO: the seam's source going back.
             this._startChapterMusicBridge(
                 direction < 0 ? resolvedBlendState.sourceChapter : resolvedBlendState.targetChapter,
@@ -6317,11 +6309,6 @@ export class OdysseyBoardController {
             // A seam left on the side it was entered from: the bridge had already moved the
             // music to the far chapter, which the camera never reached.
             if (leavingSeam) this._syncChapterMusic(this.environmentManager?.currentChapter);
-            // Left the seam without crossing the surface (scrubbed back out): the deferred
-            // breach stinger must not fire later from stale state.
-            if (this._pendingBreachStinger && cameraProgress < ODYSSEY_BREACH_P) {
-                this._pendingBreachStinger = null;
-            }
             this.cameraController?.clearSeamPhase?.();
             this.pathRenderer?.clearSeamPhase?.();
             this.thresholdDirector?.clearSeamPhase?.();
@@ -6378,20 +6365,50 @@ export class OdysseyBoardController {
         });
     }
 
-    _playThresholdStinger(boundaryId, intensity = 1, transition = null) {
-        // A stinger at every seam the opening sweep crosses would be a pile of them in seconds.
-        if (this._openingSweepActive) return;
-        const profile = getOdysseyThresholdProfile(boundaryId);
-        const stinger = transition?.stinger || profile.stinger;
+    _playSeamSound(boundaryId, intensity = 1) {
+        // A swell at every seam the opening sweep crosses would be a pile of them in seconds.
+        if (this._openingSweepActive || this._isWarmingUp) return;
         try {
-            if (typeof this.soundManager?.playOdysseyStinger === 'function') {
-                this.soundManager.playOdysseyStinger(stinger, { intensity });
-            } else {
-                this.soundManager?.sfxPlayer?.playOdysseyStinger?.(stinger, { intensity });
-            }
+            this.journeyAudio?.playSeam(boundaryId, intensity);
         } catch (error) {
-            console.warn(`[OdysseyBoard] Threshold stinger failed for ${boundaryId}:`, error);
+            console.warn(`[OdysseyBoard] Seam sound failed for ${boundaryId}:`, error);
         }
+    }
+
+    /**
+     * The journey's sound follows the eye (odyssey-sound-mix.js): silent through the warm-up scrub
+     * and the opening sweep, when the eye teleports or flies past. It never stops the map: if it
+     * fails, it goes quiet for the rest of the visit.
+     */
+    _updateJourneySound(delta, cameraProgress, blendState) {
+        if (this._journeySoundFailed) return;
+        try {
+            if (!this.journeyAudio) {
+                if (this._disposed || typeof this.soundManager?.getToneDestination !== 'function') return;
+                this.journeyAudio = new OdysseyJourneyAudio(this.soundManager);
+            }
+            const positions = this.environmentManager?.chapterPositions || this.presentationLayout?.chapterPositions;
+            const eyeY = this.oneWorld && this._oneWorldVisible !== false ? this.camera?.position?.y : null;
+            this._soundMix = odysseySoundMix({
+                progress: cameraProgress, chapterPositions: positions, weights: blendState?.weights, eyeY,
+            }, this._soundMix || undefined);
+            this.journeyAudio.update(this._soundMix, {
+                silent: this._isWarmingUp === true || this._openingSweepActive === true,
+                dt: delta,
+                chapter: blendState?.activeChapter ?? this._odysseyMusicChapter ?? 1,
+            });
+        } catch (error) {
+            this._journeySoundFailed = true;
+            console.warn('[OdysseyBoard] Journey sound failed; silent from here:', error);
+            this.journeyAudio?.dispose();
+            this.journeyAudio = null;
+        }
+    }
+
+    /** Setting off into an orb (OdysseyMode's launch): a soft bloom in the chapter's own key. */
+    playJourneyTone() {
+        if (this._isWarmingUp) return;
+        this.journeyAudio?.playJourneyTone(this._odysseyMusicChapter ?? this.focusChapter ?? 1);
     }
 
     _resolveTravelDirection(cameraProgress) {
@@ -6652,6 +6669,8 @@ export class OdysseyBoardController {
         this.thresholdDirector = null;
         this.audioReactor?.dispose?.();
         this.audioReactor = null;
+        this.journeyAudio?.dispose();
+        this.journeyAudio = null;
         this.director?.dispose?.();
         this.director = null;
 

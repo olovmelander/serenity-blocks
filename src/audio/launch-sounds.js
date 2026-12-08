@@ -14,11 +14,13 @@
  * Pure functions of the sample rate (tests render them in Node). src/audio/sound-manager.js
  * renders them off the page's thread before they are needed, at a low rate (nothing here reaches
  * far above 1 kHz), and plays them through the SFX bus like every other effect.
+ *
+ * The swell engine (the drone, the room, the soft finish) is shared with Odyssey's journey sounds
+ * (odyssey-sounds.js), which voice it on each chapter's own root.
  */
 
 const TAU = Math.PI * 2;
 
-const D1 = 36.71;
 const D2 = 73.42;
 
 const WARP_SECONDS = 6;
@@ -34,7 +36,7 @@ const SINE_SIZE = 4096;
 const SINE = new Float32Array(SINE_SIZE + 1);
 for (let i = 0; i <= SINE_SIZE; i++) SINE[i] = Math.sin((TAU * i) / SINE_SIZE);
 
-function mulberry32(seed) {
+export function mulberry32(seed) {
     let a = seed >>> 0;
     return () => {
         a = (a + 0x6d2b79f5) >>> 0;
@@ -46,15 +48,15 @@ function mulberry32(seed) {
 }
 
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
-const smoothstep = (a, b, x) => {
+export const smoothstep = (a, b, x) => {
     const t = clamp01((x - a) / (b - a));
     return t * t * (3 - 2 * t);
 };
 /** exp(-(t - t0) / tau) after t0, 1 before it. */
-const decayAfter = (t0, tau, t) => (t > t0 ? Math.exp(-(t - t0) / tau) : 1);
+export const decayAfter = (t0, tau, t) => (t > t0 ? Math.exp(-(t - t0) / tau) : 1);
 
 /** A sine oscillator whose frequency may change every sample; `phase` in cycles. */
-function createOsc(phase = 0) {
+export function createOsc(phase = 0) {
     let p = phase - Math.floor(phase);
     return (hz, sampleRate) => {
         p += hz / sampleRate;
@@ -128,12 +130,14 @@ function createDrone(sampleRate, root, seed) {
  * One swell: the drone (and a felt sub an octave under its root) at `level`, opened by `open`, in
  * a dark room. `envelope(t, shape)` sets shape.level and shape.open for a time in seconds.
  */
-function renderSwell(sampleRate, seconds, { seed, room: roomShape, envelope }) {
+export function renderSwell(sampleRate, seconds, {
+    seed, room: roomShape, envelope, root = D2,
+}) {
     const length = Math.round(seconds * sampleRate);
     const channels = [new Float32Array(length), new Float32Array(length)];
     const [left, right] = channels;
     const sub = createOsc();
-    const drone = createDrone(sampleRate, D2, seed);
+    const drone = createDrone(sampleRate, root, seed);
     const room = createRoom(sampleRate, roomShape);
     const send = createHighPass(sampleRate, 70);
     const tones = [0, 0];
@@ -142,7 +146,7 @@ function renderSwell(sampleRate, seconds, { seed, room: roomShape, envelope }) {
         envelope(i / sampleRate, shape);
         const { level } = shape;
         drone(shape.open, tones);
-        const felt = 0.4 * level * sub(D1, sampleRate);
+        const felt = 0.4 * level * sub(root / 2, sampleRate);
         const wet = room(send(0.3 * level * (tones[0] + tones[1])));
         left[i] = felt + 0.4 * level * tones[0] + 0.6 * wet[0];
         right[i] = felt + 0.4 * level * tones[1] + 0.6 * wet[1];
@@ -161,7 +165,7 @@ const ROOM_LEFT = [1, -1, 1, -1, 1, -1, 1, -1];
 const ROOM_RIGHT = [1, 1, -1, -1, 1, 1, -1, -1];
 
 /** Returns `(x) => [left, right]` (the same array each call). */
-function createRoom(sampleRate, { seconds, darkHz, preDelay }) {
+export function createRoom(sampleRate, { seconds, darkHz, preDelay }) {
     const size = (samplesAt48k) => Math.max(1, Math.round((samplesAt48k * sampleRate) / 48000));
     const lines = ROOM_LINES_48K.map((n) => new Float32Array(size(n)));
     const count = lines.length;
@@ -213,7 +217,7 @@ function fadeOut(channels, sampleRate, from, to) {
     }
 }
 
-function finish(channels, peakTarget) {
+export function finish(channels, peakTarget) {
     let peak = 0;
     for (const data of channels) for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i]));
     const gain = peak > 0 ? peakTarget / peak : 1;
