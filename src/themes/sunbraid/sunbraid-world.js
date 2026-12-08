@@ -25,7 +25,7 @@ import { tierFor } from './sunbraid-quality.js';
 import { EYE_ALTITUDE, eyePosition, spireCasters } from './sunbraid-plan.js';
 import { noiseData } from './sunbraid-noise.js';
 import {
-    MAX_PULSES, createNoiseTexture, createUniforms, writeCasters,
+    MAX_PULSES, createNoiseTexture, createUniforms, writeCasters, writeGroup,
 } from './sunbraid-tsl.js';
 import { createSky } from './sunbraid-sky.js';
 import { createLandSteps } from './sunbraid-land.js';
@@ -1135,6 +1135,8 @@ export class SunbraidWorld {
             const at = (solid + cast) * 2;
             rows[at].set(x, 0, z, d.radius * TWISTER.girth);
             rows[at + 1].set(d.height * (0.25 + 0.6 * grown), 1 - TWISTER.shade * d.power * grown, 0, 0);
+            // (A twister is a group of its own, after the towers'.)
+            writeGroup(u, u.solidGroups.value + cast, solid + cast, 1);
             cast += 1;
         }
         // (The rows a twister has left go back to rest.)
@@ -1143,6 +1145,7 @@ export class SunbraidWorld {
             rows[(solid + k) * 2 + 1].set(0, -1e5, 0, 0);
         }
         u.casterCount.value = solid + cast;
+        u.groupCount.value = u.solidGroups.value + cast;
         // The gliders answer a chain: they leave their loops and wheel round the triple star (a
         // perfect clear calls them all).
         const G = E.gather;
