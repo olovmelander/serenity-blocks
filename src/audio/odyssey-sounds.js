@@ -1,8 +1,10 @@
 /**
  * Odyssey's journey sounds, synthesised by the game with the launch sounds' swell engine
  * (launch-sounds.js), each voiced on its chapter's own root. Like the launch sounds there is no
- * noise, no strike and no glide here: slow swells of open fifths in a dark room, felt more than
- * heard (the owner's taste, 2026-11-07).
+ * noise, no strike and no glide here: slow swells of open fifths in a dark room (the owner's taste,
+ * 2026-11-07). Each swell carries a presence, the same swell an octave or two up, and Space's loop
+ * a faint upper C and G, because small speakers play nothing under ~200 Hz and the deep tones alone
+ * were hard to hear over the music (owner, 2026-12-08).
  *
  *   seam:<a>-<b>  crossing a chapter seam: one slow swell on a root both chapters' songs share. Two
  *                 seams have none: at 2-3 the music opens as the eye breaks the surface, and at 6-7
@@ -25,7 +27,7 @@ import {
     createOsc, createRoom, decayAfter, finish, mulberry32, renderSwell, smoothstep,
 } from './launch-sounds.js';
 
-/** The rate the sounds are rendered at: nothing here reaches far above 1 kHz. */
+/** The rate the sounds are rendered at: nothing here reaches far above 1.5 kHz. */
 export const ODYSSEY_SOUND_RATE = 16000;
 
 const NOTE = Object.freeze({
@@ -108,11 +110,15 @@ const LOOPS = Object.freeze({
         room: Object.freeze({ seconds: 5, darkHz: 1400, preDelay: 0.04 }),
         wet: 0.7,
     }),
-    // Space: near-silence, a C held so low it is mostly felt (the Galaxy song's bass).
+    // Space: near-silence, a C held so low it is mostly felt (the Galaxy song's bass), and a faint
+    // C and G three octaves up, which is all of it a laptop's speakers can play.
     space: Object.freeze({
         root: NOTE.C1,
         seed: 0x5ace,
-        tones: [[1, 0.8, 2, 0.0625], [2, 1, 3, 0.0625], [3, 0.28, 4, 0.125], [4, 0.22, 5, 0.0625]],
+        tones: [
+            [1, 0.8, 2, 0.0625], [2, 1, 3, 0.0625], [3, 0.28, 4, 0.125], [4, 0.22, 5, 0.0625],
+            [8, 0.3, 6, 0.0625], [12, 0.18, 7, 0.125], [16, 0.09, 8, 0.0625],
+        ],
         room: Object.freeze({ seconds: 5.5, darkHz: 800, preDelay: 0.05 }),
         wet: 0.6,
     }),
@@ -154,9 +160,41 @@ export const ODYSSEY_SOUND_NAMES = Object.freeze([
     ...Object.keys(LOOPS).map((name) => `loop:${name}`),
 ]);
 
+/**
+ * A swell's presence: the same swell again at the first octave of its root that a laptop's speakers
+ * play, mixed in under it. The deep swell alone is felt on headphones and good speakers, but small
+ * speakers start around 200 Hz and gave almost nothing of it (owner, 2026-12-08: the sound effects
+ * were hard to hear with the music at full). Only the root's octaves and fifths, so it stays in key.
+ */
+const PRESENCE_FROM_HZ = 200;
+/** The presence's level against the deep swell (amplitude). */
+const PRESENCE_GAIN = 0.7;
+const PRESENCE_SEED = 0x9e5;
+
+/** The first octave of `root` at or above PRESENCE_FROM_HZ. */
+function presenceRoot(root) {
+    let hz = root;
+    while (hz < PRESENCE_FROM_HZ) hz *= 2;
+    return hz;
+}
+
+/**
+ * A swell on `root` with its presence (the same swell on presenceRoot(root)) mixed in under it,
+ * centred: small speakers are near mono anyway, and at some pitches the room sets a tone's two
+ * sides against each other (renderLoop), which a centred presence cannot hollow out.
+ */
+function swellWithPresence(sampleRate, seconds, { root, seed, ...shape }) {
+    const deep = renderSwell(sampleRate, seconds, { ...shape, root, seed });
+    const [upperL, upperR] = renderSwell(sampleRate, seconds, {
+        ...shape, root: presenceRoot(root), seed: seed ^ PRESENCE_SEED,
+    });
+    const half = 0.5 * PRESENCE_GAIN;
+    return deep.map((side) => side.map((v, i) => v + (half * (upperL[i] + upperR[i]))));
+}
+
 /** A seam: blooms over 1.5 s as the music crosses, crests, and passes slowly into the room. */
 function renderSeam(sampleRate, { root, seed }) {
-    return finish(renderSwell(sampleRate, SEAM_SECONDS, {
+    return finish(swellWithPresence(sampleRate, SEAM_SECONDS, {
         seed,
         root,
         room: { seconds: 4.5, darkHz: 1400, preDelay: 0.035 },
@@ -169,7 +207,7 @@ function renderSeam(sampleRate, { root, seed }) {
 
 /** Setting off: the launch sounds' gentle bloom (`begin`), a little slower, on the chapter's root. */
 function renderJourney(sampleRate, root, seed) {
-    return finish(renderSwell(sampleRate, JOURNEY_SECONDS, {
+    return finish(swellWithPresence(sampleRate, JOURNEY_SECONDS, {
         seed,
         root,
         room: { seconds: 3.5, darkHz: 1500, preDelay: 0.03 },

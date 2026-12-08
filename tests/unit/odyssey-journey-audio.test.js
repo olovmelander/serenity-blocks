@@ -140,7 +140,7 @@ describe('OdysseyJourneyAudio', () => {
         } = setup();
         audio.update(mixWith(1), { chapter: 1 });
         await flush();
-        expect(loadedFiles(load).sort()).toEqual(['deep-ocean.mp3', 'earth-core.mp3']);
+        expect(loadedFiles(load).sort()).toEqual(['deep-ocean.mp3', 'earth-core-rumble.mp3', 'earth-core.mp3']);
         expect(renderedNames(render).sort()).toEqual(['journey:1', 'seam:1-2']);
         expect(audio.graph.master.outputs.has(bus)).toBe(true);
         audio.update(mixWith(1), { chapter: 1 });
@@ -149,10 +149,14 @@ describe('OdysseyJourneyAudio', () => {
         expect(layer.source.outputs.has(layer.gain)).toBe(true);
         expect(layer.gain.outputs.has(audio.graph.master)).toBe(true);
         expect(layer.gain.gain.value).toBeCloseTo(dbToGain(ODYSSEY_BEDS[1][0].db), 9);
+        // Earth Core's lava over its deep rumble: two layers, each at its own level.
+        const rumble = layerOf(audio, 'bed:1:1');
+        expect(rumble.source.loop).toBe(true);
+        expect(rumble.gain.gain.value).toBeCloseTo(dbToGain(ODYSSEY_BEDS[1][1].db), 9);
         expect(audio.graph.master.gain.value).toBeCloseTo(0.8, 9);
         // Chapter 2's bed is loaded but not playing: its level is 0.
         expect(layerOf(audio, 'bed:2:0').source).toBeNull();
-        expect(ctx.sources()).toHaveLength(1);
+        expect(ctx.sources()).toHaveLength(2);
     });
 
     it('follows the mix: the black hole\'s tone through its filter, and the music\'s muffle', async () => {
@@ -268,6 +272,7 @@ describe('OdysseyJourneyAudio', () => {
         for (let i = 0; i < 300; i++) audio.update(mixWith(5, 0), { chapter: 5, dt: 0.1 });
         expect(layer.source).toBeNull();
         expect(audio.held.has('earth-core.mp3')).toBe(false);
+        expect(audio.held.has('earth-core-rumble.mp3')).toBe(false);
         expect(audio.held.has('sky-drift.mp3')).toBe(true);
     });
 
@@ -276,14 +281,15 @@ describe('OdysseyJourneyAudio', () => {
         audio.update(mixWith(1), { chapter: 1 });
         await flush();
         audio.update(mixWith(1), { chapter: 1 });
-        const [source] = ctx.sources();
+        const sources = ctx.sources();
+        expect(sources.length).toBeGreaterThan(0);
         audio.dispose();
-        expect(source.stopped).not.toBeNull();
+        sources.forEach((source) => expect(source.stopped).not.toBeNull());
         expect(render.dispose).toHaveBeenCalled();
         expect(audio.held.size).toBe(0);
         audio.update(mixWith(1), { chapter: 1 });
         audio.playSeam('1-2');
-        expect(ctx.sources()).toHaveLength(1);
+        expect(ctx.sources()).toHaveLength(sources.length);
     });
 
     it('stays quiet with no audio context at all', () => {

@@ -5,9 +5,11 @@
  * the map. Olov asked for sounds "in each chapter or when we warp into the black hole", then for
  * everything recommended:
  *
- *   - a quiet bed under each chapter's music, something you notice more when it stops than while
- *     it plays: recorded for the six that should sound real (ElevenLabs takes, chosen and darkened
- *     by numbers: public/assets/audio/odyssey/), synthesised for Space, the fold and the city's hum;
+ *   - a bed under each chapter's music: recorded where it should sound real (ElevenLabs takes,
+ *     chosen and shaped by numbers: public/assets/audio/odyssey/), synthesised for Space, the fold
+ *     and the city's hum. Round two (the owner, the same day: the first chapter "barely" heard, the
+ *     waves and the last chapter to be better, the sounds hard to hear with the music at full) made
+ *     them some 11 dB louder, with new takes for Earth Core, the surf and the city;
  *   - the music muffled under the sea (darker deeper) and opening the moment the eye breaks the
  *     surface;
  *   - the black hole's tone, growing as the hole fills the view, the music sinking under it, and
@@ -30,40 +32,45 @@ const clamp01 = (x) => (x > 0 ? Math.min(1, x) : 0); // NaN reads as 0
 
 /**
  * Each chapter's bed: layers of a recorded loop (`file`, in public/assets/audio/odyssey/, levelled to
- * -22.4 LUFS) or a rendered one (`sound`, odyssey-sounds.js), each at `db`. The songs sit at -16
- * LUFS and the effects bus's limiter adds ~4.4 dB to everything under its threshold, so a bed reads
- * (its loudness + db + 4.4): the recorded ones -35 to -39 LUFS, ~20 dB under their songs; Space's
- * near-silence -37 once the hole has woken (-43 before), the fold's hum -36, the city's electric hum
- * -44 under its traffic. (Rendered loudness, measured 2026-12-08: space -13.6, fold -13.3,
- * city-hum -10.0 LUFS.)
+ * about -22.5 LUFS, peaks under -7.5 dBFS) or a rendered one (`sound`, odyssey-sounds.js), each at
+ * `db`. The effects bus's limiter adds ~4.4 dB to everything under its threshold, so a layer reads
+ * (its loudness + db + 4.4). Set against each chapter's song as measured (-11.8 to -16.3 LUFS), with
+ * music and effects at full: every bed 10-11 dB under its song, and at least 5 dB under it through a
+ * laptop's speakers (nothing under ~200 Hz), where a bass-heavy song loses far more than a bed does
+ * (Earth Core's: 14 dB under on headphones, 5 on a laptop). Space's near-silence sits 17 under once
+ * the hole has woken (23 before), the fold's hum 12, the city's electric hum 20 under its song.
+ * (Rendered loudness, 2026-12-08: space -14.2, fold -12.5, city-hum -10.0 LUFS.)
  */
 export const ODYSSEY_BEDS = Object.freeze({
-    1: Object.freeze([{ file: 'earth-core.mp3', db: -17 }]),
-    2: Object.freeze([{ file: 'deep-ocean.mp3', db: -18 }]),
-    3: Object.freeze([{ file: 'surface-world.mp3', db: -19 }]),
-    4: Object.freeze([{ file: 'mountains.mp3', db: -19 }]),
-    5: Object.freeze([{ file: 'sky-drift.mp3', db: -21 }]),
-    6: Object.freeze([{ sound: 'loop:space', db: -28 }]),
-    7: Object.freeze([{ sound: 'loop:fold', db: -27 }]),
-    8: Object.freeze([{ file: 'urban-encore.mp3', db: -19 }, { sound: 'loop:city-hum', db: -38 }]),
+    1: Object.freeze([{ file: 'earth-core.mp3', db: -11 }, { file: 'earth-core-rumble.mp3', db: -12 }]),
+    2: Object.freeze([{ file: 'deep-ocean.mp3', db: -5 }]),
+    3: Object.freeze([{ file: 'surface-world.mp3', db: -8 }]),
+    4: Object.freeze([{ file: 'mountains.mp3', db: -6 }]),
+    5: Object.freeze([{ file: 'sky-drift.mp3', db: -9 }]),
+    6: Object.freeze([{ sound: 'loop:space', db: -19 }]),
+    7: Object.freeze([{ sound: 'loop:fold', db: -17 }]),
+    8: Object.freeze([{ file: 'urban-encore.mp3', db: -8 }, { sound: 'loop:city-hum', db: -28 }]),
 });
 
 /**
- * The black hole's tone at full (the hole at the horizon): its body ~-22 LUFS and its upper tones
- * ~-28, some 6 dB under the song, which is muffled by then (rendered -13.4 and -10.8 LUFS).
+ * The black hole's tone at full (the hole at the horizon): its body ~-18 LUFS and its upper tones
+ * ~-20.5, together about 2 dB under the Black Hole song, which is muffled by then, and about as far
+ * under it on a laptop, where the upper tones carry it (rendered -13.4 and -10.9 LUFS).
  */
 export const ODYSSEY_HOLE_TONE = Object.freeze({
-    body: Object.freeze({ sound: 'loop:hole-body', db: -13 }),
-    upper: Object.freeze({ sound: 'loop:hole-upper', db: -22 }),
+    body: Object.freeze({ sound: 'loop:hole-body', db: -9 }),
+    upper: Object.freeze({ sound: 'loop:hole-upper', db: -14 }),
     /** Its filter, closed .. open (Hz, on a log scale with the fill). */
     filter: Object.freeze([220, 1100]),
 });
 
 /**
- * One-shots' levels: a seam's swell (~-26 LUFS over its 5.5 s, ~10 dB under the songs; rendered -12.9
- * to -15.7) and the bloom on setting off into an orb (~-24; rendered -13.0 to -16.6).
+ * One-shots' levels: a seam's swell (-19 to -22 LUFS over its 5.5 s, 4-10 dB under the song it leads
+ * into; rendered -12.1 to -15.1) and the bloom on setting off into an orb (-18 to -22, 4-10 dB under
+ * its chapter's song; rendered -13.7 to -17.5). Both carry a presence an octave or two up, so a
+ * laptop plays them too (odyssey-sounds.js).
  */
-export const ODYSSEY_ONE_SHOT_DB = Object.freeze({ seam: -17, journey: -14 });
+export const ODYSSEY_ONE_SHOT_DB = Object.freeze({ seam: -11, journey: -9 });
 
 /** How fast things follow the eye (AudioParam time constants, s). */
 const FOLLOW = Object.freeze({
@@ -74,7 +81,8 @@ const STOP_AFTER_S = 4;
 const DROP_AFTER_S = 20;
 /** The tail of a recorded bed crossfaded into its head, so it loops without the MP3's padding (s). */
 const LOOP_OVERLAP_S = 2;
-/** Recorded beds are decoded at this rate: they hold nothing above ~4 kHz, and it halves their memory. */
+/** Recorded beds are decoded at this rate: it keeps them to 12 kHz (the surf's fizz and the city's rain
+ * reach ~10 kHz) and halves their memory. */
 const BED_DECODE_RATE = 24000;
 
 /**
