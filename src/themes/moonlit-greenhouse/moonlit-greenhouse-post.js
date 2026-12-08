@@ -25,6 +25,12 @@
  *
  * Tone mapping happens exactly once: renderer.toneMapping = NoToneMapping and the pipeline's
  * outputColorTransform is off (the output node encodes sRGB itself).
+ *
+ * The march through the air and the bloom are drawn at their own pace (shared/paced-passes.js):
+ * at most 120 times a second, and at once when the lens has moved half a pixel. The mist drifts
+ * by millimetres a frame and the beams stand still in it, while the march was a third of the
+ * frame's GPU time; the scene under it is drawn on every frame, and the upsample still weighs the
+ * air by this frame's depth.
  */
 import * as THREE from 'three/webgpu';
 import {
@@ -35,6 +41,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { PacedPasses } from '../shared/paced-passes.js';
 import {
     TUNE, mgCanopy, mgHash21, mgMoonlightBay,
 } from './moonlit-greenhouse-tsl.js';
@@ -132,6 +139,7 @@ export class MoonlitGreenhousePost {
     constructor(renderer, scene, camera, params = {}) {
         const look = params.look || POST_LOOK.High;
         this.look = look;
+        this.renderer = renderer;
         this.camera = camera;
         const { U, noise } = params;
         this.pipeline = new THREE.RenderPipeline(renderer);
@@ -187,6 +195,7 @@ export class MoonlitGreenhousePost {
         // ── The air ──
         this.depthNode = this.scenePass.getTextureNode('depth');
         this.airNode = U ? this.createAir(this.depthNode, U, noise, look) : null;
+        this.paced = new PacedPasses().add(this.airNode).add(this.bloomNode);
 
         const falseColor = params.falseColor === true;
 
@@ -436,6 +445,7 @@ export class MoonlitGreenhousePost {
 
     render() {
         this.uCamPos.value.setFromMatrixPosition(this.camera.matrixWorld);
+        this.paced.begin(this.camera, this.renderer);
         this.pipeline.render();
     }
 
@@ -451,6 +461,8 @@ export class MoonlitGreenhousePost {
         this.airNode = null;
         this.depthNode = null;
         this.pipeline = null;
+        this.paced = null;
+        this.renderer = null;
         this.camera = null;
     }
 }
