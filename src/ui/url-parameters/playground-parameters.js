@@ -1077,11 +1077,24 @@ export const PLAYGROUND_URL_PARAMETERS = [
         name: 'fieldAge',
         category: 'Playground',
         scope: 'playground.html — kaleidosonic',
-        description: 'With a fixed t: the picture one split frame shows. A whole frame this many '
+        description: 'With a fixed t: the picture one split frame shows. The whole frame drawn this many '
             + 'milliseconds before t is drawn, then one field of the frame at t over it, and the picture is held.',
-        values: 'Milliseconds above 0 (3.6 is the oldest field the theme ever keeps).',
+        values: 'Milliseconds above 0 (2 is the pace at 480 frames a second; 8.3 is the oldest field the theme keeps).',
         defaultValue: 'Off',
-        example: 'fieldAge=3.6',
+        example: 'fieldAge=2',
+        sources: [
+            'src/playground/effects/kaleidosonic.effect.js',
+        ],
+    },
+    {
+        name: 'early',
+        category: 'Playground',
+        scope: 'playground.html — kaleidosonic',
+        description: 'With a fixed t: lay the events out for the frame this many milliseconds after t, so that t '
+            + 'and t + early are two frames of one play (the whole frames a split frame is made of).',
+        values: 'Milliseconds above 0.',
+        defaultValue: '0',
+        example: 'early=2',
         sources: [
             'src/playground/effects/kaleidosonic.effect.js',
         ],

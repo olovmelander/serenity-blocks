@@ -25,9 +25,12 @@
  *   fields=0|1               0: every frame marches every pixel of the temple; 1: every frame marches
  *                            one field of it, whatever the frame rate (the theme splits its frames
  *                            only when they outrun a 240 Hz panel: kaleidosonic-fields.js)
- *   fieldAge=<ms>            with a fixed t: the picture one split frame shows, a whole frame this
- *                            many ms before t with one field of the frame at t over it, then held
- *                            (3.6 is the oldest field the theme ever keeps)
+ *   fieldAge=<ms>            with a fixed t: the picture one split frame shows, the whole frame drawn
+ *                            this many ms before t with one field of the frame at t over it, then
+ *                            held (2 is the pace at 480 frames a second, 8.3 the oldest field kept)
+ *   early=<ms>               with a fixed t: the events are laid out for the frame this many ms
+ *                            after t, so t and t + early are two frames of one play (the whole
+ *                            frames a split one is made of)
  *   pace=0                   draw the bloom and the light map on every frame they change (the theme
  *                            draws them at most 120 times a second: shared/paced-passes.js)
  *   px=-1..1&py=-1..1        hold a pointer-parallax offset
@@ -178,6 +181,7 @@ export function create({
     // fieldAge (see the header). The stage: 0 until the scene has settled, 1 once the whole frame
     // is drawn, 2 once the field is over it and the picture is held.
     const fieldAge = Math.max(0, num(params, 'fieldAge', 0));
+    const earlyBy = Math.max(0, num(params, 'early', 0)) / 1000;
     const FIELD_SETTLE = 12;
     let fieldStage = 0;
     let fieldTime = 0;
@@ -258,13 +262,16 @@ export function create({
         const h = (to - from) / steps;
         for (let i = 1; i <= steps; i++) frame(from + i * h, h);
     };
-    const seekTo = (asked) => {
+    // `early` (s): the replay is laid out for the frame at asked + early and stops at asked, as the
+    // frame drawn that long before it was.
+    const seekTo = (asked, early = earlyBy) => {
         lastSeek = asked;
         simTime = asked;
         if (!world) return;
         // Events fire inside a short replay before the asked frame (a chain needs time to rise).
         const lead = (eventName ? eventAge : 0) + (holdCombo ? 6 : 0) + (holdB2B ? 4 : 0) + warmLocks * 0.6 + 0.5;
-        const time = Math.max(asked, lead);
+        const time = Math.max(asked + early, lead);
+        const end = time - (eventName ? Math.min(early, eventAge) : early);
         const start = time - lead;
         world.seek(start);
         if (level > 1) world.levelUp(level, { silent: true, time: start });
@@ -296,13 +303,13 @@ export function create({
                 world.onClear({ lines: 1, rowCodes: ROW_CODES(i), combo: 1 });
             }
         }
-        const eventTime = eventName ? time - eventAge : time;
+        const eventTime = eventName ? time - eventAge : end;
         if (eventTime > cursor) stepTo(cursor, eventTime, 0.05);
         if (eventName) {
             fireEvent();
-            stepTo(eventTime, time, 1 / 60);
+            stepTo(eventTime, end, 1 / 60);
         }
-        frame(time, 0);
+        frame(end, 0);
     };
     const runDemo = (time) => {
         const loop = Math.floor(time / DEMO_LOOP);
@@ -396,12 +403,12 @@ export function create({
                 // field of the frame at t over it, then nothing more (the canvas keeps it).
                 if (fieldStage === 2) return;
                 if (fieldStage === 1) {
-                    seekTo(fieldTime);
+                    seekTo(fieldTime, 0);
                     fields.hold = 'field';
                     fieldStage = 2;
                 } else if (settledFrames >= FIELD_SETTLE) {
                     fieldTime = lastSeek;
-                    seekTo(fieldTime - fieldAge / 1000);
+                    seekTo(fieldTime - fieldAge / 1000, fieldAge / 1000);
                     fieldStage = 1;
                 }
             }
