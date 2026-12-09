@@ -79,7 +79,7 @@ export function skipStoppedFrames(run, step, now) {
 }
 
 const REQUIRED_CONTEXT = [
-    'beginPath', 'arc', 'stroke', 'fill', 'rect', 'clip', 'save', 'restore', 'setTransform',
+    'beginPath', 'arc', 'stroke', 'fill', 'save', 'restore', 'setTransform',
     'drawImage', 'fillRect', 'createRadialGradient',
 ];
 
@@ -629,6 +629,8 @@ function drawRim(ctx, gate, frame, ring) {
     const { r } = ring;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalCompositeOperation = 'lighter';
+    // Whole rings take butt caps: round ones send each ring to the CPU (see drawRimOrnament).
+    ctx.lineCap = 'butt';
     const stroke = (radius, lineWidth, color, alpha, from = 0, to = TAU) => {
         if (alpha <= 0.004 || radius <= 0) return;
         ctx.globalAlpha = alpha;
@@ -703,43 +705,92 @@ function drawGather(ctx, gate, frame, gather) {
 }
 
 /**
- * Coming back out: the world's own light blooms through the opening gate. A glow on the gate
- * and shafts of the world's light pouring out round it into the passage; never a flash (it
- * rises and falls over tenths of a second, and Reduce flashing scales it).
+ * Coming back out: the world's own light blooms through the opening gate. Shafts of the world's
+ * light pouring out round it into the passage (drawWorldShafts) and a glow on the gate
+ * (drawWorldGlow); never a flash (it rises and falls over tenths of a second, and Reduce flashing
+ * scales it).
+ *
+ * The shafts light the passage, not the world: they are drawn onto the passage before the hole is
+ * opened in it (openRegion), so what of them falls inside the gate goes with the hole.
  */
-function drawWorldBloom(ctx, gate, frame, amount, flash) {
+function drawWorldShafts(ctx, gate, frame, amount, flash) {
     const { sprites } = gate;
     const { region } = frame;
-    if (!sprites?.glowWorld || region?.kind !== 'hole') return;
+    if (!sprites?.glowWorld || !sprites.shaftWorld || region?.kind !== 'hole') return;
     const {
         width, height, dpr = 1, time = 0,
     } = frame;
     const reach = portalReach(width, height, region.x, region.y);
     const r = Math.max(1, region.r);
+    if (r >= reach) return;
     ctx.globalCompositeOperation = 'lighter';
-    if (sprites.shaftWorld && r < reach) {
-        // The shafts light the passage, not the world: clipped to what is still shut.
-        ctx.save();
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.beginPath();
-        ctx.rect(0, 0, width, height);
-        ctx.arc(region.x, region.y, r, 0, TAU, true);
-        ctx.clip('evenodd');
-        for (const shaft of gate.worldShafts) {
-            const angle = shaft.angle + time * shaft.turn * 3;
-            const length = reach * shaft.length * (0.45 + 0.55 * amount);
-            const thick = length * shaft.width * 1.3;
-            const cos = Math.cos(angle) * dpr;
-            const sin = Math.sin(angle) * dpr;
-            ctx.globalAlpha = Math.min(1, amount * shaft.alpha * 2.2 * flash);
-            ctx.setTransform(cos, sin, -sin, cos, (region.x + Math.cos(angle) * r * 0.82) * dpr, (region.y + Math.sin(angle) * r * 0.82) * dpr);
-            ctx.drawImage(sprites.shaftWorld, 0, -thick / 2, length, thick);
-        }
-        ctx.restore();
-        ctx.globalCompositeOperation = 'lighter';
+    for (const shaft of gate.worldShafts) {
+        const angle = shaft.angle + time * shaft.turn * 3;
+        const length = reach * shaft.length * (0.45 + 0.55 * amount);
+        const thick = length * shaft.width * 1.3;
+        const cos = Math.cos(angle) * dpr;
+        const sin = Math.sin(angle) * dpr;
+        ctx.globalAlpha = Math.min(1, amount * shaft.alpha * 2.2 * flash);
+        ctx.setTransform(cos, sin, -sin, cos, (region.x + Math.cos(angle) * r * 0.82) * dpr, (region.y + Math.sin(angle) * r * 0.82) * dpr);
+        ctx.drawImage(sprites.shaftWorld, 0, -thick / 2, length, thick);
     }
+}
+
+function drawWorldGlow(ctx, gate, frame, amount, flash) {
+    const { sprites } = gate;
+    const { region } = frame;
+    if (!sprites?.glowWorld || region?.kind !== 'hole') return;
+    const { width, height, dpr = 1 } = frame;
+    const reach = portalReach(width, height, region.x, region.y);
+    const r = Math.max(1, region.r);
+    ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = amount * 0.42 * flash;
     drawSprite(ctx, dpr, sprites.glowWorld, region.x, region.y, r * 2.3 + reach * 0.3);
+}
+
+/**
+ * Cut the passage, drawn over the whole frame, down to its region: open the hole in it, or take
+ * away all of it outside the gate's disc (where the world then falls into shadow).
+ *
+ * Why not a clip round the passage: a clip that is not a plain rectangle costs the browser a
+ * mask rasterised on the CPU and uploaded, once for every frame the gate moves, on the thread
+ * that presents every canvas of the page (1-2.4 ms a frame at 1440p, measured 2026-12-09:
+ * docs/ODYSSEY_PERF_AUDIT_2026-12-09.md §14). A filled circle and a ring stroked with butt caps
+ * are shapes the GPU rasteriser draws itself.
+ */
+function openRegion(ctx, gate, frame, dim) {
+    const {
+        width, height, dpr = 1, region,
+    } = frame;
+    const r = Math.max(0, region.r);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.beginPath();
+    if (region.kind === 'hole') {
+        if (r <= 0) return;
+        ctx.fillStyle = '#000';
+        ctx.arc(region.x, region.y, r, 0, TAU);
+        ctx.fill();
+        return;
+    }
+    // A disc: everything from its edge to past the frame's farthest corner is one wide ring.
+    const outer = portalReach(width, height, region.x, region.y) + 2;
+    if (r >= outer) return;
+    ctx.lineCap = 'butt';
+    ctx.lineWidth = outer - r;
+    ctx.strokeStyle = '#000';
+    ctx.arc(region.x, region.y, (r + outer) / 2, 0, TAU);
+    ctx.stroke();
+    if (dim > 0.002) {
+        // The world round an opening gate falls into shadow.
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = dim;
+        ctx.strokeStyle = gate.deep;
+        ctx.beginPath();
+        ctx.arc(region.x, region.y, (r + outer) / 2, 0, TAU);
+        ctx.stroke();
+    }
 }
 
 /**
@@ -781,32 +832,26 @@ export function drawPortalGate(ctx, gate, frame) {
 
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (region.kind === 'disc' && dim > 0.002) {
-        // The world round an opening gate falls into shadow.
-        ctx.globalAlpha = dim;
-        ctx.fillStyle = gate.deep;
-        ctx.beginPath();
-        ctx.rect(0, 0, width, height);
-        ctx.arc(region.x, region.y, Math.max(0, region.r), 0, TAU, true);
-        ctx.fill('evenodd');
-    }
-
     const covers = region.kind === 'all'
         || (region.kind === 'disc' && region.r > 0.5)
         || (region.kind === 'hole' && region.r < portalReach(width, height, region.x, region.y));
     if (covers) {
+        // The passage over the whole frame, then cut down to where it is (openRegion).
         ctx.save();
-        if (region.kind !== 'all') {
-            ctx.beginPath();
-            if (region.kind === 'hole') ctx.rect(0, 0, width, height);
-            ctx.arc(region.x, region.y, Math.max(0, region.r), 0, TAU, region.kind === 'hole');
-            ctx.clip(region.kind === 'hole' ? 'evenodd' : 'nonzero');
-        }
         drawPassage(ctx, gate, frame);
+        if (region.kind !== 'all') {
+            if (worldBloom > 0.002) drawWorldShafts(ctx, gate, frame, worldBloom, flash);
+            openRegion(ctx, gate, frame, dim);
+        }
         ctx.restore();
+    } else if (region.kind === 'disc' && dim > 0.002) {
+        // A gate with no size yet: the world falls into shadow whole.
+        ctx.globalAlpha = dim;
+        ctx.fillStyle = gate.deep;
+        ctx.fillRect(0, 0, width, height);
     }
     ctx.save();
-    if (worldBloom > 0.002) drawWorldBloom(ctx, gate, frame, worldBloom, flash);
+    if (worldBloom > 0.002) drawWorldGlow(ctx, gate, frame, worldBloom, flash);
     if (region.kind !== 'all' && rim > 0.002) {
         drawRim(ctx, gate, frame, {
             x: region.x, y: region.y, r: region.r, strength: rim,

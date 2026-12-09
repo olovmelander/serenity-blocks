@@ -47,7 +47,9 @@ is drawn at two fifths of its pixels. Between those moments everything runs at t
   device (61 ms), and the page's own 2D content being rasterised as the gate and the HUD appear
   (36 ms) (§5).
 - **On the way back**: 2D raster and a style recalculation as the gate opens, and one 25 ms submit
-  two seconds later (§7).
+  two seconds later (§7). The 2D raster turned out to be the gate itself, on the way in as well:
+  three shapes in its drawing that the browser rasterises on the CPU, 5-21 ms a frame. Redrawn
+  since with shapes the GPU draws, the same picture at 0.4 ms a frame (§14).
 - **The map's first seconds**: three synchronous pipelines in its first frames, background work in
   slices sized for 60 Hz, and one large shader parsed on the GPU's own thread (§3). The background
   compiles themselves hold nothing up.
@@ -575,14 +577,17 @@ gap over 20 ms from the first frame, in every orb. No pixel changes. **Done for 
 
    Expected: no gap over 20 ms on the way back, the map at 1.25 after every return; the return a
    tenth of a second longer at most. No pixel changes. **The resolution is done, and the stutter turned
-   out to be the gate's own drawing, not the map catching up: §14.**
+   out to be the gate's own drawing, not the map catching up; the gate has been redrawn and the
+   way back has a quarter of its late frames left. The gate that waits for the map is still to
+   do: §14.**
 
 **3. The way in.** Four things, the cheapest first.
    - The one pipeline every entry creates synchronously (the theme's output pass, 62 ms on the GPU
      thread in Geode's entry): compile it asynchronously with the theme's others.
    - The page's 2D raster as the gate and the HUD appear (36 ms as the reveal begins, twice 13 ms
      during it): have those layers painted once before they move, and kept between orbs instead of
-     made again.
+     made again. **The gate's share is done (§14): the reveal has 2-6 gaps over 11.4 ms in eight
+     entries where it had 45.**
    - The theme's first commands on its device (61 ms, a buffer map among them): read what they are
      with a trace of two more themes, then spread or move them.
    - The theme's build is 0.2-1.6 s of every first entry and nothing a player can see needs it to
@@ -867,6 +872,71 @@ thread waiting 17 ms for the GPU process, a raster flush of 14 ms. And the late 
 This is the second part of step 2, and it changes what that part should be: holding the gate shut a
 little longer would not help, because the cost is the open gate's own drawing. The way in uses the
 same gate (§5's raster on the GPU thread).
+
+### Step 2, second part: the gate is drawn by the GPU
+
+**What in the gate costs.** A trace with the browser's own drawing events switched on (`t2f`, `t2g`,
+`t2h`: every chapter's gate on the way back, two on the way in) names three shapes. Each is one the
+browser's GPU rasteriser does not draw itself: it rasterises them on the CPU into a mask, uploads the
+mask as a texture and draws that, again for every frame the gate moves.
+
+| Shape | Where | Cost at 1440p |
+|---|---|---|
+| a whole ring stroked with round caps | the rim's ornament in chapters 1, 2, 5 and 8 (six rings a frame in chapter 2, which is why Koi Pond's return was the worst) | 2-4.9 ms each |
+| a clip that is not a plain rectangle | round the passage, every frame of every gate (the hole on the way back, the disc on the way in), and again round the world's shafts of light | 1.0-2.7 ms, and two smaller uploads |
+| an outline that is not closed, an even-odd fill | chapter 7's folded rim; the shadow round the gate on the way in | 0.7-2.1 ms each |
+
+Part of a ring with round caps, a line, a whole ring with butt caps and a filled circle are drawn by
+the GPU in 0.01-0.05 ms each.
+
+**The change** (`src/rendering/transitions/portal-gate.js`, `portal-gate-matter.js`). The same
+picture from shapes the GPU draws:
+
+- A whole ring is stroked with butt caps (it has no ends to round); part of a ring keeps round ones.
+- The passage is drawn over the whole frame and then cut down: the hole is one filled circle that
+  takes the passage away, the outside of a disc is one wide ring that does. No clip is left. The
+  world's shafts are drawn onto the passage before the cut; the shadow round the gate on the way in
+  is that same wide ring.
+- Chapter 7's outlines are closed.
+
+| The gate's own frames on the GPU thread (traced, so the times are inflated alike) | Before | After (`t3a`) |
+|---|---|---|
+| chapter 2, way back: frames drawn in the window, a frame, the worst | 66, 7.0 ms, 19.7 ms | 127, 0.36 ms, 0.5 ms |
+| chapter 2, way in | 212, 3.3 ms, 21.4 ms | 349, 0.36 ms, 1.0 ms |
+| chapter 7, way back | 102, 2.9 ms, 5.5 ms | 167, 0.29 ms, 0.6 ms |
+| chapter 7, way in | 250, 1.7 ms, 7.1 ms | 342, 0.32 ms, 0.8 ms |
+| masks uploaded in those four windows | 2,050 | 0 |
+
+Before, the other six chapters' gates on the way back cost 1.8-3.6 ms a frame (worst 4.1-8.0).
+
+| Eight orbs in a row, 240 Hz, High, not traced | Before (`t2b`, `t2c`) | After (`t3b`, `t3c`) |
+|---|---|---|
+| **Way back**: late frames of the map in the four seconds after leaving, eight returns | 341, 377 | 90, 95 |
+| gaps over 20 ms | 23, 31 | 8, 13 |
+| worst gap, ms | 62.9, 53.7 | 32.6, 37.2 |
+| Koi Pond's return alone: late frames, gaps over 20 ms, worst | 56, 10, 62.9 and 50, 12, 53.7 | 14, 1, 24.4 and 14, 1, 27.4 |
+| **Way in**: late frames of the map while the gate closes over it, eight entries | 182, 189 | 6, 4 |
+| gaps over 20 ms there | 9, 9 | 0, 0 |
+| gaps over 11.4 ms on the theme's canvas while the gate opens onto it | 46, 45 (Koi Pond's to 84 ms) | 2, 6 (none in Koi Pond's) |
+| frames the page itself missed over the eight entries | 267, 257 | 116, 115 |
+| time to playable, ms | 2,797-3,657 and 2,806-3,735 | 2,778-3,617 and 2,824-3,627 |
+
+**The look is the same.** Old and new drawing were laid side by side outside the game, every
+chapter's gate at six moments of the two journeys (1,600 x 900; the harness and its sheets are in
+`C:\Users\olovm\bench-runs\odyssey-2026-12\gate-ab\`): of 1.44 million pixels at most 315 differ by
+more than 8 of 255, at most one by more than 24, and none by more than 37, all on the gate's edge
+or on a mark of its rim. In the game both builds were captured on the way in, as the gate opens
+onto the theme and on the way back (`t3-gate-shots-ody-step2a`, `-step2b`). The console holds the
+same messages before and after, and no error.
+
+**What is left on the way back.** The first three or four frames as the map is shown again, 0.64-0.70 s
+after leaving: gaps of 11-33 ms in every return. In the trace (`t2e`) these are the page's main
+thread (frames of 26, 11 and 19 ms, a style recalculation of 13 ms among them, a wait of 17 ms for
+the GPU process), not the gate: the first bullet of step 2 as planned, a gate that opens once the
+map has drawn at rate. Then single gaps a few tenths later in some returns, and the one about 2.2 s
+after leaving. One more thing the traces show: while the map returns, the page's own interface is
+rasterised again 110-180 times a second (570-890 rasters in five seconds, 0.4-0.8 ms each): something
+in the map's interface repaints every frame.
 
 ### What is left in play
 

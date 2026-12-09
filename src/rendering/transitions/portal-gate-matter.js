@@ -596,6 +596,7 @@ export function drawPassageExtras(ctx, gate, env) {
             ctx.globalAlpha = alpha;
             ctx.strokeStyle = gate.colors[k % 2 ? 'accent' : 'highlight'];
             ctx.lineWidth = 1 + 2.6 * depth;
+            ctx.lineCap = 'butt'; // a whole ring: see drawRimOrnament
             ctx.beginPath();
             ctx.arc(cx, cy, radius, 0, TAU);
             ctx.stroke();
@@ -624,9 +625,15 @@ export function drawRimOrnament(ctx, gate, ring) {
         ctx.globalAlpha = Math.min(1, alpha);
         ctx.strokeStyle = color;
         ctx.lineWidth = width;
+        // A whole ring has no ends to round, and asking for round ones costs: the browser then
+        // rasterises the ring on the CPU and uploads it, 2-4 ms for each ring of each frame at
+        // 1440p, where a ring with butt caps is drawn by the GPU (measured 2026-12-09:
+        // docs/ODYSSEY_PERF_AUDIT_2026-12-09.md §14). Part of a ring keeps its round ends.
+        ctx.lineCap = Math.abs(to - from) >= TAU - 1e-6 ? 'butt' : 'round';
         ctx.beginPath();
         ctx.arc(x, y, radius, from, to);
         ctx.stroke();
+        ctx.lineCap = 'round';
     };
     const tick = (angle, from, to, width, color, alpha) => {
         if (!lines || alpha <= 0.004) return;
@@ -703,14 +710,18 @@ export function drawRimOrnament(ctx, gate, ring) {
                 ctx.globalAlpha = (k ? 0.4 : 0.6) * strength;
                 ctx.strokeStyle = k ? colors.accent : colors.highlight;
                 ctx.lineWidth = k ? 1.2 : 1.8;
+                // A closed outline: every corner the same join, and a shape the GPU draws itself
+                // (the open one, ending where it began, was rasterised on the CPU each frame).
+                const closed = typeof ctx.closePath === 'function';
                 ctx.beginPath();
-                for (let i = 0; i <= sides; i++) {
+                for (let i = 0; i < sides + (closed ? 0 : 1); i++) {
                     const a = turn + (i / sides) * TAU;
                     const px = x + Math.cos(a) * r * (k ? 1.07 : 0.985);
                     const py = y + Math.sin(a) * r * (k ? 1.07 : 0.985);
                     if (i === 0) ctx.moveTo(px, py);
                     else ctx.lineTo(px, py);
                 }
+                if (closed) ctx.closePath();
                 ctx.stroke();
             }
         }
