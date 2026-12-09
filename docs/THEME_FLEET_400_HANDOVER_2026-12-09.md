@@ -8,7 +8,8 @@ after, what changed, and every change of its look: on main for the merged themes
 branch for the others.
 
 Measured throughout on the record's machine in Performance mode, on AC, lid open (the panel at
-240 Hz), GPU power limit 175 W. Day one against main `59bd3d4da`, day two against `dac229cac`.
+240 Hz), GPU power limit 175 W. Day one against main `59bd3d4da`, day two against `dac229cac`
+(Grainfields) and `61e78d6cf` (Spring).
 
 ## 1. Where the twelve themes stand
 
@@ -26,11 +27,11 @@ Worst window on High, uncapped, interleaved A/B against main (fps).
 | Murmuration | 352-354 | 433-440 | none | **merged**, PR 437 |
 | High Coast | 351-370 | 501-525 | the shafts' haze a little smoother (mean 0.2 of 255) | **merged**, PR 438 |
 | Grainfields | 272-275 | 409-416 | far shelterbelts from a third of the needles, each three times as wide: the same at the game's size; nothing else | **merged**, PR 439 |
-| Spring | 320-324 | 347-349 | none | **not at the bar**; pushed (`perf/fleet-400-spring` `11998dadd`, main merged in), no PR |
+| Spring | 335-342 | 404-409 | none (mean 0.07-0.17 of 255) | **at the bar**; PR 440 open (`perf/fleet-400-spring-mist` `8c5f27b20`): merge it when its checks are green (§3) |
 | Kaleidosonic | 314-318 | 315-319 (rest 470-483 → 516-519) | none | **not at the bar**; pushed (`perf/fleet-400-kaleidosonic` `49a6455c7`), no PR |
 
-Ten of the twelve are at the bar and on main (`61e78d6cf`).
-Spring and Kaleidosonic are faster than main with nothing to see of it in the picture, and under the bar.
+Ten of the twelve are at the bar and on main (`61e78d6cf`), and Spring is at the bar on its branch.
+Kaleidosonic is faster than main at rest with nothing to see of it in the picture, and under the bar.
 
 Every merged theme holds 240 Hz with under 0.5 % late frames in each window, and its tiers are
 still in order; the figures are in each record. The gains reach the other tiers too: Medium to
@@ -42,37 +43,24 @@ changed.
 1. **No review of changes of look is needed**, on any theme (2026-12-08). (This waives the review
    step. It is not leave for a plain trim that leaves a theme poorer: the pass's own rule stands.)
 2. **Themes that are finished may be merged**, through pull requests (2026-12-08).
-3. **Spring and Kaleidosonic are not merged**: gains with no change of look, under the bar. Ask the
-   owner whether to merge them as they are. (Each branch has main merged in or starts from the
-   second day's main, and its tests pass.)
+3. **Kaleidosonic is not merged**: a gain with no change of look, under the bar. Ask the owner
+   whether to merge it as it is. (Its branch starts from the second day's main, and its tests pass.)
 4. **Nothing is skipped** (2026-12-09): every step of a theme's "done" list is carried out, and a
    measured lever is built, not left as a plan.
 5. **The session runs until the usage limit, and never shuts the computer down** (2026-12-09). So a
    session can end without a wrap-up: this page is kept current as the work goes, and §5 lists the
-   servers and loggers that may still be running.
+   servers and loggers that may still be running. (Later the same day: the owner resets the usage
+   before it runs out, so the work goes on.)
 
 ## 3. What is left, in order
 
-1. **Spring.** 0.4 ms short (2.87 ms a frame in the worst window, 348 fps; rest 378). Measured
-   again on day two with a hide switch that works (`opt\spring\patch\temp-hide.mjs` adds one to
-   the playground effect; never commit it. A probe with `hide=` on the effect as committed hides
-   nothing and proves nothing). The scene pass in the playground (`opt\spring\pg\probe-33-flood-parts.txt`):
-   2.2 ms at rest, 2.33 to 2.42 in a flood (`combo=8&event=quad&eventAge=1.5&locks=10`). In the
-   flood **the fall's mist is 0.27 ms**, the storm's whole extra cost and more, and the river 0.41
-   (0.35 at rest); the fall's water, the motes, the air, the bow, the fish and the birds measure
-   nothing. Tried and dropped, no gain: the meadow's eight patch rows switched off (`probe-31`);
-   the empty pixels of a puff's card discarded before their light is worked out (`probe-34`,
-   `patch\p5.mjs`). So the mist's cost is its covered pixels, blended over the 4× target: 360
-   puffs, many deep, each swollen by the flood. What is left for it is the mist in a map of its
-   own at half size, laid over the scene by the output pass (levers 8 and 9 below). It needs the
-   scene's depth, so the meadow's blades and the trees in front still hide it, and an upsample
-   that keeps their edges: a piece of work of its own. That takes the storm windows to about
-   rest's 378. The last 0.15 ms then has to come from the river (seventeen of its reads still
-   take the 8× filter; its rows are a tenth of a pixel tall where it runs away from the eye) or
-   from the meadow's far plants (fewer, wider, by size on screen, as Grainfields' `coarseSpray()`
-   does for needles). The exact levers noted on day one (the banks' early out, the sky's plain
-   filter) are smaller than the probe's noise. Spring's record on its branch still says the
-   flood's cost is the mist without the number: add these figures when the branch is next touched.
+1. **Spring: merge PR 440** when its test and build checks are green and no other session's
+   deploy is running on main:
+   `gh pr merge 440 --merge --subject "Merge Spring: 400 fps on High (worst window 335-342 → 404-409) (#440)" --body-file <its description> --match-head-commit <full sha of 8c5f27b20>`.
+   Nothing else is left on this theme: its record (`docs/theme-fleet-400/spring.md`) has the
+   three-round A/B on the merged build, the 240 Hz run, the tiers and the captures. What took it
+   over the bar is lever 8b below: the fall's spray, a hundred layers deep, drawn into a half-size
+   map of its own.
 2. **Kaleidosonic.** Its frame is one march of the temple at every pixel (2.29 of 2.76 ms in the
    trance), and in a trance the kaleidoscope wheels the lens, so the pace helps only at rest. Its
    record lists what was weighed and not taken; together the three that keep the look are about
@@ -117,6 +105,17 @@ good. Measure every step: the first guess at where the time went was wrong in mo
    paced rate, added by the post chain's output pass, with only the quick parts left in the scene.
    Add it in the output pass, do not have a mesh in the scene show it: a full-screen copy into a 4×
    multisampled target costs 0.14 ms by itself.
+8b. **A cloud of many transparent layers in a half-size map of its own** (Spring's spray,
+   `spring-mist.js` `MIST_MAP`): where soft puffs lie many deep over a 4× multisampled scene, every
+   layer is blended into every sample. Drawn into a single-sampled map at half size and laid over
+   the scene by one triangle that stands where the puffs stood in the scene's order (it discards
+   where the map is empty, so it is not the full-screen copy of lever 8), the same cloud costs a
+   sixteenth of the blending, and what is drawn after it and the bloom see the scene they saw.
+   The puffs read the scene pass's depth themselves (`texture(scenePass.renderTarget.depthTexture)`,
+   not the pass's texture node, which would redraw the scene first) and fade where they meet the
+   land. The map is drawn before the scene, at the paced rate. Spring's worst window went from
+   347-349 to 404-409 fps on this alone; discarding the puffs' empty pixels had gained nothing,
+   which is how to tell blending from shading.
 9. **A march in the output pass moved to a map of its own** (High Coast's shafts, Spring's): paced,
    and at half size where it is soft light. `rtt(node, null, null, { autoUpdate: false, resolutionScale })`,
    `map.textureNeedsUpdate = true` on the frames that want it, `paced.add(map)`.
@@ -139,20 +138,19 @@ to switch) and that the display probe reads about 240 fps. No vitest, build, lin
 bench cell runs.
 
 **Trees.** Work tree `C:\Users\olovm\repos\serenity-blocks-fleet400` (on
-`perf/fleet-400-grainfields`; switch it to the theme's branch). Main's build tree
-`C:\Users\olovm\repos\serenity-blocks-fleet400-main` is detached at `dac229cac` and
-`builds\main-dac229cac` is built from it. Main has moved since (High Coast, Grainfields): no Spring or
-Kaleidosonic file changed, but "before" is today's main, so update that tree and build main again
-before the next A/B. The trial tree `C:\Users\olovm\repos\serenity-blocks-fleet400-trial` holds the
+`perf/fleet-400-spring-mist`; switch it to the theme's branch). Main's build tree
+`C:\Users\olovm\repos\serenity-blocks-fleet400-main` is detached at `61e78d6cf` and
+`builds\main-61e78d6cf` is built from it. "Before" is today's main: when main has moved, update
+that tree and build main again before the next A/B. The trial tree `C:\Users\olovm\repos\serenity-blocks-fleet400-trial` holds the
 branch `perf/fleet-400-handover` (this page). Before any `git worktree remove`, take a tree's
 `node_modules` junction away with `cmd /c rmdir`, never `rm -rf`.
 Never switch the shared checkout's branch, never `git stash`, never `npm ci` in the shared checkout.
 
 **Servers and loggers.** `logs\day3-pids.txt` lists every PID the second day started. If the session
 ended at the usage limit they are still running: the nvidia-smi logger (13140, writing
-`logs\nvidia-smi-1s-day4.csv`), the GPU-process logger (26916), the previews on 4371 (25100,
-`builds\main-dac229cac`) and 4372 (the last "preview 4372" line of
-`day3-pids.txt`; earlier lines are servers already stopped), the playground servers on 5271 (34364,
+`logs\nvidia-smi-1s-day4.csv`), the GPU-process logger (26916), the previews on 4371 and 4372
+(the last "preview 4371" and "preview 4372" lines of `day3-pids.txt`; earlier lines are servers
+already stopped), the playground servers on 5271 (34364,
 main's tree) and 5272 (17828, the work tree). Check each one's command line
 (`Get-CimInstance Win32_Process -Filter "ProcessId=<pid>"`) and stop it by PID; never by image
 name. A restart of the computer ends them too. To start them again:
