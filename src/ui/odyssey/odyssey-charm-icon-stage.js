@@ -23,6 +23,17 @@
  * and created there, synchronously, those pipelines stalled the GPU process the reveal was drawn
  * on (ADR-0020). A renderer on the shared device is let go with releaseDisposedRenderer, which
  * the device's never-settling `lost` promise would otherwise keep alive.
+ *
+ * PERF (audit 2026-12-09). "Before its first frame" held for one icon of four. compileAsync leaves
+ * out what its camera cannot see, the icons stand six units apart and the camera frames one: the
+ * other three were compiled, synchronously, on the first frame that drew them, which for a save
+ * that holds charms is the HUD tray under the gate of the session's first orb. Eleven pipelines,
+ * and the gate stood still for 0.2-0.34 s. Three's output pass (the quad that writes the canvas)
+ * and the studio's mipmap pipeline are not reached by compileAsync at all: they were made on the
+ * stage's first frame, on the map's reveal. Now every icon is in the compile's view, the mipmap
+ * pipeline is warmed as the themes warm theirs, and one frame nobody sees is drawn under an
+ * async-pipeline session before the stage calls itself ready, so the output pass is compiled off
+ * the frame too. Rollback: ?charmIconsWholeWarm=0.
  */
 /* eslint-disable max-classes-per-file -- the stage and the HUD tray's view of it belong together. */
 import * as THREE from 'three/webgpu';
@@ -31,11 +42,18 @@ import {
     createOdysseyCharmIconLights, createOdysseyCharmStudio,
 } from '../../rendering/odyssey/odyssey-charm-icons.js';
 import { releaseDisposedRenderer, warmWebGpuDevice } from '../../rendering/webgpu-device-warm.js';
+import {
+    beginAsyncRenderPipelines, isAsyncPipelineBackend, preloadAsyncRenderPipelines,
+} from '../../rendering/async-render-pipelines.js';
+import { warmMipmapPipelines } from '../../rendering/mipmap-pipeline-warm.js';
+import { readFlag } from '../../core/flags.js';
 import { csIcon } from '../components/cosmic-icons.js';
 
 const INIT_TIMEOUT_MS = 6000;
 /** How long the stage waits for its async compile before drawing anyway (the glyphs show meanwhile). */
 const COMPILE_TIMEOUT_MS = 4000;
+/** The studio every icon reflects is RGBA bytes: the one format the stage makes mips of. */
+const STUDIO_MIP_FORMATS = Object.freeze(['rgba8unorm']);
 const FRAME_MS = 1000 / 30;
 /** Under reduced motion the stage only looks for slots that still need their one frame. */
 const STILL_POLL_MS = 250;
@@ -116,6 +134,21 @@ export async function createOdysseyCharmIconRenderer({ init = initRenderer, forc
     }
 }
 
+/**
+ * An async-pipeline session for the stage's hidden warm frame, or null where the renderer's
+ * backend has no async path (the WebGL2 backend, a test's stand-in).
+ * @param {{ name: string, renderer: any, _prewarmHidden: boolean }} owner
+ */
+async function beginCharmIconWarmSession(owner) {
+    await preloadAsyncRenderPipelines();
+    const session = beginAsyncRenderPipelines(owner, { label: 'charm-icons', asyncCompositeWhileHidden: true });
+    if (session && !isAsyncPipelineBackend(owner.renderer?.backend)) {
+        session.end();
+        return null;
+    }
+    return session;
+}
+
 /** The element a slot's live flag is written on: the canvas's box (its glyph hides on it). */
 function slotHost(slot) {
     return slot.canvas.parentElement || slot.canvas.parentNode || null;
@@ -134,13 +167,21 @@ export class OdysseyCharmIconStage {
      * @param {boolean} [options.reducedMotion] one frame per slot and per state change instead of a loop
      * @param {() => Promise<object|null>} [options.createRenderer]
      * @param {number} [options.pixelRatio] the device pixel ratio to draw at (capped at 2)
+     * @param {boolean} [options.wholeWarm] compile every icon and the output pass before the first frame
+     * @param {(owner: object) => Promise<any>} [options.beginWarmSession] the hidden frame's session
+     * @param {(renderer: object, formats: readonly string[]) => Promise<any>} [options.warmMipmaps]
      */
     constructor({
         reducedMotion = systemReducedMotion(), createRenderer = createOdysseyCharmIconRenderer, pixelRatio = null,
+        wholeWarm = readFlag('charmIconsWholeWarm', true), beginWarmSession = beginCharmIconWarmSession,
+        warmMipmaps = warmMipmapPipelines,
     } = {}) {
         this.reducedMotion = reducedMotion;
         this.createRenderer = createRenderer;
         this.pixelRatio = pixelRatio;
+        this.wholeWarm = wholeWarm !== false;
+        this.beginWarmSession = beginWarmSession;
+        this.warmMipmaps = warmMipmaps;
         this.renderer = null;
         this.backend = null;
         this.scene = null;
@@ -218,12 +259,84 @@ export class OdysseyCharmIconStage {
         this.lights = createOdysseyCharmIconLights();
         this.lights.lights.forEach((light) => this.scene.add(light));
         this.camera = createOdysseyCharmIconCamera(1);
+        if (this.wholeWarm) await this._warmMipmaps(renderer);
         await this._compile(renderer);
+        if (this.wholeWarm && !this.disposed && this.renderer === renderer) await this._warmFrame(renderer);
         if (this.disposed || this.renderer !== renderer) return false;
         this.ready = true;
         this.needsFrame = true;
         this.start();
         return true;
+    }
+
+    /**
+     * Run `fn` with every icon drawn whatever the camera frames, until what it returns settles:
+     * three leaves an object outside the camera's view out of a compile as it does out of a frame,
+     * and the camera frames one icon of the row.
+     * @private
+     * @template T @param {() => T} fn @returns {T}
+     */
+    _withEveryIconInView(fn) {
+        const culled = [];
+        this.scene?.traverse?.((object) => {
+            if (object.frustumCulled === true) {
+                culled.push(object);
+                object.frustumCulled = false;
+            }
+        });
+        const restore = () => { culled.forEach((object) => { object.frustumCulled = true; }); };
+        let result;
+        try {
+            result = fn();
+        } catch (error) {
+            restore();
+            throw error;
+        }
+        if (typeof result?.then === 'function') result.then(restore, restore);
+        else restore();
+        return result;
+    }
+
+    /**
+     * The studio's mips are made by a pipeline of three's own, created synchronously the first
+     * time a texture of that format needs them: have it compiled off the frame, as the themes do.
+     * @private
+     * @param {object} renderer
+     */
+    async _warmMipmaps(renderer) {
+        let timer;
+        try {
+            await Promise.race([
+                this.warmMipmaps(renderer, STUDIO_MIP_FORMATS),
+                new Promise((resolve) => { timer = setTimeout(resolve, COMPILE_TIMEOUT_MS); }),
+            ]);
+        } catch {
+            // three makes the pipeline itself then, as before
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    /**
+     * One frame nobody sees (the 1x1 canvas, no slot drawn from it), under a session that creates
+     * what the frame asks for asynchronously: three's output pass is not part of a compileAsync,
+     * and it was compiled on the first frame a slot showed. Bounded like the compile; the first
+     * real frame makes what is left.
+     * @private
+     * @param {object} renderer
+     */
+    async _warmFrame(renderer) {
+        let session = null;
+        try {
+            session = await this.beginWarmSession({ name: 'odyssey-charm-icons', renderer, _prewarmHidden: true });
+            if (!session || this.disposed || this.renderer !== renderer) return;
+            this._withEveryIconInView(() => renderer.render(this.scene, this.camera));
+            await session.settle({ maxMs: COMPILE_TIMEOUT_MS, quietFrames: 2 });
+        } catch (error) {
+            console.warn('[OdysseyCharmIcons] warm frame failed; the first frame compiles:', error?.message || error);
+        } finally {
+            session?.end?.();
+        }
     }
 
     /**
@@ -239,8 +352,9 @@ export class OdysseyCharmIconStage {
         try {
             // A 1x1 canvas until the first frame sizes it: nothing is made at a size of zero.
             renderer.setSize(1, 1, false);
+            const compile = () => renderer.compileAsync(this.scene, this.camera);
             await Promise.race([
-                renderer.compileAsync(this.scene, this.camera),
+                this.wholeWarm ? this._withEveryIconInView(compile) : compile(),
                 new Promise((resolve) => { timer = setTimeout(resolve, COMPILE_TIMEOUT_MS); }),
             ]);
         } catch (error) {

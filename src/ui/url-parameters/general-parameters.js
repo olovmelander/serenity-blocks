@@ -225,6 +225,13 @@ export const GENERAL_URL_PARAMETERS = [
         'src/rendering/mipmap-pipeline-warm.js',
     ),
     sharedFlag(
+        'charmIconsWholeWarm',
+        'Performance',
+        'Compile all four Odyssey charm icons, their output pass and mipmap pipeline before their first frame.',
+        'Odyssey: the map, the sheets and the HUD tray of a save that holds charms',
+        'src/ui/odyssey/odyssey-charm-icon-stage.js',
+    ),
+    sharedFlag(
         'uniformRangeCounters',
         'Performance',
         'Queue changed uniforms for upload from a cycle counter instead of the three.js per-upload Set.',

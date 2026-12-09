@@ -585,7 +585,9 @@ gap over 20 ms from the first frame, in every orb. No pixel changes. **Done for 
    three things the page did as it opened are done under it: sixteen returns without a late frame
    in the opening, for 45 ms more of return (§14, third part).**
 
-**3. The way in.** Four things, the cheapest first.
+**3. The way in.** Four things, the cheapest first. **Found on the way and done first: the charm
+icons compiled one icon of four, and the rest under the gate of a session's first orb, a stall of
+0.2-0.35 s for every save that holds charms (§14).**
    - The one pipeline every entry creates synchronously (the theme's output pass, 62 ms on the GPU
      thread in Geode's entry): compile it asynchronously with the theme's others.
    - The page's 2D raster as the gate and the HUD appear (36 ms as the reveal begins, twice 13 ms
@@ -1231,6 +1233,75 @@ itself the largest allocator in a heap profile: profile with `--gpuHooks=0`. A p
 the old heap's rate from `--series`. And the missed refreshes of a minute say little while a
 collection comes every six to sixteen seconds: compare collections and the runs beside them, over
 minutes.
+
+### Step 3, first part: the charm icons are compiled whole
+
+Taking the baseline for step 3 showed a stall the audit's entries did not have: in the first orb
+of a session the page stood still for 0.2-0.35 s under the gate, and twelve pipelines were created
+synchronously where the audit counted one. It is on every build (`v1-orb3-before` is
+`ody-step2c2`, `v1-orb3-after` is `ody-step2d`, `v1-orb3-off` has `?uniformRangeCounters=0`): it
+came with the probe's save, which has earned charms since the audit. A save without charms never
+starts the charm icons' renderer; a save with them, which is every player after a few orbs, does.
+
+**What it was.** The charm icons are four small models drawn by a renderer of their own
+(`src/ui/odyssey/odyssey-charm-icon-stage.js`), six units apart in one scene, with a camera that
+frames one of them at a time. The stage compiled its scene before its first frame with three's
+`compileAsync`, which leaves out what the camera cannot see: one icon of four was compiled. The
+other three were compiled on the first frame that drew them, synchronously, and that frame is the
+HUD tray's, under the gate of the session's first orb: eleven pipelines in 18 ms of script and a GPU
+process that then stood still. Two more pipelines are not part of a `compileAsync` at all, three's
+output pass (the quad that writes the canvas) and the mipmap pipeline of the studio the icons
+reflect: both were made on the stage's first frame on the map, the output pass 12-77 ms after the
+map's reveal.
+
+**What changed.** Every icon is in the compile's view (frustum culling is off for the length of
+the compile and put back after), the mipmap pipeline is warmed as the themes warm theirs
+(`mipmap-pipeline-warm.js`, the one format the studio uses), and the stage draws one frame nobody
+sees, on its 1x1 canvas with no slot copied from it, under an async-pipeline session before it
+calls itself ready, so the output pass is compiled off the frame too. A backend without the async
+path (WebGL2) gets the wider compile and no extra frame. Rollback: `?charmIconsWholeWarm=0`.
+
+**Measured** (240 Hz, High, the probe's save with all four charms, orb 3 the session's first
+entry; four runs without the change on two builds, two with):
+
+| First orb of a session | Without | With |
+|---|---|---|
+| Pipelines created synchronously in the entry | 12, 12, 12, 12 | 1, 1 |
+| Longest gap between the page's frames, ms | 271, 338, 221, 346 | 104, 79 |
+| Longest gap on the theme's canvas, ms | 260, 306, 201, 319 | 106, 80 |
+| The gate starts to open, ms after the click | 1,832, 1,799, 1,793, 1,811 | 1,492, 1,495 |
+| Playable, ms after the click | 3,248, 3,204, 3,194, 3,195 | 2,875, 2,901 |
+
+| The map's start | Without | With |
+|---|---|---|
+| Pipelines created synchronously | 11 | 9 |
+| Of them after the reveal | 1 (the icons' output pass) | 0 |
+| Pipelines created asynchronously | 126 | 139 |
+
+The first orb is a third of a second sooner because the reveal waited for the stall to pass. A
+later entry is as it was (orb 8: one synchronous pipeline, 54-67 ms). The map's first three
+seconds after the reveal are as they were (46-50 missed refreshes, a longest gap of 42-75 ms
+before and 54 after): the output pass was not what they wait for. What is left in the first
+orb's entry, 79-104 ms, is the theme's own output pass, the one every entry creates
+synchronously: the next part of this step.
+
+**The look.** The icons captured in the game before and after, on the map (the bag in the header,
+the orb's card) and in an orb (the HUD tray, all four), on WebGPU and on the WebGL2 backend
+(`x1-charms-before`, `x1-charms-after`, `x2-charms-webgl`): every slot live, the same share of
+each slot drawn (0.30-0.38) and the same mean colour to within the turn of the studio; no console
+line that was not there before.
+
+**To read it again:** `bash tools/queue-q.sh ody-step3a <run> --fps=240 --quality=High
+--phases=start,orb --orbs=3,8 --startTail=3000 --gpuHooks=0` (add `--query=charmIconsWholeWarm=0`
+for the old behaviour), read with `node tools/ody-enters.mjs <run>`. The captures:
+`tools\ody-feel11.mjs` (`queue-u.sh`; made by `make-feel11.mjs`) with `--charmShots=1 --fps=60`.
+
+Two traps. An entry can only be compared with one from a save in the same state: the first entry
+of a save with charms carried this stall, and one without never did, so the audit's entries (§5)
+and today's are not one series. And the probe numbers canvases as it meets them: on a save with
+charms the second canvas is the charm icons' own, at 30 frames a second, so a reader that took
+`c2` for the theme's canvas reported 80-95 late frames an entry that were the icons' steady 33 ms.
+`ody-enters.mjs` now finds the theme's canvas by its name.
 
 ### What is left in play
 
