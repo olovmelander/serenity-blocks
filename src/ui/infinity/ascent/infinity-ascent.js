@@ -80,6 +80,8 @@ export class InfinityAscent {
         this.overlay = null;
         this.stage = null;
         this.stagePromise = null;
+        /** The sky was asked for ahead of a session (prepareStage). */
+        this.stageAhead = false;
         this.running = false;
         this.frameId = null;
         this.lastFrame = null;
@@ -180,6 +182,7 @@ export class InfinityAscent {
         this.stage?.dispose();
         this.stage = null;
         this.stagePromise = null;
+        this.stageAhead = false;
     }
 
     // ─── What the mode tells us ──────────────────────────────────────────────
@@ -597,12 +600,24 @@ export class InfinityAscent {
         window.isThemeCovered = covered;
     }
 
+    /**
+     * Build the sky before the session begins. A host whose screen is covered on the way in (an
+     * Odyssey orb's gate) calls this there: the sky's GPU device and its one pipeline are then
+     * made unseen. Left to start()'s timer they were made 1.2 s into play, and making the device
+     * held the GPU process for 33 ms: one dropped frame in the first tall orb of every session
+     * (docs/ODYSSEY_PERF_AUDIT_2026-12-09.md §14).
+     */
+    prepareStage() {
+        this.stageAhead = true;
+        this._ensureStage();
+    }
+
     _ensureStage() {
-        if (this.stagePromise || !this.running) return;
+        if (this.stagePromise || !(this.running || this.stageAhead)) return;
         const quality = this.host.settings?.()?.graphicsQuality || 'High';
         this.stagePromise = import('./ascent-sky-stage.js')
             .then(({ AscentSkyStage }) => {
-                if (!this.running) return null;
+                if (!(this.running || this.stageAhead)) return null;
                 const stage = new AscentSkyStage({ quality });
                 this.stage = stage;
                 if (this.tints) stage.setTints(this.tints);

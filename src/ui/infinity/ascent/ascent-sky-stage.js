@@ -67,6 +67,8 @@ export class AscentSkyStage {
         this.backend = null;
         this.container = null;
         this.css = null;
+        /** The colours last lent (setTints): they can arrive before the sky is built. */
+        this.tints = null;
         this.disposed = false;
         this.visible = false;
         this.ready = false;
@@ -128,6 +130,7 @@ export class AscentSkyStage {
         container.appendChild(canvas);
         this.scene = new THREE.Scene();
         this.world = new AscentSkyWorld({ quality: this.tierName }).build(this.scene);
+        if (this.tints) this.world.setTints(this.tints);
         this.resize();
         renderer.backend?.device?.lost?.then(() => {
             if (this.renderer === renderer) this._handleLost();
@@ -159,11 +162,13 @@ export class AscentSkyStage {
         deep.className = 'ia-sky__css-deep';
         this.container.append(night, deep);
         this.css = { night, deep };
+        if (this.tints) this.setTints(this.tints);
         this.ready = true;
     }
 
     /** @param {{glow?: number[], night?: number[], ground?: number[], mote?: number[]}} tints */
     setTints(tints) {
+        this.tints = tints || null;
         this.world?.setTints(tints);
         if (this.css && tints) {
             const rgb = (c, fallback) => (Array.isArray(c) ? `${c[0]}, ${c[1]}, ${c[2]}` : fallback);

@@ -41,7 +41,8 @@ is drawn at two fifths of its pixels. Between those moments everything runs at t
 - **The hitch in play** is the spare GPU device for the next theme, asked for four seconds after a
   theme starts: making a device blocks the GPU process for 33 ms. With the spare switched off ten of
   fourteen entries play without a gap over 20 ms (eight of them without one late frame), and the
-  entry is no slower (§6). A second, smaller cause is left in a few themes, Wolfhour above all.
+  entry is no slower (§6). A second, smaller cause was left; it has since been found and removed
+  (the look-around sky, built 1.2 s into the first tall orb of a session: §14).
 - **Under the gate**: the theme's one synchronous pipeline (62 ms), the theme's first commands on its
   device (61 ms), and the page's own 2D content being rasterised as the gate and the HUD appear
   (36 ms) (§5).
@@ -326,7 +327,8 @@ all eight):
   (38 ms about 1.1 s into play; its trace shows the GPU thread held for 32 ms by a batch of 376 bytes
   straight after a 1.2 s timer fires on the page, and then a new pipeline being compiled for a
   `MeshBasicNodeMaterial`: something Wolfhour first makes a second into play), Geode once as the
-  first orb of a session (38 ms) and Moonlit Greenhouse once (24 ms). Not traced.
+  first orb of a session (38 ms) and Moonlit Greenhouse once (24 ms). Not traced. (Found the same
+  evening: it is not Wolfhour's. It is the first tall well of a session, whatever its theme: §14.)
 - With the spare off the map also kept its resolution after seven of eight returns (four and five of
   eight with it on, §7). One run: worth a second look when step 2 is measured.
 - **It is not the map being parked.** The map is parked 1.2 s after an entry completes, which made it
@@ -556,7 +558,7 @@ to help. The step reaches every mode. Then the smaller cause behind the four hit
 (§6): trace Wolfhour's, which is the steadiest (38 ms a second in; a new pipeline for a
 `MeshBasicNodeMaterial` follows it), find what it first makes then and make it with the rest of the
 theme; then see whether Geode's and Moonlit Greenhouse's are the same thing. Expected: play without a
-gap over 20 ms from the first frame, in every orb. No pixel changes.
+gap over 20 ms from the first frame, in every orb. No pixel changes. **Done for Odyssey: §14.**
 
 **2. The gate opens onto a map that is ready, and the map keeps its resolution.** Two parts.
    - The return waits two frames under the shut gate (`odyssey-world-return.js`,
@@ -716,7 +718,8 @@ node scripts/run-electron.mjs $ROOT/tools/ody-feel4.mjs --baseUrl=http://127.0.0
 
 Every argument that looks like a URL must be `--key=value` (Electron). One Electron at a time; no
 build, test or capture beside it. `tools\queue-b.sh` to `queue-g.sh` are the day's runs as they were
-chained; `runs\queue-h.log` and `queue-i.log` list the last six, run by hand.
+chained; `runs\queue-h.log` and `queue-i.log` list the last six, run by hand (both files were
+overwritten by mistake that evening and rebuilt from the runs' own logs; they say so).
 
 **To read a run**: `node tools/ody-digest.mjs <run dir>` (every phase, every canvas),
 `node tools/ody-loads.mjs <run dirs>` (the load), `node tools/ody-orbs.mjs <run dirs>` (one row an
@@ -754,3 +757,75 @@ the session log's first line must say `refresh 240 Hz`.
   `play.theme` says which theme an orb has.
 - The production build is minified: a CPU profile names chunks, not functions. For names, build
   unminified (the fleet record's `main-…-unmin` build shows how).
+
+## 14. Since the audit: what has been done
+
+Each step is measured before and after with the same probe, on the same eight orbs, at the panel's
+rate on High (§2). The runs are in `C:\Users\olovm\bench-runs\odyssey-2026-12\runs\`.
+
+### Step 1, first half: no spare device while an orb is played (PR 444)
+
+`holdThemeDeviceSpare()` in `src/rendering/theme-device-spare.js`; Odyssey holds the spare from the
+moment the mode is selected until it is left. The gap four seconds after a theme starts (§6) was in
+sixteen first visits of sixteen before; after, in none of eight in each of two runs (`s1a`, `s1b`).
+The entry took 2,637-3,297 and 2,634-3,303 ms: no slower. Other modes still refill the spare four
+seconds after a theme starts (§12).
+
+### Step 1, second half: the look-around sky is built under the gate
+
+**The cause §6 left open was not Wolfhour's.** It belongs to the first tall well of a session,
+whatever theme it wears: Geode when orb 3 is entered first, Wolfhour when orb 22 is (`r19`, `r20`).
+A well taller than the twenty rows on screen can be looked around (the wheel, the right stick, the
+tower map), and the look has a sky of its own: a second canvas with its own GPU device
+(`src/ui/infinity/ascent/ascent-sky-stage.js`). The look's director built that sky on a timer, 1.2 s
+after the orb began to play, once a session. That is the 1.2 s timer, the 376-byte batch that held the
+GPU thread for 32 ms and the new `MeshBasicNodeMaterial` pipeline of `r18`'s trace, and the
+`<ia-sky>` canvas with one frame that the first orb of every run shows.
+
+**The change.** Odyssey asks for the sky while the entry's gate still covers the screen
+(`prepareOdysseyTowerLook` from `OdysseyMode.prepareLevelStart`, `InfinityAscent.prepareStage`). The
+director's own timer finds it there. Nothing else moves: one sky a session, as before.
+
+| The first orb of the session (orb 3, Geode) | Before: five runs | After: three runs |
+|---|---|---|
+| worst gap in six seconds of play, ms | 41.6, 45.4, 40.7, 41.3, 32.9 | 5.0, 5.0, 4.7 |
+| late frames in play (over 6.3 ms) | 2, 2, 2, 2, 2 | 0, 0, 0 |
+| the sky's first frame | in play | under the gate |
+| time to playable, ms | 2,859, 2,867, 2,768, 2,876, 2,852 | 2,881, 2,866, 2,782 |
+
+Runs: before `s2a-before`, `s2b-after`, `s2c-after`, `s2d-before`, `s2e-after`; after `s3a-after`,
+`s3b-after`, `s3c-after`. Three of the five "before" runs carry "after" in their names: they ran a
+first version of the change that did not take effect (it asked the board scene's camera whether the
+well is tall, and the scene sets that camera up later than the entry prepares the level), so the sky
+was still built in play. They are today's behaviour, measured three more times. The gaps seen while
+the reveal fades up are the same before and after (12-21 ms, two to seven of them in Geode's).
+
+**One thing changes on screen, for the better.** The sky borrows the theme's colours, but colours
+that arrived before the sky was built were dropped, so the first look-around of a session wore the
+default dusk (a blue haze at the foot of the screen) whatever the theme; every later one wore its
+theme's. The sky now keeps the colours it is lent and wears them once built: under Geode the first
+look has Geode's magenta haze. Captured in the game on both builds (`s3-look-before`,
+`s3-look-after`: orb 3 first, then orb 22); the console holds the same three kinds of warning
+before and after (none from the game's WebGPU) and no error. Infinity mode's first look gains its theme's colours the same way.
+
+**Not changed: Infinity mode.** Its director still builds the sky on the timer, 1.2 s after a game
+starts. The same 33 ms is to be expected there; it was not measured.
+
+### What is left in play
+
+Across these eight runs, outside the first orb, play is not yet clean every time:
+
+| Orb | Theme | Late frames in play, run by run | Worst gap, ms |
+|---|---|---|---|
+| 8 | Koi Pond | 1, 1, **14**, 1, **11**, 1, **14**, 1 | 22-29 in the three runs with a burst, 6.6-7.2 otherwise |
+| 14 | Moonlit Greenhouse | 2, 1, 1, 1, 1, 0, 2, 1 | 8-13 |
+| 22 | Wolfhour | 0, 0, 0, 0, 0, 0, 0, 1 | 10.7 |
+| 30 | Nimbus Veil | 1, 0, **8**, **8**, 1, 0, 0, 0 | 17-20 in the two runs with a burst |
+| 41 | Astral Weave | 0, **6**, **5**, 0, 0, 0, **6**, 0 | 11-19 in the three runs with a burst |
+| 52 | Voltage Storm | 0, 0, 0, 0, 1, 0, 1, 0 | 8.5 |
+| 58 | Neon Dusk | 2, 0, 0, 1, 0, 0, 0, 0 | 16.1 |
+
+Orbs with no late frame in play: 3, 4, 3, 3 and 3 of eight before; 7, 4 and 5 of eight after. The
+bursts (bold) come in some runs and not in others, before and after alike, and two of the three runs
+with a burst in Koi Pond have one in Astral Weave too. Not traced: whether they are the themes' own
+or the machine's is the next thing to find.

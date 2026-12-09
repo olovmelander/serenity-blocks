@@ -132,7 +132,7 @@ import {
 } from '../odyssey/odyssey-url-flags.js';
 import {
     disposeOdysseyTowerLook, endOdysseyLookForMenu, notePauseOverLook, noteResumeOverLook,
-    startOdysseyTowerLook, stopOdysseyTowerLook,
+    prepareOdysseyTowerLook, startOdysseyTowerLook, stopOdysseyTowerLook,
 } from '../../ui/odyssey/odyssey-tower-look.js';
 import { installOdysseyLegacyInputWrapper } from '../../ui/odyssey/legacy-input-wrapper.js';
 import { clearRetryVeil } from '../../ui/odyssey/retry-veil.js';
@@ -2231,6 +2231,7 @@ export class OdysseyMode extends BaseGameMode {
 
         // Initialize minimap for tall boards
         this._initializeMinimap();
+        prepareOdysseyTowerLook(this, session); // the look's sky is built under the gate, not in play
 
         // Prewarm the active theme's gameplay-effect pipelines under the blackout (flag
         // ?odysseyEffectWarm=1, default OFF) so they don't compile on first-use during play — the
