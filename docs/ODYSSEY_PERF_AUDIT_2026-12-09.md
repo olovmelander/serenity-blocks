@@ -1,0 +1,715 @@
+# Odyssey mode: performance audit and plan (2026-12-09)
+
+The whole Odyssey loop measured on today's main, with no code changed: the load from the menu to the
+map, the map at rest and in motion, the way into an orb, play, and the way back. This page holds the
+numbers, what they show, a plan to improve them in the order to take it, and how to run every
+measurement again. It is the Odyssey counterpart of the theme fleet's baseline
+([THEME_FLEET_240_2026-12.md](THEME_FLEET_240_2026-12.md)); the last Odyssey record before it is
+[ODYSSEY_PERF_AUDIT_2026-10-28.md](ODYSSEY_PERF_AUDIT_2026-10-28.md).
+
+**The audit had ninety minutes** (the owner's limit for the day). What it covered and what it did not
+is said in §1 and §12; §13 is the handover.
+
+## 1. Outcome
+
+On High at the panel's 240 Hz, **Odyssey has the frame rate and loses its feel at a handful of fixed
+moments.** The map and the orbs both hold 240. What a player can feel are single late frames that
+come at the same point of every load, every entry and every return.
+
+| Where | Measured | Verdict |
+|---|---|---|
+| Load, click to a live map | 2.45-2.46 s cold, 1.35-1.44 s warm (three runs each); fully shown 0.86 s later | 0.7 s slower cold than October's 1.54 s |
+| The first six seconds of the map | cold 45-51 gaps over 11.4 ms, 13-15 over 20 ms, worst 63 ms; warm 33-38, 1-5 and 33 ms | **not smooth, every run** |
+| The map at rest | 240 fps, 99 % of frames within 4.8 ms, none late | exact |
+| Travel along the whole path (40 s) | 238 fps; two stretches, at 0.043 and 0.141 of the path, with gaps to 42 ms, in every session | clean from chapter 3 on; **two hitches on the way there** |
+| Into an orb | playable in 2.76-3.31 s the first time (2.31-2.52 s the second); a gap over 50 ms in 8 of 16 entries, worst 124 ms | **stutters under the gate**; 0.2-1.6 s of it is the theme's build |
+| Play | 237-240 fps, 99 % of frames within 4.5-5.0 ms; one gap of 26-43 ms a second or two in, in 16 of 16 first visits | **one hitch in every orb, cause found and proven** (§6); then clean |
+| Back to the map | 0.66-0.67 s; then 0-12 gaps over 20 ms, worst 62 ms; the map softer after 7 of 16 returns, at its floor after six in a row | **the gate opens too early, and the map loses resolution** |
+| The map's GPU time | 0.5-1.6 ms a frame on most of the path; 2.2-3.0 ms in chapters 3-4 and at the seam of chapters 5 and 6 | inside the frame's 4.17 ms everywhere; over 2.5 ms (400 fps' worth) on a fifth of the path |
+| Headroom over 240 | uncapped, the map draws 297-365 frames a second on its heaviest ground and 440-1,290 elsewhere; play runs 347-486, bound by the main thread | enough for 240 everywhere; thin on chapters 3-4 and the 5/6 seam |
+| Extreme | rest 240 fps at full resolution; in travel chapters 3-4 take 3.2-4.4 ms of the 4.17 and the map sheds resolution (1.5 to 1.27) | holds the rate by drawing softer |
+
+**What it means for a player**, in the order they meet it: the map takes one and a half to two and a
+half seconds to open and stutters for its first second or two; the first glide towards chapter 2
+catches once; every orb's gate catches as it closes, the piece arrives two and three-quarter to three
+and a third seconds after the click, and a second or two later the game drops a frame or two once;
+coming back, the map appears on time and catches for half a second, and after a few orbs in a row it
+is drawn at two fifths of its pixels. Between those moments everything runs at the panel's rate.
+
+**Causes found** (a Chromium trace first, then an A/B where the game has a switch):
+
+- **The hitch in play** is the spare GPU device for the next theme, asked for four seconds after a
+  theme starts: making a device blocks the GPU process for 33 ms. With the spare switched off two of
+  three orbs play without one late frame, and the entry is no slower (§6). Wolfhour has a second
+  hitch that is its own.
+- **Under the gate**: the theme's one synchronous pipeline (62 ms), the theme's first commands on its
+  device (61 ms), and the page's own 2D content being rasterised as the gate and the HUD appear
+  (36 ms) (§5).
+- **On the way back**: 2D raster and a style recalculation as the gate opens, and one 25 ms submit
+  two seconds later (§7).
+
+**None of it is a lack of GPU power**, and none of it needs a change of look: §11's first six steps
+move work to where it is covered or spread it out. The seventh is frame rate in the fleet pass's
+sense: the map's two heavy stretches against a bar of 400 fps on High, if the owner sets that bar
+for Odyssey too.
+
+## 2. Conditions and method
+
+- **Machine**: the fleet record's laptop (RTX 5080 Laptop GPU, Ryzen 9 9955HX3D) in Performance mode,
+  on AC, lid open: the panel at 240 Hz, GPU power limit 172-175 W.
+- **Build**: main `96002ac88`, a production build with `VITE_DEV_HARNESS=1` served by `vite preview`
+  (the fleet pass's `builds\ks-w2`, the same code).
+- **Window**: Electron 44.9.3, a window the size of the display's work area (1707 × 1067 at display
+  scale 1.5), WebGPU on the NVIDIA adapter, three r187. The map draws 2117 × 1287 (its pixel ratio on
+  High is 1.25); an orb's theme draws 1948 × 1184 to 2117 × 1287, by theme.
+- **Settings**: High unless said, Anti-aliasing on, frame-rate cap 240 with the panel's vsync ("at the
+  panel"), or no cap with vsync off ("uncapped").
+- **The instrument** is the repo's own `scripts/odyssey-feel-probe.mjs`, in a copy with a few
+  additions (§13): one Electron process plays the loop the way a player does. It opens Odyssey from
+  the menu, waits at the arrival, travels the whole path with real wheel events (40 s), then for each
+  orb glides to it, enters it, lets the piece fall for 6 s, and returns to the map. It records every
+  present of every canvas, the main-thread time of every frame, long animation frames with their
+  scripts, every pipeline creation, and the game's own performance measures.
+- **Profiles**: "cold" is a fresh Electron profile (no shader cache, no kept world bake, a new save);
+  "warm" is the same profile used again.
+- **Reading the tables**: a "gap" is the time between two presents of a canvas. At 240 Hz a frame is
+  4.17 ms; a gap over 6.3 ms is a late frame, over 11.4 ms two or more missed, over 20 ms a hitch a
+  player can see, over 50 ms one nobody misses.
+- Eight orbs, one in each chapter: 3 (Geode), 8 (Koi Pond), 14 (Moonlit Greenhouse), 22 (Wolfhour),
+  30 (Nimbus Veil), 41 (Astral Weave), 52 (Voltage Storm), 58 (Neon Dusk).
+
+## 3. The load: from the menu to the map
+
+From the click on Odyssey in the menu. "Map active" is the first frame of the live map under the
+cover; the cover then fades for about 0.86 s (`board-visible`). The other columns are the game's own
+spans inside `board-init`.
+
+| Run | Map active, ms after the click | board-init | board-visible | renderer | creates | world | post + director | compiles | warmup | Pipelines sync / async | Reveal: worst gap ms | After the reveal: s | gaps > 6.3 ms | > 11.4 | > 20 | > 50 | worst |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| r1-240hz-high-cold | 2286 | - | - | - | - | - | - | - | - | 10 / 162 | 157.6 | 10 | - | 50 | 14 | 1 | 63.1 |
+| r4a-cold-start | 2464 | 2285 | 3150 | 163 | 146 | 952 | 90 | 627 | 229 | 9 / 162 | 157.5 | 6 | 81 | 45 | 15 | 1 | 63 |
+| r4b-cold-start | 2458 | 2275 | 3137 | 159 | 144 | 954 | 91 | 610 | 234 | 9 / 162 | 160.2 | 6 | 79 | 46 | 15 | 2 | 63.7 |
+| r4c-cold-start | 2451 | 2289 | 3152 | 354 | 143 | 714 | 89 | 633 | 239 | 9 / 162 | 164 | 6 | 86 | 51 | 13 | 2 | 63.7 |
+| r5a-warm-start | 1436 | 1310 | 2172 | 163 | 123 | 252 | 84 | 487 | 98 | 9 / 162 | 38.3 | 6 | 66 | 33 | 5 | 0 | 33.2 |
+| r5b-warm-start | 1354 | 1271 | 2135 | 189 | 121 | 238 | 84 | 457 | 81 | 9 / 162 | 37.9 | 6 | 70 | 38 | 5 | 0 | 26.9 |
+| r5c-warm-start | 1427 | 1286 | 2150 | 154 | 123 | 243 | 89 | 492 | 84 | 9 / 162 | 40.5 | 6 | 66 | 37 | 1 | 0 | 30.3 |
+| r7-240hz-high-warm | 1457 | 1349 | 2211 | 181 | 129 | 251 | 86 | 475 | 125 | 9 / 162 | 58 | 6 | 66 | 46 | 2 | 0 | 26.3 |
+| r3-gpu-high | 1456 | 1324 | 2186 | 189 | 124 | 248 | 92 | 460 | 110 | 9 / 162 | 39.9 | 6 | 68 | 48 | 3 | 0 | 29.5 |
+| r8-240hz-high-nopark | 1830 | 1743 | 2607 | 186 | 155 | 868 | 91 | 221 | 108 | 9 / 162 | 73.1 | 8 | 72 | 45 | 4 | 1 | 73.1 |
+| r10-240hz-high-play45 | 1488 | 1379 | 2240 | 194 | 125 | 258 | 91 | 493 | 113 | 9 / 162 | 39.4 | 8 | 77 | 46 | 3 | 0 | 28.9 |
+| r11-240hz-high-travel | 1481 | 1367 | 2230 | 196 | 124 | 254 | 95 | 477 | 117 | 9 / 162 | 42.3 | 8 | 74 | 43 | 4 | 0 | 26.6 |
+
+- **Cold, the map is active 2.45-2.46 s after the click and fully shown at 3.15 s; warm, 1.35-1.44 s
+  and 2.15 s.** Three runs each agree within 20 ms.
+- **Where a cold load goes**: building the world 0.71-0.95 s (0.24-0.25 s warm, when the kept bake is
+  read), the first compiles 0.61-0.63 s (0.46-0.49 s warm), the warm-up render 0.23-0.24 s (0.08-0.10 s
+  warm), the renderer 0.16-0.35 s, the scene's parts 0.14 s. The compiles are now the largest part of
+  a warm load: a third of it.
+- **The first frame of the map arrives late**: nine render pipelines (the bloom's five and four of the
+  output chain) are created synchronously in the frame the map first draws. Cold, that frame is
+  157-164 ms; warm, 38-41 ms.
+- **The six seconds after the reveal are not smooth, cold or warm.** Cold: 45-51 gaps over 11.4 ms,
+  13-15 over 20 ms and one or two over 50 ms (worst 63-64 ms, at 0.8-0.9 s) in each of three runs.
+  Warm: 33-38 over 11.4 ms, 1-5 over 20 ms, worst 27-33 ms. The map is on screen and moving through
+  its arrival while this happens. In those seconds 106-108 pipelines are compiled in the background
+  for the chapters ahead; the main thread's own work stays under 9 ms a frame, so the gaps are on the
+  GPU's side of the compiles and the warm-up renders that follow them.
+- **Against October** ([ODYSSEY_PERF_AUDIT_2026-10-28.md](ODYSSEY_PERF_AUDIT_2026-10-28.md), an
+  opening in chapter 1, `board-init`): 1.54 s cold and 1.14 s warm then, 2.28 s and 1.27-1.31 s now.
+  The cold load is 0.7 s longer than it was; the world has grown since (November's rebuilds) and three
+  moved from r186 to r187. Not bisected.
+
+## 4. The map at the panel's rate
+
+| Run | Phase | s | fps | gap p50 ms | p95 | p99 | worst | gaps > 6.3 ms | > 11.4 | > 20 | > 50 | main thread p50 / p99 / max ms | Pixel ratio |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|
+| r1-240hz-high-cold | rest | 6 | 240 | 4.2 | 4.6 | 4.8 | 5.4 | - | 0 | 0 | 0 | 1 / 1.6 / 2.6 | 1.25 |
+| r1-240hz-high-cold | travel, 0.02 to the end | 41.5 | 238.2 | 4.2 | 4.8 | 5 | 38.8 | - | 14 | 4 | 0 | 1.3 / 2.4 / 15.9 | 1.25 |
+| r1-240hz-high-cold | 8 glides to orbs, together | 47.6 | 237.9 | - | - | - | 21.2 | - | 9 | 1 | 0 | - | - |
+| r7-240hz-high-warm | rest | 6 | 239.3 | 4.2 | 4.6 | 4.8 | 8.4 | 6 | 0 | 0 | 0 | 1.1 / 1.6 / 3.3 | 1.25 |
+| r7-240hz-high-warm | travel, 0.02 to the end | 41.5 | 238 | 4.1 | 4.8 | 5.1 | 40.3 | 53 | 13 | 5 | 0 | 1.3 / 2.4 / 21.2 | 1.25 |
+| r7-240hz-high-warm | 8 glides to orbs, together | 47.6 | 238.1 | - | - | - | 22.9 | 86 | 10 | 1 | 0 | - | - |
+| r11-240hz-high-travel | rest | 6 | 239.3 | 4.2 | 4.6 | 4.8 | 8.7 | 6 | 0 | 0 | 0 | 1 / 1.6 / 4.6 | 1.25 |
+| r11-240hz-high-travel | travel, 0.02 to the end | 41.5 | 237.9 | 4.1 | 4.8 | 5 | 41.4 | 56 | 14 | 4 | 0 | 1.3 / 2.5 / 24.1 | 1.25 |
+| r11-240hz-high-travel | travel back | 41.5 | 239.5 | 4.1 | 4.7 | 5 | 10.6 | 23 | 0 | 0 | 0 | 1.3 / 2.4 / 5.3 | 1.25 |
+
+- **At rest the map is exact**: 239-240 fps, 99 % of frames within 4.8 ms, no gap over 8.4 ms.
+- **Travelling the whole path in 40 s it holds 238 fps**, and from a tenth of the way on (chapters 3
+  to 8, the space stretch and the fold included) there is not one gap over 11.4 ms.
+- **Two places on the path hitch, the same way in every session, cold or warm**:
+  - at 0.043 of the path (the approach to chapter 2): one main-thread frame of 16-21 ms, then seven
+    to nine gaps of 16-42 ms inside a fifth of a second;
+  - at 0.141 (the approach to chapter 3): two or three gaps of 12-21 ms, one main-thread frame of
+    11 ms.
+  Thirteen pipelines are compiled in the background during the travel. **A second pass over the same
+  ground in the same session is clean**: travelling back along the whole path (`r11`) there is no gap
+  over 10.6 ms and 0.23 % of frames are late. So this is the first sight of a chapter's world, paid
+  once a session, not once a profile.
+- **Glides from orb to orb** (4.7-8.4 s each, across one or more chapter seams) show 0-2 gaps over
+  11.4 ms each and none over 23 ms; 0.76 % of their frames are late (86 of 11,330).
+- With those two stretches the travel has 0.54-0.57 % late frames (53 and 56 of 9,880 over 6.3 ms);
+  the way back, without them, 0.23 %.
+
+## 5. Into an orb
+
+From `enterLevel` on the map to the piece under the player's control. One row an orb; the first table
+is the fresh profile, the second the same orbs on the warm one.
+
+**r1-240hz-high-cold** (High, cap 240)
+
+| Orb | Theme | Playable, ms after entering | Entry phases (ms) | Entry: gaps > 6.3 / 11.4 / 20 / 50 ms, worst | Entry: main thread max ms | Entry: pipelines sync / async | Play: fps | Play: gaps > 6.3 / 11.4 / 20 / 50 ms, worst | Map back, ms after leaving | Return: gaps > 6.3 / 11.4 / 20 / 50 ms, worst | Map pixel ratio after |
+|---:|---|---:|---|---|---:|---|---:|---|---:|---|---:|
+| 3 | geode | 2857 | - | - / 13 / 4 / 3, 114.2 | 18 | 1 / 21 | 236.8 | - / 3 / 2 / 0, 36.3 | 667 | - / 11 / 2 / 1, 61.7 | 1.25 |
+| 8 | koi-pond | 3290 | - | - / 24 / 7 / 0, 42 | 19.2 | 1 / 44 | 239 | - / 1 / 1 / 0, 29.5 | 666 | - / 24 / 11 / 0, 40.1 | 1.13 |
+| 14 | moonlit-greenhouse | 3285 | - | - / 16 / 3 / 0, 40 | 20.4 | 1 / 48 | 238.6 | - / 1 / 1 / 0, 38.7 | 672 | - / 8 / 0 / 0, 19.8 | 1.19 |
+| 22 | wolfhour | 2851 | - | - / 5 / 3 / 1, 124.3 | 22.5 | 1 / 77 | 238.9 | - / 1 / 1 / 0, 33.3 | 673 | - / 11 / 3 / 0, 27.8 | 1.25 |
+| 30 | nimbus-veil | 3070 | - | - / 9 / 2 / 1, 92.6 | 19.7 | 1 / 23 | 239 | - / 1 / 1 / 0, 30.8 | 669 | - / 14 / 2 / 0, 23 | 1.25 |
+| 41 | astral-weave | 2844 | - | - / 8 / 1 / 1, 99.4 | 18.3 | 1 / 27 | 238.9 | - / 1 / 1 / 0, 26.4 | 663 | - / 6 / 1 / 0, 24.6 | 1.25 |
+| 52 | voltage-storm | 2960 | - | - / 6 / 1 / 1, 56.8 | 18 | 1 / 21 | 238.8 | - / 1 / 1 / 0, 27.8 | 669 | - / 6 / 0 / 0, 18.3 | 1.25 |
+| 58 | neon-dusk | 3084 | - | - / 14 / 1 / 0, 44.8 | 18.5 | 1 / 32 | 237.7 | - / 1 / 1 / 0, 29.5 | 668 | - / 13 / 2 / 0, 20.3 | 1.13 |
+
+**r7-240hz-high-warm** (High, cap 240)
+
+| Orb | Theme | Playable, ms after entering | Entry phases (ms) | Entry: gaps > 6.3 / 11.4 / 20 / 50 ms, worst | Entry: main thread max ms | Entry: pipelines sync / async | Play: fps | Play: gaps > 6.3 / 11.4 / 20 / 50 ms, worst | Map back, ms after leaving | Return: gaps > 6.3 / 11.4 / 20 / 50 ms, worst | Map pixel ratio after |
+|---:|---|---:|---|---|---:|---|---:|---|---:|---|---:|
+| 3 | geode | 2760 | preparing 5, prepared 831, revealing 1334, countdown 1966, running 2671 | 27 / 8 / 1 / 1, 68.6 | 22.6 | 1 / 21 | 236.6 | 7 / 4 / 2 / 0, 43 | 665 | 37 / 10 / 3 / 1, 58.7 | 1.25 |
+| 8 | koi-pond | 3286 | preparing 8, prepared 872, revealing 1509, countdown 2153, running 3234 | 55 / 19 / 7 / 0, 44.2 | 20 | 1 / 44 | 238.5 | 3 / 1 / 1 / 0, 33.5 | 664 | 54 / 28 / 12 / 1, 55.5 | 1.13 |
+| 14 | moonlit-greenhouse | 3313 | preparing 6, prepared 843, revealing 1932, countdown 2574, running 3276 | 36 / 27 / 6 / 0, 46.3 | 18.6 | 1 / 48 | 236.8 | 8 / 3 / 2 / 0, 37.8 | 661 | 27 / 8 / 0 / 0, 17.8 | 1.19 |
+| 22 | wolfhour | 2785 | preparing 7, prepared 828, revealing 1180, countdown 1812, running 2702 | 17 / 9 / 3 / 0, 33.9 | 13.2 | 1 / 77 | 238.7 | 1 / 1 / 1 / 0, 34.1 | 663 | 21 / 5 / 2 / 0, 24.5 | 1.25 |
+| 30 | nimbus-veil | 3072 | preparing 6, prepared 894, revealing 1467, countdown 2109, running 3000 | 33 / 10 / 2 / 1, 66.9 | 21 | 1 / 23 | 238.9 | 1 / 1 / 1 / 0, 28.9 | 665 | 43 / 12 / 3 / 0, 24.6 | 1.13 |
+| 41 | astral-weave | 2848 | preparing 6, prepared 835, revealing 1044, countdown 1679, running 2760 | 20 / 4 / 1 / 0, 23.1 | 21.5 | 1 / 27 | 237.1 | 9 / 1 / 1 / 0, 38.6 | 664 | 18 / 6 / 2 / 0, 23.5 | 1.25 |
+| 52 | voltage-storm | 2961 | preparing 6, prepared 823, revealing 1351, countdown 1988, running 2880 | 13 / 2 / 1 / 1, 67.3 | 12.1 | 1 / 21 | 236.9 | 11 / 3 / 1 / 0, 37.4 | 664 | 27 / 5 / 1 / 0, 21.5 | 1.25 |
+| 58 | neon-dusk | 3081 | preparing 7, prepared 835, revealing 1281, countdown 1927, running 3007 | 42 / 12 / 3 / 0, 39.3 | 14.8 | 1 / 32 | 238.9 | 1 / 1 / 1 / 0, 33.5 | 665 | 46 / 14 / 1 / 0, 20.1 | 1.13 |
+
+- **The piece is playable 2.76-3.31 s after entering**, cold or warm alike (the profile does not
+  matter: what is built is built once a session).
+- **Where that time goes** (the warm run's phases):
+
+  | Part | ms | What it is |
+  |---|---:|---|
+  | the way in, to "prepared" | 823-894 | the gate closes on the map and the level is prepared; about the same in every orb |
+  | the theme's build under the gate | 209-1089 | Astral Weave 209, Wolfhour 352, Neon Dusk 446, Geode 503, Voltage Storm 528, Nimbus Veil 573, Koi Pond 637, Moonlit Greenhouse 1089 |
+  | the reveal | 632-646 | fixed |
+  | the Ready cue | 702, 890 or 1081 | three lengths, by the orb's kind |
+
+  So 2.2-2.6 s of an entry is ceremony at fixed lengths, and 0.2-1.1 s is the theme being built.
+- **Every entry stutters under the gate.** Each has 1-7 gaps over 20 ms. Cold, five of eight have a gap
+  over 50 ms (Wolfhour 124 ms, Geode 114, Astral Weave 99, Nimbus Veil 93, Voltage Storm 57); warm,
+  three of eight (Geode 69, Voltage Storm 67, Nimbus Veil 67). They fall 0.85-1.4 s after entering, as
+  the theme is built: the main thread's own frames there are 12-23 ms, and the long ones (100-125 ms)
+  carry no script time at all, so they are waits on the GPU's side.
+- **One render pipeline is created synchronously in every entry**, about a second in (the theme's
+  output pass), beside 21-77 created asynchronously.
+- What is on screen meanwhile is the entry's gate, which keeps moving: a stall there shows as the
+  gate's motion catching.
+
+### What the stalls under the gate are (a trace of Geode's entry, `r17`)
+
+Every canvas's frames go through the GPU process's main thread, so whatever holds that thread holds
+the gate too. In Geode's entry it was held four times, and the entry's three largest gaps (75, 58 and
+35 ms) sit on the last three:
+
+| When, ms after entering | Held for | By what |
+|---:|---:|---|
+| 857 | 60.9 ms | the theme's first commands on its own device (a batch of 376 bytes; 24.8 ms of it one buffer being mapped), just after "prepared" |
+| 972 and 1009 | 11.6 and 62.1 ms | two pipelines created synchronously; the long one is the theme's output pass (`renderPipeline_RenderPipeline`), its shader compiled on that thread (30 ms) |
+| 1360-1395 | 9.1, 11.1 and 35.4 ms | the page's own 2D content being rasterised, as the reveal begins (the gate and the HUD) |
+| 1813 and 1827 | 13.1 and 12.8 ms | the same, as the Ready cue appears |
+
+Meanwhile the theme's 21 other pipelines compile on worker threads from 925 to 1,348 ms (1,019 ms of
+thread time, the longest 212 ms): they hold nothing up.
+
+### A second visit, and the heaviest themes
+
+- **Entering an orb a second time takes 2.31-2.52 s**, and nothing is compiled (`r16`: three orbs
+  entered twice each; the table from the run's file shows the second entries):
+
+  | Orb | Theme | First entry: playable, theme's build, pipelines | Second entry |
+  |---:|---|---|---|
+  | 14 | Moonlit Greenhouse | 3,618 ms, 1,439 ms, 49 | 2,307 ms, 136 ms, none |
+  | 22 | Wolfhour | 2,996 ms, 505 ms, 78 | 2,524 ms, 95 ms, none |
+  | 30 | Nimbus Veil | 3,313 ms, 836 ms, 24 | 2,426 ms, 78 ms, none |
+
+  So the ceremony alone is 2.3-2.5 s, and a first visit pays 0.5-1.3 s on top for the theme.
+
+**r16-240hz-high-twice** (High, cap 240)
+
+| Orb | Theme | Playable, ms after entering | Entry phases (ms) | Entry: gaps > 6.3 / 11.4 / 20 / 50 ms, worst | Entry: main thread max ms | Entry: pipelines sync / async | Play: fps | Play: gaps > 6.3 / 11.4 / 20 / 50 ms, worst | Map back, ms after leaving | Return: gaps > 6.3 / 11.4 / 20 / 50 ms, worst | Map pixel ratio after |
+|---:|---|---:|---|---|---:|---|---:|---|---:|---|---:|
+| 14 | moonlit-greenhouse | 2307 | preparing 6, prepared 827, revealing 963, countdown 1574, running 2274 | 25 / 7 / 5 / 0, 48 | 12.7 | 0 / 0 | 240 | 0 / 0 / 0 / 0, 5 | 671 | 45 / 5 / 2 / 0, 33.8 | 1 |
+| 22 | wolfhour | 2524 | preparing 6, prepared 827, revealing 922, countdown 1539, running 2432 | 39 / 7 / 2 / 0, 30.5 | 3.9 | 0 / 0 | 237.6 | 7 / 2 / 0 / 0, 13.1 | 669 | 51 / 7 / 2 / 0, 32.1 | 0.81 |
+| 30 | nimbus-veil | 2426 | preparing 6, prepared 826, revealing 904, countdown 1532, running 2423 | 41 / 13 / 2 / 0, 23.5 | 13.7 | 0 / 0 | 239.9 | 0 / 0 / 0 / 0, 4.8 | 667 | 54 / 17 / 2 / 0, 29.1 | 0.81 |
+
+- **The fleet's heaviest themes take the longest to build** (`r13`): Neon District 1,596 ms under the
+  gate (playable after 4.21 s), Spring 1,330 ms (3.79 s), Verdant Hills 993 ms (3.41 s), Grainfields
+  992 ms (3.54 s), Golden Forest 663 ms (3.30 s). Their entries have the same stalls (worst 42-68 ms),
+  and Neon District's has a gap of 424 ms between two of the theme's own frames while it is covered
+  (main thread 31 ms at most): the largest single wait measured in an entry, not yet looked into.
+
+**r13-240hz-high-heavy** (High, cap 240)
+
+| Orb | Theme | Playable, ms after entering | Entry phases (ms) | Entry: gaps > 6.3 / 11.4 / 20 / 50 ms, worst | Entry: main thread max ms | Entry: pipelines sync / async | Play: fps | Play: gaps > 6.3 / 11.4 / 20 / 50 ms, worst | Map back, ms after leaving | Return: gaps > 6.3 / 11.4 / 20 / 50 ms, worst | Map pixel ratio after |
+|---:|---|---:|---|---|---:|---|---:|---|---:|---|---:|
+| 11 | grainfields | 3540 | preparing 5, prepared 829, revealing 1821, countdown 2458, running 3537 | 41 / 11 / 2 / 1, 56.1 | 24.3 | 1 / 41 | 239.2 | 3 / 1 / 1 / 0, 28.5 | 665 | 39 / 7 / 2 / 0, 26.4 | 1.25 |
+| 12 | spring | 3788 | preparing 8, prepared 831, revealing 2161, countdown 2805, running 3697 | 22 / 5 / 3 / 1, 67.6 | 18.8 | 1 / 44 | 239.3 | 2 / 1 / 1 / 0, 31.6 | 665 | 23 / 5 / 1 / 0, 23.3 | 1.25 |
+| 13 | golden-forest | 3295 | preparing 6, prepared 854, revealing 1517, countdown 2141, running 3219 | 40 / 12 / 2 / 1, 65.7 | 13.4 | 1 / 53 | 239.1 | 1 / 1 / 1 / 0, 32.9 | 666 | 24 / 7 / 0 / 0, 18 | 1.25 |
+| 20 | verdant-hills | 3413 | preparing 8, prepared 861, revealing 1854, countdown 2481, running 3375 | 40 / 15 / 3 / 0, 42 | 14.5 | 1 / 45 | 238.5 | 4 / 3 / 2 / 0, 33.4 | 677 | 20 / 4 / 1 / 0, 27.1 | 1.25 |
+| 59 | neon-district | 4209 | preparing 7, prepared 879, revealing 2475, countdown 3117, running 4197 | 71 / 26 / 8 / 2, 424.1 | 31.1 | 1 / 62 | 240 | 0 / 0 / 0 / 0, 5.4 | 663 | 43 / 16 / 4 / 0, 28 | 1.13 |
+
+## 6. In the orb
+
+Six seconds from one second after the piece is playable; nobody plays, the piece falls.
+
+- **Play holds the panel's rate**: 236.6-239.0 fps in every orb, 99 % of frames within 4.5-4.9 ms,
+  the main thread at 0.6-0.9 ms a frame.
+- **The heaviest themes hold it too** (`r13`, ten seconds each): Grainfields 239.2 fps, Spring 239.3,
+  Golden Forest 239.1, Verdant Hills 238.5 and Neon District 240.0, 99 % of frames within 4.5-5.0 ms,
+  the main thread at 1.0-1.4 ms.
+- **Every orb has one hitch a second or two in, on a first visit**: a single gap of 26-43 ms, 1.1-2.0 s
+  after the piece becomes playable, in all sixteen entries of `r1` and `r7`, and in four of the five
+  heavy themes. No script runs long in that frame.
+- **After that it is clean**: 45 s in Moonlit Greenhouse (`r10`) ran at 239.5 fps with three late
+  frames of 10,700 once the first second had passed (0.03 %), the worst 13 ms. A second visit to the
+  same orb has no hitch at all (`r16`: no frame late in Moonlit Greenhouse and Nimbus Veil, the worst
+  13 ms in Wolfhour).
+
+### The hitch is the spare GPU device (traced, then proven)
+
+A trace across the hitch in two orbs (`r18`) shows the same thing in both: the GPU process's main
+thread held for **33.0 and 33.3 ms by one small command (200 bytes), 4,003 and 3,997 ms after the
+entry's "prepared"**, which is when the theme takes its device. Nothing else runs long, in any
+process.
+
+That is `src/rendering/theme-device-spare.js`: a spare `GPUDevice` is kept ready so the next theme
+need not wait for one, and it is asked for again `REFILL_DELAY_MS = 4000` after each hand-over. In
+Odyssey that is one to two seconds into play, and making a device holds the GPU process for 33 ms on
+this machine (its own header quotes 33-287 ms). The module has a switch, `?themeDeviceSpare=0`, so it
+could be tested at once (`r19`, and `r20` with the map's park left out as well):
+
+| Orb | Theme | With the spare (`r1`, `r7`): playable; the hitch | Spare off (`r19`, `r20`): playable; worst gap in play |
+|---:|---|---|---|
+| 8 | Koi Pond | 3,290 and 3,286 ms; 29.5 and 33.5 ms | 3,289 and 3,300 ms; 6.1 and 6.1 ms, **no frame late** |
+| 14 | Moonlit Greenhouse | 3,285 and 3,313 ms; 38.7 and 37.8 ms | 3,304 and 3,334 ms; 5.2 and 5.2 ms, **no frame late** |
+| 22 | Wolfhour | 2,851 and 2,785 ms; 33.3 and 34.1 ms | 2,753 and 2,759 ms; 37.8 and 38.9 ms (its own, below) |
+
+- **Without the spare the hitch is gone in two orbs of three, and the entry is no slower** (within
+  20 ms): in Odyssey the device's wait is hidden under the gate either way.
+- **Wolfhour has a hitch of its own**, 38 ms about 1.1 s into play, with or without the spare. Its
+  trace shows the GPU thread held for 32 ms by a batch of 376 bytes straight after a 1.2 s timer
+  fires on the page, and then a new pipeline being compiled (`MeshBasicNodeMaterial`): something
+  Wolfhour first makes a second into play. With the spare on, Wolfhour has both (38 and 29 ms in
+  `r18`).
+- **It is not the map being parked.** The map is parked 1.2 s after an entry completes, which made it
+  the first suspect; leaving the park out changes nothing (`r8`: 33-37 ms in four of four; `r20`
+  against `r19`: the same).
+- **It reaches past Odyssey**: every theme start in every mode asks for a refill four seconds later.
+
+### The frame of play, uncapped
+
+- **Uncapped, play runs at 347-486 frame callbacks a second** (`r2`: Moonlit Greenhouse 486, Geode
+  420, Wolfhour 415, Nimbus Veil 400, Voltage Storm 393, Astral Weave 388, Neon Dusk 351, Koi Pond
+  347): themes that run from 460 to over 1,000 fps by themselves in the fleet's bench all land
+  between 347 and 486 in an orb, because here the main thread is the limit, not the GPU.
+- **A CPU profile of Wolfhour uncapped** (`r15`, 407 callbacks a second, the main thread 99 % busy,
+  2.46 ms a callback):
+
+  | Share | ms a frame | What |
+  |---:|---:|---|
+  | 28 % | 0.68 | `queue.submit`, called by three's backend once for every render pass |
+  | 27 % | 0.66 | three's own script: the render lists, bindings, node updates |
+  | 5 % | 0.11 | three's other WebGPU calls (begin pass, write buffer, encoder) |
+  | 24 % | 0.59 | the browser's own work between scripts |
+  | 9 % | 0.21 | the theme's script |
+  | 4 % | 0.10 | the game's own script (loop, HUD, board state) |
+  | 2 % | 0.05 | the board's 2D renderer |
+
+  At the panel's rate the same frame takes 1.2 ms of the 4.17 with the profiler on (`r14`), so play
+  has room; the profile
+  says where a faster frame would come from if a bar above 240 is set for orbs: fewer render passes a
+  frame, since a submit costs the same whatever it carries.
+
+## 7. Back to the map
+
+From `returnToBoard` in the orb. The gate shuts, the level stops, the parked map resumes under it,
+and the gate opens.
+
+- **The map is back 661-673 ms after leaving, in every orb** (`odyssey-return-board-ready` 645-703 ms;
+  October measured 640-660).
+- **The gate opens onto a map that is still catching up.** In the four seconds after leaving there are
+  5-28 gaps over 11.4 ms and 0-12 over 20 ms, the worst 18-62 ms. They come in three groups: as the
+  gate opens (0.65-0.75 s after leaving: up to 62 ms), a few tenths later (0.85-1.2 s: up to 56 ms),
+  and once more about 1.6 s after the map returned (2.0-2.4 s: 18-27 ms).
+- **The map then draws softer, and a run of orbs takes it to its floor.** After five of sixteen
+  returns its pixel ratio stood at 1.13 and after two at 1.19, not 1.25. The adaptive quality reads
+  the return's own hitches as load and sheds resolution, and it is slow to give it back: it had not
+  recovered by the end of the next glide, five to eight seconds later. Going from orb to orb, which is
+  how the journey is played, it never recovers: after two returns it stood at 1.0 (`r10`, `r16`) and
+  after four and six at **0.81, the floor** (`r16`): the map drawn with 42 % of its pixels.
+- **Leaving the park out does not cure the return** (`r8`): the gaps are the same (worst 29-48 ms).
+  So the suspicion that the map's released targets are what the first frames wait for is not borne
+  out.
+
+### What the gaps are (a trace of Geode's return, `r17`)
+
+No pipeline is created on the way back and no script runs long (the main thread's worst frame is
+12 ms). What holds the frames is a string of smaller things, in the order of the three groups:
+
+| When, ms after leaving | Held for | By what |
+|---:|---:|---|
+| 654 and 667 | 11.0 and 10.1 ms | the page's 2D content rasterised on the GPU thread as the gate opens |
+| 745 | 8.8 ms | the page's main thread waiting for the GPU process to finish a raster |
+| 804 | 9.2 ms | a style recalculation over 1,021 elements (the map's interface coming back) |
+| 940 and 1161 | 9.0 and 16.1 ms | a 2D canvas drawn from a worker, rasterised on the GPU thread |
+| 1031 | 8.6 ms | one `Queue::Submit` |
+| 2657 | 25.4 ms | **one `Queue::Submit`** (a batch of 544 bytes): the third group is this single submit |
+
+The last one falls where the adaptive quality changes the map's resolution after a return, which
+would mean new render targets and their first use; that link is a reading of the timing, not proven.
+
+## 8. The map's GPU time and its headroom
+
+One row per 0.04 of the path. GPU time is the map's own render passes by timestamp query, at the
+panel's rate, High, pixel ratio 1.25 (`r3`), and on Extreme at 1.5 (`r12`). The uncapped column is the
+map with its adaptive resolution pinned (`r9`). The last two columns are the gaps of §4.
+
+| Path | Orb measured there | Uncapped, resolution pinned: fps | GPU ms a frame, High (p50, worst p95) | GPU ms, Extreme | Draws | Triangles | First pass (cold): gaps > 11.4 ms, worst ms | Later pass: gaps > 6.3 / 11.4 ms, worst ms |
+|---:|---|---:|---|---|---:|---:|---|---|
+| 0.00 | 3 | 1241 | 0.52, 0.59 | 0.72, 0.85 | 54 | 285379 | 0, 5 | 0 / 0, 5 |
+| 0.04 |  | 712 | 0.66, 1.05 | 1.28, 1.90 | 60 | 691763 | 10, 38 | 13 / 9, 42 |
+| 0.08 | 8 | 990 | 0.88, 1.38 | 0.72, 1.44 | 65 | 935546 | 0, 5 | 0 / 0, 5 |
+| 0.12 |  | 444 | 1.54, 2.88 | 2.20, 4.26 | 48 | 874778 | 2, 21 | 10 / 3, 17 |
+| 0.16 | 14 | 453 | 2.16, 2.29 | 3.21, 3.34 | 102 | 1823325 | 0, 5 | 0 / 0, 4 |
+| 0.20 |  | 314 | 2.62, 3.08 | 4.00, 4.72 | 104 | 1849579 | 0, 5 | 0 / 0, 5 |
+| 0.24 |  | 334 | 2.79, 3.15 | 3.93, 4.59 | 105 | 1859517 | 0, 8 | 1 / 0, 8 |
+| 0.28 | 22 | 365 | 2.42, 2.62 | 3.54, 3.74 | 97 | 1846799 | 0, 4 | 0 / 0, 4 |
+| 0.32 |  | 533 | 2.23, 2.82 | 2.88, 3.87 | 90 | 1810761 | 0, 8 | 1 / 0, 8 |
+| 0.36 |  | 799 | 1.05, 1.18 | 1.31, 1.51 | 83 | 1886499 | 0, 5 | 0 / 0, 5 |
+| 0.40 |  | 807 | 1.05, 1.18 | 1.31, 1.44 | 66 | 1641153 | 0, 5 | 0 / 0, 4 |
+| 0.44 |  | 722 | 1.08, 1.25 | 1.28, 1.51 | 57 | 1395131 | 0, 5 | 0 / 0, 4 |
+| 0.48 | 30 | 584 | 1.34, 1.51 | 1.57, 1.84 | 51 | 1266041 | 0, 5 | 0 / 0, 5 |
+| 0.52 |  | 554 | 1.57, 1.64 | 1.90, 2.03 | 45 | 1166711 | 0, 4 | 0 / 0, 4 |
+| 0.56 |  | 580 | 1.47, 1.57 | 1.87, 2.03 | 43 | 994827 | 0, 4 | 0 / 0, 4 |
+| 0.60 |  | 542 | 1.57, 2.62 | 2.03, 3.54 | 41 | 945959 | 0, 4 | 0 / 0, 4 |
+| 0.64 |  | 297 | 2.95, 3.15 | 4.06, 4.59 | 38 | 868609 | 0, 4 | 0 / 0, 5 |
+| 0.68 |  | 365 | 2.62, 3.21 | 3.01, 4.39 | 35 | 837967 | 0, 5 | 0 / 0, 4 |
+| 0.72 |  | 557 | 1.53, 2.10 | 1.64, 2.23 | 30 | 816401 | 0, 8 | 1 / 0, 8 |
+| 0.76 |  | 654 | 1.31, 1.84 | 1.41, 1.97 | 31 | 292313 | 0, 5 | 0 / 0, 4 |
+| 0.80 | 41 | 1034 | 0.85, 0.92 | 0.92, 1.05 | 34 | 267879 | 0, 4 | 0 / 0, 4 |
+| 0.84 |  | 859 | 0.88, 1.70 | 0.88, 1.77 | 42 | 284559 | 0, 8 | 1 / 0, 8 |
+| 0.88 |  | 1034 | 0.98, 1.77 | 0.85, 1.84 | 33 | 217419 | 0, 4 | 0 / 0, 5 |
+| 0.92 | 52 | 840 | 0.87, 1.31 | 0.90, 1.44 | 24 | 177029 | 0, 5 | 0 / 0, 5 |
+
+- **The map's GPU time on High runs from 0.5 to 3.0 ms a frame along the path.** Chapter 1 costs
+  0.5-0.7 ms, chapter 2 about 0.9-1.5, the space stretch 0.85-1.0. Two stretches are heavy:
+  **chapters 3 and 4 (0.16-0.34 of the path) at 2.2-2.8 ms**, with 1.8 million triangles in about a
+  hundred draws, and **the seam of chapters 5 and 6 (0.64-0.70) at 2.6-2.95 ms**, with half the
+  triangles in 35-38 draws: the first is geometry and its shading, the second is what fills the
+  screen.
+- **Uncapped, the map runs from about 300 to over 1,200 frames a second**: 297-365 on those two
+  stretches, 440-450 on the way into chapter 3, 550-800 through chapter 5, and 840-1,240 in chapter
+  1 and in space. At rest on the arrival it draws 1,289 a second. (These are frame callbacks: the
+  probe cannot count presents closer than 2 ms apart, §13.)
+- **So at the panel's rate the heavy ground uses 2.4-3.0 ms of the frame's 4.17**, and holds it:
+  those stretches show no late frames at 240 Hz on High. Against a bar of 2.5 ms (400 fps' worth)
+  the map is over it on 0.20-0.28 and on 0.64-0.70 of the path, a fifth of the journey.
+- **On Extreme the same ground costs as much as the frame has**: at pixel ratio 1.5 chapters 3 and 4
+  take 3.2-4.4 ms and the 5/6 seam 4.06 ms (95 % of frames within 4.7) of the frame's 4.17, so the
+  adaptive quality sheds resolution on the way: 1.5 until 0.22 of the path, then 1.35, 1.42 and 1.27
+  at the end. Travel on Extreme ran at 235.7 fps with 29 gaps over 11.4 ms, the worst 52.9 ms (`r12`).
+- **The first sight of chapter 3 is about 380 ms of work on the main thread.** With the adaptive
+  quality switched off for the uncapped run it landed in one frame (380 ms at 0.141 of the path);
+  uncapped with it on, 86 ms; at the panel's rate it is sliced into frames of 11 ms and shows as the
+  two or three late frames of §4.
+- **Uncapped with vsync off, the map's adaptive quality sheds resolution to its floor** (pixel ratio
+  0.81 in `r2`): it reads the bursty frame times of an unsynchronised loop as load. A player cannot
+  turn vsync off, so this is a trap for the bench, not a fault a player meets; `r9` pins it.
+
+## 9. Extreme at the panel's rate
+
+The same loop on Extreme (the map at pixel ratio 1.5, the display's own): load, rest, travel and
+three orbs.
+
+| Run | Phase | s | fps | gap p50 ms | p95 | p99 | worst | gaps > 6.3 ms | > 11.4 | > 20 | > 50 | main thread p50 / p99 / max ms | Pixel ratio |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|
+| r6-240hz-extreme | rest | 6 | 239.7 | 4.2 | 4.6 | 4.7 | 7.7 | 2 | 0 | 0 | 0 | 1 / 1.5 / 2.2 | 1.5 |
+| r6-240hz-extreme | travel, 0.02 to the end | 41.5 | 236.1 | 4.2 | 4.8 | 5.7 | 46.1 | 77 | 17 | 4 | 0 | 1.3 / 2.5 / 14.6 | 1.27 |
+| r6-240hz-extreme | 3 glides to orbs, together | 22.4 | 238.8 | - | - | - | 14.1 | 22 | 2 | 0 | 0 | - | - |
+**r6-240hz-extreme** (Extreme, cap 240)
+
+| Orb | Theme | Playable, ms after entering | Entry phases (ms) | Entry: gaps > 6.3 / 11.4 / 20 / 50 ms, worst | Entry: main thread max ms | Entry: pipelines sync / async | Play: fps | Play: gaps > 6.3 / 11.4 / 20 / 50 ms, worst | Map back, ms after leaving | Return: gaps > 6.3 / 11.4 / 20 / 50 ms, worst | Map pixel ratio after |
+|---:|---|---:|---|---|---:|---|---:|---|---:|---|---:|
+| 14 | moonlit-greenhouse | 3614 | preparing 6, prepared 835, revealing 2260, countdown 2889, running 3593 | 34 / 21 / 4 / 1, 97.4 | 21.1 | 1 / 48 | 236.5 | 5 / 4 / 2 / 0, 38.1 | 668 | 45 / 6 / 2 / 0, 28.3 | 1.13 |
+| 41 | astral-weave | 2862 | preparing 7, prepared 835, revealing 1060, countdown 1690, running 2770 | 25 / 9 / 2 / 0, 24.7 | 9.6 | 1 / 27 | 238.1 | 4 / 2 / 1 / 0, 36.1 | 670 | 16 / 4 / 1 / 0, 47.8 | 1.27 |
+| 52 | voltage-storm | 3081 | preparing 6, prepared 845, revealing 1452, countdown 2092, running 2983 | 16 / 3 / 1 / 1, 66.8 | 11 | 1 / 21 | 238.7 | 1 / 1 / 1 / 0, 33.8 | 668 | 40 / 6 / 0 / 0, 19.3 | 1.35 |
+
+- **At rest Extreme holds 240 at the display's own resolution** (pixel ratio 1.5): 239.7 fps, 99 % of
+  frames within 4.7 ms.
+- **In travel it gives resolution away to keep the rate**: 236 fps with 0.79 % late frames (77 of
+  9,800), and by the end of the path the adaptive quality had brought the map down to 1.27. After
+  the three returns it stood at 1.13, 1.27 and 1.35. On Extreme the map is rarely at 1.5 once the
+  player moves: the heavy ground of §8 costs more than the frame has, and each return's hitches
+  (§7) are read as load on top of it.
+- **The orbs behave as on High**: playable in 2.86-3.61 s, the same hitch a second into play
+  (34-38 ms), a gap of 67 and one of 97 ms under two of the three gates.
+- The first Extreme load on a profile that had only seen High took 1.9 s (the world is baked again
+  for the tier: 0.87 s).
+
+## 10. The runs
+
+All on 2026-12-09 between 14:53 and 15:33, one Electron at a time, in this order.
+
+| Run | What | Profile |
+|---|---|---|
+| `r1-240hz-high-cold` | at the panel, High: load, rest, travel, eight orbs | fresh (`p1`) |
+| `r4a` to `r4c-cold-start` | at the panel, High: the load only | fresh each (`p4a` to `p4c`) |
+| `r5a` to `r5c-warm-start` | the same | `p1` again |
+| `r2-uncapped-high` | uncapped, High: load, rest, travel, eight orbs (the map's resolution fell to its floor: §8) | `p1` |
+| `r7-240hz-high-warm` | at the panel, High: `r1` again on the warm profile | `p1` |
+| `r3-gpu-high` | at the panel, High, `?odysseyGpuProfile=1`: GPU time along the travel | `p1` |
+| `r6-240hz-extreme` | at the panel, Extreme: load, rest, travel, three orbs | `p1` |
+| `r8-240hz-high-nopark` | at the panel, High: four orbs with the map's park left out | `p1` |
+| `r9-uncapped-pinned` | uncapped, High, the map's resolution pinned: rest and travel | `p1` |
+| `r10-240hz-high-play45` | at the panel, High: 45 s in one orb | `p1` |
+| `r11-240hz-high-travel` | at the panel, High: the travel there and back, with time per stretch | `p1` |
+| `r12-gpu-extreme` | at the panel, Extreme: GPU time along the travel | `p1` |
+| `r13-240hz-high-heavy` | at the panel, High: the orbs with the fleet's heaviest themes, 10 s of play each | `p1` |
+| `r14`, `r15-…-play-cpuprofile` | a CPU profile of 8 s of play, at the panel and uncapped | `p1` |
+| `r16-240hz-high-twice` | at the panel, High: three orbs entered twice each | `p1` |
+| `r17-240hz-trace-orb3` | at the panel, High: a Chromium trace of one orb in, four seconds of play, and out (each trace holds about 3.7 s before its buffer is full) | `p1` |
+| `r18-240hz-trace-hitch` | at the panel, High: two orbs, a trace from the Ready cue to 2.6 s into play | `p1` |
+| `r19-240hz-nospare` | at the panel, High, `?themeDeviceSpare=0`: three orbs | `p1` |
+| `r20-240hz-nospare-nopark` | the same with the map's park left out as well | `p1` |
+
+## 11. The plan
+
+The rule is the fleet pass's: what changes no pixel first, then what looks the same, then what looks
+different and at least as good; every step measured before and after with the same probe on the same
+day's main, and no step called a gain on one run. Odyssey's faults are of another kind than the
+themes' were, though. The themes lacked frame rate. Odyssey has the frame rate (the map and the orbs
+hold the panel's 240) and loses its feel in single late frames at fixed moments, so most steps here
+are about when work is done, not how much.
+
+### Bars to work to (proposed: the owner's to set)
+
+| What | Proposed bar | Today |
+|---|---|---|
+| Play in an orb, at the panel | no gap over 20 ms; under 0.5 % late frames | one gap of 26-43 ms a second or two into every first visit, then clean |
+| Into an orb | no gap over 50 ms; the piece playable within 2.5 s | a gap over 50 ms in 8 of 16 entries (worst 124 ms); 2.76-3.31 s, up to 4.2 s with the heaviest themes |
+| Back to the map | no gap over 20 ms once the gate opens; the map at full resolution | 0-12 over 20 ms (worst 62 ms); softer after 7 of 16 returns, at its floor after six in a row |
+| The map at rest, in travel and in glides | under 0.5 % late frames; no gap over 20 ms | rest: none late. Travel: 0.54 %, two stretches with gaps to 42 ms |
+| The first seconds of the map | no gap over 20 ms after the cover lifts | 13-15 cold and 1-5 warm, worst 63 and 33 ms |
+| The load, click to a live map | 2.0 s cold, 1.0 s warm | 2.45 s and 1.35-1.44 s |
+| The map's GPU time on High | 2.5 ms a frame or less on the whole path (400 fps' worth, the fleet's bar) | 0.5-3.0 ms; over 2.5 ms on 0.20-0.28 and 0.64-0.70 of the path |
+
+The last bar is the one that matches the themes' 400 fps. Uncapped, the map already draws above 400
+on four fifths of the path and 297-365 on the rest; orbs run 347-486, bound by the main thread (§6).
+
+### The steps, in order
+
+**0. Make the measurement a tool.** Bring the probe's additions (§13) into
+`scripts/odyssey-feel-probe.mjs`, add this audit's run list as one command, and have the report print
+this page's tables. Half a day, no risk, and every later step needs it.
+
+**1. The hitch in play: no spare device while a piece is falling.** Proven by switching it off (§6).
+`src/rendering/theme-device-spare.js` asks for the next spare four seconds after a hand-over, which in
+Odyssey is one to two seconds into play, and making a device holds the GPU process for 33 ms. Ask for
+it where a stall cannot be seen: under the next shut gate (the return's, or the results sheet), or
+while a menu is up. In Odyssey the simplest form may be to leave the spare out of entries
+altogether, since switching it off cost the entry nothing here (within 20 ms in three orbs); measure
+the menu's theme start before choosing, because that is where the spare was built to help. The step
+reaches every mode. Then Wolfhour's own hitch (38 ms, a second in): find what it first makes then
+(its trace shows a new pipeline for a `MeshBasicNodeMaterial` straight after) and make it with the
+rest of the theme. Expected: play without a gap over 20 ms from the first frame, in every orb. No
+pixel changes.
+
+**2. The gate opens onto a map that is ready, and the map keeps its resolution.** Two parts.
+   - The return waits two frames under the shut gate (`odyssey-world-return.js`,
+     `waitForAnimationFrames(2)`) and then opens. Hold the gate until the map has drawn a few frames
+     at rate (say three in a row under 6 ms, with a ceiling of 250 ms), so the raster of the map's
+     interface, its style recalculation and the worker-drawn canvas (§7) fall under the gate.
+   - Clear the adaptive quality's window at resume and at entry, and keep the return's own frames out
+     of it: today every return costs the map a step of resolution and a run of orbs takes it to its
+     floor (0.81 of 1.25). Then find what the 25 ms submit two seconds after a return carries; if it
+     is the change of resolution itself, this part removes it too.
+
+   Expected: no gap over 20 ms on the way back, the map at 1.25 after every return; the return a
+   tenth of a second longer at most. No pixel changes.
+
+**3. The way in.** Four things, the cheapest first.
+   - The one pipeline every entry creates synchronously (the theme's output pass, 62 ms on the GPU
+     thread in Geode's entry): compile it asynchronously with the theme's others.
+   - The page's 2D raster as the gate and the HUD appear (36 ms at the reveal, twice 13 ms at the
+     Ready cue): have those layers painted once before they move, and kept between orbs instead of
+     made again.
+   - The theme's first commands on its device (61 ms, a buffer map among them): read what they are
+     with a trace of two more themes, then spread or move them.
+   - The theme's build is 0.2-1.6 s of every first entry and nothing a player can see needs it to
+     wait for the click: start it when the orb's card opens (the map already prefetches the level's
+     assets there), so that by the click most themes are built and the entry is its ceremony alone.
+     Measured: a second entry, where the theme is already built, takes 2.31-2.52 s against 3.0-3.6 s
+     (§5). A build must not hitch the map while the card is open: it runs under the same budget the
+     covered build uses, and the step is measured on the map's frames as well as on the entry's.
+     Look at Neon District's 424 ms wait first: it may be one fault of its own.
+
+**4. The first seconds of the map.** The cover lifts while 106-108 pipelines are still being compiled
+for the chapters ahead, and two moments are fixed: 0.83 s after the map goes live (when the cover is
+gone) and 1.73 s. Trace the load as the entry was traced (`--trace=start`), find what runs at each and
+move it under the cover or off the frame; meter the background compiles (a few a frame, none while the
+eye moves); and let the cover's fade wait for steady frames as in step 2. Expected: no gap over 20 ms
+after the cover lifts, cold or warm.
+
+**5. The approaches to chapters 2 and 3.** Each session's first pass at 0.043 and at 0.141 of the path
+hitches for a fifth of a second (gaps to 42 ms, a main-thread frame of 16-21 ms; the first sight of
+chapter 3 is about 380 ms of main-thread work when it is not sliced, §8). The later seams pass clean,
+so the machinery works: these two chapters' first sight is prepared too late, or at once instead of in
+slices. Read the frames there with a CPU profile and a trace (`--cpuprofile=travel`, `--trace=travel`,
+`--from=0.02 --to=0.2`), then prepare them earlier: during the arrival's rest, in slices.
+
+**6. The load.** Warm, the first compiles are the largest part (0.46-0.49 s of 1.3 s); cold, the world
+(0.71-0.95 s) and the compiles (0.61-0.63 s). In order: which pipelines the compile span waits for
+and whether the arrival needs them all before the first frame (the chapters ahead do not); the nine
+post-chain pipelines made synchronously in the warm-up render; then the larger step, starting the
+map's renderer and world from the menu while the player is still choosing, which could take most of
+`board-init` off the click. Against October the cold load is 0.7 s longer: bisect that first, it may
+be one change.
+
+**7. The map's heaviest ground, to 400 fps' worth on High.** Two stretches are over 2.5 ms a frame and
+they are of different kinds (§8). Chapters 3 and 4 (0.16-0.34 of the path, 2.2-2.8 ms) draw 1.8
+million triangles in about a hundred draws: geometry and its shading. The seam of chapters 5 and 6
+(0.64-0.70, 2.6-2.95 ms) draws half as many triangles in a third of the draws: what fills the screen.
+For each, split the GPU time by pass first, then take the fleet pass's levers one at a time, each
+with an A/B and a look check: what is drawn and cannot be seen, what can be drawn at half resolution
+or every other frame without showing it, what a tier should drop. Expected: 2.5 ms or less on High
+along the whole path, and on Extreme a map that keeps its full resolution through chapters 3 and 4.
+This is the step that can change pixels, so it comes with captures.
+
+**8. The frame of play itself**, only if a bar above 240 is set for orbs. Play is bound by the main
+thread (2.46 ms a callback uncapped in Wolfhour), and 28 % of that is `queue.submit`, once for every
+render pass; three's own script is another 27 % (§6). Count the passes and submits a frame in three
+themes, then cut passes that can be merged. It reaches every theme in every mode, so it belongs with
+the fleet's work more than with Odyssey's.
+
+**9. Measure what this audit did not** (§12), in this order: the journey flow from a finished orb to
+the next, real play with keys, the other tiers, the WebGL2 backend.
+
+### What to expect
+
+Steps 1 and 2 are small and remove the faults a player meets in every single orb: the hitch in play,
+the catch on the way back, and the map going soft. They are the first two days. Step 3 is the largest
+change of feel (half a second to a second off most first entries) and the one that needs the most
+care. Steps 4 to 6 are the first minute of a session. Steps 7 and 8 are frame rate in the fleet
+pass's sense, and step 8 reaches past Odyssey to every mode.
+
+## 12. Not measured in this audit
+
+- **Finishing an orb**: the goal moment, the results sheet, and going on to the next orb from it (the
+  journey flow). The probe enters from the map and leaves by `returnToBoard`.
+- **Real play**: nobody pressed a key. The piece fell for 6 to 45 s; locks, clears, cascades and the
+  themes' reactions to them were not exercised, nor duels and bot matches.
+- **The other tiers** (Minimal, Low, Medium, Ultra), the WebGL2 backend, a 60 Hz or 144 Hz display,
+  Balanced power mode, and battery.
+- **Every orb**: eight of sixty were entered at the panel's rate, plus five with the heaviest themes.
+- **The navigator, the orb card, Settings opened over the map, a change of tier mid-journey** (October
+  found a 2.6 s frame after a tier change inside an orb; not re-checked).
+- **GPU memory** across a long session, and a long session itself (an hour of orbs in and out).
+- **What the hitches look like**: no capture was taken; every finding here is from frame times.
+- **Causes**: one is proven by switching it off (the spare device, §6). The rest are read from one
+  trace each (Geode's entry and return, two orbs' first seconds of play) and from the timing; §11
+  says how to prove each. Still unexplained: Wolfhour's own hitch a second into play, the 25 ms
+  submit two seconds after a return, Neon District's 424 ms wait under the gate, and what runs 0.83
+  and 1.73 s after the map goes live.
+- **The spare device outside Odyssey**: the same refill follows every theme start in every mode; only
+  Odyssey's orbs were measured.
+
+## 13. Handover: where everything is and how to run it again
+
+**State on 2026-12-09, 16:30.** The audit is measured and written; no game code was changed. Twenty-four
+runs are on disk. One cause is proven (the spare device, §6), three more are named from traces (§5,
+§7), four are still open (§12). Nothing is in flight: no run, server or timer is left going. The next
+session starts at §11's step 0 or step 1.
+
+**Data.** `C:\Users\olovm\bench-runs\odyssey-2026-12\`:
+
+- `runs\<run>\feel.json` and `session.log`: every run of §10's list; `runs\queue-*.log`: when each ran.
+  The traces (`runs\r17-…\*.trace.json`, `runs\r18-…\*.trace.json`, 210-310 MB each) and the CPU
+  profiles (`runs\r14-…`, `runs\r15-…`) are there too.
+- `profiles\`: the Electron profiles (`p1` is the warm one; `p4a` to `p4c` were fresh).
+- `tools\`: the probe copies and the report scripts (below).
+- `doc\`: the pieces this page was put together from (`node tools/build-doc.mjs` writes the page).
+
+**The instrument.** `tools\ody-feel4.mjs` is `scripts/odyssey-feel-probe.mjs` with five additions,
+made by exact-string patches (`tools\make-feel2.mjs` shows the first three; nothing in the repo is
+changed):
+
+- `late240` per canvas: gaps over 6.3 ms;
+- `phaseLog`: every change of `odysseyMode.entryPhase` in a window (preparing, prepared, revealing,
+  countdown, running);
+- `measures`: the game's own performance measures in a window (`odyssey:mode:board-init`,
+  `odyssey:world`, `odyssey:compiles`, `odyssey-return-board-ready`, …);
+- per stretch of path, the time spent and the late frames (`ms`, `late` in `travel.bins`);
+- `--noPark=1` (the map is not parked after an entry) and a CPU profile of play
+  (`--cpuprofile=orb<N>-play`).
+
+`tools\ody-feel5.mjs` (made by `tools\make-feel5.mjs`) adds `--traceHitch=1`: a Chromium trace from
+the Ready cue to 2.6 s into play, with fewer categories so the buffer lasts.
+
+These are worth bringing into the repo's probe as the first step of the next session.
+
+**To run it** (from a work tree that has `node_modules`; the build is served on 4372):
+
+```bash
+# the game, built, on 4372 (PowerShell): see THEME_FLEET_400_HANDOVER_2026-12-09.md §5
+cd C:/Users/olovm/repos/serenity-blocks-fleet400-main
+ROOT=C:/Users/olovm/bench-runs/odyssey-2026-12
+# at the panel's rate, High, the warm profile: load, rest, travel, eight orbs
+node scripts/run-electron.mjs $ROOT/tools/ody-feel4.mjs --baseUrl=http://127.0.0.1:4372 \
+  --out=$ROOT/runs/<name> --profile=$ROOT/profiles/p1 --fps=240 --quality=High \
+  --phases=start,idle,travel,orb --orbs=3,8,14,22,30,41,52,58 --travel=40000 --watchdog=900000
+# a cold load: a profile folder that does not exist yet, --phases=start --startTail=6000
+# uncapped: put --disable-gpu-vsync --disable-frame-rate-limit before the script, --fps=0,
+#   and --query=odysseyDisableAdaptiveQuality=1 or the map's resolution falls to its floor
+# GPU time along the path: --gpu=1 --phases=start,travel
+# the A/B of §6: --query=themeDeviceSpare=0 --phases=start,orb --orbs=22,8,14
+# a trace: --trace=orb3-enter,orb3-exit (ody-feel4), or --traceHitch=1 (ody-feel5)
+```
+
+Every argument that looks like a URL must be `--key=value` (Electron). One Electron at a time; no
+build, test or capture beside it. `tools\queue-b.sh` to `queue-g.sh` are the day's runs as they were
+chained; `runs\queue-h.log` lists the last three, run by hand.
+
+**To read a run**: `node tools/ody-digest.mjs <run dir>` (every phase, every canvas),
+`node tools/ody-loads.mjs <run dirs>` (the load), `node tools/ody-orbs.mjs <run dirs>` (one row an
+orb), `node tools/ody-path2.mjs --cold=… --warm=… --free=… --gpu=…` (the path),
+`node tools/prof-split.mjs <file.cpuprofile> --from=<ms>` (a CPU profile by file and function),
+`node scripts/cpuprofile-bursts.mjs <file.cpuprofile> --steady=1` (its bursts),
+`node --max-old-space-size=12000 tools/trace-top.mjs <trace.json> --min=8` (the longest slices of a
+trace on every thread; `--at=<ms> --win=60` for what surrounds one moment).
+
+**Conditions, before any measurement**: Performance mode, on AC, lid open;
+`nvidia-smi --query-gpu=enforced.power.limit --format=csv,noheader` near 175 W (95 W is Balanced);
+the session log's first line must say `refresh 240 Hz`.
+
+**Traps met today.**
+
+- The probe counts a canvas's presents and merges two that fall within 2 ms, so above about 450 fps a
+  canvas's "fps" reads low. Uncapped, read the frame callbacks (`raf`) instead.
+- Uncapped with vsync off, the map's adaptive quality reads the bursty frame times as load and drops
+  the render scale to its floor (pixel ratio 0.81 instead of 1.25): pin it with
+  `?odysseyDisableAdaptiveQuality=1`, or read the GPU time instead.
+- A Chromium trace with the probe's categories fills its buffer in about 3.7 s (some 300,000 events a
+  second). Trace one short window, and start it late: the first trace of play missed the hitch
+  because the entry's trace was full before it came.
+- A frame held by the GPU process shows no script time at all: a CPU profile cannot see it. Only the
+  trace's `CrGpuMain` thread names it.
+- `feel.json` keeps one record an orb, so an orb entered twice shows its last entry; the first is in
+  `session.log`, cut at 3,000 characters a line.
+- Leaving the park out (`--noPark=1`) keeps the map drawing under the orb, and its resolution falls
+  step by step (1.13, 1.0, 0.88, 0.81): read that run for the orb's frames only.
+- The probe's `boardActiveMs` is polled every 100 ms; the exact load is the `board-init` measure.
+- The probe's "about fps" per stretch of path is only right when the stretch's own time is recorded
+  (`ms`): the travel is not even along the path.
+- A fresh profile opens on the first-journey welcome; the probe cancels it and unlocks every orb.
+- The campaign order renumbers the orbs: `levels.js`'s ids are not the orbs' numbers. The run's own
+  `play.theme` says which theme an orb has.
+- The production build is minified: a CPU profile names chunks, not functions. For names, build
+  unminified (the fleet record's `main-…-unmin` build shows how).
