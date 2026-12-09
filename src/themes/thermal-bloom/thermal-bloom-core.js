@@ -1099,6 +1099,48 @@ export const STEAM_SLOTS = 14;
 export const PLUME_KIND = Object.freeze({ column: 0, dome: 1, thread: 2 });
 /** How far a plume leans downwind: metres per metre of height per metre a second of wind. */
 export const STEAM_LEAN = 0.08;
+/** Past this many of its widths a plume's shadow, its vent's wet ring and its halo are nothing (e⁻⁷). */
+export const PLUME_REACH = 2.7;
+/** A far vent's halo of mats, in vent radii (tbPlumeShade). */
+export const PLUME_HALO = 4.2;
+
+/**
+ * Where a plume can touch the ground (tbPlumeShade's first test, so a pixel pays for a plume only
+ * near it): its shadow's axis on the plane y = 0, from `a0` along a unit direction for `length`
+ * metres, the shadow's half-width, and how far its vent's ring reaches about its foot (squared; 0
+ * for a plume that has none). The shader's own shapes, a twentieth wider.
+ * @param {number} x foot
+ * @param {number} z foot
+ * @param {number} base the foot's height
+ * @param {number} height
+ * @param {number} r0 radius at the foot
+ * @param {number} r1 radius at the top
+ * @param {number} kind PLUME_KIND
+ * @param {number} runX metres of shadow a metre of height casts, along x (the sun's, the hour's)
+ * @param {number} runZ the same along z
+ * @param {number} leanX the wind's lean per metre of height, along x
+ * @param {number} leanZ the same along z
+ * @param {number[]} out [a0x, a0z, dirX, dirZ, length, halfWidth, ventReach², base]
+ */
+export function plumeReach(x, z, base, height, r0, r1, kind, runX, runZ, leanX, leanZ, out) {
+    const top = height * 0.85;
+    const k = top / 400 + 1;
+    const a0x = x - runX * base;
+    const a0z = z - runZ * base;
+    const dx = leanX * k * top - runX * top;
+    const dz = leanZ * k * top - runZ * top;
+    const length = Math.hypot(dx, dz);
+    out[0] = a0x;
+    out[1] = a0z;
+    out[2] = length > 1e-4 ? dx / length : 1;
+    out[3] = length > 1e-4 ? dz / length : 0;
+    out[4] = length;
+    out[5] = PLUME_REACH * Math.max(r0, r1, 1) * 1.05 + 0.5;
+    const ring = kind < 0.5 && base <= 2 ? PLUME_REACH * PLUME_HALO * Math.max(r0 * 0.75, 1) * 1.05 : 0;
+    out[6] = ring * ring;
+    out[7] = base;
+    return out;
+}
 
 /**
  * Where the far steam columns stand on screen (fractions; y below the horizon by a fraction of
@@ -1357,8 +1399,50 @@ export function visibleColumn(rig, base, height) {
  */
 export const VAPOUR_SLOTS = 32;
 /** Rows a body: (foot, height), (radii, density, billow climb), (underlight, code), then its curved
- * axis as DRIFT.nodes (x, z) offsets, two a row. */
-export const VAPOUR_ROWS_PER = 6;
+ * axis as DRIFT.nodes (x, z) offsets, two a row, then the box it stands in (vapourBox): its low
+ * corner and its high corner. */
+export const VAPOUR_ROWS_PER = 8;
+/** The narrowest a body's radius is taken to be (metres), in its shape and in its box. */
+export const VAPOUR_MIN_RADIUS = 0.3;
+/** The shortest a body is taken to be (metres). */
+export const VAPOUR_MIN_HEIGHT = 0.5;
+
+/**
+ * The box a body stands in, along the world's axes: every point of its axis (the foot and each of
+ * the drift's nodes; between them the axis is straight) widened by its larger radius, from its
+ * base to its top. The march tests a ray against this before it reads anything else of the body,
+ * so the world works it out once a frame and a ray that misses pays for one test.
+ * @param {number} x foot
+ * @param {number} y base height
+ * @param {number} z foot
+ * @param {number} height
+ * @param {number} r0 radius at the foot
+ * @param {number} r1 radius at the top
+ * @param {ArrayLike<number>} drift the axis's (x, z) offsets at the nodes
+ * @param {number[]} out [loX, loY, loZ, hiX, hiY, hiZ]
+ */
+export function vapourBox(x, y, z, height, r0, r1, drift, out) {
+    let loX = 0;
+    let loZ = 0;
+    let hiX = 0;
+    let hiZ = 0;
+    for (let k = 0; k < DRIFT.nodes; k++) {
+        const dx = drift[k * 2];
+        const dz = drift[k * 2 + 1];
+        if (dx < loX) loX = dx;
+        if (dx > hiX) hiX = dx;
+        if (dz < loZ) loZ = dz;
+        if (dz > hiZ) hiZ = dz;
+    }
+    const r = Math.max(r0, r1, VAPOUR_MIN_RADIUS);
+    out[0] = x + loX - r;
+    out[1] = y;
+    out[2] = z + loZ - r;
+    out[3] = x + hiX + r;
+    out[4] = y + Math.max(height, VAPOUR_MIN_HEIGHT);
+    out[5] = z + hiZ + r;
+    return out;
+}
 /**
  * plume  a rising column: billows climbing it, fading out over its top third (vents, the
  *        Chalice's thread, the steam phases)
@@ -1397,6 +1481,14 @@ export const BURST_KIND = Object.freeze({ splash: 0, jet: 1, fountain: 2 });
 export const BURST_CODE = Object.freeze({ scale: 8, life: 8000 });
 
 // ── The shared tables ───────────────────────────────────────────────────────────
+
+/**
+ * How far from its spring a lock's bloom draws anything (metres): its fan's length, its sides and
+ * the wet front's tail, as tbBlooms measures them from the span and length its code carries.
+ */
+export function bloomReach(span, length) {
+    return Math.max(Math.round(length), 1) + Math.max(Math.round(span), 1) * 2.5 + 1.5;
+}
 
 /** Slots per block of the event table, and rows per slot (§5.4). */
 export const EVENT_SLOTS = Object.freeze({

@@ -601,6 +601,41 @@ describe('Verdant Hills meadow', () => {
         expect(left).toBeLessThan(0.75);
     });
 
+    it('draws each list of plants nearest the lens first, so the depth test spares what stands behind', () => {
+        // Sorted into steps of depth, 256 to each doubling of the distance (nearestFirst()).
+        const step = 2 ** (1 / 256);
+        for (const mesh of meadow.group.children) {
+            const ranges = plants(mesh)
+                .map((plant) => Math.hypot(plant.x - eye[0], plant.y - eye[1], plant.z - eye[2]));
+            let reached = 0;
+            for (const range of ranges) {
+                // Never more than one step nearer than a plant already drawn.
+                if (range * step < reached) {
+                    throw new Error(`${mesh.name}: a plant at ${range} m after one at ${reached} m`);
+                }
+                reached = Math.max(reached, range);
+            }
+            expect(ranges[0]).toBeLessThan(Math.min(...ranges) * step + 1e-6);
+            expect(ranges.at(-1) * step).toBeGreaterThan(Math.max(...ranges) - 1e-6);
+        }
+    });
+
+    it('reorders a list of plants without losing or doubling one, and the same way every time', () => {
+        const list = [];
+        const rng = seededRandom(9);
+        for (let i = 0; i < 300; i += 1) {
+            list.push(eye[0] + (rng() - 0.5) * 60, eye[1] - rng() * 8, eye[2] - 1 - rng() * 140, 0, 1, rng(), rng());
+        }
+        // Two plants in one place keep the order they were scattered in.
+        list.push(...list.slice(0, 7));
+        const order = meadow.nearestFirst(list);
+        expect(order).toHaveLength(301);
+        expect([...order].sort((a, b) => a - b)).toEqual(Array.from({ length: 301 }, (_, i) => i));
+        expect(order.indexOf(0)).toBeLessThan(order.indexOf(300));
+        expect([...meadow.nearestFirst(list)]).toEqual([...order]);
+        expect(meadow.nearestFirst([])).toHaveLength(0);
+    });
+
     it('counts its flowers by kind and knows where every dandelion clock stands', () => {
         expect(Object.keys(meadow.census).sort()).toEqual([...KINDS].sort());
         expect(sum(Object.values(meadow.census))).toBe(meadow.stats.flowers);

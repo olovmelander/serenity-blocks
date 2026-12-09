@@ -32,6 +32,7 @@ import {
     Loop,
     abs,
     atan,
+    ceil,
     clamp,
     dot,
     exp,
@@ -50,6 +51,7 @@ import {
     sin,
     cos,
     smoothstep,
+    sqrt,
     step,
     texture3D,
     uv,
@@ -61,6 +63,8 @@ import {
     IRIS_RADIUS,
     VAPOUR_CODE,
     VAPOUR_KIND,
+    VAPOUR_MIN_HEIGHT,
+    VAPOUR_MIN_RADIUS,
     VAPOUR_ROWS_PER,
     tbAerial,
     tbBow,
@@ -160,223 +164,314 @@ export function createVapourMarch({
         Loop({
             start: int(0), end: u.vapourCount, type: 'int', condition: '<', name: 'vb',
         }, ({ vb }) => {
-            const A = u.vapour.element(vb.mul(VAPOUR_ROWS_PER)).toVar();
-            const B = u.vapour.element(vb.mul(VAPOUR_ROWS_PER).add(1)).toVar();
-            const C = u.vapour.element(vb.mul(VAPOUR_ROWS_PER).add(2)).toVar();
-            const code = floor(C.w.add(0.5));
-            const seed = floor(code.div(VAPOUR_CODE.seed));
-            const kind = code.sub(seed.mul(VAPOUR_CODE.seed));
-            const isKind = (k) => step(abs(kind.sub(k)), 0.5);
-            const isDome = isKind(VAPOUR_KIND.dome).toVar();
-            const isPuff = isKind(VAPOUR_KIND.puff).toVar();
-            const isDevil = isKind(VAPOUR_KIND.devil).toVar();
-            const isSpray = isKind(VAPOUR_KIND.spray).toVar();
-            const H = max(A.w, 0.5).toVar();
-            const rMax = max(B.x, B.y).toVar();
-            // The axis: where it stands (offsets from the foot) at the heights f = k / 6, written
-            // by the world. A plume's bends with the wind's history (its puffs drifted with every
-            // wind they met since they left the vent, so a change bends it from the bottom up);
-            // any other body leans as one. A gust's front tears whatever it reaches thinner.
-            const D1 = u.vapour.element(vb.mul(VAPOUR_ROWS_PER).add(3)).toVar();
-            const D2 = u.vapour.element(vb.mul(VAPOUR_ROWS_PER).add(4)).toVar();
-            const D3 = u.vapour.element(vb.mul(VAPOUR_ROWS_PER).add(5)).toVar();
-            const nodes = [D1.xy, D1.zw, D2.xy, D2.zw, D3.xy, D3.zw];
-            const gustHere = tbGustBand(u, A.xz).toVar();
-            let dLo = vec2(0.0, 0.0);
-            let dHi = vec2(0.0, 0.0);
-            nodes.forEach((n) => {
-                dLo = min(dLo, n);
-                dHi = max(dHi, n);
-            });
-            const lo = vec3(A.x.add(dLo.x).sub(rMax), A.y, A.z.add(dLo.y).sub(rMax));
-            const hi = vec3(A.x.add(dHi.x).add(rMax), A.y.add(H), A.z.add(dHi.y).add(rMax));
-            /** The axis's offset at a height fraction f: through the nodes, piecewise linear. */
-            const driftAt = (f) => {
-                const x = f.mul(nodes.length);
-                let sum = vec2(0.0, 0.0);
-                nodes.forEach((n, k) => {
-                    sum = sum.add(n.mul(max(float(1.0).sub(abs(x.sub(k + 1))), 0.0)));
-                });
-                return sum;
-            };
-            const t0 = lo.sub(eye).mul(inv);
-            const t1 = hi.sub(eye).mul(inv);
+            // First the box the world wrote for the body (two rows, one test): most rays miss
+            // most bodies, and a miss must cost next to nothing.
+            const row = vb.mul(VAPOUR_ROWS_PER).toVar();
+            const lo = u.vapour.element(row.add(6)).xyz;
+            const hi = u.vapour.element(row.add(7)).xyz;
+            const t0 = lo.sub(eye).mul(inv).toVar();
+            const t1 = hi.sub(eye).mul(inv).toVar();
             const tIn = max(max(min(t0.x, t1.x), min(t0.y, t1.y)), min(t0.z, t1.z));
             const tOut = min(min(max(t0.x, t1.x), max(t0.y, t1.y)), max(t0.z, t1.z));
-            const a = max(tIn, 0.0).toVar();
-            const b = min(tOut, sceneT).toVar();
-            If(b.greaterThan(a).and(through.greaterThan(0.02)), () => {
+            const aBox = max(tIn, 0.0).toVar();
+            const bBox = min(tOut, sceneT).toVar();
+            If(bBox.greaterThan(aBox).and(through.greaterThan(0.02)), () => {
+                const A = u.vapour.element(row).toVar();
+                const B = u.vapour.element(row.add(1)).toVar();
+                const C = u.vapour.element(row.add(2)).toVar();
+                const code = floor(C.w.add(0.5));
+                const seed = floor(code.div(VAPOUR_CODE.seed)).toVar();
+                const kind = code.sub(seed.mul(VAPOUR_CODE.seed)).toVar();
+                const isKind = (k) => step(abs(kind.sub(k)), 0.5);
+                const isDome = isKind(VAPOUR_KIND.dome).toVar();
+                const isPuff = isKind(VAPOUR_KIND.puff).toVar();
+                const isDevil = isKind(VAPOUR_KIND.devil).toVar();
+                const isSpray = isKind(VAPOUR_KIND.spray).toVar();
+                const H = max(A.w, VAPOUR_MIN_HEIGHT).toVar();
+                const rMax = max(B.x, B.y).toVar();
+                // The axis: where it stands (offsets from the foot) at the heights f = k / 6, written
+                // by the world. A plume's bends with the wind's history (its puffs drifted with every
+                // wind they met since they left the vent, so a change bends it from the bottom up);
+                // any other body leans as one. A gust's front tears whatever it reaches thinner.
+                const D1 = u.vapour.element(row.add(3)).toVar();
+                const D2 = u.vapour.element(row.add(4)).toVar();
+                const D3 = u.vapour.element(row.add(5)).toVar();
+                const nodes = [D1.xy, D1.zw, D2.xy, D2.zw, D3.xy, D3.zw];
+                /** The axis's offset at a height fraction f: through the nodes, piecewise linear. */
+                const driftAt = (f) => {
+                    const x = f.mul(nodes.length);
+                    let sum = vec2(0.0, 0.0);
+                    nodes.forEach((n, k) => {
+                        sum = sum.add(n.mul(max(float(1.0).sub(abs(x.sub(k + 1))), 0.0)));
+                    });
+                    return sum;
+                };
+                // Inside the box, the body's own round shape. It leans: seen in a space sheared by
+                // the straight line from its foot to its top (a ray stays a ray there, at the same
+                // distances) its axis only bends a little about the upright (`bend`, about `mid`).
+                // There a column is a cone (its radius grows with height no faster than a straight
+                // line from 0.3 of the way up its widening), a dome half an ellipsoid on its foot, a
+                // puff an ellipsoid about its middle, each widened by the bend: one quadratic in
+                // the ray's distance from the box's near face.
+                const top = nodes[nodes.length - 1];
+                let bLo = vec2(0.0, 0.0);
+                let bHi = vec2(0.0, 0.0);
+                nodes.slice(0, -1).forEach((n, k) => {
+                    const off = n.sub(top.mul((k + 1) / nodes.length));
+                    bLo = min(bLo, off);
+                    bHi = max(bHi, off);
+                });
+                const pad = length(bHi.sub(bLo).mul(0.5)).toVar();
+                const mid = A.xz.add(bLo.add(bHi).mul(0.5)).toVar();
+                const slope = top.div(H).toVar();
+                const eyeUp = eye.y.sub(A.y);
+                const eS = vec3(eye.x.sub(slope.x.mul(eyeUp)), eye.y, eye.z.sub(slope.y.mul(eyeUp)));
+                const dS = vec3(dir.x.sub(slope.x.mul(dir.y)), dir.y, dir.z.sub(slope.y.mul(dir.y))).toVar();
+                const isBall = max(isDome, isPuff).toVar();
+                const rFoot = max(B.x.add(max(B.y.sub(B.x), 0.0).mul(0.3)), VAPOUR_MIN_RADIUS)
+                    .add(pad).mul(1.01).toVar();
+                const rTop = max(B.y, VAPOUR_MIN_RADIUS).add(pad).mul(1.01).toVar();
+                const rBall = max(rMax, VAPOUR_MIN_RADIUS).add(pad).toVar();
+                const pE = eS.add(dS.mul(aBox)).toVar();
+                const ox = pE.x.sub(mid.x).toVar();
+                const oz = pE.z.sub(mid.y).toVar();
+                const flatA = dS.x.mul(dS.x).add(dS.z.mul(dS.z));
+                const flatB = ox.mul(dS.x).add(oz.mul(dS.z));
+                const flatC = ox.mul(ox).add(oz.mul(oz));
+                // (the cone: its radius at the ray's point is r0 + kc · dy · t)
+                const kc = rTop.sub(rFoot).div(H).toVar();
+                const r0 = rFoot.add(kc.mul(pE.y.sub(A.y))).toVar();
+                // (the ellipsoid: heights in units of its horizontal radius; the bend's share of
+                // the radius flattens it a little and the whole is a little larger, since an
+                // ellipsoid slid along a level segment is not an ellipsoid: this one holds it)
+                const rho = pad.div(rBall).toVar();
+                const hy = H.mul(mix(float(1.0), float(0.5), isPuff));
+                const sy2 = rBall.mul(rBall).div(hy.mul(hy)).mul(float(1.0).sub(rho.mul(rho))).toVar();
+                const oy = pE.y.sub(A.y.add(H.mul(0.5).mul(isPuff))).toVar();
+                const big = rBall.mul(rBall).mul(float(1.03).add(rho.mul(float(1.0).sub(rho)).mul(0.5)));
+                const qa = flatA
+                    .add(mix(kc.mul(kc).mul(dS.y).mul(dS.y).negate(), sy2.mul(dS.y).mul(dS.y), isBall)).toVar();
+                const qb = flatB.add(mix(r0.mul(kc).mul(dS.y).negate(), sy2.mul(oy).mul(dS.y), isBall)).toVar();
+                const qc = flatC.add(mix(r0.mul(r0).negate(), sy2.mul(oy).mul(oy).sub(big), isBall)).toVar();
+                const disc = qb.mul(qb).sub(qa.mul(qc)).toVar();
+                // (a ray steeper than the cone's own flank keeps the box's span)
+                const tight = step(1e-5, qa).toVar();
+                const root = sqrt(max(disc, 0.0)).div(max(qa, 1e-5)).toVar();
+                const apex = qb.negate().div(max(qa, 1e-5)).toVar();
+                const a = mix(aBox, max(aBox, aBox.add(apex.sub(root))), tight).toVar();
+                const b = mix(bBox, min(bBox, aBox.add(apex.add(root))), tight).toVar();
+                b.assign(mix(b, a, tight.mul(step(disc, 0.0))));
+                If(b.greaterThan(a), () => {
                 // The billows' size follows the body (a 3 m puff is not made of 25 m billows).
                 // (and never finer than the march can resolve: a body hundreds of metres across
                 // is crossed in steps of tens of metres, and billows smaller than two steps show
                 // as the march's dither instead of as billows)
-                const scale = max(clamp(mix(B.x, B.y, 0.5).mul(0.85), 2.5, 26.0), rMax.mul(4.4 / steps)).toVar();
-                const ofs = vec3(seed.mul(0.137), seed.mul(0.291), seed.mul(0.073)).toVar();
-                // Billows climb at the body's own speed (a far column's with its puffs; drops fall).
-                const climb = mix(B.w, float(-FALL), isSpray).mul(t).div(scale).toVar();
-                const spin = t.mul(mix(float(0.0), float(1.4), isDevil)).toVar();
-                // A plume's billows evolve as they climb: its read slides slowly through the noise
-                // volume along the line of sight, so each billow swells, splits and merges in place
-                // (a slide across the view would read as drift, a warp shears the lobes).
-                const isPlume = isKind(VAPOUR_KIND.plume).toVar();
-                const sight = normalize(A.xz.sub(eye.xz).add(vec2(1e-3, 0.0)));
-                const evolve = vec3(sight.x, 0.0, sight.y).mul(t.mul(EVOLVE).mul(isPlume)).toVar();
+                    const gustHere = tbGustBand(u, A.xz).toVar();
+                    const scale = max(clamp(mix(B.x, B.y, 0.5).mul(0.85), 2.5, 26.0), rMax.mul(4.4 / steps)).toVar();
+                    const ofs = vec3(seed.mul(0.137), seed.mul(0.291), seed.mul(0.073)).toVar();
+                    // Billows climb at the body's own speed (a far column's with its puffs; drops fall).
+                    const climb = mix(B.w, float(-FALL), isSpray).mul(t).div(scale).toVar();
+                    const spin = t.mul(mix(float(0.0), float(1.4), isDevil)).toVar();
+                    // A plume's billows evolve as they climb: its read slides slowly through the noise
+                    // volume along the line of sight, so each billow swells, splits and merges in place
+                    // (a slide across the view would read as drift, a warp shears the lobes).
+                    const isPlume = isKind(VAPOUR_KIND.plume).toVar();
+                    const sight = normalize(A.xz.sub(eye.xz).add(vec2(1e-3, 0.0)));
+                    const evolve = vec3(sight.x, 0.0, sight.y).mul(t.mul(EVOLVE).mul(isPlume)).toVar();
 
-                /** The body's envelope at a point (0..1) and where its billows are read. */
-                const body = (p) => {
-                    const h = p.y.sub(A.y);
-                    const f = clamp(h.div(H), 0.0, 1.0);
-                    const axis = A.xz.add(driftAt(f));
-                    const R = max(mix(B.x, B.y, f.pow(0.7)), 0.3);
-                    const rel = p.xz.sub(axis);
-                    const d = length(rel);
-                    const qd = d.div(R);
-                    // A column (plume, devil, spray): a stem widening upward, thin where it leaves
-                    // its vent, fading out over its top third.
-                    const column = float(1.0).sub(smoothstep(0.4, 1.0, qd))
-                        .mul(smoothstep(0.0, 0.1, f)).mul(float(1.0).sub(smoothstep(0.58, 1.0, f)));
-                    // The dome: a heap narrowing as it rises, densest in its skin.
-                    const eDome = length(vec2(d.div(R.mul(float(1.0).sub(f.mul(0.35)))), f));
-                    const dome = float(1.0).sub(smoothstep(0.78, 1.0, eDome))
-                        .mul(smoothstep(0.25, 0.8, eDome).mul(0.65).add(0.35))
-                        .mul(smoothstep(0.06, 0.32, f));
-                    // A puff: a ball standing on its foot, a little taller than wide.
-                    const ePuff = length(vec2(qd, f.mul(2.0).sub(1.0)));
-                    const puff = float(1.0).sub(smoothstep(0.45, 1.0, ePuff));
-                    // A devil: a spun tube, its core clear (the vortex throws the steam outward),
-                    // its wall wound into two bands that climb it as it turns.
-                    const theta = atan(rel.y, rel.x);
-                    const wind = theta.mul(2.0).add(h.mul(0.38)).sub(t.mul(4.5)).add(seed);
-                    const helix = smoothstep(-0.35, 0.75, sin(wind));
-                    const wall = smoothstep(0.06, 0.5, qd).mul(0.8).add(0.2);
-                    const devil = column.mul(wall).mul(helix.mul(0.75).add(0.25));
-                    const crown = mix(float(1.0), smoothstep(0.1, 0.65, f).mul(0.8).add(0.2), isSpray);
-                    const env = mix(mix(mix(column, devil, isDevil), dome, isDome), puff, isPuff).mul(crown);
-                    // Where the billows are read: climbing (falling, for drops), turned about the
-                    // axis for a devil, and anchored to a puff so its lobes swell with it.
-                    const ang = spin.add(h.mul(0.2).mul(isDevil));
-                    const ca = cos(ang);
-                    const sa = sin(ang);
-                    const twisted = vec2(rel.x.mul(ca).sub(rel.y.mul(sa)), rel.x.mul(sa).add(rel.y.mul(ca)));
-                    const local = vec3(twisted.x, h.div(mix(float(1.0), float(3.0), isDevil)), twisted.y).div(scale);
-                    const q = local.add(ofs).sub(vec3(0.0, climb, 0.0)).add(evolve);
-                    return {
-                        env, q, f, h,
-                    };
-                };
-
-                const span = b.sub(a).toVar();
-                const dt = span.div(steps).toVar();
-                const coarse = smoothstep(0.35, 1.1, dt.div(scale.mul(1.2))).toVar();
-                const tt = a.add(dt.mul(jitter)).toVar();
-                const bodyLight = vec3(0.0).toVar();
-                const bodyThrough = float(1.0).toVar();
-                const reach = rMax.mul(0.35).toVar();
-                // The drifting cumulus shade a column as they shade the floor (read once, mid-body).
-                const cloudLit = tbCloudShade(u, vec3(A.x, A.y.add(H.mul(0.4)), A.z)).toVar();
-                Loop(steps, () => {
-                    const p = eye.add(dir.mul(tt)).toVar();
-                    const raw = body(p);
-                    const s = {
-                        env: raw.env.toVar(), q: raw.q.toVar(), f: raw.f.toVar(), h: raw.h.toVar(),
-                    };
-                    If(s.env.greaterThan(0.002), () => {
-                        const nz = n3(s.q.mul(0.25)).toVar();
-                        let billow = nz.x;
-                        // The edges tear into wisps: finer cells erode the billows, most toward
-                        // the body's edge (its core stays whole).
-                        const fine = n3(s.q.mul(0.83).add(vec3(0.0, climb.mul(0.4), 0.0))).y;
-                        let erosion = fine;
-                        if (look.detail) {
-                            const finer = n3(s.q.mul(2.3).add(vec3(0.37, climb.mul(0.9), 0.61))).y;
-                            erosion = fine.mul(0.6).add(finer.mul(0.4));
-                        }
-                        // (where a step is longer than an erosion cell, neighbouring pixels sample
-                        // unrelated cells and the torn edges show as the march's dither: there the
-                        // erosion eases off and the billows keep their round tops)
-                        const erode = mix(float(0.6), float(0.22), s.env).mul(float(1.0).sub(coarse.mul(0.9)));
-                        billow = billow.sub(float(1.0).sub(billow).mul(erosion).mul(erode));
-                        // Coverage remap: in the core the billows fill in; toward the edge only
-                        // their tops survive, as round lobes.
-                        const env = s.env.mul(nz.z.mul(0.5).add(0.75));
-                        const dens = clamp(billow.sub(float(1.0).sub(env)).div(max(env, 0.12)), 0.0, 1.0)
-                            .mul(B.z).toVar();
-                        dens.mulAssign(float(1.0).sub(gustHere.mul(0.3)));
-                        // The gust's clear lane through the Iris's dome.
-                        const across = vec2(u.windDir.y.negate(), u.windDir.x);
-                        const laneAt = mix(float(-1.6), float(1.6), clamp(u.gust.x, 0.0, 1.0)).mul(IRIS_RADIUS);
-                        const lane = dot(p.xz.sub(A.xz), across).sub(laneAt).div(IRIS_RADIUS * 0.4);
-                        const laneClear = exp(lane.mul(lane).negate()).mul(step(0.0, u.gust.x)).mul(isDome);
-                        dens.mulAssign(float(1.0).sub(laneClear.mul(0.92)));
-                        // Looked down on steeply (the upright phone's high camera) the dome is only
-                        // a veil: from above, the eye must read through it.
-                        dens.mulAssign(float(1.0).sub(smoothstep(0.32, 0.55, dir.y.negate()).mul(isDome).mul(0.85)));
-                        // Over the deep water the dome is only wisps: the eye shows through it.
-                        const fromEye = length(p.xz.sub(u.irisCentre)).div(IRIS_RADIUS);
-                        const overEye = float(1.0).sub(smoothstep(0.45, 0.9, fromEye));
-                        const lowOver = float(1.0).sub(smoothstep(22.0, 55.0, s.h));
-                        dens.mulAssign(float(1.0).sub(overEye.mul(isDome).mul(lowOver)));
-                        If(dens.greaterThan(0.002), () => {
-                            // Toward the sun: one tap through the billows, one through the bulk.
-                            const pn = p.add(u.sunDir.mul(reach));
-                            const sn = body(pn);
-                            const nearB = n3(sn.q.mul(0.25)).x.sub(float(1.0).sub(sn.env));
-                            const near = clamp(nearB.div(max(sn.env, 0.12)), 0.0, 1.0);
-                            const far = body(p.add(u.sunDir.mul(reach.mul(2.6)))).env;
-                            // (a strong self-shadow: a plume shows a lit flank and a shade flank)
-                            const tau = near.mul(reach).add(far.mul(reach.mul(1.6))).mul(B.z).mul(SIGMA * 2.8);
-                            const sunT = max(exp(tau.negate()), exp(tau.mul(-0.18)).mul(0.16));
-                            // The light from below: the Iris's water and mats under its dome, the
-                            // body's own colour (a lock's piece, the chain's heat) under the rest:
-                            // only its foot, where the coloured water lights it (steam is white).
-                            const rr = length(p.xz.sub(u.irisCentre)).div(IRIS_RADIUS);
-                            const waterMats = smoothstep(0.8, 1.15, rr);
-                            const domeUnder = mix(vec3(0.05, 0.5, 0.62), vec3(0.95, 0.45, 0.14), waterMats)
-                                .mul(exp(s.h.div(-26.0))).mul(0.85).mul(underLight);
-                            const foot = float(1.0).sub(smoothstep(0.0, 0.26, s.f));
-                            const footFall = exp(s.h.div(max(H.mul(0.12), 1.0)).negate()).mul(0.6).add(0.4);
-                            const ownUnder = C.xyz.mul(foot.mul(foot)).mul(footFall);
-                            const under = mix(ownUnder, domeUnder, isDome);
-                            // A body lit from below by colour (a lock's piece) glows in it through
-                            // its lower part even where the sun reaches it.
-                            const cMax = max(max(C.x, C.y), max(C.z, 1e-3));
-                            const ownTint = C.xyz.div(cMax);
-                            const tintAmt = clamp(cMax.mul(0.45), 0.0, 0.7).mul(foot)
-                                .mul(float(1.0).sub(isDome));
-                            const sunLit = sunSteam.mul(sunT.mul(cloudLit)).mul(phase)
-                                .mul(mix(float(1.05), float(1.2), isSpray))
-                                .mul(mix(vec3(1.0), ownTint, tintAmt));
-                            // (with the sun under the horizon its last light still reaches what
-                            // stands tall: the columns' crowns blush while their feet are in shade)
-                            const crownLit = u.alpen.mul(smoothstep(28.0, 150.0, p.y)).mul(sunT.mul(0.7).add(0.3));
-                            // (under a moon the light scattered round inside a billow fills its
-                            // shade: its lumps are soft blue-grey, never black)
-                            const amb = mix(groundAmb, skyAmb, s.f.mul(0.7).add(0.3)).add(crownLit)
-                                .add(sunSteam.mul(u.stars.mul(0.16)));
-                            // Drops: whiter, with the bow in them (only while the eruption lights it).
-                            // (only where the spray is dense: a bow never floats in thin air)
-                            const bowLight = bow.xyz.mul(bowSun).mul(u.bow).mul(sunT).mul(isSpray)
-                                .mul(0.45)
-                                .mul(smoothstep(0.12, 0.5, dens));
-                            const col = sunLit.add(amb).add(under).add(shade.mul(0.12)).add(bowLight);
-                            // (a long step through dense steam would be opaque by itself, and the
-                            // pixel's colour would be whichever billow its jittered first step fell
-                            // in: the march's dither. Capped, a few steps share the pixel.)
-                            const ext = min(dens.mul(SIGMA).mul(dt), mix(float(6.0), float(0.62), coarse));
-                            const absorb = float(1.0).sub(exp(ext.negate()));
-                            bodyLight.addAssign(col.mul(absorb).mul(bodyThrough));
-                            bodyThrough.mulAssign(exp(ext.negate()));
+                    /**
+                 * The body's envelope at a point (0..1) and where its billows are read, each kind
+                 * by its own branch (a plume pays for no dome, puff or devil). `read` false: the
+                 * envelope alone (the far tap toward the sun reads no billows).
+                 */
+                    const body = (p, read = true) => {
+                        const h = p.y.sub(A.y).toVar();
+                        const f = clamp(h.div(H), 0.0, 1.0).toVar();
+                        const rel = p.xz.sub(A.xz.add(driftAt(f))).toVar();
+                        const R = max(mix(B.x, B.y, f.pow(0.7)), VAPOUR_MIN_RADIUS).toVar();
+                        const d = length(rel).toVar();
+                        const qd = d.div(R).toVar();
+                        const env = float(0.0).toVar();
+                        // Where the billows are read: climbing (falling, for drops), and anchored to
+                        // the body, so a puff's lobes swell with it.
+                        const at = vec3(rel.x, h, rel.y).toVar();
+                        If(isDome.greaterThan(0.5), () => {
+                        // The dome: a heap narrowing as it rises, densest in its skin.
+                            const eDome = length(vec2(d.div(R.mul(float(1.0).sub(f.mul(0.35)))), f)).toVar();
+                            env.assign(float(1.0).sub(smoothstep(0.78, 1.0, eDome))
+                                .mul(smoothstep(0.25, 0.8, eDome).mul(0.65).add(0.35))
+                                .mul(smoothstep(0.06, 0.32, f)));
+                        }).ElseIf(isPuff.greaterThan(0.5), () => {
+                        // A puff: a ball standing on its foot, a little taller than wide.
+                            const ePuff = length(vec2(qd, f.mul(2.0).sub(1.0)));
+                            env.assign(float(1.0).sub(smoothstep(0.45, 1.0, ePuff)));
+                        }).Else(() => {
+                        // A column (plume, devil, spray): a stem widening upward, thin where it
+                        // leaves its vent, fading out over its top third.
+                            env.assign(float(1.0).sub(smoothstep(0.4, 1.0, qd))
+                                .mul(smoothstep(0.0, 0.1, f)).mul(float(1.0).sub(smoothstep(0.58, 1.0, f))));
+                            If(isDevil.greaterThan(0.5), () => {
+                            // A devil: a spun tube, its core clear (the vortex throws the steam
+                            // outward), its wall wound into two bands that climb it as it turns;
+                            // its billows are read turned about the axis with it.
+                                const theta = atan(rel.y, rel.x);
+                                const wind = theta.mul(2.0).add(h.mul(0.38)).sub(t.mul(4.5)).add(seed);
+                                const helix = smoothstep(-0.35, 0.75, sin(wind));
+                                const wall = smoothstep(0.06, 0.5, qd).mul(0.8).add(0.2);
+                                env.mulAssign(wall.mul(helix.mul(0.75).add(0.25)));
+                                if (read) {
+                                    const ang = spin.add(h.mul(0.2)).toVar();
+                                    const ca = cos(ang).toVar();
+                                    const sa = sin(ang).toVar();
+                                    const turned = rel.x.mul(sa).add(rel.y.mul(ca));
+                                    at.assign(vec3(rel.x.mul(ca).sub(rel.y.mul(sa)), h.div(3.0), turned));
+                                }
+                            });
+                            If(isSpray.greaterThan(0.5), () => {
+                            // (a cloud of drops thins toward its foot)
+                                env.mulAssign(smoothstep(0.1, 0.65, f).mul(0.8).add(0.2));
+                            });
                         });
+                        const q = at.div(scale).add(ofs).sub(vec3(0.0, climb, 0.0)).add(evolve);
+                        return {
+                            env, q, f, h,
+                        };
+                    };
+
+                    // As many steps as the span is long, at the pace of `steps` across the body's widest
+                    // (a ray that only clips it takes a few; none is longer than before).
+                    const span = b.sub(a).toVar();
+                    const count = clamp(ceil(span.mul(steps).div(rBall.mul(2.0))), 5, steps).toVar();
+                    const dt = span.div(count).toVar();
+                    const coarse = smoothstep(0.35, 1.1, dt.div(scale.mul(1.2))).toVar();
+                    const tt = a.add(dt.mul(jitter)).toVar();
+                    const bodyLight = vec3(0.0).toVar();
+                    const bodyThrough = float(1.0).toVar();
+                    const reach = rMax.mul(0.35).toVar();
+                    // The drifting cumulus shade a column as they shade the floor (read once, mid-body).
+                    const cloudLit = tbCloudShade(u, vec3(A.x, A.y.add(H.mul(0.4)), A.z)).toVar();
+                    Loop({
+                        start: int(0), end: int(count), type: 'int', condition: '<', name: 'vs',
+                    }, () => {
+                        const p = eye.add(dir.mul(tt)).toVar();
+                        const raw = body(p);
+                        const s = {
+                            env: raw.env.toVar(), q: raw.q.toVar(), f: raw.f.toVar(), h: raw.h.toVar(),
+                        };
+                        If(s.env.greaterThan(0.002), () => {
+                            const nz = n3(s.q.mul(0.25)).toVar();
+                            // Coverage remap: in the core the billows fill in; toward the edge only
+                            // their tops survive, as round lobes.
+                            const env = s.env.mul(nz.z.mul(0.5).add(0.75)).toVar();
+                            // (what a billow must rise above to be there at all. The erosion below only
+                            // ever takes from a billow, so one already under this is nothing whatever
+                            // the finer cells hold: they are not read. Most of a body's outer shell.)
+                            const cover = float(1.0).sub(env).toVar();
+                            If(nz.x.greaterThan(cover), () => {
+                                // The edges tear into wisps: finer cells erode the billows, most toward
+                                // the body's edge (its core stays whole).
+                                const fine = n3(s.q.mul(0.83).add(vec3(0.0, climb.mul(0.4), 0.0))).y.toVar();
+                                // (where a step is longer than an erosion cell, neighbouring pixels sample
+                                // unrelated cells and the torn edges show as the march's dither: there the
+                                // erosion eases off and the billows keep their round tops)
+                                const erode = mix(float(0.6), float(0.22), s.env)
+                                    .mul(float(1.0).sub(coarse.mul(0.9))).toVar();
+                                const eroded = (erosion) => nz.x.sub(float(1.0).sub(nz.x).mul(erosion).mul(erode));
+                                // (and the same once more: the finest cells only take further)
+                                const fineShare = look.detail ? 0.6 : 1.0;
+                                If(eroded(fine.mul(fineShare)).greaterThan(cover), () => {
+                                    let erosion = fine;
+                                    if (look.detail) {
+                                        const finer = n3(s.q.mul(2.3).add(vec3(0.37, climb.mul(0.9), 0.61))).y;
+                                        erosion = fine.mul(0.6).add(finer.mul(0.4));
+                                    }
+                                    const billow = eroded(erosion);
+                                    const dens = clamp(billow.sub(cover).div(max(env, 0.12)), 0.0, 1.0)
+                                        .mul(B.z).toVar();
+                                    dens.mulAssign(float(1.0).sub(gustHere.mul(0.3)));
+                                    // The gust's clear lane through the Iris's dome.
+                                    const across = vec2(u.windDir.y.negate(), u.windDir.x);
+                                    const laneAt = mix(float(-1.6), float(1.6), clamp(u.gust.x, 0.0, 1.0))
+                                        .mul(IRIS_RADIUS);
+                                    const lane = dot(p.xz.sub(A.xz), across).sub(laneAt).div(IRIS_RADIUS * 0.4);
+                                    const laneClear = exp(lane.mul(lane).negate()).mul(step(0.0, u.gust.x)).mul(isDome);
+                                    dens.mulAssign(float(1.0).sub(laneClear.mul(0.92)));
+                                    // Looked down on steeply (the upright phone's high camera) the dome is only
+                                    // a veil: from above, the eye must read through it.
+                                    dens.mulAssign(float(1.0)
+                                        .sub(smoothstep(0.32, 0.55, dir.y.negate()).mul(isDome).mul(0.85)));
+                                    // Over the deep water the dome is only wisps: the eye shows through it.
+                                    const fromEye = length(p.xz.sub(u.irisCentre)).div(IRIS_RADIUS);
+                                    const overEye = float(1.0).sub(smoothstep(0.45, 0.9, fromEye));
+                                    const lowOver = float(1.0).sub(smoothstep(22.0, 55.0, s.h));
+                                    dens.mulAssign(float(1.0).sub(overEye.mul(isDome).mul(lowOver)));
+                                    If(dens.greaterThan(0.002), () => {
+                                        // Toward the sun: one tap through the billows, one through the bulk.
+                                        const pn = p.add(u.sunDir.mul(reach)).toVar();
+                                        const sn = body(pn);
+                                        const nearB = n3(sn.q.mul(0.25)).x.sub(float(1.0).sub(sn.env));
+                                        const near = clamp(nearB.div(max(sn.env, 0.12)), 0.0, 1.0);
+                                        const pf = p.add(u.sunDir.mul(reach.mul(2.6))).toVar();
+                                        const far = body(pf, false).env;
+                                        // (a strong self-shadow: a plume shows a lit flank and a shade flank)
+                                        const tau = near.mul(reach).add(far.mul(reach.mul(1.6)))
+                                            .mul(B.z).mul(SIGMA * 2.8);
+                                        const sunT = max(exp(tau.negate()), exp(tau.mul(-0.18)).mul(0.16));
+                                        // The light from below: the Iris's water and mats under its dome, the
+                                        // body's own colour (a lock's piece, the chain's heat) under the rest:
+                                        // only its foot, where the coloured water lights it (steam is white).
+                                        const rr = length(p.xz.sub(u.irisCentre)).div(IRIS_RADIUS);
+                                        const waterMats = smoothstep(0.8, 1.15, rr);
+                                        const domeUnder = mix(vec3(0.05, 0.5, 0.62), vec3(0.95, 0.45, 0.14), waterMats)
+                                            .mul(exp(s.h.div(-26.0))).mul(0.85).mul(underLight);
+                                        const foot = float(1.0).sub(smoothstep(0.0, 0.26, s.f));
+                                        const footFall = exp(s.h.div(max(H.mul(0.12), 1.0)).negate()).mul(0.6).add(0.4);
+                                        const ownUnder = C.xyz.mul(foot.mul(foot)).mul(footFall);
+                                        const under = mix(ownUnder, domeUnder, isDome);
+                                        // A body lit from below by colour (a lock's piece) glows in it through
+                                        // its lower part even where the sun reaches it.
+                                        const cMax = max(max(C.x, C.y), max(C.z, 1e-3));
+                                        const ownTint = C.xyz.div(cMax);
+                                        const tintAmt = clamp(cMax.mul(0.45), 0.0, 0.7).mul(foot)
+                                            .mul(float(1.0).sub(isDome));
+                                        const sunLit = sunSteam.mul(sunT.mul(cloudLit)).mul(phase)
+                                            .mul(mix(float(1.05), float(1.2), isSpray))
+                                            .mul(mix(vec3(1.0), ownTint, tintAmt));
+                                        // (with the sun under the horizon its last light still reaches what
+                                        // stands tall: the columns' crowns blush while their feet are in shade)
+                                        const crownLit = u.alpen.mul(smoothstep(28.0, 150.0, p.y))
+                                            .mul(sunT.mul(0.7).add(0.3));
+                                        // (under a moon the light scattered round inside a billow fills its
+                                        // shade: its lumps are soft blue-grey, never black)
+                                        const amb = mix(groundAmb, skyAmb, s.f.mul(0.7).add(0.3)).add(crownLit)
+                                            .add(sunSteam.mul(u.stars.mul(0.16)));
+                                        // Drops: whiter, with the bow in them (only while the eruption lights it).
+                                        // (only where the spray is dense: a bow never floats in thin air)
+                                        const bowLight = bow.xyz.mul(bowSun).mul(u.bow).mul(sunT).mul(isSpray)
+                                            .mul(0.45)
+                                            .mul(smoothstep(0.12, 0.5, dens));
+                                        const col = sunLit.add(amb).add(under).add(shade.mul(0.12)).add(bowLight);
+                                        // (a long step through dense steam would be opaque by itself, and the
+                                        // pixel's colour would be whichever billow its jittered first step fell
+                                        // in: the march's dither. Capped, a few steps share the pixel.)
+                                        const ext = min(dens.mul(SIGMA).mul(dt), mix(float(6.0), float(0.62), coarse));
+                                        const absorb = float(1.0).sub(exp(ext.negate()));
+                                        bodyLight.addAssign(col.mul(absorb).mul(bodyThrough));
+                                        bodyThrough.mulAssign(exp(ext.negate()));
+                                    });
+                                });
+                            });
+                        });
+                        tt.addAssign(dt);
                     });
-                    tt.addAssign(dt);
+                    // The body seen through the basin's air (its middle distance), then laid behind
+                    // what is already in front of it.
+                    const midT = a.add(span.mul(0.5));
+                    const seen = float(1.0).sub(bodyThrough);
+                    const hazed = tbAerial(u, bodyLight.div(max(seen, 1e-4)), midT, dir).mul(seen);
+                    light.addAssign(hazed.mul(through));
+                    through.mulAssign(bodyThrough);
                 });
-                // The body seen through the basin's air (its middle distance), then laid behind
-                // what is already in front of it.
-                const mid = a.add(span.mul(0.5));
-                const seen = float(1.0).sub(bodyThrough);
-                const hazed = tbAerial(u, bodyLight.div(max(seen, 1e-4)), mid, dir).mul(seen);
-                light.addAssign(hazed.mul(through));
-                through.mulAssign(bodyThrough);
             });
         });
         // ── The morning mist: a thin layer lying over the warm ground, thickest round the Iris,

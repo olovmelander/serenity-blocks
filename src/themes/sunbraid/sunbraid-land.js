@@ -5,14 +5,14 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-    Fn, If, Loop, abs, dFdx, dFdy, dot, float, floor, fract, fwidth, int, length, max, min, mix, normalize,
+    Fn, If, abs, dFdx, dFdy, dot, float, floor, fract, fwidth, length, max, min, mix, normalize,
     normalWorld, positionWorld, reflect, select, smoothstep, step, texture, vec2, vec3, vec4,
 } from 'three/tsl';
 import { groundHeight } from './sunbraid-plan.js';
 import { drainSteps, stepClock } from '../shared/build-steps.js';
 import {
-    DEG, crustPulses, haze, landSuns, leanSky, mist, sbCellEdge, sbCylinderVis, sbHash21, skyColor, sunLight,
-    sunVisibility,
+    DEG, crustPulses, haze, landSuns, leanSky, mist, nearCasters, sbCellEdge, sbCylinderVis, sbHash21, skyColor,
+    sunLight, sunVisibility,
 } from './sunbraid-tsl.js';
 
 /** The fan's reach (metres) and bearing span (degrees either side of the view axis). */
@@ -359,13 +359,11 @@ export function* createLandSteps(u, t, tier) {
             // What stands in the mirror: the dome and the suns, or a tower's dusk where the
             // mirrored sight line meets one (the same cylinders that cast the shadows).
             const open = float(1.0).toVar();
-            Loop({
-                start: int(0), end: u.solidCount, type: 'int', condition: '<', name: 'mir',
-            }, ({ mir }) => {
+            nearCasters(u, P, [{ S: R, pen: float(0.004) }], u.solidGroups, (mir) => {
                 const ra = u.casters.element(mir.mul(2)).toVar();
                 const rb = u.casters.element(mir.mul(2).add(1)).toVar();
                 open.assign(min(open, sbCylinderVis(P, R, ra, rb.x, float(0.004))));
-            });
+            }, ['mgr', 'mir']);
             const dome = tier.mirror === 'lean' ? leanSky(u, R) : skyColor(u, R, { discs: true });
             const seen = mix(mix(u.horizon, u.zenith, 0.4).mul(W.tower), dome, open);
             // Fresnel on water: little looking down on it, nearly all at a grazing sight line.

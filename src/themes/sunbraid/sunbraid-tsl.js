@@ -10,6 +10,7 @@
 import * as THREE from 'three/webgpu';
 import {
     Fn,
+    If,
     Loop,
     abs,
     atan,
@@ -157,6 +158,7 @@ export const MAX_PULSES = 20;
 
 export function createUniforms() {
     const casterRows = Array.from({ length: MAX_CASTERS * 2 }, () => new THREE.Vector4(0, -1e5, 0, 0));
+    const groupRows = Array.from({ length: MAX_CASTERS * 2 }, () => new THREE.Vector4(0, 0, 0, 0));
     // (At rest as PulseTable.write leaves a spent pulse: a ring nowhere, no light.)
     const pulseRows = Array.from({ length: MAX_PULSES * 2 }, (_, i) => (
         i % 2 ? new THREE.Vector4(0, 0, 0, 0) : new THREE.Vector4(0, 0, -1e5, 1)));
@@ -294,6 +296,17 @@ export function createUniforms() {
         /** How many of the rows are the towers (solid stone): what a mirror and the mist's wedges read. */
         solidCount: uniform(0, 'int'),
         casterRows,
+        /**
+         * The casters in groups (a tower's tiers; a twister alone), each with one bounding cylinder
+         * that a shadow loop tests before it walks the group (nearCasters). Two rows a group: the
+         * bound's axis x, z, its radius, how far a member's axis stands from it; then the group's
+         * first row of `casters`, how many rows, and its top.
+         */
+        groups: uniformArray(groupRows, 'vec4'),
+        groupCount: uniform(0, 'int'),
+        /** How many of the groups are the towers (they come first, as their rows do). */
+        solidGroups: uniform(0, 'int'),
+        groupRows,
         // The gliders' shadows: a disc each (centre x, y, z; radius), written every frame.
         gliders: uniformArray(gliderRows, 'vec4'),
         gliderCount: uniform(0, 'int'),
@@ -320,6 +333,42 @@ export function writeCasters(u, casters) {
     }
     u.casterCount.value = n;
     u.solidCount.value = n;
+    // The towers' groups: the rows that share a tower (`stone`), in order.
+    let groups = 0;
+    for (let i = 0; i < n;) {
+        const { stone } = casters[i];
+        let count = 1;
+        while (stone !== undefined && i + count < n && casters[i + count].stone === stone) count += 1;
+        writeGroup(u, groups, i, count);
+        groups += 1;
+        i += count;
+    }
+    u.groupCount.value = groups;
+    u.solidGroups.value = groups;
+}
+
+/** Slack on a group's bound (metres): far more than single precision loses at the valley's ranges. */
+export const GROUP_SLACK = 0.25;
+
+/**
+ * Write group `g`: the bounding cylinder of rows `first` .. `first + count − 1` of the caster
+ * list, round the first row's axis (a tower's tiers stand nearly on one axis).
+ */
+export function writeGroup(u, g, first, count) {
+    const rows = u.casterRows;
+    const axis = rows[first * 2];
+    let reach = 0;
+    let offset = 0;
+    let top = -Infinity;
+    for (let i = first; i < first + count; i++) {
+        const a = rows[i * 2];
+        const d = Math.hypot(a.x - axis.x, a.z - axis.z);
+        offset = Math.max(offset, d);
+        reach = Math.max(reach, d + a.w);
+        top = Math.max(top, rows[i * 2 + 1].x);
+    }
+    u.groupRows[g * 2].set(axis.x, axis.z, reach + GROUP_SLACK, offset + GROUP_SLACK);
+    u.groupRows[g * 2 + 1].set(first, count, top + GROUP_SLACK, 0);
 }
 
 // ── Shadows ───────────────────────────────────────────────────────────────────────
@@ -371,8 +420,74 @@ export const sbDiscVis = /* @__PURE__ */ Fn(([P, S, G, pen]) => {
 });
 
 /**
+ * Walk the casters that can stand between a point P and a light. `rays`: the lights, each
+ * { S: the unit direction toward it, pen: its disc's half-width }; `end`: how many groups to read
+ * (u.groupCount, or u.solidGroups for the towers alone); `visit(row)`: the work for one caster's
+ * row of u.casters.
+ *
+ * A group is tested by its bounding cylinder first. The towers' shadows are narrow strips across a
+ * wide floor, and almost every point of it lies outside almost every strip: testing every tier of
+ * every tower against every sun there was three quarters of the land's cost (2026-12-08). A group
+ * is walked only where a ray could pass within a penumbra of its bound: ahead of the point, inside
+ * the strip, and not clear over the top. Everywhere else each of its casters answers "in the open"
+ * by sbCylinderVis's own arithmetic (the bound's slack keeps the test on the safe side), so the
+ * picture is the same. An inline builder (it loops): call it inside a Fn.
+ *
+ * sbNearBound is the test for one ray and one bound (laid out: the land calls it four times).
+ */
+export const sbNearBound = /* @__PURE__ */ Fn(([P, S, toward, perMetre, pen, bound, top]) => {
+    // Where the ray passes the bound's axis (metres along the ground), and how far aside.
+    const rel = bound.xy.sub(P.xz).toVar();
+    const along = dot(rel, toward).toVar();
+    const aside = abs(rel.x.mul(toward.y).sub(rel.y.mul(toward.x)));
+    // The ray's own measure (sbCylinderVis's t) at the farthest and the nearest member.
+    const tFar = along.add(bound.w).mul(perMetre).toVar();
+    const tNear = along.sub(bound.w).mul(perMetre);
+    const soft = pen.mul(max(tFar, 1.0)).toVar();
+    const lowest = P.y.add(min(S.y.mul(tNear), S.y.mul(tFar)));
+    const near = tFar.greaterThan(0.0).and(aside.sub(bound.z).lessThan(soft)).and(lowest.sub(top).lessThan(soft));
+    return select(near, float(1.0), float(0.0));
+}).setLayout({
+    name: 'sb_nearBound',
+    type: 'float',
+    inputs: [
+        { name: 'P', type: 'vec3' }, { name: 'S', type: 'vec3' }, { name: 'toward', type: 'vec2' },
+        { name: 'perMetre', type: 'float' }, { name: 'pen', type: 'float' }, { name: 'bound', type: 'vec4' },
+        { name: 'top', type: 'float' },
+    ],
+});
+
+export function nearCasters(u, P, rays, end, visit, names = ['grp', 'cst']) {
+    const lights = rays.map(({ S, pen }) => {
+        const flat = max(length(S.xz), 1e-4).toVar();
+        return {
+            S, pen, toward: S.xz.div(flat).toVar(), perMetre: float(1.0).div(flat).toVar(),
+        };
+    });
+    Loop({
+        start: int(0), end, type: 'int', condition: '<', name: names[0],
+    }, (outer) => {
+        const grp = outer[names[0]];
+        const bound = u.groups.element(grp.mul(2)).toVar();
+        const rows = u.groups.element(grp.mul(2).add(1)).toVar();
+        const near = lights.map(({
+            S, pen, toward, perMetre,
+        }) => sbNearBound(P, S, toward, perMetre, pen, bound, rows.z));
+        If(near.reduce((a, b) => a.add(b)).greaterThan(0.5), () => {
+            Loop({
+                start: int(rows.x.add(0.5)),
+                end: int(rows.x.add(rows.y).add(0.5)),
+                type: 'int',
+                condition: '<',
+                name: names[1],
+            }, (inner) => visit(inner[names[1]]));
+        });
+    });
+}
+
+/**
  * Each sun's visibility at a world point, past every tower and glider (and the high cloud): vec3 (coral, jade,
- * cobalt). One loop over the casters, the three suns per caster. `own` (first row, how many: a
+ * cobalt). One loop over the casters near the point (nearCasters), the three suns per caster. `own` (first row, how many: a
  * tower's own cylinders) leaves those rows out: a tower's stone is shaded by its own faces and its
  * sculpt's occlusion, and a face set back inside its tier's cylinder would stand in that
  * cylinder's shade.
@@ -381,9 +496,9 @@ export function sunVisibility(u, P, noise = null, own = null) {
     const v0 = float(1.0).toVar();
     const v1 = float(1.0).toVar();
     const v2 = float(1.0).toVar();
-    Loop({
-        start: int(0), end: u.casterCount, type: 'int', condition: '<', name: 'cst',
-    }, ({ cst }) => {
+    nearCasters(u, P, [
+        { S: u.sun0, pen: u.penumbra.x }, { S: u.sun1, pen: u.penumbra.y }, { S: u.sun2, pen: u.penumbra.z },
+    ], u.groupCount, (cst) => {
         const ra = u.casters.element(cst.mul(2)).toVar();
         const rb = u.casters.element(cst.mul(2).add(1)).toVar();
         // (rb.y: how much light the caster lets past. Stone none; a column of dust most of it;

@@ -45,8 +45,11 @@ vi.mock('../../src/themes/murmuration/post/render-pipeline.js', async (importOri
 
 const started = [];
 
-/** The theme on the WebGL2 backend (CPU swarm) with its real settings wiring and frame loop. */
-async function startTheme(effectQuality = 'Minimal') {
+/**
+ * The theme on the WebGL2 backend (CPU swarm) with its real settings wiring and frame loop;
+ * `native` puts it on the WebGPU backend (the swarm in storage buffers, its compute a stand-in).
+ */
+async function startTheme(effectQuality = 'Minimal', { native = false } = {}) {
     const listeners = new Map();
     const container = {
         appendChild: vi.fn(), classList: { remove: vi.fn() }, style: { removeProperty: vi.fn() },
@@ -77,11 +80,14 @@ async function startTheme(effectQuality = 'Minimal') {
     let pixelRatio = 1;
     const renderer = {
         isWebGPURenderer: true,
-        backend: { isWebGLBackend: true },
+        backend: native ? { isWebGPUBackend: true } : { isWebGLBackend: true },
         domElement: {},
         setPixelRatio: vi.fn((ratio) => { pixelRatio = ratio; }),
         getPixelRatio: () => pixelRatio,
         setSize: vi.fn(),
+        getDrawingBufferSize: (size) => size.set(1280, 720),
+        getRenderTarget: () => null,
+        setRenderTarget: vi.fn(),
         compute: vi.fn(),
         render: vi.fn(),
     };
@@ -114,6 +120,67 @@ describe('Murmuration theme: a tier or render scale changed while it runs', () =
         for (const theme of started.splice(0)) theme.stop();
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
+    });
+
+    it('holds the sky where the post stack can add it, and draws it at its own pace', async () => {
+        const { theme, renderer, frame: one } = await startTheme('High', { native: true });
+        const frame = (count) => {
+            for (let i = 0; i < count; i += 1) one();
+        };
+        const { target } = theme.nebula;
+        const post = theme.postPipeline;
+        const skyDraws = () => renderer.render.mock.calls.length;
+        expect(target?.isRenderTarget).toBe(true);
+        // The post stack was handed the texture to add (it draws the scene itself: no bare draw).
+        expect(post.options.sky).toBe(target.texture);
+        // The first frame drew the texture, at the drawing buffer's size, and handed the canvas back.
+        expect(skyDraws()).toBe(1);
+        expect([target.width, target.height]).toEqual([1280, 720]);
+        expect(renderer.setRenderTarget.mock.calls).toEqual([[target], [null]]);
+        expect(renderer.render.mock.calls[0][1]).toBe(theme.camera);
+        expect(post.renders).toBe(1);
+
+        // A clock that stands still and a lens that has not moved: nothing is due.
+        let now = theme.paced.drawnAt;
+        theme.paced.clock = () => now;
+        const moved = vi.spyOn(theme.paced, 'changed').mockReturnValue(false);
+        frame(10);
+        expect(skyDraws()).toBe(1);
+        expect(post.renders).toBe(11); // the scene is drawn on every frame all the same
+        // The uniforms it is drawn with are still set on every frame: the next draw is up to date.
+        expect(theme.nebula.uniforms.uTime.value).toBe(theme.time);
+
+        // A 120th of a second later it is due again …
+        now += 1000 / 120;
+        frame(2);
+        expect(skyDraws()).toBe(2);
+        // … and at once when the lens has moved, whatever the clock says.
+        moved.mockReturnValue(true);
+        frame(3);
+        expect(skyDraws()).toBe(5);
+        expect(post.renders).toBe(16);
+
+        // The dome in the scene has only the shooting stars: drawn while there is one, not otherwise.
+        expect(theme.nebula.mesh.visible).toBe(false);
+        theme.nebula.uniforms.uMeteorCount.value = 1;
+        theme.nebula.sync();
+        expect(theme.nebula.mesh.visible).toBe(true);
+    });
+
+    it('leaves the sky on its dome where nothing could add it: no post stack, or a whole-frame bloom', async () => {
+        // Minimal has no post stack and Low's bloom reads the whole frame; so does every tier on WebGL2.
+        for (const [tier, native] of [['Minimal', true], ['Low', true], ['High', false]]) {
+            // eslint-disable-next-line no-await-in-loop
+            const { theme, renderer, frame } = await startTheme(tier, { native });
+            expect(theme.nebula.target, tier).toBeNull();
+            expect(theme.nebula.draw, tier).toBeNull();
+            expect(theme.postPipeline?.options.sky ?? null, tier).toBeNull();
+            frame();
+            frame();
+            frame();
+            expect(renderer.setRenderTarget, tier).not.toHaveBeenCalled();
+            expect(theme.nebula.mesh.visible, tier).toBe(true);
+        }
     });
 
     it('rebuilds the tier between frames, on the renderer and canvas it already has', async () => {

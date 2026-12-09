@@ -42,6 +42,12 @@ export const SMOOTH_K = 0.3;
  * Great Drop's satellites and its crown bridge generously, a jet stays a slender column.
  */
 export const GROUP_BLEND = Object.freeze([0.62, 0.3, 0.2, 0.2]);
+/**
+ * How far past a ball's surface its group's pull on the sea's union is still worth marching for:
+ * the meniscus, plus what the group's own union swells it by. A view ray that passes no ball
+ * within this meets none of the group's liquid (fluid-dreams-liquid.js).
+ */
+export const GROUP_MARGIN = Object.freeze(GROUP_BLEND.map((blend) => SMOOTH_K * 4.4 + blend * 1.4));
 
 /** Ripple trains on the sea (a lock, a drip, a falling bead). */
 export const RING_SLOTS = 10;

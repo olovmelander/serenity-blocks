@@ -261,11 +261,13 @@ export function* createTerracesSteps(u, tier, tex) {
         const perpW = vec2(u.stairDown.y, u.stairDown.x.negate());
         const onTier = (index) => step(abs(tierId.sub(index)), 0.5);
         // Pixels down the face from its lip (a riser runs about 3 m of slope).
-        const riserPx = riser.mul(3.0).div(max(fwidth(along), 1e-4));
-        const ragN = texture(tex.noise, vec2(across.div(3.0), along.div(5.0)).div(16.0)).y.sub(0.5);
+        // (vars: a row's marks are worked out only on its own tiers, in a branch, where a
+        // derivative or a filtered read may not be taken)
+        const riserPx = riser.mul(3.0).div(max(fwidth(along), 1e-4)).toVar();
+        const ragN = texture(tex.noise, vec2(across.div(3.0), along.div(5.0)).div(16.0)).y.sub(0.5).toVar();
         // Frost sparkle on a lip as it sinters: cells of the rim that flash in turn.
         const frost = smoothstep(0.84, 0.96, tbHash21(floor(vec2(across, along).div(0.45))
-            .add(floor(u.time.mul(7.0)).mul(vec2(3.1, 1.7)))));
+            .add(floor(u.time.mul(7.0)).mul(vec2(3.1, 1.7))))).toVar();
         const fills = tbFills(u, 1, (index, A, e) => {
             // Metres along the rim from where the row was aimed; the lip reaches 70 m in 0.4 s.
             const d = abs(dot(P.xz.sub(A.xy), perpW));
@@ -298,6 +300,11 @@ export function* createTerracesSteps(u, tier, tex) {
                         .mul(0.5),
                 ),
             };
+        }, (index) => {
+            // Every mark is on the row's own tier or (its pool) the tier above it: a quad's four
+            // rows no longer run their whole timeline on every pixel of the Stair.
+            const tiersDown = tierId.sub(index);
+            return step(-1.5, tiersDown).mul(step(tiersDown, 0.5));
         });
         // The level rises: the shore of the filling pool creeps up its floor.
         const risen = smoothstep(float(0.5).sub(fills.pool.mul(0.09)).sub(shoreW), float(0.5).sub(fills.pool.mul(0.09))

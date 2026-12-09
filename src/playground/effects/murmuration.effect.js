@@ -20,6 +20,9 @@
  *                            is the melt between two) instead of letting the clock turn it
  *   demo=1                   live only: play a looping gameplay script
  *   noPost=1                 raw scene (no bloom/grade)
+ *   held=0                   the sky drawn in the scene on every frame, not held in its texture
+ *                            (Medium up on WebGPU hold it; the other tiers and WebGL2 never do)
+ *   pace=0                   the held sky and the bloom drawn on every frame, not at their pace
  *   px=-1..1&py=-1..1        hold a pointer-parallax offset
  *   twin=0                   one centred formation instead of the pair flanking the board
  *   icon=1                   the theme-icon framing (capture a square frame)
@@ -37,6 +40,7 @@ import { createFluidParticlesRenderer } from '../../themes/murmuration/rendering
 import { FluidParticleSim, getFluidBudget } from '../../themes/murmuration/sim/fluid-particles.js';
 import { SwarmPostPipeline, getSwarmPostProfile } from '../../themes/murmuration/post/render-pipeline.js';
 import { CameraDirector } from '../../themes/murmuration/composition/camera-director.js';
+import { PacedPasses } from '../../themes/shared/paced-passes.js';
 import { SwarmShow } from '../../themes/murmuration/composition/swarm-show.js';
 import {
     BLOOM_REACTION, BOARD_HALO, CARD_REACH, NO_POST_EXPOSURE, NO_POST_SKY_TOE, QUALITY_PRESETS, SWARM_FOCAL,
@@ -161,7 +165,10 @@ export function create({
     const focal = new THREE.Vector3(SWARM_FOCAL.x, SWARM_FOCAL.y, SWARM_FOCAL.z);
     let frame = swarmFrame(camera, budget.focalRadius, focal, REST_FOV);
     const usePost = preset.enablePost && params.get('noPost') !== '1';
-    const nebula = createNebulaSky({ detail: preset.skyDetail, toe: usePost ? 0 : NO_POST_SKY_TOE });
+    // As the theme: where the bloom reads the swarm's own target, the sky is held in a texture the
+    // post stack adds (`held=0` draws it in the scene, as every tier did before 2026-12-08).
+    const held = usePost && preset.useMRT === true && native && params.get('held') !== '0';
+    const nebula = createNebulaSky({ detail: preset.skyDetail, toe: usePost ? 0 : NO_POST_SKY_TOE, held });
     const sim = new FluidParticleSim(budget.count, {
         cpu: !native,
         seed,
@@ -203,9 +210,13 @@ export function create({
     if (tune.contrast > 0) profile.contrast = tune.contrast;
     if (tune.vignette >= 0) profile.vignetteDarkness = tune.vignette;
     const post = usePost
-        ? new SwarmPostPipeline(renderer, scene, camera, { ...profile, useMRT: preset.useMRT && native })
+        ? new SwarmPostPipeline(renderer, scene, camera, {
+            ...profile, useMRT: preset.useMRT && native, sky: nebula.target?.texture ?? null,
+        })
         : null;
     post?.setProfile(profile);
+    // The pace the held sky and the bloom are drawn at (`pace=0`: every frame, to compare).
+    const paced = params.get('pace') === '0' ? null : new PacedPasses().add(post?.bloomNode);
     if (!post) { // as the theme does without post
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = NO_POST_EXPOSURE;
@@ -424,6 +435,8 @@ export function create({
             seekTo(time);
         },
         render() {
+            nebula.sync();
+            if (!paced || paced.begin(camera, renderer)) nebula.draw?.(renderer, camera);
             if (post?.isEnabled()) post.render();
             else renderer.render(scene, camera);
         },

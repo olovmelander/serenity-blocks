@@ -457,6 +457,12 @@ describe('what play writes on the valley', () => {
         expect(tall).toBeGreaterThan(VALLEY_EVENTS.twister.height);
         stepTo(w, START + 3);
         expect(u.casterCount.value).toBe(solid + 1);
+        // It is a group of its own after the towers' (a shadow loop tests its bound first).
+        const towers = u.solidGroups.value;
+        expect(u.groupCount.value).toBe(towers + 1);
+        expect(u.groupRows[towers * 2 + 1].toArray().slice(0, 2)).toEqual([solid, 1]);
+        expect(u.groupRows[towers * 2].x).toBe(u.casterRows[solid * 2].x);
+        expect(u.groupRows[towers * 2].z).toBeGreaterThan(u.casterRows[solid * 2].w);
         const foot = u.casterRows[solid * 2];
         const top = u.casterRows[solid * 2 + 1];
         // It has walked with the ground wind.
@@ -470,6 +476,7 @@ describe('what play writes on the valley', () => {
         expect(u.solidCount.value).toBe(solid);
         stepTo(w, START + twister.life + 0.5);
         expect(u.casterCount.value).toBe(solid);
+        expect(u.groupCount.value).toBe(towers);
         expect(u.casterRows[solid * 2].y).toBe(-1e5);
         // A twist that clears nothing raises a small one; twists take a side each in turn.
         begin(w);
