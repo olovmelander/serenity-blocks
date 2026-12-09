@@ -1060,6 +1060,33 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ],
     },
     {
+        name: 'fields',
+        category: 'Playground',
+        scope: 'playground.html — kaleidosonic',
+        description: 'Hold the temple\'s march whole or in two fields, whatever the frame rate (the theme '
+            + 'marches half of the picture\'s 2 × 2 blocks a frame only when frames outrun a 240 Hz panel): '
+            + 'the A/B for the fields.',
+        values: '0 marches every pixel on every frame; 1 marches one field on every frame.',
+        defaultValue: 'By the frame rate',
+        example: 'fields=1',
+        sources: [
+            'src/playground/effects/kaleidosonic.effect.js',
+        ],
+    },
+    {
+        name: 'fieldAge',
+        category: 'Playground',
+        scope: 'playground.html — kaleidosonic',
+        description: 'With a fixed t: the picture one split frame shows. A whole frame this many '
+            + 'milliseconds before t is drawn, then one field of the frame at t over it, and the picture is held.',
+        values: 'Milliseconds above 0 (3.6 is the oldest field the theme ever keeps).',
+        defaultValue: 'Off',
+        example: 'fieldAge=3.6',
+        sources: [
+            'src/playground/effects/kaleidosonic.effect.js',
+        ],
+    },
+    {
         name: 'fxaa',
         category: 'Playground',
         scope: 'playground.html — kaleidosonic',

@@ -1290,6 +1290,47 @@ describe('Kaleidosonic theme: one node renderer on both backends', () => {
         expect(theme.resume()).toBe(false);
     });
 
+    it('hands the temple\'s fields to the post chain, which alone may switch them on', async () => {
+        const { theme } = await startTheme({ quality: 'High' });
+        expect(theme.post.params.fields).toBeUndefined();
+        const fields = { whole: true, reset: vi.fn(), getState: () => ({ split: false }) };
+        theme.world.parts = { temple: { fields } };
+        theme.setupPost();
+        expect(theme.post.params.fields).toBe(fields);
+        expect(theme.getDiagnostics().fields).toEqual({ split: false });
+    });
+
+    it('leaves one whole frame on screen when it pauses on a frame that marched a single field', async () => {
+        const { theme } = await startTheme({ quality: 'High' });
+        theme.hasStarted = true;
+        stepFrames(theme, 2);
+        const fields = { whole: false, getState: () => ({}) };
+        fields.reset = vi.fn(() => { fields.whole = true; });
+        theme.world.parts = { temple: { fields } };
+        const { post, world } = theme;
+        const { renders } = post;
+        const prerenders = world.prerenders.length;
+        expect(theme.pause()).toBe(true);
+        expect(fields.reset).toHaveBeenCalledTimes(1);
+        expect(world.prerenders).toHaveLength(prerenders + 1);
+        expect(post.renders).toBe(renders + 1);
+        // a whole frame needs no second one
+        expect(theme.resume()).toBe(true);
+        stepFrames(theme, 1);
+        const { renders: after } = post;
+        expect(theme.pause()).toBe(true);
+        expect(post.renders).toBe(after);
+        expect(fields.reset).toHaveBeenCalledTimes(1);
+        // and a frame that cannot be drawn does not stop the pause
+        expect(theme.resume()).toBe(true);
+        fields.whole = false;
+        post.render = () => { throw new Error('no device'); };
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        expect(theme.pause()).toBe(true);
+        expect(warn).toHaveBeenCalled();
+        warn.mockRestore();
+    });
+
     it('follows a resize once and tells the world, the post and the director', async () => {
         const { theme } = await startTheme({ quality: 'High' });
         const { renderer } = theme;

@@ -267,6 +267,12 @@ export class KaleidosonicPost {
 
         // The bloom's passes at their own pace (shared/paced-passes.js).
         this.paced = new PacedPasses().add(this.bloomNode);
+
+        // The temple's fields (kaleidosonic-fields.js): this chain's scene pass keeps its picture
+        // on a frame that marches one field, so here the temple may split its frames. Switched on
+        // last: a chain that failed to build leaves every frame whole.
+        this.fields = params.fields || null;
+        if (this.fields) this.fields.enabled = true;
     }
 
     /** Per-frame values (all optional). */
@@ -302,6 +308,8 @@ export class KaleidosonicPost {
     setSize(width, height, bufferWidth = width, bufferHeight = height) {
         if (width > 0 && height > 0) this.uAspect.value = width / height;
         if (bufferWidth > 0 && bufferHeight > 0) {
+            // A new size is a new scene target: no field of the last picture is left in it.
+            if (this.uViewport.value.x !== bufferWidth || this.uViewport.value.y !== bufferHeight) this.fields?.reset();
             this.uSrcTexel.value.set(1 / bufferWidth, 1 / bufferHeight);
             this.uViewport.value.set(bufferWidth, bufferHeight);
         }
@@ -309,10 +317,15 @@ export class KaleidosonicPost {
 
     render() {
         this.paced.begin(this.camera, this.renderer);
+        // A frame that marches one field of the temple keeps the other from the frame before;
+        // a whole frame is cleared and drawn as ever.
+        this.scenePass.autoClearColor = !(this.fields && !this.fields.whole);
         this.pipeline.render();
     }
 
     dispose() {
+        if (this.fields) this.fields.enabled = false;
+        this.fields = null;
         this.scenePass?.dispose();
         if (this.bloomNode) disposeBloomNodeDeep(this.bloomNode);
         this.paced = null;

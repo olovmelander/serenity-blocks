@@ -22,6 +22,12 @@
  *   scout=0                  march every pixel from the eye (no scout pass): the A/B for the scout
  *   fxaa=1                   close the picture with FXAA, as the game does from Medium up with its
  *                            antialiasing on (one more full-screen pass: for timings like the game's)
+ *   fields=0|1               0: every frame marches every pixel of the temple; 1: every frame marches
+ *                            one field of it, whatever the frame rate (the theme splits its frames
+ *                            only when they outrun a 240 Hz panel: kaleidosonic-fields.js)
+ *   fieldAge=<ms>            with a fixed t: the picture one split frame shows, a whole frame this
+ *                            many ms before t with one field of the frame at t over it, then held
+ *                            (3.6 is the oldest field the theme ever keeps)
  *   pace=0                   draw the bloom and the light map on every frame they change (the theme
  *                            draws them at most 120 times a second: shared/paced-passes.js)
  *   px=-1..1&py=-1..1        hold a pointer-parallax offset
@@ -169,6 +175,12 @@ export function create({
     const size = new THREE.Vector2(1, 1);
     let lastSeek = null;
     let simTime = 0;
+    // fieldAge (see the header). The stage: 0 until the scene has settled, 1 once the whole frame
+    // is drawn, 2 once the field is over it and the picture is held.
+    const fieldAge = Math.max(0, num(params, 'fieldAge', 0));
+    const FIELD_SETTLE = 12;
+    let fieldStage = 0;
+    let fieldTime = 0;
 
     const syncViewport = () => {
         const aspect = window.innerWidth / Math.max(1, window.innerHeight);
@@ -331,11 +343,15 @@ export function create({
         const partsParam = params.get('parts');
         if (partsParam) world.showOnlyParts(partsParam.split(',').map((p) => p.trim()));
         if (!noPost) {
+            const fields = world.parts.temple?.fields;
             post = new KaleidosonicPost(renderer, scene, camera, {
                 look,
                 fxaa: params.get('fxaa') === '1' && sceneFxaa(quality, true),
                 falseColor: params.get('falseColor') === '1',
+                fields,
             });
+            if (fields && (params.get('fields') === '0' || fieldAge > 0)) fields.hold = 'whole';
+            else if (fields && params.get('fields') === '1') fields.hold = 'field';
             if (params.get('pace') === '0') {
                 post.paced.interval = 0;
                 for (const part of world.partList) if (part.lightMap) part.lightMap.pace.interval = 0;
@@ -363,6 +379,8 @@ export function create({
         },
         seek(time) {
             demoLoop = -1;
+            // fieldAge: the pair of frames is being drawn, or is held
+            if (fieldStage > 0) return;
             // The harness calls seek on every fixed-time frame. A burst of eight
             // clears only needs replaying once; resize explicitly rebuilds the pose.
             if (time !== lastSeek) seekTo(time);
@@ -372,6 +390,21 @@ export function create({
                 renderer.render(scene, camera);
                 return;
             }
+            const fields = world.parts.temple?.fields;
+            if (fieldAge > 0 && fields && post && (lastSeek !== null || fieldStage > 0)) {
+                // The picture one split frame shows: a whole frame fieldAge before t, then one
+                // field of the frame at t over it, then nothing more (the canvas keeps it).
+                if (fieldStage === 2) return;
+                if (fieldStage === 1) {
+                    seekTo(fieldTime);
+                    fields.hold = 'field';
+                    fieldStage = 2;
+                } else if (settledFrames >= FIELD_SETTLE) {
+                    fieldTime = lastSeek;
+                    seekTo(fieldTime - fieldAge / 1000);
+                    fieldStage = 1;
+                }
+            }
             world.prerender(renderer);
             if (post) post.render();
             else renderer.render(scene, camera);
@@ -379,13 +412,14 @@ export function create({
         },
         resize() {
             syncViewport();
-            if (lastSeek !== null) seekTo(lastSeek);
+            if (lastSeek !== null && fieldStage === 0) seekTo(lastSeek);
         },
         getDiagnostics() {
             return {
                 backend: renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGL2',
                 assets,
                 settledFrames,
+                fields: world?.parts.temple?.fields?.getState() ?? null,
                 calls: renderer.info?.render?.calls ?? null,
                 triangles: renderer.info?.render?.triangles ?? null,
                 ...(world ? world.getState() : {}),
