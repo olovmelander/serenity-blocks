@@ -7,7 +7,7 @@ import {
 } from 'vitest';
 import {
     CHAPTER_LOOK_WATCH_MS, odysseyChapterColor, resetOdysseyChapterLookForTests,
-    watchOdysseyChapterInView, wearOdysseyChapter,
+    watchOdysseyChapterInView, wearOdysseyChapter, wearOdysseyChapterInView,
 } from '../../src/ui/odyssey/odyssey-chapter-look.js';
 import { ODYSSEY_CHAPTER_LOOKS, odysseyLookHex } from '../../src/core/odyssey/data/chapter-looks.js';
 
@@ -74,6 +74,26 @@ describe('the chapter the page wears', () => {
         windowRef.tick();
         expect(windowRef.timers.size).toBe(0);
         expect('odyChapter' in doc.documentElement.dataset).toBe(false);
+    });
+
+    it('wears or lets go at once when the mode says the map came back or went out of view', () => {
+        const doc = page();
+        const mode = { isActive: true, isInBoardView: false, boardController: { lastActiveChapter: 4 } };
+        expect(wearOdysseyChapterInView(mode, doc)).toBe(false); // an orb is played: nothing to take off
+        mode.isInBoardView = true;
+        expect(wearOdysseyChapterInView(mode, doc)).toBe(true);
+        expect(doc.documentElement.dataset.odyChapter).toBe('4');
+        // The watch's next reading then finds nothing to change (no second restyle of the page).
+        const windowRef = fakeWindow();
+        watchOdysseyChapterInView(mode, { doc, windowRef });
+        windowRef.tick();
+        expect(wearOdysseyChapterInView(mode, doc)).toBe(false);
+        mode.isInBoardView = false;
+        expect(wearOdysseyChapterInView(mode, doc)).toBe(true);
+        expect('odyChapter' in doc.documentElement.dataset).toBe(false);
+        // A map that is being rebuilt has no chapter to give yet: the watch puts it on later.
+        expect(wearOdysseyChapterInView({ isActive: true, isInBoardView: true, boardController: null }, doc)).toBe(false);
+        expect(wearOdysseyChapterInView(null, doc)).toBe(false);
     });
 
     it('replaces the watch for a new mode and survives a board that is not there yet', () => {

@@ -49,7 +49,10 @@ is drawn at two fifths of its pixels. Between those moments everything runs at t
 - **On the way back**: 2D raster and a style recalculation as the gate opens, and one 25 ms submit
   two seconds later (§7). The 2D raster turned out to be the gate itself, on the way in as well:
   three shapes in its drawing that the browser rasterises on the CPU, 5-21 ms a frame. Redrawn
-  since with shapes the GPU draws, the same picture at 0.4 ms a frame (§14).
+  since with shapes the GPU draws, the same picture at 0.4 ms a frame (§14). What was left as the
+  gate opens was the page's: the chapter's colours put back by a timer, a hidden card animating
+  its layout, the map's button, and a gate that opened two frames after the map was shown. All four
+  are changed, and the gate now opens without a late frame (§14, third part).
 - **The map's first seconds**: three synchronous pipelines in its first frames, background work in
   slices sized for 60 Hz, and one large shader parsed on the GPU's own thread (§3). The background
   compiles themselves hold nothing up.
@@ -578,8 +581,9 @@ gap over 20 ms from the first frame, in every orb. No pixel changes. **Done for 
    Expected: no gap over 20 ms on the way back, the map at 1.25 after every return; the return a
    tenth of a second longer at most. No pixel changes. **The resolution is done, and the stutter turned
    out to be the gate's own drawing, not the map catching up; the gate has been redrawn and the
-   way back has a quarter of its late frames left. The gate that waits for the map is still to
-   do: §14.**
+   way back has a quarter of its late frames left. The gate now waits for even frames too, and
+   three things the page did as it opened are done under it: sixteen returns without a late frame
+   in the opening, for 45 ms more of return (§14, third part).**
 
 **3. The way in.** Four things, the cheapest first.
    - The one pipeline every entry creates synchronously (the theme's output pass, 62 ms on the GPU
@@ -936,7 +940,102 @@ the GPU process), not the gate: the first bullet of step 2 as planned, a gate th
 map has drawn at rate. Then single gaps a few tenths later in some returns, and the one about 2.2 s
 after leaving. One more thing the traces show: while the map returns, the page's own interface is
 rasterised again 110-180 times a second (570-890 rasters in five seconds, 0.4-0.8 ms each): something
-in the map's interface repaints every frame.
+in the map's interface repaints every frame. (All of this is taken up in the third part, next.)
+
+### Step 2, third part: the gate opens on even frames
+
+The probe was first taught to say when each late frame fell (`ody-feel7.mjs`, read by
+`ody-opening.mjs`): under the shut gate, in the 0.4 s after the gate starts to open, or later. On
+the build with the first two parts, eight returns twice (`t5a`, `t5b`): 61 and 39 late frames of
+the map in the opening, 20 and 15 of them over 11.4 ms, the worst 22 and 25 ms.
+
+Traces with the script's stack on every style and layout event (`--traceStacks=1`, read by
+`trace-stacks.mjs`, which prints the bundle's text at each frame of a stack; runs `t5f`, `t6e`)
+named four things. None of them is the map's drawing:
+
+| What | When | What it cost |
+|---|---|---|
+| The page's chapter colours (`data-ody-chapter` on the root) were put back by a poll of 300 ms | anywhere in the 0.3 s after the map is back: on a frame of the opening in most returns | every element on the page restyled (1,022 of them, 11.6 ms in one frame), then the header's night turning for 1.4 s and painted every frame of it |
+| The play card has `transition: all 0.4s`, and the mode takes the well's layout off the stage as the orb ends | from 0.64 s after leaving, for 0.4 s: the whole opening | on a card nobody sees, 22 properties animated, its padding and gaps among them: the well laid out every frame, the queue's three canvases resized and redrawn every frame (70 rasters sent from the page's own thread, which then waited 3-8 ms for the GPU process three times), and a style pass of 148 elements forced every frame (23 in 0.2 s) |
+| The map's button came back as the gate opened | the first open frame | the header makes room for the button: a second layout, paint and raster of the header |
+| The gate waited two frames before it opened | 8 ms at 240 Hz | it opened into the late frames that showing the map leaves behind (three or four, 13-30 ms) |
+
+**The change** is four small ones and one for the passage:
+
+- The chapter goes on the page where the mode says the map is back, and comes off where it says the
+  map is out of view (`wearOdysseyChapterInView`): both under a shut gate. On the way back that is
+  before the map's overlay is in the page again, so the header comes up in the chapter's night and
+  there is no fade to run. The poll stays for what it is for: a seam crossed on the map.
+- The well's layout goes on and comes off with every transition in the stage off for two frames
+  (`data-layout-swap`, `odyssey-board-layout.js` and `keystone-solo.css`). The way in had the same
+  0.4 s under its own gate.
+- The map's button comes back under the shut gate (the gate covers the rail and takes the pointer
+  until it opens); the map itself is unlocked as the gate opens, as before.
+- The gate opens once the frames come evenly (`waitForSteadyFrames`): a stretch of 24 ms and two
+  frames with no stumble in it, a stumble being a frame over 12 ms and over one and a half of the
+  display's; never longer than 200 ms.
+- The gate's worker draws on its own when the page has been quiet for a frame and a half of the
+  display, read off its own frames. It waited a fixed 24 ms: a frame and a half at 60 Hz, six frames
+  at 240 Hz, so the passage stood still through every page task of 13-23 ms.
+
+**Measured**, eight returns in each run, two runs of each build (`t5a`/`t5b`, `t5c`/`t5d`,
+`t6a`/`t6c`, `t6b`/`t6d`):
+
+| | Before | Chapter at the flip | and the layout swap, the button | and the wait: all of it |
+|---|---|---|---|---|
+| The gate starts to open, ms after leaving | 652-682 | 663-695 | 661-699 | 710-738 |
+| Late frames of the map in the 0.4 s of the opening | 61, 39 | 26, 37 | 9, 8 | **0, 0** |
+| gaps over 11.4 ms there | 20, 15 | 9, 16 | 0, 1 | 0, 0 |
+| gaps over 20 ms there | 1, 3 | 4, 3 | 0, 0 | 0, 0 |
+| worst gap there, ms | 22.1, 24.6 | 23.6, 24.4 | 10.7, 12.5 | none |
+| Late frames under the shut gate (not seen) | 21, 24 | 21, 21 | 24, 19 | 37, 24 |
+
+Sixteen returns without one late frame as the gate opens. **The wait is a trade:** it costs 45 ms
+of every return (the gate starts to open at a median of 720 ms after leaving, 669-691 without it)
+and buys the last eight or nine missed refreshes, each a single one. Without it the third column
+stands.
+
+The passage itself, from the gate's frames on the GPU thread (traces with the browser's 2D
+events; `t3a` before, `t6f` after; `trace-gate-gaps.mjs`):
+
+| | Before | After |
+|---|---|---|
+| Way back, Koi Pond: gate frames a second | 131 | 215 |
+| gaps over 10.5 ms, and time standing still | 15, 437 ms | 2, 173 ms |
+| Way back, Voltage Storm | 179 a second; 9, 190 ms | 228 a second; 3, 48 ms |
+| Way in, Koi Pond | 184 a second; 21, 410 ms | 211 a second; 10, 319 ms |
+| Way in, Voltage Storm | 190 a second; 11, 355 ms | 207 a second; 10, 276 ms |
+
+The longest stops that are left (31-77 ms) are the GPU process's own: nothing draws while it
+compiles a pipeline, which is step 3.
+
+**The look.** Both builds captured in the game on the way in and on the way back
+(`t3-gate-shots-ody-step2b`, `t6-gate-shots-ody-step2c2`): the map, its header, the tray and the
+orb's card are the same as the gate opens and after; the well, the queue and the HUD are the same
+as the gate opens onto the theme. Two things differ by design and neither could be seen: the
+header no longer turns from the default indigo to the chapter's night behind the opening gate, and
+the hidden card no longer animates. The console holds the same eighteen kinds of message before
+and after, and no error.
+
+**What is left on the way back.**
+
+- Under the shut gate, three or four late frames of 13-35 ms in every return: one style pass of
+  818 elements (13 ms, forced by the map's resize reading its own size), the map's first submit
+  (7.8 ms on the GPU thread) and the first raster of the map's interface (19 ms on the GPU thread
+  in five pieces). Not seen now; shortening them shortens the return, since the wait ends sooner.
+- One missed refresh at 1.55-1.59 s after leaving in most returns: the gate's canvas leaves the
+  page and the orb's card is rendered again (82 elements restyled).
+- Runs of eight to thirteen missed refreshes on the map 1.6-4 s after leaving, in some returns
+  (orb 22 in most runs; orbs 8, 30 and 41 in some), at no fixed time. They are the map's own
+  frames, not the return's, and they are not traced. Under a trace the map's script alone takes
+  about 2.8 ms of the 4.17 ms a frame has at 240 Hz (Koi Pond's return), so little is spare. Step 7.
+- The stylesheets hold forty rules of the form `body:has(#<theme>.active) …` (each theme's look
+  of the well). With them an element added to or taken from the page, anywhere, marks the stage
+  and what those rules name in it for a new style pass: 130 times in the first 1.5 s of one
+  return, and the passes that followed covered 86-148 elements and took 1.1-1.8 ms each. How much
+  of that is theirs alone is not measured. A `data-theme` attribute on the stage would say the
+  same without it; not done here, since it touches every theme's rules.
+- The single gap about 2.2 s after leaving (§7) was not traced in this part.
 
 ### What is left in play
 

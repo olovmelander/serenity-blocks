@@ -1403,6 +1403,9 @@ describe('OdysseyMode level entry bootstrap', () => {
             'play',
             'show-board',
             'board-ready',
+            // The map's button comes back under the shut gate (the header makes room for it
+            // before the first open frame); the map itself is unlocked as the gate opens.
+            'nav-true',
             'arrival-0.74',
             'unlock',
             'nav-true',

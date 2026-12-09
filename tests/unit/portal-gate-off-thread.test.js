@@ -1,7 +1,9 @@
 import {
     afterEach, describe, expect, it, vi,
 } from 'vitest';
-import { createPortalGateWorkerCore, GATE_WORKER_STALL_MS } from '../../src/rendering/transitions/portal-gate-worker-core.js';
+import {
+    createPortalGateWorkerCore, GATE_WORKER_STALL_FLOOR_MS, GATE_WORKER_STALL_MS, gateWorkerStallMs,
+} from '../../src/rendering/transitions/portal-gate-worker-core.js';
 import { resetPortalGateWorkerForTests } from '../../src/rendering/transitions/portal-gate-remote.js';
 import { JourneyEntryTransition } from '../../src/rendering/transitions/JourneyEntryTransition.js';
 import { JourneyReturnTransition } from '../../src/rendering/transitions/JourneyReturnTransition.js';
@@ -92,6 +94,51 @@ describe('the portal gate drawn off the main thread', () => {
         // When the page comes back its frame's own (capped) clock does not pull time backwards.
         h.core.handle({ type: 'frame', id: 1, frame: { ...PASSAGE, time: 0.05 } });
         expect(run.time).toBeGreaterThan(0.12);
+    });
+
+    it('waits a frame and a half of the display before it draws on its own', () => {
+        expect(gateWorkerStallMs(Infinity)).toBe(GATE_WORKER_STALL_MS); // the display is not known yet
+        expect(gateWorkerStallMs(NaN)).toBe(GATE_WORKER_STALL_MS);
+        expect(gateWorkerStallMs(0)).toBe(GATE_WORKER_STALL_MS);
+        expect(gateWorkerStallMs(1000 / 60)).toBe(GATE_WORKER_STALL_MS); // 25 ms, held at the ceiling
+        expect(gateWorkerStallMs(1000 / 120)).toBeCloseTo(12.5, 5);
+        expect(gateWorkerStallMs(1000 / 240)).toBeCloseTo(6.25, 5);
+        expect(gateWorkerStallMs(1000 / 500)).toBe(GATE_WORKER_STALL_FLOOR_MS);
+    });
+
+    it('on a 240 Hz display takes over two frames after the page goes quiet, not six', () => {
+        const h = coreHarness();
+        const canvas = canvasStub();
+        h.core.handle({
+            type: 'start', id: 1, canvas, width: 640, height: 360,
+        });
+        expect(h.core.stallMs).toBe(GATE_WORKER_STALL_MS);
+        // The page posts every frame: the worker's own frames, 4 ms apart, draw nothing.
+        for (let i = 0; i < 3; i += 1) {
+            h.core.handle({ type: 'frame', id: 1, frame: PASSAGE });
+            h.advance(4);
+        }
+        expect(canvas.ctx.calls.get('clearRect')).toBe(3);
+        expect(h.core.stallMs).toBe(GATE_WORKER_STALL_FLOOR_MS);
+        // The page goes quiet (a task of 16 ms): one frame of grace, then the worker draws.
+        const run = h.core.latest;
+        const travelBefore = run.travelState.travel;
+        h.advance(4);
+        expect(canvas.ctx.calls.get('clearRect')).toBe(4);
+        h.advance(4);
+        h.advance(4);
+        expect(canvas.ctx.calls.get('clearRect')).toBe(6);
+        expect(run.travelState.travel).toBeGreaterThan(travelBefore);
+        // The time between two runs is not a frame: the display's cadence is kept.
+        h.core.handle({ type: 'stop', id: 1 });
+        h.advance(4);
+        h.advance(900);
+        h.core.handle({
+            type: 'start', id: 2, canvas: canvasStub(), width: 640, height: 360,
+        });
+        h.advance(4);
+        h.advance(4);
+        expect(h.core.stallMs).toBe(GATE_WORKER_STALL_FLOOR_MS);
     });
 
     it('ignores frames for a run it does not hold, and releases a stopped run at once', () => {

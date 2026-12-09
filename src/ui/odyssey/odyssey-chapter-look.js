@@ -6,8 +6,15 @@
  * briefing, its outcome sheet) wear that orb's chapter themselves.
  *
  * The world's chapter is read from the board a few times a second while the map shows: it
- * changes when the camera crosses a seam, wherever that happens (a scroll, a glide, a return
- * from an orb, the opening sweep), and a poll that small costs nothing and misses none of them.
+ * changes when the camera crosses a seam, wherever that happens (a scroll, a glide, the opening
+ * sweep), and a poll that small costs nothing and misses none of them.
+ *
+ * Putting a chapter on the page, or taking it off, is not small: every element's custom
+ * properties change with it (1,022 elements restyled in 11.6 ms on the dev laptop, traced
+ * 2026-12-09), and the header's night then turns over 1.4 s. So where the map goes out of view
+ * or comes back under a shut gate, the mode says so at that moment (wearOdysseyChapterInView)
+ * and the work is done while the gate covers it. Left to the poll it fell up to 300 ms later,
+ * on a frame of the gate's opening.
  */
 import { getOdysseyChapterLook, odysseyLookHex } from '../../core/odyssey/data/chapter-looks.js';
 
@@ -47,6 +54,16 @@ function chapterInView(mode) {
 }
 
 /**
+ * Wear, now, what the watch would put on at its next reading.
+ * @param {object} mode OdysseyMode (isActive, isInBoardView, boardController.lastActiveChapter)
+ * @param {Document} [doc]
+ * @returns {boolean} whether the page changed
+ */
+export function wearOdysseyChapterInView(mode, doc = globalThis.document) {
+    return wearOdysseyChapter(chapterInView(mode), doc);
+}
+
+/**
  * Keep the page wearing the chapter the world shows, for as long as the mode is active.
  * Idempotent per mode; a new mode replaces the old watch; the watch ends itself (and takes the
  * chapter off the page) once the mode has left.
@@ -63,7 +80,7 @@ export function watchOdysseyChapterInView(mode, { doc = globalThis.document, win
             watch?.stop();
             return;
         }
-        wearOdysseyChapter(chapterInView(mode), doc);
+        wearOdysseyChapterInView(mode, doc);
     };
     const timer = windowRef.setInterval(tick, CHAPTER_LOOK_WATCH_MS);
     const stop = () => {
