@@ -57,6 +57,9 @@ function makeWorld(quality = 'Minimal', frame = FRAMES['16:9']) {
     const built = world.build();
     world.bindCamera(camera);
     world.setViewport(width, height, aspect);
+    // The light map is drawn at most 120 times a second: these tests' frames are a frame apart.
+    let clock = 0;
+    world.parts.temple.lightMap.pace.clock = () => { clock += 1000 / 60; return clock; };
     return {
         scene, camera, world, built,
     };
@@ -1470,6 +1473,40 @@ describe('KaleidosonicWorld: the light (the light map and the gem\'s beams)', ()
             world.prerender(drawing);
             expect(drawing.info.render.drawCalls - before).toBe(1); // the scout alone
             expect(lightMap.size).toBe(tierFor('Minimal').lightMap);
+        });
+    });
+
+    it('holds a changed light map back until it is due: at most 120 draws a second', () => {
+        withWorld((w) => {
+            const { world } = w;
+            begin(w);
+            const { lightMap } = world.parts.temple;
+            let now = 5000;
+            lightMap.pace.clock = () => now;
+            const renderer = counting();
+            const draws = () => {
+                const before = renderer.info.render.drawCalls;
+                world.prerender(renderer);
+                return renderer.info.render.drawCalls - before;
+            };
+            expect(draws()).toBe(2); // the map, then the scout
+            // a trance turns the shape on every frame of a 240 Hz display
+            const turn = () => { world.u.shape.value.x += 0.01; };
+            now += 4.2;
+            turn();
+            expect(draws()).toBe(1); // changed, but drawn 4 ms ago: the scout alone
+            now += 4.2;
+            turn();
+            expect(draws()).toBe(2); // due: the map again, with both turns in it
+            now += 4.2;
+            expect(draws()).toBe(1); // nothing changed since
+            // a draw three skips (its pipeline still building) is tried again on the next frame
+            const skipped = counting({ skip: true });
+            now += 20;
+            turn();
+            world.prerender(skipped);
+            now += 1;
+            expect(draws()).toBe(2);
         });
     });
 

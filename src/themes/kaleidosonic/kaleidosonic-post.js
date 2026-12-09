@@ -13,6 +13,10 @@
  *
  * Tone mapping happens exactly once: renderer.toneMapping = NoToneMapping and the pipeline's
  * outputColorTransform is off (the output node encodes sRGB itself).
+ *
+ * The bloom is drawn at its own pace (shared/paced-passes.js): at most 120 times a second, and at
+ * once when the lens moves. Its twelve passes are wide, soft light over a temple that is itself
+ * marched on every frame.
  */
 import * as THREE from 'three/webgpu';
 import {
@@ -43,6 +47,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { PacedPasses } from '../shared/paced-passes.js';
 import { ksHash21, ksLuma, ksMax3 } from './kaleidosonic-tsl.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 
@@ -115,6 +120,8 @@ export class KaleidosonicPost {
         // The game's Anti-aliasing switch: FXAA on the finished picture (sceneFxaa() in the theme).
         const smooth = params.fxaa === true;
         this.look = look;
+        this.renderer = renderer;
+        this.camera = camera;
         this.pipeline = new THREE.RenderPipeline(renderer);
         this.scenePass = pass(scene, camera, { samples: 0 });
         const sceneColor = this.scenePass.getTextureNode('output');
@@ -257,6 +264,15 @@ export class KaleidosonicPost {
         this.pipeline.outputColorTransform = false;
         this.pipeline.outputNode = smooth && !falseColor ? fxaa(outputFn()) : outputFn();
         this.pipeline.needsUpdate = true;
+
+        // The bloom's passes at their own pace (shared/paced-passes.js).
+        this.paced = new PacedPasses().add(this.bloomNode);
+
+        // The temple's fields (kaleidosonic-fields.js): this chain's scene pass keeps its picture
+        // on a frame that marches one field, so here the temple may split its frames. Switched on
+        // last: a chain that failed to build leaves every frame whole.
+        this.fields = params.fields || null;
+        if (this.fields) this.fields.enabled = true;
     }
 
     /** Per-frame values (all optional). */
@@ -292,18 +308,29 @@ export class KaleidosonicPost {
     setSize(width, height, bufferWidth = width, bufferHeight = height) {
         if (width > 0 && height > 0) this.uAspect.value = width / height;
         if (bufferWidth > 0 && bufferHeight > 0) {
+            // A new size is a new scene target: no field of the last picture is left in it.
+            if (this.uViewport.value.x !== bufferWidth || this.uViewport.value.y !== bufferHeight) this.fields?.reset();
             this.uSrcTexel.value.set(1 / bufferWidth, 1 / bufferHeight);
             this.uViewport.value.set(bufferWidth, bufferHeight);
         }
     }
 
     render() {
+        this.paced.begin(this.camera, this.renderer);
+        // A frame that marches one field of the temple keeps the other from the frame before;
+        // a whole frame is cleared and drawn as ever.
+        this.scenePass.autoClearColor = !(this.fields && !this.fields.whole);
         this.pipeline.render();
     }
 
     dispose() {
+        if (this.fields) this.fields.enabled = false;
+        this.fields = null;
         this.scenePass?.dispose();
         if (this.bloomNode) disposeBloomNodeDeep(this.bloomNode);
+        this.paced = null;
+        this.renderer = null;
+        this.camera = null;
         this.pipeline?.dispose();
         this.scenePass = null;
         this.bloomNode = null;

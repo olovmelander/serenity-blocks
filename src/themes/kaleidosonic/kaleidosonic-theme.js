@@ -355,6 +355,7 @@ export default class KaleidosonicTheme extends BaseTheme {
                 look,
                 falseColor: this.flags.falseColor,
                 fxaa: sceneFxaa(this.quality, this.getAntialiasEnabled()),
+                fields: this.world?.parts?.temple?.fields,
             });
         } catch (error) {
             console.warn(`${LOG_PREFIX} Post stack failed; rendering pass-through:`, error);
@@ -714,6 +715,7 @@ export default class KaleidosonicTheme extends BaseTheme {
             quality: this.quality,
             pixelRatio: this.renderer?.getPixelRatio?.() ?? null,
             world: this.world?.getState() ?? null,
+            fields: this.world?.parts?.temple?.fields?.getState() ?? null,
             reducedMotion: this.reducedMotion,
             droppedEvents: this.director?.droppedEvents ?? 0,
         };
@@ -723,8 +725,25 @@ export default class KaleidosonicTheme extends BaseTheme {
         const paused = super.pause();
         if (paused) {
             this.lastFrameMs = null;
+            this.drawWholeFrame();
         }
         return paused;
+    }
+
+    /**
+     * The picture a stopped loop leaves on screen is one whole frame: when the last one marched a
+     * single field of the temple (kaleidosonic-fields.js), the same moment is drawn once more, whole.
+     */
+    drawWholeFrame() {
+        const fields = this.world?.parts?.temple?.fields;
+        if (!fields || fields.whole || !this.post || !this.renderer) return;
+        try {
+            fields.reset();
+            this.world.prerender(this.renderer);
+            this.post.render();
+        } catch (error) {
+            console.warn(`${LOG_PREFIX} Whole frame at pause failed:`, error);
+        }
     }
 
     resume() {

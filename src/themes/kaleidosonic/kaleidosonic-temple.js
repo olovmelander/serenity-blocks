@@ -54,8 +54,10 @@
 import * as THREE from 'three/webgpu';
 import {
     Break, Fn, If, Loop, abs, acos, atan, clamp, cos, cross, dot, exp, float, floor, fwidth, int, length, max, min, mix,
-    normalize, positionGeometry, select, sign, sin, smoothstep, sqrt, tan, texture, varying, vec2, vec3, vec4,
+    mod, normalize, positionGeometry, screenCoordinate, screenSize, select, sign, sin, smoothstep, sqrt, tan, texture,
+    uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
+import { MarchFields } from './kaleidosonic-fields.js';
 import {
     BEAM_AXES, CHIME, HARMONIC_ROWS, MOOD_COLOURS, NET, STRIKE_ROWS, TAU, TEMPLE, createTempleField, createTempleTrap,
     ksHash31, ksLensFold, moodColour,
@@ -269,6 +271,39 @@ function createScout(u, field, steps) {
 }
 
 /**
+ * The fields' mask (kaleidosonic-fields.js): a quad in front of the temple's that writes only the
+ * depth buffer, and only over the 2 × 2 blocks of the field that rests this frame. The temple's
+ * quad stands behind it and is tested against it, so a resting block's march never starts.
+ * `field` (0 or 1) is the field the frame marches; `flip` is 1 on the WebGL2 backend.
+ */
+function createFieldMask(geometry, field, flip) {
+    const material = new THREE.MeshBasicNodeMaterial();
+    material.name = 'Kaleidosonic — field mask';
+    material.colorWrite = false;
+    // (Tested, so that it is written on the WebGL2 backend too; and it always passes.)
+    material.depthTest = true;
+    material.depthFunc = THREE.AlwaysDepth;
+    material.depthWrite = true;
+    material.fog = false;
+    material.vertexNode = vec4(positionGeometry.xy, 0.0, 1.0);
+    material.fragmentNode = Fn(() => {
+        // The rasteriser's quads start at the buffer's own first row. three counts the WebGL2
+        // backend's rows from the other end, which shifts them by one row when the height is odd.
+        const row = screenCoordinate.y.add(mod(screenSize.y, 2.0).mul(flip));
+        const block = floor(vec2(screenCoordinate.x, row).mul(0.5));
+        // the marching field's blocks are left open
+        mod(block.x.add(block.y).add(field), 2.0).lessThan(0.5).discard();
+        return vec4(0.0, 0.0, 0.0, 1.0);
+    })();
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = 'KaleidosonicFieldMask';
+    mesh.frustumCulled = false;
+    mesh.renderOrder = -1;
+    mesh.visible = false;
+    return mesh;
+}
+
+/**
  * @param {object} u uniforms from createUniforms()
  * @param {object} tier the quality tier (kaleidosonic-quality.js)
  * @param {object} [options]
@@ -290,11 +325,17 @@ export function createTemple(u, tier, { scout: useScout = true } = {}) {
     const stoneBeams = tier.stoneBeams !== false;
 
     const geometry = new THREE.PlaneGeometry(2, 2);
-    const material = new THREE.MeshBasicNodeMaterial({ depthTest: false, depthWrite: false });
+    // Tested against the depth buffer, where only the fields' mask ever writes: half-way into the
+    // depth range, behind the mask at its front.
+    const material = new THREE.MeshBasicNodeMaterial({ depthTest: true, depthWrite: false });
     material.name = 'Kaleidosonic — temple';
     material.fog = false;
     const vNdc = varying(positionGeometry.xy);
-    material.vertexNode = vec4(positionGeometry.xy, 0.0, 1.0);
+    material.vertexNode = vec4(positionGeometry.xy, 0.5, 1.0);
+    const fields = new MarchFields();
+    const uField = uniform(0);
+    const uFlip = uniform(0);
+    const mask = createFieldMask(geometry, uField, uFlip);
 
     const at = (p) => field(p.add(u.dive), u.shape);
     // Equivalent cells across the diagonal travel seam share a lantern. Include the
@@ -1064,12 +1105,17 @@ export function createTemple(u, tier, { scout: useScout = true } = {}) {
     mesh.name = 'KaleidosonicTemple';
     mesh.frustumCulled = false;
     mesh.renderOrder = 0;
+    // (The mask is the temple's child: hidden with it, and drawn before it by its own order.)
+    mesh.add(mask);
     return {
         mesh,
         material,
         geometry,
         scout,
         lightMap,
+        /** Which pixels a frame marches (kaleidosonic-fields.js); the post chain switches it on. */
+        fields,
+        mask,
         /** The drawing buffer's size (pixels): the scout's blocks are laid over it. */
         setViewport(width, height) {
             const w = Math.max(1, Math.round(width));
@@ -1077,15 +1123,26 @@ export function createTemple(u, tier, { scout: useScout = true } = {}) {
             scout?.setSize(w, h);
             u.scout.value.set(w, h, Math.ceil(w / SCOUT_TILE), Math.ceil(h / SCOUT_TILE));
         },
-        /** Before each frame (only while the temple is drawn): the light map when it is stale, the scout. */
+        /**
+         * Before each frame (only while the temple is drawn): the field this frame marches, the
+         * light map when it is stale, the scout.
+         */
         prerender(renderer) {
-            if (!mesh.visible) return;
+            if (!mesh.visible) {
+                fields.reset();
+                return;
+            }
+            fields.begin();
+            mask.visible = !fields.whole;
+            uField.value = fields.field;
+            uFlip.value = renderer?.backend?.isWebGPUBackend ? 0 : 1;
             lightMap.render(renderer);
             if (scout) scout.render(renderer);
         },
         dispose() {
             geometry.dispose();
             material.dispose();
+            mask.material.dispose();
             scout?.dispose();
             lightMap.dispose();
         },
