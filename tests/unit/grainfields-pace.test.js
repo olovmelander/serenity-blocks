@@ -1,14 +1,14 @@
 /**
  * Grainfields — the soft light at its own pace: the bloom's passes and the light in the air
- * (grainfields-post.js) and the deck's march (grainfields-clouds.js) are drawn at most 120 times a
- * second (shared/paced-passes.js), and at once when the lens turns.
+ * (grainfields-post.js) are drawn at most 120 times a second and the deck's march
+ * (grainfields-clouds.js) 60 times (shared/paced-passes.js), and at once when the lens turns.
  */
 import {
     describe, expect, it, vi,
 } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { GrainfieldsPost, POST_LOOK } from '../../src/themes/grainfields/grainfields-post.js';
-import { createCloudMarch } from '../../src/themes/grainfields/grainfields-clouds.js';
+import { MARCH_HZ, createCloudMarch } from '../../src/themes/grainfields/grainfields-clouds.js';
 import { createNoiseTexture, createUniforms } from '../../src/themes/grainfields/grainfields-tsl.js';
 import { PACED_HZ } from '../../src/themes/shared/paced-passes.js';
 
@@ -114,33 +114,35 @@ describe('grainfields clouds: the deck\'s march keeps its own pace', () => {
         };
     };
 
-    it('marches at most 120 times a second', () => {
-        const {
-            march, draws, frame, tick,
-        } = makeMarch();
-        expect(march.pace.interval).toBeCloseTo(1000 / PACED_HZ, 6);
-        // One second of a 240 Hz display.
-        for (let i = 0; i < 240; i += 1) {
-            frame();
-            tick(1000 / 240);
-        }
-        expect(draws.n).toBeGreaterThanOrEqual(118);
-        expect(draws.n).toBeLessThanOrEqual(121);
-        march.dispose();
-    });
-
-    it('marches on every frame of a 60 Hz or a 120 Hz display', () => {
-        for (const hz of [60, 120]) {
+    it('marches 60 times a second, half as often as the soft light', () => {
+        expect(MARCH_HZ).toBe(60);
+        expect(MARCH_HZ).toBeLessThan(PACED_HZ);
+        for (const hz of [120, 240]) {
             const {
                 march, draws, frame, tick,
             } = makeMarch();
+            expect(march.pace.interval).toBeCloseTo(1000 / MARCH_HZ, 6);
+            // One second of the display.
             for (let i = 0; i < hz; i += 1) {
                 frame();
                 tick(1000 / hz);
             }
-            expect(draws.n, `${hz} Hz`).toBe(hz);
+            expect(draws.n, `${hz} Hz`).toBeGreaterThanOrEqual(59);
+            expect(draws.n, `${hz} Hz`).toBeLessThanOrEqual(61);
             march.dispose();
         }
+    });
+
+    it('marches on every frame of a 60 Hz display', () => {
+        const {
+            march, draws, frame, tick,
+        } = makeMarch();
+        for (let i = 0; i < 60; i += 1) {
+            frame();
+            tick(1000 / 60);
+        }
+        expect(draws.n).toBe(60);
+        march.dispose();
     });
 
     it('follows a lens that turns at once', () => {

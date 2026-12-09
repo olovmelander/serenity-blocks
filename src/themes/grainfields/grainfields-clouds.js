@@ -9,9 +9,11 @@
  *
  * The view rays are marched through the layer at reduced resolution into a target of their own
  * (in-scattered light, and how much of the sky behind still shows), and the dome draws it over the
- * sky. The march is drawn at its own pace (shared/paced-passes.js): at most 120 times a second,
- * and at once when the lens turns or moves, so up to a 120 Hz display it is marched on every frame
- * and above it the dome shows a deck at most 8 ms old. In it the walls of every gap stand up in depth, lit on the sun's side and dark on
+ * sky. The deck is kilometres off and drifts a small part of a pixel a frame, so the march keeps
+ * its own pace (shared/paced-passes.js): MARCH_HZ times a second, and at once when the lens has
+ * turned half a pixel or moved. The lens's slow breath is a hundredth of a pixel between two
+ * marches, so the dome shows the deck where it stands; up to a display rate of MARCH_HZ it is a
+ * march a frame, as it always was. In it the walls of every gap stand up in depth, lit on the sun's side and dark on
  * the other; thin cloud toward the sun glows (a silver lining); a low sun, or one just under the
  * horizon, lights the bases from below (the dusk's rose undersides); the bases are dark where
  * the cloud is thick and catch the gold of the fields; far away the deck goes into the haze.
@@ -54,6 +56,8 @@ import { deckCover, deckPoint, gfCells } from './grainfields-tsl.js';
 
 /** How far the march looks into the layer (metres along the ray): beyond, the haze has it. */
 export const CLOUD_RANGE = 26000;
+/** How often the deck is marched, times a second (see the file header). */
+export const MARCH_HZ = 60;
 /** The layer's tallest heaps (metres above the base) at full cover, and at a broken sky. */
 export const CLOUD_DEPTH = Object.freeze({ storm: 1700, broken: 750 });
 /** Extinction per metre at full density: of the view's ray, and of the sun's through the cloud. */
@@ -244,7 +248,7 @@ export function createCloudMarch(u, t, { steps = 18, scale = 0.5 } = {}) {
     quad.name = 'GrainfieldsCloudMarchQuad';
     const size = { width: 0, height: 0 };
     const drawing = new THREE.Vector2();
-    const pace = new PacedPasses();
+    const pace = new PacedPasses({ hz: MARCH_HZ });
 
     return {
         target,

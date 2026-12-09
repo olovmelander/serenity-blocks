@@ -21,7 +21,8 @@
  *   bloom=0|1                override the tier's bloom
  *   air=0                    no light in the air (the march off; the land keeps a share of it)
  *   pace=0                   draw the bloom, the light in the air and the deck's march on every
- *                            frame (they are paced: at most 120 times a second)
+ *                            frame (they are paced: the soft light at most 120 times a second,
+ *                            the march 60)
  *   airGain=<k>              scale the light in the air (a debug lens on the shafts)
  *   msaa=<n>                 override the scene pass's samples
  *   px=-1..1&py=-1..1        hold a pointer-parallax offset

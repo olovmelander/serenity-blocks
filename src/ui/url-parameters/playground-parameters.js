@@ -6839,7 +6839,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         [
             'pace',
             'Draw the bloom, the light in the air and the deck’s march on every frame instead of at their own '
-                + 'pace (at most 120 times a second): the A/B for the pace.',
+                + 'pace (the soft light at most 120 times a second, the march 60): the A/B for the pace.',
             '0 to draw them on every frame.',
             'On: paced.',
             '0',
