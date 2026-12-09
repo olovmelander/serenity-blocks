@@ -434,6 +434,7 @@ three orbs.
 | r6-240hz-extreme | rest | 6 | 239.7 | 4.2 | 4.6 | 4.7 | 7.7 | 2 | 0 | 0 | 0 | 1 / 1.5 / 2.2 | 1.5 |
 | r6-240hz-extreme | travel, 0.02 to the end | 41.5 | 236.1 | 4.2 | 4.8 | 5.7 | 46.1 | 77 | 17 | 4 | 0 | 1.3 / 2.5 / 14.6 | 1.27 |
 | r6-240hz-extreme | 3 glides to orbs, together | 22.4 | 238.8 | - | - | - | 14.1 | 22 | 2 | 0 | 0 | - | - |
+
 **r6-240hz-extreme** (Extreme, cap 240)
 
 | Orb | Theme | Playable, ms after entering | Entry phases (ms) | Entry: gaps > 6.3 / 11.4 / 20 / 50 ms, worst | Entry: main thread max ms | Entry: pipelines sync / async | Play: fps | Play: gaps > 6.3 / 11.4 / 20 / 50 ms, worst | Map back, ms after leaving | Return: gaps > 6.3 / 11.4 / 20 / 50 ms, worst | Map pixel ratio after |
