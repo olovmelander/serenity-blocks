@@ -58,6 +58,7 @@ import { generateSessionSeed } from '../session-rng.js';
 import { ThemeTransitionManager } from '../odyssey/ThemeTransitionManager.js';
 import { isEffectWarmEnabled, prewarmActiveThemeEffects } from '../../rendering/odyssey/effect-prewarm.js';
 import { OdysseyBoardController } from '../../rendering/odyssey/OdysseyBoardController.js';
+import { holdThemeDeviceSpare } from '../../rendering/theme-device-spare.js';
 import { JourneyEntryTransition } from '../../rendering/transitions/JourneyEntryTransition.js';
 import { JourneyReturnTransition } from '../../rendering/transitions/JourneyReturnTransition.js';
 import { scheduleWarmPortalGate } from '../../rendering/transitions/portal-gate.js';
@@ -336,6 +337,7 @@ export class OdysseyMode extends BaseGameMode {
      */
     async onActivate() {
         await super.onActivate();
+        holdThemeDeviceSpare(true); // no device is made while an orb is played: 33 ms of the GPU process
         // The world's bake needs nothing the entry's prologue does: started here, the board shares it.
         OdysseyBoardController.prestartWorldBake(this.levelRegistry);
         this._odysseyAudioActive = true;
@@ -399,6 +401,7 @@ export class OdysseyMode extends BaseGameMode {
         } catch (error) {
             console.error('[Odyssey] Failed to prepare board view:', error);
             this.isActive = false;
+            holdThemeDeviceSpare(false);
             this._disposeOdysseyBoard();
             try {
                 await this._dismissCinematicLoadingOverlay();
@@ -670,6 +673,7 @@ export class OdysseyMode extends BaseGameMode {
      * Called when mode is deselected
      */
     async onDeactivate() {
+        holdThemeDeviceSpare(false);
         this._odysseyAudioActive = false;
         this._pauseActionUnsubscribe?.();
         this._pauseActionUnsubscribe = null;

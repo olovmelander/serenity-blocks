@@ -19,6 +19,14 @@
  * A refill is requested a few seconds after each hand-over, so it never competes with the
  * incoming theme's own GPU work.
  *
+ * ON HOLD IN ODYSSEY. Making a device holds the browser's GPU process for about 33 ms, and every
+ * canvas's frames with it. In Odyssey the refill landed one to two seconds into an orb's play: one
+ * hitch of 26-43 ms in 16 of 16 first visits (docs/ODYSSEY_PERF_AUDIT_2026-12-09.md §6). An orb's
+ * theme starts under the entry's gate, where the device's own wait costs nothing that could be
+ * measured, so Odyssey puts the spare on hold while it is the active mode
+ * (`holdThemeDeviceSpare`): nothing is handed out, nothing is requested, and a refill still
+ * pending is dropped. A spare already held stays for the next theme start after the hold.
+ *
  * Not for the shared warm device (webgpu-device-warm.js, Odyssey), which is never destroyed.
  * Rollback: ?themeDeviceSpare=0 (or localStorage serenity.themeDeviceSpare=0).
  */
@@ -35,6 +43,9 @@ const PENDING_WAIT_MS = 1500;
 /** @type {?Spare} */
 let spare = null;
 let refillTimer = null;
+/** While true no spare is handed out or requested (holdThemeDeviceSpare). */
+let onHold = false;
+let lastPowerPreference = 'high-performance';
 const stats = {
     requested: 0, handedOut: 0, missed: 0, lost: 0, destroyed: 0,
 };
@@ -111,11 +122,31 @@ export function primeThemeDevice({ powerPreference = 'high-performance' } = {}) 
 }
 
 function scheduleRefill(powerPreference) {
-    if (refillTimer !== null) return;
+    lastPowerPreference = powerPreference;
+    if (onHold || refillTimer !== null) return;
     refillTimer = setTimeout(() => {
         refillTimer = null;
+        if (onHold) return;
         primeThemeDevice({ powerPreference });
     }, REFILL_DELAY_MS);
+}
+
+/**
+ * Put the spare on hold, or end the hold. On hold nothing is handed out and nothing is requested,
+ * and a refill still pending is dropped, so no device is made while the caller's frames are on
+ * screen. Ending the hold asks for a refill when no spare is held.
+ * @param {boolean} hold
+ */
+export function holdThemeDeviceSpare(hold) {
+    const next = hold === true;
+    if (next === onHold) return;
+    onHold = next;
+    if (onHold) {
+        if (refillTimer !== null) clearTimeout(refillTimer);
+        refillTimer = null;
+        return;
+    }
+    if (enabled() && !spare) scheduleRefill(lastPowerPreference);
 }
 
 /**
@@ -155,6 +186,7 @@ export async function injectSpareThemeDevice(renderer) {
     const limits = params.requiredLimits;
     if (limits && typeof limits === 'object' && Object.keys(limits).length > 0) return false;
     if (renderer._initialized === true || typeof renderer.dispose !== 'function') return false;
+    if (onHold) return false; // this renderer requests its own device; no refill follows
     const powerPreference = params.powerPreference || 'high-performance';
     const device = await takeSpare(powerPreference);
     if (!device) {
@@ -184,13 +216,17 @@ export async function injectSpareThemeDevice(renderer) {
 
 /** Counters for diagnostics and tests. */
 export function getThemeDeviceSpareStats() {
-    return { ...stats, held: !!spare?.device, pending: !!spare && !spare.device };
+    return {
+        ...stats, held: !!spare?.device, pending: !!spare && !spare.device, onHold,
+    };
 }
 
 /** Test seam: drop the held spare (destroying it) and the refill timer. */
 export function resetThemeDeviceSpareForTests() {
     if (refillTimer !== null) clearTimeout(refillTimer);
     refillTimer = null;
+    onHold = false;
+    lastPowerPreference = 'high-performance';
     const held = spare?.device;
     spare = null;
     try { held?.destroy(); } catch (error) { /* gone */ }
