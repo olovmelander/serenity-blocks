@@ -7,6 +7,7 @@ import { GPUFeatureName } from '../../node_modules/three/src/renderers/webgpu/ut
 import {
     THREE_GPU_FEATURES,
     getThemeDeviceSpareStats,
+    holdThemeDeviceSpare,
     injectSpareThemeDevice,
     primeThemeDevice,
     resetThemeDeviceSpareForTests,
@@ -101,6 +102,39 @@ describe('theme device spare', () => {
         await vi.advanceTimersByTimeAsync(5000);
         expect(devices).toHaveLength(2);
         expect(getThemeDeviceSpareStats().held).toBe(true);
+    });
+
+    it('hands nothing out and asks for nothing while on hold, and keeps the spare it holds', async () => {
+        vi.useFakeTimers();
+        const { devices } = installFakeGpu();
+        await primeThemeDevice();
+        holdThemeDeviceSpare(true);
+        const orb = fakeRenderer();
+        expect(await injectSpareThemeDevice(orb)).toBe(false);
+        expect(orb.backend.parameters.device).toBeUndefined();
+        await vi.advanceTimersByTimeAsync(10000);
+        expect(devices).toHaveLength(1);
+        expect(getThemeDeviceSpareStats()).toMatchObject({
+            handedOut: 0, missed: 0, held: true, onHold: true,
+        });
+        holdThemeDeviceSpare(false);
+        const menu = fakeRenderer();
+        expect(await injectSpareThemeDevice(menu)).toBe(true);
+        expect(menu.backend.parameters.device).toBe(devices[0]);
+    });
+
+    it('drops a refill still pending when the hold begins, and refills after it ends', async () => {
+        vi.useFakeTimers();
+        const { devices } = installFakeGpu();
+        await primeThemeDevice();
+        expect(await injectSpareThemeDevice(fakeRenderer())).toBe(true); // a refill is now pending
+        holdThemeDeviceSpare(true);
+        await vi.advanceTimersByTimeAsync(10000);
+        expect(devices).toHaveLength(1);
+        holdThemeDeviceSpare(false);
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(devices).toHaveLength(2);
+        expect(getThemeDeviceSpareStats()).toMatchObject({ held: true, onHold: false });
     });
 
     it('leaves WebGL backends, renderers with their own device or limits, and initialised renderers alone', async () => {
