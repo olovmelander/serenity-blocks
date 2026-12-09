@@ -33,6 +33,16 @@
  *
  * Rollback: ?themeWarmAsync=0 (or localStorage serenity.themeWarmAsync=0).
  *
+ * COVERED COMPOSITE (optional, `asyncCompositeWhileCovered`): the final composite stays synchronous
+ * so that a frame somebody sees always composites. Behind a cover that waits for the session to
+ * settle before it lifts (Odyssey's entry gate) nobody sees the theme's frames, and the composite
+ * was the one pipeline every entry still compiled on the GPU process's main thread: 54-104 ms in
+ * which the gate in front stood still (audit 2026-12-09). Such a session creates it async too.
+ * The cover's owner calls uncoverComposite() as the cover starts to lift: composites are synchronous
+ * again from then on, and one still compiling is created at once, synchronously, as it always was
+ * (WebGPUPipelineUtils fills the pipeline's slot before a call with promises = null returns; the
+ * async twin replaces it when it lands), so the cover never lifts onto a frame with nothing on it.
+ *
  * BUILD BUDGET (optional, `buildBudgetMs`): the pipelines compile async, but the node build that
  * precedes them (TSL graph → WGSL, NodeBuilder) runs on the main thread in the render call that
  * first meets each object. A theme's first frame (or its own warm render inside createScene) builds
@@ -197,15 +207,19 @@ function createForSession(backend, original, renderObject, promises) {
     // still built hidden (an in-play switch's incoming theme) has no frame anyone sees, and its
     // composite inlines its whole post chain: Neon District's took 356 ms on the GPU process's main
     // thread, which draws the display too (a 380 ms freeze of the outgoing theme and the board).
-    const compositeAsync = s.asyncCompositeWhileHidden && s.theme?._prewarmHidden === true;
+    // Nor has a theme behind a cover that waits for it (see COVERED COMPOSITE above).
+    const covered = s.compositeCovered === true;
+    const compositeAsync = covered || (s.asyncCompositeWhileHidden && s.theme?._prewarmHidden === true);
     const oneShot = isOneShotRenderTarget(renderObject?.context?.renderTarget);
-    if (oneShot || (isFinalComposite(renderObject) && !compositeAsync)) {
+    const composite = !oneShot && isFinalComposite(renderObject);
+    if (oneShot || (composite && !compositeAsync)) {
         s.stats.syncExempt += 1;
         return original.call(backend, renderObject, null);
     }
     const sink = [];
     original.call(backend, renderObject, sink); // → createRenderPipelineAsync, descriptor from live state
     s.track(sink, pipelineData());
+    if (composite && covered) s.holdComposite(backend, original, renderObject, sink);
     return undefined;
 }
 
@@ -526,7 +540,8 @@ function uninstallIfIdle() {
  * unless preloadAsyncRenderPipelines() has resolved, so callers keep their await structure.
  * @param {any} theme
  * @param {{label?: string, backendProto?: any, buildBudgetMs?: number, rendererProto?: any,
- *   exemptCanvasDraws?: boolean, asyncCompositeWhileHidden?: boolean, sliceBuilds?: boolean}} [options]
+ *   exemptCanvasDraws?: boolean, asyncCompositeWhileHidden?: boolean, asyncCompositeWhileCovered?: boolean,
+ *   sliceBuilds?: boolean}} [options]
  *   buildBudgetMs: per-frame budget for first-time render-object builds (see BUILD BUDGET above);
  *   0 (the default) builds everything as it is met
  *   exemptCanvasDraws: never defer a draw into the canvas itself (the final composite of a VISIBLE
@@ -535,6 +550,9 @@ function uninstallIfIdle() {
  *   asyncCompositeWhileHidden: create the final composite's pipeline async too while the theme is
  *   still hidden (`theme._prewarmHidden`): for a build revealed only once it is quiet (the in-play
  *   switch). Once revealed, the composite is synchronous again.
+ *   asyncCompositeWhileCovered: create the final composite's pipeline async too until the owner
+ *   calls uncoverComposite(): for a theme behind a cover that waits for the session to settle
+ *   before it lifts (see COVERED COMPOSITE above).
  *   sliceBuilds: with the build budget, build every new render object between frames, a shader
  *   stage at a time (three r187; see "Sliced builds"): for a build nobody sees until it is quiet.
  */
@@ -545,6 +563,7 @@ export function beginAsyncRenderPipelines(theme, {
     rendererProto = rendererProtoResolved,
     exemptCanvasDraws = false,
     asyncCompositeWhileHidden = false,
+    asyncCompositeWhileCovered = false,
     sliceBuilds = false,
 } = {}) {
     if (!theme || !backendProto || !install(backendProto)) return null;
@@ -555,6 +574,8 @@ export function beginAsyncRenderPipelines(theme, {
     let budgetWindowOpen = false;
     let budgetSpent = 0;
     const adopted = new WeakSet();
+    /** Composites created async behind a cover, until each lands (see uncoverComposite). */
+    const heldComposites = [];
     const engagedListeners = [];
     let lastFrameStamp = null;
     const bump = (d) => {
@@ -583,6 +604,46 @@ export function beginAsyncRenderPipelines(theme, {
         buildBudgetMs: 0,
         exemptCanvasDraws: exemptCanvasDraws === true,
         asyncCompositeWhileHidden: asyncCompositeWhileHidden === true,
+        /** While true the final composite is created async: a cover that waits for it is up. */
+        compositeCovered: asyncCompositeWhileCovered === true,
+        /** Composites created async behind the cover, and how many the lifting cover made sync. */
+        compositesAsync: 0,
+        compositesForcedSync: 0,
+        holdComposite(backend, original, renderObject, sink) {
+            const held = {
+                backend, original, renderObject, landed: false,
+            };
+            heldComposites.push(held);
+            session.compositesAsync += 1;
+            Promise.allSettled(sink).then(() => {
+                held.landed = true;
+                const at = heldComposites.indexOf(held);
+                if (at >= 0) heldComposites.splice(at, 1);
+            });
+        },
+        /**
+         * The cover is about to lift: composites are synchronous again, and one still compiling is
+         * created now, synchronously, so the first frame anyone sees composites.
+         * @returns {number} how many were created synchronously
+         */
+        uncoverComposite() {
+            session.compositeCovered = false;
+            let forced = 0;
+            for (const held of heldComposites.splice(0)) {
+                if (held.landed || !session.active) continue;
+                try {
+                    const pipeline = held.renderObject?.pipeline;
+                    const data = pipeline ? held.backend.get(pipeline) : null;
+                    if (!data || data.pipeline) continue; // disposed, or landed this turn
+                    held.original.call(held.backend, held.renderObject, null);
+                    forced += 1;
+                } catch {
+                    // the async create is still in flight: the composite draws when it lands
+                }
+            }
+            session.compositesForcedSync += forced;
+            return forced;
+        },
         /** Build new render objects between frames (with the budget; see "Sliced builds"). */
         sliceBuilds: false,
         /** Render objects queued for a sliced build, and how many of them finished. */
@@ -749,6 +810,7 @@ export function beginAsyncRenderPipelines(theme, {
         end() {
             if (session.active) {
                 session.active = false;
+                heldComposites.length = 0;
                 resolveEnded();
                 sessions.delete(session);
                 budgetSessions.delete(session);

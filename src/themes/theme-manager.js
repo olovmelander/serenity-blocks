@@ -1800,11 +1800,15 @@ export class ThemeManager {
      * the theme builds behind it (Odyssey's entry tunnel) otherwise stops for the theme's whole
      * first frame — 95 ms for Cinder Drift, 0.3-2.4 s for the heavy forest family. Only a surface
      * that waits for the session to settle before it lifts may ask (deferred builds draw later).
+     * `asyncComposite` (opt-in, same condition) also compiles the covered theme's final composite
+     * async: it was the one pipeline every Odyssey entry still created synchronously, 54-104 ms
+     * in which the gate stood still (audit 2026-12-09). At uncover() a composite still compiling
+     * is created synchronously, so the surface never lifts onto a theme with nothing drawn.
      * @param {string} [reason]
-     * @param {{ buildBudgetMs?: number }} [options]
+     * @param {{ buildBudgetMs?: number, asyncComposite?: boolean }} [options]
      * @returns {(() => void) & { uncover: () => void }} idempotent release
      */
-    beginLoadingSurface(reason = 'loading', { buildBudgetMs = 0 } = {}) {
+    beginLoadingSurface(reason = 'loading', { buildBudgetMs = 0, asyncComposite = false } = {}) {
         if (!this.isAsyncWarmEnabled()) return Object.assign(() => {}, { uncover: () => {} });
         // Boots that skipped the intro may not have resolved the prototype yet; the surface
         // usually covers the screen for a while before the theme starts.
@@ -1815,6 +1819,8 @@ export class ThemeManager {
         this._loadingSurfaceBudgets ??= new Set();
         const lease = { buildBudgetMs: Number.isFinite(buildBudgetMs) && buildBudgetMs > 0 ? buildBudgetMs : 0 };
         if (lease.buildBudgetMs > 0) this._loadingSurfaceBudgets.add(lease);
+        this._loadingSurfaceComposites ??= new Set();
+        if (asyncComposite === true) this._loadingSurfaceComposites.add(lease);
         let released = false;
         let covering = true;
         const uncover = () => {
@@ -1823,6 +1829,10 @@ export class ThemeManager {
             this._loadingSurfaceCovering -= 1;
             // Themes started after the surface lifts are on screen: they build unbudgeted.
             this._loadingSurfaceBudgets.delete(lease);
+            // And they composite: a composite still compiling behind the last such cover is made now.
+            if (this._loadingSurfaceComposites.delete(lease) && this._loadingSurfaceComposites.size === 0) {
+                for (const session of this._loadingSessions.values()) session.uncoverComposite?.();
+            }
         };
         const release = () => {
             if (released) return;
@@ -1840,6 +1850,9 @@ export class ThemeManager {
                     reason,
                     theme: theme?.name,
                     ...session.end(),
+                    ...(session.compositesAsync > 0
+                        ? { compositesAsync: session.compositesAsync, compositesForcedSync: session.compositesForcedSync }
+                        : null),
                 });
             }
             this._loadingSessions.clear();
@@ -1861,6 +1874,7 @@ export class ThemeManager {
         const session = beginAsyncRenderPipelines(theme, {
             label: `loading:${themeName}`,
             buildBudgetMs: this._loadingSurfaceBuildBudgetMs(),
+            asyncCompositeWhileCovered: (this._loadingSurfaceComposites?.size ?? 0) > 0,
         }); // sync; null if not preloaded
         if (session) {
             session.themeName = themeName;

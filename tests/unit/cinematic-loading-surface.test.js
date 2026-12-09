@@ -81,6 +81,20 @@ it('stops covering at reveal but retains compilation until streaming and pipelin
     expect(tm.whenLoadingSurfacePipelinesSettled).toHaveBeenCalledWith(5000);
 });
 
+it('a surface that waits for the theme (a build budget) has its composite compiled async too', async () => {
+    const tm = manager();
+    createCinematicLoadingSurface(tm, { buildBudgetMs: 5 }).cancel();
+    expect(tm.beginLoadingSurface).toHaveBeenLastCalledWith('cinematic-loading', { buildBudgetMs: 5, asyncComposite: true });
+    // Rolled back: the budget alone, as before.
+    vi.stubGlobal('window', { location: { search: '?coveredEntryAsyncComposite=0' } });
+    try {
+        createCinematicLoadingSurface(tm, { buildBudgetMs: 5 }).cancel();
+        expect(tm.beginLoadingSurface).toHaveBeenLastCalledWith('cinematic-loading', { buildBudgetMs: 5 });
+    } finally {
+        vi.unstubAllGlobals();
+    }
+});
+
 it('releases a replaced cover once without waiting for the next theme', async () => {
     const tm = manager();
     const surface = createCinematicLoadingSurface(tm);

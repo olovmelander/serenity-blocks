@@ -589,7 +589,9 @@ gap over 20 ms from the first frame, in every orb. No pixel changes. **Done for 
 icons compiled one icon of four, and the rest under the gate of a session's first orb, a stall of
 0.2-0.35 s for every save that holds charms (§14).**
    - The one pipeline every entry creates synchronously (the theme's output pass, 62 ms on the GPU
-     thread in Geode's entry): compile it asynchronously with the theme's others.
+     thread in Geode's entry): compile it asynchronously with the theme's others. **Done (§14,
+     second part): no entry creates a pipeline synchronously, and the stall at the pass is gone
+     in seven orbs of eight. What holds the GPU thread under the gate now is listed there.**
    - The page's 2D raster as the gate and the HUD appear (36 ms as the reveal begins, twice 13 ms
      during it): have those layers painted once before they move, and kept between orbs instead of
      made again. **The gate's share is done (§14): the reveal has 2-6 gaps over 11.4 ms in eight
@@ -1302,6 +1304,122 @@ and today's are not one series. And the probe numbers canvases as it meets them:
 charms the second canvas is the charm icons' own, at 30 frames a second, so a reader that took
 `c2` for the theme's canvas reported 80-95 late frames an entry that were the icons' steady 33 ms.
 `ody-enters.mjs` now finds the theme's canvas by its name.
+
+### Step 3, second part: the theme's output pass is compiled off the frame
+
+**What it was.** A theme ends its frame with one quad that writes the canvas (three's output pass:
+the tone curve and the encode). Its pipeline was the one every entry created synchronously. The
+async-pipeline session (`src/rendering/async-render-pipelines.js`) leaves that pass synchronous on
+purpose: a theme that starts in view must not show a frame without it. In an Odyssey entry nothing
+is in view. The gate is shut and already waits for the theme's pipelines, so the exception bought
+nothing there and held the GPU process's main thread for as long as the pass's shader took: 62 ms
+in Geode's entry (§5), 41 ms in Koi Pond's and 64 ms in Voltage Storm's (the traces below).
+
+**What changed.** A cover that waits for the theme's pipelines can now say so:
+`beginLoadingSurface(reason, { buildBudgetMs, asyncComposite: true })`. Under such a cover the
+theme's session creates the output pass asynchronously with the rest
+(`asyncCompositeWhileCovered`), and the reveal waits for it as it waits for the others
+(`whenLoadingSurfacePipelinesSettled`). When the last such cover lifts, a pass that has still not
+landed is created synchronously there and then (`uncoverComposite()`), so no theme is shown
+without it: what every entry did is now what happens when the wait's ceiling is hit. The cinematic
+loading surface asks for it whenever it has a build budget, which today is Odyssey's entry.
+WebGPU only (the WebGL2 backend has no async session and is as it was). Rollback:
+`?coveredEntryAsyncComposite=0`.
+
+**Measured** (240 Hz, High, orbs 3, 8, 14, 22, 30, 41, 52 and 58 in one session, the save with
+charms; `ody-step3a` is the build without the change, `ody-step3b` the build with it, and
+`y3-step3b-off` is `ody-step3b` with the rollback):
+
+| Eight entries a run | Without (`y1`, `y2`, `y3`) | With (`y1`, `y2`) |
+|---|---|---|
+| Output passes created synchronously | 8, 8, 8 | 0, 0 |
+| From asked for to landed, ms | - | 23-134 |
+| Landed before the gate starts to open | - | 16 of 16, the closest 141 ms before |
+| Created synchronously at the lift (the fallback) | - | 0 |
+| The gate starts to open, mean ms after the click | 1,612, 1,644, 1,612 | 1,576, 1,598 |
+| Playable, mean ms after the click | 3,211, 3,239, 3,209 | 3,188, 3,214 |
+
+| Longest gap on the theme's canvas, ms | Without | With |
+|---|---|---|
+| 3 Geode | 75, 106, 102 | 36, 35 |
+| 8 Koi Pond | 73, 60, 64 | 25, 25 |
+| 14 Moonlit Greenhouse | 74, 28, 50 | 30, 57 |
+| 22 Wolfhour | 55, 49, 45 | 61, 55 |
+| 30 Nimbus Veil | 67, 77, 85 | 47, 73 |
+| 41 Astral Weave | 37, 26, 15 | 19, 38 |
+| 52 Voltage Storm | 83, 74, 73 | 47, 17 |
+| 58 Neon Dusk | 67, 68, 71 | 21, 50 |
+
+Frame by frame (`--series=enter`, two more runs a build, `y4` and `y5`):
+
+| Eight entries a run | Without | With |
+|---|---|---|
+| Longest gap round the output pass, orb by orb, ms | 92, 50, 79, 58, 79, 33, 75, 62 and 88, 54, 29, 58, 92, 38, 71, 67 | 50, 25, 25, 58, 38, 38, 21, 33 and 50, 21, 25, 54, 38, 42, 17, 29 |
+| Frame time lost under the shut gate, ms | 2,571, 2,467 | 2,292, 2,375 |
+| Gaps over 50 ms | 13, 11 | 8, 9 |
+| Gaps over 20 ms | 64, 54 | 57, 59 |
+| Frame time lost while the gate opens, ms | 445, 183 | 417, 283 |
+
+So the stall at the output pass is gone in seven orbs of eight, and the entry as a whole is a
+little better, not clean: about 7 % less frame time lost under the shut gate, a third
+fewer gaps over 50 ms, the gate 30 ms sooner, and the opening as it was. Wolfhour is the eighth:
+its output pass was already cheap (0.5 ms on the GPU thread, because the same shader had just been
+compiled for a quad into a render target), and the 54-58 ms there is another stall (below).
+
+**What the player sees is the GPU process's main thread.** The entry's gate is drawn in a worker,
+so a stall of the page does not stop it: the page's frame gaps above overstate what is seen. A
+stall of the GPU process's main thread does stop it, with every other canvas. Three entries traced
+on each build (orbs 8, 22 and 52 in one session, `z1-trace-3a` and `z1-trace-3b`):
+
+| GPU main thread under the shut gate | Without | With |
+|---|---|---|
+| Koi Pond: the longest task | 44.8 ms (the output pass, 41.4 ms) | 35.3 ms (the device being made) |
+| Voltage Storm: the longest task | 68.0 ms (the output pass, 64.4 ms) | 37.8 ms (the device being made) |
+| Voltage Storm: tasks of 9 ms or more, together | 241 ms | 99 ms |
+| Wolfhour: the longest task | 43.6 ms (the theme before's device going away) | 48.8 ms (the same) |
+
+Wolfhour's traced entry with the change opened 0.2 s later than the one without (1,571 against
+1,364 ms). The same three orbs in the same order without a trace, twice a build (`z2`, `z3`):
+1,329 and 1,262 ms without, 1,276 and 1,284 with. It was the run, not the change.
+
+**The fallback on a real GPU** (`z5-force-composite`, the probe calling `uncoverComposite()` the
+frame after the pass is asked for, so it is created synchronously while its asynchronous twin
+still compiles): Koi Pond asked at 1,230 ms, forced at 1,234, the twin landed at 1,321; Voltage
+Storm 1,037, 1,044 and 1,131. Both themes drew whole and the console had no line it does not
+always have.
+
+**The look.** No pixel changes: the same pipeline, made earlier. The gate captured as it opens on
+Koi Pond and Voltage Storm (`z4-gate-shots-3b`) opens onto a whole theme, and the two orbs
+captured 1.2 s into play with the fallback forced are whole too.
+
+**What still holds the GPU thread under the gate** (from the same traces; the next parts of this
+step, largest first):
+
+| What | Held for | Where |
+|---|---|---|
+| The theme's device being made (a batch of 376 bytes, about 880 ms after the click) | 35-39 ms | every entry. The spare device is on hold in Odyssey since step 1, so each orb's theme makes its own under the gate |
+| The theme before's device going away (a batch of 24 bytes; the GPU's memory falls from 500 to 283 MB) | 49 ms | Wolfhour entered second, about 900 ms after the click |
+| A shader compiled inside a 128-byte batch, after an image is decoded | 27-33 ms | Wolfhour. Not yet proven: most likely the browser's own pipeline for the first image copied into a texture on a new device |
+| A pipeline with no label, not one of the page's | 11-14 ms | Koi Pond |
+| Shader modules of the asynchronous pipelines | 4-7 ms each | every entry |
+| three's own mipmap pipeline, made synchronously when the warmed one has not landed | one synchronous pipeline | Wolfhour entered second after two seconds of play: 3 runs of 6, and 0 of 4 otherwise |
+
+And on the page's own thread, which the gate does not show but the theme's first frames wait for:
+a gap of 37-96 ms about 812 ms after the click in every entry (the blackout's work in one turn:
+the theme started and the board prepared), then 33-46 ms for each of the theme's build frames.
+
+**To read it again:** `bash tools/queue-v.sh <build> <run> --fps=240 --quality=High
+--phases=start,orb --orbs=3,8,14,22,30,41,52,58 --startTail=3000 --gpuHooks=0` (add
+`--series=enter` for the frame-by-frame run, `--query=coveredEntryAsyncComposite=0` for the old
+behaviour), read with `node tools/ody-composite.mjs <runs>` and `node tools/ody-enter-series.mjs
+<runs>`. `queue-v.sh` runs `tools\ody-feel12.mjs`, which also records when each asynchronous
+pipeline lands; `queue-w.sh` runs `ody-feel13.mjs`, which adds `--forceComposite=1` for the
+fallback.
+
+Two traps. A reader that counts the frame time lost "while the gate opens" up to the moment the
+board is playable gave 366 against 34 ms for one pair of runs, because a late gap fell on either
+side of that moment: count to the end of the window. And one traced entry is not a measure of an
+entry's length (Wolfhour above): trace for what holds a thread, time without the trace.
 
 ### What is left in play
 

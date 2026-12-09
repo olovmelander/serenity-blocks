@@ -225,6 +225,13 @@ export const GENERAL_URL_PARAMETERS = [
         'src/rendering/mipmap-pipeline-warm.js',
     ),
     sharedFlag(
+        'coveredEntryAsyncComposite',
+        'Performance',
+        'Compile a theme\'s final composite off the frame while the Odyssey entry gate covers it.',
+        'Odyssey: every orb entry (the map click and the journey flow)',
+        'src/ui/cinematic-loading-surface.js',
+    ),
+    sharedFlag(
         'charmIconsWholeWarm',
         'Performance',
         'Compile all four Odyssey charm icons, their output pass and mipmap pipeline before their first frame.',
