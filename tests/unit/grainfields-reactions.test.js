@@ -14,8 +14,8 @@ import {
 import { cardUnion, fallbackLayout } from '../../src/themes/grainfields/grainfields-composition.js';
 import { groundHeight } from '../../src/themes/grainfields/grainfields-plan.js';
 import {
-    FADE, FRONT, GrainfieldsReactions, LIVE, MAX_GAPS, MAX_PULSES, MAX_TRAILS, PULSE, STILL, TEAR, beamDistance,
-    beamRadius, breakFor, freeColumn,
+    FADE, FRONT, GAP_REACH, GrainfieldsReactions, LIVE, MAX_GAPS, MAX_PULSES, MAX_TRAILS, PULSE, STILL, TEAR,
+    beamDistance, beamRadius, breakFor, freeColumn, gapBounds,
 } from '../../src/themes/grainfields/grainfields-reactions.js';
 import {
     GAPS, PULSES, TRAILS, createUniforms,
@@ -237,6 +237,51 @@ describe('Grainfields reactions: a lock\'s beam', () => {
         reactions.writeUniforms(u, 20 + TIMING.gapLife);
         expect(u.gapCount.value).toBe(0);
         expect(reactions.gaps).toHaveLength(0);
+    });
+
+    it('draws one circle round every live gap, GAP_REACH radii clear of each (the early out in the shaders)', () => {
+        const row = (x, z, radius) => ({
+            x, y: z, z: radius, w: 1,
+        });
+        const out = { set(x, z, reach) { Object.assign(this, { x, z, reach }); return this; } };
+        // no gap: a circle of no reach, so no point is inside it
+        expect(gapBounds([], 0, out).reach).toBe(0);
+        // one gap: round its own middle
+        gapBounds([row(120, -900, 40), null], 1, out);
+        expect([out.x, out.z]).toEqual([120, -900]);
+        expect(out.reach).toBeCloseTo(GAP_REACH * 40, 9);
+        // a gap narrower than a metre is a metre wide to the shader
+        expect(gapBounds([row(0, 0, 0.2), null], 1, out).reach).toBeCloseTo(GAP_REACH, 9);
+        // several: each one's whole reach lies inside, and what is left of a gap at the rim is nothing
+        const rows = [row(-300, -2000, 35), null, row(450, -2600, 80), null, row(60, -1400, 12), null];
+        gapBounds(rows, 3, out);
+        for (let i = 0; i < 3; i += 1) {
+            const g = rows[i * 2];
+            expect(Math.hypot(g.x - out.x, g.y - out.z) + GAP_REACH * g.z).toBeLessThanOrEqual(out.reach + 1e-9);
+        }
+        expect(Math.exp(-(GAP_REACH ** 2))).toBeLessThan(1 / 100000);
+        // rows past the count are not read
+        expect(gapBounds(rows, 1, out).reach).toBeCloseTo(GAP_REACH * 35, 9);
+    });
+
+    it('writes the circle with the gaps: none before a lock opens, round the gap while it stands, none after', () => {
+        const reactions = new GrainfieldsReactions();
+        const u = createUniforms();
+        reactions.writeUniforms(u, 5);
+        expect(u.gapBounds.value.z).toBe(0);
+        lockAt(reactions, { u: 0.3, rows: [12] }, 20);
+        lockAt(reactions, { u: 0.8, rows: [4], hardDrop: true }, 20.2);
+        reactions.writeUniforms(u, 20.2 + TIMING.gapOpen);
+        expect(u.gapCount.value).toBe(2);
+        const { x, y, z: reach } = u.gapBounds.value;
+        expect(reach).toBeGreaterThan(0);
+        for (let i = 0; i < 2; i += 1) {
+            const g = u.tables.gaps[i * 2];
+            expect(Math.hypot(g.x - x, g.y - y) + GAP_REACH * Math.max(g.z, 1)).toBeLessThanOrEqual(reach + 1e-6);
+        }
+        reactions.writeUniforms(u, 20.2 + TIMING.gapLife + 1);
+        expect(u.gapCount.value).toBe(0);
+        expect(u.gapBounds.value.z).toBe(0);
     });
 });
 

@@ -6673,6 +6673,13 @@ export const PLAYGROUND_URL_PARAMETERS = [
             'Off.',
             '1',
         ],
+        [
+            'pace',
+            'Draw the bloom and the sun shafts on every frame (the theme draws them at most 120 times a second).',
+            '0 draws them on every frame.',
+            'Paced.',
+            '0',
+        ],
     ].map(([name, description, values, defaultValue, value]) => ({
         name,
         category: 'Playground',
@@ -6854,6 +6861,14 @@ export const PLAYGROUND_URL_PARAMETERS = [
             'Skein:index, then metres, degrees, metres, fov degrees.',
             'Off: the theme’s own eye.',
             'out:0,3,90,0.3,40',
+        ],
+        [
+            'pace',
+            'Draw the bloom, the light in the air and the deck’s march on every frame instead of at their own '
+                + 'pace (the soft light at most 120 times a second, the march 60): the A/B for the pace.',
+            '0 to draw them on every frame.',
+            'On: paced.',
+            '0',
         ],
     ].map(([name, description, values, defaultValue, value]) => ({
         name,

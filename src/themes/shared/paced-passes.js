@@ -11,7 +11,9 @@
  * Nothing changes at a display rate up to `hz`: every frame is due. Above it a frame is due again
  * as soon as the lens has turned or moved more than half a pixel's worth, changed its field of
  * view or shape, or the drawing buffer has changed size, so the light never trails a camera that
- * moves. Between two draws it trails what moves in the scene by 8 ms at most.
+ * moves. What a frame shows of them is under one interval old (8 ms at the default pace). On a
+ * display whose rate is not a multiple of `hz` they fall on every other frame: 72 draws a second
+ * at 144 Hz.
  *
  * Use: `const paced = new PacedPasses().add(bloomNode).add(godraysNode)`, then
  * `paced.begin(camera, renderer)` once a frame before the pipeline renders.
