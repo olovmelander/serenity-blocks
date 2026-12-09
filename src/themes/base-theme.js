@@ -16,6 +16,7 @@ import { readExplorationSignal } from '../core/exploration-signal.js';
 import { adoptRendererForTheme } from '../rendering/async-render-pipelines.js';
 import { injectSpareThemeDevice } from '../rendering/theme-device-spare.js';
 import { warmMipmapPipelines } from '../rendering/mipmap-pipeline-warm.js';
+import { ensureUniformRangeCounters } from '../rendering/three-uniform-update-ranges.js';
 
 // Global render scale (set by settings system)
 let globalRenderScale = 1.0;
@@ -868,6 +869,9 @@ export class BaseTheme {
             // three's mipmap pipelines, compiled off the GPU process's main thread before the
             // scene's textures need them (the only synchronous pipelines of a theme switch).
             if (readFlag('mipmapPipelineWarm', true)) warmMipmapPipelines(renderer);
+            // three's uniform groups without the Set they fill and clear at every upload (dead tables
+            // in the old heap, freed only by a major collection: bursts of late frames).
+            if (readFlag('uniformRangeCounters', true)) ensureUniformRangeCounters(renderer);
             return renderer;
         } catch (error) {
             if (!initSettled) {

@@ -225,6 +225,13 @@ export const GENERAL_URL_PARAMETERS = [
         'src/rendering/mipmap-pipeline-warm.js',
     ),
     sharedFlag(
+        'uniformRangeCounters',
+        'Performance',
+        'Queue changed uniforms for upload from a cycle counter instead of the three.js per-upload Set.',
+        'Every three.js renderer: themes, Odyssey, breathing worlds and the playground',
+        'src/rendering/three-uniform-update-ranges.js',
+    ),
+    sharedFlag(
         'switchSlicedBuilds',
         'Startup',
         'Build the incoming theme of an in-play switch between frames, a shader stage at a time (three r187).',

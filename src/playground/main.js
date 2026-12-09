@@ -26,6 +26,8 @@ import './playground.css';
 import * as THREE from 'three/webgpu';
 import { computeScenePixelRatio } from '../utils/desktop-performance-policy.js';
 import { gpuResilience } from '../utils/gpu-context-resilience.js';
+import { readFlag } from '../core/flags.js';
+import { ensureUniformRangeCounters } from '../rendering/three-uniform-update-ranges.js';
 import { listEffects, getEffect } from './effects/index.js';
 import { createReferenceOverlay } from './reference-overlay.js';
 
@@ -652,6 +654,8 @@ async function init() {
     const forceWebGL = params.get('forceWebGL') === '1';
     renderer = new THREE.WebGPURenderer({ antialias, forceWebGL, trackTimestamp });
     await renderer.init();
+    // As the game's renderers: three's uniform groups without their per-upload Set (?uniformRangeCounters=0).
+    if (readFlag('uniformRangeCounters', true)) ensureUniformRangeCounters(renderer);
     // Fire-and-forget: the HUD updates itself every frame, so the label appears once resolved.
     resolveAdapterLabel();
     renderer.setSize(window.innerWidth, window.innerHeight);
