@@ -369,6 +369,7 @@ export default class SpringTheme extends BaseTheme {
                 samples: this.sceneSamples ?? 0,
                 antialias: this.getAntialiasEnabled(),
                 falseColor: this.flags.falseColor,
+                mist: this.world?.mist,
             });
         } catch (error) {
             console.warn(`${LOG_PREFIX} Post stack failed; rendering pass-through:`, error);

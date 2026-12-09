@@ -113,7 +113,11 @@ export function* bakeNoiseSteps(size = NOISE_SIZE, seed = 0x5b12, clock = UNTIME
     return out;
 }
 
-export function createNoiseTexture(data = bakeNoise()) {
+/**
+ * The noise as a texture. `plain` makes the copy without the grazing filter, for reads that do
+ * not show it: seen edge-on a filtered read costs up to eight taps, a plain one one.
+ */
+export function createNoiseTexture(data = bakeNoise(), { plain = false } = {}) {
     const tex = new THREE.DataTexture(data, NOISE_SIZE, NOISE_SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
@@ -121,9 +125,9 @@ export function createNoiseTexture(data = bakeNoise()) {
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.generateMipmaps = true;
     // The ground is mostly seen at a grazing angle: without this its far reads blur to their mean.
-    tex.anisotropy = 8;
+    tex.anisotropy = plain ? 1 : 8;
     tex.colorSpace = THREE.NoColorSpace;
-    tex.name = 'spring-noise';
+    tex.name = plain ? 'spring-noise-plain' : 'spring-noise';
     tex.needsUpdate = true;
     return tex;
 }
