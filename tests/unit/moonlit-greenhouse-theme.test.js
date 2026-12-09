@@ -1547,6 +1547,9 @@ describe.skipIf(!realModules)('Moonlit Greenhouse theme: the real world and post
             const post = new MoonlitGreenhousePost(renderer, scene, camera, {
                 look: looks[quality], falseColor: false, U: world.U, noise: world.noise,
             });
+            // The march through the air and the bloom are drawn at their own pace (shared/paced-passes.js).
+            expect(post.paced.nodes).toEqual([post.airNode, post.bloomNode].filter(Boolean));
+            expect(post.airNode).toBeTruthy();
             world.setViewport(1280, 720, 16 / 9);
             post.setSize(1280, 720, 1280, 720);
             world.setReducedMotion(false);

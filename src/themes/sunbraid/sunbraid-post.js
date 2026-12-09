@@ -11,6 +11,11 @@
  *
  * Tone mapping happens exactly once: renderer.toneMapping = NoToneMapping and the pipeline's
  * outputColorTransform is off (the output node encodes sRGB itself).
+ *
+ * The bloom and the light in the air are drawn at their own pace (shared/paced-passes.js): at
+ * most 120 times a second, and at once when the lens has moved half a pixel. Both are wide, soft
+ * light over a scene that is itself drawn every frame; the air's gain, the bloom's boost and a
+ * flash are applied in the output pass, so those still follow every frame.
  */
 import * as THREE from 'three/webgpu';
 import {
@@ -42,6 +47,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { PacedPasses } from '../shared/paced-passes.js';
 import { sceneSamples } from '../shared/scene-antialias.js';
 import {
     mistLight, sbHash21, sbLuma, sbMax3,
@@ -210,6 +216,8 @@ export class SunbraidPost {
             });
         }
 
+        this.paced = new PacedPasses().add(this.airNode).add(this.bloomNode);
+
         const falseColor = params.falseColor === true;
 
         const outputFn = Fn(() => {
@@ -377,6 +385,7 @@ export class SunbraidPost {
 
     render() {
         this.aim();
+        this.paced.begin(this.camera, this.renderer);
         this.pipeline.render();
     }
 
@@ -388,6 +397,7 @@ export class SunbraidPost {
         // FXAA reads the graded picture through a render target of its own.
         this.fxaaNode?.textureNode?.dispose?.();
         this.pipeline?.dispose();
+        this.paced = null;
         this.scenePass = null;
         this.airNode = null;
         this.bloomNode = null;

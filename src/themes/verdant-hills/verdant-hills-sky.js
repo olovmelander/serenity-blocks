@@ -9,12 +9,19 @@
  * that shades the hills, so every shadow on the grass belongs to a cloud overhead.
  *
  * The lowest tier draws the same field as one flat layer in the dome itself.
+ *
+ * The march is the dearest single thing the theme draws, and its picture hardly changes from one
+ * frame to the next: the clouds drift a hundredth of a pixel. So it is taken MARCH_HZ times a
+ * second, not once a frame, and the dome looks each of its directions up in the picture last
+ * taken, in that picture's own lens. A lens that leans or turns a little between two marches
+ * therefore still shows every cloud where it stands; a lens that cuts or turns far takes a new
+ * picture at once. At a display rate up to MARCH_HZ this is a march a frame, as it always was.
  */
 import * as THREE from 'three/webgpu';
 import {
     Break, Fn, If, Loop, asin, atan, cameraPosition, dot, exp, float, floor, fract, hash, length, max, min, mix,
-    normalize, positionWorld, pow, saturate, screenCoordinate, screenUV, sin, smoothstep, texture, uniform, uv, vec2,
-    vec3, vec4,
+    normalize, positionWorld, pow, saturate, screenCoordinate, sin, smoothstep, texture, uniform, uv, vec2, vec3,
+    vec4,
 } from 'three/tsl';
 import {
     VERDANT_HILLS_CLOUD_BASE, VERDANT_HILLS_CLOUD_TILE, VERDANT_HILLS_CLOUD_TOP,
@@ -30,6 +37,15 @@ const MARCH_RANGE = 52000;
  */
 const SIGMA_SUN = 0.018;
 const DOME_RADIUS = 21000;
+/** How often the cumulus are marched, times a second (see the file header). */
+const MARCH_HZ = 75;
+/**
+ * How far the lens may turn (the cosine of a quarter of a degree) or move (metres, squared) and
+ * still be served by the last march: past either it takes a new one in the same frame. The
+ * mouse's whole lean is less than both.
+ */
+const MARCH_TURN = Math.cos(THREE.MathUtils.degToRad(0.25));
+const MARCH_REACH_SQ = 4;
 
 export class VerdantHillsSky {
     constructor({ light, tier }) {
@@ -46,6 +62,10 @@ export class VerdantHillsSky {
         // is the ray through a pixel.
         this.uRight = uniform(new THREE.Vector3(1, 0, 0));
         this.uUp = uniform(new THREE.Vector3(0, 1, 0));
+        // The same two turned inside out (each over its length squared), for the dome: a direction
+        // d lies at (d·uRightBack, d·uUpBack) / d·uForward in the picture the march took.
+        this.uRightBack = uniform(new THREE.Vector3(1, 0, 0));
+        this.uUpBack = uniform(new THREE.Vector3(0, 1, 0));
         this.uTexel = uniform(new THREE.Vector2(1 / 640, 1 / 360));
         // Extinction of the view ray through full cloud per metre, how fast distance dissolves a
         // cloud into the horizon's air, and how dark a cloud's own shade is.
@@ -53,8 +73,15 @@ export class VerdantHillsSky {
         this.uVeil = uniform(0.00004);
         this.uShade = uniform(1);
         this.size = { width: 0, height: 0 };
+        /** Marches taken (not frames drawn). */
         this.frame = 0;
         this.drawing = new THREE.Vector2();
+        /** Milliseconds, for the march's pace (a test hands in its own). */
+        this.clock = () => performance.now();
+        this.marchedAt = -Infinity;
+        this.aim = {
+            eye: new THREE.Vector3(), forward: new THREE.Vector3(), right: new THREE.Vector3(), up: new THREE.Vector3(),
+        };
     }
 
     own(resource) {
@@ -262,8 +289,15 @@ export class VerdantHillsSky {
         sky = sky.add(this.stars(direction).mul(cirrus.mul(2.2).oneMinus()));
         let clouds;
         if (this.target) {
+            // Where this direction lies in the picture the march last took (render()): the dome's
+            // own pixel while the lens has not turned since.
+            const along = max(dot(direction, this.uForward), 0.0001);
+            const at = vec2(
+                dot(direction, this.uRightBack).div(along).mul(0.5).add(0.5),
+                dot(direction, this.uUpBack).div(along).mul(-0.5).add(0.5),
+            );
             // Four taps a half-texel apart: a tent that takes the march's grain out.
-            const tap = (x, y) => texture(this.target.texture, screenUV.add(this.uTexel.mul(vec2(x, y))));
+            const tap = (x, y) => texture(this.target.texture, at.add(this.uTexel.mul(vec2(x, y))));
             clouds = tap(-0.5, -0.5).add(tap(0.5, -0.5)).add(tap(-0.5, 0.5)).add(tap(0.5, 0.5))
                 .mul(0.25);
         } else clouds = this.flatClouds(direction);
@@ -278,29 +312,60 @@ export class VerdantHillsSky {
         this.group.add(dome);
     }
 
-    /** Size the march's target for a drawing-buffer size in pixels. */
+    /**
+     * Size the march's target for a drawing-buffer size in pixels.
+     * @returns {boolean} true when the target changed size (its picture is then gone)
+     */
     setSize(width, height) {
-        if (!this.target || !(width > 0) || !(height > 0)) return;
+        if (!this.target || !(width > 0) || !(height > 0)) return false;
         const w = Math.max(16, Math.round(width * this.scale));
         const h = Math.max(16, Math.round(height * this.scale));
-        if (w === this.size.width && h === this.size.height) return;
+        if (w === this.size.width && h === this.size.height) return false;
         this.size = { width: w, height: h };
         this.target.setSize(w, h);
         this.uTexel.value.set(1 / w, 1 / h);
+        return true;
     }
 
-    /** March the clouds for this frame's camera. Call before the scene is drawn. */
+    /**
+     * True while the last march still serves this lens: taken less than a beat of MARCH_HZ ago,
+     * through the same lens (field of view and shape), from nearly the same place and looking
+     * nearly the same way. The dome makes up the difference (buildDome()).
+     */
+    marchHolds(now, {
+        eye, forward, right, up,
+    }) {
+        return now - this.marchedAt < 1000 / MARCH_HZ
+            && forward.dot(this.uForward.value) > MARCH_TURN
+            && eye.distanceToSquared(this.uEye.value) < MARCH_REACH_SQ
+            && Math.abs(right.lengthSq() - this.uRight.value.lengthSq()) < 1e-9
+            && Math.abs(up.lengthSq() - this.uUp.value.lengthSq()) < 1e-9;
+    }
+
+    /**
+     * March the clouds for this frame's camera, unless the last march still serves it. Call before
+     * the scene is drawn.
+     */
     render(renderer, camera) {
         if (!this.target || !renderer || !camera) return;
         const drawing = renderer.getDrawingBufferSize(this.drawing);
-        this.setSize(drawing.x, drawing.y);
+        const resized = this.setSize(drawing.x, drawing.y);
         camera.updateMatrixWorld();
         const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
-        this.uEye.value.setFromMatrixPosition(camera.matrixWorld);
-        this.uRight.value.setFromMatrixColumn(camera.matrixWorld, 0).normalize()
-            .multiplyScalar(tanV * camera.aspect);
-        this.uUp.value.setFromMatrixColumn(camera.matrixWorld, 1).normalize().multiplyScalar(tanV);
-        this.uForward.value.setFromMatrixColumn(camera.matrixWorld, 2).normalize().negate();
+        const { aim } = this;
+        aim.eye.setFromMatrixPosition(camera.matrixWorld);
+        aim.right.setFromMatrixColumn(camera.matrixWorld, 0).normalize().multiplyScalar(tanV * camera.aspect);
+        aim.up.setFromMatrixColumn(camera.matrixWorld, 1).normalize().multiplyScalar(tanV);
+        aim.forward.setFromMatrixColumn(camera.matrixWorld, 2).normalize().negate();
+        const now = this.clock();
+        if (!resized && this.marchHolds(now, aim)) return;
+        this.marchedAt = now;
+        this.uEye.value.copy(aim.eye);
+        this.uRight.value.copy(aim.right);
+        this.uUp.value.copy(aim.up);
+        this.uForward.value.copy(aim.forward);
+        this.uRightBack.value.copy(aim.right).divideScalar(aim.right.lengthSq());
+        this.uUpBack.value.copy(aim.up).divideScalar(aim.up.lengthSq());
         const previous = renderer.getRenderTarget();
         try {
             renderer.setRenderTarget(this.target);

@@ -9,7 +9,8 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { REST_RIG, ThermalBloomWorld, fovForAspect } from '../../src/themes/thermal-bloom/thermal-bloom-world.js';
 import {
-    BURST_CODE, BURST_KIND, BURST_SLOTS, VAPOUR_KIND, VAPOUR_ROWS_PER, VAPOUR_SLOTS, vapourCode, vapourDecode,
+    BURST_CODE, BURST_KIND, BURST_SLOTS, PLUME_KIND, PLUME_REACH, STEAM_SLOTS, VAPOUR_KIND, VAPOUR_MIN_HEIGHT,
+    VAPOUR_MIN_RADIUS, VAPOUR_ROWS_PER, VAPOUR_SLOTS, bloomReach, plumeReach, vapourCode, vapourDecode,
 } from '../../src/themes/thermal-bloom/thermal-bloom-core.js';
 import { bakeVapourNoise } from '../../src/themes/thermal-bloom/thermal-bloom-bake.js';
 import { burstCode } from '../../src/themes/thermal-bloom/thermal-bloom-bursts.js';
@@ -266,5 +267,135 @@ describe('Thermal Bloom vapour: the bodies the world writes', () => {
         expect(far.cell / near.cell).toBeLessThan((range(far) / range(near)) * 1.2);
         // …and never the ground's foreshortened depth (the old measure grew far faster).
         expect(far.cell).toBeLessThan(far.perRow);
+    });
+});
+
+describe('Thermal Bloom: the bounds the shaders test before they read a row', () => {
+    /** Every live body's box holds its foot and each node of its curved axis, a radius wide. */
+    function expectBoxesHoldBodies(world) {
+        const rows = world.u.tables.vapour;
+        const n = world.u.vapourCount.value;
+        expect(n).toBeGreaterThan(0);
+        for (let i = 0; i < n; i++) {
+            const o = i * VAPOUR_ROWS_PER;
+            const A = rows[o];
+            const B = rows[o + 1];
+            const lo = rows[o + 6];
+            const hi = rows[o + 7];
+            const r = Math.max(B.x, B.y, VAPOUR_MIN_RADIUS);
+            const nodes = [[0, 0]];
+            [rows[o + 3], rows[o + 4], rows[o + 5]].forEach((D) => nodes.push([D.x, D.y], [D.z, D.w]));
+            nodes.forEach(([dx, dz]) => {
+                expect(lo.x).toBeLessThanOrEqual(A.x + dx - r + 1e-6);
+                expect(hi.x).toBeGreaterThanOrEqual(A.x + dx + r - 1e-6);
+                expect(lo.z).toBeLessThanOrEqual(A.z + dz - r + 1e-6);
+                expect(hi.z).toBeGreaterThanOrEqual(A.z + dz + r - 1e-6);
+            });
+            expect(lo.y).toBeCloseTo(A.y, 6);
+            expect(hi.y).toBeCloseTo(A.y + Math.max(A.w, VAPOUR_MIN_HEIGHT), 6);
+        }
+    }
+
+    it('stands every body in a box that holds its whole curved axis, at rest and through play', () => {
+        const { world, camera } = makeWorld('High');
+        expectBoxesHoldBodies(world);
+        for (let i = 0; i < 6; i++) {
+            lock(world, { u: 0.1 + i * 0.15, rows: [14 - i, 13 - i], hardDrop: i % 2 === 0, distance: i % 2 === 0 ? 9 : 0 });
+            run(world, camera, 0.4);
+            expectBoxesHoldBodies(world);
+        }
+        // The wind moves the axes every frame: the boxes are this frame's, not the admission's.
+        run(world, camera, 6);
+        expectBoxesHoldBodies(world);
+    });
+
+    it('lays a plume’s shadow from its foot to where its leaning top falls, and rings only a low column', () => {
+        const out = [];
+        // No wind; the sun casts (1.5, 0.5) metres of shadow a metre of height.
+        plumeReach(10, -20, 0, 40, 2, 5, PLUME_KIND.column, 1.5, 0.5, 0, 0, out);
+        expect([out[0], out[1]]).toEqual([10, -20]);
+        expect(Math.hypot(out[2], out[3])).toBeCloseTo(1, 9);
+        // (the shade reads the plume to 85 % of its height)
+        expect(out[0] + out[2] * out[4]).toBeCloseTo(10 - 1.5 * 34, 6);
+        expect(out[1] + out[3] * out[4]).toBeCloseTo(-20 - 0.5 * 34, 6);
+        expect(out[5]).toBeGreaterThan(PLUME_REACH * 5);
+        expect(out[6]).toBeGreaterThan(0);
+        const still = out[4];
+        // Wind against the sun's run shortens the shadow's travel; a wider plume widens the band.
+        plumeReach(10, -20, 0, 40, 2, 5, PLUME_KIND.column, 1.5, 0.5, 0.4, 0, out);
+        expect(out[4]).toBeLessThan(still);
+        const narrow = out[5];
+        plumeReach(10, -20, 0, 40, 2, 9, PLUME_KIND.column, 1.5, 0.5, 0.4, 0, out);
+        expect(out[5]).toBeGreaterThan(narrow);
+        // A raised foot starts its shadow further along the sun's run and wets no ground.
+        plumeReach(10, -20, 6, 40, 2, 5, PLUME_KIND.column, 1.5, 0.5, 0, 0, out);
+        expect([out[0], out[1], out[7]]).toEqual([10 - 9, -20 - 3, 6]);
+        expect(out[6]).toBe(0);
+        // The dome and the thread have no ring of their own.
+        [PLUME_KIND.dome, PLUME_KIND.thread].forEach((kind) => {
+            plumeReach(10, -20, 0, 40, 2, 5, kind, 1.5, 0.5, 0, 0, out);
+            expect(out[6]).toBe(0);
+        });
+        // A sun overhead in still air: no travel, and still a direction to measure along.
+        plumeReach(0, 0, 0, 40, 2, 5, PLUME_KIND.column, 0, 0, 0, 0, out);
+        expect(out[4]).toBe(0);
+        expect(Math.hypot(out[2], out[3])).toBe(1);
+        out.forEach((v) => expect(Number.isFinite(v)).toBe(true));
+    });
+
+    it('writes each standing plume’s reach after the plumes’ own rows', () => {
+        const { world } = makeWorld('High');
+        const rows = world.u.tables.plumes;
+        const n = world.u.steamCount.value;
+        expect(n).toBeGreaterThan(0);
+        expect(rows).toHaveLength(STEAM_SLOTS * 4);
+        for (let i = 0; i < n; i++) {
+            const A = rows[i * 2];
+            const R0 = rows[STEAM_SLOTS * 2 + i * 2];
+            const R1 = rows[STEAM_SLOTS * 2 + i * 2 + 1];
+            expect(Math.hypot(R0.z, R0.w)).toBeCloseTo(1, 6);
+            expect(R1.x).toBeGreaterThanOrEqual(0);
+            expect(R1.y).toBeGreaterThan(PLUME_REACH);
+            expect(R1.w).toBe(A.z);
+            expect(Number.isFinite(R0.x + R0.y + R1.x + R1.z)).toBe(true);
+        }
+    });
+
+    it('reaches further for a wider or longer bloom, never under a cell', () => {
+        expect(bloomReach(0, 0)).toBe(bloomReach(1, 1));
+        expect(bloomReach(1, 1)).toBeGreaterThan(1);
+        expect(bloomReach(4, 6)).toBeGreaterThan(bloomReach(3, 6));
+        expect(bloomReach(4, 7)).toBeGreaterThan(bloomReach(4, 6));
+    });
+
+    it('writes where each lock’s bloom can draw, and one circle a side that holds them all', () => {
+        const { world, camera } = makeWorld('High');
+        expect(world.u.bloomBound[0].value.z).toBe(0);
+        expect(world.u.bloomBound[1].value.z).toBe(0);
+        for (let i = 0; i < 6; i++) {
+            lock(world, { u: 0.1 + i * 0.15, rows: [14 - i, 13 - i] });
+            run(world, camera, 0.3);
+        }
+        const n = world.u.bloomCount.value;
+        expect(n).toBeGreaterThan(0);
+        expect(world.blooms).toHaveLength(n);
+        const sides = new Set();
+        world.blooms.forEach((b, i) => {
+            const row = world.u.tables.bloomReach[i];
+            expect([row.x, row.y, row.w]).toEqual([b.x, b.z, b.side]);
+            expect(Math.sqrt(row.z)).toBeGreaterThanOrEqual(bloomReach(b.span, b.length));
+            const bound = world.u.bloomBound[b.side].value;
+            expect(Math.hypot(b.x - bound.x, b.z - bound.y) + Math.sqrt(row.z)).toBeLessThanOrEqual(Math.sqrt(bound.z) + 1e-6);
+            sides.add(b.side);
+        });
+        [0, 1].filter((side) => !sides.has(side)).forEach((side) => {
+            expect(world.u.bloomBound[side].value.z).toBe(0);
+        });
+        // Once the springs have cooled the circles are empty again.
+        run(world, camera, 90);
+        if (world.u.bloomCount.value === 0) {
+            expect(world.u.bloomBound[0].value.z).toBe(0);
+            expect(world.u.bloomBound[1].value.z).toBe(0);
+        }
     });
 });

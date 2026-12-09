@@ -6647,6 +6647,13 @@ export const PLAYGROUND_URL_PARAMETERS = [
             'Off.',
             '1',
         ],
+        [
+            'pace',
+            'Draw the bloom and the sun shafts on every frame (the theme draws them at most 120 times a second).',
+            '0 draws them on every frame.',
+            'Paced.',
+            '0',
+        ],
     ].map(([name, description, values, defaultValue, value]) => ({
         name,
         category: 'Playground',

@@ -174,6 +174,7 @@ function rampWheel(tex, T, wheel) {
  * @param {object} tier  the quality tier
  * @param {object} tex   the world's baked textures (noise, cellular, ramp)
  */
+
 export function createBasin(u, tier, tex) {
     const [rings, spokes] = tier.fan;
     const fan = bakeBasinFan(rings, spokes, { extent: BASIN_EXTENT, poolRadius: IRIS_RADIUS });
@@ -207,6 +208,9 @@ export function createBasin(u, tier, tex) {
         // Metres a pixel covers here (grazing angles stretch it): fine terms fade by it.
         const foot = dist.mul(u.pixelAngle).div(max(V.y, 0.12)).toVar();
         const fade = (size) => float(1.0).sub(smoothstep(size * 0.3, size, foot));
+        // The ground's step from a pixel to the next (for a read inside a per-pixel branch).
+        const gPx = dFdx(P.xz).toVar();
+        const gPy = dFdy(P.xz).toVar();
 
         // ── The temperature field ──
         const R = u.irisRadius;
@@ -257,12 +261,12 @@ export function createBasin(u, tier, tex) {
             .add(noiseAt(vec2(lr.mul(2.6).add(1.3), thw.mul(1.3)).div(4.0)).x.sub(0.5).mul(1.4)).toVar();
         const cell = floor(fa);
         const tri = float(1.0).sub(abs(fract(fa).mul(2.0).sub(1.0))).toVar();
-        const strength = smoothstep(0.15, 0.55, tbHash21(vec2(cell, 7.7)));
+        const strength = smoothstep(0.15, 0.55, tbHash21(vec2(cell, 7.7))).toVar();
         const reach = float(LAB.fingerLen).mul(tbHash21(vec2(cell, 9.1)).add(0.45))
             .mul(downness.mul(downness).mul(0.9).add(0.6)).mul(u.reach);
         const alongF = clamp(rs.sub(1.0).div(max(reach, 1e-3)), 0.0, 1.0).toVar();
         // Channels widen downstream (×1.5 … ×3) and never fall below ~2 px across.
-        const widthBase = float(0.2).add(tbHash21(vec2(cell, 3.3)).mul(0.15));
+        const widthBase = float(0.2).add(tbHash21(vec2(cell, 3.3)).mul(0.15)).toVar();
         const width = min(widthBase.mul(alongF.mul(1.8).add(1.0)).add(fwidth(fa).mul(2.5)), 0.85);
         // Downstream a channel braids into threads that part and rejoin.
         const braidP = fa.mul(3.0).add(noiseAt(vec2(lr.mul(5.0), fa.mul(0.7)).div(4.0)).y.mul(1.6));
@@ -273,13 +277,14 @@ export function createBasin(u, tier, tex) {
             smoothstep(float(0.25).sub(braidFw), float(0.75).add(braidFw), braid),
             smoothstep(0.2, 0.6, alongF).mul(0.85).mul(float(1.0).sub(smoothstep(0.12, 0.35, braidFw))),
         );
-        const ridgeA = clamp(tri.sub(float(1.0).sub(width)).div(width), 0.0, 1.0).mul(braided);
+        const ridgeA = clamp(tri.sub(float(1.0).sub(width)).div(width), 0.0, 1.0).mul(braided).toVar();
         const fb = th.mul((LAB.fingers * 1.9) / TAU)
-            .add(noiseAt(vec2(lr.mul(3.1).sub(2.0), th.mul(2.1)).div(4.0)).x.sub(0.5).mul(2.2));
+            .add(noiseAt(vec2(lr.mul(3.1).sub(2.0), th.mul(2.1)).div(4.0)).x.sub(0.5).mul(2.2)).toVar();
         const tri2 = float(1.0).sub(abs(fract(fb).mul(2.0).sub(1.0)));
-        const ridgeB = clamp(tri2.sub(0.8).div(0.2), 0.0, 1.0).mul(float(1.0).sub(smoothstep(0.15, 0.4, fwidth(fb))));
+        const ridgeB = clamp(tri2.sub(0.8).div(0.2), 0.0, 1.0)
+            .mul(float(1.0).sub(smoothstep(0.15, 0.4, fwidth(fb)))).toVar();
         const branchOn = smoothstep(0.3, 0.9, noiseAt(vec2(fb.mul(0.5), lr.mul(2.0).add(5.0)).div(4.0)).y)
-            .mul(smoothstep(0.1, 0.4, alongF));
+            .mul(smoothstep(0.1, 0.4, alongF)).toVar();
         // Fine radial streaks between the channels: the sunray texture of the runoff fan.
         const fc = th.mul((LAB.fingers * 4.7) / TAU)
             .add(noiseAt(vec2(lr.mul(4.3).add(7.0), th.mul(3.3)).div(4.0)).y.sub(0.5).mul(3.0));
@@ -291,17 +296,18 @@ export function createBasin(u, tier, tex) {
         // The near fan: a denser family of thinner, long channels on the downhill side only, so
         // the corner under the camera is crossed by many threads, not two.
         const fd = thw.mul((LAB.fingers * 2.3) / TAU)
-            .add(noiseAt(vec2(lr.mul(3.4).add(4.0), thw.mul(1.7)).div(4.0)).z.sub(0.5).mul(1.8));
+            .add(noiseAt(vec2(lr.mul(3.4).add(4.0), thw.mul(1.7)).div(4.0)).z.sub(0.5).mul(1.8)).toVar();
         const cellD = floor(fd);
         const triD = float(1.0).sub(abs(fract(fd).mul(2.0).sub(1.0)));
         const reachD = float(LAB.fingerLen * 1.15).mul(tbHash21(vec2(cellD, 5.3)).mul(0.8).add(0.5)).mul(u.reach);
-        const alongD = clamp(rs.sub(1.0).div(max(reachD, 1e-3)), 0.0, 1.0);
+        const alongD = clamp(rs.sub(1.0).div(max(reachD, 1e-3)), 0.0, 1.0).toVar();
         const widthD = min(float(0.12).mul(alongD.add(1.0)).add(fwidth(fd).mul(2.0)), 0.7);
         const ridgeD = clamp(triD.sub(float(1.0).sub(widthD)).div(widthD), 0.0, 1.0)
             .mul(smoothstep(0.45, 0.85, downness))
             .mul(smoothstep(0.25, 0.6, tbHash21(vec2(cellD, 8.1))))
             .mul(float(1.0).sub(smoothstep(0.6, 1.0, alongD)))
-            .mul(0.85);
+            .mul(0.85)
+            .toVar();
         const ridge = max(max(ridgeA.mul(sqrt(ridgeA)), ridgeB.mul(sqrt(ridgeB)).mul(branchOn).mul(0.8)), ridgeD)
             .toVar();
         const onMats = smoothstep(1.0, 1.04, rs).toVar();
@@ -310,25 +316,28 @@ export function createBasin(u, tier, tex) {
         // The streaks carry a little warmth out to about twice the channels' mean reach.
         const streakT = streak.mul(onMats).mul(float(1.0).sub(smoothstep(1.3, 2.2, rs))).mul(0.08);
         // Hot water carries the warmer bands out along the channel (never into the water's colours).
-        const runHot = float(1.0).sub(smoothstep(0.5, 1.0, alongF));
+        const runHot = float(1.0).sub(smoothstep(0.5, 1.0, alongF)).toVar();
         const Tpre = T.toVar();
         const lifted = min(T.add(finger.mul(0.5).mul(runHot)), max(T, 0.66));
         T.assign(mix(T, lifted, onMats));
         // The snow line follows the smooth field (never the streaks or the micro-texture, which
         // would speckle it), and only the channels at least ~1.5 px across keep it open: snow
         // fills the sub-pixel ones, which would otherwise draw dotted chains across the white.
-        const pxA = widthBase.mul(alongF.mul(1.8).add(1.0)).div(max(fwidth(fa), 1e-5));
-        const pxB = float(0.2).div(max(fwidth(fb), 1e-5));
-        const pxD = float(0.12).mul(alongD.add(1.0)).div(max(fwidth(fd), 1e-5));
-        const ridgeSnow = max(
-            max(
-                ridgeA.mul(sqrt(ridgeA)).mul(smoothstep(1.0, 2.5, pxA)),
-                ridgeB.mul(sqrt(ridgeB)).mul(branchOn).mul(0.8).mul(smoothstep(1.0, 2.5, pxB)),
-            ),
-            ridgeD.mul(smoothstep(1.0, 2.5, pxD)),
-        );
-        const fingerSnow = ridgeSnow.mul(strength).mul(float(1.0).sub(smoothstep(0.55, 1.0, alongF))).mul(onMats);
-        const Tsmooth = mix(Tpre, min(Tpre.add(fingerSnow.mul(0.5).mul(runHot)), max(Tpre, 0.66)), onMats).toVar();
+        // (worked out only under snow: see the snow's own branch below)
+        const smoothField = () => {
+            const pxA = widthBase.mul(alongF.mul(1.8).add(1.0)).div(max(fwidth(fa), 1e-5));
+            const pxB = float(0.2).div(max(fwidth(fb), 1e-5));
+            const pxD = float(0.12).mul(alongD.add(1.0)).div(max(fwidth(fd), 1e-5));
+            const ridgeSnow = max(
+                max(
+                    ridgeA.mul(sqrt(ridgeA)).mul(smoothstep(1.0, 2.5, pxA)),
+                    ridgeB.mul(sqrt(ridgeB)).mul(branchOn).mul(0.8).mul(smoothstep(1.0, 2.5, pxB)),
+                ),
+                ridgeD.mul(smoothstep(1.0, 2.5, pxD)),
+            );
+            const fingerSnow = ridgeSnow.mul(strength).mul(float(1.0).sub(smoothstep(0.55, 1.0, alongF))).mul(onMats);
+            return mix(Tpre, min(Tpre.add(fingerSnow.mul(0.5).mul(runHot)), max(Tpre, 0.66)), onMats);
+        };
         T.addAssign(streakT);
         // The channel's margin: a lighter, drier lip either side of the wet core.
         const margin = clamp(ridgeA.mul(4.0), 0.0, 1.0).sub(ridgeA.mul(ridgeA).mul(4.0)).max(0.0)
@@ -404,7 +413,7 @@ export function createBasin(u, tier, tex) {
             .add(noise(P.xz.mul(1.1 / 16)).z.sub(0.5).mul(0.6).mul(fade(0.6)));
         albedo.mulAssign(float(1.0).add(mottle.mul(0.22).mul(onMats)));
         // Dead mats give way to sinter in patches with ragged edges, not in a smooth gradient.
-        const dryN = noise(P.xz.mul(0.05 / 4)).w.add(noise(P.xz.mul(0.21 / 4)).x.mul(0.5)).div(1.5);
+        const dryN = noise(P.xz.mul(0.05 / 4)).w.add(noise(P.xz.mul(0.21 / 4)).x.mul(0.5)).div(1.5).toVar();
         const dryAll = smoothstep(0.42, 0.58, clamp(float(0.21).sub(T).div(0.16), 0.0, 1.0).add(dryN.sub(0.5).mul(0.7)))
             .toVar();
 
@@ -416,7 +425,7 @@ export function createBasin(u, tier, tex) {
         const pr = vec2(P.x.mul(0.8).sub(P.z.mul(0.6)), P.x.mul(0.6).add(P.z.mul(0.8)));
         const pq = vec2(P.x.mul(0.34).add(P.z.mul(0.94)), P.z.mul(0.34).sub(P.x.mul(0.94)));
         const flatsN = noise(pq.mul(0.016 / 4)).x.mul(0.6).add(noise(pr.mul(0.0123 / 4)).y.mul(0.4))
-            .add(noise(pr.mul(0.09 / 4)).y.sub(0.5).mul(0.25));
+            .add(noise(pr.mul(0.09 / 4)).y.sub(0.5).mul(0.25)).toVar();
         const flats = smoothstep(0.3, 0.72, flatsN);
         const dry = dryAll.mul(float(1.0).sub(u.snow));
         albedo.assign(mix(albedo, mix(vec3(0.53, 0.51, 0.47), vec3(0.68, 0.66, 0.6), flats), dry));
@@ -440,68 +449,75 @@ export function createBasin(u, tier, tex) {
         albedo.mulAssign(float(1.0).add(noise(pq.mul(0.05 / 4)).z.sub(0.5).mul(0.16).mul(dryAll)));
         // Snow lies on everything but the warm ground (Deep Cold: the bands sit in a white field;
         // the thaw leaves only patches). The fingers' warm water keeps their channels open.
-        const snowN = flatsN.add(dryN.sub(0.5).mul(0.6));
-        // Drifts: crisp, lobed edges (a finer octave scallops them), each edge rimmed with a thin
-        // blue lip where the drift's lip shades itself.
-        const snowLine = float(1.3).sub(u.snow);
-        const drift = snowN.add(0.5).add(noise(pq.mul(0.06 / 4).add(0.21)).z.sub(0.5).mul(0.14));
-        // (a wide, ragged margin: the warm water melts the snow back into grey slush, never a
-        // knife edge along a channel)
-        const meltEdge = Tsmooth.add(snowN.sub(0.5).mul(0.06))
-            .add(noise(pq.mul(0.11 / 4).add(0.63)).y.sub(0.5).mul(0.05));
-        const snowCover = smoothstep(0.43, 0.27, meltEdge)
-            .mul(smoothstep(snowLine, snowLine.add(0.05), drift))
-            .mul(step(0.001, u.snow))
-            .toVar();
-        const driftLip = float(1.0).sub(smoothstep(snowLine.add(0.05), snowLine.add(0.16), drift));
-        const slush = snowCover.mul(float(1.0).sub(snowCover)).mul(4.0).mul(step(0.001, u.snow));
-        albedo.assign(mix(albedo, vec3(0.5, 0.53, 0.55), slush.mul(0.4)));
-        const snowCol = mix(vec3(0.8, 0.82, 0.86), vec3(0.5, 0.58, 0.72), driftLip.mul(0.6));
-        albedo.assign(mix(albedo, snowCol, snowCover));
+        // (a branch on the season: no snow, no work)
+        const snowCover = float(0.0).toVar();
+        If(u.snow.greaterThan(0.001), () => {
+            const snowN = flatsN.add(dryN.sub(0.5).mul(0.6));
+            // Drifts: crisp, lobed edges (a finer octave scallops them), each edge rimmed with a thin
+            // blue lip where the drift's lip shades itself.
+            const snowLine = float(1.3).sub(u.snow);
+            const drift = snowN.add(0.5).add(noise(pq.mul(0.06 / 4).add(0.21)).z.sub(0.5).mul(0.14));
+            // (a wide, ragged margin: the warm water melts the snow back into grey slush, never a
+            // knife edge along a channel)
+            const meltEdge = smoothField().add(snowN.sub(0.5).mul(0.06))
+                .add(noise(pq.mul(0.11 / 4).add(0.63)).y.sub(0.5).mul(0.05));
+            snowCover.assign(smoothstep(0.43, 0.27, meltEdge).mul(smoothstep(snowLine, snowLine.add(0.05), drift)));
+            const driftLip = float(1.0).sub(smoothstep(snowLine.add(0.05), snowLine.add(0.16), drift));
+            const slush = snowCover.mul(float(1.0).sub(snowCover)).mul(4.0);
+            albedo.assign(mix(albedo, vec3(0.5, 0.53, 0.55), slush.mul(0.4)));
+            const snowCol = mix(vec3(0.8, 0.82, 0.86), vec3(0.5, 0.58, 0.72), driftLip.mul(0.6));
+            albedo.assign(mix(albedo, snowCol, snowCover));
+        });
         // Jewel pools on the far apron: lime acid, champagne (a wide orange rim, fizzing), milky
         // opal — small, crisp, lobed, each its own water and rim.
         const jewelWater = float(0.0).toVar();
         const jewelLight = vec3(0.0).toVar();
         for (let j = 0; j < 3; j++) {
             const J = u.jewels.element(j);
-            const jd = length(P.xz.sub(J.xy)).div(max(J.z, 1.0))
-                .add(noise(P.xz.div(J.z.mul(0.9).add(1.0))).x.sub(0.5).mul(0.25));
-            const jfw = max(fwidth(jd), 1e-3);
-            const inside = float(1.0).sub(smoothstep(float(0.95).sub(jfw), float(0.95).add(jfw), jd));
-            const isLime = step(abs(J.w.sub(0.0)), 0.5);
-            const isCham = step(abs(J.w.sub(1.0)), 0.5);
-            const isOpal = step(abs(J.w.sub(2.0)), 0.5);
-            const water = vec3(0.4, 0.58, 0.1).mul(isLime).add(vec3(0.36, 0.5, 0.48).mul(isCham))
-                .add(vec3(0.58, 0.74, 0.84).mul(isOpal));
-            // The rims are lobed (never a constant-width ring): wider where the overflow runs.
-            const rimLobe = noise(P.xz.div(J.z.mul(0.7).add(1.0)).add(0.37)).y.sub(0.5).mul(0.5);
-            const rimOuter = mix(float(1.25), float(1.75), isCham)
-                .add(rimLobe.mul(mix(float(0.15), float(0.4), isCham)));
-            const rim = smoothstep(0.9, 1.0, jd).mul(float(1.0).sub(smoothstep(float(1.05), rimOuter, jd)));
-            // Lime and champagne rims are sinter and mats; the opal's is dark wet sinter, so the
-            // pale pool separates from the pale flats.
-            const rimMat = mix(vec3(0.8, 0.8, 0.72), vec3(0.78, 0.33, 0.06), isCham);
-            const rimCol = mix(rimMat, vec3(0.36, 0.36, 0.33), isOpal);
-            albedo.assign(mix(albedo, rimCol, rim.mul(mix(float(0.55), float(0.9), isCham))));
-            // A crisp collar of fresh white sinter where the water meets its rim.
-            const collar = smoothstep(float(0.93).sub(jfw), 0.95, jd)
-                .mul(float(1.0).sub(smoothstep(1.0, float(1.06).add(jfw), jd)));
-            albedo.assign(mix(albedo, vec3(0.9, 0.88, 0.81), collar.mul(0.85)));
-            // Deeper toward the middle: the water darkens and saturates where it is deepest.
-            const deep = float(1.0).sub(smoothstep(0.05, 0.9, jd));
-            const waterDeep = water.mul(float(1.0).sub(deep.mul(0.6)))
-                .add(water.sub(tbLuma(water)).mul(deep.mul(0.35)));
-            albedo.assign(mix(albedo, waterDeep, inside));
-            // (its own light as the day's falls: brightest where it is deepest)
-            jewelLight.addAssign(water.mul(inside).mul(deep.mul(0.7).add(0.3)));
-            // The champagne pool fizzes: beads breaking all over it, a twinkling froth.
-            const fizzCell = floor(P.xz.div(0.9)).add(floor(u.time.mul(7.0)).mul(vec2(3.7, 1.3)));
-            const fizz = smoothstep(0.8, 0.95, tbHash21(fizzCell)).mul(0.6).add(0.12);
-            albedo.assign(mix(albedo, vec3(0.86, 0.85, 0.8), fizz.mul(inside).mul(isCham)));
-            // A sheen that grows toward the pool's far side, where the view grazes the water.
-            const viewXZ = normalize(P.xz.sub(u.camPos.xz));
-            const farSide = clamp(dot(P.xz.sub(J.xy), viewXZ).div(max(J.z, 1.0)), -1.0, 1.0);
-            jewelWater.assign(max(jewelWater, inside.mul(smoothstep(-0.7, 0.95, farSide)).mul(0.85)));
+            // (a pool, its rim and its collar reach under two of its radii, and a pixel's own width
+            // further where the view grazes: nothing of it is worked out beyond that)
+            const jOff = P.xz.sub(J.xy).toVar();
+            const jReach = max(J.z, 1.0).mul(2.3).add(foot.mul(1.5));
+            If(dot(jOff, jOff).lessThan(jReach.mul(jReach)), () => {
+                const jd = length(P.xz.sub(J.xy)).div(max(J.z, 1.0))
+                    .add(noise(P.xz.div(J.z.mul(0.9).add(1.0))).x.sub(0.5).mul(0.25));
+                const jfw = max(fwidth(jd), 1e-3);
+                const inside = float(1.0).sub(smoothstep(float(0.95).sub(jfw), float(0.95).add(jfw), jd));
+                const isLime = step(abs(J.w.sub(0.0)), 0.5);
+                const isCham = step(abs(J.w.sub(1.0)), 0.5);
+                const isOpal = step(abs(J.w.sub(2.0)), 0.5);
+                const water = vec3(0.4, 0.58, 0.1).mul(isLime).add(vec3(0.36, 0.5, 0.48).mul(isCham))
+                    .add(vec3(0.58, 0.74, 0.84).mul(isOpal));
+                // The rims are lobed (never a constant-width ring): wider where the overflow runs.
+                const rimLobe = noise(P.xz.div(J.z.mul(0.7).add(1.0)).add(0.37)).y.sub(0.5).mul(0.5);
+                const rimOuter = mix(float(1.25), float(1.75), isCham)
+                    .add(rimLobe.mul(mix(float(0.15), float(0.4), isCham)));
+                const rim = smoothstep(0.9, 1.0, jd).mul(float(1.0).sub(smoothstep(float(1.05), rimOuter, jd)));
+                // Lime and champagne rims are sinter and mats; the opal's is dark wet sinter, so the
+                // pale pool separates from the pale flats.
+                const rimMat = mix(vec3(0.8, 0.8, 0.72), vec3(0.78, 0.33, 0.06), isCham);
+                const rimCol = mix(rimMat, vec3(0.36, 0.36, 0.33), isOpal);
+                albedo.assign(mix(albedo, rimCol, rim.mul(mix(float(0.55), float(0.9), isCham))));
+                // A crisp collar of fresh white sinter where the water meets its rim.
+                const collar = smoothstep(float(0.93).sub(jfw), 0.95, jd)
+                    .mul(float(1.0).sub(smoothstep(1.0, float(1.06).add(jfw), jd)));
+                albedo.assign(mix(albedo, vec3(0.9, 0.88, 0.81), collar.mul(0.85)));
+                // Deeper toward the middle: the water darkens and saturates where it is deepest.
+                const deep = float(1.0).sub(smoothstep(0.05, 0.9, jd));
+                const waterDeep = water.mul(float(1.0).sub(deep.mul(0.6)))
+                    .add(water.sub(tbLuma(water)).mul(deep.mul(0.35)));
+                albedo.assign(mix(albedo, waterDeep, inside));
+                // (its own light as the day's falls: brightest where it is deepest)
+                jewelLight.addAssign(water.mul(inside).mul(deep.mul(0.7).add(0.3)));
+                // The champagne pool fizzes: beads breaking all over it, a twinkling froth.
+                const fizzCell = floor(P.xz.div(0.9)).add(floor(u.time.mul(7.0)).mul(vec2(3.7, 1.3)));
+                const fizz = smoothstep(0.8, 0.95, tbHash21(fizzCell)).mul(0.6).add(0.12);
+                albedo.assign(mix(albedo, vec3(0.86, 0.85, 0.8), fizz.mul(inside).mul(isCham)));
+                // A sheen that grows toward the pool's far side, where the view grazes the water.
+                const viewXZ = normalize(P.xz.sub(u.camPos.xz));
+                const farSide = clamp(dot(P.xz.sub(J.xy), viewXZ).div(max(J.z, 1.0)), -1.0, 1.0);
+                jewelWater.assign(max(jewelWater, inside.mul(smoothstep(-0.7, 0.95, farSide)).mul(0.85)));
+            });
         }
 
         // The locks' blooms on the Iris's side (§3.7): a hot surge runs out of a runoff channel and
@@ -519,26 +535,29 @@ export function createBasin(u, tier, tex) {
             start: int(0), end: u.rosetteCount, type: 'int', condition: '<', name: 'ro',
         }, ({ ro }) => {
             const R0 = u.events.element(ro.add(EVENT_ROWS.rosettes));
-            const off = P.xz.sub(R0.xy);
-            const rd = length(off).div(max(R0.w, 1.0).mul(2.0));
-            const tear = noise(off.div(1.4).add(R0.xy.mul(0.31))).z.sub(0.5);
-            // Two arms of a spiral that winds about a turn and a half out to its rim.
-            const arms = fract(atan(off.y, off.x).div(TAU).mul(2.0).sub(rd.mul(1.5))
-                .add(tear.mul(0.3)));
-            const armD = abs(arms.sub(0.5)).mul(2.0);
-            const armW = mix(float(0.6), float(0.26), clamp(rd, 0.0, 1.0)).add(tear.mul(0.32));
-            const aa = max(fwidth(armD), 0.02);
-            const inArm = smoothstep(armW.add(aa), armW.sub(aa), armD);
-            const age = u.time.sub(R0.z);
-            const heal = step(0.0, age).mul(smoothstep(0.0, 0.6, age))
-                .mul(float(1.0).sub(smoothstep(ROSETTE_LIFE * 0.4, ROSETTE_LIFE, age)));
-            const reachR = float(1.0).add(tear.mul(0.35));
-            const disc = float(1.0).sub(smoothstep(reachR.mul(0.78), reachR, rd));
-            const core = float(1.0).sub(smoothstep(0.08, 0.16, rd));
-            rosette.assign(max(rosette, max(inArm.mul(disc), core).mul(heal)));
-            const rimD = armD.sub(armW).div(aa.mul(1.3));
-            rosetteRim.assign(max(rosetteRim, exp(rimD.mul(rimD).negate()).mul(disc).mul(smoothstep(0.1, 0.18, rd))
-                .mul(heal)));
+            const off = P.xz.sub(R0.xy).toVar();
+            const rd = length(off).div(max(R0.w, 1.0).mul(2.0)).toVar();
+            // (its torn rim reaches 1.18 of its radius at most)
+            If(rd.lessThan(1.3), () => {
+                const tear = noise(off.div(1.4).add(R0.xy.mul(0.31))).z.sub(0.5);
+                // Two arms of a spiral that winds about a turn and a half out to its rim.
+                const arms = fract(atan(off.y, off.x).div(TAU).mul(2.0).sub(rd.mul(1.5))
+                    .add(tear.mul(0.3)));
+                const armD = abs(arms.sub(0.5)).mul(2.0);
+                const armW = mix(float(0.6), float(0.26), clamp(rd, 0.0, 1.0)).add(tear.mul(0.32));
+                const aa = max(fwidth(armD), 0.02);
+                const inArm = smoothstep(armW.add(aa), armW.sub(aa), armD);
+                const age = u.time.sub(R0.z);
+                const heal = step(0.0, age).mul(smoothstep(0.0, 0.6, age))
+                    .mul(float(1.0).sub(smoothstep(ROSETTE_LIFE * 0.4, ROSETTE_LIFE, age)));
+                const reachR = float(1.0).add(tear.mul(0.35));
+                const disc = float(1.0).sub(smoothstep(reachR.mul(0.78), reachR, rd));
+                const core = float(1.0).sub(smoothstep(0.08, 0.16, rd));
+                rosette.assign(max(rosette, max(inArm.mul(disc), core).mul(heal)));
+                const rimD = armD.sub(armW).div(aa.mul(1.3));
+                rosetteRim.assign(max(rosetteRim, exp(rimD.mul(rimD).negate()).mul(disc).mul(smoothstep(0.1, 0.18, rd))
+                    .mul(heal)));
+            });
         });
         albedo.assign(mix(albedo, vec3(0.7, 0.66, 0.55), clamp(rosette, 0.0, 1.0).mul(0.78)));
         albedo.mulAssign(float(1.0).sub(rosetteRim.mul(0.5)));
@@ -601,32 +620,41 @@ export function createBasin(u, tier, tex) {
         const perH = length(u.sunDir.xz).div(max(u.sunDir.y, 0.08)).mul(u.shadowLong);
         for (let i = 0; i < SNAG_SHADOWS; i++) {
             const S = u.snags.element(i);
-            const sRel = P.xz.sub(S.xy);
-            const along = dot(sRel, sdir);
+            const sRel = P.xz.sub(S.xy).toVar();
+            const along = dot(sRel, sdir).toVar();
             const L = S.z.mul(perH);
-            const f = along.div(max(L, 1e-3));
-            // (it wavers over the ground's relief, and softens away from the foot)
-            const waver = noise(vec2(along.div(6.0), i * 0.31 + 0.17)).x.sub(0.5);
-            const side = sRel.x.mul(sdir.y).sub(sRel.y.mul(sdir.x)).add(waver.mul(S.w).mul(1.4));
-            const w = S.w.mul(mix(float(1.15), float(0.32), clamp(f, 0.0, 1.0)));
-            const pxS = fwidth(side).add(0.02).add(w.mul(clamp(f, 0.0, 1.0)).mul(0.5));
-            const trunk = float(1.0).sub(smoothstep(w.sub(pxS), w.add(pxS), abs(side)));
-            // Branch strokes up its upper two thirds, slanting up and out, one side or the other,
-            // irregular: some heights bare, each its own slant and reach.
-            const segP = f.mul(11.0).add(i * 0.37);
-            const hs = fract(sin(floor(segP).mul(7.13).add(i * 2.9)).mul(43758.5453));
-            const seg = segP.add(side.div(max(S.z, 1.0)).mul(hs.mul(3.0).add(0.8)));
-            const segId = floor(seg);
-            const hb = fract(sin(segId.mul(12.9898).add(i * 4.1)).mul(43758.5453));
-            const stub = S.z.mul(hb.mul(0.16).add(0.05)).mul(float(1.2).sub(f));
-            const stroke = float(1.0).sub(smoothstep(0.04, 0.1 + 0.04, abs(fract(seg).sub(0.5))))
-                .mul(float(1.0).sub(smoothstep(stub.mul(0.7), stub, abs(side))))
-                .mul(step(0.0, side.mul(hb.sub(0.5))))
-                .mul(step(0.3, fract(hb.mul(5.7))))
-                .mul(smoothstep(0.26, 0.32, f));
-            const inS = max(trunk, stroke.mul(0.7)).mul(step(0.0, along)).mul(float(1.0).sub(smoothstep(0.9, 1.0, f)))
-                .mul(step(0.001, S.w));
-            snagT.mulAssign(float(1.0).sub(inS.mul(0.88)));
+            const f = along.div(max(L, 1e-3)).toVar();
+            const flatSide = sRel.x.mul(sdir.y).sub(sRel.y.mul(sdir.x)).toVar();
+            // (a shadow lies from its foot to its tip, no wider than the trunk and its waver, its
+            // longest branch, and the pixel's own width: nothing of it is worked out beyond)
+            const sideReach = S.w.mul(2.6).add(S.z.mul(0.26)).add(foot.mul(2.0)).add(0.3);
+            const reached = S.w.greaterThan(0.001).and(along.greaterThan(-0.5)).and(f.lessThan(1.02))
+                .and(abs(flatSide).lessThan(sideReach));
+            If(reached, () => {
+                // (it wavers over the ground's relief, and softens away from the foot)
+                const waver = noise(vec2(along.div(6.0), i * 0.31 + 0.17)).x.sub(0.5);
+                const side = flatSide.add(waver.mul(S.w).mul(1.4)).toVar();
+                const w = S.w.mul(mix(float(1.15), float(0.32), clamp(f, 0.0, 1.0)));
+                const pxS = fwidth(side).add(0.02).add(w.mul(clamp(f, 0.0, 1.0)).mul(0.5));
+                const trunk = float(1.0).sub(smoothstep(w.sub(pxS), w.add(pxS), abs(side)));
+                // Branch strokes up its upper two thirds, slanting up and out, one side or the other,
+                // irregular: some heights bare, each its own slant and reach.
+                const segP = f.mul(11.0).add(i * 0.37);
+                const hs = fract(sin(floor(segP).mul(7.13).add(i * 2.9)).mul(43758.5453));
+                const seg = segP.add(side.div(max(S.z, 1.0)).mul(hs.mul(3.0).add(0.8)));
+                const segId = floor(seg);
+                const hb = fract(sin(segId.mul(12.9898).add(i * 4.1)).mul(43758.5453));
+                const stub = S.z.mul(hb.mul(0.16).add(0.05)).mul(float(1.2).sub(f));
+                const stroke = float(1.0).sub(smoothstep(0.04, 0.1 + 0.04, abs(fract(seg).sub(0.5))))
+                    .mul(float(1.0).sub(smoothstep(stub.mul(0.7), stub, abs(side))))
+                    .mul(step(0.0, side.mul(hb.sub(0.5))))
+                    .mul(step(0.3, fract(hb.mul(5.7))))
+                    .mul(smoothstep(0.26, 0.32, f));
+                const inS = max(trunk, stroke.mul(0.7)).mul(step(0.0, along))
+                    .mul(float(1.0).sub(smoothstep(0.9, 1.0, f)))
+                    .mul(step(0.001, S.w));
+                snagT.mulAssign(float(1.0).sub(inS.mul(0.88)));
+            });
         }
         // (a sun under the horizon casts none of them: the hour holds the shadows)
         const shadowT = mix(float(1.0), exp(shade.mul(u.steam).mul(-1.55)).mul(snagT), u.shadowHold).toVar();
@@ -645,30 +673,36 @@ export function createBasin(u, tier, tex) {
         // Four lines flood the apron (§3.10): a sheet of water surges out of the Iris over the first
         // second or so (farther down the fingers), its sheen running outward in ripples at 4 m/s
         // behind a bright wet leading edge; it drains from the outside in over 8 s.
-        const floodAge = u.time.sub(u.floodAt);
-        const fromIris = length(P.xz.sub(u.irisCentre));
-        const beyond = fromIris.sub(IRIS_RADIUS);
-        const surgeOut = float(1.0).sub(exp(max(floodAge, 0.0).div(-0.9)));
-        const floodReach = surgeOut.mul(float(IRIS_RADIUS * 1.8).add(finger.mul(IRIS_RADIUS)))
-            .mul(float(1.0).sub(smoothstep(4.0, 12.0, floodAge)))
-            .add(noise(P.xz.div(16.0)).y.sub(0.5).mul(14.0));
-        const floodLive = step(0.0, floodAge).mul(step(floodAge, 12.5)).mul(smoothstep(-2.0, 2.0, beyond));
-        const flood = smoothstep(floodReach.add(2.5), floodReach.sub(2.5), beyond).mul(floodLive).toVar();
-        // The sheen runs out in broken swells (their phase warped, their crests patchy), never rings.
-        const ripple = sin(beyond.sub(floodAge.mul(4.0)).mul(TAU / 9.0).add(noise(P.xz.div(18.0)).x.mul(7.0)))
-            .mul(0.5).add(0.5)
-            .mul(smoothstep(0.35, 0.65, noise(P.xz.div(26.0).add(5.1)).y));
-        const floodLine = beyond.sub(floodReach).div(1.4);
-        const floodFront = exp(floodLine.mul(floodLine).negate()).mul(floodLive)
-            .mul(float(1.0).sub(smoothstep(2.5, 4.5, floodAge)));
+        const floodAge = u.time.sub(u.floodAt).toVar();
+        // (a branch on the event: nothing of it at rest)
+        const flood = float(0.0).toVar();
+        const floodFront = float(0.0).toVar();
+        const floodSheen = float(0.0).toVar();
+        If(floodAge.greaterThanEqual(0.0).and(floodAge.lessThanEqual(12.5)), () => {
+            const fromIris = length(P.xz.sub(u.irisCentre));
+            const beyond = fromIris.sub(IRIS_RADIUS);
+            const surgeOut = float(1.0).sub(exp(max(floodAge, 0.0).div(-0.9)));
+            const floodReach = surgeOut.mul(float(IRIS_RADIUS * 1.8).add(finger.mul(IRIS_RADIUS)))
+                .mul(float(1.0).sub(smoothstep(4.0, 12.0, floodAge)))
+                .add(noise(P.xz.div(16.0)).y.sub(0.5).mul(14.0));
+            const floodLive = smoothstep(-2.0, 2.0, beyond).toVar();
+            flood.assign(smoothstep(floodReach.add(2.5), floodReach.sub(2.5), beyond).mul(floodLive));
+            // The sheen runs out in broken swells (their phase warped, their crests patchy), never rings.
+            const ripple = sin(beyond.sub(floodAge.mul(4.0)).mul(TAU / 9.0).add(noise(P.xz.div(18.0)).x.mul(7.0)))
+                .mul(0.5).add(0.5)
+                .mul(smoothstep(0.35, 0.65, noise(P.xz.div(26.0).add(5.1)).y));
+            const floodLine = beyond.sub(floodReach).div(1.4);
+            floodFront.assign(exp(floodLine.mul(floodLine).negate()).mul(floodLive)
+                .mul(float(1.0).sub(smoothstep(2.5, 4.5, floodAge))));
+            floodSheen.assign(flood.mul(ripple.mul(0.5).add(0.3)).add(floodFront.mul(0.9)));
+        });
         // Wet rock under the sheet: darker and more saturated.
         const gLuma = tbLuma(ground);
         ground.assign(ground.mul(float(1.0).sub(flood.mul(0.42))).add(ground.sub(gLuma).mul(flood.mul(0.3))));
         const ventWet = clamp(plumeShade.vent, 0.0, 1.0);
         ground.mulAssign(float(1.0).sub(ventWet.mul(0.4)));
         const sheenMask = wet.mul(smoothstep(0.3, 0.8, flow).mul(0.7).add(0.5)).add(lipR.mul(0.8)).add(sheet.mul(0.5))
-            .add(flood.mul(ripple.mul(0.5).add(0.3)))
-            .add(floodFront.mul(0.9))
+            .add(floodSheen)
             .add(ventWet.mul(0.7))
             .add(jewelWater)
             .add(fringe.mul(0.8))
@@ -688,13 +722,18 @@ export function createBasin(u, tier, tex) {
         // a ripple tilts them up, silver toward the horizon), darkening the stone under them.
         // (a gust's front roughens them as it crosses: a cat's-paw running over the water)
         const gustG = tbGustBand(u, P.xz).toVar();
-        const ripN = noise(P.xz.div(7.0).add(vec2(u.time.mul(0.01), 0.0)));
-        const ripA = gustG.mul(0.36).add(0.12);
-        const Ns = normalize(vec3(ripN.z.sub(0.5).mul(ripA), 1.0, ripN.w.sub(0.5).mul(ripA)));
-        const sheetFres = tbSchlick(max(dot(Ns, V), 0.0), float(0.02));
-        const sheetSky = tbSky(u, reflect(V.negate(), Ns));
-        const sheetRefl = sheetSky.mul(vec3(1.0, 0.95, 0.86)).mul(sheetFres.mul(0.6).add(0.05));
-        ground.assign(mix(ground, ground.mul(0.62).add(sheetRefl), sheet.mul(0.75)));
+        If(sheet.greaterThan(0.0), () => {
+            // (a sheet's edge is a pixel wide in the far field, so its neighbours may not run this
+            // branch: the read takes the ground's own derivatives, pinned before it)
+            const ripN = texture(tex.noise, P.xz.div(7.0).add(vec2(u.time.mul(0.01), 0.0)))
+                .grad(gPx.div(7.0), gPy.div(7.0));
+            const ripA = gustG.mul(0.36).add(0.12);
+            const Ns = normalize(vec3(ripN.z.sub(0.5).mul(ripA), 1.0, ripN.w.sub(0.5).mul(ripA)));
+            const sheetFres = tbSchlick(max(dot(Ns, V), 0.0), float(0.02));
+            const sheetSky = tbSky(u, reflect(V.negate(), Ns));
+            const sheetRefl = sheetSky.mul(vec3(1.0, 0.95, 0.86)).mul(sheetFres.mul(0.6).add(0.05));
+            ground.assign(mix(ground, ground.mul(0.62).add(sheetRefl), sheet.mul(0.75)));
+        });
         ground.addAssign(sheenCol.mul(floodFront.mul(0.3)));
         // The springs' open water: a little darker than the lit ground.
         // (no sky mirror on them: its blue turned their coloured water mauve; their gloss is
@@ -795,7 +834,10 @@ export function createBasin(u, tier, tex) {
         });
         ground.addAssign(flowerLight);
         // Sun glints on the wet ground, out of the plumes' shadows.
-        ground.addAssign(tbGlint(u, P, Nsheen, V, clamp(sheenMask, 0.0, 1.0).mul(shadowT).mul(cloudT), 0.55, 1.1));
+        const glintOn = clamp(sheenMask, 0.0, 1.0).mul(shadowT).mul(cloudT).toVar();
+        If(glintOn.greaterThan(1e-4), () => {
+            ground.addAssign(tbGlint(u, P, Nsheen, V, glintOn, 0.55, 1.1));
+        });
 
         // ── The Seal on the Iris's side (§1.5, §3.8): a cleared row's new lip sinters along the
         // microterrace nearest its row beside the card (broken, scalloped, frost sparkling as it
@@ -876,21 +918,28 @@ export function createBasin(u, tier, tex) {
         }
         const cRel = zCentre.sub(u.irisCentre);
         const sZone = atan(cross2(cRel, relC), dot(cRel, relC)).mul(length(cRel)).mul(zoneMeta.x);
-        const su = sZone.div(max(zoneMeta.y, 1.0)).add(zoneMeta.w);
-        const inZone = step(zBest, zoneMeta.z).mul(step(0.0, su)).mul(step(su, 1.0)).mul(onMats);
-        const recU = floor(clamp(su, 0.0, 0.9999).mul(recordSamples)).add(0.5).div(recordSamples);
-        const rec = texture(tex.record, vec2(recU, zK.add(RECORD_RING0 + 0.5).div(RECORD_ROWS))).level(0);
-        const tag = floor(rec.w.mul(255.0).add(0.5).div(16.0));
-        const lineTag = lineIdx.sub(floor(lineIdx.div(15.0)).mul(15.0)).add(1.0);
-        const onRecord = step(0.5, tag).mul(step(abs(tag.sub(lineTag)), 0.5));
-        const stripeW = noise(P.xz.div(9.0).add(3.1)).x.mul(0.26).add(0.1);
-        const stripe = smoothstep(0.19, float(0.21).add(fw2), fl)
-            .mul(float(1.0).sub(smoothstep(float(0.2).add(stripeW), float(0.22).add(stripeW).add(fw2), fl)));
-        const recGaps = smoothstep(0.24, 0.36, noise(P.xz.div(5.5).add(1.7)).x);
-        const recShow = inZone.mul(onRecord).mul(stripe).mul(recGaps).mul(float(1.0).sub(sealFills.unfixed))
-            .mul(float(1.0).sub(smoothstep(0.25, 0.45, fw2)));
-        const recLit = rec.xyz.mul(u.sunColor.mul(lit.mul(1.45)).add(skyAmb));
-        ground.assign(mix(ground, recLit, recShow.mul(0.85)));
+        const su = sZone.div(max(zoneMeta.y, 1.0)).add(zoneMeta.w).toVar();
+        const inZone = step(zBest, zoneMeta.z).mul(step(0.0, su)).mul(step(su, 1.0)).mul(onMats)
+            .toVar();
+        // (read only in the zones' strip, a little wider than it is, so the strip's own edge
+        // falls inside the branch)
+        const suPad = foot.mul(2.0).div(max(zoneMeta.y, 1.0)).add(0.05);
+        If(zBest.lessThan(zoneMeta.z.mul(1.1).add(foot.mul(2.0))).and(su.greaterThan(suPad.negate()))
+            .and(su.lessThan(suPad.add(1.0))).and(onMats.greaterThan(0.0)), () => {
+            const recU = floor(clamp(su, 0.0, 0.9999).mul(recordSamples)).add(0.5).div(recordSamples);
+            const rec = texture(tex.record, vec2(recU, zK.add(RECORD_RING0 + 0.5).div(RECORD_ROWS))).level(0);
+            const tag = floor(rec.w.mul(255.0).add(0.5).div(16.0));
+            const lineTag = lineIdx.sub(floor(lineIdx.div(15.0)).mul(15.0)).add(1.0);
+            const onRecord = step(0.5, tag).mul(step(abs(tag.sub(lineTag)), 0.5));
+            const stripeW = noise(P.xz.div(9.0).add(3.1)).x.mul(0.26).add(0.1);
+            const stripe = smoothstep(0.19, float(0.21).add(fw2), fl)
+                .mul(float(1.0).sub(smoothstep(float(0.2).add(stripeW), float(0.22).add(stripeW).add(fw2), fl)));
+            const recGaps = smoothstep(0.24, 0.36, noise(P.xz.div(5.5).add(1.7)).x);
+            const recShow = inZone.mul(onRecord).mul(stripe).mul(recGaps).mul(float(1.0).sub(sealFills.unfixed))
+                .mul(float(1.0).sub(smoothstep(0.25, 0.45, fw2)));
+            const recLit = rec.xyz.mul(u.sunColor.mul(lit.mul(1.45)).add(skyAmb));
+            ground.assign(mix(ground, recLit, recShow.mul(0.85)));
+        });
         // The new lip, the little pool behind it lit from within, and the sheet over it.
         const poolGlow = vec3(0.5, 0.78, 0.76)
             .mul(u.sunColor.mul(lit.mul(1.1)).add(skyAmb).add(tbUnderLight(u, 0.6).mul(0.1)));
@@ -906,76 +955,81 @@ export function createBasin(u, tier, tex) {
         // ── The water ──
         const pool = float(1.0).sub(smoothstep(0.975, 0.995, rs)).toVar();
         // Depth: a shallow shelf over pale sinter, a crisp shelf break, a throat to ~50 m at the vent.
-        const vd = length(vec2(q.x, q.y.add(LAB.vent * 0.6).mul(1.15))).toVar();
-        const shelf = mix(float(0.25), float(2.6), smoothstep(0.98, 0.86, rs));
-        const throat = float(3.0).add(smoothstep(0.86, 0.12, vd).mul(47.0));
-        const breakEdge = smoothstep(0.86, 0.83, rs);
-        const t = u.time;
-        const wob = noise(P.xz.div(34.0).add(vec2(t.mul(0.011), t.mul(-0.007)))).y.sub(0.5)
-            .add(noise(P.xz.div(9.0).add(vec2(t.mul(-0.05), t.mul(0.04)))).z.sub(0.5).mul(0.5));
-        // Boil domes: one every few seconds on a hashed clock, swelling and relaxing in the eye.
-        const boilCell = floor(t.div(6.5));
-        const boilAge = t.sub(boilCell.mul(6.5));
-        const boilAt = vec2(tbHash21(vec2(boilCell, 1.3)).sub(0.5), tbHash21(vec2(boilCell, 2.9)).sub(0.5)).mul(0.5);
-        const boilR = length(vec2(q.x, q.y.add(LAB.vent)).sub(boilAt)).div(0.14);
-        const boil = exp(boilR.mul(boilR).negate()).mul(smoothstep(0.0, 1.2, boilAge))
-            .mul(float(1.0).sub(smoothstep(2.5, 5.5, boilAge)));
-        const depth = mix(shelf, throat, breakEdge).sub(boil.mul(2.0)).max(0.2).toVar();
-        // The floor: white sinter ledges round the throat, soft-edged, wavering under convection
-        // (a fake refraction), dark between them; seen THROUGH the water, so they fade with depth.
-        // Irregular, broken shelves: the depth's contours wander with the warp and break up.
-        const ledgeP = depth.div(7.0).add(wob.mul(0.3)).add(noise(P.xz.div(26.0)).x.sub(0.5).mul(1.3));
-        const ledgeFw = max(fwidth(ledgeP), 1e-3);
-        const ledge = smoothstep(float(0.45).sub(ledgeFw), float(0.62).add(ledgeFw), fract(ledgeP))
-            .mul(float(1.0).sub(smoothstep(0.88, 1.0, fract(ledgeP))))
-            .mul(smoothstep(0.35, 0.6, noise(P.xz.div(18.0)).y))
-            .mul(float(1.0).sub(smoothstep(12.0, 30.0, depth)))
-            .toVar();
-        const pale = max(ledge.mul(0.8), float(1.0).sub(breakEdge));
-        const floorAlb = mix(vec3(0.3, 0.29, 0.26), vec3(0.72, 0.7, 0.62), pale);
-        // Two-way path through the water, longer at grazing views.
-        const path = depth.mul(float(1.0).add(float(1.0).div(max(V.y, 0.2))));
-        const trans = vec3(exp(path.mul(-ABSORB[0])), exp(path.mul(-ABSORB[1])), exp(path.mul(-ABSORB[2])))
-            .toVar();
-        // What the water itself scatters back: cobalt, darkening to near-ink in the throat.
-        // (a luminous azure-cobalt, not navy: the eye is the frame's jewel)
-        const inScatter = vec3(0.004, 0.07, 0.36).mul(exp(depth.div(-18.0)).mul(0.8).add(0.2))
-            .add(vec3(0.0, 0.012, 0.015).mul(boil));
-        const sunIn = u.sunColor.mul(max(u.sunDir.y, 0.0).mul(1.5).add(0.2));
-        const waterLit = floorAlb.mul(trans).mul(sunIn)
-            .add(inScatter.mul(float(1.0).sub(trans)).mul(sunIn.add(u.land.mul(0.4))));
-        // The Iris's own light as the day's falls: the throat lights the water from below, azure
-        // out of the deep and white-turquoise over the vent, the ledges standing dark against it
-        // (they are between the light and the eye), the shelf a ring of pale turquoise; it
-        // breathes with the convection and flares where a boil dome swells.
-        const ventNear = exp(vd.mul(vd).mul(-2.6));
-        const throatLight = mix(vec3(0.0, 0.08, 0.5), vec3(0.03, 0.4, 0.82), ventNear.mul(ventNear))
-            .mul(ventNear.mul(0.85).add(0.15)).mul(breakEdge)
-            .mul(float(1.0).sub(ledge.mul(0.35)));
-        const shelfLight = vec3(0.03, 0.36, 0.36).mul(float(1.0).sub(breakEdge)).mul(0.5);
-        const irisLight = throatLight.add(shelfLight).mul(wob.mul(0.5).add(1.0))
-            .add(vec3(0.12, 0.55, 0.7).mul(boil.mul(0.6)));
-        // The surface reflects the sky some fifteen degrees up (cerulean, not the horizon haze),
-        // and less of it over the throat, where the cobalt must stay near-ink.
-        const fres = min(tbSchlick(max(V.y, 0.0), float(0.02)), 0.12).mul(mix(float(1.0), float(0.1), breakEdge));
-        // (the eye answers the flower: its throat flares as the petals open)
-        const flowerFlash = smoothstep(0.0, 0.25, flowerAge).mul(float(1.0).sub(smoothstep(0.4, 2.6, flowerAge)))
-            .mul(0.7)
-            .mul(step(0.0, flowerAge))
-            .mul(u.flowerLevel.mul(0.14).add(0.3));
-        const water = mix(waterLit, mix(u.haze, u.zenith, 0.8), fres)
-            .add(irisLight.mul(u.glow.add(flowerFlash))).toVar();
-        // A gust's cat's-paw: where its front crosses the pool the surface roughens into a band
-        // of ripples that catch the paler sky; the sun glints off them (and now and then off the
-        // calm water too).
-        // (two lookups at unrelated scales: one alone shows the noise tile's lattice over the pool)
-        const pawA = noise(P.xz.div(23.0).add(vec2(t.mul(0.25), t.mul(-0.18))));
-        const pawB = noise(P.xz.div(61.0).add(vec2(0.37, 0.71)).add(vec2(t.mul(-0.07), t.mul(0.11))));
-        const pawN = pawA.mul(0.55).add(pawB.mul(0.45));
-        const paw = gustG.mul(smoothstep(0.25, 0.75, pawN.x).mul(0.6).add(0.4));
-        water.assign(mix(water, mix(u.haze, u.zenith, 0.4), paw.mul(0.4)));
-        const Nr = normalize(vec3(pawN.z.sub(0.5).mul(0.3), 1.0, pawN.w.sub(0.5).mul(0.3)));
-        water.addAssign(tbGlint(u, P, Nr, V, gustG.mul(1.4).add(0.6), 1.3, 1.0));
+        // (worked out only in the pool: the mats and the apron, nine pixels in ten, pay for none of it)
+        const water = vec3(0.0).toVar();
+        If(rs.lessThan(0.9975), () => {
+            const vd = length(vec2(q.x, q.y.add(LAB.vent * 0.6).mul(1.15))).toVar();
+            const shelf = mix(float(0.25), float(2.6), smoothstep(0.98, 0.86, rs));
+            const throat = float(3.0).add(smoothstep(0.86, 0.12, vd).mul(47.0));
+            const breakEdge = smoothstep(0.86, 0.83, rs);
+            const t = u.time;
+            const wob = noise(P.xz.div(34.0).add(vec2(t.mul(0.011), t.mul(-0.007)))).y.sub(0.5)
+                .add(noise(P.xz.div(9.0).add(vec2(t.mul(-0.05), t.mul(0.04)))).z.sub(0.5).mul(0.5));
+            // Boil domes: one every few seconds on a hashed clock, swelling and relaxing in the eye.
+            const boilCell = floor(t.div(6.5));
+            const boilAge = t.sub(boilCell.mul(6.5));
+            const boilAt = vec2(tbHash21(vec2(boilCell, 1.3)).sub(0.5), tbHash21(vec2(boilCell, 2.9)).sub(0.5))
+                .mul(0.5);
+            const boilR = length(vec2(q.x, q.y.add(LAB.vent)).sub(boilAt)).div(0.14);
+            const boil = exp(boilR.mul(boilR).negate()).mul(smoothstep(0.0, 1.2, boilAge))
+                .mul(float(1.0).sub(smoothstep(2.5, 5.5, boilAge)));
+            const depth = mix(shelf, throat, breakEdge).sub(boil.mul(2.0)).max(0.2).toVar();
+            // The floor: white sinter ledges round the throat, soft-edged, wavering under convection
+            // (a fake refraction), dark between them; seen THROUGH the water, so they fade with depth.
+            // Irregular, broken shelves: the depth's contours wander with the warp and break up.
+            const ledgeP = depth.div(7.0).add(wob.mul(0.3)).add(noise(P.xz.div(26.0)).x.sub(0.5).mul(1.3));
+            const ledgeFw = max(fwidth(ledgeP), 1e-3);
+            const ledge = smoothstep(float(0.45).sub(ledgeFw), float(0.62).add(ledgeFw), fract(ledgeP))
+                .mul(float(1.0).sub(smoothstep(0.88, 1.0, fract(ledgeP))))
+                .mul(smoothstep(0.35, 0.6, noise(P.xz.div(18.0)).y))
+                .mul(float(1.0).sub(smoothstep(12.0, 30.0, depth)))
+                .toVar();
+            const pale = max(ledge.mul(0.8), float(1.0).sub(breakEdge));
+            const floorAlb = mix(vec3(0.3, 0.29, 0.26), vec3(0.72, 0.7, 0.62), pale);
+            // Two-way path through the water, longer at grazing views.
+            const path = depth.mul(float(1.0).add(float(1.0).div(max(V.y, 0.2))));
+            const trans = vec3(exp(path.mul(-ABSORB[0])), exp(path.mul(-ABSORB[1])), exp(path.mul(-ABSORB[2])))
+                .toVar();
+            // What the water itself scatters back: cobalt, darkening to near-ink in the throat.
+            // (a luminous azure-cobalt, not navy: the eye is the frame's jewel)
+            const inScatter = vec3(0.004, 0.07, 0.36).mul(exp(depth.div(-18.0)).mul(0.8).add(0.2))
+                .add(vec3(0.0, 0.012, 0.015).mul(boil));
+            const sunIn = u.sunColor.mul(max(u.sunDir.y, 0.0).mul(1.5).add(0.2));
+            const waterLit = floorAlb.mul(trans).mul(sunIn)
+                .add(inScatter.mul(float(1.0).sub(trans)).mul(sunIn.add(u.land.mul(0.4))));
+            // The Iris's own light as the day's falls: the throat lights the water from below, azure
+            // out of the deep and white-turquoise over the vent, the ledges standing dark against it
+            // (they are between the light and the eye), the shelf a ring of pale turquoise; it
+            // breathes with the convection and flares where a boil dome swells.
+            const ventNear = exp(vd.mul(vd).mul(-2.6));
+            const throatLight = mix(vec3(0.0, 0.08, 0.5), vec3(0.03, 0.4, 0.82), ventNear.mul(ventNear))
+                .mul(ventNear.mul(0.85).add(0.15)).mul(breakEdge)
+                .mul(float(1.0).sub(ledge.mul(0.35)));
+            const shelfLight = vec3(0.03, 0.36, 0.36).mul(float(1.0).sub(breakEdge)).mul(0.5);
+            const irisLight = throatLight.add(shelfLight).mul(wob.mul(0.5).add(1.0))
+                .add(vec3(0.12, 0.55, 0.7).mul(boil.mul(0.6)));
+            // The surface reflects the sky some fifteen degrees up (cerulean, not the horizon haze),
+            // and less of it over the throat, where the cobalt must stay near-ink.
+            const fres = min(tbSchlick(max(V.y, 0.0), float(0.02)), 0.12).mul(mix(float(1.0), float(0.1), breakEdge));
+            // (the eye answers the flower: its throat flares as the petals open)
+            const flowerFlash = smoothstep(0.0, 0.25, flowerAge).mul(float(1.0).sub(smoothstep(0.4, 2.6, flowerAge)))
+                .mul(0.7)
+                .mul(step(0.0, flowerAge))
+                .mul(u.flowerLevel.mul(0.14).add(0.3));
+            water.assign(mix(waterLit, mix(u.haze, u.zenith, 0.8), fres)
+                .add(irisLight.mul(u.glow.add(flowerFlash))));
+            // A gust's cat's-paw: where its front crosses the pool the surface roughens into a band
+            // of ripples that catch the paler sky; the sun glints off them (and now and then off the
+            // calm water too).
+            // (two lookups at unrelated scales: one alone shows the noise tile's lattice over the pool)
+            const pawA = noise(P.xz.div(23.0).add(vec2(t.mul(0.25), t.mul(-0.18))));
+            const pawB = noise(P.xz.div(61.0).add(vec2(0.37, 0.71)).add(vec2(t.mul(-0.07), t.mul(0.11))));
+            const pawN = pawA.mul(0.55).add(pawB.mul(0.45));
+            const paw = gustG.mul(smoothstep(0.25, 0.75, pawN.x).mul(0.6).add(0.4));
+            water.assign(mix(water, mix(u.haze, u.zenith, 0.4), paw.mul(0.4)));
+            const Nr = normalize(vec3(pawN.z.sub(0.5).mul(0.3), 1.0, pawN.w.sub(0.5).mul(0.3)));
+            water.addAssign(tbGlint(u, P, Nr, V, gustG.mul(1.4).add(0.6), 1.3, 1.0));
+        });
 
         // A game over: the springs sigh, and the colours ease 15% toward muted (§1.5).
         const surface = mix(ground, water, pool);
