@@ -1121,28 +1121,55 @@ twelve every sixteen seconds where they came as a run of five every six or seven
 longer, and no better to the eye. A long play will show the same once its collections come.
 
 **Why: the clean-up is the browser's, and it is paid by the frame.** The slices after a collection
-are the browser's collector finalising what every presented frame leaves behind. A page of its own
-with nothing but that call (`oilpan-lab/`, a forced collection after 2,400 frames or 200,000 calls,
-the clean-up read from a trace) gives, per call:
+are the browser's collector finalising what every presented frame left behind. It was then measured
+directly (`ody-feel10.mjs`, phase `sweep`): the page is made to collect, runs eight or ten
+seconds, is made to collect again, and the clean-up on its thread is read from a trace, with the
+growth of the browser's heap beside it. Two runs of the same thing agree within 0.1 µs a frame. The
+page's frame loops were then stopped one at a time, at orb 8 (`u1`-`u4`):
 
-| What the page asks for | Clean-up on the page's thread |
-|---|---|
-| A frame with nothing drawn | 0.13 µs |
-| The canvas's texture for the frame (`getCurrentTexture`) | 2.6 µs |
-| A render pass (encoder, pass, command buffer, submit) | 0.39 µs |
-| A texture view | 0.17 µs |
-| Six frame callbacks | 0.38 µs |
-| A style written on one element | 0.03-0.57 µs |
-| A buffer write (`writeBuffer`), a WebGL clear, a 2D `drawImage` | nothing to 0.2 µs |
+| What runs | Clean-up, µs a frame | The browser's heap grows, KB a frame |
+|---|---|---|
+| Everything, as the player has it | 15.8-16.6 | 13.6 |
+| The same with the bloom switched off (two passes a frame for ten) | 10.2-10.5 | 8.6 |
+| Less the charm icons on the card (a renderer of their own, 30 frames a second) | 0.6-2.0 less | 0.7 less |
+| Less the board's game loop, hidden but running (one WebGL clear a frame) | 0.2-0.5 less | 0.15 less |
+| Nothing drawn: the page and its frame callbacks | 2.0 | 3.8 |
 
-The map presents 240 frames a second with ten passes each (the scene, eight of the bloom, the
-canvas), a 2D canvas and a WebGL canvas beside it. That is some 2 ms of clean-up for every second
-drawn by this table, and 3.7-5.5 ms measured (`t9p`, `t9q`), whenever the collection comes: one
-every six seconds with some 25 ms behind it, or one every sixteen with 58 ms. With the map's bloom
-switched off (two passes a frame, `t9q`) the clean-up was the same within what one collection can
-show, so the passes are not the bulk of it, and **half of what the map leaves the browser to clean
-up is not named yet**. A slice is 5 ms or more whatever it holds: a frame at 60 Hz has room for
-one, a frame at 240 Hz does not.
+**The map's own drawing is 12-14 of the 16 µs**, and most of that is its passes: the bloom's eight
+are 5.8 µs (0.72 each), the scene and the output pass another 1.5 at that rate, and the canvas's
+texture for the frame 2.5-2.7. A page with nothing but one kind of call
+(`oilpan-lab\lab2.mjs`, 2,400 frames or 20,000-200,000 calls, then a forced collection) says what
+each costs:
+
+| What the page asks for | Clean-up | Browser heap |
+|---|---|---|
+| A frame with nothing drawn | 0.16 µs | 0.57 KB |
+| The canvas's texture for the frame (`getCurrentTexture`) | 2.5 µs | 0.1 KB |
+| A render pass with its own encoder, command buffer and submit | 0.38-0.44 µs | 0.2-0.37 KB |
+| of that: the encoder 0.13 µs, its command buffer 0.12 µs | | |
+| A texture view | 0.16 µs | 0.2 KB |
+| A texture upload (`writeTexture`) | 0.07 µs | 0.26 KB |
+| Six frame callbacks | 0.21 µs | 1.1 KB |
+| A style written on one element, a frame | 0.34 µs | 2.1 KB |
+| A buffer write, a draw, a bind, a viewport, a submit | nothing | nothing |
+
+Depth, multisampling, timer queries and the clear colour change a pass's cost by less than a
+tenth. A pass in the game costs twice the lab's.
+
+At 240 frames a second 16 µs a frame are 3.9 ms of clean-up for every second drawn, whenever the
+collection comes: one every six seconds with 25 ms behind it, or one every sixteen with 60. A
+slice is 5 ms or more whatever it holds: a frame at 60 Hz has room for one, a frame at 240 Hz does
+not.
+
+**A reading withdrawn.** The first comparison with the bloom off (`t9q`, one natural collection
+each way) showed no difference, and this page said for an hour that the passes were not the bulk
+of it. A natural collection is too coarse a ruler. Forced, the bloom is a third.
+
+**Two things tried that do not help.** The engine can collect the browser's heap in small pieces
+at every young collection (`--js-flags=--cppgc-young-generation`): on this Electron the page never
+loads with it. And a forced collection is not free: at orb 8 after eight seconds it holds the
+page's thread for 50 ms (18 ms for the script heap, 31 ms of clean-up), so after a minute on the
+map about a quarter of a second.
 
 **The look.** Nothing a frame draws can change: the ranges queued, their order and the bytes sent
 are three's. Checked three ways. The test compares the ranges of real groups cycle by cycle with
@@ -1159,12 +1186,17 @@ and no error.
   frame, emptied four times a second, in the same way as the Set. The map reads only the last
   frame of each batch, so timing one frame in sixty would do. That makes collections rarer still,
   and by the paragraph above each then carries more clean-up: not done alone.
-- **The clean-up itself, which is now what a player at 240 Hz meets.** First to do: name the half
-  that the table above does not (what the page's interface, its two other canvases and its
-  animations leave behind every frame), and take away what is not needed. The floor is what a
-  WebGPU canvas costs by itself, a quarter of today's. After that, what would move the rest: a
-  collection asked for under the shut gate of every orb (the packaged game can expose one; a
-  browser cannot), so that a map visit and a play start clean. That one is the owner's to choose.
+- **The clean-up itself, which is now what a player at 240 Hz meets**: the map at half its rate
+  for 0.12-0.24 s every sixteen seconds, the worst gap 12.5-16.7 ms. Nothing large lowers it
+  without a change of look. three gives every pass an encoder and a command buffer of its own, and
+  one encoder for a chain is not safe (a buffer write between two passes is ordered by their
+  submits); the bloom's levels each read the one before, so they cannot share a pass. Stopping the
+  board's hidden loop and the idle loops of two renderers is right and small (under 1 µs). What is
+  left are choices for the owner, none started: the bloom drawn every second frame above 120 Hz
+  (2.9 µs a frame less, and a sixth of the map's GPU time); a collection asked for under the shut
+  gate of every orb in the packaged game, so that a visit and a play start clean (it costs the
+  quarter of a second above, unseen); or leaving it. Whether a panel of 120 or 144 Hz meets any of
+  it is not measured.
 - The game's own young garbage (the list above): two or three young collections a second of
   0.6-0.9 ms on a frame of 4.17.
 - **In play, a well left to fill up runs late for seconds.** With nobody playing, from 24 s into
@@ -1184,13 +1216,21 @@ and no error.
 - `node tools/heap-top.mjs <heap profile>` (who allocates), `node tools/cpu-natives.mjs <cpu profile>`
   (the browser calls a frame makes), `node tools/trace-gc.mjs <trace>` (the collectors' events and
   the long tasks round each major collection; it reads a trace too large to parse whole).
-- `oilpan-lab\lab.mjs`: the page of the table above, run with `node scripts/run-electron.mjs`.
+- `tools\ody-feel10.mjs` (`queue-s.sh`; made by `make-feel10.mjs`): `--phases=start,jump,sweep
+  --sweepCycles=base,charm,phaser,three,map --sweepMs=8000` measures the clean-up between two forced
+  collections and stops one frame loop a cycle (by the source of its callback, so it needs the
+  `-nomin` build); the phase `calls` counts every call a frame on the WebGPU, WebGL, canvas and
+  DOM interfaces.
+- `oilpan-lab\lab2.mjs`: the page of the second table, run with `node scripts/run-electron.mjs`
+  (`--only=<ops>`, `--jsflags=<engine flags>`).
 
-Three traps. A log of every WebGPU call is itself the largest allocator in a heap profile: profile
-with `--gpuHooks=0`. A profile taken with `--heapMinor=0` also holds what was still in the young
-heap when it stopped (up to 25 MB): take the old heap's rate from `--series`. And the missed refreshes
-of a minute say little while a collection comes every six to sixteen seconds: compare collections
-and the runs beside them, over minutes.
+Four traps. The clean-up cannot be compared from natural collections (a handful a minute, each a
+different size): force one before and one after a fixed stretch. A log of every WebGPU call is
+itself the largest allocator in a heap profile: profile with `--gpuHooks=0`. A profile taken with
+`--heapMinor=0` also holds what was still in the young heap when it stopped (up to 25 MB): take
+the old heap's rate from `--series`. And the missed refreshes of a minute say little while a
+collection comes every six to sixteen seconds: compare collections and the runs beside them, over
+minutes.
 
 ### What is left in play
 
