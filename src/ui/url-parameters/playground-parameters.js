@@ -6836,6 +6836,14 @@ export const PLAYGROUND_URL_PARAMETERS = [
             'Off: the theme’s own eye.',
             'out:0,3,90,0.3,40',
         ],
+        [
+            'pace',
+            'Draw the bloom, the light in the air and the deck’s march on every frame instead of at their own '
+                + 'pace (at most 120 times a second): the A/B for the pace.',
+            '0 to draw them on every frame.',
+            'On: paced.',
+            '0',
+        ],
     ].map(([name, description, values, defaultValue, value]) => ({
         name,
         category: 'Playground',

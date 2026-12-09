@@ -113,6 +113,25 @@ function barkStems(asset) {
     return geometry;
 }
 
+/**
+ * A draw's instances in the order they are drawn, nearest the eye first: `distances[i]` is
+ * instance i's. The depth test then turns away what stands behind before it is shaded (a belt is
+ * many crowns deep, a crown many sprays). The eye stands still, so the order is made once; the
+ * picture is the same in any order. Returns the instances' indices.
+ */
+export function nearestFirst(distances) {
+    return Array.from(distances, (_, i) => i).sort((a, b) => distances[a] - distances[b] || a - b);
+}
+
+/** `data` (`width` numbers an instance) in `order`. */
+const inOrder = (data, width, order) => {
+    const out = new Array(data.length);
+    order.forEach((from, to) => {
+        for (let k = 0; k < width; k += 1) out[to * width + k] = data[from * width + k];
+    });
+    return out;
+};
+
 /** The share of a tree's sprays drawn at a distance (metres): all near, a third far out. */
 function sprayShare(d) {
     if (d < 320) return 1;
@@ -396,7 +415,8 @@ export function* createForestSteps(u, t, assets, sites, tier, options = {}, cloc
         byAsset.get(key).push(tree);
     });
     const dummy = new THREE.Object3D();
-    byAsset.forEach((trees, key) => {
+    byAsset.forEach((unordered, key) => {
+        const trees = nearestFirst(unordered.map((tree) => tree.d)).map((i) => unordered[i]);
         const [name, stemsOnly] = key.split('|');
         const asset = assets.trees[name];
         const data = new Float32Array(trees.length * 4);
@@ -469,7 +489,7 @@ export function* createForestSteps(u, t, assets, sites, tier, options = {}, cloc
             const key = `${asset.foliage}_${crownSites.variant[i] % variants}`;
             if (!buckets.has(key)) {
                 buckets.set(key, {
-                    kind: asset.foliage, matrices: [], crown: [], bent: [], tree: [],
+                    kind: asset.foliage, matrices: [], crown: [], bent: [], tree: [], distance: [],
                 });
             }
             const bucket = buckets.get(key);
@@ -480,6 +500,7 @@ export function* createForestSteps(u, t, assets, sites, tier, options = {}, cloc
             bentNormal.fromArray(crownSites.bent, i * 3).applyQuaternion(yaw);
             bucket.bent.push(bentNormal.x, bentNormal.y, bentNormal.z, tree.tone);
             bucket.tree.push(tree.x, tree.y, tree.z, asset.height * tree.scale);
+            bucket.distance.push(Math.hypot(position.x - EYE.x, position.z - EYE.z));
         }
     }
     if (clock.due()) {
@@ -490,17 +511,18 @@ export function* createForestSteps(u, t, assets, sites, tier, options = {}, cloc
         const geometry = assets.foliage.meshes[key];
         if (!geometry) throw new Error(`[Grainfields] Foliage mesh "${key}" is missing from the asset pack.`);
         const count = bucket.matrices.length / 16;
+        const order = nearestFirst(bucket.distance);
         const buffers = {
-            crown: new THREE.InstancedBufferAttribute(new Float32Array(bucket.crown), 4),
-            bent: new THREE.InstancedBufferAttribute(new Float32Array(bucket.bent), 4),
-            tree: new THREE.InstancedBufferAttribute(new Float32Array(bucket.tree), 4),
+            crown: new THREE.InstancedBufferAttribute(new Float32Array(inOrder(bucket.crown, 4, order)), 4),
+            bent: new THREE.InstancedBufferAttribute(new Float32Array(inOrder(bucket.bent, 4, order)), 4),
+            tree: new THREE.InstancedBufferAttribute(new Float32Array(inOrder(bucket.tree, 4, order)), 4),
         };
         // Variants of one spray differ only in geometry and instance data, but the instance buffers
         // are baked into the node graph, so each draw owns a material.
         const material = own(foliageMaterial(u, t, bucket.kind, buffers));
         const mesh = new THREE.InstancedMesh(geometry, material, count);
         mesh.name = `GrainfieldsFoliage ${key}`;
-        mesh.instanceMatrix.array.set(bucket.matrices);
+        mesh.instanceMatrix.array.set(inOrder(bucket.matrices, 16, order));
         mesh.instanceMatrix.needsUpdate = true;
         mesh.frustumCulled = false;
         mesh.matrixAutoUpdate = false;
@@ -516,7 +538,8 @@ export function* createForestSteps(u, t, assets, sites, tier, options = {}, cloc
 
     // ── The far belts: sprites ──
     const { impostors } = assets;
-    const cards = sprites && impostors?.texture && impostors.tiles?.length ? far : [];
+    const cards = sprites && impostors?.texture && impostors.tiles?.length
+        ? nearestFirst(far.map((tree) => tree.d)).map((i) => far[i]) : [];
     if (cards.length) {
         const bySpecies = {};
         impostors.tiles.forEach((tile) => {

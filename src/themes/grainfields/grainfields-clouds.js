@@ -7,9 +7,11 @@
  * the gameplay's gaps read) the cloud is heaped into rounded heads with lumps on them, so where
  * the deck breaks it parts into cumulus with cauliflower edges, not paper cut-outs.
  *
- * Each frame the view rays are marched through the layer at reduced resolution into a target of
- * their own (in-scattered light, and how much of the sky behind still shows), and the dome draws
- * it over the sky: the walls of every gap stand up in depth, lit on the sun's side and dark on
+ * The view rays are marched through the layer at reduced resolution into a target of their own
+ * (in-scattered light, and how much of the sky behind still shows), and the dome draws it over the
+ * sky. The march is drawn at its own pace (shared/paced-passes.js): at most 120 times a second,
+ * and at once when the lens turns or moves, so up to a 120 Hz display it is marched on every frame
+ * and above it the dome shows a deck at most 8 ms old. In it the walls of every gap stand up in depth, lit on the sun's side and dark on
  * the other; thin cloud toward the sun glows (a silver lining); a low sun, or one just under the
  * horizon, lights the bases from below (the dusk's rose undersides); the bases are dark where
  * the cloud is thick and catch the gold of the fields; far away the deck goes into the haze.
@@ -46,6 +48,7 @@ import {
     vec3,
     vec4,
 } from 'three/tsl';
+import { PacedPasses } from '../shared/paced-passes.js';
 import { DECK } from './grainfields-core.js';
 import { deckCover, deckPoint, gfCells } from './grainfields-tsl.js';
 
@@ -116,7 +119,8 @@ function phase(mu) {
 
 /**
  * The march: a target at `scale` of the drawing buffer, a quad that fills it, and render(renderer,
- * camera) to be called once a frame before the scene. `steps` samples along a ray.
+ * camera) to be called once a frame before the scene (it draws on the frames its `pace` finds
+ * due). `steps` samples along a ray.
  */
 export function createCloudMarch(u, t, { steps = 18, scale = 0.5 } = {}) {
     const target = new THREE.RenderTarget(16, 16, {
@@ -240,11 +244,14 @@ export function createCloudMarch(u, t, { steps = 18, scale = 0.5 } = {}) {
     quad.name = 'GrainfieldsCloudMarchQuad';
     const size = { width: 0, height: 0 };
     const drawing = new THREE.Vector2();
+    const pace = new PacedPasses();
 
     return {
         target,
         texel,
         material,
+        /** The march's pace (`pace.interval = 0` marches on every frame; `pace.draws` counts). */
+        pace,
         /** The march's result for a screen position (vec2 0..1, y down): a tent of four taps. */
         sample(screen) {
             const tap = (x, y) => texture(target.texture, screen.add(texel.mul(vec2(x, y))));
@@ -263,6 +270,7 @@ export function createCloudMarch(u, t, { steps = 18, scale = 0.5 } = {}) {
         },
         render(renderer, camera) {
             if (!renderer || !camera) return;
+            if (!pace.begin(camera, renderer)) return;
             this.setSize(...renderer.getDrawingBufferSize(drawing).toArray());
             camera.updateMatrixWorld();
             invViewProj.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
