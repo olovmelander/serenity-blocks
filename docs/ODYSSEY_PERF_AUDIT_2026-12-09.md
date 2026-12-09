@@ -39,14 +39,17 @@ is drawn at two fifths of its pixels. Between those moments everything runs at t
 **Causes found** (a Chromium trace first, then an A/B where the game has a switch):
 
 - **The hitch in play** is the spare GPU device for the next theme, asked for four seconds after a
-  theme starts: making a device blocks the GPU process for 33 ms. With the spare switched off two of
-  three orbs play without one late frame, and the entry is no slower (§6). Wolfhour has a second
-  hitch that is its own.
+  theme starts: making a device blocks the GPU process for 33 ms. With the spare switched off ten of
+  fourteen entries play without a gap over 20 ms (eight of them without one late frame), and the
+  entry is no slower (§6). A second, smaller cause is left in a few themes, Wolfhour above all.
 - **Under the gate**: the theme's one synchronous pipeline (62 ms), the theme's first commands on its
   device (61 ms), and the page's own 2D content being rasterised as the gate and the HUD appear
   (36 ms) (§5).
 - **On the way back**: 2D raster and a style recalculation as the gate opens, and one 25 ms submit
   two seconds later (§7).
+- **The map's first seconds**: three synchronous pipelines in its first frames, background work in
+  slices sized for 60 Hz, and one large shader parsed on the GPU's own thread (§3). The background
+  compiles themselves hold nothing up.
 
 **None of it is a lack of GPU power**, and none of it needs a change of look: §11's first six steps
 move work to where it is covered or spread it out. The seventh is frame rate in the fleet pass's
@@ -114,6 +117,19 @@ spans inside `board-init`.
   its arrival while this happens. In those seconds 106-108 pipelines are compiled in the background
   for the chapters ahead; the main thread's own work stays under 9 ms a frame, so the gaps are on the
   GPU's side of the compiles and the warm-up renders that follow them.
+- **What the first seconds wait for** (a trace of a warm load, `r22`; the map was live at 1.43 s):
+
+  | When | Held for | By what |
+  |---|---:|---|
+  | at the click (0.08 and 0.22 s) | 88.8 and 28.9 ms | two tiny commands on the GPU thread (72 and 208 bytes): a device being made. Under the cover |
+  | the map's first frames (1.31-1.37 s) | 23.8, 24.9 and 23.1 ms | three of the nine synchronous pipelines (the post chain's), each with its shader compiled on the GPU thread: the late first frames (30-42 ms gaps) |
+  | 0.05-0.4 s after the map is live | 13-18 ms each | a chain of timer tasks on the page's main thread, seven in a row: background work cut in slices that are three or four frames long at 240 Hz |
+  | 1.75 s after | 16.0 ms | one swap in the browser's compositor, as the cover is gone |
+  | 2.05 s after | 20.6 ms | one fragment shader module of 106 KB created on the GPU thread, for a chapter ahead |
+
+  Through all of it 122 pipelines compile on worker threads (1,645 ms of thread time): they hold
+  nothing up. So the stutter after the reveal is not the compiles themselves; it is slices sized for
+  60 Hz, and the largest shaders being parsed on the GPU's own thread.
 - **Against October** ([ODYSSEY_PERF_AUDIT_2026-10-28.md](ODYSSEY_PERF_AUDIT_2026-10-28.md), an
   opening in chapter 1, `board-init`): 1.54 s cold and 1.14 s warm then, 2.28 s and 1.27-1.31 s now.
   The cold load is 0.7 s longer than it was; the world has grown since (November's rebuilds) and three
@@ -144,7 +160,10 @@ spans inside `board-init`.
   Thirteen pipelines are compiled in the background during the travel. **A second pass over the same
   ground in the same session is clean**: travelling back along the whole path (`r11`) there is no gap
   over 10.6 ms and 0.23 % of frames are late. So this is the first sight of a chapter's world, paid
-  once a session, not once a profile.
+  once a session, not once a profile. A CPU profile of that stretch travelled in 8 s (`r23`) shows
+  the same two clusters (gaps to 45 ms at the first, 19 ms at the second) with a longest main-thread
+  frame of 18.7 ms and two over 12 ms in all: most of each cluster is not script, so it waits on the
+  GPU's side, as the load's and the entry's hitches do. It was not traced.
 - **Glides from orb to orb** (4.7-8.4 s each, across one or more chapter seams) show 0-2 gaps over
   11.4 ms each and none over 23 ms; 0.76 % of their frames are late (86 of 11,330).
 - With those two stretches the travel has 0.54-0.57 % late frames (53 and 56 of 9,880 over 6.3 ms);
@@ -284,21 +303,32 @@ That is `src/rendering/theme-device-spare.js`: a spare `GPUDevice` is kept ready
 need not wait for one, and it is asked for again `REFILL_DELAY_MS = 4000` after each hand-over. In
 Odyssey that is one to two seconds into play, and making a device holds the GPU process for 33 ms on
 this machine (its own header quotes 33-287 ms). The module has a switch, `?themeDeviceSpare=0`, so it
-could be tested at once (`r19`, and `r20` with the map's park left out as well):
+could be tested at once (`r19` three orbs, `r20` the same with the map's park left out as well, `r21`
+all eight):
 
-| Orb | Theme | With the spare (`r1`, `r7`): playable; the hitch | Spare off (`r19`, `r20`): playable; worst gap in play |
+| Orb | Theme | With the spare (`r1`, `r7`): worst gap in play, ms | Spare off (`r19`, `r20`, `r21`): worst gap in play, ms |
 |---:|---|---|---|
-| 8 | Koi Pond | 3,290 and 3,286 ms; 29.5 and 33.5 ms | 3,289 and 3,300 ms; 6.1 and 6.1 ms, **no frame late** |
-| 14 | Moonlit Greenhouse | 3,285 and 3,313 ms; 38.7 and 37.8 ms | 3,304 and 3,334 ms; 5.2 and 5.2 ms, **no frame late** |
-| 22 | Wolfhour | 2,851 and 2,785 ms; 33.3 and 34.1 ms | 2,753 and 2,759 ms; 37.8 and 38.9 ms (its own, below) |
+| 3 | Geode | 36.3, 43.0 | 38.4 (the session's first orb) |
+| 8 | Koi Pond | 29.5, 33.5 | 6.1, 6.1, 12.6 |
+| 14 | Moonlit Greenhouse | 38.7, 37.8 | 5.2, 5.2, 24.1 |
+| 22 | Wolfhour | 33.3, 34.1 | 37.8, 38.9, 14.1 |
+| 30 | Nimbus Veil | 30.8, 28.9 | 4.6, **no frame late** |
+| 41 | Astral Weave | 26.4, 38.6 | 5.2, **no frame late** |
+| 52 | Voltage Storm | 27.8, 37.4 | 5.2, **no frame late** |
+| 58 | Neon Dusk | 29.5, 33.5 | 4.7, **no frame late** |
 
-- **Without the spare the hitch is gone in two orbs of three, and the entry is no slower** (within
-  20 ms): in Odyssey the device's wait is hidden under the gate either way.
-- **Wolfhour has a hitch of its own**, 38 ms about 1.1 s into play, with or without the spare. Its
-  trace shows the GPU thread held for 32 ms by a batch of 376 bytes straight after a 1.2 s timer
-  fires on the page, and then a new pipeline being compiled (`MeshBasicNodeMaterial`): something
-  Wolfhour first makes a second into play. With the spare on, Wolfhour has both (38 and 29 ms in
-  `r18`).
+- **With the spare, sixteen entries of sixteen have a gap of 26-43 ms. Without it, ten of fourteen
+  have no gap over 20 ms, and eight of those not one late frame in six seconds.**
+- **The entry is no slower without it**: the eight entries of `r21` took 2,643-3,290 ms against
+  2,760-3,313 ms in `r7`, each the same or up to 0.12 s shorter. In Odyssey the device's wait is
+  hidden under the gate either way.
+- **Four hitches are left, so there is a second, smaller cause**: Wolfhour in two entries of three
+  (38 ms about 1.1 s into play; its trace shows the GPU thread held for 32 ms by a batch of 376 bytes
+  straight after a 1.2 s timer fires on the page, and then a new pipeline being compiled for a
+  `MeshBasicNodeMaterial`: something Wolfhour first makes a second into play), Geode once as the
+  first orb of a session (38 ms) and Moonlit Greenhouse once (24 ms). Not traced.
+- With the spare off the map also kept its resolution after seven of eight returns (four and five of
+  eight with it on, §7). One run: worth a second look when step 2 is measured.
 - **It is not the map being parked.** The map is parked 1.2 s after an entry completes, which made it
   the first suspect; leaving the park out changes nothing (`r8`: 33-37 ms in four of four; `r20`
   against `r19`: the same).
@@ -457,7 +487,7 @@ three orbs.
 
 ## 10. The runs
 
-All on 2026-12-09 between 14:53 and 15:33, one Electron at a time, in this order.
+All on 2026-12-09 between 14:53 and 15:43, one Electron at a time, in this order.
 
 | Run | What | Profile |
 |---|---|---|
@@ -480,6 +510,9 @@ All on 2026-12-09 between 14:53 and 15:33, one Electron at a time, in this order
 | `r18-240hz-trace-hitch` | at the panel, High: two orbs, a trace from the Ready cue to 2.6 s into play | `p1` |
 | `r19-240hz-nospare` | at the panel, High, `?themeDeviceSpare=0`: three orbs | `p1` |
 | `r20-240hz-nospare-nopark` | the same with the map's park left out as well | `p1` |
+| `r21-240hz-nospare-8` | at the panel, High, `?themeDeviceSpare=0`: the eight orbs of `r1` | `p1` |
+| `r22-240hz-trace-start` | at the panel, High: a Chromium trace of the load and the 2.2 s after it | `p1` |
+| `r23-240hz-travel-cpuprofile` | at the panel, High: a CPU profile of the path from 0.02 to 0.2 travelled in 8 s | `p1` |
 
 ## 11. The plan
 
@@ -516,12 +549,13 @@ this page's tables. Half a day, no risk, and every later step needs it.
 Odyssey is one to two seconds into play, and making a device holds the GPU process for 33 ms. Ask for
 it where a stall cannot be seen: under the next shut gate (the return's, or the results sheet), or
 while a menu is up. In Odyssey the simplest form may be to leave the spare out of entries
-altogether, since switching it off cost the entry nothing here (within 20 ms in three orbs); measure
-the menu's theme start before choosing, because that is where the spare was built to help. The step
-reaches every mode. Then Wolfhour's own hitch (38 ms, a second in): find what it first makes then
-(its trace shows a new pipeline for a `MeshBasicNodeMaterial` straight after) and make it with the
-rest of the theme. Expected: play without a gap over 20 ms from the first frame, in every orb. No
-pixel changes.
+altogether, since switching it off cost the entry nothing here (eight orbs, each the same or
+shorter); measure the menu's theme start before choosing, because that is where the spare was built
+to help. The step reaches every mode. Then the smaller cause behind the four hitches that were left
+(§6): trace Wolfhour's, which is the steadiest (38 ms a second in; a new pipeline for a
+`MeshBasicNodeMaterial` follows it), find what it first makes then and make it with the rest of the
+theme; then see whether Geode's and Moonlit Greenhouse's are the same thing. Expected: play without a
+gap over 20 ms from the first frame, in every orb. No pixel changes.
 
 **2. The gate opens onto a map that is ready, and the map keeps its resolution.** Two parts.
    - The return waits two frames under the shut gate (`odyssey-world-return.js`,
@@ -552,19 +586,23 @@ pixel changes.
      covered build uses, and the step is measured on the map's frames as well as on the entry's.
      Look at Neon District's 424 ms wait first: it may be one fault of its own.
 
-**4. The first seconds of the map.** The cover lifts while 106-108 pipelines are still being compiled
-for the chapters ahead, and two moments are fixed: 0.83 s after the map goes live (when the cover is
-gone) and 1.73 s. Trace the load as the entry was traced (`--trace=start`), find what runs at each and
-move it under the cover or off the frame; meter the background compiles (a few a frame, none while the
-eye moves); and let the cover's fade wait for steady frames as in step 2. Expected: no gap over 20 ms
-after the cover lifts, cold or warm.
+**4. The first seconds of the map.** The trace of a warm load names four things (§3), and the
+background compiles are not among them. In order: make the post chain's nine pipelines
+asynchronously before the map's first frame (three of them cost 23-25 ms each in the first frames);
+cut the background work that follows the map going live into slices of a millisecond or two (today
+seven timer tasks of 13-18 ms run back to back in the first 0.4 s: sized for 60 Hz); create the
+largest shader modules before the cover lifts, or not until the eye rests (one of 106 KB held the
+GPU thread 20.6 ms two seconds in); and let the cover's fade wait for steady frames as in step 2.
+Trace a cold load too: its gaps are larger (to 63 ms) and were not traced. Expected: no gap over
+20 ms after the cover lifts, cold or warm.
 
 **5. The approaches to chapters 2 and 3.** Each session's first pass at 0.043 and at 0.141 of the path
 hitches for a fifth of a second (gaps to 42 ms, a main-thread frame of 16-21 ms; the first sight of
 chapter 3 is about 380 ms of main-thread work when it is not sliced, §8). The later seams pass clean,
 so the machinery works: these two chapters' first sight is prepared too late, or at once instead of in
-slices. Read the frames there with a CPU profile and a trace (`--cpuprofile=travel`, `--trace=travel`,
-`--from=0.02 --to=0.2`), then prepare them earlier: during the arrival's rest, in slices.
+slices. A CPU profile of the stretch (`r23`) shows little script in the clusters, so read them with a
+trace (`--trace=travel --from=0.03 --to=0.06 --travel=3000`, and the same round 0.141: a trace holds
+3.7 s), then prepare what it names earlier: during the arrival's rest, in slices.
 
 **6. The load.** Warm, the first compiles are the largest part (0.46-0.49 s of 1.3 s); cold, the world
 (0.71-0.95 s) and the compiles (0.61-0.63 s). In order: which pipelines the compile span waits for
@@ -615,25 +653,26 @@ pass's sense, and step 8 reaches past Odyssey to every mode.
 - **GPU memory** across a long session, and a long session itself (an hour of orbs in and out).
 - **What the hitches look like**: no capture was taken; every finding here is from frame times.
 - **Causes**: one is proven by switching it off (the spare device, §6). The rest are read from one
-  trace each (Geode's entry and return, two orbs' first seconds of play) and from the timing; §11
-  says how to prove each. Still unexplained: Wolfhour's own hitch a second into play, the 25 ms
-  submit two seconds after a return, Neon District's 424 ms wait under the gate, and what runs 0.83
-  and 1.73 s after the map goes live.
+  trace each (a warm load, Geode's entry and return, two orbs' first seconds of play) and from the
+  timing; §11 says how to prove each. Still unexplained: the four hitches in play that are left
+  without the spare (Wolfhour's above all), the 25 ms submit two seconds after a return, Neon
+  District's 424 ms wait under the gate, the two clusters on the approach to chapters 2 and 3, and
+  the cold load's larger gaps.
 - **The spare device outside Odyssey**: the same refill follows every theme start in every mode; only
   Odyssey's orbs were measured.
 
 ## 13. Handover: where everything is and how to run it again
 
-**State on 2026-12-09, 16:30.** The audit is measured and written; no game code was changed. Twenty-four
-runs are on disk. One cause is proven (the spare device, §6), three more are named from traces (§5,
-§7), four are still open (§12). Nothing is in flight: no run, server or timer is left going. The next
+**State on 2026-12-09, 16:30.** The audit is measured and written; no game code was changed. Twenty-seven
+runs are on disk. One cause is proven (the spare device, §6), more are named from traces (§3, §5,
+§7), five things are still unexplained (§12). Nothing is in flight: no run, server or timer is left going. The next
 session starts at §11's step 0 or step 1.
 
 **Data.** `C:\Users\olovm\bench-runs\odyssey-2026-12\`:
 
 - `runs\<run>\feel.json` and `session.log`: every run of §10's list; `runs\queue-*.log`: when each ran.
-  The traces (`runs\r17-…\*.trace.json`, `runs\r18-…\*.trace.json`, 210-310 MB each) and the CPU
-  profiles (`runs\r14-…`, `runs\r15-…`) are there too.
+  The traces (`runs\r17-…\*.trace.json`, `runs\r18-…`, `runs\r22-…`, 140-310 MB each) and the CPU
+  profiles (`runs\r14-…`, `runs\r15-…`, `runs\r23-…`) are there too.
 - `profiles\`: the Electron profiles (`p1` is the warm one; `p4a` to `p4c` were fresh).
 - `tools\`: the probe copies and the report scripts (below).
 - `doc\`: the pieces this page was put together from (`node tools/build-doc.mjs` writes the page).
@@ -676,7 +715,7 @@ node scripts/run-electron.mjs $ROOT/tools/ody-feel4.mjs --baseUrl=http://127.0.0
 
 Every argument that looks like a URL must be `--key=value` (Electron). One Electron at a time; no
 build, test or capture beside it. `tools\queue-b.sh` to `queue-g.sh` are the day's runs as they were
-chained; `runs\queue-h.log` lists the last three, run by hand.
+chained; `runs\queue-h.log` and `queue-i.log` list the last six, run by hand.
 
 **To read a run**: `node tools/ody-digest.mjs <run dir>` (every phase, every canvas),
 `node tools/ody-loads.mjs <run dirs>` (the load), `node tools/ody-orbs.mjs <run dirs>` (one row an
