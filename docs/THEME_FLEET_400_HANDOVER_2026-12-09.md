@@ -25,7 +25,7 @@ Worst window on High, uncapped, interleaved A/B against main (fps).
 | Sunfall | 320-325 | 437-449 | far crowns from fewer triangles | **merged**, PR 436 |
 | Murmuration | 352-354 | 433-440 | none | **merged**, PR 437 |
 | High Coast | 351-370 | 501-525 | the shafts' haze a little smoother (mean 0.2 of 255) | **merged**, PR 438 |
-| Grainfields | 277-286 | 425 | far shelterbelts from a third of the needles, each three times as wide: the same at the game's size; nothing else | **at the bar on one round**; pushed (`perf/fleet-400-grainfields` `28f84eabb`), the full bench, the record and the pull request still to do (§3) |
+| Grainfields | 272-275 | 409-416 | far shelterbelts from a third of the needles, each three times as wide: the same at the game's size; nothing else | **at the bar**; PR 439 open (`perf/fleet-400-grainfields` `31455a3a7`): merge it when its checks are green (§3) |
 | Spring | 320-324 | 347-349 | none | **not at the bar**; pushed (`perf/fleet-400-spring` `11998dadd`, main merged in), no PR |
 | Kaleidosonic | 314-318 | 315-319 (rest 470-483 → 516-519) | none | **not at the bar**; pushed (`perf/fleet-400-kaleidosonic` `49a6455c7`), no PR |
 
@@ -53,14 +53,10 @@ changed.
 
 ## 3. What is left, in order
 
-1. **Grainfields: finish it.** The branch (`28f84eabb`) measured 425 fps in its worst window on
-   one round (`opt-gf6-ab0`) against main's 277-286. The code is in the work tree (build `gf-w6`;
-   the branch's last pushed commit may be a step behind it: commit what `git status` shows there).
-   Still to do: read the full bench that was started on `gf-w6` (three A/B rounds `opt-gf6-ab1`,
-   240 Hz `opt-gf6-vsyncB`, tiers `opt-gf6-tiersB`, passes `opt-gf6-after`; main's side is
-   `opt-gf3-vsyncA`, `-tiersA`, `-before`) or run it again; the record on the branch
-   (`docs/theme-fleet-400/grainfields.md` still describes the first step) rewritten for the whole
-   change; the gates; a pull request and the merge.
+1. **Grainfields: merge PR 439** when its test and build checks are green and no other session's
+   deploy is running on main:
+   `gh pr merge 439 --merge --subject "Merge Grainfields: 400 fps on High (worst window 272-275 → 409-416) (#439)" --body-file <its description> --match-head-commit <full sha of 31455a3a7>`.
+   Its description is in the pull request itself; nothing else is left on this theme.
 2. **Spring.** 0.4 ms short (2.87 ms a frame in the worst window). Probed again on day two
    (`opt\spring\pg\probe-20-today.txt`): the sky, the cumulus banks and the fall's mist cost 0.03
    to 0.25 ms each, inside the probe's run-to-run noise, so none of them holds the gap alone. Exact
@@ -93,8 +89,9 @@ good. Measure every step: the first guess at where the time went was wrong in mo
    table of live events read in a loop by a full-screen function is paid at every pixel of the sky
    and at every step of a march. In Grainfields that loop was the whole of the storm's extra cost
    (the deck's march 0.53 → 0.28 ms, the scene 0.1 ms), and no playground state without locks showed it.
-   **And a value that is one for a whole instance** (a tree's sunlight) belongs in the vertex stage,
-   handed over flat (`shared/flat-varying.js`), not at every pixel.
+   (Moving a value that is one for a whole instance, a tree's sunlight, from the pixels to the
+   vertex stage was no gain there: a far needle has as many vertices as shaded pixels under 4×
+   multisampling and more without it, so Minimal to Medium ran 3 to 7 % slower. Measure the tiers.)
 4. **Soft full-screen passes at their own pace** (`src/themes/shared/paced-passes.js`): the bloom's
    twelve passes, god rays, a march in the air. At most 120 times a second, at once when the lens
    turns or moves. Nothing changes up to a 120 Hz display. A pass costs far more of the frame than
@@ -147,7 +144,8 @@ Never switch the shared checkout's branch, never `git stash`, never `npm ci` in 
 **Servers and loggers.** `logs\day3-pids.txt` lists every PID the second day started. If the session
 ended at the usage limit they are still running: the nvidia-smi logger (13140, writing
 `logs\nvidia-smi-1s-day4.csv`), the GPU-process logger (26916), the previews on 4371 (25100,
-`builds\main-dac229cac`) and 4372 (6344, `builds\gf-w6`), the playground servers on 5271 (34364,
+`builds\main-dac229cac`) and 4372 (the last "preview 4372" line of
+`day3-pids.txt`; earlier lines are servers already stopped), the playground servers on 5271 (34364,
 main's tree) and 5272 (17828, the work tree). Check each one's command line
 (`Get-CimInstance Win32_Process -Filter "ProcessId=<pid>"`) and stop it by PID; never by image
 name. A restart of the computer ends them too. To start them again:
