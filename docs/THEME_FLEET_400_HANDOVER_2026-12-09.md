@@ -25,11 +25,11 @@ Worst window on High, uncapped, interleaved A/B against main (fps).
 | Sunfall | 320-325 | 437-449 | far crowns from fewer triangles | **merged**, PR 436 |
 | Murmuration | 352-354 | 433-440 | none | **merged**, PR 437 |
 | High Coast | 351-370 | 501-525 | the shafts' haze a little smoother (mean 0.2 of 255) | **merged**, PR 438 |
-| Grainfields | 272-275 | 409-416 | far shelterbelts from a third of the needles, each three times as wide: the same at the game's size; nothing else | **at the bar**; PR 439 open (`perf/fleet-400-grainfields` `31455a3a7`): merge it when its checks are green (§3) |
+| Grainfields | 272-275 | 409-416 | far shelterbelts from a third of the needles, each three times as wide: the same at the game's size; nothing else | **merged**, PR 439 |
 | Spring | 320-324 | 347-349 | none | **not at the bar**; pushed (`perf/fleet-400-spring` `11998dadd`, main merged in), no PR |
 | Kaleidosonic | 314-318 | 315-319 (rest 470-483 → 516-519) | none | **not at the bar**; pushed (`perf/fleet-400-kaleidosonic` `49a6455c7`), no PR |
 
-Nine of the twelve are at the bar and on main (`3bbb31f86`), and Grainfields is at the bar on its branch.
+Ten of the twelve are at the bar and on main (`61e78d6cf`).
 Spring and Kaleidosonic are faster than main with nothing to see of it in the picture, and under the bar.
 
 Every merged theme holds 240 Hz with under 0.5 % late frames in each window, and its tiers are
@@ -53,26 +53,33 @@ changed.
 
 ## 3. What is left, in order
 
-1. **Grainfields: merge PR 439** when its test and build checks are green and no other session's
-   deploy is running on main:
-   `gh pr merge 439 --merge --subject "Merge Grainfields: 400 fps on High (worst window 272-275 → 409-416) (#439)" --body-file <its description> --match-head-commit <full sha of 31455a3a7>`.
-   Its description is in the pull request itself; nothing else is left on this theme.
-2. **Spring.** 0.4 ms short (2.87 ms a frame in the worst window). Probed again on day two
-   (`opt\spring\pg\probe-20-today.txt`): the sky, the cumulus banks and the fall's mist cost 0.03
-   to 0.25 ms each, inside the probe's run-to-run noise, so none of them holds the gap alone. Exact
-   levers still open: the banks' cards (`spring-cumulus.js`) do seven noise reads and all their
-   lighting where the heap's alpha is zero (an early out once the billows' union says so changes no
-   pixel); the sky's twelve noise reads (`spring-sky.js`) take the ground's 8× anisotropic filter;
-   Grainfields' two levers may carry over (a march or soft pass at 60 a second where it is far and
-   slow; far foliage from fewer, wider leaves). What reaches the bar for certain is in its record
-   under "The owner's calls" (multisampling, the river's filter, the mist at half size).
-3. **Kaleidosonic.** Its frame is one march of the temple at every pixel (2.29 of 2.76 ms in the
+1. **Spring.** 0.4 ms short (2.87 ms a frame in the worst window, 348 fps; rest 378). Measured
+   again on day two with a hide switch that works (`opt\spring\patch\temp-hide.mjs` adds one to
+   the playground effect; never commit it. A probe with `hide=` on the effect as committed hides
+   nothing and proves nothing). The scene pass in the playground (`opt\spring\pg\probe-33-flood-parts.txt`):
+   2.2 ms at rest, 2.33 to 2.42 in a flood (`combo=8&event=quad&eventAge=1.5&locks=10`). In the
+   flood **the fall's mist is 0.27 ms**, the storm's whole extra cost and more, and the river 0.41
+   (0.35 at rest); the fall's water, the motes, the air, the bow, the fish and the birds measure
+   nothing. Tried and dropped, no gain: the meadow's eight patch rows switched off (`probe-31`);
+   the empty pixels of a puff's card discarded before their light is worked out (`probe-34`,
+   `patch\p5.mjs`). So the mist's cost is its covered pixels, blended over the 4× target: 360
+   puffs, many deep, each swollen by the flood. What is left for it is the mist in a map of its
+   own at half size, laid over the scene by the output pass (levers 8 and 9 below). It needs the
+   scene's depth, so the meadow's blades and the trees in front still hide it, and an upsample
+   that keeps their edges: a piece of work of its own. That takes the storm windows to about
+   rest's 378. The last 0.15 ms then has to come from the river (seventeen of its reads still
+   take the 8× filter; its rows are a tenth of a pixel tall where it runs away from the eye) or
+   from the meadow's far plants (fewer, wider, by size on screen, as Grainfields' `coarseSpray()`
+   does for needles). The exact levers noted on day one (the banks' early out, the sky's plain
+   filter) are smaller than the probe's noise. Spring's record on its branch still says the
+   flood's cost is the mist without the number: add these figures when the branch is next touched.
+2. **Kaleidosonic.** Its frame is one march of the temple at every pixel (2.29 of 2.76 ms in the
    trance), and in a trance the kaleidoscope wheels the lens, so the pace helps only at rest. Its
    record lists what was weighed and not taken; together the three that keep the look are about
    0.6 ms on paper (390 fps): the bloom allowed to trail a wheeling lens by one of its own texels
    (needs a `turn` option on `PacedPasses`), the march under the board's card at a coarser grain,
    FXAA folded into the output pass. Reaching 400 honestly needs a cheaper temple: a design decision.
-4. **When all twelve are done**: one fleet run on High (the first handover's §3) to confirm no theme
+3. **When all twelve are done**: one fleet run on High (the first handover's §3) to confirm no theme
    is under 400, and the fleet record's table brought up to date.
 
 ## 4. The levers, in the order to try them
@@ -134,7 +141,7 @@ bench cell runs.
 **Trees.** Work tree `C:\Users\olovm\repos\serenity-blocks-fleet400` (on
 `perf/fleet-400-grainfields`; switch it to the theme's branch). Main's build tree
 `C:\Users\olovm\repos\serenity-blocks-fleet400-main` is detached at `dac229cac` and
-`builds\main-dac229cac` is built from it. Main has moved since (High Coast): no Spring or
+`builds\main-dac229cac` is built from it. Main has moved since (High Coast, Grainfields): no Spring or
 Kaleidosonic file changed, but "before" is today's main, so update that tree and build main again
 before the next A/B. The trial tree `C:\Users\olovm\repos\serenity-blocks-fleet400-trial` holds the
 branch `perf/fleet-400-handover` (this page). Before any `git worktree remove`, take a tree's
