@@ -11,8 +11,10 @@
  * in the air between the pearls.
  *
  * The map only changes with the temple's shape (a refold, the trance's folds) and the core's
- * place, so it is redrawn only then. Until it has really been drawn once (its pipeline may still
- * be building), `u.light.x` stays 0 and the shaders take every point as lit.
+ * place, so it is redrawn only then, and at most 120 times a second (shared/paced-passes.js): a
+ * trance turns the shape a little on every frame, and soft shadows 8 ms old are the same shadows.
+ * Until it has really been drawn once (its pipeline may still be building), `u.light.x` stays 0
+ * and the shaders take every point as lit.
  */
 import * as THREE from 'three/webgpu';
 import {
@@ -20,6 +22,7 @@ import {
     select, sign, smoothstep, sqrt, texture, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import { BEAM_AXES, BEAM_K } from './kaleidosonic-core.js';
+import { PacedPasses } from '../shared/paced-passes.js';
 
 /** Distance (the net's units) the map looks for stone; beyond it the light is taken as unblocked. */
 export const LIGHT_REACH = 3.2;
@@ -213,17 +216,22 @@ export function createLightMap(u, field, tier) {
     const lastShape = new THREE.Vector4(Infinity, Infinity, Infinity, Infinity);
     const lastHeart = new THREE.Vector3(Infinity, Infinity, Infinity);
     const tolerance = 0.09 / size;
+    // (a clock only: the map does not turn with the lens)
+    const pace = new PacedPasses();
     return {
         target,
         material,
         quad,
         size,
+        pace,
         /** Draws the map when the temple's shape or the core's place changed since it was drawn. */
         render(renderer) {
             const s = u.shape.value;
             const h = u.heart.value;
             if (Math.abs(s.x - lastShape.x) < tolerance && Math.abs(s.w - lastShape.w) < tolerance
                 && s.z === lastShape.z && h.x === lastHeart.x && h.y === lastHeart.y && h.z === lastHeart.z) return;
+            // changed, but drawn a moment ago: the change keeps until the map is due
+            if (!pace.begin()) return;
             const previous = renderer.getRenderTarget();
             const { autoClear } = renderer;
             // the quad covers the whole map: no clear (a clear that lands while the draw is
@@ -233,7 +241,11 @@ export function createLightMap(u, field, tier) {
             const drew = drewWith(renderer, () => quad.render(renderer));
             renderer.setRenderTarget(previous);
             renderer.autoClear = autoClear;
-            if (!drew) return;
+            if (!drew) {
+                // (three skipped the draw: tried again on the next frame, not when the pace allows)
+                pace.reset();
+                return;
+            }
             lastShape.copy(s);
             lastHeart.set(h.x, h.y, h.z);
             u.light.value.x = 1;

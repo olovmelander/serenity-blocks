@@ -1047,6 +1047,32 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ],
     },
     {
+        name: 'pace',
+        category: 'Playground',
+        scope: 'playground.html — kaleidosonic',
+        description: 'Draw the bloom and the light map on every frame instead of at their own pace (at most '
+            + '120 times a second): the A/B for the pace.',
+        values: '0 draws them on every frame; any other value, or none, leaves the pace on.',
+        defaultValue: 'On',
+        example: 'pace=0',
+        sources: [
+            'src/playground/effects/kaleidosonic.effect.js',
+        ],
+    },
+    {
+        name: 'fxaa',
+        category: 'Playground',
+        scope: 'playground.html — kaleidosonic',
+        description: 'Add the FXAA pass the game gives this theme from Medium up with Anti-aliasing on, to '
+            + 'measure the chain as the game draws it.',
+        values: '1 adds the pass; any other value, or none, leaves it out.',
+        defaultValue: 'Off',
+        example: 'fxaa=1',
+        sources: [
+            'src/playground/effects/kaleidosonic.effect.js',
+        ],
+    },
+    {
         name: 'descent',
         category: 'Playground',
         scope: 'playground.html — earth-core-lake',

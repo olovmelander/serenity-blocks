@@ -20,6 +20,10 @@
  *   noPost=1                 raw scene (no bloom/grade)
  *   bloom=0|1                override the tier's bloom
  *   scout=0                  march every pixel from the eye (no scout pass): the A/B for the scout
+ *   fxaa=1                   close the picture with FXAA, as the game does from Medium up with its
+ *                            antialiasing on (one more full-screen pass: for timings like the game's)
+ *   pace=0                   draw the bloom and the light map on every frame they change (the theme
+ *                            draws them at most 120 times a second: shared/paced-passes.js)
  *   px=-1..1&py=-1..1        hold a pointer-parallax offset
  *   reduce=1                 reduced motion
  *   event=lock|drop|clear|quad|cascade|twist|spin|b2b|perfect|crown|levelUp|release|over
@@ -38,6 +42,7 @@
 import * as THREE from 'three/webgpu';
 import { KaleidosonicWorld } from '../../themes/kaleidosonic/kaleidosonic-world.js';
 import { KaleidosonicPost, POST_LOOK } from '../../themes/kaleidosonic/kaleidosonic-post.js';
+import { sceneFxaa } from '../../themes/shared/scene-antialias.js';
 import { readLayoutRects } from '../../themes/kaleidosonic/kaleidosonic-composition.js';
 import { KALEIDOSONIC_TETROMINOS } from '../../themes/kaleidosonic/kaleidosonic-tetrominos.js';
 
@@ -328,8 +333,13 @@ export function create({
         if (!noPost) {
             post = new KaleidosonicPost(renderer, scene, camera, {
                 look,
+                fxaa: params.get('fxaa') === '1' && sceneFxaa(quality, true),
                 falseColor: params.get('falseColor') === '1',
             });
+            if (params.get('pace') === '0') {
+                post.paced.interval = 0;
+                for (const part of world.partList) if (part.lightMap) part.lightMap.pace.interval = 0;
+            }
         }
         syncViewport();
         seekTo(lastSeek ?? simTime);
