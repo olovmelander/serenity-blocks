@@ -113,6 +113,170 @@ function barkStems(asset) {
     return geometry;
 }
 
+/**
+ * A draw's instances in the order they are drawn, nearest the eye first: `distances[i]` is
+ * instance i's. The depth test then turns away what stands behind before it is shaded (a belt is
+ * many crowns deep, a crown many sprays). The eye stands still, so the order is made once; the
+ * picture is the same in any order. Returns the instances' indices.
+ */
+export function nearestFirst(distances) {
+    return Array.from(distances, (_, i) => i).sort((a, b) => distances[a] - distances[b] || a - b);
+}
+
+/** `data` (`width` numbers an instance) in `order`. */
+const inOrder = (data, width, order) => {
+    const out = new Array(data.length);
+    order.forEach((from, to) => {
+        for (let k = 0; k < width; k += 1) out[to * width + k] = data[from * width + k];
+    });
+    return out;
+};
+
+/**
+ * The far trees' sprays. A larch tuft is some ninety triangles and a needle four centimetres wide:
+ * from `from` metres on a needle is a quarter of a pixel wide and thinner, and triangles that
+ * small are the dearest thing a multisampled frame draws (the shelterbelts' foliage was 0.46 ms
+ * of High's scene, 2026-12-09). So a tree that far is drawn from `keep` of each spray's leaves,
+ * each as much wider: the spray keeps its outline and how much of the sky it covers.
+ *
+ * Only where the scene is multisampled (High and up). Below, a needle that thin is seldom a pixel
+ * at all, the frame is bound by its draws and not by its triangles, and the far sprays' draws of
+ * their own made Minimal and Low slower: those tiers keep one draw a spray, as authored.
+ */
+export const SPRAY_FAR = Object.freeze({ from: 240, keep: 1 / 3 });
+
+/** A leaf this many times longer than wide is a needle: it is widened, not grown. */
+const NEEDLE_ASPECT = 3;
+
+/**
+ * A spray from a share of its leaves (grainfields-foliage.glb: `color` holds a vertex's tip weight,
+ * its leaf's id, its shade and leaf (1) or wood (0)). A leaf is the triangles that share vertices.
+ * Every 1/keep-th leaf stays: a needle 1/keep times as wide about its own axis (base to tip, so the
+ * spray's outline stands), a broad leaf grown by the root of that about its middle (so it keeps
+ * its shape); either way it covers what the leaves left out did. The twig is left out: it is a
+ * twentieth of a pixel thick where this is drawn. Returns a new geometry (position, normal, color).
+ * @param {THREE.BufferGeometry} geometry
+ * @param {number} [keep] the share of the leaves kept, 0..1
+ */
+export function coarseSpray(geometry, keep = SPRAY_FAR.keep) {
+    const position = geometry.getAttribute('position');
+    const normal = geometry.getAttribute('normal');
+    const paint = geometry.getAttribute('color');
+    const index = geometry.getIndex();
+    const corners = index ? index.array : Array.from({ length: position.count }, (_, i) => i);
+    // Leaves: the vertices joined by triangles (wood's triangles join nothing).
+    const parent = Array.from({ length: position.count }, (_, i) => i);
+    const find = (v) => {
+        let root = v;
+        while (parent[root] !== root) root = parent[root];
+        let at = v;
+        while (parent[at] !== root) {
+            const next = parent[at];
+            parent[at] = root;
+            at = next;
+        }
+        return root;
+    };
+    const isLeaf = (v) => paint.getW(v) > 0.5;
+    const triangles = [];
+    for (let i = 0; i + 2 < corners.length; i += 3) {
+        const [a, b, c] = [corners[i], corners[i + 1], corners[i + 2]];
+        if (!isLeaf(a) || !isLeaf(b) || !isLeaf(c)) continue;
+        parent[find(b)] = find(a);
+        parent[find(c)] = find(a);
+        triangles.push([a, b, c]);
+    }
+    // In the order the asset lists them, every 1/keep-th leaf.
+    const leaves = new Map();
+    triangles.forEach((triangle) => {
+        const leaf = find(triangle[0]);
+        if (!leaves.has(leaf)) leaves.set(leaf, { triangles: [], vertices: new Set() });
+        const entry = leaves.get(leaf);
+        entry.triangles.push(triangle);
+        triangle.forEach((v) => entry.vertices.add(v));
+    });
+    const share = Math.max(1e-6, Math.min(1, keep));
+    const wider = 1 / share;
+    const kept = [...leaves.values()].filter((_, j) => Math.floor((j + 1) * share) > Math.floor(j * share));
+    const at = new THREE.Vector3();
+    const middle = new THREE.Vector3();
+    const base = new THREE.Vector3();
+    const tip = new THREE.Vector3();
+    const axis = new THREE.Vector3();
+    const across = new THREE.Vector3();
+    const outPosition = [];
+    const outNormal = [];
+    const outPaint = [];
+    const outIndex = [];
+    kept.forEach((leaf) => {
+        const vertices = [...leaf.vertices];
+        middle.set(0, 0, 0);
+        let low = Infinity;
+        let high = -Infinity;
+        vertices.forEach((v) => {
+            middle.add(at.fromBufferAttribute(position, v));
+            low = Math.min(low, paint.getX(v));
+            high = Math.max(high, paint.getX(v));
+        });
+        middle.divideScalar(vertices.length);
+        // The leaf's axis: from its base (the least tip weight) to its tip (the most).
+        base.set(0, 0, 0);
+        tip.set(0, 0, 0);
+        let bases = 0;
+        let tips = 0;
+        const span = Math.max(1e-6, high - low);
+        vertices.forEach((v) => {
+            const weight = (paint.getX(v) - low) / span;
+            at.fromBufferAttribute(position, v);
+            if (weight <= 0.25) {
+                base.add(at);
+                bases += 1;
+            }
+            if (weight >= 0.75) {
+                tip.add(at);
+                tips += 1;
+            }
+        });
+        axis.copy(tip.divideScalar(Math.max(1, tips))).sub(base.divideScalar(Math.max(1, bases)));
+        const hasAxis = high - low > 1e-3 && axis.lengthSq() > 1e-12;
+        let needle = false;
+        if (hasAxis) {
+            axis.normalize();
+            let along = 0;
+            let wide = 0;
+            vertices.forEach((v) => {
+                at.fromBufferAttribute(position, v).sub(middle);
+                const a = at.dot(axis);
+                along = Math.max(along, Math.abs(a));
+                wide = Math.max(wide, at.addScaledVector(axis, -a).length());
+            });
+            needle = along > wide * NEEDLE_ASPECT;
+        }
+        const grow = Math.sqrt(wider);
+        const slot = new Map();
+        vertices.forEach((v) => {
+            at.fromBufferAttribute(position, v).sub(middle);
+            if (needle) {
+                across.copy(at).addScaledVector(axis, -at.dot(axis));
+                at.addScaledVector(across, wider - 1);
+            } else at.multiplyScalar(grow);
+            at.add(middle);
+            slot.set(v, outPosition.length / 3);
+            outPosition.push(at.x, at.y, at.z);
+            outNormal.push(normal.getX(v), normal.getY(v), normal.getZ(v));
+            outPaint.push(paint.getX(v), paint.getY(v), paint.getZ(v), paint.getW(v));
+        });
+        leaf.triangles.forEach((triangle) => triangle.forEach((v) => outIndex.push(slot.get(v))));
+    });
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.Float32BufferAttribute(outPosition, 3));
+    out.setAttribute('normal', new THREE.Float32BufferAttribute(outNormal, 3));
+    out.setAttribute('color', new THREE.Float32BufferAttribute(outPaint, 4));
+    out.setIndex(outIndex);
+    out.computeBoundingSphere();
+    return out;
+}
+
 /** The share of a tree's sprays drawn at a distance (metres): all near, a third far out. */
 function sprayShare(d) {
     if (d < 320) return 1;
@@ -396,7 +560,8 @@ export function* createForestSteps(u, t, assets, sites, tier, options = {}, cloc
         byAsset.get(key).push(tree);
     });
     const dummy = new THREE.Object3D();
-    byAsset.forEach((trees, key) => {
+    byAsset.forEach((unordered, key) => {
+        const trees = nearestFirst(unordered.map((tree) => tree.d)).map((i) => unordered[i]);
         const [name, stemsOnly] = key.split('|');
         const asset = assets.trees[name];
         const data = new Float32Array(trees.length * 4);
@@ -466,10 +631,13 @@ export function* createForestSteps(u, t, assets, sites, tier, options = {}, cloc
                 stats.culled += 1;
                 continue;
             }
-            const key = `${asset.foliage}_${crownSites.variant[i] % variants}`;
+            // (A far tree's sprays are a draw of their own, from the coarser spray.)
+            const spray = `${asset.foliage}_${crownSites.variant[i] % variants}`;
+            const coarse = coverage && tree.d >= SPRAY_FAR.from;
+            const key = coarse ? `${spray}|far` : spray;
             if (!buckets.has(key)) {
                 buckets.set(key, {
-                    kind: asset.foliage, matrices: [], crown: [], bent: [], tree: [],
+                    kind: asset.foliage, spray, coarse, matrices: [], crown: [], bent: [], tree: [], distance: [],
                 });
             }
             const bucket = buckets.get(key);
@@ -480,6 +648,7 @@ export function* createForestSteps(u, t, assets, sites, tier, options = {}, cloc
             bentNormal.fromArray(crownSites.bent, i * 3).applyQuaternion(yaw);
             bucket.bent.push(bentNormal.x, bentNormal.y, bentNormal.z, tree.tone);
             bucket.tree.push(tree.x, tree.y, tree.z, asset.height * tree.scale);
+            bucket.distance.push(Math.hypot(position.x - EYE.x, position.z - EYE.z));
         }
     }
     if (clock.due()) {
@@ -487,20 +656,22 @@ export function* createForestSteps(u, t, assets, sites, tier, options = {}, cloc
         clock.restart();
     }
     buckets.forEach((bucket, key) => {
-        const geometry = assets.foliage.meshes[key];
-        if (!geometry) throw new Error(`[Grainfields] Foliage mesh "${key}" is missing from the asset pack.`);
+        const authored = assets.foliage.meshes[bucket.spray];
+        if (!authored) throw new Error(`[Grainfields] Foliage mesh "${bucket.spray}" is missing from the asset pack.`);
+        const geometry = bucket.coarse ? own(coarseSpray(authored)) : authored;
         const count = bucket.matrices.length / 16;
+        const order = nearestFirst(bucket.distance);
         const buffers = {
-            crown: new THREE.InstancedBufferAttribute(new Float32Array(bucket.crown), 4),
-            bent: new THREE.InstancedBufferAttribute(new Float32Array(bucket.bent), 4),
-            tree: new THREE.InstancedBufferAttribute(new Float32Array(bucket.tree), 4),
+            crown: new THREE.InstancedBufferAttribute(new Float32Array(inOrder(bucket.crown, 4, order)), 4),
+            bent: new THREE.InstancedBufferAttribute(new Float32Array(inOrder(bucket.bent, 4, order)), 4),
+            tree: new THREE.InstancedBufferAttribute(new Float32Array(inOrder(bucket.tree, 4, order)), 4),
         };
         // Variants of one spray differ only in geometry and instance data, but the instance buffers
         // are baked into the node graph, so each draw owns a material.
         const material = own(foliageMaterial(u, t, bucket.kind, buffers));
         const mesh = new THREE.InstancedMesh(geometry, material, count);
         mesh.name = `GrainfieldsFoliage ${key}`;
-        mesh.instanceMatrix.array.set(bucket.matrices);
+        mesh.instanceMatrix.array.set(inOrder(bucket.matrices, 16, order));
         mesh.instanceMatrix.needsUpdate = true;
         mesh.frustumCulled = false;
         mesh.matrixAutoUpdate = false;
@@ -516,7 +687,8 @@ export function* createForestSteps(u, t, assets, sites, tier, options = {}, cloc
 
     // ── The far belts: sprites ──
     const { impostors } = assets;
-    const cards = sprites && impostors?.texture && impostors.tiles?.length ? far : [];
+    const cards = sprites && impostors?.texture && impostors.tiles?.length
+        ? nearestFirst(far.map((tree) => tree.d)).map((i) => far[i]) : [];
     if (cards.length) {
         const bySpecies = {};
         impostors.tiles.forEach((tile) => {

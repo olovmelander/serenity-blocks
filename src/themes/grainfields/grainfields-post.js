@@ -17,6 +17,11 @@
  * so every gap in the deck stands in the air as a shaft: against the fells, the sky and the
  * fields alike, from any direction the sun stands in.
  *
+ * The light in the air and the bloom are drawn at their own pace (shared/paced-passes.js): at most
+ * 120 times a second, and at once when the lens turns or moves. Both are soft light that changes
+ * far more slowly than the barley under it; up to a 120 Hz display nothing changes. (The deck's
+ * march keeps the same pace by a clock of its own, grainfields-clouds.js.)
+ *
  * Tone mapping happens exactly once: renderer.toneMapping = NoToneMapping and the pipeline's
  * outputColorTransform is off (the output node encodes sRGB itself).
  */
@@ -57,6 +62,7 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
 import { sceneSamples } from '../shared/scene-antialias.js';
+import { PacedPasses } from '../shared/paced-passes.js';
 import { DECK } from './grainfields-core.js';
 import {
     coreCover, deckCover, deckPointAbove, gfHash21, gfLuma, gfMax3,
@@ -242,6 +248,10 @@ export class GrainfieldsPost {
                 return vec4(c.mul(w), 1.0);
             });
         }
+
+        // The march and the bloom's twelve passes: at most 120 times a second, at once when the
+        // lens moves. The output pass reads the last ones drawn over a scene drawn on every frame.
+        this.paced = new PacedPasses().add(this.airNode).add(this.bloomNode);
 
         const falseColor = params.falseColor === true;
 
@@ -497,6 +507,7 @@ export class GrainfieldsPost {
 
     render() {
         this.aim();
+        this.paced.begin(this.camera, this.renderer);
         this.pipeline.render();
     }
 
@@ -513,6 +524,7 @@ export class GrainfieldsPost {
         this.bloomNode = null;
         this.fxaaNode = null;
         this.pipeline = null;
+        this.paced = null;
     }
 }
 

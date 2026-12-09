@@ -20,6 +20,9 @@
  *   noPost=1                 raw scene (no bloom/grade, no light in the air)
  *   bloom=0|1                override the tier's bloom
  *   air=0                    no light in the air (the march off; the land keeps a share of it)
+ *   pace=0                   draw the bloom, the light in the air and the deck's march on every
+ *                            frame (they are paced: the soft light at most 120 times a second,
+ *                            the march 60)
  *   airGain=<k>              scale the light in the air (a debug lens on the shafts)
  *   msaa=<n>                 override the scene pass's samples
  *   px=-1..1&py=-1..1        hold a pointer-parallax offset
@@ -366,6 +369,11 @@ export function create({
             });
         }
         world.setAirMarch(Boolean(post?.marches));
+        if (params.get('pace') === '0') {
+            if (post?.paced) post.paced.interval = 0;
+            const march = world.parts.sky?.march;
+            if (march?.pace) march.pace.interval = 0;
+        }
         syncViewport();
         seekTo(lastSeek ?? simTime);
         assets = 'ready';

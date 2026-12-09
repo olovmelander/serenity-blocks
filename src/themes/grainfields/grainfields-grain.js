@@ -48,13 +48,13 @@ import {
     float,
     floor,
     fwidth,
+    inverseSqrt,
     length,
     max,
     min,
     mix,
     normalize,
     positionGeometry,
-    positionWorld,
     pow,
     select,
     sin,
@@ -213,7 +213,10 @@ function grainMaterial(u, t, { coverage = false, stems = false } = {}) {
     const iB = attribute('iB', 'vec4'); // seed, yaw, plot id (CPU), fade
     const vInfo = varying(vec4(0.0), 'gfGrainInfo'); // part, s, w, shade in the stand (0..1)
     const vShape = varying(vec4(0.0), 'gfGrainShape'); // ribbon half-width, floored share, ear scale, seed
-    const vNormal = varying(vec3(0.0, 1.0, 0.0), 'gfGrainNormal');
+    // The ribbon's two directions against the sun and the sky: across·L, toEye·L, across.y, toEye.y.
+    // A pixel's normal is their blend by where it lies across the ribbon (the fragment's `facing`).
+    // (toEye·L is also the view against the sun: across a ribbon millimetres wide it is one view.)
+    const vFace = varying(vec4(0.0), 'gfGrainFace');
     const vTone = varying(vec4(0.0), 'gfGrainTone'); // the crop's tone rgb, the gust's lift of it
     const vLit = varying(vec4(0.0), 'gfGrainLit'); // the events' light rgb, sunlit
     const vAir = varying(vec4(0.0), 'gfGrainAir'); // the air in front: inscatter rgb, transmittance
@@ -305,11 +308,10 @@ function grainMaterial(u, t, { coverage = false, stems = false } = {}) {
         // where its coverage holds): the ear's base starts that wide.
         const strawTop = max(float(STEM_HALF.top), pixel.mul(0.38));
         const neckHalf = (coverage ? max(strawTop.sub(pixel.mul(STEM_CUT.trim)), strawTop.mul(0.3)) : strawTop).mul(STEM_CUT.keep);
-        // A cut stem's edge carries the normal the full ribbon interpolated to there (unnormalised:
-        // the fragment normalises it, as it did the blend of the full ribbon's unit edge normals).
-        vNormal.assign(stems
-            ? across.mul(w.mul(0.8)).add(toEye.mul(0.6))
-            : normalize(across.mul(w.mul(0.8)).add(toEye.mul(sqrt(float(1.0).sub(w.mul(w).mul(0.64)))))));
+        // The ribbon's normal is across · 0.8w + toEye · 0.6, normalised (its unit edge normals,
+        // blended; a cut stem's edge at the w it was cut to). The two directions are a row's own, so
+        // the fragment needs only what they make against the sun and the sky.
+        vFace.assign(vec4(dot(across, u.sunDir), dot(toEye, u.sunDir), across.y, toEye.y));
         // How deep in the stand the point lies: the foot of a stem is in the dark, the ears of
         // shorter stalks stand inside the canopy of their taller neighbours.
         const earStand = mix(float(0.55), float(1.0), h2);
@@ -385,51 +387,68 @@ function grainMaterial(u, t, { coverage = false, stems = false } = {}) {
     }
     // The light a pixel still has to work out: what varies across a ribbon (its normal, the
     // spindle against the awns, the view toward the sun).
-    const colour = () => {
-        const P = positionWorld;
-        const V = normalize(P.sub(u.eye)).toVar();
-        const isEar = vInfo.x.greaterThan(0.5);
+    // `only`: the draw holds stems alone or ears alone (the multisampled pass's two draws), and
+    // pays for nothing of the other part; null: both, chosen per pixel.
+    const colour = (only = null) => {
+        const pick = (ear, stem) => {
+            if (only === 'ear') return ear();
+            if (only === 'stem') return stem();
+            return select(vInfo.x.greaterThan(0.5), ear(), stem());
+        };
         const s = vInfo.y;
-        const N0 = normalize(vNormal);
-        const N = select(dot(N0, V).greaterThan(0.0), N0.negate(), N0).toVar();
+        // The normal across the ribbon (the vertex's two directions, blended and normalised) against
+        // the sun, and its height against the sky.
+        const w = vInfo.z;
+        const facing = inverseSqrt(w.mul(w).mul(0.64).add(0.36)).toVar();
+        const nl = w.mul(0.8).mul(vFace.x).add(vFace.y.mul(0.6)).mul(facing)
+            .toVar();
+        const ny = w.mul(0.8).mul(vFace.z).add(vFace.w.mul(0.6)).mul(facing);
         const tone = vTone.xyz;
         // The spindle the gold of the crop, the awns paler and finer, the stem straw going green
         // toward its foot.
-        const m = abs(vInfo.z).mul(vShape.x);
-        const coreR = coreRadius(s, vShape.z, vFlare.y);
-        const awn = smoothstep(coreR.mul(0.8), coreR.add(0.002), m).max(select(s.greaterThan(CORE_SHARE), float(1.0), float(0.0)));
-        const earCol = mix(tone.mul(sin(s.mul(41.0)).mul(0.07).add(1.04)), tone.mul(vec3(1.12, 1.1, 1.05)).add(vec3(0.03, 0.025, 0.01)), awn);
+        const awn = only === 'stem' ? null : (() => {
+            const m = abs(w).mul(vShape.x);
+            const coreR = coreRadius(s, vShape.z, vFlare.y);
+            const pastTip = select(s.greaterThan(CORE_SHARE), float(1.0), float(0.0));
+            return smoothstep(coreR.mul(0.8), coreR.add(0.002), m).max(pastTip).toVar();
+        })();
         // The neck under the ear (0 down the straw … 1 at the ear) takes on the ear's tone and light.
-        const neck = select(isEar, float(0.0), smoothstep(1 - NECK.tone, 1.0, s)).toVar();
-        const straw = tone.mul(mix(vec3(0.42, 0.55, 0.28), vec3(0.85, 0.82, 0.68), smoothstep(0.15, 0.6, s)));
-        const stemCol = mix(straw, tone.mul(1.04), neck.mul(NECK.mix));
-        const albedo = select(isEar, earCol, stemCol).mul(vTone.w).toVar();
+        const neck = only === 'ear' ? null
+            : pick(() => float(0.0), () => smoothstep(1 - NECK.tone, 1.0, s)).toVar();
+        const earCol = () => mix(
+            tone.mul(sin(s.mul(41.0)).mul(0.07).add(1.04)),
+            tone.mul(vec3(1.12, 1.1, 1.05)).add(vec3(0.03, 0.025, 0.01)),
+            awn,
+        );
+        const stemCol = () => {
+            const straw = tone.mul(mix(vec3(0.42, 0.55, 0.28), vec3(0.85, 0.82, 0.68), smoothstep(0.15, 0.6, s)));
+            return mix(straw, tone.mul(1.04), neck.mul(NECK.mix));
+        };
+        const albedo = pick(earCol, stemCol).mul(vTone.w).toVar();
         const shade = mix(float(0.16), float(1.0), vInfo.w).toVar();
         const sunlit = vLit.w;
-        const L = u.sunDir;
         // The spindle is round (a wrapped diffuse); a thin awn or stem is lit from either side.
         // Lit from behind, a plant passes some of the light (the spindle less than an awn).
-        const thin = select(isEar, awn, float(1.0).sub(neck.mul(NECK.mix)));
-        const nl = dot(N, L);
+        const thin = pick(() => awn, () => float(1.0).sub(neck.mul(NECK.mix))).toVar();
         const round = clamp(nl.mul(0.6).add(0.4), 0.0, 1.0);
         const leaf = abs(nl).mul(0.55).add(0.3);
         const diffuse = mix(round, leaf, thin);
         const passed = clamp(nl.negate(), 0.0, 1.0).mul(mix(float(0.28), float(0.47), thin));
         // Under the deck the overcast sky is a broad soft light: the stand keeps its gold in the shade.
-        const sky = u.fill.mul(N.y.mul(0.35).add(0.65)).mul(shade).mul(1.9);
+        const sky = u.fill.mul(ny.mul(0.35).add(0.65)).mul(shade).mul(1.9);
         const deepened = albedo.mul(vec3(1.12, 1.0, 0.6));
         const col = albedo.mul(u.sun.mul(diffuse).mul(sunlit).mul(shade).add(sky)
             .add(u.bounce.mul(shade.mul(0.5)))).toVar();
         col.addAssign(deepened.mul(u.sun).mul(passed).mul(sunlit).mul(shade));
         // The sun ahead: light through the awns (a blaze), the spindle's edges, the stems' least.
-        const ahead = clamp(dot(V, L), 0.0, 1.0);
+        const ahead = clamp(vFace.y.negate(), 0.0, 1.0);
         const a2 = ahead.mul(ahead);
-        const a4 = a2.mul(a2);
+        const a4 = a2.mul(a2).toVar();
         const a16 = a4.mul(a4).mul(a4).mul(a4);
         const through = a4.mul(0.26).add(a16.mul(1.28)).add(a2.mul(0.06));
-        const rim = smoothstep(0.35, 1.0, abs(vInfo.z));
-        const huskEdge = rim.mul(0.48).add(0.14);
-        const passes = select(isEar, mix(huskEdge, float(1.0), awn), mix(float(0.13), huskEdge, neck))
+        const rim = smoothstep(0.35, 1.0, abs(w));
+        const huskEdge = rim.mul(0.48).add(0.14).toVar();
+        const passes = pick(() => mix(huskEdge, float(1.0), awn), () => mix(float(0.13), huskEdge, neck))
             .mul(mix(float(1.0), float(0.55), vShape.y));
         const warm = albedo.mul(vec3(1.26, 1.16, 0.74));
         col.addAssign(warm.mul(u.sun).mul(through).mul(passes).mul(sunlit)
@@ -438,8 +457,9 @@ function grainMaterial(u, t, { coverage = false, stems = false } = {}) {
         col.addAssign(warm.mul(u.glow).mul(u.day.oneMinus()).mul(a4.mul(0.22).add(0.035)).mul(passes)
             .mul(shade));
         // The sun behind the eye: the stand's sunlit faces brighten (the field's opposition glow).
-        const behind = clamp(dot(V, L).negate(), 0.0, 1.0);
-        col.addAssign(albedo.mul(u.sun).mul(pow(behind, 6.0).mul(0.35)).mul(sunlit).mul(shade));
+        const behind = clamp(vFace.y, 0.0, 1.0);
+        const b2 = behind.mul(behind);
+        col.addAssign(albedo.mul(u.sun).mul(b2.mul(b2).mul(b2).mul(0.35)).mul(sunlit).mul(shade));
         // The events (worked out per vertex) and the four-line front running through as gold.
         col.addAssign(vLit.xyz);
         col.addAssign(warm.mul(u.sun).mul(vFlare.x));
@@ -453,14 +473,14 @@ function grainMaterial(u, t, { coverage = false, stems = false } = {}) {
         return col.mul(vAir.w).add(vAir.xyz);
     };
     if (stems) {
-        material.colorNode = Fn(() => vec4(colour(), 1.0))();
+        material.colorNode = Fn(() => vec4(colour('stem'), 1.0))();
     } else {
         // Light only what the coverage keeps (alpha-to-coverage and the mask keep a > 0.5).
         material.colorNode = Fn(() => {
             const cover = coverageNode.toVar();
             const lit = vec3(0.0).toVar();
             If(cover.greaterThan(0.5), () => {
-                lit.assign(colour());
+                lit.assign(colour(coverage ? 'ear' : null));
             });
             return vec4(lit, coverage ? cover : 1.0);
         })();
