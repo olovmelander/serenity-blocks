@@ -21,6 +21,8 @@
  *   falseColor=1             post debug view: band the pre-tone-map max channel
  *   noPost=1                 raw scene (no bloom/grade)
  *   bloom=0|1                override the tier's bloom
+ *   pace=0                   draw the bloom and the sun's shafts on every frame (the theme draws
+ *                            them at most 120 times a second: shared/paced-passes.js)
  *   msaa=<n>                 override the scene pass's samples (the theme's: 4 from High up, else
  *                            0, with FXAA on Medium and Low); the pine's needles follow it
  *   px=-1..1&py=-1..1        hold a pointer-parallax offset
@@ -314,6 +316,7 @@ export function create({
                 samples,
                 falseColor: params.get('falseColor') === '1',
             });
+            if (params.get('pace') === '0') post.paced.interval = 0;
         }
         syncViewport();
         seekTo(lastSeek ?? simTime);

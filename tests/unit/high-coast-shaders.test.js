@@ -373,4 +373,50 @@ describe.each(CASES)('high coast shaders at %s with %s trees', (quality, whose) 
         }
         expect(post.pipeline).toBeNull();
     });
+
+    it('marches the sun\'s shafts into a map of their own: the output pass reads it and loops over nothing', () => {
+        const camera = new THREE.PerspectiveCamera();
+        const post = new HighCoastPost(fakeRenderer(), scene, camera, { look: POST_LOOK[quality] });
+        expect(Boolean(post.shaftMap)).toBe(POST_LOOK[quality].shafts === true);
+        /** A full-screen pass of the post stack, on both backends: { WGSL, GLSL } fragments. */
+        const pass = (name, node) => {
+            const material = new THREE.NodeMaterial();
+            material.fragmentNode = node;
+            const quad = new THREE.QuadMesh(material);
+            const problems = [];
+            const fragments = {};
+            BACKENDS.forEach(([label, Builder]) => {
+                const [out, heard] = listening(
+                    () => build(Builder, quad, material, postRenderer(), scene, quad.camera),
+                );
+                problems.push(...problemsOf({
+                    name, label, out, heard,
+                }));
+                fragments[label] = out.fragment ?? '';
+            });
+            material.dispose();
+            expect(problems).toEqual([]);
+            return fragments;
+        };
+        const loops = (shader) => (shader.match(/\b(?:for|while|loop)\b\s*[({]/g) ?? []).length;
+        const reads = (shader) => (shader.match(/\btexture(?:Sample\w*|Load|Lod)?\s*\(/g) ?? []).length;
+        try {
+            const output = pass('post output', post.pipeline.outputNode);
+            BACKENDS.forEach(([label]) => expect(loops(output[label]), label).toBe(0));
+            if (post.shaftMap) {
+                const march = pass('shafts', post.shaftMap.node);
+                BACKENDS.forEach(([label]) => {
+                    // One loop, with the scene's colour and its depth read in it.
+                    expect(loops(march[label]), label).toBe(1);
+                    expect(reads(march[label]), label).toBe(2);
+                    // The output pass: the scene, the bloom and the shafts' map, once each.
+                    expect(reads(output[label]), label).toBe(3);
+                });
+            }
+        } finally {
+            post.dispose();
+        }
+        expect(post.shaftMap).toBeNull();
+        expect(post.paced).toBeNull();
+    });
 });
