@@ -133,6 +133,8 @@ export class SpringPost {
      * @param {number} [params.samples=0] the scene pass's MSAA samples (shared/scene-antialias.js)
      * @param {boolean} [params.antialias=true] the game's antialiasing setting (off: no FXAA either)
      * @param {boolean} [params.falseColor=false]
+     * @param {object} [params.mist] the world's Mist: over a multisampled scene its puffs are
+     *   drawn into a map of their own (spring-mist.js, MIST_MAP)
      */
     constructor(renderer, scene, camera, params = {}) {
         const look = params.look || POST_LOOK.High;
@@ -319,6 +321,14 @@ export class SpringPost {
         this.pipeline.outputNode = this.fxaaNode || outputFn();
         this.pipeline.needsUpdate = true;
         this.paced = new PacedPasses().add(this.bloomNode).add(this.shaftLight);
+        // The fall's spray in a map of its own, where each of its layers would be blended into
+        // every sample of the scene.
+        this.mist = (this.samples > 0 && params.mist) || null;
+        if (this.mist) {
+            this.mist.useMap(this.scenePass.renderTarget.depthTexture);
+            const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+            this.mist.setMapSize(size.x, size.y);
+        }
     }
 
     /** Per-frame values (all optional). */
@@ -357,16 +367,25 @@ export class SpringPost {
         if (bufferWidth > 0 && bufferHeight > 0) {
             this.uSrcTexel.value.set(1 / bufferWidth, 1 / bufferHeight);
             this.uViewport.value.set(bufferWidth, bufferHeight);
+            this.mist?.setMapSize(bufferWidth, bufferHeight);
         }
     }
 
     render() {
-        this.paced.begin(this.camera, this.renderer);
+        const due = this.paced.begin(this.camera, this.renderer);
         if (this.shaftLight && this.uSun.value.w > 0.01) this.shaftLight.textureNeedsUpdate = true;
+        // The spray's map: before the scene, which lays it over itself, and at the paced passes'
+        // rate (the cloud drifts a small part of a pixel between two frames). Its first drawing
+        // follows the scene's: the puffs are hidden by the scene's depth.
+        const first = this.mist && !this.mist.mapDrawn;
+        if (due && !first) this.mist?.renderMap(this.renderer, this.camera);
         this.pipeline.render();
+        if (first) this.mist.renderMap(this.renderer, this.camera);
     }
 
     dispose() {
+        this.mist?.dropMap();
+        this.mist = null;
         this.scenePass?.dispose();
         this.shaftLight?.dispose();
         if (this.bloomNode) disposeBloomNodeDeep(this.bloomNode);
