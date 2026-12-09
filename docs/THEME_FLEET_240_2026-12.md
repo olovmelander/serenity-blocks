@@ -1,7 +1,8 @@
 # Theme fleet against 240 fps on High: the baseline (2026-12-03 and 04)
 
-The performance of all 63 themes, measured and recorded, with no code changed. Optimization comes
-later, with these results as its foundation; the queue for it is in
+The performance of all 63 themes, measured and recorded, with no code changed. **The optimization
+that followed is finished (2026-12-09): every theme runs at 400 fps or more in its worst window on High;
+§15 has its results.** It was built on these results; the queue for it is in
 [THEME_FLEET_240_HANDOVER_2026-12.md](THEME_FLEET_240_HANDOVER_2026-12.md). The October record
 [THEME_FLEET_240_2026-10.md](THEME_FLEET_240_2026-10.md) is the reference for the instrument and for
 what the November overhauls cost.
@@ -1239,7 +1240,169 @@ The reports under `reports/theme-fleet-bench/2026-12-03-perf-lidclosed-*` and `2
 (commit, step, windows, conditions, the raw path), `summary.json` (per theme, with the GPU temperature,
 power, throttle seconds and foreign load during the cell) and `table.md`.
 
-## 15. The optimization pass (from 2026-12-08)
+## 15. The optimization pass (2026-12-08 and 09): every theme at 400 fps or more on High
 
-One file per theme in [theme-fleet-400/](theme-fleet-400/), written on that theme's own branch: its before
-and after, what changed, and every change of its look. One file each, so the branches merge in any order.
+**The pass is finished.** The twelve themes that stood under 400 fps (§5) are at the bar and on main
+(`96002ac88`), and a closing run of the whole fleet found no theme under 400 in its worst window
+(§15b). Each of the twelve has its own record in [theme-fleet-400/](theme-fleet-400/): its before and
+after, what changed, and every change of its look. §1 to §14 are the baseline as it was measured on
+2026-12-03 and 04, and are left as they were.
+
+Measured as the baseline was: the record's machine in Performance mode, on AC, lid open (the panel at
+240 Hz), GPU power limit 175 W, the game at 1707 × 1067 (display scale 1.5), High, uncapped.
+
+### 15a. The twelve themes
+
+Worst window, fps. "Before" and "after" are the theme's interleaved A/B against main as it stood that
+day (two or three rounds), so "before" is not always §5's figure. "Closing run" is the single round of
+§15b.
+
+| Theme | Baseline (§5) | Before | After | Closing run | What a player sees of it | PR |
+|---|---:|---:|---:|---:|---|---:|
+| Thermal Bloom | 258 | 235-239 | 431-440 | 444 | High only: the steam marched at 0.42 of the frame's size, not 0.50, and the frame at 1.10 times the window's pixels, not 1.15; judged the same at full size | 430 |
+| Fluid Dreams | 285 | 273-295 | 451-474 | 472 | the liquid's surface found more exactly: the crater and the funnel are drawn as a fine-stepped reference draws them | 431 |
+| Verdant Hills | 307 | 284-292 | 427-435 | 435 | nothing | 432 |
+| Summer | 332 | 306-314 | 415-418 | 439 | nothing | 433 |
+| Sunbraid | 337 | 311-314 | 628-631 | 648 | nothing (wet weather 269-270 → 559-560) | 434 |
+| Moonlit Greenhouse | 339 | 311-312 | 461-468 | 496 | nothing at a fixed moment | 435 |
+| Sunfall | 349 | 320-325 | 437-449 | 464 | the canopy's far crowns from fewer triangles; the same at two and three times their size | 436 |
+| Murmuration | 380 | 352-354 | 433-440 | 471 | nothing | 437 |
+| High Coast | 387 | 351-370 | 501-525 | 529 | the haze of the sun's shafts a little smoother (mean 0.2 of 255) | 438 |
+| Grainfields | 284 | 272-275 | 409-416 | 414 | the far shelterbelts from a third of the needles, each three times as wide; the same at the game's size | 439 |
+| Spring | 351 | 335-342 | 404-409 | 412 | nothing (mean 0.07-0.17 of 255) | 440 |
+| Kaleidosonic | 325 | 306-311 | 478-493 | 486 | nothing at 240 frames a second or slower; faster than that, see below | 441 |
+
+Every one of the twelve holds 240 Hz with under 0.5 % late frames in each window, and its tiers are
+still in order; each record has the figures. The gains reach the other tiers too: Medium to Extreme
+gain about as much as High in every theme, Minimal and Low only where they have what changed.
+
+**Kaleidosonic's gain is of another kind, and its figure should be quoted with that said.** Its frame
+is one march of the temple at every pixel, with nothing to pace, hold or move. When frames come faster
+than a 240 Hz panel shows them (a mean frame time under 3.62 ms, 276 fps) each frame marches half of
+the picture's 2 × 2 blocks and keeps the other half from the frame before. At 240 frames a second or
+slower every frame is whole, as before; a still moment is the same pixel for pixel; a moving one lies
+between two whole frames about 2 ms apart. So 478-493 fps is the rate of frames that are each half
+new, not of whole marches. [Its record](theme-fleet-400/kaleidosonic.md) has the pairs and an
+eight-times zoom.
+
+**What did the work**, most used first: soft full-screen passes (the bloom's twelve passes, light
+shafts, a march in the air) drawn at their own pace, at most 120 times a second and at once when the
+lens moves (`src/themes/shared/paced-passes.js`: Verdant Hills, Summer, Sunbraid, Moonlit Greenhouse,
+Murmuration, High Coast, Grainfields, Spring, Kaleidosonic); a cheap test before an expensive loop
+(Sunbraid, Grainfields); a costly part moved into a map of its own (Murmuration's sky, High Coast's
+shafts, Spring's spray); level of detail by size on screen (Sunfall's crowns, Grainfields' far
+needles); instances nearest the lens first (Summer); a more exact march in fewer steps (Fluid Dreams).
+The handover [THEME_FLEET_400_HANDOVER_2026-12-09.md](THEME_FLEET_400_HANDOVER_2026-12-09.md) lists them in
+the order to try them, with what was measured and dropped, and how to set the bench up again.
+
+### 15b. The closing fleet run (2026-12-09)
+
+All 63 themes on High, uncapped, one round (`opt-fleet-final-r1`), on a build of main with all twelve
+changes (`builds\ks-w2`: Kaleidosonic's branch `975aa5fac`, whose merge is main `96002ac88`). 63 cells,
+no errors, no throttling.
+
+- **400 in the worst window: 63/63.** The lowest: Neon District 410, Spring 412, Grainfields 414,
+  Bioluminescence 427, Verdant Hills 435, Luminous Tides 437, Summer 439.
+- **The 51 themes the pass did not touch read a median 4 % under their baseline figure** (0.96; from
+  0.85 to 1.04, Black Hole aside). Part of that is one round against a median of quiet runs. The rest
+  is main's own change between the two: on 2026-12-05 the Anti-aliasing switch reached every theme
+  (`65f2b03c1`, `ebfcf9ff3`), which put an FXAA pass in the frames of the twelve shader-drawn themes;
+  Galaxy, Supernova, Cosmic Noir and Solar Eclipse are those at 0.85-0.89.
+- **Black Hole's cell (682) was a slow spell on the CPU side, not the theme**: the GPU was 49-58 %
+  busy at 123-134 W and the page's render call took 1.9 ms, where a repeat the same day reads 76-87 %,
+  160-171 W and 0.9 ms (as in §13's Synthwave Sunset cell). That repeat is an interleaved A/B of the
+  baseline's build against today's main, two rounds (`opt-bh-base-ab`): the baseline's build 1090-1092
+  fps in the worst window, today's main 1034-1038. The table prints the cell as it was measured.
+
+| # | Theme | Rest fps | Storm 1 | Storm 2 | Worst window | Baseline worst (§5) | Against the baseline |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 1 | neon-district | 446 | 436 | 410 | **410** | 432 | 0.95 |
+| 2 | spring | 428 | 423 | 412 | **412** | 351 | 1.17 |
+| 3 | grainfields | 436 | 415 | 414 | **414** | 284 | 1.46 |
+| 4 | bioluminescence | 496 | 461 | 427 | **427** | 453 | 0.94 |
+| 5 | verdant-hills | 505 | 482 | 435 | **435** | 307 | 1.42 |
+| 6 | luminous-tides | 683 | 579 | 437 | **437** | 456 | 0.96 |
+| 7 | summer | 472 | 453 | 439 | **439** | 332 | 1.32 |
+| 8 | thermal-bloom | 659 | 520 | 444 | **444** | 258 | 1.72 |
+| 9 | crystal-cave | 471 | 470 | 458 | **458** | 471 | 0.97 |
+| 10 | sunfall | 523 | 491 | 464 | **464** | 349 | 1.33 |
+| 11 | murmuration | 749 | 471 | 559 | **471** | 380 | 1.24 |
+| 12 | fluid-dreams | 918 | 589 | 472 | **472** | 285 | 1.66 |
+| 13 | sakura-twilight | 589 | 540 | 477 | **477** | 501 | 0.95 |
+| 14 | kaleidosonic | 805 | 563 | 486 | **486** | 325 | 1.50 |
+| 15 | forest | 581 | 531 | 487 | **487** | 468 | 1.04 |
+| 16 | moonlit-greenhouse | 648 | 563 | 496 | **496** | 339 | 1.46 |
+| 17 | waves | 661 | 551 | 498 | **498** | 523 | 0.95 |
+| 18 | rainbow-terraces | 515 | 515 | 499 | **499** | 524 | 0.95 |
+| 19 | nimbus-veil | 533 | 525 | 507 | **507** | 534 | 0.95 |
+| 20 | painted-ages | 627 | 522 | 514 | **514** | 538 | 0.96 |
+| 21 | nebula-flow | 769 | 654 | 524 | **524** | 573 | 0.91 |
+| 22 | high-coast | 566 | 539 | 529 | **529** | 387 | 1.37 |
+| 23 | fall | 604 | 550 | 556 | **550** | 549 | 1.00 |
+| 24 | golden-forest | 618 | 580 | 556 | **556** | 573 | 0.97 |
+| 25 | stellar-velocity | 717 | 639 | 577 | **577** | 628 | 0.92 |
+| 26 | winter | 715 | 649 | 577 | **577** | 613 | 0.94 |
+| 27 | pyrestorm | 751 | 642 | 580 | **580** | 607 | 0.96 |
+| 28 | rainbark | 650 | 618 | 583 | **583** | 606 | 0.96 |
+| 29 | galaxy | 719 | 647 | 591 | **591** | 672 | 0.88 |
+| 30 | stillwater | 746 | 667 | 605 | **605** | 626 | 0.97 |
+| 31 | void-ember | 978 | 756 | 620 | **620** | 637 | 0.97 |
+| 32 | sunbraid | 748 | 691 | 648 | **648** | 337 | 1.92 |
+| 33 | cosmic-noir | 845 | 777 | 654 | **654** | 735 | 0.89 |
+| 34 | starlight | 1055 | 788 | 655 | **655** | 725 | 0.90 |
+| 35 | supernova | 941 | 830 | 657 | **657** | 744 | 0.88 |
+| 36 | black-hole | 716 | 685 | 682 | **682** | 1137 | 0.60 |
+| 37 | koi-pond | 821 | 728 | 704 | **704** | 732 | 0.96 |
+| 38 | synthwave-sunset | 802 | 759 | 712 | **712** | 761 | 0.93 |
+| 39 | ocean | 728 | 748 | 713 | **713** | 736 | 0.97 |
+| 40 | sunset | 818 | 783 | 735 | **735** | 733 | 1.00 |
+| 41 | ice-temple | 906 | 840 | 748 | **748** | 768 | 0.97 |
+| 42 | gold-helix | 789 | 803 | 786 | **786** | 820 | 0.96 |
+| 43 | halcyon-apex | 892 | 838 | 797 | **797** | 804 | 0.99 |
+| 44 | voltage-storm | 1066 | 912 | 831 | **831** | 870 | 0.95 |
+| 45 | vesper-chrysalis | 835 | 840 | 862 | **835** | 871 | 0.96 |
+| 46 | geode | 1053 | 958 | 849 | **849** | 878 | 0.97 |
+| 47 | shifting-sands | 960 | 953 | 857 | **857** | 897 | 0.96 |
+| 48 | himalayan-peak | 884 | 879 | 868 | **868** | 864 | 1.00 |
+| 49 | cinder-drift | 1040 | 898 | 871 | **871** | 905 | 0.96 |
+| 50 | lunara | 920 | 906 | 888 | **888** | 913 | 0.97 |
+| 51 | neon-dusk | 963 | 944 | 904 | **904** | 920 | 0.98 |
+| 52 | aurora | 943 | 932 | 911 | **911** | 941 | 0.97 |
+| 53 | solar-eclipse | 1131 | 1078 | 929 | **929** | 1098 | 0.85 |
+| 54 | wolfhour | 1062 | 1042 | 977 | **977** | 1046 | 0.93 |
+| 55 | serenity-warp | 1053 | 1027 | 977 | **977** | 1027 | 0.95 |
+| 56 | aether-tides | 1019 | 983 | 987 | **983** | 1077 | 0.91 |
+| 57 | astral-weave | 1069 | 1047 | 1030 | **1030** | 1115 | 0.92 |
+| 58 | tornado | 1145 | 1075 | 1055 | **1055** | 1103 | 0.96 |
+| 59 | chromatic-impasto | 1106 | 1073 | 1060 | **1060** | 1149 | 0.92 |
+| 60 | chromadelic-highway | 1087 | 1109 | 1119 | **1087** | 1175 | 0.92 |
+| 61 | parhelion | 1191 | 1171 | 1136 | **1136** | 1161 | 0.98 |
+| 62 | stellar-drift | 1191 | 1183 | 1172 | **1172** | 1226 | 0.96 |
+| 63 | blood-moon | 2784 | 2180 | 1988 | **1988** | 2049 | 0.97 |
+
+"Against the baseline" is this run's worst window over §5's median. `gold-helix` is the name §4
+gives one theme.
+
+### 15c. Open, found on the way
+
+None of these is from a change the pass made.
+
+- **Kaleidosonic at Low can freeze as it takes over.** In the bench, uncapped, the page froze (frames
+  and timers both) at the moment the theme before it was retired and Kaleidosonic ran alone: in 2 of
+  14 Low cells on main's own build before the theme's change, 5 of 29 with it, never at another tier.
+  The renderer does not crash and the console stays empty. Cause not found; whether a player can meet
+  it is not known. Its record has the runs. It may be §13's freeze after a load, met more often here.
+- **A 240 Hz cell that reads about 32 fps from start to end** was seen once (Kaleidosonic, main), cause
+  unknown; its repeat ran at 240.
+- **Neon District is now the lowest theme at 410**, with Spring and Grainfields within 4 fps of it: a
+  round that reads 3 % low would put any of them under the bar. The pass did not touch Neon District
+  (432 at the baseline).
+
+### 15d. Where the pass's data is
+
+`C:\Users\olovm\bench-runs\theme-fleet-2026-12\`: `opt\<theme>\` (each theme's patches, captures and
+probe output), `bench-out\opt-*` (every cell), `plans\opt-*.json`, `logs\drive-opt-*.log`,
+`logs\nvidia-smi-1s-day3.csv` and `-day4.csv`, the builds under `builds\` (`main-59bd3d4da`,
+`main-dac229cac`, `main-61e78d6cf`, `main-f96c5c8fc` and each theme's own), and the before and after
+shots beside the fleet's in `bench-out\perf-lidopen-high-vsync\shots\`
+(`<theme>.{rest,storm}.opt-{before,after}.jpg`).
