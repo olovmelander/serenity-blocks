@@ -115,8 +115,8 @@ spans inside `board-init`.
   13-15 over 20 ms and one or two over 50 ms (worst 63-64 ms, at 0.8-0.9 s) in each of three runs.
   Warm: 33-38 over 11.4 ms, 1-5 over 20 ms, worst 27-33 ms. The map is on screen and moving through
   its arrival while this happens. In those seconds 106-108 pipelines are compiled in the background
-  for the chapters ahead; the main thread's own work stays under 9 ms a frame, so the gaps are on the
-  GPU's side of the compiles and the warm-up renders that follow them.
+  for the chapters ahead; the frame callbacks themselves stay under 9 ms, so the gaps come from
+  outside the frame's own work. The trace below says from where.
 - **What the first seconds wait for** (a trace of a warm load, `r22`; the map was live at 1.43 s):
 
   | When | Held for | By what |
