@@ -121,7 +121,7 @@ spans inside `board-init`.
 
   | When | Held for | By what |
   |---|---:|---|
-  | at the click (0.08 and 0.22 s) | 88.8 and 28.9 ms | two tiny commands on the GPU thread (72 and 208 bytes): a device being made. Under the cover |
+  | at the click (0.08 and 0.22 s) | 88.8 and 28.9 ms | two tiny commands on the GPU thread (72 and 208 bytes): most likely a device being made. Under the cover |
   | the map's first frames (1.31-1.37 s) | 23.8, 24.9 and 23.1 ms | three of the nine synchronous pipelines (the post chain's), each with its shader compiled on the GPU thread: the late first frames (30-42 ms gaps) |
   | 0.05-0.4 s after the map is live | 13-18 ms each | a chain of timer tasks on the page's main thread, seven in a row: background work cut in slices that are three or four frames long at 240 Hz |
   | 1.75 s after | 16.0 ms | one swap in the browser's compositor, as the cover is gone |
@@ -233,7 +233,7 @@ the gate too. In Geode's entry it was held four times, and the entry's three lar
 | 857 | 60.9 ms | the theme's first commands on its own device (a batch of 376 bytes; 24.8 ms of it one buffer being mapped), just after "prepared" |
 | 972 and 1009 | 11.6 and 62.1 ms | two pipelines created synchronously; the long one is the theme's output pass (`renderPipeline_RenderPipeline`), its shader compiled on that thread (30 ms) |
 | 1360-1395 | 9.1, 11.1 and 35.4 ms | the page's own 2D content being rasterised, as the reveal begins (the gate and the HUD) |
-| 1813 and 1827 | 13.1 and 12.8 ms | the same, as the Ready cue appears |
+| 1813 and 1827 | 13.1 and 12.8 ms | the same, during the reveal |
 
 Meanwhile the theme's 21 other pipelines compile on worker threads from 925 to 1,348 ms (1,019 ms of
 thread time, the longest 212 ms): they hold nothing up.
@@ -373,8 +373,9 @@ and the gate opens.
   returns its pixel ratio stood at 1.13 and after two at 1.19, not 1.25. The adaptive quality reads
   the return's own hitches as load and sheds resolution, and it is slow to give it back: it had not
   recovered by the end of the next glide, five to eight seconds later. Going from orb to orb, which is
-  how the journey is played, it never recovers: after two returns it stood at 1.0 (`r10`, `r16`) and
-  after four and six at **0.81, the floor** (`r16`): the map drawn with 42 % of its pixels.
+  how the journey is played, it never recovers (`r16`): after two returns it stood at 1.0 and after
+  four and six at **0.81, the floor**: the map drawn with 42 % of its pixels. (After the one return
+  of `r10` it stood at 1.0 as well.)
 - **Leaving the park out does not cure the return** (`r8`): the gaps are the same (worst 29-48 ms).
   So the suspicion that the map's released targets are what the first frames wait for is not borne
   out.
@@ -573,8 +574,8 @@ gap over 20 ms from the first frame, in every orb. No pixel changes.
 **3. The way in.** Four things, the cheapest first.
    - The one pipeline every entry creates synchronously (the theme's output pass, 62 ms on the GPU
      thread in Geode's entry): compile it asynchronously with the theme's others.
-   - The page's 2D raster as the gate and the HUD appear (36 ms at the reveal, twice 13 ms at the
-     Ready cue): have those layers painted once before they move, and kept between orbs instead of
+   - The page's 2D raster as the gate and the HUD appear (36 ms as the reveal begins, twice 13 ms
+     during it): have those layers painted once before they move, and kept between orbs instead of
      made again.
    - The theme's first commands on its device (61 ms, a buffer map among them): read what they are
      with a trace of two more themes, then spread or move them.
