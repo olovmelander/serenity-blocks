@@ -54,8 +54,10 @@ import {
     BURST_SLOTS,
     COLORS,
     EVENT_ROWS,
+    EVENT_SLOTS,
     GHOSTS_MAX,
     IRIS_RADIUS,
+    PLUME_HALO,
     SEASONS,
     STEAM_LEAN,
     STEAM_SLOTS,
@@ -176,7 +178,10 @@ const lin = (hex) => {
 export function createThermalBloomUniforms() {
     const season = SEASONS[0];
     const events = rows(EVENT_ROWS.total);
-    const plumes = rows(STEAM_SLOTS * 2);
+    // (two rows a plume, then two more a plume: where it can touch the ground, plumeReach)
+    const plumes = rows(STEAM_SLOTS * 4);
+    // A bloom's (x, z, reach², side): tbBlooms' first test.
+    const bloomReach = rows(EVENT_SLOTS.blooms);
     const u = {
         time: uniform(0),
         viewport: uniform(new THREE.Vector2(1920, 1080)),
@@ -314,8 +319,11 @@ export function createThermalBloomUniforms() {
     const snags = rows(SNAG_SHADOWS);
     u.snags = uniformArray(snags, 'vec4');
     u.tables = {
-        events, plumes, jewels, ghosts, vapour, bursts, snags,
+        events, plumes, jewels, ghosts, vapour, bursts, snags, bloomReach,
     };
+    u.bloomReach = uniformArray(bloomReach, 'vec4');
+    // Each side's live blooms stand in one circle (x, z, radius²): a pixel outside it skips them all.
+    u.bloomBound = [uniform(new THREE.Vector4(0, 0, 0, 0)), uniform(new THREE.Vector4(0, 0, 0, 0))];
     u.steamPlumes = uniformArray(plumes, 'vec4');
     u.jewels = uniformArray(jewels, 'vec4');
     return u;
@@ -563,33 +571,48 @@ export function tbPlumeShade(u, P) {
     const halo = float(0.0).toVar();
     const toCam = u.camPos.sub(P);
     const steep = smoothstep(0.3, 0.5, toCam.y.div(max(length(toCam), 1e-3)));
+    // (the hour stretches the shadows: long at the ends of the day)
+    const run = u.sunDir.xz.div(max(u.sunDir.y, 0.15)).mul(u.shadowLong).toVar();
+    // The point slid down the sun to the plane y = 0, where the world wrote each plume's reach.
+    const flatP = P.xz.sub(run.mul(P.y)).toVar();
     Loop({
         start: int(0), end: u.steamCount, type: 'int', condition: '<', name: 'pl',
     }, ({ pl }) => {
-        const A = u.steamPlumes.element(pl.mul(2));
-        const B = u.steamPlumes.element(pl.mul(2).add(1));
-        // (the hour stretches the shadows: long at the ends of the day)
-        const run = u.sunDir.xz.div(max(u.sunDir.y, 0.15)).mul(u.shadowLong);
-        const top = A.w.mul(0.85);
-        const lean = u.windDir.mul(u.windSpeed.mul(STEAM_LEAN)).mul(top.div(400.0).add(1.0));
-        const a0 = A.xy.sub(run.mul(A.z.sub(P.y)));
-        const a1 = A.xy.add(lean.mul(top)).sub(run.mul(A.z.add(top).sub(P.y)));
-        const seg = a1.sub(a0);
-        const f = clamp(dot(P.xz.sub(a0), seg).div(max(dot(seg, seg), 1e-3)), 0.0, 1.0);
-        const e = length(P.xz.sub(a0.add(seg.mul(f)))).div(max(mix(B.x, B.y, sqrt(f)), 1.0));
-        const thick = min(B.x.div(25.0), 1.0);
-        // (the dome thins to a veil where it is looked down on steeply, so its shade thins with it:
-        // the upright phone sees neither a dome nor a shadow without one)
-        const isDomeRow = step(abs(B.w.sub(1.0)), 0.5);
-        const shadowK = max(B.z, isDomeRow.mul(1.4)).mul(float(1.0).sub(isDomeRow.mul(steep).mul(0.9)));
-        shade.addAssign(exp(e.mul(e).mul(-1.4)).mul(shadowK).mul(thick).mul(float(1.0).sub(f.mul(0.5))));
-        // A far column rises from a wet, dark vent on the apron (its foot reads against the pale ground).
-        const vd = length(P.xz.sub(A.xy)).div(max(B.x.mul(0.75), 1.0));
-        const isFar = step(B.w, 0.5).mul(step(A.z, 2.0));
-        vent.addAssign(exp(vd.mul(vd).negate()).mul(isFar));
-        // Its runoff feeds mats of its own: a broad, lobed ring of living colour round the vent.
-        const hd = vd.div(4.2);
-        halo.assign(max(halo, exp(hd.mul(hd).negate()).mul(isFar)));
+        // First the plume's reach (the world's, plumeReach): a box along its shadow, a circle
+        // about its vent. A plume touches a small part of the ground, and a pixel outside that
+        // reads two rows and no more.
+        const R1 = u.steamPlumes.element(pl.mul(2).add(STEAM_SLOTS * 2)).toVar();
+        const R2 = u.steamPlumes.element(pl.mul(2).add(STEAM_SLOTS * 2 + 1)).toVar();
+        const fromFoot = flatP.sub(R1.xy).toVar();
+        const alongShadow = dot(fromFoot, R1.zw);
+        const acrossShadow = fromFoot.x.mul(R1.w).sub(fromFoot.y.mul(R1.z));
+        const fromVent = P.xz.sub(R1.xy.add(run.mul(R2.w))).toVar();
+        const inShadow = abs(acrossShadow).lessThan(R2.y).and(alongShadow.greaterThan(R2.y.negate()))
+            .and(alongShadow.lessThan(R2.x.add(R2.y)));
+        If(inShadow.or(dot(fromVent, fromVent).lessThan(R2.z)), () => {
+            const A = u.steamPlumes.element(pl.mul(2));
+            const B = u.steamPlumes.element(pl.mul(2).add(1));
+            const top = A.w.mul(0.85);
+            const lean = u.windDir.mul(u.windSpeed.mul(STEAM_LEAN)).mul(top.div(400.0).add(1.0));
+            const a0 = A.xy.sub(run.mul(A.z.sub(P.y)));
+            const a1 = A.xy.add(lean.mul(top)).sub(run.mul(A.z.add(top).sub(P.y)));
+            const seg = a1.sub(a0);
+            const f = clamp(dot(P.xz.sub(a0), seg).div(max(dot(seg, seg), 1e-3)), 0.0, 1.0);
+            const e = length(P.xz.sub(a0.add(seg.mul(f)))).div(max(mix(B.x, B.y, sqrt(f)), 1.0));
+            const thick = min(B.x.div(25.0), 1.0);
+            // (the dome thins to a veil where it is looked down on steeply, so its shade thins with it:
+            // the upright phone sees neither a dome nor a shadow without one)
+            const isDomeRow = step(abs(B.w.sub(1.0)), 0.5);
+            const shadowK = max(B.z, isDomeRow.mul(1.4)).mul(float(1.0).sub(isDomeRow.mul(steep).mul(0.9)));
+            shade.addAssign(exp(e.mul(e).mul(-1.4)).mul(shadowK).mul(thick).mul(float(1.0).sub(f.mul(0.5))));
+            // A far column rises from a wet, dark vent on the apron (its foot reads against the pale ground).
+            const vd = length(P.xz.sub(A.xy)).div(max(B.x.mul(0.75), 1.0));
+            const isFar = step(B.w, 0.5).mul(step(A.z, 2.0));
+            vent.addAssign(exp(vd.mul(vd).negate()).mul(isFar));
+            // Its runoff feeds mats of its own: a broad, lobed ring of living colour round the vent.
+            const hd = vd.div(PLUME_HALO);
+            halo.assign(max(halo, exp(hd.mul(hd).negate()).mul(isFar)));
+        });
     });
     return { shade, vent, halo };
 }
@@ -714,163 +737,179 @@ export function tbBlooms(u, P, side, tex, { channel = null } = {}) {
     const wet = float(0.0).toVar();
     const pool = float(0.0).toVar();
     const glow = vec3(0.0).toVar();
-    Loop({
-        start: int(0), end: u.bloomCount, type: 'int', condition: '<', name: 'bl',
-    }, ({ bl }) => {
-        const A = u.events.element(bl.mul(2).add(EVENT_ROWS.blooms));
-        const B = u.events.element(bl.mul(2).add(EVENT_ROWS.blooms + 1));
-        const code = B.w;
-        const headQ = floor(code.div(BLOOM_CODE.heading));
-        const rest = code.sub(headQ.mul(BLOOM_CODE.heading));
-        const s = floor(rest.div(BLOOM_CODE.side));
-        const rem = rest.sub(s.mul(BLOOM_CODE.side));
-        const spanQ = floor(rem.div(BLOOM_CODE.span));
-        const span = max(spanQ, 1.0);
-        const len = max(rem.sub(spanQ.mul(BLOOM_CODE.span)), 1.0);
-        const onSide = step(abs(s.sub(side)), 0.5);
-        const age = u.time.sub(A.z);
-        const isOut = step(A.w, 0.0);
-        const life = mix(max(A.w, 1.0), float(BLOOM_OUT.life), isOut);
-        const goneOut = isOut.mul(smoothstep(A.w.negate(), A.w.negate().add(BLOOM_OUT.fade), u.time));
-        const live = step(0.0, age).mul(step(age, life)).mul(onSide).mul(float(1.0).sub(goneOut));
-        const heading = headQ.mul(TB_TAU / BLOOM_CODE.headings);
-        const dir = vec2(sin(heading), cos(heading));
-        const perp = vec2(dir.y.negate(), dir.x);
-        const rel = P.xz.sub(A.xy);
-        // A bloom draws nothing past its spring (d > 1.3, its halo fading out by 2) or past its
-        // runoff (the fan's length, its sides and the wet front's tail): skip the taps and the
-        // rest for every pixel it cannot reach. During combos all the slots fill and this body,
-        // run per slot over half the screen, was most of the frame's GPU (play-feel, 2026-10-15).
-        const reach = len.add(span.mul(2.5)).add(1.5);
-        If(live.greaterThan(0.0).and(dot(rel, rel).lessThan(reach.mul(reach))), () => {
-            const al = dot(rel, dir);
-            const ac = dot(rel, perp);
-            // Each slot reads its own stretch of the noise atlas, so no two springs are alike.
-            const seed = tbHash21(floor(A.xy).add(vec2(17.0, 3.0)));
-            const ofs = vec2(seed.mul(37.0), fract(seed.mul(91.0)).mul(23.0));
-            // ── The spring: a little pool opening in half a second ──
-            const R = span.mul(float(1.0).sub(exp(age.div(-0.22)))).add(0.05);
-            // An organic outline: the ground plane warped (two scales, never a polygon of lobes).
-            const wq = rel.div(max(span, 1.0));
-            const warpA = texture(tex.noise, wq.mul(0.18).add(ofs)).xy.sub(0.5);
-            const warpB = texture(tex.noise, wq.mul(0.55).add(ofs.mul(0.7)).add(0.31)).zw.sub(0.5);
-            const wrel = rel.add(warpA.mul(span).mul(0.5)).add(warpB.mul(span).mul(0.12));
-            const d = length(wrel).div(R);
-            const pxR = fwidth(d);
-            // Soft bands, as the Iris's are: no hard outline anywhere, no rays.
-            const inWater = float(1.0).sub(smoothstep(float(0.5).sub(pxR), float(0.6).add(pxR), d));
-            // (a broken sinter lip, never an even stroke)
-            const rimBreak = smoothstep(0.3, 0.55, texture(tex.noise, wq.mul(1.6).add(ofs.mul(1.3))).w);
-            const inRim = float(1.0).sub(smoothstep(float(0.6).sub(pxR), float(0.68).add(pxR), d)).mul(rimBreak);
-            const outer = float(1.0).sub(smoothstep(float(0.84), float(1.3), d));
-            // ── The runoff: two or three fingers leaving the rim downstream, each bending as it runs
-            // and reaching its own length (water finds its way; it never radiates in spokes) ──
-            const ta = al.sub(R.mul(0.5));
-            const grow = float(1.0).sub(exp(age.sub(0.25).max(0.0).div(-0.6)));
-            const f = clamp(ta.div(len), 0.0, 1.0);
-            const nF = floor(seed.mul(1.99)).add(2.0);
-            const fanW = span.mul(0.42).mul(f.mul(1.3).add(1.0));
-            const bend = sin(f.mul(3.1).add(seed.mul(TB_TAU))).mul(span.mul(0.3)).mul(f);
-            const fx = ac.sub(bend).div(fanW);
-            const k = fx.mul(0.5).add(0.5).mul(nF);
-            const kc = floor(k);
-            // Each finger its own meander (two scales along it), width and reach.
-            const wob = texture(tex.noise, vec2(kc.mul(0.31).add(seed), f.mul(1.4)).add(ofs.mul(0.4))).y.sub(0.5)
-                .add(texture(tex.noise, vec2(kc.mul(0.53).add(seed.mul(1.7)), f.mul(4.0)).add(ofs)).x.sub(0.5).mul(0.4));
-            const kHash = fract(sin(kc.mul(12.9898).add(seed.mul(78.233))).mul(43758.5453));
-            const kHash2 = fract(kHash.mul(7.31).add(seed.mul(3.7)));
-            const across = abs(fract(k).sub(0.5).add(wob.mul(0.36)));
-            const fw = float(0.3).mul(float(1.0).sub(f.mul(0.6))).mul(kHash2.mul(0.5).add(0.5));
-            const pxF = fwidth(k);
-            const fingerM = float(1.0).sub(smoothstep(fw.mul(0.45).sub(pxF), fw.add(pxF), across));
-            const reachK = len.mul(grow).mul(kHash.mul(0.7).add(0.3));
-            const inFan = float(1.0).sub(smoothstep(0.9, 1.0, abs(fx))).mul(step(R.mul(-0.3), ta));
-            const alongM = float(1.0).sub(smoothstep(reachK.mul(0.82), reachK, ta));
-            let threads = fingerM;
-            if (channel) threads = max(threads, channel.mul(0.9));
-            // On the Stair the overflow pours down the face below as one coloured sheet, fingered.
-            if (side === 1) threads = max(threads, float(0.6));
-            const tail = threads.mul(alongM).mul(inFan).mul(float(1.0).sub(smoothstep(0.75, 1.0, f)));
-            // ── Colour: a dark coloured deep, paling toward the shallows, a thin pale rim, the mats ──
-            // (dark over most of the water: only a narrow shallow margin pales toward the rim)
-            // (the water in the piece's colour; only a small vent at its middle runs dark)
-            const deepK = float(1.0).sub(smoothstep(0.0, 0.24, d));
-            // (the piece's full hue at a medium value: darkened, yellow turned olive and red brown)
-            const shallowCol = B.xyz.mul(0.85);
-            const waterCol = mix(shallowCol, B.xyz.mul(0.5), deepK);
-            // The rim: a thin band of fresh sinter tinted by the water it holds.
-            const rimCol = mix(vec3(0.74, 0.7, 0.58), B.xyz, 0.3);
-            // The mats round it: thermophile bands (yellow by the water, orange, brown outward),
-            // leaning toward the piece's colour.
-            const thermo = mix(
-                mix(vec3(0.82, 0.62, 0.1), vec3(0.78, 0.32, 0.05), smoothstep(0.68, 0.95, d)),
-                vec3(0.36, 0.17, 0.06),
-                smoothstep(0.95, 1.25, d),
-            );
-            let matCol = mix(thermo, B.xyz.mul(0.85), 0.15);
-            let tailCol = mix(B.xyz.mul(0.88), B.xyz.mul(0.5).add(vec3(0.07, 0.035, 0.0)), f);
-            // On the Stair the overflow is a cascade of white foam, edged in the piece's colour.
-            if (side === 1) tailCol = mix(vec3(0.94, 0.95, 0.92), B.xyz, float(0.25).add(float(1.0).sub(fingerM).mul(0.5)));
-            let springWater = waterCol;
-            let springM = outer;
-            if (side === 1) {
-                // On the Stair: no ring of mats (the terrace keeps its own stone); the water a
-                // luminous foam with the piece's colour in it.
-                springWater = mix(vec3(0.92, 0.95, 0.94), B.xyz, 0.4);
-                matCol = rimCol;
-                springM = max(inRim, inWater);
-            }
-            const springCol = mix(mix(matCol, rimCol, inRim), springWater, inWater);
-            const fresh = mix(tailCol, springCol, step(0.001, springM));
-            // Saturated for a third of its life, pale toward cream by seven tenths, recolonised by L.
-            const sat = float(1.0).sub(smoothstep(life.mul(0.32), life.mul(0.7), age));
-            const col = mix(vec3(0.84, 0.8, 0.68), fresh, sat);
-            // Recolonised from 0.6 L to L in patches: the mat takes it back piece by piece.
-            const heal = smoothstep(life.mul(0.6), life, age);
-            const patchN = texture(tex.noise, rel.div(2.0).div(8.0).add(ofs.mul(0.7))).y;
-            const keep = smoothstep(heal.sub(0.12), heal.add(0.12), patchN.mul(0.9).add(0.05))
-                .mul(float(1.0).sub(smoothstep(life.mul(0.94), life, age)));
-            const dries = float(1.0).sub(smoothstep(life.mul(0.25), life.mul(0.6), age).mul(0.85));
-            const m = max(springM, tail.mul(dries)).mul(live).mul(keep).mul(smoothstep(0.02, 0.12, age));
-            tint.assign(mix(tint, col, step(cover, m)));
-            cover.assign(max(cover, m));
-            // The water: open in the middle while the spring is hot, then clouding over.
-            const open = inWater.mul(live).mul(keep).mul(float(1.0).sub(smoothstep(life.mul(0.3), life.mul(0.6), age)));
-            pool.assign(max(pool, open));
-            wet.assign(max(wet, max(open, tail.mul(live).mul(keep).mul(float(1.0).sub(smoothstep(1.2, 5.5, age))))));
-            // A thin scoured margin round the fingers while they flood, and their bright wet tips.
-            const fanReach = inFan.mul(alongM);
-            const scoured = fanReach.mul(float(1.0).sub(tail)).mul(live).mul(0.35);
-            scour.assign(max(scour, scoured.mul(float(1.0).sub(smoothstep(0.6, 1.6, age)))));
-            const lead = reachK.sub(ta).div(span.mul(0.06).add(0.35));
-            front.assign(max(front, exp(lead.mul(lead).negate()).mul(fingerM).mul(inFan).mul(live)
-                .mul(float(1.0).sub(smoothstep(0.9, 2.2, age)))));
-            // Light of its own while it is hot: the deep glows up through the water in the piece's
-            // colour (boiling for its first seconds), and at its birth a bright ripple runs out once.
-            // (it warms up over a third of a second: a spring that lit at full in its first frame
-            // was a pop of colour on the ground at every lock)
-            const hot = float(1.0).sub(smoothstep(0.5, 4.5, age)).mul(smoothstep(0.0, 0.35, age)).mul(live)
-                .mul(keep);
-            // (the whole water glows in the piece's colour while hot: the spring is a light)
-            const coreGlow = float(1.0).sub(smoothstep(0.1, 0.6, d)).mul(hot).mul(0.85);
-            const ripple = float(0.0).toVar();
-            for (let ring = 0; ring < 3; ring++) {
-                const ak = age.sub(ring * 0.16);
-                const ringD = d.sub(ak.div(0.5).mul(1.15)).div(0.05);
-                const fades = smoothstep(0.0, 0.1, ak).mul(float(1.0).sub(smoothstep(0.25, 0.8, ak)));
-                ripple.addAssign(exp(ringD.mul(ringD).negate()).mul(fades).mul(1.4 - ring * 0.35));
-            }
-            // (on the water only: rings across the ground read as a target)
-            ripple.mulAssign(live.mul(inWater));
-            // (a swell of light as the water breaks through, a fifth of a second up and down)
-            const flash = smoothstep(0.0, 0.08, age).mul(exp(age.div(-0.2))).mul(inWater).mul(live)
-                .mul(1.1);
-            ripple.addAssign(flash);
-            const halo = exp(max(d.sub(0.55), 0.0).mul(max(d.sub(0.55), 0.0)).mul(-6.0)).mul(hot).mul(0.06)
-                .mul(smoothstep(0.5, 0.7, d));
-            let cascade = float(0.0);
-            if (side === 1) cascade = tail.max(inWater).mul(hot).mul(1.1);
-            glow.assign(max(glow, B.xyz.mul(coreGlow.add(halo)).add(mix(vec3(1.0), B.xyz, 0.5).mul(ripple.add(cascade)))));
+    // The blooms gather beside the card: most of the ground is outside the circle that holds this
+    // side's (the world's), and runs none of the loop.
+    const bound = u.bloomBound[side === 1 ? 1 : 0];
+    const fromBlooms = P.xz.sub(bound.xy).toVar();
+    If(dot(fromBlooms, fromBlooms).lessThan(bound.z), () => {
+        Loop({
+            start: int(0), end: u.bloomCount, type: 'int', condition: '<', name: 'bl',
+        }, ({ bl }) => {
+        // First the bloom's side and reach (one row the world wrote): under quick play two dozen
+        // blooms live at once, half of them on the other side, and each touches a few metres.
+            const reachRow = u.bloomReach.element(bl).toVar();
+            const fromSpring = P.xz.sub(reachRow.xy).toVar();
+            If(abs(reachRow.w.sub(side)).lessThan(0.5).and(dot(fromSpring, fromSpring).lessThan(reachRow.z)), () => {
+                const A = u.events.element(bl.mul(2).add(EVENT_ROWS.blooms));
+                const B = u.events.element(bl.mul(2).add(EVENT_ROWS.blooms + 1));
+                const code = B.w;
+                const headQ = floor(code.div(BLOOM_CODE.heading));
+                const rest = code.sub(headQ.mul(BLOOM_CODE.heading));
+                const s = floor(rest.div(BLOOM_CODE.side));
+                const rem = rest.sub(s.mul(BLOOM_CODE.side));
+                const spanQ = floor(rem.div(BLOOM_CODE.span));
+                const span = max(spanQ, 1.0);
+                const len = max(rem.sub(spanQ.mul(BLOOM_CODE.span)), 1.0);
+                const onSide = step(abs(s.sub(side)), 0.5);
+                const age = u.time.sub(A.z);
+                const isOut = step(A.w, 0.0);
+                const life = mix(max(A.w, 1.0), float(BLOOM_OUT.life), isOut);
+                const goneOut = isOut.mul(smoothstep(A.w.negate(), A.w.negate().add(BLOOM_OUT.fade), u.time));
+                const live = step(0.0, age).mul(step(age, life)).mul(onSide).mul(float(1.0).sub(goneOut));
+                const heading = headQ.mul(TB_TAU / BLOOM_CODE.headings);
+                const dir = vec2(sin(heading), cos(heading));
+                const perp = vec2(dir.y.negate(), dir.x);
+                const rel = P.xz.sub(A.xy);
+                // A bloom draws nothing past its spring (d > 1.3, its halo fading out by 2) or past its
+                // runoff (the fan's length, its sides and the wet front's tail): skip the taps and the
+                // rest for every pixel it cannot reach. During combos all the slots fill and this body,
+                // run per slot over half the screen, was most of the frame's GPU (play-feel, 2026-10-15).
+                const reach = len.add(span.mul(2.5)).add(1.5);
+                If(live.greaterThan(0.0).and(dot(rel, rel).lessThan(reach.mul(reach))), () => {
+                    const al = dot(rel, dir);
+                    const ac = dot(rel, perp);
+                    // Each slot reads its own stretch of the noise atlas, so no two springs are alike.
+                    const seed = tbHash21(floor(A.xy).add(vec2(17.0, 3.0)));
+                    const ofs = vec2(seed.mul(37.0), fract(seed.mul(91.0)).mul(23.0));
+                    // ── The spring: a little pool opening in half a second ──
+                    const R = span.mul(float(1.0).sub(exp(age.div(-0.22)))).add(0.05);
+                    // An organic outline: the ground plane warped (two scales, never a polygon of lobes).
+                    const wq = rel.div(max(span, 1.0));
+                    const warpA = texture(tex.noise, wq.mul(0.18).add(ofs)).xy.sub(0.5);
+                    const warpB = texture(tex.noise, wq.mul(0.55).add(ofs.mul(0.7)).add(0.31)).zw.sub(0.5);
+                    const wrel = rel.add(warpA.mul(span).mul(0.5)).add(warpB.mul(span).mul(0.12));
+                    const d = length(wrel).div(R);
+                    const pxR = fwidth(d);
+                    // Soft bands, as the Iris's are: no hard outline anywhere, no rays.
+                    const inWater = float(1.0).sub(smoothstep(float(0.5).sub(pxR), float(0.6).add(pxR), d));
+                    // (a broken sinter lip, never an even stroke)
+                    const rimBreak = smoothstep(0.3, 0.55, texture(tex.noise, wq.mul(1.6).add(ofs.mul(1.3))).w);
+                    const inRim = float(1.0).sub(smoothstep(float(0.6).sub(pxR), float(0.68).add(pxR), d))
+                        .mul(rimBreak);
+                    const outer = float(1.0).sub(smoothstep(float(0.84), float(1.3), d));
+                    // ── The runoff: two or three fingers leaving the rim downstream, each bending as it runs
+                    // and reaching its own length (water finds its way; it never radiates in spokes) ──
+                    const ta = al.sub(R.mul(0.5));
+                    const grow = float(1.0).sub(exp(age.sub(0.25).max(0.0).div(-0.6)));
+                    const f = clamp(ta.div(len), 0.0, 1.0);
+                    const nF = floor(seed.mul(1.99)).add(2.0);
+                    const fanW = span.mul(0.42).mul(f.mul(1.3).add(1.0));
+                    const bend = sin(f.mul(3.1).add(seed.mul(TB_TAU))).mul(span.mul(0.3)).mul(f);
+                    const fx = ac.sub(bend).div(fanW);
+                    const k = fx.mul(0.5).add(0.5).mul(nF);
+                    const kc = floor(k);
+                    // Each finger its own meander (two scales along it), width and reach.
+                    const wob = texture(tex.noise, vec2(kc.mul(0.31).add(seed), f.mul(1.4)).add(ofs.mul(0.4))).y
+                        .sub(0.5)
+                        .add(texture(tex.noise, vec2(kc.mul(0.53).add(seed.mul(1.7)), f.mul(4.0)).add(ofs)).x.sub(0.5).mul(0.4));
+                    const kHash = fract(sin(kc.mul(12.9898).add(seed.mul(78.233))).mul(43758.5453));
+                    const kHash2 = fract(kHash.mul(7.31).add(seed.mul(3.7)));
+                    const across = abs(fract(k).sub(0.5).add(wob.mul(0.36)));
+                    const fw = float(0.3).mul(float(1.0).sub(f.mul(0.6))).mul(kHash2.mul(0.5).add(0.5));
+                    const pxF = fwidth(k);
+                    const fingerM = float(1.0).sub(smoothstep(fw.mul(0.45).sub(pxF), fw.add(pxF), across));
+                    const reachK = len.mul(grow).mul(kHash.mul(0.7).add(0.3));
+                    const inFan = float(1.0).sub(smoothstep(0.9, 1.0, abs(fx))).mul(step(R.mul(-0.3), ta));
+                    const alongM = float(1.0).sub(smoothstep(reachK.mul(0.82), reachK, ta));
+                    let threads = fingerM;
+                    if (channel) threads = max(threads, channel.mul(0.9));
+                    // On the Stair the overflow pours down the face below as one coloured sheet, fingered.
+                    if (side === 1) threads = max(threads, float(0.6));
+                    const tail = threads.mul(alongM).mul(inFan).mul(float(1.0).sub(smoothstep(0.75, 1.0, f)));
+                    // ── Colour: a dark coloured deep, paling toward the shallows, a thin pale rim, the mats ──
+                    // (dark over most of the water: only a narrow shallow margin pales toward the rim)
+                    // (the water in the piece's colour; only a small vent at its middle runs dark)
+                    const deepK = float(1.0).sub(smoothstep(0.0, 0.24, d));
+                    // (the piece's full hue at a medium value: darkened, yellow turned olive and red brown)
+                    const shallowCol = B.xyz.mul(0.85);
+                    const waterCol = mix(shallowCol, B.xyz.mul(0.5), deepK);
+                    // The rim: a thin band of fresh sinter tinted by the water it holds.
+                    const rimCol = mix(vec3(0.74, 0.7, 0.58), B.xyz, 0.3);
+                    // The mats round it: thermophile bands (yellow by the water, orange, brown outward),
+                    // leaning toward the piece's colour.
+                    const thermo = mix(
+                        mix(vec3(0.82, 0.62, 0.1), vec3(0.78, 0.32, 0.05), smoothstep(0.68, 0.95, d)),
+                        vec3(0.36, 0.17, 0.06),
+                        smoothstep(0.95, 1.25, d),
+                    );
+                    let matCol = mix(thermo, B.xyz.mul(0.85), 0.15);
+                    let tailCol = mix(B.xyz.mul(0.88), B.xyz.mul(0.5).add(vec3(0.07, 0.035, 0.0)), f);
+                    // On the Stair the overflow is a cascade of white foam, edged in the piece's colour.
+                    if (side === 1) tailCol = mix(vec3(0.94, 0.95, 0.92), B.xyz, float(0.25).add(float(1.0).sub(fingerM).mul(0.5)));
+                    let springWater = waterCol;
+                    let springM = outer;
+                    if (side === 1) {
+                        // On the Stair: no ring of mats (the terrace keeps its own stone); the water a
+                        // luminous foam with the piece's colour in it.
+                        springWater = mix(vec3(0.92, 0.95, 0.94), B.xyz, 0.4);
+                        matCol = rimCol;
+                        springM = max(inRim, inWater);
+                    }
+                    const springCol = mix(mix(matCol, rimCol, inRim), springWater, inWater);
+                    const fresh = mix(tailCol, springCol, step(0.001, springM));
+                    // Saturated for a third of its life, pale toward cream by seven tenths, recolonised by L.
+                    const sat = float(1.0).sub(smoothstep(life.mul(0.32), life.mul(0.7), age));
+                    const col = mix(vec3(0.84, 0.8, 0.68), fresh, sat);
+                    // Recolonised from 0.6 L to L in patches: the mat takes it back piece by piece.
+                    const heal = smoothstep(life.mul(0.6), life, age);
+                    const patchN = texture(tex.noise, rel.div(2.0).div(8.0).add(ofs.mul(0.7))).y;
+                    const keep = smoothstep(heal.sub(0.12), heal.add(0.12), patchN.mul(0.9).add(0.05))
+                        .mul(float(1.0).sub(smoothstep(life.mul(0.94), life, age)));
+                    const dries = float(1.0).sub(smoothstep(life.mul(0.25), life.mul(0.6), age).mul(0.85));
+                    const m = max(springM, tail.mul(dries)).mul(live).mul(keep).mul(smoothstep(0.02, 0.12, age));
+                    tint.assign(mix(tint, col, step(cover, m)));
+                    cover.assign(max(cover, m));
+                    // The water: open in the middle while the spring is hot, then clouding over.
+                    const open = inWater.mul(live).mul(keep)
+                        .mul(float(1.0).sub(smoothstep(life.mul(0.3), life.mul(0.6), age)));
+                    pool.assign(max(pool, open));
+                    const tailWet = tail.mul(live).mul(keep).mul(float(1.0).sub(smoothstep(1.2, 5.5, age)));
+                    wet.assign(max(wet, max(open, tailWet)));
+                    // A thin scoured margin round the fingers while they flood, and their bright wet tips.
+                    const fanReach = inFan.mul(alongM);
+                    const scoured = fanReach.mul(float(1.0).sub(tail)).mul(live).mul(0.35);
+                    scour.assign(max(scour, scoured.mul(float(1.0).sub(smoothstep(0.6, 1.6, age)))));
+                    const lead = reachK.sub(ta).div(span.mul(0.06).add(0.35));
+                    front.assign(max(front, exp(lead.mul(lead).negate()).mul(fingerM).mul(inFan).mul(live)
+                        .mul(float(1.0).sub(smoothstep(0.9, 2.2, age)))));
+                    // Light of its own while it is hot: the deep glows up through the water in the piece's
+                    // colour (boiling for its first seconds), and at its birth a bright ripple runs out once.
+                    // (it warms up over a third of a second: a spring that lit at full in its first frame
+                    // was a pop of colour on the ground at every lock)
+                    const hot = float(1.0).sub(smoothstep(0.5, 4.5, age)).mul(smoothstep(0.0, 0.35, age)).mul(live)
+                        .mul(keep);
+                    // (the whole water glows in the piece's colour while hot: the spring is a light)
+                    const coreGlow = float(1.0).sub(smoothstep(0.1, 0.6, d)).mul(hot).mul(0.85);
+                    const ripple = float(0.0).toVar();
+                    for (let ring = 0; ring < 3; ring++) {
+                        const ak = age.sub(ring * 0.16);
+                        const ringD = d.sub(ak.div(0.5).mul(1.15)).div(0.05);
+                        const fades = smoothstep(0.0, 0.1, ak).mul(float(1.0).sub(smoothstep(0.25, 0.8, ak)));
+                        ripple.addAssign(exp(ringD.mul(ringD).negate()).mul(fades).mul(1.4 - ring * 0.35));
+                    }
+                    // (on the water only: rings across the ground read as a target)
+                    ripple.mulAssign(live.mul(inWater));
+                    // (a swell of light as the water breaks through, a fifth of a second up and down)
+                    const flash = smoothstep(0.0, 0.08, age).mul(exp(age.div(-0.2))).mul(inWater).mul(live)
+                        .mul(1.1);
+                    ripple.addAssign(flash);
+                    const halo = exp(max(d.sub(0.55), 0.0).mul(max(d.sub(0.55), 0.0)).mul(-6.0)).mul(hot).mul(0.06)
+                        .mul(smoothstep(0.5, 0.7, d));
+                    let cascade = float(0.0);
+                    if (side === 1) cascade = tail.max(inWater).mul(hot).mul(1.1);
+                    glow.assign(max(glow, B.xyz.mul(coreGlow.add(halo)).add(mix(vec3(1.0), B.xyz, 0.5).mul(ripple.add(cascade)))));
+                });
+            });
         });
     });
     return {

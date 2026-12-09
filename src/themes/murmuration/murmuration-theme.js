@@ -16,8 +16,9 @@
  *   sim/flow-field.js             the divergence-free field the swarm rides
  *   sim/shape-formations.js       the figures it can gather into
  *   rendering/…-renderer.js       motes: colour by place, streaks, focus, glints
- *   rendering/nebula-volume.js    the night sky
+ *   rendering/nebula-volume.js    the night sky (held in a texture where the post stack can add it)
  *   post/render-pipeline.js       bloom, hue-preserving tonemap, grade
+ *   ../shared/paced-passes.js     the pace the held sky and the bloom are drawn at
  *   composition/play-director.js  gameplay events → one lock / one clear per frame, true combo
  *   composition/swarm-show.js     what the swarm does about them
  *   composition/swarm-fronts.js   the light each event sends through the flock
@@ -28,6 +29,7 @@ import * as THREE from 'three/webgpu';
 import { BaseTheme } from '../base-theme.js';
 import { initializeThemeNodeRenderer } from '../shared/node-renderer.js';
 import { applyCameraBreath } from '../shared/camera-breath.js';
+import { PacedPasses } from '../shared/paced-passes.js';
 import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { CameraDirector } from './composition/camera-director.js';
 import { BOARD_CANVAS_SELECTOR, boardPoint, readBoardRect } from './composition/board-layout.js';
@@ -251,9 +253,15 @@ export default class MurmurationTheme extends BaseTheme {
     _buildWorld() {
         const { renderer } = this;
         // (Without a post stack nothing sinks the gas into the night: the sky does it itself.)
+        // Where the post stack's bloom reads the swarm's own target (WebGPU, Medium up) the sky is
+        // held: all of it but the shooting stars is drawn into a texture at the pace below, and the
+        // post stack's output pass adds it. Elsewhere the dome draws it in the scene.
+        const heldSky = this.qualityPreset.enablePost && this.qualityPreset.useMRT === true
+            && renderer.backend?.isWebGPUBackend === true;
         this.nebula = createNebulaSky({
             detail: this.qualityPreset.skyDetail,
             toe: this.qualityPreset.enablePost ? 0 : NO_POST_SKY_TOE,
+            held: heldSky,
         });
         this.nebula.uniforms.uPixel.value = skyPixel(REST_FOV, this._pixelHeight);
         this.scene.add(this.nebula.mesh);
@@ -305,6 +313,7 @@ export default class MurmurationTheme extends BaseTheme {
             this.postPipeline = new SwarmPostPipeline(this.renderer, this.scene, this.camera, {
                 ...this.postProfile,
                 useMRT: this.qualityPreset.useMRT,
+                sky: this.nebula.target?.texture ?? null,
             });
             this.postPipeline.setProfile(this.postProfile);
             if (!this.postPipeline.isEnabled()) {
@@ -312,6 +321,10 @@ export default class MurmurationTheme extends BaseTheme {
                 this.postPipeline = null;
             }
         }
+        // A held sky's texture and the bloom's twelve passes are drawn at most 120 times a second,
+        // and at once when the lens moves (shared/paced-passes.js). Both are slow, soft light; the
+        // swarm over them is drawn on every frame.
+        this.paced = new PacedPasses().add(this.postPipeline?.bloomNode);
 
         // Without the post stack (Minimal) nothing tone-maps the frame: let the renderer do
         // it, so the sky keeps its depth instead of coming out as raw grey-blue.
@@ -370,6 +383,7 @@ export default class MurmurationTheme extends BaseTheme {
         }
         this.postPipeline?.dispose();
         this.postPipeline = null;
+        this.paced = null;
     }
 
     /**
@@ -894,6 +908,9 @@ export default class MurmurationTheme extends BaseTheme {
                 this.nebula.uniforms.uTime.value = this.time;
                 this.nebula.uniforms.uParallax.value.set(this.camera.position.x, this.camera.position.y - 0.4);
             }
+            // A frame that is due draws a held sky's texture, and lets the bloom draw its passes.
+            this.nebula?.sync();
+            if (this.paced?.begin(this.camera, this.renderer)) this.nebula?.draw?.(this.renderer, this.camera);
 
             // Post dynamic update — single cached object reused across frames.
             if (this.postPipeline?.isEnabled()) {

@@ -319,6 +319,8 @@ describe.each(TIERS)('sunbraid shaders at %s', (quality) => {
         if (post.airNode) airMaterial.fragmentNode = post.airNode.node;
         const airQuad = new THREE.QuadMesh(airMaterial);
         expect(Boolean(post.airNode)).toBe(POST_LOOK[quality].air > 0);
+        // The air's light and the bloom are drawn at their own pace (shared/paced-passes.js).
+        expect(post.paced.nodes).toEqual([post.airNode, post.bloomNode].filter(Boolean));
         try {
             const problems = [];
             const stages = post.airNode

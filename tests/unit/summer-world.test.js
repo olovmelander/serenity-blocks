@@ -710,6 +710,49 @@ describe('Summer world scene contracts', () => {
         expect(SUMMER_MIRROR_LAYER).toBeGreaterThan(0);
     });
 
+    it('draws each list of plants nearest the lens first, and the sky after the land and the lake', () => {
+        const { world } = meadow.High;
+        const eye = summerEye(SUMMER_VIEWS.landscape);
+        // Sorted into steps of depth, 256 to each doubling of the distance (nearestFirst()): the
+        // depth test then spares what a nearer plant already covers.
+        const step = 2 ** (1 / 256) * (1 + 1e-5);
+        for (const mesh of drawables(world.meadow.group)) {
+            const ranges = roots(mesh).map((root) => Math.hypot(root.x - eye[0], root.y - eye[1], root.z - eye[2]));
+            let reached = 0;
+            for (const range of ranges) {
+                // Never more than one step nearer than a plant already drawn.
+                if (range * step < reached) {
+                    throw new Error(`${mesh.name}: a plant at ${range} m after one at ${reached} m`);
+                }
+                reached = Math.max(reached, range);
+            }
+        }
+        // The same plants in another order: none lost, none doubled, the same way every time.
+        const list = [];
+        const rng = seededRandom(9);
+        for (let i = 0; i < 300; i += 1) {
+            list.push(eye[0] + (rng() - 0.5) * 30, rng() * 2, eye[2] - 1 - rng() * 40, 0, 1, rng(), rng());
+        }
+        // Two plants in one place keep the order they were scattered in.
+        list.push(...list.slice(0, 7));
+        const order = world.meadow.nearestFirst(list);
+        expect([...order].sort((a, b) => a - b)).toEqual(Array.from({ length: 301 }, (_, i) => i));
+        expect(order.indexOf(0)).toBeLessThan(order.indexOf(300));
+        expect([...world.meadow.nearestFirst(list)]).toEqual([...order]);
+        expect(world.meadow.nearestFirst([])).toHaveLength(0);
+
+        // The sky is the last solid thing drawn and writes no depth: only the sky that shows is shaded.
+        const { sky } = world.atmosphere;
+        const solid = [];
+        world.group.traverse((object) => {
+            if (object.isMesh && object !== sky && !object.material.transparent) solid.push(object);
+        });
+        expect(solid.length).toBeGreaterThan(20);
+        expect(sky.renderOrder).toBeGreaterThan(Math.max(...solid.map((object) => object.renderOrder)));
+        expect(sky.material.depthTest).toBe(true);
+        expect(sky.material.depthWrite).toBe(false);
+    });
+
     it('keeps the same evening and draws less of it as the tier drops', () => {
         for (let index = 1; index < BUILT.length; index++) {
             const cheaper = meadow[BUILT[index]].world;
@@ -3305,6 +3348,8 @@ describe('Summer post tier ownership', () => {
         expect(post.godraysNode.resolutionScale).toBe(SUMMER_TIERS.High.godraysScale);
         expect(post.shaftsBlur.isNode).toBe(true);
         expect(post.bloomNode.isNode).toBe(true);
+        // The bloom, the shafts and their blur are drawn at their own pace (shared/paced-passes.js).
+        expect(post.paced.nodes).toEqual([post.bloomNode, post.godraysNode, post.shaftsBlur]);
         const disposals = [post.pipeline, post.scenePass, post.bloomNode, post.godraysNode, post.shaftsBlur]
             .map((resource) => vi.spyOn(resource, 'dispose'));
         post.dispose();
@@ -3339,6 +3384,9 @@ describe('Summer post tier ownership', () => {
         expect(renderer.render).not.toHaveBeenCalled();
         expect(renderer.toneMapping).toBe(THREE.NoToneMapping);
         expect(renderer.toneMappingExposure).toBe(0.75);
+        // Each frame through the pipeline begins the paced passes' frame; the first one draws them.
+        expect(post.paced.frames).toBe(1);
+        expect(post.paced.draws).toBe(1);
     });
 
     it('does not prime the shadow rig again once its map exists', () => {
@@ -3420,6 +3468,7 @@ describe('Summer post tier ownership', () => {
         expect(post.shaftsBlur).toBeUndefined();
         expect(post.pipeline.isRenderPipeline).toBe(true);
         expect(post.bloomNode.isNode).toBe(true);
+        expect(post.paced.nodes).toEqual([post.bloomNode]);
         expect(renderer.render).not.toHaveBeenCalled();
         const disposals = [post.pipeline, post.scenePass, post.bloomNode]
             .map((resource) => vi.spyOn(resource, 'dispose'));

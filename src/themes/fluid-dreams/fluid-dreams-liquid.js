@@ -13,9 +13,13 @@
  * in, carried across the blended sphere and bent out again, so each one holds the horizon and the
  * dream sun upside down.
  *
- * Cost: balls are grouped, each group has a bounding sphere, and a ray only marches through the
- * interval where it crosses the groups it can meet (evaluating only their balls). Everywhere else
- * the sea is the plane settled onto its swell in closed form.
+ * Cost: balls are grouped, and a ray only marches through the interval where it passes a ball of a
+ * group it crosses, within that ball's reach (GROUP_MARGIN), or crosses the thread's own bound. It
+ * evaluates only those groups' balls. Everywhere else the sea is the plane settled onto its swell
+ * in closed form. Inside the interval a stride looks ahead: every term of the union is bounded a
+ * stride on, and the ray steps as far as those bounds prove clear (see the march below). A ray
+ * that skims a drop, or leaves one after a bounce, crosses it in a few strides; it used to creep
+ * the whole of its outline, and those rays were most of the frame's cost.
  */
 import * as THREE from 'three/webgpu';
 import {
@@ -24,7 +28,7 @@ import {
     sqrt, texture, uniform, uniformArray, vec2, vec3, vec4,
 } from 'three/tsl';
 import {
-    FLUID_PALETTES, GROUP_BLEND, GROUP_COUNT, GROUP_HERO, GROUP_START, SMOOTH_K, TAU,
+    FLUID_PALETTES, GROUP_BLEND, GROUP_COUNT, GROUP_HERO, GROUP_MARGIN, GROUP_START, SMOOTH_K, TAU,
 } from './fluid-dreams-core.js';
 import { NOISE_SIZE, fdMax3 } from './fluid-dreams-tsl.js';
 import { createSkyColour } from './fluid-dreams-sky-tsl.js';
@@ -35,6 +39,13 @@ const SEA_LIP = 0.75;
 const HIT_EPS = 0.004;
 /** The deepest trough the sea can show (metres below its rest level). */
 const SEA_REACH = 1.6;
+/**
+ * How far ahead a marching stride looks, metres: its first reach, and the most it grows to while
+ * the way stays clear. (Past five metres the tightest union's terms leave the range they are
+ * held to.)
+ */
+const LOOK_FIRST = 1.5;
+const LOOK_MOST = 5.0;
 /** Shading attributes (tint, lens) blend across a union over about this many metres. */
 const SHADE_WIDTH = 1.0;
 /**
@@ -106,7 +117,10 @@ export function createLiquidUniforms(tables, noise, skyRows) {
         pixelAngle: uniform(0.001),
         /** Two rows per ball: (x, y, z, radius), (r, g, b, glow). */
         balls: uniformArray(tables.balls, 'vec4'),
-        /** Two rows per group: (centre, bound radius), (live balls, of which the first n are one body, -, -). */
+        /**
+         * Two rows per group: (centre, bound radius), (live balls, of which the first n are one
+         * body, the reach of the thread's bound from its axis, the height that bound ends at).
+         */
         groups: uniformArray(tables.groups, 'vec4'),
         /** Two rows per ring train: (x, z, radius, amplitude), (r, g, b, width). */
         rings: uniformArray(tables.rings, 'vec4'),
@@ -357,9 +371,12 @@ export function createLiquidMaterial({
      * The groups this ray can meet. A group's balls are joined by a soft union of their own
      * (GROUP_BLEND), and that union is handed on as ONE term of the sea's:
      * each(weight in the group, offset, distance, index, signed distance, group accumulator) per
-     * ball, then done(the group's term, its accumulator).
+     * ball, then done(the group's term, its accumulator, the most that term can be a stride on).
+     *
+     * `ahead` ({ dir, reach }) asks for that last value: the group's term at `reach` metres along
+     * `dir`, with every ball taken at its tangent (never nearer than it can truly be).
      */
-    const ballTerms = (p, flags, primary, each, done) => {
+    const ballTerms = (p, flags, primary, each, done, ahead = null) => {
         for (let g = 0; g < GROUP_COUNT; g += 1) {
             // (a mirrored ray may be spared the Great Drop's satellites and crown)
             const crossed = flags[g].greaterThan(0.5);
@@ -369,6 +386,7 @@ export function createLiquidMaterial({
                 // the Great Drop's body (the first balls of its group) is a term of its own
                 const start = g === GROUP_HERO ? int(row.y).add(GROUP_START[g]) : int(GROUP_START[g]);
                 const sum = float(1e-30).toVar();
+                const on = ahead ? float(1e-30).toVar() : null;
                 const acc = each ? vec3(0).toVar() : null;
                 Loop({
                     start, end, type: 'int', condition: '<', name: 'bi',
@@ -378,22 +396,28 @@ export function createLiquidMaterial({
                     const len = length(v).toVar();
                     const e = exp(clamp(B.w.sub(len).mul(1 / GROUP_BLEND[g]), -60.0, 30.0)).toVar();
                     sum.addAssign(e);
+                    if (ahead) {
+                        const then = len.add(dot(v, ahead.dir).div(max(len, 1e-4)).mul(ahead.reach));
+                        on.addAssign(exp(clamp(B.w.sub(then).mul(1 / GROUP_BLEND[g]), -60.0, 30.0)));
+                    }
                     if (each) each(e, v, len, bi, len.sub(B.w), acc);
                 });
                 // exp(−d/k) with d = −kg·log(sum)
-                done(pow(sum, GROUP_BLEND[g] / SMOOTH_K), acc);
+                done(pow(sum, GROUP_BLEND[g] / SMOOTH_K), acc, ahead ? pow(on, GROUP_BLEND[g] / SMOOTH_K) : null);
             });
         }
     };
 
     /**
      * The Great Drop's body: its balls joined by a soft union of their own, then handed on as
-     * ONE term of the sea's union. each(weight, offset, distance) per ball; done(term weight).
+     * ONE term of the sea's union. each(weight, offset, distance) per ball; done(term weight, the
+     * most it can be a stride on, when `ahead` asks: see ballTerms).
      */
-    const bodyTerm = (p, flags, each, done) => {
+    const bodyTerm = (p, flags, each, done, ahead = null) => {
         const live = u.groups.element(int(GROUP_HERO * 2 + 1)).y;
         If(flags[GROUP_HERO].greaterThan(0.5).and(live.greaterThan(0.5)), () => {
             const sum = float(1e-30).toVar();
+            const on = ahead ? float(1e-30).toVar() : null;
             Loop({
                 start: int(GROUP_START[GROUP_HERO]),
                 end: int(live).add(GROUP_START[GROUP_HERO]),
@@ -406,10 +430,17 @@ export function createLiquidMaterial({
                 const len = length(v).toVar();
                 const e = exp(clamp(B.w.sub(len).div(u.heroBlend.x), -60.0, 20.0)).toVar();
                 sum.addAssign(e);
+                if (ahead) {
+                    const then = len.add(dot(v, ahead.dir).div(max(len, 1e-4)).mul(ahead.reach));
+                    on.addAssign(exp(clamp(B.w.sub(then).div(u.heroBlend.x), -60.0, 20.0)));
+                }
                 if (each) each(e, v, len);
             });
             // exp(−d/k) with d = −kh·log(sum) + bias
-            done(pow(sum, u.heroBlend.y).mul(u.heroBlend.z));
+            done(
+                pow(sum, u.heroBlend.y).mul(u.heroBlend.z),
+                ahead ? pow(on, u.heroBlend.y).mul(u.heroBlend.z) : null,
+            );
         });
     };
 
@@ -426,8 +457,11 @@ export function createLiquidMaterial({
             .add(exp(x2.mul(x2).negate()).mul(u.stemBeads.w));
     };
 
-    /** The thread under the Great Drop: cb(weight, axis offset, axis distance, radius, sway). */
-    const stemTerm = (p, flags, cb) => {
+    /**
+     * The thread under the Great Drop: cb(weight, axis offset, axis distance, radius, signed
+     * distance, the most the weight can be a stride on, when `ahead` asks: see ballTerms).
+     */
+    const stemTerm = (p, flags, cb, ahead = null) => {
         If(flags[GROUP_HERO].greaterThan(0.5).and(u.stemShape.w.lessThan(4.0)), () => {
             const span = clamp(p.y.div(max(u.stem.z, 0.1)), 0.0, 1.0).toVar();
             const bow = span.mul(float(1.0).sub(span)).toVar();
@@ -442,9 +476,22 @@ export function createLiquidMaterial({
             const la = max(length(a), 1e-4).toVar();
             const r = stemRadius(p.y).toVar();
             // (a corkscrew leans: the same distance stands for less of the way to it)
-            const lean = float(0.8).div(u.vortexSpin.z.mul(1.5).add(1.0));
+            const lean = float(0.8).div(u.vortexSpin.z.mul(1.5).add(1.0)).toVar();
             const dd = max(la.sub(r), p.y.sub(u.stem.w)).mul(lean).add(u.stemShape.w).toVar();
-            cb(exp(clamp(dd.mul(-INV_K), -60.0, 60.0)), a, la, r, dd);
+            let on = null;
+            if (ahead) {
+                // The thread's axis is a line, and a ray's distance to a line never falls below
+                // its tangent; its girth and its sway change with height by no more than this
+                // per metre climbed. Never faster than the field itself can fall (one in one).
+                const drift = u.vortexSpin.z.mul(2.4).add(2.35).mul(abs(ahead.dir.y));
+                const closing = clamp(drift.sub(dot(a, ahead.dir.xz).div(la)), 0.0, float(1.0).div(lean));
+                const then = max(
+                    la.sub(r).sub(closing.mul(ahead.reach)),
+                    p.y.sub(u.stem.w).add(ahead.dir.y.mul(ahead.reach)),
+                ).mul(lean).add(u.stemShape.w);
+                on = exp(clamp(then.mul(-INV_K), -60.0, 60.0));
+            }
+            cb(exp(clamp(dd.mul(-INV_K), -60.0, 60.0)), a, la, r, dd, on);
         });
     };
 
@@ -471,16 +518,60 @@ export function createLiquidMaterial({
                 const flag = float(0).toVar();
                 flags.push(flag);
                 const G = u.groups.element(int(g * 2));
-                const live = u.groups.element(int(g * 2 + 1)).x;
+                const row = u.groups.element(int(g * 2 + 1));
                 const oc = o.sub(G.xyz).toVar();
                 const b = dot(oc, d).toVar();
                 const disc = b.mul(b).sub(dot(oc, oc).sub(G.w.mul(G.w))).toVar();
-                If(disc.greaterThan(0.0).and(live.greaterThan(0.5)), () => {
-                    const s = sqrt(disc).toVar();
-                    If(s.sub(b).greaterThan(0.0), () => {
-                        flag.assign(1.0);
-                        tA.assign(min(tA, max(b.negate().sub(s), 0.0)));
-                        tB.assign(max(tB, s.sub(b)));
+                If(disc.greaterThan(0.0).and(row.x.greaterThan(0.5)), () => {
+                    If(sqrt(disc).sub(b).greaterThan(0.0), () => {
+                        // Inside the group's sphere, the reach of each ball it holds: the sphere
+                        // spans the whole group (the Great Drop, its thread and its crown), and
+                        // most rays through it pass nothing.
+                        const count = g === GROUP_HERO && !mirrorExtras
+                            ? select(bn.equal(int(0)), row.x, row.y) : row.x;
+                        Loop({
+                            start: int(GROUP_START[g]),
+                            end: int(count).add(GROUP_START[g]),
+                            type: 'int',
+                            condition: '<',
+                            name: 'bb',
+                        }, ({ bb }) => {
+                            const B = u.balls.element(bb.mul(2));
+                            const bc = o.sub(B.xyz).toVar();
+                            const bh = dot(bc, d).toVar();
+                            const reach = B.w.add(GROUP_MARGIN[g]);
+                            const bd = bh.mul(bh).sub(dot(bc, bc).sub(reach.mul(reach))).toVar();
+                            If(bd.greaterThan(0.0), () => {
+                                const bs = sqrt(bd).toVar();
+                                If(bs.sub(bh).greaterThan(0.0), () => {
+                                    flag.assign(1.0);
+                                    tA.assign(min(tA, max(bh.negate().sub(bs), 0.0)));
+                                    tB.assign(max(tB, bs.sub(bh)));
+                                });
+                            });
+                        });
+                        if (g === GROUP_HERO) {
+                            // the thread: an upright cylinder from the sea to the Drop
+                            If(row.z.greaterThan(0.0), () => {
+                                const a = o.xz.sub(u.stem.xy).toVar();
+                                const flat = max(dot(d.xz, d.xz), 1e-6).toVar();
+                                const ab = dot(a, d.xz).toVar();
+                                const cd = ab.mul(ab).sub(flat.mul(dot(a, a).sub(row.z.mul(row.z)))).toVar();
+                                If(cd.greaterThan(0.0), () => {
+                                    const cs = sqrt(cd).toVar();
+                                    const dy = select(abs(d.y).lessThan(1e-5), 1e-5, d.y).toVar();
+                                    const y0 = float(-0.8).sub(o.y).div(dy).toVar();
+                                    const y1 = row.w.sub(o.y).div(dy).toVar();
+                                    const t0 = max(max(ab.negate().sub(cs).div(flat), min(y0, y1)), 0.0).toVar();
+                                    const t1 = min(cs.sub(ab).div(flat), max(y0, y1)).toVar();
+                                    If(t1.greaterThan(t0), () => {
+                                        flag.assign(1.0);
+                                        tA.assign(min(tA, t0));
+                                        tB.assign(max(tB, t1));
+                                    });
+                                });
+                            });
+                        }
                     });
                 });
             }
@@ -492,6 +583,15 @@ export function createLiquidMaterial({
             });
             const t = tA.toVar();
             const hit = float(0).toVar(); // 1 = the field, 2 = the open sea
+            // The last point found above the surface (its distance; none yet under zero) and the
+            // first found through it (none yet under zero).
+            const tLo = tA.toVar();
+            const fLo = float(-1).toVar();
+            const tHi = float(-1).toVar();
+            const fHi = float(0).toVar();
+            // how far ahead a stride looks (metres), and how fast a falling ray nears the sea
+            const look = float(LOOK_FIRST).toVar();
+            const fall = max(d.y.negate(), 1e-3).toVar();
             If(tB.greaterThan(tA), () => {
                 Loop({
                     start: int(0),
@@ -502,31 +602,73 @@ export function createLiquidMaterial({
                 }, () => {
                     const p = o.add(d.mul(t)).toVar();
                     const hs = p.y.sub(seaHeight(p.xz)).toVar();
+                    // A march that begins under the surface met the sea before it reached this
+                    // liquid: that is the open sea's to shade, whatever stands beyond.
+                    If(down.and(hs.lessThan(-0.04)).and(t.lessThan(tA.add(1e-3))), () => {
+                        Break();
+                    });
                     // a rising ray cannot meet the sea: only the liquid above it
                     const eSea = select(down, exp(clamp(hs.mul(-SEA_LIP * INV_K), -60.0, 60.0)), 0.0).toVar();
                     const eB = float(1e-30).toVar();
-                    ballTerms(p, flags, bn.equal(int(0)), null, (e) => eB.addAssign(e));
-                    bodyTerm(p, flags, null, (e) => eB.addAssign(e));
-                    stemTerm(p, flags, (e) => eB.addAssign(e));
-                    const dB = log(eB).mul(-SMOOTH_K).toVar();
+                    // What each term can have grown to a stride ahead. A ball's: its distance
+                    // along a ray is convex, so it is never nearer than its tangent says (a ball
+                    // the ray is passing, or leaving, cannot close in). The sea's: the ray falls
+                    // to it at its own slope.
+                    const eOn = select(down, exp(clamp(
+                        look.mul(fall).mul(1 / 0.9).sub(hs).mul(SEA_LIP * INV_K),
+                        -60.0,
+                        60.0,
+                    )), 0.0).toVar();
+                    const ahead = { dir: d, reach: look };
+                    ballTerms(p, flags, bn.equal(int(0)), null, (e, acc, on) => {
+                        eB.addAssign(e);
+                        eOn.addAssign(on);
+                    }, ahead);
+                    bodyTerm(p, flags, null, (e, on) => {
+                        eB.addAssign(e);
+                        eOn.addAssign(on);
+                    }, ahead);
+                    stemTerm(p, flags, (e, a, la, r, dd, on) => {
+                        eB.addAssign(e);
+                        eOn.addAssign(on);
+                    }, ahead);
                     const dAll = log(eB.add(eSea)).mul(-SMOOTH_K).toVar();
-                    If(dAll.lessThan(t.mul(0.04).add(1.0).mul(HIT_EPS)), () => {
-                        // A march that begins under the surface met the sea before it reached
-                        // this group: that is the open sea's to shade.
-                        hit.assign(select(hs.lessThan(-0.04).and(t.lessThan(tA.add(1e-3))), 0.0, 1.0));
-                        Break();
+                    const eps = t.mul(0.04).add(1.0).mul(HIT_EPS).toVar();
+                    If(dAll.lessThan(eps), () => {
+                        // On the surface, or (a stride to the sea is a reckoning) through it.
+                        If(dAll.greaterThan(eps.mul(-2.0)).or(fLo.lessThan(0.0)), () => {
+                            // A march that begins under the surface met the sea before it
+                            // reached this group: that is the open sea's to shade.
+                            hit.assign(select(hs.lessThan(-0.04).and(t.lessThan(tA.add(1e-3))), 0.0, 1.0));
+                            Break();
+                        });
+                        tHi.assign(t);
+                        fHi.assign(dAll);
+                    }).Else(() => {
+                        tLo.assign(t);
+                        fLo.assign(dAll);
                     });
-                    // Far from every ball the sea is a plane the ray reaches in one stride;
-                    // near one, the union is traced as it is.
-                    const toSea = select(down, hs.div(max(d.y.negate(), 1e-3)).mul(0.9), 1e5);
-                    const stride = select(
-                        dB.greaterThan(SMOOTH_K * 3.5),
-                        min(dB.sub(SMOOTH_K * 2.5), toSea),
-                        dAll.mul(0.92),
-                    );
-                    t.addAssign(max(stride, 0.012));
-                    If(t.greaterThan(tB), () => {
-                        Break();
+                    If(tHi.greaterThan(0.0), () => {
+                        // The surface lies between the two: where the line through them crosses.
+                        t.assign(tLo.add(tHi.sub(tLo).mul(fLo.div(max(fLo.sub(fHi), 1e-6)))));
+                    }).Else(() => {
+                        // The union is the sum of its terms, and the surface is where that sum
+                        // reaches one. Its logarithm is convex along the ray, so the chord from
+                        // here to the look-ahead crosses zero short of the surface: that far is
+                        // safe. (The union's own distance is the same reckoning with every ball
+                        // closing head-on: a ray skimming a drop then crept past it, and spent
+                        // the whole march on its outline.)
+                        const g0 = dAll.mul(-INV_K).toVar();
+                        const gOn = log(eOn).toVar();
+                        const clear = gOn.lessThanEqual(0.0).toVar();
+                        const reach = look.mul(g0.div(min(g0.sub(gOn), -1e-6)));
+                        // (pinned: the look-ahead it read is about to change)
+                        const stride = select(clear, look, max(reach.mul(0.95), dAll.mul(0.92))).toVar();
+                        look.assign(select(clear, min(look.mul(2.0), LOOK_MOST), LOOK_FIRST));
+                        t.addAssign(max(stride, 0.012));
+                        If(t.greaterThan(tB), () => {
+                            Break();
+                        });
                     });
                 });
             });

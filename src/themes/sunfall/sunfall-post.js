@@ -18,6 +18,10 @@
  * Then a knee bloom on the composite, the calm zones behind the card and HUD, exposure, a
  * hue-preserving filmic shoulder, a grade (teal in the shade, warm white in the light),
  * vignette, grain and dither, and the optional false-colour view.
+ *
+ * The bloom is drawn at its own pace (shared/paced-passes.js): at most 120 times a second, and at
+ * once when the lens has moved half a pixel. It is twelve small passes of wide, soft light; the
+ * scene and the light in the air under it are drawn on every frame.
  */
 import * as THREE from 'three/webgpu';
 import {
@@ -59,6 +63,7 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
+import { PacedPasses } from '../shared/paced-passes.js';
 import { sceneSamples } from '../shared/scene-antialias.js';
 import { resolveSunfallQuality } from './sunfall-quality.js';
 import { flashScale } from '../../utils/photosensitivity.js';
@@ -777,6 +782,7 @@ export class SunfallPost {
             return out;
         });
 
+        this.paced = new PacedPasses().add(this.bloomNode);
         this.pipeline.outputColorTransform = false;
         const smoothPass = look.fxaa && this.samples === 0 && params.antialias !== false && !falseColor;
         this.fxaaNode = smoothPass ? fxaa(outputFn()) : null;
@@ -835,10 +841,12 @@ export class SunfallPost {
     }
 
     render() {
+        this.paced.begin(this.camera, this.renderer);
         this.pipeline.render();
     }
 
     dispose() {
+        this.paced = null;
         this.scenePass?.dispose();
         if (this.bloomNode) disposeBloomNodeDeep(this.bloomNode);
         this.hdr?.dispose?.();

@@ -20,7 +20,8 @@ import {
     BRAID_RATE, PIECE_COLORS, azElOf, sunVector,
 } from '../../src/themes/sunbraid/sunbraid-core.js';
 import { BRAID_EVENTS } from '../../src/themes/sunbraid/sunbraid-braid.js';
-import { MAX_CASTERS, eyePosition } from '../../src/themes/sunbraid/sunbraid-plan.js';
+import { MAX_CASTERS, eyePosition, spireCasters } from '../../src/themes/sunbraid/sunbraid-plan.js';
+import { GROUP_SLACK, createUniforms, writeCasters } from '../../src/themes/sunbraid/sunbraid-tsl.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -236,6 +237,98 @@ describe('SunbraidWorld build', () => {
         });
         // The rows past the list stand far below the world: they shadow nothing.
         for (let i = n; i < world.u.casterRows.length / 2; i++) expect(world.u.casterRows[i * 2].y).toBeLessThan(-1e4);
+    });
+
+    it('groups the casters by tower, each group under one bounding cylinder', () => {
+        const { u } = shared.world;
+        const n = u.solidCount.value;
+        const towers = new Set(land.casters.slice(0, n).map((c) => c.stone)).size;
+        expect(towers).toBeGreaterThan(1);
+        expect(u.solidGroups.value).toBe(towers);
+        // The groups take the rows in order, every row once.
+        let next = 0;
+        for (let g = 0; g < towers; g++) {
+            const [x, z, reach, offset] = u.groupRows[g * 2].toArray();
+            const [first, count, top] = u.groupRows[g * 2 + 1].toArray();
+            expect(first).toBe(next);
+            expect(count).toBeGreaterThan(0);
+            for (let i = first; i < first + count; i++) {
+                const c = land.casters[i];
+                expect(c.stone).toBe(land.casters[first].stone);
+                // Every member stands inside the bound, with the slack to spare.
+                const d = Math.hypot(c.x - x, c.z - z);
+                expect(offset - d).toBeGreaterThanOrEqual(GROUP_SLACK - 1e-9);
+                expect(reach - (d + c.r)).toBeGreaterThanOrEqual(GROUP_SLACK - 1e-9);
+                expect(top - c.y1).toBeGreaterThanOrEqual(GROUP_SLACK - 1e-9);
+            }
+            next = first + count;
+        }
+        expect(next).toBe(n);
+    });
+
+    it('never skips a tower whose shadow reaches a point: the bound is safe, and spares most of the work', () => {
+        // The shaders' arithmetic on the CPU (sunbraid-tsl.js sbCylinderVis and sbNearBound).
+        const smoothstep = (a, b, x) => {
+            const k = Math.min(1, Math.max(0, (x - a) / (b - a)));
+            return k * k * (3 - 2 * k);
+        };
+        const cylinderVis = (P, S, c, pen) => {
+            const t = ((c.x - P[0]) * S[0] + (c.z - P[2]) * S[2]) / Math.max(S[0] * S[0] + S[2] * S[2], 1e-6);
+            const across = Math.hypot(P[0] + S[0] * t - c.x, P[2] + S[2] * t - c.z) - c.r;
+            const y = P[1] + S[1] * t;
+            const along = Math.max(y - c.y1, c.y0 - y);
+            const outside = Math.hypot(Math.max(across, 0), Math.max(along, 0));
+            const clearance = outside + Math.min(Math.max(across, along), 0);
+            return t > 0 ? smoothstep(-pen, pen, clearance / Math.max(t, 1)) : 1;
+        };
+        const nearBound = (P, S, pen, bound, top) => {
+            const flat = Math.max(Math.hypot(S[0], S[2]), 1e-4);
+            const toward = [S[0] / flat, S[2] / flat];
+            const rel = [bound.x - P[0], bound.y - P[2]];
+            const along = rel[0] * toward[0] + rel[1] * toward[1];
+            const aside = Math.abs(rel[0] * toward[1] - rel[1] * toward[0]);
+            const tFar = (along + bound.w) / flat;
+            const tNear = (along - bound.w) / flat;
+            const soft = pen * Math.max(tFar, 1);
+            const lowest = P[1] + Math.min(S[1] * tNear, S[1] * tFar);
+            return tFar > 0 && aside - bound.z < soft && lowest - top < soft;
+        };
+        const u = createUniforms();
+        const casters = spireCasters();
+        writeCasters(u, casters);
+        let seed = 20261208;
+        const random = () => {
+            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+            return seed / 2 ** 32;
+        };
+        const pen = 0.42 * (Math.PI / 180);
+        let pairs = 0;
+        let walked = 0;
+        let shaded = 0;
+        for (let k = 0; k < 4000; k++) {
+            // A point of the floor (or up a tower's flank), and a sun low in the sky, or a mirror's ray.
+            const range = 6 * 3000 ** random();
+            const bearing = (random() * 2 - 1) * 1.7;
+            const P = [Math.sin(bearing) * range, random() < 0.8 ? 0 : random() * 300, -Math.cos(bearing) * range];
+            const el = (random() < 0.8 ? 3 + random() * 14 : random() * 80) * (Math.PI / 180);
+            const az = (random() * 2 - 1) * (random() < 0.8 ? 0.9 : Math.PI);
+            const S = [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)];
+            for (let g = 0; g < u.groupCount.value; g++) {
+                const bound = u.groupRows[g * 2];
+                const rows = u.groupRows[g * 2 + 1];
+                const near = nearBound(P, S, pen, bound, rows.z);
+                pairs += 1;
+                if (near) walked += 1;
+                for (let i = rows.x; i < rows.x + rows.y; i++) {
+                    const vis = cylinderVis(P, S, casters[i], pen);
+                    if (vis < 1) shaded += 1;
+                    if (vis < 1 && !near) throw new Error(`group ${g} skipped at ${P} toward ${S}: row ${i} (${vis})`);
+                }
+            }
+        }
+        // The test has teeth (shadows were met), and the bound spares nine walks in ten.
+        expect(shaded).toBeGreaterThan(100);
+        expect(walked / pairs).toBeLessThan(0.1);
     });
 
     it('draws everything with node materials (both renderer backends)', () => {
