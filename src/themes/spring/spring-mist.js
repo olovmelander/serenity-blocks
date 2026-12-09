@@ -9,12 +9,17 @@
  * bright where the sun stands behind them (forward scattering), so the backlit mist glows. Their
  * lower edges fade, so a puff never cuts a hard line into the water. The flood thickens them and a
  * surge leaving the pool throws a burst.
+ *
+ * Where the scene is multisampled the puffs are drawn into a map of their own (MIST_MAP), and the
+ * map is laid over the scene in one layer.
  */
 import * as THREE from 'three/webgpu';
 import {
     Fn,
     acos,
     attribute,
+    cameraFar,
+    cameraNear,
     cameraProjectionMatrix,
     cameraViewMatrix,
     clamp,
@@ -28,6 +33,7 @@ import {
     normalize,
     positionGeometry,
     pow,
+    screenUV,
     select,
     sin,
     smoothstep,
@@ -72,6 +78,17 @@ export const MIST_THUNDER = Object.freeze({ swell: 0.14, rise: 0.75 });
 export const MIST_LIGHT = Object.freeze({
     base: 0.3, forward: 0.3, core: 0.55, sky: 0.55,
 });
+
+/**
+ * The spray in a map of its own. Where the tongues land the puffs lie a hundred deep, and in the
+ * scene each of them is blended into every sample of every pixel it covers: a flood's swollen
+ * cloud was a tenth of the frame's time. Drawn into a single-sampled map at `scale` of the frame
+ * and laid over the scene in one layer, the same cloud is a sixteenth of that blending. The map
+ * is drawn before the scene, so a puff is hidden behind the land by the scene's depth of the frame
+ * before; it fades over `soft` metres where it meets the land, where the scene's own depth test
+ * cut it in a line.
+ */
+export const MIST_MAP = Object.freeze({ scale: 0.5, soft: 0.6 });
 
 /** One of `rows` picked by weight (its `power`). */
 function pickBy(rows, random) {
@@ -196,20 +213,127 @@ export class Mist {
         geometry.setAttribute('aLook', new THREE.InstancedBufferAttribute(look, 4));
         geometry.instanceCount = this.count;
         this.geometry = geometry;
+        this.tex = tex;
         this.material = this.createMaterial(tex);
-        this.mesh = new THREE.Mesh(geometry, this.material);
+        this.puffs = new THREE.Mesh(geometry, this.material);
+        this.puffs.name = 'SpringMistPuffs';
+        this.puffs.frustumCulled = false;
+        this.puffs.renderOrder = 28;
+        // What the world adds to its scene: the puffs, or the map they are drawn into (useMap()).
+        // (Not a Group: a group's own order would re-sort what it holds.)
+        this.mesh = new THREE.Object3D();
         this.mesh.name = 'SpringMist';
-        this.mesh.frustumCulled = false;
-        this.mesh.renderOrder = 28;
+        this.mesh.add(this.puffs);
+        this.map = null;
     }
 
-    createMaterial(tex) {
+    /**
+     * Draw the puffs into a map of their own from now on (MIST_MAP) and lay the map over the
+     * scene. The post chain calls it with the scene pass's depth, then renderMap() before it
+     * draws the scene (the first time after it: `mapDrawn`); dropMap() puts the puffs back in
+     * the scene.
+     * @param {THREE.DepthTexture} depthTexture
+     */
+    useMap(depthTexture) {
+        if (this.map) return;
+        const target = new THREE.RenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false, samples: 0 });
+        target.texture.name = 'SpringMistMap';
+        const material = this.createMaterial(this.tex, depthTexture);
+        const scene = new THREE.Scene();
+        scene.name = 'SpringMistMap';
+        // The whole frame in one triangle. The map holds the puffs blended over nothing (colour
+        // times cover, and the cover), so laying it over the scene is the same sum.
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+        const over = new THREE.MeshBasicNodeMaterial();
+        over.name = 'SpringMistOver';
+        over.transparent = true;
+        over.premultipliedAlpha = true;
+        over.depthTest = false;
+        over.depthWrite = false;
+        over.fog = false;
+        over.side = THREE.DoubleSide;
+        over.vertexNode = vec4(positionGeometry.xy, 0.0, 1.0);
+        over.outputNode = Fn(() => {
+            const cloud = vec4(texture(target.texture).sample(screenUV)).toVar();
+            // Nothing is blended where there is no spray: most of the frame.
+            cloud.a.lessThan(1 / 4096).discard();
+            return cloud;
+        })();
+        const quad = new THREE.Mesh(geometry, over);
+        quad.name = 'SpringMistOver';
+        quad.frustumCulled = false;
+        quad.renderOrder = 28;
+        this.map = {
+            target, material, scene, geometry, over, quad, drawn: false, clear: new THREE.Color(),
+        };
+        this.mesh.remove(this.puffs);
+        this.puffs.material = material;
+        scene.add(this.puffs);
+        this.mesh.add(quad);
+    }
+
+    /** The map follows the drawing buffer (pixels). */
+    setMapSize(width, height) {
+        const { map } = this;
+        if (!map) return;
+        const w = Math.max(1, Math.round(width * MIST_MAP.scale));
+        const h = Math.max(1, Math.round(height * MIST_MAP.scale));
+        if (map.target.width !== w || map.target.height !== h) map.target.setSize(w, h);
+    }
+
+    /**
+     * Whether the map has been drawn. Until the scene pass has drawn once it has no depth to hide
+     * the puffs by, so the first renderMap() must follow the scene's first drawing.
+     */
+    get mapDrawn() { return this.map ? this.map.drawn : true; }
+
+    /** Draw the map: before the scene, which lays it over itself. */
+    renderMap(renderer, camera) {
+        const { map } = this;
+        if (!map || !this.mesh.visible) return;
+        const target = renderer.getRenderTarget();
+        const alpha = renderer.getClearAlpha();
+        renderer.getClearColor(map.clear);
+        const { autoClear } = renderer;
+        map.drawn = true;
+        renderer.setRenderTarget(map.target);
+        renderer.setClearColor(0x000000, 0);
+        renderer.autoClear = true;
+        renderer.render(map.scene, camera);
+        renderer.setRenderTarget(target);
+        renderer.setClearColor(map.clear, alpha);
+        renderer.autoClear = autoClear;
+    }
+
+    /** The puffs back in the scene (the post chain is going away). */
+    dropMap() {
+        const { map } = this;
+        if (!map) return;
+        this.mesh.remove(map.quad);
+        map.scene.remove(this.puffs);
+        this.puffs.material = this.material;
+        this.mesh.add(this.puffs);
+        map.target.dispose();
+        map.material.dispose();
+        map.over.dispose();
+        map.geometry.dispose();
+        this.map = null;
+    }
+
+    /**
+     * @param {object} tex the world's textures
+     * @param {THREE.DepthTexture} [depthTexture] the scene's depth, for the puffs drawn into the
+     *   map: there is no depth buffer to test them, so each pixel reads the scene's.
+     */
+    createMaterial(tex, depthTexture = null) {
         const { u } = this;
         const material = new THREE.MeshBasicNodeMaterial();
         material.name = 'SpringMist';
         material.transparent = true;
         material.depthWrite = false;
         material.fog = false;
+        if (depthTexture) material.depthTest = false;
         const aBase = attribute('aBase', 'vec4');
         const aMove = attribute('aMove', 'vec4');
         const aLook = attribute('aLook', 'vec4');
@@ -226,6 +350,10 @@ export class Mist {
         // The puff's middle over the water under it, and its card's half-height (m).
         // (z: how crisp its edge is: a splash's plume is crisp, the drifting cloud soft.)
         const vSoft = varying(vec3(0.0), 'spMistSoft');
+        // In the map: the card's depth as the scene's depth buffer holds one, and how fast that
+        // depth runs from 0 to 1 over MIST_MAP.soft metres there (a card faces the eye, so both
+        // are the same at all its corners).
+        const vDepth = depthTexture ? varying(vec2(0.0), 'spMistDepth') : null;
         material.vertexNode = Fn(() => {
             const period = aBase.w;
             const t = fract(u.time.div(period).add(aLook.w));
@@ -272,6 +400,14 @@ export class Mist {
             ));
             const anti = normalize(cameraViewMatrix.mul(vec4(u.sunDir.negate(), 0.0)).xyz);
             vTheta.assign(acos(clamp(dot(normalize(lifted.xyz), anti), -1.0, 1.0)).mul(180 / Math.PI));
+            if (vDepth) {
+                const { z } = lifted;
+                const span = cameraFar.sub(cameraNear);
+                vDepth.assign(vec2(
+                    cameraNear.add(z).mul(cameraFar).div(span.mul(z)),
+                    span.mul(z).mul(z).div(cameraFar.mul(cameraNear).mul(MIST_MAP.soft)),
+                ));
+            }
             return cameraProjectionMatrix.mul(lifted);
         })();
         material.colorNode = vec4(0.0, 0.0, 0.0, 1.0);
@@ -296,7 +432,12 @@ export class Mist {
             const meets = mix(vSoft.y.mul(0.35).add(0.8), float(0.3), vSoft.z);
             const lower = mix(smoothstep(-1.0, -0.2, corner.y), float(1.0), vSoft.z);
             const foot = lower.mul(smoothstep(0.0, meets, over));
-            const alpha = clamp(shape.mul(foot).mul(vInfo.w), 0.0, 1.0);
+            // In the map, what stands in front of the puff hides it: nothing of it at the land's
+            // own depth, all of it MIST_MAP.soft metres in front.
+            const seen = depthTexture
+                ? clamp(texture(depthTexture).sample(screenUV).r.sub(vDepth.x).mul(vDepth.y), 0.0, 1.0)
+                : float(1.0);
+            const alpha = clamp(shape.mul(foot).mul(vInfo.w), 0.0, 1.0).mul(seen);
             // Spray in the sun is white; with the sun behind it, it blazes. A cloud's low parts are
             // shaded by the spray over them, its top and its upper edge lit.
             // Each lump is lit on its upper side and shaded under the lumps over it: the cloud
@@ -325,6 +466,7 @@ export class Mist {
     }
 
     dispose() {
+        this.dropMap();
         this.geometry.dispose();
         this.material.dispose();
     }

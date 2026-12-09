@@ -7385,6 +7385,13 @@ export const PLAYGROUND_URL_PARAMETERS = [
             'Off.',
             'albedo',
         ],
+        [
+            'mistMap',
+            'Draw the fall’s spray in the scene, as a single-sampled tier does, instead of in its own half-size map.',
+            '0 draws it in the scene.',
+            'The map, where the scene is multisampled.',
+            '0',
+        ],
     ].map(([name, description, values, defaultValue, value]) => ({
         name,
         category: 'Playground',

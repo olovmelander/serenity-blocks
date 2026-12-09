@@ -25,6 +25,7 @@ import {
     select,
     smoothstep,
     vec3,
+    vec4,
 } from 'three/tsl';
 import { SKYLINE_GATE } from './spring-hours.js';
 
@@ -108,6 +109,15 @@ export function skyColour(u, dir, { withSun = true } = {}) {
  * colour: the haze (warmed toward the sun) and, low over the fields, the mist.
  */
 export function aerial(u, P, colour) {
+    const {
+        hazeLight, mistLight, tHaze, tMist,
+    } = airBetween(u, P);
+    const throughMist = mix(mistLight, colour, tMist);
+    return mix(hazeLight, throughMist, tHaze);
+}
+
+/** The haze's and the mist's light between the eye and P, and how much each lets through. */
+function airBetween(u, P) {
     const V = P.sub(u.eye);
     const d = max(length(V), 1e-3);
     const rd = V.div(d);
@@ -117,12 +127,24 @@ export function aerial(u, P, colour) {
     const tauMist = layerDepth(mistA, float(MIST_HEIGHT), u.eye.y, rd.y, d);
     const mu = dot(rd, u.sunDir);
     const sunward = sunGlow(mu);
-    const hazeLight = u.haze.add(u.glow.mul(sunward).mul(0.55));
-    const mistLight = u.mist.add(u.glow.mul(sunward).mul(0.45));
-    const tHaze = exp(tauHaze.negate());
-    const tMist = exp(tauMist.negate());
-    const throughMist = mix(mistLight, colour, tMist);
-    return mix(hazeLight, throughMist, tHaze);
+    return {
+        hazeLight: u.haze.add(u.glow.mul(sunward).mul(0.55)),
+        mistLight: u.mist.add(u.glow.mul(sunward).mul(0.45)),
+        tHaze: exp(tauHaze.negate()),
+        tMist: exp(tauMist.negate()),
+    };
+}
+
+/**
+ * aerial() in two halves, for geometry small enough that the air is the same all over it (a blade
+ * of grass, a petal): the air at P as (the light it adds, the share of a colour it lets through),
+ * worked out at the vertices. `colour.mul(air.w).add(air.xyz)` is then aerial(u, P, colour).
+ */
+export function aerialAt(u, P) {
+    const {
+        hazeLight, mistLight, tHaze, tMist,
+    } = airBetween(u, P);
+    return vec4(mix(hazeLight, mistLight.mul(tMist.oneMinus()), tHaze), tMist.mul(tHaze));
 }
 
 /**

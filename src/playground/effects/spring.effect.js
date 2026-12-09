@@ -24,6 +24,8 @@
  *   bloom=0|1                override the tier's bloom
  *   msaa=<n>                 override the scene pass's samples (the theme's: 4 from High up, else
  *                            0, with FXAA on Medium and Low)
+ *   mistMap=0                draw the fall's spray in the scene, as a single-sampled tier does,
+ *                            instead of in its own half-size map (spring-mist.js, MIST_MAP)
  *   px=-1..1&py=-1..1        hold a pointer-parallax offset
  *   reduce=1                 reduced motion
  *   look=x,y,z,fov           inspection lens: from the eye, look at a world point with this fov
@@ -382,6 +384,7 @@ export function create({
                 look,
                 samples,
                 falseColor: params.get('falseColor') === '1',
+                mist: params.get('mistMap') === '0' ? null : world.mist,
             });
         }
         syncViewport();

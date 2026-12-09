@@ -556,9 +556,11 @@ export class SpringWorld {
         this.ground = prepared.ground;
         const { tier } = this;
         // The noise's bake (13 ms) a time slice a step; what follows starts a step of its own.
-        const noise = createNoiseTexture(yield* bakeNoiseSteps(undefined, undefined, stepClock(SPRING_SLICE_MS)));
+        const noiseData = yield* bakeNoiseSteps(undefined, undefined, stepClock(SPRING_SLICE_MS));
         this.textures = {
-            noise,
+            noise: createNoiseTexture(noiseData),
+            // The same noise without the grazing filter, for the river's reads that do not show it.
+            noisePlain: createNoiseTexture(noiseData, { plain: true }),
             lattice: createLatticeTexture(),
         };
         yield 'textures';
@@ -2071,6 +2073,7 @@ export class SpringWorld {
         this.impostors = null;
         if (this.textures) {
             this.textures.noise.dispose();
+            this.textures.noisePlain.dispose();
             this.textures.lattice.dispose();
         }
         this.root.clear();

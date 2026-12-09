@@ -548,6 +548,12 @@ export function createRiverMaterial(u, tex) {
             .add(heaped), 0.0));
     })();
 
+    // Nine of the surface's twenty-six noise reads take the copy without the grazing filter
+    // (spring-tsl.js createNoiseTexture): the metre-wide rafts, the mirrored skyline's ridge and
+    // crowns, and the boil's froth. From the knoll the river is seen edge-on, where a filtered read
+    // costs up to eight taps, and these nine draw the same picture without them. The churn, the
+    // ripples and the foam's lines keep the filter: without it they blur along the river.
+    const plain = tex.noisePlain ?? tex.noise;
     material.colorNode = Fn(() => {
         const P = positionWorld.toVar();
         const s = vRiver.x;
@@ -587,8 +593,8 @@ export function createRiverMaterial(u, tex) {
         // keeps of its structure when the fine churn is too small to see.
         const raftAt = (off, seed) => {
             const p = flowAt(off);
-            return texture(tex.noise, rot(vec2(p.x.div(2.2), p.y), 0.94, 0.33).div(18.0).add(seed)).g.mul(0.6)
-                .add(texture(tex.noise, rot(vec2(p.x.div(2.0), p.y), -0.29, 0.96).div(30.0).add(seed.yx)).r.mul(0.4));
+            return texture(plain, rot(vec2(p.x.div(2.2), p.y), 0.94, 0.33).div(18.0).add(seed)).g.mul(0.6)
+                .add(texture(plain, rot(vec2(p.x.div(2.0), p.y), -0.29, 0.96).div(30.0).add(seed.yx)).r.mul(0.4));
         };
         const big = mix(raftAt(off1, vec2(0.83, 0.47)), raftAt(off0, vec2(0.29, 0.91)), w0);
         // Streaks: long thin lines of foam drifting on the calmer water.
@@ -704,8 +710,8 @@ export function createRiverMaterial(u, tex) {
         const rt = dot(Rm, t);
         // Down the valley it meets the fells under the haze, their ridge rising and falling.
         const bearing = atan(Rm.x, Rm.z.negate());
-        const ridge = texture(tex.noise, vec2(bearing.mul(1.3), 0.41)).g.mul(0.6)
-            .add(texture(tex.noise, vec2(bearing.mul(5.1), 0.83)).r.mul(0.4));
+        const ridge = texture(plain, vec2(bearing.mul(1.3), 0.41)).g.mul(0.6)
+            .add(texture(plain, vec2(bearing.mul(5.1), 0.83)).r.mul(0.4));
         const fellTop = float(MIRROR_FELLS.top).add(ridge.sub(0.5).mul(MIRROR_FELLS.range));
         const tanUp = Rm.y.div(length(Rm.xz).max(1e-3));
         const aaFell = fwidth(tanUp).min(0.05).add(0.002).add(blur.mul(0.06));
@@ -721,8 +727,8 @@ export function createRiverMaterial(u, tex) {
         const climb = Rm.y.div(crossing).min(4.0).toVar();
         const wood = select(toRight, vBank.z, vBank.w).toVar();
         const sHit = s.add(clamp(rt.mul(toEdge.add(10.0)).div(crossing), -3000.0, 3000.0));
-        const crowns = texture(tex.noise, vec2(sHit.div(9.0), select(toRight, float(0.27), float(0.73)))).r.mul(0.6)
-            .add(texture(tex.noise, vec2(sHit.div(2.6), select(toRight, float(0.61), float(0.11)))).g.mul(0.4));
+        const crowns = texture(plain, vec2(sHit.div(9.0), select(toRight, float(0.27), float(0.73)))).r.mul(0.6)
+            .add(texture(plain, vec2(sHit.div(2.6), select(toRight, float(0.61), float(0.11)))).g.mul(0.4));
         const top = select(toRight, vBank.x, vBank.y).mul(float(1.0).add(crowns.sub(0.5).mul(wood).mul(0.8))).toVar();
         const aaBank = fwidth(climb).min(top.mul(0.5)).add(0.004).add(top.mul(blur));
         const onBank = smoothstep(top.add(aaBank), top.sub(aaBank), climb).toVar();
@@ -796,7 +802,7 @@ export function createRiverMaterial(u, tex) {
             .toVar();
         // In the boil the foam is a froth of bubbles, finer than the churn (faded out where a
         // pixel spans many of them).
-        const froth = texture(tex.noise, P.xz.div(3.0).add(vec2(u.flowClock.mul(0.05), 0.0))).b;
+        const froth = texture(plain, P.xz.div(3.0).add(vec2(u.flowClock.mul(0.05), 0.0))).b;
         const aaFroth = smoothstep(0.03, 0.12, fwidth(P.xz.x.div(3.0)).mul(32.0));
         hollow.mulAssign(mix(float(1.0), froth.mul(0.4).add(0.78), inBoil.mul(float(1.0).sub(aaFroth))));
         const behind = clamp(dot(V, L), 0.0, 1.0);
