@@ -378,6 +378,8 @@ and the gate opens.
   how the journey is played, it never recovers (`r16`): after two returns it stood at 1.0 and after
   four and six at **0.81, the floor**: the map drawn with 42 % of its pixels. (After the one return
   of `r10` it stood at 1.0 as well.)
+  **Fixed, and the cause was another: §14** (the step is taken on the first frame back, from the
+  frames recorded as the map was left).
 - **Leaving the park out does not cure the return** (`r8`): the gaps are the same (worst 29-48 ms).
   So the suspicion that the map's released targets are what the first frames wait for is not borne
   out.
@@ -398,6 +400,7 @@ No pipeline is created on the way back and no script runs long (the main thread'
 
 The last one falls where the adaptive quality changes the map's resolution after a return, which
 would mean new render targets and their first use; that link is a reading of the timing, not proven.
+**Disproven since (§14):** with the resolution held steady the gap is still there.
 
 ## 8. The map's GPU time and its headroom
 
@@ -571,7 +574,8 @@ gap over 20 ms from the first frame, in every orb. No pixel changes. **Done for 
      is the change of resolution itself, this part removes it too.
 
    Expected: no gap over 20 ms on the way back, the map at 1.25 after every return; the return a
-   tenth of a second longer at most. No pixel changes.
+   tenth of a second longer at most. No pixel changes. **The resolution is done, and the stutter turned
+   out to be the gate's own drawing, not the map catching up: §14.**
 
 **3. The way in.** Four things, the cheapest first.
    - The one pipeline every entry creates synchronously (the theme's output pass, 62 ms on the GPU
@@ -811,9 +815,62 @@ before and after (none from the game's WebGPU) and no error. Infinity mode's fir
 **Not changed: Infinity mode.** Its director still builds the sky on the timer, 1.2 s after a game
 starts. The same 33 ms is to be expected there; it was not measured.
 
+### Step 2, first part: the map keeps its resolution
+
+**The cause is not the one §7 gives.** The adaptive quality does not shed resolution because the
+return hitches. It sheds it on the first frame the map draws after it resumes, before the return has
+drawn anything. A probe that logs every evaluation (`ody-feel6.mjs`, run `t2a-evals`) shows what that
+evaluation reads: the 180 frames recorded as the map was last left, while the orb's gate closed over
+it (75th percentile 4.8-6.2 ms against 4.3 at rest, 95th 7.6-16.5), and no GPU sample young enough
+to veto the step, since the map was paused for the whole orb. So every return costs one step,
+whatever the map can do: 1 → 0.9 → 0.8 → 0.7 → 0.65, a pixel ratio of 1.13, 1.0, 0.88 and then 0.81
+for good. The first of those steps adds the sharpen pass, which is one pipeline created
+synchronously as the gate opens. An evaluation a second later reads the return's own slow frames the
+same way (75th percentile 5.4-11.4 ms); two seconds after the resume the window reads rest again.
+
+**The change.** The adaptive quality sits out two seconds from the start of either transition (the
+orb's gate closing over the map, and the resume under the return's gate) and then measures from an
+empty window: `holdAdaptiveQuality()` in `src/rendering/odyssey/OdysseyBoardController.js`, called
+by `resumeRendering()` and by `OdysseyMode._lockOdysseyBoardForLaunch()`. Real pressure on the map
+is answered as before, two seconds later at most.
+
+| Eight orbs in a row (3, 8, 14, 22, 30, 41, 52, 58) | Before (`t2d-before`) | After (`t2b-after`, `t2c-after`) |
+|---|---|---|
+| the map's pixel ratio after each return | 1.13, 1.0, 0.88, 0.81, 0.81, 0.81, 0.81, 0.81 | 1.25 after all eight, in both runs |
+| pipelines created synchronously on the way back | 1 | 0, 0 |
+| the map is back, ms after leaving | 664-670 | 661-675 |
+
+The map is drawn with all its pixels for the whole journey, where it had 42 % of them from the
+fourth orb on. Nothing else changes on screen.
+
+**The stutter as the gate opens is not this, and is still there.** Over the eight returns: 417 late
+frames, 33 gaps over 20 ms and a worst of 65 ms before; 341, 23 and 62.9 ms, and 377, 31 and
+53.7 ms after. The worst return is Koi Pond's in all three runs (ten to twelve gaps over 20 ms).
+The single gap about 2.2 s after leaving (17-31 ms, in most returns) is there after the change too,
+with the resolution steady: so it is not the change of resolution, which §7 took it for.
+
+### What the stutter on the way back is (a trace of Koi Pond's return, `t2e`)
+
+The return's gate itself. It is a 2D canvas drawn in a worker
+(`src/rendering/transitions/portal-gate.js` behind `portal-gate.worker.js`), and what the worker
+draws is rasterised on the GPU process's main thread, the same thread that presents the map. In the
+1.5 s after the gate starts to open that thread spends **742 ms in 115 rasters of the gate**: 5 ms a
+frame when the opening is small, 19.4 ms a frame a second after leaving, 5 ms again as the gate
+leaves the frame. Between 43 and 74 ms of every 100 ms. The map behind it cannot be presented at
+rate through that, whatever it costs itself.
+
+Smaller things in the same trace, all in the first tenth of a second after the gate starts to open:
+three main-thread frames of 26, 11 and 19 ms (a style recalculation of 13 ms in the last), the main
+thread waiting 17 ms for the GPU process, a raster flush of 14 ms. And the late one: a WebGPU
+`Queue::Submit` of 18.8 ms 2.58 s after leaving, with one of 8 ms just before it.
+
+This is the second part of step 2, and it changes what that part should be: holding the gate shut a
+little longer would not help, because the cost is the open gate's own drawing. The way in uses the
+same gate (§5's raster on the GPU thread).
+
 ### What is left in play
 
-Across these eight runs, outside the first orb, play is not yet clean every time:
+Across the eight runs of step 1, outside the first orb, play is not yet clean every time:
 
 | Orb | Theme | Late frames in play, run by run | Worst gap, ms |
 |---|---|---|---|

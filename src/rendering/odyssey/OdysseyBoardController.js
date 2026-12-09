@@ -233,6 +233,13 @@ const DRS_EVAL_INTERVAL_MS = 1000; // evaluate at ~1Hz (policy cooldowns gate ac
 // GPU samples for the adaptive controller's headroom veto: one timestamp resolve this often
 // (each yields the last frame's GPU time; the 2048-query pool holds ~50 frames of this graph).
 const ADAPTIVE_GPU_RESOLVE_MS = 250;
+// Frames drawn under a transition are slowed by the transition, not by the map: an orb's gate
+// closing over it (0.9 s, then the map is paused), the return's gate opening on it while the map's
+// interface repaints. The adaptive quality sits out this long from the start of either and then
+// measures from a clean window. Measured 2026-12-09 (docs/ODYSSEY_PERF_AUDIT_2026-12-09.md §14):
+// one second after a resume the window still read 5.4-11.4 ms at its 75th percentile against 4.3
+// at rest, two seconds after it read rest.
+const ADAPTIVE_TRANSITION_HOLD_MS = 2000;
 // New node builds per frame on the live map (the frame itself is ~2.5 ms of a 7.6 ms budget).
 const ODYSSEY_LIVE_BUILD_BUDGET_MS = 4;
 // Concurrent compileAsync launches once the map is live (see _compileWidth).
@@ -919,6 +926,8 @@ export class OdysseyBoardController {
         this._warmupStats = null;
         this._bgRenderWarmStarted = false;
         this._bgRenderWarmComplete = false;
+        /** performance.now() until which the adaptive quality sits out (holdAdaptiveQuality); 0: none. */
+        this._adaptiveHoldUntil = 0;
         this._backgroundChapterLoadingStarted = false;
         this._backgroundChapterLoadingTimer = null;
         this._backgroundStartupChapterIds = null;
@@ -4564,6 +4573,13 @@ export class OdysseyBoardController {
         // report 2026-07-05: measured renderScale stuck at 0.6 @ 222fps). Freeze until the last
         // startup phase (_bgRenderWarmComplete) finishes, then measure from a clean window.
         if (!this._bgRenderWarmComplete) return;
+        // A transition over the map (holdAdaptiveQuality): its frames are not the map's.
+        if (this._adaptiveHoldUntil) {
+            const now = performance.now();
+            if (now < this._adaptiveHoldUntil) return;
+            this._adaptiveHoldUntil = 0;
+            this.adaptiveQuality.resetFrameWindow(now);
+        }
         if (!this._adaptiveResumedAfterLoad) {
             this._adaptiveResumedAfterLoad = true;
             this.adaptiveQuality.resetFrameWindow(performance.now());
@@ -4574,6 +4590,24 @@ export class OdysseyBoardController {
         this._adaptiveCtx.pipeline = this.postProcessingStack;
         this._adaptiveCtx.targetFrameRate = this.adaptiveTargetFrameRate;
         this.adaptiveQuality.update(performance.now(), this._adaptiveCtx);
+    }
+
+    /**
+     * A transition begins over the map: the adaptive quality neither records nor judges until it
+     * is over, and then starts from an empty window.
+     *
+     * Before this (audit 2026-12-09, §14) the map lost a step of resolution on the first frame
+     * after EVERY return from an orb, and reached its floor (0.65: a pixel ratio of 0.81 for 1.25)
+     * after four. That frame's evaluation read the 180 frames recorded while the orb's gate was
+     * closing over the map, with no GPU sample young enough to veto it; and each step was a
+     * stall of its own (the first adds the sharpen pass: one synchronous pipeline as the gate
+     * opens). An evaluation one second later read the return's own slow frames the same way.
+     * Called by resumeRendering() and, for an orb's way in, by OdysseyMode.
+     * @param {number} [ms]
+     */
+    holdAdaptiveQuality(ms = ADAPTIVE_TRANSITION_HOLD_MS) {
+        const until = performance.now() + ms;
+        if (until > this._adaptiveHoldUntil) this._adaptiveHoldUntil = until;
     }
 
     /**
@@ -6030,6 +6064,9 @@ export class OdysseyBoardController {
         this._applyChapterMusic(this._odysseyMusicChapter || 1, { reason: 'odyssey-board-resume' });
         this.clock.getDelta(); // Reset delta to avoid a huge first frame step.
         // And the pacing: the cadence and refresh gaps from before the pause say nothing about now.
+        // Nor does the adaptive quality's window, and the frames the return's gate opens on are
+        // the gate's: it sits those out (holdAdaptiveQuality).
+        this.holdAdaptiveQuality();
         resetFramePacer(this._framePacer);
         this._lastTickAt = 0;
         this._slowestTickMs = 0;
