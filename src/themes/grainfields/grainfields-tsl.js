@@ -10,6 +10,7 @@
 import * as THREE from 'three/webgpu';
 import {
     Fn,
+    If,
     Loop,
     clamp,
     dot,
@@ -178,6 +179,8 @@ export function createUniforms() {
         muzzleBounds: uniform(new THREE.Vector3(0, 0, 0)),
         pulseCount: uniform(0, 'int'),
         gapCount: uniform(0, 'int'),
+        /** The circle round every live gap, in the rows' own frame: (middle x, z, reach). */
+        gapBounds: uniform(new THREE.Vector3(0, 0, 0)),
         trailCount: uniform(0, 'int'),
 
         time: uniform(0),
@@ -365,15 +368,21 @@ export function deckCover(u, noise, xz, { locks = true, edge = 1, sunOffset = nu
         const row = u.rays.element(k);
         hole.assign(max(hole, gauss(litXZ.sub(row.xy), max(row.z, 1.0)).mul(row.w)));
     }
-    hole.assign(max(hole, gauss(xz.add(u.drift).sub(u.tear.xy), max(u.tear.z, 1.0)).mul(u.tear.w)));
+    const fixed = xz.add(u.drift).toVar();
+    hole.assign(max(hole, gauss(fixed.sub(u.tear.xy), max(u.tear.z, 1.0)).mul(u.tear.w)));
     // The locks' gaps are metres wide: the march of the light in the air leaves them out (its steps
-    // are far longer; their beams are drawn as beams), everything else reads them.
+    // are far longer; their beams are drawn as beams), everything else reads them. They stand
+    // together over the field, so a point outside the circle round them all (`gapBounds`, GAP_REACH
+    // radii clear of each) never looks: most of the sky, of the deck's march and of the far land.
     if (locks) {
-        Loop({
-            start: int(0), end: u.gapCount, type: 'int', condition: '<', name: 'gap',
-        }, ({ gap }) => {
-            const row = u.gaps.element(gap.mul(2));
-            hole.assign(max(hole, gauss(xz.add(u.drift).sub(row.xy), max(row.z, 1.0)).mul(row.w)));
+        const off = fixed.sub(u.gapBounds.xy);
+        If(dot(off, off).lessThan(u.gapBounds.z.mul(u.gapBounds.z)), () => {
+            Loop({
+                start: int(0), end: u.gapCount, type: 'int', condition: '<', name: 'gap',
+            }, ({ gap }) => {
+                const row = u.gaps.element(gap.mul(2));
+                hole.assign(max(hole, gauss(fixed.sub(row.xy), max(row.z, 1.0)).mul(row.w)));
+            });
         });
     }
     // The hole tears the field open along its own billows, and its heart is clear.

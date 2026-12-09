@@ -138,6 +138,10 @@ const inOrder = (data, width, order) => {
  * small are the dearest thing a multisampled frame draws (the shelterbelts' foliage was 0.46 ms
  * of High's scene, 2026-12-09). So a tree that far is drawn from `keep` of each spray's leaves,
  * each as much wider: the spray keeps its outline and how much of the sky it covers.
+ *
+ * Only where the scene is multisampled (High and up). Below, a needle that thin is seldom a pixel
+ * at all, the frame is bound by its draws and not by its triangles, and the far sprays' draws of
+ * their own made Minimal and Low slower: those tiers keep one draw a spray, as authored.
  */
 export const SPRAY_FAR = Object.freeze({ from: 240, keep: 1 / 3 });
 
@@ -629,7 +633,7 @@ export function* createForestSteps(u, t, assets, sites, tier, options = {}, cloc
             }
             // (A far tree's sprays are a draw of their own, from the coarser spray.)
             const spray = `${asset.foliage}_${crownSites.variant[i] % variants}`;
-            const coarse = tree.d >= SPRAY_FAR.from;
+            const coarse = coverage && tree.d >= SPRAY_FAR.from;
             const key = coarse ? `${spray}|far` : spray;
             if (!buckets.has(key)) {
                 buckets.set(key, {

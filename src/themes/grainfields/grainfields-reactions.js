@@ -40,6 +40,40 @@ import { boardFor, boardPoint, cardUnion } from './grainfields-composition.js';
 
 /** Table sizes (the shaders' GAPS, TRAILS, PULSES): what stands at full, and room to fade out. */
 export const MAX_GAPS = 16;
+
+/**
+ * How many of its radii from its middle a gap still counts: beyond it exp(-GAP_REACH²), four
+ * millionths of its depth, is left.
+ */
+export const GAP_REACH = 3.5;
+
+/**
+ * The circle round every live gap (deckCover's early out): `rows` as the shader reads them (a
+ * gap's first row: x, z, radius, strength), `count` live gaps; writes (middle x, z, reach) to `out`.
+ * No live gap: a circle of no reach.
+ */
+export function gapBounds(rows, count, out) {
+    if (!(count > 0)) return out.set(0, 0, 0);
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let z0 = Infinity;
+    let z1 = -Infinity;
+    for (let i = 0; i < count; i += 1) {
+        const row = rows[i * 2];
+        x0 = Math.min(x0, row.x);
+        x1 = Math.max(x1, row.x);
+        z0 = Math.min(z0, row.y);
+        z1 = Math.max(z1, row.y);
+    }
+    const x = (x0 + x1) / 2;
+    const z = (z0 + z1) / 2;
+    let reach = 0;
+    for (let i = 0; i < count; i += 1) {
+        const row = rows[i * 2];
+        reach = Math.max(reach, Math.hypot(row.x - x, row.y - z) + GAP_REACH * Math.max(row.z, 1));
+    }
+    return out.set(x, z, reach);
+}
 export const MAX_TRAILS = 9;
 export const MAX_PULSES = 9;
 /**
@@ -666,6 +700,7 @@ export class GrainfieldsReactions {
             n += 1;
         }
         u.gapCount.value = n;
+        if (u.gapBounds) gapBounds(u.tables.gaps, n, u.gapBounds.value);
         n = 0;
         for (let i = 0; i < this.trails.length && n < MAX_TRAILS; i++) {
             const tr = this.trails[i];
