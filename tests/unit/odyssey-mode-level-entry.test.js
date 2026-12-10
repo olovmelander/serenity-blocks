@@ -694,7 +694,7 @@ describe('OdysseyMode level entry bootstrap', () => {
         await expect(driver.callbacks.onBlackoutReached()).resolves.toBe(true);
         // ...with a node-build budget: the tunnel animates over the theme's first frame (2026-10-19).
         expect(mode.deps.themeManager.beginLoadingSurface)
-            .toHaveBeenCalledWith('cinematic-loading', { buildBudgetMs: 5 });
+            .toHaveBeenCalledWith('cinematic-loading', { buildBudgetMs: 5, asyncComposite: true });
         await expect(driver.callbacks.onRevealStart()).resolves.toBe(true);
         expect(uncover).toHaveBeenCalledOnce();
         finished.resolve({ success: true });

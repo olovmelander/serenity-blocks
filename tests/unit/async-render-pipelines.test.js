@@ -487,6 +487,75 @@ describe('async-render-pipelines', () => {
             expect(session.stats).toMatchObject({ syncExempt: 1, async: 1 });
         });
 
+        it('a theme behind a cover composites async; a composite still compiling is made sync as the cover lifts', async () => {
+            // Audit 2026-12-09: the composite was the one pipeline every Odyssey entry created on
+            // the GPU process, and the gate in front stood still for 54-104 ms.
+            const theme = makeTheme('koi-pond');
+            const backend = new fake.FakeWebGPUBackend(theme.renderer);
+            const session = beginAsyncRenderPipelines(theme, { asyncCompositeWhileCovered: true });
+            const quad = { isQuadMesh: true, name: 'Render Pipeline' };
+            expect(session.compositeCovered).toBe(true);
+
+            const landed = { ...renderObjectFor(null), object: quad };
+            backend.createRenderPipeline(landed, null);
+            expect(Array.isArray(lastCall(fake).promises)).toBe(true);
+            const late = { ...renderObjectFor(null), object: quad };
+            backend.createRenderPipeline(late, null);
+            expect(session.stats).toMatchObject({ syncExempt: 0, async: 2 });
+            expect(session.compositesAsync).toBe(2);
+            // A scene object behind the cover is not held: it streams in as before.
+            backend.createRenderPipeline({ ...renderObjectFor(null), object: { isMesh: true } }, null);
+            expect(session.compositesAsync).toBe(2);
+
+            // The first lands before the cover lifts; the second is still compiling.
+            fake.pending[0].finish({ pipeline: { kind: 'async-gpu-pipeline' } });
+            await flush();
+            const callsBefore = fake.calls.length;
+            expect(session.uncoverComposite()).toBe(1);
+            expect(fake.calls).toHaveLength(callsBefore + 1);
+            expect(lastCall(fake)).toMatchObject({ renderObject: late, promises: null });
+            expect(backend.get(late.pipeline).pipeline).toEqual({ kind: 'sync-gpu-pipeline' });
+            expect(backend.get(landed.pipeline).pipeline).toEqual({ kind: 'async-gpu-pipeline' });
+            expect(session.compositesForcedSync).toBe(1);
+            expect(session.compositeCovered).toBe(false);
+            expect(session.uncoverComposite()).toBe(0); // once
+
+            // Its async twin lands later and takes the slot; nothing is counted as failed.
+            fake.pending[1].finish({ pipeline: { kind: 'async-gpu-pipeline', twin: true } });
+            await flush();
+            expect(backend.get(late.pipeline).pipeline).toEqual({ kind: 'async-gpu-pipeline', twin: true });
+            expect(session.stats.failed).toBe(0);
+
+            // The cover is gone: a composite made now must draw this frame.
+            backend.createRenderPipeline({ ...renderObjectFor(null), object: quad }, null);
+            expect(lastCall(fake).promises).toBeNull();
+            expect(session.stats.syncExempt).toBe(1);
+        });
+
+        it('a lifting cover leaves alone a composite that has landed, was disposed, or whose session has ended', async () => {
+            const quad = { isQuadMesh: true };
+            const theme = makeTheme('geode');
+            const backend = new fake.FakeWebGPUBackend(theme.renderer);
+            const session = beginAsyncRenderPipelines(theme, { asyncCompositeWhileCovered: true });
+            const disposed = { ...renderObjectFor(null), object: quad };
+            backend.createRenderPipeline(disposed, null);
+            disposed.pipeline = null; // the render object was let go while it compiled
+            const filled = { ...renderObjectFor(null), object: quad };
+            backend.createRenderPipeline(filled, null);
+            backend.get(filled.pipeline).pipeline = { kind: 'async-gpu-pipeline' }; // landed, not yet noted
+            const callsBefore = fake.calls.length;
+            expect(session.uncoverComposite()).toBe(0);
+            expect(fake.calls).toHaveLength(callsBefore);
+
+            const other = makeTheme('wolfhour');
+            const otherBackend = new fake.FakeWebGPUBackend(other.renderer);
+            const ended = beginAsyncRenderPipelines(other, { asyncCompositeWhileCovered: true });
+            otherBackend.createRenderPipeline({ ...renderObjectFor(null), object: quad }, null);
+            ended.end();
+            expect(ended.uncoverComposite()).toBe(0);
+            expect(fake.calls).toHaveLength(callsBefore + 1);
+        });
+
         it('without the option a hidden theme keeps its composite synchronous', () => {
             const theme = { ...makeTheme('forest'), _prewarmHidden: true };
             const backend = new fake.FakeWebGPUBackend(theme.renderer);

@@ -185,6 +185,17 @@ export const FLAG_REGISTRY = [
         reader: 'flags',
     },
     {
+        name: 'coveredEntryAsyncComposite',
+        default: true,
+        purpose: 'a theme built behind a cover that waits for its pipelines (the Odyssey entry gate) compiles its '
+            + 'final composite async too, and a composite still compiling when the cover lifts is created '
+            + 'synchronously then (src/rendering/async-render-pipelines.js): it was the one pipeline every entry '
+            + 'created on the GPU process, 54-104 ms in which the gate stood still; rollback =0',
+        kind: 'refactor',
+        graduationBar: 'delete after the Odyssey feel probe shows no synchronous pipeline in an orb entry for one release',
+        reader: 'flags',
+    },
+    {
         name: 'charmIconsWholeWarm',
         default: true,
         purpose: 'the Odyssey charm icons compile all four icons, three\'s output pass and the studio\'s mipmap '

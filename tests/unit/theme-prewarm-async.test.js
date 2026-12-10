@@ -735,6 +735,63 @@ describe('ThemeManager loading-surface API', () => {
         await manager.preloadAsyncRenderPipelines();
     });
 
+    it('a surface that asks has its themes composite async, until it starts to lift (opt-in)', async () => {
+        // Audit 2026-12-09: Odyssey's gate waits for the covered theme's pipelines, so the
+        // composite need not be the one synchronous pipeline of the entry.
+        const Backend = makeBackendClass();
+        await preloadWith(Backend);
+        const manager = makeManager();
+        const record = vi.spyOn(performanceMonitor, 'recordEvent');
+        const forest = { name: 'forest', renderer: null };
+        const ocean = { name: 'ocean', renderer: null };
+
+        const overlay = manager.beginLoadingSurface('overlay');
+        expect(manager._armLoadingSurfaceSession(forest, 'forest').compositeCovered).toBe(false);
+
+        const gate = manager.beginLoadingSurface('cinematic-loading', { buildBudgetMs: 5, asyncComposite: true });
+        const second = manager.beginLoadingSurface('cinematic-loading', { asyncComposite: true });
+        const session = manager._armLoadingSurfaceSession(ocean, 'ocean');
+        expect(session.compositeCovered).toBe(true);
+        const uncovered = vi.spyOn(session, 'uncoverComposite');
+
+        // One such cover lifting leaves the other in front; the last one hands the composite back.
+        gate.uncover();
+        expect(uncovered).not.toHaveBeenCalled();
+        expect(session.compositeCovered).toBe(true);
+        second.uncover();
+        second.uncover();
+        expect(uncovered).toHaveBeenCalledOnce();
+        expect(session.compositeCovered).toBe(false);
+        // A theme started now is on screen, or behind a cover that did not ask.
+        const late = { name: 'spring', renderer: null };
+        expect(manager._armLoadingSurfaceSession(late, 'spring').compositeCovered).toBe(false);
+
+        session.compositesAsync = 1;
+        session.compositesForcedSync = 1;
+        gate();
+        second();
+        overlay();
+        const events = record.mock.calls.filter(([type]) => type === 'theme_loading_surface_async_pipelines')
+            .map(([, payload]) => payload);
+        expect(events.find((event) => event.theme === 'ocean'))
+            .toMatchObject({ compositesAsync: 1, compositesForcedSync: 1 });
+        expect(events.find((event) => event.theme === 'forest')).not.toHaveProperty('compositesAsync');
+    });
+
+    it('a surface released without lifting hands the composite back too', async () => {
+        const Backend = makeBackendClass();
+        await preloadWith(Backend);
+        const manager = makeManager();
+        const overlay = manager.beginLoadingSurface('overlay'); // keeps the sessions alive
+        const gate = manager.beginLoadingSurface('cinematic-loading', { asyncComposite: true });
+        const session = manager._armLoadingSurfaceSession({ name: 'forest', renderer: null }, 'forest');
+        const uncovered = vi.spyOn(session, 'uncoverComposite');
+        gate(); // an entry that was cancelled
+        expect(uncovered).toHaveBeenCalledOnce();
+        expect(session.active).toBe(true);
+        overlay();
+    });
+
     it('is a no-op when themeWarmAsync is rolled back', async () => {
         const Backend = makeBackendClass();
         await preloadWith(Backend);
