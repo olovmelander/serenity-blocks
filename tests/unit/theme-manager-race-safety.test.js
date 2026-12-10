@@ -718,6 +718,98 @@ describe('ThemeManager lifecycle race safety', () => {
         expect(theme.cleanup).not.toHaveBeenCalled();
     });
 
+    it('lets go of a suspended theme on request, and resumes its name on a fresh identity', async () => {
+        const theme = makeParkedTheme('koi-pond');
+        const manager = makeManager();
+        parkAsPending(manager, theme);
+        manager.activeThemeName = 'koi-pond';
+        manager.themeInstances.set('koi-pond', theme);
+        manager.themeLRU = ['koi-pond'];
+
+        expect(manager.releaseSuspendedTheme()).toBe(true);
+
+        expect(theme.cleanup).toHaveBeenCalledTimes(1);
+        expect(manager.themeInstances.has('koi-pond')).toBe(false);
+        expect(manager.pendingThemeInstance).toBeNull();
+        expect(manager.pendingThemeName).toBe('koi-pond');
+        expect(manager.activeThemeName).toBe('koi-pond');
+        expect(manager.themesSuspended).toBe(true);
+        // Nothing left to let go.
+        expect(manager.releaseSuspendedTheme()).toBe(false);
+        expect(theme.cleanup).toHaveBeenCalledTimes(1);
+
+        // The next theme start finds nothing to dispose first: the old one is already gone.
+        const fresh = makeParkedTheme('koi-pond');
+        Object.assign(fresh, {
+            hasStarted: false, isActive: false, isPaused: false, lifecycleState: 'initialized',
+        });
+        fresh.start = vi.fn(async function start() {
+            this.isActive = true;
+            this.hasStarted = true;
+            this.lifecycleState = 'running';
+            return true;
+        });
+        manager.loadTheme = vi.fn(async () => {
+            manager.themeInstances.set('koi-pond', fresh);
+            return fresh;
+        });
+        await manager.resumeThemes();
+        expect(manager.loadTheme).toHaveBeenCalledWith('koi-pond');
+        expect(manager.activeTheme).toBe(fresh);
+        expect(fresh.start).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets nothing go while a theme is active, while not suspended, or while the theme is starting', () => {
+        const running = makeParkedTheme('ocean');
+        Object.assign(running, { isPaused: false, lifecycleState: 'running' });
+        const live = makeManager();
+        live.themesSuspended = false;
+        live.activeTheme = running;
+        live.activeThemeName = 'ocean';
+        expect(live.releaseSuspendedTheme()).toBe(false);
+        expect(running.cleanup).not.toHaveBeenCalled();
+
+        const empty = makeManager();
+        empty.themesSuspended = true;
+        expect(empty.releaseSuspendedTheme()).toBe(false);
+
+        const starting = makeParkedTheme('ocean');
+        const busy = makeManager();
+        parkAsPending(busy, starting);
+        busy.activationsInFlight.set(starting, Promise.resolve());
+        expect(busy.releaseSuspendedTheme()).toBe(false);
+        expect(starting.cleanup).not.toHaveBeenCalled();
+        expect(busy.pendingThemeInstance).toBe(starting);
+    });
+
+    it('lets go of the theme it was given and no other', () => {
+        const held = makeParkedTheme('koi-pond');
+        const manager = makeManager();
+        parkAsPending(manager, held);
+        manager.activeThemeName = 'koi-pond';
+        const token = manager.getSuspendedTheme();
+        expect(token).toBe(held);
+
+        // Another theme was parked since the token was read: not the caller's to let go.
+        const parkedSince = makeParkedTheme('ocean');
+        parkAsPending(manager, parkedSince);
+        expect(manager.releaseSuspendedTheme(token)).toBe(false);
+        expect(parkedSince.cleanup).not.toHaveBeenCalled();
+        expect(manager.pendingThemeInstance).toBe(parkedSince);
+
+        parkAsPending(manager, held);
+        expect(manager.releaseSuspendedTheme(token)).toBe(true);
+        expect(held.cleanup).toHaveBeenCalledTimes(1);
+        expect(manager.getSuspendedTheme()).toBeNull();
+
+        // No token while a theme is active or nothing is suspended.
+        const running = makeParkedTheme('ocean');
+        const live = makeManager();
+        live.themesSuspended = false;
+        live.activeTheme = running;
+        expect(live.getSuspendedTheme()).toBeNull();
+    });
+
     it('keeps the running theme through an exit that suspends twice', async () => {
         const theme = makeParkedTheme('ocean');
         Object.assign(theme, { isPaused: false, lifecycleState: 'running' });

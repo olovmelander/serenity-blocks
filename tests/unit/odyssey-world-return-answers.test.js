@@ -8,6 +8,9 @@ import {
 } from 'vitest';
 import { returnToOdysseyWorld } from '../../src/ui/odyssey/odyssey-world-return.js';
 
+/** What the theme manager holds paused after the return suspends it. */
+const PAUSED_THEME = { name: 'moonlit-greenhouse' };
+
 /** A mode with just what the return touches; its transition plays straight through. */
 function createMode({ cleared = null, nextUnlocked = true, reducedMotion = false } = {}) {
     const played = [];
@@ -20,8 +23,9 @@ function createMode({ cleared = null, nextUnlocked = true, reducedMotion = false
         _journeyFlowOperation: null,
         deps: {
             settingsManager: { get: () => ({ reducedMotion }) },
-            themeManager: { suspendThemes: vi.fn() },
+            themeManager: { suspendThemes: vi.fn(), getSuspendedTheme: vi.fn(() => PAUSED_THEME) },
         },
+        _restingDevice: { clearedOrbLeft: vi.fn() },
         levelRegistry: { getNextLevel: vi.fn((id) => ({ id: id + 1 })) },
         odysseyState: { isLevelUnlocked: vi.fn(() => nextUnlocked) },
         boardController: {
@@ -79,6 +83,30 @@ describe('coming back out of an orb', () => {
         expect(mode._buildJourneyEntryPalette.mock.calls[0][0]).toMatchObject({ id: 14, chapter: 3 });
         // The look rides with the palette into the transition.
         expect(played[0].palette.look).toEqual({ kind: 'petals', seed: 7 });
+    });
+
+    it('hands a cleared orb\'s paused theme to the resting map, to let go there and not under a gate', async () => {
+        const { mode } = createMode({ cleared: 14 });
+        await returnToOdysseyWorld(mode);
+        const { suspendThemes, getSuspendedTheme } = mode.deps.themeManager;
+        const { clearedOrbLeft } = mode._restingDevice;
+        expect(clearedOrbLeft).toHaveBeenCalledOnce();
+        expect(clearedOrbLeft).toHaveBeenCalledWith(PAUSED_THEME);
+        // Read once the theme is suspended: before that it is the running theme, not a held one.
+        expect(suspendThemes.mock.invocationCallOrder[0]).toBeLessThan(getSuspendedTheme.mock.invocationCallOrder[0]);
+    });
+
+    it('keeps the theme of an orb left unfinished, for a quick way back in', async () => {
+        const { mode } = createMode();
+        await returnToOdysseyWorld(mode);
+        expect(mode.deps.themeManager.suspendThemes).toHaveBeenCalledOnce();
+        expect(mode._restingDevice.clearedOrbLeft).not.toHaveBeenCalled();
+    });
+
+    it('comes back without a keeper on the map (both pieces of its work rolled back)', async () => {
+        const { mode } = createMode({ cleared: 14 });
+        mode._restingDevice = null;
+        expect(await returnToOdysseyWorld(mode)).toBe(true);
     });
 
     it('lands the stars on the orb just cleared and lights the rail to the next, once', async () => {

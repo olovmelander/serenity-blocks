@@ -185,6 +185,16 @@ export const FLAG_REGISTRY = [
         reader: 'flags',
     },
     {
+        name: 'clearedOrbThemeLetGo',
+        default: true,
+        purpose: 'back on the Odyssey map from a cleared orb, its theme is let go once the map rests instead of '
+            + 'staying paused until the next orb\'s theme starts, where its GPU device going away held the GPU process '
+            + 'and the entry gate\'s passage for 25-49 ms (src/ui/odyssey/odyssey-resting-device.js); rollback =0',
+        kind: 'refactor',
+        graduationBar: 'delete after a trace of three orb entries shows no device destroyed under the gate for one release',
+        reader: 'flags',
+    },
+    {
         name: 'themeDeviceAtRest',
         default: true,
         purpose: 'Odyssey hands an orb\'s theme a GPU device made while the map rested, or at the click, instead of '

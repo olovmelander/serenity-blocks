@@ -79,6 +79,13 @@ export async function returnToOdysseyWorld(mode, returnOptions = {}) {
                 mode._hideGameplaySurfaceForBoardReturn();
                 options.onCovered?.();
                 mode.deps?.themeManager?.suspendThemes?.();
+                // A cleared orb's theme is not the one entered next: it is let go once the map
+                // rests (odyssey-resting-device.js), not under the next orb's gate, and not
+                // under this one, whose passage is streaming too. An orb left unfinished keeps
+                // its theme for a quick way back in.
+                if (Number.isFinite(mode._orbJustCleared)) {
+                    mode._restingDevice?.clearedOrbLeft(mode.deps?.themeManager?.getSuspendedTheme?.());
+                }
 
                 await mode.onStop(options);
                 if (!isCurrent()) return false;
