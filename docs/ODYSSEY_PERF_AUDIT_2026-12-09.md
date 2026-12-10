@@ -600,7 +600,8 @@ icons compiled one icon of four, and the rest under the gate of a session's firs
      with a trace of two more themes, then spread or move them. **They are the device itself
      being made, 35-39 ms in every entry. Done (§14, third part): Odyssey hands the theme a
      device made while the map rested, or at the click. The theme before's device going away
-     (25-49 ms) is the largest stall left under the gate.**
+     (25-49 ms) was the largest stall left under the gate: after a cleared orb it is let go on
+     the resting map too (§14, fourth part).**
    - The theme's build is 0.2-1.6 s of every first entry and nothing a player can see needs it to
      wait for the click: start it when the orb's card opens (the map already prefetches the level's
      assets there), so that by the click most themes are built and the entry is its ceremony alone.
@@ -1515,6 +1516,109 @@ which adds `--cleared=1` (every return a cleared orb's) and `--exitRest=<ms>`.
 One trap. A request for a device shows its caller only on `requestAdapter`: `requestDevice`
 runs after an await, and its stack is three lines of the bundle. Read who asked from the
 adapter request just before it.
+
+### Step 3, fourth part: a cleared orb's theme is let go while the map rests
+
+**What it was.** The theme of the orb just left stays paused on the map, so that going back into
+the same orb is quick, and it is disposed when the next theme starts: 0.83 s after the click,
+under the gate. Its device going away holds the GPU process's main thread for 25-49 ms (the
+24-byte batch in the traces), and the page's own turn there is 50-104 ms.
+
+**What changed.** After a cleared orb the paused theme is not the one entered next. The return
+hands it to the map's keeper (`src/ui/odyssey/odyssey-resting-device.js`), which lets it go
+(`ThemeManager.releaseSuspendedTheme`) by the rule the device already follows: once the map has
+been back for 3 s and quiet for 1.2 s. One piece of work a rest, each after a quiet dwell of its
+own, so the two never fall on one frame: the theme first, the next orb's device after it.
+
+- An orb left unfinished keeps its theme, for the quick way back in.
+- An orb entered before the map has rested changes nothing: the theme goes when the next one
+  starts, as before.
+- `releaseSuspendedTheme` lets go of the theme it is given and no other: a theme parked since is
+  not the keeper's.
+
+Rollback: `?clearedOrbThemeLetGo=0`. It and `?themeDeviceAtRest=0` are independent.
+
+**Tried first and dropped: under the return's shut gate** (`y9-step3d`, `y10-step3d`, build
+`ody-step3d`). The return's passage streams as the entry's does, and its trace was clean: no task
+of 6 ms or more on the GPU thread under it (`z6-trace-3c`). With the theme let go there, the gate
+opened at 737-789 ms where it opened at 715-743, and the page's two frames under it were 19-29
+and 30-39 ms where they were 12-17 and 21-38. The stop had only moved from one gate to the other.
+
+**Measured** (240 Hz, High, orbs 3, 8, 14, 22, 30, 41, 52 and 58 in one session, every return a
+cleared orb's, 8 s on the map after each; two runs with the change and two with the rollback on
+the same build, `ody-step3d2`):
+
+| Eight entries a run | Rolled back (`y11`, `y12`) | With (`y11`, `y12`) |
+|---|---|---|
+| Devices destroyed under the gate | 7, 7 | 0, 0 |
+| The page's turn as the gate shuts, the seven entries after the first: median (range), ms | 79 (25-104), 71 (25-104) | 25 (21-50), 25 (21-46) |
+| Gaps over 50 ms | 12, 11 | 6, 6 |
+| Gaps over 20 ms | 52, 46 | 52, 48 |
+| Frame time lost under the shut gate, ms | 2,254, 2,100 | 2,180, 2,117 |
+| Frame time lost as the gate opens on the orb, ms | 359, 401 | 41, 41 |
+| The gate starts to open, mean ms after the click | 1,589, 1,563 | 1,548, 1,552 |
+| Playable, mean ms after the click | 3,190, 3,155 | 3,153, 3,150 |
+
+The sum under the shut gate does not show the gain: the theme's own build frames make most of
+it, and they swing by more between two runs of one build (Moonlit Greenhouse alone 450-600 ms)
+than the 50 ms an entry gains. The gaps over 50 ms show it: half as many.
+
+The time lost as the gate opens on the orb fell to a ninth. The pair before agrees (`y9`, `y10`:
+292 and 154 ms rolled back, 158 and 54 ms with the theme let go before the entry). Not traced:
+most likely the disposed theme's garbage, collected a second after it was dropped, which was as
+the orb opened and is now on the map.
+
+| The way back and the open map, 16 returns | Rolled back | With |
+|---|---|---|
+| The return's gate opens, ms | 715-742 | 714-746 |
+| The theme let go | - | 3.9-4.1 s after the map is live: one to three frames in a row, 18-75 ms together (35-52 ms in 11 of 16; the longest after Wolfhour, 71 and 75) |
+| The next orb's device | one frame of 31-39 ms, 3.9-4.1 s after the map is live | one frame of 28-36 ms, 1.5 s after the theme |
+| Longest frame on the open map | 38.7, 38.2 ms | 42.6, 44.7 ms |
+| The map's resolution after the return | 1.25 in 16 of 16 | 1.25 in 16 of 16 |
+
+The GPU process's main thread, traced (`z12-trace-3d2` against `z6-trace-3c`, the same three orbs
+in the same order):
+
+| Batches of 8 ms or more | Before | With |
+|---|---|---|
+| Wolfhour's entry: the theme before's device going away | 24.8 ms | gone |
+| Wolfhour's entry: together | 136 ms | 122 ms |
+| Voltage Storm's entry: the device going away | 41.9 ms | gone |
+| Voltage Storm's entry: the longest, and together | 41.9 and 66 ms | 14.3 and 36 ms |
+| Under the return's shut gate | none | none |
+| The resting map after Wolfhour | the next device, 33.5 ms | Wolfhour's device going away, 41.3 ms at 4.6 s; the next device, 30.5 ms at 6.1 s |
+
+So the trade is the third part's again, one step further: a stop of 25-49 ms leaves the passage
+of every entry that follows a cleared orb, and the orb opens without the catches that followed
+it; the resting map gets a second pause, of two frames, four seconds after it is back and a
+second and a half before the device's one.
+
+**Entered in a hurry** (`z10-hurry-3d2`, the next orb entered 0.6 s after the map is back): as
+before the change. The device was asked for at the click, 11-18 ms after it, in three entries of
+three, and the theme before went when the next one started, 0.83-0.84 s after the click.
+
+**The same orb again** (`z11-same-3d2`: Koi Pond and Wolfhour each cleared, left for 8 s and
+entered again). The theme was let go after all four returns and built again for the second
+entry; both captured 1.2 s into that second play: whole, and the console has no line it does not
+always have. The price is the kept theme's saving: a cleared orb entered again after four seconds
+or more on the map enters like any other orb, 0.7-1.1 s later than with its theme kept (§5).
+
+**What it does not reach.** The probe rests on the map. A player who picks the next orb and
+presses Play within about a second of the camera settling gets the hurried path, which gains
+nothing and loses nothing against before; how often players do that is not measured. If it is
+often, the next step is to do both pieces of work on the map sooner: as the picked orb's card
+opens, with a shorter dwell, measured on the map's frames.
+
+**What still holds the GPU thread under the gate**, largest first: the look-around sky's own
+device (38 ms, the first tall orb of a session); the shader inside a 128-byte batch in Wolfhour's
+entry (39 ms); the shader modules of the asynchronous pipelines (9-18 ms each).
+
+**To read it again:** `bash tools/queue-a3.sh ody-step3d2 <run> --fps=240 --quality=High
+--phases=start,orb --orbs=3,8,14,22,30,41,52,58 --startTail=3000 --gpuHooks=0
+"--series=enter|exit" --cleared=1 --exitRest=8000` (add `--query=clearedOrbThemeLetGo=0` for the
+rollback), read with `node tools/ody-devs.mjs <runs>`, `node tools/ody-enter-series.mjs <runs>`
+and `node tools/ody-returns.mjs <runs>`. `queue-a3.sh` runs `tools\ody-feel18.mjs`, which records
+the keeper's counts after every return (`atRest`, `atEntry`, `letGo`).
 
 ### What is left in play
 

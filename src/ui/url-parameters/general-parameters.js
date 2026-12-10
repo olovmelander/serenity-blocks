@@ -225,6 +225,13 @@ export const GENERAL_URL_PARAMETERS = [
         'src/rendering/mipmap-pipeline-warm.js',
     ),
     sharedFlag(
+        'clearedOrbThemeLetGo',
+        'Performance',
+        'Let a cleared orb\'s theme go while the Odyssey map rests, not under the next orb\'s gate.',
+        'Odyssey: the map after a cleared orb, and the next orb entry',
+        'src/ui/odyssey/odyssey-resting-device.js',
+    ),
+    sharedFlag(
         'themeDeviceAtRest',
         'Performance',
         'Make the next orb\'s GPU device while the Odyssey map rests, not under the entry gate.',

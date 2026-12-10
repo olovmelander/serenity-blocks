@@ -2315,6 +2315,41 @@ export class ThemeManager {
         this.themesSuspended = true;
     }
 
+    /**
+     * The theme a suspension holds for a quick resume, or null: a token for
+     * releaseSuspendedTheme, nothing to call into.
+     * @returns {object | null}
+     */
+    getSuspendedTheme() {
+        if (this.isDisposed || !this.themesSuspended || this.activeTheme) return null;
+        return this.pendingThemeInstance || null;
+    }
+
+    /**
+     * Let go of the theme a suspension kept paused for a quick resume, when its holder knows it
+     * is not the one resumed next (Odyssey, back on the map from a cleared orb: the next entry
+     * is another orb's theme). Kept, it is disposed when that next theme starts, under that
+     * entry's gate, and its GPU device going away held the GPU process and the gate's passage
+     * for 25-49 ms there (docs/ODYSSEY_PERF_AUDIT_2026-12-09.md §14). Its name stays the one to
+     * resume, on a fresh identity: the state a runtime failure while suspended leaves.
+     * @param {object} [only] let go of this theme and no other (getSuspendedTheme, read when it
+     *   was suspended): a theme parked since then is not the caller's to let go
+     * @returns {boolean} whether a theme was let go
+     */
+    releaseSuspendedTheme(only) {
+        const theme = this.pendingThemeInstance;
+        if (this.isDisposed || !this.themesSuspended || this.activeTheme || !theme) return false;
+        if (only !== undefined && theme !== only) return false;
+        if (this.activationsInFlight.has(theme)) return false;
+        const themeName = this.pendingThemeName || this.activeThemeName;
+        console.log('[ThemeManager] Letting go of the suspended theme:', themeName);
+        this.disposeThemeInstance(theme, themeName, { removeFromCache: true });
+        this.activeThemeName = themeName;
+        this.pendingThemeName = themeName;
+        this.pendingThemeInstance = null;
+        return true;
+    }
+
     async resumeLatestThemeIntent(staleThemeInstance, staleThemeName) {
         // Let the newer switch finish publishing its pending/active ownership
         // before deciding whether the stale load is still cache-only.

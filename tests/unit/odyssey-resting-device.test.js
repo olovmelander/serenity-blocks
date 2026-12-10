@@ -22,13 +22,25 @@ function fakeMode(overrides = {}) {
     };
 }
 
-function keeperFor(mode, { inHand = false } = {}) {
-    const state = { inHand, primed: 0 };
+function keeperFor(mode, { inHand = false, ...switches } = {}) {
+    const state = {
+        inHand, primed: 0, released: [], order: [],
+    };
     mode.boardController = { isQuietForSpeculativeWork: () => mode.quiet === true };
     const keeper = new OdysseyRestingDevice(mode, {
         now: () => Date.now(),
-        prime: () => { state.primed += 1; state.inHand = true; },
+        prime: () => {
+            state.primed += 1;
+            state.inHand = true;
+            state.order.push(['device', Date.now()]);
+        },
         inHand: () => state.inHand,
+        release: (theme) => {
+            state.released.push(theme);
+            state.order.push(['theme', Date.now()]);
+            return true;
+        },
+        ...switches,
     });
     return { keeper, state };
 }
@@ -54,7 +66,105 @@ describe('Odyssey resting device', () => {
         expect(state.primed).toBe(1);
         await vi.advanceTimersByTimeAsync(10000);
         expect(state.primed).toBe(1);
-        expect(keeper.stats).toEqual({ atRest: 1, atEntry: 0 });
+        expect(state.released).toEqual([]);
+        expect(keeper.stats).toEqual({ atRest: 1, atEntry: 0, letGo: 0 });
+        keeper.stop();
+    });
+
+    it('lets a cleared orb\'s theme go first, and asks for the device after a quiet dwell of its own', async () => {
+        const theme = { name: 'koi-pond' };
+        const mode = fakeMode();
+        const { keeper, state } = keeperFor(mode);
+        const start = Date.now();
+        keeper.start();
+        keeper.clearedOrbLeft(theme);
+        await vi.advanceTimersByTimeAsync(SETTLE_MS - 100);
+        expect(state.order).toEqual([]);
+        await vi.advanceTimersByTimeAsync(700);
+        expect(state.released).toEqual([theme]);
+        expect(state.primed).toBe(0); // never both on one frame of the map
+        await vi.advanceTimersByTimeAsync(QUIET_DWELL_MS + 300);
+        expect(state.primed).toBe(1);
+        expect(state.order.map(([what]) => what)).toEqual(['theme', 'device']);
+        expect(state.order[1][1] - state.order[0][1]).toBeGreaterThanOrEqual(QUIET_DWELL_MS);
+        expect(state.order[0][1] - start).toBeGreaterThanOrEqual(SETTLE_MS);
+        await vi.advanceTimersByTimeAsync(10000);
+        expect(state.released).toHaveLength(1);
+        expect(keeper.stats).toEqual({ atRest: 1, atEntry: 0, letGo: 1 });
+        keeper.stop();
+    });
+
+    it('lets the theme go with a spare already in hand', async () => {
+        const theme = { name: 'koi-pond' };
+        const mode = fakeMode();
+        const { keeper, state } = keeperFor(mode, { inHand: true });
+        keeper.start();
+        keeper.clearedOrbLeft(theme);
+        await vi.advanceTimersByTimeAsync(SETTLE_MS + 600);
+        expect(state.released).toEqual([theme]);
+        expect(state.primed).toBe(0);
+        keeper.stop();
+    });
+
+    it('leaves the theme to the next theme\'s start when an orb is entered before the map rested', async () => {
+        const mode = fakeMode({ quiet: false });
+        const { keeper, state } = keeperFor(mode);
+        keeper.start();
+        keeper.clearedOrbLeft({ name: 'koi-pond' });
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(keeper.entryStarting()).toBe(true); // the device, at the click
+        mode.quiet = true;
+        await vi.advanceTimersByTimeAsync(20000);
+        expect(state.released).toEqual([]);
+        expect(keeper.stats).toEqual({ atRest: 0, atEntry: 1, letGo: 0 });
+        keeper.stop();
+    });
+
+    it('holds no theme without one to hold, once stopped, or with the let-go rolled back', async () => {
+        const mode = fakeMode();
+        const { keeper } = keeperFor(mode);
+        keeper.clearedOrbLeft(null);
+        expect(keeper.themeToLetGo).toBeNull();
+        keeper.clearedOrbLeft({ name: 'ocean' });
+        keeper.stop();
+        expect(keeper.themeToLetGo).toBeNull();
+        keeper.clearedOrbLeft({ name: 'ocean' });
+        expect(keeper.themeToLetGo).toBeNull();
+
+        const rolledBack = keeperFor(fakeMode(), { letsThemesGo: false });
+        rolledBack.keeper.start();
+        rolledBack.keeper.clearedOrbLeft({ name: 'ocean' });
+        await vi.advanceTimersByTimeAsync(20000);
+        expect(rolledBack.state.released).toEqual([]);
+        expect(rolledBack.state.primed).toBe(1);
+        rolledBack.keeper.stop();
+    });
+
+    it('with the device rolled back, lets the theme go and asks for no device at all', async () => {
+        const theme = { name: 'koi-pond' };
+        const mode = fakeMode();
+        const { keeper, state } = keeperFor(mode, { makesDevices: false });
+        keeper.start();
+        keeper.clearedOrbLeft(theme);
+        await vi.advanceTimersByTimeAsync(20000);
+        expect(state.released).toEqual([theme]);
+        expect(state.primed).toBe(0);
+        expect(keeper.entryStarting()).toBe(false);
+        expect(state.primed).toBe(0);
+        keeper.stop();
+    });
+
+    it('asks the theme manager to let go of that theme and no other', async () => {
+        const theme = { name: 'koi-pond' };
+        const releaseSuspendedTheme = vi.fn(() => true);
+        const mode = fakeMode({ deps: { themeManager: { releaseSuspendedTheme } } });
+        const keeper = new OdysseyRestingDevice(mode, { prime: () => {}, inHand: () => true });
+        keeper.start();
+        keeper.clearedOrbLeft(theme);
+        await vi.advanceTimersByTimeAsync(SETTLE_MS + 600);
+        expect(releaseSuspendedTheme).toHaveBeenCalledOnce();
+        expect(releaseSuspendedTheme).toHaveBeenCalledWith(theme);
+        expect(keeper.stats.letGo).toBe(1);
         keeper.stop();
     });
 
@@ -90,7 +200,7 @@ describe('Odyssey resting device', () => {
         expect(state.primed).toBe(0);
         await vi.advanceTimersByTimeAsync(900);
         expect(state.primed).toBe(1);
-        expect(keeper.stats).toEqual({ atRest: 1, atEntry: 0 });
+        expect(keeper.stats).toEqual({ atRest: 1, atEntry: 0, letGo: 0 });
         keeper.stop();
     });
 
@@ -134,7 +244,7 @@ describe('Odyssey resting device', () => {
         expect(state.primed).toBe(1);
         expect(keeper.entryStarting()).toBe(false);
         expect(state.primed).toBe(1);
-        expect(keeper.stats).toEqual({ atRest: 0, atEntry: 1 });
+        expect(keeper.stats).toEqual({ atRest: 0, atEntry: 1, letGo: 0 });
         keeper.stop();
     });
 
@@ -192,8 +302,37 @@ describe('Odyssey resting device', () => {
             endOdysseyRestingDevice(mode);
         });
 
-        it('rolled back, is the plain hold: nothing handed out, nothing asked for', async () => {
+        it('with the device rolled back, keeps the plain hold and still lets a cleared orb\'s theme go', async () => {
             vi.stubGlobal('window', { location: { search: '?themeDeviceAtRest=0' } });
+            const devices = installFakeGpu();
+            const releaseSuspendedTheme = vi.fn(() => true);
+            const mode = fakeMode({ deps: { themeManager: { releaseSuspendedTheme } } });
+            beginOdysseyRestingDevice(mode);
+            expect(getThemeDeviceSpareStats()).toMatchObject({ onHold: true, holdHandsOut: false });
+            mode._restingDevice.clearedOrbLeft({ name: 'koi-pond' });
+            await vi.advanceTimersByTimeAsync(20000);
+            expect(devices).toHaveLength(0);
+            expect(releaseSuspendedTheme).toHaveBeenCalledOnce();
+            expect(mode._restingDevice.entryStarting()).toBe(false);
+            endOdysseyRestingDevice(mode);
+            expect(getThemeDeviceSpareStats().onHold).toBe(false);
+        });
+
+        it('with the let-go rolled back, still makes the device at rest and lets no theme go', async () => {
+            vi.stubGlobal('window', { location: { search: '?clearedOrbThemeLetGo=0' } });
+            const devices = installFakeGpu();
+            const releaseSuspendedTheme = vi.fn(() => true);
+            const mode = fakeMode({ deps: { themeManager: { releaseSuspendedTheme } } });
+            beginOdysseyRestingDevice(mode);
+            mode._restingDevice.clearedOrbLeft({ name: 'koi-pond' });
+            await vi.advanceTimersByTimeAsync(20000);
+            expect(devices).toHaveLength(1);
+            expect(releaseSuspendedTheme).not.toHaveBeenCalled();
+            endOdysseyRestingDevice(mode);
+        });
+
+        it('rolled back whole, is the plain hold: nothing handed out, nothing asked for', async () => {
+            vi.stubGlobal('window', { location: { search: '?themeDeviceAtRest=0&clearedOrbThemeLetGo=0' } });
             const devices = installFakeGpu();
             const mode = fakeMode();
             beginOdysseyRestingDevice(mode);
