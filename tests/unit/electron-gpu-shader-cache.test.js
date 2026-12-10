@@ -2,6 +2,7 @@ import {
     describe, expect, it, vi,
 } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
     SHADER_CACHE_CONFIRM_MS,
     SHADER_CACHE_KB,
@@ -180,7 +181,8 @@ describe('gpu shader cache: the short path', () => {
 
 describe('gpu shader cache: one launch', () => {
     const USER_DATA = 'C:\\Users\\player\\AppData\\Roaming\\Serenity Blocks';
-    const STATE = `${USER_DATA}\\${SHADER_CACHE_STATE_FILE}`;
+    // Joined as the module joins it: the separator is the machine's that runs the test.
+    const STATE = join(USER_DATA, SHADER_CACHE_STATE_FILE);
 
     function launch({
         files = {}, hasLauncher = false, writable = true, ...overrides
