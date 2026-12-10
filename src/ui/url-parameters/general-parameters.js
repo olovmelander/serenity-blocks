@@ -225,6 +225,13 @@ export const GENERAL_URL_PARAMETERS = [
         'src/rendering/mipmap-pipeline-warm.js',
     ),
     sharedFlag(
+        'themeDeviceAtRest',
+        'Performance',
+        'Make the next orb\'s GPU device while the Odyssey map rests, not under the entry gate.',
+        'Odyssey: the map between orbs, and every orb entry',
+        'src/ui/odyssey/odyssey-resting-device.js',
+    ),
+    sharedFlag(
         'coveredEntryAsyncComposite',
         'Performance',
         'Compile a theme\'s final composite off the frame while the Odyssey entry gate covers it.',

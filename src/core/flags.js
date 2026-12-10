@@ -185,6 +185,16 @@ export const FLAG_REGISTRY = [
         reader: 'flags',
     },
     {
+        name: 'themeDeviceAtRest',
+        default: true,
+        purpose: 'Odyssey hands an orb\'s theme a GPU device made while the map rested, or at the click, instead of '
+            + 'each theme making its own under the entry gate, where it held the GPU process and the gate\'s passage '
+            + 'for 35-39 ms in every entry (src/ui/odyssey/odyssey-resting-device.js); rollback =0',
+        kind: 'refactor',
+        graduationBar: 'delete after a trace of three orb entries shows no device made under the gate for one release',
+        reader: 'flags',
+    },
+    {
         name: 'coveredEntryAsyncComposite',
         default: true,
         purpose: 'a theme built behind a cover that waits for its pipelines (the Odyssey entry gate) compiles its '

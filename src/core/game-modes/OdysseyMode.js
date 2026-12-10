@@ -58,7 +58,7 @@ import { generateSessionSeed } from '../session-rng.js';
 import { ThemeTransitionManager } from '../odyssey/ThemeTransitionManager.js';
 import { isEffectWarmEnabled, prewarmActiveThemeEffects } from '../../rendering/odyssey/effect-prewarm.js';
 import { OdysseyBoardController } from '../../rendering/odyssey/OdysseyBoardController.js';
-import { holdThemeDeviceSpare } from '../../rendering/theme-device-spare.js';
+import { beginOdysseyRestingDevice, endOdysseyRestingDevice } from '../../ui/odyssey/odyssey-resting-device.js';
 import { JourneyEntryTransition } from '../../rendering/transitions/JourneyEntryTransition.js';
 import { JourneyReturnTransition } from '../../rendering/transitions/JourneyReturnTransition.js';
 import { scheduleWarmPortalGate } from '../../rendering/transitions/portal-gate.js';
@@ -338,7 +338,7 @@ export class OdysseyMode extends BaseGameMode {
      */
     async onActivate() {
         await super.onActivate();
-        holdThemeDeviceSpare(true); // no device is made while an orb is played: 33 ms of the GPU process
+        beginOdysseyRestingDevice(this); // no device is made while an orb is played, or under its gate
         // The world's bake needs nothing the entry's prologue does: started here, the board shares it.
         OdysseyBoardController.prestartWorldBake(this.levelRegistry);
         this._odysseyAudioActive = true;
@@ -402,7 +402,7 @@ export class OdysseyMode extends BaseGameMode {
         } catch (error) {
             console.error('[Odyssey] Failed to prepare board view:', error);
             this.isActive = false;
-            holdThemeDeviceSpare(false);
+            endOdysseyRestingDevice(this);
             this._disposeOdysseyBoard();
             try {
                 await this._dismissCinematicLoadingOverlay();
@@ -674,7 +674,7 @@ export class OdysseyMode extends BaseGameMode {
      * Called when mode is deselected
      */
     async onDeactivate() {
-        holdThemeDeviceSpare(false);
+        endOdysseyRestingDevice(this);
         this._odysseyAudioActive = false;
         this._pauseActionUnsubscribe?.();
         this._pauseActionUnsubscribe = null;
@@ -822,6 +822,7 @@ export class OdysseyMode extends BaseGameMode {
         // Reset level metrics
         this._resetLevelMetrics();
         this.isEnteringLevel = true;
+        this._restingDevice?.entryStarting(); // the theme's device, if the map never rested: before the gate moves
         this.pendingThemeFullReadyPromise = null;
         this._clearNeutralThemeFallbackBackdrop({ immediate: true });
         this._clearLevelThemePrefetchTimer();

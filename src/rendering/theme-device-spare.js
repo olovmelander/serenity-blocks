@@ -27,6 +27,13 @@
  * (`holdThemeDeviceSpare`): nothing is handed out, nothing is requested, and a refill still
  * pending is dropped. A spare already held stays for the next theme start after the hold.
  *
+ * A HOLD THAT STILL HANDS OUT (`holdThemeDeviceSpare(true, { handOut: true })`). The wait cost
+ * nothing, but the device was still made under the gate, and the gate's passage stops for as long
+ * as it takes (35-39 ms in every entry, traced 2026-12-10). With this hold nothing is requested on
+ * a timer, a spare that is held or on its way is handed out, and no refill follows: the holder
+ * asks for the next one itself (`primeThemeDevice`) at a moment it chooses. Odyssey asks while
+ * the map rests (ui/odyssey/odyssey-resting-device.js).
+ *
  * Not for the shared warm device (webgpu-device-warm.js, Odyssey), which is never destroyed.
  * Rollback: ?themeDeviceSpare=0 (or localStorage serenity.themeDeviceSpare=0).
  */
@@ -43,8 +50,10 @@ const PENDING_WAIT_MS = 1500;
 /** @type {?Spare} */
 let spare = null;
 let refillTimer = null;
-/** While true no spare is handed out or requested (holdThemeDeviceSpare). */
+/** While true nothing is requested on a timer, and nothing handed out either unless holdHandsOut. */
 let onHold = false;
+/** A hold whose holder asks for spares itself: one that is held or on its way is handed out. */
+let holdHandsOut = false;
 let lastPowerPreference = 'high-performance';
 const stats = {
     requested: 0, handedOut: 0, missed: 0, lost: 0, destroyed: 0,
@@ -83,10 +92,10 @@ function threeFeatureList(adapter) {
 
 /**
  * Request a spare now, unless one is held or on its way.
- * @param {{ powerPreference?: 'high-performance'|'low-power' }} [options]
+ * @param {{ powerPreference?: string }} [options] defaults to the last theme start's
  * @returns {?Promise<any>} the spare GPUDevice (or null)
  */
-export function primeThemeDevice({ powerPreference = 'high-performance' } = {}) {
+export function primeThemeDevice({ powerPreference = lastPowerPreference } = {}) {
     if (!enabled()) return null;
     if (spare) return spare.promise;
     stats.requested += 1;
@@ -136,9 +145,12 @@ function scheduleRefill(powerPreference) {
  * and a refill still pending is dropped, so no device is made while the caller's frames are on
  * screen. Ending the hold asks for a refill when no spare is held.
  * @param {boolean} hold
+ * @param {{ handOut?: boolean }} [options] `handOut`: a spare that is held or on its way is still
+ *   handed out, and the holder asks for the next one itself (see the file header)
  */
-export function holdThemeDeviceSpare(hold) {
+export function holdThemeDeviceSpare(hold, { handOut = false } = {}) {
     const next = hold === true;
+    holdHandsOut = next && handOut === true;
     if (next === onHold) return;
     onHold = next;
     if (onHold) {
@@ -186,8 +198,9 @@ export async function injectSpareThemeDevice(renderer) {
     const limits = params.requiredLimits;
     if (limits && typeof limits === 'object' && Object.keys(limits).length > 0) return false;
     if (renderer._initialized === true || typeof renderer.dispose !== 'function') return false;
-    if (onHold) return false; // this renderer requests its own device; no refill follows
+    if (onHold && !holdHandsOut) return false; // this renderer requests its own device; no refill follows
     const powerPreference = params.powerPreference || 'high-performance';
+    lastPowerPreference = powerPreference;
     const device = await takeSpare(powerPreference);
     if (!device) {
         // This renderer requests its own; the next theme start finds a spare.
@@ -217,7 +230,7 @@ export async function injectSpareThemeDevice(renderer) {
 /** Counters for diagnostics and tests. */
 export function getThemeDeviceSpareStats() {
     return {
-        ...stats, held: !!spare?.device, pending: !!spare && !spare.device, onHold,
+        ...stats, held: !!spare?.device, pending: !!spare && !spare.device, onHold, holdHandsOut,
     };
 }
 
@@ -226,6 +239,7 @@ export function resetThemeDeviceSpareForTests() {
     if (refillTimer !== null) clearTimeout(refillTimer);
     refillTimer = null;
     onHold = false;
+    holdHandsOut = false;
     lastPowerPreference = 'high-performance';
     const held = spare?.device;
     spare = null;
