@@ -601,7 +601,8 @@ icons compiled one icon of four, and the rest under the gate of a session's firs
      being made, 35-39 ms in every entry. Done (§14, third part): Odyssey hands the theme a
      device made while the map rested, or at the click. The theme before's device going away
      (25-49 ms) was the largest stall left under the gate: after a cleared orb it is let go on
-     the resting map too (§14, fourth part).**
+     the resting map too (§14, fourth part). The look-around sky's own device, the last one made
+     under a gate, is the session's now (§14, fifth part).**
    - The theme's build is 0.2-1.6 s of every first entry and nothing a player can see needs it to
      wait for the click: start it when the orb's card opens (the map already prefetches the level's
      assets there), so that by the click most themes are built and the entry is its ceremony alone.
@@ -1612,8 +1613,9 @@ often, the next step is to do both pieces of work on the map sooner: as the pick
 opens, with a shorter dwell, measured on the map's frames.
 
 **What still holds the GPU thread under the gate**, largest first: the look-around sky's own
-device (38 ms, the first tall orb of a session); the shader inside a 128-byte batch in Wolfhour's
-entry (39 ms); the shader modules of the asynchronous pipelines (9-18 ms each).
+device (38 ms, the first tall orb of a session: gone with the fifth part, below); the shader
+inside a 128-byte batch in Wolfhour's entry (39 ms); the shader modules of the asynchronous
+pipelines (9-18 ms each).
 
 **To read it again:** `bash tools/queue-a3.sh ody-step3d2 <run> --fps=240 --quality=High
 --phases=start,orb --orbs=3,8,14,22,30,41,52,58 --startTail=3000 --gpuHooks=0
@@ -1621,6 +1623,76 @@ entry (39 ms); the shader modules of the asynchronous pipelines (9-18 ms each).
 rollback), read with `node tools/ody-devs.mjs <runs>`, `node tools/ody-enter-series.mjs <runs>`
 and `node tools/ody-returns.mjs <runs>`. `queue-a3.sh` runs `tools\ody-feel18.mjs`, which records
 the keeper's counts after every return (`atRest`, `atEntry`, `letGo`).
+
+### Step 3, fifth part: the look-around sky borrows the session's device
+
+**What it was.** The sky a tall well shows while the player looks around is a renderer of its own
+(`src/ui/infinity/ascent/ascent-sky-stage.js`), on a GPU device of its own. Since step 1 it is
+built under the gate of a session's first tall orb, and its device is made there: the 376-byte
+batch 0.88 s after the click, 32-38 ms on the GPU process's main thread. After the third and
+fourth parts it was the one device still made or destroyed under a gate.
+
+**What changed.** The sky's renderer borrows the session's warmed device
+(`src/rendering/webgpu-device-warm.js`: the one the map and the charm icons run on) when one is
+ready, which in Odyssey is always: the map made it. It never asks for that device itself. Two
+things follow from sharing:
+
+- a renderer on the borrowed device is let go with `releaseDisposedRenderer`, which the device's
+  never-settling `lost` promise would otherwise keep alive;
+- three points a device's one uncaptured-error handler at the renderer made on it last. The sky
+  is the short-lived one, so the handler goes back to the renderer that had it, which reports
+  the sky's errors too.
+
+Rollback: `?lookSkySharedDevice=0`.
+
+**Measured** (240 Hz, High, the same eight orbs, orb 3 the first tall one; `y15` on the final
+build `ody-step3e2`, `y13` and `y14` on `ody-step3e`, whose path in Odyssey is the same):
+
+| The first tall orb's entry (Geode) | Rolled back (`y13`, `y15`) | With (`y13`, `y14`, `y15`) |
+|---|---|---|
+| Devices made under the gate | 1, 1 | 0, 0, 0 |
+| The gap 0.88 s after the click, ms | 38, 38 | none, 25, none |
+| Frame time lost under the shut gate, ms | 300, 271 | 221, 221, 208 |
+
+With the third, fourth and fifth parts together no device is made or destroyed in any of the
+eight entries of a run.
+
+The GPU process's main thread in that entry, traced (`z18-trace-3e2` against
+`z18-trace-3e2-off`): batches of 8 ms or more 98 ms -> 50 ms. The device's 35.5 ms and a 13 ms
+batch that followed it are gone, and the first batch of 8 ms or more now comes 1.03 s after the
+click.
+
+**The look** (`z17-look-3e2`; `z13-look-3e` against `z13-look-3e-off`). The probe scrolls up a
+tall well with real wheel input in Geode and in Wolfhour: the sky is drawn on the borrowed
+device (`webgpu`, ready, presence 1), the same picture as on a device of its own, in the theme's
+colours, and the console has the same lines both ways.
+
+**Infinity, entered before any Odyssey visit, is unchanged** (`z19-infinity-3e2`): no warmed
+device exists there (it is made when the Odyssey map is built, not at startup), and the sky makes
+its own, as before. A first version asked for the warmed device and so made it at that moment:
+the same stop, and a session device Infinity never had (`z15`, `z16-infinity-3e`).
+
+**Found on the way, outside Odyssey.** Infinity started from the menu, the first nine seconds,
+the same three late frames in four runs of four (`z15`, `z16-infinity-3e` and `-off`):
+
+| After the click | Late frame | What it is |
+|---|---|---|
+| 1.34 s | 41-45 ms | the look-around sky's device, made by the director's start timer, in play |
+| 4.06 s | 29-37 ms | the spare device for the next theme, asked for four seconds after a theme starts: the hitch step 1 took out of Odyssey, still in every other mode |
+| 4.94 s | 43-44 ms | a pipeline made synchronously in play (`ForestFlurry`, the Forest theme's flurry at its first use) |
+
+They are not in this plan. What would take them out: hold the spare whenever a game is running
+and ask for it at a pause, at game over or on the menu; build Infinity's sky under its start, as
+Odyssey does under its gate; warm Forest's flurry with the theme.
+
+**To read it again:** `bash tools/queue-a5.sh ody-step3e2 <run> --fps=240 --quality=High
+--phases=start,orb --orbs=3,8,14,22,30,41,52,58 --startTail=3000 --gpuHooks=0
+"--series=enter|exit" --cleared=1 --exitRest=8000` (add `--query=lookSkySharedDevice=0` for the
+rollback), read with `node tools/ody-devs.mjs <runs>`. `queue-a5.sh` runs `tools\ody-feel20.mjs`,
+which adds `--lookShot=1` (in play, scroll up the well with real wheel input, capture
+`look-orb<N>.png` and log the look's diagnostics) and the phase `infinity`
+(`--phases=infinity "--series=infinity" --infinitySecs=9000`: Infinity from the menu, with the
+device log).
 
 ### What is left in play
 
