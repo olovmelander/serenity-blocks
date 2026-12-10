@@ -1555,18 +1555,21 @@ the same build, `ody-step3d2`):
 | Gaps over 50 ms | 12, 11 | 6, 6 |
 | Gaps over 20 ms | 52, 46 | 52, 48 |
 | Frame time lost under the shut gate, ms | 2,254, 2,100 | 2,180, 2,117 |
-| Frame time lost as the gate opens on the orb, ms | 359, 401 | 41, 41 |
 | The gate starts to open, mean ms after the click | 1,589, 1,563 | 1,548, 1,552 |
 | Playable, mean ms after the click | 3,190, 3,155 | 3,153, 3,150 |
 
 The sum under the shut gate does not show the gain: the theme's own build frames make most of
 it, and they swing by more between two runs of one build (Moonlit Greenhouse alone 450-600 ms)
-than the 50 ms an entry gains. The gaps over 50 ms show it: half as many.
+than the 50 ms an entry gains. The gaps over 50 ms show it: half as many, and five later runs
+with the change read 3-7 (`y13`-`y15`).
 
-The time lost as the gate opens on the orb fell to a ninth. The pair before agrees (`y9`, `y10`:
-292 and 154 ms rolled back, 158 and 54 ms with the theme let go before the entry). Not traced:
-most likely the disposed theme's garbage, collected a second after it was dropped, which was as
-the orb opened and is now on the map.
+**The gate's opening on the orb: no finding** (corrected the same night). In these two pairs the
+frame time lost as the gate opens on the orb read 359 and 401 ms rolled back and 41 and 41 ms
+with the change, and the first version of this section called it a gain. More runs say it cannot
+be claimed. That time comes in bursts of 80-210 ms in single entries, the major collections of
+the section above, at no fixed moment: in 6 entries of 32 with the theme kept until the next
+entry (four runs), and in 8 of 72 with it let go before (nine runs, `y9`-`y15`), one of which
+had three. Two runs each way cannot tell a rate of one in five from one in nine.
 
 | The way back and the open map, 16 returns | Rolled back | With |
 |---|---|---|
@@ -1589,9 +1592,8 @@ in the same order):
 | The resting map after Wolfhour | the next device, 33.5 ms | Wolfhour's device going away, 41.3 ms at 4.6 s; the next device, 30.5 ms at 6.1 s |
 
 So the trade is the third part's again, one step further: a stop of 25-49 ms leaves the passage
-of every entry that follows a cleared orb, and the orb opens without the catches that followed
-it; the resting map gets a second pause, of two frames, four seconds after it is back and a
-second and a half before the device's one.
+of every entry that follows a cleared orb; the resting map gets a second pause, of two frames,
+four seconds after it is back and a second and a half before the device's one.
 
 **Entered in a hurry** (`z10-hurry-3d2`, the next orb entered 0.6 s after the map is back): as
 before the change. The device was asked for at the click, 11-18 ms after it, in three entries of
