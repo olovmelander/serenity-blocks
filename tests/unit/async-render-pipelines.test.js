@@ -565,6 +565,46 @@ describe('async-render-pipelines', () => {
             expect(session.stats.syncExempt).toBe(1);
         });
 
+        it('a quads-only session takes a post chain\'s quads and leaves every other pipeline synchronous', () => {
+            // Odyssey's warm-up under the loading cover (2026-12-10): the bloom's passes and the
+            // output variants compile off the frame; a scene object keeps its whole first draw.
+            const theme = makeTheme('odyssey-board-warmup');
+            const backend = new fake.FakeWebGPUBackend(theme.renderer);
+            const session = beginAsyncRenderPipelines(theme, { quadsOnly: true, asyncCompositeWhileCovered: true });
+            expect(session.quadsOnly).toBe(true);
+            const target = { texture: { name: 'bloom' } };
+
+            backend.createRenderPipeline({ ...renderObjectFor(target), object: { isMesh: true } }, null);
+            expect(lastCall(fake).promises).toBeNull();
+            backend.createRenderPipeline({ ...renderObjectFor(null), object: { isSprite: true } }, null);
+            expect(lastCall(fake).promises).toBeNull();
+            expect(session.stats).toMatchObject({ syncExempt: 2, async: 0 });
+
+            // A pass of the chain (a quad into a render target), then the composite (into the canvas).
+            backend.createRenderPipeline({ ...renderObjectFor(target), object: { isQuadMesh: true } }, null);
+            expect(Array.isArray(lastCall(fake).promises)).toBe(true);
+            expect(session.compositesAsync).toBe(0);
+            backend.createRenderPipeline({ ...renderObjectFor(null), object: { isQuadMesh: true } }, null);
+            expect(Array.isArray(lastCall(fake).promises)).toBe(true);
+            expect(session.stats).toMatchObject({ syncExempt: 2, async: 2 });
+            expect(session.compositesAsync).toBe(1);
+            expect(session.inFlight).toBe(2);
+
+            // A one-shot bake's quad stays whole, as in every session.
+            const bake = { isOneShotBake: true };
+            backend.createRenderPipeline({ ...renderObjectFor(bake), object: { isQuadMesh: true } }, null);
+            expect(lastCall(fake).promises).toBeNull();
+        });
+
+        it('without the quads-only option a session takes scene objects as before', () => {
+            const theme = makeTheme('forest');
+            const backend = new fake.FakeWebGPUBackend(theme.renderer);
+            const session = beginAsyncRenderPipelines(theme);
+            expect(session.quadsOnly).toBe(false);
+            backend.createRenderPipeline({ ...renderObjectFor({}), object: { isMesh: true } }, null);
+            expect(Array.isArray(lastCall(fake).promises)).toBe(true);
+        });
+
         it('isFinalComposite matches only a QuadMesh with no render target', () => {
             expect(isFinalComposite(null)).toBe(false);
             expect(isFinalComposite(undefined)).toBe(false);

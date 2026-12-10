@@ -212,7 +212,10 @@ function createForSession(backend, original, renderObject, promises) {
     const compositeAsync = covered || (s.asyncCompositeWhileHidden && s.theme?._prewarmHidden === true);
     const oneShot = isOneShotRenderTarget(renderObject?.context?.renderTarget);
     const composite = !oneShot && isFinalComposite(renderObject);
-    if (oneShot || (composite && !compositeAsync)) {
+    // A session for a post chain's quads alone: a scene object's first draw stays whole (its
+    // pipeline and its uploads in the frame that meets it), which is what a warm frame is for.
+    const leftSync = s.quadsOnly === true && renderObject?.object?.isQuadMesh !== true;
+    if (oneShot || leftSync || (composite && !compositeAsync)) {
         s.stats.syncExempt += 1;
         return original.call(backend, renderObject, null);
     }
@@ -541,7 +544,7 @@ function uninstallIfIdle() {
  * @param {any} theme
  * @param {{label?: string, backendProto?: any, buildBudgetMs?: number, rendererProto?: any,
  *   exemptCanvasDraws?: boolean, asyncCompositeWhileHidden?: boolean, asyncCompositeWhileCovered?: boolean,
- *   sliceBuilds?: boolean}} [options]
+ *   sliceBuilds?: boolean, quadsOnly?: boolean}} [options]
  *   buildBudgetMs: per-frame budget for first-time render-object builds (see BUILD BUDGET above);
  *   0 (the default) builds everything as it is met
  *   exemptCanvasDraws: never defer a draw into the canvas itself (the final composite of a VISIBLE
@@ -555,6 +558,9 @@ function uninstallIfIdle() {
  *   before it lifts (see COVERED COMPOSITE above).
  *   sliceBuilds: with the build budget, build every new render object between frames, a shader
  *   stage at a time (three r187; see "Sliced builds"): for a build nobody sees until it is quiet.
+ *   quadsOnly: create only a post chain's full-screen quads async (its passes and, with
+ *   asyncCompositeWhileCovered, its composite); every other pipeline is created synchronously as
+ *   without a session. For warm frames behind a cover (Odyssey's map as it loads).
  */
 export function beginAsyncRenderPipelines(theme, {
     label = theme?.name ?? 'theme',
@@ -565,6 +571,7 @@ export function beginAsyncRenderPipelines(theme, {
     asyncCompositeWhileHidden = false,
     asyncCompositeWhileCovered = false,
     sliceBuilds = false,
+    quadsOnly = false,
 } = {}) {
     if (!theme || !backendProto || !install(backendProto)) return null;
     const stats = {
@@ -606,6 +613,8 @@ export function beginAsyncRenderPipelines(theme, {
         asyncCompositeWhileHidden: asyncCompositeWhileHidden === true,
         /** While true the final composite is created async: a cover that waits for it is up. */
         compositeCovered: asyncCompositeWhileCovered === true,
+        /** Only full-screen quads are created async; everything else as without a session. */
+        quadsOnly: quadsOnly === true,
         /** Composites created async behind the cover, and how many the lifting cover made sync. */
         compositesAsync: 0,
         compositesForcedSync: 0,
