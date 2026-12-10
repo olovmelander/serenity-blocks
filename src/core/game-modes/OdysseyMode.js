@@ -95,6 +95,7 @@ import {
     createBoardInfoOverlay, scheduleOdysseyMapHeader, showKeptBoardInfoOverlay,
 } from '../../ui/odyssey/BoardInfoOverlay.js';
 import { createLevelSelectOverlay } from '../../ui/odyssey/LevelSelectOverlay.js';
+import { wearOdysseyChapterInView } from '../../ui/odyssey/odyssey-chapter-look.js';
 import { presentOdysseyFirstArrival, shouldOfferOdysseyFirstArrival } from '../../ui/odyssey/odyssey-first-arrival.js';
 import { installOdysseyCharmInput } from '../../ui/odyssey/odyssey-charm-input.js';
 import { renderOdysseyCharmHeader } from '../../ui/odyssey/odyssey-charm-copy.js';
@@ -1729,6 +1730,7 @@ export class OdysseyMode extends BaseGameMode {
         console.log('[Odyssey] Preparing gameplay reveal under blackout...');
         this.isInBoardView = false;
         this._hideBoardBackdropForTransition();
+        wearOdysseyChapterInView(this); // the map's chapter comes off the page under the gate
         this._clearNeutralThemeFallbackBackdrop({ immediate: true });
 
         const gameContainer = document.getElementById('single-player-container');

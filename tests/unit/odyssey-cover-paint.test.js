@@ -19,6 +19,7 @@ import {
     paintGameplaySurfacesUnderCover,
     releaseGameplaySurfacesFromCover,
     waitForAnimationFrames,
+    waitForSteadyFrames,
 } from '../../src/ui/odyssey/odyssey-cover-paint.js';
 
 const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
@@ -95,6 +96,121 @@ describe('waitForAnimationFrames', () => {
 
     it('resolves at once with no frame clock', async () => {
         await expect(waitForAnimationFrames(2, { win: {} })).resolves.toBeUndefined();
+    });
+});
+
+describe('waitForSteadyFrames', () => {
+    /** Frames the test delivers by hand, each with its own time. */
+    function frameClock() {
+        const queue = [];
+        const win = {
+            requestAnimationFrame: (fn) => { queue.push(fn); return queue.length; },
+            setTimeout: () => 1,
+            clearTimeout: vi.fn(),
+        };
+        let resolved = false;
+        return {
+            win,
+            start(options = {}) { waitForSteadyFrames({ win, ...options }).then(() => { resolved = true; }); },
+            /** Deliver the frames at these times; answers whether the wait has resolved. */
+            async frames(...stamps) {
+                await stamps.reduce((before, stamp) => before.then(async () => {
+                    queue.shift()?.(stamp);
+                    await Promise.resolve();
+                    await Promise.resolve();
+                }), Promise.resolve());
+                return resolved;
+            },
+        };
+    }
+    const every = (ms, count, from = 0) => Array.from({ length: count }, (_, i) => from + i * ms);
+
+    it('on even frames waits 24 ms at 240 Hz and two frames at 60 Hz', async () => {
+        const fast = frameClock();
+        fast.start();
+        expect(await fast.frames(...every(1000 / 240, 6))).toBe(false); // 20.8 ms of even frames
+        expect(await fast.frames(6000 / 240)).toBe(true);
+        expect(fast.win.clearTimeout).toHaveBeenCalled();
+
+        const slow = frameClock();
+        slow.start();
+        expect(await slow.frames(0, 1000 / 60)).toBe(false);
+        expect(await slow.frames(2000 / 60)).toBe(true);
+    });
+
+    it('waits out the late frames a shown surface leaves behind it (a return measured at 240 Hz)', async () => {
+        const clock = frameClock();
+        clock.start();
+        // The map's first frames back: 13.5, 27.5, 9.8, 7, 4.2, 13.5 and 10.1 ms apart, then even.
+        expect(await clock.frames(638, 651.5, 679, 688.8, 695.8, 700)).toBe(false); // a lull of 21 ms is not the end
+        expect(await clock.frames(713.5, 723.6)).toBe(false);
+        expect(await clock.frames(...every(1000 / 240, 3, 727.8))).toBe(false); // 22.6 ms since the last stumble
+        expect(await clock.frames(727.8 + 3000 / 240)).toBe(true);
+    });
+
+    it('lets a single missed refresh pass at 240 Hz, and none at 60 Hz', async () => {
+        const fast = frameClock();
+        fast.start();
+        // 8.3 ms once (one refresh missed) is not a stumble: the stretch is not started over.
+        expect(await fast.frames(0, 4.17, 8.33, 16.67, 20.83)).toBe(false);
+        expect(await fast.frames(25)).toBe(true);
+
+        const slow = frameClock();
+        slow.start();
+        // 33.3 ms at 60 Hz is: the two even frames are counted from after it.
+        expect(await slow.frames(0, 16.7, 50, 66.7)).toBe(false);
+        expect(await slow.frames(83.3)).toBe(true);
+    });
+
+    it('judges a first slow frame again once it has seen the display\'s own', async () => {
+        const clock = frameClock();
+        clock.start();
+        // 27.5 ms is the only frame seen at first, so nothing says it was slow; the 9.8 does.
+        expect(await clock.frames(0, 27.5, 37.3, 44.3, 48.5)).toBe(false);
+        expect(await clock.frames(52.7)).toBe(true);
+    });
+
+    it('never waits longer than its bound, however the frames come', async () => {
+        vi.useFakeTimers();
+        const queue = [];
+        const win = {
+            requestAnimationFrame: (fn) => { queue.push(fn); return queue.length; },
+            setTimeout: (fn, ms) => setTimeout(fn, ms),
+            clearTimeout: (t) => clearTimeout(t),
+        };
+        let resolved = false;
+        waitForSteadyFrames({ win, timeoutMs: 200 }).then(() => { resolved = true; });
+        // A machine that never holds a cadence: 5 ms, 20 ms, 5 ms, 20 ms...
+        let at = 0;
+        for (let i = 0; i < 12; i += 1) {
+            at += i % 2 ? 20 : 5;
+            queue.shift()?.(at);
+        }
+        await vi.advanceTimersByTimeAsync(199);
+        expect(resolved).toBe(false);
+        await vi.advanceTimersByTimeAsync(2);
+        expect(resolved).toBe(true);
+    });
+
+    it('resolves at once with no frame clock, and reads the clock itself when a frame brings no time', async () => {
+        await expect(waitForSteadyFrames({ win: {} })).resolves.toBeUndefined();
+        const queue = [];
+        let now = 0;
+        const win = {
+            requestAnimationFrame: (fn) => { queue.push(fn); return queue.length; },
+            setTimeout: () => 1,
+            clearTimeout: () => {},
+            performance: { now: () => now },
+        };
+        let resolved = false;
+        waitForSteadyFrames({ win }).then(() => { resolved = true; });
+        await [0, 16.7, 33.4].reduce((before, at) => before.then(async () => {
+            now = at;
+            queue.shift()?.();
+            await Promise.resolve();
+            await Promise.resolve();
+        }), Promise.resolve());
+        expect(resolved).toBe(true);
     });
 });
 
@@ -258,11 +374,44 @@ describe('the paint happens under the cover, before it opens', () => {
         const src = read('ui/odyssey/odyssey-world-return.js');
         const shown = src.indexOf('const shown = await mode._showBoardView(');
         const worldReady = src.indexOf('options.onWorldReady?.()', shown);
-        const frames = src.indexOf('await waitForAnimationFrames(2);', worldReady);
+        const frames = src.indexOf('await waitForSteadyFrames();', worldReady);
         const resolved = src.indexOf('arrivalAnchor: mode._resolveJourneyReturnArrivalAnchor', frames);
         expect(shown).toBeGreaterThan(-1);
         expect(worldReady).toBeGreaterThan(shown);
         expect(frames).toBeGreaterThan(worldReady);
         expect(resolved).toBeGreaterThan(frames);
+    });
+
+    it('the map\'s chapter goes on and off the page under the gate, not when its watch next reads it', () => {
+        // Back from an orb: before the map's overlay is in the page again.
+        const back = read('ui/odyssey/odyssey-world-return.js');
+        const inView = back.indexOf('mode.isInBoardView = true;');
+        const worn = back.indexOf('wearOdysseyChapterInView(mode);', inView);
+        const shown = back.indexOf('const shown = await mode._showBoardView(', inView);
+        expect(inView).toBeGreaterThan(-1);
+        expect(worn).toBeGreaterThan(inView);
+        expect(shown).toBeGreaterThan(worn);
+        // Into an orb: where the map goes out of view, under the shut gate.
+        const mode = read('core/game-modes/OdysseyMode.js');
+        const prepare = mode.indexOf('async _prepareGameplayReveal() {');
+        const off = mode.indexOf('wearOdysseyChapterInView(this);', prepare);
+        expect(prepare).toBeGreaterThan(-1);
+        expect(off).toBeGreaterThan(prepare);
+        expect(off - prepare).toBeLessThan(400);
+        expect(mode.slice(prepare, off)).toContain('this.isInBoardView = false;');
+    });
+
+    it('return: the map\'s button is back before the gate opens, unless the journey rides on', () => {
+        const src = read('ui/odyssey/odyssey-world-return.js');
+        const worldReady = src.indexOf('options.onWorldReady?.()');
+        const button = src.indexOf('if (!ridesOn()) mode.setOdysseyNavigatorButtonVisible(true);', worldReady);
+        const frames = src.indexOf('await waitForSteadyFrames();', worldReady);
+        expect(button).toBeGreaterThan(worldReady);
+        expect(frames).toBeGreaterThan(button);
+        // The map itself is unlocked only as the gate opens, under the same condition.
+        const reveal = src.indexOf('onRevealStart: async () => {', frames);
+        const unlock = src.indexOf('mode._unlockOdysseyBoardAfterLaunchAttempt();', reveal);
+        expect(unlock).toBeGreaterThan(reveal);
+        expect(src.slice(reveal, unlock)).toContain('if (!ridesOn()) {');
     });
 });

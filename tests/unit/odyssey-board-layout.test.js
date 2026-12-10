@@ -86,6 +86,37 @@ describe('Odyssey shared gameplay layout ownership', () => {
         expect(value.container.hasAttribute('data-off-floor')).toBe(false);
     });
 
+    it('swaps the layout with the stage\'s transitions off, until the change has been styled', async () => {
+        const frames = [];
+        vi.stubGlobal('requestAnimationFrame', (fn) => { frames.push(fn); return frames.length; });
+        const frame = async () => { frames.shift()?.(); await Promise.resolve(); await Promise.resolve(); };
+        const value = options();
+        const layout = mountOdysseyBoardLayout(value);
+        // The well goes on under the entry's gate: no transition while that is styled.
+        expect(value.stage.hasAttribute('data-layout-swap')).toBe(true);
+        await frame();
+        expect(value.stage.hasAttribute('data-layout-swap')).toBe(true);
+        await frame();
+        expect(value.stage.hasAttribute('data-layout-swap')).toBe(false);
+        // What play changes afterwards (danger, the floor) keeps its own transitions.
+        layout.update({ danger: true });
+        layout.update();
+        expect(value.stage.hasAttribute('data-layout-swap')).toBe(false);
+        // A new shape of board is a swap again, and so is taking the well off on the way back.
+        layout.update({ mechanics: { board: { rows: 100 } } });
+        expect(value.stage.hasAttribute('data-layout-swap')).toBe(true);
+        await frame();
+        layout.cleanup();
+        expect(value.stage.dataset.board).toBeUndefined();
+        expect(value.stage.hasAttribute('data-layout-swap')).toBe(true);
+        // The earlier swap's two frames end here; the later swap still holds its own.
+        await frame();
+        expect(value.stage.hasAttribute('data-layout-swap')).toBe(true);
+        await frame();
+        await frame();
+        expect(value.stage.hasAttribute('data-layout-swap')).toBe(false);
+    });
+
     it('resolves the production DOM but safely no-ops before a gameplay stage exists', () => {
         const value = options();
         vi.stubGlobal('document', { querySelector: () => value.stage, getElementById: () => value.container });
@@ -94,6 +125,26 @@ describe('Odyssey shared gameplay layout ownership', () => {
         vi.stubGlobal('document', undefined);
         const missing = mountOdysseyBoardLayout();
         expect(() => { missing.update(); missing.cleanup(); }).not.toThrow();
+    });
+});
+
+describe('a layout swapped under a cover', () => {
+    it('switches off every transition in the stage, whatever a rule inside it asks for', () => {
+        const solo = postcss.parse(readFileSync(new URL('../../public/styles/keystone-solo.css', import.meta.url), 'utf8'));
+        const found = [];
+        solo.walkRules((rule) => {
+            if (!rule.selector.includes('[data-layout-swap]')) return;
+            rule.walkDecls('transition', (decl) => found.push({ selectors: rule.selectors, value: decl.value, important: decl.important }));
+        });
+        expect(found).toHaveLength(1);
+        expect(found[0].value).toBe('none');
+        expect(found[0].important).toBe(true);
+        expect(found[0].selectors).toEqual([
+            '.single-player-stage[data-layout-swap]',
+            '.single-player-stage[data-layout-swap] *',
+            '.single-player-stage[data-layout-swap] *::before',
+            '.single-player-stage[data-layout-swap] *::after',
+        ]);
     });
 });
 

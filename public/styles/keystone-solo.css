@@ -18,6 +18,18 @@
  * `.single-player-stats-bar` for their composition.
  * ================================================================================ */
 
+/* ---- A layout swapped under a cover ------------------------------------------------ */
+/* Odyssey puts the well on and takes it off while a gate covers the hidden stage
+   (src/ui/odyssey/odyssey-board-layout.js): nothing in the stage animates that change. Left to
+   `.player-card { transition: all 0.4s }` the hidden card ran 22 properties, layout among them,
+   for 0.4 s. */
+.single-player-stage[data-layout-swap],
+.single-player-stage[data-layout-swap] *,
+.single-player-stage[data-layout-swap] *::before,
+.single-player-stage[data-layout-swap] *::after {
+    transition: none !important;
+}
+
 /* ---- Sizes ------------------------------------------------------------------------- */
 .single-player-stage[data-board='well'] {
     --sp-vh: 100vh;

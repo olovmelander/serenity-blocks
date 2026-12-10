@@ -48,6 +48,66 @@ export function waitForAnimationFrames(count = 2, { timeoutMs = 120, win = globa
     });
 }
 
+/** Two frame times closer than this are one frame (a clock that repeats itself). */
+const STEADY_MIN_FRAME_MS = 2;
+
+/**
+ * Resolve once the page's frames come evenly: after a stretch of at least `steadyFrames` frames
+ * and `steadyMs` with no stumble in it, or after `timeoutMs` whatever happens. A stumble is a
+ * frame that took longer than `stumbleMs` and longer than one and a half of the shortest frame
+ * seen: on a 240 Hz panel one missed refresh (8.3 ms) is not one and three in a row are; on a
+ * 60 Hz panel any missed refresh is.
+ *
+ * Work done under the cover leaves late frames behind it after it has returned (a surface
+ * shown again is styled, painted and rasterised on the next frames, and a resumed renderer's
+ * first submits are its largest): two frames were not enough to be past them at 240 Hz, where
+ * two frames are 8 ms. This waits them out, so what opens next opens on even frames.
+ * @param {{steadyFrames?: number, steadyMs?: number, stumbleMs?: number, timeoutMs?: number,
+ *   win?: {requestAnimationFrame?: Function, setTimeout?: Function, clearTimeout?: Function,
+ *   performance?: {now?: Function}}}} [options]
+ * @returns {Promise<void>}
+ */
+export function waitForSteadyFrames({
+    steadyFrames = 2, steadyMs = 24, stumbleMs = 12, timeoutMs = 200, win = globalThis,
+} = {}) {
+    const raf = typeof win?.requestAnimationFrame === 'function' ? win.requestAnimationFrame.bind(win) : null;
+    const startTimer = typeof win?.setTimeout === 'function' ? win.setTimeout.bind(win) : setTimeout;
+    const stopTimer = typeof win?.clearTimeout === 'function' ? win.clearTimeout.bind(win) : clearTimeout;
+    if (!raf) return Promise.resolve();
+    return new Promise((resolve) => {
+        const stamps = [];
+        let done = false;
+        let timer = null;
+        const finish = () => {
+            if (done) return;
+            done = true;
+            if (timer !== null) stopTimer(timer);
+            resolve();
+        };
+        timer = startTimer(finish, timeoutMs);
+        const step = (stamp) => {
+            if (done) return;
+            stamps.push(Number.isFinite(stamp) ? stamp : (win?.performance?.now?.() ?? Date.now()));
+            // The shortest frame so far is the display's; a frame judged even while only slow
+            // ones had been seen is judged again against it.
+            let shortest = Infinity;
+            for (let i = 1; i < stamps.length; i += 1) {
+                const gap = stamps[i] - stamps[i - 1];
+                if (gap >= STEADY_MIN_FRAME_MS && gap < shortest) shortest = gap;
+            }
+            const stumble = Math.max(stumbleMs, shortest * 1.5);
+            let since = 0;
+            for (let i = 1; i < stamps.length; i += 1) {
+                if (stamps[i] - stamps[i - 1] > stumble) since = i;
+            }
+            const last = stamps.length - 1;
+            if (last - since >= steadyFrames && stamps[last] - stamps[since] >= steadyMs) finish();
+            else raf(step);
+        };
+        raf(step);
+    });
+}
+
 /**
  * The surfaces an orb's reveal fades up, and what each will animate.
  * @param {Document|undefined} doc
