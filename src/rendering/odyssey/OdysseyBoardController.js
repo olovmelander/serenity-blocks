@@ -244,6 +244,8 @@ const ADAPTIVE_GPU_RESOLVE_MS = 250;
 const ADAPTIVE_TRANSITION_HOLD_MS = 2000;
 // New node builds per frame on the live map (the frame itself is ~2.5 ms of a 7.6 ms budget).
 const ODYSSEY_LIVE_BUILD_BUDGET_MS = 4;
+/** How long the load waits for the pipelines its warm-up asked for (they take 20-100 ms). */
+const ODYSSEY_WARM_PIPELINE_WAIT_MS = 1500;
 // Concurrent compileAsync launches once the map is live (see _compileWidth).
 const ODYSSEY_LIVE_COMPILE_WIDTH = 2;
 const DRS_TARGET_FRAME_RATE = 60;
@@ -1519,7 +1521,9 @@ export class OdysseyBoardController {
         // (compile-through-post, GPU upload, first update(), the breach) are paid now, not on
         // the first live transition into each new chapter.
         trace.begin('warmup');
+        const warmPipelines = await this._beginCoveredWarmPipelines();
         await this._warmUpJourney();
+        await this._endCoveredWarmPipelines(warmPipelines);
         trace.end('warmup');
         if (revealSeat && !seatBeforeWarm && !this._disposed) this._seatRevealOrb(revealSeat);
 
@@ -2151,6 +2155,70 @@ export class OdysseyBoardController {
         };
         if (isAsyncRenderPipelinesReady()) begin();
         else preloadAsyncRenderPipelines().then(begin).catch(() => {});
+    }
+
+    /**
+     * THE WARM-UP UNDER THE COVER CREATES ITS PIPELINES ASYNC (2026-12-10). The startup compiles
+     * cover the scene; the post chain's own quads (the bloom's five passes, the output variants)
+     * are first met by the warm-up's renders, which created them synchronously: nine pipelines
+     * on the GPU process's main thread, which draws the display too, so the loading cover in
+     * front stood still for 0.1-0.2 s just before it faded (one stop of 108 ms and three of
+     * 27-36 ms on the display, docs/ODYSSEY_PERF_AUDIT_2026-12-09.md §14). Under this session
+     * they compile off that thread, side by side; a quad whose pipeline is still compiling only
+     * skips its draw, under a cover nobody sees through. Quads only: a scene object the warm-up
+     * is first to meet keeps its whole first draw there. _endCoveredWarmPipelines waits for them
+     * before the map goes live. Rollback: ?odysseyWarmPipelinesAsync=0.
+     * @returns {Promise<?object>} the session, or null (WebGL2, rolled back, not available)
+     * @private
+     */
+    async _beginCoveredWarmPipelines() {
+        if (this._disposed || !this.isWebGPU || !this.renderer || this._skipPreRevealWarmup) return null;
+        if (readUrlValue('odysseyWarmPipelinesAsync') === '0') return null;
+        try {
+            await preloadAsyncRenderPipelines();
+        } catch {
+            return null;
+        }
+        if (this._disposed || !isAsyncRenderPipelinesReady()) return null;
+        return beginAsyncRenderPipelines({ renderer: this.renderer }, {
+            label: 'odyssey-board-warmup',
+            asyncCompositeWhileCovered: true,
+            quadsOnly: true,
+        });
+    }
+
+    /**
+     * The warm-up is over: wait for the pipelines it asked for (bounded: a composite still
+     * compiling is then created at once, as it always was), and end the session, so the first
+     * frame of the live map is whole and the live map's own session starts from nothing.
+     * @param {?object} session
+     * @private
+     */
+    async _endCoveredWarmPipelines(session) {
+        if (!session) return;
+        const startedAt = performance.now();
+        try {
+            while (session.inFlight > 0 && !this._disposed
+                && performance.now() - startedAt < ODYSSEY_WARM_PIPELINE_WAIT_MS) {
+                // eslint-disable-next-line no-await-in-loop
+                await new Promise((resolve) => { setTimeout(resolve, 4); });
+            }
+            const forced = this._disposed ? 0 : session.uncoverComposite();
+            this._warmPipelineStats = {
+                async: session.stats.async,
+                syncExempt: session.stats.syncExempt,
+                failed: session.stats.failed,
+                forcedComposites: forced,
+                stillCompiling: session.inFlight,
+                waitMs: Math.round(performance.now() - startedAt),
+            };
+            this._compileTimings['warm-pipelines-wait'] = this._warmPipelineStats.waitMs;
+        } catch (error) {
+            // The load goes on: what is still missing is created by the frame that needs it.
+            console.warn('[OdysseyBoard] warm-up pipelines not waited for:', error?.message || error);
+        } finally {
+            session.end();
+        }
     }
 
     /**

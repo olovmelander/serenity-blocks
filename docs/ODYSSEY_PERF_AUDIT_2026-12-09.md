@@ -630,7 +630,9 @@ Trace a cold load too: its gaps are larger (to 63 ms) and were not traced. Expec
 stutter now waits for the cover to be gone, and what a repeat launch pays was found: the
 browser's shader cache holds 6 MiB, so most shaders are compiled again at every launch; the
 game now starts with a cache of 256 MiB on Windows (second part: the owner's to accept). The
-post chain's nine pipelines and the background work are still to do.**
+post chain's nine pipelines are compiled beside the warm-up, off the frame (third part): the
+cover no longer stops just before it fades. The background work and the largest shader modules
+are still to do.**
 
 **5. The approaches to chapters 2 and 3.** Each session's first pass at 0.043 and at 0.141 of the path
 hitches for a fifth of a second (gaps to 42 ms, a main-thread frame of 16-21 ms; the first sight of
@@ -2133,7 +2135,7 @@ choice costs 0.4 s and lands at today's load.
 - *The cover itself stops just before it fades.* The post chain's nine pipelines are created
   synchronously in the warm-up's first frame, 0.1-0.3 s before the map goes live: on the display
   one stop of 108 ms and three of 27-36 ms, under the cover, whose own animation they stop. The
-  plan's first item for this step, still to do.
+  plan's first item for this step: done in the third part below.
 - *Two seconds after the map goes live*, with or without the change: three or four gaps of
   21-33 ms as the background loading begins (its timer is 1.8 s), and one of 33-42 ms where the
   next orb's device is made (third part of step 3).
@@ -2297,6 +2299,91 @@ and `queue-f2.sh <exe>` for an Electron in another folder. How many shaders a la
 a trace (`--trace=start --traceBufferKb=600000`), then `node --max-old-space-size=14000
 tools/trace-count.mjs <trace.json> "--name=CompileShaderDXC|DawnCachingInterface::CacheHit|
 GpuHostImpl::StoreBlobToDisk"`. The probe logs `gpu sandboxed=... inProcess=...` for every run.
+
+### Step 4, third part: the post chain is compiled beside the warm-up
+
+**What it was.** When the load's compiles are done the board draws the journey once under the
+cover (the warm-up), so that the live map meets nothing for the first time. Those are also the
+first frames drawn through the post chain, and its own full-screen quads are in no compile before
+them: the bloom's five passes and four variants of the output pass, nine pipelines, each created
+synchronously in the frame that met it, 0.1-0.26 s before the map goes live. A pipeline created
+that way is compiled on the GPU process's main thread, which presents the display too: one stop
+of 108 ms and three of 27-36 ms on the display (`s4i-trace-hold`), in the cover's last quarter
+second, and the cover's own animation stands still for them.
+
+**What changed.** `OdysseyBoardController._beginCoveredWarmPipelines` and
+`_endCoveredWarmPipelines`, round the warm-up, and a session option `quadsOnly` in
+`src/rendering/async-render-pipelines.js`. For the length of the warm-up a quad of the post chain
+asks for its pipeline asynchronously: the frame skips that quad's draw and goes on, and the nine
+compile side by side, off the GPU thread. Nobody sees a frame without them: the cover is up. When
+the warm-up has drawn its frames the load waits for what is still compiling (24-35 ms in every
+run; 1.5 s at most, and a composite still missing then is created at once, as it always was), and
+the session ends before the map goes live.
+
+Scene objects are left out on purpose. The warm-up is there to give each of them its whole first
+draw, the pipeline and the uploads together, and a skipped draw would leave that to the live map.
+
+Rollback: `?odysseyWarmPipelinesAsync=0`.
+
+**Measured** (240 Hz, High; the same build with the change and rolled back, turn and turn about
+on one kept profile, three launches each: `w5-async`, `w5-sync`; a first launch on a new profile,
+two each: `w5-first-async`, `w5-first-sync`; and with the large cache of the second part, three
+each: `w4-async-cache`, `w4-sync-cache`):
+
+| | Rolled back | With the change |
+|---|---|---|
+| **A repeat launch, the cache as the browser ships it** | | |
+| Map live, ms after the click | 2,065-2,126 | 1,984-1,999 |
+| the warm-up | 177 | 95-96 |
+| pipelines created synchronously in the load | 9 | 0 |
+| **A first launch** | | |
+| Map live, ms after the click | 2,879-2,904 | 2,624-2,779 |
+| the warm-up | 177-196 | 103-105 |
+| pipelines created synchronously in the load | 9 | 0 |
+| **A repeat launch, the cache at 256 MiB** | | |
+| Map live, ms after the click | 1,647-1,710 | 1,670-1,754 |
+| the warm-up | 56-65 | 53-72 |
+
+Of a first launch's difference only the warm-up's 0.08 s is this change: the rest is the world's
+bake, which ran 1,249-1,373 ms across the four launches.
+
+On the display, from the click to 0.3 s after the map is live (2.4 s; `w4-trace-async` against
+`s4i-trace-hold`, the cache as shipped):
+
+| | Before | After |
+|---|---|---|
+| Frames presented, of 576 | 463 | 501 |
+| Gaps over 20 ms, ms (at ms after the click) | 118 (87), 33 (205), 38 (975), 24 (1,550), **108 (1,839), 35 (1,947), 36 (1,984), 27 (2,059)** | 103 (90), 36 (253), 35 (1,203), 22 (1,661), 24 (1,951), 22 (2,103) |
+| The map goes live at | 2,075 | 2,093 |
+
+The four stops before the map goes live are gone. What the display still shows under the cover
+is one stop of 0.1 s in the first tenth of a second after the click (the mode starting) and four
+or five of 22-38 ms across the two seconds of the load. The page's own frames stop for far longer
+under the cover (one gap of 330-350 ms where the world is built, in every launch), and the
+display does not: the cover's animation is the compositor's.
+
+**What it is and is not.**
+
+- With the cache as the browser ships it the load is 0.08 s shorter and the cover no longer
+  stops just before it fades. That is every first launch, every launch after an update of the
+  game or the driver, and every machine where the second part is off (not Windows, or its guard
+  has given the launcher up).
+- With the large cache working there is nothing to gain: the nine pipelines come back from the
+  cache in a millisecond each, and the two columns are the same load.
+- The fade and the two seconds after it are unchanged (the fade 181-184 frames of 209 with the
+  change and 185-186 without; the two seconds 274-286 and 279-283).
+- The picture is unchanged: the map after the load, captured with the change and rolled back
+  (`w4-shot-async`, `w4-shot-sync`), has the same bloom and the same composite, and no run logged
+  a console error.
+
+**To read it again:** `bash tools/queue-b1.sh ody-step4d <profile> <run> --fps=240 --quality=High
+--phases=start --startTail=6000 --series=start` (add `--query=odysseyWarmPipelinesAsync=0` for the
+rollback; a profile name that does not exist yet is a first launch), read with `node
+tools/ody-start.mjs runs/<run>...`: "pipelines sync" is the count, with the time of each. The
+display: a trace as in the first part, then `node --max-old-space-size=14000
+tools/trace-presented.mjs runs/<run>/start.trace.json --from=0 --to=2400
+"--name=^Display::DrawAndSwap$" --gap=20`. A capture of the map: `--phases=start,orb --orbs=3
+--play=1500 --startTail=2500 --charmShots=1 --fps=60` (the map is captured as the orb phase begins).
 
 ### What is left in play
 

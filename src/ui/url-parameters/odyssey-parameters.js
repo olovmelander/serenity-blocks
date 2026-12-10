@@ -187,6 +187,16 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
         },
     ),
     parameter(
+        'odysseyWarmPipelinesAsync',
+        'Compiles the post chain off the frame while the map warms up under the loading cover.',
+        '0 creates its pipelines in the warm-up frames; other values compile them beside it',
+        'On',
+        '0',
+        {
+            scope: 'Odyssey map loading', sources: ['src/rendering/odyssey/OdysseyBoardController.js'],
+        },
+    ),
+    parameter(
         'odysseyOpeningSweep',
         'Opens the map at orb 1 and glides to the next orb to play when the mode starts.',
         '0 opens framed on that orb at once',
