@@ -239,6 +239,13 @@ export const GENERAL_URL_PARAMETERS = [
         'src/ui/odyssey/odyssey-picked-theme-build.js',
     ),
     sharedFlag(
+        'journeyThemeBuild',
+        'Performance',
+        'Build the next orb\'s theme behind a cleared orb\'s completion sheet, so Continue\'s entry resumes it instead of building it.',
+        'Odyssey: a cleared orb\'s completion sheet, and the entry Continue rides to',
+        'src/ui/odyssey/odyssey-journey-theme-build.js',
+    ),
+    sharedFlag(
         'clearedOrbThemeLetGo',
         'Performance',
         'Let a cleared orb\'s theme go while the Odyssey map rests, not under the next orb\'s gate.',

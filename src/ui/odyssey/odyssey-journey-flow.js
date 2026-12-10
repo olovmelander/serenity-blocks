@@ -1,6 +1,7 @@
 /* eslint-disable no-await-in-loop -- A player-controlled pause must settle before the next lifecycle step. */
 import { createJourneyFlowOverlay } from './JourneyFlowOverlay.js';
 import { showOdysseyCampaignFinale } from './odyssey-campaign-finale.js';
+import { beginOdysseyJourneyThemeBuild } from './odyssey-journey-theme-build.js';
 import { mountOdysseyOutcome } from './odyssey-outcome-owner.js';
 import { COVERED_ENTRY_BUILD_BUDGET_MS, createCinematicLoadingSurface } from '../cinematic-loading-surface.js';
 import { canWriteLegacySimulationResults } from '../../core/game-modes/single-player-result-compatibility.js';
@@ -118,6 +119,7 @@ export async function showOdysseyFlowResults(mode, results, session) {
     mode._cleanupMinimap();
     clearHeldInput(mode);
     prefetchDestination(mode, nextLevel);
+    beginOdysseyJourneyThemeBuild(mode, nextLevel, session); // built while the sheet is read
     const { retirementGeneration } = session;
     let autoContinue = mode.deps.settingsManager?.get?.()?.odysseyAutoContinue !== false
         && session.isReplay !== true;

@@ -10,6 +10,7 @@ import {
     showOdysseyFlowResults,
     summarizeOdysseyChapter,
 } from '../../src/ui/odyssey/odyssey-journey-flow.js';
+import { beginOdysseyJourneyThemeBuild } from '../../src/ui/odyssey/odyssey-journey-theme-build.js';
 
 const fixture = vi.hoisted(() => ({ overlays: [], surfaces: [], nextOverlay: null }));
 vi.mock('../../src/ui/odyssey/JourneyFlowOverlay.js', () => ({
@@ -42,6 +43,9 @@ vi.mock('../../src/ui/cinematic-loading-surface.js', () => ({
         fixture.surfaces.push(surface);
         return surface;
     }),
+}));
+vi.mock('../../src/ui/odyssey/odyssey-journey-theme-build.js', () => ({
+    beginOdysseyJourneyThemeBuild: vi.fn(),
 }));
 vi.mock('../../src/core/game-modes/odyssey-physics-callbacks.js', () => ({
     prefersOdysseyReducedMotion: (mode) => mode.deps.settingsManager.get().reducedMotion === true,
@@ -196,6 +200,7 @@ describe('Odyssey journey flow', () => {
         fixture.overlays = [];
         fixture.surfaces = [];
         fixture.nextOverlay = null;
+        vi.mocked(beginOdysseyJourneyThemeBuild).mockClear();
         vi.stubGlobal('document', { hidden: false, body: { appendChild: vi.fn() } });
         vi.spyOn(console, 'warn').mockImplementation(() => {});
     });
@@ -228,6 +233,7 @@ describe('Odyssey journey flow', () => {
         expect(mode._showDetailedLevelResults).toHaveBeenCalledWith(results, session);
         expect(fixture.overlays).toHaveLength(0);
         expect(mode.transitionManager.prefetchLevelTheme).not.toHaveBeenCalled();
+        expect(beginOdysseyJourneyThemeBuild).not.toHaveBeenCalled(); // no next orb, nothing to build
     });
 
     it('passes the same collection receipt and reduced motion into manual final-orb results', async () => {
@@ -255,6 +261,9 @@ describe('Odyssey journey flow', () => {
         modal.options.onChoose('next');
         expect(await pending).toBe('next');
         expect(mode.transitionManager.prefetchLevelTheme).toHaveBeenCalledWith(nextLevel, { priority: 'high' });
+        // The next orb's theme is built while this sheet is read (odyssey-journey-theme-build.js).
+        expect(beginOdysseyJourneyThemeBuild).toHaveBeenCalledOnce();
+        expect(beginOdysseyJourneyThemeBuild).toHaveBeenCalledWith(mode, nextLevel, session);
     });
 
     it.each(['replay', 'preference'])('starts %s completion with manual continuation', async (reason) => {

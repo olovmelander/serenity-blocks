@@ -154,6 +154,16 @@ export class ThemeManager {
          * @type {string | null}
          */
         this.hiddenBuildDisplaced = null;
+        /**
+         * A theme built hidden behind the active one and paused, for the switch that takes it
+         * next (buildThemeBehindActive): { theme, themeName } | null. Neither active nor the
+         * suspended place's; kept in the cache until a switch adopts it or anything else is
+         * asked for.
+         * @type {{ theme: any, themeName: string } | null}
+         */
+        this.heldTheme = null;
+        /** A build behind the active theme is in flight (hiddenBuildState reports it). */
+        this._buildingBehindActive = false;
         this.isDisposed = false;
         this.themeAccess = new ThemePlaybackAccess(themeCollection);
         this.themeRuntimeContext = null;
@@ -496,7 +506,10 @@ export class ThemeManager {
                 || themeInstance.lifecycleState === 'starting'
                 || themeInstance.lifecycleState === 'running'
             );
-        const ownedRuntime = managerOwnedRuntime || orphanRuntimeWithoutReplacement;
+        // A theme held from behind the active one has a renderer of its own or shares nothing
+        // yet: the shared renderer's resources are the suspended theme's, not its.
+        const heldRuntime = this.heldTheme?.theme === themeInstance;
+        const ownedRuntime = !heldRuntime && (managerOwnedRuntime || orphanRuntimeWithoutReplacement);
         let forcedSweepCompleted = false;
 
         try {
@@ -556,6 +569,10 @@ export class ThemeManager {
                 this.pendingThemeName = null;
             }
 
+            if (this.heldTheme?.theme === themeInstance) {
+                this.heldTheme = null;
+            }
+
             if (removeFromCache) {
                 this.removeThemeFromCache(resolvedThemeName, themeInstance);
             }
@@ -571,6 +588,15 @@ export class ThemeManager {
             || this.pendingThemeInstance === themeInstance
             || this.themeInstances.get(themeName) === themeInstance;
         if (!managerOwnsInstance || this.disposedThemeInstances.has(themeInstance)) {
+            return;
+        }
+
+        // A theme built behind the active one is nobody's selection yet: it is dropped, and
+        // the switch that would have taken it builds afresh. Nothing on screen is replaced.
+        if (this.heldTheme?.theme === themeInstance
+            || (this._buildingBehindActive && this.prewarmingInstance === themeInstance)) {
+            console.warn(`[ThemeManager] A theme built behind the active one failed; dropped: "${themeName}"`, error);
+            this.disposeThemeInstance(themeInstance, themeName, { removeFromCache: true });
             return;
         }
 
@@ -607,11 +633,24 @@ export class ThemeManager {
     }
 
     /**
+     * How many cached themes count against the cache's capacity. A theme held from behind the
+     * active one (heldTheme) is one extra beside it: it neither takes a place nor is evicted,
+     * so the load of a third theme (another orb picked on Odyssey's map) still has its place
+     * beside the suspended one. It is let go by whatever is switched to or built next.
+     * @returns {number}
+     */
+    countedCacheSize() {
+        const held = this.heldTheme;
+        const heldInCache = Boolean(held) && this.themeInstances.get(held.themeName) === held.theme;
+        return this.themeInstances.size - (heldInCache ? 1 : 0);
+    }
+
+    /**
      * Evict oldest theme from cache if over limit
-     * Protects active, pending, and newly-loaded themes from eviction.
+     * Protects active, pending, held and newly-loaded themes from eviction.
      */
     evictOldThemeIfNeeded(protectedThemeInstance = null) {
-        while (this.themeInstances.size > this.maxCachedThemes) {
+        while (this.countedCacheSize() > this.maxCachedThemes) {
             let evicted = false;
 
             for (const themeName of this.themeLRU) {
@@ -621,6 +660,7 @@ export class ThemeManager {
                         themeInstance === protectedThemeInstance
                         || themeInstance === this.activeTheme
                         || themeInstance === this.pendingThemeInstance
+                        || themeInstance === this.heldTheme?.theme
                     );
                 if (!themeInstance || isProtected) {
                     continue;
@@ -655,13 +695,14 @@ export class ThemeManager {
         // Make room before importing/constructing. In particular, a cap=1
         // manager with one active theme must not construct a candidate, evict
         // that same candidate, then hand its disposed identity to activation.
-        while (this.themeInstances.size >= this.maxCachedThemes) {
+        while (this.countedCacheSize() >= this.maxCachedThemes) {
             let evicted = false;
             for (const cachedThemeName of this.themeLRU) {
                 const cachedTheme = this.themeInstances.get(cachedThemeName);
                 if (!cachedTheme
                     || cachedTheme === this.activeTheme
-                    || cachedTheme === this.pendingThemeInstance) {
+                    || cachedTheme === this.pendingThemeInstance
+                    || cachedTheme === this.heldTheme?.theme) {
                     continue;
                 }
 
@@ -834,7 +875,7 @@ export class ThemeManager {
 
             // Evict old themes if cache is full
             const cacheWithinLimit = this.evictOldThemeIfNeeded(themeInstance);
-            if (!cacheWithinLimit || this.themeInstances.size > this.maxCachedThemes) {
+            if (!cacheWithinLimit || this.countedCacheSize() > this.maxCachedThemes) {
                 throw new Error(
                     `Theme cache could not safely retain "${themeName}" within its capacity`,
                 );
@@ -1056,6 +1097,16 @@ export class ThemeManager {
             this.pendingAdjacentThemePreload = false;
             this._retireFadingTheme(themeName);
 
+            // A theme built behind the active one (buildThemeBehindActive) is taken by the
+            // switch to it once themes are suspended: it becomes the suspended place's and is
+            // resumed as any parked theme. Any other switch lets it go.
+            const held = this.heldTheme;
+            const takesHeld = Boolean(held) && held.themeName === themeName
+                && this.themesSuspended && !this.activeTheme
+                && held.theme.hasStarted === true && this.isParkedThemeInstance(held.theme)
+                && !this.disposedThemeInstances.has(held.theme);
+            if (held && !takesHeld) this.releaseHeldTheme();
+
             const outgoingTheme = this.activeTheme || this.pendingThemeInstance;
             const outgoingThemeName = this.activeTheme ? this.activeThemeName : this.pendingThemeName;
             const samePendingThemeCanBeReused = outgoingTheme === this.pendingThemeInstance
@@ -1090,6 +1141,10 @@ export class ThemeManager {
             // MB of GC-immune heap per theme switch (SB-15 remediation log).
             console.log('[ThemeManager] Theme loaded:', newTheme?.name || themeName);
 
+            if (this.heldTheme) {
+                if (this.heldTheme.theme === newTheme) this.heldTheme = null; // taken: the suspended place's now
+                else this.releaseHeldTheme();
+            }
             this.pendingThemeInstance = newTheme;
             this.pendingThemeName = themeName;
             this.themeRuntimeContext = context;
@@ -1968,10 +2023,25 @@ export class ThemeManager {
         if (this.isPackagedWindowsSafeMode()) return false;
         // Behind a live scene nothing may compile synchronously: no async sessions, no build.
         if (behindLive && !this.canUseAsyncLoadingSurface()) return false;
-        // Only pre-warm from the idle/suspended menu state — never over a live theme, and never
-        // while a mode entry is building one (it is not published as active until it is built).
-        if (this.activeTheme || !this.themesSuspended || this.activationsInFlightTotal > 0) return false;
+        // Behind the ACTIVE theme (buildThemeBehindActive): on the terms of an in-play switch,
+        // and held aside when built instead of taking the suspended place.
+        const overActive = behindLive?.overActive === true;
+        const activeAtStart = this.activeTheme;
+        if (overActive) {
+            if (this.heldTheme?.themeName === themeName) return true;
+            if (this.activationsInFlightTotal > 0
+                || !this._canSwitchBehindActive(activeAtStart, this.activeThemeName, themeName)) return false;
+            // Only behind a theme on the WebGPU backend: there every pipeline of the next one is
+            // created off the frame. On WebGL2 a hidden start compiles in front of the player.
+            if (activeAtStart?.renderer?.backend?.isWebGPUBackend !== true) return false;
+        } else if (this.activeTheme || !this.themesSuspended || this.activationsInFlightTotal > 0) {
+            // Only pre-warm from the idle/suspended menu state — never over a live theme, and never
+            // while a mode entry is building one (it is not published as active until it is built).
+            return false;
+        }
         if (!getThemeMeta(themeName)) return false;
+        // A theme still held from behind an active one was not taken: its cache slot is this build's.
+        if (this.heldTheme) this.releaseHeldTheme();
 
         // Already built + parked as the pending resume target? Nothing to do.
         const cached = this.themeInstances.get(themeName);
@@ -2023,11 +2093,18 @@ export class ThemeManager {
         // A warm session the parked theme may keep while its deferred loading finishes.
         let retainedWarm = null;
         this.isTransitioning = true;
+        this._buildingBehindActive = overActive;
+        // The theme in front changed under a build behind it: the build is nobody's any more.
+        const frontChanged = () => overActive && this.activeTheme !== null && this.activeTheme !== activeAtStart;
         try {
             theme = await this.loadTheme(themeName);
             assertPrewarmOwner('load');
             if (!theme) return false;
-            if (this.activeTheme) {
+            if (overActive) {
+                // Started already (the suspended place's own, a build of another kind): not this one's.
+                if (theme === this.activeTheme || theme === this.pendingThemeInstance || theme.hasStarted) return false;
+                if (frontChanged()) throw new Error(`Theme "${themeName}" build was superseded by another active theme`);
+            } else if (this.activeTheme) {
                 if (this.activeTheme === theme) return false;
                 throw new Error(`Theme "${themeName}" prewarm was superseded by an active theme`);
             }
@@ -2131,7 +2208,7 @@ export class ThemeManager {
                         }
                         if (asyncActive) session.noteFrame();
                         assertPrewarmOwner('scene stabilization');
-                        if (this.activeTheme) { // user entered — abandon warm
+                        if (overActive ? frontChanged() : this.activeTheme) { // user entered — abandon warm
                             exitReason = 'entered';
                             break;
                         }
@@ -2227,7 +2304,7 @@ export class ThemeManager {
 
             // If the user entered a mode mid-warm, activateThemeInstance already took
             // over — don't clobber it.
-            if (this.activeTheme) {
+            if (overActive ? frontChanged() : this.activeTheme) {
                 retainedWarm?.finish('entered');
                 retainedWarm = null;
                 if (this.activeTheme !== theme) {
@@ -2254,6 +2331,17 @@ export class ThemeManager {
                 throw new Error(`Theme "${themeName}" could not be paused after prewarm`);
             }
             assertPrewarmOwner('state publication');
+            if (overActive) {
+                // Held aside: the active theme, or the suspended place since a suspension
+                // during the build, is untouched. The switch to this theme takes it.
+                this.heldTheme = { theme, themeName };
+                console.log(`[ThemeManager] Theme built behind the active one and held: ${themeName}`);
+                if (retainedWarm) {
+                    this._retainPrewarmSession(theme, themeName, retainedWarm, { isBusy });
+                    retainedWarm = null;
+                }
+                return true;
+            }
             // Behind a live scene the theme takes the place of one the player chose: remembered
             // through any number of such builds, for endHiddenBuilds.
             if (behindLive && this.hiddenBuildDisplaced === null) {
@@ -2293,6 +2381,7 @@ export class ThemeManager {
             return false;
         } finally {
             if (this.prewarmingInstance === theme) this.prewarmingInstance = null;
+            this._buildingBehindActive = false;
             this.isTransitioning = false;
             // A user switch requested during the prewarm window was queued —
             // honor it now (same contract as switchTheme's finally).
@@ -2316,6 +2405,47 @@ export class ThemeManager {
      */
     buildThemeBehindLive(themeName, { standDown = null, parkNow = null } = {}) {
         return this.prewarmTheme(themeName, { standDown, behindLive: { parkNow } });
+    }
+
+    /**
+     * Build `themeName` hidden behind the theme that is playing, pause it and hold it aside for
+     * the switch that takes it next. Odyssey's journey knows the next orb's theme while the
+     * cleared orb's completion sheet is read, and its entry otherwise builds that theme under
+     * the gate: 0.3-1.4 s in which the gate's passage stood and stuttered for the build
+     * (docs/ODYSSEY_PERF_AUDIT_2026-12-09.md §14, the journey's own flow). The recipe is the
+     * in-play switch's, on its terms (_canSwitchBehindActive), without the swap: the theme in
+     * front stays the active one, and through a suspension the suspended one.
+     *
+     * The held theme is taken by a switch to it made while themes are suspended (it becomes the
+     * suspended place's, and the resume is the quick one). A switch to anything else, a build
+     * behind the map (buildThemeBehindLive) or releaseHeldTheme lets it go.
+     * @param {string} themeName
+     * @param {{ standDown?: (() => boolean)|null, parkNow?: (() => boolean)|null }} [conduct]
+     *   `standDown`: abandon and dispose the build; `parkNow`: hold it as far as it got
+     * @returns {Promise<boolean>} whether the theme ended up held
+     */
+    buildThemeBehindActive(themeName, { standDown = null, parkNow = null } = {}) {
+        return this.prewarmTheme(themeName, { standDown, behindLive: { parkNow, overActive: true } });
+    }
+
+    /**
+     * Let go of the theme held from behind an active one: it will not be the one taken next.
+     * @returns {boolean} whether a theme was let go
+     */
+    releaseHeldTheme() {
+        const held = this.heldTheme;
+        if (!held) return false;
+        if (this.isDisposed || this.disposedThemeInstances.has(held.theme)
+            || held.theme === this.activeTheme || held.theme === this.pendingThemeInstance) {
+            this.heldTheme = null;
+            return false;
+        }
+        console.log('[ThemeManager] Letting go of the theme held behind the active one:', held.themeName);
+        // Still held through the disposal, which reads from that that it shares nothing with
+        // the suspended theme, and clears the hold itself.
+        this.disposeThemeInstance(held.theme, held.themeName, { removeFromCache: true });
+        this.heldTheme = null;
+        return true;
     }
 
     /**
@@ -2442,15 +2572,22 @@ export class ThemeManager {
     }
 
     /**
-     * Where a hidden build of `requestedTheme` stands while themes are suspended: 'building' (a
-     * pre-warm of it is in flight), 'parked' (started and paused, the one a resume takes: built,
-     * or as far as a build parked early got), or null.
+     * Where a hidden build of `requestedTheme` stands: 'building' (a pre-warm of it is in
+     * flight), 'parked' (started and paused, the one a resume or the switch to it takes: built,
+     * or as far as a build parked early got), or null. Behind the map that is while themes are
+     * suspended; a build behind the active theme (buildThemeBehindActive) is reported through
+     * that theme's play and its suspension alike.
      * @param {string} requestedTheme
      * @returns {'building' | 'parked' | null}
      */
     hiddenBuildState(requestedTheme) {
         const themeName = resolveThemeId(requestedTheme);
-        if (!themeName || this.isDisposed || !this.themesSuspended || this.activeTheme) return null;
+        if (!themeName || this.isDisposed) return null;
+        if (this._buildingBehindActive && this.prewarmingInstance?.name === themeName) return 'building';
+        if (this.heldTheme?.themeName === themeName) {
+            return this.isParkedThemeInstance(this.heldTheme.theme) ? 'parked' : null;
+        }
+        if (!this.themesSuspended || this.activeTheme) return null;
         if (this.prewarmingInstance && this.prewarmingInstance.name === themeName) return 'building';
         const theme = this.pendingThemeInstance;
         return theme && this.pendingThemeName === themeName && theme.hasStarted === true

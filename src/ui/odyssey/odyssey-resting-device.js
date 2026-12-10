@@ -39,6 +39,7 @@ import { readFlag } from '../../core/flags.js';
 import {
     getThemeDeviceSpareStats, holdThemeDeviceSpare, primeThemeDevice,
 } from '../../rendering/theme-device-spare.js';
+import { endOdysseyJourneyThemeBuild } from './odyssey-journey-theme-build.js';
 import { OdysseyPickedThemeBuild } from './odyssey-picked-theme-build.js';
 import { isOdysseyWorldInterlude } from './odyssey-world-interlude.js';
 
@@ -239,5 +240,6 @@ export function endOdysseyRestingDevice(mode) {
     mode._restingDevice = null;
     mode._pickedThemeBuild?.stop();
     mode._pickedThemeBuild = null;
+    endOdysseyJourneyThemeBuild(mode, { letGo: true });
     holdThemeDeviceSpare(false);
 }
