@@ -233,7 +233,7 @@ export function renderOdysseyMapHeader(source, doc = globalThis.document) {
             return group;
         }));
     }
-    // The header wears the chapter the world is showing (the page's, odyssey-chapter-look.js),
+    // The header wears the chapter the world is showing (its overlay's, odyssey-chapter-look.js),
     // not the chapter the journey has reached: its night is the place you are looking at.
     const header = doc.getElementById('odyssey-map-header');
     if (header?.dataset) header.dataset.journey = 'ready';
@@ -250,7 +250,7 @@ let pendingHeader = null;
  * @param {Document} [doc]
  */
 export function scheduleOdysseyMapHeader(source, doc = globalThis.document) {
-    // The mode itself asks: from here on the page wears the chapter its world is showing.
+    // The mode itself asks: from here on the header and the rail wear the chapter its world shows.
     if (source?.odysseyState && source.isActive) watchOdysseyChapterInView(source, { doc });
     const queued = pendingHeader !== null;
     pendingHeader = { source, doc };

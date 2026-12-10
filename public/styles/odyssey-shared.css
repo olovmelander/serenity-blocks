@@ -94,8 +94,8 @@
    canvas every frame it draws. It was tried (blur(14px) saturate(1.25) behind the orb card)
    and could not be seen: at the alphas the inks need, the glass lets 5-12 % of the world
    through, and a blur of that is the same picture. The glass is smoked, not frosted. */
-/* With no chapter worn: the old indigo. (:where: no specificity, so the page's own chapter,
-   html[data-ody-chapter], outranks it.) */
+/* With no chapter worn: the old indigo. (:where: no specificity, so a chapter worn by any
+   element, the root included, outranks it.) */
 :where(:root) {
     --ody-glass-rgb: 27, 23, 60;
     --ody-glass-deep-rgb: 12, 10, 30;

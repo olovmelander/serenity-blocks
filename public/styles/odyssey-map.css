@@ -19,7 +19,7 @@
  * orb card are the chapter's GLASS (odyssey-shared.css --ody-glass-*, from the one table in
  * src/core/odyssey/data/chapter-looks.js): ember-smoked inside the Earth, deep-sea in the
  * ocean, bottle-green on the island. The header and the tray wear the chapter the world is
- * showing (html[data-ody-chapter], kept by src/ui/odyssey/odyssey-chapter-look.js); the card
+ * showing (their own data-ody-chapter, kept by src/ui/odyssey/odyssey-chapter-look.js); the card
  * wears its orb's. No backdrop blur: the map renders on underneath (odyssey-shared.css has
  * what was measured). Shell: src/ui/odyssey/BoardInfoOverlay.js; the panel's content:
  * src/ui/odyssey/odyssey-level-panel.js.
@@ -78,8 +78,10 @@
     text-shadow: 0 1px 10px rgba(var(--ody-glass-deep-rgb), 0.7);
 }
 
-/* The play rail's tray beside the header is the same glass while the map shows. */
-html[data-ody-chapter] #sb-play-rail {
+/* The play rail's tray beside the header is the same glass while the map shows: the rail wears
+   the chapter itself. (`body`: one step above the tray's own world-key line, whatever the
+   stylesheets' order.) */
+body #sb-play-rail[data-ody-chapter] {
     border-color: rgba(var(--ody-hue-rgb), 0.22);
     background: var(--ody-glass-fill);
     box-shadow: 0 12px 30px rgba(0, 0, 0, 0.3), var(--ody-glass-sheen);
