@@ -518,6 +518,11 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
         { scope: WORLD_SCOPE, sources: ['src/rendering/odyssey/composition/odyssey-footfall-plans.js'] },
     ),
     toggle(
+        'odysseyCloudShadowsCold',
+        'Works the cloud shadows\' outlines out in the frame that first draws them, as before, for comparisons.',
+        { scope: WORLD_SCOPE },
+    ),
+    toggle(
         'odysseyWorldNoForest',
         'Removes the continuous world forest for performance comparisons.',
         { scope: WORLD_SCOPE },

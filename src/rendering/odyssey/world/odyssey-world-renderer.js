@@ -989,6 +989,10 @@ export function createOdysseyWorld({
     // `?odysseySeaTwoShaders=1` on the board goes back to three's own node, which bakes the side
     // into each pass's shader.
     seaOneShader = true,
+    // The clouds' shadows' footprints are worked out one a frame ahead of the first picture, while
+    // the world is not drawn (`warmWhileHidden`) and on the climb (odyssey-cloud-shadows.js `warm`).
+    // `?odysseyCloudShadowsCold=1` on the board leaves them all to the frame that draws it, as before.
+    cloudShadowsWarm = true,
     forest = true,
     // The rail-visibility cull: drop trees the journey's camera can never see. Ships ON — it
     // was measured at 0.00% of pixels changed across four rail stations, for 0.20 ms p50 — and
@@ -1382,6 +1386,8 @@ export function createOdysseyWorld({
     // `turn` (optional): the caller's own `dayTurnOf(xz)`, so the turning shade is read once.
     const skyCloudField = { sdf: null };
     const cloudShadows = createCloudShadows({ field: () => skyCloudField.sdf });
+    // When `warmWhileHidden` next looks for footprints to work out (seconds).
+    let shadowsWarmAt = -Infinity;
     const cloudShadowLight = (xz, turn = null) => {
         const cloudTaken = cloudShadows.at(xz).mul(mix(float(0.72), float(1.18), uCloudCover));
         // ...and the one great shadow the day turns behind (odyssey-day-turn.js).
@@ -6556,6 +6562,24 @@ export function createOdysseyWorld({
             sunColour: uSunColour,
         },
         /**
+         * What the board calls each frame the world is NOT drawn (it calls `update` only while it
+         * is): the clouds' shadows' footprints are worked out one a call, ahead of the first
+         * picture. The world's first drawn frame draws that picture whole, and it also worked out
+         * every footprint: 21-29 ms, the worst frame of a session's first travel into the world
+         * (perf audit 2026-12-10). Once none is missing it looks again every two seconds (a cloud
+         * born since has another shape or facing). Returns how many it worked out.
+         * @param {number} time seconds
+         */
+        warmWhileHidden(time) {
+            if (!cloudShadowsWarm || !q.cloudShadows || !clouds || time < shadowsWarmAt) return 0;
+            skyCloudField.sdf = skyClouds.volumes.state.sdf;
+            if (!skyCloudField.sdf) return 0;
+            skyClouds.place(time);
+            const made = cloudShadows.warm(skyClouds.states);
+            if (made === 0) shadowsWarmAt = time + 2;
+            return made;
+        },
+        /**
          * @param {number} time seconds
          * @param {{x:number,y:number,z:number}} railPoint the GROUND-TRACK point — never the
          *   camera eye. Centring the lattice on the eye makes the ground change shape when
@@ -6830,7 +6854,12 @@ export function createOdysseyWorld({
                 uClimb.value,
             );
             // (Where the sky's clouds are this frame, their shadows on the land and the sea.)
-            if (q.cloudShadows && clouds && uClimb.value === 1) cloudShadows.update(skyClouds.states, time);
+            if (q.cloudShadows && clouds) {
+                if (uClimb.value === 1) cloudShadows.update(skyClouds.states, time);
+                // (On the climb the picture is not drawn yet: the footprints its first drawing
+                // will stamp are worked out now, one a frame, and not all in that frame.)
+                else if (cloudShadowsWarm) cloudShadows.warm(skyClouds.states);
+            }
             if (cloudSeaLayer) {
                 cloudSeaLayer.update(
                     time,

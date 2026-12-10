@@ -1372,6 +1372,9 @@ export class OdysseyBoardController {
                     // Rollback lever: ?odysseySeaTwoShaders=1 builds the sea's shader once
                     // for each of its two passes, as before 2026-12-10.
                     seaOneShader: !readBooleanUrlFlag('odysseySeaTwoShaders'),
+                    // Rollback lever: ?odysseyCloudShadowsCold=1 works the clouds' shadows'
+                    // footprints out in the frame that first draws them, as before 2026-12-10.
+                    cloudShadowsWarm: !readBooleanUrlFlag('odysseyCloudShadowsCold'),
                     // Bisect lever for the Act II forest plan's Wave 0a:
                     // ?odysseyWorldNoForest=1 removes the forest entirely. Exactly the same
                     // argument as the water lever above, and the forest is the larger unpriced
@@ -5738,6 +5741,9 @@ export class OdysseyBoardController {
                     // note in odyssey-world-renderer's update().
                     const eyeY = this.camera?.position?.y;
                     this.oneWorld.update(this.time, railPoint, this._oneWorldActT, eyeY, this.camera);
+                } else {
+                    // (Not drawn: a little of its first frame's work is done ahead, a slice a frame.)
+                    this.oneWorld.warmWhileHidden?.(this.time);
                 }
             }
 
