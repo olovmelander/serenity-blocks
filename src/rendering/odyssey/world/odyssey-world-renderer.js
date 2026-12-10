@@ -108,6 +108,7 @@ import { createOdysseyClouds } from './odyssey-clouds.js';
 import { createCloudShadows } from './odyssey-cloud-shadows.js';
 import { createHighClouds } from './odyssey-high-clouds.js';
 import { createOdysseyWallGusts, wallGustsRevealAt } from './odyssey-wall-gusts.js';
+import { frontFacingInBothPasses } from './raster-front-facing.js';
 import { findHeroSummit } from '../composition/odyssey-summit-spindrift.js';
 
 // The golden suite imports the cloud silhouette bake from here; it now lives in the pure module.
@@ -983,6 +984,11 @@ export function createOdysseyWorld({
     // `?odysseyNoCloudSea=1` on the board removes its bed alone.
     cloudSea = true,
     water = true,
+    // The sea's two passes (its back faces, then its front faces) build ONE shader: the face is
+    // the rasteriser's bit, turned over in the back-face pass by a uniform (raster-front-facing.js).
+    // `?odysseySeaTwoShaders=1` on the board goes back to three's own node, which bakes the side
+    // into each pass's shader.
+    seaOneShader = true,
     forest = true,
     // The rail-visibility cull: drop trees the journey's camera can never see. Ships ON — it
     // was measured at 0.00% of pixels changed across four rail stations, for 0.20 ms p50 — and
@@ -5291,7 +5297,7 @@ export function createOdysseyWorld({
             // So a crest that rises above the eye shows its luminous underside while the trough
             // beside it shows sky, split by the meniscus line where `grazing` peaks. Outside the
             // band only one branch runs and this reduces to the old answer exactly.
-            const faceUnder = select(frontFacing, float(0), float(1));
+            const faceUnder = select(seaOneShader ? frontFacingInBothPasses() : frontFacing, float(0), float(1));
             col.assign(mix(col, underside, select(uSubmerged.greaterThanEqual(0.999), float(1), faceUnder)));
         });
         return col.add(vec3(0.95, 0.99, 1.0).mul(meniscus));
@@ -5324,6 +5330,9 @@ export function createOdysseyWorld({
     // displaced sheet with NORMAL blending that the rail passes UNDER (the sunken stretch
     // with the god rays and fish), so where the surface folds over itself the two passes
     // composite far-then-near. Keeping the split costs one pipeline and buys correct order.
+    // One pipeline, and since 2026-12-10 not a second shader: both passes read the face the
+    // same way (`faceUnder` above), so their shader text is the same and three shares one
+    // module between them. It was the game's largest shader compiled twice.
     // MEASUREMENT LEVER (see the `water` option): when off, the mesh is never created, so the
     // sea costs zero draws, zero vertex work, zero fill AND zero pipeline compile. The TSL
     // node objects above are plain JS until a material they feed is rendered, so building them

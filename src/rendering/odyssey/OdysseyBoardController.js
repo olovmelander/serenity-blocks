@@ -1369,6 +1369,9 @@ export class OdysseyBoardController {
                     // the tree could switch it off, so its total cost had never been measured
                     // — and an unmeasured cost cannot fund a water package (ADR-0016).
                     water: !readBooleanUrlFlag('odysseyWorldNoWater'),
+                    // Rollback lever: ?odysseySeaTwoShaders=1 builds the sea's shader once
+                    // for each of its two passes, as before 2026-12-10.
+                    seaOneShader: !readBooleanUrlFlag('odysseySeaTwoShaders'),
                     // Bisect lever for the Act II forest plan's Wave 0a:
                     // ?odysseyWorldNoForest=1 removes the forest entirely. Exactly the same
                     // argument as the water lever above, and the forest is the larger unpriced
