@@ -1261,6 +1261,7 @@ export class OdysseyMode extends BaseGameMode {
     _lockOdysseyBoardForLaunch() {
         this.setOdysseyNavigatorButtonVisible(false);
         this.boardController?.teardownInteraction?.();
+        this.boardController?.holdAdaptiveQuality?.(); // the gate's frames are not the map's to be judged by
 
         const overlay = document.getElementById('odyssey-board-overlay');
         if (overlay) {
