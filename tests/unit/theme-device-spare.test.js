@@ -137,6 +137,55 @@ describe('theme device spare', () => {
         expect(getThemeDeviceSpareStats()).toMatchObject({ held: true, onHold: false });
     });
 
+    it('on a hold that hands out, gives the spare away, asks for no refill, and lets the holder ask', async () => {
+        vi.useFakeTimers();
+        const { devices } = installFakeGpu();
+        await primeThemeDevice();
+        holdThemeDeviceSpare(true, { handOut: true });
+        expect(getThemeDeviceSpareStats()).toMatchObject({ onHold: true, holdHandsOut: true });
+        const first = fakeRenderer();
+        expect(await injectSpareThemeDevice(first)).toBe(true);
+        expect(first.backend.parameters.device).toBe(devices[0]);
+        await vi.advanceTimersByTimeAsync(10000); // no refill on a timer
+        expect(devices).toHaveLength(1);
+        // No spare: this theme makes its own device, and still nothing is requested.
+        const second = fakeRenderer();
+        expect(await injectSpareThemeDevice(second)).toBe(false);
+        expect(second.backend.parameters.device).toBeUndefined();
+        await vi.advanceTimersByTimeAsync(10000);
+        expect(devices).toHaveLength(1);
+        // The holder asks: the next theme start gets that one, pending or landed.
+        primeThemeDevice();
+        expect(getThemeDeviceSpareStats().pending).toBe(true);
+        const third = fakeRenderer();
+        expect(await injectSpareThemeDevice(third)).toBe(true);
+        expect(third.backend.parameters.device).toBe(devices[1]);
+        expect(getThemeDeviceSpareStats()).toMatchObject({ handedOut: 2, missed: 1, held: false, pending: false });
+        // The device handed out is destroyed with its renderer, as off the hold.
+        await first.dispose();
+        expect(devices[0].destroyed).toBe(true);
+    });
+
+    it('asks for a spare like the last theme start\'s when the holder names no power preference', async () => {
+        const { gpu } = installFakeGpu();
+        holdThemeDeviceSpare(true, { handOut: true });
+        expect(await injectSpareThemeDevice(fakeRenderer({ params: { powerPreference: 'low-power' } }))).toBe(false);
+        await primeThemeDevice();
+        expect(gpu.requestAdapter).toHaveBeenLastCalledWith(expect.objectContaining({ powerPreference: 'low-power' }));
+        expect(await injectSpareThemeDevice(fakeRenderer({ params: { powerPreference: 'low-power' } }))).toBe(true);
+    });
+
+    it('a plain hold after a handing-out one hands nothing out', async () => {
+        installFakeGpu();
+        await primeThemeDevice();
+        holdThemeDeviceSpare(true, { handOut: true });
+        holdThemeDeviceSpare(true);
+        expect(getThemeDeviceSpareStats()).toMatchObject({ onHold: true, holdHandsOut: false });
+        expect(await injectSpareThemeDevice(fakeRenderer())).toBe(false);
+        holdThemeDeviceSpare(false);
+        expect(getThemeDeviceSpareStats().holdHandsOut).toBe(false);
+    });
+
     it('leaves WebGL backends, renderers with their own device or limits, and initialised renderers alone', async () => {
         installFakeGpu();
         await primeThemeDevice();

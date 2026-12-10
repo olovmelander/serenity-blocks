@@ -597,7 +597,10 @@ icons compiled one icon of four, and the rest under the gate of a session's firs
      made again. **The gate's share is done (§14): the reveal has 2-6 gaps over 11.4 ms in eight
      entries where it had 45.**
    - The theme's first commands on its device (61 ms, a buffer map among them): read what they are
-     with a trace of two more themes, then spread or move them.
+     with a trace of two more themes, then spread or move them. **They are the device itself
+     being made, 35-39 ms in every entry. Done (§14, third part): Odyssey hands the theme a
+     device made while the map rested, or at the click. The theme before's device going away
+     (25-49 ms) is the largest stall left under the gate.**
    - The theme's build is 0.2-1.6 s of every first entry and nothing a player can see needs it to
      wait for the click: start it when the orb's card opens (the map already prefetches the level's
      assets there), so that by the click most themes are built and the entry is its ceremony alone.
@@ -1420,6 +1423,89 @@ Two traps. A reader that counts the frame time lost "while the gate opens" up to
 board is playable gave 366 against 34 ms for one pair of runs, because a late gap fell on either
 side of that moment: count to the end of the window. And one traced entry is not a measure of an
 entry's length (Wolfhour above): trace for what holds a thread, time without the trace.
+
+### Step 3, third part: the theme's device is made while the map rests
+
+**What it was.** Every orb's theme builds its renderer on a GPU device of its own, and making a
+device holds the GPU process's main thread for 35-39 ms. Since step 1 no device is made while an
+orb is played (the spare device is on hold in Odyssey), which left each theme to make its own
+under the gate, about 0.9 s after the click, where the passage streams over the whole screen. A
+probe that logs every device request names it (`z7-devs-3c`, `y6-step3c-off`): one request from
+three's own start-up in every entry, 20-70 ms after the theme before has been let go.
+
+**What changed.** Odyssey's hold on the spare (`src/rendering/theme-device-spare.js`) still hands
+out: a spare that is held or on its way goes to the next theme start, nothing is requested on a
+timer, and Odyssey asks for the next one itself (`src/ui/odyssey/odyssey-resting-device.js`):
+
+- on the map, once it has been quiet for 1.2 s (drawn, no glide, no scroll or tap, frames in
+  budget, no entry, return or interlude on it): the one place in the flow where little moves;
+- at the click that enters an orb, when the map never came to rest: the stall then falls before
+  the gate has begun to move, not in its passage.
+
+Nothing is requested while an orb is played. A spare left from the menu serves the session's
+first orb. Rollback: `?themeDeviceAtRest=0`.
+
+**Measured** (240 Hz, High, orbs 3, 8, 14, 22, 30, 41, 52 and 58 in one session; two runs with
+the change and two with the rollback on the same build, `ody-step3c`):
+
+| Eight entries a run | Rolled back (`y6`, `y7`) | With (`y6`, `y7`) |
+|---|---|---|
+| Devices made under the gate | 9, 9 (eight themes and the look-around sky) | 1, 1 (the look-around sky) |
+| Frame time lost under the shut gate, ms | 2,597, 2,695 | 2,342, 2,309 |
+| Gaps over 20 ms | 63, 63 | 56, 54 |
+| Gaps over 50 ms | 8, 12 | 9, 10 |
+| The gate starts to open, mean ms after the click | 1,600, 1,587 | 1,548, 1,565 |
+| Playable, mean ms after the click | 3,198, 3,190 | 3,178, 3,179 |
+
+| The open map after each return | Rolled back | With |
+|---|---|---|
+| Frames late | none in 15 returns of 16 (seven in one: a collection) | one in 16 of 16 |
+| That frame | - | 29-37 ms, 2.2-2.4 s after the map is live again |
+| The map's resolution after the return | 1.25 in 16 of 16 | 1.25 in 16 of 16 |
+
+The GPU process's main thread under the shut gate, traced (`z6-trace-3c` against `z1-trace-3b`,
+the same three orbs in the same order):
+
+| Tasks of 8 ms or more | Before | With |
+|---|---|---|
+| Koi Pond (the session's first orb): the longest | 35.3 ms (the device) | 16.5 ms (a pipeline with no label) |
+| Koi Pond: together | 110 ms | 46 ms |
+| Voltage Storm: the device being made | 37.8 ms | gone |
+| Voltage Storm: together | 100 ms | 67 ms (42 ms of it the theme before's device going away) |
+
+So the trade is plain: a stall of 35 ms leaves the passage in every entry, and one frame of
+29-37 ms comes to the resting map, two seconds after it is back. The first is a catch in a
+picture that streams over the whole screen; the second falls where clouds and water drift. The
+map's adaptive quality does not answer one such frame: it kept its resolution every time.
+
+**Entered in a hurry** (`z8-hurry-3c`, the next orb entered 0.6 s after the map is back, before
+it has rested): the keeper asked at the click in four entries of four, 17-48 ms after it, and
+each theme took that device; the page's longest gap there was 33-38 ms, before the gate moves.
+
+**The look.** No pixel changes. Koi Pond and Voltage Storm captured 1.2 s into play on a
+handed-out device (`z9-shots-3c`): whole, and the console has no line it does not always have.
+
+**What still holds the GPU thread under the gate**, largest first:
+
+| What | Held for | Where |
+|---|---|---|
+| The theme before's device going away | 25-49 ms | every entry but a session's first. The theme of the orb just left stays paused on the map (a second visit starts faster), and is let go when the next theme starts, under the gate |
+| The look-around sky's own device | 32 ms | the first tall orb of a session. Its renderer could borrow the session's device, as the charm icons do |
+| A shader compiled inside a 128-byte batch, after an image is decoded | 27-40 ms | Wolfhour. Not yet proven: most likely the browser's own pipeline for the first image copied into a texture on a new device |
+| A pipeline with no label, not one of the page's | 13-17 ms | Koi Pond |
+| Shader modules of the asynchronous pipelines | 4-14 ms each | every entry |
+
+**To read it again:** `bash tools/queue-y.sh ody-step3c <run> --fps=240 --quality=High
+--phases=start,orb --orbs=3,8,14,22,30,41,52,58 --startTail=3000 --gpuHooks=0
+"--series=enter|exit"` (add `--query=themeDeviceAtRest=0` for the rollback), read with
+`node tools/ody-devs.mjs <runs>` (every device made or destroyed: when, by whom, and the page's
+longest gap beside it) and `node tools/ody-enter-series.mjs <runs>`. `queue-y.sh` runs
+`tools\ody-feel15.mjs`, which logs every `requestDevice` and `destroy` with its caller;
+`queue-z.sh` runs `ody-feel16.mjs`, which adds `--hurry=1`.
+
+One trap. A request for a device shows its caller only on `requestAdapter`: `requestDevice`
+runs after an await, and its stack is three lines of the bundle. Read who asked from the
+adapter request just before it.
 
 ### What is left in play
 
