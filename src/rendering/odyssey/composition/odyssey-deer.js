@@ -37,6 +37,7 @@ import { odysseyWorldHeight } from '../world/odyssey-world-height.js';
 import {
     ODYSSEY_DEER, buildHerd, createDeerRig, deerRevealAt, planFootfalls, poseDeer,
 } from './odyssey-deer-herd.js';
+import { footfallRig, planHerdFootfalls } from './odyssey-footfall-plans.js';
 
 export const ODYSSEY_DEER_URL = new URL('../assets/chapter-03/deer/red-deer.glb', import.meta.url).href;
 
@@ -297,14 +298,15 @@ export function createOdysseyDeer({
             const gltf = await loadGltf(url);
             model = parseOdysseyDeer(gltf.scene);
             rig = createDeerRig(model.skeleton);
-            // Every hoof's steps through the loop, planned once (CPU, ~10 ms a deer): one deer a task,
-            // so planning never holds a frame.
-            await herd.reduce((before, deer) => before.then(() => new Promise((resolve) => {
-                setTimeout(() => {
-                    planFootfalls([deer], rig, cfg);
-                    resolve();
-                }, 0);
-            })), Promise.resolve());
+            // Every hoof's steps through the loop, planned once (~10 ms a deer): off the page's
+            // thread, so planning never holds a frame (odyssey-footfall-plans.js).
+            await planHerdFootfalls({
+                kind: 'deer',
+                cfg,
+                rigs: footfallRig(rig),
+                animals: herd,
+                planOne: (deer) => planFootfalls([deer], rig, cfg),
+            });
             bones = model.skeleton.length;
             row = (bones * 2) + SHADOW_TEXELS;
             data = new Float32Array(row * count * 4);

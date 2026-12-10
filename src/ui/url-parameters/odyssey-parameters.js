@@ -513,6 +513,11 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
         { scope: WORLD_SCOPE },
     ),
     toggle(
+        'odysseyFootfallsOnMain',
+        'Plans the horses\', deer\'s and ibex\'s hoof steps on the page\'s own thread, as before, for comparisons.',
+        { scope: WORLD_SCOPE, sources: ['src/rendering/odyssey/composition/odyssey-footfall-plans.js'] },
+    ),
+    toggle(
         'odysseyWorldNoForest',
         'Removes the continuous world forest for performance comparisons.',
         { scope: WORLD_SCOPE },
