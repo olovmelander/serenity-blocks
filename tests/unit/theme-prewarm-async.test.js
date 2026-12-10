@@ -1460,3 +1460,186 @@ describe('ThemeManager.beginLoadingSurface — backend prototype preload', () =>
         expect(preload).not.toHaveBeenCalled();
     });
 });
+
+// ThemeManager.buildThemeBehindLive: Odyssey builds the picked orb's theme hidden behind its map
+// (ui/odyssey/odyssey-picked-theme-build.js) and parks it for the entry's quick resume.
+describe('ThemeManager.buildThemeBehindLive', () => {
+    async function arrange({ compileMs = 40 } = {}) {
+        vi.useFakeTimers();
+        const driver = installFrameDriver();
+        const Backend = makeBackendClass({ compileMs });
+        await preloadWith(Backend);
+        const theme = makeWarmTheme(Backend, driver);
+        const manager = makeManager(theme);
+        return { driver, theme, manager };
+    }
+
+    it('parks the theme as soon as it is quiet by the clock, every pipeline created async', async () => {
+        const { driver, theme, manager } = await arrange();
+        const { onPhase, get } = phaseRecorder(driver);
+
+        const built = manager.prewarmTheme('forest', { behindLive: {}, onPhase });
+        await vi.advanceTimersByTimeAsync(FRAME_MS);
+        expect(manager.hiddenBuildState('forest')).toBe('building');
+        expect(manager.hiddenBuildState('ocean')).toBeNull();
+        await expect(runUntilSettled(built)).resolves.toBe(true);
+
+        expect(get('settled').payload).toMatchObject({ asyncActive: true, exitReason: 'quiet', inFlight: 0 });
+        // Still for 100 ms and quiet for 50: a third of the boot warm's 31 frames at this rate.
+        expect(get('settled').rafCalls).toBeGreaterThan(4);
+        expect(get('settled').rafCalls).toBeLessThan(QUIET_FRAMES_TO_EXIT / 2);
+        expect(theme.renderer.backend.asyncCreates).toBe(3);
+        expect(theme.renderer.backend.syncCreates).toBe(0);
+        expect(theme.renderer.compileAsync).not.toHaveBeenCalled();
+        expect(theme.isPaused).toBe(true);
+        expect(manager.pendingThemeInstance).toBe(theme);
+        expect(manager.hiddenBuildState('forest')).toBe('parked');
+        manager.themesSuspended = false;
+        expect(manager.hiddenBuildState('forest')).toBeNull();
+        driver.stop();
+    });
+
+    it('goes through the public door with its conduct', async () => {
+        const { driver, manager } = await arrange();
+        const prewarm = vi.spyOn(manager, 'prewarmTheme').mockResolvedValue(true);
+        const standDown = () => false;
+        const parkNow = () => false;
+        await expect(manager.buildThemeBehindLive('forest', { standDown, parkNow })).resolves.toBe(true);
+        expect(prewarm).toHaveBeenCalledWith('forest', { standDown, behindLive: { parkNow } });
+        driver.stop();
+    });
+
+    it('parks the theme as far as it got when told to, and keeps its pipelines landing async', async () => {
+        const { driver, theme, manager } = await arrange({ compileMs: 400 });
+        const { onPhase, get } = phaseRecorder(driver);
+        let park = false;
+
+        const built = manager.prewarmTheme('forest', { behindLive: { parkNow: () => park }, onPhase });
+        await vi.advanceTimersByTimeAsync(3 * FRAME_MS);
+        expect(theme.renderer.backend.asyncCreates).toBe(3);
+        park = true; // the player picked another orb, or moved the map
+        await expect(runUntilSettled(built)).resolves.toBe(true);
+
+        expect(get('settled').payload).toMatchObject({ exitReason: 'parked-early', inFlight: 3 });
+        expect(theme.isPaused).toBe(true);
+        expect(theme.cleanup).not.toHaveBeenCalled();
+        expect(manager.hiddenBuildState('forest')).toBe('parked');
+        // The session is kept until the pipelines in flight have landed, then closed.
+        expect(getAsyncRenderPipelineDiagnostics().sessions).toBe(1);
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(getAsyncRenderPipelineDiagnostics().sessions).toBe(0);
+        expect(theme.renderer.backend.syncCreates).toBe(0);
+        driver.stop();
+    });
+
+    it('parks for a switch to the very theme it builds, which then takes it as it is', async () => {
+        const { driver, theme, manager } = await arrange({ compileMs: 400 });
+        const { onPhase, get } = phaseRecorder(driver);
+
+        const built = manager.prewarmTheme('forest', { behindLive: {}, onPhase });
+        await vi.advanceTimersByTimeAsync(3 * FRAME_MS);
+        const switched = manager.switchTheme('forest', true); // the entry, at its blackout
+        await expect(runUntilSettled(built)).resolves.toBe(true);
+        await expect(runUntilSettled(switched)).resolves.toBe('forest');
+
+        expect(get('settled').payload.exitReason).toBe('parked-early');
+        expect(theme.start).toHaveBeenCalledTimes(1);
+        expect(theme.cleanup).not.toHaveBeenCalled();
+        expect(manager.pendingThemeInstance).toBe(theme);
+        expect(manager.hiddenBuildState('forest')).toBe('parked');
+        driver.stop();
+    });
+
+    it('builds nothing where pipelines cannot be created async', async () => {
+        vi.useFakeTimers();
+        const driver = installFrameDriver();
+        const theme = makeWarmTheme(makeBackendClass(), driver);
+        const manager = makeManager(theme); // no backend prototype preloaded
+
+        await expect(manager.buildThemeBehindLive('forest')).resolves.toBe(false);
+        expect(theme.start).not.toHaveBeenCalled();
+        expect(manager.hiddenBuildState('forest')).toBeNull();
+        driver.stop();
+    });
+
+    it('lets the suspended theme go unless it is the one named', async () => {
+        const { driver, theme, manager } = await arrange();
+        await runUntilSettled(manager.prewarmTheme('forest', { behindLive: {} }));
+        expect(manager.pendingThemeInstance).toBe(theme);
+
+        expect(manager.releaseSuspendedThemeUnless('forest')).toBe(false);
+        expect(manager.pendingThemeInstance).toBe(theme);
+        expect(manager.releaseSuspendedThemeUnless('ocean')).toBe(true);
+        expect(manager.pendingThemeInstance).toBeNull();
+        expect(manager.hiddenBuildState('forest')).toBeNull();
+        expect(manager.releaseSuspendedThemeUnless('ocean')).toBe(false); // nothing is held
+        driver.stop();
+    });
+
+    it('remembers the theme a build displaced, and puts it back when the build was never entered', async () => {
+        const { driver, manager } = await arrange();
+        manager.activeThemeName = 'ocean'; // the player's own, suspended when the mode began
+        manager.pendingThemeName = 'ocean';
+        await runUntilSettled(manager.prewarmTheme('forest', { behindLive: {} }));
+        expect(manager.pendingThemeName).toBe('forest');
+        expect(manager.hiddenBuildDisplaced).toBe('ocean');
+        // Let go for another pick whose build never came: only the name is left, and it is the orb's.
+        expect(manager.releaseSuspendedThemeUnless('aurora')).toBe(true);
+        expect(manager.activeThemeName).toBe('forest');
+
+        vi.spyOn(manager.themeAccess, 'canUse').mockReturnValue(true);
+        const switchTheme = vi.spyOn(manager, 'switchTheme').mockResolvedValue('ocean');
+        await expect(manager.endHiddenBuilds()).resolves.toBe('ocean');
+        expect(switchTheme).toHaveBeenCalledWith('ocean', true);
+        expect(manager.hiddenBuildDisplaced).toBeNull();
+        await manager.endHiddenBuilds(); // owed once
+        expect(switchTheme).toHaveBeenCalledOnce();
+        driver.stop();
+    });
+
+    it('keeps the first displaced theme through a second build, and falls back when it may not be used', async () => {
+        const { driver, manager } = await arrange();
+        manager.activeThemeName = 'ocean';
+        manager.pendingThemeName = 'ocean';
+        await runUntilSettled(manager.prewarmTheme('forest', { behindLive: {} }));
+        manager.releaseSuspendedThemeUnless('aurora');
+        await runUntilSettled(manager.prewarmTheme('forest', { behindLive: {} })); // picked again, built again
+        expect(manager.hiddenBuildDisplaced).toBe('ocean');
+
+        vi.spyOn(manager.themeAccess, 'canUse').mockReturnValue(false);
+        vi.spyOn(manager.themeAccess, 'getRestoreTheme').mockReturnValue('aurora');
+        const switchTheme = vi.spyOn(manager, 'switchTheme').mockResolvedValue('aurora');
+        await manager.endHiddenBuilds();
+        expect(switchTheme).toHaveBeenCalledWith('aurora', true);
+        driver.stop();
+    });
+
+    it('owes no way back when nothing was built, after a selection, or for the boot warm', async () => {
+        const { driver, manager } = await arrange();
+        const switchTheme = vi.spyOn(manager, 'switchTheme');
+        await manager.endHiddenBuilds(); // nothing was built behind a scene
+        expect(switchTheme).not.toHaveBeenCalled();
+
+        manager.activeThemeName = 'ocean';
+        manager.pendingThemeName = 'ocean';
+        await runUntilSettled(manager.prewarmTheme('forest', { behindLive: {} }));
+        expect(manager.hiddenBuildDisplaced).toBe('ocean');
+        // The orb is entered (or a theme picked in Settings): its own scope or the pick settles it.
+        await runUntilSettled(manager.switchTheme('forest', true));
+        expect(manager.hiddenBuildDisplaced).toBeNull();
+        switchTheme.mockClear();
+        await manager.endHiddenBuilds();
+        expect(switchTheme).not.toHaveBeenCalled();
+        driver.stop();
+    });
+
+    it('displaces nothing in the boot warm', async () => {
+        const { driver, manager } = await arrange();
+        manager.activeThemeName = 'ocean';
+        manager.pendingThemeName = 'ocean';
+        await runUntilSettled(manager.prewarmTheme('forest'));
+        expect(manager.pendingThemeName).toBe('forest');
+        expect(manager.hiddenBuildDisplaced).toBeNull();
+        driver.stop();
+    });
+});

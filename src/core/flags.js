@@ -205,6 +205,16 @@ export const FLAG_REGISTRY = [
         reader: 'flags',
     },
     {
+        name: 'pickedOrbThemeBuild',
+        default: true,
+        purpose: 'the picked Odyssey orb\'s theme is built hidden behind the resting map while its card is open, and '
+            + 'Play resumes it, instead of the build standing 0.2-1.6 s under the entry\'s shut gate with its stalls in '
+            + 'the gate\'s passage (src/ui/odyssey/odyssey-picked-theme-build.js); rollback =0',
+        kind: 'refactor',
+        graduationBar: 'delete after one release with no report of the map hitching while an orb\'s card is open',
+        reader: 'flags',
+    },
+    {
         name: 'themeDeviceAtRest',
         default: true,
         purpose: 'Odyssey hands an orb\'s theme a GPU device made while the map rested, or at the click, instead of '

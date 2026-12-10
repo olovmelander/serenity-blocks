@@ -232,6 +232,13 @@ export const GENERAL_URL_PARAMETERS = [
         'src/ui/infinity/ascent/ascent-sky-stage.js',
     ),
     sharedFlag(
+        'pickedOrbThemeBuild',
+        'Performance',
+        'Build the picked orb\'s theme behind the resting Odyssey map, so Play resumes it instead of building it.',
+        'Odyssey: the map with an orb\'s card open, and the orb entry after it',
+        'src/ui/odyssey/odyssey-picked-theme-build.js',
+    ),
+    sharedFlag(
         'clearedOrbThemeLetGo',
         'Performance',
         'Let a cleared orb\'s theme go while the Odyssey map rests, not under the next orb\'s gate.',

@@ -52,6 +52,7 @@ const NEIGHBOUR_DELAY_MS = 420;
  *   currentThemePrefetchPromise?: Promise<unknown> | null,
  *   levelThemePrefetchTimer?: ReturnType<typeof setTimeout> | null,
  *   _themeWarmups?: OdysseyThemeWarmups,
+ *   _pickedThemeBuild?: { isBusy?: () => boolean } | null,
  * }} OdysseyThemePrefetchMode
  */
 
@@ -204,6 +205,8 @@ export class OdysseyThemeWarmups {
         if (!mode.isActive || !mode.isInBoardView || mode.isEnteringLevel || mode._boardReturnOperation
             || isOdysseyWorldInterlude(mode)) return false;
         if (mode.boardController?.isQuietForSpeculativeWork?.() !== true) return false;
+        // The picked orb's theme is being built behind the map: a guess waits for it.
+        if (mode._pickedThemeBuild?.isBusy?.() === true) return false;
         const manager = themeManagerOf(mode);
         if ((manager?.inFlightThemeLoads?.size ?? 0) > 0) return false;
         return (mode.transitionManager?.prefetchRecords?.size ?? 0) === 0;

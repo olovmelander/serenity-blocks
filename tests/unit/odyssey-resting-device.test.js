@@ -8,6 +8,7 @@ import {
 import {
     getThemeDeviceSpareStats, primeThemeDevice, resetThemeDeviceSpareForTests,
 } from '../../src/rendering/theme-device-spare.js';
+import { OdysseyPickedThemeBuild } from '../../src/ui/odyssey/odyssey-picked-theme-build.js';
 
 /** An OdysseyMode-shaped object on the map, quiet unless told otherwise. */
 function fakeMode(overrides = {}) {
@@ -248,6 +249,36 @@ describe('Odyssey resting device', () => {
         keeper.stop();
     });
 
+    it('waits while the picked orb\'s theme is built behind the map, then takes a quiet dwell of its own', async () => {
+        const mode = fakeMode();
+        let busy = true;
+        mode._pickedThemeBuild = { isBusy: () => busy, hasInHand: () => false };
+        const { keeper, state } = keeperFor(mode);
+        keeper.start();
+        await vi.advanceTimersByTimeAsync(20000);
+        expect(state.primed).toBe(0);
+        busy = false;
+        await vi.advanceTimersByTimeAsync(QUIET_DWELL_MS - 300);
+        expect(state.primed).toBe(0);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(state.primed).toBe(1);
+        expect(keeper.stats.atRest).toBe(1);
+        keeper.stop();
+    });
+
+    it('asks for no device at the entry of an orb whose theme is built or being built behind the map', async () => {
+        const mode = fakeMode({ quiet: false });
+        mode._pickedThemeBuild = { isBusy: () => false, hasInHand: (name) => name === 'geode' };
+        const { keeper, state } = keeperFor(mode);
+        keeper.start();
+        expect(keeper.entryStarting('geode')).toBe(false);
+        expect(state.primed).toBe(0);
+        expect(keeper.entryStarting('koi-pond')).toBe(true);
+        expect(state.primed).toBe(1);
+        expect(keeper.stats.atEntry).toBe(1);
+        keeper.stop();
+    });
+
     it('does nothing once stopped', async () => {
         const mode = fakeMode();
         const { keeper, state } = keeperFor(mode);
@@ -288,6 +319,45 @@ describe('Odyssey resting device', () => {
             endOdysseyRestingDevice(mode);
             expect(mode._restingDevice).toBeNull();
             expect(getThemeDeviceSpareStats()).toMatchObject({ onHold: false, holdHandsOut: false, held: true });
+        });
+
+        it('puts a builder for the picked orb\'s theme on the map, and takes it off again', async () => {
+            vi.stubGlobal('window', { location: { search: '' } });
+            installFakeGpu();
+            const mode = fakeMode();
+            beginOdysseyRestingDevice(mode);
+            const first = mode._pickedThemeBuild;
+            expect(first).toBeInstanceOf(OdysseyPickedThemeBuild);
+            expect(first.stopped).toBe(false);
+            beginOdysseyRestingDevice(mode); // begun twice: the first builder is stopped, not left running
+            const second = mode._pickedThemeBuild;
+            expect(first.stopped).toBe(true);
+            expect(second).not.toBe(first);
+            endOdysseyRestingDevice(mode);
+            expect(second.stopped).toBe(true);
+            expect(mode._pickedThemeBuild).toBeNull();
+        });
+
+        it('with the picked orb\'s build rolled back, has no builder and keeps the keeper', async () => {
+            vi.stubGlobal('window', { location: { search: '?pickedOrbThemeBuild=0' } });
+            installFakeGpu();
+            const mode = fakeMode();
+            beginOdysseyRestingDevice(mode);
+            expect(mode._pickedThemeBuild).toBeNull();
+            expect(mode._restingDevice).toBeInstanceOf(OdysseyRestingDevice);
+            expect(mode._restingDevice.entryStarting('geode')).toBe(true);
+            endOdysseyRestingDevice(mode);
+        });
+
+        it('with the keeper rolled back whole, still builds the picked orb\'s theme behind the map', async () => {
+            vi.stubGlobal('window', { location: { search: '?themeDeviceAtRest=0&clearedOrbThemeLetGo=0' } });
+            installFakeGpu();
+            const mode = fakeMode();
+            beginOdysseyRestingDevice(mode);
+            expect(mode._restingDevice ?? null).toBeNull();
+            expect(mode._pickedThemeBuild).toBeInstanceOf(OdysseyPickedThemeBuild);
+            endOdysseyRestingDevice(mode);
+            expect(mode._pickedThemeBuild).toBeNull();
         });
 
         it('keeps a spare made on the menu for the first orb', async () => {

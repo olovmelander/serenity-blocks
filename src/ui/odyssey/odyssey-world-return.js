@@ -85,6 +85,7 @@ export async function returnToOdysseyWorld(mode, returnOptions = {}) {
                 // its theme for a quick way back in.
                 if (Number.isFinite(mode._orbJustCleared)) {
                     mode._restingDevice?.clearedOrbLeft(mode.deps?.themeManager?.getSuspendedTheme?.());
+                    mode._pickedThemeBuild?.orbCleared(mode._orbJustCleared); // and it is not built again
                 }
 
                 await mode.onStop(options);

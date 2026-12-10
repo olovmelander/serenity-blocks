@@ -822,7 +822,7 @@ export class OdysseyMode extends BaseGameMode {
         // Reset level metrics
         this._resetLevelMetrics();
         this.isEnteringLevel = true;
-        this._restingDevice?.entryStarting(); // the theme's device, if the map never rested: before the gate moves
+        this._restingDevice?.entryStarting(levelConfig.theme?.primary); // a device at the click, if it needs one
         this.pendingThemeFullReadyPromise = null;
         this._clearNeutralThemeFallbackBackdrop({ immediate: true });
         this._clearLevelThemePrefetchTimer();

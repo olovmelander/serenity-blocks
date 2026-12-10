@@ -609,7 +609,12 @@ icons compiled one icon of four, and the rest under the gate of a session's firs
      Measured: a second entry, where the theme is already built, takes 2.31-2.52 s against 3.0-3.6 s
      (§5). A build must not hitch the map while the card is open: it runs under the same budget the
      covered build uses, and the step is measured on the map's frames as well as on the entry's.
-     Look at Neon District's 424 ms wait first: it may be one fault of its own.
+     Look at Neon District's 424 ms wait first: it may be one fault of its own. **Done (§14,
+     sixth part): with an orb's card open a second or more, its entry is the ceremony alone,
+     2.3-2.8 s where it was 2.8-3.7 s, and the gate stands shut a tenth of a second. The build's
+     cost is on the still map behind the card instead, and it is listed there. The journey's own
+     flow and a Play within a second of the pick are not reached. Neon District's wait was not
+     looked at.**
 
 **4. The first seconds of the map.** The trace of a warm load names four things (§3), and the
 background compiles are not among them. In order: make the post chain's nine pipelines
@@ -1693,6 +1698,185 @@ which adds `--lookShot=1` (in play, scroll up the well with real wheel input, ca
 `look-orb<N>.png` and log the look's diagnostics) and the phase `infinity`
 (`--phases=infinity "--series=infinity" --infinitySecs=9000`: Infinity from the menu, with the
 device log).
+
+### Step 3, sixth part: the picked orb's theme is built behind the map
+
+**What it was.** An orb's theme was built under its entry's gate. The gate stood shut for the
+build alone, 0.3-1.4 s in the eight entries below, and the build's stalls were the stalls under
+the gate (§5). The map already loaded the picked orb's theme when its card opened; it built
+nothing.
+
+**What changed.** `src/ui/odyssey/odyssey-picked-theme-build.js`. Once an orb the player may enter
+has been picked and the map has been quiet for 0.3 s (drawn, no glide, no scroll or tap, frames in
+budget, its own chapters built, no entry, return or interlude), the orb's theme is built hidden
+behind the map and parked (`ThemeManager.buildThemeBehindLive`). Play resumes it, and the entry
+is its ceremony alone. The build is the boot warm (`prewarmTheme`) run with the in-play switch's
+recipe, which was written to leave the scene in front its frames: 8 ms of node builds a task,
+sliced between frames, every pipeline created asynchronously, settled by the clock.
+
+- One build a pick. Another theme still paused from the last orb is let go first, and the build
+  waits a quiet dwell of its own after that: one stop of the GPU process a rest, as in the third
+  and fourth parts.
+- Play pressed while the theme builds parks the build as far as it got. The entry's own switch
+  resumes it under the shut gate and builds the rest there, as it always did. Picking another
+  orb or moving the map parks it the same way: nothing is built while the map moves.
+- The orb just cleared is left alone: its theme was let go on purpose.
+- The map's keeper waits while a theme builds, and asks for no device at the click of an orb
+  whose theme is built or being built. A hover's guess waits too.
+- A theme built here and never entered is not the player's. When the mode is left with no orb
+  entered, the theme the build displaced comes back (`ThemeManager.endHiddenBuilds`); an orb that
+  was entered ends through its scope, as before.
+- The map must be on the WebGPU backend: only there is every pipeline created off the frame.
+
+Rollback: `?pickedOrbThemeBuild=0`.
+
+**Three faults found on the way, each by measuring.**
+
+- *The map's adaptive quality read the build's frames as the map's.* The first cut cost the map
+  a step of resolution at every build (render scale 1 to 0.9, pixel ratio 1.25 to 1.13), and
+  the step recompiled the map's output pass synchronously: 19.6 ms on the GPU process's main
+  thread inside a 58 ms gap (`z21-pick-3f`, traced). The builder holds the adaptive quality out
+  (`OdysseyBoardController.holdAdaptiveQuality`) from the build's start until two seconds after
+  it: pixel ratio 1.25 after every pick and every return since.
+- *Built on through the closing gate, the build put its stalls in the gate's passage.* The first
+  cut let a build in flight go on after Play, to use the 0.83 s the gate takes to close. With
+  Play 0.6 s after arriving, Wolfhour's closing gate had seven gaps of 21-46 ms and Moonlit
+  Greenhouse's four, where the gate closes without one (`z24`, `z25`; the table below). The
+  build is parked at the click instead.
+- *A theme built and never entered would have stayed.* The build takes the one suspended place
+  the menu's paused theme had. Leaving Odyssey without entering an orb ended no scope, so nothing
+  put the player's theme back: the menu would have resumed the orb's. Checked in the game
+  (`z32-menuback-3f4` against `-off`): the theme manager ends in the same state both ways, the
+  menu's own theme parked.
+
+**Measured: the entry** (240 Hz, High, the same eight orbs, each orb's card open five seconds
+before Play; `z22-pick-3f2-off` rolled back; with the change `z22-pick-3f2`, `z26-pick-3f2-b`,
+`z29-pick-3f3` and, on the final build, `z33-pick-3f4`). Every theme was built and parked before
+Play in all four runs.
+
+| Orb | Theme | Reveal begins, ms after the click: rolled back | With (four runs) | Play begins, s: rolled back | With | Frame time lost before the reveal, ms: rolled back | With |
+|---|---|---|---|---|---|---|---|
+| 3 | Geode | 1,426 | 985, 991, 979, 1,156 | 2.78 | 2.33, 2.42, 2.31, 2.55 | 221 | 104, 104, 104, 288 |
+| 8 | Koi Pond | 1,675 | 938, 925, 937, 947 | 3.40 | 2.75, 2.65, 2.76, 2.74 | 288 | 50, 29, 54, 42 |
+| 14 | Moonlit Greenhouse | 2,269 | 941, 944, 946, 936 | 3.68 | 2.32, 2.32, 2.31, 2.32 | 621 | 29, 29, 29, 42 |
+| 22 | Wolfhour | 1,265 | 943, 955, 926, 951 | 2.81 | 2.53, 2.54, 2.54, 2.56 | 241 | 46, 42, 50, 50 |
+| 30 | Nimbus Veil | 1,661 | 923, 924, 928, 940 | 3.20 | 2.52, 2.52, 2.52, 2.53 | 154 | 37, 38, 50, 37 |
+| 41 | Astral Weave | 1,151 | 939, 938, 938, 931 | 2.97 | 2.75, 2.74, 2.73, 2.74 | 163 | 37, 37, 38, 67 |
+| 52 | Voltage Storm | 1,512 | 934, 920, 949, 936 | 3.09 | 2.53, 2.54, 2.54, 2.52 | 121 | 42, 25, 46, 50 |
+| 58 | Neon Dusk | 1,483 | 928, 930, 927, 935 | 3.21 | 2.66, 2.75, 2.74, 2.74 | 221 | 38, 29, 42, 38 |
+
+The gate is shut at 0.84-0.87 s either way, so it now stands shut for 0.07-0.13 s (Geode 0.12-0.28 s)
+where it stood 0.3-1.4 s. Play begins 0.2-1.4 s sooner: what is left is the ceremony, whose length is
+the orb's own. Gaps over 20 ms from the click to play: 3-19 an entry rolled back; with the
+change one in 26 entries of 32, the blackout's own turn 0.81 s in (29-54 ms, as before). The six
+others are Geode's four (the session's first tall orb still builds its look-around sky under the
+gate: one or two more gaps of 21-25 ms in three runs, six more in the last, one of them 150 ms)
+and Neon Dusk's two, whose first second on screen stutters in some runs with the change and
+without it. No device is made or
+destroyed in any entry. The last run was taken with the editor in front and drawing (a tenth of
+the GPU); the three before it on an idle machine.
+
+**The same entry as the display presents it** (traced, `z34-trace-enter-3f4` and `-off`: every
+frame the display compositor drew, from the click until a second after play begins). The numbers
+above are the page's frames, and a stall of the page's main thread is in them; the gate is drawn
+off that thread and goes on through it.
+
+| Entry | Gaps over 9 ms between presented frames | Over 20 ms | Worst, ms |
+|---|---|---|---|
+| Moonlit Greenhouse, rolled back | 41 | 8 | 37 |
+| Moonlit Greenhouse, with | 18 | 0 | 17 |
+| Wolfhour, rolled back | 32 | 2 | 41 |
+| Wolfhour, with | 28 | 0 | 14 |
+
+So the one gap left in the page's series is not on the screen. The blackout's turn is one task
+of 56 ms on the page's main thread (Moonlit Greenhouse); the GPU process is idle through it and
+the display presents a frame every 4-7 ms throughout. With its theme built, an entry is presented
+without a gap over 20 ms from the click to play, in both entries traced. The longest left, 17 ms,
+is at the reveal's first frame.
+
+**Measured: what the build costs the map** (the five seconds with the card open, the same runs).
+The build begins 0.4-1.9 s after the map arrives at the orb.
+
+| Orb | Theme | The build, ms | Frames over 11.4 ms: with (rolled back) | Gaps over 20 ms | Worst gap, ms | Frame time lost, ms |
+|---|---|---|---|---|---|---|
+| 3 | Geode | 533-594 | 20-24 (11) | 4-6 (3) | 33-38 (21) | 292-326 (138) |
+| 8 | Koi Pond | 755-897 | 18-23 (0) | 3-5 (0) | 33-38 (8) | 247-301 (0) |
+| 14 | Moonlit Greenhouse | 1,516-1,632 | 53-73 (1) | 10-19 (0) | 33-62 (12) | 718-861 (8) |
+| 22 | Wolfhour | 475-581 | 10-21 (0) | 6-10 (0) | 46-63 (11) | 242-417 (7) |
+| 30 | Nimbus Veil | 846-977 | 11-19 (7) | 2-10 (2) | 29-42 (33) | 158-325 (105) |
+| 41 | Astral Weave | 281-325 | 8-12 (1) | 1 (0) | 27-38 (13) | 104-134 (8) |
+| 52 | Voltage Storm | 668-738 | 9-13 (0) | 2-4 (0) | 29-33 (9) | 129-162 (4) |
+| 58 | Neon Dusk | 613-680 | 8-18 (1) | 2-5 (0) | 33 (8) | 121-271 (0) |
+
+This is the price, and it is the same work that stopped the gate before: for the 0.3-1.6 s a
+theme builds, the still map behind the card runs at 88-202 frames a second instead of 240
+(Moonlit Greenhouse and Wolfhour at about a hundred), with gaps of 21-63 ms among them. Traced for Moonlit Greenhouse (`z21-pick-3f`, `orb14-pick`): the
+page's main thread in tasks of 8-17 ms (the budgeted node builds, 0.8 s in all) and the GPU
+process's main thread 0.55 s in tasks of 6-22 ms (62 shader modules of 4-16 ms each among them).
+Wolfhour's worst are its own: one batch of 37 ms of shader compiling and one unlabelled pipeline
+made synchronously (14 ms; whose it is was not proven), both under the gate before. Each window
+also holds one gap of 27-38 ms 1.2-1.9 s after the build parks: the keeper making the next spare device, which
+rolled back falls after the return instead. The build was not thinned out to spread the cost: a
+short dense burst behind a card was judged better than a long mild one, and the two were not
+measured against each other.
+
+**Measured: Play pressed early.** A build begins about a second after the pick at the earliest,
+so a quick Play meets a theme not yet begun, or half built.
+
+| Run | Play, after arriving | Themes building at the click (parked before it) | Frames over 11.4 ms in the closing gate, orb by orb | Gaps over 20 ms there | Play begins, s |
+|---|---|---|---|---|---|
+| Rolled back (`z22-pick-3f2-off`) | 5 s | none | 1, 0, 0, 0, 1, 0, 0, 0 | 0, 0, 0, 0, 1, 0, 0, 0 | 2.78, 3.40, 3.68, 2.81, 3.20, 2.97, 3.09, 3.21 |
+| First cut, built on through the gate (`z24-pick600-3f2`) | 0.6 s | 5 (0) | 2, 0, 28, 10, 0, 9, 1, 5 | 0, 0, 4, 7, 0, 1, 0, 1 | 2.87, 3.41, 2.92, 2.55, 3.29, 2.76, 2.52, 2.66 |
+| First cut (`z25-pick1200-3f2`) | 1.2 s | 4 (3) | 1, 1, 39, 1, 0, 0, 1, 1 | 0, 0, 5, 0, 0, 0, 0, 0 | 2.88, 2.75, 2.40, 2.53, 2.52, 2.74, 2.54, 2.74 |
+| Parked at the click (`z27-pick600-3f3`) | 0.6 s | 5 (0) | 2, 4, 21, 1, 1, 0, 1, 3 | 0, 0, 2, 0, 0, 0, 0, 0 | 2.76, 3.08, 3.10, 2.89, 2.53, 2.86, 2.53, 2.76 |
+| Parked at the click (`z28-pick1200-3f3`) | 1.2 s | 5 (2) | 1, 0, 3, 0, 1, 0, 1, 0 | 0, 0, 1, 0, 0, 0, 1, 0 | 2.88, 2.76, 3.08, 2.54, 2.54, 2.76, 2.99, 2.76 |
+
+Parked at the click, the closing gate is close to what it is rolled back: four gaps over 20 ms
+in sixteen entries (21, 21, 21 and 29 ms) where the first cut had eighteen (to 46 ms). What is
+left is a theme's own start, which cannot be stopped half-way: Moonlit Greenhouse's, when Play
+came a tenth of a second after its build began, is the 21 frames of 12-17 ms. The price of
+parking is the time the gate takes to close, which the first cut built in: a theme half built at
+the click enters up to 0.7 s later than it did there (Moonlit Greenhouse 2.40 s against 3.08 s),
+and still sooner than rolled back (3.68 s). An entry whose build had not begun is as it was.
+
+**The session's first orb** (`z30-first-3f3`, `z32-menuback-3f4`, and `-off`; nothing clicked).
+The arrival picks the journey's orb. The map's own pipelines are quiet 3.7-4.1 s after the map
+is live; the orb's theme begins to build at 4.6-4.9 s and is parked at 5.1-5.6 s, after the
+menu's paused theme has been let go. Play pressed in the first five seconds of a session enters
+as before.
+
+**The look** (`z31-shots-3f3`). The page captured while the theme builds behind the map and at
+the end of the five seconds, at orbs 3, 14 and 22: the map and the card, nothing of the theme.
+In play Geode, Moonlit Greenhouse and Wolfhour are whole. The console differs by one line an
+orb, `Pre-warming theme (hidden)`.
+
+**What it does not reach.**
+
+- The journey's own flow: Continue from a cleared orb rides the rail to the next and enters it
+  without a rest on the map, so that theme is still built under its gate. The ride is the map
+  moving, which is where nothing is built.
+- Play pressed within about a second of arriving at an orb, or in the first five seconds of a
+  session.
+- A player who looks at one card after another: every pick that rests a second lets the theme
+  before go (its device: one stop of 25-49 ms on the still map) and builds the next. One theme
+  is held at a time, as before. Left for the menu without an orb entered, the menu's theme is
+  built again there, where it was only resumed.
+- The map on the WebGL2 backend, and a renderer whose pipelines cannot be created off the frame.
+
+**To read it again:** `bash tools/queue-a6.sh ody-step3f4 <run> --fps=240 --quality=High
+--phases=start,orb --orbs=3,8,14,22,30,41,52,58 --startTail=3000 --gpuHooks=0 --cleared=1
+--exitRest=8000 "--series=pick|enter|exit" --pick=5000` (`--pick=600` or `1200` for a quick
+Play; add `--query=pickedOrbThemeBuild=0` for the rollback), read with `node tools/ody-picks.mjs
+<runs>`: per orb the build, the map's frames with the card open, the closing gate, and the
+entry. The display's own frames: add `--trace=orb14-enter,orb22-enter` and read each trace with
+`node --max-old-space-size=14000 tools/trace-presented.mjs <trace.json> --from=0 --to=3400
+"--name=^Display::DrawAndSwap$"`. `queue-a6.sh` runs `tools\ody-feel21.mjs`, which adds `--pick=<ms>`: the travel to an orb
+picks it, as a click on it does, so the window opens on arrival and the fixed rest is dropped.
+`queue-a7.sh` runs `tools\ody-feel22.mjs`, which adds `--firstOrb=1` (the start phase polls when
+the map's pipelines go quiet and when the arrival's orb is built), `--menuBack=1` with it (the
+theme manager's state on the menu before, on the map, and after leaving again, with pictures of
+both menus) and `--pickShot=1` (pictures while a theme builds, at the end of the window and in
+play; they cost frames, so not for the numbers).
 
 ### What is left in play
 
