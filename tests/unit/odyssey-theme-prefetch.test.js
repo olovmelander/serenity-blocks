@@ -136,6 +136,18 @@ describe('Odyssey map theme warm-ups', () => {
         expect([...manager.themeInstances.keys()]).toEqual(['forest', 'reef']);
     });
 
+    it('waits while the picked orb\'s theme is being built behind the map', async () => {
+        const { mode, board, transitions } = createMode();
+        let busy = true;
+        mode._pickedThemeBuild = { isBusy: () => busy };
+        hover(mode, board, 3);
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(transitions.prefetchLevelTheme).not.toHaveBeenCalled();
+        busy = false;
+        await vi.advanceTimersByTimeAsync(500);
+        expect(warmedNames(transitions)).toEqual(['reef']);
+    });
+
     it('lets the orbs the cursor only crosses go', async () => {
         const { mode, board, transitions } = createMode();
         const crossed = hover(mode, board, 2);
@@ -287,5 +299,16 @@ describe('OdysseyBoardController.isQuietForSpeculativeWork', () => {
         fresh.isQuietForSpeculativeWork();
         expect(fresh._bgGateBlockedSince).toBe(0);
         expect(blocked._canRunBackgroundTask()).toBe(true);
+    });
+
+    it('tells a player moving the map from frames that are only slow', () => {
+        expect(createBoard().isPlayerMovingMap()).toBe(false);
+        // Slow frames are not the player: work that slows the map's frames itself asks this.
+        expect(createBoard({ frameMsEma: 40 }).isPlayerMovingMap()).toBe(false);
+        expect(createBoard({ lastInteractionAt: performance.now() }).isPlayerMovingMap()).toBe(true);
+        const gliding = createBoard({ cameraController: { isAnimating: true, travelModel: { inputVelocity: 0 } } });
+        expect(gliding.isPlayerMovingMap()).toBe(true);
+        const scrolling = createBoard({ cameraController: { isAnimating: false, travelModel: { inputVelocity: 0.5 } } });
+        expect(scrolling.isPlayerMovingMap()).toBe(true);
     });
 });

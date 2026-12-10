@@ -26,6 +26,7 @@ function createMode({ cleared = null, nextUnlocked = true, reducedMotion = false
             themeManager: { suspendThemes: vi.fn(), getSuspendedTheme: vi.fn(() => PAUSED_THEME) },
         },
         _restingDevice: { clearedOrbLeft: vi.fn() },
+        _pickedThemeBuild: { orbCleared: vi.fn() },
         levelRegistry: { getNextLevel: vi.fn((id) => ({ id: id + 1 })) },
         odysseyState: { isLevelUnlocked: vi.fn(() => nextUnlocked) },
         boardController: {
@@ -101,11 +102,20 @@ describe('coming back out of an orb', () => {
         await returnToOdysseyWorld(mode);
         expect(mode.deps.themeManager.suspendThemes).toHaveBeenCalledOnce();
         expect(mode._restingDevice.clearedOrbLeft).not.toHaveBeenCalled();
+        expect(mode._pickedThemeBuild.orbCleared).not.toHaveBeenCalled();
+    });
+
+    it('tells the map\'s theme builder which orb was cleared, so its theme is not built again', async () => {
+        const { mode } = createMode({ cleared: 14 });
+        await returnToOdysseyWorld(mode);
+        expect(mode._pickedThemeBuild.orbCleared).toHaveBeenCalledOnce();
+        expect(mode._pickedThemeBuild.orbCleared).toHaveBeenCalledWith(14);
     });
 
     it('comes back without a keeper on the map (both pieces of its work rolled back)', async () => {
         const { mode } = createMode({ cleared: 14 });
         mode._restingDevice = null;
+        mode._pickedThemeBuild = null;
         expect(await returnToOdysseyWorld(mode)).toBe(true);
     });
 

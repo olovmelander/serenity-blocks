@@ -245,6 +245,21 @@ describe('Odyssey collection presentation scope', () => {
         expect(mode._odysseyThemeScope).toBeNull();
     });
 
+    it('puts the player\'s theme back when the mode ends with no orb entered', async () => {
+        const manager = { endOdysseyThemeScope: vi.fn(), endHiddenBuilds: vi.fn().mockResolvedValue('forest') };
+        const mode = { deps: { themeManager: manager } };
+        // A picked orb's theme may stand built behind the map: it was never the player's.
+        await releaseOdysseyThemeAccess(mode);
+        expect(manager.endHiddenBuilds).toHaveBeenCalledOnce();
+        expect(manager.endOdysseyThemeScope).not.toHaveBeenCalled();
+        // An orb that was entered ends through its scope, which restores by itself.
+        const scope = {};
+        mode._odysseyThemeScope = scope;
+        await releaseOdysseyThemeAccess(mode);
+        expect(manager.endOdysseyThemeScope).toHaveBeenCalledWith(scope);
+        expect(manager.endHiddenBuilds).toHaveBeenCalledOnce();
+    });
+
     it('does not create permission or start a theme for a stale entry', async () => {
         const beginOdysseyThemeScope = vi.fn();
         const mode = { deps: { themeManager: { beginOdysseyThemeScope } } };

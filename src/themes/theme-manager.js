@@ -147,6 +147,13 @@ export class ThemeManager {
         this.prewarmCancelGeneration = 0;
         /** The instance a background pre-warm is building or running; an entry adopts it. */
         this.prewarmingInstance = null;
+        /**
+         * The theme a build behind a live scene took the suspended place of (buildThemeBehindLive),
+         * until a theme is selected again: what comes back if that build is never entered
+         * (endHiddenBuilds).
+         * @type {string | null}
+         */
+        this.hiddenBuildDisplaced = null;
         this.isDisposed = false;
         this.themeAccess = new ThemePlaybackAccess(themeCollection);
         this.themeRuntimeContext = null;
@@ -1011,6 +1018,7 @@ export class ThemeManager {
         // same-name click. resumeThemes() uses this token to avoid publishing a
         // stale theme after an awaited fresh load.
         this.themeIntentGeneration += 1;
+        this.hiddenBuildDisplaced = null; // a selection: nothing built behind a scene is owed a way back
 
         if (!this.isTransitioning
             && !this.switchDrainPromise
@@ -1932,11 +1940,18 @@ export class ThemeManager {
      * activeTheme check alone let a menu-theme warm build and compile behind the live map
      * (a 1.9 s freeze 4 s after the reveal, measured 2026-10-19).
      *
+     * `behindLive` is that case done on purpose (buildThemeBehindLive): the theme is built with
+     * the in-play switch's recipe, so the scene in front keeps its frames, and parked as soon as
+     * it is quiet by the clock. It is parked early, as far as it got, when `behindLive.parkNow()`
+     * says so or a switch to this very theme is waiting (the entry resumes it under its cover
+     * and the rest builds there).
+     *
      * @param {string} themeName
      * @param {{ maxWarmMs?: number, postWarmFrames?: number, asyncTailMs?: number,
      *   isThemeBusy?: ((theme: object) => boolean)|null,
      *   standDown?: (() => boolean)|null,
-     *   onPhase?: ((phase: string, payload: object) => void)|null }} [options]
+     *   onPhase?: ((phase: string, payload: object) => void)|null,
+     *   behindLive?: { parkNow?: (() => boolean)|null }|null }} [options]
      * @returns {Promise<boolean>} true if the theme ended up warm + parked
      */
     async prewarmTheme(requestedTheme, {
@@ -1946,10 +1961,13 @@ export class ThemeManager {
         isThemeBusy = null,
         standDown = null,
         onPhase = null,
+        behindLive = null,
     } = {}) {
         const themeName = resolveThemeId(requestedTheme);
         if (!themeName || this.isTransitioning) return false;
         if (this.isPackagedWindowsSafeMode()) return false;
+        // Behind a live scene nothing may compile synchronously: no async sessions, no build.
+        if (behindLive && !this.canUseAsyncLoadingSurface()) return false;
         // Only pre-warm from the idle/suspended menu state — never over a live theme, and never
         // while a mode entry is building one (it is not published as active until it is built).
         if (this.activeTheme || !this.themesSuspended || this.activationsInFlightTotal > 0) return false;
@@ -2021,7 +2039,14 @@ export class ThemeManager {
                 // Synchronous: null unless the backend prototype was preloaded, so the await
                 // structure (and the race-safety semantics) before theme.start are unchanged.
                 const session = this.isAsyncWarmEnabled()
-                    ? beginAsyncRenderPipelines(theme, { label: `prewarm:${themeName}` })
+                    ? beginAsyncRenderPipelines(theme, {
+                        label: `prewarm:${themeName}`,
+                        ...(behindLive ? {
+                            buildBudgetMs: SWITCH_BUILD_BUDGET_MS,
+                            asyncCompositeWhileHidden: true,
+                            sliceBuilds: readFlag('switchSlicedBuilds', true),
+                        } : null),
+                    })
                     : null;
                 if (theme.buildsPipelinesAsync === true) this._rememberAsyncTheme(themeName);
                 else session?.onEngaged(() => this._rememberAsyncTheme(themeName));
@@ -2068,8 +2093,19 @@ export class ThemeManager {
                     // the scene graph to stop growing (deferred rIC subsystems finished).
                     const startedAt = performance.now();
                     let stableFrames = 0;
+                    let stableSince = startedAt;
                     let lastCount = -1;
+                    const parkEarly = () => {
+                        if (!behindLive) return false;
+                        // A synchronous renderer has nothing more to gain from frames behind the scene.
+                        if (!asyncActive || this.queuedSwitchRequest?.themeName === themeName) return true;
+                        try { return behindLive.parkNow?.() === true; } catch (e) { return false; }
+                    };
                     for (;;) {
+                        if (parkEarly()) {
+                            exitReason = 'parked-early';
+                            break;
+                        }
                         const elapsed = performance.now() - startedAt;
                         if (elapsed >= maxWarmMs) {
                             // Async: allow a bounded tail while pipelines are still in flight.
@@ -2105,9 +2141,15 @@ export class ThemeManager {
                         } else {
                             stableFrames = 0;
                             lastCount = count;
+                            stableSince = performance.now();
                         }
                         if (asyncActive) {
-                            if (stableFrames >= 30 && session.isQuiet(12) && !isBusy(theme)) {
+                            const quiet = behindLive
+                                ? stableFrames >= SWITCH_STILL_MIN_FRAMES
+                                    && performance.now() - stableSince >= SWITCH_STILL_MS
+                                    && session.isQuietFor(SWITCH_QUIET_MS)
+                                : stableFrames >= 30 && session.isQuiet(12);
+                            if (quiet && !isBusy(theme)) {
                                 exitReason = 'quiet';
                                 break;
                             }
@@ -2121,7 +2163,8 @@ export class ThemeManager {
                     // compile through the real render path (post pipelines are NOT covered by
                     // compileAsync(scene) — they compile on the first post.render()). The async
                     // path already requested them from the live loop above.
-                    for (let i = 0; !asyncActive && i < postWarmFrames && !this.activeTheme; i += 1) {
+                    const legacyWarm = !asyncActive && !behindLive; // behind a live scene: parked as it is
+                    for (let i = 0; legacyWarm && i < postWarmFrames && !this.activeTheme; i += 1) {
                         // eslint-disable-next-line no-await-in-loop
                         await withTimeout(
                             nextFrame(),
@@ -2132,7 +2175,7 @@ export class ThemeManager {
                     }
 
                     // Final compile sweep for stragglers (legacy path only).
-                    if (!asyncActive
+                    if (legacyWarm
                         && typeof theme.renderer?.compileAsync === 'function'
                         && theme.scene
                         && theme.camera) {
@@ -2211,6 +2254,11 @@ export class ThemeManager {
                 throw new Error(`Theme "${themeName}" could not be paused after prewarm`);
             }
             assertPrewarmOwner('state publication');
+            // Behind a live scene the theme takes the place of one the player chose: remembered
+            // through any number of such builds, for endHiddenBuilds.
+            if (behindLive && this.hiddenBuildDisplaced === null) {
+                this.hiddenBuildDisplaced = this.pendingThemeName || this.activeThemeName || null;
+            }
             this.pendingThemeInstance = theme;
             this.pendingThemeName = themeName;
             this.activeThemeName = themeName;
@@ -2252,6 +2300,37 @@ export class ThemeManager {
                 this.drainQueuedThemeSwitch();
             }
         }
+    }
+
+    /**
+     * Build `themeName` hidden behind a live scene that is not a theme (Odyssey's map, with the
+     * picked orb's card open), and park it for the entry's quick resume. An orb's theme was
+     * built under the entry's gate: 0.2-1.6 s of every first entry, with the stalls of its
+     * build in the gate's passage (docs/ODYSSEY_PERF_AUDIT_2026-12-09.md §5). The recipe is the
+     * in-play switch's (runThemeActivation, `behind`): node builds under a budget and sliced
+     * between frames, every pipeline created async, the composite too while nobody sees it.
+     * @param {string} themeName
+     * @param {{ standDown?: (() => boolean)|null, parkNow?: (() => boolean)|null }} [conduct]
+     *   `standDown`: abandon and dispose the build; `parkNow`: park it as far as it got
+     * @returns {Promise<boolean>} whether the theme ended up parked
+     */
+    buildThemeBehindLive(themeName, { standDown = null, parkNow = null } = {}) {
+        return this.prewarmTheme(themeName, { standDown, behindLive: { parkNow } });
+    }
+
+    /**
+     * The mode whose scene themes were built behind is ending, and none of them was entered: the
+     * suspended theme (or only its name, if it was let go) is an orb's, not the player's. Put
+     * back the one the first of those builds displaced. A theme that was entered ends through
+     * its scope instead (endOdysseyThemeScope), and any selection in between settles the matter.
+     * @returns {Promise<unknown>} the theme now current
+     */
+    async endHiddenBuilds() {
+        const displaced = this.hiddenBuildDisplaced;
+        this.hiddenBuildDisplaced = null;
+        if (!displaced || this.isDisposed) return this.activeThemeName;
+        if ((this.pendingThemeName || this.activeThemeName) === displaced) return this.activeThemeName;
+        return this.switchTheme(this.themeAccess.canUse(displaced) ? displaced : this.themeAccess.getRestoreTheme(), true);
     }
 
     suspendThemes() {
@@ -2348,6 +2427,34 @@ export class ThemeManager {
         this.pendingThemeName = themeName;
         this.pendingThemeInstance = null;
         return true;
+    }
+
+    /**
+     * Let go of the suspended theme unless it is `requestedTheme`'s (the one about to be built
+     * or resumed): see releaseSuspendedTheme.
+     * @param {string} requestedTheme
+     * @returns {boolean} whether a theme was let go
+     */
+    releaseSuspendedThemeUnless(requestedTheme) {
+        if (!this.pendingThemeInstance) return false;
+        if ((this.pendingThemeName || this.activeThemeName) === resolveThemeId(requestedTheme)) return false;
+        return this.releaseSuspendedTheme();
+    }
+
+    /**
+     * Where a hidden build of `requestedTheme` stands while themes are suspended: 'building' (a
+     * pre-warm of it is in flight), 'parked' (started and paused, the one a resume takes: built,
+     * or as far as a build parked early got), or null.
+     * @param {string} requestedTheme
+     * @returns {'building' | 'parked' | null}
+     */
+    hiddenBuildState(requestedTheme) {
+        const themeName = resolveThemeId(requestedTheme);
+        if (!themeName || this.isDisposed || !this.themesSuspended || this.activeTheme) return null;
+        if (this.prewarmingInstance && this.prewarmingInstance.name === themeName) return 'building';
+        const theme = this.pendingThemeInstance;
+        return theme && this.pendingThemeName === themeName && theme.hasStarted === true
+            && this.isParkedThemeInstance(theme) ? 'parked' : null;
     }
 
     async resumeLatestThemeIntent(staleThemeInstance, staleThemeName) {

@@ -27,13 +27,19 @@
  * when the next one starts, as it always did. Nothing is requested or destroyed while an orb is
  * played. A spare left from the menu serves the session's first orb.
  *
+ * The picked orb's theme is built on the resting map too (odyssey-picked-theme-build.js, begun
+ * and ended here with the rest): while it builds nothing else is made or destroyed, and an
+ * entry into an orb whose theme is built, or being built, asks for no device at the click.
+ *
  * Rollback: ?themeDeviceAtRest=0 (the plain hold: each orb's theme makes its own device);
- * ?clearedOrbThemeLetGo=0 (a cleared orb's theme stays paused until the next theme starts).
+ * ?clearedOrbThemeLetGo=0 (a cleared orb's theme stays paused until the next theme starts);
+ * ?pickedOrbThemeBuild=0 (an orb's theme is built under its entry's gate).
  */
 import { readFlag } from '../../core/flags.js';
 import {
     getThemeDeviceSpareStats, holdThemeDeviceSpare, primeThemeDevice,
 } from '../../rendering/theme-device-spare.js';
+import { OdysseyPickedThemeBuild } from './odyssey-picked-theme-build.js';
 import { isOdysseyWorldInterlude } from './odyssey-world-interlude.js';
 
 /** How often the map is looked at while there is work for a rest. */
@@ -55,6 +61,7 @@ export const SETTLE_MS = 3000;
  *   boardController?: { isQuietForSpeculativeWork?: () => boolean } | null,
  *   deps?: { themeManager?: { releaseSuspendedTheme?: (only?: object) => boolean } | null },
  *   _restingDevice?: OdysseyRestingDevice | null,
+ *   _pickedThemeBuild?: OdysseyPickedThemeBuild | null,
  * }} OdysseyRestingDeviceMode
  */
 
@@ -122,12 +129,17 @@ export class OdysseyRestingDevice {
         this.themeToLetGo = !this.stopped && this.letsThemesGo && theme ? theme : null;
     }
 
-    /** An orb is being entered: if no spare is held or on its way, ask now, before the gate moves. */
-    entryStarting() {
+    /**
+     * An orb is being entered: if no spare is held or on its way, ask now, before the gate moves.
+     * Not for a theme that needs none: one built, or being built, behind the map.
+     * @param {string | null} [themeName] the entered orb's theme
+     */
+    entryStarting(themeName = null) {
         this.quietSince = null;
         this.backSince = null;
         this.themeToLetGo = null; // the next theme's start resumes it or lets it go
         if (this.stopped || !this.makesDevices || this.inHand()) return false;
+        if (this.mode._pickedThemeBuild?.hasInHand(themeName) === true) return false;
         this.stats.atEntry += 1;
         this.prime();
         return true;
@@ -161,6 +173,12 @@ export class OdysseyRestingDevice {
             return;
         }
         if (this.backSince === null) this.backSince = now;
+        // The picked orb's theme is being built behind the map: one piece of work at a time.
+        if (this.mode._pickedThemeBuild?.isBusy() === true) {
+            this.quietSince = null;
+            this._schedule(POLL_MS);
+            return;
+        }
         const letGo = this.themeToLetGo !== null;
         if (!letGo && (!this.makesDevices || this.inHand())) {
             this.quietSince = null;
@@ -204,6 +222,9 @@ export function beginOdysseyRestingDevice(mode) {
     const makesDevices = readFlag('themeDeviceAtRest', true);
     const letsThemesGo = readFlag('clearedOrbThemeLetGo', true);
     holdThemeDeviceSpare(true, { handOut: makesDevices });
+    mode._pickedThemeBuild?.stop();
+    mode._pickedThemeBuild = readFlag('pickedOrbThemeBuild', true) ? new OdysseyPickedThemeBuild(mode) : null;
+    mode._pickedThemeBuild?.start();
     if (!makesDevices && !letsThemesGo) return;
     mode._restingDevice = new OdysseyRestingDevice(mode, { makesDevices, letsThemesGo });
     mode._restingDevice.start();
@@ -216,5 +237,7 @@ export function beginOdysseyRestingDevice(mode) {
 export function endOdysseyRestingDevice(mode) {
     mode._restingDevice?.stop();
     mode._restingDevice = null;
+    mode._pickedThemeBuild?.stop();
+    mode._pickedThemeBuild = null;
     holdThemeDeviceSpare(false);
 }

@@ -1806,6 +1806,17 @@ export class OdysseyBoardController {
         return this._isInteractionIdle() && this._isScrollIdle() && this._isFrameHealthy();
     }
 
+    /**
+     * Whether the player is moving the map now: a glide, a scroll, or a tap in the last moments.
+     * For work that must stop while the map moves but whose own cost shows in the map's frames
+     * (ui/odyssey/odyssey-picked-theme-build.js), so without isQuietForSpeculativeWork's
+     * frame-health term.
+     * @returns {boolean}
+     */
+    isPlayerMovingMap() {
+        return !(this._isInteractionIdle() && this._isScrollIdle());
+    }
+
     _canRunBackgroundTask() {
         if (this._disposed) return false;
         // A parked board waits (audit 2026-10-18): while an orb is entered or played the board

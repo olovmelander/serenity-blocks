@@ -14,6 +14,9 @@ export async function releaseOdysseyThemeAccess(mode) {
     mode._odysseyThemeCommittedToken = null;
     if (mode.transitionManager) mode.transitionManager.themeAccessScope = null;
     if (scope) await mode.deps?.themeManager?.endOdysseyThemeScope?.(scope);
+    // No orb was entered, yet a picked orb's theme may stand built behind the map
+    // (ui/odyssey/odyssey-picked-theme-build.js): it is not the player's, and theirs comes back.
+    else await mode.deps?.themeManager?.endHiddenBuilds?.();
 }
 
 export async function activateOdysseyLevelTheme(mode, levelConfig, { isCurrent = () => true } = {}) {
