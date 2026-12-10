@@ -177,6 +177,16 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
     toggle('odysseyDeferSeamCompilesOff', 'Disables deferred transition compilation, '
         + 'restoring the pre-reveal barrier.'),
     parameter(
+        'odysseyHoldRevealCompiles',
+        'Holds the shader compilation left for after the map reveal until the loading cover has faded.',
+        '0 starts it as the map goes live; other values hold it',
+        'On',
+        '0',
+        {
+            scope: 'Odyssey map loading', sources: ['src/rendering/odyssey/OdysseyBoardController.js'],
+        },
+    ),
+    parameter(
         'odysseyOpeningSweep',
         'Opens the map at orb 1 and glides to the next orb to play when the mode starts.',
         '0 opens framed on that orb at once',
