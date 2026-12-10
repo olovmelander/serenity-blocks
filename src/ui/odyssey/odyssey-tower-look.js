@@ -74,6 +74,23 @@ function createDirector(mode) {
 }
 
 /**
+ * The way in to a well that scrolls, while the gate still covers the screen
+ * (OdysseyMode.prepareLevelStart): the look's sky is built here, unseen, once a session.
+ * @param {any} mode @param {any} session
+ */
+export function prepareOdysseyTowerLook(mode, session) {
+    // The scene sets its Infinity camera up in its own create(), after this (usesOdysseyTowerLook
+    // reads it and would say no): the well's height against the rows on screen decides here.
+    const state = session?.gameState;
+    const scene = mode.boardScene;
+    const visibleRows = scene?.cameraSettings?.visibleRows || scene?.boardConfig?.rows || 20;
+    if (!state?.isInfinityMode || session.duel || (state.board?.length || 0) <= visibleRows) return false;
+    mode._towerLook ??= createDirector(mode);
+    mode._towerLook.prepareStage();
+    return true;
+}
+
+/**
  * Begin looking around this attempt's well, if it scrolls (OdysseyMode.beginLevelRun).
  * @param {any} mode @param {any} session
  */
