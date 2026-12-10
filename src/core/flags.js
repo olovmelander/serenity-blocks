@@ -185,6 +185,16 @@ export const FLAG_REGISTRY = [
         reader: 'flags',
     },
     {
+        name: 'lookSkySharedDevice',
+        default: true,
+        purpose: 'the look-around sky of a tall well (Odyssey\'s tall orbs, Infinity) borrows the session\'s warmed GPU '
+            + 'device when one is ready instead of making its own, which held the GPU process for 32-38 ms under the '
+            + 'gate of an Odyssey session\'s first tall orb (src/ui/infinity/ascent/ascent-sky-stage.js); rollback =0',
+        kind: 'refactor',
+        graduationBar: 'delete after a device log of a first tall orb entry shows no device made under the gate for one release',
+        reader: 'flags',
+    },
+    {
         name: 'clearedOrbThemeLetGo',
         default: true,
         purpose: 'back on the Odyssey map from a cleared orb, its theme is let go once the map rests instead of '

@@ -225,6 +225,13 @@ export const GENERAL_URL_PARAMETERS = [
         'src/rendering/mipmap-pipeline-warm.js',
     ),
     sharedFlag(
+        'lookSkySharedDevice',
+        'Performance',
+        'Run the look-around sky on the session\'s warmed GPU device, when one is ready, instead of a device of its own.',
+        'Odyssey\'s tall orbs, and Infinity after an Odyssey visit: the sky behind a well that scrolls',
+        'src/ui/infinity/ascent/ascent-sky-stage.js',
+    ),
+    sharedFlag(
         'clearedOrbThemeLetGo',
         'Performance',
         'Let a cleared orb\'s theme go while the Odyssey map rests, not under the next orb\'s gate.',
