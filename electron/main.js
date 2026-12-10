@@ -31,6 +31,7 @@ import { isPathInside } from './app-path.js';
 import { resolveDebugFlags } from './debug-flags.js';
 import { buildDebugToolsStatus } from './debug-tools.js';
 import { classifyGpuHealth } from './gpu-health.js';
+import { SHADER_CACHE_CONFIRM_MS, startShaderCache } from './gpu-shader-cache.js';
 import {
     decideDevToolsOpenRequest,
     getDevToolsOpenStrategy,
@@ -92,6 +93,20 @@ if (storeBuild) {
 const gotLock = !requestedSteamRestart && app.requestSingleInstanceLock();
 if (!gotLock) {
     app.quit();
+}
+
+// ---------------------------------------------------------------------------
+// Shader cache size (Windows): electron/gpu-shader-cache.js
+// ---------------------------------------------------------------------------
+// Before the app is ready, and only in the instance that will open a window.
+let shaderCache = null;
+if (gotLock) {
+    try {
+        shaderCache = startShaderCache({ app, userDataDir: app.getPath('userData') });
+        console.log(`[Electron] Shader cache: ${shaderCache.reason}`);
+    } catch (error) {
+        console.warn('[Electron] Shader cache left as it is:', error?.message || error);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -933,6 +948,8 @@ app.on('child-process-gone', (_event, details) => {
     diagnosticLog({
         type: 'child-process-gone', processType: details.type, reason: details.reason, exitCode: details.exitCode,
     });
+    // A GPU process that cannot start before this launch was confirmed: not with the launcher again.
+    if (details.type === 'GPU' && details.reason === 'launch-failed') shaderCache?.fail();
 });
 
 const launchRequests = [process.argv];
@@ -977,15 +994,23 @@ app.whenReady().then(async () => {
     // Load Steam AFTER window is visible — no startup delay
     mainWindow.webContents.once('did-finish-load', () => {
         if (!accountProfile) bootstrapSteam();
+        // Chromium ends the app at once when it cannot start a GPU process: a game still here
+        // some seconds after its page loaded started one.
+        setTimeout(() => shaderCache?.confirm(), SHADER_CACHE_CONFIRM_MS).unref?.();
+    });
+    diagnosticLog({
+        type: 'shader-cache', applied: shaderCache?.applied === true, reason: shaderCache?.reason || 'not-started',
     });
 }).catch((error) => {
     // Startup itself failed: say so instead of leaving a process with no window.
     console.error('[Electron] Startup failed:', error);
+    shaderCache?.release();
     dialog.showErrorBox('Serenity Blocks could not start', String(error?.stack || error));
     app.exit(1);
 });
 
 app.on('will-quit', () => {
+    shaderCache?.release();
     if (steamModule) {
         steamModule.cleanupSteam();
     }
