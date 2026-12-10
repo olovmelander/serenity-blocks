@@ -644,7 +644,13 @@ chapter 3 is about 380 ms of main-thread work when it is not sliced, §8). The l
 so the machinery works: these two chapters' first sight is prepared too late, or at once instead of in
 slices. A CPU profile of the stretch (`r23`) shows little script in the clusters, so read them with a
 trace (`--trace=travel --from=0.03 --to=0.06 --travel=3000`, and the same round 0.141: a trace holds
-3.7 s), then prepare what it names earlier: during the arrival's rest, in slices.
+3.7 s), then prepare what it names earlier: during the arrival's rest, in slices. **Begun (§14):
+the traces name the hoofed animals' footfall plans (a quarter of a second of work on the page's
+thread as the horses and the deer load, and again for the ibex), and they are planned in a Worker
+now (first part): the first travel through chapters 1 to 3 misses 7-9 refreshes against 23-27, and
+its worst frame is 21-25 ms against 58-63. Still to do, each named there: the clouds' shadows'
+first picture (the worst frame left), the herds' live compile, a slow wheel handler and a
+first-drawn set of objects at chapter 3.**
 
 **6. The load.** Warm, the first compiles are the largest part (0.46-0.49 s of 1.3 s); cold, the world
 (0.71-0.95 s) and the compiles (0.61-0.63 s). In order: which pipelines the compile span waits for
@@ -2525,6 +2531,92 @@ change that depends on the face needs both. The exact check: from the work tree,
 scripts/run-electron.mjs <face-check>/main.mjs "--tree=<work tree>" "--out=<face-check>/result.json"`
 (add `"--webgl=1"` for the WebGL2 backend), then `node <face-check>/read.mjs
 <face-check>/result.json`.
+
+### Step 5, first part: the herds' steps are planned off the page's thread
+
+**What it was.** The first travel of a session through chapters 1 to 3 (0 to 0.2 of the path in
+24 s, after ten seconds of rest) missed 21-29 refreshes, most of them in two places: 9-14 at the
+dive into chapter 2 (0.04-0.06 of the path, the worst frame 54-67 ms) and 6-10 at chapter 3's first
+sight (0.14-0.16, the worst 17-25 ms). The shader cache makes no difference to either (the same
+with 6 MiB and with 256), no pipeline is built on the frame, and the frames themselves are short
+(3-5 ms of work): something else holds the page's thread.
+
+A trace and a CPU profile of each place (`x2-*`) name it: the hoofed animals' **footfall plans**.
+A plan walks an animal through its whole loop, five minutes of hoof steps (`planFootfalls` in
+`odyssey-horse-band.js` and `odyssey-deer-herd.js`): 12-27 ms for each of the seven wild horses,
+6-14 ms for each of the five red deer, 8-11 ms for each of the four ibex. The herds load as the
+camera comes within 0.03 of their window, which is 0.05 of the path for the horses and the deer
+and 0.149 for the ibex: exactly the two places. The loaders planned one animal a task "so
+planning never holds a frame", but the tasks ran back to back: at the dive twelve tasks of
+7-41 ms, 245 ms of work in 0.3 s, and the page showed frames of 33, 67, 50, 33, 33, 21, 29 and
+25 ms while it did.
+
+**What changed.** The plans are made in a Worker (`composition/odyssey-footfall-plans.js`). A
+herd's schedules are built from its config alone and a plan reads, of the model, only where each
+foot stands under the body, so the worker is sent the config and those offsets, builds the same
+herd and plans the same steps (`odyssey-footfall-plan-core.js`; 27 KB of pure math, no renderer).
+Each plan comes back as it is done and is put on the page's own animal. The page's thread is the
+fallback, one animal a task as before: where there is no Worker, where it fails to start or stops
+answering (ten seconds), and for any animal whose plan did not come back.
+`?odysseyFootfallsOnMain=1` plans on the page as before.
+
+**Measured** (build `ody-step5a`, the 256 MiB cache, three launches each in turn; the page's own
+frame series, missed refreshes / worst frame in ms):
+
+| | The whole travel | The dive (0.04-0.06) | Chapter 3's first sight (0.14-0.16) | Frames drawn |
+|---|---|---|---|---|
+| Before (main, `ody-step4f`) | 25, 25 / 67, 54 | 14, 10 / 67, 54 | 6, 10 / 21, 21 | 5,958, 5,970 |
+| Plans on the page (the switch) | 27, 23, 23 / 58, 58, 63 | 12, 11, 11 / 58, 58, 63 | 6, 6, 5 / 21, 25, 21 | 5,977, 5,988, 5,977 |
+| Plans in the worker | **7, 9, 9 / 21, 25, 25** | **1, 3, 1** / 21, 25, 25 | **1, 2, 2 / 12, 13, 13** | 6,070, 6,069, 6,051 |
+
+In the 3 s window round the dive (`x4-trace-dive` against `x2-trace-dive`), the eight frames of
+21-67 ms are gone: five frames of 12-17 ms are left, three of them where the herds' materials are
+compiled.
+
+**Checked.** The job gives the page's own plans for every herd the game has (the wild horses, the
+red deer, the tarn's deer and the ibex: every step of every hoof equal, through a structured clone
+each way), and the page ends with a plan on every animal whatever the worker does (it fails, fails
+part of the way, says it failed, answers for another herd, never answers): 19 tests,
+`tests/unit/odyssey-footfall-plans.test.js`. Found by the first of them before anything ran in the
+game: the tarn deer's config carries a function (the distance to the water, which only the pose
+reads) and a function cannot be sent, so that herd would have fallen back to the page without a
+word. A config is sent as data, without its functions. Captures at the orbs that look at the
+animals (15 and 17: the horses and the deer; 25: the ibex), plans from the worker and from the
+page: the herds stand and walk the same (`x6-shots-*`).
+
+**What is left on this stretch, each named:**
+
+- **The clouds' shadows, the worst frame left (21-29 ms, in every run, at 0.0475 of the path).**
+  The picture of the clouds' shadows (`world/odyssey-cloud-shadows.js`) is first drawn in the frame
+  the climb into the world completes (`uClimb === 1` in the world's update), whole, and that frame
+  also works out the footprint of every cloud that throws a shadow, two facings each
+  (`cloudFootprint`, 0.15 ms each, 11-14 ms of the frame in the profile `x5-prof-pre`). The remedy,
+  not yet built: work the footprints out one a frame during the climb, once the shapes' distance
+  field has landed, so the first picture only stamps (about a tenth of the work). The picture
+  itself does not change, but it is the world's light: captures before and after.
+- **The herds' materials are compiled live** a few seconds after they load: three or four frames
+  of 12-21 ms (26-35 new buffers, 130-180 KB, three or four textures; about 40 ms of shader
+  building on the page's thread in a tenth of a second).
+- **At chapter 3's first sight:** one frame of 14-17 ms of which the wheel handler takes 13.7 in
+  the profile (`shouldHandleWheelEvent`; the probe drives the travel with wheel events and a
+  player's wheel pays the same: not yet read why it is slow there), the ibex's own load task
+  (9.5 ms, 6.8 of it the tops of the rocks they perch on), and one frame that makes 83 buffers and
+  58 bind groups (something drawn for the first time; 17 ms, and 18 ms on the display).
+
+**A trap in the reading.** The display's swaps (`Display::DrawAndSwap`) keep their rhythm through
+a stall of the page's thread: the compositor swaps the old picture again. The trace of the dive
+before the change shows no gap over 13 ms on the display while the page drew nothing new for
+67 ms. A stall of the page's thread is read from the page's own frame series (`--series=`); the
+display's trace shows what the GPU side holds.
+
+**To read it again:** the travel, `bash tools/queue-b1.sh ody-step5a p-s9 <run> --fps=240
+--quality=High --phases=start,travel --from=0 --to=0.2 --travel=24000 --startTail=10000
+--series=travel` with the large cache's switches (add `--query=odysseyFootfallsOnMain=1` for the
+plans on the page); per stretch, `phases.travel.bins` of `feel.json`. One place: `--from=0.045
+--to=0.07 --travel=3000` (the dive), `--from=0.14 --to=0.165` (chapter 3), `--from=0.03 --to=0.06
+--travel=3600` (the clouds' shadows), each with `--trace=travel --traceBufferKb=600000` or
+`--cpuprofile=travel`. The captures: `--fps=60 --phases=start,orb --orbs=15,17,25 --pick=9000
+--pickShot=1 --play=300 --startTail=1500` writes `pick-orb<N>-end.png`.
 
 ### What is left in play
 

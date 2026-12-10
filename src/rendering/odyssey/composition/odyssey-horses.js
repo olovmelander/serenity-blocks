@@ -31,6 +31,7 @@ import {
 import { loadOdysseyGltfCached } from '../chapter-environments/shared/odyssey-gltf-loader.js';
 import { ODYSSEY_WORLD_SUN } from '../chapter-environments/shared/chapter-profile.js';
 import { odysseyWorldHeight } from '../world/odyssey-world-height.js';
+import { footfallRig, planHerdFootfalls } from './odyssey-footfall-plans.js';
 import {
     HORSE_DUST, ODYSSEY_HORSES, bandDustAt, buildBand, createHorseRig, gaitShares, horseRevealAt, planFootfalls,
     poseHorse,
@@ -438,14 +439,15 @@ export function createOdysseyHorses({
             if (models.horse.skeleton.length !== models.foal.skeleton.length) {
                 throw new Error('[Odyssey horses] the mare and the foal must share a bone count');
             }
-            // Every hoof's steps through the loop, planned once on the CPU: one horse a task, so
-            // planning never holds a frame.
-            await order.reduce((before, horse) => before.then(() => new Promise((resolve) => {
-                setTimeout(() => {
-                    planFootfalls([horse], rigs);
-                    resolve();
-                }, 0);
-            })), Promise.resolve());
+            // Every hoof's steps through the loop, planned once: off the page's thread, so planning
+            // never holds a frame (odyssey-footfall-plans.js).
+            await planHerdFootfalls({
+                kind: 'horses',
+                cfg: ODYSSEY_HORSES,
+                rigs: Object.fromEntries(MODELS.map((name) => [name, footfallRig(rigs[name])])),
+                animals: band,
+                planOne: (horse) => planFootfalls([horse], rigs),
+            });
             bones = models.horse.skeleton.length;
             row = (bones * 2) + EXTRA_TEXELS;
             data = new Float32Array(row * count * 4);

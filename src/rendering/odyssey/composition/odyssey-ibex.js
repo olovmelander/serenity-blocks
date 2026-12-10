@@ -30,6 +30,7 @@ import { loadOdysseyGltfCached } from '../chapter-environments/shared/odyssey-gl
 import { ODYSSEY_WORLD_SUN } from '../chapter-environments/shared/chapter-profile.js';
 import { odysseyWorldHeight } from '../world/odyssey-world-height.js';
 import { createDeerRig, planFootfalls, poseDeer } from './odyssey-deer-herd.js';
+import { footfallRig, planHerdFootfalls } from './odyssey-footfall-plans.js';
 import {
     ODYSSEY_IBEX, buildIbexHerd, createIbexGround, ibexRevealAt,
 } from './odyssey-ibex-herd.js';
@@ -309,13 +310,15 @@ export function createOdysseyIbex({
             model = parseOdysseyIbex(gltf.scene);
             rig = createDeerRig(model.skeleton);
             groundAt = createIbexGround(heightAt);
-            // Every hoof's steps through the loop, planned once, one animal a task.
-            await herd.reduce((before, animal) => before.then(() => new Promise((resolve) => {
-                setTimeout(() => {
-                    planFootfalls([animal], rig, /** @type {any} */ (cfg));
-                    resolve();
-                }, 0);
-            })), Promise.resolve());
+            // Every hoof's steps through the loop, planned once: off the page's thread, so planning
+            // never holds a frame (odyssey-footfall-plans.js; the ibex are planned as deer).
+            await planHerdFootfalls({
+                kind: 'deer',
+                cfg,
+                rigs: footfallRig(rig),
+                animals: herd,
+                planOne: (animal) => planFootfalls([animal], rig, /** @type {any} */ (cfg)),
+            });
             bones = model.skeleton.length;
             row = (bones * 2) + SHADOW_TEXELS;
             data = new Float32Array(row * count * 4);
