@@ -159,6 +159,7 @@ import {
     endPostTargetCompile,
     compileGroupThroughPost,
 } from './warmup/post-target-compile.js';
+import { createRevealHold } from './warmup/reveal-hold.js';
 
 // Chapter 6's own fog tone — the void the world recedes into. Not the live fog: see the note
 // at the call site for why fading toward the CURRENT sky brightened the world instead.
@@ -680,6 +681,10 @@ export class OdysseyBoardController {
         // live-loop path, so chapter 1 and the board do not share the driver with them.
         this.deferSeamCompiles = !readBooleanUrlFlag('odysseyDeferSeamCompilesOff')
             && readUrlValue('odysseyDeferSeamCompiles') !== '0';
+        // The compiles left for after the reveal wait for the loading cover to have faded
+        // (warmup/reveal-hold.js); ?odysseyHoldRevealCompiles=0 starts them as the map goes live.
+        this.holdRevealCompiles = readUrlValue('odysseyHoldRevealCompiles') !== '0';
+        this._revealHold = createRevealHold();
         // Item 2.11 (default ON; ?odysseyLiveCompile=0 falls back to the synchronous render-warm
         // alone): background chapters compile through the live-loop-safe compileAsync path
         // BEFORE their render-warm, so the warm creates no pipelines.
@@ -1554,7 +1559,7 @@ export class OdysseyBoardController {
         // compileAsync, which does not pay the real first-render compile + GPU upload). Fixes
         // the hitch for chapters 4-8 in every mode, and for the deferred chapters in fast-start.
         this._startBackgroundRenderWarm();
-        this._drainDeferredCompiles();
+        this._drainDeferredCompilesAfterReveal();
 
         trace.summary();
         console.log('[OdysseyBoard] Initialized successfully');
@@ -2157,6 +2162,9 @@ export class OdysseyBoardController {
     startDeferredBackgroundLoading({ delayMs = 0 } = {}) {
         // The reveal: from here on the live map compiles what it meets for the first time async.
         this._beginLiveAsyncPipelines();
+        // Called with no delay the loading cover has gone (the mode says so), or the wait for
+        // that is over: what was held for the reveal starts.
+        if (!(Number.isFinite(delayMs) && delayMs > 0)) this._revealHold.settle();
         if (this._disposed || !this.backgroundChapterLoadingEnabled || !this.environmentManager) return;
         if (this._backgroundChapterLoadingStarted) return;
 
@@ -3022,7 +3030,26 @@ export class OdysseyBoardController {
      *
      * NOT idle-gated, and in first-needed order: the corridor and the breach draw at the first
      * chapter transition, which a player can reach a second or two after the reveal, so they
-     * start immediately and One World (act-gated, a whole act away) follows.
+     * start first and One World (act-gated, a whole act away) follows.
+     *
+     * They start when the loading cover has faded, not as the map goes live under it: three's
+     * compile works in turns of 8 ms or more with one frame between, which made the whole
+     * 0.8 s fade stutter (warmup/reveal-hold.js; ?odysseyHoldRevealCompiles=0 for the old start).
+     * @private
+     */
+    _drainDeferredCompilesAfterReveal() {
+        if (!this.holdRevealCompiles || !this._deferredCompileGroups?.length) {
+            this._drainDeferredCompiles();
+            return;
+        }
+        this._revealHold.begin();
+        this._revealHold.wait().then((opened) => {
+            if (opened && !this._disposed && this.isActive) this._drainDeferredCompiles();
+        });
+    }
+
+    /**
+     * The queue itself: see _drainDeferredCompilesAfterReveal for when it starts.
      * @private
      */
     async _drainDeferredCompiles() {
@@ -6628,6 +6655,7 @@ export class OdysseyBoardController {
             clearTimeout(this._backgroundChapterLoadingTimer);
             this._backgroundChapterLoadingTimer = null;
         }
+        this._revealHold.dispose();
         this.prewarmQueue.length = 0;
         this.queuedPrewarmChapters.clear();
         this.isPrewarming = false;

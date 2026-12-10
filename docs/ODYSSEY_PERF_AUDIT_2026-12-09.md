@@ -626,7 +626,10 @@ seven timer tasks of 13-18 ms run back to back in the first 0.4 s: sized for 60 
 largest shader modules before the cover lifts, or not until the eye rests (one of 106 KB held the
 GPU thread 20.6 ms two seconds in); and let the cover's fade wait for steady frames as in step 2.
 Trace a cold load too: its gaps are larger (to 63 ms) and were not traced. Expected: no gap over
-20 ms after the cover lifts, cold or warm.
+20 ms after the cover lifts, cold or warm. **Begun (§14): the compile that made the cover's fade
+stutter now waits for the cover to be gone, and what a repeat launch pays was found: the
+browser's shader cache holds 6 MiB, so most shaders are compiled again at every launch. The
+post chain's nine pipelines and the background work are still to do.**
 
 **5. The approaches to chapters 2 and 3.** Each session's first pass at 0.043 and at 0.141 of the path
 hitches for a fifth of a second (gaps to 42 ms, a main-thread frame of 16-21 ms; the first sight of
@@ -2048,6 +2051,160 @@ a row, `--flowPress=<ms>` (Continue clicked that long after the sheet), `--flowM
 --max-old-space-size=14000 tools/trace-presented.mjs <trace.json> --from=0 --to=8200
 "--name=^Display::DrawAndSwap$" --gap=12`. The page's frame series is the page's: the map's ride
 is drawn by the page, a gate is not, so a gate is judged by the display's frames.
+
+### Step 4, first part: the cover fades over a quiet map
+
+**What a repeat launch really is.** Every load in §3 called "warm" was the first launch on a
+fresh copy of a used profile: the probe's queue copied the profile before each run. A profile that
+is kept, as a player's is, loads slower from its second launch on. On today's build (`3g4`,
+240 Hz, High; `s4a-start-3g4`, four launches in a row on one profile, and `s4f-base`, two more later):
+
+| Launch | Map live, ms after the click | world | compiles | warm-up |
+|---|---:|---:|---:|---:|
+| First on a new profile | 2,837 | 1,220 | 555 | 188 |
+| Five later ones | 2,082-2,204 | 302-338 | 830-876 | 174-219 |
+
+The world's bake is kept from the first launch on (0.9 s saved), and the compiles get 0.3 s
+longer, not shorter. The reason is the browser's own shader cache, which is the section after
+this one. All numbers below are from kept profiles.
+
+**What it was.** The map goes live under the loading cover, and the cover then fades for 0.87 s.
+In that fade the page presented 38-63 frames where the panel had room for 209, with 15-19 gaps
+over 20 ms and one to three over 50 (worst 71-92 ms), in every launch. A trace of one
+(`s4b-trace-start-3g4`) names the work:
+
+- The world of Act II is not drawn where the map opens, so its shaders are left out of the load
+  and compiled once the map is live (the "post-reveal" compile, since October). It starts in the
+  same task that makes the map live: the fade has it from its first frame to its last.
+- On the main thread: 557 ms of the fade's 870 are three's compile, which works for 8 ms or more
+  and then waits one frame, so the page presents a frame every 12-30 ms for as long as it runs.
+- On the GPU process's main thread: 251 ms creating 41 shader modules. The two fragment modules
+  of the world's ground (145 KB of WGSL each) take 47 and 44 ms, the next three 30, 23 and 21.
+  The display presents nothing while one is parsed: twelve gaps of 20-60 ms between presented
+  frames in the fade, which is the cover's own fade stepping, not only the map behind it.
+
+**What changed.** `src/rendering/odyssey/warmup/reveal-hold.js` and
+`OdysseyBoardController._drainDeferredCompilesAfterReveal`. The compile left for after the reveal
+now waits for the cover to be gone: the mode already tells the board so
+(`startDeferredBackgroundLoading()` with no delay, called when the cover's fade has ended), and
+that call opens the hold. If the call never comes the hold opens by itself after 2.5 s; a map
+that is left before then compiles nothing. A map brought up without a cover opens the hold as
+soon as it is shown. The focus on the level is finished before the cover fades, so the map the
+compile now runs over is standing still.
+
+Rollback: `?odysseyHoldRevealCompiles=0`.
+
+**Measured** (the same build with the change and rolled back, three launches each on one kept
+profile: `s4g-hold`, `s4g-off`; and with the world compiled under the cover instead,
+`?odysseyDeferSeamCompiles=0`: `s4d-nodefer`). The page's own frames; "lost" is the time over one
+frame's length in all gaps together.
+
+| | Rolled back | With the hold | The world compiled under the cover |
+|---|---|---|---|
+| Map live, ms after the click | 2,059-2,107 | 2,085-2,164 | 2,683-2,847 |
+| The fade (0.87 s): frames of 209 | 47-56 | 179-184 | 190-197 |
+| gaps over 20 ms / over 50 ms | 13-17 / 2 | 2-4 / 0 | 2 / 0 |
+| worst gap, ms | 58-79 | 29-33 | 29-33 |
+| lost, ms | 626-655 | 92-100 | 62-75 |
+| The two seconds after it: frames of 480 | 390-409 | 270-286 | 383-405 |
+| gaps over 20 ms / over 50 ms | 2-7 / 0 | 17-19 / 2-3 | 4-7 / 0 |
+| worst gap, ms | 34-38 | 54-63 | 33-46 |
+| lost, ms | 246-313 | 742-792 | 242-337 |
+
+**What it is and is not.** The hold does not remove the late frames: it moves them. The fade
+runs clean and the same work then costs the standing map its first 0.5-0.6 s (the sum of the two
+"lost" rows is about 0.9 s either way). The reason to take it is where they land: in a fade every
+pixel of the screen changes with every frame and a stepped fade shows; on a map at rest only the
+clouds and the water move. The load is the same length.
+
+On the display (`s4i-trace-hold` against `s4b`): no presented gap over 15 ms in the fade, where
+there were twelve of 20-60 ms; after the cover has gone, four of 29-62 ms and about nine of
+12-23 ms within 0.6 s.
+
+**The owner's choice.** The third column removes the late frames altogether, for 0.6 s more
+under the cover: nothing is left to compile when the map goes live. It is one switch today
+(`?odysseyDeferSeamCompiles=0`) and one line to make the default. Kept as it is because the plan's
+bar for the load (§11) is the other way; with the shader cache working (next section) the same
+choice costs 0.4 s and lands at today's load.
+
+**Found on the way, not done.**
+
+- *The cover itself stops just before it fades.* The post chain's nine pipelines are created
+  synchronously in the warm-up's first frame, 0.1-0.3 s before the map goes live: on the display
+  one stop of 108 ms and three of 27-36 ms, under the cover, whose own animation they stop. The
+  plan's first item for this step, still to do.
+- *Two seconds after the map goes live*, with or without the change: three or four gaps of
+  21-33 ms as the background loading begins (its timer is 1.8 s), and one of 33-42 ms where the
+  next orb's device is made (third part of step 3).
+- *A first launch* was not measured with the change: its compiles are of another size (the
+  driver's own cache is empty too).
+
+**To read it again:** `bash tools/queue-b1.sh ody-step4a <profile> <run> --fps=240 --quality=High
+--phases=start --startTail=6000 --series=start` (add `--query=odysseyHoldRevealCompiles=0` for the
+rollback, `--query=odysseyDeferSeamCompiles=0` for the third column), read with `node
+tools/ody-start.mjs runs/<run>...`: per launch the spans of the load, the pipelines created
+synchronously, and the page's frames under the cover, in the fade and in the two seconds after.
+`queue-b1.sh` keeps the profile between runs where `queue-a8.sh` copies a fresh one: launch it
+once before the runs that count. A trace: `--startTail=2500 --trace=start
+--traceBufferKb=600000`, then `tools/trace-presented.mjs` for the display's frames and
+`tools/trace-window-tasks.mjs <trace> --from=<ms> --to=<ms> --min=7 --kids=4
+--threads=CrGpuMain|CrRendererMain` for what each long task spent its time in.
+
+### What a repeat launch pays: the browser's shader cache holds 6 MiB
+
+**The fact.** The browser keeps the compiled form of every WebGPU shader (the driver compiler's
+output, which is the slow part of a pipeline) in a cache of its own, in the profile. That cache
+is 6 MiB, in memory and on disk, and the Odyssey map alone sends it 318 shader modules, 2.5 MB of
+WGSL. Read from the browser's source for the version the game ships (Electron 44.9.3) and then
+measured:
+
+- The game sends the same shaders at every launch: the 318 modules of two launches compared byte
+  for byte (`s4c-shaders`), 317 distinct, 2,512,833 characters, identical.
+- At start the browser pushes every stored entry through the 6 MiB memory cache, least recently
+  used out first, and a miss in memory is a miss: the disk is not asked again. What survives
+  depends on the order the entries come off the disk, which is why the first launch on a fresh
+  copy of a profile is fast and every later one slow.
+- A trace of a repeat launch counts it: about 260 of the map's 300 shader stages are compiled
+  again by the driver's compiler (8 s of worker-thread time across the cores), 29-33 are found
+  in the cache, and 680 compiled blobs are sent back to be stored again.
+
+**What it costs** (240 Hz, High, kept profiles; the size lifted to 256 MiB for the comparison,
+the game's code unchanged: `s9a-launcher`, and loaded from files as the packaged game is,
+`f1a-file` against `f2a-file-launcher`):
+
+| | 6 MiB, as shipped | 256 MiB |
+|---|---|---|
+| Map live, ms after the click | 2,059-2,204 | 1,685-1,780 |
+| compiles | 830-898 | 552-585 |
+| warm-up | 172-219 | 55-60 |
+| The fade, rolled back: gaps over 20 ms / worst | 13-19 / 58-92 ms | 8-13 / 33-42 ms |
+
+A repeat launch's load is 0.4 s shorter with the cache working, and the first frames after it
+lighter, because pipelines come back from the cache in a millisecond instead of being compiled.
+Every theme's build very likely pays the same way; that was not measured. The whole cache of a
+bench profile after two days of sessions is 75 MB.
+
+**The same three choices with the cache working** (`s9b-cache-hold`, `s9b-cache-off`,
+`s9b-cache-nodefer`, three launches each):
+
+| | Rolled back | With the hold | The world compiled under the cover |
+|---|---|---|---|
+| Map live, ms after the click | 1,661-1,693 | 1,659-1,666 | 2,056-2,122 |
+| The fade: frames of 209 | 92-110 | 180-188 | 194-200 |
+| gaps over 20 ms / worst gap, ms | 9-11 / 33-42 | 2-3 / 25-29 | 0-1 / 13-33 |
+| lost, ms | 437-475 | 67-92 | 17-50 |
+| The two seconds after it: frames of 480 | 401-410 | 318-330 | 400-405 |
+| gaps over 20 ms / worst gap, ms | 4 / 33-37 | 10-13 / 33-42 | 4-5 / 37-42 |
+| lost, ms | 233-267 | 546-596 | 250-262 |
+
+**Why it is not lifted here.** The size has a command-line switch, but the browser does not pass
+it on to the GPU process, where the memory cache lives: set in the app alone it changes nothing
+that lasts (measured: `s5a-cache256`, `s6b-switch-check`). The one way found that reaches the GPU process without
+unsandboxing it is a second switch meant for debugging. Whether the game should start with it is
+a decision of its own, so it is a change of its own: the next part.
+
+**For every number on this page:** a load measured on a freshly copied profile is the fast case.
+Quote a kept profile for "a repeat launch", and compare like with like.
 
 ### What is left in play
 
