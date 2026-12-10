@@ -12,10 +12,22 @@
  * not cover it. It is built when Infinity starts, one hidden frame compiles its single pipeline
  * off the compositor thread, and it is drawn only while the player looks around (the director
  * calls draw()); at rest it is hidden and costs nothing.
+ *
+ * PERF (audit 2026-12-09, §14 "the look-around sky borrows the session's device"). The sky made
+ * a GPU device of its own, and making one holds the browser's GPU process for 32-38 ms: in
+ * Odyssey under the gate of a session's first tall orb, where the passage streams. It now
+ * borrows the session's warmed device when one is ready (rendering/webgpu-device-warm.js: the
+ * one the Odyssey map and the charm icons run on, so in Odyssey always). It never asks for that
+ * device itself: Infinity entered before any Odyssey visit has none, and the sky makes its own
+ * as before. A renderer on the borrowed device is let go with releaseDisposedRenderer, which
+ * the device's never-settling `lost` promise would otherwise keep alive.
+ * Rollback: ?lookSkySharedDevice=0 (the sky's own device again).
  */
 import * as THREE from 'three/webgpu';
 import { AscentSkyWorld, SKY_TIERS } from './ascent-sky-world.js';
 import { beginAsyncRenderPipelines, preloadAsyncRenderPipelines } from '../../../rendering/async-render-pipelines.js';
+import { getWarmWebGpuDevice, releaseDisposedRenderer } from '../../../rendering/webgpu-device-warm.js';
+import { readFlag } from '../../../core/flags.js';
 import { eventBus, EVENTS } from '../../../events/event-bus.js';
 
 const INIT_TIMEOUT_MS = 6000;
@@ -28,19 +40,56 @@ function wantsWebGL() {
     return forced || !globalThis.navigator?.gpu;
 }
 
-/** @param {boolean} forceWebGL */
-async function initRenderer(forceWebGL) {
-    const renderer = new THREE.WebGPURenderer({ antialias: false, alpha: true, forceWebGL });
+/**
+ * Let a sky renderer go: disposed, then cut loose from its device (the session's device holds
+ * every renderer made on it through its `lost` promise).
+ * @param {any} renderer
+ * @returns {Promise<void>}
+ */
+export function releaseAscentSkyRenderer(renderer) {
+    if (!renderer) return Promise.resolve();
+    // r186: the device must not be released before disposal settles.
+    return Promise.resolve()
+        .then(() => renderer.dispose())
+        .catch((error) => {
+            console.warn('[AscentSky] renderer dispose failed:', error?.message || error);
+        })
+        .finally(() => releaseDisposedRenderer(renderer));
+}
+
+/**
+ * @param {boolean} forceWebGL
+ * @param {{
+ *   warmDevice?: () => any,
+ *   createRenderer?: (parameters: object) => any,
+ *   shareDevice?: boolean,
+ * }} [env] test seams
+ */
+export async function initAscentSkyRenderer(forceWebGL, {
+    warmDevice = getWarmWebGpuDevice,
+    createRenderer = (parameters) => new THREE.WebGPURenderer(parameters),
+    shareDevice = !forceWebGL && readFlag('lookSkySharedDevice', true),
+} = {}) {
     let timer;
+    let renderer = null;
+    const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('renderer init timed out')), INIT_TIMEOUT_MS);
+    });
     try {
-        await Promise.race([
-            renderer.init(),
-            new Promise((_, reject) => {
-                timer = setTimeout(() => reject(new Error('renderer init timed out')), INIT_TIMEOUT_MS);
-            }),
-        ]);
+        // The session's warmed device if one is ready (never asked for here, never waited for):
+        // without one three requests its own, as it always did.
+        const device = (shareDevice && !forceWebGL && warmDevice()) || null;
+        // three points a device's one uncaptured-error handler at the renderer made on it last.
+        // The sky is the short-lived renderer on this device: the handler goes back to the one
+        // that had it (the map's, the charm icons'), which reports the sky's errors too.
+        const errorsBefore = device?.onuncapturederror || null;
+        renderer = createRenderer({
+            ...(device ? { device } : {}), antialias: false, alpha: true, forceWebGL,
+        });
+        await Promise.race([renderer.init(), timeout]);
+        if (device && errorsBefore) device.onuncapturederror = errorsBefore;
     } catch (error) {
-        Promise.resolve(renderer.dispose()).catch(() => {});
+        releaseAscentSkyRenderer(renderer);
         throw error;
     } finally {
         clearTimeout(timer);
@@ -97,12 +146,12 @@ export class AscentSkyStage {
         const forceWebGL = wantsWebGL();
         let renderer = null;
         try {
-            renderer = await initRenderer(forceWebGL);
+            renderer = await initAscentSkyRenderer(forceWebGL);
         } catch (error) {
             if (!forceWebGL) {
                 console.warn('[AscentSky] WebGPU unavailable, using the WebGL2 backend:', error?.message || error);
                 try {
-                    renderer = await initRenderer(true);
+                    renderer = await initAscentSkyRenderer(true);
                 } catch (fallbackError) {
                     const why = fallbackError?.message || fallbackError;
                     console.warn('[AscentSky] no renderer, using the CSS veil:', why);
@@ -112,7 +161,7 @@ export class AscentSkyStage {
             }
         }
         if (this.disposed) {
-            if (renderer) Promise.resolve(renderer.dispose()).catch(() => {});
+            releaseAscentSkyRenderer(renderer);
             return false;
         }
         if (!renderer) {
@@ -233,7 +282,7 @@ export class AscentSkyStage {
         this.world = null;
         if (renderer) {
             renderer.domElement.remove();
-            Promise.resolve(renderer.dispose()).catch(() => {});
+            releaseAscentSkyRenderer(renderer);
         }
         this._useCss();
     }
@@ -255,10 +304,7 @@ export class AscentSkyStage {
         this.renderer = null;
         if (renderer) {
             renderer.domElement.remove();
-            // r186: the device must not be released before disposal settles.
-            Promise.resolve(renderer.dispose()).catch((error) => {
-                console.warn('[AscentSky] renderer dispose failed:', error?.message || error);
-            });
+            releaseAscentSkyRenderer(renderer);
         }
         this.container?.remove();
         this.container = null;
