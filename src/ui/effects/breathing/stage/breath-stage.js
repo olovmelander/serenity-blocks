@@ -21,6 +21,7 @@ import {
     beginAsyncRenderPipelines, preloadAsyncRenderPipelines,
 } from '../../../../rendering/async-render-pipelines.js';
 import { readFlag } from '../../../../core/flags.js';
+import { ensureUniformRangeCounters } from '../../../../rendering/three-uniform-update-ranges.js';
 import {
     createFramePacer, resetFramePacer, resolveTargetFps, shouldRenderAtTargetFps,
 } from '../../../../themes/theme-frame-pacer.js';
@@ -61,6 +62,9 @@ async function initRenderer(forceWebGL) {
     } finally {
         clearTimeout(timer);
     }
+    // three's uniform groups without the Set they fill and clear at every upload (dead tables in the
+    // old heap, freed only by a major collection: a burst of late frames under the breath).
+    if (readFlag('uniformRangeCounters', true)) ensureUniformRangeCounters(renderer);
     return renderer;
 }
 

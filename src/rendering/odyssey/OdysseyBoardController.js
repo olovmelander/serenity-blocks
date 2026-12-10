@@ -82,6 +82,7 @@ import {
 } from '../../themes/theme-frame-pacer.js';
 import { readFlag } from '../../core/flags.js';
 import { warmMipmapPipelines } from '../mipmap-pipeline-warm.js';
+import { ensureUniformRangeCounters } from '../three-uniform-update-ranges.js';
 import { ChapterThresholdDirector, getOdysseyThresholdProfile } from './transitions/ChapterThresholdDirector.js';
 import { getChapterProfile } from './chapter-environments/shared/chapter-profile.js';
 import { pickByQualityTier } from './chapter-environments/shared/odyssey-quality-tier.js';
@@ -3581,6 +3582,10 @@ export class OdysseyBoardController {
         // three's mipmap pipelines compiled off the GPU process's main thread before the chapters'
         // textures need them (two synchronous creations at every board start otherwise).
         if (readFlag('mipmapPipelineWarm', true)) warmMipmapPipelines(this.renderer);
+        // three's uniform groups without the Set they fill and clear at every upload: on the map that
+        // left 3-5 MB a second of dead tables in the old heap, and a major collection (a burst of late
+        // frames) 6-13 times a minute.
+        if (readFlag('uniformRangeCounters', true)) ensureUniformRangeCounters(this.renderer);
         // WAVE -1c — name the passes the timestamp pool measures. AFTER init(): the renderer
         // constructs its own default InspectorBase and calls its init() from inside the init
         // promise, so replacing the slot afterwards is the clean seam. Gated on the profile flag

@@ -185,6 +185,18 @@ export const FLAG_REGISTRY = [
         reader: 'flags',
     },
     {
+        name: 'uniformRangeCounters',
+        default: true,
+        purpose: 'three r187 uniform groups tell an already queued uniform from a cycle counter instead of a Set '
+            + 'filled and cleared at every upload (src/rendering/three-uniform-update-ranges.js): the Set left dead '
+            + 'tables in the old heap, and a major collection with a burst of late frames 6-13 times a minute on the '
+            + 'Odyssey map; rollback =0',
+        kind: 'refactor',
+        graduationBar: 'delete the flag after one release with no report of a stale uniform; delete the module when '
+            + 'three no longer keeps the Set (tests/unit/three-uniform-update-ranges.test.js fails then)',
+        reader: 'flags',
+    },
+    {
         name: 'switchSlicedBuilds',
         default: true,
         purpose: 'three r187: the hidden incoming theme of an in-play switch builds every new material between '

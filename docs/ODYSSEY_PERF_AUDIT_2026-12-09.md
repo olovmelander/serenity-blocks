@@ -1027,8 +1027,9 @@ and after, and no error.
   page and the orb's card is rendered again (82 elements restyled).
 - Runs of eight to thirteen missed refreshes on the map 1.6-4 s after leaving, in some returns
   (orb 22 in most runs; orbs 8, 30 and 41 in some), at no fixed time. They are the map's own
-  frames, not the return's, and they are not traced. Under a trace the map's script alone takes
-  about 2.8 ms of the 4.17 ms a frame has at 240 Hz (Koi Pond's return), so little is spare. Step 7.
+  frames, not the return's. Traced since: each is a major collection of the page's heap and the
+  browser's clean-up after it (the next two sections). Under a trace the map's script alone takes
+  about 2.8 ms of the 4.17 ms a frame has at 240 Hz (Koi Pond's return), so little is spare.
 - The stylesheets hold forty rules of the form `body:has(#<theme>.active) …` (each theme's look
   of the well). With them an element added to or taken from the page, anywhere, marks the stage
   and what those rules name in it for a new style pass: 130 times in the first 1.5 s of one
@@ -1036,6 +1037,200 @@ and after, and no error.
   of that is theirs alone is not measured. A `data-theme` attribute on the stage would say the
   same without it; not done here, since it touches every theme's rules.
 - The single gap about 2.2 s after leaving (§7) was not traced in this part.
+
+### What the bursts on the map and in play are: major collections
+
+The runs of eight to twenty-six missed refreshes at no fixed time (on the map 1.6-4 s after a
+return, and the bursts in play below) were traced on the build of the third part. The page's own
+work is the same through such a run: the same WebGPU calls and bytes a frame, read from a log of
+every call (`ody-feel8.mjs`; `t7a`, `t7b`). What every such run has in it is a **major collection
+of the page's script heap**: in the seven rests measured for this step, all 47 runs of three or
+more missed refreshes sit on one. On this machine a major collection is, in order (`t9p`):
+
+- marking on seven to nine worker threads for 18 ms (110 ms of their time), beside the renderer;
+- a pause of 5.7-5.9 ms on the page's thread, longer than a frame at 240 Hz;
+- then the browser's own collector, which owns what the page asked the browser for (canvas
+  textures, passes, command buffers, styles), cleans up on the page's thread in slices of 5-12 ms:
+  58 ms of them after 16 s of running, 184 ms after 28 s, 282 ms after 51 s. Every slice is longer
+  than a frame, so every slice is a missed refresh.
+
+Two kinds of garbage were told apart, with the heap read every frame (`--series`, read by
+`ody-rest.mjs`) and a sampled heap profile (`--heapprofile`, read by `heap-top.mjs`):
+
+- **What the game allocates dies young.** 60-85 MB a second on the map at rest, 28-33 in Koi
+  Pond's play. A young collection takes it away two or three times a second in 0.6-0.9 ms. On the
+  map at orb 22 the 82 MB/s are the horses' poses (18), the pond's birds (17.5), the deer and ibex
+  (12.4), the world's update (8.6), three's rendering (22.5) and a wrapper of ours round every draw
+  (2.9). None of it brings a major collection. It is left for a later step.
+- **What reaches the old heap brings the major collections**: 5.4 MB a second at orb 22, 2.9 at
+  orb 8, 0.75 in Koi Pond's play, every byte of it dead by the time it is collected. A profile of
+  only what outlives a young collection (`--heapMinor=0`, `t8g`) named one source for nearly all
+  of it: three's uniform groups.
+
+### Step 2, fourth part: three's uniform groups without their Set
+
+A uniforms group uploads only the uniforms that changed. three r187 tells "this one is already
+queued" from a Set that it fills per changed uniform and empties after every upload
+(`UniformsGroup._addedIndices`). The engine gives a Set a new table each time it is emptied and
+each time it grows, in the part of the heap where the old table lives. A group lives as long as
+its material, so after its first second every upload of every group left dead tables in the old
+heap: 578 uploads a frame at orb 22.
+
+**The change** (`src/rendering/three-uniform-update-ranges.js`): the two methods are replaced on
+three's own class. A group counts its upload cycles and a queued range carries the number of the
+cycle it was queued in, so "already queued" is a comparison of two numbers. The class is not
+exported: the module takes it from the first uniforms group a renderer binds. It is asked for
+wherever the game initialises a renderer (themes, the map, the breathing stage, the playground),
+has a switch (`?uniformRangeCounters=0`), and its test pins the text of the three methods it
+replaces and drives real groups through three's own update with and without it.
+
+**Measured** at the panel's rate on High. The map at rest for a minute (`t9a`-`t9e`), and for
+four minutes with the switch on and off on one build (`t9s`, `t9t`):
+
+| The map at rest | Before | The new build, switch off | After |
+|---|---|---|---|
+| Orb 22: dead memory left in the old heap, MB a second | 5.39 | 5.22 | **0.50** |
+| major collections in the minute | 6 | 11 | **2** |
+| allocated in all, MB a second | 74 | 82 | 65 |
+| missed refreshes in the minute | 35 | 35 | 47 |
+| Orb 8: dead memory left in the old heap, MB a second | 2.87 | | **0.73** |
+| major collections in the minute | 13 | | **5** |
+| missed refreshes in the minute | 28 | | 31 |
+| Orb 22, the last two minutes of four: major collections a minute | | 9.1 | **3.8** |
+| seconds from one to the next | | 4-11 | 15-16 |
+| missed refreshes a minute | | 49 | 50 |
+| missed refreshes beside one collection, median and most | | 5 and 9 | 12 and 15 |
+| how long such a run lasts, s | | 0.04-0.08 | 0.12-0.24 |
+| worst gap in it, ms | | 8.4-13.0 | 12.5-16.7 |
+
+| Play and the way back | Before | After |
+|---|---|---|
+| Koi Pond, the first 22 s of play (`t9k`, `t9l`): major collections | 2 | **0** |
+| missed refreshes, worst gap | 20, 16.7 ms | **1**, 8.4 ms |
+| dead memory left in the old heap, MB a second | 0.75 | 0.28 |
+| Eight returns twice (`t6b`/`t6d`, `t9g`/`t9h`): late frames of the map later than 0.4 s after the gate opened | 22, 35 | **6, 17** |
+| returns with a run of five or more of them | 3 of 16 | 1 of 16 |
+| late frames in the 0.4 s of the opening | 0, 0 | 1, 3 (single, 6.7-9.3 ms) |
+| the gate starts to open, ms after leaving (median) | 723, 720 | 730, 733 |
+
+**What it did and what it did not.** The collections are a third to two fifths of what they were,
+in play and on the map, and with them the marking threads and the pause. The bursts in play and
+after a return went with them in these runs. **On the map at rest the missed refreshes did not
+fall**: 50 a minute with the switch on and 49 with it off, of 14,400. They come as one run of
+twelve every sixteen seconds where they came as a run of five every six or seven: fewer and
+longer, and no better to the eye. A long play will show the same once its collections come.
+
+**Why: the clean-up is the browser's, and it is paid by the frame.** The slices after a collection
+are the browser's collector finalising what every presented frame left behind. It was then measured
+directly (`ody-feel10.mjs`, phase `sweep`): the page is made to collect, runs eight or ten
+seconds, is made to collect again, and the clean-up on its thread is read from a trace, with the
+growth of the browser's heap beside it. Two runs of the same thing agree within 0.1 µs a frame. The
+page's frame loops were then stopped one at a time, at orb 8 (`u1`-`u4`):
+
+| What runs | Clean-up, µs a frame | The browser's heap grows, KB a frame |
+|---|---|---|
+| Everything, as the player has it | 15.8-16.6 | 13.6 |
+| The same with the bloom switched off (two passes a frame for ten) | 10.2-10.5 | 8.6 |
+| Less the charm icons on the card (a renderer of their own, 30 frames a second) | 0.6-2.0 less | 0.7 less |
+| Less the board's game loop, hidden but running (one WebGL clear a frame) | 0.2-0.5 less | 0.15 less |
+| Nothing drawn: the page and its frame callbacks | 2.0 | 3.8 |
+
+**The map's own drawing is 12-14 of the 16 µs**, and most of that is its passes: the bloom's eight
+are 5.8 µs (0.72 each), the scene and the output pass another 1.5 at that rate, and the canvas's
+texture for the frame 2.5-2.7. A page with nothing but one kind of call
+(`oilpan-lab\lab2.mjs`, 2,400 frames or 20,000-200,000 calls, then a forced collection) says what
+each costs:
+
+| What the page asks for | Clean-up | Browser heap |
+|---|---|---|
+| A frame with nothing drawn | 0.16 µs | 0.57 KB |
+| The canvas's texture for the frame (`getCurrentTexture`) | 2.5 µs | 0.1 KB |
+| A render pass with its own encoder, command buffer and submit | 0.38-0.44 µs | 0.2-0.37 KB |
+| of that: the encoder 0.13 µs, its command buffer 0.12 µs | | |
+| A texture view | 0.16 µs | 0.2 KB |
+| A texture upload (`writeTexture`) | 0.07 µs | 0.26 KB |
+| Six frame callbacks | 0.21 µs | 1.1 KB |
+| A style written on one element, a frame | 0.34 µs | 2.1 KB |
+| A buffer write, a draw, a bind, a viewport, a submit | nothing | nothing |
+
+Depth, multisampling, timer queries and the clear colour change a pass's cost by less than a
+tenth. A pass in the game costs twice the lab's.
+
+At 240 frames a second 16 µs a frame are 3.9 ms of clean-up for every second drawn, whenever the
+collection comes: one every six seconds with 25 ms behind it, or one every sixteen with 60. A
+slice is 5 ms or more whatever it holds: a frame at 60 Hz has room for one, a frame at 240 Hz does
+not.
+
+**A reading withdrawn.** The first comparison with the bloom off (`t9q`, one natural collection
+each way) showed no difference, and this page said for an hour that the passes were not the bulk
+of it. A natural collection is too coarse a ruler. Forced, the bloom is a third.
+
+**Two things tried that do not help.** The engine can collect the browser's heap in small pieces
+at every young collection (`--js-flags=--cppgc-young-generation`): on this Electron the page never
+loads with it. And a forced collection is not free: at orb 8 after eight seconds it holds the
+page's thread for 50 ms (18 ms for the script heap, 31 ms of clean-up), so after a minute on the
+map about a quarter of a second.
+
+**The look.** Nothing a frame draws can change: the ranges queued, their order and the bytes sent
+are three's. Checked three ways. The test compares the ranges of real groups cycle by cycle with
+three's own. With every WebGPU call logged, ten seconds at orb 22 with the switch on and off sent
+the same 578 buffer writes and 50.1 KB a frame, 1.390 and 1.390 million writes in all (`t9m`,
+`t9n`). The gate's captures of step 2 on the new build (`t9-gate-shots-ody-step2d`) show the map,
+the theme and the interface as before, and the console holds the same eighteen kinds of message
+and no error.
+
+**What is left of this.**
+
+- The old heap still takes 0.5-0.7 MB a second on the map. 0.3 of it is two Maps of three's GPU
+  timer queries, which the map keeps on for its adaptive quality's GPU reading: an entry a pass a
+  frame, emptied four times a second, in the same way as the Set. The map reads only the last
+  frame of each batch, so timing one frame in sixty would do. That makes collections rarer still,
+  and by the paragraph above each then carries more clean-up: not done alone.
+- **The clean-up itself, which is now what a player at 240 Hz meets**: the map at half its rate
+  for 0.12-0.24 s every sixteen seconds, the worst gap 12.5-16.7 ms. Nothing large lowers it
+  without a change of look. three gives every pass an encoder and a command buffer of its own, and
+  one encoder for a chain is not safe (a buffer write between two passes is ordered by their
+  submits); the bloom's levels each read the one before, so they cannot share a pass. Stopping the
+  board's hidden loop and the idle loops of two renderers is right and small (under 1 µs). What is
+  left are choices for the owner, none started: the bloom drawn every second frame above 120 Hz
+  (2.9 µs a frame less, and a sixth of the map's GPU time); a collection asked for under the shut
+  gate of every orb in the packaged game, so that a visit and a play start clean (it costs the
+  quarter of a second above, unseen); or leaving it. Whether a panel of 120 or 144 Hz meets any of
+  it is not measured.
+- The game's own young garbage (the list above): two or three young collections a second of
+  0.6-0.9 ms on a frame of 4.17.
+- **In play, a well left to fill up runs late for seconds.** With nobody playing, from 24 s into
+  Koi Pond's play both builds missed 13-30 refreshes a second for five seconds, with no collection
+  in it (`t9l`): the well in danger, or the orb failing. Not traced. Step 8.
+
+**To read it again** (all in `C:\Users\olovm\bench-runs\odyssey-2026-12\`; the builds are
+`ody-step2c2` before and `ody-step2d` after, each with a `-nomin` twin for names in profiles):
+
+- `tools\ody-feel8.mjs`, queued by `bash tools/queue-q.sh <build> <run> <options>`: `--series=<window>`
+  keeps the time and the heap of every frame, `--heapprofile=<window>` a sampled heap profile
+  (`--heapMinor=0` for only what outlives a young collection), `--gpuHooks=0` leaves the WebGPU
+  calls unlogged. `tools\ody-feel9.mjs` (`queue-r.sh`) adds `--traceCats=<list>` for a trace of
+  chosen categories.
+- `node tools/ody-rest.mjs <run> <window>`: the collections of a window told apart, the old heap's
+  growth, the runs of missed refreshes and which collection each sits on.
+- `node tools/heap-top.mjs <heap profile>` (who allocates), `node tools/cpu-natives.mjs <cpu profile>`
+  (the browser calls a frame makes), `node tools/trace-gc.mjs <trace>` (the collectors' events and
+  the long tasks round each major collection; it reads a trace too large to parse whole).
+- `tools\ody-feel10.mjs` (`queue-s.sh`; made by `make-feel10.mjs`): `--phases=start,jump,sweep
+  --sweepCycles=base,charm,phaser,three,map --sweepMs=8000` measures the clean-up between two forced
+  collections and stops one frame loop a cycle (by the source of its callback, so it needs the
+  `-nomin` build); the phase `calls` counts every call a frame on the WebGPU, WebGL, canvas and
+  DOM interfaces.
+- `oilpan-lab\lab2.mjs`: the page of the second table, run with `node scripts/run-electron.mjs`
+  (`--only=<ops>`, `--jsflags=<engine flags>`).
+
+Four traps. The clean-up cannot be compared from natural collections (a handful a minute, each a
+different size): force one before and one after a fixed stretch. A log of every WebGPU call is
+itself the largest allocator in a heap profile: profile with `--gpuHooks=0`. A profile taken with
+`--heapMinor=0` also holds what was still in the young heap when it stopped (up to 25 MB): take
+the old heap's rate from `--series`. And the missed refreshes of a minute say little while a
+collection comes every six to sixteen seconds: compare collections and the runs beside them, over
+minutes.
 
 ### What is left in play
 
@@ -1053,5 +1248,5 @@ Across the eight runs of step 1, outside the first orb, play is not yet clean ev
 
 Orbs with no late frame in play: 3, 4, 3, 3 and 3 of eight before; 7, 4 and 5 of eight after. The
 bursts (bold) come in some runs and not in others, before and after alike, and two of the three runs
-with a burst in Koi Pond have one in Astral Weave too. Not traced: whether they are the themes' own
-or the machine's is the next thing to find.
+with a burst in Koi Pond have one in Astral Weave too. Traced since: they are major collections
+(the two sections above), which come when the old heap has filled, not at a point of the theme.
