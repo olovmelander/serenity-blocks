@@ -9,6 +9,7 @@ import {
     getThemeDeviceSpareStats, primeThemeDevice, resetThemeDeviceSpareForTests,
 } from '../../src/rendering/theme-device-spare.js';
 import { OdysseyPickedThemeBuild } from '../../src/ui/odyssey/odyssey-picked-theme-build.js';
+import { OdysseyJourneyThemeBuild } from '../../src/ui/odyssey/odyssey-journey-theme-build.js';
 
 /** An OdysseyMode-shaped object on the map, quiet unless told otherwise. */
 function fakeMode(overrides = {}) {
@@ -336,6 +337,20 @@ describe('Odyssey resting device', () => {
             endOdysseyRestingDevice(mode);
             expect(second.stopped).toBe(true);
             expect(mode._pickedThemeBuild).toBeNull();
+        });
+
+        it('ends a completion sheet\'s build with the mode, and lets the theme it holds go', async () => {
+            vi.stubGlobal('window', { location: { search: '' } });
+            installFakeGpu();
+            const releaseHeldTheme = vi.fn(() => true);
+            const mode = fakeMode({ deps: { themeManager: { releaseHeldTheme } } });
+            beginOdysseyRestingDevice(mode);
+            const sheetBuild = new OdysseyJourneyThemeBuild(mode, 'geode', 13, {});
+            mode._journeyThemeBuild = sheetBuild;
+            endOdysseyRestingDevice(mode);
+            expect(sheetBuild.stopped).toBe(true);
+            expect(mode._journeyThemeBuild).toBeNull();
+            expect(releaseHeldTheme).toHaveBeenCalledOnce(); // no entry is left to take it
         });
 
         it('with the picked orb\'s build rolled back, has no builder and keeps the keeper', async () => {

@@ -612,9 +612,11 @@ icons compiled one icon of four, and the rest under the gate of a session's firs
      Look at Neon District's 424 ms wait first: it may be one fault of its own. **Done (§14,
      sixth part): with an orb's card open a second or more, its entry is the ceremony alone,
      2.3-2.8 s where it was 2.8-3.7 s, and the gate stands shut a tenth of a second. The build's
-     cost is on the still map behind the card instead, and it is listed there. The journey's own
-     flow and a Play within a second of the pick are not reached. Neon District's wait was not
-     looked at.**
+     cost is on the still map behind the card instead, and it is listed there. A Play within a
+     second of the pick is not reached. Neon District's wait was not looked at. The journey's own
+     flow is reached from the completion sheet instead (§14, seventh part): Continue's entry
+     stands shut 0.06-0.10 s where it stood 0.3-1.3 s, and the build's cost is behind the
+     sheet.**
 
 **4. The first seconds of the map.** The trace of a warm load names four things (§3), and the
 background compiles are not among them. In order: make the post chain's nine pipelines
@@ -659,7 +661,9 @@ themes, then cut passes that can be merged. It reaches every theme in every mode
 the fleet's work more than with Odyssey's.
 
 **9. Measure what this audit did not** (§12), in this order: the journey flow from a finished orb to
-the next, real play with keys, the other tiers, the WebGL2 backend.
+the next, real play with keys, the other tiers, the WebGL2 backend. **The journey flow is measured
+(§14, seventh part): its stages, three faults, and two of them removed. A Continue across a
+chapter is not.**
 
 ### What to expect
 
@@ -672,7 +676,8 @@ pass's sense, and step 8 reaches past Odyssey to every mode.
 ## 12. Not measured in this audit
 
 - **Finishing an orb**: the goal moment, the results sheet, and going on to the next orb from it (the
-  journey flow). The probe enters from the map and leaves by `returnToBoard`.
+  journey flow). The probe enters from the map and leaves by `returnToBoard`. **Measured since
+  (§14, seventh part), with the probe clearing the orb through its goal's own counter.**
 - **Real play**: nobody pressed a key. The piece fell for 6 to 45 s; locks, clears, cascades and the
   themes' reactions to them were not exercised, nor duels and bot matches.
 - **The other tiers** (Minimal, Low, Medium, Ultra), the WebGL2 backend, a 60 Hz or 144 Hz display,
@@ -1854,7 +1859,8 @@ orb, `Pre-warming theme (hidden)`.
 
 - The journey's own flow: Continue from a cleared orb rides the rail to the next and enters it
   without a rest on the map, so that theme is still built under its gate. The ride is the map
-  moving, which is where nothing is built.
+  moving, which is where nothing is built. **Done since, from the other end: the theme is built
+  behind the completion sheet (seventh part).**
 - Play pressed within about a second of arriving at an orb, or in the first five seconds of a
   session.
 - A player who looks at one card after another: every pick that rests a second lets the theme
@@ -1877,6 +1883,171 @@ the map's pipelines go quiet and when the arrival's orb is built), `--menuBack=1
 theme manager's state on the menu before, on the map, and after leaving again, with pictures of
 both menus) and `--pickShot=1` (pictures while a theme builds, at the end of the window and in
 play; they cost frames, so not for the numbers).
+
+### Step 3, seventh part: the next orb's theme is built behind the completion sheet
+
+**What it was: the journey's own flow, measured for the first time.** Continue from a cleared
+orb rides the rail to the next orb and enters it. Its stages, in the eight Continues below
+(`z36-chain-3f4`: two chains of four orbs in a row from orbs 12 and 20, 240 Hz, High, the sheet
+left to continue by itself):
+
+| Stage | Length | What is on screen |
+|---|---|---|
+| The flourish | 4.9 s after the goal | the board's ending, over the cleared orb's theme |
+| The completion sheet | until Continue, or 9.5-11.5 s by itself | the sheet over the cleared orb's theme, dimmed |
+| The return's gate | 0.61-0.67 s | the gate's passage, streaming |
+| The world, stars landing on the cleared orb | 0.80-0.87 s | the map |
+| The ride to the next orb | 1.46-1.50 s | the map, moving |
+| The entry's gate closes | 0.83-0.94 s | the gate's passage, streaming |
+| The gate stands shut | 0.30-1.37 s | the same passage, held for the theme's build |
+| The gate opens | 0.64 s | the next orb's theme through it |
+| The Ready cue | 0.73-1.10 s | the board |
+
+From Continue to play: 5.8-6.7 s. The sixth part does not reach this entry, because the map
+never rests between the two orbs. Three faults, the first two of them the entry's:
+
+- The gate stood shut 0.3-1.4 s for the theme's build alone, and the passage stuttered while it
+  stood: on the display (traced, `z37-chaintrace-3f4`, Golden Forest to Moonlit Greenhouse) about
+  25 gaps of 13-33 ms between presented frames in 1.45 s.
+- From the second orb in a row the keeper has had no rest in which to make a device (third
+  part), so it asks for one as the entry begins: the display stopped for 41 ms as the gate began
+  to move. Six of the eight Continues made a device there.
+- The cleared orb's device is destroyed at the blackout: 37 ms on the display.
+
+**Why nothing is built after Continue.** From Continue to play nothing on screen stands still:
+both gates stream, the map moves or lands its stars, and screenshots of every stage
+(`z38-flowshots-3f4`) show no frame that could hide a stop. The one calm place in the flow is
+the sheet before it: read for ten seconds over a dimmed backdrop, with the next orb already
+known and its theme already loaded by the sheet's own prefetch.
+
+**What changed.** `src/ui/odyssey/odyssey-journey-theme-build.js` and
+`ThemeManager.buildThemeBehindActive`. Three seconds after the sheet is up (its own entrance has
+played by then), the next orb's theme is built hidden behind the cleared orb's, paused, and held
+aside. The build is the sixth part's (`prewarmTheme` with the in-play switch's recipe), on the
+in-play switch's own terms, without the swap: the theme in front stays the active one, and
+through the entry's blackout the suspended one.
+
+- A held theme is new to the theme manager (`heldTheme`): neither active nor the suspended
+  place's. The switch to it made once themes are suspended takes it: it becomes the suspended
+  place's, the cleared orb's theme is let go as before, and the resume is the quick one. A switch
+  to anything else, a build behind the map or `releaseHeldTheme` lets it go; a runtime failure
+  drops it and replaces nothing on screen. It is one extra beside the cache's two places and is
+  never evicted, so another orb picked on the map still has a place to load its theme.
+- One build a sheet. Continue pressed before the three seconds builds nothing, and the entry is
+  as it was. Continue pressed while the theme builds holds the build as far as it got: the
+  return's gate is not built in (the sixth part's second fault), and the entry builds the rest
+  under its gate.
+- The theme's device is made on the sheet with the build, so the keeper asks for none at the
+  entry of an orb whose theme is held or building.
+- A journey that ends on the map (Map on the sheet, or on the way) keeps the theme while that
+  orb is the one picked: Play takes it. Once the map is quiet with another orb picked it is let
+  go, as is a theme still held when the mode is left.
+- The cleared orb's theme must be on the WebGPU backend. On WebGL2 a hidden start compiles in
+  front of the player, and nothing is built there (found by measuring: the first cut built it,
+  `z52-webgl-3g2`; `z53-webgl-3g3` after).
+
+Rollback: `?journeyThemeBuild=0`.
+
+**Measured: Continue to play** (240 Hz, High; the same build with the change and rolled back,
+`z54-chain-3g3` and `z55-chain-3g3-off`; the first cut measured the same, `z40-chain-3g1` and
+`z41-chain-3g1-off`). Every theme was built and held before Continue in both runs with the
+change.
+
+| Continue | Theme entered | The build behind the sheet, ms | Gate stands shut, ms: rolled back | With | Continue to play, ms: rolled back | With |
+|---|---|---|---|---|---|---|
+| 12 to 13 | Golden Forest | 936 | 756 | 76 | 6,403 | 5,663 |
+| 13 to 14 | Moonlit Greenhouse | 1,416 | 1,271 | 94 | 6,455 | 5,304 |
+| 14 to 15 | Tornado | 374 | 341 | 73 | 5,951 | 5,718 |
+| 15 to 16 | Fall | 925 | 859 | 98 | 6,297 | 5,505 |
+| 20 to 21 | Ice Temple | 571 | 581 | 93 | 6,164 | 5,732 |
+| 21 to 22 | Wolfhour | 416 | 384 | 93 | 5,811 | 5,509 |
+| 22 to 23 | Himalayan Peak | 1,027 | 918 | 61 | 6,481 | 5,569 |
+| 23 to 24 | High Coast | 1,179 | 1,026 | 66 | 6,590 | 5,587 |
+
+The gate stands shut 0.06-0.10 s where it stood 0.34-1.27 s, and play begins 0.2-1.2 s sooner.
+The device is made on the sheet, three seconds after it is up, and never at the gate: the
+keeper made a device at six entries of eight rolled back, at none with the change.
+
+**The same entry as the display presents it** (traced from Continue to play, the second orb of a
+chain, Golden Forest to Moonlit Greenhouse: `z37-chaintrace-3f4` before, `z43-flowtrace-3g2`
+after; presented frames read as in the sixth part).
+
+| | Before | After |
+|---|---|---|
+| As the gate begins to move | one stop of 41 ms (the device made) | none |
+| While the gate stands shut | 1.45 s, about 25 gaps of 13-33 ms | 0.1 s, none |
+| At the blackout | one stop of 37 ms (the cleared orb's device destroyed) | one of 39 ms, the same |
+
+**What it costs the sheet.** The same work that stopped the gate, now behind the sheet. On the
+display (`z42-sheettrace-3g2`, the same orb): one stop of 39 ms as the device is made, then
+0.86 s in which the dimmed backdrop is presented at 10-29 ms a frame, about fifty frames a
+second, where the sheet otherwise runs at the panel's rate. In the page's own frames, gaps over
+20 ms on a sheet: 4-20 with the change (worst 33-46 ms) against 0-5 rolled back (worst 8-50 ms;
+a session's first sheet has four or five in its entrance either way). The sheet's entrance has
+played by then; what the build's second slows is the dimmed theme behind it. Whether that
+shows is the owner's to judge. Screenshots through the build (`z44-sheetshots-3g2`) show the
+sheet as it is rolled back, and the orb entered shows its own theme whole (`z45-flowshots-3g2`).
+
+**The corners, each run in the game** (console clean in all):
+
+| Case | Run | Result |
+|---|---|---|
+| Continue 1.5 s after the sheet is up | `z46-press1500-3g2` | nothing built; the entry as rolled back (gate shut 1.39 s) |
+| Continue half a second into the build | `z47-press3400-3g2` | held as far as it got; the return's gate undisturbed; the entry's gate shut 0.87 s against 1.39 s |
+| Map on the sheet, then Play on the map | `z51-mapsheet-enter-3g2` | the map picks the next orb, the theme stays held, Play takes it: gate shut 0.10 s, play 2.31 s after the click, no device made |
+| Map on the way, then Play | `z50-maptransit-enter-3g2` | the same outcome |
+| Map on the sheet, then another orb picked | `z57-thenpick-3g4` | that orb's theme loads beside the held one; the held one is let go once the map is quiet, and the pick's own build follows (sixth part): gate shut 0.11 s, play after 2.53 s |
+| The cleared orb's theme on WebGL2 | `z53-webgl-3g3` | nothing built; the entry as it was there |
+
+The fifth case was a fault of the first cuts, found by running it (`z56-thenpick-3g3`): the held
+theme and the suspended one filled the cache's two places and neither may be evicted, so the
+other orb's theme was refused its load, was never built behind the map, and its entry stood shut
+0.96 s (play after 3.41 s). The held theme is one extra now (`ThemeManager.countedCacheSize`).
+
+**Found on the way.**
+
+- *Golden Forest's ribbons.* Built under the gate, Golden Forest makes six pipelines
+  synchronously 0.84 s after its goal, as its combo ribbons are first drawn (three runs of
+  three rolled back). Built behind the sheet it makes them with the rest, asynchronously, in
+  both runs: the theme draws its ribbons unseen while it is built hidden
+  (`GoldenForestWorld.setWarming`), and a build under the gate is not a hidden one. Summer has
+  the same switch. So a theme built by the map (sixth part) or behind a sheet arrives with
+  those pipelines made, and one built under its gate does not.
+- *The music.* As each entry begins, the music element turns to a third track for about 0.85 s
+  before the orb's own at the blackout (Spring in the chain from orb 12; the map's track is
+  another). With the change and rolled back alike, so not this step's. Whether it is audible was
+  not checked.
+- *The WebGL2 backend* (`z53-webgl-3g3`, two Continues): Continue to play took 8.0 and 9.9 s,
+  the gate stood shut 2.2 and 2.8 s with the page's frames 21-242 ms apart, and Moonlit
+  Greenhouse's gate took 2.3 s to open, in 13 of the page's frames. Not compared with the change
+  rolled back there: nothing is built on that backend either way.
+
+**What it does not reach.**
+
+- Continue pressed within three seconds of the sheet, or while the theme builds: the entry
+  builds what is left under its gate.
+- The stop at the blackout: the cleared orb's device destroyed, 37-39 ms on the display inside
+  the streaming gate. On the map's own way in it was moved to the resting map (fourth part);
+  the flow has no rest. Letting a theme's GPU resources go piecemeal before its device is the
+  idea not tried.
+- A Continue across a chapter (the flow waits there for a choice): not measured.
+- The WebGL2 backend, and a renderer whose pipelines cannot be created off the frame.
+
+**To read it again:** `bash tools/queue-a8.sh ody-step3g4 <run> --fps=240 --quality=High
+--phases=start,orb --orbs=12,20 --pick=5000 --flow=1 --flowChain=4 --play=4000 --series=flow`
+(add `--query=journeyThemeBuild=0` for the rollback), read with `node tools/ody-flow.mjs
+runs/<run>`: per Continue the stages, the build behind the sheet, the devices made and
+destroyed, and the page's frames stage by stage. `queue-a8.sh` runs `tools\ody-feel23.mjs`
+(generated by `tools\make-feel23.mjs`), which adds `--flow=1` (the orb is cleared through its
+goal's own counter and the flow followed to the next orb's play), `--flowChain=<n>` Continues in
+a row, `--flowPress=<ms>` (Continue clicked that long after the sheet), `--flowMap=<ms>` and
+`--flowMapTransit=<ms>` (Map on the sheet, or on the way), `--flowThenPick=<orb>` and
+`--flowThenEnter=1` (another orb picked on the map, then Play), `--flowTrace=1|sheet` with
+`--flowTraceHop=<n>` (a trace of that Continue, or of its sheet) and `--flowShots=1|sheet`
+(pictures; they cost frames, so not for the numbers). The display's own frames: `node
+--max-old-space-size=14000 tools/trace-presented.mjs <trace.json> --from=0 --to=8200
+"--name=^Display::DrawAndSwap$" --gap=12`. The page's frame series is the page's: the map's ride
+is drawn by the page, a gate is not, so a gate is judged by the display's frames.
 
 ### What is left in play
 

@@ -215,6 +215,18 @@ export const FLAG_REGISTRY = [
         reader: 'flags',
     },
     {
+        name: 'journeyThemeBuild',
+        default: true,
+        purpose: 'the next Odyssey orb\'s theme is built hidden behind the cleared orb\'s theme while its completion '
+            + 'sheet is read, and the journey\'s entry resumes it, instead of the build standing 0.3-1.4 s under that '
+            + 'entry\'s shut gate with its stalls in the gate\'s passage '
+            + '(src/ui/odyssey/odyssey-journey-theme-build.js); rollback =0',
+        kind: 'refactor',
+        graduationBar: 'delete after one release with no report of a completion sheet hitching or of a wrong '
+            + 'theme behind an orb entered from Continue',
+        reader: 'flags',
+    },
+    {
         name: 'themeDeviceAtRest',
         default: true,
         purpose: 'Odyssey hands an orb\'s theme a GPU device made while the map rested, or at the click, instead of '
