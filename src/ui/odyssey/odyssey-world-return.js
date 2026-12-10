@@ -103,9 +103,9 @@ export async function returnToOdysseyWorld(mode, returnOptions = {}) {
                 // framed on the orb just played, as ?odysseyKeepBoard=0 rebuilds on every return.
                 const rebuild = Boolean(mode.boardController?.needsQualityRebuild?.());
                 if (rebuild) mode._disposeOdysseyBoard();
-                // The page wears the map's chapter again now: with the map's overlay still out of
-                // the page its header comes up in the chapter's night, and the restyle of
-                // everything else is paid here, not on a frame of the gate's opening.
+                // The map's header and the rail wear its chapter again now: with the overlay still
+                // out of the page its header comes up in the chapter's night, and the rail's tray
+                // turns here, not on a frame of the gate's opening.
                 wearOdysseyChapterInView(mode);
                 const shown = await mode._showBoardView({
                     showLoadingOverlay: false,

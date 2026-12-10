@@ -1731,7 +1731,7 @@ export class OdysseyMode extends BaseGameMode {
         console.log('[Odyssey] Preparing gameplay reveal under blackout...');
         this.isInBoardView = false;
         this._hideBoardBackdropForTransition();
-        wearOdysseyChapterInView(this); // the map's chapter comes off the page under the gate
+        wearOdysseyChapterInView(this); // the map's chapter comes off the rail under the gate
         this._clearNeutralThemeFallbackBackdrop({ immediate: true });
 
         const gameContainer = document.getElementById('single-player-container');

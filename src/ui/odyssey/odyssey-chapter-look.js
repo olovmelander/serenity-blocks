@@ -1,25 +1,36 @@
 /**
  * The chapter the UI wears. The map's header and the play rail's tray take the glass and the
- * light of the chapter the world is SHOWING (the page's `data-ody-chapter`, which the
- * stylesheet turns into --ody-hue-rgb, --ody-glass-rgb ...: public/styles/odyssey-shared.css,
- * generated from src/core/odyssey/data/chapter-looks.js). Surfaces about one orb (its card, its
- * briefing, its outcome sheet) wear that orb's chapter themselves.
+ * light of the chapter the world is SHOWING: each wears `data-ody-chapter` itself, which the
+ * stylesheet turns into --ody-hue-rgb, --ody-glass-rgb ... for what is inside it
+ * (public/styles/odyssey-shared.css, generated from src/core/odyssey/data/chapter-looks.js).
+ * Surfaces about one orb (its card, its briefing, its outcome sheet) wear that orb's chapter
+ * themselves.
  *
  * The world's chapter is read from the board a few times a second while the map shows: it
  * changes when the camera crosses a seam, wherever that happens (a scroll, a glide, the opening
  * sweep), and a poll that small costs nothing and misses none of them.
  *
- * Putting a chapter on the page, or taking it off, is not small: every element's custom
- * properties change with it (1,022 elements restyled in 11.6 ms on the dev laptop, traced
- * 2026-12-09), and the header's night then turns over 1.4 s. So where the map goes out of view
- * or comes back under a shut gate, the mode says so at that moment (wearOdysseyChapterInView)
- * and the work is done while the gate covers it. Left to the poll it fell up to 300 ms later,
- * on a frame of the gate's opening.
+ * Only those two wear it, never the page's root. The properties are inherited, so on the root
+ * every element of the document was styled again at each seam the camera crossed: 1,026
+ * elements in 9.7-11.1 ms on the dev laptop (traced 2026-12-10), a frame of 12.5 ms in the
+ * middle of a glide at 240 Hz. On the wearers it is the header's own elements and the tray:
+ * 142 elements in 1.7 ms (docs/ODYSSEY_PERF_AUDIT_2026-12-09.md, section 14).
+ *
+ * The header's night still turns over 1.4 s when its chapter changes. So where the map goes out
+ * of view or comes back under a shut gate, the mode says so at that moment
+ * (wearOdysseyChapterInView) and the header comes up in its chapter's night; left to the poll
+ * it turned up to 300 ms later, on a frame of the gate's opening.
  */
 import { getOdysseyChapterLook, odysseyLookHex } from '../../core/odyssey/data/chapter-looks.js';
 
 /** How often the world's chapter is read while the map shows (ms). */
 export const CHAPTER_LOOK_WATCH_MS = 300;
+
+/**
+ * The elements that wear the chapter the world shows: the map's overlay (its header, charm chip
+ * and arrival card; public/styles/odyssey-map.css) and the play rail's tray.
+ */
+export const CHAPTER_LOOK_WEARER_IDS = Object.freeze(['odyssey-board-overlay', 'sb-play-rail']);
 
 let watch = null;
 
@@ -29,21 +40,24 @@ export function odysseyChapterColor(chapterId) {
 }
 
 /**
- * Put a chapter on the page (or take it off with null): everything outside a surface with its
- * own chapter wears it.
+ * Put a chapter on the map's header and the play rail (or take it off with null). A wearer that
+ * is not in the page yet is skipped, and dressed by the next call that finds it.
  * @param {number|null} chapterId
  * @param {Document} [doc]
- * @returns {boolean} whether the page changed
+ * @returns {boolean} whether any wearer changed
  */
 export function wearOdysseyChapter(chapterId, doc = globalThis.document) {
-    const root = doc?.documentElement;
-    if (!root?.dataset) return false;
+    if (typeof doc?.getElementById !== 'function') return false;
     const next = Number.isInteger(chapterId) && chapterId >= 1 ? String(getOdysseyChapterLook(chapterId).id) : null;
-    const current = root.dataset.odyChapter ?? null;
-    if (next === current) return false;
-    if (next === null) delete root.dataset.odyChapter;
-    else root.dataset.odyChapter = next;
-    return true;
+    let changed = false;
+    for (const id of CHAPTER_LOOK_WEARER_IDS) {
+        const wearer = doc.getElementById(id);
+        if (!wearer?.dataset || (wearer.dataset.odyChapter ?? null) === next) continue;
+        if (next === null) delete wearer.dataset.odyChapter;
+        else wearer.dataset.odyChapter = next;
+        changed = true;
+    }
+    return changed;
 }
 
 /** The chapter the world shows while the map does, else null (an orb is being played, the mode left). */
@@ -57,22 +71,26 @@ function chapterInView(mode) {
  * Wear, now, what the watch would put on at its next reading.
  * @param {object} mode OdysseyMode (isActive, isInBoardView, boardController.lastActiveChapter)
  * @param {Document} [doc]
- * @returns {boolean} whether the page changed
+ * @returns {boolean} whether any wearer changed
  */
 export function wearOdysseyChapterInView(mode, doc = globalThis.document) {
     return wearOdysseyChapter(chapterInView(mode), doc);
 }
 
 /**
- * Keep the page wearing the chapter the world shows, for as long as the mode is active.
- * Idempotent per mode; a new mode replaces the old watch; the watch ends itself (and takes the
- * chapter off the page) once the mode has left.
+ * Keep the header and the rail wearing the chapter the world shows, for as long as the mode is
+ * active. Idempotent per mode (asking again dresses a wearer made since, at once: a new overlay
+ * must not come up in the default night and then turn); a new mode replaces the old watch; the
+ * watch ends itself (and takes the chapter off) once the mode has left.
  * @param {object} mode OdysseyMode (isActive, isInBoardView, boardController.lastActiveChapter)
  * @param {{doc?: Document, windowRef?: Window}} [options]
  * @returns {() => void} stop
  */
 export function watchOdysseyChapterInView(mode, { doc = globalThis.document, windowRef = globalThis.window } = {}) {
-    if (watch?.mode === mode) return watch.stop;
+    if (watch?.mode === mode) {
+        if (mode?.isActive) wearOdysseyChapterInView(mode, doc);
+        return watch.stop;
+    }
     watch?.stop();
     if (!mode || typeof windowRef?.setInterval !== 'function') return () => {};
     const tick = () => {

@@ -97,7 +97,9 @@ describe('the surfaces over the live world', () => {
         const map = styles('odyssey-map.css');
         expect(rule(map, '#odyssey-board-overlay .odyssey-level-panel::before')).toContain('var(--ody-glass-fill)');
         expect(rule(map, '#odyssey-board-overlay #odyssey-header-charms')).toContain('var(--ody-glass-fill)');
-        expect(rule(map, 'html[data-ody-chapter] #sb-play-rail')).toContain('var(--ody-glass-fill)');
+        // The tray wears the chapter itself: a chapter on the page's root restyles every element.
+        expect(rule(map, 'body #sb-play-rail[data-ody-chapter]')).toContain('var(--ody-glass-fill)');
+        expect(map).not.toMatch(/(html|:root)\[data-ody-chapter/);
         // The header's night is one colour under a mask, so it can turn from chapter to chapter.
         const header = rule(map, '#odyssey-board-overlay .odyssey-header-bar::before');
         expect(header).toContain('background-color: rgb(var(--ody-glass-deep-rgb))');
@@ -105,7 +107,7 @@ describe('the surfaces over the live world', () => {
         const flow = styles('odyssey-flow.css');
         expect(rule(flow, ".ody-flow[data-layout='scenic'] .ody-flow__content")).toContain('var(--ody-glass-fill)');
         // The fill is declared again wherever a chapter is worn (a custom property that reads
-        // another resolves where it is declared), and the default cannot outrank the page's chapter.
+        // another resolves where it is declared), and the default cannot outrank a worn chapter.
         const shared = styles('odyssey-shared.css').replace(/\r\n/g, '\n');
         expect(shared).toMatch(/:root,\n\[data-ody-chapter\],[^{]*\{\s*--ody-glass-fill:/);
         expect(shared).toMatch(/:where\(:root\) \{\s*--ody-glass-rgb:/);

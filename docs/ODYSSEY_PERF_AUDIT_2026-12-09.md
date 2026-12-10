@@ -634,9 +634,12 @@ post chain's nine pipelines are compiled beside the warm-up, off the frame (thir
 cover no longer stops just before it fades. The sea's shader, the largest in the game, is built
 once and not twice (fourth part): one stop of 43-46 ms fewer after the cover in a launch that
 compiles, and it was found there that with the second part's cache at work no shader module
-holds the GPU thread on a repeat launch (the longest takes 1.9 ms to create). Still to do: the background loading's timer tasks, and, for a
-launch that compiles, when the four largest modules are made (the owner's choice in the first
-part).**
+holds the GPU thread on a repeat launch (the longest takes 1.9 ms to create). The two seconds
+after the cover were read again with that cache (§14, "Step 4's leftover, read again"): half a
+second of late frames, which is three's shader building in turns of 8 ms and the chapters'
+build lane's coarse steps; putting the compile back in the fade moves the same loss there and
+shows, so nothing was changed. Still to do: the build lane's steps over 6 ms, and, for a launch
+that compiles, when the four largest modules are made (the owner's choice in the first part).**
 
 **5. The approaches to chapters 2 and 3.** Each session's first pass at 0.043 and at 0.141 of the path
 hitches for a fifth of a second (gaps to 42 ms, a main-thread frame of 16-21 ms; the first sight of
@@ -650,8 +653,11 @@ thread as the horses and the deer load, and again for the ibex), and they are pl
 now (first part): the first travel through chapters 1 to 3 misses 7-9 refreshes against 23-27, and
 its worst frame is 21-25 ms against 58-63. The clouds' shadows' footprints are worked out ahead
 of their first picture (second part): the same travel misses 4-5 refreshes and has no frame over
-13 ms. Still to do, each named there: the herds' live compile, a slow wheel handler and a
-first-drawn set of objects at chapter 3.**
+13 ms. The "slow wheel handler" was the whole page styled again each time the camera crossed a
+chapter's seam, 1,026 elements in 10 ms: the chapter's colours are worn by the map's header and
+the play rail now, not by the page (third part), 142 elements in 1.7 ms, and the frame of
+12.5 ms at each seam is gone. Still to do, each named there: the meadow's frame at 240 Hz, the
+herds' live compile, the ibex's load task and the clouds' shadows' one stamping frame.**
 
 **6. The load.** Warm, the first compiles are the largest part (0.46-0.49 s of 1.3 s); cold, the world
 (0.71-0.95 s) and the compiles (0.61-0.63 s). In order: which pipelines the compile span waits for
@@ -2598,7 +2604,8 @@ page: the herds stand and walk the same (`x6-shots-*`).
   building on the page's thread in a tenth of a second).
 - **At chapter 3's first sight:** one frame of 14-17 ms of which the wheel handler takes 13.7 in
   the profile (`shouldHandleWheelEvent`; the probe drives the travel with wheel events and a
-  player's wheel pays the same: not yet read why it is slow there), the ibex's own load task
+  player's wheel pays the same: **read in the third part, below: the handler is not slow, it
+  makes the browser style the whole page again, and that is gone**), the ibex's own load task
   (9.5 ms, 6.8 of it the tops of the rocks they perch on), and one frame that makes 83 buffers and
   58 bind groups (something drawn for the first time; 17 ms, and 18 ms on the display).
 
@@ -2685,6 +2692,148 @@ frame, the ibex's load task and the frame that makes 83 buffers.
 `--phases=start --startTail=6000 --series=start` read with `node tools/ody-start.mjs`; the
 captures, `--fps=60 --phases=start,shots --shots=0.05,0.06,0.1,0.2 --shotSettle=2500
 --startTail=1500`.
+
+### Step 5, third part: the chapter's colours are worn by the header and the rail, not by the page
+
+**What it was.** The "slow wheel handler" the first part left at chapter 3's first sight is not
+slow. The map's header and the play rail's tray take the glass of the chapter the world is
+showing, and the chapter was written on the page's root (`data-ody-chapter` on `<html>`, by
+`src/ui/odyssey/odyssey-chapter-look.js`), where the stylesheet turns it into inherited custom
+properties (`--ody-hue-rgb`, `--ody-glass-rgb` and five more, `public/styles/odyssey-shared.css`).
+A property that changes on the root changes for every element of the document, so each time the
+camera crossed a chapter's seam the browser styled the whole page again: **1,026 elements in
+9.7-11.1 ms** (`UpdateLayoutTree`, in the traces of both seams). The wheel handler reads the map's
+rectangle, which makes the browser do that pending work at once: that is its 13.7 ms in the
+profile. On the page it is one frame of 12.5 ms among frames of 4, in the middle of a glide, at
+every seam and every time it is crossed (not only a session's first). The same restyle was paid
+when the chapter was taken off and put back under a gate, on the way into an orb and back.
+
+**What changed.** The two that show the world's chapter wear it themselves: the map's overlay
+(`#odyssey-board-overlay`: the header, the charm chip, the arrival card) and the play rail
+(`#sb-play-rail`). `wearOdysseyChapter` writes the attribute on those two and never on the root,
+and the tray's rule reads the rail's own attribute (`body #sb-play-rail[data-ody-chapter]`, the
+weight the old rule had). Everything else that shows a chapter's colours already wore its own:
+the orb card, the briefing, the chapter sheet, the outcome sheets, the navigator, the finale. A
+wearer that is not in the page yet is dressed by the next call that finds it (the watch reads the
+world's chapter every 0.3 s), and the header's own refresh dresses a newly built overlay at once,
+so it cannot come up in the default night and then turn. There is no switch: nothing is drawn
+differently.
+
+**Measured** (build `ody-step6a` against today's main, `ody-step5c`; the 256 MiB cache, profile
+`p-s9`; runs `y3-*` and `y4-*`). The restyle itself, in a trace of each seam's crossing:
+
+| | Elements styled | Time |
+|---|---|---|
+| Main, as the header turns to chapter 2 | 1,026 | 11.1 ms |
+| Main, to chapter 3 | 1,026 | 9.7 ms |
+| Now, to chapter 2 | 142 | 1.7 ms |
+| Now, to chapter 3 | 142 | 1.7 ms |
+
+The page's own frames at those two moments of the first travel (0 to 0.2 of the path in 24 s;
+the header turns 8.5 s in, at 0.071 of the path, and 17.8 s in, at 0.148). The longest frame
+within 0.12 s of the moment, six launches each, ms:
+
+| | To chapter 2 | To chapter 3 |
+|---|---|---|
+| Main | 12.5, 12.5, 12.5, 12.6, 12.4, 12.6 | 12.6, 12.5, 12.5, 12.5, 12.5, 12.5 |
+| Now | **4.4, 4.3, 4.4, 4.3, 8.4, 4.3** | **8.4, 8.4, 4.4, 8.4, 4.3, 8.4** |
+
+The three launches of the second part (`x8-warm-*`, the same code as main) read 12.5, 12.6, 12.5
+and 12.6, 12.5, 12.5: a frame of 12.5 ms at each seam in nine launches of nine before, in none
+of six after. Into chapter 2 the frame is on time in five launches of six. Into chapter 3 a
+frame of 8.4 ms is left in four launches of six, one refresh missed: the
+restyle's 1.7 ms falls on a frame that already carries 3-4 ms of work on the page's thread,
+against the 4.2 ms a refresh gives.
+
+**The whole travel's count does not show it, and the tables above it were loosely named.** The
+first two parts' tables count frames longer than 11.4 ms (two refreshes or more missed at 240 Hz)
+and call them missed refreshes; a frame of 8.3 ms, one refresh missed, is not in that count. By
+both counts the whole travel is the same with the change and without. Frames over 11.4 ms: 5, 10,
+5, 4, 7 and 7 on main (4, 5 and 5 in the second part's launches) and 4, 11, 6, 6, 5 and 1 now.
+Frames over 6.3 ms: 16, 34, 22, 16, 36 and 25 on main (41, 37 and 27) and 32, 39, 28, 38, 31 and
+15 now. What rules the count comes in some launches and not in others: runs of frames of 8.3 ms,
+one refresh missed each, where the frame's own work leaves a 240 Hz refresh no room. The longest
+is between 0.12 and 0.14 of the path, as the meadow comes into view: 25 and 17 frames over
+6.3 ms in two launches of the new build, 19 in one of main's, 7 or fewer in the other twelve.
+For half a second there the frame's work on the page's thread is 2.8-3.5 ms at the median and
+3.3-4.9 ms at the 90th percentile (1.5 ms in chapter 1 and 2.0 in chapter 2; 1,200 buffer writes
+a frame against 140 and 300). Shorter runs of six to nine frames come at 0.03 of the path
+and near 0.2: five in the new build's six launches, none in main's six of the
+same sitting, three in main's three of the second part. Nothing in the change runs at those
+places (it writes to the page only when the chapter turns), and
+main's own launches differ as much between its two sittings; fifteen launches do not settle
+whether the builds differ there. **The meadow's frame is the next thing to read on this
+stretch.** The claim of this part is the two moments, the same in every launch, and the traces.
+
+**Checked.** Captures at 0.02, 0.1, 0.2 and 0.45 of the path, in four chapters, with the change
+and without (`y3-shots-*`): the header's night, the charm chip and the tray have the same colour
+to half a level of 255 in each (ember, deep sea, bottle green, violet), and the orb card keeps
+its own chapter's. Consoles clean. Tests: the wearers and nothing else are written, the root
+never; a wearer that comes into the page later is dressed; an overlay built under a running watch
+is dressed at once (`tests/unit/odyssey-chapter-look-ui.test.js`, eight tests); the stylesheet
+has no rule left on the root's chapter (`odyssey-chapter-looks.test.js`).
+
+**What is left on this stretch, each named:**
+
+- **The meadow's frame at 240 Hz** (above): 1,200 buffer writes a frame at 0.12-0.14 of the path.
+- **The herds' materials, compiled live** a few seconds after they load: 35-47 new buffers in a
+  frame, 17 + 13 + 13 ms in one trace and 29 ms in one frame in another (`y3-trace-dive-*`).
+- **A task of 8 ms on the page's thread 0.65 s after the header turns to chapter 3** (a promise's
+  continuation, `RunMicrotasks` 7.5-7.9 ms in both traces; probably the ibex's load task the first
+  part's profile named, most of it the tops of the rocks they perch on: not confirmed in these
+  traces): a frame of 12.5 ms, or two of 8.4.
+- **The clouds' shadows' first picture**, which still stamps in one frame: 11-14 ms of work at
+  0.0475 of the path, a frame of 12.5 ms in four launches of nine and of 8.4 ms in the other five.
+
+**To read it again:** the seam, `--from=0.045 --to=0.07 --travel=3000` and `--from=0.14
+--to=0.165` with `--trace=travel --traceBufferKb=600000`, then `node --max-old-space-size=14000
+tools/session-1210/trace-restyles.mjs <run>/travel.trace.json` (every style recalculation of a
+millisecond or of 100 elements). The travel, the first part's command, read with
+`node tools/session-1210/travel-seams.mjs <runs> --at=5.7,8.5,17.8,18.45 --within=0.12` (frames
+over 6.3 and over 11.4 ms per stretch, and the longest frame round each moment). The captures,
+`--fps=60 --phases=start,shots --shots=0.02,0.1,0.2,0.45 --shotSettle=3000 --startTail=1500`.
+
+### Step 4's leftover, read again: what the two seconds after the cover are made of
+
+Read on 12-10 with the 256 MiB cache at work (build `ody-step5c`, profile `p-s9`; runs `y1-*`,
+`y2-*`). Nothing was changed: this is what was found, so that it is not read a third time.
+
+**The numbers.** The cover's fade (0.87 s) is clean: 188 frames of 209, one or two gaps over
+20 ms. The two seconds after it lose 471-513 ms to late frames (340-347 frames of 480 drawn, 9-11
+gaps over 20 ms, the worst 33-38 ms). After that the map is clean but for two stops of 33 ms,
+1.9 s and 5.2 s after it goes live.
+
+**What the half second is** (a CPU profile, `y1-prof-start`). First, for 0.55 s right after the
+cover, three's own compile turns: the compile the first part of step 4 moved off the fade (the
+corridor, the breach, the One World's later groups). three builds a material's shader on the
+page's thread, in turns of 8 ms, each followed by a frame (`Renderer.compileAsync`; a turn ends
+at the first yield point after 8 ms, and a yield is a frame and then a timer). At 240 Hz a turn
+and a frame are three refreshes: the map draws 80 frames a second while it compiles. Then the
+chapters' build lane (`chapter-build-lane.js`): its budget is already a third of the frame's
+interval, but a step is never cut, and single steps take 6-27 ms. Then the prewarm's compiles,
+in the same 8 ms turns.
+
+**Putting the compile back in the fade moves the same loss, and shows.** With
+`?odysseyHoldRevealCompiles=0` (three launches each in turn): the fade draws 101-117 frames of
+209 and has 8-9 gaps over 20 ms (371-441 ms lost) where it has 188 frames and 62-75 ms lost; the
+two seconds after it lose 196-217 ms where they lose 471-513. The sum is 567-658 ms against
+533-588, and the display's own trace shows gaps of 26-30 ms in the fade (`y2-nohold-trace`). The
+hold stays.
+
+**Pacing three's turns to the display was not built.** The scheduler is private to three's
+module, and its pieces (one shader stage of one material) take 3-25 ms: too coarse to hide in a
+frame of 4.2 ms. A turn sized to the refresh would turn 80 frames a second for 0.55 s into about
+120 for 1.2 s, for the same time lost.
+
+**The two stops of 33 ms** are GPU devices being made (`OdysseyRestingDevice`, the third and
+sixth parts of step 3): the spare for the next theme, 1.9 s after the map goes live when no spare
+came from the menu (the probe starts in Odyssey; a session that came through the menu usually
+has one), and its refill at 5.2 s. They are the cost those parts named, on a map at rest.
+
+**What could still be done here, none of it built:** cut the build lane's coarse steps (name the
+steps over 6 ms first: the profile has them); make the first spare device under the loading
+cover when none is in hand; and the choice the first part left to the owner, of holding the
+cover 0.6 s longer for a map that is quiet from its first frame.
 
 ### What is left in play
 
