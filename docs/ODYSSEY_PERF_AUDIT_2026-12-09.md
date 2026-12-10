@@ -628,7 +628,8 @@ GPU thread 20.6 ms two seconds in); and let the cover's fade wait for steady fra
 Trace a cold load too: its gaps are larger (to 63 ms) and were not traced. Expected: no gap over
 20 ms after the cover lifts, cold or warm. **Begun (§14): the compile that made the cover's fade
 stutter now waits for the cover to be gone, and what a repeat launch pays was found: the
-browser's shader cache holds 6 MiB, so most shaders are compiled again at every launch. The
+browser's shader cache holds 6 MiB, so most shaders are compiled again at every launch; the
+game now starts with a cache of 256 MiB on Windows (second part: the owner's to accept). The
 post chain's nine pipelines and the background work are still to do.**
 
 **5. The approaches to chapters 2 and 3.** Each session's first pass at 0.043 and at 0.141 of the path
@@ -2205,6 +2206,97 @@ a decision of its own, so it is a change of its own: the next part.
 
 **For every number on this page:** a load measured on a freshly copied profile is the fast case.
 Quote a kept profile for "a repeat launch", and compare like with like.
+
+### Step 4, second part: a shader cache the size of the game
+
+**What changed.** `electron/gpu-shader-cache.js`, called from `electron/main.js` once the game
+holds its single-instance lock. On Windows the game now starts with two switches of the browser:
+the cache's size for the browser process (256 MiB), and the same size handed to the GPU process
+through the browser's launcher prefix, which is put in front of the GPU process's command line.
+Given the game's own executable followed by the size switch, the GPU process starts as it always
+does (the same binary, the same sandbox: its command line carried no sandbox switch in any run
+below) and finds the size on its own command line.
+
+**Why it needs a guard.** The prefix is split on spaces and a quoted path does not survive. Given
+the packaged game's own path (`...\Serenity Blocks\Serenity Blocks.exe`) the GPU process cannot
+be started, and the browser then ends the app: no window, no message. So:
+
+- The launcher is one token or nothing: the executable's own path when it has no space in it,
+  else its 8.3 short path (asked of Windows once, 30 ms, and kept), checked to exist and to be
+  the same file. Where a drive keeps no short names the cache stays as the browser ships it.
+- Every launch writes "pending" to `gpu-shader-cache.json` in the user's data folder before it
+  sets the switches, and "ok" five seconds after the game's page has loaded or when the game
+  quits in the ordinary way. A launch that finds "pending" knows the one before it died at
+  start: it starts without the launcher and writes "failed", and so does every launch after it,
+  for that executable and that Electron version. A GPU process the browser reports as unable to
+  start writes "failed" at once.
+- Nothing is set off Windows, in a second instance, with `SERENITY_SHADER_CACHE=0` in the
+  environment, or when somebody has put a launcher on the command line themselves. If the state
+  file cannot be written, nothing is set.
+
+**Checked in the real app** (the game's own `electron/main.js` on throwaway profiles, the GPU
+process's command line read from Windows while it ran):
+
+| Case | Outcome |
+|---|---|
+| The development Electron (no space in its path), two launches | set; the GPU process carries the switch; "ok" |
+| The same, killed 1.5 s after it started | "pending" is left; the next launch starts without the launcher and writes "failed"; the one after it stays so |
+| `SERENITY_SHADER_CACHE=0` | nothing set, nothing written |
+| Electron in a folder with spaces and brackets, two launches | set through the short path; "ok" |
+| A packaged-style copy, `...\pkg test (x86)\Serenity Blocks\Serenity Blocks.exe`, the game loaded from its files, three launches | set through the short path; the GPU process carries the switch; "ok" |
+| A launcher that cannot be started, put on the command line by hand | the browser reports the GPU process as "launch-failed" nine times and ends the app (exit 0x80000003); the reports reach the game's main process before the end |
+
+The packaged-style copy is the stock Electron binary under the game's name, with the game's own
+main process and files beside it: Windows' application control on this machine refuses a newly
+built unsigned executable. A launch of an installer's build is the check still owed.
+
+**Measured.** The tables of the section before this one are this change, with the switches given
+on the probe's command line there and by the game's own start here.
+
+A theme's build gains too. Four orbs entered, four launches each (`t1-orbs-default`,
+`t1-orbs-cache`): three of the themes were built behind the map before the click either way
+(sixth part of step 3) and their entries are the same length. Moonlit Greenhouse, the heaviest,
+still builds under its gate: the gate stands shut 0.37-0.41 s with the large cache against
+0.54-0.74 s, and play begins 2.65-2.68 s after the click against 2.78-3.01 s.
+
+Memory, one launch each to the resting map: the GPU process's largest working set 526 MB with
+the large cache against 722 MB, its private bytes 2.05 GB against 2.28. Fewer shaders are
+compiled, which is where a GPU process's memory peaks. The browser hands the stored entries to
+the GPU process at start and it keeps them in memory: at most the 256 MiB, 75-88 MB in the bench
+profiles.
+
+**What it costs, and what is not known.**
+
+- It is a debugging switch of the browser, used for something it was not made for. A later
+  Electron may drop it or split it differently; the state is kept per Electron version, so a new
+  version proves itself again on its first launch.
+- The worst a machine it was not tried on can see: one launch that does not start, then the game
+  as it is today.
+- A game that is killed, crashes or loses power in its first seconds, before "ok" is written,
+  gives the launcher up for that version though nothing was wrong with it. Deleting
+  `gpu-shader-cache.json` lets it try again.
+- Where the game's path has a space in it (every installed copy), the GPU process runs under the
+  executable's short name: `SERENI~1.EXE` in Task Manager's details, and to anything that finds
+  a process by its name (a driver's profile, a setting made for the game in Windows' graphics
+  settings). The game asks for the fast GPU itself, so that choice does not hang on it.
+- Up to 256 MiB of disk in the user's data folder in place of 6.
+- Tried on one machine (Windows 11, an NVIDIA GPU) and one Electron (44.9.3). Not on AMD or
+  Intel graphics, not from an installer's build, not started by Steam, not on a drive without
+  short names (the code leaves the cache alone there; that path is covered by unit tests only).
+
+Rollback: `SERENITY_SHADER_CACHE=0` for one machine; for the game, the one call in
+`electron/main.js`.
+
+**To read it again:** the load with and without it: `bash tools/queue-b1.sh ody-step4a <profile>
+<run> --fps=240 --quality=High --phases=start --startTail=6000 --series=start`, with
+`"--chromeSwitch=gpu-launcher=<electron.exe, no space in the path>
+--gpu-disk-cache-size-kb=262144,gpu-disk-cache-size-kb=262144"` for the large cache (the probe
+has its own main process, so the switches are given by hand), each on its own kept profile and
+after one launch that does not count. Loaded from files as the packaged game is: `queue-f1.sh`,
+and `queue-f2.sh <exe>` for an Electron in another folder. How many shaders a launch compiles:
+a trace (`--trace=start --traceBufferKb=600000`), then `node --max-old-space-size=14000
+tools/trace-count.mjs <trace.json> "--name=CompileShaderDXC|DawnCachingInterface::CacheHit|
+GpuHostImpl::StoreBlobToDisk"`. The probe logs `gpu sandboxed=... inProcess=...` for every run.
 
 ### What is left in play
 
