@@ -12,7 +12,10 @@
  * WHAT. Odyssey keeps the spare device (rendering/theme-device-spare.js) on a hold that still
  * hands out, and asks for the next spare itself:
  * - on the map, once it has been quiet for QUIET_DWELL_MS (drawn, no glide, no scroll or tap,
- *   frames in budget, no entry, return or interlude): the one place where little moves;
+ *   frames in budget, no entry, return or interlude) and has been back for SETTLE_MS: the one
+ *   place where little moves, and not before the world's answer to a cleared orb has played
+ *   out (the stars landing on it and the light along the rail, up to 3.1 s from the gate's
+ *   opening: rendering/odyssey/odyssey-flow-answers.js);
  * - at the click that enters an orb, when the map never came to rest: the stall then falls
  *   before the gate has begun to move, not in its passage.
  * Nothing is ever requested while an orb is played. A spare left from the menu serves the
@@ -32,6 +35,8 @@ const POLL_MS = 250;
 const IDLE_POLL_MS = 1000;
 /** How long the map has been quiet before a device is made on it. */
 export const QUIET_DWELL_MS = 1200;
+/** How long the map has been back (from an orb, a return, an interlude, the load) before one is. */
+export const SETTLE_MS = 3000;
 
 /**
  * The OdysseyMode members read here (OdysseyMode is not type-checked).
@@ -66,6 +71,8 @@ export class OdysseyRestingDevice {
         this.timer = null;
         /** When the map was first seen quiet in this run of quiet polls, or null. */
         this.quietSince = null;
+        /** When the map was first seen back on screen with nothing in flight on it, or null. */
+        this.backSince = null;
         this.stopped = false;
         this.stats = { atRest: 0, atEntry: 0 };
     }
@@ -80,11 +87,13 @@ export class OdysseyRestingDevice {
         if (this.timer) clearTimeout(this.timer);
         this.timer = null;
         this.quietSince = null;
+        this.backSince = null;
     }
 
     /** An orb is being entered: if no spare is held or on its way, ask now, before the gate moves. */
     entryStarting() {
         this.quietSince = null;
+        this.backSince = null;
         if (this.stopped || this.inHand()) return false;
         this.stats.atEntry += 1;
         this.prime();
@@ -100,29 +109,37 @@ export class OdysseyRestingDevice {
         }, delayMs);
     }
 
-    /** The map is on screen and at rest, with no entry, return or interlude on it. */
-    _mapRests() {
+    /** The map is on screen with no entry, return or interlude on it. */
+    _mapIsBack() {
         const { mode } = this;
-        if (!mode.isActive || !mode.isInBoardView || mode.isEnteringLevel || mode._boardReturnOperation
-            || isOdysseyWorldInterlude(/** @type {any} */ (mode))) return false;
-        return mode.boardController?.isQuietForSpeculativeWork?.() === true;
+        return Boolean(mode.isActive && mode.isInBoardView && !mode.isEnteringLevel && !mode._boardReturnOperation
+            && !isOdysseyWorldInterlude(/** @type {any} */ (mode)));
     }
 
     _tick() {
         if (this.stopped) return;
+        const now = this.now();
+        // Looked at on every poll, a spare in hand or not: the map's time back is counted from
+        // the first poll that sees it, so the polls must not stop seeing it.
+        if (!this._mapIsBack()) {
+            this.backSince = null;
+            this.quietSince = null;
+            this._schedule(this.mode.isInBoardView ? POLL_MS : IDLE_POLL_MS);
+            return;
+        }
+        if (this.backSince === null) this.backSince = now;
         if (this.inHand()) {
             this.quietSince = null;
             this._schedule(IDLE_POLL_MS);
             return;
         }
-        if (!this._mapRests()) {
+        if (this.mode.boardController?.isQuietForSpeculativeWork?.() !== true) {
             this.quietSince = null;
-            this._schedule(this.mode.isInBoardView && !this.mode.isEnteringLevel ? POLL_MS : IDLE_POLL_MS);
+            this._schedule(POLL_MS);
             return;
         }
-        const now = this.now();
         if (this.quietSince === null) this.quietSince = now;
-        if (now - this.quietSince >= QUIET_DWELL_MS) {
+        if (now - this.quietSince >= QUIET_DWELL_MS && now - this.backSince >= SETTLE_MS) {
             this.quietSince = null;
             this.stats.atRest += 1;
             this.prime();

@@ -3,7 +3,7 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import {
-    OdysseyRestingDevice, QUIET_DWELL_MS, beginOdysseyRestingDevice, endOdysseyRestingDevice,
+    OdysseyRestingDevice, QUIET_DWELL_MS, SETTLE_MS, beginOdysseyRestingDevice, endOdysseyRestingDevice,
 } from '../../src/ui/odyssey/odyssey-resting-device.js';
 import {
     getThemeDeviceSpareStats, primeThemeDevice, resetThemeDeviceSpareForTests,
@@ -44,13 +44,13 @@ describe('Odyssey resting device', () => {
         vi.useRealTimers();
     });
 
-    it('asks for a device once the map has been quiet for the dwell, and once only', async () => {
+    it('asks for a device once the map has been back and quiet long enough, and once only', async () => {
         const mode = fakeMode();
         const { keeper, state } = keeperFor(mode);
         keeper.start();
-        await vi.advanceTimersByTimeAsync(QUIET_DWELL_MS - 100);
+        await vi.advanceTimersByTimeAsync(SETTLE_MS - 100);
         expect(state.primed).toBe(0);
-        await vi.advanceTimersByTimeAsync(600);
+        await vi.advanceTimersByTimeAsync(700);
         expect(state.primed).toBe(1);
         await vi.advanceTimersByTimeAsync(10000);
         expect(state.primed).toBe(1);
@@ -61,15 +61,36 @@ describe('Odyssey resting device', () => {
     it('starts the dwell again whenever the map stops being quiet', async () => {
         const mode = fakeMode();
         const { keeper, state } = keeperFor(mode);
+        mode.quiet = false;
         keeper.start();
-        await vi.advanceTimersByTimeAsync(1000);
+        await vi.advanceTimersByTimeAsync(SETTLE_MS + 2000); // back for long, never quiet
+        expect(state.primed).toBe(0);
+        mode.quiet = true;
+        await vi.advanceTimersByTimeAsync(QUIET_DWELL_MS - 300);
         mode.quiet = false; // a glide, a scroll, a slow frame
         await vi.advanceTimersByTimeAsync(600);
         mode.quiet = true;
-        await vi.advanceTimersByTimeAsync(1000);
+        await vi.advanceTimersByTimeAsync(QUIET_DWELL_MS - 300);
         expect(state.primed).toBe(0);
         await vi.advanceTimersByTimeAsync(800);
         expect(state.primed).toBe(1);
+        keeper.stop();
+    });
+
+    it('counts the map\'s time back from a return, so the world\'s answer to a cleared orb plays out first', async () => {
+        const mode = fakeMode({ isInBoardView: false }); // an orb is being played
+        const { keeper, state } = keeperFor(mode);
+        keeper.start();
+        await vi.advanceTimersByTimeAsync(60000);
+        mode.isInBoardView = true;
+        mode._boardReturnOperation = {}; // the return: the gate shuts, the map comes back under it
+        await vi.advanceTimersByTimeAsync(2000);
+        mode._boardReturnOperation = null; // the gate has opened
+        await vi.advanceTimersByTimeAsync(SETTLE_MS - 300);
+        expect(state.primed).toBe(0);
+        await vi.advanceTimersByTimeAsync(900);
+        expect(state.primed).toBe(1);
+        expect(keeper.stats).toEqual({ atRest: 1, atEntry: 0 });
         keeper.stop();
     });
 
@@ -149,7 +170,7 @@ describe('Odyssey resting device', () => {
             beginOdysseyRestingDevice(mode);
             expect(getThemeDeviceSpareStats()).toMatchObject({ onHold: true, holdHandsOut: true });
             expect(devices).toHaveLength(0);
-            await vi.advanceTimersByTimeAsync(QUIET_DWELL_MS + 500);
+            await vi.advanceTimersByTimeAsync(SETTLE_MS + 500);
             expect(devices).toHaveLength(1);
             expect(getThemeDeviceSpareStats().held).toBe(true);
             await vi.advanceTimersByTimeAsync(20000);

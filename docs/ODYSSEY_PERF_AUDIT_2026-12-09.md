@@ -1437,8 +1437,10 @@ three's own start-up in every entry, 20-70 ms after the theme before has been le
 out: a spare that is held or on its way goes to the next theme start, nothing is requested on a
 timer, and Odyssey asks for the next one itself (`src/ui/odyssey/odyssey-resting-device.js`):
 
-- on the map, once it has been quiet for 1.2 s (drawn, no glide, no scroll or tap, frames in
-  budget, no entry, return or interlude on it): the one place in the flow where little moves;
+- on the map, once it has been back for 3 s and quiet for 1.2 s (drawn, no glide, no scroll or
+  tap, frames in budget, no entry, return or interlude on it): the one place in the flow where
+  little moves, and not before the world's answer to a cleared orb has played out (the stars
+  landing and the light along the rail, up to 3.1 s from the gate's opening);
 - at the click that enters an orb, when the map never came to rest: the stall then falls before
   the gate has begun to move, not in its passage.
 
@@ -1463,6 +1465,12 @@ the change and two with the rollback on the same build, `ody-step3c`):
 | That frame | - | 29-37 ms, 2.2-2.4 s after the map is live again |
 | The map's resolution after the return | 1.25 in 16 of 16 | 1.25 in 16 of 16 |
 
+Those two runs were made before the three seconds were added, with returns from orbs that had
+not been cleared. With the three seconds and every return a cleared orb's (`y8-step3c2-cleared`,
+build `ody-step3c2`): the frame is 29-38 ms, 3.9-4.1 s after the map is live again, in 8 returns
+of 8, and it is the only late frame on the open map, the stars and the rail's light included;
+the map at 1.25 after all eight.
+
 The GPU process's main thread under the shut gate, traced (`z6-trace-3c` against `z1-trace-3b`,
 the same three orbs in the same order):
 
@@ -1474,7 +1482,7 @@ the same three orbs in the same order):
 | Voltage Storm: together | 100 ms | 67 ms (42 ms of it the theme before's device going away) |
 
 So the trade is plain: a stall of 35 ms leaves the passage in every entry, and one frame of
-29-37 ms comes to the resting map, two seconds after it is back. The first is a catch in a
+29-38 ms comes to the resting map, four seconds after it is back. The first is a catch in a
 picture that streams over the whole screen; the second falls where clouds and water drift. The
 map's adaptive quality does not answer one such frame: it kept its resolution every time.
 
@@ -1501,7 +1509,8 @@ handed-out device (`z9-shots-3c`): whole, and the console has no line it does no
 `node tools/ody-devs.mjs <runs>` (every device made or destroyed: when, by whom, and the page's
 longest gap beside it) and `node tools/ody-enter-series.mjs <runs>`. `queue-y.sh` runs
 `tools\ody-feel15.mjs`, which logs every `requestDevice` and `destroy` with its caller;
-`queue-z.sh` runs `ody-feel16.mjs`, which adds `--hurry=1`.
+`queue-z.sh` runs `ody-feel16.mjs`, which adds `--hurry=1`; `queue-a2.sh` runs `ody-feel17.mjs`,
+which adds `--cleared=1` (every return a cleared orb's) and `--exitRest=<ms>`.
 
 One trap. A request for a device shows its caller only on `requestAdapter`: `requestDevice`
 runs after an await, and its stack is three lines of the bundle. Read who asked from the
