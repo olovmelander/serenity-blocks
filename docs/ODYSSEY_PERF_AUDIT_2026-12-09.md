@@ -648,8 +648,9 @@ trace (`--trace=travel --from=0.03 --to=0.06 --travel=3000`, and the same round 
 the traces name the hoofed animals' footfall plans (a quarter of a second of work on the page's
 thread as the horses and the deer load, and again for the ibex), and they are planned in a Worker
 now (first part): the first travel through chapters 1 to 3 misses 7-9 refreshes against 23-27, and
-its worst frame is 21-25 ms against 58-63. Still to do, each named there: the clouds' shadows'
-first picture (the worst frame left), the herds' live compile, a slow wheel handler and a
+its worst frame is 21-25 ms against 58-63. The clouds' shadows' footprints are worked out ahead
+of their first picture (second part): the same travel misses 4-5 refreshes and has no frame over
+13 ms. Still to do, each named there: the herds' live compile, a slow wheel handler and a
 first-drawn set of objects at chapter 3.**
 
 **6. The load.** Warm, the first compiles are the largest part (0.46-0.49 s of 1.3 s); cold, the world
@@ -2587,13 +2588,11 @@ page: the herds stand and walk the same (`x6-shots-*`).
 **What is left on this stretch, each named:**
 
 - **The clouds' shadows, the worst frame left (21-29 ms, in every run, at 0.0475 of the path).**
-  The picture of the clouds' shadows (`world/odyssey-cloud-shadows.js`) is first drawn in the frame
-  the climb into the world completes (`uClimb === 1` in the world's update), whole, and that frame
-  also works out the footprint of every cloud that throws a shadow, two facings each
-  (`cloudFootprint`, 0.15 ms each, 11-14 ms of the frame in the profile `x5-prof-pre`). The remedy,
-  not yet built: work the footprints out one a frame during the climb, once the shapes' distance
-  field has landed, so the first picture only stamps (about a tenth of the work). The picture
-  itself does not change, but it is the world's light: captures before and after.
+  The picture of the clouds' shadows (`world/odyssey-cloud-shadows.js`) is first drawn in the first
+  frame that draws the world, whole, and that frame also worked out the footprint of every cloud
+  that throws a shadow, two facings each (`cloudFootprint`, 0.15 ms each, 11-14 ms of the frame in
+  the profile `x5-prof-pre`). **Done in the second part, below:** the footprints are worked out
+  ahead, one a frame, and the first picture only stamps.
 - **The herds' materials are compiled live** a few seconds after they load: three or four frames
   of 12-21 ms (26-35 new buffers, 130-180 KB, three or four textures; about 40 ms of shader
   building on the page's thread in a tenth of a second).
@@ -2617,6 +2616,75 @@ plans on the page); per stretch, `phases.travel.bins` of `feel.json`. One place:
 --travel=3600` (the clouds' shadows), each with `--trace=travel --traceBufferKb=600000` or
 `--cpuprofile=travel`. The captures: `--fps=60 --phases=start,orb --orbs=15,17,25 --pick=9000
 --pickShot=1 --play=300 --startTail=1500` writes `pick-orb<N>-end.png`.
+
+### Step 5, second part: the clouds' shadows' footprints are worked out ahead
+
+**What it was.** After the first part, the worst frame of a session's first travel through
+chapters 1 to 3 was one frame of 21-29 ms at 0.0475 of the path, in every run. It is the first
+frame that draws the world. The picture of the clouds' shadows
+(`world/odyssey-cloud-shadows.js`: 192 × 192 cells, stamped with the footprint of every cloud
+that throws a shadow) is drawn whole in that frame, and the frame also worked out every footprint
+it stamps, two facings a cloud (`cloudFootprint`, 0.15 ms each): 11-14 ms of it in the profile
+`x5-prof-pre`. After that frame a footprint is only worked out when a cloud is born with a shape
+or a facing not yet seen.
+
+**What changed.** The footprints are worked out ahead, one a frame, while the world is not drawn.
+The board calls the world's `update` only while the world is drawn, so the world has a second,
+small entry for the other frames (`warmWhileHidden(time)`): once the shapes' distance field has
+landed it places the clouds for that moment (`place(time)` of `odyssey-clouds.js`, the placing
+that `update` begins with, and nothing drawn) and asks the shadows for one missing footprint
+(`warm(states)`). When none is missing it looks again every two seconds, for a cloud born since.
+The first picture then finds its footprints made and only stamps. The world's own `update` does
+the same on the climb back from space (late chapter 5, where the picture is not drawn either).
+`?odysseyCloudShadowsCold=1` leaves every footprint to the frame that draws the picture, as
+before.
+
+**A first cut that did nothing, and why.** The first build (`ody-step5b`) warmed only in the
+world's `update`, while `uClimb` is not 1, on the reading that "the climb" is the way up into
+chapter 2. It is not: `uClimb` is the ascent out of chapter 5, and on the way into chapter 2 the
+world's `update` is not called at all until the frame that draws it. Three launches each way
+(`x7-*`) showed the same frame of 21-25 ms with it and without. Nothing of that build is quoted
+below.
+
+**Measured** (build `ody-step5c`, the 256 MiB cache, three launches each in turn; the page's own
+frame series, missed refreshes / worst frame in ms; `x8-*`):
+
+| | The whole travel | The dive (0.04-0.06) | Chapter 3's first sight (0.14-0.16) | Frames drawn |
+|---|---|---|---|---|
+| Footprints in the first picture's frame (the switch) | 6, 6, 8 / 25, 25, 29 | 1, 1, 1 / 25, 25, 29 | 3, 2, 2 / 17, 13, 17 | 6,075, 6,068, 6,066 |
+| Footprints worked out ahead | **4, 5, 5 / 13, 13, 13** | **0, 0, 2 / 8, 8, 13** | 1, 1, 1 / 13, 13, 13 | 6,074, 6,077, 6,087 |
+
+No frame of the travel is longer than 13 ms now (one missed refresh at 240 Hz at a time); from
+the audit's 21-29 missed refreshes and a worst frame of 54-67 ms, the same travel misses 4-5.
+
+**What it costs: nothing seen.** The footprints are worked out in the first seconds of the map,
+0.15 ms a frame until they are done. The start series, three launches each (`x9-start-*`): live
+after 1,626, 1,557 and 1,625 ms with it against 1,634, 1,628 and 1,579 without; the two seconds
+after the cover's fade lose 438, 558 and 471 ms to late frames (359, 334 and 353 frames drawn)
+against 508, 466 and 537 (344, 350 and 338).
+
+**Checked.** The first picture is the same picture to the byte with the footprints worked out
+ahead and without, and stamps the same number of cells; a call works out no more than it is asked
+for; nothing is worked out before the shapes land, and what stood in for them is thrown away when
+they do; placing the clouds gives the places `update` gives (three new tests and one widened in
+`odyssey-clouds.test.js`). Captures at 0.05, 0.06, 0.1 and 0.2 of the path with it and without
+(`x9-shots-*`): the shade on the mountain's slopes at 0.2 falls in the same places; consoles
+clean.
+
+**A trap in the bench.** The first launch of a new build on a profile bakes the world afresh:
+`x8-warm-1` was live after 2,462 ms (the world's part 1,355 ms against about 300). It is the
+build's first launch, not the change: the other five launches are live after 1,639-1,700 ms.
+
+**What is left on this stretch** is what the first part named, less the clouds' shadows: the
+herds' materials compiled live (with this build the travel's worst frame is 13 ms, so they cost a
+missed refresh each and no more), and at chapter 3's first sight the wheel handler's one slow
+frame, the ibex's load task and the frame that makes 83 buffers.
+
+**To read it again:** the first part's travel command on build `ody-step5c`, with
+`--query=odysseyCloudShadowsCold=1` for the footprints in the first picture's frame; the start,
+`--phases=start --startTail=6000 --series=start` read with `node tools/ody-start.mjs`; the
+captures, `--fps=60 --phases=start,shots --shots=0.05,0.06,0.1,0.2 --shotSettle=2500
+--startTail=1500`.
 
 ### What is left in play
 

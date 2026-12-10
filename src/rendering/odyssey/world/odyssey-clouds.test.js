@@ -242,6 +242,84 @@ describe('the clouds\' shadows', () => {
         shadows.dispose();
     });
 
+    it('have their footprints worked out ahead of the first picture, one a frame, and the picture is the same', () => {
+        // (Perf audit 2026-12-10: the first picture is drawn whole in one frame, and that frame
+        // also worked out every footprint, 11-14 ms of it. They are made ahead now, one a frame.)
+        const same = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0;
+        const states = SKY_CLOUDS.map(() => new CloudState());
+        SKY_CLOUDS.forEach((c, k) => cloudAt(c, 500, states[k], eveningOf(0.2)));
+        const cold = createCloudShadows({ field: () => VOLUMES.sdf });
+        expect(cold.footprints).toBe(0);
+        expect(cold.update(states, 500)).toBe(true);
+        // What one whole picture works out by itself, in its one frame.
+        const needed = cold.footprints;
+        expect(needed).toBeGreaterThan(10);
+
+        const warmed = createCloudShadows({ field: () => VOLUMES.sdf });
+        let calls = 0;
+        while (warmed.warm(states) > 0) {
+            calls += 1;
+            expect(warmed.footprints).toBe(calls);
+        }
+        expect(calls).toBeGreaterThanOrEqual(needed);
+        expect(warmed.warm(states)).toBe(0);
+        // The first picture then works none out, and is the same picture to the byte.
+        expect(warmed.update(states, 500)).toBe(true);
+        expect(warmed.footprints).toBe(calls);
+        expect(same(warmed.data, cold.data)).toBe(true);
+        expect(warmed.spent).toBe(cold.spent);
+
+        // A call may be given more to do, and does no more than that.
+        const fast = createCloudShadows({ field: () => VOLUMES.sdf });
+        expect(fast.warm(states, 3)).toBe(3);
+        expect(fast.footprints).toBe(3);
+        // Clouds that throw no shadow ask for nothing.
+        const none = createCloudShadows({ field: () => VOLUMES.sdf });
+        expect(none.warm([heap({ role: 'wall' }), heap({ role: 'floor' })], 8)).toBe(0);
+        [cold, warmed, fast, none].forEach((s) => s.dispose());
+    });
+
+    it('wait for the shapes: nothing is worked out before they land, and what stood in for them goes', () => {
+        const same = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0;
+        let sdf = null;
+        const shadows = createCloudShadows({ field: () => sdf });
+        const s = heap();
+        expect(shadows.warm([s], 8)).toBe(0);
+        expect(shadows.footprints).toBe(0);
+        // Before the shapes land a picture is drawn from stand-ins (its two facings).
+        shadows.update([s], 1);
+        const standIn = Uint8Array.from(shadows.data);
+        expect(shadows.footprints).toBe(2);
+        ({ sdf } = VOLUMES);
+        // They land: the stand-ins go, and the sculpted footprints are made one a call.
+        expect(shadows.warm([s])).toBe(1);
+        expect(shadows.footprints).toBe(1);
+        expect(shadows.warm([s])).toBe(1);
+        expect(shadows.warm([s])).toBe(0);
+        shadows.update([s], 5);
+        expect(shadows.footprints).toBe(2);
+        const sculpted = createCloudShadows({ field: () => VOLUMES.sdf });
+        sculpted.update([s], 5);
+        expect(same(shadows.data, sculpted.data)).toBe(true);
+        expect(same(shadows.data, standIn)).toBe(false);
+        shadows.dispose();
+        sculpted.dispose();
+    });
+
+    it('are warmed by the world while it is not drawn, and on the climb', () => {
+        // The board updates the world only while it draws: the footprints are asked for from the
+        // other branch, and (coming back from space) through the climb, where no picture is drawn.
+        const world = readFileSync(new URL('./odyssey-world-renderer.js', import.meta.url), 'utf8');
+        expect(world).toContain('warmWhileHidden(time) {');
+        expect(world).toContain('const made = cloudShadows.warm(skyClouds.states);');
+        expect(world).toContain('if (uClimb.value === 1) cloudShadows.update(skyClouds.states, time);');
+        expect(world).toContain('else if (cloudShadowsWarm) cloudShadows.warm(skyClouds.states);');
+        const board = readFileSync(new URL('../OdysseyBoardController.js', import.meta.url), 'utf8');
+        const drawn = String.raw`if \(worldVisible\) \{[^}]*this\.oneWorld\.update\([^}]*\}`;
+        const hidden = String.raw` else \{[^}]*this\.oneWorld\.warmWhileHidden\?\.\(this\.time\);`;
+        expect(board).toMatch(new RegExp(drawn + hidden));
+    });
+
     it('cross the island: over two hours most of the meadow\'s minutes hold some, and none is all shade', () => {
         const shadows = createCloudShadows({ field: () => VOLUMES.sdf });
         const states = SKY_CLOUDS.map(() => new CloudState());
@@ -455,6 +533,15 @@ describe('the tracer', () => {
         sky.update(200, camera, false);
         expect(sky.mesh.visible).toBe(false);
         expect(Math.hypot(sky.states[drifting].x - before.x, sky.states[drifting].z - before.z)).toBeGreaterThan(1);
+        // And while the world is not drawn at all they can be placed with nothing drawn (the
+        // shadows' footprints are worked out ahead from these): the places `update` gives.
+        const drawnBefore = sky.drawn;
+        sky.place(300);
+        const placed = sky.states.map((s) => [s.shape, s.yaw, s.x, s.z, s.role]);
+        expect(sky.drawn).toBe(drawnBefore);
+        sky.update(300, camera, false);
+        expect(sky.states.map((s) => [s.shape, s.yaw, s.x, s.z, s.role])).toEqual(placed);
+        expect(placed.some(([, , , , role]) => role === 'fair')).toBe(true);
         sky.dispose();
         expect(CLOUD_INSTANCE.layout.length * 4).toBe(CLOUD_INSTANCE.stride);
     });

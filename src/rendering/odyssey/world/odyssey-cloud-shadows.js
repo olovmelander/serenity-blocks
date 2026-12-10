@@ -140,6 +140,17 @@ export function createCloudShadows({ field = () => null } = {}) {
         if (!prints.has(key)) prints.set(key, cloudFootprint(shape, turn, field()));
         return prints.get(key);
     };
+    /** A cloud's facing in turns, 0..turns: its stamp blends the footprint below it and the next. */
+    const facingOf = (yaw) => {
+        const turns = ((yaw / (Math.PI * 2)) * C.turns) % C.turns;
+        return (turns + C.turns) % C.turns;
+    };
+    /** When the shapes have landed, what stood in for them goes. */
+    const takeSculpted = () => {
+        if (sculpted || !field()) return;
+        sculpted = true;
+        prints.clear();
+    };
     /** Lay one cloud's shadow. */
     const stamp = (s) => {
         const keep = s.cover * Math.max(0, 1 - s.eaten) ** 1.2;
@@ -161,8 +172,7 @@ export function createCloudShadows({ field = () => null } = {}) {
         const spanX = (Math.abs(AWAY[0]) * (long / 2)) + (Math.abs(AWAY[1]) * half);
         if (j1 < j0 || midX + spanX < x0 || midX - spanX > x0 + C.extent) return;
 
-        const turns = ((s.yaw / (Math.PI * 2)) * C.turns) % C.turns;
-        const at = (turns + C.turns) % C.turns;
+        const at = facingOf(s.yaw);
         const t0 = Math.floor(at) % C.turns;
         const f = at - Math.floor(at);
         const A = printOf(s.shape, t0);
@@ -221,11 +231,7 @@ export function createCloudShadows({ field = () => null } = {}) {
                 begunAt = time;
                 next = 0;
                 light.fill(1);
-                if (!sculpted && field()) {
-                    // The shapes have landed: what stood in for them goes.
-                    sculpted = true;
-                    prints.clear();
-                }
+                takeSculpted();
             }
             if (next < 0) return false;
             while (next < states.length && (whole || spent < C.slice)) {
@@ -239,6 +245,35 @@ export function createCloudShadows({ field = () => null } = {}) {
             tex.needsUpdate = true;
             return true;
         },
+        /**
+         * Ahead of the first picture: work out footprints its stamps will ask for, at most `most` a
+         * call. The first picture is drawn whole in one frame, and without this that frame also
+         * worked out every throwing cloud's two footprints (0.15 ms each, 11-14 ms together: the
+         * worst frame of a session's first travel into the world, perf audit 2026-12-10). Nothing
+         * before the shapes have landed: what stood in for them would be thrown away.
+         * @param {Array<object>} states the sky's clouds this frame
+         * @param {number} [most] footprints a call
+         * @returns {number} how many it worked out
+         */
+        warm(states, most = 1) {
+            if (!field()) return 0;
+            takeSculpted();
+            let made = 0;
+            for (let k = 0; k < states.length && made < most; k += 1) {
+                const s = states[k];
+                if (!THROWS.has(s.role)) continue;
+                const t0 = Math.floor(facingOf(s.yaw)) % C.turns;
+                for (let step = 0; step < 2 && made < most; step += 1) {
+                    const turn = (t0 + step) % C.turns;
+                    if (prints.has((s.shape * C.turns) + turn)) continue;
+                    printOf(s.shape, turn);
+                    made += 1;
+                }
+            }
+            return made;
+        },
+        /** How many footprints are worked out (tests and probes). */
+        get footprints() { return prints.size; },
         /** The share of the sun the clouds take at world `place` (0 open .. 1), for any stage. */
         at: (place) => {
             const cloudUv = place.sub(vec2(C.x, C.z)).div(C.extent).add(0.5).toVar();

@@ -80,6 +80,18 @@ export function createOdysseyClouds({
     let shown = true;
 
     /**
+     * Where each cloud is at `time`, and nothing drawn. `update` begins with it; the world also asks
+     * while it is not drawn at all, for the shadows' footprints ahead of their first picture.
+     * @param {number} time seconds
+     */
+    function place(time) {
+        for (let i = 0; i < clouds.length; i += 1) {
+            if (clouds[i].lane?.role === 'floor' && gather < 0.002) continue;
+            cloudAt(clouds[i], time, states[i], world);
+        }
+    }
+
+    /**
      * @param {number} time seconds
      * @param {THREE.Camera} camera in the world's own frame (the climb shrinks the group: `inFrame` maps it)
      * @param {(v: THREE.Vector3) => THREE.Vector3} [inFrame] a world position into the group's own frame
@@ -93,10 +105,7 @@ export function createOdysseyClouds({
         // Where they are is asked for even when none is drawn: their shadows and reflections are, and
         // under the sea, where the volumes are not drawn, Snell's window traces them (2026-12-07: their
         // places stood still from the dive on, so the window had none to show, or last visit's).
-        for (let i = 0; i < clouds.length; i += 1) {
-            if (clouds[i].lane?.role === 'floor' && gather < 0.002) continue;
-            cloudAt(clouds[i], time, states[i], world);
-        }
+        place(time);
         if (!visible || !camera) return;
         camera.getWorldPosition(eye);
         if (inFrame) inFrame(eye);
@@ -144,6 +153,7 @@ export function createOdysseyClouds({
         states,
         clouds,
         get drawn() { return geometry.instanceCount; },
+        place,
         update,
         dispose() {
             geometry.dispose();
