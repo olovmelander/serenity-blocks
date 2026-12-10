@@ -508,6 +508,11 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
         { scope: WORLD_SCOPE },
     ),
     toggle(
+        'odysseySeaTwoShaders',
+        'Builds the sea surface shader once for each of its two passes, as before, for comparisons.',
+        { scope: WORLD_SCOPE },
+    ),
+    toggle(
         'odysseyWorldNoForest',
         'Removes the continuous world forest for performance comparisons.',
         { scope: WORLD_SCOPE },

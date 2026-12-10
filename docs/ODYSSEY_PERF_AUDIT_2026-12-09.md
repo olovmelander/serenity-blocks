@@ -631,8 +631,12 @@ stutter now waits for the cover to be gone, and what a repeat launch pays was fo
 browser's shader cache holds 6 MiB, so most shaders are compiled again at every launch; the
 game now starts with a cache of 256 MiB on Windows (second part: the owner's to accept). The
 post chain's nine pipelines are compiled beside the warm-up, off the frame (third part): the
-cover no longer stops just before it fades. The background work and the largest shader modules
-are still to do.**
+cover no longer stops just before it fades. The sea's shader, the largest in the game, is built
+once and not twice (fourth part): one stop of 43-46 ms fewer after the cover in a launch that
+compiles, and it was found there that with the second part's cache at work no shader module
+holds the GPU thread on a repeat launch (the longest takes 1.9 ms to create). Still to do: the background loading's timer tasks, and, for a
+launch that compiles, when the four largest modules are made (the owner's choice in the first
+part).**
 
 **5. The approaches to chapters 2 and 3.** Each session's first pass at 0.043 and at 0.141 of the path
 hitches for a fifth of a second (gaps to 42 ms, a main-thread frame of 16-21 ms; the first sight of
@@ -2082,7 +2086,9 @@ over 20 ms and one to three over 50 (worst 71-92 ms), in every launch. A trace o
 - On the main thread: 557 ms of the fade's 870 are three's compile, which works for 8 ms or more
   and then waits one frame, so the page presents a frame every 12-30 ms for as long as it runs.
 - On the GPU process's main thread: 251 ms creating 41 shader modules. The two fragment modules
-  of the world's ground (145 KB of WGSL each) take 47 and 44 ms, the next three 30, 23 and 21.
+  of the sea's surface (145 KB of WGSL each: one material, built once for each of its two passes,
+  which the fourth part below makes one) take 47 and 44 ms, the next three 30, 23 and 21.
+  (This line said "the world's ground" until 2026-12-10: wrong, the ground's module is 118 KB.)
   The display presents nothing while one is parsed: twelve gaps of 20-60 ms between presented
   frames in the fade, which is the cover's own fade stepping, not only the map behind it.
 
@@ -2384,6 +2390,141 @@ display: a trace as in the first part, then `node --max-old-space-size=14000
 tools/trace-presented.mjs runs/<run>/start.trace.json --from=0 --to=2400
 "--name=^Display::DrawAndSwap$" --gap=20`. A capture of the map: `--phases=start,orb --orbs=3
 --play=1500 --startTail=2500 --charmShots=1 --fps=60` (the map is captured as the orb phase begins).
+
+### Step 4, fourth part: the sea builds one shader for its two passes
+
+**What it was.** The largest shader in the game is the sea's surface: 145 KB of WGSL. The sea is
+transparent and two-sided, and three draws such a material in two passes, its back faces and then
+its front faces, so that where the surface folds over itself the far side is laid down before the
+near one. Three's `frontFacing` node writes the constant `false` into the shader of the back-face
+pass and the rasteriser's bit into the other's, so the two passes' fragment shaders differ by one
+word, and three keeps one shader module for each text: the sea's 145 KB were sent, parsed and
+checked twice. A module is created on the GPU process's main thread, which presents the display
+too, and the sea's two are in the compile that follows the cover (first part): two stops of
+43 ms back to back on the standing map, 0.4 s after the cover has gone (`w9-trace-two`).
+
+**What changed.** `src/rendering/odyssey/world/raster-front-facing.js`, read by the sea's
+`faceUnder` in `odyssey-world-renderer.js`. The sea reads the rasteriser's bit in both passes and
+turns it over in the back-face pass with a uniform, which three sets before each pass's draw (each
+pass is a render object of its own, with its own uniform buffer). The text is then the same in
+both passes and three shares one module between them. The sea is drawn in two passes as before,
+by two pipelines as before.
+
+Rollback: `?odysseySeaTwoShaders=1`.
+
+**A fault on the way, caught before anything was committed.** The first cut read the bit as it
+is in both passes, on the reasoning that a pass which draws only back faces reads `false` there.
+It does not. Three draws a back-face pass by naming the other winding the front (`frontFace` in
+the pipeline; the same call on WebGL2) and culling what is then the back, so the bit is `true`
+for every fragment that pass draws; three's own node hides this behind its constant. The unit
+test of that cut (the same text in both passes) passed, the captures from above the sea and of
+the seabed were right, and the capture from under the sea looking up at it (orb 10) showed the
+underside shaded as the top: blue water with foam where the pale ceiling belongs. The numbers of
+that cut (`w6`, `w7`) are not used here. Checked since, three ways:
+
+- *Three's behaviour is pinned.* `tests/unit/odyssey-sea-one-shader.test.js` reads three's own
+  lines that set the winding, the cull and the constant, on both backends: an upgrade of three
+  that changes them fails there, and says why.
+- *Exactly, on the real GPU, outside the game* (`bench-runs\odyssey-2026-12\face-check\`): a
+  plate, and a ball at half opacity, plain and mirrored, seen from the front and from behind,
+  drawn in two passes, in a forced single pass, as back faces only, as front faces only and
+  opaque two-sided: 40 combinations. Three's node and the new one give the same pixel in
+  40 of 40 on WebGPU and in 40 of 40 on the WebGL2 backend; the first cut differs in 12 on
+  each, so the check does tell them apart. On WebGPU the two-pass material creates one fragment
+  module with the new node and two with three's.
+- *In the game.* The map captured under the sea looking up (orb 10), above it (orb 11) and at
+  orb 8, with the change and rolled back (`w8-shots-one`, `w8-shots-two`): the same picture, and
+  no error in either log.
+
+**Measured** (240 Hz, High; one build, `ody-step4f`, with the change and rolled back, turn and
+turn about on one kept profile, three launches each: `w9-one`, `w9-two`; a first launch on a new
+profile, two each: `w9-first-one`, `w9-first-two`; with the large cache of the second part,
+seven launches in a row each: `w14-one-row`, `w14-two-row`; a trace of each: `w9-trace`,
+`w11-trace-cache`; the shaders of a launch: `w9-shaders`):
+
+| | Rolled back | With the change |
+|---|---|---|
+| Shader modules created in a launch | 361 | 360 |
+| WGSL sent to the GPU process, characters | 2,689,947 | 2,544,869 |
+| **A repeat launch, the cache as the browser ships it** | | |
+| Module creations of 15 ms or more after the cover, ms on the GPU thread | 24, **43, 43**, 16, 20, 26 | 24, **46**, 20, 22, 27 |
+| the same, in all | 172 | 139 |
+| The two seconds after the fade: frames, of 480 | 275-283 | 284-294 |
+| time lost to late frames, ms | 758-775 | 675-733 |
+| gaps over 20 ms; the worst, ms | 19; 58-62 | 14-19; 58-67 |
+| Map live, ms after the click | 1,991-2,035 | 2,003-2,052 |
+| **A first launch** | | |
+| The two seconds after the fade: frames, of 480 | 209, 224 | 231, 231 |
+| time lost to late frames, ms | 938, 1,046 | 929, 938 |
+| Map live, ms after the click | 2,820-2,839 | 2,784-2,790 |
+| **A repeat launch, the cache at 256 MiB** | | |
+| Module creations of 2 ms or more on the GPU thread, anywhere in the launch | none | none |
+| The two seconds after the fade: frames, of 480 | 315-333 | 319-334 |
+| time lost to late frames, ms | 533-633 | 529-600 |
+| gaps over 20 ms; the worst, ms | 9-14; 33-42 | 8-12; 34-46 |
+| Map live, ms after the click | 1,648-1,709 | 1,617-1,738 |
+
+The map's GPU time a frame, at rest with the sea in view (`w10-gpu`, three launches each, by
+timestamp query, pixel ratio 1.25):
+
+| The view | Rolled back: median, 95 % within, ms | With the change |
+|---|---|---|
+| Under the sea, looking up at it (orb 10) | 2.75, 2.95 | 2.75, 2.95 |
+| Above the sea (orb 11) | 3.15, 3.34-3.41 | 3.15, 3.34-3.41 |
+| At orb 6 | 1.25, 1.64-1.77 | 1.25, 1.77 |
+
+**What it is and is not.**
+
+- It takes one stop of 43-46 ms off the standing map, 0.4 s after the cover has gone, in a
+  launch that compiles its shaders: a first launch, a launch after an update of the game or the
+  driver, and every launch where the large cache of the second part is not at work (with the
+  cache as the browser ships it, that is every launch). The page's own frames in those two
+  seconds lose about 60 ms less (three launches each way).
+- On the display, one trace each way (2.85-4.7 s after the click): the two stops of 42 and 43 ms
+  are one of 49. The same pair of traces has more small gaps with the change than without (eleven
+  over 20 ms against eight; 331 frames presented against 343), which one trace each cannot
+  settle: the three untraced launches each way say the opposite.
+- With the large cache at work there is nothing to gain, and that is the larger finding: there
+  no module holds the GPU thread at all. Creating the sea's takes 43-46 ms without the cache and
+  the longest creation of the whole launch takes 1.9 ms with it (`w11-trace-cache`: 274-317
+  modules in 33-37 ms), so every module stop named in this part and in the first part's list is
+  gone from a repeat launch by the second part alone.
+- The load is not touched: the sea's shader is in the group compiled after the cover.
+  With the large cache the launches were first run turn and turn about, as everywhere else in
+  this record, and there the change's went live later: 1,619-1,772 ms against 1,613-1,704 over
+  fourteen pairs (`w9-cache`, `w11-cache`, `w12-cache`), 48 ms in the mean, whichever of the
+  two came first in the pair. It is not the change: launched seven times in a row each, the
+  two are the same (the table: means 1,682 and 1,678), and so is the change against itself
+  with a parameter that nothing reads (`w13-plain`, `w13-dummy`, six each: 1,623-1,683 and
+  1,615-1,691). Why a launch that follows the other variant on that profile is the later one,
+  and only one way round, was not found. A player's launches are in a row.
+- A frame costs the GPU what it did. The sea's top and its underside were already behind their
+  own run-time switches (the eye's depth), and the face only chooses between them.
+- The sea is still the largest module, and it is created once: 46 ms. After it the ground
+  (118 KB, 24-37 ms from trace to trace), the two cloud layers (74 KB each, 16-23 ms) and, 2.3 s
+  after the map is live, the fold of chapter 7 (106 KB, 26-28 ms). Their size is not repetition
+  that a tidier build would remove: of each text 8-11 % is an expression written a second time
+  (0.2 % of the fold's), and they compress like any code (to 16-17 %). What is left for them is
+  when they are made: the owner's choice of the first part, or the cache of the second.
+
+**Found on the way.** At rest with the timestamp queries on, the map costs the GPU 3.15 ms a
+frame at orb 11 and 2.75 ms at orb 10: both over the 2.5 ms that step 7 proposes as its bar, on a
+stretch (0.13-0.16 of the path) that the audit's table, read while travelling, has at 1.5-2.2. An
+orb's own view is not the travelling camera's: step 7 should read the orbs at rest too.
+
+**To read it again:** `bash tools/queue-b1.sh ody-step4f <profile> <run> --fps=240 --quality=High
+--phases=start --startTail=6000 --series=start` (add `--query=odysseySeaTwoShaders=1` for the
+rollback), read with `node tools/ody-start.mjs runs/<run>...`. The modules of a launch:
+`--shaderHashes=1` writes `shaders.json` (time, label, size and hash of each). The GPU thread: a
+trace as in the first part, then `node --max-old-space-size=14000 tools/trace-slices.mjs
+runs/<run>/start.trace.json "--name=APICreateShaderModule" --thread=CrGpuMain --min=15`. The GPU
+time at rest: `--gpu=1 --phases=start,jump,idle --jumps=10 --idle=8000`. The sea from both sides:
+`--fps=60 --phases=start,orb --orbs=8,10,11 --pick=2500 --pickShot=1 --play=300 --startTail=1500`
+writes `pick-orb<N>-end.png`: orb 10 looks up at the underside, orb 11 down at the top, and a
+change that depends on the face needs both. The exact check: from the work tree, `node
+scripts/run-electron.mjs <face-check>/main.mjs "--tree=<work tree>" "--out=<face-check>/result.json"`
+(add `"--webgl=1"` for the WebGL2 backend), then `node <face-check>/read.mjs
+<face-check>/result.json`.
 
 ### What is left in play
 
