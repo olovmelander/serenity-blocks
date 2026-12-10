@@ -30,10 +30,11 @@ function recordingContext() {
         createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
         createRadialGradient: () => ({ addColorStop: () => {} }),
     };
+    // `clip` and `rect` are recorded so a test can say they are never called (see "never clips").
     ['beginPath', 'arc', 'stroke', 'fill', 'rect', 'clip', 'save', 'restore', 'setTransform', 'clearRect',
-        'putImageData', 'getImageData', 'fillRect'].forEach((name) => {
+        'putImageData', 'getImageData', 'fillRect', 'moveTo', 'lineTo', 'closePath'].forEach((name) => {
         ctx[name] = (...args) => calls.push({
-            name, args, alpha: ctx.globalAlpha, op: ctx.globalCompositeOperation,
+            name, args, alpha: ctx.globalAlpha, op: ctx.globalCompositeOperation, cap: ctx.lineCap, lineWidth: ctx.lineWidth,
         });
     });
     ctx.drawImage = (image, ...args) => calls.push({
@@ -154,13 +155,24 @@ describe('the portal gate', () => {
             dim: 0.6,
             rim: 1,
         }))).toBe(true);
-        // The world outside the gate darkens (an even-odd fill round it) ...
-        expect(ctx.calls.some((c) => c.name === 'fill' && c.args[0] === 'evenodd')).toBe(true);
-        // ... the passage is clipped to the gate's circle ...
-        const clip = ctx.calls.findIndex((c) => c.name === 'clip');
-        expect(clip).toBeGreaterThan(-1);
-        expect(ctx.calls.slice(0, clip).filter((c) => c.name === 'arc').at(-1).args.slice(0, 3)).toEqual([700, 400, 300]);
-        // ... and its clouds and streaks are light added onto it.
+        // The passage is cut down to the gate's circle: all of it from the circle's edge to past
+        // the frame's farthest corner is taken away as one wide ring ...
+        const outer = portalReach(1600, 900, 700, 400) + 2;
+        const cut = ctx.calls.findIndex((c) => c.name === 'stroke' && c.op === 'destination-out');
+        expect(cut).toBeGreaterThan(-1);
+        expect(ctx.calls[cut]).toMatchObject({ alpha: 1, cap: 'butt' });
+        expect(ctx.calls[cut].lineWidth).toBeCloseTo(outer - 300);
+        const ring = ctx.calls.slice(0, cut).filter((c) => c.name === 'arc').at(-1).args;
+        expect(ring.slice(0, 2)).toEqual([700, 400]);
+        expect(ring[2] - ctx.calls[cut].lineWidth / 2).toBeCloseTo(300);
+        // ... after the passage was drawn, not before ...
+        expect(ctx.calls.slice(0, cut).filter((c) => c.name === 'drawImage').length).toBeGreaterThan(10);
+        // ... and the world outside the gate darkens over the same ring.
+        const shade = ctx.calls[cut + 1 + ctx.calls.slice(cut + 1).findIndex((c) => c.name === 'stroke')];
+        expect(shade).toMatchObject({ op: 'source-over', cap: 'butt' });
+        expect(shade.alpha).toBeCloseTo(0.6);
+        expect(shade.lineWidth).toBeCloseTo(outer - 300);
+        // Its clouds and streaks are light added onto it.
         const sprites = ctx.calls.filter((c) => c.name === 'drawImage');
         expect(sprites.length).toBeGreaterThan(10);
         expect(sprites.every((c) => c.op === 'lighter')).toBe(true);
@@ -171,17 +183,33 @@ describe('the portal gate', () => {
         expect(ctx.calls.filter((c) => c.name === 'save').length).toBe(ctx.calls.filter((c) => c.name === 'restore').length);
     });
 
-    it('opens onto the scene through a hole (even-odd clip) and draws nothing once the hole passes the frame', () => {
+    it('opens onto the scene through a hole cut in the passage and draws nothing once the hole passes the frame', () => {
         const doc = recordingDocument();
-        const gate = createPortalGate({ palette: PALE, documentRef: doc });
+        const gate = createPortalGate({ palette: PALE, documentRef: doc, look: { world: '#cfe9ff' } });
+        expect(gate.sprites.shaftWorld).toBeTruthy();
         const ctx = recordingContext();
         drawPortalGate(ctx, gate, frame({
             region: {
                 kind: 'hole', x: 800, y: 450, r: 200,
             },
             rim: 1,
+            worldBloom: 0.6,
         }));
-        expect(ctx.calls.some((c) => c.name === 'clip' && c.args[0] === 'evenodd')).toBe(true);
+        // The hole is a filled circle that takes the passage away ...
+        const cut = ctx.calls.findIndex((c) => c.name === 'fill' && c.op === 'destination-out');
+        expect(cut).toBeGreaterThan(-1);
+        expect(ctx.calls[cut].alpha).toBe(1);
+        expect(ctx.calls.slice(0, cut).filter((c) => c.name === 'arc').at(-1).args.slice(0, 3)).toEqual([800, 450, 200]);
+        // ... and with it what of the world's shafts fell inside the gate: they are drawn first,
+        // the glow on the gate itself after.
+        const drawn = (sprite) => ctx.calls.map((c, index) => (c.name === 'drawImage' && c.image === sprite ? index : -1)).filter((i) => i >= 0);
+        const shafts = drawn(gate.sprites.shaftWorld);
+        expect(shafts.length).toBeGreaterThan(0);
+        expect(Math.max(...shafts)).toBeLessThan(cut);
+        expect(drawn(gate.sprites.glowWorld)).toHaveLength(1);
+        expect(drawn(gate.sprites.glowWorld)[0]).toBeGreaterThan(cut);
+        // Nothing but that one cut is drawn any other way than over or added.
+        expect(ctx.calls.filter((c) => c.op === 'destination-out' && ['fill', 'stroke', 'drawImage', 'fillRect'].includes(c.name))).toHaveLength(1);
         const wide = recordingContext();
         drawPortalGate(wide, gate, frame({
             region: {
@@ -218,11 +246,120 @@ describe('the portal gate', () => {
             },
         }));
         // No passage yet (the gate has no size), but motes and a closing ring round the orb.
-        expect(ctx.calls.some((c) => c.name === 'clip')).toBe(false);
+        expect(ctx.calls.some((c) => c.op === 'destination-out')).toBe(false);
         expect(ctx.calls.filter((c) => c.name === 'drawImage').length).toBeGreaterThan(4);
         const ring = ctx.calls.filter((c) => c.name === 'arc' && c.args[0] === 600 && c.args[1] === 300);
         expect(ring.length).toBeGreaterThan(0);
         expect(ring[0].args[2]).toBeGreaterThan(60);
+    });
+
+    it('darkens the whole world round a gate that has no size yet', () => {
+        const gate = createPortalGate({ palette: PALE, documentRef: recordingDocument() });
+        const ctx = recordingContext();
+        drawPortalGate(ctx, gate, frame({
+            region: {
+                kind: 'disc', x: 600, y: 300, r: 0,
+            },
+            dim: 0.35,
+        }));
+        const shade = ctx.calls.filter((c) => c.name === 'fillRect');
+        expect(shade).toHaveLength(1);
+        expect(shade[0].args).toEqual([0, 0, 1600, 900]);
+        expect(shade[0].alpha).toBeCloseTo(0.35);
+    });
+
+    // Measured 2026-12-09 (docs/ODYSSEY_PERF_AUDIT_2026-12-09.md §14): a clip that is not a plain
+    // rectangle, a whole ring stroked with round caps and an open outline are each rasterised on
+    // the CPU and uploaded for every frame of the gate, on the thread that presents the page:
+    // 5-21 ms a frame at 1440p, which is the stutter on the way into and out of every orb.
+    describe('draws nothing the browser has to rasterise on the CPU', () => {
+        const KINDS = ['embers', 'bubbles', 'petals', 'snow', 'cloud', 'stars', 'facets', 'neon'];
+        const FRAMES = [
+            { region: { kind: 'all' } },
+            {
+                region: {
+                    kind: 'disc', x: 700, y: 400, r: 300,
+                },
+                dim: 0.6,
+                rim: 1,
+            },
+            {
+                region: {
+                    kind: 'disc', x: 600, y: 300, r: 0,
+                },
+                dim: 0.3,
+                gather: {
+                    x: 600, y: 300, r: 60, t: 0.6,
+                },
+            },
+            {
+                region: {
+                    kind: 'hole', x: 520, y: 380, r: 300,
+                },
+                rim: 0.8,
+                bloom: 0.1,
+                worldBloom: 0.7,
+                direction: -1,
+            },
+        ];
+        /** Every stroke and fill of every kind of gate in every kind of frame, with its path. */
+        const shapes = () => KINDS.flatMap((kind) => {
+            const gate = createPortalGate({
+                palette: PALE, documentRef: recordingDocument(), look: { kind, seed: 7, world: '#cfe9ff' },
+            });
+            return FRAMES.flatMap((extra) => {
+                const ctx = recordingContext();
+                drawPortalGate(ctx, gate, frame(extra));
+                const found = [];
+                let path = [];
+                for (const call of ctx.calls) {
+                    if (call.name === 'beginPath') path = [];
+                    else if (['arc', 'moveTo', 'lineTo', 'closePath', 'rect'].includes(call.name)) path.push(call);
+                    else if (call.name === 'stroke' || call.name === 'fill' || call.name === 'clip') found.push({ kind, call, path });
+                }
+                return found;
+            });
+        });
+
+        it('never clips', () => {
+            const all = shapes();
+            expect(all.length).toBeGreaterThan(100);
+            expect(all.filter((shape) => shape.call.name === 'clip')).toEqual([]);
+            expect(all.filter((shape) => shape.call.args[0] === 'evenodd')).toEqual([]);
+        });
+
+        it('strokes a whole ring with butt caps, and only part of a ring with round ones', () => {
+            const arcs = shapes().filter((shape) => shape.call.name === 'stroke' && shape.path.length === 1 && shape.path[0].name === 'arc');
+            const whole = arcs.filter((shape) => Math.abs(shape.path[0].args[4] - shape.path[0].args[3]) >= Math.PI * 2 - 1e-6);
+            const part = arcs.filter((shape) => !whole.includes(shape));
+            // Rings: the rim's own five, and the ornaments of water, glass, the halo and the tube.
+            expect(new Set(whole.map((shape) => shape.kind)).size).toBe(KINDS.length);
+            expect(whole.filter((shape) => shape.call.cap !== 'butt').map((shape) => shape.kind)).toEqual([]);
+            expect(part.length).toBeGreaterThan(20);
+            expect(part.filter((shape) => shape.call.cap !== 'round').map((shape) => shape.kind)).toEqual([]);
+        });
+
+        it('closes the folded rim\'s outlines', () => {
+            const outlines = shapes().filter((shape) => shape.call.name === 'stroke' && shape.path.length > 3);
+            expect(outlines.length).toBeGreaterThan(0);
+            expect(outlines.every((shape) => shape.kind === 'facets')).toBe(true);
+            for (const { path } of outlines) {
+                expect(path.at(-1).name).toBe('closePath');
+                // One corner each: the outline does not come back to its first point by a line.
+                const [first, ...rest] = path.slice(0, -1);
+                expect(rest.some((point) => Math.hypot(point.args[0] - first.args[0], point.args[1] - first.args[1]) < 0.01)).toBe(false);
+            }
+        });
+
+        it('fills only whole circles', () => {
+            const fills = shapes().filter((shape) => shape.call.name === 'fill');
+            expect(fills.length).toBeGreaterThan(0);
+            for (const { path } of fills) {
+                expect(path).toHaveLength(1);
+                expect(path[0].name).toBe('arc');
+                expect(Math.abs(path[0].args[4] - path[0].args[3])).toBeCloseTo(Math.PI * 2);
+            }
+        });
     });
 
     it('warms once, on the page and unseen, then leaves no trace', () => {
