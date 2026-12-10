@@ -262,6 +262,150 @@ describe('The charm icon stage', () => {
         stage.dispose();
     });
 
+    it('compiles every icon, not the one its camera frames (perf audit 2026-12-09)', async () => {
+        // three leaves an object outside the camera's view out of a compile, and the camera frames
+        // one icon of four: the other three were compiled under the gate of the first orb.
+        const culledDuring = [];
+        let finishCompile;
+        const renderer = fakeRenderer();
+        const stage = new OdysseyCharmIconStage({ createRenderer: async () => renderer });
+        const meshes = () => {
+            const found = [];
+            stage.scene.traverse((object) => { if (object.isMesh) found.push(object); });
+            return found;
+        };
+        renderer.compileAsync = vi.fn(() => {
+            culledDuring.push(...meshes().map((mesh) => mesh.frustumCulled));
+            return new Promise((resolve) => { finishCompile = resolve; });
+        });
+        const ready = stage.init();
+        await vi.waitFor(() => expect(renderer.compileAsync).toHaveBeenCalledOnce());
+        expect(culledDuring.length).toBeGreaterThanOrEqual(ODYSSEY_CHARM_ICON_IDS.length * 2);
+        expect(culledDuring.every((culled) => culled === false)).toBe(true);
+        // Still in view while the compile runs; culled again once it has landed.
+        expect(meshes().every((mesh) => mesh.frustumCulled === false)).toBe(true);
+        finishCompile();
+        expect(await ready).toBe(true);
+        expect(meshes().every((mesh) => mesh.frustumCulled === true)).toBe(true);
+        stage.dispose();
+
+        // Rolled back (?charmIconsWholeWarm=0): the compile sees what the camera sees.
+        const culledBefore = [];
+        const old = fakeRenderer();
+        const before = new OdysseyCharmIconStage({ createRenderer: async () => old, wholeWarm: false });
+        old.compileAsync = vi.fn(async () => {
+            before.scene.traverse((object) => { if (object.isMesh) culledBefore.push(object.frustumCulled); });
+        });
+        expect(await before.init()).toBe(true);
+        expect(culledBefore.length).toBeGreaterThan(0);
+        expect(culledBefore.every((culled) => culled === true)).toBe(true);
+        before.dispose();
+    });
+
+    it('warms the studio’s mipmap pipeline, then draws one unseen frame under an async session', async () => {
+        // three's output pass and its mipmap pipeline are not part of a compileAsync: they were
+        // made, synchronously, on the first frame a slot showed (the map's reveal).
+        const order = [];
+        const renderer = fakeRenderer();
+        renderer.compileAsync = vi.fn(async () => { order.push('compile'); });
+        const session = {
+            settle: vi.fn(async () => { order.push('settle'); return true; }),
+            end: vi.fn(() => { order.push('end'); }),
+        };
+        const warmMipmaps = vi.fn(async () => { order.push('mipmaps'); return 1; });
+        let culledInWarmFrame = null;
+        const stage = new OdysseyCharmIconStage({
+            createRenderer: async () => renderer,
+            warmMipmaps,
+            beginWarmSession: vi.fn(async (owner) => {
+                order.push('session');
+                expect(owner).toMatchObject({ renderer, _prewarmHidden: true });
+                return session;
+            }),
+        });
+        renderer.render.mockImplementation(() => {
+            order.push('render');
+            culledInWarmFrame = [];
+            stage.scene.traverse((object) => { if (object.isMesh) culledInWarmFrame.push(object.frustumCulled); });
+        });
+        const slot = fakeCanvas(24, 24);
+        stage.mount(slot.canvas, 'tide');
+        expect(await stage.init()).toBe(true);
+        expect(order).toEqual(['mipmaps', 'compile', 'session', 'render', 'settle', 'end']);
+        expect(warmMipmaps).toHaveBeenCalledWith(renderer, ['rgba8unorm']);
+        expect(renderer.render).toHaveBeenCalledWith(stage.scene, stage.camera);
+        expect(culledInWarmFrame.every((culled) => culled === false)).toBe(true);
+        expect(session.settle).toHaveBeenCalledWith({ maxMs: 4000, quietFrames: 2 });
+        // The warm frame showed nothing: no slot was drawn from it, and the glyph was still up.
+        expect(slot.ctx.drawImage).not.toHaveBeenCalled();
+        expect(slot.host.dataset.charmIcon).toBeUndefined();
+        stage.frame(100);
+        expect(slot.host.dataset.charmIcon).toBe('live');
+        stage.dispose();
+    });
+
+    it('a warm frame that fails, or a backend with no async path, leaves the first frame to compile', async () => {
+        // No session (the WebGL2 backend, a test's stand-in): no extra frame at all.
+        const plain = fakeRenderer();
+        const none = new OdysseyCharmIconStage({ createRenderer: async () => plain, beginWarmSession: async () => null });
+        expect(await none.init()).toBe(true);
+        expect(plain.render).not.toHaveBeenCalled();
+        none.dispose();
+
+        // The default session refuses a backend that is not three's WebGPU backend.
+        const standIn = fakeRenderer();
+        const byDefault = new OdysseyCharmIconStage({ createRenderer: async () => standIn });
+        expect(await byDefault.init()).toBe(true);
+        expect(standIn.render).not.toHaveBeenCalled();
+        byDefault.dispose();
+
+        // A warm frame that throws is not a lost device: the session ends and the stage is ready.
+        const failing = fakeRenderer({ failRender: true });
+        const session = { settle: vi.fn(async () => true), end: vi.fn() };
+        const failed = new OdysseyCharmIconStage({
+            createRenderer: async () => failing,
+            beginWarmSession: async () => session,
+            warmMipmaps: async () => { throw new Error('no device'); },
+        });
+        expect(await failed.init()).toBe(true);
+        expect(session.settle).not.toHaveBeenCalled();
+        expect(session.end).toHaveBeenCalledOnce();
+        expect(failing.dispose).not.toHaveBeenCalled();
+        failed.dispose();
+
+        // Rolled back: no mipmap warm, no session, no frame.
+        const off = fakeRenderer();
+        const beginWarmSession = vi.fn();
+        const warmMipmaps = vi.fn();
+        const rolledBack = new OdysseyCharmIconStage({
+            createRenderer: async () => off, wholeWarm: false, beginWarmSession, warmMipmaps,
+        });
+        expect(await rolledBack.init()).toBe(true);
+        expect(beginWarmSession).not.toHaveBeenCalled();
+        expect(warmMipmaps).not.toHaveBeenCalled();
+        expect(off.render).not.toHaveBeenCalled();
+        rolledBack.dispose();
+    });
+
+    it('a stage disposed during its warm frame ends the session and does not start', async () => {
+        const renderer = fakeRenderer();
+        let finishSettle;
+        const session = {
+            settle: vi.fn(() => new Promise((resolve) => { finishSettle = resolve; })),
+            end: vi.fn(),
+        };
+        const stage = new OdysseyCharmIconStage({
+            createRenderer: async () => renderer, beginWarmSession: async () => session,
+        });
+        const ready = stage.init();
+        await vi.waitFor(() => expect(session.settle).toHaveBeenCalledOnce());
+        stage.dispose();
+        finishSettle(true);
+        expect(await ready).toBe(false);
+        expect(session.end).toHaveBeenCalledOnce();
+        expect(stage.ready).toBe(false);
+    });
+
     it('a compile that hangs or fails only leaves the first frame to compile, as before', async () => {
         vi.useFakeTimers();
         try {

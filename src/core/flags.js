@@ -185,6 +185,17 @@ export const FLAG_REGISTRY = [
         reader: 'flags',
     },
     {
+        name: 'charmIconsWholeWarm',
+        default: true,
+        purpose: 'the Odyssey charm icons compile all four icons, three\'s output pass and the studio\'s mipmap '
+            + 'pipeline before their first frame (src/ui/odyssey/odyssey-charm-icon-stage.js): compileAsync left '
+            + 'out the three icons its camera does not frame, and they were compiled synchronously under the gate '
+            + 'of a session\'s first orb, a stall of 0.2-0.34 s for a save that holds charms; rollback =0',
+        kind: 'refactor',
+        graduationBar: 'delete after the Odyssey feel probe shows no synchronous charm-icon pipeline in a first orb entry for one release',
+        reader: 'flags',
+    },
+    {
         name: 'uniformRangeCounters',
         default: true,
         purpose: 'three r187 uniform groups tell an already queued uniform from a cycle counter instead of a Set '
