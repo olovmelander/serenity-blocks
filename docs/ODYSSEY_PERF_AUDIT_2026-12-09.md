@@ -1776,6 +1776,24 @@ without it. No device is made or
 destroyed in any entry. The last run was taken with the editor in front and drawing (a tenth of
 the GPU); the three before it on an idle machine.
 
+**The same entry as the display presents it** (traced, `z34-trace-enter-3f4` and `-off`: every
+frame the display compositor drew, from the click until a second after play begins). The numbers
+above are the page's frames, and a stall of the page's main thread is in them; the gate is drawn
+off that thread and goes on through it.
+
+| Entry | Gaps over 9 ms between presented frames | Over 20 ms | Worst, ms |
+|---|---|---|---|
+| Moonlit Greenhouse, rolled back | 41 | 8 | 37 |
+| Moonlit Greenhouse, with | 18 | 0 | 17 |
+| Wolfhour, rolled back | 32 | 2 | 41 |
+| Wolfhour, with | 28 | 0 | 14 |
+
+So the one gap left in the page's series is not on the screen. The blackout's turn is one task
+of 56 ms on the page's main thread (Moonlit Greenhouse); the GPU process is idle through it and
+the display presents a frame every 4-7 ms throughout. With its theme built, an entry is presented
+without a gap over 20 ms from the click to play, in both entries traced. The longest left, 17 ms,
+is at the reveal's first frame.
+
 **Measured: what the build costs the map** (the five seconds with the card open, the same runs).
 The build begins 0.4-1.9 s after the map arrives at the orb.
 
@@ -1850,7 +1868,9 @@ orb, `Pre-warming theme (hidden)`.
 --exitRest=8000 "--series=pick|enter|exit" --pick=5000` (`--pick=600` or `1200` for a quick
 Play; add `--query=pickedOrbThemeBuild=0` for the rollback), read with `node tools/ody-picks.mjs
 <runs>`: per orb the build, the map's frames with the card open, the closing gate, and the
-entry. `queue-a6.sh` runs `tools\ody-feel21.mjs`, which adds `--pick=<ms>`: the travel to an orb
+entry. The display's own frames: add `--trace=orb14-enter,orb22-enter` and read each trace with
+`node --max-old-space-size=14000 tools/trace-presented.mjs <trace.json> --from=0 --to=3400
+"--name=^Display::DrawAndSwap$"`. `queue-a6.sh` runs `tools\ody-feel21.mjs`, which adds `--pick=<ms>`: the travel to an orb
 picks it, as a click on it does, so the window opens on arrival and the fixed rest is dropped.
 `queue-a7.sh` runs `tools\ody-feel22.mjs`, which adds `--firstOrb=1` (the start phase polls when
 the map's pipelines go quiet and when the arrival's orb is built), `--menuBack=1` with it (the
