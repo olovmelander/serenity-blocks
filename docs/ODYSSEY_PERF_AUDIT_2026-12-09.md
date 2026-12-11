@@ -3160,7 +3160,7 @@ compiled code inside the clouds' shadows' module, over the map's start and the t
 | Main's code (`ody-step10b`) | 28 | 1 ("wrong map", in fully optimised code) |
 | The attempt (`ody-step8a`) | 1,042 | **1,002**: 605 at one read and 397 at another |
 | The attempt, the stamp entered only for a cloud that throws a shadow (`ody-step11x`) | 1,098 | 1,054, at the same two reads |
-| **The attempt, its new constant kept out of the constants object (`ody-step11y`)** | **11** | **none** |
+| **The attempt, its new constant kept out of the constants object (`ody-step11y`)** | **11** | **1, as on main** |
 
 Every place that loops in the attempt is at, or one step after, a read of the module's frozen
 object of constants (`CLOUD_SHADOWS`; the stamp's two are `C.level` and the line that reads
