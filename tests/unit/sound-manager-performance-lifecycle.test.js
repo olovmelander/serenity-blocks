@@ -400,6 +400,50 @@ describe('audio cancellation, cache ownership and transient graphs', () => {
         expect(bytes).toBeLessThanOrEqual(4 * 1024 * 1024);
     });
 
+    it('makes an Odyssey stinger\'s noise beds ahead: nothing sounds, and the seam that plays it makes none', () => {
+        // (Perf audit 2026-12-11: a bed's first making fell in the frame that crosses into the sea.)
+        const beds = [
+            ['steam-quench', 2], ['surface-breach', 1], ['ridgeline-rise', 0], ['summit-liftoff', 1],
+            ['atmosphere-edge', 0], ['lensing-engage', 1], ['neon-snap', 0],
+        ];
+        for (const [name, made] of beds) {
+            const { manager, context, sources } = createManager();
+            const gains = context.createGain.mock.calls.length;
+            expect(manager.prepareOdysseyStinger(name), name).toBe(true);
+            expect(context.createBuffer.mock.calls.length, name).toBe(made);
+            expect(manager.noiseBuffers.size, name).toBe(made);
+            // Nothing is built to sound, now or later.
+            expect(sources, name).toHaveLength(0);
+            expect(context.createGain.mock.calls.length, name).toBe(gains);
+            expect(vi.getTimerCount(), name).toBe(0);
+            // The seam then plays it over the beds that are there.
+            manager.playOdysseyStinger(name);
+            vi.advanceTimersByTime(1000);
+            expect(sources.length, name).toBeGreaterThan(0);
+            expect(sources.filter((source) => source.buffer).length, name).toBe(made);
+            expect(context.createBuffer.mock.calls.length, name).toBe(made);
+            manager.cleanup();
+        }
+    });
+
+    it('makes no bed while no sound effect may play, and an unknown stinger still falls back when played', () => {
+        const { manager, context } = createManager();
+        manager.isMuted = true;
+        expect(manager.prepareOdysseyStinger('steam-quench')).toBe(false);
+        manager.isMuted = false;
+        manager.audioContext = null;
+        expect(manager.prepareOdysseyStinger('steam-quench')).toBe(false);
+        expect(context.createBuffer).not.toHaveBeenCalled();
+        manager.audioContext = context;
+        manager.playLevelUp = vi.fn();
+        expect(manager.prepareOdysseyStinger('no-such-stinger')).toBe(true);
+        expect(manager.playLevelUp).not.toHaveBeenCalled();
+        expect(context.createBuffer).not.toHaveBeenCalled();
+        manager.playOdysseyStinger('no-such-stinger');
+        expect(manager.playLevelUp).toHaveBeenCalledOnce();
+        manager.cleanup();
+    });
+
     it('simple tones disconnect owned nodes before invoking their completion callback', () => {
         const { manager, context, sources } = createManager();
         const finished = vi.fn();
