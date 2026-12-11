@@ -492,11 +492,16 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
         'Prepares world scenery afresh and keeps nothing: no reuse in the session, no copy saved for the next launch.',
         { scope: WORLD_SCOPE, sources: [BOARD, 'src/rendering/odyssey/world/odyssey-world-bake-loader.js'] },
     ),
+    toggle(
+        'odysseyBakeViaPage',
+        'Passes world ground preparation through the page between its worker steps, as it was before they handed over to each other.',
+        { scope: WORLD_SCOPE, sources: [BOARD, 'src/rendering/odyssey/world/odyssey-world-bake-loader.js'] },
+    ),
     parameter(
         'odysseyBakeBands',
         'Splits world ground preparation across this many worker bands.',
         'Integer, clamped to 1–8; 0 or invalid input uses the default',
-        '3 on machines reporting at least 8 logical cores; otherwise 2',
+        '6 on machines reporting at least 12 logical cores, 3 from 8; otherwise 2',
         '2',
         {
             scope: WORLD_SCOPE, sources: [BOARD, 'src/rendering/odyssey/world/odyssey-world-bake-loader.js'],

@@ -35,6 +35,11 @@ vi.mock('../../src/rendering/odyssey/world/odyssey-world-bake-data.js', () => ({
         return { data: new Uint16Array(4), tarn: { data: new Uint16Array(4) }, lake: { data: new Uint16Array(4) } };
     },
     makeReliefSampler: () => ({}),
+    mergeReliefMirror: (parts, res) => {
+        baked.push('mirror'); return {
+            total: new Float32Array(4), res, step: 1, origin: 0,
+        };
+    },
 }));
 
 /** Run one job in a fresh worker scope; the messages it posted, with their transfer lists. */

@@ -107,50 +107,56 @@ class ReplyingWorker {
         spawned.push(this);
     }
 
-    postMessage(job) {
+    postMessage(posted) {
         this.jobs += 1;
         queueMicrotask(() => {
             if (this.terminated) return;
-            const reply = (msg) => { if (!this.terminated) this.onmessage?.({ data: msg }); };
-            if (job.lane === 'reliefBand') {
-                const rows = job.jEnd - job.jStart;
-                reply({
-                    stage: 'reliefBand',
-                    band: {
-                        jStart: job.jStart,
-                        jEnd: job.jEnd,
-                        data: new Uint16Array(rows * job.reliefRes * 4),
-                        total: new Float32Array(rows * job.reliefRes),
-                    },
-                    ms: 1,
-                });
-            }
-            if (job.lane === 'sunFields') {
-                const sunFields = { data: new Uint16Array(job.shadowRes ** 2 * 4), res: job.shadowRes };
-                reply({ stage: 'sunFields', sunFields, ms: 1 });
-            }
-            if (job.lane === 'scatter') {
-                // (The worker sends the forest packed, 2026-12-11: odyssey-forest-wire.js.)
-                reply({ stage: 'scatter', zoned: packZonedForest(smallForest()), ms: 1 });
-            }
-            if (job.lane === 'plates') {
-                for (const stage of ['atlas', 'detail', 'macro']) {
-                    // (The detail record carries the sea's lace, 2026-11-21.)
-                    const plate = stage === 'detail' ? { data: new Uint16Array(4), lace: { data: new Uint8Array(4) } } : { data: new Uint16Array(4) };
-                    reply({ stage, [stage]: plate, ms: 1 });
-                }
-            }
-            // (The sculpt plate carries the tarn's own plate, 2026-11-20; it bakes in the plates'
-            // worker or, told so, in a lane of its own, 2026-12-11.)
-            if ((job.lane === 'plates' && job.sculpt !== false) || job.lane === 'sculpt') {
-                reply({
-                    stage: 'summit',
-                    summit: { data: new Uint16Array(4), tarn: { data: new Uint16Array(4) }, lake: { data: new Uint16Array(4) } },
-                    ms: 1,
-                });
-            }
-            reply({ stage: 'done', lane: job.lane, ms: 1 });
+            // (A band's worker runs the jobs it owes on the whole relief after its band,
+            // 2026-12-11: odyssey-world-bake-handover.test.js has the real one.)
+            for (const job of [posted, ...(posted.mirror?.after ?? [])]) this.answer(job);
         });
+    }
+
+    answer(job) {
+        const reply = (msg) => { if (!this.terminated) this.onmessage?.({ data: msg }); };
+        if (job.lane === 'reliefBand') {
+            const rows = job.jEnd - job.jStart;
+            reply({
+                stage: 'reliefBand',
+                band: {
+                    jStart: job.jStart,
+                    jEnd: job.jEnd,
+                    data: new Uint16Array(rows * job.reliefRes * 4),
+                    total: new Float32Array(rows * job.reliefRes),
+                },
+                ms: 1,
+            });
+        }
+        if (job.lane === 'sunFields') {
+            const sunFields = { data: new Uint16Array(job.shadowRes ** 2 * 4), res: job.shadowRes };
+            reply({ stage: 'sunFields', sunFields, ms: 1 });
+        }
+        if (job.lane === 'scatter') {
+            // (The worker sends the forest packed, 2026-12-11: odyssey-forest-wire.js.)
+            reply({ stage: 'scatter', zoned: packZonedForest(smallForest()), ms: 1 });
+        }
+        if (job.lane === 'plates') {
+            for (const stage of ['atlas', 'detail', 'macro']) {
+                // (The detail record carries the sea's lace, 2026-11-21.)
+                const plate = stage === 'detail' ? { data: new Uint16Array(4), lace: { data: new Uint8Array(4) } } : { data: new Uint16Array(4) };
+                reply({ stage, [stage]: plate, ms: 1 });
+            }
+        }
+        // (The sculpt plate carries the tarn's own plate, 2026-11-20; it bakes in the plates'
+        // worker or, told so, in a lane of its own, 2026-12-11.)
+        if ((job.lane === 'plates' && job.sculpt !== false) || job.lane === 'sculpt') {
+            reply({
+                stage: 'summit',
+                summit: { data: new Uint16Array(4), tarn: { data: new Uint16Array(4) }, lake: { data: new Uint16Array(4) } },
+                ms: 1,
+            });
+        }
+        reply({ stage: 'done', lane: job.lane, ms: 1 });
     }
 
     terminate() { this.terminated = true; }

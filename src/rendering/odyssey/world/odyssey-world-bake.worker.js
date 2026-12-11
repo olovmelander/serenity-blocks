@@ -15,33 +15,58 @@
  * bake of all, can be asked for apart (`sculpt`, with `plates` told `sculpt: false`): see the
  * loader.
  *
- * Protocol: main → { lane, reliefRes, shadowRes, scatter, sculpt }.
+ * THE WHOLE RELIEF IS HANDED FROM WORKER TO WORKER (2026-12-11). The sun's fields and the forest
+ * need every band's height rows. Those went to the page, which merged them and posted the two
+ * jobs; but the page is making the renderer and chapter 1 just then, and the bands' messages
+ * waited 55-130 ms for it (200 ms when the relief was cut in eight). A band's job can now name
+ * ports (`mirror.to`) its height rows go to, and a worker that owes jobs on the whole relief is
+ * given the other ends (`mirror.from`), how many bands there are (`mirror.need`) and the jobs
+ * themselves (`mirror.after`): it runs them the moment the last band is in, and the page is no
+ * longer in between. The page still gets every band, for its own mirror and the texture.
+ *
+ * Protocol: main → { lane, reliefRes, shadowRes, scatter, sculpt, mirror }.
  *           worker → { stage: 'relief'|'reliefBand'|'sunFields'|'atlas'|'detail'|'macro'|'summit'|
- *                             'scatter', … , ms }
- *                    then { stage: 'done', lane, ms }.
+ *                             'scatter', … , ms, began, at }
+ *                    then { stage: 'done', lane, ms }, once a job (the band's, and each job that
+ *                    followed it on the whole relief).
  *           errors → { stage: 'error', lane, message }.
  */
 
 import {
     bakeReliefData, bakeReliefBand, bakeGroundSunFieldsData, bakeGroundAtlasData, bakeDetailNormalData,
-    bakeMacroData, bakeSculptPlateData, bakeSeaLaceData, makeReliefSampler,
+    bakeMacroData, bakeSculptPlateData, bakeSeaLaceData, makeReliefSampler, mergeReliefMirror,
 } from './odyssey-world-bake-data.js';
 import { scatterZonedForest } from './odyssey-forest-scatter.js';
 import { bakeForestShadeData } from './odyssey-forest-shade.js';
 import { packZonedForest, packedForestBuffers } from './odyssey-forest-wire.js';
 
 const now = () => performance.now();
+/** A clock the page shares: when a job began and when each message left (the loader's timeline). */
+const wall = () => performance.timeOrigin + performance.now();
+let jobBegan = 0;
 
 /** Time one bake and post its stage message with the buffers transferred. */
 function post(stage, payload, transfer, ms) {
-    self.postMessage({ stage, ...payload, ms: +ms.toFixed(1) }, transfer);
+    self.postMessage({
+        stage, ...payload, ms: +ms.toFixed(1), began: jobBegan, at: wall(),
+    }, transfer);
 }
 
-self.onmessage = (event) => {
+/**
+ * The whole relief, being gathered for the jobs this worker owes on it: its own band's height
+ * rows and the others', as their workers send them.
+ * @type {?{reliefRes: number, need: number, parts: Array<{jStart: number, total: Float32Array}>, after: object[]}}
+ */
+let whole = null;
+
+/** One job: a lane, its stage messages, then its `done`. */
+function runJob(job) {
+    jobBegan = wall();
     const {
         lane = 'all', reliefRes, shadowRes,
         jStart = 0, jEnd = 0, relief: reliefIn = null, scatter: scatterOptions = null, sculpt = true,
-    } = event.data || {};
+        mirror = null,
+    } = job || {};
     const t0 = now();
     /** The sculpt plate, with the drawn waters' plates that ride on its record. */
     const postSculpt = (from) => {
@@ -53,6 +78,13 @@ self.onmessage = (event) => {
         if (lane === 'reliefBand') {
             // One horizontal band of the relief bake (the plate splits per texel).
             const band = bakeReliefBand(reliefRes, jStart, jEnd);
+            // Its height rows, to every worker that owes a job on the whole relief, and to this
+            // one's own gathering: before the page's copy leaves, which empties `total` here.
+            for (const port of mirror?.to ?? []) {
+                const total = band.total.slice();
+                port.postMessage({ jStart, total }, [total.buffer]);
+            }
+            if (whole) whole.parts.push({ jStart, total: band.total.slice() });
             post('reliefBand', { band }, [band.data.buffer, band.total.buffer], now() - t0);
         }
         if (lane === 'scatter') {
@@ -76,8 +108,8 @@ self.onmessage = (event) => {
             post('scatter', { zoned: wire ?? zoned }, transfer, now() - t0);
         }
         if (lane === 'sunFields') {
-            // The sun march needs the WHOLE plate (and normalises over it), so it stays one job;
-            // the main thread hands it the merged height mirror.
+            // The sun march needs the WHOLE plate (and normalises over it), so it stays one job
+            // on the merged height mirror.
             const sunFields = bakeGroundSunFieldsData(makeReliefSampler(reliefIn), shadowRes);
             post('sunFields', { sunFields }, [sunFields.data.buffer], now() - t0);
         }
@@ -117,4 +149,41 @@ self.onmessage = (event) => {
     } catch (error) {
         self.postMessage({ stage: 'error', lane, message: String(error?.message || error) });
     }
+}
+
+/** Every band is in: the jobs this worker owes on the whole relief, in their order. */
+function runWhenWhole() {
+    if (!whole || whole.parts.length < whole.need) return;
+    const { parts, reliefRes, after } = whole;
+    whole = null;
+    let relief = null;
+    try {
+        relief = mergeReliefMirror(parts, reliefRes);
+    } catch (error) {
+        self.postMessage({ stage: 'error', lane: 'mirror', message: String(error?.message || error) });
+        return;
+    }
+    // (The jobs read the mirror and keep nothing of it: one merged copy serves them all.)
+    for (const job of after) runJob({ ...job, relief });
+}
+
+/** Another band's height rows, from its worker. */
+function takeRows(sent) {
+    if (!whole) return;
+    whole.parts.push(sent.data);
+    runWhenWhole();
+}
+
+self.onmessage = (event) => {
+    const job = event.data || {};
+    const mirror = job.lane === 'reliefBand' ? job.mirror : null;
+    if (mirror?.need) {
+        whole = {
+            reliefRes: job.reliefRes, need: mirror.need, parts: [], after: mirror.after ?? [],
+        };
+        for (const port of mirror.from ?? []) port.onmessage = takeRows;
+    }
+    runJob(job);
+    // (The only band there is, or the last to be done: nothing more will arrive.)
+    runWhenWhole();
 };

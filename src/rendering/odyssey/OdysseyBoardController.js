@@ -437,7 +437,8 @@ function readWorldBuildOptions(qualityName) {
 /**
  * The boot-bake request for those options (world/odyssey-world-bake-loader.js), the one place it
  * is built: the board and OdysseyBoardController.prestartWorldBake must ask for the same bake.
- * `?odysseyNoBakeCache=1` bakes afresh, keeping nothing (the pre-2026-10-28 behaviour).
+ * `?odysseyNoBakeCache=1` bakes afresh, keeping nothing (the pre-2026-10-28 behaviour);
+ * `?odysseyBakeViaPage=1` sends the relief's bands through the page (the pre-2026-12-11 one).
  */
 function worldBakeRequest(options) {
     return {
@@ -447,6 +448,7 @@ function worldBakeRequest(options) {
         scatter: options.scatter,
         forceSync: readBooleanUrlFlag('odysseyWorldBakeSync'),
         cache: !readBooleanUrlFlag('odysseyNoBakeCache'),
+        handOver: !readBooleanUrlFlag('odysseyBakeViaPage'),
     };
 }
 
@@ -1350,7 +1352,8 @@ export class OdysseyBoardController {
                     try {
                         prebaked = await awaitWorldBake(this._worldBake);
                         const waited = Math.round(performance.now() - this._worldBake.startedAt);
-                        const timings = JSON.stringify(prebaked.ms);
+                        const timings = JSON.stringify(prebaked.ms)
+                            + (prebaked.timeline ? ` timeline ${JSON.stringify(prebaked.timeline)}` : '');
                         trace.event(`world-bake landed (${prebaked.source}) +${waited}ms ${timings}`);
                     } catch (error) {
                         console.warn('[OdysseyBoard] world bake failed; baking on the main thread:', error?.message || error);

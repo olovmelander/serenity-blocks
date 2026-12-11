@@ -44,6 +44,8 @@ function deferred() {
 }
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+/** The clock the page shares with its workers (the bake's timeline). */
+const wallNow = () => (typeof performance !== 'undefined' ? performance.timeOrigin + performance.now() : Date.now());
 
 /** The stages a handle carries. */
 const STAGE_KEYS = ['relief', 'textures', 'scatter', 'done'];
@@ -70,6 +72,17 @@ const STORE_FINGERPRINT = (() => {
 })();
 
 const KEPT_COPY_STORE = { read: readStoredWorldBake, write: storeWorldBake };
+
+/**
+ * How many row bands the relief is baked in when the request does not say: two under eight
+ * logical processors, three from eight, six from twelve (measured; see where it is read).
+ * @param {number} cores `navigator.hardwareConcurrency`
+ * @returns {number}
+ */
+export function defaultBandCount(cores) {
+    if (cores >= 12) return 6;
+    return cores >= 8 ? 3 : 2;
+}
 
 /**
  * The key two requests share one bake under: everything the bakes read, nothing that only
@@ -160,9 +173,11 @@ export function bakeWorldSync({
  * still be in flight). Prefer module Workers, after the copy kept across launches if a production
  * build has one; otherwise (or on any worker failure) the synchronous twin runs on the first await
  * of any stage.
- * @param {{reliefRes: number, shadowRes: number, forceSync?: boolean, cache?: boolean, sculptApart?: boolean}} request
+ * @param {{reliefRes: number, shadowRes: number, forceSync?: boolean, cache?: boolean, sculptApart?: boolean, handOver?: boolean}} request
  *   `cache: false` bakes afresh and keeps nothing; `sculptApart` gives the sculpt plate a
- *   worker of its own or not (left out: wherever there are eight processors)
+ *   worker of its own or not (left out: wherever there are eight processors); `handOver: false`
+ *   sends the relief's bands through the page before the sun's fields and the forest begin, as
+ *   before 2026-12-11 (left out: they go from worker to worker)
  * @param {{store?: {read: Function, write: Function}|null, fingerprint?: string|null, graceMs?: number, whenIdle?: Function}} [env]
  *   seams for tests: the kept copy (null for none), what it is keyed by, how long its answer is
  *   waited for, and when a fresh bake is written to it
@@ -182,6 +197,10 @@ function bakeWorld(request, key, env) {
     const scatter = deferred();
     const done = deferred();
     const startedAt = now();
+    const startedWall = wallNow();
+    // [stage, the job began, its message left the worker, the page took it in], ms after the
+    // bake's start on the clock the page and its workers share: what waited for whom.
+    const timeline = [];
     const handle = {
         relief: relief.promise,
         textures: textures.promise,
@@ -279,6 +298,13 @@ function bakeWorld(request, key, env) {
         worker.onmessage = (event) => {
             if (closed) return;
             const msg = event?.data || {};
+            if (typeof msg.at === 'number' && msg.stage !== 'done') {
+                timeline.push([
+                    msg.stage === 'reliefBand' ? `band:${msg.band?.jStart}` : msg.stage,
+                    Math.round(msg.began - startedWall), Math.round(msg.at - startedWall),
+                    Math.round(wallNow() - startedWall),
+                ]);
+            }
             if (msg.stage === 'error') { abort(msg.message); return; }
             if (msg.stage === 'done') {
                 ms[`lane:${msg.lane}`] = msg.ms;
@@ -301,23 +327,69 @@ function bakeWorld(request, key, env) {
     const startWorkers = () => {
         if (workersStarted || settled) return;
         workersStarted = true;
+        ms.spawned = Math.round(now() - startedAt);
         // Lane 1..N — relief bands, merged here, then the sun march on the merged mirror.
         // Band count. More bands shorten the relief half of the only dependency chain (bands -> sun
         // march) but each one is another module Worker to spawn, and spawning is NOT free: measured
         // 2026-08-22 on the dev server, the bake wall was 1,388 ms at 3 bands, 1,412 at 6 and 1,514 at
-        // 8 — the split paid for itself and no more. Three it is (two on small machines);
-        // ?odysseyBakeBands=N re-measures it anywhere (a packaged build spawns from one 107 KB chunk,
-        // so its knee may sit higher).
+        // 8 — the split paid for itself and no more. Three it was (two on small machines).
+        // SIX FROM TWELVE PROCESSORS UP (2026-12-11). In the built game the knee was the page's,
+        // not the workers': with more bands each was done sooner (a band's worker 320 ms at
+        // three, 205 at six), and the forest's job still began when the page had the time to post
+        // it. Now that the bands hand over to each other (below) the forest begins when the last
+        // band is done, and a first launch of the built game, confined to some of the dev
+        // machine's processors, read (medians, three bands against six): 12 processors 2.41 s
+        // against 2.35, 16 2.37 against 2.26, all 32 2.52 against 2.40. At 8 processors three,
+        // four and six bands read the same (2.71, 2.71, 2.74), and eight bands were no better
+        // than six at 16 or at 24 (0.03 s better on all 32). ?odysseyBakeBands=N re-measures it
+        // anywhere.
         const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
-        const bandCount = Math.max(1, Math.min(request.bandCount ?? (cores >= 8 ? 3 : 2), 8));
+        const bandCount = Math.max(1, Math.min(request.bandCount ?? defaultBandCount(cores), 8));
         const ranges = reliefBandRanges(request.reliefRes, bandCount);
         const bands = [];
         let hostWorker = null;
         let scatterWorker = null;
+        // THE WHOLE RELIEF GOES FROM WORKER TO WORKER (2026-12-11; the worker's header has the
+        // protocol). The sun's fields and the forest are jobs on every band's height rows. The
+        // page used to merge the bands and then post the two jobs, but it is making the renderer
+        // and chapter 1 while the bands land: their messages waited 53-130 ms for it (200 ms at
+        // eight bands), and the forest's job, the last of the bake to land, began that much late.
+        // Band 0's worker owes the sun's fields and band 1's the forest (band 0's both, when
+        // there is one band): each is told so with its band, and is sent the other bands' rows by
+        // their workers, over ports. The page posts nothing after the bands; it still merges
+        // them, for its own mirror and the texture. `handOver: false` (?odysseyBakeViaPage=1)
+        // is the way it was.
+        const handOver = (request.handOver ?? true) && typeof MessageChannel !== 'undefined';
+        const sunJob = { lane: 'sunFields', shadowRes: request.shadowRes };
+        const forestJob = request.scatter ? { lane: 'scatter', scatter: request.scatter } : null;
+        const mirrors = ranges.map(() => ({
+            to: [], from: [], need: 0, after: [],
+        }));
+        if (handOver) {
+            // (One band: the forest before the sun's fields, the order the page posted them in,
+            // so the host is retired by the sun's fields as below.)
+            if (forestJob) mirrors[ranges.length > 1 ? 1 : 0].after.push(forestJob);
+            mirrors[0].after.push(sunJob);
+            mirrors.forEach((owes, k) => {
+                if (!owes.after.length) return;
+                owes.need = ranges.length;
+                mirrors.forEach((sends, j) => {
+                    if (j === k) return;
+                    const channel = new MessageChannel();
+                    sends.to.push(channel.port1);
+                    owes.from.push(channel.port2);
+                });
+            });
+        }
         ranges.forEach((range, bandIndex) => {
+            const mirror = handOver ? mirrors[bandIndex] : null;
             const worker = spawn({
-                lane: 'reliefBand', reliefRes: request.reliefRes, jStart: range.jStart, jEnd: range.jEnd,
-            }, undefined, (msg) => {
+                lane: 'reliefBand',
+                reliefRes: request.reliefRes,
+                jStart: range.jStart,
+                jEnd: range.jEnd,
+                ...(mirror ? { mirror } : {}),
+            }, mirror ? [...mirror.to, ...mirror.from] : undefined, (msg) => {
                 if (msg.stage === 'scatter') {
                     ms.scatter = msg.ms;
                     // Retire only a DEDICATED scatter worker. At ?odysseyBakeBands=1 there is no band 1,
@@ -349,22 +421,24 @@ function bakeWorld(request, key, env) {
                 if (bands.length !== ranges.length) return;
                 const merged = mergeReliefBands(bands, request.reliefRes);
                 relief.resolve(merged);
+                if (!forestJob) scatter.resolve(null);
+                // Handed over: the workers that owe the sun's fields and the forest have the
+                // rows from the bands' workers, and their jobs with them.
+                if (handOver) return;
                 // The sun march needs its own copy: a transfer would detach the mirror the board
                 // seats its level nodes against.
-                const mirror = merged.total.slice();
-                const sunJob = {
-                    lane: 'sunFields',
-                    shadowRes: request.shadowRes,
+                const sunMirror = merged.total.slice();
+                const sunPosted = {
+                    ...sunJob,
                     relief: {
-                        total: mirror, res: merged.res, step: merged.step, origin: merged.origin,
+                        total: sunMirror, res: merged.res, step: merged.step, origin: merged.origin,
                     },
                 };
-                if (request.scatter) {
+                if (forestJob) {
                     // The scatter needs the same mirror; a second copy so both jobs own theirs.
                     const scatterMirror = merged.total.slice();
                     const scatterJob = {
-                        lane: 'scatter',
-                        scatter: request.scatter,
+                        ...forestJob,
                         relief: {
                             total: scatterMirror, res: merged.res, step: merged.step, origin: merged.origin,
                         },
@@ -372,12 +446,10 @@ function bakeWorld(request, key, env) {
                     const target = scatterWorker || hostWorker;
                     if (target) target.postMessage(scatterJob, [scatterMirror.buffer]);
                     else spawn(scatterJob, [scatterMirror.buffer], () => {});
-                } else {
-                    scatter.resolve(null);
                 }
-                if (hostWorker) hostWorker.postMessage(sunJob, [mirror.buffer]);
+                if (hostWorker) hostWorker.postMessage(sunPosted, [sunMirror.buffer]);
                 else {
-                    spawn(sunJob, [mirror.buffer], (sunMsg) => {
+                    spawn(sunPosted, [sunMirror.buffer], (sunMsg) => {
                         if (sunMsg.stage !== 'sunFields') return;
                         ms.sunFields = sunMsg.ms;
                         plates.sunFields = sunMsg.sunFields;
@@ -419,7 +491,9 @@ function bakeWorld(request, key, env) {
                 w.terminate();
                 workers.delete(w);
             });
-            done.resolve({ ms, viaWorker: true, source: 'worker' });
+            done.resolve({
+                ms, timeline, viaWorker: true, source: 'worker',
+            });
         }).catch(() => { /* abort() already routed this to the synchronous twin */ });
     };
 
@@ -490,6 +564,12 @@ export async function awaitWorldBake(handle) {
         handle.relief, handle.textures, handle.scatter, handle.done,
     ]);
     return {
-        relief, textures, scatter, ms: done.ms, viaWorker: done.viaWorker, source: done.source,
+        relief,
+        textures,
+        scatter,
+        ms: done.ms,
+        timeline: done.timeline ?? null,
+        viaWorker: done.viaWorker,
+        source: done.source,
     };
 }
