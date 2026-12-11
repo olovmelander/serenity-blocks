@@ -18,6 +18,7 @@ import { uniform } from 'three/tsl';
 import { THEME_REGISTRY } from '../../themes/theme-registry.js';
 import { buildThemeIconLookup, resolveThemeIconAssetUrl } from './theme-icon-resolver.js';
 import { decodeThemeIcon } from './theme-icon-decode.js';
+import { fillIconAtlasOffThread } from './theme-icon-atlas-fill.js';
 import { getChapterProfile } from './chapter-environments/shared/chapter-profile.js';
 import { makeQuadInstancedGeometry } from './chapter-environments/shared/odyssey-tsl-billboard.js';
 import { getActiveOdysseyChapterPositions } from './path-utils.js';
@@ -255,6 +256,7 @@ export class LevelNodeManager {
         this._forcedHidden = false;
         this.windowMesh = null;
         this.coreArrayTexture = null;
+        this._coreAtlasFill = null; // the worker that makes the icons into layers, while it runs
         this.coreAtlasSize = 256;
         this.iconUrlToLayer = new Map(); // resolved iconUrl -> layer index (>=1)
         this.levelLayer = new Map(); // levelId -> layer index (-1 = no icon → procedural magma)
@@ -865,9 +867,42 @@ export class LevelNodeManager {
      */
     _backfillCoreAtlas(SZ) {
         if (typeof document === 'undefined' || this.iconUrlToLayer.size === 0) return;
+        // 2026-12-12: a worker draws and reads the icons (theme-icon-atlas-fill.js): the same
+        // canvas calls, the same bytes, off the page's thread, which has no idle time to give
+        // during the first compiles. The page's own way, below, stays for what the worker does
+        // not deliver.
+        const onPage = this._coreAtlasPageBlit(SZ);
+        this._coreAtlasFill?.stop();
+        this._coreAtlasFill = fillIconAtlasOffThread(
+            { icons: [...this.iconUrlToLayer], size: SZ, base: document.baseURI },
+            {
+                landed: (layers) => {
+                    if (!this.coreArrayTexture) return; // disposed while the worker drew
+                    layers.forEach(({ layer, pixels }) => {
+                        this.coreArrayTexture.image.data.set(pixels, layer * SZ * SZ * 4);
+                        this.coreArrayTexture.addLayerUpdate?.(layer);
+                    });
+                    this.coreArrayTexture.needsUpdate = true;
+                    this._markUploadDirty(); // re-run update() so aCore.x flips to the real layer
+                },
+                refused: (urls) => urls.forEach((url) => { onPage(url, this.iconUrlToLayer.get(url)); }),
+            },
+        );
+        if (this._coreAtlasFill) return;
+        // Fire and forget: the blit swallows its own errors, so no rejection can escape.
+        this.iconUrlToLayer.forEach((layer, url) => { onPage(url, layer); });
+    }
+
+    /**
+     * The page's own way of making an icon into its atlas layer: one canvas for them all.
+     * @param {number} SZ atlas layer size in px
+     * @returns {(url: string, layer: number) => Promise<void>} never rejects
+     * @private
+     */
+    _coreAtlasPageBlit(SZ) {
         let canvas = null;
         let ctx = null;
-        const blit = async (url, layer) => {
+        return async (url, layer) => {
             let image = null;
             try {
                 image = await decodeThemeIcon(url);
@@ -891,8 +926,6 @@ export class LevelNodeManager {
                 image?.close?.(); // a bitmap holds its pixels until closed; an element has no close
             }
         };
-        // Fire and forget: blit() swallows its own errors, so no rejection can escape.
-        this.iconUrlToLayer.forEach((layer, url) => { blit(url, layer); });
     }
 
     /** LEVER 1 — the one instanced draw of every orb's world window: camera-facing quads with
@@ -1874,6 +1907,8 @@ export class LevelNodeManager {
             this.scene.remove(this.windowMesh);
             this.windowMesh = null;
         }
+        this._coreAtlasFill?.stop();
+        this._coreAtlasFill = null;
         if (this.coreArrayTexture) {
             this.coreArrayTexture.dispose();
             this.coreArrayTexture = null;
