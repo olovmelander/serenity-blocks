@@ -98,6 +98,14 @@ function smallForest() {
 }
 const FOREST_REQUEST = { ...SMALL, scatter: { spacing: 24 } };
 
+/** The noise fields' shape, at the sizes the two modules take (the bytes are pinned elsewhere). */
+function noiseFields() {
+    return {
+        corridor: { data: new Uint8Array(512 * 512), size: 512 },
+        weather: { data: new Float32Array(256 * 256 * 4), size: 256 },
+    };
+}
+
 /** A bake worker that answers each job with the right shapes (the bytes are pinned elsewhere). */
 const spawned = [];
 class ReplyingWorker {
@@ -156,6 +164,8 @@ class ReplyingWorker {
                 ms: 1,
             });
         }
+        // (The noise fields the page no longer bakes itself, 2026-12-11: the host's last job.)
+        if (job.lane === 'noise') reply({ stage: 'noise', noise: noiseFields(), ms: 1 });
         reply({ stage: 'done', lane: job.lane, ms: 1 });
     }
 
@@ -180,6 +190,7 @@ function keptCopy() {
             detail: { data: new Uint16Array(4), lace: { data: new Uint8Array(4) } },
             macro: { data: new Uint16Array(4) },
             summit: { data: new Uint16Array(4), tarn: { data: new Uint16Array(4) }, lake: { data: new Uint16Array(4) } },
+            noise: noiseFields(),
         },
         scatter: null,
     };
@@ -498,6 +509,14 @@ describe('the IndexedDB store', () => {
             const older = { ...copy, textures: { ...copy.textures, summit: summitWithout } };
             expect(isUsableStoredWorldBake(older, request), `no ${water} plate`).toBe(false);
         });
+        // A copy without the noise fields, or with a field of another size, reads as a miss: the
+        // board would otherwise hand the page nothing and say it had (2026-12-11).
+        const { noise, ...platesOnly } = copy.textures;
+        expect(isUsableStoredWorldBake({ ...copy, textures: platesOnly }, request), 'no noise fields').toBe(false);
+        const shortHaze = { ...noise, corridor: { data: new Uint8Array(64 * 64), size: 64 } };
+        expect(isUsableStoredWorldBake({ ...copy, textures: { ...platesOnly, noise: shortHaze } }, request), 'a small haze field').toBe(false);
+        const bytesForFloats = { ...noise, weather: { data: new Uint8Array(256 * 256 * 4), size: 256 } };
+        expect(isUsableStoredWorldBake({ ...copy, textures: { ...platesOnly, noise: bytesForFloats } }, request), 'a grain of bytes').toBe(false);
     });
 
     it('is kept only where there is IndexedDB and memory to spare', () => {

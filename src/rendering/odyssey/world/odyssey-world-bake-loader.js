@@ -35,6 +35,7 @@ import {
 import { scatterZonedForest } from './odyssey-forest-scatter.js';
 import { bakeForestShadeData } from './odyssey-forest-shade.js';
 import { isPackedZonedForest, unpackZonedForest } from './odyssey-forest-wire.js';
+import { ownNoiseFieldsData } from './odyssey-world-bake-noise.js';
 import { readStoredWorldBake, storeWorldBake, worldBakeStoreAvailable } from './odyssey-world-bake-store.js';
 
 function deferred() {
@@ -147,13 +148,16 @@ export function bakeWorldSync({
     const macro = bakeMacroData();
     const summit = bakeSculptPlateData();
     const t5 = now();
+    // (The page's own fields: what is baked here is not baked again when they are asked for.)
+    const noise = ownNoiseFieldsData();
+    const t6 = now();
     const zoned = scatter ? scatterZonedForest(makeReliefSampler(relief), scatter) : null;
     if (zoned) zoned.shade = bakeForestShadeData(zoned.placements, makeReliefSampler(relief));
     const t7 = now();
     return {
         relief,
         textures: {
-            sunFields, atlas, detail, macro, summit,
+            sunFields, atlas, detail, macro, summit, noise,
         },
         scatter: zoned,
         ms: {
@@ -162,7 +166,8 @@ export function bakeWorldSync({
             atlas: +(t3 - t2).toFixed(1),
             detail: +(t4 - t3).toFixed(1),
             macro: +(t5 - t4).toFixed(1),
-            scatter: +(t7 - t5).toFixed(1),
+            noise: +(t6 - t5).toFixed(1),
+            scatter: +(t7 - t6).toFixed(1),
             total: +(t7 - t0).toFixed(1),
         },
     };
@@ -260,7 +265,7 @@ function bakeWorld(request, key, env) {
     // chain (band + sunFields), not the sum of six bakes.
     const ms = {};
     const plates = {
-        sunFields: null, atlas: null, detail: null, macro: null, summit: null,
+        sunFields: null, atlas: null, detail: null, macro: null, summit: null, noise: null,
     };
     const workers = new Set();
     // The forest as the worker sent it (odyssey-forest-wire.js), held until the kept copy is
@@ -281,7 +286,7 @@ function bakeWorld(request, key, env) {
         runSync();
     };
     const resolveTexturesWhenComplete = () => {
-        if (plates.sunFields && plates.atlas && plates.detail && plates.macro && plates.summit) {
+        if (plates.sunFields && plates.atlas && plates.detail && plates.macro && plates.summit && plates.noise) {
             textures.resolve({ ...plates });
         }
     };
@@ -372,14 +377,27 @@ function bakeWorld(request, key, env) {
         const handOver = (request.handOver ?? true) && typeof MessageChannel !== 'undefined';
         const sunJob = { lane: 'sunFields', shadowRes: request.shadowRes };
         const forestJob = request.scatter ? { lane: 'scatter', scatter: request.scatter } : null;
+        // THE NOISE FIELDS FOLLOW THE SUN'S FIELDS (2026-12-11; odyssey-world-bake-noise.js): two
+        // seeded fields the page baked itself at every launch, 0.1 s of its thread. They need
+        // nothing, so any worker could make them; they go to band 0's, behind the sun's fields,
+        // because that worker is done long before the bake lands on every size of machine (the
+        // sun's fields were in 0.3-0.8 s before the forest or the sculpt plate at 4, 6, 8, 12 and
+        // 32 processors), where the plates' worker is the last in on some. The host is retired
+        // by them, not by the sun's fields.
+        const noiseJob = { lane: 'noise' };
+        const onNoise = (msg) => {
+            ms.noise = msg.ms;
+            plates.noise = msg.noise;
+            resolveTexturesWhenComplete();
+        };
         const mirrors = ranges.map(() => ({
             to: [], from: [], need: 0, after: [],
         }));
         if (handOver) {
             // (One band: the forest before the sun's fields, the order the page posted them in,
-            // so the host is retired by the sun's fields as below.)
+            // and the noise fields last, so the host is retired by its last job as below.)
             if (forestJob) mirrors[ranges.length > 1 ? 1 : 0].after.push(forestJob);
-            mirrors[0].after.push(sunJob);
+            mirrors[0].after.push(sunJob, noiseJob);
             mirrors.forEach((owes, k) => {
                 if (!owes.after.length) return;
                 owes.need = ranges.length;
@@ -408,7 +426,7 @@ function bakeWorld(request, key, env) {
                     // mid-march: sunFields never arrived, `textures` never resolved, and the board sat
                     // in `await awaitWorldBake(...)` forever (terminate() raises nothing, so abort() and
                     // the synchronous twin never fired either). The host is retired by its own
-                    // 'sunFields' branch below, which is the correct point.
+                    // 'noise' branch below, its last job, which is the correct point.
                     if (scatterWorker) scatterWorker.__odysseyRetired = true;
                     if (isPackedZonedForest(msg.zoned)) {
                         if (keepsCopy) packedForest = msg.zoned;
@@ -421,8 +439,13 @@ function bakeWorld(request, key, env) {
                 if (msg.stage === 'sunFields') {
                     ms.sunFields = msg.ms;
                     plates.sunFields = msg.sunFields;
-                    if (hostWorker) hostWorker.__odysseyRetired = true;
                     resolveTexturesWhenComplete();
+                    return;
+                }
+                if (msg.stage === 'noise') {
+                    // The host's last job: its `done` may stop the worker.
+                    if (hostWorker) hostWorker.__odysseyRetired = true;
+                    onNoise(msg);
                     return;
                 }
                 if (msg.stage !== 'reliefBand') return;
@@ -457,14 +480,17 @@ function bakeWorld(request, key, env) {
                     if (target) target.postMessage(scatterJob, [scatterMirror.buffer]);
                     else spawn(scatterJob, [scatterMirror.buffer], () => {});
                 }
-                if (hostWorker) hostWorker.postMessage(sunPosted, [sunMirror.buffer]);
-                else {
+                if (hostWorker) {
+                    hostWorker.postMessage(sunPosted, [sunMirror.buffer]);
+                    hostWorker.postMessage(noiseJob);
+                } else {
                     spawn(sunPosted, [sunMirror.buffer], (sunMsg) => {
                         if (sunMsg.stage !== 'sunFields') return;
                         ms.sunFields = sunMsg.ms;
                         plates.sunFields = sunMsg.sunFields;
                         resolveTexturesWhenComplete();
                     });
+                    spawn(noiseJob, undefined, (noiseMsg) => { if (noiseMsg.stage === 'noise') onNoise(noiseMsg); });
                 }
             }, { keepAlive: bandIndex <= 1 });
             if (bandIndex === 0 && worker) hostWorker = worker;

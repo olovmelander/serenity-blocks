@@ -36,7 +36,7 @@ describe('world bake loader — synchronous twin', () => {
         const out = bakeWorldSync({ reliefRes: 64, shadowRes: 32 });
         expect(sha(out.relief.data)).toBe(sha(bakeReliefData(64).data));
         expect(sha(out.textures.macro.data)).toBe(sha(bakeMacroData().data));
-        expect(Object.keys(out.ms)).toEqual(['relief', 'sunFields', 'atlas', 'detail', 'macro', 'scatter', 'total']);
+        expect(Object.keys(out.ms)).toEqual(['relief', 'sunFields', 'atlas', 'detail', 'macro', 'noise', 'scatter', 'total']);
     });
 
     it('startWorldBake without a Worker resolves its stages lazily, on the first await', async () => {
@@ -166,6 +166,13 @@ function bakeWorkerReplies(job) {
     if (job.lane === 'sculpt') {
         out.push({ stage: 'summit', summit: { data: new Uint8Array(4), from: 'sculpt' }, ms: 1 });
     }
+    if (job.lane === 'noise') {
+        out.push({
+            stage: 'noise',
+            noise: { corridor: { data: new Uint8Array(4), size: 2 }, weather: { data: new Float32Array(16), size: 2 } },
+            ms: 1,
+        });
+    }
     out.push({ stage: 'done', lane: job.lane, ms: 1 });
     return out;
 }
@@ -241,7 +248,7 @@ describe('parallel band lanes', () => {
         expect(out.scatter).not.toBeNull();
         // Both follow-up jobs ran on the one band worker, in order — and it is still retired at the end.
         expect(spawnedWorkers.map((w) => w.lanesRun)).toEqual([
-            ['reliefBand', 'scatter', 'sunFields'], ['plates'],
+            ['reliefBand', 'scatter', 'sunFields', 'noise'], ['plates'],
         ]);
         expect(spawnedWorkers.every((w) => w.terminated)).toBe(true);
     });
@@ -254,7 +261,7 @@ describe('parallel band lanes', () => {
         }));
         expect(out).not.toBe('stalled');
         expect(spawnedWorkers.map((w) => w.lanesRun)).toEqual([
-            ['reliefBand', 'sunFields'], ['reliefBand', 'scatter'], ['plates'],
+            ['reliefBand', 'sunFields', 'noise'], ['reliefBand', 'scatter'], ['plates'],
         ]);
         expect(out.textures.summit.from).toBe('plates');
         expect(spawnedWorkers.every((w) => w.terminated)).toBe(true);
@@ -269,9 +276,9 @@ describe('parallel band lanes', () => {
         expect(out).not.toBe('stalled');
         expect(out.viaWorker).toBe(true);
         expect(spawnedWorkers.map((w) => w.lanesRun)).toEqual([
-            ['reliefBand', 'sunFields'], ['reliefBand', 'scatter'], ['plates'], ['sculpt'],
+            ['reliefBand', 'sunFields', 'noise'], ['reliefBand', 'scatter'], ['plates'], ['sculpt'],
         ]);
-        expect(Object.keys(out.textures).sort()).toEqual(['atlas', 'detail', 'macro', 'summit', 'sunFields']);
+        expect(Object.keys(out.textures).sort()).toEqual(['atlas', 'detail', 'macro', 'noise', 'summit', 'sunFields']);
         // The plates' worker was told to leave it out, so the plate that landed is the sculpt lane's.
         expect(out.textures.summit.from).toBe('sculpt');
         expect(out.ms.summit).toBe(1);
@@ -287,12 +294,12 @@ describe('parallel band lanes', () => {
         }));
         expect(out).not.toBe('stalled');
         expect(spawnedWorkers.map((w) => w.lanesRun)).toEqual([
-            ['reliefBand', 'sunFields'], ['reliefBand', 'scatter'], ['reliefBand'], ['plates'],
+            ['reliefBand', 'sunFields', 'noise'], ['reliefBand', 'scatter'], ['reliefBand'], ['plates'],
         ]);
         // The page posted each worker its band and nothing after.
         expect(spawnedWorkers.map((w) => w.posted.length)).toEqual([1, 1, 1, 1]);
         const [host, forestBand, third] = spawnedWorkers.map((w) => w.posted[0]);
-        expect(host.message.mirror).toMatchObject({ need: 3, after: [{ lane: 'sunFields', shadowRes: 16 }] });
+        expect(host.message.mirror).toMatchObject({ need: 3, after: [{ lane: 'sunFields', shadowRes: 16 }, { lane: 'noise' }] });
         expect(forestBand.message.mirror).toMatchObject({ need: 3, after: [{ lane: 'scatter', scatter: forest }] });
         expect(third.message.mirror).toMatchObject({ need: 0, after: [] });
         // Each owing worker hears from the two others; each band sends to whoever owes but itself.
@@ -320,11 +327,34 @@ describe('parallel band lanes', () => {
         }));
         expect(out).not.toBe('stalled');
         expect(spawnedWorkers.map((w) => w.lanesRun)).toEqual([
-            ['reliefBand', 'sunFields'], ['reliefBand', 'scatter'], ['reliefBand'], ['plates'],
+            ['reliefBand', 'sunFields', 'noise'], ['reliefBand', 'scatter'], ['reliefBand'], ['plates'],
         ]);
-        expect(spawnedWorkers.map((w) => w.posted.length)).toEqual([2, 2, 1, 1]);
+        // (The host: its band, then the sun's fields, then the noise fields.)
+        expect(spawnedWorkers.map((w) => w.posted.length)).toEqual([3, 2, 1, 1]);
+        expect(spawnedWorkers[0].posted.map((p) => p.message.lane)).toEqual(['reliefBand', 'sunFields', 'noise']);
         expect(spawnedWorkers.slice(0, 3).every((w) => w.posted[0].message.mirror === undefined)).toBe(true);
         expect(spawnedWorkers[1].posted[1].message.relief.total).toBeInstanceOf(Float32Array);
+    });
+
+    // The two noise fields the page baked itself at every launch (odyssey-world-bake-noise.js)
+    // are the host's last job, behind the sun's fields: the host is stopped by them, and a host
+    // stopped by the sun's fields (as it was) would leave the bake waiting for them for ever.
+    it.each([
+        [true, 1], [true, 3], [false, 1], [false, 3],
+    ])('the noise fields land from the host, behind the sun\'s fields (handed over: %s, %i bands)', async (handOver, bandCount) => {
+        const out = await bakeOrStall(startWorldBake({
+            reliefRes: 32, shadowRes: 16, bandCount, sculptApart: true, handOver, scatter: { spacing: 24, seaLevel: 0 },
+        }));
+        expect(out).not.toBe('stalled');
+        expect(out.viaWorker).toBe(true);
+        expect(out.textures.noise.corridor.data).toBeInstanceOf(Uint8Array);
+        expect(out.textures.noise.weather.data).toBeInstanceOf(Float32Array);
+        expect(out.ms.noise).toBe(1);
+        const host = spawnedWorkers[0].lanesRun;
+        expect(host.slice(-2)).toEqual(['sunFields', 'noise']);
+        expect(spawnedWorkers.filter((w) => w.lanesRun.includes('noise'))).toHaveLength(1);
+        spawnedWorkers.forEach((w) => w.posted[0].transfer?.forEach((port) => port.close?.()));
+        expect(spawnedWorkers.every((w) => w.terminated)).toBe(true);
     });
 
     it('with no forest to plant, band 1 owes nothing and the bake still lands', async () => {
@@ -333,7 +363,7 @@ describe('parallel band lanes', () => {
         }));
         expect(out).not.toBe('stalled');
         expect(out.scatter).toBeNull();
-        expect(spawnedWorkers.map((w) => w.lanesRun)).toEqual([['reliefBand', 'sunFields'], ['reliefBand'], ['plates']]);
+        expect(spawnedWorkers.map((w) => w.lanesRun)).toEqual([['reliefBand', 'sunFields', 'noise'], ['reliefBand'], ['plates']]);
         expect(spawnedWorkers[1].posted[0].message.mirror).toMatchObject({ need: 0, after: [] });
         expect(spawnedWorkers[1].posted[0].message.mirror.to).toHaveLength(1);
         expect(spawnedWorkers.every((w) => w.terminated)).toBe(true);
@@ -372,7 +402,7 @@ describe('parallel band lanes', () => {
         // Whatever the count: band 0's worker owes the sun's fields, band 1's the forest, and
         // each hears from every other band.
         expect(bandWorkers.map((w) => w.lanesRun.slice(1))).toEqual([
-            ['sunFields'], ['scatter'], ...Array.from({ length: bandCount - 2 }, () => []),
+            ['sunFields', 'noise'], ['scatter'], ...Array.from({ length: bandCount - 2 }, () => []),
         ]);
         expect(bandWorkers.map((w) => w.posted[0].message.mirror.from.length)).toEqual([
             bandCount - 1, bandCount - 1, ...Array.from({ length: bandCount - 2 }, () => 0),

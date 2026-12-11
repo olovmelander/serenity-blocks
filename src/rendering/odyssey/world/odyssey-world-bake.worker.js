@@ -25,9 +25,13 @@
  * themselves (`mirror.after`): it runs them the moment the last band is in, and the page is no
  * longer in between. The page still gets every band, for its own mirror and the texture.
  *
+ * THE NOISE FIELDS (`noise`, 2026-12-11): the two seeded fields the page baked itself at every
+ * launch (odyssey-world-bake-noise.js). They need nothing of the relief; the loader queues them
+ * behind the sun's fields, on the worker that is done soonest on every size of machine.
+ *
  * Protocol: main → { lane, reliefRes, shadowRes, scatter, sculpt, mirror }.
  *           worker → { stage: 'relief'|'reliefBand'|'sunFields'|'atlas'|'detail'|'macro'|'summit'|
- *                             'scatter', … , ms, began, at }
+ *                             'scatter'|'noise', … , ms, began, at }
  *                    then { stage: 'done', lane, ms }, once a job (the band's, and each job that
  *                    followed it on the whole relief).
  *           errors → { stage: 'error', lane, message }.
@@ -40,6 +44,7 @@ import {
 import { scatterZonedForest } from './odyssey-forest-scatter.js';
 import { bakeForestShadeData } from './odyssey-forest-shade.js';
 import { packZonedForest, packedForestBuffers } from './odyssey-forest-wire.js';
+import { bakeNoiseFieldsData } from './odyssey-world-bake-noise.js';
 
 const now = () => performance.now();
 /** A clock the page shares: when a job began and when each message left (the loader's timeline). */
@@ -146,6 +151,11 @@ function runJob(job) {
             if (sculpt) postSculpt(t4);
         }
         if (lane === 'sculpt') postSculpt(t0);
+        if (lane === 'noise' || lane === 'all') {
+            const t1 = now();
+            const noise = bakeNoiseFieldsData();
+            post('noise', { noise }, [noise.corridor.data.buffer, noise.weather.data.buffer], now() - t1);
+        }
         self.postMessage({ stage: 'done', lane, ms: +(now() - t0).toFixed(1) });
     } catch (error) {
         self.postMessage({ stage: 'error', lane, message: String(error?.message || error) });

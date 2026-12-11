@@ -183,10 +183,33 @@ export function bakeEarthWeatherNoise(spec = EARTH_WEATHER_NOISE) {
 
 let cached = null;
 
-/** The default field, baked once a session (the board is rebuilt; the grain never changes). */
+/**
+ * The default field, baked once a session (the board is rebuilt; the grain never changes)
+ * unless one baked elsewhere was handed in first.
+ */
 export function getEarthWeatherNoise() {
     if (!cached) cached = bakeEarthWeatherNoise();
     return cached;
+}
+
+/**
+ * Take a field baked elsewhere (the world's bake: a worker's, or the copy kept across launches;
+ * odyssey-world-bake-noise.js) in place of baking it here: on the page's thread it was 50 ms of
+ * every launch, inside the first compiles. Only the default field's size is taken, and only
+ * while this session has none: a field already in use is never swapped under its texture.
+ * @param {unknown} field
+ * @returns {boolean} whether it was taken
+ */
+export function seedEarthWeatherNoise(field) {
+    const n = EARTH_WEATHER_NOISE.size;
+    if (cached || !(field instanceof Float32Array) || field.length !== n * n * 4) return false;
+    cached = field;
+    return true;
+}
+
+/** Forget the session's field (tests). */
+export function forgetEarthWeatherNoise() {
+    cached = null;
 }
 
 /**
