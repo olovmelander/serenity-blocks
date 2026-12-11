@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { ODYSSEY_CLOUD_VOLUMES } from './odyssey-cloud-volumes.js';
+import { cloudGrids, unpackVolumes } from './odyssey-cloud-unpack.js';
 
 /**
  * THE CLOUDS' VOLUMES (2026-11-24): sculpted and lit by scripts/blender/odyssey/odyssey_clouds.py, one gzip
@@ -21,17 +22,8 @@ export function cloudShapeIndex(id) {
     return byId.get(id) ?? -1;
 }
 
-/** The grid sizes of the four textures: [x, y, z, channels]. */
-export function cloudGrids() {
-    const { sdf, light, noise } = CLOUD_VOLUMES;
-    const n = CLOUD_SHAPES.length;
-    return {
-        sdf: [sdf[0], sdf[1] * n, sdf[2], 1],
-        sun: [light[0], light[1] * n, light[2], 4],
-        air: [light[0], light[1] * n, light[2], 4],
-        billow: [noise, noise, noise, 4],
-    };
-}
+// (The file's arithmetic lives in odyssey-cloud-unpack.js, where a worker can reach it.)
+export { cloudGrids, unpackPlane, unpackVolumes } from './odyssey-cloud-unpack.js';
 
 function volume([x, y, z, c], repeat) {
     // A one-cell placeholder until the file lands: the material is off until then.
@@ -52,69 +44,8 @@ function volume([x, y, z, c], repeat) {
     return tex;
 }
 
-/** What lies between two yields of the decoder, in slices of a grid (a few milliseconds' work). */
-const SLICES = 12;
-
-/**
- * One plane out of the file (clouds/pack.py): the residuals summed back along x, y and z, and its levels spread
- * over a byte. Yields now and then, so the caller can let a frame through.
- * @param {Uint8Array} bytes
- * @param {number} from where the plane begins
- * @param {number[]} size [x, y, z]
- * @param {number} levels
- * @param {Uint8Array} out where it goes
- * @param {number} channel its place in `out`'s texels
- * @param {number} channels how many a texel has
- */
-export function* unpackPlane(bytes, from, [nx, ny, nz], levels, out, channel, channels) {
-    const slice = nx * ny;
-    const spread = Uint8Array.from({ length: levels }, (_, v) => Math.round((v * 255) / (levels - 1)));
-    let before = new Uint8Array(slice);
-    let here = new Uint8Array(slice);
-    for (let z = 0; z < nz; z += 1) {
-        const at = from + (z * slice);
-        for (let y = 0; y < ny; y += 1) {
-            const row = y * nx;
-            let run = 0;
-            for (let x = 0; x < nx; x += 1) {
-                run = (run + bytes[at + row + x]) & 255;
-                here[row + x] = y > 0 ? (run + here[(row - nx) + x]) & 255 : run;
-            }
-        }
-        for (let k = 0; k < slice; k += 1) {
-            here[k] = (here[k] + before[k]) & 255;
-            out[(((z * slice) + k) * channels) + channel] = spread[here[k]];
-        }
-        const swap = before;
-        before = here;
-        here = swap;
-        if (z % SLICES === SLICES - 1) yield;
-    }
-}
-
-/**
- * Every grid out of the file's bytes, a step at a time.
- * @param {Uint8Array} bytes
- * @returns {Generator<void, Record<string, Uint8Array>>}
- */
-export function* unpackVolumes(bytes) {
-    if (bytes.length !== CLOUD_VOLUMES.bytes) throw new Error(`clouds.dat is ${bytes.length} bytes, its index says ${CLOUD_VOLUMES.bytes}`);
-    const grids = cloudGrids();
-    const out = {};
-    let from = 0;
-    for (let i = 0; i < CLOUD_VOLUMES.planes.length; i += 1) {
-        const [name, kept, levels] = CLOUD_VOLUMES.planes[i];
-        const [x, y, z, channels] = grids[name];
-        out[name] = new Uint8Array(x * y * z * channels);
-        for (let c = 0; c < kept; c += 1) {
-            yield* unpackPlane(bytes, from, [x, y, z], levels, out[name], c, channels);
-            from += x * y * z;
-        }
-    }
-    return out;
-}
-
-async function readVolumes(url) {
+/** The file's bytes, gunzipped (the fetch and the gunzip are the browser's own threads'). */
+async function readBytes(url) {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`${url} ${res.status}`);
     let bytes = new Uint8Array(await res.arrayBuffer());
@@ -123,12 +54,100 @@ async function readVolumes(url) {
         const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
         bytes = new Uint8Array(await new Response(stream).arrayBuffer());
     }
+    return bytes;
+}
+
+/** Unpacked on this thread, a few milliseconds at a time: the way without a worker. */
+async function unpackHere(bytes) {
     const work = unpackVolumes(bytes);
     for (;;) {
         const step = work.next();
         if (step.done) return step.value;
         // eslint-disable-next-line no-await-in-loop
         await new Promise((resolve) => { setTimeout(resolve, 0); });
+    }
+}
+
+/** How long the worker has to answer before the page unpacks the file itself (a healthy one takes 0.1 s). */
+const WORKER_PATIENCE_MS = 8000;
+
+/**
+ * THE UNPACKING HAS A WORKER (2026-12-11). Unpacking the file is 45-55 ms of arithmetic, and on
+ * the page's thread it ran in slices between the map's first compiles, at every launch. A worker
+ * does it now: it is started as the file is asked for, so that it is up when the bytes are, and
+ * the bytes and the four grids change hands by transfer, not by copy. The page still fetches and
+ * gunzips (both are the browser's own threads' work, and a page's fetch is the one known to
+ * reach the file on every host the game runs on).
+ * @returns {{ unpack: (bytes: Uint8Array) => Promise<Record<string, Uint8Array>>, stop: () => void } | null}
+ *   null where there is no worker to be had
+ */
+function startUnpackWorker() {
+    if (typeof Worker === 'undefined') return null;
+    let worker = null;
+    try {
+        worker = new Worker(new URL('./odyssey-cloud-data.worker.js', import.meta.url), { type: 'module' });
+    } catch {
+        return null;
+    }
+    let up = null;
+    let answer = null;
+    const ready = new Promise((resolve, reject) => { up = { resolve, reject }; });
+    // (It may fail before anybody waits for it: the waiter is told then, not the console.)
+    ready.catch(() => {});
+    worker.onmessage = (event) => {
+        const msg = event?.data || {};
+        if (msg.ready) { up.resolve(); return; }
+        if (!answer) return;
+        if (msg.volumes) answer.resolve(msg.volumes);
+        else answer.reject(Object.assign(new Error(msg.error || 'the worker sent no volumes'), { bytes: msg.bytes }));
+    };
+    worker.onerror = (event) => {
+        const error = new Error(event?.message || 'the clouds\' worker failed');
+        up.reject(error);
+        answer?.reject(error);
+    };
+    return {
+        unpack(bytes) {
+            let timer = null;
+            const late = new Promise((_, reject) => {
+                timer = setTimeout(() => reject(new Error('the clouds\' worker did not answer')), WORKER_PATIENCE_MS);
+            });
+            const done = ready.then(() => new Promise((resolve, reject) => {
+                answer = { resolve, reject };
+                worker.postMessage({ bytes }, [bytes.buffer]);
+            }));
+            return Promise.race([done, late]).finally(() => clearTimeout(timer));
+        },
+        stop() {
+            worker.terminate();
+        },
+    };
+}
+
+/**
+ * The four grids out of the file: unpacked by a worker, or by the page where there is none or
+ * it fails (as before the worker: the clouds then come a little later, and no less whole).
+ */
+async function readVolumes(url) {
+    const worker = startUnpackWorker();
+    try {
+        let bytes = await readBytes(url);
+        if (worker) {
+            try {
+                return await worker.unpack(bytes);
+            } catch (error) {
+                const why = error?.message || error;
+                console.warn('[OdysseyClouds] the worker did not unpack the volumes, the page does:', why);
+                // The worker hands the file back when it can. Otherwise the bytes went with it
+                // (a transfer empties the sender's array) and the file is read again.
+                const handedBack = error?.bytes;
+                if (handedBack?.byteLength) bytes = handedBack;
+                else if (!bytes.byteLength) bytes = await readBytes(url);
+            }
+        }
+        return await unpackHere(bytes);
+    } finally {
+        worker?.stop();
     }
 }
 

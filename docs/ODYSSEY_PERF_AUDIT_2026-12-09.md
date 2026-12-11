@@ -703,15 +703,17 @@ every rule by processor count stands, and a first launch is 1.85-1.90 s (main: 2
 and a repeat one 1.14-1.25 s. The two noise fields the page baked at every launch (the
 corridor's haze field in the director's setup, the round Earth's weather grain inside the
 first compiles) ride in the world's bake now, made in a worker once and kept (sixth part): a
-first launch is 0.12 s shorter and a repeat one 0.09 s, 1.75-1.79 s and 1.02-1.06 s. Still to
-do, in the order the profiles give. For a first launch: the forest (0.86-0.89 s after the bake
-begins: the candidate sites and the shade map could be shared out between the bands' idle
-workers) and then the sculpt plate (0.71-0.75 s), and the page's wait for the bake. For every
-launch: three's building of the shaders for the first compiles (0.2 s of a repeat launch;
-which of them the arrival needs), the world's own making (the sea's rocks 0.06 s, the
-boulders' placing 0.03 s, the lake's mask 0.03 s), the clouds' data unpacked on the page
-(0.04 s), the orbs' wall texture and the path (0.03 s each). Before step 7: the frame times of
-steps 1 to 5 were read unfocused too and are to be read again.**
+first launch is 0.12 s shorter and a repeat one 0.09 s, 1.75-1.79 s and 1.02-1.06 s. The
+clouds' file is unpacked by a worker, not by the page between the first compiles (seventh
+part): the map's init is 0.02 s shorter at every launch. Still to do, in the order the
+profiles give. For a first launch: the forest (0.86-0.89 s after the bake begins: the
+candidate sites and the shade map could be shared out between the bands' idle workers) and
+then the sculpt plate (0.71-0.75 s), and the page's wait for the bake. For every launch:
+three's building of the shaders for the first compiles (0.2 s of a repeat launch; which of
+them the arrival needs), the world's own making (the reef's rocks 0.06 s, the boulders'
+placing 0.03 s, the lake's mask 0.03 s), the orbs' wall texture and the path (0.03 s each).
+Before step 7: the frame times of steps 1 to 5 were read unfocused too and are to be read
+again.**
 
 **7. The map's heaviest ground, to 400 fps' worth on High.** Two stretches are over 2.5 ms a frame and
 they are of different kinds (§8). Chapters 3 and 4 (0.16-0.34 of the path, 2.2-2.8 ms) draw 1.8
@@ -4201,6 +4203,90 @@ launches and launches with a kept copy), `queue-b1-a29.sh` (confined), `queue-b1
 `-a31.sh` (the pictures); `cold-summary.mjs <run prefix>` and `bake-agg.mjs <run prefix>` from
 `runs/`; `prof-top.mjs <cpuprofile> --from=100 --to=1450` for the profile's rows and
 `prof-where.mjs <cpuprofile> <build dir> <names>` for the source behind a minified name.
+
+### Step 6, seventh part: the clouds' file is unpacked by a worker
+
+On 12-11, on the sixth part's code (`ody-step18b`: the sixth part's final tree, the same built
+code as `18a`). Every load here was read with the game's window focused.
+
+**What was found.** The next row of the sixth part's profile that is no three's and no
+world's: the clouds' data. `clouds.dat` (3.7 MB, a gzip of predicted planes, 16.9 MB inside) is
+asked for when the world is made; the browser fetches and gunzips it, and then the page turned
+the planes back into the four 3D grids itself (the shapes' distance field, the sun's light, the
+air's, the billow noise: 17.7 MB): 55 ms of arithmetic in that profile, run a few milliseconds at
+a time between the first compiles, from 0.98 s to 1.61 s of the profiled launch, 43 ms of it
+before the map was live.
+
+**What was done.** A worker unpacks the file.
+
+- `world/odyssey-cloud-unpack.js` (new, no three in it) holds the unpacking, moved word for
+  word out of `odyssey-cloud-data.js`, with `unpackVolumesNow` for a thread that has no frame
+  to let through.
+- `world/odyssey-cloud-data.worker.js` (new; 3 KB built) says when it is up, answers the
+  file's bytes with the four grids, and hands the file back with the reason if it cannot
+  unpack it. The bytes and the grids change hands by transfer, not by copy.
+- `odyssey-cloud-data.js` starts the worker as the file is asked for, so that it is up when
+  the bytes are. The page still fetches and gunzips: both are the browser's own threads' work,
+  and the page's fetch is the one known to reach the file on every host the game runs on.
+- The page unpacks the file itself, as before, where there is no worker, where it fails
+  before it is up, where it hands the file back, where it fails with the file in hand (the
+  file is then read again) and where it has not answered in eight seconds; each but the first
+  leaves a line on the console.
+
+**Measured** (`queue-b1-a32.sh`, runs `l42-*` and `l43-*`: the build before, `ody-step18b`, and
+the build with the worker, `ody-step19a`, in turn; twice four first launches each, every one on
+a new profile, and twice eight launches each with a kept copy; the whole machine; every launch
+kept the focus and no console line was flagged). Medians, with the ranges:
+
+| ms | Before (`18b`) | With the worker (`19a`) |
+|---|---|---|
+| A launch with a kept copy (16 each): the map's init | 942 (921-982) | 920 (899-929) |
+| ... the first compiles | 306 (292-321) | 274 (264-287) |
+| ... the warm-up render | 44 (41-53) | 46 (44-55) |
+| ... the board visible, after the click | 1,805 (1,783-1,845) | 1,783 (1,761-1,793) |
+| ... the map active, after the click | 1,042 (1,015-1,065) | 1,027 (1,002-1,052) |
+| A first launch (8 each): the map's init | 1,596 (1,528-1,616) | 1,566 (1,549-1,603) |
+| ... the first compiles | 364 (333-380) | 339 (334-369) |
+| ... the map active, after the click | 1,736 (1,698-1,808) | 1,726 (1,676-1,801) |
+
+The map's init is 0.02 s shorter at every launch. With a kept copy the first compiles are
+shorter in every launch of the new build than in any of the old, and all but one of the old
+build's inits are longer than every one of the new build's.
+The map-active reading says 0.015 s by the medians and its ranges overlap: the tenth of a
+second before the init varies by more than the gain. First launches vary by more still, and
+eight each do not tell the map-active readings apart; their init and compiles agree with the
+others. The six seconds after the reveal read the same (frames over 11.4 ms with a kept copy:
+25-33 before, 24-31 after; over 20 ms: 5-8 and 5-9).
+
+That is less than the 55 ms of work taken off the page. A fifth of it already ran after the map
+was live; where the rest of the difference goes was not traced. A profile of a launch of the
+new build (`l45-prof-warm-19a`) confirms where the work is: the unpacking, 39 ms of the page's
+own time in the load before, is not among the page's functions.
+
+**Smaller machines** (`queue-b1-a33.sh`, runs `l44-*`: first launches confined and laid out as
+in the sixth part, the two builds in turn, three each). The map active, ms: at four cores
+2,935, 2,961, 2,991 before and 2,794, 2,949, 2,968 with the worker; at two cores of two
+threads 4,002, 4,043, 4,106 and 3,996, 4,017, 4,068. Even: the file is asked for when the
+world is made, after the bake has landed, so the worker does not run beside the bake's.
+
+**The same bytes, the same look.** A test runs the worker's own code on the shipped file and
+compares its four grids with the stepped unpacking's; another runs the page's side against a
+stand-in worker through every way of failing. Captures of the two builds with the clouds in
+the frame (`queue-b1-a34.sh`, runs `l46-shots-*`: 0.56, 0.66, 0.70 on WebGPU; the new build at
+0.66 and 0.80 on the WebGL2 backend and on the lowest tier, against the sixth part's captures
+there): the clouds stand as they did, no console line was flagged, and pixel by pixel the pairs
+differ as two captures of one build do (mean 0.7-1.1 levels of 255).
+
+**Left, for every launch.** As the sixth part lists it, less the clouds' data: three's building
+of the shaders, the world's own making (the reef's rocks 0.06 s, the boulders' placing 0.03 s,
+the lake's mask 0.03 s), the orbs' wall texture and the path. The reef's rocks are
+`buildReefRockGeometry` (`world/odyssey-ocean-reef.js`): arithmetic on the relief and the rail,
+the same at every launch, so a plate of the world's bake as the forest's placements are.
+
+**To read it again:** `bash tools/session-1211/queue-b1-a32.sh <prefix> 18b 19a 4 8` (any two
+builds, focused, first launches and launches with a kept copy), `queue-b1-a33.sh <prefix> 18b
+19a 3 "0x55 4" "0xF 4"` (confined), `queue-b1-a34.sh` (the pictures); `prof-when.mjs
+<cpuprofile> <names>` for when a function runs in a profile.
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 
