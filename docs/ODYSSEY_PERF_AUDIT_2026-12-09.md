@@ -661,9 +661,13 @@ the world's shared values into a block of its own, 890 buffer writes a frame; th
 block the objects share now, 230 writes, and the frame's work over the meadow and the first
 half of the climb is 0.2-0.3 ms less. The runs of late frames that come in some launches are
 not that work: each sits on a major collection of the page's heap, one a travel, wherever the
-heap happens to fill (step 2's fourth part has what is left to choose there). Still to do, each
-named there: the herds' live compile, the ibex's load task and the clouds' shadows' one
-stamping frame.**
+heap happens to fill (step 2's fourth part has what is left to choose there). A profile of the
+whole travel (fifth part) names what runs in each late frame that comes at a fixed place, and
+found a larger thing between them: for every wheel event the map asked the page whether the
+event was the map's, 1 s of the page's thread in a 25 s travel; one answer stands for the scroll
+now, 50 ms at a time, and that is 0.2 s. Still to do, each named there: the frame at the seam
+into the sea (doing it ahead slowed the frames after it, so that is not in), the herds' shader
+builds and their models' loads, and the ibex's rocks.**
 
 **6. The load.** Warm, the first compiles are the largest part (0.46-0.49 s of 1.3 s); cold, the world
 (0.71-0.95 s) and the compiles (0.61-0.63 s). In order: which pipelines the compile span waits for
@@ -2924,6 +2928,148 @@ tools/session-1210/travel-work.mjs <runs>` prints each stretch's work and writes
 <build> p-s9 <run> --fps=240 --quality=High --phases=start,travel --from=0.13 --to=0.15
 --travel=2400 --startTail=8000 --series=travel --wbTally=1` (the travel record's `wbTally`).
 The captures: `tools/session-1210/queue-y6.sh`, then `png-grid-diff.mjs <a.png> <b.png> ...`.
+
+### Step 5, fifth part: a profile of the whole travel, and the wheel's answer held for the scroll
+
+**What a profile of the travel says.** One first travel with the CPU profiler on (0 to 0.2 of
+the path in 24 s, a sample every 0.56 ms; `z2-prof-travel-7a`) names what runs in each late
+frame that comes at a fixed place. The frames' lengths are from the launches without the
+profiler; the times of what runs are the profile's.
+
+| Into the travel | Frame | What runs on the page's thread |
+|---|---|---|
+| 3.56 s | 12.5 ms | the sea's visitors' model as it lands: 4 ms reading its meshes |
+| 5.68 s, the seam into the sea | 12.5 ms, or one or two of 8.4 | the world's first drawn frame: its update 5.0 ms (3.0 of it the clouds' shadows' picture drawn whole), the seam's stinger 2.7 ms (1.9 of it making a noise bed for the first time), the draw 2.2 |
+| 6.57 s | 8.3 ms | the wild horses' model as it lands: 3 ms, and 4 ms posing them 0.2 s later |
+| 7.56 s | two of 8.3 ms | three builds the shaders of something just loaded from their graphs: 7.3 and 7.4 ms |
+| 7.8 s | two of 8.3 ms | a draw of 10 ms (not read further); the swans' model as it lands, 3 ms |
+| 10.7-10.8 s | 8.4, 12.5, 12.5, 8.3 ms | three more builds: 8.1, 13.7 and 13.8 ms |
+| 11.58 s | 12.5 ms | a build: 11.0 ms |
+| 18.45 s | 12.5 ms, or two of 8.3 | the ibex's model as it lands: 8.9 ms, 6.8 of it the tops of the three rocks they stand on (`buildPerchTops`) |
+| 20.81 s | 8.4 ms | a build: 8.6 ms |
+
+So "the herds' live compile" is three's own work on the page's thread, not the GPU's: seven
+turns of 7-14 ms, 70 ms in all, each the build of shaders from their graph (`compileAsync`).
+"The ibex's load task" is confirmed and is mostly the rocks. A herd loads when the camera is
+within 0.03 of its window and compiles when the map rests, or after 4 s: a player who stops at
+each orb meets these on a resting map, and only a travel that does not stop meets them in a
+glide. The seam into the sea is the one of them a player glides through.
+
+**The wheel handler, 1 s of the 25.** The same profile has the map's wheel handler on the stack
+for 998 ms of the travel's 25.9 s, 927 ms of it in the question it asks first: is this wheel
+event the map's? To answer, each event read where the map lies on the page
+(`getBoundingClientRect`, 119 ms), what is topmost under the pointer (`elementFromPoint`,
+490 ms), and, for that element and each one round it up to the page's root, its computed style
+and its scroll height (200 ms; `src/utils/wheel-routing.js`). Each of those makes the browser
+bring the page's styles and layout up to date at once, in the middle of the frame. A scroll is
+a run of wheel events at one place: the frames' own work on that travel is 10.5 s, so the
+question cost a tenth again on top, for every wheel event, in every chapter.
+
+**What changed.** Two things in `OdysseyBoardController`. One answer stands for the wheel
+events that follow at the same place over the same element, for 50 ms
+(`ODYSSEY_WHEEL_ROUTE_HOLD_MS`, `shouldHandleWheelEvent`). A paused or inactive board still says
+no at once and forgets the answer; another place or another element is asked at once. And the
+map's height, which the handler read for every event and needs only for a wheel that counts in
+pages, is read only for those: with the question no longer asked, that read was the next thing
+to make the browser lay the page out (96 ms of the travel after the first change alone). What
+it changes for a player: a sheet or a veil that comes up under a scroll that is already running
+takes the wheel up to 50 ms later than it did (three frames at 60 Hz), and the map takes it
+back up to 50 ms after one leaves. The shared helpers are untouched, so the Ascent's wheel
+routes as before, and the layout editor asks the board and gets the same answer for the same
+event.
+
+**Measured** (main's code, `ody-step7a`; the answer held, `ody-step9a`; with the height read
+only for pages, `ody-step9b`, which is what is in; the 256 MiB cache, profile `p-s9`, builds
+run in blocks; runs `z3-travel-7a-*`, `z5-*`, `z7-*`).
+
+The profile, one launch each, ms of the travel's 25.9 s:
+
+| | Main's code | The answer held | And the height (what is in) |
+|---|---|---|---|
+| Wheel handler on the stack | 998 | 305 | **205** |
+| of it the question | 927 | 175 | 167 |
+| of it `elementFromPoint` | 490 | 89 | 85 |
+| of it the handler's own code | 10 | 96 | 5 |
+| The page's thread busy | 12,608 | 12,439 | 11,881 |
+
+One question in twelve is still asked at 240 frames a second and takes a fifth of the time, not
+a twelfth: a question asked after frames that did not ask costs about twice as much (not looked
+into). The frames' work, median and 90th percentile, ms (the probe sends its wheel event from
+inside a frame's callback, so the handler's time is in this number; a real wheel's event comes
+before the frame's callbacks, on the same thread):
+
+| Stretch | Main's code, nine launches | The answer held, six | And the height, three |
+|---|---|---|---|
+| Lava (0-5 s) | 1.5-1.6 and 1.9-2.2 | 1.4-1.5 and 1.9-2.0 | 1.5 and 1.9-2.0 |
+| Sea (6-13 s) | 1.9-2.1 and 2.4-2.7 | 1.7-1.9 and 2.3-2.5 | 1.8-1.9 and 2.4-2.5 |
+| Meadow and the climb's start (15-24 s) | 2.2-2.4 and 2.8-3.0 | 2.1-2.2 and 2.7-2.8 | 2.2 and 2.7-2.8 |
+
+A tenth of a millisecond a frame, which is what 0.8 s over 6,100 frames comes to. **The late
+frames are not told apart**, as in the fourth part, where a major collection rules the count.
+Frames over 6.3 ms in a travel: 24, 29, 25, 31, 23, 25, 35, 34 and 32 with main's code; 31, 26,
+23, 35, 24 and 28 with the answer held; 28, 34 and 25 with what is in. Over 11.4 ms: 1, 4, 3,
+2, 5, 3, 2, 9 and 5; 4, 1, 2, 2, 6 and 1; 2, 6 and 3.
+
+**What this is worth to a player.** The probe's scroll is the heaviest there is, a wheel event
+every frame at 240 Hz. A touchpad or a free-spinning wheel sends an event every 8-16 ms or
+so (the usual rates, not measured here), and there one question in four or five is asked; a
+notched wheel turned slowly sends its events further apart than 50 ms, and there each is asked
+as before. So the gain is 0.15 ms for each wheel event that is not asked: the page's thread,
+not the picture.
+
+**Checked.** Every wheel event of every travel was the map's in all three builds (none fell
+through, the element under the pointer was the map's canvas, each travel ends at 0.2019-0.2020
+of the path). On the real page (`z6-wheelcheck-*`, probe `ody-feel25.mjs`): a scrolling sheet
+and a wheel-locked veil were each put under the pointer in the middle of a run of wheel events
+on the map. With main's code the map lets go of the wheel at once. With the answer held it
+keeps it at once and 20 ms later, and has let go by 65 ms; an event on the cover itself is never
+the map's; and when the cover is gone the map takes the wheel again. Consoles: no error,
+warning or validation message in any launch. Tests (`odyssey-board-controller.test.js`): a run
+of events at one place reads the map's place once; the answer is asked again after the hold,
+and at once for another place or another element; a "no" is held the same way; a paused or
+inactive board says no at once and keeps nothing; a clock that steps back keeps nothing; the
+map's height is read for a wheel that counts in pages and for no other. Nothing that is drawn
+was touched, so there are no captures.
+
+**Tried and not shipped: the frame at the seam into the sea.** Two parts of that frame can be
+done ahead, and a build did both (`ody-step8a`): the clouds' shadows' picture was kept young
+while the world was about to be drawn (redrawn every 0.5 s within 0.02 of the path of where the
+world draws, laid in slices as any redraw is), so the first drawn frame went on from it; and
+the stinger's noise beds were made while the map rested. The frame's work went from 10.4-13.6 ms
+to 6.6-7.2 ms (six launches each, `z3-*`), one refresh missed there in place of one or two.
+**But the shadows' ordinary redraw then ran ten times slower for the rest of the travel**: 49 ms
+a second in the profile against 4.9 (`z3-prof-travel-8a` against `z2-prof-travel-7a`), from
+about a second after the dive, with the laying loop and the stamp both slow in their own code,
+which is what code that is no longer running compiled looks like. The frames' work at the 90th
+percentile rose from 2.4-2.7 ms to 3.0-3.2 over the sea and from 2.7-3.0 to 3.2-3.5 over the
+meadow, and a travel's frames over 6.3 ms from 23-31 to 31-40. The cause was not found: outside
+the game the same module runs at the same speed before and after, kept or not (3.3 ms a second
+in node). A gain of one refresh at one moment is not worth a risk to every frame after it, so
+none of it is in. The attempt is kept as a patch beside the runs
+(`dive-frame-attempt-2026-12-11.patch`). If it is taken up again: read the browser's own
+de-optimisation log for the stamp first (`--js-flags=--trace-deopt`), and measure the sound's
+part alone, which touches no drawing code (1.9 ms of the frame).
+
+**A trap this showed.** A change can leave a frame's work the same at the median and raise it
+for one frame in six: read the 90th percentile per stretch (`travel-work.mjs`) for every build,
+and when a function's time is in doubt, sum its runs in a profile of each build
+(`prof-at-stats.mjs`), not only the frame counts.
+
+**What is left on this stretch**, each named above: the seam into the sea's frame (6-7 ms of
+its 11 could be done ahead, not safely yet), the herds' shader builds and their models' loads
+(on a resting map for a player who stops at the orbs), the ibex's rocks (6.8 ms that could be
+worked out when the world is built, or in the Worker that plans their steps), and the sea's
+visitors' model at 3.56 s.
+
+**To read it again:** the travel, the first part's command with `--cpuprofile=travel`; then
+`node tools/session-1210/prof-window.mjs <run>/travel.cpuprofile --min=7 --top=10` (the busy
+runs and what holds them), `prof-tree.mjs <profile> <build dir> --from=<ms> --to=<ms>` (one
+run's call tree, with the built file's text where the build has no name), `prof-at.mjs` and
+`prof-at-stats.mjs <profile> <file part> <line> <column>` (every run of one function, and its
+runs per stretch). The profile's clock runs 0.29 s ahead of the frame series'. The dive's
+frame: `node tools/session-1210/travel-moment.mjs <runs> --from=5.3 --to=6.1`. The wheel check:
+`PROBE=ody-feel25.mjs bash tools/queue-b2.sh <build> p-s4 <run> --fps=60 --quality=High
+--phases=start,wheelcheck --startTail=3000` (`tools/session-1210/queue-z6.sh`).
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 

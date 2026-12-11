@@ -17,6 +17,7 @@ import {
     normalizeOdysseyWheelDelta,
     shouldRouteOdysseyWheel,
     ODYSSEY_ORB_GLIDE,
+    ODYSSEY_WHEEL_ROUTE_HOLD_MS,
 } from '../../src/rendering/odyssey/OdysseyBoardController.js';
 
 function createTarget(options = {}) {
@@ -593,6 +594,89 @@ describe('OdysseyBoardController wheel routing', () => {
         expect(controller.cameraController.scroll).toHaveBeenNthCalledWith(1, 0.12);
         expect(controller.cameraController.scroll).toHaveBeenNthCalledWith(2, 0.12);
         expect(controller.cameraController.scroll).toHaveBeenNthCalledWith(3, 0.12);
+    });
+
+    it('answers a scroll once: the wheel events that follow at the same place take the answer, for a moment', () => {
+        // (Perf audit 2026-12-11: each wheel event asked the page where the map lies and what
+        // scrolls round the pointer, and the browser laid the page out again in every frame.)
+        const rect = {
+            left: 0, top: 0, right: 1280, bottom: 720,
+        };
+        const container = { clientHeight: 720, getBoundingClientRect: vi.fn(() => rect) };
+        const controller = new OdysseyBoardController(container);
+        controller.isActive = true;
+        controller.isRenderingPaused = false;
+        let now = 1000;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        const asked = () => container.getBoundingClientRect.mock.calls.length;
+        const map = createTarget();
+        const at = (target, clientX = 300, clientY = 200) => controller.shouldHandleWheelEvent({ target, clientX, clientY });
+
+        expect(at(map)).toBe(true);
+        expect(asked()).toBe(1);
+        // A frame later, and a few more: the same scroll, not asked again.
+        for (let k = 0; k < 10; k += 1) {
+            now += 4.2;
+            expect(at(map)).toBe(true);
+        }
+        expect(asked()).toBe(1);
+        // The answer is let go after ODYSSEY_WHEEL_ROUTE_HOLD_MS, counted from when it was given.
+        now = 1000 + ODYSSEY_WHEEL_ROUTE_HOLD_MS;
+        expect(at(map)).toBe(true);
+        expect(asked()).toBe(2);
+        // Another place or another element is another question, at once.
+        now += 1;
+        expect(at(map, 301, 200)).toBe(true);
+        expect(asked()).toBe(3);
+        const locked = createTarget({ parent: createTarget({ wheelLock: true }) });
+        now += 1;
+        expect(at(locked, 301, 200)).toBe(false);
+        expect(asked()).toBe(4);
+        // A "no" stands as long as a "yes" does (a sheet under the pointer scrolls itself).
+        now += 1;
+        expect(at(locked, 301, 200)).toBe(false);
+        expect(asked()).toBe(4);
+        // A paused or inactive board says no at once, whatever it answered a moment ago,
+        // and asks afresh when it is back.
+        now += 1;
+        expect(at(map, 5, 5)).toBe(true);
+        controller.isRenderingPaused = true;
+        expect(at(map, 5, 5)).toBe(false);
+        controller.isRenderingPaused = false;
+        const before = asked();
+        expect(at(map, 5, 5)).toBe(true);
+        expect(asked()).toBe(before + 1);
+        // A clock that steps back (a page restored) never keeps an old answer alive.
+        now -= 500;
+        expect(at(map, 5, 5)).toBe(true);
+        expect(asked()).toBe(before + 2);
+    });
+
+    it('reads the map\'s height only for a wheel delta counted in pages', () => {
+        const height = vi.fn(() => 720);
+        const container = {
+            getBoundingClientRect: () => ({
+                left: 0, top: 0, right: 1280, bottom: 720,
+            }),
+        };
+        Object.defineProperty(container, 'clientHeight', { get: height });
+        const controller = new OdysseyBoardController(container);
+        controller.isActive = true;
+        controller.isRenderingPaused = false;
+        controller.cameraController = { scroll: vi.fn() };
+        const wheel = (deltaY, deltaMode) => controller.onWheel({
+            target: createTarget(), clientX: 100, clientY: 100, deltaY, deltaMode, ctrlKey: false, preventDefault: vi.fn(),
+        });
+        // Pixels and lines: the height is not asked for, and the scroll is what it was.
+        wheel(120, 0);
+        wheel(3, 1);
+        expect(height).not.toHaveBeenCalled();
+        expect(controller.cameraController.scroll).toHaveBeenNthCalledWith(1, 0.12);
+        expect(controller.cameraController.scroll).toHaveBeenNthCalledWith(2, 0.048);
+        // Pages: measured against the map's height (and clamped as ever).
+        wheel(0.1, 2);
+        expect(height).toHaveBeenCalledTimes(1);
+        expect(controller.cameraController.scroll.mock.calls[2][0]).toBeCloseTo(0.072, 6);
     });
 
     it('does not route wheel input into locked or scrollable overlays', () => {
