@@ -19,6 +19,7 @@ import {
     isUsableStoredWorldBake, readStoredWorldBake, storeWorldBake, worldBakeStoreAvailable,
     readStoredLakeBake, storeLakeBake,
 } from '../../src/rendering/odyssey/world/odyssey-world-bake-store.js';
+import { isPackedZonedForest, packZonedForest } from '../../src/rendering/odyssey/world/odyssey-forest-wire.js';
 import { OdysseyBoardController } from '../../src/rendering/odyssey/OdysseyBoardController.js';
 import { getLevelRegistry } from '../../src/core/odyssey/LevelRegistry.js';
 
@@ -83,6 +84,20 @@ describe('the session keeps its bake', () => {
     });
 });
 
+/** A forest of two trees in one bucket, shaped as the scatter shapes it. */
+function smallForest() {
+    const placements = [{ x: 1, z: 2, lod: 'far' }, { x: 3, z: 4, lod: 'mid' }];
+    return {
+        placements,
+        buckets: new Map([['far|0|0|0', { key: 'far|0|0|0', items: [placements[1], placements[0]] }]]),
+        meadowCleared: [],
+        stats: { trees: 2 },
+        floor: { data: new Uint8Array(4) },
+        shade: { data: new Uint8Array(4) },
+    };
+}
+const FOREST_REQUEST = { ...SMALL, scatter: { spacing: 24 } };
+
 /** A bake worker that answers each job with the right shapes (the bytes are pinned elsewhere). */
 const spawned = [];
 class ReplyingWorker {
@@ -113,6 +128,10 @@ class ReplyingWorker {
             if (job.lane === 'sunFields') {
                 const sunFields = { data: new Uint16Array(job.shadowRes ** 2 * 4), res: job.shadowRes };
                 reply({ stage: 'sunFields', sunFields, ms: 1 });
+            }
+            if (job.lane === 'scatter') {
+                // (The worker sends the forest packed, 2026-12-11: odyssey-forest-wire.js.)
+                reply({ stage: 'scatter', zoned: packZonedForest(smallForest()), ms: 1 });
             }
             if (job.lane === 'plates') {
                 for (const stage of ['atlas', 'detail', 'macro']) {
@@ -212,6 +231,24 @@ describe('the copy kept across launches', () => {
         expect(store.writes[0].bake.relief).toBe(out.relief);
         expect(store.writes[0].bake.textures).toBe(out.textures);
         expect(spawned.every((w) => w.terminated)).toBe(true);
+    });
+
+    it('hands the board the forest, and keeps the packed form the worker sent', async () => {
+        const store = fakeStore({ answer: 'miss' });
+        const idle = [];
+        const env = { store, fingerprint: 'build-A', whenIdle: (task) => idle.push(task) };
+        const out = await awaitWorldBake(startWorldBake(FOREST_REQUEST, env));
+        expect(out.source).toBe('worker');
+        // The board is handed the forest itself: its placements, and buckets that hold them.
+        expect(out.scatter.placements).toEqual(smallForest().placements);
+        expect(out.scatter.buckets).toBeInstanceOf(Map);
+        expect(out.scatter.buckets.get('far|0|0|0').items[0]).toBe(out.scatter.placements[1]);
+        idle[0]();
+        await settle();
+        // ...and the copy is written from the columns the worker sent, not from those objects.
+        expect(store.writes).toHaveLength(1);
+        expect(isPackedZonedForest(store.writes[0].bake.scatter)).toBe(true);
+        expect(store.writes[0].bake.scatter.rest.shade).toBe(out.scatter.shade);
     });
 
     it('never holds the bake up for a store slow to answer', async () => {
@@ -385,6 +422,48 @@ describe('the IndexedDB store', () => {
         const broken = { ...keptCopy(), scatter: { placements: [], fn: () => {} } };
         await expect(storeWorldBake('K1', broken, options(fakeIndexedDB()))).resolves.toBe(false);
         await expect(readStoredWorldBake('K1', request, options(undefined))).resolves.toBeNull();
+    });
+
+    it('keeps the forest packed, and reads it back as the forest', async () => {
+        const idb = fakeIndexedDB();
+        const opts = options(idb);
+        const forest = smallForest();
+        await expect(storeWorldBake('K1', { ...keptCopy(), scatter: forest }, opts)).resolves.toBe(true);
+        // On disk: columns, where the forest's placements were one object each.
+        expect(isPackedZonedForest(idb.stores.get('bake').get('data').scatter)).toBe(true);
+        const back = await readStoredWorldBake('K1', FOREST_REQUEST, opts);
+        expect(back.scatter.placements).toEqual(forest.placements);
+        expect([...back.scatter.buckets.keys()]).toEqual(['far|0|0|0']);
+        expect(back.scatter.buckets.get('far|0|0|0').items[0]).toBe(back.scatter.placements[1]);
+        expect(back.scatter.stats).toEqual({ trees: 2 });
+        expect(back.scatter.shade.data).toBeInstanceOf(Uint8Array);
+        // A forest the worker packed is kept as it came, and reads back the same.
+        await storeWorldBake('K2', { ...keptCopy(), scatter: packZonedForest(forest) }, opts);
+        const again = await readStoredWorldBake('K2', FOREST_REQUEST, opts);
+        expect(again.scatter.placements).toEqual(forest.placements);
+    });
+
+    it('still reads a copy kept before the forest was packed, and not a damaged packed one', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const idb = fakeIndexedDB();
+        const opts = options(idb);
+        await storeWorldBake('K1', keptCopy(), opts); // opens the database and writes the key
+        // The older record: the forest as objects.
+        idb.stores.get('bake').set('data', { ...keptCopy(), scatter: smallForest() });
+        const old = await readStoredWorldBake('K1', FOREST_REQUEST, opts);
+        expect(old.scatter.placements).toHaveLength(2);
+        expect(old.scatter.buckets).toBeInstanceOf(Map);
+        // A packed forest with a column cut short reads as no copy...
+        const damaged = packZonedForest(smallForest());
+        damaged.columns[0].data = damaged.columns[0].data.slice(1);
+        idb.stores.get('bake').set('data', { ...keptCopy(), scatter: damaged });
+        expect(await readStoredWorldBake('K1', FOREST_REQUEST, opts)).toBeNull();
+        // ...and so does one without the shade the board draws.
+        const unshaded = packZonedForest(smallForest());
+        delete unshaded.rest.shade;
+        expect(isUsableStoredWorldBake({ ...keptCopy(), scatter: unshaded }, FOREST_REQUEST)).toBe(false);
+        const whole = { ...keptCopy(), scatter: packZonedForest(smallForest()) };
+        expect(isUsableStoredWorldBake(whole, FOREST_REQUEST)).toBe(true);
     });
 
     it('checks the shapes the board consumes', () => {

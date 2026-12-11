@@ -34,6 +34,7 @@ import {
 } from './odyssey-world-bake-data.js';
 import { scatterZonedForest } from './odyssey-forest-scatter.js';
 import { bakeForestShadeData } from './odyssey-forest-shade.js';
+import { isPackedZonedForest, unpackZonedForest } from './odyssey-forest-wire.js';
 import { readStoredWorldBake, storeWorldBake, worldBakeStoreAvailable } from './odyssey-world-bake-store.js';
 
 function deferred() {
@@ -241,6 +242,11 @@ function bakeWorld(request, key, env) {
         sunFields: null, atlas: null, detail: null, macro: null, summit: null,
     };
     const workers = new Set();
+    // The forest as the worker sent it (odyssey-forest-wire.js), held until the kept copy is
+    // written: the copy is that packed form, so writing it clones a few arrays, not the placements.
+    // Held only when a copy will be written.
+    let packedForest = null;
+    let keepsCopy = false;
     let failed = false;
     // The kept copy landed first: every worker is stopped, and none is started after it.
     let closed = false;
@@ -321,7 +327,12 @@ function bakeWorld(request, key, env) {
                     // the synchronous twin never fired either). The host is retired by its own
                     // 'sunFields' branch below, which is the correct point.
                     if (scatterWorker) scatterWorker.__odysseyRetired = true;
-                    scatter.resolve(msg.zoned);
+                    if (isPackedZonedForest(msg.zoned)) {
+                        if (keepsCopy) packedForest = msg.zoned;
+                        scatter.resolve(unpackZonedForest(msg.zoned));
+                    } else {
+                        scatter.resolve(msg.zoned);
+                    }
                     return;
                 }
                 if (msg.stage === 'sunFields') {
@@ -413,6 +424,7 @@ function bakeWorld(request, key, env) {
         startWorkers();
         return handle;
     }
+    keepsCopy = true;
     const grace = setTimeout(startWorkers, env.graceMs ?? STORE_GRACE_MS);
     const bakeInstead = () => {
         clearTimeout(grace);
@@ -439,9 +451,18 @@ function bakeWorld(request, key, env) {
         if (landed?.source === 'kept') return;
         (env.whenIdle ?? whenPageIdle)(() => {
             // Replaced (another lane was asked for since): the bake now kept writes its own.
-            if (sessionBake?.handle !== handle) return;
+            if (sessionBake?.handle !== handle) {
+                packedForest = null;
+                return;
+            }
             Promise.all([relief.promise, textures.promise, scatter.promise])
-                .then(([r, t, z]) => store.write(storeKey, { relief: r, textures: t, scatter: z }))
+                .then(([r, t, z]) => {
+                    // The worker's packed forest when this bake came from one (the sync twin's has
+                    // none, and the store packs it).
+                    const forest = landed?.source === 'worker' && packedForest ? packedForest : z;
+                    packedForest = null;
+                    return store.write(storeKey, { relief: r, textures: t, scatter: forest });
+                })
                 .catch(() => { /* never kept: the next launch bakes */ });
         });
     }, () => { /* failed: nothing to keep */ });
