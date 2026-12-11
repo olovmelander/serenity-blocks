@@ -116,6 +116,56 @@ function hermiteChain(points, tangents, perSegment = 48) {
 }
 
 /**
+ * The length of `hermiteChain(points, tangents, perSegment)`'s polyline, to the last bit, with
+ * nothing kept: the same sums in the same order, on plain numbers. The section's solver asks for
+ * the length 52 times and wants nothing else of the chain; building the chain each time (two
+ * vectors a point, a unit tangent for each) cost the page 12 ms at every launch (2026-12-11).
+ * @param {THREE.Vector3[]} points
+ * @param {THREE.Vector3[]} tangents
+ * @param {number} [perSegment]
+ * @returns {number}
+ */
+export function hermiteChainLength(points, tangents, perSegment = 48) {
+    let length = 0;
+    let px = 0;
+    let py = 0;
+    let pz = 0;
+    for (let i = 0; i < points.length - 1; i += 1) {
+        const p0 = points[i];
+        const p1 = points[i + 1];
+        const d = p0.distanceTo(p1);
+        const [m0x, m0y, m0z] = [tangents[i].x * d, tangents[i].y * d, tangents[i].z * d];
+        const [m1x, m1y, m1z] = [tangents[i + 1].x * d, tangents[i + 1].y * d, tangents[i + 1].z * d];
+        for (let k = (i === 0 ? 0 : 1); k <= perSegment; k += 1) {
+            const t = k / perSegment;
+            const t2 = t * t;
+            const t3 = t2 * t;
+            const h00 = (2 * t3) - (3 * t2) + 1;
+            const h10 = t3 - (2 * t2) + t;
+            const h01 = (-2 * t3) + (3 * t2);
+            const h11 = t3 - t2;
+            // (A vector set to zero, then each term added in the chain's order.)
+            const x = (((0 + (p0.x * h00)) + (m0x * h10)) + (p1.x * h01)) + (m1x * h11);
+            const y = (((0 + (p0.y * h00)) + (m0y * h10)) + (p1.y * h01)) + (m1y * h11);
+            const z = (((0 + (p0.z * h00)) + (m0z * h10)) + (p1.z * h01)) + (m1z * h11);
+            if (i > 0 || k > 0) {
+                const dx = x - px;
+                const dy = y - py;
+                const dz = z - pz;
+                length += Math.sqrt((dx * dx) + (dy * dy) + (dz * dz));
+            }
+            px = x;
+            py = y;
+            pz = z;
+        }
+    }
+    return length;
+}
+
+/** `hermiteChain`, for the test that holds `hermiteChainLength` to it. */
+export const hermiteChainForTest = hermiteChain;
+
+/**
  * The section's frame of the spiral (everything but its bulge), from P_A heading T_A to P_B
  * heading T_B: a straight lead-in, a level spiral round a centre that is on the same side of both
  * ends' headings (its radius running from one end's to the other's), and a pull-up in the upright
@@ -227,24 +277,23 @@ function buildSection(base, a, b, targetLength, spec = FOLD_SPIRAL) {
     const tB = base.getTangentAt(b, new THREE.Vector3()).normalize();
     const frame = spiralFrame(pA, tA, pB, tB, spec.side, spec) ?? spiralFrame(pA, tA, pB, tB, -spec.side, spec);
     if (!frame) return null;
-    const measure = (bulge) => {
+    // (The solver wants the chain's length and nothing else: hermiteChainLength, the same number.)
+    const lengthAt = (bulge) => {
         const { points, tangents } = spiralWaypoints(frame, bulge, spec);
-        const dense = hermiteChain(points, tangents, 160);
-        let length = 0;
-        for (let i = 1; i < dense.length; i += 1) length += dense[i].distanceTo(dense[i - 1]);
-        return { dense, length };
+        return hermiteChainLength(points, tangents, 160);
     };
     // The bulge that makes the section as long as the stretch's world (its length only grows with it).
     let lo = -0.85 * Math.min(frame.r0, frame.r1);
     let hi = 600;
     for (let i = 0; i < 52; i += 1) {
         const mid = (lo + hi) / 2;
-        if (measure(mid).length < targetLength) lo = mid;
+        if (lengthAt(mid) < targetLength) lo = mid;
         else hi = mid;
     }
     const bulge = (lo + hi) / 2;
     const radius = ((frame.r0 + frame.r1) / 2) + bulge;
-    const { dense } = measure(bulge);
+    const solved = spiralWaypoints(frame, bulge, spec);
+    const dense = hermiteChain(solved.points, solved.tangents, 160);
     const table = tableFromPolyline(dense, spec.samples, dense.tangents);
     const n = spec.samples;
     const { positions, tangents } = table;
