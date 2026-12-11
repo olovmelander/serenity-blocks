@@ -11,7 +11,7 @@ import {
     CLOUD_SHAPES, CLOUD_VOLUMES, cloudGrids, cloudShapeIndex, unpackPlane, unpackVolumes,
 } from './odyssey-cloud-data.js';
 import {
-    CLOUD_SHADOWS, cloudFootprint, createCloudShadows, footprintBounds,
+    CLOUD_SHADOWS, CLOUD_SHADOWS_KEEP_EVERY, cloudFootprint, createCloudShadows, footprintBounds,
 } from './odyssey-cloud-shadows.js';
 import { ODYSSEY_WORLD_SUN } from '../chapter-environments/shared/chapter-profile.js';
 import {
@@ -310,14 +310,71 @@ describe('the clouds\' shadows', () => {
         // The board updates the world only while it draws: the footprints are asked for from the
         // other branch, and (coming back from space) through the climb, where no picture is drawn.
         const world = readFileSync(new URL('./odyssey-world-renderer.js', import.meta.url), 'utf8');
-        expect(world).toContain('warmWhileHidden(time) {');
-        expect(world).toContain('const made = cloudShadows.warm(skyClouds.states);');
+        expect(world).toContain('warmWhileHidden(time, soon = false) {');
+        expect(world).toContain('made = cloudShadows.warm(skyClouds.states);');
+        // (Near where the world draws, and with every footprint worked out, the picture is kept.)
+        expect(world).toContain('const keep = soon && cloudShadows.keepDue(time);');
+        expect(world).toContain('if (keep && made === 0) cloudShadows.keep(skyClouds.states, time);');
         expect(world).toContain('if (uClimb.value === 1) cloudShadows.update(skyClouds.states, time);');
         expect(world).toContain('else if (cloudShadowsWarm) cloudShadows.warm(skyClouds.states);');
         const board = readFileSync(new URL('../OdysseyBoardController.js', import.meta.url), 'utf8');
         const drawn = String.raw`if \(worldVisible\) \{[^}]*this\.oneWorld\.update\([^}]*\}`;
-        const hidden = String.raw` else \{[^}]*this\.oneWorld\.warmWhileHidden\?\.\(this\.time\);`;
+        const hidden = String.raw` else \{[^}]*this\.oneWorld\.warmWhileHidden\?\.\(\s*this\.time,\s*`
+            + String.raw`isWorldSoonAtProgress\(cameraProgress, actStart, actEnd\),\s*\);`;
         expect(board).toMatch(new RegExp(drawn + hidden));
+    });
+
+    it('are kept young while the world is about to be drawn, so its first drawn frame draws no whole picture', () => {
+        // (Perf audit 2026-12-11: the first drawn frame drew the picture whole, 3 ms of the longest
+        // frame of the travel into the sea. Near that frame it is kept now, laid a slice a call.)
+        const same = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0;
+        const states = SKY_CLOUDS.map(() => new CloudState());
+        SKY_CLOUDS.forEach((c, k) => cloudAt(c, 500, states[k], eveningOf(0.2)));
+        const whole = createCloudShadows({ field: () => VOLUMES.sdf });
+        whole.update(states, 500);
+        const all = whole.spent;
+        expect(all).toBeGreaterThan(C.slice * 2);
+
+        const kept = createCloudShadows({ field: () => VOLUMES.sdf });
+        while (kept.warm(states, 8) > 0);
+        expect(kept.keepDue(500)).toBe(true);
+        let calls = 0;
+        let most = 0;
+        let laid = 0;
+        let done = false;
+        while (!done) {
+            done = kept.keep(states, 500 + (calls / 240));
+            calls += 1;
+            most = Math.max(most, kept.spent);
+            laid += kept.spent;
+            if (calls > 40) throw new Error('the kept picture is never done');
+        }
+        // No call lays much of it, and together they lay the picture a single go draws, to the byte.
+        expect(calls).toBeGreaterThan(1);
+        expect(most).toBeLessThan(C.slice + 8000);
+        expect(laid).toBe(all);
+        expect(same(kept.data, whole.data)).toBe(true);
+        // Young: nothing to do until it is `keep` seconds old.
+        const t = 500 + (calls / 240);
+        expect(kept.keepDue(t)).toBe(false);
+        expect(kept.keep(states, t)).toBe(false);
+        expect(kept.spent).toBe(0);
+        expect(kept.keepDue(500 + CLOUD_SHADOWS_KEEP_EVERY)).toBe(true);
+        expect(CLOUD_SHADOWS_KEEP_EVERY * 1.5).toBeLessThan(C.jump);
+        // (Beside the constants, not among them: see the constant's own note.)
+        expect(Object.keys(C)).not.toContain('keep');
+        // The first drawn frame goes on from it: a slice of a new redraw, not the whole picture.
+        expect(kept.update(states, t + 0.2)).toBe(false);
+        expect(kept.spent).toBeGreaterThan(0);
+        expect(kept.spent).toBeLessThan(C.slice + 8000);
+        expect(kept.spent).toBeLessThan(all);
+        // A camera that came faster than the picture was laid: the first drawn frame draws it whole, as before.
+        const hasty = createCloudShadows({ field: () => VOLUMES.sdf });
+        expect(hasty.keep(states, 500)).toBe(false);
+        expect(hasty.update(states, 500.01)).toBe(true);
+        expect(hasty.spent).toBe(all);
+        expect(same(hasty.data, whole.data)).toBe(true);
+        [whole, kept, hasty].forEach((s) => s.dispose());
     });
 
     it('cross the island: over two hours most of the meadow\'s minutes hold some, and none is all shade', () => {

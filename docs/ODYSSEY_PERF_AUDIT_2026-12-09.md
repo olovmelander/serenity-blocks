@@ -667,10 +667,12 @@ found a larger thing between them: for every wheel event the map asked the page 
 event was the map's, 1 s of the page's thread in a 25 s travel; one answer stands for the scroll
 now, 50 ms at a time, and that is 0.2 s. The seams' stingers' noise beds are made on the
 resting map (sixth part): the frame that crosses into the sea is 9-10 ms of work against 11-12
-and misses one refresh, not two. Still to do, each named there: the rest of that frame (the
-clouds' shadows' picture; doing it ahead slowed the frames after it, so that is not in: the
-stamp was caught in a de-optimisation loop, and §14 says what to try first), the herds' shader
-builds and their models' loads, and the ibex's rocks.**
+and misses one refresh, not two. The clouds' shadows' picture is kept young while the world is
+about to be drawn (seventh part): that frame is 6.4-6.5 ms of work, still one refresh missed at
+240 Hz and none at 120 Hz. (The first try at it slowed the frames after it: one field added to
+a frozen object of constants sent the stamp into a de-optimisation loop; §14 has the log.)
+Still to do, each named there: the herds' shader builds and their models' loads, and the
+ibex's rocks.**
 
 **6. The load.** Warm, the first compiles are the largest part (0.46-0.49 s of 1.3 s); cold, the world
 (0.71-0.95 s) and the compiles (0.61-0.63 s). In order: which pipelines the compile span waits for
@@ -3148,7 +3150,7 @@ odysseyStingerTones`. The queues: `tools/session-1210/queue-z8.sh` and `queue-z9
 ### Step 5: why the attempt at the seam's frame slowed the shadows, and what cures it
 
 Read after the sixth part, so that the next try starts from the cause. Nothing in the game was
-changed by this section: the cure is measured and kept as a patch, not shipped.
+changed by this section; the seventh part, after it, ships the cure.
 
 **The browser's own log names it.** One travel of each build with the engine's de-optimisation
 log on (runs `z10-deopt2-*`, one launch each; the log slows the page, so these are not timing
@@ -3178,10 +3180,10 @@ At 240 Hz it still misses one refresh; its work is now under the 8.3 ms of a 120
 which main's is not. The frames' work on the rest of the travel is the same (median and 90th
 percentile 1.4-1.5 and 1.9-2.0 ms in the lava, 1.8-1.9 and 2.4 in the sea, 2.2 and 2.8 over the
 meadow), and the stamp is on the stack for 69 ms of a profiled travel, as on main (57-68).
-**Not shipped here:** it changes when the shadows' picture is drawn, so it wants its captures on
-both backends and on the lowest tier, the attempt's tests carried over, and more than the hour
-that was left. The patch, against main after the sixth part, is beside the runs
-(`seam-frame-shadows-constant-outside-2026-12-11.patch`).
+**Not shipped by this section:** it changes when the shadows' picture is drawn, so it wanted its
+captures on both backends and on the lowest tier, and the attempt's tests carried over. The
+seventh part has them. The patch as it was first measured, against main after the sixth part,
+is beside the runs (`seam-frame-shadows-constant-outside-2026-12-11.patch`).
 
 **The rule this leaves:** do not add a field to a frozen object of constants that hot code
 reads, in a change whose point is speed, without reading this log; a new constant can stand
@@ -3203,6 +3205,64 @@ work here: every process writes the one file and the page never comes up; that w
 tools/session-1210/deopt-top.mjs <log> <build dir>` (the places that bail out most) and
 `deopt-at.mjs <log> <build dir> odyssey-gameplay-reveal <line> <column from> <column to>` (one
 span of a built file, by function, place and reason).
+
+### Step 5, seventh part: the clouds' shadows' picture is kept young while the world is about to be drawn
+
+**What the frame was.** The world's first drawn frame is the frame that crosses into the sea,
+the longest of a first travel (sixth part: 9-10 ms of work). In it the clouds' shadows' picture
+was drawn whole, because the picture is only redrawn while the world is drawn and so was older
+than the jump it allows: about 3 ms.
+
+**What changed.** While the world is not drawn but the camera is near where it will be (within
+0.02 of the journey, a little more than the way from one orb to the next, on either side of the
+world's stretch: `isWorldSoonAtProgress`, `odyssey-world-act-gate.js`), the picture is kept
+young: begun again every half second and laid a slice a frame, as every redraw is
+(`keepDue` and `keep`, `odyssey-cloud-shadows.js`; called from the world's `warmWhileHidden`,
+once the footprints of the second part are all worked out). The first drawn frame then goes on
+from a picture at most that old. The half second is a constant of its own beside the module's
+frozen constants, for the reason the section before this one gives; a test holds it out of that
+object. A camera that arrives faster than one picture is laid finds none, and the first drawn
+frame draws it whole as before. The lowest tier has no clouds' shadows and does none of this.
+
+**Measured** (`ody-step12a` against main's `ody-step10b`, three launches each on `p-s9`, the
+travel of the first part; runs `z12-travel-12a-*` and `z9-*`):
+
+| | Main (`ody-step10b`) | This part (`ody-step12a`) |
+|---|---|---|
+| Work in the frame that crosses into the sea, ms | 9.1, 9.4, 10.0 | **6.4, 6.4, 6.5** |
+| Refreshes it misses at 240 Hz | one | one |
+| Frames' work in the lava, median and 90th percentile, ms | 1.5 and 2.0 | 1.5 and 1.9-2.0 |
+| The same over the last 2.6 s before the world is drawn, where the picture is now kept | 1.5 and 2.0 | 1.5 and 2.0-2.1 |
+| The same in the sea | 1.9 and 2.4 | 1.9 and 2.4-2.5 |
+| The same over the meadow | 2.2 and 2.7-2.8 | 2.2 and 2.7-2.8 |
+| The stamp on the stack in a profiled travel, ms | 57 | 62 |
+| Bail-outs of compiled code in the shadows' module, and of them in the stamp (one launch with the log) | 28 and 1 | 11 and 1 |
+
+The frame still misses one refresh at 240 Hz. Its work is now under the 8.3 ms of a 120 Hz
+refresh, which main's is not. In one of the three launches the heaviest frame of the crossing
+is 10.4 ms, 0.03 s after the seam's own frame (6.4 ms there too): a major collection that freed
+59.5 MB, one a travel wherever the heap fills, as on every build (step 2's fourth part).
+
+**What it costs.** The redraws before the world is drawn: within the noise of the travel's
+frames (the fourth row). A map that rests within that distance of the world's stretch (the orbs
+just before the sea) goes on redrawing the picture every half second, about 3 ms of work each
+time, in slices; that was not measured at rest.
+
+**The picture.** Settled captures of both builds at 0.06 (the dive: no shadow in view, the
+bubbles and the lava move), 0.1, 0.15 and 0.2 on WebGPU, at 0.1, 0.15 and 0.2 on the WebGL2
+backend, and at 0.05 and 0.08 on the lowest tier (runs `z13-shots-*`, `z12-shots-min-*`). From
+0.1 on, the two builds' frames agree to a mean of 0.1-1.2 levels of 255 per cell of a grid of
+eight by six, the worst cell 3.7; what differs is what moves (birds, petals, cloud edges). The pairs at
+0.06 and 0.2 and the WebGL2 frame at 0.15 were looked at: the same scenes, the clouds' shadows
+on the meadow's slopes in both. The consoles of the nine launches of this part hold only the
+usual lines. Tests: the kept picture equals a whole draw of the same clouds to the byte, and
+the first drawn frame after it lays a slice, not the whole
+(`odyssey-clouds.test.js`); where "soon" holds (`odyssey-world-act-gate.test.js`).
+
+**To read it again:** the travel as in the first part, then `node
+tools/session-1210/travel-moment.mjs <runs> --from=5.3 --to=6.1` and `travel-work.mjs <runs>
+--windows=3-5.6`; the log as in the section before this one. The queues:
+`tools/session-1210/queue-z12.sh` and `queue-z13.sh`.
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 

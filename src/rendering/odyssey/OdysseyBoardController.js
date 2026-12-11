@@ -33,6 +33,7 @@ import { releaseDisposedRenderer, warmWebGpuDevice } from '../webgpu-device-warm
 import { lakeNoiseBakeEnabled, startLakeNoiseBake } from './chapter-environments/shared/odyssey-lake-noise-bake.js';
 import {
     ONE_WORLD_DEPARTURE_VOID,
+    isWorldSoonAtProgress,
     isWorldVisibleAtProgress,
     worldClimbScale,
     worldDepartureFade,
@@ -5779,7 +5780,10 @@ export class OdysseyBoardController {
                     this.oneWorld.update(this.time, railPoint, this._oneWorldActT, eyeY, this.camera);
                 } else {
                     // (Not drawn: a little of its first frame's work is done ahead, a slice a frame.)
-                    this.oneWorld.warmWhileHidden?.(this.time);
+                    this.oneWorld.warmWhileHidden?.(
+                        this.time,
+                        isWorldSoonAtProgress(cameraProgress, actStart, actEnd),
+                    );
                 }
             }
 
