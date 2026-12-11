@@ -139,7 +139,10 @@ class ReplyingWorker {
                     const plate = stage === 'detail' ? { data: new Uint16Array(4), lace: { data: new Uint8Array(4) } } : { data: new Uint16Array(4) };
                     reply({ stage, [stage]: plate, ms: 1 });
                 }
-                // (The sculpt plate carries the tarn's own plate, 2026-11-20.)
+            }
+            // (The sculpt plate carries the tarn's own plate, 2026-11-20; it bakes in the plates'
+            // worker or, told so, in a lane of its own, 2026-12-11.)
+            if ((job.lane === 'plates' && job.sculpt !== false) || job.lane === 'sculpt') {
                 reply({
                     stage: 'summit',
                     summit: { data: new Uint16Array(4), tarn: { data: new Uint16Array(4) }, lake: { data: new Uint16Array(4) } },

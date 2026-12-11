@@ -9,7 +9,7 @@
 
 import { createHash } from 'node:crypto';
 import {
-    afterEach, beforeEach, describe, expect, it,
+    afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 import {
     awaitWorldBake, bakeWorldSync, forgetWorldBake, startWorldBake,
@@ -158,7 +158,13 @@ function bakeWorkerReplies(job) {
         out.push({ stage: 'atlas', atlas: { data: new Uint8Array(4) }, ms: 1 });
         out.push({ stage: 'detail', detail: { data: new Uint8Array(4) }, ms: 1 });
         out.push({ stage: 'macro', macro: { data: new Uint8Array(4) }, ms: 1 });
-        out.push({ stage: 'summit', summit: { data: new Uint8Array(4) }, ms: 1 });
+        // (Told `sculpt: false`, the plates' worker leaves the sculpt plate to its own lane.)
+        if (job.sculpt !== false) {
+            out.push({ stage: 'summit', summit: { data: new Uint8Array(4), from: 'plates' }, ms: 1 });
+        }
+    }
+    if (job.lane === 'sculpt') {
+        out.push({ stage: 'summit', summit: { data: new Uint8Array(4), from: 'sculpt' }, ms: 1 });
     }
     out.push({ stage: 'done', lane: job.lane, ms: 1 });
     return out;
@@ -208,11 +214,11 @@ function bakeOrStall(handle) {
 
 describe('parallel band lanes', () => {
     beforeEach(() => { spawnedWorkers.length = 0; globalThis.Worker = ReplyingBakeWorker; });
-    afterEach(() => { delete globalThis.Worker; });
+    afterEach(() => { delete globalThis.Worker; vi.unstubAllGlobals(); });
 
     it('?odysseyBakeBands=1 finishes: the host survives the scatter it also ran', async () => {
         const out = await bakeOrStall(startWorldBake({
-            reliefRes: 32, shadowRes: 16, bandCount: 1, scatter: { spacing: 24, seaLevel: 0 },
+            reliefRes: 32, shadowRes: 16, bandCount: 1, sculptApart: false, scatter: { spacing: 24, seaLevel: 0 },
         }));
         expect(out).not.toBe('stalled'); // retiring the host on 'scatter' terminated it mid sun march
         expect(out.viaWorker).toBe(true); // and it was the worker path, not abort()'s synchronous twin
@@ -227,12 +233,46 @@ describe('parallel band lanes', () => {
 
     it('two bands still hand the scatter to band 1 and the sun march to the host', async () => {
         const out = await bakeOrStall(startWorldBake({
-            reliefRes: 32, shadowRes: 16, bandCount: 2, scatter: { spacing: 24, seaLevel: 0 },
+            reliefRes: 32, shadowRes: 16, bandCount: 2, sculptApart: false, scatter: { spacing: 24, seaLevel: 0 },
         }));
         expect(out).not.toBe('stalled');
         expect(spawnedWorkers.map((w) => w.lanesRun)).toEqual([
             ['reliefBand', 'sunFields'], ['reliefBand', 'scatter'], ['plates'],
         ]);
+        expect(out.textures.summit.from).toBe('plates');
+        expect(spawnedWorkers.every((w) => w.terminated)).toBe(true);
+    });
+
+    // The four plates in one worker were the last lane to land on a first launch (1.53 s, the
+    // sculpt plate 0.9 s of it, the forest in at 1.24 s): the sculpt plate has a worker of its own.
+    it('the sculpt plate bakes in a worker of its own, once, and every plate still lands', async () => {
+        const out = await bakeOrStall(startWorldBake({
+            reliefRes: 32, shadowRes: 16, bandCount: 2, sculptApart: true, scatter: { spacing: 24, seaLevel: 0 },
+        }));
+        expect(out).not.toBe('stalled');
+        expect(out.viaWorker).toBe(true);
+        expect(spawnedWorkers.map((w) => w.lanesRun)).toEqual([
+            ['reliefBand', 'sunFields'], ['reliefBand', 'scatter'], ['plates'], ['sculpt'],
+        ]);
+        expect(Object.keys(out.textures).sort()).toEqual(['atlas', 'detail', 'macro', 'summit', 'sunFields']);
+        // The plates' worker was told to leave it out, so the plate that landed is the sculpt lane's.
+        expect(out.textures.summit.from).toBe('sculpt');
+        expect(out.ms.summit).toBe(1);
+        expect(spawnedWorkers.every((w) => w.terminated)).toBe(true);
+    });
+
+    // Where it is worth a worker, measured 2026-12-11 with the game confined to some of the
+    // machine's processors: from eight up (three relief bands) the four plates in a row were the
+    // last to land and the worker more took 0.2 s off a first launch; at four and at six (two
+    // bands) the forest's chain is as long as the plates in a row, and it gave nothing.
+    it.each([
+        [2, false], [4, false], [6, false], [8, true], [32, true],
+    ])('when not told, %i processors: the sculpt plate has a worker of its own = %s', async (cores, apart) => {
+        vi.stubGlobal('navigator', { hardwareConcurrency: cores });
+        const out = await bakeOrStall(startWorldBake({ reliefRes: 32, shadowRes: 16, bandCount: 2 }));
+        expect(out).not.toBe('stalled');
+        expect(spawnedWorkers.some((w) => w.lanesRun.includes('sculpt'))).toBe(apart);
+        expect(out.textures.summit.from).toBe(apart ? 'sculpt' : 'plates');
         expect(spawnedWorkers.every((w) => w.terminated)).toBe(true);
     });
 });

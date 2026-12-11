@@ -11,10 +11,13 @@
  * longer costing ~1 s of yield latency, a single serial worker (~1.8 s) became the critical path
  * and the world step waited on it. The loader now starts three lanes in parallel —
  * `terrain` (relief → sunFields, the only real dependency), `plates` (atlas, detail, macro) and
- * `scatter` — so the wall time is the longest lane, not the sum.
+ * `scatter` — so the wall time is the longest lane, not the sum. The sculpt plate, the longest
+ * bake of all, can be asked for apart (`sculpt`, with `plates` told `sculpt: false`): see the
+ * loader.
  *
- * Protocol: main → { lane, reliefRes, shadowRes, scatter }.
- *           worker → { stage: 'relief'|'sunFields'|'atlas'|'detail'|'macro'|'scatter', … , ms }
+ * Protocol: main → { lane, reliefRes, shadowRes, scatter, sculpt }.
+ *           worker → { stage: 'relief'|'reliefBand'|'sunFields'|'atlas'|'detail'|'macro'|'summit'|
+ *                             'scatter', … , ms }
  *                    then { stage: 'done', lane, ms }.
  *           errors → { stage: 'error', lane, message }.
  */
@@ -37,9 +40,15 @@ function post(stage, payload, transfer, ms) {
 self.onmessage = (event) => {
     const {
         lane = 'all', reliefRes, shadowRes,
-        jStart = 0, jEnd = 0, relief: reliefIn = null, scatter: scatterOptions = null,
+        jStart = 0, jEnd = 0, relief: reliefIn = null, scatter: scatterOptions = null, sculpt = true,
     } = event.data || {};
     const t0 = now();
+    /** The sculpt plate, with the drawn waters' plates that ride on its record. */
+    const postSculpt = (from) => {
+        const summit = bakeSculptPlateData();
+        const transfer = [summit.data.buffer, summit.tarn.data.buffer, summit.lake.data.buffer];
+        post('summit', { summit }, transfer, now() - from);
+    };
     try {
         if (lane === 'reliefBand') {
             // One horizontal band of the relief bake (the plate splits per texel).
@@ -101,9 +110,9 @@ self.onmessage = (event) => {
             const macro = bakeMacroData();
             const t4 = now();
             post('macro', { macro }, [macro.data.buffer], t4 - t3);
-            const summit = bakeSculptPlateData();
-            post('summit', { summit }, [summit.data.buffer, summit.tarn.data.buffer, summit.lake.data.buffer], now() - t4);
+            if (sculpt) postSculpt(t4);
         }
+        if (lane === 'sculpt') postSculpt(t0);
         self.postMessage({ stage: 'done', lane, ms: +(now() - t0).toFixed(1) });
     } catch (error) {
         self.postMessage({ stage: 'error', lane, message: String(error?.message || error) });
