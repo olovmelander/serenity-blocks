@@ -38,6 +38,10 @@
  * their shores (odyssey-tarn-surface.js), which the page did itself at every launch. They ride
  * on the macro plate's record (`macro.sheets`), as the sea's lace rides on the detail plate's.
  *
+ * THE HOLLOWS' MIST PLATE (2026-12-11, odyssey-valley-mist.js): 65,000 heights off the relief's
+ * mirror, blurred wide, which the page did itself at every launch. It rides on the sun's fields'
+ * record (`sunFields.mist`): that job has the same heights.
+ *
  * Protocol: main → { lane, reliefRes, shadowRes, scatter, sculpt, mirror, reef }.
  *           worker → { stage: 'relief'|'reliefBand'|'sunFields'|'atlas'|'detail'|'macro'|'summit'|
  *                             'scatter'|'noise'|'reef', … , ms, began, at }
@@ -56,6 +60,8 @@ import { packZonedForest, packedForestBuffers } from './odyssey-forest-wire.js';
 import { bakeNoiseFieldsData } from './odyssey-world-bake-noise.js';
 import { bakeReefData, reefDataBuffers } from './odyssey-world-bake-reef.js';
 import { bakeDrawnWaterSheets, drawnWaterSheetBuffers } from './odyssey-tarn-surface.js';
+import { bakeValleyMistPlate } from './odyssey-valley-mist.js';
+import { ODYSSEY_SEA_LEVEL } from './odyssey-world-height.js';
 
 const now = () => performance.now();
 /** A clock the page shares: when a job began and when each message left (the loader's timeline). */
@@ -67,6 +73,18 @@ function post(stage, payload, transfer, ms) {
     self.postMessage({
         stage, ...payload, ms: +ms.toFixed(1), began: jobBegan, at: wall(),
     }, transfer);
+}
+
+/**
+ * The sun's fields on a whole relief, with the hollows' mist plate riding on their record
+ * (2026-12-11, odyssey-valley-mist.js): the page baked the plate itself at every launch, and
+ * this job has the very heights it reads.
+ */
+function bakeSunFieldsWithMist(relief, shadowRes) {
+    const sampler = makeReliefSampler(relief);
+    const sunFields = bakeGroundSunFieldsData(sampler, shadowRes);
+    sunFields.mist = bakeValleyMistPlate(sampler, ODYSSEY_SEA_LEVEL, relief.res);
+    return sunFields;
 }
 
 /**
@@ -127,8 +145,8 @@ function runJob(job) {
         if (lane === 'sunFields') {
             // The sun march needs the WHOLE plate (and normalises over it), so it stays one job
             // on the merged height mirror.
-            const sunFields = bakeGroundSunFieldsData(makeReliefSampler(reliefIn), shadowRes);
-            post('sunFields', { sunFields }, [sunFields.data.buffer], now() - t0);
+            const sunFields = bakeSunFieldsWithMist(reliefIn, shadowRes);
+            post('sunFields', { sunFields }, [sunFields.data.buffer, sunFields.mist.data.buffer], now() - t0);
         }
         if (lane === 'terrain' || lane === 'all') {
             const relief = bakeReliefData(reliefRes);
@@ -143,8 +161,8 @@ function runJob(job) {
                     origin: relief.origin,
                 },
             }, [relief.data.buffer], t1 - t0);
-            const sunFields = bakeGroundSunFieldsData(makeReliefSampler(relief), shadowRes);
-            post('sunFields', { sunFields }, [sunFields.data.buffer], now() - t1);
+            const sunFields = bakeSunFieldsWithMist(relief, shadowRes);
+            post('sunFields', { sunFields }, [sunFields.data.buffer, sunFields.mist.data.buffer], now() - t1);
         }
         if (lane === 'plates' || lane === 'all') {
             const t1 = now();

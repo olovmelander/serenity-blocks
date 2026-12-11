@@ -61,7 +61,7 @@ import { forestTier } from './odyssey-forest-species.js';
 import { scatterZonedForest } from './odyssey-forest-scatter.js';
 import { FOREST_FLOOR_PLATE, bakeForestFloorData, forestClosure } from './odyssey-forest-floor.js';
 import { FOREST_SHADE_PLATE, bakeForestShadeData } from './odyssey-forest-shade.js';
-import { bakeValleyMist } from './odyssey-valley-mist.js';
+import { bakeValleyMist, valleyMistPlateFits } from './odyssey-valley-mist.js';
 import {
     ODYSSEY_DAY_TURN, ODYSSEY_HOUR_LOOK, createDayTurnPace, dayTurnField,
 } from './odyssey-day-turn.js';
@@ -1216,7 +1216,11 @@ export function createOdysseyWorld({
     }
     // THE MIST PLATE (GROUND_MIST; odyssey-valley-mist.js): R = the hollows' mist top over the
     // sea, G = the pool's depth, both in u, read at `xz / RELIEF_EXTENT + 0.5`.
-    const valleyMistPlate = bakeValleyMist(relief.sample, ODYSSEY_SEA_LEVEL);
+    // (Baked by the boot bake's worker beside the sun's fields, 2026-12-11: taken when it was made
+    // on the relief this world draws, which is then the bake's own; baked here otherwise.)
+    const bakedMist = pre.relief?.res === q.reliefRes
+        && valleyMistPlateFits(preTex.sunFields?.mist, ODYSSEY_SEA_LEVEL, q.reliefRes) ? preTex.sunFields.mist : null;
+    const valleyMistPlate = bakedMist ?? bakeValleyMist(relief.sample, ODYSSEY_SEA_LEVEL);
     const valleyMistTex = (() => {
         const plate = valleyMistPlate;
         const half = new Uint16Array(plate.data.length);
@@ -6435,6 +6439,8 @@ export function createOdysseyWorld({
             textures: !!(preTex.sunFields && preTex.atlas && preTex.detail && preTex.macro),
             scatter: !!pre.scatter,
             reef: !!oceanScenery?.fromBake,
+            sheets: !!bakedSheets,
+            mist: !!bakedMist,
             viaWorker: !!pre.viaWorker,
             workerMs: pre.ms ?? null,
         } : null,

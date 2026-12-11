@@ -553,6 +553,15 @@ describe('the IndexedDB store', () => {
         expect(isUsableStoredWorldBake(sheetCopy(null), request), 'sheets that are nothing').toBe(false);
         const bytes = { ...sheets, tarn: { positions: new Uint8Array(9), indices: new Uint32Array(3) } };
         expect(isUsableStoredWorldBake(sheetCopy(bytes), request), 'a sheet of bytes').toBe(false);
+        // The hollows' mist plate rides on the sun's fields' record (2026-12-11), on the same
+        // terms: none is whole, one that is not a plate is damaged.
+        const mist = {
+            data: new Float32Array(2 * 2 * 4), res: 2, extent: 9000, inputs: [1],
+        };
+        const mistCopy = (value) => ({ ...copy, textures: { ...copy.textures, sunFields: { ...copy.textures.sunFields, mist: value } } });
+        expect(isUsableStoredWorldBake(mistCopy(mist), request), 'the mist plate').toBe(true);
+        expect(isUsableStoredWorldBake(mistCopy({ ...mist, data: new Float32Array(3) }), request), 'a short plate').toBe(false);
+        expect(isUsableStoredWorldBake(mistCopy(null), request), 'a plate that is nothing').toBe(false);
     });
 
     it('is kept only where there is IndexedDB and memory to spare', () => {

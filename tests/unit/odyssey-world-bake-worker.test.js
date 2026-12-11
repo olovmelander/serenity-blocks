@@ -72,6 +72,15 @@ vi.mock('../../src/rendering/odyssey/world/odyssey-tarn-surface.js', () => {
     };
 });
 
+vi.mock('../../src/rendering/odyssey/world/odyssey-valley-mist.js', () => ({
+    bakeValleyMistPlate: (heightAt, seaLevel, reliefRes) => {
+        baked.push('mist');
+        return {
+            data: new Float32Array(16), res: 2, extent: 9000, inputs: [reliefRes, seaLevel],
+        };
+    },
+}));
+
 /** Run one job in a fresh worker scope; the messages it posted, with their transfer lists. */
 async function runJob(job) {
     const posted = [];
@@ -123,6 +132,28 @@ describe('the boot bake worker\'s lanes', () => {
         expect(summit.transfer).toHaveLength(3);
         expect(Number.isFinite(summit.msg.ms)).toBe(true);
         expect(sculpt.at(-1).msg).toMatchObject({ stage: 'done', lane: 'sculpt' });
+    });
+
+    // The hollows' mist plate (2026-12-11) rides on the sun's fields' record, wherever those are
+    // baked: the job on the whole relief, and the one lane that bakes relief and fields together.
+    it('the sun\'s fields carry the mist plate, made on the relief they were', async () => {
+        const relief = {
+            total: new Float32Array(4), res: 48, step: 1, origin: 0,
+        };
+        const posted = await runJob({ lane: 'sunFields', shadowRes: 8, relief });
+        expect(stages(posted)).toEqual(['sunFields', 'done']);
+        expect(baked).toEqual(['sunFields', 'mist']);
+        const sent = posted[0];
+        expect(sent.msg.sunFields.mist.inputs[0]).toBe(48);
+        expect(sent.transfer).toEqual([sent.msg.sunFields.data.buffer, sent.msg.sunFields.mist.data.buffer]);
+
+        baked.length = 0;
+        const terrain = await runJob({ lane: 'terrain', reliefRes: 32, shadowRes: 8 });
+        expect(stages(terrain)).toEqual(['relief', 'sunFields', 'done']);
+        expect(baked).toEqual(['relief', 'sunFields', 'mist']);
+        const fields = terrain[1];
+        expect(fields.msg.sunFields.mist.inputs[0]).toBe(32);
+        expect(fields.transfer).toEqual([fields.msg.sunFields.data.buffer, fields.msg.sunFields.mist.data.buffer]);
     });
 
     // The two noise fields the page baked itself at every launch (2026-12-11): a job of their

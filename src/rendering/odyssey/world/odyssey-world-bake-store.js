@@ -29,6 +29,7 @@ import { isPackedZonedForest, packZonedForest, unpackZonedForest } from './odyss
 import { isNoiseFieldsData } from './odyssey-world-bake-noise.js';
 import { isReefData } from './odyssey-world-bake-reef.js';
 import { isDrawnWaterSheets } from './odyssey-tarn-surface.js';
+import { isValleyMistPlate } from './odyssey-valley-mist.js';
 
 const DB_NAME = 'serenity-blocks-odyssey-world';
 const DB_VERSION = 1;
@@ -115,6 +116,10 @@ export function isUsableStoredWorldBake(stored, request) {
         || !Number.isFinite(relief.step) || !Number.isFinite(relief.origin)) return false;
     const sun = textures?.sunFields;
     if (!sun || sun.res !== shadowRes || !isTyped(sun.data, shadowRes * shadowRes * 4)) return false;
+    // The hollows' mist plate rides on the sun's fields' record (2026-12-11). The synchronous bake
+    // makes none (the world then bakes its own), so a copy without it is whole; one whose plate
+    // is not a plate is damaged, and reads as a miss.
+    if (sun.mist !== undefined && !isValleyMistPlate(sun.mist)) return false;
     const platesOk = ['atlas', 'detail', 'macro', 'summit']
         .every((plate) => isTyped(textures[plate]?.data) && textures[plate].data.length > 0);
     if (!platesOk) return false;

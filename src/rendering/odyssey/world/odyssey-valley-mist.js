@@ -124,6 +124,56 @@ export function bakeValleyMist(heightAt, seaLevel, spec = ODYSSEY_VALLEY_MIST) {
     return { data, res: n, extent: spec.extent };
 }
 
+// ── THE PLATE RIDES IN THE WORLD'S BAKE (2026-12-11) ────────────────────────────────────────────
+//
+// The plate reads 65,000 heights off the relief's mirror and blurs them four times: 17 ms of the
+// page's thread at every launch, for the same texels every time. So the boot bake's worker makes
+// it beside the sun's fields (odyssey-world-bake.worker.js: the same job has the same heights)
+// and it is kept with the rest. The world takes it only when it was made for the relief it draws
+// and for this file's numbers (`valleyMistPlateFits`), and bakes its own otherwise.
+
+/** What a plate is baked from besides the heights themselves. */
+const mistInputs = (seaLevel, reliefRes, spec = ODYSSEY_VALLEY_MIST) => [
+    reliefRes, seaLevel, spec.res, spec.extent, spec.blur, spec.passes, spec.margin, spec.maxDepth,
+    ...spec.slope, ...spec.ceiling, spec.feather,
+];
+
+/**
+ * The plate, with what it was baked from: the bake's job.
+ * @param {(x:number, z:number) => number} heightAt the relief's mirror (makeReliefSampler)
+ * @param {number} seaLevel
+ * @param {number} reliefRes the relief's side, in texels
+ * @returns {{data: Float32Array, res: number, extent: number, inputs: number[]}}
+ */
+export function bakeValleyMistPlate(heightAt, seaLevel, reliefRes) {
+    return { ...bakeValleyMist(heightAt, seaLevel), inputs: mistInputs(seaLevel, reliefRes) };
+}
+
+/**
+ * Whether `plate` has a baked plate's shape: what a kept copy must pass before it is believed.
+ * @param {any} plate
+ * @returns {boolean}
+ */
+export function isValleyMistPlate(plate) {
+    const { data, res, extent, inputs } = plate || {};
+    return Number.isInteger(res) && res > 0 && Number.isFinite(extent) && Array.isArray(inputs)
+        && data instanceof Float32Array && data.length === res * res * 4;
+}
+
+/**
+ * Whether a baked plate is the one this world would bake: made on a relief of the same side, for
+ * the same sea level and this file's numbers, compared exactly.
+ * @param {any} plate
+ * @param {number} seaLevel
+ * @param {number} reliefRes the side of the relief the world draws
+ * @returns {boolean}
+ */
+export function valleyMistPlateFits(plate, seaLevel, reliefRes) {
+    if (!isValleyMistPlate(plate)) return false;
+    const asked = mistInputs(seaLevel, reliefRes);
+    return plate.inputs.length === asked.length && asked.every((v, i) => v === plate.inputs[i]);
+}
+
 /** The plate's value at world (x, z), bilinear. For the bake's own test. */
 export function sampleValleyMist(plate, x, z) {
     const n = plate.res;
