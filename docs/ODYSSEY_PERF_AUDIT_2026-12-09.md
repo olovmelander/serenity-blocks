@@ -3245,8 +3245,13 @@ is 10.4 ms, 0.03 s after the seam's own frame (6.4 ms there too): a major collec
 
 **What it costs.** The redraws before the world is drawn: within the noise of the travel's
 frames (the fourth row). A map that rests within that distance of the world's stretch (the orbs
-just before the sea) goes on redrawing the picture every half second, about 3 ms of work each
-time, in slices; that was not measured at rest.
+just before the sea) goes on redrawing the picture every half second. Measured with the camera
+creeping from 0.035 to 0.0366 of the journey for ten seconds (two launches of each build, runs
+`z14-rest-*`): the frames' work is the same with and without, median 1.3-1.4 ms against 1.4,
+90th percentile 1.8 against 1.8, 99th 2.2-2.3 against 2.3, the longest frame 2.8-3.2 against
+3.0-3.3, and no frame over a 240 Hz refresh in either. A CPU profile of the same ten seconds
+(`z14-rest-prof-12a`) has the redraws on their half-second beat: 23 runs of 0.3-0.8 ms, 12 ms
+in all.
 
 **The picture.** Settled captures of both builds at 0.06 (the dive: no shadow in view, the
 bubbles and the lava move), 0.1, 0.15 and 0.2 on WebGPU, at 0.1, 0.15 and 0.2 on the WebGL2
@@ -3262,7 +3267,7 @@ the first drawn frame after it lays a slice, not the whole
 **To read it again:** the travel as in the first part, then `node
 tools/session-1210/travel-moment.mjs <runs> --from=5.3 --to=6.1` and `travel-work.mjs <runs>
 --windows=3-5.6`; the log as in the section before this one. The queues:
-`tools/session-1210/queue-z12.sh` and `queue-z13.sh`.
+`tools/session-1210/queue-z12.sh`, `queue-z13.sh` and `queue-z14.sh` (the map at rest).
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 
