@@ -660,8 +660,10 @@ the play rail now, not by the page (third part), 142 elements in 1.7 ms, and the
 the world's shared values into a block of its own, 890 buffer writes a frame; they sit in the
 block the objects share now, 230 writes, and the frame's work over the meadow and the first
 half of the climb is 0.2-0.3 ms less. The runs of late frames that come in some launches are
-not that work, and are still to be read. Still to do, each named there: those runs, the herds'
-live compile, the ibex's load task and the clouds' shadows' one stamping frame.**
+not that work: each sits on a major collection of the page's heap, one a travel, wherever the
+heap happens to fill (step 2's fourth part has what is left to choose there). Still to do, each
+named there: the herds' live compile, the ibex's load task and the clouds' shadows' one
+stamping frame.**
 
 **6. The load.** Warm, the first compiles are the largest part (0.46-0.49 s of 1.3 s); cold, the world
 (0.71-0.95 s) and the compiles (0.61-0.63 s). In order: which pipelines the compile span waits for
@@ -2781,7 +2783,8 @@ has no rule left on the root's chapter (`odyssey-chapter-looks.test.js`).
 
 - **The meadow's frame at 240 Hz** (above): 1,200 buffer writes a frame at 0.12-0.14 of the path.
   **Read in the fourth part, below: the writes are a quarter of what they were and the frame's
-  work a tenth less; the runs of late frames there are something else.**
+  work a tenth less; the runs of late frames there are the page's major collections, which come
+  at no fixed place.**
 - **The herds' materials, compiled live** a few seconds after they load: 35-47 new buffers in a
   frame, 17 + 13 + 13 ms in one trace and 29 ms in one frame in another (`y3-trace-dive-*`).
 - **A task of 8 ms on the page's thread 0.65 s after the header turns to chapter 3** (a promise's
@@ -2866,9 +2869,29 @@ in the sea), three in the change's six (14 in the sea, 23 and 26 at the meadow);
 launches do not settle whether the builds differ in them. **But those runs are not the page's
 thread running out of room**, which is what the third part supposed: its work there is
 2.3-2.6 ms of a refresh's 4.2 ms, less with the change, and the runs come no less often; in
-one of them the frames are 12.5 ms apart while the callback takes 2 to 4 ms. What they are is
-not read yet. The next thing to look at is what the GPU's process is doing in a launch that
-has one (the herds' live compile falls in the same seconds: not confirmed as the cause).
+one of them the frames are 12.5 ms apart while the callback takes 2 to 4 ms.
+
+**What those runs are: the major collections of the page's heap**, the thing "What the bursts
+on the map and in play are" describes for the map at rest. The probe records the heap every
+frame (`node tools/session-1210/travel-heap.mjs <runs> --drop=35 --list`). On the travel the
+heap fills at 67-81 MB a second, a young collection empties 25 MB of it (once a second in the
+lava, three or four times a second over the meadow), and in the twelve launches a major
+collection comes once in the 25 s (in one launch not at all, in one twice): 36-71 MB freed in
+a frame whose callback takes 5-8 ms. Each of the five stretches named above has it. Round it
+are 5-8 late frames within a fifth of a second when it comes in the first six seconds of the
+travel and 7-23 when it comes later: of a launch's 16-37 late frames, 5-23. It comes where the heap happens to fill, at 2.9 to 19.5 s of the travel
+in these launches, which is why the runs moved from launch to launch and why no place on the
+path explains them. What outlives a young collection on the travel (`--heapprofile=travel
+--heapMinor=0 --gpuHooks=0`, `y9-heap-old-7a`: 2.1 MB a second sampled, the chapters' loading
+and the probe's own record included) has one source that is not loading: three's GPU timer
+queries, whose two Maps take 0.29 MB a second (`beginRender` 0.17, `_resolveQueries` 0.12),
+as at rest. That and the clean-up's own cost are the fourth part of step 2's leftovers, and
+the choices there are the owner's; nothing new was found to do here.
+The heap fills at 72-81 MB a second with main's code and at 67-70 with the change, but the
+probe's log of every WebGPU call allocates on each call and the change makes 660 fewer calls a
+frame over the meadow, so how much of that is the game's is not measured. Without the log the
+change's build fills at 63 MB a second and has the same one major collection a travel
+(`y9-nohooks-7a-*`, two launches; its frame's work over the meadow is 2.2-2.3 ms there).
 
 **Checked: the picture.** Captures at ten stops from 0.05 to 0.62 on WebGPU on High, at four
 stops on the WebGL2 backend and at four on the lowest tier, with the change and without
