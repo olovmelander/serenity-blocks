@@ -656,8 +656,14 @@ of their first picture (second part): the same travel misses 4-5 refreshes and h
 13 ms. The "slow wheel handler" was the whole page styled again each time the camera crossed a
 chapter's seam, 1,026 elements in 10 ms: the chapter's colours are worn by the map's header and
 the play rail now, not by the page (third part), 142 elements in 1.7 ms, and the frame of
-12.5 ms at each seam is gone. Still to do, each named there: the meadow's frame at 240 Hz, the
-herds' live compile, the ibex's load task and the clouds' shadows' one stamping frame.**
+12.5 ms at each seam is gone. The meadow's frame was read (fourth part): every object uploaded
+the world's shared values into a block of its own, 890 buffer writes a frame; they sit in the
+block the objects share now, 230 writes, and the frame's work over the meadow and the first
+half of the climb is 0.2-0.3 ms less. The runs of late frames that come in some launches are
+not that work: each sits on a major collection of the page's heap, one a travel, wherever the
+heap happens to fill (step 2's fourth part has what is left to choose there). Still to do, each
+named there: the herds' live compile, the ibex's load task and the clouds' shadows' one
+stamping frame.**
 
 **6. The load.** Warm, the first compiles are the largest part (0.46-0.49 s of 1.3 s); cold, the world
 (0.71-0.95 s) and the compiles (0.61-0.63 s). In order: which pipelines the compile span waits for
@@ -2776,6 +2782,9 @@ has no rule left on the root's chapter (`odyssey-chapter-looks.test.js`).
 **What is left on this stretch, each named:**
 
 - **The meadow's frame at 240 Hz** (above): 1,200 buffer writes a frame at 0.12-0.14 of the path.
+  **Read in the fourth part, below: the writes are a quarter of what they were and the frame's
+  work a tenth less; the runs of late frames there are the page's major collections, which come
+  at no fixed place.**
 - **The herds' materials, compiled live** a few seconds after they load: 35-47 new buffers in a
   frame, 17 + 13 + 13 ms in one trace and 29 ms in one frame in another (`y3-trace-dive-*`).
 - **A task of 8 ms on the page's thread 0.65 s after the header turns to chapter 3** (a promise's
@@ -2792,6 +2801,129 @@ millisecond or of 100 elements). The travel, the first part's command, read with
 `node tools/session-1210/travel-seams.mjs <runs> --at=5.7,8.5,17.8,18.45 --within=0.12` (frames
 over 6.3 and over 11.4 ms per stretch, and the longest frame round each moment). The captures,
 `--fps=60 --phases=start,shots --shots=0.02,0.1,0.2,0.45 --shotSettle=3000 --startTail=1500`.
+
+### Step 5, fourth part: the world's shared values are uploaded once a render, not once an object
+
+The third part named the meadow's frame as the next thing to read: three times chapter 1's
+buffer writes, and the heaviest frame of the map on the page's thread.
+
+**What the writes were.** A tally of every `writeBuffer` over the meadow (0.13 to 0.15 of the
+path; `tools/ody-feel24.mjs --wbTally=1` records each write's buffer, offset and length): 919
+writes a frame into 212 buffers. 574 of the 919 went into one material's per-object block of
+uniforms (464 bytes): some 46 objects of that material are drawn, and each object's block was
+written again every frame in about twelve pieces of 4 to 12 bytes.
+
+**Why.** A TSL `uniform()` belongs to three's *object* group: a block for each drawn object,
+compared and uploaded object by object, every frame. The world renderer declares 73 values that
+the whole world reads alike (the sun's direction, the sky's and the mists' colours, the clock,
+the centre of the ground's detail), and on a travel a dozen of them change every frame. So every
+object of every world material uploaded the same dozen changes into a block of its own.
+
+**The change.** `world/odyssey-world-uniform.js`: `worldUniform(value)` is
+`uniform(value).setGroup(renderGroup)`, and the world renderer's 73 declarations use it. three's
+render group is the block the camera's matrices already live in: one block for the objects of a
+render (one for every set of such values that some material reads), compared and uploaded once a
+render call. The values and the shaders' arithmetic are the same. A value an object sets for
+itself stays a plain `uniform()` (the swimmers' phases in `composition/odyssey-ocean-visitors.js`,
+`world/raster-front-facing.js`, the level nodes' fog): nothing in `src/rendering/odyssey` sets a
+world value from `onObjectUpdate` or `onBeforeRender`, which is what the shared block requires.
+Read in three r187 before relying on it: a shared block is keyed by the set of uniforms it holds
+(sorted by node id, hashed to 53 bits), the shader's struct is written after that sort, so the
+declaration and the packed buffer agree on both backends; it is cloned for each render context;
+and it is refreshed when the group's version moves, which three does once a render call.
+
+**Measured.** The travel from 0 to 0.2 of the path in 24 s at 240 Hz on High, six launches a
+build in two sittings (main's code, the change, main's code, the change: `y6-travel-*`,
+`y8-travel-*`), and the climb from 0.2 to 0.62 in 50 s, two launches a build (`y6-long-*`). The
+frame's work is the frame callback's time on the page's thread, which the probe records in
+tenths of a millisecond.
+
+| Stretch | Buffer writes a frame | Frame's work, median, ms | 90th percentile, ms |
+|---|---|---|---|
+| Lava (0-5 s) | 136-137, now 136-138 | 1.5, 1.5, 1.5, 1.5, 1.6, 1.6, now 1.6 six times | 2.0-2.1, now 2.0-2.2 |
+| Sea (6-13 s) | 262, now 241 | 1.9 four times, 2.0, 2.0, now 2.0 five times, 2.1 | 2.5, now 2.5-2.6 |
+| **Meadow (15-24 s)** | **890, now 230** | **2.5, 2.4, 2.6, 2.4, 2.6, 2.6, now 2.4, 2.3, 2.3, 2.3, 2.4, 2.3** | **3.0-3.3, now 2.9-3.0** |
+| Climb, first 10 s | 883, now 235 | 2.6, 2.6, now 2.3, 2.3 | 3.1-3.2, now 2.8-2.9 |
+| Climb, 10-20 s | 781, now 262-264 | 2.3, 2.3, now 2.1, 2.1 | 2.8-2.9, now 2.6 |
+| Climb, 20-30 s | 545, now 269 | 1.9, 1.9, now 1.8, 1.8 | 2.4, now 2.3-2.4 |
+| Climb, 30-40 s | 357, now 244 | 1.8, 1.7, now 1.7, 1.7 | 2.2, now 2.1-2.2 |
+| Climb, 40-50 s | 255, now 222 | 1.7, 1.6, now 1.7, 1.6 | 2.1, now 2.1 |
+
+Over the meadow and the first half of the climb the frame's work is 0.2-0.3 ms less, a tenth
+of it. In the lava and the sea few objects read these values and nothing shows: the first
+sitting read a tenth of a millisecond more with the change, the second read main's code at that
+level in two launches of three, and the tallies there (one launch each) read a tenth less with
+the change (lava 145 and 146 writes a frame, 1.7 and 1.6 ms; sea 293 and 276, 2.1 and 2.0 ms).
+The meadow's tally, one launch each: 919 writes a frame into 212 buffers, now 263 into 150; the
+frame's work under the tally's own wrapper 2.9 ms at the median and 3.5 at the 90th percentile,
+now 2.5 and 3.0.
+
+**What it does not change: the late frames.** Frames over 6.3 ms in the travel: 34, 20, 28, 29,
+32 and 16 with main's code, 35, 22, 30, 35, 37 and 30 with the change. Over 11.4 ms: 6, 4, 4,
+3, 7 and 1, and 3, 3, 4, 5, 9 and 1. The longest frame is 13 ms in ten launches and 17 ms in two
+of the change's first sitting, at places already named: the clouds' shadows' stamping frame (the
+third part's list) and a frame that makes eleven new buffers at 11.6 s. The runs of late
+frames still come in some launches and not in others. Stretches of 0.02 of the path with
+fourteen late frames or more: two in main's six launches (15 as the meadow comes into view, 17
+in the sea), three in the change's six (14 in the sea, 23 and 26 at the meadow); twelve
+launches do not settle whether the builds differ in them. **But those runs are not the page's
+thread running out of room**, which is what the third part supposed: its work there is
+2.3-2.6 ms of a refresh's 4.2 ms, less with the change, and the runs come no less often; in
+one of them the frames are 12.5 ms apart while the callback takes 2 to 4 ms.
+
+**What those runs are: the major collections of the page's heap**, the thing "What the bursts
+on the map and in play are" describes for the map at rest. The probe records the heap every
+frame (`node tools/session-1210/travel-heap.mjs <runs> --drop=35 --list`). On the travel the
+heap fills at 67-81 MB a second, a young collection empties 25 MB of it (once a second in the
+lava, three or four times a second over the meadow), and in the twelve launches a major
+collection comes once in the 25 s (in one launch not at all, in one twice): 36-71 MB freed in
+a frame whose callback takes 5-8 ms. Each of the five stretches named above has it. Round it
+are 5-8 late frames within a fifth of a second when it comes in the first six seconds of the
+travel and 7-23 when it comes later: of a launch's 16-37 late frames, 5-23. It comes where the heap happens to fill, at 2.9 to 19.5 s of the travel
+in these launches, which is why the runs moved from launch to launch and why no place on the
+path explains them. What outlives a young collection on the travel (`--heapprofile=travel
+--heapMinor=0 --gpuHooks=0`, `y9-heap-old-7a`: 2.1 MB a second sampled, the chapters' loading
+and the probe's own record included) has one source that is not loading: three's GPU timer
+queries, whose two Maps take 0.29 MB a second (`beginRender` 0.17, `_resolveQueries` 0.12),
+as at rest. That and the clean-up's own cost are the fourth part of step 2's leftovers, and
+the choices there are the owner's; nothing new was found to do here.
+The heap fills at 72-81 MB a second with main's code and at 67-70 with the change, but the
+probe's log of every WebGPU call allocates on each call and the change makes 660 fewer calls a
+frame over the meadow, so how much of that is the game's is not measured. Without the log the
+change's build fills at 63 MB a second and has the same one major collection a travel
+(`y9-nohooks-7a-*`, two launches; its frame's work over the meadow is 2.2-2.3 ms there).
+
+**Checked: the picture.** Captures at ten stops from 0.05 to 0.62 on WebGPU on High, at four
+stops on the WebGL2 backend and at four on the lowest tier, with the change and without
+(`y6-shots-*`), each pair compared over the world's part of the frame in 48 cells
+(`tools/session-1210/png-grid-diff.mjs`), and looked at. Seventeen of eighteen pairs agree to
+within what two launches of one build differ by: the whole picture's mean colour within half a
+level of 255 at eight stops, within 1.1 at four more and within 5 at the other five, where the
+mist and the petals differ from launch to launch (the largest, at 0.28: 4.7 levels, and 16 in
+the worst cell; two launches of main's own code at 0.2 differ by 3.7 levels, and by 14 in the
+worst cell, where the valley's mist drifts). The eighteenth, the WebGL2 backend at 0.08,
+had no haze in the sea with the change. It was that build's first launch on that backend: on a
+profile that has never run it, main's code shows the same sea without its haze at that stop
+(`y8-cold-gl-*`), and on later launches both builds show the haze (two more launches each,
+`y7-shots-gl-*`: the whole picture within 0.3 levels at 0.08, 0.1 and 0.12). **Found by it and
+not looked into: on the WebGL2 backend's first launch of a build, the sea's haze is not yet
+drawn three seconds after arriving at 0.08.** Consoles: no error, warning or validation message
+in any of the launches above. Tests (`world/odyssey-world-uniform.test.js`): the helper's
+uniform is in the render group and a plain one in the object group; built to WGSL and to GLSL,
+it is declared in the render block and the plain one in the object's; the world renderer has no
+plain `uniform(` left.
+
+**Not done here.** The world's other modules still declare their own values with `uniform()`
+(`odyssey-evening.js` nineteen, the ocean's scenery, the cloud sea, the composition modules).
+After this change no one family of writes stands out over the meadow (263 a frame into 150
+buffers), so they were left; a tally of a stretch names them if one turns out heavy.
+
+**To read it again:** the travel is the first part's command; `node
+tools/session-1210/travel-work.mjs <runs>` prints each stretch's work and writes, and
+`travel-seams.mjs` the late frames. The tally: `PROBE=ody-feel24.mjs bash tools/queue-b2.sh
+<build> p-s9 <run> --fps=240 --quality=High --phases=start,travel --from=0.13 --to=0.15
+--travel=2400 --startTail=8000 --series=travel --wbTally=1` (the travel record's `wbTally`).
+The captures: `tools/session-1210/queue-y6.sh`, then `png-grid-diff.mjs <a.png> <b.png> ...`.
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 

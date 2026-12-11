@@ -5,7 +5,7 @@ import {
     log2,
     hash, length, max, min, mix, reflect, select, sign, sqrt, uniformArray,
     normalize, normalWorld, positionGeometry, positionLocal, positionWorld as positionWorldNode, sin,
-    smoothstep, step as tslStep, texture, uniform, uv, varying, vec2, vec3, vec4,
+    smoothstep, step as tslStep, texture, uv, varying, vec2, vec3, vec4,
     cameraPosition as cameraPositionNode,
     cameraViewMatrix,
     pow2,
@@ -106,6 +106,7 @@ import {
 import { createOdysseyCloudSea } from './odyssey-cloud-sea.js';
 import { createOdysseyClouds } from './odyssey-clouds.js';
 import { createCloudShadows } from './odyssey-cloud-shadows.js';
+import { worldUniform } from './odyssey-world-uniform.js';
 import { createHighClouds } from './odyssey-high-clouds.js';
 import { createOdysseyWallGusts, wallGustsRevealAt } from './odyssey-wall-gusts.js';
 import { frontFacingInBothPasses } from './raster-front-facing.js';
@@ -1037,8 +1038,8 @@ export function createOdysseyWorld({
     // the group at identity (everywhere but the climb) they ARE positionWorld and cameraPosition.
     // Directions are unchanged by a scale about a point, so anything that only looks along a
     // view direction reads the same either way.
-    const uClimb = uniform(1); // 1 / the group's scale
-    const uClimbCentre = uniform(new THREE.Vector3(0, ODYSSEY_SEA_LEVEL, 0));
+    const uClimb = worldUniform(1); // 1 / the group's scale
+    const uClimbCentre = worldUniform(new THREE.Vector3(0, ODYSSEY_SEA_LEVEL, 0));
     const inClimbFrame = (p) => uClimbCentre.add(p.sub(uClimbCentre).mul(uClimb));
     const positionWorld = inClimbFrame(positionWorldNode);
     const cameraPosition = inClimbFrame(cameraPositionNode);
@@ -1156,7 +1157,7 @@ export function createOdysseyWorld({
     // THE FOREST'S PHOTOGRAPHS (odyssey-forest-mesh.js): its leaves, its far views, and the texture every
     // tree's shape is pulled from. They land a moment after the build; until then the forest is folded
     // onto its feet (`uForestOn`) and draws nothing.
-    const uForestOn = uniform(0);
+    const uForestOn = worldUniform(0);
     const forestTextures = createForestTextures({ load: forest, onReady: () => { uForestOn.value = 1; } });
     // THE MEADOW (MEADOW; scripts/blender/odyssey/odyssey_meadow.py): the Blender bake of tussocks and
     // flowers, data not colour, mipmapped. It arrives a moment after the world is built: until then
@@ -1174,13 +1175,13 @@ export function createOdysseyWorld({
         return tex;
     };
     const meadowTex = groundPhoto();
-    const uMeadowOn = uniform(0);
+    const uMeadowOn = worldUniform(0);
     // THE FOREST'S FLOOR (FLOOR): its photograph arrives as the meadow's does, and its plate is baked with the
     // scatter in the worker, as the shade plate is (zeros, no floor, when there is no forest).
     // (Its own texture, never `meadowTex.clone()`: a clone shares its image, and the last photograph to land
     // is then both of them.)
     const floorTex = groundPhoto();
-    const uFloorOn = uniform(0);
+    const uFloorOn = worldUniform(0);
     const forestFloorTex = new THREE.DataTexture(
         pre.scatter?.floor?.data ?? new Uint8Array(FOREST_FLOOR_PLATE.res * FOREST_FLOOR_PLATE.res * 4),
         FOREST_FLOOR_PLATE.res,
@@ -1235,81 +1236,81 @@ export function createOdysseyWorld({
         gridN: 32, levels: q.levels, baseSpacing: waterSpacing, holeShrink: 1,
     });
 
-    const uLodCenter = uniform(new THREE.Vector2(0, 0));
-    const uTime = uniform(0);
-    const uSunDir = uniform(new THREE.Vector3(...ODYSSEY_WORLD_SUN).normalize());
-    const uSkyHorizon = uniform(new THREE.Color(0.72, 0.82, 0.93));
-    const uSkyZenith = uniform(new THREE.Color(0.19, 0.40, 0.76));
-    const uSunColour = uniform(new THREE.Color(1, 0.95, 0.86));
-    const uShadowTint = uniform(new THREE.Color(0.44, 0.58, 0.82));
-    const uAerialK = uniform(0.00016);
+    const uLodCenter = worldUniform(new THREE.Vector2(0, 0));
+    const uTime = worldUniform(0);
+    const uSunDir = worldUniform(new THREE.Vector3(...ODYSSEY_WORLD_SUN).normalize());
+    const uSkyHorizon = worldUniform(new THREE.Color(0.72, 0.82, 0.93));
+    const uSkyZenith = worldUniform(new THREE.Color(0.19, 0.40, 0.76));
+    const uSunColour = worldUniform(new THREE.Color(1, 0.95, 0.86));
+    const uShadowTint = worldUniform(new THREE.Color(0.44, 0.58, 0.82));
+    const uAerialK = worldUniform(0.00016);
     // How hard the baked curvature reads. Two separate gains because they answer different
     // questions: cavity is "how deep does this gully feel", ridgeRock is "has the weather
     // stripped this crest back to stone".
-    const uCavity = uniform(q.cavity);
-    const uRidgeRock = uniform(q.ridgeRock);
-    const uExposure = uniform(1);
-    const uOutputScale = uniform(outputScale);
-    const uOutputSat = uniform(outputSaturation);
-    const uSubmerged = uniform(0);
+    const uCavity = worldUniform(q.cavity);
+    const uRidgeRock = worldUniform(q.ridgeRock);
+    const uExposure = worldUniform(1);
+    const uOutputScale = worldUniform(outputScale);
+    const uOutputSat = worldUniform(outputSaturation);
+    const uSubmerged = worldUniform(0);
     // How deep the EYE is (0 at the surface, 1 by ~140 u down) — set from the same eye height
     // that drives uSubmerged. The convergence colour at infinity depends on it: at depth,
     // long rays converge on the abyss plate, but 30 u under the surface they converge on the
     // MID plate — capture-measured at p=0.185, a fixed deep-plate convergence rendered the
     // near-surface ascent as abyss-dark water.
-    const uEyeDepth = uniform(1);
+    const uEyeDepth = worldUniform(1);
     // THE DEEP IS DARK (Act I overhaul, 2026-10-20): the in-scattered light's multiplier by the
     // eye's depth (the depth arc's `dim`), so the column is deep and dim at the vent and the
     // shafts, motes and Snell window are the lights in it. 1 near the surface (the breach).
-    const uDeepDim = uniform(1);
+    const uDeepDim = worldUniform(1);
     // 1 while the eye is AT the surface (ramping out over 6 u), 0 elsewhere — the meniscus window.
-    const uBreachNear = uniform(0);
+    const uBreachNear = worldUniform(0);
     // THE CEILING-NET GATE: 1 while the eye is close enough to the surface (66 u) that the caustic
     // net — faded out by 62 u of 3D eye distance — can reach a pixel at all. The CPU knows; the
     // GPU should not run a derivative net on a ceiling where it is provably zero (ch2 mid-column).
-    const uCeilNet = uniform(0);
+    const uCeilNet = worldUniform(0);
     // VALLEY-MIST GATE: the mist term rides smoothstep(350, 470, eye y), exactly 0 below 350 u (all of
     // ch2-3) — so it only runs above that, as a uniform branch inside applyAerial.
-    const uValleyMist = uniform(0);
+    const uValleyMist = worldUniform(0);
     // GROUND-MIST GATE (GROUND_MIST): 1 while the eye is in the air and under the height the mist
     // has faded out by, so the sea's depths and the climb out never build it.
-    const uGroundMist = uniform(0);
+    const uGroundMist = worldUniform(0);
     // THE 1->2 CARRY (see `odysseyQuenchCarry`): bubble behaviour, ring profile, carried tint, the
     // extra rise phase the CPU accumulates (a speed change on a time-scaled fract would make every
     // mote jump), and the presence of ocean life. Neutral values = today's ocean exactly.
-    const uQuench = uniform(0);
-    const uBubble = uniform(0);
-    const uMoteTint = uniform(new THREE.Color(...QUENCH_CYAN));
-    const uMoteLift = uniform(0);
-    const uLife = uniform(1);
+    const uQuench = worldUniform(0);
+    const uBubble = worldUniform(0);
+    const uMoteTint = worldUniform(new THREE.Color(...QUENCH_CYAN));
+    const uMoteLift = worldUniform(0);
+    const uLife = worldUniform(1);
     // THE BUBBLES SHOW THROUGH THE STEAM (Act I overhaul, 2026-10-20): the quench's density
     // squared (the board's steam-fog weight) while the carry runs. The motes then draw after the
     // steam's shell and dim with distance by its fog, so the column of rising bubbles the carry
     // makes is seen in the veil instead of behind it. 0 with no carry.
-    const uMoteVeil = uniform(0);
+    const uMoteVeil = worldUniform(0);
     // THE 2->3 SPRAY: envelope (0 = off) and age in seconds since the eye broke the surface.
-    const uSpray = uniform(0);
-    const uSprayAge = uniform(0);
+    const uSpray = worldUniform(0);
+    const uSprayAge = worldUniform(0);
     // The three water plates, written each frame from the depth arc (odyssey-ocean-depth.js).
-    const uWaterShallow = uniform(new THREE.Color(0.29, 0.54, 0.69));
-    const uWaterMid = uniform(new THREE.Color(0.10, 0.29, 0.42));
-    const uWaterDeep = uniform(new THREE.Color(0.020, 0.105, 0.165));
+    const uWaterShallow = worldUniform(new THREE.Color(0.29, 0.54, 0.69));
+    const uWaterMid = worldUniform(new THREE.Color(0.10, 0.29, 0.42));
+    const uWaterDeep = worldUniform(new THREE.Color(0.020, 0.105, 0.165));
     // THE DEPTH ARC (odyssey-ocean-depth.js): the light the surface lets in at the eye's depth
     // (turquoise in the shallows, a dim blue in the abyss) and how much of a well of it the
     // zenith keeps in the dimmed column.
-    const uWaterLum = uniform(new THREE.Color(0.10, 0.50, 0.54));
-    const uWaterWell = uniform(0);
+    const uWaterLum = worldUniform(new THREE.Color(0.10, 0.50, 0.54));
+    const uWaterWell = worldUniform(0);
     // ...the god rays' strength there, how much of the surface's light the water over the eye takes
     // (per u of path), and how much of the world Snell's window shows (odyssey-ocean-window.js).
-    const uShaftGain = uniform(1);
-    const uCeilAbsorb = uniform(0);
-    const uSnellWorld = uniform(0);
+    const uShaftGain = worldUniform(1);
+    const uCeilAbsorb = worldUniform(0);
+    const uSnellWorld = worldUniform(0);
     // THE SUN'S LIGHT IN THE WATER near the surface (odyssey-ocean-window.js `sunRayScatter`): its
     // presence for the eye's depth, under the sea's own weather. 0 in the deep: not run there.
-    const uSunRays = uniform(0);
+    const uSunRays = worldUniform(0);
     const SUN_UNDER = sunUnderWater(ODYSSEY_WORLD_SUN);
     // The window's lift (snellWindowLift, 2026-11-21): written each frame from the level water's light.
-    const uWindowLift = uniform(1);
+    const uWindowLift = worldUniform(1);
     // The window's sun is the AIR's (the colour script's first air keyframe), not the water's
     // dim steel-blue one: the sun seen through the surface is the sun.
     const WINDOW_SUN = sampleColourScript(0.18).sun;
@@ -1317,14 +1318,14 @@ export function createOdysseyWorld({
     // ALIVE ON THE CLOCK (odyssey-ocean-depth.js `oceanClockAt`): the light a passing cloud leaves
     // the column, the surface's state (calm .. choppy; 1 out of the water, so the island's sea is
     // its own), and the wandering plankton bloom (xyz, strength).
-    const uSeaLight = uniform(1);
-    const uSeaChop = uniform(1);
-    const uBloom = uniform(new THREE.Vector4(0, 0, 0, 0));
+    const uSeaLight = worldUniform(1);
+    const uSeaChop = worldUniform(1);
+    const uBloom = worldUniform(new THREE.Vector4(0, 0, 0, 0));
     const seaClock = createOceanClock();
     const seaClockColumn = { x: -8, z: 3, seaLevel: ODYSSEY_SEA_LEVEL };
     const oceanLook = createOceanLook();
     /** The dawn-gold kiss the crest SSS transmits — kept OUT of the air palette on purpose. */
-    const uWaterGlow = uniform(new THREE.Color(0.88, 0.75, 0.50));
+    const uWaterGlow = worldUniform(new THREE.Color(0.88, 0.75, 0.50));
     /**
      * THE SWASH — one run-up clock shared by the WATER (whose shoreline vertices rise with it
      * and whose foam front rides it) and the GROUND (whose wet-sand sheen is phase-locked to
@@ -1345,28 +1346,28 @@ export function createOdysseyWorld({
     // train. A slow envelope now travels through it on its own heading (a ~4 km swell of wind
     // every ~50 s), so a few fronts run through the meadow and the forest together and then the
     // air stills; `uGust` is the weather's own windiness on top (odyssey-weather-clock.js).
-    const uGust = uniform(1);
+    const uGust = worldUniform(1);
     const gustFront = (xz) => sin(uTime.mul(0.6).sub(xz.x.mul(WIND_K * 0.8).add(xz.y.mul(WIND_K * 0.6))))
         .mul(sin(uTime.mul(0.125).sub(xz.x.mul(0.0011).sub(xz.y.mul(0.0009)))).mul(0.42).add(0.58).mul(uGust));
     // CLOUD SHADOWS (see GROUND_CLOUD_SHADOW): strength 0..1 and cover 0..1, CPU-driven.
-    const uCloudShadow = uniform(0);
-    const uCloudCover = uniform(0.5);
+    const uCloudShadow = worldUniform(0);
+    const uCloudCover = worldUniform(0.5);
     // THE DAY TURNS + THE HOUR (odyssey-day-turn.js). `uTurn` is the turning shade (front, width,
     // on, depth). The land's sun and the land's share of the hour's look stand at two values, the
     // light ahead of the shade and the light behind it; outside the turn both are the script's
     // live value, so `mix(a, b, turned)` is that value. `uHourSky` is the hour's look for
     // everything the shade does not cross (the dome and the clouds):
     // (warm air, cloud sun, the evening belt, -).
-    const uTurn = uniform(new THREE.Vector4(0, ODYSSEY_DAY_TURN.width, 0, 0));
-    const uLandSunA = uniform(new THREE.Color(1, 0.95, 0.86));
-    const uLandSunB = uniform(new THREE.Color(1, 0.95, 0.86));
+    const uTurn = worldUniform(new THREE.Vector4(0, ODYSSEY_DAY_TURN.width, 0, 0));
+    const uLandSunA = worldUniform(new THREE.Color(1, 0.95, 0.86));
+    const uLandSunB = worldUniform(new THREE.Color(1, 0.95, 0.86));
     // (shade chroma, snow shade chroma, alpenglow, shade depth)
-    const uLandHourA = uniform(new THREE.Vector4(0, 0, 0, 0));
-    const uLandHourB = uniform(new THREE.Vector4(0, 0, 0, 0));
-    const uHourSky = uniform(new THREE.Vector4(0, 0, 0, 0));
+    const uLandHourA = worldUniform(new THREE.Vector4(0, 0, 0, 0));
+    const uLandHourB = worldUniform(new THREE.Vector4(0, 0, 0, 0));
+    const uHourSky = worldUniform(new THREE.Vector4(0, 0, 0, 0));
     // The mist low on the land (GROUND_MIST): its density and the most it veils, as multiples of
     // noon's (the hour gathers it, the weather breathes it).
-    const uMist = uniform(new THREE.Vector2(1, 1));
+    const uMist = worldUniform(new THREE.Vector2(1, 1));
     // (Its outline is the detail bake's own: the value noise for the billows, and the cumulus
     // silhouette the cloud shadows are cut from, stretched off its 0.42..0.70 band, for the heads.)
     const dayTurnOf = (xz) => dayTurnField(xz, uTurn, {
@@ -1376,8 +1377,8 @@ export function createOdysseyWorld({
     const landSunOf = (turn) => mix(uLandSunA, uLandSunB, turn.y);
     const landHourOf = (turn) => mix(uLandHourA, uLandHourB, turn.y);
     // THE ANTISOLAR SKY (odyssey-sky-optics.js): the bow's and the shower veil's strengths.
-    const uBow = uniform(0);
-    const uShowerVeil = uniform(0);
+    const uBow = worldUniform(0);
+    const uShowerVeil = worldUniform(0);
     /**
      * Direct-light factor under the clouds' shadows at world `xz` (1 = open sun): the sky's own
      * clouds' (odyssey-cloud-shadows.js), one fetch. The weather's cover deepens or lightens them.
@@ -3163,23 +3164,23 @@ export function createOdysseyWorld({
     // The binary gate STAYS exactly as it is: it remains the correctness backstop that
     // stops Act II painting over chapters that own their own frame (Earth Core's magma
     // cathedral was the proof case). It simply no longer has anything visible left to hide.
-    const uWorldFade = uniform(0);
-    const uWorldFadeColour = uniform(new THREE.Color(0x09283f));
+    const uWorldFade = worldUniform(0);
+    const uWorldFadeColour = worldUniform(new THREE.Color(0x09283f));
     // The two paces of the ordered departure and the limb's own envelope (item 10), all
     // computed on the CPU in setDepartureFade — three scalar uniforms instead of a pow per pixel.
-    const uFadeZenith = uniform(0);
-    const uFadeHorizon = uniform(0);
-    const uLimbGlow = uniform(0);
+    const uFadeZenith = worldUniform(0);
+    const uFadeHorizon = worldUniform(0);
+    const uLimbGlow = worldUniform(0);
     // The airglow line's own envelope: the limb's, gated on the HORIZON having gone dark. Airglow
     // is only ever seen against night; under the limb's envelope alone it drew a mint stripe
     // across a still-blue sky at the top of the climb (all-angles pass, p 0.715).
-    const uAirglowGlow = uniform(0);
+    const uAirglowGlow = worldUniform(0);
     // THE EARTH BELOW (2026-10-24, composition/odyssey-orbit-earth.js): once the round planet has
     // arrived, its own rim is the limb, so the dome's straight limb line yields to it, and the
     // airglow line sits at the airglow layer's height over that limb (sin of its elevation;
     // 0.075 is the line's place before the Earth, ~4 deg over the level).
-    const uLimbYield = uniform(1);
-    const uAirglowSin = uniform(0.075);
+    const uLimbYield = worldUniform(1);
+    const uAirglowSin = worldUniform(0.075);
     // WHERE THE SEA ENDS, seen from the eye (all-angles pass, 2026-10-18). The limb used to sit
     // at elevation +0.01, the horizon of an endless sea. The sea is not endless: the camera's
     // far plane cuts it along a straight line, and from ~900 u up at the top of the climb that
@@ -3187,14 +3188,14 @@ export function createOdysseyWorld({
     // and the limb, and the limb read as a glowing tube floating over the water. The limb now
     // sits ON the drawn edge. The far cut is planar, so the edge's distance grows off-axis
     // (far / cos of the azimuth from the view's forward); the clipmap's reach caps it.
-    const uEyeH = uniform(0);
-    const uViewFar = uniform(1e7); // no camera handed in: the clipmap's reach is the edge
-    const uViewFwdXZ = uniform(new THREE.Vector2(0, -1));
-    const uSeaReach = uniform(1e5);
+    const uEyeH = worldUniform(0);
+    const uViewFar = worldUniform(1e7); // no camera handed in: the clipmap's reach is the edge
+    const uViewFwdXZ = worldUniform(new THREE.Vector2(0, -1));
+    const uSeaReach = worldUniform(1e5);
     // The chapter-6 aurora's live glow (0..1), handed in by the board: as its curtains rise OUT OF
     // the airglow line, the line yields to them (owner 2026-10-02: "it feels like we have two
     // different auroras" — a straight green line under the curtains read as a second one).
-    const uAuroraGlow = uniform(0);
+    const uAuroraGlow = worldUniform(0);
     const toOutputFaded = (c, fadeAmt) => {
         const scaled = (applyExposure ? c.mul(uExposure) : c).mul(uOutputScale);
         const graded = mix(vec3(dot(scaled, vec3(0.2126, 0.7152, 0.0722))), scaled, uOutputSat);
@@ -3414,7 +3415,7 @@ export function createOdysseyWorld({
     // direction, so a ray that misses every mass returns it unchanged.
     const waterCloudRows = Array.from({ length: WATER_CLOUD_SLOTS * 3 }, () => new THREE.Vector4());
     const uWaterCloudRows = uniformArray(waterCloudRows, 'vec4');
-    const uWaterCloudCount = uniform(0);
+    const uWaterCloudCount = worldUniform(0);
     const waterCloudTop = mix(uSunColour, vec3(1.0, 1.0, 1.0), float(0.55)).mul(1.02);
     const waterCloudBase = mix(skyColourFor(float(0.30)), vec3(0.86, 0.88, 0.93), float(0.5));
     // `gloss` (the sea only, SEA_GLOSS): { v, h, on } the reflection's lobe along the view's vertical
