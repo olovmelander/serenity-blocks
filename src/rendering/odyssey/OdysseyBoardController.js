@@ -13,6 +13,7 @@ import { createPassLabelInspector, passLabelFor } from './composition/odyssey-pa
 import { OdysseyCameraController } from './OdysseyCameraController.js';
 import { ODYSSEY_WORLD_QUALITY, createOdysseyWorld } from './world/odyssey-world-renderer.js';
 import { awaitWorldBake, startWorldBake } from './world/odyssey-world-bake-loader.js';
+import { seedNoiseFields } from './world/odyssey-world-bake-noise.js';
 import { makeReliefSampler } from './world/odyssey-world-bake-data.js';
 import { forestLodDistanceForTier } from './world/odyssey-forest-species.js';
 import {
@@ -1352,6 +1353,7 @@ export class OdysseyBoardController {
                 if (this._worldBake) {
                     try {
                         prebaked = await awaitWorldBake(this._worldBake);
+                        seedNoiseFields(prebaked.textures?.noise); // (ahead of the director and the sky)
                         const waited = Math.round(performance.now() - this._worldBake.startedAt);
                         const timings = JSON.stringify(prebaked.ms)
                             + (prebaked.timeline ? ` timeline ${JSON.stringify(prebaked.timeline)}` : '');

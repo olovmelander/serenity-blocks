@@ -42,6 +42,13 @@ vi.mock('../../src/rendering/odyssey/world/odyssey-world-bake-data.js', () => ({
     },
 }));
 
+vi.mock('../../src/rendering/odyssey/world/odyssey-world-bake-noise.js', () => ({
+    bakeNoiseFieldsData: () => {
+        baked.push('noise');
+        return { corridor: { data: new Uint8Array(4), size: 2 }, weather: { data: new Float32Array(16), size: 2 } };
+    },
+}));
+
 /** Run one job in a fresh worker scope; the messages it posted, with their transfer lists. */
 async function runJob(job) {
     const posted = [];
@@ -84,6 +91,19 @@ describe('the boot bake worker\'s lanes', () => {
         expect(summit.transfer).toHaveLength(3);
         expect(Number.isFinite(summit.msg.ms)).toBe(true);
         expect(sculpt.at(-1).msg).toMatchObject({ stage: 'done', lane: 'sculpt' });
+    });
+
+    // The two noise fields the page baked itself at every launch (2026-12-11): a job of their
+    // own, which the loader queues behind the sun's fields. No other lane bakes them (the lists
+    // above), so they are baked once.
+    it('the noise lane bakes the two fields and hands both buffers over', async () => {
+        const posted = await runJob({ lane: 'noise' });
+        expect(stages(posted)).toEqual(['noise', 'done']);
+        expect(baked).toEqual(['noise']);
+        const [{ msg, transfer }] = posted;
+        expect(transfer).toEqual([msg.noise.corridor.data.buffer, msg.noise.weather.data.buffer]);
+        expect(Number.isFinite(msg.ms)).toBe(true);
+        expect(posted.at(-1).msg).toMatchObject({ stage: 'done', lane: 'noise' });
     });
 
     it('a band lane bakes its band and nothing else', async () => {

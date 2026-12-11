@@ -543,7 +543,7 @@ are about when work is done, not how much.
 | Back to the map | no gap over 20 ms once the gate opens; the map at full resolution | 0-12 over 20 ms (worst 62 ms); softer after 7 of 16 returns, at its floor after six in a row |
 | The map at rest, in travel and in glides | under 0.5 % late frames; no gap over 20 ms | rest: none late. Travel: 0.54 %, two stretches with gaps to 42 ms |
 | The first seconds of the map | no gap over 20 ms after the cover lifts | 13-15 cold and 1-5 warm, worst 63 and 33 ms |
-| The load, click to a live map | 2.0 s cold, 1.0 s warm | 2.45 s and 1.35-1.44 s (read with the bench's window unfocused; focused, as a player has it, on 12-11: 2.01-2.13 s and, with step 6's fifth part, 1.85-1.90 s cold and 1.14-1.25 s warm: §14) |
+| The load, click to a live map | 2.0 s cold, 1.0 s warm | 2.45 s and 1.35-1.44 s (read with the bench's window unfocused; focused, as a player has it, on 12-11: 2.01-2.13 s and, with step 6's fifth part, 1.85-1.90 s cold and 1.14-1.25 s warm, and with its sixth 1.75-1.79 s and 1.02-1.06 s: §14) |
 | The map's GPU time on High | 2.5 ms a frame or less on the whole path (400 fps' worth, the fleet's bar) | 0.5-3.0 ms; over 2.5 ms on 0.20-0.28 and 0.64-0.70 of the path |
 
 The last bar is the one that matches the themes' 400 fps. Uncapped, the map already draws above 400
@@ -700,13 +700,18 @@ with fewer. Then the bench itself was found to read every load too slow: its win
 focused, and this machine runs an unfocused program's threads slower when several are busy.
 Read again focused, as a player has it: the fourth part is worth 0.05 s and the fifth 0.14 s,
 every rule by processor count stands, and a first launch is 1.85-1.90 s (main: 2.01-2.13 s)
-and a repeat one 1.14-1.25 s. Still to do, in the order the profiles give. For a first
-launch: the forest (0.87-0.89 s after the bake begins: the candidate sites and the shade map
-could be shared out between the bands' idle workers) and then the sculpt plate (0.72-0.76 s),
-and the page's wait for the bake. For every launch: three's shader builds for what the arrival
-does not show, the world's own making (the reef, the boulders, the shore's field), the
-director's noise bake. Before step 7: the frame times of steps 1 to 5 were read unfocused too
-and are to be read again.**
+and a repeat one 1.14-1.25 s. The two noise fields the page baked at every launch (the
+corridor's haze field in the director's setup, the round Earth's weather grain inside the
+first compiles) ride in the world's bake now, made in a worker once and kept (sixth part): a
+first launch is 0.12 s shorter and a repeat one 0.09 s, 1.75-1.79 s and 1.02-1.06 s. Still to
+do, in the order the profiles give. For a first launch: the forest (0.86-0.89 s after the bake
+begins: the candidate sites and the shade map could be shared out between the bands' idle
+workers) and then the sculpt plate (0.71-0.75 s), and the page's wait for the bake. For every
+launch: three's building of the shaders for the first compiles (0.2 s of a repeat launch;
+which of them the arrival needs), the world's own making (the sea's rocks 0.06 s, the
+boulders' placing 0.03 s, the lake's mask 0.03 s), the clouds' data unpacked on the page
+(0.04 s), the orbs' wall texture and the path (0.03 s each). Before step 7: the frame times of
+steps 1 to 5 were read unfocused too and are to be read again.**
 
 **7. The map's heaviest ground, to 400 fps' worth on High.** Two stretches are over 2.5 ms a frame and
 they are of different kinds (§8). Chapters 3 and 4 (0.16-0.34 of the path, 2.2-2.8 ms) draw 1.8
@@ -4051,6 +4056,151 @@ not), `queue-b1-a25.sh` (the builds, focused), `queue-b1-a27.sh` (confined and f
 `cold-summary.mjs <run prefix>` and `bake-agg.mjs <run prefix>` (the lanes and the timeline
 over a group of launches) from `runs/`; `grep "focus {" <run>.log` for whether a launch kept
 the focus.
+
+### Step 6, sixth part: the two noise fields ride in the world's bake
+
+On 12-11, on the fifth part's code as the focused reading left it (`ody-step17d`). Every load in
+this section was read with the game's window focused.
+
+**What a repeat launch's page is busy with.** A launch with a kept copy waits for no bake: its
+1.14 s is the page's own thread. A CPU profile of one (`l37-prof-warm-foc`; `--cpuprofile=start`
+slows the load by about a fifth, so the rows are to be read against each other, not against the
+tables), from the init's first line to the live map, 1,345 ms sampled. Each row with all it
+calls:
+
+| | ms |
+|---|---:|
+| Three's building of the shaders for the first compiles | 249 |
+| ... of it the round Earth's weather grain, baked when the sky's shader is built | 53 |
+| The world's making (`createOdysseyWorld`) | 251 |
+| ... of it the sea's scenery | 80 (the rocks' geometry 59 of it) |
+| ... the boulders placed, each tried against every tree | 27 |
+| ... the lake's mask | 25 |
+| Chapter 1's environment | 106 |
+| The director's setup (`setupDirector`) | 98 |
+| ... of it the corridor's haze field, baked | 70-73 |
+| The clouds' data, unpacked | 43 |
+| The orbs' wall texture | 31 |
+| The path (`buildPath`) | 31 |
+| The kept copy, read back | 30 |
+| Garbage collection | 61 |
+| In no function | 155 |
+
+Two of the rows are arithmetic with the same answer at every launch: the corridor sheets' haze
+field (512 x 512, one byte a texel, four 5-octave fBm reads each: 62-74 ms run cold in Node) and
+the round Earth's weather grain (256 x 256, four floats a texel: 49-52 ms). Neither reads the
+world or the quality tier. The page baked both on its own thread at every launch, each where it
+was first asked for.
+
+**What was done.** The two fields are a plate of the world's bake, `noise`, beside the ground's
+atlas and the sun's fields: a first launch makes them in a worker, they are kept in IndexedDB
+with the rest of the bake, and every later launch reads them back with the rest.
+
+- `composition/odyssey-corridor-fbm-bake.js` (new, no three in it) holds the haze field's
+  arithmetic, moved word for word out of `odyssey-corridor-field.tsl.js`, which now only makes
+  the texture. `odyssey-earth-weather-bake.js` had no three in it already.
+- Each of the two modules keeps its own bake as the fallback, and takes a field made elsewhere
+  (`seedCorridorFbmData`, `seedEarthWeatherNoise`) only when it has none yet and the field has
+  the right type and length: a field in use is never swapped under its texture.
+- `world/odyssey-world-bake-noise.js` (new) is the plate: the worker's job, the check a kept
+  copy must pass, and `seedNoiseFields`, which the board calls the moment the bake lands, ahead
+  of the director's setup and the sky's shader build.
+- A kept copy without the plate, or with fields of another size, reads as a miss
+  (`isUsableStoredWorldBake`) and the bake runs once more.
+- With no worker (the bake's synchronous twin), in a test or in the playground, the modules
+  bake their own as before. The bytes are the same either way.
+
+**Where the job runs.** On the first band's worker, behind the sun's fields
+(`mirrors[0].after`; through the page, posted after the sun's fields' job). The fields need
+nothing from the relief, so any worker could make them; that one is free long before the bake
+lands on every size of machine, where the plates' worker is the last in on some. That worker is
+retired by the noise job now, its last, and not by the sun's fields. On the whole machine (six
+first launches): the job begins 408-439 ms after the bake, takes 143-158 ms beside the forest
+and the sculpt plate, and is in at 551-589 ms; the forest is in at 856-894 ms.
+
+**Measured** (`queue-b1-a28.sh`, runs `l38-*`: the build before, `ody-step17d`, and the build
+with the plate, `ody-step18a`, in turn; six first launches each, every one on a new profile,
+then six launches each with a kept copy; the whole machine; every launch kept the focus and no
+console line was flagged):
+
+| ms | Before (`17d`) | With the plate (`18a`) |
+|---|---|---|
+| A first launch: the map active, after the click | 1,838, 1,852, 1,868, 1,888, 1,897, 1,959 | 1,752, 1,753, 1,753, 1,766, 1,768, 1,789 |
+| ... median | 1,878 | 1,760 |
+| ... the post chain and the director | 81-92 | 24-25 |
+| ... the first compiles | 396-438 | 348-372 |
+| ... the world step | 656-709 | 659-711 |
+| ... the bake has landed | 864-894 | 863-897 |
+| A launch with a kept copy: the map active | 1,128, 1,136, 1,140, 1,140, 1,141, 1,141 | 1,024, 1,036, 1,053, 1,055, 1,056, 1,060 |
+| ... median | 1,140 | 1,054 |
+| ... the map's init | 1,045-1,066 | 942-965 |
+| ... the post chain and the director | 81-88 | 21-23 |
+| ... the first compiles | 343-364 | 294-328 |
+| ... the world step | 227-230 | 225-232 |
+
+A first launch is 0.12 s shorter and a launch with a kept copy 0.09 s; every launch of the new
+build is shorter than every launch of the old, in both. The bake lands when it did: the job
+rides a worker that had nothing left to do. The six seconds after the reveal read the same
+(frames over 11.4 ms, first launches: 42-53 before, 46-51 after; with a kept copy 29-32 and
+29-34).
+
+**Smaller machines** (`queue-b1-a29.sh`, runs `l39-*`: first launches, the game confined to
+some of the machine's processors and laid out as such a machine with `?odysseyBakeCores=N`,
+the two builds in turn, three each; every launch kept the focus, no console line flagged). The
+map active, ms:
+
+| The game confined to | Before (`17d`) | With the plate (`18a`) |
+|---|---|---|
+| 2 cores of two threads | 4,135, 4,214, 4,214 | 4,059, 4,083, 4,122 |
+| 4 cores | 2,985, 3,035, 3,060 | 2,980, 3,014, 3,110 |
+| 6 cores | 2,351, 2,355, 2,414 | 2,222, 2,223, 2,310 |
+| 4 cores of two threads: 8 processors | 2,571, 2,585, 2,585 | 2,410, 2,502, 2,523 |
+| 6 cores of two threads: 12 processors | 2,068, 2,089, 2,122 | 1,959, 1,965, 2,018 |
+
+No size loses. At four cores it is even: the bake lands 0.06 s later by the medians
+(2,005-2,123 ms against 1,926-2,028; the page and three workers already fill four cores, so
+the job's time comes out of the others'), and the page gets that back in what it no longer
+bakes. At the other sizes a first launch is 0.08-0.13 s shorter by the medians.
+
+**The same bytes.** A test pins the SHA-256 of each field (`odyssey-world-bake-noise.test.js`);
+the haze field's old code, cut from the commit before and run, gives the pinned hash. The kept
+copies were read back out of the profiles and hashed (`hash-profiles.sh`): the new build keeps
+109 arrays where the old kept 107, two profiles of the new build agree in every one, and
+against the old build's the only difference is the two added arrays, which hash to the pinned
+values.
+
+**The look.** Captures of the two builds at five stops of the path, from the high air into
+space (0.56, 0.62, 0.66, 0.70, 0.80: the corridor's sheets are the cloud banks of the first
+four and the nebula sheets of the last, and the round Earth is in the frame at 0.70), the new
+build twice (the fields from the worker, then from the kept copy), then on the WebGL2 backend
+and on the lowest tier at 0.66 and 0.80 (`queue-b1-a30.sh`, runs `l40-shots-*`). No console
+line was flagged in any of the seven runs. The frames looked at side by side match by eye
+(0.66 and 0.70 on WebGPU, 0.80 on WebGL2; the lowest tier's 0.66 draws as it should); every
+pair was compared pixel by pixel. The scene moves between any two captures: the mean
+difference is 0.6-1.0 levels of 255 between the new build's own two and 0.6-1.6 before against
+after. The largest was read further: at 0.66 the foot of the frame was 2 and 4 levels brighter
+in the new build's two captures than in the old build's one. Repeated, twice more each in turn
+(`queue-b1-a31.sh`, runs `l41-shots-*`), the old build's three captures read 154.9-159.5 there
+and the new build's four 156.9-159.0: the scene's own slow drift, inside which the two builds
+cannot be told apart (`png-diff.ps1`, `png-diff-grid.ps1`, `png-region-mean.ps1`).
+
+**Against the bars.** A first launch is 1.75-1.79 s on this machine, under the proposed 2.0 s.
+A launch with a kept copy is 1.02-1.06 s, the map's init 0.94-0.97 s of it, against the
+proposed 1.0 s. The bars are the owner's to set.
+
+**Left, for every launch, in the profile's order.** Three's building of the shaders is the
+largest (0.2 s without the grain) and the least simple: which of the first compiles the arrival
+needs. The world's making is next: the sea's rocks 0.06 s, the boulders' placing 0.03 s (each
+boulder is tried against every tree), the lake's mask 0.03 s. Then the clouds' data, unpacked
+on the page (0.04 s; its unpacking has no three in it and could be a worker's), the orbs' wall
+texture and the path (0.03 s each). For a first launch the forest's job is still the last in
+(the section above).
+
+**To read it again:** `bash tools/session-1211/queue-b1-a28.sh` (the two builds, focused, first
+launches and launches with a kept copy), `queue-b1-a29.sh` (confined), `queue-b1-a30.sh` and
+`-a31.sh` (the pictures); `cold-summary.mjs <run prefix>` and `bake-agg.mjs <run prefix>` from
+`runs/`; `prof-top.mjs <cpuprofile> --from=100 --to=1450` for the profile's rows and
+`prof-where.mjs <cpuprofile> <build dir> <names>` for the source behind a minified name.
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 

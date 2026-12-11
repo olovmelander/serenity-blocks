@@ -55,6 +55,7 @@ import {
 } from 'three/tsl';
 import { billboardWorld, makeQuadInstancedGeometry } from '../chapter-environments/shared/odyssey-tsl-billboard.js';
 import { keepOdysseyTexture } from '../chapter-environments/shared/odyssey-resident-textures.js';
+import { CORRIDOR_FBM, getCorridorFbmData } from './odyssey-corridor-fbm-bake.js';
 
 // Alpha below this contributes no visible glow but still costs a shaded+blended pixel.
 // `Discard` it so the GPU skips the blend (overdraw saving on feathered corners / vacuum).
@@ -62,114 +63,25 @@ const ALPHA_DISCARD = 0.01;
 
 // ── Baked FBM field (shared, tileable, built once) ───────────────────────────────────
 //
-// The corridor sheet field is a sum of 5-octave `fbm2` lobes. Re-deriving that per pixel
-// every frame is the corridor's single biggest fill cost. Instead we bake one tileable
-// scalar `fbm2` field over a generous UV domain and sample it three times in the shader
-// (matching the three lobes the old per-pixel path computed). The CPU FBM below is a
-// faithful mirror of the TSL/GLSL `fbm2` (shared/odyssey-tsl-noise.js): same hash21,
-// same value-noise lattice, same rotation mat2(0.80,0.60,-0.60,0.80), lacunarity 2.02,
-// 5 octaves, amplitude 0.5 — so the baked field matches the live shader's look.
-
-// Domain (in sheet-UV units) the field is baked over. The largest recipe `scale` is ~4.6
-// and the largest in-shader lobe multiplier is `scale * 2.3`, and `vUv` ∈ [0,1], so the
-// in-shader sample coordinate `vUv * scale * 2.3` can reach ~10.6. We bake the field over
-// [0, FBM_DOMAIN] and wrap (RepeatWrapping) beyond it; a tileable bake keeps the wrap
-// seam invisible in a low-frequency additive haze.
-const FBM_DOMAIN = 12;
-const FBM_TEX_SIZE = 512;
+// The field's bytes and the CPU mirror of `fbm2` that makes them live in
+// odyssey-corridor-fbm-bake.js, three-free, so the world's bake can make them in a worker and
+// keep them across launches; here they become the texture.
 
 let _fbmTexture = null;
-
-/** vec2 → [0,1) scalar hash — CPU mirror of TSL `hash21` / GLSL `od_hash21`. */
-function cpuHash21(x, y) {
-    // p3 = fract(vec3(x, y, x) * 0.1031)
-    let p3x = x * 0.1031;
-    let p3y = y * 0.1031;
-    let p3z = x * 0.1031;
-    p3x -= Math.floor(p3x);
-    p3y -= Math.floor(p3y);
-    p3z -= Math.floor(p3z);
-    // p3 += dot(p3, p3.yzx + 33.33)
-    const d = p3x * (p3y + 33.33) + p3y * (p3z + 33.33) + p3z * (p3x + 33.33);
-    p3x += d;
-    p3y += d;
-    p3z += d;
-    // fract((p3.x + p3.y) * p3.z)
-    const v = (p3x + p3y) * p3z;
-    return v - Math.floor(v);
-}
-
-/** Smooth 2D value noise in ~[0,1] — CPU mirror of TSL `noise2` / GLSL `od_noise2`. */
-function cpuNoise2(x, y) {
-    const ix = Math.floor(x);
-    const iy = Math.floor(y);
-    const fx = x - ix;
-    const fy = y - iy;
-    const ux = fx * fx * (3.0 - 2.0 * fx);
-    const uy = fy * fy * (3.0 - 2.0 * fy);
-    const a = cpuHash21(ix, iy);
-    const b = cpuHash21(ix + 1, iy);
-    const c = cpuHash21(ix, iy + 1);
-    const d = cpuHash21(ix + 1, iy + 1);
-    const ab = a + (b - a) * ux;
-    const cd = c + (d - c) * ux;
-    return ab + (cd - ab) * uy;
-}
-
-/** 5-octave FBM — CPU mirror of TSL/GLSL `fbm2` (rot+2.02, amp 0.5). */
-function cpuFbm2(xIn, yIn) {
-    let value = 0.0;
-    let amplitude = 0.5;
-    let px = xIn;
-    let py = yIn;
-    for (let i = 0; i < 5; i += 1) {
-        value += amplitude * cpuNoise2(px, py);
-        // rot * p * 2.02 ; rot = mat2(0.80, 0.60, -0.60, 0.80)
-        const rx = px * 0.80 + py * -0.60;
-        const ry = px * 0.60 + py * 0.80;
-        px = rx * 2.02;
-        py = ry * 2.02;
-        amplitude *= 0.5;
-    }
-    return value;
-}
 
 /**
  * Lazily build (once) and return the shared, tileable, single-channel `fbm2` DataTexture
  * the sheet material samples instead of recomputing FBM per pixel. RepeatWrapping +
- * LinearFilter so it reads like the smooth analytic field. Stored as 8-bit RED — `fbm2`
- * output is ~[0, 0.97], well inside a unit-normalized byte, and the haze is low-frequency
- * so 1/255 precision is invisible. Reused across every sheet of every chapter.
- *
- * To make the field tile across the [0, FBM_DOMAIN] period, we blend the four corner
- * copies (toroidal wrap) so opposite edges match — a standard tileable-FBM trick.
+ * LinearFilter so it reads like the smooth analytic field. Stored as 8-bit RED. Reused across
+ * every sheet of every chapter. The bytes are the world's bake's when it handed them in
+ * (`seedCorridorFbmData`), and baked here otherwise.
  * @returns {THREE.DataTexture}
  */
 export function getCorridorFbmTexture() {
     if (_fbmTexture) return _fbmTexture;
 
-    const size = FBM_TEX_SIZE;
-    const data = new Uint8Array(size * size);
-    const period = FBM_DOMAIN;
-
-    for (let j = 0; j < size; j += 1) {
-        const v = (j / size) * period; // 0..period (exclusive of period)
-        for (let i = 0; i < size; i += 1) {
-            const u = (i / size) * period;
-            // Toroidal blend of four phase-shifted copies so the [0,period] field tiles.
-            const wu = u / period; // 0..1 blend weight
-            const wv = v / period;
-            const f00 = cpuFbm2(u, v);
-            const f10 = cpuFbm2(u - period, v);
-            const f01 = cpuFbm2(u, v - period);
-            const f11 = cpuFbm2(u - period, v - period);
-            const top = f00 * (1 - wu) + f10 * wu;
-            const bot = f01 * (1 - wu) + f11 * wu;
-            const value = top * (1 - wv) + bot * wv;
-            const byte = Math.max(0, Math.min(255, Math.round(value * 255)));
-            data[j * size + i] = byte;
-        }
-    }
+    const { size } = CORRIDOR_FBM;
+    const data = getCorridorFbmData();
 
     const tex = new THREE.DataTexture(data, size, size, THREE.RedFormat, THREE.UnsignedByteType);
     tex.wrapS = THREE.RepeatWrapping;
@@ -191,7 +103,7 @@ export function getCorridorFbmTexture() {
  */
 function sampleFbm(tex, coord) {
     // Map the UV-domain coordinate into [0,1) texture space; RepeatWrapping tiles beyond.
-    return texture(tex, coord.div(FBM_DOMAIN)).r;
+    return texture(tex, coord.div(CORRIDOR_FBM.domain)).r;
 }
 
 /**
