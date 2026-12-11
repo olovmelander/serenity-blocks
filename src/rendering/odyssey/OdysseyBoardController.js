@@ -276,6 +276,15 @@ const ODYSSEY_BLOOM_SCALE = 0.25;
 const ODYSSEY_WHEEL_LOCK_ATTRIBUTE = 'data-odyssey-wheel-lock';
 const ODYSSEY_WHEEL_CAPTURE_OPTIONS = { capture: true, passive: false };
 const ODYSSEY_WHEEL_LOCK_ATTRIBUTES = [ODYSSEY_WHEEL_LOCK_ATTRIBUTE, 'data-wheel-lock'];
+/**
+ * How long one answer to "is this wheel event the map's?" stands for the events that follow at
+ * the same place over the same element (ms). A scroll is a run of such events, one a frame, and
+ * each asked the page where the map lies, what is topmost under the pointer and whether anything
+ * round it scrolls: the browser laid the page out again in the middle of every frame to answer,
+ * 1 s of a 25 s travel on the page's thread (perf audit 2026-12-11). Short enough that a sheet
+ * or a veil that comes up under a scroll takes the wheel within three frames at 60 Hz.
+ */
+export const ODYSSEY_WHEEL_ROUTE_HOLD_MS = 50;
 
 function getUrlSearchParams() {
     if (typeof window === 'undefined') return null;
@@ -4434,9 +4443,11 @@ export class OdysseyBoardController {
             return;
         }
 
+        // (Only a delta counted in pages is measured against the map's height, and reading that
+        // height makes the browser lay the page out at once: not for every wheel event.)
         const delta = normalizeOdysseyWheelDelta(
             event,
-            this.container?.clientHeight || globalThis.window?.innerHeight || 900,
+            event?.deltaMode === 2 ? (this.container?.clientHeight || globalThis.window?.innerHeight || 900) : 0,
         );
         if (!delta) {
             return;
@@ -4448,15 +4459,33 @@ export class OdysseyBoardController {
     }
 
     shouldHandleWheelEvent(event) {
+        if (!this.isActive || this.isRenderingPaused) {
+            this._wheelRoute = null;
+            return false;
+        }
+        const target = event?.target ?? null;
+        const clientX = event?.clientX;
+        const clientY = event?.clientY;
+        const now = performance.now();
+        const held = this._wheelRoute;
+        // (The same scroll: the answer stands, ODYSSEY_WHEEL_ROUTE_HOLD_MS.)
+        if (held && held.target === target && held.clientX === clientX && held.clientY === clientY
+            && now >= held.at && now - held.at < ODYSSEY_WHEEL_ROUTE_HOLD_MS) {
+            return held.route;
+        }
         const containerRect = this.container?.getBoundingClientRect?.();
-        return shouldRouteOdysseyWheel({
+        const route = shouldRouteOdysseyWheel({
             isActive: this.isActive,
             isRenderingPaused: this.isRenderingPaused,
             containerRect,
-            target: event?.target ?? null,
-            clientX: event?.clientX,
-            clientY: event?.clientY,
+            target,
+            clientX,
+            clientY,
         });
+        this._wheelRoute = {
+            target, clientX, clientY, at: now, route,
+        };
+        return route;
     }
 
     onTouchStart(event) {
