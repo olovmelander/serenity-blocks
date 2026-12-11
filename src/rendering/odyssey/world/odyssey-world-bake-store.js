@@ -14,9 +14,18 @@
  * in one transaction, so a reader never sees a meta without its data. Nothing here throws: any
  * failure (no IndexedDB, a full disk, another tab upgrading the database) reads as a miss or a
  * write not made, and the bake runs as it always has.
+ *
+ * THE FOREST IS KEPT PACKED (2026-12-11, odyssey-forest-wire.js). Its placements are 95,000 small
+ * objects, and a record's read rebuilds every one on the page's thread: the read held it 85 ms
+ * in a profiled launch and holds it 30 now (8 ms to read the same placements as columns, a few
+ * to make the objects here, the rest the other arrays' own copy).
+ * A write takes the forest in either form and keeps the packed one; a read hands back the forest
+ * itself, so nothing outside this file sees the difference. A copy kept before this (the forest
+ * as objects) still reads.
  */
 
 import { openDatabaseOnce } from '../../../utils/indexed-db-open.js';
+import { isPackedZonedForest, packZonedForest, unpackZonedForest } from './odyssey-forest-wire.js';
 
 const DB_NAME = 'serenity-blocks-odyssey-world';
 const DB_VERSION = 1;
@@ -114,6 +123,10 @@ export function isUsableStoredWorldBake(stored, request) {
     // The sea's lace rides on the detail record (2026-11-21): a copy kept before it has none.
     if (!isTyped(textures.detail.lace?.data) || textures.detail.lace.data.length === 0) return false;
     if (request.scatter) {
+        if (isPackedZonedForest(zoned)) {
+            const { stats, shade, floor } = zoned.rest;
+            return !!stats && isTyped(shade?.data) && isTyped(floor?.data);
+        }
         return !!zoned && Array.isArray(zoned.placements) && zoned.buckets instanceof Map && !!zoned.stats
             && isTyped(zoned.shade?.data) && isTyped(zoned.floor?.data);
     }
@@ -147,7 +160,9 @@ export async function readStoredWorldBake(key, request, { onMeta, ...options } =
             return null;
         }
         return {
-            relief: stored.relief, textures: stored.textures, scatter: stored.scatter,
+            relief: stored.relief,
+            textures: stored.textures,
+            scatter: isPackedZonedForest(stored.scatter) ? unpackZonedForest(stored.scatter) : stored.scatter,
         };
     } catch (error) {
         tell(false);
@@ -166,6 +181,11 @@ export async function readStoredWorldBake(key, request, { onMeta, ...options } =
 export async function storeWorldBake(key, bake, options = {}) {
     try {
         const db = await openBakeDatabase(options);
+        // Packed already when the bake's worker sent it so; packed here otherwise (the
+        // synchronous twin's forest), or kept as it is when it cannot be packed exactly.
+        const forest = bake.scatter && !isPackedZonedForest(bake.scatter)
+            ? packZonedForest(bake.scatter) ?? bake.scatter
+            : bake.scatter;
         return await new Promise((resolve) => {
             const transaction = db.transaction(STORE, 'readwrite');
             transaction.oncomplete = () => resolve(true);
@@ -173,7 +193,7 @@ export async function storeWorldBake(key, bake, options = {}) {
             transaction.onerror = () => resolve(false);
             const store = transaction.objectStore(STORE);
             store.put({
-                relief: bake.relief, textures: bake.textures, scatter: bake.scatter,
+                relief: bake.relief, textures: bake.textures, scatter: forest,
             }, 'data');
             store.put({ key, savedAt: Date.now() }, 'meta');
         });

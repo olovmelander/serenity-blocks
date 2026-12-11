@@ -688,9 +688,11 @@ what fills it. The orbs' icons were decoded on that thread, 160-170 ms of it; th
 on the browser's own threads now (first part): a warm load is 0.13 s shorter, a cold one about
 0.1 s. The icons the game ships are AVIF twins of the PNG masters (second part): 8.7 MB in the
 build where there were 53.3, and a web player's map downloads 4.35 MB for its orbs where it
-downloaded 26.6. Still to do, in the order the profile gives: three's shader builds for what the arrival
-does not show, the world's own making (the reef, the boulders, the shore's field), the
-director's noise bake, the kept bake read on the page's thread.**
+downloaded 26.6. The forest's placements travel as arrays, not as 95,000 objects (third part):
+the kept copy's read holds the page's thread 30 ms where it held it 85, a first launch's
+messages and write 55 ms where they held it 123, and a warm load is 0.03-0.04 s shorter. Still to do,
+in the order the profile gives: three's shader builds for what the arrival does not show, the
+world's own making (the reef, the boulders, the shore's field), the director's noise bake.**
 
 **7. The map's heaviest ground, to 400 fps' worth on High.** Two stretches are over 2.5 ms a frame and
 they are of different kinds (§8). Chapters 3 and 4 (0.16-0.34 of the path, 2.2-2.8 ms) draw 1.8
@@ -3482,6 +3484,106 @@ twin for the map was not made.
 **To read it again:** `node tools/session-1211/imgtools/icon-formats.mjs <src/themes> <out>`
 (sharp installed in that folder), `icon-format-decode-bench.mjs` and `hub-shot.sh <build>
 <profile> <run>` as Electron scripts, `bash tools/session-1211/queue-a4.sh`.
+
+### Step 6, third part: the forest's placements travel as arrays
+
+The profile's row "the kept bake of the world is read from IndexedDB, on the page's thread".
+
+**What it was.** The forest's scatter is 23,798 placements on High, each an object of 26 to 28
+fields with three small arrays in it: 95,193 objects. They make two trips whole, and both are
+the browser's structured clone, which rebuilds every object on the thread that receives it: from
+the bake's worker to the page on a first launch, and into and out of the copy kept across
+launches on every one after. Read by part on a real kept copy
+(`tools/session-1211/idb-read-bench.mjs`): the whole record's read holds the page 55-76 ms; a
+clone of the relief (12.6 MB of typed arrays) is 4 ms, of the textures (12.1 MB) 5-8 ms, of the
+forest's shade (16.8 MB) 3.5 ms, and of the placements 58 ms. The time is the objects, not the
+megabytes.
+
+**What it is now.** The placements travel as columns: one typed array a field (numbers in
+`Float64Array`, the six text fields as a list of their values and an index a tree), 236 bytes a
+tree, 5.6 MB for High (`world/odyssey-forest-wire.js`). The worker packs the forest and hands the
+buffers over; the loader makes the objects and keeps the packed form for the copy it writes; the
+store keeps the forest packed and hands back the forest itself, so nothing outside those three
+files sees a difference. A copy kept before this still reads. The trip is exact or it is not
+taken: the packer learns the fields from the placements (names, order, which trees lack one),
+and a value it has no column for makes it return nothing, and the forest goes as it always did.
+
+**How the objects are made is most of it, and only a cold run shows it.** A load unpacks the
+forest once, before the engine has optimised anything, so each way was timed on a page that had
+never run it (`forest-wire-cold-bench.mjs`, six fresh pages each, the real High forest):
+
+| On the page's thread | ms |
+|---|---:|
+| The browser's clone of the forest as objects (what it was) | 59-85 |
+| The clone of the packed forest | 8 |
+| Unpack: each placement written as one object with its fields spelled out | 3.4-3.9 |
+| Unpack: the fields added one at a time under names read from the columns | 22-24 |
+| Unpack: each placement begun as a copy of a ready one, then written by those names | 49 |
+
+The last way beats the one above it once the engine has warmed to both (16 ms against 25) and
+takes twice as long cold: a loop run again and again says little about one run. So the
+scatter's own fields are spelled out in the module
+(`PLACEMENT_FIELDS`), the loop by name stays for any other shape, and a test fails when the
+scatter's fields and that list part ways.
+
+**Measured** (against the second part's `ody-step14a`, High, 240 Hz, the desktop game's shader
+cache. Two builds of this part: `ody-step15a`, and `ody-step15b` with one small change after
+it, the packed forest held only when a copy will be written. The profiles and the first block
+of loads are `15a`'s, `queue-a5.sh`, runs `l13-*`; the loads in the table are `15b`'s,
+`queue-a7.sh`, runs `l15-*` and `l16-*`).
+
+| The page's thread, in a profiled load | Before, ms | After, ms |
+|---|---:|---:|
+| A launch that has a kept copy: the record's read | 85 | 30 |
+| A first launch: the workers' messages are taken in (the forest's is one of them) | 39 | 10 |
+| A first launch: the copy is written | 84 | 45 |
+
+(`tools/session-1211/prof-incl.mjs` on the four profiles.) What is left of the read is the
+copy of 41 MB of typed arrays and the unpacking, 7 ms under the profiler. The
+page's own report of long frames agrees on the write: 76 and 83 ms of script in the idle
+callback before, 42 ms and under its 50 ms threshold after.
+
+| Load, ms after the click | Before | After |
+|---|---|---|
+| Warm, the map's init (nine launches each, in alternating blocks of three) | 1,277-1,306, median 1,288 | 1,218-1,262, median 1,250 |
+| Warm, the map active | 1,362-1,462, median 1,393 | 1,324-1,439, median 1,356 |
+| Cold, the map active | 2,727, 2,762 | 2,646, 2,733, 2,774 |
+
+The first block, six launches each with `15a`: the init 1,269-1,303 (median 1,279) against
+1,238-1,262 (median 1,246), the map active 1,378-1,400 against 1,325-1,374, and cold 2,563 and
+2,660 against 2,546, 2,644 and 2,703. In both blocks every launch of the new build has a
+shorter init than every launch of the old.
+
+A warm load is 0.03-0.04 s shorter: less than the 55 ms of work taken off the thread, because
+part of the read used to fall while the page waited for the GPU's device (that span was
+192-204 ms in eight of nine launches before and 152-169 ms in all nine after). A cold load is
+unchanged within its spread: the forest arrives while the page waits for the bake, and the copy
+is written while it waits for the compiles. (The cold launch at 2,774 was taken straight after
+a build and the test suite; the two taken in turn with the old build's read 2,646 and 2,733.)
+Frames over 20 ms in the six seconds after a cold reveal: 21 to 23 before (four launches) and
+22 to 27 after (five), where the morning's runs of the two older builds read 20 to 27.
+
+**Checked.** The forest that comes back is the forest that went in: on the real scatter every
+field of every placement, in its order, compared with `Object.is` (so -0 and NaN count), the
+buckets in their order holding the very placements, the floor and the shade byte for byte
+(`tests/unit/odyssey-forest-wire.test.js`, and "difference: none" on the kept High forest in
+`forest-wire-bench.mjs`). The forest's stretch was captured on the three surfaces, each against
+the second part's capture: WebGPU from a fresh bake (the worker's message), the WebGL2 backend
+from the copy that run kept (the record's read; its world step is 347 ms where a bake's is
+1,299), the lowest tier from a fresh bake. The same trees stand in the same places; the grid's
+cells differ by 0.5-1.7 levels, which is the butterflies and the clouds. No console line names a
+bake, an error or a failure in the 24 runs.
+
+**Left here.** The 30 ms left in the read is the typed arrays' own copy. Reading the record in a
+worker and handing the buffers over would take it off the page, at the price of a worker's
+start on every launch; not done. The packing itself runs in the worker and was not tuned.
+
+**To read it again:** `idb-read-bench.mjs`, `forest-wire-bench.mjs` and
+`forest-wire-cold-bench.mjs` as Electron scripts against a served build and a profile that holds
+a kept copy (`--module=<odyssey-forest-wire.js>`), `bash tools/session-1211/queue-a5.sh` and
+`queue-a7.sh`,
+`after-reveal-gaps.mjs`, `console-flags.mjs` and `prof-incl.mjs` on its runs. A kept copy is
+keyed by the build: each build needs a profile of its own to be warm.
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 

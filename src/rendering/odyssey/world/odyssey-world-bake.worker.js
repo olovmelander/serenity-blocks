@@ -25,6 +25,7 @@ import {
 } from './odyssey-world-bake-data.js';
 import { scatterZonedForest } from './odyssey-forest-scatter.js';
 import { bakeForestShadeData } from './odyssey-forest-shade.js';
+import { packZonedForest, packedForestBuffers } from './odyssey-forest-wire.js';
 
 const now = () => performance.now();
 
@@ -55,7 +56,15 @@ self.onmessage = (event) => {
             // ...and the forest's shade on the ground, from the same placements (Act II pass,
             // step 3): ~60 ms, off the critical path, since the world is assembled after the nodes.
             zoned.shade = bakeForestShadeData(zoned.placements, sampler);
-            post('scatter', { zoned }, [zoned.shade.data.buffer, zoned.floor.data.buffer], now() - t0);
+            // The placements travel as columns (odyssey-forest-wire.js, 2026-12-11): as objects the
+            // page's thread spent about 30 ms taking this message in and 84 ms writing the kept
+            // copy from it. The loader unpacks them, and keeps the packed form for the copy it
+            // writes. A forest that cannot be packed exactly goes as it always did.
+            const wire = packZonedForest(zoned);
+            const transfer = wire
+                ? packedForestBuffers(wire)
+                : [zoned.shade.data.buffer, zoned.floor.data.buffer];
+            post('scatter', { zoned: wire ?? zoned }, transfer, now() - t0);
         }
         if (lane === 'sunFields') {
             // The sun march needs the WHOLE plate (and normalises over it), so it stays one job;
