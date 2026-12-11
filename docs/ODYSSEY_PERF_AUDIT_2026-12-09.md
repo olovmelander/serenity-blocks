@@ -668,8 +668,9 @@ event was the map's, 1 s of the page's thread in a 25 s travel; one answer stand
 now, 50 ms at a time, and that is 0.2 s. The seams' stingers' noise beds are made on the
 resting map (sixth part): the frame that crosses into the sea is 9-10 ms of work against 11-12
 and misses one refresh, not two. Still to do, each named there: the rest of that frame (the
-clouds' shadows' picture; doing it ahead slowed the frames after it, so that is not in), the
-herds' shader builds and their models' loads, and the ibex's rocks.**
+clouds' shadows' picture; doing it ahead slowed the frames after it, so that is not in: the
+stamp was caught in a de-optimisation loop, and §14 says what to try first), the herds' shader
+builds and their models' loads, and the ibex's rocks.**
 
 **6. The load.** Warm, the first compiles are the largest part (0.46-0.49 s of 1.3 s); cold, the world
 (0.71-0.95 s) and the compiles (0.61-0.63 s). In order: which pipelines the compile span waits for
@@ -3044,13 +3045,14 @@ a second in the profile against 4.9 (`z3-prof-travel-8a` against `z2-prof-travel
 about a second after the dive, with the laying loop and the stamp both slow in their own code,
 which is what code that is no longer running compiled looks like. The frames' work at the 90th
 percentile rose from 2.4-2.7 ms to 3.0-3.2 over the sea and from 2.7-3.0 to 3.2-3.5 over the
-meadow, and a travel's frames over 6.3 ms from 23-31 to 31-40. The cause was not found: outside
-the game the same module runs at the same speed before and after, kept or not (3.3 ms a second
-in node). A gain of one refresh at one moment is not worth a risk to every frame after it, so
+meadow, and a travel's frames over 6.3 ms from 23-31 to 31-40. The cause was read afterwards
+from the browser's de-optimisation log ("why the attempt at the seam's frame slowed the
+shadows", below); outside the game the same module runs at the same speed before and after,
+kept or not (3.3 ms a second in node). A gain of one refresh at one moment is not worth a risk to every frame after it, so
 none of it is in. The attempt is kept as a patch beside the runs
-(`dive-frame-attempt-2026-12-11.patch`). If it is taken up again: read the browser's own
-de-optimisation log for the stamp first (`--js-flags=--trace-deopt`). The sound's part, which
-touches no drawing code, was then measured alone and is in: the sixth part.
+(`dive-frame-attempt-2026-12-11.patch`). The sound's part, which touches no drawing code, was
+then measured alone and is in: the sixth part. What to do first if the shadows' part is taken
+up again is in the section named above.
 
 **A trap this showed.** A change can leave a frame's work the same at the median and raise it
 for one frame in six: read the 90th percentile per stretch (`travel-work.mjs`) for every build,
@@ -3142,6 +3144,65 @@ tools/session-1210/travel-moment.mjs <runs> --from=5.3 --to=6.1` (the seam's fra
 it, on the profile's clock). When the beds are made: the same launch with `--phases=start
 --cpuprofile=start`, then `prof-find.mjs <run>/start.cpuprofile <build dir>
 odysseyStingerTones`. The queues: `tools/session-1210/queue-z8.sh` and `queue-z9.sh`.
+
+### Step 5: why the attempt at the seam's frame slowed the shadows, and what cures it
+
+Read after the sixth part, so that the next try starts from the cause. Nothing in the game was
+changed by this section: the cure is measured and kept as a patch, not shipped.
+
+**The browser's own log names it.** One travel of each build with the engine's de-optimisation
+log on (runs `z10-deopt2-*`, one launch each; the log slows the page, so these are not timing
+runs). Bail-outs of
+compiled code inside the clouds' shadows' module, over the map's start and the travel:
+
+| Build | Bail-outs in the module | Of them in the stamp (one cloud's shadow laid) |
+|---|---|---|
+| Main's code (`ody-step10b`) | 28 | 1 ("wrong map", in fully optimised code) |
+| The attempt (`ody-step8a`) | 1,042 | **1,002**: 605 at one read and 397 at another |
+| The attempt, the stamp entered only for a cloud that throws a shadow (`ody-step11x`) | 1,098 | 1,054, at the same two reads |
+| **The attempt, its new constant kept out of the constants object (`ody-step11y`)** | **11** | **1, as on main** |
+
+Every place that loops in the attempt is at, or one step after, a read of the module's frozen
+object of constants (`CLOUD_SHADOWS`; the stamp's two are `C.level` and the line that reads
+`C.across`), each time "insufficient type feedback for generic named access" in code of the
+engine's middle tier, which is thrown away and compiled again without what it lacked. The
+attempt had added one field to that object (`keep: 0.5`, between two others). With the same
+number kept in a constant of its own beside the object, and the object as main has it, nothing
+loops. Why one more field does this to the engine
+was not looked into; the first guess (the stamp compiled while only its early return had ever
+run) was tested and is wrong, which is the third row.
+
+**The cure, timed** (`ody-step11y` against `ody-step10b`, three launches each on `p-s9`,
+`z11-*` and `z9-*`). The seam's frame: 6.4, 7.1 and 7.3 ms of work against 9.1, 9.4 and 10.0.
+At 240 Hz it still misses one refresh; its work is now under the 8.3 ms of a 120 Hz refresh,
+which main's is not. The frames' work on the rest of the travel is the same (median and 90th
+percentile 1.4-1.5 and 1.9-2.0 ms in the lava, 1.8-1.9 and 2.4 in the sea, 2.2 and 2.8 over the
+meadow), and the stamp is on the stack for 69 ms of a profiled travel, as on main (57-68).
+**Not shipped here:** it changes when the shadows' picture is drawn, so it wants its captures on
+both backends and on the lowest tier, the attempt's tests carried over, and more than the hour
+that was left. The patch, against main after the sixth part, is beside the runs
+(`seam-frame-shadows-constant-outside-2026-12-11.patch`).
+
+**The rule this leaves:** do not add a field to a frozen object of constants that hot code
+reads, in a change whose point is speed, without reading this log; a new constant can stand
+beside the object. Main's code has no such loop anywhere on this travel: in its whole log no
+place bails out more than 83 times (the most are loops that bake a texture once), and the most
+in the world's own code is 31.
+
+**Also seen on main, small.** The shadows' `update` bails out where it marks the picture new
+(`tex.needsUpdate = true`) once for every finished picture, 17-18 times a travel, in optimised
+code that is left in place and so never learns it. A function that sorts the creatures' places
+does the same 31 and 10 times. Neither is worth a change by itself.
+
+**To read it again:** the travel as in the first part, with `no-sandbox` and `js-flags=--trace-deopt
+--trace-deopt-verbose --redirect-code-traces` added to its `--chromeSwitch=` list. Each process
+then writes `code-<pid>-<n>.asm` into the folder the launch runs in, which is the work tree:
+**move them out before anything is staged.** (`--redirect-code-traces-to=<one file>` does not
+work here: every process writes the one file and the page never comes up; that was
+`tools/session-1210/queue-z10.sh`.) The largest file is the page's. Then `node
+tools/session-1210/deopt-top.mjs <log> <build dir>` (the places that bail out most) and
+`deopt-at.mjs <log> <build dir> odyssey-gameplay-reveal <line> <column from> <column to>` (one
+span of a built file, by function, place and reason).
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 
