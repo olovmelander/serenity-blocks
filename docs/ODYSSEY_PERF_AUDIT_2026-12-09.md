@@ -692,11 +692,15 @@ downloaded 26.6. The forest's placements travel as arrays, not as 95,000 objects
 the kept copy's read holds the page's thread 30 ms where it held it 85, a first launch's
 messages and write 55 ms where they held it 123, and a warm load is 0.03-0.04 s shorter. The
 mountain's sculpt plate bakes in a worker of its own from eight processors up (fourth part): a
-first launch is 0.15 s shorter, and what it waits for now is the forest's chain. Still to do,
-in the order the profiles give. For a first launch: the hand-over from the relief's bands to the
-forest's job, the forest's scatter, and the page's wait for the bake. For every launch: three's
-shader builds for what the arrival does not show, the world's own making (the reef, the
-boulders, the shore's field), the director's noise bake.**
+first launch is 0.15 s shorter, and what it waits for now is the forest's chain. The relief's
+bands hand the heights to the forest's worker themselves, where the page stood between them,
+and the relief is cut in six bands from twelve processors up (fifth part): a first launch is
+0.13-0.19 s shorter on the dev machine, 0.09 s with twelve processors, and the same as before
+with fewer. Still to do, in the order the profiles give. For a first launch: the forest's
+scatter and the sculpt plate, which now land together 1.1 s after the bake begins, and the
+page's wait for the bake. For every launch: three's shader builds for what the arrival does
+not show, the world's own making (the reef, the boulders, the shore's field), the director's
+noise bake.**
 
 **7. The map's heaviest ground, to 400 fps' worth on High.** Two stretches are over 2.5 ms a frame and
 they are of different kinds (§8). Chapters 3 and 4 (0.16-0.34 of the path, 2.2-2.8 ms) draw 1.8
@@ -3724,6 +3728,147 @@ warm), `queue-b1-a11.sh` and `queue-b1-a13.sh` (confined; `affinity-run.mjs <mas
 `queue-b1-a12.sh` (the bands), `queue-b1-a14.sh` (the final build); the bake's lines are in each
 run's `feel.json` under `console`; `idb-bake-hash.mjs` as an Electron script against a profile
 that holds a kept copy.
+
+### Step 6, fifth part: the relief's bands hand the heights to the forest's worker themselves
+
+The profile's row "a first launch waits for the world's bake", where the fourth part left it:
+whether the hand-over between the relief's bands and the forest's job is what the bake waits for.
+
+**What it was.** The forest and the sun's fields are computed on the whole relief. The relief is
+baked as row bands, each in a worker; every band went to the page, the page merged them, and
+then it posted the two jobs, each with a copy of the merged heights, back to two of those
+workers. To see who waited for whom, the bake's messages were stamped on the clock the page
+shares with its workers (`performance.timeOrigin + performance.now()`): when a job began, when
+its result left the worker, when the page took it in. Read with the fourth part's code and the
+stamps (`ody-step16c`; four first launches at three bands and two at eight, `queue-b1-a16.sh`,
+runs `l25-*`):
+
+| ms after the bake began | Three bands | Eight bands |
+|---|---|---|
+| The jobs begin in the workers | 52-73 | 75-102 |
+| A band's work | 262-335 | 124-187 |
+| The last band's rows leave its worker | 382-407 | 263-288 |
+| The page takes them in | 435-474 | 465-491 |
+| The forest's job begins | 438-477 | 469-494 |
+| The forest's work | 812-870 | 838-841 |
+| The forest is in | 1,278-1,345 | 1,307-1,335 |
+
+The page takes the bands in 0.44-0.49 s after the bake began whenever they are done: that is
+when it comes up from the renderer's step and the creates. With three bands the forest's job
+began 56-87 ms after the last band had left its worker (a band's message waited 53-130 ms for
+the page); with eight bands the relief was done 0.12 s sooner and the job began no sooner,
+0.2 s after it could have. That is why more bands gave nothing in the fourth part.
+
+**What it is now.** The bands' workers hand the heights to each other. The page joins each
+band's worker to the two that owe a job with a `MessageChannel`, and posts every band's worker
+one message: its rows to bake, its ports, and, for band 0's worker, "then the sun's fields on
+the whole relief", for band 1's, "then the forest". A worker bakes its band, sends a copy of
+the height rows down each port (the band itself still goes to the page whole), and a worker
+that owes a job starts it when it holds every band's rows, its own and the others'
+(`mergeReliefMirror` builds from them the mirror the page's merge builds; a test holds the two
+byte-equal whatever order the rows come in). The page still merges the bands, for its own
+mirror and the height texture, and nothing waits for it; it no longer copies the merged heights
+twice (4.2 MB each) for the two jobs. With one band (`?odysseyBakeBands=1`) the one worker
+plants the forest and then bakes the sun's fields, as the page had it do. `?odysseyBakeViaPage=1`
+is the way it was. The stamps stay: the bake's result carries its timeline and the board's
+`world-bake landed` trace line prints it.
+
+And the relief is cut in six bands where there are twelve processors or more (two under eight
+and three from eight, as before): with the hand-over, more bands show. "The band count" below
+has the measurements.
+
+**Measured** (against the fourth part's `ody-step16b`, High, 240 Hz, the desktop game's shader
+cache; first launches, the builds in turn, every launch on a new profile; the whole machine,
+32 processors. Two builds of this part: `ody-step17a`, the hand-over with the band count as it
+was and given by hand, and `ody-step17b`, the final one. `queue-b1-a17.sh`, runs `l26-*`, four
+each; `queue-b1-a21.sh`, runs `l28-*`, six each).
+
+| A first launch: the map active, ms after the click | Before (`16b`) | After |
+|---|---|---|
+| First block: the hand-over alone, three bands (`17a`) | 2,516, 2,586, 2,605, 2,613 | 2,510, 2,516, 2,527, 2,566 |
+| First block: the hand-over, six bands | | 2,394, 2,396, 2,411, 2,445 |
+| First block: the hand-over, eight bands | | 2,306, 2,363, 2,381, 2,393 |
+| Second block: the final build (`17b`: six bands here) | 2,535, 2,536, 2,539, 2,552, 2,560, 2,618 | 2,370, 2,388, 2,402, 2,421, 2,443, 2,444 |
+| Second block: the bake has landed, after it began | 1,272-1,327 | 1,114-1,146 |
+| Second block: the world step | 1,075-1,137 | 920-1,009 |
+
+A first launch on this machine is 0.13 s shorter by the second block's medians (2,546 against
+2,412) and 0.19 s by the first's (2,596 against 2,404), and in both every launch of the new is
+shorter than every launch of the old. The hand-over alone, at three bands, is 0.07 s (medians
+2,596 and 2,522). In the final build's six launches the forest's job began 273-290 ms after the
+bake did, 1-2 ms after the last band was done; the page took that band in at 423-496 ms, as
+late as it always did, and nothing waited for it. A launch that has a kept copy starts no
+worker and is unchanged: the init 1,274, 1,277 and 1,307 ms before, 1,250, 1,302 and 1,316
+after (three launches each, in turn).
+
+**The band count, and smaller machines.** The same builds with the game confined to some of
+the machine's processors, as in the fourth part (`affinity-run.mjs`; the page reads the whole
+machine's count whatever the confinement, so the band count was given by hand, and the sculpt
+plate has its worker in every row, which under eight processors the game would not give it).
+First launches in turn, three to eight a cell (`queue-b1-a18.sh`, `-a19.sh`, `-a20.sh`, runs
+`l27-*`). Medians of the map active, ms; the number of launches in brackets:
+
+| The game confined to | Before (`16b`) | The hand-over, same bands | Other band counts, with the hand-over |
+|---|---|---|---|
+| 2 cores of two threads, 2 bands | 4,110 (3) | 4,152 (3) | |
+| 4 cores, 2 bands | 3,110 (8) | 3,131 (8) | |
+| 6 cores, 2 bands | 2,468 (3) | 2,464 (3) | |
+| 4 cores of two threads: 8 processors, 3 bands | 2,724 (6) | 2,708 (6) | four 2,705 (6), six 2,743 (3) |
+| 6 cores of two threads: 12 processors, 3 bands | 2,444 (3) | 2,413 (6) | four 2,381 (6), six 2,353 (6) |
+| 8 cores of two threads: 16 processors, 3 bands | 2,446 (3) | 2,369 (3) | six 2,255 (6), eight 2,241 (6) |
+| 12 cores of two threads: 24 processors | | | six 2,405 (4), eight 2,403 (4) |
+| The whole machine: 32 processors, 3 bands (the first block above) | 2,596 (4) | 2,522 (4) | six 2,404 (4), eight 2,372 (4) |
+
+Under twelve processors nothing changes that these launches can show, and the stamps say why.
+On 4 cores the last band is done 0.95-1.16 s after the bake began and the page took the bands
+in within 23 ms: its busy stretch is long over, so there was no wait to take away (the same on
+2 cores of two threads, within 1 ms, and on 6 cores, within 34). On 8 processors, at three
+bands, the last band is done at 504-552 ms and the page took the bands in within 50 ms; at four
+and at six bands the relief is done at most 0.05 s sooner (457-512 and 461-551 ms), since the
+bands take turns on the same processors, and the forest's own work is that much longer
+(1.00-1.07 s against 0.95-1.06). From twelve processors up the bands have processors of their
+own, and six are ahead of three: at twelve the last band is done at 282-325 ms against 371-423
+and a first launch is 0.06 s shorter (the bake landed at 1,194-1,253 ms against 1,240-1,301);
+at sixteen, 258-293 against 382-393 and 0.11 s (1,093-1,117 against 1,178-1,244); on the whole
+machine 0.12 s. Eight bands are no better than six at sixteen or at twenty-four, and 0.03 s
+better at thirty-two on four launches each: not worth two more workers. So: six from twelve,
+three from eight, two below (`defaultBandCount`; a test holds it at 2, 4, 6, 8, 11, 12, 16
+and 32 processors). (The rows compare within the row only: they were read at different hours.)
+
+**Checked.** The bake is the same bake at every band count. The copy a first launch keeps was
+read out of nine profiles and hashed array by array (`idb-bake-hash.mjs`; `hash-profiles.sh`):
+three of `16b` (three bands twice, two bands), two of the final build (six bands), four of
+`17a` (two, three, four and eight bands). 107 arrays each, none differs. The world was captured
+with the final build on the profile the fourth part's captures were taken on, its first run
+there a fresh bake through the hand-over: five stops on WebGPU, the forest's stop and the
+summit's on the WebGL2 backend and on the lowest tier (which bakes afresh too, a smaller
+relief in six bands), each against the fourth part's capture: the same mountain, the same
+trees and boulders in the same places; what differs is the butterflies, the leaves in the air
+and the birds. (Captures on never-used profiles, each a fresh bake on its own backend, show
+the same world framed without the map's header and panel.) No console line names a bake, an
+error or a failure in this part's 142 runs. The hand-over has a test file of its own
+(`tests/unit/odyssey-world-bake-handover.test.js`, real bakes and real ports: a band sends its
+rows down every port; a job begins only when the last band is in, and its bytes equal the
+direct bake's; one band plants the forest and then bakes the sun's fields; rows that do not
+cover the plate are reported as an error, which sends the bake to the page's thread), beside
+the loader's (one message a worker, its ports in the transfer list and joined as said; through
+the page as before; no forest to plant; the band counts).
+
+**Left here.** The forest and the sculpt plate now land together: the forest 1,117-1,146 ms
+after the bake began (the bands' 0.2 s, then 0.84-0.86 s of scatter in one worker, not
+profiled), the sculpt plate at 1,033-1,094 ms (0.95-1.01 s of work; it is computed texel by
+texel and could be cut in bands as the relief is). The next 0.1 s of a first launch needs both
+shortened. The bands are uneven, 148-217 ms in one launch (the rows over the mountain cost
+more); strips dealt out in turn would even them, for 0.05 s at most by those times. And the
+page still
+waits: the world step is 0.92-1.01 s where a launch with a kept copy takes 0.28-0.31 s for it.
+
+**To read it again:** `bash tools/session-1211/queue-b1-a16.sh` (the stamps before the change),
+`queue-b1-a17.sh` and `queue-b1-a21.sh` (the builds in turn), `queue-b1-a18.sh`, `-a19.sh` and
+`-a20.sh` (confined; `queue-b1-aff.sh <mask> <build> <profile> <run>`); `bake-timeline.mjs
+<runs>` prints a launch's stamps as a table and `cold-summary.mjs <run prefix>` a group's
+launches; `hash-profiles.sh <build> <profiles>` hashes kept copies. The probe keeps the whole
+`world-bake landed` line now (6,000 characters; it kept 300).
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 

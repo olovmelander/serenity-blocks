@@ -175,6 +175,30 @@ export function mergeReliefBands(bands, reliefRes) {
     };
 }
 
+/**
+ * The height mirror alone, from the bands' `total` rows (any order): what a worker that owes a
+ * job on the whole relief builds from its own band and the rows the other bands' workers send
+ * it. The same rows in the same places as {@link mergeReliefBands} lays them.
+ * @param {Array<{total: Float32Array, jStart: number}>} parts
+ * @param {number} reliefRes
+ * @returns {{total: Float32Array, res: number, step: number, origin: number}}
+ */
+export function mergeReliefMirror(parts, reliefRes) {
+    const total = new Float32Array(reliefRes * reliefRes);
+    let rows = 0;
+    for (const part of parts) {
+        total.set(part.total, part.jStart * reliefRes);
+        rows += part.total.length / reliefRes;
+    }
+    if (rows !== reliefRes) throw new Error(`[world-bake] the relief's bands cover ${rows} rows of ${reliefRes}`);
+    return {
+        total,
+        res: reliefRes,
+        step: RELIEF_EXTENT / (reliefRes - 1),
+        origin: -RELIEF_EXTENT / 2,
+    };
+}
+
 /** Row ranges for `count` bands over `reliefRes` rows (last band takes the remainder). */
 export function reliefBandRanges(reliefRes, count) {
     const per = Math.ceil(reliefRes / count);
