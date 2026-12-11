@@ -690,9 +690,13 @@ on the browser's own threads now (first part): a warm load is 0.13 s shorter, a 
 build where there were 53.3, and a web player's map downloads 4.35 MB for its orbs where it
 downloaded 26.6. The forest's placements travel as arrays, not as 95,000 objects (third part):
 the kept copy's read holds the page's thread 30 ms where it held it 85, a first launch's
-messages and write 55 ms where they held it 123, and a warm load is 0.03-0.04 s shorter. Still to do,
-in the order the profile gives: three's shader builds for what the arrival does not show, the
-world's own making (the reef, the boulders, the shore's field), the director's noise bake.**
+messages and write 55 ms where they held it 123, and a warm load is 0.03-0.04 s shorter. The
+mountain's sculpt plate bakes in a worker of its own from eight processors up (fourth part): a
+first launch is 0.15 s shorter, and what it waits for now is the forest's chain. Still to do,
+in the order the profiles give. For a first launch: the hand-over from the relief's bands to the
+forest's job, the forest's scatter, and the page's wait for the bake. For every launch: three's
+shader builds for what the arrival does not show, the world's own making (the reef, the
+boulders, the shore's field), the director's noise bake.**
 
 **7. The map's heaviest ground, to 400 fps' worth on High.** Two stretches are over 2.5 ms a frame and
 they are of different kinds (§8). Chapters 3 and 4 (0.16-0.34 of the path, 2.2-2.8 ms) draw 1.8
@@ -3584,6 +3588,142 @@ a kept copy (`--module=<odyssey-forest-wire.js>`), `bash tools/session-1211/queu
 `queue-a7.sh`,
 `after-reveal-gaps.mjs`, `console-flags.mjs` and `prof-incl.mjs` on its runs. A kept copy is
 keyed by the build: each build needs a profile of its own to be warm.
+
+### Step 6, fourth part: the mountain's sculpt plate bakes in a worker of its own
+
+The profile's row "a first launch waits for the world's bake".
+
+**What it was.** A launch that has no kept copy of the world's bake (the first, and the first
+after an update) makes the bake in workers, and the world's making waits for them: the world
+step is 1.26-1.28 s of a 2.7 s load, where a launch with a kept copy takes 0.3 s for it. The probe
+keeps the bake's own report now (the `world-bake landed` line: when it landed, and each lane's
+time), and the report names the lane the page waited for (`ody-step15b`, four first launches):
+
+| Lane | ms |
+|---|---:|
+| The relief, three bands at once | 253-313 each |
+| The sun's fields, after the relief | 303-311 |
+| The forest, after the relief | 768-837 |
+| The four plates that depend on nothing, in a row in one worker: the ground's atlas 20-29, the detail 124-144, the macro 371-412, the mountain's sculpt plate 855-921 | 1,420-1,474 |
+| **The bake has landed, after it began** | **1,476-1,533** |
+
+The plates' worker was the last in, a quarter of a second after the forest, and the sculpt
+plate was more than half of it. The four depend on nothing and not on one another: they ran in
+a row because one worker held them.
+
+**What it is now.** The sculpt plate (with the tarn's and the north lake's plates, which ride on
+its record) is baked by a worker of its own, started with the others (`lane: 'sculpt'`; the
+plates' worker is told to leave it). The other three take 571-610 ms together, the sculpt plate
+923-1,032 ms, and the bake waits for the forest's chain instead. Machines that report fewer than
+eight processors keep the four in one worker, as before: see "Smaller machines" below.
+
+**Measured** (against the third part's `ody-step15b`, High, 240 Hz, the desktop game's shader
+cache; first launches, the two builds in turn, every launch on a new profile. Two builds of this
+part: `ody-step16a`, which gave the sculpt plate its worker from four processors up, and
+`ody-step16b`, from eight, which is the same thing on this machine. Three blocks:
+`queue-b1-a10.sh` with `16a`, runs `l18-*`; `queue-b1-a14.sh` and `queue-b1-a15.sh` with `16b`,
+runs `l22-*` and `l23-*`).
+
+| A first launch: the map active, ms after the click | Before | After |
+|---|---|---|
+| First block, four each | 2,668, 2,685, 2,718, 2,723 | 2,464, 2,510, 2,538, 2,541 |
+| Second block, three each | 2,607, 2,641, 2,798 | 2,564, 2,593, 2,603 |
+| Third block, six each | 2,683, 2,735, 2,737, 2,765, 2,790, 2,815 | 2,556, 2,570, 2,598, 2,615, 2,618, 2,637 |
+| All thirteen: the median | 2,723 | 2,570 |
+| The bake has landed, after it began | 1,343-1,562 | 1,206-1,324 |
+| The world step | 1,161-1,368 | 1,058-1,163 |
+
+A first launch is 0.15 s shorter by the medians (0.18, 0.05 and 0.14 s in the three blocks), and
+within each block every launch of the new build is shorter than every launch of the old. The
+second block's gap is the smallest because two of its old launches baked the sculpt plate in
+0.73 and 0.77 s, where the other eleven took 0.84-0.92: in the row it is the plate whose time
+moves most. Apart it takes longer than in the row, 0.92-1.03 s (likely because nothing has
+warmed the engine to the noise the plates share; not measured), and still lands before the
+forest. A launch that has a kept copy starts no worker and is unchanged: the init 1,247-1,279
+before and 1,243-1,295 after with `16a` (six launches each, in alternating blocks), and
+1,259-1,290 in three launches of `16b`.
+
+**Smaller machines.** One more worker is one more thing for the processors to share, so the
+same two builds were run with the game confined to some of the machine's processors
+(`affinity-run.mjs`: the launcher confines itself and then starts the game, so every process of
+the game is born confined; the file server is not). The page reads the whole machine's count
+whatever the confinement, so the band count a smaller machine would pick was given by hand
+(`?odysseyBakeBands=2` under eight processors), and in every row the new build had the sculpt
+plate apart. Three first launches each, in turn (`queue-b1-a11.sh` and `queue-b1-a13.sh`, runs
+`l19-*` and `l21-*`):
+
+| The game confined to | Relief bands | Before: the map active, ms | With the sculpt plate apart |
+|---|---:|---|---|
+| 2 cores | 2 | 5,680, 5,918, 6,119 | 6,056, 6,086, 6,100 |
+| 2 cores, two threads each | 2 | 4,129, 4,152, 4,199 | 4,053, 4,120, 4,135 |
+| 4 cores | 2 | 3,110, 3,115, 3,148 | 3,081, 3,094, 3,132 |
+| 6 cores | 2 | 2,404, 2,431, 2,456 | 2,418, 2,441, 2,452 |
+| 4 cores, two threads each | 3 | 2,831, 2,861, 2,923 | 2,648, 2,661, 2,700 |
+| 6 cores, two threads each | 3 | 2,616, 2,664, 2,748 | 2,399, 2,422, 2,514 |
+| The whole machine: 16 cores, two threads each (the blocks above) | 3 | 2,607-2,815, median 2,723 | 2,464-2,637, median 2,570 |
+
+From eight processors up it is 0.15-0.24 s. Under eight it gives nothing and costs nothing
+that shows, for two reasons the lanes' times give. At two and four cores the lanes take turns
+and each one's own time stretches (at four cores a band's worker takes 0.75-0.91 s where it
+takes 0.32 on the whole machine, and the sculpt plate alone 1.45-1.83 s where it takes 1.0), so
+the bake lands when its work is done however the work is cut: 2.00-2.06 s after it began
+before, 1.94-2.02 s after. And at six cores, with the relief in two bands, the forest's chain is
+as long as the four plates in a row: the bake landed at 1,451-1,456 ms before and 1,413-1,426
+after. So the rule is the one the bands already follow: from eight processors the sculpt plate
+has its own worker, under eight it stays with the others (`request.sculptApart ?? cores >= 8`;
+a test holds the rule at 2, 4, 6, 8 and 32).
+
+(Seen in passing, not looked into: confined to six cores of one thread each, this machine loads
+faster than with all of itself, 2.40-2.46 s against 2.61-2.82, and it is the compiles, 0.40-0.42
+s against 0.52-0.57. The numbers in a row above compare within the row only.)
+
+**What a first launch waits for now, and why more bands do not help.** The bake lands when the
+forest does: the relief's bands, then the forest's 789-852 ms. The relief is cut in three bands
+on this machine, a choice of August, when the plates' lane hid whatever more bands could give;
+so the band count was read again with the sculpt plate apart (`queue-b1-a12.sh`, runs `l20-*`,
+three first launches each, in turn):
+
+| Relief bands | A band's worker, ms | The bake has landed, ms | The map active, ms |
+|---:|---|---|---|
+| 3 | 320-329 | 1,265, 1,298, 1,321 | 2,491, 2,579, 2,604 |
+| 4 | 277-290 | 1,290, 1,304, 1,322 | 2,570, 2,602, 2,603 |
+| 6 | 204-213 | 1,259, 1,276, 1,322 | 2,561, 2,590, 2,636 |
+| 8 | 183-186 | 1,126, 1,274, 1,307 | 2,429, 2,577, 2,589 |
+
+The bands finish 0.14 s sooner at eight than at three and the bake lands no sooner (but for one
+launch in twelve). What the forest's job waits for after the
+bands is therefore not the bands' own work. Their results go to the page's thread, which merges
+them and posts the forest's job and the sun's, and the page is making the renderer and
+chapter 1 just then (the renderer's step and the creates', about 0.2 s each). Whether that
+hand-over is the wait is the next thing to measure; the band count stays at three.
+
+**Checked.** The bake is the same bake: the copy a first launch keeps was read out of six
+profiles (two launches of the old build, two of `16a`, two of `16b`) and hashed array by array
+(`idb-bake-hash.mjs`): 107 arrays (the relief, the sun's fields, the atlas and its four fields,
+the detail, the sea's lace, the macro, the sculpt plate, the tarn, the lake, the forest's
+columns and buckets), none differs. The world was captured with `16a` from a fresh bake at five
+stops on WebGPU, and at the forest's stop and the summit's on the WebGL2 backend and on the
+lowest tier, each against the third part's capture: the same mountain, the same trees and
+boulders in the same places; what differs between two launches is the butterflies, the leaves
+in the air and the birds. No console line names a bake, an error or a failure in the 92 runs. The worker's lanes
+have a test of their own now (`tests/unit/odyssey-world-bake-worker.test.js`: which stages
+each lane posts, the sculpt plate's three buffers in its transfer list, an error reported as an
+error), beside the loader's (the lanes started, the plate that lands is the sculpt lane's, every
+worker stopped).
+
+**Left here.** A first launch waits for the forest's chain: the relief's bands, the hand-over,
+the scatter (0.8 s in one worker, not profiled yet). When that chain is shorter than a second
+the sculpt plate is last again: it is computed texel by texel and could be cut in bands as the
+relief is. And while the bake is out the page waits: the world step is 1.06-1.16 s where a
+launch with a kept copy takes 0.3 s for it, so about 0.8 s of a first launch is the page
+waiting. The post chain and the director come after the world step; whether they need the
+world, and so could be made in that wait, was not read.
+
+**To read it again:** `bash tools/session-1211/queue-b1-a10.sh` (the two builds, cold and
+warm), `queue-b1-a11.sh` and `queue-b1-a13.sh` (confined; `affinity-run.mjs <mask> <command>`),
+`queue-b1-a12.sh` (the bands), `queue-b1-a14.sh` (the final build); the bake's lines are in each
+run's `feel.json` under `console`; `idb-bake-hash.mjs` as an Electron script against a profile
+that holds a kept copy.
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 

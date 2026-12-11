@@ -160,8 +160,9 @@ export function bakeWorldSync({
  * still be in flight). Prefer module Workers, after the copy kept across launches if a production
  * build has one; otherwise (or on any worker failure) the synchronous twin runs on the first await
  * of any stage.
- * @param {{reliefRes: number, shadowRes: number, forceSync?: boolean, cache?: boolean}} request
- *   `cache: false` bakes afresh and keeps nothing
+ * @param {{reliefRes: number, shadowRes: number, forceSync?: boolean, cache?: boolean, sculptApart?: boolean}} request
+ *   `cache: false` bakes afresh and keeps nothing; `sculptApart` gives the sculpt plate a
+ *   worker of its own or not (left out: wherever there are eight processors)
  * @param {{store?: {read: Function, write: Function}|null, fingerprint?: string|null, graceMs?: number, whenIdle?: Function}} [env]
  *   seams for tests: the kept copy (null for none), what it is keyed by, how long its answer is
  *   waited for, and when a fresh bake is written to it
@@ -388,13 +389,24 @@ function bakeWorld(request, key, env) {
             if (bandIndex === 1 && worker) scatterWorker = worker;
         });
 
-        // Lane N+1 — the three plates that depend on nothing.
-        spawn({ lane: 'plates' }, undefined, (msg) => {
+        // Lanes N+1 and N+2 — the plates that depend on nothing. THE SCULPT PLATE HAS A WORKER OF
+        // ITS OWN (2026-12-11). In one worker the four ran in a row (atlas 27 ms, detail 135,
+        // macro 398, sculpt 895 on the dev machine), and that lane was the last to land on a first
+        // launch: 1.5 s after the bake began, where the forest was in at 1.24. Apart, the longer of
+        // the two takes about a second, and the bake waits for the forest's chain instead: a first
+        // launch is 0.2 s shorter. That holds from eight processors up (measured with the game
+        // confined to 4 cores of two threads, 6 of two, and the whole 16). Below eight the relief
+        // is cut in two bands, the forest's chain is then as long as the four plates in a row, and
+        // the worker more gave nothing at 2, 4 or 6 cores: there they stay together.
+        const onPlate = (msg) => {
             if (!['atlas', 'detail', 'macro', 'summit'].includes(msg.stage)) return;
             ms[msg.stage] = msg.ms;
             plates[msg.stage] = msg[msg.stage];
             resolveTexturesWhenComplete();
-        });
+        };
+        const sculptApart = request.sculptApart ?? cores >= 8;
+        spawn({ lane: 'plates', sculpt: !sculptApart }, undefined, onPlate);
+        if (sculptApart) spawn({ lane: 'sculpt' }, undefined, onPlate);
 
         Promise.all([relief.promise, textures.promise, scatter.promise]).then(() => {
             if (failed || settled) return;

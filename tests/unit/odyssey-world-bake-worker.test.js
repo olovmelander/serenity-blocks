@@ -1,0 +1,99 @@
+// The boot bake's worker, lane by lane (perf audit 2026-12, step 6). The bytes are pinned by the
+// golden suite through the synchronous twin; here the bakes are stand-ins, and what is pinned is
+// which lane sends what: on a first launch the four plates in one worker were the last lane to
+// land, so the sculpt plate can be asked for apart, and then no plate may be baked twice or left
+// out.
+
+import {
+    afterEach, beforeEach, describe, expect, it, vi,
+} from 'vitest';
+
+const baked = [];
+const plate = (name) => () => { baked.push(name); return { data: new Uint16Array(4) }; };
+
+vi.mock('../../src/rendering/odyssey/world/odyssey-world-bake-data.js', () => ({
+    bakeReliefData: (res) => {
+        baked.push('relief'); return {
+            data: new Uint16Array(4), total: new Float32Array(4), res, step: 1, origin: 0,
+        };
+    },
+    bakeReliefBand: (res, jStart, jEnd) => {
+        baked.push('band'); return {
+            jStart, jEnd, data: new Uint16Array(4), total: new Float32Array(4),
+        };
+    },
+    bakeGroundSunFieldsData: () => { baked.push('sunFields'); return { data: new Uint16Array(4) }; },
+    bakeGroundAtlasData: () => {
+        baked.push('atlas');
+        return { data: new Uint16Array(4), fields: [new Float32Array(2)] };
+    },
+    bakeDetailNormalData: plate('detail'),
+    bakeSeaLaceData: plate('lace'),
+    bakeMacroData: plate('macro'),
+    bakeSculptPlateData: () => {
+        baked.push('sculpt');
+        return { data: new Uint16Array(4), tarn: { data: new Uint16Array(4) }, lake: { data: new Uint16Array(4) } };
+    },
+    makeReliefSampler: () => ({}),
+}));
+
+/** Run one job in a fresh worker scope; the messages it posted, with their transfer lists. */
+async function runJob(job) {
+    const posted = [];
+    const scope = { onmessage: null, postMessage: (msg, transfer) => posted.push({ msg, transfer }) };
+    vi.stubGlobal('self', scope);
+    vi.resetModules();
+    await import('../../src/rendering/odyssey/world/odyssey-world-bake.worker.js');
+    scope.onmessage({ data: job });
+    return posted;
+}
+const stages = (posted) => posted.map((p) => p.msg.stage);
+
+describe('the boot bake worker\'s lanes', () => {
+    beforeEach(() => { baked.length = 0; });
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it('the plates lane bakes all four plates when it is the only one', async () => {
+        const posted = await runJob({ lane: 'plates' });
+        expect(stages(posted)).toEqual(['atlas', 'detail', 'macro', 'summit', 'done']);
+        expect(baked).toEqual(['atlas', 'detail', 'lace', 'macro', 'sculpt']);
+        // The sculpt plate hands over its own buffer and the two waters' riding on it.
+        const summit = posted.find((p) => p.msg.stage === 'summit');
+        expect(summit.transfer).toEqual([
+            summit.msg.summit.data.buffer, summit.msg.summit.tarn.data.buffer, summit.msg.summit.lake.data.buffer,
+        ]);
+        expect(posted.at(-1).msg).toMatchObject({ stage: 'done', lane: 'plates' });
+    });
+
+    it('told the sculpt plate bakes apart, the plates lane leaves it out and its own lane bakes it', async () => {
+        const plates = await runJob({ lane: 'plates', sculpt: false });
+        expect(stages(plates)).toEqual(['atlas', 'detail', 'macro', 'done']);
+        expect(baked).toEqual(['atlas', 'detail', 'lace', 'macro']);
+
+        baked.length = 0;
+        const sculpt = await runJob({ lane: 'sculpt' });
+        expect(stages(sculpt)).toEqual(['summit', 'done']);
+        expect(baked).toEqual(['sculpt']);
+        const summit = sculpt[0];
+        expect(summit.msg.summit.tarn.data).toBeInstanceOf(Uint16Array);
+        expect(summit.transfer).toHaveLength(3);
+        expect(Number.isFinite(summit.msg.ms)).toBe(true);
+        expect(sculpt.at(-1).msg).toMatchObject({ stage: 'done', lane: 'sculpt' });
+    });
+
+    it('a band lane bakes its band and nothing else', async () => {
+        const posted = await runJob({
+            lane: 'reliefBand', reliefRes: 8, jStart: 2, jEnd: 4,
+        });
+        expect(stages(posted)).toEqual(['reliefBand', 'done']);
+        expect(baked).toEqual(['band']);
+    });
+
+    it('a lane that throws says so, and sends no stage it did not bake', async () => {
+        // The forest's scatter (the real one) cannot read options that are not there.
+        const posted = await runJob({ lane: 'scatter', relief: null, scatter: null });
+        expect(stages(posted)).toEqual(['error']);
+        expect(posted[0].msg).toMatchObject({ stage: 'error', lane: 'scatter' });
+        expect(typeof posted[0].msg.message).toBe('string');
+    });
+});
