@@ -15,7 +15,10 @@ import {
     odysseyWorldRelief,
 } from './odyssey-world-height.js';
 import { bakeSculptPlateData, bakeTarnPlateData } from './odyssey-world-bake-data.js';
-import { buildTarnSurface, TARN_SURFACE } from './odyssey-tarn-surface.js';
+import {
+    bakeDrawnWaterSheets, buildNorthLakeSurface, buildTarnSurface, drawnWaterSheetBuffers, drawnWaterSheetsFit,
+    isDrawnWaterSheets, TARN_SURFACE,
+} from './odyssey-tarn-surface.js';
 import { scatterZonedForest } from './odyssey-forest-scatter.js';
 import { getOdysseyPathPointAt, getOdysseyWorldRailPointAt } from '../path-utils.js';
 
@@ -162,6 +165,51 @@ describe('the tarn in the meadow', () => {
         const [a, b, c] = [p(indices[0]), p(indices[1]), p(indices[2])];
         const ny = ((b[2] - a[2]) * (c[0] - a[0])) - ((b[0] - a[0]) * (c[2] - a[2]));
         expect(ny).toBeGreaterThan(0);
+    });
+
+    // The boot bake's worker cuts the two sheets and the world wraps them (2026-12-11): the
+    // baked sheets are the arrays the world would cut, and only sheets cut for this code's
+    // grids, levels and boxes are taken.
+    it('rides in the bake as the same sheet the world would cut, with the north lake\'s', () => {
+        const sheets = bakeDrawnWaterSheets();
+        const [tarn, lake] = [buildTarnSurface(), buildNorthLakeSurface()];
+        expect(sheets.tarn.positions).toEqual(tarn.positions);
+        expect(sheets.tarn.indices).toEqual(tarn.indices);
+        expect(sheets.lake.positions).toEqual(lake.positions);
+        expect(sheets.lake.indices).toEqual(lake.indices);
+        expect(sheets.inputs.tarn.slice(0, 3)).toEqual([TARN_SURFACE.cell, TARN_SURFACE.margin, W]);
+        expect(sheets.inputs.tarn.slice(3)).toEqual([...ODYSSEY_TARN_BOX]);
+        expect(drawnWaterSheetBuffers(sheets)).toEqual([
+            sheets.tarn.positions.buffer, sheets.tarn.indices.buffer, sheets.lake.positions.buffer, sheets.lake.indices.buffer,
+        ]);
+        expect(isDrawnWaterSheets(sheets)).toBe(true);
+        expect(drawnWaterSheetsFit(sheets)).toBe(true);
+        // Kept and read back (a structured clone), they still fit.
+        expect(drawnWaterSheetsFit(structuredClone(sheets))).toBe(true);
+
+        // Cut for another grid, level or box: not this code's sheets.
+        sheets.inputs.tarn.forEach((_, i) => {
+            const other = { ...sheets, inputs: { ...sheets.inputs, tarn: sheets.inputs.tarn.map((v, k) => (k === i ? v + 1 : v)) } };
+            expect(isDrawnWaterSheets(other), `tarn input ${i}`).toBe(true);
+            expect(drawnWaterSheetsFit(other), `tarn input ${i}`).toBe(false);
+        });
+        const shortLake = { ...sheets, inputs: { ...sheets.inputs, lake: sheets.inputs.lake.slice(1) } };
+        expect(drawnWaterSheetsFit(shortLake)).toBe(false);
+        // Not sheets at all: nothing, a record with a water missing, arrays of another kind,
+        // a triangle or a vertex cut short, an empty sheet.
+        const broken = [
+            null, undefined, {}, { ...sheets, lake: undefined }, { ...sheets, inputs: null },
+            { ...sheets, inputs: { tarn: sheets.inputs.tarn } },
+            { ...sheets, tarn: { positions: Array.from(tarn.positions), indices: tarn.indices } },
+            { ...sheets, tarn: { positions: tarn.positions, indices: new Uint16Array(3) } },
+            { ...sheets, lake: { positions: lake.positions.slice(0, 4), indices: lake.indices } },
+            { ...sheets, lake: { positions: lake.positions, indices: lake.indices.slice(0, 4) } },
+            { ...sheets, lake: { positions: new Float32Array(0), indices: new Uint32Array(0) } },
+        ];
+        broken.forEach((value, i) => {
+            expect(isDrawnWaterSheets(value), `broken ${i}`).toBe(false);
+            expect(drawnWaterSheetsFit(value), `broken ${i}`).toBe(false);
+        });
     });
 
     it('keeps its near meadow open: no tree in the water, and only the authored clumps on its banks', () => {

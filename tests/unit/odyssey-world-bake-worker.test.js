@@ -59,6 +59,19 @@ vi.mock('../../src/rendering/odyssey/world/odyssey-world-bake-reef.js', () => ({
     reefDataBuffers: (reef) => [reef.inputs.water.buffer],
 }));
 
+vi.mock('../../src/rendering/odyssey/world/odyssey-tarn-surface.js', () => {
+    const sheet = () => ({ positions: new Float32Array(9), indices: new Uint32Array(3) });
+    return {
+        bakeDrawnWaterSheets: () => {
+            baked.push('sheets');
+            return { inputs: { tarn: [1], lake: [2] }, tarn: sheet(), lake: sheet() };
+        },
+        drawnWaterSheetBuffers: (sheets) => [
+            sheets.tarn.positions.buffer, sheets.tarn.indices.buffer, sheets.lake.positions.buffer, sheets.lake.indices.buffer,
+        ],
+    };
+});
+
 /** Run one job in a fresh worker scope; the messages it posted, with their transfer lists. */
 async function runJob(job) {
     const posted = [];
@@ -78,7 +91,16 @@ describe('the boot bake worker\'s lanes', () => {
     it('the plates lane bakes all four plates when it is the only one', async () => {
         const posted = await runJob({ lane: 'plates' });
         expect(stages(posted)).toEqual(['atlas', 'detail', 'macro', 'summit', 'done']);
-        expect(baked).toEqual(['atlas', 'detail', 'lace', 'macro', 'sculpt']);
+        expect(baked).toEqual(['atlas', 'detail', 'lace', 'macro', 'sheets', 'sculpt']);
+        // The drawn waters' sheets ride on the macro record (2026-12-11), and their four buffers
+        // are handed over with the plate's own.
+        const macro = posted.find((p) => p.msg.stage === 'macro');
+        const { sheets } = macro.msg.macro;
+        expect(sheets.inputs).toEqual({ tarn: [1], lake: [2] });
+        expect(macro.transfer).toEqual([
+            macro.msg.macro.data.buffer,
+            sheets.tarn.positions.buffer, sheets.tarn.indices.buffer, sheets.lake.positions.buffer, sheets.lake.indices.buffer,
+        ]);
         // The sculpt plate hands over its own buffer and the two waters' riding on it.
         const summit = posted.find((p) => p.msg.stage === 'summit');
         expect(summit.transfer).toEqual([
@@ -90,7 +112,7 @@ describe('the boot bake worker\'s lanes', () => {
     it('told the sculpt plate bakes apart, the plates lane leaves it out and its own lane bakes it', async () => {
         const plates = await runJob({ lane: 'plates', sculpt: false });
         expect(stages(plates)).toEqual(['atlas', 'detail', 'macro', 'done']);
-        expect(baked).toEqual(['atlas', 'detail', 'lace', 'macro']);
+        expect(baked).toEqual(['atlas', 'detail', 'lace', 'macro', 'sheets']);
 
         baked.length = 0;
         const sculpt = await runJob({ lane: 'sculpt' });

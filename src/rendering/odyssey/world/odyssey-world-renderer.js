@@ -48,7 +48,9 @@ import {
 } from './odyssey-sky-optics.js';
 import { showerBowVolume } from './odyssey-shower.js';
 import { WATER_CLOUD_SLOTS, selectWaterClouds, selectWindowClouds } from './odyssey-water-clouds.js';
-import { buildNorthLakeSurface, buildTarnSurface, tarnOpenWater } from './odyssey-tarn-surface.js';
+import {
+    buildNorthLakeSurface, buildTarnSurface, drawnWaterSheetsFit, tarnOpenWater,
+} from './odyssey-tarn-surface.js';
 import {
     LAKE_WATER, SEA_ABSORB_GAIN, SEA_AIR, SEA_BEACH, SEA_CAPS, SEA_CREST_GLOW, SEA_GLOSS, SEA_SUN_GLITTER, SEA_SURF_BREAK, SEA_WET, SEA_FILM, SEA_HORIZON_DOWN, SEA_RAMP, SEA_SURF,
     SEA_SWELL_TILT, SEA_TROUGH, SEA_WINDROWS, WATER_SHORE_DEPTH_BIAS,
@@ -1095,6 +1097,9 @@ export function createOdysseyWorld({
     seaLaceTex.colorSpace = THREE.NoColorSpace;
     seaLaceTex.needsUpdate = true;
     const macroTex = bakeMacroTexture(undefined, preTex.macro ?? null);
+    // THE DRAWN WATERS' SHEETS (2026-12-11): cut by the boot bake's worker and riding on the macro
+    // record; taken only when they were cut for the grids this code draws, else cut here.
+    const bakedSheets = drawnWaterSheetsFit(preTex.macro?.sheets) ? preTex.macro.sheets : null;
     const heightTex = relief.tex;
     // THE SCULPT PLATE (bakeSculptPlateData): ~1.8 u of form over the hero's top and the tarn,
     // which the 8.8 u relief cannot hold. Clamped: its border is beyond the sculpt's reach, so it reads 0
@@ -4027,7 +4032,7 @@ export function createOdysseyWorld({
         tarnMat.side = THREE.FrontSide;
     }
     {
-        const sheet = buildTarnSurface();
+        const sheet = bakedSheets?.tarn ?? buildTarnSurface();
         const tarnGeo = new THREE.BufferGeometry();
         tarnGeo.setAttribute('position', new THREE.BufferAttribute(sheet.positions, 3));
         tarnGeo.setIndex(new THREE.BufferAttribute(sheet.indices, 1));
@@ -4143,7 +4148,7 @@ export function createOdysseyWorld({
         lakeMat.side = THREE.FrontSide;
     }
     {
-        const sheet = buildNorthLakeSurface();
+        const sheet = bakedSheets?.lake ?? buildNorthLakeSurface();
         const lakeGeo = new THREE.BufferGeometry();
         lakeGeo.setAttribute('position', new THREE.BufferAttribute(sheet.positions, 3));
         lakeGeo.setIndex(new THREE.BufferAttribute(sheet.indices, 1));

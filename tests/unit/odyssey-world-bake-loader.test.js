@@ -18,6 +18,7 @@ import {
     bakeReliefData, bakeMacroData, makeReliefSampler,
 } from '../../src/rendering/odyssey/world/odyssey-world-bake-data.js';
 import { scatterZonedForest } from '../../src/rendering/odyssey/world/odyssey-forest-scatter.js';
+import { bakeDrawnWaterSheets } from '../../src/rendering/odyssey/world/odyssey-tarn-surface.js';
 import { ODYSSEY_WORLD_QUALITY, createOdysseyWorld } from '../../src/rendering/odyssey/world/odyssey-world-renderer.js';
 
 const sha = (typed) => createHash('sha256')
@@ -123,6 +124,46 @@ describe('createOdysseyWorld({ prebaked })', () => {
         expect(world.stats.prebaked.textures).toBe(true); // atlas/detail/macro are resolution-free; sunFields checked by res
         world.dispose();
     });
+
+    // The drawn waters' sheets (2026-12-11): the worker's ride on the macro record, and the world
+    // wraps those very arrays when they were cut for its own grids; sheets cut for anything else,
+    // or none (the synchronous bake's), and it cuts its own. The triangles are the same.
+    it('wraps the bake\'s water sheets, and cuts its own when they are not its own', () => {
+        const baked = bakeWorldSync({ reliefRes: q.reliefRes, shadowRes: q.shadowRes });
+        expect(baked.textures.macro.sheets).toBeUndefined();
+        const opts = {
+            quality: 'low', forest: false, water: true, clouds: false, railSamples: RAIL,
+        };
+        const sheets = bakeDrawnWaterSheets();
+        const withSheets = (value) => createOdysseyWorld({
+            ...opts,
+            prebaked: {
+                relief: baked.relief, textures: { ...baked.textures, macro: { ...baked.textures.macro, sheets: value } },
+            },
+        });
+        const waters = (world) => ['odyssey-world-tarn', 'odyssey-world-north-lake']
+            .map((name) => world.group.getObjectByName(name).geometry);
+
+        const taken = withSheets(sheets);
+        const [tarn, lake] = waters(taken);
+        expect(tarn.attributes.position.array).toBe(sheets.tarn.positions);
+        expect(tarn.index.array).toBe(sheets.tarn.indices);
+        expect(lake.attributes.position.array).toBe(sheets.lake.positions);
+        expect(lake.index.array).toBe(sheets.lake.indices);
+
+        const misfit = { ...sheets, inputs: { ...sheets.inputs, lake: sheets.inputs.lake.map((v) => v + 1) } };
+        for (const world of [withSheets(misfit), withSheets(undefined)]) {
+            const [ownTarn, ownLake] = waters(world);
+            expect(ownTarn.attributes.position.array).not.toBe(sheets.tarn.positions);
+            expect(ownLake.attributes.position.array).not.toBe(sheets.lake.positions);
+            expect(sha(ownTarn.attributes.position.array)).toBe(sha(sheets.tarn.positions));
+            expect(sha(ownTarn.index.array)).toBe(sha(sheets.tarn.indices));
+            expect(sha(ownLake.attributes.position.array)).toBe(sha(sheets.lake.positions));
+            expect(sha(ownLake.index.array)).toBe(sha(sheets.lake.indices));
+            world.dispose();
+        }
+        taken.dispose();
+    }, 30_000); // three whole worlds from one bake
 });
 
 /**

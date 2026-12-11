@@ -28,6 +28,7 @@ import { openDatabaseOnce } from '../../../utils/indexed-db-open.js';
 import { isPackedZonedForest, packZonedForest, unpackZonedForest } from './odyssey-forest-wire.js';
 import { isNoiseFieldsData } from './odyssey-world-bake-noise.js';
 import { isReefData } from './odyssey-world-bake-reef.js';
+import { isDrawnWaterSheets } from './odyssey-tarn-surface.js';
 
 const DB_NAME = 'serenity-blocks-odyssey-world';
 const DB_VERSION = 1;
@@ -124,6 +125,10 @@ export function isUsableStoredWorldBake(stored, request) {
     if (!watersOk) return false;
     // The sea's lace rides on the detail record (2026-11-21): a copy kept before it has none.
     if (!isTyped(textures.detail.lace?.data) || textures.detail.lace.data.length === 0) return false;
+    // The drawn waters' sheets ride on the macro record (2026-12-11). The synchronous bake cuts
+    // none (the world then cuts its own), so a copy without them is whole; one with sheets that
+    // are not sheets is damaged, and reads as a miss.
+    if (textures.macro.sheets !== undefined && !isDrawnWaterSheets(textures.macro.sheets)) return false;
     // The noise fields the page no longer bakes itself (2026-12-11): a copy without them, or
     // with fields of another size, reads as a miss.
     if (!isNoiseFieldsData(textures.noise)) return false;
