@@ -24,16 +24,12 @@
  * as objects) still reads.
  */
 
-import { openDatabaseOnce } from '../../../utils/indexed-db-open.js';
 import { isPackedZonedForest, packZonedForest, unpackZonedForest } from './odyssey-forest-wire.js';
+import { BAKE_STORE as STORE, getBakeRecord as getRecord, openBakeDatabase } from './odyssey-world-bake-db.js';
 import { isNoiseFieldsData } from './odyssey-world-bake-noise.js';
 import { isReefData } from './odyssey-world-bake-reef.js';
 import { isDrawnWaterSheets } from './odyssey-tarn-surface.js';
 import { isValleyMistPlate } from './odyssey-valley-mist.js';
-
-const DB_NAME = 'serenity-blocks-odyssey-world';
-const DB_VERSION = 1;
-const STORE = 'bake';
 
 /**
  * Devices that report less memory keep no copy: writing one clones the whole bake once more on
@@ -41,16 +37,7 @@ const STORE = 'bake';
  */
 const MIN_DEVICE_MEMORY_GB = 4;
 
-/** @typedef {{db: IDBDatabase | null, _opening?: Promise<void> | null}} BakeConnection */
-
-/** One connection for the page, shared by every read and write. @type {BakeConnection} */
-const pageConnection = { db: null, _opening: null };
-
-/**
- * @typedef {object} BakeStoreOptions
- * @property {IDBFactory} [indexedDB]
- * @property {BakeConnection} [connection] where the open connection lives (tests pass their own)
- */
+/** @typedef {import('./odyssey-world-bake-db.js').BakeStoreOptions} BakeStoreOptions */
 
 /**
  * Whether this page can keep a copy at all.
@@ -63,37 +50,6 @@ export function worldBakeStoreAvailable({
 } = {}) {
     if (!indexedDB || typeof (/** @type {IDBFactory} */ (indexedDB)).open !== 'function') return false;
     return typeof deviceMemory !== 'number' || deviceMemory >= MIN_DEVICE_MEMORY_GB;
-}
-
-/**
- * @param {BakeStoreOptions} options
- * @returns {Promise<IDBDatabase>}
- */
-async function openBakeDatabase({ indexedDB = globalThis.indexedDB, connection = pageConnection }) {
-    await openDatabaseOnce(connection, {
-        name: DB_NAME,
-        version: DB_VERSION,
-        indexedDB,
-        upgrade: (event) => {
-            const db = /** @type {IDBOpenDBRequest} */ (event.target).result;
-            if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
-        },
-    });
-    if (!connection.db) throw new Error(`${DB_NAME}: no connection`);
-    return connection.db;
-}
-
-/**
- * @param {IDBDatabase} db
- * @param {string} id
- * @returns {Promise<any>}
- */
-function getRecord(db, id) {
-    return new Promise((resolve, reject) => {
-        const request = db.transaction(STORE, 'readonly').objectStore(STORE).get(id);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-    });
 }
 
 /** @param {unknown} value @param {number} length */
@@ -150,15 +106,60 @@ export function isUsableStoredWorldBake(stored, request) {
     return zoned === null;
 }
 
+/** How long a worker may take to hand the kept arrays over before the page reads them itself. */
+const OFF_THREAD_READ_MS = 4000;
+
+/** The worker that reads the kept arrays (odyssey-world-bake-store.worker.js). */
+const makeReaderWorker = () => new Worker(new URL('./odyssey-world-bake-store.worker.js', import.meta.url), { type: 'module' });
+
+/**
+ * THE KEPT ARRAYS, READ BY A WORKER (2026-12-11). IndexedDB rebuilds a record on the thread that
+ * asked for it, and the copy is some 40 MB: on the page that held the thread 38 ms in a profiled
+ * repeat launch. A worker asks instead and moves the buffers over. Resolves the `data` record, or
+ * null whenever that did not work (no Worker, a worker that failed or said nothing in time, a
+ * copy that is no longer the one for `key`): the caller then reads the record itself, as it
+ * always has. Never rejects.
+ * @param {string} key
+ * @param {{makeWorker?: () => Worker, timeoutMs?: number}} [env] seams for tests
+ * @returns {Promise<any>}
+ */
+export function readKeptDataOffThread(key, { makeWorker = makeReaderWorker, timeoutMs = OFF_THREAD_READ_MS } = {}) {
+    return new Promise((resolve) => {
+        /** @type {Worker|null} */
+        let worker = null;
+        /** @type {ReturnType<typeof setTimeout>|undefined} */
+        let timer;
+        let done = false;
+        const finish = (/** @type {any} */ stored) => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            try { worker?.terminate(); } catch { /* already gone */ }
+            resolve(stored ?? null);
+        };
+        try {
+            worker = makeWorker();
+            worker.onmessage = (event) => finish(event?.data?.stage === 'data' ? event.data.stored : null);
+            worker.onerror = () => finish(null);
+            timer = setTimeout(() => finish(null), timeoutMs);
+            worker.postMessage({ key });
+        } catch {
+            finish(null);
+        }
+    });
+}
+
 /**
  * The copy kept for `key`, or null (none, another key's, unusable, or any failure).
  * @param {string} key
  * @param {Parameters<typeof isUsableStoredWorldBake>[1]} request
- * @param {BakeStoreOptions & {onMeta?: (match: boolean) => void}} [options]
- *   `onMeta` hears, before the arrays are read, whether a copy for this key exists
+ * @param {BakeStoreOptions & {onMeta?: (match: boolean) => void, readData?: ((key: string) => Promise<any>)|null}} [options]
+ *   `onMeta` hears, before the arrays are read, whether a copy for this key exists; `readData`
+ *   fetches the arrays some other way (readKeptDataOffThread), and when it has nothing they are
+ *   read here
  * @returns {Promise<{relief: object, textures: object, scatter: object|null}|null>}
  */
-export async function readStoredWorldBake(key, request, { onMeta, ...options } = {}) {
+export async function readStoredWorldBake(key, request, { onMeta, readData = null, ...options } = {}) {
     let told = false;
     const tell = (/** @type {boolean} */ match) => {
         if (told) return;
@@ -171,7 +172,9 @@ export async function readStoredWorldBake(key, request, { onMeta, ...options } =
         const match = meta?.key === key;
         tell(match);
         if (!match) return null;
-        const stored = await getRecord(db, 'data');
+        // (What a worker hands over is checked exactly as the page's own read is.)
+        const handed = readData ? await readData(key).catch(() => null) : null;
+        const stored = handed ?? await getRecord(db, 'data');
         if (!isUsableStoredWorldBake(stored, request)) {
             console.warn('[world-bake] the kept copy does not fit this bake; baking afresh');
             return null;

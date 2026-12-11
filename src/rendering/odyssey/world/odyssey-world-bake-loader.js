@@ -37,7 +37,9 @@ import { bakeForestShadeData } from './odyssey-forest-shade.js';
 import { isPackedZonedForest, unpackZonedForest } from './odyssey-forest-wire.js';
 import { ownNoiseFieldsData } from './odyssey-world-bake-noise.js';
 import { bakeReefData } from './odyssey-world-bake-reef.js';
-import { readStoredWorldBake, storeWorldBake, worldBakeStoreAvailable } from './odyssey-world-bake-store.js';
+import {
+    readKeptDataOffThread, readStoredWorldBake, storeWorldBake, worldBakeStoreAvailable,
+} from './odyssey-world-bake-store.js';
 
 function deferred() {
     let resolve; let reject;
@@ -73,7 +75,15 @@ const STORE_FINGERPRINT = (() => {
     }
 })();
 
-const KEPT_COPY_STORE = { read: readStoredWorldBake, write: storeWorldBake };
+/**
+ * The copy kept across launches, as the page uses it: the page reads the small record that says
+ * whether there is one, and a worker reads the arrays and moves them over (2026-12-11; the store
+ * has the why). Where that does not work the page reads them itself.
+ */
+const KEPT_COPY_STORE = {
+    read: (key, request, options) => readStoredWorldBake(key, request, { ...options, readData: readKeptDataOffThread }),
+    write: storeWorldBake,
+};
 
 /**
  * How many row bands the relief is baked in when the request does not say: two under eight

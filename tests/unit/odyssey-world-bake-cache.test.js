@@ -16,9 +16,12 @@ import {
     awaitWorldBake, forgetWorldBake, startWorldBake, worldBakeKey,
 } from '../../src/rendering/odyssey/world/odyssey-world-bake-loader.js';
 import {
-    isUsableStoredWorldBake, readStoredWorldBake, storeWorldBake, worldBakeStoreAvailable,
+    isUsableStoredWorldBake, readKeptDataOffThread, readStoredWorldBake, storeWorldBake, worldBakeStoreAvailable,
     readStoredLakeBake, storeLakeBake,
 } from '../../src/rendering/odyssey/world/odyssey-world-bake-store.js';
+import {
+    getBakeDataFor, openBakeDatabase, transferableBuffers,
+} from '../../src/rendering/odyssey/world/odyssey-world-bake-db.js';
 import { isPackedZonedForest, packZonedForest } from '../../src/rendering/odyssey/world/odyssey-forest-wire.js';
 import { OdysseyBoardController } from '../../src/rendering/odyssey/OdysseyBoardController.js';
 import { ODYSSEY_SEA_LEVEL } from '../../src/rendering/odyssey/world/odyssey-world-height.js';
@@ -570,6 +573,199 @@ describe('the IndexedDB store', () => {
         expect(worldBakeStoreAvailable({ indexedDB: idb, deviceMemory: undefined })).toBe(true);
         expect(worldBakeStoreAvailable({ indexedDB: idb, deviceMemory: 2 })).toBe(false);
         expect(worldBakeStoreAvailable({ indexedDB: undefined, deviceMemory: 8 })).toBe(false);
+    });
+});
+
+// THE KEPT ARRAYS ARE READ BY A WORKER (2026-12-11). IndexedDB rebuilds a record on the thread
+// that asked for it, and on the page the 40 MB copy held the thread 38 ms at every repeat
+// launch. The page still reads the small record that says whether there is a copy; a worker
+// reads the arrays and moves their buffers over; and the page reads them itself wherever that
+// did not work. What arrives is checked exactly as the page's own read is.
+describe('the kept arrays, read by a worker', () => {
+    const request = { ...SMALL, scatter: null };
+    const options = (indexedDB) => ({ indexedDB, connection: { db: null, _opening: null } });
+
+    /** A reader worker's stand-in: answers with `reply(message)` on a later task, or never. */
+    function fakeReader(reply) {
+        const made = [];
+        const makeWorker = () => {
+            const worker = {
+                terminated: false, onmessage: null, onerror: null, asked: null,
+                terminate() { worker.terminated = true; },
+                postMessage(message) {
+                    worker.asked = message;
+                    queueMicrotask(() => reply?.(worker, message));
+                },
+            };
+            made.push(worker);
+            return worker;
+        };
+        return { made, makeWorker };
+    }
+
+    it('takes what the worker hands over, and stops the worker', async () => {
+        const copy = keptCopy();
+        copy.relief.data[7] = 77;
+        const reader = fakeReader((worker) => worker.onmessage({ data: { stage: 'data', stored: copy } }));
+        await expect(readKeptDataOffThread('K1', reader)).resolves.toBe(copy);
+        expect(reader.made).toHaveLength(1);
+        expect(reader.made[0].asked).toEqual({ key: 'K1' });
+        expect(reader.made[0].terminated).toBe(true);
+    });
+
+    it('has nothing, and never throws, when the worker cannot be made, fails, errs or says nothing', async () => {
+        const none = { makeWorker: () => { throw new Error('no Worker here'); } };
+        await expect(readKeptDataOffThread('K1', none)).resolves.toBeNull();
+        const failed = fakeReader((worker) => worker.onmessage({ data: { stage: 'error', message: 'denied' } }));
+        await expect(readKeptDataOffThread('K1', failed)).resolves.toBeNull();
+        expect(failed.made[0].terminated).toBe(true);
+        const crashed = fakeReader((worker) => worker.onerror({ message: 'boom' }));
+        await expect(readKeptDataOffThread('K1', crashed)).resolves.toBeNull();
+        const gone = fakeReader((worker) => worker.onmessage({ data: { stage: 'data', stored: null } }));
+        await expect(readKeptDataOffThread('K1', gone)).resolves.toBeNull();
+        // A worker that says nothing is given up on, and stopped.
+        const silent = fakeReader(null);
+        await expect(readKeptDataOffThread('K1', { ...silent, timeoutMs: 5 })).resolves.toBeNull();
+        expect(silent.made[0].terminated).toBe(true);
+        // ...and one that answers after that changes nothing.
+        expect(() => silent.made[0].onmessage({ data: { stage: 'data', stored: keptCopy() } })).not.toThrow();
+    });
+
+    it('the store reads the meta itself, then takes the arrays from whoever hands them over', async () => {
+        const idb = fakeIndexedDB();
+        const opts = options(idb);
+        const copy = keptCopy();
+        copy.relief.data[5] = 4242;
+        await storeWorldBake('K1', copy, opts);
+        const handed = keptCopy();
+        handed.relief.data[5] = 99;
+        const metaAnswers = [];
+        const readData = vi.fn(async () => handed);
+        const back = await readStoredWorldBake('K1', request, { ...opts, readData, onMeta: (m) => metaAnswers.push(m) });
+        expect(metaAnswers).toEqual([true]);
+        expect(readData).toHaveBeenCalledWith('K1');
+        expect(back.relief).toBe(handed.relief); // the handed arrays themselves, not a second read
+        // No copy for this key: nobody is asked for arrays.
+        expect(await readStoredWorldBake('K2', request, { ...opts, readData })).toBeNull();
+        expect(readData).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads the arrays itself when nothing is handed over', async () => {
+        const idb = fakeIndexedDB();
+        const opts = options(idb);
+        const copy = keptCopy();
+        copy.relief.data[5] = 4242;
+        await storeWorldBake('K1', copy, opts);
+        for (const readData of [async () => null, async () => undefined, () => Promise.reject(new Error('lost'))]) {
+            // eslint-disable-next-line no-await-in-loop -- one read at a time, by design
+            const back = await readStoredWorldBake('K1', request, { ...opts, readData });
+            expect(back.relief.data[5]).toBe(4242);
+        }
+    });
+
+    it('checks what is handed over as it checks its own read, and unpacks the forest', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const idb = fakeIndexedDB();
+        const opts = options(idb);
+        await storeWorldBake('K1', keptCopy(), opts);
+        const short = keptCopy();
+        short.relief.total = new Float32Array(3);
+        expect(await readStoredWorldBake('K1', request, { ...opts, readData: async () => short })).toBeNull();
+        const packed = { ...keptCopy(), scatter: packZonedForest(smallForest()) };
+        const back = await readStoredWorldBake('K1', FOREST_REQUEST, { ...opts, readData: async () => packed });
+        expect(back.scatter.placements).toEqual(smallForest().placements);
+        expect(back.scatter.buckets).toBeInstanceOf(Map);
+    });
+
+    it('finds every buffer a record holds, each once', () => {
+        const shared = new ArrayBuffer(16);
+        const record = {
+            relief: { data: new Uint16Array(4), total: new Float32Array(4), res: 2 },
+            views: [new Uint8Array(shared, 0, 8), new Float32Array(shared, 8, 2)],
+            buckets: new Map([['a', { items: [{ x: 1 }], data: new Uint8Array(2) }]]),
+            set: new Set([new Int32Array(1)]),
+            bare: new ArrayBuffer(4),
+            nothing: null,
+            text: 'not a buffer',
+            count: 3,
+        };
+        record.self = record; // a record that names itself is walked once
+        const buffers = transferableBuffers(record);
+        expect(buffers).toHaveLength(6);
+        expect(new Set(buffers).size).toBe(6);
+        expect(buffers).toContain(shared);
+        expect(buffers).toContain(record.relief.data.buffer);
+        expect(buffers).toContain(record.buckets.get('a').data.buffer);
+        expect(buffers).toContain(record.bare);
+        expect(transferableBuffers(null)).toEqual([]);
+        expect(transferableBuffers(7)).toEqual([]);
+        // A whole kept copy: every array it holds is on the list.
+        const copy = { ...keptCopy(), scatter: packZonedForest(smallForest()) };
+        const all = new Set(transferableBuffers(copy));
+        const check = (value) => {
+            if (ArrayBuffer.isView(value)) expect(all.has(value.buffer)).toBe(true);
+            else if (value && typeof value === 'object') Object.values(value).forEach(check);
+        };
+        check(copy);
+        expect(all.size).toBeGreaterThan(10);
+    });
+
+    it('the arrays are read in the transaction that checks the key', async () => {
+        const idb = fakeIndexedDB();
+        const opts = options(idb);
+        const copy = keptCopy();
+        copy.relief.data[5] = 4242;
+        await storeWorldBake('K1', copy, opts);
+        const db = await openBakeDatabase(opts);
+        expect((await getBakeDataFor(db, 'K1')).relief.data[5]).toBe(4242);
+        expect(await getBakeDataFor(db, 'K2')).toBeNull();
+        const empty = await openBakeDatabase(options(fakeIndexedDB()));
+        expect(await getBakeDataFor(empty, 'K1')).toBeNull();
+    });
+
+    describe('the worker itself', () => {
+        afterEach(() => { vi.unstubAllGlobals(); });
+
+        /** A fresh worker scope over `indexedDB`: what it posted, and its message handler. */
+        async function readerScope(indexedDB) {
+            const posted = [];
+            const scope = { onmessage: null, postMessage: (msg, transfer) => posted.push({ msg, transfer }) };
+            vi.stubGlobal('self', scope);
+            vi.stubGlobal('indexedDB', indexedDB);
+            vi.resetModules();
+            await import('../../src/rendering/odyssey/world/odyssey-world-bake-store.worker.js');
+            return { posted, ask: (key) => scope.onmessage({ data: { key } }) };
+        }
+
+        it('hands over the record for the key it was asked for, every buffer moved', async () => {
+            const idb = fakeIndexedDB();
+            const copy = { ...keptCopy(), scatter: packZonedForest(smallForest()) };
+            copy.relief.data[5] = 4242;
+            await storeWorldBake('K1', copy, options(idb));
+            const { posted, ask } = await readerScope(idb);
+            await ask('K1');
+            expect(posted).toHaveLength(1);
+            const { msg, transfer } = posted[0];
+            expect(msg.stage).toBe('data');
+            expect(msg.stored.relief.data[5]).toBe(4242);
+            expect(isUsableStoredWorldBake(msg.stored, FOREST_REQUEST)).toBe(true);
+            expect(transfer).toContain(msg.stored.relief.data.buffer);
+            expect(transfer).toContain(msg.stored.textures.summit.lake.data.buffer);
+            expect(transfer.length).toBe(new Set(transfer).size);
+            expect(transfer.length).toBeGreaterThan(10);
+        });
+
+        it('hands over nothing for another key, and says so when it cannot read at all', async () => {
+            const idb = fakeIndexedDB();
+            await storeWorldBake('K1', keptCopy(), options(idb));
+            const { posted, ask } = await readerScope(idb);
+            await ask('K2');
+            expect(posted[0]).toEqual({ msg: { stage: 'data', stored: null }, transfer: [] });
+
+            const refused = await readerScope(fakeIndexedDB({ failOpen: true }));
+            await refused.ask('K1');
+            expect(refused.posted[0].msg).toEqual({ stage: 'error', message: 'storage denied' });
+        });
     });
 });
 
