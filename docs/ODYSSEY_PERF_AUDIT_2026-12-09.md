@@ -543,7 +543,7 @@ are about when work is done, not how much.
 | Back to the map | no gap over 20 ms once the gate opens; the map at full resolution | 0-12 over 20 ms (worst 62 ms); softer after 7 of 16 returns, at its floor after six in a row |
 | The map at rest, in travel and in glides | under 0.5 % late frames; no gap over 20 ms | rest: none late. Travel: 0.54 %, two stretches with gaps to 42 ms |
 | The first seconds of the map | no gap over 20 ms after the cover lifts | 13-15 cold and 1-5 warm, worst 63 and 33 ms |
-| The load, click to a live map | 2.0 s cold, 1.0 s warm | 2.45 s and 1.35-1.44 s (read with the bench's window unfocused; focused, as a player has it, on 12-11: 2.01-2.13 s and, with step 6's fifth part, 1.85-1.90 s cold and 1.14-1.25 s warm, with its sixth 1.75-1.79 s and 1.02-1.06 s, with its eighth 1.64-1.69 s and 0.94-0.98 s, and with its ninth 1.57-1.69 s and 0.86-0.92 s: §14) |
+| The load, click to a live map | 2.0 s cold, 1.0 s warm | 2.45 s and 1.35-1.44 s (read with the bench's window unfocused; focused, as a player has it, on 12-11: 2.01-2.13 s and, with step 6's fifth part, 1.85-1.90 s cold and 1.14-1.25 s warm, with its sixth 1.75-1.79 s and 1.02-1.06 s, with its eighth 1.64-1.69 s and 0.94-0.98 s, with its ninth 1.57-1.69 s and 0.86-0.92 s, and with its tenth 1.56-1.61 s and 0.83-0.89 s: §14) |
 | The map's GPU time on High | 2.5 ms a frame or less on the whole path (400 fps' worth, the fleet's bar) | 0.5-3.0 ms; over 2.5 ms on 0.20-0.28 and 0.64-0.70 of the path |
 
 The last bar is the one that matches the themes' 400 fps. Uncapped, the map already draws above 400
@@ -711,15 +711,19 @@ part): a repeat launch is 0.08 s shorter and a first one 0.04-0.07 s, 0.94-0.98 
 1.64-1.69 s. Four small rows of the world's making left the page's thread (ninth part: the two
 lakes' water sheets and the hollows' mist plate ride in the world's bake, the boulders ask a
 grid where the trees stand, the rail's spiral is measured without being built): a repeat
-launch is 0.06 s shorter and a first one 0.04 s, 0.86-0.92 s and 1.57-1.69 s. Still to do, in
-the order the profiles give. For a first launch: the forest
+launch is 0.06 s shorter and a first one 0.04 s, 0.86-0.92 s and 1.57-1.69 s. Chapter 1's two
+fixed bakes (the lava's noise volume and the shaft wall's grid: 0.05 s of the page's thread at
+every launch) are kept by the page across launches (tenth part): a repeat launch is 0.04 s
+shorter, 0.83-0.89 s, and a first one is the same. Still to do, in the order the profiles
+give. For a first launch: the forest
 (0.86-0.89 s after the bake begins: the candidate sites and the shade map could be shared out
 between the bands' idle workers) and then the sculpt plate (0.71-0.75 s), the page's wait for
 the bake, and the kept copy's write, which clones the whole bake on the page's thread inside
 the first compiles (0.05 s; a worker could write the plates it makes). For every launch:
 three's building of the shaders for the first compiles (0.2 s of a repeat launch; which of
-them the arrival needs), and the portal gate's warm-up, which is what "the orbs' wall
-texture" was (0.035 s in an idle gap of the load; whether it still buys anything wants a
+them the arrival needs), the rest of chapter 1's making (0.05 s: the sea vent's stacks and the
+rocks beside the rail could be kept as the wall is), and the portal gate's warm-up, which is
+what "the orbs' wall texture" was (0.035 s in an idle gap of the load; whether it still buys anything wants a
 capture of the first portal). (The kept copy's read, 0.035 s of the page's thread, was tried
 in a worker and gives nothing: it falls where the page waits for the renderer's device.)
 Before step 7: the frame times of steps 1 to 5 were read unfocused too and are to be read
@@ -4659,6 +4663,144 @@ them: find one with `prof-where.mjs`); `png-diff.ps1` and `png-diff-grid.ps1 <a>
 captures (the second by the cells of a grid) and `side-by-side.ps1` to look at pairs. The
 hashes: `node tools/session-1211/small-rows/boulder-hash.mjs <repo root>` and `section-hash.mjs <repo
 root>`. Clear a round's one-shot profiles (`profiles/p-<prefix>-*`) when it has been read.
+
+### Step 6, tenth part: chapter 1's two fixed bakes are kept across launches
+
+On 12-12, on the ninth part's code (`ody-step21a`). Every load here was read with the game's
+window focused.
+
+**What was found.** With the world's own making down to 95 ms, the largest step of the page's
+thread before the first compiles is the one before it: the "creates", 117 ms at every launch,
+and three quarters of it is chapter 1, which is built before the map because the journey
+begins in it. A launch's profile (`l58-prof-warm-21a`, `prof-top.mjs --from --to` over the
+step) puts chapter 1's making at 106 ms, and two pieces of it are arithmetic no launch changes:
+
+- **The shaft wall's grid, 40 ms.** The wall the climb looks up is a grid of 256 by 153
+  samples of the rock, six or seven noise reads each, then its triangles and its normals.
+- **The lava's noise volume, 19 ms.** The chapter's materials sample one 96-cubed volume of
+  seeded noise, baked when the chapter is first built.
+
+The rest of the chapter is smaller pieces, some of them placed by chance at every launch.
+
+**What was done.** The page keeps the arrays it made, as the lake's noise is kept beside the
+world's bake (`odyssey-lake-noise-bake.js`). `chapter-environments/shared/
+earth-core-kept-arrays.js` reads one record from the world bake's database when the board
+starts, and the two makers ask it before they bake: `prepareEarthCoreNoiseSteps`
+(`earth-core.tsl.js`) takes the volume's texels and `buildShaftWallGeometrySteps`
+(`earth-core-shaft.js`) the wall's positions, strata, normals and triangles, and each wraps
+them in the texture or the geometry it would have made. A launch that had to make them hands
+them over, and they are written four seconds later, when the page is idle. There is no worker
+and no second implementation: what is kept is what the page's own code made.
+
+Arrays are taken only when the same code made them for the same numbers. Each set is kept with
+the URL of the chunk that made it (a production chunk's URL names its content hash, as the
+world bake's key does) and with what it was made from: the volume's size, lattice and seed;
+the wall's grid, where the plan stands the shaft, every stratum and every fall. A development
+build keeps nothing, nor does a page that cannot keep the world's bake (under 4 GB of memory)
+or one opened with `?odysseyNoBakeCache=1`. The board waits for the read's answer before it
+builds chapter 1, for a quarter of a second at the most: the read is begun with the world's
+bake and lands while the renderer's device is made, long before.
+
+**Measured** (`queue-b1-a32.sh l62 21a 22a 4 12`: the build before and the build with the kept
+arrays, in turn; four first launches each, every one on a new profile, then twelve launches
+each on a used one; the whole machine; every launch kept the focus and no console line was
+flagged). Medians, with the ranges:
+
+| ms | Before (`21a`) | With the kept arrays (`22a`) |
+|---|---|---|
+| A launch after the first (12 each): the map active, after the click | 881 (870-906) | 843 (825-894) |
+| ... the map's init | 792 (781-804) | 748 (741-788) |
+| ... the creates | 117 (116-120) | 72 (70-73) |
+| ... the world step | 95 (92-98) | 95 (92-97) |
+| ... the first compiles | 294 (280-304) | 296 (284-312) |
+| ... the warm-up render | 47 | 46 |
+| ... the board visible, after the click | 1,654 (1,642-1,668) | 1,610 (1,604-1,650) |
+| ... the longest frame of the reveal | 33.1 (31.4-36.8) | 33.5 (31.0-38.3) |
+| A first launch (4 each): the map active, after the click | 1,594 (1,572-1,680) | 1,588 (1,556-1,610) |
+| ... the map's init | 1,443 (1,435-1,476) | 1,443 (1,423-1,451) |
+| ... the creates | 151 (142-159) | 145 (142-147) |
+
+A launch after the first is 0.04 s shorter: the creates give back 45 ms and the map is active
+38 ms sooner, with ten of the new build's twelve launches shorter than every launch of the
+old. A first launch has nothing to take and is the same. The launch that follows a first one
+already takes the arrays (its creates were 70 ms): the write had been made.
+
+The build that was measured (`22a`) differs from this tree's (`22b`) by the layout of one
+statement in the new module, so `22b` was read against `21a` as well (`queue-b1-a32.sh l66
+21a 22b 0 8`: eight launches each, after one to settle a new profile; no console line
+flagged): the map active 898 ms (862-914) before and 836 (817-866) with the kept arrays, the
+creates 117 and 72.
+
+**The profile after** (`l63-prof-warm-22a`, under the CPU profiler, which slows a load by a
+fifth). Chapter 1's making is 58 ms where it was 106. The volume's bake is gone from the page,
+and the wall's whole making, its material with it, is 4 ms where it was 41.
+
+**Smaller machines** (`queue-b1-a41.sh l65 l62 21a 22a 0 5 "0xF 4" "0x55 4"`: launches after
+the first, the game confined to some of the machine's processors and laid out as such a
+machine, the two builds in turn, five each; every launch kept the focus, no console line
+flagged). The map active, ms:
+
+| The game confined to | Before (`21a`) | With the kept arrays (`22a`) |
+|---|---|---|
+| 2 cores of two threads | 1,247 (1,228-1,248) | 1,197 (1,094-1,225) |
+| 4 cores | 1,036 (996-1,081) | 969 (951-1,022) |
+
+0.05 s and 0.07 s shorter by the medians; at two cores of two threads every launch of the new
+build is shorter than every launch of the old. First launches were not read confined: the
+page makes the arrays there as before, and the write is made after the load.
+
+**The same bytes.** `tests/unit/earth-core-kept-arrays.test.js` builds the wall on a page that
+keeps nothing, then on one that keeps: the first build makes the arrays and hands them over,
+the write is cloned as IndexedDB clones it, and the next launch reads it back. The wall taken
+from the kept arrays has the fresh build's positions, strata, normals and triangles byte for
+byte, the same attributes in the same order, the same index type, bounds and facing, and it
+wraps the kept arrays themselves. A wall kept for a plan stood elsewhere, or by another chunk,
+or damaged (a short array, another type, a number missing) is refused and built afresh. The
+module's own tests hold that a development build keeps nothing, that one write carries
+everything a launch made beside what was kept already, that a read or a write that fails
+leaves the makers to make their own, and that a slow read does not hold the build past its
+quarter of a second. `odyssey-world-bake-cache.test.js` holds the record's read and write
+beside the world's copy and the lake's. The volume's texels are the baker's own array, kept
+and read back as it is; nothing is computed on the way.
+
+**The look.** Chapter 1 along the rail (`queue-b1-a42.sh`, runs `l64-shots-*`: 0.000 to 0.060
+of the path on the used profile; the old build twice and the new build three times, then
+0.015 and 0.045 on the WebGL2 backend and on the lowest tier). The new build's first run there
+makes the arrays and keeps them (its creates were 189 ms) and the later ones take them (88 and
+106 ms; on WebGL2 166 ms against the old build's 203, on the lowest tier 99 against 165). No
+console line was flagged in any run. Looked at side by side (0.015 and 0.045 on WebGPU, 0.045
+on WebGL2, 0.015 on the lowest tier), the wall's strata and ledges, the throat, the falls and
+the rocks stand the same. Pixel by pixel nothing can be told in this chapter: the lava flows
+and the embers drift, and the old build differs from itself between two runs by 3.2-10.1
+levels of 255, as much as from the new one (2.7-9.9).
+
+**What it costs.** The record is 5.5 MB on disk beside the world's 40 MB (the volume 3.5 MB,
+the wall 2.0 MB: 39,168 vertices and 197,214 indices). Its read is on the page's thread, in
+the renderer's wait. The write is one clone of those arrays on the page's thread, four seconds
+after a launch that made them and in an idle moment, once for each build of the game. The
+arrays are held for the session: the volume is the texture's own, and the wall's 2 MB stay
+when chapter 1 is let go, so that it is built on them when it comes back into the window.
+
+**Against the bars.** A launch after the first is 0.83-0.89 s on this machine, under the
+proposed 1.0 s; a first launch is as it was (1.56-1.61 s in this round). The bars are the
+owner's to set.
+
+**Left.** Chapter 1's making is 58 ms in the profile, in smaller pieces that overlap: the
+rocks' lumps (17 ms: every sphere's vertices moved by noise) and their weld (7 ms, by a map of
+strings), the sea vent's stacks (12 ms), the lava clusters (12 ms: placed by chance at every
+launch, so they cannot be kept as they are) and the six rocks beside the rail (8 ms). The
+stacks and the rail's rocks are fixed and could be kept the same way, and the weld could ask
+numbers. Then, as before: three's building of the shaders for the first compiles (0.2 s), the
+nodes (42 ms), the path (30 ms) and the portal gate's warm-up.
+
+**To read it again:** `bash tools/session-1211/queue-b1-a32.sh <prefix> 21a 22a 4 12` (a
+profile's first launch keeps the arrays, so the launch that settles it takes them already),
+`queue-b1-a41.sh <prefix> <that round's prefix> 21a 22a 0 5 "0xF 4" "0x55 4"` (confined, on
+the profiles that round left), `queue-b1-a42.sh <prefix> 21a 22a` (the pictures);
+`prof-top.mjs <cpuprofile> --from=<ms> --to=<ms>` for one step of the load (the profile's
+clock runs about 100 ms ahead of the load's marks: `prof-span.mjs <cpuprofile> buildPath`
+against the `path` mark gives the difference); `side-by-side.ps1` for the pairs; `node
+tools/session-1211/small-rows/wall-size.mjs <repo root>` for the wall's arrays.
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 
