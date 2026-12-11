@@ -686,7 +686,9 @@ on one day are compared, and the bars above stand against the audit's numbers. A
 warm load shows the page's thread busy from the init's first line to the live map, and names
 what fills it. The orbs' icons were decoded on that thread, 160-170 ms of it; they are decoded
 on the browser's own threads now (first part): a warm load is 0.13 s shorter, a cold one about
-0.1 s. Still to do, in the order the profile gives: three's shader builds for what the arrival
+0.1 s. The icons the game ships are AVIF twins of the PNG masters (second part): 8.7 MB in the
+build where there were 53.3, and a web player's map downloads 4.35 MB for its orbs where it
+downloaded 26.6. Still to do, in the order the profile gives: three's shader builds for what the arrival
 does not show, the world's own making (the reef, the boulders, the shore's field), the
 director's noise bake, the kept bake read on the page's thread.**
 
@@ -3397,6 +3399,89 @@ read rejects for the caller to report).
 `node tools/ody-loads.mjs runs/l8-warm-*`; the profile with `node
 tools/session-1210/prof-self.mjs runs/<run>/start.cpuprofile <build dir> --from=0 --to=3000
 --top=400`.
+
+### Step 6, second part: the icons the game ships are a sixth of the size
+
+The owner's question on 12-11: must the icons be PNG, or can a smaller format look as good?
+
+**What it was.** The 63 icons are 512 px PNG files, 26.6 MB together (0.42 MB each), and the
+build held every one twice: a hashed copy, which the map and the web's Themes tab load, and a
+copy under `assets/theme-thumbnails/`, which the desktop's Themes tab loads. 53.3 MB of a build
+of 581 MB. A web player's map asks for all 63 when it opens.
+
+**What was measured** (the 63 icons encoded each way with libvips;
+`tools/session-1211/imgtools/icon-formats.mjs`). The middle columns compare the decoded file
+with its master at 512 px, laid over black and over white; the last two are the pixels the
+map's orbs get, at 256 px through the game's own calls, colour times alpha, in levels of 255
+(`icon-format-decode-bench.mjs`):
+
+| Format | All 63, MB | Worst icon against its master, dB | Largest single step | At the orbs' size: mean | largest |
+|---|---:|---:|---:|---:|---:|
+| PNG (the masters) | 26.6 | | | | |
+| WebP, lossless | 15.6 | the same picture | 0 | 0.004 | 2 |
+| WebP, near-lossless (60) | 10.4 | 47.5 | 4 | 0.32 | 3.4 |
+| AVIF, quality 95 | 6.5 | 43.6 | 21 | | |
+| **AVIF, quality 90** | **4.35** | 39.3 | 33 | 0.63 | 12 |
+| AVIF, quality 85 | 3.3 | 37.0 | 60 | 0.77 | 24 |
+| WebP, lossy, quality 90 | 3.1 | 30.4 | 173 | 1.16 | 55 |
+
+(The lossless file's 2 levels are a rounding of the disc's see-through rim between two
+decoders. AVIF was encoded with full colour resolution, 4:4:4.) Lossy WebP is the worst for
+its bytes: it halves the colour's resolution, and at four times its size the small neon
+lettering of Neon Quarter's icon is duller. Near-lossless WebP and AVIF were not told from the
+master at four times their size (close-ups of the hardest icons: Chromatic Impasto, Neon
+Quarter, Geode, Starlight, Galaxy; `icon-sheet.mjs`, `icon-crop.mjs`).
+
+**What changed.** Each master keeps its place and its use (`src/themes/<id>/<id>-theme-icon.png`:
+the icon bake writes it, the tests and the Odyssey's passage palettes read it), and gets a twin
+beside it, `<id>-theme-icon.avif`, at quality 90. The game loads the twins and the masters are
+no longer in the build. The registry still names the master; the lookup finds its twin, the
+same path with another extension (`theme-icon-resolver.js`). The two places that gather the
+icons (`LevelNodeManager.js`, `theme-thumbnail-manifest.js`) and the build's copy for the
+desktop (`scripts/theme-thumbnail-assets.js`) take the twins.
+
+A twin is made by `node scripts/bake-theme-icon-runtime.mjs`, which needs an encoder (sharp)
+that is not one of the repo's packages: a twin is made once, when an icon changes, and nothing
+in the build or the tests needs the encoder. `theme-icon-runtime.manifest.json` holds each
+master's hash and its twin's, and `tests/unit/theme-icon-runtime.test.js` fails when a master
+has changed and its twin has not been made again. The script makes the same bytes each run.
+
+**Measured** (`ody-step14a` against the first part's `ody-step13a`):
+
+| | PNG (`ody-step13a`) | AVIF twins (`ody-step14a`) |
+|---|---|---|
+| The icons in the build, both copies, MB | 53.3 | **8.7** |
+| The whole build, MB | 581.1 | **536.5** |
+| What a web player's map downloads for its orbs, MB | 26.6 | **4.35** |
+| Warm: the map active, ms after the click (six each, in turn) | 1413-1502, median 1438 | 1403-1499, median 1436 |
+| Cold: the same | 2633, 2735 | 2649, 2705, 2733 |
+| Page's thread held to read the 63, ms | 12-16 | 12-16 |
+
+The load from this machine's own disk is what it was: the decode is on the browser's threads
+either way. Without the first part it would not be: the element's way holds the page's thread
+260 ms for the 63 AVIF files against 146-168 ms for the PNG files.
+
+**The picture.** The map at the same stops as the first part, on WebGPU, on the WebGL2 backend
+and on the lowest tier (queue `tools/session-1211/queue-a4.sh`, runs `l12-shots-*`): the front
+orb was cut out of each pair at 0.01 and at 0.3, where it is 270 px across, and looked at:
+the same picture. The Hub's Themes tab (`hub-themes-shot.mjs`): every icon asked for loaded
+from its `.avif`, 512 px, none fell back to its glyph, and the two builds' captures agree to a
+mean of 0.2-0.3 levels a pixel with none over 24. The consoles hold only the usual lines.
+
+**Which browsers.** The desktop game's own browser reads AVIF. On the web it needs a browser
+of 2023 or later (by the browsers' own release notes: Chrome 85, Firefox 93, Safari 16.4,
+Edge 121; not tried here). An older one shows the Themes tab's glyphs and dark glass in the
+orbs, and nothing else changes. If that floor is too high, near-lossless WebP reads everywhere
+the game runs, at 10.4 MB: change `THEME_ICON_RUNTIME` in the script and the two `.avif` in
+`theme-thumbnail-manifest.js` and `theme-thumbnail-assets.js`, and run the script.
+
+**Left here.** The build still holds two copies of each twin (4.35 MB to save by having the
+desktop's Themes tab load the hashed ones). The orbs use 256 px of the 512; a second, smaller
+twin for the map was not made.
+
+**To read it again:** `node tools/session-1211/imgtools/icon-formats.mjs <src/themes> <out>`
+(sharp installed in that folder), `icon-format-decode-bench.mjs` and `hub-shot.sh <build>
+<profile> <run>` as Electron scripts, `bash tools/session-1211/queue-a4.sh`.
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 

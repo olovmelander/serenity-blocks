@@ -46,7 +46,8 @@ iterate in the playground is what ships.
 | `<id>-post.js` | The post chain (`RenderPipeline`) and its per-tier look |
 | `<id>-quality.js` | The six tiers' numbers |
 | `<id>-tetrominos.js` | The piece palette |
-| `<id>-theme-icon.png` | 512 × 512 picker icon |
+| `<id>-theme-icon.png` | 512 × 512 picker icon: the master, a disc on transparent ground. Not shipped |
+| `<id>-theme-icon.avif` | The master's twin, the file the game ships. Made by `node scripts/bake-theme-icon-runtime.mjs` each time the master changes (`tests/unit/theme-icon-runtime.test.js` fails until it is) |
 
 Outside the folder: `src/playground/effects/<id>.effect.js`, the registry entry in
 `src/themes/theme-registry.js`, the URL catalogue rows, and `tests/unit/<id>-*.test.js`.

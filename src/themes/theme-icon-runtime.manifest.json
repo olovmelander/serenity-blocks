@@ -1,0 +1,262 @@
+{
+  "recipe": {
+    "format": "avif",
+    "quality": 90,
+    "effort": 6,
+    "chromaSubsampling": "4:4:4"
+  },
+  "icons": {
+    "01bcc3ea7d82dd91e6cbf7824442ec8135b1bdba7aa34882d1b94f80775146fe": {
+      "runtime": "22cdf2190eb93e56b6edd4d941dc6155e8566f58fa6c5420e9035f203d354ff2",
+      "bytes": 75060
+    },
+    "01eff9f659bc6747b6db1839d3a0d2bbc6ffeebcfaedf018dc05c8743f8b4218": {
+      "runtime": "793773616451f07daebf82f1a259314916ba36f6c0fedb9fee7088b142af8f9f",
+      "bytes": 92747
+    },
+    "1e9bdeb7efeeb42e3f8f7b5d04c54821db297dab184539a1428bf992a46db63c": {
+      "runtime": "b17bdd064ba8c0a17219f26773bec3e1f3ea6f2ff42a9ebeb4ede43b89b33f97",
+      "bytes": 59917
+    },
+    "23b4f7fcdbe9c651abee2ea6b39442dcfde05ddd13660f1e957673b74ef15913": {
+      "runtime": "772599e7219b296df3f990d2262b7dce90eda51fdad24174ae2784801c43ff32",
+      "bytes": 71080
+    },
+    "2e33b0e2f0cfa0ccec42e46f6d43da02ef87a3524bb68f56d64243ba0e731577": {
+      "runtime": "08c94de25e6ab5ee62a36257159f4e30c91442d8db80f6486c1142e46757fab2",
+      "bytes": 36965
+    },
+    "3215ab3be0194e6872f3d7b55575e4efd237c5efa10300967095fbdd3b4d6525": {
+      "runtime": "97b6a41447b677ef69e47c91c239223098c4c0423f83c6f7382ed78a5747430e",
+      "bytes": 69855
+    },
+    "324a169beebb6e08119a742aae1f3464a92ca4ee0ed85856566919afa0201a4c": {
+      "runtime": "1837ffff2c929eeb4ba2f31627ee6080ecc238542f4119b7f87fa76580ceee1c",
+      "bytes": 49904
+    },
+    "336fe4b6dc869c88975c0a290cd5d85c087d63a0afffceb5fb6658c44bffdac5": {
+      "runtime": "8887aa64f30825aacb002e150ed5d4bc5e9f2f8dbced5a4d1b631374061dc076",
+      "bytes": 63585
+    },
+    "399eeba38d776b0f57267c0924a26bb247b4804797cd5765ec1359753c6aeedd": {
+      "runtime": "2d2fbf2609ab3570906f7b33e2702f8eb52ec24c7f3ff4cb8a8c6f86c4d5ef99",
+      "bytes": 81549
+    },
+    "3ab83ae5ba34e8972aba7edc277c5c3737a0bd6709f30c17945637f374fe16c5": {
+      "runtime": "47b3465f9bd57ade97b0367049069bbeaf2b90e550441c18c32bed27492712a9",
+      "bytes": 37633
+    },
+    "3ccf3e9a42a2cb10ec85f73c1a80f133b7bce326b3ff14d4d0dd82f22361faf6": {
+      "runtime": "9aa42dacff1d3e77c1f3581ed6896d96e91339b878fda203f5c2686b99a25c2d",
+      "bytes": 79400
+    },
+    "3ef1ccfc14aeaea964217384b24673dc58c9c8750d944a8d17cc6c2bec0f41a6": {
+      "runtime": "82d637308aecabb7a457521c83a8baa9f884b67682e62980b0e6ac597a0166ee",
+      "bytes": 74044
+    },
+    "4de1f3d46ee74d0962337b05df42b57f1f49a563d9b6e536bf1214d25caf7f3e": {
+      "runtime": "3de8a2261144a04308921fae382bd883670dbcc6be11bc554ce9353292473829",
+      "bytes": 101965
+    },
+    "5018862247bcaf6d215abb39dae491a7235fbd18d5739dcfbae8792d2f3478be": {
+      "runtime": "ecc1b55f085448cc6533c974ef19c4074d51bc6dddd4e7e586af2910c924e5c6",
+      "bytes": 56977
+    },
+    "511391f862505b1fae3087d03be383875f727ef68471d3d885f3fa8acb7b288f": {
+      "runtime": "3808ddc1c361c202c5dcdda186e043800cfbcea9d09f942a2438e3365f97bea5",
+      "bytes": 90575
+    },
+    "51770d171315d016a5bf36d9efe34e1c6b54663a9cba9a837b071f3a5d78a8dd": {
+      "runtime": "80f04d88d25970c7a81be3f7240e10e089b74a1570a22fb63cbc54685b1b33ef",
+      "bytes": 69840
+    },
+    "541db8878102b44ebb76c1d8c6e43160ec47cf27aba085f63600c28da07e73d8": {
+      "runtime": "fc9e12337763c17a1babd5fc97b54dcbeef77dc3b95aa97236c24f7ab12cd1dc",
+      "bytes": 69966
+    },
+    "54e734729a5ef048cfcb60a6bcfb95bf233231b22ce9a5a1c1e5e01a35dd52bf": {
+      "runtime": "ac6a2af55e945ca7b6ad3ac9839e0d10d2faff85eddadf983d949ad71db1b817",
+      "bytes": 77437
+    },
+    "55d36d9d67b52e9090db20581ee4d114809ae1eef6758e3b6c73e9102be9cf24": {
+      "runtime": "f5ab697c2e4ccf143e01b61939f225e9284406c2e9656ee31b582d8c2f4a9ab1",
+      "bytes": 78578
+    },
+    "56999eea47be22a1addc63a1dfe3a1a2171b5721e4f0670615fd0ff80ee1e378": {
+      "runtime": "45b0f67fe0f82b4071c6873fa5617a4dfdcf5d2d7a61bce07ec846bafe109c9f",
+      "bytes": 30143
+    },
+    "5824636dccc97ef4f0144be7c484cd67514a316286bd30696b5137eb09ace577": {
+      "runtime": "694b663b36152fd679479ead882b5a61bad4869eb4933c855ed45baf7e74a7de",
+      "bytes": 47737
+    },
+    "5a1a729b108e8a3862a19f32fa750b8902e25c2308959d2007b84d5866e07c72": {
+      "runtime": "8e6b1234a68cf87de00ee7aa796820ef6c2226b0a190d2911013c62f4038791c",
+      "bytes": 78159
+    },
+    "600d09460f9967f39c81ffbae35d291ed18736479e655dfd3ae82b8b520731dd": {
+      "runtime": "36adff5c3f9517f00b63d6c8fd62c286a425a5f83b44d0d68e9865d39384b75a",
+      "bytes": 131125
+    },
+    "63a30c62088d2b639e2ab4dbf258af511b70ce9acccfb1ca9b72cadae8b22d02": {
+      "runtime": "9357fccf04a6a5478ac91f9df13e703f14dd70d227246bd71ba72a0426531480",
+      "bytes": 52991
+    },
+    "6ee4a14d9b9e14ad608361ffc8fa76198ac30d70e7693cff5a0abc54d2fbc1aa": {
+      "runtime": "efe9aa06fdfde23971f62638a536c646a8db572d013a9bec7ec08812d547c89d",
+      "bytes": 52318
+    },
+    "72ea243ec0e071ffcae657b4b39dd340f04b601726b726654b0d04a7e6de3b5c": {
+      "runtime": "428f6df2a0f6e36aedeacdd8629d3715656a7359d15a019ed7b7e60f783d1594",
+      "bytes": 47929
+    },
+    "7313e7291b0a97397f35c81f5351091b6e676cf29e7bb181c09d5f051d5f089f": {
+      "runtime": "0876ea2c1e03be058e034c2936eb74e3b4ee401beec53de81267537a31b51ae6",
+      "bytes": 52188
+    },
+    "73d5cfd46ddef192619dbad96c08ddc527aa45f30d04ed9a0027ec4db4ac898b": {
+      "runtime": "4c1957e6e97289186db9017b8308c4164ed89d3c362935ff1b36304bb8229da7",
+      "bytes": 103554
+    },
+    "781b6843be459566596fc51af7ee14a899f8dc6cea5a55033a0ce6d0b121b211": {
+      "runtime": "f68b46ebc595bee12f6093546eed2ad036f40810c50b95c88b69b8969d02d8ef",
+      "bytes": 34413
+    },
+    "7bba8e503ec9301d39b829d5c7cd03482f9e70756a8c120b488005f40492e151": {
+      "runtime": "69ac3f487da95340fcab5e88dfc3d5d04ab81dd1eaae9862020a2c0cebfed738",
+      "bytes": 94295
+    },
+    "7de040aeb9adbd3c7ab2ce25cf3f97f7f98d7d4dcf0c8ad07231ceb7ae84191b": {
+      "runtime": "b71c80693e5f4a5a172ea57218147b4419b63f95ff92674772ee166ec329ee35",
+      "bytes": 44154
+    },
+    "7f029a28e4f7cafd2889e72652d803d84ecf14a8d2f39d3b9a18f24e262006c5": {
+      "runtime": "8c4263f85b723a7876f050c143f5b292422e022561d83deddbb200df07e000d9",
+      "bytes": 66966
+    },
+    "81187d54a950e6151407f8c96a103f8d7c65ddcabf96e73bd11e7bbe2c3828df": {
+      "runtime": "53209fef58e8b63c90012a4c11bd16fd7b51255401acfbaa2186958f2656c29a",
+      "bytes": 64539
+    },
+    "81bfb0cf1323d230feb4907ff26c145e9a801c933f7bf5ddddf9bcce9ce0261b": {
+      "runtime": "77f23141bdac237d63c4b51577cfd5037ca12fe28d86b7154b482fed80eac220",
+      "bytes": 59924
+    },
+    "894ce06bb390069f887f414faaffab7eeac382987988736c42e7b1fefb27dc41": {
+      "runtime": "e777c145a71da76f804a2fd4d71ea1b4edc7515458db2298c305fa0aabc2567d",
+      "bytes": 62040
+    },
+    "8a0145959cf1de2fdfab292bf9abe684a4ee70b879adf44126661853d2c94b55": {
+      "runtime": "765e9814ff9c72676369715cd0fadee97b8fc73c2b5c7de2bbf7f6665a1b4b16",
+      "bytes": 112907
+    },
+    "90e9721b3625e2cd5033e2029b6405c19e62fe9c5bc1bcbc8d1b1cd42f5a68a7": {
+      "runtime": "937b29ec92998d436ea0a848e1398d116fba7526ac5e245f4453d7ea58e709e8",
+      "bytes": 67727
+    },
+    "9105b81be3e204ee905c9a62a40ad90e4ecdf9520215d1520e2b0c8fc43c81e8": {
+      "runtime": "1419af6ab06b933fc45f015833de4d4d120cf00b8a992567ed440e86c4ba45d4",
+      "bytes": 69289
+    },
+    "927d916cec5ea36b476e6c84dbb1fdb9bfc6b9262425d1cd593731519c7a0ac0": {
+      "runtime": "d6fc3f7c40b91865926831b0a3b783b7bc39585ae99b64ad6b53eae6bd8d7231",
+      "bytes": 55167
+    },
+    "9387b99c496d02a1f1aecf84b701a3a4c9fb637c667846b18bfba97357c09c13": {
+      "runtime": "978d983b5c6c875571867b54f95e766b43c823713a18773625d9d4fc1d8cb697",
+      "bytes": 48363
+    },
+    "9670fb55c1084cb0d41ee084c5e9e683efdea2cc1b70ad7183e0c72dd936ce51": {
+      "runtime": "c7da226c6b4f523b87418695520171a09eda5022387ae2945f47bc40fcd63ae0",
+      "bytes": 31315
+    },
+    "96896fa55e3a25fe065d48773155c53e035379ed69c55543304b8fe5d0da0b02": {
+      "runtime": "53fec316552f8a9bc6b251e0410012db853fa341a7dc12a88fb7617c106b9ae5",
+      "bytes": 83960
+    },
+    "9c07c8e32f3f3d8211be7db4fbf4e19f1332f3867129ae36230ed0eba7e86daa": {
+      "runtime": "b970fa4e3b28a090bbb4264a9f2a7c9f0d785908a7a9c451b8b6321ac9cccb71",
+      "bytes": 44591
+    },
+    "9d49180f5a28c72b62a551a54d62108c9c7a31c9b571d4139b6ebf590dabb889": {
+      "runtime": "f4f25c310d22556c6efe5c751f103576c152003a21ea640af3229c421054c178",
+      "bytes": 65941
+    },
+    "a04d122fb40d0caeba20fcd311c2d61a4c3ba58cb29d5ae0eb4b6e16ff461f8c": {
+      "runtime": "82aca948ad061ec210c100edd55ac4d7f20caa32d860b37298a87f8ed241bc9b",
+      "bytes": 53498
+    },
+    "a29b9a51c2166e61483984f15e382dfa73bedaf60ce8156a6021fa17d6ac4011": {
+      "runtime": "dd1406572f2c316b8711ad9b0071a7c672f237801def71ddf351b86245215edc",
+      "bytes": 60490
+    },
+    "a3afd56543aa203b9479c61e2b1a14f2faeafd2d7e6b01ef9e637b2d77116013": {
+      "runtime": "01bdd4328f450f60d55bc6436ffec7e666551f388bce8c73c103731e261d58b5",
+      "bytes": 59961
+    },
+    "a8ec21bb594f9be2715a86eb17296557d0329aac837cfe4eca3376293ee789b2": {
+      "runtime": "23a077f966956fd07d7791184d0435e9122dbf86c5e0ee7a479d4071f52dce44",
+      "bytes": 23500
+    },
+    "aac3bcaf4bed93365644965f128aa734770c6d44128fcf3f68e29d1c8efd5829": {
+      "runtime": "1827050e7db40b4206d125ebccf47444b2e834c14567939e2be5231e048560cc",
+      "bytes": 74919
+    },
+    "aaf4e42320847a74219defc3ce62134ccd47568784444c820c9ccdf169627861": {
+      "runtime": "c50b1717cc5b713593d667794da85a8db4847353070e570bc41d4c69d5c3ce15",
+      "bytes": 69823
+    },
+    "b031fe1c4a345fb05407ccfe0b866008d40dfc6b2ce397826099e0ffaffe1972": {
+      "runtime": "99fbeb702d5314eeea903b0cd04b96a07ec1025fbb996fcfbdc6e4e4321b0b5c",
+      "bytes": 111385
+    },
+    "b555aa1c8ff2adb947faf0f72a607f6cf4b28233b83c8d916d70ad639e58d670": {
+      "runtime": "cd30405ede522171abf76217a167933e7830bd73830aa7f3f4e788d4a1b848a3",
+      "bytes": 84193
+    },
+    "bd275cd71695f6f1c28590b78f6a181bbf02409d9efbcda69ecb8b711b8de4f3": {
+      "runtime": "17f0b3ea7339190b7c3a3894c0b65d583fd51819b928a330202be0fd76c0f7e4",
+      "bytes": 124153
+    },
+    "c46d57248cc547c2edfcd9ef077e64a23df9b3851e82b083e530154f2585a9eb": {
+      "runtime": "c7db4089726e1c4c9fbf2c0cb015e6d6d918b54ca03951c2f50f4e9345b895f6",
+      "bytes": 42261
+    },
+    "c56908e725c7db8940e963a97b13f25bfe1508534a4ac20eee8ee38cc5444875": {
+      "runtime": "2a18a4a29dd6b7291e1a790b3e2556ce7ac0cc22cc1493690fc846c9ad5cf0fe",
+      "bytes": 50423
+    },
+    "c66f9821e3c89602b4541cb7c66594971ad3220a39b4768d34c25e216cb12259": {
+      "runtime": "9d897de16d3621d52e1fce9496cd724bf15fec9bed69a79fa3578ed4a7b97670",
+      "bytes": 86367
+    },
+    "c6ac6d0cb2b7aca38d9535666dcaa256c6d714cad498f9177e0a061c82bacb8b": {
+      "runtime": "5f58d1185438b1fd2b5e0ff41118e3e60bda61826307e073bff89dd2e3b9cac4",
+      "bytes": 98921
+    },
+    "cdaef4189705765b638ee58bd4b0274bea3f69cb492412cb0889e16580e84caa": {
+      "runtime": "fc8e70731cd056d9d5054c999a98d96585005ac4e001cae5b760a99d508bb097",
+      "bytes": 90023
+    },
+    "cf60a4a4ed8387b502ba2b42b3e2e580a9b6f4c6cfba15bd2e7bdd65751a859c": {
+      "runtime": "8c5eb729c884da7d6cc4ba20319fde87c18b81eb636ef4f3bc550fcc68c7200c",
+      "bytes": 160723
+    },
+    "d30728be95c556d1555fe6058cbf9f70424c268ddd61fb3234e4bfed41bb0115": {
+      "runtime": "a8393be999839ce46eaa5c0705b8797ba958500737b6e5f772b3ace9d0f8d432",
+      "bytes": 49170
+    },
+    "d5dca70a140e19df6f71b4a80f50c13907c419cf1152f6f67989816550bb70d7": {
+      "runtime": "e332f5a3d12828aa83d19f598176f8e9b61609d9141f770741d5fa7359bc92a4",
+      "bytes": 71854
+    },
+    "db00f3aa3fe705065948d3916e35f31c7916405015d296b819589ca043504d1e": {
+      "runtime": "f826ceadb205368db075245648f6c47c558aa7924ae9b45e35137a573cc19e61",
+      "bytes": 50394
+    },
+    "eb2a3bcdf6ba2f42671a7a5ad058faeca08ccbabfe75a4a5bf80d188beb083d1": {
+      "runtime": "32c13462bcdd9c290d695fe118a3d09d3564f369f0e683422f3318e9650159e4",
+      "bytes": 45835
+    }
+  }
+}

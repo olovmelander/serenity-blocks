@@ -264,7 +264,7 @@ describe('Waves theme: one node renderer on both backends', () => {
         expect(names).not.toContain('waves-reactions.js');
         // Nothing but code, the icon and the sea life's pack (with where it comes from) lives in the folder.
         const others = readdirSync(themeDir).filter((name) => !name.endsWith('.js'));
-        expect(others.sort()).toEqual(['assets', 'waves-theme-icon.png']);
+        expect(others.sort()).toEqual(['assets', 'waves-theme-icon.avif', 'waves-theme-icon.png']);
         expect(readdirSync(path.join(themeDir, 'assets')).sort()).toEqual(['ATTRIBUTION.md', 'sea-life.glb']);
     });
 

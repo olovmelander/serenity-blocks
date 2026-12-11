@@ -540,7 +540,7 @@ describe('Rainbow Terraces theme: one node renderer on both backends', () => {
         // the only entry that is not a module is the icon.
         expect(left.filter((entry) => entry.isDirectory()).map((entry) => entry.name)).toEqual([]);
         const others = left.map((entry) => entry.name).filter((name) => !name.endsWith('.js'));
-        expect(others).toEqual(['rainbow-terraces-theme-icon.png']);
+        expect([...others].sort()).toEqual(['rainbow-terraces-theme-icon.avif', 'rainbow-terraces-theme-icon.png']);
         const source = readFileSync(path.join(themeDir, 'rainbow-terraces-theme.js'), 'utf8');
         // An ordinary three theme: the manager's own async session covers its pipelines (ADR-0020).
         expect(source).not.toMatch(/buildsPipelinesAsync|create(Render|Compute)Pipeline(Async)?\s*\(/);
