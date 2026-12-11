@@ -17,6 +17,7 @@ import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
 import { THEME_REGISTRY } from '../../themes/theme-registry.js';
 import { buildThemeIconLookup, resolveThemeIconAssetUrl } from './theme-icon-resolver.js';
+import { decodeThemeIcon } from './theme-icon-decode.js';
 import { getChapterProfile } from './chapter-environments/shared/chapter-profile.js';
 import { makeQuadInstancedGeometry } from './chapter-environments/shared/odyssey-tsl-billboard.js';
 import { getActiveOdysseyChapterPositions } from './path-utils.js';
@@ -845,10 +846,13 @@ export class LevelNodeManager {
         // Item 2.4 (2026-08-21): this used to be a TextureLoader per icon, each with its own
         // 256² canvas, a synchronous decode inside drawImage, and `needsUpdate = true` — which
         // re-uploads the WHOLE array (SZ²·4·layers ≈ 4.5 MB, once per icon ≈ 70 MB) to land one
-        // layer. Now: `img.decode()` decodes off the main thread (and handles the SVG icons that
-        // createImageBitmap does not), ONE canvas is reused for every icon, and
-        // `addLayerUpdate(layer)` makes the backend write just that layer
-        // (WebGPUTextureUtils.js:621-629, which clears the set after the upload).
+        // layer. Now: ONE canvas is reused for every icon, and `addLayerUpdate(layer)` makes the
+        // backend write just that layer (WebGPUTextureUtils.js:621-629, which clears the set
+        // after the upload).
+        //
+        // 2026-12-11: `img.decode()` did not keep the decode off the main thread after all. The
+        // draw into the canvas decoded each file again, synchronously (2.7 ms an icon, 160 ms
+        // for the 63, inside the map's start). decodeThemeIcon() hands the draw decoded pixels.
         this._backfillCoreAtlas(SZ);
     }
 
@@ -862,11 +866,9 @@ export class LevelNodeManager {
         let canvas = null;
         let ctx = null;
         const blit = async (url, layer) => {
+            let image = null;
             try {
-                const image = new Image();
-                image.decoding = 'async';
-                image.src = url;
-                await image.decode();
+                image = await decodeThemeIcon(url);
                 if (!this.coreArrayTexture) return; // disposed while decoding
                 if (!ctx) {
                     canvas = document.createElement('canvas');
@@ -883,6 +885,8 @@ export class LevelNodeManager {
                 this._markUploadDirty(); // re-run update() so aCore.x flips to the real layer
             } catch (err) {
                 console.warn('[LevelNodes] core atlas blit failed for', url, err);
+            } finally {
+                image?.close?.(); // a bitmap holds its pixels until closed; an element has no close
             }
         };
         // Fire and forget: blit() swallows its own errors, so no rejection can escape.

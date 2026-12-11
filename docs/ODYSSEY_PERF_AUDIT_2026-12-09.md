@@ -680,7 +680,15 @@ and whether the arrival needs them all before the first frame (the chapters ahea
 post-chain pipelines made synchronously in the warm-up render; then the larger step, starting the
 map's renderer and world from the menu while the player is still choosing, which could take most of
 `board-init` off the click. Against October the cold load is 0.7 s longer: bisect that first, it may
-be one change.
+be one change. **Begun (§14): read again on 12-11, the same code loads 0.15-0.3 s slower than at
+the audit, and it is the machine (a Windows update between the two), so only builds run in turn
+on one day are compared, and the bars above stand against the audit's numbers. A profile of a
+warm load shows the page's thread busy from the init's first line to the live map, and names
+what fills it. The orbs' icons were decoded on that thread, 160-170 ms of it; they are decoded
+on the browser's own threads now (first part): a warm load is 0.13 s shorter, a cold one about
+0.1 s. Still to do, in the order the profile gives: three's shader builds for what the arrival
+does not show, the world's own making (the reef, the boulders, the shore's field), the
+director's noise bake, the kept bake read on the page's thread.**
 
 **7. The map's heaviest ground, to 400 fps' worth on High.** Two stretches are over 2.5 ms a frame and
 they are of different kinds (§8). Chapters 3 and 4 (0.16-0.34 of the path, 2.2-2.8 ms) draw 1.8
@@ -3268,6 +3276,127 @@ the first drawn frame after it lays a slice, not the whole
 tools/session-1210/travel-moment.mjs <runs> --from=5.3 --to=6.1` and `travel-work.mjs <runs>
 --windows=3-5.6`; the log as in the section before this one. The queues:
 `tools/session-1210/queue-z12.sh`, `queue-z13.sh` and `queue-z14.sh` (the map at rest).
+
+### Step 6: where the load stands, and what a warm load is made of
+
+Read on 12-11, before anything was changed (main's code as build `ody-step12b`, 240 Hz, High;
+the probe's load runs, `--phases=start`; queue `tools/session-1211/queue-a1.sh`, runs `l1-*` to
+`l5-*`).
+
+**The load today.** With the shader cache the desktop game starts with (256 MiB, step 4's
+second part): the map is active 2.70-2.81 s after the click on a profile that has never run
+(three launches) and 1.66-1.70 s on one that has (four). With the browser's own 6 MiB cache,
+which is what the web build gets: 2.80-2.88 s and 1.74-1.86 s. A second block two hours later
+read main at 1.49-1.63 s warm (six launches, below).
+
+**The same code loads slower than at the audit, and it is the machine.** The audit read 2.45 s
+cold and 1.35-1.44 s warm (§3). Three things were tried, each against the other:
+
+- *Not the game.* The audit's own build (`ks-w2`) under today's probe: 2.74 s cold, 1.66-1.69 s
+  warm. The build of step 1 (`ody-step1`): 1.64-1.67 s warm. Main: 1.66-1.70 s. All the same.
+- *Not the probe.* With the probe's log of WebGPU calls switched off (`--gpuHooks=0`) the map's
+  init is 1.47-1.50 s against 1.46-1.52 s with it on. The audit's build under the audit's own
+  probe (`scripts/odyssey-feel-probe.mjs`) is active at 1.59-1.61 s today, where the same pair
+  read 1.35-1.44 s on 12-09.
+- *When.* Every warm run of this work, in order, has one step: between the audit's runs (12-09,
+  14:58-15:42) and the next (18:15) every span of the load grows by about a quarter. Between
+  the two the machine restarted and Windows installed an update (KB5135566, build
+  26300.10248). The power plan, the GPU's power limit, the display's rate and Electron's
+  version are what they were.
+
+So a load read today is 0.15-0.3 s longer than the audit's number for the same code, and the
+machine's own spread from hour to hour is 0.1 s. The bars of §11 (2.0 s cold, 1.0 s warm) were
+set against the audit's numbers. From here on only builds run in turn on the same day are
+compared. The comparison with October (§3: 0.7 s longer cold) has not been bisected for the
+same reason: it needs October's code built and run today.
+
+**What a warm load is made of** (a CPU profile, `l5-prof-warm`; `tools/session-1211/prof-busy.mjs`
+gives the busy time per stretch). From the start of the map's init to the live map the page's
+thread has no idle stretch: 1,540 ms of script, of the browser's own work and of collection in
+the 1,800 ms round the load, and what is left lies before the init and after the map is live.
+The load is bound by that thread's work, not by a wait. By task, on the stack:
+
+| What | ms |
+|---|---:|
+| three builds the shaders of the first compiles (`compileAsync` 187, `buildAsync` 123, the post chain's target 55) | 365 |
+| The world is made (`createOdysseyWorld`): the reef and the sea's floor 97, the boulders placed 34, the shore's distance field 32, the forest's chunks 31, the field's bake 18 | 323 |
+| The orbs' icons are read (`getImageData`, under `LevelNodeManager._backfillCoreAtlas`) | 173 |
+| Chapter 1 is built | 127 |
+| The director is set up; of it one 512 px noise bake is 86 | 123 |
+| The kept bake of the world is read from IndexedDB, on the page's thread | 93 |
+| Collection | 51 |
+| The clouds' data is decoded | 48-51 |
+| The path is built | 41 |
+| The particles' sprites are baked | 37 |
+| The journey's warm-up | 35 |
+
+Each row is a candidate; the first part below takes the third.
+
+### Step 6, first part: the orbs' pictures are decoded off the page's thread
+
+**What it was.** Every orb's window shows its theme's icon. The 63 icons (512 px PNG files) are
+drawn into one 256 px canvas and read back into the layers of one array texture
+(`LevelNodeManager._backfillCoreAtlas`). The code waited for `image.decode()` first, which was
+meant to keep the decode off the page's thread, and does for an image the page paints. A draw
+into a canvas that is read back does not use that decode: it decodes the file again, inside
+the draw, on the page's thread. 2.7 ms an icon, 160-170 ms for the 63, and the icons land while
+the map's init is running, so the init waits for each.
+
+**What changed.** The file is fetched and handed to `createImageBitmap`, which decodes on the
+browser's own threads and gives back pixels; the same draw and the same read follow
+(`decodeThemeIcon`, `src/rendering/odyssey/theme-icon-decode.js`). The image element is kept
+as the second way in: for an SVG icon (no bitmap is made from an SVG file; none of the 63 is
+one today, the folder's pattern allows it) and for a page that cannot fetch the file.
+
+**Measured alone** (the 63 icons, the game's own calls, in an Electron window;
+`tools/session-1211/icon-blit-bench.mjs` and `icon-format-decode-bench.mjs`):
+
+| | Page's thread held, ms | Longest single hold, ms | Pixels |
+|---|---:|---:|---|
+| The element, `decode()`, then draw and read | 161-168 | 4.5 | |
+| Fetch, `createImageBitmap`, then the same draw and read | 15-16 | 1.0 | the same: 0 of 16.5 million bytes differ |
+
+All 63 are in hand 68 ms after they are asked for.
+
+**Measured in the load** (`ody-step13a` against main's `ody-step12b`; warm loads in turn, six
+each, each build on its own profile; cold loads on profiles that had never run; the 256 MiB
+cache; queue `tools/session-1211/queue-a2.sh`, runs `l8-*`):
+
+| | Main (`ody-step12b`) | This part (`ody-step13a`) |
+|---|---|---|
+| Warm: the map's init (`board-init`), ms | 1405-1461, median 1431 | **1290-1329, median 1298** |
+| Warm: the map active, ms after the click | 1491-1628, median 1590 | **1433-1483, median 1456** |
+| Warm: of the init, the span that waits for the first compiles, ms | 489-523 | 415-451 |
+| Cold: the map's init, ms | 2530, 2618 (2559, 2623, 2633 two hours before) | 2474, 2493, 2510 |
+| Cold: the map active, ms after the click | 2686, 2779 (2704, 2785, 2805 two hours before) | 2635, 2644, 2678 |
+| `getImageData` on the stack in a profiled warm load, ms | 173 | 15 |
+
+Warm, the load is 0.13 s shorter, and every launch of this part is under every launch of
+main. Cold it is about 0.1 s shorter: a cold load waits for the world's bake, and some of the
+icons' work fell in that wait. The frames after the cover are what they were (the same gaps,
+the same count).
+
+**The picture.** Settled captures of both builds at 0.01, 0.1, 0.3, 0.55 and 0.8 of the
+journey on WebGPU, at 0.01 and 0.3 on the WebGL2 backend and on the lowest tier (queue
+`queue-a3.sh`, runs `l9-shots-*`). From 0.1 on the pairs agree to a mean of 0.1-1.9 levels of
+255 per cell of the grid of eight by six. At 0.01 the lava's light and its embers move between
+two launches; the front orb was cut out of each pair and looked at: the same picture in its
+window on all three. The consoles of the launches hold only the usual lines, and no icon's
+read failed.
+
+**The desktop game** loads its page from disk. A page loaded that way, in a window with the
+game's web preferences, fetches its own files and gets a bitmap from them, and a missing file
+rejects, which sends the icon to the element as before
+(`tools/session-1211/file-origin-fetch.mjs`).
+
+**Tests:** `theme-icon-decode.test.js` (the bitmap way for any raster file; an SVG icon goes
+to the element unfetched; a failed fetch or a failed bitmap falls back; a file neither way can
+read rejects for the caller to report).
+
+**To read it again:** `bash tools/session-1211/queue-a2.sh` (new profile names each time), then
+`node tools/ody-loads.mjs runs/l8-warm-*`; the profile with `node
+tools/session-1210/prof-self.mjs runs/<run>/start.cpuprofile <build dir> --from=0 --to=3000
+--top=400`.
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 
