@@ -9,9 +9,11 @@ import * as THREE from 'three/webgpu';
 import { getOdysseyPathPointAt } from '../../src/rendering/odyssey/path-utils.js';
 import { ODYSSEY_SEA_LEVEL, odysseyWorldHeight } from '../../src/rendering/odyssey/world/odyssey-world-height.js';
 import {
-    OCEAN_REEF, REEF_KELP, REEF_POOLS, buildReefKelpGeometry, buildReefPoolGeometry, buildReefRockGeometry, kelpAxisAt,
-    planOceanReef, reefKeepOut, stackCrownAt, towerRadiusAt,
+    OCEAN_REEF, REEF_KELP, REEF_POOLS, kelpAxisAt, planOceanReef, reefKeepOut, stackCrownAt, towerRadiusAt,
 } from '../../src/rendering/odyssey/world/odyssey-ocean-reef.js';
+import {
+    buildReefKelpGeometry, buildReefPoolGeometry, buildReefRockGeometry,
+} from '../../src/rendering/odyssey/world/odyssey-ocean-reef-geometry.js';
 import { OCEAN_ROAM, roamAt, roamLane } from '../../src/rendering/odyssey/composition/odyssey-ocean-roam.js';
 import { WHALE_PASS_PAIR } from '../../src/rendering/odyssey/composition/odyssey-whale-pass.js';
 import {

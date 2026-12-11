@@ -90,6 +90,7 @@ import {
     snellWindowWorld, sunRayScatter, sunRaysPresence,
 } from './odyssey-ocean-window.js';
 import { createOdysseyOceanScenery, sunUnderWater } from './odyssey-ocean-scenery.js';
+import { openWaterRail } from './odyssey-ocean-reef.js';
 import { createOdysseyBreachBurst } from '../composition/odyssey-breach-burst.js';
 import { createOdysseyDolphins } from './odyssey-dolphins.js';
 // Read-only: the 1->2 carry fades ocean life by the SAME density curve the quench veils with,
@@ -5477,22 +5478,8 @@ export function createOdysseyWorld({
     // column the camera actually rises through thinly populated. So the rail is DENSIFIED
     // (eight steps per sample pair) and every point kept is in open water: under the surface
     // and at least 2 u above the bed, on the CPU height mirror the ground displaces to.
-    const openWater = [];
-    for (let i = 0; i + 1 < railSamples.length; i += 1) {
-        const ra = railSamples[i];
-        const rb = railSamples[i + 1];
-        if (ra && rb) {
-            for (let k = 0; k < 8; k += 1) {
-                const t = k / 8;
-                const ox = ra.x + ((rb.x - ra.x) * t);
-                const oy = ra.y + ((rb.y - ra.y) * t);
-                const oz = ra.z + ((rb.z - ra.z) * t);
-                if (oy < ODYSSEY_SEA_LEVEL - 6 && oy > relief.sample(ox, oz) + 2) {
-                    openWater.push({ x: ox, y: oy, z: oz });
-                }
-            }
-        }
-    }
+    // (One function with the bake's worker, which plants the reef round the same points.)
+    const openWater = openWaterRail(railSamples, relief.sample, ODYSSEY_SEA_LEVEL);
     // WAVE 4: the cap is the REAL number. Four research findings priced this system at "22
     // cones" off the old cap while the submerged rail has ever only yielded 9 — the code's
     // own constant was the source of the wrong number, so it now states the truth.
@@ -6041,6 +6028,8 @@ export function createOdysseyWorld({
         sun: ODYSSEY_WORLD_SUN,
         sunColour: uSunColour,
         uLife,
+        // (The reef as the bake made it, if it did: the scenery checks that it fits.)
+        bakedReef: preTex.reef ?? null,
     }) : null;
     if (oceanScenery) group.add(oceanScenery.group);
     // THE BREACH (composition/odyssey-breach-burst.js): the crown of water, the sheet running off
@@ -6440,6 +6429,7 @@ export function createOdysseyWorld({
             relief: pre.relief?.res === q.reliefRes,
             textures: !!(preTex.sunFields && preTex.atlas && preTex.detail && preTex.macro),
             scatter: !!pre.scatter,
+            reef: !!oceanScenery?.fromBake,
             viaWorker: !!pre.viaWorker,
             workerMs: pre.ms ?? null,
         } : null,

@@ -22,9 +22,11 @@ import {
     normalize, positionLocal, positionWorld, select, sin, smoothstep, texture, uniform, uv, varying, vec2, vec3,
 } from 'three/tsl';
 import { hash21 } from '../chapter-environments/shared/odyssey-tsl-noise.js';
+import { OCEAN_REEF, planOceanReef } from './odyssey-ocean-reef.js';
 import {
-    OCEAN_REEF, buildReefKelpGeometry, buildReefPoolGeometry, buildReefRockGeometry, planOceanReef,
-} from './odyssey-ocean-reef.js';
+    buildReefKelpGeometry, buildReefPoolGeometry, buildReefRockGeometry, reefKelpGeometry, reefRockGeometry,
+} from './odyssey-ocean-reef-geometry.js';
+import { reefDataFits } from './odyssey-world-bake-reef.js';
 import { OCEAN_EXTINCTION, OCEAN_SHAFT_EXTINCTION } from './odyssey-ocean-depth.js';
 
 export const OCEAN_SCENERY_LOOK = Object.freeze({
@@ -139,6 +141,15 @@ export function oceanShaftDirection(sun, t, spec = OCEAN_SHAFTS, out = [0, 0, 0]
 }
 
 /**
+ * Up the shafts at rest, toward the light: the direction the reef's baked light is lit along
+ * (`aLight.w`) and the found places' shafts stand on. Unit vector.
+ * @param {number[]} sun the world's sun direction (toward the sun)
+ */
+export function oceanShaftUp(sun) {
+    return oceanShaftDirection(sun, 0).map((v) => -v);
+}
+
+/**
  * The direction to the sun as the water lets it in: its horizontal part shortened by Snell's law
  * (n = 1.333), so a sun on the horizon still stands ~49 degrees off the vertical under water.
  * @param {number[]} sun the world's sun direction (toward the sun, unit)
@@ -169,12 +180,21 @@ export function sunUnderWater(sun, out = [0, 1, 0]) {
  * @param {number[]} o.sun the world's sun direction (toward the sun)
  * @param {*} o.sunColour vec3 uniform
  * @param {*} o.uLife float uniform, the sea's life through the 1->2 carry
+ * @param {*} [o.bakedReef] the reef as the world's bake made it (odyssey-world-bake-reef.js), if any
  */
 export function createOdysseyOceanScenery({
     heightAt, rail, seaLevel, quality = 'high', uTime, noiseTex, haze, grade, depthNode = null,
-    gradeLight, sun, sunColour, uLife,
+    gradeLight, sun, sunColour, uLife, bakedReef = null,
 }) {
-    const plan = planOceanReef({
+    const shaftUp = oceanShaftUp(sun);
+    // THE REEF MAY COME WITH THE WORLD'S BAKE (2026-12-11): planting it and computing its meshes'
+    // arrays held this thread 0.07 s at every launch. A baked reef is used only when it was made
+    // for exactly these points, this sea level, this lane and this light; otherwise it is
+    // planted here, as it always was. The numbers are the same either way.
+    const kept = reefDataFits(bakedReef, {
+        rail, seaLevel, quality, toLight: shaftUp,
+    }) ? bakedReef : null;
+    const plan = kept?.plan ?? planOceanReef({
         heightAt, rail, seaLevel, quality,
     });
     const L = OCEAN_SCENERY_LOOK;
@@ -186,7 +206,6 @@ export function createOdysseyOceanScenery({
     const uGlow = uniform(0);
     // The found places' shafts: the depth arc's `shafts` (the great rays' strength at the eye).
     const uSpot = uniform(0);
-    const shaftUp = oceanShaftDirection(sun, 0).map((v) => -v);
 
     const wp = positionWorld;
     const depthU = float(seaLevel).sub(wp.y);
@@ -305,7 +324,7 @@ export function createOdysseyOceanScenery({
         rockMat.side = THREE.DoubleSide;
         rockMat.fog = false;
     }
-    const rockMesh = new THREE.Mesh(buildReefRockGeometry(plan, shaftUp), rockMat);
+    const rockMesh = new THREE.Mesh(kept ? reefRockGeometry(kept.rock) : buildReefRockGeometry(plan, shaftUp), rockMat);
     rockMesh.name = 'odyssey-ocean-reef';
     rockMesh.matrixAutoUpdate = false;
     group.add(rockMesh);
@@ -384,7 +403,7 @@ export function createOdysseyOceanScenery({
         kelpMat.side = THREE.DoubleSide;
         kelpMat.fog = false;
     }
-    const kelpMesh = new THREE.Mesh(buildReefKelpGeometry(plan), kelpMat);
+    const kelpMesh = new THREE.Mesh(kept ? reefKelpGeometry(kept.kelp) : buildReefKelpGeometry(plan), kelpMat);
     kelpMesh.name = 'odyssey-ocean-kelp-forest';
     kelpMesh.matrixAutoUpdate = false;
     group.add(kelpMesh);
@@ -573,6 +592,8 @@ export function createOdysseyOceanScenery({
     return {
         group,
         plan,
+        /** Whether the reef came with the world's bake (false: planted here). */
+        fromBake: !!kept,
         meshes: [rockMesh, kelpMesh, shaftMesh, ...(poolMesh ? [poolMesh] : []), ...(heroMesh ? [heroMesh] : [])],
         /**
          * @param {{ caustics: number, glow: number, beams: number }} look the depth arc at the eye

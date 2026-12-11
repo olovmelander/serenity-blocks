@@ -49,6 +49,16 @@ vi.mock('../../src/rendering/odyssey/world/odyssey-world-bake-noise.js', () => (
     },
 }));
 
+vi.mock('../../src/rendering/odyssey/world/odyssey-world-bake-reef.js', () => ({
+    bakeReefData: (request, heightAt) => {
+        baked.push('reef');
+        return {
+            inputs: { ...request, water: new Float64Array(3) }, plan: null, rock: null, kelp: null, heightAt,
+        };
+    },
+    reefDataBuffers: (reef) => [reef.inputs.water.buffer],
+}));
+
 /** Run one job in a fresh worker scope; the messages it posted, with their transfer lists. */
 async function runJob(job) {
     const posted = [];
@@ -104,6 +114,30 @@ describe('the boot bake worker\'s lanes', () => {
         expect(transfer).toEqual([msg.noise.corridor.data.buffer, msg.noise.weather.data.buffer]);
         expect(Number.isFinite(msg.ms)).toBe(true);
         expect(posted.at(-1).msg).toMatchObject({ stage: 'done', lane: 'noise' });
+    });
+
+    // The sea's reef, which the page planted itself at every launch (2026-12-11): a job on the
+    // whole relief, which the loader queues last on the host. No other lane plants it.
+    it('the reef lane plants the reef on the relief it is handed, and hands its buffers over', async () => {
+        const reef = {
+            rail: [], seaLevel: 0, quality: 'high', toLight: [0, 1, 0],
+        };
+        const posted = await runJob({
+            lane: 'reef',
+            reef,
+            relief: {
+                total: new Float32Array(4), res: 2, step: 1, origin: 0,
+            },
+        });
+        expect(stages(posted)).toEqual(['reef', 'done']);
+        expect(baked).toEqual(['reef']);
+        const [{ msg, transfer }] = posted;
+        expect(msg.reef.inputs).toMatchObject({ quality: 'high', seaLevel: 0, toLight: [0, 1, 0] });
+        // (On the relief's sampler, as the forest's scatter is.)
+        expect(msg.reef.heightAt).toEqual({});
+        expect(transfer).toEqual([msg.reef.inputs.water.buffer]);
+        expect(Number.isFinite(msg.ms)).toBe(true);
+        expect(posted.at(-1).msg).toMatchObject({ stage: 'done', lane: 'reef' });
     });
 
     it('a band lane bakes its band and nothing else', async () => {

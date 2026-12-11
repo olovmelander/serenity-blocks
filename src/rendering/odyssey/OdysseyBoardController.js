@@ -14,6 +14,7 @@ import { OdysseyCameraController } from './OdysseyCameraController.js';
 import { ODYSSEY_WORLD_QUALITY, createOdysseyWorld } from './world/odyssey-world-renderer.js';
 import { awaitWorldBake, startWorldBake } from './world/odyssey-world-bake-loader.js';
 import { seedNoiseFields } from './world/odyssey-world-bake-noise.js';
+import { oceanShaftUp } from './world/odyssey-ocean-scenery.js';
 import { makeReliefSampler } from './world/odyssey-world-bake-data.js';
 import { forestLodDistanceForTier } from './world/odyssey-forest-species.js';
 import {
@@ -86,7 +87,7 @@ import { readFlag } from '../../core/flags.js';
 import { warmMipmapPipelines } from '../mipmap-pipeline-warm.js';
 import { ensureUniformRangeCounters } from '../three-uniform-update-ranges.js';
 import { ChapterThresholdDirector, getOdysseyThresholdProfile } from './transitions/ChapterThresholdDirector.js';
-import { getChapterProfile } from './chapter-environments/shared/chapter-profile.js';
+import { ODYSSEY_WORLD_SUN, getChapterProfile } from './chapter-environments/shared/chapter-profile.js';
 import { pickByQualityTier } from './chapter-environments/shared/odyssey-quality-tier.js';
 import { applyOdysseyChapterMusic, releaseOdysseyBoardMusic } from '../../core/game-modes/odyssey-audio-policy.js';
 import { setOdysseyGltfRenderer } from './chapter-environments/shared/odyssey-gltf-loader.js';
@@ -430,8 +431,13 @@ function readWorldBuildOptions(qualityName) {
             forceLod: ['hero', 'mid', 'far'].includes(forestLodValue) ? forestLodValue : null,
             lodDistance: forestLodDistanceForTier(qualityName),
         };
+    // The sea's reef is baked with the world too (world/odyssey-world-bake-reef.js): asked for
+    // with what the world will hand the sea's scenery, which uses it only if it fits.
+    const reef = {
+        rail: railSamples, seaLevel: ODYSSEY_SEA_LEVEL, quality: weakLane ? 'low' : 'high', toLight: oceanShaftUp(ODYSSEY_WORLD_SUN),
+    };
     return {
-        weakLane, q, railSamples, scatter,
+        weakLane, q, railSamples, scatter, reef,
     };
 }
 
@@ -448,6 +454,7 @@ function worldBakeRequest(options) {
         bandCount: Number.parseInt(readUrlValue('odysseyBakeBands'), 10) || undefined,
         cores: Number.parseInt(readUrlValue('odysseyBakeCores'), 10) || undefined,
         scatter: options.scatter,
+        reef: options.reef,
         forceSync: readBooleanUrlFlag('odysseyWorldBakeSync'),
         cache: !readBooleanUrlFlag('odysseyNoBakeCache'),
         handOver: !readBooleanUrlFlag('odysseyBakeViaPage'),
