@@ -19,7 +19,12 @@
  * Usage: node scripts/run-electron.mjs <this> --baseUrl=http://127.0.0.1:5431 --out=<dir>
  *        --profile=<abs dir> [--phases=start,idle,travel,orb,jump] [--fps=144] [--quality=Extreme]
  *        [--query=a=1&b=2] [--travel=40000] [--from=0.02] [--to=0.99] [--back=1] [--orbs=12,40]
- *        [--cpuprofile=start,travel] [--gpu=1]
+ *        [--cpuprofile=start,travel] [--gpu=1] [--focus=1]
+ * --focus=1 gives the window the focus, as a player's game has it. Without it the window is shown
+ * unfocused, and the dev machine runs an unfocused program's threads slower when several are busy:
+ * the map's first launch read 0.6 s longer (docs/ODYSSEY_PERF_AUDIT_2026-12-09.md, §14). A focused
+ * run takes the keyboard; feel.json's `focus` says whether the window kept it. Compare only runs
+ * of the same kind.
  */
 import electron from 'electron';
 import { mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
@@ -43,6 +48,7 @@ const ORBS = String(args.orbs || '').split(',').filter(Boolean).map(Number);
 const CPU = new Set(String(args.cpuprofile || '').split(',').filter(Boolean));
 const TRACE = new Set(String(args.trace || '').split(',').filter(Boolean));
 const GPU = args.gpu === '1';
+const FOCUS = args.focus === '1';
 const START_TAIL = Number(args.startTail || 10000);
 const IDLE = Number(args.idle || 6000);
 const PLAY = Number(args.play || 6000);
@@ -159,13 +165,14 @@ async function main() {
     log(`display work area ${width}x${height} scale ${display.scaleFactor} refresh ${display.displayFrequency} Hz; cap ${FPS}; quality ${QUALITY}; phases ${PHASES.join(',')}; query '${QUERY}'`);
     const win = new BrowserWindow({ width, height, useContentSize: true, show: false, backgroundColor: '#000',
         webPreferences: { backgroundThrottling: false, contextIsolation: true, nodeIntegration: false } });
-    win.showInactive();
+    if (FOCUS) { win.show(); win.focus(); } else win.showInactive();
+    const focus = { asked: FOCUS, atOpen: win.isFocused() };
     win.webContents.session.webRequest.onBeforeRequest({ urls: ['ws://*/*'] }, (details, done) => done({ cancel: true }));
     const consoleLines = [];
     win.webContents.on('console-message', (_e, level, message) => { if (level >= 2 || /WebGPU|GPU|error|Error|OdysseyWarmup|ThemeManager] Pre-warm|warm-up/.test(message)) consoleLines.push(`[${level}] ${String(message).slice(0, 300)}`); });
     win.webContents.on('render-process-gone', (_e, d) => log(`render-process-gone ${d && d.reason}`));
     const result = { fps: FPS, quality: QUALITY, query: QUERY, display: { width, height, hz: display.displayFrequency }, phases: {} };
-    const save = () => { result.console = consoleLines.slice(-80); writeFileSync(join(OUT, 'feel.json'), JSON.stringify(result, null, 1)); };
+    const save = () => { result.focus = { ...focus, atSave: win.isFocused() }; result.console = consoleLines.slice(-80); writeFileSync(join(OUT, 'feel.json'), JSON.stringify(result, null, 1)); };
     try {
         await win.loadURL('about:blank');
         const dbg = win.webContents.debugger; dbg.attach('1.3');

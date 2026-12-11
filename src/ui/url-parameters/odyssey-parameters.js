@@ -498,6 +498,16 @@ export const ODYSSEY_URL_PARAMETERS = Object.freeze([
         { scope: WORLD_SCOPE, sources: [BOARD, 'src/rendering/odyssey/world/odyssey-world-bake-loader.js'] },
     ),
     parameter(
+        'odysseyBakeCores',
+        'Lays world ground preparation out as on a machine reporting this many logical cores (how many worker bands, whether the summit plate has a worker of its own).',
+        'Integer, 1 or more; 0 or invalid input uses the machine\'s own count',
+        'The machine\'s own count',
+        '4',
+        {
+            scope: WORLD_SCOPE, sources: [BOARD, 'src/rendering/odyssey/world/odyssey-world-bake-loader.js'],
+        },
+    ),
+    parameter(
         'odysseyBakeBands',
         'Splits world ground preparation across this many worker bands.',
         'Integer, clamped to 1–8; 0 or invalid input uses the default',

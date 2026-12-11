@@ -543,7 +543,7 @@ are about when work is done, not how much.
 | Back to the map | no gap over 20 ms once the gate opens; the map at full resolution | 0-12 over 20 ms (worst 62 ms); softer after 7 of 16 returns, at its floor after six in a row |
 | The map at rest, in travel and in glides | under 0.5 % late frames; no gap over 20 ms | rest: none late. Travel: 0.54 %, two stretches with gaps to 42 ms |
 | The first seconds of the map | no gap over 20 ms after the cover lifts | 13-15 cold and 1-5 warm, worst 63 and 33 ms |
-| The load, click to a live map | 2.0 s cold, 1.0 s warm | 2.45 s and 1.35-1.44 s |
+| The load, click to a live map | 2.0 s cold, 1.0 s warm | 2.45 s and 1.35-1.44 s (read with the bench's window unfocused; focused, as a player has it, on 12-11: 2.01-2.13 s and, with step 6's fifth part, 1.85-1.90 s cold and 1.14-1.25 s warm: §14) |
 | The map's GPU time on High | 2.5 ms a frame or less on the whole path (400 fps' worth, the fleet's bar) | 0.5-3.0 ms; over 2.5 ms on 0.20-0.28 and 0.64-0.70 of the path |
 
 The last bar is the one that matches the themes' 400 fps. Uncapped, the map already draws above 400
@@ -696,11 +696,17 @@ first launch is 0.15 s shorter, and what it waits for now is the forest's chain.
 bands hand the heights to the forest's worker themselves, where the page stood between them,
 and the relief is cut in six bands from twelve processors up (fifth part): a first launch is
 0.13-0.19 s shorter on the dev machine, 0.09 s with twelve processors, and the same as before
-with fewer. Still to do, in the order the profiles give. For a first launch: the forest's
-scatter and the sculpt plate, which now land together 1.1 s after the bake begins, and the
-page's wait for the bake. For every launch: three's shader builds for what the arrival does
-not show, the world's own making (the reef, the boulders, the shore's field), the director's
-noise bake.**
+with fewer. Then the bench itself was found to read every load too slow: its window was not
+focused, and this machine runs an unfocused program's threads slower when several are busy.
+Read again focused, as a player has it: the fourth part is worth 0.05 s and the fifth 0.14 s,
+every rule by processor count stands, and a first launch is 1.85-1.90 s (main: 2.01-2.13 s)
+and a repeat one 1.14-1.25 s. Still to do, in the order the profiles give. For a first
+launch: the forest (0.87-0.89 s after the bake begins: the candidate sites and the shade map
+could be shared out between the bands' idle workers) and then the sculpt plate (0.72-0.76 s),
+and the page's wait for the bake. For every launch: three's shader builds for what the arrival
+does not show, the world's own making (the reef, the boulders, the shore's field), the
+director's noise bake. Before step 7: the frame times of steps 1 to 5 were read unfocused too
+and are to be read again.**
 
 **7. The map's heaviest ground, to 400 fps' worth on High.** Two stretches are over 2.5 ms a frame and
 they are of different kinds (§8). Chapters 3 and 4 (0.16-0.34 of the path, 2.2-2.8 ms) draw 1.8
@@ -3295,6 +3301,11 @@ Read on 12-11, before anything was changed (main's code as build `ody-step12b`, 
 the probe's load runs, `--phases=start`; queue `tools/session-1211/queue-a1.sh`, runs `l1-*` to
 `l5-*`).
 
+> **These loads were read with the bench's window unfocused**, which this machine runs slower
+> than a player's focused game: by 0.58 s on a first launch and 0.2 s on a repeat one
+> ("Step 6: the bench's window was not focused, and the load read again as a player has it", below). The comparisons in this section are between runs of the same kind and
+> stand; the seconds are not a player's.
+
 **The load today.** With the shader cache the desktop game starts with (256 MiB, step 4's
 second part): the map is active 2.70-2.81 s after the click on a profile that has never run
 (three launches) and 1.66-1.70 s on one that has (four). With the browser's own 6 MiB cache,
@@ -3597,6 +3608,11 @@ keyed by the build: each build needs a profile of its own to be warm.
 
 The profile's row "a first launch waits for the world's bake".
 
+> **Read again on 12-11 with the game's window focused, as a player's is** ("Step 6: the bench's window was not focused, and the load read again as a player has it", below).
+> Every number in this section was read with the bench's window unfocused, which this machine
+> runs slower. Focused, this part is worth 0.05 s on the whole machine, not 0.15 s, and 0.16 s
+> with eight processors; the rule (apart from eight processors up) stands.
+
 **What it was.** A launch that has no kept copy of the world's bake (the first, and the first
 after an update) makes the bake in workers, and the world's making waits for them: the world
 step is 1.26-1.28 s of a 2.7 s load, where a launch with a kept copy takes 0.3 s for it. The probe
@@ -3734,6 +3750,11 @@ that holds a kept copy.
 The profile's row "a first launch waits for the world's bake", where the fourth part left it:
 whether the hand-over between the relief's bands and the forest's job is what the bake waits for.
 
+> **Read again on 12-11 with the game's window focused, as a player's is** ("Step 6: the bench's window was not focused, and the load read again as a player has it", below).
+> Every number in this section was read with the bench's window unfocused. Focused, this part
+> is worth 0.14 s on the whole machine (the hand-over 0.08 s, six bands 0.06 s more), and the
+> band rule stands.
+
 **What it was.** The forest and the sun's fields are computed on the whole relief. The relief is
 baked as row bands, each in a worker; every band went to the page, the page merged them, and
 then it posted the two jobs, each with a copy of the merged heights, back to two of those
@@ -3869,6 +3890,167 @@ waits: the world step is 0.92-1.01 s where a launch with a kept copy takes 0.28-
 <runs>` prints a launch's stamps as a table and `cold-summary.mjs <run prefix>` a group's
 launches; `hash-profiles.sh <build> <profiles>` hashes kept copies. The probe keeps the whole
 `world-bake landed` line now (6,000 characters; it kept 300).
+
+### Step 6: the bench's window was not focused, and the load read again as a player has it
+
+Found on 12-11 while looking for the fifth part's successor. It corrects numbers in this
+record; nothing in the game was wrong.
+
+**What was found.** The probe opened the game's window shown but not focused
+(`win.showInactive()`), so that a bench would not take the keyboard from whoever sat at the
+machine. On this machine (Ryzen 9 9955HX3D, Windows 11 build 26300) a program whose window is
+not the focused one has its threads run slower when several of them are busy at once. A
+player's game is focused. The bake's own jobs, run in workers of an otherwise idle page of the
+same Electron (`tools/session-1211/worker-speed/`: the jobs bundled as one worker script, each
+timed alone and then together as the bake starts them; two launches focused, four not):
+
+| ms of work | Focused | Not focused |
+|---|---|---|
+| The sculpt plate, alone | 520-523 | 545-578 |
+| The forest, alone | 532-541 | 612-625 |
+| Six relief bands at once, each | 94-133 | 134-198 |
+| As the bake begins (six bands, the plates and the sculpt plate at once): the three plates | 327-339 | 443-520 |
+| ... the sculpt plate | 551-553 | 676-771 |
+| As the bake goes on (the forest, the sun's fields and the sculpt plate at once): the forest | 535-547 | 625-659 |
+| ... the sun's fields | 169-171 | 231-241 |
+| ... the sculpt plate | 544-547 | 700-911 |
+
+One job alone is 4-17 % slower without the focus; several at once are 15-65 % slower. Three
+Chromium switches that keep a page from being treated as a background one
+(`disable-renderer-backgrounding`, `disable-backgrounding-occluded-windows`, the EcoQoS feature
+off) change nothing (two of the four unfocused launches had them, one all three and one the
+first): it is how Windows runs the threads, not Chromium's doing. Which rule of Windows it is
+was not read.
+
+**In the game.** The fifth part's build (`ody-step17b`), the window focused and not, in turn
+(`queue-b1-a24.sh`, first launches, runs `l31-*`; `queue-b1-a26.sh`, launches with a kept copy,
+runs `l33-*`):
+
+| ms | Focused | Not focused |
+|---|---|---|
+| A first launch: the map active, after the click | 1,855, 1,876, 1,893 | 2,366, 2,456, 2,465 |
+| ... the world step | 655-711 | 929-1,012 |
+| ... the first compiles | 421-426 | 525-559 |
+| A launch with a kept copy: the map active | 1,142, 1,147, 1,250, 1,252 | 1,377, 1,404, 1,419, 1,447 |
+| ... the map's init | 1,057-1,082 | 1,240-1,307 |
+| ... the world step | 227-237 | 275-285 |
+| ... the first compiles | 338-361 | 434-463 |
+| ... late frames in the six seconds after the reveal: over 6.3 ms | 58-60 | 77-85 |
+| ... over 11.4 ms | 28-32 | 44-46 |
+
+A first launch is 0.58 s shorter focused, and a launch with a kept copy 0.2 s. **Every load in
+this record before this section was read unfocused**: the audit's 2.45 s and 1.35-1.44 s (§3),
+the "Today" of the load's bar (§11), "where the load stands" above, and the five parts of
+step 6. So were the frame times and the GPU times of steps 1 to 5; see "Not read again" below.
+
+**The probe.** `--focus=1` opens the window with `show()` and `focus()`, and the run's log and
+its `feel.json` say whether the window had the focus when it opened and after the load
+(`focus {asked, atOpen, afterStart}`). A focused bench takes the keyboard for the fifteen
+seconds of each launch. Every launch that asked for the focus kept it to the end (the 7 above
+and the 30 and 63 below), and none that did not ask had it. Runs are compared only with runs of
+the same kind of window. The repo's own probe (`scripts/odyssey-feel-probe.mjs`) has the same
+switch now and writes the same record. The other benches that time a window open it unfocused
+still (`scripts/theme-fleet-bench-worker.mjs`, `scripts/breathing-gpu-bench.mjs`,
+`scripts/breathing-stage-change-probe.mjs`): what the focus is worth to their readings was not
+measured.
+
+**The fourth and fifth parts, read again focused** (`queue-b1-a25.sh`, runs `l32-foc-*`: first
+launches, six of each build in turn, every launch on a new profile; the whole machine):
+
+| | The map active, ms after the click | Median | The bake has landed, ms |
+|---|---|---:|---|
+| Main, the third part (`ody-step15b`) | 2,013, 2,042, 2,047, 2,068, 2,095, 2,131 | 2,058 | 1,033-1,078 |
+| The fourth part (`16b`): the sculpt plate apart | 2,004, 2,006, 2,009, 2,011, 2,021, 2,038 | 2,010 | 981-1,033 |
+| The fifth part (`17b`): the hand-over, six bands | 1,851, 1,852, 1,854, 1,888, 1,889, 1,900 | 1,871 | 862-888 |
+| The fifth part with three bands (`?odysseyBakeBands=3`) | 1,911, 1,915, 1,921, 1,938, 1,954, 2,022 | 1,930 | 927-949 |
+| The fifth part through the page (`?odysseyBakeViaPage=1`), six bands | 1,850, 1,887, 1,901, 1,919, 2,031, 2,072 | 1,910 | 868-1,029 |
+
+- **The fourth part is worth 0.05 s** on this machine as a player has it, not the 0.15 s its
+  section gives. Focused, the four plates in a row take a second, not a second and a half (the
+  ground's atlas 19-20 ms, the detail 102-110, the macro 260-278, the sculpt plate 587-636), so
+  the plates' lane was only just the last in. With eight processors it is worth more: see the
+  rules below.
+- **The fifth part is worth 0.14 s** (its section: 0.13-0.19 s), and every launch of it is
+  shorter than every launch of the fourth part. Of that the hand-over at three bands is 0.08 s
+  and six bands 0.06 s more.
+- **What the hand-over takes away, focused.** The page is busy from about 0.22 to 0.39 s after
+  the bake begins. Three bands are done at 0.27-0.29 s, inside that: in five launches of six
+  the page had them 75-112 ms late (7 ms in the sixth). Six bands are done at 0.20-0.24 s,
+  mostly just before it: through the page, four launches of six began the forest 3 ms after
+  the last band and two began it 145 and 151 ms after, and those two are the 2,031 and the
+  2,072. With the hand-over the forest began 0-2 ms after the last band in all twelve
+  launches (six bands and three).
+
+The fifth part's timeline, focused (six launches; ms after the bake began):
+
+| | Its work | In at |
+|---|---|---|
+| The six relief bands | 95-152 each | the last at 204-217 |
+| The sun's fields | 201-210 | 409-425 |
+| The three plates | 420-446 | 486-514 |
+| The sculpt plate | 655-687 | 722-757 |
+| The forest | 649-686 | 867-893 |
+
+**The rules by processor count, read again focused.** The rules were set on unfocused
+launches, where everything that runs at once is slowed, so each was read again
+(`queue-b1-a27.sh`, runs `l34-*`: the game confined to some of the machine's processors as in
+the fourth part, the window focused, first launches in turn within a row, three a cell). A
+lever was added for it: `?odysseyBakeCores=N` lays the bake out as a machine that reports N
+processors would (how many bands, whether the sculpt plate has its worker), since the page
+reads the whole machine's count whatever the confinement; the fourth and fifth parts had to
+give the band count by hand and could not ask for the plates together. The map active, ms:
+
+| The game confined to | As the game lays it out there | Other layouts |
+|---|---|---|
+| 2 cores of two threads | two bands, the plates together: 4,153, 4,171, 4,255 | the sculpt plate apart: 4,185, 4,194, 4,244 |
+| 4 cores | two bands, together: 2,967, 2,970, 3,044 | the sculpt plate apart: 3,108, 3,113, 3,114. Three bands: 2,952, 2,988, 3,014. Through the page: 2,987, 3,049, 3,066 |
+| 6 cores | two bands, together: 2,347, 2,388, 2,398 | the sculpt plate apart: 2,407, 2,411, 2,414. Three bands: 2,410, 2,451, 2,506 |
+| 4 cores of two threads: 8 processors | three bands, the sculpt plate apart: 2,514, 2,536, 2,602 | the plates together: 2,648, 2,698, 2,699. Two bands: 2,568, 2,605, 2,619. Six bands: 2,553, 2,593, 2,609. Through the page: 2,494, 2,539, 2,615 |
+| 6 cores of two threads: 12 processors | six bands, apart: 2,108, 2,144, 2,161 | three bands: 2,132, 2,214, 2,222. Four bands: 2,087, 2,130, 2,184. Through the page: 2,123, 2,206, 2,231 |
+| 8 cores of two threads: 16 processors | six bands, apart: 1,930, 1,939, 2,001 | three bands: 1,994, 2,013, 2,026. Eight bands: 1,976, 2,004, 2,016 |
+| The whole machine: 32 processors (the block above) | six bands, apart: median 1,871 | three bands: 1,930. Through the page: 1,910 |
+
+Every rule stands. The sculpt plate apart is worth 0.16 s at eight processors (more than on
+the whole machine), nothing at six cores or at two cores of two threads, and costs 0.14 s at
+four cores: apart from eight up, as it is. Three bands are the best of two, three and six at
+eight processors, and two are as good as three or better under eight. Six bands are ahead of
+three by 0.07 s at twelve and at sixteen processors and by 0.06 s on the whole machine; four
+bands read the same as six at twelve, eight no better than six at sixteen. By the medians the
+hand-over is 0.08 s at four cores, nothing at eight processors and 0.06 s at twelve, and the
+launches overlap in each: three a cell do not settle it, and nowhere is it a loss. No rule was
+changed; the loader's notes quote these numbers now. (The rows compare within the row only.)
+
+**Against the bars.** A first launch is 1.85-1.90 s on this machine with the fifth part (main,
+the third part: 2.01-2.13 s), under the proposed 2.0 s. A launch with a kept copy is
+1.14-1.25 s, the map's init 1.06-1.08 s of it, against the proposed 1.0 s. Both bars were
+proposed against the audit's unfocused numbers and are the owner's to set.
+
+**Not read again.** The first three parts of step 6 (the icons' decode, the AVIF twins, the
+forest's arrays) were measured unfocused and not re-read: each takes work off the page's own
+thread, which the focus slows least. The frame times and GPU times of steps 1 to 5, and the
+theme fleet's frame rates, were read unfocused too. Each was a comparison of two builds under
+the same window, so what a step took away it took away; how large it is for a player may
+differ, as the fourth part's did. The late frames after the reveal in the table above say the
+unfocused readings are the worse ones there too. To be read before step 7 quotes a frame time
+as a player's.
+
+**Left here: what the forest's job is made of.** The forest is the last of the bake to land,
+0.87-0.89 s after it begins: the bands' 0.21 s, then 0.65-0.69 s of one worker. Its job run
+alone in Node and profiled by function (`tools/session-1211/scatter-prof/`; cold, as the
+worker runs it; 23,798 placements): finding the candidate sites 0.20 s (half of it
+`forestGroundAt`, which says what wood grows at each), the planting passes 0.10 s, each
+grove's light 0.05 s, the floor, the fields and the buckets 0.06 s; then the shade map 0.18 s
+(0.13 s of it splatting each crown) and the packing 0.04 s. No one function holds it. The
+candidates and the shade map are each a sum over independent sites, so they could be shared
+out between the bands' workers, which stand idle once the relief is whole; the sculpt plate,
+in at 0.72-0.76 s, is then the last and would need its bands too. The page waits meanwhile:
+the world step is 0.69-0.72 s on a first launch and 0.23 s with a kept copy.
+
+**To read it again:** `bash tools/session-1211/queue-b1-a24.sh` and `-a26.sh` (focused against
+not), `queue-b1-a25.sh` (the builds, focused), `queue-b1-a27.sh` (confined and focused);
+`cold-summary.mjs <run prefix>` and `bake-agg.mjs <run prefix>` (the lanes and the timeline
+over a group of launches) from `runs/`; `grep "focus {" <run>.log` for whether a launch kept
+the focus.
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 
