@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-    ODYSSEY_BOULDERS, ODYSSEY_TARN_ROCKS, boulderMatrix, buildBoulderGeometry, buildBoulderSites,
+    ODYSSEY_BOULDERS, ODYSSEY_TARN_ROCKS, boulderMatrix, buildBoulderGeometry, buildBoulderSites, nearPointGrid,
 } from './odyssey-boulders.js';
 import {
     ODYSSEY_TARN, odysseyTarnDistance, odysseyTarnRn, odysseyWorldHeight,
@@ -19,6 +19,49 @@ describe('the boulders and outcrops', () => {
     const rail = Array.from({ length: 48 }, (_, i) => getOdysseyWorldRailPointAt(i / 47));
     const forest = scatterZonedForest(odysseyWorldHeight, { rail, visibilityCull: true });
     const rocks = buildBoulderSites(odysseyWorldHeight, { trees: forest.placements });
+
+    it('asks the forest by a grid and gets the answer that trying every trunk gives', () => {
+        // The sites keep clear of the trunks: once every trunk was tried for every rock (23 ms of
+        // the page's thread at every launch, 2026-12-11). The grid must answer exactly alike.
+        const trees = forest.placements;
+        expect(trees.length).toBeGreaterThan(10000);
+        const near = nearPointGrid(trees);
+        const plain = (x, z, reach) => trees.some((t) => Math.hypot(t.x - x, t.z - z) < reach);
+        let seed = 20261211;
+        const rnd = () => {
+            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+            return seed / 4294967296;
+        };
+        let nearCount = 0;
+        for (let i = 0; i < 4000; i += 1) {
+            // Half of the questions by a trunk (where the answer turns on the last digit), half anywhere.
+            const by = trees[Math.floor(rnd() * trees.length)];
+            const x = i % 2 ? by.x + ((rnd() - 0.5) * 40) : -1500 + (rnd() * 3000);
+            const z = i % 2 ? by.z + ((rnd() - 0.5) * 40) : -1500 + (rnd() * 3000);
+            const reach = i % 5 === 0 ? Math.hypot(by.x - x, by.z - z) : rnd() * 30;
+            const want = plain(x, z, reach);
+            expect(near(x, z, reach), `(${x}, ${z}) within ${reach}`).toBe(want);
+            if (want) nearCount += 1;
+        }
+        expect(nearCount).toBeGreaterThan(500);
+        expect(nearCount).toBeLessThan(3500);
+        // The edges of the question: no reach, a reach that is no number, a place that is none.
+        const t0 = trees[0];
+        expect(near(t0.x, t0.z, 0)).toBe(false);
+        expect(near(t0.x, t0.z, Number.NaN)).toBe(false);
+        expect(near(Number.NaN, t0.z, 10)).toBe(false);
+        expect(near(t0.x, t0.z, 1e-9)).toBe(true);
+        expect(near(t0.x, t0.z, 1e9)).toBe(true);
+        expect(near(1e7, 1e7, 5)).toBe(false);
+        // No trunks, trunks that are no place, one far stray: still the plain answer.
+        expect(nearPointGrid([])(0, 0, 100)).toBe(false);
+        expect(nearPointGrid([{ x: Number.NaN, z: 0 }, { x: 0, z: Infinity }])(0, 0, 100)).toBe(false);
+        const stray = nearPointGrid([{ x: 0, z: 0 }, { x: 5e6, z: -5e6 }, { x: 3, z: 4 }]);
+        expect(stray(0, 0, 0.5)).toBe(true);
+        expect(stray(6, 8, 5)).toBe(false);
+        expect(stray(6, 8, 5.0001)).toBe(true);
+        expect(stray(5e6 - 1, -5e6, 2)).toBe(true);
+    });
 
     it('is a modest set: nearly every anchor keeps a rock, under 90 in all', () => {
         expect(rocks.length).toBeGreaterThan(ODYSSEY_BOULDERS.anchors.length);
