@@ -1515,7 +1515,16 @@ export class SoundManager {
                 run();
             }
         };
+        if (!this.odysseyStingerTones(stingerName, volume, play)) this.playLevelUp();
+    }
 
+    /**
+     * An Odyssey stinger's tones, each handed to `play(params, delayMs)`: a seam plays them
+     * (`playOdysseyStinger`), and the resting map makes their noise beds ahead
+     * (`prepareOdysseyStinger`).
+     * @returns {boolean} whether the stinger is one of these
+     */
+    odysseyStingerTones(stingerName, volume, play) {
         switch (stingerName) {
         case 'steam-quench':
             play({
@@ -1737,9 +1746,26 @@ export class SoundManager {
             });
             break;
         default:
-            this.playLevelUp();
-            break;
+            return false;
         }
+        return true;
+    }
+
+    /**
+     * Make the noise beds a stinger plays over, ahead of the seam that plays it. A bed's first
+     * making is 2 ms on the page's thread, and it fell in the frame that crosses into the sea,
+     * the longest of a first travel (perf audit 2026-12-11). Nothing sounds, and no audio
+     * context is made for it.
+     * @param {string} stingerName
+     * @returns {boolean} whether the beds are made (false while no sound effect may play)
+     */
+    prepareOdysseyStinger(stingerName) {
+        if (!this.canPlaySoundEffect()) return false;
+        this.odysseyStingerTones(stingerName, 0, ({ noise, duration = 0.2, envelope }) => {
+            // (The length createRichTone asks for: the tone and its release.)
+            if (noise) this.getNoiseBuffer(noise.type, duration + (envelope ? (envelope.release || 0) : 0.1));
+        });
+        return true;
     }
 
     cancelMusicVolumeFade() {

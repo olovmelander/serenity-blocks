@@ -665,9 +665,11 @@ heap happens to fill (step 2's fourth part has what is left to choose there). A 
 whole travel (fifth part) names what runs in each late frame that comes at a fixed place, and
 found a larger thing between them: for every wheel event the map asked the page whether the
 event was the map's, 1 s of the page's thread in a 25 s travel; one answer stands for the scroll
-now, 50 ms at a time, and that is 0.2 s. Still to do, each named there: the frame at the seam
-into the sea (doing it ahead slowed the frames after it, so that is not in), the herds' shader
-builds and their models' loads, and the ibex's rocks.**
+now, 50 ms at a time, and that is 0.2 s. The seams' stingers' noise beds are made on the
+resting map (sixth part): the frame that crosses into the sea is 9-10 ms of work against 11-12
+and misses one refresh, not two. Still to do, each named there: the rest of that frame (the
+clouds' shadows' picture; doing it ahead slowed the frames after it, so that is not in), the
+herds' shader builds and their models' loads, and the ibex's rocks.**
 
 **6. The load.** Warm, the first compiles are the largest part (0.46-0.49 s of 1.3 s); cold, the world
 (0.71-0.95 s) and the compiles (0.61-0.63 s). In order: which pipelines the compile span waits for
@@ -3047,16 +3049,16 @@ the game the same module runs at the same speed before and after, kept or not (3
 in node). A gain of one refresh at one moment is not worth a risk to every frame after it, so
 none of it is in. The attempt is kept as a patch beside the runs
 (`dive-frame-attempt-2026-12-11.patch`). If it is taken up again: read the browser's own
-de-optimisation log for the stamp first (`--js-flags=--trace-deopt`), and measure the sound's
-part alone, which touches no drawing code (1.9 ms of the frame).
+de-optimisation log for the stamp first (`--js-flags=--trace-deopt`). The sound's part, which
+touches no drawing code, was then measured alone and is in: the sixth part.
 
 **A trap this showed.** A change can leave a frame's work the same at the median and raise it
 for one frame in six: read the 90th percentile per stretch (`travel-work.mjs`) for every build,
 and when a function's time is in doubt, sum its runs in a profile of each build
 (`prof-at-stats.mjs`), not only the frame counts.
 
-**What is left on this stretch**, each named above: the seam into the sea's frame (6-7 ms of
-its 11 could be done ahead, not safely yet), the herds' shader builds and their models' loads
+**What is left on this stretch**, each named above: the seam into the sea's frame (the clouds'
+shadows' picture drawn whole, 3 ms of its 9-10, could be done ahead, not safely yet), the herds' shader builds and their models' loads
 (on a resting map for a player who stops at the orbs), the ibex's rocks (6.8 ms that could be
 worked out when the world is built, or in the Worker that plans their steps), and the sea's
 visitors' model at 3.56 s.
@@ -3070,6 +3072,76 @@ runs per stretch). The profile's clock runs 0.29 s ahead of the frame series'. T
 frame: `node tools/session-1210/travel-moment.mjs <runs> --from=5.3 --to=6.1`. The wheel check:
 `PROBE=ody-feel25.mjs bash tools/queue-b2.sh <build> p-s4 <run> --fps=60 --quality=High
 --phases=start,wheelcheck --startTail=3000` (`tools/session-1210/queue-z6.sh`).
+
+### Step 5, sixth part: the seams' stingers' noise beds made while the map rests
+
+**What it is.** The frame that crosses into the sea also plays the seam's stinger, and a
+stinger's tones lie over beds of noise. The first time a bed of a kind and a length is wanted it
+is made, 65,536 samples filled on the page's thread: in the profiles of main's code the stinger
+is 2.3-2.7 ms of that frame (fifth part). This is the sound's part of the attempt that was not
+shipped, taken alone: it touches no drawing code.
+
+**What changed.** While the map rests (no glide, no hand on it), the board has the sound manager
+make the beds of the stingers of the two seams round the camera, the one ahead first, one stinger
+a call and each once (`OdysseyBoardController._prepareSeamStingers`,
+`SoundManager.prepareOdysseyStinger`). Nothing sounds, and no audio context is made for it; while
+no sound effect may play (muted, or no context yet) nothing is made and the next rest asks
+again. Not under the loading cover, and not in the three seconds after it has gone
+(`ODYSSEY_SEAM_STINGER_REST_MS`): a first cut made the bed as soon as the map was live, which is
+under the cover's fade (1.8 ms in a frame there, `z8-prof-start-10a`), the moment step 4 cleared.
+A stinger's tones are one list now (`odysseyStingerTones`), read by the seam that plays them and
+by the rest that prepares them, so the two cannot drift apart. The beds live where every noise
+bed lives (sixteen beds, 4 MB, the oldest dropped): one that is dropped before its seam is made
+at the seam, as before, and so is the bed of a player who sets off within those three seconds.
+
+**Measured** (`ody-step10b`, which is what is in, and the first cut `ody-step10a`, against the
+fifth part's build `ody-step9b`; profile `p-s9`, builds in blocks; runs `z9-*`, `z8-*` and
+`z7-travel-9b-*`).
+
+| The frame that crosses into the sea | Before, six launches | First cut, three | What is in, three |
+|---|---|---|---|
+| Its work, ms | 10.8, 11.3, 12.0, 10.9, 11.0, 11.9 | 9.9, 10.4, 10.5 | **9.4, 10.0, 9.1** |
+| Refreshes missed by it at 240 Hz | two in each | one, one, two | **one in each** |
+| The stinger in it (CPU profile, one launch each) | 2.3 ms | 1.0 ms | 0.6 ms |
+
+A millisecond and a half of that frame, and one refresh. The frames' work on the rest of the
+travel is the same: median and 90th percentile 1.5 and 2.0 ms in the lava (1.5 and 1.9-2.0
+before), 1.9 and 2.4 in the sea (1.8-1.9 and 2.4-2.5), 2.2 and 2.7-2.8 over the meadow (2.2 and
+2.7-2.8). **The attempt's trap is not here:** the clouds' shadows' stamp is on the stack for
+57 ms of this build's profiled travel and 68 ms of the first cut's, against 68 ms before and
+673 ms in the attempt's.
+
+**Where the making went.** On the resting map, about three seconds after the cover had gone in
+the launch profiled (`z9-prof-start-10b`): one run of 2.0 ms, both of that stinger's beds. In
+that launch it fell at the end of a busy stretch the standing map already has there (a theme
+warmed behind the map and three's shader builds: frames of 4-7 ms of work from 5.5 to 5.7 s
+after the launch, in the first cut's launch too, which made its bed earlier). The frames'
+series has a frame of 5.7 ms of work there and no late frame after it. No moment of the
+standing map is promised quiet; this one is at least not the cover's fade and not a glide.
+
+**One launch to know of.** In the first of the three launches a major collection of the page's
+heap came 0.04 s after the seam (55 MB freed), and the frame after it was 24.9 ms. It is the
+fourth part's finding, not this change: that frame's callback took 3.4 ms. Of the 41 travels
+measured this night (every build), 28 have no frame over 12.5 ms, eight have one of 16.7 ms,
+one of 20.8 and four of 25 ms: this one, one of main's code, one of the fifth part's build and
+one of the attempt's.
+
+**Checked.** Tests: each of the seven seams' stingers makes the beds it plays over (two, one or
+none) and nothing that sounds, no gain node and no timer; the seam that then plays it makes no
+bed; nothing is made while muted or without a context; an unknown stinger still falls back when
+played (`sound-manager-performance-lifecycle.test.js`); the board asks for the seam ahead, then
+the one behind, one a call and each once, never on a glide or under the player's hand, never
+under the cover nor within the rest after it, and asks again while no sound may play
+(`odyssey-seam-stingers-ahead.test.js`). Consoles: no error, warning or validation message.
+Nothing that is drawn was touched and nothing sounds that did not, so there are no captures and
+there was nothing to listen to.
+
+**To read it again:** the travel as in the first part, then `node
+tools/session-1210/travel-moment.mjs <runs> --from=5.3 --to=6.1` (the seam's frame) and
+`prof-tree.mjs <profile> <build dir> --from=5990 --to=6030 --min=0.5 --depth=14` (what runs in
+it, on the profile's clock). When the beds are made: the same launch with `--phases=start
+--cpuprofile=start`, then `prof-find.mjs <run>/start.cpuprofile <build dir>
+odysseyStingerTones`. The queues: `tools/session-1210/queue-z8.sh` and `queue-z9.sh`.
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 

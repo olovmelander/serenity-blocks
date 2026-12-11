@@ -285,6 +285,12 @@ const ODYSSEY_WHEEL_LOCK_ATTRIBUTES = [ODYSSEY_WHEEL_LOCK_ATTRIBUTE, 'data-wheel
  * or a veil that comes up under a scroll takes the wheel within three frames at 60 Hz.
  */
 export const ODYSSEY_WHEEL_ROUTE_HOLD_MS = 50;
+/**
+ * How long after the loading cover has gone the seams' stingers' noise beds wait to be made (ms):
+ * the cover's fade and the seconds after it are when the map's own late work runs (the shaders
+ * left for after the reveal), and a bed is 2 ms on the page's thread.
+ */
+export const ODYSSEY_SEAM_STINGER_REST_MS = 3000;
 
 function getUrlSearchParams() {
     if (typeof window === 'undefined') return null;
@@ -5664,6 +5670,7 @@ export class OdysseyBoardController {
         if (this.environmentManager && this.camera) {
             if (runPositionWork) {
                 this._ensureBoundaryAssets(cameraProgress);
+                this._prepareSeamStingers(cameraProgress);
                 this._handleChapterSeam(cameraProgress, blendState);
                 // LEVER 2: drive windowed residency (evict far chapters, re-create approaching
                 // ones) on the same throttled position-work cadence as visibility. Inert unless
@@ -6562,6 +6569,34 @@ export class OdysseyBoardController {
             fadeOutMs: Math.max(250, Math.round(crossfadeDurationMs * 0.48)),
             fadeInMs: Math.max(250, Math.round(crossfadeDurationMs * 0.52)),
         });
+    }
+
+    /**
+     * While the map rests: the noise beds of the stingers of the two seams round the camera are
+     * made, one stinger a call (sound-manager.js `prepareOdysseyStinger`), so the frame that
+     * crosses a seam does not make one. Never on a glide, and nothing sounds. Not under the
+     * loading cover's fade nor in the seconds after it (ODYSSEY_SEAM_STINGER_REST_MS): a map
+     * whose cover is never reported gone makes its beds at the seams, as before.
+     * @param {number} cameraProgress
+     */
+    _prepareSeamStingers(cameraProgress) {
+        if (typeof this.soundManager?.prepareOdysseyStinger !== 'function') return;
+        if (!this._revealHold?.settled) return;
+        const now = performance.now();
+        this._seamStingersFrom ??= now + ODYSSEY_SEAM_STINGER_REST_MS;
+        if (now < this._seamStingersFrom) return;
+        if (!this._isInteractionIdle() || !this._isScrollIdle()) return;
+        const positions = this.presentationLayout?.chapterPositions || [];
+        let ahead = 1;
+        while (ahead < positions.length - 1 && positions[ahead] <= cameraProgress) ahead += 1;
+        this._seamStingersReady ??= new Set();
+        for (const k of [ahead, ahead - 1]) {
+            if (k < 1 || k > positions.length - 2) continue;
+            const { stinger } = getOdysseyThresholdProfile(`${k}-${k + 1}`);
+            if (this._seamStingersReady.has(stinger)) continue;
+            if (this.soundManager.prepareOdysseyStinger(stinger)) this._seamStingersReady.add(stinger);
+            return;
+        }
     }
 
     _playThresholdStinger(boundaryId, intensity = 1, transition = null) {
