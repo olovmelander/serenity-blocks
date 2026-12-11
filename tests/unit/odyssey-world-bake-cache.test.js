@@ -590,7 +590,10 @@ describe('the kept arrays, read by a worker', () => {
         const made = [];
         const makeWorker = () => {
             const worker = {
-                terminated: false, onmessage: null, onerror: null, asked: null,
+                terminated: false,
+                onmessage: null,
+                onerror: null,
+                asked: null,
                 terminate() { worker.terminated = true; },
                 postMessage(message) {
                     worker.asked = message;
