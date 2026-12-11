@@ -1,7 +1,8 @@
 import { THEME_REGISTRY } from '../../themes/theme-registry.js';
 import { buildThemeIconLookup, resolveThemeIconUrl } from '../../rendering/odyssey/theme-icon-resolver.js';
 
-const themeIconModules = import.meta.glob('../../themes/**/*-theme-icon.{png,svg}', {
+// The PNG masters' twins (scripts/bake-theme-icon-runtime.mjs); the masters stay out of the build.
+const themeIconModules = import.meta.glob('../../themes/**/*-theme-icon.{avif,webp,svg}', {
     eager: true,
     import: 'default',
 });
@@ -35,7 +36,7 @@ export function resolveDesktopHubThemeThumbnailUrl(themeId) {
     }
 
     const baseUrl = getRuntimeBaseUrl();
-    return new URL(`assets/theme-thumbnails/${themeId}-theme-icon.png`, baseUrl).href;
+    return new URL(`assets/theme-thumbnails/${themeId}-theme-icon.avif`, baseUrl).href;
 }
 
 export { themeThumbnailLookup };

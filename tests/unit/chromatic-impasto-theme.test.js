@@ -262,7 +262,8 @@ describe('Chromatic Impasto theme: one node renderer on both backends', () => {
         for (const module of ['theme', 'world', 'post', 'director', 'tetrominos']) {
             expect(names).toContain(`chromatic-impasto-${module}.js`);
         }
-        expect(entries.filter((name) => !name.endsWith('.js'))).toEqual(['chromatic-impasto-theme-icon.png']);
+        expect(entries.filter((name) => !name.endsWith('.js')).sort())
+            .toEqual(['chromatic-impasto-theme-icon.avif', 'chromatic-impasto-theme-icon.png']);
     });
 
     it('uses the WebGL2 backend of the node renderer when there is no GPU', async () => {

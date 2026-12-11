@@ -363,7 +363,8 @@ describe('Sunset theme: one node renderer on both backends', () => {
         for (const source of sources) {
             expect(source).not.toMatch(/\b(TextureLoader|GLTFLoader|fetch)\s*\(|new\s+\w*Loader\s*\(/);
         }
-        expect(readdirSync(themeDir).filter((name) => !name.endsWith('.js'))).toEqual(['sunset-theme-icon.png']);
+        expect(readdirSync(themeDir).filter((name) => !name.endsWith('.js')).sort())
+            .toEqual(['sunset-theme-icon.avif', 'sunset-theme-icon.png']);
     });
 
     it('lists its capture flags in the URL parameter reference', () => {

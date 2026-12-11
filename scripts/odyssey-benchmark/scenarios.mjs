@@ -3,7 +3,7 @@ import { LEVEL_CONFIGS } from '../../src/core/odyssey/data/levels.js';
 import { levelIdForTheme } from './campaign-targets.mjs';
 
 // Scenario IDs identify historical artifacts, while eligibility follows the authored challenge. Pass 2 of the level
-// design audit (2026-11) moved the sprint from orb 51 (chiral-gold) to orb 50 (nebula-flow), so the fall scenarios
+// design audit (2026-11) moved the sprint from orb 51 (Gold Helix) to orb 50 (nebula-flow), so the fall scenarios
 // follow it there; orb 59 now races the rising tide, so the deadline scenarios only reproduce the earlier runs.
 const deadlineTheme = 'neon-district';
 const fallTheme = 'nebula-flow';

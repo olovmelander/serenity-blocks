@@ -3,7 +3,9 @@ import path from 'node:path';
 import { THEME_REGISTRY } from '../src/themes/theme-registry.js';
 
 export const THEME_THUMBNAIL_OUTPUT_DIR = 'assets/theme-thumbnails';
-export const THEME_THUMBNAIL_SUFFIX = '-theme-icon.png';
+/** The format the game ships its icons in: the PNG masters' twins (bake-theme-icon-runtime.mjs). */
+export const THEME_THUMBNAIL_EXTENSION = '.avif';
+export const THEME_THUMBNAIL_SUFFIX = `-theme-icon${THEME_THUMBNAIL_EXTENSION}`;
 
 function normalizeIconPath(iconPath) {
     if (typeof iconPath !== 'string' || iconPath.length === 0) {
@@ -30,7 +32,9 @@ export function buildThemeThumbnailAssetEntries({
             return;
         }
 
-        const sourcePath = path.resolve(projectRoot, 'src/themes', iconPath);
+        // The registry names the master; its twin sits beside it and is what ships.
+        const twinPath = iconPath.replace(/\.png$/, THEME_THUMBNAIL_EXTENSION);
+        const sourcePath = path.resolve(projectRoot, 'src/themes', twinPath);
         const fileName = path.posix.join(outputDir, `${theme.id}${THEME_THUMBNAIL_SUFFIX}`);
 
         entriesByFileName.set(fileName, {

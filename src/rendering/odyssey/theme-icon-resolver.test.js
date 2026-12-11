@@ -35,6 +35,43 @@ describe('theme-icon-resolver', () => {
         expect(resolveThemeIconUrl('example-v2', lookup)).toBe('/assets/example.hash.png');
     });
 
+    it('finds the twin the game ships for a master the registry names', () => {
+        const registry = [
+            { id: 'cinder-drift', icon: './cinder-drift/cinder-drift-theme-icon.png' },
+            { id: 'example', icon: './example-v2/example-theme-icon.png' },
+        ];
+        const iconModules = {
+            '../../themes/cinder-drift/cinder-drift-theme-icon.avif': '/assets/cinder-drift.hash.avif',
+            '/src/themes/example-v2/example-theme-icon.avif': '/assets/example.hash.avif',
+        };
+
+        const lookup = buildThemeIconLookup(registry, iconModules);
+
+        expect(resolveThemeIconUrl('cinder-drift', lookup)).toBe('/assets/cinder-drift.hash.avif');
+        expect(resolveThemeIconUrl('example', lookup)).toBe('/assets/example.hash.avif');
+    });
+
+    it('takes the file the registry names over a twin of another format', () => {
+        const registry = [{ id: 'glyph', icon: './glyph/glyph-theme-icon.svg' }];
+        const iconModules = {
+            '../../themes/glyph/glyph-theme-icon.avif': '/assets/glyph.hash.avif',
+            '../../themes/glyph/glyph-theme-icon.svg': '/assets/glyph.hash.svg',
+        };
+
+        const lookup = buildThemeIconLookup(registry, iconModules);
+
+        expect(resolveThemeIconUrl('glyph', lookup)).toBe('/assets/glyph.hash.svg');
+    });
+
+    it('does not take another theme\'s file for a twin', () => {
+        const registry = [{ id: 'aurora', icon: './aurora/aurora-theme-icon.png' }];
+        const iconModules = {
+            '../../themes/aurora-dusk/aurora-dusk-theme-icon.avif': '/assets/aurora-dusk.hash.avif',
+        };
+
+        expect(buildThemeIconLookup(registry, iconModules).has('aurora')).toBe(false);
+    });
+
     it('falls back to forest icon for unknown themes', () => {
         const registry = [
             { id: 'forest', icon: './forest/forest-theme-icon.png' },

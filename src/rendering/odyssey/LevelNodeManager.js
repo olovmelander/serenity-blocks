@@ -35,7 +35,9 @@ import { PATH_HORIZON_OPEN, odysseyPathHorizonWeight } from './odyssey-path-hori
 import { starLandingPose, starLandingTotalMs } from './odyssey-flow-answers.js';
 import { ODYSSEY_PATH_ORB_OCCLUDERS } from './odyssey-path-renderer.tsl.js';
 
-const THEME_ICON_MODULES = import.meta.glob('../../themes/*/*-theme-icon.{png,svg}', {
+// The icons the game ships are the PNG masters' twins (scripts/bake-theme-icon-runtime.mjs): the
+// masters stay out of the build. The registry names the master; the lookup finds its twin.
+const THEME_ICON_MODULES = import.meta.glob('../../themes/*/*-theme-icon.{avif,webp,svg}', {
     import: 'default',
 });
 const THEME_ICON_LOOKUP = buildThemeIconLookup(THEME_REGISTRY, THEME_ICON_MODULES);

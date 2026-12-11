@@ -1,6 +1,6 @@
 /**
  * Plan §2.7 — registry-owned theme-container creation.
- * 62 themes relied on hand-written static divs in index.html; chiral-gold
+ * 62 themes relied on hand-written static divs in index.html; Gold Helix
  * proved a forgotten div silently breaks a theme. ensureThemeContainer makes
  * the registry the owner: existing divs win, missing ones lazy-create.
  */
@@ -43,7 +43,7 @@ describe('ensureThemeContainer (plan §2.7)', () => {
         expect(created).toHaveLength(0);
     });
 
-    it('lazily creates a missing container with the chiral-gold base styles', () => {
+    it('lazily creates a missing container with Gold Helix\'s base styles', () => {
         const { body } = fakeDom();
         const container = ensureThemeContainer('forest');
         expect(container.id).toBe('forest-theme');

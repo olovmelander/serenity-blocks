@@ -401,7 +401,11 @@ describe('Luminous Tides theme: one node renderer on both backends', () => {
             expect(source).not.toMatch(/\b(TextureLoader|GLTFLoader|fetch)\s*\(|new\s+\w*Loader\s*\(/);
         }
         const others = readdirSync(themeDir).filter((name) => !name.endsWith('.js'));
-        expect(others.sort()).toEqual(['luminous-tides-basalt.json', 'luminous-tides-theme-icon.png']);
+        expect(others.sort()).toEqual([
+            'luminous-tides-basalt.json',
+            'luminous-tides-theme-icon.avif',
+            'luminous-tides-theme-icon.png',
+        ]);
     });
 
     it('leaves nothing of the renderer it replaces: no composer, no second scene state, no raw context', () => {
