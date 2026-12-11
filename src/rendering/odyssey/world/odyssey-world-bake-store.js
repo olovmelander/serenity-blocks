@@ -27,6 +27,7 @@
 import { openDatabaseOnce } from '../../../utils/indexed-db-open.js';
 import { isPackedZonedForest, packZonedForest, unpackZonedForest } from './odyssey-forest-wire.js';
 import { isNoiseFieldsData } from './odyssey-world-bake-noise.js';
+import { isReefData } from './odyssey-world-bake-reef.js';
 
 const DB_NAME = 'serenity-blocks-odyssey-world';
 const DB_VERSION = 1;
@@ -103,7 +104,7 @@ function isTyped(value, length = -1) {
  * Whether a stored copy has the shape the board consumes for this request. The bytes are the
  * bake's; this catches a copy from an older format or a damaged record, which read as a miss.
  * @param {any} stored
- * @param {{reliefRes: number, shadowRes: number, scatter?: object|null}} request
+ * @param {{reliefRes: number, shadowRes: number, scatter?: object|null, reef?: object|null}} request
  * @returns {boolean}
  */
 export function isUsableStoredWorldBake(stored, request) {
@@ -126,6 +127,8 @@ export function isUsableStoredWorldBake(stored, request) {
     // The noise fields the page no longer bakes itself (2026-12-11): a copy without them, or
     // with fields of another size, reads as a miss.
     if (!isNoiseFieldsData(textures.noise)) return false;
+    // The sea's reef, when the bake was asked for it (2026-12-11): a copy without it is a miss.
+    if (request.reef && !isReefData(textures.reef)) return false;
     if (request.scatter) {
         if (isPackedZonedForest(zoned)) {
             const { stats, shade, floor } = zoned.rest;

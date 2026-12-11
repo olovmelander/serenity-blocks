@@ -29,9 +29,14 @@
  * launch (odyssey-world-bake-noise.js). They need nothing of the relief; the loader queues them
  * behind the sun's fields, on the worker that is done soonest on every size of machine.
  *
- * Protocol: main → { lane, reliefRes, shadowRes, scatter, sculpt, mirror }.
+ * THE REEF (`reef`, 2026-12-11): the island's underwater flank, planted and turned into its
+ * meshes' arrays (odyssey-world-bake-reef.js), which the page did itself at every launch. It
+ * reads the bed's heights, so it is a job on the whole relief; the loader queues it last on the
+ * worker that has the sun's fields and the noise fields.
+ *
+ * Protocol: main → { lane, reliefRes, shadowRes, scatter, sculpt, mirror, reef }.
  *           worker → { stage: 'relief'|'reliefBand'|'sunFields'|'atlas'|'detail'|'macro'|'summit'|
- *                             'scatter'|'noise', … , ms, began, at }
+ *                             'scatter'|'noise'|'reef', … , ms, began, at }
  *                    then { stage: 'done', lane, ms }, once a job (the band's, and each job that
  *                    followed it on the whole relief).
  *           errors → { stage: 'error', lane, message }.
@@ -45,6 +50,7 @@ import { scatterZonedForest } from './odyssey-forest-scatter.js';
 import { bakeForestShadeData } from './odyssey-forest-shade.js';
 import { packZonedForest, packedForestBuffers } from './odyssey-forest-wire.js';
 import { bakeNoiseFieldsData } from './odyssey-world-bake-noise.js';
+import { bakeReefData, reefDataBuffers } from './odyssey-world-bake-reef.js';
 
 const now = () => performance.now();
 /** A clock the page shares: when a job began and when each message left (the loader's timeline). */
@@ -71,7 +77,7 @@ function runJob(job) {
     const {
         lane = 'all', reliefRes, shadowRes,
         jStart = 0, jEnd = 0, relief: reliefIn = null, scatter: scatterOptions = null, sculpt = true,
-        mirror = null,
+        mirror = null, reef: reefRequest = null,
     } = job || {};
     const t0 = now();
     /** The sculpt plate, with the drawn waters' plates that ride on its record. */
@@ -155,6 +161,11 @@ function runJob(job) {
             const t1 = now();
             const noise = bakeNoiseFieldsData();
             post('noise', { noise }, [noise.corridor.data.buffer, noise.weather.data.buffer], now() - t1);
+        }
+        if (lane === 'reef') {
+            // Pure arithmetic over the height mirror and the rail, like the forest's scatter.
+            const reef = bakeReefData(reefRequest, makeReliefSampler(reliefIn));
+            post('reef', { reef }, reefDataBuffers(reef), now() - t0);
         }
         self.postMessage({ stage: 'done', lane, ms: +(now() - t0).toFixed(1) });
     } catch (error) {

@@ -24,9 +24,12 @@
  * (odyssey-ocean-roam.js) and the fish rings with their bodies' sizes, at the depths they keep,
  * and against the rail's corridor. Deterministic (seeded) and pure; the materials are the
  * renderer's (odyssey-ocean-scenery.js).
+ *
+ * NO THREE IN THIS FILE (2026-12-11). The plan and the meshes' arrays are arithmetic on the bed's
+ * heights, and the world's bake makes them in a worker (odyssey-world-bake-reef.js), which must
+ * not load the renderer. What wraps the arrays as geometries is odyssey-ocean-reef-geometry.js.
  */
 
-import * as THREE from 'three/webgpu';
 import { OCEAN_COLUMN, OCEAN_ROAM, roamAt } from '../composition/odyssey-ocean-roam.js';
 import { CORAL_FORMS, makeLifeSink } from './odyssey-ocean-coral.js';
 import { DOLPHIN_POD, dolphinLoopPoints } from '../composition/odyssey-dolphin-pod.js';
@@ -167,6 +170,35 @@ export function reefNoise(x, y, z) {
         lerp(lerp(at(0, 0, 1), at(1, 0, 1), fx), lerp(at(0, 1, 1), at(1, 1, 1), fx), fy),
         fz,
     );
+}
+
+/**
+ * THE OPEN-WATER SPAN of the rail: where the sea's life may be seeded, and what the reef keeps
+ * clear of. The samples run over the whole journey; each pair is walked in eight steps, and a
+ * point is kept where it lies under the surface (6 u and more) and at least 2 u over the bed.
+ * One function for the world and for the bake's worker (odyssey-world-bake-reef.js), so both
+ * plant the reef round the same points.
+ * @param {({x: number, y: number, z: number}|null|undefined)[]} railSamples
+ * @param {(x: number, z: number) => number} heightAt the bed's CPU mirror
+ * @param {number} seaLevel
+ * @returns {{x: number, y: number, z: number}[]}
+ */
+export function openWaterRail(railSamples, heightAt, seaLevel) {
+    const open = [];
+    for (let i = 0; i + 1 < railSamples.length; i += 1) {
+        const ra = railSamples[i];
+        const rb = railSamples[i + 1];
+        if (ra && rb) {
+            for (let k = 0; k < 8; k += 1) {
+                const t = k / 8;
+                const ox = ra.x + ((rb.x - ra.x) * t);
+                const oy = ra.y + ((rb.y - ra.y) * t);
+                const oz = ra.z + ((rb.z - ra.z) * t);
+                if (oy < seaLevel - 6 && oy > heightAt(ox, oz) + 2) open.push({ x: ox, y: oy, z: oz });
+            }
+        }
+    }
+    return open;
 }
 
 /**
@@ -982,9 +1014,10 @@ function bakeGardenLight(positions, normals, lights, spots = [], toLight = [0, 1
  * shafts' (w).
  * @param {ReturnType<typeof planOceanReef>} plan
  * @param {number[]} [toLight] unit vector up the shafts, toward the light (default: straight up)
- * @returns {THREE.BufferGeometry} position, normal, color, aLife, aLight
+ * @returns {{positions: Float32Array, normals: Float32Array, colours: Float32Array, life: Float32Array,
+ *   light: Uint8Array}} three floats a vertex, and four bytes of `aLight`
  */
-export function buildReefRockGeometry(plan, toLight = [0, 1, 0]) {
+export function buildReefRockData(plan, toLight = [0, 1, 0]) {
     const sink = makeLifeSink();
     // The tower's crown stays low and whole (its kelp forest and its rim's coral stand on it).
     if (plan.tower) {
@@ -1006,16 +1039,16 @@ export function buildReefRockGeometry(plan, toLight = [0, 1, 0]) {
         life[(i * 3) + 1] = sink.life[(i * 2) + 1];
         life[(i * 3) + 2] = i < rockVerts ? 0 : 1;
     }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(sink.positions, 3));
-    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(sink.normals, 3));
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(sink.colours, 3));
-    geometry.setAttribute('aLife', new THREE.BufferAttribute(life, 3));
-    const baked = bakeGardenLight(sink.positions, sink.normals, plan.lights || [], plan.spots || [], toLight);
-    geometry.setAttribute('aLight', new THREE.BufferAttribute(baked, 4, true));
-    geometry.computeBoundingSphere();
-    if (geometry.boundingSphere) geometry.boundingSphere.radius += 4;
-    return geometry;
+    // (The light is baked from the positions as they were computed, before they are rounded to
+    // single floats: the bytes are the ones the mesh has always had.)
+    const light = bakeGardenLight(sink.positions, sink.normals, plan.lights || [], plan.spots || [], toLight);
+    return {
+        positions: new Float32Array(sink.positions),
+        normals: new Float32Array(sink.normals),
+        colours: new Float32Array(sink.colours),
+        life,
+        light,
+    };
 }
 
 /** The pools of light on the bed: each disc's rings and spokes, its lift off the bed (u), its reach (x the light's). */
@@ -1030,9 +1063,10 @@ export const REEF_POOLS = Object.freeze({
  * centre .. 1 at the rim, the light's gain, its phase).
  * @param {ReturnType<typeof planOceanReef>} plan
  * @param {(x: number, z: number) => number} heightAt
- * @returns {THREE.BufferGeometry} position, color, aPool (indexed)
+ * @returns {{positions: number[], colours: number[], pool: number[], index: number[]}} three
+ *   numbers a vertex each, and the triangles
  */
-export function buildReefPoolGeometry(plan, heightAt) {
+export function buildReefPoolData(plan, heightAt) {
     const P = REEF_POOLS;
     const positions = [];
     const colours = [];
@@ -1064,14 +1098,9 @@ export function buildReefPoolGeometry(plan, heightAt) {
             }
         }
     });
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
-    geometry.setAttribute('aPool', new THREE.Float32BufferAttribute(pool, 3));
-    geometry.setIndex(index);
-    geometry.computeBoundingSphere();
-    if (geometry.boundingSphere) geometry.boundingSphere.radius += 2;
-    return geometry;
+    return {
+        positions, colours, pool, index,
+    };
 }
 
 /** The kelp's blade spacing along a stipe and its sizes (u). */
@@ -1112,9 +1141,10 @@ export function kelpAxisAt(stipe, s, out = {}) {
  * The kelp as one mesh: per stipe a ribbon along its axis and blades off it, alternating sides.
  * `aKelp` = (arc length from the foot, phase, distance out along the blade, 1 on the canopy run).
  * @param {ReturnType<typeof planOceanReef>} plan
- * @returns {THREE.BufferGeometry} position, color, aKelp
+ * @returns {{positions: Float32Array, colours: Float32Array, kelp: Float32Array}} three floats a
+ *   vertex, three, and four of `aKelp`
  */
-export function buildReefKelpGeometry(plan) {
+export function buildReefKelpData(plan) {
     const positions = [];
     const colours = [];
     const kelp = [];
@@ -1188,13 +1218,11 @@ export function buildReefKelpGeometry(plan) {
             push(m0, tint, s, st.phase, len * 0.5, canopy); push(tip, tipTint, s, st.phase, len, canopy); push(m1, tint, s, st.phase, len * 0.5, canopy);
         }
     });
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
-    geometry.setAttribute('aKelp', new THREE.Float32BufferAttribute(kelp, 4));
-    geometry.computeBoundingSphere();
-    if (geometry.boundingSphere) geometry.boundingSphere.radius += 8;
-    return geometry;
+    return {
+        positions: new Float32Array(positions),
+        colours: new Float32Array(colours),
+        kelp: new Float32Array(kelp),
+    };
 }
 
 /** The column the reef is planted round (re-exported for the tests that score it). */

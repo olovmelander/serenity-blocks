@@ -36,7 +36,9 @@ describe('world bake loader — synchronous twin', () => {
         const out = bakeWorldSync({ reliefRes: 64, shadowRes: 32 });
         expect(sha(out.relief.data)).toBe(sha(bakeReliefData(64).data));
         expect(sha(out.textures.macro.data)).toBe(sha(bakeMacroData().data));
-        expect(Object.keys(out.ms)).toEqual(['relief', 'sunFields', 'atlas', 'detail', 'macro', 'noise', 'scatter', 'total']);
+        expect(Object.keys(out.ms)).toEqual(['relief', 'sunFields', 'atlas', 'detail', 'macro', 'noise', 'scatter', 'reef', 'total']);
+        // (No reef was asked for: the sea's scenery plants its own.)
+        expect(out.textures.reef).toBeNull();
     });
 
     it('startWorldBake without a Worker resolves its stages lazily, on the first await', async () => {
@@ -94,7 +96,7 @@ describe('createOdysseyWorld({ prebaked })', () => {
             },
         });
         expect(fromBake.stats.prebaked).toEqual({
-            relief: true, textures: true, scatter: false, viaWorker: true, workerMs: baked.ms,
+            relief: true, textures: true, scatter: false, reef: false, viaWorker: true, workerMs: baked.ms,
         });
         expect(direct.stats.prebaked).toBeNull();
         // The wrap is a few ms; a re-bake would be hundreds (the 'relief' span covers all five).
@@ -170,6 +172,15 @@ function bakeWorkerReplies(job) {
         out.push({
             stage: 'noise',
             noise: { corridor: { data: new Uint8Array(4), size: 2 }, weather: { data: new Float32Array(16), size: 2 } },
+            ms: 1,
+        });
+    }
+    if (job.lane === 'reef') {
+        out.push({
+            stage: 'reef',
+            reef: {
+                inputs: { ...job.reef, water: new Float64Array(0) }, plan: null, rock: null, kelp: null, hadRelief: !!job.relief || 'handed over',
+            },
             ms: 1,
         });
     }
@@ -278,7 +289,8 @@ describe('parallel band lanes', () => {
         expect(spawnedWorkers.map((w) => w.lanesRun)).toEqual([
             ['reliefBand', 'sunFields', 'noise'], ['reliefBand', 'scatter'], ['plates'], ['sculpt'],
         ]);
-        expect(Object.keys(out.textures).sort()).toEqual(['atlas', 'detail', 'macro', 'noise', 'summit', 'sunFields']);
+        expect(Object.keys(out.textures).sort()).toEqual(['atlas', 'detail', 'macro', 'noise', 'reef', 'summit', 'sunFields']);
+        expect(out.textures.reef).toBeNull(); // not asked for
         // The plates' worker was told to leave it out, so the plate that landed is the sculpt lane's.
         expect(out.textures.summit.from).toBe('sculpt');
         expect(out.ms.summit).toBe(1);
@@ -353,6 +365,42 @@ describe('parallel band lanes', () => {
         const host = spawnedWorkers[0].lanesRun;
         expect(host.slice(-2)).toEqual(['sunFields', 'noise']);
         expect(spawnedWorkers.filter((w) => w.lanesRun.includes('noise'))).toHaveLength(1);
+        spawnedWorkers.forEach((w) => w.posted[0].transfer?.forEach((port) => port.close?.()));
+        expect(spawnedWorkers.every((w) => w.terminated)).toBe(true);
+    });
+
+    // The sea's reef, which the page planted and meshed itself at every launch
+    // (odyssey-world-bake-reef.js), is a job on the whole relief: the host's last, behind the
+    // noise fields. The host is stopped by it, and not by the noise fields before it.
+    it.each([
+        [true, 1], [true, 3], [false, 1], [false, 3],
+    ])('the reef lands from the host, its last job (handed over: %s, %i bands)', async (handOver, bandCount) => {
+        const reef = {
+            rail: RAIL, seaLevel: 0, quality: 'high', toLight: [0, 1, 0],
+        };
+        const out = await bakeOrStall(startWorldBake({
+            reliefRes: 32, shadowRes: 16, bandCount, sculptApart: true, handOver, scatter: { spacing: 24, seaLevel: 0 }, reef,
+        }));
+        expect(out).not.toBe('stalled');
+        expect(out.viaWorker).toBe(true);
+        expect(out.textures.reef.inputs).toMatchObject({ quality: 'high', seaLevel: 0, toLight: [0, 1, 0] });
+        expect(out.ms.reef).toBe(1);
+        const host = spawnedWorkers[0];
+        expect(host.lanesRun.slice(-3)).toEqual(['sunFields', 'noise', 'reef']);
+        expect(spawnedWorkers.filter((w) => w.lanesRun.includes('reef'))).toHaveLength(1);
+        if (handOver) {
+            // With its band: the job and what it is made from, in the one message.
+            expect(host.posted).toHaveLength(1);
+            expect(host.posted[0].message.mirror.after.at(-1)).toEqual({ lane: 'reef', reef });
+        } else {
+            // Through the page: posted last, with a copy of the height mirror of its own.
+            const last = host.posted.at(-1);
+            expect(last.message).toMatchObject({ lane: 'reef', reef });
+            expect(last.message.relief.total).toBeInstanceOf(Float32Array);
+            expect(last.transfer).toEqual([last.message.relief.total.buffer]);
+            const mirrors = host.posted.filter((p) => p.message.relief).map((p) => p.message.relief.total.buffer);
+            expect(new Set(mirrors).size).toBe(mirrors.length);
+        }
         spawnedWorkers.forEach((w) => w.posted[0].transfer?.forEach((port) => port.close?.()));
         expect(spawnedWorkers.every((w) => w.terminated)).toBe(true);
     });

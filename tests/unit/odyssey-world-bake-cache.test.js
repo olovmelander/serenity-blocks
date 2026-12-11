@@ -21,6 +21,9 @@ import {
 } from '../../src/rendering/odyssey/world/odyssey-world-bake-store.js';
 import { isPackedZonedForest, packZonedForest } from '../../src/rendering/odyssey/world/odyssey-forest-wire.js';
 import { OdysseyBoardController } from '../../src/rendering/odyssey/OdysseyBoardController.js';
+import { ODYSSEY_SEA_LEVEL } from '../../src/rendering/odyssey/world/odyssey-world-height.js';
+import { ODYSSEY_WORLD_SUN } from '../../src/rendering/odyssey/chapter-environments/shared/chapter-profile.js';
+import { oceanShaftUp } from '../../src/rendering/odyssey/world/odyssey-ocean-scenery.js';
 import { getLevelRegistry } from '../../src/core/odyssey/LevelRegistry.js';
 
 const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
@@ -517,6 +520,28 @@ describe('the IndexedDB store', () => {
         expect(isUsableStoredWorldBake({ ...copy, textures: { ...platesOnly, noise: shortHaze } }, request), 'a small haze field').toBe(false);
         const bytesForFloats = { ...noise, weather: { data: new Uint8Array(256 * 256 * 4), size: 256 } };
         expect(isUsableStoredWorldBake({ ...copy, textures: { ...platesOnly, noise: bytesForFloats } }, request), 'a grain of bytes').toBe(false);
+        // The sea's reef (2026-12-11): a copy kept for a bake that asked for it must have it, in
+        // its shape; a bake that did not ask is not held to it.
+        const withReef = {
+            ...request,
+            reef: {
+                rail: [], seaLevel: 0, quality: 'high', toLight: [0, 1, 0],
+            },
+        };
+        expect(isUsableStoredWorldBake(copy, withReef), 'no reef').toBe(false);
+        const noWater = {
+            inputs: {
+                quality: 'high', seaLevel: 0, toLight: [0, 1, 0], water: new Float64Array(0),
+            },
+            plan: null,
+            rock: null,
+            kelp: null,
+        };
+        const reefCopy = (reef) => ({ ...copy, textures: { ...copy.textures, reef } });
+        expect(isUsableStoredWorldBake(reefCopy(noWater), withReef), 'a reef plate').toBe(true);
+        expect(isUsableStoredWorldBake(reefCopy({ ...noWater, inputs: null }), withReef), 'a reef made for nothing').toBe(false);
+        expect(isUsableStoredWorldBake(reefCopy({ ...noWater, plan: {} }), withReef), 'a plan with no arrays').toBe(false);
+        expect(isUsableStoredWorldBake(reefCopy(null), request), 'no reef, none asked for').toBe(true);
     });
 
     it('is kept only where there is IndexedDB and memory to spare', () => {
@@ -559,6 +584,13 @@ describe('the mode starts the bake the board will ask for', () => {
         // Not by accident of an empty request: it carries the rail and the forest.
         expect(board._worldBakeOptions.railSamples).toHaveLength(48);
         expect(board._worldBakeOptions.scatter).not.toBeNull();
+        // ...and asks for the sea's reef as the world will hand it to the scenery (2026-12-11).
+        expect(board._worldBakeOptions.reef).toEqual({
+            rail: board._worldBakeOptions.railSamples,
+            seaLevel: ODYSSEY_SEA_LEVEL,
+            quality: 'high',
+            toLight: oceanShaftUp(ODYSSEY_WORLD_SUN),
+        });
     });
 
     it('never throws into the mode\'s activation', () => {

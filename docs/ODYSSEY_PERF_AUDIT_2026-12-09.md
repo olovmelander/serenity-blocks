@@ -543,7 +543,7 @@ are about when work is done, not how much.
 | Back to the map | no gap over 20 ms once the gate opens; the map at full resolution | 0-12 over 20 ms (worst 62 ms); softer after 7 of 16 returns, at its floor after six in a row |
 | The map at rest, in travel and in glides | under 0.5 % late frames; no gap over 20 ms | rest: none late. Travel: 0.54 %, two stretches with gaps to 42 ms |
 | The first seconds of the map | no gap over 20 ms after the cover lifts | 13-15 cold and 1-5 warm, worst 63 and 33 ms |
-| The load, click to a live map | 2.0 s cold, 1.0 s warm | 2.45 s and 1.35-1.44 s (read with the bench's window unfocused; focused, as a player has it, on 12-11: 2.01-2.13 s and, with step 6's fifth part, 1.85-1.90 s cold and 1.14-1.25 s warm, and with its sixth 1.75-1.79 s and 1.02-1.06 s: §14) |
+| The load, click to a live map | 2.0 s cold, 1.0 s warm | 2.45 s and 1.35-1.44 s (read with the bench's window unfocused; focused, as a player has it, on 12-11: 2.01-2.13 s and, with step 6's fifth part, 1.85-1.90 s cold and 1.14-1.25 s warm, with its sixth 1.75-1.79 s and 1.02-1.06 s, and with its eighth 1.64-1.69 s and 0.94-0.98 s: §14) |
 | The map's GPU time on High | 2.5 ms a frame or less on the whole path (400 fps' worth, the fleet's bar) | 0.5-3.0 ms; over 2.5 ms on 0.20-0.28 and 0.64-0.70 of the path |
 
 The last bar is the one that matches the themes' 400 fps. Uncapped, the map already draws above 400
@@ -705,13 +705,17 @@ corridor's haze field in the director's setup, the round Earth's weather grain i
 first compiles) ride in the world's bake now, made in a worker once and kept (sixth part): a
 first launch is 0.12 s shorter and a repeat one 0.09 s, 1.75-1.79 s and 1.02-1.06 s. The
 clouds' file is unpacked by a worker, not by the page between the first compiles (seventh
-part): the map's init is 0.02 s shorter at every launch. Still to do, in the order the
-profiles give. For a first launch: the forest (0.86-0.89 s after the bake begins: the
-candidate sites and the shade map could be shared out between the bands' idle workers) and
-then the sculpt plate (0.71-0.75 s), and the page's wait for the bake. For every launch:
+part): the map's init is 0.02 s shorter at every launch. The sea's reef, 0.07 s of the page's
+thread at every launch, is a plate of the world's bake, made in a worker once and kept (eighth
+part): a repeat launch is 0.08 s shorter and a first one 0.04-0.07 s, 0.94-0.98 s and
+1.64-1.69 s. Still to do, in the order the profiles give. For a first launch: the forest
+(0.86-0.89 s after the bake begins: the candidate sites and the shade map could be shared out
+between the bands' idle workers) and then the sculpt plate (0.71-0.75 s), the page's wait for
+the bake, and the kept copy's write, which clones the whole bake on the page's thread inside
+the first compiles (0.05 s; a worker could write the plates it makes). For every launch:
 three's building of the shaders for the first compiles (0.2 s of a repeat launch; which of
-them the arrival needs), the world's own making (the reef's rocks 0.06 s, the boulders'
-placing 0.03 s, the lake's mask 0.03 s), the orbs' wall texture and the path (0.03 s each).
+them the arrival needs), the world's own making (the boulders' placing 0.03 s, the lake's mask
+0.03 s), the orbs' wall texture and the path (0.03 s each).
 Before step 7: the frame times of steps 1 to 5 were read unfocused too and are to be read
 again.**
 
@@ -4287,6 +4291,179 @@ the same at every launch, so a plate of the world's bake as the forest's placeme
 builds, focused, first launches and launches with a kept copy), `queue-b1-a33.sh <prefix> 18b
 19a 3 "0x55 4" "0xF 4"` (confined), `queue-b1-a34.sh` (the pictures); `prof-when.mjs
 <cpuprofile> <names>` for when a function runs in a profile.
+
+### Step 6, eighth part: the sea's reef rides in the world's bake
+
+On 12-11, on the seventh part's code (`ody-step19b`: the seventh part's final tree). Every load
+here was read with the game's window focused.
+
+**What was found.** The row the seventh part left first in the world's own making: the sea's
+scenery, 83 ms of the page's thread in a repeat launch's profile (`l45-prof-warm-19a`), 63 ms of
+it the reef's rock and 5 ms its kelp. The reef is the island's underwater flank: the stacks, the
+needle, the kelp tower and the gardens the orbs of chapter 2 look at, 233,391 vertices of rock
+on the high lane and 167,688 on the low. All of it is arithmetic on the relief, on the stretch
+of the rail that runs through open water, on the sea's level, the quality lane and the direction
+the light comes down in (it is baked into the rock). None of that changes between launches, and
+the page worked it out on its own thread at every one.
+
+**What was done.** The reef is a plate of the world's bake, `reef`, beside the forest's
+placements and the noise fields: a first launch makes it in a worker, it is kept in IndexedDB
+with the rest of the bake, and every later launch reads it back.
+
+- `world/odyssey-ocean-reef.js` has no three in it now. Its builders return arrays
+  (`buildReefRockData`, `buildReefKelpData`, `buildReefPoolData`), the arithmetic untouched, and
+  `openWaterRail` is the rail's stretch through open water, moved out of the world's renderer so
+  that the worker and the page ask one function.
+- `world/odyssey-ocean-reef-geometry.js` (new) is the page's half: it wraps the arrays as
+  geometries without copying them, and keeps the old builders' names for the page's own build.
+- `world/odyssey-world-bake-reef.js` (new, no three in it) is the plate: the worker's job
+  (`bakeReefData`: the plan, the rock, the kelp, and what they were made from), the shape a kept
+  copy must have (`isReefData`), and `reefDataFits`, which the scenery asks before it draws a
+  plate: the open water, the sea's level, the lane and the light's direction it was made from
+  must equal, number for number, what the page would build from.
+- A plate that does not fit, or no plate (the bake's synchronous twin, a test, the playground),
+  and the page plants its own reef as before: the bytes are the same either way.
+- The board asks for the plate with the world's rail, the sea's level, the lane and the light's
+  direction (`readWorldBuildOptions`), and they are part of the bake's key: the other lane is
+  another kept copy. A kept copy without the plate reads as a miss and the bake runs once more.
+- The gardens' pools are built on the page as before, from the plate's plan: 726 vertices.
+
+The plate is 13.1 MB (the rock 12.1 MB, the kelp 0.9 MB): the bake's worker bundle is 799 KB
+where it was 769, the kept copy is 13 MB larger, and the session's bake, which outlives the
+board as CPU memory, holds the arrays the geometries held alone before.
+
+**Where the job runs.** On the first band's worker, behind the sun's fields and the noise
+fields; that worker is retired by the reef's job now, its last. The job needs the relief:
+where the bands hand the heights over themselves, that worker has put it together for the sun's
+fields already; where the page merges them, it posts the worker a copy with the job. On the
+whole machine (six first launches): the noise fields are in 533-567 ms after the bake begins,
+the reef's job takes 84-103 ms beside the forest's and the sculpt plate's and is in at
+617-664 ms, the sculpt plate at 718-759 ms and the forest, still the last, at 863-899 ms.
+
+**Measured** (`queue-b1-a32.sh l47 19b 20a 6 12`: the build before and the build with the
+plate, in turn; six first launches each, every one on a new profile, then twelve launches each
+with a kept copy; the whole machine; every launch kept the focus and no console line was
+flagged). Medians, with the ranges:
+
+| ms | Before (`19b`) | With the plate (`20a`) |
+|---|---|---|
+| A launch with a kept copy (12 each): the map active, after the click | 1,031 (1,003-1,052) | 953 (935-976) |
+| ... the map's init | 917 (905-933) | 853 (838-861) |
+| ... the world step | 224 (221-228) | 153 (149-156) |
+| ... the first compiles | 272 (261-289) | 284 (269-297) |
+| ... the warm-up render | 46 | 48 |
+| ... the board visible, after the click | 1,779 (1,767-1,795) | 1,715 (1,700-1,724) |
+| A first launch (6 each): the map active, after the click | 1,727 (1,710-1,769) | 1,684 (1,638-1,692) |
+| ... the map's init | 1,576 (1,563-1,605) | 1,519 (1,502-1,558) |
+| ... the world step | 691 (669-696) | 626 (616-657) |
+| ... the first compiles | 338 (327-375) | 347 (337-363) |
+| ... the bake has landed | 862 (851-878) | 876 (867-902) |
+
+A launch with a kept copy is 0.08 s shorter and a first launch 0.04 s; every launch of the new
+build is shorter than every launch of the old, in both. The world step gives back 0.07 s, what
+the profile said the rock and the kelp took. A profile of a launch of the new build
+(`l50-prof-warm-20a`, read with `prof-has.mjs`, which finds a function in a minified build by a
+literal in its text) confirms it: the rock's and the kelp's builders are in no sample, and the
+sea's scenery is 7 ms where it was 83.
+
+**What a first launch does not get whole.** A first launch was read three times (`l47-*`, six
+each; `queue-b1-a32.sh l52 19b 20b 8 0`, eight each; `queue-b1-a38.sh l54 19b 20b 8`, eight
+each, with the write timed): 0.04, 0.07 and 0.07 s shorter by the medians (1,727 to 1,684 ms,
+1,830 to 1,764, 1,750 to 1,676; the machine differs from round to round, the builds within one
+do not), where a repeat launch gets 0.08 s. The bake lands 4-20 ms later by the medians of the
+rounds: the reef's job runs beside the forest's. And its first compiles read 8-9 ms longer each
+time, which is the kept copy's write. The page writes the copy at its first idle moment, which
+falls in the first compiles, 1.26-1.39 s after the click, and the put clones the whole bake on
+the page's thread: 47-56 ms with the plate where it was 39-42 (the probe's `--bakeWriteLog=1`).
+The write is on disk 65-87 ms after its put begins. With the write swallowed (`--noBakeWrite=1`,
+`queue-b1-a37.sh`, runs `l53-*`, eight first launches each) the two builds' compiles read the
+same (343 and 344 ms by the medians) and a first launch is 0.08 s shorter, as a repeat one is.
+With a kept copy the first compiles read 12 ms longer by the medians, the ranges overlap, no
+write runs there, and what fills them was not traced.
+
+**One frame that varies more.** Every first launch has one long frame just after the cover is
+gone: the fourth step's leftover (below). In the old build it read 65.6-73.5 ms in 22 first
+launches; in the new build 60.2-83.8 ms, six of the 22 longer than the old build's longest and
+four shorter than its shortest (medians: 68.9, 69.4 and 68.4 ms before; 71.1, 71.1 and 68.1
+after). A repeat launch's reads the same in the two builds (31-37 and 32-39 ms, twelve each).
+Two causes were tried and neither is shown. The write: without it the two builds read alike in
+eight launches each (57.5-68.4 and 66.3-74.6 ms), yet it is on disk 1.1 s before that frame,
+and how it would reach the frame is not known. Garbage collection: none falls in the frame (profiles of
+first launches, `queue-b1-a39.sh`, runs `l55-prof-*`, read with `prof-frame.mjs`). In that frame
+the page does the same in both builds: it waits 43-44 ms for the GPU's side, draws for 4-5 ms,
+and three builds shaders for a compile that warms ahead, 8 and 10 ms of it in the old build's
+two profiles and 15 ms in the new build's one. Which part of that build meets the stall is a
+matter of timing, and everything ahead of it is 0.06 s earlier now; that is a reading of three
+profiles, not a finding. It is left with the fourth step's leftover. The rest of the six
+seconds after the reveal read the same: frames over 20 ms, 8-16 before and 7-15 after (22 first
+launches each), and 5-9 in both with a kept copy.
+
+**Smaller machines** (`queue-b1-a33.sh l48 19b 20a 3 …`: first launches, the game confined to
+some of the machine's processors and laid out as such a machine with `?odysseyBakeCores=N`, the
+two builds in turn, three each; every launch kept the focus, no console line flagged). The map
+active, ms:
+
+| The game confined to | Before (`19b`) | With the plate (`20a`) |
+|---|---|---|
+| 2 cores of two threads | 4,029, 4,048, 4,050 | 4,006, 4,030, 4,083 |
+| 4 cores | 2,911, 2,947, 2,994 | 2,861, 2,950, 2,968 |
+| 6 cores | 2,222, 2,226, 2,242 | 2,189, 2,201, 2,214 |
+| 4 cores of two threads: 8 processors | 2,328, 2,501, 2,522 | 2,372, 2,401, 2,426 |
+| 6 cores of two threads: 12 processors | 1,915, 1,943, 1,944 | 1,874, 1,886, 1,964 |
+
+No size loses. At two cores of two threads and at four cores it is even: the bake lands 0.03 s
+later by the medians (2,811-2,886 ms against 2,806-2,816; 2,004-2,032 against 1,992-2,044), the
+job's time coming out of the others', and the page gets that back in what it no longer builds.
+At six cores the bake lands 0.06 s later (1,383-1,436 ms against 1,340-1,375) and the map is
+still live 0.03 s sooner.
+
+**The same bytes.** `reef-prof/hash.mjs` builds the reef on the real relief and rail twice: with
+main's code (the builders as they were) and with this tree's job, the plate passed through a
+structured clone as a worker's message and the kept copy pass it, then wrapped by the page's
+half. Every array has the same SHA-256 (the rock's five, the kelp's three, the pools' four), the
+plan's JSON is the same, and so are the bounding spheres and the 29 points of open water, on the
+high lane and on the low. In the repo, `odyssey-world-bake-reef.test.js` holds the job to the
+page's builders array for array, runs the worker's `reef` lane for real, sends the plate through
+a transfer, and builds the world three times: with a plate that fits (the world draws the
+plate's own arrays), with none, and with the other lane's (the page plants its own, the same
+bytes).
+
+**The look.** The rail's camera sees little of the reef (kelp in a corner of the frame at 0.09
+of the path), so the probe learned to stand where a player does: `--phases=start,focus
+--focusShots=<orbs>` travels to an orb and captures its close-up. The close-ups of orbs 6 to 10,
+which face the stacks, the gardens and the kelp tower (`queue-b1-a36.sh`, runs `l51-focus-*`):
+the old build, the new build twice (the plate from the worker, then from the kept copy), then
+orbs 7 and 9 on the WebGL2 backend and on the lowest tier, for both builds. No console line was
+flagged in any run. Looked at side by side (orb 8 on WebGPU, orb 9 on WebGL2, orb 7 on the
+lowest tier), the reef stands the same: every stack, coral and frond in its place. Pixel by
+pixel the scene moves between any two captures (fish, the drifting motes): the mean difference
+is 1.7-2.4 levels of 255 between the new build's own two captures and 0.9-2.1 before against
+after, on every backend and tier. The rail's frames were captured too (`queue-b1-a35.sh`, runs
+`l49-shots-*`, 0.075 to 0.13 of the path, both backends, the lowest tier): no console line
+flagged, and the frames at 0.09 match by eye.
+
+**Against the bars.** A first launch is 1.64-1.69 s on this machine in the first round
+(1.65-1.73 and 1.69-1.84 s in the other two), under the proposed 2.0 s. A launch with a kept
+copy is 0.94-0.98 s, under the proposed 1.0 s for the first time. The bars are the owner's to
+set.
+
+**Left, for every launch.** Three's building of the shaders for the first compiles (0.2 s, the
+largest and the least simple), then the small rows of the world's making and the map's: the
+boulders' placing (0.03 s: each is tried against every tree), the lake's mask (0.03 s), the
+orbs' wall texture and the path (0.03 s each). For a first launch the forest's job is still the
+last in, and the kept copy's write clones the whole bake on the page's thread inside the first
+compiles (0.05 s): a worker could write the plates it makes, and the page would clone nothing.
+
+**To read it again:** `bash tools/session-1211/queue-b1-a32.sh <prefix> 19b 20b 6 12` (`20b` is
+this tree's build, file for file the same bytes as `20a`), `queue-b1-a33.sh <prefix> 19b 20b 3
+"0xF 4" "0x55 4" "0x555 6" "0xFF 8" "0xFFF 12"` (confined), `queue-b1-a35.sh` and `-a36.sh`
+(the pictures), `-a37.sh`, `-a38.sh` and `-a39.sh` (first launches without the write, with it
+timed, and profiled);
+`cold-summary.mjs <run prefix>` from `runs/`; `prof-has.mjs <cpuprofile> <build dir>
+"rock=sides:30,rings:34"` for a function's time by a literal in it; `node
+tools/session-1211/reef-prof/hash.mjs <repo root> old|new [low]` for the hashes. Every first
+launch leaves a profile of 95 MB under `profiles/`: clear a round's (`p-<prefix>-*`) when it
+has been read. The disk filled during these rounds, and the one run it broke was thrown away.
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 
