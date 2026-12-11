@@ -718,10 +718,10 @@ between the bands' idle workers) and then the sculpt plate (0.71-0.75 s), the pa
 the bake, and the kept copy's write, which clones the whole bake on the page's thread inside
 the first compiles (0.05 s; a worker could write the plates it makes). For every launch:
 three's building of the shaders for the first compiles (0.2 s of a repeat launch; which of
-them the arrival needs), the kept copy's read (0.035 s of the page's thread: a worker could
-read it), and the portal gate's warm-up, which is what "the orbs' wall texture" was (0.035 s
-in an idle gap of the load; whether it still buys anything wants a capture of the first
-portal).
+them the arrival needs), and the portal gate's warm-up, which is what "the orbs' wall
+texture" was (0.035 s in an idle gap of the load; whether it still buys anything wants a
+capture of the first portal). (The kept copy's read, 0.035 s of the page's thread, was tried
+in a worker and gives nothing: it falls where the page waits for the renderer's device.)
 Before step 7: the frame times of steps 1 to 5 were read unfocused too and are to be read
 again.**
 
@@ -4624,10 +4624,30 @@ in a gap where the page was waiting: 35 ms, 30 of them drawing the wall's ring
 (`bakeWallRing`). It was left where it is: moved to after the map it would land in the reveal,
 and whether the page's warm-up still buys anything where the gate's worker draws the wall
 wants a capture of the first portal, which this part did not make. *In the world's making*,
-the next small row is the tarn's open water (`tarnOpenWater`, 5 ms). *The kept copy's read*
-is 35 ms of the page's thread (IndexedDB hands the arrays over on the thread that asked): the
-next part. Then, as before: three's building of the shaders for the first compiles (0.2 s),
-and for a first launch the forest's job, the sculpt plate and the kept copy's write.
+the next small row is the tarn's open water (`tarnOpenWater`, 5 ms). Then, as before: three's
+building of the shaders for the first compiles (0.2 s), and for a first launch the forest's
+job, the sculpt plate and the kept copy's write.
+
+**Tried, and not taken: the kept copy read by a worker.** The read is 35 ms of the page's
+thread in the profile (IndexedDB hands the arrays over on the thread that asked), so a small
+worker was written to open the database, read the record and transfer its arrays to the page
+(branch `perf/odyssey-load-kept-read-worker`, build `ody-step21b`; the page still reads the
+small `meta` record itself). It gives nothing. A launch with a kept copy, the two builds in
+turn, focused (`queue-b1-a32.sh l59 21a 21b 4 12`, then `queue-b1-a41.sh l61 l59 21a 21b 12 5
+"0xF 4" "0x55 4"`; no console line flagged):
+
+| ms, the map active | The page reads (`21a`) | A worker reads (`21b`) |
+|---|---|---|
+| The whole machine, first round (12 each) | 892 (878-969) | 884 (866-898) |
+| The whole machine, second round (12 each) | 896 (870-926) | 905 (881-972) |
+| Confined to 2 cores of two threads (5 each) | 1,222 (1,183-1,235) | 1,243 (1,169-1,251) |
+| Confined to 4 cores (5 each) | 1,046 (1,022-1,102) | 1,062 (1,051-1,068) |
+
+First launches, which have no copy to read, are the same (1,595 and 1,583 ms, four each). The
+profile says why (`prof-span.mjs l58-prof-warm-21a/start.cpuprofile n.onsuccess`): the read
+runs 231-262 ms after the click, where the page is waiting for the renderer's device, and the
+thread is idle for 22 of the next 60 ms. Nothing on the page was waiting for those 31 ms, and a
+worker costs its own start. The branch is pushed for reference and is not proposed.
 
 **To read it again:** `bash tools/session-1211/queue-b1-a32.sh <prefix> 20b 21a 6 12`,
 `queue-b1-a33.sh <prefix> 20b 21a 3 "0xF 4" "0x55 4" "0x555 6" "0xFF 8" "0xFFF 12"`
