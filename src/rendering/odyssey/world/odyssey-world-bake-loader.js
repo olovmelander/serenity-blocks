@@ -173,8 +173,9 @@ export function bakeWorldSync({
  * still be in flight). Prefer module Workers, after the copy kept across launches if a production
  * build has one; otherwise (or on any worker failure) the synchronous twin runs on the first await
  * of any stage.
- * @param {{reliefRes: number, shadowRes: number, forceSync?: boolean, cache?: boolean, sculptApart?: boolean, handOver?: boolean}} request
- *   `cache: false` bakes afresh and keeps nothing; `sculptApart` gives the sculpt plate a
+ * @param {{reliefRes: number, shadowRes: number, forceSync?: boolean, cache?: boolean, cores?: number, sculptApart?: boolean, handOver?: boolean}} request
+ *   `cache: false` bakes afresh and keeps nothing; `cores` is the processor count the lanes
+ *   are laid out for (left out: the machine's own); `sculptApart` gives the sculpt plate a
  *   worker of its own or not (left out: wherever there are eight processors); `handOver: false`
  *   sends the relief's bands through the page before the sun's fields and the forest begin, as
  *   before 2026-12-11 (left out: they go from worker to worker)
@@ -334,16 +335,22 @@ function bakeWorld(request, key, env) {
         // 2026-08-22 on the dev server, the bake wall was 1,388 ms at 3 bands, 1,412 at 6 and 1,514 at
         // 8 — the split paid for itself and no more. Three it was (two on small machines).
         // SIX FROM TWELVE PROCESSORS UP (2026-12-11). In the built game the knee was the page's,
-        // not the workers': with more bands each was done sooner (a band's worker 320 ms at
-        // three, 205 at six), and the forest's job still began when the page had the time to post
-        // it. Now that the bands hand over to each other (below) the forest begins when the last
-        // band is done, and a first launch of the built game, confined to some of the dev
-        // machine's processors, read (medians, three bands against six): 12 processors 2.41 s
-        // against 2.35, 16 2.37 against 2.26, all 32 2.52 against 2.40. At 8 processors three,
-        // four and six bands read the same (2.71, 2.71, 2.74), and eight bands were no better
-        // than six at 16 or at 24 (0.03 s better on all 32). ?odysseyBakeBands=N re-measures it
-        // anywhere.
-        const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
+        // not the workers': with more bands each was done sooner (a band's work 176-227 ms at
+        // three, 95-152 at six), and the forest's job still began when the page had the time to
+        // post it. Now that the bands hand over to each other (below) the forest begins when the
+        // last band is done, and a first launch of the built game, its window focused as a
+        // player's is and the game confined to some of the dev machine's processors, read
+        // (medians, three bands against six): 12 processors 2.21 s against 2.14 (four bands
+        // 2.13), 16 2.01 against 1.94 (eight bands 2.00), all 32 1.93 against 1.87. With fewer
+        // processors more bands give nothing: at 8 three read 2.54, two 2.61 and six 2.59; at 6
+        // cores two read 2.39 and three 2.45; at 4 cores two and three read the same (2.97,
+        // 2.99). ?odysseyBakeBands=N re-measures it anywhere. (The numbers first written here
+        // were read with the bench's window unfocused, which this machine runs half a second
+        // slower: the audit's record has both readings. The rule came out the same.)
+        // `request.cores` (?odysseyBakeCores=N) stands in for the machine's count: a bench that
+        // confines the game to some of a machine's processors still reads the whole machine's
+        // count here, and the rules below would be another machine's.
+        const cores = request.cores ?? ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4);
         const bandCount = Math.max(1, Math.min(request.bandCount ?? defaultBandCount(cores), 8));
         const ranges = reliefBandRanges(request.reliefRes, bandCount);
         const bands = [];
@@ -352,8 +359,11 @@ function bakeWorld(request, key, env) {
         // THE WHOLE RELIEF GOES FROM WORKER TO WORKER (2026-12-11; the worker's header has the
         // protocol). The sun's fields and the forest are jobs on every band's height rows. The
         // page used to merge the bands and then post the two jobs, but it is making the renderer
-        // and chapter 1 while the bands land: their messages waited 53-130 ms for it (200 ms at
-        // eight bands), and the forest's job, the last of the bake to land, began that much late.
+        // and chapter 1 while the bands land. With the game's window focused the page is busy
+        // from about 0.22 to 0.39 s after the bake begins: three bands are done inside that
+        // (their messages waited 75-112 ms in five launches of six), six bands mostly just
+        // before it (0.14-0.15 s in two launches of six), and the forest's job, the last of the
+        // bake to land, began that much late.
         // Band 0's worker owes the sun's fields and band 1's the forest (band 0's both, when
         // there is one band): each is told so with its band, and is sent the other bands' rows by
         // their workers, over ports. The page posts nothing after the bands; it still merges
@@ -462,14 +472,17 @@ function bakeWorld(request, key, env) {
         });
 
         // Lanes N+1 and N+2 — the plates that depend on nothing. THE SCULPT PLATE HAS A WORKER OF
-        // ITS OWN (2026-12-11). In one worker the four ran in a row (atlas 27 ms, detail 135,
-        // macro 398, sculpt 895 on the dev machine), and that lane was the last to land on a first
-        // launch: 1.5 s after the bake began, where the forest was in at 1.24. Apart, the longer of
-        // the two takes about a second, and the bake waits for the forest's chain instead: a first
-        // launch is 0.2 s shorter. That holds from eight processors up (measured with the game
-        // confined to 4 cores of two threads, 6 of two, and the whole 16). Below eight the relief
-        // is cut in two bands, the forest's chain is then as long as the four plates in a row, and
-        // the worker more gave nothing at 2, 4 or 6 cores: there they stay together.
+        // ITS OWN (2026-12-11). In one worker the four ran in a row (atlas 20 ms, detail 105,
+        // macro 270, sculpt 610 on the dev machine, the game's window focused), and that lane was
+        // the last to land on a first launch: 1.03-1.08 s after the bake began. Apart, the sculpt
+        // plate is in at 0.7 s and the bake waits for the forest's chain instead. A first launch
+        // is then 0.05 s shorter on the whole machine and 0.16 s shorter with eight processors
+        // (2.54 s against 2.70). That holds from eight processors up. Below eight the relief is
+        // cut in two bands, the forest's chain is then as long as the four plates in a row, and
+        // the worker more gave nothing (6 cores: 2.39 s together, 2.41 apart; two cores of two
+        // threads: 4.17, 4.19) or cost (4 cores: 2.97, 3.11): there they stay together. (First
+        // read with the bench's window unfocused, as 0.2 s on the whole machine: see the bands'
+        // note above.)
         const onPlate = (msg) => {
             if (!['atlas', 'detail', 'macro', 'summit'].includes(msg.stage)) return;
             ms[msg.stage] = msg.ms;

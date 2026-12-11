@@ -381,6 +381,21 @@ describe('parallel band lanes', () => {
         expect(spawnedWorkers.every((w) => w.terminated)).toBe(true);
     });
 
+    // A bench that confines the game to some of a machine's processors still reads the whole
+    // machine's count in the page: the request can say the count the lanes are laid out for.
+    it.each([
+        [4, 2, false], [8, 3, true], [12, 6, true],
+    ])('told to lay the lanes out for %i processors, it does, whatever the machine reports', async (cores, bandCount, apart) => {
+        vi.stubGlobal('navigator', { hardwareConcurrency: 32 });
+        const out = await bakeOrStall(startWorldBake({ reliefRes: 32, shadowRes: 16, cores }));
+        expect(out).not.toBe('stalled');
+        const bandWorkers = spawnedWorkers.filter((w) => w.lanesRun.includes('reliefBand'));
+        expect(bandWorkers).toHaveLength(bandCount);
+        expect(spawnedWorkers.some((w) => w.lanesRun.includes('sculpt'))).toBe(apart);
+        bandWorkers.forEach((w) => w.posted[0].transfer.forEach((port) => port.close()));
+        expect(spawnedWorkers.every((w) => w.terminated)).toBe(true);
+    });
+
     it('asked for more bands than eight, or fewer than one, it bakes in eight, or in one', async () => {
         const many = await bakeOrStall(startWorldBake({
             reliefRes: 32, shadowRes: 16, bandCount: 20, sculptApart: false,

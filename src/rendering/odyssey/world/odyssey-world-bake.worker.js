@@ -18,7 +18,8 @@
  * THE WHOLE RELIEF IS HANDED FROM WORKER TO WORKER (2026-12-11). The sun's fields and the forest
  * need every band's height rows. Those went to the page, which merged them and posted the two
  * jobs; but the page is making the renderer and chapter 1 just then, and the bands' messages
- * waited 55-130 ms for it (200 ms when the relief was cut in eight). A band's job can now name
+ * waited for it (75-112 ms in five first launches of six with three bands; the loader has the
+ * measurements). A band's job can now name
  * ports (`mirror.to`) its height rows go to, and a worker that owes jobs on the whole relief is
  * given the other ends (`mirror.from`), how many bands there are (`mirror.need`) and the jobs
  * themselves (`mirror.after`): it runs them the moment the last band is in, and the page is no

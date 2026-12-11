@@ -445,6 +445,7 @@ function worldBakeRequest(options) {
         reliefRes: options.q.reliefRes,
         shadowRes: options.q.shadowRes,
         bandCount: Number.parseInt(readUrlValue('odysseyBakeBands'), 10) || undefined,
+        cores: Number.parseInt(readUrlValue('odysseyBakeCores'), 10) || undefined,
         scatter: options.scatter,
         forceSync: readBooleanUrlFlag('odysseyWorldBakeSync'),
         cache: !readBooleanUrlFlag('odysseyNoBakeCache'),
