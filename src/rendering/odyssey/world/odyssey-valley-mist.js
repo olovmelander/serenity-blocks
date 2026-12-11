@@ -155,7 +155,9 @@ export function bakeValleyMistPlate(heightAt, seaLevel, reliefRes) {
  * @returns {boolean}
  */
 export function isValleyMistPlate(plate) {
-    const { data, res, extent, inputs } = plate || {};
+    const {
+        data, res, extent, inputs,
+    } = plate || {};
     return Number.isInteger(res) && res > 0 && Number.isFinite(extent) && Array.isArray(inputs)
         && data instanceof Float32Array && data.length === res * res * 4;
 }
