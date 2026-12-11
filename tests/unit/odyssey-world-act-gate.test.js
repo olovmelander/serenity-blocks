@@ -8,6 +8,8 @@ import {
     ONE_WORLD_CLIMB_END_SCALE,
     ONE_WORLD_CLIMB_LEAD,
     ONE_WORLD_DEPARTURE_LEAD,
+    ONE_WORLD_SOON_LEAD,
+    isWorldSoonAtProgress,
     isWorldVisibleAtProgress,
     worldClimbScale,
     worldDepartureFade,
@@ -102,6 +104,27 @@ describe('the world is gated to Act II', () => {
     it('degrades to VISIBLE on an unreadable layout, rather than blanking Act II', () => {
         expect(isWorldVisibleAtProgress(NaN, actStart, actEnd)).toBe(true);
         expect(isWorldVisibleAtProgress(0.3, undefined, actEnd)).toBe(true);
+    });
+
+    it('says when the world is about to be drawn: near the gate on its hidden side, either way, and nowhere else', () => {
+        const soonAt = (p) => isWorldSoonAtProgress(p, actStart, actEnd);
+        const opens = actStart - MARGIN;
+        const closes = actEnd + MARGIN;
+        // Never while it is drawn, and never deep in a chapter that owns its own frame.
+        expect(soonAt(opens + 0.001)).toBe(false);
+        expect(soonAt((actStart + actEnd) / 2)).toBe(false);
+        expect(soonAt(0.0), 'the journey\'s start').toBe(false);
+        expect(soonAt(1.0), 'the journey\'s end').toBe(false);
+        // On the way in from chapter 1, and on the way back from space.
+        expect(soonAt(opens - 0.001)).toBe(true);
+        expect(soonAt(opens - (ONE_WORLD_SOON_LEAD * 0.9))).toBe(true);
+        expect(soonAt(opens - (ONE_WORLD_SOON_LEAD * 1.1))).toBe(false);
+        expect(soonAt(closes + 0.001)).toBe(true);
+        expect(soonAt(closes + (ONE_WORLD_SOON_LEAD * 1.1))).toBe(false);
+        // An unreadable layout draws the world: nothing is "soon".
+        expect(isWorldSoonAtProgress(NaN, actStart, actEnd)).toBe(false);
+        // The board passes it to the hidden world, from the same gate.
+        expect(BOARD).toMatch(/warmWhileHidden\?\.\(\s*this\.time,\s*isWorldSoonAtProgress\(cameraProgress, actStart, actEnd\),/);
     });
 
     it('hands the sky back: the dome cull follows visibility, not merely existence', () => {

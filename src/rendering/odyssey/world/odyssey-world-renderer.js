@@ -6569,15 +6569,30 @@ export function createOdysseyWorld({
          * every footprint: 21-29 ms, the worst frame of a session's first travel into the world
          * (perf audit 2026-12-10). Once none is missing it looks again every two seconds (a cloud
          * born since has another shape or facing). Returns how many it worked out.
+         *
+         * With `soon` (the camera is near where the world draws, odyssey-world-act-gate.js) and
+         * every footprint worked out, the picture itself is kept young, a slice a call
+         * (odyssey-cloud-shadows.js `keep`): the first drawn frame goes on from it and does not
+         * draw it whole, 3 ms of the longest frame of the travel into the sea (perf audit
+         * 2026-12-11). A camera that comes faster than the picture is laid finds none, and the
+         * first drawn frame draws it whole as before.
          * @param {number} time seconds
+         * @param {boolean} [soon] whether the world is about to be drawn
          */
-        warmWhileHidden(time) {
-            if (!cloudShadowsWarm || !q.cloudShadows || !clouds || time < shadowsWarmAt) return 0;
+        warmWhileHidden(time, soon = false) {
+            if (!cloudShadowsWarm || !q.cloudShadows || !clouds) return 0;
+            const check = time >= shadowsWarmAt;
+            const keep = soon && cloudShadows.keepDue(time);
+            if (!check && !keep) return 0;
             skyCloudField.sdf = skyClouds.volumes.state.sdf;
             if (!skyCloudField.sdf) return 0;
             skyClouds.place(time);
-            const made = cloudShadows.warm(skyClouds.states);
-            if (made === 0) shadowsWarmAt = time + 2;
+            let made = 0;
+            if (check) {
+                made = cloudShadows.warm(skyClouds.states);
+                if (made === 0) shadowsWarmAt = time + 2;
+            }
+            if (keep && made === 0) cloudShadows.keep(skyClouds.states, time);
             return made;
         },
         /**

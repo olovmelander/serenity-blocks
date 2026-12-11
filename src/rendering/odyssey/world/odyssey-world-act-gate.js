@@ -49,6 +49,25 @@ export function isWorldVisibleAtProgress(progress, actStart, actEnd) {
 }
 
 /**
+ * How near to where the world draws counts as "soon", in progress units: a little more than the
+ * way from one orb to the next. While the camera is that near and the world is not drawn, a part
+ * of its first drawn frame is done ahead (`warmWhileHidden`: the clouds' shadows' picture).
+ */
+export const ONE_WORLD_SOON_LEAD = 0.02;
+
+/**
+ * @param {number} progress camera progress along the whole journey, 0..1
+ * @param {number} actStart Act II's first chapter boundary (chapterPositions[1])
+ * @param {number} actEnd Act II's last chapter boundary (chapterPositions[5])
+ * @returns {boolean} whether the world is not drawn here but is within ONE_WORLD_SOON_LEAD, either way
+ */
+export function isWorldSoonAtProgress(progress, actStart, actEnd) {
+    if (isWorldVisibleAtProgress(progress, actStart, actEnd)) return false;
+    return isWorldVisibleAtProgress(progress + ONE_WORLD_SOON_LEAD, actStart, actEnd)
+        || isWorldVisibleAtProgress(progress - ONE_WORLD_SOON_LEAD, actStart, actEnd);
+}
+
+/**
  * How far before the act edge the world begins receding, as a fraction of the sky chapter's
  * span, and how much of the gate margin it has fully closed by. FRACTIONS on purpose: the
  * ascent (Wave 1A) re-maps every chapter's p, and these have to carry without an edit.

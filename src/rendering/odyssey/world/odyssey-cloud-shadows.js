@@ -107,6 +107,14 @@ export function cloudFootprint(shape, turn, sdf) {
 }
 
 /**
+ * While the picture is not drawn but soon will be: seconds between two redraws of it, well inside
+ * CLOUD_SHADOWS.jump. It stands beside CLOUD_SHADOWS, not in it, on purpose: as one more field of
+ * that frozen object it sent every read of the object in the stamp into a de-optimisation loop
+ * (1,002 bail-outs a travel, the redraw ten times slower; perf audit 2026-12-11, section 14).
+ */
+export const CLOUD_SHADOWS_KEEP_EVERY = 0.5;
+
+/**
  * @param {object} [opts]
  * @param {() => (Uint8Array|null)} [opts.field] the stacked distance field once it has landed
  */
@@ -214,6 +222,27 @@ export function createCloudShadows({ field = () => null } = {}) {
         }
     };
 
+    /** Begin a redraw: an open sky, and the first cloud next. */
+    const begin = (time) => {
+        begunAt = time;
+        next = 0;
+        light.fill(1);
+        takeSculpted();
+    };
+    /** Lay the redraw under way, all of it (`whole`) or a slice of it; true when the picture is a new one. */
+    const lay = (states, time, whole) => {
+        while (next < states.length && (whole || spent < C.slice)) {
+            if (THROWS.has(states[next].role)) stamp(states[next]);
+            next += 1;
+        }
+        if (next < states.length) return false;
+        next = -1;
+        drawnAt = time;
+        for (let k = 0; k < data.length; k += 1) data[k] = Math.round((1 - light[k]) * 255);
+        tex.needsUpdate = true;
+        return true;
+    };
+
     return {
         tex,
         data,
@@ -227,23 +256,32 @@ export function createCloudShadows({ field = () => null } = {}) {
         update(states, time) {
             spent = 0;
             const whole = Math.abs(time - drawnAt) > C.jump;
-            if (whole || (next < 0 && Math.abs(time - begunAt) >= C.every)) {
-                begunAt = time;
-                next = 0;
-                light.fill(1);
-                takeSculpted();
-            }
+            if (whole || (next < 0 && Math.abs(time - begunAt) >= C.every)) begin(time);
             if (next < 0) return false;
-            while (next < states.length && (whole || spent < C.slice)) {
-                if (THROWS.has(states[next].role)) stamp(states[next]);
-                next += 1;
+            return lay(states, time, whole);
+        },
+        /** Whether `keep` has anything to do at `time`: a redraw under way, or the last one old enough. */
+        keepDue(time) {
+            return next >= 0 || Math.abs(time - begunAt) >= CLOUD_SHADOWS_KEEP_EVERY;
+        },
+        /**
+         * While the picture is not drawn but soon will be: keep it young, redrawn every
+         * CLOUD_SHADOWS_KEEP_EVERY seconds and laid a slice a call as any redraw is. The first
+         * drawn frame then finds a
+         * picture it can go on from, and does not draw it whole: that was 3 ms of the frame at the
+         * dive into the sea, the longest of a first travel (perf audit 2026-12-11). Call it with
+         * the footprints worked out (`warm` returning 0): a stamp works out what it is missing.
+         * @param {Array<object>} states the sky's clouds this frame
+         * @param {number} time seconds
+         * @returns {boolean} whether the picture is a new one
+         */
+        keep(states, time) {
+            spent = 0;
+            if (next < 0) {
+                if (Math.abs(time - begunAt) < CLOUD_SHADOWS_KEEP_EVERY) return false;
+                begin(time);
             }
-            if (next < states.length) return false;
-            next = -1;
-            drawnAt = time;
-            for (let k = 0; k < data.length; k += 1) data[k] = Math.round((1 - light[k]) * 255);
-            tex.needsUpdate = true;
-            return true;
+            return lay(states, time, false);
         },
         /**
          * Ahead of the first picture: work out footprints its stamps will ask for, at most `most` a
