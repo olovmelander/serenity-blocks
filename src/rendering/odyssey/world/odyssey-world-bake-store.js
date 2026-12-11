@@ -281,3 +281,48 @@ export async function storeLakeBake(key, bake, options = {}) {
         return false;
     }
 }
+
+// ── Chapter 1's fixed arrays, kept beside the world (2026-12-12) ────────────────────────────────
+//
+// Chapter 1 makes two things on the page's thread at every launch that no launch changes: the
+// noise volume its lava samples and the shaft wall's grid (chapter-environments/shared/
+// earth-core-kept-arrays.js). One record, read whole: each set of arrays in it says what made it,
+// and its maker takes only what is its own. Same database, and the same rule: nothing here throws.
+
+/**
+ * The record kept for chapter 1's arrays, or null (none, or any failure).
+ * @param {BakeStoreOptions} [options]
+ * @returns {Promise<Record<string, any>|null>}
+ */
+export async function readStoredEarthCoreArrays(options = {}) {
+    try {
+        const db = await openBakeDatabase(options);
+        const stored = await getRecord(db, 'earth-core');
+        return stored && typeof stored === 'object' ? stored : null;
+    } catch (error) {
+        console.warn('[earth-core] could not read the kept arrays:', /** @type {Error} */ (error)?.message || error);
+        return null;
+    }
+}
+
+/**
+ * Keep chapter 1's arrays, replacing whatever was kept. Resolves once the record is on disk.
+ * @param {Record<string, any>} record
+ * @param {BakeStoreOptions} [options]
+ * @returns {Promise<boolean>} whether it was kept
+ */
+export async function storeEarthCoreArrays(record, options = {}) {
+    try {
+        const db = await openBakeDatabase(options);
+        return await new Promise((resolve) => {
+            const transaction = db.transaction(STORE, 'readwrite');
+            transaction.oncomplete = () => resolve(true);
+            transaction.onabort = () => resolve(false);
+            transaction.onerror = () => resolve(false);
+            transaction.objectStore(STORE).put(record, 'earth-core');
+        });
+    } catch (error) {
+        console.warn('[earth-core] could not keep the arrays:', /** @type {Error} */ (error)?.message || error);
+        return false;
+    }
+}
