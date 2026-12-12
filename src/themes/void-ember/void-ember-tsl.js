@@ -18,6 +18,8 @@
 import * as THREE from 'three/webgpu';
 import {
     Fn,
+    If,
+    Loop,
     abs,
     clamp,
     dot,
@@ -25,6 +27,7 @@ import {
     float,
     floor,
     fract,
+    int,
     max,
     min,
     mix,
@@ -407,6 +410,14 @@ export function createVoidEmberUniforms(textures) {
         skyUp: uniform(new THREE.Vector3(0, 1, 0)),
         /** How far the ember's old shells have crept out, in places (the clock over SHELL_CREEP). */
         shellPhase: uniform(0),
+        // Centre, radius and tangent scale of the tidal stream in the distant sky.
+        arc: uniform(new THREE.Vector4()),
+        weather: uniform(new THREE.Vector4()), // tide, dust, squall, ambient clock
+        signal: uniform(new THREE.Vector4()), // back-to-back, cascade, crown, level
+        chain: uniform(0),
+        dusk: uniform(0),
+        lull: uniform(0),
+        waveCount: uniform(0, 'int'),
         /**
          * The newest shell, the one four lines throw off: (birth, strength, seed, _) and the fire
          * it leaves in (it cools to crimson as it thins).
@@ -464,7 +475,7 @@ export function createVoidEmberUniforms(textures) {
         /**
          * Clear waves, three rows each: (birth time, strength, fronts, shell thickness),
          * (colour, how much of the circle the shell covers 0..1), (the way it leaves in the
-         * corona's plane, _, _).
+         * corona's plane, line count or 5 for the crown, cascade depth minus one).
          */
         waves: uniformArray(Array.from({ length: WAVE_SLOTS * 3 }, far), 'vec4'),
         /** 1 while any wave is still crossing the frame (the per-pixel wave maths is skipped at rest). */
@@ -517,38 +528,36 @@ export function createVoidEmberUniforms(textures) {
  * afterglow): the bright leading fronts (one per cleared line) and the afterglow of everything
  * the wave has passed. An inline helper: it reads the wave rows.
  */
-export const veWaveLight = (u, radii) => {
-    // Built without vars: it is also called outside any Fn (a vertex stage's varying), where an
-    // assignment has no stack to land on.
-    let front = vec3(0.0);
-    let glow = float(0.0);
-    const far = clamp(radii.sub(1.0).div(WAVE_REACH), 0.0, 1.6);
-    const pass = float(WAVE_TRAVEL).mul(pow(far, 1 / WAVE_SHAPE));
-    for (let i = 0; i < WAVE_SLOTS; i++) {
-        const A = u.waves.element(i * 3);
-        const C = u.waves.element(i * 3 + 1);
-        const since = u.time.sub(A.x).sub(pass);
-        let f = float(0.0);
-        for (let k = 0; k < 4; k++) {
-            f = f.add(veBell(since.sub(k * WAVE_FRONT_GAP).div(WAVE_FRONT_WIDTH)).mul(step(k + 0.5, A.z)));
-        }
-        const live = step(0.0, since).mul(A.y);
-        front = front.add(C.rgb.mul(f.mul(A.y)));
-        glow = glow.add(exp(max(since, 0.0).div(-WAVE_AFTERGLOW)).mul(live));
-    }
-    // What the waves that gave up their slots still leave behind (they had all passed here).
-    glow = glow.add(u.waveCarry.mul(exp(pass.div(WAVE_AFTERGLOW))));
-    // Linear to 0.8 (one wave's), then a soft knee to 1.2: many waves glow longer, not whiter.
-    const knee = min(glow, 0.8).add(float(0.4).mul(float(1.0).sub(exp(max(glow.sub(0.8), 0.0).div(-0.4)))));
-    return vec4(front, knee);
-};
+export const veWaveLight = (u, radii) => Fn(() => {
+    const result = vec4(0.0).toVar();
+    // The stones and wind also run this in the vertex stage. Skip the entire
+    // calculation at rest, and only visit the occupied prefix during a clear.
+    If(u.wavesLive.greaterThan(0.5), () => {
+        const far = clamp(radii.sub(1.0).div(WAVE_REACH), 0.0, 1.6);
+        const pass = float(WAVE_TRAVEL).mul(pow(far, 1 / WAVE_SHAPE)).toVar();
+        const front = vec3(0.0).toVar();
+        const glow = u.waveCarry.mul(exp(pass.div(WAVE_AFTERGLOW))).toVar();
+        Loop({
+            start: int(0), end: u.waveCount, type: 'int', condition: '<', name: 'waveIndex',
+        }, ({ waveIndex }) => {
+            const row = waveIndex.mul(3);
+            const A = u.waves.element(row);
+            const C = u.waves.element(row.add(1));
+            const since = u.time.sub(A.x).sub(pass).toVar();
+            let f = float(0.0);
+            for (let k = 0; k < 4; k++) {
+                f = f.add(veBell(since.sub(k * WAVE_FRONT_GAP).div(WAVE_FRONT_WIDTH)).mul(step(k + 0.5, A.z)));
+            }
+            front.addAssign(C.rgb.mul(f.mul(A.y)));
+            glow.addAssign(exp(max(since, 0.0).div(-WAVE_AFTERGLOW)).mul(step(0.0, since)).mul(A.y));
+        });
+        const knee = min(glow, 0.8).add(float(0.4).mul(float(1.0).sub(exp(max(glow.sub(0.8), 0.0).div(-0.4)))));
+        result.assign(vec4(front, knee));
+    });
+    return result;
+})();
 
-// ── Materials and geometry ──────────────────────────────────────────────────────
-
-/**
- * A premultiplied "over" material: `vec4(emission, 0)` adds, `vec4(rgb·a, a)` occludes. Depth is
- * tested (the solids hide what is behind them) and never written.
- */
+/** Premultiplied light. A zero source alpha sums the light and preserves coverage. */
 export function veFxMaterial(name, { depthTest = true } = {}) {
     const m = new THREE.MeshBasicNodeMaterial({
         transparent: true,

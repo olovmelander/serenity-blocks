@@ -18,19 +18,19 @@ export const VOID_EMBER_TETROMINOS = {
         I: '#fff0c2', // Magnesium white - the hottest flame
         O: '#ff5a2e', // Calcium vermilion
         T: '#ffb23a', // Sodium amber
-        S: '#ff2e63', // Strontium crimson
-        Z: '#7c5cff', // Potassium violet
-        J: '#35d6c9', // Copper teal
-        L: '#5aa8ff', // Blue-hot
-        GARBAGE: '#140b09', // Cold ash
+        S: '#ff397c', // Strontium crimson
+        Z: '#9a70ff', // Potassium violet
+        J: '#36e2cf', // Copper teal
+        L: '#5dafff', // Blue-hot
+        GARBAGE: '#70667b', // Cold ash
     },
 
     renderMode: 'glow',
 
     effects: {
         // The warm halo of something burning
-        glowRadius: 18,
-        glowIntensity: 0.95,
+        glowRadius: 13,
+        glowIntensity: 0.78,
         glowColor: '#ffb070',
 
         // A dark, warm edge for definition against the void
@@ -41,17 +41,17 @@ export const VOID_EMBER_TETROMINOS = {
         // A slow pulse, like a coal breathing
         pulse: true,
         pulseSpeed: 0.035,
-        pulseAmplitude: 0.35,
+        pulseAmplitude: 0.14,
 
         // The flicker of a flame
         shimmer: true,
         shimmerSpeed: 0.08,
-        shimmerIntensity: 0.3,
+        shimmerIntensity: 0.13,
 
         // Light trails for movement
         trails: true,
         trailLength: 0.32,
-        trailOpacity: 0.45,
+        trailOpacity: 0.26,
 
         // Inner glow for depth
         innerGlow: true,
@@ -61,16 +61,16 @@ export const VOID_EMBER_TETROMINOS = {
 
     rendererOverrides: {
         canvas: {
-            glowRadius: 14,
-            glowIntensity: 0.88,
+            glowRadius: 11,
+            glowIntensity: 0.73,
             outlineWidth: 1.9,
-            pulseAmplitude: 0.28,
+            pulseAmplitude: 0.12,
         },
         phaser: {
-            glowRadius: 20,
-            glowIntensity: 1.0,
+            glowRadius: 14,
+            glowIntensity: 0.82,
             outlineWidth: 2.5,
-            pulseAmplitude: 0.38,
+            pulseAmplitude: 0.15,
         },
     },
 };

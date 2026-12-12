@@ -90,6 +90,7 @@ import {
     WAVE_AFTERGLOW,
     WAVE_LIVE,
     WAVE_SLOTS,
+    tidalWeather,
     approach,
     bakeFbmSteps,
     bakeLattice,
@@ -208,6 +209,9 @@ const TWIST_DAMPING = 4.6;
 const RIPPLE_SPEED = 0.8;
 /** How far along the view ray (as a fraction of the star's distance) a comet leaves the card. */
 const COMET_DEPTH = 0.62;
+// The main strike and a hard drop's two fragments are indexed by the same salt.
+const DROP_SIDE = [0, -1, 1];
+const DROP_BEND = [0.5, -0.62, 1.24];
 /** The cinder world stands this fraction of the star's distance from the camera. */
 const WORLD_DEPTH = 0.45;
 /** Its turn (radians a second: once in four minutes), and its moon's path, size and period. */
@@ -314,6 +318,7 @@ export class VoidEmberWorld {
         PALETTE_KEYS.forEach((key) => {
             this._palette[key] = [...VOID_PALETTES[PALETTE_HOME][key]];
         });
+        this._weather = {};
         this._post = {
             heart: this.heart,
             heartRadius: 0.29,
@@ -346,6 +351,9 @@ export class VoidEmberWorld {
             spinKick: new Swell({ release: 2.4, ceiling: 1.6, knee: 1 }),
             /** The post's swell after a clear. */
             swell: new Swell({ release: 0.7, ceiling: 0.8, knee: 0.55 }),
+            chain: new Swell({ attack: 0.42, release: 2.4, ceiling: 0.52 }),
+            cascade: new Swell({ attack: 0.12, release: 1.7, ceiling: 1 }),
+            level: new Swell({ attack: 0.45, release: 2.4, ceiling: 1 }),
             /** A back-to-back's gold ring on the limb (more with each in a row). */
             b2b: new Swell({
                 attack: 0.12, release: 5, ceiling: 1.4, knee: 0.9,
@@ -477,6 +485,11 @@ export class VoidEmberWorld {
                 waves.array[i * 3 + 2].set(1, 0, 0, 0);
             }
             this.u.impactCount.value = 0;
+            this.wavesLive = 0;
+            this.u.waveCount.value = 0;
+            this.u.signal.value.set(0, 0, 0, 0);
+            this.u.chain.value = 0;
+            this.u.dusk.value = 0;
             this.u.wavesLive.value = 0;
             this.u.waveCarry.value = 0;
         }
@@ -849,8 +862,11 @@ export class VoidEmberWorld {
         const radius = Math.max(0.02, this.heartRadius);
         // Across the line to the card: the piece's own height (in landscape).
         const across = ((wx * a - hx) * -by + -(wy - hy) * bx) / radius;
-        const p = Math.max(-0.8, Math.min(0.8, across * 0.9 + (rand() - 0.5) * 0.22 + salt * 0.27 * (rand() < 0.5 ? -1 : 1)));
-        const t = 0.22 + rand() * 0.66;
+        // Low rows often saturate the same point on the limb. Fold that distance
+        // into a latitude and fan the two splinters either side of the main impact.
+        const side = DROP_SIDE[salt] ?? 0;
+        const p = 0.72 * Math.tanh(across * 0.94 + (rand() - 0.5) * 0.52 + side * 0.84);
+        const t = 0.12 + rand() * 0.64 - Math.abs(side) * 0.28;
         let ox = bx * t + -by * p;
         let oy = by * t + bx * p;
         const ol = Math.hypot(ox, oy);
@@ -1010,13 +1026,18 @@ export class VoidEmberWorld {
         const land = this.time + flight;
         // The arc bows toward the camera and a little upward, as if the star drew it in.
         const bow = dist * 0.14;
+        const bend = DROP_BEND[salt] ?? 0.5;
         this.comets.launch({
             from,
             site,
             rgb,
             time: this.time,
             flight,
-            bow: [this._f.x * bow + this._up.x * bow * 0.5, this._f.y * bow + this._up.y * bow * 0.5, this._f.z * bow],
+            bow: [
+                this._f.x * bow + this._up.x * bow * bend,
+                this._f.y * bow + this._up.y * bow * bend,
+                this._f.z * bow,
+            ],
             size: 0.7 + amount * 0.3,
         });
         this.schedule(land, 'land', {
@@ -1040,10 +1061,10 @@ export class VoidEmberWorld {
             site,
             azimuth: rand() * TAU,
             span: 0.09 + rand() * 0.09 + amount * 0.03,
-            height: 0.13 + rand() ** 1.5 * 0.24 + amount * 0.09,
+            height: 0.08 + rand() ** 1.5 * 0.2 + amount * 0.11,
             rgb,
             time,
-            strength: 0.6 + amount * 0.4,
+            strength: 0.34 + amount * 0.42,
             seed: index,
         });
         const to = this.siteWorld(site);
@@ -1299,7 +1320,7 @@ export class VoidEmberWorld {
         prev.strength = strength;
         prev.cover = cover;
         u.waves.array[slot * 3 + 1].set(rgb[0], rgb[1], rgb[2], cover);
-        u.waves.array[slot * 3 + 2].set(dx, dy, 0, 0);
+        u.waves.array[slot * 3 + 2].set(dx, dy, n, depth);
         this.swells.swell.hit(0.3 + 0.12 * n, birth);
         this.schedule(birth + 0.08, 'kick', 0.2 + 0.1 * n + 0.05 * Math.min(4, depth));
         this.swells.gust.hit(0.35 + 0.15 * n + 0.1 * Math.min(4, depth), this.time);
@@ -1344,6 +1365,7 @@ export class VoidEmberWorld {
             this.pinwheels += 1;
             this.ripple(this.time, this.reducedMotion ? 0.1 : 0.4);
         }
+        if (depth > 0) this.swells.cascade.hit(Math.min(1, 0.42 + depth * 0.15), birth);
         if (b2b) {
             // A back-to-back rings the limb in gold, brighter with each one in a row.
             this.b2bStreak += 1;
@@ -1377,7 +1399,7 @@ export class VoidEmberWorld {
         const slot = this.takeWaveSlot();
         u.waves.array[slot * 3].set(t, 1.3, 4, 1.3);
         u.waves.array[slot * 3 + 1].set(CROWNFIRE[0], CROWNFIRE[1], CROWNFIRE[2], 1);
-        u.waves.array[slot * 3 + 2].set(1, 0, 0, 0);
+        u.waves.array[slot * 3 + 2].set(1, 0, 5, 0);
         this.ripple(t, this.reducedMotion ? 0.15 : 0.55);
         // Whatever the four left on the star (nothing, usually) goes too.
         let torn = 0;
@@ -1482,6 +1504,7 @@ export class VoidEmberWorld {
         // it blows up stands on the star as loops of its own (so the next clear always has
         // something to throw).
         if (n >= 2 && n > this.combo) {
+            this.swells.chain.hit(Math.min(0.52, 0.12 + 0.08 * n), this.time);
             this.swells.gust.hit(Math.min(1, 0.3 + 0.1 * n) * 0.6, this.time);
             this.swells.flash.hit(0.06, this.time);
             if (this.u && this.loops) {
@@ -1566,6 +1589,7 @@ export class VoidEmberWorld {
             this.swells.flash.hit(0.12, this.time);
             this.swells.gust.hit(0.6, this.time);
             this.play.levelUp(this.time);
+            this.swells.level.hit(1, this.time);
             // ...and the void answers: a shower of falling stars out of one radiant, in that colour.
             this.shower(this.time, cold);
         }
@@ -1614,16 +1638,20 @@ export class VoidEmberWorld {
         const count = this.reducedMotion ? 8 : SHOWER_METEORS;
         // Upright, the sky shows above and below the card; lying down, beside it.
         const upright = this.aspect < 0.8;
-        const rx = upright ? 0.5 : 0.64;
-        const ry = upright ? -0.12 : -0.3;
+        // Above the clear strip between the HUD and the cinder world.
+        const rx = upright ? 0.5 : 0.81;
+        const ry = upright ? -0.12 : -0.21;
         const tint = [rgb[0] * 0.75 + 0.25, rgb[1] * 0.75 + 0.25, rgb[2] * 0.75 + 0.25];
         for (let i = 0; i < count; i++) {
-            const heading = Math.PI / 2 + (rand() - 0.5) * 2.1;
+            // Keep a bright central group in view, with a few long outriders.
+            const heading = Math.PI / 2 + (rand() - 0.5) * (i % 3 ? 0.84 : 2.1);
             // Each starts some way out from the radiant, along its own heading.
             const out = 0.28 + rand() * 0.5;
             const sx = rx + (Math.cos(heading) * out) / Math.max(0.5, this.aspect);
             const sy = ry + Math.sin(heading) * out;
-            this.meteor(time + rand() * SHOWER_SPAN, sx, sy, heading, 0.18 + rand() * 0.26, 0.55 + rand() * 0.5, tint, 1.7 + rand() * 1.2);
+            const birth = time + rand() * SHOWER_SPAN;
+            const arc = 0.18 + rand() * 0.26;
+            this.meteor(birth, sx, sy, heading, arc, 0.7 + rand() * 0.55, tint, 2.4 + rand() * 1.2);
         }
     }
 
@@ -1841,14 +1869,15 @@ export class VoidEmberWorld {
             }
             // Its fire: the star's own, a shade toward gold or toward crimson.
             const hue = rand();
+            // Vent size and colour vary independently of the underlying crust.
             this.loops.raise(LOCK_LOOPS + k, {
                 site: [r * Math.cos(a), z, r * Math.sin(a)],
                 azimuth,
                 span,
-                height,
+                height: height * (1 + 0.18 * Math.sin(birth * 0.13)),
                 rgb: [AMBIENT_COLOR[0], AMBIENT_COLOR[1] * (0.6 + hue * 0.9), AMBIENT_COLOR[2] * (0.5 + hue * 1.6)],
                 time: birth,
-                strength,
+                strength: strength * 1.3,
                 seed: k * 13 + cycle,
             });
             // It lifts off on its own before its slot is used again.
@@ -1953,7 +1982,21 @@ export class VoidEmberWorld {
         const hotAct = smooth(0.4, 0.85, level);
         const crown = this.swells.crown.valueAt(t);
         const b2b = this.swells.b2b.valueAt(t);
-        u.loopGrow.value = 0.35 * hotAct + 0.65 * fever + 0.35 * crown;
+        const skyTime = t * motion;
+        const weather = tidalWeather(skyTime, this.aspect, this._weather);
+        const tanV = Math.tan((fovForAspect(this.aspect) * DEG) / 2);
+        u.arc.value.set(weather.cx, weather.cy, weather.radius, 0.5 / tanV);
+        u.weather.value.set(weather.tide, weather.dust, weather.squall, skyTime);
+        u.signal.value.set(b2b, this.swells.cascade.valueAt(t), crown, this.swells.level.valueAt(t)).multiplyScalar(fs);
+        // A new step lifts the latitudes promptly. The sustained heat holds
+        // them high through long combos and takes over gently from the swell.
+        const held = smooth(heatForCombo(1), heatForCombo(7), this.chainHeat);
+        const rise = held + (1 - held) * this.swells.chain.valueAt(t) * fs;
+        // A chain can end in a single tick. Let the bands recede over the cooling rock.
+        u.chain.value = Math.max(rise, u.chain.value * Math.exp(-1.35 * dt));
+        u.dusk.value = gutter;
+        u.lull.value = weather.lull * (1 - 0.84 * smooth(0.21, 0.86, heat));
+        u.loopGrow.value = 0.45 * weather.squall + 0.35 * hotAct + 0.65 * fever + 0.35 * crown;
         u.blaze.value = 0.3 * hotAct + 0.8 * fever + 0.5 * crown;
         // What the star casts on the belt, the cinder world and the dust (never past gold in
         // colour: a white-gold star's light would turn the belt and the dust cream).
@@ -1968,6 +2011,13 @@ export class VoidEmberWorld {
         u.dustB.value.set(p.dustB[0], p.dustB[1], p.dustB[2]);
         u.rock.value.set(p.rock[0], p.rock[1], p.rock[2]);
         u.fill.value.set(p.fill[0], p.fill[1], p.fill[2]);
+        // The dust reflects the same cold light as the limb. Hot play wins
+        // over a lull, and a new level keeps the palette it has just earned.
+        const blue = u.lull.value * 0.77 + gutter * 0.54;
+        u.fill.value.x *= 1 + blue * 0.5;
+        u.fill.value.y += blue * 0.012;
+        u.fill.value.z += blue * 0.032;
+        u.skyLight.value.multiplyScalar(1 - blue * 0.42);
         u.starTint.value.set(p.star[0], p.star[1], p.star[2]);
         if (this.corona) {
             // The corona reaches out with the heat of play and runs to its limit in a fever; a
@@ -1981,7 +2031,7 @@ export class VoidEmberWorld {
         }
         if (this.wind) {
             const wu = this.wind.uniforms;
-            wu.emit.value = clamp01(0.14 + (heat - REST_HEAT) * 0.75 + gust * 0.22 + surge * 0.8
+            wu.emit.value = clamp01(0.21 + 0.27 * weather.squall + (heat - REST_HEAT) * 0.75 + gust * 0.22 + surge * 0.8
                 + 0.08 * warmAct + 0.12 * hotAct + 0.25 * fever + 0.3 * crown + 0.04 * u.mood.value) * (1 - 0.85 * gutter);
             wu.reach.value = 1.15 + heat * 2.1 + surge * 2.4 + gust * 0.5 + 0.4 * level + 0.9 * fever + 0.8 * crown;
         }
@@ -1998,9 +2048,6 @@ export class VoidEmberWorld {
             const range = Math.max(EMBER.radius * 1.5, this._vec.length());
             u.starDir.value.copy(this._vec).normalize();
             u.starSize.value = EMBER.radius / range;
-            if (this.corona) {
-                this.corona.uniforms.limb.value = 1 / Math.sqrt(1 - (EMBER.radius / range) ** 2);
-            }
             this._ray.copy(this._centre).project(camera);
             this.heart.x = Math.max(-0.5, Math.min(1.5, this._ray.x * 0.5 + 0.5));
             this.heart.y = Math.max(-0.5, Math.min(1.5, 0.5 - this._ray.y * 0.5));
@@ -2013,7 +2060,7 @@ export class VoidEmberWorld {
         const post = this._post;
         post.heartRadius = this.heartRadius;
         post.flash = this.flash;
-        post.kick = this.kick + now.punch * 0.15;
+        post.kick = this.reducedMotion ? 0 : this.kick + now.punch * 0.15;
         let rays = Math.min(0.26, 0.05 + warm * 0.2 + surge * 0.1 + swell * 0.08);
         let streak = Math.min(0.5, warm * warm * 0.35 + surge * 0.3 + flash * 0.6);
         if (hush > 0) {
@@ -2024,7 +2071,7 @@ export class VoidEmberWorld {
         post.rays = rays;
         post.streak = streak;
         post.haze = (0.35 + warm * 0.9 + surge * 0.6 + fever * 0.35) * (this.reducedMotion ? 0.3 : 1);
-        post.bloomBoost = surge * 0.12 + swell * 0.1 + fever * 0.05;
+        post.bloomBoost = surge * 0.09 + swell * 0.08 + fever * 0.04;
         // The iris closes as the ember heats, so its colours survive the heat. It follows the heat
         // the star has reached, not the surge that is driving it there: like an eye, it is a beat
         // behind, so a four-line flare is at its brightest the moment it goes off. Hot play
@@ -2053,6 +2100,7 @@ export class VoidEmberWorld {
         }
         u.shellGain.value = crowd > 1.2 ? Math.sqrt(1.2 / crowd) : 1;
         this.wavesLive = wavesLive;
+        u.waveCount.value = wavesLive;
         u.wavesLive.value = wavesLive > 0 || carry > 2e-3 ? 1 : 0;
     }
 

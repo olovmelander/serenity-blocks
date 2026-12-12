@@ -23,6 +23,8 @@ import {
     clamp,
     exp,
     float,
+    floor,
+    fract,
     max,
     mix,
     normalize,
@@ -37,7 +39,7 @@ import {
     vec4,
 } from 'three/tsl';
 import {
-    veFxMaterial, vePart, veQuadGeometry,
+    veFxMaterial, veHash11, vePart, veQuadGeometry,
 } from './void-ember-tsl.js';
 
 const viewProjection = (world) => cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(world, 1.0));
@@ -107,7 +109,7 @@ export function createMeteors(u) {
     const nrm = vec2(dirS.y.negate(), dirS.x);
     const clip = mix(c0, c1, along);
     // Sized for a 1080-line frame, never under a pixel and a half.
-    const widthPx = max(u.viewport.y.mul(0.0032), 1.6).mul(alive);
+    const widthPx = max(u.viewport.y.mul(u.signal.w.mul(0.0048).add(0.0032)), 1.6).mul(alive);
     const lead = dirS.mul(along.sub(0.5).mul(2.0)).mul(widthPx);
     material.vertexNode = vec4(
         clip.xy.add(nrm.mul(positionGeometry.y.mul(2.0).mul(widthPx)).add(lead).div(half).mul(clip.w)),
@@ -123,7 +125,7 @@ export function createMeteors(u) {
         const st = uv();
         const across = clamp(float(1.0).sub(abs(st.y.sub(0.5)).mul(2.0)), 0.0, 1.0);
         // A hot white head and a tail of the meteor's own colour thinning behind it.
-        const tail = st.x.mul(st.x).mul(st.x);
+        const tail = st.x.mul(st.x).mul(st.x).add(u.signal.w.mul(st.x).mul(0.56));
         const head = smoothstep(0.86, 0.985, st.x).mul(float(1.0).sub(smoothstep(0.985, 1.0, st.x)));
         const light = vLight.rgb.mul(tail.mul(0.8)).add(vec3(1.0, 0.97, 0.92).mul(head).mul(vLight.w).mul(1.5));
         return vec4(light.mul(across.mul(across)).mul(u.breath.mul(0.5).add(0.5)).mul(u.iris), 0.0);
@@ -206,7 +208,7 @@ export function createWanderer(u, { streaks = true } = {}) {
     const awayS = normalize(sC.sub(sS).add(vec2(1e-3, 0.0)));
     const acrossS = vec2(awayS.y.negate(), awayS.x);
     /** The tail's length and the sheet's half-width, in pixels. */
-    const lengthPx = u.viewport.y.mul(0.38).mul(uniforms.look.x).mul(alive);
+    const lengthPx = u.viewport.y.mul(0.43).mul(uniforms.look.x).mul(alive);
     const widthPx = lengthPx.mul(0.3);
     const alongT = positionGeometry.x.add(0.5);
     const offset = awayS.mul(alongT.sub(0.12).mul(lengthPx)).add(acrossS.mul(positionGeometry.y.mul(2.0).mul(widthPx)));
@@ -224,10 +226,19 @@ export function createWanderer(u, { streaks = true } = {}) {
         const r2 = rx.mul(rx).add(y.mul(y));
         const coma = exp(r2.mul(-900.0)).mul(4.0).add(exp(r2.mul(-90.0)).mul(0.8)).add(exp(r2.sqrt().mul(-9.0)).mul(0.16));
         let grain = float(1.0);
+        const shards = float(0.0).toVar();
         if (streaks) {
-            // Streaks down the tails, each its own length.
-            const n = u.noise3(vec3(y.mul(9.0), back.mul(1.3).add(uniforms.look.z), uniforms.look.z.mul(3.0)));
-            grain = n.x.mul(1.0).add(0.5);
+            // Gas combed into streamers, dusty knots peeling off and drifting
+            // along the two sides. Work in a moving strip of cells in tail space.
+            const wake = u.fbmLod(vec2(back.mul(0.48).sub(vK.mul(1.24)), y.mul(4.6).add(uniforms.look.z)), 0.0);
+            grain = smoothstep(0.31, 0.7, wake.r).mul(1.3).add(0.22);
+            const cell = back.mul(29.0).sub(vK.mul(36.0)).add(60.0);
+            const id = floor(cell);
+            const hash = veHash11(id.add(uniforms.look.z));
+            const dx = fract(cell).sub(0.5).mul(3.0);
+            const dy = y.sub(hash.sub(0.5).mul(back.mul(0.65).add(0.13))).mul(76.0);
+            shards.assign(exp(dx.mul(dx).mul(-3.2).sub(dy.mul(dy)))
+                .mul(smoothstep(0.015, 0.07, x)).mul(exp(back.mul(-3.5))).mul(4.8));
         }
         // Dust: broad, bowed to one side, and gone by the sheet's end.
         const bow = uniforms.look.y.mul(back).mul(back).mul(0.55);
@@ -236,14 +247,14 @@ export function createWanderer(u, { streaks = true } = {}) {
         const dust = exp(dy.mul(dy).negate()).mul(exp(back.mul(-2.6))).mul(smoothstep(0.0, 0.03, x)).mul(0.7);
         // Gas: thin and straight, and it reaches further.
         const gy = y.div(back.mul(0.05).add(0.022));
-        const gas = exp(gy.mul(gy).negate()).mul(exp(back.mul(-1.5))).mul(smoothstep(0.0, 0.02, x)).mul(0.8);
+        const gas = exp(gy.mul(gy).negate()).mul(exp(back.mul(-1.5))).mul(smoothstep(0.0, 0.02, x)).mul(0.69);
         const end = float(1.0).sub(smoothstep(0.78, 1.0, back)).mul(float(1.0).sub(smoothstep(0.82, 1.0, abs(y))));
         // It comes out of the dark and goes back into it.
         const show = smoothstep(0.0, 0.14, vK).mul(float(1.0).sub(smoothstep(0.84, 1.0, vK)));
         // Dust in the ember's light, gas in the void's own cold light, the head near white.
         const warm = normalize(u.skyLight.add(vec3(0.3, 0.2, 0.1))).mul(1.5);
-        const cold = normalize(u.dustA.add(u.starTint.mul(0.25))).mul(1.6);
-        const light = warm.mul(dust.mul(grain)).add(cold.mul(gas.mul(grain))).mul(end)
+        const cold = normalize(u.dustA.add(vec3(0.16, 0.36, 0.82))).mul(1.6);
+        const light = warm.mul(dust.mul(grain).add(shards)).add(cold.mul(gas.mul(grain))).mul(end)
             .add(vec3(1.0, 0.95, 0.88).mul(coma));
         return vec4(light.mul(show).mul(u.breath.mul(0.5).add(0.5)).mul(u.iris.pow(0.6)), 0.0);
     })();

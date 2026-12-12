@@ -1,10 +1,9 @@
 /**
  * Void Ember — content tiers. Every tier keeps the whole picture and every event.
  *
- * starDetail   noise reads per pixel of the photosphere beyond the first two (0..3): the warp
- *              that tears the plates, the plates' second field, the finest cells
- * coronaDetail noise reads per pixel of the corona beyond the first (0..2): the fine rays, the
- *              hair of the fringe
+ * starDetail   Medium adds three mipmapped ash projections to the four lattice reads and
+ *              plate map. High and above resolve the finest ash.
+ * coronaDetail Medium adds fine rays and windblown sprays. High and above add a finer fringe.
  * segments     tessellation of the star's sphere
  * wind         the ember wind's pool
  * sparks       the pool an impact or a torn-off loop throws from
@@ -16,7 +15,7 @@
  * skyDeep      the deep sky: 0 = the band of far suns and the ember's old shells from the dust's
  *              own reads; 1 = + the bright stars; 2 = + the dust's fine grain and the shells' own
  *              tatters, layers and creep (three more fetches)
- * dust         the void's cold dust (two fetches per sky pixel)
+ * dust         the void's cold dust. The pale stream samples extra detail near its arc.
  */
 export const QUALITY = Object.freeze({
     Minimal: Object.freeze({

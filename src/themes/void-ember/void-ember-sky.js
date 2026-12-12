@@ -97,7 +97,13 @@ export function createSky(u, { layers = 3, dust = true, deep = 2 } = {}) {
         // What is not lit by the ember (the void itself, its cold dust, the far stars) is
         // raised a little as the iris closes, so the sky does not go black behind a hot star; not
         // all the way back, so the void stays the dark the fire burns in.
-        const keep = u.iris.pow(0.3).toVar();
+        const keep = u.iris.pow(0.5).toVar();
+        const clock = u.weather.w;
+        const tide = u.weather.x;
+        const dustLight = u.weather.y;
+        const passage = u.signal.w;
+        const crown = u.signal.z;
+        const arcMist = float(0.0).toVar();
         const col = u.voidCol.mul(dir.y.mul(0.25).add(1.0)).mul(keep).toVar();
 
         const density = float(0.0).toVar();
@@ -109,21 +115,32 @@ export function createSky(u, { layers = 3, dust = true, deep = 2 } = {}) {
         if (dust) {
             const c1 = u.fbmLod(gs.mul(2.0).add(vec2(0.13, 0.31)), 0.0).toVar();
             // The second read is carried by the first: wisps, not blots.
-            const c2 = u.fbmLod(gs.mul(7.0).add(c1.rg.mul(0.42)).add(vec2(0.52, 0.07)), 0.0).toVar();
+            const c2 = u.fbmLod(gs.mul(7.0).add(c1.rg.mul(0.32))
+                .add(vec2(0.52, clock.mul(0.0007).add(0.07))), 0.0).toVar();
             density.assign(smoothstep(0.3, 0.9, c1.r.mul(0.6).add(c2.g.mul(0.4))));
             const thread = float(1.0).sub(abs(c2.a.mul(2.0).sub(1.0)));
             threads.assign(thread.mul(thread).mul(thread).mul(smoothstep(0.3, 0.72, c1.b)));
             const lanes = smoothstep(0.42, 0.74, c2.r.mul(0.6).add(c1.a.mul(0.4))).toVar();
             const cold = mix(u.dustA, u.dustB, smoothstep(0.3, 0.72, c1.g)).toVar();
-            const veil = density.mul(density).mul(0.11).add(threads.mul(density).mul(0.12)).toVar();
+            const veil = density.mul(density).mul(0.18).add(threads.mul(density).mul(0.14)).toVar();
             if (deep >= 2) {
                 // Fine grain: the wisps' own filaments, sharp where the two broad reads are soft.
-                const c3 = u.fbmLod(gs.mul(15.0).add(c2.rg.mul(0.2)), 0.0).toVar();
+                const c3 = u.fbmLod(gs.mul(21.0).add(c2.rg.mul(0.26)), 0.0).toVar();
+                const c4 = u.fbmLod(gs.mul(76.0).add(c3.rg.mul(0.4)), 0.0).toVar();
                 const fibre = float(1.0).sub(abs(c3.r.mul(2.0).sub(1.0)));
-                veil.mulAssign(fibre.mul(fibre).mul(fibre).mul(1.5).add(0.4));
+                veil.mulAssign(fibre.mul(fibre).mul(fibre).mul(1.1).add(0.32));
                 threads.mulAssign(c3.g.mul(1.1).add(0.45));
+                // Backlit banks of interstellar dust. Large dark cavities are bordered
+                // by broken opal ridges. No marching, just the two scales of erosion.
+                const wall = c2.b.mul(0.46).add(c1.g.mul(0.26)).add(c3.a.mul(0.2)).add(c4.x.mul(0.08));
+                const cut = wall.sub(dustLight.mul(0.1).add(0.47)).toVar();
+                const fringe = exp(abs(cut).mul(-27.0)).mul(c4.y.mul(1.3).add(0.3));
+                veil.mulAssign(smoothstep(-0.15, 0.05, cut).mul(1.18).add(0.22));
+                const ice = mix(u.dustB, vec3(0.39, 0.46, 1.0), c3.y.mul(0.7));
+                col.addAssign(ice.mul(fringe).mul(veil).mul(dustLight.mul(1.5).add(0.6)).mul(keep));
             }
-            col.addAssign(cold.mul(veil).mul(float(1.0).sub(lanes.mul(0.85))).mul(keep));
+            col.addAssign(cold.mul(veil).mul(float(1.0).sub(lanes.mul(0.94)))
+                .mul(dustLight.mul(1.15).add(0.4)).mul(keep));
             density.mulAssign(float(1.0).sub(lanes.mul(0.6)));
 
             // ── The band of far suns ──
@@ -142,6 +159,40 @@ export function createSky(u, { layers = 3, dust = true, deep = 2 } = {}) {
         }
 
         // ── The ember lights the dust round it ──
+        // A stream of stripped material bends round the system behind the belt.
+        // Measure in the fixed lens so the arc stays in space on camera movement.
+        const sky = dir.xy.mul(u.arc.w).div(max(dir.z.negate(), 0.05)).sub(u.arc.xy).toVar();
+        const offset = length(sky).sub(u.arc.z).toVar();
+        const arcDist = abs(offset).toVar();
+        If(arcDist.lessThan(0.29), () => {
+            const s = sky.x.sub(sky.y.negate().mul(0.6)).sub(clock.mul(0.012)).toVar();
+            const drift = u.fbmLod(vec2(s.mul(0.5), offset.mul(2.2).add(0.19)), 0.0).toVar();
+            const warp = drift.x.sub(0.5).mul(0.021);
+            const d = offset.add(warp).toVar();
+            const grain = deep > 0
+                ? u.fbmLod(vec2(s.mul(3.0).add(drift.z.mul(0.3)), d.mul(14.0)), 0.0).toVar()
+                : drift;
+            const knot = smoothstep(0.34, 0.66, drift.z.mul(0.62).add(grain.x.mul(0.38))).toVar();
+            const thread = exp(abs(d).mul(-196.0)).add(exp(abs(d.add(0.016)).mul(-340.0)).mul(0.57));
+            const mist = exp(abs(d).mul(-22.0)).mul(grain.b.mul(1.5).add(0.16)).toVar();
+            const veil = exp(abs(d).mul(-8.8)).mul(float(1.0).sub(smoothstep(0.15, 0.28, arcDist)));
+            arcMist.assign(mist.mul(0.55).add(veil.mul(0.58)).mul(knot.mul(0.74).add(0.26)));
+            const glow = tide.mul(1.02).add(0.43).add(passage.mul(0.72)).add(crown.mul(0.74));
+            // A new level wakes fans of gas along the arc behind the meteor shower.
+            If(passage.greaterThan(0.01), () => {
+                const ray = u.fbmLod(vec2(s.mul(4.2).add(drift.w.mul(0.18)), offset.mul(0.52)), 0.0);
+                const pillar = smoothstep(0.37, 0.74, ray.r).mul(exp(abs(offset).mul(-12.0)));
+                const beam = mix(vec3(0.24, 0.92, 1.0), vec3(0.83, 0.31, 1.0), ray.g);
+                const crownLight = pillar.mul(float(1.0).sub(smoothstep(0.09, 0.24, arcDist)));
+                col.addAssign(beam.mul(passage).mul(crownLight).mul(0.62).mul(keep));
+            });
+            const pearl = mix(vec3(0.83, 0.76, 1.0), vec3(1.0, 0.76, 0.48), drift.y);
+            const rim = thread.mul(grain.y.mul(1.35).add(0.19)).mul(knot.mul(0.59).add(0.41));
+            const flare = pearl.mul(rim.mul(1.34).add(mist.mul(0.22).mul(knot)));
+            const haze = mix(u.dustB, u.dustA, drift.w).mul(arcMist.mul(0.6));
+            col.addAssign(flare.add(haze).mul(glow).mul(keep));
+        });
+
         const spread = away.mul(0.62);
         const reach = float(1.0).div(spread.mul(spread).add(1.0)).toVar();
         reach.mulAssign(reach.sqrt());
@@ -191,7 +242,7 @@ export function createSky(u, { layers = 3, dust = true, deep = 2 } = {}) {
             // Warm where the ember's light still reaches, the void's own colour further out.
             const far = float(1.0).div(away.mul(0.4).mul(away.mul(0.4)).add(1.0));
             const cold = mix(u.dustA, u.dustB, 0.5).mul(keep);
-            col.addAssign(u.skyLight.mul(far).mul(0.24).add(cold.mul(0.26))
+            col.addAssign(u.skyLight.mul(far).mul(0.14).add(cold.mul(0.17))
                 .mul(shells.mul(threads.mul(1.1).add(0.5))));
         });
 
@@ -233,7 +284,7 @@ export function createSky(u, { layers = 3, dust = true, deep = 2 } = {}) {
 
         // ── Far stars: one per cell of a lattice the sphere of directions cuts through ──
         // Thick along the band, thin off it: the band is made of them.
-        const crowd = band.mul(2.3).add(0.5).toVar();
+        const crowd = band.mul(2.6).add(arcMist.mul(3.2)).add(0.6).toVar();
         const starLayer = (scale, chance, size, gain) => {
             const p = q.mul(scale);
             const id = floor(p);
@@ -251,14 +302,14 @@ export function createSky(u, { layers = 3, dust = true, deep = 2 } = {}) {
             const tint = mix(warm, vec3(0.72, 0.84, 1.0), float(1.0).sub(smoothstep(0.0, 0.16, h.y)));
             return tint.mul(core.mul(mag).mul(twinkle).mul(step(h.x, min(chance, 0.94))).mul(gain));
         };
-        const LAYERS = [[52.0, 0.3, 0.03, 5.0], [140.0, 0.26, 0.028, 1.9], [310.0, 0.22, 0.026, 0.9]];
+        const LAYERS = [[52.0, 0.36, 0.035, 6.5], [140.0, 0.32, 0.043, 3.2], [310.0, 0.23, 0.053, 1.7]];
         let stars = vec3(0.0);
         for (let i = 0; i < Math.min(layers, LAYERS.length); i++) {
             const [scale, chance, size, gain] = LAYERS[i];
             stars = stars.add(starLayer(scale, crowd.mul(chance), size, gain));
         }
         // The band's own: far suns that stand only where it is thick, each a pixel of light.
-        stars = stars.add(starLayer(205.0, band.mul(1.25), 0.026, 6.5));
+        stars = stars.add(starLayer(205.0, band.add(arcMist).mul(1.55), 0.046, 7.5));
         if (deep >= 1) {
             // A few bright ones: a hard point, a halo, and the four rays a lens gives a bright
             // point (along the frame's own axes, which the world hands over in the sky's frame).
@@ -282,13 +333,16 @@ export function createSky(u, { layers = 3, dust = true, deep = 2 } = {}) {
             const warm = mix(u.starTint, vec3(1.0, 0.74, 0.5), smoothstep(0.62, 1.0, h.y));
             const tint = mix(warm, vec3(0.66, 0.8, 1.0), float(1.0).sub(smoothstep(0.0, 0.3, h.y)));
             stars = stars.add(tint.mul(point.mul(9.0).add(halo.mul(halo).mul(0.04)).add(rays.mul(0.2)))
-                .mul(mag.mul(vary).mul(step(h.x, 0.42))));
+                .mul(mag.mul(vary).mul(step(h.x, 0.59))));
         }
         // The ember's glare and the thick dust drown the faint ones.
         const glare = smoothstep(1.0, 3.4, away).mul(0.85).add(0.15);
-        col.addAssign(stars.mul(glare).mul(float(1.0).sub(density.mul(0.55))).mul(keep));
+        col.addAssign(stars.mul(glare).mul(float(1.0).sub(density.mul(0.55))).mul(keep)
+            .mul(arcMist.mul(1.7).add(passage.mul(1.5)).add(1.0)));
 
-        return vec4(col.mul(u.breath.mul(0.4).add(0.6)), 1.0);
+        const night = mix(vec3(1.0), vec3(0.49, 0.82, 1.32), u.lull);
+        const quiet = mix(night, vec3(0.26, 0.38, 0.72), u.dusk);
+        return vec4(col.mul(quiet).mul(u.breath.mul(0.4).add(0.6)), 1.0);
     })();
 
     return vePart('VoidEmberSky', geometry, material, 5);
