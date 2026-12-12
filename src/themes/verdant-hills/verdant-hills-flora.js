@@ -61,7 +61,7 @@ export function createVerdantHillsGrassGeometry({ far = false, seed = 1 } = {}) 
         const head = !far && blade === blades - 1;
         const angle = rng() * TAU;
         const spread = rng() * (far ? 0.24 : 0.15);
-        const lean = head ? 0.03 + rng() * 0.05 : 0.1 + rng() * 0.28;
+        const lean = head ? 0.13 + rng() * 0.07 : 0.1 + rng() * 0.28;
         const height = head ? 0.6 + rng() * 0.12 : 0.3 + rng() * 0.34;
         const width = (far ? 0.02 : 0.0062) + rng() * (far ? 0.011 : 0.004);
         const id = rng();
@@ -202,7 +202,7 @@ const BUILDERS = {
             const reach = 0.03 + rng() * 0.09;
             const top = new THREE.Vector3(Math.cos(angle) * reach, 0.3 + rng() * 0.2, Math.sin(angle) * reach);
             b.stalk(top, { x: Math.cos(angle) * 0.02, z: Math.sin(angle) * 0.02 }, 0.0028, STEM);
-            b.petals(top, 5, 0.019, 0.0115, 0.75, tint(0xf2b705), tint(0xffe21f), rng() * TAU);
+            b.petals(top, 5, 0.0215, 0.012, 0.72, tint(0xf2b705), tint(0xffe21f), rng() * TAU);
             b.dome(top, 0.006, 0.004, tint(0xb8a012), tint(0xe2c21a), 5);
         }
     },
@@ -214,8 +214,8 @@ const BUILDERS = {
             const reach = 0.02 + rng() * 0.07;
             const top = new THREE.Vector3(Math.cos(angle) * reach, 0.34 + rng() * 0.2, Math.sin(angle) * reach);
             b.stalk(top, { x: Math.cos(angle) * 0.015, z: Math.sin(angle) * 0.015 }, 0.003, STEM);
-            b.petals(top, 13, 0.034, 0.0075, 0.14, tint(0xf3f1e2), tint(0xffffff), rng() * TAU);
-            b.dome(top, 0.011, 0.007, tint(0xd99a0c), tint(0xffcf2a));
+            b.petals(top, 13, 0.036, 0.0076, 0.24, tint(0xf3f1e2), tint(0xffffff), rng() * TAU);
+            b.dome(top, 0.012, 0.008, tint(0xd99a0c), tint(0xffcf2a));
         }
     },
     /** Rose-purple globes close to the ground. */

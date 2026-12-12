@@ -20,10 +20,10 @@ const { degToRad } = THREE.MathUtils;
  */
 export const VERDANT_HILLS_VIEWS = Object.freeze({
     landscape: Object.freeze({
-        fov: 46, position: [0, 1.45, 0], yaw: 0, pitch: -5,
+        fov: 49, position: [0, 1.58, 0], yaw: 0, pitch: -2.9,
     }),
     portrait: Object.freeze({
-        fov: 66, position: [0, 1.45, 0], yaw: -8, pitch: -4,
+        fov: 68, position: [0, 1.55, 0], yaw: -12, pitch: -4,
     }),
 });
 
@@ -58,9 +58,10 @@ export function verdantHillsTarget(view, reach = 200) {
  */
 export function createVerdantHillsVisibilityTest() {
     const views = [
-        { view: VERDANT_HILLS_VIEWS.landscape, tanV: Math.tan(degToRad(23)) * 1.14, aspect: 2.45 },
-        { view: VERDANT_HILLS_VIEWS.portrait, tanV: Math.tan(degToRad(33)) * 1.14, aspect: 1.15 },
-    ].map(({ view, tanV, aspect }) => {
+        { view: VERDANT_HILLS_VIEWS.landscape, aspect: 2.45 },
+        { view: VERDANT_HILLS_VIEWS.portrait, aspect: 1.15 },
+    ].map(({ view, aspect }) => {
+        const tanV = Math.tan(degToRad(view.fov / 2)) * 1.14;
         const eye = new THREE.Vector3(...verdantHillsEye(view));
         const forward = new THREE.Vector3(...verdantHillsGaze(view));
         const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();

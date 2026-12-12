@@ -94,7 +94,7 @@ export const VERDANT_HILLS_FEATURE_TREES = Object.freeze([
     },
     // By the gate, at the path's edge: its crown leans in over the right-hand rim of the frame.
     {
-        asset: 'oak-field-a', x: 30.8, z: -35.9, yaw: 2.2, scale: 1.04, tone: 0.58,
+        asset: 'oak-field-a', x: 30.7, z: -36, yaw: 2.2, scale: 1.04, tone: 0.58,
     },
     // Two behind the windmill, one either side of it.
     {
@@ -265,7 +265,10 @@ function* plantFieldTreesSteps(rng) {
             spacing.add(x, z);
         }
     }
-    return trees;
+    // The hedge can run behind the board. Within the first group, put the visible
+    // flanks first so the cheaper tiers keep modelled crowns on both sides.
+    const flank = ({ x, z }) => Number(beside(Math.abs(verdantHillsBearing(x, z)), 1));
+    return trees.slice(0, 20).sort((a, b) => flank(b) - flank(a)).concat(trees.slice(20));
 }
 
 function plantFieldTrees(rng) {
@@ -583,7 +586,7 @@ function* plantSheepSteps(rng) {
                         x,
                         z,
                         yaw: heading + (rng() - 0.5) * 1.1,
-                        scale: 1.1 + rng() * 0.12,
+                        scale: 1.42 + rng() * 0.16,
                         grazing: rng() < 0.7,
                         group,
                         lamb: false,
@@ -609,7 +612,7 @@ function* plantSheepSteps(rng) {
                                 x,
                                 z,
                                 yaw: ewe.yaw + (rng() - 0.5) * 1.6,
-                                scale: 1.08 + rng() * 0.14,
+                                scale: 1.39 + rng() * 0.16,
                                 grazing: rng() < 0.4,
                                 group,
                                 lamb: true,
@@ -931,7 +934,9 @@ export function layoutVerdantHillsWall(runs = VERDANT_HILLS_WALL) {
                 return worst;
             };
             let count = Math.max(1, Math.round(length / VERDANT_HILLS_WALL_SECTION));
-            while (strays(count) > 0.14 && length / (count + 1) >= 2.2) count += 1;
+            // Short turns on the gate spur can stretch a single stone section too far.
+            while ((length / count > VERDANT_HILLS_WALL_SECTION * 1.15 || strays(count) > 0.14)
+                && length / (count + 1) >= 2.2) count += 1;
             for (let n = 0; n < count; n += 1) {
                 const a = at(n / count);
                 const b = at((n + 1) / count);

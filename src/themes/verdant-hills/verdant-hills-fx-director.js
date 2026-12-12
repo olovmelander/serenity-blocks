@@ -49,7 +49,16 @@ const PETALS = [VERDANT_HILLS_CHAFF.buttercup, VERDANT_HILLS_CHAFF.daisy, VERDAN
 const GRASSES = [VERDANT_HILLS_CHAFF.straw, VERDANT_HILLS_CHAFF.blade];
 const LEAVES = [VERDANT_HILLS_CHAFF.oakLeaf, VERDANT_HILLS_CHAFF.oakLeafPale];
 const WHITE = new THREE.Color(1, 0.99, 0.94);
-const GOLD = new THREE.Color(1, 0.93, 0.7);
+const GOLD = new THREE.Color(1, 0.64, 0.1);
+// A different wildflower in the wind for each clear. Colours are linear in the shader.
+const LIFT_TONES = [new THREE.Color(0x71d1ff), new THREE.Color(0xff9644)];
+const VIOLET = new THREE.Color(0x9c5aff);
+const CLEAR_TONES = [
+    [WHITE],
+    [new THREE.Color(0x33dbc8), new THREE.Color(0x8cddff)],
+    [new THREE.Color(0xd86cff), new THREE.Color(0xff5292), new THREE.Color(0xffc7a6)],
+    [new THREE.Color(0xff6929), GOLD, WHITE],
+];
 /** The colour a bloom that belongs to no one piece flushes the meadow. */
 const BLOOM_GOLD = new THREE.Color(1, 0.8, 0.22);
 const KITE_TONES = VERDANT_HILLS_KITE_COLOURS.map((hex) => new THREE.Color(hex));
@@ -184,27 +193,34 @@ export class VerdantHillsFxDirector {
         const origin = stage.edge(side, streak.row, VERDANT_HILLS_STAGE_DEPTH, this.point, 0.012);
         origin.y = this.above(origin.x, origin.y, origin.z, 0.5);
         const tone = streak.kite >= 0 ? KITE_TONES[streak.kite % KITE_TONES.length] : WHITE;
+        // A falling piece kicks up a fast upward spray. A quiet lock curls back on itself.
+        const drop = streak.strength > 0.45;
         ribbons.launch({
             origin,
-            heading: this.outward(side, 0.1 + this.random() * 0.14, 0.42),
+            heading: this.outward(side, (drop ? 0.38 : 0.1) + this.random() * 0.14, 0.42),
             colour: tone,
-            length: 3 + streak.strength * 2.4,
-            speed: (8 + streak.strength * 6) * this.pace,
+            length: 2.8 + streak.strength * (drop ? 5 : 2.4),
+            speed: (8 + streak.strength * (drop ? 12 : 6)) * this.pace,
             life: 1.25 + streak.strength * 0.3,
-            width: 0.04 + streak.strength * 0.025,
+            width: 0.036 + streak.strength * 0.036,
             strength: 0.75 + streak.strength * 0.25,
-            loops: 1,
+            loops: drop ? 0 : 1,
             loopRadius: 0.34 + streak.strength * 0.22,
             loopAt: 1.3 + this.random() * 0.7,
             lift: 0.05,
-            wobble: 0.1,
+            wobble: drop ? 0.44 : 0.1,
             phase: this.random() * 6.28,
         });
     }
 
     clearRibbons(streak) {
         const { stage, ribbons } = this;
-        const lines = Math.max(1, Math.min(3, streak.lines || 1));
+        const cleared = Math.max(1, Math.min(4, Math.floor(streak.lines || 1)));
+        const tones = CLEAR_TONES[cleared - 1];
+        const lines = tones.length;
+        const weave = cleared === 2;
+        const fan = cleared === 4;
+        const wobble = [0.16, 0.78, 0.16, 0.63][cleared - 1];
         const sides = streak.side ? [streak.side] : [-1, 1];
         for (const side of sides) {
             for (let line = 0; line < lines; line += 1) {
@@ -212,21 +228,28 @@ export class VerdantHillsFxDirector {
                 const row = Math.min(1, streak.row + (line - (lines - 1) / 2) * 0.05);
                 const origin = stage.edge(side, row, VERDANT_HILLS_STAGE_DEPTH + line * 0.5, this.point, 0.02);
                 origin.y = this.above(origin.x, origin.y, origin.z, 0.5);
+                let phase;
+                if (weave) phase = line * Math.PI;
+                else if (fan) phase = line * 0.6 - 0.3;
+                else phase = this.random() * 6.28;
                 ribbons.launch({
                     origin,
-                    heading: this.outward(side, 0.04 + this.random() * 0.16, 0.3 + this.random() * 0.15),
-                    colour: WHITE,
+                    heading: this.outward(side, 0.06 + line * (cleared === 4 ? 0.32 : 0.18)
+                        + this.random() * 0.08, 0.3 + this.random() * 0.15),
+                    colour: tones[line],
                     length: 5.5 + lines * 1.3 + this.random() * 1.5,
-                    speed: (13 + lines * 2 + this.random() * 3) * this.pace,
+                    speed: (12 + lines * 1.5 + line + this.random() * 2) * this.pace,
                     life: 1.6 + lines * 0.1,
-                    width: 0.042 + streak.strength * 0.02,
+                    width: 0.032 + streak.strength * 0.047,
                     strength: 1,
-                    loops: 1,
-                    loopRadius: 0.5 + this.random() * 0.3,
-                    loopAt: 2.4 + this.random() * 1.6,
-                    lift: 0.03 + this.random() * 0.05,
-                    wobble: 0.14,
-                    phase: this.random() * 6.28,
+                    // Double clears weave together. Triples unfurl in nested
+                    // curls and the four-line fan sweeps up into the sunbreak.
+                    loops: weave || fan ? 0 : 1,
+                    loopRadius: 0.48 + line * 0.18 + this.random() * 0.12,
+                    loopAt: 2.35 + line * 0.3 + this.random() * 0.42,
+                    lift: (fan ? 0.18 : 0.03) + this.random() * 0.05,
+                    wobble,
+                    phase,
                 });
             }
         }
@@ -235,23 +258,29 @@ export class VerdantHillsFxDirector {
     /** The great gust: long ribbons laid across the whole view, behind the board. */
     greatRibbons(streak) {
         const { stage, ribbons } = this;
-        const count = streak.strength >= 0.95 ? 3 : 2;
+        // A level-up lifts a pair from the valley, leaving room above for both curls.
+        const launch = streak.lines === 2;
+        const count = !launch && streak.strength >= 0.95 ? 3 : 2;
         for (let i = 0; i < count; i += 1) {
             const depth = 11 + i * 5 + this.random() * 3;
-            const origin = stage.point(-0.08, 0.2 + 0.5 * this.random(), depth, this.point);
+            const sunlight = i % 2 === 0 ? WHITE : GOLD;
+            const origin = launch
+                ? stage.point(i ? 0.74 : 0.26, 0.68, depth, this.point)
+                : stage.point(-0.08, 0.28 + i * 0.13 + 0.08 * this.random(), depth, this.point);
             origin.y = this.above(origin.x, origin.y, origin.z, 1.2);
             ribbons.launch({
                 origin,
-                heading: this.outward(1, 0.02 + this.random() * 0.05, 0.22),
-                colour: i % 2 === 0 ? WHITE : GOLD,
-                length: 15 + this.random() * 7,
-                speed: (23 + this.random() * 6) * this.pace,
+                heading: launch ? this.outward(i ? 1 : -1, 2.6, 0.32)
+                    : this.outward(1, 0.02 + this.random() * 0.05, 0.22),
+                colour: launch ? LIFT_TONES[i] : sunlight,
+                length: (launch ? 9 : 15) + this.random() * 7,
+                speed: ((launch ? 11 : 23) + this.random() * 6) * this.pace,
                 life: 2.5,
                 width: 0.06 + depth * 0.0035,
                 strength: 0.7 + streak.strength * 0.3,
                 loops: 1 + (i % 2),
-                loopRadius: 1.1 + this.random() * 0.9,
-                loopAt: stage.halfWidth(depth) * (0.5 + this.random() * 0.9),
+                loopRadius: (launch ? 0.66 : 1.1) + this.random() * 0.68,
+                loopAt: launch ? 2 : stage.halfWidth(depth) * (0.45 + i * 0.53),
                 lift: 0.02,
                 wobble: 0.3,
                 phase: this.random() * 6.28,
@@ -271,16 +300,16 @@ export class VerdantHillsFxDirector {
             ribbons.launch({
                 origin,
                 heading: this.heading.copy(stage.right).multiplyScalar(twin === 0 ? side : -side).normalize(),
-                colour: twin === 0 ? tone : WHITE,
-                length: 6.5,
+                colour: twin === 0 ? tone : VIOLET,
+                length: 8,
                 speed: 10 * this.pace,
                 life: 1.9,
-                width: 0.06,
+                width: 0.084,
                 strength: 1,
                 loops: 3,
-                loopRadius: 0.62,
+                loopRadius: 0.81,
                 loopAt: 0.05,
-                lift: 0.2,
+                lift: 0.27,
                 wobble: 0.02,
                 axis: this.axis.copy(stage.forward),
                 phase: twin * 3.1,
@@ -336,16 +365,16 @@ export class VerdantHillsFxDirector {
                     .addScaledVector(this.windward, 0.25)
                     .normalize(),
                 colour: tone,
-                length: 4.6,
-                speed: (9 + this.random() * 3) * this.pace,
+                length: 6.1,
+                speed: (7.5 + slot * 0.46 + this.random()) * this.pace,
                 life: 2.3,
-                width: 0.06,
+                width: 0.078,
                 strength: 1,
                 loops: 1 + (slot % 2),
                 loopRadius: 0.5 + this.random() * 0.25,
                 loopAt: 1.2 + this.random() * 1.6,
                 lift: 0.02,
-                wobble: 0.55,
+                wobble: 0.28,
                 axis: this.axis.copy(stage.right).multiplyScalar(fan >= 0 ? 1 : -1),
                 phase: slot,
             });
@@ -403,8 +432,8 @@ export class VerdantHillsFxDirector {
             length: 7 + this.random() * 5,
             speed: (7 + wind * 8) * this.pace,
             life: 2.6,
-            width: 0.07 + depth * 0.004,
-            strength: 0.42,
+            width: 0.04 + depth * 0.003,
+            strength: 0.21,
             loops: 1,
             loopRadius: 0.8 + this.random() * 0.8,
             loopAt: 5 + this.random() * 5,
@@ -496,7 +525,7 @@ export class VerdantHillsFxDirector {
                 this.above(edge.x, edge.y + (this.random() - 0.5) * (0.7 + 0.5 * lines), z),
                 z,
                 side * speed,
-                1.4 + 3.2 * this.random(),
+                1.1 + lines * 0.38 + 2.65 * this.random(),
                 (this.random() - 0.5) * 4,
                 {
                     life: 2.4 + 2.2 * this.random(),

@@ -42,14 +42,14 @@ export const VERDANT_HILLS_BALLOON_LIFE = 600;
 export const VERDANT_HILLS_BALLOON_EVERY = 130;
 const CLOCK_JITTER = 0.25;
 /** When the clock's launch 0 goes up: before the session begins, so it opens with balloons in the air. */
-const CLOCK_FIRST = -110;
+const CLOCK_FIRST = -267;
 /** Share of the clock's launches that go up as a pair from one field. */
 const PAIRS = 0.3;
 /** Level flights are numbered from here, so they never share a number with the clock's. */
 const LEVEL_FLIGHTS = 2000000;
 
 /** Height of the envelope from its mouth to its crown, and of the mouth over the grass on the ground, metres. */
-const ENVELOPE = 20;
+const ENVELOPE = 28;
 const MOUTH = 3.2;
 /** Seconds the envelope takes to fill and stand up, to lie down after touchdown, and to be packed away. */
 export const VERDANT_HILLS_BALLOON_FILL = 10;
@@ -144,7 +144,7 @@ function planLegs(kind, high, r) {
     if (kind === 'box') {
         return [
             [between(90, 130, r(3)), between(50, 75, r(4)), 25],
-            [between(200, 260, r(5)), between(290, 340, r(6)), 30],
+            [between(185, 235, r(5)), between(290, 340, r(6)), 30],
         ];
     }
     if (kind === 'hop') {
@@ -200,7 +200,7 @@ export function planVerdantHillsBalloon(flight) {
         x: field.x + (hash(spot * 5 + 1) - 0.5) * 24 + (second ? side * (far ? 60 : 32) : 0),
         z: field.z + (hash(spot * 5 + 2) - 0.5) * 40 - (second ? 45 : 0),
         // Near balloons stay lower: high over the near fields is above the frame.
-        legs: planLegs(kind, far ? 1 : 0.62, r),
+        legs: planLegs(kind, far ? 1 : 0.7, r),
         // The air is never quite the same twice.
         veer: (r(12) - 0.5) * 0.36,
         breeze: between(0.82, 1.22, r(13)),
@@ -246,7 +246,9 @@ export function verdantHillsBalloonFlight(flight, ground) {
             const leg = legEnds.findIndex((end) => age < end);
             const under = ground(x, z);
             const landing = leg < 0;
-            let target = under + MOUTH;
+            // Aim just through the surface on final approach. A pilot aiming at
+            // exactly ground height would hover indefinitely over a falling slope.
+            let target = under + MOUTH - 2;
             if (!landing) {
                 const [, height, clear] = plan.legs[leg];
                 // The land ahead (where the air takes it in twenty and forty seconds) sets the floor.
@@ -589,7 +591,7 @@ export class VerdantHillsBalloons {
         const basket = varying(tag.y, 'verdantBalloonPart');
         const st = uv();
         const gore = fract(st.x.mul(12));
-        const cream = vec3(0.94, 0.9, 0.78);
+        const cream = vec3(1.12, 0.99, 0.74);
         // Six cuts of cloth: gores in turn, hoops, a spiral, chevrons, harlequin diamonds, and a
         // gore of every kite colour round the envelope under a cream crown.
         const gores = step(0.5, fract(st.x.mul(6)));
@@ -610,6 +612,8 @@ export class VerdantHillsBalloons {
             .add(rainbow.mul(pick(5)));
         // A plain crown and a scorched skirt at the mouth, and a seam between every two gores.
         cloth = mix(cloth, first3, smoothstep(0.9, 0.94, st.y));
+        const piping = st.y.sub(0.51).abs().sub(0.31).abs();
+        cloth = mix(cloth, cream, smoothstep(0.022, 0.011, piping));
         cloth = mix(cloth, vec3(0.16, 0.13, 0.11), smoothstep(0.05, 0.02, st.y));
         const seam = smoothstep(0.42, 0.5, gore.sub(0.5).abs());
         cloth = cloth.mul(seam.mul(0.2).oneMinus());
@@ -624,17 +628,17 @@ export class VerdantHillsBalloons {
         // Under a cloud the thin cloth still carries the bright sky's light: the shadow only dims it,
         // or a balloon against the sky reads as a dark blot.
         const shade = light.cloudShadow(world).mul(0.6).add(0.4);
-        const day = tone.mul(lit).mul(light.uSunColor).mul(shade).mul(0.3)
+        const day = tone.mul(lit).mul(light.uSunColor).mul(shade).mul(0.43)
             .add(tone.mul(light.ambient(normal)).mul(0.9));
         // The burner: the envelope lights from the mouth up, as a lantern does, most of all at dusk.
         const flame = vec3(1.0, 0.52, 0.17);
         const lantern = mix(flame, cloth.mul(flame).mul(2.2), 0.55)
             .mul(pow(saturate(float(1).sub(st.y)), 1.6).mul(0.85).add(0.12))
-            .mul(burner).mul(light.uNight.mul(1.5).add(0.28))
+            .mul(burner).mul(light.uNight.mul(1.85).add(0.4))
             .mul(step(basket, 0.5));
         // A slow shimmer runs up the cloth while the burner roars.
         const roar = sin(st.y.mul(26).sub(light.uTime.mul(9))).mul(0.12).add(1);
-        material.colorNode = light.haze(day, { world }).add(lantern.mul(roar));
+        material.colorNode = light.haze(day, { world, strength: 0.54 }).add(lantern.mul(roar));
         return material;
     }
 

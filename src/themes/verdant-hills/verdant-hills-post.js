@@ -151,8 +151,8 @@ export class VerdantHillsPost {
             });
             const sunward = saturate(dot(direction, light.uSunDir));
             const phase = pow(sunward, 3).mul(1.1).add(0.22);
-            const dome = smoothstep(DOME_FADE[0], DOME_FADE[1], far).mul(0.7).oneMinus();
-            const amount = glow.mul(stride).mul(light.uHaze).mul(1.5).mul(dome);
+            const dome = smoothstep(DOME_FADE[0], DOME_FADE[1], far).mul(0.88).oneMinus();
+            const amount = glow.mul(stride).mul(light.uHaze).mul(0.82).mul(dome);
             return vec4(light.uHazeWarm.mul(amount).mul(phase), 1);
         })();
     }

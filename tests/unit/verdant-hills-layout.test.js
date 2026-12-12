@@ -773,8 +773,9 @@ describe('Verdant Hills layout: the flock', () => {
             expect(verdantHillsSlope(sheep.x, sheep.z), at(sheep)).toBeLessThan(22);
             expect(range(sheep), at(sheep)).toBeGreaterThan(190);
             expect(range(sheep), at(sheep)).toBeLessThan(1100);
-            expect(sheep.scale).toBeGreaterThan(1.05);
-            expect(sheep.scale).toBeLessThan(1.25);
+            // The lead families must still read as sheep from the distant hill.
+            expect(sheep.scale).toBeGreaterThan(1.35);
+            expect(sheep.scale).toBeLessThan(1.6);
             expect(typeof sheep.grazing).toBe('boolean');
             expect(sheep.look).toBeGreaterThanOrEqual(0);
             expect(sheep.look).toBeLessThan(1);

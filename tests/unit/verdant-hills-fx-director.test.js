@@ -507,7 +507,7 @@ describe('Verdant Hills effects director', () => {
             return built;
         }
 
-        it.each([1, 2, 3, 4])('streams white ribbons out of both sides of the board for %i lines', (lines) => {
+        it.each([1, 2, 3, 4])('matches the wind on both sides to the wildflowers for %i lines', (lines) => {
             const {
                 stage, camera, sideOf, streams: streaming,
             } = clear(lines);
@@ -519,6 +519,11 @@ describe('Verdant Hills effects director', () => {
             // More rows, no fewer ribbons; never more than one to a row.
             expect(left.length).toBeLessThanOrEqual(lines);
             expect(left.length).toBeGreaterThanOrEqual(Math.min(lines, 2));
+            const colours = (list) => list.map((ribbon) => ribbon.colour.getHex());
+            const palettes = [[0xfffef8], [0x33dbc8, 0x8cddff], [0xd86cff, 0xff5292, 0xffc7a6],
+                [0xff6929, new THREE.Color(1, 0.64, 0.1).getHex(), 0xfffef8]];
+            expect(colours(left)).toEqual(colours(right));
+            expect(colours(left)).toEqual(palettes[lines - 1]);
             for (const ribbon of streams) {
                 const side = sideOf(ribbon.origin);
                 const at = onScreen(camera, ribbon.origin);
@@ -533,7 +538,7 @@ describe('Verdant Hills effects director', () => {
                 expect(clearanceOf(ribbon.origin)).toBeGreaterThan(0.4);
                 expect(ribbon.heading.dot(stage.right) * side).toBeGreaterThan(0.5);
                 expect(isKiteColour(ribbon.colour)).toBe(false);
-                expect(Math.min(ribbon.colour.r, ribbon.colour.g, ribbon.colour.b)).toBeGreaterThan(0.8);
+                expect(ribbon.loops).toBe(lines === 2 || lines === 4 ? 0 : 1);
             }
             // One ribbon to a cleared row: stacked, not laid on top of each other.
             const heights = left.map((ribbon) => onScreen(camera, ribbon.origin).y);
@@ -1242,8 +1247,14 @@ describe('Verdant Hills effects director', () => {
             clear.director.apply(clear.reactions.update(STEP), STEP, WIND);
             const greatOf = (built) => built.launched
                 .filter((ribbon) => !isKiteColour(ribbon.colour) && ribbon.loopAt > 0);
-            expect(up.launched.length).toBeGreaterThanOrEqual(2);
+            expect(up.launched).toHaveLength(2);
             expect(up.launched.length).toBe(greatOf(up).length);
+            // Give the rising curls enough sky to complete a turn on screen.
+            for (const ribbon of up.launched) {
+                expect(onScreen(up.camera, ribbon.origin).y).toBeGreaterThan(0.42);
+                expect(ribbon.heading.y).toBeGreaterThan(0.8);
+            }
+            expect(sameColour(up.launched[0].colour, up.launched[1].colour)).toBe(false);
             expect(greatOf(up).length).toBeLessThanOrEqual(greatOf(clear).length);
             expect(mean(greatOf(up).map((ribbon) => ribbon.strength)))
                 .toBeLessThan(mean(greatOf(clear).map((ribbon) => ribbon.strength)));

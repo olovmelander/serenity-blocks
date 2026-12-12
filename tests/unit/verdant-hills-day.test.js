@@ -32,6 +32,7 @@ import {
 import {
     VERDANT_HILLS_BOW_SECONDS, VERDANT_HILLS_MIXED, VerdantHillsReactions,
 } from '../../src/themes/verdant-hills/verdant-hills-reactions.js';
+import { VerdantHillsSky } from '../../src/themes/verdant-hills/verdant-hills-sky.js';
 import { VERDANT_HILLS_SUNBEAMS, VerdantHillsSunbeams } from '../../src/themes/verdant-hills/verdant-hills-sunbeams.js';
 import { wearVerdantHillsFrame } from '../../src/themes/verdant-hills/verdant-hills-surge.js';
 import { verdantHillsGroundHeight } from '../../src/themes/verdant-hills/verdant-hills-terrain.js';
@@ -622,6 +623,26 @@ describe('Verdant Hills reactions: what the living day hears', () => {
 });
 
 describe('Verdant Hills: the living day in the world', () => {
+    it('settles into evening at game over and returns to the running day without changing the clouds', () => {
+        const { world, reactions, run } = createWorld();
+        run(0.1);
+        const { light } = world;
+        const sun = light.uSunColor.value.clone();
+        const cover = light.uCloudCover.value;
+        reactions.onGameOver();
+        run(STEP);
+        expect(light.uNight.value).toBeGreaterThan(0);
+        expect(light.uNight.value).toBeLessThan(0.02);
+        run(5);
+        expect(light.uNight.value).toBeGreaterThan(0.8);
+        expect(light.uSunColor.value.g).toBeLessThan(sun.g / 2);
+        expect(light.uCloudCover.value).toBe(cover);
+        reactions.onRunStart();
+        run(9);
+        expect(light.uNight.value).toBe(0);
+        expect(light.uSunColor.value.equals(sun)).toBe(true);
+    });
+
     it('stands a rainbow after the rain and nowhere else, and draws a greater one for a perfect clear', () => {
         const { world, reactions, run } = createWorld();
         run(0.1);
@@ -779,17 +800,29 @@ describe('Verdant Hills: the living day in the world', () => {
 
 describe('Verdant Hills: the living day\'s shaders', () => {
     const BACKENDS = [['WGSL', THREE.WGSLNodeBuilder], ['GLSL', THREE.GLSLNodeBuilder]];
-    // The flowers and the ground read the oak's static shadow map, and the stub renderer has
+    // Flowers, butterflies and the ground read the oak's static shadow map. The stub renderer has
     // none: its node writes nothing there and the builder says so, once (it does on the day
     // before this pass too). Everything else must build without a word.
-    const SHADOWED = ['flowers', 'ground'];
+    const SHADOWED = ['flowers', 'ground', 'butterflies'];
     const NO_SHADOW_MAP = /Invalid generated code, expected a "float"/;
 
     it.each(['Minimal', 'High'])('builds every new part for both backends without a word (%s)', (quality) => {
         const { world, run } = createWorld(quality);
         run(0.05);
         const flower = world.meadow.group.children.find((child) => child.name.startsWith('VerdantHillsFlower'));
+        // Compile the actual relighting path as well as a failed asset load. Both
+        // paths share the world's light. Only the asset owner releases the texture.
+        const towers = new THREE.DataTexture(new Uint8Array([5, 23, 48, 255]), 1, 1);
+        const sky = new VerdantHillsSky({ light: world.light, tier: world.tier, towers }).build();
+        owned.push(towers, sky);
+        const butterflies = world.life.group.getObjectByName('VerdantHillsButterflies');
         const parts = {
+            bank: sky.dome,
+            ...(sky.quad ? { march: sky.quad } : {}),
+            kites: world.kites.mesh,
+            ribbons: world.ribbons.mesh,
+            petals: world.seeds.chaff,
+            ...(world.life.butterflies ? { butterflies } : {}),
             rainbow: world.rainbow.mesh,
             sunbeams: world.sunbeams.mesh,
             balloons: world.balloons.mesh,

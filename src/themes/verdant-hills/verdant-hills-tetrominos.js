@@ -42,8 +42,8 @@ export const VERDANT_HILLS_TETROMINOS = {
     renderMode: 'glow',
 
     effects: {
-        glowRadius: 11,
-        glowIntensity: 0.68,
+        glowRadius: 9,
+        glowIntensity: 0.6,
         glowColor: 'auto',
 
         outline: true,
@@ -52,15 +52,15 @@ export const VERDANT_HILLS_TETROMINOS = {
 
         pulse: true,
         pulseSpeed: 0.03,
-        pulseAmplitude: 0.16,
+        pulseAmplitude: 0.09,
 
         shimmer: true,
         shimmerSpeed: 0.05,
-        shimmerIntensity: 0.18,
+        shimmerIntensity: 0.14,
 
         trails: true,
-        trailLength: 0.18,
-        trailOpacity: 0.3,
+        trailLength: 0.14,
+        trailOpacity: 0.24,
     },
 
     rendererOverrides: {
@@ -70,9 +70,9 @@ export const VERDANT_HILLS_TETROMINOS = {
             outlineWidth: 1.4,
         },
         phaser: {
-            glowRadius: 13,
-            glowIntensity: 0.76,
-            outlineWidth: 1.9,
+            glowRadius: 10,
+            glowIntensity: 0.65,
+            outlineWidth: 1.7,
         },
     },
 };

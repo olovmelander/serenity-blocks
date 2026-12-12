@@ -39,9 +39,8 @@ export function create({
         shadows: renderer.shadowMap.enabled,
     };
     const quality = params.get('quality') || 'High';
-    // ?level=<n> sets the level the day stands on: every level is one weather on (kite day, honey
-    // afternoon, long gold, showers coming, after the rain, and round again). The clock turns the
-    // weathers too, so ?t= past 38 s shows one melting into the next (verdant-hills-moods.js).
+    // ?level=<n> advances the weather by one step per level. Beyond the first 33.3 seconds
+    // the clock also eases the sky into the next of seven moods (verdant-hills-moods.js).
     const rawLevel = Number(params.get('level') ?? 1);
     const level = Number.isFinite(rawLevel) ? Math.max(1, Math.round(rawLevel)) : 1;
     // ?msaa=<n> overrides the scene pass's samples (the theme's own: 4 from High up, else 0 + FXAA).
@@ -226,7 +225,7 @@ export function create({
         followFlock();
         followBalloon();
     };
-    // ?event=lock|drop|clear|double|triple|quad|combo|streak|spin|perfect|level|over|festival,
+    // ?event=lock|drop|clear|double|triple|quad|combo|streak|spin|b2b|perfect|level|over|festival,
     // placed with ?col=0..9 and ?row=0..19 (0 is the top visible row); ?piece=I|O|T|S|Z|J|L.
     let locks = 0;
     const fire = (event) => {
@@ -258,6 +257,7 @@ export function create({
             // Lock one of each kind: the seventh kite completes the festival.
             BAG.forEach((shapeKey) => reactions.onPieceLock({ piece: pieceOf(shapeKey) }));
         } else if (event === 'spin') reactions.onTwist({ piece });
+        else if (event === 'b2b') reactions.onBackToBack();
         else if (event === 'perfect') reactions.onPerfectClear();
         else if (event === 'level') {
             // As the theme does: the flourish, and the day one weather on.

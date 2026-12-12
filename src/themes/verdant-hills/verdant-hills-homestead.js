@@ -42,10 +42,10 @@ export const VERDANT_HILLS_SAIL_SPEED = Object.freeze({
 const SAIL_QUICKENS = 0.8;
 const SAIL_SLOWS = 2.6;
 // The rope swing: how far apart its ropes hang, how high its seat is, and the plank's size.
-const SWING_SPAN = 0.46;
+const SWING_SPAN = 0.57;
 const SWING_SEAT = 0.52;
-const SWING_PLANK = [0.6, 0.04, 0.19];
-const ROPE = 0.011;
+const SWING_PLANK = [0.74, 0.066, 0.275];
+const ROPE = 0.014;
 
 const is = (code, material) => step(0.5, code.sub(material).abs()).oneMinus();
 
@@ -152,8 +152,8 @@ export class VerdantHillsHomestead {
         const M = VERDANT_HILLS_MATERIALS;
         // Timber left to the weather goes silver-grey, board by board: pale even in shade.
         const timber = mix(
-            mix(color(0x645f56), color(0x928d82), tone.mul(0.6).add(boards.g.mul(0.4))),
-            color(0xa7a194),
+            mix(color(0x63321c), color(0xd58a4a), tone.mul(0.6).add(boards.g.mul(0.4))),
+            color(0xe2af73),
             wear.mul(boards.b.mul(0.5).add(0.25)),
         );
         const wooden = is(code, M.timber);
@@ -164,7 +164,7 @@ export class VerdantHillsHomestead {
         const white = mix(mix(color(0xcbc5b6), color(0xf5f1e7), tone), timber, wear.mul(0.45));
         // Tarred boards are nearly black, and dry to grey where the weather has had them.
         const tar = mix(
-            mix(color(0x0a0908), color(0x1d1a17), tone.mul(0.6).add(boards.g.mul(0.4))),
+            mix(color(0x381313), color(0x852d1c), tone.mul(0.6).add(boards.g.mul(0.4))),
             color(0x4c4a45),
             wear.mul(0.42),
         );
@@ -173,7 +173,10 @@ export class VerdantHillsHomestead {
         const lichen = mix(color(0x4a5a2a), color(0xb9b57c), grain.b.mul(0.55).add(broad.g.mul(0.45)));
         const weathered = mix(stone, lichen, smoothstep(0.22, 0.85, wear.mul(broad.r.mul(0.9).add(0.55))).mul(0.78));
         const door = mix(mix(color(0x1c3433), color(0x3b6460), tone), timber, wear.mul(0.55));
-        const canvas = mix(color(0xb5a98b), color(0xece4cf), tone).mul(wear.mul(0.3).oneMinus());
+        // The cloth's v coordinate measures metres along the sail from six metres out.
+        const band = smoothstep(0.28, 0.22, st.y.sub(2.4).abs());
+        const canvas = mix(mix(color(0xe3c68a), color(0xfff9df), tone), color(0xad371d), band)
+            .mul(wear.mul(0.3).oneMinus());
         const wool = mix(mix(color(0xb9af97), color(0xf1ebda), tone), color(0x85775b), wear.mul(0.62));
         const skin = mix(color(0x13100e), color(0x3b332c), tone);
         const rust = wear.mul(grain.g.mul(0.6).add(0.3));
@@ -209,7 +212,8 @@ export class VerdantHillsHomestead {
         // shade a bench or a gate stands in be filled by the grass and the sky around it.
         const occlusion = mix(paint.b.mul(0.85).add(0.15), mix(float(1), paint.b, 0.55), wooden);
         const open = light.uBounce.mul(0.5).add(light.uSkyLight.mul(0.2)).add(light.uSunColor.mul(0.02));
-        const fill = light.ambient(normal).add(open.mul(wooden));
+        const fill = light.ambient(normal).add(open.mul(wooden).mul(1.48))
+            .add(light.uSunColor.mul(0.068).mul(is(code, M.limewash).add(cloth)));
         // Sailcloth lets the sun through: seen against it, a sail is a pale lit sheet.
         const through = saturate(toward.negate()).mul(cloth).mul(0.6);
         const bounce = reflect(view.negate(), normal);
@@ -281,7 +285,7 @@ export class VerdantHillsHomestead {
     /** The tower on its terrace, bedded, and the sails on the nose of its windshaft. */
     buildMill() {
         // Far beyond the shadow map: the mill's shade is baked into the land with the trees'.
-        const tower = this.place('windmill', this.painted, { ...VERDANT_HILLS_MILL, casts: false });
+        const tower = this.place('windmill', this.painted, { ...VERDANT_HILLS_MILL, scale: 1.26, casts: false });
         const geometry = this.props.meshes.windmill_sails;
         if (!tower || !geometry) return;
         const { yaw } = VERDANT_HILLS_MILL;
@@ -294,6 +298,7 @@ export class VerdantHillsHomestead {
         this.sailFrame.facing.copy(turned).multiply(new THREE.Quaternion().setFromUnitVectors(FORWARD, tilt));
         const sails = new THREE.Mesh(geometry, this.painted);
         sails.name = 'VerdantHills windmill_sails';
+        sails.scale.copy(tower.scale);
         sails.castShadow = false;
         sails.frustumCulled = false;
         sails.matrixAutoUpdate = false;
@@ -441,10 +446,15 @@ export class VerdantHillsHomestead {
             }
         };
         const middle = new THREE.Vector3(pivot.x, seat, pivot.z);
-        box(middle, [SWING_PLANK[0] / 2, SWING_PLANK[1] / 2, SWING_PLANK[2] / 2], 0.55, 0.7);
+        box(middle, [SWING_PLANK[0] / 2, SWING_PLANK[1] / 2, SWING_PLANK[2] / 2], 0.81, 0.36);
         // Each rope runs from inside the bough down through the plank: bleached hemp.
         [-1, 1].forEach((sideways) => {
             const centre = middle.clone().addScaledVector(along, (sideways * SWING_SPAN) / 2);
+            // The rope passes through a pair of wound collars and a stopper under the seat.
+            for (const [rise, size] of [[-0.068, 0.033], [0.092, 0.026], [0.145, 0.022], [drop - limb - 0.09, 0.031]]) {
+                centre.y = seat + rise;
+                box(centre, [size, size, size], 0.52, 0.35);
+            }
             centre.y = seat + (drop + limb) / 2;
             box(centre, [ROPE, (drop + limb) / 2 + 0.03, ROPE], 0.92, 1);
         });

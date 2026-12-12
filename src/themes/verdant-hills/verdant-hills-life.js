@@ -18,25 +18,34 @@ import { VERDANT_HILLS_CROWN, verdantHillsGroundHeight } from './verdant-hills-t
 
 const TAU = Math.PI * 2;
 // Brimstone, cabbage white, chalkhill blue, small tortoiseshell, marbled white.
-const WING_COLOURS = [0xf6e24a, 0xf7f4ea, 0x6f93f2, 0xe8792a, 0xf4efe0];
+const WING_COLOURS = [0xf6e24a, 0xf7f4ea, 0x468bff, 0xff7623, 0xf4efe0];
 
-/** A butterfly flying toward -Z: two wings hinged on the body line; `wing` is -1, 0 (hinge) or 1. */
+/** Rounded forewings and scalloped hindwings, hinged down the body. Edge ink and
+ * the little eye spots are interpolated from the fans, so even the nearest pair
+ * can bank through the light without a texture or an alpha-tested quad. */
 function createButterflyGeometry() {
     const positions = [];
-    const wings = [];
-    [-1, 1].forEach((side) => {
-        // Fore wing and hind wing, each a triangle from the body out.
-        [[[0, 0, -0.5], [0.92, 0, -0.62], [0.62, 0, 0.12]], [[0, 0, -0.5], [0.62, 0, 0.12], [0, 0, 0.36]],
-            [[0, 0, 0.36], [0.62, 0, 0.12], [0.5, 0, 0.72]]].forEach((triangle) => {
-            triangle.forEach(([x, y, z]) => {
-                positions.push(x * side, y, z);
-                wings.push(x > 0 ? side : 0);
-            });
-        });
-    });
+    const marks = [];
+    const fans = [
+        [[0.38, -0.22], [0, -0.46], [0.56, -0.81], [0.9, -0.84], [1, -0.69],
+            [0.97, -0.42], [0.85, -0.14], [0.63, 0.1], [0, 0.32]],
+        [[0.34, 0.35], [0, 0.04], [0.64, 0.09], [0.75, 0.32], [0.7, 0.53],
+            [0.56, 0.57], [0.47, 0.74], [0.25, 0.7], [0, 0.36]],
+    ];
+    for (const side of [-1, 1]) {
+        for (const fan of fans) {
+            for (let i = 1; i < fan.length; i += 1) {
+                for (const j of [0, i, i === fan.length - 1 ? 1 : i + 1]) {
+                    const [x, z] = fan[j];
+                    positions.push(x * side, x * (1 - x) * 0.43, z);
+                    marks.push(j === 0 ? 0 : 1, j === 3 || j === 6 ? 1 : 0);
+                }
+            }
+        }
+    }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setAttribute('wing', new THREE.Float32BufferAttribute(wings, 1));
+    geometry.setAttribute('mark', new THREE.Float32BufferAttribute(marks, 2));
     return geometry;
 }
 
@@ -111,11 +120,22 @@ export class VerdantHillsLife {
                 z = eyeZ - Math.cos(angle) * depth;
                 if (verdantHillsMeadowCover(x, z) > 0.5) break;
             }
+            // Two close flights over the flowers on either side of the playfield.
+            if (i < 2) {
+                x = eyeX + (i ? 2.45 : -2.35);
+                z = eyeZ - (i ? 4.65 : 4.1);
+            }
             homes.set([x, verdantHillsGroundHeight(x, z) + 0.7 + rng() * 0.6, z, rng()], i * 4);
             looks.set(
-                [Math.floor(rng() * WING_COLOURS.length), 0.045 + rng() * 0.03, 15 + rng() * 9, 1.2 + rng() * 2.4],
+                [Math.floor(rng() * WING_COLOURS.length), 0.055 + rng() * 0.034, 13 + rng() * 9, 1.2 + rng() * 2.4],
                 i * 4,
             );
+            if (i < 2) {
+                looks[i * 4] = i ? 2 : 3;
+                looks[i * 4 + 1] = 0.09;
+                looks[i * 4 + 3] = 0.68;
+                homes[i * 4 + 1] = verdantHillsGroundHeight(x, z) + 0.83;
+            }
         }
         const home = instancedBufferAttribute(new THREE.InstancedBufferAttribute(homes, 4));
         const look = instancedBufferAttribute(new THREE.InstancedBufferAttribute(looks, 4));
@@ -135,22 +155,32 @@ export class VerdantHillsLife {
                 .add(cos(time.mul(rate).mul(2.7).add(phase)).mul(reach.mul(0.35))),
         );
         const lifted = vec3(0, this.uFlutter.mul(home.w.mul(1.6).add(0.8)), 0);
-        const position = home.xyz.add(path(t)).add(lifted);
+        // A startled flight can otherwise brush the lens and cover most of a card.
+        const flight = home.xyz.add(path(t)).add(lifted);
+        const position = vec3(flight.xy, flight.z.min(eyeZ - 3.1));
         const flat = path(t.add(0.12)).sub(path(t)).mul(vec3(1, 0, 1)).add(vec3(0.0001, 0, 0.0002));
         const heading = normalize(flat);
         const right = normalize(cross(heading, vec3(0, 1, 0)));
         // Wings clap over the back, then open flat: the beat lives mostly above the body.
-        const wing = attribute('wing', 'float');
+        const mark = attribute('mark', 'vec2');
+        const bank = sin(t.mul(rate).mul(1.7).add(phase)).mul(0.54);
         const beat = sin(t.mul(look.z).add(phase.mul(9))).mul(0.62).add(0.52);
         const span = positionGeometry.x.mul(look.y);
-        const local = vec3(span.mul(cos(beat)), span.abs().mul(sin(beat)), positionGeometry.z.mul(look.y));
+        const angle = beat.add(bank.mul(positionGeometry.x.sign()));
+        const local = vec3(
+            span.mul(cos(angle)),
+            span.abs().mul(sin(angle)).add(positionGeometry.y.mul(look.y)),
+            positionGeometry.z.mul(look.y),
+        );
         material.positionNode = position.add(right.mul(local.x)).add(vec3(0, local.y, 0)).sub(heading.mul(local.z));
         // Rounded: read interpolated, a colour index a bit under itself truncated to the one before.
         const wingColour = look.x.add(0.5).toInt();
         const tone = uniformArray(WING_COLOURS.map((hex) => new THREE.Color(hex))).element(wingColour);
         // Lit from either side, a little darker at the wing's root, and glowing against the sun.
-        const shade = wing.abs().mul(0.3).add(0.7);
-        const lit = tone.mul(shade)
+        const ink = smoothstep(0.72, 0.96, mark.x);
+        const pearl = smoothstep(0.52, 0.66, mark.y).mul(smoothstep(0.91, 0.8, mark.y));
+        const velvet = mix(tone.mul(1.2), vec3(0.023, 0.012, 0.046), ink);
+        const lit = mix(velvet, vec3(1, 0.94, 0.75), pearl)
             .mul(light.uSunColor.mul(0.3).mul(light.sunlight()).add(light.ambient(vec3(0, 1, 0))));
         material.colorNode = light.haze(lit, { world: position });
         const mesh = new THREE.InstancedMesh(createButterflyGeometry(), material, count);

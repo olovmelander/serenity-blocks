@@ -8,7 +8,7 @@
  * gradient. The density it marches is the light rig's `cloudDensity()`, the same field
  * that shades the hills, so every shadow on the grass belongs to a cloud overhead.
  *
- * The lowest tier draws the same field as one flat layer in the dome itself.
+ * On the lowest tier the moving field casts a thin veil over the same banks on the dome.
  *
  * The march is the dearest single thing the theme draws, and its picture hardly changes from one
  * frame to the next: the clouds drift a hundredth of a pixel. So it is taken MARCH_HZ times a
@@ -24,18 +24,18 @@ import {
     vec4,
 } from 'three/tsl';
 import {
-    VERDANT_HILLS_CLOUD_BASE, VERDANT_HILLS_CLOUD_TILE, VERDANT_HILLS_CLOUD_TOP,
+    VERDANT_HILLS_CLOUD_BASE, VERDANT_HILLS_CLOUD_START, VERDANT_HILLS_CLOUD_TILE, VERDANT_HILLS_CLOUD_TOP,
 } from './verdant-hills-light.js';
 
 /** Clouds further than this are in the haze of the horizon anyway. */
-const MARCH_RANGE = 52000;
+const MARCH_RANGE = 34500;
 /**
  * Extinction of the sun's ray through full cloud, per metre. A kilometre-deep cumulus must shade
  * its own far side: at 0.0062 half the sunlight crossed a whole cloud, so every cloud seen against
  * the sun was as white as one seen with it. Now the faces turned from the sun are grey and its
  * light shows at their edges (a silver lining), as fair-weather cumulus look toward the sun.
  */
-const SIGMA_SUN = 0.018;
+const SIGMA_SUN = 0.014;
 const DOME_RADIUS = 21000;
 /** How often the cumulus are marched, times a second (see the file header). */
 const MARCH_HZ = 75;
@@ -48,7 +48,8 @@ const MARCH_TURN = Math.cos(THREE.MathUtils.degToRad(0.25));
 const MARCH_REACH_SQ = 4;
 
 export class VerdantHillsSky {
-    constructor({ light, tier }) {
+    constructor({ light, tier, towers = null }) {
+        this.towers = towers;
         this.light = light;
         this.tier = tier;
         this.group = new THREE.Group();
@@ -70,7 +71,7 @@ export class VerdantHillsSky {
         // Extinction of the view ray through full cloud per metre, how fast distance dissolves a
         // cloud into the horizon's air, and how dark a cloud's own shade is.
         this.uSigma = uniform(0.008);
-        this.uVeil = uniform(0.00004);
+        this.uVeil = uniform(0.000047);
         this.uShade = uniform(1);
         this.size = { width: 0, height: 0 };
         /** Marches taken (not frames drawn). */
@@ -111,11 +112,11 @@ export class VerdantHillsSky {
         const through = exp(sunDepth.negate()).add(exp(sunDepth.mul(-0.25)).mul(0.3))
             .add(exp(sunDepth.mul(-0.06)).mul(0.08)).div(1.38);
         // A lobe's crown takes the sun a little more fully than the crease it rises from.
-        const sun = light.uSunColor.mul(through).mul(phase).mul(fold.mul(0.35).add(0.8)).mul(0.27);
+        const sun = light.uSunColor.mul(through).mul(phase).mul(fold.mul(0.55).add(0.72)).mul(0.46);
         // Skylight reaches a heap's flanks and top; its flat base sees only the dim ground, so the
         // base is a clear grey and the heap brightens all the way up, and less of it gets into the
         // creases between lobes. (The weather sets both colours: verdant-hills-moods.js.)
-        const ambient = mix(light.uCloudBase, light.uCloudTop, smoothstep(0.0, 0.85, rise))
+        const ambient = mix(light.uCloudBase, light.uCloudTop, smoothstep(0.1, 0.84, rise))
             .mul(this.uShade).mul(light.uWarmth.mul(0.1).add(1)).mul(open);
         return sun.add(ambient);
     }
@@ -145,7 +146,13 @@ export class VerdantHillsSky {
                 .add(this.uUp.mul(float(1).sub(st.y.mul(2))))).toVar();
             const colour = vec3(0).toVar();
             const clear = float(1).toVar();
-            If(direction.y.greaterThan(0.006), () => {
+            // The atmospheric fade below this line would discard every sample.
+            const base = this.towers ? mix(
+                float(0.196),
+                float(0.094),
+                smoothstep(0.22, 0.38, light.uCloudCover),
+            ) : float(0.108);
+            If(direction.y.greaterThan(base), () => {
                 const origin = this.uEye;
                 const near = float(VERDANT_HILLS_CLOUD_BASE).sub(origin.y).div(direction.y);
                 const far = min(float(VERDANT_HILLS_CLOUD_TOP).sub(origin.y).div(direction.y), MARCH_RANGE);
@@ -192,8 +199,8 @@ export class VerdantHillsSky {
                             // either's crown, and less under its neighbours (the near sample again).
                             // So every billow is drawn by its own shading, on the face turned from the
                             // sun as well, and the heap reads as a cauliflower, not a flat grey card.
-                            const fold = smoothstep(0.1, 0.8, cloud.crown);
-                            const open = fold.mul(0.6).add(0.5).mul(first.mul(-0.3).add(1));
+                            const fold = smoothstep(0.23, 0.81, cloud.crown);
+                            const open = fold.mul(0.92).add(0.52).mul(first.mul(-0.34).add(1));
                             const lit = this.cloudLight(direction, sunDepth, cloud.rise, open, fold);
                             const veil = exp(reach.mul(this.uVeil).negate());
                             const sample = mix(air, lit, veil);
@@ -205,7 +212,7 @@ export class VerdantHillsSky {
                     reach.addAssign(step);
                 });
                 // No hard start at the horizon line.
-                const rise = smoothstep(0.006, 0.03, direction.y);
+                const rise = smoothstep(base, base.add(0.15), direction.y);
                 colour.mulAssign(rise);
                 clear.assign(mix(float(1), clear, rise));
             });
@@ -225,14 +232,14 @@ export class VerdantHillsSky {
         const above = (xz) => texture(light.cloudTexture, at(xz)).r.sub(light.uCloudEdge).div(light.uCloudSpan);
         const field = above(plane);
         const billow = texture(light.cloudTexture, at(plane).mul(7)).g;
-        const shape = smoothstep(-0.02, 0.2, field.sub(billow.mul(0.14)));
+        const shape = smoothstep(-0.075, 0.34, field.sub(billow.mul(0.22)));
         const lit = above(plane.add(light.uSunDir.xz.mul(520)));
         const sunDepth = saturate(lit.mul(2.4)).mul(2.6);
         const colour = this.cloudLight(direction, sunDepth, saturate(field.sub(lit).mul(3).add(0.5)));
         const range = float(VERDANT_HILLS_CLOUD_BASE).div(lift);
         const veil = exp(range.mul(this.uVeil).negate());
         const horizon = light.sky(normalize(vec3(direction.x, 0.02, direction.z)));
-        const cover = shape.mul(smoothstep(0.01, 0.05, direction.y)).mul(0.96);
+        const cover = shape.mul(smoothstep(0.14, 0.39, direction.y)).mul(this.towers ? 0.17 : 0.63);
         return vec4(mix(horizon, colour, veil).mul(cover), cover.oneMinus());
     }
 
@@ -268,6 +275,44 @@ export class VerdantHillsSky {
         })();
     }
 
+    /**
+     * The foothills of the sky, beyond the shadow-casting deck. The map stores two
+     * light integrals through billows, not their colour. Feet drift with the field,
+     * heads shear across it. An independent slow swell builds towers between weathers.
+     */
+    horizonBank(direction, sky) {
+        if (!this.towers) return sky;
+        const { light } = this;
+        return Fn(() => {
+            const bearing = atan(direction.x, direction.z.negate()).toVar();
+            const drift = light.uCloudOffset.y.sub(VERDANT_HILLS_CLOUD_START[1]).toVar();
+            const build = sin(bearing.mul(5.2).sub(drift.mul(72))).mul(0.17)
+                .add(sin(drift.mul(159).add(bearing.mul(11))).mul(0.09));
+            const height = light.uCloudCover.mul(0.73).add(0.097).mul(build.add(1));
+            const y = direction.y.sub(0.053).div(height).toVar();
+            const x = bearing.mul(0.38).add(0.507).sub(drift.mul(0.62))
+                .add(y.mul(sin(drift.mul(39)).mul(0.011)));
+            const uvw = vec2(x, y).toVar();
+            const curl = light.noise(uvw.mul(vec2(8, 0.88)).sub(vec2(drift, drift.mul(3)))).rg.sub(0.5);
+            const bank = texture(this.towers, uvw.add(curl.mul(vec2(0.004, 0.032)))).rgb.toVar();
+            const sunward = saturate(dot(direction, light.uSunDir));
+            // Smaller, slower clouds sit in the gaps just above the ridge.
+            const far = texture(this.towers, vec2(
+                bearing.mul(0.91).add(0.38).sub(drift.mul(0.37)),
+                y.mul(3.1).add(0.07),
+            ).add(curl.mul(vec2(0.003, 0.025)))).rgb.toVar();
+            const milk = light.uCloudBase.mul(far.b).add(light.uCloudTop.mul(far.g.mul(0.72)))
+                .add(light.uSunColor.mul(far.r).mul(0.5));
+            const rim = sky.mul(far.b.mul(0.65).oneMinus()).add(milk.mul(0.65));
+            const air = smoothstep(0.02, 0.145, direction.y).mul(0.46).add(0.5);
+            // The last rays touch the upper lobes as mist gathers along the skirt.
+            const scatter = light.uCloudBase.mul(bank.b).mul(vec3(0.64, 0.76, 0.94))
+                .add(light.uCloudTop.mul(bank.g.mul(0.77)))
+                .add(light.uSunColor.mul(bank.r).mul(sunward.mul(0.58).add(0.31)));
+            return rim.mul(bank.b.mul(air).oneMinus()).add(scatter.mul(air));
+        })();
+    }
+
     buildDome() {
         const { light } = this;
         const material = this.own(new THREE.MeshBasicNodeMaterial({
@@ -283,10 +328,11 @@ export class VerdantHillsSky {
         const streak = streaks.b.mul(0.6).add(streaks.a.mul(0.4));
         const wisp = light.noise(plane.mul(vec2(0.9, 0.31)).add(light.uCloudOffset.mul(2.1))).g;
         const cirrus = smoothstep(0.5, 0.86, streak.mul(0.72).add(wisp.mul(0.28)))
-            .mul(smoothstep(0.05, 0.3, direction.y)).mul(0.3);
+            .mul(smoothstep(0.05, 0.3, direction.y)).mul(0.21);
         sky = mix(sky, light.uCirrus.mul(light.uWarmth.mul(0.08).add(1)), cirrus);
         // The first stars of the afterglow: behind the cirrus's veil and behind every cumulus.
         sky = sky.add(this.stars(direction).mul(cirrus.mul(2.2).oneMinus()));
+        sky = this.horizonBank(direction, sky);
         let clouds;
         if (this.target) {
             // Where this direction lies in the picture the march last took (render()): the dome's
@@ -298,7 +344,7 @@ export class VerdantHillsSky {
             );
             // Four taps a half-texel apart: a tent that takes the march's grain out.
             const tap = (x, y) => texture(this.target.texture, at.add(this.uTexel.mul(vec2(x, y))));
-            clouds = tap(-0.5, -0.5).add(tap(0.5, -0.5)).add(tap(-0.5, 0.5)).add(tap(0.5, 0.5))
+            clouds = tap(-0.29, -0.29).add(tap(0.29, -0.29)).add(tap(-0.29, 0.29)).add(tap(0.29, 0.29))
                 .mul(0.25);
         } else clouds = this.flatClouds(direction);
         material.colorNode = sky.mul(clouds.a).add(clouds.rgb);
