@@ -153,7 +153,8 @@ describe('Aurora theme lifecycle', () => {
         expect(rafs).toHaveLength(1);
         expect(theme.world.prepareCamera).toHaveBeenCalledWith(1440 / 900);
         expect(theme.world.setViewport).toHaveBeenCalledWith(1280, 720);
-        expect(renderer.setPixelRatio).toHaveBeenLastCalledWith(theme.getEffectivePixelRatio(QUALITY_PRESETS.High.pixelRatio));
+        const ratio = theme.getEffectivePixelRatio(QUALITY_PRESETS.High.pixelRatio);
+        expect(renderer.setPixelRatio).toHaveBeenLastCalledWith(ratio);
     });
 
     it('prefers WebGPU and falls back to WebGL2 when it fails to initialise', async () => {
@@ -294,7 +295,7 @@ describe('Aurora theme lifecycle', () => {
         document.querySelectorAll = () => [card];
         theme.scheduleBoardReads();
         theme.update(0.016);
-        expect(theme.world.setBoardSpan).toHaveBeenLastCalledWith(0, 0.4, 0.6);
+        expect(theme.world.setBoardSpan).toHaveBeenLastCalledWith(0, 0.4, 0.6, undefined);
     });
 
     it('rebuilds on a real tier change only', async () => {
@@ -397,6 +398,17 @@ describe('Aurora board spans', () => {
 
     it('reports the solo board as slot 0', () => {
         expect(read([card('solo', rect(400, 600))])).toEqual([{ slot: 0, left: 0.4, right: 0.6 }]);
+    });
+
+    it('reserves the sky above a side score panel only while it flanks the board', () => {
+        const solo = card('solo', rect(400, 600));
+        let score = rect(620, 792, 180, 465);
+        solo.closest = () => ({ querySelector: () => ({ getBoundingClientRect: () => score }) });
+        expect(read([solo])).toEqual([{
+            slot: 0, left: 0.4, right: 0.6, scoreTop: 0.2,
+        }]);
+        score = rect(400, 600, 805, 890);
+        expect(read([solo])[0].scoreTop).toBeUndefined();
     });
 
     it('gives each multiplayer board its slot and slot 0 their combined span', () => {

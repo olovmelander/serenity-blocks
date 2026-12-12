@@ -47,7 +47,7 @@ const THREAD_SCALE = 3.3;
 const NOISE_SIZE = 256;
 const LUMA = [0.25, 0.6, 0.15];
 /** Brightness of a stretch of arc with no activity on it, against an awake one. */
-const QUIET_GAIN = 0.5;
+const QUIET_GAIN = 0.63;
 /** Light a climbing band adds to the rays at its height, against the green at the border. */
 const FLAME_GAIN = 0.8;
 /** Pulsating patches: km of the shell per noise tile, seconds per beat, radiance when on. */
@@ -147,6 +147,8 @@ export class AuroraCurtains {
             pixelAngle: uniform(0.002),
             tau: uniform(0),
             cloudWind: uniform(new THREE.Vector4()),
+            // Displacement in km for each of the three sheets, then the wind in the fine rays.
+            drift: uniform(new THREE.Vector4()),
             rayPhase: uniform(0),
             sway: uniform(1),
             height: uniform(1),
@@ -252,16 +254,17 @@ export class AuroraCurtains {
                 // projects along a great circle through the magnetic zenith. Resolve these
                 // last few arcminutes in that frame, once per lit pixel, outside the march.
                 if (this.preset.arcCount >= 3) {
-                    If(max(light.g, light.b).greaterThan(0.018), () => {
+                    If(max(max(light.g, light.b), light.r).greaterThan(0.008), () => {
                         const az = atan(rd.x, rd.z.negate().sub(rd.y.mul(0.2)));
                         const strandUV = vec2(
-                            az.mul(2.7).add(u.tau.mul(0.0021)),
-                            rd.y.mul(0.075).add(u.tau.mul(0.0011)),
+                            az.mul(3.9).add(u.drift.w),
+                            rd.y.mul(0.052).add(u.tau.mul(0.0011)),
                         );
                         const fibres = texture(noiseTexture, strandUV).level(0).toVar();
-                        const strands = smoothstep(0.38, 0.7, fibres.r);
-                        const gaps = smoothstep(0.28, 0.76, fibres.a);
-                        light.mulAssign(mix(1, strands.mul(0.86).add(0.57), gaps));
+                        const strands = smoothstep(0.36, 0.74, fibres.r);
+                        const gaps = smoothstep(0.28, 0.76, fibres.a).mul(0.68).add(0.32);
+                        const veil = smoothstep(0.008, 0.065, max(light.r, max(light.g, light.b)));
+                        light.mulAssign(mix(1, strands.mul(1.13).add(0.52), gaps.mul(veil)));
                     });
                 }
 
@@ -317,12 +320,16 @@ export class AuroraCurtains {
                 const fibresAt = axis.mul(vec2(0.075, 0.28))
                     .add(vec2(wind.y, banks.a.mul(0.1).add(wind.w)));
                 const fibres = texture(noiseTexture, fibresAt).level(1).toVar();
-                const body = smoothstep(0.36, 0.77, banks.b.add(wind.z))
-                    .mul(smoothstep(0.38, 0.78, fibres.b.mul(0.78).add(fibres.g.mul(0.22))));
+                // Long, torn cirrus. The narrow wisps shear away from the bank below them.
+                const threads = texture(noiseTexture, axis.mul(vec2(0.14, 0.74))
+                    .add(vec2(wind.y, wind.w)).add(fibres.ba.mul(0.09))).level(1).r;
+                const body = smoothstep(0.32, 0.79, banks.b.add(wind.z))
+                    .mul(smoothstep(0.29, 0.77, fibres.b.mul(0.59).add(fibres.g.mul(0.26)).add(threads.mul(0.15))));
                 const lowBank = smoothstep(0.21, 0.39, rd.y).oneMinus()
                     .mul(smoothstep(0.28, 0.66, banks.a.add(wind.z)))
                     .mul(smoothstep(0.48, 0.79, fibres.a));
-                cloud.assign(max(body.mul(0.62), lowBank.mul(0.78)).mul(smoothstep(0.035, 0.13, rd.y)));
+                cloud.assign(max(body.mul(0.61), lowBank.mul(0.71)).mul(smoothstep(0.035, 0.13, rd.y))
+                    .mul(mix(0.65, 1.15, threads)));
             });
             // Compress highlights along their own hue, so the brightest folds saturate
             // toward their colour instead of clipping to white further down the chain.
@@ -362,7 +369,10 @@ export class AuroraCurtains {
         };
         const index = int(r3.w).toVar();
         const row = r3.z;
-        const offset = r4.x;
+        // Move the conservative intersection interval with the sheet. The corona stays
+        // anchored to the board. The field coordinates still belong to the resting arc.
+        const drift = select(r4.w.greaterThan(0.5), float(0), u.drift.element(index)).toVar();
+        const offset = r4.x.sub(drift);
         const isCorona = r4.w.greaterThan(0.5).toVar();
         const weathered = isCorona.not().toVar();
         const isNear = r5.w.greaterThan(0.5).toVar();
@@ -403,7 +413,8 @@ export class AuroraCurtains {
                 const h = t.mul(rd.y).add(t.mul(t).mul(curve)).toVar();
                 const lift = h.sub(G.baseAltitude);
                 const s = t.mul(along).sub(lift.mul(arc.leanAlong)).toVar();
-                const q = t.mul(across).sub(lift.mul(arc.leanAcross)).sub(arc.distance).toVar();
+                const q = t.mul(across).sub(lift.mul(arc.leanAcross)).sub(arc.distance).sub(drift)
+                    .toVar();
 
                 const level = q.toVar();
                 const gradAcross = float(1).toVar();
@@ -546,30 +557,30 @@ export class AuroraCurtains {
                                     .level(log2(max(max(texelsPerPixel, stride).mul(THREAD_SCALE), 1))).r);
                             });
                             const filament = smoothstep(0.39, 0.78, threads).toVar();
-                            const striation = mix(mix(0.1, 1.06, rays), mix(0.54, 1, rays), calm)
-                                .mul(mix(0.48, 1.12, filament));
-                            const patch = mix(0.3, 1.35, smoothstep(0.18, 0.82, broad.a));
+                            const striation = mix(mix(0.17, 1.1, rays), mix(0.5, 1.08, rays), calm)
+                                .mul(mix(0.58, 1.24, filament));
+                            const patch = mix(0.42, 1.52, smoothstep(0.18, 0.82, broad.a));
                             // A few rays stand far taller than the rest; bright ones reach higher.
                             const heightNoise = fine.b.mul(0.5).add(broad.b.mul(0.62)).sub(0.14);
                             const tall = pow(clamp(heightNoise, 0, 1), 2.6).toVar();
 
                             // Vertical profile above a border that undulates, and dips where
                             // an energetic pulse digs deeper into the atmosphere.
-                            const border = broad.b.sub(0.5).mul(10).add(fine.g.sub(0.5).mul(3))
+                            const border = broad.b.sub(0.5).mul(12).add(fine.g.sub(0.5).mul(2.1))
                                 .add(G.baseAltitude)
                                 .sub(excited.mul(7));
                             const xh = hs.sub(border).toVar();
                             const above = max(xh, 0).toVar();
-                            const rise = smoothstep(-1, 3.2, xh);
+                            const rise = smoothstep(-0.2, 4.1, xh);
                             const shafts = rays.mul(filament).toVar();
-                            const scale = tall.mul(65).add(shafts.mul(27)).add(9)
+                            const scale = tall.mul(63).add(shafts.mul(31)).add(12)
                                 .mul(arc.height)
                                 .mul(u.height)
                                 .mul(excited.mul(0.45).add(1))
                                 .mul(tallness)
                                 .toVar();
                             const green = rise.mul(exp(above.div(scale).negate())).toVar();
-                            const hem = green.mul(exp(above.div(-9))).mul(rays);
+                            const hem = green.mul(exp(above.div(-7.5))).mul(rays.mul(0.65).add(0.35));
                             // The red crown belongs to the thin air above the green: it only
                             // shows where the green has already faded, never as a muddy mix.
                             const crownStart = scale.mul(1.5).toVar();
@@ -580,9 +591,9 @@ export class AuroraCurtains {
                                 .mul(redTops);
                             // Thin nitrogen lower edge. It flickers into view where an active
                             // group of fine rays arrives, even during a quiet green display.
-                            const fringe = smoothstep(-3.7, -0.4, xh).mul(exp(above.div(-4.7)))
-                                .mul(u.fringe.add(smoothstep(0.4, 0.79, broad.b).mul(0.38)))
-                                .mul(rays.mul(0.55).add(0.45))
+                            const fringe = smoothstep(-4.9, -1.1, xh).mul(exp(above.div(-3.4)))
+                                .mul(u.fringe.add(0.13).add(smoothstep(0.31, 0.76, broad.b).mul(0.69)))
+                                .mul(rays.mul(0.27).add(0.73))
                                 .mul(hemGain);
                             const violet = smoothstep(scale.mul(1.4), scale.mul(3.4), above)
                                 .mul(exp(max(above.sub(scale.mul(3.4)), 0).div(crownScale.mul(1.3)).negate()))
@@ -604,7 +615,8 @@ export class AuroraCurtains {
                             );
                             // Nitrogen softens the very highest active shafts to polar blue,
                             // while the narrow luminous edge still carries oxygen green.
-                            const upper = smoothstep(scale.mul(0.75), scale.mul(3.2), above).mul(shafts);
+                            const upper = smoothstep(scale.mul(0.56), scale.mul(2.7), above)
+                                .mul(shafts.mul(0.7).add(0.3));
                             const body = mix(
                                 mix(mix(resting, vec3(0.035, 0.65, 0.98), upper.mul(0.65)), u.tint.rgb, u.tint.a),
                                 hue,
@@ -628,14 +640,17 @@ export class AuroraCurtains {
                             // its colour: an emerald wave under a pink hem would sum toward white.
                             const yields = excited.mul(-0.55).add(1);
                             const emission = body.mul(green.mul(excited.mul(0.4).add(1)))
-                                .add(mix(vec3(0.83, 0.47, 0.22), hue, excited.mul(0.6)).mul(hem.mul(0.55)))
+                                .add(mix(vec3(0.47, 1, 0.48), hue, excited.mul(0.6)).mul(hem.mul(0.74)))
                                 .add(triple(AURORA_COLORS.crown).mul(crown.mul(excited.mul(-0.35).add(1))))
-                                .add(triple(AURORA_COLORS.fringe).mul(fringe.mul(yields)))
-                                .add(triple(AURORA_COLORS.violet).mul(violet.mul(yields)))
+                                .add(triple(AURORA_COLORS.violet).mul(violet.mul(yields).mul(1.35)))
                                 .add(mix(body, hue, excited.mul(0.5)).mul(flame.mul(FLAME_GAIN)))
                                 .mul(striation.mul(patch).mul(u.surge.mul(0.3).add(1).add(sweep.mul(0.35))))
                                 .mul(excited.mul(rays).mul(0.25).add(1))
-                                .mul(vigour);
+                                // The thin pink emission continues between the green rays.
+                                .add(triple(AURORA_COLORS.fringe).mul(fringe.mul(yields)).mul(patch)
+                                    .mul(striation.mul(0.55).add(0.39)))
+                                .mul(vigour)
+                                .mul(u.surge.mul(-0.3).add(1));
                             sum.addAssign(emission.mul(hit.weight.mul(dt).mul(0.25)));
                         });
                         spanX.assign(nextX);

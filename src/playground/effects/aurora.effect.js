@@ -35,7 +35,7 @@ const ICON_LENS = {
  *                           rush: twelve quick locks that clear nothing)
  *   eventAge=0.45           seconds between the cue (a streak's or storm's last) and the frame
  *   lines=1  combo=5  column=4.5  drop=0  color=%236cf5ff
- *   board=1                 draw a stand-in board and aim events above it
+ *   board=1|solo            aim above a stand-in board, with a score panel for solo
  *   reduce=1                reduced-motion behaviour
  *   level=1                 the run's level: each level past the first has moved the night an hour
  *                           on (aurora-hours.js), on top of the hour the clock (?t=) has reached
@@ -51,13 +51,23 @@ export function create({
     let disposed = false;
     const size = new THREE.Vector2();
     let board = null;
-    if (params.get('board') === '1') {
+    let score = null;
+    const solo = params.get('board') === 'solo';
+    if (solo || params.get('board') === '1') {
         board = document.createElement('div');
         // Sized like the real single-player playfield: a fifth of the width, most of the height.
         board.style.cssText = 'position:fixed;left:50%;top:52.5%;transform:translate(-50%,-50%);'
             + 'width:19.5vw;height:81vh;border:1px solid #9fe8d544;'
             + 'border-radius:12px;background:#0b1020ee;pointer-events:none;z-index:3';
         document.body.appendChild(board);
+        if (solo) {
+            board.style.width = 'min(34.4vh, 78vw)';
+            board.style.height = 'min(68.8vh, 156vw)';
+            score = document.createElement('div');
+            score.style.cssText = 'position:absolute;top:0;left:112%;width:77%;height:49%;'
+                + 'border-radius:14px;background:#102338f7;border:1px solid #91daca66';
+            board.appendChild(score);
+        }
     }
     const number = (key, fallback) => {
         const value = Number(params.get(key) ?? fallback);
@@ -87,7 +97,9 @@ export function create({
         post.setSize(window.innerWidth, window.innerHeight);
         if (board) {
             const rect = board.getBoundingClientRect();
-            world.setBoardSpan(0, rect.left / window.innerWidth, rect.right / window.innerWidth);
+            const scoreTop = score && rect.right + rect.width * 0.9 < window.innerWidth
+                ? rect.top / window.innerHeight : undefined;
+            world.setBoardSpan(0, rect.left / window.innerWidth, rect.right / window.innerWidth, scoreTop);
         }
     };
 

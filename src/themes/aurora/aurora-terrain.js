@@ -59,10 +59,12 @@ const MASSIFS = [
 // Glacial horns rising from the rounded foothills. Each summit has a long descending arête
 // on one side and a short north wall. Their feet merge into the eroded terrain below.
 const HORNS = [
-    [-630, -1620, 448, 370, 435, -0.62],
-    [-405, -1840, 305, 325, 380, 0.48],
-    [705, -1700, 477, 430, 500, 0.56],
-    [490, -1880, 360, 340, 395, -0.42],
+    [-643, -1620, 489, 433, 435, -0.62],
+    [-494, -1720, 397, 270, 308, -0.45],
+    [-364, -1730, 310, 260, 387, 0.52],
+    [705, -1700, 507, 430, 500, 0.56],
+    [507, -1880, 408, 349, 385, -0.42],
+    [614, -1820, 451, 297, 360, 0.34],
     [80, -2550, 245, 380, 420, 0.45],
 ];
 
@@ -108,7 +110,7 @@ export function rangeHeight(x, z, seed = 0) {
             const second = 1 - smooth(0.01, 0.13, Math.abs(run - 0.22 + dz * 0.22));
             const third = 1 - smooth(0.01, 0.11, Math.abs(run - 0.56 - dip * 0.18));
             const notch = peak * (first * 0.19 + second * 0.125 + third * 0.13);
-            const buttresses = (ridge - 0.42) * 133 + (crag - 0.35) * 76;
+            const buttresses = (ridge - 0.42) * 145 + (crag - 0.35) * 108 + grain * 83;
             height = Math.max(height, face * (peak + buttresses - notch));
         }
     }
@@ -131,7 +133,8 @@ export function bankHeight(x, z, seed = 0) {
     const side = smooth(6 + away * 0.21 + bend, 24 + away * 0.47 + bend, Math.abs(x));
     const near = 1 - smooth(40, 165, away);
     if (side === 0 || near === 0) return -1.6;
-    const mound = 5.6 + 3.4 * fbm2(x / 46, z / 46, { seed: seed + 301, octaves: 3 });
+    const mound = 5 + 4.5 * fbm2(x / 46, z / 46, { seed: seed + 301, octaves: 3 })
+        + 1.18 * (valueNoise2((x + z * 0.5) / 8, z / 12, seed + 321) - 0.5);
     return -1.6 + side * near * mound;
 }
 
@@ -221,7 +224,7 @@ function paintPressureCracks(data) {
             }
         }
     };
-    const crack = (points, strength) => {
+    const crack = (points, strength, widthScale = 1) => {
         for (let i = 1; i < points.length; i += 1) {
             const [ax, az] = points[i - 1];
             const [bx, bz] = points[i];
@@ -233,10 +236,10 @@ function paintPressureCracks(data) {
                 const reach = az + (bz - az) * t;
                 const kink = part === sections ? 0 : (valueNoise2(reach * 0.53, ax) - 0.5) * 0.41;
                 const x = ax + (bx - ax) * t + kink;
-                const depth = 0.14 + 0.14 * Math.sin(x * 0.16 + reach * 0.09);
-                const opacity = strength * (0.22 + 0.78 * smooth(0.28, 0.72, valueNoise2(x * 0.16, reach * 0.12)));
-                stroke(project(previousX, previousZ, 0), project(x, reach, 0), 2, opacity, 0.95);
-                stroke(project(previousX, previousZ, depth), project(x, reach, depth), 3, opacity, 1.1);
+                const depth = 0.14 + 0.105 * Math.sin(x * 0.16 + reach * 0.09);
+                const opacity = strength * (0.4 + 0.6 * smooth(0.28, 0.72, valueNoise2(x * 0.16, reach * 0.12)));
+                stroke(project(previousX, previousZ, 0), project(x, reach, 0), 2, opacity, 0.86 * widthScale);
+                stroke(project(previousX, previousZ, depth), project(x, reach, depth), 3, opacity, widthScale);
                 previousX = x;
                 previousZ = reach;
             }
@@ -251,4 +254,13 @@ function paintPressureCracks(data) {
     crack([[26.2, 43.3], [26.6, 46.8], [29, 50.5]], 0.44);
     crack([[4, 23], [6.4, 24.8], [7.1, 28.4], [10.8, 30.1], [12.2, 32.8]], 0.48);
     crack([[-48, 73], [-38.2, 77.6], [-36.8, 81], [-30, 84], [-26.5, 84.2]], 0.36);
+    // Branches always start on a joint. Keep long, unmarked plates between the fractures.
+    crack([[-13, 42], [-11.2, 41.3], [-9.7, 39], [-6.4, 38.6], [-4.6, 37]], 0.62, 0.76);
+    crack([[-11.2, 41.3], [-10.2, 42.8], [-9.8, 44]], 0.46, 0.7);
+    crack([[-9, 52], [-7.4, 56], [-7.6, 58.2], [-5.8, 59.4]], 0.61, 0.82);
+    crack([[12.8, 52.4], [11.4, 52], [10, 55], [5.4, 57], [4.1, 60.5]], 0.73, 0.8);
+    crack([[14.8, 49.7], [14.2, 46], [12.4, 44.1], [12.7, 41.9], [10, 39.7]], 0.69, 0.8);
+    crack([[14.2, 46], [15.4, 44.7], [18.5, 44]], 0.51, 0.72);
+    crack([[12.2, 32.8], [12.3, 35.8], [14.4, 36.3], [16.4, 38.4], [19, 39.2]], 0.77);
+    crack([[-2.2, 26], [-3.6, 30], [-3.1, 31.7], [-4.5, 33.2], [-4.6, 37]], 0.51, 0.78);
 }

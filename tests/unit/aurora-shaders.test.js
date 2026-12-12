@@ -186,7 +186,7 @@ describe.each(TIERS)('aurora shaders at %s', (quality) => {
         const names = new Set(built.map((entry) => entry.name));
         for (const part of ['sky dome', 'snow range', 'snow banks', 'spruce_near', 'pine_near',
             'powder falling from boughs', 'far forest', 'mirror lake',
-            'diamond dust', 'curtain march']) {
+            'far shore cabins', 'trails of starlight', 'diamond dust', 'curtain march']) {
             expect([...names].some((name) => name.includes(part)), part).toBe(true);
         }
         const problems = built.flatMap(problemsOf);

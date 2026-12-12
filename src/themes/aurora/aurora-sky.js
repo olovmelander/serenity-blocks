@@ -67,17 +67,18 @@ const GALAXY_V = new THREE.Vector3().crossVectors(GALAXY_NORMAL, GALAXY_U).norma
  * `sheet` carries linear curtain radiance and the cloud opacity along the same sightline.
  */
 export function cloudedSky(sky, sheet, u) {
-    const thin = sheet.a.mul(-1.25).add(1);
-    const scattered = u.skyHorizon.mul(0.85)
-        .add(vec3(0.028, 0.042, 0.065).mul(thin))
-        .add(u.auroraLight.mul(0.11))
-        .add(u.moonLight.mul(0.45))
-        .add(sheet.rgb.mul(thin.mul(0.34).add(0.08)));
+    const thin = sheet.a.mul(-1.2).add(1).max(0);
+    // Thin edges scatter the colour above. Thick banks shade their own undersides.
+    const scattered = u.skyHorizon.mul(0.8)
+        .add(vec3(0.096, 0.116, 0.195).mul(thin))
+        .add(u.auroraLight.mul(0.21))
+        .add(u.moonLight.mul(0.57))
+        .add(sheet.rgb.mul(thin.mul(0.59).add(0.08)));
     return mix(sky, scattered, sheet.a);
 }
 
 /** Radiance of the full moon's face: bright against the night, never a blinding disc. */
-const MOON_BRIGHTNESS = 0.85;
+const MOON_BRIGHTNESS = 1.65;
 
 /**
  * The moon along `rd` in the moonlit hour (aurora-hours.js; `u.moonGlow` is how much of it
@@ -101,7 +102,7 @@ export function moonRadiance(u, rd, noiseTexture) {
     const maria = texture(noiseTexture, face.mul(0.21).add(vec2(0.41, 0.63))).level(0);
     const albedo = mix(0.6, 1, smoothstep(0.32, 0.72, maria.b.mul(0.7).add(maria.r.mul(0.3))));
     const light = vec3(1.0, 0.97, 0.9).mul(disc.mul(limb).mul(albedo).mul(MOON_BRIGHTNESS));
-    const glow = vec3(0.55, 0.63, 0.8).mul(exp(chord.mul(-26)).mul(0.03).add(exp(chord.mul(-130)).mul(0.07)));
+    const glow = vec3(0.57, 0.72, 1).mul(exp(chord.mul(-16)).mul(0.19).add(exp(chord.mul(-90)).mul(0.64)));
     return light.add(glow).mul(u.moonGlow);
 }
 
@@ -246,24 +247,27 @@ export class AuroraSky {
                 const detail = texture(noiseTexture, at.mul(1.65).add(0.67)).level(0).toVar();
                 const knots = texture(noiseTexture, at.mul(4.4).add(vec2(0.24, 0.57))).level(1).toVar();
                 const rift = v.mul(v.mul(v).mul(-0.16).add(0.12))
-                    .add(broad.a.sub(0.5).mul(0.056)).add(detail.b.sub(0.5).mul(0.018));
+                    .add(broad.a.sub(0.5).mul(0.097)).add(detail.b.sub(0.5).mul(0.04))
+                    .add(knots.g.sub(0.5).mul(0.019));
                 const lat = plane.sub(rift).toVar();
-                const dust = exp(lat.mul(lat).mul(-990)).toVar();
+                const dust = exp(lat.mul(lat).mul(detail.a.mul(-2200).sub(890))).toVar();
                 const band = exp(plane.mul(plane).mul(-42)).toVar();
-                const clouds = smoothstep(0.12, 0.92, broad.b.mul(0.75).add(detail.b.mul(0.25)));
-                const granular = detail.g.mul(0.52).add(knots.r.mul(0.48));
-                const density = band.mul(clouds.mul(0.82).add(0.17))
-                    .mul(granular.mul(0.45).add(0.74))
-                    .mul(dust.mul(-0.88).add(1));
-                const bulge = smoothstep(-0.08, 0.13, lat).mul(broad.b);
-                const stars = mix(vec3(0.48, 0.61, 0.92), vec3(1.0, 0.73, 0.51), bulge);
+                const clouds = smoothstep(0.19, 0.83, broad.b.mul(0.53).add(detail.b.mul(0.33)).add(knots.a.mul(0.14)));
+                const granular = detail.g.mul(0.48).add(knots.r.mul(0.52)).toVar();
+                const clumps = smoothstep(0.28, 0.79, granular.add(knots.b.sub(0.5).mul(0.36)));
+                const density = band.mul(clouds.mul(1.02).add(0.12))
+                    .mul(clumps.mul(0.89).add(0.57))
+                    .mul(dust.mul(-0.95).add(1));
+                const bulge = smoothstep(-0.067, 0.09, lat).mul(broad.b.mul(0.82).add(0.26));
+                const stars = mix(vec3(0.38, 0.59, 1), vec3(1.0, 0.64, 0.43), bulge)
+                    .add(vec3(0.23, 0.06, 0.19).mul(smoothstep(0.49, 0.72, detail.r)).mul(dust.oneMinus()));
                 const outer = smoothstep(0.29, 0.46, abs(plane)).oneMinus();
                 sky.addAssign(stars.mul(density).mul(outer)
-                    .mul(smoothstep(0.02, 0.25, rd.y).mul(u.galaxyGain.mul(0.23))));
+                    .mul(smoothstep(0.02, 0.25, rd.y).mul(u.galaxyGain.mul(0.26))));
             });
 
             // A bright display lifts the whole sky a little, as it does to the eye.
-            sky.mulAssign(u.activity.mul(0.35).add(1));
+            sky.mulAssign(u.activity.mul(0.35).add(1).mul(u.hush.mul(-0.49).add(1)));
             // The moon stands behind the display: the curtains' light adds over it.
             sky.addAssign(moonRadiance(u, rd, noiseTexture));
             const sheet = curtains.sampleSky(rd).toVar();
@@ -302,7 +306,7 @@ export class AuroraSky {
         const data = instancedBufferAttribute(new THREE.InstancedBufferAttribute(catalogue.data, 4));
         const tint = instancedBufferAttribute(new THREE.InstancedBufferAttribute(catalogue.tints, 3));
         const pixels = data.x.mul(u.viewHeight);
-        const drawn = max(pixels, MIN_STAR_PIXELS);
+        const drawn = max(pixels, MIN_STAR_PIXELS).mul(data.w.mul(1.3).add(1));
         material.vertexNode = Fn(() => {
             const clip = cameraProjectionMatrix.mul(cameraViewMatrix)
                 .mul(vec4(cameraPosition.add(dir.mul(STAR_RADIUS)), 1)).toVar();
@@ -318,23 +322,28 @@ export class AuroraSky {
         const p = uv().sub(0.5).mul(2);
         const r2 = dot(p, p);
         const core = exp(r2.mul(-8.5)).add(exp(r2.mul(-2.4)).mul(0.1));
-        const spikes = exp(abs(p.x).mul(-7)).mul(exp(p.y.mul(p.y).mul(-700)))
-            .add(exp(abs(p.y).mul(-7)).mul(exp(p.x.mul(p.x).mul(-700))))
+        const spikes = exp(abs(p.x).mul(-3.3)).mul(exp(p.y.mul(p.y).mul(-260)))
+            .add(exp(abs(p.y).mul(-3.3)).mul(exp(p.x.mul(p.x).mul(-260))))
             .mul(data.w)
-            .mul(0.55);
+            .mul(1.85);
         // Scintillation: two incommensurate flickers, stronger low in the sky where the
         // light crosses more air.
         const low = smoothstep(0.1, 0.55, dir.y).oneMinus();
         const flicker = sin(u.time.mul(2.3).add(data.z)).mul(sin(u.time.mul(3.71).add(data.z.mul(1.7))));
-        const twinkle = flicker.mul(low.mul(0.3).add(0.12)).add(1);
+        const twinkle = flicker.mul(low.mul(0.3).add(0.12)).add(1).mul(u.hush.mul(-0.58).add(1));
         // A sprite clamped up to the minimum size keeps its energy, not its radiance.
-        const energy = pixels.div(drawn).mul(pixels.div(drawn));
+        const energy = pixels.div(drawn).mul(pixels.div(drawn)).mul(data.w.mul(0.52).add(1.18));
         const horizon = smoothstep(0.0, 0.13, dir.y);
         const reddened = mix(vec3(1.0, 0.78, 0.6), vec3(1), smoothstep(0.02, 0.3, dir.y));
         // A moonlit or a twilit sky hides the faint stars: the hour scales them all.
         const display = varying(curtains.sampleSky(dir), 'auroraStarSky');
         const glare = smoothstep(0.06, 0.85, dot(display.rgb, vec3(0.22, 0.66, 0.12)));
-        const transmission = display.a.mul(-0.93).add(1).mul(glare.mul(-0.78).add(1));
+        const occulted = float(1).sub(smoothstep(
+            MOON_RADIUS * 0.92,
+            MOON_RADIUS * 1.15,
+            length(dir.sub(u.moonDirection)),
+        )).mul(u.moonGlow);
+        const transmission = display.a.mul(-1.1).add(1).mul(glare.mul(-0.78).add(1)).mul(occulted.oneMinus());
         material.colorNode = tint.mul(reddened).mul(data.y.mul(u.starGain)).mul(core.add(spikes))
             .mul(twinkle)
             .mul(energy)
@@ -391,11 +400,19 @@ export class AuroraSky {
         // and pow of a negative base is NaN, which the bloom spreads into a black block.
         const lengthwise = clamp(uv().x, 0, 1);
         const sideways = uv().y.sub(0.5).mul(2);
-        const trail = lengthwise.pow(2.4).mul(exp(sideways.mul(sideways).mul(-9)));
-        const headGlow = exp(lengthwise.oneMinus().mul(-26)).mul(exp(sideways.mul(sideways).mul(-3.5)));
-        const life = sin(progress.mul(Math.PI)).pow(0.55);
+        // Leave the last part of the quad for the far side of the head. Otherwise
+        // the large fireball ends in a conspicuous flat cut across the trail.
+        const core = lengthwise.sub(0.976);
+        const along = core.mul(mix(46, 114, smoothstep(0.004, 0.013, c.z)));
+        const trail = lengthwise.pow(2.1).mul(exp(sideways.mul(sideways).mul(-13)))
+            .mul(smoothstep(0.964, 0.982, lengthwise).oneMinus());
+        const headGlow = exp(along.mul(along).negate().sub(sideways.mul(sideways).mul(4.5)));
+        const vapor = exp(lengthwise.oneMinus().mul(-4)).mul(exp(sideways.mul(sideways).mul(-2.6)))
+            .mul(smoothstep(0.935, 0.99, lengthwise).oneMinus());
+        const life = max(sin(progress.mul(Math.PI)), 0).pow(0.55);
         const meteorTint = mix(vec3(0.75, 1.0, 0.9), vec3(1.0, 0.86, 0.7), c.w);
-        material.colorNode = meteorTint.mul(trail.mul(0.9).add(headGlow.mul(2.6))).mul(c.x).mul(life);
+        material.colorNode = meteorTint.mul(trail.mul(0.88).add(headGlow.mul(3.7)))
+            .add(vec3(0.26, 0.48, 1).mul(vapor.mul(0.33))).mul(c.x).mul(life);
         const mesh = new THREE.InstancedMesh(geometry, material, slots);
         mesh.name = 'Aurora — meteor pool';
         mesh.frustumCulled = false;
