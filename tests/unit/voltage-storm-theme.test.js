@@ -778,6 +778,7 @@ describe('Voltage Storm theme: one node renderer on both backends', () => {
         const reset = vi.spyOn(theme.world, 'resetSession');
         listeners.get('gameOver')();
         expect(reset).toHaveBeenCalledOnce();
+        expect(reset).toHaveBeenCalledWith({ gameOver: true });
         // The chain is gone at once; its charge eases away over the next frames (no cut).
         const charged = theme.world.getState().power;
         expect(theme.world.getState()).toMatchObject({

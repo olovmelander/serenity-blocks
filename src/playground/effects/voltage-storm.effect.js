@@ -16,7 +16,8 @@
  *   level=<n>                rest on level n's palette (the light also drifts with the clock: one
  *                            palette every 80 s of `t`, so t=20 is still on the level's own)
  *   locks=<n>                before anything else, play n locks (the towers holding their charge)
- *   event=lock|drop|clear|quad|twist|perfect|levelUp   fire a gameplay event...
+ *   event=lock|drop|clear|quad|twist|spin|perfect|crown|levelUp|b2b|cascade|break|gameOver
+ *                            spin = twist without a clear, crown = a later perfect-clear event
  *   eventAge=<s>             ...and show it <s> seconds later (lines=<n>, row=<r>, u=<0..1>,
  *                            color=<hex>)
  *   demo=1                   live only: play a looping gameplay script
@@ -192,7 +193,7 @@ export function create({
 
     const eventName = params.get('event');
     const eventAge = num(params, 'eventAge', 0.4);
-    const holdCombo = Math.max(0, Math.round(num(params, 'combo', 0)));
+    const holdCombo = Math.max(0, Math.round(num(params, 'combo', eventName === 'break' ? 5 : 0)));
     const level = Math.max(1, Math.round(num(params, 'level', 1)));
     const warmLocks = Math.max(0, Math.round(num(params, 'locks', 0)));
     const colorParam = params.get('color');
@@ -211,6 +212,12 @@ export function create({
         else if (eventName === 'quad') world.onClear({ rows: bottom(4), lines: 4 });
         else if (eventName === 'twist') world.onClear({ rows: bottom(2), lines: 2, twist: true });
         else if (eventName === 'perfect') world.onClear({ rows: bottom(4), lines: 4, perfect: true });
+        else if (eventName === 'b2b') world.onClear({ rows: bottom(4), lines: 4, b2b: true });
+        else if (eventName === 'cascade') world.onClear({ rows: bottom(lines), lines, cascade: 3 });
+        else if (eventName === 'spin') world.onTwist();
+        else if (eventName === 'crown') world.onPerfect();
+        else if (eventName === 'break') world.onCombo(0);
+        else if (eventName === 'gameOver') world.resetSession({ gameOver: true });
         else if (eventName === 'levelUp') world.levelUp(num(params, 'eventLevel', level + 1));
     };
 

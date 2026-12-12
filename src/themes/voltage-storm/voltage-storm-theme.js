@@ -389,7 +389,7 @@ export default class VoltageStormTheme extends BaseTheme {
             }),
         );
         this.registerEventListener(window, 'settingsChanged', (p) => this.handleSettingsChanged(p));
-        this.registerEventListener(window, 'gameOver', () => this.resetSession());
+        this.registerEventListener(window, 'gameOver', () => this.resetSession({ gameOver: true }));
 
         const resetPointer = () => {
             this.pointer.x = 0;
@@ -431,11 +431,11 @@ export default class VoltageStormTheme extends BaseTheme {
     }
 
     /** A new run: the storm back at rest, no chain in flight. */
-    resetSession() {
+    resetSession({ gameOver = false } = {}) {
         this.director?.reset();
         this.combos.clear();
         this.level = 1;
-        this.world?.resetSession();
+        this.world?.resetSession({ gameOver });
         this.scheduleLayoutReads();
     }
 

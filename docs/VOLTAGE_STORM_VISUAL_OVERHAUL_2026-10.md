@@ -1,13 +1,15 @@
 # Voltage Storm — the collector field
 
+The [December visual audit and screenshot gallery](VOLTAGE_STORM_VISUAL_AUDIT_2026-12.md)
+records the current tower model, storm lighting, event choreography, solo UI and verification.
+
 Implemented 2026-10-09 on `feature/voltage-storm-masterpiece`, with Three.js 0.186.1. A
 from-scratch rebuild: it replaces the earlier theme in full (a 400-line class that drove the
 shared WebGL fluid simulator with white splats on a blue-black ground). Voltage Storm keeps its
 identity — thunderheads and white lightning over deep blue, as its icon always showed — and
 everything else is new. This document records the shipped design and what was verified. It is a
-reference, not a backlog. The living storm pass (2026-11-16, the last section) gave the storm its
-own weather, a tiered vault and thirteen kinds of lightning, and rewrote the event language;
-where it and the sections before it disagree, it is current.
+reference for the original design. The living storm pass (2026-11-16, the last section) gave the
+storm its own weather, a tiered vault and thirteen kinds of lightning, and rewrote the event language.
 
 ## The picture
 

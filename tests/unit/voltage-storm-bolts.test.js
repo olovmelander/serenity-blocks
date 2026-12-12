@@ -260,6 +260,27 @@ describe('voltage storm bolts: firing into the table', () => {
         expect(fresh.fire(bolt({ kind: 'arc' }))).toBe(BOLT_RANGES.arc[0]);
     });
 
+    it('submits only visible channels, retaining stable slots and each cloud-facing end', () => {
+        const { table } = makeTable();
+        const list = Array.from({ length: BOLT_SLOTS }, () => new THREE.Vector4());
+        const down = table.fire(bolt({ index: 4 }));
+        const up = table.fire(bolt({ index: 8, start: [1, 60, -500], end: [1, 320, -820] }));
+        const arc = table.fire(bolt({ kind: 'arc' }));
+        const sky = table.fire(bolt({ kind: 'crawler' }));
+        const later = table.fire(bolt({ time: 7, index: 1 }));
+        table.update(0.06);
+        expect(table.packVisible(list)).toBe(4);
+        expect(list.slice(0, 4).map(read)).toEqual([
+            [down, 1, 0, 0], [up, 0, 1, 0], [arc, 0, 0, 0], [sky, 1, 1, 0],
+        ]);
+        table.update(7.06);
+        expect(table.packVisible(list)).toBe(1);
+        expect(list[0].x).toBe(later);
+        table.update(15);
+        expect(table.packVisible(list)).toBe(0);
+        expect(read(list[0])).toEqual([0, 0, 0, 0]);
+    });
+
     it('never cuts a bolt off in flight while a slot of its kind is done or nearer its end', () => {
         const { table } = makeTable();
         const [from, to] = BOLT_RANGES.arc;

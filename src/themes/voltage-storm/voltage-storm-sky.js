@@ -58,13 +58,13 @@ import {
     vec4,
 } from 'three/tsl';
 import {
-    SKY_CODE_PEAK, STORM, vsHash11, vsHash21, vsPart, vsPassMaterial, vsTarget,
+    SKY_CODE_PEAK, STORM, vsGauss, vsHash11, vsHash21, vsHash22, vsPart, vsPassMaterial, vsTarget,
 } from './voltage-storm-tsl.js';
 
 /** Metres of full cloud that put out 63% of the light behind them. */
 const EXTINCTION = 45;
 /** How far toward the horizon's light the two shading taps reach (metres), and the way to it. */
-const LIGHT_NEAR = 150;
+const LIGHT_NEAR = 84;
 const LIGHT_FAR = 480;
 const LIGHT_WAY = Object.freeze([Math.sin(STORM.glowAzimuth) * 0.997, -0.07, -Math.cos(STORM.glowAzimuth) * 0.997]);
 /** The band of the storm's edge (metres before `STORM.edge` where the cover thins out). */
@@ -72,10 +72,6 @@ const EDGE_BAND = 900;
 /** The depth of the lobes' zone over a tier's base (metres): above it the cloud is solid and dark. */
 const SPAN = STORM.cloudDepth + STORM.cloudSag;
 const MARCH_TOP = 0.62;
-/** The height (metres) a twist's funnel comes down to at its fullest: just over the hero tower's finial. */
-const FUNNEL_TIP = 84;
-/** A perfect clear's eye is a funnel: its radius grows this many metres for each metre above the base. */
-const EYE_FLARE = 1.7;
 /** Ground (metres) one march step may cover before a low ray gets more steps. */
 const MARCH_GROUND = 40;
 
@@ -185,19 +181,16 @@ export function createSky(u, {
         const up = max(el, 0.0).toVar();
         const flat = max(length(ray.xz), 1e-4).toVar();
         const az = atan(ray.x, ray.z.negate()).toVar();
-        const toGlow = az.sub(STORM.glowAzimuth);
-        const lobe = exp(toGlow.mul(toGlow).mul(-1.5)).toVar();
+        // A slow break in the cloud lights a moving stretch of the far shore.
+        const toGlow = az.sub(STORM.glowAzimuth).sub(sin(u.time.mul(0.037)).mul(0.105));
+        const lobe = exp(toGlow.mul(toGlow).mul(-2.6)).toVar();
         const heavy = u.storm.x.toVar();
-
-        // ── The clear strip ──
-        const low = exp(up.mul(-18.0));
-        // The light concentrates just over the far shore, whiter at its heart: the end of the
-        // storm, where the evening still is.
-        const core = exp(up.mul(-70.0)).mul(lobe).mul(lobe);
-        const glowHeart = exp(up.mul(-160.0)).mul(lobe);
-        const sky = u.gap.mul(exp(up.mul(-4.5)).mul(0.7).add(0.3))
-            .add(u.horizon.mul(low.mul(lobe.mul(1.3).add(0.22)).add(core.mul(1.5))))
-            .add(mix(u.horizon, vec3(1.0, 1.0, 1.0), 0.3).mul(glowHeart.mul(0.9)))
+        const heartLight = vsGauss(toGlow.mul(6.4)).toVar();
+        const gold = mix(u.horizon, vec3(1.0, 0.35, 0.12), float(0.85).sub(heavy.mul(0.24))).toVar();
+        const low = exp(up.mul(-16.0));
+        const sky = mix(u.gap.mul(0.75), vec3(0.008, 0.014, 0.052), smoothstep(0.03, 0.32, up))
+            .add(u.horizon.mul(low.mul(lobe.mul(0.86).add(0.48))))
+            .add(gold.mul(vsGauss(up.sub(0.028).mul(22.0))).mul(heartLight.mul(1.45).add(lobe.mul(0.32))))
             .toVar();
 
         if (far) {
@@ -244,7 +237,8 @@ export function createSky(u, {
                     };
                     const big = domes(near ? 0.085 : 0.05, near ? 0.15 : 0.062, near ? 3.0 : 41.0);
                     const small = domes(near ? 0.022 : 0.014, near ? 0.03 : 0.014, near ? 77.0 : 93.0);
-                    const top = stands.mul(big.top.add(small.top.mul(stands))).toVar();
+                    const tuft = u.noiseLod(vec2(az.mul(5.2).add(drift), up.mul(6.0)), 1.0).r.sub(0.5);
+                    const top = stands.mul(big.top.add(small.top.mul(stands)).add(tuft.mul(0.024))).toVar();
                     const edge = near ? 0.0028 : 0.002;
                     const inside = float(1.0).sub(smoothstep(top.sub(edge), top.add(edge), el))
                         .mul(step(0.004, top)).toVar();
@@ -271,7 +265,8 @@ export function createSky(u, {
                     const fires = step(near ? 0.72 : 0.62, vsHash11(beatId.mul(1.31).add(stretch.mul(7.0))));
                     const pulse = smoothstep(0.0, 0.03, into).mul(exp(into.mul(-13.0)))
                         .mul(float(1.0).add(sin(into.mul(70.0)).mul(0.2).mul(u.blink)))
-                        .mul(fires);
+                        .mul(fires)
+                        .mul(u.blink);
                     const at = vsHash11(beatId.mul(3.1).add(stretch)).sub(0.5).mul(0.3);
                     const off = stretchAt.sub(stretch).sub(0.5).sub(at).mul(near ? 2.6 : 3.4);
                     const lift = height.sub(0.5).mul(1.5);
@@ -288,7 +283,7 @@ export function createSky(u, {
         // Far bars of cloud lying in the strip, lit from under.
         const bars = u.noise(vec2(az.mul(0.55).add(0.2), up.mul(7.5).add(0.13)));
         const bar = smoothstep(0.5, 0.72, bars.r).mul(exp(up.mul(-9.0))).mul(smoothstep(0.012, 0.05, up));
-        sky.assign(mix(sky, u.haze.mul(0.7).add(u.horizon.mul(lobe).mul(0.08)), bar.mul(0.6)));
+        sky.assign(mix(sky, u.haze.mul(0.7).add(u.horizon.mul(lobe).mul(0.08)), bar.mul(0.38)));
         // Rain shafts hang in it, darker than the light behind them; a stroke lights them.
         // They lean with the wind, walk along the horizon with it, and their edges are ragged; they
         // only ever DIM what is behind them (a veil that lightened the dark cloud read as a pale
@@ -299,13 +294,44 @@ export function createSky(u, {
         const shaftLow = mix(float(0.66), float(0.46), heavy);
         const shaft = smoothstep(shaftLow, shaftLow.add(0.3), shaftNoise.g.add(frayed)).mul(exp(up.mul(-3.2)));
         sky.assign(sky.mul(float(1.0).sub(shaft.mul(0.5))).add(u.haze.add(u.veil.mul(0.12)).mul(shaft.mul(0.2))));
-        // The far shore: a low line of hills against the strip.
-        const ridge = u.noise(vec2(az.mul(0.33), 0.71)).r.mul(0.011)
-            .add(u.noise(vec2(az.mul(1.6), 0.19)).g.mul(0.004))
-            .add(0.001);
-        const hills = float(1.0).sub(smoothstep(ridge.sub(0.0009), ridge.add(0.0009), el));
-        // The shore stands dark against the light behind it.
-        sky.assign(mix(sky, mix(u.haze.mul(0.32), sky, 0.14), hills));
+        // Three ranges with a pass below the light. The same folded noise that cuts
+        // the skyline drifts sideways below each peak, forming slanted, broken spurs.
+        If(el.lessThan(0.145), () => {
+            const pass = smoothstep(0.015, 0.31, abs(az.add(0.21))).toVar();
+            const mass = u.noiseLod(vec2(az.mul(0.89), 0.71), 0.0).toVar();
+            const massif = smoothstep(0.22, 0.76, u.noiseLod(vec2(az.mul(0.72), 0.17), 1.0).g);
+            const crags = u.noiseLod(vec2(az.mul(5.6), 0.19), 0.0).toVar();
+            const teeth = u.noiseLod(vec2(az.mul(19.0), 0.56), 1.2).toVar();
+            const folded = float(1.0).sub(abs(mass.r.sub(0.47)).mul(2.0));
+            const shelf = u.noiseLod(vec2(az.mul(2.75), 0.12), 0.65).toVar();
+            const summit = folded.mul(0.047).add(crags.g.mul(0.021)).add(teeth.r.sub(0.5).mul(0.016))
+                .add(shelf.r.sub(0.37).mul(0.028))
+                .mul(pass.mul(0.78).add(0.49))
+                .mul(massif.mul(0.74).add(0.64))
+                .toVar();
+            const mid = mass.g.mul(0.037).add(crags.r.mul(0.016)).add(teeth.g.mul(0.008))
+                .mul(pass.mul(0.62).add(0.48))
+                .toVar();
+            const near = crags.g.mul(0.011).add(mass.r.mul(0.011)).add(teeth.g.mul(0.004))
+                .mul(pass.mul(0.51).add(0.39))
+                .toVar();
+            const flank = summit.sub(el).toVar();
+            const vein = u.noiseLod(vec2(az.add(flank.mul(toGlow.sign()).mul(0.74)).mul(9.0), el.mul(3.0)), 0.6);
+            const snow = smoothstep(0.48, 0.77, vein.r.add(crags.g.mul(0.19)).sub(shelf.g.mul(0.05)))
+                .mul(smoothstep(0.024, 0.079, up)).mul(exp(max(flank, 0.0).mul(-48.0)));
+            const diffuse = mix(u.horizon, gold, heartLight).mul(heartLight.mul(0.72).add(0.4));
+            const mist = diffuse.mul(exp(up.mul(-43.0))).toVar();
+            const rock = u.haze.mul(0.56).add(u.rim.mul(0.18)).add(mist)
+                .add(diffuse.mul(snow.mul(0.89).add(vein.g.mul(0.14))));
+            const under = (h) => smoothstep(-0.0011, 0.0011, h.sub(el));
+            sky.assign(mix(sky, rock, under(summit).mul(0.91)));
+            sky.assign(mix(sky, u.haze.mul(0.76).add(mist.mul(0.45)), under(mid)));
+            sky.assign(mix(sky, u.cloud.mul(0.8).add(mist.mul(0.084)), under(near)));
+            // Wet air in the valleys picks up the colour of the low sky.
+            const bank = u.noiseLod(vec2(az.mul(1.75).add(u.time.mul(0.003)), up.mul(24.0)), 1.0);
+            const fog = vsGauss(up.sub(0.012).mul(72.0)).mul(bank.g.mul(0.44).add(0.08));
+            sky.addAssign(mix(u.rim, u.horizon, 0.34).mul(fog).mul(under(mid.add(0.013))));
+        });
 
         // ── The cell ──
         const col = vec3(0.0).toVar();
@@ -314,7 +340,45 @@ export function createSky(u, {
         const entry = float(0.0).toVar();
         const breath = u.breath.mul(0.6).add(0.4).toVar();
         // The cloud's own dark deepens as the storm gathers.
-        const dark = mix(float(1.25), float(0.8), heavy).toVar();
+        const dark = mix(float(1.05), float(0.64), heavy).toVar();
+        // Ragged openings move across the underside on the wind. Store transmittance in
+        // the sky target's alpha so the backdrop can draw pin-sharp stars at native size.
+        const clear = float(0.0).toVar();
+        const skyPlane = vec2(az, el).toVar();
+        const air = skyPlane.mul(vec2(1.1, 1.95)).add(u.drift.xz.mul(0.00072)).toVar();
+        const vapour = u.noiseLod(air.mul(3.6).add(u.churn.mul(0.008)), 0.4).toVar();
+        const fracture = u.noiseLod(air.add(vapour.rg.sub(0.5).mul(0.064)), 0.6).r
+            .add(vapour.g.sub(0.5).mul(0.21)).toVar();
+        const breakAt = heavy.mul(0.305).add(0.458);
+        const hole = smoothstep(breakAt, breakAt.add(0.185), fracture)
+            .mul(smoothstep(0.16, 0.32, el)).toVar();
+        // Project the eye once along the whole ray. Wind the noise around the opening
+        // in Cartesian coordinates so there is no seam where the spiral wraps around.
+        const iris = vec3(0.0).toVar();
+        If(u.eye.w.greaterThan(0.001), () => {
+            const centre = vec2(atan(u.eye.x, u.eye.y.negate()), min(u.tanHalf.y.mul(0.992), 0.62));
+            const width = u.eye.z.div(length(u.eye.xy)).mul(u.eye.w.mul(0.83).add(0.17));
+            const delta = skyPlane.sub(centre).div(width).mul(vec2(1.0, 2.45)).toVar();
+            const r = length(delta).toVar();
+            const turn = r.mul(1.55).sub(u.churn.mul(0.75)).toVar();
+            const arm = delta.mul(cos(turn)).add(vec2(delta.y.negate(), delta.x).mul(sin(turn))).toVar();
+            const mist = u.noiseLod(arm.mul(vec2(0.52, 0.11)), 0.7).toVar();
+            const front = r.sub(0.77).add(mist.r.sub(0.5).mul(0.38))
+                .add(vapour.r.sub(0.5).mul(0.15)).toVar();
+            hole.assign(max(hole, u.eye.w.mul(float(1).sub(smoothstep(-0.15, 0.16, front)))));
+            const filaments = vsGauss(front.mul(15)).mul(1.6).add(vsGauss(front.mul(5)).mul(0.45));
+            const haze = vsGauss(front.mul(1.6)).mul(mist.g.add(0.16)).mul(vapour.r.add(0.28));
+            const fire = mix(vec3(0.16, 0.66, 1.0), vec3(1.0, 0.48, 0.16), smoothstep(0.2, 0.85, mist.r));
+            const pupil = vsGauss(r.mul(13)).mul(1.8)
+                .add(vsGauss(delta.y.mul(68)).mul(vsGauss(delta.x.mul(4))));
+            iris.assign(fire.mul(filaments).add(vec3(0.25, 0.33, 1.0).mul(haze)).add(pupil)
+                .mul(u.eye.w)
+                .mul(u.blink.mul(0.62).add(0.38)));
+        });
+        const cellPos = vec2(sin(u.time.mul(0.081)).mul(0.4), sin(u.time.mul(0.12)).mul(0.072).add(0.32));
+        const cellDelta = skyPlane.sub(cellPos).mul(vec2(4.5, 6.5)).toVar();
+        const plasma = exp(dot(cellDelta, cellDelta).negate()).mul(heavy.mul(0.86).add(0.74))
+            .mul(vapour.g.add(0.48)).toVar();
         If(el.greaterThan(0.014), () => {
             const t0 = yBot.sub(u.camPos.y).div(el).toVar();
             // Above the highest tier's lobes the cloud is solid everywhere: the march ends there.
@@ -349,7 +413,8 @@ export function createSky(u, {
                 const sheetFront = max(sheetAge, 0.0).mul(u.sheetLook.w).toVar();
                 // (A slow front fades slowly: it is seen crossing the whole vault.)
                 const sheetFade = u.sheetLook.w.div(1500.0).mul(0.85);
-                const sheetGain = u.sheet.w.mul(step(0.0, sheetAge)).mul(exp(max(sheetAge, 0.0).mul(sheetFade).negate()))
+                const sheetGain = u.sheet.w.mul(step(0.0, sheetAge))
+                    .mul(exp(max(sheetAge, 0.0).mul(sheetFade).negate()))
                     .toVar();
                 const sheetWide = mix(float(520.0), float(260.0), smoothstep(300.0, 1500.0, u.sheetLook.w)).toVar();
                 Loop({
@@ -372,16 +437,7 @@ export function createSky(u, {
                             const out = length(p.xz).add(slow.sub(0.5).mul(1500.0));
                             // The cell ends: beyond its edge the clear strip shows.
                             const inCell = float(1.0).sub(smoothstep(STORM.edge - EDGE_BAND, STORM.edge, out)).toVar();
-                            // The eye a perfect clear opens: the cloud draws back from a ring that
-                            // widens with height (a funnel: narrow at the vault's underside, wide
-                            // above it, so the lens looks up its far wall into the sky), ragged at
-                            // its lip.
-                            const eyeRadius = u.eye.z.mul(u.eye.w).add(above.mul(EYE_FLARE)).toVar();
-                            const fromEye = length(p.xz.sub(u.eye.xy)).add(slow.sub(0.5).mul(170.0)).toVar();
-                            const eyeOpen = float(1.0).sub(smoothstep(eyeRadius.mul(0.62), eyeRadius.add(1.0), fromEye))
-                                .mul(step(0.002, u.eye.w))
-                                .toVar();
-                            inCell.mulAssign(float(1.0).sub(eyeOpen));
+                            inCell.mulAssign(float(1.0).sub(hole));
                             const h = clamp(above.div(SPAN), 0.0, 1.0).toVar();
                             const field = lobeField(p, h, slow, w, wall).toVar();
                             const coarse = clamp(field.mul(4.2), 0.0, 1.0).toVar();
@@ -416,9 +472,11 @@ export function createSky(u, {
                                 // Recesses go deep; a lobe's lit side against its shadowed one is several
                                 // times brighter (each factor's floor was high, and together they flattened
                                 // the cloud into one grey).
-                                const body = u.cloud.mul(lowness.mul(1.0).add(0.25)).mul(dark);
+                                const body = mix(u.cloud, vec3(0.006, 0.009, 0.036), 0.43)
+                                    .mul(lowness.mul(1.1).add(0.24)).mul(dark);
                                 // Near the cell's edge the lobes catch the strip's own colour.
-                                const keyCol = mix(u.rim, u.horizon.mul(0.55), lightIn.mul(lightIn).mul(0.8)).mul(1.2).toVar();
+                                const keyCol = mix(u.rim, u.horizon.mul(0.72), lightIn.mul(lightIn).mul(0.72))
+                                    .mul(1.36).toVar();
                                 const key = keyCol.mul(lightIn.mul(0.9).add(0.08)).mul(lit.mul(0.85).add(0.15))
                                     .mul(lowness.mul(0.7).add(0.3))
                                     .mul(lobe.mul(1.2).add(0.35))
@@ -428,15 +486,11 @@ export function createSky(u, {
                                 const thin = float(1.0).sub(smoothstep(0.06, 0.62, d));
                                 const silver = keyCol.mul(lit).mul(thin).mul(toward).mul(lightIn.add(wall.mul(0.25)))
                                     .mul(1.25);
-                                // The evening above the eye pours down its walls: brightest on a
-                                // wall's face, sinking a little way into the cloud, and it shows the
-                                // wall's own build (where the cloud is thick it is dim, thin it burns).
-                                const inWall = max(fromEye.sub(eyeRadius), 0.0);
-                                const eyeLit = exp(inWall.div(-230.0)).mul(u.eye.w)
-                                    .mul(mix(float(1.15), float(0.35), smoothstep(0.0, 0.45, field)))
-                                    .mul(smoothstep(0.0, 0.3, h).mul(0.6).add(0.4));
-                                const own = body.add(key).add(silver).mul(breath)
-                                    .add(mix(u.horizon, vec3(1.0, 0.96, 0.9), 0.5).mul(eyeLit.mul(0.6)));
+                                // Grazing light along the tier walls and slow rolling charge within them.
+                                const charged = mix(u.corona, vec3(0.11, 0.22, 1.0), 0.73)
+                                    .mul(plasma.mul(0.57).add(hole.mul(0.3)))
+                                    .mul(lit.mul(0.76).add(0.03)).mul(facing.add(wall.mul(0.65)));
+                                const own = body.add(key).add(silver).add(charged).mul(breath);
                                 // A stroke burns deep in the slab: what hangs in front of it is its shadow.
                                 const deep = smoothstep(0.04, 0.42, h);
                                 const depth = deep.mul(deep).mul(0.95).add(0.05).toVar();
@@ -473,21 +527,15 @@ export function createSky(u, {
                 // stroke) or, past the cell's edge or through the eye, in the clear sky.
                 const exit = u.camPos.add(ray.mul(t1)).toVar();
                 cover.assign(float(1.0).sub(smoothstep(STORM.edge - EDGE_BAND, STORM.edge + 250, length(exit.xz))));
-                const eyeWide = u.eye.z.mul(u.eye.w).add(max(exit.y.sub(yBot).sub(u.storm.z), 0.0).mul(EYE_FLARE));
-                const eyeTop = float(1.0).sub(smoothstep(eyeWide.mul(0.85), eyeWide.add(1.0), length(exit.xz.sub(u.eye.xy))))
-                    .mul(step(0.002, u.eye.w));
                 const heart = u.cloud.mul(0.3).mul(breath).mul(dark)
                     .add((flashSteps ? cloudFlash(exit, 'fe') : pixelFlash).mul(0.3));
-                // Through the eye: the evening above the storm, deep and clear, the first stars out.
-                const starAt = vec2(az, el).mul(430.0).toVar();
-                const starCell = floor(starAt);
-                const starSeed = vsHash11(starCell.x.add(starCell.y.mul(57.0)).add(400.0));
-                const starOff = fract(starAt).sub(0.5);
-                const star = step(0.93, starSeed).mul(exp(dot(starOff, starOff).mul(-26.0)))
-                    .mul(starSeed.sub(0.9).mul(10.0));
-                const evening = mix(u.horizon.mul(0.62), u.gap.mul(1.15), smoothstep(0.1, 0.42, el))
-                    .add(vec3(0.85, 0.92, 1.0).mul(star.mul(0.9)));
-                col.addAssign(mix(mix(sky, heart, cover), evening, eyeTop.mul(u.eye.w)).mul(trans));
+                // Through a break the night has a cool indigo depth. The eye of the storm
+                // opens farther, its walls edged in the light of the descending charge.
+                const gap = hole;
+                clear.assign(gap.mul(trans));
+                const evening = vec3(0.005, 0.012, 0.048)
+                    .add(u.chain.mul(vapour.g.mul(0.026))).add(u.gap.mul(0.06));
+                col.addAssign(mix(mix(sky, heart, cover), evening, gap).mul(trans));
                 trans.assign(0.0);
             }).Else(() => {
                 col.assign(sky);
@@ -498,15 +546,32 @@ export function createSky(u, {
             trans.assign(0.0);
         });
 
+        col.addAssign(iris);
+        // High-altitude sprites. A new level lifts two fans of narrow filaments
+        // from the far cloud bank, alongside the board, in the incoming light.
+        const age = u.time.sub(u.ionFront.x).toVar();
+        If(age.greaterThan(0.0).and(age.lessThan(4.5)), () => {
+            const high = el.sub(0.095).toVar();
+            const span = abs(az).sub(high.mul(0.41)).sub(age.mul(0.029)).toVar();
+            const stripe = u.noiseLod(vec2(span.mul(6.7), high.mul(0.33).sub(age.mul(0.09))), 0.35).toVar();
+            const speed = stripe.g.mul(0.32).add(0.18);
+            const veil = smoothstep(0.0, 0.18, age.mul(speed).sub(high))
+                .mul(float(1).sub(smoothstep(1.1, 4.5, age))).mul(smoothstep(0, 0.11, high));
+            const field = vsGauss(span.sub(0.18).mul(8.5)).mul(veil).mul(u.ionFront.y);
+            const points = smoothstep(0.34, 0.88, stripe.r).mul(vapour.r.add(0.65));
+            const filaments = points.mul(points).add(0.035).mul(field);
+            col.addAssign(mix(u.corona, vec3(1, 0.18, 0.28), smoothstep(0.11, 0.26, high)).mul(filaments));
+        });
+
         // ── A twist's funnel ──
         // The cloud over the hero tower winds down into a funnel: a tapering, leaning column from
         // the vault's underside toward the tower's finial, banded where it turns, dark against the
         // strip with its edge catching it. It is drawn where the view ray passes its axis (it is a
         // soft thing a few metres across: no march is spent on it).
         If(u.funnel.z.greaterThan(0.01), () => {
-            const topY = vaultAt(u.funnel.xy).base.add(30.0).toVar();
-            const botY = mix(topY, float(FUNNEL_TIP), u.funnel.z).toVar();
             const rel = u.camPos.xz.sub(u.funnel.xy).toVar();
+            const topY = min(vaultAt(u.funnel.xy).base.add(36.0), length(rel).mul(0.49)).toVar();
+            const botY = mix(topY, min(topY.mul(0.58), 189.0), u.funnel.z).toVar();
             const way = ray.xz.div(flat).toVar();
             const along = dot(rel, way).negate().toVar();
             // The ray's height where it passes the axis, and how far up the funnel that is.
@@ -516,10 +581,12 @@ export function createSky(u, {
             const lean = sin(k.mul(2.6).add(u.funnel.w.mul(0.35))).mul(float(1.0).sub(k)).mul(16.0);
             const miss = rel.x.mul(way.y).sub(rel.y.mul(way.x)).add(lean).toVar();
             // (Ragged: its width swells and thins along it, and the swellings climb as it turns.)
-            const ragged = u.noise(vec2(k.mul(1.7).sub(u.funnel.w.mul(0.04)), 0.41)).r.mul(0.7).add(0.65);
-            const radius = mix(float(5.0), float(70.0), k.mul(k).mul(k.mul(0.5).add(0.5))).mul(ragged).toVar();
+            const ragged = u.noiseLod(vec2(k.mul(1.7).sub(u.funnel.w.mul(0.04)), 0.41)).r.mul(0.46).add(0.77);
+            const radius = mix(float(12.0), float(132.0), k.mul(k)).mul(ragged).toVar();
             const across = miss.div(radius).toVar();
-            const within = step(0.0, along).mul(step(botY, yAt)).mul(step(yAt, topY.add(40.0)));
+            const within = step(0.0, along).mul(smoothstep(botY.sub(6.0), botY.add(14.0), yAt))
+                .mul(float(1).sub(smoothstep(0.64, 1.0, k))).mul(smoothstep(0.03, 0.38, u.funnel.z))
+                .toVar();
             const dens = float(1.0).sub(smoothstep(0.5, 1.0, abs(across))).mul(within)
                 .mul(smoothstep(0.0, 0.06, k).mul(0.8).add(0.2))
                 .toVar();
@@ -535,6 +602,14 @@ export function createSky(u, {
                 .add(u.chain.mul(bands.mul(float(1.0).sub(k)).mul(0.07)))
                 .add(cloudFlash(axisPoint, 'ff').mul(bands.mul(0.25).add(0.08)));
             col.assign(mix(col, funnelCol, dens.mul(0.94)));
+            // Two differently coloured currents wrap around the condensing core.
+            const phase = k.mul(24).add(across.mul(1.8)).sub(u.funnel.w.mul(1.72)).toVar();
+            const stream = sin(phase).add(vapour.g.sub(0.5).mul(0.53));
+            const thread = vsGauss(stream.mul(4.5)).add(0.18)
+                .mul(vsGauss(across.mul(0.94))).mul(within)
+                .mul(u.funnel.z);
+            col.addAssign(mix(vec3(0.2, 0.75, 1.0), vec3(0.58, 0.2, 1.0), bands).mul(thread));
+            clear.mulAssign(float(1.0).sub(dens));
         });
 
         if (scud) {
@@ -563,10 +638,12 @@ export function createSky(u, {
                 const lit = clamp(n1.r.sub(n3.r).mul(3.0).add(0.4), 0.0, 1.0);
                 const far2 = smoothstep(150.0, 1500.0, reach);
                 const litBy = cloudFlash(ps.add(vec3(0.0, 40.0, 0.0)), 'fc');
+                const sidelight = lit.mul(lobe.mul(0.8).add(0.3)).mul(far2.mul(0.5).add(0.1));
                 const scudCol = u.cloud.mul(0.7).mul(breath)
-                    .add(mix(u.rim, u.horizon.mul(0.5), far2).mul(lit.mul(lobe.mul(0.8).add(0.3)).mul(far2.mul(0.5).add(0.1))))
+                    .add(mix(u.rim, u.horizon.mul(0.5), far2).mul(sidelight))
                     .add(litBy.mul(lit.mul(0.1).add(0.03)));
                 col.assign(mix(col, scudCol, dens.mul(0.86)));
+                clear.mulAssign(float(1.0).sub(dens));
             });
         }
 
@@ -591,10 +668,13 @@ export function createSky(u, {
         }
 
         // Distance and rain take the far cloud toward the haze.
-        const veiled = float(1.0).sub(exp(entry.div(-7000.0))).mul(cover).mul(0.75);
+        const veiled = float(1.0).sub(exp(entry.div(-7000.0))).mul(cover).mul(0.5);
         col.assign(mix(col, u.haze, veiled));
-        if (!u.floatSky) return vec4(sqrt(clamp(col.div(SKY_CODE_PEAK), 0.0, 1.0)), 1.0);
-        return vec4(col, 1.0);
+        // A trailing edge of the storm moves into the light between squalls.
+        const streak = smoothstep(0.19, 0.86, vapour.r).mul(vapour.g.mul(0.5).add(0.75));
+        col.mulAssign(mix(vec3(1.0), vec3(0.64, 0.72, 0.94), streak.mul(smoothstep(0.085, 0.22, up))));
+        if (!u.floatSky) return vec4(sqrt(clamp(col.div(SKY_CODE_PEAK), 0.0, 1.0)), clear);
+        return vec4(col, clear);
     });
 
     const material = vsPassMaterial('VoltageStormSkyPass', paint());
@@ -613,12 +693,34 @@ export function createSky(u, {
     // Four taps half a texel out: the march's per-pixel jitter is averaged away, the picture is not.
     backdrop.colorNode = Fn(() => {
         // (Wider on the tiers that march the cloud in few, long steps: their grain is coarser.)
-        const texel = vec2(1.0, 1.0).div(u.skyTexel).mul(detail ? 0.72 : 0.95);
+        const texel = vec2(1.0, 1.0).div(u.skyTexel).mul(detail ? 0.63 : 0.86);
         const sum = u.skyAt(screenUV.add(texel.mul(vec2(1.0, 0.33))))
             .add(u.skyAt(screenUV.add(texel.mul(vec2(-0.33, 1.0)))))
             .add(u.skyAt(screenUV.add(texel.mul(vec2(-1.0, -0.33)))))
             .add(u.skyAt(screenUV.add(texel.mul(vec2(0.33, -1.0)))));
-        return vec4(sum.mul(0.25), 1.0);
+        const sky = sum.mul(0.25).toVar();
+        const clear = u.skyTex.sample(screenUV).a.toVar();
+        If(clear.greaterThan(0.008), () => {
+            const ndc = vec2(screenUV.x.mul(2.0).sub(1.0), float(1.0).sub(screenUV.y.mul(2.0)));
+            const ray = u.camFwd.add(u.camRight.mul(ndc.x.mul(u.tanHalf.x))).add(u.camUp.mul(ndc.y.mul(u.tanHalf.y)));
+            const field = ray.xy.div(max(ray.z.negate(), 0.3)).add(16.0).toVar();
+            const stars = (rate, size) => {
+                const q = field.mul(rate);
+                const cell = floor(q);
+                const seed = vsHash22(cell);
+                const shine = vsHash21(cell.add(19.0)).pow(7.0);
+                const offset = fract(q).sub(seed.mul(0.58)).sub(0.21);
+                const distance = dot(offset, offset).div(u.pixelAngle.mul(rate * size).pow(2.0));
+                const twinkle = sin(seed.x.mul(65.0).add(u.time.mul(1.7))).mul(0.18).mul(u.blink).add(0.82);
+                const core = exp(distance.negate()).add(exp(distance.mul(-0.082)).mul(shine.mul(0.08)));
+                return mix(vec3(0.52, 0.73, 1.0), vec3(1.0, 0.85, 0.63), seed.y)
+                    .mul(shine.mul(twinkle).mul(core));
+            };
+            const light = stars(49.0, 1.0).mul(2.92);
+            if (detail) sky.addAssign(stars(114.0, 0.68).mul(clear.mul(0.76)));
+            sky.addAssign(light.mul(clear));
+        });
+        return vec4(sky, 1.0);
     })();
     const part = vsPart('VoltageStormBackdrop', geometry, backdrop, -100);
 
