@@ -223,6 +223,37 @@ describe('Sukha session flow', () => {
         expect(tab.preview.audio).toBeNull();
     });
 
+    it('offers the same introduction while muted and after an error, and allows a retry', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        tab.showPrepScreen('TIDE');
+        const button = looseNode('button');
+        const caption = looseNode('div');
+        button.nextElementSibling = caption;
+        const status = caption.querySelector('[role="status"]');
+        const preview = () => clickFlow({ '.guide-preview': button });
+        window.__serenitySoundManager = { isMuted: true };
+        preview();
+        expect(caption.hidden).toBe(false);
+        expect(caption.querySelector('q').textContent).toContain('the sea meets the sand');
+        expect(status.textContent).toContain('Unmute');
+        expect(tab.preview.audio).toBeNull();
+        window.__serenitySoundManager = { getSfxVolume: () => 0 };
+        preview();
+        expect(status.textContent).toContain('sound effects');
+        window.__serenitySoundManager = { isMuted: false };
+        preview();
+        tab.preview.audio.voiceAudio.onerror();
+        expect(status.textContent).toContain('Try again');
+        expect(caption.hidden).toBe(false);
+        preview();
+        expect(status.textContent).toBe('');
+        tab.preview.audio.voiceAudio.onended();
+        expect(caption.hidden).toBe(false);
+        expect(button.innerHTML).toContain('Hear guide');
+        tab.hidePrepScreen();
+        expect(caption.hidden).toBe(true);
+    });
+
     it('keeps the intention optional: choosing speaks it, choosing again clears it', () => {
         tab.showPrepScreen('BASE');
         const calm = Object.assign(looseNode('button'), { dataset: { intention: 'calm' } });

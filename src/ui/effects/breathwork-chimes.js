@@ -77,13 +77,18 @@ export class BreathworkChimes {
         const volume = Number(sound.getSfxVolume?.() ?? 1);
         if (!ctx || !(volume > 0)) return null;
         if (ctx.state === 'suspended') Promise.resolve(ctx.resume?.()).catch(() => {});
-        return { ctx, destination: sound.getToneDestination?.(false) || ctx.destination, volume };
+        return {
+            ctx, destination: sound.getToneDestination?.(false) || ctx.destination, sound, volume,
+        };
     }
 
     /** One strike. Nodes are released when its last partial ends; silence() stops it early. */
-    _voice(ctx, destination, gain) {
+    _voice(output, gain) {
+        const {
+            ctx, destination, sound, volume,
+        } = output;
         const master = ctx.createGain();
-        master.gain.value = gain;
+        master.gain.value = gain * volume;
         const tone = ctx.createBiquadFilter();
         tone.type = 'lowpass';
         tone.frequency.value = 4200;
@@ -91,8 +96,15 @@ export class BreathworkChimes {
         tone.connect(master);
         master.connect(destination);
         const voice = { oscillators: new Set(), nodes: [master, tone], input: tone };
+        // A bowl can ring for several seconds after the player changes volume.
+        const unsubscribe = sound.onVolumeChange?.((change) => {
+            if (change === 'music') return;
+            const level = sound.isMuted ? 0 : gain * (sound.getSfxVolume?.() ?? 1);
+            master.gain.setTargetAtTime(level, ctx.currentTime, 0.005);
+        });
         voice.release = () => {
             if (!this.voices.delete(voice)) return;
+            unsubscribe?.();
             voice.oscillators.forEach((osc) => {
                 osc.onended = null;
                 try { osc.stop(); } catch { /* already stopped */ }
@@ -134,10 +146,10 @@ export class BreathworkChimes {
         const output = this._output();
         if (!output) return false;
         const spec = BELLS[kind] || BELLS.start;
-        const { ctx, destination, volume } = output;
+        const { ctx } = output;
         try {
             const start = ctx.currentTime + 0.02;
-            const voice = this._voice(ctx, destination, spec.level * volume * 0.55);
+            const voice = this._voice(output, spec.level * 0.55);
             BOWL.forEach(([ratio, level, decay]) => {
                 // Two partials a fraction of a hertz apart beat slowly: the bowl's shimmer.
                 [-BEAT_HZ, BEAT_HZ].forEach((beat) => this._partial(ctx, voice, {
@@ -165,7 +177,7 @@ export class BreathworkChimes {
         if (!(seconds > 0)) return false;
         const output = this._output({ always: true });
         if (!output) return false;
-        const { ctx, destination, volume } = output;
+        const { ctx } = output;
         const low = 293.66;
         const high = 349.23;
         const [from, to] = direction === 'in' ? [low, high] : [high, low];
@@ -173,7 +185,7 @@ export class BreathworkChimes {
             const start = ctx.currentTime + 0.02;
             const length = Math.min(2.2, seconds * 0.7);
             const quick = Math.min(1, seconds / FULL_TONE_SECONDS);
-            const voice = this._voice(ctx, destination, volume * TONE_LEVEL * quick);
+            const voice = this._voice(output, TONE_LEVEL * quick);
             const swell = [Math.min(0.28, length * 0.4), Math.min(0.35, length * 0.5)];
             this._partial(ctx, voice, {
                 frequency: from, endFrequency: to, level: 0.4, start, attack: swell[0], length,
