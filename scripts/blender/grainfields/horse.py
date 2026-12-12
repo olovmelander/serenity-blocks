@@ -17,7 +17,7 @@ How it is made:
   cupped ears; four legs of forearm or gaskin, elbow, knee or hock, cannon, fetlock with its
   feather, pastern and hoof. The mane and the forelock are locks laid on the neck and the
   forehead (each falls from the crest and is projected onto the skin as it goes), the tail a
-  fall of locks from the dock; the hair is lumpy with strands.
+  fall of locks from the dock with long, flowing ridges.
 - **Mesh.** The field's left half is sampled on a 7 mm grid, polygonised with surface nets,
   projected onto the zero set, decimated in Blender with a quadric edge collapse, cleaned of
   folds and mirrored, so the whole horse is exactly symmetric.
@@ -58,7 +58,7 @@ NAME = "grainfields-horse"
 BREED = "Hokkaido native horse (Dosanko)"
 # Regions the paint and the skin work by (internal: the file carries bones, not regions).
 REGIONS = {"body": 0, "neck": 1, "frontLeft": 2, "frontRight": 3, "hindLeft": 4, "hindRight": 5, "tail": 6}
-TARGET_TRIANGLES = 9000
+TARGET_TRIANGLES = 10700
 
 # Where the legs stand (z of the front and hind cannons) and how far apart (x).
 FRONT_Z = 0.445
@@ -88,7 +88,7 @@ def _ear_base(side):
 
 
 def _ear_direction(side):
-    return _unit((0.2 * side, 0.95, 0.22))
+    return _unit((0.31 * side, 0.95, 0.12))
 
 
 # -- the skeleton -------------------------------------------------------------------------
@@ -145,11 +145,11 @@ def joint(name):
 # -- shape helpers ------------------------------------------------------------------------
 def _mane_locks(x, y, z):
     # Symmetric in x, so the mesh stays mirror-symmetric.
-    return np.sin(47.0 * y - 19.0 * z + 0.7) * np.cos(23.0 * x) * np.sin(29.0 * z + 11.0 * y + 1.9)
+    return np.sin(96.0 * (z - 0.44 * y) + 1.5 * np.cos(16 * y)) * np.cos(18.0 * x)
 
 
 def _tail_strands(x, y, z):
-    return np.cos(61.0 * x) * (0.55 + 0.45 * np.sin(17.0 * y + 31.0 * z))
+    return np.cos(86.0 * x) * np.sin(80.0 * z + 2.4 * np.cos(7.5 * y))
 
 
 def _hash(index, salt=0.0):
@@ -206,7 +206,7 @@ def _front_leg(side):
     z = FRONT_Z
     leg = Union([
         # The forearm, muscled under the elbow and lean above the knee; the point of the elbow.
-        Ellipsoid(_point(0.76, z + 0.015, x), (0.08, 0.088, 0.15), along=(0.0, 1.0, 0.04)),
+        Ellipsoid(_point(0.76, z + 0.015, x), (0.082, 0.097, 0.185), along=(0.0, 1.0, 0.1)),
         Tube([_point(0.88, z + 0.01, x), _point(0.62, z + 0.005, x), _point(0.45, z, x)], [0.085, 0.07, 0.05],
              squash_axis=X_AXIS, squash=0.86),
         Ellipsoid(_point(0.835, z - 0.065, x * 1.02), (0.05, 0.06, 0.06)),
@@ -215,14 +215,15 @@ def _front_leg(side):
         # The cannon, narrow from the front, the fetlock, the sloping pastern and the hoof.
         Tube([_point(0.40, z - 0.002, x), _point(0.15, z - 0.003, x)], [0.046, 0.043], squash_axis=X_AXIS,
              squash=0.8),
-        Ellipsoid(_point(0.118, z - 0.003, x), (0.05, 0.053, 0.06)),
-        Ellipsoid(_point(0.095, z - 0.03, x), (0.042, 0.044, 0.042)),
+        Ellipsoid(_point(0.127, z - 0.003, x), (0.047, 0.048, 0.056)),
+        Ellipsoid(_point(0.119, z - 0.022, x), (0.039, 0.037, 0.039)),
         Tube([_point(0.115, z, x), _point(0.06, z + 0.027, x)], [0.039, 0.043]),
-        RoundCone(_point(0.072, z + 0.031, x), _point(0.012, z + 0.047, x), 0.048, 0.066),
+        RoundCone(_point(0.065, z + 0.029, x), _point(0.005, z + 0.044, x), 0.05, 0.064,
+                  ((0, 1, 0), 0.32)),
     ], k=0.03)
     # The feather: a tuft of hair behind the fetlock.
-    feather = Displace(Ellipsoid(_point(0.1, z - 0.048, x), (0.036, 0.042, 0.046), along=(0.0, -0.5, -0.87)),
-                       0.006, _tail_strands)
+    feather = Displace(Ellipsoid(_point(0.113, z - 0.036, x), (0.031, 0.03, 0.036), along=(0.0, -0.82, -0.57)),
+                       0.003, _tail_strands)
     return leg, feather
 
 
@@ -236,17 +237,18 @@ def _hind_leg(side):
         Ellipsoid(_point(0.72, z + 0.12, x), (0.062, 0.08, 0.12), along=(0.0, 0.66, 0.75)),
         # The hock and its point.
         Ellipsoid(_point(0.49, z + 0.002, x), (0.05, 0.066, 0.068)),
-        Ellipsoid(_point(0.53, z - 0.058, x), (0.032, 0.045, 0.034)),
+        Ellipsoid(_point(0.525, z - 0.042, x), (0.035, 0.055, 0.037)),
         # The cannon, the fetlock, the pastern and the hoof.
         Tube([_point(0.47, z - 0.002, x), _point(0.15, z + 0.002, x)], [0.047, 0.043], squash_axis=X_AXIS,
              squash=0.8),
-        Ellipsoid(_point(0.118, z + 0.002, x), (0.05, 0.053, 0.059)),
-        Ellipsoid(_point(0.095, z - 0.024, x), (0.042, 0.044, 0.042)),
+        Ellipsoid(_point(0.127, z + 0.002, x), (0.047, 0.048, 0.055)),
+        Ellipsoid(_point(0.119, z - 0.018, x), (0.039, 0.037, 0.039)),
         Tube([_point(0.115, z - 0.002, x), _point(0.06, z + 0.022, x)], [0.038, 0.042]),
-        RoundCone(_point(0.072, z + 0.026, x), _point(0.012, z + 0.042, x), 0.046, 0.063),
+        RoundCone(_point(0.065, z + 0.024, x), _point(0.005, z + 0.039, x), 0.048, 0.062,
+                  ((0, 1, 0), 0.32)),
     ], k=0.03)
-    feather = Displace(Ellipsoid(_point(0.1, z - 0.044, x), (0.034, 0.04, 0.044), along=(0.0, -0.5, -0.87)),
-                       0.006, _tail_strands)
+    feather = Displace(Ellipsoid(_point(0.113, z - 0.031, x), (0.03, 0.029, 0.035), along=(0.0, -0.82, -0.57)),
+                       0.003, _tail_strands)
     return leg, feather
 
 
@@ -260,31 +262,33 @@ def design():
     body = Union([
         # The deep barrel and the round belly under it.
         Ellipsoid(_point(0.97, -0.03), (0.29, 0.31, 0.50)),
-        Ellipsoid(_point(0.85, -0.06), (0.28, 0.2, 0.38)),
+        Ellipsoid(_point(0.875, 0.025), (0.265, 0.206, 0.395), along=(0.0, -0.09, 1.0)),
         # The girth and the chest, the shoulders sloping up to the withers, and their points.
         Ellipsoid(_point(0.99, 0.26), (0.26, 0.30, 0.28)),
-        Ellipsoid(_point(0.99, 0.52), (0.20, 0.24, 0.22)),
-        *[(Ellipsoid(_point(1.12, 0.48, 0.10 * s), (0.15, 0.12, 0.29), along=(0.0, 0.60, -0.80)), 0.1)
+        Ellipsoid(_point(0.99, 0.51), (0.205, 0.225, 0.215)),
+        *[(Ellipsoid(_point(1.085, 0.46, 0.135 * s), (0.122, 0.128, 0.297), along=(0.0, 0.72, -0.69)), 0.085)
           for s in (1.0, -1.0)],
-        *[(Ellipsoid(_point(1.0, 0.655, 0.125 * s), (0.07, 0.085, 0.075)), 0.07) for s in (1.0, -1.0)],
+        *[(Ellipsoid(_point(0.934, 0.549, 0.147 * s), (0.095, 0.105, 0.195), along=(0, 0.65, 0.76)), 0.064)
+          for s in (1.0, -1.0)],
         (Ellipsoid(_point(1.215, 0.30), (0.10, 0.115, 0.22), along=(0.0, 0.25, 0.97)), 0.1),
         # A broad, flat back and loins, a little below the withers and the croup.
-        Ellipsoid(_point(1.165, -0.08), (0.22, 0.11, 0.33)),
+        Ellipsoid(_point(1.157, -0.08), (0.20, 0.115, 0.35)),
         # The quarters, the croup falling to the tail, the points of the hip and the buttock,
         # the stifles and the thighs down to the gaskins.
-        Ellipsoid(_point(1.04, -0.49), (0.275, 0.27, 0.31)),
-        (Ellipsoid(_point(1.195, -0.42), (0.19, 0.115, 0.27), along=(0.0, 0.30, 0.95)), 0.1),
-        *[(Ellipsoid(_point(1.11, -0.30, 0.2 * s), (0.055, 0.06, 0.07)), 0.08) for s in (1.0, -1.0)],
-        *[(Ellipsoid(_point(0.80, -0.42, 0.17 * s), (0.085, 0.115, 0.10)), 0.08) for s in (1.0, -1.0)],
-        *[(Ellipsoid(_point(0.88, -0.63, 0.14 * s), (0.14, 0.14, 0.21), along=(0.0, -0.848, 0.53)), 0.08)
+        Ellipsoid(_point(1.05, -0.50), (0.277, 0.278, 0.319)),
+        (Ellipsoid(_point(1.196, -0.466), (0.192, 0.119, 0.289), along=(0.0, 0.19, 0.98)), 0.1),
+        *[(Ellipsoid(_point(0.945, -0.464, 0.188 * s), (0.105, 0.137, 0.236), along=(0, 0.91, -0.42)), 0.09)
+          for s in (1.0, -1.0)],
+        *[(Ellipsoid(_point(0.934, -0.659, 0.142 * s), (0.137, 0.144, 0.255), along=(0.0, -0.962, 0.275)), 0.086)
           for s in (1.0, -1.0)],
     ], k=0.12).tag(REGIONS["body"])
 
     # The neck: a deep, tapering core at about 47 degrees under an arched crest.
-    core = Tube([_point(1.10, 0.54), _point(1.25, 0.70), _point(1.40, 0.84), _point(1.53, 0.95), _point(1.64, 1.04)],
-                [0.25, 0.215, 0.178, 0.152, 0.132], squash_axis=X_AXIS, squash=[0.76, 0.76, 0.78, 0.8, 0.84],
-                k=0.03)
-    crest_line = [(1.33, 0.28), (1.485, 0.46), (1.62, 0.66), (1.72, 0.86), (1.79, 1.01)]
+    core = Tube([_point(1.10, 0.52), _point(1.25, 0.658), _point(1.414, 0.776), _point(1.56, 0.89),
+                 _point(1.677, 0.985)],
+                [0.237, 0.21, 0.169, 0.139, 0.122], squash_axis=X_AXIS, squash=[0.8, 0.78, 0.8, 0.84, 0.85],
+                k=0.048)
+    crest_line = [(1.33, 0.28), (1.501, 0.458), (1.667, 0.643), (1.773, 0.843), (1.79, 1.01)]
     crest_radii = [0.10, 0.10, 0.09, 0.08, 0.07]
     crest = Tube(_crest_offsets(crest_line, [-r for r in crest_radii]), crest_radii, squash_axis=X_AXIS,
                  squash=0.9, k=0.03)
@@ -294,19 +298,27 @@ def design():
     head_shape = Union([
         Ellipsoid(head_point(0.11, -0.05), head_radii(0.125, 0.12, 0.15), along=HEAD_FORWARD),      # cranium
         Ellipsoid(head_point(0.15, 0.0), head_radii(0.12, 0.045, 0.13), along=HEAD_FORWARD),        # forehead
-        Ellipsoid(head_point(0.12, -0.18), head_radii(0.118, 0.15, 0.15), along=HEAD_FORWARD),      # jowls
-        RoundCone(head_point(0.20, -0.045), head_point(0.44, -0.055), *head_radii(0.102, 0.082),
-                  (X_AXIS, 0.82)),                                                                   # face
-        Ellipsoid(head_point(0.47, -0.08), head_radii(0.072, 0.078, 0.074), along=HEAD_FORWARD),    # muzzle
-        Ellipsoid(head_point(0.515, -0.104), head_radii(0.06, 0.038, 0.045), along=HEAD_FORWARD),   # upper lip
-        Ellipsoid(head_point(0.465, -0.14), head_radii(0.045, 0.032, 0.048), along=HEAD_FORWARD),   # chin
-        RoundCone(head_point(0.20, -0.225, 0.045), head_point(0.43, -0.13, 0.035), *head_radii(0.05, 0.034)),
-        RoundCone(head_point(0.20, -0.225, -0.045), head_point(0.43, -0.13, -0.035), *head_radii(0.05, 0.034)),
-        *[Ellipsoid(head_point(0.13, -0.005, 0.104 * s), head_radii(0.022, 0.026, 0.03), along=HEAD_FORWARD)
-          for s in (1.0, -1.0)],                                                                     # eyes
-        *[Ellipsoid(head_point(0.11, 0.026, 0.095 * s), head_radii(0.022, 0.013, 0.04), along=HEAD_FORWARD)
-          for s in (1.0, -1.0)],                                                                     # brows
-    ], k=0.045)
+        Ellipsoid(head_point(0.148, -0.142), head_radii(0.119, 0.122, 0.139), along=HEAD_FORWARD),
+        # A long, straight bridge, pinching in before the soft nose. The cheeks sit behind it.
+        RoundCone(head_point(0.19, -0.044), head_point(0.43, -0.048), *head_radii(0.094, 0.071),
+                  (X_AXIS, 0.84)),
+        *[Ellipsoid(head_point(0.165, -0.143, 0.065 * s), head_radii(0.068, 0.104, 0.12),
+                    along=HEAD_FORWARD) for s in (1.0, -1.0)],
+        *[RoundCone(head_point(0.186, -0.188, 0.047 * s), head_point(0.45, -0.128, 0.034 * s),
+                    *head_radii(0.052, 0.041)) for s in (1.0, -1.0)],
+        Ellipsoid(head_point(0.465, -0.078), head_radii(0.078, 0.089, 0.089), along=HEAD_FORWARD),
+        *[(Ellipsoid(head_point(0.473, -0.036, 0.059 * s), head_radii(0.027, 0.045, 0.049),
+                     along=HEAD_FORWARD), 0.014) for s in (1.0, -1.0)],
+        (Ellipsoid(head_point(0.523, -0.067), head_radii(0.068, 0.057, 0.043), along=HEAD_FORWARD), 0.016),
+        (Ellipsoid(head_point(0.491, -0.134), head_radii(0.057, 0.042, 0.06), along=HEAD_FORWARD), 0.023),
+        # The orbit has a bony upper rim and a ridge tapering down the face.
+        *[(Ellipsoid(head_point(0.145, -0.015, 0.109 * s), head_radii(0.023, 0.025, 0.038),
+                     along=HEAD_FORWARD), 0.012) for s in (1.0, -1.0)],
+        *[(Ellipsoid(head_point(0.127, 0.012, 0.098 * s), head_radii(0.028, 0.021, 0.049),
+                     along=HEAD_FORWARD), 0.016) for s in (1.0, -1.0)],
+        *[RoundCone(head_point(0.168, -0.067, 0.101 * s), head_point(0.31, -0.096, 0.068 * s),
+                    *head_radii(0.025, 0.015)) for s in (1.0, -1.0)],
+    ], k=0.034)
 
     # Small ears for the head, but the first thing a silhouette needs: up, a little forward and
     # out, leaf-shaped and cupped (thin front to back).
@@ -315,54 +327,59 @@ def design():
         base = _ear_base(side)
         direction = _ear_direction(side)
         across = _unit(np.array(Z_AXIS) - direction * direction[2])
-        ears.append(Tube([base, base + 0.07 * direction, base + 0.148 * direction], [0.044, 0.04, 0.01],
-                         squash_axis=across, squash=0.55, k=0.01))
+        ears.append(Tube([base, base + 0.079 * direction, base + 0.134 * direction,
+                          base + 0.161 * direction - 0.013 * across], [0.039, 0.045, 0.026, 0.009],
+                         squash_axis=across, squash=0.58, k=0.01))
     ears = Union(ears)
     for leaf in ears.leaves():
         leaf.ear = True
 
-    neck_skin = Union([(core, 0.0), (crest, 0.08), (head_shape, 0.07)])
+    neck_skin = Union([(core, 0.0), (crest, 0.08), (head_shape, 0.052)])
 
     # The mane: a ridge of hair on the crest and locks falling from it down both sides of the
     # neck, longest mid-neck, each laid on the skin.
     mane_line = [_point(y, z) for y, z in [(1.39, 0.35)] + crest_line[1:]]
-    root_line = _crest_offsets([(p[1], p[2]) for p in mane_line], [0.012] * 5)
-    ridge = Tube(root_line, [0.035, 0.05, 0.058, 0.058, 0.05], k=0.02)
+    root_line = _crest_offsets([(p[1], p[2]) for p in mane_line], [0.009] * 5)
+    ridge = Tube(root_line, [0.026, 0.042, 0.045, 0.042, 0.034], k=0.022)
     locks = []
-    count = 13
+    count = 17
     for index in range(count):
         t = 0.02 + 0.96 * index / (count - 1)
-        start = _along_polyline(root_line, t) + np.array([0.03, 0.0, 0.0])
-        length = (0.11 + 0.15 * math.sin(math.pi * t) ** 0.6) * (0.85 + 0.3 * _hash(index))
-        direction = (0.42, -1.0, -0.12 - 0.1 * _hash(index, 1.0))
-        locks.append(_laid_lock(neck_skin, start, direction, length, 0.042, 0.011))
-    mane = Displace(Union([ridge, *[(lock, 0.02) for lock in locks]], k=0.02), 0.006, _mane_locks)
+        length = (0.128 + 0.216 * math.sin(math.pi * t) ** 0.6) * (0.8 + 0.4 * _hash(index))
+        # Both sides of the field are needed when baking normals, paint and weights after mirroring.
+        for side in (-1.0, 1.0):
+            start = _along_polyline(root_line, t) + np.array([0.03 * side, 0.0, 0.0])
+            direction = (0.82 * side, -0.78, -0.27 - 0.23 * _hash(index, 1.0))
+            locks.append(_laid_lock(neck_skin, start, direction, length, 0.035, 0.007, stations=7,
+                                    lie=0.89, curl=np.array([-2.4 * side, -1.25, 0.27])))
+    mane = Displace(Union([ridge, *locks], k=0.008), 0.0035, _mane_locks)
 
     # The forelock falls from between the ears over the forehead toward the eyes.
-    forelocks = [_laid_lock(head_shape, head_point(-0.02, 0.085, x), HEAD_FORWARD - 0.25 * HEAD_UP, length,
-                            0.036, 0.01, stations=4)
-                 for x, length in ((0.0, 0.23), (0.028, 0.2), (-0.028, 0.2))]
-    forelock = Displace(Union([(lock, 0.015) for lock in forelocks]), 0.005, _mane_locks)
+    forelocks = [_laid_lock(head_shape, head_point(-0.012, 0.067, x), HEAD_FORWARD - 0.35 * HEAD_UP, length,
+                            0.025, 0.006, stations=6, lie=0.68, curl=np.array([5 * x, 0.0, 0.0]))
+                 for x, length in ((0.0, 0.183), (0.025, 0.153), (-0.025, 0.153), (0.044, 0.119), (-0.044, 0.119))]
+    forelock = Displace(Union(forelocks, k=0.009), 0.0025, _mane_locks)
 
     # The tail: the dock arches off the croup; the hair springs from its end full and falls in locks
     # that part toward their ends. Below the dock it hangs clear of the buttocks and the hocks (a
     # few centimetres behind them: hair welded to the skin would tear it as the tail lifts), so it
     # lifts and swishes on its own.
-    dock = Tube([_point(1.24, -0.72), _point(1.17, -0.83), _point(1.07, -0.875)], [0.065, 0.058, 0.05])
-    fall = Tube([_point(1.15, -0.865), _point(1.06, -0.95), _point(0.92, -1.015), _point(0.73, -1.035),
-                 _point(0.56, -1.04), _point(0.46, -1.04)], [0.058, 0.085, 0.104, 0.1, 0.084, 0.058],
-                squash_axis=Z_AXIS, squash=0.55, k=0.02)
+    dock = Tube([_point(1.223, -0.72), _point(1.17, -0.845), _point(1.07, -0.94)], [0.062, 0.067, 0.06])
+    fall = Tube([_point(1.17, -0.85), _point(1.075, -0.954), _point(0.93, -1.017), _point(0.73, -1.038),
+                 _point(0.57, -1.019), _point(0.42, -1.04)], [0.067, 0.091, 0.114, 0.122, 0.107, 0.071],
+                squash_axis=Z_AXIS, squash=0.8, k=0.028)
     tail_locks = []
-    for x, dz, end in ((0.02, -0.01, 0.27), (0.045, 0.015, 0.31), (0.05, -0.03, 0.36), (0.074, 0.0, 0.42),
-                       (0.028, -0.04, 0.3), (0.062, 0.02, 0.38)):
-        top = _point(0.86, -1.035 + dz, x * 0.6)
-        mid = _point(0.6, -1.045 + dz * 1.2, x * 0.9)
-        tip = _point(end, -1.048 + dz * 1.4, x * 1.25)
-        tail_locks.append(Tube([top, mid, tip], [0.05, 0.04, 0.009], squash_axis=Z_AXIS, squash=0.8, k=0.012))
-    hair = Displace(Union([fall, *[(lock, 0.025) for lock in tail_locks]]), 0.008, _tail_strands)
+    for x, dz, end in ((0.016, -0.025, 0.215), (0.05, 0.04, 0.31), (0.064, -0.059, 0.338), (0.099, 0.0, 0.369),
+                       (0.015, -0.073, 0.281), (0.05, -0.01, 0.254), (0.02, 0.061, 0.268), (0.086, 0.03, 0.42)):
+        for side in (-1.0, 1.0):
+            top = _point(0.901, -1.023 + dz, x * 0.78 * side)
+            mid = _point(0.57, -1.024 + dz * 1.12, x * side)
+            tip = _point(end, -1.068 + dz * 1.29, x * 1.09 * side)
+            tail_locks.append(Tube([top, mid, tip], [0.044, 0.041, 0.012], squash_axis=Z_AXIS, squash=0.87, k=0.009))
+    hair = Displace(Union([fall, *tail_locks], k=0.013), 0.0045, _tail_strands)
 
     neck = Union([
-        (core, 0.0), (crest, 0.08), (head_shape, 0.07), (ears, 0.025),
+        (neck_skin, 0.0), (ears, 0.019),
     ]).tag(REGIONS["neck"])
     for leaf in ears.leaves():
         leaf.ear = True
@@ -377,16 +394,16 @@ def design():
         feather.tag(REGIONS[name], hair=True)
         legs.append(Union([leg, (feather, 0.03)]))
     root = HalfSpace(Union([
-        (body, 0.0), (neck, 0.1), (mane, 0.045), (forelock, 0.02),
+        (body, 0.0), (neck, 0.12), (mane, 0.016), (forelock, 0.012),
         *[(leg, 0.07) for leg in legs], (tail, 0.025),
     ]), axis=1)
     landmarks = dict(
         muzzle=head_point(0.545, -0.08),
-        nostrils=[head_point(0.505, -0.045, 0.056 * s) for s in (1.0, -1.0)],
+        nostrils=[head_point(0.504, -0.047, 0.076 * s) for s in (1.0, -1.0)],
         mouth=head_point(0.53, -0.125),
-        eyes=[head_point(0.13, -0.005, 0.104 * s) for s in (1.0, -1.0)],
+        eyes=[head_point(0.145, -0.015, 0.11 * s) for s in (1.0, -1.0)],
         # The middle of each eye's surface (where the bulge stands out of the head).
-        eye_poles=[head_point(0.135, -0.003, 0.104 * s + 0.024 * s) for s in (1.0, -1.0)],
+        eye_poles=[head_point(0.145, -0.015, 0.132 * s) for s in (1.0, -1.0)],
         # The mane's roots run along the crest; the forelock's between the ears.
         mane_root=np.array(root_line),
         forelock_root=head_point(-0.02, 0.085),
@@ -406,7 +423,7 @@ def design():
             neckAxis=((1.195, 0.545), (1.745, 0.97)),
             headPlane=((1.86, 0.98), (1.48, 0.93)),
             # The tail from its root down to its end (heights).
-            tailSpan=(1.24, 0.27),
+            tailSpan=(1.24, 0.21),
         ),
     )
     return root, landmarks
@@ -547,7 +564,7 @@ def paint(shape, landmarks, positions, normals, parts, distances):
     hair = np.array([leaf.hair for leaf in leaves])
     leaf_parts = np.array([leaf.part for leaf in leaves])
     y = positions[:, 1]
-    hairiness = _smoothstep(0.012, -0.012, distances[:, hair].min(axis=1) - distances[:, ~hair].min(axis=1))
+    hairiness = _smoothstep(0.018, -0.009, distances[:, hair].min(axis=1) - distances[:, ~hair].min(axis=1))
     front = np.isin(parts, (REGIONS["frontLeft"], REGIONS["frontRight"]))
     hind = np.isin(parts, (REGIONS["hindLeft"], REGIONS["hindRight"]))
     points = np.where(front, _smoothstep(*landmarks["frontPoints"], y), 0.0)
@@ -564,10 +581,12 @@ def paint(shape, landmarks, positions, normals, parts, distances):
     hoof = legs * _smoothstep(*landmarks["coronet"], y)
     nostril = np.min([np.linalg.norm(positions - n, axis=1) for n in landmarks["nostrils"]], axis=0)
     lips = _smoothstep(0.075, 0.035, np.linalg.norm(positions - landmarks["mouth"], axis=1))
-    skin = np.maximum(_smoothstep(0.028, 0.012, nostril), lips * 0.85) * (parts == REGIONS["neck"])
+    velvet = _smoothstep(0.17, 0.059, np.linalg.norm(positions - landmarks["muzzle"], axis=1))
+    skin = np.maximum.reduce([_smoothstep(0.046, 0.022, nostril), lips * 0.92, velvet * 0.78])
+    skin *= (parts == REGIONS["neck"])
     # Hair moves the more freely the farther from where it grows.
     mane = _smoothstep(0.03, 0.2, _polyline_distance(positions, landmarks["mane_root"]))
-    fore = _smoothstep(0.04, 0.2, np.linalg.norm(positions - landmarks["forelock_root"], axis=1))
+    fore = _smoothstep(0.04, 0.28, np.linalg.norm(positions - landmarks["forelock_root"], axis=1))
     tail_top, tail_end = landmarks["rig"]["tailSpan"]
     along_tail = np.clip((tail_top - y) / (tail_top - tail_end), 0.0, 1.0)
     nearest = leaf_parts[np.argmin(distances, axis=1)]
@@ -607,7 +626,9 @@ def _root_weights(landmarks, positions, distances, leaves, parts):
         part = REGIONS[name]
         low, high = R["frontBand"] if name.startswith("front") else R["hindBand"]
         side = 1.0 if name.endswith("Left") else -1.0
-        own = (positions[:, 0] * side) > -0.02
+        # The flattened horn's distance grows slowly sideways. At the fetlock even the opposite
+        # end of the horse can win the distance test against the belly. Keep each limb in its quarter.
+        own = ((positions[:, 0] * side) > -0.02) & ((positions[:, 2] > 0) == name.startswith("front"))
         # (Soft over a wide margin: the skin must stretch over several vertices, not one edge.) Below
         # the elbow or the stifle the leg is free of the trunk, however near the belly it hangs.
         # (A function of the field alone, the same on both sides of where the regions part.)
@@ -776,9 +797,13 @@ def skin(landmarks, positions, distances, leaves, parts, triangles, smoothing=6)
     # one would stretch many times its length); each side's limbs stay on their own side.
     neighbours = _neighbours(count, triangles)
     rigid = W.copy()
-    for _ in range(smoothing):
-        W = 0.5 * W + 0.5 * np.stack([W[around].mean(axis=0) if len(around) else W[v]
-                                      for v, around in enumerate(neighbours)])
+    # Spread the stretch behind the elbow over more of the chest as the forearm reaches.
+    # Keep the extra passes local so the ears, jaw and lower joints retain their hinges.
+    armpit = _smoothstep(0.24, 0.105, np.hypot(y - 0.69, z - 0.33))[:, None]
+    for step in range(smoothing + 5):
+        mean = np.stack([W[around].mean(axis=0) if len(around) else W[v]
+                         for v, around in enumerate(neighbours)])
+        W += (mean - W) * (0.5 if step < smoothing else 0.5 * armpit)
     # (Below the elbows the legs keep their own joints' blends, and the horn of the hoof stays rigid on
     # its bone; a trace left far from its bone is dropped.)
     keep = _smoothstep(0.5, 0.66, y)[:, None]
@@ -799,6 +824,44 @@ def skin(landmarks, positions, distances, leaves, parts, triangles, smoothing=6)
     quantised[:, 0] += 255 - quantised.sum(axis=1)
     indices = np.where(quantised > 0, order, 0).astype(np.uint8)
     return indices, quantised.astype(np.uint8), rigged
+
+
+# -- swing animation ---------------------------------------------------------------------
+def swing_curves():
+    """Key a lift-to-landing action in Blender. Sample it for the motion solver's variable stride.
+
+    The carpus closes early. The toe trails it, then rolls out as the forearm reaches ahead.
+    Leave the approach to contact on a sloping tangent so the hoof is already pulling back.
+    """
+    import bpy
+
+    keys = {
+        "fold": [(0, 0), (3, 0.51), (8, 1), (12, 0.87), (18, 0.45), (22, 0.16), (24, 0)],
+        "knee": [(0, 0), (3, 0.46), (8, 1), (11, 0.92), (15, 0.48), (19, 0.05), (21, 0), (24, 0)],
+        "curl": [(0, 0), (4, 0.55), (9, 1), (12, 0.88), (16, 0.44), (21, 0), (24, 0)],
+        "reach": [(0, 0), (6, 0.08), (11, 0.48), (17, 0.93), (20, 1), (23, 0.39), (24, 0)],
+    }
+    controls = bpy.data.objects.new("Grainfields swing", None)
+    action = bpy.data.actions.new("Hoof swing")
+    try:
+        controls.animation_data_create().action = action
+        samples = {}
+        for channel, poses in keys.items():
+            path = '["%s"]' % channel
+            for frame, value in poses:
+                controls[channel] = float(value)
+                controls.keyframe_insert(data_path=path, frame=frame)
+            curve = action.fcurve_ensure_for_datablock(controls, path)
+            for point in curve.keyframe_points:
+                point.interpolation = 'BEZIER'
+                point.handle_left_type = point.handle_right_type = 'AUTO_CLAMPED'
+            curve.extrapolation = 'LINEAR'
+            curve.update()
+            samples[channel] = [round(float(curve.evaluate(frame)), 4) for frame in range(25)]
+        return samples
+    finally:
+        bpy.data.objects.remove(controls, do_unlink=True)
+        bpy.data.actions.remove(action)
 
 
 # -- posing (the runtime's skinning, for previews and checks) ------------------------------
@@ -851,9 +914,9 @@ class Horse:
 
     def measures(self):
         body = self.positions[self.parts == REGIONS["body"]]
-        # The withers: the highest coat (not the mane) over the shoulders.
+        # Stop at the base of the neck (neckBase), before the rising crest.
         coat = self.positions[(self.colors[:, 0] < 0.5) & (self.colors[:, 1] < 0.5)]
-        withers = coat[(coat[:, 2] > 0.15) & (coat[:, 2] < 0.35)]
+        withers = coat[(coat[:, 2] > 0.15) & (coat[:, 2] <= 0.29)]
         return dict(withersHeight=float(withers[:, 1].max()), bodyLength=float(np.ptp(body[:, 2])),
                     length=float(np.ptp(self.positions[:, 2])), height=float(self.positions[:, 1].max()))
 
@@ -889,6 +952,8 @@ def build(studio, voxel=VOXEL, target=TARGET_TRIANGLES):
     # The soles stand exactly on the ground.
     positions[positions[:, 1] < 5e-4, 1] = 0.0
     positions, triangles, seam = split_seam_chords(shape, positions, triangles, seam)
+    original = np.flatnonzero(~seam)
+    reflected = slice(len(positions), None)
     positions, triangles = mirror(positions, triangles, seam)
     grad = gradient(shape, positions)
     grad[positions[:, 0] == 0.0, 0] = 0.0
@@ -917,6 +982,14 @@ def build(studio, voxel=VOXEL, target=TARGET_TRIANGLES):
     parts, distances = regions(shape, landmarks, positions, triangles)
     colors, masks = paint(shape, landmarks, positions, normals, parts, distances)
     bones, weights, parts = skin(landmarks, positions, distances, shape.leaves(), parts, triangles)
+    # Match the mirror's four influences exactly. Around the seam two joints may tie for
+    # fourth place and independent rounding would give the flanks different deformations.
+    twins = np.array([BONE_INDEX[name[:-1] + ("R" if name.endswith("L") else "L")]
+                      if name.endswith(("L", "R")) else i for i, (name, _, _) in enumerate(BONES)])
+    bones[reflected] = twins[bones[original]]
+    weights[reflected] = weights[original]
+    colors[reflected] = colors[original]
+    masks[reflected] = masks[original]
     stats = dict(grid=[len(xs), len(ys), len(zs)], dense_vertices=len(dense), dense_triangles=len(dense_triangles),
                  half_triangles=decimated, vertices=len(positions), triangles=len(triangles), folds=folds,
                  mesh_normals=int(disagree.sum()), field_s=sampled - started, nets_s=netted - sampled,

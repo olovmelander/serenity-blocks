@@ -28,6 +28,23 @@ function live(sim, seconds, each = () => {}, from = 0) {
 const snapshot = (sim) => sim.horses.map((h) => [h.x, h.z, h.heading, h.speed, h.business]);
 
 describe('Grainfields herd: the band\'s life', () => {
+    it('opens with a mix of grazing and watching, each foal alongside its mother', () => {
+        for (const count of [6, 7, 8, 9]) {
+            const { horses } = createHerdSim({ count });
+            expect(horses.some((h) => h.business === 'graze')).toBe(true);
+            expect(horses.some((h) => h.business === 'look')).toBe(true);
+            const foals = horses.filter((h) => h.foal);
+            expect(foals).toHaveLength(count >= 8 ? 2 : 1);
+            for (const foal of foals) {
+                const mare = horses[foal.mother];
+                const gap = Math.hypot(mare.x - foal.x, mare.z - foal.z);
+                expect(gap).toBeGreaterThan(1.3);
+                expect(gap).toBeLessThan(3);
+                expect(Math.cos(foal.heading - mare.heading)).toBeGreaterThan(0.85);
+            }
+        }
+    });
+
     it('is the same band every time for a seed', () => {
         const a = createHerdSim({ count: 9 });
         const b = createHerdSim({ count: 9 });
