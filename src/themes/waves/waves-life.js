@@ -22,7 +22,7 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-    FLUKE_REACH, KINDS, NOSE_REACH, SPECIES, actAlive, actPose, dolphinPose, emptyPose, makeLeap, surfaceTimes,
+    FLUKE_REACH, GRAVITY, KINDS, NOSE_REACH, SPECIES, actAlive, actPose, dolphinPose, emptyPose, makeLeap, surfaceTimes,
     troughRow,
 } from './waves-acts.js';
 import { WavesAmbient } from './waves-ambient.js';
@@ -82,6 +82,7 @@ export class WavesLife {
         this._at = emptyPose();
         this._list = [];
         this._visits = [];
+        this.skipped = new WeakSet();
     }
 
     /** The bodies have arrived: build what draws them. */
@@ -98,6 +99,7 @@ export class WavesLife {
     reset() {
         this.rand = mulberry32(this.seed * 2749 + 1);
         this.acts.length = 0;
+        this.skipped = new WeakSet();
         this.airborne = 0;
         this.last = Number.NaN;
     }
@@ -110,7 +112,7 @@ export class WavesLife {
 
     /**
      * Send one dolphin over the water (the board's pod).
-     * @param {number} time   when it breaks the surface
+     * @param {number} time   earliest breach time, subject to the humpback's turn
      * @param {number} open   the barrel's opening (the water it leaves follows the wave)
      * @param {object} [o]
      * @param {number} [o.d]        metres ahead of the eye
@@ -118,10 +120,11 @@ export class WavesLife {
      * @param {number} [o.height]   metres its back rises above where it left the water
      * @param {string} [o.kind]     which dolphin; else mostly bottlenose
      * @param {string} [o.style]    how it flies (waves-acts.js LEAP_STYLES); else by its kind
+     * @param {{start:number, end:number}} [o.lane]   take-off and landing bearings in a travelling pod
      * @param {number} [o.lead]     seconds it has to come up before `time` (from deep all the same)
      */
     leap(time, open, {
-        d = null, hero = false, height = null, kind = null, style = null, turns = null, lead = undefined,
+        d = null, hero = false, height = null, kind = null, style = null, turns = null, lead = undefined, lane = null,
     } = {}) {
         const { rand } = this;
         const which = kind || (hero || rand() < 0.68 ? 'bottlenose' : 'spinner');
@@ -129,10 +132,12 @@ export class WavesLife {
         // It leaves the trough at the foot of the face (where the card does not hide it), heading
         // out from the wave and a little down the line.
         // (A hero leaves near the foot, so the sun's line is always further out than it starts.)
-        const row = troughRow(-0.7 - rand() * (hero ? 0.5 : 2.3), ahead);
+        const foot = -0.7 - rand() * (hero ? 0.5 : 2.3);
+        const row = troughRow(lane === null ? foot : this.eye.x - ahead * lane.start, ahead);
         const from = wavePoint(row, ahead, open);
         const rise = height ?? 1.5 + rand() * 1.3;
-        let vy = Math.sqrt(2 * 0.46 * rise);
+        let launch = time;
+        let vy = Math.sqrt(2 * GRAVITY * rise);
         let vx = -(0.95 + rand() * 0.5);
         let vz = (rand() - 0.35) * 0.5;
         if (hero) {
@@ -141,9 +146,20 @@ export class WavesLife {
             const topX = this.eye.x + this.sun.x * reach;
             const topY = this.eye.y + this.sun.y * reach;
             const climb = Math.max(1.2, topY - from.y - 0.1);
-            vy = Math.sqrt(2 * 0.46 * climb);
-            vx = (topX - from.x) / (vy / 0.46);
+            vy = Math.sqrt(2 * GRAVITY * climb);
+            const toApex = vy / GRAVITY;
+            vx = (topX - from.x) / toApex;
+            // A low sun shortens the flight. Wait for the whale to roll away
+            // before crossing the disc, so the two entries stay apart at dusk.
+            const whale = this.acts.find((act) => act.mode === 'breach');
+            if (whale) launch = Math.max(time, whale.t0 + whale.life * 0.54 - toApex);
             vz = 0.06;
+        } else if (lane) {
+            // Solve for a landing in the visible wedge. Even during a combo the
+            // last jump should come down in open water, short of the curtain.
+            const flight = (2 * vy) / GRAVITY;
+            const end = this.eye.x - (ahead - vz * flight) * lane.end;
+            vx = (end - from.x) / flight;
         }
         const roll = rand();
         let flown = style;
@@ -155,7 +171,7 @@ export class WavesLife {
         }
         return this.add(makeLeap({
             kind: which,
-            at: time,
+            at: launch,
             row,
             d: ahead,
             open,
@@ -187,11 +203,23 @@ export class WavesLife {
         return this.live() < this.count;
     }
 
+    occupied(visit, start) {
+        const { type } = visit;
+        if (type !== 'ride' && type !== 'whale' && type !== 'leap') return false;
+        for (const act of this.acts) {
+            if (act.t0 + act.life <= start || act.t0 > start + visit.life) continue;
+            if (type === 'ride') {
+                if (act.type === 'ride') return true;
+            } else if (act.type === 'leap' || act.type === 'whale') return true;
+        }
+        return false;
+    }
+
     /**
      * Everything in the water at `clock`. `onEvent(act, event, pose)` is called once for each
      * moment an act breaks the surface since the last frame (never across a seek).
      */
-    update(clock, open, onEvent) {
+    update(clock, open, onEvent, rideScale = 1) {
         const { fauna, drawn } = this;
         const from = this.last;
         const stepped = Number.isFinite(from) && clock >= from && clock - from < 2;
@@ -213,7 +241,19 @@ export class WavesLife {
         for (let i = 0; i < this.acts.length; i += 1) list.push(this.acts[i]);
         if (this.ambient) {
             const visits = this.ambient.actsAt(clock, this._visits);
-            for (let i = 0; i < visits.length; i += 1) list.push(visits[i]);
+            // Decide once, before the first frame of an ambient act. A scheduled
+            // leap or breach owns the opening, and a passing animal finishes
+            // its dive even if a clear comes in partway through.
+            for (let i = 0; i < visits.length; i += 1) {
+                const act = visits[i];
+                const start = act.t0 - (act.lead || 0);
+                if (start > clock || this.skipped.has(act)) continue;
+                if ((!stepped || start > from) && this.occupied(act, start)) {
+                    this.skipped.add(act);
+                    continue;
+                }
+                list.push(act);
+            }
         }
 
         KINDS.forEach((kind) => {
@@ -236,7 +276,7 @@ export class WavesLife {
                 }
             }
             if (!actAlive(act, t)) continue;
-            const pose = actPose(act, clock, open, this._pose);
+            const pose = actPose(act, clock, open, this._pose, rideScale);
             if (!(pose.metres > 0)) continue;
             const slot = drawn[act.kind];
             if (slot >= this.capacity[act.kind]) continue;
