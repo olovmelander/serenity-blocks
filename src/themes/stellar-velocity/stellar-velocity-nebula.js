@@ -137,7 +137,7 @@ export function createCanyon(u, {
      * along the course: the walls are streamers, not puffs.
      */
     const frame = (p) => {
-        const turn = u.twist.mul(p.z.negate());
+        const turn = u.twist.mul(p.z.negate()).add(u.drift.x);
         const c = cos(turn);
         const s = sin(turn);
         return vec3(
@@ -172,30 +172,26 @@ export function createCanyon(u, {
         // Forward scatter: how nearly this ray looks into the sun.
         const cosSun = max(ray.z.negate(), 0.0).toVar();
         const toward = pow(cosSun, 12.0).mul(0.85).add(cosSun.mul(cosSun).mul(0.15)).toVar();
-        // A different start per pixel hides the steps. An ordered 4 × 4 pattern: every 2 × 2 block
-        // of the target holds four starts spread over the whole step, and the backdrop's tent (a
-        // [1 2 1] filter) cancels that part exactly. Interleaved gradient noise ran on in one
-        // direction from row to row and sliced the cloud's edges into combs; a plain hash is sand.
-        const cell = floor(screenCoordinate.xy).toVar();
-        const lo2 = cell.mod(2.0);
-        const hi2 = floor(cell.mul(0.5)).mod(2.0);
-        const bayer = lo2.x.mul(2.0).add(lo2.y.mul(3.0)).mod(4.0).mul(4.0)
-            .add(hi2.x.mul(2.0).add(hi2.y.mul(3.0)).mod(4.0));
-        const jitter = bayer.add(0.5).div(16.0).toVar();
+        // Four strata in each 2x2 square, exactly cancelled by canyonSoft's half-texel taps.
+        // A second, 4x4 order survived those taps as a diamond grid along the silhouette.
+        const cell = floor(screenCoordinate.xy).mod(2.0);
+        const jitter = cell.x.mul(2.0).add(cell.y.mul(3.0)).mod(4.0).add(0.5)
+            .mul(0.25)
+            .toVar();
         // What the sun makes of the canyon's whole length: far cloud is taken by it, dim
         // away from the sun and bright round it.
         // The glow at full strength: the hue the gas answers a front in.
         const glowTone = u.glow.div(max(max(u.glow.x, u.glow.y), max(u.glow.z, 1e-3))).mul(1.15).toVar();
         const haze = u.deep.mul(0.035).add(u.glow.mul(0.05))
-            .add(u.glow.mul(toward.mul(0.75)))
-            .add(mix(u.accent, u.sunCol, 0.5).mul(toward.mul(toward).mul(toward).mul(0.28)))
+            .add(u.glow.mul(toward.mul(0.24)))
+            .add(mix(u.accent, u.sunCol, 0.5).mul(toward.mul(toward).mul(toward).mul(0.105)))
             .toVar();
 
         // Cloud only stands between the open channel and the canyon's outer edge, so a ray is
         // walked from where it leaves the one to where it leaves the other: every step then
         // takes it the same share further from the course, whichever way it looks.
         const aside = max(length(ray.xy), 0.004).toVar();
-        const t0 = clamp(float(clear * 0.5 - 0.2).div(aside), near, reach * 0.45).toVar();
+        const t0 = clamp(u.region.x.mul(wall * 0.35).sub(0.2).div(aside), near, reach * 0.45).toVar();
         const t1 = min(float(outer).div(aside), reach).toVar();
         const ratio = pow(t1.div(t0), 1 / march).toVar();
 
@@ -317,14 +313,14 @@ export function createCanyon(u, {
                     // The gas is lit from behind: what the sun reaches burns in the glow, the more
                     // the nearer the ray looks into the sun (the walls seen side-on are dark);
                     // what it does not is the nebula's own shade, lit only by the gas round it.
-                    const phase = cosSun.mul(cosSun).mul(0.45).add(toward.mul(1.1)).add(0.1);
+                    const phase = cosSun.mul(cosSun).mul(0.26).add(toward.mul(1.0)).add(0.07);
                     const sunlit = glowS.mul(lit.mul(phase)).mul(1.35);
                     const hot = smoothstep(0.3, 0.85, base.a).toVar();
-                    const shaded = deepS.mul(float(1.0).sub(lit).mul(0.09).add(0.026)).mul(hot.mul(1.2).add(0.35));
+                    const shaded = deepS.mul(float(1.0).sub(lit).mul(0.036).add(0.013)).mul(hot.mul(1.2).add(0.35));
                     // Ionised gas glows by itself: where the slow field runs hot in the glow, where
                     // it runs cool in the shade's colour, so the walls are zoned like a nebula. (Not
                     // in the third colour: laid over the glow, a complement greys it.)
-                    const own = mix(deepS.mul(1.3), glowS, hot).mul(hot.mul(0.085).add(0.028));
+                    const own = mix(deepS.mul(1.3), glowS, hot).mul(hot.mul(0.055).add(0.009));
                     // The sun's own light, scattered forward by the gas it reaches most, in the
                     // third colour: the canyon is warm round the sun and cool away from it.
                     const silver = mix(accentS, u.sunCol, 0.3).mul(lit.mul(lit).mul(lit)).mul(toward)
@@ -335,7 +331,7 @@ export function createCanyon(u, {
                     // The threads glow in the glow, whiter where the sun reaches them.
                     const strands = threads
                         ? mix(glowS, u.sunCol.mul(0.7), lit.mul(0.35)).mul(threads)
-                            .mul(lit.mul(0.6).add(0.15))
+                            .mul(lit.mul(0.6).add(0.052))
                             .mul(0.55)
                         : vec3(0.0);
                     // The ionisation front: where the sun's light still reaches gas that is thin
@@ -418,7 +414,7 @@ export function createCanyon(u, {
             });
         });
         // In a jump there is no canyon: we have left it.
-        const there = float(1.0).sub(u.jump.mul(0.97));
+        const there = float(1.0).sub(u.jump);
         const light = col.mul(there);
         const through = mix(float(1.0), trans, there);
         if (!u.floatTarget) return vec4(sqrt(clamp(light.div(CANYON_CODE_PEAK), 0.0, 1.0)), through);
@@ -462,6 +458,46 @@ export function createCanyon(u, {
             .mul(0.25);
     };
 
+    // The thin turbulent skin of the gas. Intersect the canyon in its own moving frame.
+    // These reads need a pixel footprint, so do them once here, outside the volume loop.
+    const skin = (ray, off, canyon) => {
+        const side = max(length(ray.xy), 0.06);
+        const depth = ray.z.negate().mul(2.65).div(side).toVar();
+        const angle = atan(ray.y, ray.x).add(u.drift.x).add(u.twist.mul(depth)).div(TAU);
+        const course = depth.add(u.travel).sub(u.shift.z).div(tile * stretch);
+        const place = vec2(angle.mul(4.0).add(u.shift.x), course.add(u.shift.y)).toVar();
+        const lod = clamp(float(0.45).div(side).log2().add(u.warp.mul(1.5)), 0.0, 3.0).toVar();
+        const body = u.fbmLod(place, lod).toVar();
+        const flow = place.add(body.rg.sub(0.5).mul(0.24)).toVar();
+        const roll = u.fbmLod(flow.mul(vec2(2.0, 1.0)).add(body.ba.mul(0.14)), lod).toVar();
+        const lace = u.fbmLod(flow.mul(vec2(5.0, 3.0)).add(roll.rg.mul(0.43)), lod).toVar();
+        const grain = detail ? u.fbmLod(place.mul(vec2(17, 26)).add(lace.ba.mul(0.68)), lod).r : lace.g;
+        const clouds = body.g.mul(0.28).add(roll.r.mul(0.25)).add(lace.b.mul(0.25)).add(grain.mul(0.22))
+            .toVar();
+        const fire = smoothstep(0.31, 0.72, clouds).toVar();
+        const fold = roll.a.add(lace.r.sub(0.5).mul(0.28)).add(grain.sub(0.5).mul(0.11)).toVar();
+        const torn = smoothstep(0.25, 0.76, body.b.add(lace.g.sub(0.5).mul(0.6)));
+        const fibre = exp(fold.sub(0.5).abs().mul(-46.0)).mul(torn).mul(u.region.w);
+        const dust = smoothstep(0.41, 0.59, fold).mul(u.region.z.mul(0.49));
+        const shadow = float(1.0).sub(min(dust, 0.87)).mul(fire.mul(fire).mul(2.65).add(0.095));
+        const old = float(1.0).sub(smoothstep(u.wave.sub(WAVE_EDGE), u.wave.add(WAVE_EDGE), depth));
+        const hot = mix(u.dust, u.dustOld, old);
+        const cool = mix(u.glow, u.glowOld, old);
+        const tint = smoothstep(0.55, 0.79, body.a.add(roll.g.sub(0.5).mul(0.36)).add(u.drift.y.mul(0.16)));
+        const edge = smoothstep(0.13, 0.35, off);
+        const lamina = float(1.0).sub(canyon.a).mul(0.85).add(torn.mul(0.37))
+            .mul(edge)
+            .toVar();
+        const light = canyon.rgb.toVar();
+        const peak = max(max(light.r, light.g), light.b);
+        const dye = mix(cool, hot, tint);
+        const lit = mix(light, hot.mul(peak), tint.mul(0.93));
+        const sparks = fire.mul(fire).mul(fire).mul(fire);
+        const burn = mix(dye, u.sunCol, sparks.mul(0.24));
+        const laceLight = burn.mul(fibre.mul(0.16).add(sparks.mul(0.56))).mul(lamina).mul(u.breath);
+        return vec4(lit.mul(shadow).add(laceLight), canyon.a);
+    };
+
     const backdropFn = Fn(() => {
         const st = screenUV;
         const seenRay = svViewRay(u, st).toVar();
@@ -477,10 +513,13 @@ export function createCanyon(u, {
         const around = atan(trueRay.y, trueRay.x).div(TAU);
         const far = u.fbm(vec2(around.mul(2.0), trueRay.z.mul(0.7)));
         // A few faint clouds of the nebula's own colours, far beyond the canyon.
-        const sky = u.skyCol.mul(far.r.mul(1.6).add(0.7))
+        const sky = u.skyCol.mul(far.r.mul(0.95).add(0.24))
             .add(u.deep.mul(smoothstep(0.52, 0.9, far.g).mul(0.022)))
             .add(u.glow.mul(smoothstep(0.6, 0.95, far.b).mul(0.012)))
             .toVar();
+        // A broken stream of distant suns. Its knots stay fixed on the sky
+        // while gas and nearby particles slide across them at different speeds.
+        const cluster = smoothstep(0.4, 0.83, far.g.add(far.a.sub(0.5).mul(0.55))).toVar();
         const stars = vec3(0.0).toVar();
         const bow = svStarbow(svBowShift(seen, beta)).toVar();
         const tinted = smoothstep(0.04, 0.5, beta);
@@ -499,6 +538,7 @@ export function createCanyon(u, {
         // Light piles up ahead and thins out behind.
         // At speed the far stars are squeezed into a haze of points: they give way to the
         // near stars' trails and to the starbow.
+        stars.mulAssign(cluster.mul(2.25).add(0.66));
         stars.mulAssign(clamp(factor, 0.5, 2.0).mul(float(1.0).sub(smoothstep(0.08, 0.6, beta).mul(0.88))));
         // Starlight too faint and too many to count: at speed it is the starbow itself.
         // A soft ring of it stands round the sun, every band in its place.
@@ -507,20 +547,23 @@ export function createCanyon(u, {
 
         // ── The sun ──
         const off = sqrt(max(float(2.0).sub(seen.mul(2.0)), 0.0)).toVar(); // radians off the course, about
-        const disc = exp(off.mul(off).mul(-12000.0)).mul(70.0);
-        const halo = float(1.0).div(float(1.0).add(off.mul(off).mul(1400.0))).mul(0.9);
-        const air = float(1.0).div(float(1.0).add(off.mul(off).mul(30.0))).mul(0.03);
+        const disc = exp(off.mul(off).mul(-14000.0)).mul(85.0);
+        const halo = float(1.0).div(float(1.0).add(off.mul(off).mul(1650.0))).mul(0.62);
+        const air = float(1.0).div(float(1.0).add(off.mul(off).mul(56.0))).mul(0.011);
         // Its corona: fine rays round the disc, turning slowly, reaching out a few degrees (and
         // read only there: past them it has faded to nothing).
         const corona = float(0.0).toVar();
         If(off.lessThan(0.22), () => {
             const about = atan(seenRay.y, seenRay.x).div(TAU);
-            const fan = u.fbmLod(vec2(about.mul(11.0).add(u.time.mul(0.003)), off.mul(1.5).sub(u.time.mul(0.01))), 0);
-            const rays = pow(fan.r, 3.0).mul(1.8).add(pow(fan.g, 6.0).mul(2.4)).add(0.4);
-            const fade = float(1.0).sub(smoothstep(0.12, 0.22, off));
-            corona.assign(rays.mul(float(1.0).div(float(1.0).add(off.mul(off).mul(1800.0)))).mul(fade).mul(0.24));
+            const wind = u.time.mul(u.drift.w);
+            const fan = u.fbmLod(vec2(about.mul(5.0).add(wind.mul(0.008)), off.mul(1.8).sub(wind.mul(0.07))), 1);
+            const rays = pow(fan.r, 4.0).mul(3.2).add(pow(fan.g, 7.0).mul(4.4)).add(0.08);
+            const fine = u.fbmLod(vec2(about.mul(23.0).add(fan.b.mul(0.32)), off.mul(2.0).sub(wind.mul(0.15))), 1);
+            const plasma = rays.mul(fine.a.mul(1.5).add(0.3)).add(pow(fine.b, 6.0).mul(1.7));
+            const fade = float(1.0).sub(smoothstep(0.09, 0.22, off));
+            corona.assign(plasma.mul(exp(off.mul(-29.0))).mul(fade).mul(1.75));
         });
-        const sun = u.sunCol.mul(disc.add(halo)).add(mix(u.sunCol, u.glow.mul(2.0), 0.35).mul(corona))
+        const sun = u.sunCol.mul(disc.add(halo)).add(mix(u.sunCol, u.glow.mul(2.0), 0.7).mul(corona))
             .add(mix(u.sunCol, u.glow.mul(2.0), 0.5).mul(air))
             .mul(u.sunGain);
 
@@ -538,38 +581,80 @@ export function createCanyon(u, {
                 flare.addAssign(c.rgb.mul(a.z.mul(edge.add(inner))));
             });
         }
-        const canyon = canyonSoft(st).toVar();
+        // The channel is dark between the sun and the first billows. Its uneven,
+        // breathing rim moves with the heading and stands farther out in a clearing.
+        const gasRay = svTrueRay(seenRay, u.warp.mul(CANYON_WARP)).toVar();
+        const raw = canyonSoft(st).toVar();
+        const skinLight = skin(gasRay, off, raw);
+        const rimUv = vec2(atan(gasRay.y, gasRay.x).div(TAU).mul(3.0), u.travel.div(tile * stretch));
+        const rimNoise = u.fbmLod(rimUv.add(vec2(u.drift.x, off)), 1.0);
+        const hole = u.region.x.mul(0.156).add(rimNoise.b.sub(0.5).mul(0.20)).add(u.drift.y.mul(0.035));
+        const opening = smoothstep(hole.mul(0.62), hole.mul(1.24), off);
+        const canyon = mix(vec4(0.0, 0.0, 0.0, 1.0), skinLight, opening).toVar();
         const behind = sky.add(stars.add(hush).mul(u.breath)).add(sun.mul(u.breath.mul(0.8).add(0.2))).add(flare);
-        const out = behind.mul(canyon.a).add(canyon.rgb).toVar();
+        const out = behind.mul(canyon.a).add(canyon.rgb.mul(float(1).sub(min(u.crown, 1).mul(0.52)))).toVar();
+        // Sparse young stars on the near side of the veil. A bright core with
+        // two thin rays fades well inside its own cell on either backend.
+        if (skyLayers > 1) {
+            const skyPlane = seenRay.xy.div(float(1.0).add(seen).max(0.6)).mul(52.0).add(82.0);
+            const seed = svHash23(floor(skyPlane));
+            If(seed.z.greaterThan(0.935), () => {
+                const delta = fract(skyPlane).sub(0.5).sub(seed.xy.sub(0.5).mul(0.55)).toVar();
+                const d = length(delta);
+                const r = max(0.026, u.pixelAngle.mul(17));
+                const heart = exp(dot(delta, delta).div(r.mul(r)).negate());
+                const cross = exp(min(delta.x.abs(), delta.y.abs()).mul(-68.0)).mul(exp(d.mul(-14)));
+                const shine = sin(u.time.mul(1.45).add(seed.x.mul(TAU))).mul(0.26).add(0.74);
+                const power = smoothstep(0.935, 1.0, seed.z).mul(shine).mul(u.breath).mul(float(1.0).sub(tinted));
+                const glow = heart.mul(2.7).add(cross.mul(0.6)).add(exp(d.mul(-17.0)).mul(0.18));
+                out.addAssign(mix(vec3(1.0, 0.57, 0.26), u.starTint, seed.y).mul(power).mul(glow)
+                    .mul(float(1.0).sub(smoothstep(0.13, 0.22, d))));
+            });
+        }
 
         // ── The jump: a tunnel of light running out of the sun ──
         If(u.jump.greaterThan(0.002), () => {
-            const round = atan(seenRay.y, seenRay.x).div(TAU);
+            const crown = min(u.crown, 1.0).toVar();
+            const run = u.jumpClock;
+            // Under a perfect clear the lanes wind around the heading. Curvature
+            // levels off outside the mouth, keeping peripheral motion readable.
+            const curl = off.mul(1.9).add(0.18).log2().mul(crown.mul(0.074).add(0.022));
+            const round = atan(seenRay.y, seenRay.x).div(TAU)
+                .add(curl.add(run.mul(crown.mul(0.066).add(0.012))).mul(u.drift.w)).toVar();
             // How far off the course, as a depth down the tunnel: its mouth is the sun.
             const down = float(1.0).div(max(off, 0.02));
-            const run = u.jumpClock;
-            const a1 = u.fbmLod(vec2(round.mul(3.0), down.mul(0.045).add(run.mul(0.9))), 0);
-            const a2 = u.fbmLod(vec2(round.mul(9.0).add(0.37), down.mul(0.11).add(run.mul(1.7))), 0);
-            const a3 = u.fbmLod(vec2(round.mul(24.0).add(0.71), down.mul(0.2).add(run.mul(2.6))), 1);
+            const a1 = u.fbmLod(vec2(round.mul(3.0), down.mul(0.045).add(run.mul(0.35))), 0);
+            const a2 = u.fbmLod(vec2(round.mul(9.0).add(0.37), down.mul(0.11).add(run.mul(0.81))), 0);
+            const a3 = u.fbmLod(vec2(round.mul(24.0).add(0.71), down.mul(0.2).add(run.mul(1.67))), 1);
             const ropes = pow(clamp(a1.r.mul(0.6).add(a2.g.mul(0.4)), 0.0, 1.0), 4.0);
             const threads = pow(a3.b, 8.0).mul(a2.r.add(0.3));
             // Wider off the course: the walls of the tunnel are near us.
             const wallness = smoothstep(0.0, 0.9, off);
             // The tunnel is made of the nebula we left: its two glows in broad lanes round the
             // course, its third colour in streaks, and starlight in the threads.
-            const lane = mix(u.glow, u.deep.mul(1.5), smoothstep(0.38, 0.62, a1.b)).mul(3.2);
+            const lane = mix(u.glow, u.deep, smoothstep(0.36, 0.64, a1.b)).mul(2.45);
             // A perfect clear crowns the jump: the mouth flares, the threads burn gold, and the
             // streaks of the third colour become lanes of the crown's gold, wider, beside the
             // nebula's own (laid over its lanes, gold would grey them).
-            const crown = min(u.crown, 1.0);
             const streak = smoothstep(mix(float(0.62), float(0.5), crown), mix(float(0.86), float(0.7), crown), a2.b);
-            const tint = mix(lane, mix(u.accent.mul(1.8), vec3(...CROWN_FIRE).mul(3.0), crown), streak);
-            const mouth = u.sunCol.mul(float(1.0).div(float(1.0).add(off.mul(off).mul(220.0)))).mul(1.5)
-                .add(u.glow.mul(float(1.0).div(float(1.0).add(off.mul(off).mul(12.0)))).mul(0.55))
-                .mul(crown.mul(1.1).add(1.0));
-            const thread = mix(tint, mix(u.sunCol, vec3(...CROWN_FIRE), crown), crown.mul(0.3).add(0.6));
-            const walls = tint.mul(ropes.mul(2.4)).add(thread.mul(threads.mul(crown.mul(6.0).add(6.0))))
-                .mul(wallness.mul(0.92).add(0.08));
+            const gold = vec3(1.0, 0.36, 0.045);
+            const tint = mix(lane, mix(u.dust.mul(2.1), gold.mul(3.7), crown), streak);
+            const heart = mix(u.glow, gold, crown);
+            const eye = float(1).div(float(1).add(off.mul(off).mul(1700)));
+            const mouth = mix(u.sunCol, vec3(...CROWN_FIRE), crown).mul(eye.mul(4.5))
+                .add(heart.mul(exp(off.mul(-8.0))).mul(0.76));
+            // Four twisting ridges, one for each line. At the crown they split
+            // into eight gilded strands with a white filament on the leading edge.
+            const crest = round.mul(TAU * 4).add(a1.a.mul(0.66));
+            const seam = mix(cos(crest), cos(crest.mul(2)), crown);
+            const silk = exp(seam.sub(1.0).mul(18.0)).mul(a2.a.add(0.18));
+            const edge = exp(seam.sub(1.0).mul(170.0)).mul(a3.g);
+            const ribbon = mix(u.glow, gold, crown).mul(silk.mul(1.24))
+                .add(mix(u.accent, vec3(...CROWN_FIRE), crown).mul(edge.mul(2.6)));
+            const thread = mix(tint, mix(u.sunCol, vec3(...CROWN_FIRE), crown), crown.mul(0.37).add(0.44));
+            const walls = tint.mul(ropes.mul(1.92)).add(thread.mul(threads.mul(crown.mul(5.0).add(7.0))))
+                .mul(wallness.mul(0.94).add(0.06))
+                .add(ribbon.mul(smoothstep(0.04, 0.32, off)));
             out.assign(mix(out, walls.add(mouth), u.jump));
         });
         return vec4(max(out, vec3(0.0)), 1.0);
@@ -585,11 +670,16 @@ export function createCanyon(u, {
     const part = svPart('StellarVelocityBackdrop', geometry, backdrop, -100);
 
     part.pass = { quad, material };
+    // When the tunnel covers the sky, the pass always produces black with full
+    // transmission. Paint that once so nearby stars and beacons still sample a
+    // valid texture, then spare the march until the first frame of the exit.
+    let tunnelPainted = false;
     /** Size the target for a drawing buffer and a tier's scale. Returns true if it was rebuilt. */
     part.resize = (bufferWidth, bufferHeight, scale) => {
         const w = Math.max(2, Math.round(bufferWidth * scale));
         const h = Math.max(2, Math.round(bufferHeight * scale));
         if (target.width === w && target.height === h) return false;
+        tunnelPainted = false;
         target.dispose();
         target = svTarget(w, h, 'stellar-velocity-canyon-target', u.floatTarget);
         u.targetTex.value = target.texture;
@@ -599,10 +689,13 @@ export function createCanyon(u, {
     /** Paint the canyon for this frame (the camera uniforms must be current). */
     part.render = (renderer) => {
         if (!renderer || typeof renderer.setRenderTarget !== 'function') return false;
+        const tunnel = u.jump.value === 1;
+        if (tunnel && tunnelPainted) return false;
         const previous = typeof renderer.getRenderTarget === 'function' ? renderer.getRenderTarget() : null;
         renderer.setRenderTarget(target);
         quad.render(renderer);
         renderer.setRenderTarget(previous);
+        tunnelPainted = tunnel;
         return true;
     };
     part.target = () => target;

@@ -182,7 +182,7 @@ const captureThemes = [
     ['stellar-drift', 'stellarDrift', 'Stellar Drift',
         'space, boulders, shards, heroes, motes, sparks, meteors, heads'],
 
-    ['stellar-velocity', 'stellarVel', 'Stellar Velocity', 'canyon, stars, motes, beacons, hoops, shocks, helix, bolts'],
+    ['stellar-velocity', 'stellarVel', 'Stellar Velocity', 'canyon, stars, motes, beacons, hoops, shocks, helix, bolts, streamers'],
 
     ['stillwater',
         'stillwater',

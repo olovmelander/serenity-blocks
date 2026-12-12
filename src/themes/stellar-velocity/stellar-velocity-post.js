@@ -5,9 +5,9 @@
  * selects what blooms; no MSAA: nothing in it has a hard edge), one bloom chain (Medium and up)
  * and ONE full-screen pass:
  *
- *   the rush (the picture drawn out along the lines that run from the sun, more the faster we
- *   go: a zoom's motion blur) → lens fringe (a radial chromatic split that widens toward the
- *   corners, at speed and on a kick) → calm zones (what shows through the translucent board
+ *   lens fringe (a radial chromatic split that widens toward the corners, at speed and on
+ *   a kick) → the rush (zoom blur radiating from the sun, growing with speed)
+ *   → calm zones (what shows through the translucent board
  *   card and HUD is soft-clipped and its bloom attenuated) → bloom → sun shafts (the bloom
  *   dragged out of the sun, so its light comes down the canyon between the clouds) → exposure
  *   and the event flash, in the colour of what made it → "starlight filmic" tone map (hue
@@ -37,6 +37,7 @@ import {
     screenCoordinate,
     screenUV,
     select,
+    sin,
     smoothstep,
     step,
     uniform,
@@ -87,7 +88,7 @@ export const CALM_RECTS_MAX = 5;
 
 /** The starburst's rays round the sun, and the halo ring's radius (screen heights). */
 const STARBURST_RAYS = 120;
-const HALO_R = 0.19;
+const HALO_R = 0.163;
 /** How far from the sun (screen heights) the burst and the ring are read: past it both are gone. */
 const STARBURST_REACH = 0.45;
 /**
@@ -225,12 +226,29 @@ export class StellarVelocityPost {
 
             // ── The rush: the picture drawn out along the lines from the sun ──
             const S = vec3(sceneColor.sample(st).rgb).toVar();
+            // Split the central sample before accumulating the zoom blur. Replacing
+            // two channels afterwards cuts a hard ellipse into curved jump lanes.
+            // ── Lens fringe: wider toward the corners, at speed, on a kick ──
+            if (look.fringe) {
+                const r2 = fromCentre.dot(fromCentre);
+                const fringe = r2.mul(float(0.0013).add(this.uRush.mul(0.0024))).add(this.uKick.mul(0.0015))
+                    .mul(float(1.0).sub(calm));
+                If(fringe.greaterThan(2e-4), () => {
+                    const spread = fromCentre.mul(fringe);
+                    const split = vec3(
+                        sceneColor.sample(st.sub(spread)).level(0).r,
+                        S.g,
+                        sceneColor.sample(st.add(spread)).level(0).b,
+                    );
+                    S.assign(mix(S, split, smoothstep(0.0002, 0.001, fringe).mul(0.48)));
+                });
+            }
             if (rushTaps > 0) {
                 const rush = this.uRush.mul(float(1.0).sub(calm.mul(0.85))).toVar();
                 If(rush.greaterThan(0.004), () => {
-                    // Nothing moves at the sun itself; out at the edge a point covers a tenth
+                    // Nothing moves at the sun itself; out at the edge a point covers about 7%
                     // of its way to it in a shutter's time.
-                    const reach = rush.mul(0.1).mul(smoothstep(0.0, 0.5, dist));
+                    const reach = rush.mul(0.067).mul(smoothstep(0.0, 0.5, dist));
                     const sum = vec3(S).toVar();
                     let total = 1;
                     for (let i = 0; i < rushTaps; i++) {
@@ -243,25 +261,10 @@ export class StellarVelocityPost {
                 });
             }
 
-            // ── Lens fringe: wider toward the corners, at speed, on a kick ──
-            if (look.fringe) {
-                const r2 = fromCentre.dot(fromCentre);
-                const fringe = r2.mul(float(0.0035).add(this.uRush.mul(0.008))).add(this.uKick.mul(0.004))
-                    .mul(float(1.0).sub(calm));
-                If(fringe.greaterThan(2e-4), () => {
-                    const spread = fromCentre.mul(fringe);
-                    S.assign(vec3(
-                        sceneColor.sample(st.sub(spread)).level(0).r,
-                        S.g,
-                        sceneColor.sample(st.add(spread)).level(0).b,
-                    ));
-                });
-            }
-
-            // What shows through the card is soft-clipped (hue-preserving).
+            // Keep the board backing dark even when a jump fills the frame.
             const m = max(svMax3(S), 1e-5);
-            const clipped = S.mul(min(m, min(float(0.16).add(m.mul(0.08)), 0.5)).div(m));
-            S.assign(mix(S, clipped, calm.mul(0.9)));
+            const clipped = S.mul(min(m.mul(0.58), float(0.085)).div(m));
+            S.assign(mix(S, clipped, calm));
 
             // ── Bloom and the sun's shafts ──
             const glare = vec3(0.0).toVar();
@@ -283,7 +286,7 @@ export class StellarVelocityPost {
                     const reach = float(1.0).sub(smoothstep(0.0, 1.25, dist));
                     glare.addAssign(rays.mul(1 / total).mul(this.uRays).mul(reach).mul(1.6));
                 }
-                glare.mulAssign(float(1.0).sub(calm.mul(0.86)));
+                glare.mulAssign(float(1.0).sub(calm.mul(0.96)));
             }
             if (look.glint) {
                 // ── The sun through the lens: four thin spikes and an anamorphic streak ──
@@ -306,9 +309,13 @@ export class StellarVelocityPost {
                         spikes.addAssign(exp(across.div(width).negate()).mul(exp(along.mul(-9.0))).div(along.mul(60.0).add(1.0)));
                     }
                     const ax = abs(d.x);
-                    const streak = exp(abs(d.y).mul(-520.0)).mul(exp(ax.mul(-4.2))).div(ax.mul(8.0).add(1.0));
+                    const streak = exp(abs(d.y).mul(-620.0)).mul(exp(ax.mul(-2.6))).div(ax.mul(5.5).add(1.0));
                     // A broad, faint second streak: the lens's anamorphic bloom.
-                    const veilStreak = exp(abs(d.y).mul(-55.0)).mul(exp(ax.mul(-2.2))).mul(0.05);
+                    const veilStreak = exp(abs(d.y).mul(-81.0)).mul(exp(ax.mul(-3.2))).mul(0.135);
+                    const glints = exp(abs(d.y).mul(-230.0)).mul(
+                        exp(sq(ax.sub(0.27).mul(12.0)).negate()).mul(0.22)
+                            .add(exp(sq(ax.sub(0.46).mul(24.0)).negate()).mul(0.08)),
+                    );
                     const r = length(d).toVar();
                     const near = vec3(0.0).toVar();
                     // Read only within reach of the sun: past it the burst and the ring are gone.
@@ -326,15 +333,24 @@ export class StellarVelocityPost {
                         const burst = rayLen.mul(rayLen).mul(rayLen).mul(rayLen).mul(sharp)
                             .mul(exp(r.div(rayLen.mul(0.075).add(0.008)).negate()))
                             .mul(0.3);
-                        // A thin halo ring round the sun, its edges split by colour.
+                        // A narrow refracted edge with a diffuse skirt. It expands
+                        // under thrust, brightens in arcs and falls inside a narrow frame.
+                        const radius = min(this.uAspect.mul(0.23), float(HALO_R))
+                            .mul(this.uRush.mul(0.22).add(1.0).add(sin(this.uTime.mul(0.26)).mul(0.05)));
+                        const offset = r.sub(radius);
+                        const arc = sin(turn.mul(4 * Math.PI).add(this.uTime.mul(0.16))).mul(0.39).add(0.61);
                         const ring = vec3(
-                            exp(sq(r.sub(HALO_R * 1.025).div(0.0055)).negate()),
-                            exp(sq(r.sub(HALO_R).div(0.0055)).negate()),
-                            exp(sq(r.sub(HALO_R * 0.975).div(0.0055)).negate()),
-                        ).mul(0.045);
-                        near.assign(vec3(burst).add(ring));
+                            exp(sq(offset.sub(0.0038).mul(185)).negate()),
+                            exp(sq(offset.mul(295)).negate()),
+                            exp(sq(offset.add(0.0026).mul(240)).negate()),
+                        ).mul(0.087);
+                        const skirt = exp(abs(offset).mul(-83.0)).mul(0.082);
+                        const line = exp(abs(offset.add(0.009)).mul(-890.0)).mul(0.054);
+                        near.assign(this.uGlintTint.mul(burst.mul(1.4)).add(ring
+                            .add(this.uGlintTint.mul(skirt.add(line))).mul(arc)));
                     });
-                    const glint = vec3(spikes.mul(2.4)).add(this.uGlintTint.mul(streak.mul(1.5).add(veilStreak)))
+                    const glint = vec3(spikes.mul(2.6))
+                        .add(this.uGlintTint.mul(streak.mul(1.9).add(veilStreak).add(glints)))
                         .add(near);
                     // Ghosts of the aperture down the line from the sun through the middle of the
                     // frame: a few soft discs and rings in the lens's coatings' colours.
@@ -351,9 +367,17 @@ export class StellarVelocityPost {
                     // The ghosts are as bright as the sun in the frame, and fade as it nears the
                     // middle (they fold into it).
                     const spread = smoothstep(0.04, 0.22, length(axis.mul(aspect)));
-                    glare.addAssign(glint.mul(shown).add(ghosts.mul(shown.mul(spread).mul(0.012)))
-                        .mul(float(1.0).sub(calm.mul(0.92))));
+                    glare.addAssign(glint.mul(shown).add(ghosts.mul(shown.mul(spread).mul(0.008)))
+                        .mul(float(1.0).sub(calm.mul(0.98))));
                 });
+            }
+            // The lean tiers keep the optical signature without the multi-tap lens.
+            if (!look.glint) {
+                const d = toHeart.mul(aspect);
+                const radius = min(this.uAspect.mul(0.23), float(HALO_R));
+                const ring = exp(abs(dist.sub(radius)).mul(-170.0)).mul(0.11);
+                const streak = exp(abs(d.y).mul(-440.0)).mul(exp(abs(d.x).mul(-6.0)));
+                glare.addAssign(this.uGlintTint.mul(streak.add(ring)).mul(this.uGlint).mul(float(1.0).sub(calm)));
             }
             const H = S.add(glare);
 

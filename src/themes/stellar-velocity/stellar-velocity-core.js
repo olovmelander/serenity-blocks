@@ -194,6 +194,7 @@ export const GAME_OVER_REST = 14;
 /** What the nebula's light drains toward when the drive dies (scene-linear). */
 export const EMBER = Object.freeze({
     glow: [0.42, 0.07, 0.04],
+    dust: [0.25, 0.016, 0.048],
     deep: [0.12, 0.02, 0.1],
     accent: [0.9, 0.3, 0.08],
     sun: [1.0, 0.42, 0.18],
@@ -320,7 +321,7 @@ export function starbowColor(shift, out = [0, 0, 0]) {
  *   glow    gas the sun's light reaches (the sunward faces, the thin veils)
  *   deep    gas in the cloud's own shade
  *   accent  the light that grazes the dust's rims and the gas nearest the sun: the third colour
- *   dust    what the dark lanes let through (a tint, not a light)
+ *   dust    scattered light through a second population of dust
  *   sun     the far sun's own colour
  *   sky     the deep sky behind the canyon
  *   star    the far stars' tint
@@ -330,48 +331,48 @@ export const NEBULA_PALETTES = Object.freeze([
         name: 'aurora',
         glow: [0.05, 0.62, 0.34],
         deep: [0.02, 0.2, 0.42],
-        accent: [0.85, 0.2, 0.62],
-        dust: [0.16, 0.5, 0.38],
+        accent: [0.65, 1.0, 0.29],
+        dust: [0.13, 0.28, 1.0],
         sun: [0.82, 1.0, 0.9],
         sky: [0.001, 0.0045, 0.0052],
         star: [0.82, 1.0, 0.94],
     },
     {
         name: 'ion',
-        glow: [0.03, 0.5, 0.66],
-        deep: [0.1, 0.08, 0.52],
-        accent: [0.95, 0.5, 0.2],
-        dust: [0.14, 0.4, 0.55],
+        glow: [0.018, 0.34, 0.94],
+        deep: [0.048, 0.024, 0.34],
+        accent: [0.18, 0.88, 1.0],
+        dust: [0.94, 0.042, 0.32],
         sun: [0.78, 0.93, 1.0],
         sky: [0.0011, 0.003, 0.0075],
         star: [0.76, 0.93, 1.0],
     },
     {
         name: 'azure',
-        glow: [0.05, 0.24, 0.8],
-        deep: [0.26, 0.05, 0.5],
-        accent: [0.95, 0.36, 0.3],
-        dust: [0.2, 0.28, 0.62],
+        glow: [0.12, 0.12, 0.98],
+        deep: [0.18, 0.018, 0.32],
+        accent: [0.58, 0.53, 1.0],
+        dust: [1.0, 0.046, 0.45],
         sun: [0.8, 0.88, 1.0],
         sky: [0.0016, 0.0018, 0.0082],
         star: [0.8, 0.87, 1.0],
     },
     {
         name: 'violet',
-        glow: [0.34, 0.09, 0.78],
-        deep: [0.5, 0.03, 0.3],
+        glow: [0.53, 0.055, 0.88],
+        deep: [0.32, 0.012, 0.2],
         accent: [0.95, 0.42, 0.5],
-        dust: [0.38, 0.22, 0.6],
+        dust: [0.015, 0.46, 1.0],
         sun: [0.92, 0.86, 1.0],
         sky: [0.0028, 0.0012, 0.0075],
         star: [0.9, 0.84, 1.0],
     },
     {
         name: 'rose',
-        glow: [0.72, 0.06, 0.4],
-        deep: [0.5, 0.1, 0.05],
-        accent: [0.2, 0.6, 0.95],
-        dust: [0.56, 0.2, 0.36],
+        glow: [1.0, 0.033, 0.27],
+        deep: [0.28, 0.034, 0.002],
+        accent: [1.0, 0.48, 0.21],
+        dust: [0.07, 0.17, 1.0],
         sun: [1.0, 0.88, 0.9],
         sky: [0.0042, 0.001, 0.0044],
         star: [1.0, 0.86, 0.9],
@@ -379,9 +380,9 @@ export const NEBULA_PALETTES = Object.freeze([
     {
         name: 'solar',
         glow: [0.8, 0.3, 0.04],
-        deep: [0.4, 0.04, 0.42],
-        accent: [0.1, 0.7, 0.66],
-        dust: [0.6, 0.36, 0.16],
+        deep: [0.29, 0.012, 0.19],
+        accent: [1.0, 0.8, 0.32],
+        dust: [0.83, 0.02, 0.5],
         sun: [1.0, 0.93, 0.78],
         sky: [0.0046, 0.0014, 0.002],
         star: [1.0, 0.9, 0.78],

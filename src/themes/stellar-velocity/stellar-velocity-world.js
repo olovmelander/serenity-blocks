@@ -18,8 +18,8 @@
  *            course into the sun, and the sun flares as it takes it (a ring of light leaves
  *            it). We go through every hoop we have laid: each comes at us ever faster, opens
  *            across the whole frame and is gone, and a front of white light per line comes down
- *            the canyon after them. The more the board has laid, the more a clear sets off.
- *   drop     a hard drop slams its hoop open: a white-hot shock ring bursts out of it.
+ *            the canyon after them. Each line also lifts a curved loop of fire off the sun.
+ *   drop     a hard drop sends a white-hot shock ring and fragments out of its hoop.
  *   combo    each step of a chain is a gear. The canyon rushes, the near stars draw out into
  *            trails, and the whole sky bunches toward the sun and splits into the starbow: blue
  *            dead ahead, then white, amber and red out to the sides.
@@ -30,11 +30,11 @@
  *            that lands while a tunnel is still running keeps it running: one jump, never a
  *            second hush, never a restart.
  *   perfect  the crown on the clear still playing: the tunnel stays longer, its mouth flares and
- *            its threads burn gold, and we arrive with fronts of the same gold.
+ *            its threads twist into a gold spiral and two wings of light open on arrival.
  *   cascade  each wave past the first is an afterburner stage: a harder thrust, fronts that run
  *            faster and bluer, the sky pulled further toward the jump, the sun's corona swelling.
- *   b2b      the sun's spikes flare gold and a broad gold ring leaves it; a second one in a row
- *            burns brighter still, and a back-to-back jump arrives in gold.
+ *   b2b      the sun's spikes flare gold. Twin lights cross on inclined orbits.
+ *   spin     a tight inward spiral when no rows clear.
  *   twist    the canyon rolls, and a double helix of light in the twisting piece's colour grows
  *            out of the sun toward us, turning as it comes.
  *   level    the nebula moves one palette along its line of six: the new colour comes down the
@@ -135,6 +135,7 @@ import {
     warpForCombo,
 } from './stellar-velocity-tsl.js';
 import { tierFor } from './stellar-velocity-quality.js';
+import { createStreamers } from './stellar-velocity-streamers.js';
 import { createCanyon } from './stellar-velocity-nebula.js';
 import {
     MOTE_DEPTH, STAR_DEPTH, createStreakField,
@@ -193,10 +194,18 @@ const JUMP_FALL = 2;
 const PULSE_SLOW = 0.8;
 const PULSE_FAST = 0.36;
 
-const PARTS = ['canyon', 'stars', 'motes', 'beacons', 'hoops', 'shocks', 'helix', 'bolts'];
+const FIRST_BREATH = 9;
+const BREATH_PERIOD = 33;
+const BREATH_SWAY = 4.5;
+
+function breathTime(index) {
+    return FIRST_BREATH + index * BREATH_PERIOD + BREATH_SWAY * Math.sin(index * 2.4);
+}
+
+const PARTS = ['canyon', 'stars', 'motes', 'beacons', 'hoops', 'shocks', 'helix', 'bolts', 'streamers'];
 
 /** The palette's colours the run's end drains toward the ember. */
-const STALL_KEYS = Object.freeze(['glow', 'deep', 'accent', 'sun']);
+const STALL_KEYS = Object.freeze(['glow', 'deep', 'accent', 'sun', 'dust']);
 /** How far ahead (canyon units) a young star still lights the gas round it. */
 const BEACON_CAST_FAR = 14;
 /** How fast a young star given one of the march's light slots eases its light in (per second). */
@@ -237,6 +246,7 @@ export class StellarVelocityWorld {
         this.stars = null;
         this.motes = null;
         this.bolts = null;
+        this.streamers = null;
         this.shocks = null;
         this.helix = null;
         this.disposed = false;
@@ -357,6 +367,7 @@ export class StellarVelocityWorld {
         /** How deep the breath is held (1 from cold; shallower the hotter play runs). */
         this.hushDepth = 1;
         this.jumpStart = -100;
+        this.lastArrivalPerfect = false;
         this.jumpLength = JUMP_TUNNEL;
         /** The tunnel as shown: it follows jumpPhase, but never snaps shut or open. */
         this.jumpShown = 0;
@@ -374,8 +385,14 @@ export class StellarVelocityWorld {
         /** The fever's next pulse down the walls. */
         this.pulseAt = -Infinity;
         /** The sun's own breath: when it next throws a ring of its own (none in the first seconds). */
-        this.breathAt = time + 9;
-        this.breaths = 0;
+        // Anchor pulses to the voyage. Start at the first one that could still
+        // be ahead even with the longest delay, then check its exact time.
+        this.breaths = Math.max(0, Math.ceil((time - FIRST_BREATH - BREATH_SWAY) / BREATH_PERIOD));
+        this.breathAt = breathTime(this.breaths);
+        if (this.breathAt < time) {
+            this.breaths += 1;
+            this.breathAt = breathTime(this.breaths);
+        }
         this.frontCursor = 0;
         this.lastClear = { time: -100, lines: 0 };
         /** Whole regions the jumps have skipped: each arrival is in the next one. */
@@ -429,6 +446,7 @@ export class StellarVelocityWorld {
         }));
         this.flareSwell?.reset();
         this.bolts?.reset();
+        this.streamers?.reset();
         if (this.u) {
             this.u.shift.value.set(0, 0, 0);
             this.writeCourse();
@@ -472,6 +490,8 @@ export class StellarVelocityWorld {
         this.addPart('helix', this.helix);
         this.bolts = createBolts(u);
         this.addPart('bolts', this.bolts);
+        this.streamers = createStreamers(u, tier.detail);
+        this.addPart('streamers', this.streamers);
 
         this.resetState(this.time);
         this.applyPalette(1);
@@ -934,6 +954,7 @@ export class StellarVelocityWorld {
         const t = this.time;
         this.stalled = true;
         this.stallAt = t;
+        this.streamers.launch('collapse', t);
         this.combo = 0;
         this.dip = Math.max(this.dip, 0.25);
         this.sunRing(t, {
@@ -953,6 +974,7 @@ export class StellarVelocityWorld {
         this.sunRing(time, {
             reach: 0.95, rate: 1.8, width: 0.035, strength: 1.4, fade: 1.2, rgb: DRIVEFIRE,
         });
+        this.streamers.launch('restart', time);
         this.flareSwell.hit(0.8, time);
         this.boost = Math.min(BOOST_MAX, this.boost + 0.6);
         this.tintFlash(0.08);
@@ -1018,6 +1040,7 @@ export class StellarVelocityWorld {
         const length = Math.max(this.jumpLength, perfect ? this.tunnelFor(true) : 0, since + more);
         if (since >= this.jumpLength) {
             // Already out (or on the way): a fresh arrival is owed at the new end.
+            this.lastArrivalPerfect = false;
             this.arrivePerfect = perfect;
             this.arriveGold = gold;
         } else {
@@ -1031,6 +1054,7 @@ export class StellarVelocityWorld {
     /** The tunnel opens. */
     enterTunnel(time) {
         this.jumpStart = time;
+        this.lastArrivalPerfect = false;
         this.jumpLength = this.leapLength;
         this.arriveAt = time + this.leapLength;
         this.arrivePerfect = this.leapPerfect;
@@ -1043,6 +1067,7 @@ export class StellarVelocityWorld {
     /** We drop out, somewhere else: the cloud's whole field is shifted while nothing can be seen of it. */
     arrive(time) {
         const perfect = this.arrivePerfect;
+        this.lastArrivalPerfect = perfect;
         const gold = this.arriveGold;
         this.arriveAt = Infinity;
         this.arrivePerfect = false;
@@ -1062,6 +1087,8 @@ export class StellarVelocityWorld {
             afterglow = 1.15;
             tint = B2B_GOLD;
         }
+        this.streamers.launch(perfect ? 'crown' : 'arrival', time + 0.26, tint);
+        if (gold && !perfect) this.streamers.launch('binary', time + 0.38);
         this.surge = Math.max(this.surge, afterglow);
         this.tintFlash(0.8, tint);
         this.kick = Math.max(this.kick, 0.7);
@@ -1139,6 +1166,7 @@ export class StellarVelocityWorld {
             speed: FRONT_SPEED.lock, rgb: [rgb[0], rgb[1], rgb[2]], strength: hardDrop ? 0.85 : 0.5, width: 1.1,
         });
         if (hardDrop) {
+            this.streamers.launch('drop', land, rgb, hoopRadius(slot) / depth);
             this.schedule(t, 'kick', 0.5);
             // It slams its hoop open: a white-hot shock ring bursts out where it lands.
             this.schedule(land, 'shock', {
@@ -1218,7 +1246,14 @@ export class StellarVelocityWorld {
                 width: 0.85 + 0.16 * stage,
             });
         }
+        if (perfect) this.crown.hit(1, t);
         if (stage > 0) this.afterburn.hit(0.32 + 0.12 * stage, birth);
+        // Keep the signature readable when a move also earns several bonuses.
+        if (!quad) {
+            if (gold) this.streamers.launch('binary', birth);
+            else if (stage > 0) this.streamers.launch('cascade', birth, rgb, stage);
+            else if (!twist) this.streamers.launch('clear', birth, rgb, n);
+        }
         // Back-to-back: the sun burns gold and its spikes flare (a second in a row adds to the
         // first). Not a gold front: the gas answers a front in its own glow, and gold in teal gas
         // is mud.
@@ -1242,16 +1277,26 @@ export class StellarVelocityWorld {
         // ── The cleared rows leave the card as comets and fly into the sun ──
         const board = boardFor(this.layout, player);
         const ownCard = this.cardFor(board);
-        if (board && ownCard && !screen) {
+        const targeted = Number.isFinite(screen?.x) && Number.isFinite(screen?.y);
+        if ((board && ownCard) || targeted) {
             const list = Array.isArray(rows) && rows.length ? rows : Array.from({ length: n }, (_, i) => 19 - i);
             for (let i = 0; i < list.length && i < 4; i++) {
-                boardPoint(board, 0.5, list[i], this._point);
-                this.cardExit(this._point.x, this._point.y, ownCard, this._point);
+                if (targeted) this.cardExit(screen.x, screen.y, ownCard);
+                else {
+                    boardPoint(board, 0.5, list[i], this._point);
+                    this.cardExit(this._point.x, this._point.y, ownCard);
+                }
                 const from = [...this.screenToWorld(this._point.x, this._point.y, BOLT_DEPTH)];
-                const leave = t + i * 0.045;
+                const leave = t + i * 0.075;
                 const flight = (this.reducedMotion ? 0.35 : COMET_FLIGHT) + i * 0.05;
                 this.bolts.launch({
-                    from, to: [0, 0, -COMET_DEPTH], rgb, time: leave, flight, size: 1.2 + 0.1 * n, bow: 0.1 + 0.03 * i,
+                    from,
+                    to: [0, 0, -COMET_DEPTH],
+                    rgb,
+                    time: leave,
+                    flight,
+                    size: 1.16 + 0.065 * n,
+                    bow: 0.05 + 0.11 * i,
                 });
                 this.schedule(leave + flight, 'flare', { rgb: [...rgb], strength: 0.75 + 0.1 * n + 0.1 * stage });
             }
@@ -1303,6 +1348,7 @@ export class StellarVelocityWorld {
         this.pace.spin(this.time);
         this.twistVelocity += 0.24;
         this.kick = Math.max(this.kick, 0.18);
+        this.streamers.launch('spin', this.time, this.lastLockRgb, this.helixWay);
         this.windHelix(this.time, 0.6);
     }
 
@@ -1324,6 +1370,7 @@ export class StellarVelocityWorld {
             // the deeper the chain (the light of a faster ship).
             const k = Math.min(1, (n - 1) / 8);
             const tint = [0, 1, 2].map((c) => DRIVEFIRE[c] * (1 - k) + AFTERBURN[c] * k);
+            this.streamers.launch('gear', this.time, tint, Math.min(10, n));
             this.shock(this.time + 0.05, {
                 depth: 5.5, from: 0.45, to: 2.2 + 0.08 * n, strength: 1.0 + 0.06 * Math.min(n, 10), thickness: 0.9, rgb: tint,
             });
@@ -1359,6 +1406,7 @@ export class StellarVelocityWorld {
                 reach: 1.0, rate: 0.9, width: 0.06, strength: 1.1, fade: 2.2, rgb,
             });
             this.tintFlash(0.12);
+            this.streamers.launch('level', t, rgb);
             this.pace.levelUp(t);
         }
     }
@@ -1419,7 +1467,7 @@ export class StellarVelocityWorld {
                 }
             }
             // As the drive dies at a run's end, the hoops it laid go out with it.
-            light *= 1 - 0.7 * this.stallShown;
+            light *= 1 - 0.97 * this.stallShown;
             const turn = hoop.seed * 2.39996 + t * 0.022 * (i % 2 ? 1 : -1) + this.twist * (1.5 + (i % 3));
             rows[i * 2].set(depth, radius, light, turn);
             rows[i * 2 + 1].set(hoop.rgb[0], hoop.rgb[1], hoop.rgb[2], hoop.seed);
@@ -1633,9 +1681,7 @@ export class StellarVelocityWorld {
         // The run's end: the drive dies and we coast; it rekindles by itself after a while.
         if (this.stalled && t - this.stallAt > GAME_OVER_REST) this.rekindle(t);
         const stallTarget = this.stalled ? 1 : 0;
-        this.stallShown = dt > 0
-            ? this.stallShown + (stallTarget - this.stallShown) * approach(this.stalled ? 1.6 / STALL_FALL : 1.8, dt)
-            : stallTarget;
+        this.stallShown += (stallTarget - this.stallShown) * approach(this.stalled ? 1.6 / STALL_FALL : 1.8, dt);
         const stall = this.stallShown;
         this.speed = CRUISE * gear * (calm ? 0.5 : region.pace) * (1 - 0.86 * stall);
         this.distance += this.speed * dt;
@@ -1655,7 +1701,9 @@ export class StellarVelocityWorld {
         else if (phase > 0) rate = 2.5;
         this.warp += (warpShown - this.warp) * approach(rate, dt);
         if (dt === 0 && this.queue.length === 0 && this.boost === 0) this.warp = warpShown;
-        this.jumpClock = (this.jumpClock + dt) % 64;
+        // Use the tunnel's own time. A modulo of the session clock used to
+        // change every lane at once whenever a jump straddled 64 seconds.
+        this.jumpClock = phase > 0 ? Math.max(0, t - this.jumpStart) * (calm ? 0.2 : 1) : 0;
 
         // The hush: from cold every light sinks; in a fever the drive only inhales.
         const breathTarget = (hushing ? 1 - 0.9 * hush : 1 - this.dip) * (1 - 0.45 * stall);
@@ -1679,7 +1727,7 @@ export class StellarVelocityWorld {
                     const dim = key === 'sun' ? 1 : 1 - 0.6 * stall;
                     for (let c = 0; c < 3; c++) {
                         const v = pal[key][c] * dim;
-                        pal[key][c] = v + (EMBER[key][c] - v) * 0.72 * stall;
+                        pal[key][c] = v + (EMBER[key][c] - v) * 0.94 * stall;
                     }
                 }
             }
@@ -1699,7 +1747,7 @@ export class StellarVelocityWorld {
                 });
                 this.flareSwell.hit(0.12, t);
             }
-            this.breathAt = t + 24 + 18 * rand();
+            this.breathAt = breathTime(this.breaths);
         }
 
         // ── The fever's pulse: the drive's beat running down the walls, ever faster ──
@@ -1743,13 +1791,15 @@ export class StellarVelocityWorld {
         u.breath.value = this.breath;
         u.jump.value = phase;
         u.jumpClock.value = this.jumpClock;
-        u.crown.value = crown;
+        u.crown.value = Math.max(crown, this.arrivePerfect || this.lastArrivalPerfect ? phase : 0);
+        this.streamers.update(t);
         // The sun stands brighter the hotter play runs and blazes in a fever; a cascade's
         // afterburner swells its corona, a back-to-back and a crown light it gold.
         const flare = this.flareSwell.valueAt(t);
-        u.sunGain.value = (1 + this.warp * 1.4 + this.surge * 1.6 + this.flash * 1.2
+        const flash = this.flash * flashScale();
+        u.sunGain.value = (1 + this.warp * 1.4 + this.surge * 1.04 + flash * 1.2
             + level * 0.2 + fever * 0.55 + afterburn * 0.6 + gild * 0.35 + crown * 0.8 + flare * 0.9)
-            * (1 - 0.62 * stall);
+            * (1 - 0.93 * stall);
         const p = this._palette;
         // A back-to-back and a perfect clear's crown turn the sun gold for a while.
         const sunGold = Math.min(0.7, gild * 0.5 + crown * 0.65);
@@ -1771,6 +1821,15 @@ export class StellarVelocityWorld {
         u.glowOld.value.set(o.glow[0], o.glow[1], o.glow[2]);
         u.deepOld.value.set(o.deep[0], o.deep[1], o.deep[2]);
         u.accentOld.value.set(o.accent[0], o.accent[1], o.accent[2]);
+        u.dustOld.value.set(...o.dust);
+        // Long, independent cycles let the light move across the walls between palette changes.
+        const gust = smooth(0.55, 1, Math.sin(t * 0.41 + 0.94 * Math.sin(t * 0.113)));
+        u.drift.value.set(
+            calm ? 0 : 0.32 * Math.sin(t * 0.084) + 0.12 * Math.sin(t * 0.157),
+            0.5 + 0.5 * Math.sin(t * 0.139 + Math.sin(t * 0.057)),
+            calm ? 0 : gust * (1 - stall),
+            calm ? 0 : 1,
+        );
         this.writeCourse();
         this.writeBeacons(region.nursery * (1 - 0.6 * stall), dt);
         this.writeEvents();
@@ -1805,15 +1864,16 @@ export class StellarVelocityWorld {
         // hush puts them out as deep as it holds its breath.
         const rays = Math.min(
             0.9,
-            0.16 + this.warp * 0.45 + this.surge * 0.4 + this.flash * 0.3 + level * 0.06 + fever * 0.12
+            0.16 + this.warp * 0.45 + this.surge * 0.23 + flash * 0.3 + level * 0.06 + fever * 0.12
                 + afterburn * 0.12 + gild * 0.18,
         );
         post.rays = (rays + (0.03 - rays) * hush) * (1 - 0.55 * stall);
         post.blur = calm ? 0 : Math.min(1, share * 0.55 + phase * 0.9 + kick * 0.12 + hush * 0.5);
-        post.bloomBoost = this.surge * 0.2 + this.flash * 0.3 + fever * 0.12;
+        post.bloomBoost = this.surge * 0.13 + flash * 0.3 + fever * 0.12;
         // The sun's spikes and streak: brighter at speed, in a fever and after a jump, flaring
         // gold on a back-to-back, gone in the tunnel.
-        post.glint = (1 - 0.85 * hush) * (1 + this.warp * 0.9 + this.surge * 0.7 + fever * 0.5 + gild * 1.1)
+        post.glint = (1 - 0.87 * stall) * (1 - 0.85 * hush)
+            * (1 + this.warp * 0.9 + this.surge * 0.7 + fever * 0.5 + gild * 1.1)
             * (1 - phase * 0.95);
         const g = p.glow;
         const gPeak = Math.max(g[0], g[1], g[2], 1e-4);
@@ -1826,7 +1886,7 @@ export class StellarVelocityWorld {
         post.warp = this.warp;
         // The iris closes as the sky piles up ahead and as play heats, so the starbow keeps its
         // colours and the deep sky stays deep.
-        post.exposure = 1 / (1 + this.warp * 0.2 + this.surge * 0.5 + this.flash * 0.25 + phase * 0.35
+        post.exposure = 1 / (1 + this.warp * 0.2 + this.surge * 0.58 + flash * 0.25 + phase * 0.35
             + level * 0.08 + fever * 0.32);
         u.iris.value = (1 / post.exposure) ** 0.8;
 
@@ -1874,6 +1934,7 @@ export class StellarVelocityWorld {
             palette: paletteName(palettePlace(this.levelPlace, this.time)),
             paletteMix: palettePhase(palettePlace(this.levelPlace, this.time)).mix,
             counts: { ...this.counts },
+            streamers: this.streamers?.count || 0,
             hoops: this.hoopsLit || 0,
             fronts: this.frontsLive || 0,
             queued: this.queue.length,
@@ -1903,6 +1964,7 @@ export class StellarVelocityWorld {
         this.stars = null;
         this.motes = null;
         this.bolts = null;
+        this.streamers = null;
         this.shocks = null;
         this.helix = null;
         this.u = null;

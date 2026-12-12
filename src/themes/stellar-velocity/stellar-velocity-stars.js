@@ -105,10 +105,11 @@ export function createStreakField(u, { count, kind = 'stars', seed = 0x51a7 } = 
     // The dust is too near to bunch with the sky: it takes a share of it, as the canyon does.
     const beta = stars ? u.warp.mul(0.62) : u.warp.mul(0.5);
 
-    /** A point of the field `lead` canyon units further along its run than it is now. */
+    // Only the head wraps. Otherwise a long exposure during a jump can
+    // put the tail in the previous tile and snip the streak in mid-flight.
+    const headDepth = mod(place.z.sub(travel), depthSpan).sub(behind);
     const at = (lead) => {
-        // How far ahead of the camera it stands: it comes toward us and wraps to the far end.
-        const ahead = mod(place.z.sub(travel).add(lead), depthSpan).sub(behind);
+        const ahead = headDepth.add(lead);
         const turn = u.twist.mul(ahead).mul(stars ? 0.35 : 1.0);
         const c = cos(turn);
         const s = sin(turn);
@@ -120,7 +121,11 @@ export function createStreakField(u, { count, kind = 'stars', seed = 0x51a7 } = 
         return { rel, ahead };
     };
     const now = at(float(0.0));
-    const was = at(u.speed.mul(uniforms.shutter));
+    // Gusts lengthen just the tracer population so the sky keeps a fixed scale.
+    const tracer = smoothstep(0.35, 0.96, place.w).mul(u.drift.w);
+    const gust = u.drift.z.mul(1.7).add(1.0);
+    const exposure = stars ? tracer.mul(0.68) : tracer.mul(gust).mul(1.5);
+    const was = at(u.speed.mul(uniforms.shutter.add(exposure.div(u.speed.mul(2.4).add(1.0)))));
     const seenNow = seenFrom(now.rel, beta);
     const seenWas = seenFrom(was.rel, beta);
     const c1 = viewProjection(seenNow.point.add(u.camPos));
@@ -145,7 +150,7 @@ export function createStreakField(u, { count, kind = 'stars', seed = 0x51a7 } = 
     // A star a unit away is a few pixels wide; far ones are held at a pixel and dimmed instead.
     const world = stars ? look.y.mul(0.012) : look.y.mul(0.0035);
     const wantPx = world.div(max(seenNow.range, 0.05).mul(u.pixelAngle));
-    const widthPx = clamp(wantPx, 1.15, stars ? 5.0 : 2.6).mul(step(1e-3, alive));
+    const widthPx = clamp(wantPx.mul(float(1.0).sub(tracer.mul(0.5))), 1.25, stars ? 4.0 : 2.4).mul(step(1e-3, alive));
     const lead = dirS.mul(along.sub(0.5).mul(2.0)).mul(widthPx);
     const material = svFxMaterial(stars ? 'StellarVelocityStars' : 'StellarVelocityMotes');
     material.vertexNode = vec4(
@@ -159,7 +164,7 @@ export function createStreakField(u, { count, kind = 'stars', seed = 0x51a7 } = 
     const factor = pow(float(2.0), shift);
     const own = stars
         ? mix(vec3(1.0, 0.8, 0.62), vec3(0.7, 0.84, 1.0), look.z).mul(u.starTint)
-        : mix(u.sunCol, u.glow.mul(2.0), look.z.mul(0.6));
+        : mix(mix(u.sunCol, u.glow.mul(1.8), look.z), u.dust, smoothstep(0.7, 0.96, look.z));
     const tinted = smoothstep(0.03, stars ? 0.45 : 0.7, beta);
     const bowed = mix(own, svStarbow(svBowShift(seenNow.seen, beta)), tinted.mul(stars ? 1.0 : 0.6));
     // After a perfect clear's crown the dust burns gold for a while, whatever the speed.
@@ -169,15 +174,16 @@ export function createStreakField(u, { count, kind = 'stars', seed = 0x51a7 } = 
     const twinkle = sin(u.time.mul(look.y.mul(1.7).add(0.6)).add(look.w)).mul(0.14).add(0.86);
     const near = stars
         ? float(1.0).div(float(1.0).add(seenNow.range.mul(seenNow.range).mul(0.012)))
-        : smoothstep(MOTE_DEPTH - MOTE_BEHIND, 0.0, seenNow.range).mul(0.9).add(0.1);
+        : float(1.0).sub(smoothstep(0.0, MOTE_DEPTH - MOTE_BEHIND, seenNow.range).mul(0.8));
     // Light piles up ahead and thins out to the sides.
     const beam = clamp(pow(factor, stars ? 1.2 : 1.0), 0.6, 2.4);
     // The canyon stands in front of the far ones.
     const veil = u.canyonAt(vec2(clip.x.div(max(clip.w, 1e-3)).mul(0.5).add(0.5), float(0.5).sub(clip.y.div(max(clip.w, 1e-3)).mul(0.5)))).a;
-    const shown = mix(float(1.0), veil, smoothstep(stars ? 2.0 : 0.6, stars ? 14.0 : 4.0, seenNow.range));
+    const shown = mix(float(1.0), veil, smoothstep(stars ? 2.0 : 1.6, stars ? 14.0 : 8.0, seenNow.range));
     // A trail spreads one star's light along its length.
-    const spread = float(1.0).div(float(1.0).add(trailLen.div(max(widthPx.mul(2.0), 1.0)).mul(stars ? 0.22 : 0.35)));
-    const base = stars ? look.x.mul(6.0).add(0.09) : look.x.mul(0.5).add(0.05);
+    const spread = float(1.0).div(float(1.0).add(trailLen.div(max(widthPx.mul(2.0), 1.0)).mul(stars ? 0.16 : 0.069)));
+    const base = stars ? look.x.mul(6.0).add(0.12)
+        : look.x.mul(0.9).add(0.16).mul(tracer.mul(4.5).add(1.0));
     // At speed a star that does not draw a trail is only noise: the far, faint ones give way to
     // the ones near enough to streak.
     const streaks = smoothstep(1.5, 10.0, trailLen);
@@ -189,6 +195,7 @@ export function createStreakField(u, { count, kind = 'stars', seed = 0x51a7 } = 
             .mul(spread)
             .mul(alive)
             .mul(atSpeed)
+            .mul(stars ? 1 : float(1).sub(u.jump.mul(0.6)))
             .mul(uniforms.gain)
             .mul(u.breath)
             .mul(stars ? float(1.0) : u.sunGain.mul(0.5).add(0.5).mul(u.warp.mul(3.0).add(1.0))),
@@ -203,7 +210,8 @@ export function createStreakField(u, { count, kind = 'stars', seed = 0x51a7 } = 
     const r2 = endX.mul(endX).add(q.y.mul(q.y));
     const body = exp(r2.mul(-3.6)).mul(float(1.0).sub(smoothstep(0.7, 1.0, r2)));
     // Brighter at the head: a trail fades back along where the star has been.
-    const head = mix(float(0.35), float(1.0), smoothstep(-1.0, 1.0, q.x));
+    const tip = smoothstep(-1.0, 0.98, q.x);
+    const head = tip.mul(tip).mul(1.32).add(0.055);
     material.colorNode = vec4(vLight.mul(body).mul(mix(float(1.0), head, smoothstep(0.5, 3.0, vTrail))), 0.0);
 
     const part = svPart(material.name, geometry, material, stars ? 10 : 30);

@@ -56,6 +56,115 @@ function run(world, camera, seconds, steps = Math.max(1, Math.round(seconds * 60
 /** Rings of light round the sun the world has thrown since `since`. */
 const ringsSince = (world, since) => world.ringSlots.filter((slot) => slot.birth >= since && slot.strength > 0);
 
+describe('stellar velocity: event streamers and jump timing', () => {
+    it('never schedules an ambient pulse in the past when seeking around a move', () => {
+        const { world } = makeWorld();
+        for (let time = 0; time <= 360; time++) {
+            world.seek(time);
+            expect(world.breathAt).toBeGreaterThanOrEqual(time);
+        }
+        world.dispose();
+    });
+
+    it('sends one, two or three distinct sets of arcs, retraceable on seek', () => {
+        const { world, camera } = makeWorld();
+        const { geometry } = world.streamers;
+        const trails = geometry.getAttribute('svOrbit').data;
+        const launch = (lines) => {
+            world.seek(10);
+            frame(world, camera, 1 / 60, () => world.onClear({ lines }));
+            return world.getState().streamers;
+        };
+        const single = launch(1);
+        const first = trails.array.slice();
+        expect(single).toBeGreaterThan(0);
+        expect(launch(2)).toBe(single * 2);
+        expect(launch(3)).toBe(single * 3);
+        launch(1);
+        expect(trails.array).toEqual(first);
+        world.dispose();
+    });
+
+    it('recycles the same buffer under overlapping events and stops uploading during flight', () => {
+        const { world, camera } = makeWorld('High');
+        const { geometry } = world.streamers;
+        const trails = geometry.getAttribute('svLife').data;
+        for (let n = 0; n < 24; n++) {
+            frame(world, camera, 1 / 60, () => world.onClear({ lines: 2, cascade: 3 }));
+        }
+        expect(geometry.instanceCount).toBe(trails.count);
+        expect(trails.array.every(Number.isFinite)).toBe(true);
+        const { version } = trails;
+        run(world, camera, 4, 80);
+        expect(geometry.getAttribute('svLife').data).toBe(trails);
+        expect(trails.version).toBe(version);
+        expect(world.getState().streamers).toBe(0);
+        world.onSpin();
+        world.resetSession();
+        expect(trails.array.every((value) => value === 0)).toBe(true);
+        world.dispose();
+    });
+
+    it('launches row comets from an explicit screen hit even outside the solo card', () => {
+        const { world, camera } = makeWorld();
+        const screen = { x: 0.88, y: 0.22 };
+        world.onClear({ screen, lines: 2 });
+        const [start, , , , second] = world.bolts.table;
+        const pos = new THREE.Vector3(start.x, start.y, start.z).project(camera);
+        expect((pos.x + 1) / 2).toBeCloseTo(screen.x);
+        expect((1 - pos.y) / 2).toBeCloseTo(screen.y);
+        expect(second.w).toBeGreaterThan(start.w);
+        world.dispose();
+    });
+
+    it.each([true, false])('keeps the gold lanes through the clock boundary (immediate perfect %s)', (perfect) => {
+        const { world, camera } = makeWorld('Minimal', { at: 63 });
+        world.onClear({ lines: 4, perfect });
+        run(world, camera, 0.36);
+        if (!perfect) world.onPerfect();
+        run(world, camera, 0.6);
+        const before = world.u.jumpClock.value;
+        expect(before).toBeGreaterThan(0);
+        run(world, camera, 0.12);
+        expect(world.u.jumpClock.value - before).toBeCloseTo(0.12);
+        run(world, camera, 1.65);
+        expect(world.u.crown.value).toBeGreaterThan(0.95);
+        run(world, camera, 2);
+        expect(world.jumps).toBe(1);
+        expect(world.getState().streamers).toBeGreaterThan(0);
+        world.dispose();
+    });
+
+    it('holds a fully covered canyon, repainting after a resize and throughout the exit', () => {
+        const { world } = makeWorld();
+        const { canyon } = world;
+        let draws = 0;
+        const renderer = { setRenderTarget() {}, render() { draws++; } };
+        world.u.jump.value = 1;
+        canyon.render(renderer);
+        canyon.render(renderer);
+        expect(draws).toBe(1);
+        canyon.resize(900, 600, 0.5);
+        canyon.render(renderer);
+        expect(draws).toBe(2);
+        world.u.jump.value = 0.99;
+        canyon.render(renderer);
+        canyon.render(renderer);
+        expect(draws).toBe(4);
+        world.dispose();
+    });
+
+    it('turns off lateral drift and gusts in reduced motion while preserving event cues', () => {
+        const { world, camera } = makeWorld('Minimal', { at: 3 });
+        expect(world.u.drift.value.z).toBeGreaterThan(0);
+        world.setReducedMotion(true);
+        frame(world, camera, 1 / 60, () => world.onSpin());
+        expect(world.u.drift.value).toMatchObject({ x: 0, z: 0, w: 0 });
+        expect(world.getState().streamers).toBeGreaterThan(0);
+        world.dispose();
+    });
+});
+
 describe('stellar velocity: the voyage through the regions', () => {
     it('opens on the open reach, and every round visits every region, never one twice in a row', () => {
         expect(REGIONS[regionAt(0)].name).toBe('reach');

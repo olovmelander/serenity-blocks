@@ -1,8 +1,8 @@
 /**
  * Stellar Velocity shader gate — no GPU needed.
  *
- * Every material the world builds (the canyon's reduced-resolution pass, the backdrop, the near
- * stars, the dust, the hoops, the bolts and the row jets) is built through three's own node
+ * Every world material, including the reduced-resolution canyon pass and the event
+ * streamers, is built through three's own node
  * builders against a stub renderer: the WGSL one of the WebGPU backend and the GLSL one of the
  * WebGL2 backend, at High and at Minimal. A graph one builder cannot turn into a shader throws or
  * warns here instead of leaving the canyon undrawn on someone's machine.
@@ -20,7 +20,9 @@ import {
 } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { context } from 'three/tsl';
-import { StellarVelocityWorld } from '../../src/themes/stellar-velocity/stellar-velocity-world.js';
+import {
+    STELLAR_VELOCITY_PARTS, StellarVelocityWorld,
+} from '../../src/themes/stellar-velocity/stellar-velocity-world.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -193,7 +195,8 @@ describe.each(TIERS)('Stellar Velocity shaders at %s', (quality) => {
     afterAll(() => world?.dispose());
 
     it('builds the canyon and every part on both backends, cleanly', () => {
-        expect(built.length).toBe(18);
+        expect(built).toHaveLength((STELLAR_VELOCITY_PARTS.length + 1) * BACKENDS.length);
+        expect(built.filter((entry) => entry.name === 'StellarVelocityStreamers')).toHaveLength(BACKENDS.length);
         expect(built.flatMap(problemsOf)).toEqual([]);
     });
 
