@@ -229,14 +229,20 @@ export function createWaveShape(u) {
         const crown = float(1).sub(cos(phi));
         const pitch = sin(z.mul(0.17).add(u.time.mul(0.24))).mul(0.17)
             .add(u.sea.z.mul(0.15)).add(0.12);
+        // Uneven shoulder under the crest. Vanish at both the seam with
+        // the trough and the contact with the foam below the curtain.
+        const lifting = smoothstep(0.7, 2.4, phi).mul(float(1).sub(smoothstep(3.75, 5.55, phi)));
+        const shoulder = lifting.mul(u.weather.z);
         const footSurge = sin(z.mul(2.1).sub(u.time.mul(0.92))).mul(0.095)
             .add(sin(z.mul(3.8).add(u.time.mul(0.63))).mul(0.045));
         const xt = sin(phi).mul(grow).mul(WAVE.a).sub(crown.mul(pitch))
+            .sub(shoulder.mul(0.32))
             .add(footSurge.mul(smoothstep(4.85, WAVE.lipClosed, phi)));
         // Let the leading edge plunge into the boil at touchdown. Leaving it on
         // the ideal ellipse exposes a narrow slit of sunset under the whitewater.
         const plunge = smoothstep(WAVE.lipClosed - 0.56, WAVE.lipClosed, phi).mul(0.32);
-        const yt = float(WAVE.b).sub(cos(phi).mul(grow).mul(WAVE.b)).sub(plunge);
+        const yt = float(WAVE.b).sub(cos(phi).mul(grow).mul(WAVE.b)).sub(plunge)
+            .add(shoulder.mul(0.20));
         // The unbroken shoulder: the plain hump of a swell.
         const xs = rr.mul(WAVE.swellWidth);
         const ys = float(1.0).sub(cos(rr.mul(Math.PI))).mul(WAVE.swellHeight * 0.5).mul(grow);

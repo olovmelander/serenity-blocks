@@ -185,6 +185,10 @@ export function createFaunaMaterials(U, { lace = null, noise = null } = {}) {
             // The flukes pitch a quarter-beat behind the stroke, from where they meet the body.
             const pitch = B.x.mul(beat).mul(cos(phase.sub(A.y.mul(0.92)))).mul(onTail);
             const aft = max(float(-0.4).sub(local.z), 0.0);
+            // The broad flukes follow the stock with a slight torsion. A leaper
+            // relaxes the tips as it arches, opening a notch against the sky.
+            const flex = onTail.mul(arch).mul(local.x).mul(0.42);
+            local.addAssign(vec3(0, flex, 0));
             // Arched over a leap: the nose and the flukes hang from the middle of the back.
             const sag = arch.mul(local.z).mul(local.z);
             local.addAssign(vec3(0.0, h.add(aft.mul(pitch)).sub(sag), 0.0));
@@ -224,7 +228,7 @@ export function createFaunaMaterials(U, { lace = null, noise = null } = {}) {
         })
             .Else(() => {
             // ── The seabird: the wings beat from the shoulder, the tips after the arms ──
-                const stroke = A.z.mul(beat).mul(sin(phase.sub(w.mul(B.x))));
+                const stroke = A.z.mul(beat).mul(sin(phase.mul(2.4).sub(w.mul(B.x))));
                 const set = B.y.mul(spread.mul(2.0).sub(0.6)).mul(w.mul(0.6).add(0.4));
                 const flap = stroke.add(set).mul(sgn).mul(onFlipper).mul(root);
                 local.assign(pivot.add(rotZ(local.sub(pivot), flap)));
@@ -241,7 +245,7 @@ export function createFaunaMaterials(U, { lace = null, noise = null } = {}) {
         const toEye = normalize(cameraPosition.sub(R0.xyz));
         vRestN.assign(attribute('normal', 'vec3'));
         vNormal.assign(normalize(side.mul(nrm.x).add(up.mul(nrm.y)).add(f.mul(nrm.z))));
-        vLook.assign(vec4(R3.w, R2.w.sub(dot(offset, toEye).mul(0.9)), w, 0.0));
+        vLook.assign(vec4(R3.w, R2.w.sub(dot(offset, toEye).mul(0.72)), w, R2.w));
         return R0.xyz.add(offset);
     })();
 
@@ -330,7 +334,7 @@ export function createFaunaMaterials(U, { lace = null, noise = null } = {}) {
         const { albedo, skin, gloss } = albedoOf();
         const ao = skin.x.mul(0.7).add(0.3);
         const facing = clamp(dot(N, sun).mul(0.8).add(0.2), 0.0, 1.0);
-        const lit = albedo.mul(ambientOn(N).add(sunLight.mul(facing.mul(facing)))).mul(ao).toVar();
+        const lit = albedo.mul(ambientOn(N).mul(0.64).add(sunLight.mul(facing.mul(facing)))).mul(ao).toVar();
         // Wet skin: the sun slides along it, and its far edge takes the hour's fire.
         const R = reflect(V.negate(), N);
         const gleam = clamp(dot(R, sun), 0.0, 1.0);
@@ -353,11 +357,24 @@ export function createFaunaMaterials(U, { lace = null, noise = null } = {}) {
             .add(reflected.mul(grazing.mul(0.65).add(0.09)).mul(gloss));
         // A fin is thin: with the sun behind it, it glows through.
         const thin = smoothstep(0.25, 0.8, vLook.z);
-        const through = sunLight.mul(albedo.add(0.08)).mul(thin).mul(behind.mul(behind).mul(0.9).add(0.12));
+        const through = sunLight.mul(albedo.add(0.08)).mul(thin).mul(behind.mul(behind).mul(0.32).add(0.06));
         const colour = lit.add(shine).add(through).mul(mix(vec3(1.0), vec3(1.12, 1.0, 0.84), warm)).toVar();
+        // A broken meniscus binds the wet flank to the same rolling water
+        // used by the reflection. Keep the sky-facing silhouette sharp.
+        If(abs(P.y).lessThan(0.94), () => {
+            const ahead = max(P.z.negate().sub(6), 0);
+            const across = P.x.add(min(ahead.mul(ahead).mul(WAVE.bowl), WAVE.bowlMax));
+            const waterline = troughHeight(across, P.z, U.time);
+            const wash = sin(P.x.mul(11).add(P.z.mul(7)).add(U.time.mul(2.4)));
+            const width = min(dist.mul(0.0038), 0.32);
+            const gap = abs(P.y.sub(waterline).add(wash.mul(width).mul(0.34)));
+            const skim = float(1).sub(smoothstep(0.0, width.add(0.012), gap));
+            colour.addAssign(mix(light.skyTint, light.fireTint, behind.mul(0.63))
+                .mul(skim).mul(wash.mul(0.3).add(0.54)));
+        });
         // What is far out stands in the haze of the hour.
         const haze = mix(light.horizonFar, light.horizonSun, behind.mul(behind));
-        colour.assign(mix(colour, haze, float(1.0).sub(exp(dist.mul(-1 / 740)))));
+        colour.assign(mix(colour, haze, float(1.0).sub(exp(dist.mul(-1 / 1680)))));
         return vec4(colour, LIFE_MASK);
     })();
 
@@ -400,7 +417,7 @@ export function createFaunaMaterials(U, { lace = null, noise = null } = {}) {
             net.assign(fold.mul(fold).mul(float(1.0).sub(smoothstep(0.4, 2.2, depth))));
         }
         // The water's own glow lights it from every side; from below there is less of it.
-        const fill = light.scatter.mul(1.5).add(vec3(0.04, 0.06, 0.075).mul(light.skyTint))
+        const fill = light.scatter.mul(1.85).add(vec3(0.04, 0.06, 0.075).mul(light.skyTint))
             .mul(N.y.mul(0.3).add(0.7));
         // Wet skin under water still takes a sheen from the light above: a soft band down the back.
         const R = reflect(V.negate(), N);
@@ -414,14 +431,17 @@ export function createFaunaMaterials(U, { lace = null, noise = null } = {}) {
             .mul(pow(facing, 0.6).mul(0.62).add(0.38))
             .toVar();
         // The water between it and the eye takes its red first and lays its own glow over it.
-        const kept = exp(light.absorb.mul(depth.mul(-1.25))).toVar();
+        const kept = exp(light.absorb.mul(depth.mul(-1.04))).toVar();
         const veil = light.scatter.mul(U.glow.mul(0.6).add(1.0)).mul(0.62);
         const colour = lit.mul(kept).add(veil.mul(vec3(1.0).sub(kept))).toVar();
         const rim = float(1.0).sub(facing);
         // The sea's own light, at night: what moves through it burns cold along its edge.
         const shallow = float(1.0).sub(smoothstep(0.0, 2.6, depth));
         const cold = vec3(0.05, 0.5, 0.9).mul(U.glowing).mul(rim.mul(rim).mul(rim).mul(1.5).add(0.025)).mul(shallow);
-        colour.addAssign(cold);
+        // A broken rim of light travels over the animal with the same lens
+        // pattern as its skin. At depth the rim extinguishes before the body.
+        const rimLight = rim.mul(rim).mul(shallow).mul(net.mul(0.45).add(0.09));
+        colour.addAssign(cold.add(sunk.mul(vec3(0.32, 0.88, 0.83)).mul(rimLight)));
         // A crisp shape near the surface, softer at its outline the deeper it lies, and gone
         // below a few metres.
         const outline = mix(float(1.0), smoothstep(0.0, 0.42, facing), smoothstep(0.35, 1.6, depth));
@@ -430,10 +450,14 @@ export function createFaunaMaterials(U, { lace = null, noise = null } = {}) {
         const flat = float(1.0).sub(clamp(abs(V.y), 0.0, 1.0));
         const f2 = flat.mul(flat);
         const mirrored = f2.mul(f2).mul(flat).mul(float(1.0).sub(smoothstep(0.0, 0.35, P.y)));
-        const alpha = float(1.0).sub(smoothstep(0.9, 3.4, depth))
+        // GreaterDepth also passes when an animal occludes itself. Limit
+        // underwater shimmer to submerged skin while coming through the surface.
+        const shallowWater = float(1).sub(smoothstep(0.02, 0.27, P.y));
+        const submerged = max(shallowWater, smoothstep(0.14, 0.38, vLook.w));
+        const alpha = float(1.0).sub(smoothstep(0.9, 3.4, depth)).mul(submerged)
             .mul(outline.add(U.glowing.mul(rim.mul(rim)).mul(0.5)))
             .mul(float(1.0).sub(mirrored.mul(0.92)))
-            .mul(0.96);
+            .mul(0.91);
         return vec4(colour.mul(mix(vec3(1.0), vec3(1.1, 1.0, 0.86), warm)), clamp(alpha, 0.0, 1.0));
     })();
 
@@ -489,7 +513,8 @@ function createSeaReflection(U) {
         const P = positionWorld;
         const along = P.z.mul(14).add(sin(P.x.mul(3.2).add(P.z.mul(2.4))).mul(1.7)).sub(U.time.mul(2.1));
         const ripple = mix(sin(along), float(0), smoothstep(0.45, 2.9, fwidth(along)));
-        const weight = strength.mul(ripple.mul(0.19).add(0.34));
+        const chop = sin(P.z.mul(5.7).sub(P.x.mul(1.7)).add(U.time.mul(1.36)));
+        const weight = strength.mul(ripple.mul(0.18).add(0.34)).mul(smoothstep(-0.92, 0.18, chop));
         return vec4(U.light.scatter.mul(0.23).add(U.light.zenithFar.mul(0.12)), weight);
     })();
     return mat;

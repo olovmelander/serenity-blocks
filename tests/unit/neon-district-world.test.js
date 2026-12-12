@@ -315,6 +315,59 @@ describe('neon district world: locks', () => {
     });
 });
 
+describe('neon district night market', () => {
+    it('gives both sides distinct light over time and shares all four designs across sixteen mounts', () => {
+        const { world, camera } = makeWorld();
+        const { marquees } = world.plan;
+        expect(marquees).toHaveLength(16);
+        expect(new Set(marquees.map((sign) => sign.art)).size).toBe(4);
+        const west = world.u.west.value.clone();
+        const east = world.u.east.value.clone();
+        run(world, camera, 29, 1);
+        expect(world.u.west.value.distanceTo(west)).toBeGreaterThan(0.1);
+        expect(world.u.east.value.distanceTo(east)).toBeGreaterThan(0.1);
+        expect(world.u.east.value.distanceTo(world.u.west.value)).toBeGreaterThan(0.1);
+        world.dispose();
+    });
+
+    it('draws different clear strokes, all outside the card and stats rail, and retires the pool', () => {
+        const { world, camera } = makeWorld();
+        const { geometry, mesh } = world.parts.ribbons;
+        const { left, rightEdge } = world.freeZones();
+        const { position, aWing } = geometry.attributes;
+        const paths = new Set();
+        expect(mesh.layers.mask).toBe(2);
+        const events = [
+            { lines: 1 }, { lines: 2 }, { lines: 3 }, { cascade: 3 }, { twist: true }, { lines: 4 }, { perfect: true },
+        ];
+        for (const event of events) {
+            world.resetSession();
+            world.onClear(event);
+            expect(geometry.drawRange.count).toBeGreaterThan(3);
+            paths.add(position.getY(70).toFixed(5));
+            let intrusion = 0;
+            for (let i = 0; i < position.count; i++) {
+                if (aWing.getW(i) > 0) {
+                    const x = position.getX(i) + aWing.getX(i) / world.u.viewport.value.x;
+                    if (x > left && x < rightEdge) intrusion++;
+                }
+            }
+            expect(intrusion).toBe(0);
+        }
+        expect(paths.size).toBe(7);
+        run(world, camera, 2, 6);
+        expect(geometry.drawRange.count).toBe(3);
+        world.setReducedMotion(true);
+        world.onSpin();
+        world.onClear({ lines: 2, b2b: true });
+        world.levelUp(2);
+        run(world, camera, 0.2, 2);
+        expect(geometry.drawRange.count).toBe(3);
+        expect(world.u.activity.value).toBe(0);
+        world.dispose();
+    });
+});
+
 describe('neon district world: clears, combos and the four-line overdrive', () => {
     it('sends a wave with one front per line and fires the cleared rows out of the card', () => {
         const { world } = makeWorld('Low');

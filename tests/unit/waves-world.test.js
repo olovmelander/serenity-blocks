@@ -1133,7 +1133,9 @@ describe('waves world: chains', () => {
             most = Math.max(most, world.getState().airborne);
         });
         expect(combo).toBe(12);
-        expect(most).toBe(Math.min(leapersFor(12), world.pod.count));
+        // The fourth dolphin follows after the first dives. All four still get a turn.
+        expect(most).toBe(3);
+        expect(leapersFor(12)).toBe(4);
         expect(leaps()).toBeGreaterThanOrEqual(leapersFor(two) + leapersFor(12));
         expect(world.getState().owed).toBe(0);
     });

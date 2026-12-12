@@ -1013,3 +1013,93 @@ the end of a run leaves a fading wake of blue plankton. Local and online versus 
 after their lobby are measured again when they appear, so their events aim past the right card.
 These three outcomes were checked in the playground on WebGPU and WebGL2. The board-tracking path
 is unit-tested; it has not been captured in a live couch or online match.
+
+## December 12, 2026 visual audit
+
+The barrel silhouette, reflection path and seven piece colors worked well in the first
+captures. The weak point was the view through the opening. Mist could cover the whole sky,
+turning the dolphin grey and bleaching out its flukes, clouds and distant blows. The wall
+had long bronze streaks and the break lost nearly all its detail in the brightest areas.
+
+[Before](waves-overhaul/december-before.jpg) and [after](waves-overhaul/december-after.jpg)
+show the same instant at 1280 × 720. Reproduce it in the Waves playground with
+`?effect=waves&maxFps=30&hud=0&t=18&life=0&leap=1&hero=1&leapAge=2.6`.
+
+| Area | Finding and change |
+| --- | --- |
+| Barrel and water wall | The moving shoulder now lifts between the trough and lip. Warped ripples break up the reflection. The wall transmits light in bands of changing thickness, with fine lines of focused light on the deeper face. |
+| Sky and open sea | Sun and cloud edges blended into a bright haze. The disc has a graded limb, cloud banks have shaded faces and sunlit edges, and moving gaps admit shafts of light. The glitter trail breaks across small swells. Moonrise brings a cool band of stars and blue light in the foam. |
+| Whitewater and spray | Mist stays near the breaking lip. Two splitting jets, shaded foam pockets and a more pronounced landing give the falling curtain depth. Highlights on the larger event drops remain visible through the hold. |
+| Solo board | The wave shone through the spawn rows. The well, queue and score now share a darker teal backing. The level and score remain legible against a moving sky. The decorative reflections on the panel are static. |
+
+The existing six hours and four sea states still turn independently. Shorter cycles of cloud
+shear, light transmission, gusts and shoulder height keep a long level moving between those
+changes. The hold slows the sea clock. Reduced motion removes the additional shoulder
+movement and the level rays follow the reduced-flashing setting.
+
+[Six lighting conditions](waves-overhaul/december-hours.jpg) ·
+[Live solo board with staged visitors](waves-overhaul/december-solo.jpg)
+
+### Animal staging
+
+The [Blender review](waves-overhaul/december-models.jpg) covered all six meshes from the
+side, above, below and at an angle. The rebuilt pack is 435,580 bytes. The calf shares the
+bottlenose mesh. The [surface crossings](waves-overhaul/december-wildlife.jpg) and
+[underwater passes](waves-overhaul/december-wall.jpg) show the animation studies during
+iteration. Each label gives the visit and the time in seconds.
+
+| Animal | What changed |
+| --- | --- |
+| Bottlenose | The new pectorals hang lower and the wider flukes flex about the tail stock. The animal banks over the sun, tucks its fins on descent and resumes its stroke after the tail enters. |
+| Spinner | Wider, notched flukes distinguish the tail through the spin. Twists stagger takeoffs. Different bearings and heights separate the pod during long chains. Near pods cross the line of sight diagonally, with staggered rolls. |
+| Humpback | A thin plume used to disappear against the horizon. A spray core now rises through the widening breath. The whale carries forward momentum through a breach and rolls its flukes broadside when sounding. |
+| Manta | The ray could ride out of the top of the frame or pass behind the ledger. It rises from depth lower on the face, glides past the panel, then swims out past the camera. |
+| Green turtle | A lower, slower pass keeps the shell and alternating light on its flippers in view for longer. The path eases with the same measured layout as the camera. |
+| Shearwater | The flock was hard to pick out in the glare. A closer crossing, varied wingspans and clearer beats between glides frame the light. The first birds arrive earlier on a level change. |
+
+The sea life scheduler gives a new foreground event room by skipping competing ambient leaps, whales
+or wall rides at their start. Animals already in view continue their motion. The board may
+still cover a wingtip or tail in passing. Portrait gives the sun and the board priority
+because there is little exposed wall beside the well.
+
+### Event review
+
+[The 21 captured cues](waves-overhaul/december-events.jpg) show the water with the solo
+layout measured and the DOM overlay omitted. Each label gives the cue and elapsed seconds.
+The three clear frames include the line count.
+
+| Cue | Response |
+| --- | --- |
+| Lock and hard drop | A piece-colored streak and ring mark the lock. A rested hard drop adds a falling jet and vertical spout. Rapid drops reduce the spout. |
+| One, two and three lines | A single crest, a split bow wake and three delayed, gilded fronts distinguish the counts. Cascades skip across the wall. |
+| Spin and twist | A short amber curl marks a spin. A clearing twist winds two opposing currents around each other and calls a spinning dolphin when the pod has room. |
+| Four and back-to-back | Four blue and pearl plumes rise into the suspended break. Gold crossing crests and a travelling swell mark the repeat. |
+| Perfect clear | A five-point fan and a corona precede the whale and the pod. A shorter low-sun flight starts later so the whale rolls away before the lead dolphin descends. |
+| Combo and level | The opening widens with the chain. Higher chains bring an escort and staggered leaps. The level change brings a flock and a wash of sunlight through cloud gaps. |
+| Incoming, outgoing and counter | Cold advancing water, retreating gold and a crossed impact show the direction of play. |
+| Top-out, respawn and end | A collapsing foam shelf, rising air pockets and a fading blue wake have distinct paths. |
+| Round, goal and victory | A closer whale exhales at round end. Three skipping crests lead a distant pod at the goal. Gold spray and an arch frame the victory flukes and leaps. |
+
+[Sunset crossing](waves-overhaul/december-perfect.jpg) uses
+`?effect=waves&maxFps=30&hud=0&t=23&life=0&hour=1&visit=manta&visitAge=7&event=perfect&eventAge=6.2`.
+
+### Verification and limits
+
+| Capture pitfall | Check |
+| --- | --- |
+| A clear opening in a free camera can hide a swimmer in play. | Measure the card and ledger, then project the path into the 16∶9, 16∶10 and 4∶3 solo cameras. Check the visible interval as well as a single pose. |
+| The height of the sun changes the duration of a leap. | Check projected centre separation throughout the whale's rise and fall across all six hours. Space subsequent launches from the actual breach time. |
+| The steep portrait view stretched the moon and could aim a wake at empty sky. | Measure the disc and corona on a plane parallel to the camera. Keep the wake short and on the water beside the well. |
+
+Chrome DevTools captures covered WebGPU and WebGL2, High and Minimal, portrait, and a
+WebGPU solo game. The playground reported no graphics validation errors. The game logged
+a browser audio autoplay restriction at startup and a Windows adapter preference warning.
+The scene reuses the existing foam, droplet and twelve-stroke wake pools. A saturated pool
+can omit a new decorative motif while the primary water response continues.
+
+During a [staged perfect clear in solo play](waves-overhaul/december-solo-clear.jpg),
+the High WebGPU theme recorded 183 update intervals in 6.07 seconds at 1280 × 720 with
+a 30 fps target. The median interval was 33.3 ms, the 95th percentile was 33.5 ms and
+the longest was 37.5 ms. These are animation timestamps from the running game. There is
+no comparative GPU timing result, physical phone run or live multiplayer capture for
+this pass.

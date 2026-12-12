@@ -473,7 +473,7 @@ const DESIGNS = {
 };
 
 /** A polyline's segments [ax, ay, bx, by]. */
-function toSegments(points) {
+export function toSegments(points) {
     const segments = [];
     for (let i = 0; i + 1 < points.length; i++) {
         segments.push([points[i][0], points[i][1], points[i + 1][0], points[i + 1][1]]);
@@ -526,9 +526,8 @@ function stamp(best, ax, ay, dx, dy, range) {
  * range can reach, so the bake costs tens of milliseconds, not seconds.
  * @returns {{ data: Uint8Array, size: number }}
  */
-function computeLogoAtlas() {
-    const logos = logoStrokes();
-    const size = LOGO_GRID * LOGO_CELL;
+function bakeTubeFields(logos, grid) {
+    const size = grid * LOGO_CELL;
     const data = new Uint8Array(size * size * 4);
     const scale = ((LOGO_BOX.x1 - LOGO_BOX.x0) * LOGO_CELL) / LOGO_UNITS; // texels per unit
     const ox = LOGO_BOX.x0 * LOGO_CELL;
@@ -537,8 +536,8 @@ function computeLogoAtlas() {
     const far = range * range;
     const best = new Float32Array(LOGO_CELL * LOGO_CELL);
     for (let i = 0; i < logos.length; i++) {
-        const col = i % LOGO_GRID;
-        const row = Math.floor(i / LOGO_GRID);
+        const col = i % grid;
+        const row = Math.floor(i / grid);
         for (let ch = 0; ch < 4; ch++) {
             const segments = logos[i][ch];
             if (segments.length === 0) continue; // an unused frame stays 0
@@ -564,5 +563,71 @@ export const LOGO_ATLAS_KEY = 'neon-district:logo-atlas';
 
 /** The atlas, baked once (read-only: the texture's bytes). */
 export function bakeLogoAtlas() {
-    return bakeOnce(LOGO_ATLAS_KEY, computeLogoAtlas);
+    return bakeOnce(LOGO_ATLAS_KEY, () => bakeTubeFields(logoStrokes(), LOGO_GRID));
+}
+
+// Projecting signs on the market street.
+function carp() {
+    return [
+        [
+            smooth([[2.6, 2.4], [3.9, 3.2], [4.1, 5.3], [5.1, 7.1], [6.8, 7.9], [7.6, 7.6], [7.6, 6.4],
+                [6.5, 5.2], [5.2, 4.5], [4.3, 3.1], [2.6, 2.4]]),
+            smooth([[3.1, 2.6], [1.6, 3.2], [1.4, 4.6], [2.6, 4], [3.6, 3]]),
+            smooth([[3.1, 2.5], [3.9, 1.4], [5.6, 1.1], [5.1, 2.1], [3.9, 2.8]]),
+            smooth([[4.8, 6.6], [3, 6.7], [2, 5.7], [3.8, 5.8]]),
+            smooth([[6.4, 5.2], [6.8, 3.6], [6.1, 2.9], [5.6, 4.7]]),
+        ],
+        [
+            arc(6.7, 7.15, 0.18, 0, 360), smooth([[5.5, 7.1], [6, 6.3], [7.1, 6]]),
+            smooth([[4.6, 6.1], [5, 5.6], [5.9, 5.3]]), smooth([[4.3, 5.2], [4.8, 4.9], [5.1, 4.8]]),
+        ],
+        [arc(5, 5, 4.5, 154, 204), arc(5, 5, 4.5, -64, 18)],
+        [ellipse(3, 7.8, 0.42, 0.42), ellipse(4.3, 8.9, 0.22, 0.22), arc(8.2, 4.3, 0.27, 0, 360)],
+    ];
+}
+
+function noodleBar() {
+    const steam = (x, y) => smooth([[x, 6.5], [x + 0.36, 7.2], [x, 8], [x + 0.36, y]]);
+    return [
+        [smooth([[1.1, 5.1], [1.8, 3.6], [3.3, 2.25], [5, 1.9], [6.7, 2.25], [8.2, 3.6], [8.9, 5.1]]),
+            ellipse(5, 5.1, 3.9, 0.65), [[3.5, 1.9], [3.5, 1.45], [6.5, 1.45], [6.5, 1.9]]],
+        [[[5.2, 5.2], [8.2, 8.05]], [[6.2, 5.18], [8.9, 7.2]]],
+        [smooth([[2.3, 3.9], [5, 3.34], [7.7, 3.9]]), ellipse(3.4, 5.5, 0.75, 0.72, 0, 180)],
+        [steam(2.6, 8.5), steam(3.8, 9.1), steam(5, 8.6)],
+    ];
+}
+
+function cat() {
+    const both = (p) => [p, p.map(([x, y]) => [10 - x, y])];
+    return [
+        [smooth([
+            [5, 7.8], [3.7, 7.6], [2, 8.35], [1.94, 6.15], [1.48, 4.7], [2.5, 3.06], [5, 2.5],
+            [7.5, 3.06], [8.52, 4.7], [8.06, 6.15], [8, 8.35], [6.3, 7.6], [5, 7.8],
+        ]),
+        ...both([[2.6, 6.8], [2.56, 7.52], [3.15, 7.14]])],
+        [arc(5, 1.9, 0.56, 0, 360), [[4.83, 2], [5.17, 2]], [[5, 2], [5, 1.4]],
+            ...both([[1, 4.3], [2.7, 4.55]]), ...both([[1.4, 3.54], [2.78, 4.02]])],
+        [...both(arc(3.48, 5.22, 0.58, 12, 168)), [[4.74, 4.85], [5, 4.6], [5.26, 4.85]],
+            ...both(arc(4.51, 4.6, 0.49, 190, 360))],
+        [[[5, 7.3], [5, 6.52]], ...both([[4.15, 7.15], [4.32, 6.6]])],
+    ];
+}
+
+function crane() {
+    return [
+        [[[1.25, 6.5], [2.46, 7.22], [3.82, 4.64], [6.5, 3.92], [8.96, 6.1],
+            [5.98, 2.53], [3.28, 3.3], [2.25, 6.38], [1.25, 6.5]]],
+        [[[3.82, 4.64], [4.12, 9.14], [6.5, 3.92], [4.88, 4.3], [4.12, 9.14]]],
+        [[[6.28, 5.55], [8.05, 7.81], [7.02, 4.94]], [[3.28, 3.3], [4.85, 4.3], [5.98, 2.53]]],
+        [arc(5, 5, 4.45, 202, 312), arc(7, 7.8, 0.33, 0, 360)],
+    ];
+}
+
+/** The flat artwork is shared between visits. Each visit owns its GPU texture. */
+export const MARKET_ATLAS_KEY = 'neon-district:night-market';
+export function marketAtlas() {
+    return bakeOnce(MARKET_ATLAS_KEY, () => {
+        const signs = [carp, noodleBar, cat, crane].map((draw) => draw().map((paths) => paths.flatMap(toSegments)));
+        return bakeTubeFields(signs, 2);
+    });
 }

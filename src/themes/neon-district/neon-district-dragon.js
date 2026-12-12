@@ -65,19 +65,31 @@ export const DRAGON_SCHEMES = Object.freeze([
         name: 'imperial', body: [1.0, 0.7, 0.22], belly: null, crest: null, hot: [1.0, 0.95, 0.85],
     },
     {
-        name: 'jade', body: [0.2, 1.0, 0.62], belly: [1.0, 0.78, 0.3], crest: [0.55, 1.0, 0.95], hot: [0.9, 1.0, 0.92],
+        name: 'jade',
+        body: [0.025, 1.0, 0.46],
+        belly: [1.0, 0.66, 0.09],
+        crest: [0.06, 0.82, 1.0],
+        hot: [0.9, 1.0, 0.92],
     },
     {
-        name: 'ultraviolet', body: [0.62, 0.36, 1.0], belly: [1.0, 0.24, 0.62], crest: [0.25, 0.9, 1.0], hot: [0.95, 0.9, 1.0],
+        name: 'ultraviolet',
+        body: [0.38, 0.08, 1.0],
+        belly: [1.0, 0.04, 0.47],
+        crest: [0.02, 0.88, 1.0],
+        hot: [0.95, 0.9, 1.0],
     },
     {
         name: 'ember', body: [1.0, 0.3, 0.12], belly: [1.0, 0.72, 0.2], crest: [1.0, 0.86, 0.5], hot: [1.0, 0.9, 0.72],
     },
     {
-        name: 'azure', body: [0.16, 0.62, 1.0], belly: [0.75, 0.92, 1.0], crest: [1.0, 0.42, 0.72], hot: [0.9, 0.97, 1.0],
+        name: 'azure',
+        body: [0.04, 0.43, 1.0],
+        belly: [0.23, 1.0, 0.96],
+        crest: [1.0, 0.12, 0.53],
+        hot: [0.9, 0.97, 1.0],
     },
     {
-        name: 'moon', body: [1.0, 0.9, 0.66], belly: [0.82, 0.9, 1.0], crest: [1.0, 0.98, 0.9], hot: [1.0, 1.0, 1.0],
+        name: 'moon', body: [1.0, 0.72, 0.24], belly: [0.2, 0.9, 1.0], crest: [1.0, 0.43, 0.12], hot: [1.0, 1.0, 1.0],
     },
 ]);
 /** The white-gold scheme a perfect clear's dragons wear. */
@@ -150,7 +162,7 @@ export function dragonLane(stage, side, r) {
         span = (depth) => {
             // The centre line may run half a body into the card's edge or out of the frame: a
             // body cut by either still reads; one buried in a wall does not.
-            const a = Math.max(xAt(stage, zone.a, depth) + r * 0.2, -(WALL - r));
+            const a = Math.min(WALL - r, Math.max(xAt(stage, zone.a, depth) + r * 0.2, -(WALL - r)));
             const b = Math.max(a, Math.min(xAt(stage, zone.b, depth) - r * 0.2, WALL - r));
             return side < 0 ? [a, b] : [b, a];
         };
@@ -321,6 +333,8 @@ function atArc(dense, s, out, cursor = { i: 0 }) {
 // ── Figures ─────────────────────────────────────────────────────────────────────
 
 /** The ways in, the figures and the ways out a recipe is put together from. */
+const eitherWay = (ctx) => (ctx.rand() < 0.5 ? 1 : -1);
+
 const ACTS = {
     /** Out of the far haze behind the card, round its edge into the lane. */
     fromFar(ctx, lane) {
@@ -371,6 +385,37 @@ const ACTS = {
         trail.to(lane.point(lerp(lane.near + 6, lane.far - 6, 0.45), 0.5, 0.06), SPEED.skim);
     },
 
+    /** Hook round the end of a projecting blade sign, out of the side of the picture. */
+    fromArcade(ctx, lane) {
+        const { trail, rand } = ctx;
+        const d = lane.near + 1.1 + rand() * 1.8;
+        const h = 0.18 + rand() * 0.6;
+        const p = lane.point(d, 0.06, h);
+        const outer = lane.side || -1;
+        trail.to({ x: outer * 8.6, y: p.y + 2, z: 8 }, SPEED.enter);
+        trail.to({ x: outer * 8.4, y: p.y, z: -4 }, SPEED.travel);
+        trail.to(p, SPEED.figure);
+        trail.to(lane.point(d + 1, 0.67, h < 0.5 ? 0.72 : 0.28), SPEED.figure);
+        trail.mark('roar');
+    },
+
+    /** Slalom through the hanging signs. Each bank swaps the wall for the kerb, or back. */
+    slalom(ctx, lane, toward) {
+        const { rand, trail } = ctx;
+        const bends = 2 + Math.floor(rand() * 2);
+        const side = eitherWay(ctx);
+        const phase = rand() * TAU;
+        for (let i = 0; i <= bends * 4; i++) {
+            const f = i / (bends * 4);
+            const d = lerp(lane.near + 0.7, Math.min(lane.far, 18.5) - 0.6, toward ? 1 - f : f);
+            const turn = f * bends * Math.PI;
+            const across = 0.5 + 0.39 * Math.sin(turn) * side;
+            const up = 0.46 + 0.36 * Math.sin(turn + phase);
+            trail.to(lane.point(d, across, up), SPEED.figure * (1.22 + 0.23 * Math.cos(turn)));
+        }
+        trail.mark('roar');
+    },
+
     /** A straight leg to a point of the lane. */
     glide(ctx, lane, depth, across, up, v = SPEED.travel) {
         ctx.trail.to(lane.point(Math.max(lane.near, Math.min(lane.far, depth)), across, up), v);
@@ -386,8 +431,11 @@ const ACTS = {
         const { trail, r } = ctx;
         const d = Math.max(lane.near + 1, Math.min(lane.far - 1, depth));
         const rho = Math.min(lane.room(d) * 0.5 - r * 0.15, 3.6);
-        if (rho < r * 1.25) return false;
-        const c = lane.point(d, 0.5, 0.5);
+        if (rho < r * 1.25) {
+            ACTS.slalom(ctx, lane, true);
+            return false;
+        }
+        const c = lane.point(d, 0.43, 0.49);
         // Meet the ring where the way in touches it.
         const from = trail.last || c;
         const start = Math.atan2(from.y - c.y, from.x - c.x) + turn * 1.15;
@@ -413,9 +461,9 @@ const ACTS = {
         const d = Math.max(lane.near + 2, Math.min(lane.far - 2, depth));
         const rho = Math.min(lane.width(d) * 0.5 - r * 0.1, 3.2);
         const y0 = lane.lo(d) + 0.3;
-        const y1 = lane.hi(d);
+        const y1 = lane.hi(d) * 0.92;
         if (rho < r * 1.25 || y1 - y0 < turns * r * 1.7) return false;
-        const c = lane.point(d, 0.5, 0);
+        const c = lane.point(d, 0.39, 0);
         const from = trail.last || c;
         const start = Math.atan2(from.z - c.z, from.x - c.x) + turn * 1.15;
         const steps = Math.ceil(turns * 10);
@@ -502,9 +550,9 @@ const ACTS = {
     /** A dive to the street and a run along it toward the camera, throwing spray. */
     skim(ctx, lane, { from, to } = {}) {
         const { trail, r } = ctx;
-        const d0 = Math.max(lane.near + 4, Math.min(lane.far, from ?? lane.far - 2));
-        const d1 = Math.max(lane.near, Math.min(d0 - 6, to ?? lane.near + 0.5));
-        if (lane.side === 0 || d0 - d1 < 6) return false;
+        const d0 = Math.min(lane.far, Math.max(lane.near + 6, from ?? lane.far - 2));
+        const d1 = Math.max(lane.near, Math.min(d0 - 5, to ?? lane.near + 0.5));
+        if (lane.side === 0 || d0 - d1 < 5) return false;
         trail.to(lane.point(d0 + 3, 0.55, 0.42), SPEED.travel);
         trail.to(lane.point(d0, 0.5, 0.02), SPEED.skim);
         trail.mark('skim');
@@ -567,7 +615,10 @@ const ACTS = {
 
 /** One of the named ways in, drawn from those a recipe allows. */
 function enter(ctx, lane, ways) {
-    const way = ways[Math.floor(ctx.rand() * ways.length) % ways.length];
+    const entries = lane.side === 0 ? ways : [...ways, 'fromArcade'];
+    const fresh = entries.filter((way) => way !== ctx.previous?.entry);
+    const list = fresh.length ? fresh : entries;
+    const way = list[Math.floor(ctx.rand() * list.length)];
     ctx.entry = way;
     ACTS[way](ctx, lane);
 }
@@ -575,16 +626,16 @@ function enter(ctx, lane, ways) {
 /** One of the named ways out. A lane over the card has no room to climb out of. */
 function leave(ctx, lane, ways) {
     const open = lane.side === 0 ? ways.filter((way) => way !== 'upAndOut') : ways;
-    const list = open.length ? open : ['overCamera'];
-    const way = list[Math.floor(ctx.rand() * list.length) % list.length];
+    const fresh = open.filter((way) => way !== ctx.previous?.exit);
+    const list = fresh.length ? fresh : open;
+    const way = list[Math.floor(ctx.rand() * list.length)] || 'overCamera';
     ctx.exit = way;
     ACTS[way](ctx, lane);
 }
 
 /** A depth for a figure: in the roomy near part of the lane, never the same twice. */
-const figureDepth = (ctx, lane, deep = 0) => lane.near + 2.5 + deep
-    + ctx.rand() * Math.max(1, Math.min(7.5, lane.far - lane.near - 6 - deep));
-const eitherWay = (ctx) => (ctx.rand() < 0.5 ? 1 : -1);
+const figureDepth = (ctx, lane, deep = 0) => Math.min(lane.far - 1, lane.near + 2 + deep
+    + ctx.rand() * Math.max(1, Math.min(3.2, lane.far - lane.near - 5 - deep)));
 
 /**
  * Each recipe draws a flight on `ctx.trail`. `main` is the roomier lane, `other` the second lane
@@ -650,7 +701,9 @@ export const DRAGON_RECIPES = Object.freeze([
         name: 'borer',
         fly(ctx, main) {
             enter(ctx, main, ['fromBehind', 'fromStreet']);
-            ACTS.corkscrew(ctx, main, { from: main.near + 2, to: main.far - 1, turn: eitherWay(ctx) });
+            if (!ACTS.corkscrew(ctx, main, { from: main.near + 2, to: main.far - 1, turn: eitherWay(ctx) })) {
+                ACTS.slalom(ctx, main, false);
+            }
             ctx.exit = 'intoHaze';
             ACTS.intoHaze(ctx, main);
         },
@@ -660,7 +713,7 @@ export const DRAGON_RECIPES = Object.freeze([
         name: 'phoenix',
         fly(ctx, main) {
             const { rand } = ctx;
-            const depth = figureDepth(ctx, main, 1.5);
+            const depth = Math.min(figureDepth(ctx, main, 1.5), main.near + 3.2);
             const c = main.point(depth, 0.5, 0.5);
             // The way in is never seen: the swarm is a cloud while the head runs it.
             ctx.trail.to({ x: c.x, y: c.y - 2.5, z: c.z - 3 }, SPEED.figure);
@@ -670,10 +723,11 @@ export const DRAGON_RECIPES = Object.freeze([
                 depth, laps: 3.4, turn: eitherWay(ctx), drift: 0.6,
             });
             ctx.trail.mark('formed');
+            if (main.far - main.near < 13) ACTS.slalom(ctx, main, true);
             if (rand() < 0.6) {
-                ACTS.corkscrew(ctx, main, {
+                if (!ACTS.corkscrew(ctx, main, {
                     from: depth - 1, to: main.near + 1, turn: eitherWay(ctx), turns: 1.6,
-                });
+                })) ACTS.glide(ctx, main, main.far - 1, 0.48, 0.68, SPEED.figure);
                 ctx.exit = 'overCamera';
                 ACTS.overCamera(ctx, main);
             } else leave(ctx, main, ['upAndOut', 'intoHaze']);
@@ -741,7 +795,7 @@ export const DRAGON_RECIPES = Object.freeze([
         fly(ctx, main) {
             enter(ctx, main, ['fromFar', 'fromTop']);
             if (!ACTS.corkscrew(ctx, main, { from: main.far - 3, to: main.near + 0.5, turn: eitherWay(ctx) })) {
-                ACTS.glide(ctx, main, main.near + 2, 0.5, 0.5);
+                ACTS.slalom(ctx, main, true);
             }
             ctx.exit = 'overCamera';
             ACTS.overCamera(ctx, main);
@@ -773,6 +827,73 @@ export const DRAGON_RECIPES = Object.freeze([
             ACTS.overCamera(ctx, main);
         },
     },
+    {
+        name: 'alley',
+        fly(ctx, main, other) {
+            enter(ctx, main, ['fromBehind', 'fromStreet']);
+            ACTS.slalom(ctx, main, false);
+            const home = other || main;
+            if (other) ACTS.cross(ctx, main, home);
+            ACTS.slalom(ctx, home, true);
+            leave(ctx, home, ['overCamera', 'upAndOut']);
+        },
+    },
+    {
+        name: 'waterfall',
+        fly(ctx, main) {
+            enter(ctx, main, ['fromTop', 'fromFar']);
+            const depth = figureDepth(ctx, main);
+            if (!ACTS.spire(ctx, main, {
+                depth, turns: 1.65 + ctx.rand() * 0.6, rise: -1, turn: eitherWay(ctx),
+            })) {
+                ACTS.slalom(ctx, main, true);
+            }
+            ctx.trail.mark('burst', { radius: 4 + ctx.rand() * 2, hold: 0.25 });
+            ACTS.slalom(ctx, main, false);
+            leave(ctx, main, ['intoHaze', 'upAndOut']);
+        },
+    },
+    {
+        name: 'vault',
+        fly(ctx, main, other) {
+            enter(ctx, main, ['fromStreet', 'fromBehind']);
+            const { rand, trail } = ctx;
+            const there = other || main;
+            const d = main.near + 1 + rand() * 2;
+            ACTS.glide(ctx, main, d, 0.45, 0.08, SPEED.skim);
+            trail.mark('skim');
+            ACTS.glide(ctx, main, d + 2, 0.3, 0.86, SPEED.figure);
+            // A high arch over the board, then a stoop down the opposite wall.
+            for (let i = 1; i < 10; i++) {
+                const f = i / 10;
+                const z = d + 2 + Math.sin(Math.PI * f) * 4;
+                const from = main.point(z, 0.34, 1);
+                const to = there.point(z, other ? 0.35 : 0.85, 1);
+                trail.to({
+                    x: lerp(from.x, to.x, f),
+                    y: yAt(ctx.stage, 0.12 - 0.093 * Math.sin(Math.PI * f), z),
+                    z: -z,
+                }, SPEED.figure * 1.16);
+            }
+            ACTS.glide(ctx, there, d + 1, 0.35, 0.14, SPEED.travel);
+            trail.mark('roar');
+            if (!ACTS.loop(ctx, there, { depth: d + 2, toward: -1 })) ACTS.slalom(ctx, there, false);
+            leave(ctx, there, ['intoHaze', 'upAndOut']);
+        },
+    },
+    {
+        name: 'relay',
+        fly(ctx, main, other) {
+            enter(ctx, main, ['fromTop', 'fromFar']);
+            const there = other || main;
+            ACTS.slalom(ctx, main, true);
+            ctx.trail.cut(4.5 + ctx.rand() * 1.6);
+            ACTS.slalom(ctx, there, false);
+            ACTS.slalom(ctx, there, true);
+            ctx.trail.mark('formed');
+            leave(ctx, there, ['overCamera', 'upAndOut']);
+        },
+    },
 ]);
 
 /** The recipes' names, in order. */
@@ -798,39 +919,88 @@ const SCATTER = 1.5;
  * @param {DragonStage} [options.stage]
  * @param {number} [options.scale]   body scale (default: drawn to fit the lane)
  * @param {number} [options.scheme]  colour scheme (default: drawn)
+ * @param {boolean} [options.paired] reserve the other bank for the second dragon
+ * @param {object} [options.previous] last flight, to avoid repeating the entrance or colours
  * @param {number} [options.mirror]  −1 / +1: fly it in the left / right lane when both have room
  * @returns {object} the flight (see the module header), or null when the frame has no room at all
  */
 export function planDragonFlight({
-    seed = 1, recipe, stage = DEFAULT_STAGE, scale, scheme, mirror,
+    seed = 1, recipe, stage = DEFAULT_STAGE, scale, scheme, mirror, previous, paired = false,
 } = {}) {
-    const rand = mulberry32((seed >>> 0) * 2654435761 + 0x9e37);
-    const sc = scale ?? 0.6 + rand() * 0.14;
-    const r = DRAGON_BODY.radius * sc;
-    const left = dragonLane(stage, -1, r);
-    const right = dragonLane(stage, 1, r);
-    const over = left || right ? null : dragonLane(stage, 0, r);
-    const reach = (lane) => (lane ? lane.far - lane.near : 0);
-    let main = reach(left) >= reach(right) ? left : right;
-    let other = main === left ? right : left;
-    // With room on both sides, half the flights start on the narrower one.
-    const want = mirror ?? (rand() < 0.38 ? 1 : -1);
-    if (main && other && reach(other) >= 9 && (mirror ? other.side === want : want > 0)) [main, other] = [other, main];
-    if (!main) main = over;
+    // Keep every seed bit. A JS product of two 32-bit words loses the low bits before mulberry32.
+    const rand = mulberry32(Math.imul(seed, 2654435761) + 0x9e37);
+    const chooseSide = () => {
+        if (previous?.side && (previous.repeat || rand() < 0.73)) return -previous.side;
+        return eitherWay({ rand });
+    };
+    const want = mirror ?? chooseSide();
+    const zone = want < 0 ? stage.left : stage.right;
+    // A stats bar leaves enough room for close flying but rarely nine metres of runway.
+    // Fit the animal before testing the lane, including on the band above a phone board.
+    const room = zone ? (zone.b - zone.a) * 2.45 : 0.65;
+    let sc = scale ?? Math.min(0.55 + rand() * 0.14, Math.max(0.42, room) * (0.83 + 0.16 * rand()));
+    let r = DRAGON_BODY.radius * sc;
+    let main = dragonLane(stage, want, r);
+    let other = dragonLane(stage, -want, r);
+    // A wide stats panel can close the second lane. Stage the second
+    // flight above the skyline if that band can hold its scaled body.
+    if (!main && paired && mirror && other && !scale) {
+        const small = Math.min(sc, Math.max(0.26, stage.top * 3.8));
+        const over = dragonLane(stage, 0, small * DRAGON_BODY.radius);
+        if (over) {
+            main = over;
+            sc = small;
+            r = small * DRAGON_BODY.radius;
+        }
+    }
+    if (!main && other) [main, other] = [other, null];
+    if (!main) {
+        sc = scale ?? Math.min(sc, Math.max(0.26, stage.top * 3.8));
+        r = DRAGON_BODY.radius * sc;
+        main = dragonLane(stage, 0, r);
+    }
     if (!main) return null;
     const index = recipe ?? Math.floor(rand() * DRAGON_RECIPES.length);
     const pick = DRAGON_RECIPES[((index % DRAGON_RECIPES.length) + DRAGON_RECIPES.length) % DRAGON_RECIPES.length];
     const ctx = {
-        stage, rand, r, sc, trail: new Trail(), assemble: null, entry: '', exit: '',
+        stage, rand, r, sc, previous, trail: new Trail(), assemble: null, entry: '', exit: '',
     };
-    pick.fly(ctx, main, other);
+    // Near the top of a tall frame most circular figures would be flat. Fly a rising
+    // and falling ribbon across its width, with banks in depth and a new phase per call.
+    if (main.side === 0) {
+        const { trail } = ctx;
+        const dir = ({ west: -1, east: 1 })[previous?.entry] ?? eitherWay(ctx);
+        const cycles = 1.04 + rand() * 0.87;
+        const phase = rand() * TAU;
+        // Bank a ribbon, loop in depth or trace a flattened figure of eight.
+        const figure = ((index % 3) + 3) % 3;
+        const height = 0.29 + rand() * 0.19;
+        const dive = figure === 1 ? 2 : 1;
+        ctx.entry = dir > 0 ? 'west' : 'east';
+        for (let i = 0; i <= 42; i++) {
+            const f = i / 42;
+            const angle = f * TAU * cycles;
+            const d = lerp(main.near, main.far, 0.48 + 0.41 * Math.sin(angle * dive + phase));
+            const x = 0.5 - dir * Math.cos(angle) * (0.47 - (figure === 1 ? 0.24 * f : 0));
+            const y = 0.5 + height * Math.sin(angle * (figure === 2 ? 2 : 1) + phase * 0.4);
+            trail.to(main.point(d, x, y), SPEED.figure * (figure === 1 ? 2.45 : 1.86));
+            if (i === 13 && rand() < 0.5) trail.mark('burst', { radius: 3 + rand() * 2 });
+        }
+        leave(ctx, main, ['overCamera', 'intoHaze']);
+    } else pick.fly(ctx, main, paired ? null : other);
+    // Keep Catmull–Rom overshoot off shop walls and the road on tight, oblique turns.
     const plan = bakeFlight(ctx, sc);
     plan.seed = seed >>> 0;
     plan.recipe = pick.name;
     plan.side = main.side;
     plan.entry = ctx.entry;
     plan.exit = ctx.exit || 'overCamera';
-    plan.scheme = scheme ?? Math.floor(rand() * (DRAGON_SCHEMES.length - 1));
+    const kinds = DRAGON_SCHEMES.length - 1;
+    const hue = Math.floor(rand() * kinds);
+    plan.scheme = scheme ?? (hue === previous?.scheme ? (hue + 1) % kinds : hue);
+    const pattern = Math.floor(rand() * 3);
+    plan.pattern = pattern === previous?.pattern ? (pattern + 1) % 3 : pattern;
+    plan.phase = rand() * TAU;
     return plan;
 }
 
@@ -854,8 +1024,8 @@ function bakeFlight(ctx, sc) {
         x: 0, y: 0, z: 0, v: 0,
     };
     const put = (point) => {
-        knots[k * 4] = point.x;
-        knots[k * 4 + 1] = point.y;
+        knots[k * 4] = Math.max(-WALL, Math.min(WALL, point.x));
+        knots[k * 4 + 1] = Math.max(0.7, point.y);
         knots[k * 4 + 2] = point.z;
         speeds[k] = point.v;
         k += 1;
@@ -908,7 +1078,9 @@ function bakeFlight(ctx, sc) {
         n.x = hl > 1e-3 ? t.z / hl : 1;
         n.y = 0;
         n.z = hl > 1e-3 ? -t.x / hl : 0;
-        for (let j = start; j <= ends[i]; j++) {
+        // Carry through the doubled knots at a cut too. The cloud hides the
+        // jump, but a seat sampled on its boundary still needs a square frame.
+        for (let j = start; j < (starts[i + 1] ?? used); j++) {
             tangent(j, t);
             // Carry: drop what lies along the new tangent.
             const along = n.x * t.x + n.y * t.y + n.z * t.z;
@@ -917,10 +1089,12 @@ function bakeFlight(ctx, sc) {
             n.z -= t.z * along;
             let l = len(n);
             if (l < 1e-4) {
-                n.x = 1;
-                n.y = 0;
-                n.z = 0;
-                l = 1;
+                // The old lateral axis became the tangent. Cross with a
+                // different world axis so the replacement stays perpendicular.
+                n.x = Math.abs(t.x) < 0.8 ? 0 : t.y;
+                n.y = Math.abs(t.x) < 0.8 ? -t.z : -t.x;
+                n.z = Math.abs(t.x) < 0.8 ? t.y : 0;
+                l = len(n) || 1;
             }
             n.x /= l;
             n.y /= l;
@@ -944,14 +1118,8 @@ function bakeFlight(ctx, sc) {
             frames[j * 4 + 2] = n.z;
         }
     });
-    // The doubled knots at a cut and the padding at the end borrow their neighbour's frame.
-    const blank = (j) => frames[j * 4] === 0 && frames[j * 4 + 1] === 0 && frames[j * 4 + 2] === 0;
-    for (let j = 1; j < DRAGON_KNOTS; j++) {
-        if (blank(j) && !blank(j - 1)) frames.copyWithin(j * 4, (j - 1) * 4, j * 4);
-    }
-    for (let j = DRAGON_KNOTS - 2; j >= 0; j--) {
-        if (blank(j) && !blank(j + 1)) frames.copyWithin(j * 4, (j + 1) * 4, (j + 2) * 4);
-    }
+    // Padding repeats the last real frame.
+    for (let j = used; j < DRAGON_KNOTS; j++) frames.copyWithin(j * 4, (used - 1) * 4, used * 4);
 
     // ── Times: when the head reaches each knot ──
     for (let pass = 0; pass < 4; pass++) {
@@ -1219,6 +1387,7 @@ export const DRAGON_KIND = Object.freeze({
     jaw: 9, // four lines from the skull to the snout, the lower pair dropped open
     mane: 10, // strands streaming back from the skull
     leg: 11, // four legs, three claws each
+    mask: 13, // cheekbones, brow and nose bridge
     ember: 12, // sparks the body sheds, hanging where they were let go
 });
 
@@ -1229,9 +1398,9 @@ export const DRAGON_STRANDS = 22;
 
 /** Share of the swarm each kind of drone takes (the eyes and the glow cards come off the top). */
 export const DRAGON_SHARES = Object.freeze([
-    [DRAGON_KIND.jaw, 0.085], [DRAGON_KIND.contour, 0.23], [DRAGON_KIND.rib, 0.1], [DRAGON_KIND.scale, 0.15],
+    [DRAGON_KIND.jaw, 0.085], [DRAGON_KIND.contour, 0.20], [DRAGON_KIND.rib, 0.1], [DRAGON_KIND.scale, 0.15],
     [DRAGON_KIND.crest, 0.1], [DRAGON_KIND.mane, 0.075], [DRAGON_KIND.whisker, 0.05], [DRAGON_KIND.horn, 0.04],
-    [DRAGON_KIND.leg, 0.075], [DRAGON_KIND.fan, 0.045], [DRAGON_KIND.ember, 0.05],
+    [DRAGON_KIND.mask, 0.05], [DRAGON_KIND.leg, 0.055], [DRAGON_KIND.fan, 0.045], [DRAGON_KIND.ember, 0.05],
 ]);
 
 /**
@@ -1278,6 +1447,7 @@ export function dragonSeats(count, seed) {
                 put(kind, (ring + 0.5) / rings, ((j % 12) + (ring % 2) * 0.5) / 12, rand());
             }
         } else if (kind === K.crest) deal(1, (line, k) => put(kind, k, rand(), rand()));
+        else if (kind === K.mask) deal(8, (line, k) => put(kind, rand(), (line + 0.5) / 8, k));
         else if (kind === K.jaw) deal(4, (line, k) => put(kind, rand(), (line + 0.5) / 4, k));
         else if (kind === K.whisker) deal(2, (line, k) => put(kind, rand(), line ? 0.75 : 0.25, k));
         // An antler is a beam and a tine: lines 0 and 1 are the beams, 2 and 3 the tines.
