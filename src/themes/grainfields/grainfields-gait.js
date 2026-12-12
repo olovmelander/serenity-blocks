@@ -26,6 +26,7 @@
  * so a horse breaks from a trot into a canter over a stride, not in a frame.
  */
 import { clamp, smooth } from './grainfields-core.js';
+import manifest from './assets/asset-manifest.json';
 
 /** The legs, in the order every per-leg array keeps: front left, front right, hind left, hind right. */
 export const LEGS = Object.freeze(['frontLeft', 'frontRight', 'hindLeft', 'hindRight']);
@@ -57,7 +58,7 @@ const GAIT_ROWS = [
         offsets: [0.25, 0.75, 0, 0.5],
         fold: 0.22,
         elbow: 0.2,
-        knee: 0.8,
+        knee: 0.59,
         stifle: 0.22,
         hock: 0.3,
         curl: 0.55,
@@ -83,7 +84,7 @@ const GAIT_ROWS = [
         offsets: [0.25, 0.75, 0, 0.5],
         fold: 0.25,
         elbow: 0.25,
-        knee: 0.95,
+        knee: 0.72,
         stifle: 0.32,
         hock: 0.35,
         curl: 0.6,
@@ -109,7 +110,7 @@ const GAIT_ROWS = [
         offsets: [0.5, 0, 0, 0.5],
         fold: 0.32,
         elbow: 0.35,
-        knee: 1.45,
+        knee: 1.08,
         stifle: 0.46,
         hock: 0.5,
         curl: 0.95,
@@ -135,7 +136,7 @@ const GAIT_ROWS = [
         offsets: [0.3, 0.55, 0, 0.3],
         fold: 0.36,
         elbow: 0.42,
-        knee: 1.65,
+        knee: 1.32,
         stifle: 0.55,
         hock: 0.6,
         curl: 1.05,
@@ -161,7 +162,7 @@ const GAIT_ROWS = [
         offsets: [0.42, 0.52, 0, 0.1],
         fold: 0.42,
         elbow: 0.48,
-        knee: 1.85,
+        knee: 1.56,
         stifle: 0.65,
         hock: 0.75,
         curl: 1.15,
@@ -253,16 +254,20 @@ export const ease = (x) => {
     return t * t * t * (t * (t * 6 - 15) + 10);
 };
 
-/**
- * How far a leg folds through its swing (`w`, 0 lift-off .. 1 touchdown): the main fold (0..1,
- * most a little before mid-swing), the knee's (earlier, and open again before the hoof reaches
- * forward), the fetlock's curl, and the reach past the touchdown (most late in the swing).
- */
+// Sampled from the Blender action in horse.swing_curves. A step takes the same poses at any
+// cadence, with the amount of flexion set by the gait and the endpoints solved to the field.
+const { swing } = manifest.assets.find((entry) => entry.kind === 'horse');
+const between = (curve, i, t) => curve[i] + (curve[i + 1] - curve[i]) * t;
+
+/** Pose through the swing, from lift-off (0) to touchdown (1). */
 export function swingShape(w, out = {}) {
-    const x = clamp(w, 0, 1);
-    out.fold = Math.sin(Math.PI * (x + 0.12 * Math.sin(Math.PI * x)));
-    out.knee = Math.sin(Math.PI * Math.min(1, x / 0.82)) ** 1.15;
-    out.curl = Math.sin(Math.PI * Math.min(1, x * 1.1));
-    out.reach = Math.sin(Math.PI * x ** 1.6);
+    const last = swing.fold.length - 1;
+    const x = clamp(w, 0, 1) * last;
+    const i = Math.min(last - 1, Math.floor(x));
+    const t = x - i;
+    out.fold = between(swing.fold, i, t);
+    out.knee = between(swing.knee, i, t);
+    out.curl = between(swing.curl, i, t);
+    out.reach = between(swing.reach, i, t);
     return out;
 }

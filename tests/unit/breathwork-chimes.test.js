@@ -5,7 +5,7 @@ import { BreathworkChimes, PULSES, TONE_LEVEL } from '../../src/ui/effects/breat
 
 function fakeContext() {
     const param = () => ({
-        value: 0, setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn(),
+        value: 0, setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn(), setTargetAtTime: vi.fn(),
     });
     const node = (extra = {}) => ({
         connect: vi.fn(), disconnect: vi.fn(), ...extra,
@@ -55,6 +55,30 @@ describe('Sukha session bells', () => {
         expect(chimes.voices.size).toBe(1);
         oscillators.forEach((osc) => osc.onended());
         expect(chimes.voices.size).toBe(0);
+    });
+
+    it('follows changes while a bell and a breath tone ring, then lets go of the controls', () => {
+        const listeners = new Set();
+        const sound = soundManager({
+            onVolumeChange: (listener) => {
+                listeners.add(listener);
+                return () => listeners.delete(listener);
+            },
+        });
+        const chimes = new BreathworkChimes({ getSound: () => sound });
+        chimes.bell('round');
+        chimes.tone('in', 4);
+        expect(listeners.size).toBe(2);
+        sound.isMuted = true;
+        listeners.forEach((listener) => listener('mute'));
+        const masters = [...chimes.voices].map((voice) => voice.nodes[0].gain);
+        masters.forEach((gain) => expect(gain.setTargetAtTime).toHaveBeenLastCalledWith(0, 10, 0.005));
+        sound.isMuted = false;
+        sound.getSfxVolume = () => 0.5;
+        listeners.forEach((listener) => listener('sfx'));
+        expect(masters[1].setTargetAtTime).toHaveBeenLastCalledWith(TONE_LEVEL * 0.5, 10, 0.005);
+        chimes.silence();
+        expect(listeners.size).toBe(0);
     });
 
     it('stays silent when the game is muted, its effects volume is down, or the bells are off', () => {

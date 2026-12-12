@@ -30,8 +30,8 @@ mesh plus a point cloud of foliage sites per tree, the shared sprays in one file
 sprite sheet of the trees for the far belts. Every tree is a grove tree (seen from 90 m to
 3 km), so there are no heroes and no props. The herd's horse, a Hokkaido native horse
 (Dosanko), is a distance field of ellipsoids and round cones polygonised and decimated to
-one mesh of about five thousand triangles, painted with the part ids, masks and pivots the
-theme poses it by (scripts/blender/grainfields/horse.py). The castle ruin on the knoll is
+one mesh of about ten thousand triangles, with skin weights, coat masks and a Blender
+swing action sampled into the manifest (scripts/blender/grainfields/horse.py). The castle ruin on the knoll is
 closed solids cut with booleans and baked per face (scripts/blender/grainfields/ruin.py). The
 geese are a Taiga bean goose lofted from rings, its wings weighted to the two hinges the theme
 folds them about (scripts/blender/grainfields/goose.py). No
@@ -217,7 +217,7 @@ def build_assets(output_dir, only=None, preview_dir=None, bake=True, recipes=Non
             model = horse.build(studio)
             path = output_dir / HORSE_FILE
             horse.write(path, model, generator=GENERATOR, schema_version=SCHEMA_VERSION)
-            records.append(grove.file_record(path, kind="horse", **model.record()))
+            records.append(grove.file_record(path, kind="horse", **model.record(), swing=horse.swing_curves()))
             if preview_dir:
                 horse.previews(model, preview_dir)
         if "ruin" in wanted:

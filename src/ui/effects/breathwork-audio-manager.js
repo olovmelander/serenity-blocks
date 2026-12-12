@@ -6,6 +6,9 @@ export const MUSIC_DUCK = 0.4;
 export const MUSIC_DUCK_FADE_MS = { down: 300, up: 900 };
 /** The music waits this long after the voice before it comes back: lines often follow each other. */
 export const MUSIC_DUCK_HOLD_MS = 700;
+// A late cue could ask for an inhale on the way out. Introductions can wait longer.
+const CUE_WAIT_MS = 500;
+const VOICE_WAIT_MS = 4000;
 
 /**
  * BreathworkAudioManager - the breathing voice: stage lines, short spoken cues, and preloading
@@ -48,6 +51,7 @@ export class BreathworkAudioManager {
         this.cueVolume = 1;
         this.musicDucked = false;
         this.musicReturnTimeout = null;
+        this.unsubscribeVolume = null;
         this.cuePlaying = false;
 
         // Preloaded audio cache to prevent lag
@@ -83,12 +87,12 @@ export class BreathworkAudioManager {
     }
 
     /** Dip the music under the voice (and keep it down while the voice goes on). */
-    _duckMusic() {
+    _duckMusic(refresh = false) {
         if (this.musicReturnTimeout) {
             clearTimeout(this.musicReturnTimeout);
             this.musicReturnTimeout = null;
         }
-        if (this.musicDucked) return;
+        if (this.musicDucked && !refresh) return;
         const sound = this.getSound?.();
         if (typeof sound?.fadeMusicVolume !== 'function') return;
         this.musicDucked = true;
@@ -119,6 +123,26 @@ export class BreathworkAudioManager {
 
     canHearVoice() {
         return this.isEnabled && this._level(this.voiceVolume) > 0;
+    }
+
+    /** Keep the clip running silently through mute, in time with the words on screen. */
+    _followVolume() {
+        const sync = (change) => {
+            const audio = this.cuePlaying ? this.cueAudio : this.voiceAudio;
+            const level = this._level(this.cuePlaying ? this.cueVolume : this.voiceVolume);
+            audio.muted = level === 0;
+            audio.volume = level;
+            // Moving the music slider replaces any previous fade, including our dip.
+            if (level > 0) this._duckMusic(change === 'music');
+            else this._returnMusic(0, true);
+        };
+        this.unsubscribeVolume ??= this.getSound?.()?.onVolumeChange?.(sync);
+        sync();
+    }
+
+    _releaseVolume() {
+        this.unsubscribeVolume?.();
+        this.unsubscribeVolume = null;
     }
 
     /** The game's mute and effects volume, applied to a base level. */
@@ -260,7 +284,7 @@ export class BreathworkAudioManager {
      * Play a line, then call back when it ends (or at once when it is not recorded): the way a
      * chain of lines plays without overlapping.
      * @param {string} id - e.g. 'transitions/round1_start'
-     * @param {function} onComplete - Callback when the line ends
+     * @param {function} onComplete - Called when the line ends, with an error if playback failed
      */
     playVoiceWithCallback(id, onComplete) {
         if (this.destroyed) return;
@@ -290,50 +314,71 @@ export class BreathworkAudioManager {
         // Stop current voice if any
         this.voiceAudio.pause();
         this.voiceAudio.src = this.basePath + this.resolveClip(id);
-        this.voiceAudio.volume = this._level(this.voiceVolume);
 
         this.currentVoicePath = id;
         this.isVoicePlaying = true;
         this.voiceHeld = false;
         this.cuePlaying = false;
-        if (audio.volume > 0) this._duckMusic();
+        this._followVolume();
         this.onVoiceChange?.(id);
 
         let completed = false;
         const finish = (error = null) => {
             if (completed || !isCurrent()) return;
             completed = true;
+            this.cancelPlaybackWatch?.();
             audio.onended = null;
             audio.onerror = null;
             this.isVoicePlaying = false;
             this.isVoicePending = false;
+            this._releaseVolume();
             this.onVoiceChange?.(null);
             this._returnMusic();
             if (error && error.name !== 'AbortError') console.warn('[AudioManager] Play failed:', error?.message || error);
             // A chain may wait before its next voice, keeping this generation
             // current. Settle it once even if failure and ended events overlap.
-            if (onComplete) onComplete();
+            if (onComplete) onComplete(error);
         };
         this.voiceAudio.onended = () => finish();
-        this.voiceAudio.onerror = () => finish(audio.error);
+        this.voiceAudio.onerror = () => finish(audio.error || new Error('Voice unavailable'));
         this.finishVoice = finish;
-        this._startVoice();
+        this._startPlayback(audio, VOICE_WAIT_MS, finish);
     }
 
-    // Pausing while play() is starting rejects that attempt. It must not finish the
-    // held line or a later attempt to resume it.
-    _startVoice() {
-        const attempt = this.voiceAudio.play();
-        this.voiceAttempt = attempt;
-        const finish = this.finishVoice;
-        Promise.resolve(attempt).catch((error) => {
-            if (this.voiceAttempt === attempt && !this.voiceHeld) finish?.(error);
+    /** Bound buffering, never the length of a line. Each play or resume owns its own attempt. */
+    _startPlayback(audio, waitMs, fail) {
+        this.cancelPlaybackWatch?.();
+        let timeout;
+        const ready = () => {
+            clearTimeout(timeout);
+            timeout = null;
+        };
+        const cancel = () => {
+            ready();
+            audio.onwaiting = null;
+            audio.onplaying = null;
+            this.cancelPlaybackWatch = null;
+        };
+        this.cancelPlaybackWatch = cancel;
+        const waiting = () => {
+            timeout ??= setTimeout(() => {
+                audio.pause();
+                fail(new Error('Audio timed out'));
+            }, waitMs);
+        };
+        audio.onwaiting = waiting;
+        audio.onplaying = ready;
+        waiting();
+        Promise.resolve(audio.play()).then(ready, (error) => {
+            // Pausing while play() is starting rejects the old attempt, even after a resume.
+            if (this.cancelPlaybackWatch === cancel) fail(error);
         });
     }
 
     /** Hold the voice where it is. Its completion callback stays armed for resumeAll(). */
     pauseAll() {
         if (this.destroyed) return;
+        this.cancelPlaybackWatch?.();
         this.voiceHeld = this.isVoicePlaying;
         this.voiceAudio.pause();
         this.cueGeneration += 1;
@@ -341,6 +386,7 @@ export class BreathworkAudioManager {
         this.cueAudio.pause();
         this.cueAudio.currentTime = 0;
         // Paused, nothing speaks: the music comes back at once.
+        this._releaseVolume();
         this._returnMusic(0, true);
     }
 
@@ -349,9 +395,8 @@ export class BreathworkAudioManager {
         if (this.destroyed || !this.voiceHeld) return;
         this.voiceHeld = false;
         if (!this.isVoicePlaying) return;
-        this.voiceAudio.volume = this._level(this.voiceVolume);
-        if (this.voiceAudio.volume > 0) this._duckMusic();
-        this._startVoice();
+        this._followVolume();
+        this._startPlayback(this.voiceAudio, VOICE_WAIT_MS, this.finishVoice);
     }
 
     /**
@@ -386,24 +431,22 @@ export class BreathworkAudioManager {
         }
 
         this.cueAudio.src = this.basePath + this.resolveClip(id);
-        this.cueAudio.volume = this._level(this.cueVolume);
 
         const generation = ++this.cueGeneration;
         const done = () => {
             if (this.destroyed || generation !== this.cueGeneration) return;
+            this.cancelPlaybackWatch?.();
             this.cuePlaying = false;
             this.cueAudio.onended = null;
             this.cueAudio.onerror = null;
+            this._releaseVolume();
             this._returnMusic();
         };
         this.cuePlaying = true;
-        if (this.cueAudio.volume > 0) this._duckMusic();
+        this._followVolume();
         this.cueAudio.onended = done;
         this.cueAudio.onerror = done;
-        this.cueAudio.play().catch((e) => {
-            if (!this.destroyed && generation === this.cueGeneration) console.warn('[AudioManager] Cue failed:', e);
-            done();
-        });
+        this._startPlayback(this.cueAudio, CUE_WAIT_MS, done);
     }
 
     /**
@@ -435,7 +478,7 @@ export class BreathworkAudioManager {
         this.isVoicePlaying = false;
         this.cuePlaying = false;
         this.voiceHeld = false;
-        this.voiceAttempt = null;
+        this.cancelPlaybackWatch?.();
         this.finishVoice = null;
         this.currentVoicePath = null;
         if (this.voiceAudio) {
@@ -451,6 +494,7 @@ export class BreathworkAudioManager {
             this.cueAudio.currentTime = 0;
         }
         // Everything has stopped: the music comes back at once.
+        this._releaseVolume();
         this._returnMusic(0, true);
     }
 

@@ -58,6 +58,7 @@ import {
 import { gfHash21, PATH_ROWS } from './grainfields-tsl.js';
 import { DEVIL_WALK } from './grainfields-chaff.js';
 import { aerial, lightSurface, sunGlow } from './grainfields-light.js';
+import { herdShadeAt } from './grainfields-herd-shadow.js';
 import { drainSteps, stepClock } from '../shared/build-steps.js';
 
 /** The fan: half-width (degrees) of the bearings it covers, and its nearest and farthest rows. */
@@ -522,6 +523,7 @@ export function createLandMaterial(u, t) {
         col.addAssign(u.sun.mul(albedo).mul(front).mul(0.9));
         // ...and its gust crosses the last of the field to the eye: its crest blazes in the grain.
         col.addAssign(albedo.mul(u.sun.add(u.glow.mul(0.6))).mul(gate.blaze).mul(isGrain).mul(0.55));
+        col.mulAssign(herdShadeAt(u, t, xz, true));
         return vec4(aerial(u, P, col), 1.0);
     })();
     return material;
