@@ -13,7 +13,7 @@
  *   combo=<n>                hold a combo of n (the lighthouse spun up, the blinds open)
  *   level=<n>                rest n − 1 stocks along the line (the level's own reel)
  *   night=<0..4|name>        hold the night on one act: clear, scud, squall, clearing, fog
- *   event=lock|drop|clear|quad|twist|spin|b2b|perfect|levelUp|over|bolt|shower   fire a gameplay event...
+ *   event=lock|drop|clear|quad|twist|spin|b2b|perfect|levelUp|over|bolt|shower|cascade|chain   fire a gameplay event...
  *   eventAge=<s>             ...and show it <s> seconds later (lines=<n>, row=<r>, u=<0..1>)
  *   demo=1                   live only: play a looping gameplay script
  *   parts=sky,sea,tower      draw only these parts: sky (always drawn), smoke (the light in the
@@ -33,6 +33,7 @@
  * sheets: window.__cosmicNoir.sheet([{ t, ev, label }], columns)).
  */
 import * as THREE from 'three/webgpu';
+import { sceneFxaa } from '../../themes/shared/scene-antialias.js';
 import { CosmicNoirWorld } from '../../themes/cosmic-noir/cosmic-noir-world.js';
 import { CosmicNoirPost, POST_LOOK } from '../../themes/cosmic-noir/cosmic-noir-post.js';
 import { readLayoutRects } from '../../themes/cosmic-noir/cosmic-noir-composition.js';
@@ -42,7 +43,7 @@ import { NIGHT_ACTS } from '../../themes/cosmic-noir/cosmic-noir-night.js';
 export const meta = {
     id: 'cosmic-noir',
     title: 'Cosmic Noir (full world)',
-    description: 'The last lighthouse: a pulsar in a lighthouse on a rock sweeps its beams over a sea of smoke under a rising galaxy, printed in black and white.',
+    description: 'A Fresnel lantern sweeps the black sea beneath a turning spiral galaxy.',
 };
 
 function num(params, key, fallback = 0) {
@@ -53,9 +54,9 @@ function num(params, key, fallback = 0) {
 /** The icon lens looks this far below the lamp (scene units): the lantern above the middle, the banded shaft below. */
 const ICON_DROP = 3.0;
 
-const BOARD_PX = 'min(clamp(220px, 22vw, 300px), (100vh - 250px) / 2)';
+const BOARD_PX = 'min(72vw, 34.5vh)';
 
-/** A stand-in for the real solo layout (public/styles/main.css) with the real class names. */
+/** A stand-in for the real solo layout (public/styles/keystone-solo.css) with the real class names. */
 function mountBoardOverlay(withHud) {
     const root = document.createElement('div');
     root.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:5';
@@ -63,28 +64,25 @@ function mountBoardOverlay(withHud) {
     card.className = 'player-card';
     card.dataset.player = 'solo';
     card.style.cssText = [
-        'position:absolute', 'left:50%', 'top:50%',
-        `width:calc(${BOARD_PX} * 1.19)`,
-        `height:calc(2 * ${BOARD_PX} + 158px)`,
-        'transform:translate(-50%, -50%)', 'background:rgba(21,26,35,0.866)',
-        'border:1px solid rgba(139,92,246,0.45)', 'border-radius:20px',
+        'position:absolute', 'left:50%', 'top:54%', 'transform:translate(-50%, -50%)',
+        `width:${BOARD_PX}`, `height:calc(2 * ${BOARD_PX})`,
+        'background:linear-gradient(#090909c9,#080808e3 18%,#050505ee)',
+        'box-shadow:0 2px 0 2px #aaa', 'border-radius:0 0 3px 3px',
     ].join(';');
     const board = document.createElement('div');
     board.id = 'single-player-game-canvas';
     board.style.cssText = [
-        'position:absolute', 'left:50%', 'bottom:24px', `width:calc(${BOARD_PX})`, `height:calc(2 * ${BOARD_PX})`,
-        'transform:translateX(-50%)', 'border:1px solid rgba(255,255,255,0.08)',
+        'position:absolute', 'inset:0',
     ].join(';');
     card.append(board);
     root.append(card);
-    if (withHud) {
+    if (withHud && window.innerWidth > window.innerHeight) {
         const hud = document.createElement('div');
         hud.className = 'single-player-stats-bar';
         hud.style.cssText = [
-            'position:absolute', 'top:25%', 'height:50%',
-            'left:calc(50% + min(max(300px, min(35vw, 400px)), (100vh - 200px) / 2) / 2 + 60px)',
-            'width:140px',
-            'background:rgba(14,11,26,0.8)', 'border:1px solid rgba(150,110,255,0.25)', 'border-radius:10px',
+            'position:absolute', 'top:19.5%', 'height:34%',
+            `left:calc(50% + ${BOARD_PX} / 2 + 4vh)`, 'width:26.6vh',
+            'background:#121212f5', 'border:1px solid #868686', 'border-radius:4px',
         ].join(';');
         root.append(hud);
     }
@@ -145,6 +143,7 @@ export function create({
     const noPost = params.get('noPost') === '1';
     const post = noPost ? null : new CosmicNoirPost(renderer, scene, camera, {
         look,
+        fxaa: sceneFxaa(quality, params.get('antialias') !== '0'),
         falseColor: params.get('falseColor') === '1',
         grain: params.get('grain') !== '0',
     });
@@ -208,7 +207,9 @@ export function create({
     const fireEvent = () => {
         const bottom = (n) => Array.from({ length: n }, (_, i) => 19 - i);
         const { name, row, u } = ev;
-        if (name === 'lock') world.onLock({ rows: [row, row - 1], u });
+        if (name === 'cascade') world.onClear({ lines: 1, cascade: 3 });
+        else if (name === 'chain') world.onCombo(ev.combo || 8);
+        else if (name === 'lock') world.onLock({ rows: [row, row - 1], u });
         else if (name === 'drop') world.onLock({ rows: [row, row - 1], u, hardDrop: true });
         else if (name === 'clear') world.onClear({ rows: bottom(ev.lines), lines: ev.lines });
         else if (name === 'quad') world.onClear({ rows: bottom(4), lines: 4 });

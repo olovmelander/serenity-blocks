@@ -1,24 +1,22 @@
 /**
  * Cosmic Noir Theme - Tetromino Visual Configuration
  *
- * A black-and-white picture: the pieces are silver prints, from paper white down to a mid grey.
- * None goes darker than that (the board they fall on is nearly black, and a piece must read at a
- * glance), and neighbours on the scale lean by turns a breath cold and a breath warm, as two
- * papers do, so two greys side by side in the stack are still two pieces.
+ * Seven silver densities. Even the darkest piece keeps a bright rim against
+ * the black well. Keep the queue and the moving piece at the same value.
  */
 
 export const COSMIC_NOIR_TETROMINOS = {
     version: 2,
 
     colors: {
-        I: '#f6f6fa', // Paper white: the beam
-        O: '#dcdad4', // Warm white: the lamp's glass
-        T: '#c2c7d0', // Cold silver: moonlit steel
-        S: '#aaa7a1', // Warm grey: wet stone
-        Z: '#939aa6', // Cold grey: the sea under the galaxy
-        J: '#807d79', // Warm mid grey: the tower's dark band
-        L: '#6c727d', // Cold mid grey: slate
-        GARBAGE: '#2b2d33', // Soot
+        I: '#fafafa',
+        O: '#e2e2e2',
+        T: '#cdcdcd',
+        S: '#b5b5b5',
+        Z: '#a0a0a0',
+        J: '#8a8a8a',
+        L: '#777777',
+        GARBAGE: '#414141',
     },
 
     renderMode: 'glow',
@@ -32,17 +30,17 @@ export const COSMIC_NOIR_TETROMINOS = {
         outlineWidth: 1.8,
         outlineColor: 'lighten',
 
-        pulse: true,
+        pulse: false,
         pulseSpeed: 0.035,
         pulseAmplitude: 0.2,
 
         shimmer: true,
         shimmerSpeed: 0.05,
-        shimmerIntensity: 0.18,
+        shimmerIntensity: 0.06,
 
         trails: true,
         trailLength: 0.15,
-        trailOpacity: 0.3,
+        trailOpacity: 0.2,
     },
 
     rendererOverrides: {
@@ -52,8 +50,8 @@ export const COSMIC_NOIR_TETROMINOS = {
             outlineWidth: 1.6,
         },
         phaser: {
-            glowRadius: 11,
-            glowIntensity: 0.65,
+            glowRadius: 7,
+            glowIntensity: 0.44,
             outlineWidth: 2,
         },
     },

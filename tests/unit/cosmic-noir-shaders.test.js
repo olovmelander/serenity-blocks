@@ -219,6 +219,8 @@ describe.each(TIERS)('cosmic noir shaders at %s', (quality) => {
 
         // The backdrop is in the scene; the air's pass is drawn by its own quad.
         const targets = [
+            ['terns', world.parts.terns.mesh, world.parts.terns.mesh.material],
+            ['beacon', world.parts.tower.mesh, world.parts.tower.mesh.material],
             ['backdrop', world.smoke.mesh, world.smoke.mesh.material],
             ['air', world.smoke.pass.quad, world.smoke.pass.material],
             ['burst', world.burst.mesh, world.burst.material],
@@ -236,8 +238,8 @@ describe.each(TIERS)('cosmic noir shaders at %s', (quality) => {
 
     afterAll(() => world?.dispose());
 
-    it('builds the backdrop, the air and the spray on both backends without a warning, an undeclared binding or an unassigned read', () => {
-        expect(built).toHaveLength(8);
+    it('builds all six materials on both backends with clean bindings and initialised reads', () => {
+        expect(built).toHaveLength(12);
         if (process.env.CN_SHADER_SIZES) {
             // eslint-disable-next-line no-console
             console.log(quality, built.map((b) => `${b.name} ${b.label} ${(Buffer.byteLength(b.out.fragment || '') / 1024).toFixed(1)} KiB`).join(', '));
@@ -245,7 +247,7 @@ describe.each(TIERS)('cosmic noir shaders at %s', (quality) => {
         expect(built.flatMap(problemsOf)).toEqual([]);
     });
 
-    it('emits the lighthouse\'s distance field once, and calls it from the walk and the normal', () => {
+    it('emits the rock and plinth distance field once, and calls it from the walk and the normal', () => {
         const backdrop = built.find((b) => b.name === 'backdrop' && b.label === 'WGSL').out.fragment;
         expect((backdrop.match(/\bfn cn_towerField\s*\(/g) || [])).toHaveLength(1);
         // The walk, the point it found, and four reads for the normal.

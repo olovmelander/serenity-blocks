@@ -25,9 +25,12 @@ import {
     Break,
     If,
     Loop,
+    abs,
     clamp,
     dot,
     exp,
+    cos,
+    sin,
     float,
     int,
     length,
@@ -47,7 +50,6 @@ import {
     PULSAR, ROCK, ROCK_XZ, ROLLER_MEAN, SEA, SEA_WIND, cnBeam, cnCage, cnLampAt, cnPhase, cnSeaHeight,
     cnSeaStreaks, cnSeaSurface,
 } from './cosmic-noir-tsl.js';
-import { FAR_LAMP_DIR, GALAXY_DIR } from './cosmic-noir-sky.js';
 import { cnRockDist } from './cosmic-noir-lighthouse.js';
 
 /**
@@ -55,7 +57,7 @@ import { cnRockDist } from './cosmic-noir-lighthouse.js';
  * long as it is wide. The sea is read over that reach to this power: a mirror shows every facet,
  * and one thinner than a pixel is a dashed line that crawls.
  */
-const GRAZE = 0.75;
+const GRAZE = 0.82;
 /** The steepest the sea is taken to be (a longer step may overshoot a crest: the secant recovers it). */
 const MAX_SLOPE = 0.55;
 /** A step is this share of what the clearance allows. */
@@ -82,16 +84,16 @@ const WATER_F0 = 0.03;
  * What no pixel resolves breaks the mirror (the variance of its slope): a little at the eye, more
  * with the reach of sea a pixel spans.
  */
-const ROUGH_NEAR = 0.02;
-const ROUGH_FOOT = 0.5;
+const ROUGH_NEAR = 0.009;
+const ROUGH_FOOT = 0.28;
 const ROUGH_FAR = 0.2;
 /** The galaxy's road on the water, the far light's thread, and the lamp's glints. */
-const GALAXY_ROAD = 1.5;
+const GALAXY_ROAD = 2.15;
 const FAR_ROAD = 2.4;
 const LAMP_GLINT = 3.2;
 /** The smoke that lies on the water: how matte the sea is where it lies thick, and where it lies thin. */
-const SKIN = 0.2;
-const SKIN_LEAST = 0.04;
+const SKIN = 0.108;
+const SKIN_LEAST = 0.018;
 /** White water: one tile of its lace (scene units), how fast it drifts, how far out it is drawn, how white it is. */
 const FOAM_TILE = 4.2;
 const FOAM_DRIFT = 0.16;
@@ -102,12 +104,12 @@ const MIST_REACH = 105;
 /** The fringe of loose smoke on the sea: its depth (on a calm sea, and more where it is heaped), how thick, how lit. */
 const FRINGE = 0.12;
 const FRINGE_HEAP = 0.42;
-const FRINGE_SMOKE = 1.5;
+const FRINGE_SMOKE = 0.38;
 const FRINGE_LIGHT = 0.55;
 /** How many times deeper the fringe stands round the rock where a full wave has just broken. */
-const FRINGE_CHURN = 3.5;
+const FRINGE_CHURN = 1.3;
 /** And on a roller's crest (its spindrift). */
-const FRINGE_CREST = 3.6;
+const FRINGE_CREST = 1.52;
 /** What the lamp lets fall through the gallery onto the white water at the rock's foot (a share of its own light). */
 const CREST_FALL = 0.2;
 /** The loose smoke's share of what the lamp lets fall straight down, and of the galaxy's light. */
@@ -261,6 +263,11 @@ export function cnSeaLight(u, o, ray, t, far, { shadow = 8, fine = true, foam = 
             const outer = x.mul(RIPPLE_WIDTH / RIPPLE_LINE);
             const inner = away.sub(ring.mul(0.56)).div(RIPPLE_LINE * 0.8);
             const fading = b.x.mul(exp(b.w.mul(-0.4))).div(ring.mul(0.07).add(1.0));
+            // The plunging fan kicks up a sharp leading edge.
+            If(b.z.lessThan(0), () => {
+                const lip = away.sub(ring.mul(1.44)).div(RIPPLE_LINE);
+                rings.addAssign(exp(lip.mul(lip).negate()).mul(fading));
+            });
             rings.addAssign(exp(outer.mul(outer).negate()).add(exp(inner.mul(inner).negate()).mul(0.6)).mul(fading));
             if (fine) {
                 const lift = b.x.mul(RIPPLE_HEIGHT).mul(exp(b.w.mul(-0.55))).div(ring.mul(0.22).add(1.0));
@@ -270,6 +277,22 @@ export function cnSeaLight(u, o, ray, t, far, { shadow = 8, fine = true, foam = 
             }
         });
     });
+    // Cross-seas break the long reflection into flecks. These are capillary
+    // normals only. Sample along two different fetches, filtered to the
+    // projected pixel, and never add their frequencies to the height walk.
+    const wind = flat.xz.mul(vec2(0.38, 0.74)).add(u.seaFine.yx).toVar();
+    const nearWater = float(1).sub(smoothstep(0.13, 0.92, foot)).toVar();
+    const mip = max(log2(foot.mul(u.seaSize * 0.115)), 0.0).toVar();
+    const ripples = u.sea(wind, mip).toVar();
+    if (fine) {
+        const crossSea = u.sea(wind.yx.mul(0.47).add(u.seaDrift.zw), max(0, mip.sub(0.88))).toVar();
+        slope.addAssign(ripples.gb.mul(vec2(0.0076, 0.016)).add(crossSea.bg.mul(0.012))
+            .mul(nearWater).mul(u.seaRough)
+            .mul(ripples.a.mul(0.73).add(0.64)));
+    } else {
+        slope.addAssign(ripples.gb.mul(vec2(0.013, 0.024)).mul(nearWater).mul(u.seaRough));
+    }
+
     const n = normalize(vec3(slope.x.negate(), 1.0, slope.y.negate())).toVar();
 
     // ── The lamp ──
@@ -329,18 +352,29 @@ export function cnSeaLight(u, o, ray, t, far, { shadow = 8, fine = true, foam = 
     // What no pixel resolves breaks the mirror: a light's image is drawn out toward the eye.
     const rough = clamp(foot.mul(ROUGH_FOOT), 0.0, ROUGH_FAR).add(ROUGH_NEAR).mul(u.seaRough).toVar();
     const road = (dir, across, along) => {
-        const off = back.sub(vec3(dir[0], dir[1], dir[2]));
+        const off = back.sub(dir);
         const az = off.x.mul(off.x).add(off.z.mul(off.z));
         return exp(az.div(across * across).add(off.y.mul(off.y).div(rough.add(along * along))).negate());
     };
     const sky = u.skyGlow.mul(exp(max(back.y, 0.0).mul(-4.5)).mul(0.9).add(0.1));
-    const galaxyRoad = road(GALAXY_DIR, 0.2, 0.1).mul(GALAXY_ROAD)
-        .add(road(GALAXY_DIR, 0.55, 0.3).mul(GALAXY_ROAD * 0.16));
-    const farRoad = road(FAR_LAMP_DIR, 0.035, 0.03).mul(u.farLamp).mul(FAR_ROAD);
+    const galaxyRoad = road(u.galaxyDir, 0.125, 0.067).mul(GALAXY_ROAD)
+        .add(road(u.galaxyDir, 0.41, 0.27).mul(GALAXY_ROAD * 0.085));
+    const farRoad = road(u.farDir, 0.035, 0.03).mul(u.farLamp).mul(FAR_ROAD);
     // The lamp itself, on whatever facet is tipped to it (its image is off the frame's foot).
     const offLamp = back.sub(l);
     const glint = exp(dot(offLamp, offLamp).div(rough.mul(0.5).add(0.02)).negate()).mul(shaded).mul(LAMP_GLINT);
-    const mirror = sky.add(galaxyRoad.mul(u.galaxy)).add(farRoad).add(ring.mul(0.9)).mul(fresnel)
+    // A trace under the lantern survives even when the beam turns away.
+    const facingLamp = clamp(dot(normalize(vec2(back.x, back.z).add(1e-5)), normalize(l.xz.add(1e-5))), 0, 1);
+    const streak = pow(facingLamp, 36).mul(exp(abs(back.y.sub(l.y)).mul(-4.2)))
+        .mul(u.coreGain).mul(1.55)
+        .mul(smoothstep(1.8, 6, out));
+    // The bolt's reflection breaks across the same steep normals as the
+    // galaxy. During a chain the sea under the answering lamp stays lit.
+    const strike = vec3(sin(u.bolt.w), 0.0, cos(u.bolt.w).negate());
+    const flashRoad = exp(length(back.xz.sub(strike.xz)).mul(-11)).mul(u.bolt.y).mul(2.4);
+    const mirror = sky.add(streak).add(flashRoad).add(galaxyRoad.mul(u.galaxy)).add(farRoad)
+        .add(ring.mul(0.9))
+        .mul(fresnel)
         .add(glint.mul(fresnel.mul(0.7).add(0.3)))
         .toVar();
 
@@ -350,7 +384,7 @@ export function cnSeaLight(u, o, ray, t, far, { shadow = 8, fine = true, foam = 
     // Smoke passes light forward: a crest between the eye and the lamp glows through.
     const against = clamp(dot(ray, l), 0.0, 1.0);
     const through = lamp.mul(pow(against, 3.0)).mul(crest).mul(float(1.0).sub(wrap)).mul(0.5);
-    const lg = vec3(GALAXY_DIR[0], GALAXY_DIR[1], GALAXY_DIR[2]);
+    const lg = u.galaxyDir;
     const toG = clamp(dot(n, lg).add(0.3).div(1.3), 0.0, 1.0);
     const dim = u.galaxy.mul(toG).mul(GALAXY_LIGHT).add(u.ambient.mul(crest.mul(0.75).add(0.25))).toVar();
     const matte = direct.add(through).add(ring.mul(wrap.mul(0.7).add(0.3)))
@@ -373,7 +407,10 @@ export function cnSeaLight(u, o, ray, t, far, { shadow = 8, fine = true, foam = 
             const lod = max(log2(foot.mul(256 / FOAM_TILE)), 0.0).toVar();
             const large = u.lace(at, lod).toVar();
             const small = u.lace(at.mul(vec2(3.1, 2.3)).add(large.rg.mul(0.07)), lod.add(1.3)).toVar();
-            const cover = smoothstep(0.62, 1.05, s.w).mul(0.85).toVar();
+            const windward = clamp(slope.y.add(slope.x.mul(0.68)).mul(1.75).add(0.32), 0, 1);
+            const cap = smoothstep(0.39, 0.91, crest.add(large.b.sub(0.5).mul(0.42)));
+            const cover = smoothstep(0.31, 1.02, s.w).mul(0.93)
+                .add(windward.mul(cap).mul(small.b).mul(u.seaRough).mul(1.06)).toVar();
             const rim = float(0.0).toVar();
             // Round the rock: a white line where the sea meets it, always, and the wash a breaking
             // wave leaves, wide while it is fresh.
@@ -381,7 +418,7 @@ export function cnSeaLight(u, o, ray, t, far, { shadow = 8, fine = true, foam = 
             If(shore.lessThan(12.0), () => {
                 const near = cnRockDist(u, p.sub(u.pulsar)).toVar();
                 const ragged = near.add(large.b.sub(0.5).mul(0.42)).add(small.r.sub(0.4).mul(0.22)).toVar();
-                const wide = u.seaRoll.w.mul(2.8).add(0.7);
+                const wide = u.seaRoll.w.mul(2.35).add(1.15);
                 const wash = float(1.0).sub(smoothstep(0.0, wide, ragged));
                 cover.addAssign(wash.mul(u.seaRoll.w.mul(0.6).add(0.4)));
                 rim.assign(float(1.0).sub(smoothstep(0.03, 0.36, ragged)));
@@ -395,19 +432,23 @@ export function cnSeaLight(u, o, ray, t, far, { shadow = 8, fine = true, foam = 
             const threads = float(1.0).sub(smoothstep(0.02, 0.11, large.r)).mul(kept).mul(0.45)
                 .add(float(1.0).sub(smoothstep(0.03, 0.2, small.g)).mul(0.8).mul(smoothstep(0.25, 0.7, small.b.add(large.r))))
                 .add(small.a.mul(0.34));
-            const whole = max(smoothstep(0.42, 0.95, cover.add(large.b.sub(0.5).mul(0.3))), rim);
+            const whole = max(smoothstep(0.7, 1.32, cover.add(large.b.sub(0.5).mul(0.52))), rim.mul(0.62));
             cover.assign(max(cover, rim));
-            const sharp = float(1.0).sub(smoothstep(0.6, 3.0, lod));
-            const white = clamp(cover, 0.0, 1.0)
+            const sharp = float(1.0).sub(smoothstep(2.5, 5.2, lod));
+            const white = clamp(cover.add(cap.mul(u.signal.z).mul(0.62)), 0.0, 1.0)
                 .mul(mix(float(0.42), mix(clamp(threads, 0.0, 1.0), float(1.0), whole), sharp))
                 .mul(float(1.0).sub(smoothstep(FOAM_REACH * 0.6, FOAM_REACH, t)));
             // (White water scatters whatever light there is: the lamp's, the sky's, a ring's.)
-            const foamLight = shaded.mul(wrap.mul(0.5).add(0.5))
-                .add(fall).add(ring).add(ember)
+            // A cascade lights the broken tips downwind, not the troughs.
+            const foamLight = shaded.add(0.069).add(u.signal.z.mul(0.95)).add(u.signal.w.mul(0.29))
+                .mul(wrap.mul(0.5).add(0.5))
+                .add(fall)
+                .add(ring)
+                .add(ember)
                 .add(dim.mul(2.0))
                 .add(u.skyGlow.mul(0.6))
                 .mul(FOAM_WHITE);
-            light.assign(mix(light, foamLight, clamp(white, 0.0, 1.0)));
+            light.assign(mix(light, foamLight, clamp(white.mul(small.b.mul(0.74).add(0.43)), 0.0, 1.0)));
         });
     }
 

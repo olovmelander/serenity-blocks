@@ -55,19 +55,31 @@ export function rockShards(seed = ROCK_SEED) {
             c: [0.15, Y_FOOT - 1.9, 0.05], r: [2.75, 2.0, 2.4], sides: 9, bevels: 4, flat: true, lean: 0.14,
         },
         {
-            c: [-2.6, Y_SEA + 0.1, 0.95], r: [0.95, 3.4, 0.85], sides: 6, bevels: 3, lean: 0.1,
+            c: [-2.34, Y_SEA - 0.22, 0.46], r: [1.32, 3.46, 1.24], sides: 5, bevels: 5, lean: 0.51,
         },
         {
             c: [2.65, Y_SEA - 0.5, 0.9], r: [1.65, 1.75, 1.4], sides: 7, bevels: 3, flat: true, lean: 0.26,
         },
         {
-            c: [0.7, Y_SEA - 0.6, 2.55], r: [1.6, 1.3, 1.05], sides: 6, bevels: 3, flat: true, lean: 0.3,
+            c: [0.37, Y_SEA - 0.27, 2.51], r: [1.35, 1.63, 1.02], sides: 5, bevels: 3, lean: 0.57,
         },
         {
             c: [-1.1, Y_SEA - 0.4, -2.2], r: [1.4, 2.0, 1.2], sides: 5, bevels: 2, lean: 0.18,
         },
         {
-            c: [4.8, Y_SEA - 0.3, 1.55], r: [0.6, 2.0, 0.54], sides: 5, bevels: 2, lean: 0.09,
+            c: [4.54, Y_SEA - 0.4, 1.55], r: [0.78, 1.67, 0.85], sides: 5, bevels: 4, lean: 0.58,
+        },
+        {
+            c: [-1.34, Y_SEA - 0.26, 2.45], r: [1.28, 1.72, 0.94], sides: 5, bevels: 4, lean: 0.52,
+        },
+        {
+            c: [1.68, Y_SEA - 0.28, 1.52], r: [0.93, 2.15, 1.24], sides: 5, bevels: 4, lean: 0.5,
+        },
+        {
+            c: [3.38, Y_SEA - 0.18, 0.1], r: [0.94, 2.44, 1.25], sides: 5, bevels: 3, lean: 0.47,
+        },
+        {
+            c: [-2.96, Y_SEA - 0.22, 1.7], r: [0.68, 1.67, 0.82], sides: 4, bevels: 3, lean: 0.55,
         },
     ];
     return lumps.map(({
@@ -87,7 +99,7 @@ export function rockShards(seed = ROCK_SEED) {
         const turn = rand() * TAU;
         for (let i = 0; i < sides; i++) {
             const a = turn + ((i + rand() * 0.7) / sides) * TAU;
-            face([Math.cos(a), lean * (0.4 + rand() * 1.2), Math.sin(a)], 0.74 + rand() * 0.26);
+            face([Math.cos(a), lean * (0.35 + rand() * 0.94), Math.sin(a)], 0.74 + rand() * 0.26);
         }
         // Bevels: the corners between top and flank struck off.
         for (let i = 0; i < bevels; i++) {
@@ -166,6 +178,7 @@ export function rockField(seed = ROCK_SEED) {
     const fract = (v) => v - Math.floor(v);
     /** How proud a bed stands (0 eaten back .. 1 hard): its own, by its number. */
     const hardness = (k) => fract(Math.sin(k * 127.1 + 311.7) * 43758.5453);
+    const invCut = 1 / Math.hypot(1, 0.21, 0.09);
     /** The lumps alone, melted where they meet. */
     const lumps = (x, y, z) => {
         let d = 1e9;
@@ -180,14 +193,18 @@ export function rockField(seed = ROCK_SEED) {
             const h = Math.max(0.3 - Math.abs(d - m), 0) / 0.3;
             d = Math.min(d, m) - h * h * 0.3 * 0.25;
         }
-        return d;
+        // The tall, tilted faces flare outward below the waterline. Cut a
+        // returning facet into each outer foot before warping the stone, so
+        // even at low tide the skin stays within the baked volume.
+        const foot = Math.abs(x - 0.8) - 4.87 - 0.21 * (y - Y_SEA) + 0.09 * z;
+        return Math.max(d, foot * invCut);
     };
     return (x, y, z) => {
         // Far from the skin the lumps' own distance is all anyone reads.
         const coarse = lumps(x, y, z);
         if (coarse > 0.95 || coarse < -0.95) return coarse;
         // Its space, warped at two scales.
-        const wx = x + 0.26 * noise(x * 0.4 + 3.1, y * 0.4, z * 0.4) + 0.08 * noise(x * 1.25, y * 1.25 + 7.7, z * 1.25);
+        const wx = x + 0.14 * noise(x * 0.4 + 3.1, y * 0.4, z * 0.4) + 0.08 * noise(x * 1.25, y * 1.25 + 7.7, z * 1.25);
         const wy = y + 0.14 * noise(x * 0.4, y * 0.4 + 5.3, z * 0.4);
         const wz = z + 0.26 * noise(x * 0.4, y * 0.4, z * 0.4 + 9.1) + 0.08 * noise(x * 1.25 + 2.2, y * 1.25, z * 1.25);
         const d = lumps(wx, wy, wz);
@@ -207,7 +224,7 @@ export function rockField(seed = ROCK_SEED) {
         const ridge2 = 1 - Math.abs(noise(x * 2.1 - 5.0, y * 0.9 + 2.0, z * 2.1 + 6.0));
         const crack2 = smoothstep(0.95, 0.998, ridge2) * 0.05;
         // The weathered skin.
-        const skin = 0.045 * noise(x * 2.9, y * 2.9, z * 2.9) + 0.02 * noise(x * 6.7, y * 6.7, z * 6.7);
+        const skin = 0.032 * noise(x * 2.9, y * 2.9, z * 2.9) + 0.02 * noise(x * 6.7, y * 6.7, z * 6.7);
         return d - proud + plane + crack + crack2 + skin;
     };
 }
