@@ -117,7 +117,8 @@ export class Motes {
         material.name = 'SpringMotes';
         material.transparent = true;
         material.depthWrite = false;
-        material.blending = THREE.AdditiveBlending;
+        // Zero alpha keeps specks additive. Only a folded petal covers what is behind it.
+        material.blending = THREE.NormalBlending;
         material.premultipliedAlpha = true;
         material.fog = false;
         const start = attribute('aStart', 'vec4');
@@ -128,7 +129,7 @@ export class Motes {
         // The mote's light (rgb) and whether it is down (w), worked out once a corner.
         const vGlow = varying(vec4(0.0), 'spMoteGlow');
         // Whether it is a petal (a crisp blade, not a soft speck).
-        const vPetal = varying(float(0.0), 'spMotePetal');
+        const vPetal = varying(vec2(0.0), 'spMotePetal');
         material.vertexNode = Fn(() => {
             const age = u.time.sub(start.w);
             const life = move.w;
@@ -158,8 +159,8 @@ export class Motes {
             // At least about a pixel and a half wide, so a far speck does not shimmer away; its light
             // is spread thinner when it is drawn wider than it is.
             const depth = max(view.z.negate(), 0.01);
-            const drawn = max(look.w, depth.mul(u.pixelAngle).mul(1.6));
-            const cover = look.w.div(drawn).pow(2.0);
+            const drawn = max(look.w.min(depth.mul(0.022)), depth.mul(u.pixelAngle).mul(1.6));
+            const cover = look.w.div(drawn).min(1.0).pow(2.0);
             // A petal tumbles: it spins in its own plane and flips over, showing its face and its
             // edge by turns.
             const spinRate = mix(float(PETAL.spin[0]), float(PETAL.spin[1]), kind.y);
@@ -202,12 +203,13 @@ export class Motes {
             // A piece's pollen glows in its colour: lifted toward white, so a dark blue still reads.
             const pigment = floats.sub(down).max(0.0);
             const tone = mix(look.xyz, look.xyz.mul(1.3).add(0.12), pigment);
-            const rgb = tone.mul(lit).mul(power).mul(sparkle).mul(fadeIn)
+            const reflected = look.xyz.mul(lit.min(1.05).add(0.38));
+            const rgb = mix(tone.mul(lit), reflected, petal).mul(power).mul(sparkle).mul(fadeIn)
                 .mul(fadeOut)
                 .mul(cover.mul(0.6).add(0.4))
                 .mul(airClarity(u, c).mul(0.7).add(0.3));
             vGlow.assign(vec4(rgb, down));
-            vPetal.assign(petal);
+            vPetal.assign(vec2(petal, petal.mul(fadeIn).mul(fadeOut).mul(0.93)));
             return alive.select(cameraProjectionMatrix.mul(lifted), vec4(0.0, 0.0, -2.0, 1.0));
         })();
         material.colorNode = vec4(0.0, 0.0, 0.0, 1.0);
@@ -219,8 +221,13 @@ export class Motes {
             const speck = exp(r2.mul(-9.0)).mul(0.9).add(exp(r2.mul(-2.6)).sub(0.08).max(0.0).mul(0.2));
             const tuft = exp(r2.mul(-2.0)).mul(0.75).add(exp(r2.mul(-8.0)).mul(0.5));
             // (A petal's blade is cut crisp; the vertex stage has already shaped its quad.)
-            const cut = smoothstep(1.0, 0.7, r2);
-            return vec4(vGlow.xyz.mul(mix(mix(speck, tuft, vGlow.w).mul(round.mul(round)), cut, vPetal)), 0.0);
+            const fold = corner.y.sub(corner.x.mul(corner.x).mul(0.24));
+            const edge = corner.x.mul(corner.x).add(fold.mul(fold).mul(corner.x.mul(-0.74).add(1.55)));
+            const cut = float(1).sub(smoothstep(0.73, 1, edge));
+            const rim = smoothstep(0.45, 0.98, edge).mul(0.52);
+            const blade = cut.mul(smoothstep(-0.09, 0.1, fold).mul(0.48).add(0.62).add(rim));
+            const coverage = mix(mix(speck, tuft, vGlow.w).mul(round.mul(round)), blade, vPetal.x);
+            return vec4(vGlow.xyz.mul(coverage), cut.mul(vPetal.y));
         })();
         return material;
     }

@@ -62,7 +62,7 @@ export function cumulusBanks(count = 9, seed = 0x5c0b) {
             bearing: bearings[i] + (random() - 0.5) * 6,
             // Far and low, so they stand on the horizon as a bank of heaps (the far plane is 26 km).
             distance: 15000 + random() * 8000,
-            base: 800 + random() * 350,
+            base: 1100 + random() * 420,
             width: 5500 + random() * 4500,
             height: 1500 + random() * 1700,
             seed: random(),
@@ -98,12 +98,12 @@ function billowsFor(bank, random) {
     }
     const towers = 6;
     for (let k = 0; k < towers; k++) {
-        const r = 0.04 + random() * 0.03;
-        out.push(inside(centre + (random() - 0.5) * 0.3, aspect * (0.45 + 0.4 * ((k + random()) / towers)), r));
+        const r = 0.068 + random() * 0.034;
+        out.push(inside(centre + (random() - 0.5) * 0.3, aspect * (0.36 + 0.41 * ((k + random()) / towers)), r));
     }
     for (let k = out.length; k < BILLOWS; k++) {
-        const r = 0.022 + random() * 0.02;
-        out.push(inside(centre + (random() - 0.5) * 0.36, aspect * (0.35 + 0.6 * random()), r));
+        const r = 0.037 + random() * 0.024;
+        out.push(inside(centre + (random() - 0.5) * 0.36, aspect * (0.32 + 0.45 * random()), r));
     }
     return out;
 }
@@ -172,7 +172,7 @@ export function createCumulus(u, t, tier, count = 9) {
         const across = card.y.mul(at.x);
         return vec3(
             sb.mul(home.y).add(cb.mul(across)).add(EYE.x),
-            home.z.add(card.z.mul(at.y).mul(u.sky.w)),
+            home.z.add(card.z.mul(at.y).mul(u.sky.w).mul(card.w.mul(0.18).add(1.04))),
             sb.mul(across).sub(cb.mul(home.y)).add(EYE.z),
         );
     })();
@@ -217,7 +217,7 @@ export function createCumulus(u, t, tier, count = 9) {
         // Billowy erosion (the noise folded about its middle): rounded lumps, never a circle.
         const b1 = n.x.sub(0.5).abs().mul(2.0);
         const b2 = n2.y.sub(0.5).abs().mul(2.0);
-        const edge = top.add(b1.sub(0.45).mul(0.05)).add(b2.sub(0.45).mul(0.028))
+        const edge = top.add(b1.sub(0.45).mul(0.081)).add(b2.sub(0.45).mul(0.028))
             .add(n3.x.sub(0.5).mul(crownward.mul(0.016).add(0.006)))
             .add(reach.min(0.0).mul(1.5));
         const alpha = smoothstep(0.0, 0.035, edge).mul(floorCut).toVar();
@@ -236,12 +236,12 @@ export function createCumulus(u, t, tier, count = 9) {
         const height = clamp(p.y.div(aspect), 0.0, 1.0);
         // The base is flat and darker; the sides take the sky's blue.
         const shade = mix(
-            u.cloudShade.mul(0.85),
-            u.cloudShade.mul(1.35).add(u.fill.mul(0.6)),
+            u.cloudShade.mul(0.63),
+            u.cloudShade.mul(0.89).add(u.fill.mul(0.38)),
             smoothstep(0.0, 0.5, height),
         );
         // The banks stand high over the valley: they keep the sun as long as the sky does.
-        const lit = u.cloudLit.mul(lambert).mul(u.day.mul(0.85).add(0.15));
+        const lit = u.cloudLit.mul(lambert.mul(0.88).add(0.12)).mul(u.day.mul(0.85).add(0.15));
         // The crowns catch the most light (they stand in the sun above the others' shadow).
         const crown = smoothstep(0.35, 1.0, height).mul(0.35).add(0.8);
         // (Under a low sun the light rakes the heaps: more of each billow stands in its own shade,

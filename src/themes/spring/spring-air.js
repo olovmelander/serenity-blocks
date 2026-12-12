@@ -230,7 +230,7 @@ export class SpringAir {
             const downPhase = a2.mul(a2).mul(3.6).add(a2.mul(0.6)).add(0.62);
             const phase = mix(pollenPhase, downPhase, isDown);
             const lit = u.sun.mul(u.sunUp).mul(phase).add(u.fill.mul(0.45));
-            const tone = mix(vec3(1.0, 0.8, 0.42), vec3(1.0, 0.98, 0.93), isDown);
+            const tone = mix(vec3(1.0, 0.67, 0.18), vec3(1.0, 0.98, 0.93), isDown);
             const gold = mix(tone, vec3(1.0, 0.82, 0.48), still.mul(0.6));
             // Pollen turns as it flies and flickers; back-to-back makes every mote sparkle.
             const turn = sin(u.time.mul(mix(4.0, 9.0, h3)).add(h2.mul(60.0)));
@@ -240,12 +240,34 @@ export class SpringAir {
             const gain = float(1.0).add(stir.mul(0.5)).add(still.mul(0.6)).add(band.mul(2.2))
                 .add(puffLight.mul(1.6))
                 .add(u.flush.mul(0.5));
-            const glow = gold.mul(lit).mul(flicker.add(sparkle)).mul(gain).mul(fade)
+            // Low in the grass, amber pinpricks pulse on separate clocks as the sun sets.
+            const ember = float(1).sub(smoothstep(0.02, 0.6, u.sunUp))
+                .mul(float(1).sub(smoothstep(7.5, 10.5, centre.y))).mul(float(1).sub(isDown))
+                .mul(smoothstep(-0.4, 0.95, sin(clock.mul(h1.add(2.0)).add(h3.mul(50)))))
+                .mul(2.4);
+            const glow = gold.mul(lit.add(ember)).mul(flicker.add(sparkle)).mul(gain).mul(fade)
                 .mul(cover.mul(0.7).add(0.3))
                 .mul(airClarity(u, centre).mul(0.75).add(0.25))
                 .mul(0.5);
-            vGlow.assign(vec4(glow, isDown));
-            return fade.greaterThan(0.002).select(cameraProjectionMatrix.mul(lifted), vec4(0.0, 0.0, -2.0, 1.0));
+            // Borrow the resting third of the pollen field during a sunshower. A gust can
+            // already have raised these motes, so fade them down before changing paths.
+            const reserve = h6.greaterThan(0.7);
+            const rain = reserve.and(u.shower.greaterThan(0.1));
+            const run = u.time.mul(h2.mul(0.48).add(0.39)).add(h1);
+            const drop = fract(run);
+            const x = fract(h4.add(run.floor().mul(0.618))).sub(0.5).mul(1.4);
+            const lean = h2.mul(0.11).add(0.12);
+            const slope = drop.sub(0.5).mul(1.45).sub(positionGeometry.y.mul(h5.mul(0.032).add(0.027)));
+            const dx = x.mul(u.aspect).add(slope.mul(lean)).add(positionGeometry.x.mul(0.0029));
+            const scale = h3.mul(16).add(3);
+            const streak = vec4(vec3(vec2(dx, slope.negate()).mul(u.tanHalfFov.mul(2)), -1).mul(scale), 1);
+            const taper = smoothstep(0.1, 0.88, u.shower).mul(h5.mul(0.41).add(0.14));
+            const silver = mix(vec3(0.27, 0.4, 0.65), vec3(0.92, 0.96, 1.1), u.day).mul(taper);
+            const dry = reserve.select(smoothstep(0.0, 0.1, u.shower).oneMinus(), float(1));
+            vGlow.assign(rain.select(vec4(silver, 1), vec4(glow.mul(dry), isDown)));
+            const visible = rain.or(fade.greaterThan(0.002));
+            const vertex = cameraProjectionMatrix.mul(rain.select(streak, lifted));
+            return visible.select(vertex, vec4(0.0, 0.0, -2.0, 1.0));
         })();
         material.colorNode = vec4(0.0, 0.0, 0.0, 1.0);
         material.outputNode = Fn(() => {

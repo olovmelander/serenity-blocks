@@ -64,7 +64,7 @@ export const ALTO = Object.freeze({ row: 560, cell: 940, far: Object.freeze([300
  * (its base, seen from under) is than its edges.
  */
 export const DECK = Object.freeze({
-    lumps: 0.6, fine: 0.22, edge: Object.freeze([0.32, 0.5]), base: 0.42,
+    lumps: 0.6, fine: 0.22, edge: Object.freeze([0.14, 0.67]), base: 0.58,
 });
 /** How far a great clear's crown flushes the clouds with the hour's glow (at a full crown). */
 export const CROWN_FLUSH = 0.34;
@@ -93,7 +93,7 @@ function deckDensity(u, noise, p) {
     const b = texture(noise, p.div(3400.0).add(vec2(0.37, 0.61))).g;
     const cover = a.mul(0.62).add(b.mul(0.38));
     // The same threshold the land's cloud shadows use (spring-land.js).
-    const lo = float(0.82).sub(u.cloudCover.mul(0.6));
+    const lo = float(0.758).sub(u.cloudCover.mul(0.55));
     return smoothstep(lo, lo.add(u.cloudCover.mul(0.3).add(0.12)), cover);
 }
 
@@ -253,10 +253,11 @@ export function createSky(u, t, tier) {
                 const d2 = deckDensity(u, t.noise, p.add(toward.mul(1100.0)));
                 const shade = clamp(d1.mul(0.55).add(d2.mul(0.45)).sub(dens.mul(0.25)), 0.0, 1.0);
                 // (Seen from under, a heap's thick middle is its grey base; its edges are in the light.)
-                const lit = float(1.0).sub(shade.mul(float(0.86).sub(u.cloudCover.mul(0.4))))
+                const lit = float(1.0).sub(shade.mul(float(1.0).sub(u.cloudCover.mul(0.4))))
                     .mul(float(1.0).sub(smoothstep(0.35, 1.0, soft).mul(DECK.base)));
-                const base = mix(u.cloudShade, u.cloudLit, lit);
-                const rim = sunward.mul(float(1.0).sub(dens).mul(dens).mul(4.0)).mul(u.glow).mul(0.9);
+                const belly = lit.mul(lumps.mul(0.46).add(0.74)).mul(fine.mul(0.15).add(0.92));
+                const base = mix(u.cloudShade.mul(0.74), u.cloudLit, belly);
+                const rim = sunward.mul(float(1.0).sub(dens).mul(dens).mul(3.0)).mul(u.glow).mul(0.9);
                 const col = base.add(rim).add(u.glow.mul(crown.mul(CROWN_FLUSH).mul(lit)));
                 const fade = exp(tDeck.div(30000.0).negate()).mul(smoothstep(0.025, 0.12, dir.y));
                 sky.assign(mix(sky, col, dens.mul(fade).mul(0.95)));

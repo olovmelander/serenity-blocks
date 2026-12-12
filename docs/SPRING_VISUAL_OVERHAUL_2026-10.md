@@ -918,3 +918,64 @@ the previews on the CPU.
   up the nearest ledge. In motion, with the splash and the ring, they catch the eye; still, they
   are a detail to find, not a show. `FISH.*.drawn` and the lanes' `gap` are the knobs.
 - **On a phone** the river lies behind the card, and the fish with it.
+
+## The river bend and the meadow (2026-12-12)
+
+The review kept the Norrland setting, the three different paths over the step, the seven
+piece flowers and their palette, the clock and weather wheels, the bird routes and the fish.
+The first comparison used `playground.html?effect=spring&t=12&quality=High&maxFps=30`.
+
+![The revised valley in daylight](spring-captures/dec-dry.webp)
+
+| What the review found | Change |
+| --- | --- |
+| The falls and the spray formed one bright mass, especially when a surge met the low sun. | Darker folds show the different speeds of the water. Lower plumes leave the upper strands visible. The spray bow has more color and the surrounding granite has broken seams and patches of moss. |
+| The white water stretched into long stripes and the rocks looked polished. | Foam follows the local current. Glints break up along the bank, standing waves and rock faces. The downstream channel retains a calmer reflection. |
+| Grass ended at a smooth edge on the wooded tongue. Tree trunks had little contact with the ground. | Some of the far grass and tree budget now goes to the opposite bank and the saplings there. A 512 × 512 RGBA8 map stores contact shade and three height slices of the canopy. The sun projects those slices onto the bank. |
+| The high country looked low and flat. Portrait cut into the falls. | Lift the ridge, shade steep slopes, let snow follow the gullies and leave more sky above the lip. The meadow still fills the bottom of the tall view. |
+| The weather could hold for over a minute with little change near the eye. | A moving cloud shadow ties the water, rocks, trees and flowers to the same light. Brief showers cross on a 161-second clock and a longer shower accompanies the transition from building heaps to clear air. Drops use resting pollen slots. Small rings fade on the river. |
+| Flowers had much the same height and the petals went white over bright water. | Clumps vary in height and head size. Petals now have a tapered outline, fold and opacity. Dust remains additive in the same draw. Low pollen glows amber at twilight. |
+| Some combinations were hard to distinguish and most of the spectacle sat behind the well. | The trails follow the measured margins beside the well and score. The single-player rim picks up the river green and the score uses primrose accents. Danger and special-mode styles retain priority. |
+
+### Reading the events
+
+| Event | Visual cue |
+| --- | --- |
+| Lock and hard drop | The matching flowers open. A hard drop splits the puff into two jets. Nearby butterflies rise away from the landing side. |
+| One, two, three and four lines | A low outward sweep, paired curves, a widening fan, then high blue and pearl arcs with the thundering fall and broken ice. |
+| Cascade | Three staggered crests run up the bank. |
+| Spin and twist clear | A low curl for a spin. Paired helices, turning petals and the whirl in the pool for a scoring twist. |
+| Combo and release | A rising spiral alternates sides as the chain grows. A broken chain sends the held light outwards. |
+| Back-to-back | Gold arcs come down to meet the rising spray, accompanied by the sheen running down the river. |
+| Level up and game over | Light rises with the cranes and willow down. At the end of a run it falls with the last petals into dusk. |
+| Perfect clear | Two flights of butterflies, prismatic trails, swans and gold petals. A late crown replaces the previous trails without replaying the rows. |
+
+| Twist in evening light | Perfect clear |
+| --- | --- |
+| ![Twist clear](spring-captures/dec-game-dusk.webp) | ![Perfect clear](spring-captures/dec-game-perfect.webp) |
+
+These in-game checks used a staged stack with the Spring reactions triggered separately to
+inspect contrast against the same cells. In the playground, use `event=spin`, `event=twist`,
+`event=cascade`, `event=chain` or `event=b2b` to isolate the variants. The separate `b2b` and
+`combo` numbers still hold runs. Use `eventAge` to inspect the rise and decay.
+
+### Cost and verification
+
+The river uses the original nine ordinary and seventeen anisotropic fragment texture samples.
+Each phase of the foam reads two independent fields at once. The extra draws are an instanced
+butterfly mesh and one reusable buffer for sixteen strips. The wings rotate about the thorax.
+Rebuild the mesh with `blender -b --python scripts/blender/spring_butterfly.py`. Reduced motion
+leaves the quiet meadow flight and omits the extra flights, trails and showers.
+
+The menu icon comes from `t=90&hour=0.66&weather=0&quality=High&icon=1&iconFov=36`,
+captured at 852 × 852 and baked to the 512 px disc. Check the rainbow at 80 px. The runtime
+AVIF, its manifest entry and the Odyssey passage colors come from the same PNG master.
+
+The fixed-time review covered the events on WebGPU High and WebGL2 Minimal, portrait on Low,
+and reduced motion. A 1440 × 810 High sample at 12 seconds on a Blackwell adapter gave a
+median frame interval of 33.3 ms and a 95th percentile of 34.2 ms with the playground capped at
+30 fps. The live `demo=1` run on the same settings measured a median of 33.4 ms and a 95th
+percentile of 35.3 ms over 558 intervals. Its CPU time was 3.1 ms at the median and 4.9 ms
+at the 95th percentile. The profiler's dropped-frame counter compares with a 60 fps target
+even at this cap. The measurements describe capped pacing on this machine. They cannot
+establish throughput on integrated graphics.

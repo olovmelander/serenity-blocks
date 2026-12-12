@@ -32,7 +32,7 @@
  *   eye=x,y,z                with look=: stand the lens here instead (close-ups among the flowers)
  *   icon=1                   the icon's lens: from the eye on the knoll, over its flowers to the
  *                            fall (iconEye=x,y,z, iconBearing, iconPitch, iconFov in degrees adjust it)
- *   event=lock|drop|clear|quad|twist|perfect|levelUp|release|over   fire a gameplay event...
+ *   event=lock|drop|spin|clear|cascade|quad|twist|chain|b2b|perfect|levelUp|release|over
  *   eventAge=<s>             ...and show it <s> seconds later (u=<0..1> column, row=<0..19>,
  *                            lines=<1..4>, color=<hex>, peak=<n> for release)
  *   combo=<n>                hold a chain of n (each link raises the flood)
@@ -177,7 +177,9 @@ export function create({
     const warmLocks = Math.max(0, Math.round(num(params, 'locks', 0)));
     const warmClears = Math.max(0, Math.round(num(params, 'clears', 0)));
     const colorParam = params.get('color');
-    const eventColor = colorParam ? `#${colorParam.replace('#', '')}` : PIECE_COLORS[0];
+    const shape = params.get('shape') || 'T';
+    const eventColor = colorParam ? `#${colorParam.replace('#', '')}`
+        : SPRING_TETROMINOS.colors[shape] || SPRING_TETROMINOS.colors.T;
     const demo = params.get('demo') === '1';
     let demoCursor = 0;
     let demoLoop = -1;
@@ -248,22 +250,31 @@ export function create({
         const u = num(params, 'u', 0.22);
         const lines = Math.max(1, Math.min(4, Math.round(num(params, 'lines', 2))));
         const codes = (n) => Array.from({ length: n }, (_, k) => ROW_CODES(k)).flat();
-        const shape = params.get('shape') || 'T';
-        if (eventName === 'lock') {
+        if (eventName === 'lock' || eventName === 'spin') {
             world.onLock({
-                rows: [row, row - 1], u, color: eventColor, shape,
+                rows: [row, row - 1], u, color: eventColor, shape, twist: eventName === 'spin',
             });
         } else if (eventName === 'drop') {
             world.onLock({
                 rows: [row, row - 1], u, hardDrop: true, distance: 16, color: eventColor, shape,
             });
-        } else if (eventName === 'clear') {
-            world.onClear({ lines, rowCodes: codes(lines), combo: Math.max(1, holdCombo) });
-        } else if (eventName === 'quad') {
-            world.onClear({ lines: 4, rowCodes: codes(4), combo: Math.max(1, holdCombo) });
-        } else if (eventName === 'twist') {
+        } else if (eventName === 'clear' || eventName === 'cascade') {
             world.onClear({
-                lines: 2, rowCodes: codes(2), twist: true, u, color: PIECE_COLORS[1],
+                lines, rowCodes: codes(lines), combo: Math.max(1, holdCombo), cascade: eventName === 'cascade' ? 3 : 1,
+            });
+        } else if (eventName === 'chain') {
+            world.onCombo(Math.max(2, holdCombo + 1));
+        } else if (eventName === 'quad' || eventName === 'b2b') {
+            world.onClear({
+                lines: 4, rowCodes: codes(4), combo: Math.max(1, holdCombo), b2b: eventName === 'b2b',
+            });
+            if (eventName === 'b2b') world.onB2B(holdB2B + 1);
+        } else if (eventName === 'twist') {
+            world.onLock({
+                rows: [row], u, color: eventColor, shape,
+            });
+            world.onClear({
+                lines: 2, rowCodes: codes(2), twist: true, u, color: eventColor,
             });
         } else if (eventName === 'perfect') world.onClear({ lines: 4, perfect: true });
         else if (eventName === 'levelUp') world.levelUp(num(params, 'eventLevel', level + 1));

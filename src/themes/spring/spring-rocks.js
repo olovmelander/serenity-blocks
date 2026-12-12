@@ -187,11 +187,12 @@ export function createRocks(u, tex, assets, baked, tier) {
         const paint = attribute('color', 'vec4');
         material.colorNode = Fn(() => {
             const P = positionWorld;
-            const N = normalize(normalWorld);
+            const N = normalize(normalWorld).toVar();
             const L = u.sunDir;
             const grain = texture(tex.noise, P.xz.add(P.y.mul(0.7)).div(3.1)).toVar();
             const fine = texture(tex.noise, vec2(P.x.add(P.z), P.y).div(0.9)).toVar();
             // Granite boulders far and wide; round the fall the stones are the step's dark schist.
+            N.assign(normalize(N.add(grain.rgb.sub(0.5).mul(0.46))));
             const fallSide = smoothstep(150.0, 70.0, length(P.xz.sub(vec2(FALL_FOOT.x, FALL_FOOT.z))));
             const albedo = mix(vec3(...GRANITE), vec3(...SCHIST), fallSide.mul(0.85)).mul(paint.a.mul(0.45).add(0.75))
                 .mul(grain.r.mul(0.35).add(0.82)).mul(fine.g.mul(0.25).add(0.87))
@@ -209,12 +210,13 @@ export function createRocks(u, tex, assets, baked, tier) {
             const sunLight = u.sun.mul(u.sunUp);
             const sky = u.fill.mul(N.y.mul(0.35).add(0.65));
             const lit = albedo.mul(sunLight.mul(max(dot(N, L), 0.0).mul(0.55)).add(sky).add(u.bounce.mul(0.35)))
-                .mul(occlusion).toVar();
+                .mul(occlusion).mul(wet.mul(-0.38).add(1.0)).toVar();
             const V = normalize(P.sub(u.eye));
             const R = V.sub(N.mul(dot(V, N).mul(2.0)));
             const g = clamp(dot(R, L), 0.0, 1.0);
             const g4 = g.mul(g).mul(g).mul(g);
-            lit.addAssign(sunLight.mul(g4.mul(g4).mul(wet).mul(0.5)));
+            lit.addAssign(sunLight.mul(g4.mul(g4).mul(g4).mul(wet).mul(0.2)
+                .mul(grain.b)));
             return vec4(aerial(u, P, lit), 1.0);
         })();
         owned.push(material);
@@ -237,6 +239,7 @@ export function createRocks(u, tex, assets, baked, tier) {
     return {
         mesh: group,
         meshes: [group],
+        placements,
         count: placements.length,
         update() {},
         dispose() {

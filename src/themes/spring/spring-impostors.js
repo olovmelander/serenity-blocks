@@ -289,7 +289,7 @@ export class ImpostorAtlas {
 // ── The woods' cards ───────────────────────────────────────────────────────────────
 
 /** How the cards answer the light: the sun's share on the front, through a leaf, the sky's. */
-const CARD_LIGHT = Object.freeze({ sun: 0.5, through: 0.7, sky: 1.05 });
+const CARD_LIGHT = Object.freeze({ sun: 0.62, through: 0.62, sky: 1.25 });
 const GLOW = [1.3, 1.4, 0.32];
 
 /**

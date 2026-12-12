@@ -62,7 +62,7 @@ export const PUFF = Object.freeze({
 });
 
 /** How bright the spray bow is in the spray (times the sun's light). */
-export const MIST_BOW = 0.36;
+export const MIST_BOW = 0.58;
 /**
  * The spray's share of the sun's light: from any side (`base`), more with the sun behind it
  * (`forward`), how far a puff's dense body shades itself when the sun stands behind it (`core`),
@@ -72,11 +72,11 @@ export const MIST_BOW = 0.36;
  * The flood in the spray: how much its white water and its rise swell each puff (kept low: a long
  * chain in a fever buried the fall it rises from in its own cloud).
  */
-export const MIST_FLOOD = Object.freeze({ foam: 0.3, rise: 0.16 });
+export const MIST_FLOOD = Object.freeze({ foam: 0.21, rise: 0.1 });
 /** Four lines' thunder in the spray: how much it swells each puff, and how much higher it throws them. */
-export const MIST_THUNDER = Object.freeze({ swell: 0.14, rise: 0.75 });
+export const MIST_THUNDER = Object.freeze({ swell: 0.09, rise: 0.7 });
 export const MIST_LIGHT = Object.freeze({
-    base: 0.3, forward: 0.3, core: 0.55, sky: 0.55,
+    base: 0.23, forward: 0.23, core: 0.72, sky: 0.55,
 });
 
 /**
@@ -137,7 +137,7 @@ export function mistLayout(count = 360, seed = 0x3a17) {
         fallToWorld(row.along + random() * 1.5, row.across + (random() - 0.5) * 2, p);
         const big = 0.5 + 0.7 * row.power;
         rows.push([p.x, FALL.pool + 0.3, p.z, 1.3 + random() * 0.9,
-            tx * (2 + random() * 5), tz * (2 + random() * 5), (3 + random() * 6) * big, (1.6 + random() * 2.2) * big,
+            tx * (2 + random() * 5), tz * (2 + random() * 5), (0.8 + random() * 3.2) * big, (2.6 + random() * 3) * big,
             random(), PUFF.splash, 0.3 + random() * 0.25, random()]);
     }
     // Spray thrown up off the face where the water lands on a ledge or meets a slab.
@@ -437,7 +437,11 @@ export class Mist {
             const seen = depthTexture
                 ? clamp(texture(depthTexture).sample(screenUV).r.sub(vDepth.x).mul(vDepth.y), 0.0, 1.0)
                 : float(1.0);
-            const alpha = clamp(shape.mul(foot).mul(vInfo.w), 0.0, 1.0).mul(seen);
+            // Separate the plumes. Above the impact, let the curtain show through the rising mist.
+            const billow = smoothstep(0.22, 0.82, heap).mul(0.68).add(0.24);
+            const veil = mix(float(1.1), float(0.33), smoothstep(1.5, 9.0, over));
+            const opacity = mix(veil.mul(billow), float(1.0), crisp);
+            const alpha = clamp(shape.mul(foot).mul(vInfo.w).mul(opacity), 0.0, 1.0).mul(seen);
             // Spray in the sun is white; with the sun behind it, it blazes. A cloud's low parts are
             // shaded by the spray over them, its top and its upper edge lit.
             // Each lump is lit on its upper side and shaded under the lumps over it: the cloud
