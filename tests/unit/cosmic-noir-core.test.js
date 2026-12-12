@@ -14,6 +14,8 @@ import {
     pulsarAnchor, rollerProfile, rollerSet, spinBasis, splashStrength, stockAt, stockName, stockPhase, stockPlace,
 } from '../../src/themes/cosmic-noir/cosmic-noir-core.js';
 
+import { COSMIC_NOIR_TETROMINOS } from '../../src/themes/cosmic-noir/cosmic-noir-tetrominos.js';
+
 const luma = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 const dist = (a, b) => Math.hypot(...['shadow', 'high', 'paper'].flatMap((k) => a[k].map((v, i) => v - b[k][i])));
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -82,17 +84,28 @@ describe('cosmic noir core: the film stocks', () => {
 });
 
 describe('cosmic noir core: a black-and-white picture', () => {
-    it('gives a stock the breath of a tone a paper has, never a colour of its own', () => {
-        expect(STOCK_TONE).toBeLessThanOrEqual(0.35);
-        const widest = (tone) => Math.max(...tone) - Math.min(...tone);
+    it('keeps shadows, highlights and paper achromatic even at peak heat', () => {
+        expect(STOCK_TONE).toBe(0);
         [...FILM_STOCKS, HEAT_TONE].forEach((stock) => {
-            // No channel of a print's shadows or highlights stands far from the others.
-            expect(widest(stock.shadow), `${stock.name ?? 'heat'} shadow`).toBeLessThan(0.4);
-            expect(widest(stock.high), `${stock.name ?? 'heat'} high`).toBeLessThan(0.25);
-            // And the toning still keeps the print as bright as it was.
+            for (const field of ['shadow', 'high', 'paper']) {
+                expect(new Set(stock[field]).size, `${stock.name} ${field}`).toBe(1);
+            }
             expect(luma(stock.shadow)).toBeCloseTo(1, 1);
             expect(luma(stock.high)).toBeCloseTo(1, 1);
         });
+    });
+
+    it('separates all seven shapes on the grey scale and reserves the dark end for garbage', () => {
+        const { colors } = COSMIC_NOIR_TETROMINOS;
+        const values = Object.values(colors).map((hex) => {
+            const channels = hex.slice(1).match(/../g);
+            expect(new Set(channels).size).toBe(1);
+            return Number.parseInt(channels[0], 16);
+        }).sort((a, b) => a - b);
+        expect(values).toHaveLength(8);
+        expect(values[0]).toBe(Number.parseInt(colors.GARBAGE.slice(1, 3), 16));
+        expect(values[1]).toBeGreaterThan(110);
+        values.slice(1).forEach((v, i) => expect(v - values[i]).toBeGreaterThanOrEqual(16));
     });
 });
 
@@ -310,7 +323,9 @@ describe('cosmic noir core: the events\' timing', () => {
             expect(a.y).toBeLessThan(0.5);
         }
         const phone = pulsarAnchor(9 / 19.5);
-        expect(phone.x).toBe(0.5);
+        // The lantern shares the top of the frame with the galaxy on its right.
+        expect(phone.x).toBeGreaterThan(0.2);
+        expect(phone.x).toBeLessThan(0.34);
         expect(phone.y).toBeLessThan(0.2);
         expect(pulsarAnchor(NaN)).toEqual(pulsarAnchor(16 / 9));
     });

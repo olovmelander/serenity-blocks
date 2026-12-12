@@ -21,8 +21,8 @@
  *   - Smoke drifting past the lens is walked in a few long steps (it is large and soft).
  *
  * THE BACKDROP is one full-screen triangle at the screen's own resolution: the sky and its
- * weather (cosmic-noir-sky.js), the dark sea (cosmic-noir-sea.js), the lighthouse on its rock
- * (cosmic-noir-lighthouse.js), the glow inside the lantern, then the air's target over them
+ * weather (cosmic-noir-sky.js), the dark sea (cosmic-noir-sea.js), the rock and plinth
+ * (cosmic-noir-lighthouse.js) behind the depth-tested station, then the air's target over them
  * through a small tent, the rain (which shows only where the air is lit), and the lens: the
  * lamp's halo, the star filter's spikes, and the glare when a beam looks at us. What a breaking
  * wave throws up is drawn over it by two instanced quads (cosmic-noir-spray.js).
@@ -36,11 +36,11 @@ import {
     abs,
     atan,
     clamp,
+    cos,
     dot,
     exp,
     float,
     floor,
-    fract,
     int,
     length,
     max,
@@ -72,7 +72,6 @@ import {
     cnBeam,
     cnBeamSkirt,
     cnCage,
-    cnHash21,
     cnPart,
     cnPassMaterial,
     cnPhase,
@@ -81,6 +80,7 @@ import {
     cnUpright,
     cnViewRay,
 } from './cosmic-noir-tsl.js';
+import { cnOptics, stationVeil } from './cosmic-noir-optics.js';
 import { cnSky } from './cosmic-noir-sky.js';
 import {
     cnSeaFringe, cnSeaLight, cnSeaMarch, cnSeaTop,
@@ -119,22 +119,14 @@ const WISP_FAR = 16;
 const WISP_SMOKE = 0.3;
 
 /** Rain: how much of the air's light a streak shows, and of the sky's (lightning). */
-const RAIN_AIR = 1.15;
-const RAIN_SKY = 0.42;
-/** Its sheets, near to far: (columns across a frame's height, rows down it, its pace, its light). */
-const RAIN_SHEETS = Object.freeze([
-    [64, 4.2, 6.6, 1.0],
-    [108, 6.8, 4.9, 0.62],
-    [176, 11.0, 3.6, 0.36],
-]);
 
 /** The lighthouse and its rock, as the air sees them: an upright cylinder and a ball. */
 const PROXY = Object.freeze({
-    radius: CAGE.radius + 0.1,
+    radius: CAGE.radius - 0.13,
     y0: TOWER_BOUNDS.y0,
     y1: CAGE.halfHeight + TOWER.domeRise,
     rock: Object.freeze([0.3, SEA.level - PULSAR.height - 1.3, 0.6]),
-    rockRadius: 3.1,
+    rockRadius: 2.64,
 });
 
 /**
@@ -144,6 +136,7 @@ const PROXY = Object.freeze({
 export function createSmoke(u, {
     march = 52, shadow = 8, fine = true, tower = 64, air = 14, wisps = 6, detail = true, skyLayers = 3,
 } = {}) {
+    // Pixel step for the reduced-resolution air target.
     const texel = uniform(new THREE.Vector2(1 / 960, 1 / 540));
     const squash = vec3(1 / (SMOKE.tile * SMOKE.stretch), 1 / SMOKE.tile, 1 / (SMOKE.tile * 1.4));
 
@@ -271,9 +264,13 @@ export function createSmoke(u, {
             .mul(exp(alpha0.mul(alpha0).negate())).toVar();
         If(inView.greaterThan(1e-4), () => {
             const ds0 = qv.div(rs).toVar(); // from the lamp to there
-            const rb = rs.div(PULSAR.beamReach);
+            const rb = rs.div(PULSAR.beamReach).toVar();
             const bars = cnCage(ds0, u.spin, u.spinE1, u.spinE2, u.cageTurn, u.cageFill, rs.mul(0.014).add(0.05));
-            const core = u.beamGain.div(rb.mul(rb).add(1.0)).mul(cnPhase(dot(ds0, toEye), u.forward)).mul(bars);
+            // A hard, bright heart in a softer fan. Scattered light between
+            // the slats keeps the sweep connected all the way to the lantern.
+            const blade = exp(alpha0.mul(alpha0).mul(-4.3)).mul(1.13).add(0.79);
+            const core = u.beamGain.div(rb.mul(rb).add(1.0)).mul(cnPhase(dot(ds0, toEye), u.forward))
+                .mul(bars.mul(0.73).add(0.27)).mul(blade);
             light.addAssign(core.mul(airAt(xs)).mul(EXTINCTION).mul(crossing).mul(inView));
         });
 
@@ -368,6 +365,18 @@ export function createSmoke(u, {
             const tp = clamp(dot(a.xyz.sub(o), ray), 0.0, tEnd).toVar();
             const off = o.add(ray.mul(tp)).sub(a.xyz).toVar();
             const m2 = dot(off, off).div(a.w.mul(a.w)).toVar();
+            // A hard drop throws a short, luminous fan above the ring. The
+            // narrowest part of the fan stays pinned to the point of impact.
+            If(b.z.lessThan(0).and(b.w.lessThan(0.85)), () => {
+                const height = off.y.add(0.16);
+                const rise = clamp(height.div(b.w.mul(6.1).add(0.38)), 0, 1);
+                const width = rise.mul(0.66).add(0.1);
+                const lateral = abs(dot(off, u.camRight)).div(width);
+                const spray = exp(lateral.mul(lateral).mul(-1.6))
+                    .add(exp(lateral.sub(1).mul(lateral.sub(1)).mul(-20)).mul(0.53));
+                const mask = smoothstep(-0.2, 0.18, height).mul(float(1).sub(smoothstep(0.1, 0.93, rise)));
+                light.addAssign(spray.mul(mask).mul(b.y).mul(0.29).mul(trans));
+            });
             If(m2.lessThan(5.0), () => {
                 const g = exp(m2.negate()).toVar();
                 // Billowed, not a ball: a read of the smoke, its own for each puff, sets its ragged edge.
@@ -383,6 +392,21 @@ export function createSmoke(u, {
         });
 
         // (the air's light, the mist's light, how much of the sea the mist hides, what the air lets through)
+        // A twist curls the scattered beam around the lantern. A spin
+        // without a clear lights only the inner turn.
+        If(u.signal.y.greaterThan(0.01), () => {
+            const delta = st.sub(u.pulsarUv).mul(vec2(u.viewport.x.div(u.viewport.y), 1.0));
+            const r = length(delta).toVar();
+            If(r.lessThan(0.425), () => {
+                const theta = atan(delta.y, delta.x.add(1e-5)).add(r.mul(23)).sub(u.finale.z.mul(5.5));
+                const d = cos(theta);
+                const second = exp(d.add(1).mul(-19)).mul(smoothstep(0.48, 0.85, u.signal.y));
+                const spiral = exp(d.sub(1).mul(18)).add(second);
+                const fade = smoothstep(0.05, 0.12, r).mul(float(1).sub(smoothstep(0.14, 0.42, r)));
+                light.addAssign(spiral.mul(fade).mul(u.signal.y).mul(0.36));
+            });
+        });
+
         const result = vec3(light.mul(u.breath), mist.mul(u.breath), mistVeil);
         if (!u.floatTarget) return vec4(sqrt(clamp(result.div(SMOKE_CODE_PEAK), 0.0, 1.0)), trans);
         return vec4(result, trans);
@@ -466,64 +490,21 @@ export function createSmoke(u, {
         const smoke = smokeSoft(st).toVar();
         // The mist lies on the sea: what stands in front of the sea (the lighthouse, its rock) is clear of it.
         const misted = float(1.0).sub(shown);
-        const out = scene.mul(float(1.0).sub(smoke.b.mul(misted))).mul(smoke.a).add(smoke.r).add(smoke.g.mul(misted))
+        // As the beam crosses the camera the same bright air is in front
+        // of the shoreline and the breaking wave. Carry most of the same
+        // shoulder over the water so the edge of the rock stays immersed.
+        const alignment = dot(u.beam, normalize(u.camPos.sub(u.pulsar)));
+        const glare = smoothstep(0.9, 0.974, alignment);
+        const haze = mix(smoke.r, stationVeil(smoke.r), mix(glare, 1, shown));
+        const out = scene.mul(float(1.0).sub(smoke.b.mul(misted))).mul(smoke.a).add(haze).add(smoke.g.mul(misted))
             .toVar();
 
-        // ── Rain: it shows only where there is light to show it ──
-        // Three sheets of it at three ranges, slanted before the wind, each streak a short line
-        // falling at its own pace; lit by the light in the air where it falls (the beam, the
-        // lantern's glow) and by the sky when lightning opens it.
-        If(u.rain.greaterThan(0.01), () => {
-            const lit = smoke.r.mul(RAIN_AIR).add(u.skyGlow.mul(RAIN_SKY)).toVar();
-            const wide = st.x.mul(u.viewport.x.div(u.viewport.y)).add(st.y.mul(u.rainSlant)).toVar();
-            const fall = float(0.0).toVar();
-            RAIN_SHEETS.forEach(([columns, rows, pace, gain], sheet) => {
-                const x = wide.mul(columns).toVar();
-                const column = floor(x).toVar();
-                const own = cnHash21(vec2(column, sheet * 17.0 + 3.0)).toVar();
-                const fallen = u.rainClock.mul(pace).mul(own.mul(0.5).add(0.75));
-                const y = st.y.mul(rows).sub(fallen).add(own.mul(31.0)).toVar();
-                const drop = cnHash21(vec2(column, floor(y)).add(sheet * 7.0)).toVar();
-                const across = fract(x).sub(0.5).sub(drop.sub(0.5).mul(0.5));
-                const along = fract(y);
-                const line = exp(across.mul(across).mul(-90.0))
-                    .mul(smoothstep(0.0, 0.12, along))
-                    .mul(float(1.0).sub(smoothstep(drop.mul(0.35).add(0.3), drop.mul(0.45).add(0.5), along)));
-                // (How many of a sheet's places hold a streak follows how hard it rains.)
-                const least = float(1.0).sub(u.rain.mul(0.6));
-                fall.addAssign(line.mul(gain).mul(smoothstep(least, least.add(0.02), drop)));
-            });
-            out.addAssign(fall.mul(lit).mul(u.breath));
-        });
-
-        // ── The lens: halo, star-filter spikes and the glare of a beam looking at us ──
-        // (attenuated by the air between us and the lamp, read at the lamp's place).
-        const toP = normalize(u.pulsar.sub(o));
-        const cosOff = clamp(dot(ray, toP), -1.0, 1.0);
-        const off = sqrt(max(float(2.0).sub(cosOff.mul(2.0)), 0.0)).toVar(); // radians off it, about
-        const veil = u.smokeAt(u.pulsarUv).a;
-        const seen = u.coreSeen.mul(veil);
-        const halo = float(1.0).div(float(1.0).add(off.mul(off).mul(9000.0))).mul(0.35)
-            .add(float(1.0).div(float(1.0).add(off.mul(off).mul(300.0))).mul(0.03));
-        const aspect = u.viewport.x.div(u.viewport.y);
-        const dp = st.sub(u.pulsarUv).mul(vec2(aspect, 1.0));
-        const spike = (cx, cy) => {
-            const lengthwise = dp.x.mul(cx).add(dp.y.mul(cy));
-            const across = dp.x.mul(cy.negate()).add(dp.y.mul(cx));
-            const w = u.pixelAngle.mul(1.1).div(0.0012).mul(0.0009);
-            return exp(across.mul(across).div(w.mul(w)).negate()).mul(exp(abs(lengthwise).mul(-16.0)));
-        };
-        const c45 = Math.SQRT1_2;
-        const spikes = spike(float(c45), float(c45)).add(spike(float(c45), float(-c45)))
-            .add(spike(float(1.0), float(0.0)).mul(0.35)).add(spike(float(0.0), float(1.0)).mul(0.35));
-        const glare = float(1.0).div(float(1.0).add(off.mul(off).mul(22.0))).mul(u.glare);
-        out.addAssign(halo.add(spikes.mul(0.9).mul(u.spikes)).mul(seen).add(glare.mul(veil.mul(0.6).add(0.4))));
-        return vec4(vec3(max(out, 0.0)), 1.0);
+        return vec4(vec3(cnOptics(u, st, ray, smoke, out)), 1.0);
     });
 
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
-    const backdrop = new THREE.MeshBasicNodeMaterial({ depthTest: false, depthWrite: false });
+    const backdrop = new THREE.MeshBasicNodeMaterial({ depthTest: true, depthWrite: false });
     backdrop.name = 'CosmicNoirBackdrop';
     backdrop.fog = false;
     backdrop.vertexNode = vec4(positionGeometry.xy, 1.0, 1.0);

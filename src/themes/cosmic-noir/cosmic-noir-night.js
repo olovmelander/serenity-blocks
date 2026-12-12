@@ -27,9 +27,9 @@
 import { smooth } from './cosmic-noir-core.js';
 
 /** Seconds the clock alone takes to carry the night one act along. A level-up is one step. */
-export const NIGHT_STEP = 110;
+export const NIGHT_STEP = 78;
 /** The share of a step, at each end, the night rests on an act before it turns. */
-export const NIGHT_REST = 0.28;
+export const NIGHT_REST = 0.19;
 
 /**
  * cloud     how much of the sky the deck covers (0 .. 1)

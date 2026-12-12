@@ -861,6 +861,67 @@
     color: var(--sb-coral);
 }
 
+/* Cosmic Noir. Keep a dark backing behind spawn even when the light crosses
+   the glass. The danger state and special modes retain their own signals. */
+:where(body:has(#cosmic-noir-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ededed;
+    --sp-hue-rgb: 237, 237, 237;
+    --sp-wall: #aaa;
+    --sp-wall-glow: rgb(225 225 225 / 18%);
+    --sp-floor-r: 3px;
+    --sb-world-key: #9c9c9c;
+    --sb-world-label: #cdcdcd;
+    --sb-cream-rgb: 245, 245, 245;
+    --sb-text: #f9f9f9;
+    --sb-text-muted: #c4c4c4;
+    --sb-line: rgb(255 255 255 / 15%);
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(#090909c9, #080808e3 18%, #050505ee);
+        box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%), 0 12px 32px rgb(0 0 0 / 45%);
+    }
+
+    & #single-player-container .single-player-piece-previews::before,
+    & #single-player-container .player-next-piece {
+        background: linear-gradient(145deg, #222, #090909 76%);
+        border-color: #696969;
+        border-radius: 3px;
+        opacity: 0.96;
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        background: linear-gradient(152deg, #383838, #0c0c0c 72%);
+        border-color: #dedede;
+        box-shadow: inset 0 0 0 2px #111, inset 0 0 0 3px #ffffff36, 0 0 14px #ffffff20;
+        opacity: 1;
+    }
+
+    & .single-player-stats-bar {
+        border-radius: 4px;
+        background: linear-gradient(150deg, #232323f7, #0b0b0bf5 63%);
+        border-color: #868686;
+        box-shadow: inset 0 0 0 3px #101010, inset 0 0 0 4px #ffffff2b, 0 10px 24px #0007;
+    }
+
+    & .single-player-stats-bar::before {
+        width: 1px;
+        background: linear-gradient(transparent, #fff 20%, #888 80%, transparent);
+    }
+
+    & .single-player-stats-bar .sp-level-fill {
+        background: linear-gradient(90deg, #909090, #fff);
+    }
+}
+
+body:has(#cosmic-noir-theme.active) #sb-play-rail:not([data-mode='local-multiplayer'], [data-mode='online-multiplayer']) {
+    border-radius: 4px;
+    background: linear-gradient(#222, #090909);
+    border-color: #999;
+    filter: grayscale(1);
+}
+
 /* ---- Infinity: the HUD, the well, the tower, bottoms aligned with the floor -------- */
 .single-player-stage[data-board='well'] #single-player-container.infinity-mode-active {
     flex-direction: row;

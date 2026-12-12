@@ -15,17 +15,15 @@
  * The night never holds one look for long: it goes round five acts of weather (a clear night,
  * scud across the galaxy, a squall with rain in the beam and sheet lightning, the clearing after
  * it, a fog bank), one every NIGHT_STEP seconds by the clock and one on with every level; hot play
- * brews a storm of its own. The print's paper tone drifts on its own clock (a breath of a tone,
- * never a colour).
+ * brews a storm of its own. Contrast, grain and the density of the blacks change on a separate
+ * clock. In quieter weather a small flock of terns occasionally passes behind the station.
  *
- * Every event has its own answer. A locking piece sends two rings of light out over the water
- * beside the card. A clear makes the pulsar flare and sends a light echo per line over the sea;
- * three lines send a meteor across the sky. Four lines fire the flashbulb (the print turns to its
- * own negative for a moment) and call a great wave up over the rock at once. A twist whips the beam
- * once round the sea. A back-to-back brings a fork of lightning down beside the board. Each step of
- * a chain spins the lighthouse up and opens the blinds. A perfect clear makes the galaxy blaze and
- * let a shower of meteors go. A new level is a reel change: two cue marks, the film's gate rolls
- * once, and the night turns one act on. When a run ends the iris closes on the lamp.
+ * A lock leaves two rings. A hard drop kicks up a fan and an extra wave. The lamp sends an
+ * echo for every line. The far station joins in on doubles, a meteor crosses on triples,
+ * and four lines call up a breaker under a short solarised exposure. Twists wind the light
+ * into a spiral. A back-to-back brings forked lightning. A chain quickens the sweep and
+ * opens the shutters. A perfect clear launches jets and meteors from the galactic centre.
+ * The reel changes on level-up. The iris closes on the lamp when a run ends.
  *
  * Content lives in CosmicNoirWorld (cosmic-noir-world.js), shared with the playground effect
  * src/playground/effects/cosmic-noir.effect.js, so what is iterated there ships. This class owns
@@ -47,10 +45,9 @@
  * the level-ups took are handed to the rebuilt world too. A rebuilt scene comes back on the stock
  * it had.
  *
- * Warm: none (the scene is one full-screen backdrop, two instanced quads and one pass; the first
- * frame compiles every render pipeline; the scene pass has one output). Nothing is downloaded
- * either: the smoke, the sea's field, the foam's lace and the rock are baked on the CPU (in a
- * worker on a first visit), so there is no load step and nothing arrives after the first frame.
+ * The single-output scene pass owns depth. The Blender station draws first, followed by
+ * the backdrop, terns and spray. The station is packed with the theme. A worker bakes the
+ * smoke, sea field, foam and skerry on a first visit.
  */
 
 import * as THREE from 'three/webgpu';

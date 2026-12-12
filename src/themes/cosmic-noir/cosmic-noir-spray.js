@@ -19,8 +19,8 @@
  * a seek redraws the same burst. A wave keeps its row for as long as it lives (the world writes
  * the rows round-robin), so nothing in the air changes hands when the next wave breaks.
  *
- * Nothing here knows depth (the lighthouse is drawn by a distance field in the backdrop), so what
- * stands behind the tower is found by where the sight line to it meets the tower's cylinder.
+ * Each airborne sheet spans a range of depths. Its centre tests against a
+ * proxy of the shaft so it fades behind the station as a whole.
  */
 
 import * as THREE from 'three/webgpu';
@@ -40,6 +40,7 @@ import {
     int,
     length,
     max,
+    min,
     mix,
     normalize,
     positionGeometry,
@@ -62,31 +63,31 @@ import {
 const ARC = 1.5;
 /** A billow is flung up at between these speeds (a full wave, where it struck head-on; scene units / s). */
 const FLING_LEAST = 2.2;
-const FLING_SPREAD = 17.0;
+const FLING_SPREAD = 16.4;
 /** The air stops it within this many seconds, and it sinks back this fast (units / s², least and spread). */
 const DRAG = 0.56;
 const SINK = 0.5;
 const SINK_SPREAD = 1.5;
 /** How far out from the rock it is thrown, and how fast the wind carries it off (more the higher it stands). */
-const THROW = 2.3;
-const CARRY = 0.5;
+const THROW = 2.86;
+const CARRY = 1.04;
 /** A billow's size as it leaves (its radius, scene units) and how many times larger it swells. */
-const SIZE = 0.07;
-const SIZE_SPREAD = 0.19;
-const SWELL = 2.3;
+const SIZE = 0.085;
+const SIZE_SPREAD = 0.128;
+const SWELL = 1.68;
 /** Water falls back this many times as fast as the mist round it sinks. */
 const WATER_FALLS = 2.4;
 /** The mist round the water: how many times larger its billows are, and how much thinner. */
-const MIST_SIZE = 3.4;
-const MIST_THIN = 0.3;
+const MIST_SIZE = 3.1;
+const MIST_THIN = 0.144;
 /** What the lamp lets fall on the burst (a share of its own light), the galaxy's share, the sky's, and its whiteness. */
 const LAMP_FALL = 0.55;
 const LAMP_SHARE = 0.75;
 const GALAXY_SHARE = 0.085;
 const BURST_WHITE = 1.05;
 /** How hard the drops fall back (scene units / s²). */
-const FALL = 6.0;
-const DROP_GAIN = 2.6;
+const FALL = 9.4;
+const DROP_GAIN = 2.05;
 
 /** The tower's shaft as the burst sees it: a cylinder from its foot to the gallery, in the lamp's frame. */
 const SHAFT = Object.freeze({
@@ -184,26 +185,32 @@ export function createBurst(u, count) {
     // Some of the shore throws its water far higher than the rest: jets, their places the wave's own.
     const jet = sin(bearing.mul(5.3).add(row.z.mul(41.0))).mul(0.5).add(0.5)
         .mul(sin(bearing.mul(2.1).sub(row.z.mul(17.0))).mul(0.35).add(0.65));
-    const power = sqrt(max(strength, 0.0)).mul(face.mul(0.55).add(0.45)).mul(jet.mul(0.75).add(0.45));
+    // A continuous lip folds over the reef, picked out in separate tongues.
+    // The strongest updrafts lean into the wind. Their bases stay joined.
+    const curl = sin(bearing.mul(2.65).add(row.z.mul(21.3))).mul(0.5).add(0.5);
+    const power = sqrt(max(strength, 0.0)).mul(face.mul(0.66).add(0.34))
+        .mul(jet.mul(0.57).add(curl.mul(0.14)).add(0.5));
     // Many low, a few flung high: the low ones are the foot (large, slow, long to go), the high
     // ones the crown (small, fast, soon gone).
-    const high = seed.y.mul(seed.y);
+    const high = seed.y.mul(seed.y.mul(0.69).add(0.31));
     const fling = power.mul(high.mul(FLING_SPREAD).add(FLING_LEAST));
     // Two in three are water (small, torn, drawn out along their flight, soon fallen back); the
     // rest are the mist that hangs round it (large, soft, thin, slow to go).
     const soft = smoothstep(0.7, 0.72, fract(seed.x.mul(7.31).add(seed.z.mul(3.17))));
     const sinking = seed.z.mul(SINK_SPREAD).add(SINK).mul(0.5).mul(mix(float(WATER_FALLS), float(1.0), soft));
-    const lean = seed.z.mul(0.75).add(0.25).mul(power).mul(THROW);
-    const aside = seed.z.sub(0.5).mul(0.8);
+    const lean = seed.z.mul(0.92).add(0.11).add(curl.mul(0.81)).mul(power)
+        .mul(THROW);
+    const aside = seed.z.sub(0.5).mul(1.77);
     /** Where a billow is `at` seconds after it left. */
     const placeAt = (at) => {
         const rise = float(1.0).sub(exp(at.div(-DRAG)));
         const after = max(at.sub(0.35), 0.0);
         const height = fling.mul(DRAG).mul(rise).sub(after.mul(after).mul(sinking));
         const spread = float(1.0).sub(exp(at.div(-0.9)));
-        const reach = lean.mul(spread).add(ROCK.shore * 1.02);
+        const reach = lean.mul(spread).add(ROCK.shore * 0.91)
+            .add(at.mul(at).mul(seed.z.sub(0.22)).mul(0.48));
         // The wind leans what hangs away over the rock: the higher, the further.
-        const carried = at.mul(0.5).add(at.mul(at).mul(0.11))
+        const carried = at.mul(0.63).add(at.mul(at).mul(0.18))
             .mul(clamp(height.div(SPLASH.height), 0.0, 1.4).mul(0.8).add(0.25)).mul(CARRY);
         const flat = outward.mul(reach).add(vec2(outward.y.negate(), outward.x).mul(aside.mul(spread)))
             .sub(vec2(UPSTREAM[0], UPSTREAM[1]).mul(carried));
@@ -211,7 +218,11 @@ export function createBurst(u, count) {
     };
     const a = max(age, 0.0);
     const world = placeAt(a);
-    const before = placeAt(max(a.sub(0.06), 0.0));
+    // Keep a portion of the water joined to the foot of the breaker.
+    // The lip races ahead of the backwash, then tears free as the jets crest.
+    const sheet = smoothstep(0.55, 0.61, seed.y).mul(float(1).sub(smoothstep(0.5, 1.51, a)))
+        .mul(float(1).sub(soft));
+    const before = placeAt(max(a.sub(0.077).mul(float(1).sub(sheet)), 0.0));
     const lifted = clamp(world.y.sub(SEA.level).div(SPLASH.height), 0.0, 1.4);
     const view = cameraProjectionMatrix.mul(cameraViewMatrix);
     const clip = view.mul(vec4(world, 1.0));
@@ -224,29 +235,32 @@ export function createBurst(u, count) {
             .add(a.mul(0.12)))
         .mul(mix(float(1.0), float(MIST_SIZE), soft));
     const px = size.mul(u.viewport.y).div(u.tanHalf.y.mul(2.0)).div(max(clip.w, 0.5));
-    // Drawn out along its own flight while it is flying fast; round once it hangs.
+    // The high water shears lengthwise as it leaves the lip.
     const flown = clip.xy.div(max(clip.w, 0.5)).sub(clipBefore.xy.div(max(clipBefore.w, 0.5))).mul(half);
     const flownPx = max(length(flown), 1e-3);
     const along = flown.div(flownPx);
-    const drawn = clamp(flownPx.div(px.mul(0.8)), 0.0, mix(float(3.2), float(0.5), soft)).add(1.0);
+    const drawn = clamp(flownPx.div(px.mul(1.8)), 0.0, mix(sheet.mul(37).add(1.72), float(0.76), soft)).add(1.0)
+        .add(high.mul(0.69).mul(float(1).sub(soft)));
     const corner = positionGeometry.xy.mul(2.0);
-    const offset = along.mul(corner.x.mul(px).mul(drawn))
-        .add(vec2(along.y.negate(), along.x).mul(corner.y.mul(px).mul(mix(float(0.82), float(1.0), soft))));
+    const width = mix(sheet.mul(0.87).add(1.09), float(1.0), soft);
+    const offset = along.mul(corner.x.mul(px).mul(drawn)).sub(flown.mul(sheet.mul(0.39)))
+        .add(vec2(along.y.negate(), along.x).mul(corner.y.mul(px).mul(width)));
     material.vertexNode = vec4(clip.xy.add(offset.div(half).mul(clip.w)), clip.z, clip.w);
 
     // How long it lasts: the high, thin ones go first; the foot hangs on as mist.
-    const life = float(4.8).sub(high.mul(2.6)).add(draw.mul(0.9)).mul(mix(float(0.62), float(1.0), soft));
+    const life = float(4.65).sub(high.mul(2.51)).add(draw.mul(0.9)).mul(mix(float(0.62), float(1.0), soft));
     const alive = smoothstep(0.0, 0.09, age)
         .mul(float(1.0).sub(smoothstep(life.mul(0.3), life, a)))
         .mul(smoothstep(-0.25, 0.25, world.y.sub(SEA.level)))
         .mul(clamp(strength.mul(3.0), 0.0, 1.0));
     // Thick as it leaves, thinner as it swells.
-    const thick = float(1.0).div(float(1.0).add(a.mul(0.7))).mul(0.62).add(0.1)
+    const thick = float(1.0).sub(sheet.mul(0.32)).div(float(1.0).add(a.mul(0.7))).mul(0.47)
+        .add(0.1)
         .mul(mix(float(1.0), float(MIST_THIN), soft));
     const shown = alive.mul(thick).mul(float(1.0).sub(hiddenBy(u, world)));
     // Its light: what the lamp lets fall and what passes the slats (the beam sets it ablaze), the
     // galaxy, the sky, an echo's flash. The foot stands in the rock's shadow, the crown in the light.
-    const fromLamp = length(world.sub(u.pulsar)).div(PULSAR.coreReach * 1.5);
+    const fromLamp = length(world.sub(u.pulsar)).div(PULSAR.coreReach * 1.6);
     const lit = u.coreGain.mul(LAMP_FALL).div(fromLamp.mul(fromLamp).add(1.0))
         .add(cnLampAt(u, world, float(0.16)).mul(LAMP_SHARE))
         .add(u.galaxy.mul(GALAXY_SHARE))
@@ -265,23 +279,30 @@ export function createBurst(u, count) {
         'cnBurstSeed',
     );
     // (Water that has hung a second is spray: its torn edge goes soft.)
-    const vSoft = varying(max(soft, smoothstep(0.8, 2.0, a).mul(0.85)), 'cnBurstSoft');
+    const vSoft = varying(max(soft, smoothstep(0.29, 1.12, a).mul(0.98)), 'cnBurstSoft');
     material.outputNode = Fn(() => {
         const q = uv().sub(0.5).mul(2.0).toVar();
-        const far2 = dot(q, q).toVar();
+        // A crosswind bends the tall sheets. Narrow tips shear into spindrift.
+        const bend = smoothstep(2.1, 12.0, vSeed.w).mul(float(1).sub(vSoft));
+        const shear = q.x.mul(q.x).sub(0.38).mul(sin(vSeed.x.mul(13))).mul(bend);
+        const crosswind = q.y.add(shear.mul(0.84)).mul(q.x.mul(bend).mul(0.4).add(1.0));
+        const far2 = q.x.mul(q.x).add(crosswind.mul(crosswind)).toVar();
         // Eaten ragged by the smoke at two scales (heads, froth), drawn out along its flight: no
         // two alike, each changing as it ages.
-        const grainAt = vec2(q.x.mul(vSeed.w), q.y);
+        const grainAt = vec2(q.x.mul(vSeed.w).mul(0.27), crosswind.mul(1.35));
         const headsAt = vec3(grainAt.x.mul(0.17).add(vSeed.x), grainAt.y.mul(0.24).add(vSeed.y), vSeed.z);
         const frothAt = vec3(grainAt.x.mul(0.42).add(vSeed.y), grainAt.y.mul(0.7).add(vSeed.x), vSeed.z.mul(1.7));
         const heads = u.smoke(headsAt).toVar();
         const froth = u.smoke(frothAt).toVar();
-        const lump = heads.b.mul(0.42).add(heads.r.mul(0.4)).add(froth.g.mul(0.52)).add(froth.b.mul(0.22));
-        // Water has a torn edge, not a soft one (soft and large it is smoke); the mist round it
-        // has no edge at all.
-        const torn = smoothstep(0.22, 0.62, lump.sub(far2.mul(lump.mul(0.55).add(0.7))));
-        const haze = exp(far2.mul(-2.6)).mul(smoothstep(0.25, 0.95, lump).mul(1.15).add(0.05))
-            .mul(float(1.0).sub(smoothstep(0.7, 1.0, far2)));
+        // Water strands follow the velocity, shear apart, then fade to a
+        // translucent veil. A feathered footprint keeps the billow outlines out.
+        const lump = heads.b.mul(0.47).add(heads.r.mul(0.42)).add(froth.g.mul(0.59)).add(froth.b.mul(0.27));
+        const tear = float(1).sub(smoothstep(0.05, 0.98, far2.add(heads.r.sub(0.48).mul(0.47)))).toVar();
+        const lace = u.lace(grainAt.mul(vec2(0.14, 0.31)).add(vSeed.xy), float(0.9)).toVar();
+        const streaks = lace.a.mul(0.56).add(float(1).sub(smoothstep(0.02, 0.22, lace.g)));
+        const torn = smoothstep(0.28, 1.05, lump.add(streaks.mul(0.29)).sub(far2.mul(0.23)))
+            .mul(tear).mul(streaks.mul(0.55).add(0.62));
+        const haze = exp(far2.mul(-1.85)).mul(smoothstep(0.43, 1.23, lump.add(streaks.mul(0.12)))).mul(tear);
         const body = mix(torn, clamp(haze, 0.0, 1.0), vSoft).toVar();
         // Lit from the lamp's side; its thin edge passes light, its heart keeps it.
         const side = dot(q, vLight.zw).mul(0.34).add(0.72);
@@ -326,14 +347,15 @@ export function createDrops(u, count) {
     const outward = vec2(c.mul(UPSTREAM[0]).sub(s.mul(UPSTREAM[1])), s.mul(UPSTREAM[0]).add(c.mul(UPSTREAM[1])));
     const face = pow(max(c.mul(0.5).add(0.5), 0.0), 1.5);
     const age = row.x.sub(float(1.0).sub(c).mul((ROCK.shore / ROLLERS.speed) * 0.9)).sub(draw.mul(0.6));
-    const power = sqrt(max(strength, 0.0)).mul(face.mul(0.45).add(0.55));
+    const power = sqrt(max(strength, 0.0)).mul(face.mul(0.45).add(0.55))
+        .mul(sin(bearing.mul(5.3).add(row.z.mul(41.0))).mul(0.15).add(0.96));
     // Many low, a few flung high.
-    const lift = power.mul(seed.y.mul(seed.y).mul(7.4).add(2.2));
-    const flight = lift.mul(2.0 / FALL);
+    const lift = power.mul(seed.y.mul(seed.y).mul(10.3).add(2.6));
+    const flight = min(lift.mul(2.0 / FALL), 4.1);
     /** Where a drop is `at` seconds into its flight. */
     const placeAt = (at) => {
         const height = lift.mul(at).sub(at.mul(at).mul(FALL * 0.5));
-        const reach = seed.z.mul(2.3).add(0.3).mul(at).add(ROCK.shore * 0.86);
+        const reach = seed.z.mul(3.2).add(0.1).mul(at).add(ROCK.shore * 0.86);
         const aside = seed.z.sub(0.5).mul(0.9).mul(at);
         const flat = outward.mul(reach).add(vec2(outward.y.negate(), outward.x).mul(aside))
             .sub(vec2(UPSTREAM[0], UPSTREAM[1]).mul(at.mul(at).mul(0.3)));
@@ -352,11 +374,11 @@ export function createDrops(u, count) {
     const flown = here.sub(there);
     const flownPx = max(length(flown), 1e-3);
     const along = flown.div(flownPx);
-    const units = draw.mul(draw).mul(0.034).add(0.012);
+    const units = draw.mul(draw).mul(0.017).add(0.009);
     const rawPx = units.mul(u.viewport.y).div(u.tanHalf.y.mul(2.0)).div(max(clip.w, 0.5));
     // Never thinner than a pixel (it dims instead), never a blob.
-    const wide = clamp(rawPx, 1.2, 5.0);
-    const long = clamp(flownPx.mul(0.7), wide, 26.0);
+    const wide = clamp(rawPx, 0.87, 2.7);
+    const long = clamp(flownPx.mul(0.5), wide, 15.0);
     const corner = positionGeometry.xy.mul(2.0);
     const offset = along.mul(corner.x.mul(long)).add(vec2(along.y.negate(), along.x).mul(corner.y.mul(wide)));
     material.vertexNode = vec4(clip.xy.add(offset.div(half).mul(clip.w)), clip.z, clip.w);

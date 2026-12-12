@@ -14,11 +14,12 @@
  *
  *   lock     two rings of light run out over the water beside the card, over an ember that burns
  *            under the sea for a moment (the lower the piece locked, the nearer the eye; a hard
- *            drop lands harder), and a puff rises off it.
+ *            drop throws a fan of spray and a third ring), and a puff rises off it.
  *   clear    the pulsar flares and a light echo per line leaves it: a ring of light that runs out
  *            over the sea from the rock, under the eye and on toward the horizon, and a shell in
  *            the air that flashes down the tower. Each wave of a cascade rings deeper, wider and
- *            quicker than the last. Three lines: a meteor crosses the sky over the board.
+ *            quicker than the last. Two lines wake the twin beams on the far skerry.
+ *            Three lines send a meteor across the sky over the board.
  *   combo    each step of a chain spins the lighthouse up (the sweep quickens) and opens the
  *            blinds (the slats turn edge-on: wider shafts); a broken chain lets them close, and
  *            a long one lets one slow ring go (the lighthouse exhales).
@@ -30,7 +31,7 @@
  *            (a twist that clears nothing: half a turn and a faint ring).
  *   B2B      a fork of lightning falls to the sea beside the board, once the flashbulb has gone;
  *            a double ring, the cage turns, and the print leans toward its heat tone.
- *   perfect  the crown, layered on the clear still ringing: the galaxy blazes and lets a shower of
+ *   perfect  the crown adds two axial jets and an expanding ring. The galaxy lets a shower of
  *            meteors go, a great wave breaks, the blinds open edge-on, the star filter's spikes
  *            blaze, two wide rings go out. Never a second flashbulb.
  *   level    a reel change: two cue marks flash at the corner of the picture, the film's gate
@@ -60,8 +61,8 @@
  *            heaves higher and runs faster, and the print goes to a harder paper grade (the haze
  *            sinks into the black), its grain coarser.
  *   fever    the showpiece: the blinds stand nearly edge-on, the beams blaze through a room full of
- *            smoke, the star filter's spikes stretch, the print leans into its heat tone (gold
- *            light, cold shadows), dust runs on the print and the iris and the vignette close in.
+ *            smoke, the star filter's spikes stretch, the print gains contrast,
+ *            dust runs on the print and the iris and the vignette close in.
  * When the hands rest the surge breathes back to calm over a few seconds, the smoke a little slower.
  *
  * Nothing is created at event time: events write numbers into preallocated slots and a small queue
@@ -79,6 +80,8 @@ import {
     HEAT_TONE,
     METEOR_GAP,
     METEOR_SLOTS,
+    FAR_LAMP,
+    GALAXY,
     NEGATIVE_GAP,
     PULSAR,
     PUFF_LIFE,
@@ -133,6 +136,8 @@ import {
     supportsFloatTargets,
 } from './cosmic-noir-tsl.js';
 import { tierFor } from './cosmic-noir-quality.js';
+import { createTerns } from './cosmic-noir-terns.js';
+import { createBeacon } from './cosmic-noir-beacon.js';
 import { createSmoke } from './cosmic-noir-volume.js';
 import { createBurst, createDrops } from './cosmic-noir-spray.js';
 import {
@@ -140,7 +145,7 @@ import {
 } from './cosmic-noir-composition.js';
 import { applyCameraBreath } from '../shared/camera-breath.js';
 import { GameplaySurge, Swell } from '../shared/gameplay-surge.js';
-import { CLOUD_RATES, GALAXY_DIR } from './cosmic-noir-sky.js';
+import { CLOUD_RATES, galaxyFrame } from './cosmic-noir-sky.js';
 import {
     NIGHT_ACTS, flashAt, lightningAt, nightAt, nightName, nightPhase, nightPlace, strikeHash,
 } from './cosmic-noir-night.js';
@@ -197,7 +202,7 @@ const ROLL_SPAN = 0.6;
 /** When a run ends the iris closes on the lamp and stays closed this long, unless a new run opens it. */
 const IRIS_HOLD = 7;
 /** A perfect clear's shower: how many meteors leave the galaxy, and over how long. */
-const SHOWER = Object.freeze({ count: 13, span: 2.0 });
+const SHOWER = Object.freeze({ count: 13, span: 2.42 });
 /** A direction in the sky from a bearing right of the lighthouse and an altitude (radians). */
 const skyDir = (bearing, altitude, out = [0, 0, 0]) => {
     const c = Math.cos(altitude);
@@ -206,27 +211,17 @@ const skyDir = (bearing, altitude, out = [0, 0, 0]) => {
     out[2] = -Math.cos(bearing) * c;
     return out;
 };
-/** Two unit vectors across the galaxy's direction: to its right along the horizon, and up. */
-const GALAXY_RIGHT = (() => {
-    const l = Math.hypot(GALAXY_DIR[2], GALAXY_DIR[0]) || 1;
-    return [-GALAXY_DIR[2] / l, 0, GALAXY_DIR[0] / l];
-})();
-const GALAXY_UP = [
-    GALAXY_RIGHT[1] * GALAXY_DIR[2] - GALAXY_RIGHT[2] * GALAXY_DIR[1],
-    GALAXY_RIGHT[2] * GALAXY_DIR[0] - GALAXY_RIGHT[0] * GALAXY_DIR[2],
-    GALAXY_RIGHT[0] * GALAXY_DIR[1] - GALAXY_RIGHT[1] * GALAXY_DIR[0],
-];
 /** A layer's drift through its tile (tiles/s, along its own two axes) for a wind speed. */
 const layerRun = (layer, speed) => {
     const vx = SEA_WIND[0] * speed;
     const vz = SEA_WIND[1] * speed;
     return [-(vx * layer.ax + vz * layer.az) * layer.iu, -(vx * layer.bx + vz * layer.bz) * layer.iv];
 };
-const SEA_RATES = Object.freeze({
-    swell: layerRun(SEA_LAYERS.swell, WIND_SPEED * SEA_RUN.swell),
-    billow: layerRun(SEA_LAYERS.billow, WIND_SPEED * SEA_RUN.billow),
-    wisp: layerRun(SEA_LAYERS.wisp, WIND_SPEED * SEA_RUN.wisp),
-});
+const DRIFT_RATES = Object.freeze([
+    ...layerRun(SEA_LAYERS.swell, WIND_SPEED * SEA_RUN.swell),
+    ...layerRun(SEA_LAYERS.billow, WIND_SPEED * SEA_RUN.billow),
+    ...layerRun(SEA_LAYERS.wisp, WIND_SPEED * SEA_RUN.wisp),
+]);
 const wrap1 = (v) => v - Math.floor(v);
 /** The chain's share of the beams' light eases at the spin's rates (up, down): never a cut. */
 const CHAIN_GAIN_RISE = 1.4;
@@ -348,8 +343,19 @@ export class CosmicNoirWorld {
         this.surgeSwell = new Swell({
             attack: 1.3, release: 7, ceiling: 1.2, knee: 0.9,
         });
-        this.swells = [this.flareSwell, this.flashSwell, this.smokeSwell, this.crownSwell, this.tintSwell,
-            this.answerSwell, this.surgeSwell];
+        this.crossSwell = new Swell({
+            attack: 0.21, release: 0.85, ceiling: 1, knee: 0.74,
+        });
+        this.twistSwell = new Swell({
+            attack: 0.16, release: 0.68, ceiling: 1, knee: 0.76,
+        });
+        this.cascadeSwell = new Swell({
+            attack: 0.12, release: 1.24, ceiling: 1, knee: 0.84,
+        });
+        this.swells = [
+            this.crossSwell, this.twistSwell, this.cascadeSwell, this.flareSwell, this.flashSwell,
+            this.smokeSwell, this.crownSwell, this.tintSwell, this.answerSwell, this.surgeSwell,
+        ];
         /**
          * The waves breaking on the rock. A wave keeps its row for as long as it lives (crest k
          * takes row k mod ROLLER_SLOTS; the last row is the wave a great moment calls up), so the
@@ -381,6 +387,8 @@ export class CosmicNoirWorld {
         /** Two reel changes' marks: a second inside the first waits its turn. */
         this.cueBirths = [-1e6, -1e6];
         /** The last fork of lightning an event called down: when, how bright, its seed and bearing. */
+        this.crownBirth = -1e6;
+        this.twistBirth = -1e6;
         this.boltBirth = -1e6;
         this.boltGain = 0;
         this.boltSeed = 0.5;
@@ -432,9 +440,10 @@ export class CosmicNoirWorld {
         this.drift = SMOKE.wind.map((w) => w * motion * time);
         this.curl = CURL_RATE.map((c) => c * motion * time);
         /** How far the sea's layers have run through their tiles (swell u, v, billow u, v, wisp u, v). */
-        this.seaRun = [...SEA_RATES.swell, ...SEA_RATES.billow, ...SEA_RATES.wisp].map((rate) => wrap1(rate * motion * time));
+        this.seaRun = DRIFT_RATES.map((rate) => wrap1(rate * motion * time));
         /** How far the cloud's two fields have run (tiles), and the rain's clock. */
         this.cloudRun = CLOUD_RATES.map((rate) => wrap1(rate * motion * time));
+        this.skyClock = motion * time;
         this.rainClock = (motion * time) % RAIN_WRAP;
         this.seaHeave = 1;
         // The rollers: the crests and the sets on their own clocks, and the waves breaking now.
@@ -511,6 +520,12 @@ export class CosmicNoirWorld {
             detail: tier.detail,
             skyLayers: tier.skyLayers,
         });
+        this.parts.tower = createBeacon(u, tier.detail);
+        this.root.add(this.parts.tower.mesh);
+        this.disposables.push(this.parts.tower);
+        this.parts.terns = createTerns(u);
+        this.root.add(this.parts.terns.mesh);
+        this.disposables.push(this.parts.terns);
         this.parts.sky = this.smoke;
         this.root.add(this.smoke.mesh);
         this.disposables.push(this.smoke);
@@ -537,6 +552,7 @@ export class CosmicNoirWorld {
     showOnlyParts(names) {
         const keep = new Set(names);
         this.smokeOn = keep.has('smoke');
+        if (this.parts.tower) this.parts.tower.mesh.visible = keep.has('tower');
         this.smoke?.show({ sea: keep.has('sea'), tower: keep.has('tower') });
         if (this.spray) this.spray.mesh.visible = keep.has('sea');
         if (this.burst) this.burst.mesh.visible = keep.has('sea');
@@ -593,7 +609,7 @@ export class CosmicNoirWorld {
 
     /**
      * A new run: no chain in flight. The clock, the print's stock and where the lighthouse stands
-     * run on: a new run never turns the colours back.
+     * run on: a new run keeps the existing print grade.
      */
     resetSession() {
         this.combo = 0;
@@ -659,6 +675,28 @@ export class CosmicNoirWorld {
     /** Where the composition wants the pulsar for this aspect. */
     compose() {
         this.anchor = pulsarAnchor(this.aspect);
+        if (!this.u) return;
+        const { x, y } = this.anchor;
+        const fov = fovForAspect(this.aspect);
+        const { yaw } = lampPose(x, y, fov, this.aspect);
+        const half = Math.tan((fov * DEG) / 2) * this.aspect;
+        const narrow = 1 - smooth(0.65, 1.58, this.aspect);
+        // A 4:3 window leaves little space beyond the score panel. Hold the
+        // bright centre beyond its edge until the portrait layout takes over.
+        const compact = smooth(0.94, 1.31, this.aspect) * (1 - smooth(1.36, 1.8, this.aspect));
+        const bearing = yaw + Math.atan(half * (0.677 - 0.17 * narrow + 0.16 * compact));
+        // On a phone the two lights share the small strip of sky above the queue.
+        const portrait = 1 - smooth(0.54, 0.9, this.aspect);
+        const altitude = (GALAXY.altitude - 5.2 * narrow + 9.8 * portrait) * DEG;
+        this.disc = galaxyFrame(bearing, altitude);
+        this.u.galaxyDir.value.fromArray(this.disc.dir);
+        this.u.galaxyMajor.value.fromArray(this.disc.major);
+        this.u.galaxyMinor.value.fromArray(this.disc.minor);
+        this.u.discScale.value = Math.max(1 + 0.2 * compact, 0.75 / this.aspect);
+        this.u.farDir.value.fromArray(skyDir(
+            bearing + (FAR_LAMP.bearing - GALAXY.bearing) * DEG,
+            FAR_LAMP.altitude * DEG,
+        ));
     }
 
     // ── Camera ──────────────────────────────────────────────────────────────────
@@ -850,16 +888,17 @@ export class CosmicNoirWorld {
         for (let i = 0; i < SHOWER.count; i++) {
             const h = (salt) => strikeHash(base + i, salt);
             // (Up and outward only: under the galaxy is the sea.)
-            const turn = Math.PI * (0.06 + 0.88 * ((i + h(21)) / SHOWER.count));
+            const turn = Math.PI * (0.11 + 0.92 * ((((i * 5) % SHOWER.count) + h(21)) / SHOWER.count));
             const c = Math.cos(turn);
             const s = Math.sin(turn);
-            const reach = (far) => GALAXY_DIR.map((g, k) => g + (GALAXY_RIGHT[k] * c + GALAXY_UP[k] * s) * far);
+            const { dir, right, up } = this.disc;
+            const reach = (far) => dir.map((g, k) => g + (right[k] * c + up[k] * s) * far);
             this.meteor(time + (i / SHOWER.count) * SHOWER.span * (0.6 + 0.4 * h(22)) + 0.08 * h(23), {
                 from: reach(0.07 + 0.12 * h(24)),
-                to: reach(0.5 + 0.45 * h(25)),
+                to: reach(0.38 + 0.56 * h(25)),
                 life: 0.75 + 0.45 * h(26),
                 gain: 0.9 + 0.8 * h(27),
-                width: 0.0021,
+                width: 0.001 + 0.00094 * h(28),
                 tail: 0.62,
             });
         }
@@ -954,7 +993,8 @@ export class CosmicNoirWorld {
         slot.smoke = hardDrop ? 1.0 : 0.75;
         // Each puff its own billows (a fixed spread: a replay is the same puff).
         slot.seed = ((this.puffCursor * 0.618034) % 1) * 7.0;
-        slot.ember = hardDrop ? 5.5 : 3.6;
+        slot.ember = hardDrop ? 7.2 : 3.6;
+        slot.hard = hardDrop;
         this.counts.locks += 1;
     }
 
@@ -978,8 +1018,11 @@ export class CosmicNoirWorld {
         const quad = n >= 4 || perfect;
         const depth = Math.max(1, Math.min(10, Math.round(Number(cascade) || 1)));
         // The heat: a cascade's later waves count as waves of the clear already counted.
-        if (depth >= 2) this.surge.wave(t);
-        else {
+        if (n === 2 && !twist && !perfect) this.crossSwell.hit(1, t);
+        if (depth >= 2) {
+            this.surge.wave(t);
+            this.cascadeSwell.hit(Math.min(1, 0.31 * depth), t);
+        } else {
             this.surge.clear({
                 lines: n, cascade: depth, combo, twist, perfect, b2b,
             }, t);
@@ -1026,11 +1069,18 @@ export class CosmicNoirWorld {
         if (twist) {
             this.cageSpin += 3.2;
             this.whip(1);
+            this.twistBirth = t;
+            this.twistSwell.hit(1, t);
         }
         // Three lines: a meteor crosses the sky over the board, from the galaxy's side.
         if (n === 3 && !quad && depth === 1) {
             this.meteor(t + 0.12, {
-                from: this.skyDirAt(0.97, 0.05), to: this.skyDirAt(0.26, 0.2), life: 1.05, gain: 1.6, width: 0.0026, tail: 0.6,
+                from: this.skyDirAt(0.965, 0.099),
+                to: this.skyDirAt(0.24, 0.366),
+                life: 1.05,
+                gain: 1.6,
+                width: 0.0026,
+                tail: 0.6,
             });
         }
         // A deeper wave turns the cage a little more.
@@ -1039,8 +1089,7 @@ export class CosmicNoirWorld {
         if (depth >= 3) this.surgeSwell.hit(0.3, t);
         if (b2b) this.surgeSwell.hit(0.35, t);
         if (b2b) {
-            // A back-to-back: a double ring, a turn of the cage, and the print warms; each one in
-            // a row warms it further.
+            // Consecutive back-to-backs increase contrast as the double ring rolls out.
             this.b2bRun += 1;
             this.schedule(t + 0.07, 'echo', { strength: strength * 0.9, width: width * 1.15 });
             this.tintSwell.hit(0.4 + 0.15 * Math.min(3, this.b2bRun - 1), t);
@@ -1060,6 +1109,7 @@ export class CosmicNoirWorld {
         this.answerSwell.hit(0.8, t + 0.7);
         this.surgeSwell.hit(0.7, t);
         this.callWave();
+        this.crownBirth = t;
         this.crownSwell.hit(1, t);
         this.flareSwell.hit(0.8, t);
         this.flashSwell.hit(0.1, t);
@@ -1078,6 +1128,8 @@ export class CosmicNoirWorld {
         this.surge.spin(t);
         this.cageSpin += 1.6;
         this.whip(0.5);
+        this.twistBirth = t;
+        this.twistSwell.hit(0.52, t);
         this.flareSwell.hit(0.25, t);
         this.schedule(t, 'echo', { strength: 0.18, width: 0.8 });
         this.counts.spins += 1;
@@ -1271,7 +1323,8 @@ export class CosmicNoirWorld {
             const smoke = slot.smoke * (1 - Math.exp(-age / 0.12)) * Math.exp(-age / 1.9);
             const ember = slot.ember * Math.exp(-age / 0.32) * emberHeat;
             puffs[count * 2].set(x, y, z, radius);
-            puffs[count * 2 + 1].set(smoke, ember, slot.seed || 0, age);
+            // A signed seed tags a hard-drop plume without an extra uniform array.
+            puffs[count * 2 + 1].set(smoke, ember, slot.hard ? -slot.seed - 1 : slot.seed, age);
             count += 1;
         }
         u.puffCount.value = count;
@@ -1407,8 +1460,7 @@ export class CosmicNoirWorld {
 
         // The sea runs before the wind, faster as play burns hot, and heaves higher.
         const gale = motion * (1 + 0.5 * hot + 0.4 * fever);
-        const rates = [...SEA_RATES.swell, ...SEA_RATES.billow, ...SEA_RATES.wisp];
-        for (let k = 0; k < 6; k++) this.seaRun[k] = wrap1(this.seaRun[k] + rates[k] * gale * dt);
+        for (let k = 0; k < 6; k++) this.seaRun[k] = wrap1(this.seaRun[k] + DRIFT_RATES[k] * gale * dt);
         const heaveTarget = (1 + 0.1 * warm + 0.14 * hot) * night.swell;
         this.seaHeave += (heaveTarget - this.seaHeave) * approach(0.6, dt);
         if (dt === 0) this.seaHeave = heaveTarget;
@@ -1422,16 +1474,24 @@ export class CosmicNoirWorld {
         const brokenNow = Math.floor(this.rollTurn + SHORE_TURN);
         if (brokenNow > brokenBefore) this.breakWave(brokenNow, rollRate);
         this.applyStock(approach(1.1, dt));
-        // The print leans into its heat tone as play burns hot, and blazes in it on a crown or a
-        // back-to-back (the colours are toned on the stock: luminance kept).
-        // A solarised flashbulb burns gold while it lasts.
+        // Push the silver density on a crown, a back-to-back or a solarised frame.
         const flip = negativeAt(t - this.negativeBirth) * this.negativeAmp * this.negativeSolar;
         this.toneHeat = Math.min(0.92, 0.58 * fever + 0.55 * Math.min(1, crown) + 0.45 * tint + 0.5 * flip);
         this.heatTone(this.toneHeat, 1 + 0.3 * hot + 0.45 * fever);
 
         // ── Uniforms ──
+        // Beam and shutter use independent clocks.
         const beam = beamDirection(this.spinPhase, this.basis, this._beam);
         u.time.value = t;
+        this.skyClock += dt * motion;
+        const skyTime = this.skyClock;
+        const gust = 0.5 + 0.32 * Math.sin(skyTime * 0.193) + 0.18 * Math.sin(skyTime * 0.093 + 1.7);
+        u.night.value.set(
+            (skyTime * 0.014) % TAU,
+            gust,
+            (skyTime * 0.43) % TAU,
+            night.mist * (0.66 + 0.59 * gust),
+        );
         u.beam.value.set(beam[0], beam[1], beam[2]);
         u.cageTurn.value = this.cageTurn;
         u.cageFill.value = this.cageFill;
@@ -1449,10 +1509,27 @@ export class CosmicNoirWorld {
         u.stars.value = night.stars * (1 - 0.4 * brewing);
         // (A perfect clear's crown: the galaxy blazes.)
         u.galaxy.value = night.galaxy * (1 + 0.9 * Math.min(1, crown));
+        u.signal.value.set(
+            this.crossSwell.valueAt(t),
+            this.twistSwell.valueAt(t),
+            this.cascadeSwell.valueAt(t),
+            this.chainGain * 2,
+        );
+        // Keep the evolving light separate from the flashbulb. No setting
+        // changes a moving train into a bright still line.
+        const crownAge = Math.max(0, t - this.crownBirth);
+        const ring = smooth(0, 0.28, crownAge) * (1 - smooth(1.13, 3.8, crownAge));
+        u.finale.value.set(
+            ring * dazzle,
+            calm ? 0.5 : Math.min(1, crownAge / 3.8),
+            calm ? 0 : Math.min(3, Math.max(0, t - this.twistBirth)),
+            Math.min(1, flare) * dazzle,
+        );
         u.mist.value = night.mist;
         u.fringe.value = night.fringe;
         u.seaRough.value = night.rough + 0.6 * weather.rain;
         u.rain.value = weather.rain;
+        if (sim.draw !== false) this.parts.terns.update(t, calm);
         u.rainSlant.value = 0.13 + 0.12 * night.wind;
         u.rainClock.value = this.rainClock;
         u.flash.value = weather.lightning * FLASH_CLOUD;
@@ -1491,11 +1568,11 @@ export class CosmicNoirWorld {
         // heat's light goes to the blades seen side-on, not to a beam looking our way (whose
         // forward scatter would grey the whole frame).
         const beamHeat = (0.2 * warm + 0.35 * hot + 0.45 * fever + 0.5 * crown) * (1 - 0.75 * face);
-        u.beamGain.value = PULSAR.beamGain * (1 + flare * 0.7 + this.chainGain + beamHeat);
+        u.beamGain.value = PULSAR.beamGain * (0.85 + 0.34 * gust + flare * 0.7 + this.chainGain + beamHeat);
         u.coreGain.value = PULSAR.coreGain * (1 + flare * 1.2 * (1 - 0.6 * warm)) * (1 - 0.25 * hot);
         u.spikes.value = 1 + flare * 2.2 + 0.5 * hot + 0.8 * fever + 1.5 * crown;
         // The far light keeps its own character (held steady under reduced motion) and answers.
-        u.farLamp.value = (calm ? 0.45 : farLampAt(t)) + 1.4 * this.answerSwell.valueAt(t);
+        u.farLamp.value = (calm ? 0.45 : farLampAt(t)) + 1.4 * this.answerSwell.valueAt(t) + u.signal.value.x;
         // Smoke fills the room: the beams become solid blades through it, seen side-on (the
         // forward scatter gives way, so a beam looking our way no longer greys the whole frame).
         u.haze.value = SMOKE.haze * night.haze * (1 + 1.0 * smokeLoad + 0.4 * hot + 0.6 * fever);

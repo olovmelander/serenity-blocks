@@ -21,6 +21,23 @@ import { fallbackLayout } from '../../src/themes/cosmic-noir/cosmic-noir-composi
 import { BLACK_POINT, CosmicNoirPost } from '../../src/themes/cosmic-noir/cosmic-noir-post.js';
 import { REDUCED_FLASH_SCALE } from '../../src/utils/photosensitivity.js';
 
+it('banks behind the lantern on a repeatable flight, hidden during reduced motion', () => {
+    const { world, camera } = makeWorld('Minimal', { at: 12.5 });
+    const { mesh } = world.parts.terns;
+    expect(mesh.visible).toBe(true);
+    const { position } = mesh.geometry.attributes;
+    const vertices = position.array.slice();
+    expect(vertices.every(Number.isFinite)).toBe(true);
+    frame(world, camera, 1 / 20);
+    expect(position.array).not.toEqual(vertices);
+    settle(world, camera, 12.5);
+    expect(position.array).toEqual(vertices);
+    world.setReducedMotion(true);
+    frame(world, camera, 1 / 20);
+    expect(mesh.visible).toBe(false);
+    world.dispose();
+});
+
 function makeWorld(quality = 'Minimal', {
     width = 1600, height = 900, at = 10, reduce = false,
 } = {}) {
@@ -69,6 +86,32 @@ const turn = (a, b) => {
 };
 
 describe('cosmic noir world: built and torn down', () => {
+    it('draws the complete station in one indexed mesh in front of the backdrop', () => {
+        const { world } = makeWorld();
+        const { mesh } = world.parts.tower;
+        const { geometry } = mesh;
+        const { position, normal, finish } = geometry.attributes;
+        expect(mesh.parent).toBe(world.root);
+        expect(mesh.renderOrder).toBeLessThan(world.parts.sky.mesh.renderOrder);
+        expect(mesh.material.depthWrite && world.parts.sky.mesh.material.depthTest).toBe(true);
+        expect(geometry.index.count % 3).toBe(0);
+        expect(geometry.index.count).toBeGreaterThan(0);
+        expect(geometry.index.array.every((i) => i < position.count)).toBe(true);
+        expect(normal.count).toBe(position.count);
+        expect(finish.count).toBe(position.count);
+        expect(position.array.every(Number.isFinite)).toBe(true);
+        const kinds = new Set();
+        for (let i = 0; i < finish.count; i++) kinds.add(finish.getX(i));
+        expect([...kinds].sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+        world.showOnlyParts(['sky']);
+        expect(mesh.visible).toBe(false);
+        const freeMesh = vi.spyOn(geometry, 'dispose');
+        const freeShader = vi.spyOn(mesh.material, 'dispose');
+        world.dispose();
+        expect(freeMesh).toHaveBeenCalledOnce();
+        expect(freeShader).toHaveBeenCalledOnce();
+    });
+
     it('builds its one backdrop into one root, and leaves the scene empty when disposed', () => {
         const { scene, world } = makeWorld();
         expect(scene.children).toContain(world.root);
@@ -670,6 +713,75 @@ describe('cosmic noir post: Reduce flashing (ADR-0021)', () => {
             expect(fake.uBlackPoint.value).toBeGreaterThan(BLACK_POINT * 2);
         } finally {
             vi.unstubAllGlobals();
+        }
+    });
+});
+
+describe('cosmic noir world: the station and galaxy', () => {
+    it('keeps the galactic centre clear of the lamp and on frame across aspect ratios', () => {
+        for (const [width, height] of [[390, 844], [768, 1024], [1440, 810], [2560, 1080]]) {
+            const { world, camera } = makeWorld('Minimal', { width, height });
+            const {
+                galaxyDir, galaxyMajor, galaxyMinor, pulsar,
+            } = world.u;
+            expect(galaxyMajor.value.dot(galaxyMinor.value)).toBeCloseTo(0, 6);
+            const star = galaxyDir.value.clone().multiplyScalar(100).add(camera.position).project(camera);
+            const lamp = pulsar.value.clone().project(camera);
+            expect(star.x).toBeGreaterThan(lamp.x + 0.6);
+            expect(star.x).toBeLessThan(0.94);
+            expect(star.y).toBeGreaterThan(0);
+            expect(star.y).toBeLessThan(0.94);
+            if (width === 390) expect(star.y).toBeGreaterThan(0.5);
+            world.dispose();
+        }
+    });
+
+    it('keeps the night continuous through a motion preference change', () => {
+        const { world, camera } = makeWorld('Minimal', { at: 147 });
+        const before = world.u.night.value.clone();
+        world.setReducedMotion(true);
+        frame(world, camera, 1 / 60);
+        expect(world.u.night.value.clone().sub(before).length()).toBeLessThan(0.01);
+        run(world, camera, 2);
+        expect(world.u.night.value.x).toBeGreaterThan(before.x);
+        world.dispose();
+    });
+
+    it('separates a double, a twist, a cascade and a chain, and clears all the envelopes on seek', () => {
+        const { world, camera } = makeWorld();
+        const events = [
+            () => world.onClear({ lines: 2 }),
+            () => world.onClear({ lines: 2, twist: true }),
+            () => world.onClear({ lines: 1, cascade: 3 }),
+            () => world.onCombo(7),
+        ];
+        events.forEach((fire, i) => {
+            settle(world, camera, 5);
+            fire();
+            run(world, camera, 0.35);
+            expect(world.u.signal.value.toArray().map((v) => v > 0.001)).toEqual(events.map((_, j) => i === j));
+        });
+        settle(world, camera, 5);
+        expect(world.u.signal.value.length()).toBe(0);
+        world.dispose();
+    });
+
+    it('attenuates the nova with Reduce flashing and holds its wavefront under reduced motion', () => {
+        const { world, camera } = makeWorld('Minimal', { reduce: true });
+        world.onClear({ lines: 4, perfect: true });
+        run(world, camera, 0.45);
+        const peak = world.u.finale.value.clone();
+        expect(peak.x).toBeGreaterThan(0);
+        vi.stubGlobal('window', { settings: { reduceFlashing: true } });
+        try {
+            run(world, camera, 0.33);
+            expect(world.u.finale.value.x).toBeCloseTo(peak.x * REDUCED_FLASH_SCALE, 6);
+            expect(world.u.finale.value.y).toBe(peak.y);
+            run(world, camera, 4);
+            expect(world.u.finale.value.x).toBe(0);
+        } finally {
+            vi.unstubAllGlobals();
+            world.dispose();
         }
     });
 });

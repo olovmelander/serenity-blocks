@@ -1,18 +1,16 @@
 /**
  * Cosmic Noir — post stack: the print (TSL RenderPipeline, both WebGPURenderer backends).
  *
- * One scene pass (no MRT, no MSAA: the scene is grey light in scene-linear HDR, and the cage is
- * anti-aliased analytically) and ONE full-screen pass. A bloom chain can be built (POST_LOOK says
- * why no tier does):
+ * One HDR scene pass with depth and one full-screen pass, with optional edge FXAA.
+ * POST_LOOK explains the optional bloom chain.
  *
  *   calm zones (what shows through the translucent board card and HUD is soft-clipped) → [the
  *   bloom, when built] → luminance only (this is a black-and-white film) → exposure → a soft black
  *   point (the paper's grade: hot play prints harder, the thin haze sinks into the black) → the
  *   film's characteristic curve (a deep toe, a long shoulder) → the flashbulb's negative (in hot play
  *   a Sabattier solarisation instead: the mid-tones reverse, the blacks stay black) →
- *   the stock's toning (shadows and highlights each tinted, luminance kept, the paper's own base
- *   under the deepest blacks) → vignette → sRGB → the reel change's cue mark → grain (strongest in
- *   the mid-tones, where film shows it) → dust on the print → triangular dither.
+ *   monochrome shadow and highlight gain with a paper base in the deepest blacks → vignette → sRGB → the cue mark
+ *   → grain (strongest in the mid-tones) → dust on the print → triangular dither.
  *
  * Tone mapping happens exactly once: renderer.toneMapping = NoToneMapping and the pipeline's
  * outputColorTransform is off (the output node encodes sRGB itself).
@@ -237,10 +235,14 @@ export class CosmicNoirPost {
             // play it is a Sabattier solarisation instead: the mid-tones reverse and the blacks stay
             // black, so the payoff draws the smoke's edges in light instead of whiting the frame.
             const flipped = mix(float(1.0).sub(y), y.mul(float(1.0).sub(y)).mul(2.9), this.uSolar);
-            y.assign(mix(y, flipped, this.uNegative.mul(float(1.0).sub(calm))));
-            // ── The stock's toning: shadows and highlights tinted, luminance kept ──
+            // Hold the deep blacks during a flashbulb. Only exposed silver reverses,
+            // so the board is never surrounded by a full white frame.
+            const developed = smoothstep(0.006, 0.23, y).mul(0.82).add(0.045);
+            y.assign(mix(y, flipped, this.uNegative.mul(developed).mul(float(1.0).sub(calm))));
+            // ── The stock's shadow and highlight densities ──
             const tone = mix(this.uShadow, this.uHigh, smoothstep(0.02, 0.75, y));
             const toned = vec3(y).mul(tone).toVar();
+            toned.mulAssign(float(1.0).sub(calm.mul(0.46)));
             toned.addAssign(this.uPaper.mul(float(1.0).sub(smoothstep(0.0, 0.08, y))));
             // ── Vignette: a print's corners fall away ──
             const cv = fromCentre.mul(vec2(this.uAspect.div(1.778), 1.0));
@@ -264,7 +266,7 @@ export class CosmicNoirPost {
             const disc = float(1.0).sub(smoothstep(radius.sub(aa), radius.add(aa), rr));
             const ring = smoothstep(radius.sub(aa), radius, rr).mul(float(1.0).sub(smoothstep(radius.add(0.004), radius.add(0.004).add(aa), rr)));
             const cue = this.uCue.mul(float(1.0).sub(calm));
-            D.assign(mix(D, vec3(0.93, 0.91, 0.86), disc.mul(cue)));
+            D.assign(mix(D, vec3(0.92), disc.mul(cue)));
             D.assign(mix(D, vec3(0.02), ring.mul(cue).mul(0.85)));
 
             // ── The gate rolls once on a reel change: the frame line crosses the picture ──
@@ -274,12 +276,12 @@ export class CosmicNoirPost {
 
             // ── Grain: animated at 24 frames a second, strongest in the mid-tones ──
             const pxi = floor(screenCoordinate);
-            const frame = floor(this.uTime.mul(24.0));
+            const frame = floor(fract(this.uTime.mul(24 / 1024)).mul(1024));
             const yD = cnLuma(D);
             const g1 = cnHash21(pxi.add(vec2(frame.mul(1.7), frame.mul(-2.3)))).sub(0.5);
             const g2 = cnHash21(floor(pxi.mul(0.5)).add(vec2(frame.mul(-0.9), frame.mul(1.3)).add(41.0))).sub(0.5);
             const mid = yD.mul(float(1.0).sub(yD)).mul(4.0).mul(0.75).add(0.25);
-            D.addAssign(g1.mul(0.6).add(g2.mul(0.4)).mul(0.055).mul(mid)
+            D.addAssign(g1.mul(0.6).add(g2.mul(0.4)).mul(0.061).mul(mid)
                 .mul(this.uGrain)
                 .mul(float(1.0).sub(calm.mul(0.7))));
 
@@ -292,7 +294,7 @@ export class CosmicNoirPost {
                 const local = fract(px.div(cellPx)).sub(pos).mul(cellPx);
                 const size = h.mul(1.6).add(0.7).mul(hScale);
                 const speck = exp(dot(local, local).div(size.mul(size)).negate()).mul(step(this.uDustCut, h));
-                D.assign(mix(D, vec3(0.9, 0.89, 0.86), speck.mul(0.55).mul(min(this.uGrain, 1.0)).mul(float(1.0).sub(calm))));
+                D.assign(mix(D, vec3(0.88), speck.mul(0.55).mul(min(this.uGrain, 1.0)).mul(float(1.0).sub(calm))));
             }
             const dth = cnHash21(pxi).add(cnHash21(pxi.add(vec2(17.17, 17.17)))).sub(1.0);
             D.addAssign(dth.div(255.0));

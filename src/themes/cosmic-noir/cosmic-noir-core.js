@@ -7,9 +7,8 @@
  * pulsar turns in its lantern room behind a ring of shutter slats: two beams sweep round, one
  * raking the sea, one searching the sky, and the lamp's own light leaves between the slats as a
  * fan of shafts. Rollers break on the rock. The night goes round five acts of weather
- * (cosmic-noir-night.js) and the picture is graded as a black-and-white print whose paper tone
- * (silver, selenium, sepia, platinum, cyanotype: a breath of each) drifts by itself and changes
- * reel on a level-up.
+ * (cosmic-noir-night.js) and the print varies its black point, contrast and grain between
+ * reels. All five print profiles are achromatic.
  *
  * Units: scene units, y up. The camera stands near the origin; the lighthouse's axis is the
  * vertical through (0, ·, −PULSAR.depth), its lamp PULSAR.height above the eye, and the sea of
@@ -27,25 +26,25 @@ export const PULSAR = Object.freeze({
     /** Spin axis (unnormalised): the lighthouse stands upright. */
     axis: Object.freeze([0, 1, 0]),
     /**
-     * Angle between the spin axis and the beams (degrees): one beam looks 36° down and rakes the
-     * sea of smoke about 15 units out from the rock, its opposite 36° up into the sky. The eye
-     * stands ~19° below the lamp, so the lower beam's cone passes ~17° from the lens at its nearest:
+     * Angle between the spin axis and the beams (degrees): one beam looks 30° down and rakes the
+     * sea of smoke about 15 units out from the rock, its opposite 30° up into the sky. The eye
+     * stands ~19° below the lamp, so the lower beam's cone passes ~11° from the lens at its nearest:
      * a blaze that skims past (the world closes the iris for it), never a white-out.
      */
-    inclination: 54,
+    inclination: 60,
     /** The beams' core half-width and their soft skirt (degrees). */
-    beamWidth: 7.5,
+    beamWidth: 5.45,
     beamSkirt: 22,
     /** How bright the skirt is beside the core (dim: noir keeps the air between shafts dark). */
     skirtShare: 0.06,
     /** Seconds per turn at rest. */
     period: 14,
     /** How bright the beam is near the lantern (it falls as 1 / (1 + (r/beamReach)²)). */
-    beamGain: 7,
-    beamReach: 22,
+    beamGain: 11.5,
+    beamReach: 30,
     /** The lamp's own light (all directions the lantern room lets it leave, between the slats). */
     coreGain: 2.0,
-    coreReach: 4.6,
+    coreReach: 4.3,
     /**
      * Forward scatter of the beams in the smoke (Henyey–Greenstein g) at rest: a beam that looks
      * toward us is a blaze. Hot play lowers it (the world's `u.forward`): the blades seen side-on
@@ -61,10 +60,10 @@ export const PULSAR = Object.freeze({
 export const CAGE = Object.freeze({
     radius: 1.25,
     halfHeight: 1.15,
-    slats: 20,
+    slats: 16,
     /** Share of each pitch a slat covers: closed at rest, opened by a chain. */
-    fillClosed: 0.45,
-    fillOpen: 0.25,
+    fillClosed: 0.31,
+    fillOpen: 0.15,
     /** Seconds per turn of the cage itself (it turns slowly, the other way). */
     period: 150,
     /** The frame rings at the top and bottom (share of the half-height). */
@@ -74,8 +73,8 @@ export const CAGE = Object.freeze({
 });
 
 /**
- * The lighthouse, as heights from the lamp (down is negative) and radii. Drawn by a distance field
- * (cosmic-noir-lighthouse.js); the same numbers bound it for the light in the air.
+ * Heights and radii from the lamp shared by the plinth, the air and the spray.
+ * The tower above the plinth is the indexed Blender station in cosmic-noir-beacon.js.
  */
 export const TOWER = Object.freeze({
     /** The gallery: its floor below the lamp, its radius, the railing's height. */
@@ -216,10 +215,10 @@ export function splashStrength(setHeight, surge = 0) {
  */
 export const GALAXY = Object.freeze({
     bearing: 59,
-    altitude: 12.6,
-    span: 44,
-    tilt: 66,
-    lean: 24,
+    altitude: 14.7,
+    span: 38,
+    tilt: 52.5,
+    lean: 23,
     gain: 0.3,
 });
 
@@ -289,55 +288,22 @@ export const CUE_SPAN = 0.35 + CUE_GAP + CUE_SHOW;
 
 // ── Film stocks ─────────────────────────────────────────────────────────────────
 
-/**
- * Each stock tones a black-and-white print: `shadow` and `high` are multipliers of grey at the
- * dark and light ends (luminance ≈ 1, so the tone never changes how bright the print is), `paper`
- * the base the darkest blacks sit on, `grain` the stock's grain. Walked as a LINE, there and back
- * (cyanotype – silver – selenium – sepia – platinum – sepia – …): neighbours are close tones.
- */
-/**
- * This is a black-and-white picture: a stock's tone is the breath of colour a paper has (a cold
- * print, a warm one), never a colour of its own. Each recipe below is the toner at full strength;
- * the print takes this share of it.
- */
-export const STOCK_TONE = 0.3;
-const toned = (tone) => Object.freeze(tone.map((v) => 1 + (v - 1) * STOCK_TONE));
-const papered = (paper) => {
-    const mean = (paper[0] + paper[1] + paper[2]) / 3;
-    return Object.freeze(paper.map((v) => mean + (v - mean) * STOCK_TONE));
-};
-const stock = ({
-    name, shadow, high, paper, grain,
-}) => Object.freeze({
-    name, shadow: toned(shadow), high: toned(high), paper: papered(paper), grain,
+/** Paper grades vary the toe, shoulder, black floor and emulsion independently.
+ * The stock names stay stable in captures. Every channel receives the same light. */
+export const STOCK_TONE = 0;
+const grey = (value) => Object.freeze([value, value, value]);
+const stock = (name, shadow, high, paper, grain) => Object.freeze({
+    name, shadow: grey(shadow), high: grey(high), paper: grey(paper), grain,
 });
 export const FILM_STOCKS = Object.freeze([
-    stock({
-        name: 'cyanotype', shadow: [0.57, 1.04, 1.84], high: [0.9, 1.0, 1.12], paper: [0.0008, 0.0018, 0.004], grain: 1.0,
-    }),
-    stock({
-        name: 'silver', shadow: [0.93, 0.98, 1.1], high: [1.0, 1.0, 1.0], paper: [0.0011, 0.0013, 0.0017], grain: 1.0,
-    }),
-    stock({
-        name: 'selenium', shadow: [1.18, 0.93, 1.2], high: [1.02, 0.99, 0.98], paper: [0.0017, 0.0009, 0.0017], grain: 0.9,
-    }),
-    stock({
-        name: 'sepia', shadow: [1.32, 0.95, 0.62], high: [1.08, 1.0, 0.85], paper: [0.0024, 0.0014, 0.0008], grain: 1.15,
-    }),
-    stock({
-        name: 'platinum', shadow: [1.14, 1.0, 0.84], high: [1.04, 1.02, 0.94], paper: [0.002, 0.0018, 0.0014], grain: 0.85,
-    }),
+    stock('cyanotype', 0.973, 1.03, 0.00032, 0.94),
+    stock('silver', 1, 1, 0.00049, 0.89),
+    stock('selenium', 0.964, 1.038, 0.00022, 1.1),
+    stock('sepia', 1.04, 0.958, 0.00195, 1.23),
+    stock('platinum', 1.022, 1.024, 0.00115, 0.78),
 ]);
-/**
- * The heat of play tones the print too: a split tone (cold cyanotype shadows, gold highlights) the
- * stock leans toward as play burns hot, and blazes in on a perfect clear or a back-to-back. Each
- * multiplier keeps luminance about 1, so the toning colours the print without lifting it.
- */
-export const HEAT_TONE = Object.freeze({
-    shadow: toned([0.6, 0.96, 1.7]),
-    high: toned([1.24, 1.0, 0.56]),
-    paper: papered([0.0005, 0.0013, 0.0034]),
-});
+export const HEAT_TONE = stock('heat', 0.958, 1.042, 0.00011, 1);
+
 /**
  * The next light: another lighthouse far out on the horizon, under the galaxy. A bearing right of
  * our own and a sliver of altitude (degrees), and its character: two short flashes every `period`
@@ -345,7 +311,7 @@ export const HEAT_TONE = Object.freeze({
  */
 export const FAR_LAMP = Object.freeze({
     bearing: 64,
-    altitude: 0.5,
+    altitude: 1.12,
     period: 11,
     gap: 1.7,
     flash: 0.28,
@@ -509,10 +475,10 @@ export function pulsarAnchor(aspect) {
     const a = Math.max(0.3, Number.isFinite(aspect) ? aspect : 16 / 9);
     if (a < 0.9) {
         // An upright phone: the board fills the width; the lantern stands in the sky above it.
-        return { x: 0.5, y: 0.12, vFov: 64 };
+        return { x: 0.26, y: 0.19, vFov: 65 };
     }
     // Landscape: the free zone left of the card. Wider frames lean a little further out.
-    const x = a >= 1.3 ? 0.2 + Math.min(0.03, (a - 1.78) * 0.03) : 0.17;
+    const x = a >= 1.3 ? 0.213 + Math.min(0.03, (a - 1.78) * 0.03) : 0.17;
     return { x: Math.max(0.15, x), y: a >= 1.3 ? 0.265 : 0.25, vFov: 50 };
 }
 

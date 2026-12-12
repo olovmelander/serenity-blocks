@@ -269,6 +269,19 @@ export function createNoirUniforms(textures) {
     };
     const u = {
         time: uniform(0),
+        // The apparent position of the galactic disc and the answering light
+        // changes with the composition. Sea and sky share the same directions.
+        galaxyDir: uniform(new THREE.Vector3()),
+        galaxyMajor: uniform(new THREE.Vector3()),
+        galaxyMinor: uniform(new THREE.Vector3()),
+        farDir: uniform(new THREE.Vector3()),
+        discScale: uniform(1),
+        // Disc rotation, short-period weather, star scintillation and mist.
+        night: uniform(new THREE.Vector4()),
+        // signal = double, spin or twist, cascade, combo.
+        // finale = nova light, nova phase, twist age, window light.
+        signal: uniform(new THREE.Vector4()),
+        finale: uniform(new THREE.Vector4()),
         viewport: uniform(new THREE.Vector2(1920, 1080)),
         /** Radians of view per pixel. */
         pixelAngle: uniform(0.0006),
