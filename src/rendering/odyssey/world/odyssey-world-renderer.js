@@ -1582,6 +1582,10 @@ export function createOdysseyWorld({
     // no blend state, the opaque path unchanged. JS-gated: only the caller that passes it builds it.
     // `perFragmentMedium` (JS flag, the ground only): inside the breach band, decide the medium per
     // fragment instead of by the eye's smoothed uSubmerged — see `subW` in submergedOf.
+    // AFFINE IN `lit`, AND IT MUST STAY SO: every step below is a mix toward a colour of its own or a scale
+    // of `lit`, and the forest reads the whole of it at its vertices by its two ends, the air over black and
+    // over white (forestAir in odyssey-forest-material.js). A step that is not affine in `lit` (a power, a
+    // product of two of its channels, a clamp of it) would be drawn wrong on the trees and right elsewhere.
     // The trailing arguments of a call that takes the ground's mist and nothing else (the sea: its share).
     const MIST_ONLY = [false, null, false, true];
     const MIST_SEA = [false, null, false, GROUND_MIST.sea];
@@ -6104,8 +6108,10 @@ export function createOdysseyWorld({
         reachSink: forestReachSink,
         hourGold: { gain: ODYSSEY_HOUR_LOOK.capGold / ODYSSEY_HOUR_LOOK.alpenglow, tint: ODYSSEY_HOUR_LOOK.capGoldTint },
         silver: ODYSSEY_DAY_TURN.silver * 0.6,
-        // The trees stand IN the valley mist with the ground under them.
-        finish: (c, at) => toOutput(applyAerial(c, at, AERIAL_CEIL_WATER, 1, true)),
+        // The trees stand IN the valley mist with the ground under them. (Read at their vertices, by its two
+        // ends: forestAir in odyssey-forest-material.js.)
+        air: (c, at) => applyAerial(c, at, AERIAL_CEIL_WATER, 1, true),
+        grade: toOutput,
     });
     const treeMeshes = [];
     // The trees round the 18->19 glide's view, for the turn's wake (odyssey-turn-wake.js).

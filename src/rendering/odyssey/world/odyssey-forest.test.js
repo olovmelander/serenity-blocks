@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import {
-    float, sin, uniform, vec4,
+    float, mix, sin, uniform, vec3, vec4,
 } from 'three/tsl';
 
 import { build, unassignedReads } from '../../../../tests/unit/helpers/tsl-node-build.js';
@@ -304,7 +304,7 @@ describe('the materials', () => {
     const textures = createForestTextures({ load: false });
     const uTime = uniform(0);
     const uSun = uniform(new THREE.Color(1, 0.95, 0.86));
-    const make = () => createForestMaterials({
+    const make = (over = {}) => createForestMaterials({
         pullTex: textures.pullTex,
         leafTex: textures.leafTex,
         farTex: textures.farTex,
@@ -322,7 +322,9 @@ describe('the materials', () => {
         reachSink: () => float(0),
         hourGold: { gain: 1, tint: [1.2, 1.1, 0.8] },
         silver: 0,
-        finish: (c) => c,
+        air: (c) => c,
+        grade: (c) => c,
+        ...over,
     });
 
     it('cover their edges with MSAA, write depth and opt out of the scene fog', () => {
@@ -348,6 +350,66 @@ describe('the materials', () => {
                 expect(r.vertex + r.fragment).not.toMatch(/NaN/);
                 if (name === 'WGSL') expect(unassignedReads(r.fragment), `${lod} fragment`).toEqual([]);
             });
+        });
+    });
+});
+
+describe('the world\'s air on the trees', () => {
+    const textures = createForestTextures({ load: false });
+    // An air of its own colour and weight, and a grade, each with a uniform to find it by.
+    const uAirProbe = uniform(0.25).setName('uAirProbe');
+    const uGradeProbe = uniform(0.9).setName('uGradeProbe');
+    const mats = createForestMaterials({
+        pullTex: textures.pullTex,
+        leafTex: textures.leafTex,
+        farTex: textures.farTex,
+        uOn: uniform(1),
+        cameraPosition: uniform(new THREE.Vector3(0, 10, 50)),
+        positionWorld: uniform(new THREE.Vector3(0, 0, 0)),
+        uTime: uniform(0),
+        uSunDir: uniform(new THREE.Vector3(0, 1, 0)),
+        uSkyHorizon: uniform(new THREE.Color(0.7, 0.8, 0.9)),
+        landSunOf: () => vec3(1, 0.95, 0.86),
+        landHourOf: () => vec4(0, 0, 0, 0),
+        dayTurnOf: () => vec4(0, 0, 0, 0),
+        gustFront: () => float(0),
+        cloudLight: () => float(1),
+        reachSink: () => float(0),
+        hourGold: { gain: 1, tint: [1.2, 1.1, 0.8] },
+        silver: 0,
+        air: (c) => mix(c, vec3(0.6, 0.7, 0.8), uAirProbe),
+        grade: (c) => c.mul(uGradeProbe),
+    });
+
+    // The lines of a shader that use a uniform (both stages declare the whole group: `name : f32,`, `float name;`).
+    const uses = (source, name) => source.split('\n')
+        .filter((line) => line.includes(name) && !new RegExp(`^\\s*(float\\s+)?${name}\\s*(:\\s*f32)?[,;]\\s*$`).test(line)).length;
+
+    const built = (lod, check) => {
+        const mesh = buildForestMesh({ lod, items: [item(0), item(forestSpecimenIndex('spruce-great'))] }, mats);
+        [['WGSL', THREE.WGSLNodeBuilder], ['GLSL', THREE.GLSLNodeBuilder]].forEach(([name, Builder]) => {
+            const r = build(Builder, mesh);
+            expect(r.thrown, `${lod} ${name}`).toBeUndefined();
+            expect(r.heard, `${lod} ${name}`).toEqual([]);
+            check(r, `${lod} ${name}`);
+        });
+    };
+
+    it('is read at a near tree\'s vertices by its two ends, and only the grade is left to a fragment', () => {
+        built('hero', (r, at) => {
+            // The air: asked for twice (over black, over white), both times in the vertex stage.
+            expect(uses(r.vertex, 'uAirProbe'), `${at} vertex`).toBeGreaterThanOrEqual(2);
+            expect(uses(r.fragment, 'uAirProbe'), `${at} fragment`).toBe(0);
+            expect(uses(r.fragment, 'uGradeProbe'), `${at} fragment`).toBeGreaterThanOrEqual(1);
+            expect(uses(r.vertex, 'uGradeProbe'), `${at} vertex`).toBe(0);
+        });
+    });
+
+    it('stays with the fragment on a far tree, one card as tall as the tree', () => {
+        built('far', (r, at) => {
+            expect(uses(r.vertex, 'uAirProbe'), `${at} vertex`).toBe(0);
+            expect(uses(r.fragment, 'uAirProbe'), `${at} fragment`).toBeGreaterThanOrEqual(1);
+            expect(uses(r.fragment, 'uGradeProbe'), `${at} fragment`).toBeGreaterThanOrEqual(1);
         });
     });
 });
