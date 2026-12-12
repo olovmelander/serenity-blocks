@@ -1083,6 +1083,23 @@ export function orbitEarthLimbSin(altitude) {
 }
 
 /**
+ * NOTHING OVER THE LEVEL BUT THE AURORA (2026-12-12). A ray that climbs (`dir.y >= 0`) meets no
+ * disc, and the rim tapers to nothing at the level (earthLook: `coverage` and `glow` are both 0
+ * there, so its alpha is), and the backdrop discards a fragment with no alpha and no aurora: over
+ * the level only the aurora's curtains ever draw. The fragment was paid there all the same, the
+ * whole surface at every pixel of the sky: 0.3 to 0.4 ms of the map's frame where chapter 5 gives
+ * way to chapter 6. So while the aurora is out, the sphere's rows that stand wholly over the level
+ * are not drawn. The row that ends at the level still is: the cut lies 2.8 degrees over it.
+ *
+ * This is the first index of that row in a THREE.SphereGeometry (row 0, at the top pole, has one
+ * triangle a segment; every row after it has two).
+ */
+export function orbitEarthLevelStart(widthSegments, heightSegments) {
+    const row = Math.floor(heightSegments / 2) - 1;
+    return row <= 0 ? 0 : 3 * widthSegments * (2 * row - 1);
+}
+
+/**
  * THE EARTH'S AIR IN FRONT OF THE FAR SKY (2026-10-31). Olov, on the ringed giant's rise: "it
  * feels like it is to close the earth and like hiding some of the aurora, we need to make this
  * better implemented and more visually stunning". The giant is drawn BEHIND the Earth now (before
@@ -1316,6 +1333,8 @@ export function createOrbitEarth({
         });
         const out = look.alpha;
         // Nothing outside the disc, its rim and the aurora (it only adds light, so no alpha).
+        // The rows over the level are not drawn while the aurora is out, on the strength of this
+        // line and of earthLook's alpha being 0 for a ray that climbs (orbitEarthLevelStart).
         Discard(out.lessThan(0.004).and(dot(light, vec3(1)).lessThan(0.002)));
         return vec4(look.colour.add(light).mul(look.arrived), out);
     })();
@@ -1338,6 +1357,7 @@ export function createOrbitEarth({
     mesh.renderOrder = -0.5;
     mesh.frustumCulled = false;
     mesh.visible = false;
+    const levelStart = orbitEarthLevelStart(mesh.geometry.parameters.widthSegments, mesh.geometry.parameters.heightSegments);
 
     // The disc in the depth buffer once the Earth covers the world (DRAW ORDER): the same sphere a
     // hair outside the backdrop (so the backdrop passes in front of it), no colour, depth only
@@ -1379,6 +1399,10 @@ export function createOrbitEarth({
             U.limbSin.value = 0;
             if (!mesh.visible) return;
             U.aurora.value = Math.min(Math.max(Number.isFinite(aurora) ? aurora : 0, 0), 1);
+            // Over the level only the aurora draws (orbitEarthLevelStart): while it is out those
+            // rows are left out, of the backdrop and of its disc in depth alike (one geometry).
+            // The test is the shader's own, so the curtains are never cut.
+            mesh.geometry.setDrawRange(U.aurora.value > 0.001 ? 0 : levelStart, Infinity);
             U.alt.value = Math.max(Number.isFinite(altitude) ? altitude : 0.01, 1e-5);
             U.limbSin.value = orbitEarthLimbSin(U.alt.value) * pr;
             U.sun.value.set(sun.x, sun.y, sun.z).normalize();

@@ -20,6 +20,7 @@ import {
     orbitAuroraSheetPath,
     orbitEarthAt,
     orbitEarthLandHeight,
+    orbitEarthLevelStart,
     orbitEarthLimbSin,
 } from '../../src/rendering/odyssey/composition/odyssey-orbit-earth.js';
 import {
@@ -329,6 +330,46 @@ describe('the Earth draws in front of space and behind the journey', () => {
         expect(occRadius).toBeGreaterThan(drawn);
         expect(occRadius).toBeLessThan(drawn * 1.02);
         expect(earth.mesh.position.toArray()).toEqual([eye.x, eye.y, eye.z]);
+    });
+
+    it('leaves its rows over the level undrawn while the aurora is out, and draws them all with it', () => {
+        // Over the level a fragment has no disc and no rim and is discarded: only the aurora's
+        // curtains draw there. Every pixel of the sky paid for the whole surface all the same.
+        const g = earth.mesh.geometry;
+        const { widthSegments, heightSegments } = g.parameters;
+        const start = orbitEarthLevelStart(widthSegments, heightSegments);
+        const heightAt = (i) => g.attributes.position.getY(g.index.getX(i)) / ORBIT_EARTH.radius;
+        expect(start).toBeGreaterThan(0);
+        expect(start % 3).toBe(0);
+        expect(start).toBeLessThan(g.index.count / 2);
+        // What is left out stands wholly over the level, with room: a ray through any of it climbs.
+        let lowestLeftOut = Infinity;
+        for (let i = 0; i < start; i += 1) lowestLeftOut = Math.min(lowestLeftOut, heightAt(i));
+        expect(lowestLeftOut).toBeGreaterThan(Math.sin(THREE.MathUtils.degToRad(2.8)));
+        // What is drawn begins with the row between that edge and the level itself.
+        let top = -Infinity;
+        let foot = Infinity;
+        for (let i = start; i < start + (6 * widthSegments); i += 1) {
+            top = Math.max(top, heightAt(i));
+            foot = Math.min(foot, heightAt(i));
+        }
+        expect(top).toBeCloseTo(lowestLeftOut, 9);
+        expect(foot).toBeCloseTo(0, 9);
+
+        earth.update({ ...state(0.5), aurora: 0 });
+        expect(g.drawRange.start).toBe(start);
+        expect(g.drawRange.count).toBe(Infinity);
+        // The shader lights the curtains past 0.001: at it they are still out.
+        earth.update({ ...state(0.5), aurora: 0.001 });
+        expect(g.drawRange.start).toBe(start);
+        earth.update({ ...state(0.5), aurora: 0.0011 });
+        expect(g.drawRange.start).toBe(0);
+        earth.update(state(1, true));
+        expect(g.drawRange.start).toBe(0);
+        // The disc in depth is the same geometry, and it has nothing over the level either.
+        expect(earth.occluder.geometry).toBe(g);
+        earth.update({ ...state(1, true), aurora: 0 });
+        expect(g.drawRange.start).toBe(start);
     });
 });
 
