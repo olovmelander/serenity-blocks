@@ -733,8 +733,9 @@ in a worker and gives nothing: it falls where the page waits for the renderer's 
 Before step 7: the frame times of steps 1 to 5 were read unfocused too. The travel and the
 map's GPU time along the path were read again focused on 12-12 (§14: the same two stretches
 are over 2.5 ms, at 2.6-3.0 ms, with nothing added since the audit; the scene pass is all but
-0.1 ms of it; the travel has no gap over 20 ms); the orbs' entries and returns are still to be
-read again.**
+0.1 ms of it; in chapters 3 and 4 the forest is 1.9 ms of the frame's 3.1, and the seam is six
+layers that each fill the screen; the travel has no gap over 20 ms); the orbs' entries and
+returns are still to be read again.**
 
 **7. The map's heaviest ground, to 400 fps' worth on High.** Two stretches are over 2.5 ms a frame and
 they are of different kinds (§8). Chapters 3 and 4 (0.16-0.34 of the path, 2.2-2.8 ms) draw 1.8
@@ -5052,12 +5053,52 @@ pass that step 7 begins with is made, and it points inside the scene: there is n
 in the post chain, and the next cut is by object, what is drawn on those two stretches and
 what a frame costs with each left out, which no pass boundary shows.
 
+**By object** (`l78-price-0.24` and `l78-price-0.65`: a third copy of the probe,
+`ody-feel27.mjs`, made by `make-feel27.mjs`, with a `price` phase. The map stands at a position
+of the path with the travelling camera, held there, and the frame's GPU time is read over a
+second with one object of the scene left out and over the next second with it back: every
+child of the scene, then every child of the world's group. An object that costs 0.1 ms or more
+is read twice again and priced at the median of its three pairs. An object is left out by its
+layers, since the game writes `visible` on the world and on the forest's chunks every frame.
+Read with `node tools/session-1211/price-table.mjs runs/<run> --kinds=1`; no console line
+flagged.) What a frame costs less without the object, ms, with the range of three readings:
+
+| | At 0.24 of the path (chapters 3 and 4; the frame 3.1-3.2 ms) | At 0.65 (the seam of chapters 5 and 6; 3.1 ms) |
+|---|---|---|
+| The world of chapters 2 to 5, whole | 3.21 (3.01-3.28) | 2.42 (2.36-2.42) |
+| ... the forest's near chunks | 1.18, the sum of 36 | none drawn |
+| ... the forest's middle chunks | 0.52, the sum of 20 | none drawn |
+| ... the forest's far chunks | 0.20, the sum of 4 | 0.52, the sum of 5: one chunk of 13,628 triangles is 0.46 (0.46-0.52) |
+| ... the clouds (240 and 396 triangles) | 0.26 | 0.66 (0.66-0.72) |
+| ... the ground (373,000 triangles) | 0.20 (0.13-0.26) | 0.65 (0.52-0.72) |
+| ... the sea's water | 0.00 | 0.59 (0.59-0.65) |
+| ... the sky | 0.13 (0.07-0.20) | 0.26 |
+| The round Earth below the climb | not drawn | 0.39 (0.39-0.46) |
+| Every other object (the orbs' path, the animals, the lakes, the boulders, the fish, the motes) | under 0.1 each | under 0.1 each |
+
+- **Chapters 3 and 4 are the forest**: 1.9 ms of the frame's 3.1-3.2 by the sum of its chunks,
+  1.2 of it the near chunks (574,000 triangles in 15 draws). The ground under it is 0.2 ms.
+- **The seam is six layers that each fill the screen**: the clouds, the ground seen from
+  above, the sea, the far forest, the sky and the Earth, 0.3 to 0.7 ms each, 3.1 ms together.
+  One far chunk of the forest costs 0.46 ms there for 13,628 triangles: the first thing to
+  look at.
+- A price is not a share. What stands behind an object is drawn when it is left out, so the
+  prices need not add up to the frame: at 0.24 the world's children come to 2.6 of its 3.2 ms,
+  at 0.65 to a little more than its 2.4. One reading of a second moves by a tick of the GPU's
+  clock (0.066 ms) at 0.24 and by up to 0.4 ms at the seam, which is why the costly objects
+  were read three times. A single chunk's price (0.03 ms on average) is under that, and only
+  the chunks' sum is quoted.
+- The map at rest creeps along the path, 0.12 of it in two minutes: a first attempt (`l76`)
+  drifted out of the stretch it was pricing, so the probe holds the camera.
+
 **To read it again:** `bash tools/session-1211/queue-b1-a45.sh <prefix> <build> <profile>`,
 then from the bench folder `node tools/ody-path2.mjs --warm=runs/<a travel> --gpu=runs/<gpu
 run> --gpu2=runs/<gpu run>` (it wants a `--warm` run: any travel will do) and `node
 tools/ody-digest.mjs runs/<run>` for the frames. By pass: the same travel with
 `PROBE=ody-feel26.mjs` before `bash tools/queue-b1.sh <build> <profile> <run> --gpu=1 …`, then
-`gpu-passes.mjs`. The audit's build: `git checkout --detach
+`gpu-passes.mjs`. By object: `PROBE=ody-feel27.mjs`, `--gpu=1 --phases=start,price
+--priceAt=<position>`, one position a launch (a list takes five minutes), then
+`price-table.mjs`. The audit's build: `git checkout --detach
 96002ac88`, the usual build to `builds/ody-audit`, and one launch to settle a new profile
 before its travels.
 
