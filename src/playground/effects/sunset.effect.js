@@ -19,7 +19,8 @@
  *                            the day's clock: t=0 is 16:40, sunset at t=70, sunrise at t=355
  *   locks=<n>                before anything else, set n lanterns on the water
  *   lift=<n>&liftAge=<s>     lift n of them <s> seconds before the frame (spin=1: turning)
- *   event=lock|drop|clear|quad|twist|perfect|levelUp   fire a gameplay event...
+ *   event=lock|drop|clear|quad|twist|spin|b2b|cascade|chain|break|perfect|levelUp
+ *                            fire a gameplay event (cascade stages three successive waves)
  *   eventAge=<s>             ...and show it <s> seconds later (lines=<n>, row=<r>, u=<0..1>,
  *                            color=<hex>)
  *   flock=<n>&flockAge=<s>   send n birds across the light and show them <s> seconds later; a
@@ -35,7 +36,7 @@
  *                            near full, 86 a half moon, 120 a crescent. Unset, each day brings the next
  *   meteor=<s>               a shooting star <s> seconds before the frame (shower=<s>: a shower)
  *   b2b=1                    the event's clear is a back-to-back
- *   parts=sky,sea,...        draw only these parts (sky, sea, lanterns, glows, birds, boat, meteors)
+ *   parts=sky,sea,...        draw only these parts (sky, sea, islands, lanterns, glows, birds, boat, meteors, tides)
  *   falseColor=1             post debug view: band the pre-tone-map max channel
  *   noPost=1                 raw scene (no bloom/grade)
  *   bloom=0|1                override the tier's bloom
@@ -47,6 +48,7 @@
  *                            lanterns straight on the road (lift=<n> then sends some of them up)
  */
 import * as THREE from 'three/webgpu';
+import { mountSoloWellPreview } from '../solo-well-preview.js';
 import { SunsetWorld } from '../../themes/sunset/sunset-world.js';
 import { SunsetPost, POST_LOOK } from '../../themes/sunset/sunset-post.js';
 import { readLayoutRects } from '../../themes/sunset/sunset-composition.js';
@@ -61,45 +63,6 @@ export const meta = {
 function num(params, key, fallback = 0) {
     const v = Number.parseFloat(params.get(key));
     return Number.isFinite(v) ? v : fallback;
-}
-
-const BOARD_PX = 'min(clamp(220px, 22vw, 300px), (100vh - 250px) / 2)';
-
-/** A stand-in for the real solo layout (public/styles/main.css) with the real class names. */
-function mountBoardOverlay(withHud) {
-    const root = document.createElement('div');
-    root.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:5';
-    const card = document.createElement('div');
-    card.className = 'player-card';
-    card.dataset.player = 'solo';
-    card.style.cssText = [
-        'position:absolute', 'left:50%', 'top:50%',
-        `width:calc(${BOARD_PX} * 1.19)`,
-        `height:calc(2 * ${BOARD_PX} + 158px)`,
-        'transform:translate(-50%, -50%)', 'background:rgba(21,26,35,0.866)',
-        'border:1px solid rgba(139,92,246,0.45)', 'border-radius:20px',
-    ].join(';');
-    const board = document.createElement('div');
-    board.id = 'single-player-game-canvas';
-    board.style.cssText = [
-        'position:absolute', 'left:50%', 'bottom:24px', `width:calc(${BOARD_PX})`, `height:calc(2 * ${BOARD_PX})`,
-        'transform:translateX(-50%)', 'border:1px solid rgba(255,255,255,0.08)',
-    ].join(';');
-    card.append(board);
-    root.append(card);
-    if (withHud) {
-        const hud = document.createElement('div');
-        hud.className = 'single-player-stats-bar';
-        hud.style.cssText = [
-            'position:absolute', 'top:25%', 'height:50%',
-            'left:calc(50% + min(max(300px, min(35vw, 400px)), (100vh - 200px) / 2) / 2 + 60px)',
-            'width:140px',
-            'background:rgba(14,11,26,0.8)', 'border:1px solid rgba(150,110,255,0.25)', 'border-radius:10px',
-        ].join(';');
-        root.append(hud);
-    }
-    document.body.appendChild(root);
-    return root;
 }
 
 /** The game's piece colours (sunset-tetrominos.js). */
@@ -169,7 +132,8 @@ export function create({
         falseColor: params.get('falseColor') === '1',
     });
     if (noPost) renderer.toneMapping = THREE.AgXToneMapping;
-    const overlay = params.get('board') === '1' ? mountBoardOverlay(params.get('statsHud') !== '0') : null;
+    const showStats = params.get('statsHud') !== '0';
+    const overlay = params.get('board') === '1' ? mountSoloWellPreview('sunset', SUNSET_TETROMINOS, showStats) : null;
 
     const pointer = { x: num(params, 'px'), y: num(params, 'py') };
     const iconPose = params.get('icon') === '1';
@@ -256,6 +220,9 @@ export function create({
             });
         } else if (eventName === 'spin') world.onSpin();
         else if (eventName === 'perfect') world.onClear({ rows: bottom(4), lines: 4, perfect: true });
+        else if (eventName === 'b2b') world.onClear({ rows: bottom(4), lines: 4, b2b: true });
+        else if (eventName === 'chain') world.onCombo(6);
+        else if (eventName === 'break') world.onCombo(0);
         else if (eventName === 'levelUp') world.levelUp(num(params, 'eventLevel', level + 1));
     };
 
@@ -327,7 +294,13 @@ export function create({
         if (params.has('shower')) {
             actions.push([time - num(params, 'shower', 1.5), () => world.sendShower(world.clock)]);
         }
-        if (eventName) actions.push([time - eventAge, fireEvent]);
+        if (eventName === 'break') actions.push([time - eventAge - 3, () => world.onCombo(5)]);
+        if (eventName === 'cascade') {
+            for (let n = 1; n <= 3; n++) {
+                const at = time - eventAge + (n - 1) * 0.36;
+                if (at <= time) actions.push([at, () => world.onClear({ rows: [19], lines: 1, cascade: n })]);
+            }
+        } else if (eventName) actions.push([time - eventAge, fireEvent]);
         actions.sort((a, b) => a[0] - b[0]);
         actions.forEach(([at, act]) => {
             if (at > cursor) {
@@ -340,6 +313,18 @@ export function create({
         frame(time, 0);
         pushPost(time);
     };
+
+    // The real well stylesheet can finish loading after the first size read.
+    const sheet = overlay?.querySelector('link');
+    if (sheet && !sheet.sheet) {
+        overlay.style.visibility = 'hidden';
+        sheet.addEventListener('load', () => {
+            if (!overlay.isConnected) return;
+            overlay.style.visibility = '';
+            syncViewport();
+            sought = null;
+        }, { once: true });
+    }
 
     const demo = params.get('demo') === '1';
     let demoCursor = 0;

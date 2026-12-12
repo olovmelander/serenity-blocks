@@ -77,17 +77,17 @@ export const LANTERN_LOOK = Object.freeze({
      * the open top. `gain` scales them all.
      */
     floor: 0.3,
-    heart: 0.6,
+    heart: 0.83,
     heartWide: 0.28,
-    core: 2.0,
-    coreWide: 0.07,
+    core: 3.2,
+    coreWide: 0.085,
     within: 0.62,
     withinHeart: 1.3,
     gain: 1.3,
     /** A lit shell is deeper toward its outline, where the light crosses more paper. */
     limb: 0.66,
     /** The petals by the flame: their gain, how far its light reaches (metres), what comes through. */
-    petal: 5.2,
+    petal: 6.7,
     petalReach: 0.19,
     petalThrough: 0.34,
     /** The flame on the wood of the float and the hoops, and its light come back off the petals. */
@@ -108,8 +108,8 @@ export const LANTERN_LOOK = Object.freeze({
     throughAll: 0.3,
     /** How dark a bamboo rib is against the paper, a petal's fold against the petal. */
     rib: 0.7,
-    ribWide: 0.14,
-    fold: 0.3,
+    ribWide: 0.2,
+    fold: 0.48,
     foldWide: 0.12,
     /** Half a gore, half a petal: about this many metres across (it sizes a pixel against a line). */
     lineSpan: 0.05,
@@ -293,13 +293,16 @@ export function createLanterns({ capacity, U }) {
             float(L.within).add(heart.mul(L.withinHeart)),
             inside,
         ).mul(L.gain);
-        const paperGlow = mix(candle, rgb(L.hot), clamp(core.mul(0.45).add(inside.mul(0.25)), 0.0, 1.0)).mul(shell);
+        const paperGlow = mix(candle, rgb(L.hot), clamp(core.mul(0.7).add(inside.mul(0.25)), 0.0, 1.0)).mul(shell);
         // The petals: the flame's light on the faces turned to it, most at their base, a little
         // of it through to their backs.
         const reach = float(1.0).div(far2.div(L.petalReach * L.petalReach).add(1.0)).toVar();
         const caught = max(toward, 0.0).add(max(toward.negate(), 0.0).mul(L.petalThrough))
             .mul(reach).mul(float(1.0).sub(up.mul(0.6)));
-        const petalGlow = candle.mul(mix(leaf, white, 0.4)).mul(caught.mul(L.petal));
+        // A folded gold edge separates the two whorls even at the scale of a distant lamp.
+        const gilding = smoothstep(0.67, 1.0, up).mul(0.7).add(line.mul(0.08));
+        const petalGlow = candle.mul(mix(leaf, white, 0.55)).mul(caught.mul(L.petal))
+            .add(mix(candle, rgb(L.hot), 0.45).mul(gilding));
         const woodGlow = candle.mul(rgb(L.wood)).mul(max(toward, 0.0).mul(L.woodLit).add(L.woodBounce).mul(reach));
         const lit = mix(mix(paperGlow, petalGlow, petal), woodGlow, wood).mul(lines).mul(burn).toVar();
         // A flare (a lantern lighting, a fever of play) must not burn the paper to white.

@@ -114,6 +114,40 @@ describe('sunset world: the frame', () => {
         expect(s.y).toBeLessThan(world.frame.horizon + 0.01);
     });
 
+    it('keeps the unoccluded moon in frame and moving continuously through its transit', () => {
+        const { world, camera } = makeWorld({ noBoard: true, hour: 21 });
+        const previous = new THREE.Vector3();
+        for (let minute = 21 * 60; minute <= 27 * 60; minute += 1) {
+            world.day.pin = (minute / 60) % 24;
+            world.applyHour();
+            const dir = world.U.moon.value;
+            const p = onScreen(camera, dir.clone().multiplyScalar(1000).add(camera.position));
+            expect(p.y).toBeGreaterThan(0.035);
+            expect(p.y).toBeLessThan(world.frame.horizon);
+            if (previous.lengthSq()) expect(previous.angleTo(dir)).toBeLessThan(0.02);
+            previous.copy(dir);
+        }
+        world.dispose();
+    });
+
+    it('shows the moon on opposite sides of the well before and after transit', () => {
+        const { world, camera, layout } = makeWorld({ hour: 22 });
+        const position = (hour) => {
+            world.day.pin = hour;
+            world.applyHour();
+            return onScreen(camera, world.U.moon.value.clone().multiplyScalar(1000).add(camera.position));
+        };
+        const east = position(22);
+        const west = position(1.5);
+        expect(east.x).toBeGreaterThan(layout.hud.x1);
+        expect(west.x).toBeLessThan(layout.cards[0].x0);
+        for (const p of [east, west]) {
+            expect(p.y).toBeGreaterThan(0.035);
+            expect(p.y).toBeLessThan(world.frame.horizon);
+        }
+        world.dispose();
+    });
+
     it('keeps the sun and the moon clear of the card wherever they are in the picture', () => {
         const layout = fallbackLayout(W, H);
         const near = (r, p) => p.x >= r.x0 - 0.012 && p.x <= r.x1 + 0.012 && p.y >= r.y0 - 0.02 && p.y <= r.y1 + 0.02;
@@ -203,6 +237,64 @@ describe('sunset world: what the board does', () => {
         step(3);
         expect(world.pool.floating(world.clock)).toBe(0);
         expect(world.getState().lifted).toBe(afloat);
+    });
+
+    it('gives each clear and chain its own light path, and clears all paths on a restart', () => {
+        const { world, step } = makeWorld({ hour: 18.5 });
+        const { tides } = world.parts;
+        const check = (act, kinds) => {
+            world.resetSession();
+            act();
+            step(0.65);
+            const alive = tides.slots.filter((slot) => slot.life > 0).map((slot) => slot.kind);
+            expect(alive.sort()).toEqual(kinds.sort());
+            const withPaths = tides.mesh.count;
+            tides.reset();
+            tides.update(world);
+            expect(withPaths).toBeGreaterThan(tides.mesh.count);
+            expect(withPaths).toBeLessThan(tides.capacity);
+        };
+        ['single', 'double', 'triple', 'quad'].forEach((kind, i) => {
+            check(() => world.onClear({ lines: i + 1 }), [kind]);
+        });
+        check(() => world.onClear({ lines: 4, b2b: true }), ['pair', 'quad']);
+        check(() => world.onClear({ lines: 2, cascade: 3 }), ['cascade']);
+        check(() => world.onClear({ lines: 2, twist: true }), ['twist']);
+        check(() => world.onSpin(), ['spin']);
+        check(() => world.levelUp(2), ['level']);
+        check(() => world.onCombo(4), ['chain']);
+        check(() => { world.onCombo(4); world.onCombo(0); }, ['chain', 'break']);
+        check(() => world.onClear({ lines: 4, perfect: true }), ['lotus']);
+        world.resetSession();
+        expect(tides.mesh.count).toBe(0);
+        expect(tides.slots.every((slot) => slot.life === 0)).toBe(true);
+        world.dispose();
+    });
+
+    it('keeps both halves of a perfect clear alive in a burst, in the same bounded draw', () => {
+        const { world, step } = makeWorld({ quality: 'Minimal', hour: 20 });
+        const { tides } = world.parts;
+        const { data } = tides.mesh.geometry.getAttribute('aStroke');
+        world.onCrown();
+        step(1.6);
+        for (let i = 0; i < 20; i += 1) {
+            world.onClear({ lines: 1, cascade: 3 });
+            step(0.05);
+        }
+        const { count } = tides.mesh;
+        expect(tides.slots.some((slot) => slot.kind === 'lotus')).toBe(true);
+        expect(count).toBeLessThanOrEqual(tides.capacity);
+        expect(tides.mesh.geometry.getAttribute('aEmission').data).toBe(data);
+        expect(data.array.subarray(0, count * data.stride).every(Number.isFinite)).toBe(true);
+        const tips = [0, 0];
+        for (let i = 0; i < count; i += 1) {
+            const k = i * data.stride;
+            if (data.array[k + 1] > 0.72) tips[Number(data.array[k] > world.aspect / 2)] += 1;
+        }
+        expect(Math.min(...tips)).toBeGreaterThan(5);
+        step(7);
+        expect(tides.mesh.count).toBeLessThanOrEqual(Math.ceil(world.tier.release * 1.04));
+        world.dispose();
     });
 
     it('shows the green flash for four lines only while the sun is low', () => {

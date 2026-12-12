@@ -56,31 +56,31 @@ export const ISLAND_LAYOUT = Object.freeze({
     // Round the place the sky goes down.
     set: Object.freeze([
         // The hero pair on the card's side: the tall tower, and the needle between it and the light.
-        isle('tower', 11.55, 1560, 52, 1, { lamps: 3 }),
+        isle('tower', 12.53, 1350, 52, 1.08, { lamps: 3 }),
         isle('stack', 8.2, 1290, -20, 1, { lamps: 1 }),
         // The long ridge on the far side, its sheer end toward the light and turned to the eye.
-        isle('ridge', -13.2, 2250, 147, 1, { lamps: 3 }),
+        isle('ridge', -14.2, 2220, 147, 1.38, { lamps: 3 }),
         // Far islets, for depth. Each stands clear of the near ones (one that peeps out from
         // behind a near island's edge reads as that island's ghost): a needle alone between the
         // ridge and the light, and more either side that other layouts bring into the picture.
         isle('stack', -7.35, 5000, 215, 2.2),
-        isle('ridge', -25.5, 5600, 200, 1.3, { mirror: true }),
-        isle('tower', -31.5, 4800, 80, 1.1, { mirror: true }),
-        isle('tower', 17.0, 4700, 250, 0.95, { mirror: true }),
-        isle('ridge', 21.2, 5400, 15, 1.15),
+        isle('ridge', -25.5, 5000, 200, 2.3, { mirror: true }),
+        isle('tower', -20.2, 4050, 114, 4.12, { mirror: true }),
+        isle('tower', 16.5, 4200, 250, 1.95, { mirror: true }),
+        isle('ridge', 22.4, 4650, 15, 1.63),
     ]),
     // Round the place it comes up.
     rise: Object.freeze([
         // A tower on the card's side, small enough to stand right of the stats bar.
-        isle('tower', -8.9, 2500, 200, 0.85, { mirror: true, lamps: 2 }),
+        isle('tower', -9.1, 2500, 200, 1.27, { mirror: true, lamps: 2 }),
         // The ridge on the far side, its sheer end toward the light and turned to the eye.
-        isle('ridge', 12.0, 2050, 35, 1, { lamps: 3 }),
+        isle('ridge', 14.2, 1750, 35, 1.26, { lamps: 3 }),
         // Far islets: a long island in the gap between the card and the stats bar, and more
         // behind them and beyond the ridge.
-        isle('ridge', -19.7, 5200, 170, 1.2),
+        isle('ridge', -19.7, 4800, 170, 1.86),
         isle('islet', -13.3, 4300, 80, 1.6, { mirror: true }),
         isle('tower', -27.0, 5800, 120, 1.1),
-        isle('ridge', 21.5, 5600, 340, 1.3, { mirror: true }),
+        isle('ridge', 21.5, 4600, 340, 1.82, { mirror: true }),
     ]),
 });
 
@@ -102,7 +102,7 @@ export const TONE = Object.freeze({
     sea: 0.34,
     seaSun: 0.1,
     /** What is left of the sky's light on a face seen against a low light. */
-    against: 0.16,
+    against: 0.27,
     key: 1.0,
     keyAgainst: 0.5,
     /** The burning rim near the light: on rock, and through the jungle's edge. */
@@ -115,7 +115,7 @@ export const TONE = Object.freeze({
      * TUNE.hazeReach). The sea pales fast because what fades is a dark body under a grazing
      * mirror; a wall standing in the same air keeps its darks for longer.
      */
-    air: 2.0,
+    air: 2.55,
     /** How far the rock is shaded by its facets, and the jungle (the rest by its smooth normal). */
     facetRock: 0.78,
     facetJungle: 0.3,
@@ -462,7 +462,8 @@ export function createIslands({ U, seed = 29 }) {
         const runB = texture(grain, vec2(P.x.div(across).add(0.37), P.y.div(down).add(0.61)));
         const run = mix(runB, runA, alongX).toVar();
         const bed = texture(grain, vec2(P.x.add(P.z).div(GRAIN.bed[0]), P.y.div(GRAIN.bed[1]))).a;
-        const crown = texture(grain, P.xz.div(GRAIN.crown).add(vec2(P.y.div(GRAIN.crown * 1.7), 0.0))).b;
+        const foliage = vec2(P.x.add(P.z.mul(0.6)), P.y.add(P.z.mul(0.26))).div(GRAIN.crown);
+        const crown = texture(grain, foliage.add(run.rg.mul(0.067))).b;
         // Rock: lighter and darker runs, rust where they are strongest, dark where water seeps,
         // and the beds as faint bands.
         const stain = smoothstep(0.5, 0.82, run.r);
@@ -470,7 +471,9 @@ export function createIslands({ U, seed = 29 }) {
             .mul(float(1.0).sub(smoothstep(0.55, 0.85, run.g).mul(0.55)));
         const rock = paint.rgb.mul(mix(vec3(1.0), vec3(1.12, 0.78, 0.46), stain.mul(0.75))).mul(rockTone).toVar();
         // Jungle: the crowns lighter than the dark between them.
-        const leaves = paint.rgb.mul(crown.mul(0.8).add(0.6)).toVar();
+        const leafEdge = smoothstep(0.35, 0.8, crown.add(run.r.sub(0.5).mul(0.32)));
+        const leaves = paint.rgb.mul(mix(vec3(0.54, 0.82, 1.25), vec3(1.48, 1.85, 0.92), leafEdge))
+            .toVar();
 
         // ── The light (the boat's, sunset-boat.js). ──
         const toIsle = positionWorld.sub(cameraPosition).toVar();
@@ -507,11 +510,19 @@ export function createIslands({ U, seed = 29 }) {
         const rim = light.cloudRim.mul(edge.mul(nearLight).mul(lightSide).mul(smoothstep(0.0, 0.4, keyUp))
             .mul(mix(float(TONE.rim), float(TONE.leaf), jungle)));
         const lit = ambient.add(direct).toVar();
-        const col = mix(rock.mul(lit), leaves.mul(lit.add(through)), jungle).add(rim);
+        const moss = jungle.mul(leafEdge.mul(0.6).add(0.4)).mul(max(N.y, 0.0).mul(0.8).add(0.3));
+        const bounce = moss.mul(keyUp.mul(0.18).add(0.22)).mul(light.ambient);
+        const col = mix(rock.mul(lit), leaves.mul(lit.add(through)), jungle)
+            .add(rim).add(bounce.mul(vec3(0.35, 0.92, 0.39)));
+        // A ragged tide mark and a veil of gold light caught in the spray along the foot.
+        const foam = smoothstep(0.7, 4.1, P.y.sub(run.b.mul(3.2))).oneMinus();
+        const shore = light.ambient.mul(foam.mul(run.a).mul(0.55));
         // The air between the eye and the island: the far sea's own haze.
         // (U.hazeReach: how far the eye sees is the weather's.)
         const haze = float(1.0).sub(exp(dist.div(U.hazeReach.mul(TONE.air)).negate()));
-        return vec4(mix(col, horizonHaze(look, U), haze.mul(min(haze.mul(1.4), 1.0))), 1.0);
+        const foot = exp(max(P.y, 0.0).mul(-0.049)).mul(0.18);
+        const mist = mix(horizonHaze(look, U), light.haze, 0.42);
+        return vec4(mix(col.add(shore), mist, haze.mul(min(haze.mul(1.4), 1.0)).add(foot)), 1.0);
     })();
 
     const root = new THREE.Group();

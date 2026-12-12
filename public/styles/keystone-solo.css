@@ -889,6 +889,42 @@
     background: linear-gradient(145deg, rgb(26 44 65 / 97%), rgb(22 19 42 / 96%) 74%);
 }
 
+/* Sunset picks up the gold on the sea and the coral of the lotus lanterns. */
+:where(body:has(#sunset-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffcf95;
+    --sp-hue-rgb: 255, 207, 149;
+    --sp-wall: #d18489;
+    --sp-wall-glow: rgb(251 143 122 / 26%);
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(180deg, #281b36cc, #150f24ed 24%, #100e22ef);
+    }
+
+    & #single-player-container .player-next-piece {
+        border-color: rgb(219 143 142 / 40%);
+        background: linear-gradient(150deg, #352236fa, #181329fa);
+        opacity: 0.87;
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: #ffce94;
+        background: linear-gradient(152deg, #543040, #211831 83%);
+        opacity: 1;
+    }
+
+    & .single-player-stats-bar {
+        --sb-world-label: #ffd1b3;
+        --sb-world-label-rgb: 255, 209, 179;
+        border-color: rgb(241 164 129 / 38%);
+        background:
+            linear-gradient(90deg, transparent, #ed867e 24%, #ffdcaa 39%, #ae6996 75%, transparent) top center / 90% 1px no-repeat,
+            radial-gradient(ellipse at 9% 0%, #ba634228, transparent 57%),
+            linear-gradient(147deg, #332032fa, #181427fa 62%, #1c182ff7);
+    }
+}
+
 /* The ledger's left edge, like a seat's plate in local versus: the world key (world-key.js),
    its one accent line; without one, the mode's hue (or a theme's own --sp-hue above). */
 .single-player-stage[data-board='well'] .single-player-stats-bar::before {
