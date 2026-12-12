@@ -26,8 +26,8 @@ export const HALCYON_APEX_TETROMINOS = {
     renderMode: 'glow',
 
     effects: {
-        glowRadius: 10,
-        glowIntensity: 0.68,
+        glowRadius: 7,
+        glowIntensity: 0.52,
         glowColor: 'auto',
 
         outline: true,
@@ -36,27 +36,27 @@ export const HALCYON_APEX_TETROMINOS = {
 
         pulse: true,
         pulseSpeed: 0.032,
-        pulseAmplitude: 0.18,
+        pulseAmplitude: 0.08,
 
         shimmer: true,
         shimmerSpeed: 0.045,
-        shimmerIntensity: 0.16,
+        shimmerIntensity: 0.1,
 
         trails: true,
-        trailLength: 0.16,
-        trailOpacity: 0.3,
+        trailLength: 0.11,
+        trailOpacity: 0.21,
     },
 
     rendererOverrides: {
         canvas: {
-            glowRadius: 7,
-            glowIntensity: 0.58,
+            glowRadius: 5,
+            glowIntensity: 0.46,
             outlineWidth: 1.4,
         },
         phaser: {
-            glowRadius: 12,
-            glowIntensity: 0.72,
-            outlineWidth: 1.9,
+            glowRadius: 8,
+            glowIntensity: 0.54,
+            outlineWidth: 1.7,
         },
     },
 };

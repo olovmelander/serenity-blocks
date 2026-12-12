@@ -2207,6 +2207,8 @@ describe('halcyon apex world: time', () => {
 
     it('goes quiet long after the last event: no loop left running, no light left held', () => {
         const { camera, world } = makeWorld('Low');
+        // Isolate the board. A passing barge can recharge the stones during this long run.
+        world.setTraffic(false);
         const rest = { ...world.getPostState() };
         const live = () => [world.u.ringsLive.value, world.u.clearLive.value, world.u.pulsesLive.value];
         expect(live()).toEqual([0, 0, 0]);

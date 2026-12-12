@@ -311,16 +311,16 @@ export const HALCYON_PALETTES = Object.freeze([
     {
         name: 'golden-dawn',
         sun: [4.6, 3.3, 2.0],
-        zenith: [0.065, 0.19, 0.46],
-        horizon: [0.8, 0.49, 0.27],
-        glow: [1.0, 0.62, 0.28],
-        rose: [0.5, 0.32, 0.5],
-        cloud: [1.0, 0.8, 0.6],
-        cloudShade: [0.3, 0.3, 0.46],
+        zenith: [0.022, 0.103, 0.35],
+        horizon: [0.89, 0.39, 0.19],
+        glow: [1.0, 0.53, 0.18],
+        rose: [0.48, 0.18, 0.38],
+        cloud: [1.0, 0.66, 0.46],
+        cloudShade: [0.14, 0.115, 0.31],
         shallow: [0.1, 0.72, 0.62],
         deep: [0.0, 0.16, 0.24],
-        crystal: [0.2, 0.92, 0.88],
-        ley: [0.26, 1.0, 0.9],
+        crystal: [0.055, 0.8, 1.0],
+        ley: [0.11, 1.0, 0.74],
         stone: [0.62, 0.5, 0.36],
     },
     {
@@ -431,13 +431,16 @@ export const SUNFIRE = Object.freeze([1.0, 0.84, 0.52]);
 export function compositionFor(aspect) {
     const a = Number.isFinite(aspect) && aspect > 0 ? aspect : 16 / 9;
     const wide = smooth(0.8, 1.45, a);
+    // At 16:10 the solo stats panel reaches further toward the Halcyon.
+    // Leave room for the whole jewel while keeping the sun at its shoulder.
+    const clearance = 0.042 * wide * (1 - smooth(1.6, 1.78, a));
     return {
-        sun: { x: lerp(0.8, 0.866, wide), y: lerp(0.085, 0.35, wide) },
+        sun: { x: lerp(0.8, 0.866, wide) + clearance, y: lerp(0.085, 0.35, wide) },
         /** The giant that hangs in the dawn: over the left ranges in a wide frame, high beside the Apex in an upright one. */
         planet: { x: lerp(0.16, 0.072, wide), y: lerp(0.045, 0.2, wide) },
         /** Radians the rig turns left of −Z, and how far it tips (up in a wide frame, down in an upright one). */
         yaw: lerp(24.5 * DEG, 0, wide),
-        pitch: lerp(-13 * DEG, 5 * DEG, wide),
+        pitch: lerp(-9.8 * DEG, 5 * DEG, wide),
         wide,
     };
 }

@@ -57,6 +57,7 @@ import {
     haBell,
     haClearLight,
     haFresnel,
+    haLimitLight,
     haLuma,
     haPart,
     haSkyBase,
@@ -151,12 +152,14 @@ export function createWater(u, opts = {}) {
                 const d = length(o);
                 const x = d.sub(radius);
                 const env = exp(age.mul(-RING_FADE)).mul(step(0.0, age)).mul(A.w);
-                const front = haBell(x.div(0.9)).add(haBell(x.add(2.6).div(1.2)).mul(0.3)).add(haBell(x.add(2.2).div(4.4)).mul(0.2));
+                const front = haBell(x.div(0.64)).add(haBell(x.add(2.6).div(0.95)).mul(0.24))
+                    .add(haBell(x.add(2.2).div(4.4)).mul(0.09));
                 ring.addAssign(u.lockC[i].rgb.mul(front.mul(env)));
                 wake.addAssign(haBell(x.add(1.6).div(5.5)).mul(env));
                 const wave = sin(x.mul(1.9)).mul(exp(x.mul(x).mul(-0.085))).mul(env);
-                slope.addAssign(o.div(max(d, 1e-3)).mul(wave).mul(0.5));
+                slope.addAssign(o.div(max(d, 1e-3)).mul(wave).mul(0.15));
             }
+            ring.assign(haLimitLight(ring, 0.65, 1.28));
         });
         // ── The clear's swell ──
         const clear = vec4(0.0).toVar();
@@ -170,7 +173,7 @@ export function createWater(u, opts = {}) {
                 const pass = float(CLEAR_TRAVEL).mul(far.pow(1 / CLEAR_SHAPE));
                 const since = u.time.sub(A.x).sub(pass);
                 const swell = sin(since.mul(20.0)).mul(exp(since.mul(since).mul(-30.0))).mul(A.z);
-                slope.addAssign(fromHeart.div(max(heartDist, 1e-3)).mul(swell).mul(0.36));
+                slope.addAssign(fromHeart.div(max(heartDist, 1e-3)).mul(swell).mul(0.115));
             }
         });
 
@@ -238,9 +241,9 @@ export function createWater(u, opts = {}) {
         const sunOnBed = mix(u.sun, vec3(haLuma(u.sun)), 0.45).mul(lit).mul(net.mul(1.5).add(0.42)).mul(shallowK.mul(0.75).add(0.25))
             .mul(0.31);
         // A ring is the piece's colour running through the net of light; a clear floods it.
-        const eventBed = ring.mul(net.mul(2.6).add(0.5)).add(clear.rgb.mul(net.mul(1.2).add(0.4)))
-            .add(u.ley.mul(wake.mul(0.3).add(clear.w.mul(0.3))).mul(net.add(0.2)));
-        const bed = sand.mul(sunOnBed.add(haSkyLight(u, vec3(0.0, 1.0, 0.0)).mul(0.55))).add(sand.mul(eventBed).mul(1.3));
+        const eventBed = ring.mul(net.mul(1.1).add(0.18)).add(clear.rgb.mul(net.mul(0.68).add(0.13)))
+            .add(u.ley.mul(min(wake, 1.4).add(clear.w)).mul(net.mul(0.16).add(0.025)));
+        const bed = sand.mul(sunOnBed.add(haSkyLight(u, vec3(0.0, 1.0, 0.0)).mul(0.55))).add(sand.mul(eventBed));
         // What the water takes from the light on its way, and what it gives back.
         const absorb = exp(vec3(-0.42, -0.085, -0.11).mul(path));
         const body = mix(u.shallow, u.deep, float(1.0).sub(exp(path.mul(-0.2)))).mul(lit.mul(0.62).add(0.38))
@@ -249,7 +252,7 @@ export function createWater(u, opts = {}) {
         const under = mix(bed.mul(absorb).mul(mix(vec3(1.0), u.shallow.mul(1.5).add(0.25), 0.5)), body, murk)
             .mul(exp(dist.mul(-0.0016)).mul(0.5).add(0.5));
 
-        const col = mix(under, mirror, fres).toVar();
+        const col = mix(under.mul(vec3(0.67, 0.85, 0.96)), mirror.mul(vec3(0.78, 0.87, 0.98)), fres).toVar();
 
         // ── The sun on the surface: a road of sparks toward it ──
         if (glitter) {
@@ -269,8 +272,26 @@ export function createWater(u, opts = {}) {
         col.assign(mix(col, haSkyLight(u, vec3(0.0, 1.0, 0.0)).mul(0.9).add(u.sun.mul(lit).mul(0.1)), clamp(foam, 0.0, 0.85)));
 
         // ── Gameplay light riding the water itself ──
-        col.addAssign(ring.mul(2.0));
-        col.addAssign(clear.rgb.mul(0.8));
+        // Put the energy into a broken filament on each crest. Budget both sources
+        // together so a new drop cutting through a cascade still leaves dark water.
+        const crest = clear.rgb.mul(clear.rgb).mul(0.52).add(ring.mul(1.15)).toVar();
+        // Two curved filaments trail the turn across the lagoon. A single
+        // centre follows the last twist, sharing the crest's light limit.
+        const turnAge = u.time.sub(u.vortex.z);
+        If(turnAge.greaterThan(0).and(turnAge.lessThan(1.65)), () => {
+            const offset = st.sub(u.vortex.xy);
+            const r = length(offset);
+            const azimuth = r.mul(0.58).sub(turnAge.mul(4.2));
+            const arm = dot(offset, vec2(azimuth.cos(), azimuth.sin())).div(max(r, 0.01));
+            const shape = haBell(arm.mul(3.1)).add(haBell(arm.sub(0.41).mul(6.5)).mul(0.35));
+            const reach = float(1).sub(smoothstep(0.0, 1.0, r.div(turnAge.mul(17).add(5))));
+            const strength = smoothstep(0, 0.17, turnAge).mul(float(1).sub(smoothstep(0.49, 1.65, turnAge)));
+            const tint = mix(vec3(0.12, 1.4, 1.7), vec3(1.45, 0.31, 1), u.vortex.w);
+            crest.addAssign(tint.mul(shape).mul(reach).mul(strength).mul(u.vortex.w)
+                .mul(u.flashScale));
+        });
+        const lace = w3.b.mul(0.65).add(0.51).add(min(net, 1.0).mul(0.27));
+        col.addAssign(haLimitLight(crest.mul(lace), 0.53, 1.12));
         return haAtmosphere(u, col, p);
     })();
 

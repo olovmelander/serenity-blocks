@@ -7419,12 +7419,25 @@ export const PLAYGROUND_URL_PARAMETERS = [
         sources: ['src/playground/effects/spring.effect.js'],
     })),
     {
+        name: 'sequence',
+        category: 'Playground',
+        scope: 'playground.html — halcyon-apex',
+        description: 'Replay a Serenity Mode effect through the Halcyon Apex event director at a fixed time.',
+        values: 'lock, hard-drop, single, double, triple, quad, cascade-3, cascade-6, cascade-10, combo, b2b, twist, '
+            + 'perfect-clear, level-up, rush, fever',
+        defaultValue: 'Off',
+        example: 'sequence=cascade-10&eventAge=3.38',
+        notes: 'Use with effect=halcyon-apex and t=40. eventAge counts seconds from the first event.',
+        sources: ['src/playground/effects/halcyon-apex.effect.js'],
+    },
+    {
         name: 'visitor',
         category: 'Playground',
         scope: 'playground.html — halcyon-apex',
         description: 'Fly one sortie of the skyfarers (the craft the sanctuary draws) over it.',
-        values: 'Far: lane, convoy, ark. Mid: flyby, orbit, chase, glide, haul, string. Hero: skim, loop, spire, ray, hang, '
-            + 'rite, trio, dock, saucer, halcyon, orbs, capsule. Called by the board: salute, crown.',
+        values: 'Far: lane, convoy, ark, flotilla. Mid: flyby, orbit, chase, glide, haul, string, braid, scissors. '
+            + 'Hero: skim, loop, spire, ray, hang, rite, trio, dock, saucer, halcyon, orbs, capsule, tack, switchback. '
+            + 'Called by the board: salute, crown.',
         defaultValue: 'Off: the three streams of traffic alone (the first hero some fifteen seconds in).',
         example: 'visitor=skim',
         notes: 'Use on playground.html with effect=halcyon-apex. Live (no t=) it flies again and again.',
