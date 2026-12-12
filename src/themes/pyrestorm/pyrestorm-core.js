@@ -217,7 +217,10 @@ export function volcanoHeight(x, z) {
     // Gullies: radial crests and troughs, strongest on the mid-flank.
     const gw = smooth(250, 1500, r) * (1 - smooth(5200, 9200, r));
     const g = ridged(a * 4.2 + fbm(a * 2, r / 2200, 2, 5) * 0.6, r / 2600, 3, 11) - 0.55;
-    h += g * 95 * gw;
+    // Erosion cuts steep, branching ribs into the flank. Keep the breach floor clear.
+    const rib = ridged(a * 14 + g * 1.8, r / 1550, 3, 73);
+    const wall = smooth(0.1, 0.53, Math.abs(wrapAngle(phi - V.breach)));
+    h += (g * (95 + 120 * wall) + (rib - 0.52) * 148 * wall) * gw;
     // Broad lobes and an older shoulder: the cone is not a lathe.
     h += fbm(dx / 3800, dz / 3800, 3, 23) * 260 * smooth(0, 2000, r) * (1 - smooth(6000, 9800, r));
     // The somma: an older caldera wall on the eye's left, a steep inner face toward the young cone.
@@ -234,7 +237,7 @@ export function volcanoHeight(x, z) {
     const notch = Math.exp(-((db / notchWidth) ** 2)) * (1 - smooth(V.breachReach * 0.35, V.breachReach, r));
     h -= V.breachDepth * notch * smooth(0, V.crater * 0.8, r + V.crater * 0.2);
     // Rough scoria.
-    h += fbm(x / 420, z / 420, 3, 41) * 22;
+    h += fbm(x / 420, z / 420, 3, 41) * (22 + 39 * gw * wall);
     // The relief fades out at the foot, where the cone meets the plain.
     return h * (1 - smooth(V.radius * 0.86, V.radius, r));
 }
@@ -332,7 +335,7 @@ export function plainHeight(x, z) {
     const far = Math.hypot(x, z);
     const rangeW = smooth(17000, 26000, far);
     if (rangeW > 0) {
-        h += rangeW * (180 + ridged(x / 5200, z / 5200, 4, 17) * 1350) * (0.6 + 0.4 * smooth(-0.6, 0.4, -z / far));
+        h += rangeW * (220 + ridged(x / 7400, z / 7400, 4, 17) * 1970) * (0.6 + 0.4 * smooth(-0.6, 0.4, -z / far));
     }
     return h;
 }
@@ -417,7 +420,7 @@ export const RIVERS = Object.freeze([
         points: [[-3650, -11500], [-3150, -10200], [-2950, -8800], [-2350, -7100], [-1850, -5500], [-1450, -4100],
             [-1150, -2900], [-800, -1900], [-650, -1350], [-1000, -1100], [-1700, -1180], [-3000, -1550], [-4800, -1900],
             [-6800, -2100]],
-        width: [34, 96],
+        width: [46, 118],
         heat: 1,
         cool: 0.055,
         meander: 170,
@@ -427,7 +430,7 @@ export const RIVERS = Object.freeze([
         id: 'fissure',
         points: [[3350, -7750], [2950, -6700], [2450, -5700], [2150, -4700], [1850, -3700], [1500, -2800], [950, -1900],
             [650, -1400], [950, -1120], [1800, -1200], [3300, -1550], [5600, -1950], [8000, -2100]],
-        width: [44, 70],
+        width: [49, 88],
         heat: 0.98,
         cool: 0.06,
         meander: 140,
@@ -455,6 +458,18 @@ export const RIVERS = Object.freeze([
 /** Braids: (parent id, from fraction, to fraction, side ±1, how far out (m), half-width). */
 export const BRAIDS = Object.freeze([
     Object.freeze({
+        parent: 'main', from: 0.035, to: 0.22, side: 1, out: 680, width: 18,
+    }),
+    Object.freeze({
+        parent: 'main', from: 0.355, to: 0.55, side: 1, out: 510, width: 24,
+    }),
+    Object.freeze({
+        parent: 'fissure', from: 0.07, to: 0.27, side: 1, out: 470, width: 19,
+    }),
+    Object.freeze({
+        parent: 'fissure', from: 0.31, to: 0.47, side: -1, out: 320, width: 20,
+    }),
+    Object.freeze({
         parent: 'main', from: 0.18, to: 0.32, side: 1, out: 420, width: 26,
     }),
     Object.freeze({
@@ -479,7 +494,7 @@ export const FLANK = Object.freeze({
     streams: 9,
     /** Bearings relative to the breach (radians); the lava spills down gullies on both sides. */
     spread: 1.35,
-    width: [9, 22],
+    width: [14, 30],
 });
 
 // ── Pieces ────────────────────────────────────────────────────────────────────────

@@ -159,7 +159,9 @@ export function createBolts(u, tier) {
         const s0 = strand.z;
         const start = mainAt(s0);
         const side = pyHash21(vec2(sd, 4.1)).greaterThan(0.5).select(float(1.0), float(-1.0));
-        const dir = normalize(T.mul(0.9).add(e1.mul(side.mul(0.5))).add(e2.mul(pyHash21(vec2(sd, 7.7)).sub(0.5).mul(0.3))));
+        const fork = pyHash21(vec2(sd, 5.3)).mul(0.75).add(0.32);
+        const dir = normalize(T.mul(0.9).add(e1.mul(side.mul(fork)))
+            .add(e2.mul(pyHash21(vec2(sd, 7.7)).sub(0.5).mul(0.3))));
         const bl = L.mul(strand.w);
         const btaper = sin(clamp(s, 0.0, 1.0).mul(Math.PI * 0.5)).max(0.0).sqrt();
         const bj = jag(s.mul(6.0), sd).mul(0.07).add(jag(s.mul(15.0), sd.add(1.0)).mul(0.02));
@@ -217,15 +219,21 @@ export function createBolts(u, tier) {
         const env = envelopeOf(kind, age);
         const x = vX.mul(2.0);
         // Core (a couple of pixels) inside a halo.
-        const core = exp(x.mul(x).mul(-650.0));
+        const discharge = kind.equal(2.0).select(float(1.0), float(0.0));
+        const core = exp(x.mul(x).mul(discharge.mul(215.0).sub(490.0)));
         const halo = exp(x.mul(x).mul(-26.0)).mul(0.18).add(exp(x.mul(x).mul(-5.0)).mul(0.05));
-        const profile = core.mul(2.4).add(halo);
+        const profile = core.mul(2.75).add(halo.mul(discharge.mul(0.65).add(1.0)));
         const tipFade = float(1.0).sub(vS).max(0.0);
-        const branchDim = isBranch.select(tipFade.mul(tipFade).mul(0.55), float(1.0));
+        const branchDim = isBranch.select(tipFade.mul(discharge.mul(0.25).add(0.62)), float(1.0));
         // The core whitens only while the stroke is bright; a fading channel keeps the storm's hue.
         const white = mix(b.rgb, vec3(1.6, 1.6, 1.7).mul(max(b.rgb.x, max(b.rgb.y, b.rgb.z)).mul(0.6)), core.mul(0.6).mul(smoothstep(0.08, 0.5, env)));
-        const rgb = white.mul(profile).mul(env).mul(b.power).mul(branchDim)
-            .mul(shown);
+        const ion = mix(white, vec3(0.54, 1.65, 3.2), discharge.mul(float(1.0).sub(core.mul(0.8))));
+        // The channel climbs out of diffuse light inside the cloud, so it
+        // has no hard cut at the first vertex. Forks start in the live core.
+        const emerge = isBranch.select(float(1.0), smoothstep(0.0, 0.095, vS));
+        const rgb = ion.mul(profile).mul(env).mul(b.power).mul(branchDim)
+            .mul(shown)
+            .mul(emerge);
         return vec4(rgb, 0.0);
     })();
     const mesh = new THREE.InstancedMesh(geometry, material, count);

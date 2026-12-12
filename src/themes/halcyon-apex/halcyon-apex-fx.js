@@ -48,7 +48,7 @@ import {
     vec4,
 } from 'three/tsl';
 import {
-    PYRAMID_TOP, SITE, TAU, WISP_SLOTS, WISP_TAIL, haFxMaterial, haPart, haQuadGeometry, mulberry32,
+    PYRAMID_TOP, SITE, TAU, WISP_SLOTS, WISP_TAIL, haBell, haFxMaterial, haPart, haQuadGeometry, mulberry32,
 } from './halcyon-apex-tsl.js';
 
 const viewProjection = (world) => cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(world, 1.0));
@@ -108,9 +108,17 @@ export function createWisps(u) {
     const pxPerMetre = u.viewport.y.mul(1.05).div(max(clip.w, 0.3));
     // The head is a lantern; the tail thins to dust.
     const metres = tint.w.mul(mix(float(1.25), float(0.3), lag));
-    const px = clamp(metres.mul(pxPerMetre), u.viewport.y.mul(0.003), u.viewport.y.mul(0.055)).mul(alive);
-    material.vertexNode = vec4(clip.xy.add(positionGeometry.xy.mul(px.mul(2.0)).div(half).mul(clip.w)), clip.z, clip.w);
-    const gain = mix(float(2.6), float(0.5), lag).mul(alive).mul(smoothstep(0.0, 0.08, raw));
+    const px = clamp(metres.mul(pxPerMetre), u.viewport.y.mul(0.003), u.viewport.y.mul(0.031)).mul(alive);
+    // Follow the projected tangent so even a fast, sideways leap leaves a continuous tail.
+    const slope = mix(mid.xyz.sub(from.xyz), to.xyz.sub(mid.xyz), k);
+    const v = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(slope, 0));
+    const path = v.xy.mul(clip.w).sub(clip.xy.mul(v.w)).mul(half);
+    const axis = normalize(path.add(vec2(0.0001, 0.0)));
+    const stretch = clamp(length(path).div(max(clip.w.mul(clip.w), 0.1)).mul(0.03), 0, u.viewport.y.mul(0.04));
+    const offset = axis.mul(px.add(stretch)).mul(positionGeometry.x)
+        .add(vec2(axis.y.negate(), axis.x).mul(px.mul(0.72)).mul(positionGeometry.y));
+    material.vertexNode = vec4(clip.xy.add(offset.mul(2).div(half).mul(clip.w)), clip.z, clip.w);
+    const gain = mix(float(1.75), float(0.32), lag).mul(alive).mul(smoothstep(0.0, 0.08, raw));
     const vLight = varying(mix(tint.rgb, vec3(1.0), float(0.35).mul(float(1.0).sub(lag))).mul(gain), 'haWisp');
     material.colorNode = Fn(() => {
         const q = uv().sub(0.5).mul(2.0);
@@ -206,7 +214,7 @@ export function createSparks(u, count) {
     const nrm = vec2(dir.y.negate(), dir.x);
     const clip = mix(c0, c1, along);
     const pxPerMetre = u.viewport.y.mul(1.05).div(max(clip.w, 0.3));
-    const widthPx = max(tint.w.mul(pxPerMetre), u.viewport.y.mul(0.0015)).mul(alive);
+    const widthPx = clamp(tint.w.mul(pxPerMetre), u.viewport.y.mul(0.00135), u.viewport.y.mul(0.005)).mul(alive);
     const lead = dir.mul(along.sub(0.5).mul(2.0)).mul(widthPx);
     material.vertexNode = vec4(
         clip.xy.add(nrm.mul(positionGeometry.y.mul(2.0).mul(widthPx)).add(lead).div(half).mul(clip.w)),
@@ -379,7 +387,7 @@ export function createBeacons(u) {
     const girth = mix(float(SITE.apex.girth), float(SITE.halcyon.girth), who);
     const own = mix(u.beacon.xy, u.beacon.zw, who);
     const blaze = own.x;
-    const width = girth.mul(float(0.5).add(blaze.mul(2.6)).add(own.y.mul(2.6)));
+    const width = girth.mul(float(0.35).add(blaze.mul(1.25)).add(own.y.mul(0.9)));
     const along = positionGeometry.y.add(0.5);
     const y = foot.add(along.mul(BEACON_HEIGHT));
     const base = vec3(centre.x, y, centre.z);
@@ -402,12 +410,14 @@ export function createBeacons(u) {
             .mul(u.power.mul(1.8).add(1.0));
         // A four-line clear: the pillar, thinning with height, light running up it.
         const climb = sin(vHeight.mul(0.11).sub(u.time.mul(9.0))).mul(0.2).add(0.8);
-        const pillar = core.mul(2.4).add(sheath.mul(0.5)).mul(exp(vHeight.mul(-1 / 520))).mul(climb)
+        const braid = haBell(x.sub(sin(vHeight.mul(0.095).sub(u.time.mul(2.5))).mul(0.22).add(0.38)).div(0.085));
+        const pillar = core.mul(1.55).add(sheath.mul(0.32)).add(braid.mul(0.9)).mul(exp(vHeight.mul(-1 / 520)))
+            .mul(climb)
             .mul(vBlaze);
         const held = mix(u.held.x, u.held.y, vWho);
         // The pillar burns in the ley's own colour (sunfire gold at a payoff), not a near-white.
         const col = u.ley.mul(thread.mul(float(1.0).add(held.mul(0.4))))
-            .add(mix(u.ley, vec3(1.0, 0.9, 0.72), 0.3).mul(pillar).mul(2.2));
+            .add(mix(u.ley, vec3(1.0, 0.68, 0.32), 0.32).mul(pillar).mul(1.6));
         return vec4(col.mul(u.breath.mul(0.8).add(0.2)), 0.0);
     })();
     const part = haPart('HalcyonApexBeacons', geometry, material, 22);
@@ -486,17 +496,13 @@ export function createBursts(u) {
         // Each ray is the spectrum laid along its own length: gold at the crystal, through rose and
         // violet to the crystal's own blue at its tip, every ray starting a little off the last.
         const hue = y.mul(0.72).add(vRay.z.mul(0.22)).add(0.02);
-        const spectrum = clamp(vec3(
-            hue.mul(TAU).cos().mul(0.5).add(0.5),
-            hue.sub(0.33).mul(TAU).cos().mul(0.5)
-                .add(0.5),
-            hue.sub(0.67).mul(TAU).cos().mul(0.5)
-                .add(0.5),
-        ), 0.0, 1.0);
-        const tint = mix(spectrum.mul(spectrum).mul(1.25), vec3(1.0, 0.92, 0.78), exp(y.mul(-7.0)).mul(0.7));
+        const spectrum = mix(vec3(1, 0.28, 0.34), vec3(0.36, 0.22, 1), smoothstep(0.21, 0.5, hue));
+        const tip = mix(spectrum, u.crystal, smoothstep(0.46, 0.72, hue));
+        const tint = mix(vec3(1.0, 0.81, 0.42), tip, smoothstep(0.15, 0.48, hue));
         const gain = mix(float(2.6), float(1.3), vRay.w);
         return vec4(tint.mul(profile).mul(taper).mul(vLight).mul(gain)
-            .mul(u.breath.mul(0.8).add(0.2)), 0.0);
+            .mul(u.breath.mul(0.8).add(0.2))
+            .mul(u.flashScale), 0.0);
     })();
     const part = haPart('HalcyonApexBursts', geometry, material, 21);
     part.reset = () => {};

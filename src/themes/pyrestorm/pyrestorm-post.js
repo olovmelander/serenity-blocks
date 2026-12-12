@@ -87,7 +87,7 @@ const pyFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     const shoulder = k.add(float(1.0).sub(k).mul(float(1.0).sub(exp(peak.sub(k).div(float(1.0).sub(k)).negate()))));
     const mapped = select(peak.greaterThan(k), shoulder, peak);
     const toned = c.mul(mapped.div(peak));
-    const w = smoothstep(2.6, 11.0, peak).mul(0.85);
+    const w = smoothstep(4.0, 32.0, peak).mul(0.6);
     return mix(toned, vec3(mapped, mapped, mapped), w);
 }).setLayout({ name: 'py_filmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
@@ -209,7 +209,7 @@ export class PyrestormPost {
             const L = pyLuma(T);
             // Shadows lean to the night's violet-blue; the fire keeps its warmth.
             const lo = float(1.0).sub(smoothstep(0.0, 0.22, L));
-            T.assign(mix(T, T.mul(vec3(0.9, 0.94, 1.14)).add(vec3(0.0035, 0.003, 0.009)), lo.mul(0.7)));
+            T.assign(mix(T, T.mul(vec3(0.9, 0.94, 1.14)).add(vec3(0.002, 0.0025, 0.008)), lo.mul(0.7)));
             const hi = smoothstep(0.35, 0.95, L);
             T.assign(mix(T, T.mul(vec3(1.05, 0.99, 0.92)), hi.mul(0.45)));
             T.assign(max(mix(vec3(pyLuma(T)), T, this.uSaturation), vec3(0.0)));
@@ -226,7 +226,7 @@ export class PyrestormPost {
             const pxi = floor(screenCoordinate);
             const frame = floor(this.uTime.mul(24.0));
             const grain = pyHash21(pxi.add(vec2(frame.mul(1.7), frame.mul(-2.3)))).sub(0.5);
-            D.addAssign(grain.mul(0.014).mul(float(1.0).sub(calm.mul(0.7))));
+            D.addAssign(grain.mul(0.009).mul(float(1.0).sub(calm.mul(0.7))));
             const dth = pyHash21(pxi).add(pyHash21(pxi.add(vec2(17.17, 17.17)))).sub(1.0);
             D.addAssign(dth.div(255.0));
 

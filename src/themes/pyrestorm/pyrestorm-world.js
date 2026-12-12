@@ -12,10 +12,9 @@
  *               tinted a little by the piece's colour
  *   hard drop   a bigger burst, the crust shaken open along every channel (a tremor), and spatter
  *               leaping off the near rivers where they pass the ridge
- *   clear       one cloud-to-ground bolt per line out of the column, staggered; a higher row
- *               strikes higher up the cone, the floor rows strike the plain; each strike scorches
- *               the ground and lights the column from inside; the fountain kicks. Three lines: the
- *               fissure answers too, its three vents jetting together
+ *   clear       a single strikes the cone or plain at the height of the cleared row.
+ *               A double jumps to the far vent when it is in view. Three strikes
+ *               cross the cone as a wave sweeps along the fissure.
  *   chain       the storm charges: spider lightning crawls along the anvil's underside, more
  *               often as the chain grows, the fountain climbs, the column's foot burns hotter;
  *               when a long chain breaks, the charge goes in one great branched discharge from
@@ -30,8 +29,8 @@
  *               piece turned in on (on both rivers for a twist of two lines or more)
  *   b2b         sulphur catches: blue fire in tongues along the lava's banks, low along the
  *               fissure and round the crater's mouth, higher with every step of the run
- *   perfect     sheet lightning sweeps the whole anvil from the head downwind, a crown of bolts
- *               round the summit, and a wave of fire runs down both rivers from their sources to
+ *   perfect     sheet lightning sweeps the whole anvil from the head downwind, bolts fork
+ *               over both vents, and a wave of fire runs down both rivers from their sources to
  *               the eye, the lava gilded behind it
  *   level up    the night moves on a watch and the eruption a phase (both also drift with the
  *               clock alone), a surge of fresh lava runs down every channel, and a flank vent tears
@@ -83,6 +82,7 @@ import {
     createUniforms,
 } from './pyrestorm-tsl.js';
 import { createLand, landSteps } from './pyrestorm-land.js';
+import { basaltSteps } from './pyrestorm-basalt.js';
 import { createSnags } from './pyrestorm-snags.js';
 import { bakeInWorker } from '../shared/bake-worker-client.js';
 import { createSky } from './pyrestorm-sky.js';
@@ -236,6 +236,7 @@ function* prepareSteps(quality) {
     const land = yield* landSteps(tier);
     yield 'land';
     const bakes = yield* bakeSteps();
+    land.basalt = yield* basaltSteps(tier.landDetail, bakes.lava.channels);
     return { quality, bakes, land };
 }
 
@@ -421,6 +422,9 @@ export class PyrestormWorld {
 
     resetState(time) {
         this.time = time;
+        this.portraitYaw = 0;
+        this.portraitPitch = 0;
+        this.windOffset = 0;
         this.level = 1;
         this.combo = 0;
         this.peak = 0;
@@ -498,6 +502,8 @@ export class PyrestormWorld {
         this.waveAt = -1e6;
         this.waveCursor = [0, 0];
         this.gildGain = 1;
+        this.riftAt = -1e6;
+        this.riftPower = 0;
         this.thermalAt = -1e6;
         this.thermalPower = 1;
         /** The storm's own strokes in an ash phase, and the next of the mountain's happenings. */
@@ -589,6 +595,10 @@ export class PyrestormWorld {
     bindCamera(camera) { this._camera = camera; }
 
     setReducedMotion(value) {
+        // Change speed without jumping the cloud deck to another part of the sky.
+        if (this.reducedMotion !== (value === true)) {
+            this.windOffset += this.time * (this.reducedMotion ? -0.75 : 0.75);
+        }
         this.reducedMotion = value === true;
         // Reduced motion: the ridge holds still (nothing is recorded, so nothing resumes after).
         this.ridge.setEnabled(!this.reducedMotion);
@@ -610,8 +620,26 @@ export class PyrestormWorld {
     }
 
     /** The rest pose, a slow breath of the lens, and the pointer's parallax. */
-    pose(camera, time, pointerX = 0, pointerY = 0) {
+    pose(camera, time, pointerX = 0, pointerY = 0, delta = 0) {
         const rig = rigFor(this.aspect, this._rig);
+        // A tall solo well has a queue over its centre and controls at
+        // the upper right. Use the strip left of the actual board for the
+        // summit. Ease back to the full landscape when the board closes.
+        const board = this.layoutLive && this.layout.cardCount === 1 && this.layout.boards?.[0];
+        const frame = board ? 1 - smooth(0.8, 1, this.aspect) : 0;
+        let yawOffset = 0;
+        if (frame > 0) {
+            const x = clamp(board.x0 * 0.56, 0.07, 0.2);
+            const halfWidth = Math.tan(rig.fov * DEG * 0.5) * this.aspect;
+            const bearing = Math.atan2(CRATER.x - EYE.x, EYE.z - CRATER.z);
+            const angle = Math.atan((1 - 2 * x) * halfWidth * Math.cos(24 * DEG));
+            yawOffset = ((bearing + angle) / DEG - rig.yaw) * frame;
+        }
+        const k = this.reducedMotion || delta <= 0 ? 1 : approach(4, delta);
+        this.portraitYaw += (yawOffset - this.portraitYaw) * k;
+        this.portraitPitch += ((-12 - rig.pitch) * frame - this.portraitPitch) * k;
+        rig.yaw += this.portraitYaw;
+        rig.pitch += this.portraitPitch;
         camera.aspect = this.aspect;
         camera.fov = rig.fov;
         camera.near = RIG.near;
@@ -635,7 +663,7 @@ export class PyrestormWorld {
 
     updateCamera(camera, sim) {
         this.time = Number.isFinite(sim.time) ? sim.time : this.time;
-        this.pose(camera, this.time, sim.pointerX || 0, sim.pointerY || 0);
+        this.pose(camera, this.time, sim.pointerX || 0, sim.pointerY || 0, sim.delta);
         // The shared breath (shared/camera-breath.js) on top of the pose, turning the view
         // only (a look out from the ridge at the volcano): off under reduced motion. Events aim
         // through the camera before update() runs, so its matrix is refreshed here.
@@ -848,17 +876,17 @@ export class PyrestormWorld {
         const reach = 1 + this.play.level * 0.18;
         const toEye = Math.atan2(-VOLCANO.z, -VOLCANO.x);
         // The screen's left is the eye's left of the volcano: bearing toEye + 90° is screen-left.
-        const bias = toEye - lean * 1.5;
+        const bias = toEye - lean * 1.82;
         const o = [CRATER.x, CRATER.y + 30, CRATER.z];
         const land = this._p;
         for (let i = 0; i < thrown; i++) {
             const bearing = bias + (r() - 0.5) * 1.5;
-            const radius = (600 + r() ** 0.8 * 1800) * (0.75 + 0.25 * power);
+            const radius = (860 + r() ** 0.8 * 2020) * (0.75 + 0.25 * power);
             this.groundFromCrater(bearing, radius, land);
             // A wide parabola: the higher it climbs, the further out it falls.
             const apex = (120 + radius * (0.22 + r() * 0.2)) * power * reach;
-            const delay = r() * 0.22;
-            const flight = this.throwBomb(o, land, apex, time + delay, tint, 3.2 + r() * 2.2);
+            const delay = r() * 0.15;
+            const flight = this.throwBomb(o, land, apex, time + delay, tint, 2.4 + r() * 1.8);
             if (i < 4) this.schedule(time + delay + flight, 'splash', tint[0] * 0.5 + 0.5, 0, 0, land[0], land[1], land[2]);
         }
         // Sparks out of the mouth: fast, dragged to a stop within a few hundred metres.
@@ -985,7 +1013,12 @@ export class PyrestormWorld {
             const row = clamp(rows[Math.min(k, rows.length - 1)] ?? 19 - k, 0, 19);
             if (lines === 4 && k === 3) continue;
             const at = t + k * TIMING.boltStagger + (lines === 4 ? 0.35 : 0);
-            this.schedule(at, 'bolt', BOLT.ground, row, (lines === 4 ? 0.85 : 1) * surge);
+            // A double jumps the valley to the other vent. A triple walks the
+            // mountain from the old caldera wall to the open breach.
+            let aim = 0;
+            if (lines === 2 && !context.twist && k === 1) aim = 'fissure';
+            else if (lines === 3) aim = 0.94 - k * 0.73;
+            this.schedule(at, 'bolt', BOLT.ground, row, (lines === 4 ? 0.85 : 1) * surge, aim);
         }
         if (deeper >= 2) {
             const row = Math.max(0, 8 - deeper * 2);
@@ -998,9 +1031,15 @@ export class PyrestormWorld {
             this.flare.hit(0.45 + 0.1 * Math.min(4, this.b2b + 1), t);
             this.schedule(t + 0.2, 'bolt', BOLT.ground, 1, 1.15, 0.05);
         }
-        // Three lines: the fissure answers, its three vents jetting together.
-        if (lines === 3) this.fissureKick.hit(1.1, t);
-        else if (lines === 2) this.fissureKick.hit(0.3, t);
+        // Three lines send one wave of pressure the length of the fissure.
+        if (lines === 3) {
+            this.fissureKick.hit(0.97, t);
+            if (t - this.riftAt > 1.65) {
+                this.riftAt = t;
+                this.riftPower = 1;
+            } else this.riftPower = Math.min(1.55, this.riftPower + 0.25);
+        } else if (lines === 2) this.fissureKick.hit(0.3, t);
+        if (deeper > 0) this.gust.hit(Math.min(1.2, deeper * 0.31), t);
         if (lines === 4) this.onQuad();
         if (context.twist) this.onTwist(context);
         if (context.combo > this.combo) this.onCombo(context.combo);
@@ -1014,6 +1053,23 @@ export class PyrestormWorld {
         const r = this.random;
         const A = [0, 0, 0];
         const B = [0, 0, 0];
+        // The opposite leg must be fully in view, including the leader. On
+        // narrow screens fall back to the same visible cone search as a single.
+        let across = false;
+        if (aim === 'fissure') {
+            for (const f of [0.52, 0.84, 0.2]) {
+                B[0] = FISSURE.a[0] + (FISSURE.b[0] - FISSURE.a[0]) * f;
+                B[2] = FISSURE.a[1] + (FISSURE.b[1] - FISSURE.a[1]) * f;
+                B[1] = landHeight(B[0], B[2]) + 25;
+                A[0] = B[0] * (1.14 + r() * 0.28);
+                A[2] = B[2] * 1.4;
+                A[1] = 2940 + r() * 980;
+                if (this.seen(A) && this.seen(B) && this.boltBehindBoard(A, B) === 0) {
+                    across = true;
+                    break;
+                }
+            }
+        }
         if (kind === BOLT.discharge) {
             // From the cloud on the column's upwind flank (left of the card) down to the summit.
             columnPoint(0.58, A);
@@ -1023,7 +1079,7 @@ export class PyrestormWorld {
             B[0] = CRATER.x + 120;
             B[1] = CRATER.y + 90;
             B[2] = CRATER.z + 160;
-        } else {
+        } else if (!across) {
             const toEye = Math.atan2(-VOLCANO.z, -VOLCANO.x);
             const f = clamp(row, 0, 19) / 19;
             // Of a few tries, the first stroke that strikes where it shows and runs clear of the
@@ -1037,7 +1093,8 @@ export class PyrestormWorld {
                 columnPoint(0.3 + r() * 0.42 * (1 - k / 12), a0);
                 a0[0] += (r() - 0.5) * 900;
                 a0[2] += (r() - 0.5) * 900;
-                const bearing = aim ? toEye + aim + (r() - 0.5) * 0.3 : toEye + (r() - 0.5) * 2.2;
+                const bearing = aim && aim !== 'fissure' && k < 5
+                    ? toEye + aim + (r() - 0.5) * 0.3 : toEye + (r() - 0.5) * 2.2;
                 const radius = 900 + f * 5200 + r() * 700;
                 this.groundFromCrater(bearing, radius, b0);
                 const score = this.boltBehindBoard(a0, b0) + (this.seen(b0) ? 0 : 3);
@@ -1188,9 +1245,11 @@ export class PyrestormWorld {
             const off = Math.sqrt(r()) * VOLCANO.crater * 0.7;
             o[0] = CRATER.x + Math.cos(from) * off;
             o[2] = CRATER.z + Math.sin(from) * off;
-            const apex = range * (0.5 + r() * 0.45) + 150;
-            // (Thin, and no two alike: a few thick clots among many fine ones, long trails and short.)
-            const flight = this.throwBomb(o, land, apex, born, BLAST_TINT, 1.3 + r() ** 3 * 2.6, 7, 0.8 + r() * 1.6);
+            const apex = range * (0.35 + r() * 0.55) + 230;
+            // Thin clots break away from the core with trails of different lengths.
+            const size = 1.1 + r() ** 3 * 2.35;
+            const trail = 0.35 + r() ** 2 * 1.3;
+            const flight = this.throwBomb(o, land, apex, born, BLAST_TINT, size, 7, trail);
             if (i % 5 === 0) this.schedule(born + flight, 'splash', 1, 1, 0, land[0], land[1], land[2]);
         }
         this.puff(t, 2.2);
@@ -1265,7 +1324,7 @@ export class PyrestormWorld {
         // (where it shows against the clear sky), hot, and greys as it climbs.
         const base = [CRATER.x - 420, CRATER.y + 420 + stack * 380, CRATER.z + 520];
         const drift = [-22, 0, 16];
-        const tilt = 0.3;
+        const tilt = 0.39;
         const cosT = Math.sqrt(1 - tilt * tilt);
         const out = 70;
         const rings = [
@@ -1351,7 +1410,7 @@ export class PyrestormWorld {
             }
         }
         this.whirlCursor = (i + 1) % WHIRL_SLOTS;
-        const height = (250 + r() * 110) * scale;
+        const height = (275 + r() * 120) * scale;
         const slot = this.whirlSlots[i];
         slot.born = time;
         slot.power = 0.75 + 0.25 * scale;
@@ -1359,7 +1418,7 @@ export class PyrestormWorld {
         slot.y = p[1];
         slot.z = p[2];
         this.whirls.tables[i * 2].set(p[0], p[1], p[2], time);
-        this.whirls.tables[i * 2 + 1].set(height, height * 0.2, slot.power, r());
+        this.whirls.tables[i * 2 + 1].set(height, height * 0.26, slot.power, r());
         this.counts.whirls++;
         for (let k = 0; k < 14; k++) {
             const a = r() * TAU;
@@ -1435,9 +1494,11 @@ export class PyrestormWorld {
         // The sheet's long thunder: the ground swells into a slow roll under the crown's cracks.
         this.ridge.sheet(t);
         // A crown of bolts round the summit from the anvil's head.
-        const crown = [-0.95, 0.85, -0.35, 0.3];
+        const crown = [1.0, -0.75, 'fissure', 0.38];
         for (let k = 0; k < crown.length; k++) this.schedule(t + 0.25 + k * 0.2, 'bolt', BOLT.ground, 3 + k, 1.1, crown[k]);
         if (this.charge > 0.15) this.schedule(t + 1.15, 'bolt', BOLT.discharge, 0, 1.2 + this.charge * 0.4);
+        this.schedule(t + 0.49, 'spider');
+        this.schedule(t + 0.92, 'spider');
         this.schedule(t + 1.2, 'spend');
     }
 
@@ -1461,6 +1522,7 @@ export class PyrestormWorld {
             const strokes = 1 + Math.min(3, Math.floor((peak - 3) / 2));
             for (let k = 0; k < strokes; k++) this.schedule(t + 0.4 + k * 0.28, 'bolt', BOLT.ground, 6 + k * 4, 0.9);
             this.kick.hit(0.3 + peak * 0.06, t);
+            this.flare.hit(0.35 + peak * 0.046, t);
             this.schedule(t + 0.1, 'spend');
         }
         this.combo = n;
@@ -1805,6 +1867,12 @@ export class PyrestormWorld {
 
         // The eruption's phase: the same wheel offset as the watches (a level-up moves it one on).
         const E = phaseAt(this.overrides.phase !== null ? this.overrides.phase : phasePlace(time, this.wheel.offset(time)), this.phase);
+        // The wind gathers on a shorter clock than either the night or the
+        // eruption. Absolute time keeps inspection, re-entry and seeks aligned.
+        const airTime = this.windOffset + (this.reducedMotion ? time * 0.25 : time);
+        const roll = Math.sin(airTime * 0.13 + Math.sin(airTime * 0.056) * 1.7);
+        const draft = Math.sin(airTime * 0.31 + Math.sin(airTime * 0.11));
+        u.weather.value.set(airTime * 0.002 + roll * 0.008, roll, 1 + draft * 0.17 + roll * 0.16);
         // (A mountain sunk to a glow at a run's end: its column thins, its channels shrink back and
         // the ash that hung under the anvil comes down.)
         const asleep = 1 - clamp01((this.activity - 0.3) / 0.7);
@@ -1865,6 +1933,10 @@ export class PyrestormWorld {
             + kick * 0.25 + this.fissureKick.valueAt(time));
         u.tremor.value = Math.min(1, this.tremor + (hot * 0.1 + fever * 0.2) * this.activity);
         u.corona.value = Math.min(1.4, this.corona + this.flare.valueAt(time));
+        const riftAge = time - this.riftAt;
+        const across = clamp01(riftAge / 1.6);
+        const running = smooth(0, 0.23, riftAge) * (1 - smooth(1.15, 1.65, riftAge));
+        u.rift.value.set(across, this.riftPower * running * (this.reducedMotion ? 0.3 : 1.05));
         u.time.value = time;
         // The lava flows at a constant rate (the clock times a constant, wrapped).
         u.flow.value = time % 2000;
@@ -1988,7 +2060,7 @@ export class PyrestormWorld {
         for (const s of this.boltSlots) {
             const age = time - s.born;
             if (s.power <= 0 || age < 0 || age > BOLT_LIFE[s.kind]) continue;
-            const env = boltLightEnvelope(s.kind, age) * s.power;
+            const env = boltLightEnvelope(s.kind, age) * s.power * fs;
             if (env < 0.01) continue;
             // The light sits a third of the way down the channel (in the cloud's base).
             const k = s.kind === BOLT.spider ? 0.5 : 0.3;
@@ -2013,7 +2085,7 @@ export class PyrestormWorld {
                 return x - Math.floor(x);
             };
             const head = columnPoint(0.82 + h(1) * 0.16, this._p);
-            const e = Math.sin(Math.PI * f) ** 2 * (0.12 + h(2) * 0.16) * (0.6 + this.charge * 0.8);
+            const e = Math.sin(Math.PI * f) ** 2 * (0.12 + h(2) * 0.16) * (0.6 + this.charge * 0.8) * fs;
             if (e > 0.01) {
                 list.push({
                     x: head[0] + (h(3) - 0.5) * 6000,
@@ -2030,7 +2102,7 @@ export class PyrestormWorld {
         // A burst: the crater's mouth glows up through the foot of the column and on the cone.
         const glow = this.u.burst.value;
         if (glow > 0.02) {
-            const e = glow * 1.2;
+            const e = glow * 1.2 * fs;
             list.push({
                 x: CRATER.x, y: CRATER.y + 260, z: CRATER.z, radius: 2600, r: e * 1.0, g: e * 0.46, b: e * 0.16, w: e * 0.9,
             });
@@ -2107,8 +2179,8 @@ export class PyrestormWorld {
         // colour and the night its dark.
         post.exposure = 1 - Math.max(0, level - 0.25) * 0.08 - fever * 0.06;
         // The air over the lava shimmers harder as the mountain heats (not under reduced motion).
-        const shimmer = (warm * 0.1 + hot * 0.15 + fever * 0.2) * (this.reducedMotion ? 0 : 1);
-        post.heat = (0.6 + 0.4 * this.activity) * (1 + shimmer);
+        const shimmer = warm * 0.1 + hot * 0.15 + fever * 0.2;
+        post.heat = this.reducedMotion ? 0 : (0.6 + 0.4 * this.activity) * (1 + shimmer);
         post.saturation = 1.04 + this.charge * 0.06 + level * 0.03;
     }
 

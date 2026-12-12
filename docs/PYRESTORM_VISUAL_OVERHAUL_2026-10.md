@@ -542,3 +542,80 @@ plain (let go under a pixel), game over kept its rivers bright (they crust over)
 - The glow phase is a deliberate lull; a player who meets it first sees the quietest picture.
 - Chromatically the theme is still orange on violet; the blue fire and the storm light are its only
   other colours.
+
+## Fifth pass · 12 December 2026
+
+[Drag between the two views and inspect the solo board](pyrestorm-captures/december-review.html)
+or open the [original](pyrestorm-captures/dec-before.jpg) and
+[updated frame](pyrestorm-captures/dec-dusk.jpg) side by side. Both are High at 1440 × 810,
+ten seconds into the same first watch. The pictures come from the renderer.
+
+### Where the picture fell short
+
+| Area | Observation in the original frames | What changed |
+|---|---|---|
+| Volcano | At rest the shoulder looked smooth, with few clues to its scale. The fountain burned through to white. | Cut radial ribs and a broken shoulder into the actual height field. Use the same height for impacts. Rebalance the fountain's energy by particle count and let larger clots fall away from the core. |
+| Rivers | Orange ribbons had a uniform edge and a wet-looking highlight. Thin branches disappeared into the plain. | Keep the flow map. Vary width, braid the channels, separate stationary banks from moving plates and send heat downstream. Low ledges follow the baked meanders, lit on the face turned to the current. |
+| Fissure | Similar fountains rose together, with almost identical shafts of light. | Individual vents breathe at different rates. A travelling wave lifts both the spray and the light below it. The gas drifts away from the source. |
+| Fields and foreground | Between the burnt trunks and the first channel there were few clues to depth. The dark land vanished into the haze. | Retain the modelled snags. Add broken, bevelled basalt, exposed facets, cooling seams and the reflected colours of moon and lava. |
+| Plume and sky | The ash at the mouth lost definition in bloom. The high clouds felt separate from the eruption. Large square stars competed with sparks. | Light the folds from below, let the ash hold a cool shadow, add drifting low clouds along the horizon, soften the stars and expose more of the crescent. Reserve the coldest highlights for lightning. |
+| Motion and colour | The slow changes of night and eruption were useful. Between them there was too little change in the relative strength of the two vents. | Keep the five night palettes and five phases. Add changing wind, cloud cover and fountain pressure on shorter independent cycles. Sample gusts when clots leave the vent. Give ash and embers separate travel and cooling. |
+| Lightning | A second line added another similar strike. Some leaders started abruptly in the sky. | Vary the branches, taper the source into the clouds and use the far vent when the whole path can clear the HUD. Impacts briefly light the land. |
+| UI | The general purple chrome looked unrelated to the landscape. In a tall live game the queue and top controls hid the summit. | In the normal solo well use a copper rim, dark plum glass and a pale gold score. Retain the seven piece colours and danger cues. Frame the crater beside the live queue in portrait and ease back when the board closes. |
+
+The cut into the breach mattered. Roughening the cone alone made its main stream pool too early.
+The floor has gentler erosion than the walls. Tests now check every step of all nine summit
+streams and that the breach feeds the first 500 metres of the main river.
+
+### What the player sees
+
+| Trigger | Response |
+|---|---|
+| Lock | A short, piece-tinted burst leans toward the column where the piece landed. Cooling fragments stay on the slope. |
+| Hard drop | The ridge takes the impact, the crust separates and the near river throws up spatter. Long falls reach both rivers. |
+| One line | A row-aimed stroke. High rows hit the cone and lower rows reach the plain. |
+| [Two lines](theme-screenshots/pyrestorm.png) | The second stroke crosses to the fissure. When it cannot clear the screen edge, board or score, it uses the visible slope. |
+| [Three lines](pyrestorm-captures/dec-triple.jpg) | The strokes walk across the mountain while a pressure crest travels along the fissure. A quick repeat strengthens the crest. |
+| [Four lines](pyrestorm-captures/dec-solo-quad.jpg) | A blast opens the crater. Trails of different lengths fall back through a climbing thermal. Glowing material rushes down the gullies and lightning answers on the shoulders. |
+| Cascade | Successive waves build a gust and send stronger impacts higher up the mountain. |
+| [Twist](pyrestorm-captures/dec-twist.jpg) | A tilted ash ring rises from the mouth. The near fire whirl follows the piece's side. A two-line twist winds up both rivers. |
+| Combo | Crawling lightning, increasing charge in the ash and a higher fountain follow the chain. |
+| [Chain break](pyrestorm-captures/dec-chain.jpg) | A long chain releases a blue-white discharge into the summit with a brief flare. |
+| Back-to-back | Blue tongues and wisps strengthen on the rim, fissure and banks. The next difficult clear brings a summit strike. |
+| [Perfect clear](pyrestorm-captures/dec-perfect.jpg) | A broad swell of sheet lightning, branches across the valley, a crown of strikes and a wave of gold down the channels. |
+| Level up | The night and eruptive phase advance. A flank vent breaks open and feeds a new cooling stream. |
+| [Game over](pyrestorm-captures/dec-over.jpg) and restart | A final puff, falling ash and dull red channels. The next run wakes the mountain with a burst. |
+
+The watch changes on a 100-second step and the eruption on an 86-second step. Between them
+the existing ambient events can produce a single bomb, a rockfall, a meteor, a gust of embers,
+a jet, an isolated strike, an overturning lava lake or a new pour. No event needs a new gameplay
+subscription. The effects share the existing particle pools and flash limits. Reduced motion
+holds the view steady, removes heat shimmer, slows the clouds and damps the pressure crest.
+
+### Rendering and checks
+
+- The foreground and river ledges share one static mesh and one material. Building them in
+  groups lets the existing loading budget yield between groups. The lower tiers omit small
+  fragments while keeping the main formations. The terrain and rocks are procedural so they
+  fit the same seeded channels and heights. The existing tree assets stay in place.
+- The [theme icon](../src/themes/pyrestorm/pyrestorm-theme-icon.png) is a direct square
+  capture through the icon lens. Its AVIF, runtime manifest and Odyssey colour row were rebaked.
+- The [solo board](pyrestorm-captures/dec-solo-perfect.jpg) was populated by hard drops.
+  Four-line and perfect-clear effects were triggered directly on the live theme to compare
+  the same stack. The [portrait check](pyrestorm-captures/dec-tall.jpg) used a desktop browser
+  with a 430 × 860 viewport.
+- Reproduce in the playground with `?effect=pyrestorm&maxFps=30&t=10`. Add
+  `&event=clear&lines=3&eventAge=.8` or `&watch=3&phase=1&event=perfect&eventAge=.8`.
+  Use `&watch=3&combo=7&b2b=3&event=release&eventAge=.28` for the chain break.
+  Remove `t` and use `&demo=1` for live play.
+- Verified the final dusk and perfect-clear frames in an isolated Chrome DevTools session on
+  WebGPU. Both consoles were clean. Also checked WebGL2, Minimal and Low, an ultrawide view,
+  reduced motion and a live High demo capped at 30 fps. The desktop uses an NVIDIA Blackwell GPU.
+  The playground registry was limited to Pyrestorm for the final captures because an unrelated
+  study had a broken import. No changes were made to that study or to the shared registry.
+- All 669 tests across 17 selected suites passed, including shader checks, theme lifecycle,
+  the icon encodings and the Odyssey palette. Type checking, dependency boundaries, theme
+  lifecycle and the palette audit passed. Theme ESLint reported only line-length warnings.
+- This is a visual and functional check. The machine was shared. No comparative GPU budget or
+  uncapped frame rate is claimed. Integrated graphics, a physical phone, local multiplayer and
+  an hour-long run remain untested in this pass.

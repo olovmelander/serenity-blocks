@@ -49,6 +49,7 @@ import {
     haClearLightLive,
     haFresnel,
     haHash21,
+    haLimitLight,
     haLockLight,
     haPart,
     haPulseLight,
@@ -58,9 +59,9 @@ import {
 
 /** Per stone kind: how its colour departs from the palette's sandstone. */
 const KIND_TINT = [
-    [1.0, 1.0, 1.0], // wall
+    [0.59, 0.68, 0.85], // wall
     [1.14, 1.11, 1.05], // paving
-    [1.46, 1.42, 1.34], // trim
+    [1.42, 1.18, 0.85], // trim
     [2.2, 1.5, 0.52], // gold
     [0.7, 0.71, 0.68], // footing
     [0.56, 0.64, 0.74], // monolith
@@ -172,8 +173,29 @@ export function createStoneMaterial(u, opts = {}) {
         const pool = float(1.0).div(sd.mul(sd).add(1.0));
         const run = haPulseLight(u, float(0.0), float(LEY_A.head).sub(sz)).mul(u.pulsesLive);
         own.addAssign(u.ley.mul(awake.mul(0.6).add(run.w.mul(1.6))).add(run.rgb.mul(2.6)).mul(pool.mul(pool)).mul(onDeck));
-        const lit = sun.add(sky.mul(0.95)).add(bounce.mul(1.5)).add(own.mul(u.breath)).mul(albedo)
+        const lit = sun.add(sky.mul(0.87)).add(bounce.mul(1.25))
+            .add(haLimitLight(own, 0.5, 1.6).mul(u.breath)).mul(albedo)
             .toVar();
+        // Recessed flutes and a gilt chevron frieze under each cornice. Work in site
+        // metres so the relief runs continuously across masonry joints.
+        const course = mod(p.y.sub(SITE.pyramid.plinth), SITE.pyramid.tierHeight);
+        const band = float(SITE.pyramid.tierHeight).sub(course);
+        const repeat = abs(fract(sx.div(6.6).add(0.5)).sub(0.5)).mul(2);
+        const facade = wall.mul(float(1).sub(smoothstep(0.2, 0.6, data.y))).mul(smoothstep(9.5, 12, abs(sx)))
+            .mul(smoothstep(8.0, 12.0, sz)).mul(smoothstep(2.0, 4.0, p.y));
+        const trim = vec3(0.65, 0.31, 0.085).mul(u.breath.mul(0.55).add(0.45));
+        const grooveShade = smoothstep(0.62, 0.87, repeat).mul(0.36).add(haBell(band.sub(1.9).div(1.6)).mul(0.55));
+        lit.mulAssign(float(1).sub(facade.mul(grooveShade)));
+        const chevron = haBell(abs(band.sub(2.1)).add(repeat.mul(2.1)).sub(1.05).div(0.34)).mul(0.68);
+        const ledge = haBell(band.sub(0.94).div(0.41)).mul(0.74)
+            .add(haBell(band.sub(2.1).div(0.3)).mul(smoothstep(0.6, 0.84, repeat)).mul(0.38));
+        lit.addAssign(trim.mul(chevron.add(ledge)).mul(facade));
+        // A fast hand runs cool light up the courses. In fever the travelling
+        // line picks out the gold diamonds on the way to the apex.
+        const sweep = fract(p.y.mul(0.011).sub(u.spin.mul(0.082)));
+        const chase = haBell(sweep.sub(0.5).mul(4.5));
+        const inlay = ledge.mul(u.tempo.x).add(chevron.mul(u.tempo.y).mul(2.2));
+        lit.addAssign(mix(u.crystal, vec3(1.6, 0.64, 0.18), u.tempo.y).mul(chase).mul(inlay).mul(facade));
 
         // Gold and polished stone answer the sky and the sun.
         const V = normalize(p.sub(cameraPosition));
@@ -239,9 +261,17 @@ export function createLeyMaterial(u) {
         const veilGain = float(0.5).add(sill.mul(1.6)).add(rise.mul(fine).mul(2.4)).mul(u.power.mul(1.3).add(1.0))
             .add(pulse.w.mul(2.0))
             .add(clear.w.mul(0.8));
-        const veil = mix(u.ley, vec3(1.0), sill.mul(0.3)).mul(veilGain).add(pulse.rgb.mul(5.0)).add(clear.rgb.mul(1.5))
-            .mul(frame.mul(0.85).add(0.15));
-        const col = mix(mix(line, veil, isVeil), rune, isRune).mul(u.breath);
+        // A floating lozenge in the recessed gate, framed by nested brass inlays.
+        const q = abs(st.sub(vec2(0.5, 0.53))).mul(2);
+        const diamond = q.x.add(q.y.mul(1.08));
+        const bezel = haBell(max(q.x, q.y).sub(0.9).div(0.085));
+        const filigree = haBell(diamond.sub(0.75).div(0.11)).add(bezel);
+        const eye = float(1).sub(smoothstep(0.24, 0.36, q.x.mul(1.7).add(q.y)));
+        const portal = u.ley.mul(veilGain.mul(0.47)).add(pulse.rgb.mul(1.6)).add(clear.rgb);
+        const veil = haLimitLight(portal, 0.8, 2.1).mul(frame)
+            .mul(eye.add(haBell(diamond.sub(0.56).div(0.09))).add(0.14))
+            .add(vec3(1.0, 0.52, 0.17).mul(filigree));
+        const col = haLimitLight(mix(mix(line, veil, isVeil), rune, isRune), 1.4, 3.9).mul(u.breath);
         return vec4(haAtmosphere(u, col, p), 1.0);
     })();
     return material;
