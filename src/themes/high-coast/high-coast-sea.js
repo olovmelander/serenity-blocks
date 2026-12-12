@@ -114,7 +114,7 @@ export const glintLobe = /* @__PURE__ */ Fn(([slope, variance, V, L]) => {
     const H = normalize(L.add(V)).toVar();
     const want = H.xz.negate().div(max(H.y, 0.08));
     const miss = want.sub(slope);
-    const s2 = max(variance, GLINT_FLOOR);
+    const s2 = max(variance, GLINT_FLOOR).toVar();
     const share = exp(dot(miss, miss).div(s2.mul(-2.0))).div(s2.mul(6.2832));
     const h2 = H.y.max(0.35).mul(H.y.max(0.35));
     const geometry = float(1.0).div(max(V.y, 0.045).mul(4.0).mul(h2.mul(h2)));
@@ -129,6 +129,22 @@ export const glintLobe = /* @__PURE__ */ Fn(([slope, variance, V, L]) => {
     inputs: [
         { name: 'slope', type: 'vec2' }, { name: 'variance', type: 'float' }, { name: 'V', type: 'vec3' },
         { name: 'L', type: 'vec3' },
+    ],
+});
+
+// The same five ripple trains are visible at different scales. Share the phase and
+// filter calculation so both shader backends emit it just once.
+const ripple = /* @__PURE__ */ Fn(([p, clock, footprint, wind, train, weights]) => {
+    const seen = smoothstep(weights.x, weights.y, footprint).oneMinus();
+    const phase = dot(p, train.xy).mul(train.z).sub(clock.mul(train.w)).add(wind.mul(weights.w));
+    const variance = seen.oneMinus().mul(weights.z.mul(weights.z)).mul(0.5);
+    return vec3(train.xy.mul(cos(phase).mul(weights.z).mul(seen)), variance);
+}).setLayout({
+    name: 'hc_ripple',
+    type: 'vec3',
+    inputs: [
+        { name: 'p', type: 'vec2' }, { name: 'clock', type: 'float' }, { name: 'footprint', type: 'float' },
+        { name: 'wind', type: 'float' }, { name: 'train', type: 'vec4' }, { name: 'weights', type: 'vec4' },
     ],
 });
 
@@ -185,8 +201,12 @@ export function createSea(u, t, tier) {
         // ── Where the wind is: patches of breeze and calm drifting over the bay, sheltered water
         // in the lee of the shores, the gusts gameplay sends, the calm of a perfect clear ──
         const here = fieldWeights(xz);
-        const ground = landAt(t.fields, xz, here).toVar();
-        const depth = u.sea.sub(ground.x).toVar();
+        const depth = u.sea.sub(heightAt(t.fields, xz, here)).toVar();
+        // Wind-combed facets: neighbouring slivers share a wavelet while light breaks
+        // across the ripples. One reading also breaks up the beacon's path.
+        const glintDrift = vec2(time.mul(0.008), time.mul(-0.023));
+        const facets = texture(t.noise, xz.mul(vec2(0.008, 0.016)).add(glintDrift)).gb.toVar();
+        const flicker = smoothstep(0.4, 0.7, facets.x.mul(0.57).add(facets.y.mul(0.43))).toVar();
         const drift = vec2(time.mul(1.1), time.mul(-0.7));
         const patchA = texture(t.noise, xz.add(drift.mul(12.0)).div(2600.0)).r;
         const patchB = texture(t.noise, xz.sub(drift.mul(7.0)).div(900.0).add(vec2(0.3, 0.6))).g;
@@ -309,7 +329,8 @@ export function createSea(u, t, tier) {
         const glass = u.calm.mul(float(1.0).sub(smoothstep(u.calmFront.sub(400.0), u.calmFront, dist)))
             .mul(float(1.0).sub(smoothstep(u.calmReach.mul(0.8), u.calmReach, fromBay)))
             .toVar();
-        const amp = breeze.add(gust.mul(3.4)).mul(float(1.0).sub(glass.mul(0.97))).toVar();
+        const amp = breeze.mul(0.79).add(0.38).add(gust.mul(2.4)).mul(float(1.0).sub(glass.mul(0.97)))
+            .toVar();
         // On the glass, fish rise: fine rings open here and there and are gone.
         If(glass.greaterThan(0.02), () => {
             const cellAt = xz.div(150.0);
@@ -343,27 +364,34 @@ export function createSea(u, t, tier) {
         for (let i = 0; i < rippleCount; i += 1) {
             const row = RIPPLES[i];
             const L = (2 * Math.PI) / row[2];
-            const seen = float(1.0).sub(smoothstep(L * 0.12, L * 0.45, foot));
-            const theta = dot(xz, vec2(row[0], row[1])).mul(row[2]).sub(time.mul(row[3])).add(warp.mul(1 + i * 0.35));
-            const s = row[4] * 0.75;
-            slope.addAssign(vec2(row[0], row[1]).mul(cos(theta).mul(s).mul(seen)));
-            variance.addAssign(float(0.5 * s * s).mul(float(1.0).sub(seen)));
+            const train = ripple(
+                xz,
+                time,
+                foot,
+                warp,
+                vec4(row[0], row[1], row[2], row[3]),
+                vec4(L * 0.12, L * 0.45, row[4] * 0.75, 1 + i * 0.35),
+            ).toVar();
+            slope.addAssign(train.xy);
+            variance.addAssign(train.z);
         }
-        const tiles = [11.0, 3.4, 0.9];
-        const drifts = [vec2(0.13, -0.21), vec2(-0.27, -0.36), vec2(0.5, -0.62)];
+        // At this height a pixel covers several metres downrange. Keep visible capillary
+        // bands across the glancing view and filter the short ones into the lobe.
+        const tiles = [174.0, 62.0, 18.0];
+        const drifts = [vec2(0.009, -0.012), vec2(-0.018, -0.023), vec2(0.039, -0.064)];
         for (let i = 0; i < Math.min(3, tier.rippleNoise); i += 1) {
             const tile = tiles[i];
-            const at = xz.div(tile).add(drifts[i].mul(time)).add(vec2(i * 0.37, i * 0.71));
-            const s = texture(t.noise, at).rg.sub(0.5).mul(0.15);
+            const at = xz.mul(vec2(0.84, 1.91)).div(tile).add(drifts[i].mul(time)).add(vec2(i * 0.37, i * 0.71));
+            const s = texture(t.noise, at).rg.sub(0.5).mul(0.195);
             const seen = float(1.0).sub(smoothstep(tile / 60, tile / 5, foot));
             slope.addAssign(s.mul(seen));
             variance.addAssign(float(0.0016).mul(float(1.0).sub(seen)));
         }
         // A released chain's swell: long crests running in from the open sea.
         If(u.swell.x.greaterThan(0.001), () => {
-            const sw = dot(xz, vec2(-0.34, 0.94)).mul(0.11).sub(time.mul(1.25));
+            const sw = dist.mul(0.083).add(time.mul(1.48)).add(warp.mul(0.34));
             const band = exp(dist.sub(u.swell.y).div(260.0).mul(dist.sub(u.swell.y).div(260.0)).negate());
-            slope.addAssign(vec2(-0.34, 0.94).mul(cos(sw).mul(0.17).mul(u.swell.x).mul(band.mul(0.7).add(0.3))));
+            slope.addAssign(vec2(-0.12, 0.98).mul(cos(sw).mul(0.092).mul(u.swell.x).mul(band.mul(0.88).add(0.12))));
         });
         slope.mulAssign(amp);
         slope.addAssign(ringSlope);
@@ -479,14 +507,15 @@ export function createSea(u, t, tier) {
         // ── The sun's road ──
         const lobe = glintLobe(slope, variance, V, u.sunDir).mul(u.sunUp).mul(clouds);
         // (Its core rolls off: a calm sea's image of the sun stays a shape, not a slab of white.)
-        const road = lobe.div(lobe.mul(0.05).add(1.0));
-        water.addAssign(u.sun.mul(road).mul(0.55));
+        const road = lobe.div(lobe.mul(0.19).add(1.0));
+        const shards = flicker.mul(flicker).mul(0.71).add(0.033);
+        water.addAssign(u.sun.mul(road).mul(shards));
         // ── The lighthouse's road: while its lantern burns, its light lies on the water toward
         // the eye as the sun's does, a thin warm column under the tower ──
         If(u.beacon.y.greaterThan(0.01), () => {
             const toLamp = u.lantern.sub(P);
             const lamp = glintLobe(slope, variance.add(0.0012), V, normalize(toLamp));
-            const lampRoad = lamp.div(lamp.mul(0.08).add(1.0));
+            const lampRoad = lamp.div(lamp.mul(0.16).add(1.0)).mul(flicker.add(0.09));
             // (Its strength falls with the water's distance from the tower, gently: it is a lens.)
             const reach = float(1.0).div(float(1.0).add(length(toLamp).div(3500.0)));
             water.addAssign(vec3(1.0, 0.8, 0.5).mul(lampRoad).mul(u.beacon.y).mul(reach)
@@ -509,9 +538,10 @@ export function createSea(u, t, tier) {
             // the halfway vector, a wider spread than the road itself (the stray flashes beside it).
             const half = normalize(u.sunDir.add(V)).toVar();
             const miss = half.xz.negate().div(max(half.y, 0.08)).sub(slope);
-            const odds = exp(dot(miss, miss).div(max(variance, GLINT_FLOOR).mul(-9.0)));
-            const lit = step(float(1.0).sub(odds.mul(0.8)), seed.x).mul(glint).mul(u.sunUp).mul(clouds);
-            water.addAssign(u.sun.mul(lit).mul(2.4));
+            const odds = exp(dot(miss, miss).div(max(variance, GLINT_FLOOR).mul(-8.0))).toVar();
+            const chance = odds.mul(0.8).add(u.sunDir.y.max(0).mul(0.012));
+            const lit = step(float(1.0).sub(chance), seed.x).mul(glint).mul(u.sunUp).mul(clouds);
+            water.addAssign(u.sun.mul(lit).mul(odds.mul(3.46).add(0.14)));
         }
         // ── A gust's patch, a ring's crests, a whirl's arms: the ruffled water darkens, a thread of
         // light runs along each crest and the glints there flash in the event's own colour ──
@@ -528,6 +558,7 @@ export function createSea(u, t, tier) {
         const lapping = sin(time.mul(1.3).add(hcLuma(texture(t.noise, xz.div(31.0)).rgb).mul(18.0))).mul(0.5).add(0.5);
         const fresh = u.drain.mul(1.4);
         const swellSurf = u.swell.x.mul(exp(dist.sub(u.swell.y).div(220.0).mul(dist.sub(u.swell.y).div(220.0)).negate()));
+        water.addAssign(vec3(0.18, 0.57, 0.68).mul(swellSurf).mul(warp.mul(0.09)));
         const reachFoam = float(0.35).add(lapping.mul(0.25)).add(fresh.mul(1.2)).add(swellSurf.mul(2.4))
             .add(fresh.add(swellSurf).mul(foot).mul(0.35));
         const churn = texture(t.noise, xz.div(2.3).add(vec2(time.mul(0.05), 0.0))).toVar();

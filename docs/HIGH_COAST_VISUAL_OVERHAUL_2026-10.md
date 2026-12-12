@@ -1,5 +1,7 @@
 # High Coast — a new theme in Mountain's place (2026-10-13)
 
+[December 2026 visual audit and verification](HIGH_COAST_VISUAL_AUDIT_2026-12.md) · [Screenshot gallery](high-coast-overhaul/december/index.html)
+
 The owner asked for the Mountain theme (a legacy DOM/CSS theme: three canvas ridges, a CSS sky
 gradient) to be replaced by a new theme called **High Coast**, built from scratch on three r186.1
 as "a visual masterpiece with amazing lock piece and combo effects", from `main`, with a photo of

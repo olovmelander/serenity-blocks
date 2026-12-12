@@ -32,6 +32,7 @@ import {
     vec3,
     vec4,
 } from 'three/tsl';
+import { coastalGeometry } from './high-coast-wildlife.js';
 import { Swell } from '../shared/swell.js';
 import { EYE, mulberry32, smooth } from './high-coast-core.js';
 import { aerial, airClarity } from './high-coast-light.js';
@@ -45,7 +46,7 @@ export function gullRounds(count = 18, seed = 0x6011) {
     // on either side of the card (the ones over the far bay are a pixel or two). Listed first, so
     // every tier has them.
     const centres = [
-        [-45, -120, 112], [62, -150, 118], [-22, -195, 104],
+        [-31, -95, 134], [51, -119, 134], [-33, -172, 115],
         [-150, -700, 18], [300, -700, 18], [80, -1100, 18], [600, -1300, 18], [-300, -1300, 18], [250, -500, 18],
     ];
     for (let i = 0; i < count; i++) {
@@ -64,27 +65,9 @@ export function gullRounds(count = 18, seed = 0x6011) {
     return out;
 }
 
-/** A gull: two bent wings and a body, unit span (1.3 m in the world). */
-function gullGeometry() {
-    const v = [
-        // left wing: inner panel, outer panel
-        0, 0, 0, -0.32, 0.04, -0.06, -0.32, 0.04, 0.08,
-        -0.32, 0.04, -0.06, -0.65, -0.03, -0.02, -0.32, 0.04, 0.08,
-        // right wing
-        0, 0, 0, 0.32, 0.04, 0.08, 0.32, 0.04, -0.06,
-        0.32, 0.04, -0.06, 0.32, 0.04, 0.08, 0.65, -0.03, -0.02,
-        // body
-        0, 0, -0.18, -0.04, 0, 0.2, 0.04, 0, 0.2,
-    ];
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
-    g.computeVertexNormals();
-    return g;
-}
-
 export function createLife(u, t, tier, lantern) {
     const rounds = gullRounds([8, 12, 18][Math.min(2, Math.max(0, tier.props))]);
-    const gullGeo = gullGeometry();
+    const gullGeo = coastalGeometry('gull');
     const flap = new Float32Array(rounds.length * 4);
     const flapAttr = new THREE.InstancedBufferAttribute(flap, 4).setUsage(THREE.DynamicDrawUsage);
     gullGeo.setAttribute('aFlap', flapAttr);
@@ -98,14 +81,20 @@ export function createLife(u, t, tier, lantern) {
         // out along the wing a vertex lies is read from the bird itself: positionLocal already holds
         // the instance matrix, so its x is metres across the bay (read as a wing, it threw every
         // bird tens of metres apart: the gulls drew as nothing).
-        const tip = positionGeometry.x.abs().mul(1.6);
-        const beat = sin(u.time.mul(7.0).add(fl.y.mul(40.0))).mul(fl.x).mul(tip).mul(0.35);
-        return vec3(p.x, p.y.add(beat), p.z);
+        const span = positionGeometry.x.abs();
+        const tip = smoothstep(0.05, 0.76, span);
+        const cycle = u.time.mul(fl.y.mul(3.0).add(9.0)).add(fl.y.mul(40.0));
+        // Wrist leads, swept primaries follow. The body rides a little in counterphase.
+        const beat = sin(cycle.sub(tip.mul(0.86))).mul(tip.mul(0.51)).sub(sin(cycle).mul(0.036));
+        return p.add(vec3(0.0, beat.mul(fl.x), 0.0));
     })();
     gullMat.colorNode = Fn(() => {
         const P = positionWorld;
         const n = normalize(normalWorld);
-        const albedo = vec3(0.7, 0.7, 0.68);
+        const region = attribute('aRegion', 'float');
+        const mantle = mix(vec3(0.92, 0.9, 0.83), vec3(0.38, 0.45, 0.51), region.clamp(0, 1));
+        const primary = mix(mantle, vec3(0.016, 0.024, 0.046), smoothstep(1.1, 1.65, region));
+        const albedo = mix(primary, vec3(0.9, 0.42, 0.06), smoothstep(2.2, 2.8, region));
         const lit = albedo.mul(u.sun.mul(dot(n, u.sunDir).abs().mul(0.6).add(0.25)).mul(u.sunUp).add(u.fill.mul(1.1)));
         return vec4(aerial(u, P, lit), 1.0);
     })();
@@ -125,7 +114,10 @@ export function createLife(u, t, tier, lantern) {
     glowMat.colorNode = Fn(() => {
         const st = uv().sub(0.5).mul(2.0);
         const r2 = st.dot(st);
-        const core = exp(r2.mul(-90.0)).mul(5.0).add(exp(r2.mul(-12.0)).mul(1.1)).add(exp(r2.mul(-3.0)).mul(0.18));
+        const star = exp(st.y.abs().mul(-82)).mul(exp(st.x.abs().mul(-3.8)));
+        const core = exp(r2.mul(-132)).mul(6.5).add(exp(r2.mul(-17)).mul(0.94))
+            .add(exp(r2.mul(-4.2)).mul(0.16))
+            .add(star.mul(1.75));
         const clarity = airClarity(u, positionWorld);
         return vec4(vec3(1.0, 0.86, 0.6).mul(core).mul(u.beacon.y.max(0.0)).mul(clarity.mul(0.7).add(0.3)), 1.0);
     })();
@@ -147,14 +139,15 @@ export function createLife(u, t, tier, lantern) {
         const st = uv();
         const across = st.y.sub(0.5).mul(2.0);
         // A soft shaft: brightest by the lantern, dying away in the haze along its length.
-        const core = exp(across.mul(across).mul(-3.5));
-        const fade = exp(st.x.mul(-2.6)).mul(smoothstep(0.0, 0.03, st.x));
+        const lobes = across.abs().sub(0.38);
+        const core = exp(across.mul(across).mul(-4.2)).add(exp(lobes.mul(lobes).mul(-62)).mul(0.62));
+        const fade = exp(st.x.mul(-1.85)).mul(smoothstep(0.0, 0.017, st.x)).mul(smoothstep(0.58, 1, st.x).oneMinus());
         // Seen in the haze: stronger the more air the hour holds and the darker the sky.
         const air = u.hazeDensity.mul(0.5).add(u.mistDensity).add(0.3).mul(float(1.0).sub(u.day.mul(0.7)));
         return vec4(vec3(1.0, 0.88, 0.66).mul(core).mul(fade).mul(air)
             .mul(u.beacon.x)
             .mul(beamAcross)
-            .mul(1.0), 1.0);
+            .mul(1.45), 1.0);
     })();
     const beam = new THREE.Mesh(beamGeo, beamMat);
     beam.name = 'HighCoastLanternBeam';
@@ -201,21 +194,23 @@ export function createLife(u, t, tier, lantern) {
             state.gather = (state.gather || 0) + (asked - (state.gather || 0)) * (1 - Math.exp(-0.8 * dt));
             const { gather } = state;
             rounds.forEach((g, i) => {
-                const a = g.phase + time * g.w;
-                const r = g.r * (1 + lift * 0.8) * (1 - gather * 0.35);
+                const a = g.phase + time * g.w * (g.h > 60 ? 0.71 : 0.43);
+                const r = g.r * (1 + lift * (g.h > 60 ? 0.22 : 0.8)) * (1 - gather * 0.35);
                 const cx = g.x + (60 - g.x) * gather * 0.45;
                 const cz = g.z + (-650 - g.z) * gather * 0.45;
-                pos.set(cx + Math.cos(a) * r, sea + g.h * (1 - gather * 0.4) + lift * (40 + 60 * g.seed) + Math.sin(time * 0.3 + g.seed * 9) * 3, cz + Math.sin(a) * r);
+                const climb = lift * (g.h > 60 ? 11 + 12 * g.seed : 40 + 60 * g.seed);
+                const height = sea + g.h * (1 - gather * 0.4) + climb + Math.sin(time * 0.3 + g.seed * 9) * 3;
+                pos.set(cx + Math.cos(a) * r, height, cz + Math.sin(a) * r);
                 // Heading along the circle; banked into the turn.
-                const heading = Math.atan2(-Math.sin(a) * Math.sign(g.w), -Math.cos(a) * Math.sign(g.w));
-                e.set(0, heading, -0.35 * Math.sign(g.w), 'YXZ');
+                const heading = Math.atan2(Math.sin(a) * Math.sign(g.w), -Math.cos(a) * Math.sign(g.w));
+                e.set(0, heading, Math.sign(g.w) * (0.32 + 0.17 * Math.cos(a * 2)), 'YXZ');
                 q.setFromEuler(e);
                 sc.setScalar(1.3);
                 m.compose(pos, q, sc);
                 gulls.setMatrixAt(i, m);
                 // Flapping in bouts, and hard while startled.
                 const bout = Math.max(0, Math.sin(time * 0.45 + g.seed * 20)) ** 3;
-                flap.set([Math.min(1, bout + lift * 1.5), g.seed, 0, 0], i * 4);
+                flap.set([Math.min(1, bout + lift * 1.5) * motion, g.seed, 0, 0], i * 4);
             });
             gulls.instanceMatrix.needsUpdate = true;
             flapAttr.needsUpdate = true;
@@ -234,9 +229,9 @@ export function createLife(u, t, tier, lantern) {
                 const dist = eye.distanceTo(lantern);
                 glow.position.copy(lantern);
                 glow.quaternion.copy(world?._camera?.quaternion || glow.quaternion);
-                glow.scale.setScalar(dist * 0.028);
+                glow.scale.setScalar(dist * (0.027 + 0.035 * beacon));
                 // The beam sweeps round (a constant pace) while the run is back-to-back.
-                const sweep = time * 0.9;
+                const sweep = time * 0.74 * u.motion.value;
                 dir.set(Math.sin(sweep), -0.012, -Math.cos(sweep)).normalize();
                 end.copy(lantern).addScaledVector(dir, 2600);
                 toEye.subVectors(eye, lantern);
@@ -244,7 +239,7 @@ export function createLife(u, t, tier, lantern) {
                 beamAcross.value = 1 - smooth(0.45, 0.85, facing);
                 side.crossVectors(dir, toEye).normalize();
                 const w0 = 6;
-                const w1 = 150;
+                const w1 = 210;
                 beamPos.set([
                     lantern.x - side.x * w0, lantern.y - side.y * w0, lantern.z - side.z * w0,
                     lantern.x + side.x * w0, lantern.y + side.y * w0, lantern.z + side.z * w0,

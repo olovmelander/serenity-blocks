@@ -76,6 +76,73 @@ afterAll(() => {
     vi.restoreAllMocks();
 });
 
+describe('High Coast reflected light and spray', () => {
+    it('defers the water searches for the skips and gives each line count its own silhouette', () => {
+        const { world } = shared;
+        const sizes = [1, 2, 3].map((lines) => {
+            begin(shared);
+            const work = world.marchWork;
+            world.onClear({ lines, rowCodes: [2, 3, 5] });
+            expect(world.marchWork).toBe(work);
+            stepTo(shared, START + 0.4);
+            return motesOf(world, MOTE_KIND.glint);
+        });
+        expect(sizes[0]).toBeGreaterThan(0);
+        expect(sizes[1]).toBeGreaterThan(sizes[0]);
+        expect(sizes[2]).toBeGreaterThan(sizes[1]);
+        begin(shared);
+        world.onClear({ lines: 1, cascade: 4 });
+        stepTo(shared, START + 0.4);
+        expect(motesOf(world, MOTE_KIND.glint)).toBeGreaterThan(sizes[0]);
+    });
+
+    it('layers a quad and a chain, carries both across a rebuild, then yields to the bow', () => {
+        const { world } = shared;
+        begin(shared);
+        world.onClear({ lines: 4, combo: 5 });
+        stepTo(shared, START + 1);
+        const before = world.u.lights.value.clone();
+        expect(before.x).toBeGreaterThan(0);
+        expect(before.w).toBeGreaterThan(0);
+        expect(before.y + before.z).toBe(0);
+        const saved = world.exportSessionState();
+        begin(shared);
+        expect(world.u.lights.value.length()).toBe(0);
+        world.importSessionState(saved);
+        world.update({ time: START + 1, delta: 0 });
+        expect(world.u.lights.value.clone().sub(before).length()).toBeLessThan(1e-5);
+        world.onPerfect();
+        stepTo(shared, START + 3);
+        const peak = world.u.lights.value;
+        expect(peak.y).toBeGreaterThan(peak.x + peak.z + peak.w);
+        stepTo(shared, START + 25, 0.2);
+        expect(peak.length()).toBeLessThan(0.01);
+    });
+
+    it('dims a level change in reduced motion and sends a released chain back toward the shore', () => {
+        const { world } = shared;
+        const passage = (reduced) => {
+            begin(shared);
+            world.setReducedMotion(reduced);
+            world.levelUp(2);
+            stepTo(shared, START + 2);
+            return world.u.lights.value.z;
+        };
+        const dim = passage(true);
+        expect(dim).toBeGreaterThan(0);
+        expect(passage(false)).toBeGreaterThan(dim);
+        begin(shared);
+        world.onCombo(6);
+        world.onCombo(0);
+        stepTo(shared, START + 0.6);
+        const far = world.u.swell.value.y;
+        stepTo(shared, START + 2.3);
+        expect(world.u.swell.value.y).toBeLessThan(far);
+        expect(world.u.swell.value.x).toBeGreaterThan(0);
+        expect(world.u.lights.value.w).toBe(0);
+    });
+});
+
 describe('High Coast events: rings on the water', () => {
     it('opens a ring where a lock touches the water, in the piece\'s colour lifted off the dark', () => {
         const { world } = shared;

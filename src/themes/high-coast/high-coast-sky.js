@@ -31,6 +31,7 @@ import {
     vec4,
 } from 'three/tsl';
 import { CLOUD_BASE, skyColour, sunGlow } from './high-coast-light.js';
+import { createHalo } from './high-coast-halo.js';
 import { hcHash21, hcHash22 } from './high-coast-tsl.js';
 
 export const SKY_RADIUS = 60000;
@@ -56,17 +57,26 @@ export function createSky(u, t, tier) {
         const sky = skyColour(u, dir).toVar();
         const mu = dot(dir, u.sunDir).toVar();
 
+        // A cooler vault over a warm belt. With the low sun, long blue shadows
+        // travel up into the cloud deck as the fire retreats to the horizon.
+        const lift = smoothstep(0.012, 0.32, dir.y);
+        const low = smoothstep(0.38, 0.02, u.sunDir.y);
+        const clear = smoothstep(0.9998, 0.977, mu);
+        sky.assign(mix(sky, u.zenith.mul(1.28), lift.mul(low).mul(clear).mul(0.91)));
+        const gold = exp(dir.y.sub(0.035).abs().mul(-20.0)).mul(low);
+        sky.addAssign(u.glow.mul(gold).mul(0.25));
+
         // ── Stars in the light night: only the brightest show through the summer twilight ──
         If(u.stars.greaterThan(0.01).and(dir.y.greaterThan(-0.02)), () => {
-            const q = dir.mul(150.0);
+            const q = dir.mul(182.0);
             const cell = floor(q);
             const h = hcHash21(cell.xy.add(cell.z.mul(17.31)));
             const jitter = vec3(hcHash22(cell.xz.add(3.7)), h).mul(0.56).add(0.22);
             const d = length(q.sub(cell.add(jitter)));
-            const bright = smoothstep(0.93, 1.0, h).mul(exp(d.mul(d).mul(-40.0)));
-            const height = smoothstep(0.05, 0.4, dir.y);
+            const bright = smoothstep(0.87, 1.0, h).mul(exp(d.mul(d).mul(-31.0)));
+            const height = smoothstep(0.025, 0.19, dir.y);
             sky.addAssign(vec3(0.9, 0.92, 1.0).mul(bright).mul(u.stars).mul(height)
-                .mul(0.9));
+                .mul(2.25));
         });
 
         // ── Noctilucent cloud: the light night's own sky. Ice at the edge of space still stands
@@ -93,7 +103,7 @@ export function createSky(u, t, tier) {
             // Silver-blue over the rose of the afterglow: it takes the sky's place, it is not a
             // light added to it (added, it turned the pink to white).
             const shine = sheet.mul(window).mul(u.nightShine).clamp(0.0, 1.0);
-            sky.assign(mix(sky, vec3(0.3, 0.52, 0.86).mul(u.fill.y.mul(4.0).add(0.45)), shine.mul(0.85)));
+            sky.assign(mix(sky, vec3(0.3, 0.52, 0.86).mul(u.fill.y.mul(4.0).add(0.45)), shine.mul(0.55)));
         });
 
         // ── The cumulus deck overhead ──
@@ -111,7 +121,7 @@ export function createSky(u, t, tier) {
                 const d2 = deckDensity(u, t.noise, p.add(toward.mul(1600.0)));
                 const shade = clamp(d1.mul(0.55).add(d2.mul(0.45)).sub(dens.mul(0.25)), 0.0, 1.0);
                 const lit = float(1.0).sub(shade.mul(0.85));
-                const base = mix(u.cloudShade, u.cloudLit, lit);
+                const base = mix(u.cloudShade.mul(0.74), u.cloudLit, lit.mul(0.76));
                 const rim = sunGlow(mu).mul(float(1.0).sub(dens).mul(dens).mul(4.0)).mul(u.glow).mul(0.9);
                 const col = base.add(rim);
                 // Low in the sky a flat deck draws dashes: the banks hold the horizon instead.
@@ -133,17 +143,33 @@ export function createSky(u, t, tier) {
                 sky.assign(mix(sky, col, c.mul(fade)));
             });
         }
+        // A shower passing beyond the headlands. Streaks lean with the wind,
+        // disappear over the horizon and gather into cloud above.
+        if (tier.clouds > 1) {
+            If(u.weather.y.greaterThan(0.001), () => {
+                const slant = dir.x.add(dir.y.mul(0.24)).add(u.wind.x.mul(0.00006));
+                const fall = vec2(slant, dir.y.mul(0.18)).toVar();
+                const veil = texture(t.noise, fall.mul(0.49)).r;
+                const rain = texture(t.noise, fall.mul(vec2(3.2, 0.72))).b;
+                const edge = smoothstep(0.33, 0.62, veil.add(rain.mul(0.1)));
+                const air = mix(u.haze.mul(0.75), u.cloudShade.mul(0.62), smoothstep(0.0, 0.15, dir.y));
+                sky.assign(mix(sky, air, edge.mul(u.weather.y).mul(rain.mul(0.24).add(0.62))));
+            });
+        }
         return vec4(sky, 1.0);
     })();
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'HighCoastSky';
     mesh.frustumCulled = false;
     mesh.renderOrder = 10;
+    const halo = createHalo(u, t);
     return {
         mesh,
-        meshes: [mesh],
+        meshes: [mesh, halo],
         update() {},
         dispose() {
+            halo.geometry.dispose();
+            halo.material.dispose();
             geometry.dispose();
             material.dispose();
         },

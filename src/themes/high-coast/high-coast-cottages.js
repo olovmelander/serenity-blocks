@@ -485,7 +485,7 @@ export function cottageMaterial(u, t) {
         const strip = fract(lu.div(0.19));
         const boards = smoothstep(0.0, 0.1, strip).mul(smoothstep(1.0, 0.9, strip)).mul(0.14).add(0.86);
         const stain = texture(t.noise, vec2(lu.mul(0.13).add(seed.mul(7.0)), lv.mul(0.09).add(seed))).g;
-        const falu = vec3(0.27, 0.03, 0.015).mul(boards).mul(seed.mul(0.22).add(0.88)).mul(stain.mul(0.3).add(0.84))
+        const falu = vec3(0.37, 0.031, 0.016).mul(boards).mul(seed.mul(0.22).add(0.88)).mul(stain.mul(0.3).add(0.84))
             .mul(smoothstep(-0.1, 0.6, lv).mul(0.2).add(0.8));
         // Windows: two on a long wall, one in a gable and a small one in its peak (a boathouse's
         // peak has a hatch there).
@@ -573,7 +573,9 @@ export function cottageMaterial(u, t) {
         const sky = u.fill.mul(n.y.mul(0.3).add(0.7)).mul(nook);
         // The meadow throws the sun back up under the eaves and onto the walls.
         const bounce = u.bounce.mul(float(1.0).sub(n.y).mul(0.3).add(0.4)).mul(nook);
-        const lit = albedo.mul(direct.add(sky).add(bounce)).toVar();
+        // Warm light returned by the yard keeps the red on the shaded walls.
+        const yard = u.horizon.mul(0.36).mul(nook).mul(isWall);
+        const lit = albedo.mul(direct.add(sky).add(bounce).add(yard)).toVar();
         // Glass carries the sky, and the sun where it mirrors it.
         const view = normalize(P.sub(u.eye));
         const graze = float(1.0).sub(abs(dot(n, view)));
@@ -583,8 +585,10 @@ export function cottageMaterial(u, t) {
         lit.addAssign(u.fill.mul(graze.mul(graze).mul(0.5).add(0.12)).add(u.sun.mul(u.sunUp).mul(shadow).mul(m8.mul(m8).mul(m8)).mul(0.5))
             .mul(pane3).mul(isWall));
         // The windows glow when the sun is low: most rooms, not all.
-        const room = step(0.3, fract(seed.mul(7.31).add(which.mul(0.37))));
-        lit.addAssign(vec3(1.8, 1.05, 0.45).mul(pane3).mul(isWall).mul(u.lamps)
+        const threshold = fract(seed.mul(7.31).add(which.mul(0.37)));
+        const lights = u.lamps.add(u.dusk.mul(0.55)).add(u.heat.y.mul(0.38));
+        const room = smoothstep(threshold.mul(0.7), threshold.mul(0.7).add(0.22), lights);
+        lit.addAssign(vec3(3.3, 1.48, 0.38).mul(glass).mul(isWall).mul(lights.min(1.0))
             .mul(room)
             .mul(seed.mul(0.5).add(0.6)));
         return vec4(aerial(u, P, lit), 1.0);

@@ -86,15 +86,15 @@ export function skyColour(u, dir, { withSun = true } = {}) {
     // The sky's own brightening right at the horizon (looking through the most air).
     base.addAssign(u.haze.mul(exp(abs(up).mul(45.0).negate())).mul(0.22));
     // The sun's aureole, strongest low in the sky (where the light comes through the most air).
-    const glow = sunGlow(mu).mul(u.glow).mul(smoothstep(-0.12, 0.02, up)).mul(exp(e.mul(-3.5)).mul(0.5).add(0.5));
+    const glow = sunGlow(mu).mul(u.glow).mul(smoothstep(-0.12, 0.02, up)).mul(exp(e.mul(-6.5)).mul(0.78).add(0.22));
     base.addAssign(glow.mul(mix(float(1.0), float(0.45), u.day.oneMinus())));
     // The twilight wedge: the sun below the horizon still lights the band above where it set.
     const twilight = smoothstep(-0.25, 0.9, mu).mul(exp(max(up, 0.0).mul(-9.0))).mul(u.day.oneMinus());
     base.addAssign(u.glow.mul(twilight).mul(0.35));
     if (withSun) {
-        // The disc: 0.28° radius, limb darkened, only where it stands above the land's line.
+        // The disc: 0.54° apparent radius, limb darkened, only where it stands above the land's line.
         const r = max(float(1.0).sub(mu), 0.0).sqrt().mul(1.41421);
-        const cos = float(0.0048);
+        const cos = float(0.0095);
         const disc = float(1.0).sub(smoothstep(cos.mul(0.82), cos, r));
         const limb = float(0.55).add(float(0.45).mul(float(1.0).sub(r.div(cos)).clamp(0.0, 1.0).sqrt()));
         base.addAssign(u.sun.mul(disc).mul(limb).mul(9.0).mul(u.sunUp));
@@ -102,7 +102,7 @@ export function skyColour(u, dir, { withSun = true } = {}) {
         // water the sun's image is the road).
         const c2 = clamp(mu, 0.0, 1.0).pow(600.0);
         const c1 = clamp(mu, 0.0, 1.0).pow(4000.0);
-        base.addAssign(u.sun.mul(c2.mul(0.13).add(c1.mul(0.9))).mul(u.sunUp));
+        base.addAssign(u.sun.mul(c2.mul(0.12).add(c1.mul(0.34))).mul(u.sunUp));
     }
     return base;
 }

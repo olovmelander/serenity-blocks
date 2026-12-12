@@ -140,7 +140,8 @@ export class Motes {
             const forward = clamp(dot(view, u.sunDir), 0.0, 1.0);
             const f2 = forward.mul(forward);
             // (Lit from the eye's side they are white water, not sparks: a share of the sun stays.)
-            const sunlit = u.sun.mul(u.sunUp).mul(float(0.26).add(f2.mul(f2).mul(0.9))).add(u.fill.mul(0.9));
+            const sunlit = u.sun.mul(u.sunUp).mul(float(0.26).add(f2.mul(f2).mul(0.9))).add(u.fill.mul(0.9))
+                .add(vec3(0.085, 0.23, 0.32).mul(u.day.oneMinus()));
             const power = mix(mix(float(1.0), float(0.08), isKind(MOTE_KIND.mist)), float(2.6), isKind(MOTE_KIND.glint));
             const clarity = airClarity(u, c);
             const rgb = look.xyz.mul(sunlit).mul(power).mul(shape).mul(fadeIn)

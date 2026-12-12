@@ -138,6 +138,16 @@
     --sp-wall-glow: rgb(135 171 202 / 24%);
 }
 
+/* Pine shadow on the well and the High Coast's low sun on the queue and ledger. */
+:where(body:has(#high-coast-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffce99;
+    --sp-hue-rgb: 255, 206, 153;
+    --sp-wall: #628fa1;
+    --sp-wall-glow: rgb(109 184 197 / 25%);
+}
+
 /* Harvest brass at the lip of the well and a slate ledger like the distant fells. */
 :where(body:has(#grainfields-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-still-air], [data-danger], [data-stillfall]

@@ -65,8 +65,8 @@ export const CANOPY = Object.freeze({ from: 2600, to: 3600, height: 13 });
 /** Linear albedos. */
 export const ROCK = Object.freeze({
     granite: [0.24, 0.2, 0.17],
-    pink: [0.3, 0.19, 0.15],
-    fresh: [0.4, 0.17, 0.11],
+    pink: [0.315, 0.163, 0.13],
+    fresh: [0.41, 0.105, 0.065],
     grey: [0.27, 0.27, 0.26],
     pale: [0.46, 0.44, 0.4],
     mapLichen: [0.3, 0.36, 0.08],
@@ -252,7 +252,7 @@ export function cliffFace(t, xz, faceV, facing) {
     const wob = wobRead.r.sub(0.5);
     // Sheeting ledges about 9 m apart, their spacing wandering up the face and along it (at an
     // even spacing, with joints at an even spacing too, the face read as a brick wall).
-    const lv = faceV.div(9.0).add(wob.mul(0.8))
+    const lv = faceV.div(9.0).add(wob.mul(1.35))
         .add(faceV.div(23.0).add(xz.x.add(xz.y).div(170.0)).sin().mul(0.35)).toVar();
     const run = floor(lv.div(3.0));
     const fv = fract(lv);
@@ -276,13 +276,13 @@ export function cliffFace(t, xz, faceV, facing) {
     const block = hcHash21(vec2(floor(lv), floor(jx.mul(0.5)).add(floor(jz.mul(0.5)).mul(7.0))));
     // Broad stains across the face: grey where water runs often, pinker where the rock is fresh.
     const stain = wobRead.g;
-    const shade = float(1.0).add(lip.mul(0.32)).sub(undercut.mul(0.36)).sub(joint.mul(0.62))
-        .mul(block.mul(0.2).add(0.9))
-        .mul(smoothstep(0.25, 0.75, stain).mul(0.3).add(0.82));
+    const shade = float(1.0).add(lip.mul(0.18)).sub(undercut.mul(0.22)).sub(joint.mul(0.62))
+        .mul(block.mul(0.21).add(0.84))
+        .mul(smoothstep(0.25, 0.75, stain).mul(0.53).add(0.64));
     // Ink: streaks of dark crust running down from each ledge, thinning toward the next (read
     // across the face the same way: by the coordinate that runs along it).
-    const drip = (across) => texture(t.noise, vec2(across.div(3.2), faceV.div(60.0))).g;
-    const streak = smoothstep(0.58, 0.82, mix(drip(xz.x), drip(xz.y), alongX)).mul(fv.mul(0.6).add(0.4));
+    const drip = (across) => texture(t.noise, vec2(across.div(28.0), faceV.div(194.0))).g;
+    const streak = smoothstep(0.46, 0.76, mix(drip(xz.x), drip(xz.y), alongX)).mul(fv.mul(0.6).add(0.4));
     return vec3(shade, streak, block);
 }
 
@@ -341,13 +341,13 @@ function summitRock(t, xz, albedo, {
  * rosettes a few centimetres across), the heather's among them in flower. Assigns into `veg`.
  */
 function summitHeath(t, xz, veg, { footprint, near, heather }) {
-    const sprig = hcCells(xz.div(0.065)).toVar();
+    const sprig = hcCells(xz.div(0.043)).toVar();
     const room = float(1.0).sub(smoothstep(0.012, 0.04, footprint)).mul(near).toVar();
     // Each rosette lit at its tip and dark in the gaps between it and the next.
     const leaf = smoothstep(0.5, 0.1, sprig.x).mul(sprig.z.mul(0.7).add(0.55));
-    veg.mulAssign(mix(float(1.0), leaf.mul(1.5).add(0.25), room));
-    const bloom = step(0.7, sprig.z).mul(smoothstep(0.42, 0.12, sprig.x)).mul(heather).mul(room);
-    veg.assign(mix(veg, vec3(0.36, 0.1, 0.25), bloom.mul(0.8)));
+    veg.mulAssign(mix(float(1.0), leaf.mul(0.92).add(0.46), room));
+    const bloom = step(0.82, sprig.z).mul(smoothstep(0.42, 0.12, sprig.x)).mul(heather).mul(room);
+    veg.assign(mix(veg, vec3(0.36, 0.1, 0.25), bloom.mul(0.48)));
 }
 
 /**
@@ -447,6 +447,15 @@ export function landAlbedo(u, t, P, n, slope, forest, footprint, { detail = true
         // The lowest tiers: the cushions alone (two reads), no crusts, cracks or crystals.
         nearVeg.assign(smoothstep(0.25, 0.7, nearHollow(t, xz)).mul(room).mul(float(1.0).sub(steep)).mul(smoothstep(4.0, 8.0, above)));
         albedo.assign(mix(albedo, mix(c3(ROCK.crowberry), c3(ROCK.heather), 0.45), nearVeg));
+        if (summit) {
+            // Keep mineral grain and scattered lichen on the leanest tier.
+            // Two filtered samples take the place of the close cellular detail.
+            const grain = texture(t.noise, xz.div(0.94));
+            const crust = texture(t.noise, xz.div(4.5));
+            const moss = smoothstep(0.67, 0.75, crust.r.add(grain.b.mul(0.27)));
+            albedo.assign(mix(albedo, c3(ROCK.reindeer), moss.mul(close).mul(0.38)));
+            albedo.mulAssign(mix(float(1), grain.g.mul(0.57).add(crust.b.mul(0.55)).add(0.43), close));
+        }
     }
     if (summit) return vec4(albedo, 0.0);
     // ── Far cover ──
@@ -587,8 +596,8 @@ export function createLandMaterial(u, t, tier, { summit = false } = {}) {
         If(cliffy.greaterThan(0.01), () => {
             const face = cliffFace(t, xz, P.y, normalize(grad.add(vec2(1e-5, 0.0))));
             faceShade.assign(mix(float(1.0), face.x, cliffy));
-            albedo.assign(mix(albedo, albedo.mul(face.z.mul(0.3).add(0.85)), cliffy));
-            albedo.assign(mix(albedo, c3(ROCK.ink), face.y.mul(cliffy).mul(0.7).mul(smoothstep(4.0, 12.0, P.y))));
+            albedo.assign(mix(albedo, albedo.mul(vec3(0.97, 0.84, 0.8)).mul(face.z.mul(0.18).add(0.83)), cliffy));
+            albedo.assign(mix(albedo, c3(ROCK.ink), face.y.mul(cliffy).mul(0.52).mul(smoothstep(4.0, 12.0, P.y))));
         });
         // Wet rock is darker and its colour deeper (deeper still as play heats: the risen band's
         // darks under its gold).
@@ -610,7 +619,7 @@ export function createLandMaterial(u, t, tier, { summit = false } = {}) {
             .mul(faceShade)
             .mul(underSun);
         const sky = land.w.mul(0.75).add(0.25).mul(mix(float(1.0), float(0.45), understory));
-        const skyLight = u.fill.mul(n.y.mul(0.45).add(0.55)).mul(sky).mul(faceShade.mul(0.5).add(0.5));
+        const skyLight = u.fill.mul(n.y.mul(0.45).add(0.55)).mul(sky).mul(faceShade.mul(0.76).add(0.28));
         const bounce = u.bounce.mul(float(1.0).sub(n.y).mul(0.6).add(0.15)).mul(sky);
         const lit = albedo.mul(sunLight.add(skyLight).add(bounce)).toVar();
         // Wet rock glints toward the sun (the risen band shines gold; a four-line rebound flares).

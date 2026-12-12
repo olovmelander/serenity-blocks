@@ -6678,7 +6678,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         [
             'event',
             'Replay one gameplay reaction before the frame.',
-            'lock, drop, clear, quad, twist, perfect, levelUp, release or over.',
+            'lock, drop, clear, cascade, quad, twist, spin, b2b, perfect, levelUp, release or over.',
             'Idle.',
             'quad',
         ],

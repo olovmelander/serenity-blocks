@@ -52,7 +52,7 @@ import * as THREE from 'three/webgpu';
 import { applyCameraBreath } from '../shared/camera-breath.js';
 import {
     DEG, EYE, FIELDS, FIELD_ORDER, PIECE_COLORS, RIG, TAU, TIMING, UPLIFT, approach, clamp, hexToLinear, liftAfter,
-    frameYaw, mulberry32, relaxLift, rigFor, smooth, upliftStep,
+    frameYaw, mulberry32, relaxLift, rigFor, smooth, upliftStep, weatherAt,
 } from './high-coast-core.js';
 import {
     HOURS, HourWheel, blendLight, copyLight, createLight, lightAt,
@@ -102,7 +102,9 @@ const SNAPSHOT = Object.freeze([
     'lapseAt', 'lapseFrom',
 ]);
 /** Accumulating envelopes a rebuild in place carries over (each a Swell: exportState/importState). */
-const SWELLS = Object.freeze(['drainSwell', 'reboundSwell', 'flashSwell', 'seaSwell', 'signal', 'galeSwell']);
+const SWELLS = Object.freeze([
+    'drainSwell', 'reboundSwell', 'flashSwell', 'seaSwell', 'signal', 'galeSwell', 'rays', 'curtain',
+]);
 
 /**
  * Event reactions under reduced motion: spray, gusts, the gulls' startle, the fleet's swing and
@@ -257,6 +259,7 @@ export class HighCoastWorld {
         this.partList = [];
         this.u = createUniforms();
         this.wheel = new HourWheel();
+        this.weather = weatherAt(0);
         this.light = createLight();
         this._hourLight = createLight();
         this._duskLight = lightAt(2);
@@ -310,7 +313,13 @@ export class HighCoastWorld {
         this.galeSwell = new Swell({
             attack: 0.3, release: 1.5, ceiling: 1.5, knee: 1,
         });
-        this._lockRgb = [1, 1, 1];
+        this.rays = new Swell({
+            attack: 0.65, release: 2, ceiling: 1.15, knee: 1,
+        });
+        this.curtain = new Swell({
+            attack: 0.85, release: 3.2, ceiling: 1, knee: 0.7,
+        });
+        this._lockRgb = [1, 1, 1]; // copied at lock for delayed effects
         /**
          * How hot play runs (shared/gameplay-surge.js): the air clears, the wind freshens, the risen
          * rock gleams gold, the fleet flies every colour and the gulls come in over the bay.
@@ -351,6 +360,7 @@ export class HighCoastWorld {
         this.heat.level = 0;
         this.heat.fever = 0;
         this.heat.stage = 0;
+        this._lockRgb.fill(1);
         this.signalShown = 0;
         this.siteCarry.mist = 0;
         this.siteCarry.spray = 0;
@@ -681,11 +691,13 @@ export class HighCoastWorld {
             if (this.time - job.at > SITE_STALE) {
                 // Too late to rise where it was asked: its share joins the next breath or burst served
                 // (rapid clears thicken the mist instead of losing it).
-                if (job.k >= 0) carry.spray = Math.min(80, carry.spray + job.n);
+                if (job.k >= 0 && !job.lines) carry.spray = Math.min(80, carry.spray + job.n);
                 else carry.mist = Math.min(24, carry.mist + 1);
                 continue;
             }
-            if (job.k >= 0) {
+            if (job.lines) {
+                this.skipFrom(job);
+            } else if (job.k >= 0) {
                 const extra = Math.min(carry.spray, job.n);
                 carry.spray -= extra;
                 this.sprayFrom(job.at, job.k, job.n + extra, job.palette);
@@ -804,26 +816,26 @@ export class HighCoastWorld {
         const turn = side * 4.6 * (0.5 + 0.5 * motion);
         const carry = side * 1.7;
         for (let strand = 0; strand < 3; strand++) {
-            const climb = (26 + strand * 3) * scale * (0.6 + 0.4 * motion);
+            const climb = (amount < 1 ? 6 + strand * 1.5 : 42 + strand * 4) * scale * (0.6 + 0.4 * motion);
             for (let i = 0; i < per; i++) {
-                const born = 0.2 + (i / per) * 2.7;
+                const born = 0.04 + (i / per) * (amount < 1 ? 1.6 : 2.45);
                 const tint = 0.45 + r() * 0.5;
                 this.motes.spawn({
                     x: p.x,
                     y: p.y + 0.4,
                     z: p.z,
                     // (radius, climb, turn)
-                    vx: (4.5 + r() * 1.2) * scale,
+                    vx: ((amount < 1 ? 19 : 6) + r() * 1.9) * scale,
                     vy: climb * (0.94 + r() * 0.12),
                     vz: turn,
                     born: this.time + born,
                     life: 1.9 + r() * 0.5,
-                    size: (1.7 + r() * 1.7) * scale,
-                    rgb: [0.8 + rgb[0] * tint * 2.0, 0.84 + rgb[1] * tint * 2.0, 0.88 + rgb[2] * tint * 2.0],
+                    size: (2.5 + r() * 2.4) * scale,
+                    rgb: [0.44 + rgb[0] * tint * 3, 0.38 + rgb[1] * tint * 3, 0.42 + rgb[2] * tint * 3],
                     kind: MOTE_KIND.whirl,
                     // Its bearing as it leaves: the strand's place round the eye, carried on as the eye turns.
                     seed: (((strand / 3 + (carry * born) / TAU) % 1) + 1) % 1,
-                    gravity: 0.75,
+                    gravity: amount < 1 ? 0.22 : 1.7,
                 });
             }
         }
@@ -900,6 +912,27 @@ export class HighCoastWorld {
         } : {
             power: 0.95 * (1 + 0.4 * level), speed: 52 * (0.6 + 0.4 * motion), width: 8, life: 2.3, rgb,
         });
+        if (!hard && this.motes) {
+            // A glimmer at the windward lip of the lock ring.
+            const count = Math.round(22 * this.moteShare * motion);
+            for (let i = 0; i < count; i++) {
+                const a = (i / count) * TAU;
+                const s = 52 * (0.6 + 0.4 * motion);
+                this.motes.spawn({
+                    x: p.x,
+                    y: p.y + 0.4,
+                    z: p.z,
+                    vx: s * Math.cos(a),
+                    vz: s * Math.sin(a),
+                    vy: 4 + this.random() * 5,
+                    born: this.time,
+                    life: 0.68 + this.random() * 0.4,
+                    size: clamp(p.distance * 0.005, 1.8, 7),
+                    rgb,
+                    kind: MOTE_KIND.glint,
+                });
+            }
+        }
         if (hard) {
             const count = Math.round(130 * (1 + level) * (0.5 + 0.5 * motion) * (this.moteShare ?? 1));
             this.splash(p, rgb, (1 + drop) * (0.55 + 0.45 * motion), count);
@@ -933,8 +966,17 @@ export class HighCoastWorld {
         this.drainSwell.hit(clamp(0.45 + pull * 0.24, 0.45, 1) * (1 + 0.2 * Math.min(deeper, 4)), this.time);
         this.drainMist(pull);
         this.surge.clear(context, this.time);
-        const palette = deeper > 0 || lines === 4 ? this.paletteOf(context.rowCodes) : null;
+        const palette = this.paletteOf(context.rowCodes);
         if (deeper > 0) this.onWave(deeper, palette);
+        if (this.motes && lines < 4 && !context.twist && !context.perfect) {
+            const side = this.lastLockU < 0.5 ? 0 : 1;
+            const sites = deeper ? Math.min(4, 1 + deeper) : Math.min(lines, 2);
+            for (let k = 0; k < sites; k++) {
+                this.siteQueue.unshift({
+                    at: this.time, k, n: 0, lines, side: (k + side) % 2, palette, deeper,
+                });
+            }
+        }
         if (lines === 4) this.onQuad(context.b2b === true, palette);
         // Every clear's lift sends a ripple of light out from the bay, wider with each line and
         // each link of the chain (four lines send the great wave instead).
@@ -980,6 +1022,7 @@ export class HighCoastWorld {
      */
     onQuad(b2b = false, palette = null) {
         this.counts.quads++;
+        this.rays.hit(b2b ? 1.3 : 1, this.time);
         this.reboundSwell.hit(b2b ? 1.35 : 1, this.time);
         // The frame-wide flash is for a quad out of the blue: in hot play the payoff's light is
         // the rock's flare, the spray and the burning sky, and the frame keeps its darks.
@@ -1063,7 +1106,10 @@ export class HighCoastWorld {
     onCombo(value) {
         const n = clamp(Math.round(value) || 0, 0, 1000);
         if (n === this.combo) return;
-        if (n > this.combo && n >= 2) this.counts.chainSteps++;
+        if (n > this.combo && n >= 2) {
+            this.counts.chainSteps++;
+            this.curtain.hit(Math.min(0.46, 0.075 * n), this.time);
+        }
         if (n === 0 && this.peak >= 3) {
             this.counts.releases++;
             // The chain breaks: a swell runs in from the open sea and the sea returns. One already
@@ -1141,7 +1187,51 @@ export class HighCoastWorld {
         this.shadowPass?.invalidate();
     }
 
-    /** A hard drop's splash: spray thrown up where its gust starts, sparkling in the sun. */
+    // Sunlit skips on the two open stretches beside the board. A single
+    // skips once, a double answers across the bay, a triple fans out. Each
+    // cascade bounces further along the channel, in the fallen rows' colours.
+    skipFrom({
+        at, k, lines, side, palette, deeper,
+    }) {
+        const column = (side ? 0.555 : 0.39) + (side ? 1 : -1) * (k >> 1) * 0.14;
+        const p = this.waterSite(column, 17 - 2 * k);
+        if (!p) return;
+        const r = this.random;
+        const sign = side ? 1 : -1;
+        const scale = clamp(p.distance / 700, 0.5, 4) * Math.min(1, this.aspect);
+        const plumes = !deeper && lines === 3 ? 3 : 1;
+        const travel = (0.28 + this.motion * 0.72) * scale;
+        const count = Math.round((deeper ? 32 : 54) * this.moteShare * (0.55 + 0.45 * this.motion));
+        for (let j = 0; j < plumes; j++) {
+            const colour = palette?.[(j + k) % palette.length] || this._lockRgb;
+            const rgb = [0.26 + 1.8 * colour[0], 0.39 + 1.6 * colour[1], 0.44 + 1.8 * colour[2]];
+            const height = (deeper ? 31 - k * 3 : 12 + lines * 10 - j * 11) * travel;
+            const run = sign * (deeper ? 58 : 104 - 23 * j) * travel;
+            const delay = k * (deeper ? 0.21 : 0.13) + j * 0.09;
+            for (let i = 0; i < count; i++) {
+                const f = i / count;
+                const plume = 4 * f * (1 - f);
+                const jitter = (r() - 0.5) * 6 * scale;
+                this.motes.spawn({
+                    x: p.x + run * f + jitter,
+                    y: p.y + height * plume + 0.45,
+                    z: p.z + run * f * sign * 0.16 + jitter * 2,
+                    vx: sign * (4 + r() * 6) * travel,
+                    vy: (r() - 0.42) * 12 * travel,
+                    vz: jitter,
+                    gravity: -37 * scale,
+                    born: at + delay + 0.66 * f,
+                    life: 0.62 + r() * 0.6,
+                    size: (2 + 3.2 * r()) * scale,
+                    rgb,
+                    kind: MOTE_KIND.glint,
+                    seed: r(),
+                });
+            }
+        }
+    }
+
+    /** A hard drop throws up a crown and fine spray where the gust starts. */
     splash(p, rgb, power = 1, count = 70) {
         if (!this.motes) return;
         const r = this.random;
@@ -1150,22 +1240,22 @@ export class HighCoastWorld {
             const a = r() * TAU;
             // Two in three go up in the column; the rest are the crown, thrown low and wide.
             const crown = i % 3 === 2;
-            const s = (crown ? 11 + r() * 12 : 1.5 + r() * 6) * scale;
-            const tint = r() * 0.5;
+            const s = (crown ? 23 + r() * 14 : 2 + r() * 12) * scale;
+            const tint = r() * 1.35;
             this.motes.spawn({
                 x: p.x,
                 y: p.y + 0.3,
                 z: p.z,
                 vx: Math.cos(a) * s,
-                vy: (crown ? 7 + r() * 8 : 15 + r() * 22) * scale * power,
+                vy: (crown ? 11 + r() * 9 : 20 + r() * 23) * scale * power,
                 vz: Math.sin(a) * s,
                 born: this.time + r() * (crown ? 0.2 : 0.1),
                 life: 1.6 + r() * 1.2,
                 size: (1.9 + r() * 2.6) * scale,
-                rgb: [0.9 + rgb[0] * tint, 0.92 + rgb[1] * tint, 0.95 + rgb[2] * tint],
+                rgb: [0.6 + rgb[0] * tint, 0.71 + rgb[1] * tint, 0.82 + rgb[2] * tint],
                 kind: MOTE_KIND.spray,
                 seed: r(),
-                gravity: -9.8 * scale,
+                gravity: -58 * scale,
             });
         }
         // The column falls back into a breath of mist that drifts off downwind.
@@ -1235,7 +1325,7 @@ export class HighCoastWorld {
     reboundSpray(palette = null) {
         if (!this.motes) return;
         const jobs = [];
-        const n = Math.round(26 * (0.5 + 0.5 * this.motion));
+        const n = Math.round(42 * (0.5 + 0.5 * this.motion) * this.moteShare);
         for (let k = 0; k < 10; k++) {
             jobs.push({
                 at: this.time, k, n, palette,
@@ -1255,23 +1345,23 @@ export class HighCoastWorld {
             for (let i = 0; i < count; i++) {
                 const c = palette ? palette[i % palette.length] : null;
                 const a = r() * TAU;
-                const s = (3 + r() * 7) * scale;
+                const s = (5 + r() * 14) * scale;
                 this.motes.spawn({
                     x: p.x + (r() - 0.5) * 20 * scale,
                     y: p.y + 0.3,
                     z: p.z + (r() - 0.5) * 20 * scale,
                     vx: Math.cos(a) * s * motion,
-                    vy: (9 + r() * 13) * scale * motion,
+                    vy: (14 + r() * 23) * scale * motion,
                     vz: Math.sin(a) * s * motion,
                     born: Math.max(this.time, at + 0.15 + (k % 10) * 0.06 + r() * 0.2),
                     life: 1.6 + r() * 1.2,
-                    size: (1.4 + r() * 1.8) * scale,
+                    size: (1.7 + r() * 2.1) * scale,
                     rgb: c ? [
                         1 + (c[0] * 1.5 - 1) * tint, 0.96 + (c[1] * 1.5 - 0.96) * tint, 0.9 + (c[2] * 1.5 - 0.9) * tint,
                     ] : [1, 0.96, 0.9],
                     kind: MOTE_KIND.spray,
                     seed: r(),
-                    gravity: -9.8 * scale,
+                    gravity: -24 * scale,
                 });
             }
         }
@@ -1300,11 +1390,14 @@ export class HighCoastWorld {
         const place = this.overrides.hour !== null ? this.overrides.hour : this.wheel.place(time);
         lightAt(place, this._hourLight);
         const L = this.dusk > 0.001 ? blendLight(this._hourLight, this._duskLight, this.dusk * 0.85, this.light) : copyLight(this._hourLight, this.light);
+        const weather = weatherAt(time, this.weather);
+        const { cover, shower, fog } = weather;
+        u.weather.value.set(cover, shower, fog);
         u.sunDir.value.set(L.dir[0], L.dir[1], L.dir[2]);
         u.sunUp.value = L.sunUp;
         u.day.value = L.day;
-        u.sun.value.set(L.sun[0], L.sun[1], L.sun[2]);
-        u.fill.value.set(L.fill[0], L.fill[1], L.fill[2]);
+        u.sun.value.set(L.sun[0], L.sun[1], L.sun[2]).multiplyScalar(1 - shower * 0.32);
+        u.fill.value.set(L.fill[0], L.fill[1] * 1.07, L.fill[2]).multiplyScalar(1 + 0.18 * cover);
         u.bounce.value.set(L.bounce[0], L.bounce[1], L.bounce[2]);
         // The sky catches fire as play heats: overhead it deepens, and the cloud deck and the
         // cumulus burn rose and copper in the low sun (less so with the sun high), so the payoff's
@@ -1315,11 +1408,11 @@ export class HighCoastWorld {
         const wOut = time - this.waveAt;
         const skyCatch = this.wavePower * smooth(1.6, 3.0, wOut) * (1 - smooth(3.6, 6.4, wOut)) * flashScale();
         const fire = Math.min(1, level * 0.35 + fever * 0.75 + skyCatch * 0.3) * (0.45 + 0.55 * lowSun);
-        const deep = 1 - fire * 0.32;
+        const deep = 1 - fire * 0.32 - 0.23 * shower;
         const Z = L.zenith;
         u.zenith.value.set(Z[0] * deep * (1 - fire * 0.12), Z[1] * deep * (1 - fire * 0.08), Z[2] * deep);
         u.horizon.value.set(L.horizon[0], L.horizon[1], L.horizon[2]);
-        u.glow.value.set(L.glow[0], L.glow[1], L.glow[2]);
+        u.glow.value.set(L.glow[0], L.glow[1], L.glow[2]).multiplyScalar(1 - shower * 0.37);
         u.haze.value.set(L.haze[0], L.haze[1], L.haze[2]);
         u.mist.value.set(L.mist[0], L.mist[1], L.mist[2]);
         const C = L.cloudLit;
@@ -1327,17 +1420,18 @@ export class HighCoastWorld {
         const catchLight = 1 + skyCatch * 0.32;
         u.cloudLit.value.set(C[0] * (1 + fire * 0.4) * catchLight, C[1] * (1 - fire * 0.1) * catchLight, C[2] * (1 - fire * 0.35) * catchLight);
         u.cloudShade.value.set(S[0] * (1 + fire * 0.6), S[1] * (1 - fire * 0.12), S[2] * (1 + fire * 0.05));
-        u.water.value.set(L.water[0], L.water[1], L.water[2]);
+        u.water.value.set(L.water[0] * 0.7, L.water[1] * 1.56, L.water[2] * 1.06);
         // The air clears as play heats: the haze and the sea fog thin until, in a fever, the
         // archipelago stands sharp to the horizon with its own darks (the air's light, not more
         // light, is what goes).
         const clearAir = Math.min(0.62, level * 0.32 + fever * 0.38);
-        u.hazeDensity.value = L.hazeDensity * (1 - clearAir);
-        u.mistDensity.value = L.mistDensity * (1 - clearAir * 1.2);
+        u.hazeDensity.value = L.hazeDensity * (1.12 + 0.54 * (1 - lowSun) + shower * 0.68) * (1 - clearAir);
+        u.mistDensity.value = (L.mistDensity * 0.85 + fog * 0.42) * (1 - clearAir * 1.2);
         u.stars.value = L.stars;
         u.lamps.value = Math.max(L.lamps, this.dusk);
         u.dusk.value = this.dusk;
         u.time.value = time;
+        u.motion.value = motion;
         // The deck drifts with a constant wind, faster while play runs hot (the extra drift is
         // integrated: a closed form of the clock alone at rest).
         this.windDrift += dt * 7.5 * motion * (level * 0.8 + fever * 0.9);
@@ -1347,7 +1441,7 @@ export class HighCoastWorld {
         u.wind.value.set(time * 7.5 + this.windDrift + lapse, time * -2.6 - (this.windDrift + lapse) * 0.35);
         // …and the deck gathers to burn: more of it, so more of the fire, and its shadows sweep the
         // land and the water (darks moving under the gold).
-        u.cloudCover.value = 0.2 + 0.16 * fire;
+        u.cloudCover.value = 0.22 + 0.35 * cover + 0.13 * fire;
 
         // ── The rising land ──
         const releasing = time - this.releaseAt < TIMING.swell || this.duskTarget > 0;
@@ -1371,16 +1465,27 @@ export class HighCoastWorld {
         u.rebound.value = this.reboundSwell.valueAt(time);
         // A released chain's swell: it runs in from the horizon toward the eye.
         const sAge = time - this.swellAt;
-        u.swell.value.set(this.seaSwell.valueAt(time), Math.max(0, 7000 - sAge * 900), sAge);
+        u.swell.value.set(this.seaSwell.valueAt(time), 7000 * Math.exp(-1.06 * Math.max(0, sAge)), sAge);
         // A perfect clear: glass, then the breeze line comes back from the horizon.
         const calm = this.calmAt(time);
+        // Keep the award lights behind the coastline. The clear of the whole board
+        // takes precedence, even when it also counts as a quad and a level change.
+        const levelAge = time - this.levelUpAt;
+        const passage = smooth(0, 1.25, levelAge) * (1 - smooth(2.8, 5.2, levelAge));
+        const bow = calm * (1 - smooth(TIMING.calmHold, TIMING.calmHold + 2.5, time - this.perfectAt));
+        const rays = this.rays.valueAt(time);
+        const gain = (1 - this.dusk) * motion * flashScale();
+        const other = (1 - bow * 0.94) * gain;
+        const tail = this.combo ? 1 : 1 - smooth(0, 1.8, time - this.releaseAt);
+        const curtain = this.curtain.valueAt(time) * other * (1 - Math.min(1, rays) * 0.58) * tail;
+        u.lights.value.set(rays * other, bow * gain, passage * other, curtain);
         u.calm.value = calm;
         u.calmFront.value = this.calmFrontLine(time);
         const spread = time - this.calmSpreadAt;
         u.calmReach.value = spread >= 0 && spread < WAVE.life ? waveRadius(spread) : 1e6;
         // The chain freshens the wind (the fleet heels, the water sparkles), and so does the heat
         // of play; eased, so a broken chain lets the wind drop instead of cutting it.
-        const breezeAsk = 1 + 0.08 * Math.min(this.combo, 6) + motion * (level * 0.3 + fever * 0.22);
+        const breezeAsk = weather.breeze + 0.08 * Math.min(this.combo, 6) + motion * (level * 0.3 + fever * 0.22);
         this.breezeShown += (breezeAsk - this.breezeShown) * approach(1 / 1.2, dt);
         u.breeze.value = this.breezeShown;
         // Back-to-back: the lighthouse; it also burns and sweeps while a perfect clear's glass holds.
@@ -1395,7 +1500,7 @@ export class HighCoastWorld {
         u.waveTint.value.set(0.55 + 0.75 * (G[0] / peak), 0.55 + 0.45 * (G[1] / peak), 0.5 + 0.25 * (G[2] / peak));
         u.gale.value = this.galeSwell.valueAt(time);
         // Noctilucent cloud: only the light night's sky is dark enough to show it.
-        u.nightShine.value = clamp(L.stars / 0.4, 0, 1) ** 1.5 * (1 - this.dusk);
+        u.nightShine.value = clamp(L.stars / 0.4, 0, 1) ** 1.5 * (1 - 0.48 * this.dusk);
         // The heat the materials read: (level, fever, the sails' glow, the gold on the wet rock).
         u.heat.value.set(level, fever, level * 0.3 + fever * 0.85, level * 0.5 + fever * 1.1);
 
@@ -1473,6 +1578,7 @@ export class HighCoastWorld {
             b2b: this.b2b,
             lift: this.liftShown,
             liftAsk: this.liftAsk,
+            weather: { ...this.weather },
             sea: this.u.sea.value,
             wetLine: this.wetLine,
             drain: this.u.drain.value,
@@ -1496,6 +1602,7 @@ export class HighCoastWorld {
         return {
             scalars,
             swells: Object.fromEntries(SWELLS.map((key) => [key, this[key].exportState()])),
+            lockRgb: this._lockRgb.slice(),
             surge: this.surge.exportState(),
             wheel: this.wheel.exportState(),
             counts: { ...this.counts },
@@ -1510,6 +1617,7 @@ export class HighCoastWorld {
         if (!state?.scalars) return;
         for (const key of SNAPSHOT) if (state.scalars[key] !== undefined) this[key] = state.scalars[key];
         if (state.swells) for (const key of SWELLS) if (state.swells[key]) this[key].importState(state.swells[key]);
+        if (state.lockRgb) this._lockRgb = state.lockRgb.slice();
         if (state.surge) this.surge.importState(state.surge);
         this.wheel.importState(state.wheel);
         this.counts = { ...emptyCounts(), ...state.counts };

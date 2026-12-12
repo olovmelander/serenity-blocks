@@ -192,6 +192,26 @@ describe('High Coast playground effect', () => {
         expect(effect.getDiagnostics()).toEqual(state);
     });
 
+    it('reuses a frozen replay until a resize, live update or change of time', async () => {
+        const held = holdPrepare();
+        const seek = vi.spyOn(HighCoastWorld.prototype, 'seek');
+        const { effect, camera } = mount('event=quad&combo=4&look=-4,150,-12,16');
+        effect.seek(40);
+        held.resolve(prepared);
+        await settle();
+        const initial = seek.mock.calls.length;
+        effect.camera(40, camera);
+        effect.seek(40);
+        expect(camera.fov).toBe(16);
+        expect(seek).toHaveBeenCalledTimes(initial);
+        effect.resize();
+        expect(seek).toHaveBeenCalledTimes(initial + 1);
+        effect.update(41, 1 / 30);
+        effect.seek(40);
+        effect.seek(45);
+        expect(seek).toHaveBeenCalledTimes(initial + 3);
+    });
+
     it('replays only its own event when seeked to a later time', async () => {
         const held = holdPrepare();
         const { effect } = mount('event=quad&eventAge=1.5');

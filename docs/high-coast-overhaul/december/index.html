@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2310191f'/%3E%3Ccircle cx='21' cy='11' r='6' fill='%23ffce99'/%3E%3Cpath d='M4 20h24M8 24h15' stroke='%23ffce99' stroke-width='2'/%3E%3C/svg%3E">
+<title>High Coast · Serenity Blocks</title>
+<style>
+:root { color-scheme: dark; --accent: #ffce99; --line: #33404b; --paper: #f9f4e9 }
+* { box-sizing: border-box }
+body { margin: 0; background: #10191f; color: var(--paper); font: 15px/1.5 "Segoe UI", sans-serif }
+main { margin: 0 auto; padding: 18px 4vw 32px; max-width: 1680px }
+header, nav, .tools, .caption { display: flex; align-items: center; gap: 20px; flex-wrap: wrap }
+header { justify-content: space-between; margin-bottom: 16px }
+.brand { display: flex; align-items: center; gap: 15px }
+svg { color: var(--accent) }
+h1, h2, p { margin: 0 }
+h1, h2 { font: normal 32px/1.2 Georgia, serif }
+h2 { font-size: 24px }
+small { color: var(--accent); font-size: 10px; text-transform: uppercase; letter-spacing: .22em; font-weight: 650 }
+button, a { font: inherit; color: inherit; cursor: pointer; background: none; padding: 0; border: 0 }
+nav { gap: clamp(14px, 2.2vw, 36px) }
+nav button { padding: 8px 0; color: #b6c4cd; border-bottom: 2px solid transparent }
+nav button[aria-pressed=true] { border-color: var(--accent); color: var(--paper) }
+button:hover, a:hover { color: var(--accent) }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+figure { margin: 0 }
+.stage { background: #0a1116; position: relative; overflow: hidden; aspect-ratio: 16/9; width: min(100%, 114vh); margin: auto; --position: 42% }
+.stage img { display: block; width: 100%; height: 100%; object-fit: contain; user-select: none }
+.stage :is(input, #old) { position: absolute; inset: 0 }
+#old { clip-path: inset(0 calc(100% - var(--position)) 0 0) }
+#compare[hidden] { display: none }
+#compare::after { position: absolute; content: ''; pointer-events: none; bottom: 0; top: 0; width: 2px; left: var(--position); background: white; box-shadow: 0 0 5px #0006 }
+#thumb { position: absolute; top: 50%; left: var(--position); transform: translate(-50%, -50%); border-radius: 100%; width: 44px; height: 44px; color: #192630; font: bold 22px/42px Georgia, serif; text-align: center; background: white; box-shadow: 0 3px 14px #0004; z-index: 1 }
+#compare:focus-within #thumb { outline: 3px solid #286273 }
+.stage label { position: absolute; top: 3%; padding: 4px 10px; font-size: 12px; background: #081120bc; border-radius: 4px }
+#original { left: 2% }
+#updated { right: 2% }
+input { width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; z-index: 2 }
+.caption { justify-content: space-between; margin: 17px 0 20px }
+.caption div:first-child { flex: 1 1 480px }
+p { color: #bbcad1; margin-top: 5px; font-size: 14px }
+.tools { gap: 12px }
+.tools a { font-size: 13px; text-underline-offset: 5px; text-decoration-color: var(--line); margin-right: 10px }
+.tools button { width: 40px; height: 40px; font-size: 20px; border: 1px solid var(--line); border-radius: 50% }
+output { font-variant-numeric: tabular-nums; color: #d3dee6; font-size: 13px }
+#strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px,1fr)); gap: 20px 14px; padding-top: 20px; border-top: 1px solid var(--line) }
+#strip button { color: #b2c2cb; font-size: 13px; text-align: left; align-self: start }
+#strip button[aria-pressed=true] { color: var(--accent) }
+#strip img { display: block; aspect-ratio: 16/9; object-fit: cover; width: 100%; margin-bottom: 6px; border-radius: 3px }
+#strip button[aria-pressed=true] img { outline: 2px solid var(--accent); outline-offset: 3px }
+#strip button:hover img { filter: brightness(1.15) }
+footer { margin-top: 28px; color: #91a5b0; font-size: 12px }
+@media (max-width: 780px) {
+ main { padding: 14px 14px 24px }
+ header { gap: 6px; margin-bottom: 10px }
+ nav { width: 100%; justify-content: space-between; font-size: 14px }
+ h1 { font-size: 27px }
+ .stage { width: 100% }
+ .stage.portrait { aspect-ratio: 1 / 1.15 }
+ .caption { gap: 10px }
+ .tools { justify-content: end; width: 100% }
+ .tools a { margin-right: auto }
+ #strip { grid-template-columns: repeat(auto-fill, minmax(130px,1fr)) }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div class="brand">
+  <svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+   <circle cx="33" cy="14" r="7" fill="currentColor" stroke="none"/>
+   <path d="M3 32h42M9 37h29m-19 5h12M5 26l11-19 10 18M6 22l10-8 9 8M16 8v22M2 28l10-3 10 3 12-4 12 4"/>
+  </svg>
+  <div><small>Serenity Blocks</small><h1>High Coast</h1></div>
+ </div>
+ <nav aria-label="Screenshot collections"></nav>
+</header>
+<figure>
+ <div class="stage">
+  <img id="image" src="golden.jpg" alt="Golden light over the High Coast">
+  <div id="compare">
+   <img id="old" src="original.jpg" alt="Original High Coast at the same time">
+   <label id="original" for="slider">Before</label><label id="updated" for="slider">After</label>
+   <span id="thumb" aria-hidden="true">‹ ›</span>
+   <input type="range" min="0" max="100" value="42" aria-label="Share of the image showing the original version" id="slider">
+  </div>
+ </div>
+ <figcaption class="caption">
+  <div aria-live="polite"><h2>From the lookout</h2><p></p></div>
+  <div class="tools">
+   <a id="zoom" href="golden.jpg" target="_blank" rel="noopener">Full size ↗</a>
+   <button id="prev" aria-label="Previous screenshot">←</button><output></output><button id="next" aria-label="Next screenshot">→</button>
+  </div>
+ </figcaption>
+</figure>
+<div id="strip" role="group" aria-label="Screenshots"></div>
+<footer>Höga Kusten, Sweden · December 2026 · Captured in Chrome from the game and its High Coast playground. Use the arrow keys to browse.</footer>
+</main>
+<script>
+const images = [
+    ["golden","From the lookout","Drag the divider to compare both versions ten seconds in. Look for the heather, sign lettering and broken path of sunlight."],
+    ["sunset","Last light","As the disc reaches the sea, the cottages light up along the right shore."],
+    ["night","Light night","Low, silvery clouds and stars above a pink horizon. The back-to-back beacon is active."],
+    ["dawn","First light","Haze separates the headlands while the village wakes."],
+    ["morning","Morning","Watch the light move over the windward faces of the cliff and the old pine."],
+    ["noon","Afternoon","Bright sails stand out against deep blue water. The shadows have moved to the other side of the tree."],
+    ["weather","Offshore weather","A shower moves past the far islands. The sun and wind still reach the boats in the nearer channel."],
+    ["sign","The trail sign","At the foot of the pine, heather grows through weathered rock. The lettering and wood grain are generated in the theme."],
+    ["village","Along the shore","White trim, red siding, gabled porches, a jetty and rowing boats on the shingle."],
+    ["quad","Four lines","Sunbeams fan out behind the islands. A wave crosses the bay, sending up spray and startling the gulls."],
+    ["perfect","Perfect clear","A double bow appears over the headlands. A patch of calm spreads over the bay and catches the colours."],
+    ["aurora","Seven-link chain","Green and violet bands build with a seven-link chain, reflected in open water between the islands."],
+    ["lock","Piece lock","A glint runs around one ring. A gust fills a sail with the colour of the piece."],
+    ["drop","Hard drop","A crown of falling spray rises between the two ripples."],
+    ["clear1","Single","One short arc skips off the water beside the playfield, shown here at night."],
+    ["clear2","Double","The second skip answers the first from across the bay."],
+    ["clear3","Triple","Three overlapping arcs on each side pick up colours from the cleared rows."],
+    ["cascade","Cascade","Successive skips step down the channel as the coast rises."],
+    ["twist","Twist clear","Three threads of spray spiral up above the turning water. The fleet changes tack."],
+    ["spin","Spin without a clear","A broader spiral stays low on the water."],
+    ["b2b","Back to back","The lighthouse sweeps a split beam through the haze and throws a gold reflection down the channel."],
+    ["level","Level up","The sky advances and a pillar of light and a sun dog track the changing angle of the sun."],
+    ["release","Chain release","The aurora fades as a cool front of water rolls in from the open sea."],
+    ["over","Game over","Dusk settles over the bay. The lights come on along the shore."],
+    ["solo-stack","After four drops","A live solo game after four keyboard hard drops. The well, ghost and next pieces remain distinct."],
+    ["solo-quad","Quad beside the board","The four-line visual was triggered on the same live stack to check the light behind the queue and score."],
+    ["solo-perfect","Perfect clear beside the board","The perfect-clear visual was triggered separately to keep the same board visible for comparison."],
+    ["minimal","Minimal quality","A triple with smaller particle pools, fewer trees and a cheaper granite material."],
+    ["quiet","Reduced motion","A quad during a six-link combo, with less motion and dimmer sky effects."],
+    ["phone","Portrait","A perfect clear in a 390 × 844 emulated viewport. The camera looks along the channel toward the village."],
+];
+const groups = [['Lookout', 0, 9], ['Events', 9, 24], ['Solo', 24, 27], ['Display', 27, 30]];
+const get = (s) => document.querySelector(s);
+const strip = get('#strip');
+const nav = get('nav');
+const slider = get('#slider');
+let active = -1;
+let group = -1;
+function show(index) {
+    active = (index + images.length) % images.length;
+    const [id, title, caption] = images[active];
+    const section = groups.findIndex(([, first, last]) => active >= first && active < last);
+    if (section !== group) {
+        group = section;
+        strip.replaceChildren();
+        const [, first, last] = groups[group];
+        for (let n = first; n < last; n++) {
+            const button = document.createElement('button');
+            const preview = document.createElement('img');
+            preview.src = images[n][0] + '.jpg';
+            preview.alt = '';
+            button.append(preview, images[n][1]);
+            button.addEventListener('click', () => show(n));
+            strip.append(button);
+        }
+    }
+    [...nav.children].forEach((el, i) => el.setAttribute('aria-pressed', String(i === group)));
+    [...strip.children].forEach((el, i) => el.setAttribute('aria-pressed', String(i === active - groups[group][1])));
+    get('#image').src = id + '.jpg';
+    get('#image').alt = title + '. ' + caption;
+    get('#compare').hidden = active !== 0;
+    get('.stage').classList.toggle('portrait', id === 'phone');
+    get('#zoom').href = id + '.jpg';
+    get('h2').textContent = title;
+    get('p').textContent = caption;
+    get('output').textContent = String(active + 1).padStart(2, '0') + ' / ' + images.length;
+}
+for (const [title, first] of groups) {
+    const button = document.createElement('button');
+    button.textContent = title;
+    button.addEventListener('click', () => show(first));
+    nav.append(button);
+}
+get('#prev').addEventListener('click', () => show(active - 1));
+get('#next').addEventListener('click', () => show(active + 1));
+slider.addEventListener('input', () => {
+    get('.stage').style.setProperty('--position', slider.value + '%');
+    slider.setAttribute('aria-valuetext', slider.value + '% original');
+});
+document.addEventListener('keydown', (event) => {
+    if (event.target === slider || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'ArrowRight') show(active + 1);
+    if (event.key === 'ArrowLeft') show(active - 1);
+});
+show(Math.max(0, images.findIndex(([id]) => '#' + id === location.hash)));
+</script>
+</body>
+</html>
