@@ -1574,9 +1574,11 @@ describe('supernova world: four lines', () => {
         expect(wound).toBeGreaterThan(0.05);
         expect(winds.map((landing) => landing.name)).toEqual(['detonate']);
         expect(both.world.getState().counts.novas).toBe(1);
-        // Its thin front leaves with the flash's three.
+        // A twist leaves with the three blast fronts. The perfect clear follows with
+        // three ghost fronts of its own, just as when it settles a frame later.
         expect(both.world.fronts.filter((front) => front.birth === flashAt)).toHaveLength(2);
-        expect(both.world.getState().counts.fronts).toBe(4);
+        expect(both.world.getState().counts.fronts).toBe(7);
+        expect(both.world.u.crown.value.y).toBeGreaterThan(0);
         perfect.world.dispose();
         plain.world.dispose();
         both.world.dispose();
@@ -3018,8 +3020,8 @@ describe('supernova world: the colours of the nebula', () => {
     it('layers the shells inside out through the gas colours: the second at the star, the first at the edge', () => {
         for (const p of SUPERNOVA_PALETTES) {
             expect(close(shellColour(p, 0, [0, 0, 0]), p[SHELL_ORDER[0]]), p.name).toBe(true);
-            expect(close(shellColour(p, SHELL_ORDER.length - 1, [0, 0, 0]), p[SHELL_ORDER[SHELL_ORDER.length - 1]]), p.name)
-                .toBe(true);
+            const last = SHELL_ORDER.length - 1;
+            expect(close(shellColour(p, last, [0, 0, 0]), p[SHELL_ORDER[last]]), p.name).toBe(true);
             // Each colour is held round its own place before it turns into the next.
             expect(close(shellColour(p, 1, [0, 0, 0]), p[SHELL_ORDER[1]]), p.name).toBe(true);
         }

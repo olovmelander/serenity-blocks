@@ -1,30 +1,29 @@
 /**
  * Supernova Theme - Tetromino Visual Configuration
  *
- * High-energy palette inspired by an exploding star: cyan cores, magenta halos,
- * solar oranges, and plasma violets. Pieces glow brightly with trails to match
- * the theme's shockwaves.
+ * The locking piece feeds its colour to the star. Keep the edges of a tall stack
+ * crisp, with enough separation between the two warm pieces and the two blues.
  */
 
 export const SUPERNOVA_TETROMINOS = {
     version: 1,
 
     colors: {
-        I: '#ffaa00', // Core Orange
-        O: '#64dcff', // Electric Blue (Shockwave)
-        T: '#ff0033', // Nebula Red
-        S: '#0088ff', // Deep Blue
-        Z: '#ff00ff', // Magenta (Mixing zone)
-        J: '#00ff88', // Greenish Tint (Plasma)
-        L: '#ffdd00', // Solar Gold
-        GARBAGE: '#1a0033', // Dark Space Blue
+        I: '#ff923e',
+        O: '#73eaff',
+        T: '#ff4565',
+        S: '#528aff',
+        Z: '#e267ff',
+        J: '#39e9a1',
+        L: '#ffe46b',
+        GARBAGE: '#594667',
     },
 
     renderMode: 'glow',
 
     effects: {
-        glowRadius: 13,
-        glowIntensity: 0.85,
+        glowRadius: 9,
+        glowIntensity: 0.65,
         glowColor: 'auto',
 
         outline: true,
@@ -33,26 +32,26 @@ export const SUPERNOVA_TETROMINOS = {
 
         pulse: true,
         pulseSpeed: 0.045,
-        pulseAmplitude: 0.28,
+        pulseAmplitude: 0.12,
 
         shimmer: true,
         shimmerSpeed: 0.07,
-        shimmerIntensity: 0.25,
+        shimmerIntensity: 0.16,
 
         trails: true,
         trailLength: 0.2,
-        trailOpacity: 0.35,
+        trailOpacity: 0.24,
     },
 
     rendererOverrides: {
         canvas: {
-            glowRadius: 11,
-            glowIntensity: 0.8,
+            glowRadius: 8,
+            glowIntensity: 0.6,
             outlineWidth: 1.8,
         },
         phaser: {
-            glowRadius: 15,
-            glowIntensity: 0.9,
+            glowRadius: 10,
+            glowIntensity: 0.68,
             outlineWidth: 2.2,
         },
     },

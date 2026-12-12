@@ -251,7 +251,11 @@ export class SupernovaPost {
             const S = vec3(sceneColor.sample(st).rgb).toVar();
             if (look.fringe) {
                 const r2 = fromCentre.dot(fromCentre);
-                const fringe = r2.mul(0.004).add(this.uKick.mul(0.005)).add(bend.mul(0.007))
+                // Keep subpixel stars together even at the edge of a wide or high-DPI canvas.
+                const fringe = min(
+                    r2.mul(0.00085).add(this.uKick.mul(0.0018)).add(bend.mul(0.003)),
+                    this.uSrcTexel.x.mul(1.7),
+                )
                     .mul(float(1.0).sub(calm));
                 If(fringe.greaterThan(2e-4), () => {
                     const spread = fromCentre.mul(fringe);
@@ -306,7 +310,8 @@ export class SupernovaPost {
                 }
                 glare.mulAssign(float(1.0).sub(calm.mul(0.86)));
             }
-            const H = S.add(glare);
+            // Bloom over a luminous object used to fill its own dark lanes.
+            const H = S.add(glare.mul(mix(float(0.78), float(0.36), smoothstep(0.08, 1.1, snLuma(S)))));
 
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.4)));
@@ -314,8 +319,8 @@ export class SupernovaPost {
             const L = snLuma(T);
             // Cool, slightly lifted shadows (the void is never a flat black); the lights keep their hues.
             const lo = float(1.0).sub(smoothstep(0.0, 0.26, L));
-            T.assign(mix(T, T.mul(vec3(0.95, 0.94, 1.1)).add(vec3(0.0016, 0.0006, 0.003)), lo.mul(0.5)));
-            T.assign(mix(vec3(snLuma(T)), T, 1.14));
+            T.assign(mix(T, T.mul(vec3(0.78, 0.82, 1.1)).add(vec3(0.0004, 0.0007, 0.003)), lo.mul(0.8)));
+            T.assign(mix(vec3(snLuma(T)), T, 1.13));
             // Vignette, measured from the frame, a touch heavier in the corners.
             const cv = screenUV.sub(0.5).mul(vec2(this.uAspect.div(1.778), 1.0));
             const vig = smoothstep(0.45, 1.08, length(cv.mul(1.5)));
@@ -326,7 +331,7 @@ export class SupernovaPost {
             const pxi = floor(screenCoordinate);
             const frame = floor(this.uTime.mul(24.0));
             const grain = snHash21(pxi.add(vec2(frame.mul(1.7), frame.mul(-2.3)))).sub(0.5);
-            D.addAssign(grain.mul(0.016).mul(float(1.0).sub(calm.mul(0.7))));
+            D.addAssign(grain.mul(0.008).mul(float(1.0).sub(calm.mul(0.7))));
             const dth = snHash21(pxi).add(snHash21(pxi.add(vec2(17.17, 17.17)))).sub(1.0);
             D.addAssign(dth.div(255.0));
 

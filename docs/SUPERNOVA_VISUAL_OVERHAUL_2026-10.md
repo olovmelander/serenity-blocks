@@ -1,5 +1,7 @@
 # Supernova — the star the board feeds
 
+The [December audit and captures](#fourth-pass--12-december-2026) show the current theme.
+
 Implemented 2026-10-09 on `feature/supernova-masterpiece`, with Three.js 0.186.1. A from-scratch
 rebuild: it replaces the earlier theme in full (a 570-line theme class on `WebGLRenderer`, 200
 lines of GLSL, a noise-shaded sphere with a sprite behind it, 2,000 points for stars and a torus
@@ -461,3 +463,86 @@ is a hairline with a faint wake: its skin is a length of its own, not a share of
 (`break` needs `combo=<n>`). The clocks: `t=75` is a stormy star and `t=190` a quiet one, an
 eruption stands at `t=48.5` (and every 47 s after, when the star is restless), the palettes turn
 every 80 s. `parts=` now also takes `aura`.
+
+## Fourth pass · 12 December 2026
+
+[Before](supernova-captures/pass4-before.jpg) and [after](supernova-captures/pass4-rest.jpg)
+show the same 1280 × 720 frame at 20 seconds on High. The left side carries the star, the centre
+leaves room for the well and the far right now has its own depth cue.
+
+![Solo play after three hard drops](supernova-captures/pass4-game.jpg)
+
+### Audit and changes
+
+| Area | Finding | Change |
+| --- | --- | --- |
+| Photosphere | A uniform rim, regular cell walls and a bright veil made the star look flat. | Enlarged the star where the layout allows. Hot veins cross the convection cells. Darker lanes and a broken fringe keep surface detail visible through the glow. |
+| Corona and plasma | Rays fanned out evenly. Small arches often overlapped. | Two wandering magnetic poles comb the wind into unequal, curving fans. Taller arches alternate with shorter ones around the limb. Hot strands rise, sway and drain toward the feet. |
+| Gas and depth | Filaments blended together. Some transitions left the star looking muddy. | Shear changes with latitude. Near dust shades distant shells. Split ridges and finer threads separate folds of gas. The flame follows a hue transition between elements. |
+| Sky | The far field had few landmarks. Colour fringing split bright points near the edge. | Backlit dust lanes and inclined spirals move with the sky. The spirals vary in tilt and arm count. A pixel cap on colour separation keeps distant stars sharp. |
+| Light and motion | Bloom filled the hottest details. The surface and nebula sometimes seemed to move in unison. | Reduced glare over bright pixels. Different periods vary wind and shear independently of the five palettes. Both slow down under reduced motion. |
+| Board and UI | The two warm pieces could look alike. The queue and well had little connection to the palette. | Increased hue separation and trimmed piece glow, pulsing and trails. The ordinary solo well has violet walls and warm labels. Mode and danger cues keep their colours. The icon now comes from the same shader. |
+
+The star, gas shells and arcs stay procedural so a piece can dye the moving surface exactly
+where it lands. The [portrait rendering](supernova-captures/pass4-portrait.jpg) puts the star
+above the play area. A [seven-clear chain](supernova-captures/pass4-combo.jpg) shows how the
+temperature and ring change as the player builds a combo.
+
+### Events
+
+![Eighteen event captures](supernova-captures/pass4-events.jpg)
+
+- A lock had a square leading edge. The new tapered stream curls around a bright point.
+  A hard drop brings two additional streams and a plume with separate fibres.
+- The single's shock breaks into bright knots. A double spreads two wings. A triple launches
+  jets with moving compression bands and bowed tips. Cascades add spiral arms up to seven.
+- A spin without a clear skims around the star. A twist with lines braids two colours out of
+  the poles. A back-to-back sends a bright edge and a chasing wave along the tilted ring.
+- Hot threads connect combo beads. A break pulls them inward, and releasing a critical chain
+  can detonate the star. A level change opens eight petals in the incoming palette.
+- Four lines draw the rays inward, then throw out the colours the player fed the star.
+  A second four during recovery re-energises the remnant. Previously a perfect clear could miss
+  its crown when both notifications arrived together. The [crown](supernova-captures/pass4-perfect.jpg)
+  now works on the same frame, during collapse and during recovery. The [solo stress capture](supernova-captures/pass4-game-crown.jpg)
+  fires it with a stack still on screen to check the ghost, next piece and figures.
+- [Game over](supernova-captures/pass4-over.jpg) bends a glowing accretion disc around the
+  silhouette. Existing plumes fade with the star, even when an eruption has just begun.
+
+### Reproducing the captures
+
+Use `npm run dev:playground` and open
+`/playground.html?effect=supernova&quality=High&maxFps=30&t=20`. Add one of the following
+queries with an ampersand. For live playback, remove `t` and add `demo=1`.
+
+| Capture | Query |
+| --- | --- |
+| Skimming arcs and polar braid | `event=spin&eventAge=0.5` or `event=twist&eventAge=0.81` |
+| Fourth cascade wave | `event=cascade&eventAge=0.75` |
+| Combo and critical release | `event=combo&combo=5&eventAge=0.82` or `event=break&combo=8&eventAge=1.38` |
+| Second four during recovery | `event=aftershock&eventAge=0.81` |
+| Immediate perfect clear | `event=perfect&eventAge=1.65` |
+| Collapse during an eruption | Replace the time with `t=50&event=over&eventAge=2.6` |
+| Picker icon | Square 768 px, `quality=Ultra&t=12&icon=1&iconFov=25&event=clear&lines=1&eventAge=1.6`, baked to a 512 px disc |
+
+### Verification
+
+Chrome DevTools MCP captured the isolated playground after readiness on WebGPU and WebGL2,
+with all six quality tiers sampled across the two backends. In the actual solo game three
+keyboard hard drops produced nine streams and nine impacts. The perfect-clear check called the
+world's event handler directly. No GPU validation errors appeared. A separate shader test
+builds the materials on both backends. Screenshots also caught a numeric issue that compiled
+cleanly. The displaced gas ridge could become negative before a fractional power, producing
+white patches. Its base now has a zero floor.
+
+The aura still uses one draw, collapsed at rest. Short effects now bound the area it covers.
+The spin uses 2.75 star radii on either side while the crown can use 18. The perfect-clear
+image stayed byte-identical across this change. Fine gas sampling runs only on sufficiently
+large, visible shells at High and above.
+
+The final warmed playground demo at 1600 × 900 on High, WebGPU on NVIDIA Blackwell, used
+`profile=1&trackTimestamp=1&maxFps=30`. Across 1,169 frame intervals, the median was 33.3 ms,
+the 95th percentile 34.5 ms and the maximum 40.1 ms. The 39 GPU timestamps measured 0.55 ms
+at the median and 0.71 ms at the 95th percentile. An earlier run had an isolated 815 ms frame
+gap that did not recur in this sample. Its cause is unknown. These capped observations cover
+one desktop. Integrated GPUs, physical phones, sustained play and uncapped frame rates remain
+unmeasured in this pass.

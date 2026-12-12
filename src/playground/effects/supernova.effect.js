@@ -13,7 +13,7 @@
  *   combo=<n>                hold a combo of n (the star's heat, the ring's beads)
  *   level=<n>                rest on level n's palette
  *   locks=<n>                before anything else, play n locks (the star wearing their colours)
- *   event=lock|drop|clear|quad|twist|spin|b2b|perfect|crown|break|levelUp|over
+ *   event=lock|drop|clear|quad|aftershock|cascade|twist|spin|b2b|perfect|crown|combo|break|levelUp|over
  *                            fire a gameplay event (spin = a twist that clears nothing, crown = a
  *                            perfect clear that settles after its clear, break = the chain held by
  *                            combo= lets go, over = the run ends)...
@@ -34,6 +34,7 @@ import * as THREE from 'three/webgpu';
 import { SupernovaWorld } from '../../themes/supernova/supernova-world.js';
 import { SupernovaPost, POST_LOOK } from '../../themes/supernova/supernova-post.js';
 import { readLayoutRects } from '../../themes/supernova/supernova-composition.js';
+import { SUPERNOVA_TETROMINOS } from '../../themes/supernova/supernova-tetrominos.js';
 
 export const meta = {
     id: 'supernova',
@@ -86,7 +87,7 @@ function mountBoardOverlay(withHud) {
 }
 
 /** The game's piece colours (supernova-tetrominos.js). */
-const PIECE_COLORS = ['#64dcff', '#ffaa00', '#ff0033', '#00ff88', '#ff00ff', '#0088ff', '#ffdd00'];
+const PIECE_COLORS = ['O', 'I', 'T', 'J', 'Z', 'S', 'L'].map((shape) => SUPERNOVA_TETROMINOS.colors[shape]);
 
 /** A looping script of locks and clears for the live demo (seconds into the loop). */
 const DEMO_LOOP = 34;
@@ -205,7 +206,9 @@ export function create({
                 rows: [row, row - 1], u, hardDrop: true, color: eventColor,
             });
         } else if (eventName === 'clear') world.onClear({ rows: bottom(lines), lines });
-        else if (eventName === 'quad') world.onClear({ rows: bottom(4), lines: 4 });
+        else if (eventName === 'quad' || eventName === 'aftershock') world.onClear({ rows: bottom(4), lines: 4 });
+        else if (eventName === 'cascade') world.onClear({ rows: bottom(lines), lines, cascade: 4 });
+        else if (eventName === 'combo') world.onCombo(holdCombo || 5);
         else if (eventName === 'twist') world.onClear({ rows: bottom(2), lines: 2, twist: true });
         else if (eventName === 'perfect') world.onClear({ rows: bottom(4), lines: 4, perfect: true });
         else if (eventName === 'b2b') world.onClear({ rows: bottom(lines), lines, b2b: true });
@@ -224,7 +227,7 @@ export function create({
         const gap = Math.min(0.5, Math.max(0.02, (eventTime - start - 1) / Math.max(1, warmLocks)));
         world.seek(start);
         if (level > 1) world.levelUp(level, { silent: true });
-        if (holdCombo > 0) world.onCombo(holdCombo, { silent: true });
+        if (holdCombo > 0 && eventName !== 'combo') world.onCombo(holdCombo, { silent: true });
         frame(start, 0);
         // Locks played before the event: the star wearing their colours.
         let cursor = start;
@@ -239,6 +242,13 @@ export function create({
                 color: PIECE_COLORS[i % PIECE_COLORS.length],
                 hardDrop: i % 4 === 3,
             });
+        }
+        if (eventName === 'aftershock') {
+            const previous = Math.max(cursor, eventTime - 3);
+            stepTo(cursor, previous, 0.1);
+            cursor = previous;
+            aim();
+            world.onClear({ lines: 4 });
         }
         if (eventTime > cursor) stepTo(cursor, eventTime, 0.1);
         if (eventName) {

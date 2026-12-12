@@ -3,7 +3,8 @@
  *
  * shells       standing shells of the nebula (each is two crossings per view ray it meets)
  * nebulaDetail noise reads per crossing (1 draws the threads from the coarse read; 2 adds the fine
- *              threads; 3 adds the finest on shells large enough on screen to show them)
+ *              threads; 3 adds the finest on shells large enough to show them, 4 braids the
+ *              fine threads with a second channel from the same three reads)
  * starDetail   surface reads on the photosphere (3 adds the finest granules and the flowing corona)
  * spikes       the lens's six spikes round the star
  * embers       motes in the star's wind
@@ -53,7 +54,7 @@ export const QUALITY = Object.freeze({
     }),
     High: Object.freeze({
         shells: 4,
-        nebulaDetail: 2,
+        nebulaDetail: 3,
         starDetail: 3,
         spikes: true,
         embers: 1800,
@@ -65,7 +66,7 @@ export const QUALITY = Object.freeze({
     }),
     Ultra: Object.freeze({
         shells: 5,
-        nebulaDetail: 3,
+        nebulaDetail: 4,
         starDetail: 3,
         spikes: true,
         embers: 2800,
@@ -77,7 +78,7 @@ export const QUALITY = Object.freeze({
     }),
     Extreme: Object.freeze({
         shells: 5,
-        nebulaDetail: 3,
+        nebulaDetail: 4,
         starDetail: 3,
         spikes: true,
         embers: 4200,

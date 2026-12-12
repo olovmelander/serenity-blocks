@@ -125,7 +125,9 @@ export function createStreams(u) {
     // It leaves the card much nearer the eye than the star is. Its width is scaled by how far
     // off it is, so it is as wide on screen when it leaves as when it lands.
     const nearness = length(world.sub(cameraPosition)).div(length(u.centre.sub(cameraPosition)));
-    const width = tint.w.mul(taper).mul(alive).mul(inFlight).mul(nearness);
+    // Close the strip on the travelling point. The first two segments form the comet's nose.
+    const width = tint.w.mul(taper).mul(alive).mul(inFlight).mul(nearness)
+        .mul(smoothstep(0, 0.075, lag));
     const placed = world.add(side.mul(positionGeometry.y).mul(width));
     material.vertexNode = viewProjection(placed);
 
@@ -138,14 +140,16 @@ export function createStreams(u) {
     material.colorNode = Fn(() => {
         const y = clamp(vAcross, -1.0, 1.0);
         const l = clamp(vLag, 0.0, 1.0);
-        const core = exp(y.mul(y).mul(-16.0));
-        const sheath = exp(y.mul(y).mul(-2.6)).mul(0.42);
+        const core = exp(y.mul(y).mul(-26.0));
+        const sheath = exp(y.mul(y).mul(-4.2)).mul(0.25);
+        const curl = y.sub(sin(l.mul(13.0).sub(u.time.mul(6.0))).mul(0.56));
+        const filament = exp(curl.mul(curl).mul(-72.0)).mul(0.65).mul(smoothstep(0.04, 0.29, l));
         // A lantern at the head, a tail that thins to nothing.
         const tail = float(1.0).sub(l);
         const lantern = exp(l.mul(l).mul(-70.0)).mul(7.0);
         const body = tail.mul(tail).mul(2.4);
         const white = mix(vTint, vec3(1.0, 0.97, 0.92), core.mul(mix(float(0.55), float(0.85), vKind)));
-        const light = white.mul(core.add(sheath)).mul(body.add(lantern));
+        const light = white.mul(core.add(sheath)).mul(body.add(lantern)).add(vTint.mul(filament).mul(body));
         return vec4(light.mul(vGain).mul(snPastStar(u, vWorld)), 0.0);
     })();
 
@@ -234,8 +238,10 @@ export function createSparks(u, count) {
         const st = uv();
         const across = float(1.0).sub(abs(st.y.sub(0.5)).mul(2.0));
         // A hot head and a tail that thins to nothing behind it: a knot with a wake, not a stick.
-        const tail = st.x.mul(st.x).mul(smoothstep(0.0, 0.25, st.x));
-        return vec4(vLight.mul(across.mul(across)).mul(tail).mul(1.5), 0.0);
+        const bead = st.x.sub(0.81);
+        const tail = smoothstep(0.0, 0.84, st.x).mul(float(1).sub(smoothstep(0.83, 1, st.x)));
+        const light = tail.mul(exp(bead.mul(bead).mul(-48)).mul(1.7).add(0.68));
+        return vec4(vLight.mul(across.mul(across)).mul(light), 0.0);
     })();
 
     const part = snPart('SupernovaSparks', geometry, material, 45);
@@ -250,7 +256,7 @@ export function createSparks(u, count) {
      * (min, max) speed in star radii per second.
      */
     part.emit = ({
-        x, y, z, n, rgb, time, axis = [0, 1, 0], spread = 1, out = [3, 12], life = [0.6, 1.5], size = 0.035,
+        x, y, z, n, rgb, time, axis = [0, 0, 0], spread = 1, out = [3, 12], life = [0.6, 1.5], size = 0.035,
         stagger = 0, from = 0,
     }) => {
         const rand = mulberry32(0x5eed + bursts * 7919);

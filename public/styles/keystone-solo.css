@@ -264,6 +264,16 @@
     --sp-wall: #249597;
 }
 
+/* Supernova. Warm starlight on the figures, a quiet violet edge against the gas. */
+:where(body:has(#supernova-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffda98;
+    --sp-hue-rgb: 255, 218, 152;
+    --sp-wall: #ad8ad0;
+    --sp-wall-glow: rgb(189 130 224 / 25%);
+}
+
 /* Disk gold on the queue and ledger, blue nebula light on the edge of the well. */
 :where(body:has(#black-hole-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
