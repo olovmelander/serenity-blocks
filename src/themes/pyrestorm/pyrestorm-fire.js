@@ -46,8 +46,8 @@ import {
 
 const G = 9.81;
 /** The crater fountain's ordinary height (m) and the fissure's. */
-export const FOUNTAIN_HEIGHT = 640;
-export const FISSURE_HEIGHT = 190;
+export const FOUNTAIN_HEIGHT = 860;
+export const FISSURE_HEIGHT = 306;
 /**
  * The fountains' time-lapsed gravity (m/s²): under the real one a 640 m fountain takes 23 s to
  * rise and fall and its spatter crawls a few pixels a second at fifteen kilometres.
@@ -63,7 +63,13 @@ const fissureVents = (x) => {
     return max(max(at(0.2, 0.06, 0.78), at(0.52, 0.1, 1.0)), max(at(0.84, 0.05, 0.6), at(0.36, 0.035, 0.42))).mul(0.84).add(0.16);
 };
 /** A slow swell running along the fissure, so its vents rise and sink out of step (it scales the rise only). */
-const fissureSwell = (u, x) => sin(u.time.mul(0.83).add(x.mul(9.0))).mul(0.17).add(0.86);
+const fissureSwell = (u, x) => {
+    const beat = sin(u.time.mul(0.83).add(x.mul(9.0))).mul(0.24)
+        .add(sin(u.time.mul(0.34).sub(x.mul(16.0))).mul(0.19)).add(0.87);
+    // On a triple, pressure races along the crack from one vent to the next.
+    const offset = x.sub(u.rift.x);
+    return beat.add(exp(offset.mul(offset).mul(-39.0)).mul(u.rift.y));
+};
 
 /**
  * A streak's clip position: a quad from `p` back along the screen motion of `v` (m/s) over the
@@ -135,11 +141,11 @@ export function createJets(u, tier, t) {
     // the arcs thrown wide that fall out down the cone; an arc's speed share is stored negative.
     const data = new Float32Array(count * 4);
     for (let i = 0; i < count; i++) {
-        const arc = random() < 0.34;
+        const arc = random() < 0.52;
         data[i * 4] = random();
         data[i * 4 + 1] = i < crater ? 0 : 1;
         data[i * 4 + 2] = random();
-        const share = arc ? 0.45 + 0.4 * Math.sqrt(random()) : 0.62 + 0.38 * Math.sqrt(random());
+        const share = arc ? 0.43 + 0.52 * random() : 0.49 + 0.55 * random();
         data[i * 4 + 3] = arc ? -share : share;
     }
     const geometry = quad();
@@ -157,7 +163,7 @@ export function createJets(u, tier, t) {
         const isF = jet.y;
         // Rise: the fountain's height × this particle's share; time aloft follows the ordinary
         // height only (constant per particle), so a taller fountain never jumps a phase.
-        // The fissure's line feeds three vents (taller), tapering to nothing at its ends.
+        // The fissure's line feeds four vents (taller), tapering to nothing at its ends.
         const along0 = jet.z;
         const vents = fissureVents(along0)
             .mul(smoothstep(0.0, 0.1, along0))
@@ -184,12 +190,16 @@ export function createJets(u, tier, t) {
         // Sideways: the jet stands near upright, the arcs are thrown wide (the fissure's curtain
         // leans less).
         const a = h1.mul(TAU);
-        const spread = mix(mix(float(0.09), float(0.42), isArc), mix(float(0.06), float(0.24), isArc), isF)
-            .mul(h2.mul(0.6).add(0.4));
+        const spread = mix(mix(float(0.145), float(0.68), isArc), mix(float(0.12), float(0.4), isArc), isF)
+            .mul(h2.mul(0.71).add(0.29));
         const vh = vy0.mul(spread);
-        const v0 = vec3(cos(a).mul(vh), vy0, sin(a).mul(vh));
+        // The cohort carries the wind at launch through its entire flight.
+        const birth = u.time.sub(age);
+        const gust = sin(birth.mul(0.71)).add(sin(birth.mul(1.37)).mul(0.52)).mul(0.093);
+        const v0 = vec3(cos(a).mul(vh).add(vy0.mul(gust)), vy0, sin(a).mul(vh));
         // The fountain uniform scales the arc's rise; activity shrinks everything at game over.
-        const lift = mix(u.fountain, u.fissure.mul(fissureSwell(u, along0)), isF).mul(u.activity.mul(0.6).add(0.4));
+        const lift = mix(u.fountain.mul(u.weather.z), u.fissure.mul(fissureSwell(u, along0)), isF)
+            .mul(u.activity.mul(0.6).add(0.4));
         const p = vec3(
             vent.x.add(v0.x.mul(age)),
             vent.y.add(v0.y.mul(age).sub(age.mul(age).mul(0.5 * JET_G)).mul(lift)),
@@ -202,23 +212,24 @@ export function createJets(u, tier, t) {
         };
     };
     // A long exposure (the spatter draws its arcs), its light spread along the streak it draws.
-    const vStretch = varying(float(0.0), 'vPyJetStretch');
+    const vJet = varying(vec4(0.0), 'vPyJet');
     material.vertexNode = Fn(() => {
         const s = state();
-        const px = mix(float(2.2), float(1.9), s.isF);
-        const streak = streakParts(u, s.p, s.v, px, mix(float(0.2), float(0.14), s.isF));
-        vStretch.assign(streak.stretch);
+        const px = mix(float(1.84), float(1.64), s.isF).mul(jet.x.mul(0.74).add(0.62));
+        const streak = streakParts(u, s.p, s.v, px, mix(float(0.125), float(0.087), s.isF));
+        vJet.assign(vec4(s.life, s.isArc, s.isF, streak.stretch));
         return streak.clip;
     })();
     material.outputNode = Fn(() => {
-        const s = state();
-        // Hot leaving the vent, cooling through orange to red as it falls; the arcs cool faster.
-        const temp = float(0.99).sub(s.life.mul(mix(float(0.42), float(0.62), s.isArc)))
-            .sub(s.life.mul(s.life).mul(0.12));
-        const fade = smoothstep(0.0, 0.04, s.life).mul(float(1.0).sub(smoothstep(0.86, 1.0, s.life)));
-        const power = mix(float(2.2), float(1.3), s.isF).mul(u.activity.mul(0.7).add(0.3))
-            .div(vStretch.mul(0.35).add(1.0).sqrt());
-        return vec4(pyBlackbody(temp).mul(streakProfile()).mul(fade).mul(power), 0.0);
+        const life = vJet.x.clamp(0, 1);
+        const temp = float(0.96).sub(life.mul(mix(float(0.54), float(0.73), vJet.y)));
+        const fade = smoothstep(0.0, 0.09, life).mul(float(1.0).sub(smoothstep(0.8, 1.0, life)));
+        // Budget the additive light by count. The sparse outer clots keep their sparkle.
+        const budget = mix(float((2000 / crater) ** 0.62 * 0.51), float((1200 / fissure) ** 0.5 * 0.92), vJet.z);
+        const power = budget.mul(vJet.y.mul(1.75).add(1.0)).mul(u.activity)
+            .div(vJet.w.max(0.0).mul(0.35).add(1.0).sqrt());
+        return vec4(pyBlackbody(temp).mul(vec3(1, 0.76, 0.42)).mul(streakProfile()).mul(fade)
+            .mul(power), 0.0);
     })();
     const mesh = new THREE.InstancedMesh(geometry, material, count);
     mesh.name = 'PyrestormJets';
@@ -249,7 +260,8 @@ function createFireGlow(u, t) {
     const ventGeo = quad();
     const vent = additive('PyrestormVentGlow');
     /** The fountain's height now (m), and the quad's half-size round its centre. */
-    const fountainH = () => u.fountain.mul(u.activity.mul(0.6).add(0.4)).add(u.burst.mul(0.25)).mul(FOUNTAIN_HEIGHT);
+    const fountainH = () => u.fountain.mul(u.weather.z).mul(u.activity.mul(0.6).add(0.4))
+        .add(u.burst.mul(0.25)).mul(FOUNTAIN_HEIGHT);
     const halfOf = (h) => vec2(h.mul(0.5).add(110.0), h.mul(0.7).add(140.0));
     vent.vertexNode = Fn(() => {
         const h = fountainH();
@@ -283,14 +295,14 @@ function createFireGlow(u, t) {
         const win = float(1.0).sub(c.x.mul(c.x)).max(0.0).mul(float(1.0).sub(c.y.mul(c.y)).max(0.0))
             .toVar();
         const heat = u.fountain.mul(u.activity).toVar();
-        const T = float(0.9).sub(yn.max(0.0).mul(0.3)).sub(ax.abs().min(2.0).mul(0.07)).add(fil.mul(0.07))
+        const T = float(1.0).sub(yn.max(0.0).mul(0.36)).sub(ax.abs().min(2.0).mul(0.09)).add(fil.mul(0.07))
             .add(heat.sub(1.0).mul(0.03))
             .clamp(0.3, 0.95);
         const halo = exp(c.dot(c).mul(-2.6)).mul(0.2).mul(win.mul(win));
         // A burst swells the glow round the mouth (orange), not its white heart.
         const swell = u.burst.mul(0.5);
         const fire = pyBlackbody(T).mul(body).mul(fil.mul(0.5).add(0.5)).mul(win.sqrt())
-            .mul(0.5);
+            .mul(1.55);
         const air = pyBlackbody(float(0.6)).mul(halo.mul(float(0.7).add(swell)));
         // A back-to-back run: sulphur burns blue round the crater's mouth, low and wide.
         const qb = vec3(xn.mul(7.0), yn.mul(9.0).sub(u.time.mul(2.4)), u.time.mul(0.31).add(4.0));
@@ -331,13 +343,13 @@ function createFireGlow(u, t) {
         const n1 = noise3(t.lattice, q);
         const n2 = noise3(t.lattice, q.mul(vec3(2.6, 2.2, 1.0)).add(vec3(1.9, 6.3, 0.7)));
         const rag = n1.x.mul(0.6).add(n2.y.mul(0.4)).toVar();
-        const top = vents.mul(rag.mul(0.75).add(0.4));
-        const body = float(1.0).sub(smoothstep(top.mul(0.35), top, y)).mul(rag.mul(0.8).add(0.45)).toVar();
+        const top = vents.mul(rag.mul(0.87).add(0.31)).min(0.99);
+        const body = float(1.0).sub(smoothstep(top.mul(0.35), top, y)).mul(rag.mul(1.19).add(0.39)).toVar();
         // (The line's own glow is patchy: lava wells up here and has crusted there.)
         const foot = exp(y.mul(-9.0)).mul(n1.y.mul(1.1).add(0.2));
         const ends = smoothstep(0.0, 0.06, x).mul(float(1.0).sub(smoothstep(0.94, 1.0, x)));
         const fil = smoothstep(0.55, 0.85, n2.x);
-        const T = float(0.86).sub(y.div(top.max(0.05)).min(1.5).mul(0.26)).add(fil.mul(0.06)).clamp(0.3, 0.93);
+        const T = float(0.93).sub(y.div(top.max(0.05)).min(1.5).mul(0.26)).add(fil.mul(0.06)).clamp(0.3, 0.93);
         // A back-to-back run: low blue flames all along the line, between the vents too.
         const qb = vec3(x.mul(58.0), y.mul(5.0).sub(u.time.mul(2.2)), u.time.mul(0.27).add(3.0));
         const nb = noise3(t.lattice, qb);
@@ -482,7 +494,7 @@ export class Bombs {
             const across = across0.dot(vec2(chord.y.negate(), chord.x)).lessThan(0.0).select(across0.negate(), across0);
             const depth = viewP.z.negate().max(1.0);
             // The head is the clot; the trail narrows behind it.
-            const width = u.pixelAngle.mul(depth).mul(px.mul(1.3).max(3.0)).mul(mix(float(0.55), float(1.0), s));
+            const width = u.pixelAngle.mul(depth).mul(px.mul(1.04).max(1.75)).mul(mix(float(0.24), float(1.0), s));
             const side = across.mul(positionGeometry.x.mul(width));
             const ribbon = cameraProjectionMatrix.mul(viewP.add(vec4(side, 0.0, 0.0)));
             // ── Everything else: a short streak along its motion ──
@@ -515,8 +527,8 @@ export class Bombs {
             const tailFade = smoothstep(0.0, 0.85, s).mul(s.mul(0.6).add(0.4));
             const clot = exp(float(1.0).sub(s).mul(float(1.0).sub(s)).mul(-90.0));
             const landed = smoothstep(0.0, 0.04, age.sub(move.w));
-            const bombT = float(0.98).sub(f.mul(0.32)).sub(float(1.0).sub(s).mul(0.08));
-            const bombGain = tailFade.mul(0.55).add(clot.mul(1.2).mul(float(1.0).sub(landed)))
+            const bombT = float(0.91).sub(f.mul(0.31)).sub(float(1.0).sub(s).mul(0.28));
+            const bombGain = tailFade.mul(0.35).add(clot.mul(1.04).mul(float(1.0).sub(landed)))
                 .mul(smoothstep(0.0, 0.08, age)).mul(1.9);
             // Sparks and splashes flash and die; an ember glows where it fell and cools for seconds.
             const streakAlong = smoothstep(-0.5, -0.3, c.y).mul(float(1.0).sub(smoothstep(0.35, 0.5, c.y).mul(0.5)));
@@ -531,7 +543,11 @@ export class Bombs {
             const round = exp(c.y.mul(c.y).mul(-9.0));
             // A wisp swells in, burns and thins out, soft at both ends.
             const wispGain = float(1.0).sub(smoothstep(0.4, 1.0, f)).mul(smoothstep(0.0, 0.14, f)).mul(0.8);
-            const lit = mix(sparkGain, wispGain, isWisp).mul(streakAlong);
+            // The cool flame narrows to a wavering tip, independent of the spark profile.
+            const curl = sin(c.y.mul(7.7).add(age.mul(5.1)).add(start.w)).mul(0.16);
+            const stem = c.x.add(curl).mul(c.y.add(0.54).mul(2.4).add(0.68));
+            const lick = exp(stem.mul(stem).mul(-8.0)).mul(round).mul(1.85);
+            const lit = mix(sparkGain, wispGain.mul(lick), isWisp).mul(streakAlong);
             const gain = mix(mix(lit, emberGain.mul(round), isEmber), bombGain, isBomb).toVar();
             // A piece's colour tints the fire (look.rgb is the fire tint, ~1 = plain lava); a wisp
             // burns in its tint alone.
@@ -710,14 +726,13 @@ export function createMotes(u, count) {
     const mote = attribute('aMote', 'vec4');
     const box = new THREE.Vector3(520, 220, 760);
     // Where the two rivers come nearest the eye (the bottom corners): the embers' sources.
-    const cornerL = new THREE.Vector3(-760, 40, -1250);
-    const cornerR = new THREE.Vector3(820, 40, -1230);
+    const cornerL = new THREE.Vector3(-570, 174, -1020);
+    const cornerR = new THREE.Vector3(428, 174, -1010);
     const state = () => {
-        const ember = float(1.0).sub(smoothstep(0.03, 0.036, mote.w.div(u.embers.max(0.05))));
-        // Ash falls slowly past the eye; embers climb fast off the lava.
-        const speed = mix(float(-1.6), float(26.0), ember);
-        const span = mix(float(box.y), float(320.0), ember);
-        const period = box.y / 2.2;
+        // A gust lights sleeping embers without transporting ash across the view.
+        const ember = mote.w.lessThan(0.4).select(float(1.0), float(0.0));
+        const speed = mix(float(-1.6), mote.w.mul(101.0).add(28.0), ember);
+        const span = mix(float(box.y), float(450.0), ember);
         const cyc = fract(mote.y.add(u.time.mul(speed).div(span)));
         // Ash: a box before the eye, carried right and away by the wind.
         const wx = u.time.mul(2.4);
@@ -725,30 +740,37 @@ export function createMotes(u, count) {
         const ash = vec3(ax.add(EYE.x), cyc.mul(box.y).add(EYE.y - 140.0), mote.z.mul(box.z).negate().sub(18.0).add(EYE.z));
         // Embers: a spread round one of the corners, wandering as they rise and drifting downwind.
         const corner = mix(cornerL, cornerR, mote.x.greaterThan(0.5).select(float(1.0), float(0.0)));
-        const wander = sin(u.time.mul(1.3).add(mote.z.mul(40.0))).mul(14.0);
-        const rise = cyc.mul(320.0);
+        const phase = u.time.mul(1.3).add(mote.z.mul(40.0));
+        const eddy = u.time.mul(0.63).add(mote.x.mul(62.0));
+        const wander = sin(phase).mul(17.0).add(sin(eddy).mul(31.0));
+        const rise = cyc.mul(span);
         const em = corner.add(vec3(
             fract(mote.z.mul(7.3)).sub(0.5).mul(520.0).add(wander)
-                .add(rise.mul(0.35)),
+                .add(rise.mul(0.2)),
             rise,
             fract(mote.x.mul(5.1)).sub(0.5).mul(300.0),
         ));
         const p = mix(ash, em, ember);
-        const v = mix(vec3(2.4, speed, 0.0), vec3(cos(u.time.mul(1.3).add(mote.z.mul(40.0))).mul(18.0).add(9.0), speed, 0.0), ember);
+        const drift = cos(phase).mul(22.1).add(cos(eddy).mul(19.53)).add(speed.mul(0.2));
+        const v = mix(vec3(2.4, speed, 0.0), vec3(drift, speed, 0.0), ember);
         return {
-            p, v, cyc, ember, period,
+            p, v, cyc, ember,
         };
     };
     material.vertexNode = Fn(() => {
         const s = state();
         // Embers streak (a longer exposure, wider); ash is a fine grain.
-        return streakVertex(u, s.p, s.v, mix(float(1.1), float(3.0), s.ember), mix(float(1 / 30), float(1 / 9), s.ember));
+        const size = mote.z.mul(mote.z).mul(2.3).add(0.98);
+        return streakVertex(u, s.p, s.v, mix(float(1.1), size, s.ember), mix(float(1 / 30), float(0.065), s.ember));
     })();
     material.outputNode = Fn(() => {
         const s = state();
         const edge = smoothstep(0.0, 0.12, s.cyc).mul(float(1.0).sub(smoothstep(0.88, 1.0, s.cyc)));
         const flicker = sin(u.time.mul(9.0).add(mote.x.mul(60.0))).mul(0.3).add(0.7);
-        const emberCol = pyBlackbody(float(0.62).add(mote.z.mul(0.2))).mul(flicker).mul(0.9);
+        const on = float(1.0).sub(smoothstep(0.168, 0.24, mote.w.div(u.embers.max(0.1))));
+        const emberCol = pyBlackbody(float(0.47).add(mote.z.mul(0.37)).sub(s.cyc.mul(0.16)))
+            .mul(vec3(1, 0.7, 0.4)).mul(flicker).mul(on)
+            .mul(1.2);
         // Ash catches the fire's light from below.
         const ashCol = u.fireColour.mul(0.012).add(u.ambient.mul(0.35)).mul(u.activity.mul(0.6).add(0.4));
         const dist = length(s.p.sub(u.eye));

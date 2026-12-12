@@ -159,10 +159,21 @@ describe('Pyrestorm lava network', () => {
         expect(heights[heights.length - 1]).toBeLessThan(heights[0]);
     });
 
-    it('lets every flank stream leave the summit and end lower down the cone', () => {
+    it('joins the breach to the head of the main river without a gap', () => {
+        const stream = byId('flank-0');
+        const river = byId('main');
+        const connects = stream.pts.some(([x, z], i) => river.pts.some(([rx, rz], j) => (
+            river.s[j] < 500 && Math.hypot(rx - x, rz - z) < river.hw[j] + stream.hw[i]
+        )));
+        expect(connects).toBe(true);
+    });
+
+    it('lets every flank stream leave the summit and descend continuously', () => {
         for (const stream of channels.filter((c) => /^flank-\d+$/.test(c.id))) {
             const [x, z] = stream.pts[0];
             expect(Math.hypot(x - VOLCANO.x, z - VOLCANO.z), stream.id).toBeLessThan(VOLCANO.crater * 2);
+            const heights = stream.pts.map((p) => landHeight(...p));
+            expect(heights.every((h, i) => i === 0 || h <= heights[i - 1]), stream.id).toBe(true);
             const end = stream.pts[stream.pts.length - 1];
             expect(landHeight(...end), stream.id).toBeLessThan(landHeight(x, z) - 300);
         }
