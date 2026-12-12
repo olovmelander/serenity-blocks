@@ -61,15 +61,15 @@ baked on the CPU when the scene is built (four fBm fields, one per channel).
   Nothing is marched. The column is soft because its opacity falls with the angle between the
   wall and the eye, torn by two noise reads that turn with the funnel and rise with the
   updraught. A wider tube is the veil torn off it, a third the dust skirt, a fourth the dust
-  front, and two or three thin ones the satellite vortices of a long chain. The ribbons are drawn in the body's fragment from a six-row uniform table. Debris is
+  front, and two or three thin ones the satellite vortices of a long chain. The ribbons are drawn in the body's fragment from a bounded uniform table. Debris is
   instanced quads flown in the vertex stage.
 - **`tornado-field.js`** — the ground is one disc shaded per pixel (gust sheen, cloud shadow, the
-  funnel's long shadow, the gust rings); the wheat is instanced strips with an ear, bent by the
-  same gust field and rings; the power line is merged boxes and tubes.
+  funnel's long shadow, the gust rings); the near wheat uses instanced ears among strips that share the same
+  gust field and rings. Poles and suspended wire ribbons share one mesh.
 - **`tornado-fx.js`** — the burst at the card is one quad per flight; sparks are instanced streaks whose place is a function of the flight's
   start time (a Bézier out over the field, then a helix up the stem), so a frozen clock replays
-  them exactly. Lightning is a pool of four camera-facing strips whose points are written when a
-  channel strikes.
+  them exactly. Ten lightning channels share a draw. A strike writes the path,
+  five branches and two points of light into its slot.
 - **`tornado-world.js`** — owns the state and writes it to the shared uniforms once a frame;
   **`tornado-core.js`** holds the numbers (the hours, the funnel's profile, the path of a
   channel) and is three-free; **`tornado-post.js`** is the post stack (bloom on a hue-preserving
@@ -298,7 +298,91 @@ the top in a tall frame; the hard drop's sparks are still the old cyan streaks (
 new); the mammatus is a stylisation and shows only when its field is up; the twin is pale in the
 bright gap; the squall's rain is subtle at 1080p.
 
-## Captured previews
+## December 2026 ? light across the prairie
+
+### Audit
+
+At the same golden-hour frame the old cloud base, funnel and wheat all tended toward brown.
+The column looked pale against its parent cloud. Its rotating streaks could slide across the
+surface, and the transparent skirt left a hard line where the funnel met the field. The wheat
+lost its shape in the foreground. Distant shelter belts read as a single cutout. Thin wires
+broke up at small resolutions. The night squall lost its rain against the dark sky.
+
+The storm already had six forms, a six-hour colour cycle and a strong connection to play.
+Each piece left its colour in the storm. The main weakness was how often different actions
+produced a similar burst or a bigger version of the same lightning. The layout-aware camera,
+protected areas behind the well and score, and the winding and release of ribbons were worth
+keeping.
+
+### Changes
+
+- Sun breaks and a slower bank of cold air vary independently of the hour and funnel shape.
+  Look for the ripple below the shelf, shadows between cloud lobes, frayed light shafts
+  and a low sun interrupted by thin cloud. The far ridge, uneven treelines and pinpoints
+  of light remain visible as the sun sets. The darkest hours pick up silver rain.
+- The funnel's shading follows the twist of the mesh. Scattered light catches folds along
+  its sunward edge. Rolling dust rises outside the skirt, with tumbling boards and straw
+  catching light at different heights. The twin has its own narrow streaks.
+- Gusts travel through the wheat. Close stalks include grain, leaves and awns. The nearest
+  poles have braces and insulators. Wires move most at midspan and stay fixed at the ends.
+  The solo well takes its edge colour from the storm, with sunset amber for the queue.
+  The seven piece colours and danger state stay intact.
+
+| Moment | What to watch for |
+| --- | --- |
+| Lock and hard drop | A tight coloured trail versus two spreading fans, a gust and straw from both sides of the well. |
+| Single and double | The first lands toward the funnel. Two alternately light each flank when the layout allows. |
+| Triple and quad | A crawler crosses the cloud base on three. Four sends out a double wave of light, branching strikes, a fan of crawlers and a dust front. |
+| Cascade | Further waves pick up speed, gain channels and turn violet. The longer pause between a double's strokes applies only to the initial wave. |
+| Twist | A short spin calls a rope funnel. Clearing rows sustains its touchdown and adds ground strikes. |
+| Combo and chain break | The storm gathers coloured bands and satellite vortices. Breaking the chain releases them in sequence. |
+| Back-to-back | Bolts flank the funnel as a surge lights the column from below. |
+| Perfect clear | Light pours through the opening, with a spectral halo and sun dogs. The funnel lifts before the next touchdown. |
+| Level and run transitions | Advancing the hour sweeps light across the grain. Game over cools and dims the scene. The next run restores golden light. |
+
+### Cost and replay
+
+The near stalk is 173 vertices and 168 triangles. Rebuild it with
+`blender --background --python scripts/blender/tornado_wheat.py -- src/themes/tornado/tornado-wheat-mesh.js`.
+Each instance replaces fifteen twelve-vertex strips. The new stalks and the rolling dust each
+add one instanced mesh. Branches, the light at their source and the glow at touchdown reuse the
+bolt pool. The High sky fragment measured 36,153 bytes in the GLSL builder, within 48 KiB.
+
+For a matched frame use `playground.html?effect=tornado&t=14`. Append
+`&event=cascade&combo=3&locks=6&eventAge=0.36` to see the third wave or
+`&event=unwind&combo=6&locks=6&eventAge=0.72` to see a chain break.
+
+### Verification
+
+The theme picker uses a 1024 px square capture at
+`effect=tornado&t=14&orbit=0&icon=1&iconFov=44&locks=1&event=lock&color=ff7a1a&eventAge=4`.
+The golden and orange locks keep Odyssey?s passage in the same warm light as the field.
+Use the crop and grading from the [icon audit](THEME_ICON_AUDIT_2026-10-23.md).
+The master is a 512 px disc with a matching AVIF.
+
+Checks covered WebGPU and WebGL2, High and Minimal, portrait, a live single-player run,
+all event replays and a reduced-motion quad. The final 1280 ? 720 High demo at the 30 fps cap
+recorded a median frame interval of 33.3 ms and a 95th percentile of 34.9 ms across 190 intervals.
+The longest interval was 134.3 ms on a shared machine. Only six GPU timestamps were available.
+This checks pacing under the cap and cannot establish sustained 60 fps.
+
+Both game captures come from the same five keyboard drops. The back-to-back picture shows
+the effect triggered directly to test the visibility of the falling piece, ghost, queue and score.
+The remaining pictures use the isolated scene.
+
+| [Original sunset](tornado-captures/december-before.jpg) | [Revised sunset](tornado-captures/december-sunset.jpg) |
+| --- | --- |
+| ![Sunset before](tornado-captures/december-before.jpg) | ![Sunset after](tornado-captures/december-sunset.jpg) |
+
+| [Solo play](tornado-captures/december-gameplay.jpg) | [Back-to-back effect](tornado-captures/december-back-to-back.jpg) |
+| --- | --- |
+| ![Solo play](tornado-captures/december-gameplay.jpg) | ![Back-to-back](tornado-captures/december-back-to-back.jpg) |
+
+| [Perfect clear](tornado-captures/december-perfect.jpg) | [Night squall](tornado-captures/december-squall.jpg) |
+| --- | --- |
+| ![Perfect clear](tornado-captures/december-perfect.jpg) | ![Night squall](tornado-captures/december-squall.jpg) |
+
+## Earlier captures
 
 ![In game: play, six ribbons after seven hard drops, a four-line clear](tornado-captures/desktop-ingame.jpg)
 

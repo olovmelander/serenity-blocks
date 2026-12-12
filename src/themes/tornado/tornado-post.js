@@ -235,13 +235,17 @@ export class TornadoPost {
             const veil = vec3(0.66, 0.72, 1.0).mul(this.uFlash.mul(0.016)).mul(float(1.0).sub(calm.mul(0.85)));
             const X = H.mul(this.uExposure).add(veil);
             const T = stormFilmic(X).toVar();
-            const L = tnLuma(T);
+            const L = tnLuma(T).toVar();
             // Slate, slightly lifted shadows under warm lights: the storm is never a flat black.
             const lo = float(1.0).sub(smoothstep(0.0, 0.3, L));
             T.assign(mix(T, T.mul(vec3(0.95, 0.98, 1.08)).add(vec3(0.0022, 0.0024, 0.0036)), lo.mul(0.5)));
             const hi = smoothstep(0.45, 0.95, L);
             T.assign(mix(T, T.mul(vec3(1.04, 1.0, 0.94)), hi.mul(0.6)));
-            T.assign(mix(vec3(tnLuma(T)), T, 1.12));
+            // Separate the blue depths from warm grazing light. Keep the toe
+            // open even on the night palette and leave hot cores untouched.
+            const toe = smoothstep(0.012, 0.19, L).mul(smoothstep(0.19, 0.65, L).oneMinus());
+            T.mulAssign(vec3(0.8, 0.88, 1.02).sub(1.0).mul(toe).add(1.0));
+            T.assign(mix(vec3(tnLuma(T)), T, 1.15));
             // Vignette, measured from the frame, a touch heavier in the corners.
             const cv = screenUV.sub(0.5).mul(vec2(this.uAspect.div(1.778), 1.0));
             const vig = smoothstep(0.45, 1.1, length(cv.mul(1.5)));
@@ -252,7 +256,7 @@ export class TornadoPost {
             const pxi = floor(screenCoordinate);
             const frame = floor(this.uTime.mul(24.0));
             const grain = tnHash21(pxi.add(vec2(frame.mul(1.7), frame.mul(-2.3)))).sub(0.5);
-            D.addAssign(grain.mul(0.018).mul(float(1.0).sub(calm.mul(0.7))));
+            D.addAssign(grain.mul(0.011).mul(float(1.0).sub(calm.mul(0.7))));
             const dth = tnHash21(pxi).add(tnHash21(pxi.add(vec2(17.17, 17.17)))).sub(1.0);
             D.addAssign(dth.div(255.0));
 

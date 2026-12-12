@@ -93,7 +93,7 @@ function streak(u, head, run, long, thick, least, most) {
     const pixel = range.mul(u.pixelAngle);
     const reach = clamp(long, pixel.mul(least), pixel.mul(most));
     const centre = head.sub(run.mul(reach.mul(0.5)));
-    const aside = normalize(cross(run, cameraPosition.sub(centre)));
+    const aside = normalize(cross(run, cameraPosition.sub(centre)).add(vec3(1e-5, 0, 0)));
     return {
         range,
         position: centre
@@ -129,7 +129,7 @@ function createChaff({ u, tier }) {
     const inBox = edge(t.x, 0.07, 0.93).mul(edge(t.z, 0.07, 0.93)).mul(edge(t.y, 0.05, 0.8));
     // More of it in the air as the storm winds up (u.air.x: the share that flies).
     const shown = step(fract(seed.mul(91.7)), u.air.x);
-    const line = streak(u, head, run, speed.mul(u.air.y), fract(seed.mul(7.9)).mul(1.1).add(1.2), 3.0, 16.0);
+    const line = streak(u, head, run, speed.mul(u.air.y), fract(seed.mul(7.9)).mul(0.82).add(0.74), 2.0, 13.0);
     const live = inBox.mul(shown).mul(smoothstep(2.0, 5.0, line.range));
     material.positionNode = mix(head, line.position, step(0.001, live));
 
@@ -199,7 +199,7 @@ function createBursts({ u, noise, tier }) {
         .mul(smoothstep(0.35, 0.8, head.y));
     const range = length(cameraPosition.sub(head));
     const pixel = range.mul(u.pixelAngle);
-    const line = streak(u, head, run, length(head.sub(tail)).mul(1.4), b.z.mul(1.4).add(1.5), 3.2, 34.0);
+    const line = streak(u, head, run, length(head.sub(tail)).mul(1.12), b.z.mul(1.1).add(0.84), 3.2, 26.0);
     // A puff: a quad that faces the lens and swells as it slows.
     const swell = a.mul(1.7).add(0.8).mul(b.z.mul(0.7).add(0.65));
     const puffAt = head
@@ -209,7 +209,7 @@ function createBursts({ u, noise, tier }) {
 
     const fade = float(1.0).sub(smoothstep(0.55, 1.0, a.div(life)));
     // Half straw, half the piece's own colour, in the hour's light.
-    const strawTone = u.wheatLit.mul(1.45).add(u.sun.mul(0.14));
+    const strawTone = u.wheatLit.mul(1.65).add(u.sun.mul(0.36));
     const flake = mix(strawTone, paint.rgb.mul(u.wheatLit.add(u.sun.mul(0.25)).dot(vec3(0.5, 0.6, 0.2)).add(0.35)), 0.42);
     const dustTone = u.dust.mul(1.15).add(paint.rgb.mul(u.dust.dot(vec3(0.33, 0.33, 0.33))).mul(0.4));
     const colour = varying(vec4(mix(flake, dustTone, puff), alive.mul(near).mul(fade).mul(mix(float(0.9), float(0.3), puff))));
@@ -218,7 +218,7 @@ function createBursts({ u, noise, tier }) {
     const fleck = exp(q.y.mul(q.y).mul(-3.0)).mul(smoothstep(-1.0, -0.6, q.x)).mul(smoothstep(0.5, 1.0, q.x).oneMinus());
     // (A Gaussian, bitten by its own patch of the noise by a threshold that barely follows the
     // radius: a puff has no edge and no rim.)
-    const soft = exp(dot(q, q).mul(-2.6));
+    const soft = exp(dot(q, q).mul(-3.9));
     const billow = texture(noise, uv().mul(0.3).add(vec2(kind.y, kind.y.mul(7.3)))).g;
     const body = soft.mul(smoothstep(0.34, 0.64, billow.add(soft.mul(0.22))));
     const shape = mix(fleck, body, kind.x);
@@ -248,17 +248,21 @@ function createRain({ u, tier }) {
         t.z.mul(RAIN_BOX.deep).sub(RAIN_BOX.ahead),
     );
     // It falls slanted, down the inflow.
-    const run = normalize(vec3(u.inflow.x.mul(0.55), -1.0, u.inflow.y.mul(0.55)));
+    const slant = u.fury.mul(0.35).add(0.46).add(seed.mul(0.17));
+    const run = normalize(vec3(u.inflow.x.mul(slant), -1.0, u.inflow.y.mul(slant)));
     const edge = (v) => smoothstep(0.0, 0.08, v).mul(smoothstep(0.92, 1.0, v).oneMinus());
-    const line = streak(u, head, run, fall.mul(1.7), float(0.95), 9.0, 70.0);
+    const line = streak(u, head, run, fall.mul(1.15), seed.mul(0.53).add(0.88), 7.0, 54.0);
     const live = edge(t.x).mul(edge(t.z)).mul(edge(t.y)).mul(smoothstep(1.5, 4.0, line.range))
         .mul(step(fract(seed.mul(71.3)), u.squall));
     material.positionNode = mix(head, line.position, step(0.001, live));
     // Pale in the hour's air, brighter looking into the low sun.
     const toward = clamp(dot(normalize(head.sub(cameraPosition)), u.sunDir), 0.0, 1.0);
-    const lit = varying(vec4(u.haze.mul(0.95).add(u.sun.mul(toward.mul(toward)).mul(0.3)), live.mul(0.17)));
+    const reflected = u.bolt.mul(u.skyLight.z.mul(-0.07).add(0.21)).add(u.haze.mul(0.73));
+    const sparkle = toward.mul(toward).mul(toward).mul(toward);
+    const lit = varying(vec4(reflected.add(u.sun.mul(sparkle).mul(0.75)), live.mul(seed.mul(0.14).add(0.14))));
     const across = clamp(uv().y.sub(0.5).mul(2.0), -1.0, 1.0);
-    const drop = exp(across.mul(across).mul(-3.5)).mul(smoothstep(0.0, 0.3, uv().x)).mul(smoothstep(0.6, 1.0, uv().x).oneMinus());
+    const drop = exp(across.mul(across).mul(-4.2)).mul(smoothstep(0.0, 0.76, uv().x))
+        .mul(smoothstep(0.91, 1.0, uv().x).oneMinus());
     material.colorNode = vec4(lit.rgb.mul(lit.a).mul(drop), lit.a.mul(drop));
     material.outputNode = material.colorNode;
 

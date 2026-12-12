@@ -138,6 +138,16 @@
     --sp-wall-glow: rgb(135 171 202 / 24%);
 }
 
+/* Tornado carries the colour of the low sun on the queue, storm blue on the well. */
+:where(body:has(#tornado-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-still-air], [data-danger], [data-stillfall]
+)) {
+    --sp-hue: #ffd49c;
+    --sp-hue-rgb: 255, 212, 156;
+    --sp-wall: #8eb6d3;
+    --sp-wall-glow: rgb(132 180 228 / 26%);
+}
+
 /* Harvest brass at the lip of the well and a slate ledger like the distant fells. */
 :where(body:has(#grainfields-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-still-air], [data-danger], [data-stillfall]
@@ -595,6 +605,16 @@
     background: linear-gradient(180deg, rgba(25, 21, 56, 0.92) 0%, rgba(12, 10, 30, 0.94) 100%);
     box-shadow: 0 14px 34px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.05);
     transform: none;
+}
+
+:where(body:has(#tornado-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-still-air], [data-danger], [data-stillfall]
+)) .single-player-stats-bar {
+    border-color: rgb(155 187 220 / 36%);
+    background:
+        linear-gradient(95deg, transparent, #859dc7 35%, #fbc996 81%, transparent) top / 96% 1px no-repeat,
+        radial-gradient(ellipse at 92% 8%, rgb(230 154 94 / 11%), transparent 50%),
+        linear-gradient(155deg, rgb(33 46 64 / 97%), rgb(15 21 35 / 97%) 67%, rgb(44 32 35 / 96%));
 }
 
 :where(body:has(#bioluminescence-theme.active)) .single-player-stage[data-board='well']:not(:where(

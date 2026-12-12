@@ -19,7 +19,8 @@
  *   weather=<s>              hold the weather's clocks at this second (the rain's place, the gap,
  *                            the mammatus); squall=<0..1> holds the rain over the lens
  *   roam=<s>                 hold the funnel's travel at this second
- *   event=lock|drop|clear|quad|twist|spin|b2b|perfect|levelUp|over|begin   fire a gameplay event
+ *   event=lock|drop|clear|quad|twist|spin|b2b|perfect|levelUp|over|begin|cascade|unwind
+ *                            fire a gameplay event (cascade plays wave three, unwind ends a held combo)
  *                            (spin: a twist that cleared nothing; b2b: a second four lines in a
  *                            row; over: the run ends; begin: a run begins after one ended)...
  *   eventAge=<s>             ...and show it <s> seconds later (lines=<n>, row=<r>, u=<0..1>,
@@ -217,6 +218,11 @@ export function create({
                 rows: [row, row - 1], u, hardDrop: true, color: eventColor,
             });
         } else if (eventName === 'clear') world.onClear({ rows: bottom(lines), lines });
+        else if (eventName === 'cascade') {
+            world.onClear({
+                rows: bottom(lines), lines, combo: holdCombo || 1, cascade: 3,
+            });
+        } else if (eventName === 'unwind') world.onCombo(0);
         else if (eventName === 'quad') world.onClear({ rows: bottom(4), lines: 4 });
         else if (eventName === 'twist') world.onClear({ rows: bottom(2), lines: 2, twist: true });
         else if (eventName === 'perfect') {
