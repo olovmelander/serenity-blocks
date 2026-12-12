@@ -736,7 +736,9 @@ are over 2.5 ms, at 2.6-3.0 ms, with nothing added since the audit; the scene pa
 0.1 ms of it; in chapters 3 and 4 the forest is 1.9 ms of the frame's 3.1, and the seam is five
 layers that each fill the screen; 2.2 to 2.6 of the frame's 3.1 ms follow the pixel count, and
 the forest's million triangles are 0.4 ms of it: the cost is pixels shaded, not triangles; the
-travel has no gap over 20 ms); the orbs' entries and returns are still to be read again.**
+same standing frame reads 2.6 to 3.6 ms as the graphics card changes its own state, so a
+reading for the bar wants the card's log beside it; the travel has no gap over 20 ms); the
+orbs' entries and returns are still to be read again.**
 
 **7. The map's heaviest ground, to 400 fps' worth on High.** Two stretches are over 2.5 ms a frame and
 they are of different kinds (§8). Chapters 3 and 4 (0.16-0.34 of the path, 2.2-2.8 ms) draw 1.8
@@ -5139,9 +5141,41 @@ last column splits the price at 1.25 from the first and the last ratio:
   of those four minutes and 3.54-3.60 for a stretch of them, with the same 38 draws. A pair
   read across a change of level is off by the difference, and the far forest's two high
   readings are in the lists that began with the frame above its lower level (the first and
-  the last). Whether the far forest is what moves the level, or was only read across its
-  changes, these readings cannot tell. What moves the frame between the two is the first
-  thing to find at the seam, before anything there is priced again.
+  the last). The far forest was read across the level's changes, and what changes the level
+  is not the game: next.
+
+**The frame's levels are the graphics card's, not the game's** (`l81-stand-0.65`: a fifth
+copy of the probe, `ody-feel29.mjs`, made by `make-feel29.mjs`, with a `stand` phase. The map
+stands, held, with nothing left out, and the frame's GPU time is read every second for four
+minutes, with each pass, the draws and triangles, the camera and a count of what is visible.
+`l82-stand`: the same for 190 seconds at 0.65 and then at 0.24, with `nvidia-smi` logging the
+card's clock, power state, load, power and temperature beside it twice a second. Queues
+`queue-b1-a47.sh` and `-a48.sh`, readers `stand-table.mjs` and `stand-clock.mjs`; no console
+line flagged.)
+
+- Standing at the seam for four minutes the frame read 3.02-3.28 ms in 164 of the seconds and
+  3.34-3.60 in 76, in stretches of one second to seventy. The difference is in the scene pass
+  (3.02 and 3.42 ms). The draws (38), the triangles and what is visible are the same at both
+  levels, and the camera sways within one unit.
+- With the card's log beside it, the same standing frame read 2.62 ms for twelve seconds and
+  2.82 for the next twelve, and those are exactly the 24 seconds for which the card reported
+  its power state P0. For the rest it reported P4, and the frame read 2.95-3.21 ms, with
+  seconds of 3.28-3.60. Over those three minutes the card went from 74 to 85 °C, at 165-173 W
+  and 75-94 % load, and its clock fell from 2,475 to 2,330 MHz.
+- At 0.24, the card by then at 86 °C, the frame rose from 3.15 to 3.28-3.41 ms as the clock
+  fell from about 2,460 to about 2,350 MHz: there the frame's time follows the clock (their
+  product holds to 2 %). At the seam it does not follow the core's clock alone (the product
+  moves between 6.5 and 8.2). The memory's clock was not logged, and the seam's layers are
+  all paid by the pixel; `-a48.sh` logs it now.
+- **So a GPU time read on this machine is the frame's work times the card's state**, and the
+  card changes state by itself while the map stands at the panel's rate: the map loads it to
+  85-92 %, it heats to 85 °C in two minutes and settles lower. That is what the far forest's
+  0.46 ms was. It is most likely what the difference between the audit build's two tables is
+  (2.6-2.8 ms on 12-09, 2.9-3.05 on 12-12), which was put down to the day. And it is why only
+  pairs read one after the other can be compared. A reading meant for the bar should have
+  the card's log beside it and name the state it was read in: the same frame is 2.62 ms in
+  one state and 3.15 in another with nothing changed in the game, and the bar proposed in §11
+  is 2.5.
 
 **To read it again:** `bash tools/session-1211/queue-b1-a45.sh <prefix> <build> <profile>`,
 then from the bench folder `node tools/ody-path2.mjs --warm=runs/<a travel> --gpu=runs/<gpu
@@ -5153,9 +5187,11 @@ tools/ody-digest.mjs runs/<run>` for the frames. By pass: the same travel with
 `price-table.mjs`. Pixels or triangles: `bash tools/session-1211/queue-b1-a46.sh <run> <build>
 <profile> 0.24,0.65` (seven minutes for the two positions; `--kinds=<names>` and
 `--kindsPr=<ratios>` after them choose the kinds and the ratios, and one ratio given several
-times is a course over time), then `kinds-table.mjs`. The audit's build: `git checkout
---detach 96002ac88`, the usual build to `builds/ody-audit`, and one launch to settle a new
-profile before its travels.
+times is a course over time), then `kinds-table.mjs`. The standing frame with the card's log:
+`bash tools/session-1211/queue-b1-a48.sh <run> <build> <profile> 0.65,0.24 190`, then
+`stand-table.mjs runs/<run>` and `stand-clock.mjs runs/<run> runs/<run>-gpu-clock.csv`. The
+audit's build: `git checkout --detach 96002ac88`, the usual build to `builds/ody-audit`, and
+one launch to settle a new profile before its travels.
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 
