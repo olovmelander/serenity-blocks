@@ -21,6 +21,7 @@ import {
 import { QUALITY, QUALITY_NAMES } from '../../src/themes/stellar-drift/stellar-drift-quality.js';
 import { fallbackLayout } from '../../src/themes/stellar-drift/stellar-drift-composition.js';
 import { STELLAR_DRIFT_TETROMINOS } from '../../src/themes/stellar-drift/stellar-drift-tetrominos.js';
+import { holdFlashing } from '../../src/utils/photosensitivity.js';
 
 const COLORS = STELLAR_DRIFT_TETROMINOS.colors;
 
@@ -81,7 +82,7 @@ const lock = (world, over = {}) => world.onLock({
     player: 0, rows: [14, 13], u: 0.4, hardDrop: false, color: COLORS.I, screen: null, ...over,
 });
 const clear = (world, over = {}) => world.onClear({
-    player: 0, rows: [19], lines: 1, combo: 1, cascade: 1, twist: false, perfect: false, b2b: false, screen: null, ...over,
+    player: 0, rows: [19], lines: 1, combo: 1, cascade: 1, twist: false, perfect: false, b2b: false, ...over,
 });
 
 describe('stellar drift world: built, posed, taken down', () => {
@@ -236,6 +237,77 @@ describe('stellar drift world: a lock', () => {
 });
 
 describe('stellar drift world: a clear, a chain, a storm', () => {
+    it('sends the middle jet from the opposite limb on doubles and triples', () => {
+        const { world, camera } = makeWorld();
+        for (const lines of [2, 3]) {
+            settle(world, camera, 10);
+            frame(world, camera, 1 / 60, () => clear(world, { lines, rows: [19, 18, 17] }));
+            const jets = rowsOf(world, EVENT_ROWS.jet, lines);
+            expect(Math.cos(jets[0][3]) * Math.cos(jets[2][3])).toBeLessThan(0);
+            if (lines === 3) {
+                expect(jets[0][3]).toBe(jets[4][3]);
+                expect(jets[0][1]).toBe(jets[4][1]);
+                expect(jets[2][1]).toBeGreaterThan(jets[0][1]);
+            }
+        }
+        world.dispose();
+    });
+
+    it('preserves the clear size when only some row indices are available', () => {
+        const { world, camera } = makeWorld();
+        frame(world, camera, 1 / 60, () => clear(world, { lines: 3, rows: [19] }));
+        const jets = rowsOf(world, EVENT_ROWS.jet, 3);
+        expect(live(world).jets).toBe(3);
+        expect(new Set([jets[0][0], jets[2][0], jets[4][0]]).size).toBe(3);
+        world.dispose();
+    });
+
+    it('keeps the hard drop fork separate from lock and meteor trails in the flight table', () => {
+        const { world } = makeWorld();
+        lock(world);
+        lock(world, { hardDrop: true });
+        const slots = world.meteors.table.array;
+        expect(slots[3].w).toBe(1);
+        expect(slots[7].w).toBe(2);
+        world.dispose();
+    });
+
+    it('distinguishes an inward cascade from a soft outward release on a broken chain', () => {
+        const { world, camera } = makeWorld();
+        world.onCombo(5);
+        clear(world, { cascade: 3 });
+        world.onCombo(0);
+        frame(world, camera, 0.05);
+        const chimes = rowsOf(world, EVENT_ROWS.chime, 3);
+        expect(chimes[1][3]).toBe(0);
+        expect(chimes[3][3]).toBeGreaterThan(0);
+        expect(chimes[5][3]).toBeLessThan(0);
+        expect(world.u.drive.value.w).toBeGreaterThan(0);
+        world.dispose();
+    });
+
+    it('suppresses repeat strokes when Reduce Flashing is enabled during a bolt', () => {
+        const { world, camera } = makeWorld();
+        try {
+            frame(world, camera, 0, () => clear(world));
+            const intensity = () => world.u.events.array[EVENT_ROWS.bolt].w;
+            let previous = intensity();
+            expect(previous).toBeGreaterThan(0);
+            holdFlashing(true);
+            for (let i = 0; i < 16; i++) {
+                frame(world, camera, 0.03);
+                expect(intensity()).toBeLessThan(previous);
+                previous = intensity();
+            }
+            settle(world, camera, 10);
+            frame(world, camera, 0, () => clear(world, { lines: 4, cascade: 4 }));
+            expect(world.u.bolts.value).toBe(1);
+        } finally {
+            holdFlashing(false);
+            world.dispose();
+        }
+    });
+
     it('chimes the rings and writes every cleared row on its own latitude', () => {
         const { world, camera } = makeWorld();
         frame(world, camera, 1 / 60, () => clear(world, { rows: [19, 18, 17], lines: 3 }));
@@ -467,11 +539,17 @@ describe('stellar drift world: a clear, a chain, a storm', () => {
         for (let i = 0; i < 500; i++) {
             frame(world, camera, 1 / 60, () => {
                 lock(world, {
-                    u: (i * 0.13) % 1, rows: [i % 20], hardDrop: i % 3 === 0, color: COLORS[['I', 'O', 'T', 'S'][i % 4]],
+                    u: (i * 0.13) % 1,
+                    rows: [i % 20],
+                    hardDrop: i % 3 === 0,
+                    color: COLORS[['I', 'O', 'T', 'S'][i % 4]],
                 });
                 if (i % 5 < 2) {
                     clear(world, {
-                        rows: [19, 18, 17, 16].slice(0, (i % 4) + 1), lines: (i % 4) + 1, combo: 1 + (i % 9), twist: i % 7 === 0,
+                        rows: [19, 18, 17, 16].slice(0, (i % 4) + 1),
+                        lines: (i % 4) + 1,
+                        combo: 1 + (i % 9),
+                        twist: i % 7 === 0,
                     });
                 }
                 world.onCombo(i % 12);

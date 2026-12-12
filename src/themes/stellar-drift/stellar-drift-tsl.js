@@ -213,7 +213,8 @@ function* mipsFbmSteps(field, size, clock) {
 
 /** The rings' radial profile, with the mip chain the bake averaged. */
 export function createRingTexture(profile) {
-    const tex = new THREE.DataTexture(profile.levels[0].data, profile.size, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+    const { data } = profile.levels[0];
+    const tex = new THREE.DataTexture(data, profile.size, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
     tex.mipmaps = profile.levels.map((level) => ({ data: level.data, width: level.width, height: 1 }));
     tex.wrapS = THREE.ClampToEdgeWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;
@@ -287,6 +288,8 @@ export function createStellarDriftUniforms(textures, sizes) {
     const u = {
         time: uniform(0),
         /** The cloud's flow clock, in cycles (the two reads cross-fade over one). */
+        // Slow continuous clock and the light moving through the two gas banks.
+        weather: uniform(new THREE.Vector4(0, 0, 0, 0)),
         flow: uniform(0),
         /** The giant's turn, radians. */
         spin: uniform(0),
@@ -378,13 +381,13 @@ export function createStellarDriftUniforms(textures, sizes) {
         haloTint: uniform(new THREE.Vector3(1, 1, 1)),
         /**
          * A comet crossing the far sky: (head x, head y on the sky's sheet, tail direction x, y), and
-         * (how bright, how long its tail, seed, _).
+         * (how bright, how long its tail, seed, strength of the level-up filaments).
          */
         cometA: uniform(new THREE.Vector4(0, 0, 1, 0)),
         cometB: uniform(new THREE.Vector4(0, 0.5, 0, 0)),
         /**
          * The sun as a disc in the frame (it only comes into view in an eclipse): (how much of it shows
-         * past the giant 0..1, how strongly it is drawn 0..1, the eclipse's weight 0..1, _).
+         * past the giant 0..1, how strongly it is drawn 0..1, the eclipse's weight 0..1, nightfall).
          */
         sunShow: uniform(new THREE.Vector4(0, 0, 0, 0)),
         /** A shell of light thrown off the giant: (birth, power, _, _), and its colour. */
@@ -396,7 +399,7 @@ export function createStellarDriftUniforms(textures, sizes) {
         /**
          * How hot play runs, as the giant wears it (src/themes/shared/gameplay-surge.js): (how
          * tightly its ovals are wound, 1 at rest; the glow in their hearts; the plasma corona
-         * along its limb; _).
+         * along its limb; the cascading light in the star cluster).
          */
         drive: uniform(new THREE.Vector4(1, 0, 0, 0)),
         latticeTex: textures.lattice,

@@ -7,23 +7,31 @@
  */
 
 export const STELLAR_DRIFT_TETROMINOS = {
-    version: 1,
+    version: 2,
     colors: {
         I: '#ffd662', // Solar gold
         O: '#5ee7df', // Aurora teal
         T: '#ff6b4a', // Supernova orange
         S: '#f472b6', // Cosmic pink
-        Z: '#2d4a8c', // Stellar blue
-        J: '#8b5cf6', // Nebula violet
-        L: '#4a1a6b', // Deep indigo
-        GARBAGE: '#3a3a5a', // Space dust gray
+        Z: '#418df8', // Blue star
+        J: '#ac78fa', // Nebula violet
+        L: '#e1f3ff', // Ice
+        GARBAGE: '#606684',
+        CLEAN_GARBAGE: '#b2bfd2',
     },
-    renderMode: 'glow',
+    renderMode: 'solid',
     effects: {
-        glowRadius: 8,
-        glowIntensity: 0.6,
-        outline: true,
-        outlineWidth: 1,
-        outlineColor: 'rgba(255, 255, 255, 0.3)',
+        premium: true,
+        phaser: {
+            gradient: true,
+            highlight: 0.22,
+            shadow: 0.25,
+            rim: true,
+            rimAlpha: 0.46,
+            rimWidthFactor: 0.05,
+            gloss: true,
+            glossAlpha: 0.1,
+        },
     },
+    rendererOverrides: {},
 };

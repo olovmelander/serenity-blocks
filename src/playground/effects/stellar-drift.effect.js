@@ -13,8 +13,8 @@
  *   combo=<n>                hold a combo of n (the rings' hum)
  *   level=<n>                rest on level n's palette
  *   locks=<n>                before anything else, play n locks (their ripples in the rings)
- *   event=lock|drop|clear|quad|twist|perfect|b2b|cascade|levelUp|over|comet   fire a gameplay event
- *                            (over = game over's nightfall; comet = one crossing, path=<0..3>)...
+ *   event=lock|drop|clear|quad|twist|perfect|b2b|cascade|levelUp|break|over|comet   fire a gameplay event
+ *                            (break with combo>=4, over for nightfall, comet for one crossing, path=<0..3>)
  *   eventAge=<s>             ...and show it <s> seconds later (lines=<n>, row=<r>, u=<0..1>,
  *                            color=<hex>, cascade=<depth>; twist accepts lines=0)
  *   demo=1                   live only: play a looping gameplay script
@@ -33,11 +33,12 @@ import * as THREE from 'three/webgpu';
 import { StellarDriftWorld } from '../../themes/stellar-drift/stellar-drift-world.js';
 import { StellarDriftPost, POST_LOOK } from '../../themes/stellar-drift/stellar-drift-post.js';
 import { readLayoutRects } from '../../themes/stellar-drift/stellar-drift-composition.js';
+import { STELLAR_DRIFT_TETROMINOS } from '../../themes/stellar-drift/stellar-drift-tetrominos.js';
 
 export const meta = {
     id: 'stellar-drift',
     title: 'Stellar Drift (full world)',
-    description: 'A ringed giant the board plays on: locks ripple its rings, clears write on its cloud, chains set its rings humming.',
+    description: 'Locks ripple the rings, clears light the clouds, and Clean canvas brings a solar eclipse.',
 };
 
 function num(params, key, fallback = 0) {
@@ -85,7 +86,7 @@ function mountBoardOverlay(withHud) {
 }
 
 /** The game's piece colours (stellar-drift-tetrominos.js). */
-const PIECE_COLORS = ['#5ee7df', '#ffd662', '#8b5cf6', '#f472b6', '#ff6b4a', '#4f8cff', '#b06cff'];
+const PIECE_COLORS = ['O', 'I', 'J', 'S', 'T', 'Z', 'L'].map((key) => STELLAR_DRIFT_TETROMINOS.colors[key]);
 
 /** A looping script of locks and clears for the live demo (seconds into the loop). */
 const DEMO_LOOP = 36;
@@ -214,8 +215,9 @@ export function create({
         else if (eventName === 'perfect') clear({ rows: bottom(4), lines: 4, perfect: true });
         else if (eventName === 'b2b') clear({ b2b: true });
         else if (eventName === 'levelUp') world.levelUp(num(params, 'eventLevel', level + 1));
+        else if (eventName === 'break') world.onCombo(0);
         else if (eventName === 'over') world.onGameOver();
-        else if (eventName === 'comet') world.cometAt(world.time, 1, 0, Math.round(num(params, 'path', 0)));
+        else if (eventName === 'comet') world.cometAt(world.time, 0.62, 0, Math.round(num(params, 'path', 0)));
     };
 
     const seekTo = (time) => {

@@ -284,6 +284,50 @@
     --sp-wall-glow: rgb(112 149 200 / 23%);
 }
 
+/* Stellar Drift. The ice rim picks up the giant's light at the top of
+   the queue. Keep the spawn area dark as the ring passes behind it. */
+:where(body:has(#stellar-drift-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffda96;
+    --sp-hue-rgb: 255, 218, 150;
+    --sp-wall: #2d9694;
+    --sp-wall-glow: rgb(97 210 221 / 26%);
+    --sb-world-label: #c1e7ff;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(175deg, #102238f5, #080e22f7 38%, #090e20f3 72%, #14132cf2);
+        box-shadow: inset 0 0 20px rgb(83 171 218 / 8%), 0 10px 28px rgb(4 8 26 / 32%);
+    }
+
+    & #single-player-container .player-next-piece {
+        background: linear-gradient(155deg, #18304af7, #111329fa);
+        border-color: rgb(151 223 238 / 58%);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        background: linear-gradient(140deg, #443344, #14203b 74%);
+        border-color: var(--sp-hue);
+        box-shadow: inset 0 1px 0 rgb(255 246 223 / 28%), 0 0 14px rgb(255 192 127 / 23%);
+    }
+
+    & .single-player-stats-bar {
+        border-color: rgb(167 211 242 / 48%);
+        background:
+            linear-gradient(90deg, transparent, #9ce8ec 30%, #ffdfab 72%, transparent) top / 96% 1px no-repeat,
+            radial-gradient(ellipse at 86% 0%, rgb(91 183 206 / 14%), transparent 58%),
+            linear-gradient(150deg, #15233bf7, #10152df9 68%, #1c1732f7);
+
+        &::before {
+            background: linear-gradient(#ffe1aa, #98e3eb 44%, #a28adf);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #68cfd6, #bcf2ff 65%, #ffd698);
+        }
+    }
+}
+
 /* Sea glass around the ordinary solo well. The mode and danger cues own their own walls. */
 :where(body:has(#luminous-tides-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
