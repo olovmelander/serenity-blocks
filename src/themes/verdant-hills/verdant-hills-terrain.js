@@ -53,7 +53,7 @@ export const VERDANT_HILLS_PLACES = Object.freeze({
     mill: Object.freeze({
         x: 118, z: -222, top: 53, radius: 8,
     }),
-    gate: Object.freeze({ x: 21.5, z: -27.5, radius: 2.6 }),
+    gate: Object.freeze({ x: 17.65, z: -28.5, radius: 2.6 }),
     bench: Object.freeze({ x: -4.4, z: -7.1, radius: 1 }),
     tarn: Object.freeze({
         x: -300, z: -610, a: 150, b: 74,
@@ -88,13 +88,19 @@ export function verdantHillsNoise(x, z, seed) {
 
 /** The river's course: z of its middle at a given x. */
 export function verdantHillsRiverZ(x) {
-    return -540 + 95 * Math.sin(x / 330 + 0.6) + 38 * Math.sin(x / 140 + 2.1);
+    return -540 + 95 * Math.sin(x / 330 + 0.6) + 38 * Math.sin(x / 140 + 2.1)
+        - 72 * ramp(x, -290, -65) * Math.sin(x / 76 + 0.72);
 }
 
 /** Distance in metres to the water's edge: negative on the river or the tarn. */
 export function verdantHillsWaterDistance(x, z) {
-    const slope = (95 / 330) * Math.cos(x / 330 + 0.6) + (38 / 140) * Math.cos(x / 140 + 2.1);
-    const river = Math.abs(z - verdantHillsRiverZ(x)) / Math.sqrt(1 + slope * slope) - 13;
+    // The tight bend opens into the tarn. Differentiate its easing too, so both banks
+    // stay the same distance from the middle even on the steep side of a bend.
+    const bend = clamp((x + 290) / 225, 0, 1);
+    const slope = (95 / 330) * Math.cos(x / 330 + 0.6) + (38 / 140) * Math.cos(x / 140 + 2.1)
+        - (72 / 76) * ramp(x, -290, -65) * Math.cos(x / 76 + 0.72)
+        - (72 / 225) * 6 * bend * (1 - bend) * Math.sin(x / 76 + 0.72);
+    const river = Math.abs(z - verdantHillsRiverZ(x)) / Math.sqrt(1 + slope * slope) - 17;
     const { tarn } = VERDANT_HILLS_PLACES;
     const dx = (x - tarn.x) / tarn.a;
     const dz = (z - tarn.z) / tarn.b;
@@ -111,7 +117,18 @@ function wild(x, z) {
         + 13 * (verdantHillsNoise(x / 160, z / 160, 13) - 0.5)
         + 2.8 * (verdantHillsNoise(x / 52, z / 52, 14) - 0.5);
     // The far ridges stand higher the further away they are, so they stack up the frame.
-    h += ramp(range, 900, 7500) * (60 + 190 * verdantHillsNoise(x / 3400, z / 3400, 15));
+    if (range > 1100) {
+        // Three folded escarpments, each dropping back into the mist behind its crest.
+        // Displace in both axes so the gaps through the hills open on different bearings.
+        const ridge = (at, width, span, seed, base, lift) => {
+            const offset = (range - at) / width + (verdantHillsNoise(x / span, 0, seed) - 0.5) * 0.85;
+            const rise = 0.6 * verdantHillsNoise(x / span, z / span, seed + 1)
+                + 0.25 + 0.25 * Math.sin((x / span) * 2.95 + seed * 1.84);
+            return Math.exp(-offset * offset) * (base + lift * rise);
+        };
+        h += ramp(range, 1100, 1950) * (ridge(2180, 450, 790, 15, 27, 105)
+            + ridge(4630, 940, 1240, 17, 103, 230) + ridge(7350, 1450, 1940, 19, 303, 289));
+    }
     // The valley: its floor is nearly level along the river.
     const across = (z - verdantHillsRiverZ(x)) / 260;
     const floor = Math.exp(-across * across) * 0.9;
@@ -127,7 +144,10 @@ function homeHill(x, z) {
     let steep = STEEP;
     let spurred = 0;
     for (const spur of SPURS) {
-        const turn = (bearing - spur.bearing) / spur.width;
+        // The right spur broadens and turns toward the gate only on its upper
+        // shoulder. Below the wall it falls away again to reveal the flock.
+        const shoulder = spur === SPURS[0] ? 1 - ramp(range, 43, 82) : 0;
+        const turn = (bearing - spur.bearing + shoulder * degToRad(4)) / (spur.width + shoulder * degToRad(3.5));
         const on = Math.exp(-turn * turn);
         steep -= spur.ease * on;
         spurred += on;
@@ -190,7 +210,7 @@ function raw(x, z) {
 export const VERDANT_HILLS_TERRACES = Object.freeze([
     { ...VERDANT_HILLS_PLACES.oak, blend: 1.8 },
     { ...VERDANT_HILLS_PLACES.mill, blend: 9 },
-    { ...VERDANT_HILLS_PLACES.gate, blend: 3 },
+    { ...VERDANT_HILLS_PLACES.gate, blend: 4.5 },
     { ...VERDANT_HILLS_PLACES.bench, blend: 1.2 },
 ].map((terrace) => Object.freeze({ ...terrace, level: raw(terrace.x, terrace.z) })));
 
@@ -357,8 +377,8 @@ export function verdantHillsMapCoordinate(world = positionWorld) {
 
 /** The path worn from the crown down the right-hand spur to the gate: points along it. */
 export const VERDANT_HILLS_PATH = Object.freeze([
-    [4.4, 1.5], [6.6, -7.5], [12, -16.5], [VERDANT_HILLS_PLACES.gate.x, VERDANT_HILLS_PLACES.gate.z],
-    [34, -42], [52, -66], [70, -96],
+    [3.9, 1.5], [5.0, -7.5], [9.6, -16.5], [VERDANT_HILLS_PLACES.gate.x, VERDANT_HILLS_PLACES.gate.z],
+    [28, -42], [47, -66], [70, -96],
 ]);
 
 /** Distance in metres from a point to the path. */
@@ -575,10 +595,15 @@ export class VerdantHillsTerrain {
         const pale = mix(color(0x5c8a24), color(0x86a53a), fine.g);
         let albedo = mix(lush, pale, smoothstep(0.42, 0.82, broad.r.mul(0.55).add(coarse.a.mul(0.45))).mul(0.6));
         // Each pasture has its own green: grazed short, grown for hay, or gone to buttercups.
-        const grazed = mix(color(0x2f6b17), color(0x4c8a20), coarse.b);
-        const hay = mix(color(0x6b9230), color(0x9aa646), coarse.r);
+        const grazed = mix(color(0x1d5825), color(0x40852d), coarse.b);
+        const hay = mix(color(0x77922d), color(0xcaaa44), coarse.r);
         albedo = mix(albedo, grazed, smoothstep(0.0, 0.4, tone).oneMinus().mul(0.75).mul(rim));
         albedo = mix(albedo, hay, smoothstep(0.62, 1.0, tone).mul(0.8).mul(rim));
+        // Parallel swaths of cut hay follow the camber, at a different angle on each holding.
+        const rows = sin(world.x.mul(tone.mul(0.39).add(0.24)).add(world.z.mul(0.32))
+            .add(world.y.mul(0.53)).add(coarse.g.mul(1.7)));
+        const dry = smoothstep(0.5, 0.9, tone).mul(smoothstep(1650, 540, range)).mul(smoothstep(45, 130, range));
+        albedo = albedo.mul(rows.mul(dry).mul(0.086).add(1));
         // Far meadows carry their flowers as flecks: buttercup, daisy, clover.
         const drift = smoothstep(0.5, 0.75, coarse.r.mul(0.6).add(broad.g.mul(0.4)));
         const flowered = smoothstep(0.8, 0.88, fleck.r).mul(drift).mul(smoothstep(9, 30, range))
@@ -600,7 +625,9 @@ export class VerdantHillsTerrain {
         }
         const bare = smoothstep(0.55, 0.95, trodden.mul(fleck.b.mul(0.6).add(0.7)));
         // A chalk path: grass grazed short along its edges, pale bare chalk down its middle.
-        const worn = mix(color(0x6f9a3a), color(0xcfc7a2), bare);
+        const stone = mix(color(0x80562f), color(0xc49b67), fine.g.mul(0.5).add(fleck.b.mul(0.5)));
+        const chalk = mix(stone, color(0xe4c498), smoothstep(0.76, 0.91, fleck.a));
+        const worn = mix(color(0x667936), chalk, bare);
         albedo = mix(albedo, worn, smoothstep(0.05, 0.7, trodden));
         // Hedgerows: hawthorn and bramble, darker than any grass.
         albedo = mix(albedo, mix(color(0x10300b), color(0x24501a), coarse.a), hedge);
@@ -634,7 +661,7 @@ export class VerdantHillsTerrain {
         const sheen = mix(vec3(0.5, 0.62, 0.34), light.uSkyLight, 0.45).mul(laid).mul(0.2);
         const grass = albedo.mul(light.uSunColor).mul(facing).mul(sun).mul(0.3)
             .add(albedo.mul(vec3(1.25, 1.2, 0.4)).mul(light.uSunColor).mul(through.mul(0.1)).mul(sun))
-            .add(sheen.mul(sun.mul(0.75).add(0.25)).mul(hedge.oneMinus()))
+            .add(sheen.mul(sun.mul(0.75).add(0.25)).mul(hedge.oneMinus()).mul(trodden.oneMinus()))
             .add(albedo.mul(light.ambient(normal)).mul(overcast).mul(0.95));
         // Still water: the sky's own colour laid on the valley floor, and the sun's sparkle.
         const ripple = light.noise(world.xz.mul(0.045).add(vec2(light.uTime.mul(0.012), light.uTime.mul(0.007))));
@@ -652,7 +679,7 @@ export class VerdantHillsTerrain {
         const fall = cameraPosition.y.sub(world.y).max(1).div(length(across).max(1));
         // Ripples break the reflection into streaks lying across the line of sight.
         const streak = light.noise(vec2(
-            dot(world.xz, vec2(ahead.y, ahead.x.negate())).mul(0.016),
+            ahead.x.mul(12).sub(light.uTime.mul(0.021)),
             dot(world.xz, ahead).mul(0.2).add(light.uTime.mul(0.05)),
         ));
         let banked = float(0);
@@ -669,7 +696,11 @@ export class VerdantHillsTerrain {
         // and darker again where trees stand on it.
         const depths = mirror.mul(0.18).add(color(0x0d2a2e).mul(0.2));
         const bankColour = mix(grass.mul(mix(float(0.42), float(0.26), shade)), depths, 0.35);
-        const pool = mix(mirror.mul(0.8).add(color(0x0d2a2e).mul(0.25)), bankColour, banked.mul(0.85))
+        // Bright broken wave crests across the bend even when the sun itself is out of frame.
+        const glints = smoothstep(0.742, 0.87, streak.g.mul(0.72).add(ripple.a.mul(0.28)));
+        const reflection = mirror.mul(vec3(0.55, 0.87, 0.96)).mul(streak.b.mul(0.3).add(0.81));
+        const pool = mix(reflection.add(color(0x13555e).mul(0.23)), bankColour, banked.mul(0.83))
+            .add(light.uSunColor.mul(glints).mul(cloud).mul(0.94))
             .add(light.uSunColor.mul(sparkle).mul(0.6).mul(banked.mul(0.8).oneMinus()));
         const lit = mix(grass, pool, smoothstep(0.35, 0.65, water));
         material.colorNode = light.haze(lit, { world });

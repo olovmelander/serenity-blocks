@@ -179,6 +179,7 @@ export function disposeVerdantHillsAssets(assets) {
     Object.values(assets.props?.meshes || {}).forEach((geometry) => geometry.dispose());
     Object.values(assets.trees || {}).forEach((tree) => tree.bark?.dispose());
     assets.impostors?.texture?.dispose();
+    assets.towers?.dispose();
     assets.land?.dispose();
     assets.clouds?.texture?.dispose();
     disposeVerdantHillsSheep(assets.sheep);
@@ -217,6 +218,23 @@ export function prepareVerdantHillsImpostors(texture) {
     return prepared;
 }
 
+/** Three linear channels. Red and green hold sunlight and skylight times cover, blue holds cover. */
+async function loadTowers(loader) {
+    if (!loader) return null;
+    const url = new URL('./assets/verdant-towers.png', import.meta.url).href;
+    try {
+        const map = await loadDecodedTexture(url, loader);
+        map.colorSpace = THREE.NoColorSpace;
+        map.wrapS = THREE.RepeatWrapping;
+        map.wrapT = THREE.ClampToEdgeWrapping;
+        map.name = 'Verdant Hills — distant cumulus';
+        return map;
+    } catch (error) {
+        console.warn('[Verdant Hills] drawing local clouds alone:', error?.message || error);
+        return null;
+    }
+}
+
 /**
  * Load every authored asset. `isCurrent` lets a superseded theme start abandon the
  * work: nothing is retained by the module, so a stale load simply disposes its results.
@@ -227,7 +245,7 @@ export async function loadVerdantHillsAssets({
 } = {}) {
     const names = [...new Set(trees)];
     const layout = verdantHillsImpostorLayout();
-    const [land, clouds, sheep, foliageGltf, propsGltf, impostorTexture, ...treeGltfs] = await Promise.all([
+    const [land, clouds, sheep, foliageGltf, propsGltf, impostorTexture, towers, ...treeGltfs] = await Promise.all([
         // The valley's baked patchwork and the baked cloud field; null (never a rejection)
         // leaves the terrain and the light rig to make their own.
         textureLoader ? loadVerdantHillsLand({ textureLoader }) : null,
@@ -237,6 +255,7 @@ export async function loadVerdantHillsAssets({
         loader.loadAsync(VERDANT_HILLS_FOLIAGE_URL),
         loader.loadAsync(VERDANT_HILLS_PROPS_URL),
         layout && textureLoader ? loadDecodedTexture(VERDANT_HILLS_IMPOSTOR_URL, textureLoader) : null,
+        loadTowers(textureLoader),
         ...names.map((name) => {
             if (!VERDANT_HILLS_TREE_URLS[name]) throw new Error(`[Verdant Hills] Unknown tree asset "${name}".`);
             return loader.loadAsync(VERDANT_HILLS_TREE_URLS[name]);
@@ -247,6 +266,7 @@ export async function loadVerdantHillsAssets({
         props: parseVerdantHillsMeshes(propsGltf, 'Props'),
         trees: {},
         impostors: null,
+        towers,
         land,
         clouds,
         sheep,

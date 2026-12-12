@@ -161,8 +161,13 @@ export class VerdantHillsRainbow {
         // With no bow in the sky the band folds to a point: its pipeline exists from the first
         // frame, and it costs no pixel until there is something to draw.
         material.positionNode = positionGeometry.mul(step(0.002, this.uBow.x.add(this.uBow.y)));
-        // Light added to what is behind it, less a little of the sky between the two bows.
-        material.outputNode = vec4(table.rgb.mul(this.light.uSunColor).mul(0.2).mul(shown), table.a.mul(shown.min(1)));
+        // The brighter bow also veils what is behind the drops. Pure addition
+        // loses the spectral bands wherever they pass over a sunlit cloud.
+        const peak = table.r.max(table.g).max(table.b);
+        const chroma = peak.sub(table.r.min(table.g).min(table.b));
+        const veil = table.a.add(chroma.mul(0.73)).mul(shown).min(0.86);
+        const spectrum = table.rgb.mul(this.light.uSunColor.mul(0.23).add(0.29));
+        material.outputNode = vec4(spectrum.mul(shown), veil);
         return material;
     }
 

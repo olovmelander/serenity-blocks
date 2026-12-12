@@ -29,7 +29,7 @@ const { smoothstep: ramp } = THREE.MathUtils;
  * The oak's foliage ramp, walked by `tone` from the dark heart of a crown to sunlit
  * high-summer green. The far trees' sprites are painted from the same ramp.
  */
-export const VERDANT_HILLS_OAK_RAMP = Object.freeze([0x0b2209, 0x1c4810, 0x38701a, 0x64942a]);
+export const VERDANT_HILLS_OAK_RAMP = Object.freeze([0x0e3528, 0x185634, 0x437d23, 0x8fac2f]);
 const FOLIAGE_RAMPS = Object.freeze({ oak: VERDANT_HILLS_OAK_RAMP });
 const FOLIAGE_SPECIES = Object.freeze({ oak_spray: 'oak', oak_tuft: 'oak' });
 /**
@@ -120,21 +120,21 @@ export class VerdantHillsTrees {
 
         const st = uv();
         const grain = light.noise(st.mul(vec2(1, 0.55)));
-        const fine = light.noise(st.mul(vec2(3.1, 1.4)).add(grain.rg.mul(0.25)));
+        const fine = light.noise(st.mul(vec2(8.7, 5.2)).add(grain.rg.mul(0.25)));
         // Oak bark: grey-brown plates parted by fissures that run up the stem and wander,
         // broken across here and there. The lens sees the shaded side of the bole, so the
         // fissures are only a shade darker than the plates: in open shade they are not black.
-        const ridges = light.noise(st.mul(vec2(2.3, 0.3)).add(vec2(grain.b.mul(0.22), 0)));
+        const ridges = light.noise(st.mul(vec2(4.5, 0.68)).add(vec2(grain.b.mul(0.22), 0)));
         const breaks = light.noise(st.mul(vec2(1.1, 1.9)).add(fine.rg.mul(0.2)));
         const plate = smoothstep(0.34, 0.6, ridges.g.mul(0.62).add(ridges.b.mul(0.38)))
             .mul(smoothstep(0.24, 0.42, breaks.b.mul(0.7).add(fine.a.mul(0.3))));
-        const plates = mix(color(0x625a4e), color(0x7d7567), grain.r.mul(0.55).add(fine.g.mul(0.45)));
-        const barked = mix(color(0x3a342c), plates, plate);
+        const plates = mix(color(0x705543), color(0xab8660), grain.r.mul(0.55).add(fine.g.mul(0.45)));
+        const barked = mix(color(0x413229), plates, plate);
         // Moss and lichen where the rain is driven: the mask is painted against the weather side.
         const moss = mix(color(0x47562a), color(0x8f9a72), fine.a.mul(0.7).add(grain.g.mul(0.3)));
-        const grown = smoothstep(0.2, 0.75, paint.a.mul(fine.g.mul(0.8).add(0.6)));
+        const grown = smoothstep(0.1, 0.66, paint.a.mul(fine.g.mul(0.8).add(0.6)));
         const albedo = mix(barked, moss, grown);
-        const relief = plate.mul(0.8).add(fine.r.mul(0.2)).mul(grown.mul(0.6).oneMinus());
+        const relief = plate.mul(0.63).add(fine.r.mul(0.37)).mul(grown.mul(0.6).oneMinus());
 
         const world = positionWorld;
         // Relief from the bark pattern itself: the sun rakes across the plates.
@@ -145,7 +145,7 @@ export class VerdantHillsTrees {
         const r2 = cross(smooth, across);
         const area = dot(across, r1);
         const slope = r1.mul(dFdx(relief)).add(r2.mul(dFdy(relief))).mul(area.sign());
-        const normal = normalize(smooth.mul(area.abs()).sub(slope.mul(0.07)));
+        const normal = normalize(smooth.mul(area.abs()).sub(slope.mul(0.019)));
         const view = normalize(cameraPosition.sub(world));
         const sun = light.sunlight();
         const facing = saturate(dot(normal, light.uSunDir));
@@ -160,7 +160,7 @@ export class VerdantHillsTrees {
         const fill = light.ambient(normal)
             .add(light.uBounce.mul(saturate(normal.y.negate()).mul(1.4).add(low.mul(0.5)).add(0.15)));
         const lit = albedo.mul(light.uSunColor).mul(facing.mul(0.36).add(rim.mul(0.3))).mul(sun)
-            .add(albedo.mul(fill).mul(occlusion));
+            .add(albedo.mul(fill.add(light.uSunColor.mul(0.033))).mul(occlusion));
         // fragmentNode, not colorNode: the shadow pass multiplies a caster's alpha by its
         // colorNode, which would sample the shadow map while it is being drawn.
         material.fragmentNode = vec4(light.haze(lit, { world }), 1);
@@ -256,7 +256,7 @@ export class VerdantHillsTrees {
         const lit = front.add(back).mul(light.uSunColor).mul(sun).mul(look.sun)
             .add(albedo.mul(light.ambient(normal)).mul(occlusion).mul(look.ambient))
             // Light that has already passed through the crown warms the leaves it shades.
-            .add(glowing.mul(paint.a).mul(light.uSunColor).mul(crown.x.mul(0.02).add(0.006))
+            .add(glowing.mul(paint.a).mul(light.uSunColor).mul(crown.x.mul(0.041).add(0.009))
                 .mul(light.uWarmth.mul(1.4).add(1)));
         material.fragmentNode = vec4(light.haze(lit, { world }), 1);
         return material;

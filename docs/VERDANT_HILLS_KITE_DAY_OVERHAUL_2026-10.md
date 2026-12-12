@@ -1,5 +1,7 @@
 # Verdant Hills — a windy day on the downs (visual overhaul, 2026-10-09)
 
+[December 2026 visual audit, cloud work and gameplay captures](VERDANT_HILLS_2026-12-12.md) supersede the corresponding views and timings below.
+
 **Status: implemented (branch `feature/verdant-hills-masterpiece`). A record of what was built
 and how it was checked — not a backlog.** Replaces the single-file scene of sine-wave hills,
 sphere trees and crossed grass quads.

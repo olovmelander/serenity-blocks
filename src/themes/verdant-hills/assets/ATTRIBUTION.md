@@ -1,7 +1,6 @@
 # Verdant Hills — asset attribution
 
-Every file in this folder is a project-owned original. All but the baked land map and
-cloud field (see the last section) are the Blender pack, authored procedurally in
+Every file in this folder is a project-owned original. The original Blender pack was authored procedurally in
 Blender 4.5.9 LTS on 2026-10-09 for this repository by
 `scripts/blender/verdant_hills_assets.py` (helpers in `scripts/blender/verdant_hills/`,
 built on the Fall grove's branching, bark, spray and GLB library in
@@ -126,6 +125,7 @@ y = 0 and the front toward +Z.
   stile, a lighter shutting stile, five bars closer together low down, a brace and two
   uprights, iron strap hinges and a latch, between two dressed stone posts 0.45 m square.
   **The bench** is 1.8 m of plank seat and plank back on two end frames, facing +Z.
+  The December revision adds curved arms, raised pegs and an arched crown rail.
   **The outcrops** follow the Golden Forest's boulder recipe (a sphere pushed about by
   noise), then gathered onto level beds and planed off on top, as limestone weathers.
   **The sheep** are a lumpy fleece on four dark legs with a dark head and ears, facing +Z:
@@ -191,6 +191,26 @@ Like the pack they are project-original and procedural: no third-party data, pho
 or scan goes into them and the script fetches nothing from the network. Without the files
 the theme makes a coarse land map and the same clouds on the spot. Regenerate them with
 `node scripts/verdant-hills/bake-land.mjs`.
+
+## Distant cumulus and bench revision, 2026-12-12
+
+Blender MCP ran both bakes in separate Blender 5.3.0 background processes.
+The original procedural sources are in `scripts/blender/verdant_hills/`. They use
+the same project licence as the pack. To reproduce them from the repository root, run
+
+```sh
+blender --background --factory-startup --python scripts/blender/verdant_hills/thunderheads.py
+blender --background --factory-startup --python scripts/blender/verdant_hills_assets.py -- --out src/themes/verdant-hills/assets --only props
+```
+
+The second command updates `verdant-props.glb` and its record in the existing manifest.
+The first writes a separate optional data texture, `verdant-towers.png` (3072 × 352).
+It integrates light through four seeded banks of turbulent density. Red stores sunlight,
+green stores diffuse sky lighting, and blue stores coverage. Both lighting channels
+already include coverage. Read these values as linear data with horizontal repetition
+and clamped vertical edges. The moving sky supplies the colours. If loading fails,
+the local clouds continue to draw. Rebuild the ground shadows separately with
+`node scripts/verdant-hills/bake-land.mjs` after changing tree placements.
 
 ## The flock's two models
 

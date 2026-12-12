@@ -23,7 +23,9 @@ import {
 } from 'three/tsl';
 import { redrawStaticShadow } from '../shared/static-shadow-draws.js';
 import { bakeVerdantHillsCloudVolume } from './verdant-hills-cloud-volume.js';
-import { VERDANT_HILLS_MOODS, createVerdantHillsMood, verdantHillsMoodAt } from './verdant-hills-moods.js';
+import {
+    VERDANT_HILLS_MOODS, VERDANT_HILLS_MOOD_COLOURS, createVerdantHillsMood, verdantHillsMoodAt,
+} from './verdant-hills-moods.js';
 import { VerdantHillsRings } from './verdant-hills-rings.js';
 
 export const VERDANT_HILLS_SUN_AZIMUTH_DEGREES = 30;
@@ -67,10 +69,11 @@ const MIST_DEPTH = 9;
 const MIST_DENSITY = 0.0075;
 /** The weather a session opens in (the kite day), whose colours the rig is built with. */
 const FIRST_MOOD = VERDANT_HILLS_MOODS[0];
+const AFTERGLOW = VERDANT_HILLS_MOODS.find((weather) => weather.name === 'afterglow');
 /** The share of the sky under cloud on a fair day. */
 const CLOUD_COVER = FIRST_MOOD.cover;
 /** Where the field stands when a session starts: the home hill in the sun, a shadow on its way. */
-const CLOUD_START = Object.freeze([0.25, 0.8125]);
+export const VERDANT_HILLS_CLOUD_START = Object.freeze([0.25, 0.8125]);
 
 /**
  * Unit vector from the scene toward the sun: high, ahead and to the right, out of the top
@@ -331,15 +334,15 @@ export class VerdantHillsLight {
         // The cumulus's skin (cloudDensity(), all in metres): how soft it is, how far its lobes and
         // its finest billows push it in and out, how far in from a heap's margin the field's rise
         // counts for, and how wide one tile of the lobes' volume is.
-        this.uCloudSoft = uniform(50);
-        this.uCloudCarve = uniform(900);
-        this.uCloudFine = uniform(200);
-        this.uCloudReach = uniform(2200);
-        this.uCloudLobe = uniform(2400);
+        this.uCloudSoft = uniform(64);
+        this.uCloudCarve = uniform(980);
+        this.uCloudFine = uniform(265);
+        this.uCloudReach = uniform(1570);
+        this.uCloudLobe = uniform(1890);
         // The field's height at that share of the sky, and the span from there to its highest heap.
         this.uCloudEdge = uniform(0.5);
         this.uCloudSpan = uniform(0.5);
-        this.uCloudOffset = uniform(new THREE.Vector2(CLOUD_START[0], CLOUD_START[1]));
+        this.uCloudOffset = uniform(new THREE.Vector2(VERDANT_HILLS_CLOUD_START[0], VERDANT_HILLS_CLOUD_START[1]));
         this.uSunPool = uniform(new THREE.Vector4(0, 0, 400, 0));
         // The meadow's bloom: a wave that runs out through its flowers from a place on the hill
         // (x, z, its age in seconds, its strength), and the colour it flushes them.
@@ -488,7 +491,7 @@ export class VerdantHillsLight {
         // field rises through the threshold), the two met in a rounded shoulder.
         const below = top.sub(above);
         const within = rise(0).max(-0.4).mul(this.uCloudReach);
-        const k = float(180);
+        const k = float(355);
         const blend = saturate(k.sub(below.sub(within).abs()).div(k));
         const heap = below.min(within).sub(blend.mul(blend).mul(k).mul(0.25));
         return {
@@ -515,24 +518,32 @@ export class VerdantHillsLight {
         // The lobes, in the field's frame so they ride with their cloud, push that skin out over
         // the heart of each and in between them: a heap of balls on balls.
         const lobe = this.uCloudLobe;
+        // An updraught rolls the billows up through the moving deck. The shear grows
+        // with height. Use distance travelled, so a change of wind never jumps the skin.
+        const drift = this.uCloudOffset.y.sub(VERDANT_HILLS_CLOUD_START[1]);
         const q = vec3(
-            at.x.mul(VERDANT_HILLS_CLOUD_TILE).div(lobe),
-            point.y.div(lobe),
+            at.x.mul(VERDANT_HILLS_CLOUD_TILE).div(lobe).sub(above.mul(0.00015)),
+            point.y.div(lobe).sub(drift.mul(1.86)),
             at.y.mul(VERDANT_HILLS_CLOUD_TILE).div(lobe),
         );
-        const lobes = texture3D(this.cloudVolume, q).level(0).r;
+        const cells = texture3D(this.cloudVolume, q).level(0);
+        const lobes = mix(cells.r, cells.g, 0.28);
         let heap = inside.add(lobes.sub(0.55).mul(this.uCloudCarve));
         // On the skin, a high reading is the crown of a lobe and a low one the crease between two.
         let crown = lobes;
         if (detail) {
-            const fine = texture3D(this.cloudVolume, q.mul(CLOUD_FINE).add(vec3(0.31, 0.17, 0.53))).level(0).b;
+            const detailAt = q.mul(CLOUD_FINE).add(vec3(drift.mul(3.2).add(0.31), 0.17, 0.53));
+            const fine = texture3D(this.cloudVolume, detailAt).level(0).b;
             // Below a far sample's footprint the finest billows are only grain.
             const near = range ? saturate(range.div(14000)).oneMinus() : float(1);
             heap = heap.add(fine.sub(0.5).mul(this.uCloudFine).mul(near));
             crown = crown.add(fine.sub(0.5).mul(near).mul(0.35));
         }
-        // The base is the condensation level: flat.
-        heap = heap.min(above);
+        // A broken skirt below each updraught. Roll the shoulders into the base as
+        // well as the top, so the bottom silhouette never ends in a square corner.
+        const base = above.sub(crown.oneMinus().mul(200).add(30));
+        const tuck = saturate(heap.sub(base).abs().div(265)).oneMinus();
+        heap = heap.min(base).sub(tuck.mul(tuck).mul(66));
         // A far cloud's skin is softer, or the march's stride shows in it.
         const soft = range ? this.uCloudSoft.add(range.mul(0.006)) : this.uCloudSoft.mul(2);
         return {
@@ -557,8 +568,8 @@ export class VerdantHillsLight {
         const toward = dot(flat, sunFlat).mul(0.5).add(0.5);
         const upper = mix(this.uZenith, this.uSkyMid, pow(overhead.oneMinus(), 2.4));
         const rim = mix(this.uHorizon, this.uHorizonSun, pow(toward, 2.2));
-        const glow = this.uSunColor.mul(pow(sunward, 6).mul(0.035).add(pow(sunward, 40).mul(0.09)));
-        return mix(upper, rim, pow(overhead.oneMinus(), 7.5)).add(glow).mul(this.uWarmth.mul(0.05).add(1));
+        const glow = this.uSunColor.mul(pow(sunward, 6).mul(0.011).add(pow(sunward, 40).mul(0.06)));
+        return mix(upper, rim, pow(overhead.oneMinus(), 14)).add(glow).mul(this.uWarmth.mul(0.05).add(1));
     }
 
     /** Aerial perspective: distance fades a colour into lit air, most in the low damp air. */
@@ -567,9 +578,9 @@ export class VerdantHillsLight {
         const range = length(offset);
         const direction = offset.div(max(range, 0.001));
         const low = exp(max(world.y.sub(this.uGroundLevel), 0).mul(-0.0024));
-        const amount = exp(range.mul(this.uHaze).mul(low.mul(0.8).add(0.5)).negate()).oneMinus();
+        const amount = exp(range.mul(this.uHaze).mul(low.mul(0.58).add(0.83)).negate()).oneMinus();
         const sunward = saturate(dot(direction, this.uSunDir));
-        const air = this.uHazeCool.add(this.uHazeWarm.mul(pow(sunward, 3).mul(this.uHazeSun)
+        const air = this.uHazeCool.mul(vec3(0.79, 0.93, 1)).add(this.uHazeWarm.mul(pow(sunward, 3).mul(this.uHazeSun)
             .add(this.uWarmth.mul(0.04))));
         const hazed = mix(colour, air, saturate(amount.mul(strength)));
         // Mist in the valley: an exponential layer, integrated along the line of sight in closed
@@ -695,10 +706,20 @@ export class VerdantHillsLight {
      * and the exposure follow. Uniform values only; nothing is rebuilt. Call it before update(),
      * which draws the cover and lets play clear the haze from the weather's own.
      * @param {number} phase
+     * @param {number} [dusk] How far the light has turned toward evening at the end of a run.
      */
-    setMood(phase) {
+    setMood(phase, dusk = 0) {
         this.moodPhase = Number.isFinite(phase) ? phase : 0;
         const mood = verdantHillsMoodAt(this.moodPhase, this.mood);
+        if (dusk > 0) {
+            // Change the light on the existing clouds without moving or rebuilding them.
+            for (const key of VERDANT_HILLS_MOOD_COLOURS) {
+                for (let c = 0; c < 3; c += 1) mood[key][c] += (AFTERGLOW[key][c] - mood[key][c]) * dusk;
+            }
+            mood.night += (1 - mood.night) * dusk;
+            mood.beams *= 1 - dusk;
+            mood.bow *= 1 - dusk;
+        }
         const paint = (node, rgb) => node.value.setRGB(rgb[0], rgb[1], rgb[2]);
         paint(this.uSunColor, mood.sun);
         paint(this.uSkyLight, mood.skyLight);
@@ -830,15 +851,15 @@ export class VerdantHillsLight {
     cloudTravel(out = { x: 0, z: 0 }) {
         const offset = this.uCloudOffset.value;
         const target = out;
-        target.x = (CLOUD_START[0] - offset.x) * VERDANT_HILLS_CLOUD_TILE;
-        target.z = (CLOUD_START[1] - offset.y) * VERDANT_HILLS_CLOUD_TILE;
+        target.x = (VERDANT_HILLS_CLOUD_START[0] - offset.x) * VERDANT_HILLS_CLOUD_TILE;
+        target.z = (VERDANT_HILLS_CLOUD_START[1] - offset.y) * VERDANT_HILLS_CLOUD_TILE;
         return target;
     }
 
     /** Put the clouds and the wind back where a session starts (a replay must begin from one place). */
     rewind() {
         this.uWindClock.value = 0;
-        this.uCloudOffset.value.set(CLOUD_START[0], CLOUD_START[1]);
+        this.uCloudOffset.value.set(VERDANT_HILLS_CLOUD_START[0], VERDANT_HILLS_CLOUD_START[1]);
         this.uWind.value = 0.34;
         this.windTime = 0;
         this.cloudSpeed = 1;

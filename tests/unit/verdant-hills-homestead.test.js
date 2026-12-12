@@ -200,9 +200,9 @@ describe('Verdant Hills homestead: what people built on the downs', () => {
         // The whole foot of the tower, and the stage's posts, stand on ground the terrain levelled.
         const record = verdantHillsPropRecord('windmill');
         const terrace = VERDANT_HILLS_TERRACES.find((entry) => entry.x === mill.x && entry.z === mill.z);
-        expect(terrace.radius).toBeGreaterThan(record.anchors.stage.outerRadius);
+        expect(terrace.radius).toBeGreaterThan(record.anchors.stage.outerRadius * tower.scale.x);
         for (let turn = 0; turn < Math.PI * 2; turn += 0.2) {
-            const reach = record.anchors.stage.outerRadius;
+            const reach = record.anchors.stage.outerRadius * tower.scale.x;
             const at = verdantHillsGroundHeight(mill.x + Math.cos(turn) * reach, mill.z + Math.sin(turn) * reach);
             expect(Math.abs(at - level)).toBeLessThan(0.02);
         }
@@ -215,7 +215,7 @@ describe('Verdant Hills homestead: what people built on the downs', () => {
         const cap = homestead.anchor('windmill', 'capTop');
         expect(cap.x).toBeCloseTo(mill.x, 6);
         expect(cap.z).toBeCloseTo(mill.z, 6);
-        expect(cap.y - tower.position.y).toBeCloseTo(record.anchors.capTop[1], 6);
+        expect(cap.y - tower.position.y).toBeCloseTo(record.anchors.capTop[1] * tower.scale.y, 6);
         expect(homestead.anchor('windmill', 'nothing')).toBeNull();
         expect(homestead.anchor('lighthouse', 'top')).toBeNull();
     });
@@ -226,7 +226,9 @@ describe('Verdant Hills homestead: what people built on the downs', () => {
         const record = verdantHillsPropRecord('windmill');
         const tower = prop(homestead, 'windmill');
         expect(sails).toBe(prop(homestead, 'windmill_sails'));
-        const hub = new THREE.Vector3(...record.anchors.hub).applyAxisAngle(UP, VERDANT_HILLS_MILL.yaw)
+        expect(sails.scale.equals(tower.scale)).toBe(true);
+        const hub = new THREE.Vector3(...record.anchors.hub).multiply(tower.scale)
+            .applyAxisAngle(UP, VERDANT_HILLS_MILL.yaw)
             .add(tower.position);
         expect(sails.position.distanceTo(hub)).toBeLessThan(1e-6);
         expect(homestead.anchor('windmill', 'hub').distanceTo(hub)).toBeLessThan(1e-6);
@@ -240,11 +242,12 @@ describe('Verdant Hills homestead: what people built on the downs', () => {
         expect(-(facing.x * wind.x + facing.z * wind.z)).toBeGreaterThan(0.98);
         // The hub stands proud of the tower, and no sail sweeps the ground.
         const { radius } = verdantHillsPropRecord('windmill_sails').anchors;
-        expect(Math.hypot(hub.x - mill.x, hub.z - mill.z)).toBeGreaterThan(record.anchors.topRadius + 0.8);
-        expect(hub.y - radius - verdantHillsGroundHeight(mill.x, mill.z)).toBeGreaterThan(2.5);
+        expect(Math.hypot(hub.x - mill.x, hub.z - mill.z))
+            .toBeGreaterThan(record.anchors.topRadius * tower.scale.x + 0.8);
+        expect(hub.y - radius * sails.scale.x - verdantHillsGroundHeight(mill.x, mill.z)).toBeGreaterThan(2.5);
         expect(sails.matrixAutoUpdate).toBe(false);
         // The matrix the renderer reads is the pose.
-        const expected = new THREE.Matrix4().compose(sails.position, sails.quaternion, new THREE.Vector3(1, 1, 1));
+        const expected = new THREE.Matrix4().compose(sails.position, sails.quaternion, tower.scale);
         sails.matrix.elements.forEach((value, index) => expect(value).toBeCloseTo(expected.elements[index], 9));
     });
 
@@ -511,7 +514,8 @@ describe('Verdant Hills homestead: what people built on the downs', () => {
         // sided, and a face wound inward would be lit from behind), all of it weathered timber.
         const index = swing.geometry.index.array;
         expect(index.length % 3).toBe(0);
-        expect(index.length / 3).toBe(36);
+        // Seat, two ropes and four collars per rope, each with six faces.
+        expect(index.length / 3).toBe((1 + 2 + 2 * 4) * 12);
         const corner = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
         const facing = new THREE.Vector3();
         for (let triangle = 0; triangle < index.length; triangle += 3) {
@@ -583,7 +587,7 @@ describe('Verdant Hills homestead: what people built on the downs', () => {
         // The hub stays put, the shaft keeps its line, a tip keeps its distance and moves.
         expect(sails.position.distanceTo(hub)).toBe(0);
         expect(new THREE.Vector3(0, 0, 1).applyQuaternion(sails.quaternion).dot(shaft)).toBeCloseTo(1, 9);
-        expect(later.distanceTo(hub)).toBeCloseTo(radius, 6);
+        expect(later.distanceTo(hub)).toBeCloseTo(radius * sails.scale.x, 6);
         expect(later.distanceTo(start)).toBeGreaterThan(1);
         // Each sail's leading board is on its -Y side: seen from in front, the sails turn clockwise.
         const turned = start.clone().sub(hub).cross(later.clone().sub(hub)).normalize();

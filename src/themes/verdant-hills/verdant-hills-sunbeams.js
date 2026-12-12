@@ -134,7 +134,8 @@ export class VerdantHillsSunbeams {
         const profile = exp(u.mul(u).mul(-3.4)).mul(float(1).sub(u.mul(u)));
         // Fingers: the gap's ragged rim combs the light, and the comb drifts as the cloud does.
         const comb = light.noise(vec2(across.mul(0.55).add(seed.mul(7.3)), seed.add(light.uTime.mul(0.011))));
-        const fingers = smoothstep(0.12, 0.88, comb.r.mul(0.7).add(comb.g.mul(0.3))).mul(0.8).add(0.35);
+        const broken = smoothstep(0.22, 0.76, comb.r.mul(0.7).add(comb.g.mul(0.3)));
+        const fingers = broken.mul(0.94).add(0.19).mul(smoothstep(0.3, 0.73, comb.a).mul(0.6).add(0.62));
         // Thick low air glows most; the shaft thins as it climbs and melts into the deck. Its
         // foot is the pool of light on the land, so the first metres rise out of that softly.
         const air = exp(height.max(0).mul(-0.0019));
@@ -142,7 +143,7 @@ export class VerdantHillsSunbeams {
         const glow = profile.mul(fingers).mul(air).mul(ends).mul(strength)
             .mul(depth);
         // The colour of sunlit haze, a little warmer than the day's light.
-        const tone = light.uSunColor.mul(vec3(1.0, 0.9, 0.7)).mul(0.19);
+        const tone = light.uSunColor.mul(vec3(1.0, 0.88, 0.67)).mul(0.24);
         // Light added to what is behind it; the target's alpha is left alone.
         material.outputNode = vec4(tone.mul(glow), 0);
         return material;

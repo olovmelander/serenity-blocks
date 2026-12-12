@@ -43,6 +43,15 @@ export function verdantHillsMeadowCover(x, z) {
     return (1 - path * 0.95) * trunk * shade * trampled;
 }
 
+// The swept patch under the swing and the approach to the bench are worn short.
+// The two lengths follow the ropes' swing across the bough and the approach from the lens.
+function cutGrass(x, z) {
+    const { bench } = VERDANT_HILLS_PLACES;
+    const swing = Math.hypot((x + 3.75) * 1.4, (z + 9.2) * 0.62);
+    const seat = Math.hypot(x - bench.x, z - bench.z - 0.5);
+    return 0.27 + 0.73 * ramp(Math.min(swing, seat), 0.72, 1.87);
+}
+
 export class VerdantHillsMeadow {
     constructor({ light, tier, rng = Math.random }) {
         this.light = light;
@@ -184,12 +193,12 @@ export class VerdantHillsMeadow {
         const turn = attribute('aTurn', 'vec4'); // cos, sin, scale, hue
         const paint = attribute('paint', 'vec4');
         const air = light.meadowWind(root.xyz, root.w);
-        // Only one clump in eleven has gone to seed: the others keep their head folded away.
-        const seeded = paint.w.mul(step(0.09, turn.w)).oneMinus();
+        // Only one clump in seventeen has gone to seed: the others keep their head folded away.
+        const seeded = paint.w.mul(step(0.06, turn.w)).oneMinus();
         // The meadow's bloom lifts a flower on its stem as the wave passes (verdant-hills-light.js).
         const flush = blooming ? light.meadowBloom(root.xyz) : null;
         const sized = flush
-            ? positionGeometry.mul(turn.z).mul(seeded).mul(flush.mul(0.32).add(1))
+            ? positionGeometry.mul(turn.z).mul(seeded).mul(flush.mul(0.2).add(1))
             : positionGeometry.mul(turn.z).mul(seeded);
         const stood = vec3(
             sized.x.mul(turn.x).sub(sized.z.mul(turn.y)),
@@ -241,19 +250,19 @@ export class VerdantHillsMeadow {
         const tuft = light.noise(root.xz.mul(0.11));
         // Dark at the root where blades shade each other, the green of June above, and the
         // pale green-gold of tips the wind has dried.
-        const base = mix(color(0x0e2a09), color(0x214c14), field.g);
-        const tip = mix(color(0x3f8524), color(0x78a836), tuft.r.mul(0.6).add(st.x.mul(0.4)));
+        const base = mix(color(0x092e22), color(0x12512a), field.g);
+        const tip = mix(color(0x227040), color(0x9eb62c), tuft.r.mul(0.6).add(st.x.mul(0.4)));
         let blade = mix(base, tip, smoothstep(0.03, 0.82, st.y));
         // A down is never one green: broad patches lean blue-green (fescue, damp hollows) or warm
         // olive (bents, drier ground), and the whole sward is a touch less saturated than paint.
         const lean = smoothstep(0.25, 0.75, field.b);
-        blade = blade.mul(mix(vec3(0.86, 1.0, 1.12), vec3(1.1, 1.0, 0.78), lean));
+        blade = blade.mul(mix(vec3(0.63, 0.91, 1.26), vec3(1.21, 1.04, 0.65), lean));
         blade = mix(vec3(dot(blade, vec3(0.3, 0.59, 0.11))), blade, 0.86);
         const dry = smoothstep(0.6, 0.92, field.r.mul(0.6).add(st.x.mul(0.4))).mul(st.y).mul(0.42);
         blade = mix(blade, color(0xa8ac52), dry);
         // Seed heads: the purple-brown of timothy and foxtail, on stalks still green.
         blade = mix(blade, color(0x52701f), paint.w.mul(0.75));
-        blade = mix(blade, mix(color(0x8f8a4a), color(0x7d6c52), st.x), paint.y);
+        blade = mix(blade, mix(color(0xd7b359), color(0xb27c40), st.x), paint.y);
         // The side of the blade the eye sees (blades are two-sided): sunlit only where it is
         // turned to the sun. The sun stands ahead of the lens, so most blades show their shaded
         // side and the light comes through them instead; the meadow gets depth instead of a
@@ -310,12 +319,12 @@ export class VerdantHillsMeadow {
                 // Tall on the brow, where it stands against the valley; shorter in the oak's shade.
                 const { oak } = VERDANT_HILLS_PLACES;
                 const shade = 1 - ramp(Math.hypot(place.x - oak.x, place.z - oak.z), 3, 9.5);
-                const lush = 0.88 + 0.3 * verdantHillsNoise(place.x / 6, place.z / 6, 51);
+                const lush = 0.69 + 0.5 * verdantHillsNoise(place.x / 3, place.z / 3, 51);
                 // Feet and sheep keep the grass short beside the path.
                 const verge = 0.4 + 0.6 * ramp(verdantHillsPathDistance(place.x, place.z), 1.1, 3.6);
-                const scale = (0.78 + rng() * 0.42) * lush * (1 - shade * 0.32) * verge
+                const scale = (0.78 + rng() * 0.42) * lush * (1 - shade * 0.32) * verge * cutGrass(place.x, place.z)
                     * (far ? 1 + place.depth * 0.02 : 1);
-                plants.push(place.x, place.y - 0.02, place.z, rng() * Math.PI * 2, scale, rng(), rng());
+                plants.push(place.x, place.y - 0.02, place.z, rng() * Math.PI * 2, Math.max(scale, 0.21), rng(), rng());
                 made += 1;
             }
         }
@@ -354,9 +363,16 @@ export class VerdantHillsMeadow {
         // The bloom flushes the petals with its colour as it passes, and they glow with it. Each
         // flower is dyed or it is not: as the wave fades they go back to their own colour one by
         // one. (Faded through a mix, a violet wave on yellow buttercups spent seconds as beige.)
-        const took = turn.w.mul(0.72).add(0.04);
-        const dyed = smoothstep(took, took.add(0.16), flush).mul(petal);
-        const tone = mix(albedo.mul(turn.w.mul(0.24).add(0.88)), light.uBloomTone, dyed.mul(0.92));
+        const took = turn.w.mul(1.05).add(0.06);
+        const dyed = smoothstep(took, took.add(0.11), flush).mul(petal);
+        // A scattering of scarlet and cornflower blue in the white and yellow drifts.
+        // Dye only the rays. The original seed heads and golden eyes show through.
+        const wild = varying(mix(
+            albedo,
+            mix(color(0x4f69ff), color(0xff3820), step(0.955, turn.w)),
+            step(0.911, turn.w).mul(petal).mul(step(0.85, albedo.r)),
+        ), 'verdantWild');
+        const tone = mix(wild.mul(turn.w.mul(0.24).add(0.88)), light.uBloomTone, dyed.mul(0.92));
         const sun = light.sunlight();
         // As the grass: the face the eye sees is sunlit only where it is turned to the sun.
         const seen = normal.mul(step(0, dot(normal, view)).mul(2).sub(1));
@@ -374,8 +390,8 @@ export class VerdantHillsMeadow {
             .mul(0.25)
             .add(tone.mul(light.ambient(mix(normal, vec3(0, 1, 0), 0.6))).mul(0.9))
             .mul(shade)
-            .add(tone.mul(mix(vec3(0.2, 0.2, 0.12), vec3(0.5, 0.48, 0.4), petal)).mul(air.y))
-            .add(tone.mul(dyed).mul(0.5));
+            .add(tone.mul(mix(vec3(0.2, 0.2, 0.12), vec3(0.5, 0.48, 0.4), petal)).mul(air.y).mul(0.62))
+            .add(tone.mul(dyed).mul(0.27));
         material.colorNode = light.haze(lit, { world });
         return material;
     }
@@ -420,7 +436,8 @@ export class VerdantHillsMeadow {
                 const kind = choose(place.x, place.z);
                 const flower = VERDANT_HILLS_FLOWERS[kind];
                 // Far flowers are drawn larger than life so the down keeps its colour.
-                const scale = (0.85 + rng() * 0.4) * (1 + Math.max(0, place.depth - 8) * 0.03);
+                const scale = cutGrass(place.x, place.z) * (0.87 + rng() * 0.4)
+                    * (1 + Math.max(0, place.depth - 8) * 0.03);
                 lists[kind][Math.floor(rng() * FLOWER_VARIANTS) % FLOWER_VARIANTS].push(
                     place.x,
                     place.y - 0.015,

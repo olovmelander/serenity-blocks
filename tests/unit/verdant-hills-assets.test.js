@@ -40,7 +40,8 @@ const IMPOSTOR_FILE = 'verdant-impostors.png';
 const PACK_FILES = [...TREE_NAMES.map((name) => `${name}.glb`), FOLIAGE_FILE, PROPS_FILE, IMPOSTOR_FILE];
 // Not the pack's, but kept in the same folder: the valley's baked land map and the sky's baked
 // cloud field, each with its record (scripts/verdant-hills/bake-land.mjs writes all four).
-const BAKED_PICTURES = Object.freeze(['verdant-land.png', 'verdant-clouds.png']);
+// The fifth file is the relightable bank from Blender, independent of the cloud field.
+const BAKED_PICTURES = Object.freeze(['verdant-land.png', 'verdant-clouds.png', 'verdant-towers.png']);
 const BAKED_FILES = Object.freeze([...BAKED_PICTURES, 'verdant-land.json', 'verdant-clouds.json']);
 // Not the pack's either: the flock's two rigged models (scripts/verdant-hills/model-sheep.mjs).
 const FLOCK_FILES = Object.freeze(['verdant-ewe.glb', 'verdant-lamb.glb']);
@@ -279,7 +280,8 @@ describe('Verdant Hills asset sources', () => {
         expect(() => decoder.decode(Uint8Array.of(0x20, 0x97, 0x20))).toThrow();
         const scripts = new URL('../../scripts/blender/', import.meta.url);
         const helpers = readdirSync(new URL('verdant_hills/', scripts)).filter((file) => file.endsWith('.py'));
-        expect(helpers.sort()).toEqual(['kit.py', 'leaves.py', 'mill.py', 'preview.py', 'props.py', 'species.py']);
+        expect(helpers.sort()).toEqual(['kit.py', 'leaves.py', 'mill.py', 'preview.py', 'props.py', 'species.py',
+            'thunderheads.py']);
         const files = [
             new URL('../../src/themes/verdant-hills/verdant-hills-assets.js', import.meta.url),
             new URL('verdant_hills_assets.py', scripts),
@@ -330,9 +332,9 @@ describe('Verdant Hills asset pack on disk', () => {
         expect(new Set(referenced).size).toBe(referenced.length);
         const present = readdirSync(assetDirectory);
         for (const file of referenced) expect(present).toContain(file);
-        // All in the folder that is not the Blender pack's are the four baked files (the valley's
-        // land map, the sky's cloud field and the record of each) and the flock's two models.
-        expect(BAKED_FILES).toHaveLength(4);
+        // All in the folder that is not the Blender pack's are the five baked files (the valley's
+        // land map, the sky's cloud field, the record of each and the cloud bank) and the flock's two models.
+        expect(BAKED_FILES).toHaveLength(5);
         expect(FLOCK_URLS.map(fileNameOf)).toEqual(FLOCK_FILES);
         for (const file of FLOCK_FILES) expect(present).toContain(file);
         const shipped = present
@@ -1718,6 +1720,25 @@ describe('loading and releasing the Verdant Hills assets', () => {
         warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     });
 
+    it('ships a bounded linear RGB cloud bank and falls back to local clouds if the bank is missing', async () => {
+        const bytes = readAsset('verdant-towers.png');
+        expect(bytes.toString('ascii', 1, 4)).toBe('PNG');
+        expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([3072, 352]);
+        expect([bytes[24], bytes[25]]).toEqual([8, 2]);
+        expect(bytes.length).toBeLessThan(400 * 1024);
+        const textureLoader = stubTextureLoader();
+        const load = textureLoader.loadAsync.getMockImplementation();
+        textureLoader.loadAsync.mockImplementation(async (url) => {
+            if (fileNameOf(url) === 'verdant-towers.png') throw new Error('missing bank');
+            return load(url);
+        });
+        const assets = await loadVerdantHillsAssets({ loader: diskLoader(), textureLoader });
+        expect(assets.towers).toBeNull();
+        expect(assets.impostors.texture).toBe(textureLoader.sprites[0]);
+        disposeVerdantHillsAssets(assets);
+        expect(new Set(textureLoader.disposed)).toEqual(new Set(textureLoader.textures));
+    });
+
     it('loads every file once and returns the parsed bundle', async () => {
         const loader = diskLoader();
         const textureLoader = stubTextureLoader();
@@ -1727,9 +1748,9 @@ describe('loading and releasing the Verdant Hills assets', () => {
         const requested = loader.loadAsync.mock.calls.map(([url]) => url);
         expect([...requested].sort()).toEqual([VERDANT_HILLS_FOLIAGE_URL, VERDANT_HILLS_PROPS_URL, ...FLOCK_URLS,
             ...Object.values(VERDANT_HILLS_TREE_URLS)].sort());
-        // Three pictures, each asked for once: the sprite sheet, the land map and the cloud field.
+        // Fetch the sprite sheet, land, cloud field and horizon bank once each.
         const pictures = textureLoader.loadAsync.mock.calls.map(([url]) => fileNameOf(url));
-        expect(textureLoader.loadAsync).toHaveBeenCalledTimes(3);
+        expect(textureLoader.loadAsync).toHaveBeenCalledTimes(4);
         expect(pictures.sort()).toEqual([IMPOSTOR_FILE, ...BAKED_PICTURES].sort());
         expect(textureLoader.sprites).toHaveLength(1);
         // Ownership is checked once, after everything has arrived.
@@ -1739,15 +1760,18 @@ describe('loading and releasing the Verdant Hills assets', () => {
 
         // The same shape as the Summer bundle, with the land map and the cloud field beside it.
         expect(Object.keys(assets).sort()).toEqual(['clouds', 'foliage', 'impostors', 'land', 'props', 'sheep',
-            'trees']);
+            'towers', 'trees']);
         // The flock's two models, on their skeletons.
         expect(Object.keys(assets.sheep).sort()).toEqual(['ewe', 'lamb']);
         expect(assets.sheep.ewe.geometry.attributes._bones.normalized).toBe(true);
         expect(assets.sheep.lamb.triangles).toBeGreaterThan(1000);
-        // A two-by-two stand-in is neither baked picture: the bundle carries none, and the
-        // loader said so once for each.
+        // The small stand-ins fail dimension checks for the land and local cloud field.
         expect(assets.land).toBeNull();
         expect(assets.clouds).toBeNull();
+        expect(assets.towers.colorSpace).toBe(THREE.NoColorSpace);
+        expect(assets.towers.wrapS).toBe(THREE.RepeatWrapping);
+        expect(assets.towers.wrapT).toBe(THREE.ClampToEdgeWrapping);
+        expect(textureLoader.disposed).not.toContain(assets.towers);
         expect(warn).toHaveBeenCalledTimes(2);
         const said = warn.mock.calls.map(([message]) => String(message));
         expect(said.filter((message) => message.includes('land map'))).toHaveLength(1);

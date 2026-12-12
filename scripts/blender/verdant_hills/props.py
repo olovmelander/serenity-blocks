@@ -413,6 +413,17 @@ def bench():
                    np.array([half, 0.0, 0.0]) + hinge + back * high + out * 0.058,
                    np.array([-half, 0.0, 0.0]) + hinge + back * high + out * 0.058]
         kit.slab(corners, 0.028, TIMBER, tone=kit.part_tone(0.4, 1.0), wear=float(rng.uniform(0.6, 0.95)))
+    # Curved arms, a pegged stay under each and a crown rail cut into a low arch.
+    for x in (-0.74, 0.74):
+        kit.bar([x, seat, 0.14], [x, 0.62, 0.19], 0.05, 0.05, TIMBER, up=Z, tone=0.42, wear=0.2)
+        kit.tube([(x, 0.63, -0.245), (x, 0.654, -0.04), (x, 0.644, 0.18), (x, 0.62, 0.25)],
+                 [0.038, 0.04, 0.042, 0.027], 8, TIMBER, tone=0.85, wear=0.25, cap_end=True)
+        for h in (0.25, 0.43):
+            peg = hinge + h * back - out * 0.026 + x * X
+            kit.tube([peg, peg - 0.016 * out, peg - 0.021 * out], [0.022, 0.022, 0.014], 8,
+                     TIMBER, tone=0.04, wear=0.0, cap_end=True)
+    kit.tube([(x, 0.918 + 0.05 * (1 - (x / 0.9) ** 2), -0.247) for x in np.linspace(-0.9, 0.9, 11)],
+             0.027, 8, TIMBER, tone=0.95, wear=0.27, cap_start=True, cap_end=True)
     kit.anchors = dict(seat=[0.0, seat, 0.0], length=2.0 * half, seatHeight=seat, backTop=[0.0, 0.905, -0.3])
     return _kit_prop(kit)
 

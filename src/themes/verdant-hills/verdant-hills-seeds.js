@@ -22,17 +22,18 @@ export const VERDANT_HILLS_CHAFF = Object.freeze({
 });
 
 export function verdantHillsChaffPalette() {
-    return [0xffd92a, 0xfffdf2, 0xe9a3c4, 0xd9c98a, 0x7fae2e, 0x4f8a22, 0x9ab23c, 0xf4f1e6]
+    return [0xffd92a, 0xfffdf2, 0xff6897, 0xd9c98a, 0x7fae2e, 0x4f8a22, 0x9ab23c, 0xf4f1e6]
         .map((hex) => new THREE.Color(hex));
 }
 
-/** A petal or a leaf: a kite folded along its midrib and cupped a little. */
+/** A petal or a leaf: a rounded blade folded along its midrib and cupped a little. */
 function createChaffGeometry() {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute([
-        0, -0.5, 0, 0.36, 0.06, 0.15, 0, 0.5, 0.04, -0.36, 0.06, 0.15,
+        0, -0.5, 0, 0.27, 0.07, 0.13, 0.18, 0.43, 0.19, 0, 0.54, 0.09,
+        -0.18, 0.43, 0.19, -0.27, 0.07, 0.13, 0, 0.09, -0.035,
     ], 3));
-    geometry.setIndex([0, 1, 2, 0, 2, 3]);
+    geometry.setIndex([0, 1, 6, 1, 2, 6, 2, 3, 6, 3, 4, 6, 4, 5, 6, 5, 0, 6]);
     geometry.computeVertexNormals();
     return geometry;
 }

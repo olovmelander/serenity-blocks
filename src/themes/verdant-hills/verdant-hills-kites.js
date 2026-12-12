@@ -294,9 +294,12 @@ export class VerdantHillsKites {
         const tailMask = float(1).sub(sailMask).sub(lineMask);
         // Four panels in two shades of the kite's colour, quartered by the white tape over its spars.
         const spar = frame.y.sub(0.1);
-        const panel = mix(colour, mix(colour, vec3(1), 0.22), step(0, frame.x.mul(spar)));
+        const panel = mix(colour, mix(colour, vec3(1), 0.13), step(0, frame.x.mul(spar)));
         const tape = smoothstep(0.03, 0.017, frame.x.abs()).max(smoothstep(0.03, 0.017, spar.abs()));
-        const cloth = mix(panel, vec3(1, 0.99, 0.95), tape.mul(0.9));
+        // A smaller diamond of stitched gold around the bridle knot.
+        const stitch = frame.x.abs().add(spar.abs().mul(0.74)).sub(0.18).abs();
+        const seam = mix(panel, vec3(1.0, 0.81, 0.31), smoothstep(0.034, 0.008, stitch));
+        const cloth = mix(seam, vec3(1, 0.99, 0.95), tape.mul(0.93));
         // Ripstop is thin: the sun shines through the sail as readily as off it.
         const lit = light.uSunColor.mul(facing.abs().mul(0.5).add(0.62)).mul(0.3).add(light.uSkyLight.mul(0.55));
         const bows = mix(colour, vec3(1, 0.99, 0.95), step(0.5, sin(along.mul(Math.PI * 7)).mul(0.5).add(0.5)));

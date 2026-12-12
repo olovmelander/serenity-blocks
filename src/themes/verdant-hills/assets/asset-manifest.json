@@ -184,8 +184,8 @@
     },
     {
       "file": "verdant-props.glb",
-      "bytes": 385340,
-      "sha256": "4bddc05920790830a0223f32d1412c8ad868afb3fb8159e263afb73be6af3785",
+      "bytes": 395892,
+      "sha256": "99105d250e0de86d14d822a62fc1c7d9e3ead71316fceb2f081b0c910850eca6",
       "kind": "props",
       "meshes": {
         "windmill": {
@@ -519,22 +519,22 @@
           }
         },
         "bench": {
-          "triangles": 148,
-          "vertices": 296,
+          "triangles": 604,
+          "vertices": 687,
           "boundsMin": [
             -0.9094,
             -0.08,
-            -0.3333
+            -0.3383
           ],
           "boundsMax": [
             0.9053,
-            0.9161,
-            0.219
+            0.995,
+            0.2588
           ],
           "size": [
             1.8146,
-            0.9961,
-            0.5523
+            1.075,
+            0.597
           ],
           "materials": [
             "timber"

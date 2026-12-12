@@ -69,6 +69,7 @@ export class VerdantHillsWorld {
         // already lived before this world's clock began (a rebuild picks the day up there).
         this.level = 1;
         this.moodStep = 0;
+        this.dusk = 0;
         this.moodStart = 0;
         /** What the world wears each frame: the reactions frame with the surge spent on it. */
         this.worn = createVerdantHillsWorn();
@@ -126,7 +127,7 @@ export class VerdantHillsWorld {
         yield* prepareGroundSteps();
         this.terrain.build();
         yield 'terrain';
-        this.sky = new VerdantHillsSky({ light, tier });
+        this.sky = new VerdantHillsSky({ light, tier, towers: this.assets?.towers });
         this.group.add(this.sky.group);
         this.sky.build();
         // The lens marches the clouds before it draws each frame.
@@ -252,6 +253,7 @@ export class VerdantHillsWorld {
 
     /** Forget every effect in flight (new session, settings off). */
     resetEffects() {
+        this.dusk = 0;
         this.director?.reset();
         this.seeds?.reset();
         this.ribbons?.reset();
@@ -338,7 +340,12 @@ export class VerdantHillsWorld {
         // change of colour is not motion and no effect: neither setting holds it back.
         const follow = 1 - Math.exp(-dt * MOOD_FOLLOW);
         this.moodStep = easeStep(this.moodStep, this.level - 1, follow, VERDANT_HILLS_MOODS.length);
-        light.setMood(this.moodPhase(time));
+        // As a run ends, the wind falls and the mill lights up. The clock keeps
+        // going behind the sunset, so the next run returns to its current weather.
+        const rest = worn.settled === true;
+        this.dusk += ((rest ? 0.9 : 0) - this.dusk) * (1 - Math.exp(-dt * (rest ? 0.53 : 1.18)));
+        if (this.dusk < 0.0001) this.dusk = 0;
+        light.setMood(this.moodPhase(time), this.dusk);
         light.update(time, lit);
         light.step(dt);
         this.ribbons.update(dt);

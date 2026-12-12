@@ -18,7 +18,7 @@ import {
     uniformArray, varying, vec3, vec4,
 } from 'three/tsl';
 
-const SEGMENTS = 44;
+const SEGMENTS = 88;
 const ROWS = 6;
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -117,13 +117,20 @@ export class VerdantHillsRibbons {
         const fade = varying(taper.mul(alive), 'verdantRibbonFade');
         const tint = varying(tone.rgb, 'verdantRibbonTint');
         const core = saturate(float(1).sub(edge.abs()));
+        // A satin fold turns along the length of the streamer. A fine second edge
+        // catches the sun, then falls away behind the moving highlight.
+        const turn = varying(strip.x.mul(11).add(shape.z).sub(age.mul(5.2)), 'verdantRibbonTurn');
+        const fold = sin(turn).mul(0.25);
+        const sheen = smoothstep(0.35, 0.02, edge.sub(fold).abs()).mul(0.55);
+        const hem = smoothstep(0.17, 0.04, edge.add(0.68).abs());
+        const pearl = smoothstep(0.16, 0.025, strip.x.sub(0.23).abs());
         // A white heart in a sleeve of the kite's colour, lit like everything else out there.
         // (Never darker than a share of its own colour: the wind is drawn, and in the afterglow
         // the day's light alone would leave a ribbon too dim to read.)
-        const colour = mix(tint, vec3(1), core.pow(2.4).mul(0.62))
+        const colour = mix(tint.mul(1.05), vec3(1.42, 1.32, 1.16), sheen.add(hem.mul(0.55)).add(pearl.mul(0.3)))
             .mul(light.uSunColor.mul(0.3).add(light.uSkyLight.mul(0.5)).max(vec3(0.58)));
-        material.colorNode = vec4(colour, 1);
-        material.opacityNode = core.pow(1.3).mul(fade).mul(0.86);
+        material.colorNode = vec4(colour.add(vec3(1, 0.84, 0.53).mul(pearl).mul(core).mul(0.8)), 1);
+        material.opacityNode = core.pow(0.88).add(hem.mul(0.31)).mul(fade).mul(0.9);
         return material;
     }
 
