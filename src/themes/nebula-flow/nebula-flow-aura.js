@@ -14,6 +14,7 @@
  *             one more for every back-to-back in a row, the newest innermost, creeping outward
  *   nova      the nursery's own: a far star in the cavity swells to a blaze with long spikes and
  *             fades over most of a minute
+ *   corona    a perfect clear lights a second star surrounded by a shell of expanding petals
  *
  * One instanced quad per slot, sized by its kind and age and zero-sized while dead, so the sheet
  * costs nothing at rest. Every slot is closed-form state against the clock (rows written once, at
@@ -61,9 +62,10 @@ export const AURA_LOBES = 1;
 export const AURA_PINWHEEL = 2;
 export const AURA_SHELLS = 3;
 export const AURA_NOVA = 4;
+export const AURA_CORONA = 5;
 
 /** Seconds each kind lives (index = kind). */
-export const AURA_LIFE = Object.freeze([0, 13, 8, 11, 48]);
+export const AURA_LIFE = Object.freeze([0, 13, 8, 11, 48, 10]);
 
 /** The most nested shells a back-to-back streak shows. */
 export const SHELLS_MAX = 5;
@@ -94,10 +96,11 @@ export function createAura(u, noiseTex) {
         const kind = A.w.toVar();
         const age = u.time.sub(A.z).toVar();
         const is = (k) => kind.greaterThan(k - 0.5).and(kind.lessThan(k + 0.5));
-        const life = is(AURA_LOBES).select(AURA_LIFE[AURA_LOBES], is(AURA_PINWHEEL).select(
-            AURA_LIFE[AURA_PINWHEEL],
-            is(AURA_SHELLS).select(AURA_LIFE[AURA_SHELLS], is(AURA_NOVA).select(AURA_LIFE[AURA_NOVA], 0)),
-        ));
+        const corona = is(AURA_CORONA).select(AURA_LIFE[AURA_CORONA], 0);
+        const nova = is(AURA_NOVA).select(AURA_LIFE[AURA_NOVA], corona);
+        const shells = is(AURA_SHELLS).select(AURA_LIFE[AURA_SHELLS], nova);
+        const wheel = is(AURA_PINWHEEL).select(AURA_LIFE[AURA_PINWHEEL], shells);
+        const life = is(AURA_LOBES).select(AURA_LIFE[AURA_LOBES], wheel);
         const live = age.greaterThan(0).and(age.lessThan(life)).and(C.w.greaterThan(0.001)).select(1, 0)
             .toVar();
         return {
@@ -137,57 +140,75 @@ export function createAura(u, noiseTex) {
         const across = q.y.mul(ca).sub(q.x.mul(sa)).toVar();
 
         If(is(AURA_LOBES), () => {
-            // Two lobes pinched at the star: ellipses whose near ends touch it, FILLED with mottled
-            // gas (a lobe is a heap of lit cloud, not a glass outline) whose caps glow brightest,
-            // the rim only a little brighter and torn into filaments by a read in the lobe's own
-            // polar frame; a thin skirt of gas across the waist.
-            const grow = easeOut(age.div(2.6));
-            const L = grow.mul(0.46).add(0.02);
-            const rx = grow.mul(0.44).add(0.02);
-            const ry = grow.mul(0.3).add(0.015);
-            const e = vec2(abs(along).sub(L).div(rx), across.div(ry));
-            const rho = length(e).toVar();
-            const theta = atan(e.y, e.x).div(TAU);
-            const tear = texture(noiseTex, vec2(theta.mul(3.0), rho.mul(0.9).sub(age.mul(0.05))).add(seed.mul(7.1)))
-                .level(1).a;
-            const mottle = texture(noiseTex, vec2(along, across).mul(1.1).add(seed.mul(3.7)).add(age.mul(0.01)))
-                .level(0).r;
-            const inside = smoothstep(1.08, 0.55, rho);
-            const skin = nfGauss(rho.sub(0.95).div(0.16)).mul(tear.mul(tear).mul(1.4).add(0.08));
-            // the caps, out along the axis, catch the most light
-            const cap = smoothstep(0.1, 0.95, abs(along).div(L.mul(2.0).add(0.01)));
-            const fill = inside.mul(mottle.mul(mottle).mul(0.75).add(0.08)).mul(cap.mul(0.7).add(0.3));
-            const skirt = nfGauss(along.div(0.022)).mul(nfGauss(across.div(grow.mul(0.42).add(0.01))))
-                .mul(tear.mul(0.8).add(0.3)).mul(0.45);
-            const core = nfGauss(r.div(0.05)).mul(0.6);
-            // hot near the star, the moment's own colour out in the lobes, deeper where the gas
-            // is thin
-            const lobeRgb = mix(tint.mul(tint).mul(0.8), tint, mottle)
-                .add(vec3(1.0, 0.94, 0.86).mul(nfGauss(r.div(0.3)).mul(0.5)));
-            rgb.assign(lobeRgb.mul(skin.mul(0.6).add(fill)).add(mix(tint, vec3(1), 0.5).mul(skirt.add(core)))
-                .mul(fadeOut).mul(smoothstep(0.0, 0.25, age)));
+            // The jet sweeps out two fans of gas. Read turbulence along each
+            // ray and through the shell so the hot filaments billow outwards.
+            const grow = easeOut(age.div(2.18)).mul(0.85).add(0.08);
+            const axial = abs(along).div(grow).toVar();
+            const theta = atan(across, abs(along).add(1e-4));
+            const skinUV = vec2(theta.mul(1.05).add(seed), axial.sub(age.mul(0.083)));
+            const tear = texture(noiseTex, skinUV).level(1).toVar();
+            const plume = texture(noiseTex, vec2(theta.mul(2.4), axial.mul(0.72))
+                .add(tear.rb.mul(0.39)).sub(vec2(0, age.mul(0.047)))).level(0).toVar();
+            const width = axial.mul(0.68).add(0.014).mul(smoothstep(1.14, 0.62, axial).mul(0.78).add(0.22));
+            const hollow = abs(across).div(width.mul(grow)).add(tear.b.sub(0.5).mul(0.55)).toVar();
+            const beyond = smoothstep(1.04, 0.68, axial.add(tear.r.sub(0.5).mul(0.35)));
+            const rim = nfGauss(hollow.sub(0.84).div(0.16)).mul(plume.a.mul(1.32).add(0.07));
+            const fill = smoothstep(1.22, 0.28, hollow).mul(tear.r.mul(tear.r).mul(1.6).add(0.13));
+            const threads = plume.a.mul(plume.a).mul(plume.a).mul(1.66).add(0.36);
+            const stream = rim.add(fill).mul(threads).mul(beyond).mul(smoothstep(0.01, 0.26, axial));
+            const tip = nfGauss(axial.sub(0.79).add(tear.r.sub(0.5).mul(0.41)).div(0.061))
+                .mul(smoothstep(0.94, 0.39, hollow)).mul(plume.a);
+            const hot = mix(vec3(1, 0.058, 0.125), tint, smoothstep(0.26, 0.75, plume.b));
+            const skirt = nfGauss(along.div(0.014)).mul(nfGauss(across.div(grow.mul(0.42))));
+            rgb.assign(hot.mul(stream).add(vec3(1, 0.68, 0.24).mul(tip))
+                .add(vec3(0.42, 0.85, 1).mul(skirt)).mul(fadeOut)
+                .mul(smoothstep(0, 0.36, age)));
         });
+
+        If(is(AURA_CORONA), () => {
+            const grow = easeOut(age.div(3.1)).mul(0.88).add(0.08);
+            const radius = r.div(grow).toVar();
+            const theta = atan(q.y, q.x).add(angle).sub(age.mul(0.18).mul(u.motion));
+            const uv = vec2(theta.mul(4 / TAU), radius.mul(0.96).sub(age.mul(0.052)));
+            const billow = texture(noiseTex, uv.add(seed)).level(1).toVar();
+            const threads = texture(noiseTex, uv.mul(vec2(3, 1.2)).add(billow.rb.mul(0.28))).level(0).a;
+            const petals = cos(theta.mul(6).add(radius.mul(3.4))).mul(0.5).add(0.5);
+            const outline = radius.sub(petals.mul(0.34)).add(billow.r.sub(0.5).mul(0.21));
+            const arc = nfGauss(outline.sub(0.54).div(0.062)).mul(0.86);
+            const fog = smoothstep(0.67, 0.21, outline).mul(threads.mul(threads).mul(1.5).add(0.08));
+            const folds = arc.add(fog).mul(billow.a.mul(1.43).add(0.12));
+            const colour = mix(vec3(1, 0.08, 0.39), mix(tint, vec3(0.04, 0.65, 1), 0.76), petals);
+            const { core, halo, rays } = spikes(q.mul(1.35), float(630.0));
+            const beacon = core.mul(7).add(rays.mul(2.3)).add(halo.mul(4));
+            rgb.assign(colour.mul(folds).add(vec3(1, 0.86, 0.68).mul(beacon))
+                .mul(fadeOut).mul(smoothstep(0, 0.38, age)));
+        });
+
         If(is(AURA_PINWHEEL), () => {
             // An Archimedean spiral of dust: one arm (two for a twist that clears lines), its turns
             // a pitch apart, measured as a line of one width round the nearest turn; it turns as it
             // grows, unwinds out to where its dust has reached, and is beaded with knots.
             const arms = E.z.max(1);
             const pitch = float(0.3);
-            const spin = age.mul(2.4).add(seed.mul(TAU));
+            const spin = age.mul(1.65).mul(u.motion).add(seed.mul(TAU));
             const phi = atan(q.y, q.x);
             const wind = r.div(pitch).sub(phi.add(spin).div(TAU).mul(arms)).toVar();
             const off = fract(wind.add(0.5)).sub(0.5).mul(pitch);
             const reach = easeOut(age.div(3.2)).mul(0.88).add(0.05);
             const line = nfGauss(off.div(r.mul(0.06).add(0.012)));
             // dust in clumps along the arm, and a faint haze of it either side
-            const bead = texture(noiseTex, vec2(wind.mul(0.37).add(seed), phi.div(TAU).mul(6.0))).level(0).g;
+            const bead = texture(noiseTex, vec2(r.mul(1.7).add(seed), phi.div(TAU).mul(6.0))).level(0).g;
             const haze = nfGauss(off.div(r.mul(0.16).add(0.03))).mul(0.12);
             const dust = line.mul(bead.mul(bead).mul(2.2).add(0.12)).add(haze)
                 .mul(smoothstep(reach, reach.mul(0.7), r)).mul(smoothstep(0.02, 0.09, r))
                 .mul(float(1).sub(r.mul(0.6)));
             const hub = nfGauss(r.div(0.045)).mul(1.4);
-            const hot = mix(tint, vec3(1.0, 0.55, 0.22), 0.45);
-            rgb.assign(hot.mul(dust).add(mix(tint, vec3(1), 0.6).mul(hub)).mul(fadeOut).mul(smoothstep(0.0, 0.2, age)));
+            const hot = mix(tint, vec3(1.0, 0.37, 0.1), 0.28);
+            const edgeLight = nfGauss(off.sub(0.061).div(0.013)).mul(smoothstep(reach, 0, r))
+                .mul(smoothstep(0.03, 0.2, r)).mul(bead.mul(1.53));
+            rgb.assign(hot.mul(dust).add(vec3(0.38, 0.68, 1).mul(edgeLight))
+                .add(mix(tint, vec3(1), 0.6).mul(hub)).mul(fadeOut)
+                .mul(smoothstep(0.0, 0.2, age)));
         });
         If(is(AURA_SHELLS), () => {
             // Nested shells of dust round the star: rounded squares (|x|³ + |y|³ = R³) turned with
@@ -204,13 +225,14 @@ export function createAura(u, noiseTex) {
             for (let i = 0; i < 5; i += 1) {
                 const R = float(0.13 + i * 0.13).add(age.mul(0.04)).add(easeOut(age.div(1.2)).mul(0.04));
                 const w = 0.018 + i * 0.006;
-                const ring = nfGauss(rho.sub(R).div(w)).mul(1 - i * 0.13);
+                const ring = nfGauss(rho.add(tear.sub(0.5).mul(0.048)).sub(R).div(w))
+                    .mul(1 - i * 0.11).mul(smoothstep(i * 0.12, i * 0.12 + 0.16, age));
                 shells.addAssign(ring.mul(count.greaterThan(i + 0.5).select(1, 0)));
             }
             const dust = shells.mul(tear.mul(1.5).add(0.15)).mul(lit).mul(edge);
             const hub = nfGauss(r.div(0.04)).mul(1.1);
             // the shells are cooler dust than the star's own light: deep red-brown
-            const warm = mix(tint, vec3(1.0, 0.3, 0.13), 0.65);
+            const warm = mix(mix(tint, vec3(1.0, 0.3, 0.13), 0.65), vec3(1, 0.82, 0.24), tear);
             rgb.assign(warm.mul(dust).add(mix(tint, vec3(1), 0.6).mul(hub))
                 .mul(fadeOut).mul(smoothstep(0.0, 0.35, age)));
         });
@@ -221,7 +243,17 @@ export function createAura(u, noiseTex) {
             const reachK = swell.mul(0.7).add(0.3);
             const { core, halo, rays } = spikes(q.div(reachK), float(320.0));
             const white = core.mul(1.8).add(halo.mul(1.2)).add(rays.mul(1.3));
-            rgb.assign(mix(tint, vec3(1), core.mul(0.6)).mul(white).mul(swell).mul(3.0));
+            // An uneven blue shock runs ahead of the hot ejecta. The remnant
+            // disperses long before the star drops back into the field.
+            const shellR = easeOut(age.div(8.4)).mul(0.89).add(0.04);
+            const dust = texture(noiseTex, q.mul(0.85).add(seed).sub(age.mul(0.012))).level(1).toVar();
+            const offset = r.add(dust.b.sub(0.5).mul(0.17)).sub(shellR);
+            const arc = nfGauss(offset.div(0.031)).mul(dust.a.mul(dust.a).mul(1.55));
+            const ash = nfGauss(offset.add(0.112).div(0.084)).mul(dust.r.mul(0.47));
+            const remnant = vec3(0.13, 0.62, 1).mul(arc).add(vec3(1, 0.21, 0.14).mul(ash));
+            rgb.assign(mix(tint, vec3(1), core.mul(0.6)).mul(white).mul(3.0)
+                .add(remnant.mul(smoothstep(9.2, 2.0, age)))
+                .mul(swell));
         });
         return vec4(rgb.mul(power).mul(edge).mul(u.iris).mul(float(1).sub(u.hush.mul(0.6))), 0);
     })();

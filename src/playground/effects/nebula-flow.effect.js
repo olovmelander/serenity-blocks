@@ -14,8 +14,9 @@
  *   level=<n>                rest on level n's palette (the palette also drifts with the clock
  *                            alone: one step every 95 s of `t`, resting 15 % at either end)
  *   locks=<n>                before anything else, play n locks (the pillars holding their stars)
- *   event=lock|drop|clear|quad|twist|spin|b2b|tspinb2b|perfect|levelUp|happen|gameover   fire an event...
- *                            (b2b: streak=<n> shells; happen: kind=kindle|outburst|nova|flare, seed=)
+ *   event=lock|drop|clear|cascade|quad|crown|break|twist|spin|b2b|tspinb2b|perfect|levelUp|happen|gameover
+ *                            cascade uses combo=<depth>, b2b uses streak=<n> shells
+ *                            happen uses kind=kindle|outburst|nova|flare and seed=
  *   eventAge=<s>             ...and show it <s> seconds later (lines=<n>, row=<r>, u=<0..1>,
  *                            color=<hex>, piece=I|O|T|S|Z|J|L, turns=<quarter turns>)
  *   demo=1                   live only: play a looping gameplay script
@@ -110,7 +111,11 @@ const DEMO_SCRIPT = [
     [5.4, 'clear', { rows: [19], lines: 1, combo: 1 }], [6.6, 'lock', { rows: [12, 11], u: 0.3 }],
     [6.6, 'clear', { rows: [19], lines: 1, combo: 2 }], [7.8, 'lock', { rows: [6, 5, 4], u: 0.8, hardDrop: true }],
     [7.8, 'clear', { rows: [19, 18], lines: 2, combo: 3 }], [9.0, 'lock', { rows: [16], u: 0.1 }],
-    [9.0, 'clear', { rows: [19], lines: 1, combo: 4 }], [10.2, 'lock', { rows: [10, 9], u: 0.6 }],
+    [9.0, 'clear', { rows: [19], lines: 1, combo: 4 }],
+    [9.53, 'clear', {
+        rows: [19, 18], lines: 2, cascade: 2, combo: 4,
+    }],
+    [10.2, 'lock', { rows: [10, 9], u: 0.6 }],
     [10.2, 'clear', { rows: [19, 18, 17], lines: 3, combo: 5 }], [11.6, 'lock', { rows: [19], u: 0.5 }],
     [12.6, 'lock', { rows: [3, 2], u: 0.15 }], [13.6, 'lock', { rows: [18, 17], u: 0.85 }],
     [14.6, 'lock', { rows: [8, 7], u: 0.35 }], [15.6, 'lock', { rows: [16, 15], u: 0.6, hardDrop: true }],
@@ -123,6 +128,10 @@ const DEMO_SCRIPT = [
         rows: [19, 18], lines: 2, twist: true, combo: 1,
     }],
     [32.0, 'lock', { rows: [7], u: 0.5 }],
+    [34.0, 'lock', { rows: [19, 18, 17, 16], u: 0.18, hardDrop: true }],
+    [34.0, 'clear', {
+        rows: [19, 18, 17, 16], lines: 4, combo: 1, perfect: true,
+    }],
 ];
 
 export function create({
@@ -182,7 +191,11 @@ export function create({
         // icon is a zoom of nursery space (a scale and an offset on the parallax uniform).
         const span = num(params, 'iconFov', 0.9);
         const head = world.pillars.reduce((a, b) => (b.top > a.top ? b : a), world.pillars[0]);
-        world.zoomTo(head.x0 + head.lean + num(params, 'iconYaw', 0), head.top - span * 0.32 + num(params, 'iconPitch', 0), span);
+        world.zoomTo(
+            head.x0 + head.lean + num(params, 'iconYaw', 0),
+            head.top - span * 0.32 + num(params, 'iconPitch', 0),
+            span,
+        );
     };
     const frame = (time, delta, draw = true) => {
         world.updateCamera(camera, sim(time, delta));
@@ -217,6 +230,12 @@ export function create({
         if (eventName === 'lock') world.onLock(piece(false));
         else if (eventName === 'drop') world.onLock(piece(true));
         else if (eventName === 'clear') world.onClear({ rows: bottom(lines), lines });
+        else if (eventName === 'cascade') {
+            world.onClear({
+                rows: bottom(lines), lines, cascade: Math.max(2, holdCombo || 3),
+            });
+        } else if (eventName === 'crown') world.onCrown();
+        else if (eventName === 'break') world.onCombo(0);
         else if (eventName === 'quad') world.onClear({ rows: bottom(4), lines: 4 });
         else if (eventName === 'twist') {
             // a T-spin: its T locks, then the clear it made (the pinwheel stands on its star)
@@ -262,7 +281,8 @@ export function create({
         const start = Math.max(0, time - lead);
         world.seek(start);
         if (level > 1) world.levelUp(level, { silent: true });
-        if (holdCombo > 0) world.onCombo(holdCombo);
+        if (eventName === 'break') world.onCombo(Math.max(holdCombo, 5));
+        else if (eventName !== 'cascade' && holdCombo > 0) world.onCombo(holdCombo);
         frame(start, 0, false);
         // Locks played before the event: the pillars holding their stars.
         let cursor = start;
@@ -273,6 +293,12 @@ export function create({
             stepTo(cursor, at, 0.1);
             cursor = at;
             lockAt(i);
+        }
+        if (eventName === 'crown' && eventTime - cursor > 0.65) {
+            // Let the quad's star light before the perfect-clear notification arrives.
+            stepTo(cursor, eventTime - 0.65, 0.1);
+            world.onClear({ lines: 4 });
+            cursor = eventTime - 0.65;
         }
         if (eventTime > cursor) stepTo(cursor, eventTime, 0.1);
         if (eventName) {

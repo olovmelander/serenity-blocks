@@ -25,6 +25,8 @@ import {
     clamp,
     cos,
     dot,
+    dFdx,
+    dFdy,
     exp,
     float,
     floor,
@@ -86,7 +88,8 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
     // Playground cost bisects (`dbg=off:far+comb+gal+wipe+fore+buried`): leave a term out.
     const skipTerms = new Set((/off:([\w+]+)/.exec(look.debug || '')?.[1] || '').split('+'));
 
-    const N = (uvNode, level = null) => (level === null ? texture(noiseTex, uvNode) : texture(noiseTex, uvNode).level(level));
+    const N = (uvNode, level = null) => (level === null
+        ? texture(noiseTex, uvNode) : texture(noiseTex, uvNode).level(level));
 
     /**
      * Signed distance to the dust (negative inside): the pillars and the ridge they stand on.
@@ -132,7 +135,9 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
      */
     const dustAt = (p, oct, shape = null, parts = false) => {
         const warp = N(p.mul(0.31).add(vec2(0.11, 0.73)), 1).rb.sub(0.5).mul(0.28);
-        const q = p.add(warp);
+        // Small-scale shear in the evaporating skin follows the cluster wind.
+        // The large, static shape still holds every CPU anchor.
+        const q = p.add(warp).add(u.lightCycle.yz.mul(vec2(0.019, 0.012)));
         const octaves = [[0.9, 0.0, 0.26], [2.3, 0.37, 0.1], [5.3, 0.71, 0.035]];
         let rough = null;
         let coarse = null;
@@ -239,7 +244,7 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
 
         // far stars: one per cell at most
         const starLayer = (scale, power, seed, rarity) => {
-            const g = pFar.mul(scale).add(seed);
+            const g = pFar.mul(scale).add(seed).add(512.0);
             const cell = floor(g);
             const h = nfHash23(cell);
             const at = cell.add(h.xy.mul(0.7).add(0.15));
@@ -247,11 +252,11 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
             const present = smoothstep(rarity, 1.0, h.z);
             const tint = mix(vec3(1.0, 0.8, 0.6), vec3(0.7, 0.84, 1.0), h.x);
             const twinkle = sin(t.mul(h.y.mul(2.0).add(0.6)).add(h.x.mul(TAU))).mul(0.25).add(0.85);
-            return tint.mul(exp(r.mul(r).mul(-70.0)).mul(present).mul(power).mul(h.y.mul(h.y).add(0.15))
+            return tint.mul(exp(r.mul(r).mul(-93.0)).mul(present).mul(power).mul(h.y.mul(h.y).add(0.15))
                 .mul(twinkle));
         };
-        let stars = starLayer(float(52.0), 1.1, vec2(3.1, 7.7), 0.8);
-        if (starLayers >= 2) stars = stars.add(starLayer(float(21.0), 2.2, vec2(9.4, 1.3), 0.9));
+        let stars = starLayer(float(74.0), 1.85, vec2(3.1, 7.7), 0.71);
+        if (starLayers >= 2) stars = stars.add(starLayer(float(33.0), 2.8, vec2(9.4, 1.3), 0.87));
         // far galaxies seen through the gaps: a few small smudges, each its own tilt and shape
         // (a deep field behind the nursery), at most one a cell and kept to the middle of it
         if (!skipTerms.has('gal')) {
@@ -271,10 +276,14 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
 
         // ── the cavity: gas streaming out of the cluster's light ─────────────
         const q = wind(pGas).toVar();
+        const cycle = u.lightCycle;
+        const wide = smoothstep(0.48, 1.46, u.aspect);
+        const torch = cycle.x.mul(0.57).mul(wide);
+        const bank = q.x.sub(torch).toVar();
         const rel = q.sub(u.cluster);
         const r = length(rel);
         const outward = rel.div(max(r, 1e-3));
-        const warpC = N(q.mul(0.23).add(vec2(0.31, 0.6)), 1).rb.sub(0.5);
+        const warpC = N(q.mul(0.25).add(vec2(0.31, cycle.y.mul(0.035).add(0.6))), 1).rb.sub(0.5).toVar();
         const broad = (qq, off) => N(qq.mul(0.42).add(warpC.mul(0.55)).add(off)).r;
         const gasRead = (qq, off) => {
             const a = broad(qq, off);
@@ -293,8 +302,12 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
         // (in a fever the light holds a share of its place while the gas winds through it: the
         // whirl reads as coloured arms over a deep cavity, not one pale sheet)
         const rLit = mix(r, length(pGas.sub(u.cluster)), u.lightHold);
-        const nearLight = float(1).div(pow(rLit.div(1.25), 2.6).add(1.0)).mul(u.shine).toVar();
-        const gasDen = pow(smoothstep(0.34, 1.05, gas), 1.8).toVar();
+        const lightWell = nfGauss(bank.mul(0.91)).mul(0.39).add(0.8);
+        const nearLight = float(1).div(pow(rLit.div(1.4), 2.6).add(1.0)).mul(u.shine)
+            .mul(lightWell)
+            .mul(wide.mul(0.26).add(0.74))
+            .toVar();
+        const gasDen = pow(smoothstep(0.41, 0.99, gas), 1.62).toVar();
         // the vortex gathers the gas into two spiral arms about the board with dark lanes between,
         // wound the way the gas is and turning with the chain
         const vAt = pGas.sub(u.vortex.xy);
@@ -307,8 +320,8 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
         const armsOn = clamp(u.vortex.z.div(3.0), 0, 1).mul(nfGauss(vr.div(u.vortex.w.mul(1.25)))).toVar();
         gasDen.mulAssign(mix(float(1), smoothstep(-0.35, 0.85, spiral).mul(1.5).add(0.12), armsOn));
         // the emission's colour by how close to the cluster: hot pale core, saturated middle, dim rim
-        const cavityCol = mix(P.cavityFar, P.cavityNear, smoothstep(0.0, 0.9, nearLight)).toVar();
-        cavityCol.assign(mix(cavityCol, P.clusterGlow, smoothstep(0.75, 1.2, nearLight).mul(0.6)));
+        const cavityCol = mix(P.cavityFar, P.cavityNear, smoothstep(0.03, 0.78, nearLight)).toVar();
+        cavityCol.assign(mix(cavityCol, P.clusterGlow, smoothstep(0.91, 1.6, nearLight).mul(0.4)));
         // the prismatic palette spreads the gas round the hue wheel
         const relTurn = atan(rel.y, rel.x).div(TAU).toVar();
         const prismHue = fract(relTurn.mul(3.0).add(gas.mul(0.6))
@@ -316,7 +329,7 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
             .add(t.mul(0.004)));
         const prismCol = nfHue(prismHue).mul(mix(0.25, 1.0, smoothstep(0.0, 0.9, nearLight)));
         cavityCol.assign(mix(cavityCol, prismCol, P.prism.mul(0.85)));
-        const glow = gasDen.mul(nearLight.mul(1.2).add(0.09)).toVar();
+        const glow = gasDen.mul(nearLight.mul(1.48).add(0.105)).toVar();
         // The cluster's light combed into the gas: streamers running out from it. Read in the angle
         // round the cluster a whole number of times a turn (the tile closes on itself, no seam)
         // and along the log of the distance, drawn outward with the flow; ridged, a level up, so
@@ -327,12 +340,40 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
         if (!skipTerms.has('comb')) glow.mulAssign(mix(float(1), comb.mul(1.7).add(0.3), combOn));
         // the faces turned to the light are brighter and take its colour at their edges; those
         // turned away sink
-        const relief = glow.mul(mix(0.55, 1.45, smoothstep(0.15, 0.85, facing)));
-        cavityCol.assign(mix(cavityCol, P.clusterGlow, smoothstep(0.6, 1.0, facing).mul(nearLight).mul(0.35)));
+        const relief = glow.mul(mix(0.39, 1.85, smoothstep(0.12, 0.91, facing)));
+        cavityCol.assign(mix(cavityCol, P.clusterGlow, smoothstep(0.6, 1.0, facing).mul(nearLight).mul(0.15)));
         // lanes of cool dust in the cavity: they hide the gas behind them
         // (the weather's dust tide thickens them: u.lanes, 1 at rest)
         const lane = smoothstep(0.5, 0.8, N(q.mul(0.6).add(warpC.mul(0.8)).add(vec2(0.53, 0.19))).b);
-        const laneT = exp(lane.mul(-1.4).mul(u.lanes)).toVar();
+        const laneT = exp(lane.mul(-1.95).mul(u.lanes)).toVar();
+
+        // A wrinkled sheet lit edge-on inside the bubble. A broad fold, swept by
+        // the cluster, splits into finer strands as it turns towards the eye.
+        // Keep the fold and its cooler shadow in the same moving coordinates.
+        const foldUV = vec2(q.x.mul(0.58), q.y.mul(0.84).add(cycle.y.mul(0.09)))
+            .add(warpC.mul(0.62)).add(vec2(0.19, 0.41));
+        const silk = N(foldUV).toVar();
+        const ripple = fineVeils
+            ? N(q.mul(1.84).add(warpC.mul(0.49)).add(vec2(u.flow.mul(-0.075), 0.25))).rb
+            : silk.rb;
+        const filament = fineVeils
+            ? N(foldUV.mul(3.6).add(silk.rb.mul(0.38)).add(ripple.mul(0.31)).add(vec2(0.0, u.flow.mul(0.06)))).a
+            : silk.a;
+        const wave = q.y.add(q.x.mul(0.29)).sub(0.46).sub(cycle.y.mul(0.24))
+            .add(warpC.x.mul(1.11))
+            .add(silk.r.sub(0.5).mul(0.45))
+            .add(ripple.x.sub(0.5).mul(0.17))
+            .toVar();
+        const folds = wave.add(filament.sub(0.5).mul(0.088)).toVar();
+        const eddy = nfGauss(folds.div(0.053)).mul(0.82)
+            .add(nfGauss(folds.add(0.1).div(0.024)).mul(0.4))
+            .add(nfGauss(wave.sub(0.08).div(0.26)).mul(0.52));
+        const lightSheet = eddy.mul(silk.b.mul(0.52).add(filament.mul(filament).mul(1.54)))
+            .mul(laneT).mul(nearLight.mul(0.77).add(0.02)).toVar();
+        const sheetColor = mix(cavityCol, P.veil, silk.r.mul(0.72));
+        col.addAssign(sheetColor.mul(lightSheet).mul(ripple.y.mul(1.46).add(0.22)));
+        // Powdered stars clustered in the channels left clear between the filaments.
+        const sparks = smoothstep(0.35, 0.83, silk.b.add(warpC.x.mul(0.44))).toVar();
 
         // ── the far range: smaller pillars further back in the cavity ────────
         // Silhouettes between the far stars' parallax and the gas's, standing in the gas (they
@@ -371,7 +412,8 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
             col.addAssign(mix(P.dustLit, P.front, 0.5).mul(rimS).mul(crownS.mul(0.4).add(0.12)));
             farA.assign(aS);
         });
-        col.addAssign(stars.mul(exp(gasDen.mul(-2.0))).mul(laneT).mul(float(1).sub(farA)));
+        col.addAssign(stars.mul(sparks.mul(1.65).add(0.43)).mul(exp(gasDen.mul(-1.7)))
+            .mul(laneT).mul(float(1).sub(farA)));
 
         // fronts: the cluster's light sent down through the nursery by a clear
         const frontLit = vec3(0).toVar();
@@ -390,9 +432,11 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
         });
         // the gas a front crosses glows in its own hue, brightened, not as a grey smoke
         const cavityHue = cavityCol.div(max(max(cavityCol.x, max(cavityCol.y, cavityCol.z)), 1e-3));
-        const frontGas = frontLit.mul(mix(vec3(1), cavityHue, 0.55)).mul(gasDen.mul(1.1).add(0.012)).mul(u.iris);
+        const frontGas = frontLit.mul(mix(vec3(1), cavityHue, 0.79))
+            .mul(gasDen.mul(1.16).add(lightSheet.mul(0.68)).add(0.01)).mul(u.iris);
 
-        col.addAssign(cavityCol.mul(relief).mul(laneT.mul(0.7).add(0.3)).mul(float(1).sub(farA.mul(0.45))));
+        col.addAssign(cavityCol.mul(relief).mul(laneT.mul(0.85).add(0.15))
+            .mul(ripple.x.mul(0.83).add(0.62)).mul(float(1).sub(farA.mul(0.45))));
         col.addAssign(frontGas);
         // the vortex glows in the colours of the pieces that wound it: one arm per quarter turn
         // about its heart, read in the wound gas so the arms spiral with it. The weights are the
@@ -429,7 +473,7 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
                 .mul(u.vortexGlow.mul(2.6).add(0.25)).mul(u.iris));
         });
         // the cluster's own glow, beyond the frame's top
-        col.addAssign(P.clusterGlow.mul(exp(length(pGas.sub(u.cluster)).mul(-1.6))).mul(0.45).mul(u.shine));
+        col.addAssign(P.clusterGlow.mul(exp(length(pGas.sub(u.cluster)).mul(-2.1))).mul(0.19).mul(u.shine));
 
         // ── the veils: filaments in the same current ─────────────────────────
         const side = vec2(outward.y, outward.x.negate());
@@ -473,8 +517,19 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
         // ── the pillars ──────────────────────────────────────────────────────
         // the pillars' shape once: the relief's read and the normal's slope both start from it
         const shape0 = shapeAt(p).toVar();
+        // One evaluation of the analytic distance. Screen and nursery Y run
+        // opposite ways on the GPU. Use p.y itself for the backend's sign.
+        const gShape = vec2(dFdx(shape0.x).mul(dFdx(p.x)), dFdy(shape0.x).mul(dFdy(p.y)))
+            .div(u.texel.mul(u.texel)).toVar();
         const dust = dustAt(p, detail, shape0, true);
-        const dDust = dust.dist.toVar();
+        const skinUV = dust.q.mul(vec2(2.4, 1.67)).add(vec2(0.31, u.flow.mul(-0.027)));
+        const curl = N(skinUV, max(log2(u.texel.mul(NOISE_SIZE * 2.4)), 0)).toVar();
+        // Shallow fissures and projecting fingers, concentrated on the upwind heads.
+        const heads = smoothstep(-0.38, 0.54, p.y).mul(smoothstep(-0.36, 0.6, gShape.y));
+        const chips = curl.b.sub(0.5).mul(0.056).add(curl.a.sub(0.51).mul(0.027))
+            .mul(heads.mul(1.2).add(0.64))
+            .mul(wide.mul(0.6).add(0.4));
+        const dDust = dust.dist.sub(chips).toVar();
         const rough = dust.rough.toVar();
         const gCoarse = dust.coarse.toVar();
         const gGrain = dust.fine.toVar();
@@ -492,11 +547,15 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
         }, ({ bi }) => {
             const A = u.lanterns.element(bi.mul(LANTERN_ROWS));
             const C = u.lanterns.element(bi.mul(LANTERN_ROWS).add(1));
-            const dist = length(p.sub(A.xy));
-            lantern.addAssign(C.rgb.mul(A.z).mul(nfGauss(dist.div(C.w))));
-            const hr = A.w;
-            carve.assign(max(carve, hr.sub(dist)));
-            holeRim.addAssign(C.rgb.mul(exp(abs(dist.sub(hr)).mul(-70.0))).mul(on(hr.greaterThan(0.004))));
+            const delta = p.sub(A.xy);
+            const reach = max(C.w.mul(3.0), A.w.add(0.12));
+            If(dot(delta, delta).lessThan(reach.mul(reach)), () => {
+                const dist = length(delta);
+                lantern.addAssign(C.rgb.mul(A.z).mul(nfGauss(dist.div(C.w))));
+                const hr = A.w;
+                carve.assign(max(carve, hr.sub(dist)));
+                holeRim.addAssign(C.rgb.mul(exp(abs(dist.sub(hr)).mul(-70.0))).mul(on(hr.greaterThan(0.004))));
+            });
         });
         // the great star's hole, healing
         const greatHole = u.hole.z.mul(float(1).sub(u.hole.w)).sub(length(p.sub(u.hole.xy)));
@@ -504,7 +563,7 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
         const d = max(dDust, carve).toVar();
         const th = thick(d).toVar();
 
-        const toL = normalize(u.cluster.sub(p)).toVar();
+        const toL = normalize(u.cluster.sub(p).add(vec2(torch.mul(0.67), 0))).toVar();
         // Only near the dust is it worth working out how the light falls on it: in the open
         // cavity (most of the frame) the dust's light terms have faded to nothing.
         const lit = float(1).toVar();
@@ -539,9 +598,6 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
             // shaded as crumpled foil. Only the dust itself and its skin read the normal: the
             // shadow taps above reach further out, the slope does not need to.
             If(d.lessThan(0.1), () => {
-                const e = 0.004;
-                const s0 = shape0.x;
-                const gShape = vec2(shapeAt(p.add(vec2(e, 0))).x.sub(s0), shapeAt(p.add(vec2(0, e))).x.sub(s0)).div(e);
                 const edgeW = exp(min(d, 0).mul(11.0));
                 const gRelief = billowSlope(qDust).mul(1.1)
                     .add(gCoarse.mul(edgeW.mul(0.25).add(0.16)))
@@ -555,7 +611,9 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
         const L3 = normalize(vec3(toL, -0.15)).toVar();
         const diffuse = max(dot(n, L3).add(0.25).div(1.25), 0).toVar();
         // how strongly the cluster lights this height of the nursery
-        const sun = exp(length(u.cluster.sub(p)).sub(1.2).max(0).mul(-0.55)).mul(u.shine).toVar();
+        const sun = exp(length(u.cluster.sub(p)).sub(1.22).max(0).mul(-0.48)).mul(u.shine)
+            .mul(wide.mul(0.27).add(0.78)).mul(cycle.x.mul(p.x).mul(0.15).clamp(-0.27, 0.27).add(1))
+            .toVar();
         // how much of what lies behind the dust it hides (0 outside it)
         const alpha = float(0).toVar();
 
@@ -569,14 +627,15 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
         // outside it the composite below is the identity): most of the frame skips two reads, a
         // hash and every term of it.
         If(d.lessThan(0.025), () => {
-            alpha.assign(float(1).sub(exp(th.mul(-5.5))).mul(float(1).sub(depth.mul(0.25))));
+            alpha.assign(float(1).sub(exp(th.mul(-7.3))).mul(float(1).sub(depth.mul(0.25))));
             const lanes = N(p.mul(0.75).add(vec2(0.13, 0.57)), max(log2(u.texel.mul(0.75 * NOISE_SIZE)), 0)).b;
-            stri.assign(N(vec2(qDust.x.mul(4.4), qDust.y.mul(0.6)).add(vec2(0.31, 0.11)), 1).a);
+            stri.assign(N(vec2(qDust.x.mul(3.2), qDust.y.mul(0.94)).add(curl.rb.mul(0.22))
+                .add(vec2(0.31, 0.11)), 0.6).a);
             const striLane = smoothstep(0.42, 0.85, stri);
             const height = smoothstep(-1.1, 0.6, p.y);
             // the billows stand out and the folds between them sink: an occlusion from the relief's
             // own height
-            const fold = smoothstep(-0.07, 0.09, rough).mul(0.55).add(0.45);
+            const fold = smoothstep(-0.071, 0.1, rough.add(curl.r.sub(0.5).mul(0.065))).mul(0.76).add(0.24);
             // a column's dense core is darker than its skin
             const core = smoothstep(-0.04, -0.3, d);
             const dustCol = P.dustDark.mul(inner.mul(0.8).add(0.45)).mul(height.mul(0.9).add(0.55)).mul(fold)
@@ -584,7 +643,7 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
                 .mul(float(1).sub(striLane.mul(0.3)))
                 .toVar();
             // the cavity's light falls on the dust from in front: a cool fill in the shadows
-            dustCol.addAssign(cavityCol.mul(glow.mul(0.25).add(0.02)).mul(max(n.z, 0).mul(0.6).add(0.2)));
+            dustCol.addAssign(cavityCol.mul(glow.mul(0.11).add(0.011)).mul(max(n.z, 0).mul(0.6).add(0.2)));
             // The cluster's light on the dust, by how much of it arrives: deep and red where little
             // does (the palette's lit colour squared), the lit colour itself, and white-gold where a
             // head or a shoulder turns full into it. The threads catch it more than the lanes.
@@ -599,23 +658,23 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
             // most one a cell and kept to its middle, each glowing through the dust round it and
             // breathing on a slow clock of its own (the weather's deep hours bring them up: u.embers)
             {
-                const ec = p.mul(8.0);
+                const ec = p.mul(10.0).add(64);
                 const ecell = floor(ec);
                 const eh = nfHash23(ecell.add(vec2(13.0, 41.0)));
                 const er = length(ec.sub(ecell.add(eh.xy.mul(0.2).add(0.4))));
                 const ePulse = sin(t.mul(eh.y.mul(0.5).add(0.15)).add(eh.x.mul(TAU))).mul(0.3).add(0.75);
                 // most of them near a column's skin, where the light has uncovered them
-                const skinward = smoothstep(0.06, 0.32, th).mul(float(1).sub(smoothstep(0.7, 1.0, th).mul(0.75)));
-                const buried = exp(er.mul(er).mul(-420.0)).mul(3.0).add(exp(er.mul(er).mul(-45.0)).mul(0.16))
+                const skinward = smoothstep(0.06, 0.32, th).mul(float(1).sub(smoothstep(0.7, 1.0, th).mul(0.49)));
+                const buried = exp(er.mul(er).mul(-395.0)).mul(4.6).add(exp(er.mul(er).mul(-32.0)).mul(0.28))
                     .mul(smoothstep(0.9, 0.97, eh.z))
                     .mul(eh.y.mul(eh.y).mul(0.8).add(0.35))
                     .mul(ePulse)
                     .mul(skinward);
-                dustCol.addAssign(mix(P.dustGlow.mul(2.5), vec3(1.0, 0.2, 0.07), 0.85).mul(buried).mul(u.embers));
+                dustCol.addAssign(mix(P.dustGlow.mul(2.5), vec3(1.0, 0.065, 0.023), 0.86).mul(buried).mul(u.embers));
             }
             // the body of a column glows faintly with the light it scatters all through itself, rust
             // red and threaded along the striations: a pillar is a translucent heap, not a hole in the gas
-            dustCol.addAssign(P.dustLit.mul(P.dustLit).mul(litSoft).mul(sun).mul(stri.mul(0.9).add(0.2))
+            dustCol.addAssign(P.dustLit.mul(P.dustLit).mul(litSoft).mul(sun).mul(stri.mul(0.61).add(0.2))
                 .mul(fold)
                 .mul(float(1).sub(core.mul(0.5)))
                 .mul(0.16));
@@ -624,17 +683,22 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
             const deepLight = max(dot(n, L3).add(0.3), 0).div(1.3).mul(litSoft).mul(float(1).sub(lit));
             dustCol.addAssign(mix(P.dustLit, P.dustGlow, 0.35).mul(deepLight).mul(sun).mul(fold.mul(fold))
                 .mul(0.3));
-            dustCol.addAssign(P.dustGlow.mul(smoothstep(0.7, 1.0, inner)).mul(th.mul(th)).mul(0.25));
+            // Layers of compressed warm dust at different depths inside the wall.
+            const strata = fold.mul(0.64).add(stri.mul(0.28)).add(curl.a.mul(0.53)).add(inner.mul(0.42));
+            const scallop = smoothstep(0.94, 1.48, strata).mul(litSoft.mul(2.4).add(0.14));
+            const scatter = mix(P.dustGlow, P.dustLit, smoothstep(0.82, 1.56, strata).mul(0.58));
+            dustCol.addAssign(scatter.mul(scallop).mul(sun).mul(0.41));
+            dustCol.addAssign(P.dustGlow.mul(smoothstep(0.56, 1.0, inner)).mul(th.mul(th)).mul(0.21));
             // back-lit edges: the cavity's own light through the thin rim on the shadowed side
             const rim = th.mul(float(1).sub(th)).mul(4.0).mul(float(1).sub(lit));
             dustCol.addAssign(cavityCol.mul(glow.mul(0.6).add(0.04)).mul(rim).mul(0.45));
             // the stars the board kindled light the dust round them from within (the dust's own
             // grain shows in their light)
-            dustCol.addAssign(lantern.mul(th).mul(inner.mul(0.9).add(0.25)).mul(0.32).mul(u.iris));
+            dustCol.addAssign(lantern.mul(th).mul(inner.mul(0.9).add(0.25)).mul(0.49).mul(u.iris));
             // the far pillars stand behind more of the glowing gas
             dustCol.assign(mix(dustCol, cavityCol.mul(glow.add(0.06)), depth.mul(0.55)));
             // translucent lanes: thinner dust lets the cavity show through
-            alpha.mulAssign(float(1).sub(smoothstep(0.45, 0.85, lanes).mul(0.35)));
+            alpha.mulAssign(float(1).sub(smoothstep(0.45, 0.85, lanes).mul(0.19)));
             // what shows through thin dust is reddened (it takes more blue than red), then the dust's
             // own light on top
             const through = pow(vec3(max(float(1).sub(alpha), 1e-4)), vec3(0.78, 1.0, 1.32));
@@ -647,18 +711,18 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
         const sheer = exp(abs(sheerAt).mul(-26.0)).mul(lit.mul(lit)).mul(sun)
             .mul(diffuse.mul(0.6).add(0.4))
             .mul(inner.mul(0.9).add(0.3));
-        col.addAssign(mix(P.dustLit, P.front, 0.3).mul(sheer).mul(0.42));
+        col.addAssign(mix(P.dustLit, P.front, 0.14).mul(sheer).mul(0.56));
         // the lantern's haze in the gas just outside the dust
         col.addAssign(lantern.mul(float(1).sub(alpha)).mul(0.05).mul(u.iris));
         // a light echo passing over the pillars lights their faces and their threads too
         col.addAssign(echoLit.mul(th).mul(stri.mul(0.5).add(0.25)).mul(diffuse.mul(0.6).add(0.4)).mul(0.35));
 
         // the ionization front: a thin skin on every lit edge, flaring as a front crosses it
-        const flare = frontSum.mul(3.0).add(1.0);
+        const flare = frontSum.mul(2.1).add(1.0);
         const skin = exp(abs(d.add(0.008)).mul(-90.0)).mul(lit.mul(lit)).mul(sun).mul(diffuse.mul(0.7).add(0.3));
         // the heat of play keeps the rims burning (u.burn − 1 on top of their own light); the
         // fronts flare them as ever
-        col.addAssign(P.front.mul(skin).mul(1.6).mul(flare.add(u.burn).sub(1)));
+        col.addAssign(P.front.mul(skin).mul(2.28).mul(flare.add(u.burn).sub(1)));
         col.addAssign(frontLit.mul(skin).mul(2.0).mul(u.iris));
         // the burning rims of the holes the released stars boiled open
         col.addAssign(holeRim.mul(th.mul(0.6).add(0.15)).mul(0.6).mul(u.iris));
@@ -678,19 +742,19 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
         // (a front only stirs the plumes and the halo: flared like the hairline, they washed a
         // whole pillar pale)
         const stir = frontSum.mul(0.8).add(1.0);
-        col.addAssign(mix(P.evap, P.front, 0.4).mul(plume).mul(0.5).mul(stir));
+        col.addAssign(mix(P.evap, P.front, 0.28).mul(plume).mul(0.68).mul(stir));
         // the gas just off a lit face is the densest the light reaches: a halo in the cavity's own
         // colour over every lit edge, which lifts the dust off the gas behind it
         const halo = exp(outside.mul(-6.5)).mul(smoothstep(0.32, 0.12, d)).mul(lit).mul(sun)
             .mul(float(1).sub(th))
             .mul(strand.mul(0.6).add(0.4));
-        col.addAssign(mix(cavityCol, P.clusterGlow, 0.35).mul(halo).mul(0.085).mul(stir));
+        col.addAssign(mix(cavityCol, P.clusterGlow, 0.35).mul(halo).mul(0.045).mul(stir));
 
         // ── the near air ─────────────────────────────────────────────────────
         // the pillars rise out of a haze that lies low over the ridge, and wisps of gas drift in
         // front of the dust (both nearer than the dust: they move further with the parallax)
         // (each only where it can show: the haze below the middle, the wisps beside the board)
-        const pNear = screen.add(u.cam.mul(1.4)).toVar();
+        const pNear = screen.add(u.cam.mul(1.64)).toVar();
         const low = smoothstep(0.15, -1.0, pNear.y).toVar();
         If(low.greaterThan(0.0), () => {
             const mist = N(vec2(pNear.x.mul(0.32).add(u.flow.mul(0.01)), pNear.y.mul(0.85)).add(vec2(0.41, 0.17)), 1).r;
@@ -707,7 +771,7 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
                 const wq = vec2(dot(pNear, vec2(0.87, 0.5)), dot(pNear, vec2(-0.5, 0.87)));
                 const thread = N(vec2(wq.x.mul(0.5).add(u.flow.mul(0.015)), wq.y.mul(1.4)).add(vec2(0.07, 0.29)), 1).a;
                 const wisp = smoothstep(0.55, 0.95, thread).mul(flank);
-                col.addAssign(mix(cavityCol, P.veil, 0.4).mul(wisp).mul(nearLight.mul(0.5).add(0.05)).mul(0.22));
+                col.addAssign(mix(cavityCol, P.veil, 0.4).mul(wisp).mul(nearLight.mul(0.42).add(0.035)).mul(0.16));
             });
         }
 
@@ -722,17 +786,22 @@ export function createNebulaMaterial(u, noiseTex, reliefTex, look = {}) {
         const foreOn = pF.y.lessThan(skipTerms.has('fore') ? -10 : -0.3).and(cornerX.greaterThan(0.55));
         If(foreOn.and(wideF.greaterThan(0.0)), () => {
             const lump = N(vec2(pF.x.mul(0.55), pF.y.mul(0.5)).add(vec2(0.21, 0.64)), 2).r;
-            const edgeY = float(-1.02).add(cornerX.sub(0.6).mul(1.25)).add(lump.sub(0.5).mul(0.42));
+            const edgeY = float(-1.04).add(cornerX.sub(0.6).mul(1.34)).add(lump.sub(0.5).mul(0.63));
             const dF = pF.y.sub(edgeY);
             const aF = smoothstep(0.08, -0.12, dF).mul(smoothstep(0.55, 0.72, cornerX)).mul(wideF).mul(0.93);
-            const topLit = exp(abs(dF.add(0.05)).mul(-14.0));
+            const topLit = exp(abs(dF.add(0.028)).mul(-27.0));
             const nearCol = P.dustDark.mul(0.3)
-                .add(mix(P.dustLit.mul(P.dustLit), cavityCol, 0.5).mul(topLit).mul(0.05));
+                .add(mix(P.dustLit.mul(P.dustLit), cavityCol, 0.5).mul(topLit).mul(0.119));
             col.assign(mix(col, nearCol, aF));
         });
 
         // the hush before the great star: everything sinks
-        col.mulAssign(float(1).sub(u.hush.mul(0.75)));
+        // At dusk the cavity loses its blue light first. The last hot seams
+        // and buried embers remain after the upper cloud goes to indigo.
+        const twilight = col.mul(vec3(0.36, 0.19, 0.62))
+            .add(P.dustGlow.mul(th).mul(inner.mul(inner)).mul(0.18));
+        col.assign(mix(col, twilight, cycle.w));
+        col.mulAssign(float(1).sub(u.hush.mul(0.68)));
 
         if (look.debug === 'diffuse') return vec4(vec3(diffuse.mul(th)), 1);
         if (look.debug === 'lit') return vec4(vec3(lit), 1);

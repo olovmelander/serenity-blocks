@@ -404,6 +404,16 @@
     --sp-wall-glow: rgb(107 199 218 / 19%);
 }
 
+/* Star Cradle keeps the cluster's cool light on the well and the pillar gold on the ledger. */
+:where(body:has(#nebula-flow-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffda98;
+    --sp-hue-rgb: 255, 218, 152;
+    --sp-wall: #2393b8;
+    --sp-wall-glow: rgb(66 183 255 / 27%);
+}
+
 /* A tide-polished rim around the field and pale sun on the score. */
 :where(body:has(#waves-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]

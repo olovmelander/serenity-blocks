@@ -210,6 +210,9 @@ export function createNebulaUniforms() {
         cluster: uniform(new THREE.Vector2(0.12, 1.75)),
         /** How far the gas has flowed (integrated, in cycles of the flow map). */
         flow: uniform(0),
+        // Lateral illumination, drift of the cavity, outflow activity, twilight.
+        lightCycle: uniform(new THREE.Vector4(0, 0, 0, 0)),
+        motion: uniform(1),
         /** The cluster's light (1 at rest; a clear and a chain raise it). */
         shine: uniform(1),
         /** How hot the pillars' lit rims burn (1 at rest; the heat of play raises it). */

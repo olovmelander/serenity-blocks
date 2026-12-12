@@ -280,7 +280,9 @@ export function buildMips(field, size) {
                 const c = a + w * 4;
                 const d = c + 4;
                 const o = (y * nw + x) * 4;
-                for (let k = 0; k < 4; k += 1) next[o + k] = (level[a + k] + level[b + k] + level[c + k] + level[d + k]) * 0.25;
+                for (let k = 0; k < 4; k += 1) {
+                    next[o + k] = (level[a + k] + level[b + k] + level[c + k] + level[d + k]) * 0.25;
+                }
             }
         }
         levels.push({ data: next, width: nw, height: nw });
@@ -303,16 +305,52 @@ export function buildMips(field, size) {
  */
 export const PILLAR_PLAN = Object.freeze([
     Object.freeze({
-        name: 'great', side: -1, s: 0.565, top: 0.52, topTall: 0.92, lean: 0.95, w0: 0.36, w1: 0.13, depth: 0.15, seed: 0.13,
+        name: 'great',
+        side: -1,
+        s: 0.585,
+        top: 0.64,
+        topTall: 0.92,
+        lean: 0.96,
+        w0: 0.421,
+        w1: 0.149,
+        depth: 0.15,
+        seed: 0.13,
     }),
     Object.freeze({
-        name: 'sentinel', side: -1, s: 0.97, top: -0.06, topTall: 0.3, lean: 0.45, w0: 0.26, w1: 0.1, depth: 0.0, seed: 0.57,
+        name: 'sentinel',
+        side: -1,
+        s: 0.986,
+        top: 0.055,
+        topTall: 0.3,
+        lean: 0.58,
+        w0: 0.29,
+        w1: 0.095,
+        depth: 0.0,
+        seed: 0.57,
     }),
     Object.freeze({
-        name: 'twin', side: 1, s: 0.52, top: 0.36, topTall: 0.84, lean: 0.8, w0: 0.27, w1: 0.11, depth: 0.35, seed: 0.81,
+        name: 'twin',
+        side: 1,
+        s: 0.53,
+        top: 0.44,
+        topTall: 0.84,
+        lean: 1.06,
+        w0: 0.338,
+        w1: 0.142,
+        depth: 0.24,
+        seed: 0.81,
     }),
     Object.freeze({
-        name: 'spire', side: 1, s: 0.9, top: -0.22, topTall: 0.18, lean: 0.4, w0: 0.2, w1: 0.08, depth: 0.55, seed: 0.29,
+        name: 'spire',
+        side: 1,
+        s: 0.953,
+        top: -0.09,
+        topTall: 0.18,
+        lean: 0.48,
+        w0: 0.265,
+        w1: 0.098,
+        depth: 0.46,
+        seed: 0.29,
     }),
 ]);
 
@@ -407,7 +445,13 @@ export function pillarCapsules(p) {
         const h = Math.max(Math.hypot(to[0] - from[0], to[1] - from[1]), 1e-6);
         const b = (r1 - r2) / h;
         return {
-            from, up: [(to[0] - from[0]) / h, (to[1] - from[1]) / h], r1, r2, h, b, a: Math.sqrt(Math.max(1 - b * b, 1e-4)),
+            from,
+            up: [(to[0] - from[0]) / h, (to[1] - from[1]) / h],
+            r1,
+            r2,
+            h,
+            b,
+            a: Math.sqrt(Math.max(1 - b * b, 1e-4)),
         };
     };
     return [capsule([p.x0, p.y0], knee, p.w0, wk), capsule(knee, head, wk, p.w1)];
@@ -514,17 +558,17 @@ export const NEBULA_PALETTES = Object.freeze([
     }),
 
     palette('webb', {
-        deepLow: [0.002, 0.002, 0.007],
-        deepHigh: [0.006, 0.01, 0.028],
-        cavityNear: [0.1, 0.6, 1.0],
-        cavityFar: [0.06, 0.035, 0.22],
-        clusterGlow: [0.75, 0.88, 1.0],
-        veil: [0.5, 0.66, 0.95],
-        dustLit: [1.0, 0.45, 0.12],
-        dustDark: [0.045, 0.02, 0.016],
-        dustGlow: [0.35, 0.05, 0.03],
-        front: [1.0, 0.78, 0.48],
-        evap: [1.0, 0.5, 0.42],
+        deepLow: [0.0014, 0.0012, 0.006],
+        deepHigh: [0.002, 0.005, 0.021],
+        cavityNear: [0.022, 0.54, 1.0],
+        cavityFar: [0.058, 0.026, 0.245],
+        clusterGlow: [0.52, 0.85, 1.0],
+        veil: [0.26, 0.91, 1.0],
+        dustLit: [1.0, 0.46, 0.085],
+        dustDark: [0.032, 0.008, 0.012],
+        dustGlow: [0.56, 0.07, 0.014],
+        front: [1.0, 0.79, 0.38],
+        evap: [1.0, 0.39, 0.19],
         starTint: [0.85, 0.92, 1.0],
     }),
 

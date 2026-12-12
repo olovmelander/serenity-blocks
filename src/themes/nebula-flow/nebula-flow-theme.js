@@ -294,7 +294,9 @@ export default class NebulaFlowTheme extends BaseTheme {
         this.world.seek(this.time);
         // Rebuilt mid-run: the level's palette, without the front that announced it long ago, on
         // the place the sitting's earlier runs carried it to.
-        if (this.level > 1 || this.paletteBase !== 0) this.world.levelUp(this.level, { silent: true, base: this.paletteBase });
+        if (this.level > 1 || this.paletteBase !== 0) {
+            this.world.levelUp(this.level, { silent: true, base: this.paletteBase });
+        }
         this.world.updateCamera(this.camera, this.buildSim(0));
         this.world.update(this.buildSim(0), this.camera);
 

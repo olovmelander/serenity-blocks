@@ -23,12 +23,13 @@ import {
     WEATHER_KEYS,
     WEATHER_STEP,
     cellsFromMatrix,
+    dustDistance,
     happeningAfter,
     happeningAt,
     weatherAt,
 } from '../../src/themes/nebula-flow/nebula-flow-core.js';
 import {
-    AURA_LIFE, AURA_LOBES, AURA_NOVA, AURA_PINWHEEL, AURA_SHELLS, SHELLS_MAX,
+    AURA_CORONA, AURA_LIFE, AURA_LOBES, AURA_NOVA, AURA_PINWHEEL, AURA_SHELLS, SHELLS_MAX,
 } from '../../src/themes/nebula-flow/nebula-flow-aura.js';
 import { QUALITY } from '../../src/themes/nebula-flow/nebula-flow-quality.js';
 import { fallbackLayout } from '../../src/themes/nebula-flow/nebula-flow-composition.js';
@@ -77,6 +78,100 @@ const kinds = (world) => world.parts.aura.live(world.time).map((a) => a.kind);
 
 afterEach(() => {
     worlds.splice(0).forEach((w) => w.dispose());
+});
+
+describe('Star Cradle: changing light and overlapping play', () => {
+    it('keeps new stars in the dust and apart even while earlier drops are airborne', () => {
+        const { world } = makeWorld();
+        const sites = [];
+        for (const side of [-1, 1]) {
+            for (let i = 0; i < 6; i += 1) {
+                world.onLock({ u: side < 0 ? 0.1 : 0.9, rows: [19], hardDrop: true });
+                const { x, y } = world.lastBirth;
+                expect(x * side).toBeGreaterThan(0);
+                expect(dustDistance(world.pillars, x, y)).toBeLessThan(-0.03);
+                expect(world.inView(x, y)).toBe(true);
+                for (const old of sites) expect(Math.hypot(x - old.x, y - old.y)).toBeGreaterThan(0.09);
+                sites.push({ x, y });
+            }
+        }
+    });
+
+    it('keeps a path for each row and each overlapping cascade, then clears the pool on seek', () => {
+        const { world } = makeWorld();
+        // The layout without a live board reserves space above the well for the
+        // preview. Use an explicit tall well to put rows 0 and 1 near the top edge.
+        const layout = fallbackLayout(1280, 720);
+        layout.boards[0].y0 = 0.06;
+        world.setLayout(layout, 16 / 9);
+        const { paths } = world.parts.blades;
+        world.onClear({ lines: 1, rows: [19, 18] });
+        world.onClear({ lines: 2, rows: [18, 17] });
+        world.onClear({ lines: 3 });
+        world.onClear({ lines: 2, rows: [0, 1], cascade: 4 });
+        expect(paths.map((p) => p.toArray())).toEqual([
+            [1, 0, 0, 1],
+            [2, -1, 0, 1], [2, 1, 0, 1],
+            [3, -1, 0, 1], [3, 0, 0, 1], [3, 1, 0, 1],
+            [2, -1, 3, -1], [2, 1, 3, -1],
+        ]);
+        world.seek(20);
+        for (const path of paths) expect(path.toArray()).toEqual([1, 0, 0, 0]);
+    });
+
+    it('answers a late crown once on the opposite pillar, then lets the corona fade', () => {
+        const { world, camera } = makeWorld();
+        world.onClear({ lines: 4 });
+        run(world, camera, 0.7);
+        expect(kinds(world)).toEqual([AURA_LOBES]);
+        const star = world.lastGreat;
+        world.onCrown();
+        world.onCrown();
+        run(world, camera, 0.6);
+        expect(world.lastGreat).toBe(star);
+        const corona = world.parts.aura.live(world.time).filter((a) => a.kind === AURA_CORONA);
+        expect(corona).toHaveLength(1);
+        expect(corona[0].x * star.x).toBeLessThan(0);
+        expect(world.inView(corona[0].x, corona[0].y)).toBe(true);
+        run(world, camera, AURA_LIFE[AURA_CORONA]);
+        expect(kinds(world)).not.toContain(AURA_CORONA);
+    });
+
+    it('unwinds the arms through a break without snapping on a paused or replayed frame', () => {
+        const { world, camera } = makeWorld();
+        world.onCombo(6);
+        run(world, camera, 2);
+        world.onCombo(0);
+        run(world, camera, 0.6);
+        const strength = world.vortex;
+        expect(strength).toBeGreaterThan(0);
+        expect(world.u.vortex.value.w).toBeGreaterThan(world.vortexRadius);
+        frame(world, camera, 0);
+        expect(world.vortex).toBe(strength);
+        run(world, camera, 3);
+        expect(world.vortex).toBeLessThan(strength * 0.2);
+    });
+
+    it('replays the illumination cycle and leaves the reduced-motion camera still under impact', () => {
+        const { world, camera } = makeWorld();
+        const light = world.u.lightCycle.value.clone();
+        run(world, camera, 6);
+        expect(world.u.lightCycle.value.x).not.toBe(light.x);
+        world.seek(10);
+        frame(world, camera, 0);
+        expect(world.u.lightCycle.value.toArray()).toEqual(light.toArray());
+        world.setReducedMotion(true);
+        world.onLock({ hardDrop: true });
+        for (let i = 0; i < 30; i += 1) {
+            const sim = {
+                time: world.time + 1 / 30, delta: 1 / 30, pointerX: 1, pointerY: -1,
+            };
+            world.updateCamera(camera, sim);
+            world.update(sim, camera);
+            expect(world.u.cam.value.lengthSq()).toBe(0);
+            expect(world.getPostState().kick).toBe(0);
+        }
+    });
 });
 
 describe('Star Cradle: the weather', () => {

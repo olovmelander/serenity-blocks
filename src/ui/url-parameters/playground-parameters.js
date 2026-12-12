@@ -1403,7 +1403,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
             + 'void-ember, voltage-storm, waves, winter, wolfhour, wolfhour-lunar-sigil',
         description: 'Replay a gameplay reaction in the selected preview.',
         values: 'Effect-specific cue, commonly lock, clear, combo, quad, twist, perfect or levelUp (Koi '
-            + 'Pond, Star Cradle, Serenity Warp, Stellar Drift and Stellar Velocity: lock, '
+            + 'Pond, Serenity Warp, Stellar Drift and Stellar Velocity: lock, '
             + 'drop, clear, quad, twist, perfect, levelUp; Void Ember: lock, drop, clear, quad, twist, '
             + 'spin, perfect, crown, levelUp, over, cascade, b2b, combo; '
             + 'Supernova: lock, drop, clear, quad, twist, spin, b2b, '
@@ -1411,6 +1411,8 @@ export const PLAYGROUND_URL_PARAMETERS = [
             + 'twist, spin, b2b, cascade, perfect, crown, levelUp, break, over; '
             + 'Stillwater and Moonlit Greenhouse: lock, drop, clear, '
             + 'quad, twist, perfect, levelUp, break); cue names are case-sensitive in most effects. '
+            + 'Star Cradle accepts lock, drop, clear, cascade, quad, crown, twist, spin, b2b, tspinb2b, '
+            + 'perfect, break, levelUp, happen and gameover. Set combo to the depth of a cascade. '
             + 'Waves accepts lock, drop, clear, quad, twist, spin, b2b, cascade, perfect, levelUp, incoming, '
             + 'outgoing, counter, topout, respawn, round, goal, victory and end. Set lines to choose a clear size. '
             + 'Set combo to hold a chain. '
