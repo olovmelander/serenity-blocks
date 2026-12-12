@@ -63,6 +63,7 @@ import {
     mulberry32,
     skyDirection,
 } from './stillwater-core.js';
+import { PANORAMA, bakeRidges } from './stillwater-ridges.js';
 import { SHORE_MAP, STAGE, bakeShoreMap } from './stillwater-plan.js';
 
 export * from './stillwater-core.js';
@@ -228,6 +229,18 @@ export function createNoiseTexture(field, size = NOISE_SIZE) {
     return tex;
 }
 
+export function createRidgeTexture(wood) {
+    const { width, height } = PANORAMA;
+    const tex = new THREE.DataTexture(bakeRidges(wood), width, height);
+    tex.name = 'stillwater-ridges';
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = true;
+    tex.wrapS = THREE.MirroredRepeatWrapping;
+    tex.needsUpdate = true;
+    return tex;
+}
+
 /** The shore map (plan's bakeShoreMap) as a texture: 0.5 at the water's edge. */
 export function createShoreTexture() {
     const tex = new THREE.DataTexture(bakeShoreMap(), SHORE_MAP.size, SHORE_MAP.size, THREE.RGBAFormat, THREE.UnsignedByteType);
@@ -248,7 +261,7 @@ const v3 = (a) => uniform(new THREE.Vector3(a[0], a[1], a[2]));
 
 /**
  * Every uniform the night's materials share. The world owns the values; materials only read.
- * @param {{ noise: THREE.Texture, shore: THREE.Texture }} textures
+ * @param {{ noise: THREE.Texture, shore: THREE.Texture, ridges: THREE.Texture }} textures
  */
 export function createStillwaterUniforms(textures) {
     const p = HOURS[0];
@@ -341,6 +354,7 @@ export function createStillwaterUniforms(textures) {
         /** How many (rings, strokes, wisps, falling stars) are live: the loops over the tables stop there. */
         counts: uniform(new THREE.Vector4(0, 0, 0, 0)),
         noiseTex: textures.noise,
+        ridges: textures.ridges,
         shoreTex: textures.shore,
     };
     PALETTE_KEYS.forEach((key) => {
@@ -459,9 +473,9 @@ export const swLight = (u, albedo, N, P, opts = {}) => {
     const wrap = opts.wrap ?? 0.45;
     const shade = opts.shade ?? swDapple(u, P).mul(0.85).add(0.15);
     const up = N.y.mul(0.5).add(0.5);
-    const amb = mix(u.groundAmb, u.skyAmb, up).mul(0.55);
+    const amb = mix(u.groundAmb, u.skyAmb, up).mul(0.82);
     const nl = max(dot(N, u.moonDir).add(wrap).div(1 + wrap), 0.0);
-    const moon = u.moonLight.mul(nl).mul(shade).mul(0.42);
+    const moon = u.moonLight.mul(nl).mul(shade).mul(0.72);
     const point = (posPower, colour, reach) => {
         const to = posPower.xyz.sub(P);
         const d = length(to);
@@ -469,39 +483,14 @@ export const swLight = (u, albedo, N, P, opts = {}) => {
         const facing = max(dot(N, to.div(max(d, 1e-3))).mul(0.6).add(0.4), 0.0);
         return colour.mul(att.mul(facing).mul(posPower.w));
     };
-    const local = point(u.lanternAt, u.lantern, 0.16).mul(2.2)
-        .add(point(u.spiritAt, u.spirit, 0.3).mul(1.1))
+    const local = point(u.lanternAt, u.lantern, 0.29).mul(4.4)
+        .add(point(u.spiritAt, u.spirit, 0.41).mul(2.4))
         .add(point(u.heartAt, u.heart, 0.02).mul(0.9))
         .add(point(u.orbAt, u.heart, 0.08).mul(2.0))
         .add(point(u.poolL, u.poolColL, 0.12).mul(0.7))
         .add(point(u.poolR, u.poolColR, 0.12).mul(0.7));
     return albedo.mul(amb.add(moon).mul(u.breath.mul(0.5).add(0.5)).add(local.mul(u.breath).mul(opts.local ?? 1)));
 };
-
-// ── The far wood (constants baked into the shader) ──────────────────────────────
-
-/**
- * Ranks of spruce, far to near: trees per radian (in each of the overlapping sets), hash row, the
- * ground line (tan elevation), how tall the trees stand above it, and how deep the mist has them
- * (1 = all mist). A spruce here is about four times as tall as it is wide.
- */
-const RANKS = [
-    {
-        trees: 70, row: 0.13, base: 0.01, tall: 0.058, mist: 0.93,
-    },
-    {
-        trees: 42, row: 0.37, base: 0.006, tall: 0.1, mist: 0.84,
-    },
-    {
-        trees: 27, row: 0.61, base: 0.003, tall: 0.155, mist: 0.72,
-    },
-    {
-        trees: 19, row: 0.83, base: 0.0, tall: 0.225, mist: 0.58,
-    },
-];
-
-/** A far spruce's half-width at its foot, as a share of its place in the rank. */
-const FAR_HALF = 0.42;
 
 /**
  * Everything at a distance, along a direction. Call inside a `Fn` (it declares variables).
@@ -510,12 +499,10 @@ const FAR_HALF = 0.42;
  * @param {object} [opts]
  * @param {boolean} [opts.lite=false]   no stars, no northern lights, two ranks fewer (low tiers' mirror)
  * @param {number} [opts.soft=1]        edge softness multiplier (the mirror's edges are softer)
- * @param {number} [opts.wood=3]        overlapping sets of trees in each rank of the far wood (2 or 3)
  */
 export const swBackdrop = (u, dirIn, opts = {}) => {
     const lite = opts.lite === true;
     const soft = opts.soft ?? 1;
-    const wood = lite ? 2 : Math.max(2, Math.min(3, Math.round(opts.wood ?? 3)));
     const dir = vec3(dirIn).toVar();
     const up = clamp(dir.y, 0.0, 1.0).toVar();
     const horiz = max(length(dir.xz), 1e-4).toVar();
@@ -537,19 +524,18 @@ export const swBackdrop = (u, dirIn, opts = {}) => {
     const haze = swHaze(u, dir).toVar();
     const rise = sqrt(up);
     // (On a clear night the dark comes far down the sky; in thick mist the whole sky is pale.)
-    const lowSky = mix(float(0.24), float(0.44), murk);
+    const lowSky = mix(float(0.11), float(0.25), murk);
     const col = mix(
-        mix(haze.mul(murk.mul(0.25).add(1.05)), u.horizon, smoothstep(lowSky, lowSky.add(0.28), rise)),
+        mix(haze.mul(murk.mul(0.25).add(1.05)), u.horizon, smoothstep(lowSky, lowSky.add(0.21), rise)),
         u.zenith,
-        smoothstep(lowSky.add(0.12), lowSky.add(0.5), rise),
+        smoothstep(lowSky.add(0.07), lowSky.add(0.36), rise),
     ).toVar();
     // (2·(1 − cos) is the angle squared, near enough, for everything close to the moon.)
     const a2 = max(float(2.0).sub(cm.mul(2.0)), 0.0).toVar();
     // (The thicker the air, the wider the moon's light stands in it.)
-    const halo = exp(a2.mul(float(11.0).sub(thick.mul(4.0)))
-        .negate()).mul(thick.mul(0.4).add(0.1))
-        .add(exp(a2.mul(-55.0)).mul(0.6))
-        .add(exp(a2.mul(-520.0)).mul(1.1));
+    const halo = exp(a2.mul(-12.0)).mul(thick.mul(0.065).add(0.025))
+        .add(exp(a2.mul(-62.0)).mul(0.25))
+        .add(exp(a2.mul(-500.0)).mul(0.65));
     col.addAssign(u.glow.mul(halo).mul(clear.mul(0.75).add(0.25)).mul(gain));
 
     // ── A ring of light the moon sends out (the hour turning, a perfect clear): thin, widening, soon gone ──
@@ -561,21 +547,21 @@ export const swBackdrop = (u, dirIn, opts = {}) => {
     col.addAssign(u.glow.mul(0.6).add(u.moon.mul(0.4)).mul(moonRing).mul(gain)
         .mul(0.85 / soft));
 
-    // ── Stars (one size of them on a grid over the sphere) ──
+    // ── Stars. Use angular distance and keep each falloff inside its own cell. ──
     if (!lite) {
-        const p = dir.mul(96.0);
+        const p = vec2(az, el).mul(71.0).add(110);
         const cell = floor(p);
-        const h = swHash33(cell).toVar();
-        const at = cell.add(0.5).add(h.sub(0.5).mul(0.7));
+        const h = swHash33(vec3(cell, 17.0)).toVar();
+        const at = cell.add(0.5).add(h.xy.sub(0.5).mul(0.52));
         const d = length(p.sub(at));
-        const size = aa.mul(96.0 * 1.2).add(0.014);
-        const spark = swBell(d.div(size.mul(2.0))).mul(step(0.955, h.z));
+        const size = min(u.pixelAngle.mul(83.0).add(0.045), 0.21);
+        const spark = swBell(d.div(size)).mul(step(0.88, h.z));
         const mag = fract(h.x.mul(57.0)).mul(fract(h.x.mul(57.0))).mul(0.85).add(0.15);
         const twinkle = sin(u.time.mul(h.y.mul(2.6).add(1.3)).add(h.x.mul(40.0))).mul(0.3).add(0.7);
         const tint = mix(vec3(0.74, 0.84, 1.0), vec3(1.0, 0.9, 0.76), h.y);
-        const dark = clamp(float(1.0).sub(swLuma(col).mul(5.0)), 0.0, 1.0);
+        const dark = clamp(float(1.0).sub(swLuma(col).mul(2.6)), 0.0, 1.0);
         col.addAssign(tint.mul(spark.mul(mag).mul(twinkle)).mul(dark).mul(smoothstep(0.04, 0.3, up))
-            .mul(u.stars.add(u.lift.mul(1.2)).mul(1.4))
+            .mul(u.stars.add(u.lift.mul(1.2)).mul(3.1))
             .mul(1 / soft));
     }
 
@@ -603,99 +589,69 @@ export const swBackdrop = (u, dirIn, opts = {}) => {
         });
     }
 
-    // ── The northern lights: one curtain with a sharp hem and a long fade upward ──
+    // Two folds of the northern lights wander between the tree tops on their own
+    // clock. The perfect clear draws them down to the lake.
     if (!lite) {
-        const wave = u.noise(vec2(az.mul(0.21).add(u.drift.mul(0.004)), 0.19)).toVar();
-        const hem = float(0.2).add(wave.r.sub(0.5).mul(0.16));
-        const x = el.sub(hem).div(0.3);
-        const profile = smoothstep(-0.05, 0.0, x).mul(exp(max(x, 0.0).mul(-3.0)));
-        const rays = u.noise(vec2(az.mul(1.7).add(wave.g.mul(0.3)), float(0.63).add(u.drift.mul(0.009)))).b;
-        const band = profile.mul(rays.mul(rays).mul(1.5).add(0.15)).mul(smoothstep(0.25, 0.8, wave.b).mul(0.85).add(0.15));
-        col.addAssign(mix(vec3(0.2, 0.95, 0.55), vec3(0.45, 0.4, 1.0), clamp(x.mul(0.8), 0.0, 1.0))
-            .mul(band).mul(u.aurora.add(u.surge.mul(0.5))).mul(0.34));
+        const night = sin(u.drift.mul(0.089).add(sin(u.drift.mul(0.041)))).mul(0.5).add(0.5);
+        const aurora = u.aurora.mul(0.8).add(night.mul(night).mul(0.22))
+            .add(u.lift.mul(1.25)).mul(gain)
+            .toVar();
+        const wave = u.noise(vec2(az.mul(0.44).add(u.drift.mul(0.005)), 0.19)).toVar();
+        const fold = sin(az.mul(14.0).add(wave.g.mul(6.0)).add(u.drift.mul(0.12)));
+        const hem = float(0.184).add(wave.r.sub(0.5).mul(0.19)).add(fold.mul(0.028)).sub(u.lift.mul(0.045));
+        const x = el.sub(hem).toVar();
+        const rays = u.noise(vec2(az.mul(3.6).add(wave.g.mul(0.36)), u.drift.mul(0.013))).toVar();
+        const fringe = smoothstep(-0.027, 0.01, x).mul(exp(max(x, 0.0).mul(-15.0)));
+        const billow = smoothstep(-0.04, 0.006, x).mul(exp(max(x, 0.0).mul(-30.0)));
+        const folds = fringe.mul(rays.r.mul(rays.r).mul(1.8).add(0.08)).add(billow.mul(rays.b).mul(0.65));
+        const northern = mix(vec3(0.04, 0.98, 0.64), vec3(0.54, 0.21, 1.0), smoothstep(0.0, 0.12, x));
+        col.addAssign(northern.mul(folds).mul(aurora).mul(0.44));
     }
 
     // ── The moon ──
     // (It looks larger the lower it stands: the hour says how large.)
     const r = u.moonSize.mul(MOON.radius).toVar();
     const disc = float(1.0).sub(smoothstep(r.sub(aa), r.add(aa), sqrt(a2))).toVar();
-    // A few seas, so it is the moon and not a lamp.
-    const seas = u.noise(dir.xy.mul(7.0).add(vec2(0.31, 0.77))).r;
-    const face = u.moon.mul(smoothstep(0.2, 0.75, seas).mul(0.3).add(0.75)).mul(gain.mul(2.6));
-    col.assign(mix(col, face, disc.mul(clear.mul(0.2).add(0.8))));
+    // The seas stay fixed in the moon's own frame. Keep the highlands below
+    // the shoulder of the tone curve and concentrate the bloom in the limb.
+    const limb = sqrt(a2).div(r).toVar();
+    If(limb.lessThan(1.3), () => {
+        const lunar = dir.xy.sub(u.moonDir.xy).div(r).toVar();
+        const dust = u.noise(lunar.mul(0.45).add(0.37)).level(0).toVar();
+        const seas = u.noise(lunar.mul(0.135).add(dust.rg.mul(0.04)).add(0.47)).level(0).b;
+        const maria = smoothstep(0.41, 0.64, seas.add(dust.b.sub(0.5).mul(0.26)));
+        const rim = smoothstep(0.78, 1.0, limb);
+        const face = u.moon.mul(gain).mul(maria.mul(-0.92).add(1.56).add(rim.mul(1.2)));
+        col.assign(mix(col, face, disc));
+    });
+    col.addAssign(u.glow.mul(swBell(limb.sub(2.46).div(0.18))).mul(0.052).mul(thick));
 
     // ── Thin cloud across the moon's part of the sky ──
-    const veilUv = vec2(az.mul(0.55).add(u.drift.mul(0.0016)), el.mul(2.6));
+    const veilUv = vec2(az.mul(0.95).add(u.drift.mul(0.0026)), el.mul(4.6));
     const veil = u.noise(veilUv).toVar();
     // (The air says how much of it: none on a clear night, a low ceiling in the rain.)
     const ceiling = u.cloud.mul(0.16);
     const streak = smoothstep(float(0.58).sub(ceiling), float(0.86).sub(ceiling), veil.g.mul(0.7).add(veil.b.mul(0.3)))
         .mul(smoothstep(0.05, 0.14, el)).mul(clear).mul(min(u.cloud.mul(1.8), 1.0));
-    const lit = exp(a2.mul(-9.0)).mul(1.4).add(0.12);
-    col.assign(mix(col, u.glow.mul(lit).mul(0.42).add(u.horizon.mul(0.35)).mul(gain), streak.mul(u.cloud.mul(0.2).add(0.4))));
-    // ── Rank behind rank of spruce, far to near, each deeper in the mist ──
-    /** The wood parts where the moon stands. */
-    const gap = float(1.0).sub(swBell(az.sub(u.moonAz).div(0.34)).mul(0.52)).toVar();
-    const ranks = lite ? RANKS.slice(1) : RANKS;
-    /** One rank of the far wood, laid over what stands behind it. */
-    const farRank = (rank) => {
-        const hills = u.noise(vec2(az.mul(0.19).add(rank.row * 2.3), rank.row)).toVar();
-        const ground = float(rank.base).add(hills.r.sub(0.4).mul(rank.tall * 0.3)).toVar();
-        const cover = float(0.0).toVar();
-        // Overlapping sets of trees a share of a place apart (each tree stays inside its own
-        // place in its set, so none is cut off by a neighbour's), closing the rank into a wall.
-        const sets = wood === 2 ? [0, 0.5] : [0, 1 / 3, 2 / 3];
-        sets.forEach((shift, set) => {
-            const x = az.mul(rank.trees).add(shift + rank.row * 31.0);
-            const id = floor(x);
-            const f = x.sub(id);
-            const salt = rank.row * 91.0 + set * 13.0;
-            const h1 = swHash11(id.mul(1.37).add(salt));
-            const h2 = swHash11(id.mul(2.11).add(salt + 3.1));
-            const h3 = swHash11(id.mul(0.73).add(salt + 7.7));
-            const centre = h1.sub(0.5).mul(0.16).add(0.5);
-            // Some places stand empty; now and then one tree stands over the rest.
-            const height = h2.mul(0.45).add(0.55).add(step(0.9, h3).mul(0.25))
-                .mul(step(h1.mul(h2.add(0.5)), 0.86))
-                .mul(rank.tall)
-                .mul(gap)
-                .toVar();
-            const v = el.sub(ground).div(max(height, 1e-4)).toVar();
-            // A spruce: a cone that falls in tiers, each widest at its foot where the boughs droop,
-            // the step back to full width drawn over one pixel.
-            const tiers = h3.mul(4.0).add(7.0);
-            const t = v.mul(tiers).add(h1.mul(3.0));
-            const p = fract(t);
-            const pixel = clamp(aa.mul(tiers).div(max(height, 1e-4)), 0.02, 0.5);
-            const narrow = mix(float(1.0).sub(p.mul(0.45)), float(1.0), smoothstep(float(1.0).sub(pixel), 1.0, p));
-            const jag = swHash11(floor(t).add(id.mul(7.3)).add(salt)).mul(0.25).add(0.75);
-            // A few have died back to a bare spire at the top.
-            const snag = step(0.94, h1).mul(smoothstep(0.72, 0.8, v));
-            const half = clamp(float(1.0).sub(v), 0.0, 1.0).mul(narrow).mul(jag)
-                .mul(float(1.0).sub(snag.mul(0.88)))
-                .mul(FAR_HALF / rank.trees);
-            const dx = abs(f.sub(centre)).div(rank.trees);
-            // (What is thinner than a pixel fades with its width: a tip is not a line up the sky.)
-            const thin = clamp(half.div(aa).mul(2.0), 0.0, 1.0);
-            cover.assign(max(cover, clamp(half.sub(dx).div(aa).add(0.5), 0.0, 1.0).mul(thin).mul(step(0.0, v))));
-        });
-        // Under the spires the wood is a wall with a ragged edge.
-        const fineLine = u.noise(vec2(az.mul(rank.trees * 0.15).add(rank.row * 5.1), rank.row + 0.3)).r;
-        const brush = hills.g.mul(0.2).add(fineLine.mul(0.22)).add(0.3);
-        const crest = ground.add(brush.mul(rank.tall).mul(gap));
-        const below = max(cover, float(1.0).sub(smoothstep(crest.sub(aa), crest.add(aa), el))).toVar();
-        // How far down from the trees' middle height, 0 up there → 1 at the water: the mist lies at the feet.
-        const mid = ground.add(gap.mul(rank.tall * 0.6));
-        const under = clamp(mid.sub(el).div(max(mid, 1e-3)), 0.0, 1.0);
-        // (How deep the mist has this rank: all of it in a thick air, little on a clear night.)
-        const taken = float(1.0).sub(float(1 - rank.mist).pow(thick));
-        const wall = mix(u.forest.mul(gain), haze, taken);
-        const body = mix(wall, haze, under.mul(under).mul(0.75 - rank.mist * 0.35).mul(clear));
-        col.assign(mix(col, body, below));
+    const lit = exp(a2.mul(-62.0)).mul(0.44).add(0.02);
+    const vapour = u.glow.mul(lit).add(u.zenith).mul(gain);
+    col.assign(mix(col, vapour, streak.mul(u.cloud.mul(0.34).add(0.38))));
+    // The hills stand on the stage's bearings. Their light grades from a cool
+    // backlit edge to a pool of mist down among the trunks.
+    const bearing = atan(dir.x.div(u.squeeze), dir.z.negate()).toVar();
+    const ranges = texture(u.ridges, vec2(bearing.div(PANORAMA.span).add(0.5), el.div(PANORAMA.rise)));
+    const shadow = u.forest.mul(gain).toVar();
+    const behind = haze.add(u.glow.mul(exp(a2.mul(-36.0))).mul(0.36).mul(gain)).toVar();
+    const depth = float(1.0).sub(exp(thick.mul(-1.3))).toVar();
+    const fog = exp(el.mul(-17.0)).mul(clear).toVar();
+    const ridge = (coverage, distance) => {
+        const light = depth.mul(distance).add(fog.mul(0.46));
+        col.assign(mix(col, mix(shadow, behind, min(light, 1.0)), coverage));
     };
-    // (Above the tallest tree a rank can hold there is nothing of it to draw: most of the sky, and
-    // the steep mirror rays of the near water, skip it.)
-    ranks.forEach((rank) => If(el.lessThan(rank.base + rank.tall * 1.5), () => farRank(rank)));
+    if (!lite) ridge(ranges.r, 1.04);
+    ridge(ranges.g, 0.74);
+    ridge(ranges.b, 0.43);
+    ridge(ranges.a, 0.18);
 
     // Mist lies on the water all the way round.
     col.assign(mix(col, haze, exp(el.mul(-46.0).div(thick)).mul(0.86).mul(clear.mul(0.6).add(0.4))));

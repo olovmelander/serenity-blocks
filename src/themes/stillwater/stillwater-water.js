@@ -69,7 +69,6 @@ import {
  * @param {object} [opts]
  * @param {number} [opts.mirrorScale=0]  reflector resolution scale (0 = no pass: mirrored distance only)
  * @param {boolean} [opts.lite=false]    the cut-down sky function in the mirror
- * @param {number} [opts.wood=3]          sets of spruces in each rank of the mirrored far wood
  * @param {boolean} [opts.glitter=true]  the fine ripple that breaks bright things into sparks
  * @param {boolean} [opts.columns=true]  the lights' long reflections
  * @param {number} [opts.samples=0]      the reflector's samples: the scene pass's, so its edges are
@@ -138,7 +137,7 @@ export function createWater(u, opts = {}) {
             slope.addAssign(o.div(d).mul(sin(phase)).mul(packet).mul(0.2));
             // The colour rides the first crest and the two behind it.
             const crest = swBell(back.sub(0.08).div(0.17)).add(cos(phase).mul(0.5).add(0.5).mul(0.14)).mul(packet);
-            eventLight.addAssign(C.xyz.mul(crest).mul(0.75));
+            eventLight.addAssign(C.xyz.mul(crest).mul(1.48));
         });
 
         // ── A clear's swells: fronts that leave the tarn's heart (behind the card) for the banks ──
@@ -160,7 +159,7 @@ export function createWater(u, opts = {}) {
             const off = phase.fract().sub(0.25);
             const crest = swBell(off.div(0.11)).add(swBell(off.div(0.42)).mul(0.3))
                 .mul(fade);
-            eventLight.addAssign(C.xyz.mul(crest).mul(A.w.mul(0.5).add(0.5)));
+            eventLight.addAssign(C.xyz.mul(crest).mul(A.w.mul(0.35).add(1.08)));
         });
 
         // ── A whirl where a twisted piece went in: two arms of light turning inward, the mirror wound with them ──
@@ -178,7 +177,9 @@ export function createWater(u, opts = {}) {
             slope.addAssign(vec2(o.y.negate(), o.x).div(d).mul(arm).mul(live)
                 .mul(0.11));
             slope.addAssign(o.div(d).mul(live).mul(exp(d.mul(-1.6))).mul(-0.12));
-            eventLight.addAssign(u.whirlCol.mul(smoothstep(0.72, 1.0, arm)).mul(live).mul(0.5));
+            const filament = smoothstep(0.95, 1.0, arm);
+            const swirl = mix(u.whirlCol, vec3(0.38, 0.9, 1.0), filament.mul(0.62));
+            eventLight.addAssign(swirl.mul(smoothstep(0.67, 1.0, arm)).mul(live).mul(filament.mul(1.7).add(0.64)));
         });
 
         // ── Rain: in the near water every drop is a ring; far out the tarn is simply dimpled ──
@@ -236,7 +237,7 @@ export function createWater(u, opts = {}) {
         const fres = clamp(swFresnel(cosT, 0.02).mul(0.62).add(0.4), 0.0, 1.0).toVar();
         const R = reflect(V, N).toVar();
         const Rup = normalize(vec3(R.x, max(R.y, 0.0).add(0.002), R.z)).toVar();
-        const mirror = swBackdrop(u, Rup, { lite, soft: 2.2, wood: opts.wood }).toVar();
+        const mirror = swBackdrop(u, Rup, { lite, soft: 1.65 }).toVar();
         const shoreM = u.shore(st).sub(0.5).mul(SHORE_SPAN * 2).toVar();
         if (!reflection) {
             // No pass to mirror the banks: the water under them still takes the wood's dark.
@@ -308,7 +309,11 @@ export function createWater(u, opts = {}) {
                 const C = u.wisps.element(wp.mul(2).add(1));
                 lights.addAssign(column(A.xyz, A.w.mul(0.42), C.xyz, 0.5));
             });
-            col.addAssign(lights.mul(fres).mul(u.breath));
+            // Small horizontal facets split the two columns into coloured scales.
+            const scaleUv = vec2(st.x.mul(0.44), st.y.mul(2.6));
+            const scales = u.noise(scaleUv.add(vec2(u.drift.mul(0.01), u.drift.mul(-0.06)))).g;
+            const broken = smoothstep(0.34, 0.74, scales).mul(1.83).add(0.23);
+            col.addAssign(lights.mul(fres).mul(u.breath).mul(broken));
 
             // The moon's road on the water: flecks of its light between its image and the viewer.
             const flat = max(length(u.moonDir.xz), 1e-3);
@@ -319,16 +324,18 @@ export function createWater(u, opts = {}) {
             const across = dot(off, vec2(axis.y.negate(), axis.x)).add(slope.x.mul(14.0));
             // (It runs from the moon's image a good part of the way to the viewer, never under their feet.)
             const reachTo = length(image.sub(eye.xz));
-            const road = exp(across.mul(across).mul(-3.2)).mul(smoothstep(0.8, -0.6, along))
+            const road = exp(across.mul(across).mul(-1.6)).mul(float(1.0).sub(smoothstep(-0.1, 1.4, along)))
                 .mul(smoothstep(reachTo.mul(-0.85), reachTo.mul(-0.25), along));
             // Short dashes lying across the line of sight, coming and going.
             // (Their grid shrinks toward the viewer, so a fleck is a fleck at any range.)
-            const grid = vec2(across.mul(1.5), along.mul(5.5)).mul(float(9.0).div(max(dist, 2.0)));
-            const f1 = u.noise(grid.mul(0.31).add(vec2(u.drift.mul(0.009), u.drift.mul(0.027)))).r;
-            const f2 = u.noise(grid.mul(0.77).sub(vec2(u.drift.mul(0.015), u.drift.mul(0.021)))).g;
-            const fleck = smoothstep(0.52, 0.72, f1.mul(f2).mul(2.5));
+            // Project ripples perpendicular to the resting eye, with enough variation
+            // across each crest that it breaks into short glints.
+            const grid = vec2(st.x.div(max(2.0, float(6).sub(st.y))).mul(14), st.y.mul(4.8));
+            const f1 = u.noise(grid.mul(0.36).add(vec2(u.drift.mul(0.009), u.drift.mul(0.061)))).r;
+            const f2 = u.noise(grid.mul(0.63).sub(vec2(u.drift.mul(0.015), u.drift.mul(0.056)))).g;
+            const fleck = smoothstep(0.64, 0.79, f1.mul(0.52).add(f2.mul(0.48)));
             col.addAssign(u.moon.mul(road).mul(fleck).mul(fres).mul(u.breath)
-                .mul(breeze.mul(2.2).add(0.3)));
+                .mul(breeze.mul(1.45).add(1.22)));
         }
 
         // ── The path of light: while a chain holds the two near, light runs out on the water from
@@ -383,8 +390,8 @@ export function createWater(u, opts = {}) {
                 // on screen, so a level line is never a band in the near water or lost far out.
                 const da = abs(a.sub(0.5)).div(max(fwidth(a), 1e-5));
                 const db = abs(b.sub(0.5)).div(max(fwidth(b), 1e-5));
-                const line = float(1.0).sub(smoothstep(0.7, 2.6, da));
-                const hair = float(1.0).sub(smoothstep(0.5, 1.8, db));
+                const line = float(1.0).sub(smoothstep(0.34, 1.88, da));
+                const hair = float(1.0).sub(smoothstep(0.22, 1.45, db));
                 return line.mul(smoothstep(0.3, 0.62, b).mul(0.8).add(0.2)).add(hair.mul(0.35));
             };
             // Light on water lies in short dashes across the line of sight: the threads are broken
@@ -400,7 +407,7 @@ export function createWater(u, opts = {}) {
             const envS = exp(dS.div(u.reach.x.mul(22.0).add(2.0)).negate()).mul(min(u.reach.x, 1.0)).toVar();
             const envL = exp(dL.div(u.reach.y.mul(22.0).add(2.0)).negate()).mul(min(u.reach.y, 1.0)).toVar();
             // Her light is the pale of the moon on water; his the lantern's own.
-            const pale = mix(u.spirit, u.crest, 0.45).toVar();
+            const pale = mix(u.crest, vec3(0.14, 0.72, 1.0), 0.62).toVar();
             // (Under each of them the water simply glows a little: the threads begin a way out.)
             const hers = pale.mul(envS.mul(laceS.add(exp(dS.mul(-0.6)).mul(0.2))).mul(u.spiritAt.w.mul(0.3).add(0.6)));
             const his = u.lantern
@@ -414,9 +421,8 @@ export function createWater(u, opts = {}) {
             const lightS = pale.mul(pulseS.x.mul(0.34).add(pulseS.y.mul(laceS).mul(1.2)));
             const lightL = u.lantern.mul(pulseL.x.mul(0.3).add(pulseL.y.mul(laceL).mul(1.1)));
             const cross = rose.mul(pulseS.x.mul(pulseL.x).mul(2.2).add(pulseS.y.mul(pulseL.y).mul(braid).mul(1.0)));
-            col.addAssign(hers.mul(1.05).add(his.mul(0.55)).add(rose.mul(both).mul(braid).mul(0.8))
-                .add(lightS.add(lightL))
-                .add(cross)
+            col.addAssign(hers.mul(0.44).add(his.mul(0.39)).add(rose.mul(both).mul(braid).mul(0.39))
+                .add(lightS.add(lightL).add(cross).mul(glint.mul(0.85).add(0.12)))
                 .mul(u.breath));
         });
 

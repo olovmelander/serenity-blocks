@@ -221,9 +221,10 @@ export function createWisps(u) {
         const view = cameraViewMatrix.mul(vec4(A.xyz.add(climb), 1.0)).toVar();
         const dist = max(view.z.negate(), 1.0);
         const base = dist.div(14.0).pow(0.5).mul(A.w.mul(0.5).add(0.5));
-        const size = base.mul(isGlow.mul(1.05).add(isHeart.mul(0.26)).add(isFlame.mul(float(1.0).sub(cycle).mul(0.16))));
+        const flame = isFlame.mul(float(1.0).sub(cycle).mul(0.16));
+        const size = base.mul(isGlow.mul(0.84).add(isHeart.mul(0.19)).add(flame));
         vFade.assign(live.mul(A.w).mul(flicker)
-            .mul(isGlow.mul(0.3).add(isHeart.mul(1.4)).add(isFlame.mul(float(1.0).sub(cycle)).mul(1.0))));
+            .mul(isGlow.mul(0.22).add(isHeart.mul(1.24)).add(isFlame.mul(float(1.0).sub(cycle)).mul(1.0))));
         const q = positionGeometry.xy.mul(size).mul(live);
         // The heart is a little taller than wide: a flame, not a ball.
         return cameraProjectionMatrix.mul(vec4(view.x.add(q.x), view.y.add(q.y.mul(isHeart.mul(0.5).add(1.0))), view.z, 1.0));
@@ -235,7 +236,7 @@ export function createWisps(u) {
         const soft = exp(d.mul(-3.6)).mul(0.5).add(exp(d.mul(d).mul(-7.0)).mul(0.5));
         const hard = exp(d.mul(d).mul(-7.0)).mul(2.6);
         const shape = mix(hard, soft, isGlow).mul(edge);
-        const hue = mix(mix(vTint, vec3(1.0, 0.98, 0.92), 0.55), vTint, isGlow);
+        const hue = mix(mix(vTint, vec3(1.0, 0.98, 0.92), 0.27), vTint, isGlow);
         return vec4(hue.mul(shape).mul(vFade).mul(u.breath).mul(1.7), 0.0);
     })();
     mesh.material = material;
@@ -449,16 +450,20 @@ export function createFireflies(u, count) {
         const dist = max(view.z.negate(), 1.0);
         // It shows its light in slow pulses, each to its own count; a chain wakes the sleepers.
         const pulse = sin(t.mul(s.mul(0.9).add(0.7)).add(s.mul(90.0))).mul(0.5).add(0.5);
-        const awake = step(fract(s.mul(17.0)), u.power.mul(0.62).add(u.surge.mul(0.4)).add(0.38));
+        // Wake in little groups along the shore as the night passes.
+        const call = sin(aFly.x.mul(0.84).add(t.mul(0.39)).add(aFly.z.mul(0.37))).mul(0.12);
+        const awake = smoothstep(-0.15, 0.12, u.power.mul(0.45).add(u.surge.mul(0.4))
+            .add(0.62).add(call)
+            .sub(fract(s.mul(17.0))));
         vGlow.assign(pulse.mul(pulse).mul(pulse).mul(awake).mul(u.power.mul(0.7).add(1.0)));
-        const size = float(0.11).mul(dist.div(12.0).pow(0.55));
+        const size = s.mul(0.22).add(0.28).mul(dist.div(12.0).pow(0.75));
         const q = positionGeometry.xy.mul(size);
         return cameraProjectionMatrix.mul(vec4(view.x.add(q.x), view.y.add(q.y), view.z, 1.0));
     })();
     material.outputNode = Fn(() => {
         const d = length(uv().sub(0.5).mul(2.0));
         const edge = float(1.0).sub(smoothstep(0.75, 1.0, d));
-        const shape = exp(d.mul(d).mul(-14.0)).mul(3.0).add(exp(d.mul(-5.0)).mul(0.3)).mul(edge);
+        const shape = exp(d.mul(d).mul(-106.0)).mul(3.9).add(exp(d.mul(-5.0)).mul(0.42)).mul(edge);
         return vec4(u.firefly.mul(shape).mul(vGlow).mul(u.breath).mul(1.6), 0.0);
     })();
     mesh.material = material;
@@ -610,7 +615,9 @@ export function createMist(u, count) {
         // Banks of it, thick here and thin there, with a torn upper edge.
         const slow = u.noise(vec2(along.mul(0.012).add(u.drift.mul(0.0011)).add(sheet.y), sheet.y.mul(3.0)));
         const torn = u.noise(vec2(along.mul(0.05).sub(u.drift.mul(0.0023)), st.y.mul(0.35).add(sheet.y.mul(7.0))));
-        const top = slow.r.mul(0.6).add(torn.g.mul(0.4)).mul(0.9).add(0.12);
+        const curl = u.noise(vec2(along.mul(0.14).add(u.drift.mul(0.004)), st.y.mul(0.91)).add(torn.rg.mul(0.49)));
+        const top = slow.r.mul(0.6).add(torn.g.mul(0.34)).add(curl.b.mul(0.3)).mul(0.98)
+            .add(0.06);
         const body = float(1.0).sub(smoothstep(top.mul(0.35), top, st.y));
         const ends = smoothstep(0.0, 0.2, st.x).mul(smoothstep(1.0, 0.8, st.x));
         // It thins where the viewer stands close to it.
@@ -619,7 +626,10 @@ export function createMist(u, count) {
             .mul(u.mist.mul(0.7).add(0.3))
             .mul(float(1.0).sub(u.lift));
         const dir = normalize(P.sub(cameraPosition));
-        return vec4(swHaze(u, dir).mul(a), a);
+        const plume = smoothstep(0.35, 0.78, curl.r.mul(0.35).add(torn.r.mul(0.65)));
+        const base = swHaze(u, dir);
+        const glow = u.moonLight.mul(plume.mul(0.29).add(0.04)).mul(u.breath);
+        return vec4(base.add(glow).mul(a), a);
     })();
     const part = swPart('StillwaterMist', geometry, material, 50);
     part.count = sheets.length;
@@ -685,7 +695,7 @@ export function createVeil(u, count) {
         const warp = u.noise(q.mul(0.6).add(vec2(0.31, flow.mul(0.0007)))).rg.sub(0.5);
         const bank = u.noise(q.add(warp.mul(0.7))).r;
         const curl = u.noise(q.mul(2.7).add(warp.mul(1.6)).add(vec2(flow.mul(0.006), 0.17))).b;
-        const body = smoothstep(0.34, 0.78, bank.mul(0.62).add(curl.mul(0.38)));
+        const body = smoothstep(0.36, 0.7, bank.mul(0.55).add(curl.mul(0.45)));
         // Over the water, thinning where the banks rise; none at the eye, lost in the far mist.
         const over = float(1.0).sub(smoothstep(0.5, 0.6, u.shore(P.xz)));
         const near = smoothstep(3.5, 13.0, dist);

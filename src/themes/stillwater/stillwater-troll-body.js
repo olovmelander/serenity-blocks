@@ -1483,8 +1483,9 @@ export class TrollBody {
                 // Held out at chest height, leaning out toward what he watches. (The hand is out past
                 // his shoulder: nearer his middle, the arm could only reach it through his belly.)
                 grip = chest.clone().addScaledVector(left, 0.62).addScaledVector(fwd, 1.12);
-                grip.y -= 0.05;
-                dir = fwd.clone().multiplyScalar(0.55).add(this._mid.set(0, 0.95, 0)).normalize();
+                // Let the flame hang below his eyes so their exchanged glance stays visible.
+                grip.y -= 0.31;
+                dir = fwd.clone().multiplyScalar(0.73).add(this._mid.set(0, 0.84, 0)).normalize();
             } else {
                 // Crouched at the water: the staff laid out over it, down to the surface.
                 grip = chest.clone().addScaledVector(left, 0.5).addScaledVector(fwd, 0.85);

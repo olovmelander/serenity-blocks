@@ -437,13 +437,13 @@ export function createTroll(u, opts = {}) {
         lit.addAssign(albedo.mul(lampOnHim).mul(facingLantern.mul(0.85).add(0.15))
             .div(dLantern.mul(dLantern).mul(1.6).add(1.0)).mul(u.lanternAt.w)
             .mul(u.breath)
-            .mul(2.2));
+            .mul(5.2));
         // The moon and the mist find his outline: a shaggy edge of light; his lantern warms the near side.
         // (Rims come from his outline, not from the strands' relief.)
         const edge = float(1.0).sub(abs(dot(N0, V)));
         const e3 = edge.mul(edge).mul(edge);
         const toMoon = max(dot(N, u.moonDir).mul(0.5).add(0.5), 0.0);
-        lit.addAssign(u.moonLight.mul(e3).mul(toMoon).mul(0.8).mul(hair.mul(0.6).add(0.4))
+        lit.addAssign(u.moonLight.mul(e3).mul(toMoon).mul(1.45).mul(hair.mul(0.6).add(0.4))
             .mul(u.breath.mul(0.5).add(0.5)));
         // Wet moss catches the moon a little; his eyes catch it and his lantern as two small lights.
         const R = V.sub(N.mul(dot(V, N).mul(2.0)));
@@ -496,7 +496,7 @@ export function createTroll(u, opts = {}) {
             .mul(lichen));
         // The mushrooms in his moss glow the colour of the ones on the banks, faint at rest and
         // waking with the chain as theirs do.
-        const wake = u.caps.y.mul(0.85).add(0.15);
+        const wake = u.caps.y.mul(0.72).add(0.28);
         lit.addAssign(mix(u.crest, u.firefly, 0.3).mul(cap).mul(wake).mul(look.fungus)
             .mul(u.breath)
             .mul(1.6));
@@ -559,7 +559,7 @@ export function createTroll(u, opts = {}) {
         const bars = smoothstep(0.44, 0.5, abs(fract(st.x.mul(6.0)).sub(0.5)));
         const horn = u.noise(vec2(st.x.mul(2.0), st.y.mul(0.6).add(0.37))).r.mul(0.6).add(0.7);
         const soot = smoothstep(0.6, 1.0, st.y).mul(0.55);
-        const pane = u.lantern.mul(exp(abs(st.y.sub(0.42)).mul(-3.5))).mul(u.lanternAt.w.mul(2.6).add(0.2))
+        const pane = u.lantern.mul(exp(abs(st.y.sub(0.42)).mul(-3.5))).mul(u.lanternAt.w.mul(4.7).add(0.45))
             .mul(horn)
             .mul(float(1.0).sub(soot));
         return vec4(mix(pane, vec3(0.012, 0.01, 0.008), bars).mul(u.breath.mul(0.7).add(0.3)), 1.0);
@@ -590,7 +590,7 @@ export function createTroll(u, opts = {}) {
     flameMaterial.vertexNode = Fn(() => {
         const view = cameraViewMatrix.mul(vec4(u.lanternAt.xyz, 1.0));
         // (Small: the bloom carries the glow out; a big sprite would wash out his face.)
-        const size = float(0.85).add(u.lanternAt.w.mul(0.45));
+        const size = float(1.4).add(u.lanternAt.w.mul(0.46));
         const q = positionGeometry.xy.mul(size);
         return cameraProjectionMatrix.mul(vec4(view.x.add(q.x), view.y.add(q.y), view.z, 1.0));
     })();
