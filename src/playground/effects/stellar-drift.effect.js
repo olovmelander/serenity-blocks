@@ -38,7 +38,7 @@ import { STELLAR_DRIFT_TETROMINOS } from '../../themes/stellar-drift/stellar-dri
 export const meta = {
     id: 'stellar-drift',
     title: 'Stellar Drift (full world)',
-    description: 'Locks ripple the rings, clears light the clouds, and a perfect clear eclipses the sun.',
+    description: 'Locks ripple the rings, clears light the clouds, and Clean canvas brings a solar eclipse.',
 };
 
 function num(params, key, fallback = 0) {
