@@ -22,7 +22,6 @@ import {
     If,
     abs,
     clamp,
-    exp,
     float,
     floor,
     length,
@@ -44,7 +43,9 @@ import {
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
-import { haHash21, haLuma, haMax3 } from './halcyon-apex-tsl.js';
+import {
+    haHash21, haLimitLight, haLuma, haMax3,
+} from './halcyon-apex-tsl.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 
 /**
@@ -74,7 +75,7 @@ export const POST_LOOK = Object.freeze({
 
 export const BLOOM_THRESHOLD = 1.15;
 export const BLOOM_KNEE = 0.6;
-export const BLOOM_RADIUS = 0.6;
+export const BLOOM_RADIUS = 0.22;
 export const EXPOSURE = 1.0;
 
 /** Calm rects (board cards + HUD) the output pass evaluates. */
@@ -99,11 +100,12 @@ const roundBoxSdf = /* @__PURE__ */ Fn(([p, rect, radius]) => {
 const dawnFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     const c = max(cIn, vec3(0.0));
     const peak = max(haMax3(c), 1e-5);
-    const k = float(0.5);
-    const shoulder = k.add(float(1.0).sub(k).mul(float(1.0).sub(exp(peak.sub(k).div(float(1.0).sub(k)).negate()))));
+    const k = float(0.36);
+    const x = max(peak.sub(k), 0);
+    const shoulder = k.add(x.mul(0.64).div(x.add(0.64)));
     const mapped = select(peak.greaterThan(k), shoulder, peak);
     const toned = c.mul(mapped.div(peak));
-    return mix(toned, vec3(mapped, mapped, mapped), smoothstep(1.8, 8.0, peak).mul(0.75));
+    return mix(toned, vec3(mapped, mapped, mapped), smoothstep(3.2, 11.0, peak).mul(0.68));
 }).setLayout({ name: 'ha_dawnFilmic', type: 'vec3', inputs: [{ name: 'cIn', type: 'vec3' }] });
 
 export class HalcyonApexPost {
@@ -189,7 +191,7 @@ export class HalcyonApexPost {
             const S = vec3(sceneColor.sample(st).rgb).toVar();
             if (look.fringe) {
                 const r2 = fromCentre.dot(fromCentre);
-                const fringe = r2.mul(0.0028).add(this.uKick.mul(0.004)).mul(float(1.0).sub(calm));
+                const fringe = r2.mul(0.0016).add(this.uKick.mul(0.0013)).mul(float(1.0).sub(calm));
                 If(fringe.greaterThan(2e-4), () => {
                     const spread = fromCentre.mul(fringe);
                     S.assign(vec3(
@@ -201,9 +203,8 @@ export class HalcyonApexPost {
             }
 
             // What shows through the card is soft-clipped (hue-preserving).
-            const m = max(haMax3(S), 1e-5);
-            const clipped = S.mul(min(m, float(0.22).add(m.mul(0.2))).div(m));
-            S.assign(mix(S, clipped, calm.mul(0.9)));
+            const clipped = haLimitLight(S, 0.11, 0.3);
+            S.assign(mix(S, clipped, calm));
 
             // ── Bloom and sun shafts ──
             const glare = vec3(0.0).toVar();
@@ -226,12 +227,12 @@ export class HalcyonApexPost {
                     const reach = float(1.0).sub(smoothstep(0.0, 1.25, length(toHeart.mul(vec2(this.uAspect, 1.0)))));
                     glare.addAssign(shafts.mul(1 / total).mul(this.uShafts).mul(reach.mul(0.85).add(0.15)));
                 }
-                glare.mulAssign(float(1.0).sub(calm.mul(0.86)));
+                glare.assign(haLimitLight(glare.mul(0.58), 0.105, 0.39).mul(float(1.0).sub(calm.mul(0.95))));
             }
             const H = S.add(glare);
 
             // ── Tone map + grade ──
-            const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.35)));
+            const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.14).mul(calm.oneMinus())));
             const T = dawnFilmic(X).toVar();
             const L = haLuma(T);
             // Cool, slightly lifted shadows and warm lights (dawn air in the lens).
@@ -286,7 +287,12 @@ export class HalcyonApexPost {
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (kick !== undefined) this.uKick.value = kick;
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost * flashScale();
-        if (exposure !== undefined) this.uExposure.value = exposure;
+        if (exposure !== undefined) {
+            this.uExposure.value = exposure;
+            // Bloom sees scene-linear pixels before the iris. Select the same displayed
+            // highlights even while a chain is holding the iris closed.
+            if (this.bloomNode) this.bloomNode.threshold.value = BLOOM_THRESHOLD / Math.max(exposure, 0.25);
+        }
         if (shafts !== undefined) this.uShafts.value = shafts;
         if (time !== undefined) this.uTime.value = time;
     }

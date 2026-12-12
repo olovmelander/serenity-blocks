@@ -14,12 +14,15 @@
  *   level=<n>                level n's step on top of the clock's hour
  *   locks=<n>                before anything else, play n locks (the great crystals holding
  *                            their light)
- *   event=lock|drop|clear|quad|twist|perfect|levelUp   fire a gameplay event...
+ *   event=lock|drop|clear|quad|spin|twist|perfect|levelUp   fire a gameplay event...
  *   eventAge=<s>             ...and show it <s> seconds later (lines=<n>, row=<r>, u=<0..1>,
  *                            color=<hex>)
+ *   sequence=<id>            replay a Serenity Mode script, e.g. cascade-10, rush, fever,
+ *                            b2b or perfect-clear. eventAge is measured from the first lock.
  *   demo=1                   live only: play a looping gameplay script
- *   visitor=<sortie>         fly a sortie of the skyfarers (far: lane, convoy, ark; mid: flyby,
- *                            orbit, chase, glide, haul, string; hero: skim, loop, ray, hang, rite,
+ *   visitor=<sortie>         fly a sortie (far: lane, convoy, ark, flotilla; mid: flyby, braid,
+ *                            scissors, orbit, chase, glide, haul, string; hero: skim, loop, ray,
+ *                            spire, hang, rite, tack, switchback,
  *                            trio, dock, saucer, halcyon, orbs, capsule; the board's: salute, crown):
  *                            with t=, show it visitorAge=<s> into its flight; live, fly it again and
  *                            again. visitorSeed=<n> draws its numbers (side, height, formation...)
@@ -42,6 +45,9 @@ import { HalcyonApexWorld } from '../../themes/halcyon-apex/halcyon-apex-world.j
 import { HalcyonApexPost, POST_LOOK } from '../../themes/halcyon-apex/halcyon-apex-post.js';
 import { readLayoutRects } from '../../themes/halcyon-apex/halcyon-apex-composition.js';
 import { makeSortie } from '../../themes/halcyon-apex/halcyon-apex-flight.js';
+import { HalcyonApexDirector } from '../../themes/halcyon-apex/halcyon-apex-director.js';
+import { HALCYON_APEX_TETROMINOS } from '../../themes/halcyon-apex/halcyon-apex-tetrominos.js';
+import { buildEffect, createEffectContext } from '../../ui/serenity-mode/serenity-effects.js';
 
 export const meta = {
     id: 'halcyon-apex',
@@ -94,7 +100,7 @@ function mountBoardOverlay(withHud) {
 }
 
 /** The game's piece colours (halcyon-apex-tetrominos.js). */
-const PIECE_COLORS = ['#f4c95d', '#2fd9be', '#f08aa0', '#a98cf2', '#8fcf5b', '#e0723f', '#4a8fe6'];
+const PIECE_COLORS = [...'IOTSZJL'].map((key) => HALCYON_APEX_TETROMINOS.colors[key]);
 
 /** A looping script of locks and clears for the live demo (seconds into the loop). */
 const DEMO_LOOP = 34;
@@ -153,7 +159,9 @@ export function create({
     const zoomShip = zoomParam.startsWith('ship');
     const zoom = zoomParam ? zoomParam.split(',').map((s) => Number.parseFloat(s)) : null;
     const size = new THREE.Vector2(1, 1);
+    let lastSeek = null;
     const syncViewport = () => {
+        lastSeek = null;
         const aspect = window.innerWidth / Math.max(1, window.innerHeight);
         camera.aspect = aspect;
         camera.updateProjectionMatrix();
@@ -172,9 +180,7 @@ export function create({
     const pushPost = (time) => {
         post?.update({ ...world.getPostState(), time });
     };
-    const frame = (time, delta) => {
-        world.updateCamera(camera, sim(time, delta));
-        world.update(sim(time, delta), camera);
+    const captureLens = () => {
         if (iconPose) {
             camera.fov = num(params, 'iconFov', 40);
             camera.position.x += num(params, 'iconX', 0);
@@ -199,6 +205,11 @@ export function create({
             camera.updateMatrixWorld();
         }
     };
+    const frame = (time, delta) => {
+        world.updateCamera(camera, sim(time, delta));
+        world.update(sim(time, delta), camera);
+        captureLens();
+    };
     const stepTo = (from, to, dt) => {
         const steps = Math.max(1, Math.round((to - from) / dt));
         const h = (to - from) / steps;
@@ -206,6 +217,20 @@ export function create({
     };
 
     const eventName = params.get('event');
+    const script = buildEffect(params.get('sequence'), createEffectContext({
+        colorFor: (key) => HALCYON_APEX_TETROMINOS.colors[key],
+    }));
+    // Replay the real payloads through the same frame folds, without emitting on the game's bus.
+    const director = script && new HalcyonApexDirector({
+        sink: {
+            lock: (c) => world.onLock(c),
+            clear: (c) => world.onClear(c),
+            combo: (n) => world.onCombo(n),
+            spin: (c) => world.onSpin(c),
+            crown: () => world.onCrown(),
+            levelUp: (n) => world.levelUp(n),
+        },
+    });
     const eventAge = num(params, 'eventAge', 0.4);
     const holdCombo = Math.max(0, Math.round(num(params, 'combo', 0)));
     const level = Math.max(1, Math.round(num(params, 'level', 1)));
@@ -225,6 +250,7 @@ export function create({
         } else if (eventName === 'clear') world.onClear({ rows: bottom(lines), lines });
         else if (eventName === 'quad') world.onClear({ rows: bottom(4), lines: 4 });
         else if (eventName === 'twist') world.onClear({ rows: bottom(2), lines: 2, twist: true });
+        else if (eventName === 'spin') world.onSpin();
         else if (eventName === 'perfect') world.onClear({ rows: bottom(4), lines: 4, perfect: true });
         else if (eventName === 'levelUp') world.levelUp(num(params, 'eventLevel', level + 1));
     };
@@ -236,7 +262,7 @@ export function create({
     let visitorNext = 1;
 
     const seekTo = (time) => {
-        const lead = (eventName ? eventAge : 0) + 9 + warmLocks * 0.5;
+        const lead = (eventName || script ? eventAge : 0) + 9 + warmLocks * 0.5;
         const start = Math.max(0, time - lead);
         world.seek(start);
         if (visitorRoute) world.callVisitor(visitorName, time - visitorAge, visitorSeed);
@@ -256,9 +282,26 @@ export function create({
                 hardDrop: i % 4 === 3,
             });
         }
-        const eventTime = eventName ? time - eventAge : time;
+        const eventTime = eventName || script ? Math.max(cursor, time - eventAge) : time;
         if (eventTime > cursor) stepTo(cursor, eventTime, 0.1);
-        if (eventName) {
+        if (script) {
+            director.reset();
+            cursor = eventTime;
+            for (let i = 0; i < script.length;) {
+                const ms = script[i].at;
+                const at = eventTime + ms / 1000;
+                if (at > time) break;
+                if (at > cursor) stepTo(cursor, at, 1 / 60);
+                do {
+                    const { type, payload } = script[i++];
+                    const handler = type === 'b2b' ? 'onB2B' : `on${type[0].toUpperCase()}${type.slice(1)}`;
+                    director[handler](payload);
+                } while (script[i]?.at === ms);
+                director.flush();
+                cursor = at;
+            }
+            if (cursor < time) stepTo(cursor, time, 1 / 60);
+        } else if (eventName) {
             fireEvent();
             stepTo(eventTime, time, 1 / 120);
         }
@@ -301,6 +344,7 @@ export function create({
             world.updateCamera(cam, sim(time, 0));
         },
         update(time, dt) {
+            lastSeek = null;
             if (demo) runDemo(time);
             if (visitorRoute && time >= visitorNext) {
                 world.callVisitor(visitorName, time, visitorSeed);
@@ -310,7 +354,14 @@ export function create({
             pushPost(time);
         },
         seek(time) {
+            // The playground calls seek on every fixed tick. Avoid re-simulating an entire
+            // chain per frame, but still reapply the capture lens after its camera callback.
+            if (lastSeek === time) {
+                captureLens();
+                return;
+            }
             seekTo(time);
+            lastSeek = time;
         },
         render() {
             if (post) post.render();

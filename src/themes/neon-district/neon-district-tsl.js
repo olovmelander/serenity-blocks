@@ -218,6 +218,16 @@ export function createDistrictUniforms(textures) {
         /** A passer-by's light: (world z, strength, reach along the street, world x) and its colour. */
         pass: uniform(new THREE.Vector4(0, 0, 8, 0)),
         passC: uniform(new THREE.Vector3(1, 1, 1)),
+        // Each side has its own moving wash of light, shared by windows, metal,
+        // airborne rain and water. Activity gates flicker and fast sign animation.
+        west: uniform(new THREE.Vector3()),
+        east: uniform(new THREE.Vector3()),
+        drift: uniform(0),
+        activity: uniform(1),
+        flight: uniform(0),
+        // The brighter dragon's pool of light travels under the swarm.
+        wake: uniform(new THREE.Vector4()),
+        wakeColor: uniform(new THREE.Vector3()),
         /**
          * Clocks that integrate a changing pace (seconds at the resting pace), so speeding up
          * never jumps anything: the rain's fall (and the puddles' rings), the flying traffic, and
@@ -271,7 +281,11 @@ export function ndGlow(u, p) {
     const dz = p.z.sub(u.pass.x).div(u.pass.z);
     const dx = p.x.sub(u.pass.w).mul(1 / 9);
     const passing = u.passC.mul(u.pass.y).mul(exp(dz.mul(dz).add(dx.mul(dx)).negate()));
-    return texture(u.glowTex, vec2(s, t)).rgb.mul(u.neon).add(passing);
+    const wash = mix(u.west, u.east, t.sub(0.25).mul(2.0));
+    const pool = p.z.mul(0.18).add(u.drift).add(p.x.mul(0.23)).sin()
+        .mul(0.32)
+        .add(0.68);
+    return texture(u.glowTex, vec2(s, t)).rgb.mul(u.neon).add(passing).add(wash.mul(pool));
 }
 
 /** Fraction of light lost between the camera and a point `dist` away at height `y`. */
@@ -345,7 +359,8 @@ export function ndClearLight(u, z) {
     }
     // Afterglows stack while waves overlap, up to a district fully lit (never past it: the
     // halos in the haze scale with it, and a cascade must not turn the street to milk).
-    return vec4(front, min(glow.add(u.clearGlow), 1.4));
+    // Adjacent fronts keep their hue even if a cascade catches the one before it.
+    return vec4(front.div(ndMax3(front).mul(0.45).add(1.0)), min(glow.add(u.clearGlow), 1.4));
 }
 
 // ── Materials and geometry ──────────────────────────────────────────────────────

@@ -107,6 +107,8 @@ import {
     createBeacons, createBursts, createRowBeams, createSparks, createWisps,
 } from './halcyon-apex-fx.js';
 import { createVisitors } from './halcyon-apex-visitors.js';
+import { createOrbits } from './halcyon-apex-orbits.js';
+import { flashScale } from '../../utils/photosensitivity.js';
 import {
     boardFor, boardPoint, cardUnion, fallbackLayout,
 } from './halcyon-apex-composition.js';
@@ -171,7 +173,7 @@ const OVERDRIVE_CEILING = 2.0;
 const PARTS = [
     'sky', 'ranges', 'islets', 'flora', 'water', 'site', 'siteLey', 'dial', 'dialLey', 'crystals', 'halos',
     'upfall', 'beads', 'motes', 'birds', 'visitors', 'visitorTrails', 'visitorLights', 'sparks', 'beacons', 'bursts', 'wisps',
-    'beams',
+    'beams', 'orbits',
 ];
 
 export class HalcyonApexWorld {
@@ -217,11 +219,20 @@ export class HalcyonApexWorld {
         this.wisps = null;
         this.beams = null;
         this.beacons = null;
+        this.orbits = null;
         this.birds = null;
         /** The skyfarers: the craft the sanctuary's light draws (halcyon-apex-visitors.js). */
         this.visitors = null;
         this._visitorFrame = {
-            yaw: 0, upright: 0, eye: REST_RIG.height, halcyonTop: [0, 0, 0], halcyon: [0, 0, 0], apex: [0, 0, 0], palette: null, reduced: false,
+            trafficSeed: capture ? 0 : Math.floor(Math.random() * 0x100000000),
+            yaw: 0,
+            upright: 0,
+            eye: REST_RIG.height,
+            halcyonTop: [0, 0, 0],
+            halcyon: [0, 0, 0],
+            apex: [0, 0, 0],
+            palette: null,
+            reduced: false,
         };
         this._eye = [0, REST_RIG.height, 0];
         /** What a craft does to the sanctuary: spray where it skims, rings where it hangs, light it brings. */
@@ -303,6 +314,7 @@ export class HalcyonApexWorld {
         this.hushDepth = 1;
         /** When the last salute was called (one at a time). */
         this.saluteAt = -100;
+        this.crossingAt = -100;
         this.lockCursor = 0;
         /**
          * What the Apex [0] and the Halcyon [1] hold (what they show, including what is still
@@ -337,6 +349,7 @@ export class HalcyonApexWorld {
         this.wisps?.reset();
         this.beams?.reset();
         this.beacons?.reset();
+        this.orbits?.reset();
         this.birds?.reset();
         this.visitors?.reset();
         if (this.u) {
@@ -347,6 +360,8 @@ export class HalcyonApexWorld {
             this.u.beacon.value.set(0, 0, 0, 0);
             this.u.burst.value.set(-100, 0, -100, 0);
             this.u.iris.value.set(-100, 0);
+            this.u.vortex.value.set(0, 0, -100, 0);
+            this.u.tempo.value.set(0, 0);
         }
     }
 
@@ -438,6 +453,8 @@ export class HalcyonApexWorld {
         this.beacons = createBeacons(u);
         this.addPart('beacons', this.beacons);
         this.addPart('bursts', createBursts(u));
+        this.orbits = createOrbits(u);
+        this.addPart('orbits', this.orbits);
         this.wisps = createWisps(u);
         this.addPart('wisps', this.wisps, { reflected: false });
         this.beams = createRowBeams(u);
@@ -764,7 +781,7 @@ export class HalcyonApexWorld {
         const t = sim.time;
         const calm = this.reducedMotion ? 0 : 1;
         const comp = compositionFor(this.aspect);
-        const fov = fovForAspect(this.aspect) - this.kick * 0.7 * calm;
+        const fov = fovForAspect(this.aspect) - this.kick * 0.36 * calm;
         if (camera.fov !== fov || camera.near !== REST_RIG.near || camera.far !== REST_RIG.far) {
             camera.fov = fov;
             camera.near = REST_RIG.near;
@@ -1143,21 +1160,29 @@ export class HalcyonApexWorld {
         const chain = Math.max(1, Math.round(Number(combo) || 1));
         const steps = Math.min(LIFT_MAX, chain - 1);
         const p = this._palette;
-        // One line answers in the ley's light, two in the crystal's, three in both at once.
+        // A single takes the ley colour, a double lapis and a triple rose.
         // A back-to-back burns in sunfire like a four-line clear: the second difficult clear is
         // gold whatever it cleared.
         const fire = quad || back;
         let rgb;
         if (fire) rgb = [...SUNFIRE];
+        else if (twist) rgb = [0.79, 0.22, 1.0];
+        else if (deeper >= 6) rgb = [1.0, 0.48, 0.09];
+        else if (deeper >= 3) rgb = [0.65, 0.27, 1.0];
+        else if (deeper > 0) rgb = [0.12, 0.69, 1.0];
         else if (n === 1) rgb = [...p.ley];
-        else if (n === 2) rgb = [0, 1, 2].map((c) => p.crystal[c] * 0.7 + p.glow[c] * 0.45);
-        else rgb = [0, 1, 2].map((c) => p.ley[c] * 0.6 + p.glow[c] * 0.6 + 0.15);
+        else if (n === 2) rgb = [0.24, 0.46, 1.0];
+        else rgb = [1.0, 0.23, 0.57];
         const peak = Math.max(rgb[0], rgb[1], rgb[2], 1e-4);
         rgb = rgb.map((c) => (c / peak) * 0.92 + 0.08);
         // Deeper waves (a cascade's later ones) and longer chains run stronger, in their own colour.
         const strength = Math.min(1.5, 0.62 + 0.14 * n + (quad ? 0.25 : 0) + 0.07 * deeper + 0.02 * steps
             + (back ? 0.1 : 0));
         const birth = quad ? this.time + HUSH_HOLD : this.time;
+        this.orbits.play(quad ? 'quad' : ['single', 'double', 'triple'][n - 1], birth);
+        if (deeper > 0) this.orbits.play('wave', birth, deeper + 1);
+        if (back) this.orbits.play('back', birth);
+        if (twist) this.orbits.play('twist', birth);
 
         // ── The wave leaves the foot of the board ──
         const board = boardFor(this.layout, player);
@@ -1235,6 +1260,13 @@ export class HalcyonApexWorld {
         if (deeper > 0) {
             const strong = Math.min(0.8, 0.35 + 0.1 * deeper);
             this.ring(heart.x, heart.z, birth, strong, p.ley, Math.min(1.6, 0.6 + 0.15 * deeper));
+            // Send two pairs from beyond the edges as a cascade builds. They
+            // cross as the last crests of a long cascade leave the water.
+            if (deeper >= 5 && !quad && !this.reducedMotion && this.time - this.crossingAt > 12
+                && !this.visitors?.state.sorties.includes('scissors')) {
+                this.crossingAt = this.time;
+                this.callVisitor('scissors', birth - 1.85, 0x293d + this.counts.clears);
+            }
         }
 
         // ── The cleared rows leave the card as blades of light ──
@@ -1301,6 +1333,7 @@ export class HalcyonApexWorld {
         if (twist) {
             // Everything that floats turns on its axis.
             this.twist = Math.max(this.twist, 1);
+            uniforms.vortex.value.set(heart.x, heart.z, birth, this.reducedMotion ? 0.28 : 1);
             this.stir = Math.max(this.stir, 0.9);
             this.ring(heart.x, heart.z, this.time, 0.9, rgb, 0.7);
             this.ring(heart.x, heart.z, this.time + 0.16, 0.7, rgb, 0.45);
@@ -1394,6 +1427,8 @@ export class HalcyonApexWorld {
             ? this.screenToLagoon(screen.x, Math.max(screen.y, 0.72))
             : this.screenToLagoon(board ? (board.x0 + board.x1) * 0.5 : 0.5, board ? Math.max(board.y1, 0.74) : 0.94);
         this.twist = Math.max(this.twist, 0.55);
+        this.u.vortex.value.set(heart.x, heart.z, this.time, this.reducedMotion ? 0.18 : 0.55);
+        this.orbits.play('twist', this.time);
         this.stir = Math.max(this.stir, 0.45);
         this.ring(heart.x, heart.z, this.time, 0.7, this._palette.ley, 0.55);
         this.whirl(this.time, this._palette.ley, 0.6);
@@ -1439,6 +1474,7 @@ export class HalcyonApexWorld {
             this.strike(0, 0.14, this.time);
             if (this.u) this.shockRing(this.time, 0.4);
             this.gameplay.levelUp(this.time);
+            this.orbits?.play('level', this.time);
             // The hour turns in a breath: the clouds race as in a time-lapse, both ley lines run
             // a pulse of the new hour's light their whole length, and a flight comes over to see.
             if (!this.reducedMotion) this.rush = 1;
@@ -1597,7 +1633,10 @@ export class HalcyonApexWorld {
         }
         // The hush: as deep as play was cold when the four-line clear came.
         const hush = t < this.hushUntil ? this.hushDepth : 0;
-        const breathTarget = hush > 0 ? 1 - 0.85 * hush : 1 - this.dip;
+        const response = flashScale();
+        u.flashScale.value = response;
+        u.tempo.value.set(awake, fever);
+        const breathTarget = 1 - response * (hush > 0 ? 0.74 * hush : this.dip);
         this.breath += (breathTarget - this.breath) * approach(hush > 0 ? 40 : 14, dt);
         if (dt === 0) this.breath = breathTarget;
         this.applyPalette(approach(0.8, dt));
@@ -1612,7 +1651,7 @@ export class HalcyonApexWorld {
         this.cloudDrift += dt * motion * (1 + (power * 2.5 + stir * 3 + surge * 5 + awake * 1.2 + fever * 2.5 + this.rush * 70) * still);
         this.spin += dt * motion
             * (0.22 + (power * 1.5 + stir * 0.8 + surge * 3 + this.twist * 7 + awake * 0.5 + fever * 1.1) * still);
-        this.beadLift += dt * motion * (0.6 + power * 2.6 + surge * 4 + stir * 0.8 + awake * 1.2 + fever * 2.2);
+        this.beadLift += dt * motion * (0.6 + power * 1.5 + surge * 1.9 + stir * 0.5 + awake * 0.6 + fever);
         this.placeCrystals(dt);
         // The flock climbs and widens its circle while play runs hot.
         this.birds?.update(t, dt, (0.3 * smooth(0.5, 0.9, level) + 0.5 * fever) * (this.reducedMotion ? 0.3 : 1));
@@ -1668,6 +1707,7 @@ export class HalcyonApexWorld {
         u.breath.value = this.breath;
         u.cloudDrift.value = this.cloudDrift;
         u.spin.value = this.spin;
+        this.orbits.update(t, power, fever, this.reducedMotion);
         u.beadLift.value = this.beadLift;
         u.held.value.set(this.held[0], this.held[1], 0, 0);
         // What the great crystals hold shows in the pieces' colours; as play runs hot it leans to
@@ -1706,10 +1746,10 @@ export class HalcyonApexWorld {
         // lights, not more glare round the sun.
         // In a fever the darks deepen (the zenith, the clouds' shade, the deep water), so the
         // sanctuary's own lights carry the colour.
-        plain('sun', u.sun, 1 + this.power * 0.12);
-        plain('zenith', u.zenith, 1 - 0.4 * fever);
-        plain('horizon', u.horizon, 1 + this.power * 0.1);
-        plain('glow', u.glow, 1 + this.power * 0.25 + Math.min(this.stir, 0.5) * 0.1);
+        plain('sun', u.sun);
+        plain('zenith', u.zenith, 1 - 0.2 * fever);
+        plain('horizon', u.horizon, 1 - 0.1 * awake);
+        plain('glow', u.glow, 0.9 - 0.14 * awake);
         plain('rose', u.rose, 1 - 0.2 * fever);
         plain('cloud', u.cloud);
         plain('cloudShade', u.cloudShade, 1 - 0.25 * fever);
@@ -1745,7 +1785,7 @@ export class HalcyonApexWorld {
         const blaze = softCeiling(blazeA + blazeB * HALCYON_PILLAR[0], 1, 2);
         const post = this._post;
         post.flash = this.flash;
-        post.kick = this.kick;
+        post.kick = this.kick * still;
         // The sun's shafts thin as play runs hot and while the overdrive burns: at the payoff the
         // light is the pillars' and the rings', carried where they stand, never a veil of glare
         // dragged across the frame.
@@ -1835,6 +1875,7 @@ export class HalcyonApexWorld {
         this.birds = null;
         this.visitors = null;
         this.u = null;
+        this.orbits = null;
         this._camera = null;
     }
 }

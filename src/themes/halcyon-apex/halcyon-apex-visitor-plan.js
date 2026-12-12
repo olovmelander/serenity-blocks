@@ -6,10 +6,11 @@
  * run time). This module unpacks them into one vertex buffer, each kind a contiguous range, and
  * names what each vertex is made of, where each hull's lamps sit and where its engines burn.
  *
- *   saucer   a chrome disc, 15 m      swift    a courier dart, 17 m, crescent wings
+ *   saucer   a chrome disc, 15 m      swift    a courier dart, 21 m, crescent wings
  *   manta    a dark flying wing, 44 m barge    a hauler with a cargo of crystals, 34 m
  *   ark      a ship under sails, 233 m hoop    a ring that carries a crystal, 20 m
- *   capsule  a plain white capsule    orb      a ball of light
+ *   capsule  a glass gondola          orb      a ball of light
+ *   kite     a solar clipper with four sails, 27 m
  *
  * How they fly is halcyon-apex-flight.js; how they are drawn, halcyon-apex-visitors.js.
  */
@@ -25,7 +26,7 @@ export const VISITOR_KIND = Object.freeze(Object.fromEntries(VISITOR_KINDS.map((
  * surfaces, the lamp group (0 | 1) for lamps.
  */
 export const SURFACE = Object.freeze({
-    chrome: 0, satin: 1, matte: 2, glass: 3, lamp: 4, orb: 5, pearl: 6, engine: 7, trim: 8, crystal: 9,
+    chrome: 0, satin: 1, matte: 2, glass: 3, lamp: 4, orb: 5, pearl: 6, engine: 7, trim: 8, crystal: 9, gold: 10,
 });
 
 /** Lamp sprites the sky may show at once. */

@@ -2,14 +2,14 @@
  * Halcyon Apex — how the skyfarers fly (CPU only, three-free).
  *
  * The sanctuary's light draws craft from elsewhere, and the sky over it is never empty for long.
- * Three streams of traffic run at once, each a pure function of the world clock (so a seek shows
- * the same sky a replay does):
+ * Three traffic streams follow the world clock and a per-visit seed. A capture
+ * pins that seed so seeking and replaying show the same sky.
  *
  *   far    high and a kilometre or two out: couriers drawing thin trails across the dawn, convoys
- *          of barges nose to tail, the ark under its sails with an escort about it
+ *          of barges nose to tail, a flotilla of clippers, an ark with its escorts
  *   mid    a few hundred metres off: formations crossing, a flight circling the Apex, two swifts
  *          chasing each other through a weave, mantas gliding, a string of orbs running the
- *          causeway
+ *          causeway, pairs crossing and couriers spiralling round a solar clipper
  *   hero   close enough to fill a hand's width of sky: swifts skimming the lagoon and pulling
  *          straight up out of it, a loop over the pyramid, a manta's long pass with its lamps
  *          lit, a ring-ship come to commune with a great crystal, three saucers turning round
@@ -33,7 +33,7 @@
  */
 
 import {
-    DEG, SITE, TAU, clamp01, lerp, mulberry32, smooth,
+    DEG, SITE, SUNFIRE, TAU, clamp01, lerp, mulberry32, smooth,
 } from './halcyon-apex-core.js';
 
 /** Hulls the sky can hold at once (the renderer's instance table). */
@@ -270,6 +270,7 @@ function keyYaw(keys, age) {
 /** How each hull kind carries itself. */
 const ATTITUDE = Object.freeze({
     swift: { mode: 'aero', bank: 1, pitch: 90 },
+    kite: { mode: 'aero', bank: 0.62, pitch: 58 },
     manta: { mode: 'aero', bank: 0.5, pitch: 24 },
     barge: { mode: 'aero', bank: 0.16, pitch: 12 },
     ark: { mode: 'aero', bank: 0.05, pitch: 6 },
@@ -398,8 +399,19 @@ export class Flight {
             const ux = -rz * f[1];
             const uy = rz * f[0] - rx * f[2];
             const uz = rx * f[1];
-            const right = ship.right || 0;
-            const up = ship.up || 0;
+            let right = ship.right || 0;
+            let up = ship.up || 0;
+            // Rotate the escort's slots in the plane normal to the course. The
+            // spacing survives the crossover and the same curve drives the wake.
+            if (sortie.twine) {
+                const { from, to, turns } = sortie.twine;
+                const angle = TAU * turns * smooth(from, to, t);
+                const c = Math.cos(angle);
+                const s = Math.sin(angle);
+                const x = right * c - up * s;
+                up = up * c + right * s;
+                right = x;
+            }
             const back = ship.back || 0;
             ox = rx * right + ux * up - f[0] * back;
             oy = uy * up - f[1] * back;
@@ -425,6 +437,12 @@ export class Flight {
         out[0] += ox;
         out[1] += oy;
         out[2] += oz;
+        if (ship.opposite) {
+            // The returning pair pass behind the first, reflected about the view axis.
+            const across = out[0] * cy - out[2] * sy;
+            out[0] -= 2 * across * cy + ship.opposite * sy;
+            out[2] += 2 * across * sy - ship.opposite * cy;
+        }
         if (sortie.breakAt !== undefined && ship.exit) {
             // The break: each ship peels off its own way, gathering speed.
             const s = Math.max(0, age - sortie.breakAt - (ship.breakLag || 0));
@@ -692,6 +710,9 @@ export function formation(shape, count, gap) {
 }
 
 const FORMATIONS = ['vee', 'echelon', 'abreast', 'astern', 'diamond', 'stack'];
+const COPPER = Object.freeze([1, 0.43, 0.16]);
+const ICE = Object.freeze([0.13, 0.74, 1]);
+const ORCHID = Object.freeze([0.78, 0.33, 1]);
 
 // ── The sorties ─────────────────────────────────────────────────────────────────
 
@@ -816,7 +837,101 @@ const SORTIES = {
     },
 
     // ── mid ──
-    /** A formation crossing a few hundred metres off, bending round the sanctuary as it goes. */
+    // Two couriers spiral around a clipper. Their spacing and bank follow the curve.
+    braid(rand) {
+        const side = pick(rand, [-1, 1]);
+        const height = between(rand, 114, 132);
+        const keys = timedKeys([
+            over(-61 * side, height + 12, 530),
+            over(-32 * side, height + 39, 382),
+            over(-6 * side, height, 342),
+            { ...over(27 * side, height + 45, 406), speed: between(rand, 72, 90) },
+            { ...over(56 * side, height + 45, 600), speed: between(rand, 96, 130) },
+        ], between(rand, 48, 68));
+        const gap = between(rand, 31, 38);
+        return finish({
+            name: 'braid',
+            stream: 'mid',
+            kind: 'kite',
+            keys,
+            ships: [
+                { tint: COPPER },
+                {
+                    kind: 'swift', right: gap, back: 14, tint: ICE,
+                },
+                {
+                    kind: 'swift', right: -gap, back: 14, tint: ORCHID,
+                },
+            ],
+            twine: { from: keys[1].t - 1.8, to: keys[3].t + 1.4, turns: side * pick(rand, [1, 1.5]) },
+            trail: {
+                seconds: 3.8, width: 1.85, gain: 1.1, vapour: 0.2,
+            },
+        });
+    },
+
+    // Two pairs meet on separate depth lanes, roll in opposite directions and
+    // pull away. The path dips into the space between the two great crystals.
+    scissors(rand) {
+        const d = between(rand, 139, 151);
+        const side = pick(rand, [-1, 1]);
+        const keys = timedKeys([
+            over(-65 * side, 142, 252),
+            over(-36 * side, 55, d + 15),
+            { ...over(0, between(rand, 27, 38), d), speed: between(rand, 68, 78) },
+            { ...over(36 * side, 55, d + 15), speed: 68 },
+            over(65 * side, 142, 252),
+        ], between(rand, 46, 53));
+        const lag = between(rand, 0.36, 0.53);
+        return finish({
+            name: 'scissors',
+            stream: 'mid',
+            kind: 'swift',
+            keys,
+            scale: 0.96,
+            ships: [{ tint: ICE }, { lag, up: 9, tint: ICE }, { opposite: 34, tint: COPPER, rollSign: -1 },
+                {
+                    opposite: 34, lag, up: 9, tint: COPPER, rollSign: -1,
+                }],
+            rolls: [{
+                at: keys[2].t + 0.4, span: 1.35, turns: side, stagger: 0.09,
+            }],
+            trail: {
+                seconds: 2.45, width: 1.28, gain: 1.18, vapour: 0.18,
+            },
+        });
+    },
+
+    // A slow group of solar clippers. The distant procession changes from
+    // abreast to a staircase as the sun catches the undersides of the sails.
+    flotilla(rand) {
+        const d = between(rand, 710, 945);
+        const side = pick(rand, [-1, 1]);
+        const y = between(rand, 0.27, 0.32) * d;
+        const keys = timedKeys([
+            { x: -1.32 * d * side, y, z: -d },
+            { x: -0.5 * d * side, y: y * 0.95, z: -d * 0.92 },
+            { x: 0.32 * d * side, y: y * 1.23, z: -d * 1.07 },
+            { x: 1.3 * d * side, y: y * 1.18, z: -d },
+        ], between(rand, 79, 104));
+        return finish({
+            name: 'flotilla',
+            stream: 'far',
+            kind: 'kite',
+            keys,
+            calm: true,
+            ships: formation('vee', 3, between(rand, 65, 87)),
+            scale: 1.9,
+            twine: { from: keys[1].t - 2, to: keys[2].t + 2, turns: side * 0.16 },
+            tint: 'sun',
+            fadeIn: 2.8,
+            fadeOut: 2.8,
+            trail: {
+                seconds: 3.6, width: 2.4, gain: 0.45, vapour: 0.45,
+            },
+        });
+    },
+
     flyby(rand) {
         const side = rand() < 0.5 ? 1 : -1;
         // By height, not elevation: over the pyramid's top and the Apex wherever it crosses them.
@@ -1004,6 +1119,66 @@ const SORTIES = {
      * Swifts low over the lagoon, straight at the viewer: out of the distance beside the card,
      * skimming the water in a plume of spray, and past the viewer's shoulder.
      */
+    // The clipper drops out of the high cloud, slows across the pyramid's
+    // face with its sails banked towards us, then climbs into the clear.
+    tack(rand) {
+        const d = between(rand, 115, 140);
+        const side = pick(rand, [-1, 1]);
+        const places = [seen(-65, 27, 390), seen(-38, 17, d * 1.4),
+            seen(-22, between(rand, 10.5, 14), d), seen(-3, 17, d * 1.2),
+            seen(26, 23, d * 1.63), seen(60, 32, 490)];
+        if (side < 0) places.reverse();
+        places.forEach((place, i) => {
+            place.speed = [0, 81, 37, 26, 45, 96][i] * between(rand, 0.87, 1.14);
+        });
+        return finish({
+            name: 'tack',
+            stream: 'hero',
+            kind: 'kite',
+            keys: timedKeys(places, 55),
+            ships: [{ tint: pick(rand, [COPPER, ICE, ORCHID]) }],
+            calm: true,
+            trail: {
+                seconds: 2.1, width: 1.8, gain: 0.88, vapour: 0.12,
+            },
+        });
+    },
+
+    // A fast approach into a climbing hairpin, with a second courier following
+    // the same banking turn a beat later. Both exit on the side they entered.
+    switchback(rand) {
+        const x = between(rand, -62, -47);
+        const r = between(rand, 20, 26);
+        const z = -between(rand, 110, 125);
+        const places = [{ x: -340, y: 62, z: -190 }, { x: x - 68, y: 17, z: z - r }];
+        for (let j = 0; j <= 8; j++) {
+            const a = (j * Math.PI) / 8;
+            places.push({
+                x: x + Math.sin(a) * r, y: 18 + j * 3.5, z: z - Math.cos(a) * r, speed: 31,
+            });
+        }
+        places.push({
+            x: x - 64, y: 58, z: z + r, speed: 56,
+        }, {
+            x: -390, y: 150, z: -160, speed: 125,
+        });
+        const keys = timedKeys(places, between(rand, 65, 82));
+        return finish({
+            name: 'switchback',
+            stream: 'hero',
+            kind: 'swift',
+            keys,
+            scale: 0.86,
+            ships: [{ tint: ICE }, { lag: between(rand, 0.95, 1.3), tint: COPPER }],
+            rolls: [{
+                at: keys[9].t, span: 1.25, turns: -1, stagger: 1.1,
+            }],
+            trail: {
+                seconds: 1.9, width: 1.16, gain: 0.98, vapour: 0.19,
+            },
+        });
+    },
+
     skim(rand) {
         const count = whole(rand, 2, 3);
         // Over the pyramid's top, down its face in a dive, flat over the water where the lagoon
@@ -1132,7 +1307,7 @@ const SORTIES = {
         });
     },
     /** The manta that stops: in from the right, high over the HUD, it hangs, turns a third of a turn, lifts away. */
-    hang() {
+    hang(rand) {
         return finish({
             name: 'hang',
             kind: 'manta',
@@ -1143,7 +1318,7 @@ const SORTIES = {
                     t: 0, x: 540, y: 150, z: -330, yaw: 180,
                 },
                 {
-                    t: 7.5, x: 125, y: 132, z: -300, stop: true, yaw: 180,
+                    t: 7.5, x: between(rand, 115, 150), y: between(rand, 118, 138), z: -300, stop: true, yaw: 180,
                 },
                 {
                     t: 12.5, x: 118, y: 134, z: -298, stop: true, yaw: 300,
@@ -1238,7 +1413,7 @@ const SORTIES = {
         });
     },
     /** A barge comes to the causeway and unloads: it hangs low over the deck while its cargo of light pours out. */
-    dock() {
+    dock(rand) {
         return finish({
             name: 'dock',
             kind: 'barge',
@@ -1249,7 +1424,7 @@ const SORTIES = {
                     t: 0, az: -58, el: 17, d: 520, yaw: -24,
                 },
                 {
-                    t: 6.5, az: -38, el: 12, d: 176, yaw: -20,
+                    t: 6.5, az: between(rand, -40, -34), el: between(rand, 10, 15), d: 176, yaw: -20,
                 },
                 {
                     t: 11.0, az: -25.5, el: 6.8, d: 132, stop: true, yaw: -6,
@@ -1275,7 +1450,7 @@ const SORTIES = {
         });
     },
     /** The saucer: over the pyramid's shoulder, down across its face to skim the lagoon, up to hang on the right, gone. */
-    saucer() {
+    saucer(rand) {
         return finish({
             name: 'saucer',
             kind: 'saucer',
@@ -1288,7 +1463,7 @@ const SORTIES = {
                     t: 3, az: -36, el: 22, d: 200,
                 },
                 {
-                    t: 6, az: -24, el: 6, d: 120,
+                    t: 6, az: between(rand, -31, -22), el: between(rand, 4, 9), d: between(rand, 101, 138),
                 },
                 {
                     t: 8.4, az: -6, el: 7, d: 140,
@@ -1314,7 +1489,7 @@ const SORTIES = {
         });
     },
     /** A saucer that comes down out of the sky to the Halcyon, hangs over the diamond and lays a pale beam on it. */
-    halcyon() {
+    halcyon(rand) {
         return finish({
             name: 'halcyon',
             kind: 'saucer',
@@ -1324,7 +1499,7 @@ const SORTIES = {
                     t: 0, az: 54, el: 30, d: 620,
                 },
                 {
-                    t: 3.6, az: 38, el: 25, d: 320,
+                    t: 3.6, az: between(rand, 23, 45), el: between(rand, 22, 30), d: 320,
                 },
                 {
                     t: 5.6, at: 'halcyonTop', dy: 12, stop: true,
@@ -1347,7 +1522,7 @@ const SORTIES = {
         });
     },
     /** Three orbs that swoop to the water by the causeway, fall into a ring that turns, and scatter. */
-    orbs() {
+    orbs(rand) {
         const exits = [[-0.55, 0.8, -0.25], [0.35, 0.92, -0.2], [-0.15, 0.35, -0.92]];
         return finish({
             name: 'orbs',
@@ -1358,7 +1533,7 @@ const SORTIES = {
                     t: 0, az: -46, el: 30, d: 620,
                 },
                 {
-                    t: 2.8, az: -27, el: 2.6, d: 105, stop: true,
+                    t: 2.8, az: between(rand, -34, -22), el: between(rand, 2.8, 4), d: 105, stop: true,
                 },
                 {
                     t: 7.8, az: -24.5, el: 3.4, d: 110, stop: true,
@@ -1383,15 +1558,15 @@ const SORTIES = {
             },
         });
     },
-    /** A plain white capsule that hops between places in front of the pyramid and leaves straight up. */
-    capsule() {
+    /** A glass capsule that hops between places in front of the pyramid and leaves straight up. */
+    capsule(rand) {
         return finish({
             name: 'capsule',
             kind: 'capsule',
             stream: 'hero',
             keys: [
                 {
-                    t: 0, az: -33, el: 9, d: 150, stop: true, yaw: 8,
+                    t: 0, az: between(rand, -38, -28), el: between(rand, 7, 11), d: 150, stop: true, yaw: 8,
                 },
                 {
                     t: 1.9, az: -33.3, el: 9.2, d: 150, stop: true, yaw: 8,
@@ -1455,13 +1630,19 @@ const SORTIES = {
             },
         ];
         // Bearings the card and the HUD leave open (a wide frame), outermost first.
-        const fan = [-30, 34, -14.5, 24.5, -38, 40, 0];
+        const fan = [-30, 34, -14.5, 24.5, -38, 40, -21];
         const ships = [];
         for (let i = 0; i < count; i++) {
-            const bearing = fan[i];
+            const bearing = fan[i] + between(rand, -1.5, 1.5);
             const k = bearing / 40;
             ships.push({
-                bearing, lag: Math.abs(k) * 0.32, up: -Math.abs(k) * 12, exit: [k * 0.9, 0.2, 0.25], breakLag: 0, rollSign: k < 0 ? -1 : 1,
+                bearing,
+                lag: Math.abs(k) * 0.32,
+                up: -Math.abs(k) * 12,
+                exit: [k * 0.9, 0.2, 0.25],
+                breakLag: Math.abs(k) * 0.18,
+                rollSign: k < 0 ? -1 : 1,
+                tint: count === 7 ? [COPPER, ICE, ORCHID, SUNFIRE, ICE, COPPER, SUNFIRE][i] : undefined,
             });
         }
         return finish({
@@ -1526,16 +1707,31 @@ const SORTIES = {
 /** Every sortie by name (captures and tests fly them on demand). */
 export const SORTIE_NAMES = Object.freeze(Object.keys(SORTIES));
 
-/** The streams: seconds a slot, the share of slots that fly, who flies them, and the longest a sortie lasts. */
+/** Each stream leaves one random slot in every block quiet. Reach covers flights spanning several slots. */
 export const STREAMS = Object.freeze({
     far: Object.freeze({
-        slot: 24, chance: 0.9, reach: 3, seed: 0x7a11, names: ['lane', 'convoy', 'lane', 'lane', 'convoy', 'lane', 'ark', 'lane', 'lane', 'convoy', 'lane', 'lane'],
+        slot: 24,
+        block: 10,
+        reach: 3,
+        seed: 0x7a11,
+        names: ['ark', 'convoy', 'flotilla', 'lane'],
     }),
     mid: Object.freeze({
-        slot: 31, chance: 0.86, reach: 2, seed: 0x3b19, names: ['flyby', 'orbit', 'chase', 'glide', 'haul', 'string'],
+        slot: 26,
+        block: 11,
+        reach: 2,
+        seed: 0x3b19,
+        names: ['flyby', 'orbit', 'chase', 'glide', 'haul', 'string', 'braid', 'scissors'],
     }),
     hero: Object.freeze({
-        slot: 47, chance: 0.9, reach: 2, seed: 0x51ce, names: ['saucer', 'skim', 'ray', 'halcyon', 'loop', 'trio', 'rite', 'spire', 'orbs', 'dock', 'capsule', 'hang'],
+        slot: 37,
+        block: 17,
+        reach: 2,
+        seed: 0x51ce,
+        names: [
+            'saucer', 'skim', 'ray', 'halcyon', 'loop', 'trio', 'rite', 'spire',
+            'orbs', 'dock', 'capsule', 'hang', 'tack', 'switchback',
+        ],
     }),
 });
 
@@ -1543,8 +1739,8 @@ export const STREAMS = Object.freeze({
 const SLOT_MARGIN = 2;
 /** When the first hero of a session flies (seconds of world time), and which. */
 export const FIRST_VISIT = 14;
-const FIRST_HERO = 'skim';
-const FIRST_HERO_CALM = 'ray';
+const OPENING = ['skim', 'tack', 'loop', 'switchback'];
+const OPENING_CALM = ['ray', 'tack'];
 
 /**
  * Build sortie `name` from `seed`: the same name and seed are the same flight.
@@ -1582,8 +1778,20 @@ export function streamNames(stream, reduced = false) {
     return CALM[stream];
 }
 
-/** Which name slot `k` of a stream flies: every name once per cycle, shuffled, never the same twice running. */
-function nameForSlot(stream, k, reduced) {
+// A quiet slot shouldn't use up a route in the shuffle. Compute the number of actual
+// flights before this one directly, even when seeking a long way into a visit.
+function flightNumber(spec, k, seed) {
+    const block = Math.floor(k / spec.block);
+    const random = mulberry32(spec.seed ^ seed ^ Math.imul(block + 2, 0x9e3779b1));
+    // Keep the first slot of each block, so rests never touch and the opening always flies.
+    const rest = spec.block - 1 - Math.floor(random() * (spec.block - 1));
+    const slot = k % spec.block;
+    if (slot === rest) return -1;
+    return k - block - (slot > rest ? 1 : 0);
+}
+
+/** Shuffle unique routes and separate matching names across the boundary of two cycles. */
+function nameForFlight(stream, k, reduced) {
     const names = streamNames(stream, reduced);
     const n = names.length;
     const { seed } = STREAMS[stream];
@@ -1594,10 +1802,7 @@ function nameForSlot(stream, k, reduced) {
         const before = shuffled(n, seed + (cycle - 1) * 7919)[n - 1];
         if (names[before] === names[order[0]]) [order[0], order[1]] = [order[1], order[0]];
     }
-    // The same name twice in a stream's list may still fall side by side: step past it.
-    let name = names[order[k % n]];
-    if (k % n > 0 && name === names[order[(k % n) - 1]]) name = names[order[((k % n) + 1) % n]];
-    return name;
+    return names[order[k % n]];
 }
 
 const SORTIE_CACHE = new Map();
@@ -1608,19 +1813,29 @@ const CACHE_MAX = 48;
  * @param {'far' | 'mid' | 'hero'} stream
  * @param {number} k
  * @param {boolean} [reduced]
+ * @param {number} [seed] Visit seed. Captures use zero.
  */
-export function slotSortie(stream, k, reduced = false) {
+export function slotSortie(stream, k, reduced = false, seed = 0) {
     if (!(k >= 0)) return null;
-    const key = `${stream}:${k}:${reduced ? 1 : 0}`;
+    const key = `${stream}:${k}:${reduced ? 1 : 0}:${seed}`;
     if (SORTIE_CACHE.has(key)) return SORTIE_CACHE.get(key);
     const spec = STREAMS[stream];
-    const slotSeed = (spec.seed ^ Math.imul(k + 1, 0x9e3779b1)) >>> 0;
+    const slotSeed = (spec.seed ^ seed ^ Math.imul(k + 1, 0x9e3779b1)) >>> 0;
     const rand = mulberry32(slotSeed);
     let plan = null;
-    const first = stream === 'hero' && k === 0;
-    if (first || rand() <= spec.chance) {
-        let name = nameForSlot(stream, k, reduced);
-        if (first) name = reduced ? FIRST_HERO_CALM : FIRST_HERO;
+    const flight = flightNumber(spec, k, seed);
+    if (flight >= 0) {
+        const first = stream === 'hero' && flight === 0;
+        let name = nameForFlight(stream, flight + (seed & 0xffff), reduced);
+        if (stream === 'hero' && flight <= 1) {
+            const choices = reduced ? OPENING_CALM : OPENING;
+            const opening = choices[(seed >>> 16) % choices.length];
+            if (first) name = opening;
+            else if (name === opening) {
+                const next = nameForFlight(stream, 2 + (seed & 0xffff), reduced);
+                name = streamNames(stream, reduced).find((s) => s !== opening && s !== next) || next;
+            }
+        }
         const sortie = makeSortie(name, slotSeed ^ 0x5bd1e995);
         // It keeps to its own slot where it fits (one hero at a time); a long one runs on into the next.
         const room = Math.max(0, spec.slot - 2 * SLOT_MARGIN - sortie.duration);
@@ -1637,15 +1852,16 @@ export function slotSortie(stream, k, reduced = false) {
  * @param {number} t
  * @param {boolean} [reduced]
  * @param {object[]} [out]
+ * @param {number} [seed]
  */
-export function sortiesAt(t, reduced = false, out = []) {
+export function sortiesAt(t, reduced = false, out = [], seed = 0) {
     out.length = 0;
     if (!(t >= 0)) return out;
     ['hero', 'mid', 'far'].forEach((stream) => {
         const spec = STREAMS[stream];
         const k = Math.floor(t / spec.slot);
         for (let back = 0; back <= spec.reach; back++) {
-            const plan = slotSortie(stream, k - back, reduced);
+            const plan = slotSortie(stream, k - back, reduced, seed);
             if (!plan) continue;
             const age = t - plan.start;
             if (age < 0 || age > plan.sortie.duration) continue;
