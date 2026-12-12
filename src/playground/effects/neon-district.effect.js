@@ -11,16 +11,18 @@
  *   board=1                  overlay a mock gameplay board + HUD (the solo layout rules); events
  *                            aim at its rects and the post's calm zones read them
  *   statsHud=0               with board=1: board only, no HUD mock
+ *   reducedMotion=1          preview reduced motion and steady lighting
  *   combo=<n>                hold a combo of n (the district's charge)
  *   level=<n>                level n's step on top of the clock's palette
- *   event=lock|drop|clear|quad|twist|perfect|levelUp   fire a gameplay event...
+ *   event=lock|drop|clear|quad|twist|spin|b2b|cascade|perfect|levelUp   fire a gameplay event...
  *   eventAge=<s>             ...and show it <s> seconds later (lines=<n>, row=<r>, u=<0..1>,
  *                            color=<hex>)
  *   eventAt=<s>              ...or fire it at that time on the clock, whatever t is: one page load
  *                            then shows it at any age (__PLAYGROUND__.seek(eventAt + age))
- *   dragon=<recipe>          the flight the next dragon flies: a recipe's name or number
+ *   dragon=<recipe>          choose a flight by recipe name or number
  *                            (neon-district-dragon.js: serpent, spire, ouroboros, skimmer, borer,
- *                            phoenix, leap, vanish, lantern, gyre, eight, comet); dragonSeed=<n>
+ *                            phoenix, leap, vanish, lantern, gyre, eight, comet, alley, waterfall,
+ *                            vault, relay); dragonSeed=<n>
  *                            its seed, dragonScheme=<0..5> its colours, dragonSide=-1|1 its lane.
  *                            getDiagnostics().flights names the flights in the street
  *   dragonCam=<m>            an inspection camera that rides beside the dragon, <m> metres off
@@ -149,6 +151,7 @@ export function create({
         scene, quality, capture: true, renderer, seed: layoutSeed,
     }).build();
     world.bindCamera(camera);
+    world.setReducedMotion(params.get('reducedMotion') === '1');
     world.loadTextures();
     if (WEATHER.some((state) => state.name === params.get('weather'))) world.weatherHold = weatherTime(params.get('weather'));
     // A chosen flight for the dragon.
@@ -300,7 +303,16 @@ export function create({
             });
         } else if (eventName === 'clear') world.onClear({ rows: bottom(lines), lines, combo });
         else if (eventName === 'quad') world.onClear({ rows: bottom(4), lines: 4, combo });
-        else if (eventName === 'twist') {
+        else if (eventName === 'spin') world.onSpin();
+        else if (eventName === 'b2b') {
+            world.onClear({
+                rows: bottom(lines), lines, combo, b2b: true,
+            });
+        } else if (eventName === 'cascade') {
+            world.onClear({
+                rows: bottom(lines), lines, combo, cascade: 3,
+            });
+        } else if (eventName === 'twist') {
             world.onClear({
                 rows: bottom(2), lines: 2, twist: true, combo,
             });

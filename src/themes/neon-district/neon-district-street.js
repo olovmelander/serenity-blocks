@@ -189,7 +189,8 @@ export function createStreet(u, opts = {}) {
             const d = length(o);
             const x = d.sub(radius);
             const env = exp(age.mul(-LOCK_FADE)).mul(step(0.0, age)).mul(A.w);
-            const front = ndBell(x.div(0.9)).add(ndBell(x.add(1.7).div(2.6)).mul(0.2));
+            const front = ndBell(x.div(0.5)).add(ndBell(x.add(1.3).div(0.28)).mul(0.48))
+                .add(ndBell(x.add(1.7).div(2.6)).mul(0.21));
             ring.addAssign(u.lockC[i].mul(front.mul(env)));
             const wave = sin(x.mul(1.9)).mul(exp(x.mul(x).mul(-0.11))).mul(env);
             ringSlope.addAssign(o.div(max(d, 1e-3)).mul(wave).mul(0.5));
@@ -237,7 +238,7 @@ export function createStreet(u, opts = {}) {
 
         // ── The mirror ──
         const cosT = clamp(V.y.negate(), 0.0, 1.0);
-        const fres = float(0.03).add(float(0.97).mul(pow(float(1.0).sub(cosT), 5.0)));
+        const fres = float(0.105).add(float(0.895).mul(pow(float(1.0).sub(cosT), 4.0)));
         const mirror = vec3(0.0).toVar();
         if (reflection) {
             // Far water is seen edge-on: its slopes shift the mirror less on screen.
@@ -245,7 +246,7 @@ export function createStreet(u, opts = {}) {
             const ruv = screenUV.flipX().add(vec2(slope.x, slope.y.mul(1.6)).mul(reach).mul(0.2)).toVar();
             const lod = rough.mul(5.6);
             // Wet asphalt drags every light into a long vertical streak.
-            const run = rough.mul(0.07).add(0.004);
+            const run = rough.mul(0.095).add(0.003);
             const jitter = nC.a.sub(0.5).mul(run).mul(0.6);
             const tap = (o) => reflection.sample(ruv.add(vec2(0.0, run.mul(o).add(jitter)))).level(lod).rgb;
             if (taps >= 5) {
@@ -270,11 +271,23 @@ export function createStreet(u, opts = {}) {
         const col = diffuse.mul(float(1.0).sub(fres.mul(0.6)))
             .add(mirror.mul(fres).mul(gloss))
             .toVar();
+        // Wet tyre paths break the coloured light from the opposite banks into
+        // narrow streaks. Low tiers use the same return without a second camera.
+        const side = smoothstep(-1.6, 1.6, p.x);
+        const bank = mix(u.west, u.east, side);
+        const lane = abs(ax.add(slope.x.mul(0.9)).sub(3.95));
+        const trail = exp(lane.mul(-0.88)).mul(0.65).add(exp(abs(ax.sub(6.43)).mul(-3.2)));
+        const line = sin(p.x.mul(8.7).add(nB.b.mul(4.0)).add(slope.y.mul(14.0))).mul(0.46).add(0.54);
+        const sheen = line.mul(line).mul(0.74).add(0.26).mul(puddle.mul(0.68).add(0.32));
+        col.addAssign(bank.mul(trail).mul(sheen).mul(near.mul(0.15).add(0.12)));
+        const wake = vec2(p.x.sub(u.wake.x).add(slope.x), p.z.sub(u.wake.z).mul(0.57));
+        col.addAssign(u.wakeColor.mul(u.wake.w).mul(exp(wake.dot(wake).mul(-0.18)))
+            .mul(sheen.mul(0.6).add(0.08)));
         // Rain glints, and the pulses riding the water itself.
         col.addAssign(glow.add(lampCol.mul(pool)).add(0.05).mul(glint).mul(1.4));
         col.addAssign(ring.mul(puddle.mul(0.7).add(0.3)).mul(1.7));
         col.addAssign(clear.rgb.mul(puddle.mul(0.5).add(0.5)).mul(0.5));
-        col.addAssign(ledLight.mul(led).mul(1.5));
+        col.addAssign(ledLight.mul(led.mul(1.6).add(spill.mul(0.45))));
         return ndAtmosphere(u, col, p);
     })();
 
