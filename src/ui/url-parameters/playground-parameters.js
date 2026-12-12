@@ -7064,7 +7064,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ['locks', 'Play this many locks before the frame.', 'Integer ≥ 0.', '0.', '8'],
         [
             'demo',
-            'Loop locks, a chain, a cascade, a quad, a level change, a twist and a perfect clear.',
+            'Loop locks, a chain, a cascade, a quad, a level change, a twist and the solar rose when the well empties.',
             '1 enables; use without a fixed t.',
             'Off.',
             '1',

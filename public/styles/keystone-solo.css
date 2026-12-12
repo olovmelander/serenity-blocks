@@ -753,8 +753,8 @@
 )) {
     --sp-hue: #ffcf95;
     --sp-hue-rgb: 255, 207, 149;
-    --sp-wall: #8ed3c9;
-    --sp-wall-glow: rgb(78 205 194 / 25%);
+    --sp-wall: #88d2b3;
+    --sp-wall-glow: rgb(78 205 159 / 25%);
 }
 
 /* Keep the observatory visible above the ledger, and the suns above the
