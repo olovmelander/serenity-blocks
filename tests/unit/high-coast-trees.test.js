@@ -34,6 +34,7 @@ import {
     HOUSE_SHADOWS, PART, WALL, buildCottages, houseShadows, yardPatch,
 } from '../../src/themes/high-coast/high-coast-cottages.js';
 import { hamletSites } from '../../src/themes/high-coast/high-coast-hamlet.js';
+import { coastalGeometry } from '../../src/themes/high-coast/high-coast-wildlife.js';
 import { HighCoastWorld } from '../../src/themes/high-coast/high-coast-world.js';
 import { createNoiseTexture, createUniforms } from '../../src/themes/high-coast/high-coast-tsl.js';
 import { HIGH_COAST_ASSETS, readHighCoastTrees } from './helpers/high-coast-trees.js';
@@ -67,7 +68,26 @@ describe('High Coast tree pack on disk', () => {
         const shipped = readdirSync(HIGH_COAST_ASSETS).filter((file) => /\.(glb|gltf|png|jpe?g|webp|ktx2|bin)$/i.test(file)).sort();
         expect(shipped).toEqual([...COAST_FILES, ...TREE_FILES].sort());
         expect(readdirSync(HIGH_COAST_ASSETS).filter((file) => !shipped.includes(file)).sort())
-            .toEqual(['ATTRIBUTION.md', 'coast-manifest.json', 'trees-manifest.json']);
+            .toEqual(['ATTRIBUTION.md', 'coast-manifest.json', 'coastal-life.json', 'trees-manifest.json']);
+    });
+
+    it('decodes both small Blender meshes with valid indices and distinct material regions', () => {
+        expect(statSync(new URL('coastal-life.json', HIGH_COAST_ASSETS)).size).toBeLessThan(24 * 1024);
+        for (const name of ['gull', 'heath']) {
+            const geometry = coastalGeometry(name);
+            const { position, normal, aRegion } = geometry.attributes;
+            expect(finite(position.array) && finite(normal.array)).toBe(true);
+            expect(geometry.index.count % 3).toBe(0);
+            expect(geometry.index.array.every((i) => i < position.count)).toBe(true);
+            expect(aRegion.count).toBe(position.count);
+            expect(new Set(aRegion.array)).toEqual(new Set([0, 1, 2, 3]));
+            geometry.computeBoundingBox();
+            const size = geometry.boundingBox.getSize(new THREE.Vector3());
+            const span = name === 'gull' ? size.x : size.y;
+            expect(span).toBeGreaterThan(name === 'gull' ? 1 : 0.1);
+            expect(span).toBeLessThan(name === 'gull' ? 2 : 0.6);
+            geometry.dispose();
+        }
     });
 
     it('is loaded by module-relative URLs that land in the pack', () => {
@@ -92,6 +112,7 @@ describe('High Coast tree pack on disk', () => {
         const decoder = new TextDecoder('utf-8', { fatal: true });
         const sources = [
             new URL('../../scripts/blender/high_coast_assets.py', import.meta.url),
+            new URL('../../scripts/blender/high_coast/life.py', import.meta.url),
             ...['species.py', 'needles.py', 'preview.py'].map((file) => new URL(`../../scripts/blender/high_coast/${file}`, import.meta.url)),
             new URL('ATTRIBUTION.md', HIGH_COAST_ASSETS),
             new URL('trees-manifest.json', HIGH_COAST_ASSETS),
@@ -103,7 +124,9 @@ describe('High Coast tree pack on disk', () => {
             expect([bytes[0], bytes[1], bytes[2]], fileURLToPath(source)).not.toEqual([0xef, 0xbb, 0xbf]);
         }
         const attribution = readFileSync(new URL('ATTRIBUTION.md', HIGH_COAST_ASSETS), 'utf8');
-        for (const file of [...TREE_FILES, ...COAST_FILES]) expect(attribution, file).toContain(file);
+        for (const file of [...TREE_FILES, ...COAST_FILES, 'coastal-life.json']) {
+            expect(attribution, file).toContain(file);
+        }
         expect(attribution).toContain('scripts/blender/high_coast_assets.py');
         expect(attribution).toContain('scripts/high-coast/bake-coast.mjs');
     });

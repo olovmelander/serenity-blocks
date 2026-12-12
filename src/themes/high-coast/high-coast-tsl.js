@@ -201,7 +201,7 @@ export function createCoverTexture(cover, field) {
 export const fieldUV = (field, xz) => {
     const k = (field.size - 1) / (field.span * field.size);
     const h = 0.5 / field.size;
-    return vec2(xz.x.sub(field.x0).mul(k).add(h), xz.y.sub(field.z0).mul(k).add(h));
+    return xz.sub(vec2(field.x0, field.z0)).mul(k).add(h);
 };
 
 /**
@@ -304,9 +304,12 @@ export function createUniforms() {
         rings: uniformArray(tables.rings, 'vec4'),
 
         time: uniform(0),
+        motion: uniform(1),
         /** The cloud deck's drift (metres, integrated on the CPU). */
         wind: uniform(new THREE.Vector2(0, 0)),
         cloudCover: uniform(0.3),
+        weather: uniform(new THREE.Vector3()), // cloud mass, rain offshore, valley fog
+        lights: uniform(new THREE.Vector4()), // quad, perfect, level change, chain
 
         eye: uniform(new THREE.Vector3(EYE.x, EYE.y, EYE.z)),
         camRight: uniform(new THREE.Vector3(1, 0, 0)),

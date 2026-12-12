@@ -243,14 +243,14 @@ export class HighCoastPost {
             const shafts = vec3(0.0).toVar();
             if (shaftMap) {
                 If(this.uSun.w.greaterThan(0.01), () => {
-                    shafts.assign(this.uShaftColour.mul(shaftMap.sample(screenUV).r).mul(this.uSun.w).mul(0.32));
+                    shafts.assign(this.uShaftColour.mul(shaftMap.sample(screenUV).r).mul(this.uSun.w).mul(0.18));
                 });
             }
 
             // What shows through the card is soft-clipped (hue-preserving).
             const m = max(hcMax3(S), 1e-5);
             const clipped = S.mul(min(m, min(float(0.18).add(m.mul(0.08)), 0.5)).div(m));
-            S.assign(mix(S, clipped, calm.mul(0.88)));
+            S.assign(mix(S, clipped, calm.mul(0.96)));
 
             // ── Bloom ──
             const glare = vec3(0.0).toVar();
@@ -269,9 +269,9 @@ export class HighCoastPost {
             const L = hcLuma(T);
             // Shadows lean cool, lights warm: the northern summer's light.
             const lo = float(1.0).sub(smoothstep(0.0, 0.3, L));
-            T.assign(mix(T, T.mul(vec3(0.92, 0.97, 1.1)).add(vec3(0.004, 0.006, 0.012)), lo.mul(0.65)));
+            T.assign(mix(T, T.mul(vec3(0.89, 1.025, 1.04)).add(vec3(0.004, 0.006, 0.012)), lo.mul(0.65)));
             const hi = smoothstep(0.45, 0.95, L);
-            T.assign(mix(T, T.mul(vec3(1.04, 1.0, 0.95)), hi.mul(0.5)));
+            T.assign(mix(T, T.mul(vec3(1.05, 1.0, 0.92)), hi.mul(0.5)));
             T.assign(max(mix(vec3(hcLuma(T)), T, this.uSaturation), vec3(0.0)));
             // A gentle contrast curve (clamped first: a polynomial folds values above 1 back down).
             const C = clamp(T, 0.0, 1.0);
@@ -286,7 +286,7 @@ export class HighCoastPost {
             const pxi = floor(screenCoordinate);
             const frame = floor(this.uTime.mul(24.0));
             const grain = hcHash21(pxi.add(vec2(frame.mul(1.7), frame.mul(-2.3)))).sub(0.5);
-            D.addAssign(grain.mul(0.012).mul(float(1.0).sub(calm.mul(0.7))));
+            D.addAssign(grain.mul(0.008).mul(float(1.0).sub(calm.mul(0.7))));
             const dth = hcHash21(pxi).add(hcHash21(pxi.add(vec2(17.17, 17.17)))).sub(1.0);
             D.addAssign(dth.div(255.0));
 

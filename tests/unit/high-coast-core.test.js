@@ -10,9 +10,32 @@ import { describe, expect, it } from 'vitest';
 import {
     DEG, EYE, FIELDS, FIELD_BLEND, FIELD_ORDER, PIECE_CODE, PIECE_COLORS, PIECE_ORDER, PLACES, RIG, SHAPES, SHAPE_KEYS,
     TIMING, UPLIFT, approach, bearingOf, cellsFromMatrix, clamp, clampInt, hexToLinear, lerp, liftAfter, mulberry32,
-    PINE_FRAME, frameYaw, pieceCode, relaxLift, rigFor, smooth, upliftStep,
+    PINE_FRAME, frameYaw, pieceCode, relaxLift, rigFor, smooth, upliftStep, weatherAt,
 } from '../../src/themes/high-coast/high-coast-core.js';
 import { HIGH_COAST_TETROMINOS } from '../../src/themes/high-coast/high-coast-tetrominos.js';
+
+describe('High Coast weather', () => {
+    it('can replay any instant and keeps changing past one turn of the day', () => {
+        const out = {};
+        expect(weatherAt(80, out)).toBe(out);
+        const first = { ...out };
+        expect(weatherAt(680, out)).not.toEqual(first);
+        expect(weatherAt(80)).toEqual(first);
+        expect(weatherAt(NaN)).toEqual(weatherAt(0));
+    });
+
+    it('passes through clear, misty and rainy spells without jumps at a phase boundary', () => {
+        const samples = Array.from({ length: 600 }, (_, second) => weatherAt(second));
+        for (const field of ['cover', 'shower', 'fog', 'breeze']) {
+            const values = samples.map((w) => w[field]);
+            expect(Math.min(...values)).toBeGreaterThanOrEqual(0);
+            expect(Math.max(...values)).toBeLessThanOrEqual(field === 'breeze' ? 1.5 : 1);
+            expect(Math.max(...values) - Math.min(...values)).toBeGreaterThan(0.3);
+            const steps = values.slice(1).map((value, i) => Math.abs(value - values[i]));
+            expect(Math.max(...steps)).toBeLessThan(0.2);
+        }
+    });
+});
 
 /** Hue of an sRGB hex colour in degrees [0, 360). */
 function hueOf(hex) {

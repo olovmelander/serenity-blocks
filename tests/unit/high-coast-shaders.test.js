@@ -296,6 +296,8 @@ describe.each(CASES)('high coast shaders at %s with %s trees', (quality, whose) 
         for (const name of authored) expect(materials.has(name), name).toBe(whose === 'authored');
         expect(materials.has('HighCoastConifer')).toBe(whose === 'built');
         expect(materials.has('HighCoastHamlet')).toBe(true);
+        expect(materials.has('HighCoastHalo')).toBe(true);
+        expect(materials.has('HighCoastHeath')).toBe(true);
         expect(materials.has('HighCoastHamletShadow')).toBe(quality !== 'Minimal');
         expect(built.length).toBeGreaterThanOrEqual(HIGH_COAST_PARTS.length * 2);
     });

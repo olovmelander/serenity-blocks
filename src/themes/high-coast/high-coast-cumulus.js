@@ -14,6 +14,7 @@ import {
     Fn,
     attribute,
     cos,
+    positionLocal,
     positionWorld,
     sin,
     clamp,
@@ -55,9 +56,9 @@ export function cumulusBanks(count = 9, seed = 0xc0b5) {
         banks.push({
             bearing: bearings[i] + (random() - 0.5) * 6,
             distance: 13000 + random() * 15000,
-            base: 1500 + random() * 450,
-            width: 5200 + random() * 4200,
-            height: 1500 + random() * 1900,
+            base: 360 + random() * 1130,
+            width: 5500 + random() * 4300,
+            height: 1950 + random() * 2300,
             seed: random(),
         });
     }
@@ -144,6 +145,15 @@ export function createCumulus(u, t, tier, count = 9) {
     material.fog = false;
     const card = attribute('aCard', 'vec4');
     const st = attribute('uv', 'vec2');
+    // Each bank follows the wind at its own distance and grows into the
+    // front. Only the vertices move. The base stays level while the towers build.
+    material.positionNode = Fn(() => {
+        const phase = card.w.mul(6.2832);
+        const drift = sin(u.wind.x.mul(card.w.mul(0.00072).add(0.00122)).add(phase));
+        const build = u.weather.x.mul(0.53).add(0.67).add(drift.mul(0.15));
+        const x = drift.mul(card.y).mul(0.32).mul(u.motion);
+        return positionLocal.add(vec3(x, build.sub(1.0).mul(st.y).mul(card.z), x.mul(0.24)));
+    })();
     material.colorNode = Fn(() => {
         const id = int(floor(card.x.add(0.5)));
         const w = card.y;
@@ -172,8 +182,6 @@ export function createCumulus(u, t, tier, count = 9) {
             .mul(sum.greaterThan(1e-6).select(1.0, 0.0))
             .toVar();
         const nrm = normalize(nrmSum.add(vec3(0.0, 0.0, 1e-4))).toVar();
-        // Flat base: the heap is cut a little above its row's centres.
-        const floorCut = smoothstep(0.035, 0.07, p.y);
         // Edges eroded by the lattice (billowing, drifting slowly). The read is warped by a broad
         // one first, so the lumps never line up along a billow's circle.
         const drift = card.w.mul(37.0).add(u.time.mul(0.012));
@@ -185,6 +193,8 @@ export function createCumulus(u, t, tier, count = 9) {
         const n3 = noise3(t.lattice, q.mul(7.1).add(11.9));
         // Lumps both ways round the outline, finer toward the crown; and in the light, the noise's
         // slope bends the normal into cauliflower lobes.
+        // Break up the underside with the same eddies that shape the towers.
+        const floorCut = smoothstep(0.015, 0.086, p.y.add(warp.x.sub(0.5).mul(0.055)).add(n2.x.sub(0.5).mul(0.022)));
         const crownward = smoothstep(0.1, 0.6, p.y.div(aspect));
         // Billowy erosion (the noise folded about its middle): rounded lumps, never a circle.
         const b1 = n.x.sub(0.5).abs().mul(2.0);
@@ -196,8 +206,12 @@ export function createCumulus(u, t, tier, count = 9) {
             .add(n3.x.sub(0.5).mul(crownward.mul(0.03).add(0.01)))
             .add(reach.min(0.0).mul(1.5));
         // Firm at the crown, softer along the sides and the base (it frays into the air there).
-        const fray = mix(float(0.06), float(0.02), crownward);
-        const alpha = smoothstep(0.0, fray, edge).mul(floorCut).toVar();
+        const fray = mix(float(0.074), float(0.034), crownward);
+        const margin = st.x.min(st.x.oneMinus()).min(st.y.oneMinus());
+        const fade = smoothstep(0.0, 0.086, margin);
+        const depth = smoothstep(0, 0.135, edge);
+        const alpha = smoothstep(0.0, fray, edge).mul(floorCut).mul(fade).mul(depth.mul(0.32).add(0.68))
+            .toVar();
         const nx = noise3(t.lattice, q.add(vec3(0.3, 0.0, 0.0))).x.sub(n.x);
         const ny = noise3(t.lattice, q.add(vec3(0.0, 0.3, 0.0))).x.sub(n.x);
         const nx2 = noise3(t.lattice, q.mul(2.7).add(vec3(5.6, 5.3, 5.3))).y.sub(n2.y);
@@ -216,21 +230,29 @@ export function createCumulus(u, t, tier, count = 9) {
         const lambert = lambert0.mul(crease);
         const height = clamp(p.y.div(aspect), 0.0, 1.0);
         // The base is flat and darker; the sides take the sky's blue.
-        const shade = mix(u.cloudShade.mul(0.85), u.cloudShade.mul(1.35).add(u.fill.mul(0.6)), smoothstep(0.0, 0.5, height));
+        const side = u.cloudShade.mul(0.87).add(u.fill.mul(0.24));
+        const shade = mix(u.cloudShade.mul(0.43), side, smoothstep(0.0, 0.58, height));
         // A heap up in the air keeps the sun a while after the ground has lost it: the sky's daylight.
         const lit = u.cloudLit.mul(lambert).mul(u.day.mul(0.85).add(0.15));
         // The crowns catch the most light (they stand in the sun above the others' shadow).
         const crown = smoothstep(0.35, 1.0, height).mul(0.35).add(0.8);
-        const body = mix(shade, lit.mul(crown), smoothstep(0.18, 0.92, lambert)).toVar();
+        const body = mix(shade, lit.mul(crown), smoothstep(0.14, 0.84, lambert)).toVar();
+        const ember = height.mul(0.52).add(lambert.mul(0.74)).mul(crease);
+        const lowSun = smoothstep(0.02, 0.48, u.sunDir.y).oneMinus();
+        body.addAssign(u.cloudLit.mul(ember.mul(ember)).mul(lowSun).mul(u.day).mul(0.48));
         // Silver lining: thin edges glow when the sun stands behind the bank.
         const behind = clamp(sunCard.z.negate(), 0.0, 1.0);
-        const thin = exp(top.mul(-28.0));
-        body.addAssign(u.glow.mul(thin).mul(behind).mul(1.6));
+        const thin = exp(edge.max(0.0).mul(-17.0));
+        body.addAssign(u.glow.mul(thin).mul(behind).mul(u.sunUp).mul(1.42));
         // The air: tens of kilometres of it, taking the sky's own colour along this line.
         const along = normalize(positionWorld.sub(u.eye));
         const air = skyColour(u, along, { withSun: false });
-        const col = mix(body, air, float(0.24).sub(height.mul(0.1)));
-        return vec4(col, alpha.mul(0.97));
+        const col = mix(body, air, float(0.19).sub(height.mul(0.11)));
+        // Light bleeds through the optically thin rim around the disc.
+        const transmission = smoothstep(0.9978, 0.99992, dot(along, u.sunDir)).mul(u.sunUp);
+        const weight = sin(u.time.mul(0.027).add(card.w.mul(19.0))).mul(0.34).add(0.52);
+        const presence = weight.add(u.weather.x.mul(0.49)).min(1.0);
+        return vec4(col, alpha.mul(presence).mul(transmission.oneMinus()).mul(u.day.mul(0.38).add(0.62)));
     })();
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'HighCoastCumulus';

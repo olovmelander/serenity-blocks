@@ -307,7 +307,9 @@ export function spriteMaterial(u, t, sprites, { coverage = false } = {}) {
         const p = positionGeometry;
         const { right } = frame();
         // A breath of wind in the crown, and the lean the tree grew with.
-        const sway = sin(u.time.mul(0.75).add(look.z.mul(37.0))).mul(0.012).add(look.w).mul(p.y.mul(p.y))
+        const sway = sin(u.time.mul(0.75).add(look.z.mul(37.0))).mul(0.012).mul(u.motion).mul(u.breeze.add(u.gale))
+            .add(look.w)
+            .mul(p.y.mul(p.y))
             .mul(tree.w);
         const across = p.x.sub(tile.w).mul(tile.z).add(sway);
         return tree.xyz.add(right.mul(across)).add(vec3(0.0, p.y.mul(tree.w).sub(FOREST_SPRITES.sink), 0.0));
@@ -335,8 +337,8 @@ export function spriteMaterial(u, t, sprites, { coverage = false } = {}) {
         // Needles: tree by tree and spray by spray between a dark and a sunlit green, the pine's
         // warmer and lighter than the spruce's.
         const tone = clamp(shade.mul(0.8).add(data.b.sub(0.5).mul(0.3)).add(look.z.sub(0.5).mul(0.3)), 0.0, 1.0);
-        const pineGreen = mix(vec3(0.022, 0.042, 0.024), vec3(0.078, 0.11, 0.04), tone);
-        const spruceGreen = mix(vec3(0.012, 0.028, 0.018), vec3(0.04, 0.068, 0.034), tone);
+        const pineGreen = mix(vec3(0.022, 0.042, 0.024), vec3(0.101, 0.165, 0.059), tone);
+        const spruceGreen = mix(vec3(0.012, 0.028, 0.018), vec3(0.046, 0.095, 0.06), tone);
         const needles = mix(pineGreen, spruceGreen, kind);
         // Bark: a Scots pine's trunk is grey-brown below and glows orange-red higher up; a
         // spruce's is grey, lichened where the mask says.
@@ -354,8 +356,10 @@ export function spriteMaterial(u, t, sprites, { coverage = false } = {}) {
         const through = clamp(dot(view, L), 0.0, 1.0).pow(6.0).mul(rim.mul(rim)).mul(1.4)
             .mul(leaf);
         const direct = u.sun.mul(wrap.mul(shade.mul(0.45).add(0.55)).add(through)).mul(shadow).mul(clouds).mul(u.sunUp);
-        const sky = u.fill.mul(n.y.mul(0.35).add(0.65)).mul(shade.mul(0.55).add(0.45)).mul(0.85);
-        const lit = albedo.mul(direct.add(sky).add(u.bounce.mul(0.35)));
+        const sky = u.fill.mul(n.y.mul(0.35).add(0.65)).mul(shade.mul(0.74).add(0.41)).mul(1.12);
+        const tip = smoothstep(0.45, 0.96, uv().y).mul(shade).mul(leaf);
+        const lit = albedo.mul(direct.add(sky).add(u.bounce.mul(0.38)))
+            .add(u.sun.mul(u.sunUp).mul(tip).mul(clouds).mul(vec3(0.025, 0.034, 0.009)));
         // Under alpha-to-coverage the sheet's coverage is the tree's coverage of the pixel.
         return vec4(aerial(u, P, lit), coverage ? data.a.mul(1.25).min(1.0) : 1.0);
     })();

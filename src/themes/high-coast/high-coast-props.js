@@ -24,7 +24,10 @@ import {
     mix,
     normalWorld,
     normalize,
+    positionGeometry,
+    positionLocal,
     positionWorld,
+    sin,
     smoothstep,
     step,
     texture,
@@ -36,7 +39,8 @@ import {
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EYE, PLACES, mulberry32 } from './high-coast-core.js';
 import { groundHeight } from './high-coast-field.js';
-import { ROCK, hcCells } from './high-coast-land.js';
+import { coastalGeometry } from './high-coast-wildlife.js';
+import { ROCK, hcCells, outcropRelief } from './high-coast-land.js';
 import { aerial } from './high-coast-light.js';
 import { shadowAt } from './high-coast-shadow.js';
 import { createPineSteps } from './high-coast-pine.js';
@@ -49,13 +53,13 @@ import { simplex } from './high-coast-plan.js';
 
 /** Board sizes (metres) and their texts. */
 export const SIGN = Object.freeze({
-    post: { w: 0.12, h: 2.05 },
+    post: { w: 0.145, h: 2.23 },
     boards: Object.freeze([
         Object.freeze({
-            text: 'HÖGA KUSTEN', w: 1.46, h: 0.3, y: 1.62, arrow: 0,
+            text: 'HÖGA KUSTEN', w: 1.68, h: 0.355, y: 1.86, arrow: 0,
         }),
         Object.freeze({
-            text: 'VÄRLDSARV', w: 1.12, h: 0.24, y: 1.2, arrow: 0.18,
+            text: 'VÄRLDSARV', w: 1.44, h: 0.295, y: 1.41, arrow: 0.205,
         }),
     ]),
     texture: { w: 512, h: 96 },
@@ -110,29 +114,40 @@ function signMaterial(u, t, letters, k = 0) {
     material.colorNode = Fn(() => {
         const P = positionWorld;
         const n = normalize(normalWorld);
-        const grain = texture(t.noise, vec2(P.x.add(P.z).mul(1.2), P.y.mul(24.0))).a;
-        const plank = mix(vec3(0.12, 0.08, 0.05), vec3(0.24, 0.17, 0.1), grain);
-        // Weathered: silver-grey toward the edges and on the top, where the rain sits.
-        const silver = mix(plank, vec3(0.3, 0.29, 0.27), smoothstep(0.55, 0.9, texture(t.noise, P.xz.mul(3.0).add(P.y)).g).mul(0.6));
-        let albedo = silver;
+        // Bend the growth lines around a knot. The post is sawn along the upright.
+        const cut = board ? uv() : vec2(P.y, P.x.add(P.z));
+        const knot = cut.sub(vec2(0.38 + k * 0.58, 0.07)).mul(vec2(5.0, 17.0));
+        const eye = dot(knot, knot).negate().exp();
+        const drift = texture(t.noise, cut.mul(vec2(0.14, 0.64))).r;
+        const along = cut.y.add(drift.mul(0.032)).add(eye.mul(0.023));
+        const grain = texture(t.noise, vec2(cut.x.mul(0.12), along.mul(2.4))).rg;
+        const plank = mix(vec3(0.072, 0.025, 0.011), vec3(0.29, 0.136, 0.056), grain.r);
+        const silver = mix(plank, vec3(0.35, 0.29, 0.21), smoothstep(0.55, 0.89, grain.g).mul(0.5))
+            .mul(eye.mul(-0.49).add(1.0));
+        const albedo = silver.toVar();
+        const paint = float(0.0).toVar();
         if (board) {
             // An extruded shape keeps its shape coordinates as uv (metres along the board, up it).
             const st = uv();
-            const bu = st.x.div(board.w);
+            const bu = st.x.sub(0.064).div(board.w - board.arrow - 0.064);
             const bv = st.y.div(board.h);
             const front = smoothstep(0.5, 0.8, dot(n, normalize(u.eye.sub(P))));
-            const sample = texture(letters, vec2(bu, bv.add(k).div(2.0))).r;
-            const w = fwidth(sample).max(0.004);
-            const ink = smoothstep(float(0.5).sub(w), float(0.5).add(w), sample).mul(front);
-            // Carved and painted: cream letters with a darker groove edge.
-            const edge = smoothstep(0.35, 0.5, sample).sub(ink).max(0.0);
-            albedo = mix(silver.mul(float(1.0).sub(edge.mul(0.6))), vec3(0.72, 0.68, 0.56), ink);
+            const sample = texture(letters, vec2(bu, bv.clamp(0, 1).add(k).div(2.0))).r;
+            const w = fwidth(sample).mul(0.55).clamp(0.006, 0.42);
+            const ink = smoothstep(float(0.47).sub(w), float(0.47).add(w), sample).mul(front);
+            const margin = bv.min(bv.oneMinus());
+            const bevel = smoothstep(0.08, 0.0, margin).mul(0.35);
+            const pin = vec2(st.x.sub(0.035), st.y.sub(board.h / 2));
+            const rim = smoothstep(0.024, 0.014, pin.length()).mul(front);
+            const brass = vec3(0.76, 0.43, 0.15).mul(smoothstep(-0.014, 0.012, pin.y).add(0.25));
+            albedo.assign(mix(silver.mul(bevel.add(1.0)), brass, rim));
+            paint.assign(ink);
         }
-        const L = u.sunDir;
-        const ndl = clamp(dot(n, L), 0.0, 1.0);
-        const shadow = shadowAt(t.shadow, P.xz);
-        const lit = albedo.mul(u.sun.mul(ndl).mul(shadow).mul(u.sunUp).add(u.fill.mul(n.y.mul(0.3).add(0.7)))
-            .add(u.bounce.mul(0.5)));
+        const ndl = clamp(dot(n, u.sunDir), 0.0, 1.0);
+        const sun = u.sun.mul(ndl).mul(shadowAt(t.shadow, P.xz)).mul(u.sunUp);
+        const ambient = u.fill.mul(n.y.mul(0.3).add(0.86)).add(u.bounce.mul(0.76));
+        const paintLight = u.horizon.mul(0.27).add(u.fill.mul(1.3)).add(u.bounce).add(sun.mul(0.44));
+        const lit = mix(albedo.mul(sun.add(ambient)), vec3(0.96, 0.91, 0.78).mul(paintLight), paint);
         return vec4(aerial(u, P, lit), 1.0);
     })();
     return material;
@@ -163,21 +178,20 @@ export function nearSites(fields, { boulders = 34, tufts = 240, seed = 0xb01d } 
     }
     tries = 0;
     // Heath grows in drifts: pick a few centres, then tufts round them.
-    const centres = Array.from({ length: 16 }, () => {
-        const a = (random() * 2 - 1) * 48 * (Math.PI / 180);
-        const d = 6 + 34 * random();
-        return [EYE.x + Math.sin(a) * d, EYE.z - Math.cos(a) * d];
-    });
+    const centres = [
+        [-7.3, -14.1], [-5.1, -12.4], [-3.65, -12.2], [-3.8, -10.6],
+        [-2.4, -13.6], [-0.8, -12.4], [1.9, -15.6], [3.65, -13.8],
+        [4.6, -12.5], [6.9, -14.3], [8.6, -15.8], [-9.2, -16.3],
+    ];
     while (heath.length < tufts && tries++ < tufts * 40) {
         const c = centres[Math.floor(random() * centres.length)];
-        const x = c[0] + (random() - 0.5) * 7;
-        const z = c[1] + (random() - 0.5) * 7;
+        const x = c[0] + (random() - 0.5) * 1.72;
+        const z = c[1] + (random() - 0.5) * 1.13;
         const y = groundHeight(fields, x, z, true);
-        if (y < 138 || keepClear(x, z, 0.2)) continue;
-        if (Math.hypot(x - EYE.x, z - EYE.z) < 5) continue;
+        if (y < 138 || Math.hypot(x - PLACES.sign.x, z - PLACES.sign.z) < 0.18) continue;
         if (rocks.some((b) => Math.hypot(b.x - x, b.z - z) < b.r * 0.9)) continue;
         heath.push({
-            x, y, z, r: 0.25 + random() * 0.55, kind: random(), seed: random(),
+            x, y, z, r: 0.67 + random() ** 2 * 0.88, kind: random(), seed: random(),
         });
     }
     return { rocks, heath };
@@ -220,6 +234,18 @@ function nearMaterial(u, t, kind) {
     material.name = kind === 'rock' ? 'HighCoastBoulders' : 'HighCoastHeath';
     material.fog = false;
     const inst = attribute('aNear', 'vec4');
+    if (kind === 'heath') {
+        material.side = THREE.DoubleSide;
+        material.positionNode = Fn(() => {
+            const p = positionLocal;
+            const root = inst.xy;
+            const sway = sin(root.x.mul(2.4).add(u.time.mul(2.8)).add(inst.w.mul(1.7)));
+            const gust = u.breeze.mul(0.022).add(u.gale.mul(0.068));
+            const bend = smoothstep(0.0, 0.34, positionGeometry.y).mul(sway.add(0.68).mul(gust).mul(u.motion));
+            const rise = outcropRelief(u, t, root, p.y);
+            return p.add(vec3(bend, rise, bend.mul(-0.32)));
+        })();
+    }
     material.colorNode = Fn(() => {
         const P = positionWorld;
         const n = normalize(normalWorld);
@@ -250,16 +276,18 @@ function nearMaterial(u, t, kind) {
                 .mul(float(1.0).sub(grown.mul(rim).mul(rim).mul(0.22)))
                 .mul(smoothstep(-0.8, 0.2, n.y).mul(0.45).add(0.55)).mul(inst.w.mul(0.2).add(0.9));
         } else {
-            // Heather (purple-brown, pink in flower), crowberry (dark green), reindeer lichen (pale).
-            const fine = texture(t.noise, P.xz.mul(9.0).add(P.y.mul(4.0))).a;
-            const heather = mix(vec3(0.07, 0.045, 0.05), vec3(0.36, 0.1, 0.24), smoothstep(0.55, 0.75, fine));
-            const crowberry = mix(vec3(0.018, 0.03, 0.015), vec3(0.05, 0.075, 0.03), fine);
-            const reindeer = mix(vec3(0.38, 0.4, 0.34), vec3(0.55, 0.57, 0.5), fine);
-            const k = inst.z;
-            albedo = mix(mix(heather, crowberry, smoothstep(0.45, 0.55, k)), reindeer, smoothstep(0.82, 0.88, k));
+            const region = attribute('aRegion', 'float');
+            const green = mix(vec3(0.036, 0.074, 0.018), vec3(0.156, 0.21, 0.045), inst.w);
+            const straw = mix(green, vec3(0.58, 0.35, 0.097), inst.z);
+            const bells = mix(vec3(0.35, 0.032, 0.18), vec3(0.86, 0.23, 0.61), inst.z);
+            const blossom = mix(bells, vec3(1.0, 0.66, 0.71), smoothstep(2.2, 3.0, region));
+            const flower = mix(green.mul(1.35), blossom, smoothstep(0.08, 0.62, inst.w));
+            albedo = mix(mix(green, straw, step(0.5, region)), flower, step(1.5, region))
+                .mul(smoothstep(-0.02, 0.21, positionGeometry.y).mul(0.9).add(0.14));
         }
         const L = u.sunDir;
-        const wrap = clamp(dot(n, L).add(kind === 'rock' ? 0.05 : 0.3).div(kind === 'rock' ? 1.05 : 1.3), 0.0, 1.0);
+        const wrap = kind === 'rock' ? clamp(dot(n, L).add(0.05).div(1.05), 0.0, 1.0)
+            : dot(n, L).abs().mul(0.57).add(0.29);
         const shadow = shadowAt(t.shadow, P.xz);
         const lit = albedo.mul(u.sun.mul(wrap).mul(shadow).mul(u.sunUp).add(u.fill.mul(n.y.mul(0.4).add(0.6)))
             .add(u.bounce.mul(0.6)));
@@ -340,16 +368,20 @@ export function* createPropsSteps(u, t, tier, fields, { coverage = false, trees 
     meshes.push(sign);
 
     // Boulders and heath.
-    const sites = nearSites(fields, { boulders: tier.props > 0 ? 34 : 18, tufts: 0 });
+    const sites = nearSites(fields, { boulders: tier.props > 0 ? 34 : 18, tufts: [34, 84, 150][tier.props] });
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const e = new THREE.Euler();
     const sc = new THREE.Vector3();
     const pos = new THREE.Vector3();
-    for (const [list, geoFn, kind] of [[sites.rocks, boulderGeometry, 'rock']]) {
+    const groups = [
+        [sites.rocks, boulderGeometry, 'rock'],
+        [sites.heath, () => coastalGeometry('heath'), 'heath'],
+    ];
+    for (const [list, geoFn, kind] of groups) {
         const geo = geoFn();
         const data = new Float32Array(Math.max(1, list.length) * 4);
-        list.forEach((s, i) => data.set([s.r, s.seed, s.kind ?? 0, s.seed], i * 4));
+        list.forEach((s, i) => data.set([s.x, s.z, s.kind ?? 0, s.seed], i * 4));
         geo.setAttribute('aNear', new THREE.InstancedBufferAttribute(data, 4));
         const mat = nearMaterial(u, t, kind);
         const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length));
@@ -361,8 +393,8 @@ export function* createPropsSteps(u, t, tier, fields, { coverage = false, trees 
                 sc.set(s.r * 1.2, s.r * s.squash, s.r);
                 pos.set(s.x, s.y - 0.32 + s.r * s.squash * 0.22, s.z);
             } else {
-                sc.set(s.r * 1.3, s.r, s.r * 1.2);
-                pos.set(s.x, s.y - 0.04, s.z);
+                sc.setScalar(s.r);
+                pos.set(s.x, s.y - 0.037, s.z);
             }
             m.compose(pos, q, sc);
             mesh.setMatrixAt(i, m);

@@ -74,8 +74,8 @@ export const EYE = Object.freeze({ x: 0, y: 152, z: 0 });
  * sky in the strip above it, sea and islands in the margins, the summit's rock below.
  */
 export const RIG = Object.freeze({
-    landscape: Object.freeze({ fov: 40, yaw: 0, pitch: -8.5 }),
-    wide: Object.freeze({ fov: 34, yaw: 0, pitch: -8 }),
+    landscape: Object.freeze({ fov: 40, yaw: 0, pitch: -7.2 }),
+    wide: Object.freeze({ fov: 34, yaw: 0, pitch: -6.9 }),
     portrait: Object.freeze({
         fov: 66, yaw: 14, pitch: 0, shift: 0.76, clearPine: true,
     }),
@@ -156,6 +156,21 @@ export function frameYaw(rig, aspect) {
     const clear = PINE_FRAME.crown + PINE_FRAME.margin;
     if (edge <= hold || edge >= clear) return rig.yaw;
     return (rig.clearPine ? clear : hold) + half;
+}
+
+/**
+ * Different speeds for fronts offshore, the sea breeze, and cold fog sliding into the
+ * sounds. Sample the clock directly so the light at a seek or a rebuild stays the same.
+ */
+export function weatherAt(seconds, out = {}) {
+    const time = Number.isFinite(seconds) ? seconds : 0;
+    const wave = (period, phase) => Math.sin((time % period) * (TAU / period) + phase);
+    const front = 0.5 + 0.32 * wave(137, -0.83) + 0.18 * wave(73, -0.43);
+    out.cover = front;
+    out.shower = smooth(0.62, 0.93, front);
+    out.fog = smooth(0.24, 0.86, 0.66 * wave(173, -1.35) + 0.34 * wave(67, 1));
+    out.breeze = 0.91 + 0.17 * wave(47, 1.1) + 0.12 * wave(97, -0.7) + 0.26 * out.shower;
+    return out;
 }
 
 // ── The rising land ───────────────────────────────────────────────────────────────

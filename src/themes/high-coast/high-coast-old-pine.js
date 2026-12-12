@@ -220,14 +220,14 @@ function barkMaterial(u, t) {
         const dead = wood.x;
         // Low on the bole: long plates parted by deep furrows, each plate its own grey-brown.
         const warp = texture(t.noise, st.mul(vec2(1.0, 0.4))).g.sub(0.5);
-        const plates = hcCells(vec2(st.x.add(warp.mul(0.07)).mul(13.0), st.y.mul(4.4))).toVar();
+        const plates = hcCells(vec2(st.x.add(warp.mul(0.19)).mul(17.0), st.y.mul(8.9))).toVar();
         const wide = texture(t.noise, st.mul(vec2(2.0, 1.0))).b;
         const plateUp = smoothstep(wide.mul(0.06).add(0.03), wide.mul(0.3).add(0.2), plates.y.sub(plates.x)).toVar();
         const streak = texture(t.noise, st.mul(vec2(2.0, 0.5))).a.toVar();
         const rough = texture(t.noise, st.mul(vec2(6.0, 3.0))).a.toVar();
         const plateTone = mix(vec3(0.115, 0.094, 0.08), vec3(0.235, 0.19, 0.152), plates.z)
             .mul(streak.mul(0.3).add(0.78)).mul(rough.mul(0.36).add(0.8));
-        const low = mix(vec3(0.05, 0.026, 0.017), plateTone, plateUp);
+        const low = mix(vec3(0.082, 0.055, 0.043), plateTone, plateUp);
         // Higher: thin papery flakes, orange, a few silvered; each flake's edge a dark line.
         const flakeAt = vec2(st.x.mul(13.0), st.y.mul(30.0)).toVar();
         const flakes = hcCells(flakeAt).toVar();
@@ -235,11 +235,12 @@ function barkMaterial(u, t) {
         const fine = float(1.0).sub(smoothstep(0.3, 0.9, fwidth(flakeAt.x).max(fwidth(flakeAt.y)))).toVar();
         const flakeUp = mix(float(0.86), smoothstep(0.0, 0.07, flakes.y.sub(flakes.x)), fine).toVar();
         const flakeId = mix(float(0.45), flakes.z, fine).toVar();
-        const flakeTone = mix(vec3(0.34, 0.14, 0.055), vec3(0.5, 0.245, 0.095), flakeId).mul(streak.mul(0.25).add(0.85));
+        const flakeTone = mix(vec3(0.25, 0.104, 0.046), vec3(0.43, 0.184, 0.078), flakeId)
+            .mul(streak.mul(0.25).add(0.85));
         // A few flakes have lost their colour to the weather; the rest peel in thin dark-edged sheets.
         const silver = smoothstep(0.9, 0.96, flakeId);
         const high = mix(vec3(0.2, 0.08, 0.034), mix(flakeTone, vec3(0.36, 0.3, 0.25), silver.mul(0.5)), flakeUp);
-        const toHigh = smoothstep(0.3, 0.7, paint.a.add(streak.sub(0.5).mul(0.25))).toVar();
+        const toHigh = smoothstep(0.09, 0.96, paint.a.add(streak.sub(0.5).mul(0.5))).toVar();
         // Dead wood: silvered, split along its grain.
         const grain = texture(t.noise, st.mul(vec2(9.0, 0.6))).a.toVar();
         const deadTone = mix(vec3(0.15, 0.14, 0.128), vec3(0.34, 0.33, 0.31), grain).mul(rough.mul(0.3).add(0.8));
@@ -253,7 +254,7 @@ function barkMaterial(u, t) {
         const r2 = cross(smooth, across);
         const area = dot(across, r1);
         const slope = r1.mul(dFdx(relief)).add(r2.mul(dFdy(relief))).mul(area.sign());
-        const n = normalize(smooth.mul(area.abs()).sub(slope.mul(0.085))).toVar();
+        const n = normalize(smooth.mul(area.abs()).sub(slope.mul(0.019))).toVar();
         // Light: the sun raking the relief on a bole that turns softly into its own shade (the
         // crown shades what stands inside it), the sky, the rock's bounce, a rim against the sun.
         const L = u.sunDir;
@@ -262,16 +263,19 @@ function barkMaterial(u, t) {
         const shadow = shadowAt(t.shadow, P.xz);
         const ao = paint.b;
         const crown = mix(float(1.0), ao.mul(ao), smoothstep(6.4, 9.6, h).mul(0.8));
-        const direct = u.sun.mul(rake.mul(0.72).add(round.mul(0.28))).mul(round.mul(1.6).min(1.0)).mul(shadow).mul(u.sunUp)
+        const direct = u.sun.mul(rake.mul(0.56).add(round.mul(0.44))).mul(round.mul(1.6).min(1.0))
+            .mul(shadow)
+            .mul(u.sunUp)
             .mul(crown);
         // A furrow sees less sky than the plate beside it.
         const cavity = mix(float(1.0), relief.mul(0.5).add(0.5), float(1.0).sub(toHigh).mul(float(1.0).sub(dead)));
-        const sky = u.fill.mul(n.y.mul(0.35).add(0.65)).mul(mix(float(1.0), ao, 0.7)).mul(cavity);
+        const sky = u.fill.mul(n.y.mul(0.44).add(0.86)).mul(mix(float(1.0), ao, 0.62)).mul(cavity);
         const bounce = u.bounce.mul(clamp(n.y.negate(), 0.0, 1.0).mul(0.55).add(0.3)).mul(ao.mul(0.5).add(0.5)).mul(cavity);
+        const reflected = u.horizon.mul(0.045).mul(streak.mul(0.6).add(0.56)).mul(cavity);
         const view = normalize(P.sub(u.eye));
         const grazing = float(1.0).sub(abs(dot(smooth, view)));
         const rim = grazing.mul(grazing).mul(grazing).mul(clamp(dot(view, L), 0.0, 1.0)).mul(shadow);
-        const lit = albedo.mul(direct.add(sky).add(bounce))
+        const lit = albedo.mul(direct.add(sky).add(bounce).add(reflected))
             .add(u.sun.mul(u.sunUp).mul(albedo).mul(rim).mul(1.2));
         return vec4(aerial(u, P, lit), 1.0);
     })();
@@ -317,7 +321,7 @@ function needleMaterial(u, t, buffers, needles, coverage = false) {
         // (How far out on its needles a point is: the ribbon's edge.)
         const tip = uv().x.sub(0.5).abs().mul(2.0).toVar();
         const tone = clamp(crown.w.mul(0.34).add(paint.g.mul(0.16)).add(open.mul(0.34)).add(tip.mul(0.22)), 0.0, 1.0);
-        const green = mix(vec3(0.016, 0.03, 0.021), vec3(0.084, 0.116, 0.04), tone);
+        const green = mix(vec3(0.015, 0.042, 0.028), vec3(0.105, 0.159, 0.049), tone);
         const needle = mix(green.mul(card.r.mul(0.8).add(0.5)), vec3(0.085, 0.05, 0.028), card.g.mul(0.85));
         const albedo = mix(vec3(0.09, 0.05, 0.028), needle, paint.a).mul(paint.b);
         // The cloud as a mass: wrap light round it, less of it in the crown's heart.

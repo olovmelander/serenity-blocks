@@ -33,6 +33,7 @@ import {
     smoothstep,
     texture,
     uv,
+    vec2,
     vec3,
     vec4,
 } from 'three/tsl';
@@ -113,9 +114,10 @@ function sailGeometry(a, b, c, belly = 0.4, n = 6) {
         // Barycentric grid over the triangle; the belly is largest in its middle.
         const u = i / n;
         const v = j / n;
-        const p = A.clone().lerp(B, u).lerp(C, v * 1);
-        const w = u * (1 - u) * (1 - v) * 4;
-        return p.addScaledVector(normal, belly * w);
+        // Barycentric coordinates keep the luff and the foot on their spars.
+        const p = A.clone().multiplyScalar(1 - u - v).addScaledVector(B, u).addScaledVector(C, v);
+        const w = 27 * u * v * (1 - u - v);
+        return p.addScaledVector(normal, belly * w + v * 1.52);
     };
     for (let i = 0; i < n; i++) {
         for (let j = 0; j < n - i; j++) {
@@ -174,7 +176,7 @@ export function spinnakerGeometry() {
         const x = (u - 0.5) * width;
         const y = 1.4 + v * 12.2;
         const bulge = Math.cos((u - 0.5) * Math.PI) * Math.sin(Math.PI * Math.min(1, v * 1.02)) * 3.2;
-        const z = -1.0 - 3.4 * v ** 0.6 - bulge;
+        const z = -4.4 + 3.8 * v - bulge;
         return [x, y, z];
     };
     for (let i = 0; i < rows; i++) {
@@ -206,7 +208,8 @@ function boatMaterial(u, t) {
         const n = normalize(normalWorld);
         const hull = mix(vec3(0.62, 0.62, 0.6), vec3(0.03, 0.06, 0.12), smoothstep(0.55, 0.45, positionLocal.y));
         const wood = vec3(0.32, 0.22, 0.13);
-        const sail = vec3(0.78, 0.76, 0.7);
+        const seam = smoothstep(0.8, 1.0, uv().x.mul(6.0).fract());
+        const sail = vec3(0.94, 0.89, 0.75).mul(seam.mul(-0.14).add(1.0));
         const albedo = mix(mix(mix(hull, wood, part.equal(1.0).select(1.0, 0.0)), vec3(0.6, 0.6, 0.58), part.equal(2.0).select(1.0, 0.0)), sail, part.equal(3.0).select(1.0, 0.0));
         const L = u.sunDir;
         const view = normalize(P.sub(u.eye));
@@ -214,10 +217,12 @@ function boatMaterial(u, t) {
         const facing = dot(n, L).abs();
         const through = clamp(dot(view, L), 0.0, 1.0).pow(3.0).mul(part.equal(3.0).select(0.8, 0.0));
         const shadow = shadowAt(t.shadow, P.xz);
-        const lit = albedo.mul(u.sun.mul(facing.mul(0.75).add(through)).mul(shadow).mul(u.sunUp).add(u.fill.mul(0.9))
+        const lit = albedo.mul(u.sun.mul(facing.mul(0.75).add(through)).mul(shadow).mul(u.sunUp).add(u.fill.mul(1.25))
             .add(u.bounce.mul(0.4))).toVar();
+        lit.addAssign(u.horizon.mul(0.19).mul(part.equal(3.0).select(1.0, 0.0)));
         // Running lights when the sun is low: the masthead.
-        lit.addAssign(vec3(2.4, 2.2, 1.6).mul(smoothstep(12.9, 13.1, positionLocal.y)).mul(u.lamps));
+        const mast = part.equal(2.0).select(1.0, 0.0);
+        lit.addAssign(vec3(2.4, 1.6, 0.8).mul(mast).mul(smoothstep(12.9, 13.1, positionLocal.y)).mul(u.lamps));
         return vec4(aerial(u, P, lit), 1.0);
     })();
     return material;
@@ -241,7 +246,8 @@ function spinnakerMaterial(u, t) {
         const st = uv();
         // Panels: horizontal seams, a lighter head and foot band.
         const seam = smoothstep(0.86, 0.95, st.y.mul(7.0).fract()).mul(0.2);
-        const albedo = sail.xyz.mul(float(1.0).sub(seam));
+        const edging = smoothstep(0.06, 0.0, st.x.min(st.x.oneMinus()));
+        const albedo = mix(sail.xyz, vec3(1.0, 0.9, 0.72), edging).mul(float(1.0).sub(seam));
         const L = u.sunDir;
         const view = normalize(P.sub(u.eye));
         const facing = dot(n, L).abs();
@@ -250,13 +256,14 @@ function spinnakerMaterial(u, t) {
         const through = clamp(dot(view, L), 0.0, 1.0).pow(2.0).mul(1.4).add(u.heat.z);
         const shadow = shadowAt(t.shadow, P.xz);
         const lit = albedo.mul(u.sun.mul(facing.mul(0.7).add(through)).mul(shadow).mul(u.sunUp).add(u.fill.mul(1.1))
-            .add(u.bounce.mul(0.5)));
+            .add(u.bounce.mul(0.5))
+            .add(0.21));
         return vec4(aerial(u, P, lit), 1.0);
     })();
     return material;
 }
 
-function wakeMaterial(u) {
+function wakeMaterial(u, t) {
     const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
     material.name = 'HighCoastWakes';
     material.fog = false;
@@ -267,10 +274,11 @@ function wakeMaterial(u) {
         const x = st.x.sub(0.5).mul(2.0);
         // The plane's v runs from its aft end (0) to the boat (1): distance aft is 1 − v.
         const y = float(1.0).sub(st.y);
-        const arm = exp(x.abs().sub(y.mul(0.85)).mul(x.abs().sub(y.mul(0.85))).mul(-260.0));
+        const ripple = texture(t.noise, vec2(x.mul(0.4), y.mul(0.9).sub(u.time.mul(0.14)))).g;
+        const arm = exp(x.abs().sub(y.mul(0.85)).mul(x.abs().sub(y.mul(0.85))).mul(-110.0));
         const centre = exp(x.mul(x).mul(-90.0)).mul(float(1.0).sub(y).mul(0.8));
         const fade = float(1.0).sub(smoothstep(0.2, 1.0, y));
-        const foam = max(arm, centre).mul(fade).mul(wake.x);
+        const foam = max(arm, centre).mul(fade).mul(wake.x).mul(ripple.mul(1.3).add(0.42));
         const colour = u.fill.mul(1.4).add(u.sun.mul(0.18).mul(u.sunUp));
         return vec4(aerial(u, positionWorld, colour), clamp(foam, 0.0, 0.85));
     })();
@@ -385,7 +393,7 @@ export function createFleet(u, t, tier) {
     const wakeData = new Float32Array(count * 4);
     const wakeAttr = new THREE.InstancedBufferAttribute(wakeData, 4);
     wakeGeo.setAttribute('aWake', wakeAttr);
-    const wakeMat = wakeMaterial(u);
+    const wakeMat = wakeMaterial(u, t);
     const wakes = new THREE.InstancedMesh(wakeGeo, wakeMat, count);
     wakes.name = 'HighCoastWakes';
     for (const mesh of [hulls, sails, wakes]) {
@@ -476,7 +484,9 @@ export function createFleet(u, t, tier) {
                 const surge = open * (1 + b.hard * 0.6 + puffAt(b, time));
                 const heel = (0.16 + 0.08 * breeze + 0.06 * surge) * tackSide;
                 // Bow along the heading (the geometry's bow is −z; a turn by −heading points it there).
-                e.set(0, -p.heading + swing * 0.5, heel * Math.cos(swing * 0.5), 'YXZ');
+                const roll = Math.sin(time * 1.21 + b.phase * 4) * 0.052 * (world?.motion ?? 1);
+                const yaw = -p.heading + swing * 0.5;
+                e.set(roll * 0.37, yaw, heel * Math.cos(swing * 0.5) + roll, 'YXZ');
                 q.setFromEuler(e);
                 const s = b.scale;
                 sc.set(s, s, s);
@@ -490,11 +500,13 @@ export function createFleet(u, t, tier) {
                 const c = colourAt(b, time);
                 sailData.set([c[0], c[1], c[2], clampJs(open, 0, 1)], i * 4);
                 // The wake: longer and whiter while the spinnaker pulls.
-                const length = 26 + 30 * surge;
-                sc.set(9 * s + 6 * surge, 1, length);
+                // Only the hull heels. A tilted wake plane loses half its foam under water.
+                q.setFromEuler(e.set(0, yaw, 0));
+                const length = 41 + 24 * surge;
+                sc.set(14 * s + 6 * surge, 1, length);
                 m.compose(pos.set(p.x, sea + 0.05, p.z), q, sc);
                 wakes.setMatrixAt(i, m);
-                wakeData.set([0.35 + 0.5 * surge, 0, 0, 0], i * 4);
+                wakeData.set([0.52 + 0.32 * surge, 0, 0, 0], i * 4);
             });
             hulls.instanceMatrix.needsUpdate = true;
             sails.instanceMatrix.needsUpdate = true;

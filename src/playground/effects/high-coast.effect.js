@@ -28,7 +28,7 @@
  *   px=-1..1&py=-1..1        hold a pointer-parallax offset
  *   reduce=1                 reduced motion
  *   look=x,y,z,fov           inspection lens: from the eye, look at a world point with this fov
- *   event=lock|drop|clear|quad|twist|spin|perfect|levelUp|release|over   fire a gameplay event...
+ *   event=lock|drop|clear|cascade|quad|twist|spin|perfect|levelUp|release|b2b|over   fire a gameplay event...
  *   eventAge=<s>             ...and show it <s> seconds later (u=<0..1> column, row=<0..19>,
  *                            lines=<1..4>, color=<hex>, peak=<n> for release). `twist` locks a
  *                            piece and clears two lines with it; `spin` is the twist that clears
@@ -205,15 +205,22 @@ export function create({
                 rows: [row, row - 1], u, hardDrop: true, distance: 16, color: eventColor,
             });
         } else if (eventName === 'clear') world.onClear({ lines, rowCodes: codes(lines), combo: Math.max(1, holdCombo) });
-        else if (eventName === 'quad') world.onClear({ lines: 4, rowCodes: codes(4), combo: Math.max(1, holdCombo) });
-        else if (eventName === 'twist') {
-            // As in play: the T locks, then its clear arrives with the twist.
-            world.onLock({ rows: [row, row - 1], u, color: colorParam ? eventColor : PIECE_COLORS[1] });
+        else if (eventName === 'cascade') world.onClear({ lines, rowCodes: codes(lines), cascade: 4 });
+        else if (eventName === 'b2b') {
+            world.onB2B(holdB2B || 3);
+            world.onBackToBack();
+        } else if (eventName === 'quad') {
             world.onClear({
-                lines: 2, rowCodes: codes(2), twist: true, u, color: PIECE_COLORS[1],
+                lines: 4, rowCodes: codes(4), combo: Math.max(1, holdCombo), b2b: holdB2B > 0,
+            });
+        } else if (eventName === 'twist') {
+            // As in play: the T locks, then its clear arrives with the twist.
+            world.onLock({ rows: [row, row - 1], u, color: colorParam ? eventColor : HIGH_COAST_TETROMINOS.colors.T });
+            world.onClear({
+                lines: 2, rowCodes: codes(2), twist: true, u, color: HIGH_COAST_TETROMINOS.colors.T,
             });
         } else if (eventName === 'spin') {
-            world.onLock({ rows: [row, row - 1], u, color: colorParam ? eventColor : PIECE_COLORS[1] });
+            world.onLock({ rows: [row, row - 1], u, color: colorParam ? eventColor : HIGH_COAST_TETROMINOS.colors.T });
             world.onSpin();
         } else if (eventName === 'perfect') world.onClear({ lines: 4, perfect: true });
         else if (eventName === 'levelUp') world.levelUp(num(params, 'eventLevel', level + 1));
@@ -329,14 +336,19 @@ export function create({
     return {
         cameraRadius: 1,
         camera(time, cam) {
-            world?.updateCamera(cam, sim(time, 0));
+            // A held frame already has its final camera, including the inspection lens.
+            if (time !== lastSeek || cam !== camera) world?.updateCamera(cam, sim(time, 0));
         },
         update(time, dt) {
+            lastSeek = null;
             simTime = time;
             if (world && demo) runDemo(time);
             frame(time, dt);
         },
         seek(time) {
+            // The playground requests the same fixed time on every draw. Reuse its
+            // replay until time or layout changes, while continuing to render the post.
+            if (time === lastSeek) return;
             demoLoop = -1;
             seekTo(time);
         },
