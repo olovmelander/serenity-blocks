@@ -110,6 +110,18 @@
         "hat",
         "band"
       ]
+    },
+    {
+      "file": "pier.json",
+      "bytes": 15805,
+      "sha256": "73213568d256e35f748bad47dde8709877912e128ee5ea42d80a5d2e5a3b1aa8",
+      "kind": "pier",
+      "generator": "scripts/blender/synthwave_pier.py",
+      "triangles": {
+        "gondola": 356,
+        "yacht": 70,
+        "canvas": 84
+      }
     }
   ],
   "rig": {

@@ -292,7 +292,7 @@ function createGullMaterial(u, uStartle) {
         const albedo = plumage.xyz.toVar();
         const thin = plumage.w;
         const sunUp = smoothstep(-0.16, 0.06, L.y);
-        const sun = mix(rgb(0xffb070, 1.6), rgb(0xff6a3a, 1.1), u.dusk).mul(sunUp).toVar();
+        const sun = mix(u.sunGlint.mul(1.55), u.sunWarm.mul(1.1), u.dusk).mul(sunUp).toVar();
         // The sky's own colours from above; the sunset sea's glow (its mirror of the low sky,
         // brightest toward the sun) from below.
         const skyDir = normalize(vec3(N.x, max(N.y, 0.03), N.z));
@@ -309,11 +309,11 @@ function createGullMaterial(u, uStartle) {
             .mul(mix(float(1.0), float(0.35), u.dusk));
         // The sun through the thin feathers when the bird crosses the sun's disc (half at 10° from
         // its centre, nothing by 20°: wider, every wing near the sunset glowed and the birds faded).
-        const through = exp(dot(V.negate(), L).sub(1.0).mul(60.0)).mul(thin).mul(0.45);
+        const through = exp(dot(V.negate(), L).sub(1.0).mul(60.0)).mul(thin).mul(0.29);
         // The fireworks' light on the side turned to them; the town's neon from below after dark.
         const fw = u.burstCol0.mul(u.burst0.w.mul(max(dot(N, u.burst0.xyz), 0.0)))
             .add(u.burstCol1.mul(u.burst1.w.mul(max(dot(N, u.burst1.xyz), 0.0)))).mul(0.25);
-        const neon = rgb(0xff5fa8, 0.06).mul(u.townLights).mul(smoothstep(0.1, -0.7, N.y));
+        const neon = u.wheelNeon.mul(0.026).mul(u.townLights).mul(smoothstep(0.1, -0.7, N.y));
         const body = albedo.mul(ambient.add(sun.mul(NdL).mul(0.6)).add(neon)).toVar();
         // Legibility: the body is held darker than the sky behind it (a backlit gull is a
         // silhouette; a lit one against the bright sunset would vanish into it). The rim, the

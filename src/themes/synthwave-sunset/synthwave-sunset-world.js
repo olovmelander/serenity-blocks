@@ -22,19 +22,20 @@
  *   lock         the wheel's rims: two bands of the piece's colour run round from the side of its
  *                column and meet at the top (bands that pile up under rapid locks add their light
  *                instead of cutting each other off)
- *   hard drop    the pier's lights: a pulse of the piece's colour runs out along the pier from
- *                the land end to the wheel, brighter the further the piece fell
+ *   hard drop    a pulse and spray of the piece's colour cross the pier from the land end to
+ *                the wheel, brighter the further the piece fell
  *   line clear   the barge's shells, a figure for each count: one shell whose kind turns with
  *                each clear; a pair bursting side by side; a fan under a gold palm; four lines,
  *                the finale across the whole free sky closed by a gold brocade crown while the
  *                wheel's face bursts in gold. The show has memory: a longer chain and hotter
  *                play fire more and bigger shells, and each cascade wave bursts higher
- *   cascade      the pier's deck: roman candles, more of them the deeper the wave
+ *   cascade      the pier fires more roman candles with each wave
+ *   combo        the arched windows and strings of lamps chase each other
  *   twist        the wheel: it whirls and throws sparks off its rim like a Catherine wheel
  *   back-to-back the wheel's hub: a fan of lasers, a beam more for each in a row, over the
  *                salute's row of rings
- *   perfect      the whole pier: a wall of gold comets, then a waterfall of gold sparks off its
- *                seaward edge into the sea, under a curtain of gold willows, the bay at full blaze
+ *   perfect      two expanding rosettes leave the wheel as gold comets and a waterfall of
+ *                sparks run along the deck under a curtain of gold willows
  *   chain        the coaster climbs the lift hill a notch per link (its lift's bulbs fill like a
  *                meter, past eight links ever closer to the crest and ever brighter); when the
  *                chain breaks after three or more it goes round the circuit into the station
@@ -45,6 +46,7 @@
  *                wave of gold runs out along its lights, the wheel's face bursts in its next
  *                colour, a saturn and a ring go up; the evening steps on along its walk (the
  *                show only with reactions on)
+ *   game over    the midway dims as its last lanterns rise from the deck
  *
  * The crescendo (src/themes/shared/gameplay-surge.js, sampled once a frame on the world's clock):
  * as play heats, the pleasure pier powers up ahead of the evening. Warm: the pier's lights race
@@ -321,11 +323,11 @@ export const PULSE_SLOTS = 4;
 export const LASER_SLOTS = 6;
 export const SEARCH_SLOTS = 4;
 export const BEAMS = Object.freeze({
-    laserLength: 300, laserLevel: 1.15, searchLength: 330, searchLevel: 0.42,
+    laserLength: 300, laserLevel: 1.15, searchLength: 330, searchLevel: 0.56,
 });
 const LASER_COLORS = [0xff5fa8, 0x7ff0d4, 0xc8a2ff, 0xffe46a, 0x6fd8ff, 0xff8a5c]
     .map((hex) => new THREE.Color(hex).multiplyScalar(1.5));
-const SEARCH_COLOR = new THREE.Color(0xfff0d2);
+const SEARCH_COLORS = [MINT, PINK, LILAC, LEMON];
 
 /**
  * The figures a clear draws in the sky: the kinds a single line turns through, the kinds a pair
@@ -342,7 +344,7 @@ const FINALE = ['chrys', 'pistil', 'ring', 'crossette', 'peony', 'saturn', 'stro
 export const CANDLES = Object.freeze({ far: Object.freeze([12, 74]), near: Object.freeze([128, 152]) });
 
 /** The wheel's light programmes: how many, seconds each shows, the share of that it rests. */
-export const WHEEL_SHOW = Object.freeze({ programmes: 5, seconds: 46, hold: 0.9 });
+export const WHEEL_SHOW = Object.freeze({ programmes: 5, seconds: 27, hold: 0.68 });
 
 /** Chain lengths that send a shooting star over the bay. */
 const SHOOT_MILESTONES = new Set([5, 8, 10, 12, 15, 20, 25, 30]);
@@ -384,6 +386,11 @@ export function createWorldUniforms() {
         /** How lively the sea runs (a scale on the swell's slopes; 1 = a light breeze). */
         seaState: uniform(1),
         /** The ferris wheel: its angle (rad), how bright its lights burn, the neon ring's hue. */
+        // x/y: gold curtain and twist, z: lights-out, w: cascade marquee.
+        midway: uniform(new THREE.Vector4()),
+        // Clear launch time, number of radial echoes, brightness and chain fill.
+        echo: uniform(new THREE.Vector4(-1e6, 0, 0, 0)),
+        echoTint: uniform(new THREE.Color()),
         wheelAngle: uniform(0),
         wheelGlow: uniform(1),
         /** The wheel's light programme: (the one showing, the one it turns to, how far, 0). */
@@ -555,6 +562,9 @@ export class SynthwaveWorld {
         this.shoots = [{ t0: -1e6, life: 1 }, { t0: -1e6, life: 1 }];
         /** Shooting stars waiting for a free slot (never one cut off mid-streak). */
         this.pendingShoots = 0;
+        this.closingAt = -1e6;
+        this.marqueeAt = -1e6;
+        this.marqueeDepth = 0;
         this.nextAmbientShoot = 12 + this.rand() * 18;
         /**
          * How hot play runs (src/themes/shared/gameplay-surge.js) on the world's clock, and its
@@ -627,6 +637,7 @@ export class SynthwaveWorld {
         this.fireworks = new Fireworks(u, { capacity: q.fireworks, rand, mirrorLayer: MIRROR_LAYER });
         // A bang startles the gulls (on their clock, which lags the world's under Reduce motion).
         // The people on the pier look up at it (on the same clock).
+        this.fireworks.aim = (point, across, high, side) => this.aimShell(point, across, high, side);
         this.fireworks.onBurst = (b) => {
             this.gulls?.hit(b.scale ?? 1, b.at - (this.gullLag ?? 0), this.motion ?? 1);
             this.people?.notice(b.pos, b.at - (this.gullLag ?? 0), b.scale ?? 1);
@@ -672,6 +683,37 @@ export class SynthwaveWorld {
             return this.people.attach(figures);
         }) : Promise.resolve(false);
         return this;
+    }
+
+    /**
+     * Solve an angular target above each side of the board. Keep the burst
+     * in world space from launch on, including its reflection and sky glow.
+     * On phones the open strip above the well is wider than either wing.
+     */
+    aimShell(point, across, high, right) {
+        const cam = this._camera;
+        if (!cam) return 1;
+        const { board, lens } = this;
+        const tall = lens.aspect < 0.94;
+        const left = board?.x0 ?? 0.49;
+        const edge = board?.x1 ?? 0.51;
+        const t = THREE.MathUtils.clamp(across + 0.5, 0, 1);
+        const width = Math.max(0.1, right ? 1 - edge : left);
+        // Palms frame the outer right. Keep this volley near the middle
+        // of the opening, with room for its radius above the pavilion.
+        let x = right ? edge + width * (0.175 + 0.31 * t) : width * (0.18 + 0.64 * t);
+        let y = right ? 0.123 - high * 0.027 : 0.173 - high * 0.049;
+        if (tall) {
+            x = 0.16 + 0.68 * (right ? 1 - t : t);
+            y = Math.min(0.14, (board?.y0 ?? 0.3) * 0.6) - high * 0.038;
+        }
+        const tan = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
+        const depth = point.distanceTo(cam.position);
+        point.set((2 * x - 1) * lens.aspect * tan, (1 - 2 * y) * tan, -1)
+            .normalize().applyQuaternion(cam.quaternion).multiplyScalar(depth)
+            .add(cam.position);
+        const room = THREE.MathUtils.clamp(width * lens.aspect * 1.8, 0.58, right ? 0.78 : 1);
+        return Math.min(1, tan / 0.59) * (tall ? 0.52 : room);
     }
 
     /** The camera that renders the world: it sees the mirror layer, the reflection only that. */
@@ -912,6 +954,16 @@ export class SynthwaveWorld {
         this.hour = this.hourAt(t);
         this.temper = this.temperHeld ?? temperamentPhase(t);
         this.applyEvening();
+        const curtain = t - this.closingAt;
+        const closing = ease01(curtain / 1.8) * (1 - ease01((curtain - 3.4) / 4));
+        const elapsed = t - this.marqueeAt;
+        const marquee = ease01(elapsed / 0.21) * (1 - ease01((elapsed - 0.52) / 1.55));
+        const flash = flashScale();
+        const spin = this.spin.valueAt(t) * motion;
+        u.midway.value.set(bay.crown * flash, spin * flash, closing, this.marqueeDepth * marquee * flash);
+        u.wheelGlow.value *= 1 - 0.62 * closing;
+        u.pierGlow.value *= 1 - 0.54 * closing;
+        u.townLights.value *= 1 - 0.43 * closing;
         weatherAt(this.weatherHeld ?? weatherPhase(t), this.weather);
         u.cloudCover.value.set(this.weather.cirrus, this.weather.mackerel, this.weather.towers, 0);
         u.seaState.value = this.seaHeld ?? seaStateAt(t);
@@ -932,7 +984,6 @@ export class SynthwaveWorld {
         const calm = prefersReducedFlashing();
         u.fireworkCalm.value = calm ? 1 : 0;
         u.fireworkLevel.value = calm ? 0.6 : 1;
-        const flash = flashScale();
         this.fireworks.writeGlows(t, flash);
         const w0 = u.burst0.value.w;
         const w1 = u.burst1.value.w;
@@ -940,7 +991,7 @@ export class SynthwaveWorld {
         // iris closes about as much, so the bay's colours stay saturated and the dusk stays deep.
         this.bloomBoost = Math.max(w0, w1) * 0.45 + (w0 + w1) * 0.1
             + bay.hot * 0.05 + bay.fever * 0.08 + (bay.crown * 0.15 + this.heat.punch * 0.08) * flash;
-        this.exposure = 1 - bay.hot * 0.03 - bay.fever * 0.05 - bay.crown * 0.05 * flash
+        this.exposure = 1 - closing * 0.46 - bay.hot * 0.03 - bay.fever * 0.05 - bay.crown * 0.05 * flash
             - Math.min(0.05, (w0 + w1) * 0.02);
 
         // Shooting stars: now and then, on chain milestones and through a fever. A star waits for
@@ -1085,7 +1136,7 @@ export class SynthwaveWorld {
         const length = curve.getLength();
         const pace = 0.5 + 0.5 * motion;
         const notchT = marks.liftFoot + (marks.liftTop - marks.liftFoot) * liftShare(c.notch);
-        const climb = (3.2 * pace * dt) / length;
+        const climb = (6.4 * pace * dt) / length;
         let ride = 0;
         if (c.mode === 'lift' || c.mode === 'idle') {
             const target = c.mode === 'lift' ? notchT : marks.station;
@@ -1120,8 +1171,8 @@ export class SynthwaveWorld {
 
         const rest = marks.liftFoot - 0.012;
         if (c.notch > 0) {
-            if (c.mode === 'lift') c.meter = Math.max(c.t, Math.min(c.meter, notchT));
-            else c.meter += THREE.MathUtils.clamp(notchT - c.meter, -climb, climb);
+            // The light can outrun the cars on quick consecutive clears.
+            c.meter += (notchT - c.meter) * approach(6.5, dt);
         } else {
             c.meter += (rest - c.meter) * approach(1.4, dt);
         }
@@ -1129,6 +1180,7 @@ export class SynthwaveWorld {
         const charge = c.notch > 0 ? Math.min(1.6, 1 + Math.max(0, c.notch - 6) * 0.06) : 0;
         c.charge += (charge - c.charge) * approach(c.notch > 0 ? 4 : 1.5, dt);
 
+        this.u.echo.value.w = liftShare(c.notch) * Math.min(c.charge, 1);
         this.u.coasterMeter.value = c.meter;
         this.u.coasterCharge.value = c.charge;
         this.u.coasterRide.value = c.ride;
@@ -1145,7 +1197,14 @@ export class SynthwaveWorld {
     seek(time) {
         this.time = time;
         this.u.time.value = time;
-        this.u.gullTime.value = time - (this.gullLag ?? 0);
+        this.wheelLag = 0;
+        this.gullLag = 0;
+        this.u.gullTime.value = time;
+        this.marqueeAt = -1e6;
+        this.closingAt = -1e6;
+        this.marqueeDepth = 0;
+        this.u.midway.value.set(0, 0, 0, 0);
+        this.u.echo.value.set(-1e6, 0, 0, 0);
         this.gulls?.seek();
         this.people?.seek();
         this.surge.reset();
@@ -1218,6 +1277,7 @@ export class SynthwaveWorld {
      * the rims burn brighter.
      */
     onPieceLock(piece, { hardDrop = false, distance = 0 } = {}) {
+        this.closingAt = -1e6;
         const color = (() => {
             if (typeof piece?.color === 'string' || typeof piece?.color === 'number') {
                 try {
@@ -1235,6 +1295,9 @@ export class SynthwaveWorld {
         if (hardDrop) {
             const fall = THREE.MathUtils.clamp((Number(distance) || 0) / PULSE.fullDrop, 0, 1);
             this.runPulse(color, PULSE.strength * (0.55 + 0.45 * fall), PULSE.speed, PULSE.width);
+            if (this.pierAt && (this.motion ?? 1) > 0.5) {
+                this.fireworks.wake(this.time, this.pierAt, color, fall, this.q.stars0);
+            }
         }
         this.surge.lock({ hardDrop }, this.time);
     }
@@ -1324,6 +1387,13 @@ export class SynthwaveWorld {
         else if (depth === 1 && n < 4 && !twist) this.b2bStreak = 0;
         if (twist) this.catherine(n);
         const lead = twist ? LILAC : this.lastLockColor;
+        // A radial reply while the shells are still climbing. A one-line
+        // follow-up in the same cascade must not erase a four's whole face.
+        const echo = this.u.echo.value;
+        if (t - echo.x > 0.5 || n >= echo.y) {
+            echo.set(t, n, flashScale() * (reduced ? 0.45 : 1), echo.w);
+            this.u.echoTint.value.copy(n === 4 ? WILLOW_GOLD : lead);
+        }
         if (n < 4) {
             const scale = 0.85 + n * 0.08 + 0.12 * level + 0.06 * wave;
             const gap = 0.32 - 0.1 * level;
@@ -1336,17 +1406,31 @@ export class SynthwaveWorld {
             } else if (n === 2) {
                 const kind = twist ? 'saturn' : DOUBLES[this.figures.double % DOUBLES.length];
                 this.figures.double += 1;
-                const x = (r() - 0.5) * 0.5;
+                const x = (r() - 0.5) * 0.28;
                 for (const side of [-1, 1]) {
                     fw.launch(t, {
-                        color: side < 0 ? lead : pick(), kind, scale, stars, high, x: x + side * 0.17, rise: 1.2,
+                        color: side < 0 ? lead : pick(),
+                        kind,
+                        scale,
+                        stars,
+                        high,
+                        x: x + side * 0.17,
+                        rise: 1.2,
+                        paired: true,
                     });
                 }
             } else {
                 const x = (r() - 0.5) * 0.36;
                 for (const side of [-1, 1]) {
                     fw.launch(t, {
-                        color: side < 0 ? lead : pick(), kind: 'chrys', scale, stars, high, x: x + side * 0.23, rise: 1.1,
+                        color: side < 0 ? lead : pick(),
+                        kind: 'chrys',
+                        scale,
+                        stars,
+                        high,
+                        x: x + side * 0.23,
+                        rise: 1.1,
+                        paired: true,
                     });
                 }
                 fw.launch(t, {
@@ -1388,6 +1472,7 @@ export class SynthwaveWorld {
                     stars,
                     high: Math.min(1, high + (0.4 * k) / shells),
                     x: ((k * 0.618 + 0.3) % 1) - 0.5,
+                    right: k % 3 === 1,
                 });
             }
             fw.launch(t, {
@@ -1397,7 +1482,7 @@ export class SynthwaveWorld {
                 delay: shells * gap + 0.2,
                 stars: Math.round(stars * 1.3),
                 high: 1,
-                x: (r() - 0.5) * 0.3,
+                x: (r() - 0.5) * 0.16,
             });
             this.flareWheel(WILLOW_GOLD, 1.2);
         }
@@ -1407,12 +1492,13 @@ export class SynthwaveWorld {
         if (wave > 0) {
             this.runChase(RIM_BOTTOM, this.lastLockColor, 1 + 0.25 * wave);
             this.candles(wave);
+            this.onCombo(depth);
         }
     }
 
     /**
      * A twist: the wheel whirls round and throws sparks off its rim like a Catherine wheel, lilac
-     * and gold, and a lilac band runs round the rims. With lines it whirls harder and longer.
+     * and mint, and a lilac band runs round the rims. With lines it whirls harder and longer.
      * @param {number} lines the lines the twist cleared (0: none)
      */
     catherine(lines) {
@@ -1423,7 +1509,7 @@ export class SynthwaveWorld {
         const face = this.wheelFace;
         if (!face) return;
         const reduced = (this.motion ?? 1) < 0.5;
-        const share = big ? 1 + 0.25 * lines : 0.65;
+        const share = big ? 1.22 + 0.25 * lines : 0.95;
         this.fireworks.spray(t, {
             center: face.center,
             ax: face.ax,
@@ -1431,10 +1517,10 @@ export class SynthwaveWorld {
             radius: WHEEL.radius + 0.7,
             count: Math.round(this.q.stars0 * share * (reduced ? 0.4 : 1)),
             seconds: big ? 1.5 : 1.0,
-            speed: 15,
+            speed: 22,
             turn: reduced ? 1.2 : 3.2,
             colorA: LILAC,
-            colorB: WILLOW_GOLD,
+            colorB: MINT,
         });
     }
 
@@ -1496,7 +1582,8 @@ export class SynthwaveWorld {
                 scale: 1.15,
                 delay: 0.12,
                 rise: 1.2,
-                x: -0.42 + (0.84 * k) / (rings - 1),
+                x: -0.42 + (0.84 * k) / Math.max(1, rings - 1),
+                paired: true,
                 high: 0.5,
                 stars: Math.round(stars * 0.8),
             });
@@ -1534,7 +1621,9 @@ export class SynthwaveWorld {
                 scale: 1.2,
                 delay: 0.25 + k * 0.07,
                 rise: 1.3,
-                x: -0.45 + (0.9 * k) / (count - 1),
+                x: -0.39 + (0.78 * Math.floor(k / 2)) / Math.max(1, Math.ceil(count / 2) - 1),
+                right: k % 2 === 1,
+                paired: true,
                 high: 0.7,
                 stars,
             });
@@ -1579,6 +1668,8 @@ export class SynthwaveWorld {
                 sweep: 0.2,
             });
         }
+        // A second beat after the wall of comets, in the wheel's own plane.
+        if (this.wheelFace) this.fireworks.corona(t, this.wheelFace, WHEEL.radius, stars, reduced);
         this.flareWheel(WILLOW_GOLD, 1.4);
         this.runChase(RIM_BOTTOM, WILLOW_GOLD, 1.3);
         this.runChase(RIM_BOTTOM + Math.PI, WILLOW_GOLD, 1.3);
@@ -1639,9 +1730,22 @@ export class SynthwaveWorld {
         if (chain >= 6) this.runChase(RIM_BOTTOM + Math.PI, MINT, strength);
     }
 
-    /** Cascade depth (bus COMBO): each wave's own clear already builds on the last. */
-    onCombo() {
-        // Nothing of its own: the wave's clear carries its depth.
+    /** COMBO may accompany its wave or precede it. Re-stamping is idempotent. */
+    onCombo(depth) {
+        if (!(depth > 1)) return;
+        this.marqueeAt = this.time;
+        this.marqueeDepth = Math.min(1.3, 0.36 + 0.18 * depth);
+    }
+
+    /** The last bulbs drift up from the deck as the lights close for the evening. */
+    onGameOver({ react = true } = {}) {
+        this.b2bStreak = 0;
+        this.coaster.notch = 0;
+        if (this.coaster.mode === 'lift') this.coaster.mode = 'idle';
+        this.surge.reset();
+        if (!react || !this.pierAt) return;
+        this.closingAt = this.time;
+        this.fireworks.lanterns(this.time, this.pierAt, this.q.stars0, (this.motion ?? 1) < 0.5);
     }
 
     /**
@@ -1666,7 +1770,7 @@ export class SynthwaveWorld {
             kind: 'saturn', color: PINK, scale: 1.25, stars: this.q.stars0, high: 0.8, x: -0.12,
         });
         this.fireworks.launch(t, {
-            kind: 'ring', color: MINT, scale: 1.15, delay: 0.3, stars: this.q.stars0, high: 0.5, x: 0.2,
+            kind: 'ring', color: MINT, scale: 1.15, delay: 0.3, stars: this.q.stars0, high: 0.5, x: -0.22, right: true,
         });
     }
 
@@ -1691,7 +1795,9 @@ export class SynthwaveWorld {
         this.beamsLit = true;
         this.beamClock += dt * (0.25 + 0.75 * motion);
         const tt = this.beamClock;
-        const air = 0.5 + 0.5 * this.dusk;
+        const air = (0.5 + 0.5 * this.dusk) * flashScale();
+        const laserStrength = laser * air * BEAMS.laserLevel;
+        const beamStrength = search * air * BEAMS.searchLevel;
         const face = this.wheelFace;
         const dir = this._v;
         B.begin();
@@ -1707,7 +1813,8 @@ export class SynthwaveWorld {
                 .addScaledVector(face.ay, Math.sin(a))
                 .addScaledVector(face.axle, lean)
                 .normalize();
-            B.set(i, face.center, dir, BEAMS.laserLength, 0.5, 0.004, LASER_COLORS[i % LASER_COLORS.length], laser * air * BEAMS.laserLevel);
+            const beamTint = LASER_COLORS[i % LASER_COLORS.length];
+            B.set(i, face.center, dir, BEAMS.laserLength, 0.5, 0.004, beamTint, laserStrength);
         }
         for (let j = 0; j < SEARCH_SLOTS; j += 1) {
             const foot = this.searchFeet?.[j];
@@ -1718,7 +1825,7 @@ export class SynthwaveWorld {
             const az = j * 1.7 + tt * (0.34 + 0.07 * j) * (j % 2 ? -1 : 1);
             const tilt = 0.3 + 0.2 * Math.sin(tt * 0.6 + j * 1.9);
             dir.set(Math.sin(tilt) * Math.cos(az), Math.cos(tilt), Math.sin(tilt) * Math.sin(az));
-            B.set(LASER_SLOTS + j, foot, dir, BEAMS.searchLength, 2.2, 0.085, SEARCH_COLOR, search * air * BEAMS.searchLevel);
+            B.set(LASER_SLOTS + j, foot, dir, BEAMS.searchLength, 2.2, 0.1, SEARCH_COLORS[j], beamStrength);
         }
         B.commit();
     }

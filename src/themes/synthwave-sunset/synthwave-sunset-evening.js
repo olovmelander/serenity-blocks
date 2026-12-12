@@ -67,7 +67,7 @@ export const HOUR = Object.freeze({
 export const EVENING = Object.freeze({
     start: HOUR.sunset,
     span: HOUR.night,
-    seconds: 120,
+    seconds: 92,
     hold: MOOD_HOLD,
     levelStep: 0.25,
     restDusk: 0.14,
@@ -137,7 +137,7 @@ export function eveningLights(look, out = {
     out.town = 0.5 + dusk * 0.5 + night * 0.2 - gold * 0.25;
     out.ambient = (1 + (0.52 - 1) * dusk) * (1 - 0.42 * night) * (1 + 0.2 * gold);
     // The first stars at the sunset, a few hundred in the afterglow, the whole field at night.
-    out.stars = 0.012 * smooth(0.05, 0.14, dusk) + 0.1 * smooth(0.14, 1, dusk) + 0.74 * night;
+    out.stars = 0.035 * smooth(0.05, 0.14, dusk) + 0.1 * smooth(0.14, 1, dusk) + 0.74 * night;
     out.moon = smooth(0.4, 1, dusk) * (0.5 + 0.5 * night);
     return out;
 }
@@ -170,8 +170,8 @@ const GOLD = Object.freeze({
     low1: lin(0xffb072, 0.9),
     mid0: lin(0x9a8cb6),
     mid1: lin(0xc7919e),
-    high: lin(0x5878b2),
-    zenith: lin(0x2b5796),
+    high: lin(0x3c76c3),
+    zenith: lin(0x183578),
     cloud0: lin(0xb99ab4),
     cloud1: lin(0xffc59a, 1.05),
     disc0: lin(0xff8a30, 3.4),
@@ -184,14 +184,14 @@ const GOLD = Object.freeze({
 
 /** The night: indigo to the zenith, a last ember on the sun's bearing. */
 const NIGHT = Object.freeze({
-    horizon0: lin(0x232a5c),
-    horizon1: lin(0x8a3a52, 0.6),
+    horizon0: lin(0x273b85),
+    horizon1: lin(0xaf2b71, 0.6),
     low0: lin(0x161d4a),
-    low1: lin(0x35265c, 0.85),
+    low1: lin(0x441d76, 0.85),
     mid0: lin(0x0e163e),
     mid1: lin(0x151a44),
-    high: lin(0x091030),
-    zenith: lin(0x050920),
+    high: lin(0x0b1250),
+    zenith: lin(0x04082b),
     cloud0: lin(0x1f2852),
     cloud1: lin(0x46305c),
     disc0: lin(0xff4a22, 1.8),
@@ -233,37 +233,37 @@ function temperament(name, day, dusk) {
  */
 export const TEMPERAMENTS = Object.freeze([
     temperament('tangerine', {
-        horizon0: lin(0xc9707f),
-        horizon1: lin(0xffb466, 0.74),
-        low0: lin(0xb2607a),
-        low1: lin(0xf47a5c, 0.8),
-        mid0: lin(0x8a5274),
-        mid1: mix3(lin(0x8a5274), lin(0xa45a72), 0.6),
-        high: lin(0x3a4a78),
-        zenith: lin(0x163456),
-        cloud0: lin(0x8a5e8e),
-        cloud1: lin(0xff9478, 0.95),
-        disc0: lin(0xff4a22, 3),
-        disc1: lin(0xff8a34, 3),
-        disc2: lin(0xffb04c, 3),
-        warm: lin(0xffa060),
+        horizon0: lin(0xff746b),
+        horizon1: lin(0xff8a4c, 0.92),
+        low0: lin(0xd02c83),
+        low1: lin(0xff445c, 0.93),
+        mid0: lin(0x752591),
+        mid1: mix3(lin(0x752591), lin(0xe83688), 0.6),
+        high: lin(0x342073),
+        zenith: lin(0x101444),
+        cloud0: lin(0x9445b8),
+        cloud1: lin(0xff6859, 0.95),
+        disc0: lin(0xff1742, 2.3),
+        disc1: lin(0xff7331, 2.4),
+        disc2: lin(0xffec86, 2.8),
+        warm: lin(0xff8247),
         band: lin(0xff8a5a),
-        glint: lin(0xffb060),
+        glint: lin(0xffb369),
     }, {
-        horizon0: lin(0x9a4d6e),
+        horizon0: lin(0x9b277b),
         horizon1: lin(0xff7a4a, 0.56),
-        low0: lin(0x703a66),
-        low1: lin(0xd0505a, 0.55),
-        mid0: lin(0x8a5274, 0.55),
-        mid1: scale3(mix3(lin(0x8a5274), lin(0xa45a72), 0.6), 0.55),
-        high: lin(0x3a4a78, 0.45),
-        zenith: lin(0x163456, 0.4),
-        cloud0: lin(0x8a5e8e, 0.5),
-        cloud1: lin(0xff9478, 0.475),
+        low0: lin(0x471976),
+        low1: lin(0xfc3562, 0.64),
+        mid0: lin(0x752591, 0.55),
+        mid1: scale3(mix3(lin(0x752591), lin(0xe83688), 0.6), 0.55),
+        high: lin(0x342073, 0.45),
+        zenith: lin(0x101444, 0.4),
+        cloud0: lin(0x9445b8, 0.5),
+        cloud1: lin(0xff6859, 0.475),
         disc0: lin(0xff4a22, 1.8),
         disc1: lin(0xff8a34, 1.8),
         disc2: lin(0xffb04c, 1.8),
-        warm: lin(0xffa060),
+        warm: lin(0xff8247),
         band: lin(0xff8a5a),
         glint: lin(0xff6a3a),
     }),
@@ -273,10 +273,10 @@ export const TEMPERAMENTS = Object.freeze([
         horizon1: lin(0xff8f86, 0.78),
         low0: lin(0xa45ea6),
         low1: lin(0xf2648e, 0.8),
-        mid0: lin(0x7a52a2),
-        mid1: lin(0x9c5290),
-        high: lin(0x49398c),
-        zenith: lin(0x1f1c5e),
+        mid0: lin(0x631da2),
+        mid1: lin(0xcb248c),
+        high: lin(0x422499),
+        zenith: lin(0x120a4a),
         cloud0: lin(0x8a5cb2),
         cloud1: lin(0xff7ca6, 0.95),
         disc0: lin(0xff2a52, 3),
@@ -290,10 +290,10 @@ export const TEMPERAMENTS = Object.freeze([
         horizon1: lin(0xff567c, 0.58),
         low0: lin(0x62387c),
         low1: lin(0xc83e8c, 0.56),
-        mid0: lin(0x7a52a2, 0.52),
-        mid1: lin(0x9c5290, 0.52),
-        high: lin(0x49398c, 0.42),
-        zenith: lin(0x1f1c5e, 0.4),
+        mid0: lin(0x631da2, 0.52),
+        mid1: lin(0xcb248c, 0.52),
+        high: lin(0x422499, 0.42),
+        zenith: lin(0x120a4a, 0.4),
         cloud0: lin(0x8a5cb2, 0.5),
         cloud1: lin(0xff7ca6, 0.48),
         disc0: lin(0xff2a52, 1.8),
@@ -309,10 +309,10 @@ export const TEMPERAMENTS = Object.freeze([
         horizon1: lin(0xffc050, 0.8),
         low0: lin(0xa6585c),
         low1: lin(0xf26a38, 0.82),
-        mid0: lin(0x7c4a5c),
-        mid1: lin(0x9c4a4c),
-        high: lin(0x2f3f6c),
-        zenith: lin(0x122a4c),
+        mid0: lin(0x8d244d),
+        mid1: lin(0xdf352d),
+        high: lin(0x3e2464),
+        zenith: lin(0x0a1639),
         cloud0: lin(0x8a5a6c),
         cloud1: lin(0xffa24e, 0.95),
         disc0: lin(0xff2a10, 3),
@@ -326,10 +326,10 @@ export const TEMPERAMENTS = Object.freeze([
         horizon1: lin(0xff6a2a, 0.6),
         low0: lin(0x6a3048),
         low1: lin(0xc83a38, 0.56),
-        mid0: lin(0x7c4a5c, 0.52),
-        mid1: lin(0x9c4a4c, 0.52),
-        high: lin(0x2f3f6c, 0.45),
-        zenith: lin(0x122a4c, 0.4),
+        mid0: lin(0x8d244d, 0.52),
+        mid1: lin(0xdf352d, 0.52),
+        high: lin(0x3e2464, 0.45),
+        zenith: lin(0x0a1639, 0.4),
         cloud0: lin(0x8a5a6c, 0.5),
         cloud1: lin(0xffa24e, 0.48),
         disc0: lin(0xff2a10, 1.8),
@@ -345,10 +345,10 @@ export const TEMPERAMENTS = Object.freeze([
         horizon1: lin(0xffc892, 0.78),
         low0: lin(0xae8a9a),
         low1: lin(0xf0957a, 0.8),
-        mid0: lin(0x7a7a9a),
+        mid0: lin(0x5461a0),
         mid1: lin(0xa07a8c),
-        high: lin(0x2f6a88),
-        zenith: lin(0x0f4462),
+        high: lin(0x156995),
+        zenith: lin(0x082b62),
         cloud0: lin(0x7c7a9c),
         cloud1: lin(0xffb29a, 0.95),
         disc0: lin(0xff6a30, 3),
@@ -362,10 +362,10 @@ export const TEMPERAMENTS = Object.freeze([
         horizon1: lin(0xff9060, 0.58),
         low0: lin(0x6c5a82),
         low1: lin(0xd06a6a, 0.56),
-        mid0: lin(0x7a7a9a, 0.5),
+        mid0: lin(0x5461a0, 0.5),
         mid1: lin(0xa07a8c, 0.5),
-        high: lin(0x2f6a88, 0.42),
-        zenith: lin(0x0f4462, 0.4),
+        high: lin(0x156995, 0.42),
+        zenith: lin(0x082b62, 0.4),
         cloud0: lin(0x7c7a9c, 0.5),
         cloud1: lin(0xffb29a, 0.48),
         disc0: lin(0xff6a30, 1.8),
@@ -378,7 +378,7 @@ export const TEMPERAMENTS = Object.freeze([
 ]);
 
 /** The temperament's clock: seconds a temperament lasts, the share of it that rests pure. */
-export const TEMPERAMENT_CLOCK = Object.freeze({ seconds: 210, hold: 0.45 });
+export const TEMPERAMENT_CLOCK = Object.freeze({ seconds: 86, hold: 0.22 });
 
 /**
  * How far the clock has turned the temperaments by `time` (whole: one of TEMPERAMENTS).
@@ -462,7 +462,7 @@ export const WEATHERS = Object.freeze([
     }),
 ]);
 
-export const WEATHER_CLOCK = Object.freeze({ seconds: 170, hold: 0.4 });
+export const WEATHER_CLOCK = Object.freeze({ seconds: 63, hold: 0.27 });
 
 /**
  * @param {number} time
@@ -492,7 +492,7 @@ export function weatherAt(phase, out = { cirrus: 0, mackerel: 0, towers: 0 }) {
  * in the order the clock turns it: a light breeze, a glassy calm, a fresh breeze, a slack sea.
  */
 export const SEA_STATES = Object.freeze([1, 0.55, 1.32, 0.8]);
-export const SEA_CLOCK = Object.freeze({ seconds: 145, hold: 0.3 });
+export const SEA_CLOCK = Object.freeze({ seconds: 47, hold: 0.2 });
 
 /**
  * The sea's liveliness at `time`.

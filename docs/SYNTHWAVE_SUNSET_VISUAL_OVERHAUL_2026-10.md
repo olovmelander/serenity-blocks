@@ -1,5 +1,7 @@
 # Synthwave Sunset — the pleasure pier (visual overhaul, 2026-10-20)
 
+See the [December visual audit and screenshot gallery](SYNTHWAVE_SUNSET_VISUAL_AUDIT_2026-12.md) for the latest pier, shoreline, event and solo interface work.
+
 **Status: shipped (branch `feature/synthwave-sunset-overhaul`, merged to `main` 2026-10-20; a
 second pass on the air, the shore and the evening, `feature/synthwave-sunset-second-pass`,
 2026-10-21: see [Second pass](#second-pass-2026-10-21-the-air-the-shore-the-evening); a fourth,

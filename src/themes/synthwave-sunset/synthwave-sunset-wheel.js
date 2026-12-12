@@ -58,7 +58,7 @@ import {
     PIER, WHEEL, pierFrame, wheelWorldPosition,
 } from './synthwave-sunset-layout.js';
 import {
-    box, makeOut, ringPoints, strut, toGeometry, tube,
+    box, makeOut, pierProp, ringPoints, strut, toGeometry, tube,
 } from './synthwave-sunset-geo.js';
 import { flatVarying } from '../shared/flat-varying.js';
 
@@ -70,7 +70,7 @@ export { WHEEL };
  * way round has to be named: a straight mix is a pale grey-white, the other way round is amber).
  * The world melts the ring along them into u.wheelNeon.
  */
-export const NEON_RING = Object.freeze([[0xff5fa8, 3.2], [0x8f6cff, 3.6], [0x7ff0d4, 3.0]].map(([hex, k]) => {
+export const NEON_RING = Object.freeze([[0xff229e, 4.7], [0x923bff, 4.5], [0x34ffdb, 3.8]].map(([hex, k]) => {
     const c = new THREE.Color(hex);
     return Object.freeze([c.r * k, c.g * k, c.b * k]);
 }));
@@ -90,9 +90,16 @@ function buildStructure() {
     // Rims, inner rings (front one is a neon tube), the hub.
     for (const z of [zf, -zf]) {
         tube(out, ringPoints(R, z, 120), 0.34, 6, true, [KIND.turning, 1, 0, 0]);
-        tube(out, ringPoints(R * 0.42, z, 64), z > 0 ? 0.22 : 0.18, 6, true, z > 0 ? neon : turning);
+        tube(out, ringPoints(R * 0.42, z, 64), z > 0 ? 0.32 : 0.18, 6, true, z > 0 ? neon : turning);
         tube(out, ringPoints(R * 0.78, z, 96), 0.14, 5, true, turning);
     }
+    // A pinstriped inner rim and a twelve-point sunburst on the axle cap.
+    tube(out, ringPoints(R * 0.36, zf, 64), 0.105, 5, true, [KIND.neon, 1, 0, 0]);
+    const cap = [KIND.neon, 2, 0, 0];
+    const rays = ringPoints(3.55, zf + 2.45, 24);
+    rays.forEach((v, i) => { if (i % 2) v.set(v.x * 0.45, v.y * 0.45, v.z); });
+    tube(out, rays, 0.16, 5, true, cap);
+    tube(out, ringPoints(1.05, zf + 2.46, 24), 0.28, 6, true, neon);
     strut(out, new THREE.Vector3(0, 0, -zf - 0.8), new THREE.Vector3(0, 0, zf + 0.8), 2.0, 12, turning);
 
     // Spokes from the hub to each rim, trusses between the rims.
@@ -102,11 +109,17 @@ function buildStructure() {
         const s = Math.sin(a);
         const half = (Math.PI / WHEEL.spokes);
         for (const z of [zf, -zf]) {
-            strut(out, new THREE.Vector3(c * 1.8, s * 1.8, z * 0.6), new THREE.Vector3(c * R, s * R, z), 0.15, 5, turning);
+            const root = new THREE.Vector3(c * 1.8, s * 1.8, z * 0.6);
+            strut(out, root, new THREE.Vector3(c * R, s * R, z), 0.18, 5, turning);
         }
         strut(out, new THREE.Vector3(c * R, s * R, zf), new THREE.Vector3(c * R, s * R, -zf), 0.13, 5, turning);
         // A diagonal brace across the gap to the next spoke, alternating sides.
         const a2 = a + half * 2;
+        const center = new THREE.Vector3(Math.cos(a + half) * R, Math.sin(a + half) * R, zf);
+        for (const edge of [a, a2]) {
+            const root = new THREE.Vector3(Math.cos(edge) * R * 0.78, Math.sin(edge) * R * 0.78, zf);
+            strut(out, root, center, 0.085, 4, turning);
+        }
         const zz = k % 2 ? zf : -zf;
         strut(out, new THREE.Vector3(c * R, s * R, zz), new THREE.Vector3(Math.cos(a2) * R * 0.78, Math.sin(a2) * R * 0.78, zz), 0.1, 4, turning);
     }
@@ -134,21 +147,18 @@ function buildStructure() {
     box(out, new THREE.Vector3(0, footY + 0.6, 0), new THREE.Vector3(16.5, 0.6, zf + 4.5), legStatic);
     box(out, new THREE.Vector3(0, footY + 2.6, 0), new THREE.Vector3(5.5, 0.8, 2.6), legStatic);
 
-    // Cabins: pivot on the rim's centre line, hanging below it; aWheel = (cabin, θ0, colour, 0).
+    // Cabins: pivot on the rim's centre line, hanging below it; aWheel = (cabin, θ0, colour, paint slot).
     for (let k = 0; k < WHEEL.cabins; k += 1) {
         const a = ((k + 0.5) / WHEEL.cabins) * Math.PI * 2;
         const pivot = new THREE.Vector3(Math.cos(a) * R, Math.sin(a) * R, 0);
-        const meta = [KIND.cabin, a, k % 4, 0];
-        box(out, pivot.clone().add(new THREE.Vector3(0, -2.2, 0)), new THREE.Vector3(1.25, 1.35, 1.35), meta);
-        box(out, pivot.clone().add(new THREE.Vector3(0, -0.62, 0)), new THREE.Vector3(1.45, 0.2, 1.5), meta);
-        strut(out, pivot.clone().add(new THREE.Vector3(0, 0, 0)), pivot.clone().add(new THREE.Vector3(0, -0.6, 0)), 0.09, 4, meta);
+        pierProp(out, 'gondola', pivot, new THREE.Vector3(1, 1, 1), (slot) => [KIND.cabin, a, k % 4, slot]);
     }
     return out;
 }
 
 // ── Materials ───────────────────────────────────────────────────────────────────
 
-const CABIN_COLORS = [0xff86b8, 0x7ff0d4, 0xffd88a, 0xc8a8ff];
+const CABIN_COLORS = [0xff2978, 0x1afcdf, 0xff9a27, 0x9670ff];
 
 /**
  * The lock chases at a rim angle `phi` (rad, in the wheel's plane): two bands of the piece's
@@ -197,9 +207,9 @@ function createStructureMaterial(u) {
         const t0 = meta.y;
         const pivot0 = vec3(cos(t0).mul(R), sin(t0).mul(R), 0.0);
         const pivot1 = vec3(cos(t0.add(a)).mul(R), sin(t0.add(a)).mul(R), 0.0);
-        const swing = sin(u.time.mul(0.9).add(t0.mul(3.0))).mul(0.06);
+        const swing = sin(u.gullTime.mul(0.94).add(t0.mul(3.0))).mul(0.063).mul(u.breeze);
         const rel = p.sub(pivot0);
-        const swung = vec3(rel.x.add(rel.y.mul(swing).negate()), rel.y, rel.z);
+        const swung = turnZ(rel, swing);
         const cabin = pivot1.add(swung);
         return select(kind.lessThan(0.5), p, select(kind.greaterThan(1.5).and(kind.lessThan(2.5)), cabin, turned));
     })();
@@ -213,18 +223,22 @@ function createStructureMaterial(u) {
         const facing = abs(dot(N, V));
         // Backlit steel: dark, a warm rim where the surface turns toward the sun behind it.
         const rim = pow3(float(1.0).sub(facing)).mul(max(dot(N, u.sunDir), 0.0).mul(0.8).add(0.2));
-        const steel = rgb(0x1f1626).add(u.sunBand.mul(rim.mul(0.55)).mul(mix(float(1.0), float(0.4), u.dusk)));
+        const steel = rgb(0x100b23).add(u.sunBand.mul(rim.mul(0.35)).mul(mix(float(1.0), float(0.4), u.dusk)));
         // The bulbs light the rim and the spokes near it (cheap: by local radius).
         const local = positionGeometry;
         const r = length(vec2(local.x, local.y));
         const nearBulbs = exp(abs(r.sub(R)).mul(-0.6)).mul(step(kind, 1.5)).mul(step(0.5, kind));
-        const warmed = steel.add(rgb(0xffc48a).mul(nearBulbs.mul(0.16).mul(u.wheelGlow))).toVar();
+        const warmed = steel.add(rgb(0xfb5891).mul(nearBulbs.mul(0.09).mul(u.wheelGlow))).toVar();
         // A lock's chase lights the rim tube itself, so it reads as a moving arc of colour.
         const rimAngle = atan(local.y, local.x).add(u.wheelAngle);
         const ch = wheelChase(u, rimAngle);
         warmed.addAssign(ch.xyz.mul(min(ch.w, 1.25)).mul(nearBulbs).mul(1.6));
 
         // Cabins: pastel bodies with lit windows (a band around the middle).
+        const winding = cos(rimAngle.mul(3).sub(r.mul(0.19)).sub(u.time.mul(5.4)));
+        const spinning = smoothstep(0.12, 1, winding).mul(u.midway.y);
+        const gilt = rgb(0xffbb60, 2.3).mul(u.midway.x);
+        warmed.addAssign(gilt.add(rgb(0x9bafff, 4.1).mul(spinning)).mul(step(0.5, kind)));
         const colorIdx = meta.z;
         const cabinCol = select(colorIdx.lessThan(0.5), rgb(CABIN_COLORS[0]), select(
             colorIdx.lessThan(1.5),
@@ -232,15 +246,23 @@ function createStructureMaterial(u) {
             select(colorIdx.lessThan(2.5), rgb(CABIN_COLORS[2]), rgb(CABIN_COLORS[3])),
         ));
         const t0 = meta.y;
-        const pivotY = sin(t0).mul(R);
-        const yIn = local.y.sub(pivotY);
-        const window = smoothstep(-2.75, -2.6, yIn).mul(float(1.0).sub(smoothstep(-1.65, -1.5, yIn)))
-            .mul(float(1.0).sub(step(0.9, abs(N.y))));
-        const cabin = cabinCol.mul(0.16).add(rgb(0xffd8a8, 1.6).mul(window).mul(u.wheelGlow));
-
-        // The inner neon ring (its colour melts on the world's side: NEON_RING into u.wheelNeon).
-        const neonCol = u.wheelNeon.mul(u.wheelGlow);
-
+        const height = local.y.sub(sin(t0).mul(R));
+        const reflection = smoothstep(-2.68, -1.65, height);
+        const glass = mix(rgb(0xff8844), rgb(0xffeed2), reflection)
+            .mul(u.wheelGlow).mul(facing.mul(1.55).add(0.42));
+        const enamel = cabinCol.mul(facing.mul(0.35).add(0.16)).add(rim.mul(0.2));
+        const cabin = select(meta.w.lessThan(0.5), enamel, select(
+            meta.w.lessThan(1.5),
+            glass,
+            select(meta.w.lessThan(2.5), cabinCol.mul(u.wheelGlow).mul(2.4), steel),
+        ));
+        const line = select(meta.y.lessThan(0.5), u.wheelNeon, select(
+            meta.y.lessThan(1.5),
+            u.wheelNeon.mul(0.46),
+            rgb(0xffcc66, 3.4),
+        ));
+        const neonCol = line.mul(u.wheelGlow).add(ch.xyz.mul(ch.w.min(1)).mul(0.48))
+            .add(gilt.mul(2)).add(rgb(0x89ffef, 3.5).mul(spinning));
         return select(kind.lessThan(1.5), warmed, select(kind.lessThan(2.5), cabin, neonCol));
     })();
 
@@ -294,7 +316,7 @@ function createBulbs(u) {
     // Flat: every third and fifth bulb sits exactly on a wrap of its index, which an
     // interpolated index crosses (a pink or mint bulb burning warm, flickering as the eye drifts).
     const B = flatVarying(attribute('iBulbB', 'vec4'), 'vWheelBulb');
-    const WORLD_SIZE = 0.62;
+    const WORLD_SIZE = 1.26;
 
     // Size in metres, floored at ~1.4 buffer pixels; the floor's extra area dims the bulb.
     const theta = A.y.add(u.wheelAngle.mul(A.w));
@@ -302,14 +324,15 @@ function createBulbs(u) {
     const mv = modelViewMatrix.mul(vec4(local, 1.0));
     const depth = max(mv.z.negate(), 0.1);
     const pxWorld = depth.mul(2.0).div(cameraProjectionMatrix.element(1).element(1).mul(screenSize.y));
-    const size = max(float(WORLD_SIZE), pxWorld.mul(1.4));
+    const size = max(float(WORLD_SIZE), pxWorld.mul(3.2));
     const corner = positionGeometry.xy;
     material.vertexNode = cameraProjectionMatrix.mul(vec4(mv.xyz.add(vec3(corner.mul(size), 0.0)), 1.0));
     const dim = pow(float(WORLD_SIZE).div(size), 2.0);
 
     material.colorNode = Fn(() => {
         const d = length(uv().sub(0.5)).mul(2.0);
-        const shape = exp(d.mul(d).mul(-5.5)).sub(0.004).max(0.0);
+        const d2 = d.mul(d);
+        const shape = exp(d2.mul(-8.5)).add(exp(d2.mul(-3.8)).mul(0.09)).sub(0.002).max(0);
         const ring = B.x;
         const idx = B.y;
         const n = max(B.z, 1.0);
@@ -329,7 +352,8 @@ function createBulbs(u) {
         const chase = smoothstep(0.82, 1.0, fract(idx.div(n).mul(6.0).sub(pace.mul(0.22)))).mul(0.8);
         const spokePulse = smoothstep(0.6, 1.0, fract(idx.div(WHEEL.spokeBulbs).sub(pace.mul(0.5)))).mul(0.6);
         const level = select(ring.lessThan(1.5), float(1.0).add(chase), select(ring.lessThan(2.5), float(0.8).add(spokePulse), float(0.9)));
-        const classic = select(ring.lessThan(1.5), rimCol, rgb(0xffe2b0)).mul(level);
+        const filament = mix(rgb(0xffdf8d), u.wheelNeon.mul(0.38), smoothstep(0.36, 0.85, rad));
+        const classic = select(ring.lessThan(1.5), rimCol, filament).mul(level);
         // 1 the pinwheel: three spiral arms of light sweep round the whole face, flamingo and mint.
         const arms = smoothstep(0.5, 1.0, cos(theta.mul(3.0).sub(pace.mul(0.9)).sub(rad.mul(2.4))));
         const pinwheel = mix(rgb(0xff6fae), rgb(0x7ff0d4), step(0.0, sin(theta.mul(1.5).sub(pace.mul(0.45)))))
@@ -362,6 +386,16 @@ function createBulbs(u) {
         // The starburst (a quad, a level, the perfect clear): a ring of light bursts from the hub
         // out along the spokes to the rim, which flares as it arrives (u.wheelBurst = (start
         // time, strength, 0, 0)).
+        // A visible beat per row moves out along the spokes. A charged lift
+        // leaves a gold arc starting at six o'clock between clears.
+        const wave = t.sub(u.echo.x).mul(1.82).sub(rad.mul(0.82));
+        const waveDist = abs(fract(wave.add(0.5)).sub(0.5));
+        const beats = float(1).sub(smoothstep(0.025, 0.32, waveDist))
+            .mul(step(-0.4, wave)).mul(step(wave, u.echo.y.sub(0.6)));
+        baseCol.addAssign(u.echoTint.mul(beats.mul(u.echo.z).mul(2.35)));
+        const arc = fract(theta.div(Math.PI * 2).add(0.25));
+        const meter = step(0.001, u.echo.w).mul(step(arc, u.echo.w)).mul(isRim);
+        baseCol.assign(mix(baseCol, rgb(0xffc15e, 2.8), meter.mul(0.86)));
         const burstAge = t.sub(u.wheelBurst.x);
         const front = burstAge.mul(2.4);
         const gap = rad.sub(front).div(0.16);
@@ -371,11 +405,11 @@ function createBulbs(u) {
         // Lock chases (see wheelChase): the bands of the piece's colour on the rim bulbs; where
         // bands pile up (rapid locks, a hard drop) the bulbs burn brighter, not only recoloured.
         const ch = wheelChase(u, theta);
-        const onRim = isRim;
+        const onRim = mix(float(0.67), float(1), isRim);
         baseCol.assign(mix(baseCol, ch.xyz.mul(1.4), clamp(ch.w, 0.0, 1.0).mul(onRim)));
         baseCol.addAssign(ch.xyz.mul(max(ch.w.sub(1.0), 0.0).mul(0.35).mul(onRim)));
         const col = baseCol;
-        const back = select(ring.greaterThan(0.5).and(ring.lessThan(1.5)), float(0.7), float(1.0));
+        const back = select(ring.greaterThan(0.5).and(ring.lessThan(1.5)), float(0.46), float(1.0));
         return col.mul(shape).mul(dim).mul(back).mul(u.wheelGlow)
             .mul(5.0);
     })();

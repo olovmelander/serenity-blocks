@@ -246,6 +246,16 @@
     --sp-wall-glow: rgb(63 130 114 / 22%);
 }
 
+/* Synthwave Sunset. The pier's lamp glass and a fine neon edge. */
+:where(body:has(#synthwave-sunset-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffda99;
+    --sp-hue-rgb: 255, 218, 153;
+    --sp-wall: #df76aa;
+    --sp-wall-glow: rgb(223 65 153 / 27%);
+}
+
 /* The pool's teal edge runs up the well; pale lilac quartz picks out the queue and score. */
 :where(body:has(#crystal-cave-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
@@ -505,6 +515,29 @@
     background: linear-gradient(180deg, rgb(18 12 24 / 76%), rgb(16 12 24 / 92%) 21%, rgb(14 12 22 / 94%));
 }
 
+/* Keep the sky show out of the spawn rows. */
+:where(body:has(#synthwave-sunset-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) #single-player-card #phaser-game-container {
+    background: linear-gradient(180deg, #19142bef, #100e24ec 40%, #170f22f2);
+}
+
+:where(body:has(#synthwave-sunset-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) #single-player-container .player-next-piece {
+    border-color: #784b77;
+    background: linear-gradient(155deg, #2d1b3dfa, #17132cf7);
+    opacity: 0.94;
+}
+
+:where(body:has(#synthwave-sunset-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) #single-player-container .player-next-piece.highlight {
+    border-color: #83e9d4;
+    background: linear-gradient(150deg, #23404a, #17132c 85%);
+    opacity: 1;
+}
+
 :where(body:has(#aether-tides-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall]
 )) #single-player-card #phaser-game-container {
@@ -696,6 +729,16 @@
 )) .single-player-stats-bar {
     background: linear-gradient(157deg, rgb(43 45 47 / 97%), rgb(20 26 32 / 96%) 72%);
     border-color: rgb(205 171 113 / 35%);
+}
+
+:where(body:has(#synthwave-sunset-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) .single-player-stats-bar {
+    border-color: rgb(240 141 189 / 41%);
+    background:
+        linear-gradient(90deg, transparent, #ff73ac 21%, #ffda99 50%, #78ffe4 79%, transparent) top center / 90% 1px no-repeat,
+        radial-gradient(ellipse at 10% 105%, #be356933, transparent 55%),
+        linear-gradient(155deg, #2d1b3df7, #15132cf5 64%, #1b1229fa);
 }
 
 :where(body:has(#kaleidosonic-theme.active)) .single-player-stage[data-board='well']:not(:where(

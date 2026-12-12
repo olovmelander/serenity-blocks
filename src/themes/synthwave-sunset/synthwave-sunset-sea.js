@@ -46,11 +46,14 @@ import {
     smoothstep,
     sqrt,
     step,
+    texture,
     vec2,
     vec3,
     vec4,
 } from 'three/tsl';
+import { FRAMING_PALMS } from './synthwave-sunset-layout.js';
 import {
+    RIG,
     SEA_HAZE,
     SHORE,
     rgb,
@@ -77,7 +80,59 @@ export const WAVE_TRAINS = Object.freeze([
 ]);
 
 /** Breaker spacing in the surf zone (m). With SHORE.period it sets their speed (~1.5 m/s). */
-const SURF_WAVELENGTH = 12.5;
+const SURF_WAVELENGTH = 10.6;
+
+// One small periodic field shared by a breaker's froth and the stranded
+// bubbles. The two nearest seeds give the bubble wall. Store its coverage,
+// rather than distances, so mip levels average away unresolved edges.
+const FOAM_SIZE = 128;
+function foamPixels() {
+    const cells = 9;
+    const size = FOAM_SIZE;
+    const data = new Uint8Array(size * size * 4);
+    let seed = 127;
+    const random = () => {
+        seed = (seed * 16807) % 2147483647;
+        return seed / 2147483647;
+    };
+    const points = Array.from({ length: cells * cells }, () => [random(), random()]);
+    for (let j = 0; j < size; j += 1) {
+        for (let i = 0; i < size; i += 1) {
+            const x = (i / size) * cells;
+            const y = (j / size) * cells;
+            let a = 4;
+            let b = 4;
+            for (let v = Math.floor(y) - 1; v <= Math.floor(y) + 1; v += 1) {
+                for (let h = Math.floor(x) - 1; h <= Math.floor(x) + 1; h += 1) {
+                    const point = points[((v + cells) % cells) * cells + ((h + cells) % cells)];
+                    const r = (x - h - point[0]) ** 2 + (y - v - point[1]) ** 2;
+                    b = Math.min(b, Math.max(r, a));
+                    a = Math.min(a, r);
+                }
+            }
+            const k = (j * size + i) * 4;
+            data[k] = 255 * Math.exp(-7 * (Math.sqrt(b) - Math.sqrt(a)));
+            data[k + 1] = 255 * Math.exp(-13 * a);
+            data[k + 2] = 255 * random();
+            data[k + 3] = 255 * random();
+        }
+    }
+    return data;
+}
+
+// Keep the small immutable tile between visits, with a disposable GPU texture per scene.
+let foamData;
+function foamTile() {
+    foamData ??= foamPixels();
+    const tile = new THREE.DataTexture(foamData, FOAM_SIZE, FOAM_SIZE);
+    tile.wrapS = THREE.RepeatWrapping;
+    tile.wrapT = THREE.RepeatWrapping;
+    tile.minFilter = THREE.LinearMipmapLinearFilter;
+    tile.magFilter = THREE.LinearFilter;
+    tile.generateMipmaps = true;
+    tile.needsUpdate = true;
+    return tile;
+}
 /** Mean-square slope the eye cannot resolve on calm water (capillary ripples). */
 const BASE_ROUGHNESS = 0.0035;
 
@@ -136,7 +191,9 @@ export function createSea(u, opts = {}) {
         reflection.target.name = 'SynthwaveSeaReflectorTarget';
     }
 
+    const foamMap = withSwash ? foamTile() : null;
     const material = new THREE.MeshBasicNodeMaterial();
+    if (foamMap) material.addEventListener('dispose', () => foamMap.dispose());
     material.name = 'SynthwaveSea';
     material.fog = false;
 
@@ -156,10 +213,14 @@ export function createSea(u, opts = {}) {
         const up = p.z.sub(shoreZ(p.x)).div(sqrt(shoreK.mul(shoreK).add(1.0))).toVar();
         const ds = up.negate().toVar(); // metres out to sea
         // Waves arrive a little obliquely and unevenly along the beach.
-        const arrive = swNoise2(vec2(p.x.mul(0.018), 3.1)).mul(0.55).add(p.x.mul(0.0015)).toVar();
+        const arrive = swNoise2(vec2(p.x.mul(0.052), 3.1)).mul(0.33)
+            .add(swNoise2(vec2(p.x.mul(0.22), 6.7)).mul(0.071))
+            .add(p.x.mul(0.006))
+            .toVar();
+        const chop = swNoise2(vec2(p.x.mul(0.69), p.z.mul(1.38).sub(t.mul(0.56)))).sub(0.5).toVar();
 
         // ── Swell: analytic slope of the sine trains, filtered by the pixel footprint ──
-        const warp = swNoise2(vec2(p.x, p.z).mul(0.004)).mul(5.0).toVar();
+        const warp = swNoise2(vec2(p.x.mul(0.13), p.z.mul(0.15).sub(t.mul(0.056)))).mul(2.7).toVar();
         const slope = vec2(0.0, 0.0).toVar();
         const unresolved = float(BASE_ROUGHNESS).toVar();
         for (const [headingDeg, lambda, steep, phi] of trains) {
@@ -177,11 +238,16 @@ export function createSea(u, opts = {}) {
         }
         // The sea's own clock: a glassy calm, a light breeze, a fresh one (u.seaState scales the
         // swell's slopes, and so the slope variance the highlight carries).
-        slope.mulAssign(u.seaState);
+        const facets = float(1).sub(smoothstep(0.29, 1.46, fwZ));
+        slope.addAssign(vec2(chop.mul(0.11), chop.mul(0.18)).mul(facets));
+        slope.mulAssign(u.seaState.mul(0.72));
         unresolved.mulAssign(u.seaState.mul(u.seaState));
 
         // ── Surf: breakers rolling in across the surf zone ──
-        const surfPhase = ds.div(SURF_WAVELENGTH).add(t.div(T)).add(arrive).toVar();
+        const curl = warp.sub(1.35).mul(0.088).add(chop.mul(0.079));
+        const surfPhase = ds.div(SURF_WAVELENGTH).add(t.div(T)).add(arrive)
+            .add(curl.mul(smoothstep(0, 3, ds)))
+            .toVar();
         const w = fract(surfPhase).toVar(); // 0 at a breaker's front, growing seaward
         const waveIndex = floor(surfPhase);
         const inSurf = smoothstep(-0.5, 3.0, ds).mul(float(1.0).sub(smoothstep(SHORE.surfZone - 8, SHORE.surfZone + 6, ds)));
@@ -193,26 +259,35 @@ export function createSea(u, opts = {}) {
         const broken = float(1.0).sub(smoothstep(breakAt.sub(3.0), breakAt.add(2.0), ds));
         const fwW = max(fwidth(surfPhase), 1e-4);
         const front = smoothstep(0.0, fwW.mul(1.5), w);
-        const trailing = exp(w.mul(-SURF_WAVELENGTH / 4.5)).mul(front);
+        const trailing = exp(w.mul(-SURF_WAVELENGTH / 3.3)).mul(front);
+        const crest = exp(w.mul(-SURF_WAVELENGTH / 1.06)).mul(front).mul(broken).mul(inSurf)
+            .toVar();
         const breakup = smoothstep(0.15, 0.62, swNoise2(vec2(p.x.mul(0.07), ds.mul(0.16).add(waveIndex.mul(3.1)))))
             .mul(0.7).add(swNoise2(vec2(p.x.mul(0.31), ds.mul(0.5).add(waveIndex.mul(1.3)))).mul(0.3));
-        const surfFoam = trailing.mul(breakup).mul(broken).mul(inSurf)
-            .add(exp(w.mul(-SURF_WAVELENGTH / 0.7)).mul(front).mul(broken).mul(inSurf)
-                .mul(0.6))
-            .toVar();
+        let surfFoam = trailing.mul(breakup).mul(broken).mul(inSurf).mul(0.58)
+            .add(crest.mul(0.85));
+        if (foamMap) {
+            const drift = vec2(p.x.mul(0.127), ds.mul(0.16).add(t.mul(0.14))).add(curl.mul(0.65));
+            const froth = texture(foamMap, drift);
+            surfFoam = surfFoam.mul(froth.r.mul(1.95).add(froth.b.mul(0.68)).add(0.56));
+        }
 
         // ── Swash: the sheet each breaker runs up the beach, synced to the surf ──
         const psi = fract(t.div(T).add(arrive)).toVar();
         const cycle = floor(t.div(T).add(arrive));
         const reach = max(
-            float(SHORE.reach).add(swNoise2(vec2(p.x.mul(0.035), cycle.mul(1.37))).sub(0.5).mul(2 * SHORE.reachSpread)),
+            float(SHORE.reach)
+                .add(swNoise2(vec2(p.x.mul(0.076), cycle.mul(1.37))).sub(0.5).mul(1.24 * SHORE.reachSpread))
+                .add(swNoise2(vec2(p.x.mul(0.51), cycle.mul(3.83))).sub(0.5).mul(1.36))
+                .add(swNoise2(vec2(p.x.mul(1.48), cycle.mul(7.42))).sub(0.5).mul(0.47)),
             2.0,
         ).toVar();
         const UPRUSH = 0.42;
         const rise = clamp(psi.div(UPRUSH), 0.0, 1.0);
         const uprushFront = reach.mul(float(1.0).sub(float(1.0).sub(rise).mul(float(1.0).sub(rise))));
         const backwash = reach.mul(float(1.0).sub(smoothstep(UPRUSH, 1.0, psi)));
-        const edge = select(psi.lessThan(UPRUSH), uprushFront, backwash).toVar();
+        const edge = select(psi.lessThan(UPRUSH), uprushFront, backwash)
+            .add(chop.mul(0.6).mul(smoothstep(0, 1, up))).toVar();
         const film = float(0.0).toVar();
         const swashFoam = float(0.0).toVar();
         if (withSwash) {
@@ -224,31 +299,34 @@ export function createSea(u, opts = {}) {
             const draining = smoothstep(UPRUSH - 0.04, UPRUSH + 0.06, psi).toVar();
             // The front: foam piled at the leading edge of the sheet, crisp in front and thinning
             // out behind over a width that wanders along the beach.
-            const behind = uprushFront.sub(up).toVar();
-            const width = mix(float(0.2), float(0.85), swNoise2(vec2(p.x.mul(0.31), cycle.mul(2.7)))).toVar();
+            const behind = edge.sub(up).toVar();
+            const width = mix(float(0.64), float(2.6), swNoise2(vec2(p.x.mul(0.31), cycle.mul(2.7)))).toVar();
             const band = smoothstep(fwUp.mul(-1.2), fwUp.mul(0.4), behind).mul(exp(max(behind, 0.0).div(width).negate()));
             // Lace: holes through the foam in the sheet's own coordinates (they ride up the beach
             // with the front). The fine octave fades by its footprint; far lace keeps its mean.
-            const lp = vec2(p.x.mul(1.9), behind.mul(3.1).add(cycle.mul(7.3))).toVar();
-            const fwL = max(fwidth(lp.x), fwidth(lp.y)).toVar();
-            const fineLace = float(1.0).sub(smoothstep(0.25, 0.8, fwL));
-            const coarseLace = float(1.0).sub(smoothstep(0.6, 1.6, fwL)).toVar();
-            const laceN = swNoise2(lp).mul(0.62)
-                .add(mix(float(0.5), swNoise2(lp.mul(2.6).add(vec2(5.2, 1.3))), fineLace).mul(0.38))
-                .toVar();
-            const holes = mix(float(0.55), smoothstep(0.4, 0.62, laceN), coarseLace);
-            // A front thinner than the pixel is drawn no brighter than the share it covers, so the
-            // far swash is a soft seam instead of a bright wire across the frame.
-            const cover = clamp(width.div(fwUp.mul(1.5)), 0.0, 1.0);
-            swashFoam.assign(band.mul(holes).mul(cover).mul(running).mul(smoothstep(0.0, 0.6, up)));
-            // The swash mark: where the sheet stopped, a wavy line of bubbles lingers while it drains.
+            // The foam moves with the leading edge, stretches when the
+            // water pulls away and leaves a second broken line at high tide.
+            const lp = vec2(p.x.mul(0.109), behind.mul(0.094).add(cycle.mul(0.39))).add(chop.mul(0.085)).toVar();
+            const lace = texture(foamMap, lp);
+            const froth = texture(foamMap, lp.mul(2.83).add(lace.rg.mul(0.05)));
+            const coarseLace = float(1).sub(smoothstep(0.12, 0.38, fwUp));
+            const tongue = exp(abs(behind).mul(-8)).mul(0.95);
+            const fingers = smoothstep(0.21, 0.83, chop.add(lace.g.mul(0.64)).add(lace.b.mul(0.77)));
+            const bubbles = lace.r.mul(1.42).add(froth.r.mul(0.96)).add(froth.b.mul(0.31));
+            const cover = smoothstep(0, 0.6, up).mul(smoothstep(0, 0.85, edge));
+            swashFoam.assign(bubbles.mul(fingers.mul(0.85).add(0.38)).add(tongue).mul(band).mul(cover)
+                .mul(running.mul(0.42).add(0.85)));
             const markAt = reach.sub(0.1).add(swNoise2(vec2(p.x.mul(1.3), cycle.mul(3.1))).sub(0.5).mul(0.3));
             const markW = 0.06;
             const mark = exp(abs(up.sub(markAt)).div(max(fwUp.mul(0.6), markW)).negate())
                 .mul(clamp(float(markW).div(fwUp.mul(0.6)), 0.0, 1.0))
                 .mul(draining).mul(float(1.0).sub(smoothstep(UPRUSH + 0.12, 0.96, psi)))
                 .mul(mix(float(0.75), smoothstep(0.2, 0.7, swNoise2(vec2(p.x.mul(1.1), cycle.mul(5.9)))), coarseLace));
-            swashFoam.addAssign(mark.mul(0.45));
+            swashFoam.addAssign(mark.mul(0.73));
+        } else {
+            const running = edge.sub(up);
+            film.assign(smoothstep(0, 0.5, running).mul(smoothstep(-0.4, 0.2, up)));
+            swashFoam.assign(exp(abs(running).mul(-3.8)).mul(smoothstep(0, 0.5, up)).mul(0.8));
         }
 
         // ── Sand: damp everywhere, glossy where the last waves ran, runnels of standing water ──
@@ -270,7 +348,7 @@ export function createSea(u, opts = {}) {
             const rippleArg = ripplePhase.mul(Math.PI * 2);
             // Patchy: the wind combs some stretches into ripples and leaves others smooth.
             const ripplePatch = mix(float(0.25), float(1.0), smoothstep(0.3, 0.72, swNoise2(vec2(p.x.mul(0.13), p.z.mul(0.2)).add(9.4))));
-            ripple = sin(rippleArg).add(sin(rippleArg.mul(2.0).add(1.1)).mul(0.38)).mul(0.085)
+            ripple = sin(rippleArg).add(sin(rippleArg.mul(2.0).add(1.1)).mul(0.38)).mul(0.052)
                 .mul(rippleKeep)
                 .mul(ripplePatch);
         }
@@ -279,7 +357,10 @@ export function createSea(u, opts = {}) {
             cos(p.z.mul(1.7).sub(p.x.mul(0.5))).mul(0.012).add(cos(p.z.mul(0.27).add(p.x.mul(0.6))).mul(0.02))
                 .add(ripple),
         ).toVar();
-        const glossy = float(1.0).sub(smoothstep(reach.mul(0.9), reach.add(3.0), up)).toVar();
+        // The last tide's sheen persists as the next crest arrives. Sampling
+        // the continuous clock avoids a snap when the wave index changes.
+        const tide = swNoise2(vec2(p.x.mul(0.078), t.mul(0.061))).mul(3.5).add(7.5);
+        const glossy = float(1.0).sub(smoothstep(tide.sub(1.6), tide.add(2.8), up)).toVar();
         const dryness = smoothstep(7.0, 22.0, up).toVar();
         // Grain: damp and drier sand in long streaks along the beach (metres wide, so it never
         // shimmers), finer wind streaks fading out with distance.
@@ -289,11 +370,11 @@ export function createSea(u, opts = {}) {
             .toVar();
         // Runnels: long shallow pools parallel to the waterline, left as the tide goes out.
         const runnel = smoothstep(0.6, 0.68, swNoise2(vec2(p.x.mul(0.05), up.mul(0.42)).add(vec2(2.7, 9.1))))
-            .mul(smoothstep(reach.add(1.0), reach.add(3.0), up)).mul(float(1.0).sub(smoothstep(16.0, 21.0, up)))
+            .mul(smoothstep(tide, tide.add(2.0), up)).mul(float(1.0).sub(smoothstep(16.0, 21.0, up)))
             .toVar();
         const sandRough = mix(float(0.03), float(0.09), dryness).mul(mix(float(1.0), float(0.45), glossy));
-        const sandGloss = mix(float(0.1), float(0.42), glossy).mul(mix(float(1.0), float(0.35), dryness))
-            .mul(mix(float(0.55), float(1.45), mottle));
+        const sandGloss = mix(float(0.12), float(0.78), glossy).mul(mix(float(1.0), float(0.35), dryness))
+            .mul(mix(float(0.66), float(1.32), mottle));
 
         // ── One surface: sea, sheet, runnel or sand ──
         const pool = max(film, runnel).toVar();
@@ -338,7 +419,7 @@ export function createSea(u, opts = {}) {
                 .mul(float(1.0).sub(smoothstep(0.08, 0.3, fwShell)))
                 .toVar();
         }
-        const sandTone = mix(rgb(0x4a3446), rgb(0x9a7a80), dryness.mul(0.85)).mul(mix(float(0.82), float(1.12), mottle))
+        const sandTone = mix(rgb(0x241332), rgb(0x906078), dryness.mul(0.85)).mul(mix(float(0.82), float(1.12), mottle))
             .mul(relief);
         const sandCol = mix(
             mix(mix(sandTone, rgb(0x3a2a2e), wrack.mul(0.6)), rgb(0xe8c8d0), shell.mul(0.7)),
@@ -346,7 +427,7 @@ export function createSea(u, opts = {}) {
             town,
         ).mul(duskLight);
         const shallow = float(1.0).sub(smoothstep(2.0, 26.0, ds));
-        const seaBody = mix(rgb(0x0a1026), rgb(0x173444), shallow.mul(0.6)).mul(duskLight);
+        const seaBody = mix(rgb(0x0a1026), rgb(0x144271), shallow.mul(0.85)).mul(duskLight);
         const base = mix(sandCol, mix(sandCol.mul(0.45), seaBody, float(1.0).sub(onSand)), water).toVar();
 
         // ── Reflection: the sky along the mirror ray, one lookup per pixel ──
@@ -371,11 +452,12 @@ export function createSea(u, opts = {}) {
             // the image into blocks), and the image is drawn down into short streaks on the
             // water too, as lights on a rippled sea are.
             const wobble = clamp(
-                vec2(sl.x.mul(0.55), sl.y.mul(1.15)).mul(mirrorReach).mul(mix(float(0.55), float(0.18), sandy)),
+                vec2(sl.x.mul(0.21), sl.y.mul(0.46)).mul(mirrorReach).mul(mix(float(0.44), float(0.32), sandy)),
                 vec2(-0.03, -0.05),
                 vec2(0.03, 0.05),
             );
-            const ruv = screenUV.flipX().add(wobble).toVar();
+            const streak = chop.mul(0.021).mul(smoothstep(0.1, 0.92, glossy)).mul(onSand);
+            const ruv = screenUV.flipX().add(wobble).add(vec2(0, streak)).toVar();
             // Five taps down the line of sight, Gaussian weights: a soft streak, not ghost copies.
             const smear = sandy.mul(rough.mul(0.35).add(0.006)).add(float(1.0).sub(sandy).mul(abs(sl.y).mul(0.035).add(0.003)));
             const held = vec4(reflection.sample(ruv)).mul(0.36)
@@ -387,7 +469,9 @@ export function createSea(u, opts = {}) {
             mirror.assign(mirror.mul(float(1.0).sub(clamp(held.a, 0.0, 1.0))).add(max(held.rgb, vec3(0.0))));
         }
         const F = swFresnel(dot(N, E));
-        const col = mix(base, mirror, F.mul(gloss)).toVar();
+        const filmF = mix(F, max(F, float(0.49)), glossy.mul(onSand));
+        const col = mix(base, mirror, filmF.mul(gloss).min(1)).toVar();
+        col.mulAssign(float(1).sub(crest.mul(0.36)));
 
         // ── The sun on the water: a Beckmann lobe the size of the sun's disc ──
         // Anisotropic: rougher across the line of sight than along it (a stylised wide road of
@@ -409,6 +493,22 @@ export function createSea(u, opts = {}) {
         const glint = D.mul(swFresnel(dot(H, E))).div(ne.mul(4.0)).mul(0.055).mul(sunUp)
             .mul(gloss);
         const glintCol = u.sunGlint;
+        if (sandDetail) {
+            // Short, independently blinking reflections on wavelets. Lay
+            // them in the angles seen from the beach, never the moving eye.
+            const range = max(length(vec2(p.x.sub(RIG.x), p.z.sub(RIG.z))), 1);
+            const q = vec2(p.x.sub(RIG.x), RIG.height).div(range).mul(vec2(150, 490));
+            const hash = swHash22(floor(q).add(8192));
+            const local = fract(q).sub(0.5).add(hash.sub(0.5).mul(0.5));
+            const sparkle = exp(dot(local, local).mul(-21)).mul(smoothstep(
+                0.28,
+                0.98,
+                sin(t.mul(hash.x.add(0.62).mul(2.2)).add(hash.y.mul(95))),
+            ));
+            const bearing = p.x.sub(RIG.x).div(range);
+            const path = exp(bearing.mul(bearing).mul(-78)).mul(sunUp).mul(water).mul(smoothstep(0, 4, ds));
+            col.addAssign(mix(glintCol, rgb(0xffefd7), hash.x).mul(sparkle.mul(path).mul(4.5)));
+        }
         col.addAssign(glintCol.mul(clamp(glint, 0.0, 14.0)));
 
         // ── The moon on the water: after dark, a cool road of light under the crescent ──
@@ -430,9 +530,20 @@ export function createSea(u, opts = {}) {
         // ── White water: surf foam and the swash's edge, lit by the dusk sky ──
         const hLen = max(length(vec2(E.x, E.z)), 1e-4);
         const sa = swSunAlign(dot(vec2(E.x, E.z).negate().div(hLen), u.sunAz));
-        const foamCol = rgb(0xead0dc, 0.82).add(rgb(0xffa070, 0.3).mul(sa)).mul(duskLight);
+        const foamCol = rgb(0xc3b9f4, 0.81).add(u.sunGlint.mul(0.54).mul(sa)).mul(duskLight)
+            .add(u.wheelNeon.mul(0.04).mul(u.pierGlow))
+            .add(rgb(0xffb359, 1.8).mul(u.midway.x));
         const foam = clamp(surfFoam.add(swashFoam), 0.0, 1.0).mul(0.9);
         col.assign(mix(col, foamCol, foam));
+
+        // Root shadows keep the trunk bases grounded on the dry sand.
+        if (sandDetail) {
+            for (const palm of FRAMING_PALMS) {
+                const foot = p.xz.sub(vec2(palm.x, palm.z)).mul(vec2(0.54, 0.75));
+                const shade = float(1).sub(smoothstep(0, 1, dot(foot, foot)));
+                col.mulAssign(float(1).sub(shade.mul(0.63)));
+            }
+        }
 
         // ── Distance haze toward the horizon colour of this bearing ──
         const flat = normalize(vec3(V.x, 0.0, V.z));

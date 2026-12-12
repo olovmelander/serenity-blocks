@@ -38,7 +38,6 @@ import {
     clamp,
     exp,
     float,
-    fract,
     length,
     max,
     mix,
@@ -58,9 +57,8 @@ import { RIG } from './synthwave-sunset-tsl.js';
 import { Swell } from '../shared/swell.js';
 
 /**
- * The barge the shells rise from (world), the burst heights (m above the sea) and where the
- * bursts spread (m, along x round `centreX` and along z round the barge): the free sky left of a
- * game's board, over and beside the wheel.
+ * The barge and the spread of targets around it, in metres. Once a camera is bound,
+ * the world keeps each target's range and aims it into an open part of the frame.
  */
 export const FIREWORKS = Object.freeze({
     barge: new THREE.Vector3(-14, 1, -182),
@@ -83,7 +81,7 @@ export const SHELL_KINDS = Object.freeze([
 
 /** Particle kinds (iMotion.z). Stars up to the shell head are streaks along their motion. */
 const KIND = Object.freeze({
-    star: 0, glitter: 1, shell: 2, spark: 3, strobe: 5,
+    star: 0, glitter: 1, shell: 2, spark: 3, lantern: 4, strobe: 5,
 });
 
 /** Slots a new particle may take, looking ahead of the ring's cursor (the one with least light left). */
@@ -127,9 +125,10 @@ function createParticleMaterial(u) {
     const vel = attribute('iVel', 'vec4');
     const look = attribute('iLook', 'vec4');
     const motion = attribute('iMotion', 'vec4');
-    const age = u.time.sub(spawn.w);
+    const clock = u.time.sub(spawn.w);
     const life = max(vel.w, 1e-3);
-    const alive = step(0.0, age).mul(step(age, life));
+    const alive = step(0.0, clock).mul(step(clock, life));
+    const age = clamp(clock, 0, life);
     const lifeT = clamp(age.div(life), 0.0, 1.0);
     const drag = max(motion.x, 1e-3);
     const decay = exp(age.mul(drag).negate());
@@ -143,7 +142,8 @@ function createParticleMaterial(u) {
     const vView = modelViewMatrix.mul(vec4(velNow, 0.0)).xy;
     const depth = max(mv.z.negate(), 0.1);
     const pxWorld = depth.mul(2.0).div(cameraProjectionMatrix.element(1).element(1).mul(screenSize.y));
-    const width = max(look.w, pxWorld.mul(1.5));
+    const width = max(look.w.mul(1.08), pxWorld.mul(2.15));
+    const lantern = step(3.5, motion.z).mul(step(motion.z, 4.5));
     const speed = length(vView);
     // A float select blended in (r186 can collapse a vector through select()).
     const moving = select(speed.greaterThan(1e-3), float(1.0), float(0.0));
@@ -154,7 +154,7 @@ function createParticleMaterial(u) {
     const offset = dir.mul(corner.x.mul(streakLen)).add(vec2(dir.y.negate(), dir.x).mul(corner.y.mul(width)));
     material.vertexNode = cameraProjectionMatrix.mul(vec4(mv.xy.add(offset.mul(alive)), mv.z, 1.0));
     // The pixel floor's extra area and the streak's length spread the same light thinner.
-    const grow = look.w.div(width);
+    const grow = look.w.mul(1.08).div(width).max(0.68);
     const dim = grow.mul(grow).mul(width.div(streakLen).pow(0.5));
 
     material.colorNode = Fn(() => {
@@ -175,13 +175,15 @@ function createParticleMaterial(u) {
         const glitter = mix(float(1.0), step(0.55, flick).mul(1.6), isGlitter.mul(smoothstep(0.45, 0.7, lifeT)));
         // Strobes hang and blink, each on its own beat (steady and dimmer under Reduce flashing).
         const isStrobe = step(4.5, kind);
-        const blink = step(0.62, fract(age.mul(4.6).add(seed.mul(7.0)))).mul(2.2);
+        const blink = smoothstep(0.08, 0.96, sin(age.mul(12).add(seed.mul(38)))).mul(1.8).add(0.15);
         const strobe = mix(float(1.0), mix(blink, float(0.55), calm), isStrobe.mul(smoothstep(0.08, 0.3, lifeT)));
         const popIn = mix(float(1.0), smoothstep(0.0, 0.35, age), calm);
         const twinkle = mix(glitter, float(1.0), calm).mul(strobe);
         const warm = hot.mul(float(1.0).sub(calm));
         const col = look.xyz.mul(float(1.0).add(warm)).add(vec3(warm.mul(0.6)));
-        return col.mul(shape).mul(fade).mul(twinkle).mul(popIn)
+        const r2 = q.x.mul(q.x).add(q.y.mul(q.y));
+        const ember = exp(r2.mul(-22)).add(exp(r2.mul(-4)).mul(0.18)).mul(smoothstep(0, 0.42, age));
+        return col.mul(mix(shape, ember, lantern)).mul(fade).mul(twinkle).mul(popIn)
             .mul(alive)
             .mul(dim)
             .mul(u.fireworkLevel);
@@ -214,6 +216,9 @@ export class Fireworks {
         geometry.setAttribute('iMotion', this.iMotion);
         this.mesh = new THREE.InstancedMesh(geometry, createParticleMaterial(u), this.capacity);
         this.mesh.name = 'SynthwaveFireworks';
+        this.until = -Infinity;
+        // Submit one collapsed quad on the first frame to prewarm the material.
+        this.mesh.count = 1;
         this.mesh.frustumCulled = false;
         this.mesh.renderOrder = 30;
         if (Number.isInteger(mirrorLayer)) this.mesh.layers.enable(mirrorLayer);
@@ -277,6 +282,8 @@ export class Fireworks {
 
     spawn(t0, p, v, life, color, size, drag, gravity, kind) {
         const i = this.allocate();
+        this.until = Math.max(this.until, t0 + life);
+        this.mesh.count = Math.max(this.mesh.count, i + 1);
         const o = i * 4;
         const S = this.iSpawn.array;
         const V = this.iVel.array;
@@ -378,17 +385,23 @@ export class Fireworks {
                 + THREE.MathUtils.clamp(o.high ?? 0, 0, 1) * HIGH_LIFT,
             FIREWORKS.barge.z + (r() - 0.5) * FIREWORKS.spreadZ,
         );
+        const high = THREE.MathUtils.clamp((o.high ?? 0) + (o.paired ? 0 : (r() - 0.5) * 0.57), -0.36, 1);
+        const scale = this.aim?.(burst, across, high, o.right) ?? 1;
+        if (o.right && this.aim) {
+            // The second launch is out on the bay beyond the promenade.
+            base.set(burst.x * 0.84, 1, burst.z * 0.84);
+        }
         // The shell's flight time: a salute's shells share one, so they burst together.
         const rise = Number.isFinite(o.rise) ? THREE.MathUtils.clamp(o.rise, 0.8, 1.8) : 1.05 + r() * 0.35;
         // The shell: solve the launch velocity so drag-free flight reaches the burst point at `rise`.
         const v = burst.clone().sub(base).divideScalar(rise);
         v.y += 0.5 * G * rise;
-        const shellCol = this._c.setRGB(1.0, 0.72, 0.42).multiplyScalar(2.2);
-        this.spawn(t0, base, v, rise, shellCol, 0.55, 1e-3, G, KIND.shell);
+        const shellCol = this._c.copy(o.color ?? WILLOW_GOLD).lerp(WHITE, 0.23).multiplyScalar(4.8);
+        this.spawn(t0, base, v, rise, shellCol, 0.77, 1e-3, G, KIND.shell);
         // The mortar's flash on the barge.
         this.spawn(t0, base, this._v.set(0, 3, 0), 0.14, this._c.setRGB(1.0, 0.8, 0.55).multiplyScalar(3.5), 2.6, 1.0, 0, KIND.spark);
         // A tail of sparks shed along the way.
-        const tail = 14;
+        const tail = 26;
         for (let k = 0; k < tail; k += 1) {
             const f = (k + 0.5) / tail;
             const tk = f * rise;
@@ -398,8 +411,8 @@ export class Fireworks {
                 at,
                 new THREE.Vector3((r() - 0.5) * 3, -2 - r() * 3, (r() - 0.5) * 3),
                 0.5 + r() * 0.4,
-                this._c.setRGB(1.0, 0.6, 0.3).multiplyScalar(1.4),
-                0.32,
+                this._c.copy(o.color ?? WILLOW_GOLD).multiplyScalar(2.9),
+                0.4,
                 2.0,
                 4,
                 KIND.spark,
@@ -410,7 +423,8 @@ export class Fireworks {
             pos: burst,
             color: (o.color ?? new THREE.Color(FIREWORK_COLORS[0])).clone(),
             kind: o.kind ?? 'peony',
-            scale: o.scale ?? 1,
+            scale: (o.scale ?? 1) * scale,
+            paired: o.paired === true,
             stars: o.stars ?? 150,
         });
     }
@@ -418,6 +432,10 @@ export class Fireworks {
     /** Spawn the stars of every burst whose shell has arrived. */
     update(t) {
         this.now = t;
+        if (t > this.until) {
+            this.cursor = 0;
+            this.mesh.count = 1;
+        }
         for (let i = this.pending.length - 1; i >= 0; i -= 1) {
             const b = this.pending[i];
             if (t < b.at) continue;
@@ -489,12 +507,15 @@ export class Fireworks {
         const k = b.scale;
         const n = b.stars;
         const alt = new THREE.Color(FIREWORK_COLORS[Math.floor(r() * FIREWORK_COLORS.length)]);
-        const axis = new THREE.Vector3(r() - 0.5, 1, r() - 0.5).normalize();
+        const axis = kind === 'ring'
+            ? new THREE.Vector3(pos.x, pos.y - RIG.height, pos.z - RIG.z).normalize()
+            : new THREE.Vector3(r() - 0.5, 1, r() - 0.5).normalize();
         const plain = {
-            speed: 40 * k, life: 2.1, drag: 1.45, gravity: 3.0, level: 3.2, size: 0.72,
+            speed: 38 * k, life: 2.1, drag: 1.55, gravity: 3.0, level: 4.35, size: 0.86,
         };
         if (kind === 'ring') {
-            this.ring(at, pos, Math.round(n * 0.5), color, axis, { ...plain, trail: 1 });
+            const speed = (b.paired ? 26 : 38) * k;
+            this.ring(at, pos, Math.round(n * 0.5), color, axis, { ...plain, speed, trail: 2 });
         } else if (kind === 'saturn') {
             // A ring round a core of another colour.
             this.ring(at, pos, Math.round(n * 0.45), color, axis, { ...plain, speed: 46 * k, trail: 1 });
@@ -513,15 +534,25 @@ export class Fireworks {
             // Gold branches that fall a long way: every star trails, and the trails droop.
             const crown = kind === 'brocade';
             this.sphere(at, pos, Math.round(n * (crown ? 0.62 : 0.5)), WILLOW_GOLD, {
-                speed: (crown ? 35 : 27) * k,
+                speed: (crown ? 29 : 28) * k,
                 life: crown ? 4.3 : 3.8,
                 drag: crown ? 0.95 : 1.0,
                 gravity: crown ? 5.2 : 6.0,
-                level: 2.4,
-                size: 0.6,
+                level: 3.7,
+                size: 0.78,
                 kind: KIND.glitter,
-                trail: crown ? 4 : 3,
+                trail: crown ? 5 : 3,
             });
+            if (crown) {
+                this.ring(
+                    at + 0.26,
+                    pos,
+                    Math.round(n * 0.36),
+                    alt,
+                    new THREE.Vector3(0, 0.4, 1).normalize(),
+                    { ...plain, speed: 22 * k, trail: 2 },
+                );
+            }
         } else if (kind === 'palm') {
             // A few thick arms thrown up and out, each with a long trail, crackling at their ends.
             const arms = 9 + Math.floor(r() * 4);
@@ -671,7 +702,7 @@ export class Fireworks {
         const v = this._v;
         const spin = o.spin ?? 1;
         // The spray leaves from a few jets round the rim, which turn with it.
-        const jets = 5;
+        const jets = 3;
         const turn = (o.turn ?? 3.2) * spin;
         for (let k = 0; k < o.count; k += 1) {
             const when = r() * o.seconds;
@@ -680,14 +711,79 @@ export class Fireworks {
             const sa = Math.sin(a);
             p.copy(o.center).addScaledVector(o.ax, ca * o.radius).addScaledVector(o.ay, sa * o.radius);
             const sp = o.speed * (0.7 + r() * 0.6);
-            const out = r() * 0.35;
+            const out = 0.24 + r() * 0.47;
             v.set(0, 0, 0)
                 .addScaledVector(o.ax, (-sa * spin + ca * out) * sp)
                 .addScaledVector(o.ay, (ca * spin + sa * out) * sp);
             v.x += (r() - 0.5) * 3;
             v.z += (r() - 0.5) * 3;
-            const c = r() < 0.5 ? o.colorA : o.colorB;
-            this.star(t + when, p, v, 0.7 + r() * 0.55, this._c.copy(c).multiplyScalar(3.0), 0.42, 1.3, 7.0, KIND.star, 2, 0.04);
+            const c = k % jets === 1 ? o.colorA : o.colorB;
+            const tint = this._c.copy(c).multiplyScalar(3.8);
+            this.star(t + when, p, v, 0.7 + r() * 0.55, tint, 0.61, 1.3, 7.0, KIND.star, 2, 0.04);
+        }
+    }
+
+    /** Droplets leap from the seaward rail in step with the hard-drop chase. */
+    wake(t, frame, color, fall, stars) {
+        this.now = t;
+        const count = Math.round((0.1 + 0.28 * fall) * stars);
+        for (let i = 0; i < count; i += 1) {
+            const f = (i + this.rand()) / count;
+            const p = frame.at(frame.length * (0.95 - f * 0.85), 4.6, 4.35);
+            const v = this._v.copy(frame.across).multiplyScalar(0.6 + this.rand() * 2.4);
+            v.y = 2.8 + this.rand() * (2.5 + 4.5 * fall);
+            this.spawn(
+                t + f * 0.74,
+                p,
+                v,
+                0.54 + this.rand() * 0.39,
+                this._c.copy(color).multiplyScalar(4.5),
+                0.47,
+                1.38,
+                14,
+                KIND.star,
+            );
+        }
+    }
+
+    /** Two concentric crowns expand from the wheel, just clear of its spokes.
+     * Each petal is a group of stars with a common launch angle and speed. */
+    corona(t, face, radius, stars, reduced) {
+        this.now = t;
+        const n = Math.round(stars * (reduced ? 0.55 : 1.4));
+        for (let k = 0; k < n; k += 1) {
+            const outer = k % 3 !== 0;
+            const a = (k / n) * Math.PI * 2;
+            const ray = this._v.copy(face.ax).multiplyScalar(Math.cos(a)).addScaledVector(face.ay, Math.sin(a));
+            const p = this._p.copy(face.center).addScaledVector(ray, radius * (outer ? 0.98 : 0.41));
+            const lobe = Math.cos(a * (outer ? 12 : 6));
+            const speed = (outer ? 16 : 12) + (outer ? 8 : 5) * lobe + this.rand() * 1.6;
+            const color = outer ? WILLOW_GOLD : WHITE;
+            this.star(
+                t + (outer ? 1.18 : 0.52),
+                p,
+                ray.multiplyScalar(speed * (reduced ? 0.46 : 1)),
+                1.9 + this.rand() * 0.65,
+                this._c.copy(color).multiplyScalar(3.7),
+                0.56,
+                1.22,
+                3.6,
+                KIND.star,
+                reduced ? 0 : 2,
+            );
+        }
+    }
+
+    lanterns(t, frame, stars, reduced) {
+        this.now = t;
+        const n = Math.floor(stars * (reduced ? 0.12 : 0.46));
+        for (let i = 0; i < n; i += 1) {
+            const s = 7 + this.rand() * (frame.length - 14);
+            const p = frame.at(s, 4.8, 6);
+            const v = this._v.set(-2 - this.rand() * 3, 3.5 + this.rand() * 9, -2);
+            if (reduced) v.multiplyScalar(0.35);
+            const color = this._c.copy(WILLOW_GOLD).lerp(WHITE, this.rand() * 0.56).multiplyScalar(4);
+            this.spawn(t + this.rand() * 1.75, p, v, 4 + this.rand() * 3, color, 1.65, 0.12, 0, KIND.lantern);
         }
     }
 
@@ -716,6 +812,9 @@ export class Fireworks {
 
     clear() {
         this.pending.length = 0;
+        this.until = -Infinity;
+        this.mesh.count = 1;
+        this.cursor = 0;
         for (let i = 0; i < this.capacity; i += 1) this.iSpawn.array[i * 4 + 3] = -1e6;
         this.iSpawn.clearUpdateRanges();
         this.iSpawn.needsUpdate = true;

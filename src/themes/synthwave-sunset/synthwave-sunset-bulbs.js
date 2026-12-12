@@ -91,9 +91,9 @@ export function createBulbField(u, rows, opts = {}) {
     const mv = modelViewMatrix.mul(vec4(pAttr.xyz, 1.0));
     const depth = max(mv.z.negate(), 0.1);
     const pxWorld = depth.mul(2.0).div(cameraProjectionMatrix.element(1).element(1).mul(screenSize.y));
-    const size = max(pAttr.w, pxWorld.mul(1.4));
+    const size = max(pAttr.w.mul(1.95), pxWorld.mul(2.4));
     material.vertexNode = cameraProjectionMatrix.mul(vec4(mv.xyz.add(vec3(positionGeometry.xy.mul(size), 0.0)), 1.0));
-    const dim = pow(pAttr.w.div(size), 2.0);
+    const dim = pow(pAttr.w.mul(1.95).div(size), 1.4);
 
     // Each bulb's seed, hashed once and flat: from interpolated attributes it came out a little
     // different at every pixel, and the twinkle multiplies it by the time (a fizz that grew).
@@ -103,7 +103,9 @@ export function createBulbField(u, rows, opts = {}) {
         const program = cAttr.w;
         const isGlobe = program.greaterThan(1.5).and(program.lessThan(2.5));
         // A globe is a soft frosted ball; a bulb a hot point with a little halo.
-        const shape = select(isGlobe, exp(d.mul(d).mul(-3.2)), exp(d.mul(d).mul(-6.0))).sub(0.004).max(0.0);
+        const d2 = d.mul(d);
+        const shape = exp(d2.mul(-12)).add(exp(d2.mul(-4)).mul(select(isGlobe, float(0.23), float(0.095))))
+            .sub(0.004).max(0);
         const idx = iAttr.x;
         const n = max(iAttr.y, 1.0);
         const t = u.time;
@@ -120,7 +122,7 @@ export function createBulbField(u, rows, opts = {}) {
         ));
         // The evening powers the pier from the land end outward.
         const powered = smoothstep(float(1.0).sub(u.pierPower), float(1.0).sub(u.pierPower).add(0.04), iAttr.z);
-        const col = cAttr.xyz.mul(level).mul(powered).toVar();
+        const col = cAttr.xyz.mul(level).mul(powered.mul(0.84).add(0.16)).toVar();
         if (u.coasterMeter) {
             // The coaster: bulbs from the lift's foot up to the meter burn lemon (the chain's
             // meter, as bright as its charge: it drains when the chain lets go, never snaps
@@ -140,7 +142,8 @@ export function createBulbField(u, rows, opts = {}) {
             // drop's, in the piece's colour; a level's, a broad wave of gold). u.pulse<i> = (start
             // time, strength, pier lengths a second, width in pier lengths). They light a bulb
             // whether or not the evening has powered it yet.
-            let lit = vec3(0.0);
+            const crest = smoothstep(0.05, 0.99, sin(idx.mul(0.68).sub(t.mul(7.5))));
+            let lit = linearLemon.mul(crest.mul(u.midway.w).mul(0.62));
             for (let i = 0; u[`pulse${i}`]; i += 1) {
                 const pulse = u[`pulse${i}`];
                 const age = t.sub(pulse.x);
@@ -151,7 +154,7 @@ export function createBulbField(u, rows, opts = {}) {
             col.addAssign(lit.mul(float(1.0).sub(step(3.5, program))).mul(5.0));
         }
         return col.mul(shape).mul(dim).mul(iAttr.w).mul(u.pierGlow)
-            .mul(4.5);
+            .mul(5.6);
     })();
     material.outputNode = vec4(material.colorNode, 0.0);
 

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -67,6 +68,7 @@ function installBrowserStubs() {
         }),
         removeEventListener: vi.fn((event, handler) => listeners.get(event)?.delete(handler)),
         listenerCount: (event) => listeners.get(event)?.size ?? 0,
+        dispatchEvent: (event) => listeners.get(event.type)?.forEach((fn) => fn(event)),
         devicePixelRatio: 1,
         innerWidth: 1920,
         innerHeight: 1080,
@@ -95,6 +97,7 @@ function fakeWorld() {
         onLevelUp: vi.fn(),
         onTwist: vi.fn(),
         onPerfectClear: vi.fn(),
+        onGameOver: vi.fn(),
         dispose: vi.fn(),
     };
 }
@@ -274,6 +277,37 @@ describe('synthwave-sunset theme wiring', () => {
         theme.stop();
     });
 
+    it('owns its lock snapshot and closes only the local, active show', () => {
+        const theme = new SynthwaveSunsetTheme();
+        theme.isActive = true;
+        const world = fakeWorld();
+        theme.world = world;
+        theme.setupEventListeners();
+        theme.setupEventListeners();
+        expect(win.listenerCount('gameOver')).toBe(1);
+        const piece = { type: 'Z', x: 2, color: '#6cf5c9' };
+        eventBus.emit(EVENTS.PIECE_LOCK, { piece });
+        eventBus.emit(EVENTS.LINE_CLEAR, { lineCount: 1 });
+        piece.x = 8;
+        win.dispatchEvent({ type: 'gameOver', detail: { player: 2 } });
+        expect(world.onGameOver).not.toHaveBeenCalled();
+        win.dispatchEvent({ type: 'gameOver' });
+        expect(world.onPieceLock.mock.calls[0][0].x).toBe(2);
+        expect(world.onGameOver).toHaveBeenLastCalledWith({ react: true });
+        expect(theme.combo.combo).toBe(0);
+        theme.isPaused = true;
+        eventBus.emit(EVENTS.PIECE_LOCK, { piece });
+        win.dispatchEvent({ type: 'gameOver' });
+        theme.isPaused = false;
+        expect(world.onGameOver).toHaveBeenCalledTimes(1);
+        win.settings.backgroundComboEffects = false;
+        win.dispatchEvent({ type: 'gameOver' });
+        expect(world.onGameOver).toHaveBeenLastCalledWith({ react: false });
+        expect(world.onPieceLock).toHaveBeenCalledTimes(1);
+        theme.stop();
+        expect(win.listenerCount('gameOver')).toBe(0);
+    });
+
     it('survives stop() on a theme that never built a scene (stale-start retirement path)', () => {
         const theme = new SynthwaveSunsetTheme();
         expect(() => theme.stop()).not.toThrow();
@@ -395,6 +429,28 @@ describe('synthwave-sunset world', () => {
         expect(scene.children).toHaveLength(0);
     });
 
+    it('packs the three Blender pier meshes into a small indexed paint palette', () => {
+        const asset = (file) => readFileSync(path.join(THEME_DIR, 'assets', file));
+        const bytes = asset('pier.json');
+        const manifest = JSON.parse(asset('asset-manifest.json').toString('utf8'));
+        const record = manifest.assets.find((entry) => entry.file === 'pier.json');
+        expect(bytes.length).toBe(record.bytes);
+        expect(bytes.length).toBeLessThan(20000);
+        expect(createHash('sha256').update(bytes).digest('hex')).toBe(record.sha256);
+        const models = JSON.parse(bytes.toString('utf8'));
+        for (const id of ['gondola', 'yacht', 'canvas']) {
+            const {
+                xyz, normal, index, slot,
+            } = models[id];
+            expect(xyz.length % 3).toBe(0);
+            expect(normal.length).toBe(xyz.length);
+            expect(slot.length).toBe(record.triangles[id]);
+            expect(index.length).toBe(slot.length * 3);
+            expect(index.every((v) => Number.isInteger(v) && v >= 0 && v * 3 < xyz.length)).toBe(true);
+            expect(slot.every((k) => Number.isInteger(k) && k >= 0 && k < 5)).toBe(true);
+        }
+    });
+
     it('builds its solids with their normals pointing out', () => {
         const a = makeOut();
         box(a, new THREE.Vector3(3, 1, -2), new THREE.Vector3(2, 0.5, 1), [0, 0, 0, 0]);
@@ -508,6 +564,66 @@ describe('synthwave-sunset world', () => {
         expect(world.fireworks.pending.at(-1).kind).toBe('brocade');
         expect(world.u.wheelBurst.value.x).toBeCloseTo(world.time, 6);
         expect(world.u.wheelBurst.value.y).toBeGreaterThan(1);
+        world.dispose();
+    });
+
+    it('frames the gold finale on both sides of the well and over it in portrait', () => {
+        const { world, camera } = builtWorld();
+        world.bindCamera(camera);
+        const centres = () => world.fireworks.pending.map(({ pos }) => {
+            const p = pos.clone().project(camera);
+            return { x: 0.5 + 0.5 * p.x, y: 0.5 - 0.5 * p.y };
+        });
+        world.onPerfectClear();
+        const sky = centres();
+        expect(sky.some(({ x }) => x < BOARD.x0)).toBe(true);
+        expect(sky.some(({ x }) => x > BOARD.x1)).toBe(true);
+        for (const { x, y } of sky) {
+            expect(x < BOARD.x0 - 0.04 || x > BOARD.x1 + 0.04).toBe(true);
+            expect(y).toBeGreaterThan(0.08);
+            expect(y).toBeLessThan(BOARD.y0);
+        }
+        world.seek(10);
+        world.setLayout(390 / 844, BOARD, { immediate: true });
+        world.updateCamera(camera, { time: 10, delta: 0 });
+        world.onPerfectClear();
+        for (const { x, y } of centres()) {
+            expect(x).toBeGreaterThan(0.1);
+            expect(x).toBeLessThan(0.9);
+            expect(y).toBeGreaterThan(0.05);
+            expect(y).toBeLessThan(BOARD.y0 - 0.05);
+        }
+        world.dispose();
+    });
+
+    it('keeps clear echoes, the combo marquee and the last lanterns separate, then releases the pool', () => {
+        const { world, camera } = builtWorld('Minimal');
+        const { u, fireworks } = world;
+        expect(fireworks.mesh.count).toBe(1);
+        world.onPieceLock({ type: 'Z', x: 0 }, { hardDrop: true, distance: 18 });
+        expect(fireworks.mesh.count).toBeGreaterThan(1);
+        world.onLineClear(3);
+        world.onLineClear(1, { cascade: 2 });
+        world.onCombo(3);
+        world.onChain(3);
+        run(world, camera, 0, 0.5);
+        expect(u.echo.value.y).toBe(3);
+        expect(u.echo.value.w).toBeGreaterThan(0);
+        expect(u.midway.value.w).toBeGreaterThan(0);
+        world.seek(9);
+        expect(u.echo.value.y).toBe(0);
+        expect(u.midway.value.w).toBe(0);
+        expect(fireworks.pending).toHaveLength(0);
+        world.onGameOver({ react: false });
+        expect(fireworks.mesh.count).toBe(1);
+        world.onGameOver();
+        expect(fireworks.mesh.count).toBeGreaterThan(1);
+        run(world, camera, 9, 2);
+        expect(u.midway.value.z).toBeCloseTo(1);
+        expect(world.exposure).toBeLessThan(0.65);
+        run(world, camera, 11, 8);
+        expect(u.midway.value.z).toBe(0);
+        expect(fireworks.mesh.count).toBe(1);
         world.dispose();
     });
 

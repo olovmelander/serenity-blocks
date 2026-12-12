@@ -19,7 +19,6 @@ import {
     abs,
     attribute,
     cameraPosition,
-    clamp,
     dot,
     exp,
     float,
@@ -31,6 +30,7 @@ import {
     normalize,
     positionWorld,
     select,
+    sin,
     smoothstep,
     sqrt,
     pow3,
@@ -51,7 +51,7 @@ const KIND = {
 /** The buildings: where they stand (metres from the wheel's end), size, colours. */
 export const PAVILIONS = Object.freeze([
     {
-        s: 146, along: 11, across: 8.2, height: 5.2, dome: 4.1, wall: 0, stripes: 0,
+        s: 148.65, along: 10, across: 8.2, height: 5.2, dome: 3.95, wall: 0, stripes: 0,
     },
     {
         s: 112, along: 9, across: 7.4, height: 4.6, dome: 3.6, wall: 1, stripes: 1,
@@ -66,7 +66,7 @@ export const PAVILIONS = Object.freeze([
  * the camera (an arch across the deck would be seen edge-on from the beach), a starburst on top.
  */
 const PYLON = Object.freeze({
-    s: 158, across: 7.2, height: 21, width: 3.4, depth: 1.1,
+    s: 155, across: 7.2, height: 19, width: 3.4, depth: 1.1,
 });
 
 /** The pylon's frame: centre at half height, a basis whose z faces the rest camera. */
@@ -134,19 +134,43 @@ function buildPier(frame) {
         tube(out, [frame.at(sa, ca, deckY + 0.6), frame.at(sb, cb, deckY + 0.6)], 0.045, 4, false, paint);
     });
     // Lamps at its four corners.
+    const lampPost = (s, c, globeC) => {
+        const h = deckY + 4.8;
+        strut(out, frame.at(s, c, deckY), frame.at(s, c, h), 0.095, 6, paint);
+        strut(out, frame.at(s, c, deckY), frame.at(s, c, deckY + 0.62), 0.19, 6, paint);
+        if (globeC !== c) {
+            tube(out, [frame.at(s, c, h - 0.56), frame.at(s, c, h), frame.at(s, globeC, h)], 0.069, 5, false, paint);
+        }
+        lathe(
+            out,
+            frame.at(s, globeC, h),
+            [[0.08, -0.13], [0.26, 0.02], [0.33, 0.18], [0.15, 0.46], [0.04, 0.52]],
+            8,
+            () => [KIND.neon, 2, 0, 0],
+        );
+        return { s, c: globeC, h: h + 0.18 };
+    };
     const headLamps = [];
     for (const s of [H.s0 + 0.7, H.s1 - 0.7]) {
         for (const sign of [-1, 1]) {
             const c = sign * (hw - 0.7);
-            strut(out, frame.at(s, c, deckY), frame.at(s, c, deckY + 4.6), 0.11, 6, paint);
-            headLamps.push({ s, c, h: deckY + 4.85 });
+            headLamps.push(lampPost(s, c, c));
         }
     }
 
     // ── Bents: three piles, a cap beam, an X-brace between the outer piles ──
     for (let s = H.s1 + 2; s < L; s += PIER.bentSpacing) {
         const piles = [-half + 0.6, 0, half - 0.6];
-        piles.forEach((c) => strut(out, frame.at(s, c, -3.0), frame.at(s, c, deckY - deckThickness), 0.36, 7, timber));
+        piles.forEach((c) => {
+            strut(out, frame.at(s, c, -3.0), frame.at(s, c, deckY - deckThickness), 0.36, 7, timber);
+            if (c === 0) return;
+            for (const h of [0.62, 2.85]) {
+                strut(out, frame.at(s, c, h), frame.at(s, c, h + 0.17), 0.42, 8, paint);
+            }
+            if (s + PIER.bentSpacing < L) {
+                strut(out, frame.at(s, c, 0.38), frame.at(s + PIER.bentSpacing, c, 3.18), 0.115, 4, timber);
+            }
+        });
         box(out, frame.at(s, 0, deckY - deckThickness - 0.3), new THREE.Vector3(0.4, 0.3, half + 0.2), timber, B);
         strut(out, frame.at(s, piles[0], 0.4), frame.at(s, piles[2], deckY - deckThickness - 0.5), 0.13, 4, timber);
         strut(out, frame.at(s, piles[2], 0.4), frame.at(s, piles[0], deckY - deckThickness - 0.5), 0.13, 4, timber);
@@ -166,13 +190,14 @@ function buildPier(frame) {
     let side = 1;
     for (let s = H.s1 + 6; s < L - 4; s += 12) {
         const c = side * (half - 0.4);
-        strut(out, frame.at(s, c, deckY), frame.at(s, c, deckY + 4.6), 0.11, 6, paint);
-        strut(out, frame.at(s, c, deckY + 4.3), frame.at(s, c - side * 0.7, deckY + 4.6), 0.06, 4, paint);
-        lamps.push({ s, c: c - side * 0.7, h: deckY + 4.45 });
+        lamps.push(lampPost(s, c, c - side * 0.62));
         side = -side;
     }
 
     // ── The pylon sign: a dark slab with neon edges and bands, a ball and spike on top ──
+    lamps.forEach((lamp, i) => {
+        if (i >= 2) tube(out, garland(frame, lamps[i - 2], lamp), 0.035, 3, false, timber);
+    });
     const py = pylonFrame(frame);
     const P = (x, y, z) => py.base.clone().addScaledVector(py.basis.x, x).addScaledVector(py.basis.y, y)
         .addScaledVector(py.basis.z, z);
@@ -182,9 +207,18 @@ function buildPier(frame) {
     const zf = PYLON.depth / 2 + 0.12;
     const outline = [P(-wf, 1.4, zf), P(wf, 1.4, zf), P(wf, PYLON.height - 0.2, zf), P(-wf, PYLON.height - 0.2, zf)];
     tube(out, outline, 0.11, 5, true, [KIND.neon, 0, 0, 0]);
-    for (const [h, color] of [[PYLON.height * 0.34, 1], [PYLON.height * 0.68, 2]]) {
-        tube(out, [P(-wf, h, zf), P(wf, h, zf)], 0.09, 5, false, [KIND.neon, color, 0, 0]);
-    }
+    // Bent neon spelling PIER, with the chase bulbs round the outside.
+    const bowl = [[-0.77, -1.32], [-0.77, 1.32], [0.36, 1.32], [0.77, 0.93], [0.77, 0.32], [0.38, 0], [-0.77, 0]];
+    const letters = [
+        [bowl],
+        [[[-0.62, 1.32], [0.62, 1.32]], [[0, 1.32], [0, -1.32]], [[-0.62, -1.32], [0.62, -1.32]]],
+        [[[0.77, 1.32], [-0.77, 1.32], [-0.77, -1.32], [0.77, -1.32]], [[-0.77, 0], [0.52, 0]]],
+        [bowl, [[-0.15, 0], [0.8, -1.32]]],
+    ];
+    letters.forEach((paths, i) => paths.forEach((path) => {
+        const points = path.map(([x, y]) => P(x, PYLON.height - 2.9 - i * 4 + y, zf));
+        tube(out, points, 0.102, 5, false, [KIND.neon, i % 2 ? 1 : 2, 0, 0]);
+    }));
     const crown = P(0, PYLON.height + 1.6, 0);
     lathe(out, P(0, PYLON.height, 0), [[0.5, 0], [1.25, 0.9], [1.35, 1.6], [1.0, 2.4], [0.2, 3.1], [0.05, 3.2]], 16, () => [KIND.paint, 0, 0, 0]);
     strut(out, P(0, PYLON.height + 3.1, 0), P(0, PYLON.height + 5.4, 0), 0.07, 4, paint);
@@ -197,18 +231,45 @@ function buildPier(frame) {
         const metaWall = (f, k, p) => {
             // Along-wall coordinate for the window pattern: faces ±along use the across axis.
             const rel = p.clone().sub(frame.far);
-            const coord = f < 2 ? rel.dot(frame.across) : rel.dot(frame.along);
+            const span = f < 2 ? pv.across : pv.along;
+            const distance = f < 2 ? rel.dot(frame.across) : rel.dot(frame.along) - pv.s;
+            const coord = (distance / span + 0.5) * Math.round(span / 2.15);
             return [KIND.wall, coord, p.y - deckY, pv.wall];
         };
         box(out, center, new THREE.Vector3(pv.along / 2, pv.height / 2, pv.across / 2), metaWall, B);
         box(out, frame.at(pv.s, c0, deckY + pv.height + 0.25), new THREE.Vector3(pv.along / 2 + 0.35, 0.25, pv.across / 2 + 0.35), paint, B);
+        const eaves = (lift, outset, kind) => {
+            const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+            tube(out, corners.map(([a, b]) => frame.at(
+                pv.s + a * (pv.along / 2 + outset),
+                b * (pv.across / 2 + outset),
+                deckY + pv.height + lift,
+            )), 0.078, 5, true, [KIND.neon, kind, 0, 0]);
+        };
+        eaves(0.39, 0.42, 0);
+        eaves(0.03, 0.39, 1);
+        for (const a of [-1, 1]) {
+            for (const b of [-1, 1]) {
+                const s = pv.s + a * (pv.along / 2);
+                const c = b * (pv.across / 2);
+                strut(out, frame.at(s, c), frame.at(s, c, deckY + pv.height), 0.18, 8, paint);
+            }
+        }
         const r = pv.dome;
         const profile = [
             [r * 0.78, 0], [r * 0.95, r * 0.35], [r, r * 0.6], [r * 0.9, r * 0.95], [r * 0.62, r * 1.3],
             [r * 0.3, r * 1.62], [r * 0.1, r * 1.88], [0.06, r * 2.05],
         ];
         const domeBase = frame.at(pv.s, c0, deckY + pv.height + 0.5);
-        lathe(out, domeBase, profile, 24, (af, hf) => [KIND.dome, af, hf, pv.stripes]);
+        lathe(out, domeBase, profile, 48, (af, hf) => [KIND.dome, af, hf, pv.stripes]);
+        for (let k = 0; k < 8; k += 1) {
+            const a = k * (Math.PI / 4);
+            const rib = profile.map(([rad, y]) => {
+                const offset = new THREE.Vector3(Math.cos(a) * (rad + 0.034), y, Math.sin(a) * (rad + 0.034));
+                return domeBase.clone().add(offset);
+            });
+            tube(out, rib, 0.055, 4, false, [KIND.neon, pv.stripes ? 1 : 0, 0, 0]);
+        }
         const tip = domeBase.clone().add(new THREE.Vector3(0, r * 2.05, 0));
         strut(out, tip, tip.clone().add(new THREE.Vector3(0, 1.6, 0)), 0.08, 4, paint);
         domes.push({
@@ -260,24 +321,43 @@ function createPierMaterial(u, frame) {
             pulseLight = pulseLight.mul(near).mul(0.9).toVar();
         }
 
-        const timberCol = rgb(0x3a2a32).mul(sky.add(wash.mul(0.7)).add(pulseLight)).add(rim.mul(0.6));
+        const wet = float(1).sub(smoothstep(0.1, 2.8, p.y));
+        const waterLight = mix(u.wheelNeon.mul(0.013), u.sunGlint.mul(0.11), max(N.z, 0));
+        const timberCol = rgb(0x372340).mul(sky.add(wash.mul(0.7))).add(rim.mul(0.62))
+            .add(waterLight.mul(wet).mul(facing))
+            .add(pulseLight.mul(0.37));
         const paintCol = rgb(0xe8dce0).mul(sky.add(wash).add(pulseLight)).add(rim);
 
         // Walls: pastel with rows of lit arched windows.
         const wallIdx = meta.w;
         const wallAlb = select(wallIdx.lessThan(0.5), rgb(WALL_COLORS[0]), select(wallIdx.lessThan(1.5), rgb(WALL_COLORS[1]), rgb(WALL_COLORS[2])));
-        const wu = meta.y.div(2.1);
+        const wu = meta.y;
         const cell = fract(wu).sub(0.5);
         const wv = meta.z;
         const fwU = max(fwidth(wu), 1e-3);
-        const inX = float(1.0).sub(smoothstep(0.24, float(0.24).add(fwU.mul(1.5)), abs(cell)));
-        // An arched head: the window's top is a half circle of radius 0.24 cells.
-        const archTop = float(2.9).add(sqrt(clamp(float(0.0576).sub(cell.mul(cell)), 0.0, 1.0)).mul(2.1));
         const fwV = max(fwidth(wv), 1e-3);
-        const inY = smoothstep(0.9, float(0.9).add(fwV.mul(1.5)), wv).mul(float(1.0).sub(smoothstep(archTop.sub(fwV.mul(1.5)), archTop, wv)));
-        const isWin = inX.mul(inY);
-        const winCol = rgb(0xffcf8a, 1.7).mul(u.pierGlow).mul(u.pierPower.mul(0.7).add(0.3));
-        const wallCol = mix(wallAlb.mul(sky.add(wash).add(pulseLight)).add(rim), winCol, isWin);
+        // Signed distance to an arch. A recessed frame, mullion and
+        // semicircular fanlight stay aligned even on the short end walls.
+        const dx = abs(cell).mul(2.15);
+        const dy = max(wv.sub(2.68), 0);
+        const edge = max(sqrt(dx.mul(dx).add(dy.mul(dy))).sub(0.69), float(0.78).sub(wv));
+        const aa = max(fwV, fwU.mul(2.15)).mul(0.73);
+        const pane = float(1).sub(smoothstep(aa.negate(), aa, edge));
+        const mullion = smoothstep(0.018, aa.add(0.06), dx);
+        const transom = smoothstep(0.018, fwV.add(0.05), abs(wv.sub(2.68)));
+        const fan = abs(dx.sub(dy)).mul(0.7);
+        const spoke = smoothstep(0.012, aa.add(0.05), fan);
+        const glazing = mullion.mul(transom).mul(spoke).mul(0.94).add(0.06);
+        const winCol = mix(rgb(0xff612f), rgb(0xffdf8e, 1.42), smoothstep(0.72, 2.78, wv))
+            .mul(u.pierGlow).mul(u.pierPower.mul(0.55).add(0.45)).mul(glazing);
+        const frameLight = exp(abs(edge.sub(0.105)).mul(-11)).mul(u.pierGlow);
+        const stucco = wallAlb.mul(sky.add(wash).add(pulseLight)).add(rim)
+            .add(rgb(0xff9254).mul(frameLight).mul(0.37))
+            .add(u.wheelNeon.mul(0.035).mul(smoothstep(3, 5, wv)));
+        const dance = smoothstep(-0.2, 0.95, sin(wu.mul(1.72).sub(u.time.mul(6.6))))
+            .mul(u.midway.w);
+        const party = rgb(0x66ffde, 2.4).mul(dance).mul(glazing);
+        const wallCol = mix(stucco, winCol.add(party), pane);
 
         // Domes: stripes round the bulb, a warm uplight from the cornice bulbs.
         const stripe = fract(meta.y.mul(16.0));
@@ -286,8 +366,9 @@ function createPierMaterial(u, frame) {
         const pair = meta.w;
         const stripeA = select(pair.lessThan(0.5), rgb(0xe0608c), rgb(0x5fd2b8));
         const stripeB = rgb(0xf2d2bc);
-        const uplight = exp(meta.z.mul(-3.0)).mul(rgb(0xffb070, 0.3)).mul(u.pierGlow).mul(u.pierPower);
-        const domeCol = mix(stripeA, stripeB, band).mul(sky.mul(1.1).add(uplight)).add(rim);
+        const uplight = exp(max(meta.z, 0).mul(-2.2)).mul(rgb(0xff9070, 0.52)).mul(u.pierGlow).mul(u.pierPower);
+        const domeCol = mix(stripeA, stripeB, band).mul(sky.mul(1.5).add(uplight).add(u.wheelNeon.mul(0.026))).add(rim)
+            .add(rgb(0xffb962, 1.1).mul(u.midway.x).mul(band));
 
         const ni = meta.y;
         const neonHue = select(ni.lessThan(0.5), rgb(NEON_COLORS[0]), select(
@@ -295,7 +376,7 @@ function createPierMaterial(u, frame) {
             rgb(NEON_COLORS[1]),
             select(ni.lessThan(2.5), rgb(NEON_COLORS[2]), rgb(NEON_COLORS[3])),
         ));
-        const neonCol = neonHue.mul(2.4).mul(u.pierGlow).mul(u.pierPower.mul(0.8).add(0.2));
+        const neonCol = neonHue.mul(2.25).mul(u.pierGlow).mul(u.pierPower.mul(0.57).add(0.43)).add(pulseLight);
         // The sign's face: deep navy enamel, lit pink by its own neon.
         const signCol = rgb(0x1c2c52).mul(sky.add(rgb(0xff4fa0, 0.25).mul(u.pierGlow).mul(u.pierPower))).add(rim.mul(0.5));
 
@@ -310,6 +391,18 @@ function createPierMaterial(u, frame) {
         ));
     })();
     return material;
+}
+
+/** Cable and bulbs share the same sag and anchors. */
+function garland(frame, a, b) {
+    const start = frame.at(a.s, a.c, a.h - 0.26);
+    const end = frame.at(b.s, b.c, b.h - 0.26);
+    return Array.from({ length: 23 }, (_, j) => {
+        const f = j / 22;
+        const p = start.clone().lerp(end, f);
+        p.y -= 4 * f * (1 - f) * 1.46;
+        return p;
+    });
 }
 
 /** The bulbs: railing strings, garlands between the lamps, lamp globes, the arch, the domes. */
@@ -344,7 +437,12 @@ function pierBulbs(frame, lamps, domes, pylon, head) {
         }
     });
     head.lamps.forEach((lp) => rows.push({
-        p: frame.at(lp.s, lp.c, lp.h), size: 0.62, color: linearColor(0xfff0e0), program: BULB.globe, along: 0.02, level: 1.2,
+        p: frame.at(lp.s, lp.c, lp.h),
+        size: 0.84,
+        color: linearColor(0xffefb5),
+        program: BULB.globe,
+        along: 0.02,
+        level: 1.2,
     }));
 
     // Railing strings on both rails (the near one brighter), every metre.
@@ -361,20 +459,29 @@ function pierBulbs(frame, lamps, domes, pylon, head) {
     // Garlands swagged between neighbouring lamp tops on the near side, and the globes.
     lamps.forEach((lp, k) => {
         rows.push({
-            p: frame.at(lp.s, lp.c, lp.h), size: 0.62, color: linearColor(0xfff0e0), program: BULB.globe, along: along(lp.s), level: 1.2,
+            p: frame.at(lp.s, lp.c, lp.h),
+            size: 0.84,
+            color: linearColor(0xffefb5),
+            program: BULB.globe,
+            along: along(lp.s),
+            level: 1.2,
         });
         const next = lamps[k + 2];
         if (!next) return;
-        const a = frame.at(lp.s, lp.c, lp.h - 0.3);
-        const b = frame.at(next.s, next.c, next.h - 0.3);
-        const n = 22;
+        const string = garland(frame, lp, next);
+        const n = string.length - 1;
         for (let j = 1; j < n; j += 1) {
-            const f = j / n;
-            const pnt = a.clone().lerp(b, f);
-            pnt.y -= Math.sin(f * Math.PI) * 1.3;
+            const pnt = string[j];
             const color = [pink, mint, lemon, warm][j % 4];
             rows.push({
-                p: pnt, size: 0.22, color, program: BULB.chase, index: k * n + j, count: lamps.length * n, along: along(pnt.clone().sub(frame.far).dot(frame.along)), level: 0.9,
+                p: pnt,
+                size: 0.34,
+                color,
+                program: BULB.chase,
+                index: k * n + j,
+                count: lamps.length * n,
+                along: along(pnt.clone().sub(frame.far).dot(frame.along)),
+                level: 0.9,
             });
         }
     });
@@ -383,7 +490,7 @@ function pierBulbs(frame, lamps, domes, pylon, head) {
     const pylonAlong = along(PYLON.s);
     for (let k = 0; k < 26; k += 1) {
         rows.push({
-            p: P(0, 1.8 + k * ((PYLON.height - 2.6) / 25), PYLON.depth / 2 + 0.2),
+            p: P(k % 2 ? -1.45 : 1.45, 1.8 + k * ((PYLON.height - 2.6) / 25), PYLON.depth / 2 + 0.2),
             size: 0.34,
             color: k % 2 ? warm : lemon,
             program: BULB.chase,
@@ -431,7 +538,7 @@ function pierBulbs(frame, lamps, domes, pylon, head) {
             });
         }
         rows.push({
-            p: d.tip, size: 0.4, color: pink, program: BULB.sparkle, along: along(d.pv.s), level: 1.2,
+            p: d.tip, size: 0.74, color: pink, program: BULB.sparkle, along: along(d.pv.s), level: 1.2,
         });
         // The cornice: a string of bulbs round the roof's edge.
         const { along: la, across: lc } = d.pv;

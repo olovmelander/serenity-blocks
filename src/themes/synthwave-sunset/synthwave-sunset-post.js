@@ -83,12 +83,12 @@ export const POST_LOOK = {
  * fades into it, and the setting sun's lower limb sinks into a warm band.
  */
 export const MIST = Object.freeze({
-    density: 1 / 420,
-    height: 12,
+    density: 1 / 855,
+    height: 10,
     /** Where the sky's rays stop (m): the mist beyond is the horizon's own colour anyway. */
     reach: 6000,
     /** The share of the mist laid over the sky, whose gradient already holds the air. */
-    overSky: 0.4,
+    overSky: 0.27,
 });
 
 /**
@@ -106,17 +106,17 @@ export const SHAFTS = Object.freeze({
     length: 0.72,
     decay: 0.976,
     /** The emitter: the sun's disc (linear level) and its aureole's fall-off (per disc radius²). */
-    disc: 2.3,
-    aureole: 0.14,
-    aureoleLevel: 0.75,
-    strength: 0.82,
+    disc: 1.5,
+    aureole: 0.52,
+    aureoleLevel: 0.26,
+    strength: 0.46,
     /** The share of the shafts' light laid over the sun's own disc. */
-    overDisc: 0.3,
+    overDisc: 0.048,
 });
 
-export const BLOOM_THRESHOLD = 1.0;
+export const BLOOM_THRESHOLD = 1.12;
 export const BLOOM_KNEE = 0.5;
-export const BLOOM_RADIUS = 0.55;
+export const BLOOM_RADIUS = 0.39;
 
 const LUMA = vec3(0.2126, 0.7152, 0.0722);
 
@@ -237,7 +237,8 @@ export class SynthwaveSunsetPost {
                 const kt = D.y.div(MIST.height).mul(t).toVar();
                 const small = abs(kt).lessThan(1e-3);
                 const ktSafe = select(small, float(1e-3), kt);
-                const shape = select(small, float(1.0).sub(kt.mul(0.5)), float(1.0).sub(exp(ktSafe.negate())).div(ktSafe));
+                const integral = float(1).sub(exp(ktSafe.negate().min(20))).div(ktSafe);
+                const shape = select(small, float(1.0).sub(kt.mul(0.5)), integral);
                 // The sky's own gradient already holds the air: over it the mist only softens the
                 // horizon and sinks the sun's lower limb, it does not cover the disc.
                 const tau = float(MIST.density).mul(exp(this.uEye.y.div(-MIST.height))).mul(t).mul(shape)
@@ -248,7 +249,7 @@ export class SynthwaveSunsetPost {
                 const horizonCol = swSkyGradient(u, flat).color;
                 const ahead = exp(dot(D, u.sunDir).sub(1.0).mul(10.0));
                 const sunUp = smoothstep(-0.16, 0.06, u.sunDir.y);
-                const mistCol = horizonCol.mul(0.94).add(u.sunWarm.mul(ahead.mul(sunUp).mul(0.5)));
+                const mistCol = horizonCol.mul(0.68).add(u.sunWarm.mul(ahead.mul(sunUp).mul(0.24)));
                 S.assign(S.mul(trans).add(mistCol.mul(float(1.0).sub(trans))));
             }
 
@@ -260,7 +261,12 @@ export class SynthwaveSunsetPost {
                 // Once the sun is down the afterglow keeps a little; the lights on the wheel, which
                 // draw no depth and so pass for sky, must not throw shafts of their own.
                 const sunHigh = smoothstep(-0.11, 0.02, u.sunDir.y).mul(0.85).add(0.15);
-                S.addAssign(this.shaftsNode.sample(st).rgb.mul(this.uSunVis.mul(SHAFTS.strength).mul(overDisc).mul(sunHigh)));
+                const scatter = this.shaftsNode.sample(st).rgb;
+                // Keep the shadows between the spokes. Broad light from the
+                // emitter should never replace the painted colour of the wheel.
+                const openSky = step(0.9999995, sceneDepth.sample(st).x);
+                const rays = scatter.mul(scatter.r.add(0.28)).mul(mix(float(0.18), float(1), openSky));
+                S.addAssign(rays.mul(this.uSunVis.mul(SHAFTS.strength).mul(overDisc).mul(sunHigh)));
             }
 
             // ── Bloom ──
@@ -285,12 +291,12 @@ export class SynthwaveSunsetPost {
             // Split tone by scaling only: teal-blue shadows, warm highlights.
             const shadow = float(1.0).sub(smoothstep(0.0, 0.3, L));
             const high = smoothstep(0.35, 0.95, L);
-            T.mulAssign(mix(vec3(1.0), vec3(0.9, 0.97, 1.1), shadow.mul(0.5)));
+            T.mulAssign(mix(vec3(1.0), vec3(0.78, 0.86, 1.23), shadow.mul(0.78)));
             T.mulAssign(mix(vec3(1.0), vec3(1.05, 0.99, 0.92), high.mul(0.4)));
             // Vibrance: lift the less-saturated colours most.
             const mx = swMax3(T);
             const sat = mx.sub(min(T.x, min(T.y, T.z))).div(max(mx, 1e-4));
-            T.assign(mix(vec3(L), T, float(1.0).add(float(0.14).mul(float(1.0).sub(sat)))));
+            T.assign(mix(vec3(L), T, float(1.0).add(float(0.29).mul(float(1.0).sub(sat)))));
             // Vignette: mostly the corners, gentler on bright pixels.
             const rad = length(centered.mul(vec2(this.uAspect.div(1.778), 1.0)).mul(2.0));
             T.mulAssign(float(1.0).sub(smoothstep(0.55, 1.35, rad).mul(float(0.34).sub(L.mul(0.15)))));

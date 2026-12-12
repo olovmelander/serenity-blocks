@@ -9,10 +9,10 @@
  * URL params:
  *   quality=High|Ultra|...   content + post tier (default High)
  *   board=0                  no mock board (default: a mock gameplay board + HUD, the solo
- *                            layout rules from public/styles/main.css; the composition solver
- *                            reads its rect exactly as in game). board=0 → the centred menu shot
+ *                            proportions approximate the solo well). The solver reads its rect
+ *                            exactly as in game. board=0 gives the centred menu shot.
  *   hud=0                    board without the HUD mock
- *   event=lock|hardDrop|clear|quad|twist|b2b|salute|cascade|candles|perfect|chain|ride|levelUp|shell
+ *   event=lock|hardDrop|clear|quad|twist|b2b|salute|cascade|candles|perfect|chain|ride|levelUp|gameOver|combo|shell
  *                            fire a gameplay event (quad: four lines; twist with lines=<n> clears
  *                            them; cascade: waves=<n>; perfect: bare=1 without its clear;
  *                            shell: kind=<SHELL_KINDS>)...
@@ -44,6 +44,7 @@
  *   pointerX / pointerY      hold a pointer-parallax offset (-1..1)
  */
 import * as THREE from 'three/webgpu';
+import { seededRandom } from '../../utils/helpers.js';
 import { RIG } from '../../themes/synthwave-sunset/synthwave-sunset-tsl.js';
 import { SynthwaveWorld, readBoardRect } from '../../themes/synthwave-sunset/synthwave-sunset-world.js';
 import { SynthwaveSunsetPost, POST_LOOK } from '../../themes/synthwave-sunset/synthwave-sunset-post.js';
@@ -61,9 +62,9 @@ function num(params, key, fallback = 0) {
 }
 
 /**
- * A stand-in for the real solo layout (public/styles/main.css): the board is
- * min(clamp(220px, 22vw, 300px), (100vh − 250px)/2) wide and twice as tall, the HUD sits right
- * of it. The board carries the real selector so readBoardRect() finds it.
+ * Stand-in for the solo well. Keep the stamp used by existing comparisons
+ * and reserve the width of the ledger in public/styles/keystone-solo.css.
+ * The board carries the real selector so readBoardRect() finds it.
  */
 function mountBoardOverlay(withHud) {
     const root = document.createElement('div');
@@ -83,9 +84,9 @@ function mountBoardOverlay(withHud) {
         const hud = document.createElement('div');
         hud.className = 'single-player-stats-bar';
         hud.style.cssText = [
-            'position:absolute', 'top:25%', 'height:50%',
-            'left:calc(50% + min(clamp(220px, 22vw, 300px), (100vh - 250px) / 2) / 2 + 60px)',
-            'width:min(clamp(120px, 12vw, 160px), 18vh)',
+            'position:absolute', 'top:19.5%', 'height:min(33.5vh, 300px)',
+            'left:calc(50% + min(clamp(220px, 22vw, 300px), (100vh - 250px) / 2) / 2 + clamp(20px, 2.4vw, 40px))',
+            'width:clamp(196px, 15vw, 240px)',
             'background:rgba(14,11,26,0.8)', 'border:1px solid rgba(150,110,255,0.25)', 'border-radius:10px',
         ].join(';');
         root.append(hud);
@@ -110,6 +111,12 @@ export function create({
     // The sea's reflection pass composites by alpha: clear to nothing (the sky covers the frame).
     renderer.setClearColor(0x000000, 0);
     const world = new SynthwaveWorld({ scene, quality, random: rng || Math.random }).build();
+    // Rewind the show's random stream on seek, independently of scene
+    // construction and the number of frames the playground has rendered.
+    const showSeed = Math.floor((rng || Math.random)() * 0x7fffffff);
+    const showRandom = seededRandom(showSeed);
+    world.rand = showRandom;
+    world.fireworks.rand = showRandom;
     world.bindCamera(camera);
     if (params.has('dusk')) world.setDusk(num(params, 'dusk', 0), { hold: true });
     if (params.has('hour')) world.setHour(num(params, 'hour', 1), { hold: true });
@@ -162,6 +169,11 @@ export function create({
             world.onPieceLock({ type: 'L', x: 3, rotation: 0 });
             const waves = num(params, 'waves', 3);
             for (let w = 1; w <= waves; w += 1) world.onLineClear(w === 1 ? lines : 1, { cascade: w });
+            if (waves > 1) world.onCombo(waves);
+        } else if (eventName === 'combo') {
+            world.onCombo(num(params, 'waves', 3));
+        } else if (eventName === 'gameOver') {
+            world.onGameOver();
         } else if (eventName === 'candles') {
             world.onPieceLock({ type: 'L', x: 3, rotation: 0 });
             world.candles(num(params, 'waves', 3));
@@ -273,7 +285,9 @@ export function create({
     const pushPost = (time) => {
         if (!post) return;
         const vis = world.getSunScreen(camera, sunUv);
-        post.update({ time, sun: sunUv, sunVis: vis });
+        post.update({
+            time, sun: sunUv, sunVis: vis, exposure: world.exposure, bloomBoost: Math.min(1, world.bloomBoost),
+        });
     };
     const step = (time, dt) => {
         world.updateCamera(camera, sim(time, dt));
@@ -293,6 +307,7 @@ export function create({
     // Seek: rebuild the event state at (t − age) so every capture of `t` is identical.
     const seekTo = (time) => {
         const t0 = Math.max(0, time - (eventName ? eventAge : 0));
+        showRandom.setState(showSeed);
         world.seek(t0);
         reachLevel();
         step(t0, 0);
