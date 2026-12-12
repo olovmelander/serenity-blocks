@@ -150,8 +150,9 @@ export function createBeads(u, count) {
     const z = zAt;
     const sway = sin(u.time.mul(0.7).add(seed.w.mul(30.0))).mul(0.25);
     const world = vec3(x.add(sway), cycle.mul(ceiling).add(0.04), z.add(sway.mul(0.6)));
-    const metres = seed.w.mul(0.1).add(0.07);
-    material.vertexNode = billboard(u, world, metres, 0.0016, 0.021, awake);
+    // Keep only a few close pearls. Large foreground beads compete with the falling piece.
+    const metres = seed.w.mul(seed.w).mul(0.085).add(0.028);
+    material.vertexNode = billboard(u, world, metres, 0.0013, 0.0105, awake);
     const fade = smoothstep(0.0, 0.07, cycle).mul(float(1.0).sub(smoothstep(0.82, 1.0, cycle))).mul(awake).mul(u.breath);
     const vFade = varying(fade, 'haBeadF');
     const vWorld = varying(world, 'haBeadP');
@@ -170,7 +171,7 @@ export function createBeads(u, count) {
         const glow = exp(length(q.add(toSun.mul(0.5))).pow(2.0).mul(-7.0)).mul(0.35);
         const alpha = inside.mul(0.3).add(rim.mul(0.22)).mul(vFade);
         const body = haAtmosphere(u, lens.mul(0.85).add(haSkyBase(u, vec3(0.0, 1.0, 0.0)).mul(rim).mul(0.9)), vWorld);
-        const light = u.sun.mul(spark.mul(1.6).add(glow)).mul(u.sunLit).mul(inside).mul(vFade);
+        const light = u.sun.mul(spark.mul(0.78).add(glow.mul(0.48))).mul(u.sunLit).mul(inside).mul(vFade);
         return vec4(body.mul(alpha).add(light), alpha);
     })();
     const part = haPart('HalcyonApexBeads', geometry, material, 26);

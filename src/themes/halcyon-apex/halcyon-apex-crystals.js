@@ -29,6 +29,7 @@ import {
     exp,
     float,
     fract,
+    fwidth,
     length,
     max,
     min,
@@ -55,6 +56,8 @@ import {
     haAtmosphere,
     haClearLightLive,
     haFresnel,
+    haBell,
+    haLimitLight,
     haFxMaterial,
     haPart,
     haPulseLight,
@@ -165,7 +168,7 @@ export function createCrystals(u, plan, opts = {}) {
         const isHalcyon = float(1.0).sub(abs(kind.sub(GEM.halcyon)).clamp(0.0, 1.0));
         const pulse = haPulseLight(u, line, s).mul(u.pulsesLive);
         const held = u.heldA.mul(u.held.x).mul(isApex).add(u.heldB.mul(u.held.y).mul(isHalcyon));
-        return vec4(pulse.rgb.mul(3.2).add(held.mul(0.55)), pulse.w);
+        return vec4(haLimitLight(pulse.rgb.mul(1.7).add(held.mul(0.34)), 0.75, 2.25), pulse.w);
     };
 
     material.fragmentNode = Fn(() => {
@@ -191,10 +194,16 @@ export function createCrystals(u, plan, opts = {}) {
         const T = refract(V, N, float(1 / 1.46)).toVar();
         const edge = min(vBary.x, min(vBary.y, vBary.z)).toVar();
         const wedge = fract(dot(T, vec3(2.3, 1.7, 2.9)).add(vHash.mul(7.0)).add(vBary.x.mul(1.6)).add(vBary.y.mul(0.7)));
-        const facetTone = mix(float(0.42), float(1.25), smoothstep(0.42, 0.5, wedge).mul(float(1.0).sub(smoothstep(0.86, 0.94, wedge))));
+        // Fold the distant faces back through each triangular window. The crossing
+        // of two planes gives a moving internal edge as the gem turns.
+        const cut = edge.mul(3.0).sub(0.39).add(dot(T, N).mul(0.23));
+        const aa = clamp(fwidth(cut), 0.008, 0.3);
+        const foil = smoothstep(aa.negate(), aa, cut);
+        const facetBand = smoothstep(0.42, 0.5, wedge).mul(float(1.0).sub(smoothstep(0.86, 0.94, wedge)));
+        const facetTone = mix(float(0.25), float(1.1), facetBand);
         const through = haSkyBase(u, vec3(T.x, abs(T.y).mul(0.6).add(0.08), T.z));
-        const body = u.crystal.mul(0.72).add(0.05);
-        const inside = through.mul(body).mul(facetTone).toVar();
+        const body = u.crystal.mul(vec3(0.36, 0.7, 0.93)).add(vec3(0.012, 0.02, 0.09));
+        const inside = through.mul(body).mul(facetTone).mul(foil.mul(0.58).add(0.48)).toVar();
         // The sun seen through the stone: once per colour channel, so its image splits.
         const sunThrough = vec3(0.0).toVar();
         const lobe = (ior) => {
@@ -208,25 +217,32 @@ export function createCrystals(u, plan, opts = {}) {
         if (dispersion) sunThrough.assign(vec3(lobe(1.38), lobe(1.46), lobe(1.56)));
         else sunThrough.assign(vec3(lobe(1.46)));
         inside.addAssign(u.sun.mul(sunThrough).mul(mix(body, vec3(1.0), 0.35)).mul(u.sunLit.mul(0.8).add(0.2)).mul(facetTone.mul(0.5).add(0.5))
-            .mul(0.62));
+            .mul(0.36));
 
         // ── The light it holds: brightest in the core, where the stone is thickest ──
         const light = innerLight(kind, vLey.x, vLey.y);
         const thick = clamp(float(1.0).sub(vCore.w), 0.0, 1.0).mul(cosNV.mul(0.6).add(0.4));
         const breathe = sin(u.time.mul(0.9).add(vHash.mul(40.0))).mul(0.14).add(0.86);
         const lifted = clamp(u.lift.mul(0.11), 0.0, 1.0);
-        const idle = vLey.w.mul(breathe).mul(u.power.mul(1.5).add(lifted).add(1.0)).mul(u.breath);
-        const glow = u.crystal.mul(idle).mul(thick.mul(0.9).add(0.12)).add(u.ley.mul(light.w).mul(1.3).mul(thick.add(0.2)))
-            .add(light.rgb.mul(thick.add(0.25)));
+        const idle = vLey.w.mul(breathe).mul(u.power.mul(0.55).add(lifted.mul(0.4)).add(1.0)).mul(u.breath);
+        const cutLight = foil.mul(0.39).add(facetTone.mul(0.36)).add(0.19);
+        const glow = u.crystal.mul(idle).mul(thick.mul(1.17).add(0.16)).add(u.ley.mul(light.w).mul(0.41).mul(thick))
+            .add(light.rgb.mul(thick.add(0.07)))
+            .mul(cutLight);
 
         // ── Every arris catches the light ──
-        const arris = float(1.0).sub(smoothstep(0.0, 0.055, edge));
+        const arris = float(1.0).sub(smoothstep(0.0, clamp(fwidth(edge).mul(1.35), 0.011, 0.08), edge));
+        const vein = float(1.0).sub(smoothstep(0, aa.mul(1.35), abs(cut))).mul(float(1).sub(smoothstep(0.09, 0.3, aa)));
         const edgeLight = haSkyBase(u, normalize(vec3(N.x, abs(N.y).add(0.3), N.z))).mul(0.8).add(u.crystal.mul(idle.mul(0.5)))
             .mul(arris);
 
         const wave = haClearLightLive(u, p);
-        const col = mix(inside, mirror.add(glint), fres).add(glow).add(edgeLight)
-            .add(wave.rgb.mul(thick.add(0.35)).mul(1.3));
+        const heart = haBell(vCore.w.mul(1.1)).mul(u.crystal).mul(foil.mul(0.65).add(0.22))
+            .mul(idle.add(u.surge.mul(0.55)))
+            .mul(vec3(0.27, 1.45, 1.25));
+        const col = mix(inside.mul(vec3(0.45, 0.96, 1)), mirror.add(glint), fres).add(glow).add(edgeLight).add(heart)
+            .add(vec3(1.0, 0.67, 0.26).mul(vein).mul(idle.add(0.15)).mul(0.67))
+            .add(wave.rgb.mul(thick.add(0.15)).mul(cutLight).mul(0.74));
         return vec4(haAtmosphere(u, col, p), 1.0);
     })();
 
@@ -250,11 +266,12 @@ export function createCrystals(u, plan, opts = {}) {
     const haloKind = ley.z.add(0.5).floor();
     const haloLight = innerLight(haloKind, ley.x, ley.y);
     const haloIdle = ley.w.mul(u.power.mul(1.6).add(clamp(u.lift.mul(0.11), 0.0, 1.0)).add(1.0)).mul(u.breath);
-    const vHalo = varying(u.crystal.mul(haloIdle.mul(0.065)).add(u.ley.mul(haloLight.w).mul(0.3)).add(haloLight.rgb.mul(0.34)), 'haHaloC');
+    const vHalo = varying(u.crystal.mul(haloIdle.mul(0.088))
+        .add(u.ley.mul(haloLight.w).mul(0.085)).add(haloLight.rgb.mul(0.09)), 'haHaloC');
     haloMaterial.colorNode = Fn(() => {
         const q = uv().sub(0.5).mul(2.0);
         const d = length(q.mul(vec2(1.0, 0.72)));
-        const soft = exp(d.mul(d).mul(-5.5)).mul(float(1.0).sub(smoothstep(0.7, 1.0, d)));
+        const soft = exp(d.mul(d).mul(-9.0)).mul(float(1.0).sub(smoothstep(0.7, 1.0, d)));
         return vec4(vHalo.mul(soft), 0.0);
     })();
     const halos = haPart('HalcyonApexHalos', haloGeometry, haloMaterial, 20);

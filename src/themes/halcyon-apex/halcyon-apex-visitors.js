@@ -1,7 +1,7 @@
 /**
  * Halcyon Apex — the skyfarers: the craft that come to the sanctuary's light.
  *
- * Eight hulls modelled in Blender (halcyon-apex-visitor-plan.js) share one buffer and one material.
+ * Nine hulls modelled in Blender (halcyon-apex-visitor-plan.js) share one buffer and one material.
  * The sky may hold two dozen at once, formations and all, so the hulls are one instanced draw:
  * every instance carries where it is, how it is turned and which kind it is in a table of uniform
  * rows, and a vertex that belongs to another kind is thrown out of the clip volume. One pipeline
@@ -186,7 +186,12 @@ function createHullMaterial(u, v) {
         const chrome = env.mul(mix(float(0.55), float(1.0), haFresnel(cosV, 0.6))).mul(vec3(0.95, 0.93, 0.9)).mul(occ.mul(0.6).add(0.4))
             .add(glint)
             .add(light.mul(0.04));
-        const satin = light.mul(param).mul(plates).add(env.mul(haFresnel(cosV, 0.04)).mul(0.7).mul(occ)).add(glint.mul(0.3));
+        const satin = light.mul(param).mul(plates).mul(vec3(0.46, 0.67, 1.05))
+            .add(env.mul(haFresnel(cosV, 0.04)).mul(0.7).mul(occ))
+            .add(glint.mul(0.3));
+        const gold = env.mul(0.58).add(light.mul(0.42)).add(glint.mul(1.2)).add(0.14)
+            .mul(vec3(1.45, 0.65, 0.16))
+            .mul(occ);
         const matte = light.mul(param).mul(plates).add(env.mul(haFresnel(cosV, 0.04)).mul(0.45).mul(occ)).add(u.sun.mul(rs32).mul(0.08));
         // Pearl: a pale lacquer that takes a breath of the hour's crystal colour where it turns away.
         const grazing = float(1.0).sub(cosV);
@@ -194,8 +199,8 @@ function createHullMaterial(u, v) {
         const pearl = light.mul(param).mul(nacre).mul(plates)
             .add(env.mul(haFresnel(cosV, 0.1)).mul(1.15).mul(occ))
             .add(glint.mul(0.8));
-        const glass = env.mul(haFresnel(cosV, 0.08).mul(1.2).add(0.06)).add(glint)
-            .add(lampRgb.mul(lampGain).mul(0.05).mul(cosV.mul(0.6).add(0.4)));
+        const glass = env.mul(haFresnel(cosV, 0.045).mul(1.28).add(0.04)).add(glint)
+            .add(vec3(0.004, 0.028, 0.095)).add(lampRgb.mul(lampGain).mul(grazing.mul(grazing)).mul(0.14));
         const emitter = mix(lampRgb, amber, step(0.5, param)).mul(lampGain).mul(u.breath);
         const orb = lampRgb.mul(lampGain).mul(cosV.mul(cosV).mul(1.6).add(0.45)).mul(u.breath);
         const engine = mix(lampRgb, vec3(1.0), cosV.mul(0.4)).mul(throttle.mul(7.0).add(1.5)).mul(u.breath);
@@ -211,7 +216,8 @@ function createHullMaterial(u, v) {
             .add(pearl.mul(is(6)))
             .add(engine.mul(is(7)))
             .add(trim.mul(is(8)))
-            .add(crystal.mul(is(9)));
+            .add(crystal.mul(is(9)))
+            .add(gold.mul(is(10)));
         const seen = haAtmosphere(u, col, P);
         // Coming or going out of thin air, it dissolves into the sky behind it.
         const behind = haSkyBase(u, vec3(V.x, max(V.y, 0.015), V.z));
@@ -272,7 +278,9 @@ function createRibbonMaterial(u) {
         const mist = edge.mul(left.mul(left.sqrt())).mul(clamp(vRib.w, 0.0, 1.0)).mul(puff)
             .mul(smoothstep(0.0, 0.06, along));
         const dawn = mix(u.cloud, u.glow, 0.35).mul(0.95);
-        const trail = vec4(vTint.rgb.mul(fire).add(dawn.mul(mist).mul(0.55)), mist.mul(0.5));
+        const filament = exp(abs(across).sub(0.62).abs().mul(-10)).mul(edge).mul(left.mul(left));
+        const trail = vec4(vTint.rgb.mul(fire.mul(0.82).add(filament.mul(0.24)))
+            .add(dawn.mul(mist).mul(0.47)), mist.mul(0.42));
         // A beam: soft across, brightest under the hull, a slow ripple running down it.
         const profile = exp(across.mul(across).mul(-4.5)).mul(edge);
         const ripple = along.mul(36.0).sub(u.time.mul(7.0)).sin().mul(0.2)
@@ -302,7 +310,24 @@ export function createVisitors(u) {
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(hullData.position, 3));
     geometry.setAttribute('normal', new THREE.Float32BufferAttribute(hullData.normal, 3));
     geometry.setAttribute('aPart', new THREE.Float32BufferAttribute(hullData.part, 4));
-    geometry.setIndex(new THREE.BufferAttribute(hullData.index, 1));
+    // Keep a single instanced draw. Repack indices only when a kind enters or leaves.
+    // A formation of swifts pays for one swift per ship, including in the reflection.
+    const indices = new THREE.BufferAttribute(hullData.index.slice(), 1).setUsage(THREE.DynamicDrawUsage);
+    geometry.setIndex(indices);
+    let drawnKinds = 0;
+    const drawKinds = (mask) => {
+        if (drawnKinds === mask) return;
+        drawnKinds = mask;
+        let used = 0;
+        for (let k = 0; k < hullData.ranges.length; k++) {
+            if (!(mask & (1 << k))) continue;
+            const [start, count] = hullData.ranges[k].index;
+            indices.array.set(hullData.index.subarray(start, start + count), used);
+            used += count;
+        }
+        geometry.setDrawRange(0, used);
+        indices.needsUpdate = true;
+    };
     geometry.instanceCount = 1;
     geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
 
@@ -455,7 +480,7 @@ export function createVisitors(u) {
     const cargoTint = [0, 0, 0];
 
     /** Light one hull's lamps. */
-    const lightHull = (kind, slot, flight, shipIndex, age, far, shown, pal, hooks) => {
+    const lightHull = (kind, slot, flight, shipIndex, age, far, shown, pal, hooks, tint) => {
         const lamps = VISITOR_LAMPS[kind];
         if (!lamps.length) return;
         const { sortie } = flight;
@@ -470,7 +495,7 @@ export function createVisitors(u) {
         for (let k = 0; k < lamps.length; k++) {
             const lamp = lamps[k];
             const g = lamp.group;
-            let rgb = own;
+            let rgb = tint;
             let gain = 0;
             let { size } = lamp;
             if (kind === 'saucer') {
@@ -479,12 +504,12 @@ export function createVisitors(u) {
                     const chase = 0.5 + 0.5 * Math.cos(3 * (lamp.index / 12) * TAU - age * 4.2);
                     gain = 9 * (0.22 + 0.78 * chase ** 4);
                 } else {
-                    rgb = mixRgb(own, WHITE, 0.55, pale);
+                    rgb = mixRgb(tint, WHITE, 0.55, pale);
                     gain = 2.5 * (0.85 + 0.15 * Math.sin(age * 2.3)) + 2.5 * beam;
                 }
-            } else if (kind === 'swift') {
+            } else if (kind === 'swift' || kind === 'kite' || kind === 'capsule') {
                 // (A salute flies low overhead, its dark belly to the eye: its keel and engines burn brighter.)
-                const fete = sortie.tint === 'sunfire' ? 2.2 : 1;
+                const fete = sortie.tint === 'sunfire' ? 1.35 : 1;
                 if (g === 'engine') gain = (5 + 9 * pose.throttle) * fete;
                 else if (far) continue;
                 else if (g === 'keel') gain = 2.4 * fete * fete;
@@ -585,6 +610,7 @@ export function createVisitors(u) {
         state.lamps = 0;
         state.ribbons = 0;
         if (!warm) return;
+        drawKinds(1 << VISITOR_KIND.orb);
         rows[0].set(IDLE[0], IDLE[1], IDLE[2], 1);
         rows[1].set(0, 0, 0, 1);
         rows[2].set(0, 0, 0, 0);
@@ -624,7 +650,7 @@ export function createVisitors(u) {
             }
         }
         if (frame.schedule === false) scheduled.length = 0;
-        else sortiesAt(t, reduced, scheduled);
+        else sortiesAt(t, reduced, scheduled, frame.trafficSeed);
         for (let i = 0; i < scheduled.length; i++) {
             const plan = scheduled[i];
             active.push({
@@ -647,6 +673,7 @@ export function createVisitors(u) {
         const sunRaw = pal.sun || [4.6, 3.3, 2.0];
         const sunPeak = Math.max(sunRaw[0], sunRaw[1], sunRaw[2], 1e-3);
         const palette = { crystal: crystalRgb, glow: pal.glow || [1, 0.62, 0.28] };
+        let kinds = 0;
         nShips = 0;
         nLamps = 0;
         nRibbons = 0;
@@ -669,6 +696,7 @@ export function createVisitors(u) {
                 flight.pose(i, age, pose);
                 if (!(pose.presence > 0.002)) continue;
                 const kind = ship.kind || sortie.kind;
+                kinds |= 1 << VISITOR_KIND[kind];
                 const scale = ship.scale || sortie.scale || 1;
                 const slot = nShips;
                 nShips += 1;
@@ -682,7 +710,8 @@ export function createVisitors(u) {
                 rows[slot * ROWS].set(pose.p[0], pose.p[1], pose.p[2], scale);
                 rows[slot * ROWS + 1].set(pose.q[0], pose.q[1], pose.q[2], pose.q[3]);
                 rows[slot * ROWS + 2].set(VISITOR_KIND[kind], pose.presence, age * 1.15 + (ship.phase || 0), pose.throttle);
-                rows[slot * ROWS + 3].set(own[0], own[1], own[2], gain);
+                const tint = ship.tint || own;
+                rows[slot * ROWS + 3].set(tint[0], tint[1], tint[2], gain);
                 // The sortie the state names: what the board called, else the hero, else the first there is.
                 if (state.route === null || ((stream === 'hero' || stream === 'call') && i === 0 && state.stream !== 'call')) {
                     state.stream = stream;
@@ -696,7 +725,7 @@ export function createVisitors(u) {
                 }
                 const dist = Math.hypot(pose.p[0] - eye[0], pose.p[1] - eye[1], pose.p[2] - eye[2]);
                 const far = dist > FAR_LAMPS;
-                lightHull(kind, slot, flight, i, age, far, shown, palette, hooks);
+                lightHull(kind, slot, flight, i, age, far, shown, palette, hooks, tint);
 
                 // ── Its trail: its own path, a few seconds back ──
                 const { trail } = sortie;
@@ -718,7 +747,7 @@ export function createVisitors(u) {
                     const width = trail.width * scale * 0.5;
                     const fade = Math.min(1, pose.speed / 40) * pose.presence;
                     // (A far courier's trail is vapour in the dawn more than its engine's colour.)
-                    const hue = trail.pale ? mixRgb(own, WHITE, trail.pale, pale) : own;
+                    const hue = trail.pale ? mixRgb(tint, WHITE, trail.pale, pale) : tint;
                     ribbonThrough(nRibbons, S, eye, width, width * 2.6, 0, trail.vapour, hue, trail.gain * (1 + 1.5 * pose.throttle) * fade * (far ? 1.6 : 1));
                     nRibbons += 1;
                 }
@@ -775,6 +804,7 @@ export function createVisitors(u) {
             return;
         }
         hulls.mesh.visible = true;
+        drawKinds(kinds);
         geometry.instanceCount = nShips;
         lights.mesh.visible = nLamps > 0;
         lightGeometry.instanceCount = Math.max(1, nLamps);

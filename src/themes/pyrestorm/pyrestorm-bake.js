@@ -104,7 +104,8 @@ export function buildRivers(seed = 0x1a7a) {
         });
         const ch = makeChannel(
             pts,
-            (k, sm) => lerp(river.width[0], river.width[1], smooth(0, 0.7, k)) * (0.85 + 0.3 * (fbm(sm / 600, r * 5.7, 2, seed + 40 + r) * 0.5 + 0.5)),
+            (k, sm) => lerp(river.width[0], river.width[1], smooth(0, 0.7, k))
+                * (0.49 + 1.04 * (fbm(sm / 460, r * 5.7, 2, seed + 40 + r) * 0.5 + 0.5)),
             (k, sm) => river.heat * Math.exp((-river.cool * sm) / 1000),
             0,
             river.id,
@@ -176,27 +177,44 @@ export function buildFlankStreams(seed = 0xf1a2) {
         const step = 22;
         const maxLen = k === 0 ? 3600 : 1800 + random() * 4200;
         let len = 0;
+        let height = landHeight(x, z);
         for (let i = 0; i < 900 && len < maxLen; i++) {
             const g = grad(x, z);
             const gl = Math.hypot(g[0], g[1]) || 1;
             // Downhill, with inertia.
-            vx = vx * 0.72 - (g[0] / gl) * 0.28;
-            vz = vz * 0.72 - (g[1] / gl) * 0.28;
+            vx = vx * 0.83 - (g[0] / gl) * 0.17;
+            vz = vz * 0.83 - (g[1] / gl) * 0.17;
             const vl = Math.hypot(vx, vz) || 1;
             vx /= vl;
             vz /= vl;
+            // Inertia cannot carry lava up the wall of an eroded gully.
+            // Turn into the local fall line, or pool in the depression.
+            let next = landHeight(x + vx * step, z + vz * step);
+            if (next > height) {
+                vx = -g[0] / gl;
+                vz = -g[1] / gl;
+                next = landHeight(x + vx * step, z + vz * step);
+                if (next >= height) break;
+            }
+            height = next;
             x += vx * step;
             z += vz * step;
             len += step;
             pts.push([x, z]);
-            if (volcanoHeight(x, z) < 40) break;
+            if (height < 40 || volcanoHeight(x, z) < 40) break;
         }
         if (pts.length < 6) continue;
         const width = k === 0 ? [FLANK.width[1] * 0.8, FLANK.width[1] * 1.5] : [FLANK.width[0], FLANK.width[0] + random() * (FLANK.width[1] - FLANK.width[0])];
         // Streams from the rim are short-lived: they cool as they go and a few are crusting over.
         const heat0 = k === 0 ? 1 : 0.82 + random() * 0.18;
         const cool = k === 0 ? 0.05 : 0.18 + random() * 0.22;
-        out.push(makeChannel(pts, (t) => lerp(width[0], width[1], t), (t, sm) => heat0 * Math.exp((-cool * sm) / 1000), 2, `flank-${k}`));
+        out.push(makeChannel(
+            pts,
+            (t, sm) => lerp(width[0], width[1], t) * (1 + 0.46 * fbm(sm / 295, k * 3.2, 2, seed + 9)),
+            (t, sm) => heat0 * Math.exp((-cool * sm) / 1000),
+            2,
+            `flank-${k}`,
+        ));
     }
     // The satellite cone's crater overflows down its front.
     {
