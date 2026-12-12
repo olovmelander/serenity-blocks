@@ -724,13 +724,6 @@
     background: linear-gradient(148deg, rgb(40 47 65 / 97%), rgb(19 26 42 / 96%) 76%);
 }
 
-:where(body:has(#grainfields-theme.active)) .single-player-stage[data-board='well']:not(:where(
-    .infinity-mode-active, [data-odyssey-board], [data-still-air], [data-danger], [data-stillfall]
-)) .single-player-stats-bar {
-    background: linear-gradient(157deg, rgb(43 45 47 / 97%), rgb(20 26 32 / 96%) 72%);
-    border-color: rgb(205 171 113 / 35%);
-}
-
 :where(body:has(#synthwave-sunset-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) .single-player-stats-bar {
@@ -739,6 +732,13 @@
         linear-gradient(90deg, transparent, #ff73ac 21%, #ffda99 50%, #78ffe4 79%, transparent) top center / 90% 1px no-repeat,
         radial-gradient(ellipse at 10% 105%, #be356933, transparent 55%),
         linear-gradient(155deg, #2d1b3df7, #15132cf5 64%, #1b1229fa);
+}
+
+:where(body:has(#grainfields-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-still-air], [data-danger], [data-stillfall]
+)) .single-player-stats-bar {
+    background: linear-gradient(157deg, rgb(43 45 47 / 97%), rgb(20 26 32 / 96%) 72%);
+    border-color: rgb(205 171 113 / 35%);
 }
 
 :where(body:has(#kaleidosonic-theme.active)) .single-player-stage[data-board='well']:not(:where(
