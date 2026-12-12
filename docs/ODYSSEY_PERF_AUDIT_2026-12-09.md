@@ -733,9 +733,10 @@ in a worker and gives nothing: it falls where the page waits for the renderer's 
 Before step 7: the frame times of steps 1 to 5 were read unfocused too. The travel and the
 map's GPU time along the path were read again focused on 12-12 (§14: the same two stretches
 are over 2.5 ms, at 2.6-3.0 ms, with nothing added since the audit; the scene pass is all but
-0.1 ms of it; in chapters 3 and 4 the forest is 1.9 ms of the frame's 3.1, and the seam is six
-layers that each fill the screen; the travel has no gap over 20 ms); the orbs' entries and
-returns are still to be read again.**
+0.1 ms of it; in chapters 3 and 4 the forest is 1.9 ms of the frame's 3.1, and the seam is five
+layers that each fill the screen; 2.2 to 2.6 of the frame's 3.1 ms follow the pixel count, and
+the forest's million triangles are 0.4 ms of it: the cost is pixels shaded, not triangles; the
+travel has no gap over 20 ms); the orbs' entries and returns are still to be read again.**
 
 **7. The map's heaviest ground, to 400 fps' worth on High.** Two stretches are over 2.5 ms a frame and
 they are of different kinds (§8). Chapters 3 and 4 (0.16-0.34 of the path, 2.2-2.8 ms) draw 1.8
@@ -5068,7 +5069,7 @@ flagged.) What a frame costs less without the object, ms, with the range of thre
 | The world of chapters 2 to 5, whole | 3.21 (3.01-3.28) | 2.42 (2.36-2.42) |
 | ... the forest's near chunks | 1.18, the sum of 36 | none drawn |
 | ... the forest's middle chunks | 0.52, the sum of 20 | none drawn |
-| ... the forest's far chunks | 0.20, the sum of 4 | 0.52, the sum of 5: one chunk of 13,628 triangles is 0.46 (0.46-0.52) |
+| ... the forest's far chunks | 0.20, the sum of 4 | not steady: 0.46 (0.46-0.52) for one chunk here, 0.07 in most later readings (below) |
 | ... the clouds (240 and 396 triangles) | 0.26 | 0.66 (0.66-0.72) |
 | ... the ground (373,000 triangles) | 0.20 (0.13-0.26) | 0.65 (0.52-0.72) |
 | ... the sea's water | 0.00 | 0.59 (0.59-0.65) |
@@ -5078,10 +5079,10 @@ flagged.) What a frame costs less without the object, ms, with the range of thre
 
 - **Chapters 3 and 4 are the forest**: 1.9 ms of the frame's 3.1-3.2 by the sum of its chunks,
   1.2 of it the near chunks (574,000 triangles in 15 draws). The ground under it is 0.2 ms.
-- **The seam is six layers that each fill the screen**: the clouds, the ground seen from
-  above, the sea, the far forest, the sky and the Earth, 0.3 to 0.7 ms each, 3.1 ms together.
-  One far chunk of the forest costs 0.46 ms there for 13,628 triangles: the first thing to
-  look at.
+- **The seam is five layers that each fill the screen**: the clouds, the ground seen from
+  above, the sea, the Earth and the sky, 0.3 to 0.7 ms each, 2.5 ms together. (This list first
+  named a sixth, one far chunk of the forest at 0.46 ms for 13,628 triangles. That price did
+  not repeat, and is withdrawn: "Pixels or triangles" below.)
 - A price is not a share. What stands behind an object is drawn when it is left out, so the
   prices need not add up to the frame: at 0.24 the world's children come to 2.6 of its 3.2 ms,
   at 0.65 to a little more than its 2.4. One reading of a second moves by a tick of the GPU's
@@ -5091,6 +5092,57 @@ flagged.) What a frame costs less without the object, ms, with the range of thre
 - The map at rest creeps along the path, 0.12 of it in two minutes: a first attempt (`l76`)
   drifted out of the stretch it was pricing, so the probe holds the camera.
 
+**Pixels or triangles** (`l79-kinds`: a fourth copy of the probe, `ody-feel28.mjs`, made by
+`make-feel28.mjs`, with a `kinds` phase. The map stands as for the price list. Every object of
+one name is left out together, three hidden-and-shown pairs a kind, and the whole list is read
+at three pixel ratios in the one launch: the game's own 1.25 on High, 0.884, which is half the
+pixels, and 0.625, a quarter. The canvas was read before and after each list: the game did not
+put the ratio back. Read with `node tools/session-1211/kinds-table.mjs runs/<run>`; no console
+line flagged.) What a frame costs less without the kind, ms, the median of three pairs; the
+last column splits the price at 1.25 from the first and the last ratio:
+
+| | At 1.25 (2,117 × 1,287) | Half the pixels | A quarter | Follows the pixels / does not |
+|---|---|---|---|---|
+| **At 0.24 of the path: the whole frame** | 3.02-3.15 | 1.90 | 1.44 | 2.2 / 0.9 |
+| The forest's near chunks (575,000 triangles) | 1.25 | 0.66 | 0.46 | 1.05 / 0.20 |
+| The forest's middle chunks (479,000 triangles) | 0.66 | 0.39 | 0.33 | 0.44 / 0.22 |
+| The ground (373,000 triangles) | 0.20 | 0.13 | 0.06 | 0.18 / 0.02 |
+| The clouds | 0.20 | 0.13 | 0.13 | 0.1 / 0.1 |
+| The sky | 0.13 | 0.07 | 0.00 | all of it / none |
+| **At 0.65: the whole frame** | 3.08 | 1.77 | 1.11 | 2.6 / 0.45 |
+| The clouds | 0.59 | 0.33 | 0.26 | 0.44 / 0.15 |
+| The ground | 0.59 | 0.26 | 0.20 | 0.53 / 0.06 |
+| The sea's water | 0.59 | 0.26 | 0.13 | all of it / none |
+| The round Earth | 0.46 | 0.20 | 0.07 | all of it / none |
+| The sky | 0.26 | 0.13 | 0.07 | all of it / none |
+
+- **The map's GPU time is pixels, not triangles.** With a quarter of the pixels the frame is
+  1.44 ms in chapters 3 and 4 and 1.11 ms at the seam: 2.2 and 2.6 of its 3.1 ms follow the
+  pixel count. All that does not, the 1.86 million triangles of chapter 3's frame among it, is
+  0.9 ms.
+- **The forest pays for its leaves' pixels.** 1.05 of the near chunks' 1.25 ms and 0.44 of the
+  middle chunks' 0.66 follow the pixels; the million triangles of the two together are 0.4 ms.
+  A level of detail with fewer triangles would win little. Step 7's first question in chapters
+  3 and 4 is how many times a pixel of the forest is shaded (its leaf cards lie over each
+  other) and what one shading costs.
+- **At the seam every costly layer is paid by the pixel**, so the question there is how many
+  of the five a pixel needs: how much of the ground and the sea the cloud deck over them
+  leaves in view, and how much of the Earth and the sky the world does.
+- **The frame's GPU time is this window's.** The canvas is 2,117 × 1,287 pixels: this
+  laptop's panel at High's ratio of 1.25. A larger window pays in proportion for 2.2 to 2.6
+  of the frame's 3.1 ms, so a bar in ms (§11 proposes 2.5) has to name the window it is for.
+- **The far forest's price at the seam is withdrawn.** Here all five far chunks together read
+  -0.20 ms at 1.25 and 0.06 at the two lower ratios. A second run (`l80-kinds-far`: the far
+  forest, the ground, the sea and the clouds, seven lists at 1.25 over four minutes) reads
+  0.20, 0.06, 0.07, 0.07, 0.07, 0.13 and 0.46 for the far forest, while the other three hold
+  to 0.59-0.66 in every list. **The frame at the seam has two levels**: 3.08-3.15 ms for most
+  of those four minutes and 3.54-3.60 for a stretch of them, with the same 38 draws. A pair
+  read across a change of level is off by the difference, and the far forest's two high
+  readings are in the lists that began with the frame above its lower level (the first and
+  the last). Whether the far forest is what moves the level, or was only read across its
+  changes, these readings cannot tell. What moves the frame between the two is the first
+  thing to find at the seam, before anything there is priced again.
+
 **To read it again:** `bash tools/session-1211/queue-b1-a45.sh <prefix> <build> <profile>`,
 then from the bench folder `node tools/ody-path2.mjs --warm=runs/<a travel> --gpu=runs/<gpu
 run> --gpu2=runs/<gpu run>` (it wants a `--warm` run: any travel will do) and `node
@@ -5098,9 +5150,12 @@ tools/ody-digest.mjs runs/<run>` for the frames. By pass: the same travel with
 `PROBE=ody-feel26.mjs` before `bash tools/queue-b1.sh <build> <profile> <run> --gpu=1 …`, then
 `gpu-passes.mjs`. By object: `PROBE=ody-feel27.mjs`, `--gpu=1 --phases=start,price
 --priceAt=<position>`, one position a launch (a list takes five minutes), then
-`price-table.mjs`. The audit's build: `git checkout --detach
-96002ac88`, the usual build to `builds/ody-audit`, and one launch to settle a new profile
-before its travels.
+`price-table.mjs`. Pixels or triangles: `bash tools/session-1211/queue-b1-a46.sh <run> <build>
+<profile> 0.24,0.65` (seven minutes for the two positions; `--kinds=<names>` and
+`--kindsPr=<ratios>` after them choose the kinds and the ratios, and one ratio given several
+times is a course over time), then `kinds-table.mjs`. The audit's build: `git checkout
+--detach 96002ac88`, the usual build to `builds/ody-audit`, and one launch to settle a new
+profile before its travels.
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 
