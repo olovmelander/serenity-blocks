@@ -19,6 +19,7 @@ import {
 } from '../../src/themes/halcyon-apex/halcyon-apex-fx.js';
 import { IRIS_LIFE, PLANET_RADIUS, PLANET_RING } from '../../src/themes/halcyon-apex/halcyon-apex-sky.js';
 import { HALCYON_APEX_TETROMINOS } from '../../src/themes/halcyon-apex/halcyon-apex-tetrominos.js';
+import { holdFlashing, REDUCED_FLASH_SCALE } from '../../src/utils/photosensitivity.js';
 import {
     SHAPES, USUAL_BANDS, hexToHue, inBands,
 } from '../../scripts/palette-guideline-check.mjs';
@@ -55,6 +56,57 @@ function sparksBorn(world, from, to) {
     }
     return out;
 }
+
+describe('the lagoon and the great crystals during sustained play', () => {
+    it('layers up to four tracks per crystal and resets the twist, the heat and the visitors', () => {
+        const { world, camera } = makeWorld();
+        const { geometry } = world.parts.orbits;
+        const cross = vi.spyOn(world, 'callVisitor');
+        const light = geometry.getAttribute('aOrbitLight');
+        const colours = new Set();
+        for (let i = 1; i <= 10; i++) {
+            world.onClear({ lines: 1, cascade: i, twist: i === 10 });
+            const newest = world.u.clearA.findIndex((a) => a.value.x === world.time);
+            if ([3, 6, 9].includes(i)) colours.add(world.u.clearC[newest].value.toArray().join(','));
+            run(world, camera, world.time, world.time + 0.3);
+            expect(geometry.instanceCount).toBeLessThanOrEqual(8);
+            expect(geometry.getAttribute('aOrbitLight')).toBe(light);
+        }
+        expect(colours.size).toBe(3);
+        expect(cross.mock.calls.filter(([name]) => name === 'scissors')).toHaveLength(1);
+        expect(world.u.vortex.value.w).toBe(1);
+        expect(geometry.instanceCount).toBe(8);
+        expect(Array.from(light.array).every(Number.isFinite)).toBe(true);
+        world.seek(20);
+        run(world, camera, 20, 20.1);
+        expect(geometry.instanceCount).toBe(1);
+        expect(world.u.vortex.value.w).toBe(0);
+        expect(world.u.tempo.value.toArray()).toEqual([0, 0]);
+        expect(world.getState().visitor).toBeNull();
+        world.dispose();
+    });
+
+    it('reads the live flashing choice and keeps the cascade crossing out of reduced motion', () => {
+        const { world, camera } = makeWorld();
+        try {
+            holdFlashing(true);
+            world.setReducedMotion(true);
+            const call = vi.spyOn(world, 'callVisitor');
+            world.onClear({ lines: 1, cascade: 7 });
+            world.onClear({ lines: 4, perfect: true });
+            run(world, camera, 20, 20.15);
+            expect(call).not.toHaveBeenCalled();
+            expect(world.u.flashScale.value).toBe(REDUCED_FLASH_SCALE);
+            expect(world.breath).toBeGreaterThan(0.9);
+            holdFlashing(false);
+            run(world, camera, 20.16, 20.26);
+            expect(world.u.flashScale.value).toBe(1);
+        } finally {
+            holdFlashing(false);
+            world.dispose();
+        }
+    });
+});
 
 describe('a hard drop', () => {
     it('throws two fans of spray out from under the card, leaning away from it, and a second ring', () => {

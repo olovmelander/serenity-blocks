@@ -84,6 +84,19 @@ export const haLuma = (c) => dot(c, vec3(0.2126, 0.7152, 0.0722));
 /** Max of three channels. */
 export const haMax3 = (c) => max(c.x, max(c.y, c.z));
 
+/** Leave a single light intact below the knee. Compress overlaps by one gain for all
+ * channels, so a rose or teal crest keeps its hue, even without the bloom pass. */
+export const haLimitLight = /* @__PURE__ */ Fn(([rgb, knee, cap]) => {
+    const peak = haMax3(rgb);
+    const excess = max(peak.sub(knee), 0);
+    const span = cap.sub(knee);
+    return rgb.mul(float(1).sub(excess.div(excess.add(span)).mul(excess.div(max(peak, 0.0001)))));
+}).setLayout({
+    name: 'ha_limitLight',
+    type: 'vec3',
+    inputs: [{ name: 'rgb', type: 'vec3' }, { name: 'knee', type: 'float' }, { name: 'cap', type: 'float' }],
+});
+
 /** (1 − |x|)² inside |x| < 1, else 0: a cheap bell with compact support. */
 export const haBell = (x) => {
     const k = max(float(1.0).sub(abs(x)), 0.0);
@@ -193,6 +206,11 @@ export function createSanctuaryUniforms(textures) {
         burst: uniform(new THREE.Vector4(-100, 0, -100, 0)),
         /** A perfect clear's crown over the sky (rings of the spectrum from the Apex): (birth, strength). */
         iris: uniform(new THREE.Vector2(-100, 0)),
+        flashScale: uniform(1.0),
+        /** Centre on the lagoon, birth and strength of the most recent spin. */
+        vortex: uniform(new THREE.Vector4(0, 0, -100, 0)),
+        /** Pace and fever, independent of how many locks in a row cleared. */
+        tempo: uniform(new THREE.Vector2()),
         /**
          * The giant in the dawn sky: where it hangs, the screen's right and up there, the sun's
          * direction in that frame (z toward the eye), and (radius, cosine of its rings' reach,
@@ -261,7 +279,7 @@ export const haSkyBase = (u, dir) => {
     const grad = mix(low, u.zenith, smoothstep(0.0, 0.92, lift));
     // A band of light lies on the horizon itself.
     const band = low.mul(exp(up.mul(-11.0))).mul(toward.mul(0.4).add(0.15));
-    const scatter = u.glow.mul(t4.mul(0.07).add(t32.mul(0.22)).add(t32.mul(t32).mul(0.6)))
+    const scatter = u.glow.mul(t4.mul(0.045).add(t32.mul(0.16)).add(t32.mul(t32).mul(0.46)))
         .mul(exp(up.mul(-1.6)).mul(0.6).add(0.4));
     return grad.add(band).add(scatter).mul(u.breath.mul(0.45).add(0.55));
 };
@@ -331,7 +349,7 @@ export const haLockLight = (u, p) => {
         const env = exp(age.mul(-RING_FADE)).mul(step(0.0, age)).mul(A.w);
         sum = sum.add(u.lockC[i].rgb.mul(shell.mul(env)));
     }
-    return sum;
+    return haLimitLight(sum, 0.55, 1.15);
 };
 
 /**
@@ -355,9 +373,9 @@ export const haClearLight = (u, p) => {
         glow = glow.add(exp(since.div(-CLEAR_AFTERGLOW)).mul(live));
     }
     // Waves overlapping in a fast chain flood the bed no brighter than a strong one alone: the
-    // afterglow is linear up to 1, then eases toward 1.6 (the light stays rich, never milky).
+    // afterglow is linear up to 1, then eases toward 1.4.
     const over = max(glow.sub(1.0), 0.0);
-    return vec4(front, min(glow, 1.0).add(over.div(over.add(1.0)).mul(0.6)));
+    return vec4(haLimitLight(front, 0.68, 1.42), min(glow, 1.0).add(over.div(over.add(1.0)).mul(0.4)));
 };
 
 /**
@@ -389,7 +407,7 @@ export const haPulseLight = (u, line, s) => {
         packet = packet.add(u.pulseC[i].mul(head.mul(on)));
         warmth = warmth.add(exp(max(behind, 0.0).mul(-1 / (PULSE_SPEED * PULSE_AFTERGLOW))).mul(step(0.0, behind)).mul(on));
     }
-    return vec4(packet, warmth);
+    return vec4(haLimitLight(packet, 0.75, 1.6), warmth.div(warmth.mul(0.58).add(1.0)));
 };
 
 // ── Materials and geometry ──────────────────────────────────────────────────────

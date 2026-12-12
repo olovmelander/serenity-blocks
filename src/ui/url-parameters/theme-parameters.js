@@ -102,7 +102,8 @@ const captureThemes = [
         'halcyonApex',
         'Halcyon Apex',
         'sky, ranges, islets, flora, water, site, siteLey, dial, dialLey, crystals, halos, '
-        + 'upfall, beads, motes, birds, visitors, visitorTrails, visitorLights, sparks, beacons, bursts, wisps, beams'],
+        + 'upfall, beads, motes, birds, visitors, visitorTrails, visitorLights, sparks, '
+        + 'beacons, bursts, wisps, beams, orbits'],
 
     ['high-coast',
         'highCoast',
