@@ -123,7 +123,7 @@ export class SerenityWorldBar {
             glyph.innerHTML = csIcon(icon, 16);
             const text = el('span', 'serenity-world__tile-text');
             button.append(glyph, text);
-            return { button, text };
+            return { button, text, glyph };
         };
         const drift = tile('drift', 'cycle');
         const rest = tile('rest', 'moon');
@@ -148,6 +148,7 @@ export class SerenityWorldBar {
         this.restChip = rest.button;
         this.restText = rest.text;
         this.effectsChip = effects.button;
+        this.effectsGlyph = effects.glyph;
         this.effectsText = effects.text;
         effects.text.textContent = 'Effects';
         this.effectsChip.setAttribute('aria-controls', TRAY_ID);
@@ -246,7 +247,14 @@ export class SerenityWorldBar {
         this.restChip.classList.toggle('is-on', state.restChip !== 'Rest off');
         const tour = state.effectsTour || null;
         const folded = Boolean(tour) && !state.effectsOpen;
-        setText(this.effectsText, folded ? `Effects · ${tour.index + 1} of ${tour.total}` : 'Effects');
+        // Keep the tray's name while showing that the tour will go round again.
+        const repeating = folded && Boolean(tour.repeat);
+        if (this.effectsChip.classList.contains('is-repeating') !== repeating) {
+            this.effectsChip.classList.toggle('is-repeating', repeating);
+            this.effectsGlyph.innerHTML = csIcon(repeating ? 'cycle' : 'burst', 16);
+        }
+        const separator = repeating ? '/' : ' of ';
+        setText(this.effectsText, folded ? `Effects · ${tour.index + 1}${separator}${tour.total}` : 'Effects');
         const looping = tour?.repeat ? ' on repeat' : '';
         this.effectsChip.setAttribute('aria-label', folded
             ? `Theme effects: playing every effect${looping}, ${tour.index + 1} of ${tour.total}`
@@ -266,12 +274,12 @@ export class SerenityWorldBar {
         this.prevChip.hidden = !folded;
         this.nextChip.hidden = !folded;
         this.stopChip.hidden = !folded;
-        this.nextChip.disabled = folded && tour.index >= tour.total - 1;
+        this.nextChip.disabled = folded && !repeating && tour.index >= tour.total - 1;
         if (handBack) {
             this.announce();
             this.effectsChip.focus({ preventScroll: true });
         } else if (onNext && this.nextChip.disabled) {
-            // Next dims on the last effect. Move the focus to Stop.
+            // A one-pass tour ends here. Move the focus to Stop.
             this.stopChip.focus({ preventScroll: true });
         }
         this.root.classList.toggle('is-alone', alone);

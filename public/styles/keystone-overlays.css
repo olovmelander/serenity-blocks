@@ -2708,8 +2708,8 @@ body.serenity-effects-open #serenity-world-bar:not(.is-covered) button { pointer
 #serenity-world-bar:is(.is-touring, :not(.is-awake)) .serenity-world__caption,
 #serenity-world-bar:is(.is-touring, :not(.is-awake)) .serenity-world__shade--top { transition-property: opacity, transform, left; }
 
-#serenity-world-bar.is-touring:not(.is-awake, :focus-within) .serenity-world__caption,
-#serenity-world-bar.is-touring:not(.is-awake, :focus-within) .serenity-world__shade--top {
+#serenity-world-bar.is-touring:not(.is-awake, :has(.serenity-world__caption:focus-within)) .serenity-world__caption,
+#serenity-world-bar.is-touring:not(.is-awake, :has(.serenity-world__caption:focus-within)) .serenity-world__shade--top {
     opacity: 0;
     transition: opacity 0.6s ease, visibility 0s 0.6s;
     visibility: hidden;
@@ -2832,7 +2832,7 @@ body.serenity-effects-open #serenity-world-bar:not(.is-covered) button { pointer
         letter-spacing: 0.04em;
     }
 
-    #serenity-world-bar.is-touring .serenity-world__tile--effects .serenity-world__tile-icon { display: none; }
+    #serenity-world-bar.is-touring .serenity-world__tile--effects:not(.is-repeating) .serenity-world__tile-icon { display: none; }
     #serenity-world-bar .serenity-world__tile--icon { width: 44px; padding: 0; }
     #serenity-world-bar .serenity-world__tile--stop { width: auto; }
 

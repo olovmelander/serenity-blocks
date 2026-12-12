@@ -100,7 +100,9 @@ The guide reports its current place and names the action separately. Use theme a
 
 Tab on a bare theme focused the hidden Replays control. Closing the tray dropped focus onto the page. Five seconds into Play all the stop control had faded.
 
-Tab begins at Breathe. Closing the tray returns focus to Effects. Play all moves keyboard and controller focus to Stop. Previous, position, Next and Stop remain until the tour ends.
+Tab begins at Breathe. Closing the tray returns focus to Effects. Play all moves keyboard and controller focus to Stop. Previous, position, Next and Stop remain until the tour ends. The caption can fade while Stop keeps focus.
+
+A full tour exposed a second navigation problem. With Repeat on, Previous wrapped from 1 to 16, yet Next was disabled at 16. The loop icon now shows when Repeat is on and Next wraps back to 1.
 
 | Before | After |
 |---|---|
@@ -108,6 +110,9 @@ Tab begins at Breathe. Closing the tray returns focus to Effects. Play all moves
 | [Esc to stop Play all](before/tourend.jpg) | [Esc to stop Play all](after/big-stop.jpg) |
 | [Play all after inactivity](before/tourlate.jpg) | [Play all after inactivity](after/tourlate.jpg) |
 | [Tour on a phone](before/ptourlate.jpg) | [Tour on a phone](after/pflat.jpg) |
+| [Stop focus kept the caption visible](before/tour-focus.jpg) | [Stop stays focused as the caption fades](after/tour-focus.jpg) |
+| [Next dimmed while repeating](before/tour-repeat-last.jpg) | [Next available at 16/16](after/tour-repeat-last.jpg) |
+| [Tapping Next leaves the tour at 16](before/tour-repeat-next.jpg) | [Tapping Next returns to 1](after/tour-repeat-next.jpg) |
 
 ## 9. Hints, notices and controls compete for space
 
@@ -129,8 +134,9 @@ The hint leaves with the dock and gives its place to notices. Four phone tiles k
 - Open [Themes](after/themes.jpg), [Music](after/music.jpg), [Breathing](after/breath.jpg) and [Sukha Sessions](after/sessions.jpg) from Serenity.
 - [Rebind controller buttons](after/pad-rebind.jpg), then check [the card](after/pad-rebound.jpg) and [the guide](after/re-guide.jpg).
 - [Play all](after/pad-tour.jpg), [skip](after/pad-skip.jpg) and [return to the main menu](after/rpad-exit.jpg) with the controller.
+- Follow the end of Play all. A [song change during the tour](after/song-held.jpg) leaves Forest in place until the [last effect finishes](after/complete.jpg). [Drift follows the song to Galaxy](after/drift-after.jpg) and [the screen clears](after/idle-after.jpg).
 
-## Two choices in Forest
+## Layout choices in Forest
 
 ### Where should Controls live?
 
@@ -148,8 +154,16 @@ Keeping only the counter and Stop saves width. Keeping Previous and Next makes t
 |---|---|
 | [![Count and Stop](options/pcompact.jpg)](options/pcompact.jpg) | [![Full tour row](options/pfull.jpg)](options/pfull.jpg) |
 
+### How should the dock show Repeat?
+
+“Repeat” on the counter looked like a toggle. That button opens Effects. The loop icon leaves the button name intact and the count fits beside it on a phone.
+
+| Repeat label | Loop beside Effects · selected |
+|---|---|
+| [![Repeat label](options/option-repeat.jpg)](options/option-repeat.jpg) | [![Loop beside Effects](options/option-cycle.jpg)](options/option-cycle.jpg) |
+
 ## Evidence notes
 
-Captured from the running game in Chrome. The baseline was `5d61ebb9f`, before the concurrent breathing and voice-controls update. The X-in-Hub, guide text and phone pause comparisons come from an additional check during this pass. Driver focus and input traces identified the hidden Replays focus target and the cancelled swipe. A still frame shows their result.
+Captured from the running game in Chrome. The baseline was `5d61ebb9f`, before the concurrent breathing and voice-controls update. The X-in-Hub, guide text, phone pause and final three tour comparisons come from follow-up checks during this pass. Driver focus and input traces identified the hidden Replays focus target and the cancelled swipe. A still frame shows their result.
 
 Used keyboard, mouse, emulated touch and a simulated standard controller. Fresh storage and returning visits above the hint threshold covered 1600 × 900, 2560 × 1600 at 150% and a 390 × 844 phone viewport. Some original scaled images include one extra edge pixel from device rounding. The [verification notes](../SERENITY_MODE_DRIFT_2026-10.md#december-verification) describe the timing and hardware limits.

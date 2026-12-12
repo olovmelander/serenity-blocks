@@ -190,13 +190,16 @@ Build-up     [Rush] [Fever]
           [ ⏮ ]  [ ✦ EFFECTS · 6 OF 16 ]  [ ⏭ ]  [ ■ STOP ]
   ```
 
-  **Next** goes on at once (dimmed on the last effect). **Previous** works as a music player's
-  does: within 2 s of an effect's start it goes back to the one before, later it plays this one
-  again. Either ends what was playing, so nothing of a skipped effect arrives later. From the
-  keyboard or a controller the focus lands on Stop, and when the tour ends it is handed to the Effects tile
-  rather than lost. The dock's Stop, the tray's own (Play all reads Stop while it runs), any
-  effect, or **Esc** ends the tour; Esc stops it before it can leave the mode. When it reaches
-  the end a notice says "Every effect played".
+  **Next** skips ahead immediately. At the end of a single pass, Next dims and any focus
+  on it moves to Stop. With **Repeat** on, a loop icon appears beside **Effects · 16/16** and
+  Next goes back to the first effect. **Previous** steps back during the first two seconds
+  and restarts the current effect after that. At the start of a repeating tour it wraps
+  to the last effect. Skipping cancels the events left over from the previous effect.
+
+  Keyboard and controller focus start on **Stop**. The caption fades while Stop keeps focus
+  and comes back when you reach for the theme arrows. Ending the tour returns focus from
+  its controls to **Effects**. Stop in the dock or tray, choosing an effect, or pressing
+  **Esc** with the tray folded ends the tour. A completed tour says “Every effect played”.
 - **Closing the tray only puts it away** (E, Esc, its ×, the chip): what is playing plays on,
   so an effect can be pressed and then watched with the whole screen.
 - **What the themes receive is what play sends.** Each effect is a short script of the gameplay
@@ -277,14 +280,14 @@ between the two places, GPU release, never in a session or outside Serenity),
 `serenity-effects.test.js` (every effect's events against the physics order, through the real
 emitters and the consumer-audit payload rules, effects standing on their own against
 `ComboTracker`, the player's timing and each effect's reported length, Play all, stopping,
-"every effect played" only at the end, and Play all's next and previous), and the updated
+the completion notice, Previous and Next, the repeat indicator and end-of-tour focus), and the updated
 `serenity-random-theme.test.js` / `serenity-breathing-session-input.test.js`.
 
 ## December verification
 
-The December run passed 395 tests in 25 suites, including the mode keys, drift, effects,
-standalone guide, Sukha input, Hub, menu, loading, rail, pause and gamepad tests. Type checking,
-dependency boundaries, the production build and boot closure check passed.
+The December run passed 627 tests in 42 suites covering the mode keys, drift, effects,
+standalone guide, Sukha input, Hub, menu, loading, rail, pause, Settings, bindings, voice and controller input.
+Type checking, dependency boundaries, the production build and boot closure check passed.
 
 The [review](serenity-mode-review/README.md) pairs the original in-game captures with the
 revised surfaces and shows the alternative layouts tried in Forest. The baseline predates
@@ -302,8 +305,12 @@ switches came from that update.
   Compared Forest, Grainfields, Himalayan Peak, Halcyon Apex and Cosmic Noir.
 - Triggered the end of the Rest countdown in the driver and let the actual 45-second fade run.
   Checked touch after the fade and mouse, keyboard and controller during it. Long countdowns,
-  drift deadlines and the effect event sequences are covered in unit tests. The walkthrough
-  sampled the tour and its controls.
+  drift deadlines and the effect event sequences are covered in unit tests.
+- Let all 16 effects play at normal speed. Changed the song during effect four. Drift kept
+  Forest until the tour ended, then switched to Galaxy. Checked the completion notice,
+  focus returning to Effects and the screen clearing again. With Repeat on, stepped from
+  the first effect to the last and back with keyboard, mouse, emulated touch and a simulated
+  controller. The phone row fit all four controls at both ends of the tour.
 - No physical phone or controller was used. Browser sound was muted. Chrome reported a blocked
   autoplay attempt before interaction. Playback time advanced in Serenity after entry.
   Listening quality, real screen sleep and platform media keys were outside this check.
