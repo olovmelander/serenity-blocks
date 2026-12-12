@@ -221,7 +221,8 @@ export class BreathingGuide {
         this.intentionLine = el('p', 'breath-guide__intention');
         this.intentionLine.hidden = true;
         const header = el('header', 'breath-guide__header');
-        header.append(this.eyebrow, this.title, this.note, this.intentionLine);
+        this.placeStatus = el('p', 'breath-guide__place-status');
+        header.append(this.eyebrow, this.title, this.note, this.placeStatus, this.intentionLine);
 
         this.phaseWord = el('div', 'breath-guide__phase', PHASE_WORDS[0]);
         this.phaseWord.setAttribute('role', 'status');
@@ -296,7 +297,15 @@ export class BreathingGuide {
         this.previousButton = button('previous', 'Previous world', '‹');
         this.nextButton = button('next', 'Next world', '›');
         // Where you breathe: in the world, or over the theme you were watching (Serenity Mode).
-        this.placeButton = button('place', 'Breathe over the theme', 'Over the theme');
+        this.helpButton = button('controls', 'Serenity controls', 'Controls');
+        this.helpButton.setAttribute('aria-haspopup', 'dialog');
+        this.helpCap = el('kbd', 'sb-kbd');
+        this.helpCap.setAttribute('aria-hidden', 'true');
+        this.helpButton.append(this.helpCap);
+        this.placeButton = button('place', 'Breathe over the theme', '');
+        this.placeLabel = el('span', '', 'Use theme');
+        this.placeCap = padcap('A');
+        this.placeButton.append(this.placeLabel, this.placeCap);
         this.placeButton.setAttribute('aria-pressed', 'false');
         this.pauseButton = button('pause', 'Pause session', 'Pause');
         this.endButton = keycap(button('end', 'End practice', 'End'), 'Esc');
@@ -304,7 +313,7 @@ export class BreathingGuide {
         // practice ends (gamepad-controller.js routes B here in every mode, not only Serenity).
         this.endPadCap = padcap('B');
         this.endButton.append(this.endPadCap);
-        this.controls.append(this.previousButton, this.nextButton, this.placeButton, this.pauseButton, this.endButton);
+        this.controls.append(this.helpButton, this.previousButton, this.nextButton, this.placeButton, this.pauseButton, this.endButton);
         // A hold ends when you breathe in: this, Space, a pad's A, or a tap anywhere on the world.
         this.breatheButton = keycap(button('breathe', 'Breathe in now', 'Breathe in'), 'Space');
         this.breatheButton.append(padcap('A'));
@@ -355,6 +364,8 @@ export class BreathingGuide {
         );
         this.root.addEventListener('click', (event) => {
             const action = event.target.closest?.('[data-action]')?.dataset.action;
+            // Give Space back to the mode after a pointer press in a standalone practice.
+            if (event.detail > 0 && !this.isExternallyControlled) event.target.closest?.('button')?.blur();
             if (action) this._act(action);
             else if (this._canBreathe()) this._act('breathe');
         });
@@ -602,7 +613,8 @@ export class BreathingGuide {
         this.root.classList.add('is-placed');
         this.root.classList.toggle('is-over-theme', veil);
         this.root.classList.toggle('can-place', this._canVeil() && !this.isExternallyControlled);
-        this._text(this.placeButton, veil ? 'Own world' : 'Over the theme');
+        this._text(this.placeLabel, veil ? 'Use world' : 'Use theme');
+        this._text(this.placeStatus, veil ? 'Guide on · Over the theme' : 'Guide on · Own world');
         this.placeButton.setAttribute('aria-label', veil ? 'Breathe in this world of its own' : 'Breathe over the theme');
         this.placeButton.setAttribute('aria-pressed', String(veil));
         if (!this.isActive || !changed) return;
@@ -828,7 +840,8 @@ export class BreathingGuide {
 
     _act(action) {
         if (!this.confirm.hidden && action !== 'keep-going' && action !== 'confirm-end') return;
-        if (action === 'previous') this.cycleTechnique(-1);
+        if (action === 'controls') window.dispatchEvent(new CustomEvent('serenityControlsRequested'));
+        else if (action === 'previous') this.cycleTechnique(-1);
         else if (action === 'next') this.cycleTechnique(1);
         else if (action === 'place') {
             // Your choice of where to breathe, kept for next time (the Hub saves it).
@@ -874,6 +887,13 @@ export class BreathingGuide {
             return;
         }
         this.stop();
+    }
+
+    /** Serenity's standalone guide. The session keeps its own primary and back actions. */
+    switchPlace() {
+        if (!this.isActive || this.isExternallyControlled || !this._canVeil()) return false;
+        this._act('place');
+        return true;
     }
 
     /** A gamepad's A: breathe in during a hold, continue when asked about ending, else pause. */
@@ -934,7 +954,9 @@ export class BreathingGuide {
             event.preventDefault();
             event.stopImmediatePropagation();
             if (!event.repeat) this._act('pause');
-        } else if (!this.isExternallyControlled && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        } else if (!this.isExternallyControlled && !document.body.classList.contains('serenity-mode')
+            && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+            // In Serenity the mode routes the player's own previous / next bindings.
             event.preventDefault();
             event.stopImmediatePropagation();
             this.cycleTechnique(event.key === 'ArrowRight' ? 1 : -1);

@@ -1,15 +1,14 @@
 /**
  * Serenity Mode's words on screen besides the world bar: one short notice at a time (what a
- * key just did: "Music 60%", "Drift · with the music"), and the hint line that names the keys
- * on the first few visits.
+ * key just did: "Music 60%", "Drift · with the music"), and the longer arrival on the first few visits.
  *
- * Styles: public/styles/keystone-overlays.css (`#serenity-notification`, `#serenity-first-hints`).
+ * Styles: public/styles/keystone-overlays.css (`#serenity-notification`).
  */
 
 import { csIcon } from '../components/cosmic-icons.js';
 
 const NOTICE_MS = 2200;
-/** How many visits to Serenity Mode show the key hints, and for how long. */
+/** How many visits give the dock extra reading time, and for how long. */
 export const HINT_VISITS = 3;
 export const HINT_MS = 9000;
 const HINT_STORE = 'serenity.serenityMode.hints';
@@ -72,45 +71,4 @@ export function takeHintVisit() {
     } catch {
         return false;
     }
-}
-
-/**
- * The hint line: keycaps and what they do, along the bottom of the screen for a while.
- * @param {Array<[string[], string]>} items keycaps (already escaped text) and their words
- * @returns {() => void} removes it early
- */
-export function showFirstHints(items) {
-    if (typeof document === 'undefined' || !items.length) return () => {};
-    document.getElementById('serenity-first-hints')?.remove();
-    const line = document.createElement('div');
-    line.id = 'serenity-first-hints';
-    line.className = 'serenity-first-hints serenity-hub';
-    line.setAttribute('role', 'note');
-    line.setAttribute('aria-label', 'Serenity controls');
-    const list = document.createElement('ul');
-    list.className = 'sb-hints';
-    items.forEach(([caps, words]) => {
-        const item = document.createElement('li');
-        caps.forEach((cap) => {
-            const kbd = document.createElement('kbd');
-            kbd.className = 'sb-kbd';
-            kbd.textContent = cap;
-            item.appendChild(kbd);
-        });
-        item.append(words);
-        list.appendChild(item);
-    });
-    line.appendChild(list);
-    document.body.appendChild(line);
-    // Next frame, so the entrance has a starting state to leave.
-    requestAnimationFrame(() => line.classList.add('visible'));
-    let removed = false;
-    const remove = () => {
-        if (removed) return;
-        removed = true;
-        line.classList.remove('visible');
-        setTimeout(() => line.remove(), 600);
-    };
-    setTimeout(remove, HINT_MS);
-    return remove;
 }

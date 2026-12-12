@@ -474,16 +474,16 @@
    match, which keeps going, and not Odyssey's journey between orbs) the 2D game layer fades
    out, so the world is the picture: the boards with their queues, ledgers and HUD plates (the
    solo stage, the versus stage), a replay's controls and chip, Odyssey's goal banner, the play
-   rail and Serenity's bar, hints and tray. Opacity only: no layout, no display. What the
+   rail and Serenity's bar, notices and tray. Opacity only: no layout, no display. What the
    WebGPU world draws (Infinity's tower) stays. It returns on resume in --sb-dur-1; a layer
    with a fade of its own (the rail) returns by that. */
 :where(.single-player-stage, #multiplayer-container, #playback-controls, #demo-indicator, #goal-complete-overlay,
-    #sb-play-rail, #serenity-world-bar, #serenity-first-hints, #serenity-effects) {
+    #sb-play-rail, #serenity-world-bar, #serenity-notification, #serenity-effects) {
     transition: opacity var(--sb-dur-1) var(--sb-ease-lock);
 }
 
 body.sb-pause-aside :is(.single-player-stage, #multiplayer-container, #playback-controls, #demo-indicator, #goal-complete-overlay,
-    #sb-play-rail, #serenity-world-bar, #serenity-first-hints, #serenity-effects) {
+    #sb-play-rail, #serenity-world-bar, #serenity-notification, #serenity-effects) {
     opacity: 0 !important;
     transition: opacity var(--sb-dur-2) var(--sb-ease-lock);
 }

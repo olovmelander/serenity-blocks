@@ -10,6 +10,8 @@ import {
     B2B_MS, BREAK_MS, EFFECTS, EFFECT_GROUPS, FEVER_MS, FLOOR_ROW, LINGER_MS, LOCK_MS, RESTART_MS, RUSH_MS, SOURCE,
     SerenityEffects, TOUR_REST_MS, WAVE_MS, buildEffect, createEffectContext, effectDuration, rowsFromFloor,
 } from '../../src/ui/serenity-mode/serenity-effects.js';
+import { SerenityWorldBar } from '../../src/ui/serenity-mode/serenity-world-bar.js';
+import { looseNode } from './helpers/loose-dom.js';
 
 /**
  * Serenity Mode's theme effects: each is the gameplay events real play sends, in the pinned
@@ -468,5 +470,44 @@ describe('the player', () => {
             expect(looping.repeat).toBe(true);
             looping.destroy();
         });
+    });
+});
+
+describe('the folded Play all dock', () => {
+    let bar;
+    const finalStep = (repeat) => ({
+        effectsTour: { index: EFFECTS.length - 1, total: EFFECTS.length, repeat },
+        driftChip: 'Drift off',
+        restChip: 'Rest off',
+    });
+
+    beforeEach(() => {
+        vi.stubGlobal('document', { body: looseNode('body'), createElement: looseNode });
+        bar = new SerenityWorldBar({});
+        document.activeElement = bar.nextChip;
+    });
+
+    afterEach(() => {
+        bar.destroy();
+        vi.unstubAllGlobals();
+    });
+
+    it('keeps Next usable at the last effect on repeat and shows the loop until the tray reopens', () => {
+        bar.update(finalStep(true));
+        expect(bar.nextChip.disabled).toBe(false);
+        expect(bar.stopChip.focused).toBeUndefined();
+        expect(bar.effectsChip.classList.contains('is-repeating')).toBe(true);
+        expect(bar.effectsChip.getAttribute('aria-label')).toContain('on repeat');
+        expect(bar.effectsText.textContent).toBe(`Effects · ${EFFECTS.length}/${EFFECTS.length}`);
+        bar.update({ ...finalStep(true), effectsOpen: true });
+        expect(bar.effectsChip.classList.contains('is-repeating')).toBe(false);
+        expect(bar.effectsText.textContent).toBe('Effects');
+    });
+
+    it('moves Next focus to Stop only when the last effect has no successor', () => {
+        bar.update(finalStep(false));
+        expect(bar.nextChip.disabled).toBe(true);
+        expect(bar.stopChip.focused).toBe(1);
+        expect(bar.effectsChip.classList.contains('is-repeating')).toBe(false);
     });
 });

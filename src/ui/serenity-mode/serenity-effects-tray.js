@@ -51,12 +51,11 @@ export class SerenityEffectsTray {
      * @param {() => void} [options.onRepeat] a press on Repeat
      * @param {() => void} options.onClose
      * @param {() => void} [options.onStop] Esc while Play all runs with the tray folded away
-     * @param {{ effects: string, previous: string, next: string }} [options.keys] keycap text
      * @param {HTMLElement} [options.host]
      */
     constructor({
         onPlay, onPlayAll, onClose, onStop = () => {}, onRepeat = () => {},
-        keys = { effects: 'E', previous: '←', next: '→' }, host = document.body,
+        host = document.body,
     }) {
         this.onPlay = onPlay;
         this.onPlayAll = onPlayAll;
@@ -77,10 +76,10 @@ export class SerenityEffectsTray {
         this.abort = new AbortController();
         /** @type {Map<string, HTMLButtonElement>} */
         this.buttons = new Map();
-        this._build(host, keys);
+        this._build(host);
     }
 
-    _build(host, keys) {
+    _build(host) {
         const root = el('section', 'serenity-effects serenity-hub');
         root.id = TRAY_ID;
         root.setAttribute('aria-labelledby', `${TRAY_ID}-title`);
@@ -134,9 +133,7 @@ export class SerenityEffectsTray {
         this.note.hidden = true;
         // Rebound keys are the player's own text: keycaps are built, never parsed.
         const hint = el('p', 'serenity-effects__hint');
-        const cap = (text) => el('kbd', 'sb-kbd', text);
-        hint.append(cap(keys.previous), cap(keys.next), el('span', '', 'another theme'));
-        hint.append(cap(keys.effects), el('span', '', 'hides'));
+        this.hint = hint;
         // The keycaps say it to sighted players; the buttons say it to everyone else.
         hint.setAttribute('aria-hidden', 'true');
 
@@ -183,6 +180,7 @@ export class SerenityEffectsTray {
             if (document.getElementById('settings-modal')?.classList.contains('visible')) return;
             event.preventDefault();
             event.stopImmediatePropagation();
+            if (event.repeat) return;
             if (this.isOpen) this.onClose();
             else this.onStop();
         }, { signal, capture: true });
@@ -194,6 +192,20 @@ export class SerenityEffectsTray {
         host.appendChild(root);
     }
 
+    setPrompts({ controller, key, button }) {
+        const labels = controller
+            ? [[['L stick'], 'move'], [[button('confirmSelection')], 'play'], [[button('closeHub')], 'close']]
+            : [[[key('previousTheme'), key('nextTheme')], 'theme'], [[key('toggleEffects'), 'Esc'], 'close']];
+        const signature = JSON.stringify(labels);
+        if (this.promptSignature === signature) return;
+        this.promptSignature = signature;
+        this.hint.replaceChildren();
+        for (const [caps, words] of labels) {
+            for (const cap of caps) this.hint.append(el('kbd', 'sb-kbd', cap));
+            this.hint.append(el('span', '', words));
+        }
+    }
+
     _publishHeight() {
         if (!this.isOpen) return;
         document.body.style.setProperty('--serenity-effects-h', `${Math.round(this.root.offsetHeight)}px`);
@@ -201,7 +213,9 @@ export class SerenityEffectsTray {
 
     /** @param {{ focus?: boolean }} [options] focus the first effect (opened from the keyboard) */
     open({ focus = false } = {}) {
+        clearTimeout(this.hideTimer);
         this.isOpen = true;
+        this.root.inert = false;
         this.root.hidden = false;
         // Laid out once at rest first, so it slides in rather than appearing.
         void this.root.offsetWidth; // eslint-disable-line no-void
@@ -209,7 +223,34 @@ export class SerenityEffectsTray {
         document.body.classList.add('serenity-effects-open');
         this._publishHeight();
         this.sizer?.observe(this.root);
-        if (focus) this.buttons.values().next().value?.focus({ preventScroll: true });
+        if (focus) this.focusFirst();
+    }
+
+    focusFirst() {
+        this.buttons.values().next().value?.focus();
+    }
+
+    /** Respect the six named groups even on a scrolling strip. Up from Lock reaches Play all. */
+    moveFocus(direction) {
+        const rows = [[this.repeat, this.playAll, this.root.querySelector('[data-action="close"]')],
+            ...Array.from(this.root.querySelectorAll('.serenity-effects__list'), (list) => [...list.children])];
+        const active = document.activeElement;
+        let row = rows.findIndex((buttons) => buttons.includes(active));
+        if (row < 0) {
+            this.focusFirst();
+            return;
+        }
+        let column = rows[row].indexOf(active);
+        if (direction === 'up' || direction === 'down') {
+            row = (row + (direction === 'up' ? -1 : 1) + rows.length) % rows.length;
+            column = row === 0 ? 1 : Math.min(column, rows[row].length - 1);
+        } else {
+            const count = rows[row].length;
+            column = (column + (direction === 'left' ? -1 : 1) + count) % count;
+        }
+        const next = rows[row][column];
+        next.focus({ preventScroll: true });
+        next.scrollIntoView({ block: 'nearest', inline: 'center' });
     }
 
     close() {
@@ -217,7 +258,8 @@ export class SerenityEffectsTray {
         this.isOpen = false;
         if (this.root.contains(document.activeElement)) /** @type {HTMLElement} */ (document.activeElement).blur();
         this.root.classList.remove('is-open');
-        this.root.hidden = true;
+        this.root.inert = true;
+        this.hideTimer = setTimeout(() => { this.root.hidden = true; }, 460);
         document.body.classList.remove('serenity-effects-open');
         this.sizer?.disconnect();
         document.body.style.removeProperty('--serenity-effects-h');
@@ -282,6 +324,7 @@ export class SerenityEffectsTray {
 
     destroy() {
         this.close();
+        clearTimeout(this.hideTimer);
         this.abort.abort();
         this.root.remove();
     }

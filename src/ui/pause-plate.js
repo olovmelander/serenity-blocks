@@ -94,6 +94,14 @@ export function pauseCopy({
             resume: onMap ? 'Back to the map' : 'Back to Odyssey',
         };
     }
+    if (modeId === 'serenity') {
+        return {
+            eyebrow: 'Serenity',
+            title: 'Paused',
+            note: 'Change keys and buttons in Settings › Controls › Serenity.',
+            resume: 'Resume',
+        };
+    }
     if (modeId === 'online-multiplayer') {
         return {
             eyebrow: 'Online Versus',

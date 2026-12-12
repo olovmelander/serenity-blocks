@@ -574,12 +574,14 @@ describe('breathing over the theme (Serenity Mode)', () => {
         await settle();
         vi.advanceTimersByTime(1200);
         expect(win.isThemeCovered).toBe(true);
-        expect(text(guide.placeButton)).toBe('Over the theme');
+        expect(text(guide.placeLabel)).toBe('Use theme');
+        expect(text(guide.placeStatus)).toBe('Guide on · Own world');
         guide._act('place');
         expect(guide.isOverTheme).toBe(true);
         expect(win.isThemeCovered).toBe(false);
         expect(stages[0].stop).toHaveBeenCalledOnce();
-        expect(text(guide.placeButton)).toBe('Own world');
+        expect(text(guide.placeLabel)).toBe('Use world');
+        expect(text(guide.placeStatus)).toBe('Guide on · Over the theme');
         guide._act('place');
         expect(guide.isOverTheme).toBe(false);
         expect(stages[0].start).toHaveBeenCalledTimes(2);

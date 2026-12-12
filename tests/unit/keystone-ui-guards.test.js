@@ -138,9 +138,8 @@ describe('keystone UI guards: input paths (2026-11-30, pass 2)', () => {
         // eslint-disable-next-line no-template-curly-in-string
         expect(footer).toContain("${keycap('Q', 'key')}${keycap('E', 'key')}${keycap('LB', 'pad')}${keycap('RB', 'pad')}");
         expect(footer).not.toContain('&larr;');
-        // The controls overlay's "with the hub open" rows say the same.
-        expect(hub).toContain("[['LB', 'RB'], 'Switch tabs']");
-        expect(hub).toContain("[['Q', 'E'], 'Switch tabs']");
+        const card = source('src/ui/serenity-mode/serenity-controls.js');
+        expect(card).toContain("controller ? ['LB', 'RB'] : ['Q', 'E'], 'Switch Hub tabs'");
     });
 
     it('opens the Hub on its tab, which draws the ring, not on the title', () => {

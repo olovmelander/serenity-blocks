@@ -9,7 +9,7 @@
  *                       ▪▪▪▪▪▪█▪▪▪            (your themes; the one on screen lit,
  *                                              filling toward the next when it drifts)
  *
- *       [ ◌ Drift · with the music ]  [ ☾ Rest off ]  [ ✦ Effects ]      (the dock, below)
+ *       [ Breathe ]  [ Effects ]  [ Drift ]  [ Rest ]         (the dock, below)
  *
  * While Play all runs with the effects tray folded away the dock is the tour's: the effects tile
  * says how far it has come, between previous and next, with Stop beside them (Drift and Rest
@@ -47,6 +47,8 @@ export class SerenityWorldBar {
      * @param {(direction: number) => void} options.onStep
      * @param {() => void} options.onDrift a press on the drift tile
      * @param {() => void} options.onRest a press on the rest tile
+     * @param {() => void} options.onBreathe
+     * @param {() => void} options.onControls
      * @param {() => void} [options.onEffects] a press on the effects tile
      * @param {() => void} [options.onStopEffects] a press on Stop (while Play all runs)
      * @param {(direction: number) => void} [options.onSkipEffects] previous (-1) or next (1)
@@ -54,10 +56,12 @@ export class SerenityWorldBar {
      * @param {HTMLElement} [options.host]
      */
     constructor({
-        onStep, onDrift, onRest, onEffects = () => {}, onStopEffects = () => {}, onSkipEffects = () => {},
+        onStep, onDrift, onRest, onBreathe, onControls, onEffects = () => {}, onStopEffects = () => {}, onSkipEffects = () => {},
         host = document.body,
     }) {
         this.onStep = onStep;
+        this.onBreathe = onBreathe;
+        this.onControls = onControls;
         this.onDrift = onDrift;
         this.onRest = onRest;
         this.onEffects = onEffects;
@@ -119,16 +123,32 @@ export class SerenityWorldBar {
             glyph.innerHTML = csIcon(icon, 16);
             const text = el('span', 'serenity-world__tile-text');
             button.append(glyph, text);
-            return { button, text };
+            return { button, text, glyph };
         };
         const drift = tile('drift', 'cycle');
         const rest = tile('rest', 'moon');
         const effects = tile('effects', 'burst');
+        const breathe = tile('breathe', 'breathing');
+        const controls = tile('controls', 'keyboard');
+        this.breatheChip = breathe.button;
+        this.controlsChip = controls.button;
+        breathe.text.textContent = 'Breathe';
+        controls.text.textContent = 'Controls';
+        this.breatheChip.setAttribute('aria-controls', 'breathing-guide');
+        this.controlsChip.setAttribute('aria-haspopup', 'dialog');
+        this.hint = el('p', 'serenity-world__hint');
+        this.caps = new Map();
+        for (const { button } of [breathe, effects, drift, controls]) {
+            const cap = el('kbd', 'sb-kbd');
+            button.append(cap);
+            this.caps.set(button, cap);
+        }
         this.driftChip = drift.button;
         this.driftText = drift.text;
         this.restChip = rest.button;
         this.restText = rest.text;
         this.effectsChip = effects.button;
+        this.effectsGlyph = effects.glyph;
         this.effectsText = effects.text;
         effects.text.textContent = 'Effects';
         this.effectsChip.setAttribute('aria-controls', TRAY_ID);
@@ -144,17 +164,33 @@ export class SerenityWorldBar {
         this.prevChip = tourTile('prev', 'prev', 'Previous effect, or this one again');
         this.nextChip = tourTile('next', 'next', 'Next effect');
         this.stopChip = tourTile('stop', 'stop', 'Stop playing every effect');
+        this.stopChip.append(el('span', 'serenity-world__stop', 'Stop'));
         const dock = el('nav', 'serenity-world__dock');
         dock.setAttribute('aria-label', 'Serenity');
-        dock.append(this.driftChip, this.restChip, this.prevChip, this.effectsChip, this.nextChip, this.stopChip);
-
-        root.append(top, bottom, caption, dock);
+        dock.append(
+            this.breatheChip,
+            this.prevChip,
+            this.effectsChip,
+            this.nextChip,
+            this.stopChip,
+            this.driftChip,
+            this.restChip,
+        );
+        const actions = el('div', 'serenity-world__actions');
+        actions.append(this.hint, dock);
+        this.dock = dock;
+        root.append(top, bottom, caption, actions, this.controlsChip);
 
         const { signal } = this.abort;
         root.addEventListener('click', (event) => {
+            // Release pointer focus before a dialog remembers its opener or Stop hands
+            // focus to Effects. Keyboard and controller activations keep their return path.
+            if (event.detail > 0) event.target.closest('button')?.blur();
             const step = event.target.closest?.('[data-step]');
             const kind = event.target.closest?.('[data-chip]')?.dataset.chip;
             if (step) this.onStep(Number(step.dataset.step));
+            else if (kind === 'breathe') this.onBreathe();
+            else if (kind === 'controls') this.onControls();
             else if (kind === 'drift') this.onDrift();
             else if (kind === 'rest') this.onRest();
             else if (kind === 'effects') this.onEffects();
@@ -211,7 +247,14 @@ export class SerenityWorldBar {
         this.restChip.classList.toggle('is-on', state.restChip !== 'Rest off');
         const tour = state.effectsTour || null;
         const folded = Boolean(tour) && !state.effectsOpen;
-        setText(this.effectsText, folded ? `Effects · ${tour.index + 1} of ${tour.total}` : 'Effects');
+        // Keep the tray's name while showing that the tour will go round again.
+        const repeating = folded && Boolean(tour.repeat);
+        if (this.effectsChip.classList.contains('is-repeating') !== repeating) {
+            this.effectsChip.classList.toggle('is-repeating', repeating);
+            this.effectsGlyph.innerHTML = csIcon(repeating ? 'cycle' : 'burst', 16);
+        }
+        const separator = repeating ? '/' : ' of ';
+        setText(this.effectsText, folded ? `Effects · ${tour.index + 1}${separator}${tour.total}` : 'Effects');
         const looping = tour?.repeat ? ' on repeat' : '';
         this.effectsChip.setAttribute('aria-label', folded
             ? `Theme effects: playing every effect${looping}, ${tour.index + 1} of ${tour.total}`
@@ -219,26 +262,45 @@ export class SerenityWorldBar {
         this.effectsChip.classList.toggle('is-on', Boolean(state.effectsOpen) || Boolean(tour));
         this.effectsChip.setAttribute('aria-expanded', String(Boolean(state.effectsOpen)));
         // The dock is the tour's while it runs: Drift and Rest come back when it ends, and a
-        // keyboard on one of the tour's tiles is handed to the effects tile rather than lost.
-        // (Only a keyboard's: a mouse's press also focuses a button, and a focused dock stays.)
+        // focused tour tile hands focus back to Effects.
         const tourTiles = [this.prevChip, this.nextChip, this.stopChip];
         const active = /** @type {any} */ (document.activeElement);
-        const keyboardOn = (chip) => active === chip && active.matches(':focus-visible');
-        const handBack = !folded && tourTiles.some(keyboardOn);
-        const onNext = keyboardOn(this.nextChip);
+        const handBack = !folded && tourTiles.includes(active);
+        const onNext = active === this.nextChip;
+        this.root.classList.toggle('is-touring', folded);
+        this.breatheChip.hidden = folded;
         this.driftChip.hidden = folded;
         this.restChip.hidden = folded;
         this.prevChip.hidden = !folded;
         this.nextChip.hidden = !folded;
         this.stopChip.hidden = !folded;
-        this.nextChip.disabled = folded && tour.index >= tour.total - 1;
-        if (handBack) this.effectsChip.focus({ preventScroll: true });
-        // Next dims on the last effect: a keyboard on it moves on to Stop.
-        else if (onNext && this.nextChip.disabled) this.stopChip.focus({ preventScroll: true });
+        this.nextChip.disabled = folded && !repeating && tour.index >= tour.total - 1;
+        if (handBack) {
+            this.announce();
+            this.effectsChip.focus({ preventScroll: true });
+        } else if (onNext && this.nextChip.disabled) {
+            // A one-pass tour ends here. Move the focus to Stop.
+            this.stopChip.focus({ preventScroll: true });
+        }
         this.root.classList.toggle('is-alone', alone);
         this.root.classList.toggle('is-arriving', Boolean(state.arriving));
         this.prev.disabled = alone;
         this.next.disabled = alone;
+    }
+
+    /** Keep the labels beside their actions on every visit, including after a rebind. */
+    setPrompts({
+        breathe, effects, drift, controls, watch, previous, next,
+    }) {
+        for (const [button, label] of [[this.breatheChip, breathe], [this.effectsChip, effects],
+            [this.driftChip, drift], [this.controlsChip, controls]]) {
+            const cap = this.caps.get(button);
+            setText(cap, label);
+            cap.hidden = !label;
+        }
+        setText(this.hint, watch);
+        this.prev.setAttribute('aria-keyshortcuts', previous);
+        this.next.setAttribute('aria-keyshortcuts', next);
     }
 
     /** One cell per theme you have, the one on screen lit; drifting, it fills toward the next. */
@@ -271,6 +333,10 @@ export class SerenityWorldBar {
         if (this.timer !== null) clearTimeout(this.timer);
         this.timer = setTimeout(() => {
             this.timer = null;
+            const active = document.activeElement;
+            if ((this.root.contains(active) || active?.closest('#sb-play-rail')) && !this.root.classList.contains('is-touring')) {
+                active.blur();
+            }
             this.root.classList.remove('is-awake');
         }, ms);
     }

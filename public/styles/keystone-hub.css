@@ -1816,9 +1816,11 @@ body.custom-cursor-active.serenity-volume-dragging * {
     inset: 0;
     z-index: 3000;
     display: grid;
-    align-content: center;
+    align-content: safe center;
     justify-items: center;
-    width: auto;
+    width: 100%;
+    height: 100%;
+    margin: 0;
     max-width: none;
     max-height: none;
     overflow-y: auto;
@@ -1828,7 +1830,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
     border-radius: 0;
     background:
         radial-gradient(ellipse 60% 50% at 50% 30%, rgba(var(--hint-accent), 0.08), transparent 70%),
-        radial-gradient(ellipse 80% 80% at 50% 50%, rgba(7, 6, 22, 0.84), rgba(7, 6, 22, 0.72));
+        radial-gradient(ellipse 80% 80% at 50% 50%, rgba(7, 6, 22, 0.92), rgba(7, 6, 22, 0.84));
     box-shadow: none;
     color: rgb(var(--sb-cream-rgb));
     font-family: var(--sb-font-text);
@@ -1842,6 +1844,28 @@ body.custom-cursor-active.serenity-volume-dragging * {
 }
 
 #gamepad-hints-overlay.gamepad-hints.visible { opacity: 1; }
+#gamepad-hints-overlay.gamepad-hints:not([open]) { pointer-events: none; transition-duration: 0.24s; }
+
+#gamepad-hints-overlay::backdrop { background: transparent; }
+#gamepad-hints-overlay .hint-content { display: grid; justify-items: center; }
+#gamepad-hints-overlay .hint-close { position: fixed; top: 16px; right: 16px; }
+#gamepad-hints-overlay .hint-touch { margin: 0; max-width: 34em; line-height: 1.5; text-wrap: balance; }
+#serenity-hub-panel .hub-controls-btn { margin-inline-start: auto; }
+#serenity-hub-panel .hub-controls-btn svg { display: none; }
+
+@media (max-width: 48em) {
+    body.serenity-mode #serenity-hub-panel .hub-panel-header { gap: 8px; }
+    body.serenity-mode #serenity-hub-panel .hub-title { font-size: 1.125rem; }
+    body.serenity-mode #serenity-hub-panel .hub-eyebrow { font-size: 0.6rem; letter-spacing: 0.12em; }
+    #serenity-hub-panel .hub-controls-btn :is(span, kbd) { display: none; }
+    #serenity-hub-panel .hub-controls-btn svg { display: block; }
+    #serenity-hub-panel .hub-controls-btn { padding: 0; width: 44px; flex: none; }
+    #gamepad-hints-overlay .hint-close { top: 10px; right: 12px; background: #17152b; z-index: 1; }
+}
+
+@starting-style {
+    #gamepad-hints-overlay.gamepad-hints.visible { opacity: 0; }
+}
 
 #gamepad-hints-overlay .hint-head {
     display: flex;
@@ -1897,7 +1921,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
 #gamepad-hints-overlay .hint-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px 40px;
+    gap: 10px 40px;
     margin: 0;
     padding: 0;
     list-style: none;

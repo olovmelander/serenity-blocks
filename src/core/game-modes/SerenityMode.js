@@ -188,6 +188,7 @@ export class SerenityMode extends BaseGameMode {
         super.onResume();
         console.log('[Serenity] Resumed');
         this.ui?.drift?.release('settings');
+        this.ui?.refresh?.({ announce: true });
 
         // Disable menu navigation mode so Serenity controls work
         if (this.deps.gamepadController) {
@@ -811,7 +812,6 @@ export class SerenityMode extends BaseGameMode {
         // Toggle based on actual state, not settings
         if (indicator?.isActive) {
             this._hideBreathingIndicator();
-            this._showNotification('Breathing guide off');
             // Update settings
             this.deps.settingsManager.update({ breathingGuideEnabled: false });
         } else {
@@ -892,17 +892,17 @@ export class SerenityMode extends BaseGameMode {
      * Next breathing world. With the guide closed it chooses the world the guide opens on.
      * @private
      */
-    _cycleBreathingTechnique() {
+    _cycleBreathingTechnique(direction = 1) {
         const indicator = this._guide();
         if (!indicator || indicator.isExternallyControlled) return;
 
         // The guide steps through the worlds you have found and announces the change, which the
         // Hub saves as your choice.
-        indicator.cycleTechnique(1);
+        indicator.cycleTechnique(direction);
         this.deps.settingsManager.update({ breathingTechnique: indicator.currentTechnique });
         if (!indicator.isActive) {
             const name = indicator.techniques?.[indicator.currentTechnique]?.name || 'Breathing';
-            const key = this.keyFor('toggleBreathing');
+            const key = this.ui?.breathingShortcut?.() || this.keyFor('toggleBreathing');
             const keyName = key === 'Space' || key === ' ' ? 'Space' : key.toUpperCase();
             this._showNotification(`${name} · ${keyName} to begin`);
         }
