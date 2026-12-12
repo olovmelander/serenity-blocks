@@ -1393,7 +1393,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
             + 'Pond, Star Cradle, Serenity Warp, Stellar Drift and Stellar Velocity: lock, '
             + 'drop, clear, quad, twist, perfect, levelUp; Void Ember: lock, drop, clear, quad, twist, '
             + 'spin, perfect, crown, levelUp, over; Supernova: lock, drop, clear, quad, twist, spin, b2b, '
-            + 'perfect, crown, break, levelUp, over; Vesper Chrysalis: lock, drop, clear, quad, '
+            + 'perfect, crown, cascade, aftershock, combo, break, levelUp, over; Vesper Chrysalis: lock, drop, clear, quad, '
             + 'twist, perfect, levelUp, break; Stillwater and Moonlit Greenhouse: lock, drop, clear, '
             + 'quad, twist, perfect, levelUp, break); cue names are case-sensitive in most effects. '
             + 'Waves accepts lock, drop, clear, quad, twist, spin, b2b, cascade, perfect, levelUp, incoming, '

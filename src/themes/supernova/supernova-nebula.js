@@ -41,6 +41,7 @@ import {
     Loop,
     cameraPosition,
     clamp,
+    cross,
     dot,
     float,
     int,
@@ -65,7 +66,7 @@ const FINE = 6.3;
 /**
  * @param {object} u shared uniforms
  * @param {{ detail?: number }} [options]  detail 2 = a second, finer read per crossing;
- *   3 = a third, finest one on shells large enough on screen to show it
+ *   3 = a third read on large shells, 4 = use its fourth channel for another braid
  */
 export function createNebula(u, { detail = 2 } = {}) {
     const geometry = new THREE.SphereGeometry(380, 24, 16);
@@ -120,7 +121,8 @@ export function createNebula(u, { detail = 2 } = {}) {
                 // A hairline where the eye runs along the shock, and the faint glow of the gas
                 // it has just swept, fading inward behind it.
                 const run2 = run.mul(run).toVar();
-                const ring = run2.mul(run2).mul(run).mul(1.7).add(run2.mul(0.1))
+                const froth = snRidge(swept.b).pow(6).mul(smoothstep(0.39, 0.64, swept.a));
+                const ring = run2.mul(run2).mul(run).mul(1.85).add(run2.mul(froth.mul(1.15).add(0.13)))
                     .mul(ragged)
                     .mul(torn);
                 light.addAssign(mix(B.rgb, C.rgb, run2).mul(ring.mul(B.w)));
@@ -147,7 +149,10 @@ export function createNebula(u, { detail = 2 } = {}) {
                     const cap = float(1.0).sub(smoothstep(0.78, 0.97, high));
                     const form = mix(float(1.0), float(0.34).add(belt.mul(1.25)).add(lobe.mul(0.7))
                         .mul(cap.mul(0.9).add(0.1)), u.form).toVar();
-                    const dir = onShell.sub(comb.mul(dot(onShell, comb).mul(0.62))).toVar();
+                    // Opposite latitudes slip past one another. Keep the warp attached to
+                    // the shell so the same cloud can be followed while it stretches.
+                    const bend = cross(u.axis, onShell).mul(lat.mul(u.wind.w).mul(0.14));
+                    const dir = onShell.sub(comb.mul(dot(onShell, comb).mul(0.67))).add(bend).toVar();
                     const n1 = u.noise(dir.mul(A.z).add(E.xyz)).toVar();
                     // Where the gas is: a wide ramp, so a cloud swells and thins instead of being
                     // cut out; its dense heart a little further up the same field.
@@ -161,28 +166,43 @@ export function createNebula(u, { detail = 2 } = {}) {
                     if (detail >= 2) {
                         // Warped hard by the coarse read: the threads swirl along its flow as long
                         // strands instead of closing into small loops.
-                        const n2 = u.noise(dir.mul(A.z.mul(2.3)).add(n1.xyz.sub(0.5).mul(0.75)).add(E.zxy)).toVar();
+                        const flow = dir.mul(A.z.mul(2.35)).add(n1.xyz.sub(0.5).mul(0.68)).add(E.zxy).toVar();
+                        const n2 = u.noise(flow).toVar();
                         const ridge = snRidge(n2.r).toVar();
-                        thread = ridge.pow(A.w.mul(1.25)).toVar();
+                        thread = ridge.pow(A.w.mul(1.66)).toVar();
                         halo = ridge.mul(ridge).mul(ridge);
                         // A sparse second family, coming and going along its length (more of it
                         // drew a tangle: every thread crossing every other).
-                        weave = snRidge(n2.g).pow(A.w.mul(1.7)).mul(smoothstep(0.52, 0.7, n2.b)).mul(0.32)
+                        // Ridges folded back on themselves, like fibres inside a veil.
+                        // The close pair follows the main strand and frays in dense gas.
+                        // The displaced coordinate can leave the unit interval. Keep the
+                        // base non-negative for the fractional power at the two extremes.
+                        const split = max(snRidge(n2.r.add(n2.b.sub(0.38).mul(0.24))), 0.0).toVar();
+                        weave = split.pow(A.w.mul(2.1)).mul(smoothstep(0.36, 0.72, n2.a)).mul(0.65)
+                            .add(snRidge(n2.g).pow(A.w.mul(1.7)).mul(smoothstep(0.52, 0.7, n2.b)).mul(0.31))
                             .toVar();
                         // Knots: where a thread runs through a dense spot of a second field it
                         // brightens into a clump of hot gas.
                         knot = smoothstep(0.64, 0.86, n2.g).mul(thread).mul(heart.mul(0.7).add(0.3));
                         // Dust: dark lanes across the gas, cut by the same medium-scale read.
-                        dust = smoothstep(0.5, 0.76, n2.a).mul(gas).mul(float(1.0).sub(thread));
+                        dust = smoothstep(0.44, 0.76, n2.a).mul(gas).mul(float(1.0).sub(thread)).toVar();
                         if (detail >= 3) {
                             // The finest threads, only on a shell large enough on screen that a
                             // texel of this read is no smaller than a pixel (there are no mips).
-                            If(room.greaterThan(0.01), () => {
+                            If(room.greaterThan(0.01).and(gas.greaterThan(0.01)), () => {
                                 const n3 = u.noise(
-                                    dir.mul(A.z.mul(FINE)).add(n2.xyz.sub(0.5).mul(0.14)).add(E.yzx),
+                                    dir.mul(A.z.mul(FINE)).add(n2.xyz.sub(0.5).mul(0.26)).add(E.yzx),
                                 ).toVar();
-                                const fine = snRidge(n3.r).pow(A.w.mul(1.3)).mul(smoothstep(0.45, 0.65, n2.a));
-                                weave.addAssign(fine.mul(room).mul(0.4));
+                                const fine = snRidge(n3.r).pow(A.w).mul(smoothstep(0.28, 0.72, n2.g));
+                                weave.addAssign(fine.mul(room).mul(0.63));
+                                const mottling = n3.b.mul(1.46).add(0.26);
+                                thread.mulAssign(mix(float(1.0), mottling, room));
+                                dust.mulAssign(float(1.0).sub(n3.g.mul(0.5).mul(room)));
+                                if (detail >= 4) {
+                                    weave.addAssign(snRidge(n3.a).pow(A.w.mul(1.7))
+                                        .mul(smoothstep(0.54, 0.79, n3.g)).mul(room)
+                                        .mul(0.35));
+                                }
                             });
                         }
                     } else {
@@ -198,8 +218,8 @@ export function createNebula(u, { detail = 2 } = {}) {
                     // their own glow running through it, brightening and fading along their way,
                     // and knots burning on them; dust lanes dim all of it.
                     const run = smoothstep(0.3, 0.7, n1.g);
-                    const body = gas.mul(gas).mul(0.06).add(heart.mul(0.07));
-                    const lines = gas.mul(halo.mul(0.06).add(thread.mul(run.mul(0.8).add(0.2))).add(weave.mul(0.7)))
+                    const body = gas.mul(gas).mul(0.048).add(heart.mul(0.054));
+                    const lines = gas.mul(halo.mul(0.087).add(thread.mul(run.mul(0.95).add(0.1))).add(weave.mul(0.8)))
                         .add(knot.mul(1.4));
                     const clear = float(1.0).sub(dust.mul(0.9));
                     const shown = step(0.0, t).mul(dim).mul(form);
@@ -223,7 +243,9 @@ export function createNebula(u, { detail = 2 } = {}) {
                 // The far side is seen through the shell's own gas: a little dimmer.
                 const near = crossing(b.negate().sub(sq), 1.0).toVar();
                 const far = crossing(b.negate().add(sq), 0.62).toVar();
-                const both = near.add(far).mul(graze).toVar();
+                // The observer sees the back wall through the front wall's dust.
+                const back = float(1.0).sub(clamp(near.a.mul(E.w), 0.0, 0.88));
+                const both = near.add(far.mul(back)).mul(graze).toVar();
                 light.addAssign(both.rgb.mul(B.w));
                 veil.addAssign(both.a.mul(E.w));
             });

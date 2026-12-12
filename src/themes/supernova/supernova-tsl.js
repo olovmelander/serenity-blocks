@@ -206,12 +206,15 @@ export function createSupernovaUniforms(textures) {
         beads: null,
         /** The ring itself: (base glow, flare, turn, _). */
         ring: uniform(new THREE.Vector4(0.5, 0, 0, 0)),
-        /** The pulsar: (gain, phase of its turn, beam length, _). */
+        /** The pulsar: (gain, phase of its turn, beam length, collapse progress). */
         pulsar: uniform(new THREE.Vector4(0, 0, 14, 0)),
         // ── The aura sheet (supernova-aura.js): an event's own shape round the star ──
         /** 1 while anything on the sheet is alive (it has no size otherwise). */
         auraLive: uniform(0),
-        /** The remnant's axis on the plane of the picture: (unit x, unit y, how much of it lies there, _). */
+        /** Half-size in star radii. Short effects stay in a small patch around the star. */
+        auraExtent: uniform(0),
+        orbit: uniform(0),
+        /** The remnant's projected axis (unit x, unit y, projected length, rate of turn). */
         auraAxis: uniform(new THREE.Vector4(0, 1, 1, 0)),
         /** Jets: (birth, light now, reach in radii, _) and their colour. */
         jet: uniform(new THREE.Vector4(-100, 0, 8, 0)),
@@ -224,6 +227,9 @@ export function createSupernovaUniforms(textures) {
         discCol: v3([1, 1, 1]),
         /** The crown of rays: (birth, light now, reach, which rays). */
         crown: uniform(new THREE.Vector4(-100, 0, 9, 0.3)),
+        /** Swept fans of plasma (birth, light now, number of arms, phase). */
+        fans: uniform(new THREE.Vector4(-100, 0, 2, 0)),
+        fanCol: v3([1, 0.8, 0.3]),
         /** The pulsar's ripples in the ring's plane: their light now. */
         wisps: uniform(0),
         /** How far the star has gone dark after a run that ended: 0 = burning, 1 = a dark star. */
@@ -238,6 +244,8 @@ export function createSupernovaUniforms(textures) {
          * A slow cycle of its own (see starActivity).
          */
         activity: uniform(0.4),
+        // Projected pole (xy), plume opening (z), differential drift (w).
+        wind: uniform(new THREE.Vector4(1, 0, 0, 0)),
         /** The granules' size: periods of the cell volume across one star radius. */
         granules: uniform(1.7),
     };

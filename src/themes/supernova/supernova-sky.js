@@ -27,8 +27,10 @@ import {
     If,
     abs,
     acos,
+    atan,
     cameraPosition,
     clamp,
+    cos,
     cross,
     dot,
     exp,
@@ -36,6 +38,7 @@ import {
     floor,
     fract,
     length,
+    log,
     max,
     min,
     mix,
@@ -44,6 +47,7 @@ import {
     sin,
     smoothstep,
     step,
+    vec2,
     vec3,
     vec4,
 } from 'three/tsl';
@@ -120,6 +124,38 @@ export function createSky(u, { layers = 3, clouds = true, deep = 2 } = {}) {
             col.addAssign(far.mul(band.mul(band)).mul(float(0.009).add(bulge.mul(0.016))));
             col.addAssign(u.skyA.mul(rift.mul(profile)).mul(0.012));
             dust.addAssign(rift.mul(profile).mul(0.5));
+
+            // Gradually finer eddies tear the backlit lip of the dust lane into pink
+            // filaments. Cooler gas shines through the gaps just behind the front.
+            if (deep >= 1) {
+                If(abs(q.y).lessThan(0.34), () => {
+                    const fold = u.noise(q.mul(3.7).add(n2.xyz.sub(0.5).mul(0.49))).toVar();
+                    const silk = u.noise(q.mul(11.0).add(fold.xyz.sub(0.5).mul(0.25))).toVar();
+                    const grain = deep >= 2 ? u.noise(q.mul(32.0).add(silk.xyz.mul(0.17))).r.toVar() : silk.b;
+                    const shift = n2.r.sub(0.5).mul(0.079).add(fold.r.sub(0.5).mul(0.047))
+                        .add(silk.g.sub(0.5).mul(0.019))
+                        .add(grain.sub(0.5).mul(0.008));
+                    const edge = lat.add(shift).sub(0.023).toVar();
+                    const reach = float(1.0).sub(smoothstep(0.19, 0.34, abs(q.y)));
+                    const ridge = exp(abs(edge).mul(-68.0));
+                    const back = exp(edge.add(0.05).mul(edge.add(0.05)).mul(-124.0));
+                    const soot = smoothstep(0.15, 0.75, fold.a.mul(0.62).add(n1.r.mul(0.38))
+                        .add(silk.a.sub(0.5).mul(0.33))).toVar();
+                    const path = smoothstep(0.2, 0.82, n1.g.mul(0.6).add(fold.b.mul(0.4))).toVar();
+                    const lace = grain.mul(0.53).add(silk.r.mul(0.88)).add(fold.g.mul(0.74)).toVar();
+                    const deepBlue = mix(vec3(0.1, 0.18, 0.88), u.skyB, 0.36);
+                    const violet = mix(vec3(0.57, 0.075, 0.76), u.skyA, 0.26);
+                    const light = mix(deepBlue, violet, smoothstep(-0.15, -0.02, edge))
+                        .mul(back.mul(0.24).mul(float(1.0).sub(soot.mul(0.94))))
+                        .add(mix(violet, vec3(1.0, 0.29, 0.36), fold.b).mul(ridge.mul(0.42)));
+                    const cut = smoothstep(0.0, 0.024, edge).mul(soot).mul(profile).mul(reach)
+                        .toVar();
+                    col.mulAssign(float(1.0).sub(cut.mul(0.89)));
+                    col.addAssign(light.mul(reach).mul(path.mul(path)).mul(lace.mul(lace)));
+                    band.mulAssign(float(1.0).sub(cut.mul(0.72)));
+                    dust.addAssign(cut);
+                });
+            }
         } else {
             band.assign(exp(q.y.mul(q.y).div(-0.016)).mul(0.6));
         }
@@ -180,7 +216,7 @@ export function createSky(u, { layers = 3, clouds = true, deep = 2 } = {}) {
             If(h.x.lessThan(0.4).and(d.lessThan(0.15)), () => {
                 const r = max(float(0.008), pixel.mul(scale).mul(0.95)).toVar();
                 const point = exp(d.mul(d).div(r.mul(r)).mul(-3.0)).mul(float(0.008).div(r).mul(float(0.008).div(r)));
-                const haloD = d.div(0.022);
+                const haloD = d.div(0.038);
                 const halo = float(1.0).div(haloD.mul(haloD).add(1.0));
                 const ax = abs(dot(perp, u.skyRight));
                 const ay = abs(dot(perp, u.skyUp));
@@ -191,14 +227,47 @@ export function createSky(u, { layers = 3, clouds = true, deep = 2 } = {}) {
                 // Slowly variable: each on its own period of a minute or so.
                 const vary = sin(u.time.mul(h.x.mul(0.11).add(0.05)).add(h.y.mul(40.0))).mul(0.22).add(0.78);
                 const warm = mix(vec3(1.0, 0.9, 0.8), vec3(1.0, 0.66, 0.4), smoothstep(0.62, 1.0, h.y));
-                const tint = mix(warm, vec3(0.62, 0.78, 1.0), float(1.0).sub(smoothstep(0.0, 0.34, h.y)));
+                const tint = mix(warm, vec3(0.29, 0.62, 1.0), float(1.0).sub(smoothstep(0.0, 0.34, h.y)));
                 // (Faded to nothing at the edge of what is drawn.)
                 const within = float(1.0).sub(smoothstep(0.11, 0.15, d));
-                stars.addAssign(tint.mul(point.mul(9.0).add(halo.mul(halo).mul(0.035)).add(rays.mul(0.22)))
+                stars.addAssign(tint.mul(point.mul(14.0).add(halo.mul(halo).mul(0.17)).add(rays.mul(0.53)))
                     .mul(mag.mul(vary)).mul(within));
             });
         }
         if (deep >= 2) {
+            // Eight spirals spaced around the stellar band, riding the same rotation.
+            // Each has its own tilt, inclination and number of arms. Shade only its disc.
+            const longitude = atan(q.z, q.x.add(1e-6));
+            const turn = longitude.sub(0.46).mul(4 / Math.PI).add(0.5).toVar();
+            const dx = q.y.negate().sub(0.013).toVar();
+            const dy = fract(turn).sub(0.5).mul(Math.PI / 4).toVar();
+            If(abs(dx).lessThan(0.18).and(abs(dy).lessThan(0.18)), () => {
+                const tilt = sin(floor(turn).mul(Math.PI * 0.75).add(1.21)).mul(0.83).toVar();
+                const axis = vec2(cos(tilt), sin(tilt)).toVar();
+                const inclination = cos(floor(turn).mul(Math.PI * 1.25)).mul(-0.19).add(0.58);
+                const plane = vec2(dot(vec2(dx, dy), axis), dy.mul(axis.x).sub(dx.mul(axis.y)).div(inclination))
+                    .mul(9.8).toVar();
+                const r = length(plane).toVar();
+                If(r.lessThan(1.2), () => {
+                    const n = u.noise(vec3(plane.mul(1.7), 0.32)).toVar();
+                    const f = u.noise(vec3(plane.mul(6.7).add(n.xy.mul(0.55)), 0.69)).toVar();
+                    const a = atan(plane.y, plane.x.add(1e-5));
+                    const phase = a.mul(float(3.0).sub(floor(turn).mul(Math.PI).cos()))
+                        .add(log(r.mul(9.0).add(1.0)).mul(7.7)).add(n.r.mul(1.5)).toVar();
+                    const arm = cos(phase).mul(0.5).add(0.5).toVar();
+                    const lane = smoothstep(0.52, 0.93, n.a.mul(0.45).add(f.a.mul(0.55))
+                        .add(sin(phase).mul(0.24)));
+                    const disc = exp(r.mul(-3.9)).mul(float(1.0).sub(smoothstep(0.72, 1.2, r)));
+                    const knots = smoothstep(0.6, 0.88, f.g).mul(n.g.mul(2.0));
+                    const density = arm.mul(arm).mul(n.b.add(f.b).mul(0.35).add(knots)).add(0.16);
+                    const tint = mix(vec3(0.19, 0.46, 1.0), vec3(1.0, 0.23, 0.57), smoothstep(0.52, 0.84, n.g));
+                    const core = length(vec2(plane.x, plane.y.mul(0.62)));
+                    const hub = vec3(1.0, 0.56, 0.22).mul(exp(core.mul(-14.0)).mul(1.25))
+                        .add(vec3(1.0, 0.91, 0.8).mul(exp(core.mul(-55.0)).mul(3.5)));
+                    const spiral = tint.mul(density.mul(disc).mul(smoothstep(0.05, 0.25, r)));
+                    stars.addAssign(spiral.add(hub).mul(float(1.0).sub(lane.mul(0.84))));
+                });
+            });
             // Far galaxies: a leaning disc with a core, one in a few cells of a coarse lattice.
             const scale = 4.6;
             const p = q.mul(scale).add(vec3(11.3, 2.9, 7.7));
@@ -228,7 +297,8 @@ export function createSky(u, { layers = 3, clouds = true, deep = 2 } = {}) {
         }
         // The stars answer a clear, and the nearest ones drown in the star's own glare.
         const drown = float(1.0).sub(exp(angle.mul(-9.0)).mul(0.85));
-        col.addAssign(stars.mul(float(1.0).add(u.skyPulse.mul(1.4))).mul(drown).mul(float(1.0).sub(dust.mul(0.35))));
+        col.addAssign(stars.mul(float(1.0).add(u.skyPulse.mul(1.4))).mul(drown)
+            .mul(max(float(0.08), float(1.0).sub(dust.mul(0.43)))));
 
         return vec4(col.mul(mix(float(0.55), float(1.0), u.breath)), 1.0);
     })();

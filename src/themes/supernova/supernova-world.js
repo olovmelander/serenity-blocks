@@ -16,7 +16,7 @@
  *   clear    the cleared rows go into the star as streaks of light and the star answers with a
  *            shock: one front per line runs out through the nebula, every shell flares in the
  *            front's colour as it is crossed, and the ring round the star flares as it passes.
- *            Three lines also break out along the remnant's axis: two straight beams.
+ *            A double spreads two wings. Three lines fire a jet from each pole.
  *   combo    the star heats: red-gold to white to blue-white, a faster boil, a longer corona,
  *            white cracks along its lanes; and one more bead lights on the ring for every step.
  *            A chain of eight takes it to the brink: it swells, throbs and burns blue-white, and
@@ -26,13 +26,13 @@
  *            ragged shells, a spray of ejecta in the colours it was fed, an echo across the far
  *            clouds; and what is left is a pulsar whose beams sweep the nebula while a new star
  *            kindles (its ripples leave it one after another in the ring's plane). Four lines too
- *            soon after the last flash re-light the fireball and charge the next one; a perfect
- *            clear that settles after its clear crowns the flash with long rays.
- *   twist   the corona winds up and springs back, and a corkscrew leaves the star both ways
- *            along its axis (a short one, for a twist that clears nothing).
+ *            soon after the last flash re-light the fireball and charge the next one. A perfect
+ *            clear crowns the flash with long rays even when it settles a frame later.
+ *   twist    the corona winds up and springs back. A corkscrew races along the poles when
+ *            lines clear. Without a clear, two arcs skim around the star.
  *   B2B      the ring of old gas flares and spins up, and a wave leaves it in its own plane: an
  *            oval that leans with the ring, where a clear's fronts are circles.
- *   cascade  each wave runs deeper, wider and faster than the last, in the next gas colour.
+ *   cascade  each wave adds another arm to the spiral and advances the gas colour.
  *   play     how hot play runs (shared/gameplay-surge.js) bends everything slowly: the star
  *            boils and swells, the corona lengthens, the ring turns, the wind quickens and the
  *            fronts burn in colour instead of white; every answer adds to what is still lit.
@@ -109,7 +109,9 @@ import { createNebula } from './supernova-nebula.js';
 import { createStar } from './supernova-star.js';
 import { createLoops } from './supernova-loops.js';
 import { createRing } from './supernova-ring.js';
-import { PLUME_SLOTS, PLUME_STRIDE, createAura } from './supernova-aura.js';
+import {
+    AURA_QUAD, PLUME_SLOTS, PLUME_STRIDE, createAura,
+} from './supernova-aura.js';
 import {
     createBeams, createEmbers, createSparks, createStreams,
 } from './supernova-fx.js';
@@ -183,6 +185,7 @@ const KIND_DETONATE = 3;
 const FLAG_AFTERSHOCK = 1;
 const FLAG_TWIST = 2;
 const FLAG_B2B = 4;
+const FLAG_PERFECT = 8;
 
 const PARTS = ['sky', 'nebula', 'beams', 'aura', 'star', 'ring', 'loops', 'embers', 'streams', 'sparks'];
 /** Seconds a level's bubble (the layer the star sheds) is in the nebula's table. */
@@ -418,6 +421,7 @@ export class SupernovaWorld {
             helix: createAuraShape(7, 1.6),
             disc: createAuraShape(9, 1.8),
             crown: createAuraShape(9, 2.6),
+            fans: createAuraShape(2, 1.5),
             plumes: Array.from({ length: PLUME_SLOTS }, createPlume),
         };
         /** A level's bubble: the layer the star sheds as it starts on a heavier element. */
@@ -549,7 +553,8 @@ export class SupernovaWorld {
         }
         if (this.shellLooks) for (let i = 0; i < this.shellLooks.length; i++) this.shellLooks[i].gen = -1;
         if (this.aura) {
-            for (const key of ['jet', 'helix', 'disc', 'crown']) {
+            this.aura.orbit = false;
+            for (const key of ['jet', 'helix', 'disc', 'crown', 'fans']) {
                 this.aura[key].birth = -100;
                 this.aura[key].strength = 0;
             }
@@ -1031,7 +1036,7 @@ export class SupernovaWorld {
         const left = this.auraGain(shape, Math.max(time, this.time));
         if (left > strength) {
             shape.strength = Math.min(2.4, shape.strength + strength * 0.35);
-            return;
+            return false;
         }
         shape.birth = time;
         shape.strength = strength;
@@ -1043,6 +1048,7 @@ export class SupernovaWorld {
             shape.rgb[1] = rgb[1];
             shape.rgb[2] = rgb[2];
         }
+        return true;
     }
 
     /** Two beams along the remnant's axis (three lines, an aftershock, the flash). */
@@ -1050,9 +1056,11 @@ export class SupernovaWorld {
         this.throwShape(this.aura.jet, time, strength, rgb, reach, life);
     }
 
-    /** A corkscrew round the axis (a twist). */
-    windHelix(time, strength, reach = 7, life = 1.6) {
-        this.throwShape(this.aura.helix, time, strength, this._palette.rim, reach, life);
+    /** A weaker spin feeds the current twist without redirecting it. */
+    windHelix(time, strength, reach = 7, life = 1.6, orbit = false) {
+        if (this.throwShape(this.aura.helix, time, strength, this._palette.rim, reach, life)) {
+            this.aura.orbit = orbit;
+        }
     }
 
     /** A wave in the ring's own plane (a back-to-back). */
@@ -1119,27 +1127,36 @@ export class SupernovaWorld {
             ax /= shadow;
             ay /= shadow;
         }
-        u.auraAxis.value.set(ax, ay, shadow, 0);
+        u.auraAxis.value.set(ax, ay, shadow, this.reducedMotion ? 0.22 : 1);
         // What runs along the axis is seen foreshortened by as much as the axis leans to the eye.
         const squash = 0.5 + 0.5 * shadow;
-        const jet = this.auraGain(aura.jet, t);
+        // The last eruption must fade with the photosphere, even when it started
+        // just before game over. Only the accretion disc and the old ring remain.
+        const lit = 1 - u.hole.value;
+        const jet = this.auraGain(aura.jet, t) * lit;
         u.jet.value.set(aura.jet.birth, jet, aura.jet.reach * squash, 0);
         u.jetCol.value.set(aura.jet.rgb[0], aura.jet.rgb[1], aura.jet.rgb[2]);
-        const helix = this.auraGain(aura.helix, t);
+        const helix = this.auraGain(aura.helix, t) * lit;
+        u.orbit.value = helix > 0 && aura.orbit ? 1 : 0;
         u.helix.value.set(aura.helix.birth, helix, aura.helix.reach * squash, aura.helix.phase);
         u.helixCol.value.set(aura.helix.rgb[0], aura.helix.rgb[1], aura.helix.rgb[2]);
-        const disc = this.auraGain(aura.disc, t);
+        const disc = this.auraGain(aura.disc, t) * lit;
         u.disc.value.set(aura.disc.birth, disc, aura.disc.reach, 0.16);
         u.discCol.value.set(aura.disc.rgb[0], aura.disc.rgb[1], aura.disc.rgb[2]);
         // The crown is a wide light that comes up fast: Reduce flashing holds most of it back.
-        const crown = this.auraGain(aura.crown, t) * (0.3 + 0.7 * fs);
+        const crown = this.auraGain(aura.crown, t) * (0.3 + 0.7 * fs) * lit;
         u.crown.value.set(aura.crown.birth, crown, aura.crown.reach, 0.13 + aura.crown.phase * 0.1);
+        const fan = aura.fans;
+        const fans = this.auraGain(fan, t) * (0.32 + 0.68 * fs) * lit;
+        u.fans.value.set(fan.birth, fans, fan.reach, fan.phase);
+        u.fanCol.value.set(fan.rgb[0], fan.rgb[1], fan.rgb[2]);
         let n = 0;
         let plumed = 0;
+        let extent = 0;
         const rows = u.plumeRows;
         for (let i = 0; i < aura.plumes.length; i++) {
             const pl = aura.plumes[i];
-            const gain = this.auraGain(pl, t);
+            const gain = this.auraGain(pl, t) * lit;
             if (gain <= 0) continue;
             let dx = pl.dir[0] * rx + pl.dir[1] * ry + pl.dir[2] * rz;
             let dy = pl.dir[0] * ux + pl.dir[1] * uy + pl.dir[2] * uz;
@@ -1152,11 +1169,19 @@ export class SupernovaWorld {
             rows[n * PLUME_STRIDE + 1].set(pl.rgb[0], pl.rgb[1], pl.rgb[2], height);
             n += 1;
             plumed += gain;
+            extent = Math.max(extent, height + 1.7);
         }
         u.plumeCount.value = n;
         const wisps = u.pulsar.value.x * 0.55;
         u.wisps.value = wisps;
-        u.auraLive.value = jet + helix + disc + crown + plumed + wisps > AURA_FLOOR ? 1 : 0;
+        u.auraLive.value = jet + helix + disc + crown + fans + plumed + wisps > AURA_FLOOR ? 1 : 0;
+        // The outermost pixel contributing light sets the draw area. A spin covers
+        // only a few radii, even if the full crown can cross a landscape viewport.
+        if (disc || crown || wisps) extent = AURA_QUAD;
+        if (jet) extent = Math.max(extent, u.jet.value.z + 2.5);
+        if (helix) extent = Math.max(extent, aura.orbit ? 2.75 : u.helix.value.z + 2);
+        if (fans) extent = Math.max(extent, 5.4 + fan.reach * 0.34);
+        u.auraExtent.value = u.auraLive.value * Math.min(AURA_QUAD, extent);
     }
 
     // ── The photosphere's impact slots ──────────────────────────────────────────
@@ -1253,8 +1278,9 @@ export class SupernovaWorld {
     ambientLoop(index, time) {
         if (!this.loops) return;
         const rand = mulberry32(0x100b + index * 2654435761);
-        const bearing = rand() * TAU;
-        const site = this.visibleSite(bearing, -0.08 + rand() * 0.45);
+        // Walk round the limb. Two consecutive arches should rarely cover each other.
+        const bearing = index * 2.39996323 + rand() * 0.85;
+        const site = this.visibleSite(bearing, 0.04 + rand() * 0.26);
         const mid = this.toStarFrame(site);
         // Its feet lie along the limb, so the arch is seen from the side.
         const tangentWorld = this._vec2.copy(this._toCam).cross(site).normalize();
@@ -1262,17 +1288,18 @@ export class SupernovaWorld {
         const tangent = this.toStarFrame(tangentWorld);
         const p = this._palette;
         const pick = rand();
-        const rgb = [0, 1, 2].map((c) => p.starMid[c] * (1 - pick) + p.starHot[c] * pick * 0.8 + p.starDeep[c] * 0.3);
+        const rgb = [0, 1, 2].map((c) => p.starMid[c] * (1 - pick) + p.gasA[c] * pick + p.starHot[c] * 0.12);
+        const tall = index % 3 === 0;
         this.loops.spawn({
             mid,
             tangent,
-            span: 0.16 + rand() * 0.22,
-            height: (0.22 + rand() ** 2 * 0.6) * (1 + this.heat * 0.6),
+            span: (tall ? 0.39 : 0.18) + rand() * 0.21,
+            height: ((tall ? 0.77 : 0.28) + rand() ** 2 * 0.47) * (1 + this.heat * 0.45),
             lean: (rand() - 0.5) * 0.9,
-            width: 0.05 + rand() * 0.05,
+            width: (tall ? 0.12 : 0.072) + rand() * 0.04,
             rgb,
             time,
-            life: LOOP_LIFE * (0.9 + rand() * 0.7),
+            life: LOOP_LIFE * ((tall ? 1.37 : 1.04) + rand() * 0.3),
             seed: rand(),
         });
     }
@@ -1517,6 +1544,7 @@ export class SupernovaWorld {
         if (this.nova.next !== Infinity) {
             if (ev.flag & FLAG_TWIST) this.nova.twist = true;
             if (ev.flag & FLAG_B2B) this.nova.b2b = true;
+            if (ev.flag & FLAG_PERFECT) this.nova.crowned = true;
             this.feedCollapse(0.05 * Math.max(1, Math.min(4, ev.lines)) + (ev.flag & FLAG_AFTERSHOCK ? 0.2 : 0));
             return;
         }
@@ -1549,6 +1577,13 @@ export class SupernovaWorld {
         env.storm.hit(Math.min(1.3, 0.3 + 0.16 * n) * deeper, ev.time);
         if (ev.flag & FLAG_TWIST) this.windCorona(ev.time);
         if (ev.flag & FLAG_B2B) this.backToBack(ev.time);
+        if (ev.flag & FLAG_PERFECT) this.crown(ev.time);
+        // Carve out different silhouettes for pairs, successive waves, and the next level.
+        if (depth > 0) {
+            this.throwShape(this.aura.fans, ev.time, 0.95 + depth * 0.1, rgb, Math.min(7, 2 + depth), 1.65);
+        } else if (n === 2 && !ev.flag) {
+            this.throwShape(this.aura.fans, ev.time, 0.96, rgb, 2, 1.12);
+        }
         // Three lines (and the four a young star cannot go off for) break out along its axis too:
         // two beams, the further the deeper the cascade runs.
         if (n >= 3) {
@@ -1928,6 +1963,7 @@ export class SupernovaWorld {
         if (quad && this.canDetonate()) {
             this.beginCollapse(arrive, (perfect ? 1.3 : 1) + (b2b ? 0.1 : 0), twist);
             this.nova.b2b = b2b;
+            this.nova.crowned = perfect;
         } else {
             // A second four lines too soon after the first: the newborn star answers with an
             // aftershock instead of going off again, as big as what it has been refused.
@@ -1938,7 +1974,8 @@ export class SupernovaWorld {
                 lines: quad ? 4 : n,
                 depth,
                 // A twist winds the corona when the rows arrive, with the shock.
-                flag: (quad ? FLAG_AFTERSHOCK : 0) | (twist ? FLAG_TWIST : 0) | (b2b ? FLAG_B2B : 0),
+                flag: (quad ? FLAG_AFTERSHOCK : 0) | (twist ? FLAG_TWIST : 0)
+                    | (b2b ? FLAG_B2B : 0) | (perfect ? FLAG_PERFECT : 0),
             });
         }
         this.lastClear = { time: arrive, lines: n };
@@ -1976,7 +2013,7 @@ export class SupernovaWorld {
         const t = this.time;
         this.twistVelocity += this.reducedMotion ? 0.5 : 2.2;
         // A short corkscrew: a turn or two, gone in a moment.
-        this.windHelix(t, 0.55, 3.2, 0.9);
+        this.windHelix(t, 0.55, 3.2, 0.9, true);
         this.front({
             birth: t,
             strength: 0.4,
@@ -2070,6 +2107,9 @@ export class SupernovaWorld {
         this.chainBlown = true;
         if (this.nova.next !== Infinity) {
             this.nova.next = Infinity;
+            this.nova.crowned = false;
+            this.nova.twist = false;
+            this.nova.b2b = false;
             for (let i = 0; i < this.pending.length; i++) {
                 if (this.pending[i].kind === KIND_DETONATE) this.pending[i].live = false;
             }
@@ -2227,6 +2267,7 @@ export class SupernovaWorld {
         if (silent) this.applyPalette(1);
         else {
             const next = this.paletteTarget();
+            this.throwShape(this.aura.fans, this.time, 1.3, next.rim, 8, 2.65);
             const { env } = this;
             env.storm.hit(0.75, this.time);
             env.flash.hit(0.14, this.time);
@@ -2267,7 +2308,13 @@ export class SupernovaWorld {
         const target = this._target;
         for (let i = 0; i < PALETTE_KEYS.length; i++) {
             const key = PALETTE_KEYS[i];
-            for (let c = 0; c < 3; c++) target[key][c] = a[key][c] + (b[key][c] - a[key][c]) * d.blend;
+            // Keep the flame saturated between helium and carbon. A straight blend
+            // takes the entire star through khaki.
+            if (d.blend > 0 && (key.startsWith('star') || key === 'corona')) {
+                hueBlend(a[key], b[key], d.blend, target[key]);
+            } else {
+                for (let c = 0; c < 3; c++) target[key][c] = a[key][c] + (b[key][c] - a[key][c]) * d.blend;
+            }
         }
         return target;
     }
@@ -2658,6 +2705,13 @@ export class SupernovaWorld {
         // How restless the star is: its own slow cycle, and hot play stirs it up.
         this.activity = clamp01(starActivity(t) + level * 0.25 + crit * 0.3);
         u.activity.value = this.activity;
+        // The magnetic poles wander independently of the 80 s colour cycle. Two uneven
+        // beats alternately open a pair of fans and comb the remnant into long wisps.
+        // Both follow the slower surface clock under reduced motion.
+        const pole = this.spin * 1.15 + Math.sin(this.boil * 0.045) * 0.6;
+        const open = smooth(-0.74, 0.85, Math.sin(this.boil * 0.19) + Math.cos(this.boil * 0.071) * 0.52);
+        const shear = Math.sin(this.boil * 0.047) * 0.66 + Math.sin(this.boil * 0.081 + 1.3) * 0.34;
+        u.wind.value.set(Math.cos(pole), Math.sin(pole), open, shear);
         const swelling = starPulse(t) * (this.reducedMotion ? 0 : 1);
         u.coronaGain.value = (0.82 + this.activity * 0.42 + swelling * 0.07 + this.heat * 0.6 + this.surge * 0.6
             + this.pulse * 0.4 + young * 1.5 + level * 0.2 + fever * 0.15 + crit * 0.6 + throb * 0.25
@@ -2669,14 +2723,14 @@ export class SupernovaWorld {
         );
         u.hole.value = gone;
         u.coronaGain.value *= 1 - 0.8 * gone;
-        u.haze.value = (0.5 + this.heat * 0.1 + this.surge * 0.25 + this.pulse * 0.1)
+        u.haze.value = (0.19 + this.heat * 0.1 + this.surge * 0.15 + this.pulse * 0.06)
             * (1 - falling * 0.7 * hushDepth);
         u.skyPulse.value = Math.min(1.2, this.storm * 0.7 + this.surge * 0.5 + fever * 0.2);
         u.pulsar.value.set(
-            newborn >= 0 ? pulsarGain(newborn) * 1.5 + this.rekindle * 0.8 : 0,
+            newborn >= 0 ? (pulsarGain(newborn) * 1.5 + this.rekindle * 0.8) * (1 - gone) : 0,
             this.pulsarPhase,
             13,
-            0,
+            falling * hurry,
         );
         this.writeAura(t, fs);
         const heatTint = clamp01(this.heat * 0.2 + young * 0.6);

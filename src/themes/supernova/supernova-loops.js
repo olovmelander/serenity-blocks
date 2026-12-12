@@ -105,7 +105,9 @@ export function createLoops(u, slots = LOOP_SLOTS) {
         const theta = s.sub(0.5).mul(Math.PI);
         const along = sin(theta);
         const lift = cos(theta);
-        const turn = arc.w.mul(along);
+        // The apex drifts sideways while both feet stay fixed to the rotating disc.
+        const gust = sin(u.boil.mul(0.39).add(misc.w.mul(23.0)).add(along.mul(2.2)));
+        const turn = arc.w.mul(along.add(lift.mul(gust).mul(0.22)));
         const radial = foot.xyz.mul(cos(turn)).add(arc.xyz.mul(sin(turn)));
         return radial.mul(float(1.0).add(reach.mul(lift))).add(third.mul(sin(misc.x).mul(reach).mul(lift)));
     };
@@ -118,7 +120,7 @@ export function createLoops(u, slots = LOOP_SLOTS) {
     const side = normalize(cross(along, world.sub(cameraPosition)).add(vec3(0.0, 1e-6, 0.0)));
     // Thick over the top of the arch, drawn in to a point at each foot.
     const top = cos(s.sub(0.5).mul(Math.PI));
-    const girth = misc.y.mul(u.starR).mul(float(0.7).add(top.mul(1.5))).mul(alive);
+    const girth = misc.y.mul(u.starR).mul(float(0.88).add(top.mul(1.65))).mul(alive);
     const placed = world.add(side.mul(positionGeometry.y).mul(girth));
     material.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(placed, 1.0));
 
@@ -135,16 +137,14 @@ export function createLoops(u, slots = LOOP_SLOTS) {
         const sAlong = clamp(vAlong, 0.0, 1.0);
         // Plasma running along the arch, from one foot toward the other.
         const flow = u.noise(vec3(
-            sAlong.mul(0.9).sub(u.time.mul(0.11)).add(vSeed),
+            sAlong.mul(0.95).sub(u.boil.mul(0.075)).add(vSeed),
             y.mul(0.07).add(vSeed.mul(1.7)),
             vSeed.mul(3.1).add(u.time.mul(0.03)),
         )).toVar();
         const strand = snRidge(flow.r);
         const strands = strand.mul(strand).mul(0.9).add(flow.g.mul(0.5)).add(0.15);
-        // The arch is a braid, not a hoop: three fibres wander across the ribbon's width as they
-        // go, each on a slow field of its own, inside a faint sheath.
         const sway = u.noise(vec3(
-            sAlong.mul(0.5).add(vSeed.mul(1.3)),
+            sAlong.mul(0.37).add(vSeed.mul(1.3)),
             vSeed.mul(2.3),
             u.time.mul(0.03).add(vSeed.mul(5.0)),
         )).toVar();
@@ -152,24 +152,35 @@ export function createLoops(u, slots = LOOP_SLOTS) {
             const off = y.sub(where.sub(0.5).mul(1.9));
             return exp(off.mul(off).mul(tightness).negate());
         };
-        const braid = fibre(sway.r, 70.0).add(fibre(sway.g, 110.0).mul(0.8)).add(fibre(sway.b, 45.0).mul(0.55));
+        // A continuous hot spine and three cooler ropes. Plasma runs up to the summit
+        // as the loop rises and drains to both feet at the end.
+        const bow = sin(sAlong.mul(Math.PI)).toVar();
+        const spine = sway.r.sub(0.5).mul(0.36).add(0.5).toVar();
+        const braid = fibre(spine, 540.0).add(fibre(sway.g, 360.0).mul(0.68))
+            .add(fibre(sway.b, 240.0).mul(0.53)).add(fibre(sway.a, 200.0).mul(0.37));
+        const travel = vLife.mul(float(1.0).sub(vLife)).mul(15.0);
+        const current = sin(bow.mul(16.0).sub(travel.mul(5.0)).add(vSeed.mul(26.0)));
         const within = float(1.0).sub(y.mul(y));
-        const core = braid.add(exp(y.mul(y).mul(-3.0)).mul(0.1)).mul(within.mul(within));
+        const core = braid.add(exp(y.mul(y).mul(-3.0)).mul(0.025)).mul(within.mul(within));
         // At the end the arch rains: its light breaks into beads.
         const rain = smoothstep(0.55, 0.95, vLife);
         const beads = smoothstep(rain.mul(0.75), rain.mul(0.75).add(0.2), flow.b.add(0.12));
         const fade = smoothstep(0.0, 0.05, vLife).mul(float(1.0).sub(smoothstep(0.82, 1.0, vLife)));
         // White where it has just risen, its own colour as it stands, embers as it falls.
         const young = float(1.0).sub(smoothstep(0.0, 0.16, vLife));
-        const tint = mix(mix(vTint, u.starDeep, rain.mul(0.5)), vec3(1.0, 0.96, 0.9), young.mul(0.7));
-        const feet = smoothstep(0.0, 0.05, sAlong).mul(smoothstep(0.0, 0.05, float(1.0).sub(sAlong)));
-        // Brightest where it leaves the surface, thinning over the top.
-        const over = sAlong.mul(float(1.0).sub(sAlong)).mul(4.0);
+        const footHeat = exp(bow.mul(-4.3));
+        const tint = mix(
+            mix(vTint, u.starDeep, rain.mul(0.5)),
+            vec3(1.0, 0.96, 0.9),
+            young.mul(0.38).add(footHeat.mul(0.44)).add(smoothstep(0.71, 1.0, current).mul(0.16)),
+        );
+        const feet = smoothstep(0.0, 0.065, bow);
         const gain = strands.mul(core).mul(beads).mul(fade).mul(feet)
-            .mul(float(1.0).sub(over.mul(over).mul(0.72)))
-            .mul(float(1.9).add(young.mul(3.0)));
+            .mul(float(0.78).add(footHeat.mul(1.4)).add(current.mul(0.22)))
+            .mul(float(2.0).add(young.mul(1.5)));
         const seen = snPastStar(u, vWorld);
-        return vec4(tint.mul(gain).mul(seen).mul(vAlive).mul(u.starGain), 0.0);
+        const lit = mix(tint, u.starHot, fibre(spine, 700.0).mul(0.48));
+        return vec4(lit.mul(gain).mul(seen).mul(vAlive).mul(u.starGain), 0.0);
     })();
 
     const part = snPart('SupernovaLoops', geometry, material, 30);

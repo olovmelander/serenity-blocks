@@ -88,6 +88,7 @@ const auraNow = (world) => ({
     helix: world.u.helix.value.y,
     disc: world.u.disc.value.y,
     crown: world.u.crown.value.y,
+    fans: world.u.fans.value.y,
     plumes: world.u.plumeCount.value,
     wisps: world.u.wisps.value,
 });
@@ -341,15 +342,74 @@ describe('supernova living: an event has a shape of its own', () => {
         const { camera, world } = makeWorld('High', { time: 10 });
         run(world, camera, 2);
         expect(auraNow(world)).toEqual({
-            live: 0, jet: 0, helix: 0, disc: 0, crown: 0, plumes: 0, wisps: 0,
+            live: 0, jet: 0, helix: 0, disc: 0, crown: 0, fans: 0, plumes: 0, wisps: 0,
         });
-        // A lock, and a clear of one or two lines, stay off it too: streams and fronts are theirs.
+        // Locks and single clears only need the streams, impacts and fronts.
         world.onLock({ u: 0.4, rows: [19], color: '#ffaa00' });
-        world.onClear({ rows: bottom(2), lines: 2 });
+        world.onClear({ rows: bottom(1), lines: 1 });
         const peak = auraPeak(world, camera, 2);
         expect(peak).toEqual({
-            live: 0, jet: 0, helix: 0, disc: 0, crown: 0, plumes: 0, wisps: 0,
+            live: 0, jet: 0, helix: 0, disc: 0, crown: 0, fans: 0, plumes: 0, wisps: 0,
         });
+        world.dispose();
+    });
+
+    it('opens paired wings for a double, adds arms on cascades, then opens a full corolla at level up', () => {
+        const { camera, world } = makeWorld('Minimal');
+        world.onClear({ lines: 2 });
+        run(world, camera, ROW_FLIGHT * 0.5);
+        expect(auraNow(world).fans).toBe(0);
+        run(world, camera, 0.5);
+        expect(auraNow(world).fans).toBeGreaterThan(0);
+        expect(world.u.fans.value.z).toBe(2);
+        const extent = world.u.auraExtent.value;
+        expect(extent).toBeGreaterThan(0);
+        for (const cascade of [2, 4, 10]) {
+            world.onClear({ lines: 1, cascade });
+            run(world, camera, 0.6);
+            expect(world.u.fans.value.z).toBe(Math.min(7, 1 + cascade));
+        }
+        run(world, camera, 2);
+        world.levelUp(2);
+        run(world, camera, 0.3);
+        expect(world.u.fans.value.z).toBe(8);
+        expect(world.u.auraExtent.value).toBeGreaterThan(extent);
+        const full = auraNow(world).fans;
+        vi.stubGlobal('window', { settings: { reduceFlashing: true } });
+        run(world, camera, 0.02);
+        expect(auraNow(world).fans).toBeLessThan(full * 0.6);
+        expect(auraNow(world).fans).toBeGreaterThan(0);
+        world.resetSession();
+        run(world, camera, 0.02);
+        expect(auraNow(world).fans).toBe(0);
+        expect(world.u.auraExtent.value).toBe(0);
+        expect(notFinite(world)).toEqual([]);
+        world.dispose();
+    });
+
+    it('crowns perfect clears whether simultaneous, folded into a pending blast or inside rearm', () => {
+        for (const offset of [0, 0.1, 2]) {
+            const { world, camera } = makeWorld('Low');
+            if (offset > 0) {
+                world.onClear({ lines: 4 });
+                run(world, camera, offset);
+            }
+            world.onClear({ lines: 1, perfect: true });
+            expect(auraPeak(world, camera, 1.65).crown).toBeGreaterThan(0.5);
+            expect(world.getState().counts.novas).toBe(1);
+            expect(world.nova.crowned).toBe(false);
+            world.dispose();
+        }
+    });
+
+    it('drops the pending crown if the run ends before detonation', () => {
+        const { world, camera } = makeWorld();
+        world.onClear({
+            lines: 4, perfect: true, twist: true, b2b: true,
+        });
+        world.onGameOver();
+        expect(auraPeak(world, camera, 2).crown).toBe(0);
+        expect(world.nova).toMatchObject({ crowned: false, twist: false, b2b: false });
         world.dispose();
     });
 
@@ -408,10 +468,13 @@ describe('supernova living: an event has a shape of its own', () => {
         world.dispose();
     });
 
-    it('winds a corkscrew for a twist, a short one for a twist that clears nothing', () => {
+    it('keeps a spin close to the star and stretches a twist with lines along both poles', () => {
         const { camera, world } = makeWorld('High');
         world.onSpin();
         const small = auraPeak(world, camera, 0.6);
+        const orbitExtent = world.u.auraExtent.value;
+        expect(world.u.orbit.value).toBe(1);
+        expect(orbitExtent).toBeGreaterThan(0);
         expect(small.helix).toBeGreaterThan(0.1);
         expect(small.jet + small.disc + small.crown + small.plumes).toBe(0);
         const short = world.aura.helix.reach;
@@ -420,6 +483,8 @@ describe('supernova living: an event has a shape of its own', () => {
         world.onClear({ rows: bottom(2), lines: 2, twist: true });
         const big = auraPeak(world, camera, 1.2);
         expect(big.helix).toBeGreaterThan(small.helix * 1.5);
+        expect(world.u.orbit.value).toBe(0);
+        expect(world.u.auraExtent.value).toBeGreaterThan(orbitExtent);
         expect(world.aura.helix.reach).toBeGreaterThan(short * 1.5);
         // In the rim's colour.
         const { rim } = world._palette;
@@ -469,7 +534,7 @@ describe('supernova living: an event has a shape of its own', () => {
         expect(later.wisps).toBeGreaterThan(0.2);
         run(world, camera, 30, 600);
         expect(auraNow(world)).toEqual({
-            live: 0, jet: 0, helix: 0, disc: 0, crown: 0, plumes: 0, wisps: 0,
+            live: 0, jet: 0, helix: 0, disc: 0, crown: 0, fans: 0, plumes: 0, wisps: 0,
         });
         expect(notFinite(world)).toEqual([]);
         world.dispose();
@@ -484,12 +549,24 @@ describe('supernova living: an event has a shape of its own', () => {
         world.onSpin(); // a small turn while the big one is still unwinding
         run(world, camera, 1 / 60, 1);
         expect(world.aura.helix.birth).toBe(birth);
+        expect(world.u.orbit.value).toBe(0);
         expect(world.u.helix.value.y).toBeGreaterThan(before * 0.9);
         world.dispose();
     });
 });
 
 describe('supernova living: the star\'s own eruptions', () => {
+    it('extinguishes an eruption already in flight when the star goes dark', () => {
+        const { camera, world } = makeWorld('High', { time: ERUPT_BEAT + 0.4 });
+        expect(world.u.plumeCount.value).toBeGreaterThan(0);
+        world.onGameOver();
+        run(world, camera, HOLE_FALL + 0.2);
+        expect(world.u.hole.value).toBe(1);
+        expect(world.u.plumeCount.value).toBe(0);
+        expect(world.u.auraExtent.value).toBe(0);
+        world.dispose();
+    });
+
     it('erupts on its own beat when it is restless, and skips its turn when it is quiet', () => {
         // The first beats: find one that falls in a stormy stretch and one in a quiet one.
         const beats = Array.from({ length: 12 }, (_, i) => (i + 1) * ERUPT_BEAT);

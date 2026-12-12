@@ -105,7 +105,14 @@ export function createRing(u, { outer = true } = {}) {
         const pearls = exp(f.mul(f).mul(-90.0)).mul(exp(off.mul(off).mul(-6.0))).mul(grain.a.mul(1.4).add(0.3));
         const gas = mix(u.gasC, u.rim, grain.g).mul(dusty.add(pearls.mul(1.6))).mul(u.ring.x).mul(0.2);
         const flare = mix(u.rim, vec3(1.0), 0.35).mul(band).mul(u.ring.y).mul(float(0.6).add(grain.b));
-        const inner = beadLight.add(gas).add(flare);
+        // The current carried by each hot bead thins out on the way to its neighbours.
+        // Both strands meet at the bead and return to zero at either end of its segment.
+        const arc = sin(f.mul(TAU)).mul(0.86);
+        const left = off.sub(arc);
+        const right = off.add(arc);
+        const bridge = exp(left.mul(left).mul(-22)).add(exp(right.mul(right).mul(-17)));
+        const strand = bridge.mul(cos(f.mul(Math.PI))).mul(bead.w).mul(0.6);
+        const inner = beadLight.add(gas).add(flare).add(mix(bead.rgb, u.rim, 0.25).mul(strand));
 
         // ── The two outer rings: a hairline of old gas each, broken along its length ──
         const far = rr.sub(OUTER_RINGS.radius).div(OUTER_RINGS.width).toVar();

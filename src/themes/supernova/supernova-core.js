@@ -52,7 +52,7 @@ export const STREAM_SEGMENTS = 20;
 /** Prominences standing on the star at once. */
 export const LOOP_SLOTS = 10;
 /** Segments along one prominence. */
-export const LOOP_SEGMENTS = 28;
+export const LOOP_SEGMENTS = 44;
 /** Shock fronts and echoes running out through the nebula at once. */
 export const FRONT_SLOTS = 8;
 /** The fireball of a detonation is this many shells, one inside the other. */
@@ -253,17 +253,17 @@ export function pieceColor(value, fallback = 0xffaa00) {
 export const SUPERNOVA_PALETTES = Object.freeze([
     {
         name: 'hydrogen',
-        starDeep: [1.0, 0.05, 0.03],
-        starMid: [1.0, 0.36, 0.05],
-        starHot: [1.0, 0.82, 0.42],
+        starDeep: [0.81, 0.019, 0.008],
+        starMid: [1.0, 0.21, 0.024],
+        starHot: [1.0, 0.78, 0.26],
         rim: [0.12, 0.5, 1.0],
-        corona: [1.0, 0.5, 0.2],
+        corona: [1.0, 0.33, 0.069],
         gasA: [1.0, 0.09, 0.2],
         gasB: [0.05, 0.7, 0.95],
         gasC: [1.0, 0.6, 0.12],
-        skyA: [0.55, 0.07, 0.32],
-        skyB: [0.05, 0.2, 0.75],
-        void: [0.0036, 0.0014, 0.0078],
+        skyA: [0.37, 0.046, 0.58],
+        skyB: [0.036, 0.19, 0.86],
+        void: [0.001, 0.0007, 0.005],
     },
     {
         name: 'helium',
@@ -391,7 +391,7 @@ export function starAnchors(aspect) {
     const leftRoom = card.x0 * a;
     const topRoom = card.y0;
     const beside = leftRoom >= 0.2 ? 1 : 0;
-    const besideRadius = Math.max(0.045, Math.min(0.095, leftRoom * 0.22));
+    const besideRadius = Math.max(0.045, Math.min(0.118, leftRoom * 0.245));
     const aboveRadius = Math.max(0.028, Math.min(0.05, topRoom * 0.22));
     return {
         x: lerp(0.5, card.x0 * 0.52, beside),
