@@ -16,9 +16,11 @@
  *   level=<n>                rest on level n's hour of the evening and hold it there (without it
  *                            the evening also moves on by itself: an hour every 120 s of `t`)
  *   locks=<n>                before anything else, play n locks (the lilies holding their light)
- *   event=lock|drop|clear|quad|twist|perfect|levelUp|break   fire a gameplay event...
+ *   event=lock|drop|clear|quad|twist|spin|b2b|cascade|perfect|crown|levelUp|break|over
  *   eventAge=<s>             ...and show it <s> seconds later (lines=<n>, row=<r>, u=<0..1>,
  *                            color=<hex>, eventLevel=<n> for levelUp); `break` ends the held combo
+ *   eventAt=<s>              fixed event time for seeks or live play (live default 1s)
+ *   ripe=0..1&brood=<n>       preview progress and a specific butterfly
  *   demo=1                   live only: play a looping gameplay script
  *   parts=sky,lake,...       draw only these parts
  *   falseColor=1             post debug view: band the pre-tone-map max channel
@@ -159,8 +161,10 @@ export function create({
     const freeCam = (params.get('cam') || '').split(',').map(Number);
     const hasFreeCam = freeCam.length >= 6 && freeCam.every((v) => Number.isFinite(v));
     const camTarget = new THREE.Vector3();
+    let lastSeek = null;
     const size = new THREE.Vector2(1, 1);
     const syncViewport = () => {
+        lastSeek = null;
         const aspect = window.innerWidth / Math.max(1, window.innerHeight);
         camera.aspect = aspect;
         camera.updateProjectionMatrix();
@@ -210,7 +214,7 @@ export function create({
     };
 
     const eventName = params.get('event');
-    const eventAge = num(params, 'eventAge', 0.4);
+    const eventAt = num(params, 'eventAt', NaN);
     const holdCombo = Math.max(0, Math.round(num(params, 'combo', 0)));
     const level = Math.max(1, Math.round(num(params, 'level', 1)));
     const warmLocks = Math.max(0, Math.round(num(params, 'locks', 0)));
@@ -232,17 +236,26 @@ export function create({
         else if (eventName === 'perfect') world.onClear({ rows: bottom(4), lines: 4, perfect: true });
         else if (eventName === 'levelUp') world.levelUp(num(params, 'eventLevel', level + 1));
         else if (eventName === 'break') world.onCombo(0);
+        else if (eventName === 'spin') world.onSpin();
+        else if (eventName === 'b2b') world.backToBack(world.time);
+        else if (eventName === 'cascade') world.onClear({ lines, cascade: 3 });
+        else if (eventName === 'crown') world.onCrown();
+        else if (eventName === 'over') world.onGameOver();
     };
 
     const seekTo = (time) => {
-        const lead = (eventName ? eventAge : 0) + 9 + warmLocks * 0.5;
+        const eventStart = Number.isFinite(eventAt) ? eventAt : time - num(params, 'eventAge', 0.4);
+        const fire = eventName && time >= eventStart;
+        const lead = (fire ? time - eventStart : 0) + 9 + warmLocks * 0.5;
         const start = Math.max(0, time - lead);
         world.seek(start);
+        world.cycle.preview(num(params, 'brood'), num(params, 'ripe'));
         if (level > 1) world.levelUp(level, { silent: true });
         frame(start, 0);
         // Locks played before the event: the lilies holding their light.
         let cursor = start;
-        for (let i = 0; i < warmLocks; i++) {
+        const eventTime = fire ? Math.max(eventStart, start) : time;
+        for (let i = 0; i < warmLocks && cursor + 0.5 <= eventTime; i++) {
             const at = start + 0.5 + i * 0.5;
             stepTo(cursor, at, 0.1);
             cursor = at;
@@ -254,9 +267,8 @@ export function create({
             });
         }
         // The chain is built one clear at a time, so the wings arrive the way they do in play.
-        const eventTime = eventName ? time - eventAge : time;
         if (holdCombo > 0) {
-            const span = Math.min(6, Math.max(0.4, eventTime - cursor - 2.5));
+            const span = Math.min(6, eventTime - cursor, Math.max(0.4, eventTime - cursor - 2.5));
             for (let n = 1; n <= holdCombo; n++) {
                 const at = cursor + span / holdCombo;
                 stepTo(cursor, at, 0.05);
@@ -265,7 +277,7 @@ export function create({
             }
         }
         if (eventTime > cursor) stepTo(cursor, eventTime, 0.05);
-        if (eventName) {
+        if (fire) {
             fireEvent();
             stepTo(eventTime, time, 1 / 120);
         }
@@ -274,6 +286,8 @@ export function create({
     };
 
     const demo = params.get('demo') === '1';
+    let liveStart = true;
+    let played = false;
     let demoCursor = 0;
     let demoLoop = -1;
     let demoPiece = 0;
@@ -308,12 +322,33 @@ export function create({
             world.updateCamera(cam, sim(time, 0));
         },
         update(time, dt) {
+            lastSeek = null;
+            if (liveStart) {
+                world.cycle.preview(num(params, 'brood'), num(params, 'ripe'));
+                if (level > 1) world.levelUp(level, { silent: true });
+                liveStart = false;
+            }
             if (demo) runDemo(time);
             frame(time, dt);
+            // On a cold start compiling the sky can take several seconds.
+            // Date the cue on this frame so the opening never skips ahead.
+            if (!played && eventName && time >= (Number.isFinite(eventAt) ? eventAt : 1)) {
+                fireEvent();
+                played = true;
+            }
             pushPost(time);
         },
         seek(time) {
+            // A fixed capture can be redrawn indefinitely. Reapply the camera
+            // after the playground's camera pass without replaying the flight.
+            if (time === lastSeek) {
+                frame(time, 0);
+                return;
+            }
             seekTo(time);
+            liveStart = false;
+            played = Boolean(eventName) && (!Number.isFinite(eventAt) || time >= eventAt);
+            lastSeek = time;
         },
         render() {
             if (post) post.render();

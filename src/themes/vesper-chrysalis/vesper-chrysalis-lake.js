@@ -51,7 +51,6 @@ import {
     SWELL_SPEED,
     EYE,
     TAU,
-    VESPER_DIR,
     GLOW_DIR,
     vcBackdrop,
     vcBell,
@@ -163,6 +162,7 @@ export function createLake(u, opts = {}) {
             if (near) fine.addAssign(add);
             else slope.addAssign(add);
         });
+        slope.mulAssign(float(1).sub(u.weather.z.mul(0.26)));
         if (glitter) {
             const w3 = u.noise(st.mul(0.71).add(vec2(u.drift.mul(0.027), u.drift.mul(0.019))));
             fine.addAssign(w3.rg.sub(0.5).mul(ruffle.mul(0.3).add(0.04)));
@@ -296,7 +296,7 @@ export function createLake(u, opts = {}) {
         // its facet turns.
         const Rf = reflect(V, normalize(vec3(slope.x.negate(), 0.55, slope.y.negate()))).toVar();
         const toGlow = clamp(dot(Rf, vec3(GLOW_DIR[0], GLOW_DIR[1], GLOW_DIR[2])), 0.0, 1.0);
-        const toStar = clamp(dot(Rf, vec3(VESPER_DIR[0], VESPER_DIR[1], VESPER_DIR[2])), 0.0, 1.0);
+        const toStar = clamp(dot(Rf, u.starDir), 0.0, 1.0);
         const toHeart = clamp(dot(Rf, normalize(u.relicHeart.sub(p))), 0.0, 1.0);
         const h4 = toHeart.mul(toHeart).mul(toHeart).mul(toHeart);
         const h16 = h4.mul(h4).mul(h4).mul(h4);
@@ -325,11 +325,28 @@ export function createLake(u, opts = {}) {
             .add(vec3(1.0, 0.93, 0.82).mul(sparks.mul(step(h.z, starPath.mul(0.9))).mul(3.0).add(starPath.mul(0.04))))
             // …and the chrysalis its own, in whatever colour it burns.
             .add(mix(u.core, u.fed.rgb, u.fed.w.mul(0.7)).mul(sparks.mul(step(h.z, heartPath.mul(0.55))).mul(2.2).add(heartPath.mul(0.05)))
-                .mul(u.wake.mul(1.6).add(0.2)).mul(open))
+                .mul(u.wake.mul(1.6).add(0.2)).mul(open)
+                .mul(float(1).sub(u.hatch.y)))
             // A gust's ruffled water glitters with the sky it breaks up.
             .add(mirror.mul(sparks).mul(step(h.z, gust.mul(0.5))).mul(1.4))
             .mul(u.breath);
         col.addAssign(glints);
+        If(u.clearBeat.z.greaterThan(0), () => {
+            // Nested curves of coloured scales travel out under the cascade.
+            const delay = u.time.sub(u.clearBeat.x).sub(length(p.xz.sub(u.relicHeart.xz)).mul(0.018));
+            const wake = vcBell(delay.sub(0.68).div(0.48)).mul(u.clearBeat.w);
+            const crest = sin(delay.mul(23)).mul(0.5).add(0.5);
+            col.addAssign(mix(u.jewel, u.silk, crest).mul(crest).mul(wake).mul(sparks.add(0.072)));
+        });
+        // A pool of spangled light travels with the animal, even on tiers
+        // without the planar reflection. Short ripples pick out each stroke.
+        If(u.airborne.greaterThan(0.001), () => {
+            const toWing = normalize(u.butterfly.xyz.sub(p));
+            const reflected = clamp(dot(Rf, toWing), 0, 1);
+            const reach = pow(reflected, 72).mul(u.airborne).mul(open).toVar();
+            const flare = sparks.mul(step(h.z, reach.mul(0.69))).mul(2.5);
+            col.addAssign(mix(u.silk, u.jewel, h.x).mul(flare.add(reach.mul(0.102))));
+        });
 
         // ── Gameplay light riding the water itself ──
         col.addAssign(ringLight.mul(1.1).add(swellLight.mul(0.9)).add(whirlLight.mul(0.8)).add(lotusLight)

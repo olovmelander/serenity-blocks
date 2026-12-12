@@ -535,7 +535,10 @@ describe('vesper world: build', () => {
         const place = (list, pattern) => list.findIndex((name) => pattern.test(name));
         // The sky is the last of the solid draws: its shader runs only where sky shows.
         expect(place(order.solid, /Sky/)).toBe(order.solid.length - 1);
-        expect(place(order.solid, /Shell/)).toBeLessThan(place(order.solid, /Lake/));
+        expect(place(order.solid, /Imago/)).toBeGreaterThanOrEqual(0);
+        expect(place(order.solid, /Imago/)).toBeLessThan(place(order.solid, /Lake/));
+        expect(place(order.blended, /Shell/)).toBeGreaterThan(place(order.blended, /Pad/));
+        expect(place(order.blended, /Shell/)).toBeLessThan(place(order.blended, /Halo/));
         // The pads lie on the water under every light; the blades leaving the card are over everything.
         expect(place(order.blended, /Blooms|Pad/)).toBe(0);
         expect(place(order.blended, /Blades/)).toBe(order.blended.length - 1);

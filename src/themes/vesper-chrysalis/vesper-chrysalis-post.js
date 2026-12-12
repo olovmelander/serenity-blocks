@@ -220,7 +220,7 @@ export class VesperPost {
             const ring = vcBell(reach.sub(this.uPrism.x).div(0.085)).mul(this.uPrism.y).toVar();
             if (look.fringe) {
                 const r2 = fromCentre.dot(fromCentre);
-                const fringe = r2.mul(0.005).add(this.uKick.mul(0.005)).mul(float(1.0).sub(calm));
+                const fringe = r2.mul(0.0016).add(this.uKick.mul(0.0028)).mul(float(1.0).sub(calm));
                 const split = fromCentre.mul(fringe)
                     .add(fromHeart.div(max(reach, 1e-3)).mul(ring.mul(0.02)).div(vec2(this.uAspect, 1.0)))
                     .toVar();
@@ -238,8 +238,8 @@ export class VesperPost {
 
             // What shows through the card is soft-clipped (hue-preserving).
             const m = max(vcMax3(S), 1e-5);
-            const clipped = S.mul(min(m, float(0.22).add(m.mul(0.2))).div(m));
-            S.assign(mix(S, clipped, calm.mul(0.9)));
+            const clipped = S.mul(min(m, float(0.14).add(m.mul(0.12))).div(m));
+            S.assign(mix(S, clipped, calm.mul(0.97)));
 
             // ── Bloom and heart shafts ──
             const glare = vec3(0.0).toVar();
@@ -264,7 +264,10 @@ export class VesperPost {
                 }
                 glare.mulAssign(float(1.0).sub(calm.mul(0.86)));
             }
-            const H = S.add(glare);
+            // Preserve the dark centres of eyespots and flower shadows in a
+            // bright brood. Let the glow spread freely through the sky.
+            const limit = float(1).add(vcMax3(glare).mul(1.8));
+            const H = S.add(glare.div(limit));
 
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.35)));

@@ -279,7 +279,7 @@ describe('vesper chrysalis meshes: the chrysalis', () => {
         part.dispose();
     });
 
-    it('is drawn single-sided with its halo behind it, both in node materials', () => {
+    it('shows both sides of the open glass with a halo behind it', () => {
         const part = createChrysalis(uniforms());
         const meshes = [];
         part.mesh.traverse((object) => { if (object.isMesh) meshes.push(object); });
@@ -289,9 +289,10 @@ describe('vesper chrysalis meshes: the chrysalis', () => {
         expect(meshes).toEqual(expect.arrayContaining([shell, halo]));
         expect(shell.geometry).toBe(part.geometry);
         expect(shell.material).toBe(part.material);
-        // Single-sided: which is why its winding matters.
-        expect(shell.material.side).toBe(THREE.FrontSide);
-        expect(shell.material.transparent).toBe(false);
+        // The folds inside and the far side of the opened valves must remain visible.
+        expect(shell.material.side).toBe(THREE.DoubleSide);
+        expect(shell.material.transparent).toBe(true);
+        expect(shell.material.depthWrite).toBe(false);
         // The halo is a sheet of light behind the body, as seen from the viewer.
         expect(halo.material.transparent).toBe(true);
         expect(halo.material.depthWrite).toBe(false);

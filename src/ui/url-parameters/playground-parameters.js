@@ -1407,7 +1407,8 @@ export const PLAYGROUND_URL_PARAMETERS = [
             + 'drop, clear, quad, twist, perfect, levelUp; Void Ember: lock, drop, clear, quad, twist, '
             + 'spin, perfect, crown, levelUp, over; Supernova: lock, drop, clear, quad, twist, spin, b2b, '
             + 'perfect, crown, break, levelUp, over; Vesper Chrysalis: lock, drop, clear, quad, '
-            + 'twist, perfect, levelUp, break; Stillwater and Moonlit Greenhouse: lock, drop, clear, '
+            + 'twist, spin, b2b, cascade, perfect, crown, levelUp, break, over; '
+            + 'Stillwater and Moonlit Greenhouse: lock, drop, clear, '
             + 'quad, twist, perfect, levelUp, break); cue names are case-sensitive in most effects. '
             + 'Waves accepts lock, drop, clear, quad, twist, spin, b2b, cascade, perfect, levelUp, incoming, '
             + 'outgoing, counter, topout, respawn, round, goal, victory and end. Set lines to choose a clear size. '
@@ -1565,6 +1566,39 @@ export const PLAYGROUND_URL_PARAMETERS = [
             'src/playground/effects/winter.effect.js',
             'src/playground/effects/wolfhour.effect.js',
         ],
+    },
+    {
+        name: 'eventAt',
+        category: 'Playground',
+        scope: 'playground.html — vesper-chrysalis',
+        description: 'Set the time of a Vesper event so the same hatch can be viewed at successive times.',
+        values: 'Nonnegative seconds.',
+        defaultValue: 'One second in live playback. Fixed captures use eventAge.',
+        example: 'effect=vesper-chrysalis&event=perfect&eventAt=20&t=25',
+        notes: 'Use event=crown to preview the delayed Clean canvas after a cascade.',
+        sources: ['src/playground/effects/vesper-chrysalis.effect.js'],
+    },
+    {
+        name: 'brood',
+        category: 'Playground',
+        scope: 'playground.html — vesper-chrysalis',
+        description: 'Choose a generation of butterflies with repeatable markings and colours.',
+        values: 'Nonnegative integer.',
+        defaultValue: '0',
+        example: 'effect=vesper-chrysalis&event=crown&eventAge=5&brood=2&t=20',
+        notes: 'Each new shell advances this number.',
+        sources: ['src/playground/effects/vesper-chrysalis.effect.js'],
+    },
+    {
+        name: 'ripe',
+        category: 'Playground',
+        scope: 'playground.html — vesper-chrysalis',
+        description: 'Set the starting maturity of the shell for a preview.',
+        values: '0–1',
+        defaultValue: '0',
+        example: 'effect=vesper-chrysalis&ripe=0.8&t=15',
+        notes: 'Locks, clears and combos add to this progress.',
+        sources: ['src/playground/effects/vesper-chrysalis.effect.js'],
     },
     {
         name: 'eventLevel',

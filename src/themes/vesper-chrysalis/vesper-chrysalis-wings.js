@@ -301,7 +301,9 @@ export function createWings(u, opts = {}) {
         light.assign(light.mul(keep).add(hot.mul(ember).mul(2.4)));
         alpha.mulAssign(keep);
 
-        return vec4(light.mul(u.breath), clamp(alpha, 0.0, 0.9));
+        // The luminous foretelling gives way to the animal itself.
+        const veilFade = float(1).sub(u.hatch.y).mul(u.shellPhase.z);
+        return vec4(light.mul(u.breath), clamp(alpha, 0.0, 0.9)).mul(veilFade);
     });
 
     material.colorNode = vec4(0.0, 0.0, 0.0, 1.0);

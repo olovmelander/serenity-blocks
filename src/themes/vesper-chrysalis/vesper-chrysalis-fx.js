@@ -622,7 +622,7 @@ export function createFireflies(u, count) {
         // In the whirl and in a scatter it is a streak: the quad is drawn out along its way.
         const fast = clamp(drawn.add(push.mul(0.1)), 0.0, 1.0);
         vStreak.assign(vec2(fast, 0.0));
-        const size = float(0.27).mul(dist.div(20.0).pow(0.5));
+        const size = float(0.29).mul(dist.div(20.0).pow(0.5)).mul(s.mul(0.72).add(0.67));
         const q = positionGeometry.xy.mul(size).mul(vec2(fast.mul(2.2).add(1.0), 1.0));
         return cameraProjectionMatrix.mul(vec4(view.x.add(q.x), view.y.add(q.y), view.z, 1.0));
     })();
@@ -631,7 +631,8 @@ export function createFireflies(u, count) {
         const d = length(q);
         const edge = float(1.0).sub(smoothstep(0.75, 1.0, d));
         const shape = exp(d.mul(d).mul(-14.0)).mul(2.6).add(exp(d.mul(-5.0)).mul(0.3)).mul(edge);
-        const hue = mix(u.core, u.crystal, fract(vSeed.mul(7.0)).mul(0.5)).add(vec3(0.12, 0.14, 0.02));
+        const warm = mix(vec3(1.35, 0.52, 0.065), vec3(1.24, 0.93, 0.39), fract(vSeed.mul(7.0)));
+        const hue = mix(warm, u.silk, u.hatch.y.mul(0.38)).add(u.core.mul(0.12));
         return vec4(hue.mul(shape).mul(vGlow).mul(u.breath).mul(float(1.0).sub(vStreak.x.mul(0.35))), 0.0);
     })();
     mesh.material = material;

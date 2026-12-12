@@ -65,7 +65,7 @@ export const ODYSSEY_THEME_PASSAGE_PALETTES = Object.freeze({
     'thermal-bloom': ['#dcc897', '#ad672d', '#c2935d', '#4f3426', 0.45],
     tornado: ['#febb61', '#b58140', '#d69b4f', '#523b2e', 0.43],
     'verdant-hills': ['#d7d9dc', '#43803a', '#99adcb', '#2e4d20', 0.57],
-    'vesper-chrysalis': ['#fbd3c4', '#e4737f', '#fca36f', '#803f58', 0.55],
+    'vesper-chrysalis': ['#e1c9c8', '#9f56aa', '#4da2c9', '#3a2e63', 0.44],
     'void-ember': ['#f4a734', '#c24f08', '#d8761c', '#400303', 0.28],
     'voltage-storm': ['#cedcff', '#3b5893', '#7d94c4', '#0c1c4b', 0.31],
     waves: ['#e8dbde', '#e59c80', '#679797', '#676466', 0.62],

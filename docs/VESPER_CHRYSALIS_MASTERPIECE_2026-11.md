@@ -1,5 +1,10 @@
 # Vesper Chrysalis: the jewel and the living lake (2026-11-16)
 
+**December 2026 update.** [The first flight](vesper-chrysalis-masterpiece/first-flight.md)
+covers the new Blender rig, the repeatable life cycle, event and landscape changes,
+and measured performance. The wings that follow a combo now foreshadow the living
+swallowtail. The November notes below preserve the earlier design.
+
 **A record.** The owner asked for Vesper Chrysalis to be audited and lifted until it is one of the
 most stunning themes in the game: a jewel-like chrysalis that glows from within and feels alive,
 richer light in the sky, crystals that refract and glint, a lake with convincing reflections and

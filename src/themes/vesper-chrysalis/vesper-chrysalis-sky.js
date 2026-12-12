@@ -98,7 +98,7 @@ export function createMeteors(u) {
         const px = along.mul(2.6).add(0.5).mul(u.viewport.y.div(1080.0));
         const off = side.mul(positionGeometry.y.mul(2.0)).mul(px).div(u.viewport).mul(c0.w)
             .mul(live);
-        vGain.assign(live.mul(sin(x.mul(Math.PI)).pow(0.6)).mul(uTint.element(slot).w));
+        vGain.assign(live.mul(max(sin(x.mul(Math.PI)), 0).pow(0.6)).mul(uTint.element(slot).w));
         return vec4(c0.xy.add(off), c0.z, c0.w);
     })();
     material.outputNode = Fn(() => {

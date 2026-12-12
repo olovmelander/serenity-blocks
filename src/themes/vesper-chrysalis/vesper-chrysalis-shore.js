@@ -296,7 +296,7 @@ export function createSpires(u, spires, opts = {}) {
         // A cold light of its own, gathered at the foot and breathing.
         const breathe = sin(u.drift.mul(0.5).add(seed.mul(40.0))).mul(0.25).add(0.75);
         const own = u.crystal.mul(exp(h.mul(-3.2)).mul(0.8).add(rim.mul(rim).mul(0.22))).mul(breathe)
-            .mul(u.power.mul(0.9).add(0.5));
+            .mul(u.power.mul(0.9).add(0.41));
         // What runs down the silk leaves from here: the stand on that side lights from the foot up.
         const run = vec3(0.0).toVar();
         for (let i = 0; i < THREAD_PULSES; i++) {
@@ -317,8 +317,25 @@ export function createSpires(u, spires, opts = {}) {
         const catching = clamp(vcLuma(mirrored).mul(6.0).add(facing.mul(0.5)), 0.0, 1.0);
         const glint = hairline.mul(catching.mul(0.7).add(0.3)).mul(mirrored.mul(1.1).add(u.glow.mul(0.3)).add(u.crystal.mul(0.05)))
             .mul(u.breath.mul(0.5).add(0.5));
+        // Two minerals share the shore. Inclusions grow in plates across
+        // the point, while the reflected evening still travels down its sides.
+        const zoning = sin(h.mul(39).add(across.mul(2)).add(seed.mul(17)).add(grain.g.mul(2)));
+        const amethyst = mix(vec3(0.47, 0.21, 0.94), vec3(0.14, 0.78, 1.08), seed);
+        const pigment = mix(amethyst, u.crystal, h.mul(0.55));
+        const veil = smoothstep(0.45, 0.71, grain.a).mul(smoothstep(0.16, 0.73, h));
+        const frost = vcBell(zoning.sub(0.88).div(0.14)).mul(veil).mul(0.19);
+        const wave = vcBell(h.sub(u.shellPhase.x).div(0.083)).mul(u.shellPhase.x)
+            .mul(float(1).sub(u.hatch.y));
+        // A double is answered by a pair of arpeggios, one from each shore.
+        const second = step(1.5, u.clearBeat.y).sub(step(2.5, u.clearBeat.y));
+        const rise = u.time.sub(u.clearBeat.x).sub(step(0, positionWorld.x).mul(0.42))
+            .sub(h.mul(0.87)).sub(seed.mul(0.22));
+        const runUp = vcBell(rise.div(0.087)).mul(second).mul(u.clearBeat.w);
+        const caustic = mix(u.silk, u.jewel, seed).mul(frost.add(wave.mul(0.42)).add(veil.mul(0.06)))
+            .add(mix(u.crystal, u.silk, h).mul(runUp).mul(1.15));
         const col = mirrored.add(lamps).mul(fres)
-            .add(through.add(rainbow).mul(float(1.0).sub(fres)))
+            .add(through.mul(pigment.mul(0.67).add(0.32)).add(rainbow).mul(float(1.0).sub(fres)))
+            .add(caustic.mul(u.breath))
             .add(body)
             .add(afterglow)
             .add(light)
@@ -364,7 +381,7 @@ export function createReeds(u, count) {
         const side = i % 2 === 0 ? -1 : 1;
         // Clumps hard against the bottom corners.
         const clump = Math.floor(rand() * 3);
-        const cx = side * (4.6 + clump * 2.2 + rand() * 1.8);
+        const cx = side * (4.4 + clump * 2.05 + rand() * 1.86);
         const cz = -(6.0 + clump * 2.4 + rand() * 2.6);
         const mace = rand() < 0.22;
         base.set([cx + (rand() - 0.5) * 1.6, cz + (rand() - 0.5) * 1.6, mace ? 2.3 + rand() * 1.1 : 1.2 + rand() * 1.9, rand()], i * 4);
@@ -417,7 +434,11 @@ export function createReeds(u, count) {
         const blade = mix(u.range.mul(0.5), u.range.add(sky.mul(0.1)), smoothstep(0.2, 1.0, t));
         const lined = smoothstep(0.35, 1.0, across).mul(smoothstep(0.1, 0.6, t)).mul(0.3);
         const rib = vcBell(across.div(0.25)).mul(0.04);
-        const leafCol = blade.add(u.glow.mul(lined)).add(sky.mul(rib));
+        const dew = vcBell(t.sub(vKind.y.mul(0.33).add(0.57)).div(0.018))
+            .mul(vcBell(across.sub(0.55).div(0.34))).mul(u.weather.w);
+        const tip = vcBell(t.sub(0.85).div(0.15)).mul(u.weather.z);
+        const leafCol = blade.add(u.glow.mul(lined).mul(tip.add(0.66))).add(sky.mul(rib))
+            .add(u.glow.mul(dew).mul(0.88)).add(vec3(0.003, 0.012, 0.019).mul(t));
         // The head: a dark velvet that holds a warm edge.
         const onHead = smoothstep(0.66, 0.7, t).mul(float(1.0).sub(smoothstep(0.9, 0.93, t)));
         const velvet = vec3(0.06, 0.035, 0.03).mul(sky.mul(1.5).add(0.3)).add(u.glow.mul(smoothstep(0.2, 1.0, across)).mul(0.22));
