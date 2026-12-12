@@ -8,9 +8,9 @@
  *   onLock   a mote in the piece's colour leaves the card's edge at the piece's height and
  *            eases up to the constellation that is being drawn, where it settles as a STAR of
  *            that colour; under the piece's column a ring of the same colour runs out over
- *            the lake. A hard drop is brighter and wider and jolts the lens.
- *   onClear  the figure's LINES are drawn, two for every row, and one shooting star per row
- *            crosses the sky. Four lines or a perfect clear finish the figure at once and send
+ *            the lake. A hard drop also throws up a spray and jolts the lens.
+ *   onClear  the figure's lines appear in pairs, accompanied by a shooting star, two crossing
+ *            meteors or an earthgrazer. Four lines or a perfect clear finish the figure and send
  *            a fireball over the whole sky: it lights the air and the lake and leaves a train.
  *            A twist whirls the sky. A finished figure flares, stays, and turns with the sky.
  *   onCombo  the chain is the exposure: the shutter opens, every star draws a trail round the
@@ -104,6 +104,8 @@ import { TRAIN_LIFE, createFx } from './starlight-fx.js';
 import {
     boardFor, boardPoint, cardUnion, fallbackLayout,
 } from './starlight-composition.js';
+import { StarlightSparks } from './starlight-sparks.js';
+import { createRange } from './starlight-range.js';
 import { flashScale } from '../../utils/photosensitivity.js';
 
 export const REST_RIG = Object.freeze({
@@ -150,7 +152,7 @@ const PLAYED = 6;
 /** A back-to-back's answer: a pair of amber shooting stars side by side. */
 const TWIN_RGB = Object.freeze([1.0, 0.62, 0.2]);
 /** How far apart the pair runs, radians. */
-const TWIN_GAP = 0.014;
+const TWIN_GAP = 0.025;
 /** Each cascade wave past the first whirls the sky this much further than the last. */
 const CASCADE_SWING = 3 * DEG;
 /** Seconds between satellites drifting over (least, most), and the share that are the bright station. */
@@ -306,6 +308,8 @@ export class StarlightWorld {
     resetState(time) {
         this.time = time;
         this.rand = mulberry32(20261011);
+        this.sparks?.reset();
+        this.u.crown.value.set(0, 1, 0, -1000);
         this.combo = 0;
         this.shutter = 0;
         this.shutterTarget = 0;
@@ -394,11 +398,15 @@ export class StarlightWorld {
         const { u, tier } = this;
         ({ noise: this.noiseData, catalog: this.catalog } = sessionBakes(tier.stars));
         this.noise = createNoiseTexture(this.noiseData);
+        this.range = createRange();
+        u.range = this.range.map;
         this.sky = createSky({ u, noise: this.noise, tier });
         this.stars = createStars({
             u, noise: this.noise, tier, catalog: this.catalog,
         });
         this.fx = createFx({ u, noise: this.noise, tier });
+        this.sparks = new StarlightSparks(u, tier);
+        this.fx.streaks.add(this.sparks.mesh);
         this.cometPart = createComet({ u, noise: this.noise, tier });
         this.spiralPart = createSpirals({ u, noise: this.noise, tier });
         this.addPart('sky', this.sky.object);
@@ -441,6 +449,7 @@ export class StarlightWorld {
     }
 
     setReducedMotion(reduced) {
+        if (reduced && !this.reduced) this.sparks?.reset();
         this.reduced = reduced === true;
     }
 
@@ -453,6 +462,9 @@ export class StarlightWorld {
 
     /** A new run: the figures fade, the shutter closes, the light eases back to deep night. */
     resetSession() {
+        this.overAt = -1000;
+        this.u.crown.value.set(0, 1, 0, -1000);
+        this.sparks?.reset();
         this.combo = 0;
         this.shutterTarget = 0;
         this.level = 1;
@@ -690,7 +702,9 @@ export class StarlightWorld {
      * colour unless given one, `pace` times as fast, and with a `twin` running beside it that far
      * apart (radians) when asked.
      */
-    meteor(power = 1, { rgb = null, pace = 1, twin = 0 } = {}) {
+    meteor(power = 1, {
+        rgb = null, pace = 1, twin = 0, silver = false,
+    } = {}) {
         const layout = this.layoutNow();
         const card = cardUnion(layout);
         const { hud } = layout;
@@ -723,7 +737,7 @@ export class StarlightWorld {
             to[0] = from[0] * c + tx * s;
             to[1] = from[1] * c + ty * s;
             to[2] = from[2] * c + tz * s;
-            if (to[1] > 0.07) break;
+            if (to[1] > 0.146) break;
             run *= 0.65;
         }
         const colour = rgb || this._palette.meteor || DEFAULT_SPARK;
@@ -736,9 +750,15 @@ export class StarlightWorld {
             width: 3.0 + this.rand() * 1.5,
             life: 0.3,
         };
+        if (silver || twin > 0) {
+            shape.tail = 0.72;
+            shape.width *= 1.25;
+            shape.duration *= 1.28;
+            if (!this.reduced) this.sparks.trail(from, to, this.time, shape.duration, colour, twin ? 65 : 28);
+        }
         this.streak(from, to, shape);
         if (twin > 0) {
-            // Its twin: the same path moved across it, side by side all the way.
+            // Offset the amber companion, then bow its flight away from the first tail.
             let nx = from[1] * to[2] - from[2] * to[1];
             let ny = from[2] * to[0] - from[0] * to[2];
             let nz = from[0] * to[1] - from[1] * to[0];
@@ -751,7 +771,9 @@ export class StarlightWorld {
                 const n = Math.hypot(out[0], out[1], out[2]);
                 return [out[0] / n, out[1] / n, out[2] / n];
             };
-            this.streak(shift(from), shift(to), shape);
+            this.streak(shift(from), shift(to), {
+                ...shape, rgb: [1, 0.36, 0.075], power: shape.power * 1.28, bow: -twin * 1.6,
+            });
         }
     }
 
@@ -836,8 +858,8 @@ export class StarlightWorld {
         const leftward = this.rand() < 0.5;
         const a = this.screenRay(leftward ? 0.97 : 0.03, 0.05, this._ray);
         const from = [a.x, a.y, a.z];
-        const b = this.screenRay(leftward ? 0.06 : 0.94, 0.5, this._ray);
-        const to = [b.x, Math.max(b.y, 0.09), b.z];
+        const b = this.screenRay(leftward ? 0.088 : 0.912, 0.464, this._ray);
+        const to = [b.x, Math.max(b.y, 0.206), b.z];
         const n = Math.hypot(to[0], to[1], to[2]);
         to[0] /= n;
         to[1] /= n;
@@ -848,6 +870,7 @@ export class StarlightWorld {
         const index = this.streak(from, to, {
             kind: STREAK.fireball, duration, rgb: colour, power: 5.6 * power, tail: 0.2, width: 16, life: 0.3,
         });
+        if (!this.reduced) this.sparks.trail(from, to, this.time, duration, colour, 178);
         ball.streak = index;
         ball.streakEnd = this.streakEnds[index];
         // It sheds pieces: three small ones on almost its own path, each dying sooner.
@@ -1152,6 +1175,7 @@ export class StarlightWorld {
             life: 0.05,
         });
         const arrival = this.time + flight;
+        if (!this.reduced) this.sparks.burst(to, arrival, rgb, hard ? 0.036 : 0.018, hard ? 22 : 10);
         const gain = hard ? 1.12 : 1;
         if (revisit) {
             // A star already lit keeps shining in its old colour until the mote arrives, then
@@ -1193,9 +1217,45 @@ export class StarlightWorld {
                 speed: 3.2, life: 2.6, strength: 0.85 * ring, width: 0.7 * (1 + 0.3 * pace),
             });
         if (hard) {
+            if (!this.reduced) this.sparks.splash(footX, footZ, this.time, rgb, 1 + pace * 0.35, 54);
             this.shake = Math.max(this.shake, 0.0028);
             this.kick = Math.max(this.kick, 0.45);
         }
+    }
+
+    /** In portrait a board can leave only a few pixels of sky on either
+     * side. Fit the event in the space above the queue, clear of the menu. */
+    highSky(layout, card, right) {
+        if (this.aspect >= 0.95) return null;
+        if (!layout.cardCount) return { x: 0.43, y: 0.27, scale: Math.min(1, this.aspect * 2) };
+        if (Math.max(1 - right, card.x0) * this.aspect >= 0.22 || !(card.y0 > 0.038)) return null;
+        return { x: 0.39, y: card.y0 * 0.51, scale: clamp(card.y0 * 2.58, 0.14, 0.9) };
+    }
+
+    /** Two tails cross in free sky and throw off a spark where they meet. */
+    crossing(power, pace) {
+        const layout = this.layoutNow();
+        const card = cardUnion(layout) || { x0: 0.4, x1: 0.6 };
+        const gap = Math.max(card.x1, layout.hud?.x1 ?? 0);
+        const left = 1 - gap < 0.18 || this.rand() < 0.48;
+        const span = left ? card.x0 : 1 - gap;
+        const top = this.highSky(layout, card, gap);
+        const x = top?.x ?? (left ? span * 0.49 : gap + span * 0.51);
+        const dx = top ? 0.16 : Math.min(0.083, span * 0.34);
+        const dy = 0.126 * (top?.scale ?? 1);
+        const y = top?.y ?? (0.22 + this.rand() * 0.085);
+        const duration = 0.84 / pace;
+        const centre = this.screenRay(x, y).toArray();
+        for (const sign of [-1, 1]) {
+            const from = this.screenRay(x + sign * dx, y - dy).toArray();
+            const to = this.screenRay(x - sign * dx, y + dy).toArray();
+            const colour = sign < 0 ? [0.2, 0.72, 1] : [1, 0.27, 0.42];
+            this.streak(from, to, {
+                rgb: colour, power: 1.74 * power, duration, tail: 0.78, width: 4.4,
+            });
+            if (!this.reduced) this.sparks.trail(from, to, this.time, duration, colour, 29);
+        }
+        if (!this.reduced) this.sparks.burst(centre, this.time + duration * 0.45, DEFAULT_SPARK, 0.044, 48);
     }
 
     onClear(c = {}) {
@@ -1216,18 +1276,19 @@ export class StarlightWorld {
             // A perfect clear in the same frame as its lines: the crown rides on this clear.
             if (perfect) this.crown(at, { fireball: false });
         } else {
-            // A shooting star for every row, and one more for every wave past the first: each
-            // wave's brighter and quicker than the last.
-            // Three lines send an earthgrazer instead: one long slow meteor skimming the
-            // hills from one side of the frame to the other, doubled by the lake.
+            // A single silver streak, a crossing pair or one slow earthgrazer.
+            // Each successive cascade adds a faster, brighter meteor.
             const grazer = lines === 3;
-            const count = Math.min(6, (grazer ? 0 : lines) + depth);
+            const count = Math.min(6, (lines === 1 ? 1 : 0) + depth);
             const power = 1 + 0.22 * depth;
             const pace = 1 + 0.15 * depth;
             const gap = 0.15 / (1 + 0.25 * depth);
+            if (lines === 2) this.schedule(at + 0.06, () => this.crossing(power, pace));
             if (grazer) this.schedule(at + 0.08, () => this.earthgrazer(power));
             const first = at + 0.08 + (grazer ? 0.4 : 0);
-            for (let i = 0; i < count; i += 1) this.schedule(first + i * gap, () => this.meteor(power, { pace }));
+            for (let i = 0; i < count; i += 1) {
+                this.schedule(first + i * gap, () => this.meteor(power, { pace, silver: i === 0 }));
+            }
             this.surgeSwell.hit(0.08 * lines + 0.05 * depth, at);
         }
         if (depth > 0) {
@@ -1235,6 +1296,7 @@ export class StarlightWorld {
             // whirl draws its own trails), and the lake rings wider under the board.
             this.turnDebt += CASCADE_SWING * depth;
             this.waveRing(c, depth);
+            this.skippingStones(depth);
         }
         if (c.b2b) this.twin(at);
         if (c.twist) {
@@ -1243,6 +1305,25 @@ export class StarlightWorld {
             this.turnDebt += TWIST_SWING * 0.45;
         }
         this.kick = Math.max(this.kick, 0.25 + lines * 0.14 + 0.06 * depth);
+    }
+
+    /** Cascade wavelets skip down alternating sides of the lake. */
+    skippingStones(depth) {
+        const card = cardUnion(this.layoutNow()) || { x0: 0.4, x1: 0.6 };
+        const steps = this.reduced ? 1 : Math.min(5, 2 + depth);
+        for (let i = 0; i < steps; i += 1) {
+            const f = i / steps;
+            const left = (depth + i) % 2 === 0;
+            const x = left ? card.x0 * (0.72 - 0.6 * f) : card.x1 + (1 - card.x1) * (0.28 + 0.6 * f);
+            this.schedule(this.time + 0.09 + i * 0.135, () => {
+                const p = this.screenToWater(x, 0.797 + f * 0.14, RING_RANGE * 3);
+                const colour = this.playedColour(i);
+                this.ring(p.x, p.z, colour, {
+                    speed: 3.1, life: 1.65, strength: 0.84 + f * 0.4, width: 0.48,
+                });
+                if (!this.reduced) this.sparks.splash(p.x, p.z, this.time, colour, 0.76 + f * 0.52, 48);
+            });
+        }
     }
 
     /** A cascade wave's ring on the lake under the board: wider, stronger and quicker the deeper. */
@@ -1305,9 +1386,14 @@ export class StarlightWorld {
         const layout = this.layoutNow();
         const card = cardUnion(layout) || { x0: 0.4, x1: 0.6 };
         const right = Math.max(card.x1, layout.hud?.x1 ?? 0);
-        const sx = 1 - right > card.x0 * 0.8 ? (right + 1) * 0.5 : card.x0 * 0.5;
-        const r = this.screenRay(sx, 0.2, this._ray);
+        const top = this.highSky(layout, card, right);
+        const scale = top?.scale ?? 1;
+        const sx = top?.x ?? (1 - right > card.x0 * 0.8 ? (right + 1) * 0.5 : card.x0 * 0.5);
+        const r = this.screenRay(sx, top?.y ?? 0.285, this._ray);
         const R = [r.x, r.y, r.z];
+        this.u.crownScale.value = scale;
+        this.u.crown.value.set(r.x, r.y, r.z, at);
+        if (!this.reduced) this.sparks.burst(R, at, this.playedColour(0), 0.20 * scale, 490 * scale, true);
         // Two unit vectors across the radiant.
         let e1x = -R[2];
         let e1z = R[0];
@@ -1325,16 +1411,17 @@ export class StarlightWorld {
             out[2] = R[2] * c + (e1z * ca + e2[2] * sa) * s;
             return out;
         };
-        for (let i = 0; i < STORM_METEORS; i += 1) {
+        const count = this.reduced ? 4 : STORM_METEORS;
+        for (let i = 0; i < count; i += 1) {
             const angle = this.rand() * Math.PI * 2;
-            const near = 0.02 + this.rand() * 0.05;
-            const far = near + 0.1 + this.rand() * 0.2;
+            const near = (0.02 + this.rand() * 0.05) * scale;
+            const far = near + (0.1 + this.rand() * 0.2) * Math.sqrt(scale);
             const from = toward(angle, near, [0, 0, 0]);
             const to = toward(angle, far, [0, 0, 0]);
             if (to[1] < 0.08) continue;
             this.streak(from, to, {
                 kind: STREAK.meteor,
-                start: at + (i / STORM_METEORS) * STORM_SPAN + this.rand() * 0.06,
+                start: at + (i / count) * STORM_SPAN + this.rand() * 0.06,
                 duration: 0.32 + this.rand() * 0.3,
                 rgb: this.playedColour(i).slice(),
                 power: 1.15 + this.rand() * 0.5,
@@ -1352,9 +1439,9 @@ export class StarlightWorld {
     earthgrazer(power = 1) {
         const leftward = this.rand() < 0.5;
         const a = this.screenRay(leftward ? 1.03 : -0.03, 0.55 + this.rand() * 0.03, this._ray);
-        const from = [a.x, Math.max(a.y, 0.06), a.z];
+        const from = [a.x, Math.max(a.y, 0.182), a.z];
         const b = this.screenRay(leftward ? -0.03 : 1.03, 0.57 + this.rand() * 0.03, this._ray);
-        const to = [b.x, Math.max(b.y, 0.06), b.z];
+        const to = [b.x, Math.max(b.y, 0.179), b.z];
         [from, to].forEach((v) => {
             const n = Math.hypot(v[0], v[1], v[2]);
             v[0] /= n;
@@ -1363,19 +1450,21 @@ export class StarlightWorld {
         });
         const rgb = (this._palette.meteor || DEFAULT_SPARK).slice();
         const duration = 2.6;
+        if (!this.reduced) this.sparks.trail(from, to, this.time, duration, rgb, 164);
         // A short tail on a long path (a share of a 100° path is a long one: a laser), a slight
         // arc, and a faint train.
         this.streak(from, to, {
-            kind: STREAK.meteor, duration, rgb, power: 2.0 * power, tail: 0.1, width: 5.0, bow: 0.035, life: 0.3,
+            kind: STREAK.meteor, duration, rgb, power: 2.0 * power, tail: 0.1, width: 5.0, bow: 0.006, life: 0.3,
         });
         this.streak(from, to, {
-            kind: STREAK.train, duration, rgb, power: 0.38 * power, tail: 1, width: 3.2, bow: 0.035, life: TRAIN_LIFE,
+            kind: STREAK.train, duration, rgb, power: 0.38 * power, tail: 1, width: 3.2, bow: 0.006, life: TRAIN_LIFE,
         });
     }
 
     /** A fireball's end: it flares, and its pieces burst on along its path, fanning and falling. */
     burst(ball) {
         const { to } = ball;
+        if (!this.reduced) this.sparks.burst(to, this.time, this._bolide, 0.112, 132);
         // The way it was flying where it ended, across the sky.
         let fx = to[0] - ball.from[0];
         let fy = to[1] - ball.from[1];
@@ -1459,6 +1548,7 @@ export class StarlightWorld {
         const left = this.rand() < 0.55;
         const sx = left ? card.x0 * (0.12 + this.rand() * 0.72) : card.x1 + (1 - card.x1) * (0.2 + this.rand() * 0.7);
         const site = this.screenToWater(sx, 0.77 + this.rand() * 0.15, RING_RANGE * 3, this._point);
+        if (!this.reduced) this.sparks.splash(site.x, site.z, this.time, [0.19, 0.33, 0.5], 0.18, 7);
         this.ring(site.x, site.z, DARK, {
             speed: 0.8 + this.rand() * 0.5, life: 5, strength: 0.34, width: 0.16,
         });
@@ -1479,8 +1569,8 @@ export class StarlightWorld {
             figure.stars.forEach((star) => {
                 if (star.at === Infinity || star.at > t || k >= FALL_STARS) return;
                 const from = this.skyNow(star.rho, star.theta, [0, 0, 0]);
-                if (from[1] < 0.06) return;
-                const drop = Math.min(0.1 + this.rand() * 0.08, from[1] - 0.04);
+                if (from[1] < 0.1) return;
+                const drop = Math.min(0.22 + this.rand() * 0.08, from[1] - 0.08);
                 const to = [from[0] * (1 - drop * 0.2), from[1] - drop, from[2] * (1 - drop * 0.2)];
                 const n = Math.hypot(to[0], to[1], to[2]);
                 this.streak(from, [to[0] / n, to[1] / n, to[2] / n], {
@@ -1498,6 +1588,7 @@ export class StarlightWorld {
             if (figure.leaving < 0) figure.leaving = t + 0.3;
         });
         this.current = null;
+        this.onCombo(0);
         this.surgeSwell.hit(0.15, t);
     }
 
@@ -1602,11 +1693,12 @@ export class StarlightWorld {
         let useRight = roomRight > roomLeft * 0.8 ? (this.spiralCursor % 2 === 0 || roomLeft < 0.2) : false;
         if (this.comet.light > 0.05 && roomRight > 0.12) useRight = true;
         this.spiralCursor += 1;
-        const sx = useRight ? right + roomRight * 0.5 : roomLeft * 0.5;
-        const d = this.screenRay(sx, 0.2 + this.rand() * 0.1, this._ray);
+        const top = this.highSky(layout, card, right);
+        const sx = top?.x ?? (useRight ? right + roomRight * 0.5 : roomLeft * 0.5);
+        const d = this.screenRay(sx, top?.y ?? (0.2 + this.rand() * 0.1), this._ray);
         const rows = this.u.tables.spirals;
         rows[slot * 2].set(d.x, Math.max(d.y, 0.1), d.z, at);
-        rows[slot * 2 + 1].set(this.rand() < 0.5 ? 1 : -1, size, power, 0);
+        rows[slot * 2 + 1].set(this.rand() < 0.5 ? 1 : -1, size * (top?.scale ?? 1), power, 0);
         this.spiralEnds[slot] = at + SPIRAL_LIFE;
     }
 
@@ -1675,6 +1767,7 @@ export class StarlightWorld {
     writeTables() {
         const { time, u } = this;
         const { tables } = u;
+        u.ringSpan.value = 0;
         for (let i = 0; i < RINGS; i += 1) {
             const r = this.rings[i];
             const shape = tables.rings[i * 2];
@@ -1684,6 +1777,7 @@ export class StarlightWorld {
                 shape.set(0, 0, 0, 0);
                 continue;
             }
+            u.ringSpan.value = i + 1;
             const left = 1 - age / r.life;
             // The ring starts a little way out, so it never opens as a blot under the card.
             shape.set(r.x, r.z, 0.6 + r.speed * age, r.strength * left * left * Math.min(1, age / 0.12));
@@ -1736,14 +1830,14 @@ export class StarlightWorld {
 
         // The sky turns: by itself, faster in a chain, and by the swings it owes (a level's
         // hour, a twist's whirl). All of it accumulates, so no change of pace ever jumps.
-        const step = this.turnDebt * approach(1.5, dt);
+        const step = this.turnDebt * approach(this.reduced ? 0.24 : 1.5, dt);
         this.turnDebt -= step;
         if (dt > 0) this.spin = step / dt;
-        this.skyAngle += dt * SKY_RATE * (1 + open * 3) + step;
+        this.skyAngle += dt * SKY_RATE * (this.reduced ? 0.35 : 1 + open * 3) + step;
         const k = this.capture ? 1 : approach(1.2, dt);
         this.poleAz += (this.poleAzTarget - this.poleAz) * k;
         this.writeSky();
-        const calm = this.reduced ? 0.35 : 1;
+        const calm = this.reduced ? 0.075 : 1;
         u.time.value = time;
         u.shutter.value = open;
         // Heat stretches the trails past the chain's longest: a fever sweeps long arcs round the pole.
@@ -1751,7 +1845,7 @@ export class StarlightWorld {
         const stretch = 1 + 0.3 * level + 0.8 * Math.min(1, this.tier.segments / 14) * fever;
         u.exposure.value = (EXPOSURE_MAX * open * stretch + Math.min(0.3, Math.abs(this.spin) * 0.8)) * calm;
         // The Milky Way swells on a clear, less in a fever: the arcs and the figures carry its light.
-        u.surge.value = this.surge * (1 - 0.6 * fever);
+        u.surge.value = this.surge * (1 - 0.6 * fever) * flashScale();
         u.heat.value = level;
         u.fever.value = fever;
         // The lines take the colours of the stars they join as play heats; a fever stills the lake.
@@ -1792,7 +1886,7 @@ export class StarlightWorld {
                 && this.rand() < storm * 0.85 + level * 0.15;
             this.meteor(1 + 0.5 * storm, coloured
                 ? { rgb: this.playedColour(Math.floor(this.rand() * PLAYED)) } : undefined);
-            const rate = (1 / 24) * (1 + open * 13) * (1 + level * 1.5 + storm * 6);
+            const rate = this.reduced ? 1 / 36 : (1 / 24) * (1 + open * 13) * (1 + level * 1.5 + storm * 6);
             this.nextMeteor = time + Math.max(0.35 - 0.22 * storm, -Math.log(1 - this.rand() * 0.999) / rate);
         }
 
@@ -1868,6 +1962,7 @@ export class StarlightWorld {
         this.applyPalette();
         this.writeAir(time);
         this.writeComet(time);
+        this.sparks?.update(time);
         this.spiralPart?.setVisible(this.spiralEnds[0] > time || this.spiralEnds[1] > time);
         this.writeTables();
         if (camera) this.sky?.update(camera);
@@ -1900,6 +1995,19 @@ export class StarlightWorld {
         const au = airUniforms(air, this._palette.dusk ?? 0, this._airU);
         u.air.value.set(au.waves, au.veil, au.mist, au.breeze);
         u.shine.value = au.shine;
+        u.motion.value = this.reduced ? 0 : 1;
+        u.flashGain.value = flashScale() * (this.reduced ? 0.45 : 1);
+        const ended = time - this.overAt;
+        u.farewell.value = smooth01(ended / 2.7) * (1 - smooth01((ended - 4.2) / 5.2));
+        u.starPower.value *= 1 - u.farewell.value * 0.5;
+        const t = this.reduced ? 0 : time;
+        // Rose afterlight and the blue window move at different rates, independent of the hour.
+        u.twilight.value.set(
+            Math.sin(t * 0.044 + 0.11) * 0.68,
+            0.62 + 0.38 * Math.cos(t * 0.139 - 1.26),
+            0.55 + 0.45 * Math.sin(t * 0.092),
+            0.5 + 0.5 * Math.cos(t * 0.21 + 0.69),
+        );
         const age = time - this.frontAt;
         if (age >= 0 && age < FRONT_LIFE) {
             const k = age / FRONT_RISE;
@@ -1970,15 +2078,19 @@ export class StarlightWorld {
         this.scene?.remove(this.root);
         this.sky?.dispose();
         this.stars?.dispose();
+        this.sparks?.dispose();
         this.fx?.dispose();
         this.cometPart?.dispose();
         this.spiralPart?.dispose();
+        this.range?.dispose();
         this.noise?.dispose();
         this.root.clear();
         this.parts.clear();
         this.sky = null;
         this.stars = null;
         this.fx = null;
+        this.sparks = null;
+        this.range = null;
         this.cometPart = null;
         this.spiralPart = null;
         this.noise = null;

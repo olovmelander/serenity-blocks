@@ -39,6 +39,7 @@ import {
     vec3,
     vec4,
 } from 'three/tsl';
+import { aboveHills } from './starlight-range.js';
 import { STREAK } from './starlight-core.js';
 import {
     SKY_RADIUS, STREAKS, mirrorDir, mirrorShare, sized,
@@ -93,7 +94,7 @@ function streakMaterial({
     const at = mix(tail, head, s);
     const d = placeAt(at);
     const ahead = placeAt(at.add(0.01));
-    const run = normalize(ahead.sub(d).add(to.xyz.sub(from.xyz).mul(1e-4)));
+    const run = normalize(ahead.sub(d).add(to.xyz.sub(from.xyz).mul(1e-4)).add(vec3(1e-7, 0, 0)));
 
     const life = mix(mix(float(METEOR_FADE), float(0.0), isMote.add(isSat)), float(TRAIN_LIFE), isTrain);
     const alive = step(0.0, age).mul(step(over, life)).mul(step(0.001, paint.w));
@@ -104,13 +105,14 @@ function streakMaterial({
 
     let centre = d;
     let runOut = run;
-    let shown = alive.mul(smoothstep(0.0, 0.012, d.y));
+    // The path to a kindled star starts at the player's hand in the foreground.
+    let shown = alive.mul(mix(aboveHills(u, d), smoothstep(0, 0.012, d.y), isMote));
     if (mirrored) {
         centre = mirrorDir(u, noise, cameraPosition, d, tier);
         runOut = vec3(run.x, run.y.negate(), run.z);
         shown = shown.mul(mirrorShare(centre)).mul(step(centre.y, -0.0006)).mul(0.8);
     }
-    const aside = normalize(cross(runOut, centre));
+    const aside = normalize(cross(runOut, centre).add(vec3(0, 1e-7, 0)));
     // Thin at the tail, full near the head and rounded off in front of it (a flat end reads as
     // an arrowhead); a train is one thin thread.
     const front = clamp(s.sub(NOSE).div(1 - NOSE), 0.0, 1.0);
@@ -124,7 +126,7 @@ function streakMaterial({
     // A satellite comes out of the earth's shadow and goes back into it at the ends of its
     // path, and flares for a moment where a panel catches the sun.
     const flareAt = flown.sub(shape.w).div(0.035);
-    const flare = exp(flareAt.mul(flareAt).negate()).mul(step(0.001, shape.w)).mul(7.0);
+    const flare = exp(flareAt.mul(flareAt).negate()).mul(step(0.001, shape.w)).mul(7.0).mul(u.flashGain);
     const satLight = smoothstep(0.0, 0.07, flown).mul(smoothstep(1.0, 0.86, flown)).mul(flare.add(1.0));
     const fade = mix(mix(
         mix(over.div(METEOR_FADE).oneMinus(), float(1.0), isMote),
@@ -137,7 +139,8 @@ function streakMaterial({
     // satellite)
     const vKind = varying(vec4(isMote, isTrain, isFireball.mul(u.heat), isSat));
     const along = clamp(vAt.x, 0.0, 1.0);
-    const profile = exp(vAt.y.mul(vAt.y).mul(-4.2));
+    const profile = exp(vAt.y.mul(vAt.y).mul(-6.2))
+        .add(exp(vAt.y.mul(vAt.y).mul(-39)).mul(0.56));
     // A head that outshines its tail; the tail's far end cools to an ember.
     const body = along.pow(mix(float(2.4), float(1.3), vKind.x));
     const fromHeart = along.sub(NOSE).div(0.085);

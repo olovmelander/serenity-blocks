@@ -35,8 +35,9 @@ import {
     vec3,
     vec4,
 } from 'three/tsl';
+import { aboveHills } from './starlight-range.js';
 import {
-    SKY_RADIUS, mirrorDir, mirrorShare, ridges, woodsTop,
+    SKY_RADIUS, mirrorDir, mirrorShare,
 } from './starlight-tsl.js';
 
 /** Segments along the comet and across it. */
@@ -102,8 +103,7 @@ function cometMaterial({
     const across = bend.mul(0.5).add(w.mul(half));
     const d = normalize(centre.add(side.mul(across.mul(length))));
     // Behind the hills (or the woods on the near crest) the comet is not drawn, as a star.
-    const crest = ridges(noise, d);
-    const sees = smoothstep(0.0, 0.004, d.y.sub(max(max(crest.x.add(woodsTop(noise, d)), crest.y), crest.z)));
+    const sees = aboveHills(u, d);
     let place = d;
     let shown = sees;
     if (mirrored) {

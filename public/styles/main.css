@@ -2698,6 +2698,34 @@ body.serenity-hub-open .theme-container.active {
     height: 100%;
 }
 
+/* Echo the nebula and the amber shore along the glass. Keep the special modes'
+   and danger state's own signalling, including their wall colours. */
+body:has(#starlight-theme.active) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #a9dcff;
+    --sp-hue-rgb: 169, 220, 255;
+    --sp-wall: #7794cb;
+    --sp-wall-glow: rgb(110 160 255 / 27%);
+}
+
+body:has(#starlight-theme.active) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) .single-player-stats-bar {
+    --sb-text-faint: #bfcae4;
+    border-color: rgb(167 196 252 / 42%);
+    background:
+        linear-gradient(90deg, transparent, #8cd8ff 25%, #f6b6df 64%, #ffcf95 81%, transparent) top center / 94% 1px no-repeat,
+        radial-gradient(ellipse at 98% 103%, rgb(183 92 155 / 16%), transparent 58%),
+        linear-gradient(157deg, #1a2848fa, #0b1024f7 65%);
+}
+
+body:has(#starlight-theme.active) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) #single-player-card #phaser-game-container {
+    background: linear-gradient(180deg, rgb(9 17 38 / 66%), rgb(6 11 28 / 87%) 18%, rgb(7 10 26 / 94%));
+}
+
 /* --- Geode Theme --- */
 /* The geode is drawn entirely on the theme's own canvas; this is only the colour behind it. */
 #geode-theme {

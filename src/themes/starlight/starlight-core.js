@@ -370,12 +370,12 @@ export const DUST = Object.freeze({
     /** A dark cloud's ramp in the clouds' field, and its optical depth at the core. */
     lo: 0.47,
     hi: 0.82,
-    patch: 2.0,
+    patch: 2.35,
     /** The dust keeps to the plane: half-width of its share, radians. */
     reach: 0.15,
     /** The Great Rift: a lane along the plane's own line, widest at the core. Optical depth. */
-    rift: 2.6,
-    riftWidth: 0.026,
+    rift: 3.05,
+    riftWidth: 0.021,
     /** How far it wanders off the plane's line, radians. */
     wander: 0.05,
     /** The rift is there for about half the band's length: tiles of its on-and-off round the band. */
@@ -387,7 +387,7 @@ export const DUST = Object.freeze({
     /** Threads drawn out along the band (Medium and up): tiles, and their optical depth. */
     threadL: 3,
     threadB: 3,
-    thread: 0.75,
+    thread: 1.15,
 });
 
 /**
@@ -433,13 +433,17 @@ export function dustTau(noise, l, b, detail = true) {
  */
 export const NEBULAE = Object.freeze([
     // Two rose clouds side by side under the core, the larger with a bright heart.
-    Object.freeze([-0.1, -0.042, 0.05, 0, 1.0]),
+    Object.freeze([-0.1, -0.042, 0.055, 0, 1.05]),
     Object.freeze([-0.165, -0.016, 0.03, 0, 0.75]),
     // The colourful region above the core: blue round a bright star, gold round a giant, a rose
     // patch beside them.
-    Object.freeze([0.125, 0.135, 0.042, 1, 0.9]),
-    Object.freeze([0.07, 0.092, 0.058, 2, 0.75]),
-    Object.freeze([0.175, 0.17, 0.026, 0, 0.6]),
+    Object.freeze([0.105, 0.135, 0.063, 1, 1.32]),
+    Object.freeze([0.04, 0.085, 0.045, 2, 0.78]),
+    Object.freeze([0.048, 0.175, 0.041, 1, 0.64]),
+    Object.freeze([-0.212, -0.07, 0.049, 1, 0.94]),
+    Object.freeze([0.45, -0.045, 0.056, 1, 0.95]),
+    Object.freeze([-0.49, 0.064, 0.051, 1, 0.86]),
+    Object.freeze([0.175, 0.17, 0.035, 0, 0.86]),
     // Along the arms: a pair on arm A, a great rose cloud on arm B and one beyond it.
     Object.freeze([0.31, -0.022, 0.034, 0, 0.75]),
     Object.freeze([0.27, -0.055, 0.024, 0, 0.55]),
@@ -582,13 +586,13 @@ export const PALETTE_SCALARS = Object.freeze(['bandPower', 'starPower', 'glowHei
 export const PALETTES = Object.freeze([
     Object.freeze({
         name: 'deep night',
-        zenith: [0.0035, 0.0055, 0.016],
-        mid: [0.0043, 0.0068, 0.019],
-        horizon: [0.034, 0.052, 0.105],
+        zenith: [0.0016, 0.0032, 0.012],
+        mid: [0.0025, 0.008, 0.029],
+        horizon: [0.032, 0.096, 0.205],
         airglow: [0.0072, 0.024, 0.02],
-        band: [0.56, 0.68, 1.0],
-        core: [1.0, 0.76, 0.48],
-        nebula: [1.0, 0.24, 0.42],
+        band: [0.225, 0.465, 1.0],
+        core: [1.0, 0.655, 0.38],
+        nebula: [1.0, 0.065, 0.35],
         water: [0.003, 0.006, 0.014],
         ridge: [0.004, 0.006, 0.013],
         line: [0.56, 0.74, 1.0],
@@ -603,9 +607,9 @@ export const PALETTES = Object.freeze([
         name: 'airglow',
         zenith: [0.003, 0.0075, 0.013],
         mid: [0.0037, 0.011, 0.014],
-        horizon: [0.022, 0.1, 0.07],
+        horizon: [0.014, 0.16, 0.146],
         airglow: [0.021, 0.1, 0.051],
-        band: [0.6, 0.86, 0.9],
+        band: [0.27, 0.7, 1.0],
         core: [1.0, 0.86, 0.52],
         nebula: [1.0, 0.3, 0.36],
         water: [0.002, 0.008, 0.01],
@@ -621,8 +625,8 @@ export const PALETTES = Object.freeze([
     Object.freeze({
         name: 'first light',
         zenith: [0.006, 0.0105, 0.024],
-        mid: [0.0099, 0.016, 0.025],
-        horizon: [0.4, 0.25, 0.085],
+        mid: [0.0099, 0.019, 0.06],
+        horizon: [0.49, 0.19, 0.092],
         airglow: [0.042, 0.051, 0.018],
         band: [0.74, 0.78, 0.9],
         core: [1.0, 0.82, 0.5],
@@ -641,7 +645,7 @@ export const PALETTES = Object.freeze([
         name: 'afterglow',
         zenith: [0.01, 0.0085, 0.03],
         mid: [0.016, 0.011, 0.029],
-        horizon: [0.34, 0.115, 0.13],
+        horizon: [0.42, 0.088, 0.18],
         airglow: [0.054, 0.018, 0.042],
         band: [0.82, 0.7, 0.94],
         core: [1.0, 0.74, 0.56],
@@ -660,7 +664,7 @@ export const PALETTES = Object.freeze([
         name: 'zodiacal',
         zenith: [0.007, 0.0045, 0.021],
         mid: [0.0099, 0.0056, 0.024],
-        horizon: [0.085, 0.04, 0.15],
+        horizon: [0.14, 0.05, 0.29],
         airglow: [0.036, 0.013, 0.066],
         band: [0.78, 0.66, 1.0],
         core: [1.0, 0.76, 0.66],

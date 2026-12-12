@@ -219,9 +219,11 @@ describe.each(TIERS)('starlight shaders at %s', (quality) => {
         // sky, field, glints, lines, streaks, the comet and the spirals (each sky + lake except
         // the sky), on two backends; the comet and the spirals are hidden until needed and are
         // gated all the same.
-        expect(built.length).toBeGreaterThanOrEqual(26);
-        ['starlight-comet', 'starlight-comet-mirror', 'starlight-spirals', 'starlight-spirals-mirror']
-            .forEach((name) => expect(built.filter((b) => b.name === name)).toHaveLength(2));
+        expect(built.length).toBeGreaterThanOrEqual(28);
+        [
+            'starlight-comet', 'starlight-comet-mirror', 'starlight-spirals', 'starlight-spirals-mirror',
+            'starlight-sparks',
+        ].forEach((name) => expect(built.filter((b) => b.name === name)).toHaveLength(2));
         expect(built.flatMap(problemsOf)).toEqual([]);
     });
 

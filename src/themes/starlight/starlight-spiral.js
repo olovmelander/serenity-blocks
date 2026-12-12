@@ -27,6 +27,9 @@ import {
     max,
     positionGeometry,
     smoothstep,
+    texture,
+    vec2,
+    mix,
     step,
     uv,
     varying,
@@ -87,7 +90,7 @@ function spiralMaterial({
     const a = vSpiral.x;
     // The arm unwinds outward from the eye, turns slowly, then thins away.
     const reach = exp(a.div(-0.75)).oneMinus().mul(0.88).add(0.1);
-    const turn = a.mul(0.9);
+    const turn = a.mul(0.9).mul(u.motion);
     const psi = atan(q.y, q.x).mul(vSpiral.y).sub(log(r).mul(WIND)).sub(turn);
     const off = fract(psi.div(Math.PI * 2).add(0.5)).sub(0.5).mul(Math.PI * 2).mul(r);
     const width = r.mul(0.05).add(0.022);
@@ -105,10 +108,16 @@ function spiralMaterial({
         .mul(smoothstep(0.0, 0.6, a));
     const life = smoothstep(0.0, 0.18, a).mul(smoothstep(SPIRAL_LIFE, SPIRAL_LIFE * 0.45, a));
     const fadeOut = exp(a.div(-2.6)).mul(0.6).add(0.4);
-    const light = vec3(0.78, 0.9, 1.0).mul(arm.mul(within).mul(fadeOut).mul(r.mul(-0.6).add(1.0)))
+    // Gas torn off the arm travels with its coils, fading pink at the outside.
+    const stream = texture(noise, vec2(r.mul(1.2).sub(turn.mul(0.045)), off.mul(0.94))).level(1).gb;
+    const crest = offW.add(stream.x.sub(0.5).mul(2.4)).add(1.85);
+    const silk = exp(crest.mul(crest).mul(-0.38)).mul(stream.y);
+    const tint = mix(vec3(0.15, 0.64, 1), vec3(1, 0.16, 0.52), smoothstep(0.16, 0.86, r));
+    const light = tint.mul(arm.mul(1.3).add(silk)).mul(within).mul(fadeOut).mul(r.mul(-0.47).add(1.0))
+        .add(vec3(0.45, 0.8, 1.0).mul(arm.mul(arm)).mul(within).mul(0.57))
         .add(vec3(0.4, 0.6, 1.0).mul(wake.mul(within)))
         .add(vec3(0.9, 0.96, 1.0).mul(eye))
-        .add(vec3(0.25, 0.5, 1.0).mul(funnel.mul(0.55)));
+        .add(vec3(0.25, 0.5, 1.0).mul(funnel.mul(0.37)));
     // The quad's own edge never shows.
     const edge = smoothstep(1.0, 0.86, max(clampAbs(q.x), clampAbs(q.y)));
     material.outputNode = vec4(light.mul(life).mul(edge).mul(vSpiral.z), 0.0);

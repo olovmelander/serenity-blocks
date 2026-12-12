@@ -7,11 +7,10 @@
  * stands in the free space left of the card, and the water repeats the whole sky. The board
  * writes the sky: a locking piece sends a mote of its own colour up from the card's edge, at the
  * piece's height, and it settles as a STAR in the constellation that is being drawn, while a
- * ring in the same colour runs out over the open lake beside the card (a hard drop is brighter
- * and wider); a clear draws the figure's lines, two for every row, and sends a shooting star per
- * row across the sky (three lines an earthgrazer skimming the hills); four lines finish the
- * figure at once and send a fireball over the whole sky that lights the lake and bursts as it
- * lands; a perfect clear rains a storm out of one radiant and calls the great comet; a twist
+ * ring in the same colour runs out over the lake. A hard drop sends up a spray. Clears draw
+ * the figure's lines and call a shooting star, a crossing pair or an earthgrazer. Four lines
+ * finish the figure and send a fireball over the whole sky that lights the lake and bursts
+ * as it lands. A perfect clear opens a corona and calls the great comet. A twist
  * unfurls a spiral of light in the free sky; a chain of clears opens the shutter, so every star
  * draws a trail round the pole, longer with the chain (and circles, with the mirror); a new level
  * carries the sky an hour on in one breath and rolls the next hour's light up the sky as a front
@@ -240,6 +239,8 @@ export default class StarlightTheme extends BaseTheme {
             this.world.bindCamera(this.camera);
             if (this.flags.parts) this.world.showOnlyParts(this.flags.parts);
             this.setupPost();
+            // Compile the sky and its reflection with the same decoded horizon.
+            await this.world.range?.ready;
         } catch (error) {
             console.error(`${LOG_PREFIX} Scene creation failed:`, error);
             if (generation === this.runtimeGeneration) this.disposeRuntime();
