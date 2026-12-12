@@ -365,7 +365,9 @@ export class TornadoWorld {
         this.flashes = Array.from({ length: FLASHES }, () => ({
             on: false, t0: 0, x: 0, z: 0, power: 0, reach: 400, life: 0.5,
         }));
-        this.bolts = Array.from({ length: BOLTS }, () => ({ on: false, t0: 0, power: 1 }));
+        this.bolts = Array.from({ length: BOLTS }, () => ({
+            on: false, t0: 0, power: 1, crawl: false, tint: 0,
+        }));
         this.cursor = {
             ribbon: 0, ring: 0, flash: 0, flight: 0, bolt: 0, burst: 0, crawl: 0,
         };
@@ -773,7 +775,7 @@ export class TornadoWorld {
                 slot = this.flashes[i];
             }
         }
-        const light = power * (0.35 + 0.65 * this.flashK);
+        const light = power * this.flashK;
         if (idle && least > light * 0.6) return;
         this.cursor.flash += 1;
         slot.on = true;
@@ -797,24 +799,20 @@ export class TornadoWorld {
      * channel whose stroke is over (else the oldest) takes it, so a channel never jumps mid-stroke.
      * `lens` is how hard it closes the iris.
      */
-    strike(power = 1, { at = null, range = null, lens = 0.55 } = {}) {
+    strike(power = 1, {
+        at = null, range = null, lens = 0.55, side = 0, tint = 0,
+    } = {}) {
         let sx = at;
         if (sx === null) {
             const layout = this.layoutNow();
             const card = cardUnion(layout);
             const { hud } = layout;
-            let open = 0;
-            for (let i = 0; i < STRIKE_SLOTS.length; i += 1) if (this.openSky(STRIKE_SLOTS[i], card, hud)) open += 1;
-            let pick = Math.floor(this.rand() * (open || STRIKE_SLOTS.length)) % (open || STRIKE_SLOTS.length);
-            for (let i = 0; i < STRIKE_SLOTS.length; i += 1) {
-                if (!open || this.openSky(STRIKE_SLOTS[i], card, hud)) {
-                    if (pick === 0) {
-                        sx = STRIKE_SLOTS[i];
-                        break;
-                    }
-                    pick -= 1;
-                }
-            }
+            const open = STRIKE_SLOTS.filter((x) => this.openSky(x, card, hud));
+            const flank = side ? open.filter((x) => (x - 0.5) * side > 0) : open;
+            const choices = flank.length ? flank : open;
+            // A well occupying the entire width has no safe landing.
+            if (!choices.length) return;
+            sx = choices[Math.floor(this.rand() * choices.length)];
         }
         const az = this.azimuthOf(sx);
         const out = range ?? 520 + this.rand() * 900;
@@ -827,6 +825,8 @@ export class TornadoWorld {
         bolt.on = true;
         bolt.t0 = this.time;
         bolt.power = power;
+        bolt.crawl = false;
+        bolt.tint = tint;
         this.flash(x, z, 1.05 * power, 360, 0.55);
         this.ring(x, z, this._palette.bolt || [0.8, 0.86, 1], {
             speed: 95, life: 1.3, strength: 0.75 * power, width: 9,
@@ -867,6 +867,8 @@ export class TornadoWorld {
         bolt.on = true;
         bolt.t0 = this.time;
         bolt.power = power * 0.85;
+        bolt.crawl = true;
+        bolt.tint = 0.82;
         this.flash(fromX + Math.cos(heading) * long * 0.45, fromZ + Math.sin(heading) * long * 0.45, 0.8 * power, 520, 0.6);
     }
 
@@ -917,7 +919,7 @@ export class TornadoWorld {
         const { hud } = layout;
         // Columns of open sky, the far side of the card first; never on the sun.
         const sun = this.funnelBeside ? WORLD.sunScreenX : 0.84;
-        const tries = [0.79, 0.93, 0.72, 0.64, 0.36, 0.31, 0.06];
+        const tries = [0.79, 0.802, 0.72, 0.64, 0.345, 0.31, 0.06, 0.93];
         let sx = null;
         for (let i = 0; i < tries.length && sx === null; i += 1) {
             if (this.openSky(tries[i], card, hud) && Math.abs(tries[i] - sun) > 0.055) sx = tries[i];
@@ -1182,9 +1184,17 @@ export class TornadoWorld {
         this.flash(axis.value.x, axis.value.z, glow, 480 + 70 * wave, big ? 1.1 : 0.7);
         const strikes = Math.min(BOLTS, lines + wave);
         const power = (big ? 1.25 : 1) * (1 + 0.12 * wave);
-        const gap = 0.11 / (1 + 0.25 * wave);
+        // A single answers near the storm. A double brackets the well.
+        // Three walk across the horizon under a crawler, four alternate in
+        // fast pairs. Cascades reverse the order with each advancing wave.
+        const gap = lines === 2 && !wave ? 0.18 : 0.11 / (1 + 0.25 * wave);
+        const leadSide = (wave || this.cursor.bolt) % 2 ? 1 : -1;
         for (let i = 0; i < strikes; i += 1) {
-            this.schedule(t + 0.1 + i * gap, () => this.strike(power));
+            let side = i % 2 === 0 ? leadSide : -leadSide;
+            if (lines === 1 && depth === 1) side = -1;
+            if (lines === 3 && i === 1) side = 0;
+            const tint = Math.min(1, wave * 0.14 + (quad ? 0.62 : i * 0.25));
+            this.schedule(t + 0.1 + i * gap, () => this.strike(power, { side, tint }));
         }
         if (c.twist) {
             this.spinKick.hit(1, t);
@@ -1480,9 +1490,11 @@ export class TornadoWorld {
         }
         for (let i = 0; i < BOLTS; i += 1) {
             const b = this.bolts[i];
-            const light = b.on ? strokeLight(time - b.t0, steady) * b.power * (steady ? 0.6 : 1) : 0;
+            const age = time - b.t0;
+            const light = b.on ? strokeLight(age, steady) * b.power * (steady ? 0.46 : 1) : 0;
             if (b.on && time - b.t0 > 0.6) b.on = false;
-            tables.bolts[i].set(light, 0, 0, 0);
+            const travel = this.reduced ? 1 : clamp01(age / (b.crawl ? 0.155 : 0.045));
+            tables.bolts[i].set(light, light > 0 ? travel : 0, b.tint, b.on && !b.crawl ? 1 : 0);
         }
     }
 
@@ -1621,7 +1633,11 @@ export class TornadoWorld {
         this.gapLight = this.gapOpen.valueAt(time);
         const palette = this.applyPalette();
         // The run is over: the storm dims and waits (eased; a new run lights it again).
-        this.dim += ((this.over ? 1 : 0) - this.dim) * (this.capture ? 1 : approach(0.5, dt));
+        this.dim += ((this.over ? 1 : 0) - this.dim) * approach(0.5, dt);
+        const breakLight = lerp(weather.breaks * (1 - 0.8 * u.squall.value), 1, open);
+        const bank = Math.min(1, weather.bank * 0.75 + storm * 0.4 + u.squall.value * 0.45);
+        const night = 1 - smooth01((palette.sunPower - 0.5) / 2.5);
+        u.skyLight.value.set(breakLight, bank * (1 - open), night, this.dim);
         // The shafts through the gap blaze as the storm builds.
         u.rays.value = (0.32 + this.raysBoost.valueAt(time) + 0.2 * level + 0.35 * fever + 0.25 * open) * (1 - 0.5 * this.dim);
         const glint = this.glint.valueAt(time);

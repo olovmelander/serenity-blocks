@@ -230,6 +230,7 @@ export function createUniforms() {
         contact: uniform(1),
         /** The weather (tornado-core.js weatherAt): (rain core's drift, rain, edge, mammatus). */
         weather: uniform(new THREE.Vector4(0, 1, 1, 0.5)),
+        skyLight: uniform(new THREE.Vector4(1, 0, 0, 0)), // sun break, cold bank, night, end of run
         /** Rain over the lens, 0..1. */
         squall: uniform(0),
         /** The deck parts over the gap (a perfect clear; the storm spent), 0..1. */

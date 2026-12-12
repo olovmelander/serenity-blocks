@@ -147,6 +147,10 @@ export function weatherAt(clock, out = {}) {
     // A squall: a 34 s band of rain every 167 s, the first one a good minute into the storm.
     const phase = ((t + 62) % 167) / 34;
     out.squall = phase < 1 ? Math.sin(phase * Math.PI) ** 1.5 : 0;
+    // Breaks in the western rain curtain and a slower bank of cold air.
+    // Neither restarts on a level, a change of kind or a passing shower.
+    out.breaks = smooth01(0.54 + 0.37 * Math.sin(t * 0.157) + 0.19 * Math.cos(t * 0.061));
+    out.bank = smooth01(0.51 + 0.34 * Math.cos(t * 0.085 - 0.9) + 0.23 * Math.sin(t * 0.035));
     return out;
 }
 
@@ -239,15 +243,15 @@ export const PALETTES = Object.freeze([
         gapLow: [0.98, 0.5, 0.17],
         gapHigh: [0.5, 0.36, 0.3],
         skyTop: [0.13, 0.17, 0.25],
-        cloudDark: [0.016, 0.023, 0.034],
-        cloudMid: [0.05, 0.062, 0.082],
-        cloudLit: [0.92, 0.36, 0.13],
-        cloudRim: [0.95, 0.68, 0.44],
+        cloudDark: [0.008, 0.014, 0.027],
+        cloudMid: [0.052, 0.089, 0.127],
+        cloudLit: [0.94, 0.32, 0.105],
+        cloudRim: [1, 0.57, 0.26],
         wheatLit: [0.62, 0.37, 0.09],
-        wheatShade: [0.085, 0.062, 0.026],
-        haze: [0.56, 0.33, 0.17],
+        wheatShade: [0.047, 0.032, 0.019],
+        haze: [0.45, 0.26, 0.16],
         funnelLit: [1.0, 0.6, 0.32],
-        funnelShade: [0.062, 0.075, 0.1],
+        funnelShade: [0.025, 0.037, 0.056],
         dust: [0.36, 0.2, 0.09],
         bolt: [0.8, 0.86, 1.0],
         sunPower: 6,

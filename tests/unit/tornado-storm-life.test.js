@@ -154,6 +154,18 @@ describe('tornado: the funnel\'s kinds and the weather (numbers)', () => {
         for (let t = 0; t < 60; t += 1) expect(weatherAt(t).squall).toBe(0);
     });
 
+    it('opens and closes the sunset independently of the bank of cold air', () => {
+        const samples = Array.from({ length: 720 }, (_, t) => weatherAt(t));
+        for (const key of ['breaks', 'bank']) {
+            const values = samples.map((w) => w[key]);
+            expect(Math.min(...values)).toBeGreaterThanOrEqual(0);
+            expect(Math.max(...values)).toBeLessThanOrEqual(1);
+            expect(Math.max(...values) - Math.min(...values)).toBeGreaterThan(0.7);
+        }
+        expect(samples.some((w) => w.breaks > 0.75 && w.bank < 0.25)).toBe(true);
+        expect(samples.some((w) => w.breaks < 0.25 && w.bank > 0.75)).toBe(true);
+    });
+
     it('shares no period between the hours, the kinds and the squalls', () => {
         // The three clocks line up the same way again only after a long session.
         const hour = 100;
@@ -370,6 +382,51 @@ describe('tornado: the events on the living storm (world)', () => {
         }
         expect(world.u.tables.bursts).toHaveLength(BURSTS * 2);
         expect(world.cursor.burst).toBe(18);
+    });
+
+    it.each(['Minimal', 'High', 'Extreme'])('stays inside the %s wheat vertex budget', (tier) => {
+        const { scene } = makeWorld(tier);
+        const ears = scene.getObjectByName('tornado-ears').geometry;
+        const strips = scene.getObjectByName('tornado-wheat').geometry;
+        expect(ears.instanceCount).toBeGreaterThan(0);
+        expect(strips.instanceCount).toBeGreaterThan(0);
+        expect(Math.max(...ears.index.array)).toBeLessThan(ears.attributes.position.count);
+        const vertices = (g) => g.attributes.position.count * g.instanceCount;
+        expect(vertices(ears) + vertices(strips)).toBeLessThanOrEqual(QUALITY[tier].wheat * 12);
+    });
+
+    it('brackets the well on a double and skips strikes when the well fills the screen', () => {
+        const { world, camera } = makeWorld();
+        const strike = vi.spyOn(world.fx, 'strike');
+        world.onClear({ lines: 2, combo: 1 });
+        step(world, camera, world.time, world.time + 0.5);
+        expect(strike).toHaveBeenCalledTimes(2);
+        const [first, second] = strike.mock.calls;
+        expect(first[1] * second[1]).toBeLessThan(0);
+        const cards = [{
+            x0: 0, x1: 1, y0: 0, y1: 1,
+        }];
+        world.setLayout({ cardCount: 1, cards, hud: null }, camera.aspect);
+        world.strike();
+        expect(strike).toHaveBeenCalledTimes(2);
+    });
+
+    it('draws the leader before touchdown, and never lights the ground for a crawler', () => {
+        const { world, camera } = makeWorld();
+        const strike = vi.spyOn(world.fx, 'strike');
+        const crawl = vi.spyOn(world.fx, 'crawl');
+        world.strike();
+        world.crawl();
+        const channel = world.u.tables.bolts[strike.mock.calls[0][0]];
+        const cloud = world.u.tables.bolts[crawl.mock.calls[0][0]];
+        step(world, camera, world.time, world.time + 0.02);
+        expect(channel.y).toBeGreaterThan(0);
+        expect(channel.y).toBeLessThan(1);
+        expect(channel.w).toBe(1);
+        expect(cloud.w).toBe(0);
+        step(world, camera, world.time, world.time + 0.07);
+        expect(channel.y).toBe(1);
+        expect(cloud.y).toBeLessThan(channel.y);
     });
 
     it('runs a crawler through the deck for three lines, a fan of them for four, and none for fewer', () => {

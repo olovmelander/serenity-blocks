@@ -108,7 +108,10 @@ function createShell({
     const N = vec3(cos(ang), 0.0, sin(ang));
 
     // ── Vertex: wrap the grid round the rope ──
-    const lump = noiseAt(noise, vec2(a.mul(3.0).add(u.spin.mul(spinRate)), h.mul(2.0).sub(u.flow.mul(0.4)))).r.sub(0.5);
+    // The turbulence that moves the silhouette and the colour on it must
+    // turn together. Use whole turns around the seam of the cylinder.
+    const turn = a.add(u.spin.mul(spinRate));
+    const lump = noiseAt(noise, vec2(turn.mul(2.0).add(h.mul(1.6)), h.mul(2.4).sub(u.flow.mul(0.5)))).r.sub(0.5);
     let radius;
     if (kind === 'skirt') {
         // The debris cloud: it bulges a little above the ground and rounds off at its top, a
@@ -121,7 +124,7 @@ function createShell({
             .mul(lump.mul(0.3).add(1.0))
             .mul(u.contact.mul(0.5).add(0.5));
     } else if (kind === 'veil') {
-        radius = funnelRadiusNode(u, h).mul(1.34).add(4.0).mul(lump.mul(0.5).add(1.0))
+        radius = funnelRadiusNode(u, h).mul(1.42).add(4.0).mul(lump.mul(0.48).add(1.0))
             .mul(tip);
     } else if (kind === 'child') {
         radius = float(2.4).add(g.mul(g).mul(13.0)).mul(u.girth.mul(0.45).add(0.55)).mul(lump.mul(0.5).add(1.0));
@@ -131,16 +134,17 @@ function createShell({
         radius = float(108.0).add(u.flare.mul(60.0)).add(u.girth.mul(7.0))
             .mul(smoothstep(0.0, 0.45, g).mul(0.18).add(0.82))
             .add(opening.mul(opening).mul(90.0))
-            .mul(lump.mul(0.36).add(1.0));
+            .mul(lump.mul(0.17).add(1.0));
     } else if (kind === 'twin') {
         // A rope: a few metres through at the ground, opening into the base it hangs from.
-        radius = float(3.0).add(pow(h, 1.5).mul(13.0)).add(exp(h.oneMinus().mul(-9.0)).mul(44.0))
-            .add(exp(h.mul(-14.0)).mul(9.0).mul(lifted.oneMinus()))
+        radius = float(4.4).add(pow(h, 1.5).mul(16.0)).add(exp(h.oneMinus().mul(-9.0)).mul(44.0))
+            .add(exp(h.mul(-17.0)).mul(11.0).mul(lifted.oneMinus()))
             .mul(u.twin.w)
             .mul(lump.mul(0.4).add(1.0))
             .mul(tip);
     } else {
-        radius = funnelRadiusNode(u, h).mul(lump.mul(0.22).add(1.0)).mul(tip);
+        const flute = sin(turn.add(h.mul(1.24)).mul(3 * TAU).add(lump.mul(3.5)));
+        radius = funnelRadiusNode(u, h).mul(lump.mul(0.29).add(flute.mul(0.058)).add(1.0)).mul(tip);
     }
     let centre = kind === 'twin' ? twinCentreNode(u, h) : funnelCentreNode(u, h);
     if (kind === 'child') {
@@ -159,15 +163,17 @@ function createShell({
         const V = normalize(cameraPosition.sub(positionWorld)).toVar();
         const flat = normalize(vec3(V.x, 0.0, V.z));
         const rim = clamp(dot(N, flat), 0.0, 1.0).toVar();
-        const sa = a.add(u.spin.mul(spinRate)).toVar();
-        const n1 = texture(noise, vec2(sa.mul(3.0).add(h.mul(1.6)), h.mul(2.4).sub(u.flow.mul(0.5)))).r.toVar();
+        const sa = turn.toVar();
+        const n1 = texture(noise, vec2(sa.mul(2.0).add(h.mul(1.6)), h.mul(2.4).sub(u.flow.mul(0.5)))).r.toVar();
         const n2 = (tier.detail
             ? texture(noise, vec2(sa.mul(8.0).add(h.mul(4.0)).add(n1.mul(0.3)), h.mul(7.0).sub(u.flow.mul(1.3)))).g
             : float(0.5)).toVar();
         // Striations: the bands of condensation wound round the funnel, rising with it (a read
         // stretched along the winding), and the fine wisps torn off its limbs.
-        const stRead = texture(noise, vec2(sa.mul(1.4).add(h.mul(4.0)), h.mul(8.5).sub(u.flow.mul(1.2)))).b;
-        const bands = float(1.0).sub(abs(stRead.mul(2.0).sub(1.0))).toVar();
+        const lane = sa.add(h.mul(1.24)).add(n1.sub(0.5).mul(0.12)).toVar();
+        const stRead = texture(noise, vec2(lane.mul(2.0), h.mul(6.5).sub(u.flow.mul(0.77)))).b;
+        const bands = smoothstep(0.24, 0.74, stRead).toVar();
+        const coil = sin(lane.mul(3 * TAU).add(n2.sub(0.5).mul(1.7))).mul(0.5).add(0.5).toVar();
         const wisp = (tier.detail
             ? texture(noise, vec2(sa.mul(14.0).add(h.mul(9.0)), h.mul(16.0).sub(u.flow.mul(2.4)))).a
             : float(0.5)).toVar();
@@ -180,23 +186,25 @@ function createShell({
         const skirtDust = float(0.5).toVar();
         if (kind === 'body') {
             // Between the bands the wall is thinner: the funnel reads as wound condensation.
-            alpha.assign(smoothstep(0.1, 0.46, body).mul(smoothstep(0.93, 1.0, h).oneMinus())
-                .mul(mix(float(0.8), float(1.0), smoothstep(0.2, 0.8, bands)))
+            alpha.assign(smoothstep(0.14, 0.61, body).mul(smoothstep(0.87, 1.0, h).oneMinus())
+                .mul(mix(float(0.91), float(1.0), bands))
                 .mul(mix(float(1.0), smoothstep(0.0, 0.22, g), lifted)));
         } else if (kind === 'veil') {
             const ends = smoothstep(0.76, 0.9, h).oneMinus().mul(smoothstep(0.0, 0.05, g));
-            alpha.assign(smoothstep(0.36, 0.98, body).mul(0.46).mul(ends));
+            const streamer = smoothstep(0.28, 0.82, coil.mul(0.5).add(bands.mul(0.25)).add(n2.mul(0.25)));
+            alpha.assign(smoothstep(0.28, 0.93, body).mul(streamer).mul(0.55).mul(ends));
         } else if (kind === 'child') {
             const born = smoothstep(0.3, 0.62, u.fury).mul(smoothstep(0.72, 1.0, g).oneMinus()).mul(u.contact);
             alpha.assign(smoothstep(0.28, 0.98, body).mul(born).mul(0.6));
         } else if (kind === 'wall') {
             // Solid cloud with a torn foot (scud hanging from it) and a soft limb.
             const torn = n1.mul(0.62).add(n2.mul(0.3)).add(wisp.sub(0.5).mul(0.2)).sub(0.2);
-            alpha.assign(smoothstep(torn, torn.add(0.2), g).mul(smoothstep(0.0, 0.34, rim))
+            alpha.assign(smoothstep(torn, torn.add(0.31), g).mul(smoothstep(0.08, 0.62, rim))
                 .mul(smoothstep(0.8, 1.0, g).oneMinus()));
         } else if (kind === 'twin') {
             const ends = smoothstep(0.9, 1.0, h).oneMinus().mul(mix(float(1.0), smoothstep(0.0, 0.2, g), lifted));
-            alpha.assign(smoothstep(0.1, 0.5, body).mul(0.94).mul(ends).mul(smoothstep(0.01, 0.08, u.twin.z)));
+            alpha.assign(smoothstep(0.17, 0.8, body).mul(bands.mul(0.31).add(0.64))
+                .mul(ends).mul(smoothstep(0.01, 0.08, u.twin.z)));
         } else {
             // A billowing debris cloud. Dust has no edge anywhere: its cover falls away up the
             // heap and toward its limb as a smooth profile, and the billows (two reads that climb
@@ -214,17 +222,20 @@ function createShell({
 
         // The low sun lights the side that faces it and burns through the thin limbs.
         const side = dot(N, normalize(vec3(u.sunDir.x, 0.0, u.sunDir.z))).mul(0.5).add(0.5);
-        const lit = smoothstep(0.3, 1.0, side).toVar();
+        const scatter = n1.sub(0.5).mul(0.26).add(n2.sub(0.5).mul(0.14)).add(coil.sub(0.5).mul(0.15));
+        const lit = smoothstep(0.26, 0.94, side.add(scatter)).toVar();
         const through = clamp(dot(V.negate(), u.sunDir), 0.0, 1.0);
         const limb = rim.oneMinus().mul(rim.oneMinus()).mul(through.mul(through).mul(through).mul(through));
         // Thick condensation: the side away from the sun is dark, the lit side bright, and the
         // bands catch more light than the troughs between them.
         const col = mix(u.funnelShade.mul(0.8), u.funnelLit, lit.mul(lit)).mul(n1.mul(0.65).add(0.6)).toVar();
-        col.mulAssign(n2.mul(0.3).add(0.82));
-        col.mulAssign(mix(float(0.82), float(1.1), smoothstep(0.2, 0.8, bands)));
+        col.mulAssign(n2.mul(0.55).add(0.7));
+        col.mulAssign(bands.mul(0.48).add(coil.mul(0.51)).add(0.52));
+        const cool = rim.oneMinus().mul(lit.oneMinus()).mul(n2.add(0.3));
+        col.addAssign(u.cloudMid.mul(vec3(0.72, 1.05, 1.45)).mul(cool).mul(1.8));
         // The limb the sun stands behind glows through (a wider, stronger rim than before).
         const limbWide = rim.oneMinus().mul(through.mul(through));
-        col.addAssign(u.sun.mul(limb.mul(1.9).add(limbWide.mul(0.35))));
+        col.addAssign(u.sun.mul(limb.mul(1.4).add(limbWide.mul(0.24))).mul(lit));
         if (kind === 'skirt') {
             // Billowing dust: lit tops, a darker heart, the sun burning through its thin edge.
             const billow = smoothstep(0.3, 0.75, skirtDust);
@@ -235,7 +246,11 @@ function createShell({
                 .add(u.sun.mul(through.mul(through)).mul(billow.oneMinus().mul(0.1).add(0.03))));
         } else if (kind === 'child' || kind === 'twin') {
             // Thin condensation: paler than the stem, with the foot in the dust.
-            col.assign(mix(col, u.funnelLit.mul(0.55).add(u.cloudMid.mul(1.6)), kind === 'twin' ? 0.2 : 0.45));
+            col.assign(mix(col, u.cloudMid.mul(0.65), kind === 'twin' ? 0.36 : 0.26));
+            if (kind === 'twin') {
+                const helix = tnGauss(coil.sub(0.8).div(0.24)).mul(smoothstep(0.7, 0.98, h).oneMinus());
+                col.addAssign(u.bolt.mul(helix).mul(bands.add(0.12)).mul(0.29));
+            }
             const inDust = kind === 'twin' ? exp(h.mul(-9.0)).mul(lifted.oneMinus()) : exp(g.mul(-5.0));
             col.assign(mix(col, u.dust.mul(lit.mul(0.9).add(0.5)), inDust.mul(0.6)));
         } else if (kind === 'wall') {
@@ -255,18 +270,23 @@ function createShell({
             col.assign(mix(col, u.cloudDark.add(u.cloudMid).mul(0.36).add(u.cloudLit.mul(0.03)), smoothstep(0.8, 1.0, g)));
         } else {
             // Dust at the foot (dragged up the lower third, darker and browner), cloud at the top.
-            col.assign(mix(col, u.dust.mul(lit.mul(0.9).add(0.4)).mul(bands.mul(0.3).add(0.8)), exp(h.mul(-4.5)).mul(0.82)));
+            const skirt = u.dust.mul(lit.mul(0.9).add(0.19)).mul(bands.mul(0.5).add(0.6));
+            col.assign(mix(col, skirt, exp(h.mul(-6.0)).mul(0.82)));
             // The wall cloud burns in the chain's colours while the storm is wound up.
             const crown = u.cloudMid.mul(1.25).add(u.cloudLit.mul(lit).mul(0.16)).add(u.charge.mul(0.7));
             col.assign(mix(col, crown, smoothstep(0.7, 1.0, h).mul(0.8)));
         }
+        const backlight = float(0).toVar();
         for (let i = 0; i < FLASHES; i += 1) {
             const f = u.flashes.element(i);
             const lightning = exp(length(positionWorld.xz.sub(f.xy)).div(max(f.w.mul(1.6), 1.0)).negate()).mul(f.z);
-            col.addAssign(u.bolt.mul(lightning).mul(0.18));
+            backlight.addAssign(lightning);
         }
+        // The core stays opaque in lightning, leaving a luminous torn edge.
+        col.addAssign(u.bolt.mul(backlight.min(1.65)).mul(n2.add(0.18))
+            .mul(rim.oneMinus().mul(0.58).add(0.036)).mul(bands.mul(0.65).add(0.58)));
         const far = length(positionWorld.sub(cameraPosition));
-        col.assign(mix(col, u.haze, exp(far.div(-5200.0)).oneMinus().mul(0.8)));
+        col.assign(mix(col, u.haze, exp(far.div(-6800.0)).oneMinus().mul(0.47)));
 
         if (kind === 'body') {
             // The ribbons: one helix of light per swallowed piece, climbing with the updraught.
@@ -278,23 +298,24 @@ function createShell({
                 const paint = u.ribbons.element(i * 2 + 1); // (rgb, turns)
                 If(shape.w.greaterThan(0.0005), () => {
                     // A bright thread, a fainter one beside it and a soft glow round both.
-                    const s = fract(sa.add(h.mul(paint.w)).add(shape.x).add(n1.sub(0.5).mul(0.02)));
+                    const s = fract(sa.add(h.mul(paint.w)).add(shape.x).add(n1.sub(0.5).mul(0.067))
+                        .add(coil.sub(0.5).mul(0.042)));
                     const off = abs(s.sub(0.5));
-                    const band = tnGauss(off.div(0.0075))
-                        .add(tnGauss(off.sub(0.024).div(0.005)).mul(0.5))
-                        .add(tnGauss(off.div(0.034)).mul(0.2));
+                    const band = tnGauss(off.div(0.008))
+                        .add(tnGauss(off.sub(0.023).div(0.0045)).mul(wisp).mul(0.66))
+                        .add(tnGauss(off.div(0.061)).mul(bands.mul(0.21).add(0.065)));
                     const span = smoothstep(shape.z, shape.z.add(0.06), h)
                         .mul(smoothstep(shape.y.sub(0.07), shape.y, h).oneMinus())
                         .mul(smoothstep(0.76, 0.96, h).oneMinus());
                     glow.addAssign(paint.rgb.mul(band).mul(span).mul(shape.w));
                 });
             }
-            glow.mulAssign(n2.mul(0.7).add(0.6)).mulAssign(rim.mul(0.75).add(0.25));
+            glow.mulAssign(n2.mul(1.25).add(0.24)).mulAssign(smoothstep(0.1, 0.63, rim));
             // A back-to-back: light runs up the funnel and through everything wound on it.
             const front = tnGauss(h.sub(u.surge.x).div(0.085)).mul(u.surge.y).toVar();
             glow.mulAssign(u.release.mul(1.3).add(1.0).add(front.mul(2.2)));
             col.addAssign(u.bolt.mul(front).mul(n2.mul(0.9).add(0.25)).mul(rim.mul(0.6).add(0.4)).mul(1.3));
-            col.addAssign(glow.mul(3.4));
+            col.addAssign(glow.mul(3.15).div(tnLuma(glow).mul(0.3).add(1.0)));
             alpha.assign(clamp(alpha.add(tnLuma(glow).mul(1.2)), 0.0, 1.0));
         }
         return vec4(col, alpha);
@@ -364,11 +385,17 @@ function createFront({ u, noise }) {
         foot.z.add(sin(ang).mul(radius)),
     );
     material.colorNode = Fn(() => {
-        const billow = texture(noise, vec2(a.mul(40.0).add(u.flow.mul(0.2)), g.mul(0.9).sub(u.flow.mul(0.6)))).g;
-        const curl = texture(noise, vec2(a.mul(110.0).sub(u.flow.mul(0.3)), g.mul(2.6).sub(u.flow.mul(1.1)))).r;
+        const billow = texture(noise, vec2(a.mul(18.0).add(u.flow.mul(0.2)), g.mul(0.9).sub(u.flow.mul(0.6)))).g;
+        const curl = texture(noise, vec2(a.mul(57.0).sub(u.flow.mul(0.3)), g.mul(2.6).sub(u.flow.mul(1.1)))).r;
         const roll = billow.mul(0.65).add(curl.mul(0.35));
-        const top = exp(g.mul(g).mul(-3.0));
-        const alpha = top.mul(smoothstep(0.26, 0.66, roll.add(top.mul(0.2)))).mul(u.shock.y).mul(1.25);
+        // The dust thins at both tangents. Otherwise the silhouette of the
+        // expanding cylinder cuts two hard vertical edges across the field.
+        const view = normalize(cameraPosition.xz.sub(positionWorld.xz).add(vec2(1e-4, 0)));
+        const facing = dot(view, vec2(cos(ang), sin(ang)));
+        const soft = smoothstep(0.08, 0.64, abs(facing)).mul(smoothstep(-0.2, 0.3, facing).mul(0.7).add(0.3));
+        const top = exp(g.mul(g).mul(-2.85)).mul(smoothstep(0.69, 1.0, g).oneMinus());
+        const alpha = top.mul(smoothstep(0.24, 0.68, roll.add(top.mul(0.24)))).mul(u.shock.y).mul(soft);
+
         const far = length(positionWorld.sub(cameraPosition));
         // A rolling wall: dark at its foot, its billows' tops lit by the low sun.
         const lit = u.dust.mul(roll.mul(1.1).add(0.45)).mul(g.mul(0.7).add(0.55)).add(u.sun.mul(g.mul(roll)).mul(0.3));
@@ -380,6 +407,72 @@ function createFront({ u, noise }) {
     mesh.renderOrder = 48;
     mesh.visible = false;
     mesh.name = 'tornado-dust-front';
+    return mesh;
+}
+
+// A string of rolling dust cells outside the skirt. A cell is picked up on
+// the outer edge, wraps toward the axis, then frays into the rising column.
+// Attenuate the far half of the orbit so it cannot paint through the stem.
+function createRoll({ u, noise, tier }) {
+    const main = tier.detail ? 58 : 26;
+    // The rope's smaller skirt shares this draw. Seed x encodes the orbit
+    // around the main funnel in [0,1) and around its twin in [1,2).
+    const extra = tier.detail ? 19 : 12;
+    const count = main + extra;
+    const rand = mulberry32(1907);
+    const data = new Float32Array(count * 4);
+    for (let i = 0; i < count; i += 1) {
+        const angle = i < main ? i / main : 1 + (i - main) / extra;
+        data.set([angle, rand(), rand(), rand()], i * 4);
+    }
+    const base = new THREE.PlaneGeometry(1, 1);
+    const geometry = new THREE.InstancedBufferGeometry();
+    geometry.index = base.index;
+    geometry.setAttribute('position', base.attributes.position);
+    geometry.setAttribute('uv', base.attributes.uv);
+    geometry.setAttribute('aRoll', new THREE.InstancedBufferAttribute(data, 4));
+    geometry.instanceCount = count;
+    base.dispose();
+    const seed = attribute('aRoll', 'vec4');
+    const age = fract(seed.y.add(u.flow.mul(seed.z.mul(0.26).add(0.48))));
+    const phase = seed.x.add(u.spin.mul(0.49)).add(age.mul(0.145)).mul(TAU);
+    const out = vec3(cos(phase), 0.0, sin(phase));
+    const twin = step(1.0, seed.x);
+    const scale = mix(float(1), u.twin.w.mul(0.29), twin);
+    const touch = mix(u.contact, smoothstep(0.91, 1.0, u.twin.z), twin);
+    const low = mix(funnelCentreNode(u, float(0)), twinCentreNode(u, float(0)), twin);
+    const radius = funnelRadiusNode(u, float(0)).mul(1.95).add(47.0).add(u.fury.mul(33.0));
+    const orbit = radius.mul(age.mul(-0.74).add(1.13)).mul(seed.w.mul(0.36).add(0.81));
+    const high = age.mul(age).mul(seed.w.mul(79.0).add(36.0)).add(4.0);
+    const centre = low.add(out.mul(orbit).add(vec3(0, high, 0)).mul(scale));
+    const near = dot(out, normalize(cameraPosition.sub(low)));
+    const thick = seed.z.mul(33.0).add(37.0).mul(u.fury.mul(0.34).add(1.0));
+    const front = smoothstep(-0.56, 0.25, near);
+    const alive = smoothstep(0.0, 0.18, age).mul(smoothstep(0.47, 1.0, age).oneMinus())
+        .mul(front).mul(touch);
+    const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
+    material.positionNode = centre.add(u.camRight.mul(positionGeometry.x.mul(1.75))
+        .add(u.camUp.mul(positionGeometry.y)).mul(thick).mul(scale)
+        .mul(step(0.001, alive)));
+    const vCell = varying(vec4(seed.y, age, alive, dot(out, u.sunDir)));
+    material.colorNode = Fn(() => {
+        const q = uv().mul(2.0).sub(1.0).toVar();
+        const coord = q.mul(0.2).add(vec2(vCell.x.mul(4.0).add(vCell.y.mul(0.18)), vCell.y.mul(-0.49)));
+        const big = texture(noise, coord).r.toVar();
+        const small = texture(noise, coord.mul(3.2).add(big.mul(0.26))).g;
+        const curl = big.mul(0.64).add(small.mul(0.36)).sub(0.5).toVar();
+        const dist = dot(q, q).toVar();
+        const cloud = smoothstep(0.0, 0.8, dist.sub(curl.mul(1.24))).oneMinus();
+        const cover = cloud.mul(smoothstep(0.6, 1.0, dist).oneMinus()).mul(vCell.z);
+        const sun = smoothstep(-0.6, 0.95, vCell.w.add(q.x.mul(0.45)).add(q.y.mul(0.58)).add(curl));
+        const shade = mix(u.cloudDark, u.dust, sun.mul(0.85).add(0.07));
+        const colour = shade.mul(curl.add(0.94)).add(u.sun.mul(sun.mul(sun)).mul(cloud.oneMinus()).mul(0.65));
+        return vec4(colour, cover.mul(tier.detail ? 0.72 : 0.92));
+    })();
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = 'tornado-dust-roll';
+    mesh.renderOrder = 45;
+    mesh.frustumCulled = false;
     return mesh;
 }
 
@@ -407,8 +500,9 @@ function createDebris({ u, noise, tier }) {
     });
     const d = attribute('aDeb', 'vec4');
     const cycle = fract(d.y.mul(7.13).add(u.flow.mul(0.22).mul(d.z)));
-    const height = pow(cycle, 1.3).mul(0.46).mul(fract(d.y.mul(3.7)).mul(0.65).add(0.35));
-    const out = funnelRadiusNode(u, height).mul(d.x.mul(u.fury.mul(1.6).add(1.8)).add(1.12));
+    const height = pow(cycle, 1.2).mul(0.64).mul(fract(d.y.mul(3.7)).mul(0.75).add(0.25));
+    const out = funnelRadiusNode(u, height).mul(d.x.mul(u.fury.mul(1.05).add(1.7)).add(1.12))
+        .add(cycle.oneMinus().mul(d.x).mul(66.0));
     const angle = d.y.add(u.spin.mul(float(1.0).div(d.x.mul(1.6).add(1.0)))).mul(TAU);
     const centre = funnelCentreNode(u, height).add(vec3(cos(angle), 0.0, sin(angle)).mul(out));
     // A board tumbling: the quad turns in the view plane and flips edge-on.
@@ -423,12 +517,13 @@ function createDebris({ u, noise, tier }) {
     // More of it in the air as the chain builds.
     const shown = step(fract(d.y.mul(91.7)), u.fury.mul(0.62).add(0.38).mul(u.contact.mul(0.8).add(0.2)));
     material.positionNode = centre.add(u.camRight.mul(cx).add(u.camUp.mul(cy)).mul(d.w).mul(shown));
-    const fade = varying(sin(cycle.mul(Math.PI)));
+    const front = dot(vec3(cos(angle), 0, sin(angle)), normalize(cameraPosition.sub(centre)));
+    const fade = varying(sin(cycle.mul(Math.PI)).mul(smoothstep(-0.83, -0.02, front)));
     const glint = varying(pow(max(sin(u.wind.mul(6.0).add(d.y.mul(40.0))), 0.0), 6.0));
     const seed = varying(d.y);
     const isBoard = varying(board);
     material.colorNode = Fn(() => {
-        const col = mix(vec3(0.014, 0.012, 0.012), u.funnelLit.mul(0.55), glint);
+        const col = mix(u.cloudDark.mul(0.4), u.funnelLit.mul(0.94), glint);
         // A ragged shard: the quad's corners and edges bitten away by noise (boards keep their
         // straight sides and only lose a corner or two).
         const st = uv().sub(0.5).mul(2.0);
@@ -436,7 +531,7 @@ function createDebris({ u, noise, tier }) {
         const bite = texture(noise, uv().mul(0.35).add(vec2(seed.mul(13.1), seed.mul(7.7)))).g;
         const keep = edge.add(bite.sub(0.5).mul(mix(float(1.1), float(0.35), isBoard)));
         const shape = float(1.0).sub(smoothstep(0.62, 0.78, keep));
-        return vec4(mix(col, u.haze, 0.14), clamp(fade, 0.0, 1.0).mul(0.92).mul(shape));
+        return vec4(mix(col, u.haze, 0.048), clamp(fade, 0.0, 1.0).mul(shape));
     })();
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
@@ -465,6 +560,7 @@ export function createFunnel({ u, noise, tier }) {
     meshes.push(createShell({
         u, noise, tier, kind: 'skirt',
     }));
+    meshes.push(createRoll({ u, noise, tier }));
     // The twin of a twist: parked until one is called down.
     const twin = createShell({
         u, noise, tier, kind: 'twin',
