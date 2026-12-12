@@ -732,7 +732,6 @@
     }
 
     & .single-player-stats-bar {
-        --sb-text-faint: #bdddc5;
         border-color: rgb(190 224 167 / 54%);
         background:
             linear-gradient(90deg, transparent, #9ddd9d 22%, #ffe195 58%, transparent) top center / 94% 1px no-repeat,
