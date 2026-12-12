@@ -82,7 +82,7 @@ function mountBoardOverlay(withHud) {
             padding:0.4em 0.7em; border-radius:4px;
             font-size:calc(var(--queue) * 0.32); border:1px solid #47746e; }
         #waves-board-preview #single-player-game-canvas { position:absolute; bottom:0; left:0; right:0;
-            height:calc(2 * var(--well)); box-sizing:border-box; overflow:hidden; border:2px solid #85c8bd;
+            height:calc(2 * var(--well)); box-sizing:border-box; overflow:hidden; border:2px solid #82c7b6;
             border-top:0; border-radius:0 0 9px 9px; background:linear-gradient(#081c2cc9,#081924e8 26%,#071721ed);
             box-shadow:0 8px 25px #08252e38; }
         #waves-board-preview .cell { position:absolute; width:10%; height:5%; }
