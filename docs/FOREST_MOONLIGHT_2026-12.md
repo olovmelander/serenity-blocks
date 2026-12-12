@@ -54,7 +54,7 @@ The tree layout stays familiar. The owl gets fresh choices in ordinary play. Use
 - Opened a running solo game at 1440 × 810. Inspected the board at rest and invoked the four-line theme cue directly. The score therefore stays at zero in the cue capture. Chrome reported its Windows adapter preference warning and blocked audio autoplay in the isolated profile. No WebGPU validation errors appeared.
 - In the High playground at 1280 × 720 on NVIDIA Blackwell with a 30 fps cap, median frame spacing was 33.3 ms both at rest and through a perfect clear. The 95th percentiles were 34.0 and 33.7 ms respectively over 144 and 160 intervals. CPU submission time at the 95th percentile was 6.0 and 6.7 ms. The longest intervals were 65.1 and 43.7 ms. These are brief samples on one machine. They do not establish an uncapped frame rate or performance on an integrated GPU.
 - The new luminous curves use one reusable mesh with at most 36 strips of 56 segments, halved in both dimensions on tiers without post-processing. It is hidden when idle, prioritises the perfect clear and respects motion and flashing settings.
-- 1,043 tests passed across 19 suites, including the Forest tests, shader generation for both backends, asset limits, owl motion, route clearance, lifecycle and accessibility checks. Scoped lint, type checking, theme lifecycle audit and dependency boundaries passed.
+- 1,114 tests passed across 21 suites, including the Forest tests, shader generation for both backends, asset limits, owl motion, route clearance, board colours, interface styling, lifecycle and accessibility checks. Scoped lint, type checking, theme lifecycle audit and dependency boundaries passed.
 
 ## Reproduce the views
 

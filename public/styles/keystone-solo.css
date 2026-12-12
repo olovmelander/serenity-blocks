@@ -668,8 +668,8 @@
 )) {
     --sp-hue: #ffdf97;
     --sp-hue-rgb: 255, 223, 151;
-    --sp-wall: #8dd4d1;
-    --sp-wall-glow: rgb(104 218 197 / 25%);
+    --sp-wall: #87d3b3;
+    --sp-wall-glow: rgb(112 218 168 / 25%);
 }
 
 :where(body:has(#forest-theme.active)) .single-player-stage[data-board='well']:not(:where(
@@ -687,7 +687,6 @@
 :where(body:has(#forest-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) .single-player-stats-bar {
-    --sb-text-faint: #aacdcf;
     border-color: rgb(136 213 205 / 37%);
     background:
         linear-gradient(90deg, transparent, #84bcbc 25%, #ffdf97 50%, #84bcbc 75%, transparent) top center / 90% 1px no-repeat,
