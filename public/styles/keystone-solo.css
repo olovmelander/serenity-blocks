@@ -888,7 +888,7 @@
 }
 
 /* Lantern brass, pine shade and the lake's blue reflections. Keep the centre dark
-   through the whole evening, including the sunburst on a perfect clear. */
+   through the whole evening, even at the peak of the sunburst. */
 :where(body:has(#golden-forest-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
