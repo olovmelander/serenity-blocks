@@ -384,8 +384,8 @@ export function create({
 
     return {
         cameraRadius: 1,
-        camera(time, cam) {
-            world?.updateCamera(cam, sim(time, 0));
+        camera() {
+            // frame() sets the camera, including the follow lens. Keep it when seek() holds a pose.
         },
         update(time, dt) {
             simTime = time;

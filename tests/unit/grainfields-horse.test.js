@@ -199,6 +199,41 @@ describe('Grainfields horse: its legs', () => {
         expect(clearance[3.8]).toBeGreaterThan(clearance[1.45]);
     });
 
+    it('holds a loaded hoof over its footprint while banking into a canter turn', () => {
+        const m = createHorseMotion(RIG, { seed: 0.3 });
+        const h = horse({ speed: 6.6, yawRate: 0.35 });
+        let worst = 0;
+        const loaded = [0, 0, 0, 0];
+        run(m, h, 8, (mm, hh, t) => {
+            if (t < 4) return;
+            mm.legs.forEach((leg, i) => {
+                const phase = (mm.phase - mm.gait.offsets[i] + 1) % 1;
+                if (!leg.planted || !leg.now.reach || phase >= 0.7 * mm.gait.duty) return;
+                loaded[i] += 1;
+                worst = Math.max(worst, Math.hypot(leg.coffin[0] - leg.plant[0], leg.coffin[2] - leg.plant[2]));
+            });
+        });
+        expect(Math.min(...loaded)).toBeGreaterThan(35);
+        expect(worst).toBeLessThan(0.001);
+    });
+
+    it('tucks both forefeet in a gallop without flipping the soles over', () => {
+        const m = createHorseMotion(RIG, { seed: 0.3 });
+        const peak = [0, 0];
+        run(m, horse({ speed: 11.8 }), 7, (mm, hh, t) => {
+            if (t < 4) return;
+            mm.legs.forEach((leg, i) => {
+                if (!leg.spec.front || leg.planted) return;
+                const hoof = leg.spec.bones.at(-1);
+                // Angle between the hoof's local up and the ground normal, independent of heading.
+                const cosine = mm.pose.rot[hoof * 9 + 4];
+                peak[i] = Math.max(peak[i], Math.acos(Math.max(-1, Math.min(1, cosine))));
+            });
+        });
+        expect(Math.min(...peak)).toBeGreaterThan(1.4);
+        expect(Math.max(...peak)).toBeLessThan(2.3);
+    });
+
     it('walks on two feet or more, and gallops through a moment with all four in the air', () => {
         const count = (speed) => {
             const m = createHorseMotion(RIG, { seed: 0.6 });

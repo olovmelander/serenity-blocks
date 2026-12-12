@@ -26,7 +26,7 @@ sheet, the ruin's size and the goose's rig (its hinge pivots and authored poses)
 | `grainfields-impostors.png` | Front elevations of the nine trees for the far belts (600 m to 3 km). |
 | `grainfields-ruin.glb` | The ruined castle on the knoll in the vale, 1.4 km from the fields: a hollow round tower split open, a gatehouse with an arched passage and two round fronts, a keep (19 × 15 m) whose stair turret stands 35 m and whose walls step down in broken courses with two tiers of windows, a broken square tower, a breached curtain wall round the crown, grassed rubble heaps and fallen blocks. One flat-shaded mesh of about 3,700 triangles, 80 m across. |
 | `grainfields-goose.glb` | The geese: a Taiga bean goose (*Anser fabalis fabalis*) at real size, 1.6 m across the wings and 0.84 m from bill to tail, in flight with its wings spread: a heavy body, a long dark neck held straight, a long black bill with an orange band, a short rounded tail, long broad wings. Plumage in vertex colours. One mesh of 2,752 triangles. |
-| `grainfields-horse.glb` | The herd's horse: a Hokkaido native horse (Dosanko), stocky and short-legged under a deep barrel, with a thick arched neck, a large straight-profiled head, small ears and a heavy mane, forelock and tail. Withers 1.35 m, 1.62 m from the point of the shoulder to the point of the buttock, 2.42 m from the lips to the tail. One mesh of about five thousand triangles, standing square with its head up. |
+| `grainfields-horse.glb` | A Hokkaido native horse (Dosanko) with a deep barrel, an arched neck, cupped ears and a heavy mane and tail. The unscaled horse stands 1.37 m at the withers and measures 1.61 m from shoulder to buttock. One mesh with 10,562 triangles, 5,283 vertices and a 38-bone rig. |
 
 Every tree is a grove tree: the fields show them from ninety metres to three kilometres,
 never close, so there are no framing trees and no props. The horses graze about sixty
@@ -78,24 +78,18 @@ metres out, in barley that hides them below the knee.
   head as a cranium, cheeks, jaw bars, a tapering face, lips and chin, 48 degrees below the
   horizontal; leaf-shaped ears; four legs of forearm or gaskin, knee or hock, cannon,
   fetlock with a little feather, pastern and hoof, the hooves cut flat on the ground; the
-  mane on the crest and falling to both sides, the forelock, and the tail (a dock lying down
-  the buttocks, the hair falling from it and parting into locks), the hair lumpy.
-- **Mesh.** The left half is sampled on a 1 cm grid, polygonised with surface nets and
-  projected onto the field; its flat cut face is dropped, Blender's quadric edge collapse
-  decimates it to 2,500 triangles, folds are collapsed and relaxed, and it is mirrored and
-  welded on the midline, so the horse is exactly symmetric and watertight. Normals are the
-  field's gradient.
-- **Vertex colour** (`COLOR_0`, normalised unsigned bytes): R = part id / 8 (0 body, 1 neck
-  with the head, ears, mane and forelock, 2 front-left leg, 3 front-right, 4 hind-left,
-  5 hind-right, 6 tail; the horse faces +z, so its left is +x), each vertex taking the part
-  of the element nearest it, the neck leaving the body through a plane from the front of the
-  withers to the foot of the jugular groove and each leg below its elbow or stifle; G = a
-  dark mask with a soft edge (mane, forelock, tail, the legs below the knees and hocks, the
-  hooves); B = a light mask (a mealy muzzle and the belly); A = 1.
-- **Pivots** (metres, the horse's frame, in the file's extras and the manifest): `neck` at
-  the middle of the plane the neck leaves the body by, `frontLeft`/`frontRight` at the
-  shoulder joints above the forearms, `hindLeft`/`hindRight` at the hip joints, `tail` at
-  the root of the dock.
+  mane swept down both sides of the crest, a forelock and a tail that falls clear of the hocks.
+- **Mesh.** Surface nets sample the left half on a 7 mm grid. Blender decimates the surface,
+  mirrors it and welds the midline. Both sides share the same paint and mirrored weights.
+- **Coat.** The four `COLOR_0` channels store hair, dark points, lighter areas and occlusion.
+  The `_MASK` channels store hoof horn, dark skin, hair movement and inner ears. The shader
+  places the eyes, nostrils, blaze and socks in the horse's rest frame.
+- **Rig.** The scene extras give each bone's parent and rest position in metres. The horse
+  faces +z with its left side at +x. Each vertex has four `_BONES` indices and normalised
+  `_WEIGHTS`. Adults and foals share the mesh with different proportions.
+- **Animation.** The horse bake keys fold, knee, curl and reach in Blender. It samples the
+  four curves from frames 0 to 24 into the horse's `swing` entry in `asset-manifest.json`.
+  The game samples them over each airborne step and solves the joints to the terrain at contact.
 
 ## How the ruin is made
 
@@ -173,8 +167,7 @@ blender --background --factory-startup --python scripts/blender/grainfields_asse
 `--factory-startup` keeps the run independent of any Blender session that is open.
 Growth is seeded and the bakes run on the CPU: on the machine that wrote this pack, two
 runs in a row produced all eleven tree, spray and sprite files (and the manifest) byte for
-byte, and the horse likewise; the ruin and the goose (Blender 5.2.2) too. The trees take about fifteen seconds on a laptop CPU and the
-horse under ten; `--preview` adds half a minute of stills for each (for the horse: side,
-three-quarter, against the light, parts, masks, head, and the herd in barley at sixty
-metres). A partial `--only` run keeps the other files' manifest entries.
+byte, as did the ruin and the goose (Blender 5.2.2). The current horse was baked in
+Blender 5.3.0. Keep its GLB and the manifest together when regenerating it.
+A partial `--only` run keeps the other files' manifest entries.
 Re-run `tests/unit/grainfields-assets.test.js` after regenerating.

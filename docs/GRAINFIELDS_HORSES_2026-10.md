@@ -5,11 +5,24 @@ the animation on everything around the horses". Before this pass the band was a 
 mesh slid across the field with a few hand-keyed bends. Now each horse is a skinned, procedurally
 animated animal, and the field answers it.
 
+## Blender and motion update (2026-12-12)
+
+The horse bake now includes an action with four curves for the airborne part of a stride.
+`horse.swing_curves()` writes the samples into the asset manifest. Rebuild the GLB and the
+manifest together with the [horse bake](../src/themes/grainfields/assets/ATTRIBUTION.md).
+The game sets the cadence, blends the gaits and places each foot on the ground.
+
+The hips and rib cage counter-rotate as weight passes between legs. Each planted leg
+solves in the turning shoulder or hip frame, including the lateral tilt of a bank.
+The herd advances the route and the pose together in steps of at most 1/30 s.
+The ground reads contact shade under the body and feet from the green channel of the
+herd shadow texture. The barley still reads the projected sun shadow from red.
+
 ## What is there now
 
 **The horse** (`scripts/blender/grainfields/horse.py`, SDF meshing in `horse_sdf.py`): a Dosanko-like
 pony rebuilt as signed-distance shapes, meshed by surface nets, decimated and mirrored in Blender
-(8 982 triangles, 4 493 vertices, 179 KB GLB). A pony's head (flat forehead, heavy jowl, square soft
+(10 562 triangles, 5 283 vertices, 211 KiB GLB). A pony's head (flat forehead, heavy jowl, square soft
 muzzle, cupped ears, lips), a mane and forelock laid on the skin in locks, a tail that falls in locks
 clear of the buttocks. Thirty-eight bones (spine, three neck bones, head, jaw, ears, each leg to the
 hoof, six down the tail), four smoothed skin weights a vertex, ray-traced occlusion, masks for the
@@ -61,9 +74,7 @@ centimetres); she stands still for it and looks round at it now and then.
   as it reaches, bites and tugs (`u.muzzles`, read only inside a bounding circle).
 - Coats: five coats (bay, chestnut flaxen, dun with a dorsal stripe, dappled grey, black-bay),
   broad shade variation in the horse's own frame, wrapped Lambert, occlusion, hair rim light and
-  flutter, eyes and nostrils from the rest position.
-
-CPU cost: about 0.11 ms a frame for nine horses' motion on the dev laptop.
+  flutter, blinking eyes, nostrils, blazes and socks from the rest position.
 
 ## Traps found on the way
 
