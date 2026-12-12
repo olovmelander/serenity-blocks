@@ -119,18 +119,20 @@ describe('palette gate: the game\'s palettes', () => {
 });
 
 describe('palette gate: three palettes dealt anew', () => {
-    // Each world keeps its seven colours; they moved between the pieces.
+    // Keep the original deals for the historical hue check. Vesper's first flight
+    // also changed the seven colours so the pieces stay distinct over the lake.
     const cases = [
         ['Kaleidosonic', KALEIDOSONIC_TETROMINOS,
             ['#2EE6D0', '#FFD23F', '#E8329E', '#15A05A', '#FF8A45', '#7B4DFF', '#5AB0FF']],
         ['Synthwave Sunset', SYNTHWAVE_SUNSET_TETROMINOS,
             ['#FFD36E', '#FF9440', '#F24FAE', '#6CF5C9', '#D92B4A', '#4FB4FF', '#8A55F5']],
         ['Vesper Chrysalis', VESPER_CHRYSALIS_TETROMINOS,
-            ['#9fe8ff', '#ffb347', '#e0629a', '#8a5cff', '#ff7a1a', '#c8f4ff', '#ffd88a']],
+            ['#9fe8ff', '#ffb347', '#e0629a', '#8a5cff', '#ff7a1a', '#c8f4ff', '#ffd88a'],
+            ['#ffda68', '#ff649c', '#50e1bf', '#aa84ff', '#fff4dd', '#ff772d', '#63cbff']],
     ];
 
-    it.each(cases)('%s keeps its own seven colours', (_name, config, colours) => {
-        expect(sorted(Object.values(pieces(config)))).toEqual(sorted(colours));
+    it.each(cases)('%s keeps its own seven colours', (_name, config, original, current = original) => {
+        expect(sorted(Object.values(pieces(config)))).toEqual(sorted(current));
     });
 
     it.each(cases)('%s puts no piece in its usual hue, in either pass', (_name, config) => {

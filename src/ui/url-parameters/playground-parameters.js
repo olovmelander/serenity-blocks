@@ -1560,7 +1560,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         values: 'Nonnegative seconds.',
         defaultValue: 'One second in live playback. Fixed captures use eventAge.',
         example: 'effect=vesper-chrysalis&event=perfect&eventAt=20&t=25',
-        notes: 'Use event=crown for the delayed perfect clear after a cascade.',
+        notes: 'Use event=crown to preview the delayed Clean canvas after a cascade.',
         sources: ['src/playground/effects/vesper-chrysalis.effect.js'],
     },
     {
