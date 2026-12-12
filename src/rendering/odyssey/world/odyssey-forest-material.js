@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
 import {
     Fn, If, atan, attribute, clamp, cos, cross, dot, exp, float, floor, fract, fwidth, int, ivec2, length, max, mix, mod,
-    normalize, positionGeometry, select, sin, smoothstep, sqrt, texture, textureLoad, varyingProperty, vec2, vec3, vec4,
+    normalize, positionGeometry, select, sin, smoothstep, sqrt, texture, textureLoad, varying, varyingProperty, vec2, vec3,
+    vec4,
 } from 'three/tsl';
 import { FOREST_ATLAS, FOREST_FAR, FOREST_PULL_WIDTH } from './odyssey-forest-models-decode.js';
 
@@ -231,10 +232,47 @@ function forestLight(ctx, s) {
  *   uTime, uSunDir, uSkyHorizon, landSunOf, landHourOf, dayTurnOf, gustFront, cloudLight ((xz, turn) -> light)
  *   reachSink (() -> y offset: how far a tree has sunk out of the draw distance)
  *   hourGold {gain, tint}, silver   the hour's looks
- *   finish (colour, position) -> output   the world's air and grade
+ *   air (colour, position) -> colour   the world's air over a colour (affine in the colour: see forestAir)
+ *   grade (colour) -> output   the world's grade
  */
 export function createForestMaterials(ctx) {
     return { near: createNear(ctx), far: ctx.farTex ? createFar(ctx) : null };
+}
+
+/**
+ * THE AIR, READ ONCE A VERTEX (2026-12-12).
+ *
+ * The world's air over a colour (`ctx.air`: the haze, the valley's mist, the mist lying low, the
+ * water over a sunk eye) is affine in the colour: every step of it is a mix toward a colour of its
+ * own, or a scale. So its two ends, the air over black and the air over white, are the whole of it:
+ *
+ *     air(c) = c * (air(white) - air(black)) + air(black)
+ *
+ * Both ends turn slowly with the place, a near tree's leaf card is small beside that, and a crown
+ * is several cards deep on screen. So they are read in the vertex stage and interpolated, and a leaf's
+ * fragment pays a multiply and an add where it paid the whole air (three fields read, six
+ * exponentials): 0.23-0.39 ms of a frame of 3 where the forest fills it (chapters 3 and 4, High).
+ *
+ * The leaf cards of the near trees only. What is long between its vertices keeps the air of its own
+ * fragment, because the mist in a hollow's pool thins with height faster than a straight line
+ * between two vertices can say: a trunk, and a far tree, which is one card as tall as the tree
+ * (createFar). The error's own picture found both (the difference from the air at every fragment,
+ * twenty times over: docs/ODYSSEY_PERF_AUDIT_2026-12-09.md, step 7's first part).
+ *
+ * NOT EXACT on the cards either, and measured: in scene-linear light, 99 % of the trees' pixels are
+ * within 0.003 of the air at the fragment and 99.9 % within 0.011, and the most is 0.02, on the
+ * lowest cards of the stands in the hollows. Side by side it does not show. Two exact forms were
+ * built and cost what this wins (the same record): a tree that stands in a pool keeping its own
+ * fragments' air (nearly every tree stands in one), and the mist's weight alone made at the
+ * fragment (four readings a vertex where this makes two).
+ *
+ * (Clamped: under MSAA a varying is extrapolated past the edge of a thin triangle.)
+ * @returns {(lit: Node) => Node} the lit colour through the air
+ */
+function forestAir(ctx) {
+    const black = varying(vec3(ctx.air(vec3(0, 0, 0), ctx.positionWorld)));
+    const white = varying(vec3(ctx.air(vec3(1, 1, 1), ctx.positionWorld)));
+    return (lit) => vec3(lit).mul(clamp(white.sub(black), 0, 1)).add(black.max(0));
 }
 
 function createNear(ctx) {
@@ -379,6 +417,7 @@ function createNear(ctx) {
     })();
 
     const P = ctx.positionWorld;
+    const throughAir = forestAir(ctx);
     const leaf = texture(ctx.leafTex, vUv.xy);
     const isCard = vRight.w.greaterThan(0.5);
     // The tile's own border: past it a mip has the neighbour's leaves in it.
@@ -415,7 +454,7 @@ function createNear(ctx) {
             const leafTone = clamp(value.sub(0.22).div(0.64).sub(0.5).mul(float(L.toneGain).add(far.mul(0.6)))
                 .add(0.5), 0, 1);
             const tone = mix(value, leafTone, leafy);
-            out.assign(vec3(ctx.finish(forestLight(ctx, {
+            const lit = vec3(forestLight(ctx, {
                 N,
                 crownDir: vDir,
                 sky: vUv.z,
@@ -429,7 +468,16 @@ function createNear(ctx) {
                 turn,
                 cloud: vAir.x,
                 far,
-            }), P)));
+            })).toVar();
+            // The leaves take the air their card's corners read. The bark keeps its own fragment's: a trunk
+            // is long between its vertices and the mist lying low thins along it (forestAir).
+            const aired = vec3(0, 0, 0).toVar();
+            If(isCard, () => {
+                aired.assign(throughAir(lit));
+            }).Else(() => {
+                aired.assign(vec3(ctx.air(lit, P)));
+            });
+            out.assign(vec3(ctx.grade(aired)));
         });
         return out;
     })();
@@ -534,7 +582,9 @@ function createFar(ctx) {
             const cy = vBlend.w.sub(0.15);
             const bulge = sqrt(clamp(float(1).sub(cx.mul(cx)).sub(cy.mul(cy)), 0, 1));
             const dir = vRight.mul(cx.mul(0.9)).add(vUp.xyz.mul(cy.mul(0.9))).add(E.mul(bulge.mul(0.75)));
-            out.assign(vec3(ctx.finish(forestLight(ctx, {
+            // (A far tree is ONE card as tall as the tree, and the mist lying low thins over that height: its
+            // four corners cannot carry it, so its air stays with the fragment. forestAir is the near trees'.)
+            out.assign(vec3(ctx.grade(ctx.air(forestLight(ctx, {
                 N,
                 crownDir: dir.toVar(),
                 // (Its occlusion is already in its tone.)
@@ -549,7 +599,7 @@ function createFar(ctx) {
                 turn,
                 cloud: vAir.x,
                 far: float(1),
-            }), P)));
+            }), P))));
         });
         return out;
     })();
