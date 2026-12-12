@@ -176,7 +176,14 @@ export const KIT_PIECES = Object.freeze({
     bridge() {
         const b = new PieceBuilder();
         b.box(1, 2.9, 3.2, [0, 0, 0], { shadeBy: (y) => 0.6 + 0.4 * Math.max(0, Math.min(1, (y + 1.45) / 2.9)) });
-        b.box(1, 0.9, 0.04, [0, 0.2, 1.62], { lamp: 1 });
+        b.box(1, 0.9, 0.04, [0, 0.2, 1.62], { lamp: 0.59 });
+        // Glazed walkway with steel arch braces, a floor strip and small downlights.
+        b.box(1, 0.074, 0.05, [0, -0.75, 1.63], { lamp: 0.85 });
+        for (let i = 0; i < 10; i++) {
+            const x = (i - 4.5) / 10;
+            b.box(0.0065, 1.7, 0.08, [x, 0.18, 1.68], { shade: 0.75, rot: [0, 0, i % 2 ? 0.021 : -0.021] });
+            b.box(0.041, 0.045, 0.21, [x, -1.6, 1.54], { lamp: 0.93 });
+        }
         b.box(1, 0.9, 0.04, [0, 0.2, -1.62], { lamp: 1 });
         b.box(1, 0.16, 3.5, [0, -1.5, 0], { shade: 0.5 });
         b.box(1, 0.12, 3.4, [0, 1.5, 0], { shade: 0.95 });
