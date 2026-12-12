@@ -7,12 +7,12 @@ export const NEON_DISTRICT_TETROMINOS = {
     version: 1,
     colors: {
         I: '#ff2ea6', // Hot pink
-        O: '#7a5cff', // Ultraviolet
-        T: '#20e0d0', // Teal signal
+        O: '#9bff89', // Phosphor green
+        T: '#16dff3', // Cyan signal
         S: '#ff6a1a', // Neon orange
-        Z: '#3a86ff', // Electric blue
+        Z: '#4076ff', // Electric blue
         J: '#ffd21a', // Acid gold
-        L: '#c04bff', // Neon purple
+        L: '#ab62ff', // Neon purple
         GARBAGE: '#444466', // Dark steel
     },
     renderMode: 'glow',
