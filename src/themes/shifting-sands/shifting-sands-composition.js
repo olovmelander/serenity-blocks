@@ -51,14 +51,14 @@ export function restVerticalFov(aspect) {
  * horizon falls between them is lit by B alone: the double shadows are coloured.
  */
 export const SUNS = Object.freeze({
-    a: Object.freeze({ az: -30.5, el: 4.6, radiusDeg: 1.75 }),
-    b: Object.freeze({ az: -23.5, el: 11.2, radiusDeg: 0.72 }),
+    a: Object.freeze({ az: -30.5, el: 4.6, radiusDeg: 2.14 }),
+    b: Object.freeze({ az: -23.5, el: 11.2, radiusDeg: 0.82 }),
 });
 
 /** The two moons, pale and veiled, above the Sentinel. */
 export const MOONS = Object.freeze({
-    a: Object.freeze({ az: 31.0, el: 14.5, radiusDeg: 1.9 }),
-    b: Object.freeze({ az: 38.5, el: 11.0, radiusDeg: 0.85 }),
+    a: Object.freeze({ az: 27.0, el: 14.3, radiusDeg: 2.15 }),
+    b: Object.freeze({ az: 34.0, el: 12.35, radiusDeg: 0.92 }),
 });
 
 /**
@@ -160,12 +160,27 @@ export function readLayoutRects(doc = globalThis.document, win = globalThis.wind
         if (r) cards.push(toFractions(r, W, H));
     });
     if (!cards.length) return null;
-    const hudRect = visibleRect(doc.querySelector(HUD_SELECTOR));
-    return {
-        cardCount: cards.length,
-        cards,
-        hud: hudRect ? toFractions(hudRect, W, H) : null,
-    };
+    // Infinity flanks its well with the score and tower. Reserve the full
+    // span as a single HUD so the narrow gutters never attract a breach.
+    const panels = [
+        doc.querySelector(HUD_SELECTOR),
+        doc.getElementById?.('infinity-hud'),
+        doc.getElementById?.('infinity-minimap'),
+    ];
+    let hud = null;
+    for (const panel of panels) {
+        const r = visibleRect(panel);
+        if (!r) continue;
+        const f = toFractions(r, W, H);
+        if (!hud) hud = f;
+        else {
+            hud.x0 = Math.min(hud.x0, f.x0);
+            hud.y0 = Math.min(hud.y0, f.y0);
+            hud.x1 = Math.max(hud.x1, f.x1);
+            hud.y1 = Math.max(hud.y1, f.y1);
+        }
+    }
+    return { cardCount: cards.length, cards, hud };
 }
 
 /** True when two layout reads differ by more than eps (screen fractions). */

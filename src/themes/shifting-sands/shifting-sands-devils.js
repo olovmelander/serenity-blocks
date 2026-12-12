@@ -32,6 +32,8 @@ import {
     dot,
     exp,
     float,
+    floor,
+    fract,
     length,
     max,
     mix,
@@ -58,12 +60,12 @@ export const DEVIL = Object.freeze({ rise: 1.6, fade: 3.2 });
 /** Rows up the column (it leans and snakes row by row). */
 const ROWS = 20;
 /** The quad is this much wider than the column at its top (room for the soft edge). */
-const MARGIN = 1.25;
+const MARGIN = 1.56;
 /** The column's half-width at its top, in foot radii. */
-const TOP = 2.5;
+const TOP = 2.42;
 
 /** Half-width at height share v (0 the foot … 1 the top), in foot radii: a flared skirt, a waist, an opening top. */
-const widthAt = (v) => pow(v, 0.9).mul(TOP - 0.75).add(0.75).add(exp(v.mul(-14.0)).mul(1.5));
+const widthAt = (v) => pow(max(v, 0.0), 1.35).mul(TOP - 0.75).add(0.75).add(exp(v.mul(-14.0)).mul(2.35));
 
 /**
  * @param {object} shared world uniforms + atmosphere + noise texture
@@ -97,7 +99,8 @@ export function createDustDevils(shared) {
     const height = D1.x;
     const radius = D1.y;
     const risen = D1.z;
-    const seed = D1.w;
+    const seed = fract(D1.w);
+    const kind = floor(D1.w);
 
     const material = fxMaterial('shifting-sands-dust-devils');
 
@@ -125,17 +128,25 @@ export function createDustDevils(shared) {
         const vAmount = vertexStage(D0.w);
         const vRisen = vertexStage(risen);
         // Where the sight line crosses the tube at this height.
-        const x = st.x.mul(2.0).sub(1.0).mul(TOP * MARGIN).div(widthAt(h))
+        const coord = st.x.mul(2.0).sub(1.0).mul(TOP * MARGIN).div(widthAt(h))
             .toVar();
         // Its outline is torn by the dust it sheds (a clean edge is a glass tube, not a whirl).
         const tornAt = ssTexNoise(noiseTex, vec2(st.x.mul(3.0).add(vSeed.mul(9.0)), h.mul(13.0).sub(uTime.mul(1.3))));
-        const inTube = float(1.0).sub(smoothstep(0.4, 1.0, abs(x).add(tornAt.x.sub(0.5).mul(0.42))));
+        const roll = ssTexNoise(noiseTex, vec2(
+            coord.mul(3.8).add(h.mul(8)).sub(uTime.mul(0.4)),
+            h.mul(31).sub(uTime.mul(2.8)),
+        ).add(tornAt.zy.mul(1.2))).toVar();
+        const x = coord.add(tornAt.y.sub(0.5).mul(0.44)).add(roll.x.sub(0.5).mul(0.2)).toVar();
+        const turbulence = tornAt.x.sub(0.5).mul(0.66).add(roll.w.sub(0.5).mul(0.4));
+        const inTube = float(1.0).sub(smoothstep(0.15, 1.37, abs(x).add(turbulence)));
         const xs = clamp(x, -0.999, 0.999);
         const near = asin(xs).div(6.2832);
-        const turn = uTime.mul(0.42).add(vSeed);
+        const twist = smoothstep(1, 2, vertexStage(kind));
+        const spin = smoothstep(0, 1, vertexStage(kind));
+        const turn = uTime.mul(twist.mul(-0.88).add(0.42)).add(vSeed);
         const climb = uTime.mul(0.55);
         // The wall facing the eye, and the wall behind it (it crosses the other way).
-        const wound = h.mul(2.4);
+        const wound = h.mul(1.55).add(tornAt.z.mul(0.088)).add(roll.y.mul(0.034));
         const front = ssTexNoise(noiseTex, vec2(near.add(wound).sub(turn).mul(19.0), h.mul(9.0).sub(climb.mul(2.0)))
             .add(vSeed.mul(31.0)));
         const back = ssTexNoise(noiseTex, vec2(float(0.5).sub(near).add(wound).sub(turn)
@@ -144,19 +155,20 @@ export function createDustDevils(shared) {
         const streaks = smoothstep(0.25, 0.85, front.x.mul(0.6).add(front.y.mul(0.4))).mul(0.6)
             .add(smoothstep(0.25, 0.85, back.x.mul(0.6).add(back.y.mul(0.4))).mul(0.4));
         // A hollow tube: the dust is in the wall, so the chord is longest near the rim.
-        const rim = mix(0.62, 1.0, xs.mul(xs));
+        const rim = mix(0.88, 1.0, xs.mul(xs));
         // It rises from the sand, frays at whatever height it has reached, and its skirt of
         // thrown sand is thick at the foot.
         const reached = vRisen.mul(1.08);
         const topFray = float(1.0).sub(smoothstep(reached.sub(0.3), reached, h.add(front.z.sub(0.5).mul(0.2))));
         const skirt = exp(h.mul(-16.0)).mul(0.9);
         const seat = smoothstep(0.0, 0.035, h);
-        const dens = streaks.mul(0.82).add(0.18).add(skirt).mul(rim)
+        const dens = streaks.mul(0.46).add(roll.z.mul(0.42)).add(0.18).add(skirt)
+            .mul(rim)
             .mul(inTube)
             .mul(topFray)
             .mul(seat)
             .mul(mix(1.0, 0.6, smoothstep(0.45, 1.0, h)));
-        const a = clamp(dens.mul(vAmount).mul(1.9), 0.0, 0.92);
+        const a = clamp(dens.mul(vAmount).mul(1.6), 0.0, 0.9);
         // Lit as a round column: brighter on the side the brightest light stands.
         const wA = uSunLightA.r;
         const wB = uSunLightB.r.mul(0.8);
@@ -168,9 +180,16 @@ export function createDustDevils(shared) {
         const round = dot(n, L).mul(0.4).add(0.86);
         // (the wall facing the eye carries its own streaks of shade: that is what turns)
         const lit = dustRadiance(shared, vec3(0.6, 0.38, 0.21), vP, 1.0, 0.2)
-            .mul(round).mul(mix(0.62, 1.2, smoothstep(0.25, 0.8, front.x)));
+            .mul(round).mul(mix(0.42, 1.28, front.x.mul(0.54).add(roll.y.mul(0.46))));
         const col = atmosphere.applyAerial(lit, vP, 0.75);
-        return vec4(col.mul(a), a);
+        // The short spin catches a few sparks. The clearing vortex winds the
+        // bright outer shell into a rising spiral around a darker core.
+        const turnAt = near.add(h.mul(2.9)).sub(uTime.mul(0.6)).add(roll.x.mul(0.12));
+        const coil = exp(abs(fract(turnAt).sub(0.5)).mul(-21));
+        const glints = smoothstep(0.67, 0.84, roll.x.mul(0.65).add(front.z.mul(0.35)));
+        const fire = coil.mul(twist).mul(roll.y.mul(1.28)).add(glints.mul(spin).mul(1.9));
+        const sparks = mix(vec3(1.5, 0.67, 0.25), vec3(2.0, 1.31, 0.53), twist).mul(fire);
+        return vec4(col.add(sparks).mul(a), a);
     })();
 
     const mesh = new THREE.Mesh(geometry, material);

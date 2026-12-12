@@ -616,24 +616,34 @@ export function createSandMaterial(shared, { glitter = true, ripples = true } = 
         // rippleAO: the trough at the foot of each ripple's steep face sits in its own shade, so
         // the ripples still read in the flat sky light inside a dune's shadow.
         const rippleAO = float(1.0).toVar();
+        const windward = float(1.0).sub(crestT).mul(float(1.0).sub(scar));
+        const trail = dot(wp.xz, uWindDir);
+        const crossWind = dot(wp.xz, vec2(uWindDir.y.negate(), uWindDir.x));
+        // Long, shallow scallops are still visible when the small ripples fall
+        // below a pixel. Use a smooth footprint for the low tier as well.
+        const flank = float(1.0).sub(smoothstep(115.0, 370.0, dist));
+        const scallop = sin(trail.mul(1.72).add(nz.z.mul(8.0)).add(nz.y.mul(4.0)));
+        const ridges = windward.mul(flank).mul(nz.y.mul(0.52).add(0.48));
+        rippleAO.addAssign(scallop.mul(0.08).mul(ridges));
         if (ripples) {
             // Ripples bend with a fine warp and their spacing breathes where the warp stretches and
             // squeezes them, so they read as wind-written sand, not corduroy. The direction and the
             // wavelength stay fixed: varying either multiplies the whole world coordinate, and a
             // hundred units out its derivative swamped the phase, folding the ripples into rings.
-            const nr = ssTexNoise(noiseTex, wp.xz.mul(0.19).add(vec2(nz.x.mul(2.0), 7.3)));
-            const rDir = uWindDir;
-            const rc = dot(wp.xz, rDir).div(0.95).add(nz.x.mul(7.0)).add(nr.x.mul(2.4));
-            const rf = fract(rc);
-            const rSlope = mix(float(0.55), float(-1.6), smoothstep(0.62, 0.78, rf))
-                .mul(float(1.0).sub(smoothstep(0.88, 1.0, rf)));
-            const rFade = float(1.0).sub(smoothstep(0.08, 0.32, fwidth(rc)));
-            const rMask = float(1.0).sub(crestT).mul(smoothstep(0.02, 0.15, p))
-                .mul(smoothstep(0.25, 0.75, nr.y.mul(0.6).add(nz.z.mul(0.4))))
-                .mul(float(1.0).sub(scar));
-            grad.addAssign(rDir.mul(rSlope.mul(0.075).mul(rFade).mul(rMask)));
-            const trough = smoothstep(0.6, 0.85, rf).mul(float(1.0).sub(smoothstep(0.88, 1.0, rf)));
-            rippleAO.assign(float(1.0).sub(trough.mul(0.13).mul(rFade).mul(rMask)));
+            const nr = ssTexNoise(noiseTex, vec2(trail.mul(0.075), crossWind.mul(0.19)).add(nz.xz.mul(1.5))).toVar();
+            const rc = trail.mul(0.79).add(nz.x.mul(4.8)).add(nr.x.mul(1.5)).add(nr.z.mul(0.85));
+            const wave = rc.mul(6.283185);
+            const rf = sin(wave);
+            const fine = float(1.0).sub(smoothstep(0.18, 0.48, fwidth(rc)));
+            const patches = smoothstep(0.23, 0.75, nr.y.mul(0.5).add(nz.z.mul(0.5)));
+            const mask = windward.mul(fine).mul(patches.mul(0.74).add(0.19));
+            // Rounded windward face, short shadow, and sand deposited at the lip.
+            const slope = rf.add(sin(wave.mul(2.0).sub(0.65)).mul(0.38));
+            grad.addAssign(uWindDir.mul(slope.mul(0.044).mul(mask)));
+            rippleAO.mulAssign(float(1.0).add(slope.mul(0.24).mul(mask)));
+            // Fixed on the slope, so the grains never look like screen noise.
+            const grain = ssTexNoise(noiseTex, wp.xz.mul(3.2));
+            rippleAO.addAssign(grain.x.sub(grain.w).mul(0.26).mul(flank));
         }
         const N = normalize(vec3(grad.x.negate(), 1.0, grad.y.negate())).toVar();
         // A shading normal that faces away from the eye belongs to a surface the eye cannot see:
@@ -672,20 +682,33 @@ export function createSandMaterial(shared, { glitter = true, ripples = true } = 
         const ao = mix(0.58, 1.0, smoothstep(0.0, 0.45, prof)).mul(mix(0.85, 1.0, smoothstep(-0.2, 0.5, N.y)))
             .mul(rippleAO);
         // Shadows are lit by the violet-blue sky, so they turn cool against the gold.
-        const skyFill = mix(uHorizonCool.mul(0.6), uUpper.mul(1.3).add(uZenith.mul(1.1)), N.y.mul(0.5).add(0.5));
+        const skyFill = mix(uHorizonCool.mul(0.58), uUpper.mul(1.1).add(uZenith.mul(1.6)), N.y.mul(0.5).add(0.5));
         const bounce = uSunLightA.mul(0.03).mul(float(1.0).sub(N.y).add(0.2));
         // The bright horizon toward the suns lights sun-facing slopes even inside a shadow; the
         // tilt toward it is read from the normal's lean itself (a few degrees on a ripple face).
         const tilt = dot(vec2(N.x, N.z), normalize(uSunA.xz));
         const sunward = clamp(tilt.mul(2.2).add(float(1.0).sub(N.y).mul(0.6)).add(0.12), 0.0, 1.0);
         const horizonFill = uSunLightA.mul(0.085).mul(sunward);
-        const direct = uSunLightA.mul(dA).add(uSunLightB.mul(dB));
-        const col = sand.mul(direct.add(skyFill.add(bounce).add(horizonFill).mul(ao))).toVar();
+        // The cloud streets cast travelling pools of shade. Their scale is much
+        // larger than the waves in the sand, even at the foot of the camera.
+        const scud = ssTexNoise(noiseTex, vec2(
+            trail.mul(0.0038).sub(shared.uDrift.mul(0.042)),
+            crossWind.mul(0.00155).add(12.1),
+        ));
+        const cloud = smoothstep(0.31, 0.7, scud.x.mul(0.76).add(scud.y.mul(0.24)));
+        const shade = cloud.mul(shared.uWeather.y.mul(0.24).add(shared.uWeather.z.mul(0.34)).add(0.29));
+        const pool = float(1.0).sub(shade);
+        const direct = uSunLightA.mul(dA).add(uSunLightB.mul(dB)).mul(pool);
+        // The cool light scattered down from the sky reaches the shaded
+        // slopes. Let the hue survive the very red sand in deep shade.
+        const fill = mix(sand, vec3(0.53, 0.39, 0.39), 0.37).mul(skyFill);
+        const col = sand.mul(direct.mul(mix(1.0, rippleAO, 0.55)).add(bounce.add(horizonFill).mul(ao)))
+            .add(fill.mul(ao).mul(mix(0.63, 1, pool))).toVar();
         // By moonlight the eye has lost most of its colour: the sand goes to silver.
         const sandGrey = dot(sand, vec3(0.3, 0.5, 0.2));
         const silver = mix(sand, vec3(0.84, 0.94, 1.14).mul(sandGrey), 0.6);
         // (a little of the moons' light comes down from the whole sky: the night's shade is navy, not black)
-        col.addAssign(silver.mul(uMoonLight).mul(dM.mul(mix(0.7, 1.0, ao)).add(ao.mul(0.07))));
+        col.addAssign(silver.mul(uMoonLight).mul(pool).mul(dM.mul(mix(0.4, 1.0, ao)).add(ao.mul(0.125))));
 
         // Backlit forward-scatter sheen: grazing sand toward the suns glows (the Journey look).
         const fresnel = pow(float(1.0).sub(clamp(dot(N, V), 0.0, 1.0)), 4.0);
@@ -740,7 +763,7 @@ export function createSandMaterial(shared, { glitter = true, ripples = true } = 
         const hair = exp(pow2(dpC.div(w.mul(1.1).add(0.007))).negate()).mul(clamp(aDune.w.div(24.0), 0.0, 1.3))
             .mul(detail.mul(0.7).add(0.3));
         col.addAssign(mix(vec3(1.0, 0.5, 0.16), vec3(0.55, 0.78, 1.0), clamp(fireHead.div(max(fire, 1e-3)), 0.0, 1.0))
-            .mul(hair.mul(fire).mul(fireReach).mul(7.0)));
+            .mul(hair.mul(fire).mul(fireReach).mul(6.6)));
 
         // ── Grain glitter: a sub-pixel dot per world cell with a random facet ──
         if (glitter) {
@@ -769,22 +792,24 @@ export function createSandMaterial(shared, { glitter = true, ripples = true } = 
             const age = uTime.sub(P.z);
             const front = age.mul(260.0);
             const d = length(wp.xz.sub(P.xy));
-            const x = d.sub(front).div(mix(5.0, 16.0, clamp(age.mul(0.6), 0.0, 1.0)));
+            const x = d.add(nz.y.sub(0.5).mul(4.5)).sub(front)
+                .div(mix(1.45, 7.0, clamp(age.mul(0.6), 0.0, 1.0)));
             const fade = exp(age.mul(-1.15)).mul(smoothstep(0.0, 0.05, age)).mul(P.w);
-            // A bright crest of lifted sand and a faint dark trough behind it.
-            ringSum.addAssign(exp(x.mul(x).negate()).sub(exp(x.add(1.8).mul(x.add(1.8)).negate()).mul(0.12)).mul(fade));
+            // A broken golden lip and soft reflected light in its wake.
+            const band = exp(x.mul(x).negate()).add(exp(pow2(x.add(2.4)).mul(-0.3)).mul(0.14));
+            ringSum.addAssign(band.mul(fade).mul(nz.z.mul(0.7).add(0.33)));
         }
         // Lifted grains catch the low sun: a golden crest, brightest where the suns can reach.
         const ringLight = uSunLightA.mul(max(visA, 0.45)).mul(0.22).add(uSunLightB.mul(visB.mul(0.12)))
             .add(uMoonLight.mul(0.4))
             .add(vec3(0.12, 0.07, 0.03));
-        col.addAssign(mix(vec3(1.0, 0.78, 0.48), vec3(1.0, 0.55, 0.22), rust).mul(ringLight).mul(ringSum));
+        col.addAssign(mix(vec3(1.0, 0.78, 0.48), vec3(1.0, 0.55, 0.22), rust).mul(ringLight).mul(ringSum.mul(0.67)));
 
         // ── Blowing sand: sheets of saltating grains streaming downwind over the surface ──
         // The phase is integrated by the world (speed · dt), so a gust quickens the sheets instead
         // of jumping them; a storm (uHeat.z) spreads them wider and further across the erg.
-        const along = dot(wp.xz, uWindDir);
-        const across = dot(wp.xz, vec2(uWindDir.y.negate(), uWindDir.x));
+        const along = trail;
+        const across = crossWind;
         const storm = uHeat.z;
         const sheet = ssTexNoise(noiseTex, vec2(along.sub(uFlow.x).mul(0.018), across.mul(0.09)));
         const sheetMask = smoothstep(storm.mul(-0.16).add(0.55), 0.85, sheet.x.mul(0.7).add(sheet.y.mul(0.3)))
@@ -796,6 +821,11 @@ export function createSandMaterial(shared, { glitter = true, ripples = true } = 
             .add(uMoonLight.mul(visM.mul(0.1).add(0.03)))
             .mul(storm.mul(0.7).add(1.0));
         col.addAssign(sheetCol.mul(sheetMask));
+        // A thin veil moving across the actual crest connects the airborne
+        // sheets to the ground, including when we are looking along the wind.
+        const spray = smoothstep(0.33, 0.78, sheet.z.add(sheet.x.mul(0.23)));
+        const edge = exp(abs(dpC).mul(-22)).mul(min(1.0, aDune.w.div(18)));
+        col.addAssign(sheetCol.mul(edge).mul(spray).mul(uWind.add(uGust)).mul(1.75));
         // ── Gust fronts: a line of driven sand crossing the erg downwind ──
         // The same sand as the sheets, lifted along a line that bends with the ground it crosses;
         // behind the line the sand goes on streaming for a moment.

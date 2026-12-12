@@ -18,7 +18,7 @@
  * effect src/playground/effects/shifting-sands.effect.js, so what is iterated there ships. This
  * class owns the lifecycle (BaseTheme), the renderer (WebGPURenderer on WebGPU, else its WebGL2
  * backend; ?forceWebGL), the post stack, gameplay events, the layout watch (the post's calm
- * zones follow the live board/HUD rects; read by observers, never from the frame loop), pointer
+ * zones follow the live board/HUD rects on scheduled frames), pointer
  * parallax, reduced motion, settings, GPU-loss recovery and deterministic capture flags:
  *   ?shiftingSandsTime=<s>      seek to t and freeze the simulation (captures)
  *   ?shiftingSandsFixedDt=<ms>  fixed frame step
@@ -147,7 +147,9 @@ export default class ShiftingSandsTheme extends BaseTheme {
         this.layoutDue = new Float64Array(LAYOUT_REREAD_OFFSETS.length).fill(Infinity);
         this.layoutClock = 0; // wall time: reads still land while a capture freezes the sim
         this.modeManager = null;
-        this.layout = { applied: null, live: false, strength: 0 };
+        this.layout = {
+            applied: null, live: false, strength: 0, checkedLock: false,
+        };
         this.pointer = {
             x: 0, y: 0, sx: 0, sy: 0,
         };
@@ -233,7 +235,9 @@ export default class ShiftingSandsTheme extends BaseTheme {
         this.resize(width, height);
         this.applyReactionSettings(null);
         this.setupEvents();
-        this.layout = { applied: null, live: false, strength: 0 };
+        this.layout = {
+            applied: null, live: false, strength: 0, checkedLock: false,
+        };
         this.modeManager = null;
 
         this.time = this.flags.time ?? this.takeRestartTime(0);
@@ -337,6 +341,12 @@ export default class ShiftingSandsTheme extends BaseTheme {
             }),
             eventBus.on(EVENTS.PIECE_LOCK, (d) => {
                 if (!this.isActive) return;
+                // A local match can spend the entire initial layout window
+                // behind the setup screen. Retry once when play actually starts.
+                if (!this.layout.live && !this.layout.checkedLock) {
+                    this.layout.checkedLock = true;
+                    this.layoutDue[0] = this.layoutClock;
+                }
                 const react = allowed();
                 this.world?.onPieceLock({ react, ring: react && this.lockRipple, player: player(d) });
             }),
@@ -467,10 +477,11 @@ export default class ShiftingSandsTheme extends BaseTheme {
      * No polling and no observers (a ResizeObserver plus a 1 s DOM poll cost ~30 % of the frames
      * in the theme perf lane): the board/HUD rects are re-read inside the frame loop, on frame
      * time, at 0 s, +0.5 s and +1.5 s after a trigger — scene build, resize, resume, the mode
-     * manager's modeStarted/modeActivated/modeStopped, game over. Never from a handler
-     * (getBoundingClientRect forces layout).
+     * manager's modeStarted/modeActivated/modeStopped, game over. One more read on the
+     * first lock catches a late board reveal. Never read in the event handler itself.
      */
     scheduleLayoutReads() {
+        this.layout.checkedLock = false;
         for (let i = 0; i < LAYOUT_REREAD_OFFSETS.length; i += 1) {
             this.layoutDue[i] = this.layoutClock + LAYOUT_REREAD_OFFSETS[i];
         }

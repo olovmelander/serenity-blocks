@@ -44,6 +44,7 @@ import {
     mix,
     normalize,
     positionWorld,
+    sin,
     smoothstep,
     sqrt,
     uniformArray,
@@ -63,7 +64,7 @@ export const SKY_RADIUS = 20000;
  */
 const SUN_A_CORE = vec3(1.0, 0.62, 0.2);
 const SUN_A_LIMB = vec3(1.0, 0.4, 0.09);
-const SUN_A_POWER = 12.0;
+const SUN_A_POWER = 18.0;
 const SUN_B_CORE = vec3(1.0, 0.9, 0.74);
 /** The white sun low in the thick air: it sets gold, as the ember did before it. */
 const SUN_B_LOW = vec3(1.0, 0.56, 0.2);
@@ -118,11 +119,13 @@ function moonDisc(dir, M, r, uSunA, noiseTex, seed) {
     const n = normalize(t.sub(M.mul(sqrt(max(float(1.0).sub(t2), 0.0)))));
     const lit = clamp(dot(n, uSunA).mul(1.6), 0.0, 1.0);
     // Maria: two noise channels on the disc.
-    const m = ssTexNoise(noiseTex, t.xy.add(t.z).mul(2.6).add(seed));
+    const map = vec2(n.x.add(n.z.mul(0.73)), n.y.sub(n.z.mul(0.15)));
+    const m = ssTexNoise(noiseTex, map.mul(5.5).add(seed));
+    const chalk = ssTexNoise(noiseTex, map.mul(15.0).add(m.zy).add(seed));
     const maria = smoothstep(0.35, 0.65, m.x.mul(0.7).add(m.y.mul(0.3)));
-    const albedo = mix(vec3(0.62, 0.55, 0.48), vec3(0.86, 0.8, 0.7), maria);
+    const albedo = mix(vec3(0.34, 0.4, 0.57), vec3(0.88, 0.87, 0.79), maria);
     const limb = mix(0.75, 1.0, sqrt(max(float(1.0).sub(t2), 0.0)));
-    const col = albedo.mul(lit.mul(limb).mul(1.9).add(0.02));
+    const col = albedo.mul(lit.mul(limb).mul(2.0).add(0.034)).mul(chalk.z.mul(0.46).add(0.79));
     return vec4(col, mask);
 }
 
@@ -137,7 +140,7 @@ function moonDisc(dir, M, r, uSunA, noiseTex, seed) {
  */
 export function createSky(shared, opts) {
     const {
-        uTime, uSunA, uSunB, uGlowA, uGlowB, uDusk, uNight, uMoonGain, uMoonLight, uSunFlare, uHeat,
+        uTime, uSkyA: uSunA, uSkyB: uSunB, uGlowA, uGlowB, uDusk, uNight, uMoonGain, uMoonLight, uSunFlare, uHeat,
         uUpper, uHorizonWarm, uHorizonCool, atmosphere, noiseTex, uWindDir, uWeather, uWall,
     } = shared;
     // Falling stars: where each starts (xyz) and when (w); where it ends (xyz) and how bright (w).
@@ -185,23 +188,23 @@ export function createSky(shared, opts) {
             .mul(float(1.0).sub(smoothstep(burn.mul(0.12).add(0.1), burn.mul(0.2).add(0.3), el)));
         const haze = uWeather.w;
         col.addAssign(uGlowA.mul(smoothstep(0.35, 0.85, rays).mul(rayFall).mul(sunUp)
-            .mul(burn.mul(0.055).add(0.035))
+            .mul(burn.mul(0.085).add(0.075))
             .mul(haze.mul(1.5).add(1.0))));
 
         // ── The moons (their masks first: no star may shine through a moon) ──
         const veil = smoothstep(0.02, 0.45, el).mul(0.55).add(0.25).mul(uMoonGain)
             .mul(haze.mul(-0.35).add(1.0));
-        const mA = moonDisc(dir, uMoonA, opts.moonRadA, uSunA, noiseTex, vec2(3.1, 7.4)).toVar();
-        const mB = moonDisc(dir, uMoonB, opts.moonRadB, uSunA, noiseTex, vec2(11.7, 2.9)).toVar();
+        const mA = moonDisc(dir, uMoonA, opts.moonRadA, shared.uSunA, noiseTex, vec2(3.1, 7.4)).toVar();
+        const mB = moonDisc(dir, uMoonB, opts.moonRadB, shared.uSunA, noiseTex, vec2(11.7, 2.9)).toVar();
         const openSky = float(1.0).sub(mA.w).mul(float(1.0).sub(mB.w)).toVar();
 
         // ── Stars: the bright few on every tier (the night is an hour of its own now); the faint
         // many, the star river and the falling stars where the tier affords them ──
         {
             const bearing = atan(dir.x, dir.z.negate());
-            const sp = vec2(bearing, el).mul(160.0).toVar();
+            const sp = vec2(bearing, el).mul(119.0).toVar();
             const fw = fwidth(sp.x).add(fwidth(sp.y)).mul(0.5).toVar();
-            const lowAir = smoothstep(0.03, 0.42, el).toVar();
+            const lowAir = smoothstep(0.03, 0.35, el).toVar();
             // The bright few: seen from golden hour on.
             const cell = floor(sp);
             const h = ssHash21(cell);
@@ -224,9 +227,10 @@ export function createSky(shared, opts) {
                 const band = exp(w.mul(w).negate());
                 const n1 = ssTexNoise(noiseTex, vec2(lon.mul(7.0).add(1.7), lat.mul(11.0).add(4.3)));
                 const n2 = ssTexNoise(noiseTex, vec2(lon.mul(23.0).add(9.1), lat.mul(31.0).add(2.2)));
-                const cloudy = smoothstep(0.3, 0.82, n1.x.mul(0.62).add(n2.y.mul(0.38)));
+                const dust = ssTexNoise(noiseTex, vec2(lon.mul(63.0), lat.mul(140.0)).add(n2.wz.mul(2.1)));
+                const cloudy = smoothstep(0.24, 0.72, n1.x.mul(0.46).add(n2.y.mul(0.32)).add(dust.x.mul(0.22)));
                 // The rift: dark dust lying along the middle of the river, torn into lengths.
-                const riftLine = lat.add(n1.w.sub(0.5).mul(0.05)).div(0.03);
+                const riftLine = lat.add(n1.w.sub(0.5).mul(0.06)).add(dust.y.sub(0.5).mul(0.026)).div(0.024);
                 const rift = exp(riftLine.mul(riftLine).negate())
                     .mul(smoothstep(0.3, 0.62, n1.z.mul(0.6).add(n2.w.mul(0.4))));
                 const riverGlow = band.mul(cloudy.mul(0.75).add(0.25)).mul(float(1.0).sub(rift.mul(0.82)));
@@ -236,7 +240,7 @@ export function createSky(shared, opts) {
                 col.addAssign(riverCol.mul(riverGlow.mul(bulge.mul(0.7).add(0.6)).mul(deep).mul(lowAir)
                     .mul(openSky)
                     .mul(darkAir)
-                    .mul(0.15)));
+                    .mul(0.38)));
                 // The faint many: a finer field, thick in the river and thin away from it.
                 const sp2 = sp.mul(2.3).add(vec2(41.0, 17.0));
                 const cell2 = floor(sp2);
@@ -244,11 +248,11 @@ export function createSky(shared, opts) {
                 const off2 = vec2(ssHash21(cell2.add(21.7)), ssHash21(cell2.add(5.9))).mul(0.6).add(0.2);
                 const fw2 = fw.mul(2.3);
                 const dot2 = float(1.0).sub(smoothstep(fw2.mul(0.45), fw2.mul(1.2), length(fract(sp2).sub(off2))));
-                const many = smoothstep(mix(0.93, 0.74, riverGlow), 1.0, h2).mul(lowAir);
+                const many = smoothstep(mix(0.971, 0.82, riverGlow), 1.0, h2).mul(lowAir);
                 const beat2 = fract(h2.mul(37.1).add(uTime.mul(0.4))).sub(0.5).abs().mul(2.0);
                 const tw2 = float(0.7).add(float(0.3).mul(beat2));
                 const tint2 = mix(vec3(0.74, 0.84, 1.0), vec3(1.0, 0.86, 0.7), fract(h2.mul(113.0)));
-                starry.addAssign(tint2.mul(dot2.mul(many).mul(tw2).mul(deep).mul(0.5)));
+                starry.addAssign(tint2.mul(dot2.mul(many).mul(tw2).mul(deep).mul(0.32)));
             };
             if (stars) If(uNight.greaterThan(0.35), nightSky);
             col.addAssign(starry.mul(openSky).mul(darkAir).mul(haze.mul(-0.6).add(1.0)).mul(1.4));
@@ -280,12 +284,13 @@ export function createSky(shared, opts) {
         // A slow warp bends the fibres and a slow mask gathers them into drifts: unbent fibres
         // streaming toward the suns line up as a comb of ruled strokes.
         if (clouds) {
-            const q = dir.xz.div(el.add(0.1)).toVar();
-            const drift = uTime.mul(0.006);
+            const q = dir.xz.div(max(el, 0.0).add(0.1)).toVar();
+            const drift = uTime.mul(0.022);
             const along = dot(q, uWindDir);
             const across = dot(q, vec2(uWindDir.y.negate(), uWindDir.x));
             const slow = ssTexNoise(noiseTex, vec2(along.mul(0.22), across.mul(0.45)).add(vec2(drift.mul(0.3), 3.1)));
-            const bent = across.add(slow.x.sub(0.5).mul(3.2));
+            const gust = ssTexNoise(noiseTex, q.mul(1.6).add(vec2(7.5, drift.mul(1.35)))).toVar();
+            const bent = across.add(slow.x.sub(0.5).mul(3.2)).add(gust.x.sub(0.5).mul(0.12));
             const at = vec2(along.mul(1.3).add(drift), bent.mul(5.0));
             const fibre = ssTexNoise(noiseTex, at.add(vec2(4.3, 1.7)));
             const comb = ssTexNoise(noiseTex, at.mul(vec2(2.6, 3.2)).add(vec2(fibre.z.mul(0.9), 9.2)));
@@ -295,11 +300,13 @@ export function createSky(shared, opts) {
             // unbroken streets (uWeather.y) or in wisps.
             const cirrus = uWeather.x;
             const streets = uWeather.y;
-            const wisps = mix(smoothstep(0.3, 0.68, lengths.w), float(1.0), streets.mul(0.85));
-            const driftLo = mix(0.62, 0.08, cirrus);
+            const wisps = mix(smoothstep(0.08, 0.64, lengths.w), float(1.0), streets.mul(0.77));
+            const driftLo = mix(0.39, 0.04, cirrus);
             const drifts = smoothstep(driftLo, driftLo.add(0.36), slow.z);
             const fibreLo = streets.mul(-0.14).add(0.48);
-            const dens = smoothstep(fibreLo, fibreLo.add(0.36), fibre.x.mul(0.66).add(comb.y.mul(0.34)))
+            const silk = fineClouds ? ssTexNoise(noiseTex, at.mul(vec2(4.4, 3.9)).add(comb.xz.mul(0.7))).x : gust.z;
+            const fibres = fibre.x.mul(0.57).add(comb.y.mul(0.34)).add(silk.mul(0.09));
+            const dens = smoothstep(fibreLo.sub(0.012), fibreLo.add(0.32), fibres)
                 .mul(drifts).mul(wisps).mul(streets.mul(0.3).add(1.0))
                 .toVar();
             dens.mulAssign(smoothstep(0.025, 0.14, el).mul(float(1.0).sub(smoothstep(0.5, 0.88, el))));
@@ -319,8 +326,30 @@ export function createSky(shared, opts) {
             ).add(uMoonLight.mul(0.16));
             // Thick fibres are brighter at heart; thin ones are only veil.
             const body = mix(0.6, 1.1, smoothstep(0.55, 0.95, fibre.x));
-            const cloudCol = dusky.add(rim.mul(body).mul(mix(0.7, 1.0, comb.x)));
-            col.assign(mix(col, cloudCol, dens.mul(0.62)));
+            const cloudCol = dusky.add(rim.mul(body).mul(mix(0.8, 1.75, comb.x))).add(uHorizonCool.mul(silk.mul(0.38)));
+            const moonGap = smoothstep(0.997, 0.9997, max(dot(dir, uMoonA), dot(dir, uMoonB)));
+            const wispy = float(1.0).sub(moonGap.mul(0.82)).mul(uNight.mul(-0.25).add(0.86));
+            col.assign(mix(col, cloudCol, dens.mul(0.67).mul(wispy)));
+
+            // Long, ragged alto clouds cut across the streaming cirrus. Work in
+            // elevation to preserve their thickness down near the horizon.
+            if (fineClouds) {
+                const az = atan(dir.x, dir.z.negate());
+                const sweep = vec2(az.mul(5.4).add(drift.mul(0.48)), el.mul(32.0).sub(az.mul(1.4)));
+                const clump = ssTexNoise(noiseTex, sweep.add(vec2(4.3, 12.5))).toVar();
+                const roll = ssTexNoise(noiseTex, sweep.mul(2.83).add(clump.yz.mul(1.9)).add(drift)).toVar();
+                const lace = ssTexNoise(noiseTex, sweep.mul(8.7).add(roll.xz.mul(1.35))).toVar();
+                const cloud = clump.x.mul(0.52).add(roll.w.mul(0.27)).add(lace.y.mul(0.15)).add(lace.z.mul(0.06));
+                const bank = smoothstep(0.52, 0.74, cloud).mul(smoothstep(0.046, 0.15, el))
+                    .mul(float(1.0).sub(smoothstep(0.28, 0.45, el))).mul(cirrus.mul(0.46).add(0.48))
+                    .mul(wispy)
+                    .toVar();
+                const dark = mix(uUpper, uHorizonCool, 0.34).add(uMoonLight.mul(0.14));
+                const thin = bank.mul(float(1.0).sub(bank)).mul(3.4);
+                const border = uGlowA.mul(vec3(0.32, 0.19, 0.21)).add(uGlowB.mul(0.07))
+                    .add(uMoonLight.mul(0.23)).mul(roll.y.mul(0.72).add(0.48));
+                col.assign(mix(col, dark, bank).add(border.mul(thin.mul(0.6).add(bank.mul(0.16)))));
+            }
         }
 
         // ── The deck: a sheet of high cloud over the upper sky, open along the horizon ──
@@ -335,7 +364,7 @@ export function createSky(shared, opts) {
             const sheet = dir.xz.div(max(el, 0.0).add(0.12)).toVar();
             const deckCover = uWeather.z;
             If(deckCover.greaterThan(0.01).and(el.greaterThan(0.004)), () => {
-                const pace = uTime.mul(0.0035);
+                const pace = uTime.mul(0.009);
                 const p0 = sheet.mul(0.52).sub(uWindDir.mul(pace)).add(vec2(7.1, 3.3)).toVar();
                 const big = ssTexNoise(noiseTex, p0).toVar();
                 const p1 = sheet.mul(1.65).sub(uWindDir.mul(pace.mul(2.6))).add(big.yz.sub(0.5).mul(0.9))
@@ -344,11 +373,13 @@ export function createSky(shared, opts) {
                 const cells = ssTexNoise(noiseTex, p1).toVar();
                 const p2 = sheet.mul(5.4).sub(uWindDir.mul(pace.mul(6.5))).add(cells.zw.sub(0.5).mul(0.7));
                 const fine = (fineClouds ? ssTexNoise(noiseTex, p2) : cells.wzyx).toVar();
-                const field = big.x.mul(0.5).add(cells.x.mul(0.34)).add(fine.x.mul(0.16)).toVar();
+                const fray = fineClouds ? ssTexNoise(noiseTex, p2.mul(3.4).add(fine.xy.mul(1.8))).z : fine.y;
+                const field = big.x.mul(0.44).add(cells.x.mul(0.3)).add(fine.x.mul(0.16)).add(fray.mul(0.1))
+                    .toVar();
                 const sunward = normalize(uSunA.xz);
                 const big2 = ssTexNoise(noiseTex, p0.add(sunward.mul(0.13)));
                 const cells2 = ssTexNoise(noiseTex, p1.add(sunward.mul(0.4)));
-                const field2 = big2.x.mul(0.5).add(cells2.x.mul(0.34)).add(fine.x.mul(0.16));
+                const field2 = big2.x.mul(0.44).add(cells2.x.mul(0.3)).add(fine.x.mul(0.16)).add(fine.y.mul(0.1));
                 const lo = mix(0.7, 0.38, deckCover);
                 const dense = smoothstep(lo, lo.add(0.17), field).toVar();
                 const heart = smoothstep(lo.add(0.1), lo.add(0.34), field);
@@ -458,6 +489,30 @@ export function createSky(shared, opts) {
             .mul(aboveLand);
         col.addAssign(uGlowB.mul(coronaB));
 
+        // A perfect clear lights two diffraction rings in the airborne sand. As the
+        // suns set, moonlight takes over. The same slow swell drives the inner arcs.
+        const crownLight = shared.uCrown;
+        If(crownLight.greaterThan(0.004), () => {
+            const halo = (source, radius, tint, power) => {
+                const r = length(dir.sub(source));
+                const spread = float(1).sub(crownLight).mul(0.032);
+                const d = r.sub(spread).sub(radius);
+                const arc = exp(abs(d).mul(-530)).add(exp(abs(d).mul(-95)).mul(0.23));
+                const second = exp(abs(d.sub(0.027)).mul(-430));
+                const hor = dir.y.sub(source.y);
+                const dogs = exp(abs(hor).mul(-120)).mul(exp(abs(d).mul(-45)));
+                const jewels = sin(atan(hor, dir.x.sub(source.x)).mul(36).add(uTime.mul(0.6)));
+                const fire = arc.mul(jewels.mul(0.26).add(0.8)).add(dogs.mul(2.4));
+                return tint.mul(fire).add(vec3(0.23, 0.6, 1.0).mul(second.mul(0.65))).mul(power);
+            };
+            const amber = vec3(2.6, 1.32, 0.44);
+            const ice = vec3(0.68, 1.15, 2.1);
+            const litA = halo(uSunA, 0.142, amber, smoothstep(-0.02, 0.03, uSunA.y));
+            const litB = halo(uSunB, 0.083, amber, smoothstep(-0.02, 0.03, uSunB.y));
+            const litM = halo(uMoonA, 0.164, ice, uMoonGain.mul(0.32).add(0.14));
+            col.addAssign(litA.add(litB).add(litM).mul(aboveLand).mul(crownLight));
+        });
+
         // ── The front: a wall of dust standing on the far horizon ──
         // Seen from the side, in the sky's own coordinates (bearing along it, height above the
         // horizon): a slow noise along it says where it towers, a finer one that boils upward
@@ -476,15 +531,18 @@ export function createSky(shared, opts) {
                 const lump = ssTexNoise(noiseTex, lumpAt);
                 const fineAt = vec2(bearingW.mul(47.0), el.mul(88.0).sub(boil.mul(7.0))).add(vec2(17.0, 3.0));
                 const fine = ssTexNoise(noiseTex, fineAt);
+                const rolls = ssTexNoise(noiseTex, fineAt.mul(2.9).add(fine.zw.mul(2.2))).toVar();
                 const top = wallUp.mul(0.135).mul(reach).mul(mass.x.mul(0.55).add(0.62))
                     .add(lump.x.sub(0.5).mul(0.05).mul(reach))
-                    .add(fine.y.sub(0.5).mul(0.014));
+                    .add(fine.y.sub(0.5).mul(0.024))
+                    .add(rolls.x.sub(0.5).mul(0.012));
                 const cover = smoothstep(-0.006, 0.02, top.sub(el)).mul(smoothstep(0.0, 0.25, reach)).toVar();
                 const depth = clamp(top.sub(el).div(max(top, 0.01)), 0.0, 1.0);
                 // Its own colour: the far dust's, darker toward its foot and heart, its billows
                 // shaded by their own lumps; its top and its sunward shoulders take the suns.
                 const hz = atmosphere.horizonColor(dir);
-                const body = hz.mul(mix(0.52, 0.11, depth)).mul(lump.z.mul(0.8).add(0.55)).mul(vec3(0.95, 0.72, 0.58));
+                const rollShade = lump.z.mul(0.64).add(fine.z.mul(0.45)).add(rolls.y.mul(0.28)).add(0.29);
+                const body = hz.mul(mix(0.52, 0.11, depth)).mul(rollShade).mul(vec3(0.95, 0.72, 0.58));
                 // (only its thin crown lets the light through: the body stays a dark mass)
                 const crown = float(1.0).sub(smoothstep(0.0, 0.24, depth));
                 const sunlit = uGlowA.mul(ssPhaseHG(cA, float(0.5)).mul(0.3).add(0.03))
@@ -498,6 +556,11 @@ export function createSky(shared, opts) {
                 const le = el.sub(top.mul(0.5)).div(max(top.mul(0.4), 0.01));
                 const bolt = exp(la.mul(la).add(le.mul(le)).negate()).mul(uWall.z).mul(cover)
                     .mul(smoothstep(0.02, 0.3, depth));
+                // Pale forks visible through the roiling flank, confined to its charge.
+                const branch = la.add(le.mul(0.48)).add(fine.y.sub(0.5).mul(0.64))
+                    .add(rolls.w.sub(0.5).mul(0.31));
+                const filament = exp(abs(branch).mul(-31)).add(exp(abs(branch.add(le.mul(0.6))).mul(-29)).mul(0.48));
+                wallCol.addAssign(vec3(0.78, 0.71, 1.0).mul(filament.mul(bolt).mul(4.6)));
                 wallCol.addAssign(vec3(0.5, 0.62, 1.0).mul(bolt.mul(lump.w.mul(lump.w).mul(1.5).add(0.12)).mul(0.6)));
                 // A sun behind the wall shows through its thinner top as a dim red ball.
                 const thin = mix(0.9, 0.975, smoothstep(0.0, 0.5, depth));

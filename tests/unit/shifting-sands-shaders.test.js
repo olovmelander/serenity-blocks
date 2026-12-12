@@ -211,6 +211,8 @@ describe.each(TIERS)('shifting sands shaders at %s', (quality) => {
         motes: world.motes.mesh,
         spindrift: world.spindrift.mesh,
         blows: world.blows.mesh,
+        devils: world.devils.mesh,
+        trails: world.trails.mesh,
     });
 
     beforeAll(() => {

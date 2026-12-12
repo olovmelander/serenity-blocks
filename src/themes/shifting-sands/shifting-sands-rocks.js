@@ -31,7 +31,6 @@ import {
     dot,
     float,
     fract,
-    max,
     mix,
     normalize,
     positionWorld,
@@ -66,14 +65,14 @@ export const FORMATIONS = Object.freeze([
         model: 'sentinel', kind: 0, az: SENTINEL.az, dist: SENTINEL.dist, height: SENTINEL.height, yaw: 0,
     }),
     Object.freeze({
-        model: 'spireA', kind: 1, az: 38.5, dist: 1880, height: 220, yaw: 0,
+        model: 'spireA', kind: 1, az: 37.5, dist: 1880, height: 245, yaw: 0,
     }),
     Object.freeze({
         model: 'spireB', kind: 1, az: 23.5, dist: 3050, height: 290, yaw: 0,
     }),
     // Far out, right of the white sun's bearing and well under it: its window holds the afterglow.
     Object.freeze({
-        model: 'arch', kind: 1, az: -16.5, dist: 2700, height: 235, yaw: 25,
+        model: 'arch', kind: 1, az: -18.7, dist: 2600, height: 272, yaw: 17,
     }),
     Object.freeze({
         model: 'knobs', kind: 1, az: -37.5, dist: 2500, height: 150, yaw: 0,
@@ -130,7 +129,9 @@ function buildEscarpment(rand, out, vertexOffset, { dist = 8200, base = -40, seg
         const block = Math.round(n * 3) / 3;
         const mixT = 0.7;
         const v = block * mixT + n * (1 - mixT);
-        return 300 + v * 190 + Math.sin(t * 97 + ph[3]) * 12;
+        const joints = Math.sin(t * 174 + ph[1]) + Math.sin(t * 321 + ph[0]) * 0.5;
+        const tables = Math.max(0, Math.sin(t * 56 + ph[2]) + joints * 0.16);
+        return 202 + v * 225 + Math.min(1, tables * 2.4) * 145 + joints * 21;
     };
     for (let j = 0; j <= segs; j++) {
         const t = j / segs;
@@ -319,8 +320,9 @@ export function createRockMaterial(shared) {
         const nw = ssTexNoise(noiseTex, vec2(wp.x.add(wp.z).mul(0.004), wp.y.mul(0.006)));
         // Formation-relative height: a darker shale base, the red cliff sandstone with thin pale
         // beds, a pale caprock.
-        const band = fract(wp.y.add(nw.x.mul(4.0)).div(41.0));
-        const red = vec3(0.52, 0.2, 0.09);
+        const cut = ssTexNoise(noiseTex, vec2(wp.x.add(wp.z.mul(0.64)).mul(0.14), wp.y.mul(0.19))).toVar();
+        const band = fract(wp.y.add(nw.x.mul(12.0)).add(cut.y.mul(2.8)).div(44.0));
+        const red = vec3(0.36, 0.092, 0.049);
         const orange = vec3(0.64, 0.31, 0.14);
         const buff = vec3(0.76, 0.56, 0.38);
         const shale = vec3(0.36, 0.17, 0.11);
@@ -338,21 +340,22 @@ export function createRockMaterial(shared) {
         const sandy = smoothstep(0.55, 0.85, N.y).add(float(1.0).sub(smoothstep(0.06, 0.22, s)).mul(0.8));
         albedo.assign(mix(albedo, vec3(0.8, 0.45, 0.21), clamp(sandy, 0.0, 1.0)));
         // The joints and the undercut beds are stained dark; an exposed arris is worn pale.
-        albedo.mulAssign(mix(0.7, 1.0, smoothstep(0.0, 0.45, crest)));
+        albedo.mulAssign(mix(0.46, 1.0, smoothstep(0.0, 0.5, crest)));
+        albedo.mulAssign(cut.z.mul(0.42).add(0.76));
         albedo.assign(mix(albedo, albedo.mul(1.12).add(vec3(0.03, 0.02, 0.012)), smoothstep(0.6, 1.0, crest).mul(0.5)));
 
         // ── Light ──
         const nlA = dot(N, uSunA);
         const nlB = dot(N, uSunB);
         // (a joint deep in the cliff sees little of either sun)
-        const sunReach = mix(0.45, 1.0, smoothstep(0.15, 0.75, open));
+        const sunReach = mix(0.15, 1.0, smoothstep(0.15, 0.75, open));
         const direct = uSunLightA.mul(clamp(nlA.mul(1.6), 0.0, 1.0))
             .add(uSunLightB.mul(clamp(nlB.mul(1.5), 0.0, 1.0)))
             .mul(sunReach);
         // The baked occlusion: what each point sees of the sky, the talus under it and the rock round it.
         const ao = mix(0.55, 1.0, smoothstep(0.0, 0.35, s)).mul(mix(0.75, 1.0, vn.w)).mul(mix(0.3, 1.0, open));
         const skyFill = mix(uHorizonCool.mul(0.45), uUpper.mul(0.9).add(uZenith.mul(0.7)), N.y.mul(0.5).add(0.5));
-        const col = albedo.mul(direct.add(skyFill.mul(ao))).toVar();
+        const col = albedo.mul(direct).add(mix(albedo, vec3(0.32, 0.22, 0.44), 0.48).mul(skyFill).mul(ao)).toVar();
         // By moonlight the stone goes to silver (the eye has lost its colour); the moons stand
         // behind the Sentinel, so it is mostly their rim that it wears.
         const grey = dot(albedo, vec3(0.3, 0.5, 0.2));
@@ -368,7 +371,7 @@ export function createRockMaterial(shared) {
         col.addAssign(uMoonLight.mul(rimM.mul(0.6)).mul(silver.add(0.2)));
         // The escarpment is mostly silhouette: flatten its light.
         col.assign(mix(col, albedo.mul(skyFill.mul(0.8).add(uSunLightA.mul(0.06))), escarp.mul(0.6)));
-        return vec4(atmosphere.applyAerial(col, wp, max(float(1.0), escarp.mul(1.15))), 1.0);
+        return vec4(atmosphere.applyAerial(col, wp, mix(0.73, 1.18, escarp)), 1.0);
     })();
 
     return material;
