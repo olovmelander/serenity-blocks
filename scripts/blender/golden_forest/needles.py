@@ -98,14 +98,19 @@ def spruce_bough(seed, lod=0, hang=1.0):
         segment = min(int(scaled), segments - 1)
         origin = ridge[segment] * (1 - (scaled - segment)) + ridge[segment + 1] * (scaled - segment)
         origin = origin + X * side * rng.uniform(0.04, 0.3) * (1.0 - 0.4 * t) + Z * -0.03
-        direction = normalize(Z * -1.0 + Y * rng.uniform(0.05, 0.5) + X * side * rng.uniform(0.0, 0.35))
-        length = rng.uniform(0.5, 0.85) * (1.0 - 0.3 * t) * hang
+        direction = normalize(Z * -1.0 + Y * rng.uniform(0.16, 0.94) + X * side * rng.uniform(0.02, 0.61))
+        length = rng.uniform(0.34, 0.81) * (1.0 - 0.3 * t) * hang
         # Each branchlet faces its own way so the curtain has depth from every side.
         yaw = rng.uniform(0, math.pi)
         facing = normalize(Y * math.cos(yaw) + X * math.sin(yaw))
         shoot = _polyline(origin, direction, length, 5 if lod == 0 else 3, bend=Y * rng.uniform(0.0, 0.14))
-        _strip(builder, shoot, facing, (0.105 if lod == 0 else 0.13) * rng.uniform(0.85, 1.15), 0.3,
-               (0.5 + 0.2 * rng.random(), 0.8 + 0.2 * rng.random()), serration=0.55, taper=0.75, sweep=0.5)
+        _strip(builder, shoot, facing, (0.097 if lod == 0 else 0.13) * rng.uniform(0.85, 1.15), 0.3,
+               (0.5 + 0.2 * rng.random(), 0.8 + 0.2 * rng.random()), serration=0.29, taper=0.59, sweep=0.6)
+        # Split the silhouette with a short offshoot halfway down each of the near spruce's tails.
+        if lod == 0:
+            spur = normalize(direction * 0.63 + facing * side)
+            shoot_tip = _polyline(shoot[2], spur, length * 0.39, 3, -Z * 0.37)
+            _strip(builder, shoot_tip, Y, 0.058, 0.28, (0.62, 0.96), serration=0.38, taper=0.7)
     return builder
 
 
@@ -157,7 +162,7 @@ def pine_clump(seed, lod=0):
         direction = normalize(direction + bias * 0.35 + rng.normal(size=3) * 0.08)
         length = rng.uniform(0.42, 0.62) * (0.8 + 0.2 * max(0.0, facing))
         _needle_bundle(builder, centre + direction * 0.04 - Y * rng.uniform(0.0, 0.14), direction, length,
-                       (0.045 if lod == 0 else 0.07) * rng.uniform(0.8, 1.25), 0.62 + 0.38 * max(0.0, facing),
+                       (0.032 if lod == 0 else 0.062) * rng.uniform(0.8, 1.25), 0.62 + 0.38 * max(0.0, facing),
                        crossed=lod == 0)
         placed += 1
     return builder

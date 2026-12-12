@@ -60,7 +60,7 @@ const STEP = 1 / 60;
 const SLOW = 120000;
 const SHADOW_CASTERS = /^GoldenForest(Ground|Bark .+|Needles .+|FarShore|Boulders .+| jetty| snag| rowboat)$/;
 // Meshes drawn straight from the geometry of the shared asset pack.
-const FROM_THE_PACK = /^GoldenForest(Bark|Needles|Boulders) |^GoldenForest (jetty|snag|rowboat)$/;
+const FROM_THE_PACK = /^GoldenForest((Bark|Needles|Boulders) | (jetty|snag|rowboat)$|Loon [01]$|Lilies$)/;
 // The parts of the world the lake mirrors, in the order the world builds them.
 const SCENERY = ['terrain', 'forest', 'backdrop', 'atmosphere', 'shore', 'birds', 'ribbons', 'sparks', 'flurry'];
 const owned = [];
@@ -260,8 +260,8 @@ describe('Golden Forest quality tiers', () => {
             for (const size of tier.shadowMap) {
                 expect(Number.isInteger(Math.log2(size)), `${name} shadow map ${size}`).toBe(true);
             }
-            for (const key of ['groveTrees', 'farTrees', 'reeds', 'grass', 'rocks', 'sparks', 'motes', 'mist',
-                'ripples', 'ribbons']) {
+            for (const key of ['groveTrees', 'farTrees', 'canopyTrees', 'reeds', 'grass', 'rocks', 'sparks', 'motes',
+                'mist', 'ripples', 'ribbons']) {
                 expect(Number.isInteger(tier[key]) && tier[key] > 0, `${name}.${key}`).toBe(true);
             }
             expect(Number.isInteger(tier.birds) && tier.birds >= 0, `${name}.birds`).toBe(true);
@@ -291,12 +291,12 @@ describe('Golden Forest quality tiers', () => {
         for (let index = 1; index < TIER_ORDER.length; index++) {
             const cheaper = GOLDEN_FOREST_TIERS[TIER_ORDER[index]];
             const dearer = GOLDEN_FOREST_TIERS[TIER_ORDER[index - 1]];
-            for (const key of ['groveTrees', 'farTrees', 'foliage', 'reeds', 'grass', 'rocks', 'sparks', 'motes',
-                'birds', 'mist', 'ripples', 'reflection', 'godrays', 'godraysScale', 'ribbons', 'bloomScale']) {
+            for (const key of ['groveTrees', 'farTrees', 'canopyTrees', 'foliage', 'reeds', 'grass', 'rocks', 'sparks',
+                'motes', 'birds', 'mist', 'ripples', 'reflection', 'godrays', 'godraysScale', 'ribbons', 'bloomScale']) {
                 expect(cheaper[key], `${TIER_ORDER[index]}.${key}`).toBeLessThanOrEqual(dearer[key]);
             }
             // The headline numbers really do step down at every tier.
-            for (const key of ['groveTrees', 'farTrees', 'reeds', 'grass', 'sparks', 'motes']) {
+            for (const key of ['groveTrees', 'farTrees', 'canopyTrees', 'reeds', 'grass', 'sparks', 'motes']) {
                 expect(cheaper[key], `${TIER_ORDER[index]}.${key}`).toBeLessThan(dearer[key]);
             }
             const texels = (tier) => tier.shadowMap[0] * tier.shadowMap[1];
@@ -736,10 +736,11 @@ describe('Golden Forest world scene contracts', () => {
         // What the forest says it draws is what its bark geometry is set to draw.
         expect(stats.barkTriangles).toBe(sum(bark.map((mesh) => (
             (Math.min(mesh.geometry.index.count, mesh.geometry.drawRange.count) / 3) * mesh.count))));
-        // Limbs are last in each bark index buffer; tiers without them stop at the core.
+        // Limbs are last in each bark index buffer; only the framing spruce always keeps them.
         for (const tree of Object.values(assets.trees)) {
             const drawn = Math.min(tree.bark.index.count, tree.bark.drawRange.count);
-            expect(drawn, tree.name).toBe(tier.limbs ? tree.bark.index.count : tree.barkCoreIndices);
+            expect(drawn, tree.name).toBe(tier.limbs || tree.name === 'spruce-hero'
+                ? tree.bark.index.count : tree.barkCoreIndices);
         }
         // Every spray draw has its own material: the instance buffers are part of its graph.
         expect(new Set(sprays.map((mesh) => mesh.material)).size).toBe(sprays.length);
@@ -917,7 +918,7 @@ describe('Golden Forest world scene contracts', () => {
             return mean(instances(fronds).map((instance) => instance.scale));
         };
         expect(sprayScale('Minimal')).toBeGreaterThan(sprayScale('High') * 1.2);
-        // High keeps the limbs of the bark; Low and Minimal draw trunks only.
+        // High keeps the limbs of the bark; Low and Minimal keep only the framing spruce's.
         expect(lake.Low.world.getDiagnostics().barkTriangles)
             .toBeLessThan(lake.High.world.getDiagnostics().barkTriangles / 4);
     });
@@ -1949,7 +1950,11 @@ describe('Golden Forest world ownership', () => {
         low.world.build();
         expect(ranges()).not.toEqual(pristine);
         for (const mesh of named(low.world.group, /^GoldenForestBark /)) {
-            expect(mesh.geometry.drawRange.count, mesh.name).toBeLessThan(mesh.geometry.index.count);
+            if (mesh.name === 'GoldenForestBark spruce-hero') {
+                expect(mesh.geometry.drawRange.count).toBe(Infinity);
+            } else {
+                expect(mesh.geometry.drawRange.count, mesh.name).toBeLessThan(mesh.geometry.index.count);
+            }
         }
         low.world.dispose();
         expect(ranges()).toEqual(pristine);

@@ -75,16 +75,19 @@ export class GoldenForestRibbons {
                 const lane = sin(st.x.mul(5 + strand * 1.7).add(t.mul(0.45 + strand * 0.13)).add(phase + strand * 1.9))
                     .mul(0.62);
                 const pulse = sin(st.x.mul(13).sub(t.mul(1.9)).add(strand * 2.3)).mul(0.35).add(0.65);
-                strands = strands.add(exp(across.sub(lane).div(0.07).pow2().negate()).mul(pulse));
+                strands = strands.add(exp(across.sub(lane).div(0.092).pow2().negate()).mul(pulse));
             }
             // A breath of glow between the filaments, uneven like drifting smoke.
-            strands = strands.add(smoothstep(0.4, 0.8, flow).mul(0.16));
+            strands = strands.add(smoothstep(0.32, 0.78, flow).mul(0.27));
             // Clamped: with MSAA an edge pixel's centre can lie off the ribbon, where `across` runs
             // past ±1, and pow of a negative base is NaN (NaN · 0 too: uLevel doesn't hide it).
             const edge = pow(max(across.mul(across).oneMinus(), 0), 1.5);
-            const ends = smoothstep(0, 0.12, st.x).mul(smoothstep(1, 0.82, st.x));
+            const ends = smoothstep(0, 0.12, st.x).mul(smoothstep(0.82, 1, st.x).oneMinus());
             const reveal = smoothstep(st.x.sub(0.3), st.x, this.uLevel.mul(1.3));
-            material.colorNode = mix(vec3(1.0, 0.36, 0.05), vec3(1.0, 0.7, 0.26), this.uHeat).mul(1.5);
+            const crest = pow(sin(st.x.mul(21).sub(t.mul(3.9)).add(phase)).mul(0.5).add(0.5), 14);
+            const silks = mix(vec3(1.3, 0.26, 0.04), vec3(1, 0.34, 0.58), smoothstep(-0.45, 0.67, across));
+            const sun = mix(silks, vec3(1.6, 0.85, 0.31), this.uHeat.mul(0.81));
+            material.colorNode = sun.add(vec3(0.53, 0.83, 1.2).mul(crest)).mul(1.38);
             material.opacityNode = strands.mul(edge).mul(ends).mul(reveal).mul(this.uLevel)
                 .mul(float(0.7));
             const mesh = new THREE.Mesh(geometry, material);

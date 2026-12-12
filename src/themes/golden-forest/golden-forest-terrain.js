@@ -93,7 +93,7 @@ export class GoldenForestTerrain {
         const fine = light.noise(world.xz.mul(0.27));
         const fleck = light.noise(world.xz.mul(1.7).add(fine.rg.mul(0.5)));
         // Forest floor: moss and lingonberry, rust drifts of needle litter, grey granite.
-        const moss = mix(color(0x24260b), color(0x56501a), fine.g.mul(0.6).add(coarse.b.mul(0.4)));
+        const moss = mix(color(0x14271c), color(0x505721), fine.g.mul(0.6).add(coarse.b.mul(0.4)));
         const litter = mix(color(0x4a240e), color(0x7a4418), fleck.r);
         const floor = mix(moss, litter, smoothstep(0.42, 0.72, fleck.g.mul(0.5).add(coarse.r.mul(0.5))));
         const granite = mix(color(0x4c4038), color(0x8a766a), fine.a).mul(fleck.b.mul(0.4).add(0.75));
@@ -111,7 +111,9 @@ export class GoldenForestTerrain {
         const wet = float(1).sub(smoothstep(0.0, 0.3, world.y));
         const glint = pow(saturate(dot(reflect(view.negate(), normal), light.uSunDir)), 24)
             .mul(fleck.a.mul(0.5).add(0.2).add(wet.mul(1.4)));
-        const lit = albedo.mul(light.uSunColor).mul(facing).mul(sun)
+        const distance = smoothstep(85, 200, world.z.negate());
+        const canopy = distance.mul(coarse.g.mul(0.26).add(0.43)).oneMinus();
+        const lit = albedo.mul(light.uSunColor).mul(facing).mul(sun).mul(canopy)
             .add(light.uSunColor.mul(glint).mul(sun).mul(0.14))
             .add(albedo.mul(light.ambient(normal)).mul(1.1));
         // fragmentNode, not colorNode: the ground casts into the shadow map it reads.

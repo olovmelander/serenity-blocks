@@ -50,8 +50,8 @@ export function goldenForestRootHeight(tree, asset) {
 const NEEDLE_RAMPS = Object.freeze({
     // Spruce is a deep blue-green and pine a warmer green: under an orange sun an olive-gold
     // ramp read as yellow plastic, while the backlit fringe (below) keeps its own gold.
-    spruce: [0x061210, 0x0d2416, 0x1c3a1c, 0x3e5622],
-    pine: [0x0a1a0e, 0x183416, 0x2f4e1a, 0x5c6c22],
+    spruce: [0x071816, 0x0b2826, 0x164635, 0x4c7339],
+    pine: [0x0c1a17, 0x12342c, 0x27562c, 0x527832],
 });
 const FOLIAGE_SPECIES = Object.freeze({
     spruce_frond: 'spruce', spruce_bough: 'spruce', pine_tuft: 'pine', pine_clump: 'pine',
@@ -129,7 +129,7 @@ export class GoldenForestForest {
             const plate = smoothstep(0.34, 0.66, light.noise(st.mul(vec2(2.4, 0.7)).add(grain.rg.mul(0.4))).g);
             const plated = mix(color(0x140d09), color(0x5e483a), plate).mul(grain.r.mul(0.5).add(0.75));
             const flake = smoothstep(0.3, 0.75, light.noise(st.mul(vec2(4.6, 2.2))).b.mul(0.6).add(fine.r.mul(0.4)));
-            const peeling = mix(color(0x8a3a16), color(0xe08a46), flake);
+            const peeling = mix(color(0x67301d), color(0xb46734), flake);
             albedo = mix(plated, peeling, smoothstep(0.25, 0.8, paint.a));
             relief = mix(plate.mul(0.9), flake.mul(0.3), paint.a).add(fine.r.mul(0.3));
         } else {
@@ -151,7 +151,7 @@ export class GoldenForestForest {
         const r2 = cross(smooth, across);
         const area = dot(across, r1);
         const slope = r1.mul(dFdx(relief)).add(r2.mul(dFdy(relief))).mul(area.sign());
-        const normal = normalize(smooth.mul(area.abs()).sub(slope.mul(0.05)));
+        const normal = normalize(smooth.mul(area.abs()).sub(slope.mul(0.019)));
         const view = normalize(cameraPosition.sub(world));
         const sun = light.sunlight();
         const facing = saturate(dot(normal, light.uSunDir));
@@ -159,7 +159,7 @@ export class GoldenForestForest {
         const rim = pow(saturate(dot(normal, view)).oneMinus(), 3)
             .mul(saturate(dot(view, light.uSunDir).negate().mul(0.6).add(0.55)));
         const occlusion = paint.b.mul(0.85).add(0.15);
-        const lit = albedo.mul(light.uSunColor).mul(facing.mul(1.4).add(rim.mul(1.1))).mul(sun)
+        const lit = albedo.mul(light.uSunColor).mul(facing.mul(0.98).add(rim.mul(0.76))).mul(sun)
             .add(albedo.mul(light.ambient(normal)).mul(occlusion).mul(1.15));
         // fragmentNode, not colorNode: the shadow pass multiplies a caster's alpha by its
         // colorNode, which would sample the shadow map while it is being drawn.
@@ -194,7 +194,9 @@ export class GoldenForestForest {
             mesh.matrixAutoUpdate = false;
             this.group.add(mesh);
             let drawn = asset.bark.index.count;
-            if (!this.tier.limbs && asset.barkCoreIndices > 0 && asset.barkCoreIndices < drawn) {
+            // The sprays silhouetted against the lake on the left need their supporting limbs.
+            const trunkOnly = !this.tier.limbs && name !== 'spruce-hero';
+            if (trunkOnly && asset.barkCoreIndices > 0 && asset.barkCoreIndices < drawn) {
                 drawn = asset.barkCoreIndices;
             }
             // The geometry belongs to the asset bundle, so the range is set for every
@@ -247,12 +249,12 @@ export class GoldenForestForest {
         // Needles are too fine to block the sun: looking up the beam, the fringe of every
         // spray burns, and the tips most of all.
         const through = pow(saturate(dot(view, light.uSunDir).negate()), 4);
-        const back = glowing.mul(paint.a).mul(paint.r.mul(0.8).add(0.2))
-            .mul(through.mul(1.25).add(saturate(facing.negate()).mul(0.24)))
+        const back = glowing.mul(paint.a).mul(saturate(paint.r).pow2().mul(0.78).add(0.065))
+            .mul(through.mul(0.86).add(saturate(facing.negate()).mul(0.24)))
             .mul(crown.x.mul(0.6).add(0.4));
         const occlusion = crown.x.mul(0.8).add(0.2);
         const lit = front.add(back).mul(light.uSunColor).mul(sun)
-            .add(albedo.mul(light.ambient(normal)).mul(occlusion).mul(1.05))
+            .add(albedo.mul(light.ambient(normal)).mul(occlusion).mul(1.55))
             // Light that has already passed through the crown warms the needles it shades.
             .add(glowing.mul(paint.a).mul(light.uSunColor).mul(crown.x.mul(0.03).add(0.008))
                 .mul(light.uWarmth.mul(1.4).add(1)))

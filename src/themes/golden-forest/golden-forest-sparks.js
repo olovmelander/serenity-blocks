@@ -79,7 +79,7 @@ export class GoldenForestSparks {
         // bloom washes the colour out of them.
         const ember = mix(vec3(1.0, 0.42, 0.05), vec3(1.0, 0.68, 0.22), glow.y);
         material.colorNode = ember.mul(glow.y.mul(0.45).add(1.45));
-        material.opacityNode = core.mul(1.1).add(halo.mul(0.6)).mul(glow.x).mul(comet);
+        material.opacityNode = core.mul(1.45).add(halo.mul(0.55)).mul(glow.x).mul(comet);
         const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), material, count);
         mesh.name = 'GoldenForestFireflies';
         mesh.frustumCulled = false;

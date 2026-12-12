@@ -10,13 +10,13 @@ export const GOLDEN_FOREST_TETROMINOS = {
     version: 1,
 
     colors: {
-        I: '#ffd27a', // Lantern amber
-        O: '#c7b5ff', // Twilight lavender
-        T: '#7ff4c9', // Mossy mint
-        S: '#ff9fc0', // Aurora rose
-        Z: '#6479d8', // Pine indigo
-        J: '#a4dd6c', // Spruce-shoot green
-        L: '#9be8ff', // Misty cyan
+        I: '#ffca62', // Lantern amber
+        O: '#d7adff', // Twilight lavender
+        T: '#62f1b3', // Mossy mint
+        S: '#ff8daa', // Aurora rose
+        Z: '#748afa', // Pine indigo
+        J: '#b6e865', // Spruce-shoot green
+        L: '#7bdfff', // Misty cyan
         GARBAGE: '#121b27', // Forest shadow
     },
 
@@ -33,11 +33,11 @@ export const GOLDEN_FOREST_TETROMINOS = {
 
         pulse: true,
         pulseSpeed: 0.04,
-        pulseAmplitude: 0.22,
+        pulseAmplitude: 0.14,
 
         shimmer: true,
         shimmerSpeed: 0.06,
-        shimmerIntensity: 0.18,
+        shimmerIntensity: 0.12,
 
         trails: true,
         trailLength: 0.16,
@@ -51,8 +51,8 @@ export const GOLDEN_FOREST_TETROMINOS = {
             outlineWidth: 1.5,
         },
         phaser: {
-            glowRadius: 12,
-            glowIntensity: 0.75,
+            glowRadius: 10,
+            glowIntensity: 0.65,
             outlineWidth: 1.9,
         },
     },

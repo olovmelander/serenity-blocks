@@ -184,6 +184,94 @@ def jetty():
             parts.post(x, along, -1.6, deck + (0.62 if tall else 0.1) + rng.uniform(0.0, 0.08),
                        0.075 + rng.uniform(0.0, 0.012), tone=0.34, mask=0.7)
         parts.box([0.0, deck - 0.2, along], [1.5, 0.1, 0.07], tone=0.28, mask=0.5)
+    # A copper storm lantern set on the outermost plank, its hoop rising above the cap.
+    # The last tenth of the mask range identifies the glass and the metalwork in the shader.
+    x, z = -0.46, -8.32
+    for low, high, radius, mask in [(0.56, 0.63, 0.139, 0.91), (0.63, 0.91, 0.107, 1),
+                                    (0.91, 0.96, 0.14, 0.91), (0.96, 1.03, 0.08, 0.91)]:
+        parts.post(x, z, low, high, radius, sides=12, tone=0.6, mask=mask)
+    for side in (-1, 1):
+        parts.post(x + side * 0.122, z, 0.6, 1.08, 0.014, tone=0.5, mask=0.91)
+    parts.box([x, 1.08, z], [0.26, 0.02, 0.024], tone=0.5, mask=0.91)
+    return parts.arrays()
+
+
+def _loft(parts, rings, sides, tone, mask):
+    """Horizontal ellipses, bottom to top. Each has a centre and two radii."""
+    verts, faces = [], []
+    for x, y, z, rx, rz in rings:
+        base = len(verts)
+        for i in range(sides):
+            a = math.tau * i / sides
+            verts.append((x + rx * math.cos(a), y, z + rz * math.sin(a)))
+            if base:
+                j = (i + 1) % sides
+                faces.extend(((base + i - sides, base + i, base + j - sides),
+                              (base + j - sides, base + i, base + j)))
+    for i in range(1, sides - 1):
+        faces.extend(((0, i, i + 1), (base, base + i + 1, base + i)))
+    parts.add(verts, faces, tone=tone, mask=mask)
+
+
+def loon():
+    """Black-throated diver, bill toward +X. Separate mantle, flanks, bib and neck bands."""
+    parts = Parts(4213)
+    # The low stern trails the water. A full breast leads into a swept grey nape.
+    _loft(parts, [(0, -0.105, 0, 0.19, 0.08), (-0.006, -0.01, 0, 0.35, 0.147),
+                  (0, 0.053, 0, 0.366, 0.15), (0.082, 0.123, 0, 0.235, 0.103),
+                  (0.175, 0.151, 0, 0.114, 0.05)], 20, 0.94, 0.12)
+    _loft(parts, [(-0.063, 0.038, 0, 0.334, 0.151), (-0.063, 0.085, 0, 0.339, 0.15),
+                  (-0.052, 0.129, 0, 0.273, 0.128), (-0.02, 0.162, 0, 0.115, 0.075),
+                  (0.02, 0.169, 0, 0.061, 0.033)], 24, 0.12, 0.32)
+    _loft(parts, [(0.218, 0.06, 0, 0.132, 0.118), (0.239, 0.139, 0, 0.095, 0.086),
+                  (0.24, 0.21, 0, 0.064, 0.065), (0.246, 0.278, 0, 0.061, 0.058),
+                  (0.27, 0.326, 0, 0.074, 0.061)], 16, 0.16, 0.5)
+    _loft(parts, [(0.265, 0.276, 0, 0.061, 0.052), (0.285, 0.3, 0, 0.086, 0.067),
+                  (0.288, 0.344, 0, 0.092, 0.074), (0.276, 0.379, 0, 0.08, 0.069),
+                  (0.274, 0.404, 0, 0.052, 0.048), (0.27, 0.411, 0, 0.026, 0.02)], 16, 0.49, 0.68)
+    _loft(parts, [(0.356, 0.298, 0, 0.018, 0.02), (0.418, 0.329, 0, 0.11, 0.031),
+                  (0.357, 0.351, 0, 0.021, 0.016)], 10, 0.12, 0.83)
+    for side in (-1, 1):
+        _loft(parts, [(0.32, y, side * 0.066, r, r) for y, r in (
+            (0.334, 0.006), (0.345, 0.014), (0.356, 0.006))], 8, 0.6, 1)
+    return parts.arrays()
+
+
+def lilies():
+    """A raft of split, cupped leaves with one many-petalled white water lily."""
+    parts = Parts(4273)
+    for x, z, size, angle in [(-0.16, 0.02, 0.16, 1.25), (0.13, -0.11, 0.135, 2.8),
+                              (0.14, 0.15, 0.109, 0), (-0.34, -0.19, 0.11, 4.4),
+                              (0.39, -0.04, 0.093, 0.73), (-0.29, 0.25, 0.086, 3.65)]:
+        verts = [(x, 0.012, z)]
+        faces = []
+        for i in range(23):
+            a = angle + 5.94 * i / 22
+            r = size * (1 + 0.055 * math.sin(5 * a))
+            for f in (0.68, 1):
+                lift = 0.013 + 0.012 * f ** 4 * (1 + math.cos(3 * a))
+                verts.append((x + math.cos(a) * r * f, lift, z + math.sin(a) * r * f))
+            if i:
+                j = 2 * i - 1
+                faces.extend(((0, j + 2, j), (j, j + 2, j + 1), (j + 1, j + 2, j + 3)))
+        parts.add(verts, faces, tone=parts.rng.uniform(0.35, 0.85), mask=0)
+    for layer, petals in enumerate((10, 8, 6)):
+        for i in range(petals):
+            a = (i / petals + layer * 0.184) * math.tau
+            radius = (0.137 - 0.032 * layer) * parts.rng.uniform(0.83, 1.09)
+            verts, faces = [], []
+            for j, width in enumerate((0.006, 0.026, 0.032, 0.022, 0.001)):
+                t = j / 4
+                for s in (-1, 0, 1):
+                    r = 0.012 + radius * t
+                    h = 0.037 + (0.047 + layer * 0.031) * t ** 1.4 + abs(s) * width * 0.34
+                    verts.append((math.cos(a) * r - math.sin(a) * width * s, h,
+                                  math.sin(a) * r + math.cos(a) * width * s))
+                if j:
+                    for k in (3 * j - 3, 3 * j - 2):
+                        faces.extend(((k, k + 1, k + 3), (k + 1, k + 4, k + 3)))
+            parts.add(verts, faces, tone=parts.rng.uniform(0.6, 1), mask=0.55)
+    parts.post(0, 0, 0.022, 0.105, 0.03, tone=1, mask=1)
     return parts.arrays()
 
 
@@ -250,6 +338,8 @@ PROP_BUILDERS = {
     "boulder_b": lambda: boulder(23, (1.2, 1.15, 1.0)),
     "boulder_c": lambda: boulder(37, (2.3, 0.8, 1.5)),
     "snag": snag,
+    "loon": loon,
+    "lilies": lilies,
 }
 # Props that stand on the ground get a floor under them for the occlusion bake.
 GROUNDED = {"boulder_a", "boulder_b", "boulder_c", "snag"}

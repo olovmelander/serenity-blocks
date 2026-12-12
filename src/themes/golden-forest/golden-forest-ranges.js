@@ -116,8 +116,12 @@ export function createGoldenForestRanges(seed = 2341) {
         const { summit } = R;
         const reach = Math.hypot(x - summit.x, (z - summit.z) * 1.7) / summit.reach;
         // A horn: steep to its top, with shoulders the folds break up.
+        // Two receding spurs carry the summit down to the valley, crossing the main fold.
+        const spur = Math.max(0, 1 - Math.hypot((x - 295) / 260, (z + 1170) / 166));
+        const shoulder = Math.max(0, 1 - Math.hypot((x - 80) / 345, (z + 1500) / 227));
+        const teeth = (spur ** 1.15 * 126 + shoulder ** 1.35 * 148) * (0.47 + folded(x / 175, z / 230));
         const horn = reach < 1 ? summit.lift * (1 - reach) ** 1.7 * (0.72 + 0.56 * folded(x / 240, z / 240)) : 0;
-        return Math.max(0, (base + horn) * Math.max(0, rim));
+        return Math.max(0, (base + horn + teeth) * Math.max(0, rim));
     };
 
     return { height };

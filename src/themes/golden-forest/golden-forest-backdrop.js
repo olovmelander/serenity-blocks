@@ -48,7 +48,7 @@ const HILL_STEPS = 560;
 const RIDGE_EYE_Z = 14.5;
 const RIDGE_SUN_AZIMUTH = THREE.MathUtils.degToRad(-21);
 /** Height (m) the snow lies above, and the band it frays over. */
-const SNOW_LINE = Object.freeze({ from: 168, band: 60 });
+const SNOW_LINE = Object.freeze({ from: 133, band: 47 });
 
 /** A small seeded generator for a ridge's own shape (the theme's stream is left alone). */
 function ridgeRandom(seed) {
@@ -143,7 +143,7 @@ export class GoldenForestBackdrop {
         const { tiles } = this.impostors;
         const eye = goldenForestEye(GOLDEN_FOREST_VIEWS.landscape);
         SPRITE_BANDS.forEach((band) => {
-            const wanted = Math.round(this.tier.farTrees * band.share);
+            const wanted = Math.round(this.tier.canopyTrees * band.share);
             let made = 0;
             for (let attempt = 0; made < wanted && attempt < wanted * 12; attempt += 1) {
                 const x = band.box[0] + (band.box[1] - band.box[0]) * rng();
@@ -170,6 +170,34 @@ export class GoldenForestBackdrop {
                 }
             }
         });
+        // Add a denser understorey in the same instanced draw, including on lighter tiers.
+        // Fill the bare skyline without moving the mountains or consuming the next part's seed.
+        const woods = ridgeRandom(5812);
+        const plant = (x, z, scale) => {
+            const tile = tiles[Math.floor(woods() * tiles.length)];
+            cards.push({
+                x,
+                z,
+                scale,
+                tile,
+                y: goldenForestSurfaceHeight(x, z) - 0.3,
+                flip: woods() < 0.5,
+                tone: 0.12 + woods() * 0.46,
+                phase: woods(),
+                yaw: Math.atan2(eye[0] - x, eye[2] - z),
+            });
+        };
+        plant(-18.9, -45.4, 0.34);
+        plant(-16.1, -44.6, 0.25);
+        plant(-14.3, -44.1, 0.18);
+        while (cards.length < this.tier.farTrees) {
+            const x = woods() * 343 - 188;
+            const shore = -216 + 14 * Math.sin(x * 0.011 + 1) + 6 * Math.sin(x * 0.037);
+            const z = shore - 7 - woods() ** 0.8 * 186;
+            const cover = Math.sin(x * 0.056 + z * 0.041) * 0.13;
+            const clearing = Math.exp(-(((x + 12) / 78) ** 2));
+            plant(x, z, (0.5 + woods() * 0.6 + cover) * (1 - 0.58 * clearing));
+        }
         return cards;
     }
 
@@ -202,10 +230,10 @@ export class GoldenForestBackdrop {
         const needle = mix(ramp(SPRUCE_RAMP, tone), ramp(PINE_RAMP, tone), tile.w);
         const bark = mix(color(0x1c120d), color(0x7a3c1c), tile.w.mul(smoothstep(0.3, 0.6, st.y)));
         const albedo = mix(bark, needle, data.g).mul(data.r.mul(0.85).add(0.15));
-        const glowing = pow(needle, vec3(0.62)).mul(vec3(1.75, 1.05, 0.28)).mul(data.g).mul(data.r);
+        const glowing = pow(needle, vec3(0.62)).mul(vec3(1.24, 0.88, 0.25)).mul(data.g).mul(data.r);
         const through = pow(saturate(dot(view, light.uSunDir).negate()), 4);
         const sun = light.sunlight();
-        const lit = albedo.mul(0.16).add(glowing.mul(through.mul(1.0).add(0.1))).mul(light.uSunColor).mul(sun)
+        const lit = albedo.mul(0.16).add(glowing.mul(through.mul(0.72).add(0.08))).mul(light.uSunColor).mul(sun)
             .add(albedo.mul(light.ambient(vec3(0, 0.5, 0.86))).mul(1.3))
             // A combo gilds the far shores too, crown by crown round the lake.
             .add(glowing.mul(light.uSunColor).mul(light.gild(world)).mul(smoothstep(0.2, 0.9, st.y)).mul(0.36));
@@ -376,31 +404,36 @@ export class GoldenForestBackdrop {
             const world = positionWorld;
             const grain = light.noise(world.xz.mul(0.0031).add(vec2(world.y.mul(0.004), 0))).toVar();
             const fine = light.noise(world.xz.mul(0.011).add(vec2(0, world.y.mul(0.013)))).toVar();
-            const relief = grain.g.mul(0.6).add(fine.b.mul(0.4)).toVar();
+            const fold = light.noise(vec2(world.x.add(world.y.mul(0.57)).mul(0.009), world.z.mul(0.004))
+                .add(grain.rg.mul(0.25))).b.toVar();
+            const relief = grain.g.mul(0.32).add(fine.b.mul(0.23)).add(fold.mul(0.45)).toVar();
             // The rock's own small faces bend the mesh's normal a little.
-            const normal = normalize(normalWorld.add(vec3(fine.r.sub(0.5), 0, fine.g.sub(0.5)).mul(0.55))).toVar();
+            const normal = normalize(normalWorld.add(vec3(fine.r.sub(0.5), 0, fine.g.sub(0.5)).mul(0.32))).toVar();
             const sunFlat = normalize(vec3(light.uSunDir.x, 0, light.uSunDir.z));
             // 1 where a face is turned to the sun's side of the sky, 0 where it is turned away.
             const side = saturate(dot(normal, sunFlat).mul(0.5).add(0.5)).toVar();
-            const rock = mix(color(0x1a0f0b), color(0x66422e), relief.mul(0.75).add(normal.y.mul(0.25)));
+            const rock = mix(color(0x121432), color(0x655676), relief.mul(0.75).add(normal.y.mul(0.25)));
             const scrub = mix(color(0x10160a), color(0x2e3414), grain.b);
-            const wooded = smoothstep(96, 40, world.y.add(relief.mul(40))).mul(smoothstep(0.45, 0.8, normal.y));
+            const wooded = smoothstep(40, 96, world.y.add(relief.mul(40))).oneMinus()
+                .mul(smoothstep(0.45, 0.8, normal.y));
             const ground = mix(rock, scrub, wooded);
             // Snow lies above its line, frayed by the rock, and slides off the steep faces.
             const snowLine = float(SNOW_LINE.from).add(relief.sub(0.5).mul(SNOW_LINE.band * 1.4));
-            const snow = smoothstep(0, SNOW_LINE.band, world.y.sub(snowLine))
+            const snow = smoothstep(0, SNOW_LINE.band, world.y.sub(snowLine).add(fold.sub(0.5).mul(64)))
                 .mul(smoothstep(0.42, 0.72, normal.y.add(relief.sub(0.5).mul(0.3))))
                 .toVar();
             const albedo = mix(ground, vec3(0.74, 0.72, 0.72), snow);
-            const warm = light.uSkyToward.mul(0.42).add(light.uSunColor.mul(0.05));
+            const warm = light.uSkyToward.mul(0.66).add(light.uSunColor.mul(0.1));
             const cool = light.uSkyLight.mul(1.1).add(light.uZenith.mul(1.6));
-            const skyLight = mix(cool, warm, pow(side, 1.6)).mul(normal.y.mul(0.45).add(0.6));
+            const skyLight = mix(cool, warm, smoothstep(0.08, 0.52, side)).mul(normal.y.mul(0.45).add(0.6));
             // The few faces that do look the sun in the eye: the crests' far shoulders.
             const direct = light.uSunColor.mul(saturate(dot(normal, light.uSunDir))).mul(0.9);
             const lit = albedo.mul(skyLight.add(direct));
             // The clearer the air, the less of it lies over the ranges; and what snow the sky lights
             // shows through the air more than rock does.
-            const air = light.uClarity.mul(-0.26).add(1.1).sub(snow.mul(0.12));
+            // A cooler rock face shows through the thinning air above the tree line.
+            const high = smoothstep(48, 225, world.y);
+            const air = light.uClarity.mul(-0.24).add(1.07).sub(high.mul(0.22)).sub(snow.mul(0.17));
             return light.haze(lit, { world, strength: air });
         })();
         const ranges = new THREE.Mesh(geometry, material);

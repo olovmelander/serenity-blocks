@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-    Fn, Loop, abs, atan, cameraPosition, color, cos, dot, exp, float, floor, fract, hash, int, length, max, mix,
+    Fn, If, Loop, abs, atan, cameraPosition, color, cos, dot, exp, float, floor, fract, hash, int, length, max, mix,
     normalize, positionWorld, pow, reflect, reflector, saturate, screenUV, sign, sin, smoothstep, sqrt, step, texture,
     uniform, uniformArray, vec2, vec3,
 } from 'three/tsl';
@@ -45,7 +45,7 @@ export const GOLDEN_FOREST_ROAD = Object.freeze({ far: 100, near: 5, life: 3.4 }
 
 export class GoldenForestLake {
     constructor({
-        light, tier, lakeMap, samples = 0,
+        light, tier, lakeMap, samples = 0, wakes = [],
     }) {
         this.light = light;
         this.tier = tier;
@@ -55,6 +55,9 @@ export class GoldenForestLake {
         this.group = new THREE.Group();
         this.group.name = 'GoldenForestLake';
         this.ripples = new GoldenForestRipples(tier.ripples);
+        this.ringRows = this.ripples.rings.map(() => new THREE.Vector4());
+        this.uRingCount = uniform(0, 'int');
+        this.wakes = wakes;
         this.uShimmer = uniform(0);
         // How hot play runs (GoldenForestWorld.wear): the rings tilt the mirror less as they crowd.
         this.uHeat = uniform(0);
@@ -152,24 +155,48 @@ export class GoldenForestLake {
             .mul(ruffle);
 
         // -- rings ---------------------------------------------------------------------
-        const rings = uniformArray(this.ripples.rings);
-        let ringSlope = vec2(0, 0);
-        let ringLight = float(0);
-        for (let i = 0; i < this.ripples.count; i += 1) {
-            const ring = rings.element(i); // x, z, age, strength
-            const offset = world.xz.sub(ring.xy);
-            const distance = length(offset).add(0.0001);
-            const front = distance.sub(ring.z.mul(GOLDEN_FOREST_RING_SPEED));
-            const packet = exp(front.div(ring.z.mul(0.5).add(0.55)).pow2().negate());
-            const amplitude = packet.mul(ring.w).mul(exp(ring.z.mul(-0.42))).div(distance.mul(0.09).add(1));
-            const phase = front.mul(RING_WAVE_NUMBER);
-            ringSlope = ringSlope.add(offset.div(distance).mul(sin(phase).mul(amplitude).mul(0.44)));
-            ringLight = ringLight.add(amplitude.mul(cos(phase).mul(0.5).add(0.5)));
-        }
-        // Rings that stack (a cascade, a run of hard drops) interfere rather than burn the water
-        // white: their tilt and their light both ease off as they pile up.
-        ringSlope = ringSlope.div(length(ringSlope).mul(0.6).add(1));
-        ringLight = ringLight.div(sqrt(ringLight.pow2().add(1)));
+        // Pack the active rings first. No fragment walks an empty slot, even on Extreme.
+        const rings = uniformArray(this.ringRows, 'vec4');
+        const wakes = this.wakes.length ? uniformArray(this.wakes, 'vec4') : null;
+        const ripples = Fn(() => {
+            const at = world.xz.toVar();
+            const tilt = vec2(0).toVar();
+            const shine = float(0).toVar();
+            Loop({
+                start: int(0), end: int(this.uRingCount), type: 'int', condition: '<',
+            }, ({ i }) => {
+                const ring = rings.element(i);
+                const offset = at.sub(ring.xy).toVar();
+                const distance = length(offset).add(0.0001).toVar();
+                const front = distance.sub(ring.z.mul(GOLDEN_FOREST_RING_SPEED)).toVar();
+                const packet = exp(front.div(ring.z.mul(0.5).add(0.55)).pow2().negate());
+                const amplitude = packet.mul(ring.w).mul(exp(ring.z.mul(-0.42))).div(distance.mul(0.09).add(1)).toVar();
+                const phase = front.mul(RING_WAVE_NUMBER).toVar();
+                tilt.addAssign(offset.div(distance).mul(sin(phase).mul(amplitude).mul(0.35)));
+                shine.addAssign(amplitude.mul(cos(phase).mul(0.5).add(0.5).pow3()));
+            });
+            if (wakes) {
+                // A short V of capillary waves trails each breast. Bound the work to the inlet.
+                If(at.y.greaterThan(-21).and(at.y.lessThan(-1)).and(abs(at.x).lessThan(13)), () => {
+                    Loop(this.wakes.length, ({ i }) => {
+                        const bird = wakes.element(i);
+                        const delta = at.sub(bird.xy).toVar();
+                        const side = vec2(bird.w, bird.z.negate()).toVar();
+                        const along = dot(delta, bird.zw).negate().toVar();
+                        const across = dot(delta, side).toVar();
+                        const d = abs(across).sub(along.mul(0.29)).sub(0.16).toVar();
+                        const tail = smoothstep(-0.39, 0.1, along).mul(smoothstep(0.05, 2.9, along).oneMinus());
+                        const crest = exp(d.div(along.max(0).mul(0.145).add(0.077)).pow2().negate()).mul(tail).toVar();
+                        const wave = cos(d.mul(35).add(along.mul(1.5))).toVar();
+                        tilt.addAssign(side.mul(sign(across)).mul(crest).mul(wave).mul(0.17));
+                        shine.addAssign(crest.mul(wave.mul(0.42).add(0.58)).mul(0.72));
+                    });
+                });
+            }
+            return vec3(tilt.div(length(tilt).mul(0.6).add(1)), shine.div(sqrt(shine.pow2().add(1))));
+        })();
+        let ringSlope = ripples.xy;
+        const ringLight = ripples.z;
 
         // -- the events' own marks --------------------------------------------------------
         // Each list is read to its count, so a lake nothing has crossed pays for none of it.
@@ -244,7 +271,7 @@ export class GoldenForestLake {
             // Reflections stretch down the screen far more than across it, and far water
             // averages its ripples into a blur rather than a wobble.
             const calm = float(1).div(range.mul(0.018).add(1));
-            const bend = vec2(slope.x.mul(0.05), slope.y.mul(0.13)).mul(calm.mul(0.85).add(0.15));
+            const bend = vec2(slope.x.mul(0.05), slope.y.mul(0.13)).mul(calm.mul(0.85).add(0.15)).clamp(-0.063, 0.063);
             mirrored = this.reflection.sample(screenUV.flipX().add(bend).clamp(0.002, 0.998)).rgb;
         } else mirrored = light.sky(reflect(view.negate(), normal));
         const facing = saturate(dot(normal, view));
@@ -252,14 +279,16 @@ export class GoldenForestLake {
         const sunlit = light.sunlight();
         // Tea-coloured water: the gravel shows through for a pace or two, then is gone.
         const bed = light.noise(world.xz.mul(0.9));
-        const gravel = mix(color(0x3a2410), color(0x9a7038), bed.g.mul(0.6).add(bed.a.mul(0.4)));
+        const gravel = mix(color(0x18272b), color(0x7d6234), bed.g.mul(0.6).add(bed.a.mul(0.4)));
         const clear = exp(depth.max(0).mul(-1.25));
         const up = vec3(0, 1, 0);
         const body = gravel.mul(clear).mul(light.uSunColor.mul(sunlit).mul(0.3).add(light.ambient(up).mul(1.2)))
-            .add(color(0x1a0d05).mul(clear.oneMinus()).mul(light.ambient(up)).mul(1.4));
+            .add(color(0x0d3942).mul(clear.oneMinus()).mul(light.ambient(up)).mul(1.4));
         const shallow = float(1).sub(smoothstep(0.0, 0.16, depth));
         // The sun's own glitter, crisper than the mirror can hold it.
-        const micro = normalize(vec3(waves.x.mul(-2.4).sub(ringSlope.x), 1, waves.y.mul(-2.4).sub(ringSlope.y)));
+        // Even a sheltered patch has a few steep facets. Keep spaces between their glints.
+        const facets = waves.add(ripple.rg.sub(0.5).mul(0.038));
+        const micro = normalize(vec3(facets.x.mul(-2.7).sub(ringSlope.x), 1, facets.y.mul(-2.7).sub(ringSlope.y)));
         const glitter = pow(saturate(dot(micro, normalize(view.add(light.uSunDir)))), 700).mul(sunlit);
         // Sun glitter: points of light that come and go on the ruffled water in the sun's path. A
         // ripple facet flashes when it is tilted to the halfway vector between the eye and the
@@ -281,7 +310,7 @@ export class GoldenForestLake {
         const halfway = normalize(view.add(light.uSunDir));
         const tilt2 = halfway.x.mul(halfway.x).add(halfway.z.mul(halfway.z)).div(max(halfway.y.mul(halfway.y), 1e-4));
         // (A back-to-back's gold broadens the road: more of the water's facets find the sun.)
-        const rough = ruffle.min(1).mul(0.07).add(0.03).add(this.uGold.mul(0.045));
+        const rough = ruffle.min(1).mul(0.077).add(0.041).add(this.uGold.mul(0.045));
         const odds = exp(tilt2.div(rough.mul(rough).mul(2)).negate());
         const sparkle = spot.mul(twinkle).mul(step(float(1).sub(odds.mul(0.85)), seed))
             .mul(sunlit).mul(float(1).sub(shallow));
@@ -291,14 +320,14 @@ export class GoldenForestLake {
         const road = light.uGlitter.mul(pulse.mul(2.2).add(1));
         const beside = pow(saturate(dot(fromEye.div(reachEye), sunFlat)), 5).mul(0.85).add(0.15);
         const surface = mix(body, mirrored, fresnel)
-            .add(light.uSunColor.mul(glitter).mul(this.uShimmer.mul(1.2).add(1.3)).mul(road))
+            .add(light.uSunColor.mul(glitter).mul(this.uShimmer.mul(0.95).add(1)).mul(road))
             .add(light.uSunColor.mul(sparkle).mul(this.uShimmer.mul(1.2).add(2.8)).mul(road))
             .add(mix(vec3(1.8, 0.6, 0.08), light.uSunColor.mul(0.4), 0.3).mul(pulse).mul(beside)
                 .mul(float(1).sub(shallow))
                 .mul(0.4))
             // Rings carry a thread of gold on their crests.
             // (A thread, not a sheet: crowded rings in hot play draw finer threads, not a pale disc.)
-            .add(vec3(1.5, 0.78, 0.2).mul(ringLight).mul(light.uGlow.mul(0.15).add(0.22))
+            .add(vec3(1.5, 0.78, 0.2).mul(ringLight).mul(light.uGlow.mul(0.17).add(0.32))
                 .mul(this.uHeat.mul(-0.45).add(1)))
             // The great wave's crest and the spiral's arms are molten gold.
             .add(mix(vec3(1.5, 0.78, 0.2), light.uSunColor.mul(0.5), 0.4).mul(marks.z)
@@ -315,6 +344,11 @@ export class GoldenForestLake {
      */
     update(dt, frame = {}, worn = null) {
         this.ripples.update(dt);
+        let count = 0;
+        for (const ring of this.ripples.rings) {
+            if (ring.w > 0) this.ringRows[count++].copy(ring);
+        }
+        this.uRingCount.value = count;
         const unit = (value) => (Number.isFinite(value) ? THREE.MathUtils.clamp(value, 0, 1) : 0);
         const gold = Number.isFinite(worn?.gold) ? THREE.MathUtils.clamp(worn.gold, 0, 1.5) : 0;
         this.uHeat.value = unit(worn?.level);
@@ -378,6 +412,7 @@ export class GoldenForestLake {
 
     reset() {
         this.ripples.reset();
+        this.uRingCount.value = 0;
         this.setTracks();
     }
 

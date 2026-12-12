@@ -4,7 +4,7 @@
  * Conifers, needle sprays and shore props are generated in Blender by
  * scripts/blender/golden_forest_assets.py and written as compact GLBs: quantised bark
  * meshes plus a point cloud of foliage sites (where each spray attaches, how the wind may
- * move it, how much sky it sees). The birds are one common crane
+ * move it, how much sky it sees). The flying birds share one common crane
  * (scripts/blender/golden_forest/crane.py) in a near and a far level of detail, its wings
  * weighted to the two hinges the theme folds them about. This module loads them and turns them
  * into plain geometry and typed arrays the forest can instance.

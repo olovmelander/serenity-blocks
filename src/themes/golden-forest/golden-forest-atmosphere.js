@@ -75,7 +75,7 @@ export class GoldenForestAtmosphere {
             const sunward = saturate(cosSun).toVar();
             const flat = normalize(vec2(direction.x, direction.z).add(vec2(0.0001, 0))).toVar();
             const sunFlat = normalize(vec2(light.uSunDir.x, light.uSunDir.z)).toVar();
-            const toward = dot(flat, sunFlat).mul(0.5).add(0.5).toVar();
+            const toward = saturate(dot(flat, sunFlat)).toVar();
             const col = light.sky(direction).toVar();
             // How much cloud lies over the sun's disc here.
             const veil = float(0).toVar();
@@ -83,25 +83,32 @@ export class GoldenForestAtmosphere {
             // Bars of evening cloud: long along the horizon, thin, and sliding very slowly.
             const plane = vec2(direction.x, direction.z).div(el.add(0.11)).toVar();
             const drift = light.uCloudClock.mul(0.0011).toVar();
-            const density = light.noise(plane.mul(vec2(0.043, 0.15)).add(vec2(drift, 0))).g.mul(0.55)
-                .add(light.noise(plane.mul(vec2(0.1, 0.4)).sub(vec2(drift.mul(1.7), 0.3))).b.mul(0.3))
-                .add(light.noise(plane.mul(vec2(0.29, 0.86)).add(vec2(drift.mul(2.6), 0.1))).a.mul(0.15))
+            // High cirrus catches a rim along each fold. Advect its detail through slower
+            // masses so gaps form and dissolve even within the quiet start of an hour.
+            const bank = light.noise(plane.mul(vec2(0.086, 0.21)).sub(vec2(drift, 0))).toVar();
+            const p = plane.mul(vec2(0.21, 0.53)).sub(vec2(drift.mul(3.4), drift.mul(0.2)))
+                .add(bank.rg.sub(0.5).mul(0.16)).toVar();
+            const folds = light.noise(p).toVar();
+            const fringe = light.noise(p.mul(2.27).add(folds.gb.sub(0.5).mul(0.22)).sub(drift)).toVar();
+            const cirrus = flankDeck ? light.noise(plane.mul(vec2(1.46, 3.2))
+                .add(folds.rg.mul(0.9)).add(fringe.gb.mul(0.15)).sub(drift.mul(13))).b : fringe.a;
+            const density = bank.g.mul(0.37).add(folds.g.mul(0.24)).add(folds.b.mul(0.1))
+                .add(fringe.b.mul(0.12))
+                .add(fringe.a.mul(0.07))
+                .add(cirrus.mul(0.10))
                 .toVar();
-            // (The air sets how many bars there are: as the lake was built at rest, a few in a clear evening.)
-            const low = light.uBars.mul(-0.2).add(0.74).toVar();
-            // Bars crowd the low sky and open up overhead, where the dusk blue shows between them.
-            const cover = smoothstep(low, low.add(0.12), density).mul(smoothstep(0.015, 0.16, direction.y))
-                .mul(smoothstep(0.62, 0.18, direction.y).mul(0.75).add(0.25))
-                .mul(smoothstep(0.0, 0.12, light.uBars))
-                .toVar();
-            // Their thin edges catch the sun from below and burn; their bodies are ember-brown near the
-            // sun and turn a dusky mauve away from it and higher up, where the sky is cooler.
-            const edge = float(1).sub(smoothstep(low.sub(0.02), low.add(0.22), density));
-            // (The hour sets each of these: golden-forest-moods.js.)
-            const warmBody = mix(light.uCloudEmber, light.uCloudGlow, toward.oneMinus().mul(0.5).add(0.15)).toVar();
-            const coolBody = mix(light.uCloudDusk, light.uCloudHigh, smoothstep(0.08, 0.5, direction.y)).toVar();
-            const body = mix(coolBody, warmBody, smoothstep(0.35, 0.85, toward));
-            const cloud = mix(body, light.uCloudGilt, edge.mul(pow(toward, 1.6)).mul(light.uWarmth.mul(0.3).add(1)));
+            const opening = sin(light.uCloudClock.mul(0.119)).mul(0.024)
+                .add(cos(light.uCloudClock.mul(0.21)).mul(0.013));
+            const low = light.uBars.mul(-0.2).add(0.713).add(opening).toVar();
+            const cover = smoothstep(low.sub(0.04), low.add(0.079), density)
+                .mul(smoothstep(0.02, 0.17, el)).mul(smoothstep(0, 0.26, light.uBars)).toVar();
+            const rim = smoothstep(low.add(0.012), low.add(0.15), density).oneMinus().toVar();
+            const warmBody = mix(light.uCloudEmber, light.uCloudGlow, toward.mul(0.72)).toVar();
+            const coolBody = mix(light.uCloudDusk, light.uCloudHigh, smoothstep(0.08, 0.5, el)).toVar();
+            const body = mix(coolBody, warmBody, pow(sunward, 4).mul(smoothstep(0.18, 0.56, el).oneMinus()));
+            const tint = mix(light.uCloudGlow, light.uCloudGilt, pow(toward, 6));
+            const halo = rim.mul(folds.r.mul(0.55).add(0.38)).mul(light.uWarmth.mul(0.24).add(1));
+            const cloud = body.mul(fringe.g.mul(0.54).add(0.7)).add(tint.mul(halo).mul(cirrus.mul(0.77).add(0.58)));
             col.assign(mix(col, cloud, cover.mul(0.86)));
             veil.assign(cover.mul(0.45));
 
@@ -146,7 +153,7 @@ export class GoldenForestAtmosphere {
                 // of the dusk under a THIN cover leave only a scatter of pale flecks; and a glow
                 // past about 1 in the linear scale prints as white cream, not as fire.)
                 const near = pow(sunward, 5);
-                const round = toward.mul(toward).toVar();
+                const round = pow(toward, 5).toVar();
                 const under = mix(coolBody.mul(1.25).add(light.uSkyMid.mul(0.5)), light.uCloudGlow.mul(1.1), round)
                     .add(light.uCloudGilt.mul(near.mul(0.1)));
                 const fire = light.uCloudGilt.mul(near.mul(0.2).add(mix(float(0.025), float(0.17), round)))
@@ -160,21 +167,38 @@ export class GoldenForestAtmosphere {
                 veil.assign(max(veil, deck.mul(mix(float(0.35), float(0.8), heart))));
             });
 
+            // The first stars through clear patches in the white night and as the game ends.
+            // Fixed on the sky so their images in the lake follow the moving water.
+            If(light.uBlueHour.greaterThan(0.01).and(el.greaterThan(0.13)), () => {
+                const night = smoothstep(0.13, 0.39, el).mul(light.uBlueHour)
+                    .mul(smoothstep(0, 0.4, veil).oneMinus()).toVar();
+                const grid = direction.xy.mul(32).toVar();
+                const cell = grid.floor().toVar();
+                const h = cell.xyx.mul(vec3(0.1031, 0.103, 0.0973)).fract().toVar();
+                h.addAssign(dot(h, h.yzx.add(33.33)));
+                const rand = h.xxy.add(h.yzz).mul(h.zyx).fract().toVar();
+                const r = grid.fract().sub(rand.xy.mul(0.68).add(0.16)).toVar();
+                const star = exp(dot(r, r).mul(rand.z.mul(680).sub(1670))).mul(smoothstep(0.64, 1, rand.z));
+                const pulse = sin(light.uTime.mul(0.83).add(rand.x.mul(41))).mul(0.22).add(0.9);
+                col.mulAssign(mix(vec3(1), vec3(0.42, 0.54, 0.78), night));
+                col.addAssign(vec3(0.81, 0.94, 1.23).mul(star).mul(pulse).mul(night));
+            });
+
             // The sun: an orb of molten gold, white at its heart and deepening to ember at its limb,
             // with a hot rim of glare, dimmed where cloud crosses it.
             const offAxis = sqrt(max(float(1).sub(cosSun.mul(cosSun)), 0)).div(sinRadius);
-            const disc = smoothstep(1.0, 0.965, offAxis).mul(step(0.5, cosSun));
+            const disc = smoothstep(0.95, 1.0, offAxis).oneMinus().mul(step(0.5, cosSun));
             const depth = sqrt(max(float(1).sub(offAxis.mul(offAxis)), 0));
             const orb = mix(vec3(1.0, 0.46, 0.2), vec3(1), smoothstep(0.0, 0.8, depth)).mul(depth.mul(0.7).add(0.3));
             // A perfect clear crowns the treetops: the glare opens into a wide corona (uFlare).
             const glare = pow(sunward, 1400).mul(0.7).add(pow(sunward, 190).mul(light.uFlare.mul(0.5).add(0.2)))
                 .add(pow(sunward, 36).mul(light.uFlare.mul(0.1)));
-            return col.add(light.uSunColor.mul(orb.mul(disc).mul(3).add(glare))
+            return col.add(light.uSunColor.mul(orb.mul(disc).mul(2.2).add(glare))
                 .mul(veil.oneMinus()).mul(light.uWarmth.mul(0.25).add(1)));
         })();
         const dome = new THREE.Mesh(this.own(new THREE.SphereGeometry(3000, 48, 24)), material);
         dome.name = 'GoldenForestSky';
-        dome.renderOrder = -100;
+        dome.renderOrder = 100;
         dome.frustumCulled = false;
         dome.matrixAutoUpdate = false;
         this.sky = dome;
@@ -202,13 +226,16 @@ export class GoldenForestAtmosphere {
                 .add(light.noise(vec2(world.x.mul(0.019).sub(scroll.mul(1.6)), st.y.mul(1.2).sub(rise.mul(2.2)))).g
                     .mul(0.4));
             // Thickest on the water, gone by the top of the card; no edge at either side.
-            const band = exp(st.y.mul(-3.4)).mul(smoothstep(1, 0.6, st.y));
+            // Wind shears a lace of rising strands out of the denser banks.
+            const crest = light.noise(broad.mul(vec2(6.7, 3.2)).add(billow.mul(0.16)).sub(rise)).b;
+            const band = exp(st.y.mul(-2.8)).mul(smoothstep(0.54, 1, st.y).oneMinus())
+                .mul(smoothstep(0.12, 0.87, crest).mul(0.56).add(0.68));
             const sides = smoothstep(0, 0.12, st.x).mul(smoothstep(0, 0.12, st.x.oneMinus()));
             const sun = light.sunlight();
             const direction = normalize(world.sub(cameraPosition));
             const sunward = saturate(dot(direction, light.uSunDir));
             material.colorNode = light.uHazeCool.mul(1.25)
-                .add(light.uHazeWarm.mul(sun).mul(pow(sunward, 2).mul(1.3).add(0.16)))
+                .add(light.uHazeWarm.mul(sun).mul(pow(sunward, 5).mul(1.26).add(0.2)))
                 .add(light.uHazeWarm.mul(light.uWarmth).mul(0.1));
             // The air sets how thick the banks lie (a mist fills them in and stands them taller);
             // the rising wind of hot play lifts them off the water (uClearAir).
@@ -258,7 +285,7 @@ export class GoldenForestAtmosphere {
             const range = length(offset);
             const direction = offset.div(max(range, 0.001));
             // No edge near the eye, none at the sheet's rim, and nothing over the bank at your feet.
-            const reach = smoothstep(16, 44, range).mul(smoothstep(330, 180, range));
+            const reach = smoothstep(16, 44, range).mul(smoothstep(180, 330, range).oneMinus());
             const sunward = saturate(dot(direction, light.uSunDir));
             // (No shadow lookup: the open water these wisps lie on is in the sun, and two sheets of nine
             // taps a pixel over a third of the frame is the dearest thing a wisp could ask for.)
@@ -310,12 +337,16 @@ export class GoldenForestAtmosphere {
             sin(t.mul(0.17).add(phase.mul(2.3))).mul(0.45),
             cos(t.mul(0.19).add(phase.mul(1.7))).mul(0.6),
         );
-        const size = mote.w.mul(0.05).add(0.035);
+        const range = length(mote.xyz.sub(cameraPosition));
+        const size = mote.w.mul(0.076).add(0.05).min(range.mul(0.016));
         material.positionNode = positionLocal.mul(size).add(mote.xyz).add(drift);
         const disc = saturate(float(1).sub(length(uv().sub(0.5)).mul(2)));
         const twinkle = sin(t.mul(mote.w.mul(2).add(1.3)).add(phase.mul(7))).mul(0.4).add(0.6);
         material.colorNode = light.uSunColor.mul(0.5).add(light.uHazeWarm.mul(light.uGlow));
-        material.opacityNode = disc.pow2().mul(twinkle).mul(light.sunlight().mul(0.95).add(light.uGlow.mul(0.35)));
+        const focus = smoothstep(4, 9, range);
+        const glimmer = mix(disc.mul(0.34), disc.pow2().mul(1.4), focus);
+        material.opacityNode = glimmer.mul(twinkle).mul(light.sunlight().mul(0.9).add(light.uGlow.mul(0.35))
+            .add(0.075));
         const motes = new THREE.InstancedMesh(this.own(new THREE.PlaneGeometry(1, 1)), material, count);
         motes.name = 'GoldenForestSunMotes';
         motes.renderOrder = 30;

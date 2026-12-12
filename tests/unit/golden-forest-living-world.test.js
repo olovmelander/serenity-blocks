@@ -78,6 +78,122 @@ function lensFor({ world, scene, camera }, quality) {
     return post;
 }
 
+describe('the inlet and the flights of light', () => {
+    it('keeps the whole moving boat clear of the dock and the swimming loons', () => {
+        const { world } = lakeAt('High');
+        const { shore, lake } = world;
+        const { boat, inlet } = shore;
+        const jetty = shore.group.getObjectByName('GoldenForest jetty');
+        const dockSpace = jetty.matrix.clone().invert();
+        const local = new THREE.Matrix4();
+        const extent = new THREE.Box3();
+        const point = new THREE.Vector3();
+        let gap = Infinity;
+        let clear = Infinity;
+        let pair = Infinity;
+        expect(lake.wakes).toBe(inlet.wakes);
+        expect(inlet.birds).toHaveLength(2);
+        // More than a full circuit of the swimming birds. Keep the roll at its
+        // maximum even though the boat normally settles between waves.
+        for (let i = 0; i < 180 * 30; i += 1) {
+            shore.rock(1);
+            shore.update(i / 30, 1 / 30);
+            local.multiplyMatrices(dockSpace, boat.matrix);
+            extent.copy(boat.geometry.boundingBox).applyMatrix4(local);
+            gap = Math.min(gap, jetty.geometry.boundingBox.min.x - extent.max.x);
+            local.copy(boat.matrix).invert();
+            for (const bird of inlet.birds) {
+                point.copy(bird.position).applyMatrix4(local);
+                clear = Math.min(clear, boat.geometry.boundingBox.distanceToPoint(point));
+            }
+            pair = Math.min(pair, inlet.birds[0].position.distanceTo(inlet.birds[1].position));
+        }
+        expect(gap).toBeGreaterThan(0.55);
+        expect(clear).toBeGreaterThan(0.85);
+        expect(pair).toBeGreaterThan(1.3);
+        inlet.birds.forEach((bird, index) => {
+            const wake = lake.wakes[index];
+            expect(wake.x).toBe(bird.position.x);
+            expect(wake.y).toBe(bird.position.z);
+            expect(Math.hypot(wake.z, wake.w)).toBeCloseTo(1, 8);
+        });
+    });
+
+    it('packs just the live rings for the shader, even with holes between them', () => {
+        const { world } = lakeAt();
+        const { lake } = world;
+        expect(lake.wakes).toEqual([]);
+        lake.ripples.add(1, 2, 1);
+        lake.update(8);
+        lake.ripples.add(4, 5, 0.6);
+        lake.update(2);
+        expect(lake.uRingCount.value).toBe(1);
+        expect(lake.ringRows[0].toArray()).toEqual([4, 5, 2, 0.6]);
+        world.resetEffects();
+        expect(lake.uRingCount.value).toBe(0);
+    });
+
+    it('sends a lock toward its own bank and gives overlapping events room for both wings', () => {
+        const { world } = lakeAt('High');
+        const { traces } = world;
+        const reactions = director();
+        reactions.onPieceLock({ piece: cell(8, 18) });
+        world.update(0.1, STEP, reactions.getFrame());
+        expect(traces.mesh.geometry.instanceCount).toBeGreaterThan(1);
+        expect(traces.mesh.geometry.instanceCount).toBeLessThan(20);
+        for (let i = 0; i < traces.occupied; i += 1) {
+            expect(traces.data[i * traces.buffer.stride]).toBeGreaterThan(0);
+        }
+        // The last points of the lock have a delayed birth after the next clear.
+        const firstWing = traces.occupied;
+        reactions.onLineClear(4);
+        reactions.onBackToBack();
+        reactions.onPerfectClear();
+        reactions.update(STEP);
+        world.update(0.3, STEP, reactions.getFrame());
+        const sides = [0, 0];
+        for (let i = firstWing; i < traces.occupied; i += 1) {
+            const offset = i * traces.buffer.stride;
+            sides[Number(traces.data[offset] > 0)] += 1;
+        }
+        expect(sides[0]).toBeGreaterThan(400);
+        expect(sides[1]).toBe(sides[0]);
+        reactions.dispose();
+    });
+
+    it.each(BUILT)('sizes the flights by event, consumes each once and rests between them on %s', (quality) => {
+        const { world } = lakeAt(quality);
+        const { traces } = world;
+        const reactions = director(quality);
+        const counts = [];
+        for (let lines = 1; lines <= 5; lines += 1) {
+            reactions.reset();
+            if (lines === 5) reactions.onPerfectClear();
+            else reactions.onLineClear(lines);
+            reactions.update(STEP);
+            const frame = reactions.getFrame();
+            world.update(1, STEP, frame);
+            const count = traces.ends.filter((end) => end > 1).length;
+            expect(allFinite(traces.data)).toBe(true);
+            expect(count).toBeLessThanOrEqual(traces.capacity);
+            if (counts.length) expect(count).toBeGreaterThan(counts.at(-1));
+            counts.push(count);
+            const { version } = traces.buffer;
+            world.update(1.5, STEP, frame);
+            expect(traces.buffer.version).toBe(version);
+            world.update(7, STEP, frame);
+        }
+        expect(counts[0]).toBeGreaterThan(0);
+        expect(traces.mesh.visible).toBe(false);
+        world.setMotion(0);
+        reactions.reset();
+        reactions.onPerfectClear();
+        world.update(8, STEP, reactions.getFrame());
+        expect(traces.mesh.visible).toBe(false);
+        reactions.dispose();
+    });
+});
+
 describe('the lake\'s air in the world', () => {
     it('starts in the still air and turns the airs by the clock alone, at their own pace', () => {
         const { world } = lakeAt('Minimal');
@@ -1015,7 +1131,8 @@ describe('the living lake\'s shaders', () => {
     // What the visual pass made or changed: the flurry and its clouds, the sky, the ranges and the two
     // ridges, the smoke and the mist, the water with its tracks, and what a combo gilds or an air moves.
     const PARTS = ['Flurry', 'PollenClouds', 'Sky', 'Ranges', 'Ridges', 'WaterSmoke \\d', 'MistBank \\d', 'Water',
-        'Fireflies', 'SunMotes', 'ReedsAndGrass', 'FarShore', 'Birds', 'BirdsFar'];
+        'Fireflies', 'SunMotes', 'ReedsAndGrass', 'FarShore', 'Birds', 'BirdsFar', 'Lilies', 'Loon [01]',
+        ' jetty', ' rowboat', 'Traces', 'Ribbon [0-3]', 'Boulders .+', 'Bark .+', 'Needles .+', 'Ground'];
     const TOUCHED = new RegExp(`^GoldenForest(${PARTS.join('|')})$`);
 
     function problems(mesh, renderer) {
@@ -1051,9 +1168,10 @@ describe('the living lake\'s shaders', () => {
         // Everything the pass touched is there to be built.
         for (const wanted of ['GoldenForestFlurry', 'GoldenForestSky', 'GoldenForestRanges', 'GoldenForestRidges',
             'GoldenForestMistBank', 'GoldenForestWater', 'GoldenForestFireflies', 'GoldenForestReedsAndGrass',
-            'GoldenForestFarShore']) {
+            'GoldenForestFarShore', 'GoldenForestTraces', 'GoldenForestLilies', 'GoldenForest rowboat']) {
             expect(names.has(wanted), wanted).toBe(true);
         }
+        expect(names.has('GoldenForestLoon')).toBe(world.tier.birds > 0);
         expect(names.has('GoldenForestPollenClouds')).toBe(world.tier.puffs > 0);
         expect(names.has('GoldenForestWaterSmoke')).toBe(world.tier.smoke > 0);
         const built = new Set();

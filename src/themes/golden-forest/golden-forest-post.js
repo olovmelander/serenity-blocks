@@ -29,8 +29,8 @@ import { GOLDEN_FOREST_BEAM_SLOTS } from './golden-forest-reactions.js';
 
 const BLOOM_STRENGTH = 0.22;
 /** The sun's volumes at rest (per hundred metres of lit air), and their ceiling. */
-const GODRAYS_DENSITY = 0.2;
-const GODRAYS_MAX = 0.7;
+const GODRAYS_DENSITY = 0.115;
+const GODRAYS_MAX = 0.48;
 // (The shafts of the fan cleared lines hold open are the director's: GOLDEN_FOREST_BEAM_SLOTS.)
 /**
  * The rays: the march's steps toward the sun and the fill's steps between them, the targets'
@@ -98,13 +98,13 @@ export class GoldenForestPost {
             const centred = screenUV.sub(this.uSunScreen).mul(vec2(this.uAspect, 1));
             const toward = float(1).sub(saturate(length(centred).mul(0.78)));
             // The hour sets the shafts' colour away from the sun and toward it (golden-forest-moods.js).
-            const shaftColour = mix(light.uShaftShade, light.uShaftSun, pow(toward, 2.1));
+            const shaftColour = mix(light.uShaftShade, light.uShaftSun, pow(toward, 3.6));
             // The shadow box ends about 300 m out, so the march counts everything beyond it as lit
             // air and laid a veil over the ridges and the sky. Past the far forest the shafts keep
             // only the glow round the sun; the haze and the dome carry the distance.
             const distance = perspectiveDepthToViewZ(sceneDepth, this.uNear, this.uFar).negate();
             const beyond = smoothstep(380, 620, distance);
-            const keep = mix(float(1), toward.pow3().mul(0.62).add(0.1), beyond);
+            const keep = mix(float(1), toward.pow3().mul(0.33).add(0.035), beyond);
             lit = lit.add(shaftColour.mul(this.shaftsBlur.r).mul(this.uShafts).mul(keep));
             // The fan: where a pixel's line of sight to the sun is open, the air between is lit.
             this.raysNode = this.createRays(sceneDepth);
@@ -128,7 +128,7 @@ export class GoldenForestPost {
             // stand against, and the highlights keep their gold.
             const shade = float(1).sub(smoothstep(0.02, 0.36, luma));
             const highlight = smoothstep(0.5, 0.95, luma);
-            toned.mulAssign(mix(vec3(1), vec3(0.95, 0.94, 1.1), shade.mul(0.5)));
+            toned.mulAssign(mix(vec3(1), vec3(0.81, 1.01, 1.15), shade.mul(0.8)));
             toned.mulAssign(mix(vec3(1), vec3(1.03, 1.0, 0.93), highlight.mul(0.45)));
             toned.assign(mix(vec3(dot(toned, vec3(0.2126, 0.7152, 0.0722))), toned, this.uSaturation));
             const radius = length(screenUV.sub(0.5).mul(vec2(this.uAspect.div(1.778), 1)).mul(2));
@@ -216,9 +216,9 @@ export class GoldenForestPost {
             });
             // A shaft reaches across the frame; the trees round the sun cut it but never put it out.
             const far = exp(reach.mul(-0.85));
-            const beamLight = shafts.mul(far).mul(streaks.mul(0.5).add(0.62)).mul(1.15).mul(open.mul(0.6).add(0.4));
+            const beamLight = shafts.mul(far).mul(streaks.mul(0.5).add(0.62)).mul(0.78).mul(open.mul(0.6).add(0.4));
             // The sunburst is spokes with shade between them, not a wash: only the comb's crests burn.
-            const burst = spokes.mul(1.0).add(0.03).mul(exp(reach.mul(-1.6))).mul(this.uBurst)
+            const burst = spokes.mul(1.0).add(0.03).mul(exp(reach.mul(-2.15))).mul(this.uBurst)
                 .mul(open.mul(0.85).add(0.15));
             const light3 = mix(light.uShaftSun, light.uSunColor.mul(0.34), 0.35);
             return light3.mul(rest.mul(open.mul(0.92).add(0.08)).add(beamLight).add(burst).mul(off));
@@ -306,8 +306,9 @@ export class GoldenForestPost {
         if (this.godraysNode) {
             // The sun pours in: its shafts thicken with the heat, the most in a fever, and a
             // back-to-back's gold floods them for its moment.
-            this.godraysNode.density.value = this.godraysDensity + level * 0.05 + fever * 0.08 + gold * 0.05;
-            this.godraysNode.maxDensity.value = this.godraysMax + level * 0.05 + fever * 0.08 + gold * 0.04;
+            this.godraysNode.density.value = this.godraysDensity
+                + (level * 0.024 + fever * 0.032 + gold * 0.024) * flash;
+            this.godraysNode.maxDensity.value = this.godraysMax + (level * 0.04 + fever * 0.05 + gold * 0.03) * flash;
         }
         if (this.light && this.camera?.isCamera) {
             // Screen position of the sun (uv, y down) for the shaft tint and the fan.
