@@ -24,39 +24,38 @@ export const WOLFHOUR_TETROMINOS = {
     renderMode: 'glow',
 
     effects: {
-        glowRadius: 18,
-        glowIntensity: 0.95,
+        glowRadius: 12,
+        glowIntensity: 0.72,
         glowColor: 'auto',
 
         outline: true,
         outlineWidth: 2,
         outlineColor: '#e8f0f8', // Silver starlight outline
 
-        // Cosmic pulsing like twinkling stars
+        // A slow shift in the ice edge keeps the solid faces legible.
         pulse: true,
-        pulseSpeed: 0.042, // Medium mystical breathing
-        pulseAmplitude: 0.35, // Strong variation like star twinkle
+        pulseSpeed: 0.021,
+        pulseAmplitude: 0.11,
 
-        // Cosmic shimmer like nebula energy
         shimmer: true,
-        shimmerSpeed: 0.068,
-        shimmerIntensity: 0.28,
+        shimmerSpeed: 0.036,
+        shimmerIntensity: 0.16,
 
         // Shooting star trails
         trails: true,
-        trailLength: 0.32,
-        trailOpacity: 0.42,
+        trailLength: 0.21,
+        trailOpacity: 0.28,
     },
 
     rendererOverrides: {
         canvas: {
-            glowRadius: 15,
-            glowIntensity: 0.88,
+            glowRadius: 10,
+            glowIntensity: 0.69,
             outlineWidth: 1.8,
         },
         phaser: {
-            glowRadius: 20,
-            glowIntensity: 0.98,
+            glowRadius: 13,
+            glowIntensity: 0.74,
             outlineWidth: 2.2,
         },
     },

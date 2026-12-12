@@ -926,8 +926,8 @@ describe('Wolfhour night shaders', () => {
 
     it.each(['High', 'Low'])('builds the wolves, the lights, the arcs and the snow on both backends at %s', (quality) => {
         const meshes = parts(quality);
-        // The wolves' one material, their breath, the northern lights, the arcs, and the snow's three.
-        expect(meshes.length).toBe(7);
+        // The wolves, their breath and tracks, the northern lights, the arcs, and the snow's three.
+        expect(meshes.length).toBe(8);
         for (const mesh of meshes) {
             for (const [name, Builder] of BACKENDS) {
                 const built = build(Builder, mesh);

@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { createWolfhourSky, wolfhourRandom } from '../../themes/wolfhour/wolfhour-sky.js';
 import { createWolfhourLandscape } from '../../themes/wolfhour/wolfhour-landscape.js';
 import { createWolfhourMist } from '../../themes/wolfhour/wolfhour-mist.js';
+import { fetchWinterWolf } from '../../themes/wolfhour/wolfhour-pelt.js';
 import { createWolfhourPack } from '../../themes/wolfhour/wolfhour-wolves.js';
 import { createWolfhourHut } from '../../themes/wolfhour/wolfhour-hut.js';
 import { createWolfhourSpindrift } from '../../themes/wolfhour/wolfhour-spindrift.js';
@@ -14,6 +15,7 @@ import { updateWolfhourCamera } from '../../themes/wolfhour/wolfhour-composition
 import { sceneSamples } from '../../themes/shared/scene-antialias.js';
 import { WolfhourNightClock, wolfhourHourAt } from '../../themes/wolfhour/wolfhour-hours.js';
 import { createWolfhourAurora } from '../../themes/wolfhour/wolfhour-aurora.js';
+import { createWolfhourStarlight } from '../../themes/wolfhour/wolfhour-starlight.js';
 import { createWolfhourVoices } from '../../themes/wolfhour/wolfhour-voices.js';
 import { createWolfhourSnow } from '../../themes/wolfhour/wolfhour-snow.js';
 import { WolfhourNightDirector } from '../../themes/wolfhour/wolfhour-night-director.js';
@@ -60,7 +62,13 @@ export function create({ scene, renderer, params }) {
     const mist = createWolfhourMist({
         scene, quality, noiseMap, nightLight,
     });
-    const pack = createWolfhourPack({ quality, noiseMap, nightLight });
+    const pack = createWolfhourPack({
+        quality, noiseMap, nightLight, seed: Number(params.get('seed')) || 0,
+    });
+    let disposed = false;
+    const wolfReady = fetchWinterWolf().then((bytes) => {
+        if (!disposed) pack.equip(bytes);
+    });
     const aurora = createWolfhourAurora({ quality, noiseMap, nightLight });
     if (aurora) scene.add(aurora.mesh);
     const voices = createWolfhourVoices({ quality, nightLight });
@@ -76,6 +84,9 @@ export function create({ scene, renderer, params }) {
     const heldAurora = Number(params.get('aurora') || 0);
     const heldReach = Number(params.get('reach') || 0);
     const director = new WolfhourNightDirector();
+    const starlight = createWolfhourStarlight(quality, nightLight);
+    director.light = starlight.hit;
+    scene.add(starlight.mesh);
     // Where the play is: beside the board, as the theme reads it from the lock's own place.
     const playAt = { x: 250, y: -80 };
     const hut = createWolfhourHut({ quality, noiseMap, nightLight });
@@ -243,10 +254,19 @@ export function create({ scene, renderer, params }) {
                 director.sample(time - ago, night.phase);
             }
         }
+        if (!event && !howled) {
+            howled = true;
+            voices.setMoon(sky.moon.position.x, sky.moon.position.y);
+            for (let ago = Math.min(10, time); ago > 0.01; ago -= 0.1) {
+                pack.update(time - ago);
+                voices.update(time - ago, pack.voices(voiceList));
+            }
+        }
         pack.update(time);
         voices.setMoon(sky.moon.position.x, sky.moon.position.y);
         voices.update(time, pack.voices(voiceList));
         const wears = director.sample(time, night.phase);
+        starlight.update(time, 500 * (window.innerWidth / window.innerHeight), sky.moon);
         aurora?.update(time, Math.max(heldAurora, wears.aurora), Math.max(heldReach, wears.reach));
         landscape.setSweep(0, wears.sweeps[0][0], wears.sweeps[0][1], wears.sweeps[0][2]);
         landscape.setSweep(1, wears.sweeps[1][0], wears.sweeps[1][1], wears.sweeps[1][2]);
@@ -282,6 +302,8 @@ export function create({ scene, renderer, params }) {
                     }
                 }
                 const target = landscape.impactTarget(impactLocalX * landscape.group.scale.x + impactOffset.x);
+                starlight.hit('crash', time - eventAge, target.x, target.y);
+                starlight.update(time, 500 * (window.innerWidth / window.innerHeight), sky.moon);
                 const direction = target.x < 0 ? -1 : 1;
                 const angle = direction > 0 ? -0.85 : -Math.PI + 0.85;
                 setWolfhourRibbon(d.trail.geometry, target.x, target.y, target.z + 15, angle, 1, 300);
@@ -308,6 +330,8 @@ export function create({ scene, renderer, params }) {
         camera() {},
         render() { if (post) post.render(); else renderer.render(scene, camera); },
         async renderAsync() {
+            await wolfReady;
+            if (disposed) return;
             await renderer.compileAsync(scene, camera);
             if (post) post.render(); else renderer.render(scene, camera);
         },
@@ -316,10 +340,11 @@ export function create({ scene, renderer, params }) {
             return { calls: renderer.info.render.drawCalls, triangles: renderer.info.render.triangles };
         },
         dispose() {
+            disposed = true;
             window.removeEventListener('pointermove', pointerMove);
             window.removeEventListener('blur', resetPointer);
             board?.remove(); post?.dispose(); pack.dispose(); aurora?.dispose(); voices.dispose(); snow?.dispose();
-            hut.dispose(); spindrift.dispose(); forest.dispose();
+            hut.dispose(); spindrift.dispose(); forest.dispose(); starlight.dispose();
             mist.dispose(); sky.dispose(); landscape.dispose();
             meteor?.removeFromParent();
             meteor?.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });

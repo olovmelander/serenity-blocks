@@ -58,8 +58,11 @@ describe('Wolfhour bakes its landscape ahead of the build', () => {
         const theme = source('wolfhour-theme.js');
         const start = theme.indexOf('const baking = wolfhourLandscapeBakes(this.activeQualityLevel, LANDSCAPE_SEED);');
         const renderer = theme.indexOf('const rendererReady = await this.initRenderer(container, ownerGeneration);');
-        const awaited = theme.indexOf('await baking;');
-        const ambient = theme.indexOf('        this.createAmbientScene();');
+        const coat = theme.indexOf('const coat = fetchWinterWolf();');
+        const awaited = theme.indexOf('const [wolfBytes] = await Promise.all([coat, baking]);');
+        const ambient = theme.indexOf('        this.createAmbientScene(wolfBytes);');
+        expect(coat).toBeGreaterThan(0);
+        expect(coat).toBeLessThan(renderer);
         expect(start).toBeGreaterThan(0);
         expect(start).toBeLessThan(renderer);
         expect(renderer).toBeLessThan(awaited);

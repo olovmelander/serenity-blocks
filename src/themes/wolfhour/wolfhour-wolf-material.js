@@ -1,7 +1,7 @@
 /**
- * Wolfhour — the wolves' one material and the table it reads.
+ * Wolfhour — the shared coat table and the silhouette fallback.
  *
- * Every wolf is a small quad. Its rig (wolfhour-wolf-rig.js) is a list of tapered capsules with a
+ * When the 3D coat is unavailable each wolf is a quad. Its rig (wolfhour-wolf-rig.js) is a list of tapered capsules with a
  * depth toward the viewer, a coat tone and a fur length each; the table holds one row of them per
  * wolf (a float texture, read with textureLoad: no filtering, WebGPU and WebGL2 alike), followed by
  * the wolf's own numbers (its eyes, the moon's side, its coat). One shader for all of them:

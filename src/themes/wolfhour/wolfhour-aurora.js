@@ -40,9 +40,9 @@ export const AURORA_CURTAINS = Object.freeze([
  * moon's colour rather than the sky's green, as bright as the green it replaces (luminance 0.33,
  * 0.25, 0.15), a little bluer and dimmer as it climbs so the curtain keeps its depth.
  */
-const FOOT = vec3(0.3, 0.33, 0.39);
+const FOOT = vec3(0.265, 0.367, 0.46);
 const BODY = vec3(0.21, 0.245, 0.32);
-const TOP = vec3(0.14, 0.14, 0.235);
+const TOP = vec3(0.17, 0.126, 0.308);
 
 /** Creates the aurora (no renderer); null on the lowest tier. */
 export function createWolfhourAurora({
@@ -78,26 +78,31 @@ export function createWolfhourAurora({
                 .add(sin(p.x.mul(curtain.wave * 2.7).sub(uTime.mul(curtain.drift * 9)).add(index * 4.3))
                     .mul(curtain.sway * 0.4))
                 .add(wander.sub(0.5).mul(curtain.sway * 3.4));
-            const h = p.y.sub(foot).toVar();
+            // The higher rays converge towards magnetic zenith. A current rolling
+            // along the hem folds the fabric without sliding the stars behind it.
+            const scroll = p.x.mul(0.011).add(uTime.mul(0.21)).add(index * 3);
+            const bend = sin(scroll.add(wander.mul(2.8))).mul(uReach.mul(48).add(13));
+            const h = p.y.sub(foot).sub(bend).toVar();
+            const rake = p.x.mul(h.mul(0.00052).add(1)).add(bend.mul(0.65)).toVar();
             // Rays: the tile read along the curtain only, so they stand upright; they drift along it.
             const rays = texture(noise, vec2(
-                p.x.mul(0.0026).add(uTime.mul(curtain.drift)).add(seed * 5),
+                rake.mul(0.0021).add(uTime.mul(curtain.drift)).add(seed * 5),
                 h.mul(0.00022).add(seed),
             )).g;
             const fine = texture(noise, vec2(
-                p.x.mul(0.0085).sub(uTime.mul(curtain.drift * 1.7)).add(seed * 9),
+                rake.mul(0.007).sub(uTime.mul(curtain.drift * 1.7)).add(seed * 9),
                 h.mul(0.0004).add(0.4),
             )).g;
-            const comb = rays.mul(0.85).add(fine.mul(0.3)).toVar();
+            const comb = rays.mul(0.64).add(fine.mul(0.2)).add(0.16).toVar();
             // The taller rays reach higher: the curtain's top is ragged, its foot one sharp line.
             const tall = float(curtain.tall).mul(comb.mul(0.9).add(0.45)).mul(uReach.mul(0.5).add(0.6));
             const lift = h.div(max(tall, 1)).toVar();
             // (A bright hem along the foot, and the long veil above it.)
-            const body = smoothstep(-16, 3, h).mul(exp(lift.max(0).mul(-2.9)).add(exp(lift.max(0).mul(-16)).mul(0.9)))
+            const body = smoothstep(-16, 3, h).mul(exp(lift.max(0).mul(-3.2)).add(exp(lift.max(0).mul(-24)).mul(1.08)))
                 .mul(float(1).sub(smoothstep(0.9, 1.5, lift)));
             const bright = comb.mul(comb).mul(1.7).add(0.1);
             // Along its length a curtain comes and goes in patches.
-            const patch = smoothstep(0.43, 0.68, wander.add(uReach.mul(0.07)));
+            const patch = smoothstep(0.38, 0.73, wander.add(uReach.mul(0.07)));
             const shown = smoothstep(curtain.from, curtain.from + 0.3, uReach.add(0.001));
             // (The hour's moonlight tints the silver: honey under the hunter's moon, rose at alpenglow.)
             const colour = mix(mix(FOOT, BODY, smoothstep(0, 0.4, lift)), TOP, smoothstep(0.3, 1, lift))

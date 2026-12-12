@@ -1,8 +1,7 @@
 /**
- * Wolfhour's wolves. Each wolf is one small quad whose shader unions the tapered capsules of its
- * rig (wolfhour-wolf-rig.js) smoothly into a single organic silhouette, roughens the outline into
- * fur with the sky's noise tile, and lights a hairline of moonlight along the edges that face the
- * moon (the union's own gradient gives the normal). Faint glints mark the eyes.
+ * Wolfhour's wolves. The joint solver drives the Blender winter coat and the
+ * silhouette fallback from the same paws, ears, jaw and spine. Coats share a
+ * material and marks stay on each ridge as the camera moves.
  *
  * The pack (a lead, a sitter and a young wolf) stands on the right-hand spur looking left toward
  * the moon; across the valley a lone wolf sits on the left-hand spur; now and then a scout walks
@@ -29,12 +28,14 @@ import * as THREE from 'three/webgpu';
 import {
     attribute, exp, float, uv, vec3,
 } from 'three/tsl';
+import { createSnowMarks } from './wolfhour-tracks.js';
+import { skinWolf, winterWolfGeometry, winterWolfMaterial } from './wolfhour-pelt.js';
 import {
-    CAPSULE_COUNT, CAPSULE_STRIDE, MAX_GROUND_SLOPE, WOLF_BOUNDS, poseWolf,
+    CAPSULE_COUNT, CAPSULE_STRIDE, GAITS, MAX_GROUND_SLOPE, WOLF_BOUNDS, poseWolf,
 } from './wolfhour-wolf-rig.js';
 import { WOLF_COATS, WOLF_LOOKS, roverLook } from './wolfhour-wolf-coats.js';
 import {
-    FAR_FILE, ROVER_COUNT, SETTLE, farFileAt, follow, moonWolfAt, roversAt, summonMoonWolf, visitPlan,
+    FAR_FILE, ROVER_COUNT, SETTLE, travelHash, farFileAt, follow, moonWolfAt, roversAt, summonMoonWolf, visitPlan,
 } from './wolfhour-wolf-travel.js';
 import { WOLF_TEXELS, createWolfMaterial, createWolfTable } from './wolfhour-wolf-material.js';
 import {
@@ -70,7 +71,7 @@ export const PACK = Object.freeze([
     Object.freeze({
         name: 'sitter',
         role: 'sitter',
-        x: -40,
+        x: -48,
         sink: 0.2,
         scale: 0.94,
         facing: -1,
@@ -82,7 +83,7 @@ export const PACK = Object.freeze([
     Object.freeze({
         name: 'young',
         role: 'young',
-        x: 46,
+        x: 86,
         sink: 0.2,
         scale: 0.8,
         facing: -1,
@@ -96,9 +97,9 @@ export const PACK = Object.freeze([
     Object.freeze({
         name: 'mate',
         role: 'mate',
-        x: 17,
-        drop: 10,
-        depth: 1.2,
+        x: 39,
+        drop: 18,
+        depth: 7,
         sink: 0.2,
         scale: 0.95,
         facing: -1,
@@ -112,8 +113,8 @@ export const PACK = Object.freeze([
     Object.freeze({
         name: 'yearling',
         role: 'yearling',
-        x: -68,
-        drop: 5,
+        x: -92,
+        drop: 1,
         depth: 0.9,
         sink: 0.2,
         scale: 0.72,
@@ -301,6 +302,7 @@ export function scoutAt(time) {
             facing: -1,
             travel: d,
             walked: local * SCOUT.speed,
+            path: { distance, speed: SCOUT.speed, ramp },
             pace: glidePace(local, distance, SCOUT.speed, ramp),
             moving: true,
             gaitKind: 'walk',
@@ -339,6 +341,7 @@ export function scoutAt(time) {
             facing: 1,
             travel: d,
             walked: out * SCOUT.trotSpeed,
+            path: { distance, speed: SCOUT.trotSpeed, ramp },
             pace: glidePace(out, distance, SCOUT.trotSpeed, ramp),
             moving: true,
             gaitKind: 'trot',
@@ -402,13 +405,56 @@ function createVapour(capacity) {
 /* ── The wolves ────────────────────────────────────────────────────────────────────── */
 
 /**
- * Creates the wolves (no renderer). `group` is the pack, its origin the lead's paws;
- * `answerer.group` and `scout.group` stand elsewhere. Each takes `settle(groundAt)`: the ridge's
- * height under any x of its own frame.
+ * Return the four target offsets in the wolf's frame, accounting for its own scale.
  */
+export function pawTargets(path, walked, stride, scale, kind) {
+    const { distance, speed, ramp } = path;
+    const { stance, offsets } = GAITS[kind];
+    const step = stride * scale;
+    const cycle = walked / step;
+    const total = distance / speed + ramp;
+    const here = glide(walked / speed, distance, speed, ramp);
+    // Each stance owns a single point on the *eased* route. Interpolate between
+    // adjacent points only during swing, including the first and last half step.
+    const anchor = (start) => {
+        if (start <= 0) return 0;
+        if ((start + stance) * step >= total * speed) return distance;
+        return glide(((start + stance / 2) * step) / speed, distance, speed, ramp);
+    };
+    return offsets.map((offset) => {
+        const start = Math.floor(cycle + offset) - offset;
+        const a = anchor(start);
+        if (cycle <= start + stance) return (a - here) / scale;
+        // The airborne foot travels with the body. Ease the reach relative
+        // to the shoulder so a running wolf never kicks backwards in flight.
+        const lo = Math.max(0, start + stance);
+        const hi = Math.min((total * speed) / step, start + 1);
+        const from = a - glide((lo * step) / speed, distance, speed, ramp);
+        const to = anchor(start + 1) - glide((hi * step) / speed, distance, speed, ramp);
+        const f = smooth((cycle - lo) / Math.max(1e-6, hi - lo));
+        return (from + (to - from) * f) / scale;
+    });
+}
+
 export function createWolfhourPack({
-    quality = 'High', noiseMap = null, nightLight = createWolfhourNightLight(),
+    quality = 'High', noiseMap = null, nightLight = createWolfhourNightLight(), seed = 0,
 } = {}) {
+    // A replay can pin the seed. In ordinary play each visit starts a different
+    // set of itineraries, fur colours, places and independent behaviour clocks.
+    const roll = (salt) => (seed ? travelHash(seed, salt) : 0);
+    const rotation = Math.floor(roll(2) * 317);
+    const shift = roll(4) * 14;
+    const skylineOffset = roll(11) * 80;
+    // Keep the pack recognisable throughout a night. Shuffle the five coats
+    // without replacement, leaving the black answerer and white summit distinct.
+    const pelts = PACK.map(({ role }) => WOLF_LOOKS[role].coat);
+    if (seed) {
+        for (let i = pelts.length - 1; i > 0; i--) {
+            const j = Math.floor(roll(43 + i) * (i + 1));
+            [pelts[i], pelts[j]] = [pelts[j], pelts[i]];
+        }
+    }
+    const scoutVisit = (t) => scoutAt(t + shift);
     const ownsNoise = !noiseMap;
     const noise = noiseMap || makeWolfhourNoiseTexture();
     const lowTier = quality === 'Minimal' || quality === 'Low';
@@ -421,6 +467,7 @@ export function createWolfhourPack({
         table: table.map, noise, uMoonTint: nightLight.uMoon, uShadeTint: nightLight.uShade,
     });
     const materials = [material];
+    const skins = [];
     let nextRow = 0;
 
     const makeWolf = (spec, index) => {
@@ -432,6 +479,8 @@ export function createWolfhourPack({
         mesh.userData.wolfRow = row;
         const entry = {
             spec,
+            offset: Math.floor(roll(95 + index) * 61) * (REPERTOIRES[spec.role]?.slot ?? 0),
+            place: seed ? (roll(137 + index) - 0.5) * 8 : 0,
             mesh,
             row,
             /** The rig's capsules (CAPSULE_STRIDE floats each), as the table holds them. */
@@ -451,7 +500,8 @@ export function createWolfhourPack({
             visible: true,
             act: null,
         };
-        wear(entry, WOLF_LOOKS[spec.look ?? spec.role ?? spec.name] ?? WOLF_LOOKS.lead);
+        const look = WOLF_LOOKS[spec.look ?? spec.role ?? spec.name] ?? WOLF_LOOKS.lead;
+        wear(entry, seed && index < PACK.length ? { ...look, coat: pelts[index] } : look);
         return entry;
     };
     /** Give a wolf a coat and a build (wolfhour-wolf-coats.js). */
@@ -527,6 +577,12 @@ export function createWolfhourPack({
 
     const everyWolf = [...wolves, answerer, ...rovers, ...farWolves, moonWolf];
 
+    const prints = createSnowMarks(group, wolves, lowTier ? 10 : 30);
+    const tracks = [
+        prints,
+        createSnowMarks(answererGroup, [answerer], 0, prints.mesh.material),
+        createSnowMarks(scoutGroup, rovers, lowTier ? 40 : 144, prints.mesh.material),
+    ];
     const state = {
         // The howl under way, and the one before it still falling while a fresh one rises (the
         // pose follows whichever is higher, so a new howl never cuts the old one off). `joins`:
@@ -565,9 +621,11 @@ export function createWolfhourPack({
 
     // The young wolf's own clock: real time less the stretches it stood still for (none before
     // the first howl or combo), so whatever it was doing waits and then carries on.
+    const visitOnRidge = (t) => roversAt(t + shift, state.ridge, rotation);
+    const young = wolves.find((wolf) => wolf.spec.role === 'young');
     const youngClock = (t) => {
         const last = state.stall;
-        return t - state.stalled - (last ? Math.max(0, Math.min(t - last[0], last[1] - last[0])) : 0);
+        return t + young.offset - state.stalled - (last ? Math.max(0, Math.min(t - last[0], last[1] - last[0])) : 0);
     };
     const standStill = (from, to) => {
         const last = state.stall;
@@ -582,6 +640,19 @@ export function createWolfhourPack({
     const howlIn = (howl, spec, t) => (joins(spec, howl)
         ? heldEnvelope(t - spec.delay, howl.start, howl.holdEnd, HOWL) : 0);
     const howlOf = (spec, t) => Math.max(howlIn(state.howl, spec, t), howlIn(state.echo, spec, t));
+    // A quiet exchange between ridges. Sometimes the lone wolf calls first.
+    // The full, sustained chorus and summit response are reserved for play.
+    const exchange = (t, spec) => {
+        if (!seed || !['answer', 'lead', 'sitter'].includes(spec.role)) return 0;
+        const slot = Math.floor(t / 73);
+        const when = 21 + travelHash(slot, seed + 9) * 33;
+        const first = travelHash(slot, seed + 15) > 0.5;
+        const lone = spec.role === 'answer';
+        const second = lone !== first;
+        const delay = second ? 2.4 + travelHash(slot, seed + 31) : 0;
+        if (spec.role === 'sitter' && travelHash(slot, seed + 33) < 0.55) return 0;
+        return eventEnvelope(t - slot * 73 - when - delay - (lone ? 0 : spec.delay), ANSWER) * 0.92;
+    };
     /**
      * The pack's chorus reaches the wolf across the valley late (its delay). While that wolf's own
      * answer still holds, it holds on until the chorus is up there (at most a long answer), so the
@@ -602,7 +673,7 @@ export function createWolfhourPack({
     const pose = (entry, t, m, {
         x, groundAt, facing, act, howl = 0, glance = 0, fade = 1, visible = true,
         gaitKind = 'walk', stride = WALK_STRIDE, walked = 0, pace = 1, moving = false, yaw = 0, still = 0,
-        clock = t, drop = 0, speed = 0,
+        clock = t, drop = 0, speed = 0, path = null,
     }) => {
         const { spec, mesh } = entry;
         mesh.visible = visible;
@@ -631,11 +702,17 @@ export function createWolfhourPack({
         const sniffPhase = (clock + spec.idlePhase * 7) % 23;
         const book = REPERTOIRES[spec.role];
         const into = a.u ?? 0;
-        const fits = !book || (into >= sniffPhase - 17 && book.slot - into >= 23 - sniffPhase);
+        // Visitors have their own lookout gestures. Their pauses may end
+        // before a six-second ambient sniff can finish.
+        const fits = book && into >= sniffPhase - 17 && book.slot - into >= 23 - sniffPhase;
         const strolling = !moving || gaitKind === 'walk';
+        const scent = span(sniffPhase, 10.1, 15.7, 1.15);
+        const testing = idle && !moving && book && !a.busy
+            ? scent * span(into, 0, book.slot, 1.1) * (1 - (a.down ?? 0))
+                * (12 + 3 * Math.sin(clock * 8.3)) * m : 0;
         const sniff = idle && fits && strolling && sniffPhase > 17 && (a.down ?? 0) < 0.5
             ? Math.sin(((sniffPhase - 17) / 6) * Math.PI) * 26 * m : 0;
-        const restHead = spec.head + breath * 1.6 - sniff + (a.head ?? 0) + glance * 8;
+        const restHead = spec.head + testing + breath * 1.6 - sniff + (a.head ?? 0) + glance * 8;
         const wag = Math.max(a.wag ?? 0, 0);
         // The ears flick on their own, each now and then.
         const flickB = Math.max(0, Math.sin(t * 0.73 + spec.idlePhase * 5)) ** 40 * 12 * m;
@@ -645,6 +722,8 @@ export function createWolfhourPack({
         const cycle = moving ? (walked / (stride * s)) : 0;
         const params = {
             gait: cycle,
+            footholds: moving && path && still < 1
+                ? pawTargets(path, walked, stride, s, gaitKind).map((dx) => dx * (1 - still)) : null,
             stride: moving ? stride * pace * (1 - still) : 0,
             gaitKind,
             step: a.step ?? 0,
@@ -662,10 +741,9 @@ export function createWolfhourPack({
             roll: (a.roll ?? 0) * keep,
             // The howl's note wavers: the jaw works a little while it holds.
             jaw: (a.jaw ?? 0) * keep + howl * (13 + Math.sin(t * 6.3 + spec.idlePhase) * 2.5),
-            tail: (moving
-                ? Math.sin(cycle * Math.PI * 2) * 6 * pace
-                : Math.sin(t * 0.7 + spec.idlePhase) * 5 * m * (1 - wag) - howl * 8)
-                + Math.sin(t * 11 + spec.idlePhase) * 22 * wag + (a.tail ?? 0),
+            tail: (moving ? Math.sin(cycle * Math.PI * 2) * 6 * pace : 0)
+                + Math.sin(t * 0.7 + spec.idlePhase) * 5 * m * (1 - wag) * (moving ? 1 - pace : 1)
+                - howl * 8 + Math.sin(t * 11 + spec.idlePhase) * 22 * wag + (a.tail ?? 0),
             tailUp: (a.tailUp ?? 0) * keep,
             breath,
             shape: entry.shape,
@@ -686,6 +764,8 @@ export function createWolfhourPack({
             ground: ridge,
         };
         const rig = poseWolf(params, entry.capsules);
+        entry.rig = rig;
+        entry.deform?.(rig);
         mesh.scale.set(facing * s, s, 1);
         mesh.position.set(x, base - spec.sink * s, (spec.depth ?? 0.01) * s);
         // (The moon is upper left on screen; a mirrored wolf sees it from its other side: the
@@ -869,6 +949,29 @@ export function createWolfhourPack({
         wolves,
         /** Every wolf of the night (the pack, the answerer, the ridge's, the far file, the summit's). */
         everyWolf,
+        equip(bytes) {
+            if (!bytes || skins.length) return;
+            const lean = winterWolfGeometry(bytes, true);
+            const full = lowTier ? lean : winterWolfGeometry(bytes);
+            skins.push(lean);
+            if (full !== lean) skins.push(full);
+            const pelt = winterWolfMaterial(table.map, noise, nightLight);
+            materials.push(pelt);
+            for (const entry of everyWolf) {
+                const prev = entry.mesh;
+                const mesh = skinWolf(entry, entry.spec.role === 'far' ? lean : full, pelt);
+                mesh.name = prev.name;
+                mesh.frustumCulled = false;
+                mesh.userData.wolfRow = entry.row;
+                mesh.visible = prev.visible;
+                mesh.position.copy(prev.position);
+                mesh.scale.copy(prev.scale);
+                prev.parent.add(mesh);
+                prev.removeFromParent();
+                entry.mesh = mesh;
+                if (entry.rig) entry.deform(entry.rig);
+            }
+        },
         answerer: {
             group: answererGroup,
             wolf: answerer,
@@ -910,6 +1013,7 @@ export function createWolfhourPack({
          * (0..1) draws it together on a narrow screen; `members` shows only the first wolves.
          */
         settle(groundAt, { spread = 1, members = wolves.length } = {}) {
+            for (const batch of tracks) batch.reset();
             grounds.pack = groundAt;
             state.spread = Number.isFinite(spread) ? Math.min(1, Math.max(0.3, spread)) : 1;
             state.members = Math.min(members, memberCap);
@@ -1020,8 +1124,8 @@ export function createWolfhourPack({
         dash(time) {
             if (!Number.isFinite(time) || !state.ridge) return false;
             if (time - state.dash < DASH_LENGTH) return false;
-            if (roversAt(time, state.ridge) || roversAt(time + DASH_LENGTH, state.ridge)) return false;
-            if (scoutAt(time) || scoutAt(time + DASH_LENGTH)) return false;
+            if (visitOnRidge(time) || visitOnRidge(time + DASH_LENGTH)) return false;
+            if (scoutVisit(time) || scoutVisit(time + DASH_LENGTH)) return false;
             state.dash = time;
             return true;
         },
@@ -1049,10 +1153,10 @@ export function createWolfhourPack({
             return out;
         },
         /** Where the scout is now (null between its visits). */
-        scoutAt,
+        scoutAt: scoutVisit,
         /** The visit on the foreground ridge now (null between visits and during the scout's). */
         visitAt(time) {
-            return state.ridge ? (dashAt(time) ?? roversAt(time, state.ridge)) : null;
+            return state.ridge ? (dashAt(time) ?? visitOnRidge(time)) : null;
         },
         /**
          * Pose every wolf at `time`. `motion` (0..1) scales idle movement; below 0.5 the wolves stay
@@ -1071,9 +1175,9 @@ export function createWolfhourPack({
                 : yaw * (1 - howl));
             wolves.forEach((entry, i) => {
                 const { spec } = entry;
-                const howl = howlOf(spec, t);
+                const howl = Math.max(howlOf(spec, t), exchange(t, spec) * m);
                 const moves = spec.role === 'young';
-                const clock = moves ? youngClock(t) : t;
+                const clock = moves ? youngClock(t) : t + entry.offset;
                 let act = behaviourAt(spec.role, clock, { still: !walking });
                 // Excitement (a combo) puts the young wolf into a bow with a wagging tail.
                 const excited = moves && walking && state.excited ? excite : 0;
@@ -1083,7 +1187,7 @@ export function createWolfhourPack({
                     act.wag = Math.max(act.wag, excited);
                     act.lift += Math.abs(Math.sin(t * 7)) * 2.5 * excited;
                 }
-                const x = (spec.x + (moves ? act.dx : 0)) * state.spread;
+                const x = (spec.x + entry.place + (moves ? act.dx : 0)) * state.spread;
                 // (Under Reduce motion a wolf that would turn round to the moon to howl faces it
                 // from the start: no quick turn.)
                 const facing = act.facing ?? (walking ? spec.facing : (spec.howlFacing ?? spec.facing));
@@ -1102,19 +1206,23 @@ export function createWolfhourPack({
                     moving: act.moving,
                     still: Math.max(howl, excited),
                     walked: act.walked * state.spread,
+                    path: act.path && {
+                        ...act.path, distance: act.path.distance * state.spread, speed: act.path.speed * state.spread,
+                    },
                     pace: act.pace,
                     visible: i < state.members,
                 });
             });
-            const far = behaviourAt(ANSWERER.role, t, { still: !walking });
+            const far = behaviourAt(ANSWERER.role, t + answerer.offset, { still: !walking });
             pose(answerer, t, m, {
-                x: 0,
+                x: answerer.place * 2,
                 groundAt: grounds.answerer,
                 facing: ANSWERER.facing,
                 act: far,
                 // It answers the pack's howls, and on its own a back-to-back clear.
                 howl: Math.max(
                     howlOf(ANSWERER, t),
+                    exchange(t, ANSWERER) * m,
                     heldEnvelope(t, state.answer.start, state.answer.holdEnd, ANSWER),
                 ),
                 glance: glance * 0.6,
@@ -1122,7 +1230,7 @@ export function createWolfhourPack({
 
             // The foreground ridge: a run play called up, a visit, or the scout.
             const visit = walking && state.ridge && rovers.length > 1
-                ? (dashAt(t) ?? roversAt(t, state.ridge)) : null;
+                ? (dashAt(t) ?? visitOnRidge(t)) : null;
             if (visit) {
                 dress(`visit ${visit.index}`, (i) => {
                     const look = roverLook(visit.index, i);
@@ -1152,6 +1260,7 @@ export function createWolfhourPack({
                         glance: glance * (now.settled ?? 0),
                         moving: now.moving,
                         walked: now.walked,
+                        path: now.path,
                         pace: now.pace,
                         gaitKind: now.gaitKind,
                         stride: now.stride,
@@ -1161,10 +1270,11 @@ export function createWolfhourPack({
                     });
                 });
             } else {
-                const walk = walking ? scoutAt(t) : null;
+                const walk = walking ? scoutVisit(t) : null;
                 for (let i = 1; i < rovers.length; i++) hide(rovers[i]);
                 if (walk) {
-                    dress('scout', () => WOLF_LOOKS.scout);
+                    const pass = Math.floor((t + shift - SCOUT.first) / SCOUT.period);
+                    dress(`scout ${pass}`, () => (seed ? roverLook(rotation + pass, 1) : WOLF_LOOKS.scout));
                     // It fades in and out at the frame's edge rather than popping. At its lookout it
                     // looks round and at you, and howls with the pack if it stands there.
                     const howl = howlOf(SCOUT, t) * walk.settled;
@@ -1182,6 +1292,7 @@ export function createWolfhourPack({
                         glance,
                         moving: walk.moving,
                         walked: walk.walked,
+                        path: walk.path,
                         pace: walk.pace,
                         gaitKind: walk.gaitKind,
                         stride: walk.gaitKind === 'trot' ? TROT_STRIDE : WALK_STRIDE,
@@ -1196,7 +1307,7 @@ export function createWolfhourPack({
             }
 
             // The far file on the skyline.
-            const file = walking && state.far ? farFileAt(t) : null;
+            const file = walking && state.far ? farFileAt(t + skylineOffset) : null;
             farWolves.forEach((entry, i) => {
                 const now = file?.wolves[i];
                 if (!now) {
@@ -1211,6 +1322,7 @@ export function createWolfhourPack({
                     act: { head: -4 },
                     moving: true,
                     walked: now.walked,
+                    path: now.path,
                     pace: now.pace,
                     gaitKind: 'trot',
                     stride: TROT_STRIDE,
@@ -1240,6 +1352,7 @@ export function createWolfhourPack({
                     glance: glance * 0.5 * white.hold,
                     moving: white.moving,
                     walked: white.walked,
+                    path: white.path,
                     pace: white.pace,
                     gaitKind: white.gaitKind,
                     stride: white.stride,
@@ -1256,6 +1369,9 @@ export function createWolfhourPack({
                 });
             } else hide(moonWolf);
 
+            tracks[0].update(t, grounds.pack);
+            tracks[1].update(t, grounds.answerer);
+            tracks[2].update(t, grounds.scout);
             placeVapour(t, m);
             table.touch();
         },
@@ -1265,6 +1381,9 @@ export function createWolfhourPack({
             scoutGroup.removeFromParent();
             farGroup.removeFromParent();
             moonGroup.removeFromParent();
+            for (const entry of everyWolf) entry.mesh.skeleton?.dispose();
+            for (const skin of skins) skin.dispose();
+            for (const batch of tracks) batch.dispose();
             quad.dispose();
             for (const owned of materials) owned.dispose();
             table.map.dispose();

@@ -3,21 +3,21 @@
  *
  * Clear of the central board at 16:9: the pack on the right-hand granite spur's crest (range 2),
  * against the misty foot of the right massif, looking left across the valley at the moon; a lone
- * wolf on the left-hand spur's crest that answers its howl; the hut low on the left-hand spur,
- * inside the mist bank in front of it (so its firelight spreads into the air); a scout that walks
+ * wolf on the left-hand spur that answers its howl; a cottage on a separate hillside across
+ * the valley, behind the intervening mist bank; a scout that walks
  * in along the foreground ridge (range 3) from the right, where the night's other travellers pass
  * from edge to edge. Spindrift streams off the massif's two summits (range 1); a file of far
  * wolves crosses the right-hand one's skyline, and the white wolf stands on the left-hand one.
  */
 export const WOLFHOUR_PROPS = Object.freeze({
     pack: Object.freeze({
-        range: 2, x: 640, depth: 12, scale: 1.55,
+        range: 2, x: 580, depth: 46, scale: 1.94,
     }),
     answerer: Object.freeze({
-        range: 2, x: -772, depth: 12, scale: 1.3,
+        range: 2, x: -733, depth: 34, scale: 1.94,
     }),
     scout: Object.freeze({
-        range: 3, x: 612, depth: 12, scale: 2.3,
+        range: 3, x: 612, depth: 68, scale: 2.55,
     }),
     far: Object.freeze({
         range: 1, x: 668, depth: 10, scale: 0.6,
@@ -31,7 +31,7 @@ export const WOLFHOUR_PROPS = Object.freeze({
         range: 1, lift: -7, depth: 20, squeeze: 0.6,
     }),
     hut: Object.freeze({
-        range: 2, x: -560, lift: -30, depth: 120, scale: 1.3,
+        range: 1, x: -445, y: -124, z: -1126, scale: 3.33,
     }),
 });
 
@@ -83,23 +83,27 @@ export function standWolfhourProps(landscape, {
         }
     }
     if (hut) {
-        hut.group.scale.set(home.scale, home.scale, 1);
-        landscape.addProp(home.range, hut.group, { x: home.x, lift: home.lift, depth: home.depth });
+        const rock = landscape.crestPoint(home.range, home.x);
+        landscape.addProp(home.range, hut.group, {
+            x: home.x, lift: home.y - rock.y, depth: home.z - rock.z,
+        });
     }
     forest?.stand(landscape);
     const settle = () => {
-        forest?.fit(landscape.group.scale.x || 1);
+        const stretch = landscape.group.scale.x || 1;
+        forest?.fit(stretch);
+        hut?.fit(stretch, home.scale * Math.min(1, 0.43 + stretch * 0.69), landscape.motion);
         if (!pack) return;
         // A narrow (portrait) screen squeezes the ridges steep: the wolves are a little smaller
         // there, and only the lead and the sitter stand on the pack's ridge (three would crowd
         // into one shape).
-        const stretch = landscape.group.scale.x || 1;
         const narrow = Math.min(1, stretch);
-        const shrink = 0.7 + 0.3 * narrow;
+        const shrink = Math.max(0.7, 0.49 + 0.51 * narrow);
         const size = at.scale * shrink;
         landscape.setPropScale(pack.group, size);
+        const members = stretch < 0.8 ? 4 : pack.wolves.length;
         pack.settle(ridgeUnder(landscape, at, size), {
-            spread: 0.8 + 0.2 * narrow, members: stretch < 0.6 ? 2 : pack.wolves.length,
+            spread: 0.82 + 0.18 * narrow, members: stretch < 0.6 ? 2 : members,
         });
         if (pack.answerer) {
             const answerSize = across.scale * shrink;
