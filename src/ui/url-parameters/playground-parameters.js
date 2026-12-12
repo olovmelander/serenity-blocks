@@ -1436,6 +1436,8 @@ export const PLAYGROUND_URL_PARAMETERS = [
             + '(a twist with no lines), b2b, perfect, levelUp, over (the run ends), dawn (it ends and the '
             + 'next begins) or fever. Lunara accepts lock, drop, clear, cascade, quad, combo, break, '
             + 'twist, turn (lineless twist), b2b, perfect, crown (a delayed Clean canvas), levelUp or over. '
+            + 'Voltage Storm accepts lock, drop, clear, quad, cascade, spin, twist, b2b, perfect, '
+            + 'crown, break, levelUp and gameOver. Use combo for a held chain. '
             + 'Himalayan Peak accepts lock, drop, clear, quad, cascade, spin, twist, b2b, perfect, crown, chain, break, levelUp and over. '
             + 'Aether Tides accepts lock, drop, clear, cascade, quad, twist, spin, b2b, perfect, crown, combo, break, levelUp and gameOver.',
         defaultValue: 'Idle in most previews; Lunar Sigil uses lock.',

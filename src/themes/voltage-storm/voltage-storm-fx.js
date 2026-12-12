@@ -98,7 +98,9 @@ export function createRain(u, count) {
         head.addAssign(fromBoom.div(boomFar).mul(shell.mul(BOOM_PUSH)));
         // The streak points back up the way it fell.
         const back = normalize(vec3(u.rainLean.x.negate(), 1.0, u.rainLean.y.negate()));
-        const reach = seed.w.mul(0.5).add(0.75).mul(STORM.rainFall * STORM.rainStreak);
+        // The big drops pull longer tails through patches of windblown spray.
+        const squall = sin(head.x.mul(0.095).add(head.z.mul(0.072)).sub(u.rainClock.mul(1.7))).toVar();
+        const reach = seed.w.mul(0.92).add(0.55).mul(STORM.rainFall * STORM.rainStreak);
         const c0 = viewProjection(head).toVar();
         const c1 = viewProjection(head.add(back.mul(reach))).toVar();
         const along = positionGeometry.y.add(0.5);
@@ -110,11 +112,13 @@ export function createRain(u, count) {
         const clip = mix(c0, c1, along).toVar();
         // Gone before it reaches the lens, and thinning into the far air.
         const shown = smoothstep(2.5, 9.0, clip.w).mul(float(1.0).sub(smoothstep(90.0, bz, clip.w)));
-        const widthPx = clamp(float(0.014).div(max(clip.w, 0.5).mul(u.pixelAngle)), 0.6, 1.5);
+        const widthPx = clamp(float(0.015).div(max(clip.w, 0.5).mul(u.pixelAngle)), 0.78, 1.6);
         // Dim against the storm. A stroke lights the rain ROUND it, not the whole air at once: each
         // drop takes the strokes' light where it falls, so a bolt stands in a halo of lit rain
         // that thins away from it (and the frame never whitens with one).
-        const own = u.haze.mul(0.8).add(u.horizon.mul(0.035));
+        const own = u.haze.mul(0.92).add(u.corona.mul(0.045)).add(u.horizon.mul(0.032))
+            .mul(squall.mul(0.34).add(1))
+            .mul(seed.w.mul(0.72).add(0.67));
         const struck = vsFlashLight(u, head, 'rf');
         vLight.assign(vec4(
             own.mul(u.breath.mul(0.6).add(0.4)).add(struck.mul(0.15))
@@ -133,7 +137,7 @@ export function createRain(u, count) {
         const st = uv();
         const across = float(1.0).sub(abs(st.x.sub(0.5)).mul(2.0));
         // Bright at the head, fading up the streak.
-        const along = smoothstep(1.0, 0.0, st.y).mul(smoothstep(0.0, 0.08, st.y));
+        const along = float(1).sub(smoothstep(0.0, 1.0, st.y)).mul(smoothstep(0.0, 0.095, st.y));
         return vec4(vLight.xyz.mul(across).mul(along), 0.0);
     })();
 
@@ -187,7 +191,8 @@ export function createSparks(u, count) {
         const t = max(tau, 0.0);
         // A streak from where the spark was a moment ago to where it is.
         const c0 = viewProjection(at(max(t.sub(0.045), 0.0))).toVar();
-        const c1 = viewProjection(at(t)).toVar();
+        const end = at(t).toVar();
+        const c1 = viewProjection(end).toVar();
         const along = positionGeometry.x.add(0.5);
         const half = u.viewport.mul(0.5);
         const s0 = c0.xy.div(max(c0.w, 0.01)).mul(half);
@@ -202,7 +207,8 @@ export function createSparks(u, count) {
         const glitter = sin(t.mul(tint.w.mul(31.0).add(17.0)).add(birth.x.mul(13.0))).mul(0.3).add(0.7);
         // White as it leaves, its own colour as it cools.
         const hot = mix(vec3(1.0, 0.97, 1.0), tint.rgb, smoothstep(0.0, 0.3, ageK));
-        vLight.assign(vec4(hot.mul(fade).mul(glitter).mul(alive).mul(4.2)
+        vLight.assign(vec4(hot.mul(fade).mul(glitter).mul(alive).mul(5.3)
+            .mul(step(0.0, end.y))
             .mul(u.breath), 1.0));
         return vec4(
             clip.xy.add(normal.mul(positionGeometry.y.mul(2.0).mul(widthPx)).add(lead).div(half).mul(clip.w)),
@@ -225,7 +231,7 @@ export function createSparks(u, count) {
      * direction round the vertical at `out` = (min, max) m/s, lifted by up to `lift` of that.
      */
     part.emit = ({
-        x, y, z, n, rgb, time, out = [18, 70], lift = 0.9, life = [0.45, 1.2], size = 0.3, stagger = 0,
+        x, y, z, n, rgb, time, out = [18, 70], lift = 0.9, life = [0.45, 1.2], size = 0.3, stagger = 0, upward = false,
     }) => {
         const rand = mulberry32(0x51a7 + bursts * 7919);
         bursts += 1;
@@ -248,7 +254,7 @@ export function createSparks(u, count) {
             cursor += 1;
             const bearing = rand() * TAU;
             const speed = out[0] + (out[1] - out[0]) * rand() ** 1.7;
-            const rise = (rand() * 1.5 - 0.35) * lift * speed;
+            const rise = (upward ? 0.15 + rand() * 0.9 : rand() * 1.5 - 0.35) * lift * speed;
             aBirth.set([x, y, z, time + rand() * stagger], i * 4);
             aVel.set([
                 Math.cos(bearing) * speed, rise, Math.sin(bearing) * speed * 0.55,

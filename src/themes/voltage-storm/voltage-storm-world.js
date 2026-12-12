@@ -177,6 +177,8 @@ const FAR_BOLT = Object.freeze([1.0, 0.62, 0.5]);
 export const EYE_OPENS = 1.8;
 export const EYE_STANDS = 5.5;
 export const EYE_CLOSES = 6;
+/** Time for the last copper signal and the lull that follows it, in seconds. */
+const SHUTDOWN_DURATION = 4.2;
 
 /** How far (metres) a web of arcs runs over the water from a point `dist` metres off: the same on screen near and far. */
 const webReach = (dist) => Math.max(16, Math.min(70, dist * 0.085));
@@ -332,6 +334,7 @@ export class VoltageStormWorld {
         this.funnel.reset();
         /** When a perfect clear last opened the eye in the vault. */
         this.eyeBirth = -100;
+        this.shutdownAt = -100;
         this.dip = 0;
         this.breath = 1;
         this.twist = 0;
@@ -369,7 +372,16 @@ export class VoltageStormWorld {
             };
         }
         this.counts = {
-            locks: 0, clears: 0, quads: 0, arcs: 0, strikes: 0, flickers: 0, crowns: 0, spiders: 0, streamers: 0, trees: 0,
+            locks: 0,
+            clears: 0,
+            quads: 0,
+            arcs: 0,
+            strikes: 0,
+            flickers: 0,
+            crowns: 0,
+            spiders: 0,
+            streamers: 0,
+            trees: 0,
         };
         this.queue.length = 0;
         // The slow clocks are functions of the world clock until gameplay bends them.
@@ -409,6 +421,8 @@ export class VoltageStormWorld {
             this.u.veil.value.set(0, 0, 0);
             this.u.boom.value.set(0, 0, 0, -100);
             this.u.eye.value.w = 0;
+            this.u.ionFront.value.set(-100, 0);
+            for (const entry of tables.visibleBolts) entry.set(0, 0, 0, 0);
             this.u.funnel.value.z = 0;
         }
     }
@@ -530,7 +544,7 @@ export class VoltageStormWorld {
     }
 
     /** A new run: the towers empty, no chain, the storm back at rest (it keeps drifting). */
-    resetSession() {
+    resetSession({ gameOver = false } = {}) {
         const keep = {
             stormClock: this.stormClock,
             rainClock: this.rainClock,
@@ -548,6 +562,7 @@ export class VoltageStormWorld {
         };
         const stood = this.heavy;
         this.resetState(this.time, true);
+        if (gameOver) this.shutdownAt = this.time;
         Object.assign(this, keep);
         // The weather play raised settles over a few seconds instead of dropping with the run.
         this.readWeather(this.time);
@@ -653,7 +668,9 @@ export class VoltageStormWorld {
                 x: cam.position.x + this._ray.x * anchor.dist,
                 z: cam.position.z + this._ray.z * anchor.dist,
                 height: anchor.height,
-                yaw: rand() * Math.PI * 0.5,
+                // Keep a three-quarter view on the first two frames so their faces
+                // and all four cables remain distinct, even at the edge of the lens.
+                yaw: index < 2 ? Math.atan2(-this._ray.x, -this._ray.z) + anchor.side * 0.43 : rand() * Math.PI * 0.5,
                 side: anchor.side,
                 row: anchor.row,
                 dist: anchor.dist,
@@ -875,7 +892,7 @@ export class VoltageStormWorld {
     boltColour(a, b, warm = 0, out = [0, 0, 0]) {
         const p = this._palette;
         const toChain = a * a * 0.7;
-        const white = b * 0.42;
+        const white = b * 0.24;
         const o = out;
         for (let k = 0; k < 3; k++) {
             const hue = p.bolt[k] + (p.chain[k] - p.bolt[k]) * toChain;
@@ -1166,7 +1183,7 @@ export class VoltageStormWorld {
             end: [tower.x, tower.height * TOWER.tip, tower.z],
             rgb,
             time,
-            reach: 0.04 + rand() * 0.022,
+            reach: 0.087 + rand() * 0.032,
             width: giant && !superbolt ? width * 1.3 : width,
             power,
             leader: lead,
@@ -1187,7 +1204,9 @@ export class VoltageStormWorld {
             now: this.time,
         });
         // The near towers answer the leader with a streamer off their finial.
-        if (tower.dist < 800) this.streamer(tower, this._palette.corona, 12 + 12 * power, time, lead, 0.5 + 0.3 * power);
+        if (tower.dist < 800) {
+            this.streamer(tower, this._palette.corona, 12 + 12 * power, time, lead, 0.5 + 0.3 * power);
+        }
         if (light > 0) this.tookFlash(time + lead);
         this.schedule(time + lead, () => this.connect(towerIndex, power, superbolt, keep));
     }
@@ -1220,7 +1239,8 @@ export class VoltageStormWorld {
         this.shock(tower.x, tower.z, this.time, Math.min(1.5, 0.45 + power * 0.45));
         // What it held runs off over the water from its foot as a web of arcs in its colour.
         if (!this.reducedMotion && (lost > 0.5 || superbolt)) {
-            this.skitter(tower.x, tower.z, rgb, superbolt ? 5 : 3, webReach(tower.dist) * (superbolt ? 1.7 : 1), this.time, 0.6 + 0.2 * power);
+            const span = webReach(tower.dist) * (superbolt ? 1.7 : 1);
+            this.skitter(tower.x, tower.z, rgb, superbolt ? 5 : 3, span, this.time, 0.6 + 0.2 * power);
         }
         // Every thunderclap adds to the shake still running.
         this.kickSwell.hit(Math.min(1, 0.22 + power * 0.3) * 0.75, this.time);
@@ -1231,7 +1251,9 @@ export class VoltageStormWorld {
             this.ripplePush(this.reducedMotion ? 0.25 : 1);
             this.boomPush(tower.x, tower.height * 0.5, tower.z, this.reducedMotion ? 0.3 : 1);
             // And the lens feels it when the shell arrives, a moment after the light.
-            this.schedule(this.time + tower.dist / BOOM_SPEED, () => this.kickSwell.hit(this.reducedMotion ? 0 : 0.3, this.time));
+            this.schedule(this.time + tower.dist / BOOM_SPEED, () => {
+                this.kickSwell.hit(this.reducedMotion ? 0 : 0.3, this.time);
+            });
         }
     }
 
@@ -1263,7 +1285,7 @@ export class VoltageStormWorld {
             end: [endX, under + 30, endZ],
             rgb: this.boltColour(0.5 + rand() * 0.5, rand() * 0.6, 0, [0, 0, 0]),
             time,
-            reach: 0.05 + rand() * 0.02,
+            reach: 0.078 + rand() * 0.028,
             width,
             power,
             leader: climb,
@@ -1310,7 +1332,7 @@ export class VoltageStormWorld {
             end: [x, 0, z],
             rgb,
             time,
-            reach: 0.045 + rand() * 0.02,
+            reach: 0.072 + rand() * 0.035,
             width,
             power,
             leader: lead,
@@ -1405,6 +1427,7 @@ export class VoltageStormWorld {
         u = 0.5, rows = null, hardDrop = false, color = null, player = 0, screen = null,
     } = {}) {
         if (!this.u || !this.bolts) return;
+        this.shutdownAt = -100;
         const rgb = pieceColor(color);
         const point = screen && Number.isFinite(screen.x) && Number.isFinite(screen.y) ? screen : null;
         const board = point ? null : boardFor(this.layout, player);
@@ -1445,7 +1468,9 @@ export class VoltageStormWorld {
             // the cloud instead).
             const tint = rgb.map((c) => c * 0.75 + 0.25);
             if (hardDrop || hash2(this.counts.locks, 733) < 0.4) {
-                this.schedule(land + 0.07, () => this.cloudFlicker(tower.x, tower.z - 130, tint, hardDrop ? 0.34 : 0.2));
+                this.schedule(land + 0.07, () => {
+                    this.cloudFlicker(tower.x, tower.z - 130, tint, hardDrop ? 0.34 : 0.2);
+                });
             } else this.glow.hit(0.05, land);
             if (hardDrop) {
                 const other = this.pickTower(side, 1);
@@ -1457,7 +1482,23 @@ export class VoltageStormWorld {
                 // colour skittering out from the tower's foot.
                 this.schedule(land, () => {
                     this.shock(tower.x, tower.z, this.time, 0.75, rgb);
-                    if (!this.reducedMotion) this.skitter(tower.x, tower.z, rgb, 4, webReach(tower.dist) * 1.2, this.time, 0.75);
+                    if (!this.reducedMotion) {
+                        this.skitter(tower.x, tower.z, rgb, 4, webReach(tower.dist) * 1.2, this.time, 0.75);
+                        this.sparks?.emit({
+                            x: tower.x,
+                            y: 0.35,
+                            z: tower.z,
+                            time: this.time,
+                            rgb,
+                            n: this.sparks.count * 0.061,
+                            out: [19, 62],
+                            lift: 0.76,
+                            life: [0.27, 0.72],
+                            size: 0.26,
+                            stagger: 0.11,
+                            upward: true,
+                        });
+                    }
                 });
             }
         }
@@ -1476,6 +1517,7 @@ export class VoltageStormWorld {
         player = 0, screen = null,
     } = {}) {
         if (!this.u || !this.bolts || !this.towers.length) return;
+        this.shutdownAt = -100;
         const n = Math.max(1, Math.min(4, Math.round(Number(lines) || 1)));
         const quad = n >= 4 || perfect;
         const wave = Math.max(1, Math.min(12, Math.round(Number(cascade) || 1)));
@@ -1557,7 +1599,8 @@ export class VoltageStormWorld {
                     const tower = this.towers[(k * 3) % this.towers.length];
                     const at = this.time + k * 0.22;
                     const lit = k === 0 || this.mayFlash(at, 0.7);
-                    this.spider(tower.x * 1.6, tower.z - 300 - k * 260, this.boltColour(0.3 + 0.3 * k, 0.3, 0, [0, 0, 0]), 0.75, at, k, lit);
+                    const rgb = this.boltColour(0.3 + 0.3 * k, 0.3, 0, [0, 0, 0]);
+                    this.spider(tower.x * 1.6, tower.z - 300 - k * 260, rgb, 0.75, at, k, lit);
                     if (k === 0) this.tookFlash(at);
                 }
             });
@@ -1581,6 +1624,16 @@ export class VoltageStormWorld {
                 turn += 1;
             };
             for (let i = 0; i < this.towers.length; i++) if (this.towers[i].row === row) strikeWave(i);
+            // The current races back down the two ranks from the struck pair.
+            if (!this.reducedMotion) {
+                for (let rank = row; rank > 0; rank--) {
+                    const delay = ANSWER_DELAY + 0.13 + (row - rank) * 0.13;
+                    for (let side = 0; side < 2; side++) {
+                        const from = 2 * rank + side;
+                        this.schedule(now + delay, () => this.bridge(from, from - 2, this._palette.chain, 0.66));
+                    }
+                }
+            }
             // The wave's lines are answered too: any beyond the pair go to the towers holding the most.
             for (let i = 0; i < order.length && turn < Math.max(n, 2); i++) {
                 if (this.towers[order[i]].row !== row) strikeWave(order[i]);
@@ -1631,6 +1684,8 @@ export class VoltageStormWorld {
             this.strike(1, at, hit);
             const [a, b] = this.towers;
             this.schedule(at + hit.leader + 0.02, () => {
+                // The two terminals meet in a long, hot amber arc above the rows.
+                this.bridge(0, 1, [1, 0.61, 0.19], 0.84 + 0.08 * run);
                 const sheet = (this.reducedMotion ? 0.35 : 0.7) + 0.1 * run;
                 this.sheetPush((a.x + b.x) * 0.5, Math.min(a.z, b.z) - 160, sheet);
                 this.ripplePush((this.reducedMotion ? 0.15 : 0.5) + 0.1 * run);
@@ -1727,7 +1782,17 @@ export class VoltageStormWorld {
         const n = Number.isFinite(count) ? Math.max(0, Math.min(999, Math.round(count))) : 0;
         // The chain broke: the storm breathes out (a slow, shallow dip; the standing arcs let go
         // one after another, see holdChain).
-        if (n === 0 && this.combo >= 2) this.dip = Math.max(this.dip, 0.16);
+        if (n === 0 && this.combo >= 2) {
+            this.dip = Math.max(this.dip, 0.16);
+            // The final connection goes to earth in two overlapping waves of chain light.
+            const strength = Math.min(0.7, 0.15 + this.combo * 0.085);
+            if (!this.reducedMotion && this.chainHold > 0) {
+                for (let i = 0; i < Math.min(2, this.towers.length); i++) {
+                    const { x, z } = this.towers[i];
+                    this.shock(x, z, this.time, strength, this._palette.chain);
+                }
+            }
+        }
         if (n >= 2 && n > this.combo && this.towers.length) {
             // Another step: the cloud answers at once.
             const tower = this.towers[n % this.towers.length];
@@ -1776,6 +1841,7 @@ export class VoltageStormWorld {
             }
             // The front leaves the horizon ahead and crosses the vault toward the lens in a few
             // seconds: slow enough to follow, never a flash.
+            this.u.ionFront.value.x = now;
             this.sheetPush(0, -2600, this.reducedMotion ? 0.5 : 1.1, { rgb: light, speed: 520 });
             this.schedule(now + 0.9, () => {
                 const tower = this.towers[1 % this.towers.length];
@@ -1836,6 +1902,12 @@ export class VoltageStormWorld {
                 this.schedule(this.time + AMBIENT_BEAT * 0.5, () => this.ambient(beat + 7919, true));
             }
         }
+        // Between squalls a short-lived discharge jumps down one rank. It cannot
+        // take a chain slot, change a collector's charge or consume a flash.
+        if (!echo && beat % 3 === 1 && !this.chainHold && !this.reducedMotion) {
+            const side = hash2(beat, 113) < 0.5 ? 0 : 1;
+            this.bridge(side, side + 2, p.corona, 0.36 + heavy * 0.24);
+        }
         const roll = hash2(beat, 7);
         const power = 0.3 + this.power * 0.5 + hash2(beat, 3) * 0.25;
         // Its light waits its turn behind the player's flashes and its own: held back, the bolt
@@ -1856,7 +1928,8 @@ export class VoltageStormWorld {
         } else if (roll < far + spider) {
             const x = (hash2(beat, 31) - 0.5) * 1800;
             const z = -(500 + hash2(beat, 37) * 900);
-            this.spider(x, z, this.boltColour(hash2(beat, 47), hash2(beat, 53), 0, [0, 0, 0]), power + 0.2, this.time, beat, lit);
+            const rgb = this.boltColour(hash2(beat, 47), hash2(beat, 53), 0, [0, 0, 0]);
+            this.spider(x, z, rgb, power + 0.2, this.time, beat, lit);
         } else if (roll < far + spider + strike) {
             // Onto the open water, to one side of the card or the other, between the rows.
             const side = hash2(beat, 59) < 0.5 ? -1 : 1;
@@ -1870,12 +1943,37 @@ export class VoltageStormWorld {
         } else {
             const x = (hash2(beat, 31) - 0.5) * 2600;
             const z = -(450 + hash2(beat, 37) * 950);
-            this.flicker(x, z, this.boltColour(hash2(beat, 47), hash2(beat, 53) * 0.6, 0, [0, 0, 0]), power, this.time, beat, lit);
+            const rgb = this.boltColour(hash2(beat, 47), hash2(beat, 53) * 0.6, 0, [0, 0, 0]);
+            this.flicker(x, z, rgb, power, this.time, beat, lit);
             // Now and then it travels: a second swell further along the cloud.
             if (roll > 0.8) {
                 this.cloudFlicker(x * 0.5 + 300, z - 500, p.flash, power * 0.7, this.time + 0.36, beat + 1);
             }
         }
+    }
+
+    /** A passing current between electrodes. Only a combo can hold it there. */
+    bridge(from, to, rgb, power) {
+        const a = this.towers[from];
+        const b = this.towers[to];
+        if (!a || !b || !this.bolts) return;
+        const across = a.side !== b.side;
+        const hold = across ? 0.42 : 0.24;
+        this.bolts.fire({
+            kind: 'arc',
+            style: BOLT_STYLE.plasma,
+            start: [a.x, a.height * TOWER.tip, a.z],
+            end: [b.x, b.height * TOWER.tip, b.z],
+            time: this.time,
+            power,
+            rgb,
+            reach: across ? 0.081 : 0.046,
+            width: across ? 3.8 : 2.45,
+            leader: this.reducedMotion ? 0.03 : 0.14,
+            strokes: 1,
+            hold: this.stillFlash() ? 0 : hold,
+            glow: 0,
+        });
     }
 
     /**
@@ -1930,6 +2028,10 @@ export class VoltageStormWorld {
         const rows = this.u.tables.towers;
         // St Elmo's fire: a chain, a superbolt's overdrive and the heat of play all feed it.
         const corona = Math.min(1.3, this.power * 0.95 + this.surge * 0.5 + this.drive * 0.7);
+        // The last signal at game over drains from the distant ranks to the near
+        // pair. It exists only in the render table, leaving every collector empty.
+        const endAge = this.time - this.shutdownAt;
+        const closing = endAge >= 0 && endAge < SHUTDOWN_DURATION;
         const mix = this._heldTint;
         mix[0] = 0;
         mix[1] = 0;
@@ -1946,6 +2048,12 @@ export class VoltageStormWorld {
             const held = heldAt(tower.epoch, this.time);
             rows[i * 3].set(tower.x, tower.z, tower.height, 1);
             rows[i * 3 + 1].set(tower.tint[0], tower.tint[1], tower.tint[2], Math.min(1, held / RINGS_FULL));
+            if (closing) {
+                const delay = this.reducedMotion ? 0 : (4 - tower.row) * 0.32;
+                const fade = 1 - smooth(0.68 + delay, 2.64 + delay, endAge);
+                const copper = smooth(0, 0.64, endAge) * fade;
+                rows[i * 3 + 1].set(1, 0.32, 0.057, copper * 0.94);
+            }
             rows[i * 3 + 2].set(
                 tower.strike,
                 tower.pulseTime,
@@ -2062,7 +2170,9 @@ export class VoltageStormWorld {
         this.power += (target - this.power) * approach(target > this.power ? 2.4 : 0.7, dt);
         // The hush before a superbolt, as deep as it was struck (shallow once play runs hot).
         const hush = t < this.hushUntil ? this.hushDepth : 0;
-        const breathTarget = hush > 0 ? 1 - 0.86 * hush : 1 - this.dip;
+        const endAge = t - this.shutdownAt;
+        const closing = smooth(0, 1.65, endAge) * (1 - smooth(2.1, SHUTDOWN_DURATION, endAge));
+        const breathTarget = hush > 0 ? 1 - 0.86 * hush * flashScale() : 1 - this.dip - closing * 0.59;
         // It sinks fast into a hush; a broken chain's breath goes out slowly.
         let breathRate = 12;
         if (hush > 0) breathRate = 40;
@@ -2100,7 +2210,7 @@ export class VoltageStormWorld {
         const beat = Math.floor(this.stormClock / AMBIENT_BEAT);
         if (beat !== this.beat) {
             this.beat = beat;
-            if (dt > 0 && this.bolts) {
+            if (dt > 0 && this.bolts && endAge >= SHUTDOWN_DURATION) {
                 // At the moment the beat fell, not at the frame that noticed it.
                 // (Rounded to a microsecond: the clock is a running sum, and its last bits depend
                 // on how the frames were cut.)
@@ -2123,14 +2233,18 @@ export class VoltageStormWorld {
         // is the held glow and the less each stroke adds on top (a fever is heavier weather, not
         // a strobe). A superbolt keeps its whole light.
         const lights = this.bolts ? this.bolts.update(t, FLASH_SLOTS - 1) : NO_LIGHTS;
+        const active = this.bolts?.packVisible(u.tables.visibleBolts) || 0;
+        if (this.parts.bolts) this.parts.bolts.mesh.count = Math.max(1, active);
+        if (this.parts.boltMirror) this.parts.boltMirror.mesh.count = Math.max(1, active);
         const { flashes } = u.tables;
         const eye = camera ? camera.position : this._rest.position;
         const flashK = flashScale();
+        u.ionFront.value.y = flashK * (this.reducedMotion ? 0.3 : 1);
         const busy = 1 / (1 + 1.5 * drive);
         // And the storm turns electric: its light deepens toward its own hue (more colour, less
         // white), so a fever is saturated rather than washed.
         const sat = 1 + ELECTRIC * drive;
-        const own = (0.3 + 0.7 * this.breath) * (this.reducedMotion ? 0.6 : 1) * flashK;
+        const own = (0.22 + 0.58 * this.breath) * (this.reducedMotion ? 0.6 : 1) * flashK;
         let vr = 0;
         let vg = 0;
         let vb = 0;
@@ -2196,6 +2310,7 @@ export class VoltageStormWorld {
             0.02 + 0.05 * heavy + this.power * 0.05 + drive * 0.04,
         );
         u.rainGain.value = (0.22 + 0.95 * heavy) * squall + this.power * 0.8 + this.surge * 0.5 + drive * 0.9;
+        u.rainGain.value *= 1 - closing * 0.77;
         u.twist.value.z = this.twist * TWIST_REACH * (this.reducedMotion ? 0.25 : 1);
         // A twist's funnel hangs under the cloud ahead of the hero tower, turning as the cloud does.
         const hero0 = this.towers[0];
@@ -2205,12 +2320,13 @@ export class VoltageStormWorld {
             u.funnel.value.set(hero0.x * 3.3, hero0.z * 3.3, this.funnel.valueAt(t), this.churn * 2.4 + this.twist * 3);
             // A perfect clear's eye stands open over the field beyond it, beside the card.
             const eyeAge = t - this.eyeBirth;
+            const closesAt = EYE_OPENS + EYE_STANDS;
             const open = eyeAge >= 0
-                ? smooth(0, EYE_OPENS, eyeAge) * (1 - smooth(EYE_OPENS + EYE_STANDS, EYE_OPENS + EYE_STANDS + EYE_CLOSES, eyeAge))
+                ? smooth(0, EYE_OPENS, eyeAge) * (1 - smooth(closesAt, closesAt + EYE_CLOSES, eyeAge))
                 : 0;
             // (In a wide frame it stands in the open sky left of the card; upright, over it.)
             const wide = smooth(0.8, 1.45, this.aspect);
-            u.eye.value.set(lerp(0, -398, wide), lerp(-470, -1095, wide), lerp(190, 260, wide), open);
+            u.eye.value.set(lerp(0, -398, wide), lerp(-880, -1095, wide), lerp(140, 211, wide), open);
         }
         const p = this._palette;
         // The chain lifts the clear strip; the heat of play closes the cell over it (the storm

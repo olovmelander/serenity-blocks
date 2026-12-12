@@ -876,6 +876,7 @@ describe('voltage storm world: a chain', () => {
         run(world, camera, 1);
         expect(liveOf(world, 'chain')).toHaveLength(4);
         world.onCombo(0);
+        expect(shocks(world)).toHaveLength(2);
         let lowest = 1;
         const t0 = world.time;
         expect(runUntil(world, camera, () => {
@@ -1161,11 +1162,18 @@ describe('voltage storm world: the storm\'s own lightning', () => {
         expect(own(ambient)).toBe(5);
         expect(fired().length).toBeGreaterThanOrEqual(5);
         for (const bolt of fired()) {
-            // A brush of fire off a finial is the only thing that touches a collector, and the
-            // webs a strike on the open water throws stay on the water...
+            // Passing currents stay in one rank. Only a brush or bridge touches a
+            // collector, and a web on the open water stays on the water.
             if (bolt.kind === 'arc') {
-                expect([BOLT_STYLE.streamer, BOLT_STYLE.skitter]).toContain(bolt.style);
-                if (bolt.style === BOLT_STYLE.streamer) {
+                expect([BOLT_STYLE.streamer, BOLT_STYLE.skitter, BOLT_STYLE.plasma]).toContain(bolt.style);
+                if (bolt.style === BOLT_STYLE.plasma) {
+                    const start = towerAt(world, bolt.start);
+                    expect(start).toBeGreaterThanOrEqual(0);
+                    expect(bolt.start).toEqual(tip(world.towers[start]));
+                    expect(bolt.end).toEqual(tip(world.towers[start + 2]));
+                    expect(bolt.glow).toBe(0);
+                    expect(bolt.held).toBeFalsy();
+                } else if (bolt.style === BOLT_STYLE.streamer) {
                     expect(towerAt(world, bolt.start)).toBeGreaterThanOrEqual(0);
                     expect(bolt.end[1]).toBeGreaterThan(bolt.start[1]);
                 } else expect(Math.max(bolt.start[1], bolt.end[1])).toBeLessThan(1);
@@ -1869,6 +1877,21 @@ describe('voltage storm world: the storm builds with play', () => {
         });
     });
 
+    it('relays a cascade toward the lens one pair at a time and leaves a reduced-motion field still', () => {
+        for (const reduced of [false, true]) {
+            const { world, camera } = makeWorld();
+            world.setReducedMotion(reduced);
+            const fired = watchBolts(world);
+            world.onClear({ lines: 1, cascade: 3 });
+            run(world, camera, 1);
+            const relay = fired('arc').filter((bolt) => bolt.style === BOLT_STYLE.plasma);
+            const pairs = relay.map(({ start, end }) => [towerAt(world, start), towerAt(world, end)]);
+            expect(pairs).toEqual(reduced ? [] : [[4, 2], [5, 3], [2, 0], [3, 1]]);
+            if (!reduced) expect(relay[2].time).toBeGreaterThan(relay[1].time);
+            expect(fired('chain')).toHaveLength(0);
+        }
+    });
+
     it('answers a back-to-back twice: both heroes struck at once, harder with each one in a row', () => {
         const { world, camera } = makeWorld();
         const fired = watchBolts(world);
@@ -1887,6 +1910,11 @@ describe('voltage storm world: the storm builds with play', () => {
         expect(first.left).toBeDefined();
         expect(first.right).toBeDefined();
         run(world, camera, 2);
+        const crossing = fired('arc').filter((bolt) => bolt.style === BOLT_STYLE.plasma);
+        expect(crossing).toHaveLength(1);
+        expect(crossing[0].start).toEqual(tip(world.towers[0]));
+        expect(crossing[0].end).toEqual(tip(world.towers[1]));
+        expect(crossing[0].time).toBeGreaterThan(first.right.time);
         from = fired('strike').length;
         world.onClear({
             lines: 2, twist: true, b2b: true,
@@ -2142,6 +2170,41 @@ describe('voltage storm world: parts, frames and disposal', () => {
         expect(visible()).toEqual([...VOLTAGE_STORM_PARTS].sort());
     });
 
+    it('drains the last light toward the player without charging a new run', () => {
+        const { world, camera } = makeWorld();
+        const lit = (index) => world.u.tables.towers[index * 3 + 1].w;
+        world.resetSession({ gameOver: true });
+        run(world, camera, 1.9);
+        expect(lit(0)).toBeGreaterThan(lit(8));
+        expect(world.totalHeld()).toBe(0);
+        expect(world.breath).toBeLessThan(0.6);
+        run(world, camera, 3.2);
+        expect(lit(0)).toBe(0);
+        expect(world.breath).toBeCloseTo(1, 3);
+        world.resetSession({ gameOver: true });
+        run(world, camera, 1);
+        world.onLock({ u: 0.1 });
+        run(world, camera, 0.01);
+        expect(lit(1)).toBe(0);
+    });
+
+    it('shares one compact bolt list across the sky and its reflection, including the idle frame', () => {
+        const { world, camera } = makeWorld();
+        const counts = () => [world.parts.bolts.mesh.count, world.parts.boltMirror.mesh.count];
+        expect(counts()).toEqual([1, 1]);
+        world.onCombo(4);
+        // A brief flash in the clouds accompanies the three sustained arcs.
+        run(world, camera, 3);
+        expect(counts()).toEqual([3, 3]);
+        const slots = world.u.tables.visibleBolts.slice(0, 3).map((row) => row.x);
+        expect(slots).toEqual([0, 1, 2].map((n) => BOLT_RANGES.chain[0] + n));
+        world.onCombo(0);
+        run(world, camera, 6);
+        expect(counts()).toEqual([1, 1]);
+        world.seek(0);
+        expect(world.u.tables.visibleBolts.every((row) => row.lengthSq() === 0)).toBe(true);
+    });
+
     it('creates nothing at event time: the same objects, buffers and materials after a storm of events', () => {
         const { scene, world, camera } = makeWorld();
         const census = () => {
@@ -2155,7 +2218,9 @@ describe('voltage storm world: parts, frames and disposal', () => {
                         entry.buffers.push(object.geometry.attributes[name].array);
                     });
                     entry.buffers.push(object.geometry.getIndex()?.array);
-                    entry.count = object.count ?? object.geometry.instanceCount;
+                    // A bolt mesh submits only its visible prefix. Its storage stays fixed.
+                    if (object.instanceMatrix) entry.buffers.push(object.instanceMatrix.array);
+                    entry.count = object.instanceMatrix?.count ?? object.count ?? object.geometry.instanceCount;
                 }
                 seen.push(entry);
             });

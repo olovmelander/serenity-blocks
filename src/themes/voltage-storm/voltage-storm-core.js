@@ -214,11 +214,11 @@ export const BOLT_ROWS = 7;
 export const BOLT_STYLE = Object.freeze({
     /** A forked strike: the classic. */
     fork: Object.freeze({
-        rough: 1, bow: 0, limbRank: 0.16, limbTurn: 0.55, limbLength: 1, limbs: 0.75, coreTint: 0,
+        rough: 1.16, bow: 0, limbRank: 0.28, limbTurn: 0.65, limbLength: 1.06, limbs: 0.82, coreTint: 0,
     }),
     /** A giant: one thick trunk, hardly a fork on it. */
     giant: Object.freeze({
-        rough: 0.72, bow: 0, limbRank: 0.1, limbTurn: 0.42, limbLength: 0.7, limbs: 0.3, coreTint: 0,
+        rough: 0.94, bow: 0, limbRank: 0.33, limbTurn: 0.68, limbLength: 1.4, limbs: 1, coreTint: 0,
     }),
     /** A far strike in the strip: a hairline, restless, forked low. */
     hair: Object.freeze({
@@ -234,7 +234,7 @@ export const BOLT_STYLE = Object.freeze({
     }),
     /** A lock's charge: a smooth thread of plasma in the piece's colour, arching as it leaps. */
     filament: Object.freeze({
-        rough: 0.22, bow: 0.1, limbRank: 0.22, limbTurn: 0.7, limbLength: 0.5, limbs: 0.35, coreTint: 0.6,
+        rough: 0.52, bow: 0.1, limbRank: 0.22, limbTurn: 0.7, limbLength: 0.5, limbs: 0.35, coreTint: 0.6,
     }),
     /** A hard drop's charge: the same thread driven hard, kinked and forked. */
     lash: Object.freeze({
@@ -242,7 +242,7 @@ export const BOLT_STYLE = Object.freeze({
     }),
     /** A standing arc between tower tops: slow, writhing, rising like a Jacob's ladder. */
     plasma: Object.freeze({
-        rough: 0.36, bow: 0.085, limbRank: 0.3, limbTurn: 0.9, limbLength: 0.45, limbs: 0.4, coreTint: 0.72,
+        rough: 0.68, bow: 0.106, limbRank: 0.3, limbTurn: 0.9, limbLength: 0.45, limbs: 0.4, coreTint: 0.72,
     }),
     /** Arcs skittering over the water from a struck foot: frantic, flat, forked wide. */
     skitter: Object.freeze({
@@ -410,7 +410,11 @@ export function strokeGlow(plan, age) {
     if (!(age >= 0)) return 0;
     let glow = plan.gains[0] * swell(age - plan.times[0]);
     for (let i = 1; i < plan.times.length; i++) glow += GLOW_RESTRIKE * plan.gains[i] * swell(age - plan.times[i]);
-    if (plan.hold > 0) glow += 0.35 * plan.gains[0] * smooth(0, plan.hold * 0.5, age - plan.times[0]) * (age - plan.times[0] < plan.hold ? 1 : Math.exp(-(age - plan.times[0] - plan.hold) / GLOW_FALL));
+    if (plan.hold > 0) {
+        const elapsed = age - plan.times[0];
+        const fade = elapsed < plan.hold ? 1 : Math.exp(-(elapsed - plan.hold) / GLOW_FALL);
+        glow += 0.35 * plan.gains[0] * smooth(0, plan.hold * 0.5, elapsed) * fade;
+    }
     return glow;
 }
 
@@ -464,11 +468,11 @@ export const VOLTAGE_STORM_PALETTES = Object.freeze([
         cloud: [0.011, 0.014, 0.03],
         rim: [0.085, 0.165, 0.23],
         haze: [0.028, 0.048, 0.076],
-        bolt: [0.5, 0.58, 1.0],
-        flash: [0.48, 0.58, 1.0],
+        bolt: [0.26, 0.55, 1.0],
+        flash: [0.27, 0.48, 1.0],
         water: [0.004, 0.008, 0.016],
         corona: [0.32, 0.55, 1.0],
-        chain: [0.72, 0.46, 1.0],
+        chain: [0.55, 0.34, 1.0],
         steel: [0.03, 0.035, 0.046],
     }),
     Object.freeze({

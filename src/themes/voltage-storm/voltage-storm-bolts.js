@@ -225,7 +225,8 @@ export function createBoltMesh(u, { detail = 2, mirror = false } = {}) {
     const vTint = varyingProperty('vec4', 'vsBoltTint');
 
     material.vertexNode = Fn(() => {
-        const base = int(instanceIndex).mul(BOLT_ROWS);
+        const visible = u.visibleBolts.element(int(instanceIndex));
+        const base = int(visible.x).mul(BOLT_ROWS);
         const A = u.bolts.element(base);
         const B = u.bolts.element(base.add(1));
         const C = u.bolts.element(base.add(2));
@@ -261,8 +262,10 @@ export function createBoltMesh(u, { detail = 2, mirror = false } = {}) {
         // lens is invisible, and one measured in metres turns an arc that runs into the distance
         // into a tangle where it is near.
         const eye = cameraPosition;
-        const sightA = normalize(A.xyz.sub(eye));
-        const sightB = normalize(B.xyz.sub(eye));
+        const rangeA = max(length(A.xyz.sub(eye)), 0.1).toVar();
+        const rangeB = max(length(B.xyz.sub(eye)), 0.1).toVar();
+        const sightA = A.xyz.sub(eye).div(rangeA);
+        const sightB = B.xyz.sub(eye).div(rangeB);
         const spanAngle = max(length(cross(sightA, sightB)), 0.03).toVar();
         const sway = B.w.mul(spanAngle).toVar();
         const pinned = E.x;
@@ -286,21 +289,23 @@ export function createBoltMesh(u, { detail = 2, mirror = false } = {}) {
 
         /** A point of the main channel. */
         const channel = (s) => {
-            const straight = A.xyz.add(span.mul(s));
+            // Space the ribs by apparent distance. A leader that spans a kilometre
+            // in depth otherwise spends most of its segments in the top few pixels.
+            const fraction = s.mul(rangeA).div(max(mix(rangeB, rangeA, s), 0.01));
+            const straight = A.xyz.add(span.mul(fraction));
             const frame = frameAt(straight);
             const n = tortuosity(s.add(slide), seed, rough);
-            const endPin = float(1.0).sub(smoothstep(0.78, 1.0, s));
-            const bothPin = smoothstep(0.0, 0.14, s).mul(endPin);
-            const pin = mix(endPin, bothPin, pinned);
-            // It arches (hot plasma rises): a share of its length at its middle.
-            const arch = s.mul(float(1.0).sub(s)).mul(4.0).mul(F.y).mul(reachLength);
+            const pin = smoothstep(0.0, 0.085, s).mul(float(1.0).sub(smoothstep(0.9, 1.0, s)));
+            // A ladder arches by the angle it subtends, even between very distant rows.
+            const arch = s.mul(float(1.0).sub(s)).mul(4.0).mul(F.y).mul(spanAngle)
+                .mul(frame.dist);
             // And it may wind round its own axis: a helix that narrows as it climbs.
             const turn = s.mul(G.y).mul(TAU).add(seed);
             const radius = G.x.mul(float(1.0).sub(s.mul(0.55))).mul(smoothstep(0.0, 0.08, s))
                 .mul(float(1.0).sub(smoothstep(0.9, 1.0, s)));
             const round = cross(axis, frame.aside);
             return straight
-                .add(frame.aside.mul(n.x.mul(sway).mul(pin).add(shift).mul(frame.dist)))
+                .add(frame.aside.mul(n.x.mul(sway).add(shift).mul(pin).mul(frame.dist)))
                 .add(vec3(0.0, 1.0, 0.0).mul(arch))
                 .add(frame.aside.mul(cos(turn)).add(round.mul(sin(turn))).mul(radius));
         };
@@ -320,16 +325,16 @@ export function createBoltMesh(u, { detail = 2, mirror = false } = {}) {
         const root = channel(mix(s0, along, isMain)).toVar();
         const stem = limb(link.z, link.w, parent.x.mul(branchScale), root).mul(isTwig).toVar();
         const limbRoot = root.add(stem).toVar();
-        const step1 = float(0.012);
+        const step1 = float(1 / BOLT_DETAIL[detail].main);
         const ownLength = link.y.mul(ownScale).toVar();
         const at = (t) => limbRoot.add(limb(t, rib.w, ownLength, limbRoot).mul(isLimb));
         const here = vec3(0.0).toVar();
         const before = vec3(0.0).toVar();
         const after = vec3(0.0).toVar();
         // The main channel moves with its own parameter; a limb's root stays put.
-        const mainHere = channel(along);
-        const mainBefore = channel(along.sub(step1));
-        const mainAfter = channel(along.add(step1));
+        const mainHere = root;
+        const mainBefore = channel(max(along.sub(step1), 0.0));
+        const mainAfter = channel(min(along.add(step1), 1.0));
         here.assign(mix(at(along), mainHere, isMain));
         before.assign(mix(at(along.sub(step1)), mainBefore, isMain));
         after.assign(mix(at(along.add(step1)), mainAfter, isMain));
@@ -376,15 +381,21 @@ export function createBoltMesh(u, { detail = 2, mirror = false } = {}) {
         // a strike they are threads, in spider lightning they are the bolt.
         const rank = mix(float(1.0), F.w.mul(mix(float(1.0), float(0.45), isTwig)), isLimb);
         // (leader, channel, afterglow, _): the fragment adds the tip and the beads.
-        const strokes = mix(D.z.mul(rank), D.y, isMain);
+        // Faint paths remain ionised between returns, even on a long-held giant.
+        const strokes = mix(D.z.add(D.y.mul(0.39)).mul(rank), D.y, isMain);
         const leaderRank = mix(float(1.0), mix(float(0.7), float(0.45), isTwig), isLimb);
         vLight.assign(vec4(
             leading.mul(leaderRank).mul(limbShare),
             strokes.mul(taper).mul(limbShare),
-            D.w.mul(mix(F.w.mul(0.5), float(1.0), isMain)).mul(limbShare),
+            D.w.mul(mix(rank.mul(1.45).mul(taper), float(1.0), isMain)).mul(limbShare),
             grow,
         ));
-        vAlong.assign(vec4(place, E.w, 0.0, 0.0));
+        // A channel dissolves into cloud, but ends sharply on metal. The flags
+        // travel with the instance, so a standing arc never loses contact.
+        const softA = mix(float(1.0), smoothstep(0.0, 0.17, along), visible.y);
+        const softB = mix(float(1.0), float(1.0).sub(smoothstep(0.83, 1.0, along)), visible.z);
+        const fade = mix(float(1.0).sub(smoothstep(0.68, 1.0, along)), softA.mul(softB), isMain);
+        vAlong.assign(vec4(place, E.w, fade, isLimb));
         vRibSeed.assign(seed.add(rib.w));
         // The part of a bolt that is inside the cloud is a glow, not a line.
         const inCloud = smoothstep(E.z.sub(4.0), E.z.add(60.0), abs(here.y)).mul(step(1.0, E.z));
@@ -398,7 +409,8 @@ export function createBoltMesh(u, { detail = 2, mirror = false } = {}) {
         // The ribbon is three times as wide as the core it carries: the rest is the halo.
         const thin = mix(float(1.0), mix(float(0.5), float(0.34), isTwig), isLimb);
         const widthPx = max(
-            C.w.mul(3.0).mul(u.viewport.y.div(1080.0)).mul(near).mul(thin)
+            C.w.mul(2.35).mul(clamp(u.viewport.y.div(1080.0), 0.52, 2.4)).mul(near).mul(thin)
+                .mul(fade.mul(0.72).add(0.28))
                 .mul(taper.mul(0.5).add(0.5))
                 .mul(mirror ? 1.6 : 1.0),
             2.6,
@@ -411,24 +423,31 @@ export function createBoltMesh(u, { detail = 2, mirror = false } = {}) {
         const keeps = clamp(vAlong.y, 0.0, 1.0);
         // A hairline core, white-hot, in a halo of the bolt's own colour; plasma keeps its colour to
         // the core and carries a wider, softer halo.
-        const core = exp(x.mul(x).mul(mix(float(-12.0), float(-7.0), keeps)));
-        const skirt = exp(abs(x).mul(-3.6)).mul(mix(float(0.085), float(0.2), keeps))
+        const core = exp(x.mul(x).mul(mix(float(-24.0), float(-14.0), keeps)));
+        const skirt = exp(abs(x).mul(-3.6)).mul(mix(float(0.064), float(0.14), keeps))
             .mul(float(1.0).sub(smoothstep(0.7, 1.0, abs(x))));
         const place = vAlong.x;
         const grow = vLight.w;
         // The leader: a dim, trembling thread with a bright head that has come as far as `grow`.
         const reached = step(place, grow.mul(1.02));
         const head = exp(max(grow.sub(place), 0.0).mul(-34.0));
-        const tremble = vsHash11(floor(u.time.mul(60.0)).add(vRibSeed).add(floor(place.mul(40.0)))).mul(0.5).add(0.5);
+        const flickerSeed = floor(u.time.mul(32.0).mul(u.blink)).add(vRibSeed).add(floor(place.mul(40.0)));
+        const tremble = vsHash11(flickerSeed).mul(0.5).add(0.5);
         const leader = vLight.x.mul(reached).mul(head.mul(12.0).add(tremble.mul(1.7)));
         // The channel cooling: it breaks into beads before it goes out.
         const beadNoise = vsHash11(floor(place.mul(46.0)).add(vRibSeed));
         const beads = smoothstep(0.25, 0.8, beadNoise).mul(0.8).add(0.2);
-        const glow = vLight.z.mul(beads).mul(1.6);
+        const glow = vLight.z.mul(beads).mul(1.9);
         // Plasma is not even along its length: knots of light run along it.
-        const knots = mix(float(1.0), sin(place.mul(31.0).sub(u.time.mul(9.0)).add(vRibSeed)).mul(0.22).add(0.86), keeps);
-        const light = leader.add(vLight.y.mul(42.0).mul(knots)).add(glow).mul(vTint.w);
-        const colour = mix(vTint.xyz, vec3(1.0, 0.98, 1.0), core.mul(mix(float(0.9), float(0.35), keeps)));
+        const current = sin(place.mul(31.0).sub(u.time.mul(9.0)).add(vRibSeed));
+        const knots = mix(float(1.0), current.mul(0.22).add(0.86), keeps);
+        const light = leader.add(vLight.y.mul(31.0).mul(knots)).add(glow).mul(vTint.w)
+            .mul(clamp(vAlong.z, 0.0, 1.0));
+        const colour = mix(
+            vTint.xyz.mul(vTint.xyz),
+            vec3(1.0, 0.98, 1.0),
+            core.mul(mix(float(0.86), float(0.26), keeps)).mul(float(1.0).sub(vAlong.w.mul(0.4))),
+        );
         return vec4(colour.mul(core.add(skirt)).mul(light).mul(u.breath.mul(0.25).add(0.75)), 0.0);
     })();
 
@@ -586,7 +605,7 @@ export class BoltTable {
             style.coreTint || 0,
         );
         this.rows[base + 5].set(style.rough ?? 1, slot.bow, 0, style.limbRank ?? 0.16);
-        this.rows[base + 6].set(helix ? helix[0] : 0, helix ? helix[1] : 0, style.limbTurn ?? 0.55, style.limbLength ?? 1);
+        this.rows[base + 6].set(helix?.[0] ?? 0, helix?.[1] ?? 0, style.limbTurn ?? 0.55, style.limbLength ?? 1);
         // Where its light is thrown from: a strike lights the cloud it leaves, from inside; an
         // arc, its middle.
         let k = slot.kind === BOLT_KIND.strike ? 0.04 : 0.5;
@@ -753,6 +772,28 @@ export class BoltTable {
         }
         if (lights.length > keep) lights.length = keep;
         return lights;
+    }
+
+    /**
+     * Pack the draw list, leaving the stable gameplay slots alone. A dormant instance
+     * keeps both pipelines warm at rest. y/z mark the ends hidden inside cloud.
+     */
+    packVisible(list) {
+        let n = 0;
+        for (let i = 0; i < this.slots.length; i++) {
+            const slot = this.slots[i];
+            if (!slot.live) continue;
+            const base = i * BOLT_ROWS;
+            const light = this.rows[base + 3];
+            if (light.x <= 0 || (light.x >= 1 && Math.max(light.y, light.z, light.w) < 0.0005)) continue;
+            const cloud = slot.kind === BOLT_KIND.crawler;
+            const sky = slot.kind === BOLT_KIND.strike;
+            const down = this.rows[base].y > this.rows[base + 1].y;
+            list[n].set(i, cloud || (sky && down) ? 1 : 0, cloud || (sky && !down) ? 1 : 0, 0);
+            n += 1;
+        }
+        if (!n) list[0].set(0, 0, 0, 0);
+        return n;
     }
 
     /** Bolts with anything left to show. */

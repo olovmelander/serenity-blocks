@@ -23,6 +23,7 @@ import {
     floor,
     fract,
     length,
+    log,
     max,
     mix,
     normalize,
@@ -37,7 +38,7 @@ import {
     vec4,
 } from 'three/tsl';
 import {
-    NOISE_SLOPE_GAIN, vsFlashLight, vsHash22, vsPart, vsShockRings,
+    NOISE_SLOPE_GAIN, vsFlashLight, vsGauss, vsHash22, vsPart, vsShockRings,
 } from './voltage-storm-tsl.js';
 
 /** The plain's extent (metres): from behind the camera to past the far shore. */
@@ -76,15 +77,27 @@ export function createWater(u, { rings = true } = {}) {
         // Wind ripple, calmer with distance (a far pixel covers metres: it sees the mean).
         const calm = exp(dist.div(-900.0)).mul(0.75).add(0.25);
         const drift = u.time.mul(vec2(0.021, 0.013));
+        // Ripples shorter than a pixel used to average to zero at the tower feet.
+        // Let their wavelength grow with distance. This keeps the silhouettes legible
+        // while breaking them up in horizontal dashes all the way to the far bank.
+        const fetch = vec2(xz.x.div(dist).mul(2.9), log(dist).mul(1.32));
+        const capillary = u.noise(fetch.add(drift.mul(1.6))).toVar();
+        const wind = u.noise(fetch.mul(vec2(1.9, 3.8)).sub(drift.mul(2.6))).toVar();
+        const rough = u.storm.x.mul(0.67).add(0.32).mul(calm)
+            .mul(float(1.0).sub(smoothstep(450.0, 3000.0, dist)))
+            .toVar();
         const fine = u.noise(xz.mul(0.071).add(drift)).zw;
         const broad = u.noise(xz.mul(0.0143).sub(drift.mul(0.4))).zw;
         const slope = fine.mul(0.045).add(broad.mul(0.075)).div(NOISE_SLOPE_GAIN).mul(calm)
             .mul(u.rainGain.mul(0.25).add(0.75))
             .toVar();
+        const waves = capillary.rg.mul(0.55).add(wind.gr.mul(0.45)).sub(0.5).toVar();
+        slope.addAssign(waves.mul(vec2(0.086, 0.15)).mul(rough));
+        const splash = float(0.0).toVar();
         if (rings) {
             // Raindrop rings: one drop per cell per beat, each a ring that widens and dies.
-            const near = float(1.0).sub(smoothstep(40.0, 150.0, dist));
-            const cellSize = float(2.6);
+            const near = float(1.0).sub(smoothstep(35.0, 78.0, dist));
+            const cellSize = float(1.76);
             const cell = floor(xz.div(cellSize));
             const beat = u.rainClock.mul(1.35).add(vsHash22(cell).x.mul(7.0));
             const born = floor(beat);
@@ -92,14 +105,16 @@ export function createWater(u, { rings = true } = {}) {
             const at = vsHash22(cell.add(born.mul(13.0))).mul(0.7).add(0.15);
             const away = fract(xz.div(cellSize)).sub(at).mul(cellSize);
             const r = max(length(away), 0.01);
-            const front = age.mul(1.5);
-            const x = r.sub(front).mul(9.0);
+            const front = age.mul(0.98);
+            const x = r.sub(front).mul(15.0);
             const ring = sin(x).mul(exp(x.mul(x).mul(-0.35))).mul(float(1.0).sub(age)).mul(float(1.0).sub(age));
-            slope.addAssign(away.div(r).mul(ring).mul(0.05).mul(near)
+            const fall = float(1.0).sub(age);
+            splash.assign(vsGauss(x).mul(fall.mul(fall)).mul(near).mul(u.rainGain));
+            slope.addAssign(away.div(r).mul(ring).mul(0.025).mul(near)
                 .mul(u.rainGain));
         }
         const shock = vsShockRings(u, xz);
-        slope.addAssign(shock.slope.mul(0.16));
+        slope.addAssign(shock.slope.mul(0.058));
 
         // ── The mirrored sky ──
         const normal = normalize(vec3(slope.x.negate(), 1.0, slope.y.negate())).toVar();
@@ -117,8 +132,11 @@ export function createWater(u, { rings = true } = {}) {
         // The water's own dark, and a stroke's light scattered in the rain-roughened surface.
         const lit = vsFlashLight(u, vec3(xz.x, 0.0, xz.y), 'wf');
         const body = u.water.mul(u.breath.mul(0.5).add(0.5)).add(lit.mul(0.012));
-        const col = mix(body, sky, fresnel).toVar();
-        col.addAssign(shock.light.mul(0.3));
+        const glint = smoothstep(0.075, 0.24, waves.y).mul(rough);
+        const col = mix(body, sky, fresnel.mul(0.92).mul(float(1.0).sub(rough.mul(0.18)))).toVar();
+        const fleck = glint.mul(glint).mul(0.52).add(splash.mul(0.46));
+        col.addAssign(u.rim.mul(0.6).add(lit.mul(0.12)).add(sky.mul(0.58)).mul(fleck));
+        col.addAssign(shock.light.mul(fresnel.mul(0.4).add(0.12)).mul(wind.g.mul(1.4).add(0.34)));
 
         // The far water goes to the colour of the shore above it.
         const shore = u.skyAt(vec2(screenUV.x, clamp(u.horizonV.sub(0.034), 0.002, 0.998)));

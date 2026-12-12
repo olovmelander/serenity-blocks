@@ -1269,6 +1269,53 @@
     font: 700 11px / 1.2 var(--sb-font-text);
 }
 
+/* Voltage Storm. Keep the well dark through the return stroke. The blue conductor
+   and short copper sections echo the collector and the markers at the waterline. */
+:where(body:has(#voltage-storm-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffd098;
+    --sp-hue-rgb: 255, 208, 152;
+    --sp-wall: #d69964;
+    --sp-wall-glow: rgb(255 174 99 / 23%);
+    --sb-world-key: #ffd098;
+    --sb-world-label: #c1d9f6;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(180deg, #08132bfc, #0a162bf6 45%, #061327f2);
+        box-shadow: inset 0 0 24px rgb(68 142 246 / 9%), 0 8px 26px rgb(0 6 25 / 46%);
+    }
+
+    & #single-player-container .player-next-piece {
+        border-color: rgb(139 197 243 / 41%);
+        background: linear-gradient(145deg, #162e4ef7, #091326fa 72%);
+        opacity: 0.96;
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        background: linear-gradient(135deg, #224769, #0b1733 65%, #232846);
+        border-color: #9cddff;
+        box-shadow: inset 0 1px 0 rgb(225 249 255 / 40%), 0 0 14px rgb(95 179 255 / 26%);
+        opacity: 1;
+    }
+
+    & .single-player-stats-bar {
+        border-color: rgb(138 190 242 / 54%);
+        background:
+            linear-gradient(90deg, transparent, #63c6ff 20%, #edfaff 37%, #9296ff 79%, transparent) top / 96% 1px no-repeat,
+            radial-gradient(ellipse at 98% 0%, rgb(107 112 209 / 21%), transparent 58%),
+            linear-gradient(134deg, #12294afb, #09152dfc 53%, #101934fa);
+
+        &::before {
+            background: linear-gradient(#ffd199 5%, #8adfff 5% 90%, #ffb06e 90%);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #9582ff, #65d8ff 78%, #fff1ca);
+        }
+    }
+}
+
 /* Aurora's green edge and blue ice. Keep the spawn rows dark under the gold crown. */
 :where(body:has(#aurora-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]

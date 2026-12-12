@@ -223,7 +223,7 @@ export class VoltageStormPost {
             // What shows through the card is soft-clipped (hue-preserving).
             const m = max(vsMax3(S), 1e-5);
             const clipped = S.mul(min(m, min(float(0.16).add(m.mul(0.08)), 0.5)).div(m));
-            S.assign(mix(S, clipped, calm.mul(0.9)));
+            S.assign(mix(S, clipped, calm));
 
             // ── Bloom and lens streak ──
             const glare = vec3(0.0).toVar();
@@ -242,15 +242,15 @@ export class VoltageStormPost {
                         const off = vec2(f * 0.24, 0.0).div(aspect);
                         smear.addAssign(bt.sample(st.add(off)).rgb.add(bt.sample(st.sub(off)).rgb).mul(w));
                     }
-                    glare.addAssign(smear.mul(1 / total).mul(vec3(0.55, 0.7, 1.0)).mul(this.uStreak.mul(1.6)));
+                    glare.addAssign(smear.mul(1 / total).mul(vec3(0.55, 0.7, 1.0)).mul(this.uStreak.mul(0.84)));
                 }
-                glare.mulAssign(float(1.0).sub(calm.mul(0.86)));
+                glare.mulAssign(float(1.0).sub(calm.mul(0.96)));
             }
             const H = S.add(glare);
 
             // ── Exposure, the rain's veil, tone map, grade ──
             // A stroke lights the rain between the lens and the storm: a thin veil over everything.
-            const veil = vec3(0.56, 0.64, 1.0).mul(this.uFlash.mul(0.018)).mul(float(1.0).sub(calm.mul(0.85)));
+            const veil = vec3(0.42, 0.56, 1.0).mul(this.uFlash.mul(0.005)).mul(float(1.0).sub(calm.mul(0.85)));
             const X = H.mul(this.uExposure).add(veil);
             const T = stormFilmic(X).toVar();
             const L = vsLuma(T);
@@ -273,7 +273,7 @@ export class VoltageStormPost {
             const pxi = floor(screenCoordinate);
             const frame = floor(this.uTime.mul(24.0));
             const grain = vsHash21(pxi.add(vec2(frame.mul(1.7), frame.mul(-2.3)))).sub(0.5);
-            D.addAssign(grain.mul(0.02).mul(float(1.0).sub(calm.mul(0.7))));
+            D.addAssign(grain.mul(0.014).mul(float(1.0).sub(calm.mul(0.7))));
             const dth = vsHash21(pxi).add(vsHash21(pxi.add(vec2(17.17, 17.17)))).sub(1.0);
             D.addAssign(dth.div(255.0));
 

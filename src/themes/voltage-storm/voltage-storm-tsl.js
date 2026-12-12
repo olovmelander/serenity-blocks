@@ -182,6 +182,7 @@ export function createStormUniforms(textures) {
     const p = VOLTAGE_STORM_PALETTES[0];
     const tables = {
         bolts: rows(BOLT_SLOTS * BOLT_ROWS),
+        visibleBolts: rows(BOLT_SLOTS),
         flashes: rows(FLASH_SLOTS * 2),
         shocks: rows(SHOCK_SLOTS * 2, [0, 0, -100, 0]),
         towers: rows(TOWER_MAX * 3),
@@ -231,6 +232,8 @@ export function createStormUniforms(textures) {
         skyTexel: uniform(new THREE.Vector2(960, 540)),
         /** The eye a perfect clear opens in the cloud: (x, z, radius in metres, how far open 0..1). */
         eye: uniform(new THREE.Vector4(0, -900, 400, 0)),
+        /** Level change, seconds of birth and current gain under accessibility settings. */
+        ionFront: uniform(new THREE.Vector2(-100, 0)),
         /** A twist's funnel under the cloud: (x, z, how far down it has come 0..1, its turn in radians). */
         funnel: uniform(new THREE.Vector4(0, -300, 0, 0)),
         /** Thunder's shell of pressure through the rain: (x, y, z of the strike, its birth) and its strength. */
@@ -254,8 +257,10 @@ export function createStormUniforms(textures) {
         flashCount: uniform(0),
         shockCount: uniform(0),
         tables,
-        /** Bolt table: four rows per slot (see BOLT_KIND in the core). */
+        /** The core defines BOLT_ROWS for each stable gameplay slot. */
         bolts: uniformArray(tables.bolts, 'vec4'),
+        /** Draw order and flags for the two ends of each visible ribbon. */
+        visibleBolts: uniformArray(tables.visibleBolts, 'vec4'),
         /** Flash table: (position, reach in metres) + (rgb light, _). */
         flashes: uniformArray(tables.flashes, 'vec4'),
         /** Shock table: (x, z, birth time, strength) + (rgb, speed m/s). */
@@ -338,11 +343,14 @@ export const vsShockRings = (u, xz, name = 'sk') => {
         const dist = max(length(away), 0.01);
         const front = age.mul(c.w);
         const x = dist.sub(front);
-        const width = float(6.0).add(front.mul(0.035));
+        const width = float(5.0).add(front.mul(0.026));
         const env = exp(x.mul(x).div(width.mul(width)).negate()).mul(a.w).mul(exp(age.mul(-SHOCK_FADE)));
         const wave = x.div(width).mul(2.4).cos().mul(env);
         slope.addAssign(vec3(away.div(dist).mul(wave), 0.0));
-        light.addAssign(c.xyz.mul(env));
+        // Steep leading crest followed by a softer reflected front.
+        const tail = x.div(width).add(2.2);
+        const wake = exp(tail.mul(tail).mul(-1.6)).mul(a.w).mul(exp(age.mul(-SHOCK_FADE * 1.5)));
+        light.addAssign(c.xyz.mul(env.mul(wave.mul(0.56).add(0.6)).add(wake.mul(0.34))));
     });
     return { slope: slope.xy, light };
 };
