@@ -104,7 +104,8 @@ icon for the playing track's panel and for each row's thumbnail.
 
 | Keyboard | Pad | Action |
 |----------|-----|--------|
-| H | Y | Open or close the hub |
+| H | View | Open or close the Hub |
+| / | Y | Serenity controls while in Serenity Mode |
 | Q / E anywhere in the Hub; ← → on a tab, Home / End on a tab | LB / RB (whatever Serenity binds there); D-pad ← → on a tab | Switch tabs |
 | Tab | D-pad | Move between controls |
 | Enter / Space | A | Choose |
@@ -122,10 +123,11 @@ tray). Bindings for the controls overlay come from
 `settings.serenityKeyBindings` / `serenityGamepadBindings` over `DEFAULT_*_BINDINGS` (the
 keyboard defaults are `DEFAULT_SETTINGS.serenityKeyBindings` in `src/core/constants.js`).
 
-With the Hub closed, in Serenity Mode: ← → (D-pad ← →) change the theme, ↑ ↓ (LT / RT) the
-music volume, , . (LB / RB) the song, M mutes, D drifts, E opens the theme effects tray, A touches
-the world; the full table is in
-[docs/SERENITY_MODE_DRIFT_2026-10.md](../../../docs/SERENITY_MODE_DRIFT_2026-10.md#keys).
+In Serenity Mode the closed Hub leaves the D-pad and arrows to the theme or guide.
+Space or X starts and ends a practice. E opens Effects. Moving the left stick highlights
+Effects on the dock, where A opens the tray. The stick or D-pad moves within it and B closes
+it. The Controls card reads the active input, captures its own keys and stays up until
+dismissed. See the [full table](../../../docs/SERENITY_MODE_DRIFT_2026-10.md#keys).
 
 ## Styles
 

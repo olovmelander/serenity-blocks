@@ -1,92 +1,93 @@
-# Serenity Mode: watch, drift, rest (October 2026)
+# Serenity Mode · Watch, breathe, try effects
 
-Serenity Mode is the theme, its music and your breath with nothing to play. Before this pass it
-was three separate rooms: the theme (changed only by **B**, at random), the Hub (a large sheet over
-a dark scrim, choosing worlds from thumbnails while the real one was hidden) and breathing (a
-full-screen world of its own, with the theme stopped behind it). Nothing on screen said what you
-were watching, nothing moved on by itself, and several inputs misfired. This pass makes it one
-place you can drift through.
+Updated 12 December 2026. This is the current record of the October drift pass and the
+December navigation pass. The [ranked walkthrough and captures](serenity-mode-review/README.md)
+show what changed. The theme renderers and breathing world art are outside this pass.
 
-The audit that led here (2026-10-16, in conversation) found the problems listed under
-[What was wrong](#what-was-wrong); everything in it is fixed below.
+## A visit
 
-## What you see
+The menu introduces three choices. The loading veil says **Watch · Breathe · Try effects**. The first theme is Forest.
+There is nothing to start to watch it. While the controls are visible, a single line above
+the dock tells you how to bring them back with your current input. A notice temporarily
+takes that line's place. The caption, line and dock fade together. When the cursor and rail
+settle as well, the theme owns the whole screen.
 
-Everything Serenity Mode says over the theme speaks the **breathing guide's language**
-(2026-10-16, after Olov found the guide's words and presentation finer than the bar's purple
-cards): words on the world itself, never panels, carried by soft night shades that come and go
-with them; the guide's three levels (an eyebrow with its small square, a title in Unbounded, a
-line in Manrope); quiet tiles for what you can do; and each theme's **own light** as its accent,
-as each breathing world has one. The accent is read from the theme's artwork, its round icon: the
-most vivid bright hue in it, lifted to read on the shade (`serenity-theme-accent.js`, worked out
-once per theme; the category's hue stands in until then or where the picture cannot be read). It
-colours the eyebrow, the music note, the lit cell of the strip, a tile that is on, the arrows
-under the pointer, the notices' square, the effects tray and the controls card.
+- **Watch.** Move the mouse, tap the world, press Tab or move the left stick to reach the
+  controls again. The top caption names the theme and song. The arrows step through the
+  collected themes. The first caption explains how to collect more. Drift and Rest sit beside
+  Breathe and Effects. The upper right holds the Hub and Settings.
+- **Breathe.** Choose Breathe, press Space or press X. The guide names the world and reports
+  **Guide on · Own world** or **Guide on · Over the theme**. The adjacent action names the
+  destination, **Use theme** or **Use world**. The arrows now change the breathing world.
+  End, Esc or B brings the dock back with **Guide off**. Ending a standalone practice from the
+  Hub is labelled **End practice**. A guided Sukha session keeps its own controls and end
+  confirmation.
+- **Try effects.** Choose Effects or press E. On a controller, move the left stick once to
+  highlight Effects, then press A. Tab or the stick walks the tray. Play all folds it away and
+  leaves Previous, the position, Next and a labelled Stop. Stop stays available after the
+  caption fades. An open guide asks you to end it first if you try E.
+- **Controls.** The top-left button, / or Y opens a card above the active surface. The Hub
+  and standalone guide have their own route to the same card. The card stays until dismissed.
+  Its Close button stays in reach when the list scrolls. A key, controller press or pointer
+  change updates the prompts, even with a controller already connected. Settings › Controls
+  › Serenity changes the keycaps wherever those actions are shown. Keyboard and gamepad have
+  separate Serenity sections. The phone card also describes tapping and swiping.
 
-**The world caption** (top centre, `src/ui/serenity-mode/serenity-world-bar.js`):
-
-```
-                    ■ NATURE · 7 OF 10
-        ‹              Crystal Cave               ›
-                     ♪ Crystal Cave
-                   ▪▪▪▪▪▪█▪▪▪
-
-   [ ◌ DRIFT · WITH THE MUSIC ]  [ ☾ REST OFF ]  [ ✦ EFFECTS ]      (the dock, bottom centre)
-```
-
-- It names the theme, its category and its place among yours, and the song; its arrows step
-  between the themes you have collected, in the Hub's order, the way the breathing guide's
-  arrows step between its worlds.
-- The strip under it is your collection at a glance, like the guide's breath: one cell per theme,
-  the one on screen lit. While the world drifts, that cell fills toward the next theme: with the
-  music, as the song plays; on a timer, by the clock (a compositor animation, restarted only when
-  it is shown).
-- What you can do sits along the bottom in the guide's tiles: Drift, Rest, Effects. A layer the
-  size of the screen holds both, but only its buttons take the pointer, so a press anywhere else
-  still touches the world.
-- It is there when you reach for it (pointer movement, a key, a press on it) and when something
-  changes (a theme or a song, by you or by drift, and the theme you arrive in); it leaves after a
-  few still seconds, with the cursor and the play rail. It never shows over the Hub, the breathing
-  guide or the rest veil. On a phone it sits below the play rail across the width; in a window
-  under 1200 px it steps below the rail while the rail unrolls its names on the first visits.
-- Browsing is instant and cheap: a press names the next theme at once and the switch waits
-  420 ms for the next press, so passing three themes builds only the one you stop on. While a
-  theme is being built its name breathes.
-- A theme you step to is your choice, as in the Hub: saved as the background in every mode.
-- With only one theme collected (every new profile) the arrows are dimmed and say where more
-  come from, instead of doing nothing.
-
-**Notices** are one line of words above the dock, with the theme's square, over a soft round
-shade, and name what happened ("Music 60%", "Drift · every 20 min", "Ocean Tide · Space to
-begin"); a newer one replaces an older one with its own full time.
-
-**First visits** (the first three) show one line of keycaps just above the dock for nine seconds,
-in the input you use (keyboard, controller or touch), once the mode's loading veil has gone.
-
-**The controls card** (`/`, Select) is a title card over the dimmed world: the eyebrow in the
-theme's light, "Serenity controls", the keys in two columns under hairline section names. A press
-anywhere, the key again, or ten seconds, and it is gone.
+The first three visits allow nine seconds to read the arrival after loading. Later visits
+allow 5.2 seconds. Movement wakes the controls for 3.2 seconds. New themes and songs briefly
+identify themselves. A Tab press from idle starts on Breathe. Tab and Shift+Tab stay on the
+current surface. Dialogs take precedence over the underlying shortcuts.
 
 ## Keys
 
-| Key | Action | Controller |
-|---|---|---|
-| ← → | Previous / next theme (in a practice: its breathing world, as before) | D-pad ← → (with the Hub closed) |
-| B | Random theme (kept as your choice) | L3 |
-| D | Drift on / off (at the last pace chosen) | the Hub's Themes tab |
-| E | The effects tray: every reaction the theme has to play (focus moves into it); closing it leaves what is playing to play on | — |
-| ↑ ↓ | Music volume (repeats while held) | LT / RT (one step every 60 ms) |
-| , . | Previous / next song | LB / RB |
-| M | Mute music | — |
-| Media keys | Play / pause, next / previous song (Media Session) | — |
-| Space, T | Breathing guide, next breathing world (with the guide closed it chooses the world it opens on) | X, D-pad ↑ ↓ |
-| H, F, /, Esc | Hub, full screen, all controls, back to the menu | Y, R3, Select |
-| — | Touch the world | A (with the Hub closed and no session) |
+These are the defaults. The game reads the player's current settings. The same buttons work
+by click or tap. The left stick enters the dock without displacing an existing shortcut.
 
-All keys are rebindable (Settings > Controls > Serenity on a keyboard). Shortcuts are bare keys:
-Ctrl, Alt or Meta with a key, and typing in a field, are left alone. Held keys repeat only for the
-volume. While the Hub is open it owns the keyboard (its arrows walk tabs and cards); only H, F
-and / reach the mode. While the rest veil is down any key or button only brings the world back.
+| Action | Keyboard | Controller |
+|---|---|---|
+| Reach the dock | Tab, then Enter to choose | Left stick, then A |
+| Show or dismiss Controls | / or ? | Y |
+| Start or end a practice | Space | X |
+| Previous or next theme, or breathing world during practice | ← / → | D-pad ← / → |
+| Choose a breathing world before starting, or cycle during practice | T for next | D-pad ↑ / ↓ |
+| Switch where you breathe | Tab to Use theme or Use world, Enter | A in the standalone guide |
+| Random theme, saved as a choice | B | L3 |
+| Drift at the last pace or switch it off | D | Choose Drift in dock or Hub |
+| Rest timer | Tab to Rest, Enter | Choose Rest in dock or Hub |
+| Open Effects | E | Left stick then A |
+| Move in a tray or dock | Tab / Shift+Tab | Left stick or D-pad |
+| Choose a button | Enter or Space on a focused button | A |
+| Close the top surface or stop a folded tour | Esc | B |
+| Open or close Serenity Hub | H | View |
+| Change Hub tabs | Q / E or arrows on tabs | LB / RB or D-pad on tabs |
+| Scroll the Hub or Controls | Page Up / Page Down | Right stick |
+| Change song outside the Hub | , / . | LB / RB |
+| Lower / raise music volume | ↓ / ↑ | LT / RT |
+| Mute | M | Hub › Music |
+| Full screen | F | R3 |
+| Pause and Settings | Tab to the Settings tile, Enter | Menu / Start |
+| Leave from the uncovered theme | Esc | Menu › Main menu |
+
+The Controls card consumes input first. Esc closes it and restores the underlying state.
+In the Hub, Esc first dismisses an open detail or clears search, then closes the Hub. Q and E
+belong to its tabs. X from the open Hub uses the Breathing tab’s Begin and End practice actions.
+In Effects, Esc closes the tray first. With the tray folded, Esc stops the
+tour. In the guide, Esc ends a practice. During Rest it only wakes the theme. Only the bare
+theme uses Esc to leave. Volume repeats while held. Browser modifiers and typed search text
+stay with their owners. Media Session supplies play, pause and song stepping where available.
+
+## Presentation
+
+A small square and eyebrow, an Unbounded title, a Manrope detail line and quiet tiles sit
+over shaded edges. The accent comes from each theme's artwork, with the category colour as
+a fallback. The collection strip lights the current theme and shows progress toward the next
+drift. Browsing previews the title immediately and waits 420 ms to build the last theme picked.
+A manual choice is saved as the background. A single collected theme has disabled arrows.
+
+The phone keeps four choices in two rows, even as the Drift or Rest wording changes. Controls
+stays separate so that it survives an open tray. The caption sits below the rail. On desktop
+an open tray moves the caption, notices and dock into the remaining width and leaves room for
+the rail above its contents. A new notice replaces the old one and gets its full time.
 
 ## Drift
 
@@ -102,7 +103,7 @@ same choices as pills a controller can reach (shown only in Serenity Mode). Save
   brings its song, so world and song travel as pairs.
 - **A timer**: the next theme from the shuffle deck, counted from the last change, so a theme you
   just chose gets its full time.
-- Drift holds while the theme is covered or you are choosing (the Hub, Settings, breathing in its
+- Drift holds while the theme is covered or you are choosing (the Hub, Settings, a tray or effect, breathing in its
   own world, a Sukha session, the rest veil) and keeps the time it had left. Breathing over the
   theme does not hold it. Drift's own changes are not saved as your background.
 
@@ -135,11 +136,10 @@ practice of your own:
   still, eased over two seconds of the theme's clock in and out. Reduced motion leaves the camera
   still, as before.
 
-Choose it with the guide's own **Over the theme** / **Own world** button (top right, beside the
-arrows) or the Breathing tab's **Over the theme** switch; saved as `breathingOverTheme`. A Sukha
-session always breathes in its worlds. A world parked behind the veil gives its GPU device back
-after 45 s. Drift and the theme arrows keep working while you breathe over the theme (← → change
-the breathing world, as in the guide).
+The guide's placement button and the Breathing tab's **Over the theme** switch share
+`breathingOverTheme`. A Sukha session always uses its worlds. A world parked behind the veil
+gives its GPU device back after 45 seconds. Drift can continue over the theme. The guide owns
+the arrows in either place.
 
 ## Touching the world
 
@@ -160,16 +160,16 @@ along the bottom on a phone); while it is open the caption, the dock and the not
 the rest of the screen:
 
 ```
-■ EFFECTS                                 [ PLAY ALL ]  [ × ]
+■ EFFECTS                      [ REPEAT ] [ PLAY ALL ]  [ × ]
 Forest
 What it does when you play
 Pieces       [Lock] [Hard drop]
 Line clears  [Single] [Double] [Triple] [Quad]
 Cascades     [3 waves] [6 waves] [10 waves]
-Chains       [Combo ×5] [Back-to-back]
-Moments      [T-spin] [Perfect clear] [Level up]
+Chains       [Combo ×5] [Chain]
+Moments      [Twist] [Clean canvas] [Level up]
 Build-up     [Rush] [Fever]
-← → another theme · E hides
+← → theme · E Esc close
 ```
 
 - **Press an effect** and the theme on screen plays it; the button stays lit while it runs and
@@ -187,13 +187,13 @@ Build-up     [Rush] [Fever]
   whole screen, and the dock becomes the tour's (Drift and Rest step aside until it ends):
 
   ```
-          [ ⏮ ]  [ ✦ EFFECTS · 6 OF 16 ]  [ ⏭ ]  [ ■ ]
+          [ ⏮ ]  [ ✦ EFFECTS · 6 OF 16 ]  [ ⏭ ]  [ ■ STOP ]
   ```
 
   **Next** goes on at once (dimmed on the last effect). **Previous** works as a music player's
   does: within 2 s of an effect's start it goes back to the one before, later it plays this one
   again. Either ends what was playing, so nothing of a skipped effect arrives later. From the
-  keyboard the focus lands on Stop, and when the tour ends it is handed to the Effects tile
+  keyboard or a controller the focus lands on Stop, and when the tour ends it is handed to the Effects tile
   rather than lost. The dock's Stop, the tray's own (Play all reads Stop while it runs), any
   effect, or **Esc** ends the tour; Esc stops it before it can leave the mode. When it reaches
   the end a notice says "Every effect played".
@@ -220,7 +220,7 @@ Build-up     [Rush] [Fever]
   | Screen | Tray | Of the screen |
   |---|---|---|
   | Wider than 900 px and taller than 520 px | The right edge, over its own shade (a window too short for it scrolls the panel; its head is never cut off) | 480 px wide at most |
-  | A phone held upright (to 640 px wide) | A strip along the bottom: one line with the theme's name, Play all and ×, then two rows of effects that scroll sideways together, three groups to a row, fading at the edge where more wait | 172 of 844 px |
+  | A phone held upright (to 640 px wide) | A strip along the bottom: one line with the theme's name, Repeat, Play all and ×, then two rows of effects that scroll sideways together, three groups to a row, fading at the edge where more wait | 172 of 844 px |
   | A tablet held upright (641–900 px wide) | The strip, its groups wrapping onto the lines they need, centred; nothing scrolls | 220 of 1180 px |
   | A phone on its side (520 px tall or less) | The strip with one row of effects | 118 of 390 px |
 
@@ -237,28 +237,11 @@ Build-up     [Rush] [Fever]
 - For captures and scripts: `serenityBlocks.gameModeManager.getCurrentMode().playEffect('quad')`
   plays one effect (ids in `EFFECTS`), with or without the tray.
 
-Not here yet: a controller path into the tray (the pad's D-pad and A keep their theme and touch
-meanings), and the game's own sound effects with each effect.
-
-## What was wrong
-
-| Found | Now |
-|---|---|
-| Every controller shortcut (Y Hub, X breathing, LB/RB songs, LT/RT volume, A in the Hub) also fired a theme click effect: the mode polled buttons 0–7 every 100 ms with no check for the Hub or the guide, and twelve presses showed "Max Combo! Cooling down…" mid-Hub | No polling; A with nothing else to do is the one touch |
-| Pressing Settings in the play rail fired a theme effect (seen in a run) | Presses on controls never touch the world |
-| Volume from a controller jumped from 0 to about half (`musicVolume \|\| 0.5`) and swept 0 → 1 in under half a second | The real volume, one step every 60 ms, saved like the slider |
-| Keys fired on auto-repeat and with Ctrl/Alt (holding Space flickered the guide, Ctrl+F toggled full screen) | Bare keys; only the volume repeats |
-| B's random theme was not saved (the Hub's Random was) | Saved, as any choice |
-| B did nothing and said nothing with one collected theme | Says where more themes come from |
-| A second notice within two seconds was cut short by the first one's timer | Each notice gets its full time |
-| "Theme Changed" never said which theme | The bar names it, and its song |
-| The keyboard had no music controls | ↑ ↓ , . M and the media keys |
-| Clicks counted "3x / 6x / 9x Combo!" and cooled down with red rings | One soft ring; no scoring |
-| The screen could dim or sleep while you watched | Wake lock while the mode runs |
-| T with the guide closed said "Enable breathing guide first (Space)", whatever Space was bound to | Chooses the world the guide opens on, and says how to begin it with your key |
-| Nothing on screen named the theme or the keys; the idle screen gave no way in | The world bar and the first-visit hints |
-| Breathing was a hard cut away from the theme | Over the theme, with the camera breathing with you |
-| No way to drift between themes or rest | Drift and Rest |
+**Repeat** goes round again until stopped and is saved as `serenityEffectsRepeat`. Up from
+Lock reaches Play all. The D-pad and stick navigate groups and buttons while the tray is
+open. Back closes it and returns focus to Effects. Another Back releases dock navigation.
+A short fade finishes after the tray stops accepting input. Opening a standalone practice
+closes an open tray. The game sends the same visual events as before.
 
 ## Modules
 
@@ -266,17 +249,18 @@ meanings), and the game's own sound effects with each effect.
 |---|---|
 | `src/core/game-modes/SerenityMode.js` | Lifecycle and the key map; calls into the UI below. Lost its DOM work (notices, ripples, the old shortcuts overlay, button polling) and the combo state. |
 | `src/ui/serenity-mode/serenity-mode-ui.js` | Everything on screen and beside the theme, in one place: wires the modules below to the theme manager, the sound manager, the Hub and the guide. |
+| `serenity-controls.js` | Input prompts, binding labels and the modal Controls card. |
 | `serenity-world-bar.js`, `serenity-world-stepper.js` | The bar; stepping through your themes with the delay and the save. |
 | `serenity-drift.js`, `serenity-options.js` | Drift (timers injected); the choices and their words, shared with the Hub. |
 | `serenity-rest.js`, `serenity-rest-veil.js` | The rest clock; the dimming layer. |
-| `serenity-touch.js`, `serenity-notice.js` | Touching the world; notices and the first-visit hints. |
+| `serenity-touch.js`, `serenity-notice.js` | Touching the world, notices and arrival timing. |
 | `serenity-effects.js`, `serenity-effects-tray.js` | The theme effects as event scripts and their player (timers injected); the tray. |
 | `serenity-wake-lock.js`, `serenity-media-session.js` | Screen wake lock; media keys and system media controls. |
 | `src/ui/serenity-hub/serenity-drift-panel.js` | The Themes tab's Serenity Mode panel. |
 | `src/core/breath-signal.js` | The breath being followed: no DOM, no clock, no imports (boot-safe). |
 
-Styles: `public/styles/keystone-overlays.css` (bar, notices, hints, rest veil, ripple, effects tray),
-`breathing-guide.css` (over the theme), `keystone-hub.css` (the drift panel). Motion is opacity
+Styles: `public/styles/keystone-overlays.css` (bar, notices, rest veil, ripple, effects tray),
+`breathing-guide.css` (over the theme), `keystone-hub.css` (the drift panel and Controls). Motion is opacity
 and transform only, every piece has a reduced-motion path, no backdrop blur.
 
 Architecture fitness: `core-dom-globals` and `core-nondeterminism` went down (the DOM and the
@@ -284,7 +268,7 @@ clocks moved out of `src/core`).
 
 ## Tests
 
-`tests/unit/serenity-mode-keys.test.js` (the key map, rebinding, the Hub's keys, resting, the
+`tests/unit/serenity-mode-keys.test.js` (the key map, live binding labels, focus, card input, the Hub's keys, resting, the
 D-pad, waking from rest on a controller), `serenity-mode-drift.test.js` (drift paces and holds,
 the arrows' order, delay and save, the rest timer, touch rhythm), `camera-breath-signal.test.js`
 (the signal, the camera following and returning without a jump, holds, reduced motion),
@@ -296,65 +280,30 @@ emitters and the consumer-audit payload rules, effects standing on their own aga
 "every effect played" only at the end, and Play all's next and previous), and the updated
 `serenity-random-theme.test.js` / `serenity-breathing-session-input.test.js`.
 
-## Verification
+## December verification
 
-**The real game on SwiftShader** (WebGL2 backend, no GPU lock),
-`index.html?skipIntro=1&forceWebGL=1&unlockAll=1`, 1600×900 and 390×844, through a scratch
-Playwright driver, with no console errors or warnings: the bar on entry with the first-visit
-hints; ← naming "Theme 2 of 63 · Halcyon Apex" at once (the bar marked arriving) and the theme
-then built and shown, its song following; the volume and drift notices; the controls overlay
-with the new keys; the Hub's drift panel (desktop and phone); breathing in its own world, then
-over the theme from the guide's button (`isOverTheme` true, `isThemeCovered` false, the signal
-live); the rest veil part-way through its fade, and "Welcome back" at full brightness after a
-key. On the phone the bar sits below the play rail across the width.
+The December run passed 395 tests in 25 suites, including the mode keys, drift, effects,
+standalone guide, Sukha input, Hub, menu, loading, rail, pause and gamepad tests. Type checking,
+dependency boundaries, the production build and boot closure check passed.
 
-**The real game on the RTX 3070** (WebGPU, `nvidia ampere`; Electron under the shared GPU lock,
-`index.html?skipIntro=1&unlockAll=1`, 1600×900): the bar names Forest and its song on entry,
-beside the play rail's first-visit names and above the key hints; breathing over the theme keeps
-Forest on screen under the veil. Forest's camera, sampled every frame for 12 s at 130 fps while
-Heart Glow breathed (five in, five out): its pitch followed the published breath with
-**r = −0.9995** over the full 0..1 range, and the largest step between frames was 0.5 % of the
-breath's travel (no jump on arrival). That run also found a real fault, fixed here: the guide is
-created by deferred boot, so entering Serenity quickly left it unaware the mode allowed breathing
-over the theme; it now asks the page when it was not told.
+The [review](serenity-mode-review/README.md) pairs the original in-game captures with the
+revised surfaces and shows the alternative layouts tried in Forest. The baseline predates
+the concurrent breathing and voice-controls update. Its **End practice** wording and voice
+switches came from that update.
 
-**Theme effects on SwiftShader** (same URL, 1280×720 and 390×844 with touch, Forest and Aurora;
-SwiftShader in that container drew about one frame a second, so captures show an effect's early
-frames): the chip and E open the tray (E puts focus on Lock; Tab and Enter play the next one); the
-playing button lights; Forest's fireflies swarm on 6 and 10 waves and glow on Combo ×5; the bus
-carried PIECE_LOCK, LINE_CLEAR, COMBO and PERFECT_CLEAR in the scripted order to the theme's two
-listeners each; Esc closed the tray both with focus inside it and on the page, and only the next
-Esc opened Settings; no horizontal scroll on either size; no console errors or warnings besides
-SwiftShader's own driver notes. The phone pass found group labels running into the buttons, fixed
-before commit.
-
-**Effects, the second pass** (2026-10-23, after Olov asked for world-class UI and UX): the same
-scratch page at 1440×900, 1280×720, 820×1180, 390×844, 360×640 and 844×390 (touch where a
-device would have it), with no console errors or warnings and no sideways page scroll at any
-size. The audit before it found the panel cut off on a phone on its side (its head, Play all and
-× above the screen and unreachable: `justify-content: center` on an overflowing column) and
-squeezed to 228 px of content on a tablet held upright (the eyebrow ran into Play all); both
-now take the strip. Checked: Fever's line part-way through; the panel at 0.14 with the pointer
-away and back at 1 with "Mega cascade · ten waves" under the name on hover; the tour's dock on
-every size (one row on a phone); the keyboard from Play all to Stop, Next twice (3 of 16), Previous
-at once (back to 2) and after 2.3 s (2 again), Esc stopping and the focus landing on the Effects
-tile; a mouse press on Stop leaving the dock to sleep as before.
-
-**Effects out of the way** (2026-10-23, after Olov found the tray hid most of the theme while
-Play all ran, stopped everything when closed, and covered a phone screen): the real game on
-SwiftShader (`index.html?skipIntro=1&forceWebGL=1&unlockAll=1`, Forest, 1440×900 and 390×844 with
-touch) and a scratch page running the real `SerenityModeUi`, bar, tray and stylesheets over a
-still image (same sizes, at full frame rate), through a scratch Playwright driver, with no console
-errors: Play all folded the tray, the dock read "Effects · 6 of 16" with Stop beside it, and Esc
-stopped the tour and stayed in Serenity Mode; Fever pressed and the tray closed kept playing; from
-the keyboard, Enter on Play all left the focus on the dock's Stop; on the phone the tray measured
-172 px of 844 (it was up to 56 %), and notices stood on it. The same pass found notices on a phone
-wrapping after a word or two (a fixed box at `left: 50%` only had the right half of the screen
-to grow into); they now take their own width. SwiftShader in that container draws about a frame
-a second there, so its 1440 px captures lag the page's state; the scratch page shows the layout.
-
-Captures were taken in the session's scratch space and are not committed.
-
-Not measured: frame cost (nothing here adds GPU work; breathing over the theme removes the
-guide's second renderer), a physical phone, a real controller (the controller paths are covered
-by unit tests against the controller module).
+- Ran the game from the main menu in Chrome at 1600 × 900, 2560 × 1600 at 150% and a 390 × 844
+  mobile viewport. Used clean storage, repeat visits and a saved visit count above three.
+  Some runs used `unlockAll=1` for collection navigation, long names and contrast checks.
+  Used browser key, mouse and touch events and an injected standard gamepad through the
+  running game's normal input poller.
+- Checked the menu, loading, first and returning arrival, idle and wake, guide and both
+  placements, Hub tabs, Controls, Effects, individual reactions, Play all, Stop, Drift, Rest,
+  Settings and the return to the menu. Tried rebindings on both keyboard and controller.
+  Compared Forest, Grainfields, Himalayan Peak, Halcyon Apex and Cosmic Noir.
+- Triggered the end of the Rest countdown in the driver and let the actual 45-second fade run.
+  Checked touch after the fade and mouse, keyboard and controller during it. Long countdowns,
+  drift deadlines and the effect event sequences are covered in unit tests. The walkthrough
+  sampled the tour and its controls.
+- No physical phone or controller was used. Browser sound was muted. Chrome reported a blocked
+  autoplay attempt before interaction. Playback time advanced in Serenity after entry.
+  Listening quality, real screen sleep and platform media keys were outside this check.
