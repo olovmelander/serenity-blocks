@@ -732,8 +732,9 @@ then as icons. (The kept copy's read, 0.035 s of the page's thread, was tried
 in a worker and gives nothing: it falls where the page waits for the renderer's device.)
 Before step 7: the frame times of steps 1 to 5 were read unfocused too. The travel and the
 map's GPU time along the path were read again focused on 12-12 (§14: the same two stretches
-are over 2.5 ms, at 2.6-3.0 ms, with nothing added since the audit, and the travel has no gap
-over 20 ms); the orbs' entries and returns are still to be read again.**
+are over 2.5 ms, at 2.6-3.0 ms, with nothing added since the audit; the scene pass is all but
+0.1 ms of it; the travel has no gap over 20 ms); the orbs' entries and returns are still to be
+read again.**
 
 **7. The map's heaviest ground, to 400 fps' worth on High.** Two stretches are over 2.5 ms a frame and
 they are of different kinds (§8). Chapters 3 and 4 (0.16-0.34 of the path, 2.2-2.8 ms) draw 1.8
@@ -5008,10 +5009,55 @@ without the queries has 0.22 % of its frames late and none over 11.4 ms: inside 
 proposed for the map in travel (under 0.5 % late, no gap over 20 ms). It is one travel, the
 first read focused, and not yet a claim about every travel.
 
+**Split by pass** (`l74-gpu-passes-1` and `-2`: the same travel twice more, with a copy of the
+probe, `ody-feel26.mjs`, that keeps every pass's time for each second of the travel; read with
+`node tools/session-1211/gpu-passes.mjs runs/l74-gpu-passes-1 runs/l74-gpu-passes-2`; no console
+line flagged). GPU ms a frame:
+
+| Path | The frame | The scene pass | The output pass | The bloom chain | Draws | Triangles |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0.00 | 0.52 | 0.42 | 0.06 | 0.04 | 53 | 283,907 |
+| 0.04 | 0.66 | 0.74 | 0.06 | 0.04 | 60 | 691,763 |
+| 0.08 | 0.59 | 0.70 | 0.06 | 0.04 | 40 | 833,146 |
+| 0.12 | 1.54 | 1.40 | 0.06 | 0.04 | 78 | 1,340,723 |
+| 0.16 | 2.16 | 2.03 | 0.06 | 0.05 | 106 | 1,840,761 |
+| 0.20 | 2.85 | 2.76 | 0.06 | 0.04 | 107 | 1,849,554 |
+| 0.24 | 3.01 | 2.88 | 0.07 | 0.04 | 105 | 1,867,039 |
+| 0.28 | 2.65 | 2.59 | 0.06 | 0.04 | 95 | 1,831,925 |
+| 0.32 | 2.06 | 2.01 | 0.06 | 0.04 | 89 | 1,804,382 |
+| 0.36 | 1.05 | 0.98 | 0.06 | 0.04 | 79 | 1,808,146 |
+| 0.40 | 1.08 | 0.98 | 0.06 | 0.04 | 65 | 1,623,381 |
+| 0.44 | 1.08 | 0.98 | 0.06 | 0.04 | 56 | 1,337,182 |
+| 0.48 | 1.34 | 1.25 | 0.06 | 0.04 | 52 | 1,271,057 |
+| 0.52 | 1.51 | 1.44 | 0.06 | 0.04 | 46 | 1,173,369 |
+| 0.56 | 1.44 | 1.34 | 0.06 | 0.04 | 44 | 982,133 |
+| 0.60 | 1.54 | 1.44 | 0.06 | 0.04 | 41 | 916,619 |
+| 0.64 | 2.92 | 2.79 | 0.07 | 0.05 | 41 | 896,969 |
+| 0.68 | 2.69 | 2.54 | 0.07 | 0.05 | 34 | 841,031 |
+| 0.72 | 1.61 | 1.40 | 0.06 | 0.04 | 30 | 295,539 |
+| 0.76 | 1.31 | 1.19 | 0.07 | 0.04 | 34 | 293,078 |
+| 0.80 | 0.85 | 0.72 | 0.07 | 0.04 | 34 | 267,879 |
+| 0.84 | 0.75 | 0.64 | 0.07 | 0.05 | 41 | 283,929 |
+| 0.88 | 1.34 | 1.21 | 0.07 | 0.04 | 31 | 216,395 |
+| 0.92 | 0.98 | 0.74 | 0.10 | 0.05 | 24 | 177,029 |
+
+The scene pass is the whole of it: 2.76-2.88 ms of the frame's 2.85-3.01 in chapters 3 and 4,
+and 2.54-2.79 of 2.69-2.92 at the seam of chapters 5 and 6. The output pass is 0.06-0.10 ms and
+the bloom chain 0.04-0.05 ms on the whole path. (The GPU's clock ticks every 0.066 ms here,
+and each pass of the bloom chain was read in fewer than one frame in ten: a pass shorter than a
+tick reads zero in most frames. A short pass is priced here as its reading times the share of
+frames it was read in. The frame is the median second of a stretch and a pass the mean of its
+seconds, so the first rows, where the travel gathers speed, do not add up.) So the split by
+pass that step 7 begins with is made, and it points inside the scene: there is nothing to win
+in the post chain, and the next cut is by object, what is drawn on those two stretches and
+what a frame costs with each left out, which no pass boundary shows.
+
 **To read it again:** `bash tools/session-1211/queue-b1-a45.sh <prefix> <build> <profile>`,
 then from the bench folder `node tools/ody-path2.mjs --warm=runs/<a travel> --gpu=runs/<gpu
 run> --gpu2=runs/<gpu run>` (it wants a `--warm` run: any travel will do) and `node
-tools/ody-digest.mjs runs/<run>` for the frames. The audit's build: `git checkout --detach
+tools/ody-digest.mjs runs/<run>` for the frames. By pass: the same travel with
+`PROBE=ody-feel26.mjs` before `bash tools/queue-b1.sh <build> <profile> <run> --gpu=1 …`, then
+`gpu-passes.mjs`. The audit's build: `git checkout --detach
 96002ac88`, the usual build to `builds/ody-audit`, and one launch to settle a new profile
 before its travels.
 
