@@ -80,6 +80,12 @@ describe('pause plate: what it says', () => {
         expect(pauseCopy({ context: 'pause', modeId: 'odyssey', orb: { id: 4, name: 'Still Water' } })).toEqual({
             eyebrow: 'Odyssey', title: 'Paused', note: 'Orb 4 · Still Water waits where you left it.', resume: 'Resume',
         });
+        expect(pauseCopy({ context: 'pause', modeId: 'serenity' })).toEqual({
+            eyebrow: 'Serenity',
+            title: 'Paused',
+            note: 'Change keys and buttons in Settings › Controls › Serenity.',
+            resume: 'Resume',
+        });
         expect(pauseCopy({ context: 'pause', modeId: 'online-multiplayer' })).toEqual({
             eyebrow: 'Online Versus',
             title: 'Match in progress',

@@ -491,7 +491,7 @@ export class SerenityHub {
                 // Hub owns this keypress; do not let one action both close the
                 // panel and stop/deactivate the current game mode.
                 e.stopImmediatePropagation();
-                if (!this.closeActiveCollectionDetails()) this.hide();
+                if (!e.repeat && !this.closeActiveCollectionDetails()) this.hide();
             } else if (this.isOpen && !this.sessionsTab?.flowOpen && hubTabKey(e)) {
                 // Q and E switch tabs from anywhere in the Hub, as in Settings and Records. The
                 // Hub's keys win: over Serenity Mode, E does not also open the effects tray.
@@ -1098,7 +1098,18 @@ export class SerenityHub {
             },
 
             // Quick actions (work even when hub is closed)
-            toggleBreathing: () => this.serenityMode._toggleBreathingIndicator(),
+            toggleBreathing: () => {
+                const guide = window.breathingIndicator;
+                if (!this.isOpen || !this.serenityMode.ui || guide?.isExternallyControlled) {
+                    this.serenityMode._toggleBreathingIndicator();
+                    return;
+                }
+                // Follow the same selection and safety checks as Begin. A practice should
+                // never start invisibly behind Themes, Music or the session library.
+                this.switchTab('breathing');
+                this.breathingTab?.toggleBreathingGuide(!guide?.isActive);
+                if (this.isOpen) this.activeTabButton()?.focus({ preventScroll: true });
+            },
             nextBreathingTechnique: () => this.serenityMode._cycleBreathingTechnique?.(1),
             previousBreathingTechnique: () => this.serenityMode._cycleBreathingTechnique?.(-1),
             randomTheme: () => {

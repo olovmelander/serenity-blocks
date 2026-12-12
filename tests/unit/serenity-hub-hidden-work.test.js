@@ -307,6 +307,32 @@ describe('theme picker bounded work', () => {
     });
 });
 
+it('routes the controller through the visible Breathing tab when the Hub covers the theme', () => {
+    const hub = Object.create(SerenityHub.prototype);
+    const toggleBreathingGuide = vi.fn();
+    const focus = vi.fn();
+    const toggle = vi.fn();
+    hub.isOpen = true;
+    hub.serenityMode = {
+        ui: {},
+        deps: { gamepadController: { enableSerenityMode: vi.fn() } },
+        _toggleBreathingIndicator: toggle,
+    };
+    hub.activeTabButton = () => ({ focus });
+    hub.switchTab = vi.fn(() => { hub.breathingTab = { toggleBreathingGuide }; });
+    hub.setupGamepadIntegration();
+    window.breathingIndicator = { isActive: false };
+    hub.gamepadCallbacks.toggleBreathing();
+    expect(hub.switchTab).toHaveBeenCalledWith('breathing');
+    expect(toggleBreathingGuide).toHaveBeenCalledWith(true);
+    expect(focus).toHaveBeenCalledOnce();
+    expect(toggle).not.toHaveBeenCalled();
+    window.breathingIndicator.isExternallyControlled = true;
+    hub.gamepadCallbacks.toggleBreathing();
+    expect(toggleBreathingGuide).toHaveBeenCalledOnce();
+    expect(toggle).toHaveBeenCalledOnce();
+});
+
 it('destroys owned SessionsTab and session manager with the Hub', () => {
     const hub = Object.create(SerenityHub.prototype);
     Object.assign(hub, {

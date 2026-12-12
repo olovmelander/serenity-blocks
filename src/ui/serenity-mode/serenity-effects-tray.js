@@ -180,6 +180,7 @@ export class SerenityEffectsTray {
             if (document.getElementById('settings-modal')?.classList.contains('visible')) return;
             event.preventDefault();
             event.stopImmediatePropagation();
+            if (event.repeat) return;
             if (this.isOpen) this.onClose();
             else this.onStop();
         }, { signal, capture: true });

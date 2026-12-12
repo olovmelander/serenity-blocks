@@ -299,6 +299,9 @@ export class BreathingGuide {
         // Where you breathe: in the world, or over the theme you were watching (Serenity Mode).
         this.helpButton = button('controls', 'Serenity controls', 'Controls');
         this.helpButton.setAttribute('aria-haspopup', 'dialog');
+        this.helpCap = el('kbd', 'sb-kbd');
+        this.helpCap.setAttribute('aria-hidden', 'true');
+        this.helpButton.append(this.helpCap);
         this.placeButton = button('place', 'Breathe over the theme', '');
         this.placeLabel = el('span', '', 'Use theme');
         this.placeCap = padcap('A');
@@ -361,6 +364,8 @@ export class BreathingGuide {
         );
         this.root.addEventListener('click', (event) => {
             const action = event.target.closest?.('[data-action]')?.dataset.action;
+            // Give Space back to the mode after a pointer press in a standalone practice.
+            if (event.detail > 0 && !this.isExternallyControlled) event.target.closest?.('button')?.blur();
             if (action) this._act(action);
             else if (this._canBreathe()) this._act('breathe');
         });

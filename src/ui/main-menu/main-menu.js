@@ -91,7 +91,7 @@ const MODES = {
         title: 'Serenity',
         art: { file: 'serenity' },
         wordmark: { file: 'serenity' },
-        lede: 'Watch a theme fill the screen and drift with its music. Breathe with a guide, or try the theme’s effects. There’s nothing to play.',
+        lede: 'Nothing to play. Watch the themes drift with their music, breathe with a guide, or try a theme’s effects.',
         action: 'Enter Serenity',
     },
     sukha: {

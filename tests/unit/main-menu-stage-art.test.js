@@ -68,6 +68,7 @@ describe('the Serenity stage', () => {
     it('says what the mode is: nothing to play, no blocks falling', () => {
         const { lede, eyebrow } = MAIN_MENU_MODES.serenity;
         expect(lede).toMatch(/^Nothing to play/);
+        expect(lede).toMatch(/watch.*music.*breathe.*effects/i);
         expect(lede).not.toMatch(/blocks fall|score/i);
         expect(eyebrow).toBe('Breathe · Worlds and music');
     });

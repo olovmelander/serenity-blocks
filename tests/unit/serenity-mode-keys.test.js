@@ -2,13 +2,13 @@ import {
     afterEach, beforeEach, describe, expect, it, vi,
 } from 'vitest';
 
-vi.mock('../../src/themes/base-theme.js', () => ({ setGlobalRenderScale: vi.fn() }));
-vi.mock('../../src/ui/serenity-hub/SerenityHub.js', () => ({ SerenityHub: class {} }));
-
 import { SerenityMode } from '../../src/core/game-modes/SerenityMode.js';
 import { controlSections, serenityPrompts } from '../../src/ui/serenity-mode/serenity-controls.js';
 import { SerenityModeUi } from '../../src/ui/serenity-mode/serenity-mode-ui.js';
 import { GamepadController } from '../../src/ui/gamepad-controller.js';
+
+vi.mock('../../src/themes/base-theme.js', () => ({ setGlobalRenderScale: vi.fn() }));
+vi.mock('../../src/ui/serenity-hub/SerenityHub.js', () => ({ SerenityHub: class {} }));
 
 /**
  * Serenity Mode's keys: ← → change the theme (or, in a practice, its breathing world), ↑ ↓ the
@@ -327,6 +327,21 @@ describe('Serenity prompts and focus', () => {
             vi.clearAllTimers();
             vi.useRealTimers();
         }
+    });
+
+    it('keeps the same column when moving between rows of the phone dock', () => {
+        const view = new SerenityModeUi(mode);
+        const tile = (offsetTop) => ({ offsetTop, focus: vi.fn() });
+        const buttons = [tile(0), tile(0), tile(53), tile(53)];
+        view.bar = { dock: { querySelectorAll: () => buttons }, effectsChip: buttons[1], announce: vi.fn() };
+        view.movePad('right');
+        expect(buttons[1].focus).toHaveBeenCalledOnce();
+        document.activeElement = buttons[1];
+        view.movePad('down');
+        expect(buttons[3].focus).toHaveBeenCalledOnce();
+        document.activeElement = buttons[2];
+        view.movePad('up');
+        expect(buttons[0].focus).toHaveBeenCalledOnce();
     });
 
     it('enters the dock on Tab and keeps Tab in a standalone guide', () => {

@@ -812,7 +812,6 @@ export class SerenityMode extends BaseGameMode {
         // Toggle based on actual state, not settings
         if (indicator?.isActive) {
             this._hideBreathingIndicator();
-            this._showNotification('Breathing guide off');
             // Update settings
             this.deps.settingsManager.update({ breathingGuideEnabled: false });
         } else {

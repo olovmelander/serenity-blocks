@@ -16,11 +16,15 @@ export function serenityPrompts(deps, input = getInputMode()) {
         if (touch) return '';
         return controller ? button(action) : key(action);
     };
-    return { keys, key, button, cap, controller, touch };
+    return {
+        keys, key, button, cap, controller, touch,
+    };
 }
 
 /** A controller keeps its shortcuts until the stick enters the dock. Inside, it walks the tiles. */
-export function controlSections({ key, button, controller, touch }) {
+export function controlSections({
+    key, button, controller, touch,
+}) {
     const choose = controller ? button('confirmSelection') : 'Enter';
     const back = controller ? button('closeHub') : 'Esc';
     const step = controller ? [button('navigateLeft'), button('navigateRight')] : [key('previousTheme'), key('nextTheme')];
@@ -79,6 +83,8 @@ function element(tag, className, text) {
 export class SerenityControls {
     constructor(mode) {
         this.mode = mode;
+        // A quick second press may land while the previous card is fading out.
+        document.querySelector('#gamepad-hints-overlay:not([open])')?.remove();
         this.root = element('dialog', 'gamepad-hints serenity-hub');
         this.root.id = 'gamepad-hints-overlay';
         this.root.setAttribute('aria-label', 'Serenity controls');
@@ -116,15 +122,24 @@ export class SerenityControls {
 
     render() {
         const prompts = serenityPrompts(this.mode.deps);
-        const { touch, controller, cap, button } = prompts;
+        const {
+            touch, controller, cap, button,
+        } = prompts;
         this.closeButton.replaceChildren('Close');
         if (!touch) this.closeButton.append(element('kbd', 'sb-kbd', controller ? button('closeHub') : 'Esc'));
         const header = element('header', 'hint-head');
         const label = controller ? 'Controller' : 'Keyboard';
-        header.append(element('p', 'sb-eyebrow', touch ? 'Touch and keyboard' : label),
-            element('h2', 'hint-heading', 'Serenity controls'));
-        if (touch) header.append(element('p', 'hint-touch',
-            'Tap to show the dock. Swipe to change themes. Tap Breathe for the guide or Effects to try a reaction.'));
+        header.append(
+            element('p', 'sb-eyebrow', touch ? 'Touch and keyboard' : label),
+            element('h2', 'hint-heading', 'Serenity controls'),
+        );
+        if (touch) {
+            header.append(element(
+                'p',
+                'hint-touch',
+                'Tap to show the dock. Swipe to change themes. Tap Breathe for the guide or Effects to try a reaction.',
+            ));
+        }
         this.content.replaceChildren(header);
         for (const [title, rows] of controlSections(prompts)) {
             const section = element('section', 'hint-section');
@@ -149,7 +164,12 @@ export class SerenityControls {
         this.abort.abort();
         this.root.classList.remove('visible');
         this.root.close();
-        this.root.remove();
+        this.root.inert = true;
+        this.root.removeAttribute('data-blocks-settings');
+        // Release input and restore focus immediately, then finish the visual exit.
+        const closed = this.root;
+        Promise.allSettled(closed.getAnimations().map((animation) => animation.finished))
+            .then(() => closed.remove());
         this.mode.ui?.bar?.announce();
     }
 }

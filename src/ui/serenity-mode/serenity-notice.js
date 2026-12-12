@@ -8,7 +8,7 @@
 import { csIcon } from '../components/cosmic-icons.js';
 
 const NOTICE_MS = 2200;
-/** How many visits to Serenity Mode show the key hints, and for how long. */
+/** How many visits give the dock extra reading time, and for how long. */
 export const HINT_VISITS = 3;
 export const HINT_MS = 9000;
 const HINT_STORE = 'serenity.serenityMode.hints';

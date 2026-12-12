@@ -166,8 +166,15 @@ export class SerenityWorldBar {
         this.stopChip.append(el('span', 'serenity-world__stop', 'Stop'));
         const dock = el('nav', 'serenity-world__dock');
         dock.setAttribute('aria-label', 'Serenity');
-        dock.append(this.breatheChip, this.prevChip, this.effectsChip, this.nextChip, this.stopChip,
-            this.driftChip, this.restChip);
+        dock.append(
+            this.breatheChip,
+            this.prevChip,
+            this.effectsChip,
+            this.nextChip,
+            this.stopChip,
+            this.driftChip,
+            this.restChip,
+        );
         const actions = el('div', 'serenity-world__actions');
         actions.append(this.hint, dock);
         this.dock = dock;
@@ -175,6 +182,9 @@ export class SerenityWorldBar {
 
         const { signal } = this.abort;
         root.addEventListener('click', (event) => {
+            // Release pointer focus before a dialog remembers its opener or Stop hands
+            // focus to Effects. Keyboard and controller activations keep their return path.
+            if (event.detail > 0) event.target.closest('button')?.blur();
             const step = event.target.closest?.('[data-step]');
             const kind = event.target.closest?.('[data-chip]')?.dataset.chip;
             if (step) this.onStep(Number(step.dataset.step));
@@ -186,8 +196,6 @@ export class SerenityWorldBar {
             else if (kind === 'stop') this.onStopEffects();
             else if (kind === 'prev' || kind === 'next') this.onSkipEffects(kind === 'prev' ? -1 : 1);
             else return;
-            // A pointer click must not pin the whole dock through :focus-within.
-            if (event.detail > 0) event.target.closest('button')?.blur();
             this.wake();
         }, { signal });
         // A press on a button must not also reach Serenity's own Space / Enter shortcuts.
@@ -262,9 +270,10 @@ export class SerenityWorldBar {
         if (handBack) {
             this.announce();
             this.effectsChip.focus({ preventScroll: true });
+        } else if (onNext && this.nextChip.disabled) {
+            // Next dims on the last effect. Move the focus to Stop.
+            this.stopChip.focus({ preventScroll: true });
         }
-        // Next dims on the last effect: a keyboard on it moves on to Stop.
-        else if (onNext && this.nextChip.disabled) this.stopChip.focus({ preventScroll: true });
         this.root.classList.toggle('is-alone', alone);
         this.root.classList.toggle('is-arriving', Boolean(state.arriving));
         this.prev.disabled = alone;
@@ -272,7 +281,9 @@ export class SerenityWorldBar {
     }
 
     /** Keep the labels beside their actions on every visit, including after a rebind. */
-    setPrompts({ breathe, effects, drift, controls, watch, previous, next }) {
+    setPrompts({
+        breathe, effects, drift, controls, watch, previous, next,
+    }) {
         for (const [button, label] of [[this.breatheChip, breathe], [this.effectsChip, effects],
             [this.driftChip, drift], [this.controlsChip, controls]]) {
             const cap = this.caps.get(button);

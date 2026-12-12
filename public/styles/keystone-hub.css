@@ -1844,6 +1844,7 @@ body.custom-cursor-active.serenity-volume-dragging * {
 }
 
 #gamepad-hints-overlay.gamepad-hints.visible { opacity: 1; }
+#gamepad-hints-overlay.gamepad-hints:not([open]) { pointer-events: none; transition-duration: 0.24s; }
 
 #gamepad-hints-overlay::backdrop { background: transparent; }
 #gamepad-hints-overlay .hint-content { display: grid; justify-items: center; }

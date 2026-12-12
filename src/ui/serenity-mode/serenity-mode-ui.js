@@ -1,7 +1,7 @@
 /**
  * Everything Serenity Mode puts on screen and keeps running beside the theme, in one place:
  * the world bar and its arrows, Drift, the rest timer and its veil, touching the world, the
- * effects tray, short notices, the first-visit key hints, the screen wake lock and the media
+ * effects tray, short notices, input prompts, the screen wake lock and the media
  * keys.
  *
  * SerenityMode (src/core/game-modes/SerenityMode.js) owns the lifecycle and the key map and
@@ -184,8 +184,8 @@ export class SerenityModeUi {
     }
 
     /**
-     * Once the mode's loading veil has gone, name the world you arrived in, and on the first
-     * visits show the keys.
+     * Name the world and show its controls once the loading veil is gone.
+     * Allow more reading time on the first three visits.
      */
     _whenWorldShows(tries) {
         this.hintTimer = setTimeout(() => {
@@ -260,7 +260,11 @@ export class SerenityModeUi {
         on(window, 'keydown', (event) => this.navigateKeyboard(event));
         on(window, 'serenityHubVisibilityChange', () => this.syncCover());
         on(window, 'serenityControlsRequested', () => this.mode.serenityHub?.toggleButtonHints());
-        on(window, 'breathingGuideChange', () => this.syncCover());
+        on(window, 'breathingGuideChange', ({ detail }) => {
+            this.syncCover();
+            if (detail?.active === false && !detail.session && this.worldVisible
+                && !document.querySelector('#settings-modal.visible')) showSerenityNotice('Guide off');
+        });
         on(window, 'breathingPresentationChange', () => this.syncCover());
     }
 
@@ -313,7 +317,6 @@ export class SerenityModeUi {
         // Breathing over the theme leaves the world to drift; its own world or a session covers it.
         if (guideActive && (!guide.isOverTheme || guide.isExternallyControlled)) this.drift.hold('breathing');
         else this.drift.release('breathing');
-
     }
 
     /** @param {{announce?: boolean}} [options] */
@@ -443,7 +446,10 @@ export class SerenityModeUi {
         const { dock, effectsChip, stopChip } = this.bar;
         const buttons = [...dock.querySelectorAll('button:not([hidden]):not(:disabled)')];
         const i = buttons.indexOf(document.activeElement);
-        const delta = direction === 'left' || direction === 'up' ? -1 : 1;
+        // The same four choices form a 2 × 2 grid on a phone. Preserve the column.
+        const vertical = direction === 'up' || direction === 'down';
+        const rows = !this.effectsTour && buttons.length === 4 && buttons[2].offsetTop !== buttons[0].offsetTop;
+        const delta = (direction === 'left' || direction === 'up' ? -1 : 1) * (vertical && rows ? 2 : 1);
         const first = this.effectsTour ? stopChip : effectsChip;
         const target = i < 0 ? first : buttons[(i + delta + buttons.length) % buttons.length];
         this.bar.announce();
@@ -521,6 +527,7 @@ export class SerenityModeUi {
     stopEffects() {
         if (!this.effects) return;
         this.effects.stop();
+        this.bar?.announce();
         hideSerenityNotice();
     }
 
@@ -769,11 +776,17 @@ export class SerenityModeUi {
     updatePrompts() {
         const input = getInputMode();
         const prompts = serenityPrompts(this.deps, input);
-        const { controller, touch, button, cap } = prompts;
+        const {
+            controller, touch, button, cap,
+        } = prompts;
         this.effectsTray?.setPrompts(prompts);
         if (this.hubOpen) this.mode.serenityHub.updatePrompts();
-        const guide = this.guide;
+        const { guide } = this;
         if (guide?.isActive && !guide.isExternallyControlled) {
+            if (guide.helpCap) {
+                guide.helpCap.textContent = cap('toggleControlHints');
+                guide.helpCap.hidden = touch;
+            }
             if (guide.placeCap) guide.placeCap.textContent = button('confirmSelection');
             if (guide.endPadCap) guide.endPadCap.textContent = button('closeHub');
         }
