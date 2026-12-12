@@ -30,15 +30,15 @@
       "about": "Spoken as a Sukha session begins: what it is, what you'll do, and any safety note.",
       "delivery": "welcome",
       "lines": [
-        { "id": "first_intro", "text": "Welcome to Sukha First Breath. A few quiet minutes to meet the breathing worlds... There's nothing to get right... just follow the light, and my voice." },
-        { "id": "tide_intro", "text": "Welcome to Sukha Tide. Five minutes of breathing with the sea... in through the nose as the wave comes in... and out as it slides away." },
-        { "id": "roots_intro", "text": "Welcome to Sukha Roots. Five minutes under the old trees... a breath in, a moment of rest... and a long breath out, down into the ground." },
-        { "id": "unwind_intro", "text": "Welcome to Sukha Unwind. Five minutes to let the day go... the breath out grows longer, the lights grow slower... as the evening settles." },
-        { "id": "sunrise_intro", "text": "Welcome to Sukha Sunrise. Four minutes for the start of the day... lively breaths through the nose, light and never forced... then a steady close." },
-        { "id": "rest_intro", "text": "Welcome to Sukha Nightfall, a slow practice for the end of the day. Step by step, we'll learn the four-seven-eight breath... and drift among the stars between rounds. If a hold ever feels like too much... simply breathe." },
-        { "id": "flow_intro", "text": "Welcome to Sukha Mandala, the geometry of breath. A square... a triangle... and a wider square. After each one the counting stops... and you keep the shape on your own." },
-        { "id": "base_intro", "text": "Welcome to Sukha Homecoming. Three rounds of steady breathing through the nose, each ending in a quiet hold that is over the moment you breathe in. Sit or lie down... and never practise this in water, or while driving." },
-        { "id": "elixir_intro", "text": "Welcome to Sukha Phoenix, the most active practice. Three rounds of strong breathing through the mouth, each ending in a hold you end yourself. Sit or lie down, never in water or while driving... and if you feel dizzy or tingling, slow down or pause." }
+        { "id": "first_intro", "text": "Welcome to Sukha First Breath... For now, breathe just as you are. I'll show you three rhythms... and you can join in when you're ready." },
+        { "id": "tide_intro", "text": "Welcome to Sukha Tide... Picture the line where the sea meets the sand. We'll follow that line together... for a few minutes." },
+        { "id": "roots_intro", "text": "Welcome to Sukha Roots... Here beneath the trees, we'll take our time... leaving a little space between breaths." },
+        { "id": "unwind_intro", "text": "Welcome to Sukha Unwind... Let the day grow quiet. With each round, we'll give the breath a little longer to leave." },
+        { "id": "sunrise_intro", "text": "Welcome to Sukha Sunrise... We'll start gently, then pick up the pace for a minute. Keep the breath light... and take a break whenever you need one." },
+        { "id": "rest_intro", "text": "Welcome to Sukha Nightfall... We'll ease into the four, seven, eight rhythm, one step at a time. You can shorten any hold... or skip it altogether." },
+        { "id": "flow_intro", "text": "Welcome to Sukha Mandala... We'll trace a square, then a triangle... then a wider square. Each time, I'll step back and let you carry the rhythm." },
+        { "id": "base_intro", "text": "Welcome to Sukha Homecoming... Sit or lie down, away from water. Never practise while driving. Three rounds through the nose... each with a pause you can end at any time." },
+        { "id": "elixir_intro", "text": "Welcome to Sukha Phoenix... Sit or lie down, away from water. Never practise while driving. We'll do three rounds of connected mouth breathing. If you feel dizzy or notice tingling... stop and breathe normally." }
       ]
     },
     {
@@ -46,11 +46,11 @@
       "about": "Sukha First Breath: the four starter worlds, a taste of each. Same words as the stage text.",
       "delivery": "guide",
       "lines": [
-        { "id": "grounding_intro", "text": "Sit comfortably... let your shoulders drop... and breathe through your nose, at whatever pace feels easy." },
-        { "id": "r1_active", "text": "This is the Heart Glow rhythm... five in... and five out... as the lotus opens... and folds." },
-        { "id": "r2_active", "text": "Now a gentle square... in for four... a soft pause... out for four... and a soft pause." },
-        { "id": "r3_active", "text": "And now... in for four... and a long, slow breath out... as the moon-path narrows." },
-        { "id": "integration", "delivery": "still", "text": "Breathe however you like... and notice how you feel." }
+        { "id": "grounding_intro", "text": "Feel the weight of your hands... Let your shoulders drop. There's nothing to get right here." },
+        { "id": "r1_active", "text": "Follow the lotus... Five counts as it opens, and five as it folds." },
+        { "id": "r2_active", "text": "Trace a gentle square... Four counts for each breath in and out, with a pause of two at each end." },
+        { "id": "r3_active", "text": "Now follow the moonlight... Four counts in, and up to eight on the way out." },
+        { "id": "integration", "delivery": "still", "text": "Notice one breath... just as it comes, and just as it goes." }
       ]
     },
     {
@@ -58,11 +58,11 @@
       "about": "Sukha Tide: Ocean Tide's even breath, then a longer ebb. Same words as the stage text.",
       "delivery": "guide",
       "lines": [
-        { "id": "grounding_intro", "text": "Listen to the water... let your breath find the tide. There's no need to count yet." },
-        { "id": "r1_active", "text": "In... as the wave runs up the sand... out... as it slides back. Even... and easy." },
+        { "id": "grounding_intro", "text": "Let your hands rest... and breathe through your nose at a pace that feels easy." },
+        { "id": "r1_active", "text": "Follow the wave... Four counts as it comes ashore, four as it draws away." },
         { "id": "r1_carry", "text": "Now keep the rhythm on your own... let the waves do the counting." },
-        { "id": "r2_active", "text": "Let each breath out run a little longer... like water drawing back from the shore." },
-        { "id": "integration", "delivery": "still", "text": "Let the breath come and go on its own... like the tide." }
+        { "id": "r2_active", "text": "The wave takes a little longer to slip away now... Six counts on the way out." },
+        { "id": "integration", "delivery": "still", "text": "Let the tide go on without you... Your breath can find its own pace." }
       ]
     },
     {
@@ -71,10 +71,10 @@
       "delivery": "guide",
       "lines": [
         { "id": "grounding_intro", "text": "Feel where your body meets the ground... and let it hold you." },
-        { "id": "r1_active", "text": "Breathe in... rest a moment at the top... then one long breath out." },
+        { "id": "r1_active", "text": "Let your breath rise like the branches... then settle slowly back toward the roots." },
         { "id": "r1_carry", "text": "Keep breathing this way on your own... and let your body grow a little heavier." },
-        { "id": "r2_active", "text": "This is the forest's own rhythm... in for four... rest... out for six... and rest again. Roots going down." },
-        { "id": "integration", "delivery": "still", "text": "Breathe naturally... steady... and supported." }
+        { "id": "r2_active", "text": "A little more space now... Four counts in, six out... with two quiet counts at each end." },
+        { "id": "integration", "delivery": "still", "text": "Feel the ground beneath you again... Let it take your weight." }
       ]
     },
     {
@@ -83,8 +83,8 @@
       "delivery": "guide",
       "lines": [
         { "id": "grounding_intro", "text": "Let your jaw soften... let your hands rest. Nothing needs doing now." },
-        { "id": "r1_active", "text": "Breathe in gently... and let a longer breath out... like a quiet sigh." },
-        { "id": "r2_active", "text": "This is the aurora's rhythm... in for five... rest... a long breath out for seven... and rest. Let the lights fall with you." },
+        { "id": "r1_active", "text": "Let each breath out be a little longer... like a quiet sigh." },
+        { "id": "r2_active", "text": "Follow the northern lights... Five counts as they rise, seven as they fall. Rest for two at each end." },
         { "id": "integration", "delivery": "still", "text": "Let the breath slow down on its own... there's nowhere you need to be." }
       ]
     },
@@ -94,9 +94,9 @@
       "delivery": "guide",
       "lines": [
         { "id": "grounding_intro", "text": "Sit tall... let your shoulders open... and let the light find you." },
-        { "id": "r1_active", "text": "This is the Solar Flare rhythm... in for three... a short pause... out for three. Brisk... and even." },
-        { "id": "r2_active", "text": "Quicker now... light breaths through the nose. If you feel light-headed... simply breathe normally." },
-        { "id": "integration", "text": "Breathe however feels good... and notice how your body feels now." }
+        { "id": "r1_active", "text": "Three counts each way... with a little pause at each end. Light and even, through the nose." },
+        { "id": "r2_active", "text": "A little quicker now... Keep it light. If you feel light-headed, stop and breathe normally." },
+        { "id": "integration", "text": "Let your breath settle... Notice how your hands feel now." }
       ]
     },
     {
@@ -105,12 +105,12 @@
       "delivery": "guide",
       "lines": [
         { "id": "grounding_intro", "delivery": "still", "text": "Let your body grow heavy... let the day soften. There's nothing left to do tonight." },
-        { "id": "r1_active", "text": "In through the nose for four... and out, slowly, for eight... let the moon-path narrow with you." },
+        { "id": "r1_active", "text": "Let the moonlight guide you... Four counts through the nose, then a long breath out for eight." },
         { "id": "r1_carry", "delivery": "still", "text": "No counting now... just float... and keep the breath long and slow." },
-        { "id": "r2_active", "text": "Now rest at the top... in for four... hold softly for four... and out for eight." },
+        { "id": "r2_active", "text": "This time there's a pause... Four counts at the top, then the same long breath out." },
         { "id": "r2_carry", "delivery": "still", "text": "Float again, on your own... there's no hurry." },
-        { "id": "r3_active", "text": "This is the Moonlit Waters rhythm... in for four... hold for seven... out for eight. If the hold feels long, breathe whenever you need." },
-        { "id": "integration", "delivery": "still", "text": "Let the breath find its own way... and drift." }
+        { "id": "r3_active", "text": "Four, seven, eight... Let the light rest on the water for seven. Breathe sooner whenever you like." },
+        { "id": "integration", "delivery": "still", "text": "The counting is over... Let the night be quiet." }
       ]
     },
     {
@@ -119,11 +119,11 @@
       "delivery": "guide",
       "lines": [
         { "id": "grounding_intro", "text": "Notice your heartbeat... and let it bring you here." },
-        { "id": "r1_active", "text": "Four equal sides... in for four... hold for four... out for four... hold for four." },
+        { "id": "r1_active", "text": "One breath draws a square... Four counts along each side. Pause across the top and the base." },
         { "id": "r1_carry", "text": "Keep the square going on your own... let the light draw it." },
-        { "id": "r2_active", "text": "Now three sides... in for four... out for four... and rest for four... as the light fans into colour... and gathers." },
-        { "id": "r2_carry", "text": "On your own now... in... out... and rest." },
-        { "id": "r3_active", "text": "Widen the square... five in... hold for five... five out... hold for five. Slow... and even." },
+        { "id": "r2_active", "text": "Now a triangle... Four counts in, four out, and four at rest." },
+        { "id": "r2_carry", "text": "Keep the three sides even... Let the light guide you." },
+        { "id": "r3_active", "text": "Back to the square... This time, give each side five counts." },
         { "id": "r3_carry", "text": "Keep it going on your own... steady... and balanced." },
         { "id": "integration", "delivery": "still", "text": "Let the shape dissolve... and breathe however you like." }
       ]
@@ -133,17 +133,17 @@
       "about": "Sukha Homecoming: steady nasal breathing in Electric Storm, holds you end yourself. Same words as the stage text.",
       "delivery": "guide",
       "lines": [
-        { "id": "grounding_intro", "text": "Close your eyes... scan your body from head to toe... and let each breath out soften what you find." },
-        { "id": "r1_active", "text": "Breathe in through the nose... belly, then chest... and let it go. A steady rhythm... full, never forced." },
-        { "id": "r1_hold", "delivery": "still", "text": "Stay here... with nothing to do. Breathe in... whenever you want to." },
-        { "id": "r1_recovery", "text": "Breathe all the way in... and hold it... let the breath fill you." },
-        { "id": "r2_active", "text": "A little quicker now... belly rises... chest opens... and let it go." },
-        { "id": "r2_hold", "delivery": "still", "text": "Rest in the quiet... breathe in... as soon as you want to." },
-        { "id": "r2_recovery", "text": "Breathe in fully... and hold... let the breath reach every part of you." },
-        { "id": "r3_active", "text": "Quicker still... full breaths, never forced. If you feel tingling or light-headed... slow down, or pause." },
+        { "id": "grounding_intro", "text": "Notice where your back is supported... Let your face soften, all the way from your forehead to your jaw." },
+        { "id": "r1_active", "text": "Keep the breath easy through your nose... Feel your belly move, then your ribs." },
+        { "id": "r1_hold", "delivery": "still", "text": "Breathe in whenever you want to... Tap or press space as you do." },
+        { "id": "r1_recovery", "text": "Breathe in... Hold gently, only while it's comfortable." },
+        { "id": "r2_active", "text": "The rhythm is a little quicker... Let your shoulders stay loose." },
+        { "id": "r2_hold", "delivery": "still", "text": "Let your jaw stay soft... Breathe in as soon as you want to." },
+        { "id": "r2_recovery", "text": "Breathe in... A gentle hold, with your shoulders relaxed." },
+        { "id": "r3_active", "text": "One last round through the nose... If you feel tingling or light-headed, slow down or pause." },
         { "id": "r3_hold", "delivery": "still", "text": "Quiet... and still. Breathe in... the moment you want to." },
-        { "id": "r3_recovery", "text": "One full breath in... and hold it gently at the top." },
-        { "id": "integration", "delivery": "still", "text": "Return to your natural breath... there's nothing to do... simply be." }
+        { "id": "r3_recovery", "text": "Breathe in... Hold lightly. Let go sooner if you need to." },
+        { "id": "integration", "delivery": "still", "text": "Feel the weight of your hands again... Let your breathing return to its own pace." }
       ]
     },
     {
@@ -152,15 +152,15 @@
       "delivery": "guide",
       "lines": [
         { "id": "grounding_intro", "text": "Breathe through your nose for now... slow and easy... and let your body settle before we begin." },
-        { "id": "r1_active", "text": "Through the mouth now... fully in... and let it go. In... and out... a steady loop." },
-        { "id": "r1_hold", "delivery": "still", "text": "Rest here, in the quiet. Breathe in... whenever you want to." },
-        { "id": "r1_recovery", "text": "Breathe all the way in... and hold it at the top." },
-        { "id": "r2_active", "text": "The same steady loop... in... and out... connected breaths, with no pause between them." },
+        { "id": "r1_active", "text": "Through the mouth now... Let one breath flow into the next, without forcing it." },
+        { "id": "r1_hold", "delivery": "still", "text": "Breathe in whenever you like... Tap or press space with that breath." },
+        { "id": "r1_recovery", "text": "Breathe in... Hold softly, only if it feels comfortable." },
+        { "id": "r2_active", "text": "The same rhythm through the mouth... Keep your jaw loose and your shoulders still." },
         { "id": "r2_hold", "delivery": "still", "text": "A quiet pause... notice what you feel... and breathe in whenever you like." },
-        { "id": "r3_active", "text": "Full and free... never forced. If you feel tingling, dizzy or light-headed... slow down, or pause." },
+        { "id": "r3_active", "text": "One more round at the same pace... If you feel dizzy, light-headed, or notice tingling, slow down or pause." },
         { "id": "r3_hold", "delivery": "still", "text": "Let everything rest... breathe in... the moment you feel like it." },
-        { "id": "r3_recovery", "text": "One full breath in... held gently, for a moment." },
-        { "id": "integration", "delivery": "still", "text": "Let the breath settle on its own... allow whatever arises... you are complete." }
+        { "id": "r3_recovery", "text": "Breathe in... A soft hold. Release whenever you need to." },
+        { "id": "integration", "delivery": "still", "text": "Let your breathing settle... Feel the air against your skin." }
       ]
     },
     {
@@ -168,7 +168,7 @@
       "about": "The twelve breathing worlds: an introduction spoken as a world begins in the Breathing tab, and the world's cue words (spoken in sessions and practice once the plain cues have taught the rhythm). For the breath in and out, its own couplet (_in, _out) and four more (_in_2/_out_2 ...): a couplet is spoken together. For its pauses, where its rhythm has them, words for the hold with the lungs full (_hold ...) and the rest with them empty (_rest ...). The words are written in breath-catalogue.js (cues, moreCues, holdCues, restCues), which the guide shows. Kept in line by npm run tts:cues.",
       "delivery": "cue",
       "lines": [
-        { "id": "deep-relaxation_intro", "delivery": "welcome", "text": "Aurora Dreams. A long breath out, under the northern lights... follow it all the way down." },
+        { "id": "deep-relaxation_intro", "delivery": "welcome", "text": "Aurora Dreams... Watch the northern lights rise and fall. Give the breath a little longer on the way out." },
         { "id": "deep-relaxation_in", "text": "Lift the lights..." },
         { "id": "deep-relaxation_out", "text": "Let them fall..." },
         { "id": "deep-relaxation_in_2", "text": "Let the curtains climb..." },
@@ -185,7 +185,7 @@
         { "id": "deep-relaxation_rest", "text": "Deep night..." },
         { "id": "deep-relaxation_rest_2", "text": "A quiet sky..." },
         { "id": "deep-relaxation_rest_3", "text": "Starlight..." },
-        { "id": "box-breathing_intro", "delivery": "welcome", "text": "Sacred Geometry. Four equal sides... in, hold, out, hold... four counts each. An even, steady breath." },
+        { "id": "box-breathing_intro", "delivery": "welcome", "text": "Sacred Geometry... Follow the light around the square. Four counts on each side... with a pause across the top and the base." },
         { "id": "box-breathing_in", "text": "Up the first side..." },
         { "id": "box-breathing_out", "text": "Down the third side..." },
         { "id": "box-breathing_in_2", "text": "Trace the light upward..." },
@@ -202,7 +202,7 @@
         { "id": "box-breathing_rest", "text": "Along the base..." },
         { "id": "box-breathing_rest_2", "text": "Close the square..." },
         { "id": "box-breathing_rest_3", "text": "Steady... along the base..." },
-        { "id": "calm-sleep_intro", "delivery": "welcome", "text": "Moonlit Waters. In for four... hold for seven... out for eight. A slow breath for the evening." },
+        { "id": "calm-sleep_intro", "delivery": "welcome", "text": "Moonlit Waters... We'll follow the silver path across the water. Four, seven, eight... You can leave the pause out whenever you like." },
         { "id": "calm-sleep_in", "text": "Open the moon-path..." },
         { "id": "calm-sleep_out", "text": "Let it narrow..." },
         { "id": "calm-sleep_in_2", "text": "Widen the silver path..." },
@@ -216,7 +216,7 @@
         { "id": "calm-sleep_hold", "text": "Let the light rest on the water..." },
         { "id": "calm-sleep_hold_2", "text": "Hold the moon still..." },
         { "id": "calm-sleep_hold_3", "text": "Float in the silver light..." },
-        { "id": "energizing_intro", "delivery": "welcome", "text": "Solar Flare. Brisk and even... in for three... out for three. A lively breath for the morning." },
+        { "id": "energizing_intro", "delivery": "welcome", "text": "Solar Flare... Three counts each way... with a small pause as the sun turns from one breath to the next." },
         { "id": "energizing_in", "text": "Let the corona reach..." },
         { "id": "energizing_out", "text": "Draw it back..." },
         { "id": "energizing_in_2", "text": "Let the flare rise..." },
@@ -227,7 +227,7 @@
         { "id": "energizing_out_4", "text": "Let it ease back..." },
         { "id": "energizing_in_5", "text": "Let the rays stretch..." },
         { "id": "energizing_out_5", "text": "Fold them back..." },
-        { "id": "coherence_intro", "delivery": "welcome", "text": "Heart Glow. Five in... five out... with no pauses. The lotus opens as you breathe in... and folds as you breathe out." },
+        { "id": "coherence_intro", "delivery": "welcome", "text": "Heart Glow... Let the lotus set the pace. Five counts as the petals open... five as they fold." },
         { "id": "coherence_in", "text": "Let the petals open..." },
         { "id": "coherence_out", "text": "Let them fold..." },
         { "id": "coherence_in_2", "text": "Open the lotus..." },
@@ -238,7 +238,7 @@
         { "id": "coherence_out_4", "text": "Let it settle back..." },
         { "id": "coherence_in_5", "text": "Unfold... petal by petal..." },
         { "id": "coherence_out_5", "text": "Gather them gently..." },
-        { "id": "triangle_intro", "delivery": "welcome", "text": "Crystal Prism. Three sides... in... out... and rest. A light, clear rhythm." },
+        { "id": "triangle_intro", "delivery": "welcome", "text": "Crystal Prism... Imagine a triangle of light. Four counts for each side... a breath in, a breath out, and a rest." },
         { "id": "triangle_in", "text": "Fan the light..." },
         { "id": "triangle_out", "text": "Gather it..." },
         { "id": "triangle_in_2", "text": "Spread the colours..." },
@@ -252,7 +252,7 @@
         { "id": "triangle_rest", "text": "Let the crystal rest..." },
         { "id": "triangle_rest_2", "text": "Clear... and still..." },
         { "id": "triangle_rest_3", "text": "Rest in the clear light..." },
-        { "id": "volcanic-fire_intro", "delivery": "welcome", "text": "Volcanic Fire. Thirty quick, full breaths... then a rest. Sit down for it... and slow down or stop if you feel dizzy or tingling." },
+        { "id": "volcanic-fire_intro", "delivery": "welcome", "text": "Volcanic Fire... Sit or lie down. Thirty breaths, then rest... If you feel dizzy or notice tingling, stop and breathe normally." },
         { "id": "volcanic-fire_in", "text": "Feed the fire..." },
         { "id": "volcanic-fire_out", "text": "Release..." },
         { "id": "volcanic-fire_in_2", "text": "Stoke the flames..." },
@@ -263,7 +263,7 @@
         { "id": "volcanic-fire_out_4", "text": "Let it drop..." },
         { "id": "volcanic-fire_in_5", "text": "Lift the flame..." },
         { "id": "volcanic-fire_out_5", "text": "Let it fall..." },
-        { "id": "ocean-breath_intro", "delivery": "welcome", "text": "Ocean Tide. A wave in... a wave out. Nothing to count... just follow the water." },
+        { "id": "ocean-breath_intro", "delivery": "welcome", "text": "Ocean Tide... Follow the edge of the wave. Four counts up the sand... four back to sea." },
         { "id": "ocean-breath_in", "text": "Rise with the wave..." },
         { "id": "ocean-breath_out", "text": "Slide back..." },
         { "id": "ocean-breath_in_2", "text": "Let the wave come in..." },
@@ -274,7 +274,7 @@
         { "id": "ocean-breath_out_4", "text": "Let it carry you back..." },
         { "id": "ocean-breath_in_5", "text": "Swell with the water..." },
         { "id": "ocean-breath_out_5", "text": "Ebb with the water..." },
-        { "id": "zen-garden_intro", "delivery": "welcome", "text": "Zen Garden. Slow breaths... with quiet pauses at each end. A breath for stillness." },
+        { "id": "zen-garden_intro", "delivery": "welcome", "text": "Zen Garden... One slow circle in the sand. Let the breath pause gently... each time the light comes to rest." },
         { "id": "zen-garden_in", "text": "Let the ring widen..." },
         { "id": "zen-garden_out", "text": "Let it return..." },
         { "id": "zen-garden_in_2", "text": "Let the circle grow..." },
@@ -291,7 +291,7 @@
         { "id": "zen-garden_rest", "text": "Rest at the centre..." },
         { "id": "zen-garden_rest_2", "text": "Quiet... at the stone..." },
         { "id": "zen-garden_rest_3", "text": "The still centre..." },
-        { "id": "cosmic-breath_intro", "delivery": "welcome", "text": "Cosmic Nebula. Wide, even breaths... with room to float in every pause." },
+        { "id": "cosmic-breath_intro", "delivery": "welcome", "text": "Cosmic Nebula... Five counts each way. In the space between... let yourself float among the stars." },
         { "id": "cosmic-breath_in", "text": "Let the arms open..." },
         { "id": "cosmic-breath_out", "text": "Gather inward..." },
         { "id": "cosmic-breath_in_2", "text": "Let the galaxy unfold..." },
@@ -308,7 +308,7 @@
         { "id": "cosmic-breath_rest", "text": "Drift in the quiet..." },
         { "id": "cosmic-breath_rest_2", "text": "Float in the dark..." },
         { "id": "cosmic-breath_rest_3", "text": "Deep space..." },
-        { "id": "forest-breath_intro", "delivery": "welcome", "text": "Ancient Forest. In for four... a short rest... and a longer breath out. A steady, unhurried breath." },
+        { "id": "forest-breath_intro", "delivery": "welcome", "text": "Ancient Forest... Let the light through the leaves set the pace. Each breath out is a little longer... with a pause at either end." },
         { "id": "forest-breath_in", "text": "Let the light pour in..." },
         { "id": "forest-breath_out", "text": "Let it soften..." },
         { "id": "forest-breath_in_2", "text": "Let the sunlight fall through..." },
@@ -325,7 +325,7 @@
         { "id": "forest-breath_rest", "text": "Rest in the shade..." },
         { "id": "forest-breath_rest_2", "text": "A quiet forest..." },
         { "id": "forest-breath_rest_3", "text": "Deep shade..." },
-        { "id": "electric-storm_intro", "delivery": "welcome", "text": "Electric Storm. A charged rhythm... in for three... hold... and a longer breath out. Brisk, and a little uneven." },
+        { "id": "electric-storm_intro", "delivery": "welcome", "text": "Electric Storm... Follow the threads of light as they reach for the glass. A short hold... then a longer breath out." },
         { "id": "electric-storm_in", "text": "Let the charge reach..." },
         { "id": "electric-storm_out", "text": "Draw it home..." },
         { "id": "electric-storm_in_2", "text": "Reach for the glass..." },
@@ -364,7 +364,7 @@
         { "id": "hold_3", "text": "Rest here..." },
         { "id": "rest", "text": "And pause..." },
         { "id": "rest_2", "text": "Stay soft..." },
-        { "id": "rest_3", "text": "Wait..." }
+        { "id": "rest_3", "text": "Still..." }
       ]
     },
     {
@@ -377,13 +377,13 @@
         { "id": "in_2", "text": "And breathe in..." },
         { "id": "in_3", "text": "In... as the wave arrives..." },
         { "id": "in_4", "text": "Gather... like the swell..." },
-        { "id": "in_5", "text": "Let the sea breathe you in..." },
+        { "id": "in_5", "text": "Breathe in with the wave..." },
         { "id": "in_6", "text": "In... on the rising water..." },
         { "id": "out", "text": "Breathe out... with the sea..." },
         { "id": "out_2", "text": "And breathe out..." },
         { "id": "out_3", "text": "Out... as it slides away..." },
         { "id": "out_4", "text": "Release... like the foam..." },
-        { "id": "out_5", "text": "Let the sea breathe you out..." },
+        { "id": "out_5", "text": "Breathe out with the wave..." },
         { "id": "out_6", "text": "Out... on the falling water..." }
       ]
     },
@@ -398,7 +398,7 @@
         { "id": "in_3", "text": "Draw the breath up..." },
         { "id": "in_4", "text": "Up from the ground..." },
         { "id": "in_5", "text": "In... tall as a tree..." },
-        { "id": "in_6", "text": "Fill... from the roots..." },
+        { "id": "in_6", "text": "Rise from the roots..." },
         { "id": "out", "text": "A long breath out..." },
         { "id": "out_2", "text": "Breathe out... all the way..." },
         { "id": "out_3", "text": "Down into the earth..." },
@@ -530,8 +530,8 @@
         { "id": "settle_hold_2", "text": "Stay full...", "context": { "previous": "Breathe slowly through your nose, and let your body soften." } },
         { "id": "settle_hold_3", "text": "Steady...", "context": { "previous": "Breathe slowly through your nose, and let your body soften." } },
         { "id": "settle_rest", "text": "Be still...", "context": { "previous": "Breathe slowly through your nose, and let your body soften." } },
-        { "id": "settle_rest_2", "text": "Rest empty...", "context": { "previous": "Breathe slowly through your nose, and let your body soften." } },
-        { "id": "settle_rest_3", "text": "Empty...", "context": { "previous": "Breathe slowly through your nose, and let your body soften." } },
+        { "id": "settle_rest_2", "text": "Rest now...", "context": { "previous": "Breathe slowly through your nose, and let your body soften." } },
+        { "id": "settle_rest_3", "text": "At ease...", "context": { "previous": "Breathe slowly through your nose, and let your body soften." } },
         { "id": "round_in", "text": "Breathe in... fully..." },
         { "id": "round_in_2", "text": "In through the nose..." },
         { "id": "round_in_3", "text": "Belly... then chest..." },
@@ -544,9 +544,9 @@
         { "id": "round_out_4", "text": "Out... without pushing..." },
         { "id": "round_out_5", "text": "A free breath out..." },
         { "id": "round_out_6", "text": "Soften... and out..." },
-        { "id": "release_out", "text": "Now... let it go...", "context": { "previous": "One full breath in, held at the top." } },
-        { "id": "release_out_2", "text": "Let the breath out...", "context": { "previous": "One full breath in, held at the top." } },
-        { "id": "release_out_3", "text": "Release... slowly...", "context": { "previous": "One full breath in, held at the top." } }
+        { "id": "release_out", "text": "Ease out...", "context": { "previous": "One full breath in, held at the top." } },
+        { "id": "release_out_2", "text": "Breathe out now...", "context": { "previous": "One full breath in, held at the top." } },
+        { "id": "release_out_3", "text": "Release now...", "context": { "previous": "One full breath in, held at the top." } }
       ]
     },
     {
@@ -576,8 +576,8 @@
         { "id": "round_out_5", "text": "Exhale...", "context": { "previous": "Breathe strongly through the mouth, in and out." } },
         { "id": "round_out_6", "text": "Out again...", "context": { "previous": "Breathe strongly through the mouth, in and out." } },
         { "id": "release_out", "text": "Let it all go...", "context": { "previous": "One deep breath in, held at the top." } },
-        { "id": "release_out_2", "text": "Breathe out... and let go...", "context": { "previous": "One deep breath in, held at the top." } },
-        { "id": "release_out_3", "text": "Release... all of it...", "context": { "previous": "One deep breath in, held at the top." } }
+        { "id": "release_out_2", "text": "Now out...", "context": { "previous": "One deep breath in, held at the top." } },
+        { "id": "release_out_3", "text": "Flow out...", "context": { "previous": "One deep breath in, held at the top." } }
       ]
     },
     {
@@ -588,8 +588,8 @@
         { "id": "round1_start", "text": "Round one..." },
         { "id": "round2_start", "text": "Round two..." },
         { "id": "last_round", "text": "The last round..." },
-        { "id": "hold_start", "text": "Let the last breath go... and pause, with empty lungs. Breathe in whenever you want to." },
-        { "id": "integration_start", "delivery": "still", "text": "Let go of the rhythm now... and rest." },
+        { "id": "hold_start", "text": "Pause here if you like." },
+        { "id": "integration_start", "delivery": "still", "text": "That's the last round... Time to rest." },
         { "id": "breathe_when_ready", "delivery": "still", "text": "Breathe in... whenever you're ready." }
       ]
     },
@@ -607,10 +607,10 @@
       "about": "A word partway through a round, and thanks in the rest.",
       "delivery": "guide",
       "lines": [
-        { "id": "doing_well", "text": "You're doing well... there's no hurry." },
-        { "id": "halfway", "text": "Halfway through... keep it easy." },
-        { "id": "thank_yourself", "delivery": "still", "text": "Thank yourself for this practice... for showing up." },
-        { "id": "proud", "delivery": "still", "text": "Be proud of yourself... you showed up today." }
+        { "id": "doing_well", "text": "Take it at your own pace." },
+        { "id": "halfway", "text": "Halfway through this round... Stay easy." },
+        { "id": "thank_yourself", "delivery": "still", "text": "Take a moment to notice how you feel." },
+        { "id": "proud", "delivery": "still", "text": "Feel the support beneath you... right where you are." }
       ]
     },
     {
@@ -618,18 +618,18 @@
       "about": "Spread through a session's rest, the last one well before the closing.",
       "delivery": "still",
       "lines": [
-        { "id": "tingling_passes", "text": "If you feel any tingling or lightness... keep the breath slow and easy... and let it pass." },
-        { "id": "observer_deep", "text": "Thoughts may come and go... like clouds... you don't have to follow them." },
-        { "id": "stay_here", "text": "Stay here as long as you need." },
-        { "id": "rest_easy", "text": "Rest here... let the breath come and go... just as it likes." },
-        { "id": "nothing_to_do", "text": "There is nothing to do... nowhere to go... simply be." },
-        { "id": "body_scan", "text": "Scan your body... notice what you feel... and let it be as it is." },
-        { "id": "waves_ocean", "text": "Like waves in the ocean... rising... and falling... endlessly." },
-        { "id": "let_go", "text": "With each breath out... let go a little more." },
-        { "id": "inner_light", "text": "A warm light glows within you... a little brighter with each breath." },
-        { "id": "trust_process", "text": "Let your body breathe for you now... it knows how." },
-        { "id": "complete_whole", "text": "You are complete... you are whole... exactly as you are." },
-        { "id": "drift", "text": "Let each thought drift away... like a cloud across the moon." }
+        { "id": "tingling_passes", "text": "If you notice tingling or feel light-headed... stop and breathe normally." },
+        { "id": "observer_deep", "text": "If a thought catches your attention... gently come back to the feeling of breathing." },
+        { "id": "stay_here", "text": "Notice the places where your body meets the ground." },
+        { "id": "rest_easy", "text": "Feel the air at the tip of your nose... as it comes and goes." },
+        { "id": "nothing_to_do", "text": "Let your forehead smooth out... Let your tongue rest." },
+        { "id": "body_scan", "text": "Notice your hands... the space between your fingers." },
+        { "id": "waves_ocean", "text": "A wave reaches the shore... and quietly disappears into the sand." },
+        { "id": "let_go", "text": "With the next breath out... let your shoulders sink a little." },
+        { "id": "inner_light", "text": "Notice the warmth in the palms of your hands." },
+        { "id": "trust_process", "text": "For a little while... let your breath go uncounted." },
+        { "id": "complete_whole", "text": "Listen for the quietest sound in the room." },
+        { "id": "drift", "text": "Let the last thought of the day drift past... like a cloud across the moon." }
       ]
     },
     {
@@ -641,14 +641,14 @@
         { "id": "first_calm", "text": "Let yourself find calm." },
         { "id": "first_slow", "text": "Let everything slow down." },
         { "id": "first_notice", "text": "Simply notice your breath." },
-        { "id": "tide_calm", "text": "Let the sea bring you calm." },
+        { "id": "tide_calm", "text": "Let the sound of your breath be enough." },
         { "id": "tide_steady", "text": "Feel steady... like the tide." },
         { "id": "tide_release", "text": "Let it all wash away." },
         { "id": "tide_present", "text": "Be here... with every wave." },
         { "id": "roots_ground", "text": "Ground yourself... right here." },
         { "id": "roots_settle", "text": "Let yourself settle." },
         { "id": "roots_strength", "text": "Feel your quiet strength." },
-        { "id": "roots_home", "text": "Feel at home... here." },
+        { "id": "roots_home", "text": "Settle in... just as you are." },
         { "id": "unwind_unwind", "text": "Let yourself unwind." },
         { "id": "unwind_release", "text": "Let the day go." },
         { "id": "unwind_soften", "text": "Soften... from head to toe." },
@@ -663,13 +663,13 @@
         { "id": "rest_peace", "text": "Find a quiet peace." },
         { "id": "flow_balance", "text": "Find your balance." },
         { "id": "flow_clarity", "text": "Let clarity come." },
-        { "id": "flow_presence", "text": "Be fully here." },
+        { "id": "flow_presence", "text": "Bring your attention to this breath." },
         { "id": "flow_rhythm", "text": "Find your rhythm." },
-        { "id": "base_calm", "text": "Let yourself find calm." },
+        { "id": "base_calm", "text": "Make a little room for quiet." },
         { "id": "base_focus", "text": "Let your attention gather." },
         { "id": "base_ground", "text": "Ground yourself... in this moment." },
         { "id": "base_breathe", "text": "Just breathe." },
-        { "id": "elixir_fully", "text": "Breathe fully... and stay easy." },
+        { "id": "elixir_fully", "text": "Let each breath feel easy." },
         { "id": "elixir_release", "text": "Release... and let go." },
         { "id": "elixir_curious", "text": "Stay curious... about whatever you notice." },
         { "id": "elixir_gently", "text": "Go gently... there is nothing to prove." }

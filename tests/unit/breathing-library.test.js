@@ -64,7 +64,7 @@ describe('breathing library', () => {
         expect(hero('.breath-lib__eyebrow').textContent).toBe('Evening · In for 4, hold for 7, out for 8.');
         expect(hero('.breath-rhythm').getAttribute('aria-label')).toBe('Inhale 4s → Hold 7s → Exhale 8s');
         expect(hero('.breath-lib__cycle').textContent).toBe('19 s per breath · about 3.2 a minute');
-        expect(hero('.breath-lib__begin').textContent).toBe('Begin Moonlit Waters');
+        expect(hero('.breath-lib__begin').getAttribute('aria-label')).toBe('Begin Moonlit Waters');
         expect(hero('.breath-lib__hero-art').style.backgroundImage).toBe("url('./assets/breathing/calm-sleep.webp')");
         expect(cards.filter((card) => card.getAttribute('aria-pressed') === 'true').map((card) => card.dataset.techniqueId))
             .toEqual(['calm-sleep']);
@@ -140,7 +140,7 @@ describe('breathing library', () => {
         guide.isActive = true;
         createTab();
         expect(hero('.breath-lib__name').textContent).toBe('Aurora Dreams');
-        expect(hero('.breath-lib__begin').textContent).toBe('Stop breathing');
+        expect(hero('.breath-lib__begin').textContent).toBe('End practice');
     });
 
     it('leaves the phases a rhythm skips out of its description', () => {
@@ -172,12 +172,12 @@ describe('breathing library', () => {
         expect(tab.serenityMode.breathingIndicatorActive).toBe(true);
         expect(settings.breathingGuideEnabled).toBe(true);
         expect(hub.hide).toHaveBeenCalledOnce();
-        expect(hero('.breath-lib__begin').textContent).toBe('Stop breathing');
+        expect(hero('.breath-lib__begin').textContent).toBe('End practice');
         click({ '.breath-lib__begin': true });
         expect(tab.serenityMode._hideBreathingIndicator).toHaveBeenCalledOnce();
         expect(settings.breathingGuideEnabled).toBe(false);
         expect(hub.releaseGameplay).toHaveBeenCalledOnce();
-        expect(hero('.breath-lib__begin').textContent).toBe('Begin Moonlit Waters');
+        expect(hero('.breath-lib__begin').getAttribute('aria-label')).toBe('Begin Moonlit Waters');
     });
 
     it('begins directly from another mode with the saved world and wording preference', () => {
@@ -231,7 +231,7 @@ describe('breathing library', () => {
         expect(hero('.breath-lib__name').textContent).toBe('Zen Garden');
         guide.isActive = true;
         win.dispatchEvent({ type: 'breathingGuideChange', detail: { active: true } });
-        expect(hero('.breath-lib__begin').textContent).toBe('Stop breathing');
+        expect(hero('.breath-lib__begin').textContent).toBe('End practice');
         tab.destroy();
         expect(win.listenerCount('breathingGuideChange')).toBe(0);
         expect(container.listenerCount('click')).toBe(0);
@@ -258,7 +258,7 @@ describe('breathing library', () => {
         expect(guide.start).not.toHaveBeenCalled();
         click({ '.breath-world': cards[4] });
         expect(container.querySelector('.breath-lib__hero').classList.contains('is-locked')).toBe(false);
-        expect(hero('.breath-lib__begin').textContent).toBe('Begin Heart Glow');
+        expect(hero('.breath-lib__begin').getAttribute('aria-label')).toBe('Begin Heart Glow');
         expect(hero('.breath-lib__begin').disabled).toBe(false);
     });
 

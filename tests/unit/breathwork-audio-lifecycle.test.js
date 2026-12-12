@@ -185,6 +185,23 @@ function createSessionManager() {
 }
 
 describe('BreathworkSessionManager phase work ownership', () => {
+    it('continues a chain when the last word of a line lands exactly on Pause', async () => {
+        const { manager } = createSessionManager();
+        manager.startSession('TEST');
+        const phase = manager.SESSIONS.TEST.phases[0];
+        manager._playVoiceChain(['one', 'two'], phase);
+        const ended = manager.audioManager.voiceAudio.onended;
+        manager.pauseSession();
+        ended();
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(manager.audioManager.currentVoicePath).toBe('one');
+        manager.resumeSession();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(manager.audioManager.currentVoicePath).toBe('two');
+        expect(manager.audioManager.voiceAudio.play).toHaveBeenCalledTimes(2);
+        manager.destroy();
+    });
+
     it('repeated voice completion cannot bypass a delay in the current phase chain', async () => {
         const { manager } = createSessionManager();
         manager.startSession('TEST', vi.fn(), vi.fn());
@@ -359,6 +376,47 @@ describe('The voice over the music', () => {
     });
     const voiceOver = (sound) => new BreathworkAudioManager({
         resolveClip: (id) => `voices/${id}.mp3`, getSound: () => sound,
+    });
+
+    it('ignores a delayed rejection from the play attempt interrupted by Pause', async () => {
+        const manager = voiceOver(game());
+        let reject;
+        manager.voiceAudio.play.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+        const done = vi.fn();
+        manager.playVoiceWithCallback('base/r1_active', done);
+        manager.pauseAll();
+        manager.resumeAll();
+        reject(new Error('interrupted'));
+        await flushMicrotasks();
+        expect(done).not.toHaveBeenCalled();
+        expect(manager.isVoicePlaying).toBe(true);
+        manager.voiceAudio.onended();
+        expect(done).toHaveBeenCalledOnce();
+    });
+
+    it('clears captions and restores music on a late media error, advancing once', () => {
+        const sound = game();
+        const manager = voiceOver(sound);
+        manager.onVoiceChange = vi.fn();
+        const done = vi.fn();
+        manager.playVoiceWithCallback('base/r1_active', done);
+        const ended = manager.voiceAudio.onended;
+        manager.voiceAudio.onerror();
+        ended();
+        expect(done).toHaveBeenCalledOnce();
+        expect(manager.onVoiceChange.mock.calls).toEqual([['base/r1_active'], [null]]);
+        vi.advanceTimersByTime(MUSIC_DUCK_HOLD_MS);
+        expect(sound.fadeMusicVolume).toHaveBeenLastCalledWith(MUSIC, MUSIC_DUCK_FADE_MS.up);
+    });
+
+    it('leaves music alone when effects are muted', () => {
+        const sound = { ...game(), getSfxVolume: () => 0 };
+        const manager = voiceOver(sound);
+        expect(manager.canHearVoice()).toBe(false);
+        manager.playVoice('base/r1_active');
+        manager.voiceAudio.onended();
+        manager.playCue('cues_first/in');
+        expect(sound.fadeMusicVolume).not.toHaveBeenCalled();
     });
 
     it('speaks at full level, and the music dips while it speaks and comes back after', () => {

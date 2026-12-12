@@ -139,9 +139,10 @@ body.start-modal-open .breath-guide {
 }
 
 .breath-guide__note {
-    max-width: 520px;
+    max-width: 540px;
+    text-wrap: balance;
     margin: 10px auto 0;
-    color: rgba(var(--breath-ink), 0.74);
+    color: rgba(var(--breath-ink), 0.94);
     font: 500 clamp(13px, 1.1vw, 15px) / 1.6 var(--sb-font-text);
     text-shadow: 0 1px 12px rgba(0, 0, 0, 0.8);
 }
@@ -157,6 +158,7 @@ body.start-modal-open .breath-guide {
 }
 
 .breath-guide__phase {
+    text-wrap: balance;
     font: 600 clamp(30px, 4.2vw, 50px) / 1.1 var(--sb-font-display);
     letter-spacing: -0.01em;
     text-shadow: 0 2px 26px rgba(0, 0, 0, 0.8);
@@ -172,13 +174,16 @@ body.start-modal-open .breath-guide {
 }
 
 .breath-guide__hint {
+    min-height: 1.5em;
+    text-wrap: balance;
     margin-top: 4px;
     color: rgba(var(--breath-ink), 0.7);
     font: 500 clamp(13px, 1.1vw, 15px) / 1.5 var(--sb-font-text);
     text-shadow: 0 1px 10px rgba(0, 0, 0, 0.85);
 }
 
-.breath-guide.is-wordless .breath-guide__cue { display: none; }
+.breath-guide.is-wordless:not(.is-session) .breath-guide__cue { display: none; }
+.breath-guide.is-wordless:not(.is-session) .breath-guide__segment :is(b, em) { visibility: hidden; }
 
 /* ---- The whole breath at a glance: a cell per phase, filling as it passes ----------- */
 .breath-guide__cycle {
@@ -194,7 +199,8 @@ body.start-modal-open .breath-guide {
 .breath-guide__segment {
     position: relative;
     flex: 1 1 0;
-    min-width: 30px;
+    /* Even a one-second pause needs room for its label. */
+    min-width: max-content;
     padding-top: 14px;
     color: rgba(var(--breath-ink), 0.5);
     font: 600 0.5625rem / 1 var(--sb-font-display);
@@ -410,6 +416,8 @@ body.start-modal-open .breath-guide {
 }
 
 .breath-guide__confirm[hidden] { display: none; }
+.breath-guide.is-confirming .breath-guide__controls,
+.breath-guide.is-confirming .breath-guide__button--breathe { visibility: hidden; }
 
 .breath-guide__confirm p {
     flex: 1 0 100%;
@@ -545,7 +553,7 @@ body.start-modal-open .breath-guide {
 
 /* While the card speaks, the header steps back so the two never compete. */
 .breath-guide__header { transition: opacity 0.6s ease; }
-.breath-guide.is-chaptering .breath-guide__header { opacity: 0.12; }
+.breath-guide.is-chaptering .breath-guide__header { opacity: 0; }
 
 /* Stages that are not counted breaths: no count, no cycle bar, the world keeps breathing.
    A hold shows no clock and no length to reach: only its words and the Breathe in button. */
@@ -591,13 +599,23 @@ body.start-modal-open .breath-guide {
 .breath-guide[data-guidance='open-hold'] { cursor: pointer; }
 .breath-guide[data-guidance='open-hold'] .breath-guide__cue { bottom: clamp(140px, 23vh, 216px); }
 
+/* Keep the title clear of Pause and End at tablet widths. */
+@media (min-width: 601px) and (max-width: 1050px) {
+    .breath-guide__header { width: min(660px, calc(100vw - 380px)); }
+    .breath-guide__controls { top: 14px; right: 12px; gap: 6px; }
+    .breath-guide__button { min-width: 40px; padding: 0 12px; }
+    .breath-guide__button .sb-kbd { display: none; }
+    .breath-guide__eyebrow { letter-spacing: 0.1em; }
+}
+
 @media (max-width: 600px) {
     .breath-guide__header { top: max(5vh, 54px); }
     .breath-guide__eyebrow { letter-spacing: 0.16em; }
     .breath-guide__controls { top: max(1.4vh, 10px); right: 10px; gap: 6px; }
     .breath-guide__button { min-width: 40px; min-height: 40px; padding: 0 12px; }
     .breath-guide__button .sb-kbd { display: none; }
-    .breath-guide__segment { letter-spacing: 0.12em; }
+    .breath-guide__segment { letter-spacing: 0.08em; }
+    .breath-guide__segment em { margin-left: 4px; }
     .breath-guide__journey-remaining { display: none; }
 
     /* The Hub's lotus and the settings button sit in the bottom-right corner: stay clear of them. */
@@ -611,10 +629,10 @@ body.start-modal-open .breath-guide {
 }
 
 @media (max-height: 520px) and (orientation: landscape) {
-    .breath-guide__header { top: 10px; }
-    .breath-guide__eyebrow { margin-bottom: 4px; }
+    .breath-guide__header { top: 10px; width: min(540px, calc(100vw - 348px)); }
+    .breath-guide__eyebrow { font-size: 0.625rem; letter-spacing: 0.08em; margin-bottom: 4px; }
     .breath-guide__title { font-size: 17px; }
-    .breath-guide__note { display: none; }
+    .breath-guide__note { margin-top: 5px; line-height: 1.35; }
     .breath-guide__cue { bottom: 74px; }
     .breath-guide__phase { display: inline-block; font-size: 24px; }
     .breath-guide__count { display: inline-block; min-height: 0; margin: 0 0 0 10px; font-size: 18px; }
@@ -629,6 +647,11 @@ body.start-modal-open .breath-guide {
     .breath-guide__button--breathe { bottom: 44px; min-height: 40px; }
     .breath-guide__chapter-title { font-size: 34px; }
     .breath-guide__intention { margin-top: 4px; }
+}
+
+@media (max-height: 520px) and (max-width: 680px) and (orientation: landscape) {
+    .breath-guide__header { left: 12px; width: calc(100vw - 206px); transform: none; text-align: left; }
+    .breath-guide__note { margin-inline: 0; text-wrap: pretty; }
 }
 
 @media (hover: none) and (pointer: coarse) {

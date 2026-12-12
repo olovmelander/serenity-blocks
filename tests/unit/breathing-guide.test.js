@@ -699,6 +699,12 @@ describe('breathing guide controls', () => {
         expect(guide.confirm.hidden).toBe(false);
         expect(guide.root.classList.contains('is-confirming')).toBe(true);
         expect(control).toHaveBeenLastCalledWith('suspend');
+        key('Escape', { repeat: true });
+        key('p');
+        key(' ');
+        guide._act('pause');
+        expect(guide.confirm.hidden).toBe(false);
+        expect(control).toHaveBeenCalledOnce();
         key('Escape');
         expect(guide.confirm.hidden).toBe(true);
         expect(control).toHaveBeenLastCalledWith('unsuspend');
@@ -716,6 +722,8 @@ describe('breathing guide controls', () => {
         expect(key(' ').stoppedNow).toBe(true);
         expect(control).toHaveBeenLastCalledWith('pause');
         guide.pause();
+        key(' ', { repeat: true });
+        expect(control).toHaveBeenCalledOnce();
         key(' ');
         expect(control).toHaveBeenLastCalledWith('resume');
     });
@@ -732,7 +740,11 @@ describe('breathing guide under a session', () => {
         expect(guide.pattern).toEqual([3, 0, 1, 0]);
         expect(guide.currentTechnique).toBe('volcanic-fire');
         guide.setPrompt('Round 1 • Activate', 'Mouth breathing.');
-        expect(text(guide.title)).toBe('Round 1 • Activate');
+        expect(text(guide.title)).toBe('Activate');
+        guide.start();
+        guide.setNarration('Let your shoulders settle.');
+        expect(text(guide.note)).toBe('Let your shoulders settle.');
+        guide.setNarration(null);
         expect(text(guide.note)).toBe('Mouth breathing.');
         expect(guide.root.dataset.session).toBe('ELIXIR');
         expect(guide.root.style['--breath-accent']).toBe('243, 210, 141');

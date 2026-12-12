@@ -25,15 +25,18 @@ export class BreathworkAudioManager {
      * @param {(id: string) => number|null} [options.clipSeconds] how long a line's recording is,
      *   or null when it is not known
      * @param {() => any} [options.getSound] the game's sound system (mute and effects volume)
+     * @param {(id: string|null) => void} [options.onVoiceChange] narration started or stopped
      */
     constructor({
         resolveClip = (id) => `voices/${id}.wav`,
         clipSeconds = () => null,
         getSound = () => globalThis.window?.__serenitySoundManager ?? null,
+        onVoiceChange = null,
     } = {}) {
         this.resolveClip = resolveClip;
         this.clipSeconds = clipSeconds;
         this.getSound = getSound;
+        this.onVoiceChange = onVoiceChange;
         this.voiceAudio = new Audio();
         this.cueAudio = new Audio();
 
@@ -114,6 +117,10 @@ export class BreathworkAudioManager {
         else lift();
     }
 
+    canHearVoice() {
+        return this.isEnabled && this._level(this.voiceVolume) > 0;
+    }
+
     /** The game's mute and effects volume, applied to a base level. */
     _level(base) {
         const sound = this.getSound?.();
@@ -132,7 +139,7 @@ export class BreathworkAudioManager {
      *   world cue words
      */
     async preloadSession(sessionId, sessionPhaseData, extraVoices = []) {
-        if (this.destroyed || !sessionPhaseData || !sessionPhaseData.phases) return;
+        if (this.destroyed || !this.isEnabled || !sessionPhaseData?.phases) return;
 
         const pathsToLoad = new Set();
         const line = (id) => {
@@ -287,16 +294,20 @@ export class BreathworkAudioManager {
 
         this.currentVoicePath = id;
         this.isVoicePlaying = true;
+        this.voiceHeld = false;
         this.cuePlaying = false;
-        this._duckMusic();
+        if (audio.volume > 0) this._duckMusic();
+        this.onVoiceChange?.(id);
 
         let completed = false;
         const finish = (error = null) => {
             if (completed || !isCurrent()) return;
             completed = true;
             audio.onended = null;
+            audio.onerror = null;
             this.isVoicePlaying = false;
             this.isVoicePending = false;
+            this.onVoiceChange?.(null);
             this._returnMusic();
             if (error && error.name !== 'AbortError') console.warn('[AudioManager] Play failed:', error?.message || error);
             // A chain may wait before its next voice, keeping this generation
@@ -304,8 +315,20 @@ export class BreathworkAudioManager {
             if (onComplete) onComplete();
         };
         this.voiceAudio.onended = () => finish();
+        this.voiceAudio.onerror = () => finish(audio.error);
         this.finishVoice = finish;
-        this.voiceAudio.play().catch(finish);
+        this._startVoice();
+    }
+
+    // Pausing while play() is starting rejects that attempt. It must not finish the
+    // held line or a later attempt to resume it.
+    _startVoice() {
+        const attempt = this.voiceAudio.play();
+        this.voiceAttempt = attempt;
+        const finish = this.finishVoice;
+        Promise.resolve(attempt).catch((error) => {
+            if (this.voiceAttempt === attempt && !this.voiceHeld) finish?.(error);
+        });
     }
 
     /** Hold the voice where it is. Its completion callback stays armed for resumeAll(). */
@@ -326,9 +349,9 @@ export class BreathworkAudioManager {
         if (this.destroyed || !this.voiceHeld) return;
         this.voiceHeld = false;
         if (!this.isVoicePlaying) return;
-        this._duckMusic();
-        const finish = this.finishVoice;
-        Promise.resolve(this.voiceAudio.play()).catch((error) => finish?.(error));
+        this.voiceAudio.volume = this._level(this.voiceVolume);
+        if (this.voiceAudio.volume > 0) this._duckMusic();
+        this._startVoice();
     }
 
     /**
@@ -369,11 +392,14 @@ export class BreathworkAudioManager {
         const done = () => {
             if (this.destroyed || generation !== this.cueGeneration) return;
             this.cuePlaying = false;
+            this.cueAudio.onended = null;
+            this.cueAudio.onerror = null;
             this._returnMusic();
         };
         this.cuePlaying = true;
-        this._duckMusic();
+        if (this.cueAudio.volume > 0) this._duckMusic();
         this.cueAudio.onended = done;
+        this.cueAudio.onerror = done;
         this.cueAudio.play().catch((e) => {
             if (!this.destroyed && generation === this.cueGeneration) console.warn('[AudioManager] Cue failed:', e);
             done();
@@ -392,26 +418,35 @@ export class BreathworkAudioManager {
      * Stop all audio
      */
     stopAll() {
+        this.cancelPreloads();
+        this.stopPlayback();
+    }
+
+    /** End the current words without cancelling the next stage's preloads. */
+    stopPlayback() {
         this.voiceGeneration += 1;
         this.cueGeneration += 1;
-        this.cancelPreloads();
         if (this.voicePendingTimeout) {
             clearTimeout(this.voicePendingTimeout);
             this.voicePendingTimeout = null;
         }
         this.isVoicePending = false;
+        if (this.isVoicePlaying) this.onVoiceChange?.(null);
         this.isVoicePlaying = false;
         this.cuePlaying = false;
         this.voiceHeld = false;
+        this.voiceAttempt = null;
         this.finishVoice = null;
         this.currentVoicePath = null;
         if (this.voiceAudio) {
             this.voiceAudio.onended = null;
+            this.voiceAudio.onerror = null;
             this.voiceAudio.pause();
             this.voiceAudio.currentTime = 0;
         }
         if (this.cueAudio) {
             this.cueAudio.onended = null;
+            this.cueAudio.onerror = null;
             this.cueAudio.pause();
             this.cueAudio.currentTime = 0;
         }

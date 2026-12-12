@@ -60,6 +60,7 @@ function attachSessionsTab() {
         active: false,
         destroyed: false,
         voiceGuidance: true,
+        preview: { stop: vi.fn() },
         pendingTimers: new Map(),
         countdownGeneration: 0,
         sessionGeneration: 0,

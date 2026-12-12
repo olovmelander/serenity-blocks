@@ -142,6 +142,24 @@
     font: 600 0.6875rem / 1 var(--sb-font-display);
 }
 
+#serenity-hub-panel .breath-lib__guidance {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 24px;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--sb-line);
+}
+
+#serenity-hub-panel .breath-lib__guidance .breath-lib__switch { min-height: 40px; align-items: center; }
+
+#serenity-hub-panel .breath-lib__guidance > small {
+    flex-basis: 100%;
+    color: var(--sb-text-muted);
+    font: 500 0.8125rem / 1.45 var(--sb-font-text);
+}
+
 #serenity-hub-panel .breath-lib__actions {
     display: flex;
     flex-wrap: wrap;
@@ -152,7 +170,10 @@
 
 /* Begin is the tab's one primary action; while a practice runs it becomes a quiet Stop. */
 #serenity-hub-panel .breath-lib__begin {
-    min-width: 200px;
+    min-width: min(200px, 100%);
+    max-width: 100%;
+    white-space: normal;
+    text-wrap: balance;
 }
 
 #serenity-hub-panel .breath-lib__begin.is-active {
@@ -535,13 +556,33 @@
 @media (max-width: 700px) {
     #serenity-hub-panel .breath-lib { gap: 20px; }
     #serenity-hub-panel .breath-lib__hero { grid-template-columns: minmax(0, 1fr); }
+    #serenity-hub-panel .breath-lib__actions { gap: 8px; margin-top: 6px; }
+    #serenity-hub-panel .breath-lib__begin-name { display: none; }
+    #serenity-hub-panel .breath-lib__actions > button {
+        flex: 1 1 8rem;
+        min-width: 0;
+        min-height: 46px;
+        padding: 6px;
+        white-space: normal;
+        text-wrap: balance;
+        line-height: 1.25;
+    }
+    #serenity-hub-panel .breath-lib__actions .breath-lib__begin {
+        font-size: 0.6875rem;
+        letter-spacing: 0.08em;
+    }
+    #serenity-hub-panel .breath-lib__guidance { gap: 4px 14px; margin-top: 4px; padding-top: 4px; }
+    #serenity-hub-panel .breath-lib__guidance .breath-lib__switch { gap: 8px; }
+    #serenity-hub-panel .breath-lib__guidance .breath-lib__switch b { font-size: 0.875rem; }
+    #serenity-hub-panel .breath-lib__description { font-size: 0.9375rem; line-height: 1.45; }
+    #serenity-hub-panel .breath-lib__name { font-size: 1.375rem; }
     #serenity-hub-panel .breath-lib__hero-art { min-height: 160px; }
 
     #serenity-hub-panel .breath-lib__hero-art::after {
         background: linear-gradient(180deg, rgba(19, 16, 44, 0) 50%, rgba(19, 16, 44, 0.96) 100%);
     }
 
-    #serenity-hub-panel .breath-lib__hero-body { padding: 4px 18px 20px; }
+    #serenity-hub-panel .breath-lib__hero-body { padding: 4px 16px 16px; gap: 8px; }
     #serenity-hub-panel .breath-rhythm__step { min-width: 46px; letter-spacing: 0.1em; }
     #serenity-hub-panel .breath-lib__begin { flex: 1 1 auto; }
     #serenity-hub-panel .breath-lib__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }

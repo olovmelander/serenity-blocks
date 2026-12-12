@@ -7,6 +7,7 @@
  * Timing, voice and stages belong to BreathworkSessionManager; your practice (history and streak)
  * to breathwork-practice-log.js; this file only presents them.
  */
+import { PREVIEW_BUTTON, VoicePreview } from './voice-preview.js';
 import { csIcon } from '../components/cosmic-icons.js';
 import { breathPosterUrl, getBreathWorld } from '../effects/breathing/breath-catalogue.js';
 import { SESSION_WORLDS } from '../effects/breathwork-session-manager.js';
@@ -29,9 +30,10 @@ import {
 export const SUKHA_SESSIONS = Object.freeze({
     FIRST: {
         name: 'Sukha First Breath',
-        promise: 'Your first few minutes',
-        summary: 'Three starter worlds, a few breaths in each, then rest.',
-        about: 'A first taste of guided breathing, through the worlds open from the start: Heart Glow\'s even breath, Sacred Geometry\'s square made gentle, Moonlit Waters\' long breath out, then rest in the Zen Garden. No breath holds and nothing to get right: follow the voice and the light.',
+        promise: 'Meet the breathing worlds',
+        summary: 'Three short rounds and a minute of rest in the Zen Garden.',
+        about: 'Begin in the Zen Garden. Follow a lotus, trace a gentle square, then let the moonlight guide '
+            + 'a longer breath out.',
         intensity: 'Gentle',
         style: 'Nasal breathing',
     },
@@ -39,7 +41,8 @@ export const SUKHA_SESSIONS = Object.freeze({
         name: 'Sukha Tide',
         promise: 'Breathe with the sea',
         summary: 'Even breaths like waves, a little on your own, then a longer ebb.',
-        about: 'Breathe in as the tide comes in and out as it draws back, evenly and through the nose. Then the count is yours for a short while, and the out-breath grows a little longer before you rest by moonlit water.',
+        about: 'Breathe through your nose in time with the waves. Try a few breaths on your own before the '
+            + 'tide draws back more slowly.',
         intensity: 'Gentle',
         style: 'Nasal breathing',
     },
@@ -47,7 +50,8 @@ export const SUKHA_SESSIONS = Object.freeze({
         name: 'Sukha Roots',
         promise: 'Feel the ground hold you',
         summary: 'A brief rest at the top of each breath and a long breath out.',
-        about: 'Settle into the ground, then breathe in, rest for a moment with full lungs, and let a long breath out. A short stretch on your own, then the forest\'s own rhythm, and rest.',
+        about: 'Feel the ground beneath you. Try a small pause after breathing in, then add a second pause '
+            + 'after the long breath out.',
         intensity: 'Gentle',
         style: 'Nasal breathing',
     },
@@ -55,8 +59,8 @@ export const SUKHA_SESSIONS = Object.freeze({
         name: 'Sukha Unwind',
         promise: 'Let the day go',
         summary: 'Out-breaths that grow longer, for a quiet evening.',
-        about: 'Breathe in gently and let a longer breath out, then breathe the aurora\'s own rhythm, with a long '
-            + 'out-breath of seven. No holds: just the breath getting slower, then a quiet rest to end the day.',
+        about: 'Follow the northern lights into a longer breath out, with a brief pause at each end. The '
+            + 'session ends quietly, without a bell.',
         intensity: 'Gentle',
         style: 'Nasal breathing',
     },
@@ -64,7 +68,8 @@ export const SUKHA_SESSIONS = Object.freeze({
         name: 'Sukha Sunrise',
         promise: 'A light start to the day',
         summary: 'A light, lively rhythm for the morning, then a steady close.',
-        about: 'The Solar Flare\'s brisk, even rhythm through the nose, then quicker and lighter for one minute before a steady close. Lively but never forced: if you feel light-headed, breathe normally.',
+        about: 'Start with an even rhythm through your nose. The second round gets quicker for one minute. '
+            + 'Keep it light and stop if you feel unwell.',
         intensity: 'Moderate',
         style: 'Nasal breathing',
     },
@@ -72,9 +77,8 @@ export const SUKHA_SESSIONS = Object.freeze({
         name: 'Sukha Nightfall',
         promise: 'Let the day soften',
         summary: 'The four-seven-eight breath, step by step, then a long, quiet rest.',
-        about: 'Learn Moonlit Waters\' four-seven-eight breath in three steps: a long breath out, then a soft hold, '
-            + 'then the full rhythm. Between rounds you drift among the stars without counting, and the session ends '
-            + 'in a long, quiet rest, with no closing bell.',
+        about: 'Learn the four-seven-eight rhythm in three steps. Shorten or skip any hold. Drift among the '
+            + 'stars between rounds and finish without a bell.',
         intensity: 'Gentle',
         style: '4-7-8 breathing',
     },
@@ -82,7 +86,8 @@ export const SUKHA_SESSIONS = Object.freeze({
         name: 'Sukha Mandala',
         promise: 'Find your own rhythm',
         summary: 'A square, a triangle, and a wider square.',
-        about: 'The geometry of breath: Sacred Geometry\'s square (in, hold, out, hold), Crystal Prism\'s triangle (in, out, rest), then a wider square. After each, the counting stops and you keep the shape on your own.',
+        about: 'Trace a square, a triangle and a wider square. After each round the counting fades, leaving '
+            + 'you to follow the light.',
         intensity: 'Moderate',
         style: 'Box and triangle',
     },
@@ -90,9 +95,8 @@ export const SUKHA_SESSIONS = Object.freeze({
         name: 'Sukha Homecoming',
         promise: 'Come back to yourself',
         summary: 'Rhythmic nasal breathing, quiet holds, and a grounded finish.',
-        about: 'Three rounds of steady breathing through the nose as the storm gathers its charge. Each round is a '
-            + 'little quicker than the last and ends in a quiet hold on empty lungs that is over the moment you '
-            + 'breathe in. Then the session lets you rest.',
+        about: 'Three rounds through the nose, each a little quicker. After each round, pause after breathing '
+            + 'out. Tap or press Space when you breathe in to start the recovery breath.',
         intensity: 'Strong',
         style: 'Nasal breathing',
     },
@@ -100,9 +104,8 @@ export const SUKHA_SESSIONS = Object.freeze({
         name: 'Sukha Phoenix',
         promise: 'Meet your inner spark',
         summary: 'Connected mouth breathing in three rounds, each followed by a quiet hold you end yourself.',
-        about: 'The most active session. Three rounds of strong, connected breathing through the mouth, from the '
-            + 'volcano\'s fire to the sun and the storm, each followed by a hold on empty lungs that ends when you '
-            + 'breathe in, and one full recovery breath.',
+        about: 'Three rounds of connected mouth breathing. Each ends with a pause after breathing out. Tap or '
+            + 'press Space when you breathe in to start the recovery breath.',
         intensity: 'Strongest',
         style: 'Mouth breathing',
     },
@@ -169,9 +172,9 @@ const STAGE_NAMES = {
     grounding: 'Arrive', active: 'Breathe', retention: 'Hold', carry: 'On your own', recovery: 'Recover', integration: 'Rest',
 };
 const COUNTDOWN = [
-    ['3', 'Find a comfortable position'],
+    ['3', 'Settle in'],
     ['2', 'Soften your shoulders'],
-    ['1', 'Let one slow breath go'],
+    ['1', 'Breathe naturally'],
     ['Begin', 'Follow the voice and the light'],
 ];
 const PREFS_KEY = 'serenity.sukhaPrefs';
@@ -231,6 +234,7 @@ const worldOf = (sessionId, phase) => {
 export class SessionsTab {
     constructor(hub, sessionManager) {
         this.hub = hub;
+        this.preview = new VoicePreview();
         this.sessionManager = sessionManager;
         this.container = hub.panel.querySelector('#tab-sessions');
         this.active = false;
@@ -274,7 +278,7 @@ export class SessionsTab {
         const paced = phases.filter((phase) => phase.pattern && phase.type !== 'carry');
         // A pause of a second or two between breaths is part of the rhythm, not a hold.
         const longestPause = Math.max(0, ...paced.map(({ pattern }) => Math.max(pattern[1] || 0, pattern[3] || 0)));
-        let feature = 'No breath holds';
+        let feature = longestPause ? 'Brief pauses' : 'No breath holds';
         if (hasHolds) feature = 'Holds at your pace';
         // Holds inside the rhythm itself (a square's sides, the seven of four-seven-eight).
         else if (longestPause > 2) feature = `Short holds, up to ${longestPause} sec`;
@@ -300,6 +304,7 @@ export class SessionsTab {
                 seconds: secondsOf(phase),
                 breaths: phase.breaths || 0,
                 world: worldOf(sessionId, phase),
+                pattern: phase.pattern,
                 // An arrival without a rhythm of its own is breathed at your own pace.
                 paced: Boolean(phase.pattern),
             })),
@@ -326,7 +331,7 @@ export class SessionsTab {
                     <p class="sukha-card__promise">${escapeHtml(info.promise)}</p>
                     <p class="sukha-card__summary">${escapeHtml(info.summary)}</p>
                     <ul class="sukha-card__facts">
-                        <li>${csIcon('clock', 13)} ${info.duration}</li>
+                        <li>${csIcon('clock', 13)} ${info.hasHolds ? 'About ' : ''}${info.duration}</li>
                         <li>${info.rounds} rounds</li>
                         <li>${escapeHtml(info.feature)}</li>
                     </ul>
@@ -339,9 +344,9 @@ export class SessionsTab {
             <div class="sukha">
                 <header class="sukha__intro">
                     <span class="sb-eyebrow sukha__eyebrow">Sukha sessions · guided breathwork</span>
-                    <h2>A voice, a rhythm, and a world that follows your breath.</h2>
-                    <p>Every session arrives gently, breathes in rounds and ends in rest. Begin with Sukha First
-                        Breath: each Odyssey chapter you finish opens another, and so does your practice.</p>
+                    <h2>Find a rhythm for this moment.</h2>
+                    <p>New here? Try First Breath. Each session begins gently and ends with time to rest.
+                        Discover more through practice or the Odyssey.</p>
                 </header>
                 <section class="sukha__practice" aria-label="Your practice" hidden></section>
                 <section class="sukha__live" hidden aria-live="polite">
@@ -419,22 +424,26 @@ export class SessionsTab {
                     <h2 id="sukha-flow-title" class="sukha-flow__name"></h2>
                     <p class="sukha-flow__promise"></p>
                     <p class="sukha-flow__about"></p>
-                    <div class="sukha-flow__journey" aria-label="How the session unfolds">
-                        <div class="sukha-flow__track"></div>
-                        <ol class="sukha-flow__rounds"></ol>
-                    </div>
+                    <details class="sukha-flow__journey">
+                        <summary><span class="sukha-flow__outline"></span>${csIcon('chevron', 16)}</summary>
+                        <div class="sukha-flow__track" aria-hidden="true"></div>
+                        <ol class="sukha-flow__rounds" aria-label="How the session unfolds"></ol>
+                    </details>
                 </div>
                 <div class="sukha-flow__setup">
                     <h3>Set an intention <small>optional</small></h3>
                     <div class="sukha-flow__intentions" role="group" aria-label="Choose an intention"></div>
                     <div class="sukha-flow__options" role="group" aria-label="Guidance">
-                        <label class="sukha-flow__switch">
-                            <input type="checkbox" class="sb-toggle sukha-flow__voice" checked>
-                            <span>Voice guidance <small>The guide's voice is AI-generated.</small></span>
-                        </label>
+                        <div class="sukha-flow__listen">
+                            <label class="sukha-flow__switch">
+                                <input type="checkbox" class="sb-toggle sukha-flow__voice" checked>
+                                <span>Voice guidance <small>The guide's voice is AI-generated.</small></span>
+                            </label>
+                            ${PREVIEW_BUTTON}
+                        </div>
                         <label class="sukha-flow__switch">
                             <input type="checkbox" class="sb-toggle sukha-flow__sounds" checked>
-                            <span>Bells</span>
+                            <span>Bells <small>Soft tones still mark each breath.</small></span>
                         </label>
                         <label class="sukha-flow__switch" ${canVibrate ? '' : 'hidden'}>
                             <input type="checkbox" class="sb-toggle sukha-flow__vibration" checked>
@@ -446,7 +455,8 @@ export class SessionsTab {
                         <label class="sukha-flow__ack"><input type="checkbox"
                             class="sukha-flow__ack-input"><span>${BREATH_SAFETY_ACK}</span></label>
                     </div>
-                    <p class="sukha-flow__safety">Sit or lie down somewhere you can let go. Breathe comfortably, and return to your natural breath whenever you need to. ${BREATH_WELLNESS_TEXT}</p>
+                    <p class="sukha-flow__safety">Sit or lie down comfortably.
+                        Breathe at your own pace whenever you need to. ${BREATH_WELLNESS_TEXT}</p>
                     <button type="button" class="sb-btn sb-btn--primary sukha-flow__begin">
                         <span>Begin session</span>${KEY_HINTS}
                     </button>
@@ -454,14 +464,14 @@ export class SessionsTab {
             </div>
             <div class="sukha-flow__panel sukha-flow__panel--countdown" data-panel="countdown" role="status" aria-live="polite" aria-atomic="true">
                 <p class="sukha-flow__intent"></p>
-                <div class="sukha-flow__number">3</div>
+                <div id="sukha-countdown-title" class="sukha-flow__number">3</div>
                 <div class="sb-meter sukha-flow__beats" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
                 <p class="sukha-flow__message"></p>
                 <button type="button" class="sb-btn sb-btn--quiet sukha-flow__cancel">Back to preparation</button>
             </div>
             <div class="sukha-flow__panel sukha-flow__panel--complete" data-panel="complete">
                 <span class="sb-eyebrow sukha__eyebrow">Session complete</span>
-                <h2 class="sukha-flow__done-name"></h2>
+                <h2 id="sukha-result-title" class="sukha-flow__done-name"></h2>
                 <dl class="sukha-flow__stats"></dl>
                 <p class="sukha-flow__streak-line" hidden></p>
                 <p class="sukha-flow__opened" hidden></p>
@@ -497,6 +507,13 @@ export class SessionsTab {
         if (!flow) return;
         flow.dataset.step = step || '';
         flow.hidden = !step;
+        const title = {
+            prepare: 'sukha-flow-title',
+            countdown: 'sukha-countdown-title',
+            complete: 'sukha-result-title',
+        };
+        if (step) flow.setAttribute('aria-labelledby', title[step]);
+        flow.scrollTop = 0;
         flow.querySelectorAll('[data-panel]').forEach((panel) => { panel.hidden = panel.dataset.panel !== step; });
         if (step) this.scheduleUI(() => flow.classList.add('is-open'), 20);
         else flow.classList.remove('is-open');
@@ -516,7 +533,9 @@ export class SessionsTab {
         });
         // Native activation must not also reach a mode's global Space/Enter shortcuts.
         const keepKeys = (event) => {
-            if ((event.key === ' ' || event.key === 'Enter') && event.target.closest?.('button, input')) event.stopPropagation();
+            if ((event.key === ' ' || event.key === 'Enter') && event.target.closest?.('button, input, summary')) {
+                event.stopPropagation();
+            }
         };
         this.listen(this.container, 'keydown', keepKeys);
         this.listen(this.flow, 'keydown', (event) => {
@@ -526,7 +545,12 @@ export class SessionsTab {
         this.listen(this.flow, 'click', (event) => {
             const { target } = event;
             const intention = target.closest?.('.sukha-flow__intention');
-            if (intention) this.selectIntention(intention.dataset.intention, this.pendingSessionId);
+            const preview = target.closest?.('.guide-preview');
+            if (preview) {
+                this.sessionManager?.audioManager?.stopPlayback();
+                const clip = this.sessionManager.SESSIONS[this.pendingSessionId].phases[0].audio.sessionIntro;
+                this.preview.toggle(preview, clip);
+            } else if (intention) this.selectIntention(intention.dataset.intention, this.pendingSessionId);
             else if (target.closest?.('.sukha-flow__back')) this.hidePrepScreen();
             else if (target.closest?.('.sukha-flow__begin')) this.beginFromPrep();
             else if (target.closest?.('.sukha-flow__cancel')) this.showPrepScreen(this.pendingSessionId);
@@ -538,6 +562,7 @@ export class SessionsTab {
             apply?.(Boolean(event.target.checked));
         });
         toggle('.sukha-flow__voice', 'voice', (on) => {
+            this.preview.stop();
             this.voiceGuidance = on;
             this.sessionManager?.audioManager?.setEnabled(on);
         });
@@ -546,6 +571,10 @@ export class SessionsTab {
         toggle('.sukha-flow__ack-input', 'safetyAcknowledged', (read) => {
             setBreathSafetyRead(read, storage());
             this.updateBegin();
+        });
+        this.listen(document, 'visibilitychange', () => {
+            if (document.hidden && this.step === 'prepare') this.stopPreviews();
+            if (document.hidden && this.step === 'countdown') this.back();
         });
         // The Hub over a running session holds it; closing the Hub lets it continue.
         this.listen(window, 'serenityHubVisibilityChange', (event) => {
@@ -571,7 +600,8 @@ export class SessionsTab {
             this.back();
         } else if (event.key === 'Tab') {
             const panel = this.flow.querySelector(`[data-panel="${this.step}"]`);
-            const controls = [...(panel?.querySelectorAll('button:not(:disabled), input') || [])];
+            const controls = [...(panel?.querySelectorAll('button:not(:disabled), input, summary') || [])]
+                .filter((node) => !node.closest('[hidden]'));
             if (!controls.length) return;
             const first = controls[0];
             const last = controls[controls.length - 1];
@@ -648,6 +678,20 @@ export class SessionsTab {
         }).join('');
         const arrive = info.stages.find((stage) => stage.type === 'grounding');
         const rest = info.stages.find((stage) => stage.type === 'integration');
+        const place = (stage) => {
+            if (!stage) return '';
+            const steps = ['in', 'hold', 'out', 'rest'];
+            const rhythm = stage.pattern?.map((seconds, i) => {
+                if (!seconds) return '';
+                const step = (i === 1 || i === 3) && seconds <= 2 ? 'pause' : steps[i];
+                return `${seconds}s ${step}`;
+            }).filter(Boolean).join(' · ');
+            const name = escapeHtml(getBreathWorld(stage.world).name);
+            return `<span class="sukha-flow__place">${name}${rhythm ? ` <small>${rhythm}</small>` : ''}</span>`;
+        };
+        const row = (stages, label, detail) => (
+            `<li>${thumbs(stages)}${place(stages[0])}<b>${label}</b> ${detail}</li>`
+        );
         const rounds = [];
         for (let round = 1; round <= info.rounds; round++) {
             const stages = info.stages.filter((stage) => stage.round === round);
@@ -662,12 +706,14 @@ export class SessionsTab {
             const recovery = stages.some((stage) => stage.type === 'recovery');
             let after = '';
             if (recovery) after = carry ? ' · reset' : ' · recover';
-            rounds.push(`<li>${thumbs(shown)}<b>Round ${round}</b> ${breathe ? `${breathe.breaths} breaths` : ''}${still}${after}</li>`);
+            const breaths = breathe ? `${breathe.breaths} breaths` : '';
+            rounds.push(row(shown, `Round ${round}`, breaths + still + after));
         }
+        const pace = arrive?.paced ? 'of slow breathing' : 'at your own pace';
         flow.querySelector('.sukha-flow__rounds').innerHTML = [
-            arrive ? `<li>${thumbs([arrive])}<b>Arrive</b> ${formatClock(arrive.seconds)} ${arrive.paced ? 'of slow breathing' : 'at your own pace'}</li>` : '',
+            arrive ? row([arrive], 'Arrive', `${formatClock(arrive.seconds)} ${pace}`) : '',
             ...rounds,
-            rest ? `<li>${thumbs([rest])}<b>Rest</b> ${formatClock(rest.seconds)} of natural breath</li>` : '',
+            rest ? row([rest], 'Rest', `${formatClock(rest.seconds)} of natural breath`) : '',
         ].join('');
     }
 
@@ -684,23 +730,35 @@ export class SessionsTab {
         }
     }
 
+    stopPreviews() {
+        this.preview.stop();
+        if (!this.sessionManager?.activeSession) this.sessionManager?.audioManager?.stopPlayback();
+    }
+
     /** Open the preparation screen for a session. */
     showPrepScreen(sessionId) {
-        if (this.destroyed) return;
+        if (this.destroyed || (this.sessionRunning && this.sessionManager?.activeSession)) return;
         const info = this.getSessionDetails(sessionId);
         // A session you have not found yet is shown in the catalogue, not begun.
         if (!info || !this.collection.isSessionOpen(sessionId)) return;
         this.collection.markSeen('sessions', sessionId);
         this.cancelPendingUI();
+        this.stopPreviews();
+        const returning = this.step === 'countdown' && this.pendingSessionId === sessionId;
         this.pendingSessionId = sessionId;
-        this.selectedIntention = null;
+        if (!returning) this.selectedIntention = null;
         this.completedSession = null;
         this.focusReturn = this.container?.querySelector(`.sukha-card__begin[data-session="${sessionId}"]`) || null;
         const { flow } = this;
         flow.dataset.session = sessionId;
         flow.querySelector('.sukha-flow__art').style.backgroundImage = `url('${info.poster}')`;
-        flow.querySelector('.sukha-flow__facts').textContent = `${info.duration} · ${info.intensity} · ${info.style}`;
+        const time = info.hasHolds ? `About ${info.duration}` : info.duration;
+        flow.querySelector('.sukha-flow__facts').textContent = `${time} · ${info.intensity} · ${info.style}`;
         flow.querySelector('.sukha-flow__name').textContent = info.name;
+        const outline = flow.querySelector('.sukha-flow__journey');
+        if (!returning) outline.open = !window.matchMedia?.('(max-width: 760px)')?.matches;
+        const summary = `${info.rounds} rounds · ${info.breaths} guided breaths`;
+        flow.querySelector('.sukha-flow__outline').textContent = summary;
         flow.querySelector('.sukha-flow__promise').textContent = info.promise;
         flow.querySelector('.sukha-flow__about').textContent = info.about;
         this.renderJourney(sessionId);
@@ -717,20 +775,29 @@ export class SessionsTab {
         flow.querySelector('.sukha-flow__ack-input').checked = this.safetyRead;
         flow.querySelector('.sukha-flow__safety').hidden = info.strong;
         const begin = flow.querySelector('.sukha-flow__begin');
-        begin.setAttribute('aria-label', `Begin ${info.name}. Intention optional.`);
+        this.renderIntention(info);
         this.updateBegin();
         this.showStep('prepare');
+        // A solo practice would otherwise continue speaking beneath the preparation screen.
+        const guide = this.sessionManager?.indicator;
+        if (guide?.isActive && !guide.isExternallyControlled) guide.stop();
         // Fetch the breathing stage's code while you read (no GPU work until you begin).
         this.sessionManager?.indicator?.preloadStage?.();
         // The flow is its own surface: the Hub steps aside but keeps holding gameplay.
         this.hub.hide();
-        this.scheduleUI(() => (begin.disabled ? flow.querySelector('.sukha-flow__ack-input') : begin).focus?.({ preventScroll: true }), 30);
+        // Keep focus on a visible control. A safety acknowledgement may be a page below us.
+        this.scheduleUI(() => {
+            const target = begin.disabled || begin.getBoundingClientRect?.().bottom > window.innerHeight
+                ? flow.querySelector('.sukha-flow__back') : begin;
+            target.focus?.({ preventScroll: true });
+        }, 30);
     }
 
     /** Leave the flow and return to the catalogue. */
     hidePrepScreen() {
         if (!this.flowOpen && !this.pendingSessionId) return;
         this.cancelPendingUI();
+        this.stopPreviews();
         this.showStep(null);
         this.pendingSessionId = null;
         this.selectedIntention = null;
@@ -744,17 +811,22 @@ export class SessionsTab {
         if (!intention) return;
         // Choosing the same intention again clears it: it was always optional.
         this.selectedIntention = this.selectedIntention?.id === intentionId ? null : intention;
+        this.stopPreviews();
         if (this.selectedIntention && this.voiceGuidance) {
             this.sessionManager?.audioManager?.playVoice(this.intentionClip(sessionId, intentionId));
         }
+        this.renderIntention(this.getSessionDetails(sessionId));
+    }
+
+    renderIntention(info) {
         this.flow.querySelectorAll('.sukha-flow__intention').forEach((button) => {
             const pressed = button.dataset.intention === this.selectedIntention?.id;
             button.setAttribute('aria-pressed', String(pressed));
             button.classList.toggle('is-selected', pressed);
         });
-        const info = this.getSessionDetails(sessionId);
         this.flow.querySelector('.sukha-flow__begin').setAttribute('aria-label', this.selectedIntention
-            ? `Begin ${info.name} with intention: ${this.selectedIntention.label}` : `Begin ${info.name}. Intention optional.`);
+            ? `Begin ${info.name} with the intention “${this.selectedIntention.label}”`
+            : `Begin ${info.name}. Intention optional.`);
     }
 
     intentionClip(sessionId, intentionId) {
@@ -777,6 +849,7 @@ export class SessionsTab {
         const { flow } = this;
         flow.querySelector('.sukha-flow__intent').textContent = this.selectedIntention
             ? `Your intention · ${this.selectedIntention.label}` : 'Nothing to achieve. Just be here.';
+        this.stopPreviews();
         this.showStep('countdown');
         // The countdown is the world's time to compile: the session then opens on it, not on the
         // CSS orb while its shaders build.
@@ -889,6 +962,7 @@ export class SessionsTab {
         this.sessionGeneration += 1;
         this.sessionRunning = false;
         this.cancelPendingUI();
+        this.preview.stop();
         this.sessionManager.stopSession();
         this.activeSessionData = null;
         this.updateLive(null);
@@ -917,7 +991,10 @@ export class SessionsTab {
         const live = this.container.querySelector('.sukha__live');
         if (!live) return;
         const running = Boolean(progress && this.sessionManager?.activeSession);
-        if (live.hidden === running) live.hidden = !running;
+        if (live.hidden === running) {
+            live.hidden = !running;
+            this.container.querySelectorAll('.sukha-card__begin').forEach((button) => { button.disabled = running; });
+        }
         if (!running) return;
         const round = progress.round > 0 ? ` · Round ${progress.round} of ${progress.totalRounds}` : '';
         const text = `${progress.sessionName || 'Session'}${round} · ${STAGE_NAMES[progress.phase] || ''}`;
@@ -975,9 +1052,11 @@ export class SessionsTab {
         openedLine.innerHTML = opened
             ? `<span class="sukha-flow__opened-label">New</span> ${escapeHtml(opened.line)}, opened by your practice.` : '';
         const intention = this.selectedIntention?.label || stats.intention;
+        const phases = this.sessionManager?.SESSIONS?.[stats.sessionId]?.phases;
+        const sleep = phases?.some((phase) => phase.closing === 'sleep');
+        const closing = sleep ? 'Stay as you are. There’s nothing more to do.' : 'Take your time coming back.';
         flow.querySelector('.sukha-flow__closing').textContent = intention
-            ? `You arrived with: ${intention}. Let your next moment begin gently.`
-            : 'Notice your breath. Let your next moment begin gently.';
+            ? `You chose “${intention}”. ${closing}` : closing;
         this.showStep('complete');
         this.scheduleUI(() => flow.querySelector('.sukha-flow__finish').focus?.({ preventScroll: true }), 30);
     }
@@ -999,6 +1078,7 @@ export class SessionsTab {
         this.sessionRunning = false;
         this.sessionGeneration += 1;
         this.cancelPendingUI();
+        this.stopPreviews();
         this.abortController.abort();
         this.unsubscribeCollection?.();
         if (this.sessionManager) this.sessionManager.onEndRequested = null;

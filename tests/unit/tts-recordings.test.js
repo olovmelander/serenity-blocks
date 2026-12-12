@@ -85,7 +85,13 @@ describe('Sukha voice takes', () => {
 describe('Listening back to a take', () => {
     it('hears numbers, sound-alikes and punctuation as the line, and names what differs', () => {
         expect(compareHeard('Four, seven, eight.', '4, 7, 8.').verdict).toBe('match');
-        expect(compareHeard('Welcome to Sukha Tide.', 'Welcome to Hail Tide.').verdict).toBe('match');
+        expect(compareHeard('Welcome to Sukha Tide.', 'Welcome to Suka Tide.').verdict).toBe('match');
+        expect(compareHeard('Welcome to Sukha Tide.', 'Welcome to Hail Tide.').verdict).not.toBe('match');
+        const spelling = compareHeard(
+            'Light-headed. Practise. Colours. Centre.',
+            'Lightheaded. Practice. Colors. Center.',
+        );
+        expect(spelling.verdict).toBe('match');
         expect(compareHeard('Breathe in...', 'Soft, slow voice. Breathe in.')).toMatchObject({ verdict: 'differs', added: ['soft', 'slow', 'voice'] });
         expect(compareHeard('Let the breath deepen a little.', 'Let the breath deepen little.')).toMatchObject({ verdict: 'close', missing: ['a'] });
         expect(compareHeard('In...', 'Out.')).toMatchObject({ verdict: 'differs', missing: ['in'], added: ['out'] });

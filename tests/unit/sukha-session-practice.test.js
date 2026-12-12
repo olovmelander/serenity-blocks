@@ -279,8 +279,8 @@ describe('what each stage says', () => {
         manager.audioManager.isVoicePending = false;
         manager.forcedGuidanceRemaining = 3;
         expect(cueOn('inhale')).toBe('cues_flow/in');
-        // Plain words are already on screen: the hint returns to the world's own.
-        expect(indicator.setCueWords).toHaveBeenLastCalledWith({ in: null });
+        // A plain opener can still tell you how to breathe.
+        expect(indicator.setCueWords).toHaveBeenLastCalledWith({ in: 'Breathe in, evenly' });
         expect(cueOn('hold1')).toBe('cues_flow/hold');
         expect(indicator.setCueWords).toHaveBeenLastCalledWith({ hold: 'Hold' });
         expect(cueOn('exhale')).toBe('cues_flow/out');
@@ -385,6 +385,24 @@ describe('what each stage says', () => {
         expect(manager.audioManager.playVoice).not.toHaveBeenCalled();
     });
 
+    it('protects the chosen intention and never cuts a breath cue short for encouragement', async () => {
+        const audio = manager.audioManager;
+        audio.playVoiceWithCallback.mockImplementation((id, done) => done());
+        at('BASE', 0, { intention: { clip: 'intentions/base_calm' } });
+        await vi.advanceTimersByTimeAsync(3900);
+        manager._onBreathPhaseChange('inhale');
+        expect(audio.playCue).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(3100);
+        expect(audio.playVoice).toHaveBeenCalledExactlyOnceWith('intentions/base_calm');
+        manager._onBreathPhaseChange('exhale');
+        expect(audio.playCue).not.toHaveBeenCalled();
+        manager._onBreathPhaseChange('inhale');
+        expect(audio.playCue).toHaveBeenCalledOnce();
+        audio.cuePlaying = true;
+        manager._sayIfQuiet('encouragement/doing_well');
+        expect(audio.playVoice).toHaveBeenCalledOnce();
+    });
+
     it('lets the breath cues speak once a stage\'s words are done, even when none are recorded', () => {
         manager.audioManager.playVoiceWithCallback.mockImplementation((id, done) => done());
         at('FIRST', 1);
@@ -392,14 +410,15 @@ describe('what each stage says', () => {
     });
 
     it('turns the last moments of the rest into coming back, with the spoken lines kept clear of it', async () => {
+        manager.audioManager.playVoiceWithCallback.mockImplementation((id, done) => done());
         at('BASE', 10);
         expect(indicator.setGuidance).toHaveBeenLastCalledWith({ mode: 'natural', seconds: 300 });
         expect(indicator.overridePattern).toHaveBeenLastCalledWith([4, 1, 6, 1]);
-        const phase = manager.SESSIONS.BASE.phases[10];
-        manager._scheduleFillersAudio(phase.audio.fillers, 10000, phase);
-        await vi.advanceTimersByTimeAsync(286000);
+        await vi.advanceTimersByTimeAsync(285999);
         expect(manager.audioManager.playVoice).toHaveBeenCalledTimes(6);
         expect(manager.audioManager.playVoice).toHaveBeenLastCalledWith('encouragement/proud');
+        await vi.advanceTimersByTimeAsync(1);
+        expect(manager.audioManager.playVoice).toHaveBeenLastCalledWith('closings/wake');
         expect(indicator.setGuidance).toHaveBeenLastCalledWith({
             mode: 'closing', phase: 'Come back gently', hint: 'Open your eyes when you are ready',
         });

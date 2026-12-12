@@ -21,7 +21,7 @@
  */
 
 import { BreathworkAudioManager } from './breathwork-audio-manager.js';
-import { recordedVoiceFile, recordedVoiceSeconds } from './breathwork-recorded-voices.js';
+import { recordedVoiceFile, recordedVoiceSeconds, VOICE_CAPTIONS } from './breathwork-recorded-voices.js';
 import { BreathworkChimes } from './breathwork-chimes.js';
 import { SESSION_WORLDS } from './breathing/session-worlds.js';
 import { SESSION_CUES } from './breathing/session-cues.js';
@@ -102,7 +102,11 @@ export class BreathworkSessionManager {
         this.indicator = breathingIndicator;
         // Lines written but not yet recorded are shown on screen, never requested.
         this.audioManager = new BreathworkAudioManager({
-            resolveClip: recordedVoiceFile, clipSeconds: recordedVoiceSeconds,
+            resolveClip: recordedVoiceFile,
+            clipSeconds: recordedVoiceSeconds,
+            onVoiceChange: (id) => {
+                if (this.activeSession) this.indicator?.setNarration?.(VOICE_CAPTIONS[id]);
+            },
         });
         /** Picks each cue's take, so no two breaths in a row sound alike. */
         this.cueDraw = createCueDraw();
@@ -163,8 +167,8 @@ export class BreathworkSessionManager {
                         duration: 45,
                         round: 0,
                         prompt: 'Arrive',
-                        subPrompt: 'Sit comfortably. Let your shoulders drop, and breathe through your nose at whatever '
-                            + 'pace feels easy.',
+                        subPrompt: 'Feel the weight of your hands. Let your shoulders drop. There\'s nothing to get '
+                            + 'right here.',
                         audio: { sessionIntro: 'session_intros/first_intro', voice: 'first/grounding_intro' },
                     },
                     {
@@ -173,7 +177,7 @@ export class BreathworkSessionManager {
                         pattern: [5, 0, 5, 0],
                         round: 1,
                         prompt: 'Round 1 • Heart Glow',
-                        subPrompt: 'This is the Heart Glow rhythm: five in and five out, as the lotus opens and folds.',
+                        subPrompt: 'Follow the lotus. Five counts as it opens, and five as it folds.',
                         audio: { voice: 'first/r1_active', transition: 'transitions/round1_start', cues: C.FIRST.main },
                     },
                     {
@@ -182,7 +186,8 @@ export class BreathworkSessionManager {
                         pattern: [4, 2, 4, 2],
                         round: 2,
                         prompt: 'Round 2 • A Gentle Square',
-                        subPrompt: 'Now a gentle square: in for four, a soft pause, out for four, and a soft pause.',
+                        subPrompt: 'Trace a gentle square. Four counts for each breath in and out, with a pause of '
+                            + 'two at each end.',
                         audio: {
                             voice: 'first/r2_active',
                             transition: 'transitions/round2_start',
@@ -196,7 +201,7 @@ export class BreathworkSessionManager {
                         pattern: [4, 0, 8, 0],
                         round: 3,
                         prompt: 'Round 3 • The Long Breath Out',
-                        subPrompt: 'And now in for four, and a long, slow breath out as the moon-path narrows.',
+                        subPrompt: 'Now follow the moonlight. Four counts in, and up to eight on the way out.',
                         audio: { voice: 'first/r3_active', transition: 'transitions/last_round', cues: C.FIRST.main },
                     },
                     {
@@ -204,7 +209,7 @@ export class BreathworkSessionManager {
                         duration: 60,
                         round: 0,
                         prompt: 'Rest',
-                        subPrompt: 'Breathe however you like, and notice how you feel.',
+                        subPrompt: 'Notice one breath, just as it comes and just as it goes.',
                         audio: {
                             voice: 'first/integration',
                             transition: 'transitions/integration_start',
@@ -225,7 +230,7 @@ export class BreathworkSessionManager {
                         duration: 45,
                         round: 0,
                         prompt: 'Arrive',
-                        subPrompt: 'Listen to the water. Let your breath find the tide. There\'s no need to count yet.',
+                        subPrompt: 'Let your hands rest and breathe through your nose at a pace that feels easy.',
                         audio: { sessionIntro: 'session_intros/tide_intro', voice: 'tide/grounding_intro' },
                     },
                     {
@@ -234,7 +239,7 @@ export class BreathworkSessionManager {
                         pattern: [4, 0, 4, 0],
                         round: 1,
                         prompt: 'Round 1 • With the Tide',
-                        subPrompt: 'In as the wave runs up the sand, out as it slides back. Even and easy.',
+                        subPrompt: 'Follow the wave. Four counts as it comes ashore, four as it draws away.',
                         audio: {
                             voice: 'tide/r1_active',
                             transition: 'transitions/round1_start',
@@ -257,7 +262,7 @@ export class BreathworkSessionManager {
                         pattern: [4, 0, 6, 0],
                         round: 2,
                         prompt: 'Round 2 • The Long Ebb',
-                        subPrompt: 'Let each breath out run a little longer, like water drawing back from the shore.',
+                        subPrompt: 'The wave takes a little longer to slip away now. Six counts on the way out.',
                         audio: { voice: 'tide/r2_active', transition: 'transitions/last_round', cues: C.TIDE.main },
                     },
                     {
@@ -265,7 +270,7 @@ export class BreathworkSessionManager {
                         duration: 60,
                         round: 0,
                         prompt: 'Rest',
-                        subPrompt: 'Let the breath come and go on its own, like the tide.',
+                        subPrompt: 'Let the tide go on without you. Your breath can find its own pace.',
                         audio: {
                             voice: 'tide/integration',
                             transition: 'transitions/integration_start',
@@ -295,7 +300,8 @@ export class BreathworkSessionManager {
                         pattern: [4, 1, 6, 0],
                         round: 1,
                         prompt: 'Round 1 • Settle',
-                        subPrompt: 'Breathe in, rest a moment at the top, then one long breath out.',
+                        subPrompt: 'Let your breath rise like the branches, then settle slowly back toward the '
+                            + 'roots.',
                         audio: {
                             voice: 'roots/r1_active',
                             transition: 'transitions/round1_start',
@@ -318,8 +324,8 @@ export class BreathworkSessionManager {
                         pattern: [4, 2, 6, 2],
                         round: 2,
                         prompt: 'Round 2 • Take Root',
-                        subPrompt: 'This is the forest\'s own rhythm: in for four, rest, out for six, and rest again. '
-                            + 'Roots going down.',
+                        subPrompt: 'A little more space now. Four counts in, six out, with two quiet counts at each '
+                            + 'end.',
                         audio: { voice: 'roots/r2_active', transition: 'transitions/last_round', cues: C.ROOTS.main },
                     },
                     {
@@ -327,7 +333,7 @@ export class BreathworkSessionManager {
                         duration: 60,
                         round: 0,
                         prompt: 'Rest',
-                        subPrompt: 'Breathe naturally. Steady, and supported.',
+                        subPrompt: 'Feel the ground beneath you again. Let it take your weight.',
                         audio: {
                             voice: 'roots/integration',
                             transition: 'transitions/integration_start',
@@ -358,7 +364,7 @@ export class BreathworkSessionManager {
                         pattern: [4, 1, 6, 1],
                         round: 1,
                         prompt: 'Round 1 • Longer Out',
-                        subPrompt: 'Breathe in gently, and let a longer breath out, like a quiet sigh.',
+                        subPrompt: 'Let each breath out be a little longer, like a quiet sigh.',
                         audio: {
                             voice: 'unwind/r1_active',
                             transition: 'transitions/round1_start',
@@ -372,8 +378,8 @@ export class BreathworkSessionManager {
                         pattern: [5, 2, 7, 2],
                         round: 2,
                         prompt: 'Round 2 • Under the Aurora',
-                        subPrompt: 'This is the aurora\'s rhythm: in for five, rest, a long breath out for seven, and '
-                            + 'rest. Let the lights fall with you.',
+                        subPrompt: 'Follow the northern lights. Five counts as they rise, seven as they fall. Rest '
+                            + 'for two at each end.',
                         audio: { voice: 'unwind/r2_active', transition: 'transitions/last_round', cues: C.UNWIND.main },
                     },
                     {
@@ -412,8 +418,8 @@ export class BreathworkSessionManager {
                         pattern: [3, 1, 3, 1],
                         round: 1,
                         prompt: 'Round 1 • Kindle',
-                        subPrompt: 'This is the Solar Flare rhythm: in for three, a short pause, out for three. Brisk and '
-                            + 'even.',
+                        subPrompt: 'Three counts each way, with a little pause at each end. Light and even, through '
+                            + 'the nose.',
                         audio: {
                             voice: 'sunrise/r1_active',
                             transition: 'transitions/round1_start',
@@ -427,7 +433,7 @@ export class BreathworkSessionManager {
                         pattern: [2, 0, 2, 0],
                         round: 2,
                         prompt: 'Round 2 • Rising Light',
-                        subPrompt: 'Quicker now, light breaths through the nose. If you feel light-headed, simply breathe '
+                        subPrompt: 'A little quicker now. Keep it light. If you feel light-headed, stop and breathe '
                             + 'normally.',
                         audio: {
                             voice: 'sunrise/r2_active', transition: 'transitions/last_round', cues: C.SUNRISE.main,
@@ -438,7 +444,7 @@ export class BreathworkSessionManager {
                         duration: 55,
                         round: 0,
                         prompt: 'Steady',
-                        subPrompt: 'Breathe however feels good, and notice how your body feels now.',
+                        subPrompt: 'Let your breath settle. Notice how your hands feel now.',
                         audio: {
                             voice: 'sunrise/integration',
                             transition: 'transitions/integration_start',
@@ -469,8 +475,8 @@ export class BreathworkSessionManager {
                         pattern: [4, 0, 8, 0],
                         round: 1,
                         prompt: 'Round 1 • The Long Breath Out',
-                        subPrompt: 'In through the nose for four, and out, slowly, for eight. Let the moon-path narrow '
-                            + 'with you.',
+                        subPrompt: 'Let the moonlight guide you. Four counts through the nose, then a long breath '
+                            + 'out for eight.',
                         audio: { voice: 'rest/r1_active', transition: 'transitions/round1_start', cues: C.REST.main },
                     },
                     {
@@ -488,7 +494,8 @@ export class BreathworkSessionManager {
                         pattern: [4, 4, 8, 0],
                         round: 2,
                         prompt: 'Round 2 • A Soft Hold',
-                        subPrompt: 'Now rest at the top: in for four, hold softly for four, and out for eight.',
+                        subPrompt: 'This time there\'s a pause. Four counts at the top, then the same long breath '
+                            + 'out.',
                         audio: {
                             voice: 'rest/r2_active',
                             transition: 'transitions/round2_start',
@@ -511,8 +518,8 @@ export class BreathworkSessionManager {
                         pattern: [4, 7, 8, 0],
                         round: 3,
                         prompt: 'Round 3 • Four, Seven, Eight',
-                        subPrompt: 'This is the Moonlit Waters rhythm: in for four, hold for seven, out for eight. If the '
-                            + 'hold feels long, breathe whenever you need.',
+                        subPrompt: 'Four, seven, eight. Let the light rest on the water for seven. Breathe sooner '
+                            + 'whenever you like.',
                         audio: { voice: 'rest/r3_active', transition: 'transitions/last_round', cues: C.REST.main },
                     },
                     {
@@ -520,7 +527,7 @@ export class BreathworkSessionManager {
                         duration: 300,
                         round: 0,
                         prompt: 'Drift Off',
-                        subPrompt: 'Let the breath find its own way, and drift.',
+                        subPrompt: 'The counting is over. Let the night be quiet.',
                         closing: 'sleep',
                         audio: {
                             voice: 'rest/integration',
@@ -552,7 +559,8 @@ export class BreathworkSessionManager {
                         pattern: [4, 4, 4, 4],
                         round: 1,
                         prompt: 'Round 1 • The Square',
-                        subPrompt: 'Four equal sides: in for four, hold for four, out for four, hold for four.',
+                        subPrompt: 'One breath draws a square. Four counts along each side. Pause across the top '
+                            + 'and the base.',
                         audio: { voice: 'flow/r1_active', transition: 'transitions/round1_start', cues: C.FLOW.main },
                     },
                     {
@@ -570,8 +578,7 @@ export class BreathworkSessionManager {
                         pattern: [4, 0, 4, 4],
                         round: 2,
                         prompt: 'Round 2 • The Triangle',
-                        subPrompt: 'Now three sides: in for four, out for four, and rest for four, as the light fans into '
-                            + 'colour and gathers.',
+                        subPrompt: 'Now a triangle. Four counts in, four out, and four at rest.',
                         audio: {
                             voice: 'flow/r2_active',
                             transition: 'transitions/round2_start',
@@ -585,7 +592,7 @@ export class BreathworkSessionManager {
                         pattern: [4, 0, 4, 4],
                         round: 2,
                         prompt: 'Keep the Triangle',
-                        subPrompt: 'On your own now: in, out, and rest.',
+                        subPrompt: 'Keep the three sides even. Let the light guide you.',
                         audio: { voice: 'flow/r2_carry' },
                     },
                     {
@@ -594,7 +601,7 @@ export class BreathworkSessionManager {
                         pattern: [5, 5, 5, 5],
                         round: 3,
                         prompt: 'Round 3 • The Wide Square',
-                        subPrompt: 'Widen the square: five in, hold for five, five out, hold for five. Slow and even.',
+                        subPrompt: 'Back to the square. This time, give each side five counts.',
                         audio: { voice: 'flow/r3_active', transition: 'transitions/last_round', cues: C.FLOW.main },
                     },
                     {
@@ -634,8 +641,8 @@ export class BreathworkSessionManager {
                         pattern: [5, 2, 5, 2],
                         round: 0,
                         prompt: 'Grounding',
-                        subPrompt: 'Close your eyes. Scan your body from head to toe, and let each breath out soften what '
-                            + 'you find.',
+                        subPrompt: 'Notice where your back is supported. Let your face soften, all the way from '
+                            + 'your forehead to your jaw.',
                         audio: { sessionIntro: 'session_intros/base_intro', voice: 'base/grounding_intro', cues: C.BASE.settle },
                     },
                     {
@@ -644,8 +651,7 @@ export class BreathworkSessionManager {
                         pattern: [4, 0, 4, 0],
                         round: 1,
                         prompt: 'Round 1 • Steady Charge',
-                        subPrompt: 'Breathe in through the nose, belly then chest, and let it go. A steady rhythm, full, '
-                            + 'never forced.',
+                        subPrompt: 'Keep the breath easy through your nose. Feel your belly move, then your ribs.',
                         audio: {
                             voice: 'base/r1_active',
                             transition: 'transitions/round1_start',
@@ -658,7 +664,7 @@ export class BreathworkSessionManager {
                         duration: HOLD_REMINDER_SECONDS,
                         round: 1,
                         prompt: 'Hold • Empty Lungs',
-                        subPrompt: 'Stay here, with nothing to do. Breathe in whenever you want to.',
+                        subPrompt: 'Breathe in whenever you want to. Tap or press Space as you do.',
                         audio: { voice: 'base/r1_hold', transition: 'transitions/hold_start' },
                     },
                     {
@@ -666,7 +672,7 @@ export class BreathworkSessionManager {
                         duration: 15,
                         round: 1,
                         prompt: 'Recovery Breath',
-                        subPrompt: 'Breathe all the way in, and hold it. Let the breath fill you.',
+                        subPrompt: 'Breathe in. Hold gently, only while it\'s comfortable.',
                         audio: { voice: 'base/r1_recovery', release: C.BASE.release.out },
                     },
                     {
@@ -675,7 +681,7 @@ export class BreathworkSessionManager {
                         pattern: [3.5, 0, 3.5, 0],
                         round: 2,
                         prompt: 'Round 2 • Building',
-                        subPrompt: 'A little quicker now. Belly rises, chest opens, and let it go.',
+                        subPrompt: 'The rhythm is a little quicker. Let your shoulders stay loose.',
                         audio: {
                             voice: 'base/r2_active',
                             transition: 'transitions/round2_start',
@@ -688,7 +694,7 @@ export class BreathworkSessionManager {
                         duration: HOLD_REMINDER_SECONDS,
                         round: 2,
                         prompt: 'Hold • Stillness',
-                        subPrompt: 'Rest in the quiet. Breathe in as soon as you want to.',
+                        subPrompt: 'Let your jaw stay soft. Breathe in as soon as you want to.',
                         audio: { voice: 'base/r2_hold', transition: 'transitions/hold_start' },
                     },
                     {
@@ -696,7 +702,7 @@ export class BreathworkSessionManager {
                         duration: 15,
                         round: 2,
                         prompt: 'Recovery Breath',
-                        subPrompt: 'Breathe in fully, and hold. Let the breath reach every part of you.',
+                        subPrompt: 'Breathe in. A gentle hold, with your shoulders relaxed.',
                         audio: { voice: 'base/r2_recovery', release: C.BASE.release.out },
                     },
                     {
@@ -705,8 +711,8 @@ export class BreathworkSessionManager {
                         pattern: [3, 0, 3, 0],
                         round: 3,
                         prompt: 'Round 3 • Full Charge',
-                        subPrompt: 'Quicker still. Full breaths, never forced. If you feel tingling or '
-                            + 'light-headed, slow down or pause.',
+                        subPrompt: 'One last round through the nose. If you feel tingling or light-headed, slow '
+                            + 'down or pause.',
                         audio: { voice: 'base/r3_active', transition: 'transitions/last_round', cues: C.BASE.round },
                     },
                     {
@@ -722,7 +728,7 @@ export class BreathworkSessionManager {
                         duration: 15,
                         round: 3,
                         prompt: 'Final Recovery',
-                        subPrompt: 'One full breath in, and hold it gently at the top.',
+                        subPrompt: 'Breathe in. Hold lightly. Let go sooner if you need to.',
                         audio: { voice: 'base/r3_recovery', release: C.BASE.release.out },
                     },
                     {
@@ -730,7 +736,7 @@ export class BreathworkSessionManager {
                         duration: 300,
                         round: 0,
                         prompt: 'Integration',
-                        subPrompt: 'Return to your natural breath. There\'s nothing to do. Simply be.',
+                        subPrompt: 'Feel the weight of your hands again. Let your breathing return to its own pace.',
                         audio: {
                             voice: 'base/integration',
                             transition: 'transitions/integration_start',
@@ -770,7 +776,7 @@ export class BreathworkSessionManager {
                         pattern: [3, 0, 2, 0],
                         round: 1,
                         prompt: 'Round 1 • Kindle the Fire',
-                        subPrompt: 'Through the mouth now: fully in, and let it go. In and out, a steady loop.',
+                        subPrompt: 'Through the mouth now. Let one breath flow into the next, without forcing it.',
                         audio: {
                             voice: 'elixir/r1_active',
                             transition: 'transitions/round1_start',
@@ -783,7 +789,7 @@ export class BreathworkSessionManager {
                         duration: HOLD_REMINDER_SECONDS,
                         round: 1,
                         prompt: 'Hold • Empty',
-                        subPrompt: 'Rest here, in the quiet. Breathe in whenever you want to.',
+                        subPrompt: 'Breathe in whenever you like. Tap or press Space with that breath.',
                         audio: { voice: 'elixir/r1_hold', transition: 'transitions/hold_start' },
                     },
                     {
@@ -791,7 +797,7 @@ export class BreathworkSessionManager {
                         duration: 15,
                         round: 1,
                         prompt: 'Recovery Breath',
-                        subPrompt: 'Breathe all the way in, and hold it at the top.',
+                        subPrompt: 'Breathe in. Hold softly, only if it feels comfortable.',
                         audio: { voice: 'elixir/r1_recovery', release: C.ELIXIR.release.out },
                     },
                     {
@@ -800,7 +806,7 @@ export class BreathworkSessionManager {
                         pattern: [3, 0, 2, 0],
                         round: 2,
                         prompt: 'Round 2 • Stoke the Fire',
-                        subPrompt: 'The same steady loop. In and out, connected breaths, with no pause between them.',
+                        subPrompt: 'The same rhythm through the mouth. Keep your jaw loose and your shoulders still.',
                         audio: {
                             voice: 'elixir/r2_active',
                             transition: 'transitions/round2_start',
@@ -821,7 +827,7 @@ export class BreathworkSessionManager {
                         duration: 15,
                         round: 2,
                         prompt: 'Recovery Breath',
-                        subPrompt: 'Breathe all the way in, and hold it at the top.',
+                        subPrompt: 'Breathe in. Hold softly, only if it feels comfortable.',
                         audio: { voice: 'elixir/r1_recovery', release: C.ELIXIR.release.out },
                     },
                     {
@@ -830,8 +836,8 @@ export class BreathworkSessionManager {
                         pattern: [3, 0, 2, 0],
                         round: 3,
                         prompt: 'Round 3 • Full Fire',
-                        subPrompt: 'Full and free, never forced. If you feel tingling, dizzy or light-headed, '
-                            + 'slow down or pause.',
+                        subPrompt: 'One more round at the same pace. If you feel dizzy, light-headed, or notice '
+                            + 'tingling, slow down or pause.',
                         audio: {
                             voice: 'elixir/r3_active', transition: 'transitions/last_round', cues: C.ELIXIR.round,
                         },
@@ -849,7 +855,7 @@ export class BreathworkSessionManager {
                         duration: 15,
                         round: 3,
                         prompt: 'Final Recovery',
-                        subPrompt: 'One full breath in, held gently for a moment.',
+                        subPrompt: 'Breathe in. A soft hold. Release whenever you need to.',
                         audio: { voice: 'elixir/r3_recovery', release: C.ELIXIR.release.out },
                     },
                     {
@@ -857,7 +863,7 @@ export class BreathworkSessionManager {
                         duration: 300,
                         round: 0,
                         prompt: 'Deep Integration',
-                        subPrompt: 'Let the breath settle on its own. Allow whatever arises. You are complete.',
+                        subPrompt: 'Let your breathing settle. Feel the air against your skin.',
                         audio: {
                             voice: 'elixir/integration',
                             transition: 'transitions/integration_start',
@@ -1098,7 +1104,7 @@ export class BreathworkSessionManager {
             }, ms);
         };
         this.phaseTimeouts.add(entry);
-        entry.arm(delay);
+        if (!this.isPaused) entry.arm(delay);
         return entry;
     }
 
@@ -1130,6 +1136,9 @@ export class BreathworkSessionManager {
     _runPhase() {
         if (!this.activeSession || this.isPaused) return;
         this._clearPhaseTimers();
+        // A hold can end in the middle of its invitation. Retire that line before
+        // the next stage's bell or recovery, keeping its preloaded audio.
+        this.audioManager?.stopPlayback();
         const { phaseToken } = this;
 
         const phase = this.activeSession.phases[this.currentPhaseIndex];
@@ -1153,7 +1162,10 @@ export class BreathworkSessionManager {
             // The next stage's world is built and compiled while this one breathes.
             const following = this.activeSession.phases[this.currentPhaseIndex + 1];
             this.indicator.prepareNext?.(following ? this._worldFor(following) : null);
-            this.indicator.overridePattern(this._getVisualPattern(phase));
+            const pattern = this._getVisualPattern(phase);
+            this.indicator.overridePattern(pattern);
+            // The guide only reports crossings. The first inhale starts at the boundary itself.
+            if (this._leadsBreaths(phase)) this.chimes.tone('in', pattern[0]);
             this.indicator.setSessionPhase?.(phase.type, 0);
             this.indicator.setGuidance?.(this._guidanceFor(phase));
             this._presentStage(phase);
@@ -1233,7 +1245,7 @@ export class BreathworkSessionManager {
             return 'Hold on empty lungs. Breathe in whenever you want to: press Space or tap.';
         }
         if (phase.type === 'carry') return `Keep the rhythm on your own for ${phase.duration} seconds.`;
-        if (phase.type === 'recovery') return `${title}. Breathe in deeply and hold.`;
+        if (phase.type === 'recovery') return `${title}. ${phase.subPrompt}`;
         if (phase.type === 'integration') return `Rest. ${title}. Breathe naturally.`;
         return `${title}. ${phase.subPrompt || ''}`.trim();
     }
@@ -1279,7 +1291,7 @@ export class BreathworkSessionManager {
     /** Never over the voice: a missed line is better than a crowded one. */
     _sayIfQuiet(clip) {
         const audio = this.audioManager;
-        if (!clip || !audio || audio.isVoicePlaying || audio.isVoicePending) return;
+        if (!clip || !audio || audio.isVoicePlaying || audio.isVoicePending || audio.cuePlaying) return;
         audio.playVoice(clip);
     }
 
@@ -1315,13 +1327,21 @@ export class BreathworkSessionManager {
         const { phaseToken } = this;
 
         const playNext = () => {
-            if (!this.activeSession || this.isPaused || phaseToken !== this.phaseToken
-                || this.activeSession.phases[this.currentPhaseIndex] !== phase) {
+            if (!this.activeSession || phaseToken !== this.phaseToken
+                || this.activeSession.phases[this.currentPhaseIndex] !== phase) return;
+            // An ended or error event may already be queued when Pause is pressed.
+            // Keep the remaining lines on the session clock until Resume.
+            if (this.isPaused) {
+                this.audioManager.isVoicePending = true;
+                this._schedulePhase(playNext, 0);
                 return;
             }
             if (currentIndex >= voiceChain.length) {
                 // The stage's words are done (or none were recorded): cues may speak again.
                 this.audioManager.isVoicePending = false;
+                // Short instructions can finish before the first crossing. Always join
+                // the next complete breath, even if no crossing saw the voice playing.
+                if (phase.audio?.cues) this.waitForNextInhale = true;
                 if (phase.audio?.fillers?.length) this._scheduleFillersAudio(phase.audio.fillers, 10000, phase);
                 if (phase.type === 'grounding') this._scheduleIntention(phase);
                 return;
@@ -1329,6 +1349,7 @@ export class BreathworkSessionManager {
             const item = voiceChain[currentIndex];
             currentIndex++;
             if (typeof item === 'object' && item.delay) {
+                this.audioManager.isVoicePending = true;
                 this._schedulePhase(playNext, item.delay);
                 return;
             }
@@ -1350,9 +1371,10 @@ export class BreathworkSessionManager {
         fillers.forEach((filler, index) => {
             const delay = startDelay + gap * index;
             // Nothing may speak over the closing words.
-            if (index > 0 && elapsedMs + delay > stageMs - (CLOSING_SECONDS + 4) * 1000) return;
+            const room = stageMs - elapsedMs - delay - CLOSING_SECONDS * 1000;
+            if (room < ((this.audioManager.clipSeconds(filler) || 4) + 1) * 1000) return;
             this._schedulePhase(() => {
-                if (this.activeSession?.phases[this.currentPhaseIndex] === phase) this.audioManager.playVoice(filler);
+                if (this.activeSession?.phases[this.currentPhaseIndex] === phase) this._sayIfQuiet(filler);
             }, delay);
         });
     }
@@ -1375,8 +1397,12 @@ export class BreathworkSessionManager {
         const audio = this.audioManager;
         if (phase.type === 'recovery') {
             if (newPhase !== 'exhale') return;
-            const release = drawTake(this.cueDraw, phase.audio?.release, (id) => audio.isRecorded(id));
-            if (release) audio.playCue(release.id);
+            const seconds = this._getVisualPattern(phase)[2];
+            const release = drawTake(this.cueDraw, phase.audio?.release, (id) => audio.fits(id, seconds));
+            if (release) {
+                audio.playCue(release.id);
+                this.indicator?.setCueWords?.({ out: release.words });
+            }
             return;
         }
         this._speakCue(phase, newPhase);
@@ -1395,7 +1421,7 @@ export class BreathworkSessionManager {
     _speakCue(phase, newPhase) {
         if (!phase.audio?.cues) return false;
         const audio = this.audioManager;
-        if (audio.isVoicePlaying) {
+        if (audio.isVoicePlaying || audio.isVoicePending) {
             this.wasVoicePlaying = true;
             this.waitForNextInhale = false;
             this.currentCycleIsGuidance = false;
@@ -1420,15 +1446,15 @@ export class BreathworkSessionManager {
                 this.currentCycleIsGuidance = this.breathCycleCount % 5 === 0;
             }
         }
-        if (!this.currentCycleIsGuidance || audio.isVoicePending) return false;
+        if (!this.currentCycleIsGuidance) return false;
         const [part, index] = CUE_PARTS[newPhase] || [];
         const seconds = (this.indicator?.pattern || phase.pattern || [])[index] || 0;
         if (!part || seconds < MIN_CUE_SECONDS) return false;
         const take = this._cueFor(phase, part, seconds);
         if (!take) return false;
         audio.playCue(take.id);
-        // The screen says what the voice says; plain words ("Breathe in") are already there.
-        this.indicator?.setCueWords?.({ [part]: take.plain ? null : take.words });
+        // A plain cue can still include a detail like "through the nose".
+        this.indicator?.setCueWords?.({ [part]: take.words });
         return true;
     }
 
@@ -1475,8 +1501,13 @@ export class BreathworkSessionManager {
         const clip = this.options.intention?.clip;
         if (!clip || this.intentionScheduled) return;
         this.intentionScheduled = true;
+        // Leave the short silence before the intention free of breath cues.
+        this.audioManager.isVoicePending = true;
         this._schedulePhase(() => {
-            if (this.activeSession?.phases[this.currentPhaseIndex] === phase) this._sayIfQuiet(clip);
+            if (this.activeSession?.phases[this.currentPhaseIndex] !== phase) return;
+            this.audioManager.isVoicePending = false;
+            this.waitForNextInhale = true;
+            this._sayIfQuiet(clip);
         }, 4000);
     }
 
@@ -1662,6 +1693,7 @@ export class BreathworkSessionManager {
         }
         this.indicator?.pause?.();
         this.audioManager?.pauseAll();
+        this.chimes.silence();
         this._keepAwake(false);
     }
 

@@ -1,11 +1,9 @@
 # Sukha voice: recording guide (ElevenLabs Eleven v4)
 
-**Last updated:** October 10, 2026
+Updated December 12, 2026
 
-Every line the breathing voice speaks is written in `scripts/tts-script.json`: 467 lines, about
-2,760 words, for the nine Sukha sessions and the twelve breathing worlds. `npm run tts:list` is the
-live status (every line, its words, and whether it is recorded by the speaker the script names),
-so this page is the how-to, not a checklist to keep in sync.
+The script in `scripts/tts-script.json` contains 466 lines for nine Sukha sessions and twelve
+breathing worlds. Run `npm run tts:list` for the current words and recording status.
 
 ## Status
 
@@ -96,8 +94,8 @@ The direction the voice serves (one calm guide, no hype, fewer words deeper) is 
    npm run tts:record
    ```
 
-   All 467 lines are about 34,400 characters with their tags and pauses: roughly $2.75 at the
-   API's standard rate, or 34,400 credits. Two lines are made at a time (`--concurrency=` up to 5). Each line is
+   Check the character estimate for the changed lines before recording.
+   Two lines are made at a time (`--concurrency=` up to 5). Each line is
    saved as soon as it is made and its take noted in `scripts/tts-recordings.json`, so a run that
    stops (credits, a lost connection) continues where it stopped when run again. The recorder
    adapts to the plan on its own: 44.1 kHz WAV, else 24 kHz WAV, else 24 kHz PCM; a model that
@@ -175,9 +173,13 @@ them:
   breathes out for two seconds, room for its calm words ("Let it go", "Release").
 - **Choosing a take** (`cue-variety.js`): every take of a cue is heard before one comes round
   again, the round starts with the take heard longest ago, and never the same take twice running.
-- **The screen says what the voice says.** The guide's hint shows the words just spoken on that
-  part of the breath (plain words are already there), and a world's own hold and rest words when
-  nothing has been said.
+- **The screen follows the recording.** Stage instructions come from the session. A breath cue
+  can add a detail like “through the nose” under the count. The voice index also supplies captions
+  for introductions, intentions, encouragement and rest lines. Keep the name at the start of
+  an introduction followed by `...`. The header already shows that name.
+- **Leave space for a full breath.** After a spoken introduction, cues begin with the next
+  inhale. For Homecoming and Phoenix, every recovery release must fit its two-second slot.
+  The asset tests check each take against the recovery pattern.
 
 **Writing a take.** Words live in the source, not in the script: edit `session-cues.js` or
 `breath-catalogue.js`, then
@@ -226,3 +228,7 @@ it" as "Is it", "Rest full" as "Restful"): the listen-back names them.
   "Exhale" and "Out again", Volcanic Fire's "Release", "Let go", "And release", "Let it drop" and
   "Let it fall" (1.5 to 1.9 s). Round 2's "A little faster..." became "The same steady
   loop...". 467 lines.
+- On December 12, 2026, 97 lines were revised and recorded again with olov-voice, including
+  all 21 introductions. The other 369 recordings were retained. All 466 MP3s decoded and
+  matched the script in the recording ledger. The longest of the six recovery releases
+  finished speaking at about 1.8 seconds.

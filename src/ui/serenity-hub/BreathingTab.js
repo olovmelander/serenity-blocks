@@ -9,6 +9,7 @@
  * (breath-safety.js): until it is read here the world can be looked at, not begun, and choosing
  * its card never moves a running practice to it.
  */
+import { PREVIEW_BUTTON, VoicePreview } from './voice-preview.js';
 import { csIcon } from '../components/cosmic-icons.js';
 import {
     BREATH_WORLDS, breathPosterUrl, formatPattern, getBreathWorld, resolveBreathWorldId,
@@ -27,6 +28,7 @@ const SPOKEN_LABELS = ['Inhale', 'Hold', 'Exhale', 'Rest'];
 export class BreathingTab {
     constructor(hubInstance, breathingIndicator) {
         this.hub = hubInstance;
+        this.preview = new VoicePreview();
         this.breathingIndicator = breathingIndicator;
         this.serenityMode = hubInstance.serenityMode;
         this.collection = this.serenityMode?.deps?.breathCollection || getBreathCollection();
@@ -119,6 +121,7 @@ export class BreathingTab {
         const container = document.getElementById('tab-breathing');
         if (!container) return;
         this.container = container;
+        this.preview.stop();
         const summary = this.collection.summary('worlds');
         const found = summary.open === summary.total ? 'All twelve found' : `${summary.open} of ${summary.total} found`;
         container.innerHTML = `
@@ -129,23 +132,37 @@ export class BreathingTab {
                     </div>
                     <div class="breath-lib__hero-body">
                         <span class="breath-lib__eyebrow"></span>
-                        <h3 class="breath-lib__name" aria-live="polite"></h3>
+                        <h3 class="breath-lib__name" tabindex="-1" aria-live="polite"></h3>
                         <p class="breath-lib__description"></p>
                         <div class="breath-rhythm"></div>
-                        <div class="breath-lib__actions">
-                            <button type="button" class="sb-btn sb-btn--primary breath-lib__begin"
-                                id="breathing-guide-toggle"></button>
-                            <span class="breath-lib__cycle"></span>
+                        <span class="breath-lib__cycle"></span>
+                        <div class="breath-lib__guidance">
+                            <label class="breath-lib__switch">
+                                <input type="checkbox" class="sb-toggle" id="breathing-voice-toggle"
+                                    ${this.settings.breathingVoice !== false ? 'checked' : ''}>
+                                <b>Voice</b>
+                            </label>
+                            <label class="breath-lib__switch">
+                                <input type="checkbox" class="sb-toggle" id="breathing-text-toggle"
+                                    ${this.settings.breathingText !== false ? 'checked' : ''}>
+                                <b>Words &amp; counts</b>
+                            </label>
+                            <small>The guide's voice is AI-generated. Cues fade as you settle in.</small>
                         </div>
                         <div class="breath-lib__caution breath-note" hidden>
                             ${breathCautionMarkup({ icon: csIcon('shield', 15) })}
                             <label class="breath-lib__ack"><input type="checkbox"
                                 class="breath-lib__ack-input"><span>${BREATH_SAFETY_ACK}</span></label>
                         </div>
+                        <div class="breath-lib__actions">
+                            <button type="button" class="sb-btn sb-btn--primary breath-lib__begin"
+                                id="breathing-guide-toggle"></button>
+                            ${PREVIEW_BUTTON}
+                        </div>
                     </div>
                 </section>
                 <section class="breath-lib__notice" hidden>
-                    <p>${csIcon('breath', 16)} A Sukha session is running and owns the rhythm.</p>
+                    <p>${csIcon('breath', 16)} Your Sukha session is paused while the Hub is open.</p>
                     <button type="button" class="sb-btn breath-open-sessions">Open Sukha sessions</button>
                 </section>
                 <section>
@@ -159,23 +176,12 @@ export class BreathingTab {
                     <div>
                         <span class="breath-lib__eyebrow">Guided · 4 to 24 minutes</span>
                         <h3>Sukha sessions</h3>
-                        <p>Journeys with a voice through these worlds. Begin with Sukha First Breath: four minutes in three of the worlds above.</p>
+                        <p>Try First Breath for three short rounds and a minute of quiet rest.</p>
                     </div>
                     <button type="button" class="sb-btn breath-open-sessions breath-lib__sukha-button">
                         Explore Sukha sessions ${csIcon('chevron', 16)}</button>
                 </section>
                 <section class="breath-lib__settings">
-                    <label class="breath-lib__switch">
-                        <input type="checkbox" class="sb-toggle" id="breathing-voice-toggle"
-                            ${this.settings.breathingVoice !== false ? 'checked' : ''}>
-                        <span><b>Voice</b><small>Each world introduced as it begins, and its words on a few
-                            breaths. The guide's voice is AI-generated.</small></span>
-                    </label>
-                    <label class="breath-lib__switch">
-                        <input type="checkbox" class="sb-toggle" id="breathing-text-toggle"
-                            ${this.settings.breathingText !== false ? 'checked' : ''}>
-                        <span><b>Words and counts</b><small>Show “Breathe in”, the seconds, and the cue line</small></span>
-                    </label>
                     <label class="breath-lib__switch">
                         <input type="checkbox" class="sb-toggle" id="breathing-auto-start"
                             ${this.settings.breathingGuideAutoStart ? 'checked' : ''}>
@@ -209,11 +215,26 @@ export class BreathingTab {
         }, { signal });
         this.container.addEventListener('click', (event) => {
             const card = event.target.closest('.breath-world');
-            if (card) this.selectTechnique(card.dataset.techniqueId);
-            else if (event.target.closest('.breath-open-sessions')) this.hub.switchTab('sessions');
+            const preview = event.target.closest('.guide-preview');
+            if (preview && !preview.hidden) {
+                this.preview.toggle(preview, `worlds/${this.heroWorldId()}_intro`);
+            } else if (card) {
+                this.selectTechnique(card.dataset.techniqueId);
+                const hero = this.container.querySelector('.breath-lib__hero');
+                const scroller = this.hub.getScrollContainer?.();
+                if (scroller && hero.getBoundingClientRect().top < scroller.getBoundingClientRect().top) {
+                    scroller.scrollTop = 0;
+                    // Keep keyboard focus in view when the selected card is now below the fold.
+                    if (event.detail === 0) hero.querySelector('.breath-lib__name').focus?.({ preventScroll: true });
+                }
+            } else if (event.target.closest('.breath-open-sessions')) this.hub.switchTab('sessions');
             else if (event.target.closest('.breath-lib__begin')) this.toggleBreathingGuide(!this.breathingIndicator.isActive);
         }, { signal });
+        document.addEventListener?.('visibilitychange', () => {
+            if (document.hidden) this.preview.stop();
+        }, { signal });
         this.container.addEventListener('change', (event) => {
+            this.preview.stop();
             if (event.target.id === 'breathing-text-toggle') this.updateSetting('breathingText', event.target.checked);
             else if (event.target.id === 'breathing-auto-start') this.updateSetting('breathingGuideAutoStart', event.target.checked);
             else if (event.target.id === 'breathing-voice-toggle') this.updateSetting('breathingVoice', event.target.checked);
@@ -244,6 +265,7 @@ export class BreathingTab {
     toggleBreathingGuide(enabled) {
         const guide = this.breathingIndicator;
         if (guide.isExternallyControlled) return;
+        this.preview.stop();
         const worldId = this.heroWorldId();
         // A world not found yet can be looked at, not begun; a fast one waits for the safety note.
         if (enabled && !this.collection.isWorldOpen(worldId)) return;
@@ -280,6 +302,7 @@ export class BreathingTab {
     selectTechnique(techniqueId) {
         if (this.breathingIndicator.isExternallyControlled) return;
         if (!this.techniques.some((world) => world.id === techniqueId)) return;
+        this.preview.stop();
         this.selectedId = techniqueId;
         const found = this.collection.isWorldOpen(techniqueId);
         if (found) this.collection.markSeen('worlds', techniqueId);
@@ -334,9 +357,17 @@ export class BreathingTab {
             ? `${cycle} s per breath · ${pace}` : `${status.requirement?.label || ''}.`;
         const begin = hero.querySelector('.breath-lib__begin');
         const active = Boolean(guide.isActive) && !controlled;
-        let beginLabel = active ? 'Stop breathing' : `Begin ${world.name}`;
-        if (!status.open) beginLabel = status.requirement?.place ? `Found in ${status.requirement.place}` : 'Found at the end of the Odyssey';
-        begin.textContent = beginLabel;
+        if (guide.isActive) this.preview.stop();
+        hero.querySelector('.guide-preview').hidden = !status.open || guide.isActive;
+        let beginLabel = active ? 'End practice' : `Begin ${world.name}`;
+        if (!status.open && !active) {
+            beginLabel = status.requirement?.place
+                ? `Found in ${status.requirement.place}` : 'Found at the end of the Odyssey';
+        }
+        begin.setAttribute('aria-label', beginLabel);
+        if (status.open && !active) {
+            begin.innerHTML = `<span>Begin<span class="breath-lib__begin-name"> ${world.name}</span></span>`;
+        } else begin.textContent = beginLabel;
         begin.classList.toggle('is-active', active);
         begin.setAttribute('aria-pressed', String(active));
         // Fast breathing: the note shows with the world, and Begin waits until it is read.
@@ -361,6 +392,7 @@ export class BreathingTab {
     }
 
     destroy() {
+        this.preview.stop();
         this.abortController.abort();
         this.unsubscribe?.();
         this.hub = null;

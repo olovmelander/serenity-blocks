@@ -36,6 +36,7 @@
 
 #serenity-hub-panel .sukha button:focus-visible,
 .sukha-flow button:focus-visible,
+.sukha-flow summary:focus-visible,
 .sukha-flow input:focus-visible {
     outline: 2px solid rgba(var(--sb-cream-rgb), 0.82);
     outline-offset: 3px;
@@ -435,6 +436,8 @@
 }
 
 .sukha-flow__name {
+    text-wrap: balance;
+    overflow-wrap: anywhere;
     margin: 16px 0 10px;
     color: var(--sb-text);
     font: 700 clamp(2.4rem, 4.8vw, 3.6rem) / 1.02 var(--sb-font-display);
@@ -456,8 +459,25 @@
 
 /* The journey: one cell per stage, as long as it lasts. */
 .sukha-flow__journey {
-    margin-top: 32px;
+    margin-top: 18px;
 }
+
+.sukha-flow__journey summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    color: rgb(var(--session));
+    font: 600 var(--sb-fs-small) / 1.4 var(--sb-font-text);
+    cursor: pointer;
+    list-style: none;
+    border-bottom: 1px solid var(--sb-line);
+}
+
+.sukha-flow__journey summary::-webkit-details-marker { display: none; }
+.sukha-flow__journey[open] summary { border-color: transparent; }
+.sukha-flow__journey summary .cs-icon { transform: rotate(90deg); }
+.sukha-flow__journey[open] summary .cs-icon { transform: rotate(-90deg); }
 
 .sukha-flow__track {
     display: flex;
@@ -490,16 +510,32 @@
 }
 
 .sukha-flow__rounds li {
-    display: flex;
+    display: grid;
+    grid-template-columns: 48px 70px minmax(0, 1fr);
     align-items: center;
-    gap: 12px;
-    min-height: 32px;
+    column-gap: 12px;
+}
+
+.sukha-flow__rounds .sukha-flow__worlds { grid-area: 1 / 1 / 3; }
+
+.sukha-flow__place {
+    grid-area: 1 / 3;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+    align-items: baseline;
+    font-weight: 600;
+    color: var(--sb-text);
+}
+
+.sukha-flow__place small {
+    color: rgb(var(--session));
+    font-size: 0.8125rem;
+    font-weight: 500;
 }
 
 .sukha-flow__rounds b {
-    display: inline-block;
-    flex: none;
-    min-width: 66px;
+    grid-area: 1 / 2 / 3;
     color: var(--sb-text);
     font: 600 0.625rem / 1 var(--sb-font-display);
     letter-spacing: 0.16em;
@@ -616,6 +652,29 @@
     border-top: 1px solid var(--sb-line);
 }
 
+.sukha-flow__listen {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+}
+
+#serenity-hub-panel .guide-preview,
+.sukha-flow .guide-preview {
+    flex: none;
+    justify-content: center;
+    min-width: 8.5rem;
+    min-height: 42px;
+    padding: 8px 10px;
+    border: 1px solid var(--sb-line-strong);
+    color: var(--sb-text);
+    font: 600 var(--sb-fs-small) / 1.3 var(--sb-font-text);
+    letter-spacing: normal;
+    text-transform: none;
+}
+
+#serenity-hub-panel .guide-preview[hidden] { display: none; }
+
 .sukha-flow__switch {
     display: flex;
     align-items: center;
@@ -629,7 +688,7 @@
 .sukha-flow__switch span small {
     display: block;
     margin-top: 3px;
-    color: var(--sb-text-faint);
+    color: var(--sb-text-muted);
     font: 500 0.75rem / 1.4 var(--sb-font-text);
 }
 
@@ -900,14 +959,34 @@
     #serenity-hub-panel .sukha__practice { gap: 14px 20px; padding: 14px 16px; }
     #serenity-hub-panel .sukha-card__body { padding: 0 18px 18px; }
     .sukha-flow { place-items: start center; }
-    .sukha-flow__panel--prepare { grid-template-columns: minmax(0, 1fr); gap: 26px; }
-    .sukha-flow__back { margin-bottom: 14px; }
-    .sukha-flow__journey { margin-top: 24px; }
-    .sukha-flow__setup { padding: 26px 18px 20px; }
+    .sukha-flow { padding-block: 14px 22px; }
+    .sukha-flow__panel--prepare { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .sukha-flow__back { margin-bottom: 6px; }
+    .sukha-flow__name { margin: 10px 0 6px; font-size: clamp(1.7rem, 8vw, 2.4rem); }
+    .sukha-flow__promise { margin-bottom: 6px; font-size: 1rem; }
+    .sukha-flow__about { font-size: 0.9375rem; line-height: 1.45; }
+    .sukha-flow__journey { margin-top: 4px; }
+    .sukha-flow__setup { padding: 18px 16px; }
+    .sukha-flow__options { gap: 10px; margin-top: 14px; padding-top: 14px; }
+    .sukha-flow__safety { margin: 12px 0; line-height: 1.45; }
+    .sukha-flow__switch { gap: 9px; }
+    .sukha-flow__intention { min-height: 44px; }
     .sukha-flow__stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 0; }
 
     .sukha-flow__panel--countdown,
     .sukha-flow__panel--complete { align-self: center; }
+}
+
+@media (max-width: 480px) {
+    .sukha-flow__rounds li { grid-template-columns: 72px minmax(0, 1fr); }
+    .sukha-flow__rounds .sukha-flow__worlds { display: none; }
+    .sukha-flow__place { grid-area: 1 / 2; }
+    .sukha-flow__rounds b { grid-area: 1 / 1 / 3; letter-spacing: 0.1em; }
+}
+
+@media (max-width: 365px), (min-width: 761px) and (max-width: 920px) {
+    .sukha-flow__listen { flex-wrap: wrap; }
+    .sukha-flow .guide-preview { width: 100%; }
 }
 
 @media (max-height: 560px) and (min-width: 761px) {

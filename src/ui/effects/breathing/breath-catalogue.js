@@ -19,7 +19,7 @@ export const BREATH_WORLDS = Object.freeze([
         intent: 'Unwind',
         pattern: [5, 2, 7, 2],
         summary: 'A long out-breath under northern lights.',
-        description: 'The curtains climb as you breathe in and sink as you let go. The out-breath is the longest part: follow it all the way down.',
+        description: 'Breathe in as the lights rise. Let your breath out slowly as they fall.',
         cues: ['Lift the lights', 'Let them fall'],
         moreCues: [
             ['Let the curtains climb', 'Let them sink slowly'],
@@ -37,8 +37,7 @@ export const BREATH_WORLDS = Object.freeze([
         intent: 'Focus',
         pattern: [4, 4, 4, 4],
         summary: 'Four equal sides: in, hold, out, hold.',
-        description: 'Light travels one side of the square for each count of four, and every side is the same '
-            + 'length.',
+        description: 'Follow the light around the square. Each side takes four counts.',
         cues: ['Up the first side', 'Down the third side'],
         moreCues: [
             ['Trace the light upward', 'Trace it down'],
@@ -56,7 +55,7 @@ export const BREATH_WORLDS = Object.freeze([
         intent: 'Evening',
         pattern: [4, 7, 8, 0],
         summary: 'In for 4, hold for 7, out for 8.',
-        description: 'The moon’s path opens across the water as you breathe in, rests while you hold, and narrows through a slow out-breath.',
+        description: 'Follow the silver path across the water. Shorten or skip the hold whenever you like.',
         cues: ['Open the moon-path', 'Let it narrow'],
         moreCues: [
             ['Widen the silver path', 'Let it fade to a thread'],
@@ -73,7 +72,7 @@ export const BREATH_WORLDS = Object.freeze([
         intent: 'Lively',
         pattern: [3, 1, 3, 1],
         summary: 'A brisk, even rhythm with short pauses.',
-        description: 'The corona streams out on the in-breath and draws back on the out-breath. Short pauses keep the pace lively.',
+        description: 'Breathe in as the sun flares, then out as its light draws back.',
         cues: ['Let the corona reach', 'Draw it back'],
         moreCues: [
             ['Let the flare rise', 'Let it settle'],
@@ -89,7 +88,7 @@ export const BREATH_WORLDS = Object.freeze([
         intent: 'Balance',
         pattern: [5, 0, 5, 0],
         summary: 'Five in, five out, no pauses.',
-        description: 'The lotus opens as you breathe in and folds as you breathe out: about six breaths a minute, smooth and continuous.',
+        description: 'Breathe in as the lotus opens and out as the petals fold.',
         cues: ['Let the petals open', 'Let them fold'],
         moreCues: [
             ['Open the lotus', 'Close it softly'],
@@ -105,7 +104,7 @@ export const BREATH_WORLDS = Object.freeze([
         intent: 'Clarity',
         pattern: [4, 0, 4, 4],
         summary: 'Three sides: in, out, rest.',
-        description: 'Light fans into colour on the in-breath, gathers on the out-breath, and the crystal rests before the next one.',
+        description: 'Breathe in as the colours spread, out as they gather. Rest while the crystal is still.',
         cues: ['Fan the light', 'Gather it'],
         moreCues: [
             ['Spread the colours', 'Draw them together'],
@@ -140,7 +139,7 @@ export const BREATH_WORLDS = Object.freeze([
         intent: 'Calm',
         pattern: [4, 0, 4, 0],
         summary: 'A wave in, a wave out.',
-        description: 'The wave runs up the sand as you breathe in and slides back as you breathe out. Nothing to count: follow the water.',
+        description: 'Breathe in as the wave reaches up the sand. Breathe out as it slips back.',
         cues: ['Rise with the wave', 'Slide back'],
         moreCues: [
             ['Let the wave come in', 'Let it draw away'],
@@ -156,7 +155,7 @@ export const BREATH_WORLDS = Object.freeze([
         intent: 'Stillness',
         pattern: [6, 3, 6, 3],
         summary: 'Slow, spacious breaths with quiet pauses.',
-        description: 'A ring of light travels out across the raked sand on the in-breath and returns on the out-breath, resting at each end.',
+        description: 'Follow the ring of light across the sand. Pause when it comes to rest.',
         cues: ['Let the ring widen', 'Let it return'],
         moreCues: [
             ['Let the circle grow', 'Let it come home'],
@@ -174,7 +173,7 @@ export const BREATH_WORLDS = Object.freeze([
         intent: 'Expand',
         pattern: [5, 3, 5, 3],
         summary: 'Wide, even breaths with room to float.',
-        description: 'The galaxy opens its arms as you breathe in and gathers as you breathe out, drifting through each pause.',
+        description: 'Breathe in as the galaxy opens its arms. Let the stars drift through each pause.',
         cues: ['Let the arms open', 'Gather inward'],
         moreCues: [
             ['Let the galaxy unfold', 'Gather the stars'],
@@ -192,8 +191,7 @@ export const BREATH_WORLDS = Object.freeze([
         intent: 'Ground',
         pattern: [4, 2, 6, 2],
         summary: 'A steady in-breath and a longer release.',
-        description: 'Light pours through the canopy as you breathe in and softens as you breathe out, on a '
-            + 'longer, slower out-breath.',
+        description: 'Breathe in as light fills the canopy. Take a little longer on the way out.',
         cues: ['Let the light pour in', 'Let it soften'],
         moreCues: [
             ['Let the sunlight fall through', 'Let it settle on the moss'],
@@ -211,7 +209,7 @@ export const BREATH_WORLDS = Object.freeze([
         intent: 'Charged',
         pattern: [3, 2, 4, 1],
         summary: 'An uneven rhythm: in, a short hold, a longer out.',
-        description: 'Filaments reach for the glass on the in-breath, hold their charge, and withdraw on a slightly longer out-breath.',
+        description: 'Follow the light to the glass. Pause there, then breathe out as it draws back.',
         cues: ['Let the charge reach', 'Draw it home'],
         moreCues: [
             ['Reach for the glass', 'Draw the charge back'],

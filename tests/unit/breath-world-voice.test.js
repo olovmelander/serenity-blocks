@@ -67,6 +67,38 @@ afterEach(() => {
 });
 
 describe('The voice of a practice on your own', () => {
+    it('lets a first load finish in the background without losing the introduction', async () => {
+        guide.isActive = true;
+        const doc = new EventTarget();
+        let ready;
+        const controller = start({ doc, createVoice: () => new Promise((resolve) => { ready = resolve; }) });
+        await settle();
+        doc.hidden = true;
+        doc.dispatchEvent(new Event('visibilitychange'));
+        ready(voice);
+        await settle();
+        expect(voice.playVoiceWithCallback).not.toHaveBeenCalled();
+        doc.hidden = false;
+        doc.dispatchEvent(new Event('visibilitychange'));
+        await settle();
+        expect(voice.playVoiceWithCallback).toHaveBeenCalledOnce();
+        controller.stop();
+    });
+
+    it('waits for a full breath when the introduction finishes in the middle of a cycle', async () => {
+        guide.isActive = true;
+        start();
+        await settle();
+        breathe('inhale');
+        introDone();
+        breathe('hold1');
+        breathe('exhale');
+        breathe('hold2');
+        expect(voice.playCue).not.toHaveBeenCalled();
+        breath();
+        expect(voice.playCue).toHaveBeenCalledTimes(2);
+    });
+
     it('introduces the world once it has appeared, then says its words on the first breaths only', async () => {
         const worldVoice = start();
         guide.isActive = true;
