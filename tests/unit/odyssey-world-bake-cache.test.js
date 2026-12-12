@@ -17,7 +17,7 @@ import {
 } from '../../src/rendering/odyssey/world/odyssey-world-bake-loader.js';
 import {
     isUsableStoredWorldBake, readStoredWorldBake, storeWorldBake, worldBakeStoreAvailable,
-    readStoredLakeBake, storeLakeBake,
+    readStoredLakeBake, storeLakeBake, readStoredEarthCoreArrays, storeEarthCoreArrays,
 } from '../../src/rendering/odyssey/world/odyssey-world-bake-store.js';
 import { isPackedZonedForest, packZonedForest } from '../../src/rendering/odyssey/world/odyssey-forest-wire.js';
 import { OdysseyBoardController } from '../../src/rendering/odyssey/OdysseyBoardController.js';
@@ -691,6 +691,42 @@ describe('the lake noise kept beside the world (perf audit 2026-10-28)', () => {
         } finally {
             resetLakeNoiseTextureForTests();
         }
+    });
+});
+
+describe('chapter 1\'s fixed arrays kept beside the world (2026-12-12)', () => {
+    const request = { ...SMALL, scatter: null };
+    const options = (indexedDB) => ({ indexedDB, connection: { db: null, _opening: null } });
+
+    it('reads back the record it kept, beside the world\'s copy and the lake\'s', async () => {
+        const idb = fakeIndexedDB();
+        const opts = options(idb);
+        await storeWorldBake('W', keptCopy(), opts);
+        expect(await readStoredEarthCoreArrays(opts)).toBeNull();
+        const record = {
+            noise: { by: 'chunk-a', inputs: [96, 20, 1337], data: new Float32Array([0.25, 0.5]) },
+            wall: { by: 'chunk-a', index: new Uint16Array([0, 1, 2]), facing: 3 },
+        };
+        await expect(storeEarthCoreArrays(record, opts)).resolves.toBe(true);
+        const back = await readStoredEarthCoreArrays(opts);
+        expect(back).toEqual(record);
+        expect(back.noise.data).toBeInstanceOf(Float32Array);
+        expect(back.wall.index).toBeInstanceOf(Uint16Array);
+        // The world's copy is untouched, and a new world copy leaves the record where it is.
+        expect(await readStoredWorldBake('W', request, opts)).not.toBeNull();
+        await storeWorldBake('W2', keptCopy(), opts);
+        expect(await readStoredEarthCoreArrays(opts)).toEqual(record);
+        expect([...idb.stores.get('bake').keys()].sort()).toEqual(['data', 'earth-core', 'meta']);
+    });
+
+    it('never throws: a refused open reads as no record and writes nothing', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const refused = options(fakeIndexedDB({ failOpen: true }));
+        await expect(readStoredEarthCoreArrays(refused)).resolves.toBeNull();
+        await expect(storeEarthCoreArrays({ noise: {} }, refused)).resolves.toBe(false);
+        // What cannot be cloned is not kept.
+        const opts = options(fakeIndexedDB());
+        await expect(storeEarthCoreArrays({ noise: { data: () => 1 } }, opts)).resolves.toBe(false);
     });
 });
 

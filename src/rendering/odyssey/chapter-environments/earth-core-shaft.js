@@ -67,6 +67,7 @@ import { computeVertexNormalsSteps, runChapterSteps } from './shared/chapter-bui
 import {
     EARTH_CORE_THROUGH_STEAM_ORDER, basaltRandom, earthCoreNoise01, earthCoreVeilTransmission, magmaSurgeTSL,
 } from './earth-core.tsl.js';
+import { keptByChunk, noteEarthCoreArrays, takeKeptEarthCoreArrays } from './shared/earth-core-kept-arrays.js';
 
 const DEG = Math.PI / 180;
 
@@ -330,12 +331,78 @@ export function buildShaftWallGeometry(plan) {
     return runChapterSteps(buildShaftWallGeometrySteps(plan));
 }
 
+// ── THE WALL'S ARRAYS ARE KEPT ACROSS LAUNCHES (2026-12-12) ─────────────────────────────────────
+//
+// The grid below is 39,168 samples of the rock, six or seven noise reads each, then its triangles
+// and its normals: 33 ms of the page's thread at every launch, for the same arrays every time. So
+// the arrays a launch made are kept (shared/earth-core-kept-arrays.js), and a later launch wraps
+// them in a geometry and samples nothing. They are taken only when they were made by this chunk's
+// code for this plan's own numbers (`shaftWallInputs`); otherwise the wall is built as before.
+
+/**
+ * What a wall's arrays are made from besides this file's code: the grid, where the plan stands
+ * the shaft, its strata and where its falls leave the wall.
+ * @param {object} plan from planEarthCoreShaft
+ * @returns {number[]}
+ */
+export function shaftWallInputs(plan) {
+    return [
+        SHAFT.COLS, SHAFT.ROW_STEP, SHAFT.H_BOTTOM, SHAFT.H_TOP,
+        plan.axis.x, plan.axis.z, plan.lakeY, plan.vista.x, plan.vista.z, plan.right.x, plan.right.z,
+        ...plan.strata.flatMap((st) => [st.base, st.thickness, st.ledge, st.band, st.columns, st.hash]),
+        ...plan.falls.flatMap((f) => [f.azimuth, f.lipH]),
+    ];
+}
+
+/**
+ * Whether kept arrays are a whole wall made from `inputs`.
+ * @param {Record<string, any>} kept
+ * @param {number[]} inputs from shaftWallInputs
+ * @returns {boolean}
+ */
+export function isKeptShaftWall(kept, inputs) {
+    const {
+        positions, strata, normals, index, facing,
+    } = kept || {};
+    const count = SHAFT.COLS * (Math.round((SHAFT.H_TOP - SHAFT.H_BOTTOM) / SHAFT.ROW_STEP) + 1);
+    return positions instanceof Float32Array && positions.length === count * 3
+        && strata instanceof Float32Array && strata.length === count * 4
+        && normals instanceof Float32Array && normals.length === count * 3
+        && (index instanceof Uint16Array || index instanceof Uint32Array) && index.length > 0 && index.length % 3 === 0
+        && Number.isFinite(facing)
+        && Array.isArray(kept.inputs) && kept.inputs.length === inputs.length
+        && inputs.every((v, i) => v === kept.inputs[i]);
+}
+
+/**
+ * The wall's geometry on arrays an earlier build made: the same attributes, index and bounds.
+ * @param {Record<string, any>} kept arrays `isKeptShaftWall` accepted
+ * @returns {THREE.BufferGeometry}
+ */
+export function shaftWallGeometryFrom(kept) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(kept.positions, 3));
+    geometry.setAttribute('aStrata', new THREE.BufferAttribute(kept.strata, 4));
+    geometry.setIndex(kept.index instanceof Uint32Array
+        ? new THREE.Uint32BufferAttribute(kept.index, 1)
+        : new THREE.Uint16BufferAttribute(kept.index, 1));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(kept.normals, 3));
+    geometry.computeBoundingSphere();
+    geometry.computeBoundingBox();
+    geometry.userData.shaftFacing = kept.facing;
+    return geometry;
+}
+
 /**
  * buildShaftWallGeometry in steps (it pauses every few grid rows and between the passes).
  * @param {object} plan from planEarthCoreShaft
  * @returns {Generator<void, THREE.BufferGeometry, unknown>}
  */
 export function* buildShaftWallGeometrySteps(plan) {
+    const by = keptByChunk(import.meta.url);
+    const inputs = shaftWallInputs(plan);
+    const kept = takeKeptEarthCoreArrays('wall', by, (held) => isKeptShaftWall(held, inputs));
+    if (kept) return shaftWallGeometryFrom(kept);
     const { axis, lakeY } = plan;
     const cols = SHAFT.COLS;
     const rows = Math.round((SHAFT.H_TOP - SHAFT.H_BOTTOM) / SHAFT.ROW_STEP) + 1;
@@ -413,6 +480,14 @@ export function* buildShaftWallGeometrySteps(plan) {
     yield;
     geometry.computeBoundingBox();
     geometry.userData.shaftFacing = facing;
+    noteEarthCoreArrays('wall', by, {
+        inputs,
+        positions,
+        strata: strataAttr,
+        normals: geometry.getAttribute('normal').array,
+        index: geometry.index.array,
+        facing,
+    });
     return geometry;
 }
 

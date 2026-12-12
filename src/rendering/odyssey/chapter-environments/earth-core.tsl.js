@@ -80,6 +80,7 @@ import {
     bakeTileableNoise3DDataSteps, buildTileableNoise3D, tileableNoise3DTexture,
 } from './shared/odyssey-baked-noise.js';
 import { keepOdysseyTexture } from './shared/odyssey-resident-textures.js';
+import { keptByChunk, noteEarthCoreArrays, takeKeptEarthCoreArrays } from './shared/earth-core-kept-arrays.js';
 
 // Lake surface Y (mirrors LAVA_LAKE_Y in earth-core.js). Used for the emissive
 // BLEED on prop bases near the lake line and the lake-distance grounding gradient.
@@ -155,18 +156,37 @@ function _readEarthCoreBakeFlag() {
 const EARTH_CORE_BAKE_NOISE = _readEarthCoreBakeFlag();
 const BAKED_NOISE_PERIOD = 10; // world units per texture tile (features/unit = grid/period = 2)
 let _bakedNoiseTex = null;
+/** What the shared noise volume is baked from: texels a side, lattice cells a side, seed. */
+const LAVA_NOISE = Object.freeze([96, 20, 1337]);
+
+/**
+ * Whether arrays kept across launches (shared/earth-core-kept-arrays.js) are this noise volume.
+ * @param {Record<string, any>} kept
+ * @returns {boolean}
+ */
+export function isKeptLavaNoise(kept) {
+    return kept.data instanceof Float32Array && kept.data.length === LAVA_NOISE[0] ** 3
+        && Array.isArray(kept.inputs) && kept.inputs.length === LAVA_NOISE.length
+        && LAVA_NOISE.every((v, i) => v === kept.inputs[i]);
+}
 
 /**
  * Bake the chapter's shared noise texture ahead of the materials that sample it, in steps: the
  * first chapter-1 build of a session bakes it (30-110 ms in one go in a Node measurement, inside
  * whichever material asked first), and a build made while the map is on screen spreads it across
  * frames (chapter-build-steps.js). The same texture the samplers below bake on demand.
+ * (2026-12-12: a launch after the first takes the texels an earlier launch kept, and bakes none.)
  * @returns {Generator<void, void, unknown>}
  */
 export function* prepareEarthCoreNoiseSteps() {
     if (!EARTH_CORE_BAKE_NOISE || _bakedNoiseTex) return;
-    const data = yield* bakeTileableNoise3DDataSteps(96, 20, 1337);
-    if (!_bakedNoiseTex) _bakedNoiseTex = keepOdysseyTexture(tileableNoise3DTexture(data, 96, BAKED_NOISE_PERIOD));
+    const by = keptByChunk(import.meta.url);
+    const kept = takeKeptEarthCoreArrays('noise', by, isKeptLavaNoise);
+    const data = kept ? kept.data : (yield* bakeTileableNoise3DDataSteps(...LAVA_NOISE));
+    if (!kept) noteEarthCoreArrays('noise', by, { data, inputs: [...LAVA_NOISE] });
+    if (!_bakedNoiseTex) {
+        _bakedNoiseTex = keepOdysseyTexture(tileableNoise3DTexture(data, LAVA_NOISE[0], BAKED_NOISE_PERIOD));
+    }
 }
 function _getBakedNoiseSampler() {
     if (!_bakedNoiseTex) _bakedNoiseTex = keepOdysseyTexture(buildTileableNoise3D(96, 20, BAKED_NOISE_PERIOD, 1337));

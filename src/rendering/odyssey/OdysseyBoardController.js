@@ -33,6 +33,7 @@ import {
 } from './odyssey-quality-profile.js';
 import { releaseDisposedRenderer, warmWebGpuDevice } from '../webgpu-device-warm.js';
 import { lakeNoiseBakeEnabled, startLakeNoiseBake } from './chapter-environments/shared/odyssey-lake-noise-bake.js';
+import { earthCoreKeptAnswer, startEarthCoreKeptRead } from './chapter-environments/shared/earth-core-kept-arrays.js';
 import {
     ONE_WORLD_DEPARTURE_VOID,
     isWorldSoonAtProgress,
@@ -1123,6 +1124,9 @@ export class OdysseyBoardController {
         this._lakeBake = typeof Worker !== 'undefined' && this._startupBuildsChapter(1) && lakeNoiseBakeEnabled()
             ? startLakeNoiseBake()
             : null;
+        // (Chapter 1's fixed arrays, kept across launches, are read from here too, 2026-12-12:
+        // they land while the renderer's device is made. earth-core-kept-arrays.js.)
+        startEarthCoreKeptRead();
 
         // ─── Step 1: Lightweight Three.js shell (very fast) ───
         trace.begin('renderer');
@@ -1231,6 +1235,7 @@ export class OdysseyBoardController {
             this._createAtmosphereLightRig();
         }
 
+        if (startupChapterIds.includes(1)) await earthCoreKeptAnswer(); // (in hand long before, as a rule)
         /* eslint-disable no-await-in-loop */
         for (const ch of startupChapterIds) {
             const createStart = performance.now();
