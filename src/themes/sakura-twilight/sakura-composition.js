@@ -13,7 +13,7 @@ import { sakuraLand, sakuraTerrainHeight } from './sakura-terrain.js';
 /** `moon` is [azimuth right of -Z, elevation] in degrees: each framing keeps it in view. */
 export const SAKURA_VIEWS = Object.freeze({
     landscape: Object.freeze({
-        fov: 50, position: [0, 4.3, 16], target: [0, 4.9, -40], moon: [26.5, 14],
+        fov: 50, position: [0, 4.3, 16], target: [0, 4.9, -40], moon: [26.3, 14.6],
     }),
     portrait: Object.freeze({
         fov: 68, position: [0, 4.6, 19], target: [-9, 10.5, -40], moon: [4, 27],
@@ -60,7 +60,7 @@ export const SAKURA_STONE_LANTERNS = Object.freeze([
         kind: 'stone_lantern', x: -6.4, z: 2.1, yaw: 0.5,
     },
     {
-        kind: 'stone_lantern', x: 7.8, z: 2.2, yaw: 2.4,
+        kind: 'stone_lantern', x: 9.42, z: 2.2, yaw: 2.4,
     },
     {
         kind: 'snow_lantern', x: 13.6, z: -24.2, yaw: 0.8,
@@ -89,7 +89,7 @@ export const SAKURA_LANTERN_GLOW = Object.freeze({
 });
 
 export const SAKURA_TORII = Object.freeze({
-    x: -25, z: -64, yaw: 0.1, scale: 1.45,
+    x: -25, z: -64, yaw: 0.18, scale: 1.61,
 });
 export const SAKURA_BRIDGE = Object.freeze({
     x: 23.4, z: -26.2, yaw: -0.16, scale: 1,
@@ -127,6 +127,7 @@ export const SAKURA_GROVE_CEILING = 22;
 export function layoutSakuraGrove(rng, count = SAKURA_GROVE_CEILING) {
     const placed = SAKURA_FEATURE_TREES.map((tree) => ({ ...tree }));
     const grove = [];
+    const [eyeX, , eyeZ] = SAKURA_VIEWS.landscape.position;
     const bandOrder = [];
     // Interleave bands so every prefix of the list covers both points and the near bank.
     const quota = GROVE_BANDS.map((band) => Math.round(band.share * SAKURA_GROVE_CEILING));
@@ -143,6 +144,11 @@ export function layoutSakuraGrove(rng, count = SAKURA_GROVE_CEILING) {
         for (let attempt = 0; attempt < 60; attempt += 1) {
             const x = band.x[0] + (band.x[1] - band.x[0]) * rng();
             const z = band.z[0] + (band.z[1] - band.z[0]) * rng();
+            // Protect the sightline to the whole lintel, even when a new
+            // random grove is drawn. Allow another crown radius on each side.
+            const distance = (eyeZ - z) / (eyeZ - SAKURA_TORII.z);
+            const centre = eyeX + (SAKURA_TORII.x - eyeX) * distance;
+            if (distance <= 1.05 && Math.abs(x - centre) < 6 + 5.5 * SAKURA_TORII.scale * distance) continue;
             const tooClose = placed.some((other) => Math.hypot(other.x - x, other.z - z) < band.spacing);
             // Trees stand on dry ground, a little back from the water's edge.
             if (sakuraLand(x, z) > 2.2 && !tooClose) {

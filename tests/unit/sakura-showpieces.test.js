@@ -181,7 +181,7 @@ describe('Sakura showpieces, built', () => {
             expect(show.blizzardMesh.count, quality).toBe(SAKURA_TIERS[quality].blizzard);
             return show.blizzardMesh.count;
         });
-        expect(counts).toEqual([2200, 1800, 1400, 900, 500, 280]);
+        expect(counts).toEqual([760, 670, 580, 460, 340, 280]);
         for (const tier of Object.values(SAKURA_TIERS)) {
             expect(Number.isInteger(tier.blizzard) && tier.blizzard > 0).toBe(true);
             // A fraction of the petals the simulation carries: the blizzard is the far layer.

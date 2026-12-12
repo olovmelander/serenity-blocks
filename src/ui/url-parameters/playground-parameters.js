@@ -162,11 +162,24 @@ export const PLAYGROUND_URL_PARAMETERS = [
         name: 'expose',
         category: 'Playground',
         scope: 'playground.html — sakura-twilight',
-        description: 'Hand the built Sakura Twilight world to a probe as window.__SAKURA_WORLD__.',
+        description: 'Expose the Sakura world and rehearsal controls for scripted captures.',
         values: '1 to expose it.',
         defaultValue: 'Off.',
         example: 'expose=1&t=14',
-        notes: 'Use on playground.html with effect=sakura-twilight. For capture scripts only.',
+        notes: 'Capture scripts can read window.__SAKURA_WORLD__ and window.__SAKURA_REHEARSAL__.',
+        sources: [
+            'src/playground/effects/sakura-twilight.effect.js',
+        ],
+    },
+    {
+        name: 'layout',
+        category: 'Playground',
+        scope: 'playground.html — sakura-twilight',
+        description: 'Reserve the single-player board and score margins in Sakura Twilight.',
+        values: 'solo',
+        defaultValue: 'Off.',
+        example: 'layout=solo&event=quad&t=6',
+        notes: 'Use with effect=sakura-twilight to check foreground clearance.',
         sources: [
             'src/playground/effects/sakura-twilight.effect.js',
         ],
@@ -1403,6 +1416,8 @@ export const PLAYGROUND_URL_PARAMETERS = [
             + 'a clear), b2b, perfect, cascade, combo, break, level, over and touch. '
             + 'Astral Weave accepts lock, drop, clear, quad, twist, spin, b2b, perfect, combo, break, cascade, '
             + 'levelUp, incoming, counter, outgoing, end, goal, victory, round, topout and respawn. '
+            + 'Sakura Twilight accepts lock, drop, drops, clear, double, triple, quad, turn, spin, combo, '
+            + 'streak, b2b, level, perfect, fever and over. Use sequence for the rapid handoff rehearsal. '
             + 'Summer: lock, drop, clear, double, triple, quad, combo, streak, spin, perfect, level, '
             + 'over or bouquet. Verdant Hills: lock, drop, clear, double, triple, quad, combo, streak, '
             + 'spin, perfect, level, over or festival. Rainbow Terraces: lock, drop, clear, quad, twist, '
@@ -3508,13 +3523,14 @@ export const PLAYGROUND_URL_PARAMETERS = [
     {
         name: 'motion',
         category: 'Playground',
-        scope: 'playground.html — ch8-spire',
-        description: 'Enable Urban Dreams spire camera motion.',
-        values: '1 enables.',
-        defaultValue: 'Off.',
+        scope: 'playground.html — ch8-spire, sakura-twilight',
+        description: 'Set spire camera motion or rehearse reduced motion in Sakura Twilight.',
+        values: '1 enables the spire camera. Use reduced for Sakura Twilight.',
+        defaultValue: 'Still camera on the spire. Full motion in Sakura Twilight.',
         example: 'motion=1',
         notes: 'Use on playground.html with effect=<the matching effect ID>.',
         sources: [
+            'src/playground/effects/sakura-twilight.effect.js',
             'src/playground/effects/ch8-spire.effect.js',
         ],
     },

@@ -14,7 +14,7 @@ import { getViewport } from '../../utils/viewport.js';
 import { applyCameraBreath, prefersReducedMotion } from '../shared/camera-breath.js';
 import { seededRandom } from '../../utils/helpers.js';
 import { disposeSakuraAssets, loadSakuraAssets } from './sakura-assets.js';
-import { readSakuraBoardRect } from './sakura-stage.js';
+import { readSakuraBoardRect, readSakuraHudRect } from './sakura-stage.js';
 import { SAKURA_TWILIGHT_TETROMINOS } from './sakura-twilight-tetrominos.js';
 import { SakuraWorld } from './sakura-world.js';
 import { SAKURA_CALM_MOTION, SakuraReactions } from './sakura-reactions.js';
@@ -535,13 +535,12 @@ export default class SakuraTwilightTheme extends BaseTheme {
     update(delta) {
         const dt = Math.max(0, Math.min(MAX_DELTA_S, Number.isFinite(delta) ? delta : 0));
         this.time += dt;
-        this.reactions?.update(dt);
-        const frame = this.reactions?.getFrame();
+        const frame = this.reactions?.advance(dt);
         this.boardPoll -= dt;
         if (this.boardPoll <= 0) {
             // The board card can move (mode, resize, multiplayer); follow it cheaply.
             this.boardPoll = BOARD_POLL_S;
-            this.world?.setBoard?.(readSakuraBoardRect());
+            this.world?.setBoard?.(readSakuraBoardRect(), readSakuraHudRect());
         }
         this.updateCamera(dt);
         this.world?.update(this.time, dt, frame);

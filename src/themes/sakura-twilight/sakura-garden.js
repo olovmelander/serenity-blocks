@@ -181,7 +181,7 @@ export class SakuraGarden {
             const angle = (blade / blades) * TAU + (blade % 2) * 0.4;
             const lean = 0.25 + (blade % 3) * 0.3;
             const height = 0.36 + ((blade * 37) % 10) * 0.022;
-            const width = 0.028;
+            const width = 0.022;
             const dirX = Math.cos(angle);
             const dirZ = Math.sin(angle);
             const base = positions.length / 3;
@@ -226,7 +226,7 @@ export class SakuraGarden {
                     y: sakuraTerrainHeight(x, z) - 0.03,
                     z,
                     yaw: rng() * TAU,
-                    scale: (0.55 + rng() * 0.75 + depth * 0.8) * shore,
+                    scale: (0.42 + rng() * 0.61 + depth * 0.84) * shore,
                     phase: rng(),
                 });
             }
@@ -254,7 +254,7 @@ export class SakuraGarden {
         // Night grass: blue-green in the open, olive where it grows rank, its roots in the dark.
         // Patches a few metres across keep the knoll from reading as one carpet.
         const patch = light.noise(world.xz.mul(0.035)).g.mul(0.7).add(look.y.mul(0.3));
-        const tip = mix(mix(color(0x234638), color(0x35583c), look.y), color(0x56603a), smoothstep(0.45, 0.75, patch));
+        const tip = mix(mix(color(0x145354), color(0x416951), look.y), color(0x56603a), smoothstep(0.45, 0.75, patch));
         const blade = mix(mix(color(0x050b0a), color(0x0a1410), look.y), tip, st.x.mul(st.x.mul(0.4).add(0.6)));
         // Backlit blades glow at their tips; lantern light and the board's ring pass over them.
         const through = pow(saturate(dot(view, light.uMoonDir).negate()), 2).mul(st.x);
@@ -265,7 +265,7 @@ export class SakuraGarden {
         const ring = passing.mul(passing).mul(1.6);
         const moon = light.moonlight();
         // The moon silvers the tips it catches: a cool sheen, not a brighter green.
-        const sheen = vec3(0.5, 0.56, 0.86).mul(pow(saturate(st.x), 2.5)).mul(through.mul(0.8).add(0.12)).mul(moon);
+        const sheen = vec3(0.5, 0.56, 0.86).mul(pow(saturate(st.x), 2.5)).mul(through.mul(0.6).add(0.12)).mul(moon);
         // The nearest grass stands in the shade of the knoll's lip: a dark frame for the garden.
         const shade = smoothstep(2.5, 9, length(offset)).mul(0.45).add(0.55);
         const lit = blade.mul(light.uMoonColor).mul(through.mul(1.3).add(0.42)).mul(moon)

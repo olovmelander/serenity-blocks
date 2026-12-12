@@ -23,6 +23,7 @@ import {
     uv, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { SAKURA_SPIRIT_FLIGHT } from './sakura-showpieces.js';
 import { SAKURA_STONE_LANTERNS } from './sakura-composition.js';
 import { sakuraPathZ, sakuraTerrainHeight } from './sakura-terrain.js';
 import { SAKURA_FOX_PLANS, SakuraFoxMind } from './sakura-fox-mind.js';
@@ -297,9 +298,87 @@ export class SakuraFoxes {
         return this;
     }
 
+    /** The same animal, briefly drawn in moonlight on the perfect clear's flight. */
+    buildStarFox() {
+        if (!this.foxes[0]?.rigged) return;
+        const body = SkeletonUtils.clone(this.fox.scene);
+        const amount = uniform(0);
+        const material = this.own(new THREE.MeshBasicNodeMaterial({
+            transparent: true, depthWrite: false, fog: false,
+        }));
+        material.name = 'SakuraCelestialFox';
+        const rim = dot(normalize(normalWorld), normalize(cameraPosition.sub(positionWorld))).abs().oneMinus();
+        const fur = attribute('color', 'vec4');
+        const silver = mix(vec3(0.065, 0.15, 0.45), vec3(0.24, 0.38, 0.92), fur.w);
+        const gold = smoothstep(0.31, 0.88, positionGeometry.z.abs()).mul(vec3(0.88, 0.32, 0.16));
+        material.colorNode = silver.add(gold).add(rim.mul(rim).mul(vec3(1.8, 1.25, 1.85)));
+        material.opacityNode = amount.mul(rim.mul(0.26).add(0.74));
+        const bones = SAKURA_FOX_BONES.map(([name]) => body.getObjectByName(name));
+        body.traverse((part) => {
+            if (!part.isSkinnedMesh) return;
+            part.name = 'SakuraSpiritSkin';
+            part.material = material;
+            part.frustumCulled = false;
+            part.renderOrder = 32;
+        });
+        // The glTF origin is on the ground between its feet. Fly about its chest.
+        body.position.set(0, -0.48, 0.08);
+        const pivot = new THREE.Group();
+        pivot.name = 'SakuraStarFoxBody';
+        pivot.add(body);
+        this.group.add(pivot);
+        this.star = {
+            pivot, amount, bones, body,
+        };
+        this.viewer = new THREE.Vector3(0, 4.3, 16);
+        this.flyStar();
+    }
+
+    /** The spark leads the way out of the constellation, takes form, then goes through the gate. */
+    flyStar(show = null) {
+        if (!this.star) return;
+        const { pivot, amount, bones } = this.star;
+        const time = this.light.uTime.value;
+        const u = show ? (time - show.uSpirit.value.x) / SAKURA_SPIRIT_FLIGHT : -1;
+        const strength = THREE.MathUtils.smoothstep(u, 0.1, 0.38)
+            * (1 - THREE.MathUtils.smoothstep(u, 0.78, 0.98)) * this.light.uFeature.value.z;
+        amount.value = strength;
+        if (strength <= 0) {
+            // Park beyond the far plane, retaining the warmed material.
+            pivot.position.set(0, -5000, 0);
+            return;
+        }
+        const { from, over, to } = show.path;
+        const k = u * u * (3 - 2 * u);
+        pivot.position.copy(from).multiplyScalar((1 - k) ** 2)
+            .addScaledVector(over, 2 * k * (1 - k)).addScaledVector(to, k * k);
+        const size = pivot.position.distanceTo(this.viewer) * 0.084 * strength;
+        pivot.scale.setScalar(size);
+        const reach = Math.sin(Math.PI * u);
+        const stride = Math.sin(u * 13);
+        pivot.rotation.set(0, 1.82, -0.34 - 0.49 * u + stride * 0.08, 'ZYX');
+        bones[3].rotation.x = -0.14 - stride * 0.09;
+        bones[4].rotation.x = 0.19;
+        bones[5].rotation.x = 1.07 + stride * 0.21;
+        bones[6].rotation.x = 0.16 * Math.sin(u * 13 - 1.1);
+        bones[7].rotation.x = 0.28 * Math.sin(u * 13 - 2.2);
+        // Uneven reach separates the two paws in silhouette.
+        for (let side = 0; side < 2; side += 1) {
+            const arm = 8 + side * 3;
+            const thigh = 14 + side * 3;
+            bones[arm].rotation.x = -0.62 - reach * 0.52 + side * 0.36;
+            bones[arm + 1].rotation.x = -0.27 + stride * 0.16;
+            bones[arm + 2].rotation.x = 0.49;
+            bones[thigh].rotation.x = 0.81 - side * 0.45 + stride * 0.11;
+            bones[thigh + 1].rotation.x = 0.31;
+            bones[thigh + 2].rotation.x = 0.16 - stride * 0.2;
+        }
+    }
+
     /** Where the viewer stands (the camera, on the ground): the foxes turn to face it. */
     setViewer(x, z) {
         this.mind.setViewer(x, z);
+        this.viewer?.set(x, 4.3, z);
     }
 
     /** Put each fox where its mind has it, in the pose its mind has it in. */
@@ -409,6 +488,10 @@ export class SakuraFoxes {
                 if (child.isSkinnedMesh) child.skeleton?.dispose();
             });
         });
+        this.star?.body.traverse((part) => {
+            if (part.isSkinnedMesh) part.skeleton?.dispose();
+        });
+        this.star = null;
         this.foxes.length = 0;
         this.owned.forEach((resource) => resource.dispose());
         this.owned.length = 0;

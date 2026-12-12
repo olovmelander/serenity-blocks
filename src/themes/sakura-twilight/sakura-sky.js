@@ -29,7 +29,7 @@ import {
 
 const TAU = Math.PI * 2;
 /** Angular radius of the moon's disc in radians (far larger than life: this is a print). */
-export const SAKURA_MOON_RADIUS = 0.062;
+export const SAKURA_MOON_RADIUS = 0.067;
 const DOME_RADIUS = 1500;
 /** Shooting stars that can cross the sky at once (each runs its whole fall). */
 export const SAKURA_SHOOTING_STARS = 3;
@@ -194,12 +194,12 @@ export class SakuraSky {
                     .add(read(turned(place, 2.3).mul(0.5).add(vec2(0.11, 0.83))).b.mul(0.38));
                 const craters = read(turned(disc, 0.4).mul(1.7)).b.mul(0.6)
                     .add(read(turned(disc, 1.9).mul(3.9).add(0.3)).a.mul(0.4));
-                const surface = mix(float(0.5), float(1.0), smoothstep(0.4, 0.6, seas))
+                const surface = mix(float(0.32), float(1.0), smoothstep(0.4, 0.6, seas))
                     .mul(craters.mul(0.3).add(0.85));
                 const limb = pow(saturate(float(1).sub(radius.mul(radius))), 0.28);
                 // A low moon is warm at its lower limb, where it looks through more air.
                 const tint = mix(vec3(1.0, 0.86, 0.78), vec3(0.92, 0.97, 1.08), saturate(disc.y.mul(0.5).add(0.62)));
-                body.assign(tint.mul(mix(surface, float(0.82), veil.mul(0.6))).mul(limb.mul(0.45).add(0.55)).mul(1.42));
+                body.assign(tint.mul(mix(surface, float(0.82), veil.mul(0.6))).mul(limb.mul(0.45).add(0.55)).mul(1.18));
             });
             const angle = radius.mul(SAKURA_MOON_RADIUS);
             // Oborozuki, the hazy moon of spring: a bright aureole in the thin cloud round the
@@ -315,7 +315,7 @@ export class SakuraSky {
                 scales.assign(cells.mul(region).mul(light.uMackerel));
             });
 
-            const thin = wisp.mul(0.45).add(scales.mul(0.7)).toVar();
+            const thin = wisp.mul(0.58).add(scales.mul(0.7)).toVar();
             const cover = saturate(bank.mul(0.92).add(thin)).toVar();
             // A bank's heart is in shade and its moonward edge silver; thin cloud is lit through,
             // and all of it near the moon stands in its glow.
@@ -371,19 +371,26 @@ export class SakuraSky {
                 const shot = this.uShots.element(index);
                 const way = this.uShotDirs.element(index).xy;
                 const shootAge = light.uTime.sub(shot.z);
-                const head = shot.xy.add(way.mul(shootAge.mul(2.6)));
+                const head = shot.xy.add(way.mul(shootAge.mul(1.85)));
                 const along = dot(plane.sub(head), way);
                 const across = length(plane.sub(head).sub(way.mul(along)));
-                streak.addAssign(smoothstep(0, 0.012, across).oneMinus().mul(smoothstep(-0.9, 0, along))
+                const bead = exp(across.pow2().add(along.pow2()).mul(-3800));
+                streak.addAssign(smoothstep(0, 0.008, across).oneMinus().mul(smoothstep(-0.86, 0, along))
                     .mul(step(along, 0))
+                    .add(bead)
                     .mul(saturate(shootAge.mul(6)))
                     .mul(exp(shootAge.mul(-1.5)))
                     .mul(shot.w));
             }
             // A veil is a thin lit sheet over the vault, brightest round the moon.
             const sheet = light.uCloudLit.mul(veil).mul(pow(moonward, 3).mul(1.3).add(0.3));
-            const beyond = sky.add(sheet)
-                .add(starlight.mul(1.5).add(river).mul(clear))
+            // Long apricot undersides on the torn high cloud. A wind change
+            // combs these into new filaments without adding a separate cloud layer.
+            const silk = smoothstep(0.36, 0.72, strand.b.mul(0.75).add(strand.a.mul(0.25))
+                .add(first.r.sub(0.5).mul(0.28)));
+            const flush = pow(toward, 9).mul(lowness).mul(wisp).mul(silk);
+            const beyond = sky.add(sheet).add(light.uEmber.mul(flush.mul(0.37)).mul(light.uBreeze))
+                .add(starlight.mul(1.85).add(river).mul(clear))
                 .add(this.moon(direction).mul(cover.mul(0.6).oneMinus()));
             return mix(beyond, cloud, saturate(bank.mul(0.9).add(thin.mul(0.62))))
                 .add(vec3(1.5, 1.6, 2.2).mul(streak).mul(smoothstep(0.02, 0.2, up)));
@@ -507,7 +514,7 @@ export class SakuraSky {
      * game sent is placed by the garden's chances; one the night sends by itself (`ownStar`) by the
      * sky's own, so the garden's sequence does not depend on whether a star happened to fall.
      */
-    shoot(strength = 1) {
+    shoot(strength = 1, shower = 0) {
         const rng = this.ownStar ? () => this.chance() : this.rng;
         const now = this.light.uTime.value;
         let slot = 0;
@@ -524,6 +531,12 @@ export class SakuraSky {
         }
         this.shootCount += 1;
         this.lastShot = slot;
+        if (shower) {
+            const offset = shower === 1 ? 0 : 0.29;
+            this.shotData[slot].set(-0.24 - offset, -1.21, now, strength * 3.6);
+            this.shotDirData[slot].set(-0.48, -0.87727, 0, 0);
+            return;
+        }
         const leftward = this.shootCount % 2 === 0;
         this.shotData[slot].set((leftward ? 0.5 : -0.9) + rng() * 0.5, -1.1 - rng() * 0.9, now, strength);
         const dx = leftward ? -0.86 : 0.86;
@@ -552,7 +565,7 @@ export class SakuraSky {
         if (this.ambientAt === null || now < this.ambientAt - 60) this.ambientAt = now + 9;
         if (now >= this.ambientAt) {
             const open = light.uStars.value > 0.55 && light.uCloud.value < 0.45 && light.uVeil.value < 0.5;
-            if (open && !(frame.hush > 0.5)) {
+            if (open && !frame.lead && !(frame.hush > 0.5)) {
                 this.ownStar = true;
                 try {
                     this.shoot(0.4 + this.chance() * 0.35);

@@ -1,28 +1,15 @@
 /**
  * Sakura Twilight — the garden's showpieces: what each kind of play has that no other has.
  *
- * Petals answer every lock and every clear (sakura-petal-director.js). On top of them each event
- * has an instrument of its own, so no two read as "more petals":
+ * SakuraChoreography selects one foreground effect for a placement. A hard
+ * drop lifts a crown of spray. An empty twist draws one curl and a clearing
+ * twist draws two intertwined strands. Four lines open two flowers of petals
+ * in the margins. Back-to-back clears light the torii and its reflection.
+ * A perfect clear carries the star fox from its constellation to the gate.
  *
- *   hard drop      the piece goes through the card into the lake: a crown of spray stands up on
- *                  the water beside the board, taller the further the piece fell
- *   twist          a double helix of lit petals winds itself up beside the board, turns, opens
- *                  and lets go
- *   four lines     hanafubuki: a blizzard of petals streams through the whole garden on the wind,
- *                  from the eye to the far shore (the same layer is the petal wind's own weather)
- *   back-to-back   the gate wakes: light stands in the torii and its reflection in the lake, taller
- *                  for every one in a row
- *   perfect clear  the star fox comes down: a spirit light leaves the Fox among the stars, crosses
- *                  the sky over the mountain trailing sparks and goes through the gate, which blazes
- *
- * Everything here is stateless on the GPU: a few numbers per slot in a uniform array, the motion
- * closed-form in the vertex stage, so launching one rewrites one row and nothing is allocated. A
- * launch takes a spent slot, else the one with the least of its life left; nothing in flight is
- * ever cut short. Light that adds is drawn additively; the blizzard's petals are solid.
- *
- * Nothing is parked invisible: a showpiece at rest is drawn with every vertex folded onto a
- * point (no fragment is shaded), so its pipeline is built with the rest of the garden and its
- * first appearance in play compiles nothing.
+ * The vertex shaders read fixed instance buffers and launch times. The
+ * wind and flowers use the same pool, ordered so that drawing a short prefix
+ * also cuts the vertex work. The resting draws keep their pipelines warm.
  */
 import * as THREE from 'three/webgpu';
 import {
@@ -35,6 +22,7 @@ import { SAKURA_CONSTELLATIONS } from './sakura-sky.js';
 import { SAKURA_WATER_LEVEL, sakuraTerrainHeight } from './sakura-terrain.js';
 
 const TAU = Math.PI * 2;
+const FLOWER_LIMIT = 320;
 
 /** A small seeded generator of its own (mulberry32): the showpieces take none of the garden's chances. */
 function mulberry32(seed) {
@@ -49,12 +37,12 @@ function mulberry32(seed) {
 
 /** Crowns of spray that can stand on the lake at once. */
 export const SAKURA_SPLASH_SLOTS = 6;
-const SPLASH_DROPS = 26;
+const SPLASH_DROPS = 16;
 /** A crown has fallen back by then (its last drop lands inside a second). */
 export const SAKURA_SPLASH_SECONDS = 1.25;
 /** Helices that can turn beside the board at once. */
 export const SAKURA_HELIX_SLOTS = 3;
-const HELIX_PETALS = 84;
+const HELIX_PETALS = 54;
 export const SAKURA_HELIX_SECONDS = 2.7;
 /** The star fox: its sparks, how long it is in the sky and how long its light lingers at the gate. */
 const SPIRIT_SPARKS = 110;
@@ -102,6 +90,8 @@ function shareSeen(from, over, to, frame) {
     const tanV = Math.tan(THREE.MathUtils.degToRad(view.fov * 0.5));
     const tanH = tanV * frame.aspect;
     const point = new THREE.Vector3();
+    // Keep space for the outstretched legs and brush on narrow screens.
+    const inset = frame.aspect < 0.85 ? 0.69 : 0.86;
     const samples = 40;
     let seen = 0;
     for (let step = 0; step <= samples; step += 1) {
@@ -110,7 +100,7 @@ function shareSeen(from, over, to, frame) {
         point.copy(from).multiplyScalar(one * one).addScaledVector(over, 2 * one * t).addScaledVector(to, t * t)
             .sub(eye);
         const depth = point.dot(forward);
-        if (depth > 1 && Math.abs(point.dot(right)) < depth * tanH * 0.94
+        if (depth > 1 && Math.abs(point.dot(right)) < depth * tanH * inset
             && Math.abs(point.dot(up)) < depth * tanV * 0.96) seen += 1;
     }
     return seen / (samples + 1);
@@ -178,6 +168,9 @@ export class SakuraShowpieces {
         this.uHelixLook = uniformArray(this.helixLook, 'vec4');
         // The blizzard: how much of it is in the air (0..1) and how far the wind has carried it.
         this.uBlizzard = uniform(0);
+        this.uBloom = uniform(new THREE.Vector4());
+        this.uWest = uniform(new THREE.Vector4());
+        this.uEast = uniform(new THREE.Vector4());
         this.uCarried = uniform(0);
         this.carriedAt = Number.NaN;
         // The gate's light (0 dark .. 1.6) and the star fox (birth, power).
@@ -217,11 +210,11 @@ export class SakuraShowpieces {
         this.uPath.to.value.copy(this.path.to);
     }
 
-    build() {
+    build(petalGeometry = null) {
         this.quad = this.own(new THREE.PlaneGeometry(1, 1));
         this.buildSplash();
         this.buildHelix();
-        this.buildBlizzard();
+        this.buildBlizzard(petalGeometry);
         this.buildGate();
         this.buildSpirit();
         return this;
@@ -271,7 +264,7 @@ export class SakuraShowpieces {
         const centre = mix(drop, spout, kind);
         material.positionNode = billboard(
             centre,
-            mix(dropSize, strength.mul(0.5).add(0.45), kind).mul(live),
+            mix(dropSize, strength.mul(0.3).add(0.3), kind).mul(live).mul(light.uFeature.w),
             mix(dropSize, stand.add(0.05), kind).mul(live),
         );
         const st = uv().sub(0.5);
@@ -336,10 +329,13 @@ export class SakuraShowpieces {
         const live = max(age, 0).sign().mul(max(float(SAKURA_HELIX_SECONDS).sub(age), 0).sign());
         const along = part.y;
         // It winds itself up from the ground, turns as one, then opens out and lets go.
-        const grown = smoothstep(0, 0.6, age);
+        const double = smoothstep(2.2, 3.8, look.z);
+        const grown = smoothstep(0, double.mul(0.36).add(0.24), age);
         const opened = smoothstep(1.35, 2.5, age);
-        const shown = saturate(grown.mul(1.04).sub(along.mul(0.98)).mul(14));
-        const angle = part.z.mul(Math.PI).add(along.mul(TAU * 2.3)).add(age.mul(4.6)).mul(look.y);
+        const shown = saturate(grown.mul(1.04).sub(along.mul(0.98)).mul(14))
+            .mul(mix(float(1), double, part.z));
+        const angle = part.z.mul(Math.PI).add(along.mul(TAU).mul(double.mul(1.25).add(1.05))).add(age.mul(4.6))
+            .mul(look.y);
         const radius = along.mul(0.7).add(0.38).mul(grown.mul(0.35).add(0.65)).mul(opened.mul(1.8).add(1));
         const centre = vec3(
             slot.x.add(cos(angle).mul(radius)),
@@ -347,11 +343,11 @@ export class SakuraShowpieces {
             // (Flattened toward the eye, so it reads as a helix from where the game stands.)
             slot.z.add(sin(angle).mul(radius).mul(0.55)),
         );
-        const fade = opened.oneMinus();
-        const size = part.w.mul(0.16).add(0.24).mul(shown).mul(fade.mul(0.6).add(0.4))
+        const fade = opened.oneMinus().mul(light.uFeature.x);
+        const size = part.w.mul(0.14).add(0.29).mul(shown).mul(fade.mul(0.6).add(0.4))
             .mul(look.x)
             .mul(live);
-        material.positionNode = billboard(centre, size);
+        material.positionNode = billboard(centre, size.mul(light.clearance(centre)));
         // A petal of light: a pointed oval turned its own way, in a halo.
         const st = uv().sub(0.5);
         const turn = part.w.mul(TAU).add(age.mul(part.w.mul(4).add(2)));
@@ -406,18 +402,43 @@ export class SakuraShowpieces {
         return true;
     }
 
-    /** The blizzard: petals streaming through the whole garden on the wind. */
-    buildBlizzard() {
+    // Place the two flowers just outside the measured card. Make room for a
+    // second, smaller flower in the opposite quarter without crossing the well.
+    setMargins(stage, point) {
+        const { board } = stage;
+        const place = (node, x, y, room, scale) => {
+            stage.point(x, y, 11, point);
+            const radius = Math.max(0, Math.min(1.58, stage.halfWidth(11) * (room - 0.045) * 0.57));
+            node.value.set(point.x, point.y, point.z, radius * scale);
+        };
+        place(this.uWest, board.x0 * 0.67, 0.38, board.x0, 1);
+        const east = 1 - (1 - board.x1) * 0.65;
+        const under = stage.hud?.x0 < east && stage.hud.x1 > east ? stage.hud.y1 + 0.157 : 0;
+        place(this.uEast, east, Math.min(0.82, Math.max(0.57, under)), 1 - board.x1, 0.76);
+    }
+
+    /** The weather and the four-line blossom share the same pool. */
+    buildBlizzard(petalGeometry) {
         const { light } = this;
         const count = Math.max(0, Math.round(this.tier.blizzard || 0));
-        const petal = this.blossoms?.meshes?.petal_far || this.blossoms?.meshes?.petal;
+        const petal = petalGeometry || this.blossoms?.meshes?.petal_far || this.blossoms?.meshes?.petal;
         if (!count || !petal) return;
         const homes = new Float32Array(count * 4); // where in the box it starts, and its chance
         const looks = new Float32Array(count * 4); // its rank, its size, its tone, how it tumbles
+        // Every ten instances add one point to each lobe of both flowers.
+        // Bake the outline once, so the vertex shader only turns and scales it.
+        const outlines = new Float32Array(count * 4);
+        const steps = Math.max(1, Math.floor(Math.min(count, FLOWER_LIMIT) / 10));
         for (let i = 0; i < count; i += 1) {
+            const turn = ((Math.floor(i / 10) + 0.5) / steps) * TAU;
+            const tip = Math.cos(turn);
+            const reach = 0.535 + 0.46 * tip - 0.135 * Math.exp((tip - 1) * 29);
+            const width = Math.sin(turn) * (0.32 + 0.105 * tip);
+            outlines.set([reach, width, ((Math.floor(i / 2) % 5) * TAU) / 5, turn], i * 4);
             homes.set([this.rng(), this.rng(), this.rng(), this.rng()], i * 4);
             looks.set([(i + 0.5) / count, 0.15 + this.rng() * 0.13, this.rng(), this.rng()], i * 4);
         }
+        const outline = instancedBufferAttribute(new THREE.InstancedBufferAttribute(outlines, 4));
         const home = instancedBufferAttribute(new THREE.InstancedBufferAttribute(homes, 4));
         const look = instancedBufferAttribute(new THREE.InstancedBufferAttribute(looks, 4));
         const material = this.own(new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide }));
@@ -433,7 +454,28 @@ export class SakuraShowpieces {
         const x = fract(home.x.add(ride.x.div(span[0])).add(slip.mul(0.012))).mul(span[0]).add(box.x[0]);
         const y = fract(home.y.sub(t.mul(fall).div(span[1]))).mul(span[1]).add(box.y[0]);
         const z = fract(home.z.add(ride.z.div(span[2])).add(slip.mul(0.008))).mul(span[2]).add(box.z[0]);
-        const centre = vec3(x, y.add(slip.mul(0.25)), z);
+        const drift = vec3(x, y.add(slip.mul(0.25)), z);
+        // Trace a notched corolla with a loose brush of individual petals. Open
+        // west first, hold the shape for one beat, then let the wind take it.
+        const bloom = this.uBloom.y.sign();
+        const rank = look.x.mul(count);
+        const east = rank.floor().mod(2);
+        const focus = mix(this.uWest, this.uEast, east);
+        const age = this.uBloom.x.sub(east.mul(0.15));
+        const open = smoothstep(0.03, 0.73, age);
+        const free = smoothstep(1.02, 2.45, age.add(seed.mul(0.22)));
+        const along = outline.x;
+        const across = outline.y;
+        const angle = outline.z
+            .add(this.uBloom.z)
+            .add(age.mul(0.41).sub(open.oneMinus().mul(1.55)).add(free.mul(seed.mul(1.5))).mul(this.uBloom.w));
+        const spread = vec3(
+            cos(angle).mul(along).sub(sin(angle).mul(across)),
+            sin(angle).mul(along).add(cos(angle).mul(across)),
+            seed.sub(0.5).mul(0.2),
+        ).mul(seed.mul(0.055).add(0.91)).mul(open.mul(0.77).add(0.23).add(free.mul(0.52)));
+        const carry = vec3(seed.mul(1.65), look.z.mul(1.8).sub(0.4), seed).mul(free.mul(this.uBloom.w));
+        const centre = mix(drift, focus.xyz.add(spread.add(carry).mul(focus.w)), bloom);
         // More of them as the blizzard thickens; each grows in rather than appearing.
         const shown = saturate(this.uBlizzard.sub(look.x.mul(0.94)).mul(9));
         // (None right at the lens, none where the box comes round, none at the ground.)
@@ -441,11 +483,16 @@ export class SakuraShowpieces {
         const inside = smoothstep(box.x[0], box.x[0] + 4, x).mul(smoothstep(box.x[1] - 4, box.x[1], x).oneMinus())
             .mul(smoothstep(box.y[0], box.y[0] + 1.2, y)).mul(smoothstep(box.y[1] - 2, box.y[1], y).oneMinus())
             .mul(smoothstep(box.z[0], box.z[0] + 5, z));
-        const size = look.y.mul(shown).mul(near).mul(inside);
+        const brush = look.y.mul(0.42).mul(focus.w).mul(open).mul(this.uBloom.y);
+        const size = mix(look.y.mul(shown).mul(near).mul(inside), brush, bloom).mul(light.clearance(centre));
         // It tumbles about two axes as it goes.
-        const roll = t.mul(look.w.mul(3.4).add(2.2)).add(seed.mul(TAU));
-        const pitch = t.mul(look.w.mul(2.1).add(1.3)).add(seed.mul(17));
-        const local = positionGeometry.mul(size);
+        const traced = bloom.mul(free.oneMinus());
+        // The flowering petals turn in cue time. Blending a long-running
+        // game clock into the roll would spin them faster with each level.
+        const tumble = mix(t, age.mul(this.uBloom.w), bloom);
+        const roll = mix(tumble.mul(look.w.mul(3.4).add(2.2)).add(seed.mul(TAU)), angle.add(outline.w), traced);
+        const pitch = tumble.mul(look.w.mul(2.1).add(1.3)).add(seed.mul(17)).mul(traced.oneMinus());
+        const local = positionGeometry.sub(vec3(0, traced.mul(0.47), 0)).mul(size);
         const rolled = vec3(
             local.x.mul(cos(roll)).sub(local.y.mul(sin(roll))),
             local.x.mul(sin(roll)).add(local.y.mul(cos(roll))),
@@ -466,7 +513,9 @@ export class SakuraShowpieces {
         const lit = petalColour.mul(light.ambient(vec3(0, 1, 0)).mul(1.7)
             .add(light.uMoonColor.mul(through.mul(0.9).add(0.2)))
             .add(vec3(1.0, 0.5, 0.7).mul(light.uGlow.mul(0.45))));
-        material.colorNode = vec4(light.haze(lit, { world }), 1);
+        const ribbon = mix(vec3(2.4, 1.33, 0.44), vec3(1.45, 0.16, 0.61), smoothstep(0.1, 0.65, along))
+            .add(vec3(0.5, 0.85, 0.82).mul(look.z.pow2()));
+        material.colorNode = vec4(mix(light.haze(lit, { world }), ribbon, bloom), 1);
         const mesh = new THREE.InstancedMesh(petal, material, count);
         mesh.name = 'SakuraPetalBlizzard';
         mesh.frustumCulled = false;
@@ -499,11 +548,15 @@ export class SakuraShowpieces {
         const t = light.uTime;
         // A core the width of the gate inside a soft sheath; brightest in the gate itself and
         // thinning into the sky; the light climbs.
-        const core = exp(across.mul(across).mul(-70)).add(exp(across.mul(across).mul(-9)).mul(0.36));
-        const stand = pow(rise.oneMinus(), 1.6).mul(smoothstep(0.0, 0.03, rise))
+        const sweep = sin(rise.mul(12).sub(t.mul(2))).mul(rise).mul(0.21);
+        const ray = across.sub(sweep).abs();
+        const strands = exp(ray.sub(rise.mul(0.23).add(0.09)).pow2().mul(-920));
+        const core = exp(ray.mul(ray).mul(-86)).add(exp(across.mul(across).mul(-9)).mul(0.28))
+            .add(strands.mul(0.44));
+        const stand = pow(saturate(rise.oneMinus()), 2.4).mul(smoothstep(0.0, 0.03, rise))
             .mul(smoothstep(0.0, 0.5, power.sub(rise.mul(0.9))));
         const climb = light.noise(vec2(across.mul(0.11).add(0.3), rise.mul(1.4).sub(t.mul(0.33)))).g.mul(0.7).add(0.55);
-        const colour = mix(vec3(2.0, 0.78, 0.5), vec3(1.0, 1.15, 1.9), smoothstep(0.02, 0.5, rise));
+        const colour = mix(vec3(2.0, 0.95, 0.28), vec3(0.55, 1.24, 2.4), smoothstep(0.02, 0.5, rise));
         material.colorNode = colour.mul(core).mul(stand).mul(climb).mul(power)
             .mul(0.5)
             .mul(saturate(float(1).sub(across.abs())));
@@ -539,7 +592,7 @@ export class SakuraShowpieces {
         const material = this.lightMaterial('SakuraStarFox');
         const t = light.uTime;
         const age = t.sub(this.uSpirit.x);
-        const power = this.uSpirit.y;
+        const power = this.uSpirit.y.mul(light.uFeature.z);
         const live = max(age, 0).sign().mul(max(float(SAKURA_SPIRIT_FLIGHT + 1.2).sub(age), 0).sign());
         // The head eases out of the stars, gathers speed and stoops on the gate.
         const flown = saturate(age.div(SAKURA_SPIRIT_FLIGHT));
@@ -559,11 +612,15 @@ export class SakuraShowpieces {
             sin(part.y.mul(31).add(t.mul(part.y.mul(4).add(2.5)))),
             sin(part.y.mul(57).add(t.mul(3.3))),
         ).mul(behind.mul(far).mul(0.02));
-        const centre = point.add(shake);
+        // Three strands of the brush trail the fox's turn.
+        const curl = part.y.mul(3).floor().mul(TAU / 3).add(behind.mul(5))
+            .add(t.mul(2));
+        const fan = sin(behind.mul(Math.PI)).mul(far).mul(0.014);
+        const centre = point.add(shake.mul(0.61)).add(vec3(cos(curl), sin(curl), 0).mul(fan));
         // Seen sizes: the head a degree and a half across, the sparks dwindling behind it.
         const begun = max(head.sub(behind.mul(0.02)), 0).sign();
         const gone = smoothstep(SAKURA_SPIRIT_FLIGHT, SAKURA_SPIRIT_FLIGHT + 1.0, age).oneMinus();
-        const seen = mix(float(0.075), part.y.mul(0.02).add(0.011), smoothstep(0.0, 0.05, behind))
+        const seen = mix(float(0.052), part.y.mul(0.02).add(0.011), smoothstep(0.0, 0.05, behind))
             .mul(float(1).sub(behind.mul(0.55))).mul(power.mul(0.4).add(0.6));
         material.positionNode = billboard(centre, far.mul(seen).mul(live).mul(begun).mul(gone));
         const reach = length(uv().sub(0.5)).mul(2);
@@ -623,6 +680,7 @@ export class SakuraShowpieces {
         this.embers.set(-1000, 0);
         this.uGate.value = 0;
         this.uBlizzard.value = 0;
+        this.uBloom.value.set(0, 0, 0, 0);
         this.arrived = true;
         this.carriedAt = Number.NaN;
     }
@@ -646,16 +704,25 @@ export class SakuraShowpieces {
         const motion = Number.isFinite(frame.motion) ? clamp(frame.motion) : 1;
         this.uBlizzard.value = clamp(Math.max(clamp(stream), clamp(frame.blizzard), 0.22 * clamp(frame.fever)))
             * (0.45 + 0.55 * motion);
+        const flower = frame.lead === 'quad' ? clamp(frame.blizzard) * (0.45 + 0.55 * motion) : 0;
+        this.uBloom.value.set(frame.age || 0, flower, 1.14 + (frame.event?.seed ?? 0.5) * 0.72, motion);
+        if (this.blizzardMesh && Object.hasOwn(frame, 'lead')) {
+            // The rank attribute orders the instances. Leave the unused suffix out
+            // of both vertex shading and rasterisation, retaining a warm draw.
+            const budget = flower > 0 ? FLOWER_LIMIT : Math.ceil((this.uBlizzard.value * this.tier.blizzard) / 0.94);
+            this.blizzardMesh.count = Math.min(this.tier.blizzard, Math.max(1, budget));
+        }
         // The gate: back-to-backs light it, and the star fox leaves it blazing.
         const spiritAge = now - this.uSpirit.value.x;
         const blaze = Math.max(
             SakuraShowpieces.afterglow(spiritAge) * this.uSpirit.value.y,
             SakuraShowpieces.afterglow(now - this.embers.x) * this.embers.y,
         );
-        this.uGate.value = Math.min(1.6, Math.max(clamp(frame.corona, 1.6) * 0.72, blaze * 1.6));
+        const arrival = blaze * 1.6 * light.uFeature.value.z;
+        this.uGate.value = Math.min(1.6, Math.max(clamp(frame.corona, 1.6) * 0.72, arrival));
         if (!this.arrived && spiritAge >= SAKURA_SPIRIT_FLIGHT) {
             this.arrived = true;
-            this.onArrive?.(this.gate.x, this.gate.z, this.uSpirit.value.y);
+            if (light.uFeature.value.z > 0) this.onArrive?.(this.gate.x, this.gate.z, this.uSpirit.value.y);
         }
     }
 

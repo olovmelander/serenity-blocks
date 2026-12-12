@@ -53,26 +53,35 @@ export class SakuraBackdrop {
         const paint = attribute('color', 'vec4'); // snow, relief shade, height, -
         const world = positionWorld;
         const normal = normalize(normalWorld);
-        const grain = light.noise(world.xz.mul(0.011)).g;
-        // The snow reaches down the gullies in long fingers: noise drawn out down the fall
-        // line, wrapped round the summit a whole number of times so it has no seam.
+        // Follow the crater's drainage lines. The ice runs into the cuts, leaving
+        // narrow ribs of bare rock above the snowline. Read the crown in object
+        // space so every streak keeps its place in the reflection.
+        const height = paint.b;
         const around = atan(positionLocal.x, positionLocal.z).div(Math.PI * 2);
-        const fall = light.noise(vec2(around.mul(14), paint.b.mul(0.3))).g.mul(0.6)
-            .add(light.noise(vec2(around.mul(37), paint.b.mul(0.9).add(0.4))).b.mul(0.4));
-        const line = paint.r.add(fall.sub(0.5).mul(0.6)).add(grain.sub(0.5).mul(0.14));
-        const snow = smoothstep(0.47, 0.56, line);
-        const rock = mix(color(0x0c0d1f), color(0x1c1c38), grain).mul(paint.g.mul(0.7).add(0.3));
-        // Snow in the gullies' shade is bluer than snow on the ribs between them.
-        const drift = mix(color(0x8e98c4), color(0xeceeff), paint.g.mul(fall.mul(0.5).add(0.6)).min(1));
-        const albedo = mix(rock, drift, snow);
-        // Moon on the right flank, the last rose of the sunset on the left: alpenglow.
-        const moonFacing = saturate(dot(normal, light.uMoonDir).mul(0.85).add(0.15));
-        const west = normalize(vec3(light.uGlowDir.x, 0.25, light.uGlowDir.y));
-        const rose = pow(saturate(dot(normal, west).mul(0.6).add(0.4)), 1.6);
-        const lit = albedo.mul(light.uMoonColor).mul(moonFacing).mul(0.55)
-            .add(albedo.mul(light.uAfterglow).mul(rose).mul(paint.b.mul(0.7).add(0.3)).mul(0.5))
-            .add(albedo.mul(light.ambient(normal)).mul(1.6));
-        material.colorNode = vec4(light.haze(lit, { world }), 1);
+        const rock = light.noise(world.xz.mul(0.017));
+        const cut = light.noise(vec2(around.mul(7), height.mul(0.53)));
+        const flutes = light.noise(vec2(around.mul(13).add(cut.g.mul(0.12)), height.mul(0.9)));
+        const cracks = light.noise(vec2(around.mul(32).add(flutes.g.mul(0.13)), height.mul(1.37))).level(0);
+        const ridge = cut.g.mul(0.17).add(flutes.g.mul(0.28)).add(cracks.r.mul(0.24))
+            .add(cracks.g.mul(0.19))
+            .add(rock.a.mul(0.12));
+        const ledge = height.add(ridge.sub(0.5).mul(0.69)).add(paint.r.sub(0.5).mul(0.016))
+            .add(rock.g.sub(0.5).mul(0.096)).add(rock.b.sub(0.5).mul(0.099));
+        const snow = smoothstep(0.664, 0.703, ledge);
+        const relief = saturate(paint.g.sub(0.87).mul(4.4).add(ridge.sub(0.5).mul(2.4)));
+        const face = saturate(dot(normal, light.uMoonDir).mul(2.65).add(0.16));
+        const cold = light.uMoonColor.mul(face.mul(1.15).add(0.12));
+        const hot = light.uEmber.mul(smoothstep(0.72, 1, height).mul(face.oneMinus()).mul(0.62));
+        const drift = cold.add(hot).mul(0.48).add(light.uSkyLight.mul(0.68))
+            .mul(relief.mul(1.54).add(0.28));
+        const stone = light.uMoonColor.mul(relief.mul(0.028).add(0.012))
+            .add(light.uVault.mul(face.mul(0.6).add(0.4)));
+        const shadow = light.noise(world.xy.mul(vec2(0.0012, 0.0045))
+            .sub(vec2(light.uCloudClock.mul(0.002), 0))).g;
+        const lit = mix(stone, drift, snow)
+            .mul(smoothstep(0.42, 0.8, shadow).mul(light.uCloud).mul(0.68).oneMinus());
+        const air = mix(float(0.87), float(0.34), smoothstep(0.36, 0.94, height));
+        material.colorNode = vec4(light.haze(lit, { world, strength: air }), 1);
         const mesh = new THREE.Mesh(this.fuji.geometry, material);
         mesh.name = 'SakuraMountain';
         mesh.position.set(SAKURA_FUJI.x, SAKURA_FUJI.y, SAKURA_FUJI.z);
@@ -210,13 +219,16 @@ export class SakuraBackdrop {
         const shades = [];
         const indices = [];
         [[-232, 17, 0.9, 760], [-300, 30, 0.72, 980], [-390, 44, 0.56, 1300]].forEach(([z, crest, shade, span]) => {
-            const steps = 110;
+            // Ripples of treetops against the bands of valley mist.
+            const steps = 1152;
             const base = positions.length / 3;
             const offsets = [rng() * 6.283, rng() * 6.283, rng() * 6.283];
             for (let i = 0; i <= steps; i += 1) {
                 const x = -span / 2 + (span * i) / steps;
                 const top = crest * (0.55 + 0.26 * Math.sin(x * 0.0083 + offsets[0]) + 0.16 * Math.sin(x * 0.023 + offsets[1]))
-                    + 1.8 * Math.sin(x * 0.13 + offsets[2]);
+                    + 1.8 * Math.sin(x * 0.13 + offsets[2])
+                    + 0.95 * Math.sin(0.31 * x + offsets[1]) + 0.65 * Math.cos(0.8 * x + offsets[0])
+                    + 1.05 * Math.sin(i * 35.17) * Math.sin(i * 11.57);
                 positions.push(x, -4, z, x, Math.max(2, top), z);
                 shades.push(shade, 0, shade, 1);
                 if (i < steps) {
@@ -238,7 +250,11 @@ export class SakuraBackdrop {
             .mul(smoothstep(0.1, 0.7, uv().y).oneMinus());
         const slope = mix(wood, color(0x5d3350), blossom.mul(0.6)).mul(uv().x);
         const lit = slope.mul(light.ambient(vec3(0, 0.7, 0.7)).mul(2.4).add(light.uMoonColor.mul(0.1)));
-        material.colorNode = vec4(light.haze(lit, { world }), 1);
+        const veil = light.noise(world.xy.mul(vec2(0.001, 0.022))
+            .add(vec2(light.uCloudClock.mul(0.001), 0))).g;
+        const air = uv().x.mul(-0.74).add(1.1)
+            .add(smoothstep(0.25, 0.86, uv().y).oneMinus().mul(veil).mul(0.62));
+        material.colorNode = vec4(light.haze(lit, { world, strength: air }), 1);
         const hills = new THREE.Mesh(geometry, material);
         hills.name = 'SakuraHills';
         hills.frustumCulled = false;
@@ -264,7 +280,7 @@ export class SakuraBackdrop {
                     z,
                     y: sakuraTerrainHeight(x, z) - 0.2,
                     tile,
-                    scale: (shore ? 1.25 : 1.05) + rng() * 0.6,
+                    scale: (shore ? 0.79 : 1.05) + rng() * 0.44,
                     flip: rng() < 0.5,
                     tone: THREE.MathUtils.clamp(0.5 + Math.sin(x * 0.045 + z * 0.06) * 0.3 + (rng() - 0.5) * 0.44, 0, 1),
                     phase: rng(),
@@ -303,8 +319,8 @@ export class SakuraBackdrop {
         // Festival lanterns under some of the far trees warm their lower boughs.
         const underlit = light.uLampColor.mul(tile.w).mul(smoothstep(0.05, 0.75, st.y).oneMinus())
             .mul(light.uLampGain).mul(0.16);
-        const lit = albedo.mul(light.uMoonColor).mul(light.moonlight()).mul(0.42)
-            .add(albedo.mul(light.ambient(vec3(0, 0.6, 0.8))).mul(2.3))
+        const lit = albedo.mul(light.uMoonColor).mul(light.moonlight()).mul(0.17)
+            .add(albedo.mul(light.ambient(vec3(0, 0.6, 0.8))).mul(0.95))
             .add(albedo.mul(underlit))
             .add(petal.mul(data.g).mul(data.r).mul(light.uGlow).mul(0.12));
         material.fragmentNode = Fn(() => {

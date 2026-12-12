@@ -154,6 +154,7 @@ export class SakuraWorld {
         this.foxes = new SakuraFoxes({ light, fox: assets.fox, quality: this.quality });
         this.group.add(this.foxes.group);
         this.foxes.build();
+        this.foxes.buildStarFox();
         yield 'foxes';
         this.water = new SakuraWater({
             light, sky: this.sky, tier, samples: this.samples,
@@ -175,7 +176,8 @@ export class SakuraWorld {
         this.petals.build();
         yield 'petals';
         this.group.add(this.showpieces.group);
-        this.showpieces.build();
+        // Share the rounded, notched geometry between the falling and flowering petals.
+        this.showpieces.build(this.petals.mesh.geometry);
         // The star fox goes through the gate: a great ring leaves its feet and it flares.
         this.showpieces.onArrive = (x, z, power) => {
             this.light?.ring(x, z, 1.6 * power);
@@ -201,7 +203,7 @@ export class SakuraWorld {
             effects: {
                 ring: (x, z, strength) => this.light?.ring(x, z, strength),
                 flash: (x, y, z, strength) => this.spirits?.flash(x, y, z, strength),
-                star: (strength) => this.sky?.shoot(strength),
+                star: (strength, shower) => this.sky?.shoot(strength, shower),
                 floatLantern: (x, z, vx, vz, power) => this.floatLantern(x, z, vx, vz, power),
                 skyLantern: (x, y, z, delay) => this.spirits?.releaseSky(x, y, z, delay),
                 splash: (x, z, strength) => this.showpieces?.splash(x, z, strength),
@@ -273,9 +275,13 @@ export class SakuraWorld {
     }
 
     /** The measured board card in screen fractions (y down), or null for the default. */
-    setBoard(rect) {
+    setBoard(rect, hud = null) {
         if (!this.stage) return;
+        this.stage.hud = hud;
+        if (hud) this.light.uHud.value.set(hud.x0, hud.x1, hud.y0, hud.y1);
+        else this.light.uHud.value.set(-1, -1, -1, -1);
         this.stage.setBoard(rect);
+        this.light.uBoard.value.set(this.stage.board.x0, this.stage.board.x1, rect ? 1 : 0, 0);
         this.placeFoxfire();
     }
 
@@ -284,6 +290,7 @@ export class SakuraWorld {
         const { stage, spirits } = this;
         if (!stage || !spirits) return;
         const { board } = stage;
+        this.showpieces?.setMargins(stage, this.scratch);
         const halfWidth = (board.x1 - board.x0) * SAKURA_STAGE_DEPTH * stage.tanH;
         const halfHeight = (board.y1 - board.y0) * SAKURA_STAGE_DEPTH * stage.tanV;
         spirits.setRing(
@@ -299,6 +306,7 @@ export class SakuraWorld {
         this.petals?.reset();
         this.spirits?.reset();
         this.foxes?.reset();
+        this.foxes?.flyStar();
         this.showpieces?.reset();
         // (The skein in the air is forgotten; the cranes' timetable goes on.)
         this.cranes?.reset();
@@ -335,7 +343,9 @@ export class SakuraWorld {
         const direction = light.uWindDir.value;
         // (The foxes first: where one lands, shakes or digs, the petals lying there are lifted.)
         this.foxes.update(dt, frame);
-        const env = this.director.apply(frame, dt, { x: direction.x, z: direction.z, strength: light.uWind.value });
+        const env = this.director.apply(frame, dt, {
+            x: direction.x, z: direction.z, strength: light.uWind.value * light.uBreeze.value,
+        });
         this.foxes.kicks.forEach((kick) => env.fields.push(kick));
         // (A still air keeps most of the crowns' petals on the bough: sakura-weather.js.)
         env.fall = light.weather.fall;
@@ -351,9 +361,10 @@ export class SakuraWorld {
         light.setWeather(this.weatherPhase(clock));
         light.update(time, { ...frame, front: env.front, fronts: env.fronts });
         this.petals.update(dt, env, frame.heat);
+        this.foxes.flyStar(this.showpieces);
         this.sky.update(frame);
         this.spirits.update(time, frame, env.swarm);
-        this.showpieces.update(time, dt, frame, light.weather.stream);
+        this.showpieces.update(time, dt, frame, light.weather.stream * (0.21 - (frame.power || 0) * 0.145));
         // The cranes fly by the garden's clock; `frame.hush` (the game is over) keeps a flight due
         // on the ground. Scenery, and slow: neither reduced motion nor the effects setting holds them.
         this.cranes.update(clock, dt, frame);

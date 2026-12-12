@@ -12,7 +12,7 @@ import {
     attribute, cameraPosition, color, cross, dFdx, dFdy, dot, fract, mix, normalize,
     normalWorld, positionLocal, positionWorld, pow, saturate, sin, smoothstep, uv, varying, vec2, vec3, vec4,
 } from 'three/tsl';
-import { createSakuraVisibilityTest } from './sakura-composition.js';
+import { SAKURA_VIEWS, createSakuraVisibilityTest } from './sakura-composition.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const INSTANCE_ATTRIBUTES = ['sakuraTree', 'sakuraCrown', 'sakuraBent', 'sakuraLamp'];
@@ -184,7 +184,7 @@ export class SakuraForest {
         const t = light.uTime;
         const force = light.uWind.add(light.uGust);
         const flutter = sin(t.mul(paint.g.mul(3).add(5)).add(paint.g.mul(41)).add(crown.z.mul(13)))
-            .mul(paint.r).mul(paint.a).mul(force.mul(0.03).add(0.006));
+            .mul(paint.r).mul(paint.a).mul(force.mul(0.023).add(0.004));
         material.positionNode = positionLocal
             .add(light.wind({
                 world: positionLocal, base: tree.xyz, height: tree.w, treePhase, sway: crown.y, phase: crown.z,
@@ -198,9 +198,9 @@ export class SakuraForest {
         // Colour: each tree sits somewhere between near-white and rose; every flower is a
         // little its own, and deepens toward its heart.
         const tone = saturate(bent.w.add(crown.w.sub(0.5).mul(0.3)).add(paint.g.sub(0.5).mul(0.36)));
-        const pale = mix(color(0xffdfe8), color(0xff9fbe), tone);
+        const pale = mix(color(0xffe6f4), color(0xff8daa), tone);
         const heart = mix(color(0xe66a90), color(0xbe2c5c), tone);
-        const petal = mix(heart, pale, smoothstep(0.06, 0.5, paint.r));
+        const petal = mix(heart, pale, smoothstep(0.04, 0.63, paint.r));
         const albedo = mix(color(0x140c0e), petal, paint.a).mul(paint.b);
         const glowing = pow(petal, vec3(0.8)).mul(paint.a);
 
@@ -218,10 +218,17 @@ export class SakuraForest {
         // Lantern light pools inside the crown, where the sky does not reach.
         const lantern = light.uLampColor.mul(lamp).mul(light.uLampGain).mul(flicker)
             .mul(crown.x.oneMinus().mul(0.5).add(0.6))
-            .mul(0.22);
+            .mul(0.16);
         const ring = varying(light.rings(positionWorld.xz).band);
-        const lit = front.add(back).mul(light.uMoonColor).mul(moon)
+        // Dapple the whole spray in restful pools of shade. A low branch sees
+        // reflected plum light while the tips transmit the moon through the silk.
+        const lace = light.noise(world.xz.add(world.y.mul(vec2(0.34, 0.47))).mul(0.044));
+        const opening = smoothstep(0.17, 0.83, lace.g.mul(0.58).add(crown.x.mul(0.42)));
+        const tip = smoothstep(0.64, 0.99, paint.r).mul(paint.a);
+        const pearl = glowing.mul(tip).mul(through).mul(0.51);
+        const lit = front.add(back).mul(light.uMoonColor).mul(moon).add(pearl)
             .add(albedo.mul(light.ambient(normal)).mul(occlusion).mul(1.45))
+            .mul(mix(vec3(0.27, 0.22, 0.45), vec3(0.93, 0.91, 1.05), opening))
             .add(albedo.mul(lantern))
             // The garden answers the game: blossom lit from within, and the ring of a
             // locked piece passing through the crowns.
@@ -241,6 +248,10 @@ export class SakuraForest {
         const scale = new THREE.Vector3();
         const matrix = new THREE.Matrix4();
         const { variants } = this.assets.blossoms;
+        const { position: eye, moon } = SAKURA_VIEWS.landscape;
+        const az = THREE.MathUtils.degToRad(moon[0]);
+        const moonX = Math.tan(az);
+        const moonY = Math.tan(THREE.MathUtils.degToRad(moon[1])) / Math.cos(az);
         this.placements.forEach((tree, treeIndex) => {
             const asset = this.assets.trees[tree.asset];
             const { sites } = asset;
@@ -253,7 +264,17 @@ export class SakuraForest {
                     position.x += tree.x;
                     position.y += tree.y;
                     position.z += tree.z;
-                    const size = sites.scale[i] * tree.scale * grow;
+                    // Give the moon a window between two sprays of the spreading cherry.
+                    // Keep the actual wood, including the fine twigs across the disc.
+                    let size = sites.scale[i] * tree.scale * grow;
+                    if (tree.asset === 'sakura-hero-spreading') {
+                        const dz = Math.max(0.01, eye[2] - position.z);
+                        const gap = Math.hypot(
+                            position.x - eye[0] - moonX * dz,
+                            position.y - eye[1] - moonY * dz,
+                        );
+                        size *= 0.4 + 0.6 * THREE.MathUtils.smoothstep(gap, 0.045 * dz, 0.115 * dz);
+                    }
                     if (visible(position.x, position.y, position.z, size * 1.2)) {
                         const key = `${asset.foliage}_${sites.variant[i] % variants}`;
                         if (!buckets.has(key)) {

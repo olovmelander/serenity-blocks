@@ -3,8 +3,8 @@
  *
  * The board is a DOM card in front of the canvas. SakuraStage maps positions on that card
  * (its left or right edge at some height) to world points on a plane a few metres in front
- * of the camera, so petals can burst out from behind the card exactly beside the action,
- * and finds the spot on the lake under a board column, where a locked piece drops its ring.
+ * of the camera. The foreground effects use these bounds to leave room for
+ * the well and its next queue. The score panel has its own bounds.
  */
 import * as THREE from 'three/webgpu';
 
@@ -20,11 +20,19 @@ const BOARD_SELECTOR = '.player-card[data-player]';
  * board is on screen (menus, boot) so the stage keeps its default.
  */
 export function readSakuraBoardRect(doc = globalThis.document, win = globalThis.window) {
+    return visibleBounds(doc, win, BOARD_SELECTOR);
+}
+
+export function readSakuraHudRect(doc = globalThis.document, win = globalThis.window) {
+    return visibleBounds(doc, win, '.single-player-stats-bar');
+}
+
+function visibleBounds(doc, win, selector) {
     if (!doc || !win || typeof doc.querySelectorAll !== 'function') return null;
     const width = Math.max(1, win.innerWidth || 1);
     const height = Math.max(1, win.innerHeight || 1);
     let rect = null;
-    doc.querySelectorAll(BOARD_SELECTOR).forEach((element) => {
+    doc.querySelectorAll(selector).forEach((element) => {
         if (typeof element?.getBoundingClientRect !== 'function') return;
         const box = element.getBoundingClientRect();
         if (!(box.width > 8 && box.height > 8)) return;

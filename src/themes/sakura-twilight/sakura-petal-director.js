@@ -1,18 +1,13 @@
 /**
  * Sakura Twilight — turning the director's emitters into things that happen.
  *
- * SakuraReactions speaks in board terms ("left edge, two thirds up, strength 0.6").
- * SakuraPetalDirector knows where the board stands in the garden (SakuraStage) and what
- * the garden can do, and translates: it throws reserve petals out from behind the card,
- * lays down the short-lived force fields that carry them, feeds the combo stream, drops
- * rings on the lake, sets lanterns afloat or aloft, sends shooting stars, and reports the
- * wind the petal simulation should feel this frame.
+ * The world uses perform() to place the selected cue beside the measured
+ * board, including its second beat where applicable. Ripple brightness
+ * falls with the energy left by previous waves. A live cue never feeds the
+ * raw emitters into the petal simulation.
  *
- * As play runs hot (`frame.level`) each lock's and clear's ring and glint is a little gentler:
- * they come thick and fast then and interfere across the water and the grass instead of
- * stacking into one pale veil over the garden. Rings also make room for one another whatever the
- * heat: each is as strong as the light the last few have left lets it be (`ripple`), so a quick
- * hand sends a train of fine rings over the lake, not a sheet of light over the grass.
+ * The lower-level emitter and field controls are still available to the
+ * standalone simulation. Both paths use the same camera and surface tests.
  */
 import * as THREE from 'three/webgpu';
 import { SAKURA_STAGE_DEPTH } from './sakura-stage.js';
@@ -77,6 +72,8 @@ export class SakuraPetalDirector {
         };
         /** The light the last rings left on the lake (it falls away over a second or so). */
         this.ringLoad = 0;
+        this.phrase = 0;
+        this.beat = 0;
     }
 
     /**
@@ -96,6 +93,8 @@ export class SakuraPetalDirector {
         this.fields.length = 0;
         this.vortexFeed = 0;
         this.ringLoad = 0;
+        this.phrase = 0;
+        this.beat = 0;
     }
 
     random() {
@@ -374,10 +373,82 @@ export class SakuraPetalDirector {
         }
     }
 
-    /**
-     * Apply one director frame. `wind` is {x, z, strength} from the light rig; returns the
-     * environment for SakuraPetalSim.step().
-     */
+    /** Strike the surface in the visible strip between the well and the shore. */
+    waterPoint(side, distance, depth) {
+        const { board } = this.stage;
+        const edge = side < 0 ? board.x0 : board.x1;
+        const room = side < 0 ? edge : 1 - edge;
+        if (room < 0.06) return null;
+        const x = edge + side * Math.min(room * 0.78, distance);
+        const point = this.stage.point(x, 0.5, depth, this.foot);
+        if (this.surface(point.x, point.z) > 0.001) return null;
+        return point.setY(0);
+    }
+
+    /** Only the selected cue may launch anything. All other movement is an envelope. */
+    perform(frame) {
+        const {
+            lead, serial, event, motion, age,
+        } = frame;
+        if (!lead || !serial) return;
+        const first = this.phrase !== serial;
+        if (first) {
+            this.phrase = serial;
+            this.beat = 0;
+        }
+        const { stage, effects } = this;
+        const onRight = stage.hud?.x0 >= stage.board.x1;
+        const spiral = lead === 'spin' || lead === 'turn';
+        const side = spiral && onRight && stage.board.x0 > 0.14 ? -1 : event?.side ?? -1;
+        const room = side < 0 ? stage.board.x0 : 1 - stage.board.x1;
+        const reach = Math.min(1, room * 3.9);
+        const strength = (0.32 + motion * 0.68) * reach;
+        // A second crest follows the first. Both rings are on water, clear of the board.
+        if (lead === 'double' && (first || (this.beat === 1 && age >= 0.31))) {
+            const place = this.waterPoint(first ? side : -side, 0.096, 23);
+            if (place) this.ripple(place.x, place.z, 0.88 * strength);
+            this.beat += 1;
+        }
+        if (lead === 'fever' && (first || (this.beat === 1 && age >= 0.72))) {
+            effects.star?.((first ? 1 : 0.74) * strength, first ? 1 : 2);
+            this.beat += 1;
+        }
+        if (!first || reach < 0.18) return;
+        if (lead === 'lock') {
+            const edge = stage.edge(side, event.row, SAKURA_STAGE_DEPTH, this.point, -0.035);
+            effects.flash?.(edge.x, this.above(edge.x, edge.y, edge.z), edge.z, 0.34 * strength);
+        } else if (lead === 'drop' || lead === 'skip' || lead === 'clear') {
+            const water = this.waterPoint(side, 0.058 + Math.abs(event.column - 0.5) * 0.14, 21 + event.seed * 5);
+            if (!water) return;
+            if (lead === 'drop') effects.splash?.(water.x, water.z, event.strength * strength);
+            else if (lead === 'skip') this.ripple(water.x, water.z, 0.48 * strength);
+            else effects.floatLantern?.(water.x, water.z, side * 0.08, -0.28, 1.36);
+        } else if (lead === 'spin' || lead === 'turn') {
+            const small = lead === 'turn';
+            const depth = 11;
+            const foot = stage.edge(side, 0.21, depth, this.point, -Math.min(0.115, room * 0.54));
+            const height = small ? 2.1 : 3.9 + Math.min(2.4, event.row * 3);
+            effects.helix?.(
+                foot.x,
+                this.above(foot.x, foot.y, foot.z),
+                foot.z,
+                side,
+                (small ? 0.64 : 1) * strength,
+                height,
+            );
+        } else if (lead === 'level') {
+            // Alternating ascending steps. Each flight is small and the pool is a hard limit.
+            const count = Math.min(this.tier.skyLanterns, Math.ceil(8 * strength));
+            for (let i = 0; i < count; i += 1) {
+                const dir = i % 2 ? -side : side;
+                const point = this.waterPoint(dir, 0.06 + ((i * 0.093) % 0.15), 19 + ((i * 7) % 19));
+                if (point) effects.skyLantern?.(point.x, 0.48, point.z, i * 0.19);
+            }
+        } else if (lead === 'b2b') effects.gate?.(event.strength * strength);
+        else if (lead === 'perfect') effects.spirit?.(0.62 + 0.38 * motion);
+    }
+
+    /** Return the environment for SakuraPetalSim.step() from the current cue and wind. */
     apply(frame = {}, dt = 0, wind = { x: 1, z: 0, strength: 0.3 }) {
         const { fields, stage } = this;
         fields.length = 0;
@@ -385,6 +456,7 @@ export class SakuraPetalDirector {
         const level = Number.isFinite(frame.level) ? Math.max(0, Math.min(1, frame.level)) : 0;
         this.calm = 1 - 0.45 * level;
         this.glow = 1 - 0.35 * level;
+        if (frame.lead) this.perform(frame);
         const emitters = frame.emitters || [];
         for (let i = 0; i < emitters.length; i += 1) {
             const emitter = emitters[i];
@@ -419,6 +491,7 @@ export class SakuraPetalDirector {
             // (A frame made by hand may carry anything: only a real share counts.)
             if (Number.isFinite(risen)) swarm = Math.max(swarm, risen);
         }
+        if (frame.lead === 'triple') swarm = frame.power;
         this.swarm = swarm;
         this.env.swarm = swarm;
         const vortex = Number.isFinite(frame.vortex) ? Math.max(0, Math.min(1, frame.vortex)) : 0;
