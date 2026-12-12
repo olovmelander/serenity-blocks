@@ -25,6 +25,7 @@ import { HOURS } from '../../src/themes/grainfields/grainfields-hours.js';
 import { fallbackLayout } from '../../src/themes/grainfields/grainfields-composition.js';
 import { deckThreshold } from '../../src/themes/grainfields/grainfields-tsl.js';
 import { PULSE } from '../../src/themes/grainfields/grainfields-reactions.js';
+import { groundHeight } from '../../src/themes/grainfields/grainfields-plan.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -820,6 +821,34 @@ describe('GrainfieldsWorld state', () => {
         world.seek(Number.NaN);
         expect(world.time).toBe(0);
         begin(shared);
+    });
+
+    it('keeps the herd and the legs in step when one frame covers three motion steps', () => {
+        const feet = (steps) => {
+            begin(shared, 8);
+            const { herd } = shared.world.parts;
+            herd.run(8);
+            const dt = 3 / steps;
+            for (let i = 1; i <= steps; i++) herd.update(8 + i * dt, dt, shared.world);
+            expect(herd.horses.some((h) => h.speed > 2)).toBe(true);
+            return herd.motions.flatMap((m) => m.legs.flatMap((leg) => [...leg.coffin]));
+        };
+        const normal = feet(90);
+        const slow = feet(30);
+        normal.forEach((v, i) => expect(slow[i]).toBeCloseTo(v, 4));
+    });
+
+    it('keeps contact shade on the ground with no direct sun, and clears it when the herd leaves', () => {
+        begin(shared, 8);
+        const { parts: { herd }, herdShadow } = shared.world;
+        const { data } = herdShadow.texture.image;
+        const dark = [0, -1, 0];
+        herdShadow.cast(herd.rig, herd.motions, dark, groundHeight);
+        expect(data.some((value, i) => i % 4 === 0 && value > 0)).toBe(false);
+        expect(data.some((value, i) => i % 4 === 1 && value > 0)).toBe(true);
+        herdShadow.cast(herd.rig, [], dark, groundHeight);
+        expect(herdShadow.window.span).toBe(0);
+        expect(data.some(Boolean)).toBe(false);
     });
 
     it('replays the horses and their manes at the same pose after a backward seek', () => {

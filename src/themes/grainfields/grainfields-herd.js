@@ -34,6 +34,8 @@ import {
     dot,
     float,
     floor,
+    fract,
+    fwidth,
     instanceIndex,
     int,
     length,
@@ -74,23 +76,23 @@ export { HERD };
 export const COATS = Object.freeze([
     Object.freeze({
         name: 'bay',
-        body: [0.105, 0.05, 0.022],
-        hair: [0.012, 0.009, 0.007],
+        body: [0.158, 0.057, 0.023],
+        hair: [0.016, 0.011, 0.009],
         points: [0.014, 0.01, 0.008],
         light: 1.28,
         hoof: [0.03, 0.027, 0.024],
     }),
     Object.freeze({
         name: 'chestnut',
-        body: [0.17, 0.065, 0.025],
-        hair: [0.25, 0.13, 0.05],
+        body: [0.222, 0.074, 0.027],
+        hair: [0.38, 0.213, 0.096],
         points: [0.13, 0.05, 0.02],
         light: 1.2,
         hoof: [0.09, 0.07, 0.05],
     }),
     Object.freeze({
         name: 'dun',
-        body: [0.3, 0.21, 0.11],
+        body: [0.342, 0.224, 0.108],
         hair: [0.035, 0.025, 0.017],
         points: [0.045, 0.032, 0.022],
         light: 1.1,
@@ -98,15 +100,15 @@ export const COATS = Object.freeze([
     }),
     Object.freeze({
         name: 'grey',
-        body: [0.3, 0.292, 0.28],
-        hair: [0.33, 0.32, 0.31],
+        body: [0.385, 0.378, 0.36],
+        hair: [0.212, 0.209, 0.201],
         points: [0.12, 0.115, 0.11],
         light: 1.1,
         hoof: [0.05, 0.047, 0.045],
     }),
     Object.freeze({
         name: 'black-bay',
-        body: [0.052, 0.033, 0.024],
+        body: [0.077, 0.044, 0.029],
         hair: [0.01, 0.008, 0.007],
         points: [0.011, 0.009, 0.008],
         light: 2.2,
@@ -168,7 +170,9 @@ function herdMaterial(u, t, rig, landmarks, bones, info) {
         }
         // The hair's own motion: carried by the wind and the air the horse runs through, and
         // rippling, the more the farther from its roots.
-        const free = marks.z.mul(marks.z);
+        // The forelock lies close to the forehead. Long mane ends stream back but stay
+        // attached to the neck even in a gust (all three share a continuous skin).
+        const free = marks.z.mul(marks.z).mul(mix(1.0, 0.52, smoothstep(0.0, 0.48, p.z)));
         const flow = coat.yzw;
         const ph = place.w.mul(37.0);
         const ripple = vec3(
@@ -184,9 +188,10 @@ function herdMaterial(u, t, rig, landmarks, bones, info) {
         vRest.assign(vec4(p, deckShadow(u, t.noise, place.xyz.add(vec3(0.0, 1.5, 0.0))).mul(u.sunUp)));
         return pos;
     })();
-    const eyes = landmarks.eyes || [];
-    const nostrils = landmarks.nostrils || [];
+    const eyePole = vec3(...(landmarks.eyes?.[0] || [0.14, 1.675, 1.131]));
+    const nostrilPole = vec3(...(landmarks.nostrils?.[0] || [0.081, 1.37, 1.361]));
     const forward = vec3(...(landmarks.headForward || [0, -0.743, 0.669]));
+    const up = vec3(...(landmarks.headUp || [0, 0.669, 0.743]));
     material.colorNode = Fn(() => {
         const P = positionWorld.toVar();
         const V = normalize(P.sub(u.eye)).toVar();
@@ -194,16 +199,17 @@ function herdMaterial(u, t, rig, landmarks, bones, info) {
         const rest = vRest.xyz.toVar();
         const k = floor(vCoat.x.add(0.5)).toVar();
         const C = coatColours(k);
-        const hair = vPaint.x;
-        const points = vPaint.y;
-        const pale = vPaint.z;
-        const ao = vPaint.w;
+        const paintMask = clamp(vPaint, 0, 1).toVar();
+        const hair = smoothstep(0.18, 0.81, paintMask.x).toVar();
+        const points = paintMask.y;
+        const pale = paintMask.z;
+        const ao = paintMask.w;
         // The coat: never one flat colour (broad shades of its own, read in the horse's rest frame so
         // they ride with it), a grey's dapples, a shade darker along the top line; paler on the belly
         // and the muzzle, its points and its hair.
         const side = vec2(rest.z, rest.y).add(vCoat.y.mul(7.3));
         const broad = texture(t.noise, side.mul(0.55)).level(1);
-        const body = C.body.mul(broad.r.mul(0.3).add(0.85)).mul(float(1.0).sub(smoothstep(1.02, 1.3, rest.y).mul(0.12)))
+        const body = C.body.mul(broad.r.mul(0.36).add(0.82)).mul(float(1.0).sub(smoothstep(1.02, 1.3, rest.y).mul(0.19)))
             .toVar();
         // A grey's dapples: soft paler rounds in a darker net over the barrel and the quarters.
         const dapple = smoothstep(0.32, 0.72, texture(t.noise, side.mul(1.7).add(rest.x)).level(2).g)
@@ -211,31 +217,63 @@ function herdMaterial(u, t, rig, landmarks, bones, info) {
         body.assign(select(k.equal(float(GREY)), body.mul(dapple.mul(0.32).add(0.84)), body));
         const albedo = mix(body, body.mul(C.light), pale).toVar();
         albedo.assign(mix(albedo, C.points, points));
-        albedo.assign(mix(albedo, C.hair, hair));
+        // Long streaks follow the locks. Soften them once a pixel covers several strands.
+        const strand = mix(rest.x.add(rest.z.mul(0.58)), rest.z.sub(rest.y.mul(0.44)), smoothstep(-0.3, 0.2, rest.z))
+            .mul(185).add(sin(rest.y.mul(16)).mul(1.6)).toVar();
+        const streak = sin(strand).mul(float(1).sub(smoothstep(0.7, 3.2, fwidth(strand))));
+        const hairShade = streak.mul(0.23).add(vMarks.z.mul(0.38)).add(0.85);
+        albedo.assign(mix(albedo, C.hair.mul(hairShade), hair));
         // A dun's dark stripe down the middle of its back, from the withers to the tail.
         const stripe = float(1.0).sub(smoothstep(0.014, 0.03, abs(rest.x)))
             .mul(smoothstep(1.17, 1.23, rest.y)).mul(smoothstep(-0.95, -0.82, rest.z))
             .mul(float(1.0).sub(smoothstep(0.28, 0.42, rest.z)));
         albedo.assign(mix(albedo, C.hair.mul(1.4), stripe.mul(select(k.equal(float(DUN)), float(0.85), float(0.0)))));
-        // The dark skin of the nostrils and lips, the inside of the ears, the horn of the hooves.
-        let nostril = float(0.0);
-        nostrils.forEach((n) => {
-            const d = length(rest.sub(vec3(...n)).mul(vec3(1.0, 1.3, 1.6)));
-            nostril = max(nostril, float(1.0).sub(smoothstep(0.009, 0.017, d)));
-        });
-        const skin = max(vMarks.y, nostril);
-        albedo.assign(mix(albedo, vec3(0.022, 0.018, 0.017), skin));
-        albedo.assign(albedo.mul(float(1.0).sub(vMarks.w.mul(0.65))));
+        const seed = vCoat.y;
+        const face = vec3(abs(rest.x), rest.yz).toVar();
+        const orbit = face.sub(eyePole).toVar();
+        const along = dot(orbit, forward).toVar();
+        const across = dot(orbit, up).toVar();
+        // An uneven star that runs into a narrow blaze on some faces. Keep the marking
+        // on the bridge as the head turns, clear of the forelock and underside of the jaw.
+        const star = float(1).sub(smoothstep(0.01, 0.087, abs(along.sub(0.053))));
+        const width = star.mul(0.033).add(smoothstep(0.52, 0.73, seed).mul(0.02));
+        const centre = sin(along.mul(36).add(seed.mul(9))).mul(0.005);
+        const blaze = smoothstep(-0.004, 0.005, width.sub(abs(rest.x.sub(centre))))
+            .mul(smoothstep(0.035, 0.055, across)).mul(float(1).sub(smoothstep(0.32, 0.40, along)))
+            .mul(smoothstep(-0.07, 0.018, along))
+            .mul(float(1).sub(hair))
+            .mul(smoothstep(0.47, 0.59, seed));
+        // One choice per leg in bind space. A sock keeps its shape through a stride.
+        const leg = select(rest.x.greaterThan(0), float(0.43), float(0))
+            .add(select(rest.z.greaterThan(0), float(0.61), float(0)));
+        const marking = fract(seed.mul(3.2).add(leg)).toVar();
+        const sockHeight = sin(rest.z.mul(34).add(rest.x.mul(41))).mul(0.012).add(marking.mul(0.33)).sub(0.062);
+        const sock = smoothstep(-0.009, 0.012, sockHeight.sub(rest.y)).mul(points)
+            .mul(smoothstep(0.55, 0.62, marking));
+        albedo.assign(mix(albedo, vec3(0.56, 0.51, 0.424), max(blaze, sock)));
+        // Velvet muzzle, a flared nostril and a fine dark line where the lips meet.
+        const nose = face.sub(nostrilPole).toVar();
+        const snout = dot(nose, forward).toVar();
+        const lip = dot(nose, up).toVar();
+        const rim = length(vec3(snout.add(0.013).mul(0.65), lip.sub(0.015).add(snout.mul(0.42)), nose.x.mul(0.72)));
+        const nostril = float(1).sub(smoothstep(0.012, 0.024, rim)).toVar();
+        const crease = lip.add(0.071).add(snout.mul(snout).mul(1.95));
+        const mouth = float(1).sub(smoothstep(0.001, 0.005, abs(crease)))
+            .mul(smoothstep(-0.085, -0.029, snout)).mul(0.67);
+        const skin = clamp(vMarks.y, 0, 1).toVar();
+        albedo.assign(mix(albedo, vec3(0.04, 0.031, 0.027), skin));
+        albedo.mulAssign(float(1).sub(max(mouth, nostril).mul(0.92)));
+        albedo.mulAssign(float(1).sub(vMarks.w.mul(0.68)));
         albedo.assign(mix(albedo, C.hoof, vMarks.x));
-        // The eyes: a dark almond, longer along the face than across it.
-        let eye = float(0.0);
-        eyes.forEach((e) => {
-            const d = rest.sub(vec3(...e));
-            const along = dot(d, forward);
-            const r = length(d.sub(forward.mul(along)).add(forward.mul(along.mul(0.72))));
-            eye = max(eye, float(1.0).sub(smoothstep(0.015, 0.022, r)));
-        });
-        albedo.assign(mix(albedo, vec3(0.008, 0.006, 0.005), eye));
+        // An almond under the brow. Close both lids together on each horse's own clock.
+        const blink = smoothstep(0.0, 0.021, abs(fract(u.time.mul(seed.mul(0.09).add(0.19)).add(seed)).sub(0.5)));
+        const corner = across.sub(along.mul(0.5)).add(along.mul(along).mul(3.0)).toVar();
+        const socket = length(vec3(along.mul(0.73), corner, orbit.x.mul(0.64))).toVar();
+        const lid = length(vec3(along.mul(0.64), corner.div(blink.add(0.18)), orbit.x.mul(0.5)));
+        const eye = float(1).sub(smoothstep(0.013, 0.018, lid)).toVar();
+        const glint = float(1).sub(smoothstep(0.002, 0.0055, length(vec2(along.sub(0.005), corner.sub(0.006)))));
+        albedo.mulAssign(smoothstep(0.014, 0.043, socket).mul(0.64).add(0.36));
+        albedo.assign(mix(albedo, vec3(0.012, 0.006, 0.003), eye));
 
         const sunlit = vRest.w;
         // Hair scatters the light round the terminator: a softened Lambert.
@@ -252,10 +290,11 @@ function herdMaterial(u, t, rig, landmarks, bones, info) {
         const H = halfVector.div(max(length(halfVector), 1e-4));
         const nh = clamp(dot(N, H), 0.0, 1.0);
         // (A dark coat shines the more: what little it gives back is mostly sheen.)
-        const gloss = float(0.05).add(float(0.06).mul(float(1.0).sub(smoothstep(0.05, 0.2, body.g))));
-        const sheen = pow(nh, float(18.0)).mul(gloss.mul(float(1.0).sub(hair.mul(0.6))).add(eye.mul(1.6)));
+        const gloss = float(0.022).add(float(0.02).mul(float(1.0).sub(smoothstep(0.05, 0.2, body.g))));
+        const sheen = pow(nh, float(14.0)).mul(gloss)
+            .mul(float(1).sub(max(skin, max(nostril, eye)))).mul(float(1).sub(hair.mul(0.5)));
         col.addAssign(u.sun.mul(sunlit).mul(sheen).mul(ao));
-        col.addAssign(u.fill.mul(eye).mul(pow(clamp(N.y.mul(0.5).add(0.5), 0.0, 1.0), float(4.0))).mul(0.6));
+        col.addAssign(u.fill.mul(eye).mul(glint.mul(1.35).add(0.016)));
         // Backlit, a rim of light runs round the silhouette (the coat's hairs lit through).
         const ahead = clamp(dot(V, u.sunDir), 0.0, 1.0);
         const edge = float(1.0).sub(clamp(dot(N, V.negate()), 0.0, 1.0));
@@ -459,11 +498,14 @@ export function createHerd(u, t, count, horse, { seed, dust: dustCount = 384 } =
      * Every horse's motion on by `dt` (in short steps); one moved farther than it could walk (a
      * capture's lineup, a seek) starts over where it stands.
      */
-    const move = (time, dt) => {
+    const move = (time, dt, advance = true) => {
         const steps = Math.max(1, Math.ceil(dt / MOTION_STEP - 1e-6));
         const h = dt / steps;
         for (let s = 0; s < steps; s++) {
             const at = time - dt + h * (s + 1);
+            // Advance the route and the pose together. On a long frame each step needs
+            // its own body position to solve the legs against stationary hoof prints.
+            if (advance) sim.update(at, h);
             sim.horses.forEach((one, i) => {
                 const m = motions[i];
                 const jump = Math.hypot(one.x - m.place.x, one.z - m.place.z);
@@ -475,7 +517,7 @@ export function createHerd(u, t, count, horse, { seed, dust: dustCount = 384 } =
         }
         clock = time;
     };
-    move(0, 0);
+    move(0, 0, false);
     write();
 
     return {
@@ -510,11 +552,10 @@ export function createHerd(u, t, count, horse, { seed, dust: dustCount = 384 } =
             sim.horses.forEach((h, i) => {
                 motions[i] = motionFor(h);
             });
-            move(time - warm, 0);
+            move(time - warm, 0, false);
             for (let at = time - warm; at < time - 1e-6;) {
                 const step = Math.min(MOTION_STEP, time - at);
                 at += step;
-                sim.update(at, step);
                 move(at, step);
                 writeMuzzles(step);
             }
@@ -531,7 +572,6 @@ export function createHerd(u, t, count, horse, { seed, dust: dustCount = 384 } =
             // A zero-step render may follow a replay ending a few ulps before this time.
             // Differentiating the horse's height over that residue stretches its mane sky-high.
             const step = Math.max(0, Math.min(0.25, dt ?? (time - clock)));
-            sim.update(time, step);
             move(time, step);
             write();
             writeMuzzles(step);

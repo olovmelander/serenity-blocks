@@ -170,6 +170,7 @@ export function stanceAngles(leg, cy, cz, pitch, drop, tilt, out) {
 /** A leg's angles onto its bones' pitch (writes the rig pose's local x). */
 function writeLeg(leg, a, local) {
     const [b0, b1, b2, b3, b4, b5] = leg.bones;
+    local[b0 * 3 + 2] = a.roll;
     if (leg.front) {
         local[b0 * 3] = a.aim;
         local[b1 * 3] = a.f;
@@ -186,9 +187,9 @@ function writeLeg(leg, a, local) {
     }
 }
 
-const ANGLES = ['aim', 'f', 'e', 'k', 'p', 'c'];
+const ANGLES = ['aim', 'roll', 'f', 'e', 'k', 'p', 'c'];
 const blankAngles = () => ({
-    aim: 0, f: 0, e: 0, k: 0, p: 0, c: 0, reach: 1,
+    aim: 0, roll: 0, f: 0, e: 0, k: 0, p: 0, c: 0, reach: 1,
 });
 
 /** A critically damped spring toward a target (implicit, stable at any step). */
@@ -244,12 +245,13 @@ export function createHorseMotion(rig, { seed = 0.5, lead = 1, landmarks = {} } 
         g: 0,
         phase: wrap(seed * 3.7),
         gait: gaitAt(0, lead),
-        body: {},
+        balance: sp(),
         still: 0,
         lastStep: 0,
         // The head and neck.
         head: {
             bend: sp(0.4),
+            nod: sp(),
             yaw: sp(),
             pitch: sp(0.2),
             headYaw: sp(),
@@ -296,7 +298,7 @@ export function createHorseMotion(rig, { seed = 0.5, lead = 1, landmarks = {} } 
 // ── the body ──────────────────────────────────────────────────────────────────────────
 const bodyScratch = {};
 /** The body's place and turn: height over the ground under its feet, pitch, bank, the back. */
-function placeBody(m, h, ground, gait) {
+function placeBody(m, h, ground, gait, dt, time) {
     const s = h.scale || 1;
     const fx = Math.sin(h.heading);
     const fz = Math.cos(h.heading);
@@ -316,7 +318,7 @@ function placeBody(m, h, ground, gait) {
     m.place.heading = h.heading;
     m.place.scale = s;
     // Pitch (positive nose down): the ground and the stride, a sit back when it brakes.
-    const accel = h.accel || 0;
+    const accel = spring(m.balance, h.accel || 0, 13, dt);
     const pitch = Math.atan2(hind - front, span) - Math.max(0, -accel) * 0.012 + Math.max(0, accel) * 0.005;
     // Bank into a turn; a resting horse drops the hip of its cocked leg.
     const restSide = (h.seed || 0) < 0.5 ? 1 : -1;
@@ -326,28 +328,37 @@ function placeBody(m, h, ground, gait) {
     // The back rounds (the croup tucks, the withers drop) and stretches.
     local[I.pelvis * 3] = -0.7 * b.flex;
     local[I.chest * 3] = 0.4 * b.flex;
-    local[I.pelvis * 3 + 2] = restSide * 0.02 * m.rest;
+    // Alternate the weight over the supporting hind. The rib cage counters the hips.
+    const swing = Math.sin(2 * Math.PI * (m.phase - gait.offsets[2]));
+    const sway = (swing * 0.028 * gait.g) / Math.max(1, gait.g ** 2);
+    const breath = Math.sin(time * 1.42 + 17 * m.seed) * (1 - smooth(0, 1, gait.g));
+    local[I.pelvis * 3 + 2] = restSide * 0.02 * m.rest + sway;
+    local[I.chest * 3 + 2] = -0.65 * sway;
+    local[I.chest * 3] -= breath * 0.008;
     return b;
 }
 
 // ── the legs ──────────────────────────────────────────────────────────────────────────
 const plane = [0, 0];
-/** A world point in a leg's plane: (y, z) from its top joint, in its parent's frame, rest metres. */
+/** Rotate the leg's plane out from the shoulder or hip to meet a foothold, even in a bank. */
 function toLeg(m, legState, px, py, pz, out) {
     const { pose, place } = m;
     const leg = legState.spec;
     const root = leg.bones[0];
-    const fx = Math.sin(place.heading);
-    const fz = Math.cos(place.heading);
-    const ax = pose.at[root * 3];
-    const ay = pose.at[root * 3 + 1];
-    const az = pose.at[root * 3 + 2];
-    const s = place.scale;
-    const dy = (py - ay) / s;
-    const dz = ((px - ax) * fx + (pz - az) * fz) / s;
-    const pitch = parentPitch(m, leg.parent);
-    rot2(-pitch, dy, dz, out);
-    return pitch;
+    const dx = (px - pose.at[root * 3]) / place.scale;
+    const dy = (py - pose.at[root * 3 + 1]) / place.scale;
+    const dz = (pz - pose.at[root * 3 + 2]) / place.scale;
+    const r = pose.rot;
+    const o = leg.parent * 9;
+    // Inverse parent rotation, then undo the roll. The fore has a small lateral offset
+    // from scapula to shoulder that stays in the chain as the leg swings.
+    const x = r[o] * dx + r[o + 3] * dy + r[o + 6] * dz;
+    const y = r[o + 1] * dx + r[o + 4] * dy + r[o + 7] * dz;
+    const width = leg.coffin[0] - leg.root[0];
+    plane[0] = -Math.sqrt(Math.max(0, x * x + y * y - width * width));
+    plane[1] = r[o + 2] * dx + r[o + 5] * dy + r[o + 8] * dz;
+    out.roll = clamp(Math.atan2(width, -plane[0]) - Math.atan2(x, -y), -0.6, 0.6);
+    return parentPitch(m, leg.parent);
 }
 
 /** A bone's pitch in the world (its +z axis against the horizontal, in the heading's plane). */
@@ -394,13 +405,13 @@ function plantedAngles(m, legState, drop, tilt, out) {
         qx = px + fx * along;
         qz = pz + fz * along;
     }
-    const pitch = toLeg(m, legState, qx, qy, qz, plane);
+    const pitch = toLeg(m, legState, qx, qy, qz, out);
     return stanceAngles(legState.spec, plane[0], plane[1], pitch, drop, tilt, out);
 }
 
 /** The angles a leg will land with: its coffin at `target` (world). */
 function landingAngles(m, legState, target, drop, out) {
-    const pitch = toLeg(m, legState, target[0], target[1], target[2], plane);
+    const pitch = toLeg(m, legState, target[0], target[1], target[2], out);
     return stanceAngles(legState.spec, plane[0], plane[1], pitch, drop, 0, out);
 }
 
@@ -422,15 +433,19 @@ function swingAngles(legState, gait, w, out) {
         out.f += (gait.fold - out.f) * shape.fold;
         out.e -= gait.elbow * shape.fold;
         out.k += gait.knee * shape.knee;
-        out.p += gait.curl * shape.curl;
-        out.c += 0.35 * gait.curl * shape.curl;
+        // The cannon has already folded back at the knee. Adding a full fetlock curl
+        // here would turn the sole skyward halfway through the stride.
+        out.p += 0.42 * gait.curl * shape.curl;
+        out.c += 0.1 * gait.curl * shape.curl;
         out.aim -= gait.reach * shape.reach;
     } else {
         out.f += (gait.stifle - out.f) * shape.fold;
         out.k -= gait.hock * shape.fold;
         out.p += gait.curl * 0.9 * shape.curl;
         out.c += 0.3 * gait.curl * shape.curl;
-        out.aim -= 0.45 * gait.reach * shape.reach;
+        // Finish the push behind the hip before drawing the hock under the belly.
+        const push = Math.sin(Math.PI * Math.min(1, w * 2.25));
+        out.aim += gait.reach * (push * 1.1 - shape.reach);
     }
     return out;
 }
@@ -532,13 +547,20 @@ function stepLegs(m, h, ground, gait, dt, time) {
             if (leg.planted) return;
         }
         // In the air: the swing's own clock, kept in step with the stride's.
-        const byPhase = cyclic && !inStance ? (psi - gait.duty) / Math.max(0.05, 1 - gait.duty) : 0;
-        const catchUp = cyclic && inStance ? 0.15 : leg.swingTime;
-        leg.w = Math.min(1, Math.max(leg.w + dt / catchUp, leg.stepping ? 0 : byPhase));
+        if (cyclic && !leg.stepping && !inStance) {
+            // Only part of the frame may be airborne. Starting with a full time step here
+            // would leave the leg hanging at full extension for a frame before touchdown.
+            const byPhase = (psi - gait.duty) / Math.max(0.05, 1 - gait.duty);
+            leg.w = Math.max(leg.w, byPhase);
+        } else {
+            const catchUp = cyclic && !leg.stepping ? 0.15 : leg.swingTime;
+            leg.w = Math.min(1, leg.w + dt / catchUp);
+        }
         // Where it will land: one half-stride ahead of its rest under the body (at speed), on the
         // ground there; the body runs on until then.
         const remain = (1 - leg.w) * leg.swingTime;
-        neutralFoot(m, leg, ground, stride * 0.5 + speed * remain, landing);
+        const elapsed = cyclic && inStance && !leg.stepping ? Math.min(dt, psi / gait.freq) : 0;
+        neutralFoot(m, leg, ground, stride * 0.5 + speed * (remain - elapsed), landing);
         // (Solved where the leg will be when it lands: back by the ground the body covers until then.)
         const ahead = speed * remain;
         landing[0] -= Math.sin(m.place.heading) * ahead;
@@ -697,8 +719,8 @@ function stepHead(m, h, ground, gait, b, dt, time) {
         if (business === 'graze' || business === 'step') {
             graze(m, h, time, want);
         } else if (business === 'look') {
-            want.bend = -0.3;
-            want.face = -0.02;
+            want.bend = -0.14 + 0.028 * Math.sin(time * 1.53 + m.seed * 13);
+            want.face = 0.075;
             want.yaw = h.lookYaw || 0;
             want.headYaw = 0.3 * (h.lookYaw || 0);
             want.ears = 'forward';
@@ -762,28 +784,34 @@ function stepHead(m, h, ground, gait, b, dt, time) {
     const groundY = ground(h.x, h.z);
     const bend = want.height === null ? want.bend : bendFor(m, want.height, groundY, want.face);
     const { head } = m;
-    const k = 1 + 0.6 * moving;
+    // At the teat the muzzle is tracking a point close to the foal's chest.
+    // Settle the neck before the next corrections can carry it past the target.
+    const tracking = h.teat ? 1.5 : 1;
+    const k = (1 + 0.6 * moving) * tracking;
     spring(head.bend, bend, HEAD.bend * k, dt);
-    spring(head.yaw, want.yaw, HEAD.yaw, dt);
+    spring(head.yaw, want.yaw, HEAD.yaw * tracking, dt);
     spring(head.pitch, want.face, HEAD.pitch * k, dt);
-    spring(head.headYaw, want.headYaw, HEAD.headYaw, dt);
+    spring(head.headYaw, want.headYaw, HEAD.headYaw * tracking, dt);
     spring(head.roll, want.roll, HEAD.roll, dt);
     spring(head.jaw, want.jaw, HEAD.jaw, dt);
     spring(head.side, want.side, HEAD.side, dt);
     spring(head.tugPitch, want.tugPitch, HEAD.tug, dt);
     spring(head.tugYaw, want.tugYaw, HEAD.tug, dt);
+    // Let the poll follow the base of the neck with a short delay. Small independent
+    // adjustments keep a horse surveying the field from freezing between ear flicks.
     const { nod } = b;
+    const follow = spring(head.nod, nod, 34, dt);
     const B = head.bend.x;
     local[I.neck0 * 3] = NECK_SHARE[0] * B + 0.5 * nod;
-    local[I.neck1 * 3] = NECK_SHARE[1] * B + 0.4 * nod;
-    local[I.neck2 * 3] = NECK_SHARE[2] * B;
+    local[I.neck1 * 3] = NECK_SHARE[1] * B + 0.32 * nod;
+    local[I.neck2 * 3] = NECK_SHARE[2] * B + 0.18 * follow;
     local[I.neck0 * 3 + 1] = 0.3 * head.yaw.x;
     local[I.neck1 * 3 + 1] = 0.35 * head.yaw.x;
     local[I.neck2 * 3 + 1] = 0.35 * head.yaw.x + head.tugYaw.x * 0.5;
     // The head holds its face's angle in the world over the bent neck and the pitching body, and
     // dips a little with the nod.
     const chestPitch = parentPitch(m, m.rig.parents[I.neck0]);
-    local[I.head * 3] = head.pitch.x - chestPitch - B - 0.45 * nod + head.tugPitch.x;
+    local[I.head * 3] = head.pitch.x - chestPitch - B - 0.82 * nod + 0.26 * follow + head.tugPitch.x;
     local[I.head * 3 + 1] = head.headYaw.x + head.tugYaw.x * 0.5;
     local[I.head * 3 + 2] = head.roll.x;
     local[I.jaw * 3] = Math.max(0, head.jaw.x);
@@ -830,7 +858,9 @@ function stepEars(m, mood, dt, time) {
         }
         const side = i === 0 ? 1 : -1;
         const fast = mood === 'pinned' || mood === 'forward' ? 14 : 9;
-        spring(ear.x, ear.aim[0], fast, dt);
+        // Even when both ears prick up, one usually tracks the sound a little farther.
+        const focus = side * (0.055 + 0.018 * Math.sin(time * 2.3 + m.seed * 18));
+        spring(ear.x, ear.aim[0] + focus, fast, dt);
         spring(ear.y, ear.aim[1] * side, fast, dt);
         spring(ear.z, ear.aim[2] * side, fast * 0.7, dt);
         const bone = i === 0 ? I.earL : I.earR;
@@ -923,8 +953,8 @@ export function stepHorseMotion(m, h, ground, dt, time, env = {}) {
     const vx = Math.sin(h.heading) * (h.speed || 0);
     const vz = Math.cos(h.heading) * (h.speed || 0);
     const prevY = m.place.y;
-    const b = placeBody(m, h, ground, gait);
-    const vy = m.started && d > 0 ? (m.place.y - prevY) / d : 0;
+    const b = placeBody(m, h, ground, gait, d, time);
+    const vy = m.started && d > 0 ? (m.place.y - prevY) / d : m.velocity[1];
     if (d > 0) {
         const k = 1 - Math.exp(-d * 12);
         m.accel[0] += ((vx - m.velocity[0]) / d - m.accel[0]) * k;
@@ -960,9 +990,9 @@ export function stepHorseMotion(m, h, ground, dt, time, env = {}) {
     // A young horse may buck as it breaks into a canter.
     if (m.lastG < 2.5 && m.g >= 2.5 && m.lively && time - m.buckAt > 8) m.buckAt = time;
     m.lastG = m.g;
-    buck(m, time);
     stepHead(m, h, ground, gait, b, d, time);
     stepTail(m, h, gait, d, time, env);
+    buck(m, time);
     poseRig(m.rig, m.pose, m.place);
     m.legs.forEach((leg) => {
         const hoof = leg.spec.bones[leg.spec.bones.length - 1];
