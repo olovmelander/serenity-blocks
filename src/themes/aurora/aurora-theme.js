@@ -402,7 +402,9 @@ export default class AuroraTheme extends BaseTheme {
 
     readBoards() {
         if (!this.world) return;
-        for (const span of readBoardSpans()) this.world.setBoardSpan(span.slot, span.left, span.right);
+        for (const span of readBoardSpans()) {
+            this.world.setBoardSpan(span.slot, span.left, span.right, span.scoreTop);
+        }
     }
 
     update(delta) {

@@ -20,7 +20,7 @@ function slotFor(card) {
 }
 
 /**
- * @returns {Array<{slot:number,left:number,right:number}>} visible boards as fractions of
+ * @returns {Array<{slot:number,left:number,right:number,scoreTop?:number}>} visible boards as fractions of
  *   the viewport width. Slot 0 is always present when any board is: the solo board, or
  *   else the span covering every multiplayer board.
  */
@@ -42,8 +42,15 @@ export function readBoardSpans(doc = globalThis.document, win = globalThis.windo
         if (!rect || rect.width < MIN_WIDTH || rect.height < MIN_HEIGHT) return;
         if (rect.right <= 0 || rect.left >= width || rect.bottom <= 0 || rect.top >= height) return;
         const span = { slot, left: rect.left / width, right: rect.right / width };
-        if (slot === 0) solo = span;
-        else spans.push(span);
+        if (slot === 0) {
+            solo = span;
+            const stage = card.closest?.('.single-player-stage');
+            const score = stage?.querySelector('.single-player-stats-bar')?.getBoundingClientRect();
+            if (score?.width >= MIN_WIDTH && score.height >= MIN_HEIGHT && score.left >= rect.right - 1
+                && score.right <= width && score.bottom > rect.top && score.top < rect.bottom) {
+                solo.scoreTop = score.top / height;
+            }
+        } else spans.push(span);
         left = Math.min(left, span.left);
         right = Math.max(right, span.right);
     });

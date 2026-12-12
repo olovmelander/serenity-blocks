@@ -3,7 +3,7 @@ import {
     afterEach, describe, expect, it,
 } from 'vitest';
 import {
-    SHORE_Z, bakeRidgeProfile, bankHeight, rangeHeight,
+    SHORE_Z, bakeRidgeProfile, bankHeight, plantedHeight, rangeHeight,
 } from '../../src/themes/aurora/aurora-landscape.js';
 import { bakeAuroraNoise, createRandom } from '../../src/themes/aurora/aurora-noise.js';
 import {
@@ -11,6 +11,7 @@ import {
 } from '../../src/themes/aurora/aurora-quality.js';
 import { SKY_POLE } from '../../src/themes/aurora/aurora-hours.js';
 import { STAR_RING, buildStarCatalogue } from '../../src/themes/aurora/aurora-sky.js';
+import { rangeGridPositions } from '../../src/themes/aurora/aurora-terrain.js';
 import { AURORA_SEED, AuroraWorld } from '../../src/themes/aurora/aurora-world.js';
 
 const TIERS = ['Extreme', 'Ultra', 'High', 'Medium', 'Low', 'Minimal'];
@@ -84,6 +85,21 @@ describe('Aurora quality tiers', () => {
 });
 
 describe('Aurora landscape bakes', () => {
+    it('sets the distant forest on both triangles of the rendered Minimal slopes', () => {
+        const { terrainColumns: cols, terrainRows: rows } = QUALITY_PRESETS.Minimal;
+        const grid = rangeGridPositions(cols, rows, RANGE_SEED);
+        for (const row of [1, 5, 9, 14]) {
+            const a = row * cols + Math.floor(cols * 0.63);
+            const b = a + 1;
+            const c = a + cols;
+            const d = c + 1;
+            for (const face of [[a, b, c], [b, d, c]]) {
+                const centre = (k) => face.reduce((sum, i) => sum + grid[i * 3 + k], 0) / 3;
+                expect(plantedHeight(grid, cols, rows, centre(0), centre(2))).toBeCloseTo(centre(1), 5);
+            }
+        }
+    });
+
     it('raises two framing massifs and keeps the saddle behind the board low', () => {
         const centre = Math.max(skyline(-4), skyline(0), skyline(4));
         const left = Math.max(skyline(-36), skyline(-32), skyline(-28));
@@ -147,6 +163,38 @@ describe('Aurora landscape bakes', () => {
 });
 
 describe('Aurora world', () => {
+    it('changes the folds and snowfall independently, keeping reduced motion calm', () => {
+        const { world } = create('Minimal');
+        const { drift } = world.curtains.uniforms;
+        world.update(20, 0.1);
+        const start = drift.value.clone();
+        expect(world.uniforms.snowfall.value).toBe(0);
+        for (let n = 1; n <= 320; n += 1) world.update(20 + n / 10, 0.1);
+        expect(drift.value.equals(start)).toBe(false);
+        expect(world.uniforms.snowfall.value).toBeGreaterThan(0.7);
+        world.setReducedMotion(true);
+        world.update(52, 0);
+        expect(world.uniforms.snowfall.value).toBe(0);
+        expect(world.trails.motion.value).toBeLessThan(0.25);
+        expect(world.trails.gain.value).toBeLessThan(0.5);
+    });
+
+    it('renders five cabins as one mesh with distinct snow, wood and lit window surfaces', () => {
+        const { scene } = create('Minimal');
+        const { geometry } = scene.getObjectByName('Aurora — far shore cabins');
+        const info = geometry.getAttribute('cabin');
+        const windowGroups = new Set();
+        const materials = new Set();
+        for (let i = 0; i < info.count; i += 1) {
+            materials.add(info.getX(i));
+            if (info.getX(i) === 2) windowGroups.add(info.getZ(i));
+        }
+        expect(materials).toEqual(new Set([0, 1, 2]));
+        expect(windowGroups.size).toBe(5);
+        expect(info.count).toBe(geometry.attributes.position.count);
+        expect(geometry.index.array.every((i) => i < info.count)).toBe(true);
+    });
+
     it.each(TIERS)('builds the whole scene at %s from its preset', (tier) => {
         const { world, scene } = create(tier);
         const report = world.getDiagnostics();
@@ -162,7 +210,8 @@ describe('Aurora world', () => {
         expect(report.landscape.terrain).toEqual([preset.terrainColumns, preset.terrainRows]);
         const names = [];
         scene.traverse((object) => { if (object.name) names.push(object.name); });
-        for (const part of ['sky dome', 'star catalogue', 'meteor pool', 'snow range', 'snow banks', 'spruces', 'mirror lake']) {
+        for (const part of ['sky dome', 'star catalogue', 'meteor pool', 'snow range',
+            'snow banks', 'spruces', 'mirror lake']) {
             expect(names.some((name) => name.includes(part)), part).toBe(true);
         }
     });
@@ -228,6 +277,27 @@ describe('Aurora world', () => {
         expect(world.pitch).toBeGreaterThan(landscapePitch);
         expect(camera.far).toBeGreaterThan(9500);
         expect(world.director.boards[0].halfWidth).toBeGreaterThan(0.2);
+    });
+
+    it('aims a right spin above the score, keeping the board and ice centred on the playfield', () => {
+        const { world } = create('Minimal');
+        world.setBoardSpan(0, 0.4, 0.6, 0.19);
+        const { director, trails } = world;
+        const board = director.boards[0];
+        expect(board.azimuth).toBeCloseTo(0);
+        expect(board.scoreElevation).toBeGreaterThan(0.5);
+        director.onPieceLock({ piece: { x: 7, shape: [[1]] } });
+        director.onTwist({ lineCount: 0 });
+        world.update(0.016, 0.016);
+        const projected = (azimuth, elevation) => Math.atan(Math.tan(elevation) / Math.cos(azimuth));
+        const curl = director.curls[0];
+        expect(projected(curl.azimuth, curl.elevation)).toBeGreaterThan(board.scoreElevation);
+        for (const pair of trails.data.slice(0, 2)) {
+            expect(projected(pair.x, pair.y)).toBeGreaterThan(board.scoreElevation);
+            expect(projected(pair.z, pair.w)).toBeLessThan(director.skyTop);
+        }
+        world.setBoardSpan(0, 0.4, 0.6);
+        expect(board.scoreElevation).toBe(0);
     });
 
     it('holds the camera still under reduced motion', () => {

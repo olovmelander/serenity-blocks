@@ -72,7 +72,8 @@ export function addCrown(light, rd, forms, noiseTexture, tau) {
             const p = vec2(dot(rd, forms.element(FORMS.crown + 2).xyz), dot(rd, forms.element(FORMS.crown + 3).xyz))
                 .div(depth).toVar();
             const r = length(p).toVar();
-            const turn = atan(p.y, p.x).div(Math.PI * 2).toVar();
+            const turn = atan(p.y, p.x).div(Math.PI * 2)
+                .add(crown.z.mul(r).mul(0.046)).toVar();
             const broad = texture(noiseTexture, vec2(turn, r.mul(0.05).add(tau.mul(0.003)))).level(0).toVar();
             const fine = texture(noiseTexture, vec2(turn.mul(4).add(0.37), r.mul(0.09).sub(tau.mul(0.004)).add(0.61)))
                 .level(0).toVar();
@@ -88,7 +89,7 @@ export function addCrown(light, rd, forms, noiseTexture, tau) {
             );
             // Each bundle runs its own length; the light streams out along it.
             const reach = crown.y.mul(mix(0.4, 1.55, broad.b)).toVar();
-            const body = exp(r.div(reach).negate()).mul(smoothstep(0.0, 0.2, r).mul(0.45).add(0.55));
+            const body = exp(r.div(reach).negate()).mul(smoothstep(0.06, 0.24, r).mul(0.74).add(0.26));
             const stream = sin(r.mul(17).sub(crown.w).add(fine.g.mul(6.283))).mul(0.22).add(1);
             const along = clamp(r.div(reach.mul(1.7)), 0, 1).toVar();
             const gold = crown.z;
@@ -97,10 +98,11 @@ export function addCrown(light, rd, forms, noiseTexture, tau) {
             const tint = forms.element(FORMS.crown + 4).rgb;
             const colour = mix(mix(inner, tint, smoothstep(0.02, 0.38, along)), tips, smoothstep(0.5, 1, along));
             // A soft glow under the rays, so the crown is light and not a drawing of lines.
-            const glow = exp(r.div(crown.y.mul(0.75)).negate()).mul(0.14);
+            const glow = exp(r.div(crown.y.mul(0.75)).negate()).mul(0.092);
             const hub = smoothstep(0.03, 0.3, r).mul(0.86).add(0.14);
             light.addAssign(colour.mul(rays.mul(body).mul(stream).add(glow).mul(hub)
-                .mul(crown.x)));
+                .mul(crown.x)
+                .mul(crown.z.mul(0.53).add(1.21))));
         });
     });
 }

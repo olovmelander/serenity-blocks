@@ -39,8 +39,8 @@ export function createConiferShade() {
 function shadeBank(map, x, z, height) {
     const pixels = map.image.data;
     const root = Math.max(1, height * 0.066);
-    const span = height * 0.19;
-    const towardEye = height * 0.115;
+    const span = height * 0.22;
+    const towardEye = height * 0.21;
     const stepX = BANK_WIDTH / SHADE_WIDTH;
     const stepZ = BANK_DEPTH / SHADE_HEIGHT;
     const left = Math.max(0, Math.floor((x - 2 * span - BANK_LEFT) / stepX));
@@ -52,8 +52,9 @@ function shadeBank(map, x, z, height) {
         for (let col = left; col <= right; col += 1) {
             const dx = BANK_LEFT + (col + 0.5) * stepX - x;
             const foot = Math.exp(-(dx * dx + dz * dz) / (root * root));
-            const along = (dz - towardEye) * 0.72;
-            const canopy = 0.55 * Math.exp((-2 * (dx * dx + along * along)) / (span * span));
+            const along = (dz - towardEye) * 0.62;
+            const across = dx + dz * 0.27;
+            const canopy = 0.76 * Math.exp((-2 * (across * across + along * along)) / (span * span));
             const shade = 1 - (1 - foot) * (1 - canopy);
             const index = row * SHADE_WIDTH + col;
             pixels[index] = Math.max(pixels[index], Math.round(255 * shade));
@@ -130,8 +131,8 @@ function coniferMaterial(land, motion) {
         // Soft blue light held under the lip and fresh powder above it.
         const up = clamp(n.y.mul(0.55).add(0.50), 0, 1);
         const frost = texture(land.noiseTexture, p.xz.mul(1.7).add(p.y.mul(0.6))).g;
-        const powder = mix(vec3(0.31, 0.44, 0.55), vec3(0.72, 0.82, 0.86), up)
-            .mul(frost.mul(0.22).add(0.90));
+        const powder = mix(vec3(0.34, 0.47, 0.69), vec3(0.82, 0.92, 0.99), up)
+            .mul(frost.mul(0.39).add(0.82));
         const driftEdge = sin(p.x.mul(175).add(p.z.mul(142))).mul(0.009).add(0.032);
         const foot = smoothstep(0, 0.028, driftEdge.sub(p.y)).mul(smoothstep(0.10, 0.28, paint.r).oneMinus());
         const cover = max(snow, foot).toVar();
@@ -144,9 +145,13 @@ function coniferMaterial(land, motion) {
         // curtains grazes its far lip; sheltered needles between the two remain dark.
         const sky = max(dot(n, vec3(-0.40, 0.83, 0.39)), 0).mul(0.79).add(0.17);
         const crown = smoothstep(0.02, 0.09, p.y);
-        const blue = vec3(0.085, 0.145, 0.215).mul(sky).mul(cover).mul(crown.mul(0.9).add(0.1));
-        const color = light.add(blue).mul(paint.g.mul(0.65).add(0.35))
-            .add(uniforms.auroraLight.mul(rim).mul(cover.mul(0.23).add(0.042)));
+        const blue = vec3(0.15, 0.24, 0.43).mul(sky).mul(cover).mul(crown.mul(0.74).add(0.26));
+        // The side open to the lake catches the brightest edge. Leave depth in
+        // the dark lower whorls even when a large clear lights the snow above.
+        const inward = smoothstep(-0.2, 0.64, n.x.mul(positionWorld.x.sign().negate()));
+        const edgeLight = vec3(0.09, 0.16, 0.25).add(uniforms.auroraLight.mul(1.65)).add(aurora.mul(0.34));
+        const color = light.add(blue).mul(paint.g.mul(0.6).add(0.4))
+            .add(edgeLight.mul(rim).mul(cover.mul(0.8).add(0.089)).mul(inward.mul(0.78).add(0.22)));
         return atmosphere.apply(color, positionWorld, { aurora });
     })();
     return material;

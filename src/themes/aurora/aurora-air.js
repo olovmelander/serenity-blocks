@@ -12,7 +12,7 @@
 import * as THREE from 'three/webgpu';
 import {
     Fn, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, dot, exp, float, fract,
-    instancedBufferAttribute, length, max, min, normalize, positionGeometry, sin, smoothstep, uv,
+    instancedBufferAttribute, length, max, min, mix, normalize, positionGeometry, sin, smoothstep, uv,
     varyingProperty, vec2, vec3, vec4,
 } from 'three/tsl';
 
@@ -64,9 +64,12 @@ export class AuroraAir {
         this.material.vertexNode = Fn(() => {
             // Where the crystal is now: its seed spread over the box, carried by the wind and
             // wrapped at the walls, with a slow wobble of its own.
-            const wobble = sin(u.time.mul(0.6).add(seeds.w.mul(40))).mul(0.35 / AIR_BOX.width);
+            const falling = smoothstep(0.09, 0.51, seeds.z).mul(u.airMotion).toVar();
+            const flake = falling.mul(u.snowfall).toVar();
+            const wobble = sin(u.time.mul(0.6).add(seeds.w.mul(40))).mul(flake.mul(1.2).add(0.35)).div(AIR_BOX.width);
             const fx = fract(seeds.x.add(u.time.mul(AIR_WIND[0] / AIR_BOX.width)).add(wobble)).toVar();
-            const fy = fract(seeds.y.add(u.time.mul(AIR_WIND[1] / AIR_BOX.height))).toVar();
+            const fall = mix(float(AIR_WIND[1]), seeds.w.mul(-1.3).sub(0.62), falling);
+            const fy = fract(seeds.y.add(u.time.mul(fall).div(AIR_BOX.height))).toVar();
             const fz = fract(seeds.z.add(u.time.mul(AIR_WIND[2] / AIR_BOX.depth))).toVar();
             const world = vec3(
                 fx.sub(0.5).mul(AIR_BOX.width).add(eye[0]),
@@ -82,7 +85,8 @@ export class AuroraAir {
             // gives up some of its brightness, as a glint dims with distance.
             const scale = u.viewHeight.div(1080).toVar();
             const pixels = float(SIZE_AT_ONE).div(distance).mul(scale);
-            const drawn = min(max(pixels, max(scale, 1).mul(1.5)), scale.mul(3.6)).toVar();
+            const drawn = min(max(pixels, max(scale, 1).mul(1.5)), scale.mul(3.6))
+                .add(flake.mul(seeds.w.mul(2.6).add(1.1)).mul(max(scale, 1))).toVar();
             const energy = min(pixels.div(drawn), 1).mul(0.75).add(0.25);
 
             // The glint: a face mirrors the display to the eye for a brief moment. The phase
@@ -96,7 +100,7 @@ export class AuroraAir {
             const s4 = s2.mul(s2);
             const s8 = s4.mul(s4);
             const flare = s8.mul(s8);
-            const shine = flare.mul(5).add(0.06).mul(u.dustGain);
+            const shine = mix(flare.mul(5).add(0.06).mul(u.dustGain), seeds.x.mul(0.58).add(0.56), flake);
             // The colour of what the crystal mirrors: the aurora above it, with a cold core.
             const light = vec3(0.32, 0.4, 0.5).add(u.auroraLight.mul(3)).add(atmosphere.auroraAbove(world).mul(0.55));
             vColor.assign(light.mul(shine).mul(presence).mul(energy));

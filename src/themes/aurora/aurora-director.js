@@ -178,6 +178,7 @@ function makeBoard() {
         tracker: new ComboTracker(),
         azimuth: 0,
         halfWidth: 0.15,
+        scoreElevation: 0,
         pending: false,
         lock: false,
         /** A piece locked this frame, seen or not (it counts toward the heat of play). */
@@ -270,6 +271,20 @@ export class AuroraDirector {
         /** How much of a rhythmic pulse to show (flashScale(), ADR-0021): the owner sets it. */
         this.flashing = 1;
         this.boards = Array.from({ length: BOARD_SLOTS }, makeBoard);
+        // One resolved sky gesture per board per update. A twist that clears and
+        // also levels up still gets its own motion, with the level's pillars behind it.
+        this.traces = this.boards.map(() => ({
+            kind: '',
+            side: 1,
+            azimuth: 0,
+            halfWidth: 0,
+            scoreElevation: 0,
+            color: [0, 0, 0],
+            lines: 0,
+            combo: 0,
+            depth: 0,
+            variation: 0,
+        }));
         this.pulses = Array.from({ length: MAX_PULSES }, () => ({
             active: false,
             born: 0,
@@ -295,7 +310,7 @@ export class AuroraDirector {
             duration: 1,
             brightness: 1,
             warmth: 0,
-            /** 0 a falling star, 1 a fireball. */
+            /** 0 a falling star, 1 a fireball, 2 the last star of a run. */
             kind: 0,
         }));
         /** Rings of ice dust a hard drop kicks up off the lake: drained like `ripples`. */
@@ -350,6 +365,7 @@ export class AuroraDirector {
     /** Rewind to a calm sky. Replaying the same events from here reproduces the same frames. */
     reset() {
         this.time = 0;
+        this.traceCount = 0;
         this.seed = this.seedValue;
         this.cycle = 0;
         this.surgeDirection = 1;
@@ -439,11 +455,12 @@ export class AuroraDirector {
     }
 
     /** Where a board sits in the view: azimuth of its centre and half its angular width. */
-    setBoard(index, azimuth, halfWidth) {
+    setBoard(index, azimuth, halfWidth, scoreElevation = 0) {
         const board = this.boards[index];
         if (!board || !Number.isFinite(azimuth) || !Number.isFinite(halfWidth)) return;
         board.azimuth = clamp(azimuth, -1.2, 1.2);
         board.halfWidth = clamp(halfWidth, 0.01, 0.8);
+        board.scoreElevation = clamp(finite(scoreElevation), 0, this.skyTop * 0.78);
     }
 
     boardFor(payload) {
@@ -595,8 +612,8 @@ export class AuroraDirector {
             meteor.toElevation = this.skyTop * 0.3;
             meteor.duration = 1.7;
             meteor.brightness = 1.7;
-            meteor.warmth = 0.25;
-            meteor.kind = 0;
+            meteor.warmth = 0.84;
+            meteor.kind = 2;
             this.meteorCount += 1;
         }
     }
@@ -804,6 +821,11 @@ export class AuroraDirector {
         chosen.born = this.time;
         chosen.azimuth = board.azimuth + side * (board.halfWidth * BOARD_EDGE + size * 1.15);
         chosen.elevation = this.skyTop * (0.4 + this.random() * 0.12);
+        if (side > 0 && board.scoreElevation > 0) {
+            const aim = board.scoreElevation + size * 0.31;
+            const visible = Math.atan(Math.tan(aim) * Math.cos(chosen.azimuth));
+            chosen.elevation = Math.max(chosen.elevation, visible);
+        }
         chosen.size = size;
         chosen.strength = strength;
         chosen.seed = this.random();
@@ -1171,6 +1193,31 @@ export class AuroraDirector {
         this.queueRipple(board.azimuth, 0.5, 0.5, 30, PULSE_CYCLE[1]);
     }
 
+    queueTrace(board, color) {
+        const row = this.traces[this.traceCount];
+        const { combo } = board.tracker;
+        if (board.perfect) row.kind = 'perfect';
+        else if (board.twist) row.kind = board.lines ? 'twist' : 'spin';
+        else if (board.b2b && board.lines > 0) row.kind = 'pair';
+        else if (board.cascade > 1 && board.lines > 0) row.kind = 'cascade';
+        else if (board.lines >= 4) row.kind = 'quad';
+        else if (board.lines && combo >= 2) row.kind = 'streak';
+        else if (board.lines) row.kind = 'clear';
+        else if (board.lock) row.kind = board.hardDrop > 0 ? 'drop' : 'lock';
+        else if (board.levelUp) row.kind = 'level';
+        else return;
+        this.traceCount += 1;
+        row.azimuth = board.azimuth;
+        row.halfWidth = board.halfWidth;
+        row.scoreElevation = board.scoreElevation;
+        row.side = board.column < 0.5 ? -1 : 1;
+        row.lines = board.lines;
+        row.combo = combo;
+        row.depth = board.cascade;
+        row.variation = (this.eventCount * 0.61803398875 + board.column) % 1;
+        [row.color[0], row.color[1], row.color[2]] = color;
+    }
+
     resolve(board) {
         const color = this.scratchColor;
         this.playedAzimuth = board.azimuth;
@@ -1185,6 +1232,7 @@ export class AuroraDirector {
         if (board.twist && board.lines === 0) this.cueSpin(board);
         if (board.perfect) this.cuePerfect(board);
         if (board.levelUp) this.cueLevelUp(board);
+        this.queueTrace(board, color);
         this.feedHeat(board, this.time);
         this.eventCount += 1;
         clearPending(board);
@@ -1225,6 +1273,7 @@ export class AuroraDirector {
      */
     update(dt, clock = undefined) {
         const step = Number.isFinite(dt) ? clamp(dt, 0, 0.1) : 0;
+        this.traceCount = 0;
         this.rippleCount = 0;
         this.meteorCount = 0;
         this.burstCount = 0;
