@@ -113,9 +113,9 @@ export class SummerLife {
                 z = eyeZ - Math.cos(angle) * depth;
                 if (summerMeadowCover(x, z) > 0.5) break;
             }
-            homes.set([x, summerGroundHeight(x, z) + 0.75 + rng() * 0.6, z, rng()], i * 4);
+            homes.set([x, summerGroundHeight(x, z) + 0.87 + rng() * 0.78, z, rng()], i * 4);
             looks.set(
-                [Math.floor(rng() * WING_COLOURS.length), 0.055 + rng() * 0.04, 15 + rng() * 9, 1.2 + rng() * 2.4],
+                [Math.floor(rng() * WING_COLOURS.length), 0.069 + rng() * 0.042, 13 + rng() * 10, 1.2 + rng() * 2.4],
                 i * 4,
             );
         }
@@ -138,14 +138,18 @@ export class SummerLife {
             cos(time.mul(rate).mul(0.8).add(phase.mul(1.3))).mul(reach)
                 .add(cos(time.mul(rate).mul(2.7).add(phase)).mul(reach.mul(0.35))),
         );
-        const lifted = vec3(0, this.uFlutter.mul(home.w.mul(1.6).add(0.8)), 0);
+        // Short climbing flights in the breaks of sunlight, then a glide down.
+        const climb = smoothstep(0.25, 0.96, sin(t.mul(0.49).add(phase.mul(4))));
+        const flight = climb.mul(light.uBreak.x).mul(light.uAir.y.oneMinus());
+        const lifted = vec3(0, this.uFlutter.mul(home.w.mul(1.6).add(0.8)).add(flight.mul(1.13)), 0);
         const position = home.xyz.add(path(t)).add(lifted);
         const flat = path(t.add(0.12)).sub(path(t)).mul(vec3(1, 0, 1)).add(vec3(0.0001, 0, 0.0002));
         const heading = normalize(flat);
         const right = normalize(cross(heading, vec3(0, 1, 0)));
         // Wings clap over the back, then open flat: the beat lives mostly above the body.
         const wing = attribute('wing', 'float');
-        const beat = sin(beatTime.mul(look.z).add(phase.mul(9))).mul(0.62).add(0.52);
+        const beat = sin(beatTime.mul(look.z).add(phase.mul(9))).mul(0.62).add(0.52)
+            .mul(mix(1, 0.31, smoothstep(0.72, 1, climb)));
         const span = positionGeometry.x.mul(look.y);
         const local = vec3(span.mul(cos(beat)), span.abs().mul(sin(beat)), positionGeometry.z.mul(look.y));
         material.positionNode = position.add(right.mul(local.x)).add(vec3(0, local.y, 0)).sub(heading.mul(local.z));
@@ -153,7 +157,8 @@ export class SummerLife {
         const wingColour = look.x.add(0.5).toInt();
         const tone = uniformArray(WING_COLOURS.map((hex) => new THREE.Color(hex))).element(wingColour);
         // Lit from either side, a little darker at the wing's root, and glowing against the sun.
-        const shade = wing.abs().mul(0.3).add(0.7);
+        const shade = smoothstep(0.06, 0.45, wing.abs()).mul(smoothstep(0.78, 1, wing.abs()).mul(0.8).oneMinus())
+            .mul(1.18).add(0.16);
         const lit = tone.mul(shade)
             .mul(light.uSunColor.mul(0.3).mul(light.sunlight()).add(light.ambient(vec3(0, 1, 0))));
         material.colorNode = light.haze(lit, { world: position });

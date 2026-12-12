@@ -56,6 +56,19 @@ export function summerMeadowCover(x, z) {
     return ramp(shore, 0.7, 2.4) * (1 - path * 0.94);
 }
 
+// Reuse part of the far meadow for cottage beds. The same seed gives the
+// same meadow elsewhere, and all the beds share the existing flower draws.
+function cottageBed(place, index) {
+    const { x, z, yaw } = SUMMER_PLACES.cottage;
+    const a = hash2(index, 1, 41);
+    const b = hash2(index, 2, 41);
+    const side = index % 4 === 0;
+    const along = side ? -5.08 - a * 0.94 : (index % 2 ? -1 : 1) * (1.42 + a * 3.24);
+    const out = side ? -2.6 + b * 6.28 : 3.24 + b * 1.21;
+    place.x = x + along * Math.cos(yaw) + out * Math.sin(yaw);
+    place.z = z - along * Math.sin(yaw) + out * Math.cos(yaw);
+}
+
 /** How strongly a spot belongs to the crest of tall flowers in front of the camera. */
 function crestness(z) {
     return Math.exp(-(((z - SUMMER_CREST.z) / (SUMMER_CREST.width * 1.25)) ** 2));
@@ -214,7 +227,7 @@ export class SummerMeadow {
         const { light } = this;
         const material = this.own(new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide }));
         material.name = 'SummerGrass';
-        const plant = this.stand(1.5);
+        const plant = this.stand(1.08);
         material.positionNode = plant.position;
         const st = uv();
         const { root, paint } = plant;
@@ -229,8 +242,8 @@ export class SummerMeadow {
         const tuft = light.noise(root.xz.mul(0.13));
         // Dark at the root where blades shade each other, June green above, straw at the tips
         // of the clumps that have gone to seed.
-        const base = mix(color(0x0c2807), color(0x1f4d10), field.g);
-        const tip = mix(color(0x3f8420), color(0x74a22c), tuft.r.mul(0.6).add(st.x.mul(0.4)));
+        const base = mix(color(0x08281f), color(0x184d31), field.g);
+        const tip = mix(color(0x297538), color(0x86a344), tuft.r.mul(0.6).add(st.x.mul(0.4)));
         let blade = mix(base, tip, smoothstep(0.04, 0.85, st.y));
         const dry = smoothstep(0.62, 0.92, field.r.mul(0.65).add(st.x.mul(0.35))).mul(st.y).mul(0.4);
         blade = mix(blade, color(0xa9a650), dry);
@@ -252,15 +265,16 @@ export class SummerMeadow {
         const behind = saturate(toSun.negate());
         // (Saturated: with MSAA a root pixel extrapolates st.y below 0, which can take a channel
         // under 0, and its power NaN.)
-        const glow = pow(saturate(blade), vec3(0.8)).mul(vec3(0.92, 1.2, 0.3))
+        const glow = pow(saturate(blade), vec3(0.8)).mul(vec3(1.1, 1.08, 0.5))
             .mul(through.mul(behind.mul(0.7).add(0.45)).add(0.05))
             .mul(st.y.mul(st.y));
         // A blade the wind has laid over shows the sky on its back.
-        const sheen = light.uSkyLight.mul(air.x.mul(st.y).mul(0.2));
+        const sheen = light.uSkyLight.mul(air.x.mul(saturate(st.y)).mul(0.095));
         const lit = blade.mul(facing).add(glow).mul(light.uSunColor).mul(sun)
             .mul(0.3)
             .add(blade.mul(light.ambient(vec3(0, 1, 0))).mul(st.y.mul(0.75).add(0.25)))
             .add(sheen.mul(sun.mul(0.6).add(0.4)))
+            .mul(mix(vec3(0.46, 0.62, 0.81), vec3(1), smoothstep(0.24, 0.79, field.g)))
             // A ring from the board lifts light off the grass as it goes by.
             .add(blade.mul(vec3(1.5, 1.35, 0.7)).mul(air.y.mul(st.y).mul(0.3)));
         material.colorNode = light.haze(lit, { world });
@@ -285,7 +299,7 @@ export class SummerMeadow {
                     SUMMER_PLACES.maypole.ring - 0.5,
                     SUMMER_PLACES.maypole.ring + 0.6,
                 );
-                const tall = 1 + crestness(place.z) * 0.22 - mown * 0.66;
+                const tall = 0.98 - crestness(place.z) * 0.16 - mown * 0.63;
                 const scale = (0.78 + rng() * 0.5) * tall * (far ? 1 + place.depth * 0.022 : 1);
                 plants.push(
                     place.x,
@@ -337,7 +351,11 @@ export class SummerMeadow {
         const view = normalize(cameraPosition.sub(world));
         const normal = normalize(plant.normal);
         const petal = smoothstep(0.55, 0.9, paint.y);
-        const tone = albedo.mul(turn.w.mul(0.26).add(0.87));
+        // Variation between plants and across each petal. Roots pick up a cool
+        // reflected green, the thin outer lip takes the light.
+        const lip = smoothstep(0.52, 1, paint.z).mul(petal);
+        const tone = albedo.max(0).mul(turn.w.mul(0.42).add(0.77))
+            .mul(mix(vec3(0.78, 0.86, 0.95), vec3(1.16, 1.06, 1), lip));
         const sun = light.sunlight({ cloud: varying(light.cloudLight(plant.root.xz), 'summerFlowerCloud') });
         // As the grass: the face the eye sees is sunlit only where it is turned to the sun.
         const seen = normal.mul(step(0, dot(normal, view)).mul(2).sub(1));
@@ -350,9 +368,9 @@ export class SummerMeadow {
         const lantern = pow(tone, vec3(0.85)).mul(through.mul(behind.mul(0.6).add(0.5)).add(0.1))
             .mul(petal.mul(0.75).add(0.25));
         // Low on the plant its neighbours shade it.
-        const shade = smoothstep(0.0, 0.3, paint.x.mul(turn.z)).mul(0.5).add(0.5);
+        const shade = smoothstep(0.08, 0.74, paint.x.mul(turn.z)).mul(0.68).add(0.32);
         const lit = tone.mul(facing).add(lantern).mul(light.uSunColor).mul(sun)
-            .mul(0.23)
+            .mul(lip.mul(0.16).add(0.195))
             .add(tone.mul(light.ambient(mix(normal, vec3(0, 1, 0), 0.6))).mul(0.9))
             .mul(shade)
             .add(tone.mul(mix(vec3(0.24, 0.22, 0.13), vec3(0.52, 0.48, 0.4), petal)).mul(air.z));
@@ -390,7 +408,7 @@ export class SummerMeadow {
                     threshold,
                     threshold + 0.26,
                 );
-                const weight = (flower.share / total) * (0.06 + drift) * (1 + crest * flower.crest);
+                const weight = (flower.share / total) * (0.11 + drift * drift) * (1 + crest * flower.crest);
                 sum += weight;
                 return weight;
             });
@@ -411,8 +429,14 @@ export class SummerMeadow {
                 const crest = crestness(place.z);
                 const kind = choose(place.x, place.z, crest);
                 const flower = SUMMER_FLOWERS[kind];
-                // Far flowers are drawn larger than life so the meadow keeps its colour.
-                const scale = (0.82 + rng() * 0.42) * (far ? 1.05 + place.depth * 0.017 : 1 + crest * 0.14);
+                // Low patches open sight lines to the swans and jetty. Let the flowers
+                // nearest the viewer rise out of the grass in small, irregular drifts.
+                const patch = summerPatchNoise(place.x * 0.63, place.z * 0.63, 23);
+                const clump = 0.79 + 0.38 * ramp(patch, 0.26, 0.7);
+                const garden = far && made < Math.min(380, wanted * 0.032);
+                if (garden) cottageBed(place, made);
+                const scale = (0.73 + rng() * 0.52) * clump * (flower.id === 'parsley' ? 0.73 : 1)
+                    * (far ? 0.86 + place.depth * 0.007 : 1 + crest * 0.32) * (garden ? 1.17 : 1);
                 const list = lists[kind][Math.floor(rng() * lists[kind].length) % lists[kind].length];
                 list.push(
                     place.x,

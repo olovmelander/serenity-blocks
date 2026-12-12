@@ -28,7 +28,7 @@ import {
 import { SUMMER_SWAN } from './summer-swan-model.js';
 import {
     SWAN_FLIGHT, SWAN_SKEIN_MOST, laySwanSkein, laySwanVoyage, planSwanFlights, seededSwans, sessionSwanFlights,
-    sessionSwanVoyage, swanFamily, swanFamilyPlace, swanFlightPlace, swanWingbeat,
+    sessionSwanVoyage, summerSwanLens, swanFamily, swanFamilyPlace, swanFlightPlace, swanWingbeat,
 } from './summer-swan-routes.js';
 import { summerGroundHeight } from './summer-terrain.js';
 
@@ -212,8 +212,8 @@ function createSwanMaterial(light, { name, flying, pivot }) {
         const eyeFlat = normalize(vec2(toEye.x, toEye.z).negate().add(vec2(1e-4, 0)));
         const sunFlat = normalize(vec2(light.uSunDir.x, light.uSunDir.z).add(vec2(1e-4, 0)));
         const road = pow(saturate(dot(eyeFlat, sunFlat)), 48).mul(against);
-        const shaded = against.mul(against).mul(-0.42).add(1).sub(road.mul(0.3));
-        const lit = albedo.mul(sun).mul(facing.mul(0.42).add(rim.mul(0.55)).add(through.mul(0.3)))
+        const shaded = against.mul(against).mul(-0.23).add(1.13).sub(road.mul(0.48));
+        const lit = albedo.mul(sun).mul(facing.mul(0.42).add(rim.mul(0.72)).add(through.mul(0.39)))
             .add(albedo.mul(around).mul(rig.w).mul(shaded));
         return light.haze(lit, { world: P });
     })();
@@ -327,6 +327,7 @@ export class SummerSwans {
             live: false,
             start: 0,
             life: 0,
+            approach: 0,
             route: null,
             reversed: false,
             count: 0,
@@ -340,6 +341,7 @@ export class SummerSwans {
         this.nextAmbient = null;
         this.wakeBeat = -1;
         this.flying = 0;
+        this.heading = new THREE.Vector4();
         this.ring = { x: 0, z: 0, strength: 0 };
         this.place = [0, 0, 0, 0, 0];
         this.wing = [0, 0, 0];
@@ -419,8 +421,36 @@ export class SummerSwans {
         const route = this.flights[Math.floor(random() * pool) % pool];
         laySwanSkein(this.flight, route, count, random, random() < 0.35);
         this.flight.start = this.time;
+        this.flight.approach = 0;
         this.flight.live = true;
         return true;
+    }
+
+    /**
+     * Routes start outside even the widest frame. On a level change, skip the
+     * unseen approach so the leading swan enters while the meadow wave is live.
+     * Sample once per launch, leaving room for the wingtips and camera sway.
+     */
+    launchAtEdge(aspect) {
+        if (!this.takeWing()) return;
+        const { flight, bird } = this;
+        const lens = summerSwanLens(aspect);
+        const point = {};
+        for (let age = 0; age < flight.life; age += 0.25) {
+            swanFlightPlace(flight, 0, age, bird);
+            const p = lens.project(bird[0], bird[1], bird[2], point);
+            if (p && p.x >= 0 && p.x <= 1) {
+                flight.approach = Math.max(0, age - 0.75);
+                break;
+            }
+        }
+    }
+
+    /** Project the leader's position and heading onto the water plane. */
+    get leader() {
+        const data = this.draws?.afloat?.data;
+        if (!this.group.visible || !data) return null;
+        return this.heading.set(data[0], data[2], data[4], data[6]);
     }
 
     /** How many swans are drawn now: the pair, their cygnets, the birds of a skein in the air. */
@@ -459,7 +489,7 @@ export class SummerSwans {
     /** The skein in the air, and the ones that come by themselves. */
     fly(time, motion) {
         const { flight } = this;
-        if (flight.live && time - flight.start >= flight.life) {
+        if (flight.live && time - flight.start + flight.approach >= flight.life) {
             flight.live = false;
             this.nextAmbient = null;
         }
@@ -548,7 +578,7 @@ export class SummerSwans {
         const { flight, bird, wing } = this;
         let shown = 0;
         if (flight.live) {
-            const age = time - flight.start;
+            const age = time - flight.start + flight.approach;
             for (let i = 0; i < flight.count; i += 1) {
                 const one = flight.birds[i];
                 swanFlightPlace(flight, i, age, bird);

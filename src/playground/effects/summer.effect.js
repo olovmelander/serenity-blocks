@@ -109,6 +109,9 @@ export function create({
         if (knob('fov') > 1) camera.fov = knob('fov');
         camera.updateProjectionMatrix();
         world.stage.refresh();
+        world.setBoard(overlay ? {
+            x0: 0.385, x1: 0.615, y0: 0.08, y1: 0.92,
+        } : null);
         world.setHud(scorePanel ? {
             x0: 0.624, x1: 0.772, y0: 0.19, y1: 0.49,
         } : null);
@@ -216,6 +219,8 @@ export function create({
         const eventTime = Math.max(0, target - (Number.isFinite(age) ? Math.max(0, age) : 0.35));
         // ?hold=1 keeps a combo alive by repeating the event every second up to the capture.
         const hold = params.get('hold') === '1';
+        // Repeat the key for simultaneous events, e.g. ?event=quad&event=b2b&event=perfect.
+        const events = params.getAll('event');
         const steps = Math.max(1, Math.ceil(target * 60));
         const dt = target / steps;
         let next = eventTime;
@@ -239,7 +244,7 @@ export function create({
                 flight = null;
             }
             if (next !== null && i * dt >= next) {
-                fire(params.get('event'));
+                for (const event of events) fire(event);
                 next = hold ? next + 1 : null;
             }
             update(i * dt, dt);

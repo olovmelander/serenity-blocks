@@ -37,6 +37,8 @@ export class SummerLake {
         // gives up the one with the least left of it.
         this.ripples = new SummerRings(tier.ripples, RING_LIFE, 0.42, 0.09 * SUMMER_RING_SPEED);
         this.uShimmer = uniform(0);
+        // Lead bird's place and heading. A zero heading leaves no wake.
+        this.uLeader = uniform(new THREE.Vector4(0, 0, 0, 0));
         this.reflection = null;
         this.owned = [];
     }
@@ -100,10 +102,10 @@ export class SummerLake {
         const ruffle = paws.mul(0.75).add(0.14).mul(lee.mul(0.8).add(0.2)).mul(light.uRuffle)
             .add(light.uGust.mul(0.3))
             .add(wash.mul(1.6));
-        const waves = swell.rg.sub(0.5).mul(0.05)
-            .add(chop.gb.sub(0.5).mul(0.11))
+        const waves = swell.rg.sub(0.5).mul(0.054)
+            .add(chop.gb.sub(0.5).mul(0.14))
             .add(ripple.ba.sub(0.5).mul(0.16))
-            .mul(ruffle);
+            .mul(ruffle.add(light.uBreak.y.mul(0.18)));
 
         // -- rings ---------------------------------------------------------------------
         const rings = uniformArray(this.ripples.rings);
@@ -136,6 +138,14 @@ export class SummerLake {
             ringSlope = ringSlope.add(away.div(reach).mul(crest.mul(0.5)));
             ringLight = ringLight.add(crest.mul(0.55));
         }
+        // The cob parts the light in two. A pair of narrow, diverging crests
+        // travel with the bird, even when the pool of event rings is busy.
+        const fromBird = world.xz.sub(this.uLeader.xy);
+        const abaft = dot(fromBird, this.uLeader.zw).negate();
+        const lateral = dot(fromBird, vec2(this.uLeader.w, this.uLeader.z.negate())).abs();
+        const wake = smoothstep(0, 0.65, abaft).mul(smoothstep(1, 6, abaft).oneMinus())
+            .mul(exp(lateral.sub(abaft.mul(0.42)).sub(0.13).mul(5.5).pow2()
+                .negate()));
         const slope = waves.add(ringSlope);
         const normal = normalize(vec3(slope.x.negate(), 1, slope.y.negate()));
 
@@ -145,7 +155,8 @@ export class SummerLake {
             // Reflections stretch down the screen far more than across it, and far water
             // averages its ripples into a blur rather than a wobble.
             const calm = float(1).div(range.mul(0.018).add(1));
-            const bend = vec2(slope.x.mul(0.05), slope.y.mul(0.13)).mul(calm.mul(0.85).add(0.15));
+            const bend = vec2(slope.x.mul(0.044), slope.y.mul(0.15)).mul(calm.mul(0.85).add(0.15))
+                .clamp(-0.028, 0.028);
             mirrored = this.reflection.sample(screenUV.flipX().add(bend).clamp(0.002, 0.998)).rgb;
         } else mirrored = light.sky(reflect(view.negate(), normal));
         const facing = saturate(dot(normal, view));
@@ -158,7 +169,7 @@ export class SummerLake {
         const clear = exp(depth.max(0).mul(-1.05));
         const up = vec3(0, 1, 0);
         const body = sand.mul(clear).mul(light.uSunColor.mul(sunlit).mul(0.3).add(light.ambient(up).mul(1.25)))
-            .add(color(0x0a2a33).mul(clear.oneMinus()).mul(light.ambient(up)).mul(1.5));
+            .add(color(0x096476).mul(clear.oneMinus()).mul(light.ambient(up)).mul(1.1));
         // The sun's own glitter, crisper than the mirror can hold it.
         const micro = normalize(vec3(waves.x.mul(-2.4).sub(ringSlope.x), 1, waves.y.mul(-2.4).sub(ringSlope.y)));
         const glitter = pow(saturate(dot(micro, normalize(view.add(light.uSunDir)))), 600).mul(sunlit);
@@ -168,25 +179,28 @@ export class SummerLake {
         // path's: the column widens and thins out away from the reflected sun, like the real one.
         const toSunFlat = normalize(vec2(light.uSunDir.x, light.uSunDir.z));
         const across = vec2(toSunFlat.y.negate(), toSunFlat.x);
-        // Cells grow with distance (the lattice is laid in metres / range), so a spark stays a
-        // few pixels at any depth; each cell's facet takes its own random tilt, and only those
-        // tilted to put the sun in the eye light: the path breaks into separate sparks.
-        const spotUv = vec2(dot(world.xz, across).mul(1.6), dot(world.xz, toSunFlat).mul(0.55))
-            .div(range.mul(0.035).add(0.4));
+        // Project facets in the resting lens's angular coordinates. In particular
+        // the rows must not collapse with distance along the sun's reflection.
+        const offset = world.xz.sub(cameraPosition.xz);
+        const horizontal = length(offset).max(0.1);
+        const spotUv = vec2(dot(offset, across), cameraPosition.y).div(horizontal)
+            .mul(vec2(195, 338)).add(4096);
         const cell = floor(spotUv);
         const seed = fract(sin(dot(cell, vec2(127.1, 311.7))).mul(43758.5453));
         const seed2 = fract(seed.mul(7.31).add(0.13));
-        const seed3 = fract(seed.mul(13.7).add(0.71));
-        const local = fract(spotUv).sub(vec2(seed.mul(0.5).add(0.25), seed2.mul(0.5).add(0.25)));
-        const spot = float(1).sub(smoothstep(0.06, 0.24, length(local.mul(vec2(1, 1.6)))));
-        const facet = normalize(normal.add(vec3(seed2.sub(0.5), 0, seed3.sub(0.5)).mul(0.16)));
-        const tilt = pow(saturate(dot(facet, normalize(view.add(light.uSunDir)))), 400);
-        const wink = sin(t.mul(seed2.mul(5).add(2)).add(seed.mul(30))).mul(0.5).add(0.5);
-        const sparks = spot.mul(tilt).mul(wink.mul(0.7).add(0.3)).mul(ruffle.mul(1.2).add(0.3))
-            .mul(sunlit)
-            .mul(smoothstep(180, 6, range));
-        const surface = mix(body, mirrored, fresnel)
-            .add(light.uSunColor.mul(glitter.add(sparks.mul(2.5))).mul(this.uShimmer.mul(1.2).add(1.25))
+        const local = fract(spotUv).sub(vec2(seed, seed2).mul(0.45).add(0.275));
+        const spot = exp(dot(local, local).mul(-36));
+        const halfway = view.add(light.uSunDir);
+        const spread = ruffle.mul(0.073).add(0.065);
+        const tilt = dot(halfway.xz, halfway.xz).div(halfway.y.mul(spread).pow2().max(0.00001));
+        const odds = exp(tilt.mul(-0.43));
+        const wink = sin(t.mul(seed2.mul(2.4).add(1.7)).add(seed.mul(30))).mul(0.5).add(0.5);
+        const sparks = spot.mul(smoothstep(0.97, 1.17, seed.add(odds.mul(0.73))).mul(odds))
+            .mul(wink.pow2()).mul(sunlit).mul(light.uBreak.y.add(0.54))
+            .mul(smoothstep(90, 180, range).oneMinus());
+        const surface = mix(body, mirrored.mul(vec3(0.88, 0.97, 1.06)), fresnel)
+            .add(light.uSkyLight.mul(wake).mul(0.74))
+            .add(light.uSunColor.mul(glitter.add(sparks.mul(3.2))).mul(this.uShimmer.mul(1.2).add(1.25))
                 .mul(wash.mul(2.2).add(1)))
             // The breath of wind itself lifts a pale light off the water as it passes.
             .add(light.uSkyLight.add(light.uSunColor.mul(0.12)).mul(wash.mul(0.3)))
@@ -200,7 +214,9 @@ export class SummerLake {
     }
 
     /** Age the rings; `worn` (SummerWorld.wear) carries the shimmer with play's floor under it. */
-    update(dt, frame = {}, worn = null) {
+    update(dt, frame = {}, worn = null, leader = null) {
+        if (leader) this.uLeader.value.copy(leader);
+        else this.uLeader.value.set(0, 0, 0, 0);
         this.ripples.update(dt);
         const source = worn && Number.isFinite(worn.shimmer) ? worn.shimmer : frame.shimmer;
         const shimmer = Number.isFinite(source) ? THREE.MathUtils.clamp(source, 0, 1) : 0;

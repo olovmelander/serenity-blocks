@@ -36,12 +36,12 @@ export const SUMMER_PLACES = Object.freeze({
     }),
     jetty: Object.freeze({ x: 7.9, z: -7.7, yaw: THREE.MathUtils.degToRad(-14) }),
     boat: Object.freeze({ x: 7, z: -13.6, yaw: THREE.MathUtils.degToRad(24) }),
-    cottage: Object.freeze({ x: 22.9, z: -25.8, yaw: THREE.MathUtils.degToRad(-27.7) }),
+    cottage: Object.freeze({ x: 22.9, z: -25.8, yaw: THREE.MathUtils.degToRad(-9) }),
     // The boathouse stands at the water on the tip of the promontory, clear of the cottage:
     // from the camera nothing of it may come in front of the house.
-    shed: Object.freeze({ x: 12.2, z: -28, yaw: THREE.MathUtils.degToRad(-30) }),
-    // The flagpole stands beside the house, between it and the boathouse, not before its door.
-    flagpole: Object.freeze({ x: 15.2, z: -25.4 }),
+    shed: Object.freeze({ x: 12.38, z: -28, yaw: THREE.MathUtils.degToRad(-38) }),
+    // Plant the mast beyond the roof with the pennant in the gap between birch sprays.
+    flagpole: Object.freeze({ x: 21.64, z: -31.8 }),
 });
 /**
  * Ground people levelled to build on: the middle of each terrace, the radius that is flat,

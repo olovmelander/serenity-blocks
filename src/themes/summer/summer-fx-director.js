@@ -44,7 +44,7 @@ const {
     petal: PETAL, seed: SEED, pollen: POLLEN, glow: GLOW,
 } = SUMMER_PARTICLES;
 /** A flower in the sky: seconds its shoot climbs before it opens, and how far it climbs, metres. */
-const BLOSSOM_RISE = 0.42;
+export const BLOSSOM_RISE = 0.42;
 const BLOSSOM_CLIMB = 3.4;
 /** Petals in one sky flower at the reference pool, and how far its longest petals reach, metres. */
 const BLOSSOM_PETALS = 210;
@@ -78,9 +78,9 @@ const BLOSSOM_MARGIN = 0.008;
  * A skipping stone: metres from the eye to its first touch (the first water the eye sees past the
  * crest of the meadow), the length of its first hop, and how the hops shorten.
  */
-const SKIP_START = 43;
-const SKIP_HOP = 9.5;
-const SKIP_SHORTEN = 0.8;
+export const SKIP_START = 43;
+export const SKIP_HOP = 9.5;
+export const SKIP_SHORTEN = 0.8;
 
 export class SummerFxDirector {
     constructor({

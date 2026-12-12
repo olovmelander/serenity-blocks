@@ -26,8 +26,8 @@ export const SUMMER_TETROMINOS = {
     renderMode: 'glow',
 
     effects: {
-        glowRadius: 11,
-        glowIntensity: 0.7,
+        glowRadius: 9,
+        glowIntensity: 0.58,
         glowColor: 'auto',
 
         outline: true,
@@ -35,16 +35,16 @@ export const SUMMER_TETROMINOS = {
         outlineColor: 'lighten',
 
         pulse: true,
-        pulseSpeed: 0.032,
-        pulseAmplitude: 0.18,
+        pulseSpeed: 0.021,
+        pulseAmplitude: 0.09,
 
         shimmer: true,
         shimmerSpeed: 0.045,
-        shimmerIntensity: 0.16,
+        shimmerIntensity: 0.12,
 
         trails: true,
-        trailLength: 0.16,
-        trailOpacity: 0.3,
+        trailLength: 0.12,
+        trailOpacity: 0.21,
     },
 
     rendererOverrides: {
@@ -54,8 +54,8 @@ export const SUMMER_TETROMINOS = {
             outlineWidth: 1.4,
         },
         phaser: {
-            glowRadius: 13,
-            glowIntensity: 0.78,
+            glowRadius: 10,
+            glowIntensity: 0.62,
             outlineWidth: 1.9,
         },
     },

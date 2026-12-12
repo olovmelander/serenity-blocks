@@ -36,10 +36,10 @@ const MIST_BANKS = [
  */
 const CUMULUS_ROWS = [
     {
-        base: 0.105, reach: 0.17, scale: 4.2, seed: 0.37, pace: 14,
+        base: 0.119, reach: 0.224, scale: 4.2, seed: 0.37, pace: 14,
     },
     {
-        base: 0.235, reach: 0.24, scale: 2.7, seed: 5.81, pace: 22,
+        base: 0.247, reach: 0.275, scale: 2.7, seed: 5.81, pace: 22,
     },
 ];
 /** How tall the box of falling rain is, metres, and how far in front of the eye it reaches. */
@@ -84,7 +84,7 @@ export class SummerAtmosphere {
         const sunward = saturate(dot(direction, light.uSunDir));
         const flat = normalize(vec2(direction.x, direction.z).add(vec2(0.0001, 0)));
         const sunFlat = normalize(vec2(light.uSunDir.x, light.uSunDir.z));
-        const toward = dot(flat, sunFlat).mul(0.5).add(0.5);
+        const toward = saturate(dot(flat, sunFlat).mul(0.5).add(0.5));
         // The sky as the eye lays it out: azimuth from straight ahead and the tangent of the
         // elevation. The clouds of the low sky are drawn in these, from the side.
         const azimuth = atan(direction.x, direction.z.negate().add(0.00001));
@@ -97,7 +97,7 @@ export class SummerAtmosphere {
         const shade = mix(light.uCloudShadeAway, light.uCloudShadeToward, pow(toward, 1.3));
         const body = mix(light.uCloudBodyAway, light.uCloudBodyToward, pow(toward, 1.6));
         const gilt = mix(light.uCloudGiltAway, light.uCloudGiltToward, pow(toward, 2.2));
-        const back = pow(toward, 2);
+        const back = pow(toward, 5);
 
         // -- the high deck: a flat layer seen from below and far away ----------------------
         const plane = vec2(direction.x, direction.z).div(direction.y.max(0).add(0.14));
@@ -112,7 +112,7 @@ export class SummerAtmosphere {
             .mul(smoothstep(0.34, 0.8, direction.y).oneMinus().mul(0.85).add(0.15));
         const crisp = light.noise(plane.mul(vec2(1.9, 3.1)).add(vec2(drift.mul(3), 0.13)));
         // The weather opens and closes the deck: its threshold slides with the cover.
-        const deckLine = float(0.615).sub(light.uSky.w.mul(0.12));
+        const deckLine = float(0.569).sub(light.uSky.w.mul(0.106)).add(light.uBreak.x.mul(0.018));
         const cover = smoothstep(deckLine, deckLine.add(0.055), density.add(crisp.b.sub(0.5).mul(0.05))
             .add(crisp.a.sub(0.5).mul(0.03))).mul(deck);
         const edge = saturate(density.sub(lit).mul(9).add(0.42));
@@ -124,8 +124,8 @@ export class SummerAtmosphere {
         );
         // High cirrus: long streaks that keep the last rose of the day.
         const veil = light.noise(plane.mul(vec2(0.05, 0.5)).add(vec2(drift.mul(0.4), 0.7)));
-        const cirrus = smoothstep(0.56, 0.84, veil.r.mul(0.6).add(veil.b.mul(0.4)))
-            .mul(smoothstep(0.12, 0.45, direction.y)).mul(light.uSky2.y.mul(0.36));
+        const cirrus = smoothstep(0.44, 0.78, veil.r.mul(0.6).add(veil.b.mul(0.4)))
+            .mul(smoothstep(0.12, 0.45, direction.y)).mul(light.uSky2.y.mul(0.59));
 
         let sky = light.sky(direction);
         let hidden = float(0);
@@ -187,7 +187,7 @@ export class SummerAtmosphere {
                 shape = shape.mul(0.7).add(dot(fine, octaves).mul(0.3));
             }
             const lee = dot(light.noise(at.add(toSun.mul(0.05))), octaves);
-            const line = float(0.74).sub(amount.mul(0.44));
+            const line = float(0.682).sub(amount.mul(0.406)).add(light.uBreak.x.mul(0.014));
             const field = mass.sub(line).mul(5.5).add(shape.sub(0.5).mul(2.1)).sub(lift.max(0).mul(1.5));
             const cloud = smoothstep(0.0, 0.085, field).mul(smoothstep(-0.1, 0.03, lift));
             // Deep in the cloud, on its sunward billows, or at its thin edge.
@@ -197,14 +197,15 @@ export class SummerAtmosphere {
             const rim = float(1).sub(smoothstep(0.0, 0.3, field));
             const under = float(1).sub(smoothstep(0.0, 0.5, lift));
             // The billows themselves: every hollow between two of them is a little darker.
-            const relief = shape.sub(0.5).mul(1.6).add(0.92);
+            const relief = shape.sub(0.5).mul(2.2).add(0.87);
             // Away from the sun a cloud is lit from the front: a peach body with cream billows.
             // Toward the sun it stands against the light: a shaded heart inside a burning rim.
             const lighted = mix(shade, body, sunlit.mul(0.8).add(0.2).mul(deep.mul(back).mul(0.55).oneMinus()));
             const gilded = saturate(sunlit.mul(sunlit).mul(back.mul(0.4).oneMinus()).mul(0.8)
                 .mul(deep.mul(0.4).oneMinus())
                 .add(rim.mul(back).mul(0.95)));
-            const tone = mix(mix(lighted, shade, under.mul(0.62)), gilt, gilded).mul(relief);
+            const tone = mix(mix(lighted, shade, under.mul(0.66)), gilt, gilded).mul(relief.max(0.24))
+                .add(gilt.mul(rim.pow2()).mul(sunlit).mul(back).mul(0.52));
             return { cloud, tone };
         };
         const far = cumulus(CUMULUS_ROWS[0], light.uSky.x, light.uSky.y);
@@ -226,14 +227,24 @@ export class SummerAtmosphere {
             .add(vec2(0.37, light.uTime.mul(0.0045))));
         const fan = pow(spoke.g.mul(0.78).add(spoke.b.mul(0.22)), 2.6).mul(3.6)
             .mul(exp(span.mul(-2.3))).mul(smoothstep(0.035, 0.14, span));
-        const rays = fan.mul(light.uSky2.z.mul(0.3).add(light.uSunburst.mul(1.7)))
+        const rays = fan.mul(light.uSky2.z.mul(0.46).add(light.uSunburst.mul(1.9))
+            .add(light.uBreak.x.mul(0.147)))
             .mul(hidden.mul(0.55).oneMinus());
+        // A corona in the droplets of a sun shower. The inner edge is blue,
+        // the outer rim warm. Breaks in the cloud let a fragment show at a time.
+        if (detail >= 1) {
+            const distance = span.sub(light.uBreak.y.mul(0.024).add(0.104));
+            const bands = vec3(distance.sub(0.014), distance, distance.add(0.014));
+            const bow = exp(bands.mul(bands).mul(-2800));
+            const drops = light.uAir.y.mul(0.75).add(light.uAir.x.mul(0.18));
+            sky = sky.add(bow.mul(drops).mul(hidden.mul(0.75).oneMinus()).mul(vec3(0.9, 0.74, 0.56)));
+        }
         const radius = Math.cos(THREE.MathUtils.degToRad(SUMMER_SUN_RADIUS_DEGREES));
         const disc = smoothstep(radius - 0.00009, radius + 0.00008, sunward);
-        const glare = pow(sunward, 1700).mul(0.6).add(pow(sunward, 260).mul(0.14));
+        const glare = pow(sunward, 1700).mul(0.65).add(pow(sunward, 260).mul(0.17));
         material.colorNode = sky.add(light.uSunColor.mul(disc.mul(3.4).add(glare))
             .mul(hidden.mul(0.6).oneMinus()).mul(light.uWarmth.mul(0.25).add(1)))
-            .add(light.uSunColor.mul(rays.mul(0.22)));
+            .add(light.uSunColor.mul(rays.mul(0.25)));
         const dome = new THREE.Mesh(this.own(new THREE.SphereGeometry(3200, 48, 24)), material);
         dome.name = 'SummerSky';
         // Drawn after the land and the lake (the lake's order is 2), behind them all: the depth
@@ -263,19 +274,20 @@ export class SummerAtmosphere {
             const billow = light.noise(broad).r.mul(0.6)
                 .add(light.noise(vec2(world.x.mul(0.019).sub(scroll.mul(1.6)), st.y.mul(1.2))).g.mul(0.4));
             // Thickest on the water, gone by the top of the card; no edge at either side.
-            const band = exp(st.y.mul(-3.6)).mul(smoothstep(0.6, 1, st.y).oneMinus());
+            const bank = st.y.sub(billow.sub(0.46).mul(0.32)).max(0);
+            const band = exp(bank.mul(-4.6)).mul(smoothstep(0.6, 1, st.y).oneMinus());
             const sides = smoothstep(0, 0.12, st.x).mul(smoothstep(0, 0.12, st.x.oneMinus()));
             const sun = light.sunlight({ cloud: false });
             const direction = normalize(world.sub(cameraPosition));
             const sunward = saturate(dot(direction, light.uSunDir));
             material.colorNode = light.uHazeCool.mul(1.2)
-                .add(light.uHazeWarm.mul(sun).mul(pow(sunward, 2).mul(1.2).add(0.14)))
+                .add(light.uHazeWarm.mul(sun).mul(pow(sunward, 14).mul(1.2).add(0.14)))
                 .add(light.uHazeWarm.mul(light.uWarmth).mul(0.1));
             // The weather thickens the banks when mist rises off the water, and fills their gaps.
             const risen = light.uAir.x;
             material.opacityNode = smoothstep(float(0.36).sub(risen.mul(0.2)), 0.84, billow).mul(band).mul(sides)
                 .mul(risen.mul(1.5).add(1))
-                .mul(thickness * 0.6)
+                .mul(thickness * 0.86)
                 .min(0.92);
             const mist = new THREE.Mesh(geometry, material);
             mist.position.set(0, -0.05, z);
@@ -313,21 +325,25 @@ export class SummerAtmosphere {
             cos(t.mul(0.19).add(phase.mul(1.7))).mul(0.6),
         );
         // (A glow-worm's light is a little larger than a grain of pollen.)
-        const size = mote.w.mul(0.035).add(0.022).mul(light.uSky2.w.mul(0.9).add(1));
+        // Limit the angular size near the camera. One bright core with a softer
+        // halo lets the insects glimmer over shade without turning into white discs.
+        const size = mote.w.mul(0.092).add(0.064).mul(light.uSky2.w.max(light.uBreak.z).mul(0.65).add(1))
+            .min(length(mote.xyz.sub(cameraPosition)).mul(0.022));
         material.positionNode = positionLocal.mul(size).add(mote.xyz).add(drift);
         const disc = saturate(float(1).sub(length(uv().sub(0.5)).mul(2)));
         const twinkle = sin(t.mul(mote.w.mul(2).add(1.3)).add(phase.mul(7))).mul(0.4).add(0.6);
         // In the white night the specks that drift low over the flowers are something else:
         // glow-worms, each breathing its own green-gold light slowly on and off.
-        const night = light.uSky2.w;
+        const night = light.uSky2.w.max(light.uBreak.z);
         const lamp = pow(sin(t.mul(mote.w.mul(0.5).add(0.45)).add(phase.mul(3))).mul(0.5).add(0.5), 3)
-            .mul(night).mul(smoothstep(0.62, 0.3, mote.w));
+            .mul(night).mul(smoothstep(0.3, 0.62, mote.w).oneMinus());
         material.colorNode = mix(
-            light.uSunColor.mul(0.42).add(light.uHazeWarm.mul(light.uGlow)),
-            vec3(0.75, 1.15, 0.3),
+            light.uSunColor.mul(0.62).add(light.uHazeWarm.mul(light.uGlow)),
+            vec3(1.4, 1.75, 0.38),
             saturate(lamp.mul(3)),
         );
-        material.opacityNode = disc.pow2().mul(twinkle
+        const spark = disc.pow2().mul(0.22).add(pow(disc, 8).mul(1.6));
+        material.opacityNode = spark.mul(twinkle
             .mul(light.sunlight({ cloud: false }).mul(0.9).add(light.uGlow.mul(0.3))).add(lamp.mul(1.6)));
         const motes = new THREE.InstancedMesh(this.own(new THREE.PlaneGeometry(1, 1)), material, count);
         motes.name = 'SummerPollen';

@@ -21,7 +21,7 @@ import { SUMMER_PLACES, summerGroundHeight, summerShores } from './summer-terrai
  */
 export const SUMMER_VIEWS = Object.freeze({
     landscape: Object.freeze({ fov: 50, position: [0, 2.9, 14.5], target: [0, 4, -45.5] }),
-    portrait: Object.freeze({ fov: 68, position: [0, 2.9, 15.5], target: [-11, 4.6, -44.5] }),
+    portrait: Object.freeze({ fov: 68, position: [0, 2.9, 15.5], target: [-14, 4.6, -44.5] }),
 });
 
 export function summerViewFor(aspect) {
@@ -36,10 +36,10 @@ export function summerEye(view) {
 
 /** Trees placed by hand. `tone` picks the crown colour along the species' ramp. */
 export const SUMMER_FEATURE_TREES = Object.freeze([
-    // The frame: a weeping birch on the right whose strands cross the sun, and an old
+    // The frame: a weeping birch on the right with its tips just clear of the queue, and an old
     // spruce at the left edge.
     {
-        asset: 'birch-hero', x: 8.9, z: 6, yaw: 0.2, scale: 1.18, tone: 0.62,
+        asset: 'birch-hero', x: 12.21, z: 5.96, yaw: 0.22, scale: 1.32, tone: 0.62,
     },
     {
         asset: 'spruce-hero', x: -12.8, z: 2, yaw: 2.1, scale: 1, tone: 0.34,
@@ -67,7 +67,7 @@ export const SUMMER_FEATURE_TREES = Object.freeze([
     },
     // A lone birch on the skerry.
     {
-        asset: 'birch-grove-b', x: -17.1, z: -63.3, yaw: 5.2, scale: 0.46, tone: 0.72,
+        asset: 'birch-grove-b', x: -17.1, z: -63.3, yaw: 4.65, scale: 0.62, tone: 0.72,
     },
 ]);
 

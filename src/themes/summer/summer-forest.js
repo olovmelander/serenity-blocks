@@ -22,8 +22,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 /** Foliage ramps per species, walked by `tone` from deep shade to sunlit June green. */
 const FOLIAGE_RAMPS = Object.freeze({
-    birch: [0x12300b, 0x2c6414, 0x5c9a22, 0x9cc440],
-    spruce: [0x06120a, 0x0f2810, 0x1f4016, 0x3f5c1c],
+    birch: [0x10352b, 0x266539, 0x719f37, 0xc2cb54],
+    spruce: [0x071920, 0x10352e, 0x255039, 0x577534],
 });
 const FOLIAGE_SPECIES = Object.freeze({
     birch_spray: 'birch', birch_strand: 'birch', spruce_frond: 'spruce', spruce_bough: 'spruce',
@@ -32,10 +32,10 @@ const FOLIAGE_SPECIES = Object.freeze({
 const FOLIAGE_LOOK = Object.freeze({
     // Birch leaves hang on thin stalks: they never stop trembling, and they pass a lot of light.
     birch: {
-        flutter: [0.07, 0.022], glow: [1.2, 1.5, 0.3], through: 0.8, sun: 0.3, ambient: 0.95,
+        flutter: [0.07, 0.022], glow: [1.4, 1.32, 0.43], through: 0.8, sun: 0.3, ambient: 0.95,
     },
     spruce: {
-        flutter: [0.03, 0.006], glow: [1.5, 1.2, 0.3], through: 0.9, sun: 0.62, ambient: 1.05,
+        flutter: [0.03, 0.006], glow: [1.27, 1.19, 0.63], through: 0.9, sun: 0.62, ambient: 1.05,
     },
 });
 

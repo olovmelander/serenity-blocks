@@ -22,6 +22,7 @@ import * as THREE from 'three/webgpu';
 import { SummerAtmosphere } from './summer-atmosphere.js';
 import { SummerBackdrop } from './summer-backdrop.js';
 import { summerEye, summerViewFor } from './summer-composition.js';
+import { SummerFlowerPainting } from './summer-flower-painting.js';
 import { SummerForest } from './summer-forest.js';
 import { SummerFxDirector } from './summer-fx-director.js';
 import { SummerGarlands } from './summer-garlands.js';
@@ -37,6 +38,12 @@ import { SUMMER_STAGE_DEPTH, SummerStage } from './summer-stage.js';
 import { SummerSwans } from './summer-swans.js';
 import { SummerTerrain, summerGroundHeight } from './summer-terrain.js';
 import { drainSteps } from '../shared/build-steps.js';
+
+function setCard(target, rect) {
+    if (!target) return;
+    if (rect) target.value.set(rect.x0, rect.y0, rect.x1, rect.y1);
+    else target.value.setScalar(-1);
+}
 
 export class SummerWorld {
     constructor({
@@ -157,6 +164,8 @@ export class SummerWorld {
         });
         this.group.add(this.petals.group);
         this.petals.build();
+        this.painting = new SummerFlowerPainting(tier);
+        this.petals.group.add(this.painting.mesh);
         this.lake = new SummerLake({
             light, tier, lakeMap: this.terrain.lakeMap, samples: this.samples,
         });
@@ -192,13 +201,15 @@ export class SummerWorld {
     /** The measured board card in screen fractions (y down), or null for the default. */
     setBoard(rect) {
         if (!this.stage) return;
-        this.stage.setBoard(rect);
+        const measured = this.stage.setBoard(rect);
+        setCard(this.light?.uBoard, measured ? this.stage.board : null);
         this.placeGarlands();
     }
 
     /** The measured score panel beside the board in screen fractions (y down), or null. */
     setHud(rect) {
         this.stage?.setHud(rect);
+        setCard(this.light?.uHud, this.stage?.hud);
     }
 
     /** Wind the combo's ribbons around where the board now stands. */
@@ -226,6 +237,7 @@ export class SummerWorld {
     resetEffects() {
         this.director?.reset();
         this.petals?.reset();
+        this.painting?.reset();
         this.light?.reset();
         this.lake?.reset();
         this.life?.reset();
@@ -349,10 +361,13 @@ export class SummerWorld {
         light.step(dt);
         this.atmosphere.update();
         this.petals.update(dt, env);
+        this.painting.update(frame, worn, this.director, this.garlands.warming);
         this.life.update(frame, dt, worn);
         // Every level-up that asked for its flourish sends a skein of swans up over the lake.
         if (Number.isFinite(frame?.flights)) {
-            if (this.flightsSeen !== null && frame.flights > this.flightsSeen) this.swans.takeWing();
+            if (this.flightsSeen !== null && frame.flights > this.flightsSeen) {
+                this.swans.launchAtEdge(this.camera.aspect);
+            }
             this.flightsSeen = frame.flights;
         }
         const wake = this.swans.update(time, dt, frame, worn);
@@ -360,7 +375,7 @@ export class SummerWorld {
         this.garlands.update(frame, worn);
         const rocked = this.homestead.update(time, dt, frame, worn);
         if (rocked) this.lake.ripples.add(rocked.x, rocked.z, 0.2);
-        this.lake.update(dt, frame, worn);
+        this.lake.update(dt, frame, worn, frame?.settled ? null : this.swans.leader);
     }
 
     getDiagnostics() {
@@ -383,6 +398,8 @@ export class SummerWorld {
         if (this.disposed) return;
         this.disposed = true;
         this.lake?.dispose();
+        this.painting?.dispose();
+        this.painting = null;
         this.petals?.dispose();
         this.garlands?.dispose();
         this.life?.dispose();

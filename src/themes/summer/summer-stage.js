@@ -105,6 +105,7 @@ export class SummerStage {
         this.board = {
             x0: clamp01(next.x0), x1: clamp01(next.x1), y0: clamp01(next.y0), y1: clamp01(next.y1),
         };
+        return Boolean(valid);
     }
 
     /** Accept a measured score panel in screen fractions, or forget it; ignore nonsense. */
