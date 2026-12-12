@@ -19,7 +19,7 @@ how they can recognise a move from its silhouette and where the light falls duri
 | Opening and depth | Bright clumps filled the line of sight. The far sky was evenly sprinkled and hard to separate from nearby dust. | The dark opening changes width with the region and light. Dense knots and gaps in the distant stars stay behind the moving clouds. A few closer stars twinkle. Narrow tracers accelerate in gusts among slower points. Wrapping only the head prevents a long trail breaking in flight. |
 | Colour and motion | Blue was often pale teal. The rose phase lost structure and most of the gas changed together. | Indigo shadows and cold blue highlights sit alongside hot pink dust. The dust can catch light independently as a level wave advances. The walls sway, the star pulses at uneven intervals and bursts vary in angle and direction. |
 | Event hierarchy | Short bursts often shared the same rings. A perfect clear could look like a regular four. At high speed a change of sharpness across colour channels drew an oval across the curved lanes. | Give each move its own path. Preserve the perfect clear's gold throughout the jump. Fade in lens dispersion before zoom blur so all three channels share the exposure. |
-| Board, queue and HUD | Glare behind the translucent board made busy moments compete with the falling piece. Garbage was close in value to the backing. | Limit colour and glare under the measured cards. Give ordinary solo play a navy well, ice-blue rails, a highlighted next piece and a subtle spectrum on the stats panel. Lift garbage to slate, keep the seven piece identities and soften the trails. Danger and special modes keep their own styles. |
+| Board, queue and HUD | Glare behind the translucent board made busy moments compete with the falling piece. Garbage was close in value to the backing. | Limit colour and glare under the measured cards. Give ordinary solo play a navy well, indigo rails, a highlighted next piece and a subtle spectrum on the stats panel. Lift garbage to slate, keep the seven piece identities and soften the trails. Danger and special modes keep their own styles. |
 
 ## A changing sky
 
@@ -64,7 +64,7 @@ continuous. Ambient rings follow the voyage clock across seeks.
 - The existing tiered volume pass stays at 12 to 64 samples. When the tunnel fully
   covers it, the first covered frame writes full transmission for the stars and beacons.
   The renderer reuses that texture until the sky reappears or the target resizes. In the instrumented solo
-  run it reused 96 of 97 covered frames and painted all 312 exposed frames.
+  run it reused 96 of 97 covered frames and painted all 424 exposed frames.
 - Event trails share one instanced mesh with a fixed buffer. The oldest slots are
   recycled at 112 trails on Minimal and Low, or 192 from Medium up. The CPU writes
   on launch and reset. The vertex shader advances each trail. Reduced motion removes
@@ -84,8 +84,9 @@ continuous. Ambient rings follow the voyage clock across seeks.
   pacing had occasional outliers. This is a capped smoke test. Uncapped performance,
   physical phones and live multiplayer remain unverified.
 
-The 505 tests in the 16 selected suites passed with one Vitest worker. They cover
-the theme, both shader builders, the icon manifest, lifecycle, camera, accessibility
+The 587 tests in the 19 selected suites passed with one Vitest worker. They cover
+the theme, both shader builders, the picker and passage colours, board walls,
+UI tokens, lifecycle, camera, accessibility
 and the skill mirror. The new tests exercise the trail limit, buffer reuse, replay,
 screen position, jump timing, reduced motion and render-target reuse on resize.
 Type checking, the lifecycle audit and dependency boundaries passed. The scoped
