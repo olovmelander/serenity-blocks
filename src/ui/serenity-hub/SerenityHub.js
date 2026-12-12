@@ -21,8 +21,7 @@ import {
     scrollHubScrollContainerFromWheelEvent,
 } from './hub-scroll-utils.js';
 import { csIcon } from '../components/cosmic-icons.js';
-import { DEFAULT_SETTINGS } from '../../core/constants.js';
-import { describeKey } from '../settings.js';
+import { SerenityControls, serenityPrompts } from '../serenity-mode/serenity-controls.js';
 import { hubTabKey } from './hub-tab-keys.js';
 
 /** The Hub's sections in strip order. The eyebrow follows the main menu's "Breathe · …" voice. */
@@ -53,53 +52,8 @@ const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({
 /** One keycap; `kind` 'key' or 'pad' lets the body's input class choose which one shows. */
 const keycap = (label, kind = '') => `<kbd class="sb-kbd"${kind ? ` data-${kind}` : ''}>${label}</kbd>`;
 
-/** Serenity's default bindings; the player's own (settings) are laid over them. */
-const DEFAULT_PAD_BINDINGS = Object.freeze({
-    toggleHub: 8,
-    toggleBreathing: 2,
-    randomTheme: 10,
-    toggleFullscreen: 11,
-    previousTrack: 4,
-    nextTrack: 5,
-    volumeDown: 6,
-    volumeUp: 7,
-    toggleControlHints: 3,
-    openSettings: 9,
-    previousBreathingTechnique: 12,
-    nextBreathingTechnique: 13,
-    confirmSelection: 0,
-    closeHub: 1,
-    navigateLeft: 14,
-    navigateRight: 15,
-});
-const DEFAULT_KEY_BINDINGS = Object.freeze({ ...DEFAULT_SETTINGS.serenityKeyBindings });
-/** A controller's triggers change the volume while held: one step this often. */
+/** A controller's triggers change the volume while held. */
 const PAD_VOLUME_STEP_MS = 60;
-const PAD_BUTTON_NAMES = Object.freeze({
-    0: 'A',
-    1: 'B',
-    2: 'X',
-    3: 'Y',
-    4: 'LB',
-    5: 'RB',
-    6: 'LT',
-    7: 'RT',
-    8: 'View',
-    9: '☰',
-    10: 'L3',
-    11: 'R3',
-    12: 'D-Up',
-    13: 'D-Down',
-    14: 'D-Left',
-    15: 'D-Right',
-    16: 'Home',
-});
-
-function formatKeyName(key = '') {
-    const name = String(key);
-    if (name.toLowerCase() === 'space') return 'Space';
-    return describeKey(name).text;
-}
 
 export class SerenityHub {
     constructor(serenityMode) {
@@ -375,6 +329,9 @@ export class SerenityHub {
                     <h2 id="hub-title" class="hub-title sb-sheet__title" tabindex="-1"
                         data-focus-ring="none">Serenity Hub</h2>
                 </div>
+                <button type="button" class="sb-btn sb-sheet__close hub-controls-btn" hidden
+                    aria-haspopup="dialog" aria-label="Serenity controls">${csIcon('keyboard', 18)}
+                    <span>Controls</span><kbd class="sb-kbd"></kbd></button>
                 <button type="button" class="sb-btn sb-sheet__close hub-close-btn" aria-label="Close Serenity Hub"
                     aria-keyshortcuts="Escape">
                     <span class="hub-close-btn__label">Close</span>
@@ -403,6 +360,7 @@ export class SerenityHub {
         const { signal } = this.abortController;
         const closeBtn = this.panel.querySelector('.hub-close-btn');
         closeBtn.addEventListener('click', this.closeBtnClickHandler, { signal });
+        this.panel.querySelector('.hub-controls-btn')?.addEventListener('click', () => this.toggleButtonHints(), { signal });
 
         // Prevent clicks inside panel from closing it
         this.panel.addEventListener('click', this.panelClickHandler, { signal });
@@ -880,6 +838,7 @@ export class SerenityHub {
      * @param {Object} mode - The new mode context (e.g. SerenityMode instance or hubWrapper)
      */
     setMode(mode) {
+        this.controlsCard?.close();
         this.serenityMode = mode;
         if (this.breathingTab) this.breathingTab.serenityMode = mode;
         if (this.musicTab) this.musicTab.serenityMode = mode;
@@ -893,6 +852,21 @@ export class SerenityHub {
         this.setMode(this.originalSerenityMode);
     }
 
+    updatePrompts() {
+        const help = this.panel?.querySelector?.('.hub-controls-btn');
+        if (!help) return;
+        const { button, cap } = serenityPrompts(this.serenityMode.deps);
+        help.hidden = !this.serenityMode.ui;
+        const key = help.querySelector('kbd');
+        key.textContent = cap('toggleControlHints');
+        key.hidden = !key.textContent;
+        const choose = this.panel.querySelector('.hub-footer li:nth-child(2) [data-pad]');
+        if (choose) choose.textContent = button('confirmSelection');
+        for (const back of this.panel.querySelectorAll('.hub-close-btn [data-pad], .hub-footer li:last-child [data-pad]')) {
+            back.textContent = button('closeHub');
+        }
+    }
+
     /**
    * Show the hub panel
    */
@@ -901,6 +875,7 @@ export class SerenityHub {
 
         this.clearScrollPerformanceMode();
         this.isOpen = true;
+        this.updatePrompts();
         // Where focus was, to hand it back when the Hub closes (it used to drop to the page).
         const opener = typeof document !== 'undefined' ? document.activeElement : null;
         this.returnFocus = opener && opener !== document.body && !this.panel?.contains(opener) ? opener : null;
@@ -1104,11 +1079,15 @@ export class SerenityHub {
 
             // Sukha sessions while the Hub is closed: the session screens first, then the guide;
             // with neither, A touches the world.
+            isNavigating: () => this.serenityMode?.ui?.navigating === true,
+            moveDock: (direction) => this.serenityMode?.ui?.movePad(direction),
             sessionPrimary: () => {
+                if (this.serenityMode?.ui?.choosePad()) return;
                 if (this.sessionsTab?.flowOpen) this.sessionsTab.primaryAction();
                 else if (!window.breathingIndicator?.primaryAction?.()) this.serenityMode?.touchWorld?.();
             },
             sessionBack: () => {
+                if (this.serenityMode?.ui?.backPad()) return;
                 if (this.sessionsTab?.flowOpen) this.sessionsTab.back();
                 else window.breathingIndicator?.backAction?.();
             },
@@ -1120,22 +1099,8 @@ export class SerenityHub {
 
             // Quick actions (work even when hub is closed)
             toggleBreathing: () => this.serenityMode._toggleBreathingIndicator(),
-            nextBreathingTechnique: () => {
-                if (window.breathingIndicator) {
-                    console.log('[SerenityHub] Next breathing technique');
-                    window.breathingIndicator.cycleTechnique(1);
-                } else {
-                    console.warn('[SerenityHub] Breathing indicator not available');
-                }
-            },
-            previousBreathingTechnique: () => {
-                if (window.breathingIndicator) {
-                    console.log('[SerenityHub] Previous breathing technique');
-                    window.breathingIndicator.cycleTechnique(-1);
-                } else {
-                    console.warn('[SerenityHub] Breathing indicator not available');
-                }
-            },
+            nextBreathingTechnique: () => this.serenityMode._cycleBreathingTechnique?.(1),
+            previousBreathingTechnique: () => this.serenityMode._cycleBreathingTechnique?.(-1),
             randomTheme: () => {
                 if (this.serenityMode?.ui?.randomWorld) this.serenityMode.ui.randomWorld();
                 else this.serenityMode._randomTheme();
@@ -1155,6 +1120,8 @@ export class SerenityHub {
 
             // Button hints overlay
             toggleHints: () => this.toggleButtonHints(),
+            controlsOpen: () => this.controlsCard?.root.open === true,
+            scrollControls: (delta) => this.controlsCard?.root.scrollBy(0, delta),
 
             // NOTE: START button for opening settings is handled globally by toggleSettings,
             // not here to avoid conflicts between menu navigation and Serenity Mode
@@ -1239,115 +1206,9 @@ export class SerenityHub {
         }
     }
 
-    /**
-     * Show or hide the controls overlay (/ on a keyboard, Y on a pad). It lists the
-     * player's own bindings as Keystone keycaps and steps away by itself after ten seconds.
-     */
     toggleButtonHints() {
-        const existing = document.getElementById('gamepad-hints-overlay');
-        if (existing) {
-            if (existing.classList.contains('visible')) {
-                existing.classList.remove('visible');
-                setTimeout(() => existing.remove(), 300);
-            }
-            return;
-        }
-
-        const settings = this.serenityMode.deps?.settingsManager?.get?.() || {};
-        const pad = { ...DEFAULT_PAD_BINDINGS, ...(settings.serenityGamepadBindings || {}) };
-        const keys = { ...DEFAULT_KEY_BINDINGS, ...(settings.serenityKeyBindings || {}) };
-        const padName = (action) => escapeHtml(PAD_BUTTON_NAMES[pad[action]] || `Button ${pad[action]}`);
-        const keyName = (action) => escapeHtml(formatKeyName(keys[action]));
-        const status = this.serenityMode.deps?.gamepadController?.getConnectionStatus?.();
-        const hasGamepad = Boolean(status?.controller1?.connected || status?.controller2?.connected);
-
-        const play = hasGamepad ? [
-            [[padName('navigateLeft'), padName('navigateRight')], 'Change theme'],
-            [[padName('randomTheme')], 'Random theme'],
-            [[padName('confirmSelection')], 'Touch the world'],
-            [[padName('toggleBreathing')], 'Breathing guide'],
-            [[padName('previousBreathingTechnique'), padName('nextBreathingTechnique')], 'Breathing world'],
-            [[padName('previousTrack'), padName('nextTrack')], 'Change song'],
-            [[padName('volumeDown'), padName('volumeUp')], 'Music volume'],
-            [[padName('toggleHub')], 'Open the hub (drift, rest)'],
-            [[padName('toggleFullscreen')], 'Full screen'],
-            [[padName('openSettings')], 'Settings (and back to the menu)'],
-        ] : [
-            [[keyName('previousTheme'), keyName('nextTheme')], 'Change theme'],
-            [[keyName('randomTheme')], 'Random theme'],
-            [[keyName('toggleDrift')], 'Drift between themes'],
-            [[keyName('toggleEffects')], 'Theme effects'],
-            [[keyName('toggleBreathing')], 'Breathing guide'],
-            [[keyName('cycleBreathingTechnique')], 'Next breathing world'],
-            [[keyName('volumeDown'), keyName('volumeUp')], 'Music volume'],
-            [[keyName('previousTrack'), keyName('nextTrack')], 'Change song'],
-            [[keyName('toggleMute')], 'Mute music'],
-            [[keyName('toggleHub')], 'Open the hub'],
-            [[keyName('toggleFullscreen')], 'Full screen'],
-            [[keyName('exitToMenu')], 'Back to the menu'],
-        ];
-        // In the Hub its tabs are LB / RB and Q / E whatever Serenity binds there.
-        const inHub = hasGamepad ? [
-            [[padName('navigateLeft'), padName('navigateRight')], 'Move'],
-            [[padName('confirmSelection')], 'Choose'],
-            [['LB', 'RB'], 'Switch tabs'],
-            [['R-stick'], 'Scroll'],
-            [[padName('closeHub'), padName('toggleHub')], 'Close the hub'],
-            [[padName('openSettings')], 'Settings'],
-        ] : [
-            [['Q', 'E'], 'Switch tabs'],
-            [['Tab'], 'Move between controls'],
-            [['Enter'], 'Choose'],
-            [[keyName('toggleHub'), keyName('exitToMenu')], 'Close the hub'],
-        ];
-        const capsOf = (caps) => caps.map((cap) => `<kbd class="sb-kbd hint-button">${cap}</kbd>`).join('');
-        const rows = (list) => list.map(([caps, label]) => `<li class="hint-item">
-                <span class="hint-keys">${capsOf(caps)}</span><span class="hint-label">${label}</span></li>`).join('');
-        const hideKey = hasGamepad ? padName('toggleControlHints') : keyName('toggleControlHints');
-
-        const overlay = document.createElement('div');
-        overlay.id = 'gamepad-hints-overlay';
-        // .serenity-hub: a click on the overlay is not a click on the game (SerenityMode).
-        overlay.className = 'gamepad-hints serenity-hub visible';
-        overlay.setAttribute('role', 'region');
-        overlay.setAttribute('aria-label', 'Serenity controls');
-        overlay.innerHTML = `
-            <header class="hint-head">
-                <p class="sb-eyebrow">${hasGamepad ? 'Controller' : 'Keyboard'}</p>
-                <h2 class="hint-heading">Serenity controls</h2>
-            </header>
-            <section class="hint-section">
-                <h3 class="hint-title">While you watch</h3>
-                <ul class="hint-grid">${rows(play)}</ul>
-            </section>
-            <section class="hint-section">
-                <h3 class="hint-title">With the hub open</h3>
-                <ul class="hint-grid">${rows(inHub)}</ul>
-            </section>
-            <p class="hint-footer">Press <kbd class="sb-kbd">${hideKey}</kbd> again, or anywhere, to hide</p>`;
-        // It covers the world like a title card: a press anywhere puts it away, and so does
-        // Escape (only that: it does not also leave Serenity Mode).
-        overlay.addEventListener('click', () => this.toggleButtonHints());
-        const onEscape = (event) => {
-            if (!overlay.isConnected) {
-                document.removeEventListener('keydown', onEscape, true);
-                return;
-            }
-            if (event.key !== 'Escape' || !overlay.classList.contains('visible')) return;
-            event.preventDefault();
-            event.stopImmediatePropagation();
-            document.removeEventListener('keydown', onEscape, true);
-            this.toggleButtonHints();
-        };
-        document.addEventListener('keydown', onEscape, true);
-        document.body.appendChild(overlay);
-
-        // Steps away by itself after ten seconds.
-        setTimeout(() => {
-            if (!overlay.parentNode) return;
-            overlay.classList.remove('visible');
-            setTimeout(() => overlay.remove(), 300);
-        }, 10000);
+        if (this.controlsCard?.root.open) this.controlsCard.close();
+        else this.controlsCard = new SerenityControls(this.serenityMode);
     }
 
     /**
@@ -1357,6 +1218,7 @@ export class SerenityHub {
         console.log('[SerenityHub] Starting cleanup...');
 
         // Clear timers
+        this.controlsCard?.close();
         this.cancelAutoHide();
         this.clearScrollPerformanceMode();
 

@@ -349,6 +349,7 @@ describe('cinematic loading overlay countdown', () => {
         expect(setCinematicLoadingProgress('presented')).toBeNull(); // no cover, nothing to move
         showCinematicLoadingOverlay('SERENITY');
         const overlay = document.getElementById('cinematic-loading-overlay');
+        expect(overlay.querySelector('.cinematic-loading__tagline').textContent).toBe('Watch · Breathe · Try effects');
         expect(overlay.dataset.progress).toBe(MODE_LOADING_STEPS.shown.toFixed(3));
         expect(setCinematicLoadingProgress('activated')).toBe(MODE_LOADING_STEPS.activated);
         expect(setCinematicLoadingProgress('presented')).toBe(MODE_LOADING_STEPS.activated);

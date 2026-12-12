@@ -18,10 +18,10 @@ export function renderDriftPanel() {
     return `<section class="themes-lib__drift" id="serenity-drift-panel"
             aria-labelledby="serenity-drift-title" hidden>
             <p class="sb-eyebrow themes-lib__drift-eyebrow" id="serenity-drift-title">
-                Serenity Mode · watch on its own</p>
+                Serenity Mode · While you watch</p>
             <div class="themes-lib__drift-row" role="group" aria-labelledby="serenity-drift-label">
                 <p class="themes-lib__drift-label" id="serenity-drift-label"><b>Drift</b>
-                    <small>Move between your themes by itself. With the music, each song brings its world.</small></p>
+                    <small>Change themes on a timer or follow each song to its theme.</small></p>
                 <div class="themes-lib__drift-options">${drift}</div>
             </div>
             <div class="themes-lib__drift-row" role="group" aria-labelledby="serenity-rest-label">

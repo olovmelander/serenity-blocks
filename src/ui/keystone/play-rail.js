@@ -109,7 +109,9 @@ function describe(id, modeId) {
     const serenity = modeId === 'serenity';
     if (id === SETTINGS_ID) {
         // Serenity gives Escape to "back to the menu"; Start opens Settings in every mode.
-        return { text: 'Settings', keys: (serenity ? '' : keycap('Esc', 'key')) + keycap('&#9776;', 'pad') };
+        const settingsKey = serenity ? currentSettings().serenityGamepadBindings?.openSettings : 9;
+        const pad = PAD_NAMES[settingsKey] || '&#9776;';
+        return { text: 'Settings', keys: (serenity ? '' : keycap('Esc', 'key')) + keycap(pad, 'pad') };
     }
     if (id === HUB_ID) {
         return { text: 'Serenity Hub', keys: keycap(keyName(hubKey()), 'key') + hubPadKeycap(modeId) };
@@ -212,6 +214,7 @@ function trayIsSeen() {
 function peekForNewcomers() {
     const modeId = currentModeId();
     if (!rail || !modeId || peekTimer) return;
+    if (modeId === 'serenity' && window.matchMedia?.('(max-width: 640px)').matches) return;
     if (window.matchMedia?.('(hover: none) and (pointer: coarse)').matches) return;
     let tries = 0;
     const attempt = () => {

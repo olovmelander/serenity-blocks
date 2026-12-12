@@ -20,7 +20,7 @@ export class SerenityRestVeil {
         root.style.setProperty('--rest-fade', `${REST_FADE_MS}ms`);
         const note = document.createElement('p');
         note.className = 'serenity-rest-veil__note';
-        note.textContent = 'Resting · move or press any key to come back';
+        note.textContent = 'Resting · Tap, move the mouse or press any key or button to return';
         root.appendChild(note);
         this.host.appendChild(root);
         this.root = root;

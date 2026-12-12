@@ -2232,7 +2232,8 @@ export class GamepadController {
         // The Hub owns every button while visible, including Start. Route it
         // before the global Settings shortcut so Settings cannot open beneath
         // a theme card confirmation.
-        if (hubIsOpen) {
+        if (hubIsOpen || (this.serenityShortcutsLive() && (this.serenityModeCallbacks.controlsOpen?.()
+            || this.serenityModeCallbacks.isResting?.() || this._serenityHeldAfterWake))) {
             this.processSerenityModeInput(gamepad, slot);
             return;
         }
@@ -2930,6 +2931,17 @@ export class GamepadController {
         // Resting (Serenity's rest timer has dimmed the screen): any button only wakes it, and
         // nothing else acts until every button is let go.
         const anyPressed = Array.from(gamepad.buttons || []).some((button) => button?.pressed);
+        if (callbacks.controlsOpen?.()) {
+            const close = rawActive('closeHub') || rawActive('confirmSelection') || rawActive('toggleControlHints');
+            if (close && !prevState.serenityCardClose && !prevState.serenityToggleControlHints) callbacks.toggleHints?.();
+            prevState.serenityCardClose = close;
+            prevState.serenityToggleControlHints = rawActive('toggleControlHints');
+            const scroll = this.stickAxisValue(gamepad, AXIS_MAP.RIGHT_STICK_Y);
+            if (scroll) callbacks.scrollControls?.(scroll * MENU_SCROLL_PX);
+            this._serenityHeldAfterWake = true;
+            return;
+        }
+        prevState.serenityCardClose = false;
         if (callbacks.isResting?.()) {
             if (anyPressed && !prevState.serenityRestWake) callbacks.wakeFromRest?.();
             prevState.serenityRestWake = anyPressed;
@@ -3000,8 +3012,11 @@ export class GamepadController {
             ['right', buttonActive('navigateRight') || this.isAxisPositive(gamepad, AXIS_MAP.LEFT_STICK_X)],
         ];
 
-        // D-pad up and down with the Hub closed: the breathing technique.
-        if (hubOpen) {
+        // The left stick reaches the dock without taking the D-pad's world shortcuts away.
+        // Once inside, either moves focus. Latch the same directions in both states so a
+        // press that leaves a surface cannot also change the world behind it.
+        const navigating = !hubOpen && callbacks.isNavigating?.();
+        if (hubOpen || navigating) {
             prevState.serenityPreviousBreathingTechnique = buttonActive('previousBreathingTechnique');
             prevState.serenityNextBreathingTechnique = buttonActive('nextBreathingTechnique');
         } else {
@@ -3083,16 +3098,22 @@ export class GamepadController {
             });
             // The D-pad's left and right change the theme (or, in a practice, its world).
             onButtonPress('navigateLeft', 'serenityWorldLeft', () => {
-                callbacks.stepWorld?.(-1);
+                if (!navigating) callbacks.stepWorld?.(-1);
             });
             onButtonPress('navigateRight', 'serenityWorldRight', () => {
-                callbacks.stepWorld?.(1);
+                if (!navigating) callbacks.stepWorld?.(1);
             });
             prevState.serenityConfirmSelection = buttonActive('confirmSelection');
             prevState.serenityCloseHub = buttonActive('closeHub');
             prevState.serenityHubStart = buttonActive('openSettings');
-            // A direction held as the Hub opens waits for its release there.
-            for (const [direction, pressed] of directions) prevState[`serenityHub_${direction}`] = pressed;
+            for (const [direction, pressed] of directions) {
+                const stateKey = `serenityHub_${direction}`;
+                const stick = direction === 'up' || direction === 'down' ? AXIS_MAP.LEFT_STICK_Y : AXIS_MAP.LEFT_STICK_X;
+                if (pressed && !prevState[stateKey] && (navigating || this.stickAxisValue(gamepad, stick))) {
+                    callbacks.moveDock?.(direction);
+                }
+                prevState[stateKey] = pressed;
+            }
             if (this.hubRepeat[slot] && Object.keys(this.hubRepeat[slot]).length) this.hubRepeat[slot] = {};
         }
     }

@@ -6,6 +6,8 @@ vi.mock('../../src/themes/base-theme.js', () => ({ setGlobalRenderScale: vi.fn()
 vi.mock('../../src/ui/serenity-hub/SerenityHub.js', () => ({ SerenityHub: class {} }));
 
 import { SerenityMode } from '../../src/core/game-modes/SerenityMode.js';
+import { controlSections, serenityPrompts } from '../../src/ui/serenity-mode/serenity-controls.js';
+import { SerenityModeUi } from '../../src/ui/serenity-mode/serenity-mode-ui.js';
 import { GamepadController } from '../../src/ui/gamepad-controller.js';
 
 /**
@@ -194,6 +196,68 @@ describe('Serenity on a controller', () => {
         return { controller, callbacks, gamepad };
     }
 
+    it('enters with the stick, then gives the dock the D-pad until it releases focus', () => {
+        const { controller, callbacks, gamepad } = setup();
+        const poll = () => controller.processGamepadInput(gamepad, 0);
+        callbacks.moveDock = vi.fn();
+        callbacks.nextBreathingTechnique = vi.fn();
+        gamepad.axes[0] = 0.9;
+        poll();
+        poll();
+        callbacks.isNavigating = () => true;
+        gamepad.axes[0] = 0;
+        poll();
+        gamepad.buttons[13].pressed = true;
+        poll();
+        gamepad.buttons[13].pressed = false;
+        gamepad.buttons[14].pressed = true;
+        poll();
+        callbacks.isNavigating = () => false;
+        poll();
+        expect(callbacks.moveDock.mock.calls).toEqual([['right'], ['down'], ['left']]);
+        expect(callbacks.stepWorld).not.toHaveBeenCalled();
+        expect(callbacks.nextBreathingTechnique).not.toHaveBeenCalled();
+    });
+
+    it('keeps Start, View and X behind the controls card and consumes a held Back', () => {
+        const { controller, callbacks, gamepad } = setup();
+        const poll = () => controller.processGamepadInput(gamepad, 0);
+        controller.toggleSettings = vi.fn();
+        callbacks.toggleBreathing = vi.fn();
+        callbacks.sessionBack = vi.fn();
+        let card = false;
+        callbacks.controlsOpen = () => card;
+        callbacks.toggleHints = () => { card = !card; };
+        gamepad.buttons[3].pressed = true;
+        poll();
+        poll();
+        expect(card).toBe(true);
+        gamepad.buttons[3].pressed = false;
+        for (const index of [9, 8, 2, 1]) {
+            gamepad.buttons[index].pressed = true;
+            poll();
+            poll();
+            gamepad.buttons[index].pressed = false;
+            poll();
+        }
+        expect(card).toBe(false);
+        expect(callbacks.sessionBack).not.toHaveBeenCalled();
+        expect(callbacks.toggleHub).not.toHaveBeenCalled();
+        expect(controller.toggleSettings).not.toHaveBeenCalled();
+        expect(callbacks.toggleBreathing).not.toHaveBeenCalled();
+    });
+
+    it('uses Start only to wake a sleeping screen', () => {
+        const { controller, callbacks, gamepad } = setup({ resting: true });
+        controller.toggleSettings = vi.fn();
+        gamepad.buttons[9].pressed = true;
+        controller.processGamepadInput(gamepad, 0);
+        callbacks.isResting = () => false;
+        controller.processGamepadInput(gamepad, 0);
+        expect(callbacks.wakeFromRest).toHaveBeenCalledOnce();
+        expect(controller.toggleSettings).not.toHaveBeenCalled();
+    });
+
     it('changes the theme with the D-pad\'s left and right, once per press', () => {
         const { controller, callbacks, gamepad } = setup();
         gamepad.buttons[15].pressed = true;
@@ -220,5 +284,68 @@ describe('Serenity on a controller', () => {
         gamepad.buttons[8].pressed = true;
         controller.processGamepadInput(gamepad, 0);
         expect(callbacks.toggleHub).toHaveBeenCalledOnce();
+    });
+});
+
+describe('Serenity prompts and focus', () => {
+    it('follows the most recent input and re-reads both binding maps', () => {
+        const settings = { serenityKeyBindings: {}, serenityGamepadBindings: {} };
+        const deps = {
+            settingsManager: { get: () => settings },
+            gamepadController: {
+                getConnectionStatus: () => ({ controller1: { connected: true } }),
+                padButtonLabel: (i) => `pad-${i}`,
+            },
+        };
+        expect(serenityPrompts(deps, 'keyboard').cap('toggleEffects')).toBe('E');
+        settings.serenityKeyBindings = { toggleEffects: 'r', toggleControlHints: 'k' };
+        const keys = serenityPrompts(deps, 'keyboard');
+        expect(keys.cap('toggleControlHints')).toBe('K');
+        expect(controlSections(keys)[0][1]).toContainEqual([['R'], 'Show or hide Effects']);
+        settings.serenityGamepadBindings = { toggleBreathing: 4, confirmSelection: 3, closeHub: 0 };
+        const pad = serenityPrompts(deps, 'gamepad');
+        expect(pad.cap('toggleBreathing')).toBe('pad-4');
+        expect(controlSections(pad)[0][1][0][0]).toEqual(['L stick', 'pad-3']);
+        expect(controlSections(pad)[1][1]).toContainEqual([['pad-0'], 'End the guide']);
+        window.matchMedia = () => ({ matches: true });
+        expect(serenityPrompts(deps, 'pointer').cap('toggleBreathing')).toBe('');
+    });
+
+    it('never queues a covered tray during a practice over the theme', () => {
+        const view = new SerenityModeUi(mode);
+        guide.isActive = true;
+        guide.isOverTheme = true;
+        view.effectsTray = { open: vi.fn() };
+        const notice = { classList: { toggle: vi.fn(), add: vi.fn() } };
+        document.getElementById = () => notice;
+        vi.useFakeTimers();
+        try {
+            view.openEffects();
+            expect(view.effectsTray.open).not.toHaveBeenCalled();
+            expect(notice.textContent).toMatch(/End the guide/);
+        } finally {
+            vi.clearAllTimers();
+            vi.useRealTimers();
+        }
+    });
+
+    it('enters the dock on Tab and keeps Tab in a standalone guide', () => {
+        const view = new SerenityModeUi(mode);
+        const tile = () => ({ getClientRects: () => [1], focus: vi.fn() });
+        const breathe = tile();
+        view.bar = { dock: { querySelectorAll: () => [breathe] }, announce: vi.fn() };
+        view.activity = vi.fn();
+        document.querySelector = () => null;
+        const tab = { key: 'Tab', preventDefault: vi.fn() };
+        view.navigateKeyboard(tab);
+        expect(breathe.focus).toHaveBeenCalledOnce();
+        guide.isActive = true;
+        guide.placeButton = tile();
+        guide.endButton = tile();
+        view.navigateKeyboard(tab);
+        expect(guide.placeButton.focus).toHaveBeenCalledOnce();
+        document.activeElement = guide.placeButton;
+        view.navigateKeyboard({ ...tab, shiftKey: true });
+        expect(guide.endButton.focus).toHaveBeenCalledOnce();
     });
 });

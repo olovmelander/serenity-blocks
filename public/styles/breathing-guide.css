@@ -727,7 +727,55 @@ body.start-modal-open .breath-guide {
 
 /* Where to breathe: shown only where it can be chosen (Serenity Mode, a practice of your own). */
 .breath-guide__button--place { display: none; }
-.breath-guide.can-place:not(.is-session) .breath-guide__button--place { display: inline-flex; }
+.breath-guide__button--controls,
+.breath-guide__place-status { display: none; }
+
+.breath-guide.can-place:not(.is-session) :is(.breath-guide__button--place, .breath-guide__button--controls) {
+    display: inline-flex;
+}
+
+.breath-guide.can-place:not(.is-session) .breath-guide__place-status {
+    display: block;
+    margin: 8px 0 0;
+    font: 600 0.875rem / 1.4 var(--sb-font-text);
+    color: rgb(var(--breath-accent));
+    text-shadow: 0 1px 5px #070616;
+}
+
+.breath-guide.can-place .breath-guide__button--controls {
+    position: fixed;
+    left: max(1.6vw, 14px);
+    top: max(3vh, 16px);
+}
+
+@media (max-width: 1150px) {
+    .breath-guide.can-place .breath-guide__header { top: 84px; }
+}
+
+@media (max-width: 600px) {
+    .breath-guide.can-place .breath-guide__controls {
+        left: 8px;
+        right: 8px;
+        gap: 5px;
+        justify-content: center;
+    }
+
+    .breath-guide.can-place .breath-guide__button--controls { position: static; }
+    .breath-guide.can-place .breath-guide__button {
+        min-height: 44px;
+        padding: 0 8px;
+        letter-spacing: 0.06em;
+        font-size: 0.625rem;
+    }
+
+    .breath-guide.can-place :is(.breath-guide__button--previous, .breath-guide__button--next) {
+        font-size: 1.25rem;
+        min-width: 44px;
+    }
+
+    .breath-guide.can-place .breath-guide__header { top: 74px; }
+    .breath-guide.can-place .breath-guide__cycle { left: 50%; width: 82vw; transform: translateX(-50%); }
+}
 
 .breath-guide.is-over-theme .breath-guide__button--place {
     border-color: rgba(var(--breath-accent), 0.5);

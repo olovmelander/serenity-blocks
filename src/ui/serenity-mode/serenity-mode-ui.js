@@ -10,7 +10,8 @@
  */
 import { eventBus, EVENTS } from '../../events/event-bus.js';
 import { THEME_MUSIC_CATALOG, resolveMusicTrackKey } from '../../core/progression/theme-music-catalog.js';
-import { describeKey } from '../settings.js';
+import { serenityPrompts } from './serenity-controls.js';
+import { getInputMode } from '../keystone/input-mode.js';
 import { resolveHubThemeThumbnailUrl } from '../serenity-hub/theme-thumbnail-manifest.js';
 import { getThemeMeta } from '../../themes/theme-registry.js';
 import { CATEGORY_LABELS } from '../serenity-hub/ThemesTab.js';
@@ -28,7 +29,7 @@ import { SerenityTouch } from './serenity-touch.js';
 import { SerenityEffects } from './serenity-effects.js';
 import { SerenityEffectsTray } from './serenity-effects-tray.js';
 import {
-    hideSerenityNotice, showFirstHints, showSerenityNotice, showSongNotice, takeHintVisit,
+    hideSerenityNotice, showSerenityNotice, showSongNotice, takeHintVisit, HINT_MS,
 } from './serenity-notice.js';
 import { ScreenWakeLock } from './serenity-wake-lock.js';
 import { SerenityMediaSession } from './serenity-media-session.js';
@@ -44,8 +45,6 @@ export function songOf(trackKey) {
     const song = trackKey ? SONG_TITLES.get(resolveMusicTrackKey(trackKey)) : null;
     return song ? { title: song.name, themeId: song.themeId } : null;
 }
-
-const keycap = (key) => describeKey(key).text;
 
 export class SerenityModeUi {
     /** @param {any} mode the SerenityMode instance (its deps, hub and key bindings) */
@@ -66,7 +65,6 @@ export class SerenityModeUi {
         this.restTimer = null;
         this.listeners = [];
         this.hintTimer = null;
-        this.removeHints = null;
         this.restCoveredTheme = false;
         this.lastDriftPace = DEFAULT_DRIFT_PACE;
     }
@@ -112,6 +110,8 @@ export class SerenityModeUi {
             onStep: (direction) => this.stepWorld(direction),
             onDrift: () => this.setDrift(nextDriftOption(this.drift.pace)),
             onRest: () => this.setRest(nextRestOption(this.restTimer.minutes)),
+            onBreathe: () => this.mode._toggleBreathingIndicator(),
+            onControls: () => this.mode.serenityHub?.toggleButtonHints(),
             onEffects: () => this.toggleEffects(),
             onStopEffects: () => this.stopEffects(),
             onSkipEffects: (direction) => this.effects?.skip(direction),
@@ -159,11 +159,6 @@ export class SerenityModeUi {
             onRepeat: () => this.toggleEffectsRepeat(),
             onClose: () => this.closeEffects(),
             onStop: () => this.stopEffects(),
-            keys: {
-                effects: keycap(this.mode.keyFor('toggleEffects')),
-                previous: keycap(this.mode.keyFor('previousTheme')),
-                next: keycap(this.mode.keyFor('nextTheme')),
-            },
         });
         this.effectsTray.setRepeat(this.effects.repeat);
         this.wakeLock = new ScreenWakeLock();
@@ -200,18 +195,16 @@ export class SerenityModeUi {
                 return;
             }
             if (!this.worldVisible) return;
-            this.bar?.announce();
-            // Effects opened this early have the bottom of the screen: the keys wait for a visit.
-            const effectsBusy = this.effectsOpen || Boolean(this.effects?.touring);
-            if (!effectsBusy && takeHintVisit()) this.removeHints = showFirstHints(this.hintItems());
+            if (this.effectsOpen || this.effects?.touring || this.guide?.isActive) return;
+            if (takeHintVisit()) this.bar.wake(HINT_MS);
+            else this.bar.announce();
         }, tries === 0 ? HINT_DELAY_MS : LOADING_WAIT_MS);
     }
 
     stop() {
         if (this.hintTimer !== null) clearTimeout(this.hintTimer);
         this.hintTimer = null;
-        this.removeHints?.();
-        this.removeHints = null;
+        this.mode.serenityHub?.controlsCard?.close();
         if (this.resting) this.wakeFromRest({ quiet: true });
         this.listeners.forEach((off) => off());
         this.listeners = [];
@@ -251,9 +244,51 @@ export class SerenityModeUi {
             const song = songOf(trackKey);
             if (song && !this.worldVisible && !this.hubOpen && !this.resting) showSongNotice(song.title);
         });
+        // A wake consumes the whole gesture before a press can reach a tile or the world.
+        const wake = (event) => {
+            if (!this.resting || event.repeat) return;
+            if (event.type === 'pointermove' && event.pointerType !== 'mouse') return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            this.wakeFromRest();
+        };
+        for (const type of ['pointerdown', 'pointermove', 'keydown']) {
+            window.addEventListener(type, wake, true);
+            this.listeners.push(() => window.removeEventListener(type, wake, true));
+        }
+        on(window, 'sb:inputmode', () => this.updatePrompts());
+        on(window, 'keydown', (event) => this.navigateKeyboard(event));
         on(window, 'serenityHubVisibilityChange', () => this.syncCover());
+        on(window, 'serenityControlsRequested', () => this.mode.serenityHub?.toggleButtonHints());
         on(window, 'breathingGuideChange', () => this.syncCover());
         on(window, 'breathingPresentationChange', () => this.syncCover());
+    }
+
+    /** Tab enters the surface in front of you, never hidden menu buttons or the page behind it. */
+    navigateKeyboard(event) {
+        if (!this.mode.isRunning || this.resting || this.hubOpen || this.sessionHolds
+            || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey
+            || document.querySelector('#settings-modal.visible, #gamepad-hints-overlay[open]')) return;
+        const { bar, guide } = this;
+        if (guide?.isExternallyControlled) return;
+        if (!guide?.isActive) this.activity();
+        if (event.key !== 'Tab') return;
+        let targets;
+        if (guide?.isActive) {
+            targets = [guide.placeButton, guide.previousButton, guide.nextButton, guide.endButton, guide.helpButton];
+        } else if (this.effectsOpen) {
+            targets = [...this.effectsTray.root.querySelectorAll('button'), bar.controlsChip];
+        } else {
+            targets = [...bar.dock.querySelectorAll('button'), bar.prev, bar.next, bar.controlsChip,
+                document.getElementById('serenity-hub-icon'), document.getElementById('settings-btn-global')];
+        }
+        const buttons = targets.filter((el) => el && !el.disabled && !el.hidden && el.getClientRects().length);
+        if (!buttons.length) return;
+        event.preventDefault();
+        const index = buttons.indexOf(document.activeElement);
+        const next = index < 0 && event.shiftKey ? -1 : index + (event.shiftKey ? -1 : 1);
+        buttons[(next + buttons.length) % buttons.length].focus();
+        if (!guide?.isActive) bar.announce();
     }
 
     /** The bar steps aside, and drift waits, whenever something else has the screen. */
@@ -261,7 +296,14 @@ export class SerenityModeUi {
         if (!this.bar) return;
         const { guide } = this;
         const guideActive = Boolean(guide?.isActive);
-        this.bar.setCovered(this.hubOpen || guideActive || this.resting);
+        const wasCovered = this.bar.covered;
+        this.bar.setCovered(this.hubOpen || guideActive || this.resting || this.sessionHolds);
+        if (guideActive) this.updatePrompts();
+        if (guideActive && this.effectsOpen) this.closeEffects();
+        if (wasCovered && !this.bar.covered) {
+            this.bar.announce();
+            if (this.effectsOpen && getInputMode() !== 'pointer') this.effectsTray.focusFirst();
+        }
         // The tray steps aside with the bar, and what it was playing ends.
         const effectsCovered = this.hubOpen || guideActive || this.resting || this.sessionHolds;
         this.effectsTray?.setCovered(effectsCovered);
@@ -271,7 +313,7 @@ export class SerenityModeUi {
         // Breathing over the theme leaves the world to drift; its own world or a session covers it.
         if (guideActive && (!guide.isOverTheme || guide.isExternallyControlled)) this.drift.hold('breathing');
         else this.drift.release('breathing');
-        if (this.hubOpen || guideActive) this.removeHints?.();
+
     }
 
     /** @param {{announce?: boolean}} [options] */
@@ -301,6 +343,7 @@ export class SerenityModeUi {
             effectsOpen: this.effectsOpen,
             effectsTour: this.effectsTour,
         });
+        this.updatePrompts();
         this.effectsTray?.setTheme(themeName(shown));
         this.effectsTray?.setNote(this.effectsNote());
         if (announce) this.bar.announce();
@@ -385,6 +428,49 @@ export class SerenityModeUi {
         if (this.worldVisible && !this.guide?.isActive) this.touch?.touch();
     }
 
+    /** The controller is walking the dock or the tray. Otherwise A still touches the world. */
+    get navigating() {
+        return !this.bar?.covered && Boolean(this.effectsOpen || this.effectsTour
+            || this.bar?.dock.contains(document.activeElement));
+    }
+
+    movePad(direction) {
+        if (this.bar.covered || !this.worldVisible) return;
+        if (this.effectsOpen) {
+            this.effectsTray.moveFocus(direction);
+            return;
+        }
+        const { dock, effectsChip, stopChip } = this.bar;
+        const buttons = [...dock.querySelectorAll('button:not([hidden]):not(:disabled)')];
+        const i = buttons.indexOf(document.activeElement);
+        const delta = direction === 'left' || direction === 'up' ? -1 : 1;
+        const first = this.effectsTour ? stopChip : effectsChip;
+        const target = i < 0 ? first : buttons[(i + delta + buttons.length) % buttons.length];
+        this.bar.announce();
+        target.focus({ preventScroll: true });
+    }
+
+    choosePad() {
+        if (!this.hubOpen && this.guide?.switchPlace?.()) return true;
+        if (!this.navigating) return false;
+        const active = document.activeElement;
+        if (this.effectsOpen && !this.effectsTray.root.contains(active)) this.effectsTray.focusFirst();
+        else if (!this.effectsOpen && !this.bar.dock.contains(active)) this.bar.focusStop();
+        else active.click();
+        return true;
+    }
+
+    backPad() {
+        if (!this.navigating) return false;
+        if (this.effectsOpen) this.closeEffects();
+        else if (this.effectsTour) this.stopEffects();
+        else {
+            document.activeElement.blur();
+            this.bar.sleep();
+        }
+        return true;
+    }
+
     // ── Effects ─────────────────────────────────────────────────────────────────────────
 
     get effectsOpen() {
@@ -404,12 +490,13 @@ export class SerenityModeUi {
     /** @param {{ focus?: boolean }} [options] */
     openEffects({ focus = false } = {}) {
         if (!this.effectsTray || this.effectsOpen) return;
-        if (!this.worldVisible) {
-            showSerenityNotice('Effects play over the theme · close what covers it first');
+        if (this.guide?.isActive || !this.worldVisible) {
+            showSerenityNotice(this.guide?.isActive ? 'End the guide to try effects' : 'Return to the theme to try effects');
             return;
         }
-        this.removeHints?.();
-        this.effectsTray.open({ focus });
+
+        this.bar.announce();
+        this.effectsTray.open({ focus: focus || getInputMode() !== 'pointer' });
         this._holdForEffects();
         this.refresh();
     }
@@ -421,6 +508,10 @@ export class SerenityModeUi {
     closeEffects() {
         if (!this.effectsOpen) return false;
         this.effectsTray.close();
+        if (!this.bar.covered && getInputMode() !== 'pointer') {
+            this.bar.announce();
+            this.bar.effectsChip.focus({ preventScroll: true });
+        }
         this._holdForEffects();
         this.refresh();
         return true;
@@ -462,7 +553,7 @@ export class SerenityModeUi {
             this.stopEffects();
             return;
         }
-        const fromKeyboard = this.effectsTray?.hasKeyboardFocus() === true;
+        const fromKeyboard = getInputMode() === 'gamepad' || this.effectsTray?.hasKeyboardFocus() === true;
         this.effects.playAll();
         if (this.closeEffects()) {
             // Say where Stop went; from the keyboard, take the focus there too.
@@ -544,12 +635,13 @@ export class SerenityModeUi {
             this.restTimer.set(1);
             return;
         }
+        this.mode.serenityHub?.controlsCard?.close();
         this.resting = true;
         this.restAsleep = false;
         if (guide?.isActive) this.mode._hideBreathingIndicator?.();
         this.mode.serenityHub?.hide?.();
         this.drift.hold('rest');
-        this.removeHints?.();
+
         this.syncCover();
         const { soundManager } = this.deps;
         Promise.resolve(soundManager?.fadeMusicVolume?.(0, REST_FADE_MS)).catch(() => {});
@@ -593,7 +685,10 @@ export class SerenityModeUi {
         this.drift.release('rest');
         this.syncCover();
         this.refresh();
-        if (!quiet) showSerenityNotice('Welcome back');
+        if (!quiet) {
+            this.bar?.announce();
+            showSerenityNotice('Welcome back');
+        }
         window.dispatchEvent(new CustomEvent('serenityRestChange', { detail: this.getRestState() }));
         return true;
     }
@@ -614,8 +709,9 @@ export class SerenityModeUi {
             else settingsManager.save?.();
         }
         const percent = `Music ${Math.round(next * 100)}%`;
-        const muteKey = keycap(this.mode.keyFor('toggleMute'));
-        showSerenityNotice(soundManager.isMuted ? `${percent} · muted, ${muteKey} to listen` : percent);
+        const { controller, key } = serenityPrompts(this.deps);
+        const listen = controller ? 'Hub › Music' : key('toggleMute');
+        showSerenityNotice(soundManager.isMuted ? `${percent} · muted, ${listen} to listen` : percent);
     }
 
     /** , . (and the media keys): previous or next song. */
@@ -666,30 +762,33 @@ export class SerenityModeUi {
         showSerenityNotice(message);
     }
 
-    /** The first-visit hint line, in the input the player is using. */
-    hintItems() {
-        const pad = this.deps.gamepadController;
-        const status = pad?.getConnectionStatus?.();
-        if (status?.controller1?.connected || status?.controller2?.connected) {
-            // The player's own buttons (View opens the Hub and Y lists the rest, by default).
-            const bindings = pad.getSerenityGamepadBindings?.() || {};
-            const name = (action, fallback) => (Number.isInteger(bindings[action])
-                ? pad.padButtonLabel?.(bindings[action]) ?? fallback : fallback);
-            return [[[name('navigateLeft', '←'), name('navigateRight', '→')], 'Theme'],
-                [[name('toggleBreathing', 'X')], 'Breathe'], [[name('toggleHub', 'View')], 'Hub'],
-                [[name('confirmSelection', 'A')], 'Touch the world'],
-                [[name('toggleControlHints', 'Y')], 'All controls']];
+    breathingShortcut() {
+        return serenityPrompts(this.deps).cap('toggleBreathing');
+    }
+
+    updatePrompts() {
+        const input = getInputMode();
+        const prompts = serenityPrompts(this.deps, input);
+        const { controller, touch, button, cap } = prompts;
+        this.effectsTray?.setPrompts(prompts);
+        if (this.hubOpen) this.mode.serenityHub.updatePrompts();
+        const guide = this.guide;
+        if (guide?.isActive && !guide.isExternallyControlled) {
+            if (guide.placeCap) guide.placeCap.textContent = button('confirmSelection');
+            if (guide.endPadCap) guide.endPadCap.textContent = button('closeHub');
         }
-        if (window.matchMedia?.('(pointer: coarse)').matches) {
-            return [[[], 'Swipe sideways to change the theme'], [[], 'Tap the world to touch it']];
-        }
-        const key = (action) => keycap(this.mode.keyFor(action));
-        return [
-            [[key('previousTheme'), key('nextTheme')], 'Theme'],
-            [[key('toggleBreathing')], 'Breathe'],
-            [[key('toggleDrift')], 'Drift'],
-            [[key('toggleHub')], 'Hub'],
-            [[key('toggleControlHints')], 'All controls'],
-        ];
+        let watch = 'Just watch. Move the mouse or press Tab to bring the controls back.';
+        if (touch) watch = 'Just watch. Tap to bring the controls back.';
+        if (input === 'keyboard') watch = 'Just watch. Press Tab to bring the controls back.';
+        if (controller) watch = `Just watch. Move the left stick to choose, then press ${button('confirmSelection')}.`;
+        this.bar?.setPrompts({
+            watch,
+            breathe: cap('toggleBreathing'),
+            effects: controller ? 'L stick' : cap('toggleEffects'),
+            controls: cap('toggleControlHints'),
+            drift: controller ? '' : cap('toggleDrift'),
+            previous: this.mode.keyFor('previousTheme'),
+            next: this.mode.keyFor('nextTheme'),
+        });
     }
 }
