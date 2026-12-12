@@ -489,7 +489,7 @@
     background: linear-gradient(180deg, rgb(9 16 34 / 86%), rgb(12 16 34 / 90%) 22%, rgb(12 14 31 / 94%));
 }
 
-/* Keep the spawn area and the queue legible through the perfect clear's sheet lightning. */
+/* Keep the spawn area and queue legible when sheet lightning fills the sky. */
 :where(body:has(#pyrestorm-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) #single-player-card #phaser-game-container {
