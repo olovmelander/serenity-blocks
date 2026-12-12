@@ -116,14 +116,14 @@ export const SUN = Object.freeze({ azimuth: 27 * DEG, elevation: -4.5 * DEG });
 
 /** The ringed world: where it hangs and how large it looks (radians). */
 export const PLANET = Object.freeze({
-    azimuth: -24.5 * DEG,
-    elevation: 17.9 * DEG,
-    radius: 5.5 * DEG,
+    azimuth: -17.9 * DEG,
+    elevation: 19.35 * DEG,
+    radius: 4.65 * DEG,
     /** The rings: inner and outer edge in planet radii, how open they look, how they lean. */
     ringIn: 1.34,
     ringOut: 2.3,
     ringOpen: 0.3,
-    ringLean: -17 * DEG,
+    ringLean: -14 * DEG,
 });
 
 /** The evening star. */
@@ -469,21 +469,21 @@ export function planSpires(perSide = 9, seed = 2203) {
     const rand = mulberry32(seed);
     const out = [];
     [-1, 1].forEach((side) => {
-        const cx = side * 63;
+        const cx = side * 60;
         const cz = -96;
         for (let i = 0; i < perSide; i++) {
             const main = i === 0;
             const ring = main ? 0 : 0.35 + rand() * 0.65;
             const ang = rand() * TAU;
-            const height = main ? 27 : 6 + (1 - ring) * 15 + rand() * 5;
+            const height = main ? 26 + side * 2.2 : 6 + (1 - ring) * 15 + rand() * 5;
             out.push({
                 x: cx + Math.cos(ang) * ring * 10 + side * ring * 3,
                 z: cz + Math.sin(ang) * ring * 13,
                 height,
-                radius: (main ? 2.3 : 0.9 + rand() * 1.0) * (0.75 + height / 60),
+                radius: (main ? 2.63 : 1 + rand() * 1.14) * (0.75 + height / 60),
                 // They lean out from the foot of the stand, and a little toward the frame's edge.
                 lean: [
-                    side * (0.04 + ring * 0.1) + Math.cos(ang) * ring * 0.24 + (rand() - 0.5) * 0.08,
+                    side * (0.072 + ring * 0.085) + Math.cos(ang) * ring * 0.31 + (rand() - 0.5) * 0.08,
                     Math.sin(ang) * ring * 0.24 + (rand() - 0.5) * 0.1,
                 ],
                 side,
@@ -495,7 +495,7 @@ export function planSpires(perSide = 9, seed = 2203) {
     });
     // The small ones at the waterline, after the stands (a tier keeps the same tall crystals).
     [-1, 1].forEach((side) => {
-        const cx = side * 63;
+        const cx = side * 60;
         const cz = -96;
         const shards = Math.round(perSide * 0.9);
         for (let i = 0; i < shards; i++) {
@@ -604,13 +604,13 @@ const pal = (name, c) => Object.freeze({
 export const VESPER_PALETTES = Object.freeze([
     pal('rose-dusk', {
         zenith: 0x07041a,
-        mid: 0x2a1356,
-        horizon: 0xd24a78,
+        mid: 0x28185b,
+        horizon: 0xe15d72,
         far: 0x48297c,
         glow: 0xff8a3c,
         cloudLit: 0xff7f6a,
         cloudShade: 0x2a1a4a,
-        haze: 0x9a5a9e,
+        haze: 0xb2699d,
         range: 0x150c2e,
         deep: 0x0b0720,
         crystal: 0x8fe2ff,

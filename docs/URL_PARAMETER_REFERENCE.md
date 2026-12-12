@@ -64,7 +64,11 @@ playground `nopost`, which the theme used to forward from the page URL, and the 
 effect. Its masterpiece pass (2026-11-16) gave that effect entries of its own for `cam` (a free
 camera for close looks), `ghost` (the mock board all but invisible while its layout still counts)
 and `happen` (`happen=0` holds off the evening's own happenings), and its `parts` now also take
-`glints`, `flutter` and `meteors`. The foxes' rebuild (Winter's, then Sakura Twilight's, on one shared rig) added `foxCam`,
+`glints`, `flutter` and `meteors`. The first flight adds `brood` for the butterfly's generation,
+`ripe` for the shell's starting maturity and `eventAt` for a fixed event time. For example,
+`playground.html?effect=vesper-chrysalis&event=perfect&eventAt=20&t=25&maxFps=30`
+shows the drying pause. The additional cues are `spin`, `b2b`, `cascade`, `crown` and `over`.
+The foxes' rebuild (Winter's, then Sakura Twilight's, on one shared rig) added `foxCam`,
 `foxCamYaw`, `foxCamFov`, `foxAct` and `foxActAge` to the `winter` and `sakura-twilight` playground
 effects, and `foxWhich` to the latter; Sakura Twilight keeping one fox of its pair
 (2026-10-18) retired `foxWhich` again. Nimbus Veil's living pass (2026-11-20) gave the `nimbus-veil`

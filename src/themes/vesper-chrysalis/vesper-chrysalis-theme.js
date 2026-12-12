@@ -196,6 +196,10 @@ export default class VesperChrysalisTheme extends BaseTheme {
         const container = document.getElementById(`${this.name}-theme`);
         if (!container) throw new Error(`${LOG_PREFIX} Theme container not found.`);
 
+        // The performance is simulation data. Carry it across a live tier
+        // change or device recovery without keeping any old GPU resources.
+        const cycle = this.world?.cycle;
+        const previousTime = this.time;
         this.disposeRuntime();
         const generation = ++this.runtimeGeneration;
         const isCurrent = () => generation === this.runtimeGeneration
@@ -281,6 +285,7 @@ export default class VesperChrysalisTheme extends BaseTheme {
         this.time = this.flags.time ?? this.takeRestartTime(0);
         this.scheduleLayoutReads();
         this.world.seek(this.time);
+        if (cycle) this.world.cycle.resume(cycle, this.time - previousTime);
         // A rebuild in place in the middle of a run (a new tier while on screen, a WebGPU device
         // loss) comes back at the run's level, without the level-up's ceremony.
         if (this.level > 0) this.world.levelUp(this.level, { silent: true });

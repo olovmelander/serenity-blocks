@@ -258,8 +258,9 @@ export function createBlooms(u, plan, opts = {}) {
         // A breath of wind, and the shiver of a lily that has just been lit.
         const shiver = petalState.flash.mul(sin(u.time.mul(30.0).add(aPetal.y.mul(9.0)))).mul(0.06);
         const stir = sin(u.drift.mul(0.8).add(aPetal.y.mul(40.0))).mul(0.03).add(shiver);
-        const lean = mix(aShape.x, aShape.y, open).add(stir).toVar();
-        const len = aShape.z.mul(aLily.z);
+        const lean = mix(aShape.x, aShape.y, open).add(stir)
+            .add(aPetal.y.sub(0.5).mul(0.17)).toVar();
+        const len = aShape.z.mul(aLily.z).mul(aPetal.y.mul(0.14).add(0.93));
         // The petal bows as it opens: it leans further toward its tip (the chalice only at its lip).
         const bow = lean.add(t.pow(aCurl.y).mul(open).mul(aCurl.x));
         const out = sin(bow).mul(t).mul(len);
@@ -309,7 +310,15 @@ export function createBlooms(u, plan, opts = {}) {
         const through = u.glow.mul(facing.mul(facing).mul(facing)).mul(thin).mul(0.55);
         const rim = vcBell(across.abs().sub(1.0).div(0.25)).mul(0.18);
         const edges = mix(u.shell, u.glow, 0.5).mul(rim).mul(vcSkyBase(u, vec3(0.0, 0.3, -1.0)).mul(2.0).add(0.1));
-        const petalCol = pale.add(through).add(edges).add(lit.add(ember).add(glow).mul(u.breath));
+        // Colour the throat and tip separately. The deep side of each
+        // petal stays visible even when the entire lake is lit by a clear.
+        const cup = smoothstep(0.11, 0.98, across.abs()).mul(0.67).add(0.29);
+        const stain = mix(vec3(0.38, 0.18, 0.58), paint, smoothstep(0.18, 0.93, t));
+        const tissue = mix(stain, vec3(1), vein.mul(0.65)).mul(vKind.z.mul(0.56).add(0.7));
+        const innerGlow = lit.mul(cup).mul(tissue).mul(0.72);
+        const ridge = vec3(1.38, 0.73, 0.24).mul(vein).mul(vcBell(t.sub(0.66).div(0.55)));
+        const petalCol = pale.mul(tissue).add(through.mul(cup)).add(edges.mul(1.6))
+            .add(innerGlow.add(ridge.mul(0.64)).add(ember).add(glow).mul(u.breath));
         // A stamen: a gold thread with a bead of light at its tip.
         const bead = smoothstep(0.7, 0.95, t);
         const threadCol = vec3(0.5, 0.36, 0.1).mul(sky).mul(2.0)
@@ -379,7 +388,7 @@ export function createBlooms(u, plan, opts = {}) {
         const ang = atan(q.y, q.x).add(seed.mul(6.0)).toVar();
         const notch = smoothstep(0.0, 0.16, ang.sin().abs().add(step(0.0, ang.cos())));
         // (No two leaves are quite round.)
-        const edge = sin(ang.mul(3.0).add(seed.mul(20.0))).mul(0.035).add(1.16);
+        const edge = sin(ang.mul(3.0).add(seed.mul(20.0))).mul(0.061).add(1.235);
         const leaf = float(1.0).sub(smoothstep(edge, edge.add(0.08), d)).mul(mix(float(1.0), notch, smoothstep(0.25, 0.5, d)))
             .toVar();
         // Veins: ridges every so many degrees, fading toward the stem and the rim.
@@ -412,13 +421,14 @@ export function createBlooms(u, plan, opts = {}) {
         const dew = u.glow.mul(0.6).add(vec3(0.5, 0.5, 0.55)).mul(bead.mul(wink)).mul(1.5)
             .mul(u.breath.mul(0.5).add(0.5));
         const own = mix(mix(mix(u.wingRoot, u.glow, 0.5), u.crystal, step(0.5, aPadKindOf(vPadSeed))), u.wingMid, step(1.5, aPadKindOf(vPadSeed)));
-        const leafCol = green.add(mirrored).add(dew)
+        const wax = vcBell(d.sub(edge).div(0.048)).mul(mix(u.glow, u.crystal, seed));
+        const leafCol = green.mul(1.34).add(mirrored.mul(0.74)).add(dew).add(wax.mul(0.24))
             .add(vPadTint.mul(vPadLevel).add(own.mul(vPadSeed.z.mul(0.3))).mul(exp(d.mul(-1.4))).mul(0.5)
                 .mul(u.breath));
         // The pool: the lantern's light lying on the water.
         const poolEdge = float(1.0).sub(smoothstep(reach.mul(0.7), reach, d));
         const pool = exp(d.mul(-0.62)).mul(0.5).add(exp(d.mul(-1.9)).mul(0.9)).mul(poolEdge);
-        const light = vPadTint.mul(vPadLevel.mul(0.42).add(vPadFlash.mul(0.5))).add(own.mul(vPadSeed.z.mul(0.1))).mul(pool).mul(u.breath);
+        const light = vPadTint.mul(vPadLevel.mul(0.31).add(vPadFlash.mul(0.5))).add(own.mul(vPadSeed.z.mul(0.1))).mul(pool).mul(u.breath);
         return vec4(mix(light, leafCol, leaf), leaf);
     })();
     pads.material = padMat;

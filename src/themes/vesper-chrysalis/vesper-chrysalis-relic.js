@@ -6,10 +6,8 @@
  * does. It mirrors the evening (the sky, the lake's lanterns from below, and a flash when it
  * turns one of the evening's lamps to the eye). It lets the eye in: the ray is bent at the facet,
  * crosses the stone, and is thrown back by the cut of the far side, so every facet holds its own
- * piece of the sky, split a little into its colours. And it shows what is inside: a light that
- * beats like a heart and the folded wings of what the chain will hatch, seen through each facet
- * from that facet's own angle, so the thing inside is broken into panes that slide against each
- * other as the stone turns.
+ * piece of the sky, split a little into its colours. The glass clears as the
+ * butterfly matures. Six hinged sections part around the folded creature.
  *
  * It is never still: it hangs by silk, so it swings a little and turns slowly on its thread; what
  * is inside stirs, and now and then twitches. A chain of clears cracks it along its facets from
@@ -47,7 +45,7 @@ import {
     max,
     min,
     mix,
-    normalWorld,
+    faceDirection,
     normalize,
     positionGeometry,
     positionWorld,
@@ -83,6 +81,8 @@ import {
     vcSkyLight,
 } from './vesper-chrysalis-tsl.js';
 import { flatVarying } from '../shared/flat-varying.js';
+
+import { bindValves } from './vesper-chrysalis-imago.js';
 
 export { STALK };
 
@@ -261,7 +261,12 @@ export function buildChrysalisGeometry(seed = 5519) {
 export function createChrysalis(u) {
     const geometry = buildChrysalisGeometry();
     const material = new THREE.MeshBasicNodeMaterial();
+    const valves = bindValves(geometry, u);
     material.name = 'VesperChrysalisShell';
+    material.positionNode = valves.position;
+    material.transparent = true;
+    material.side = THREE.DoubleSide;
+    material.depthWrite = false;
     material.fog = false;
     material.toneMapped = false;
 
@@ -276,7 +281,7 @@ export function createChrysalis(u) {
     const evening = (d) => vcEvening(u, d);
 
     material.fragmentNode = Fn(() => {
-        const Nw = normalize(normalWorld).toVar();
+        const Nw = normalize(toWorld(valves.normal)).mul(faceDirection).toVar();
         const Vw = normalize(cameraPosition.sub(positionWorld)).toVar();
         const ndv = clamp(dot(Nw, Vw), 0.0, 1.0).toVar();
         const P = vec3(vLocal).toVar();
@@ -346,53 +351,30 @@ export function createChrysalis(u) {
         const lub = exp(u.beat.x.mul(-7.0));
         const dub = exp(fract(u.beat.x.add(0.78)).mul(-9.0)).mul(0.6);
         const pulse = clamp(lub.add(dub), 0.0, 1.0).mul(0.5).add(0.5).toVar();
-        // The folded wings, on the plane through the axis that faces this ray.
-        const sideways = normalize(vec3(Tl.z, 0.0, Tl.x.negate()).add(vec3(1e-4, 0.0, 0.0)));
-        const stir = u.beat.y;
-        const fy = M.y.div(L).add(1.0).toVar();
-        const fx = dot(rel, sideways).div(R)
-            .add(sin(u.time.mul(0.9).add(fy.mul(7.0))).mul(stir.mul(0.035).add(0.012)))
-            .toVar();
-        const side = fx.abs().toVar();
-        const span = smoothstep(0.72, 0.6, fy).mul(smoothstep(0.05, 0.2, fy));
-        const breathe = sin(u.time.mul(0.55)).mul(stir.mul(0.07).add(0.03)).add(1.0);
-        const width = clamp(float(0.72).sub(fy).mul(0.95), 0.0, 0.6).add(0.05).mul(breathe);
-        const scallop = sin(fy.mul(46.0)).mul(0.03);
-        const inWing = float(1.0).sub(smoothstep(width.sub(0.05), width.add(0.05), side.add(scallop))).mul(span)
-            .mul(smoothstep(0.0, 0.05, side))
-            .toVar();
-        // Veins radiate from the root under the shoulder, light running out along them; an eye low on each.
-        const veinAngle = atan(side, float(0.72).sub(fy)).toVar();
-        const veins = vcBell(fract(veinAngle.mul(6.5)).sub(0.5).div(0.1));
-        const flow = sin(fy.mul(11.0).add(u.time.mul(1.3)).add(floor(veinAngle.mul(6.5)).mul(1.9))).mul(0.4).add(0.6);
-        const eyeD = length(vec2(side.sub(0.34), fy.sub(0.3)).mul(vec2(1.0, 1.4)));
-        const eye = vcBell(eyeD.sub(0.075).div(0.028)).mul(0.7).add(vcBell(eyeD.div(0.035)).mul(0.5));
-        const folded = mix(u.wingMid.mul(0.45), u.wingEdge, clamp(veins.mul(flow).mul(0.75).add(eye.mul(0.6)), 0.0, 1.0))
-            .mul(inWing);
-        // Its body: a spindle on the axis, segmented.
-        const spindle = vcBell(side.div(0.085)).mul(smoothstep(0.1, 0.24, fy)).mul(smoothstep(0.78, 0.6, fy))
-            .mul(sin(fy.mul(64.0)).mul(0.2).add(0.8));
-        const fedTint = mix(u.core, u.fed.rgb, u.fed.w.mul(0.75)).toVar();
+        // The wing cases really contain the skinned animal. The heart shows
+        // through a facet even before it clears enough to see the scales.
+        const ripe = u.shellPhase.x;
+        const split = u.shellPhase.y;
         const awake = u.wake.add(u.beat.z.mul(0.5)).toVar();
-        const inner = fedTint.mul(heart).mul(awake.mul(2.3).add(0.25)).mul(pulse)
-            .add(folded.mul(awake.mul(1.7).add(u.power.mul(0.9)).add(0.2)).mul(pulse.mul(0.5).add(0.5)))
-            .add(mix(fedTint, vec3(1.0, 0.95, 0.85), 0.4).mul(spindle).mul(awake.mul(1.5).add(0.15)).mul(pulse))
-            .toVar();
-
-        // ── The facet's edges: hairlines of light, and the cracks a chain opens along them ──
+        const fedTint = mix(mix(u.core, u.silk, ripe.mul(0.68)), u.fed.rgb, u.fed.w.mul(0.65));
+        const inside = float(1).sub(u.hatch.y);
+        const inner = fedTint.mul(heart).mul(awake.mul(1.45).add(0.18)).mul(pulse).mul(inside);
         const toEdge = max(min(vEdge.x, min(vEdge.y, vEdge.z)), 0.0).toVar();
         const px = fwidth(toEdge).max(1e-5);
-        const hairline = float(1.0).sub(smoothstep(px.mul(0.5), px.mul(1.7), toEdge)).toVar();
+        const hairline = float(1.0).sub(smoothstep(px.mul(0.08), px.mul(0.86), toEdge)).toVar();
         const edges = mirrored.mul(0.8).add(u.glow.mul(0.22)).add(lamps.mul(0.6)).mul(hairline)
-            .mul(0.5);
+            .mul(0.34);
         // The cracks open at the shoulder and run down (and up) as the chain grows, facet by facet.
-        const order = abs(tAt.sub(CHRYSALIS.shoulder)).mul(1.15).add(id.mul(0.22));
-        const cracked = float(1.0).sub(smoothstep(u.crack.mul(0.95), u.crack.mul(0.95).add(0.1), order))
-            .mul(step(0.01, u.crack)).toVar();
+        const turn = atan(P.x, P.z.add(0.0001));
+        const veinPath = abs(sin(turn.mul(3).add(tAt.mul(4))));
+        const order = abs(tAt.sub(CHRYSALIS.shoulder)).mul(0.83).add(id.mul(0.25)).add(veinPath.mul(0.36));
+        const fracture = max(u.crack.mul(0.7), smoothstep(0.25, 1, ripe)).mul(inside);
+        const cracked = float(1.0).sub(smoothstep(fracture.mul(0.91), fracture.mul(0.91).add(0.1), order))
+            .mul(step(0.01, fracture)).toVar();
         const molten = mix(u.core, vec3(1.0, 0.92, 0.75), 0.4)
-            .mul(exp(toEdge.mul(-20.0)).mul(cracked))
+            .mul(exp(toEdge.mul(-62.0)).mul(cracked)).mul(veinPath.mul(-0.78).add(1))
             .mul(pulse.mul(0.6).add(0.7))
-            .mul(u.power.mul(1.5).add(1.3));
+            .mul(u.power.mul(1.15).add(ripe.mul(3.2)).add(1.38));
 
         // The last light comes through the edge that faces where the sun set.
         const rim = float(1.0).sub(ndv);
@@ -401,7 +383,12 @@ export function createChrysalis(u) {
         const body = u.shell.mul(vcSkyLight(u, Nw).mul(0.5).add(0.012));
 
         // However hard it burns it keeps its colour: the light rolls off, it never clips to white.
-        const raw = inner.mul(cracked.mul(0.6).add(1.0)).add(molten).toVar();
+        const single = float(1).sub(step(1.5, u.clearBeat.y));
+        const seamAge = u.time.sub(u.clearBeat.x).mul(1.06).sub(tAt).add(sin(turn).mul(0.29));
+        const kiss = vec3(1.7, 0.94, 0.36).mul(vcBell(seamAge.div(0.105))).mul(single)
+            .mul(u.clearBeat.w)
+            .mul(hairline.add(0.2));
+        const raw = inner.mul(cracked.mul(0.6).add(1.0)).add(molten).add(kiss).toVar();
         const light = raw.div(vcMax3(raw).mul(0.3).add(1.0)).mul(u.breath);
         const gemCol = face.add(brilliance.add(light).mul(float(1.0).sub(fres))).add(body).add(through).add(edges);
 
@@ -417,13 +404,28 @@ export function createChrysalis(u) {
         const hornCol = vec3(0.018, 0.012, 0.02).add(mirrored.mul(fres).mul(0.5)).add(edges.mul(0.3));
 
         const isBead = float(1.0).sub(isStone).sub(isStalk);
-        return vec4(gemCol.mul(isStone).add(goldCol.mul(isBead)).add(hornCol.mul(isStalk)), 1.0);
+        // When empty the six cut valves burn away from their points. On the
+        // next cocoon the seams fill in behind the silk winding down from above.
+        const fill = u.shellPhase.z.mul(1.32).sub(float(1).sub(tAt).mul(0.77)).sub(id.mul(0.26));
+        const seam = vcBell(fill.sub(0.1).div(0.18)).mul(1.8);
+        const clear = clamp(ripe.mul(0.61).add(u.hatch.x.mul(0.21)).add(0.16), 0, 0.83);
+        const glass = mix(float(1).sub(clear), float(0.45), split);
+        const opacity = mix(glass, float(0.92), max(hairline.mul(cracked), fres)).mul(isStone)
+            .add(isBead).add(isStalk)
+            .mul(smoothstep(0, 0.21, fill));
+        const enamel = mix(u.silk, u.jewel, id).mul(ripe.add(0.19)).mul(0.17);
+        const polish = vcBell(tAt.sub(u.beat.x.mul(1.15)).div(0.21)).mul(u.beat.z.add(ripe).add(0.2));
+        const patina = gemCol.mul(vec3(0.74, 0.82, 1.07)).add(enamel).add(molten.mul(0.49))
+            .add(mix(u.shell, u.silk, ripe).mul(hairline).mul(polish.mul(0.44).add(0.04)));
+        const color = patina.mul(isStone).add(goldCol.mul(isBead)).add(hornCol.mul(isStalk))
+            .add(vec3(1.8, 1.12, 0.42).mul(seam));
+        return vec4(color, opacity);
     })();
 
     const shell = new THREE.Mesh(geometry, material);
     shell.name = 'VesperChrysalisShellMesh';
     shell.frustumCulled = false;
-    shell.renderOrder = 10;
+    shell.renderOrder = 49;
     shell.matrixAutoUpdate = false;
     shell.position.set(STALK[0], STALK[1], STALK[2]);
     shell.updateMatrix();
@@ -458,7 +460,8 @@ export function createChrysalis(u) {
             .mul(u.breath);
     });
     haloMat.colorNode = vec4(0.0, 0.0, 0.0, 1.0);
-    haloMat.outputNode = vec4(haloLight(), 0.0);
+    haloMat.outputNode = vec4(haloLight().mul(u.shellPhase.z).mul(u.shellPhase.w)
+        .mul(float(1).sub(u.hatch.y.mul(0.86))), 0.0);
     const halo = new THREE.Mesh(haloGeo, haloMat);
     halo.name = 'VesperChrysalisHaloMesh';
     halo.position.set(HEART[0], HEART[1], HEART[2] - 2.5);
@@ -468,7 +471,8 @@ export function createChrysalis(u) {
 
     const group = new THREE.Group();
     group.add(shell, halo);
-    const part = vcPart('VesperChrysalisRelic', geometry, material, 10, { mesh: group });
+    const part = vcPart('VesperChrysalisRelic', geometry, material, 49, { mesh: group });
+    part.open = valves.pose;
     part.shell = shell;
     part.halo = halo;
     part.facets = geometry.userData.facets;
@@ -615,7 +619,7 @@ export function createThreads(u, threads) {
         const along = normalize(s1.sub(s0).mul(u.viewport).add(vec2(1e-5, 0.0)));
         const side = vec2(along.y.negate(), along.x);
         // 1.7 px wide, whatever its distance.
-        const px = float(1.7);
+        const px = float(2.28).add(u.hatch.z.mul(1.7));
         const off = side.mul(aInfo.y).mul(px).div(u.viewport).mul(c0.w);
         return vec4(c0.xy.add(off), c0.z, c0.w);
     })();
@@ -627,14 +631,16 @@ export function createThreads(u, threads) {
         const profile = float(1.0).sub(abs(vAcross));
         // Silk: next to nothing, except where it catches the evening.
         const sheen = sin(s.mul(31.0).add(seed.mul(60.0)).add(u.drift.mul(0.35))).mul(0.5).add(0.5);
-        const silk = u.horizon.mul(0.05).add(u.glow.mul(sheen.mul(sheen).mul(sheen)).mul(0.1))
+        const silk = u.horizon.mul(0.095).add(u.glow.mul(sheen.mul(sheen).mul(sheen)).mul(0.19))
             .mul(long.mul(0.6).add(0.7));
         // Dew: beads strung along it.
         const count = mix(float(46.0), float(120.0), long);
         const at = s.mul(count);
         const bead = vcBell(fract(at).sub(0.5).div(0.2)).mul(step(0.5, vcHash11(floor(at).add(seed.mul(977.0)))));
         const wink = sin(u.time.mul(1.4).add(floor(at).mul(2.1))).mul(0.35).add(0.65);
-        const dew = mix(u.glow, vec3(1.0, 0.95, 0.9), 0.5).mul(bead.mul(wink)).mul(0.55);
+        const dew = mix(u.glow, vec3(1.0, 0.95, 0.9), 0.5).mul(bead.mul(wink)).mul(0.89);
+        const spinner = vcBell(fract(s.mul(4.5).add(u.drift.mul(1.28)).add(seed)).sub(0.5).div(0.18));
+        const draw = mix(u.silk, vec3(1.5, 1, 0.52), spinner).mul(spinner).mul(u.hatch.z);
         // A bead of the piece's colour runs down to the chrysalis and wakes the dew as it passes.
         const run = vec3(0.0).toVar();
         for (let i = 0; i < THREAD_PULSES; i++) {
@@ -649,7 +655,8 @@ export function createThreads(u, threads) {
             run.addAssign(u.pulseC[i].mul(lit).mul(live).mul(long.mul(4.6).add(2.4)));
         }
         const near = float(1.0).sub(smoothstep(0.86, 1.0, s).mul(float(1.0).sub(long)));
-        return silk.add(dew).add(run.mul(u.pulsesLive)).mul(profile).mul(near)
+        return silk.add(dew).add(draw).add(run.mul(u.pulsesLive)).mul(profile)
+            .mul(near)
             .mul(u.breath);
     });
     material.colorNode = vec4(0.0, 0.0, 0.0, 1.0);

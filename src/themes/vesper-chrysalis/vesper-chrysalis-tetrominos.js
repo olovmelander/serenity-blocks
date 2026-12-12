@@ -11,13 +11,13 @@ export const VESPER_CHRYSALIS_TETROMINOS = {
     version: 1,
 
     colors: {
-        I: '#ffd88a', // gold
-        O: '#e0629a', // magenta
-        T: '#ffb347', // amber
-        S: '#8a5cff', // violet
-        Z: '#c8f4ff', // pale cyan
-        J: '#ff7a1a', // molten amber
-        L: '#9fe8ff', // icy cyan
+        I: '#ffda68', // gold
+        O: '#ff649c', // magenta
+        T: '#50e1bf', // lagoon
+        S: '#aa84ff', // violet
+        Z: '#fff4dd', // pearl
+        J: '#ff772d', // molten amber
+        L: '#63cbff', // icy cyan
         GARBAGE: '#2a2140',
         CLEAN_GARBAGE: '#5a4a7a',
     },
@@ -25,8 +25,8 @@ export const VESPER_CHRYSALIS_TETROMINOS = {
     renderMode: 'glow',
 
     effects: {
-        glowRadius: 11,
-        glowIntensity: 0.7,
+        glowRadius: 8,
+        glowIntensity: 0.55,
         glowColor: 'auto',
 
         outline: true,
@@ -35,15 +35,15 @@ export const VESPER_CHRYSALIS_TETROMINOS = {
 
         pulse: true,
         pulseSpeed: 0.03,
-        pulseAmplitude: 0.2,
+        pulseAmplitude: 0.07,
 
         shimmer: true,
         shimmerSpeed: 0.05,
-        shimmerIntensity: 0.18,
+        shimmerIntensity: 0.12,
 
         trails: true,
         trailLength: 0.18,
-        trailOpacity: 0.32,
+        trailOpacity: 0.17,
     },
 
     rendererOverrides: {
@@ -53,8 +53,8 @@ export const VESPER_CHRYSALIS_TETROMINOS = {
             outlineWidth: 1.4,
         },
         phaser: {
-            glowRadius: 13,
-            glowIntensity: 0.74,
+            glowRadius: 9,
+            glowIntensity: 0.58,
             outlineWidth: 1.9,
         },
     },

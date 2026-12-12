@@ -88,7 +88,7 @@ export function createFlutter(u, opts = {}) {
     const rand = mulberry32(4411);
     for (let i = 0; i < n; i++) {
         const isBurst = i >= ambient;
-        data.set([rand(), rand(), isBurst ? 1 : 0, isBurst ? 0.9 + rand() * 0.8 : 1.15 + rand() * 0.95], i * 4);
+        data.set([rand(), rand(), isBurst ? 1 : 0, isBurst ? 0.9 + rand() * 0.8 : 1.33 + rand() * 1.15], i * 4);
     }
     geometry.setAttribute('aFlutter', new THREE.InstancedBufferAttribute(data, 4));
     const mesh = new THREE.InstancedMesh(geometry, null, n);
@@ -142,14 +142,18 @@ export function createFlutter(u, opts = {}) {
         // Some settle on the stone for a while, then lift off again.
         const cycle = fract(clock.mul(0.031).add(s2));
         const settles = step(fract(s.mul(5.1)), 0.4);
-        const resting = smoothstep(0.52, 0.64, cycle).mul(float(1.0).sub(smoothstep(0.88, 0.97, cycle))).mul(settles).toVar();
+        const resting = smoothstep(0.52, 0.64, cycle).mul(float(1.0).sub(smoothstep(0.88, 0.97, cycle))).mul(settles).mul(float(1).sub(u.hatch.y))
+            .mul(smoothstep(0.25, 0.62, u.shellPhase.w))
+            .toVar();
         const turn = s.mul(TAU * 3.0);
         const seat = u.relicAt.add(toWorld(vec3(
             cos(turn).mul(R * 0.86),
             fract(s.mul(13.0)).mul(0.42).add(0.22).mul(-L),
             sin(turn).mul(R * 0.76),
-        ))).toVar();
-        const pAmbient = mix(a0, seat, resting).toVar();
+        )).mul(u.shellPhase.w)).toVar();
+        const escort = smoothstep(0.5, 0.96, s).mul(u.airborne);
+        const circle = u.butterfly.xyz.add(a0.sub(heart).mul(1.38));
+        const pAmbient = mix(mix(a0, circle, escort), seat, resting).toVar();
         const headAmbient = normalize(mix(a1.sub(a0), u.relicY.add(vec3(0.0, 0.0, 0.2)), resting).add(vec3(1e-4, 0.0, 0.0))).toVar();
         // How many are about: the share of them the evening asks for.
         const shown = smoothstep(0.0, 0.07, u.flutter.x.sub(fract(s.mul(97.0)).mul(0.93)));
@@ -182,7 +186,7 @@ export function createFlutter(u, opts = {}) {
         const lift = normalize(cross(side, head)).toVar();
         const quick = mix(float(8.0), float(15.0), fract(s.mul(1.7)));
         // A butterfly's stroke: a snap down, a slower lift, and a glide now and then.
-        const stroke = sin(u.time.mul(quick).add(s.mul(40.0)));
+        const stroke = sin(u.drift.mul(quick).add(s.mul(40.0)));
         const gliding = smoothstep(0.75, 0.95, sin(u.time.mul(0.7).add(s.mul(23.0))));
         const flap = mix(stroke.mul(0.95).add(0.3), float(0.42), gliding);
         const fanning = sin(u.time.mul(1.1).add(s.mul(9.0))).mul(0.5).add(0.55);
@@ -217,12 +221,15 @@ export function createFlutter(u, opts = {}) {
         const pick = fract(s.mul(13.0));
         const tint = mix(mix(u.wingRoot, u.wingMid, smoothstep(0.0, 0.5, pick)), u.wingEdge, smoothstep(0.5, 1.0, pick)).toVar();
         const inner = float(1.0).sub(nearest).mul(0.9).add(0.25);
-        const light = tint.mul(inner.mul(float(1.0).sub(margin.mul(0.75))).add(veins.mul(0.5)))
+        const gem = vcBell(length(vec2(x.sub(0.67), y.sub(0.24))).sub(0.084).div(0.044));
+        const paint = mix(tint, u.silk, u.shellPhase.x.mul(0.58));
+        const light = paint.mul(inner.mul(float(1.0).sub(margin.mul(0.95))).add(veins.mul(0.36)))
+            .add(u.jewel.mul(gem))
             .add(mix(tint, vec3(1.0, 0.96, 0.9), 0.7).mul(dots.mul(2.2).add(body.mul(1.6))))
             .mul(shape)
             .mul(vLive)
             .mul(u.power.mul(0.6).add(1.5));
-        return vec4(light.mul(u.breath), shape.mul(vLive).mul(margin.mul(0.35).add(0.35)));
+        return vec4(light.mul(u.breath), shape.mul(vLive).mul(margin.mul(0.31).add(0.57)));
     })();
     mesh.material = material;
 

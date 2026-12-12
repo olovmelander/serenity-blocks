@@ -111,8 +111,9 @@ describe.each(TIERS)('vesper chrysalis shaders at %s', (quality) => {
         const expected = VESPER_PARTS.filter((name) => name !== 'reeds' || tier.reeds > 0);
         expect([...new Set(built.map((b) => b.part))].sort()).toEqual([...expected].sort());
         const names = built.filter((b) => b.label === 'WGSL').map((b) => b.name);
-        // The chrysalis is its shell and its halo; a lily is its petals, its pad and its aura.
+        // All the physical stages must be built, even on tiers without reflections.
         expect(names).toEqual(expect.arrayContaining([
+            'VesperChrysalisSwallowtail', 'VesperChrysalisSilk',
             'VesperChrysalisShell', 'VesperChrysalisHalo', 'VesperChrysalisPetals', 'VesperChrysalisPads',
             'VesperChrysalisAuras', 'VesperChrysalisGlints', 'VesperChrysalisFlutter', 'VesperChrysalisMeteors',
         ]));

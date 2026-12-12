@@ -47,7 +47,6 @@ import {
 import {
     GLOW_DIR,
     PLANET_DIR,
-    VESPER_DIR,
     vcPart,
     vcPow2n,
 } from './vesper-chrysalis-tsl.js';
@@ -102,14 +101,14 @@ export function createGlints(u, { relic = [], fixed = [] } = {}) {
     material.vertexNode = Fn(() => {
         const onRelic = float(1.0).sub(step(0.5, aAt.w)).toVar();
         const seed = aN.w;
-        const pW = mix(aAt.xyz, u.relicAt.add(toWorld(aAt.xyz)), onRelic).toVar();
+        const pW = mix(aAt.xyz, u.relicAt.add(toWorld(aAt.xyz).mul(u.shellPhase.w)), onRelic).toVar();
         const nW = normalize(mix(aN.xyz, toWorld(aN.xyz), onRelic)).toVar();
         const V = normalize(cameraPosition.sub(pW)).toVar();
         const R = reflect(V.negate(), nW).toVar();
         const facing = smoothstep(0.03, 0.3, dot(nW, V));
         // How nearly the facet mirrors each lamp to this eye.
         const glow = vcPow2n(clamp(dot(R, lit(GLOW_DIR)), 0.0, 1.0), 5);
-        const star = vcPow2n(clamp(dot(R, lit(VESPER_DIR)), 0.0, 1.0), 7).mul(u.heat.w.mul(0.5).add(1.0));
+        const star = vcPow2n(clamp(dot(R, u.starDir), 0.0, 1.0), 7).mul(u.heat.w.mul(0.5).add(1.0));
         const world = vcPow2n(clamp(dot(R, lit(PLANET_DIR)), 0.0, 1.0), 6);
         // A light of the facet's own, wandering the sky: what makes a standing crystal twinkle.
         const turn = u.drift.mul(0.13).add(seed.mul(6.283));
@@ -123,7 +122,8 @@ export function createGlints(u, { relic = [], fixed = [] } = {}) {
             .add(chime.mul(facing.mul(0.6).add(0.4)))
             .mul(u.breath)
             .toVar();
-        vOpen.assign(min(open, 2.4));
+        const shut = float(1).sub(u.shellPhase.y).mul(u.shellPhase.z).mul(u.shellPhase.w);
+        vOpen.assign(min(open, 2.4).mul(mix(float(1), shut, onRelic)));
         const lampTint = u.glow.mul(glow).add(vec3(1.0, 0.95, 0.88).mul(star.mul(1.7))).add(vec3(0.95, 0.85, 0.78).mul(world.mul(0.55)))
             .add(mix(u.crystal, vec3(1.0), 0.5).mul(wander))
             .add(u.chimeTint.mul(chime));

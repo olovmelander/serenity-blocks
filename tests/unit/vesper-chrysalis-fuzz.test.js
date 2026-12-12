@@ -25,6 +25,7 @@ import {
     mulberry32, swellPassTime, wingForCombo,
 } from '../../src/themes/vesper-chrysalis/vesper-chrysalis-core.js';
 import { QUALITY_NAMES } from '../../src/themes/vesper-chrysalis/vesper-chrysalis-quality.js';
+import { HATCH } from '../../src/themes/vesper-chrysalis/vesper-chrysalis-cycle.js';
 import { fallbackLayout } from '../../src/themes/vesper-chrysalis/vesper-chrysalis-composition.js';
 import { PULSE_TRAVEL } from '../../src/themes/vesper-chrysalis/vesper-chrysalis-relic.js';
 
@@ -380,7 +381,9 @@ function play(seed, { events = 2500, quality = 'Low', happenings = false } = {})
                 && at.z === STALK[2],
             () => `hung from ${at.toArray()} with a perch of ${perch.x}, ${perch.y}`,
         );
-        const heart = at.clone().addScaledVector(axes[1], -HEART_DROP);
+        const scale = u.shellPhase.value.w;
+        need(scale >= 0 && scale <= 1, () => `shell growth outside its bounds at ${scale}`);
+        const heart = at.clone().addScaledVector(axes[1], -HEART_DROP * scale);
         need(
             heart.distanceTo(u.relicHeart.value) < 1e-9,
             () => `its light at ${u.relicHeart.value.toArray()}, not ${heart.toArray()}`,
@@ -457,8 +460,17 @@ function play(seed, { events = 2500, quality = 'Low', happenings = false } = {})
         const { moulting } = world;
         const perchWas = { ...world.perch };
         const goal = { ...world.perchGoal };
+        const { born, age } = world.cycle;
         world.updateCamera(camera, sim);
         world.update(sim, camera);
+        // A birth launches a thread pulse when the valves part and a ring at
+        // full span. A stall may cross both cues or skip to the next brood.
+        const from = born === world.cycle.born ? age : -1;
+        const to = world.cycle.age;
+        if (to < HATCH.empty) {
+            if (from < HATCH.split + 0.52 && to >= HATCH.split + 0.52) written.pulses += 1;
+            if (from < HATCH.open && to >= HATCH.open) written.rings += 1;
+        }
         stats.frames += 1;
         // Moulting wings fold back at an even pace: never faster than 1 / WING_FALL of the span a second.
         need(

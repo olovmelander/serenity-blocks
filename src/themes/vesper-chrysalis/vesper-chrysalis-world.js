@@ -17,7 +17,9 @@
  *            to the chrysalis, and a swell crosses the lake from under the board, one front per
  *            line; every lily it passes lets its light go, and the light streams back to the
  *            chrysalis where it hangs.
- *   combo    the chrysalis HATCHES: for every step of the chain its wings of light unfurl
+ *   hatch    a perfect clear or a ripe shell releases a swallowtail. Its scales
+ *            fall into the lake on the way to the star. Silk spins a new shell.
+ *   combo    the preview wings of light unfurl with every step of the chain
  *            further to either side of the board — veins first, then the bands, then the eyes
  *            open — and the aurora rises. When the chain breaks the wings MOULT: they fold
  *            back from the margin over seconds, fraying, shedding scales, and a new chain
@@ -71,6 +73,7 @@ import {
     TAU,
     THREAD_PULSES,
     VESPERFIRE,
+    VESPER_DIR,
     VESPER_PALETTES,
     WING_FALL,
     WING_STEPS,
@@ -96,6 +99,10 @@ import {
     wingForCombo,
     wingPoint,
 } from './vesper-chrysalis-tsl.js';
+import { ChrysalisCycle } from './vesper-chrysalis-cycle.js';
+import { createImago } from './vesper-chrysalis-imago.js';
+import { createSilk } from './vesper-chrysalis-silk.js';
+import { Flight } from './vesper-chrysalis-flight.js';
 import { tierFor } from './vesper-chrysalis-quality.js';
 import { createMeteors, createSky } from './vesper-chrysalis-sky.js';
 import { createLake } from './vesper-chrysalis-lake.js';
@@ -357,11 +364,16 @@ export class VesperWorld {
         this._life = {};
         this._planetSun = [0, 0, 0];
         this._ringSun = [0, 0, 0];
+        this.cycle = new ChrysalisCycle();
+        this.flight = new Flight();
         this.resetState(0);
     }
 
     /** Everything the choreography remembers. */
     resetState(time) {
+        this.cycle.reset();
+        this.flight.lastDrop = -1;
+        this.flight.lastAge = -1;
         this.time = time;
         this.combo = 0;
         this.power = 0;
@@ -453,6 +465,7 @@ export class VesperWorld {
             this.u.fed.value.set(1, 0.7, 0.4, 0);
             this.u.heat.value.set(0, 0, 0, 0);
             this.u.chime.value.set(-100, 0, 0, 0);
+            this.u.clearBeat.value.set(-100, 0, 0, 0);
             this.u.gust.value.set(1, 0, -100, 0);
             this.u.whirl.value.set(0, -70, -100, 0);
             this.u.lotus.value.set(HEART[0], HEART[2] + 6, -100, 0);
@@ -504,6 +517,13 @@ export class VesperWorld {
         this.addPart('spires', createSpires(u, this.spires, { fire: !tier.lite }), true);
         if (tier.reeds > 0) this.addPart('reeds', createReeds(u, tier.reeds), true);
         this.addPart('chrysalis', createChrysalis(u), true);
+        this.imago = createImago(u, tier.wingDetail);
+        const silk = createSilk(u, tier.lite);
+        for (const part of [this.imago, silk]) {
+            part.mesh.layers.set(HERO_LAYER);
+            this.parts.chrysalis.mesh.add(part.mesh);
+            this.disposables.push(part);
+        }
         // The long threads are made fast to the two tallest crystals of each stand.
         const anchors = [];
         [-1, 1].forEach((side) => {
@@ -573,7 +593,17 @@ export class VesperWorld {
     syncPixelAngle() {
         if (!this.u) return;
         const h = Math.max(1, this.u.viewport.value.y);
-        this.u.pixelAngle.value = (2 * Math.tan((fovForAspect(this.aspect) * DEG) / 2)) / h;
+        const tangent = Math.tan((fovForAspect(this.aspect) * DEG) / 2);
+        this.u.pixelAngle.value = (2 * tangent) / h;
+        // In a narrow lens bring the star inside the right margin and into
+        // the sky above the card. The flight and the mirror use this bearing.
+        const dir = this.u.starDir.value.fromArray(VESPER_DIR);
+        const narrow = 1 - smooth(0.65, 1.24, this.aspect);
+        dir.x = Math.min(dir.x, -dir.z * this.aspect * tangent * 0.79);
+        dir.y += narrow * 0.18;
+        dir.normalize();
+        this.u.starX.value.set(-dir.z, 0, dir.x).normalize();
+        this.u.starY.value.crossVectors(this.u.starX.value, dir);
     }
 
     /**
@@ -626,6 +656,7 @@ export class VesperWorld {
         // The wings' cover too: a board that had only just come back is simply there.
         this.coverStrength = this.layoutLive ? 1 : 0;
         this.poseRelic(0);
+        if (this.imago) this.flight.update(this);
     }
 
     /**
@@ -971,9 +1002,10 @@ export class VesperWorld {
         at[1] = STALK[1] + this.perch.y;
         at[2] = STALK[2];
         const heart = this.relicHeart;
-        heart[0] = at[0] - m[4] * HEART_DROP;
-        heart[1] = at[1] - m[5] * HEART_DROP;
-        heart[2] = at[2] - m[6] * HEART_DROP;
+        const drop = HEART_DROP * this.cycle.growth;
+        heart[0] = at[0] - m[4] * drop;
+        heart[1] = at[1] - m[5] * drop;
+        heart[2] = at[2] - m[6] * drop;
         this.parts.chrysalis?.setPose?.(at, this._relicQuat, heart);
         u.relicAt.value.set(at[0], at[1], at[2]);
         u.relicX.value.set(m[0], m[1], m[2]);
@@ -986,7 +1018,7 @@ export class VesperWorld {
         mount.x = heart[0] - HEART[0];
         mount.y = heart[1] - HEART[1];
         mount.z = heart[2] - HEART[2];
-        mount.scale = this.perch.wings;
+        mount.scale = this.perch.wings * this.cycle.growth;
         u.wingMount.value.set(mount.x, mount.y, mount.z, mount.scale);
         // Its heart: slow at rest, quicker with the chain and the pace of play.
         const rate = 0.4 + this.power * 0.7 + this.heat.fever * 0.5 + this.surge * 0.3;
@@ -1166,6 +1198,7 @@ export class VesperWorld {
         this.kick = Math.max(this.kick, hardDrop ? 0.45 : 0.08);
         this.flash = Math.max(this.flash, hardDrop ? 0.08 : 0.015);
         this.gameplay.lock({ hardDrop }, this.time);
+        this.cycle.feed(this.time, hardDrop ? 0.016 : 0.012, hardDrop ? 0.73 : 0.31);
         this.counts.locks += 1;
     }
 
@@ -1314,6 +1347,13 @@ export class VesperWorld {
         const quad = n >= 4 || perfect;
         // The waves of a cascade after the first: each one deeper, hotter and wider than the last.
         const deeper = Math.max(0, Math.min(6, Math.round(Number(cascade) || 1) - 1));
+        this.cycle.feed(
+            this.time,
+            n * 0.057 + deeper * 0.035 + (twist ? 0.08 : 0) + (b2b ? 0.06 : 0),
+            0.42 + n * 0.16,
+            perfect,
+            quad || combo >= 7,
+        );
         const { level } = this.heat;
         const p = this._palette;
         let rgb;
@@ -1347,6 +1387,7 @@ export class VesperWorld {
         uniforms.swellA[slot].value.set(birth, (perfect ? 4 : n) + Math.min(3, deeper), strength, quad ? 1 : 0);
         uniforms.swellC[slot].value.set(rgb[0], rgb[1], rgb[2]);
         this.lastClear = { time: birth, lines: n };
+        uniforms.clearBeat.value.set(birth, quad ? 4 : n, deeper, this.reducedMotion ? 0.24 : 1);
         this.storm = Math.max(this.storm, Math.min(1.4, 0.3 + 0.16 * n + (quad ? 0.4 : 0) + 0.1 * deeper));
         this.queueKick(birth + 0.1, 0.2 + 0.1 * n + 0.05 * deeper);
         this.wingFlash = Math.max(this.wingFlash, 0.35 + 0.15 * n + 0.1 * deeper);
@@ -1368,6 +1409,21 @@ export class VesperWorld {
             for (let i = 0; i < blooms.count; i++) {
                 const b = blooms.plan[i];
                 const pass = birth + swellPassTime(b.x, b.z);
+                // A triple lifts pollen from the lake in the wake of the swell.
+                if (n === 3 && !perfect && i % 3 === 0) {
+                    dust?.emit({
+                        at: [b.x, b.size * 0.64, b.z],
+                        time: pass,
+                        rgb,
+                        n: Math.ceil((this.reducedMotion ? 2 : 10) * this.dustShare()),
+                        vel: [b.side * 0.75, 4.7, 0],
+                        spread: 1.65,
+                        size: 0.27,
+                        scatter: 0.35,
+                        life: [0.8, 1.6],
+                        stagger: 0.36,
+                    });
+                }
                 // What it will hold when the front reaches it: a moth still in the air has lit nothing.
                 const held = blooms.heldAt(i, pass);
                 if (held < 0.12) continue;
@@ -1532,6 +1588,7 @@ export class VesperWorld {
         if (!this.u) return;
         const t = this.time;
         this.gameplay.crown(t);
+        this.cycle.feed(t, 0, 1, true);
         const { blooms } = this;
         if (blooms) {
             for (let i = 0; i < blooms.count; i++) {
@@ -1560,6 +1617,7 @@ export class VesperWorld {
         if (!this.u) return;
         const t = this.time;
         this.gameplay.spin(t);
+        this.cycle.feed(t, 0.024, 0.85);
         this.storm = Math.max(this.storm, 0.45);
         this.beatKick = Math.max(this.beatKick, 0.4);
         this.wingFlash = Math.max(this.wingFlash, 0.35);
@@ -1604,6 +1662,7 @@ export class VesperWorld {
             // A link catches folding wings: they hold where they stand a moment.
             if (this.moulting) this.caughtUntil = this.time + CATCH_HOLD;
             this.gather.hit(0.3, this.time);
+            this.cycle.feed(this.time, Math.min(0.04, n * 0.006), 0.65, false, n >= 7);
             // Scales fly where the new band of wing is being written.
             const was = Math.max(0, this.wing);
             const next = wingForCombo(n);
@@ -1625,6 +1684,7 @@ export class VesperWorld {
             this.flash = Math.max(this.flash, 0.12);
             this.strikeRing(this.time, 0.5);
             this.gameplay.levelUp(this.time);
+            this.cycle.feed(this.time, 0.08, 0.9);
             // The evening turns in a rush: the stars wheel, a few of them fall, and a wave of
             // opening runs through the lilies as the new hour comes over the lake.
             this.wheelBase += this.wheelTurn(this.time);
@@ -1763,12 +1823,23 @@ export class VesperWorld {
         const flap = fever * FEVER_SWING * (0.5 - 0.5 * Math.cos(t * TAU * FEVER_STROKE));
         this.beat = -((0.16 + slow) + stroke + flap) * motion;
 
+        this.cycle.update(t, dt);
         this.poseRelic(dt);
+        this.flight.update(this);
+        u.sleep.value = this.sleep;
         this.runHappenings(t);
         // ── The evening's own life: what the hour asks of it, never quite still within the hour ──
         const life = lifeAt(this.hourNow(), this._life);
         const ebb = 0.5 + 0.5 * Math.sin(t * 0.043);
         const flow = 0.5 + 0.5 * Math.sin(t * 0.061 + 1.7);
+        // Long, incommensurate changes inside a single hour. The same
+        // cold front brightens the rings, stills the water and catches dew.
+        u.weather.value.set(
+            0.5 + 0.5 * Math.sin(this.drift * 0.077 + 0.27),
+            0.5 + 0.5 * Math.sin(this.drift * 0.047 - 0.49),
+            0.5 + 0.5 * Math.sin(this.drift * 0.096),
+            0.5 + 0.5 * Math.cos(this.drift * 0.034),
+        );
         this.sleep += ((this.asleep ? 1 : 0) - this.sleep) * approach(0.6, dt);
         u.flutter.value.set(
             clamp01((life.flutter * (0.7 + 0.3 * ebb) + Math.min(0.5, this.combo * 0.06) + warm * 0.2 + fever * 0.3)
@@ -1928,6 +1999,14 @@ export class VesperWorld {
         return {
             quality: this.quality,
             time: this.time,
+            cycle: {
+                age: this.cycle.age,
+                brood: this.cycle.animal.index,
+                progress: this.cycle.progress,
+                size: this.cycle.growth,
+                split: this.cycle.split,
+                shell: this.cycle.shell,
+            },
             combo: this.combo,
             power: this.power,
             surge: this.surge,
@@ -1975,6 +2054,7 @@ export class VesperWorld {
         this.dust = null;
         this.blades = null;
         this.meteors = null;
+        this.imago = null;
         this.u = null;
         this._camera = null;
     }
