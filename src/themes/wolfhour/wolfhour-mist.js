@@ -8,7 +8,7 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-    float, mix, positionGeometry, smoothstep, texture, uniform, uv, vec2, vec3,
+    float, mix, sin, positionGeometry, smoothstep, texture, uniform, uv, vec2, vec3,
 } from 'three/tsl';
 import { createWolfhourNightLight, makeWolfhourNoiseTexture } from './wolfhour-sky.js';
 
@@ -30,7 +30,7 @@ export const MIST_BANKS = Object.freeze([
     }),
     Object.freeze({
         name: 'Wolfhour massif foot mist',
-        z: -1180,
+        z: -1060,
         y: -215,
         height: 330,
         response: 0.68,
@@ -58,7 +58,7 @@ const TIERS = Object.freeze({
 
 /** The mist's colour at a bank's foot and at its moonlit top (linear, before the grade). */
 const MIST_FOOT = vec3(0.046, 0.064, 0.108);
-const MIST_TOP = vec3(0.07, 0.094, 0.15);
+const MIST_TOP = vec3(0.118, 0.215, 0.32);
 
 function createBankMaterial(bank, noiseMap, uTime, uGlow, uAir) {
     const material = new THREE.MeshBasicNodeMaterial({
@@ -82,10 +82,11 @@ function createBankMaterial(bank, noiseMap, uTime, uGlow, uAir) {
         p.y.mul(0.0058).sub(drift.mul(0.0012)),
     )).r;
     const n = broad.mul(0.64).add(wisp.mul(0.36));
-    const top = float(1).sub(smoothstep(0.22, 0.96, v.add(n.sub(0.5).mul(0.62))));
+    const lift = sin(drift.mul(0.075).add(bank.seed * 15)).mul(0.076);
+    const top = float(1).sub(smoothstep(0.26, 0.95, v.add(n.sub(0.5).mul(1.09)).add(lift)));
     const foot = smoothstep(0, 0.14, v);
     const sides = smoothstep(0, 0.07, u).mul(smoothstep(0, 0.07, float(1).sub(u)));
-    const body = n.mul(0.75).add(0.5);
+    const body = n.mul(1.15).add(0.38);
     material.opacityNode = top.mul(foot).mul(sides).mul(body).mul(bank.opacity)
         .clamp(0, 1);
     // The moon stands over the left: that side of every bank carries more of its light.

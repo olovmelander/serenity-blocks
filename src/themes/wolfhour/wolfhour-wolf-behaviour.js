@@ -316,6 +316,7 @@ function walkAlong(pose, u, at, from, to, speed) {
         facing: Math.sign(to - from),
         travel: d,
         walked: speed * (u - at),
+        path: { distance, speed, ramp: 0.45 },
         pace: glidePace(u - at, distance, speed),
         moving: true,
     });

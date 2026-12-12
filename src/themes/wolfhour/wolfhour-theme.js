@@ -67,6 +67,8 @@ import { createWolfhourSky } from './wolfhour-sky.js';
 import { WolfhourNightClock, wolfhourHourAt } from './wolfhour-hours.js';
 import { createWolfhourLandscape } from './wolfhour-landscape.js';
 import { createWolfhourMist } from './wolfhour-mist.js';
+import { fetchWinterWolf } from './wolfhour-pelt.js';
+import { createWolfhourStarlight } from './wolfhour-starlight.js';
 import { createWolfhourPack } from './wolfhour-wolves.js';
 import { createWolfhourHut } from './wolfhour-hut.js';
 import { createWolfhourSpindrift } from './wolfhour-spindrift.js';
@@ -523,6 +525,8 @@ export default class WolfhourTheme extends BaseTheme {
         this.howlVoices = null;
         this.snow = null;
         this.director = new WolfhourNightDirector();
+        this.starlight = null;
+        this.packSeed = this.flags.seed ?? 1 + Math.floor(Math.random() * 0x7ffffffe);
         this.voiceList = [];
         this.cameraMotion = 1;
         this.mountainBaseFill = null;
@@ -1461,10 +1465,11 @@ export default class WolfhourTheme extends BaseTheme {
 
         // The landscape's ranges and granite (0.15-0.2 s of main thread on a first visit) bake in a
         // worker while the renderer comes up; createAmbientScene finds them in the bake cache.
+        const coat = fetchWinterWolf();
         const baking = wolfhourLandscapeBakes(this.activeQualityLevel, LANDSCAPE_SEED);
         const rendererReady = await this.initRenderer(container, ownerGeneration);
         if (!rendererReady) return;
-        await baking;
+        const [wolfBytes] = await Promise.all([coat, baking]);
         // A stop or a newer start meanwhile owns the theme now (its cleanup took the renderer).
         if (ownerGeneration !== this.lifecycleGeneration || !this.isActive || this.cleanupComplete) return;
 
@@ -1491,7 +1496,7 @@ export default class WolfhourTheme extends BaseTheme {
         this.setupComputeSystems();
         this.enforceMRTRuntimeCompatibility();
 
-        this.createAmbientScene();
+        this.createAmbientScene(wolfBytes);
         this.setupPostProcessing();
         this.configureRendererColorPipeline();
         this.setupReactivePools();
@@ -1812,7 +1817,7 @@ export default class WolfhourTheme extends BaseTheme {
     // GPU-Driven Starfield
     // ─────────────────────────────────────────────────────────────────────────
 
-    createAmbientScene() {
+    createAmbientScene(wolfBytes = null) {
         if (!this.usesNodeMaterials) {
             this.createStarfield();
             this.createNebulaBackdrop();
@@ -1841,10 +1846,15 @@ export default class WolfhourTheme extends BaseTheme {
             nightLight,
         });
         this.wolfPack = createWolfhourPack({
+            seed: this.packSeed,
             quality: this.activeQualityLevel,
             noiseMap: this.celestialSky.noiseMap,
             nightLight,
         });
+        this.wolfPack.equip(wolfBytes);
+        this.starlight = createWolfhourStarlight(this.activeQualityLevel, nightLight);
+        this.director.light = this.starlight.hit;
+        this.scene.add(this.starlight.mesh);
         this.valleyHut = createWolfhourHut({
             quality: this.activeQualityLevel,
             noiseMap: this.celestialSky.noiseMap,
@@ -3115,6 +3125,7 @@ export default class WolfhourTheme extends BaseTheme {
         );
         this.aurora?.update(this.time, wears.aurora, wears.reach);
         this.snow?.update(this.time, wears);
+        this.starlight?.update(this.time, this.camera?.right ?? 889, this.moon, motion);
         const land = this.alpineLandscape;
         if (land?.setSweep) {
             const [first, second] = wears.sweeps;
@@ -3221,6 +3232,7 @@ export default class WolfhourTheme extends BaseTheme {
         // and the white wolf comes up onto the summit for it.
         if (heat.stage >= 3 && now >= this.nextChorusAt && this.wolfPack) {
             this.wolfPack.howl(now);
+            this.starlight?.hit('howl', now);
             this.wolfPack.summon?.(now);
             this.nextChorusAt = now + 2.2;
         }
@@ -3490,6 +3502,7 @@ export default class WolfhourTheme extends BaseTheme {
         this.enqueueReactiveToken('starBurst', { origin });
         // A ring of sparkle runs out over the snow from where the piece came down.
         if (origin) this.director.lock(this.time, { x: origin.x, y: origin.y, hardDrop });
+        else this.starlight?.hit(hardDrop ? 'drop' : 'lock', this.time, 0, -80);
 
         // A lock is the smallest thing the night answers: less than any clear (a hard drop a
         // little more). The heat of a quick hand builds in the surge, not in each lock's kick.
@@ -3591,7 +3604,10 @@ export default class WolfhourTheme extends BaseTheme {
         const payload = { origin, reactive: true };
         if (!this.escalateChain(this.comboProgressByPlayer, playerKey, comboCount, payload)) return;
         // A run of clears gets the young wolf excited: a play bow and a wagging tail.
-        if (comboCount >= 2) this.wolfPack?.excite(this.time);
+        if (comboCount >= 2) {
+            this.wolfPack?.excite(this.time);
+            this.starlight?.hit('combo', this.time, origin?.x, origin?.y, 0.8 + comboCount * 0.12);
+        }
 
         this.addEffectState({
             cosmicRiftIntensity: comboCount >= 3 ? Math.min(comboCount * 0.2, 1.0) : 0,
@@ -3874,6 +3890,7 @@ export default class WolfhourTheme extends BaseTheme {
             // The night's own answers wait unseen too: the lights, the arcs, the snow.
             this.aurora?.mesh,
             this.howlVoices?.mesh,
+            this.starlight?.mesh,
             this.snow?.group,
         ].filter(Boolean);
     }
@@ -5139,6 +5156,7 @@ export default class WolfhourTheme extends BaseTheme {
             data.trailSlot = -1;
         }
 
+        this.starlight?.hit('crash', this.time, targetX, targetY);
         data.phase = 'explosion';
         data.explosionStartTime = this.time;
         data.trail.visible = false;
@@ -5863,6 +5881,9 @@ export default class WolfhourTheme extends BaseTheme {
         this.wolfPack = null;
         this.aurora?.dispose();
         this.aurora = null;
+        this.starlight?.dispose();
+        this.starlight = null;
+        this.director.light = null;
         this.howlVoices?.dispose();
         this.howlVoices = null;
         this.snow?.dispose();

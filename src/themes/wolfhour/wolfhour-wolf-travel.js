@@ -140,6 +140,7 @@ export function follow(legs, u, x0, facing0 = -1) {
                     speed,
                     travel: d,
                     walked: local * speed,
+                    path: { distance, speed, ramp: gait.ramp },
                     pace: glidePace(local, distance, speed, gait.ramp),
                     yaw: 0,
                     pause: 0,
@@ -219,13 +220,27 @@ export function itineraryLength(/** @type {readonly Leg[]} */ legs, /** @type {n
 /* ── What a traveller does as it goes ─────────────────────────────────────────────── */
 
 /** Loping: low and stretched out, ears back, the brush streaming behind. */
-const lopeAct = () => ({
-    crouch: 1.6, head: -8, ears: 10, tailUp: 0.55, tail: 6,
+const lopeAct = (/** @type {number} */ u) => {
+    const e = smooth(u / 0.68);
+    return {
+        crouch: 1.6 * e, head: -8 * e, ears: 10 * e, tailUp: 0.55 * e, tail: 6 * e,
+    };
+};
+// Keep the stalking posture between advances and through each pause. The
+// spring into the run brings the head up first and streams the brush out.
+const stalk = Object.freeze({
+    crouch: 4.2, head: -22, ears: -8, tail: -6,
 });
-/** Flat out. */
-const runAct = () => ({
-    crouch: 2.4, head: -12, ears: 16, tailUp: 0.75, tail: 4,
-});
+const runAct = (/** @type {number} */ u) => {
+    const e = smooth(u / 0.68);
+    return {
+        crouch: stalk.crouch - 1.8 * e,
+        head: stalk.head + 10 * smooth(u / 0.43),
+        ears: stalk.ears + 24 * e,
+        tailUp: 0.75 * e,
+        tail: stalk.tail + 10 * e,
+    };
+};
 /** Flat out for the fun of it: bounding, tail high. */
 const romp = (phase = 0) => (/** @type {number} */ u) => ({
     crouch: 1.6,
@@ -236,20 +251,15 @@ const romp = (phase = 0) => (/** @type {number} */ u) => ({
     lift: Math.max(0, Math.sin(u * 4.6 + phase)) * 3.2,
 });
 /** Prowling: the body low, the head lower and level, ears forward, the tail still. */
-const prowlAct = (/** @type {number} */ u, /** @type {number} */ length) => {
-    const e = span(u, 0, length, 0.9);
-    return {
-        crouch: 4.2 * e, head: -22 * e, ears: -8 * e, tail: -6 * e,
-    };
-};
+const prowlAct = () => stalk;
 /** Frozen mid-stalk: lower still, a forepaw raised, staring. */
 const freezeAct = (/** @type {number} */ u, /** @type {number} */ length) => {
-    const e = span(u, -1, length + 1, 0.9);
+    const focus = span(u, 0, length, 0.4);
     return {
-        crouch: 4.2 * e + 1.2 * span(u, 0.2, length, 0.4),
-        head: -20 * e,
-        ears: -12 * e,
-        tail: -6 * e,
+        ...stalk,
+        crouch: stalk.crouch + 1.2 * focus,
+        head: stalk.head + 2 * focus,
+        ears: stalk.ears - 4 * focus,
         pawUp: span(u, 0.3, length - 0.1, 0.35),
     };
 };
@@ -351,8 +361,8 @@ export function visitPlan(index, ridge, forced = null) {
         let behind = 0;
         for (let i = 0; i < count; i++) {
             // Strung out in file, the gaps uneven; each keeps its own pace within a few percent.
-            if (i > 0) behind += 40 + travelHash(index * 7 + i, 31) * 22;
-            const speed = TRAVEL_GAITS.lope.speed * (1 - i * 0.012 + (travelHash(index * 7 + i, 37) - 0.5) * 0.03);
+            if (i > 0) behind += 53 + travelHash(index * 7 + i, 31) * 17;
+            const speed = TRAVEL_GAITS.lope.speed * (1 - i * 0.011 + (travelHash(index * 7 + i, 37) - 0.5) * 0.012);
             wolves.push({
                 x0: from - dir * behind,
                 facing: dir,
@@ -448,12 +458,12 @@ export function visitPlan(index, ridge, forced = null) {
  * @param {number} time
  * @param {{ left: number, right: number }} ridge
  */
-export function roversAt(time, ridge) {
+export function roversAt(time, ridge, rotation = 0) {
     const t = time - VISITS.first;
     if (!Number.isFinite(t) || t < 0) return null;
     const index = Math.floor(t / VISITS.period);
     if (index % 2 === 0) return null;
-    const plan = visitPlan(index, ridge);
+    const plan = visitPlan(index + rotation * 2, ridge);
     const u = t - index * VISITS.period;
     let any = false;
     const wolves = plan.wolves.map((wolf) => {
@@ -463,7 +473,7 @@ export function roversAt(time, ridge) {
     });
     if (!any) return null;
     return {
-        index, kind: plan.kind, dir: plan.dir, u, wolves, plan,
+        index: plan.index, kind: plan.kind, dir: plan.dir, u, wolves, plan,
     };
 }
 
@@ -556,6 +566,7 @@ const STANDING = Object.freeze({
     stride: TRAVEL_GAITS.walk.stride,
     speed: 0,
     walked: 0,
+    path: null,
     pace: 0,
     act: null,
 });
@@ -663,6 +674,7 @@ export function moonWolfAt(time, calls = []) {
         stride: up.stride,
         speed: up.speed,
         walked: up.walked,
+        path: up.path,
         pace: up.pace,
         climb,
         // Steepest far down the hidden slope, easing onto the top.

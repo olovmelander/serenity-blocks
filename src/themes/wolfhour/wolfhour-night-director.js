@@ -121,6 +121,8 @@ export function wolfhourWeatherAt(phase, time, out = {}) {
 
 export class WolfhourNightDirector {
     constructor() {
+        /** @type {((name: string, time: number, x?: number, y?: number, strength?: number) => void) | null} */
+        this.light = null;
         this.aurora = new Swell({ attack: 1.1, release: 6, ceiling: 1.5 });
         this.reach = new Swell({ attack: 1.6, release: 8, ceiling: 1 });
         this.dust = new Swell({ attack: 0.5, release: 5.5, ceiling: 1.5 });
@@ -207,6 +209,7 @@ export class WolfhourNightDirector {
     lock(time, { x = 0, y = 0, hardDrop = false } = {}) {
         if (!Number.isFinite(time)) return;
         const { ripple } = this;
+        this.light?.(hardDrop ? 'drop' : 'lock', time, x, y);
         const strength = hardDrop ? 1 : 0.6;
         const fresh = {
             at: time, x: Number.isFinite(x) ? x : 0, y: Number.isFinite(y) ? y : 0, strength,
@@ -236,6 +239,7 @@ export class WolfhourNightDirector {
     clear(time, { lines = 1, combo = 1, cascade = 1 } = {}) {
         if (!Number.isFinite(time)) return;
         const n = Math.max(1, Math.min(4, Math.round(lines)));
+        this.light?.(['', 'clear', 'double', 'triple', 'howl'][n], time, 0, this.ripple.y);
         this.sweep(time, 1, 0.72 + n * 0.12);
         if (n >= 2) this.sweep(time + 0.3, -1, 0.6 + n * 0.12, time);
         if (n === 3) {
@@ -249,6 +253,7 @@ export class WolfhourNightDirector {
         }
         const run = Math.max(0, Math.round(combo) - 2) + Math.max(0, Math.round(cascade) - 1);
         if (run > 0) {
+            this.light?.('combo', time, this.ripple.x, 0, 0.9 + run * 0.12);
             this.aurora.hit(Math.min(0.45, 0.12 * run), time);
             this.reach.hit(Math.min(0.2, 0.05 * run), time);
         }
@@ -256,12 +261,15 @@ export class WolfhourNightDirector {
 
     /** A twist: a breath of diamond dust (with lines, more). */
     twist(time, lines = 0) {
-        if (Number.isFinite(time)) this.dust.hit(lines > 0 ? 0.5 : 0.25, time);
+        if (!Number.isFinite(time)) return;
+        this.light?.('twist', time, this.ripple.x);
+        this.dust.hit(lines > 0 ? 0.5 : 0.25, time);
     }
 
     /** Back to back: the answer comes back across the valley from the right. */
     backToBack(time) {
         if (!Number.isFinite(time)) return;
+        this.light?.('b2b', time);
         this.sweep(time + 0.15, -1, 0.95, time);
         this.aurora.hit(0.38, time);
         this.reach.hit(0.12, time);
@@ -270,6 +278,8 @@ export class WolfhourNightDirector {
     /** The perfect clear: the lights over the whole sky, the air full of diamond dust. */
     perfect(time) {
         if (!Number.isFinite(time)) return;
+        this.light?.('perfect', time);
+        this.light?.('howl', time);
         this.aurora.hit(1.5, time);
         this.reach.hit(1, time);
         this.dust.hit(1.5, time);
@@ -278,6 +288,7 @@ export class WolfhourNightDirector {
     /** A level: an hour passes in a breath. */
     levelUp(time) {
         if (!Number.isFinite(time)) return;
+        this.light?.('level', time);
         this.wheel.hit(WHEEL.turn, time);
         // (The cloud's sweep counts from where the last one left it.)
         const { rush } = this;
@@ -301,6 +312,7 @@ export class WolfhourNightDirector {
     over(time) {
         if (this.rest.over || !Number.isFinite(time)) return;
         const now = this.restAt(time);
+        this.light?.('over', time);
         this.rest.over = true;
         this.rest.at = time - REST.settle * inverseSmooth(now);
     }

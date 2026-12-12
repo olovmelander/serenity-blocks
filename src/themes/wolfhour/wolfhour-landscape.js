@@ -26,8 +26,8 @@ const GLINT_COLOUR = vec3(1.1, 1.2, 1.45);
 const MOON = vec3(MOON_LIGHT.x, MOON_LIGHT.y, MOON_LIGHT.z);
 const PALETTE = Object.fromEntries(Object.entries(WOLFHOUR_PALETTE).map(([key, rgb]) => [key, vec3(...rgb)]));
 /** The valley air's colour low in the valley and high on the walls (linear, before the grade). */
-const MIST_LOW = vec3(0.052, 0.074, 0.122);
-const MIST_HIGH = vec3(0.016, 0.024, 0.046);
+const MIST_LOW = vec3(0.089, 0.146, 0.237);
+const MIST_HIGH = vec3(0.025, 0.045, 0.098);
 
 /**
  * The air at (x, y) of a range's own frame, shared by everything that fades into it: one air for
@@ -43,6 +43,19 @@ function clamp01(value) {
     return Math.min(1, Math.max(0, value));
 }
 
+// On tall screens the same rise over a much shorter run would put the
+// walkers on cliffs. Ease only the two walking ridges toward their mean
+// heights. The shader, the roots of the trees and each foot share the shift.
+export function ridgeAdjustment(range, height) {
+    if (range === 2) return -219 - height;
+    if (range === 3) return -375 - height;
+    return 0;
+}
+
+export function portraitRelief(stretch) {
+    return clamp01(1 - stretch / 0.78);
+}
+
 /** One range's mesh, from its baked arrays (shared, read-only: never written). */
 function buildRange(index, qualityScale, seed) {
     const baked = bakeRange(index, qualityScale, seed);
@@ -53,6 +66,14 @@ function buildRange(index, qualityScale, seed) {
     geometry.setAttribute('aLight', new THREE.BufferAttribute(baked.light, 2));
     geometry.setAttribute('aSurface', new THREE.BufferAttribute(baked.surface, 2));
     geometry.setAttribute('aMoonResponse', new THREE.BufferAttribute(baked.eventLight, 1));
+    // The true interpolated skyline, including serrations, is also the wolves' ground.
+    const shelf = new Float32Array((baked.positions.length / 3) * 2);
+    for (let i = 0; i < shelf.length / 2; i++) {
+        const height = baked.positions[(i % baked.crestColumns) * 3 + 1];
+        shelf[i * 2] = index >= 2 ? height - baked.positions[i * 3 + 1] : 1000;
+        shelf[i * 2 + 1] = ridgeAdjustment(index, height);
+    }
+    geometry.setAttribute('aShelf', new THREE.BufferAttribute(shelf, 2));
     geometry.userData.crestColumns = baked.crestColumns;
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
@@ -101,6 +122,9 @@ export function createWolfhourLandscape({
         depthTest: true,
         side: THREE.FrontSide,
     });
+    const uPortrait = uniform(0);
+    const shelf = attribute('aShelf', 'vec2');
+    material.positionNode = positionGeometry.add(vec3(0, shelf.y.mul(uPortrait), 0));
     const graniteUV = vec2(
         positionGeometry.x.mul(0.0019).add(positionGeometry.y.mul(0.0007)),
         positionGeometry.y.mul(0.0022),
@@ -165,7 +189,18 @@ export function createWolfhourLandscape({
                 .mul(uSparkle.mul(0.8).add(1).add(ripple.mul(1.4)));
             frost.addAssign(GLINT_COLOUR.mul(nightLight.uMoon).mul(glint));
         }
-        const ground = mix(rock, frost, snow).add(
+        // A wind-packed shelf rolls over into fractured granite. Preserve a clear
+        // silver lip at the footfalls even in the coldest shade of the foreground.
+        const below = shelf.x;
+        const bank = texture(graniteTexture, positionGeometry.xy.mul(vec2(0.00042, 0.00017))).r;
+        const roll = below.div(bank.mul(61).add(granite.r.mul(5)).add(48)).toVar();
+        const drift = float(1).sub(smoothstep(0.26, 1.55, roll)).toVar();
+        const lip = exp(below.mul(-0.15));
+        const ice = mix(vec3(0.024, 0.047, 0.091), vec3(0.089, 0.141, 0.244), drift)
+            .add(vec3(0.134, 0.19, 0.29).mul(lip)).mul(nightLight.uMoon)
+            .mul(lit.mul(0.44).add(granite.r.mul(0.31)).add(0.49))
+            .mul(sweep.mul(0.62).add(ripple.mul(0.3)).add(1));
+        const ground = mix(mix(rock, frost, snow), ice, drift).add(
             vec3(0.10, 0.13, 0.2).mul(attribute('aMoonResponse', 'float')).mul(uPulse),
         );
         return vec4(mix(ground, wolfhourAir(positionGeometry.x, positionGeometry.y, nightLight.uAir), surface.y), 1);
@@ -189,7 +224,7 @@ export function createWolfhourLandscape({
     }
     scene?.add(group);
     /** The crest (row 0) of range `index` at local x: its height and depth, interpolated. */
-    const crestPoint = (index, x) => {
+    const crestPoint = (index, x, relief = uPortrait.value) => {
         const geometry = geometries[index];
         const position = geometry.getAttribute('position');
         let lo = 0;
@@ -201,9 +236,10 @@ export function createWolfhourLandscape({
             else hi = mid;
         }
         const t = clamp01((clampedX - position.getX(lo)) / (position.getX(hi) - position.getX(lo)));
+        const height = position.getY(lo) + (position.getY(hi) - position.getY(lo)) * t;
         return {
             x: clampedX,
-            y: position.getY(lo) + (position.getY(hi) - position.getY(lo)) * t,
+            y: height + relief * ridgeAdjustment(index, height),
             z: position.getZ(lo) + (position.getZ(hi) - position.getZ(lo)) * t,
         };
     };
@@ -216,6 +252,7 @@ export function createWolfhourLandscape({
         for (const prop of props) {
             const follow = stretch ** (prop.userData.wolfhourSqueeze || 0);
             prop.scale.x = (prop.userData.wolfhourScale * follow) / stretch;
+            prop.position.y = prop.userData.wolfhourBase + prop.userData.wolfhourShift * uPortrait.value;
             prop.updateMatrix?.();
         }
     };
@@ -256,14 +293,16 @@ export function createWolfhourLandscape({
             x = 0, lift = 0, depth = 4, squeeze = 0,
         } = {}) {
             const mesh = group.children[index];
-            const crest = crestPoint(index, x);
+            const crest = crestPoint(index, x, 0);
+            object.userData.wolfhourBase = crest.y + lift;
+            object.userData.wolfhourShift = ridgeAdjustment(index, crest.y);
             object.position.set(crest.x, crest.y + lift, crest.z + depth);
             object.userData.wolfhourScale = object.scale.x;
             object.userData.wolfhourSqueeze = Math.min(1, Math.max(0, squeeze));
             mesh.add(object);
             props.push(object);
             fitProps();
-            return crest;
+            return crestPoint(index, x);
         },
         getImpactOffset(out = {}) {
             const hero = group.children[1];
@@ -311,7 +350,8 @@ export function createWolfhourLandscape({
         },
         resize(aspect = 16 / 9) {
             const safeAspect = Number.isFinite(aspect) && aspect > 0 ? aspect : 16 / 9;
-            group.scale.x = Math.max(0.28, Math.min(2.7, safeAspect / (16 / 9)));
+            group.scale.x = Math.max(0.23, Math.min(2.7, safeAspect / (16 / 9)));
+            uPortrait.value = portraitRelief(group.scale.x);
             group.updateMatrix();
             fitProps();
             // A resize can happen between camera frames: preserve each layer's current

@@ -24,7 +24,7 @@ export const MOON_LIGHT = (() => {
  */
 export const WOLFHOUR_PALETTE = Object.freeze({
     snowLit: Object.freeze([0.27, 0.33, 0.47]),
-    snowShade: Object.freeze([0.024, 0.04, 0.094]),
+    snowShade: Object.freeze([0.035, 0.064, 0.135]),
     rockLit: Object.freeze([0.06, 0.064, 0.078]),
     rockShade: Object.freeze([0.0075, 0.01, 0.018]),
 });
@@ -84,14 +84,14 @@ export const RANGES = Object.freeze([
         crest: [
             [-2400, 125], [-2050, 185], [-1640, 90], [-1330, 130],
             [-1120, 247], [-990, 268], [-930, 281], [-875, 275],
-            [-819, 292], [-766, 284], [-710, 299], [-666, 289],
-            [-618, 272], [-581, 247], [-548, 199], [-508, 169],
+            [-819, 266], [-766, 277], [-710, 317], [-666, 276],
+            [-618, 253], [-581, 203], [-548, 206], [-508, 140],
             [-467, 136], [-423, 61], [-387, 28],
             [-347, -18], [-286, -82], [-214, -130], [-125, -154],
             [-33, -177], [77, -151], [180, -110], [262, -24],
-            [332, 46], [388, 125], [449, 190], [493, 247],
-            [535, 271], [582, 284], [621, 277], [658, 305],
-            [699, 297], [744, 262], [793, 240], [849, 213], [946, 182],
+            [332, 46], [388, 105], [449, 148], [493, 200],
+            [535, 252], [582, 229], [621, 274], [658, 332],
+            [699, 280], [744, 250], [793, 269], [849, 211], [946, 182],
             [1120, 132], [1330, 48], [1600, 142], [1900, 214], [2400, 110],
         ],
     },
@@ -111,11 +111,11 @@ export const RANGES = Object.freeze([
         mistDepth: [30, 230],
         crest: [
             [-2400, -200], [-1820, -121], [-1430, -227], [-1110, -148],
-            [-919, -247], [-788, -206], [-705, -234], [-596, -261],
+            [-919, -247], [-788, -197], [-720, -190], [-650, -221], [-596, -258],
             [-473, -287], [-330, -315], [-208, -245], [-135, -198],
             [-54, -159], [12, -190], [65, -167], [151, -212],
-            [245, -272], [355, -303], [448, -267], [531, -223],
-            [620, -191], [724, -164], [830, -218], [960, -264],
+            [245, -272], [355, -276], [448, -239], [531, -203],
+            [620, -182], [724, -163], [830, -177], [960, -264],
             [1108, -225], [1390, -174], [1710, -229], [2400, -185],
         ],
     },
@@ -253,9 +253,11 @@ function crestLine(a, b, seed) {
 function fallLineRelief(x, below, seed) {
     const wander = (noise(x * 0.0031, below * 0.0042, seed + 37) - 0.5) * 130
         + (noise(x * 0.011, below * 0.009, seed + 61) - 0.5) * 36;
-    const u = x + wander;
-    const buttress = crestLine(u / 300 + 0.37, below / 2400, seed + 193) ** 1.25;
-    const flute = crestLine(u / 92, below / 820 + 3.1, seed + 449) ** 1.15;
+    // Ribs splay out from the watershed. Changing the angle along the crest
+    // produces alternating snow bowls and spurs instead of parallel stripes.
+    const u = x + wander + below * (0.32 * Math.sign(x) + 0.23 * Math.sin(x * 0.008));
+    const buttress = crestLine(u / 300 + 0.37, below / 790, seed + 193) ** 1.25;
+    const flute = crestLine(u / 92, below / 480 + 3.1, seed + 449) ** 1.15;
     const fine = crestLine(u / 36 + 1.7, below / 360, seed + 683);
     // Ledges: now and then a band of cliff crosses the ribs, stepping the wall out.
     const step = below / 210 + (noise(u * 0.004, 7.7, seed + 911) - 0.5) * 1.6;
@@ -340,7 +342,7 @@ export function computeRange(rangeIndex, qualityScale, seed) {
         // Most vertices belong to the visible upper 450 units. The old even spacing
         // wasted over half the mesh below the viewport and blurred all the snow detail.
         const down = t ** 1.60;
-        const reliefMask = smoothstep(0, 0.07, t) * (1 - smoothstep(0.70, 1.0, t));
+        const reliefMask = smoothstep(0, rangeIndex >= 2 ? 0.42 : 0.085, t) * (1 - smoothstep(0.70, 1.0, t));
         for (let col = 0; col <= nx; col++) {
             const index = row * width + col;
             const horizontal = (col / nx) * 2 - 1;
@@ -353,7 +355,9 @@ export function computeRange(rangeIndex, qualityScale, seed) {
             const baseY = crest - config.drop * down;
             const ridge = fallLineRelief(flowX, config.drop * down, terrainSeed);
             const branch = ridges(flowX * 0.042, baseY * 0.049, terrainSeed + 113);
-            const serration = (noise(x * 0.082, 2.3, terrainSeed) - 0.5) * 15 * (1 - t);
+            const crags = (noise(x * 0.041, 2.3, terrainSeed) - 0.5)
+                + (noise(x * 0.094, 4.7, terrainSeed) - 0.5) * 0.52;
+            const serration = crags * (rangeIndex >= 2 ? 5 : 28) * (1 - t);
             const erosion = (branch - 0.36) * config.relief * 0.08 * reliefMask;
             positions[index * 3] = x;
             const sculptedY = baseY + erosion + serration;
@@ -465,9 +469,9 @@ export function computeRange(rangeIndex, qualityScale, seed) {
         // Whole reaches of a wall are plastered white by the wind; others it has stripped.
         const stripped = smoothstep(0.38, 0.7, noise(x * 0.0037 + 4.1, y * 0.0031, terrainSeed + 1213));
         const bare = 0.3 + 0.7 * stripped;
-        const potential = altitude * (0.5 + high * 0.26 + gully * 0.26 + (leanBack - 0.5) * 0.18
+        const potential = altitude * (0.49 + high * 0.22 + gully * 0.26 + (leanBack - 0.5) * 0.18
             - steep * (0.7 - high * 0.3) * bare - scoured * (0.4 - high * 0.3) * bare
-            - band * (0.5 - high * 0.2) * bare);
+            - band * (0.64 - high * 0.18) * bare);
         // The fragment shader cuts the snow line at 0.5 with fine noise; keep the baked
         // potential spread around it so edges stay crisp but follow the sculpted relief.
         surface[index * 2] = clamp01(potential * 1.08 + 0.02);
@@ -477,7 +481,8 @@ export function computeRange(rangeIndex, qualityScale, seed) {
         // faces the moon; the right massif's inner wall falls into the shadow of the left one
         // and only its outer shoulder catches the light. Crevices darken the granite.
         const crevice = 0.62 + smoothstep(0.12, 0.5, relief) * 0.38;
-        const shade = config.hero && x > 0 ? 0.24 + smoothstep(520, 820, x) * 0.76 : 1;
+        const shade = config.hero ? (0.58 + 0.42 * smoothstep(-160, 180, y))
+            * (x > 0 ? 0.46 + smoothstep(350, 800, x) * 0.54 : 1) : 1;
         // (The gullies keep a little less of the light than the ribs between them.)
         light[index * 2] = config.light * shade * (0.84 + smoothstep(0.08, 0.5, relief) * 0.16);
         light[index * 2 + 1] = config.light * shade * crevice;

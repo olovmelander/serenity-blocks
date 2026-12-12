@@ -1,8 +1,7 @@
 /**
  * Wolfhour's spruce: snow-laden conifers standing along the lower ridges. Each belt is one opaque
  * draw parented to its range (it moves with that range), built once on the CPU: every tree is a
- * stack of drooping tiers, each tier a dark triangle with a sliver of moonlit snow along its upper
- * edges (brighter on the moon's side). Trees stand on and just below the crest, so most of them
+ * trunk with asymmetric, drooping sprays and a dusting of snow on the windward boughs. Trees stand on and just below the crest, so most of them
  * are silhouettes against the mist behind; those lower down fade into the same valley air as the
  * rock (wolfhourAir). A vertex correction keeps each tree's own width when the terrain stretches
  * with the aspect, while its foot stays where it stands.
@@ -11,7 +10,7 @@ import * as THREE from 'three/webgpu';
 import {
     attribute, dot, mix, positionGeometry, positionLocal, smoothstep, uniform, vec3,
 } from 'three/tsl';
-import { wolfhourAir } from './wolfhour-landscape.js';
+import { portraitRelief, ridgeAdjustment, wolfhourAir } from './wolfhour-landscape.js';
 import { createWolfhourNightLight } from './wolfhour-sky.js';
 
 /**
@@ -23,31 +22,43 @@ import { createWolfhourNightLight } from './wolfhour-sky.js';
 export const FOREST_BELTS = Object.freeze([
     Object.freeze({
         range: 2,
-        spacing: 7,
-        height: [15, 30],
+        spacing: 6,
+        height: [29, 86],
+        below: [50, 132],
+        depth: 132,
+        haze: 0.33,
+        keepOut: Object.freeze([[-618, -462], [357, 858]]),
+        density: 0.85,
+        seed: 47,
+        minTier: 1,
+    }),
+    Object.freeze({
+        range: 2,
+        spacing: 4.7,
+        height: [20, 48],
         below: [0, 24],
         // In front of the rock's relief just below the crest, behind the hut and the mist bank.
         depth: 60,
         haze: 0.1,
-        keepOut: Object.freeze([[520, 800], [-835, -712], [-610, -515]]),
-        density: 0.52,
+        keepOut: Object.freeze([[330, 835], [-827, -650], [-600, -470]]),
+        density: 0.76,
         seed: 11,
         minTier: 1,
     }),
     Object.freeze({
         range: 3,
-        spacing: 8,
-        height: [24, 52],
+        spacing: 5.8,
+        height: [27, 68],
         below: [0, 28],
         depth: 50,
         haze: 0,
-        keepOut: Object.freeze([[455, 1130]]),
+        keepOut: Object.freeze([[415, 1130], [-605, -450]]),
         density: 0.56,
         seed: 29,
         minTier: 0,
         // Tall spruce framing the foreground at both edges of the frame; the scout walks in from
         // behind the right-hand ones.
-        giants: Object.freeze([[-836, 112], [-796, 86], [-762, 66], [838, 92], [880, 124], [922, 82]]),
+        giants: Object.freeze([[-884, 161], [-844, 134], [-805, 72], [-753, 106], [821, 89], [852, 135], [913, 173]]),
     }),
 ]);
 
@@ -58,8 +69,8 @@ const TIERS = Object.freeze({
 const REACH = 1060;
 
 const NEEDLES = Object.freeze([0.0055, 0.0075, 0.012]);
-const SNOW_LIT = Object.freeze([0.07, 0.09, 0.135]);
-const SNOW_SHADE = Object.freeze([0.02, 0.028, 0.048]);
+const SNOW_LIT = Object.freeze([0.085, 0.123, 0.198]);
+const SNOW_SHADE = Object.freeze([0.021, 0.035, 0.067]);
 
 function random(seed) {
     let state = seed >>> 0;
@@ -86,49 +97,53 @@ function clump(x, seed) {
  * One spruce as triangles appended to `out`: positions (foot at base), tints, its air, and each
  * vertex's x offset from the trunk (for the aspect correction).
  */
-function addSpruce(out, base, height, fog, rand) {
-    const tiers = 7 + Math.floor(rand() * 4);
-    const width = height * (0.5 + rand() * 0.14);
-    const lean = (rand() - 0.5) * 0.06;
+function addSpruce(out, base, height, fog, rand, shift) {
+    const hero = height > 82;
+    const tiers = (hero ? 16 : 7) + Math.floor(rand() * 4);
+    const width = height * (0.13 + rand() * 0.1);
+    const lean = (rand() - 0.5) * 0.075;
+    let layer = 0;
     const vertex = (x, y, tint) => {
-        out.positions.push(base[0] + x + lean * y, base[1] + y, base[2]);
+        out.shifts.push(shift);
+        out.positions.push(base[0] + x + lean * y, base[1] + y, base[2] + layer);
         out.tints.push(...tint);
         out.fog.push(fog);
         out.offsets.push(x + lean * y);
     };
-    const tri = (a, b, c) => {
-        vertex(...a);
-        vertex(...b);
-        vertex(...c);
-    };
-    // A short trunk below the lowest tier.
-    const trunk = height * 0.05;
-    tri([-trunk, 0, NEEDLES], [trunk, 0, NEEDLES], [trunk, height * 0.14, NEEDLES]);
-    tri([-trunk, 0, NEEDLES], [trunk, height * 0.14, NEEDLES], [-trunk, height * 0.14, NEEDLES]);
+    const h = height;
+    const trunk = h * 0.024;
+    vertex(-trunk, 0, NEEDLES); vertex(trunk, 0, NEEDLES); vertex(0, h, NEEDLES);
+    const shade = rand() * 0.32 + 0.52;
+    // Opposing boughs fork at different heights. Short, drooping sprays
+    // catch snow on the windward side, leaving dark hollows underneath.
     for (let i = 0; i < tiers; i++) {
-        const t0 = i / tiers;
-        const t1 = (i + 1) / tiers;
-        const top = height * (1 - t0 * 0.9) + (i === 0 ? height * 0.06 : 0);
-        const tierHeight = (height * 0.9) / tiers;
-        const bottom = height * (1 - t1 * 0.9) - tierHeight * (0.35 + rand() * 0.25);
-        const half = width * 0.5 * (0.14 + 0.86 * t1 ** 0.85) * (0.85 + rand() * 0.3);
-        const droopL = tierHeight * (0.15 + rand() * 0.35);
-        const droopR = tierHeight * (0.15 + rand() * 0.35);
-        const apex = [0, top];
-        const left = [-half * (0.9 + rand() * 0.2), bottom - droopL];
-        const right = [half * (0.9 + rand() * 0.2), bottom - droopR];
-        tri([...apex, NEEDLES], [...left, NEEDLES], [...right, NEEDLES]);
-        // Snow lying along the tier's upper edges: a thin sliver.
-        const sink = tierHeight * 0.17;
-        const leftIn = [left[0] * 0.72, left[1] + sink * 0.55];
-        const rightIn = [right[0] * 0.72, right[1] + sink * 0.55];
-        const apexIn = [0, top - sink];
-        const lit = SNOW_LIT;
-        const mid = SNOW_LIT.map((v, k) => (v + SNOW_SHADE[k]) * 0.5);
-        tri([...apex, lit], [...left, lit], [...leftIn, lit]);
-        tri([...apex, lit], [...leftIn, lit], [...apexIn, mid]);
-        tri([...apex, mid], [...apexIn, mid], [...rightIn, SNOW_SHADE]);
-        tri([...apex, mid], [...rightIn, SNOW_SHADE], [...right, SNOW_SHADE]);
+        const t = (i + 1) / tiers;
+        const span = (0.1 + 0.9 * t ** 0.75) * width;
+        for (const dir of [-1, 1]) {
+            const y = h * (1.025 - t * 0.76 + (rand() - 0.5) / tiers);
+            const reach = span * (0.64 + rand() * 0.55) * dir;
+            const fall = h * (0.07 + 0.8 / tiers + rand() * 0.04);
+            const lit = (dir < 0 ? SNOW_LIT : SNOW_SHADE).map((v) => v * shade * (0.55 + rand() * 0.45));
+            const point = (fraction, lift, tint) => {
+                const bow = fraction * (1.42 - 0.42 * fraction);
+                vertex(reach * fraction, y - fall * bow + (lift * h) / tiers, tint);
+            };
+            layer += 0.02;
+            point(0, 0.58, lit); point(1, -0.3, NEEDLES); point(-0.2, -1.5, NEEDLES);
+            const sprays = hero ? 6 : 2;
+            for (let j = 0; j < sprays; j++) {
+                const u = j / sprays;
+                const end = u + (0.75 + rand() * 0.48) / sprays;
+                const snow = rand() < 0.24 ? NEEDLES : lit;
+                layer += 0.005;
+                point(u, 0.45, snow); point(end, -0.18 - rand() * 0.46, NEEDLES);
+                point(u, -0.52, NEEDLES);
+                if (hero) {
+                    point(u, 0.35, snow); point(end, -0.2, snow); point(u + 0.05, 0.02, NEEDLES);
+                    point(u, 0.13, NEEDLES); point(end - 0.09, -0.87, NEEDLES); point(u, -0.32, NEEDLES);
+                }
+            }
+        }
     }
 }
 
@@ -139,7 +154,7 @@ function addSpruce(out, base, height, fog, rand) {
 export function plantBelt(belt, crestAt) {
     const rand = random(belt.seed * 7919 + 17);
     const out = {
-        positions: [], tints: [], fog: [], offsets: [], trees: 0,
+        positions: [], tints: [], fog: [], offsets: [], shifts: [], trees: 0,
     };
     for (let x = -REACH; x <= REACH; x += belt.spacing * (0.6 + rand() * 0.8)) {
         const kept = belt.keepOut.some(([a, b]) => x > a && x < b);
@@ -154,13 +169,13 @@ export function plantBelt(belt, crestAt) {
         // Trees lower on the slope stand deeper in the valley air.
         const fog = Math.min(0.9, belt.haze + (below / Math.max(1, belt.below[1])) * 0.22
             + Math.max(0, Math.min(1, (-160 - y) / 310)) * 0.18);
-        addSpruce(out, [x, y, crest.z + belt.depth + rand() * 6], height, fog, rand);
+        addSpruce(out, [x, y, crest.z + belt.depth + rand() * 6], height, fog, rand, ridgeAdjustment(belt.range, crest.y));
         out.trees += 1;
     }
     for (const [x, height] of belt.giants ?? []) {
         const crest = crestAt(x);
-        // In front of the scout's path (its depth is 12), so it can step out from behind them.
-        addSpruce(out, [x, crest.y - 6, crest.z + belt.depth + 20], height, 0, rand);
+        // Surviving trunks at the edge frame the scout's entrance.
+        addSpruce(out, [x, crest.y - 6, crest.z + belt.depth + 20], height, 0, rand, ridgeAdjustment(belt.range, crest.y));
         out.trees += 1;
     }
     return out;
@@ -170,11 +185,12 @@ export function plantBelt(belt, crestAt) {
 export function createWolfhourForest({ quality = 'High', nightLight = createWolfhourNightLight() } = {}) {
     const tier = TIERS[quality] ?? 1;
     const uInvStretch = uniform(1);
+    const uPortrait = uniform(0);
     const material = new THREE.MeshBasicNodeMaterial({
         name: 'Wolfhour spruce', side: THREE.DoubleSide,
     });
     const offset = attribute('aOffsetX', 'float');
-    material.positionNode = positionLocal.add(vec3(offset.mul(uInvStretch.sub(1)), 0, 0));
+    material.positionNode = positionLocal.add(vec3(offset.mul(uInvStretch.sub(1)), attribute('aShift', 'float').mul(uPortrait), 0));
     // The hour of the night tints the moonlit snow on the boughs as it does the ranges' (the bright
     // tints), and the dark needles and shaded snow as it does their shade.
     const tint = attribute('aTint', 'vec3');
@@ -193,11 +209,12 @@ export function createWolfhourForest({ quality = 'High', nightLight = createWolf
         stand(landscape) {
             for (const belt of FOREST_BELTS) {
                 if (belt.minTier > tier) continue;
-                const planted = plantBelt(belt, (x) => landscape.crestPoint(belt.range, x));
+                const planted = plantBelt(belt, (x) => landscape.crestPoint(belt.range, x, 0));
                 const geometry = new THREE.BufferGeometry();
                 geometry.setAttribute('position', new THREE.Float32BufferAttribute(planted.positions, 3));
                 geometry.setAttribute('aTint', new THREE.Float32BufferAttribute(planted.tints, 3));
                 geometry.setAttribute('aFog', new THREE.Float32BufferAttribute(planted.fog, 1));
+                geometry.setAttribute('aShift', new THREE.Float32BufferAttribute(planted.shifts, 1));
                 geometry.setAttribute('aOffsetX', new THREE.Float32BufferAttribute(planted.offsets, 1));
                 geometry.computeBoundingSphere();
                 const mesh = new THREE.Mesh(geometry, material);
@@ -210,6 +227,7 @@ export function createWolfhourForest({ quality = 'High', nightLight = createWolf
         },
         /** Keep each tree's own width while the terrain stretches by `stretch`. */
         fit(stretch) {
+            uPortrait.value = portraitRelief(stretch);
             uInvStretch.value = Number.isFinite(stretch) && stretch > 0 ? 1 / stretch : 1;
         },
         dispose() {

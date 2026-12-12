@@ -550,7 +550,7 @@ describe('Wolfhour ambient integration', () => {
         expect([...counts.values()]).toEqual(resources.map(() => 1));
         expect(scene.children).toEqual([]);
         for (const property of ['moon', 'moonHalo', 'moonNodeData', 'moonHaloNodeData', 'celestialSky', 'alpineLandscape',
-            'valleyMist', 'wolfPack', 'valleyHut', 'wolfhourProps', 'aurora', 'howlVoices', 'snow']) {
+            'valleyMist', 'wolfPack', 'valleyHut', 'wolfhourProps', 'aurora', 'howlVoices', 'snow', 'starlight']) {
             expect(theme[property]).toBeNull();
         }
         theme.scene = new THREE.Scene();
@@ -558,8 +558,8 @@ describe('Wolfhour ambient integration', () => {
         theme.createAmbientScene();
         expect(theme.moon).not.toBe(oldMoon);
         // The sky, the landscape (carrying the pack and the hut), the valley mist, and the night's
-        // answers to play: the northern lights, the howl's arcs and the snow.
-        expect(theme.scene.children).toHaveLength(6);
+        // answers to play: the northern lights, the howl's arcs, the snow and the star trails.
+        expect(theme.scene.children).toHaveLength(7);
     });
 });
 

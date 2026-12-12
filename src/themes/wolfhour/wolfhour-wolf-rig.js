@@ -322,6 +322,7 @@ const num = (value, fallback = 0) => (Number.isFinite(value) ? value : fallback)
  * @param {number} [pose.crouch]  units the body sinks toward the ground (legs bend)
  * @param {number} [pose.lift]  units the body rises off the ground (a leap)
  * @param {number} [pose.pitch]  radians the body tilts beyond the ground's slope (front up +)
+ * @param {number[]} [pose.footholds] horizontal paw offsets along an eased walk or run
  * @param {number} [pose.tuck]  0..1, the legs drawn into their flight pose (fore reaching, hind trailing)
  * @param {number} [pose.reach]  units the fore paws stretch forward (a stretch, a play bow)
  * @param {number} [pose.hindReach]  units the hind paws stretch back (the stretch after a bow)
@@ -428,6 +429,7 @@ export function poseWolf(pose, out = new Float32Array(CAPSULE_COUNT * CAPSULE_ST
     // legs rather than the leg being drawn out. (Sitting down and lying down fold the legs their
     // own way: the forepaws walk out ahead of the body.)
     let need = 0;
+    let compression = 7;
     legs.forEach(([joint, bone], i) => {
         const isFront = i < 2;
         const near = i % 2 === 0;
@@ -438,20 +440,23 @@ export function poseWolf(pose, out = new Float32Array(CAPSULE_COUNT * CAPSULE_ST
         if (raised >= 1) return;
         const [dx, rise, flex] = pawCycle(gait + gaitDef.offsets[i], stride, gaitDef);
         const [stepRise, stepFlex] = stepInPlace(stepAt + GAITS.walk.offsets[i], stepHeight);
-        const pawX = rest[i][0] + dx + (isFront ? reachFore : -reachHind);
+        const pawX = rest[i][0] + (pose.footholds?.[i] ?? dx) + (isFront ? reachFore : -reachHind);
         const pawY = groundAt(pawX, z) + rest[i][1] + rise + stepRise
             + (isFront ? Math.max(0, num(pose.foreLift?.[i])) : 0);
         const footVec = rotate(bone.foot, (flex + stepFlex) * (isFront ? 0.9 : -0.5));
         const root = lift(joint);
         const across = pawX + footVec[0] - root[0];
         const below = root[1] - (pawY + footVec[1]);
+        // In a steep dive the trailing feet want to pull the shoulders right
+        // through the wrists. Leave room for the elbows to fold on landing.
+        if (isFront && pose.pitch < -0.3) compression = Math.min(compression, below - 3.2);
         const reach = bone.upper + bone.lower - 0.04;
         if (below > 0 && across * across + below * below > reach * reach) {
             const fits = Math.sqrt(Math.max(reach * reach - across * across, 0));
             need = Math.max(need, (below - fits) * (1 - raised));
         }
     });
-    sink = Math.min(need, 7) * (1 - smooth(Math.max(sit, down) / 0.25));
+    sink = Math.min(need, compression) * (1 - smooth(Math.max(sit, down) / 0.25));
 
     let n = 0;
     // Each capsule's ends are points of the frame [x, y, z]; they are drawn turned by the yaw.
@@ -564,6 +569,7 @@ export function poseWolf(pose, out = new Float32Array(CAPSULE_COUNT * CAPSULE_ST
     put(at(baseB), farEar, 1.8 + broad * 0.25, 0.1, 0.4, 0.1, 0.1);
 
     const paws = [];
+    const soles = [];
     legs.forEach(([joint, bone], i) => {
         const isFront = i < 2;
         const near = i % 2 === 0;
@@ -572,7 +578,7 @@ export function poseWolf(pose, out = new Float32Array(CAPSULE_COUNT * CAPSULE_ST
         const [stepRise, stepFlex] = stepInPlace(stepAt + GAITS.walk.offsets[i], stepHeight);
         let rise = rise0 + stepRise + (isFront ? Math.max(0, num(pose.foreLift?.[i])) : 0);
         let flex = flex0 + stepFlex;
-        let pawX = rest[i][0] + dx + (isFront ? reachFore : -reachHind);
+        let pawX = rest[i][0] + (pose.footholds?.[i] ?? dx) + (isFront ? reachFore : -reachHind);
         if (isFront && dig > 0) {
             // Digging: the forepaws scrape back through the snow in turn, lifting to reach again.
             const phase = digPhase + (near ? 0 : Math.PI);
@@ -637,6 +643,10 @@ export function poseWolf(pose, out = new Float32Array(CAPSULE_COUNT * CAPSULE_ST
         const toeX = paw[0] + bone.toe[0];
         const toeGround = groundAt(toeX, z) + rest[i][1] + rise + bone.toe[1];
         const toeAir = [paw[0] + mix(1.5, 1.2, scratch), paw[1] + mix(0.2, 1, scratch)];
+        // Keep the pads separate from the pastern. In a crouch the latter can lie
+        // almost flat while the toes still follow the surface of the snow.
+        const sole = mix(Math.atan2(toeGround - paw[1] - bone.toe[1], bone.toe[0]), footTurn, raised);
+        soles.push([px(paw[0], z), paw[1], pz(paw[0], z), sole]);
         put(
             [wrist[0], wrist[1], z],
             [mix(toeX, toeAir[0], raised), mix(toeGround, toeAir[1], raised), z],
@@ -707,6 +717,12 @@ export function poseWolf(pose, out = new Float32Array(CAPSULE_COUNT * CAPSULE_ST
         muzzle: [px(muzzle[0], muzzle[2]), muzzle[1]],
         toward: Math.sin(facing) * Math.cos(headAngle),
         paws,
+        soles,
+        yaw,
+        facing,
+        breath,
+        roll,
+        headAngle,
     };
 }
 
