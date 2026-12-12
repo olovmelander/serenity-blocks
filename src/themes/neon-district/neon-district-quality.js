@@ -10,7 +10,7 @@
  * steam            steam vent puffs per vent (0 = none)
  * traffic          flying vehicles
  * sparks           event spark pool
- * drones           light drones in the four-line dragon (0 = no dragon)
+ * drones           light drones in the four-line dragon
  * fireworks        stars in one firework shell
  */
 export const QUALITY = Object.freeze({
@@ -24,7 +24,7 @@ export const QUALITY = Object.freeze({
         steam: 0,
         traffic: 24,
         sparks: 96,
-        drones: 0,
+        drones: 720,
         fireworks: 24,
     }),
     Low: Object.freeze({

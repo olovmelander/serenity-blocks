@@ -5,6 +5,8 @@
 import { serveBakes } from '../shared/bake-worker-host.js';
 import { bakeNoiseLevels } from './neon-district-bake.js';
 import { bakeGlyphAtlas } from './neon-district-glyphs.js';
-import { bakeLogoAtlas } from './neon-district-logos.js';
+import { bakeLogoAtlas, marketAtlas } from './neon-district-logos.js';
 
-serveBakes({ noise: bakeNoiseLevels, glyphs: bakeGlyphAtlas, logos: bakeLogoAtlas });
+serveBakes({
+    noise: bakeNoiseLevels, glyphs: bakeGlyphAtlas, logos: bakeLogoAtlas, market: marketAtlas,
+});

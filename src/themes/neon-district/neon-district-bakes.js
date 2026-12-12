@@ -5,7 +5,7 @@
  */
 import { NOISE_SEED, NOISE_SIZE, noiseKey } from './neon-district-bake.js';
 import { GLYPH_ATLAS_KEY } from './neon-district-glyphs.js';
-import { LOGO_ATLAS_KEY } from './neon-district-logos.js';
+import { LOGO_ATLAS_KEY, MARKET_ATLAS_KEY } from './neon-district-logos.js';
 import { bakeInWorker } from '../shared/bake-worker-client.js';
 
 /** The bakes a world builds from (the same at every quality), as worker jobs. */
@@ -13,9 +13,10 @@ export const NEON_DISTRICT_BAKE_JOBS = Object.freeze([
     Object.freeze({ kind: 'noise', args: Object.freeze([NOISE_SEED, NOISE_SIZE]) }),
     Object.freeze({ kind: 'glyphs', args: Object.freeze([]) }),
     Object.freeze({ kind: 'logos', args: Object.freeze([]) }),
+    Object.freeze({ kind: 'market', args: Object.freeze([]) }),
 ]);
 
-const KEYS = { glyphs: GLYPH_ATLAS_KEY, logos: LOGO_ATLAS_KEY };
+const KEYS = { glyphs: GLYPH_ATLAS_KEY, logos: LOGO_ATLAS_KEY, market: MARKET_ATLAS_KEY };
 
 /** The bake cache key a job's bake keeps its result under. */
 export const neonDistrictBakeKey = ({ kind, args }) => (kind === 'noise' ? noiseKey(...args) : KEYS[kind]);
