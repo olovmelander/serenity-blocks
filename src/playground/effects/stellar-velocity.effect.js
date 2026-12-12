@@ -31,6 +31,7 @@
  *                            (compose for a small circle: capture a square frame)
  */
 import * as THREE from 'three/webgpu';
+import { STELLAR_VELOCITY_TETROMINOS } from '../../themes/stellar-velocity/stellar-velocity-tetrominos.js';
 import { StellarVelocityWorld } from '../../themes/stellar-velocity/stellar-velocity-world.js';
 import { StellarVelocityPost, POST_LOOK } from '../../themes/stellar-velocity/stellar-velocity-post.js';
 import { readLayoutRects } from '../../themes/stellar-velocity/stellar-velocity-composition.js';
@@ -86,7 +87,7 @@ function mountBoardOverlay(withHud) {
 }
 
 /** The game's piece colours (stellar-velocity-tetrominos.js). */
-const PIECE_COLORS = ['#7fe9ff', '#ffc94a', '#b48cff', '#ff6fb1', '#5dffa8', '#ff8a4a', '#5a9bff'];
+const PIECE_COLORS = ['O', 'S', 'T', 'I', 'Z', 'J', 'L'].map((key) => STELLAR_VELOCITY_TETROMINOS.colors[key]);
 
 /** A looping script of locks and clears for the live demo (seconds into the loop). */
 const DEMO_LOOP = 40;
@@ -218,9 +219,8 @@ export function create({
             world.onLock({ rows: [18, 17], u, color: PIECE_COLORS[2] });
             world.onSpin();
         } else if (eventName === 'perfect') {
-            // The game sends the crown in the same frame or a few ticks after the clear.
+            // A same-frame perfect rides on the clear. A late crown alone calls onPerfect.
             world.onClear({ rows: bottom(4), lines: 4, perfect: true });
-            world.onPerfect();
         } else if (eventName === 'b2b') world.onClear({ rows: bottom(lines), lines, b2b: true });
         else if (eventName === 'cascade') world.onClear({ rows: bottom(lines), lines, cascade: 3 });
         else if (eventName === 'gear') world.onCombo(Math.max(2, holdCombo + 1));

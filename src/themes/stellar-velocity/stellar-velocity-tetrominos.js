@@ -8,7 +8,7 @@
  * - Mint, where the bow turns
  * - Ice cyan and blueshift blue
  * - Ultraviolet, dead ahead
- * Garbage is what the light has left behind: cold dust.
+ * Garbage is what the light has left behind: blue-grey dust.
  */
 
 export const STELLAR_VELOCITY_TETROMINOS = {
@@ -22,15 +22,15 @@ export const STELLAR_VELOCITY_TETROMINOS = {
         Z: '#5dffa8', // Mint
         J: '#ff8a4a', // Flare orange
         L: '#5a9bff', // Blueshift blue
-        GARBAGE: '#10141f', // Cold dust
+        GARBAGE: '#536783', // Cold dust
     },
 
     renderMode: 'glow',
 
     effects: {
         // The cool halo of something lit from within
-        glowRadius: 18,
-        glowIntensity: 0.95,
+        glowRadius: 14,
+        glowIntensity: 0.78,
         glowColor: '#9fdcff',
 
         // A dark, cold edge for definition against the canyon
@@ -41,17 +41,17 @@ export const STELLAR_VELOCITY_TETROMINOS = {
         // A slow pulse, like a drive idling
         pulse: true,
         pulseSpeed: 0.035,
-        pulseAmplitude: 0.32,
+        pulseAmplitude: 0.14,
 
         // Starlight running over the faces
         shimmer: true,
         shimmerSpeed: 0.09,
-        shimmerIntensity: 0.3,
+        shimmerIntensity: 0.17,
 
         // Light trails for movement
         trails: true,
         trailLength: 0.36,
-        trailOpacity: 0.48,
+        trailOpacity: 0.31,
 
         // Inner glow for depth
         innerGlow: true,
@@ -64,13 +64,14 @@ export const STELLAR_VELOCITY_TETROMINOS = {
             glowRadius: 14,
             glowIntensity: 0.88,
             outlineWidth: 1.9,
-            pulseAmplitude: 0.26,
+            pulseAmplitude: 0.14,
         },
         phaser: {
-            glowRadius: 20,
-            glowIntensity: 1.0,
-            outlineWidth: 2.5,
-            pulseAmplitude: 0.36,
+            highlight: 0.24,
+            shadow: 0.19,
+            rimAlpha: 0.54,
+            rimWidthFactor: 0.046,
+            glossAlpha: 0.16,
         },
     },
 };

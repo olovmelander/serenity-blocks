@@ -887,6 +887,54 @@
     color: var(--sb-coral);
 }
 
+/* Stellar Velocity. Carry the star's spectrum around the well and keep the
+   spawn area legible through the brightest part of a jump. */
+:where(body:has(#stellar-velocity-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #95e9ff;
+    --sp-hue-rgb: 149, 233, 255;
+    --sp-wall: #8bc6ff;
+    --sp-wall-glow: rgb(110 169 255 / 27%);
+    --sb-world-key: #9de7ff;
+    --sb-world-label: #c1ccf6;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(180deg, #0b132ee8, #080f24eb 26%, #0c0e26ee);
+        box-shadow: inset 0 0 22px rgb(87 126 237 / 10%), 0 12px 34px rgb(3 5 19 / 45%);
+    }
+
+    & #single-player-container .player-next-piece {
+        background: linear-gradient(148deg, #1a2a4ff7, #0c1027fa 74%);
+        border-color: rgb(150 180 254 / 45%);
+        opacity: 0.96;
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        background: linear-gradient(142deg, #1a415e, #0d1633 64%, #282044);
+        border-color: #9beaff;
+        box-shadow: inset 0 1px 0 rgb(206 242 255 / 20%), 0 0 14px rgb(115 198 255 / 22%);
+        opacity: 1;
+    }
+
+    & .single-player-stats-bar {
+        --sb-text-faint: #bdc9f0;
+        border-color: rgb(154 190 255 / 45%);
+        background:
+            linear-gradient(90deg, transparent, #77dcff 16%, #ebedff 47%, #ff8ec2 78%, transparent) top / 96% 1px no-repeat,
+            radial-gradient(ellipse at 93% -16%, rgb(183 64 169 / 24%), transparent 57%),
+            linear-gradient(143deg, #162e55fb, #0a132ffb 54%, #16112efb);
+
+        &::before {
+            background: linear-gradient(#73dfff, #b3c5ff 45%, #fe8aba);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #74dfff, #bca3ff 68%, #ff87b3);
+        }
+    }
+}
+
 /* ---- Infinity: the HUD, the well, the tower, bottoms aligned with the floor -------- */
 .single-player-stage[data-board='well'] #single-player-container.infinity-mode-active {
     flex-direction: row;

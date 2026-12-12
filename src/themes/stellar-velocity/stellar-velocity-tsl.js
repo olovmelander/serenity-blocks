@@ -313,6 +313,9 @@ export function createStellarUniforms(textures) {
         deep: v3(p.deep),
         accent: v3(p.accent),
         dust: v3(p.dust),
+        dustOld: v3(p.dust),
+        // Rotation of the gas, cross-light, passage of a gust and the motion setting.
+        drift: uniform(new THREE.Vector4()),
         sunCol: v3(p.sun),
         skyCol: v3(p.sky),
         starTint: v3(p.star),

@@ -132,7 +132,7 @@ export function createHoops(u) {
     );
     const vSeed = varying(vec2(seed, svHash11(seed.mul(3.17).add(0.4))), 'svHoopSeed');
     // Close to the lens a hoop is all glow; far off it is a hairline.
-    const vNear = varying(smoothstep(6.0, 1.0, depth), 'svHoopNear');
+    const vNear = varying(float(1.0).sub(smoothstep(1.0, 6.0, depth)), 'svHoopNear');
 
     const st = uv();
     const q = clamp(st.y.sub(0.5).mul(2.0), -1.0, 1.0);
@@ -146,10 +146,15 @@ export function createHoops(u) {
     const knots = pow(u.fbmLod(vec2(round.mul(7.0).sub(u.time.mul(0.09)), vSeed.x.mul(0.23)), 0).g, 5.0).mul(3.5);
     const fibre = u.fbmLod(vec2(round.mul(15.0).add(u.time.mul(0.04)), q.mul(0.25).add(vSeed.x)), 0).b;
     const thin = q.div(max(swell.mul(0.85).add(0.15), 0.15));
-    const core = exp(thin.mul(thin).mul(-18.0));
+    // The thin edge of plasma winds round the thicker loop.
+    const braid = sin(round.mul(TAU * 7).add(u.time.mul(1.8)).add(vSeed.x)).mul(0.27);
+    const filament = thin.sub(braid).abs().mul(-30).exp()
+        .mul(knots.add(0.4));
+    const core = exp(thin.mul(thin).mul(-28.0));
     const sheath = exp(q.mul(q).mul(-3.2)).mul(float(1.0).sub(smoothstep(0.75, 1.0, q.abs())));
-    const body = core.mul(fibre.mul(0.9).add(0.7).add(knots)).add(sheath.mul(vNear.mul(0.22).add(0.12)));
-    const white = core.mul(core).mul(0.4);
+    const body = core.mul(fibre.mul(0.9).add(0.7).add(knots))
+        .add(sheath.mul(vNear.mul(0.13).add(0.08))).add(filament.mul(0.8));
+    const white = core.mul(core).mul(0.38).add(filament.mul(0.1));
     material.colorNode = vec4(
         mix(vLight, vec3(svHoopPeak(vLight)), white).mul(body).mul(arcs),
         0.0,
@@ -407,7 +412,7 @@ export function createHelix(u) {
     );
     // Its growing tip burns white; the strand is the piece's colour, fading toward the sun.
     const tip = exp(depthHere.sub(head).mul(depthHere.sub(head)).mul(-0.5)).mul(step(0.0, head.add(1.0)));
-    const fromSun = smoothstep(float(HELIX_FAR), float(HELIX_FAR * 0.45), depthHere).mul(0.8).add(0.2);
+    const fromSun = float(1.0).sub(smoothstep(HELIX_FAR * 0.45, HELIX_FAR, depthHere)).mul(0.8).add(0.2);
     const vLight = varying(
         C.rgb.mul(A.z.mul(life).mul(grown).mul(fromSun.add(tip.mul(2.5))))
             .mul(u.iris)
@@ -417,9 +422,11 @@ export function createHelix(u) {
     );
     const vTip = varying(tip, 'svHelixTip');
     const q = clamp(uv().y.sub(0.5).mul(2.0), -1.0, 1.0).mul(4.0);
-    const core = exp(q.mul(q).mul(-1.6));
+    const strandPulse = sin(uv().x.mul(64).sub(u.time.mul(5.0))).mul(1.38);
+    const strandEdge = exp(q.sub(strandPulse).abs().mul(-5.5));
+    const core = exp(q.mul(q).mul(-2.2)).add(strandEdge.mul(0.47));
     const sheath = exp(q.abs().mul(-1.1)).mul(0.3);
-    const white = mix(vLight, vec3(svHoopPeak(vLight)), core.mul(vTip.mul(0.6).add(0.25)));
+    const white = mix(vLight, vec3(svHoopPeak(vLight)), min(1.0, core.mul(vTip.mul(0.6).add(0.24))));
     material.colorNode = vec4(white.mul(core.add(sheath)), 0.0);
     const part = svPart('StellarVelocityHelix', geometry, material, 24);
     part.table = table;
