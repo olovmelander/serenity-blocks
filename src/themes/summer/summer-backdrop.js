@@ -30,10 +30,10 @@ const SPRITE_BANDS = [
 ];
 // z, base crest height, how rolling, haze strength, seed.
 const RIDGES = [
-    [-640, 70, 0.5, 1.4, 3],
-    [-860, 112, 0.7, 1.35, 11],
-    [-1150, 168, 0.9, 1.3, 23],
-    [-1540, 236, 1.0, 1.25, 41],
+    [-640, 133, 0.62, 0.84, 3],
+    [-860, 208, 0.83, 0.92, 11],
+    [-1150, 306, 1.05, 0.98, 23],
+    [-1540, 451, 1.14, 1.04, 41],
 ];
 
 function ramp(stops, t) {
@@ -191,7 +191,7 @@ export class SummerBackdrop {
         const shades = [];
         const indices = [];
         RIDGES.forEach(([z, crest, rolling, haze]) => {
-            const steps = 220;
+            const steps = 640;
             const span = -z * 3.4;
             const base = positions.length / 3;
             const offsets = Array.from({ length: 6 }, () => rng() * 6.283);
@@ -204,7 +204,10 @@ export class SummerBackdrop {
                 const spruce = (Math.abs(Math.sin(u * 620 + offsets[4]))
                     + Math.abs(Math.sin(u * 1130 + offsets[5])) * 0.6)
                     * 0.012;
-                const top = crest * Math.max(0.14, massif + shoulders * rolling + spruce);
+                // A low saddle beyond the skerry keeps the ember sun in view even
+                // in the white night. The headlands climb on either side.
+                const gap = THREE.MathUtils.smoothstep(Math.abs(x / -z + 0.265), 0.04, 0.36);
+                const top = crest * (0.32 + 0.68 * gap) * Math.max(0.14, massif + shoulders * rolling + spruce);
                 positions.push(x, -8, z, x, top, z);
                 shades.push(haze, 0, haze, 1);
                 if (i < steps) {
@@ -223,7 +226,7 @@ export class SummerBackdrop {
         const direction = normalize(world.sub(cameraPosition));
         const sunward = saturate(dot(direction, light.uSunDir));
         const grain = light.noise(world.xy.mul(0.006));
-        const flank = mix(color(0x0d1f10), color(0x25401c), grain.g.mul(0.6).add(uv().y.mul(0.4)));
+        const flank = mix(color(0x102536), color(0x335056), grain.g.mul(0.6).add(uv().y.mul(0.4)));
         const lit = flank.mul(light.ambient(vec3(0, 0.6, 0.8)).mul(1.4)
             .add(light.uSunColor.mul(pow(sunward, 2).mul(0.08))));
         material.colorNode = light.haze(lit, { world, strength: uv().x });

@@ -14,8 +14,8 @@
 import * as THREE from 'three/webgpu';
 import {
     attribute, cameraPosition, color, cos, cross, dot, float, fract, instancedBufferAttribute, mix, normalWorld,
-    normalize, positionGeometry, positionLocal, positionWorld, pow, reflect, saturate, sin, step, uniform, uniformArray,
-    uv, vec3, vec4,
+    normalize, positionGeometry, positionLocal, positionWorld, pow, reflect, saturate, sin, smoothstep, step, uniform,
+    uniformArray, uv, vec3, vec4,
 } from 'three/tsl';
 import { summerPropRecord } from './summer-assets.js';
 import { summerPetalPalette } from './summer-petals.js';
@@ -40,7 +40,7 @@ const RIBBONS = [
     ['top', 3.3, 0], ['top', 2.9, 1], ['top', 2.5, 0], ['top', 2.1, 1],
 ];
 /** How wide a maypole ribbon is, metres. */
-const RIBBON_WIDTH = 0.1;
+const RIBBON_WIDTH = 0.127;
 /**
  * Posies tied to the maypole, each a ball of flower heads of all seven kinds: where (an anchor
  * of the pole, or `cross` for where the arm meets it), how far below that point, the ball's
@@ -48,13 +48,13 @@ const RIBBON_WIDTH = 0.1;
  */
 const POSIES = [
     ['top', 0.55, 0.3, 16], ['cross', 0, 0.36, 22], ['armLeft', 0.02, 0.24, 13], ['armRight', 0.02, 0.24, 13],
-    ['wreathLeft', 0.78, 0.17, 9], ['wreathRight', 0.78, 0.17, 9],
+    ['wreathLeft', 0.57, 0.15, 9], ['wreathRight', 0.57, 0.15, 9],
 ];
 /** Petals to a head, and a head's radius in metres. */
 const POSY_PETALS = 6;
-const POSY_HEAD = 0.085;
+const POSY_HEAD = 0.119;
 const TAU = Math.PI * 2;
-const RIBBON_STEPS = 14;
+const RIBBON_STEPS = 28;
 
 const is = (code, material) => step(0.5, code.sub(material).abs()).oneMinus();
 
@@ -134,20 +134,20 @@ export class SummerHomestead {
         // has had it longest.
         const timber = mix(color(0x3d352c), color(0xa39683), tone.mul(0.7).add(grain.b.mul(0.3)));
         const red = mix(
-            mix(color(0x5a140c), color(0x9a2a1a), tone.mul(0.6).add(grain.g.mul(0.4))),
+            mix(color(0x80201b), color(0xc43924), tone.mul(0.6).add(grain.g.mul(0.4))),
             color(0xb0604a),
             wear.mul(0.3),
         );
         const white = mix(color(0xcbc5b6), color(0xf5f1e7), tone);
         const tile = mix(
-            mix(color(0x4c241a), color(0x8e4a2f), tone.mul(0.6).add(grain.r.mul(0.4))),
+            mix(color(0x512d2b), color(0xb05937), tone.mul(0.6).add(grain.r.mul(0.4))),
             color(0x4f5a2c),
             wear.mul(0.45),
         );
         const stone = mix(color(0x4c4842), color(0xa39b8e), tone.mul(0.6).add(grain.a.mul(0.4)));
         const door = mix(color(0x16382c), color(0x2b6048), tone);
         const garland = mix(color(0x10300a), color(0x3f7a1c), tone.mul(0.7).add(grain.g.mul(0.3)));
-        const kind = tone.mul(BOUQUET_KINDS - 0.001).floor();
+        const kind = saturate(tone).mul(BOUQUET_KINDS - 0.001).floor();
         const blossom = uniformArray(summerPetalPalette()).element(kind.toInt());
         let albedo = timber;
         albedo = mix(albedo, red, is(code, M.red));
@@ -157,7 +157,11 @@ export class SummerHomestead {
         albedo = mix(albedo, color(0x0b1418), is(code, M.glass));
         albedo = mix(albedo, door, is(code, M.door));
         albedo = mix(albedo, garland, is(code, M.garland));
-        albedo = mix(albedo, blossom, is(code, M.flowers));
+        // Both the baked petals and the posies store the distance from the eye
+        // in wear. A saffron centre and a paler lip keep their shapes at play size.
+        const outer = mix(blossom, vec3(1, 0.82, 0.58), smoothstep(0.76, 1, wear).mul(0.2));
+        const flower = mix(vec3(1, 0.46, 0.035), outer, smoothstep(0.14, 0.33, wear));
+        albedo = mix(albedo, flower, is(code, M.flowers));
         const glass = is(code, M.glass);
         const leafy = saturate(is(code, M.garland).add(is(code, M.flowers)));
 
@@ -172,15 +176,32 @@ export class SummerHomestead {
         const through = pow(saturate(dot(view, light.uSunDir).negate()), 3).mul(leafy);
         const occlusion = paint.b.mul(0.85).add(0.15);
         let lit = albedo.mul(light.uSunColor).mul(facing.mul(0.36).add(rim.mul(0.22))).mul(sun)
-            .add(pow(albedo, vec3(0.8)).mul(vec3(1.1, 1.3, 0.4)).mul(through.mul(0.16)).mul(light.uSunColor)
+            .add(pow(albedo.max(0), vec3(0.8)).mul(vec3(1.1, 1.3, 0.4)).mul(through.mul(0.16)).mul(light.uSunColor)
                 .mul(sun))
             .add(albedo.mul(light.ambient(normal)).mul(occlusion));
-        // Window glass shows the sky, and behind it a lamp is lit: faint by day, the brightest
-        // thing on the shore in the white night.
-        const mirrored = light.sky(reflect(view.negate(), normal)).mul(0.55);
-        const lamp = vec3(1.7, 0.92, 0.32).mul(light.uLamps).mul(grain.r.mul(0.5).add(0.6))
-            .mul(light.uWarmth.mul(0.5).add(1));
-        lit = mix(lit, mirrored.add(lamp), glass);
+        if (!lanterns) {
+            // Light bounced off the lawn warms the siding under the eaves. Across
+            // the lake, white frames and the courses of clay tile still catch sky.
+            const wall = is(code, M.red);
+            const course = fract(uv().y.mul(32 / 0.33));
+            const tiles = is(code, M.roof).mul(smoothstep(0.08, 0.28, course).mul(0.6).add(0.4));
+            const fill = wall.mul(0.37).add(is(code, M.white).mul(0.29)).add(tiles.mul(0.31));
+            lit = lit.add(albedo.mul(fill).mul(occlusion.mul(0.75).add(0.25))
+                .mul(light.uSkyLight.mul(vec3(3.2, 1.8, 1.2))));
+            // Window UVs span the whole sash. Curtains at the two edges, a pool of
+            // light low in the room and a different lamp behind each window.
+            const pane = uv().clamp(0, 1);
+            const across = pane.x.sub(0.5).abs();
+            const curtain = smoothstep(0.29, 0.48, across.add(pane.y.mul(0.07)));
+            const core = saturate(float(1).sub(across.mul(1.7)).sub(pane.y.sub(0.37).abs().mul(1.1)));
+            const flicker = sin(light.uTime.mul(0.93).add(tone.mul(35))).mul(0.045);
+            const lamp = mix(vec3(1.45, 0.46, 0.092), vec3(3.6, 2.05, 0.56), core)
+                .mul(light.uLamps).mul(tone.mul(0.53).add(0.57).add(flicker))
+                .mul(curtain.mul(0.59).oneMinus())
+                .mul(light.uWarmth.mul(0.35).add(1));
+            const mirrored = light.sky(reflect(view.negate(), normal)).mul(pane.y.mul(0.38).add(0.08));
+            lit = mix(lit, mirrored.add(lamp), glass);
+        }
         if (lanterns) {
             // The seven kinds on the wreaths: each lights when its piece is first locked.
             const low = this.uBouquet.element(0);
@@ -200,7 +221,7 @@ export class SummerHomestead {
                 .mul(is(code, M.flowers));
             // A finished bouquet (or a sunburst) lights the whole garland.
             const blaze = garland.mul(vec3(2.4, 2.2, 0.9)).mul(this.uFlash).mul(is(code, M.garland));
-            lit = lit.add(lantern).add(blaze);
+            lit = lit.add(lantern).add(blaze).add(flower.mul(is(code, M.flowers)).mul(0.42));
         }
         material.fragmentNode = vec4(light.haze(lit, { world }), 1);
         return material;
@@ -263,7 +284,7 @@ export class SummerHomestead {
         const toEye = normalize(cameraPosition.sub(centre));
         const right = normalize(cross(vec3(0, 1, 0), toEye));
         const up = cross(toEye, right);
-        const size = age.mul(1.5).add(0.3);
+        const size = age.mul(2.1).add(0.38);
         material.positionNode = centre.add(right.mul(positionGeometry.x.mul(size)))
             .add(up.mul(positionGeometry.y.mul(size)));
         const radius = uv().sub(0.5).length().mul(2);
@@ -271,7 +292,7 @@ export class SummerHomestead {
         const sunward = saturate(dot(toEye.negate(), light.uSunDir));
         // Wood smoke is blue in shade and catches the evening where the sun finds it.
         material.colorNode = light.uSkyLight.mul(1.5).add(light.uSunColor.mul(pow(sunward, 2).mul(0.22).add(0.05)));
-        material.opacityNode = soft.mul(sin(age.mul(Math.PI))).mul(age.oneMinus()).mul(0.3);
+        material.opacityNode = soft.mul(sin(age.mul(Math.PI))).mul(age.oneMinus()).mul(0.53);
         const smoke = new THREE.InstancedMesh(this.own(new THREE.PlaneGeometry(1, 1)), material, puffs);
         smoke.name = 'Summer chimney smoke';
         smoke.frustumCulled = false;
@@ -285,7 +306,7 @@ export class SummerHomestead {
     buildPennant({ x, z }) {
         const { light } = this;
         const foot = summerGroundHeight(x, z);
-        const height = 7.6;
+        const height = 10.6;
         const pole = new THREE.CylinderGeometry(0.035, 0.055, height, 8, 1);
         pole.translate(0, height / 2, 0);
         const poleMaterial = this.own(new THREE.MeshBasicNodeMaterial({ fog: false }));
@@ -304,10 +325,10 @@ export class SummerHomestead {
         this.group.add(mast);
         this.addStreamers([{
             anchor: new THREE.Vector3(x, foot + height - 0.25, z),
-            length: 3.1,
-            width: 0.52,
+            length: 3.35,
+            width: 0.85,
             hue: 2,
-            fly: 0.42,
+            fly: 0.71,
             taper: 1,
         }], 'Summer pennant');
     }
@@ -326,7 +347,7 @@ export class SummerHomestead {
                 hue,
                 fly: 0.12,
                 taper: 0,
-                phase: index * 1.7,
+                phase: index * 2.4 + 0.4,
             };
         });
         this.addStreamers(streamers, 'Summer maypole ribbons');
@@ -472,7 +493,9 @@ export class SummerHomestead {
         const whirl = this.uWhirl.mul(step(cloth.x, 1.5));
         const bearing = this.uWhirlTurn.add(cloth.z.mul(1.37));
         // Still air: it hangs. Wind: it streams, and the stronger the wind the flatter it flies.
-        const lift = saturate(force.mul(0.85).add(cloth.y).add(whirl.mul(0.62))).mul(1.38);
+        const ribbon = step(cloth.x, 1.5);
+        const fan = sin(cloth.z.mul(1.13).add(t.mul(0.63))).mul(0.34).mul(ribbon);
+        const lift = saturate(force.mul(0.56).add(cloth.y).add(fan).add(whirl.mul(0.7))).mul(1.41);
         const breeze = vec3(light.uWindDir.x, 0, light.uWindDir.z);
         // (Never a zero vector: where the wheel points dead against the breeze the two cancel.)
         const wind = normalize(mix(breeze, vec3(cos(bearing), 0, sin(bearing)), whirl).add(vec3(0.0007, 0, 0.0011)));
@@ -480,28 +503,35 @@ export class SummerHomestead {
         const along = wind.mul(sin(lift)).add(vec3(0, -1, 0).mul(cos(lift)));
         const ripple = sin(t.mul(5.4).sub(st.y.mul(4.2)).add(cloth.z)).mul(0.5)
             .add(sin(t.mul(8.3).sub(st.y.mul(7.1)).add(cloth.z.mul(2.3))).mul(0.25));
-        const loose = cloth.w.mul(force.mul(0.6).add(0.35));
+        const loose = cloth.w.mul(saturate(force).mul(0.54).add(0.55));
+        // A billow travels down the length and rolls the face around its tangent.
+        // Each tail is tied at v=0, so neither the gathering nor its shadow slides.
+        const bow = sin(cloth.w.mul(Math.PI)).mul(st.y).mul(0.099);
+        const wave = sin(t.mul(2.54).sub(st.y.mul(3.2)).add(cloth.z));
+        const roll = sin(st.y.mul(2.95).sub(t.mul(2.1)).add(cloth.z)).mul(1.22).mul(ribbon);
+        const bend = wave.mul(loose).mul(0.17).add(bow.mul(fan.mul(2).add(0.45)));
         // The strip's width stands in the plane the wind blows in, so it shows its face to
         // anyone the wind blows past; its waves run out of that plane.
         const edge = normalize(cross(along, sideways));
         material.positionNode = positionLocal
             .add(along.mul(st.y))
-            .add(edge.mul(st.x))
-            .add(sideways.mul(ripple.mul(loose).mul(0.16)))
+            .add(edge.mul(st.x.mul(cos(roll)).add(bend)))
+            .add(sideways.mul(ripple.mul(loose).mul(0.24).add(st.x.mul(sin(roll))).add(fan.mul(st.y))))
             .add(vec3(0, sin(t.mul(3.1).add(cloth.z).add(st.y.mul(2))).mul(loose).mul(0.07), 0));
         const world = positionWorld;
         const view = normalize(cameraPosition.sub(world));
         // Hue 0 is blue, 1 yellow, 2 the pennant: blue above, yellow below.
-        const blue = color(0x1f5fc4);
+        const blue = color(0x166bd9);
         const yellow = color(0xffd028);
-        const pennant = mix(yellow, blue, step(0, st.x));
+        const pennant = mix(blue, yellow, step(0, st.x));
         const tone = mix(mix(blue, yellow, saturate(cloth.x)), pennant, step(1.5, cloth.x));
         const sun = light.sunlight();
         const through = pow(saturate(dot(view, light.uSunDir).negate()), 2.5);
-        const shade = ripple.mul(0.18).add(0.82);
+        const shade = ripple.mul(0.26).add(cos(roll).mul(0.29)).add(0.73);
         const lit = tone.mul(shade).mul(light.uSunColor).mul(sun).mul(through.mul(0.3).add(0.22))
             .add(tone.mul(light.ambient(vec3(0, 0.6, 0.4))).mul(0.95))
-            .add(tone.mul(light.uGlow.mul(0.25)));
+            .add(tone.mul(light.uGlow.mul(0.25).add(0.18)))
+            .add(vec3(0.24, 0.16, 0.1).mul(wave.pow2()).mul(sun));
         material.fragmentNode = vec4(light.haze(lit, { world }), 1);
         const mesh = new THREE.Mesh(geometry, material);
         mesh.name = name;

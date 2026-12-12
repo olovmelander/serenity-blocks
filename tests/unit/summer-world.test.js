@@ -816,19 +816,30 @@ describe('Summer world scene contracts', () => {
             expect(tree.y, `${tree.asset} at ${tree.x}, ${tree.z}`).toBeGreaterThan(0);
             expect(summerShoreDistance(tree.x, tree.z), `${tree.asset} at ${tree.x}, ${tree.z}`).toBeGreaterThan(0);
         }
-        // Grass and flowers are rooted in the turf of the camera's bank, clear of the water.
+        // The far flower draws also carry the beds against the cottage walls.
         const plants = [...named(world.meadow.group, /^SummerGrass /), ...named(world.meadow.group, /^SummerFlower /)];
+        let garden = 0;
         for (const mesh of plants) {
             const rooted = roots(mesh);
+            const farFlower = /^SummerFlower .* far /.test(mesh.name);
             for (let index = 0; index < rooted.length; index += 23) {
                 const root = rooted[index];
                 const sunk = summerGroundHeight(root.x, root.z) - root.y;
                 expect(sunk, mesh.name).toBeGreaterThanOrEqual(0);
                 expect(sunk, mesh.name).toBeLessThan(0.1);
-                expect(summerShores(root.x, root.z).near, mesh.name).toBeGreaterThan(0);
+                const shores = summerShores(root.x, root.z);
+                if (farFlower && shores.homestead > 0) {
+                    garden += 1;
+                    const { x, z, yaw } = SUMMER_PLACES.cottage;
+                    const along = (root.x - x) * Math.cos(yaw) - (root.z - z) * Math.sin(yaw);
+                    const out = (root.x - x) * Math.sin(yaw) + (root.z - z) * Math.cos(yaw);
+                    expect(Math.hypot(along, out)).toBeLessThan(7.3);
+                    expect(along < -5 || (Math.abs(along) > 1.4 && out > 3.2)).toBe(true);
+                } else expect(shores.near, mesh.name).toBeGreaterThan(0);
                 expect(root.y, mesh.name).toBeGreaterThan(0);
             }
         }
+        expect(garden).toBeGreaterThan(0);
         // Water lilies float on the lake, a little way out from a shore.
         for (const mesh of named(world.shore.group, /^SummerLilies /)) {
             for (const pad of roots(mesh)) {
@@ -1041,7 +1052,7 @@ describe('Summer world scene contracts', () => {
         }
         expect(bouquet.wreaths[0].distanceTo(bouquet.wreaths[1])).toBeGreaterThan(2);
         // Ten ribbons hang from it: three from the end of each arm and four from the top of the
-        // pole, a hand's breadth wide, blue and yellow by turns, no two the same length on one anchor.
+        // pole, 127 mm wide, blue and yellow by turns, no two the same length on one anchor.
         const [ribbons] = named(world.homestead.group, 'Summer maypole ribbons');
         const { position, uv, cloth } = ribbons.geometry.attributes;
         const strips = new Map();
@@ -1058,7 +1069,7 @@ describe('Summer world scene contracts', () => {
             strip.length = Math.max(strip.length, uv.getY(vertex));
             // Every vertex of a ribbon sits on its anchor (the shader hangs it from there), half the width to a side.
             expect(new THREE.Vector3().fromBufferAttribute(position, vertex).distanceTo(strip.anchor)).toBe(0);
-            expect(Math.abs(uv.getX(vertex))).toBeCloseTo(0.05, 6);
+            expect(Math.abs(uv.getX(vertex))).toBeCloseTo(0.127 / 2, 6);
             expect(cloth.getX(vertex)).toBe(strip.hue);
         }
         const hung = [...strips.values()];
@@ -2643,6 +2654,14 @@ describe('Summer world weather, dusk and the level-up\'s wave', () => {
         expect(world.light.uWash.value.x).toBeGreaterThan(0);
         advance(world, reactions, 1);
         expect(takeWing).toHaveBeenCalledOnce();
+        // The level-up flight crosses the edge before the wave is over, even
+        // though the full route starts well outside the landscape frame.
+        const leader = new THREE.Vector3().fromArray(swans.draws.flying.data);
+        const seen = world.stage.project(leader);
+        expect(seen.x).toBeGreaterThan(0);
+        expect(seen.x).toBeLessThan(1);
+        expect(seen.y).toBeGreaterThan(0);
+        expect(seen.y).toBeLessThan(1);
         // The next session starts its own count: its first level-up sends them again.
         reactions.reset();
         world.resetEffects();
@@ -2813,6 +2832,11 @@ describe('Summer world weather, dusk and the level-up\'s wave', () => {
         const open = [1, 3, 5].map(seenAt);
         world.setHud(SCORE_PANEL);
         expect(stage.hud).toEqual(SCORE_PANEL);
+        const { uBoard, uHud } = world.light;
+        // The lens adjusts contrast only beneath measured cards. The stage
+        // still needs a fallback for positioning flowers in the menu.
+        expect(uBoard.value.toArray()).toEqual([-1, -1, -1, -1]);
+        expect(uHud.value.toArray()).toEqual([SCORE_PANEL.x0, SCORE_PANEL.y0, SCORE_PANEL.x1, SCORE_PANEL.y1]);
         expect(stage.covered()).toEqual({ x0: SUMMER_DEFAULT_BOARD.x0, x1: SCORE_PANEL.x1 });
         // The board is as it was: only what covers the middle is wider.
         expect(stage.board).toEqual(SUMMER_DEFAULT_BOARD);
@@ -2826,11 +2850,14 @@ describe('Summer world weather, dusk and the level-up\'s wave', () => {
             x0: 0.36, x1: 0.6, y0: 0.1, y1: 0.9,
         });
         expect(stage.covered()).toEqual({ x0: 0.36, x1: SCORE_PANEL.x1 });
+        expect(uBoard.value.toArray()).toEqual([0.36, 0.1, 0.6, 0.9]);
         world.setBoard(null);
+        expect(uBoard.value.toArray()).toEqual([-1, -1, -1, -1]);
         for (const none of [null, undefined, 'panel', {}]) {
             world.setHud(SCORE_PANEL);
             world.setHud(none);
             expect(stage.hud, String(none)).toBeNull();
+            expect(uHud.value.toArray()).toEqual([-1, -1, -1, -1]);
         }
         [1, 3, 5].forEach((lines, index) => expect(seenAt(lines)).toBeCloseTo(open[index], 9));
         // A world that has not been built yet, or has been disposed of, has no stage to tell.

@@ -216,8 +216,8 @@
     },
     {
       "file": "summer-props.glb",
-      "bytes": 442528,
-      "sha256": "37ef9baa1bec2d07e849f6f4874e9974acb282c7fa30226f7a6704d0ec0696c3",
+      "bytes": 448732,
+      "sha256": "66a769590bcce54b3b7267e4eb37f1dec5c168d57ab09d662bcddf7abd066380",
       "kind": "props",
       "meshes": {
         "cottage": {
@@ -525,22 +525,22 @@
           }
         },
         "maypole": {
-          "triangles": 3384,
-          "vertices": 4952,
+          "triangles": 3644,
+          "vertices": 5184,
           "boundsMin": [
-            -2.1032,
+            -2.1746,
             -0.4,
             -0.2525
           ],
           "boundsMax": [
-            2.1163,
-            7.7004,
-            0.3002
+            2.1349,
+            7.7707,
+            0.3237
           ],
           "size": [
-            4.2195,
-            8.1004,
-            0.5527
+            4.3096,
+            8.1707,
+            0.5762
           ],
           "materials": [
             "flower",

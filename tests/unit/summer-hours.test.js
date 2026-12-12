@@ -50,28 +50,28 @@ describe('Summer hours of the night', () => {
         });
 
         // The evening is the scene as it was built and reviewed: these are its numbers.
-        it('keeps the evening exactly as the scene was built', () => {
+        it('keeps the reviewed golden evening palette', () => {
             const [evening] = SUMMER_HOURS;
             expect(evening).toMatchObject({
-                sun: [3.6, 2.6, 1.42],
-                skyLight: [0.24, 0.36, 0.58],
+                sun: [4, 2.32, 1.02],
+                skyLight: [0.29, 0.42, 0.6],
                 bounce: [0.15, 0.2, 0.065],
-                zenith: [0.03, 0.14, 0.44],
-                skyMid: [0.09, 0.33, 0.66],
+                zenith: [0.018, 0.11, 0.39],
+                skyMid: [0.065, 0.39, 0.78],
                 skyAway: [0.62, 0.4, 0.4],
-                skyToward: [1.4, 0.82, 0.3],
-                hazeCool: [0.22, 0.32, 0.48],
-                hazeWarm: [0.95, 0.58, 0.26],
+                skyToward: [1.62, 0.72, 0.23],
+                hazeCool: [0.105, 0.235, 0.42],
+                hazeWarm: [1.1, 0.49, 0.15],
                 cloudShadeAway: [0.3, 0.27, 0.44],
-                cloudShadeToward: [0.62, 0.34, 0.3],
+                cloudShadeToward: [0.52, 0.24, 0.33],
                 cloudBodyAway: [0.78, 0.47, 0.44],
-                cloudBodyToward: [1.12, 0.6, 0.36],
+                cloudBodyToward: [1.38, 0.56, 0.29],
                 cloudGiltAway: [1.22, 0.98, 0.84],
-                cloudGiltToward: [1.95, 1.4, 0.72],
+                cloudGiltToward: [2.4, 1.23, 0.53],
                 cirrusAway: [0.8, 0.5, 0.5],
                 cirrusToward: [1.4, 0.95, 0.56],
                 shaftCool: [0.05, 0.065, 0.09],
-                shaftWarm: [1.25, 0.86, 0.4],
+                shaftWarm: [1.4, 0.75, 0.25],
                 haze: 0.0012,
                 lamps: 1,
                 exposure: 1,

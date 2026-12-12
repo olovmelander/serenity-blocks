@@ -200,7 +200,7 @@ export const SWAN_VOYAGE = Object.freeze({
     calls: Object.freeze([
         // The near water, round once: the sun's road by the maypole, the headland's dark mirror,
         // its near shore, behind the skerry and home.
-        Object.freeze([-24, -47, 50]),
+        Object.freeze([-20, -44, 50]),
         Object.freeze([-33, -50, 0]),
         Object.freeze([-39, -57, 45]),
         Object.freeze([-44, -70, 0]),
@@ -508,10 +508,10 @@ export function swanFamilyPlace(voyage, member, time, out = [0, 0, 0, 0, 0, 0]) 
 export function swanFamily(cygnets) {
     const members = [
         {
-            kind: 'cob', gap: 0, side: 0, wander: 0.12, rate: 0.11, phase: 0.4, size: 1.28,
+            kind: 'cob', gap: 0, side: 0, wander: 0.12, rate: 0.11, phase: 0.4, size: 1.37,
         },
         {
-            kind: 'pen', gap: 2.4, side: -0.25, wander: 0.2, rate: 0.13, phase: 2.1, size: 1.16,
+            kind: 'pen', gap: 2.4, side: -0.25, wander: 0.2, rate: 0.13, phase: 2.1, size: 1.25,
         },
     ];
     for (let i = 0; i < cygnets; i += 1) {

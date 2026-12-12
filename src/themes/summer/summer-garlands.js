@@ -81,10 +81,14 @@ export class SummerGarlands {
             const through = pow(saturate(dot(view, light.uSunDir).negate()), 2.4);
             // Silk: a sheen that runs along the ribbon as it twists.
             const sheen = pow(twist.abs(), 6).mul(0.5);
+            const hem = smoothstep(0.62, 0.96, across.abs());
+            const catchLight = pow(cos(st.x.mul(41).sub(t.mul(2.6)).add(phase)).mul(0.5).add(0.5), 10);
+            const gilt = hem.mul(catchLight.mul(1.7).add(0.55)).mul(this.uHeat.mul(0.7).add(0.64));
             const lit = tone.mul(twist.mul(0.2).add(0.8)).mul(light.uSunColor).mul(sun)
                 .mul(through.mul(0.34).add(0.2).add(sheen.mul(0.3)))
                 .add(tone.mul(light.ambient(vec3(0, 0.7, 0.3))).mul(0.95))
-                .add(tone.mul(this.uHeat.mul(0.5)));
+                .add(tone.mul(this.uHeat.mul(0.5)))
+                .add(vec3(1.2, 0.68, 0.17).mul(gilt));
             // It draws itself from the foot of the board as the combo builds.
             const reveal = smoothstep(st.x.sub(0.25), st.x, this.uLevel.mul(1.25));
             material.colorNode = light.haze(lit, { world });

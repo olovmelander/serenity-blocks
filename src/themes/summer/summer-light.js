@@ -160,6 +160,10 @@ export class SummerLight {
             this.weather.veil,
         ));
         this.uRuffle = uniform(this.weather.ruffle);
+        // Openings in the high cloud, light on the water and dusk at the end of a run.
+        this.uBreak = uniform(new THREE.Vector3());
+        this.uBoard = uniform(new THREE.Vector4(-1, -1, -1, -1));
+        this.uHud = uniform(new THREE.Vector4(-1, -1, -1, -1));
         // Where the clouds have got to: the sky's drift (its own units, summed with the weather's
         // pace) and the shadows' offset over the land (tiles of the noise texture, wrapped).
         this.uCloudDrift = uniform(0);
@@ -325,7 +329,8 @@ export class SummerLight {
      */
     cloudLight(xz = positionWorld.xz) {
         const field = this.noise(xz.mul(CLOUD_SHADOW_SCALE).sub(this.uCloudOffset));
-        const cloud = smoothstep(0.46, 0.66, field.r.mul(0.62).add(field.g.mul(0.38)));
+        const cloud = smoothstep(0.38, 0.62, field.r.mul(0.62).add(field.g.mul(0.38))
+            .add(this.uBreak.x.oneMinus().mul(0.13)));
         return float(1).sub(cloud.mul(this.uAir.z)).mul(float(1).sub(this.uAir.w.mul(0.45)));
     }
 
@@ -349,12 +354,12 @@ export class SummerLight {
         const overhead = saturate(direction.y);
         const flat = normalize(vec2(direction.x, direction.z).add(vec2(0.0001, 0)));
         const sunFlat = normalize(vec2(this.uSunDir.x, this.uSunDir.z));
-        const toward = dot(flat, sunFlat).mul(0.5).add(0.5);
-        const band = mix(this.uSkyAway, this.uSkyToward, pow(toward, 2.6).mul(this.uWarmth.mul(0.15).add(0.95)));
+        const toward = saturate(dot(flat, sunFlat).mul(0.5).add(0.5));
+        const band = mix(this.uSkyAway, this.uSkyToward, pow(toward, 7).mul(this.uWarmth.mul(0.15).add(0.95)));
         const upper = mix(this.uZenith, this.uSkyMid, pow(overhead.oneMinus(), 2.2));
-        const glow = this.uSunColor.mul(pow(sunward, 7).mul(0.03).add(pow(sunward, 48).mul(0.1)));
+        const glow = this.uSunColor.mul(pow(sunward, 19).mul(0.023).add(pow(sunward, 86).mul(0.16)));
         // The warm rim keeps low: toward the sun it climbs a little higher up the sky.
-        const rim = pow(overhead.oneMinus(), mix(float(8), float(4.6), pow(toward, 3)));
+        const rim = pow(overhead.oneMinus(), mix(float(12), float(7.4), pow(toward, 6)));
         return mix(upper, band, rim).add(glow);
     }
 
@@ -366,13 +371,13 @@ export class SummerLight {
         const low = exp(max(world.y.sub(this.uGroundLevel), 0).mul(-0.028));
         const amount = exp(range.mul(this.uHaze).mul(low.mul(0.9).add(0.45)).negate()).oneMinus();
         const sunward = saturate(dot(direction, this.uSunDir));
-        const air = this.uHazeCool.add(this.uHazeWarm.mul(pow(sunward, 3).mul(this.uHazeSun)
+        const air = this.uHazeCool.add(this.uHazeWarm.mul(pow(sunward, 18).mul(this.uHazeSun)
             .add(this.uWarmth.mul(0.05))));
         // Mist lies on the water and in the hollows: it takes what stands low and far, and leaves
         // the crowns of the trees above it. Where the sun is behind it, it glows.
         const lying = exp(max(world.y.sub(this.uGroundLevel), 0).mul(-0.26));
         const mist = this.uAir.x.mul(exp(range.mul(-0.016)).oneMinus()).mul(lying).mul(0.9);
-        const lit = this.uHazeCool.mul(1.25).add(this.uHazeWarm.mul(pow(sunward, 2).mul(0.9).add(0.12)));
+        const lit = this.uHazeCool.mul(1.25).add(this.uHazeWarm.mul(pow(sunward, 9).mul(0.9).add(0.12)));
         return mix(mix(colour, air, saturate(amount.mul(strength))), lit, saturate(mist.mul(strength)));
     }
 
@@ -387,9 +392,15 @@ export class SummerLight {
         this.uSky.value.set(weather.low, weather.tall, weather.mid, weather.deck);
         // How far into the white night the hour stands: its lamps burn brightest then.
         const night = THREE.MathUtils.clamp((this.hour.lamps - 1.3) / 0.9, 0, 1);
+        // These broad changes travel independently of the level, the hours and the weather.
+        // The slow interference changes the length and strength of each sunny interval.
+        const opening = 0.5 + 0.31 * Math.sin(time * 0.167) + 0.19 * Math.sin(time * 0.074 + 0.4);
+        const glint = 0.5 + 0.32 * Math.sin(time * 0.282 - 0.4) + 0.18 * Math.sin(time * 0.105);
+        this.uBreak.value.set(opening, glint, this.dusk || 0);
         this.uSky2.value.set(weather.mackerel, weather.cirrus, weather.rays, night);
         // (Dusk at the end of a session lays its own mist on the water: update() keeps `dusk`.)
         const dusk = this.dusk || 0;
+        this.uLamps.value = this.hour.lamps + dusk * 0.85;
         this.uAir.value.set(
             Math.max(weather.mist, dusk * 0.6),
             weather.rain,

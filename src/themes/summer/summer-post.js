@@ -30,10 +30,10 @@ import { summerTier } from './summer-quality.js';
 
 const BLOOM_STRENGTH = 0.2;
 /** The sun's volumes at rest (per hundred metres of lit air), and their ceiling. */
-const GODRAYS_DENSITY = 0.08;
-const GODRAYS_MAX = 0.34;
+const GODRAYS_DENSITY = 0.057;
+const GODRAYS_MAX = 0.27;
 /** The grade's saturation at rest; play richens it (update()). */
-const SATURATION = 1.14;
+const SATURATION = 1.16;
 
 export class SummerPost {
     constructor({
@@ -78,11 +78,11 @@ export class SummerPost {
             const toward = float(1).sub(saturate(length(centred).mul(0.8)));
             // Lit air is gold toward the sun and the faint blue of haze away from it (in the
             // evening; the hour of the night sets both).
-            const shaftColour = mix(light.uShaftCool, light.uShaftWarm, pow(toward, 2.1));
+            const shaftColour = mix(light.uShaftCool, light.uShaftWarm, pow(toward, 4.8));
             // The sky is drawn with the sun's glow already in it: a full measure of lit air on
             // top washed its blue and its clouds pale, so the sky takes a share of the shafts.
             const land = smoothstep(-3300, -2200, this.scenePass.getViewZNode());
-            lit = lit.add(shaftColour.mul(this.shaftsBlur.r).mul(this.uShafts).mul(land.mul(0.66).add(0.34)));
+            lit = lit.add(shaftColour.mul(this.shaftsBlur.r).mul(this.uShafts).mul(land.mul(0.75).add(0.18)));
         }
         this.bloomNode = bloom(sceneColor, BLOOM_STRENGTH, 0.6, 1.0);
         // Soft knee on the brightest channel, so a saturated sun keeps its hue in the bloom.
@@ -101,10 +101,23 @@ export class SummerPost {
             const luma = dot(toned, vec3(0.2126, 0.7152, 0.0722));
             // Shadows lean a little toward blue, so the warm light has something to stand against.
             const shade = float(1).sub(smoothstep(0.02, 0.4, luma));
-            toned.mulAssign(mix(vec3(1), vec3(0.95, 0.99, 1.06), shade.mul(0.5)));
+            toned.mulAssign(mix(vec3(1), vec3(0.89, 1.02, 1.17), shade.mul(0.74)));
             toned.assign(mix(vec3(dot(toned, vec3(0.2126, 0.7152, 0.0722))), toned, this.uSaturation));
             const radius = length(screenUV.sub(0.5).mul(vec2(this.uAspect.div(1.778), 1)).mul(2));
-            toned.mulAssign(float(1).sub(smoothstep(0.78, 1.75, radius).mul(0.2)));
+            toned.mulAssign(float(1).sub(smoothstep(0.72, 1.58, radius).mul(0.28)));
+            // Restrict the contrast adjustment to the interiors of actual glass cards.
+            // A hidden board (menus, zen view) leaves the landscape untouched.
+            if (light?.uBoard && light?.uHud) {
+                const inside = (rect) => {
+                    const d = max(rect.xy.sub(screenUV), screenUV.sub(rect.zw));
+                    return smoothstep(-0.027, 0, max(d.x.mul(this.uAspect), d.y)).oneMinus();
+                };
+                const underGlass = max(inside(light.uBoard), inside(light.uHud));
+                toned.mulAssign(float(1).sub(underGlass.mul(saturate(luma).mul(0.32).add(0.18))));
+                toned.mulAssign(mix(vec3(1), vec3(0.9, 0.96, 1.03), underGlass));
+            }
+            const dusk = light?.uBreak?.z;
+            if (dusk) toned.mulAssign(mix(vec3(1), vec3(0.68, 0.8, 1.08), dusk.mul(shade.add(0.2))));
             return renderOutput(vec4(clamp(toned, 0, 1), 1), THREE.NoToneMapping);
         })();
         // A multisampled pass is already smooth; FXAA over it would only soften the edges.
@@ -165,7 +178,7 @@ export class SummerPost {
         if (this.godraysNode) {
             // The sun pours in: its shafts thicken with the heat, the most in a fever; and the
             // weather's air carries them (mist holds a shaft, a fresh breeze clears it).
-            const air = this.light?.weather?.shafts ?? 1;
+            const air = (this.light?.weather?.shafts ?? 1) * (0.72 + (this.light?.uBreak?.value.x ?? 0.7) * 0.4);
             this.godraysNode.density.value = (GODRAYS_DENSITY + level * 0.02 + fever * 0.05) * air
                 + sunburst * 0.03 * flash;
             this.godraysNode.maxDensity.value = (GODRAYS_MAX + level * 0.05 + fever * 0.14) * (0.5 + 0.5 * air)

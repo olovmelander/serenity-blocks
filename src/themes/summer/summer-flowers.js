@@ -33,13 +33,13 @@ export const SUMMER_FLOWERS = Object.freeze([
         id: 'cranesbill', slot: 2, piece: 'L', petal: 0xb267e0, share: 0.11, patch: [0.05, 0.42], crest: 0.7, tall: 0.5,
     },
     {
-        id: 'daisy', slot: 3, piece: 'S', petal: 0xfffdf2, share: 0.15, patch: [0.036, 0.26], crest: 1, tall: 0.62,
+        id: 'daisy', slot: 3, piece: 'S', petal: 0xfffdf2, share: 0.105, patch: [0.061, 0.35], crest: 1, tall: 0.62,
     },
     {
-        id: 'poppy', slot: 4, piece: 'I', petal: 0xe4412c, share: 0.07, patch: [0.06, 0.5], crest: 1.2, tall: 0.68,
+        id: 'poppy', slot: 4, piece: 'I', petal: 0xe4412c, share: 0.096, patch: [0.082, 0.435], crest: 1.2, tall: 0.68,
     },
     {
-        id: 'lupine', slot: 5, piece: 'Z', petal: 0x5d5fd6, share: 0.07, patch: [0.04, 0.52], crest: 1.6, tall: 1,
+        id: 'lupine', slot: 5, piece: 'Z', petal: 0x5d5fd6, share: 0.056, patch: [0.054, 0.48], crest: 1.6, tall: 1,
     },
     {
         id: 'hawkweed', slot: 6, piece: 'J', petal: 0xff8a2e, share: 0.08, patch: [0.07, 0.44], crest: 0.3, tall: 0.4,
@@ -48,7 +48,7 @@ export const SUMMER_FLOWERS = Object.freeze([
         id: 'clover', slot: 7, piece: null, petal: 0xe06aa2, share: 0.1, patch: [0.05, 0.38], crest: 0.2, tall: 0.3,
     },
     {
-        id: 'parsley', slot: 7, piece: null, petal: 0xfffef4, share: 0.05, patch: [0.03, 0.5], crest: 1.8, tall: 1.2,
+        id: 'parsley', slot: 7, piece: null, petal: 0xfffef4, share: 0.032, patch: [0.046, 0.54], crest: 1.8, tall: 1.2,
     },
     {
         id: 'clock', slot: 7, piece: null, petal: 0xeeeadf, share: 0.02, patch: [0.08, 0.5], crest: 0.4, tall: 0.34,
@@ -243,15 +243,15 @@ const outward = (axis, angle) => {
 
 function daisyHead(b, rng, centre, axis, size = 1) {
     const white = tint(0xfffdf2);
-    const shade = tint(0xe9e6d2);
-    eye(b, centre, axis, 0.017 * size, 0.009 * size, tint(0xe8a818), tint(0xf7cf3a), 7);
+    const shade = tint(0xe2c795);
+    eye(b, centre, axis, 0.018 * size, 0.011 * size, tint(0xb7660b), tint(0xffc530), 7);
     const rays = 15;
     for (let i = 0; i < rays; i += 1) {
         petal(b, centre, outward(axis, (i / rays) * TAU + rng() * 0.12), axis, {
             start: 0.012 * size,
-            length: (0.03 + rng() * 0.006) * size,
+            length: (0.035 + rng() * 0.008) * size,
             width: 0.0125 * size,
-            lift: (-0.004 + rng() * 0.006) * size,
+            lift: (-0.009 + rng() * 0.012) * size,
             base: shade,
             tip: white,
         });
@@ -412,9 +412,9 @@ function poppy(rng, far) {
     const height = 0.56 + rng() * 0.2;
     const top = new THREE.Vector3((rng() - 0.5) * 0.16, height, (rng() - 0.5) * 0.16);
     const axis = tilted(rng, 0.9);
-    const scarlet = tint(0xe23a26);
-    const flame = tint(0xf4603c);
-    const heart = tint(0x57110c);
+    const scarlet = tint(0xc41334);
+    const flame = tint(0xff5634);
+    const heart = tint(0x310d21);
     if (far) {
         wisp(b, new THREE.Vector3(), top, 0.011, STEM_PALE);
         rosette(b, top, axis, 0.05, flame, heart, 6, -0.3);
@@ -427,15 +427,22 @@ function poppy(rng, far) {
         const out = outward(axis, (i / 4) * TAU + 0.3);
         const across = new THREE.Vector3().crossVectors(axis, out).normalize();
         const base = b.vertex(at(top, out, 0.006), heart, 1, 0, top);
-        const rim = [-1, -0.45, 0.45, 1].map((s, k) => b.vertex(
-            at(top, out, 0.04 + (Math.abs(s) < 0.5 ? 0.012 : 0)
-            + rng() * 0.005, across, s * 0.034, axis, 0.018 + (k % 2) * 0.006),
+        const rim = [-1, -0.72, -0.42, -0.14, 0.19, 0.52, 0.82, 1].map((s, k) => b.vertex(
+            at(
+                top,
+                out,
+                0.061 - s * s * 0.023 + rng() * 0.005,
+                across,
+                s * 0.044,
+                axis,
+                0.016 + (k % 2) * 0.005 + 0.012 * s * s,
+            ),
             Math.abs(s) < 0.5 ? flame : scarlet,
             1,
             1,
             top,
         ));
-        for (let k = 0; k < 3; k += 1) b.tri(base, rim[k], rim[k + 1]);
+        for (let k = 0; k + 1 < rim.length; k += 1) b.tri(base, rim[k], rim[k + 1]);
     }
     // A nodding bud on its own crook of stem.
     const crook = at(new THREE.Vector3(0, height * 0.72, 0), outward(UP, rng() * TAU), 0.07);
@@ -453,21 +460,26 @@ function lupine(rng, far) {
     const height = 0.84 + rng() * 0.24;
     const sway = (rng() - 0.5) * 0.08;
     const foot = height * 0.52;
-    const deep = tint(0x5a55c4);
-    const mid = tint(0x8572dc);
-    const bud = tint(0xb9b4ea);
+    const deep = tint(0x3f329b);
+    const mid = tint(0x8650da);
+    const bud = tint(0xe1b6ff);
     const spine = (y) => new THREE.Vector3(sway * (y / height) ** 2, y, 0);
     if (far) {
         wisp(b, new THREE.Vector3(), spine(foot), 0.014);
-        const levels = [[foot, 0.034, deep], [foot + (height - foot) * 0.5, 0.026, mid], [height, 0.004, bud]];
+        // Stagger the facets in tiers of flared florets. Keep the distant
+        // silhouette scalloped even when only a few pixels wide.
+        const h = height - foot;
+        const levels = [[foot, 0.024, deep], [foot + h * 0.22, 0.041, mid],
+            [foot + h * 0.34, 0.022, deep], [foot + h * 0.58, 0.034, mid],
+            [foot + h * 0.7, 0.018, deep], [height, 0.005, bud]];
         let previous = null;
         levels.forEach(([y, radius, colour], level) => {
             const centre = spine(foot + (height - foot) * 0.5);
             const ring = [0, 1, 2].map((s) => b.vertex(
-                at(spine(y), outward(UP, (s / 3) * TAU + 0.4), radius),
+                at(spine(y), outward(UP, (s / 3) * TAU + 0.4 + level * 0.62), radius),
                 colour,
                 1,
-                level / 2,
+                level / (levels.length - 1),
                 centre,
             ));
             if (previous) {
