@@ -555,7 +555,7 @@ export function createMist({
     const size = s.y.mul(2.2).add(2.2).add(age.mul(0.85));
     const fade = smoothstep(0.0, 0.18, phase).mul(float(1.0).sub(smoothstep(0.45, 1.0, phase)));
     // (The offshore wind streams the plume back harder: the sea's own state.)
-    const strength = U.sea.y.mul(0.07).add(0.035);
+    const strength = U.sea.y.mul(0.048).add(0.019);
     // Lit like everything in the air here: mostly by the sun standing behind it.
     const toMist = normalize(centre.sub(cameraPosition));
     const forward = clamp(dot(toMist, U.sun), 0.0, 1.0);

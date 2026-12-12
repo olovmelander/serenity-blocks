@@ -43,6 +43,7 @@ const PACK = parseSeaLife(readFileSync(new URL('../../src/themes/waves/assets/se
 function uniforms() {
     return {
         time: uniform(0),
+        weather: uniform(new THREE.Vector3(0.5, 0.5, 0)),
         sun: uniform(SUN.clone()),
         warm: uniform(0),
         open: uniform(0),
@@ -379,6 +380,26 @@ describe('waves life: the animals', () => {
                 expect(arc.y + arc.vy * arc.flight - 0.5 * GRAVITY * arc.flight ** 2, where).toBeCloseTo(0, 9);
             }
         }
+    });
+
+    it('makes room for a board leap without cutting off an ambient breach already in progress', () => {
+        const life = makeLife('High', { ambient: true });
+        const whale = makeWhale({ at: 1, mode: 'breach', x: -30, z: -100, hx: 1, hz: 0 });
+        vi.spyOn(life.ambient, 'actsAt').mockReturnValue([whale]);
+        life.update(0, 0);
+        life.update(1.1, 0);
+        life.leap(2.4, 0);
+        life.update(2, 0);
+        expect(life.drawn.humpback).toBe(1);
+        life.reset();
+        life.leap(1.4, 0);
+        const splashes = vi.fn();
+        for (let t = 0; t <= whale.life; t += 0.25) {
+            life.update(t, 0, splashes);
+            expect(life.drawn.humpback).toBe(0);
+        }
+        expect(splashes).toHaveBeenCalled();
+        expect(splashes.mock.calls.some(([act]) => act === whale)).toBe(false);
     });
 
     it('never writes a size for an animal that is not there, nor a heading or a back that is not a direction', () => {

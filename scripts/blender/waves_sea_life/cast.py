@@ -73,16 +73,17 @@ def bottlenose():
     # The blowhole.
     prims.append(Prim('ell', 'body', k=0.004, op='sub', c=V(0.0, 0.082, 0.325), r=V(0.008, 0.006, 0.008)))
     root = surface_point(body, V(0.0, -0.056, 0.25), V(1, 0, 0)) - V(0.012, 0.0, 0.0)
-    us, lead, trail = planform(0.155, 0.062, 0.012, sweep=0.055, tip_round=0.14, trail_bulge=-0.006)
-    prims += both(fin('pectoral', root, V(1.0, -0.55, -0.62), V(0, 0, -1), us, lead, trail,
-                      0.0105 - 0.0075 * us / 0.155, k=0.016, tmin=0.0026, side=1, along=0.25))
+    us, lead, trail = planform(0.182, 0.078, 0.015, sweep=0.047, tip_round=0.19, trail_bulge=-0.009)
+    prims += both(fin('pectoral', root, V(1.0, -1.02, -0.73), V(0, 0, -1), us, lead, trail,
+                      0.012 - 0.0085 * us / 0.182, k=0.016, tmin=0.0026, side=1, along=0.25))
     # The dorsal fin: tall, swept, hooked at the tip.
     us, lead, trail = planform(0.144, 0.14, 0.014, sweep=0.09, tip_round=0.18, trail_bulge=-0.027)
     prims.append(fin('dorsal', V(0.0, 0.085, 0.065), V(0.0, 1.0, -0.18), V(0, 0, -1), us, lead, trail,
                      0.013 - 0.0085 * us / 0.144, k=0.016, tmin=0.003))
-    us, lead, trail = planform(0.145, 0.078, 0.013, sweep=0.072, tip_round=0.12, trail_wave=notch_wave(0.012, 0.07))
+    us, lead, trail = planform(0.174, 0.088, 0.014, sweep=0.075, tip_round=0.14,
+                               trail_wave=notch_wave(0.019, 0.10), trail_bulge=-0.009)
     prims += both(fin('tail', V(0.0, 0.0, -0.378), V(1.0, 0.0, -0.2), V(0, 0, -1), us, lead, trail,
-                      0.012 * (1 - 0.75 * us / 0.145), k=0.012, tmin=0.0026, side=1))
+                      0.013 * (1 - 0.75 * us / 0.174), bow=-0.012 * (us / 0.174) ** 2, k=0.012, tmin=0.0026, side=1))
 
     def masks(P, N, part, s):
         # The cape: the dark saddle from the melon back past the dorsal fin, fading down the flank.
@@ -129,16 +130,17 @@ def spinner():
         prims += groove(body, lip_line(body, zs, ys, side, inset=-0.0003), 0.0021)
         prims.append(eye(body, 0.36, -0.002, 0.0074, side))
     root = surface_point(body, V(0.0, -0.042, 0.245), V(1, 0, 0)) - V(0.009, 0.0, 0.0)
-    us, lead, trail = planform(0.15, 0.046, 0.009, sweep=0.05, tip_round=0.12)
-    prims += both(fin('pectoral', root, V(1.0, -0.6, -0.66), V(0, 0, -1), us, lead, trail,
-                      0.0085 - 0.006 * us / 0.15, k=0.013, tmin=0.0024, side=1, along=0.255))
+    us, lead, trail = planform(0.165, 0.054, 0.009, sweep=0.045, tip_round=0.14)
+    prims += both(fin('pectoral', root, V(1.0, -0.94, -0.74), V(0, 0, -1), us, lead, trail,
+                      0.009 - 0.006 * us / 0.165, k=0.013, tmin=0.0024, side=1, along=0.255))
     # The dorsal fin: a triangle that stands nearly straight up.
     us, lead, trail = planform(0.108, 0.105, 0.012, sweep=0.05, tip_round=0.14)
     prims.append(fin('dorsal', V(0.0, 0.066, 0.065), V(0.0, 1.0, -0.22), V(0, 0, -1), us, lead, trail,
                      0.01 - 0.007 * us / 0.108, k=0.015, tmin=0.0024))
-    us, lead, trail = planform(0.118, 0.06, 0.01, sweep=0.058, tip_round=0.12, trail_wave=notch_wave(0.009, 0.07))
+    us, lead, trail = planform(0.142, 0.069, 0.012, sweep=0.061, tip_round=0.12,
+                               trail_wave=notch_wave(0.014, 0.09))
     prims += both(fin('tail', V(0.0, 0.0, -0.39), V(1.0, 0.0, -0.2), V(0, 0, -1), us, lead, trail,
-                      0.0105 * (1 - 0.75 * us / 0.118), k=0.011, tmin=0.0024, side=1))
+                      0.0105 * (1 - 0.75 * us / 0.142), k=0.011, tmin=0.0024, side=1))
 
     def masks(P, N, part, s):
         # The cape is narrow and sharp-edged; the belly's white reaches well up the flank.
