@@ -23,6 +23,7 @@ LACQUER = (0.016, 0.015, 0.018)
 WOOD = (0.085, 0.052, 0.036)
 ROOF = (0.04, 0.045, 0.055)
 PAPER = (0.92, 0.8, 0.62)
+BRASS = (0.94, 0.51, 0.14)
 GILT = (0.5, 0.33, 0.09)
 
 
@@ -260,15 +261,18 @@ def paper_lantern():
     top, bottom, bulge = -0.36, -0.9, 0.2
     model.lathe([(0.0, bottom), (0.1, bottom), (0.1, bottom + 0.035), (0.0, bottom + 0.035)], 10, LACQUER)
     profile = []
-    steps = 9
+    steps = 20
     for step in range(steps + 1):
         angle = math.radians(-72.0 + 144.0 * step / steps)
         rib = 1.0 + (0.035 if step % 2 else 0.0)
         profile.append((bulge * math.cos(angle) * rib + 0.03,
                         (top + bottom) * 0.5 + (top - bottom - 0.07) * 0.5 * math.sin(angle) / math.sin(math.radians(72.0))))
-    model.lathe(profile, 12, PAPER, smooth=True, emissive=1.0, glow_range=(bottom, top))
+    model.lathe(profile, 18, PAPER, smooth=True, emissive=1.0, glow_range=(bottom, top))
     model.lathe([(0.0, top - 0.035), (0.1, top - 0.035), (0.1, top), (0.0, top)], 10, LACQUER)
-    model.rod((0.0, bottom, 0.0), (0.0, bottom - 0.2, 0.0), 0.018, 0.004, 4, VERMILION)
+    model.lathe([(0, -0.07), (0.033, -0.05), (0.018, -0.025), (0.018, 0)], 8, BRASS, origin=(0, bottom, 0))
+    for i in range(-2, 3):
+        model.rod((0.0, bottom - 0.055, 0.0), (0.015 * i, bottom - 0.23 + abs(i) * 0.009, 0.006 * i),
+                  0.009, 0.006, 4, VERMILION)
     return model
 
 
@@ -284,6 +288,22 @@ def torii():
     span = np.linspace(-1.0, 1.0, steps + 1)
     model.sweep([(x * 2.8, 4.47 + 0.2 * x * x, 0.0) for x in span], 0.3, 0.3, VERMILION)
     model.sweep([(x * 3.2, 4.74 + 0.3 * x * x, 0.0) for x in span], 0.46, 0.22, LACQUER)
+    # Gilt plate, foot collars and the straw rope below the tie beam.
+    model.box((0, 4.03, 0.109), (0.52, 0.77, 0.07), BRASS)
+    model.box((0, 4.03, 0.161), (0.395, 0.64, 0.045), LACQUER)
+    for side in (-1, 1):
+        model.rod((side * 2.09, 0.58, 0), (side * 2.09, 0.68, 0), 0.239, 0.237, 12, BRASS)
+        model.box((side * 2, 4.223, 0), (0.63, 0.17, 0.54), LACQUER)
+    def rope(x):
+        return 2.52 + 0.18 * x * x
+    model.sweep([(x, rope(x), 0.1) for x in np.linspace(-2, 2, 21)], 0.104, 0.122, (0.62, 0.36, 0.12))
+    for x in (-1.48, -0.51, 0.51, 1.48):
+        # Folded paper streamers. Broad turns are legible in the reflection.
+        for i in range(3):
+            model.box((x + 0.086 * (i % 2), rope(x) - 0.095 - 0.177 * i, 0.11 + 0.012 * i),
+                      (0.178, 0.209, 0.028), PAPER)
+    for x in (-1, 0, 1):
+        model.rod((x, rope(x), 0.1), (x, rope(x) - 0.34, 0.1), 0.038, 0.098, 6, BRASS)
     return model
 
 
@@ -316,7 +336,17 @@ def bridge(span=9.2, rise=1.55, width=2.2):
             size = 0.2 if main else 0.13
             model.box((x, arch(x) + height * 0.5 - 0.05, z), (size, height, size), VERMILION)
             if main:
-                _onion(model, (x, arch(x) + height - 0.05, z), 0.17, LACQUER)
+                _onion(model, (x, arch(x) + height - 0.05, z), 0.17, BRASS)
+            elif index in (4, 12):
+                # Roofed lamps above the piers, with the flame low inside the frame.
+                base = arch(x) + height
+                model.box((x, base, z), (0.29, 0.105, 0.29), LACQUER)
+                model.box((x, base + 0.22, z), (0.23, 0.35, 0.23), PAPER,
+                          emissive=1, glow_range=(base, base + 0.4))
+                model.lathe([(0, 0.39), (0.292, 0.39), (0.074, 0.53), (0, 0.6)],
+                            4, LACQUER, (x, base, z), phase=math.pi / 4)
+            else:
+                model.box((x, arch(x) + height, z), (0.16, 0.084, 0.16), BRASS)
         for x in (-half * 0.5, half * 0.5):
             model.rod((x, -2.2, z), (x, arch(x, -0.3), z), 0.13, 0.12, 8, WOOD, smooth=True)
     return model

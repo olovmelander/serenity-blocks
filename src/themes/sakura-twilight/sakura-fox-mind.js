@@ -31,7 +31,7 @@ const smooth = (lo, hi, v) => {
 };
 
 /** How far to either side of the middle the path is walked (m). */
-export const SAKURA_FOX_REACH = 9.6;
+export const SAKURA_FOX_REACH = 11.1;
 /**
  * The garden's foxes: each one's scale, where it starts, its seed. One, alone on its course
  * (Olov asked for the second of the pair to go, 2026-10-18): the minds keep no room between
@@ -44,7 +44,7 @@ export const SAKURA_FOX_PLANS = Object.freeze([
  * Where the stone lanterns by the path stand (x, z): the fox stops beside them, and goes round
  * them (sakura-composition.js places them; a test holds the two to each other).
  */
-export const SAKURA_FOX_LANTERNS = Object.freeze([Object.freeze([-6.4, 2.1]), Object.freeze([7.8, 2.2])]);
+export const SAKURA_FOX_LANTERNS = Object.freeze([Object.freeze([-6.4, 2.1]), Object.freeze([9.42, 2.2])]);
 
 /** How far the two lanes lie from the middle of the path: wider toward its ends, where they join. */
 const laneOff = (x) => 0.5 + 0.6 * smooth(SAKURA_FOX_REACH - 3, SAKURA_FOX_REACH, Math.abs(x));
@@ -310,7 +310,8 @@ export function sakuraFoxWalkPlan({ height, lanterns = SAKURA_FOX_LANTERNS }) {
             && clearance(sx, sz) >= Math.min(CLEAR, clearance(x, z)),
         open: (i, x, z) => {
             const fraction = Math.abs(x / (SEEN_FROM - z)) / SEEN_ACROSS;
-            return fraction >= near && fraction <= far;
+            // Leave room for the last stride as the fox settles into its stop.
+            return fraction >= near + 0.02 && fraction <= far - 0.02;
         },
     };
 }

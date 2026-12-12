@@ -24,11 +24,11 @@ import { SAKURA_WATER_LEVEL, sakuraLand, sakuraTerrainHeight } from './sakura-te
 
 const TAU = Math.PI * 2;
 const WATER_LIFE = 86;
-const SKY_LIFE = 46;
+const SKY_LIFE = 7;
 const FLASH_SLOTS = 8;
 const FLASH_SECONDS = 0.62;
 /** A lantern afloat fades out over its last seconds (floating()): its presence falls over these. */
-const WATER_FADE = 7;
+const WATER_FADE = 3;
 
 /** Offset of a camera-facing sprite vertex around `centre` (TSL). */
 function billboard(centre, size) {
@@ -103,16 +103,18 @@ export class SakuraSpirits {
             const wisps = light.noise(vec2(world.x.mul(0.006).add(drift), st.y.mul(0.5).add(index * 0.37))).g.mul(0.6)
                 .add(light.noise(vec2(world.x.mul(0.017).sub(drift.mul(1.7)), st.y.mul(1.3))).b.mul(0.4));
             // Thick on the water, gone by the height of the trees, and soft at both ends.
-            const profile = smoothstep(0, 0.16, st.y).mul(smoothstep(0.25, 1, st.y).oneMinus())
+            const top = wisps.mul(0.57).add(0.33);
+            const profile = smoothstep(0, 0.12, st.y).mul(smoothstep(0.18, top, st.y).oneMinus())
                 .mul(smoothstep(0, 0.2, st.x)).mul(smoothstep(0.8, 1, st.x).oneMinus());
             const view = normalize(world.sub(cameraPosition));
             const moonward = saturate(view.dot(light.uMoonDir));
-            const colour = light.sky(normalize(vec3(view.x, 0.06, view.z))).mul(1.2)
+            const colour = light.sky(normalize(vec3(view.x, 0.073, view.z))).mul(1.08)
                 .add(light.uMoonColor.mul(pow(moonward, 6).mul(0.12)));
             material.colorNode = colour;
             // (How thick the banks stand is the air's: thin in a wind, deep when mist comes in.)
-            material.opacityNode = smoothstep(0.34, 0.8, wisps).mul(profile).mul(0.3 - index * 0.025)
+            material.opacityNode = smoothstep(0.34, 0.8, wisps).mul(profile).mul(0.23 - index * 0.031)
                 .mul(light.uBanks)
+                .mul(float(2).sub(light.uBreeze))
                 .min(0.86);
             const bank = new THREE.Mesh(geometry, material);
             bank.name = material.name;
@@ -159,10 +161,12 @@ export class SakuraSpirits {
         // Three lines: all of them go up together, each on a slow turn of its own, and sink back.
         const turn = t.mul(seed.mul(0.5).add(0.6)).add(seed.mul(TAU));
         const risen = vec3(
-            sin(turn).mul(seed.mul(0.9).add(0.5)),
-            fract(seed.mul(5.77)).mul(3.2).add(1.3),
+            sin(turn).mul(seed.mul(1.5).add(0.6)).sub(home.x.mul(0.19)),
+            fract(seed.mul(5.77)).mul(3.6).add(1.3).add(sin(turn).mul(0.8)),
             cos(turn).mul(seed.mul(0.9).add(0.5)),
         ).mul(this.uSwarm);
+        // Keep the rise visible between the two wooded banks. Distant lamps
+        // linger low while the closest fireflies fan out over the open water.
         const centre = home.xyz.add(roam).add(startle).add(woken).add(risen);
         // Each insect glows in slow pulses of its own. How many are out is the air's: few in a
         // wind, all of them over a still lake (and hot play wakes the rest).
@@ -172,11 +176,13 @@ export class SakuraSpirits {
         const beat = smoothstep(0.25, 0.95, sin(t.mul(seed.mul(0.9).add(1.1)).add(seed.mul(41))));
         const pulse = mix(beat, beat.mul(0.35).add(0.65), this.uSwarm)
             .mul(this.uScatter.mul(0.8).add(1).add(this.uWake.mul(0.9)).add(this.uSwarm.mul(0.9))).mul(out);
-        material.positionNode = billboard(centre, pulse.mul(0.12).add(out.mul(0.1)));
+        const apparent = length(centre.sub(cameraPosition)).min(46).mul(0.013).mul(this.uSwarm);
+        const size = pulse.mul(0.088).add(out.mul(0.086).add(apparent.mul(out)));
+        material.positionNode = billboard(centre, size.mul(light.clearance(centre)));
         const reach = length(uv().sub(0.5)).mul(2);
         const spark = exp(reach.mul(reach).mul(-22)).add(exp(reach.mul(-4.5)).mul(0.14))
             .mul(saturate(float(1).sub(reach)));
-        material.colorNode = vec3(1.25, 2.1, 0.5).mul(spark).mul(pulse).mul(1.6);
+        material.colorNode = mix(vec3(0.64, 2.1, 0.86), vec3(2.5, 1.83, 0.31), seed).mul(spark).mul(pulse).mul(1.34);
         const mesh = new THREE.InstancedMesh(this.quad, material, count);
         mesh.name = 'SakuraFireflies';
         mesh.frustumCulled = false;
@@ -204,9 +210,10 @@ export class SakuraSpirits {
         const wander = sin(t.mul(0.7).add(seed.y.mul(TAU))).mul(0.09).add(seed.y.mul(0.16));
         const centre = this.uRingCentre
             .add(this.uRingRight.mul(side.mul(wander.add(1))))
-            .add(this.uRingUp.mul(rank.mul(2).sub(1).mul(0.94)))
+            .add(this.uRingUp.mul(rank.mul(2).sub(1).mul(0.72)))
             .add(vec3(0, sin(t.mul(2.3).add(seed.y.mul(29))).mul(0.12), 0));
-        const size = alight.mul(seed.y.mul(0.25).add(0.8)).mul(this.uSpirit.mul(0.2).add(1)).mul(0.6);
+        const size = alight.mul(seed.y.mul(0.25).add(0.8)).mul(this.uSpirit.mul(0.2).add(1)).mul(0.43)
+            .mul(light.clearance(centre));
         // A kitsunebi is a will-o'-wisp: a round head of cold fire trailing a tail that licks
         // upward. The sprite stands upright with the head on its centre, in a halo of its own.
         const toEye = normalize(cameraPosition.sub(centre));
@@ -232,7 +239,7 @@ export class SakuraSpirits {
         const flame = outer.mul(halo)
             .add(mix(outer.mul(1.6), vec3(0.3, 1.0, 1.45), smoothstep(0.0, -0.08, shape)).mul(body))
             .add(vec3(0.8, 1.15, 1.4).mul(heart).mul(0.9));
-        material.colorNode = flame.mul(alight).mul(flicker).mul(1.4);
+        material.colorNode = flame.mul(alight).mul(flicker).mul(1.14);
         const mesh = new THREE.InstancedMesh(this.quad, material, count);
         mesh.name = 'SakuraFoxfire';
         mesh.frustumCulled = false;
@@ -244,7 +251,7 @@ export class SakuraSpirits {
     /** Where a lantern set afloat is at this moment (TSL): xyz and a 0..1 presence. */
     floating(slot, motion) {
         const age = this.light.uTime.sub(slot.z);
-        const presence = smoothstep(0, 2.2, age).mul(smoothstep(motion.z.sub(WATER_FADE), motion.z, age).oneMinus())
+        const presence = smoothstep(0, 0.58, age).mul(smoothstep(motion.z.sub(WATER_FADE), motion.z, age).oneMinus())
             .mul(max(age, 0).sign());
         const wander = vec2(sin(age.mul(0.21).add(slot.w.mul(TAU))), cos(age.mul(0.17).add(slot.w.mul(19)))).mul(0.5);
         const place = slot.xy.add(motion.xy.mul(age)).add(wander);
@@ -298,7 +305,7 @@ export class SakuraSpirits {
         glow.renderOrder = 22;
         this.group.add(glow);
         // A few are already out on the lake when the garden opens.
-        this.waterAmbient = Math.min(count, Math.max(2, Math.round(count * 0.22)));
+        this.waterAmbient = Math.min(count, Math.max(2, count - 5));
         for (let i = 0; i < this.waterAmbient; i += 1) this.drift(i, -rng() * WATER_LIFE * 0.8);
     }
 
@@ -370,7 +377,7 @@ export class SakuraSpirits {
         }
         this.waterCursor = index - this.waterAmbient + 1;
         this.waterSlots.setXYZW(index, x, z, this.light.uTime.value, this.rng());
-        this.waterMotion.setXYZW(index, vx, vz, WATER_LIFE * (0.7 + this.rng() * 0.3), power);
+        this.waterMotion.setXYZW(index, vx, vz, 8 + this.rng() * 3, power);
         this.waterSlots.needsUpdate = true;
         this.waterMotion.needsUpdate = true;
         return true;
@@ -392,7 +399,8 @@ export class SakuraSpirits {
         const slot = instancedBufferAttribute(this.skySlots);
         const motion = instancedBufferAttribute(this.skyMotion);
         const age = light.uTime.sub(slot.w);
-        const presence = smoothstep(0, 1.6, age).mul(smoothstep(SKY_LIFE - 12, SKY_LIFE, age).oneMinus())
+        const presence = smoothstep(0, 0.65, age).mul(light.uFeature.y)
+            .mul(smoothstep(SKY_LIFE - 2, SKY_LIFE, age).oneMinus())
             .mul(max(age, 0).sign());
         // Released by hand: a slow start, then the warm air takes them.
         const climb = age.mul(motion.x).mul(smoothstep(0, 5, age).mul(0.7).add(0.3));
@@ -403,11 +411,12 @@ export class SakuraSpirits {
         ).mul(smoothstep(0, 8, age));
         const wind = vec3(light.uWindDir.x, 0, light.uWindDir.z).mul(age.mul(motion.y));
         const centre = slot.xyz.add(vec3(0, climb, 0)).add(sway).add(wind);
+        const shown = presence.mul(light.clearance(centre));
         const material = this.own(createSakuraPropMaterial(light, 'SakuraSkyLantern', {
             shadowed: false,
             glow: 1.15,
             look: vec4(motion.z, 0, 1, 0),
-            place: ({ local }) => centre.add(local.mul(presence.mul(motion.w))),
+            place: ({ local }) => centre.add(local.mul(shown.mul(motion.w))),
         }));
         material.side = THREE.DoubleSide;
         const mesh = new THREE.InstancedMesh(geometry, material, count);
@@ -417,10 +426,10 @@ export class SakuraSpirits {
         mesh.castShadow = false;
         this.group.add(mesh);
         const halo = this.spriteMaterial('SakuraSkyLanternGlow');
-        halo.positionNode = billboard(centre.add(vec3(0, 0.35, 0)), presence.mul(motion.w).mul(2.6));
+        halo.positionNode = billboard(centre.add(vec3(0, 0.35, 0)), shown.mul(motion.w).mul(2.25));
         const reach = length(uv().sub(0.5)).mul(2);
         halo.colorNode = light.uLampColor.mul(exp(reach.mul(reach).mul(-5)).mul(saturate(float(1).sub(reach))))
-            .mul(presence).mul(0.17);
+            .mul(presence).mul(0.135);
         const glow = new THREE.InstancedMesh(this.quad, halo, count);
         glow.name = 'SakuraSkyLanternGlow';
         glow.frustumCulled = false;
@@ -450,7 +459,7 @@ export class SakuraSpirits {
         this.skyCursor = index + 1;
         const { rng } = this;
         this.skySlots.setXYZW(index, x, y, z, this.light.uTime.value + delay);
-        this.skyMotion.setXYZW(index, 1.0 + rng() * 0.9, 0.12 + rng() * 0.3, rng(), 0.9 + rng() * 0.7);
+        this.skyMotion.setXYZW(index, 1.65 + rng() * 0.68, 0.1 + rng() * 0.16, rng(), 0.79 + rng() * 0.33);
         this.skySlots.needsUpdate = true;
         this.skyMotion.needsUpdate = true;
         return true;
@@ -523,24 +532,31 @@ export class SakuraSpirits {
         this.uSwarm.value = 0;
         this.waterCursor = 0;
         this.skyCursor = 0;
+        this.inFlight = false;
         this.flashCursor = 0;
         if (this.flashSlots) {
             for (let i = 0; i < FLASH_SLOTS; i += 1) this.flashSlots.setW(i, -1000);
             this.flashSlots.needsUpdate = true;
         }
-        if (this.skySlots) {
-            for (let i = 0; i < this.skySlots.count; i += 1) this.skySlots.setW(i, -1000);
-            this.skySlots.needsUpdate = true;
-        }
+        this.douseSky();
         if (this.waterSlots) {
             for (let i = this.waterAmbient; i < this.waterSlots.count; i += 1) this.waterSlots.setZ(i, -1000);
             this.waterSlots.needsUpdate = true;
         }
     }
 
+    douseSky() {
+        if (this.skySlots) {
+            for (let i = 0; i < this.skySlots.count; i += 1) this.skySlots.setW(i, -1000);
+            this.skySlots.needsUpdate = true;
+        }
+    }
+
     /** `swarm` (0..1) is how far three lines have raised the fireflies (SakuraPetalDirector). */
     update(time, frame = {}, swarm = 0) {
         const clamp01 = (value) => (Number.isFinite(value) ? THREE.MathUtils.clamp(value, 0, 1) : 0);
+        if (this.inFlight && frame.lead !== 'level') this.douseSky();
+        this.inFlight = frame.lead === 'level';
         this.uFoxfire.value = Number.isFinite(frame.foxfire) ? Math.max(0, frame.foxfire) : 0;
         this.uSpirit.value = clamp01(frame.spirit);
         this.uScatter.value = clamp01(Math.max(clamp01(frame.gust) * 0.8, frame.front ? frame.front.strength : 0));

@@ -8,41 +8,41 @@ export const SAKURA_TWILIGHT_TETROMINOS = {
     version: 1,
     colors: {
         I: '#FFCF8B', // Lantern amber - warm floating light
-        O: '#A8C8E8', // Moonlight blue - cool ethereal glow
-        T: '#DB7093', // Rose pink - sakura shadow tone
-        S: '#FFB7C5', // Soft sakura pink - cherry blossom lit
-        Z: '#7B5B9A', // Deep twilight purple - matches fog
-        J: '#9B7BB8', // Lavender mist - evening sky
-        L: '#E8B4C8', // Pale cherry blossom - delicate pink
+        O: '#91CCFF', // Moonlight
+        T: '#F078A4', // Dark rose
+        S: '#86DEBD', // Jade pond
+        Z: '#AA90EA', // Wisteria
+        J: '#728DE6', // Blue hour
+        L: '#FFB7C5', // Yoshino cherry
         GARBAGE: '#4A3B5C', // Muted twilight - dark purple-gray
     },
     renderMode: 'glow',
     effects: {
-        glowRadius: 16,
-        glowIntensity: 0.85,
+        glowRadius: 11,
+        glowIntensity: 0.62,
         glowColor: 'auto',
         outline: true,
         outlineWidth: 1.5,
         outlineColor: '#FFF0F5', // Lavender blush - soft highlight
-        pulse: true,
+        pulse: false,
         pulseSpeed: 0.03,
         pulseAmplitude: 0.25,
         shimmer: true,
         shimmerSpeed: 0.05,
-        shimmerIntensity: 0.22,
+        shimmerIntensity: 0.09,
         trails: true,
-        trailLength: 0.35,
-        trailOpacity: 0.35,
+        trailLength: 0.23,
+        trailOpacity: 0.18,
     },
     rendererOverrides: {
         canvas: {
-            glowRadius: 14,
-            glowIntensity: 0.75,
+            glowRadius: 10,
+            glowIntensity: 0.58,
         },
         phaser: {
-            glowRadius: 18,
-            glowIntensity: 0.9,
-            shimmerIntensity: 0.26,
+            glowRadius: 12,
+            glowIntensity: 0.64,
+            shimmerIntensity: 0.1,
         },
     },
 };

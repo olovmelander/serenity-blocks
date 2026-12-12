@@ -2097,7 +2097,9 @@ describe('Sakura small lights and foxes', () => {
         expect(waterMotion.getX(waterAmbient)).toBeCloseTo(0.1, 6);
         expect(waterMotion.getY(waterAmbient)).toBeCloseTo(-0.2, 6);
         // It burns for a while and then goes out.
-        expect(waterMotion.getZ(waterAmbient)).toBeGreaterThan(10);
+        expect(reserve).toBeLessThanOrEqual(5);
+        expect(waterMotion.getZ(waterAmbient)).toBeGreaterThanOrEqual(8);
+        expect(waterMotion.getZ(waterAmbient)).toBeLessThanOrEqual(11);
         expect(waterMotion.getW(waterAmbient)).toBeCloseTo(1.4, 6);
         // One slot rewritten, both buffers flagged for upload.
         expect(waterSlots.version).toBeGreaterThan(versions[0]);
@@ -2112,17 +2114,17 @@ describe('Sakura small lights and foxes', () => {
         // A full lake: no lantern afloat is snuffed out to make room. The launch is refused and
         // the oldest is let burn down over its last seconds instead (one more for each refusal).
         const lives = Array.from({ length: reserve }, (_, index) => waterMotion.getZ(waterAmbient + index));
-        light.update(30, {});
+        light.update(24, {});
         expect(spirits.launchWater(500, -30, 0, -0.1)).toBe(false);
         expect(waterSlots.getX(waterAmbient)).toBe(3);
-        expect(waterMotion.getZ(waterAmbient)).toBeCloseTo(10 + 7, 6);
+        expect(waterMotion.getZ(waterAmbient)).toBeCloseTo(4 + 3, 6);
         expect(waterMotion.getZ(waterAmbient)).toBeLessThan(lives[0]);
         expect(spirits.launchWater(501, -30, 0, -0.1)).toBe(false);
         const burning = Array.from({ length: reserve }, (_, index) => waterMotion.getZ(waterAmbient + index))
             .filter((life, index) => life < lives[index]);
         expect(burning).toHaveLength(Math.min(2, reserve));
         // Once the first has burnt out, its slot takes the next lantern.
-        light.update(20 + 17.5, {});
+        light.update(20 + 7.5, {});
         expect(spirits.launchWater(502, -30, 0, -0.1)).toBe(true);
         expect(waterSlots.getX(waterAmbient)).toBe(502);
         expect(Array.from(waterSlots.array.subarray(0, waterAmbient * 4))).toEqual(ambient);
@@ -3377,11 +3379,11 @@ describe('Sakura world: the air', () => {
         world.update(10 + 2 * STEP, STEP, {});
         world.update(10 + 3 * STEP, STEP, {});
         expect(world.petals.sim.fall).toBe(wind.fall);
-        // The petal wind keeps half a blizzard going with no help from the game...
-        expect(world.showpieces.uBlizzard.value).toBeCloseTo(wind.stream, 12);
+        // Even a strong wind uses only a small fraction of the petal pool between clears.
+        expect(world.showpieces.uBlizzard.value).toBeCloseTo(0.21 * wind.stream, 12);
         // ...less of it under Reduce motion, and all of one when four lines add theirs.
         world.update(10 + 4 * STEP, STEP, { motion: 0.35 });
-        expect(world.showpieces.uBlizzard.value).toBeCloseTo(wind.stream * (0.45 + 0.55 * 0.35), 12);
+        expect(world.showpieces.uBlizzard.value).toBeCloseTo(0.21 * wind.stream * (0.45 + 0.55 * 0.35), 12);
         world.update(10 + 5 * STEP, STEP, { blizzard: 1 });
         expect(world.showpieces.uBlizzard.value).toBe(1);
         // A still air thins the crowns over time and a fresh one fills them again.
@@ -3522,7 +3524,7 @@ describe('Sakura world: the showpieces', () => {
             expect(one(name).visible, name).toBe(true);
         }
         expect(one('SakuraPetalBlizzard').count).toBe(tier.blizzard);
-        expect(one('SakuraPetalBlizzard').geometry).toBe(world.assets.blossoms.meshes.petal_far);
+        expect(one('SakuraPetalBlizzard').geometry).toBe(world.petals.mesh.geometry);
         // What the mountain wears: one draw of two cards in the backdrop, over the mountain.
         const cloud = one('SakuraMountainCloud');
         expect(cloud.parent).toBe(world.backdrop.group);

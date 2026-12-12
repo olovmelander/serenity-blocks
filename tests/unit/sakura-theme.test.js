@@ -121,10 +121,9 @@ function stubSceneBuild(theme) {
             onLevelUp: vi.fn(),
             onGameOver: vi.fn(),
             setMotion: vi.fn(),
-            update: vi.fn(),
+            advance: vi.fn(() => ({ pulse: 0.2 })),
             reset: vi.fn(),
             dispose: vi.fn(),
-            getFrame: () => ({ pulse: 0.2 }),
         };
         theme.post = {
             update: vi.fn(), render: vi.fn(), setSize: vi.fn(), dispose: vi.fn(),
@@ -1360,7 +1359,7 @@ describe('Sakura board tracking', () => {
         await theme.createScene();
         const { world } = theme;
         // createScene's own update(0) is the first poll; nothing is on the page, so the default stays.
-        expect(world.setBoard).toHaveBeenCalledExactlyOnceWith(null);
+        expect(world.setBoard).toHaveBeenCalledExactlyOnceWith(null, null);
         for (let frame = 0; frame < 14; frame += 1) theme.update(0.05);
         expect(world.setBoard).toHaveBeenCalledOnce();
         theme.update(0.05);
@@ -1390,7 +1389,7 @@ describe('Sakura board tracking', () => {
         const { world } = theme;
         expect(world.setBoard).toHaveBeenCalledExactlyOnceWith({
             x0: 480 / 1440, x1: 960 / 1440, y0: 0.1, y1: 0.9,
-        });
+        }, null);
         // A second board appears (local multiplayer): the stage spans both.
         cards.push(boardCard({
             left: 1000, top: 180, width: 360, height: 540,
@@ -1399,12 +1398,12 @@ describe('Sakura board tracking', () => {
         expect(world.setBoard).toHaveBeenCalledTimes(2);
         expect(world.setBoard).toHaveBeenLastCalledWith({
             x0: 480 / 1440, x1: 1360 / 1440, y0: 0.1, y1: 0.9,
-        });
+        }, null);
         // Back in a menu there is no board: the world is told so and falls back to its default.
         cards.length = 0;
         for (let frame = 0; frame < 16; frame += 1) theme.update(0.05);
         expect(world.setBoard).toHaveBeenCalledTimes(3);
-        expect(world.setBoard).toHaveBeenLastCalledWith(null);
+        expect(world.setBoard).toHaveBeenLastCalledWith(null, null);
     });
 
     it('measures again at once after a restart and never without a world', async () => {
@@ -1577,11 +1576,11 @@ describe('Sakura cadence and restart', () => {
         runFrame(2, 1200);
         expect(rafs).toHaveLength(4);
         expect(theme.time).toBe(0.05);
-        expect(theme.reactions.update).toHaveBeenCalledExactlyOnceWith(0.05);
+        expect(theme.reactions.advance).toHaveBeenCalledExactlyOnceWith(0.05);
         expect(theme.world.update).toHaveBeenCalledExactlyOnceWith(0.05, 0.05, { pulse: 0.2 });
         // The lens gets the same frame the garden did.
         expect(theme.post.update).toHaveBeenCalledExactlyOnceWith({ pulse: 0.2 });
-        const order = [theme.reactions.update, theme.world.update, theme.post.update]
+        const order = [theme.reactions.advance, theme.world.update, theme.post.update]
             .map((step) => step.mock.invocationCallOrder[0]);
         expect([...order].sort((a, b) => a - b)).toEqual(order);
         expect(render).toHaveBeenCalledOnce();
@@ -1961,11 +1960,14 @@ describe('Sakura with its real artwork', () => {
         expect(reactions.time).toBeCloseTo(frames / 60, 9);
         expect(world.light.uTime.value).toBeCloseTo(frames / 60, 9);
         expect(reactions.getFrame().vortex).toBeGreaterThan(0);
-        expect(sim.counts().idle).toBeLessThan(reserve);
+        // A perfect clear takes the foreground. Suppressed jets never consume the reserve.
+        expect(reactions.choreography.active.name).toBe('perfect');
+        expect(world.light.uFeature.value.z).toBeGreaterThan(0);
+        expect(sim.counts().idle).toBe(reserve);
         expect(sim.outPosition.every(Number.isFinite)).toBe(true);
-        expect(world.light.uGust.value).toBeGreaterThan(0);
-        expect(world.spirits.uFoxfire.value).toBeGreaterThan(0);
-        expect(world.light.ringData.some((ring) => ring.w > 0)).toBe(true);
+        expect(world.light.uGust.value).toBe(0);
+        expect(world.spirits.uFoxfire.value).toBe(0);
+        expect(world.showpieces.uBloom.value.y).toBe(0);
         expect(peakBeams).toBeGreaterThan(restingBeams);
 
         // Game over lets the wind go; switching effects off empties the air at once.

@@ -11,8 +11,8 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-    Fn, Loop, cameraPosition, dot, exp, float, length, max, mix, normalize, positionWorld, pow, saturate, shadow, sin,
-    texture, uniform, uniformArray, vec2, vec3, vec4,
+    Fn, Loop, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, dot, exp, float, length, max, mix, normalize,
+    positionWorld, pow, saturate, shadow, sin, smoothstep, texture, uniform, uniformArray, vec2, vec3, vec4,
 } from 'three/tsl';
 import { sakuraHourAt } from './sakura-hours.js';
 import { sakuraWeatherAt } from './sakura-weather.js';
@@ -25,7 +25,7 @@ export const SAKURA_BREEZE = 0.24;
 export const SAKURA_RING_SLOTS = 6;
 /** How long a ring is worth keeping (its light has fallen under a few percent by then). */
 const RING_LIFE = 6;
-export const SAKURA_RING_SPEED = 13;
+export const SAKURA_RING_SPEED = 6.89;
 /** Frames after the shadows were framed on which the static map is drawn again. */
 const SHADOW_REDRAWS = new Set([45, 150, 300, 600, 1200]);
 
@@ -74,6 +74,10 @@ export class SakuraLight {
     constructor({ tier, rng = Math.random, lamps = [] }) {
         this.tier = tier;
         this.uTime = uniform(0);
+        this.uBoard = uniform(new THREE.Vector4(0.385, 0.615, 0, 0));
+        this.uHud = uniform(new THREE.Vector4(-1, -1, -1, -1));
+        this.uFeature = uniform(new THREE.Vector4(1, 1, 1, 1));
+        this.uBreeze = uniform(1);
         this.moonDirection = sakuraMoonDirection(26.5, 14);
         this.uMoonDir = uniform(this.moonDirection.clone());
         this.uMoonColor = uniform(new THREE.Color(0.5, 0.66, 1.0));
@@ -209,6 +213,20 @@ export class SakuraLight {
     }
 
     /** 1 where the moon reaches the fragment, 0 in shadow. */
+    // Signed separation from the score panel, measured in screen fractions.
+    hudDistance(x, y) {
+        const panel = this.uHud;
+        return max(max(panel.x.sub(x), x.sub(panel.y)), max(panel.z.sub(y), y.sub(panel.w)));
+    }
+
+    clearance(centre) {
+        const clip = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(centre, 1)));
+        const x = clip.x.div(max(clip.w, 0.001)).mul(0.5).add(0.5);
+        const y = clip.y.div(max(clip.w, 0.001)).mul(-0.5).add(0.5);
+        const card = smoothstep(0.004, 0.045, max(this.uBoard.x.sub(x), x.sub(this.uBoard.y)));
+        return card.mul(smoothstep(0.005, 0.037, this.hudDistance(x, y)));
+    }
+
     moonlight() {
         return float(this.shadowNode);
     }
@@ -232,11 +250,14 @@ export class SakuraLight {
             const flat = normalize(vec2(direction.x, direction.z).add(vec2(0.0001, 0)));
             const toward = dot(flat, this.uGlowDir).mul(0.5).add(0.5);
             const vault = mix(this.uZenith, this.uVault, pow(low, 2.2));
-            const band = mix(this.uHorizon, this.uAfterglow, pow(toward, 2.4));
-            const ember = this.uEmber.mul(pow(low, 22).mul(pow(toward, 5)));
+            // A slim, hot western rim below a broad indigo vault. Keep the warm band
+            // directional so the moon has its own cool air on the opposite shore.
+            const sunset = pow(toward, 7);
+            const band = mix(this.uHorizon, this.uAfterglow, sunset);
+            const ember = this.uEmber.mul(pow(low, 18).mul(sunset));
             const moonward = saturate(dot(direction, this.uMoonDir));
             const halo = this.uMoonColor.mul(pow(moonward, 9).mul(0.012).add(pow(moonward, 90).mul(0.06)));
-            return mix(vault, band, pow(low, 5.5)).add(ember).add(halo)
+            return mix(vault, band, pow(low, 8.1)).add(ember).add(halo)
                 .mul(this.uSpirit.mul(0.18).add(1));
         });
 
@@ -253,7 +274,10 @@ export class SakuraLight {
             const amount = exp(range.mul(this.uHaze.mul(column).add(this.uMist.mul(low))).negate()).oneMinus();
             // The air takes the colour of the sky behind it, so distance melts into the horizon.
             const air = this.skyFn(normalize(vec3(direction.x, max(direction.y, 0).mul(0.5).add(0.035), direction.z)));
-            return mix(colour, air, saturate(amount.mul(strength)));
+            // Aerial perspective cools the shaded slopes well before the sunset
+            // floods the very lowest mist. Keep warm light out of foreground blacks.
+            const scatter = mix(this.uVault.mul(1.7), air, low.mul(0.35).add(0.52));
+            return mix(colour, scatter, saturate(amount.mul(strength)));
         });
 
         this.ringsFn = Fn(([point]) => {
@@ -265,9 +289,14 @@ export class SakuraLight {
                 const radius = max(length(offset), 0.001);
                 const age = this.uTime.sub(ring.z);
                 const front = radius.sub(age.mul(SAKURA_RING_SPEED));
-                const packet = exp(front.mul(front).mul(-0.11)).mul(ring.w).mul(exp(age.mul(-0.55)))
+                // A thin crest followed by a much fainter trough. Keep the
+                // reflection legible through two waves crossing at once.
+                const wake = front.add(0.75);
+                const packet = exp(front.mul(front).mul(-15))
+                    .add(exp(wake.mul(wake).mul(-6)).mul(0.46))
+                    .mul(ring.w).mul(exp(age.mul(-0.94)))
                     .mul(saturate(age.mul(8)));
-                const ripple = sin(front.mul(1.7)).mul(packet);
+                const ripple = sin(front.mul(6.6)).mul(packet);
                 sum.addAssign(vec4(packet, ripple, offset.div(radius).mul(ripple)));
             });
             return sum;
@@ -371,7 +400,8 @@ export class SakuraLight {
         const t = this.uTime;
         const along = world.x.mul(this.uWindDir.x).add(world.z.mul(this.uWindDir.z));
         const swell = sin(along.mul(0.05).sub(t.mul(0.85)).add(world.x.mul(0.021))).mul(0.5).add(0.5);
-        const force = this.uWind.add(this.uGust.mul(swell.mul(0.7).add(0.65))).add(this.front(world.x));
+        const force = this.uWind.mul(this.uBreeze).add(this.uGust.mul(swell.mul(0.7).add(0.65)))
+            .add(this.front(world.x));
         const lift = saturate(world.y.sub(base.y).div(height));
         const lean = lift.mul(lift).mul(height).mul(0.011).mul(force)
             .mul(sin(t.mul(0.55).add(treePhase.mul(TAU))).mul(0.35).add(0.75));
@@ -471,6 +501,19 @@ export class SakuraLight {
         const fever = clamp01(frame.fever);
         const motion = Number.isFinite(frame.motion) ? clamp01(frame.motion) : 1;
         const hush = clamp01(frame.hush);
+        if (Object.hasOwn(frame, 'lead')) {
+            const { lead, release } = frame;
+            this.uFeature.value.set(
+                lead === 'spin' || lead === 'turn' ? release : 0,
+                lead === 'level' ? release : 0,
+                lead === 'perfect' ? release : 0,
+                lead === 'drop' ? release : 0,
+            );
+        }
+        // Slow swells move independently of the hour and weather wheels.
+        const seconds = this.uTime.value;
+        const breath = Math.sin(seconds * 0.173) * 0.55 + Math.sin(seconds * 0.31) * 0.45;
+        this.uBreeze.value = 1 + breath * 0.31 * motion;
         // The cloud's own clock: seconds of travel at the air's pace. A clock that stood still,
         // went back or jumped (a seek, a pause) lands where the resting pace would have brought it.
         const now = this.uTime.value;

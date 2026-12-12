@@ -96,11 +96,19 @@ export class SakuraPost {
             // Night is violet, not grey: lift the deep shadows toward indigo and let the
             // lit pinks and ambers keep their saturation.
             const shade = float(1).sub(smoothstep(0.0, 0.32, luma));
-            toned.addAssign(vec3(0.012, 0.008, 0.03).mul(shade));
-            toned.mulAssign(mix(vec3(1), vec3(0.95, 0.94, 1.12), shade.mul(0.5)));
-            toned.assign(mix(vec3(dot(toned, LUMA)), toned, this.uSpirit.mul(0.12).add(1.12)));
+            toned.addAssign(vec3(0.005, 0.005, 0.018).mul(shade));
+            toned.mulAssign(mix(vec3(1), vec3(0.84, 0.96, 1.16), shade.mul(0.5)));
+            toned.assign(mix(vec3(dot(toned, LUMA)), toned, this.uSpirit.mul(0.12).add(1.15)));
             const radius = length(screenUV.sub(0.5).mul(vec2(this.uAspect.div(1.778), 1)).mul(2));
-            toned.mulAssign(float(1).sub(smoothstep(0.75, 1.75, radius).mul(0.26)));
+            toned.mulAssign(float(1).sub(smoothstep(0.75, 1.75, radius).mul(0.36)));
+            // Leave the moon and the water bright outside the glass of a measured board.
+            if (light?.uBoard) {
+                const card = light.uBoard;
+                const margin = max(card.x.sub(screenUV.x), screenUV.x.sub(card.y));
+                const shadeWell = smoothstep(-0.018, 0.047, margin).oneMinus().mul(card.z);
+                const shadePanel = smoothstep(-0.012, 0.04, light.hudDistance(screenUV.x, screenUV.y)).oneMinus();
+                toned.mulAssign(max(shadeWell.mul(0.52), shadePanel.mul(0.43)).oneMinus());
+            }
             return renderOutput(vec4(clamp(toned, 0, 1), 1), THREE.NoToneMapping);
         })();
         // A multisampled pass is already smooth; FXAA over it would only soften the edges.

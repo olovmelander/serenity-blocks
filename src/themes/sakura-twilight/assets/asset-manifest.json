@@ -175,8 +175,8 @@
     },
     {
       "file": "sakura-props.glb",
-      "bytes": 253396,
-      "sha256": "bad781001c87eb4842568fce48af5ef7656cbfb2be52a7a927312e3ccdcd84b5",
+      "bytes": 319204,
+      "sha256": "79f5150c976ed5efbed9e00498291f08066f1b3ac91717e598abca5c35949c56",
       "kind": "props",
       "meshes": {
         "stone_lantern": {
@@ -206,42 +206,42 @@
           ]
         },
         "paper_lantern": {
-          "triangles": 316,
+          "triangles": 908,
           "boundsMin": [
             -0.235,
-            -1.1,
-            -0.235
+            -1.13,
+            -0.232
           ],
           "boundsMax": [
             0.235,
             0.0,
-            0.235
+            0.232
           ]
         },
         "torii": {
-          "triangles": 368,
+          "triangles": 872,
           "boundsMin": [
             -3.218,
             -1.404,
-            -0.235
+            -0.27
           ],
           "boundsMax": [
             3.218,
             5.148,
-            0.235
+            0.27
           ]
         },
         "bridge": {
-          "triangles": 1572,
+          "triangles": 1852,
           "boundsMin": [
             -4.719,
             -2.2,
-            -1.17
+            -1.246
           ],
           "boundsMax": [
             4.719,
-            2.515,
-            1.17
+            2.743,
+            1.246
           ]
         },
         "pagoda": {

@@ -118,6 +118,16 @@
     --sp-wall-glow: rgb(74 174 156 / 25%);
 }
 
+/* Paper lantern light on a rosewood rim in the moonlit garden. */
+:where(body:has(#sakura-twilight-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffd2be;
+    --sp-hue-rgb: 255, 210, 190;
+    --sp-wall: #bc7296;
+    --sp-wall-glow: rgb(203 115 148 / 23%);
+}
+
 /* Violet glass at the edge of the highway, with cool instrument lights in the ledger. */
 :where(body:has(#chromadelic-highway-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]

@@ -128,7 +128,7 @@ export class SakuraPetals {
         material.name = 'SakuraPetalsInTheAir';
         // A petal that drifts right up to the lens shrinks away instead of filling the view.
         const near = smoothstep(1.2, 5.5, length(place.xyz.sub(cameraPosition)));
-        const local = rotate(positionGeometry.mul(place.w.mul(near)), turn);
+        const local = rotate(positionGeometry.mul(place.w.mul(near).mul(light.clearance(place.xyz))), turn);
         material.positionNode = positionLocal.sub(positionGeometry).add(local).add(place.xyz);
         const blade = normalize(varying(rotate(normalGeometry, turn))).mul(float(faceDirection));
 

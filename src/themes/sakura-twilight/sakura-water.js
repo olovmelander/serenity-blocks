@@ -85,7 +85,7 @@ export class SakuraWater {
             const calm = light.uCalm;
             const lanes = light.noise(vec2(point.x.mul(0.0019).add(t.mul(0.0012)), point.y.mul(0.0086)));
             const ruffle = smoothstep(calm.mul(0.2).add(0.36), calm.mul(0.08).add(0.74), lanes.b.mul(0.72).add(lanes.g.mul(0.28)))
-                .mul(calm.mul(0.92).oneMinus()).mul(light.uGust.mul(0.5).add(1)).toVar();
+                .mul(calm.mul(0.92).oneMinus()).mul(light.uGust.mul(0.5).add(light.uBreeze)).toVar();
             const fine = light.noise(point.mul(0.21).add(vec2(t.mul(0.023), t.mul(0.014))));
             const chop = light.noise(point.mul(0.052).add(vec2(t.mul(-0.009), t.mul(0.012))));
             const slope = fine.rg.sub(0.5).mul(0.55).add(chop.rg.sub(0.5))
@@ -102,8 +102,8 @@ export class SakuraWater {
             if (reflection) {
                 // A tilted facet throws the mirrored ray mostly up or down, hardly sideways:
                 // that is what draws every reflection into a vertical streak.
-                const coord = screenUV.flipX().add(vec2(slope.x.mul(0.03), slope.y.mul(0.17)));
-                const smear = vec2(0, ruffle.mul(0.012).add(0.0035));
+                const coord = screenUV.flipX().add(vec2(slope.x.mul(0.03), slope.y.mul(0.105)));
+                const smear = vec2(0, ruffle.mul(0.0075).add(0.0015));
                 mirror = reflection.sample(coord).rgb.mul(0.5)
                     .add(reflection.sample(coord.add(smear)).rgb.mul(0.25))
                     .add(reflection.sample(coord.sub(smear)).rgb.mul(0.25))
@@ -117,19 +117,24 @@ export class SakuraWater {
                 mirror = light.sky(bounced).add(sky.moon(bounced)).add(glow);
             }
             const fresnel = pow(float(1).sub(grazing), 5).mul(0.93).add(0.07);
-            const body = mix(color(0x04070f), color(0x101b22), exp(depth.mul(-1.1)))
-                .add(light.uSkyLight.mul(0.05));
-            const water = mix(body, mirror, fresnel).toVar();
+            const body = mix(color(0x031125), color(0x12464e), exp(depth.mul(-1.1)))
+                .add(light.uMoonColor.mul(vec3(0.004, 0.016, 0.025)));
+            // The last light skims the far bank. Close to us it passes through
+            // the blue-green of the pond. Long fine facets break the reflected light.
+            const pool = smoothstep(0.045, 0.23, grazing);
+            const tint = mix(vec3(1), vec3(0.48, 0.79, 1.08), pool);
+            const water = mix(body, mirror.mul(tint), fresnel).toVar();
             // The moon's road: facets that happen to face the moon flash, and round them the
             // ruffled water carries a soft band of its light toward the eye.
             const facet = normalize(vec3(slope.x.mul(-0.22), 1, slope.y.mul(-0.22)));
             const half = normalize(view.add(light.uMoonDir));
             const toMoon = saturate(dot(facet, half)).toVar();
-            const spark = pow(toMoon, 420).mul(fine.b.mul(1.4).add(0.3));
+            const glint = smoothstep(0.53, 0.76, fine.b.mul(0.72).add(chop.a.mul(0.28)));
+            const spark = pow(toMoon, 520).mul(glint.mul(2.4).add(0.14));
             const road = pow(toMoon, 90).mul(ruffle.mul(0.7).add(0.3)).mul(chop.b.mul(0.8).add(0.6));
             water.addAssign(light.uMoonColor.mul(spark.mul(1.6).add(road.mul(0.11))));
             // A ring from the board catches the light as it passes.
-            water.addAssign(vec3(1.0, 0.62, 0.78).mul(ring.band.mul(ring.band)).mul(fresnel).mul(0.55));
+            water.addAssign(vec3(1.0, 0.62, 0.78).mul(ring.band.mul(ring.band)).mul(fresnel.add(0.16)).mul(1.04));
 
             // Hanaikada: fallen petals raft together against the shores and in the lee.
             const lee = smoothstep(0.5, 0.74, light.noise(point.mul(0.019).add(vec2(t.mul(0.0016), 0))).r

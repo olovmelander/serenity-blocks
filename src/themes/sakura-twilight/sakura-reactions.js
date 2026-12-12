@@ -1,56 +1,15 @@
 /**
  * Sakura Twilight — how the garden answers the game.
  *
- * A pure, seconds-based director: gameplay events become a small set of light and wind
- * envelopes, a few slow states (the petal stream, the constellations, the foxfire)
- * and bounded "emitters" described in board space (which side of the board, how high, how
- * strong). SakuraWorld turns emitters into petals, rings on the lake and lanterns; nothing
- * here touches the scene, so the same director runs in tests, the playground and the game.
+ * Gameplay handlers accumulate the signals earned by each piece. update() and
+ * getFrame() expose those signals for simulation and diagnostics. advance() is
+ * the entry point for the garden and the playground. It runs the clock once,
+ * then passes the signals to SakuraChoreography to choose one visible response.
  *
- * The language (each event has an instrument no other has: sakura-showpieces.js):
- *   lock          a puff of lit petals from the board edge beside the piece and a ring
- *                 across the lake from under it; the lanterns breathe
- *   hard drop     the piece goes through the card into the lake: a crown of spray stands up on
- *                 the water beside the board, taller the further it fell
- *   line clear    twin jets of petals blown out of both sides at the cleared rows, lanterns
- *                 set afloat, the blossom lit from within; from two lines a gust front
- *                 crosses the garden and the lanterns flare as it passes; at three lines every
- *                 firefly in the garden rises at once in a slow bright cloud
- *   four lines    hanafubuki — a blizzard of petals streams through the whole garden on the
- *                 wind — under a flaring moon and shooting stars; the fox leaps for the moon
- *   combo/streak  a stream of petals winds around the board and climbs; foxfire lights
- *                 one flame at a time around it, and the constellations draw themselves in
- *   cascade       each wave of one lock answers more fully than the last: another flame,
- *                 more of the sky drawn, a wider ring of petals, another front of wind
- *   twist        a double helix of lit petals winds itself up beside the board and lets go,
- *                 and a shooting star (a smaller helix and a fainter star when it cleared
- *                 nothing)
- *   back-to-back  the gate wakes: light stands in the torii and in the lake under it, and the
- *                 hazy moon's rainbow corona opens, taller and brighter for every one in a row
- *   level up      sky lanterns rise from the lake either side of the board, and the night
- *                 turns an hour on
- *   perfect clear the star fox comes down: a spirit light leaves the Fox among the stars,
- *                 crosses the sky over the mountain and goes through the gate, which blazes;
- *                 the fallen petals rise, every sky lantern lifts, the whole sky is drawn and
- *                 the moon blooms (the quad's own blizzard is not thrown a second time)
- *   game over     the wind dies, the lanterns burn low and the mist closes in
- *
- * It BUILDS rather than pops (src/themes/shared/gameplay-surge.js). Every envelope is a Swell:
- * a new event adds to what is still lit and never restarts it, so a lock after a quad can only
- * lift the light. The gust the boughs bend under follows its envelope through a critically
- * damped spring (`sway`), so a lock leans the trees instead of jerking them. Wind fronts run to
- * the far side in slots, all with the prevailing breeze; one that finds no slot joins the
- * youngest still crossing. A slow state is never pulled down by a smaller new event. The true
- * combo comes from the lock sequence (src/core/combo-tracker.js); the bus COMBO is the cascade
- * depth, and each wave builds on the last.
- *
- * A GameplaySurge reads how hot play runs (`level`, `fever`, `stage`) and the garden spends it
- * on its own night: warm — the lanterns burn up, the first strokes of the figures appear and a
- * flame or two kindles beside the board; hot — the stream of petals winds, the foxfire gathers,
- * the fox runs with the player and stars begin to fall; fever — the night of hanami: the whole
- * sky is drawn, a meteor shower crosses it and sky lanterns lift from both shores in a steady
- * festival. When the hands rest it all breathes back to the quiet garden.
+ * A streak counts successive clearing locks. COMBO measures cascades within a
+ * single lock. GameplaySurge tracks sustained play independently of either.
  */
+import { SakuraChoreography } from './sakura-choreography.js';
 import { ComboTracker } from '../../core/combo-tracker.js';
 import { GameplaySurge, SURGE_WEIGHTS, Swell } from '../shared/gameplay-surge.js';
 
@@ -213,6 +172,7 @@ export class SakuraReactions {
         });
         /** The true combo: consecutive clearing locks (src/core/combo-tracker.js). */
         this.tracker = new ComboTracker();
+        this.choreography = new SakuraChoreography();
         /** How hot play runs, on this director's clock (sampled once per update). */
         this.surge = new GameplaySurge();
         this.heat = {
@@ -229,6 +189,7 @@ export class SakuraReactions {
         this.cursor = 0;
         this.serial = 0;
         this.tracker.reset();
+        this.choreography.reset();
         this.streak = 0;
         this.depth = 1;
         this.pendingDrop = 0;
@@ -658,7 +619,12 @@ export class SakuraReactions {
     }
 
     update(dt) {
-        if (this.disposed || !Number.isFinite(dt) || dt <= 0) return this.getFrame();
+        this.tick(dt);
+        return this.getFrame();
+    }
+
+    tick(dt) {
+        if (this.disposed || !Number.isFinite(dt) || dt <= 0) return;
         this.time += dt;
         const heat = this.surge.sample(this.time);
         this.heat.punch = heat.punch;
@@ -730,7 +696,6 @@ export class SakuraReactions {
             }
         }
         this.celebrate(dt);
-        return this.getFrame();
     }
 
     /**
@@ -809,6 +774,22 @@ export class SakuraReactions {
                 progress: clamp(emitter.age / emitter.duration, 0, 1),
             })),
         };
+    }
+
+    /** Advance the raw, additive game signals once and select the garden's visible response. */
+    advance(dt) {
+        this.tick(dt);
+        // Inspect the pool directly. Only the chosen cue needs a durable copy,
+        // even during a long cascade where almost every slot is in use.
+        return this.choreography.advance(dt, {
+            emitters: this.emitters,
+            streak: this.streak,
+            motion: this.motion,
+            level: this.heat.level,
+            fever: this.heat.fever,
+            corona: this.corona.valueAt(this.time),
+            hush: this.hush,
+        }, this.hushTarget > 0);
     }
 
     get frame() {

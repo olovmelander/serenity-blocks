@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { sceneSamples } from '../../themes/shared/scene-antialias.js';
 import { loadSakuraAssets, disposeSakuraAssets } from '../../themes/sakura-twilight/sakura-assets.js';
 import { SakuraWorld } from '../../themes/sakura-twilight/sakura-world.js';
-import { SakuraReactions } from '../../themes/sakura-twilight/sakura-reactions.js';
+import { SAKURA_CALM_MOTION, SakuraReactions } from '../../themes/sakura-twilight/sakura-reactions.js';
 import { SakuraPost } from '../../themes/sakura-twilight/sakura-post.js';
 
 export const meta = {
@@ -33,6 +33,7 @@ export function create({
     let world = null;
     let post = null;
     let assets = null;
+    let lastFrame = null;
     let pendingSeek = null;
     let sought = null;
     let overlay;
@@ -86,8 +87,19 @@ export function create({
             scene, camera, quality, rng, assets, samples,
         }).build();
         standLevel();
+        if (params.get('motion') === 'reduced') reactions.setMotion(SAKURA_CALM_MOTION);
         // ?expose=1 hands the world to a probe (window.__SAKURA_WORLD__) for as long as it lives.
         if (params.get('expose') === '1') window.__SAKURA_WORLD__ = world;
+        if (params.get('layout') === 'solo') {
+            world.setBoard(
+                {
+                    x0: 0.403, x1: 0.597, y0: 0.12, y1: 0.88,
+                },
+                {
+                    x0: 0.62, x1: 0.77, y0: 0.194, y1: 0.53,
+                },
+            );
+        }
         post = new SakuraPost({
             renderer, scene, camera, quality, light: world.light, samples, prime: () => world.primeShadows(renderer),
         });
@@ -164,14 +176,14 @@ export function create({
         camera.updateMatrixWorld();
     };
     const update = (time, dt) => {
-        reactions.update(dt);
-        const frame = reactions.getFrame();
+        const frame = reactions.advance(dt);
+        lastFrame = frame;
         world?.update(time, dt, frame);
         post?.update(frame);
         frameFox();
         frameCrane();
     };
-    // ?event=lock|drop|clear|double|triple|quad|combo|streak|spin|b2b|perfect|level|over|fever,
+    // ?event=lock|drop|clear|double|triple|quad|combo|streak|turn|spin|b2b|perfect|level|over|fever|sequence,
     // placed with ?col=0..9 and ?row=0..19 (0 is the top visible row). `b2b` is ?combo back-to-backs
     // in a row (one by default); `fever` is hot play kept up from the event to the frame, and
     // `drops` a quick hand: a hard drop every 0.42 s from the event to the frame, column by column.
@@ -201,13 +213,15 @@ export function create({
                 reactions.onPieceLock({ piece });
                 reactions.onLineClear(1, { clearedRows: [row + 1] });
             }
-        } else if (event === 'spin') reactions.onTwist({ piece });
+        } else if (event === 'turn') reactions.onTwist({ piece, lineCount: 0 });
+        else if (event === 'spin') reactions.onTwist({ piece });
         else if (event === 'b2b') {
             for (let i = 0; i < Math.max(1, Number(params.get('combo') || 1)); i += 1) reactions.onBackToBack();
         } else if (event === 'perfect') reactions.onPerfectClear();
         else if (event === 'level') levelUp();
         else if (event === 'over') reactions.onGameOver();
     };
+    if (params.get('expose') === '1') window.__SAKURA_REHEARSAL__ = { params, fire };
     const seek = (time) => {
         if (!Number.isFinite(time)) return;
         if (!world) {
@@ -230,11 +244,17 @@ export function create({
         let acted = false;
         let turned = false;
         // (`fever`: a double every 0.45 s from the event to the frame, as a hot hand plays.)
+        const suite = params.get('event') === 'sequence';
         const hot = params.get('event') === 'fever';
         const quick = params.get('event') === 'drops';
         let nextClear = eventTime;
         let dropped = 0;
         for (let i = 1; i <= steps; i += 1) {
+            if (suite && i * dt >= nextClear && dropped < 9) {
+                nextClear += 0.24;
+                fire(['drop', 'double', 'triple', 'spin', 'quad', 'b2b', 'level', 'perfect', 'drop'][dropped]);
+                dropped += 1;
+            }
             if (hot && i * dt >= nextClear) {
                 nextClear += 0.45;
                 fire('double');
@@ -298,7 +318,9 @@ export function create({
                 ready: Boolean(world),
                 ...(world?.getDiagnostics() || {}),
                 ...(post?.getDiagnostics() || {}),
-                activeEmitters: reactions.getFrame().emitters.length,
+                lead: lastFrame?.lead ?? null,
+                power: lastFrame?.power ?? 0,
+                activeEmitters: lastFrame?.lead ? 1 : 0,
                 foxes: (world?.foxes?.foxes || []).map((fox) => ({
                     rigged: fox.rigged,
                     mode: fox.mind.mode,
@@ -314,6 +336,7 @@ export function create({
         dispose() {
             disposed = true;
             if (window.__SAKURA_WORLD__ === world) delete window.__SAKURA_WORLD__;
+            if (window.__SAKURA_REHEARSAL__?.params === params) delete window.__SAKURA_REHEARSAL__;
             overlay?.remove();
             post?.dispose();
             reactions.dispose();
