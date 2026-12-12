@@ -98,34 +98,35 @@ export function createFume(u, t) {
         const seed = aBase.w;
         const height = aSize.y;
         // The column: narrow at the vent, widening as it climbs.
-        const w = v.mul(0.72).add(0.16);
+        const w = v.mul(0.79).add(0.28);
         const nx = x.div(w).toVar();
-        const profile = exp(nx.mul(nx).mul(-2.0))
+        const profile = exp(nx.mul(nx).mul(-2.65))
             .mul(smoothstep(0.0, 0.06, v))
             .mul(float(1.0).sub(smoothstep(0.5, 1.0, v)));
         // Billows carried up the plume (in the plume's own frame: they grow as it widens).
-        const climb = u.time.mul(13.0);
+        const climb = u.time.mul(46.0);
         const q = vec3(
             nx.mul(1.25).add(seed.mul(17.0)),
-            v.mul(height).sub(climb).div(w.mul(520.0)),
+            v.mul(height).div(w.mul(340.0)).sub(climb.div(260.0)),
             seed.mul(5.0).add(u.time.mul(0.015)),
         );
         const n1 = noise3(t.lattice, q);
         const n2 = noise3(t.lattice, q.mul(2.4).add(vec3(3.1, 1.7, 0.0)));
         const billow = n1.x.mul(0.62).add(n2.y.mul(0.38));
-        const density = smoothstep(0.32, 0.78, billow.add(profile.mul(0.42)).sub(0.12)).mul(profile).toVar();
+        const density = smoothstep(0.44, 0.78, billow.add(profile.mul(0.35)).sub(0.055))
+            .mul(profile.sqrt()).mul(float(1).sub(smoothstep(0.72, 1, x.abs()))).toVar();
         // Light from below: the vents' fire and the river they feed, strongest at the foot.
         const P = vWorld;
         const rise = v.mul(height);
-        const below = exp(rise.div(-460.0));
+        const below = exp(rise.div(-430.0)).mul(u.fissure.min(2.2)).mul(u.activity);
         const fire = u.fireColour.mul(wideGlowAt(t, P.xz).mul(1.6).add(0.55)).mul(below).mul(1.9);
-        const sky = u.ambient.mul(1.4);
+        const sky = u.ambient.mul(1.4).add(u.moon.mul(0.22)).add(u.stormLight.mul(0.22));
         // Thin edges let the fire through; the thick heart of a billow is darker.
         const albedo = u.ash.mul(1.4).mul(float(1.0).sub(density.mul(0.35)));
-        const col = albedo.mul(fire.add(sky)).toVar();
+        const col = albedo.mul(fire.add(sky)).mul(billow.mul(2.0).add(0.17)).toVar();
         // The vents' own incandescence glows through the fume's foot.
         col.addAssign(pyBlackbody(float(0.62)).mul(exp(rise.div(-140.0))).mul(0.22));
-        const alpha = clamp(density.mul(0.8), 0.0, 1.0).mul(u.activity.mul(0.6).add(0.4)).toVar();
+        const alpha = clamp(density.mul(0.98), 0.0, 1.0).mul(u.activity.mul(0.6).add(0.4)).toVar();
         const seen = aerial(u, t, P, col);
         return vec4(seen.mul(alpha), alpha);
     })();

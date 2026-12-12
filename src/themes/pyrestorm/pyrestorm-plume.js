@@ -56,7 +56,7 @@ const Y0 = CRATER.y + 80;
 /** Lobes per column width (the first octave). */
 const LOBES = 2.2;
 /** How fast the ash climbs, in widths per second at the foot (it slows as the column widens). */
-const CLIMB = 0.05;
+const CLIMB = 0.084;
 /** The proxy's radius as a share of the column's width (the densest lobe reaches 0.75). */
 const PROXY = 0.8;
 
@@ -280,7 +280,7 @@ export function createPlume(u, t, tier) {
         const dt = span.div(steps).toVar();
         // Each pixel starts a random fraction of a step in (no banding; a hash, so the residue is
         // grain like the post's, never the diagonal hatching interleaved gradient noise leaves).
-        const jitter = pyHash21(screenCoordinate.xy.floor()).toVar();
+        const jitter = pyHash21(screenCoordinate.xy.floor()).mul(0.7).add(0.15).toVar();
         const sigma = float(26.0).div(w0).mul(u.plume.x).toVar();
         const mid = P0.add(V.mul(w0.mul(0.4))).toVar();
         // Once per ray: the lava's wide glow from below and the lightning inside the cloud.
@@ -310,7 +310,7 @@ export function createPlume(u, t, tier) {
                 // the whole column and under its bend.
                 const reach = exp(above.div(u.fountain.mul(260.0).add(760.0)).negate());
                 const far = exp(above.div(-3600.0));
-                const deep = mix(vec3(1.0, 0.4, 0.26), vec3(1.0, 1.0, 1.0), reach);
+                const deep = mix(vec3(1.0, 0.24, 0.13), vec3(1.0, 1.0, 1.0), reach);
                 const burn = u.fountain.add(u.burst.mul(1.3)).mul(u.activity).mul(reach.mul(0.95).add(far.mul(0.16)).add(0.03));
                 // Each light by the density's slope toward it (a lobe's face turned to it is lit,
                 // round and soft) and by what lies between (the folds between lobes go dark): a tap
@@ -322,13 +322,16 @@ export function createPlume(u, t, tier) {
                 const denS = densityAt(P.add(toKey.mul(w.mul(0.07)))).den;
                 const shadeF = clamp(den.sub(denF).mul(1.6).add(0.5), 0.0, 1.0).mul(exp(denF.mul(-1.4)).mul(0.6).add(0.4));
                 const shadeS = clamp(den.sub(denS).mul(1.6).add(0.5), 0.0, 1.0).mul(exp(denS.mul(-1.4)).mul(0.6).add(0.4));
-                const fire = u.fireColour.mul(deep).mul(burn).mul(shadeF.mul(0.85).add(0.15)).mul(4.0);
-                const sky = coolSky.mul(shadeS.mul(0.8).add(0.2)).mul(1.8).add(u.moon.mul(shadeS).mul(0.26));
+                const fire = u.fireColour.mul(deep).mul(burn).mul(shadeF.mul(shadeF).mul(1.32).add(0.086)).mul(5.2);
+                const sky = coolSky.mul(shadeS.mul(0.8).add(0.2)).mul(1.8)
+                    .add(u.moon.mul(shadeS.mul(shadeS)).mul(0.59));
                 // The blast's front: the ash flashes pale where it passes (condensation).
                 const dShock = length(P.sub(fireAt)).sub(u.shock.x);
                 const shock = exp(dShock.div(260.0).mul(dShock.div(260.0)).negate()).mul(u.shock.y);
                 // A chain charges the storm: the column's upper reaches glow with it, faintly.
-                const charged = u.bolt.mul(u.charge).mul(smoothstep(0.4, 0.9, k)).mul(0.035);
+                const charged = u.bolt.mul(u.charge).mul(smoothstep(0.16, 0.78, k)).mul(0.19);
+                // See through the thin curling edges to the incandescent core.
+                const scatter = shadeF.mul(float(1.0).sub(den)).mul(burn).mul(u.weather.z);
                 const light = fire.add(lavaBelow).add(sky).add(bolts).add(vec3(0.7, 0.68, 0.74).mul(shock))
                     .add(u.stormLight.mul(0.3))
                     .add(charged);
@@ -338,7 +341,8 @@ export function createPlume(u, t, tier) {
                 // Four lines: a thermal of glowing ash climbs the column (the blast's fireball).
                 const offT = k.sub(u.thermal.x).div(0.085);
                 const therm = exp(offT.mul(offT).negate()).mul(u.thermal.y);
-                const col = u.ash.mul(u.plume.z).mul(light).add(pyBlackbody(hot.mul(0.45).add(0.12)).mul(hot).mul(0.1))
+                const col = u.ash.mul(u.plume.z).mul(light).add(vec3(1.28, 0.13, 0.014).mul(scatter))
+                    .add(pyBlackbody(hot.mul(0.45).add(0.12)).mul(hot).mul(0.1))
                     .add(pyBlackbody(therm.mul(0.26).add(0.42).min(0.86)).mul(therm).mul(0.5));
                 const a = float(1.0).sub(exp(den.mul(sigma).mul(dt).negate()));
                 acc.addAssign(col.mul(a).mul(keep));

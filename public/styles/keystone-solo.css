@@ -275,6 +275,17 @@
     --sp-wall-glow: rgb(80 157 203 / 24%);
 }
 
+/* Pyrestorm. Copper on the basalt rim, pale gold for the readouts.
+   Leave danger and the mode-specific boards in charge of their own cues. */
+:where(body:has(#pyrestorm-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffdaaa;
+    --sp-hue-rgb: 255, 218, 170;
+    --sp-wall: #d0805a;
+    --sp-wall-glow: rgb(255 122 67 / 24%);
+}
+
 /* The loom's pearl on the queue, cool silver on the well and a rose selvedge on the ledger. */
 :where(body:has(#astral-weave-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
@@ -478,6 +489,29 @@
     background: linear-gradient(180deg, rgb(9 16 34 / 86%), rgb(12 16 34 / 90%) 22%, rgb(12 14 31 / 94%));
 }
 
+/* Keep the spawn area and the queue legible through the perfect clear's sheet lightning. */
+:where(body:has(#pyrestorm-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) #single-player-card #phaser-game-container {
+    background: linear-gradient(180deg, #1d1424da, #130f1cf0 29%, #100e19ef);
+}
+
+:where(body:has(#pyrestorm-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) #single-player-container .player-next-piece {
+    background: linear-gradient(155deg, #35202afa, #171320f7);
+    border-color: #784539;
+    opacity: 0.9;
+}
+
+:where(body:has(#pyrestorm-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) #single-player-container .player-next-piece.highlight {
+    border-color: #f7b984;
+    background: linear-gradient(155deg, #512b28, #1c1323 76%);
+    opacity: 1;
+}
+
 /* The walls: left, right and floor, fading out toward the top; the pieces meet them. */
 .single-player-stage[data-board='well'] #single-player-border {
     position: absolute;
@@ -584,6 +618,17 @@
     background: linear-gradient(180deg, rgba(25, 21, 56, 0.92) 0%, rgba(12, 10, 30, 0.94) 100%);
     box-shadow: 0 14px 34px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(var(--sb-cream-rgb), 0.05);
     transform: none;
+}
+
+:where(body:has(#pyrestorm-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) .single-player-stats-bar {
+    --sb-text-faint: #e6cdc0;
+    border-color: rgb(224 144 99 / 39%);
+    background:
+        linear-gradient(90deg, transparent, #ff955d 24%, #ffe1af 37%, #9f534c 64%, transparent) top center / 88% 1px no-repeat,
+        radial-gradient(ellipse at 12% 0%, #ac48382e, transparent 56%),
+        linear-gradient(152deg, #281923fa, #150f1df7 66%, #1c1425f7);
 }
 
 :where(body:has(#bioluminescence-theme.active)) .single-player-stage[data-board='well']:not(:where(

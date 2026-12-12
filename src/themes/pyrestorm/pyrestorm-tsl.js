@@ -321,6 +321,9 @@ export function createUniforms() {
         ashFall: uniform(0.4),
         /** The fissure's curtain: its height (1 ordinary; the eruption's phases and events raise it). */
         fissure: uniform(1),
+        rift: uniform(new THREE.Vector2(-1, 0)),
+        // Advection, drifting ash cover and the intensity of the light under it.
+        weather: uniform(new THREE.Vector3()),
         /** The storm's charge (a chain), 0..1. */
         charge: uniform(0),
         /** A surge of fresh lava down every channel: (front km from the source, strength). */
