@@ -54,7 +54,7 @@ export const PHASE0 = -100 * DEG;
  */
 export const POST_EVENTS = Object.freeze({
     whiteGlare: 1.1,
-    whiteFlash: 0.45,
+    whiteFlash: 0.19,
     whiteIris: 0.2,
     noonGlare: 0.5,
     noonIris: 0.12,
@@ -149,7 +149,7 @@ export const VALLEY_EVENTS = Object.freeze({
         life: 1.15, from: 0.03, reach: 0.3, gain: 1.25,
     }),
     perfect: Object.freeze({
-        rings: 3, speed: 760, gather: 240, life: 3.6, width: 48, widen: 46, gap: 0.32, gain: 1.4, open: 1.2, stand: 5.2,
+        rings: 3, speed: 305, gather: 185, life: 3.9, width: 34, widen: 30, gap: 0.57, gain: 1.4, open: 1.2, stand: 5.2,
     }),
     front: Object.freeze({
         origin: 1500, speed: 1100, gather: 900, life: 3.0, soft: 240, width: 95, gain: 1.05,
@@ -193,7 +193,10 @@ const COUNTERS = [
     'gameOvers', 'mornings',
 ];
 /** Session scalars a rebuild in place carries over. */
-const SNAPSHOT = Object.freeze(['time', 'level', 'combo', 'peak', 'b2b', 'stir', 'gust']);
+const SNAPSHOT = Object.freeze([
+    'time', 'level', 'combo', 'peak', 'b2b', 'stir', 'gust', 'arms', 'gather',
+    'singleAt', 'doubleAt', 'tripleAt', 'spinAt', 'breakAt', 'cascadeAt', 'cascadeDepth', 'wakeAt', 'b2bAt', 'frontAt',
+]);
 const emptyCounts = () => Object.fromEntries(COUNTERS.map((k) => [k, 0]));
 
 export class SunbraidWorld {
@@ -267,7 +270,7 @@ export class SunbraidWorld {
         this.pulses = new PulseTable(MAX_PULSES);
         /** The twisters and dust rings standing on the plain (fixed slots; sunbraid-dust.js draws them). */
         this.twisters = Array.from({ length: TWISTERS }, () => ({
-            at: -1e9, life: 1, x: 0, z: 0, wx: 0, wz: 0, height: 100, radius: 9, spin: 1, power: 0,
+            at: -1e9, life: 1, x: 0, z: 0, wx: 0, wz: 0, height: 100, radius: 9, spin: 1, power: 0, twist: false,
         }));
         this.dustRings = Array.from({ length: DUST_RINGS }, () => ({
             at: -1e9, life: 1, x: 0, z: 0, reach: 60, height: 7, power: 0,
@@ -324,6 +327,13 @@ export class SunbraidWorld {
         this.gust = 0;
         /** A chain's spiral arms (their strength now) and the level-up's light on the towers. */
         this.arms = 0;
+        this.singleAt = -1e9;
+        this.spinAt = -1e9;
+        this.breakAt = -1e9;
+        this.doubleAt = -1e9;
+        this.tripleAt = -1e9;
+        this.cascadeAt = -1e9;
+        this.cascadeDepth = 0;
         this.wakeAt = -1e9;
         /** When the colour's front last set out (the release of four lines). */
         this.frontAt = -1e9;
@@ -362,7 +372,7 @@ export class SunbraidWorld {
         this.addPart('spires', spires);
         yield 'spires';
         this.addPart('gliders', createGliders(u, t, tier.gliders));
-        this.addPart('dust', createDust(u, t));
+        this.addPart('dust', createDust(u, t, tier.gliders));
         this.addPart('sky', createSky(u, t));
         this.scene.add(this.root);
         return this;
@@ -419,7 +429,8 @@ export class SunbraidWorld {
         const move = this.reducedMotion ? 0 : 1;
         const yaw = rig.yaw + move * (Math.sin((TAU * time) / 89) * 0.35 + clamp(pointerX, -1, 1) * 0.8);
         // A hit dips the lens a touch (it rides on a floor under rapid locks, never a shake).
-        const pitch = rig.pitch + move * (Math.sin((TAU * time) / 67) * 0.12 - clamp(pointerY, -1, 1) * 0.25 - kick);
+        const pitch = rig.pitch + move * (Math.sin((TAU * time) / 67) * 0.12
+            - clamp(pointerY, -1, 1) * 0.25 - kick);
         camera.rotation.set(pitch * DEG, -yaw * DEG, 0, 'YXZ');
         camera.updateProjectionMatrix();
         camera.updateMatrixWorld();
@@ -594,12 +605,12 @@ export class SunbraidWorld {
 
     /** A twister: a column of dust that stands, turns, and walks downwind. */
     raiseTwister({
-        at, x, z, height, radius, life, power = 1, spin = 1,
+        at, x, z, height, radius, life, power = 1, spin = 1, twist = false,
     }) {
         const d = this.freeSlot(this.twisters, at);
         const along = this.u.gustAlong.value;
         Object.assign(d, {
-            at, x, z, height, radius, life, power, spin, wx: along.x * TWISTER.walk, wz: along.y * TWISTER.walk,
+            at, x, z, height, radius, life, power, spin, twist, wx: along.x * TWISTER.walk, wz: along.y * TWISTER.walk,
         });
     }
 
@@ -626,6 +637,7 @@ export class SunbraidWorld {
             life: E.life * (0.6 + 0.4 * size),
             power: 0.7 + 0.3 * size,
             spin: n % 2 ? -1 : 1,
+            twist: true,
         });
     }
 
@@ -652,7 +664,14 @@ export class SunbraidWorld {
         } else {
             this.braid.breathe(lines, at, wave);
         }
-        if (wave > 1) this.braid.wave(wave, at);
+        if (wave > 1) {
+            this.braid.wave(wave, at);
+            this.cascadeAt = at;
+            this.cascadeDepth = wave;
+        }
+        if (lines === 1) this.singleAt = at;
+        if (lines === 2) this.doubleAt = at;
+        if (lines === 3) this.tripleAt = at;
         if (c?.twist) {
             this.braid.twist(this.reducedMotion ? 1 : lines, at);
             this.strikeTwist(lines, at, c?.player || 0);
@@ -737,6 +756,7 @@ export class SunbraidWorld {
     /** A twist that cleared nothing: the braid turns a twelfth and its ribbons flicker. */
     onSpin() {
         this.counts.twists += 1;
+        this.spinAt = this.time;
         this.braid.spin(this.time);
         this.flare.hit(0.35, this.time);
         this.shine.hit(0.15, this.time);
@@ -748,6 +768,7 @@ export class SunbraidWorld {
     onCombo(n) {
         const next = Math.max(0, Math.round(Number(n) || 0));
         if (next >= 2 && next > this.combo) this.counts.chainSteps += 1;
+        if (next === 0 && this.combo >= 2) this.breakAt = this.time;
         this.combo = next;
         this.peak = Math.max(this.peak, next);
         this.braid.setCombo(next);
@@ -755,7 +776,10 @@ export class SunbraidWorld {
 
     onB2B(level) {
         const next = Math.max(0, Math.round(Number(level) || 0));
-        if (next > this.b2b) this.counts.b2bSteps += 1;
+        if (next > this.b2b) {
+            this.counts.b2bSteps += 1;
+            this.b2bAt = this.time;
+        }
         this.b2b = next;
         this.braid.setB2B(next);
     }
@@ -847,16 +871,40 @@ export class SunbraidWorld {
         const { u } = this;
         const phase = this.overrides.phase !== null ? this.overrides.phase : this.phase;
         // Dusk sets the cluster, a perfect clear's crown lifts it, the heat of play sinks it a little.
-        const duskDrop = this.dusk * 16 * DEG - (this.lift || 0) + (this.sink || 0);
+        const [caz, cel0] = clusterCentre(time, this._centre);
+        // Portrait leaves a narrow strip above the queue. Open the orbit
+        // sideways there. Use that same orbit for the light, moon and arms.
+        const portrait = smooth(1.38, 1.02, this.aspect);
+        const nod = cel0 - BRAID.elevation * DEG;
+        const rise = ((this.lift || 0) - (this.sink || 0)) * (1 - 0.78 * portrait);
+        const duskDrop = this.dusk * 16 * DEG - rise + nod * portrait;
+        const flatten = BRAID.flatten * lerp(1, 0.67 / Math.max(1, this.spread), portrait);
+        u.braidAspect.value = flatten;
         // The heat of play: the suns' glow in the sky brightens and their discs swell; the one white
         // sun of four lines swells further with its brilliance.
         const L = SURGE_LOOK;
         const { warm, fever } = this.look;
         // The dome's own colours away from the suns: cobalt-violet overhead, rose-mauve low.
-        const night = 1 - 0.78 * this.dusk;
-        // (Deep cobalt-violet overhead: the dome's top is the frame's darkest, saturated field.)
-        const zen = [0.022 * night + 0.012 * this.dusk, 0.026 * night, 0.17 * night + 0.02 * this.dusk];
-        const hor = [0.27 * night + 0.16 * this.dusk, 0.17 * night + 0.04 * this.dusk, 0.25 * night + 0.1 * this.dusk];
+        // A slower colour cycle drifts across the weather wheel. Surface light
+        // still comes from the actual three emitters, including in an eclipse.
+        const { rain, wet, wind } = this.weather;
+        const amber = 0.5 + 0.5 * Math.cos((time * TAU) / 173 - 0.7);
+        const sea = (0.5 + 0.5 * Math.sin((time * TAU) / 119)) * (1 - 0.75 * rain);
+        // The long blue hour crosses the shorter weather cycle. The reflected
+        // valley, the stone and all three shafts dim with the same sky.
+        const blue = smooth(0.16, 0.96, -Math.cos((time * TAU) / 238 + 0.12));
+        u.blue.value = blue;
+        const glow = (1 - this.dusk) * (1 - 0.74 * rain) * (1 - blue * 0.86);
+        const zen = [
+            0.004 + glow * (0.002 + (1 - sea) * 0.032),
+            0.006 + glow * (0.01 + sea * 0.067),
+            0.035 + glow * (0.125 + 0.14 * wet + 0.065 * (1 - amber)),
+        ];
+        const hor = [
+            0.1 + glow * (0.39 + amber * 0.49 + wind * 0.14),
+            0.024 + glow * (0.16 + sea * 0.21),
+            0.085 + glow * (0.084 + (1 - amber) * 0.26),
+        ];
         const lit = [0, 0, 0];
         const share = [0, 0, 0];
         const disc = [0, 0, 0];
@@ -866,7 +914,6 @@ export class SunbraidWorld {
             + L.disc.white * this.white * Math.min(1.2, 0.6 + 0.4 * this.look.brilliance);
         // The braid's own frame in the sky (the spiral arms and the rays are drawn in it), sunk
         // or lifted with the cluster.
-        const [caz, cel0] = clusterCentre(time, this._centre);
         const cel = cel0 - duskDrop;
         const cc = Math.cos(cel);
         u.centre.value.set(Math.sin(caz) * cc, Math.sin(cel), -Math.cos(caz) * cc);
@@ -900,7 +947,7 @@ export class SunbraidWorld {
         u.moonSeen.value = seen;
         this.toLens(md, MOON.radius, u.moonAt.value);
         for (let k = 0; k < 3; k++) {
-            const dir = sunVector(phase, k, time, this.spread, this._dir);
+            const dir = sunVector(phase, k, time, this.spread, this._dir, flatten);
             if (duskDrop !== 0) {
                 // The cluster sinks: tilt the direction down toward the rim.
                 const [az0, el0] = azElOf(dir, this._az);
@@ -921,7 +968,7 @@ export class SunbraidWorld {
             // Low suns lose some light in the long air (and set below the rim).
             const through = smooth(-1.5 * DEG, 5 * DEG, el) * (0.82 + 0.18 * smooth(4 * DEG, 24 * DEG, el));
             // The one white sun of a conjunction: each sun's colour pales toward white as they meet.
-            const power = sun.power * through * LIGHT_GAIN * past;
+            const power = sun.power * through * LIGHT_GAIN * past * (1 - blue * 0.69);
             const c = sun.rgb.map((v) => (v + (0.62 - v) * this.white) * power);
             u[`sat${k}`].value.set(sun.rgb[0] * power, sun.rgb[1] * power, sun.rgb[2] * power);
             u[`pale${k}`].value.setScalar(0.62 * power);
@@ -929,12 +976,13 @@ export class SunbraidWorld {
             u[`col${k}`].value.set(c[0], c[1], c[2]);
             // The glow outlives the light: a set sun keeps a band of its colour on the horizon.
             const after = smooth(-9 * DEG, 0, el) * (1 + 1.6 * this.dusk * smooth(1 * DEG, -4 * DEG, el));
-            const glowing = sun.power * LIGHT_GAIN * Math.max(through, after * 0.7) * glowGain * (1 - 0.55 * hidden);
+            const glowing = sun.power * LIGHT_GAIN * Math.max(through, after * 0.7) * glowGain * (1 - 0.55 * hidden)
+                * (1 - blue * 0.68);
             const g = sun.rgb.map((v) => (v + (0.62 - v) * this.white) * glowing);
             u[`glow${k}`].value.set(g[0], g[1], g[2]);
             disc[k] = Math.cos(sun.radius * swell);
             // A crisp penumbra: graphic edges are the point of a coloured shadow.
-            pen[k] = 0.42 * DEG;
+            pen[k] = (0.5 + 0.22 * rain) * DEG;
             share[k] = 0.25 + 1.4 * (1 - smooth(6 * DEG, 32 * DEG, el));
             const high = Math.max(0, Math.sin(el));
             for (let i = 0; i < 3; i++) {
@@ -947,7 +995,7 @@ export class SunbraidWorld {
         const g0 = u.glow0.value;
         const g1 = u.glow1.value;
         const g2 = u.glow2.value;
-        const linger = 0.011 * this.dusk;
+        const linger = 0.024 * this.dusk;
         u.afterglow.value.set(g0.x + g1.x + g2.x, g0.y + g1.y + g2.y, g0.z + g1.z + g2.z).multiplyScalar(linger);
         u.discCos.value.set(disc[0], disc[1], disc[2]);
         u.penumbra.value.set(pen[0], pen[1], pen[2]);
@@ -1017,7 +1065,7 @@ export class SunbraidWorld {
         const bearing = BRAID.azimuth * DEG + 0.13 * Math.sin((TAU * time) / 211);
         u.windAlong.value.set(Math.sin(bearing), -Math.cos(bearing));
         u.windAcross.value.set(Math.cos(bearing), Math.sin(bearing));
-        u.cirrusDrift.value = (drift * 48) % 5796000;
+        u.cirrusDrift.value = (drift * 89) % 5796000;
         u.bankDrift.value = (drift * 0.0016) % 100;
         // The ice veil stands a pillar of light over each sun and ghosts a ring round it.
         // A perfect clear's crown: the rings open round the suns and their pillars stand.

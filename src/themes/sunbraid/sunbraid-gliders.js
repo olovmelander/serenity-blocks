@@ -20,6 +20,7 @@ import {
 import {
     MAX_GLIDERS, WHEEL, gliderAt, wheelAt,
 } from './sunbraid-glide.js';
+import { createBirds } from './sunbraid-birds.js';
 import { groundHeight } from './sunbraid-plan.js';
 import { centroidVarying } from '../shared/centroid-varying.js';
 import { TAU, haze, mist } from './sunbraid-tsl.js';
@@ -69,7 +70,7 @@ export const RAY_STROKE = Object.freeze({
  */
 export const RAY_LOOK = Object.freeze({
     belly: Object.freeze([0.93, 0.9, 0.86]),
-    back: Object.freeze([0.72, 0.71, 0.8]),
+    back: Object.freeze([0.12, 0.18, 0.38]),
     through: Object.freeze([1.0, 0.9, 0.82]),
     glow: 300,
     backlit: 1.4,
@@ -180,6 +181,7 @@ const turn = (q, v) => {
 export function createGliders(u, t, count) {
     const n = Math.max(0, Math.min(MAX_GLIDERS, count));
     const geometry = buildGliderGeometry();
+    const birds = createBirds(u, n * 2);
     // Per instance: (x, y, z, span), the turn (a quaternion), (beat 0..1, flap 0..1, a pixel at its
     // range in spans, ripple radians) — one dynamic buffer.
     const rows = new Float32Array(Math.max(1, n) * 12);
@@ -271,7 +273,7 @@ export function createGliders(u, t, count) {
             .mul(smoothstep(0.98, 0.7, a))
             .toVar();
         // A pale belly; the back is dusk-coloured at the body, paling to the tips.
-        const back = mix(vec3(...L.back), vec3(...L.belly), a.mul(a.sqrt()));
+        const back = mix(vec3(...L.back), vec3(0.33, 0.88, 0.89), a.mul(a.sqrt()));
         const albedo = select(side.lessThan(0.0), vec3(...L.belly), back).mul(float(1.0).add(vein.mul(0.08)))
             .toVar();
         // A pearl sheen that shifts with the angle on the thin wings.
@@ -303,7 +305,15 @@ export function createGliders(u, t, count) {
         const contre = float(1.0).sub(max(toward0, max(toward1, toward2)).mul(L.contre));
         const bounce = u.groundLit.mul(0.75).mul(max(N.y.negate(), 0.0));
         const sky = mix(u.horizon, u.zenith, 0.5).mul(N.y.mul(0.2).add(0.3));
-        const colour = sunlit.add(albedo.mul(bounce.add(sky)).mul(contre));
+        // A pair of broken opal crescents follows the trailing edge. The ink
+        // between the bands keeps the silhouette legible against bright cloud.
+        const arc = c.add(a.sub(0.49).mul(a.sub(0.49)).mul(0.8)).toVar();
+        const band = smoothstep(0.51, 0.62, arc).mul(float(1).sub(smoothstep(0.77, 0.83, arc))).mul(wing);
+        const lace = float(1).sub(smoothstep(0.02, 0.1, abs(arc.sub(0.68)))).mul(wing);
+        const ink = mix(vec3(1), vec3(0.17, 0.35, 0.58), band);
+        const rim = vec3(0.38, 0.86, 0.97).mul(lace.mul(vein.mul(0.78).add(0.22)))
+            .mul(u.arms.add(0.83).add(u.halo));
+        const colour = sunlit.add(albedo.mul(bounce.add(sky)).mul(contre)).mul(ink).add(rim);
         // The wings thin to a little see-through at their tips; edges and the tail fade by how
         // much of a pixel they cover.
         const opacity = mix(float(1.0), L.tipOpacity, wing.mul(smoothstep(0.35, 1.0, a)));
@@ -340,6 +350,7 @@ export function createGliders(u, t, count) {
     const X = new THREE.Vector3(1, 0, 0);
     return {
         mesh,
+        meshes: [mesh, birds.mesh],
         material,
         geometry,
         count: n,
@@ -348,6 +359,7 @@ export function createGliders(u, t, count) {
          * play heats: the valley quickens); write their shadow discs into the rows.
          */
         update(time, dt, world) {
+            birds.update(time, dt, world);
             const shadowRows = world.u.gliderRows;
             const clock = Number.isFinite(world.glideTime) ? world.glideTime : time;
             const eye = world.u.eye.value;
@@ -426,6 +438,7 @@ export function createGliders(u, t, count) {
             rowBuffer.needsUpdate = true;
         },
         dispose() {
+            birds.dispose();
             geometry.dispose();
             material.dispose();
         },

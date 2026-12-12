@@ -6,9 +6,11 @@ import * as THREE from 'three/webgpu';
 import {
     Fn, cameraPosition, normalize, positionWorld, vec4,
 } from 'three/tsl';
+import { createCorona } from './sunbraid-corona.js';
 import { skyColor } from './sunbraid-tsl.js';
 
 export function createSky(u, t) {
+    const corona = createCorona(u, t);
     const geometry = new THREE.SphereGeometry(30000, 48, 24);
     const material = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false });
     material.fragmentNode = Fn(() => {
@@ -22,12 +24,15 @@ export function createSky(u, t) {
     mesh.renderOrder = 1000;
     return {
         mesh,
+        meshes: [mesh, corona.mesh],
         material,
         geometry,
         update(time, dt, world) {
             mesh.position.copy(world.eyeVector);
+            corona.update(time, dt, world);
         },
         dispose() {
+            corona.dispose();
             geometry.dispose();
             material.dispose();
         },

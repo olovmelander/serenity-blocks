@@ -56,13 +56,13 @@ export function hexToLinear(hex) {
  */
 export const SUNS = Object.freeze([
     Object.freeze({
-        name: 'coral', rgb: Object.freeze([1.0, 0.27, 0.13]), power: 1.12, radius: 1.45 * DEG,
+        name: 'coral', rgb: Object.freeze([1.0, 0.27, 0.13]), power: 1.12, radius: 1.76 * DEG,
     }),
     Object.freeze({
-        name: 'jade', rgb: Object.freeze([0.16, 1.0, 0.4]), power: 0.84, radius: 1.1 * DEG,
+        name: 'jade', rgb: Object.freeze([0.16, 1.0, 0.4]), power: 0.84, radius: 1.43 * DEG,
     }),
     Object.freeze({
-        name: 'cobalt', rgb: Object.freeze([0.2, 0.36, 1.0]), power: 1.04, radius: 0.95 * DEG,
+        name: 'cobalt', rgb: Object.freeze([0.2, 0.36, 1.0]), power: 1.04, radius: 1.24 * DEG,
     }),
 ]);
 
@@ -86,13 +86,13 @@ export const LIGHT_GAIN = 3.1;
  *  - levelStep: how far a level-up turns it (radians), eased over levelEase seconds.
  */
 export const BRAID = Object.freeze({
-    azimuth: -27,
-    elevation: 9.4,
-    nod: 1.5,
-    nodPeriod: 1300,
+    azimuth: -21,
+    elevation: 10.1,
+    nod: 1.35,
+    nodPeriod: 208,
     spread: 4.8,
     /** The circle's height as a share of its width (an ellipse: opened wide, no sun touches the rim). */
-    flatten: 0.62,
+    flatten: 0.73,
     period: 330,
     levelStep: TAU / 6,
     levelEase: 4.5,
@@ -124,7 +124,7 @@ const _c = [0, 0, 0];
  * Unit vector toward sun `k` when the braid stands at `phase` and the clock at `time`; `spread`
  * scales the circle (a chain opens it, a four-line clear closes it to a point).
  */
-export function sunVector(phase, k, time = 0, spread = 1, out = [0, 0, 0]) {
+export function sunVector(phase, k, time = 0, spread = 1, out = [0, 0, 0], flatten = BRAID.flatten) {
     const [az, el] = clusterCentre(time, _centre);
     sunDirection(az, el, _c);
     // East (along rising azimuth) and north (along rising elevation) at the centre.
@@ -139,9 +139,9 @@ export function sunVector(phase, k, time = 0, spread = 1, out = [0, 0, 0]) {
     const c = Math.cos(rho);
     const ca = Math.cos(a);
     const sa = Math.sin(a);
-    out[0] = _c[0] * c + (ex * ca + nx * sa * BRAID.flatten) * s;
-    out[1] = _c[1] * c + ny * sa * s * BRAID.flatten;
-    out[2] = _c[2] * c + (ez * ca + nz * sa * BRAID.flatten) * s;
+    out[0] = _c[0] * c + (ex * ca + nx * sa * flatten) * s;
+    out[1] = _c[1] * c + ny * sa * s * flatten;
+    out[2] = _c[2] * c + (ez * ca + nz * sa * flatten) * s;
     const len = Math.hypot(out[0], out[1], out[2]) || 1;
     out[0] /= len;
     out[1] /= len;
@@ -185,11 +185,13 @@ export function rigFor(aspect) {
     const a = clamp(aspect || 16 / 9, 0.4, 3.2);
     // A phone held upright: the card covers all but a band above and below it, so the lens turns
     // toward the suns and looks down: they ride in the band above, the fans lie in the band below.
-    const portrait = smooth(1.0, 0.55, a);
+    // Between a square window and a phone, turn progressively into the suns
+    // before narrowing the view. Keep the high disc clear of the upper edge.
+    const portrait = smooth(1.38, 0.97, a);
     return {
-        fov: lerp(46, 66, portrait),
-        pitch: lerp(-4.5, -20, portrait),
-        yaw: lerp(0, -20, portrait),
+        fov: lerp(48, 69, portrait),
+        pitch: lerp(-2.2, -18.9, portrait),
+        yaw: lerp(0, -21, portrait),
     };
 }
 

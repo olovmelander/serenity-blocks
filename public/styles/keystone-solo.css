@@ -1018,6 +1018,68 @@
     }
 }
 
+/* Sunbraid. Brass and verdigris from the instrument, with a dark backing
+   under the spawn rows even when the three suns converge. */
+:where(body:has(#sunbraid-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffcf95;
+    --sp-hue-rgb: 255, 207, 149;
+    --sp-wall: #88d2b3;
+    --sp-wall-glow: rgb(78 205 159 / 25%);
+}
+
+/* Keep the observatory visible above the ledger, and the suns above the
+   portrait queue. Neither rule changes the size of the playfield. */
+@media (aspect-ratio > 1/1) {
+    body:has(#sunbraid-theme.active) .single-player-stage[data-board='well']:not(:where(
+        .infinity-mode-active, [data-odyssey-board], [data-stillfall]
+    )) .single-player-stats-bar {
+        top: calc(var(--sp-top) + var(--sp-next-h) + var(--sp-queue-gap) + var(--board-height));
+        transform: translateY(-100%);
+    }
+}
+
+@media (max-aspect-ratio: 1/1) {
+    :where(body:has(#sunbraid-theme.active)) .single-player-stage[data-board='well']:not(:where(
+        .infinity-mode-active, [data-odyssey-board], [data-stillfall]
+    )) {
+        --sp-top: clamp(var(--sp-head), calc(var(--sp-vh) * 0.18),
+            calc(var(--sp-vh) - var(--sp-bottom) - var(--sp-column-h)));
+    }
+}
+
+:where(body:has(#sunbraid-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(180deg, #1d2036f2, #121528eb 32%, #0c1525f2);
+    }
+
+    & #single-player-container .player-next-piece {
+        background: linear-gradient(155deg, #233343f9, #131529fc);
+        border-color: #669d99;
+        opacity: 0.94;
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        background: linear-gradient(145deg, #543739, #172139 78%);
+        border-color: var(--sp-hue);
+        opacity: 1;
+    }
+}
+
+:where(body:has(#sunbraid-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) .single-player-stats-bar {
+    border-color: rgb(255 207 149 / 43%);
+    background:
+        linear-gradient(90deg, transparent, #ff876f 22%, #ffe1ad, #74deca 68%, #98aeff 83%, transparent)
+            top center / 94% 1px no-repeat,
+        radial-gradient(ellipse at 10% 0%, #35646455, transparent 63%),
+        linear-gradient(130deg, #1c2135fa, #101327f7 65%, #301f2df7);
+}
+
 /* The ledger's left edge, like a seat's plate in local versus: the world key (world-key.js),
    its one accent line; without one, the mode's hue (or a theme's own --sp-hue above). */
 .single-player-stage[data-board='well'] .single-player-stats-bar::before {

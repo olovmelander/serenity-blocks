@@ -84,7 +84,7 @@ export const BRAID_EVENTS = Object.freeze({
      * (A little: the crowned sun stays in the frame, over the towers.)
      */
     noon: Object.freeze({
-        lift: 3.5 * DEG, rise: 2.2, hold: 3.2, sink: 3.6,
+        lift: 2.25 * DEG, rise: 2.2, hold: 3.2, sink: 3.6,
     }),
     /**
      * The ribbons braided between the suns: a chain's share per step and a back-to-back's, linear

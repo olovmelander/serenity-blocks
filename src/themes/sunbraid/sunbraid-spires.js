@@ -17,10 +17,12 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-    Fn, attribute, cos, dot, exp, float, floor, fract, fwidth, length, max, mix, normalize, normalWorld,
-    positionGeometry, positionWorld, smoothstep, step, texture, varying, vec2, vec3, vec4,
+    Fn, abs, attribute, cos, dot, exp, float, floor, fract, fwidth, length, max, mix, normalize, normalWorld,
+    positionGeometry, positionWorld, smoothstep, step, texture, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import { SPIRE_LAYOUT, casterRanges, spireFoot } from './sunbraid-plan.js';
+import { flashScale } from '../../utils/photosensitivity.js';
+import { createOrrery } from './sunbraid-orrery.js';
 import { MONOLITH_VARIANTS, monolithMesh } from './sunbraid-monoliths.js';
 import { drainSteps } from '../shared/build-steps.js';
 import { centroidVarying } from '../shared/centroid-varying.js';
@@ -36,7 +38,7 @@ import {
  * (it is what shows the stone's own warm colour on a tower seen against the suns).
  */
 export const TOWER_BEDS = Object.freeze({
-    formation: 34, contrast: 0.8, bed: 3.2, rim: 1.1, sky: 0.4, bounce: 0.5,
+    formation: 27, contrast: 0.86, bed: 5.4, rim: 0.93, sky: 0.27, bounce: 0.29,
 });
 
 /**
@@ -50,7 +52,7 @@ export const TOWER_BEDS = Object.freeze({
  * from a sun beyond it (a tower seen against the suns is edged in their light).
  */
 export const TOWER_WEAR = Object.freeze({
-    crest: 0.14, crevice: 0.3, cavity: 0.24, open: 0.6, dust: 0.3, lean: 0.35, grain: 0.09, arris: 0.1,
+    crest: 0.22, crevice: 0.49, cavity: 0.18, open: 0.76, dust: 0.33, lean: 0.35, grain: 0.19, arris: 0.043,
 });
 
 /**
@@ -111,16 +113,20 @@ function createSpireMaterial(u, t, level = 'hi') {
         const tint = mix(meanStone, unitTint, unitSeen);
         const bedCoord = P.y.div(B.bed).add(sag).add(seed.mul(13.0));
         const bedRoom = float(1.0).sub(smoothstep(0.12, 0.35, fwidth(bedCoord)));
-        const bedLine = smoothstep(0.9, 1.0, fract(bedCoord)).mul(0.05).mul(bedRoom);
+        const bedLine = smoothstep(0.73, 1.0, fract(bedCoord)).mul(0.21).mul(bedRoom);
         // Streaks run down the cliffs from the ledges. (Read blurred and faint: on a flat face the
         // fine octaves were a stucco, and a face is one colour here.)
-        const streak = texture(t.noise, vec2(P.x.add(P.z).div(26.0), P.y.div(420.0))).bias(1.0).b;
+        // Shear the mineral wash a little with height. Sand settles on the ledges
+        // and leaves vertical streaks on the sun-facing beds.
+        const striae = P.xz.add(P.y.mul(vec2(0.038, -0.04))).toVar();
+        const cut = striae.x.mul(0.91).add(striae.y.mul(0.64)).toVar();
+        const streak = texture(t.noise, vec2(cut.div(132.0), P.y.div(760.0))).g;
         // The stone's grain: blocks a few metres across and a finer mottle, in its colour only
         // (the planes stay planes: no bump), gone where it would be finer than a pixel or two.
-        const grainAt = vec2(P.x.sub(P.z).div(34.0), P.y.div(21.0)).toVar();
+        const grainAt = vec2(P.x.sub(P.z).div(155.0), P.y.div(141.0)).toVar();
         const grainRoom = float(1.0).sub(smoothstep(0.02, 0.07, fwidth(grainAt.y)));
         const mottle = texture(t.noise, grainAt).g.sub(0.5).add(texture(t.noise, grainAt.mul(3.7)).b.sub(0.5).mul(0.6));
-        const weathering = float(0.95).sub(smoothstep(0.55, 0.8, streak).mul(0.1))
+        const weathering = float(0.95).sub(smoothstep(0.48, 0.69, streak).mul(0.38))
             .add(mottle.mul(TOWER_WEAR.grain * 2).mul(grainRoom));
         // The sculpt's own wear: exposed arrises worn pale, joints and crevices dark and a little warm.
         // (The lean level has no row of vertices beside its arrises: its crest spreads a whole
@@ -196,7 +202,25 @@ function createSpireMaterial(u, t, level = 'hi') {
         const wake = wakeHue.mul(band.mul(lives).add(crown.mul(step(0.0, since)))).mul(crest.mul(0.8).add(0.6))
             .mul(K.gain);
         // (At dusk a tower is a dark shape against the afterglow: it takes little of it.)
-        const colour = albedo.mul(lit.add(sky).add(bounce).add(u.afterglow.mul(0.45))).add(sheen).add(wake);
+        // A broken gold survey line, its ticks cut into each upright face. The
+        // flood from a level-up leaves the inlay glowing behind the crest.
+        const tick = cut.mul(0.135).add(seed);
+        const ruler = up.mul(2.0).add(seed.mul(0.23));
+        const score = abs(fract(ruler).sub(0.5));
+        const tooth = float(1).sub(smoothstep(0.04, 0.3, abs(fract(tick).sub(0.5))));
+        const edgeWidth = max(fwidth(ruler), 0.004);
+        const engraving = float(1).sub(smoothstep(0, edgeWidth, score.sub(tooth.mul(0.019).add(0.003))))
+            .mul(float(1).sub(smoothstep(0.04, 0.21, edgeWidth)))
+            .mul(float(1).sub(smoothstep(0.15, 0.87, N.y.abs())))
+            .mul(smoothstep(0.29, 0.57, streak))
+            .mul(ao);
+        const light = vec3(1.0, 0.52, 0.125).mul(engraving.mul(
+            float(0.17).add(u.arms.mul(0.31)).add(u.halo.mul(0.72)).add(lives.mul(2.1)),
+        ));
+        const footing = smoothstep(0.0, 25.0, P.y.sub(u.groundY)).mul(0.58).add(0.42);
+        const colour = albedo.mul(lit.add(sky).add(bounce).add(u.afterglow.mul(0.45))).mul(footing)
+            .add(sheen).add(wake)
+            .add(light);
         return vec4(haze(u, mist(u, colour, P, vis), P), 1.0);
     })();
     material.fog = false;
@@ -256,12 +280,83 @@ export function* createSpiresSteps(u, t, tier, casters = null) {
         geometries.push(geometry);
         yield `towers ${v}`;
     }
+    const beacons = createBeacons(u);
+    meshes.push(beacons.mesh);
+    const orrery = createOrrery(u, t);
+    meshes.push(orrery.mesh);
     return {
+        update(time, dt, world) {
+            orrery.update(time, dt, world);
+            beacons.update(time, dt, world);
+        },
         mesh: meshes[0],
         meshes,
         material,
         dispose() {
+            orrery.dispose();
+            beacons.dispose();
             geometries.forEach((g) => g.dispose());
+            material.dispose();
+        },
+    };
+}
+
+/** The band reaching a summit lights a shaft in the haze. The sockets in
+ * the observatory are occupied, so only free towers send up a beacon. */
+function createBeacons(u) {
+    const towers = SPIRE_LAYOUT.filter((s) => (s.h >= 150 || s.distance < 800) && s.distance < 3300);
+    const rows = new Float32Array(towers.length * 4);
+    const foot = [0, 0, 0];
+    towers.forEach((s, i) => {
+        spireFoot(s, foot);
+        rows.set([foot[0], foot[1] + s.h * 0.93, foot[2], i % 3], i * 4);
+    });
+    const plane = new THREE.PlaneGeometry(2, 2);
+    const geometry = new THREE.InstancedBufferGeometry();
+    geometry.index = plane.index;
+    geometry.setAttribute('position', plane.attributes.position);
+    geometry.setAttribute('aSummit', new THREE.InstancedBufferAttribute(rows, 4));
+    geometry.instanceCount = towers.length;
+    const gain = uniform(0);
+    const light = varying(vec3(0), 'sbBeacon');
+    const material = new THREE.MeshBasicNodeMaterial({
+        transparent: true, premultipliedAlpha: true, depthWrite: false, fog: false,
+    });
+    material.positionNode = Fn(() => {
+        const cap = attribute('aSummit', 'vec4');
+        const d = length(cap.xz.sub(u.eye.xz));
+        const elapsed = u.wake.sub(d.div(TOWER_WAKE.reach)).sub(TOWER_WAKE.climb * 0.85);
+        const up = smoothstep(0, 0.78, elapsed);
+        const strength = up.mul(float(1).sub(smoothstep(0.94, 2.85, elapsed)));
+        const hue = cos(cap.w.sub(vec3(0, 1, 2)).mul(TAU / 3)).mul(0.54).add(0.66);
+        light.assign(hue.mul(strength).mul(gain));
+        const p = positionGeometry.xy;
+        const h = p.y.mul(0.5).add(0.5);
+        const across = p.x.mul(h.mul(56).add(26)).mul(up);
+        return cap.xyz.add(u.lensRight.mul(across)).add(vec3(0, h.mul(405).mul(up), 0));
+    })();
+    material.outputNode = Fn(() => {
+        const p = positionGeometry.xy;
+        const h = p.y.mul(0.5).add(0.5);
+        const x = p.x.abs();
+        const cut = float(1).sub(smoothstep(0, 1, h));
+        const core = exp(x.mul(-24)).mul(2.9);
+        const edges = exp(abs(x.sub(0.28)).mul(-56)).mul(0.61);
+        const glow = exp(x.mul(-4.4)).mul(0.76);
+        return vec4(light.mul(cut).mul(core.add(edges).add(glow)), 0);
+    })();
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = 'Sunbraid level beacons';
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 7;
+    return {
+        mesh,
+        update(time, dt, world) {
+            gain.value = (0.5 + 0.5 * flashScale()) * (world.reducedMotion ? 0.5 : 1);
+        },
+        dispose() {
+            geometry.dispose();
+            plane.dispose();
             material.dispose();
         },
     };
