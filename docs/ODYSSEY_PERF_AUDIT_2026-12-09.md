@@ -756,7 +756,11 @@ nothing. A near tree's leaf cards now read the world's air at their corners: the
 picture was measured in the frame itself (99 % of the trees' pixels within 0.003 of scene-linear
 light, 0.02 at the most; it does not show). Left in the forest: its lighting, its vertices, and
 an exact form of this change, which was built and costs what it wins until the air's slope can
-be read without its colours. The seam of chapters 5 and 6 is not begun.**
+be read without its colours. The second part is done too (§14), at the seam of chapters 5 and
+6: the Earth under the climb shaded its whole surface at every pixel of the sky and then
+discarded it, and its rows over the level are no longer drawn while its aurora is out. The
+frame is 0.3-0.4 ms shorter there, and the picture is the same (no fragment over the level
+ever survived: counted). Left at the seam: the clouds, the ground and the sea under them.**
 
 **8. The frame of play itself**, only if a bar above 240 is set for orbs. Play is bound by the main
 thread (2.46 ms a callback uncapped in Wolfhour), and 28 % of that is `queue.submit`, once for every
@@ -5364,6 +5368,112 @@ far trees at their corners), `exp-forest-26z.mjs` and `-26w.mjs` (the same over 
 forms' patches), and for the first table `exp-forest-25x.diff`. The pictures on the three
 surfaces: `bash
 tools/session-1211/queue-b1-a50.sh <prefix> <build> <profile> 0.2,0.24,0.28`.
+
+### Step 7, second part: the Earth under the climb is not drawn over the level while its aurora is out
+
+Read and built on 12-12, after the first part and on its build (`ody-step26a`), the same way:
+the window focused, High, 240 Hz, every number a pair read one second after the other in one
+launch.
+
+**Where it was.** At the seam of chapters 5 and 6 the frame is five layers that fill the screen
+("Before step 7"), and the round Earth under the climb was priced at 0.39 ms there. It is a
+sphere round the eye (`odyssey-orbit-earth`, 96 by 64, drawn from the inside and blended over
+the sky; shown from 0.6325 to 0.818 of the path). Its fragment builds the whole surface, the
+land's octaves, the weather and the towns, for every pixel. Where the ray misses the planet it
+blends the surface away, and with no disc, no rim and no aurora it discards itself. At the seam
+the world's own ground hides everything under the horizon, so nearly every pixel the sphere
+shades is sky.
+
+**What it cost, and where** (`l99-swap-earth`. A seventh copy of the probe, `ody-feel31.mjs`,
+made by `make-feel31.mjs`: its `swap` phase can leave the upper rows of a sphere undrawn for a
+second, `rows<k>`, or draw a mesh at another order, `order<n>`, on any build, with no throwaway
+build. Six pairs each, no console line flagged):
+
+| | At 0.65 | At 0.67 |
+|---|---|---|
+| The frame | 3.02-3.15 ms | 2.56-3.08 ms (the card changed its state within the launch) |
+| The Earth not drawn | 0.39 ms less | 0.52 (0.52 to 0.72) |
+| Its rows over 5.6° of elevation not drawn | 0.29 (0.26 to 0.33) | 0.39 (0.33 to 0.46) |
+| Its rows over 22.5° not drawn | 0.13 (-0.13 to 0.13) | 0.07 to 0.13 |
+
+Three quarters of the Earth's price was the sky over 5.6°.
+
+**Why nothing is lost.** In `earthLook` a ray that climbs (`dir.y >= 0`) is nearest the planet
+at the eye itself, so the disc's `coverage` is 0; and the rim's `glow` carries
+`smoothstep(0, sinDip, -dir.y)`, which is 0 at the level and over it ("the sky above belongs to
+the dome"). So the alpha is 0 there, and the backdrop discards a fragment whose alpha is under
+0.004 and whose aurora light is under 0.002. Over the level only the aurora's curtains ever
+draw.
+
+**The change.** While the aurora is out, the geometry's draw range leaves out the sphere's rows
+that stand wholly over the level (`orbitEarthLevelStart`, and one line of `update` in
+`createOrbitEarth`). The row that ends at the level is still drawn, so the cut lies 2.8° over
+it, wherever the sphere's flat faces lie. The test is the shader's own (`aurora > 0.001`), so
+the curtains are never cut: with the aurora lit (0.7315 to 0.782 of the path) the sphere is
+drawn whole, as before. The disc in depth shares the geometry, and it discards over the level
+too. The shader's `Discard` carries a note that the rows depend on it.
+
+**The proof's own picture** (`l100-earth-proof`. Build `ody-step28x`, a throwaway made by
+`tools/session-1211/exp-earth-28x.mjs`: behind `?expEarth=1` the sphere is drawn whole again,
+and a variant of the backdrop's own shader draws every fragment that survives its `Discard`
+flat: magenta over the level with the aurora out, yellow over the level with it lit, green at
+the level and under. Counted in the captures by `imgtools/count-colour.mjs`):
+
+| Position | 0.63 | 0.65 | 0.67 | 0.69 | 0.72 | 0.76 (the aurora lit) |
+|---|---|---|---|---|---|---|
+| Magenta pixels | 0 | 0 | 0 | 0 | 0 | 0 |
+| Green pixels | 0 (no Earth yet) | 12,516 | 7,146 | 13,460 | 459,374 | 1,495,454 |
+
+Green comes through the grade as (5-11, 248-254, 5-13), so magenta would have been read. No
+fragment over the level survives. (The reader calls 13 pixels yellow at 0.65 and 3 at 0.67:
+they lie on the green band's upper edge, green blended with the cloud behind it, and the aurora
+is out there.) At the seam the Earth's own pixels are a band of 7,000 to 13,000 at the horizon,
+a third of a percent of the frame: the frame paid 0.39 ms of sky for them.
+
+**What it wins** (`l101-earth-after`, the change's own build `ody-step28a`: the Earth hidden
+against the Earth drawn, six pairs, as in the first table's second row):
+
+| The Earth's price in the frame | At 0.65 | At 0.67 | At 0.69 |
+|---|---|---|---|
+| Before (`l99`) | 0.39 ms | 0.52 (0.52 to 0.72) | not read |
+| After | 0.07 (0.07 to 0.13) | 0.10 (0.06 to 0.13) | 0.10 (0.06 to 0.13) |
+
+The frame is 0.3 to 0.4 ms shorter where chapter 5 gives way to chapter 6, the stretch that was
+over the proposed 2.5 ms (0.64-0.70, read at 2.6-3.0). In the launch that read the build, the
+frame stood at 2.69-2.82 ms at 0.65 and 2.56-2.69 at 0.67; a level is only that launch's (the
+card's state), the pairs are what is quoted. The draw count is the same and the triangles are
+5,856 fewer. Past the seam, where the Earth fills the lower half of the view, the gain was not
+read.
+
+**The look on the three surfaces** (`l102`: the change's build at 0.65, 0.67, 0.72 and 0.76,
+the last with the aurora lit and the sphere whole, on WebGPU on High, on the WebGL2 backend on
+High and on the lowest tier, by `queue-b1-a50.sh`). Twelve captures: the seam, the Earth's limb
+and its rim, and the aurora's curtains are drawn right on all three, and no console line is
+flagged.
+
+**Checks.** The Earth's tests, with one new: what is left out stands wholly over the level with
+room, what is drawn begins with the row that ends at the level, and the range follows the
+aurora at the shader's own threshold. The whole suite (30,708 tests), the type check, the
+boundaries, the lint ratchet at its baseline of 409, the boot closure on a production build,
+and the IP gate.
+
+**What is left at the seam.** The clouds (0.66 ms), the ground (0.65), the sea's water (0.59)
+and the sky (0.23). The sky drawn after the solids, where the depth test would spare what they
+hide, gives 0.07 ms at 0.24 of the path and 0.03 at 0.65 (`l98-swap-sky`, the probe's
+`order50`): at the seam nearly all of the sky's price is on pixels that show, and other
+chapters' backdrops paint over the sky without depth, so the order could not simply be turned.
+The trees' own lighting, read group by group with each made a constant (`l97-swap-light`,
+build `ody-step27x`, at 0.24, six pairs), has no costly term: the day's sun 0.03 ms at the
+most, the tree's three colours 0.13, the painter's steps 0.00, the cap and the glow 0.07, the
+leaf's own normal 0.13, the crown's terms 0.10.
+
+**To read it again:** `bash tools/session-1211/queue-b1-a51.sh <run> <build, e.g. 26a>
+<profile> 0.65,0.67 --swapMeshes=odyssey-orbit-earth --swapNames=rows30,hidden --swapPairs=6`,
+then `node tools/session-1211/swap-table.mjs runs/<run>`. The proof's picture: `node
+tools/session-1211/exp-earth-28x.mjs` in the work tree, build, `git checkout --` the file,
+then the same queue with `--query=expEarth=1 --swapObject=__earthExp --swapNames=mag
+--swapPairs=1 --swapShots=1` and `node tools/session-1211/imgtools/count-colour.mjs
+runs/<run>/swap-*-mag.png`.
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 
