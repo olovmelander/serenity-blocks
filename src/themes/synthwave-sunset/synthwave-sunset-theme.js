@@ -396,7 +396,8 @@ export default class SynthwaveSunsetTheme extends BaseTheme {
 
     setupEventListeners() {
         this.clearEventUnsubscribers();
-        const reactive = () => this.isActive && window.settings?.backgroundComboEffects === true;
+        const playing = () => this.isActive && !this.isPaused;
+        const reactive = () => playing() && window.settings?.backgroundComboEffects === true;
 
         // Only the local board drives the world (a rival's or a second player's board does not).
         const local = (data) => data?.player === undefined || data.player === 1;
@@ -407,14 +408,15 @@ export default class SynthwaveSunsetTheme extends BaseTheme {
         // every local lock and clear whatever the setting, so reactions switched on mid-run pick
         // the chain up where it really stands. Only what reaches the world is gated.
         const lockUnsub = eventBus.on(EVENTS.PIECE_LOCK, (data) => {
-            if (!this.isActive || !local(data)) return;
+            if (!playing() || !local(data)) return;
             this.combo.notePieceLocked();
             if (!reactive()) return;
-            stage.lock = data?.piece ?? {};
+            // The pooled piece can be reused before the next render.
+            stage.lock = { ...data?.piece };
             stage.lockVisible = lockRipple();
         });
         const clearUnsub = eventBus.on(EVENTS.LINE_CLEAR, (data) => {
-            if (!this.isActive || !local(data)) return;
+            if (!playing() || !local(data)) return;
             this.combo.noteLineClear();
             if (!reactive()) return;
             // Each wave reaches the world as its own clear, with its cascade depth (the payload's,
@@ -458,11 +460,18 @@ export default class SynthwaveSunsetTheme extends BaseTheme {
         // A level is the world's light as well as a reaction: it always steps the evening on (and
         // turns the neon ring); only its shells and surge wait on the setting.
         const levelUnsub = eventBus.on(EVENTS.LEVEL_UP, (data) => {
-            if (!this.isActive || !local(data)) return;
+            if (!playing() || !local(data)) return;
             stage.levelUps += 1;
             if (reactive()) stage.levelReact = true;
         });
 
+        const onGameOver = (event) => {
+            if (!playing() || !local(event.detail)) return;
+            this.flushEvents();
+            this.combo.reset();
+            this.world?.onGameOver({ react: reactive() });
+        };
+        window.addEventListener('gameOver', onGameOver);
         const onPointerMove = (e) => {
             if (!this.isActive) return;
             this.pointerX = (e.clientX / window.innerWidth) * 2 - 1;
@@ -481,6 +490,7 @@ export default class SynthwaveSunsetTheme extends BaseTheme {
             b2bUnsub,
             perfectUnsub,
             levelUnsub,
+            () => window.removeEventListener('gameOver', onGameOver),
             () => window.removeEventListener('pointermove', onPointerMove),
             resizeUnsub,
         );
@@ -568,7 +578,9 @@ export default class SynthwaveSunsetTheme extends BaseTheme {
         if (!this.world) return;
         const { world } = this;
         const { combo } = this.combo;
-        if (stage.levelUps > 0) world.onLevelUp({ react: stage.levelReact });
+        for (let i = 1; i <= stage.levelUps; i += 1) {
+            world.onLevelUp({ react: stage.levelReact && i === stage.levelUps });
+        }
         if (stage.lock && stage.lockVisible) {
             world.onPieceLock(stage.lock, { hardDrop: stage.hardDrop, distance: stage.dropDistance });
         }

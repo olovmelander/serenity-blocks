@@ -49,20 +49,20 @@ export const COASTER = Object.freeze({
     returnAcross: -(PIER.width / 2 + 10.6),
     /** Outbound: (s, height) from the station to the far turn. */
     outbound: [
-        [41, 2.2], [47, 2.2], [51, 2.6], [54, 5], [61, 20.5], [64, 24.2], [66.5, 24.6], [68.5, 22],
-        [72, 9], [74.5, 2.8], [77, 3.2], [80, 11.5], [82, 13.4], [84, 11.5], [86.5, 4.2], [89, 3.2],
+        [30, 2.2], [36, 2.2], [40, 2.6], [43, 5], [50, 20.5], [53, 24.2], [55.5, 24.6], [58, 22],
+        [62, 9], [65, 2.8], [68, 3.2], [71, 11.5], [73, 13.4], [75, 11.5], [78, 4.2], [81, 3.2],
     ],
     /** The U-turns' centres (s) and heights: the far one bulges seaward, the near one landward. */
-    farTurn: { s: 89, h: 3.6 },
-    nearTurn: { s: 38.5, h: 2.4 },
+    farTurn: { s: 81, h: 3.6 },
+    nearTurn: { s: 27.5, h: 2.4 },
     /** Return: (s, height) from the far turn back toward the station. */
     inbound: [
-        [86, 3.8], [80, 4.6], [72, 6.4], [64, 5.0], [56, 3.6], [47, 3.0], [41.5, 2.6],
+        [78, 3.8], [71, 4.6], [63, 6.4], [55, 5.0], [46, 3.6], [36, 3.0], [30.5, 2.6],
     ],
     /** Where (s, on the outbound line) the station, the lift's foot and its crest stand. */
-    stationAt: 44,
-    liftFootAt: 51,
-    liftTopAt: 66.5,
+    stationAt: 33,
+    liftFootAt: 40,
+    liftTopAt: 55.5,
     cars: 4,
 });
 
@@ -238,7 +238,7 @@ function createCoasterMaterial(u, name) {
             .mul(u.sunBand.mul(0.55)).mul(mix(float(1.0), float(0.35), u.dusk));
         // The track's bulbs wash the beam and the top of the trestle.
         const glow = rgb(0xbff0e0, 0.05).mul(u.pierGlow);
-        const timber = rgb(0x3a2a30).mul(sky).add(rim.mul(0.7)).add(glow.mul(0.5));
+        const timber = rgb(0x3a2a30).mul(sky).add(rim.mul(0.7)).add(glow.mul(0.12));
         const steel = rgb(0xd8d0dc).mul(sky.add(glow)).add(rim);
         const station = rgb(0xff8ab8).mul(sky.add(rgb(0xffb070, 0.3).mul(u.pierGlow))).add(rim);
         // The beam: lemon from the lift's foot up to the meter while a chain lifts the train, as
@@ -254,7 +254,8 @@ function createCoasterMaterial(u, name) {
         const trail = smoothstep(0.0, 0.003, behind).mul(exp(behind.mul(u.coasterTrail ?? float(34.0)).negate()))
             .mul(u.coasterRide);
         const beamLight = rgb(0xffe46a, 2.6).mul(lifted).add(rgb(0x7ff0d4, 3.0).mul(trail));
-        const beam = timber.add(beamLight);
+        const pipe = rgb(0x20bfc9).mul(u.pierGlow).mul(0.38).mul(smoothstep(0.16, 0.92, facing));
+        const beam = timber.add(pipe).add(beamLight);
         return select(kind.lessThan(0.5), timber, select(kind.lessThan(1.5), steel, select(kind.lessThan(2.5), station, beam)));
     })();
     return material;
@@ -265,6 +266,14 @@ function createTrain(u) {
     const out = makeOut();
     box(out, new THREE.Vector3(0, 0.75, 0), new THREE.Vector3(1.05, 0.45, 0.8), [2, 0, 0, 0]);
     box(out, new THREE.Vector3(-0.85, 1.35, 0), new THREE.Vector3(0.18, 0.25, 0.75), [2, 0, 0, 0]);
+    // Side skirts, illuminated waist rail and running wheels on each car.
+    for (const side of [-1, 1]) {
+        box(out, new THREE.Vector3(0, 0.94, side * 0.82), new THREE.Vector3(1.08, 0.105, 0.06), [1, 0, 0, 0]);
+        for (const x of [-0.69, 0.69]) {
+            const axle = new THREE.Vector3(x, 0.29, side * 0.44);
+            strut(out, axle, new THREE.Vector3(x, 0.29, side * 0.77), 0.24, 6, [0, 0, 0, 0]);
+        }
+    }
     const geometry = toGeometry(out, 'aCoaster');
     // Its own material (a graph of its own): pastel cars lit by the dusk sky and the bulbs.
     const material = new THREE.MeshBasicNodeMaterial();
@@ -273,7 +282,10 @@ function createTrain(u) {
     material.colorNode = Fn(() => {
         const N = normalize(normalWorld);
         const sky = rgb(0x8a7aa8, 0.3).mul(float(0.6).add(max(N.y, 0.0).mul(0.4))).mul(u.ambient);
-        return rgb(0xff8ab8).mul(sky.add(rgb(0xffe46a, 0.25).mul(u.coasterRide.add(0.3))));
+        const kind = attribute('aCoaster', 'vec4').x;
+        const enamel = rgb(0xff2562).mul(sky.add(float(0.56)).add(u.coasterRide));
+        const rail = mix(rgb(0xffe479, 4.5), rgb(0x69fff1, 5), u.coasterRide);
+        return select(kind.lessThan(0.5), rgb(0x210f29), select(kind.lessThan(1.5), rail, enamel));
     })();
     const mesh = new THREE.InstancedMesh(geometry, material, COASTER.cars);
     mesh.name = 'SynthwaveCoasterTrain';
@@ -315,13 +327,13 @@ export function createCoaster(u, opts = {}) {
         for (const d of [0.95, -0.95]) {
             rows.push({
                 p: p.clone().addScaledVector(side, d).add(new THREE.Vector3(0, 0.1, 0)),
-                size: 0.2,
+                size: 0.42,
                 color: i % 5 === 0 ? lemon : mint,
                 program: BULB.track,
                 index: i,
                 count: n,
                 along: t,
-                level: d > 0 ? 0.45 : 0.6,
+                level: d > 0 ? 0.65 : 0.87,
             });
         }
     }
@@ -337,7 +349,7 @@ export function createCoaster(u, opts = {}) {
     const q = new THREE.Quaternion();
     const tangent = new THREE.Vector3();
     const p = new THREE.Vector3();
-    const xAxis = new THREE.Vector3(1, 0, 0);
+    const roof = new THREE.Vector3();
     const scale = new THREE.Vector3(1, 1, 1);
     const length = curve.getLength();
     group.userData.curve = curve;
@@ -349,7 +361,11 @@ export function createCoaster(u, opts = {}) {
             curve.getPointAt(tk, p);
             p.y += 0.45;
             curve.getTangentAt(tk, tangent);
-            q.setFromUnitVectors(xAxis, tangent);
+            // The return bends through 180 degrees. A shortest-arc quaternion
+            // from +X can roll the cars upside down on that half of the lap.
+            side.crossVectors(tangent, up).normalize();
+            roof.crossVectors(side, tangent);
+            q.setFromRotationMatrix(m.makeBasis(tangent, roof, side));
             m.compose(p, q, scale);
             train.setMatrixAt(k, m);
         }

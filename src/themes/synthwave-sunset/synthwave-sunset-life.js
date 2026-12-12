@@ -42,7 +42,7 @@ import {
     SEA_HAZE, rgb, swSkyGradient, swSunAlign,
 } from './synthwave-sunset-tsl.js';
 import {
-    box, makeOut, strut, toGeometry,
+    box, makeOut, pierProp, strut, toGeometry,
 } from './synthwave-sunset-geo.js';
 import { FIREWORKS } from './synthwave-sunset-fireworks.js';
 import { SynthwavePeople } from './synthwave-sunset-people.js';
@@ -56,7 +56,7 @@ import { SynthwavePeople } from './synthwave-sunset-people.js';
  */
 export const BOAT_LANES = Object.freeze([
     Object.freeze({
-        z: -72, centre: -70, reach: 85, period: 260, phase: 0.9, length: 6.2, mast: 8.2, masts: 1,
+        z: -72, centre: -70, reach: 67, period: 220, phase: 0.74, length: 7.6, mast: 9.5, masts: 1,
     }),
     Object.freeze({
         z: -215, centre: -80, reach: 150, period: 380, phase: 3.6, length: 11, mast: 15, masts: 1,
@@ -76,43 +76,24 @@ export function boatX(i, time) {
     return lane.centre + lane.reach * Math.sin((time * Math.PI * 2) / lane.period + lane.phase);
 }
 
-/** A triangle seen from both sides. */
-function sail(out, a, b, c, meta) {
-    const n = new THREE.Vector3().crossVectors(b.clone().sub(a), c.clone().sub(a)).normalize();
-    for (const flip of [1, -1]) {
-        const base = out.position.length / 3;
-        for (const p of [a, b, c]) {
-            out.position.push(p.x, p.y, p.z);
-            out.normal.push(n.x * flip, n.y * flip, n.z * flip);
-            out.meta.push(meta[0], meta[1], meta[2], meta[3]);
-        }
-        if (flip > 0) out.index.push(base, base + 1, base + 2);
-        else out.index.push(base, base + 2, base + 1);
-    }
-}
-
 function buildBoats() {
     const out = makeOut();
     BOAT_LANES.forEach((lane, i) => {
-        const dir = 1;
         const L = lane.length;
-        const beam = L * 0.26;
-        const free = L * 0.085;
-        const P = (x, y, z = 0) => new THREE.Vector3(x * dir, y, z);
+        const P = (x, y, z = 0) => new THREE.Vector3(x, y, z);
         const hull = [BOAT.hull, i, 0, 0];
-        box(out, P(0, free * 0.5), new THREE.Vector3(L / 2, free * 0.5, beam / 2), hull);
-        // A raised bow and a low cabin.
-        box(out, P(L * 0.42, free * 0.75), new THREE.Vector3(L * 0.1, free * 0.75, beam * 0.36), hull);
-        box(out, P(-L * 0.08, free * 1.35), new THREE.Vector3(L * 0.17, free * 0.35, beam * 0.3), hull);
+        pierProp(out, 'yacht', P(0, 0), P(L, L, L), (slot) => [BOAT.hull, i, slot, 0]);
+        const cloth = (slot) => [BOAT.sail, i, slot, 0];
         const rig = (at, height, reach) => {
-            strut(out, P(at, free), P(at, height), L * 0.008 + 0.04, 5, hull);
-            sail(out, P(at - L * 0.012, height * 0.97), P(at - L * 0.012, free + L * 0.1), P(at - reach, free + L * 0.1), [BOAT.sail, i, 0, 0]);
-            box(out, P(at, height + 0.2), new THREE.Vector3(0.16, 0.16, 0.16), [BOAT.light, i, 0, 0]);
+            strut(out, P(at, L * 0.08), P(at, height), L * 0.008 + 0.03, 5, hull);
+            strut(out, P(at, L * 0.195), P(at - reach, L * 0.195), L * 0.009, 4, hull);
+            pierProp(out, 'canvas', P(at - L * 0.014, L * 0.2), P(-reach, height * 0.97 - L * 0.2, reach), cloth);
+            box(out, P(at, height), P(0.13, 0.14, 0.13), [BOAT.light, i, 0, 0]);
         };
         const mastAt = L * (lane.masts > 1 ? 0.16 : 0.06);
-        rig(mastAt, lane.mast, L * 0.46);
-        // The jib, from the masthead down to the bow.
-        sail(out, P(mastAt + L * 0.012, lane.mast * 0.9), P(L * 0.5, free * 1.5), P(mastAt + L * 0.03, free + L * 0.12), [BOAT.sail, i, 0, 0]);
+        rig(mastAt, lane.mast, L * (lane.masts > 1 ? 0.39 : 0.49));
+        const jib = P(L * 0.46 - mastAt, lane.mast * 0.73, L * 0.46);
+        pierProp(out, 'canvas', P(mastAt + L * 0.03, L * 0.16), jib, cloth);
         if (lane.masts > 1) rig(-L * 0.27, lane.mast * 0.72, L * 0.2);
     });
     // The fireworks' barge at anchor: a low hull with its mortar racks.
@@ -143,16 +124,19 @@ function createBoats(u, mirrorLayer) {
         // The boat points the way it sails; coming about, it turns through the eye's line (its
         // length closes up and opens out the other way) instead of flipping.
         const way = cos(phase);
-        const heading = way.div(sqrt(way.mul(way).add(0.03)));
+        const inv = float(1).div(sqrt(way.mul(way).add(0.03)));
+        const heading = way.mul(inv);
+        const across = inv.mul(Math.sqrt(0.03));
         // A slow pitch and heave on the swell, each boat on its own beat.
-        const beat = u.time.mul(0.7).add(meta.y.mul(2.1));
+        const beat = u.gullTime.mul(0.7).add(meta.y.mul(2.1));
         const heave = sin(beat).mul(0.12).mul(u.seaState);
         const pitch = cos(beat.mul(0.83)).mul(0.02).mul(u.seaState);
         const local = positionGeometry;
+        const beam = local.z.add(local.y.mul(sin(beat.mul(1.37))).mul(u.seaState).mul(0.068));
         const sailing = vec3(
-            local.x.mul(heading).add(x),
+            local.x.mul(heading).add(beam.mul(across)).add(x),
             local.y.add(heave).add(local.x.mul(pitch)),
-            local.z.add(laneOf('z')),
+            beam.mul(heading).sub(local.x.mul(across)).add(laneOf('z')),
         );
         return select(kind.greaterThan(2.5), positionLocal, sailing);
     })();
@@ -164,11 +148,13 @@ function createBoats(u, mirrorLayer) {
         const hLen = max(length(vec2(V.x, V.z)), 1e-4);
         const sa = swSunAlign(dot(vec2(V.x, V.z).div(hLen), u.sunAz));
         const sunUp = smoothstep(-0.16, 0.06, u.sunDir.y);
-        const hull = rgb(0x1c1622).mul(u.ambient).add(u.sunBand.mul(max(N.y, 0.0).mul(0.06)));
-        // Sailcloth against the evening: dark like the hull, the low sun glowing through it on
-        // the sun's own bearing, pale again under the golden hour's daylight.
-        const cloth = mix(rgb(0x3a2c3c), rgb(0xf0e2d6), u.gold.mul(0.7)).mul(u.ambient.mul(0.5))
-            .add(u.sunWarm.mul(sa.mul(sa).mul(sunUp).mul(0.3)));
+        const accent = select(meta.y.lessThan(0.5), rgb(0xff4263), rgb(0x38eed2));
+        const wood = rgb(0x150d25).mul(u.ambient).add(u.sunBand.mul(max(N.y, 0.0).mul(0.06)));
+        const trim = select(meta.z.lessThan(2.5), accent.mul(0.8), rgb(0xffac65, 1.4));
+        const hull = select(meta.z.lessThan(1.5), wood, trim);
+        const silk = mix(rgb(0x553359), rgb(0xffc7aa), u.gold.mul(0.62)).mul(u.ambient)
+            .add(u.sunWarm.mul(sa.mul(sa).mul(sunUp).mul(0.51)));
+        const cloth = select(meta.z.lessThan(3.5), silk, accent.mul(0.55)).mul(N.x.mul(0.46).add(0.76));
         const lamp = rgb(0xffd9a0, 3.0).mul(smoothstep(0.25, 0.7, u.dusk));
         const col = select(kind.lessThan(0.5), hull, select(kind.lessThan(1.5), cloth, select(kind.lessThan(2.5), lamp, hull)));
         const haze = float(1.0).sub(exp(dist.mul(-SEA_HAZE)));

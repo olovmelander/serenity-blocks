@@ -8,6 +8,37 @@
  */
 
 import * as THREE from 'three/webgpu';
+import props from './assets/pier.json';
+
+/**
+ * Bake one Blender part into a batch. Split only the vertices shared by
+ * different paint slots, so glass never interpolates into its frame.
+ */
+export function pierProp(out, name, origin, scale, paint) {
+    const {
+        xyz, normal, index, slot,
+    } = props[name];
+    const ids = new Map();
+    const n = new THREE.Vector3();
+    for (let k = 0; k < index.length; k += 1) {
+        const vertex = index[k];
+        const surface = slot[Math.floor(k / 3)];
+        const key = vertex * 8 + surface;
+        if (!ids.has(key)) {
+            const j = vertex * 3;
+            ids.set(key, out.position.length / 3);
+            out.position.push(
+                origin.x + xyz[j] * scale.x * 0.0001,
+                origin.y + xyz[j + 1] * scale.y * 0.0001,
+                origin.z + xyz[j + 2] * scale.z * 0.0001,
+            );
+            n.fromArray(normal, j).divide(scale).normalize();
+            out.normal.push(n.x, n.y, n.z);
+            out.meta.push(...paint(surface));
+        }
+        out.index.push(ids.get(key));
+    }
+}
 
 export function makeOut() {
     return {

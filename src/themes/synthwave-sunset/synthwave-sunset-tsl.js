@@ -51,7 +51,7 @@ export const RIG = Object.freeze({
     x: 0,
     height: 3.0,
     z: 20,
-    vfov: 58,
+    vfov: 61,
     hFovCap: 106,
     /** Where the horizon sits, as a fraction of the screen height from the top. */
     horizonFrac: 0.575,
@@ -64,10 +64,10 @@ export const RIG = Object.freeze({
  * is the rest value; the world sinks the sun as the evening goes on (u.dusk).
  */
 export const SUN = Object.freeze({
-    radius: THREE.MathUtils.degToRad(6.4),
-    lift: 0.38,
+    radius: THREE.MathUtils.degToRad(9.3),
+    lift: 0.87,
     /** The lift at the golden hour: the disc stands clear of the sea, in the wheel's hub. */
-    goldLift: 1.5,
+    goldLift: 1.4,
     /** The lift at full dusk: the disc is gone, its afterglow remains. */
     setLift: -1.15,
     /** Vertical squash of the disc (refraction flattens a setting sun). */
@@ -276,10 +276,10 @@ export function swSkyGradient(u, d) {
     const cosAz = dot(vec2(d.x, d.z).div(hLen), u.sunAz);
     const sa = swSunAlign(cosAz);
     const c = mix(u.skyHorizon0, u.skyHorizon1, sa).toVar();
-    c.assign(mix(c, mix(u.skyLow0, u.skyLow1, sa), smoothstep(0.03, 0.2, s)));
-    c.assign(mix(c, mix(u.skyMid0, u.skyMid1, sa), smoothstep(0.15, 0.38, s)));
-    c.assign(mix(c, u.skyHigh, smoothstep(0.32, 0.55, s)));
-    c.assign(mix(c, u.skyZenith, smoothstep(0.5, 0.78, s)));
+    c.assign(mix(c, mix(u.skyLow0, u.skyLow1, sa), smoothstep(0.04, 0.29, s)));
+    c.assign(mix(c, mix(u.skyMid0, u.skyMid1, sa), smoothstep(0.21, 0.44, s)));
+    c.assign(mix(c, u.skyHigh, smoothstep(0.38, 0.6, s)));
+    c.assign(mix(c, u.skyZenith, smoothstep(0.54, 0.77, s)));
     return {
         color: c, sa, e, cosAz,
     };
@@ -292,9 +292,9 @@ export function swSkyGradient(u, d) {
  * curve keeps its hue instead of bleaching it.
  */
 export function swSunDiscColor(u, ly, limb) {
-    const base = mix(u.sunDisc0, u.sunDisc1, smoothstep(-0.95, 0.15, ly)).toVar();
-    base.assign(mix(base, u.sunDisc2, smoothstep(0.1, 0.95, ly)));
-    return base.mul(float(0.62).add(limb.mul(0.38)));
+    const base = mix(u.sunDisc0, u.sunDisc1, smoothstep(-0.67, 0.23, ly)).toVar();
+    base.assign(mix(base, u.sunDisc2, smoothstep(0.18, 0.9, ly)));
+    return base.mul(float(0.52).add(limb.mul(0.19)));
 }
 
 /**
@@ -346,8 +346,8 @@ export function swSky(u, d, o) {
     // ── Glow round the sun: a tight aureole, a wide warm bloom, a band along the horizon ──
     const cosS = dot(d, u.sunDir);
     const ang = sqrt(max(float(1.0).sub(cosS), 0.0).mul(2.0)).toVar();
-    const sunUpness = smoothstep(-0.16, 0.06, u.sunDir.y).toVar();
-    const aureole = exp(ang.mul(-16.0)).mul(0.3).add(exp(ang.mul(-4.2)).mul(0.14)).mul(sunUpness);
+    const sunUpness = smoothstep(-0.2, 0.06, u.sunDir.y).toVar();
+    const aureole = exp(abs(ang.sub(SUN.radius)).mul(-26.0)).mul(0.18).add(exp(ang.mul(-4.2)).mul(0.13)).mul(sunUpness);
     const band = exp(e.mul(-26.0)).mul(sa).mul(float(0.08).add(sunUpness.mul(0.1)));
     col.addAssign(u.sunWarm.mul(aureole).add(u.sunBand.mul(band)));
 
@@ -360,6 +360,19 @@ export function swSky(u, d, o) {
         col.addAssign(glowOf(u.burst0, u.burstCol0).add(glowOf(u.burst1, u.burstCol1)));
     }
 
+    if (withDisc) {
+        // Sunbeams through long openings in the marine layer. Use a bearing
+        // about the solar centre so the rays follow it all the way down.
+        const delta = vec2(dot(d, u.sunRight), dot(d, u.sunUp));
+        const direction = atan(delta.x, max(delta.y, 0.0001)).toVar();
+        const drift = u.gullTime.mul(0.054);
+        const shaft = swNoise2(vec2(direction.mul(13).add(drift), drift.mul(0.46))).toVar();
+        const split = swNoise2(vec2(direction.mul(34).sub(drift), 7.4));
+        const through = smoothstep(0.34, 0.82, shaft.mul(0.76).add(split.mul(0.24)));
+        const glow = smoothstep(0.085, 0.2, delta.y).mul(exp(ang.mul(-4.2))).mul(sunUpness);
+        col.addAssign(u.sunWarm.mul(through.mul(glow).mul(0.38)));
+    }
+
     // The sky behind every cloud: the towers on the horizon are hazed toward it.
     const clear = col.toVar();
     const cloud = float(0.0).toVar();
@@ -368,22 +381,33 @@ export function swSky(u, d, o) {
 
     if (clouds > 0) {
         // ── High cloud: long streaks of cirrus and altostratus, lit from below by the low sun ──
-        const env = smoothstep(0.012, 0.05, e).mul(float(1.0).sub(smoothstep(0.17, 0.34, e)));
-        const cc = vec2(az.mul(2.1).add(u.time.mul(0.0022)), e.mul(27.0).add(sin(az.mul(3.1)).mul(0.6)));
-        const n = clouds >= 3 ? swFbm3(cc) : swFbm2(cc);
-        // The weather thins the streaks out or draws them over (0.5 is the opening look).
-        const from = mix(float(0.82), float(0.41), u.cloudCover.x);
-        cloud.assign(smoothstep(from, from.add(0.3), n).mul(env).mul(cloudMix));
-        // Underlit: salmon-gold toward the sun, lilac away; silhouettes dark close to the disc
-        // with a bright silver lining on their thin edges.
-        const lit = mix(u.cloud0, u.cloud1, sqrt(sa));
-        const near = exp(ang.mul(-7.0));
-        const thin = float(1.0).sub(smoothstep(0.08, 0.5, cloud));
-        const cloudCol = mix(lit, rgb(0x5a2c4a), near.mul(0.6))
-            .add(rgb(0xffd0a0).mul(near.mul(thin).mul(1.2).mul(sunUpness)));
-        col.assign(mix(col, cloudCol, cloud.mul(0.9)));
+        // Wind shears the upper curls ahead of the low bank. Keep the same
+        // folds in the water, but leave the filament detail out of rough mirrors.
+        const env = smoothstep(0.008, 0.07, e).mul(float(1).sub(smoothstep(0.31, 0.62, e)));
+        const wind = u.gullTime.mul(0.009);
+        const x = az.mul(3.9).add(wind).toVar();
+        const curl = swNoise2(vec2(x.mul(0.88), e.mul(5.1).add(9.5))).sub(0.5);
+        const y = e.mul(32).sub(az.mul(az).mul(1.7)).add(curl.mul(2.6))
+            .add(sin(x.mul(0.9).sub(wind.mul(1.7))).mul(0.74));
+        const cc = vec2(x.add(e.mul(2.4)), y).toVar();
+        const base = (clouds >= 3 ? swFbm3(cc) : swFbm2(cc)).toVar();
+        const n = clouds >= 3 && withDisc
+            ? base.add(swFbm2(cc.mul(vec2(5.5, 7.5)).add(vec2(wind, base.mul(1.8)))).sub(0.5).mul(0.24))
+            : base;
+        const lo = mix(float(0.84), float(0.374), u.cloudCover.x);
+        const dense = smoothstep(lo, lo.add(0.25), n).toVar();
+        cloud.assign(dense.mul(env).mul(cloudMix));
+        const high = smoothstep(0.08, 0.44, e);
+        const shine = float(1).sub(high.mul(0.82)).mul(wide);
+        const lit = mix(u.cloud0, u.cloud1, shine);
+        const core = mix(u.skyMid0.mul(0.54), u.skyHigh.mul(0.72), high);
+        const shade = smoothstep(0.52, 1, dense).mul(float(0.34).add(high.mul(0.42)));
+        const edge = float(1).sub(dense).mul(sunUpness).mul(shine);
+        const cloudCol = mix(lit, core, shade).add(u.sunWarm.mul(edge.mul(0.93)));
+        col.assign(mix(col, cloudCol, cloud.mul(0.92)));
     }
 
+    // Mackerel sky, successive ripples across a high sheet.
     if (withMackerel) {
         // ── A mackerel sky: fine ripples of cloud on a level sheet high overhead, drawn in the
         // sheet's own plane so they close up toward the horizon. One wave train, bent by a slow
@@ -398,20 +422,26 @@ export function swSky(u, d, o) {
             // Turned a little, so the ripples run aslant of the line of sight.
             const sheet = vec2(plane.x.mul(0.9).sub(plane.y.mul(0.43)), plane.x.mul(0.43).add(plane.y.mul(0.9)))
                 .toVar();
-            const bend = swNoise2(sheet.mul(0.9)).toVar();
+            const bend = swNoise2(sheet.mul(2.6)).sub(0.5).toVar();
             const resolved = float(1.0).sub(smoothstep(0.5, 1.4, o.pxRad.mul(52.0).mul(spread).mul(spread)));
-            const ripple = mix(float(0.5), sin(sheet.y.mul(52.0).add(bend.mul(15.0))).mul(0.5).add(0.5), resolved);
-            const breaks = swNoise2(sheet.mul(vec2(11.0, 6.0)).add(vec2(3.7, 1.9)));
+            const fold = sheet.y.mul(52).add(bend.mul(8.5));
+            const ripple = mix(float(0.5), sin(fold).mul(0.5).add(0.5), resolved);
+            // Break the regular crests into sheared, fraying patches at the top
+            // of the frame. Use a single octave in the wet sand.
+            const tuft = sheet.mul(vec2(14, 11)).add(vec2(bend.mul(5.2), bend.mul(2.1)));
+            const breaks = withDisc ? swFbm3(tuft) : swNoise2(tuft);
             const field = smoothstep(0.2, 0.62, swNoise2(sheet.mul(0.36).add(vec2(5.1, 9.3))));
             const amount = u.cloudCover.y.mul(field);
             const lo = mix(float(1.25), float(0.3), amount);
-            const dense = smoothstep(lo, lo.add(0.4), ripple.mul(0.58).add(breaks.mul(0.8)).sub(0.14)).toVar();
+            const dense = smoothstep(lo, lo.add(0.54), ripple.mul(0.35).add(breaks.mul(1.09)).sub(0.16)).toVar();
             const envM = smoothstep(0.12, 0.3, e).mul(float(1.0).sub(smoothstep(0.72, 0.95, e)));
             // A rough mirror (the wet sand) loses the ripples before it loses the streaks.
             const mk = dense.mul(envM).mul(cloudMix).mul(cloudMix).toVar();
             const reach = mix(float(1.0), float(1.0).sub(smoothstep(0.12, 0.55, e)), u.dusk.mul(0.9));
-            const under = mix(u.cloud0, u.cloud1, wide.mul(reach)).mul(float(0.82).add(dense.mul(0.36)));
-            col.assign(mix(col, under, mk.mul(0.88)));
+            const light = mix(u.cloud0, u.cloud1, wide.mul(reach));
+            const under = mix(light, u.skyMid0.mul(0.67), dense.mul(0.54));
+            const edge = float(1).sub(dense).mul(wide).mul(sunUpness);
+            col.assign(mix(col, under.add(u.sunWarm.mul(edge.mul(0.37))), mk.mul(0.72)));
             cloud.assign(max(cloud, mk));
         });
     }
@@ -475,7 +505,15 @@ export function swSky(u, d, o) {
         const disc = float(1.0).sub(smoothstep(float(1.0).sub(aa), float(1.0).add(aa), r)).mul(facing);
         const limb = sqrt(max(float(1.0).sub(r.mul(r)), 0.0));
         // Cloud in front of the sun dims it (the streaks cross its upper half).
-        col.assign(mix(col, swSunDiscColor(u, ly, limb), disc.mul(float(1.0).sub(cloud.mul(0.75)))));
+        // The crown is uncut. Darker slits open progressively towards
+        // the waterline, filtered over the angular footprint of a pixel.
+        const down = float(0.42).sub(ly).toVar();
+        const pitch = 6.85;
+        const gap = smoothstep(0, 1.32, down).mul(0.47).add(0.21);
+        const cuts = swFilteredPulse(down.mul(pitch), aa.mul(pitch), float(0.04), gap)
+            .mul(smoothstep(-0.03, 0.03, down)).clamp(0, 1);
+        const face = mix(swSunDiscColor(u, ly, limb), col.mul(0.14), cuts);
+        col.assign(mix(col, face, disc.mul(float(1).sub(cloud.mul(0.16)))));
     }
 
     if (withStars) {
@@ -497,7 +535,7 @@ export function swSky(u, d, o) {
                 .mul(smoothstep(0.04, 0.3, e))
                 .mul(night)
                 .mul(float(1.0).sub(cloud)));
-            col.addAssign(mix(rgb(0x7f86d2), rgb(0xd9a6c8), dust).mul(milky.mul(0.05)));
+            col.addAssign(mix(rgb(0x7f86d2), rgb(0xd9a6c8), dust).mul(milky.mul(0.1)));
         });
 
         // ── The moon: a young crescent that follows the sun down, its horns turned from it, the
@@ -537,7 +575,7 @@ export function swSky(u, d, o) {
         const mag = clamp(h.sub(0.9).div(0.1), 0.0, 1.0).toVar();
         const mag2 = mag.mul(mag);
         const bright = mag2.mul(mag2).mul(mag);
-        const radiusPx = float(0.36).add(bright.mul(0.95));
+        const radiusPx = float(0.29).add(bright.mul(0.67));
         const core = float(1.0).sub(smoothstep(radiusPx.sub(0.5), radiusPx.add(0.5), dPx)).mul(step(0.9, h));
         // Scintillation: steadier overhead, livelier low over the sea.
         const depthT = mix(float(0.42), float(0.18), smoothstep(0.1, 0.6, e));
@@ -551,7 +589,7 @@ export function swSky(u, d, o) {
             .mul(float(1.0).sub(cloud))
             .mul(float(1.0).sub(moonDisc))
             .mul(float(1.0).sub(smoothstep(0.08, 0.36, swLuma(col))));
-        const starI = core.mul(float(0.035).add(mag.mul(0.1)).add(bright.mul(2.4))).mul(twinkle).mul(vis);
+        const starI = core.mul(float(0.035).add(mag.mul(0.1)).add(bright.mul(1.65))).mul(twinkle).mul(vis);
         const tint = swHash31(cell.add(3.7));
         const starCol = mix(mix(rgb(0xc8dcff), rgb(0xffe2f0), tint), rgb(0xffbe94), step(0.9, tint));
         col.addAssign(starCol.mul(starI));

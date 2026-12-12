@@ -14,6 +14,23 @@ import { RIG } from './synthwave-sunset-tsl.js';
 
 const DEG = Math.PI / 180;
 
+/**
+ * The framing palms (world x, z): on the beach just off the right edge of the game view, their
+ * crowns high over the pier's land end. `lean` is a world azimuth (deg, 0 = −z) the trunk bows
+ * toward. Lower tiers keep a prefix of the promenade row.
+ */
+export const FRAMING_PALMS = [
+    {
+        x: 24, z: 14.3, height: 15.5, lean: -95, leanAmount: 0.22, fronds: 14, scale: 1.08,
+    },
+    {
+        x: 19.5, z: 16.8, height: 13.6, lean: -80, leanAmount: 0.26, fronds: 13, scale: 1.0,
+    },
+    {
+        x: 29.5, z: 11.6, height: 14.2, lean: -120, leanAmount: 0.15, fronds: 13, scale: 0.95,
+    },
+];
+
 /** The wheel (metres). */
 export const WHEEL = Object.freeze({
     azimuthDeg: 2.2,
@@ -25,9 +42,9 @@ export const WHEEL = Object.freeze({
     spokes: 20,
     cabins: 20,
     /** Seconds per revolution. */
-    period: 120,
+    period: 101,
     rimBulbs: 120,
-    spokeBulbs: 5,
+    spokeBulbs: 8,
 });
 
 /** The pier (metres): deck height above the sea, width, where it meets the promenade. */

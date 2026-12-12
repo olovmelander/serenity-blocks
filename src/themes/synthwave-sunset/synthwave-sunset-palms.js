@@ -39,25 +39,9 @@ import {
 } from 'three/tsl';
 import { SHORE, rgb } from './synthwave-sunset-tsl.js';
 import { inlandOf } from './synthwave-sunset-sea.js';
+import { FRAMING_PALMS } from './synthwave-sunset-layout.js';
 
 const DEG = Math.PI / 180;
-
-/**
- * The framing palms (world x, z): on the beach just off the right edge of the game view, their
- * crowns high over the pier's land end. `lean` is a world azimuth (deg, 0 = −z) the trunk bows
- * toward. Lower tiers keep a prefix of the promenade row.
- */
-const FRAMING = [
-    {
-        x: 24, z: 12.5, height: 15.5, lean: -95, leanAmount: 0.22, fronds: 14, scale: 1.08,
-    },
-    {
-        x: 19.5, z: 15.8, height: 13.6, lean: -80, leanAmount: 0.26, fronds: 13, scale: 1.0,
-    },
-    {
-        x: 29.5, z: 9.4, height: 12.2, lean: -120, leanAmount: 0.18, fronds: 13, scale: 0.95,
-    },
-];
 
 /** The promenade row: one palm every `spacing` metres of x, on the beach side of the boulevard. */
 function promenadePalms(count, rand) {
@@ -136,7 +120,9 @@ function buildPalm(out, spec, rand, palmIndex) {
     for (let f = 0; f < spec.fronds; f += 1) {
         const theta = (f / spec.fronds) * Math.PI * 2 + (rand() - 0.5) * 0.35;
         const pitch = f % 3 === 0 ? 0.5 + rand() * 0.2 : 0.12 + rand() * 0.28;
-        const L = (5.0 + rand() * 1.9) * S;
+        // Leave an opening above the pylon for its crown and the sky show.
+        const framing = palmIndex < FRAMING_PALMS.length;
+        const L = (5.0 + rand() * 1.9) * S * (framing ? 0.81 : 1);
         const droop = 0.85 + rand() * 0.6;
         const W = (0.82 + rand() * 0.26) * S;
         const dx = Math.cos(theta);
@@ -186,7 +172,7 @@ function buildPalm(out, spec, rand, palmIndex) {
  * @returns {THREE.Mesh}
  */
 export function createPalms(u, { rand, count }) {
-    const placements = FRAMING.concat(promenadePalms(Math.max(0, count | 0), rand));
+    const placements = FRAMING_PALMS.concat(promenadePalms(Math.max(0, count | 0), rand));
     const out = {
         position: [], normal: [], uv: [], palm: [], index: [],
     };
@@ -255,10 +241,12 @@ export function createPalms(u, { rand, count }) {
         // The pier's lights on the lower trunks of the near palms.
         const near = float(1.0).sub(smoothstep(30.0, 60.0, length(positionWorld.sub(cameraPosition))));
         const low = clamp(float(1.0).sub(heightFrac), 0.0, 1.0);
-        const bounce = rgb(0xff5fa8).mul(low.mul(low).mul(0.035).mul(float(1.0).sub(isFrond)).mul(near));
+        const bounce = u.wheelNeon.mul(low.mul(low).mul(0.012).mul(float(1.0).sub(isFrond)).mul(near));
         const facing = abs(dot(normalize(normalWorld), V));
         const rim = rgb(0xff8a6a).mul(pow3(float(1.0).sub(facing)).mul(0.12).mul(mix(float(1.0), float(0.4), u.dusk)));
-        return rgb(0x0e0814).add(translucent).add(bounce).add(rim);
+        const edge = pow3(float(1).sub(facing)).mul(near).mul(0.048);
+        return rgb(0x0b071a).add(translucent).add(bounce).add(rim)
+            .add(u.wheelNeon.mul(edge));
     })();
 
     const mesh = new THREE.Mesh(geometry, material);
