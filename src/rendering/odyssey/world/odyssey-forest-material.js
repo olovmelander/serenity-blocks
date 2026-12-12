@@ -248,11 +248,13 @@ export function createForestMaterials(ctx) {
  *
  *     air(c) = c * (air(white) - air(black)) + air(black)
  *
- * Both ends turn slowly with the place, a near tree's card is small beside that, and a crown is
- * several cards deep on screen. So they are read in the vertex stage and interpolated, and a fragment
- * pays a multiply and an add where it paid the whole air (two fields read, five exponentials).
- * Measured where the forest fills the frame, chapters 3 and 4 on High: 0.33 ms of the frame's 3.08,
- * the picture the same. The near trees only: a far tree is one card as tall as the tree (createFar).
+ * Both ends turn slowly with the place, a near tree's leaf card is small beside that, and a crown
+ * is several cards deep on screen. So they are read in the vertex stage and interpolated, and a leaf's
+ * fragment pays a multiply and an add where it paid the whole air (two fields read, five
+ * exponentials). The leaf cards of the near trees only. What is long between its vertices keeps the
+ * air of its own fragment, because the mist lying low thins with height faster than a straight line
+ * between two vertices can say: a trunk (the error's own picture showed the trunks of the stands in
+ * the hollows, and nothing else), and a far tree, which is one card as tall as the tree (createFar).
  *
  * (Clamped: under MSAA a varying is extrapolated past the edge of a thin triangle.)
  * @returns {(lit: Node) => Node} the lit colour through the air
@@ -442,7 +444,7 @@ function createNear(ctx) {
             const leafTone = clamp(value.sub(0.22).div(0.64).sub(0.5).mul(float(L.toneGain).add(far.mul(0.6)))
                 .add(0.5), 0, 1);
             const tone = mix(value, leafTone, leafy);
-            out.assign(vec3(ctx.grade(throughAir(forestLight(ctx, {
+            const lit = vec3(forestLight(ctx, {
                 N,
                 crownDir: vDir,
                 sky: vUv.z,
@@ -456,7 +458,16 @@ function createNear(ctx) {
                 turn,
                 cloud: vAir.x,
                 far,
-            })))));
+            })).toVar();
+            // The leaves take the air their card's corners read. The bark keeps its own fragment's: a trunk
+            // is long between its vertices and the mist lying low thins along it (forestAir).
+            const aired = vec3(0, 0, 0).toVar();
+            If(isCard, () => {
+                aired.assign(throughAir(lit));
+            }).Else(() => {
+                aired.assign(vec3(ctx.air(lit, P)));
+            });
+            out.assign(vec3(ctx.grade(aired)));
         });
         return out;
     })();

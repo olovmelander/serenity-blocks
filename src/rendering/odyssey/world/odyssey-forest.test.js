@@ -395,13 +395,20 @@ describe('the world\'s air on the trees', () => {
         });
     };
 
-    it('is read at a near tree\'s vertices by its two ends, and only the grade is left to a fragment', () => {
+    it('is read at a near tree\'s vertices by its two ends for the leaves, and by the fragment for the bark', () => {
         built('hero', (r, at) => {
-            // The air: asked for twice (over black, over white), both times in the vertex stage.
+            // The air: asked for twice (over black, over white) in the vertex stage.
             expect(uses(r.vertex, 'uAirProbe'), `${at} vertex`).toBeGreaterThanOrEqual(2);
-            expect(uses(r.fragment, 'uAirProbe'), `${at} fragment`).toBe(0);
-            expect(uses(r.fragment, 'uGradeProbe'), `${at} fragment`).toBeGreaterThanOrEqual(1);
             expect(uses(r.vertex, 'uGradeProbe'), `${at} vertex`).toBe(0);
+            // In the fragment stage it is asked for once, and only on the bark's side of the branch: the
+            // leaves' side, just above it, has the two ends the vertices read and nothing of the air.
+            const lines = r.fragment.split('\n').map((line) => line.trim()).filter(Boolean);
+            const used = lines.map((line, i) => (uses(line, 'uAirProbe') ? i : -1)).filter((i) => i >= 0);
+            expect(used.length, `${at} fragment`).toBe(1);
+            expect(lines[used[0] - 1], `${at} fragment`).toBe('} else {');
+            expect(lines[used[0] - 2], `${at} fragment`).toMatch(/Varying\w* - \w*Varying/);
+            expect(lines[used[0] - 3], `${at} fragment`).toMatch(/^if \(/);
+            expect(uses(r.fragment, 'uGradeProbe'), `${at} fragment`).toBe(1);
         });
     });
 
