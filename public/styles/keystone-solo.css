@@ -204,7 +204,7 @@
 )) {
     --sp-hue: #ffda96;
     --sp-hue-rgb: 255, 218, 150;
-    --sp-wall: #8ddfe1;
+    --sp-wall: #2d9694;
     --sp-wall-glow: rgb(97 210 221 / 26%);
     --sb-world-label: #c1e7ff;
 
@@ -225,7 +225,6 @@
     }
 
     & .single-player-stats-bar {
-        --sb-text-faint: #b6c8e5;
         border-color: rgb(167 211 242 / 48%);
         background:
             linear-gradient(90deg, transparent, #9ce8ec 30%, #ffdfab 72%, transparent) top / 96% 1px no-repeat,
