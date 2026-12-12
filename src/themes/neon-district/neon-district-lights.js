@@ -89,6 +89,11 @@ export function createHalos(u, plan) {
             x: s.x - s.side * 0.2, y: s.y, z: s.z, w: s.w, h: s.h, rgb: s.rgb, k: s.style ? 0.8 : 1,
         });
     });
+    plan.marquees.forEach((s) => {
+        items.push({
+            x: s.x, y: s.y, z: s.z + 0.35, w: s.radius * 2, h: s.radius * 2, rgb: s.rgb, k: 1.35,
+        });
+    });
     plan.shops.forEach((s) => {
         // A painting glows in its own colour; a generated shop in its room's light, unless shut.
         const cell = s.kind === 0 ? SHOPFRONT_CELLS[s.cell] : null;
@@ -124,7 +129,7 @@ export function createHalos(u, plan) {
     const fog = ndFogAmount(dist, centre.y);
     const clear = ndClearLight(u, centre.z);
     // Thin air near the camera shows little glow; the haze down the street shows a lot.
-    const strength = fog.mul(0.5).add(0.03)
+    const strength = fog.mul(0.31).add(0.055)
         .mul(float(1.0).sub(smoothstep(0.82, 1.0, fog)))
         .mul(pos.w)
         .mul(min(u.neon, 1.1))
@@ -320,7 +325,7 @@ export function createLanterns(u, lanterns) {
     const pos = attribute('aPos', 'vec4');
     const material = ndFxMaterial('NeonDistrictLanterns');
     const seed = floor(pos.w.add(0.5));
-    const sway = sin(u.time.mul(0.9).add(seed.mul(0.37))).mul(0.06);
+    const sway = sin(u.drift.mul(2.1).add(seed.mul(0.37))).mul(0.094);
     const centre = vec3(pos.x.add(sway), pos.y, ndWrapZ(pos.z.add(u.scroll)));
     // A 2.4 m card: the lantern's body in the middle, its glow in the rest.
     material.vertexNode = spriteClip(u, centre, vec2(2.4, 2.4));
@@ -336,7 +341,9 @@ export function createLanterns(u, lanterns) {
         const q = vec2(p.x.div(0.25), p.y.div(0.31));
         const r = length(pow(abs(q), vec2(2.6, 2.6)));
         const body = float(1.0).sub(smoothstep(0.86, 1.0, r));
-        const ribs = sin(p.y.mul(58.0)).mul(0.1).add(0.9);
+        const ribs = sin(p.y.mul(73).add(q.x.mul(q.x).mul(1.7))).mul(0.19).add(0.81);
+        const streamer = abs(p.x.add(sin(u.drift.mul(3.2).add(vSeed.mul(14))).mul(p.y.add(0.35)).mul(0.31)));
+        const silk = step(-0.64, p.y).mul(step(p.y, -0.34)).mul(float(1).sub(smoothstep(0.019, 0.04, streamer)));
         const round = float(1.0).sub(q.x.mul(q.x).mul(0.45));
         const cap = step(0.27, abs(p.y)).mul(step(abs(p.x), 0.16)).mul(step(abs(p.y), 0.35));
         const flicker = sin(u.time.mul(vSeed.mul(2.0).add(2.3)).add(vSeed.mul(40.0))).mul(0.07).add(0.93);
@@ -349,6 +356,7 @@ export function createLanterns(u, lanterns) {
         const clearAir = float(1.0).sub(vFog);
         const halo = exp(p.dot(p).mul(-3.2)).mul(vFog.mul(0.6).add(0.1));
         const rgb = paper.mul(body).mul(clearAir)
+            .add(warm.mul(silk).mul(clearAir).mul(0.85))
             .add(vec3(0.004).mul(cap).mul(clearAir))
             .add(warm.mul(halo).mul(float(1.0).sub(body)));
         const alpha = max(body, cap).mul(clearAir);

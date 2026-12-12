@@ -40,7 +40,7 @@ import { pyHash21, pyHash22, wideGlowAt } from './pyrestorm-tsl.js';
 
 export const SKY_RADIUS = 85000;
 /** The moon's disc: its radius on the sky (radians; about three times the real one, as a long lens draws it). */
-export const MOON_RADIUS = 0.0125;
+export const MOON_RADIUS = 0.016;
 /** Toward the sun in the disc's own frame (right, up, toward the eye): lower left, behind the moon. */
 const MOON_SUN = (() => {
     const v = [-0.78, -0.42, -0.46];
@@ -51,12 +51,12 @@ const MOON_SUN = (() => {
 /** The sky's colour along a direction (no stars): what the haze and the anvil's edges melt into. */
 export function skyColour(u, t, dir) {
     const el = dir.y;
-    const up = smoothstep(-0.02, 0.55, el);
+    const up = smoothstep(-0.015, 0.38, el);
     const base = mix(u.horizon, u.zenith, up.mul(up.mul(-0.4).add(1.4)).clamp(0.0, 1.0)).toVar();
     // The dusk (or dawn) low on its bearing.
     const bearing = atan(dir.x, dir.z.negate());
     const db = bearing.sub(u.duskBearing);
-    const band = exp(abs(db).mul(-1.15)).mul(exp(max(el, 0.0).div(-0.09)));
+    const band = exp(abs(db).mul(-1.15)).mul(exp(max(el, 0.0).div(-0.15)));
     base.addAssign(u.dusk.mul(band));
     // Haze over the country: warm where the lava glows below it (the far field's wide glow,
     // read where this line meets a layer of smoke two kilometres up).
@@ -103,16 +103,20 @@ export function createSky(u, t) {
             const disc = float(1.0).sub(smoothstep(float(1.0).sub(rim), float(1.0).add(rim), away)).mul(u.moonShow).toVar();
             // ── Stars: a lattice on the sphere, one star a cell, two sizes ──
             const starLayer = (scale, keep, gain, size = 0.9) => {
-                const q = dir.mul(scale);
+                const q = dir.mul(scale).add(512.0);
                 const cell = floor(q);
-                const h = pyHash21(cell.xy.add(cell.z.mul(17.31)));
-                const jitter = vec3(pyHash22(cell.xz.add(3.7)), h).mul(0.56).add(0.22);
+                const h = pyHash21(cell.xy.add(cell.z.mul(17.0)));
+                const jitter = vec3(pyHash22(cell.xz.add(cell.y)), pyHash21(cell.yz.add(cell.x))).mul(0.48).add(0.26);
                 const d = length(q.sub(cell.add(jitter)));
                 // A star is about a pixel wide whatever the lens; a few of a layer's are bright ones,
                 // wider and several times the light, so the sky is not one size of salt.
                 const big = smoothstep(0.984, 1.0, h);
-                const px = u.pixelAngle.mul(scale).mul(big.mul(0.75).add(size)).max(0.05);
-                const bright = smoothstep(keep, 1.0, h).mul(big.mul(2.4).add(1.0)).mul(exp(d.div(px).mul(d.div(px)).negate()));
+                // A star dies inside its own lattice cell, including on a phone.
+                const sizeAtEye = u.pixelAngle.mul(0.54).max(0.00072);
+                const px = sizeAtEye.mul(scale).mul(big.mul(0.51).add(size)).min(0.172);
+                const point = exp(d.div(px).mul(d.div(px)).negate());
+                const bright = smoothstep(keep, 1.0, h).mul(big.mul(2.1).add(1.0)).mul(point)
+                    .mul(float(1.0).sub(smoothstep(0.18, 0.26, d)));
                 const twinkle = sin(u.time.mul(h.mul(3.0).add(1.4)).add(h.mul(90.0))).mul(0.25).add(0.75);
                 const tint = mix(vec3(1.0, 0.82, 0.7), vec3(0.75, 0.85, 1.1), pyHash21(cell.yz));
                 return tint.mul(bright).mul(twinkle).mul(gain);
@@ -134,14 +138,14 @@ export function createSky(u, t) {
                 // Its bright heart low on the left, thinning up the arc.
                 const heart = exp(length(dir.sub(vec3(-0.52, 0.33, -0.79))).mul(-2.4)).mul(1.6).add(0.55);
                 milky.assign(bandW.mul(mw.mul(0.5).add(fine.mul(0.2)).add(0.42)).mul(float(1.0).sub(dust)).mul(heart));
-                const milkyHue = mix(vec3(0.045, 0.04, 0.066), vec3(0.07, 0.055, 0.05), mw);
+                const milkyHue = mix(vec3(0.016, 0.022, 0.071), vec3(0.059, 0.041, 0.079), mw);
                 sky.addAssign(milkyHue.mul(milky).mul(u.stars).mul(u.milky.mul(1.25)).mul(smoothstep(0.03, 0.3, dir.y)));
                 // The band's own dust of faint stars.
-                sky.addAssign(starLayer(420.0, 0.82, 0.7).mul(milky).mul(u.stars).mul(smoothstep(0.015, 0.2, dir.y))
+                sky.addAssign(starLayer(384.0, 0.78, 0.58).mul(milky).mul(u.stars).mul(smoothstep(0.015, 0.2, dir.y))
                     .mul(float(1.0).sub(disc)));
             });
 
-            const stars = starLayer(170.0, 0.92, 1.2);
+            const stars = starLayer(152.0, 0.89, 1.08);
 
             // ── The moon: a fat crescent, earthshine on its dark limb, a halo in the haze ──
             const moonLight = vec3(0.0).toVar();
@@ -162,6 +166,37 @@ export function createSky(u, t) {
             // Its own light on top of the sky's: the dark limb is the sky's colour plus earthshine,
             // never darker than the sky round it (a disc darker than its sky is a sticker).
             sky.addAssign(moonLight.mul(disc));
+
+            // Layers of distant ash above the caldera wall. Read in bearing and
+            // elevation to preserve the billows even where a flat layer would
+            // stretch to the vanishing point. Lower folds catch the fissure light.
+            If(dir.y.lessThan(0.36), () => {
+                const uv = vec2(bearing.mul(0.77).sub(u.weather.x), dir.y.mul(1.14)).toVar();
+                const slow = texture(t.noise, uv).level(0).toVar();
+                const billow = texture(t.noise, uv.mul(1.67).add(slow.gb.mul(0.093))
+                    .sub(vec2(u.weather.x, 0))).level(0).toVar();
+                const grain = texture(t.noise, uv.mul(4.0).add(billow.rg.mul(0.19))).level(0).toVar();
+                const folds = slow.r.mul(0.35).add(billow.r.mul(0.23))
+                    .add(billow.g.mul(0.16)).add(billow.b.mul(0.11))
+                    .add(grain.g.mul(0.15))
+                    .toVar();
+                const height = dir.y.sub(0.036).max(0.0);
+                const depth = folds.sub(height.mul(1.6)).add(u.cover.mul(0.093))
+                    .add(u.weather.y.mul(0.068)).toVar();
+                const mass = smoothstep(0.326, 0.54, depth).mul(smoothstep(0.02, 0.083, dir.y))
+                    .mul(float(1.0).sub(smoothstep(0.21, 0.35, dir.y))).toVar();
+                const bevel = smoothstep(0.36, 0.5, depth).mul(float(1.0).sub(smoothstep(0.46, 0.61, depth)));
+                const facing = exp(bearing.sub(fissureBearing).abs().mul(-3.9)).mul(u.fissure.min(1.7))
+                    .add(exp(bearing.sub(volcanoBearing).abs().mul(-4.3)).mul(u.fountain.min(2.0)));
+                const through = bevel.mul(0.61).add(grain.g.mul(0.16)).mul(facing).mul(u.activity);
+                const ash = u.zenith.mul(1.15).add(u.haze.mul(0.27))
+                    .add(vec3(0.47, 0.079, 0.027).mul(through))
+                    .add(u.moon.mul(bevel).mul(0.054))
+                    .add(u.stormLight.mul(0.056));
+                sky.assign(mix(sky, ash, mass.mul(0.76)));
+                const afterglow = exp(dir.y.sub(0.055).abs().mul(-29.0)).mul(facing).mul(u.activity);
+                sky.addAssign(u.fireColour.mul(afterglow).mul(slow.g.mul(0.21).add(0.09)));
+            });
         });
         sky.assign(max(sky, vec3(0.0)));
         return vec4(sky, 1.0);

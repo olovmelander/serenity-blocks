@@ -13,6 +13,8 @@
 import * as THREE from 'three/webgpu';
 import {
     Fn,
+    abs,
+    sin,
     cameraPosition,
     dot,
     exp,
@@ -32,10 +34,10 @@ import {
 } from 'three/tsl';
 import { ndHash21, ndHaze } from './neon-district-tsl.js';
 
-/** Unit direction to the veiled moon (right of the street, over the roofs). */
+/** Unit direction to the veiled moon (over the avenue, between the towers). */
 export const MOON_DIR = Object.freeze((() => {
-    const az = 26 * (Math.PI / 180);
-    const el = 30 * (Math.PI / 180);
+    const az = -3.4 * (Math.PI / 180);
+    const el = 31 * (Math.PI / 180);
     return [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)];
 })());
 
@@ -49,7 +51,7 @@ export function createSky(u) {
     material.fog = false;
     material.side = THREE.BackSide;
     material.depthWrite = false;
-    material.depthTest = false;
+    material.depthTest = true;
 
     material.colorNode = Fn(() => {
         const d = normalize(positionWorld.sub(cameraPosition));
@@ -89,11 +91,24 @@ export function createSky(u) {
         // ── The moon behind the smog ──
         const moon = vec3(MOON_DIR[0], MOON_DIR[1], MOON_DIR[2]);
         const md = max(dot(d, moon), 0.0);
-        const disc = smoothstep(0.9988, 0.9994, md);
-        const corona = pow(md, 90.0).mul(0.42).add(pow(md, 900.0).mul(1.4));
-        const thin = float(1.0).sub(cloud.mul(0.82));
-        base.addAssign(vec3(0.62, 0.74, 1.0).mul(corona.mul(0.5).add(disc.mul(thin).mul(1.6))).mul(veil)
-            .mul(u.sky.mul(1.3).add(0.55)));
+        // A copper moon through broken cloud. The low rings catch the colour
+        // of the signs on the eastern bank, the upper limb stays cool.
+        const disc = smoothstep(0.9976, 0.99794, md);
+        const corona = pow(md, 62.0).mul(0.19).add(pow(md, 390.0).mul(0.31));
+        const rock = u.noise(d.xy.mul(3.3));
+        const maria = smoothstep(0.41, 0.61, rock.r.mul(0.74).add(rock.b.mul(0.26)));
+        const vapour = u.noise(d.xy.mul(vec2(0.61, 4.7)).add(vec2(u.drift.mul(0.016), 0))).g;
+        const shadow = smoothstep(0.51, 0.72, vapour).mul(0.38).add(cloud.mul(0.62));
+        const surface = mix(vec3(1.0, 0.33, 0.19), vec3(1.0, 0.87, 0.64), smoothstep(0.45, 0.57, d.y));
+        const arc = exp(abs(md.sub(0.9947)).mul(-1100.0)).mul(0.15);
+        const thin = float(1.0).sub(shadow);
+        const moonlit = surface.mul(disc).mul(maria.mul(0.64).add(0.34)).mul(thin)
+            .add(mix(u.accentB, vec3(1.0, 0.42, 0.22), 0.62).mul(corona.add(arc)));
+        base.addAssign(moonlit.mul(veil).mul(u.sky.mul(0.87).add(0.64)));
+        const driftX = sin(u.drift.mul(0.35)).mul(0.075);
+        const beam = abs(abs(d.x.add(driftX)).sub(up.mul(0.28).sub(0.23)));
+        const cones = exp(beam.mul(-65.0)).mul(veil).mul(cloud.mul(0.45).add(0.55));
+        base.addAssign(mix(u.west, u.east, smoothstep(-0.08, 0.08, d.x)).mul(cones).mul(0.11));
 
         // ── Sheet lightning inside the smog ──
         const cell = u.noise(cuv.mul(0.05).add(vec2(u.time.mul(0.011), 1.3))).a;
@@ -107,6 +122,6 @@ export function createSky(u) {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'NeonDistrictSky';
     mesh.frustumCulled = false;
-    mesh.renderOrder = -100;
+    mesh.renderOrder = 100;
     return { mesh, material, geometry };
 }

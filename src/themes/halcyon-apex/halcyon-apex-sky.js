@@ -103,7 +103,9 @@ export function createSky(u, opts = {}) {
                     .mul(0.11)
                     .add(0.89);
                 const pale = mix(u.cloud, vec3(1.0, 0.95, 0.88), 0.35).toVar();
-                const body = mix(col.mul(0.93), pale.mul(band).mul(nz.mul(0.35).add(0.75)), lit.mul(0.92));
+                const limb = float(1).sub(smoothstep(0.0, 0.32, nz));
+                const body = mix(col.mul(vec3(0.44, 0.54, 0.78)), pale.mul(band).mul(nz.mul(0.35).add(0.72)), lit)
+                    .add(pale.mul(limb).mul(lit.mul(0.38).add(0.07)));
                 col.assign(mix(col, body, disc.mul(u.planet.z)));
                 globe.assign(disc);
                 // The rings: a flat disc seen nearly edge on, a gap in it, the far half behind the globe.
@@ -116,7 +118,7 @@ export function createSky(u, opts = {}) {
                 // The globe's shadow lies across the rings on the side away from the sun.
                 const shade = float(1.0).sub(smoothstep(0.2, -0.5, bx.mul(u.planetSun.x).add(by.mul(u.planetSun.y))).mul(float(1.0).sub(smoothstep(0.9, 1.5, abs(by.mul(1.6))))).mul(0.7));
                 col.addAssign(pale.mul(ring).mul(float(1.0).sub(behind)).mul(shade).mul(u.planet.z)
-                    .mul(0.34));
+                    .mul(0.55));
             });
         }
 
@@ -124,7 +126,7 @@ export function createSky(u, opts = {}) {
         const edge = u.sunSize.cos();
         const disc = smoothstep(edge.sub(0.00012), edge.add(0.00004), cs);
         const t16 = toward.pow(16.0);
-        const aureole = t16.pow(40.0).mul(0.5).add(t16.pow(6.0).mul(0.085));
+        const aureole = t16.pow(40.0).mul(0.36).add(t16.pow(6.0).mul(0.045));
         const sunLight = u.sun.mul(disc.mul(5.0).add(aureole)).mul(u.breath).toVar();
 
         // ── Clouds ──
@@ -139,7 +141,7 @@ export function createSky(u, opts = {}) {
             const s2 = u.noise(vec2(sv.x.mul(0.31), sv.y.mul(1.3)).add(vec2(u.cloudDrift.mul(0.0019), 0.3))).g;
             const streak = smoothstep(float(0.5).add(clearing), 0.82, s1.mul(0.72).add(s2.mul(0.28))).mul(smoothstep(0.03, 0.22, up));
             const high = mix(u.cloud, u.glow.mul(1.5).add(u.cloud), toward.pow(5.0).mul(0.7)).mul(toward.mul(0.5).add(0.62));
-            col.assign(mix(col, high, streak.mul(0.5)));
+            col.assign(mix(col, high, streak.mul(0.34)));
             veil.addAssign(streak.mul(0.35));
         }
         if (decks >= 1) {
@@ -164,7 +166,8 @@ export function createSky(u, opts = {}) {
             // Thin edges toward the sun burn.
             const lining = float(1.0).sub(mass).mul(mass).mul(4.0)
                 .mul(toward.pow(7.0));
-            const lowCol = bank.mul(toward.mul(0.35).add(0.8)).add(u.glow.mul(lining).mul(1.6)).mul(u.breath.mul(0.4).add(0.6));
+            const lowCol = bank.mul(toward.mul(0.35).add(0.72))
+                .add(u.glow.mul(lining).mul(1.05)).mul(u.breath.mul(0.4).add(0.6));
             // Distance hazes a bank toward the sky it stands in.
             col.assign(mix(col, mix(lowCol, col, exp(up.mul(-16.0)).mul(0.75)), opacity.mul(0.92)));
             veil.addAssign(opacity);
@@ -212,12 +215,12 @@ export function createSky(u, opts = {}) {
             const age = u.time.sub(birth);
             const front = age.mul(SHOCK_SPEED);
             const live = step(0.0, age).mul(strength);
-            const ringLight = haBell(angle.sub(front).div(float(0.035).add(front.mul(0.05)))).mul(exp(age.mul(-1.5)));
-            const wash = float(1.0).sub(smoothstep(0.0, 0.4, angle.sub(front).abs())).mul(exp(age.mul(-2.2)));
-            return ringLight.mul(2.2).add(wash.mul(0.07)).mul(live);
+            const ringLight = haBell(angle.sub(front).div(float(0.017).add(front.mul(0.026))))
+                .mul(exp(max(age, 0).mul(-1.35)));
+            return ringLight.mul(1.45).mul(live);
         };
         const rings = shockRing(u.shock.x, u.shock.y).add(shockRing(u.shock.z, u.shock.w));
-        col.addAssign(mix(u.ley, vec3(1.0, 0.92, 0.78), 0.55).mul(rings));
+        col.addAssign(mix(u.ley, vec3(1.0, 0.82, 0.47), 0.55).mul(rings).mul(u.flashScale));
 
         // ── A perfect clear's crown: rings of the spectrum open from the Apex, each colour a step
         //    behind the last, and a glory of rays stands round the crystal. Skipped outright at rest. ──
@@ -225,17 +228,25 @@ export function createSky(u, opts = {}) {
         If(irisAge.greaterThan(0.0).and(irisAge.lessThan(IRIS_LIFE)).and(u.iris.y.greaterThan(0.001)), () => {
             const env = exp(irisAge.mul(-0.7)).mul(smoothstep(0.0, 0.12, irisAge))
                 .mul(float(1.0).sub(smoothstep(IRIS_LIFE - 0.9, IRIS_LIFE, irisAge)))
-                .mul(u.iris.y);
-            const spectrumRing = (front, gain) => {
-                const width = float(0.02).add(front.mul(0.034));
-                const at = (lag) => haBell(angle.sub(front.sub(lag)).div(width));
-                return vec3(at(0.0), at(width.mul(0.9)), at(width.mul(1.8))).mul(gain);
-            };
-            const front = irisAge.mul(IRIS_SPEED);
-            const spectra = spectrumRing(front, 1.5).add(spectrumRing(front.mul(0.64), 1.0)).add(spectrumRing(front.mul(0.36), 0.7));
+                .mul(u.iris.y)
+                .mul(u.flashScale);
             const e1 = normalize(cross(toApex, vec3(0.0, 1.0, 0.0)));
             const e2 = cross(e1, toApex);
-            const phi = atan(dot(dir, e2), dot(dir, e1));
+            const phi = atan(dot(dir, e2), dot(dir, e1)).toVar();
+            // Nine unfolding petals echoed by the finer rays inside the crown.
+            const petal = phi.mul(9).sub(irisAge.mul(0.65)).cos().mul(0.06)
+                .add(0.92);
+            const spectrumRing = (front, gain) => {
+                const width = float(0.01).add(front.mul(0.013));
+                const at = (lag) => haBell(angle.sub(front.sub(lag)).div(width));
+                const rim = vec3(1.0, 0.68, 0.25).mul(at(0.0));
+                const blend = phi.mul(6).cos().mul(0.5).add(0.5);
+                const veilLight = mix(vec3(0.17, 0.76, 0.94), vec3(0.95, 0.23, 0.48), blend);
+                return rim.add(veilLight.mul(at(width.mul(1.5)))).mul(gain);
+            };
+            const front = irisAge.mul(IRIS_SPEED);
+            const spectra = spectrumRing(front, 1.1).add(spectrumRing(front.mul(petal).mul(0.77), 1.15))
+                .add(spectrumRing(front.mul(float(1.43).sub(petal)), 0.8));
             const coarse = phi.mul(9.0).add(irisAge.mul(0.45)).cos().mul(0.5)
                 .add(0.5);
             const fine = phi.mul(23.0).sub(irisAge.mul(0.7)).cos().mul(0.5)

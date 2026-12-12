@@ -3,6 +3,7 @@ import {
     afterEach, describe, expect, it,
 } from 'vitest';
 import { isBaked, resetBakeCache } from '../../src/themes/shared/bake-cache.js';
+import { marketAtlas } from '../../src/themes/neon-district/neon-district-logos.js';
 import { createNoiseTexture } from '../../src/themes/neon-district/neon-district-tsl.js';
 import { createGlyphTexture, createLogoTexture } from '../../src/themes/neon-district/neon-district-signs.js';
 import {
@@ -20,7 +21,7 @@ const source = (name) => readFileSync(new URL(`../../src/themes/neon-district/${
 afterEach(() => resetBakeCache());
 
 describe('Neon District bakes its noise, glyphs and logos ahead of the build', () => {
-    it('names the three bakes the world builds from, under the keys they keep', () => {
+    it('names the four bakes the world builds from, under the keys they keep', () => {
         for (const job of NEON_DISTRICT_BAKE_JOBS) expect(isBaked(neonDistrictBakeKey(job)), job.kind).toBe(false);
         // What the world calls (neon-district-world.js: both at their defaults).
         const world = source('neon-district-world.js');
@@ -30,6 +31,8 @@ describe('Neon District bakes its noise, glyphs and logos ahead of the build', (
         const noise = createNoiseTexture();
         const glyphs = createGlyphTexture();
         const logos = createLogoTexture();
+        const signs = marketAtlas();
+        expect(marketAtlas().data).toBe(signs.data);
         for (const job of NEON_DISTRICT_BAKE_JOBS) expect(isBaked(neonDistrictBakeKey(job)), job.kind).toBe(true);
         // Every texture gets its own mip list over the kept bytes.
         const again = createNoiseTexture();
