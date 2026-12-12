@@ -20,4 +20,6 @@ attribute. Regenerate (about a minute and a half) with
 
 The cast was built with Blender 5.2 on 2026-11-17. The bottlenose was revised in Blender 5.2.2
 on 2026-11-26. Its swept dorsal fin stands clear of its back during the sunlit crossing. Its
-mesh uses 5,200 triangles.
+mesh used 5,200 triangles. On 2026-12-12 both dolphins gained lower pectoral fins and wider,
+swept flukes with a deeper notch. The Blender 5.3.0 build has 5,198 triangles for the
+bottlenose and 3,400 for the spinner.

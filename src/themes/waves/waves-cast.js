@@ -1,5 +1,5 @@
 /**
- * Waves — the sea life's bodies: one small GLB (assets/sea-life.glb) holding all seven animals,
+ * Waves — the sea life's bodies: one small GLB (assets/sea-life.glb) holding all six animals,
  * built in Blender from numbers by scripts/blender/waves_sea_life_assets.py (the layout of the
  * Ocean's creature pack: src/themes/ocean/ocean-creatures.js).
  *

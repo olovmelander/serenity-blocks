@@ -316,7 +316,7 @@ function leapPose(arc, t, open, out) {
         out.fy = vy / speed;
         out.fz = arc.vz / speed;
         out.depth = Math.max(0, -tr * (arc.vx * arc.nx + arc.vy * arc.ny) + 0.5 * GRAVITY * tr * tr * Math.abs(arc.ny));
-        out.beat = 1.1;
+        out.beat = 1.1 - 0.07 * smooth(-0.45, 0, t);
         out.arch = 0.06;
     } else if (t <= flight) {
         dolphinPose(arc, t, out);
@@ -328,11 +328,11 @@ function leapPose(arc, t, open, out) {
         out.beat = 0.09 + 0.94 * (1 - smooth(0, 0.26, s));
         out.spread = arc.style === 'spin' ? 1 - 0.82 * crest : 1 - 0.74 * smooth(0.51, 0.94, s);
         // Arched over the top of the leap, straight as it goes in.
-        out.arch = 0.06 + 0.38 * crest;
-        if (arc.hero) roll0 = (0.24 + arc.variant * 0.09) * crest * crest;
+        out.arch = 0.06 + (arc.hero ? 0.55 : 0.41) * crest;
+        if (arc.hero) roll0 = (0.43 + arc.variant * 0.12) * crest;
         if (arc.style === 'spin') {
             roll0 = TAU * arc.turns * smooth(0.04, 0.92, s);
-            out.arch = 0.05;
+            out.arch = 0.06 - 0.025 * crest;
         } else if (arc.style === 'side') {
             roll0 = 1.45 * smooth(0.35, 0.95, s);
         } else if (arc.style === 'flip') {
@@ -344,8 +344,8 @@ function leapPose(arc, t, open, out) {
             out.fx = heading.x * Math.cos(pitch);
             out.fy = Math.sin(pitch);
             out.fz = heading.z * Math.cos(pitch);
-            out.arch = 0.42 * Math.sin(Math.PI * s);
-            out.beat = 0.15;
+            out.arch = 0.06 + 0.52 * crest;
+            out.beat *= 1 - 0.56 * crest;
         }
     } else {
         // Under again: on along the way it went in, slowing, and diving on down until the water
@@ -370,8 +370,11 @@ function leapPose(arc, t, open, out) {
         out.fy = gy / speed;
         out.fz = gz / speed;
         out.depth = Math.max(0, -out.y);
-        out.beat = 0.9;
-        out.arch = 0.04;
+        // Let the flukes trail the entry. A full stroke at the instant the centre
+        // crosses the surface snapped the still airborne tail by nearly a body width.
+        const recover = smooth(0, 0.94, tau);
+        out.beat = 0.09 + 0.81 * recover;
+        out.arch = 0.06 - 0.02 * recover;
         if (arc.style !== 'spin') out.spread = 0.26 + 0.74 * smooth(0, 1.1, tau);
         if (arc.style === 'side') roll0 = 1.45;
         if (arc.style === 'spin') roll0 = TAU * arc.turns;
@@ -432,18 +435,24 @@ const wallNormal = { x: 0, y: 0 };
  * the 4.6 m it rises in three seconds against the half metre a second it swims stood it on its
  * nose in the first and last seconds of every ride).
  */
-function ridePoint(act, t, open, out, dive = 1) {
+function ridePoint(act, t, open, out, dive, scale) {
     // (Not clamped at its ends: the heading is read a moment either side, and a path that stopped
     // dead at an end swung the heading round in the last frames.)
-    const d = lerp(act.d0, act.d1, t / act.life);
-    const row = Math.max(0.03, act.row + act.rowAmp * Math.sin(act.rowRate * t + act.seed));
+    // Ease past the rider. Spend more of the crossing at the far shoulder where
+    // both wing tips fit in the frame. Keep the derivative positive at both ends.
+    const u = t / act.life;
+    const pass = u + (act.d1 > act.d0 ? act.glide : -act.glide) * u * (1 - u);
+    const d = lerp(act.d0, act.d1, pass) * scale;
+    const excursion = act.rowAmp * Math.sin(act.rowRate * t + act.seed);
+    const row = Math.max(0.03, lerp(0.161, act.row + excursion, 0.42 + 0.58 * scale));
     // It comes up out of the deep and goes back down into it at every end the eye can see (an
     // animal that appeared, or vanished, in the open water of the wall was a pop), and simply
     // swims through an end behind the rider.
     const rises = act.fade || act.d0 > RIDE_SEEN ? smooth(0, RIDE_EASE, t) : 1;
     const sinks = act.fade || act.d1 > RIDE_SEEN ? 1 - smooth(act.life - RIDE_EASE, act.life, t) : 1;
     const shown = rises * sinks;
-    const depth = act.depth + act.depthAmp * Math.sin(0.55 * t + act.seed * 1.7) + (1 - shown) * RIDE_SINK * dive;
+    const depth = act.depth + act.depthAmp * scale * Math.sin(0.55 * t + act.seed * 1.7)
+        + (1 - shown) * RIDE_SINK * dive;
     // `row` is a share of the closed tube's arc, the same angle round the tube at every distance
     // (as a share of the lip's own reach it bent the path where the lip lands: a kink in its turn).
     wavePoint((row * WAVE.lipClosed) / lipAngle(d, open), d, open, wallPoint);
@@ -474,6 +483,7 @@ function ridePoint(act, t, open, out, dive = 1) {
 export function makeRide({
     kind = 'bottlenose', at, life = 12, row = 0.25, rowAmp = 0.05, rowRate = 0.5, d0 = -2, d1 = 6, depth = 0.7,
     depthAmp = 0.15, metres = SPECIES[kind].metres, fade = true, seed = 0, variant = 0, lean = 0.25, beat = 0.45,
+    glide = 0,
 }) {
     return {
         type: 'ride',
@@ -489,6 +499,7 @@ export function makeRide({
         depthAmp,
         metres,
         fade,
+        glide: Math.min(0.8, clamp01(glide)),
         seed,
         variant,
         lean,
@@ -497,11 +508,11 @@ export function makeRide({
     };
 }
 
-function ridePose(act, t, open, out) {
+function ridePose(act, t, open, out, scale) {
     const pitch = RIDE_DIVE_PITCH * Math.min(1, Math.abs(act.d1 - act.d0) / act.life);
-    ridePoint(act, t + 0.06, open, ahead, pitch);
-    ridePoint(act, t - 0.06, open, behind, pitch);
-    ridePoint(act, t, open, out);
+    ridePoint(act, t + 0.06, open, ahead, pitch, scale);
+    ridePoint(act, t - 0.06, open, behind, pitch, scale);
+    ridePoint(act, t, open, out, 1, scale);
     out.fx = ahead.x - behind.x;
     out.fy = ahead.y - behind.y;
     out.fz = ahead.z - behind.z;
@@ -511,7 +522,9 @@ function ridePose(act, t, open, out) {
     out.metres = act.metres;
     out.phase = act.seed * 5 + (act.t0 + t) * SPECIES[act.kind].stroke;
     // It mostly lets the wave carry it: a few easy strokes, then a glide.
-    out.beat = act.beat * (0.55 + 0.45 * Math.sin(0.9 * t + act.seed * 3.1));
+    // One power stroke followed by a glide, with a shallower recovery stroke.
+    const drive = 0.5 + 0.5 * Math.sin(0.9 * t + act.seed * 3.1);
+    out.beat = act.beat * (0.24 + 0.76 * drive);
     out.arch = 0.05 * Math.sin(0.8 * t + act.seed);
     out.spread = 1;
     out.variant = act.variant;
@@ -580,8 +593,11 @@ export function porpoiseAt(act, t, out = {}) {
     // (A gentle arc: the heading turns as it goes; for a small turn this is the chord of it.)
     const hx = act.hx * c - act.hz * s;
     const hz = act.hx * s + act.hz * c;
-    out.x = act.x + (act.hx + hx) * 0.5 * act.speed * t;
-    out.z = act.z + (act.hz + hz) * 0.5 * act.speed * t;
+    // Integral of the rotating unit tangent, stable even on an almost straight line.
+    const half = bend * 0.5;
+    const chord = act.speed * t * (Math.abs(half) < 1e-6 ? 1 : Math.sin(half) / half);
+    out.x = act.x + (act.hx * Math.cos(half) - act.hz * Math.sin(half)) * chord;
+    out.z = act.z + (act.hz * Math.cos(half) + act.hx * Math.sin(half)) * chord;
     out.hx = hx;
     out.hz = hz;
     return out;
@@ -649,13 +665,14 @@ function whalePose(act, t, out) {
     let turned = 0;
     let arch = 0;
     if (act.mode === 'breach') {
-        const rise = smooth(0.0, 0.36, s);
-        const fall = smooth(0.42, 0.7, s);
+        const rise = smooth(0.0, 0.40, s);
+        const fall = smooth(0.36, 0.71, s);
         const sink = smooth(0.66, 1.0, s);
         // Thrown up almost on its tail, then over onto its back as it turns.
         pitch = lerp(1.2, 1.36, rise) * (1 - fall) - 0.12 * fall;
         y = L * (-0.66 + 0.92 * rise - 0.5 * fall - 0.56 * sink);
-        along = L * (0.1 * rise + 0.3 * fall);
+        // Momentum carries the centre forward through the apex, even as the whale rolls.
+        along = L * (0.29 * smooth(0, 0.86, s) + 0.11 * fall);
         turned = act.twist * 2.1 * smooth(0.12, 0.66, s);
         arch = -0.1 * rise * (1 - fall);
     } else if (act.mode === 'fluke') {
@@ -667,9 +684,11 @@ function whalePose(act, t, out) {
         y = L * (lerp(-0.2, -0.085, Math.sin(Math.PI * Math.min(1, s / 0.34))) * (1 - tip) - 0.3 * tip - 0.78 * slip);
         along = L * 0.34 * s;
         arch = 0.18 * roll0 * (1 - tip);
+        // A sounding whale turns its flukes broadside before they slip under.
+        turned = Math.atan2(act.hz > 0 ? act.hx : -act.hx, Math.abs(act.hz)) * tip;
     } else {
         pitch = lerp(0.05, -0.12, s);
-        y = L * (-0.2 + 0.11 * Math.sin(Math.PI * smooth(0.05, 0.95, s)));
+        y = L * (-0.2 + 0.15 * smooth(0.015, 0.25, s) * (1 - smooth(0.50, 0.94, s)));
         along = L * 0.3 * s;
         arch = 0.08 * Math.sin(Math.PI * s);
     }
@@ -768,7 +787,7 @@ export function actAlive(act, t) {
  * Where an act's animal is at `clock` (the world's), with the barrel `open` (0..1). Returns the
  * pose (with `metres` 0 when it is not to be drawn).
  */
-export function actPose(act, clock, open = 0, out = emptyPose()) {
+export function actPose(act, clock, open = 0, out = emptyPose(), rideScale = 1) {
     const t = clock - act.t0;
     out.kind = act.kind;
     if (!actAlive(act, t)) {
@@ -777,7 +796,7 @@ export function actPose(act, clock, open = 0, out = emptyPose()) {
     }
     switch (act.type) {
     case 'leap': return leapPose(act, t, open, out);
-    case 'ride': return ridePose(act, t, open, out);
+    case 'ride': return ridePose(act, t, open, out, rideScale);
     case 'porpoise': return porpoisePose(act, t, out);
     case 'whale': return whalePose(act, t, out);
     case 'soar': return soarPose(act, t, out);

@@ -693,18 +693,35 @@ export function whaleSplash({
     const { x, z } = at;
     const puff = (px, py, pz, o) => foam?.puff(now, now + (o.wait || 0), px, py, pz, o);
     if (stage === 'blow') {
-        // The spout: a bushy column twice the height of a man, leaning with the wind.
+        // A narrow exhalation opening into sunlit mist. Stagger the
+        // launches up the column to keep its root anchored as the top spreads.
         const bx = x + hx * L * 0.28;
         const bz = z + hz * L * 0.28;
         for (let k = 0; k < 5; k += 1) {
-            puff(bx, 0.6 + k * 0.3, bz, {
-                v: [range(-0.5, 0.5), range(5.5, 8.5) - k * 0.6, range(-0.5, 0.5)],
-                size: range(0.5, 0.8),
-                spread: range(0.7, 1.1),
+            puff(bx, 0.64 + k * 0.16, bz, {
+                v: [range(-1.3, 0.45), 10.8 - k * 2.45, range(-0.5, 0.5)],
+                size: 1.45 - k * 0.135,
+                spread: 2.9 - k * 0.46,
                 life: range(2.6, 3.6),
-                strength: range(0.3, 0.4),
-                wait: k * 0.07,
+                strength: range(0.72, 0.91),
+                wait: k * 0.055,
             });
+        }
+        for (let k = count(28, density); k > 0; k -= 1) {
+            const u = rand();
+            spray.drop(
+                now,
+                now + u * 0.52,
+                bx,
+                0.47,
+                bz,
+                range(-1.3, 0.7),
+                6.6 - u * 4.1,
+                range(-0.49, 0.49),
+                range(0.07, 0.19),
+                rgb,
+                range(0.62, 1.04),
+            );
         }
         return;
     }

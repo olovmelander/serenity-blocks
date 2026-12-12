@@ -526,6 +526,20 @@ describe('waves acts: a leap', () => {
         expect(backs).toEqual([1, 1, 1, 1, 1]);
     });
 
+    it('keeps the fins and tail continuous through breach and entry on every leap style', () => {
+        for (const style of LEAP_STYLES) {
+            const arc = leapOf({ style, kind: style === 'spin' ? 'spinner' : 'bottlenose' });
+            for (const point of [0, arc.flight]) {
+                const before = at(arc, point - 0.0001);
+                const after = at(arc, point + 0.0001);
+                for (const key of ['beat', 'arch', 'spread', 'phase']) {
+                    expect(Math.abs(after[key] - before[key]), `${style} ${key}`).toBeLessThan(0.002);
+                }
+            }
+            expect(at(arc, arc.flight + 0.8).beat).toBeGreaterThan(at(arc, arc.flight + 0.05).beat);
+        }
+    });
+
     it('comes down on its side in a side breach', () => {
         const side = leapOf({ style: 'side' });
         const plain = leapOf({ style: 'arc' });

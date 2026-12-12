@@ -114,9 +114,9 @@ function recedingFoam(world, area) {
         // The thinning shelf slumps from its middle first. The torn ends hang a moment longer.
         world.foam.puff(clock, when, hit.x, hit.y, hit.z, {
             v: [-0.13 * s, -(0.4 + arc * 0.8) * s, 0.12 * s],
-            size: (0.11 + arc * 0.16) * s,
+            size: (0.15 + arc * 0.21) * s,
             spread: 0.15 * s,
-            strength: 0.42 + rand() * 0.16,
+            strength: 0.51 + rand() * 0.18,
             flat: 0.45 + 0.4 * rand(),
             life: 2.6 - arc * 0.65,
         });
@@ -144,9 +144,9 @@ function risingBubbles(world, area) {
     for (let i = 0; i < count; i += 1) {
         const t = i / count;
         const drift = Math.sin(t * 7.4) * 0.048;
-        const x = 0.66 + drift - 0.12 * t + (rand() - 0.5) * (0.05 + 0.13 * t);
+        const x = 0.57 + drift - 0.16 * t + (rand() - 0.5) * (0.05 + 0.13 * t);
         const s = onGlass(world, area, x, 0.84 - 0.42 * t + 0.035 * rand());
-        const size = (0.032 + rand() ** 2.4 * 0.105) * s;
+        const size = (0.041 + rand() ** 2.4 * 0.13) * s;
         world.spray.drop(
             clock,
             clock + rand() * 0.48 + t * 0.26,
@@ -171,11 +171,11 @@ function fadingWake(world, area) {
         const fan = Math.sin(t * Math.PI);
         // A fading streak of tiny luminous plankton in the backwash. Intermittent patches
         // catch the light, then go dark progressively from the far end.
-        const x = 0.12 + t * 0.67;
+        const x = 0.04 + t * 0.79;
         const y = 0.75 - t * 0.24 + fan * 0.07 + (rand() - 0.5) * (0.025 + 0.13 * fan);
         const s = onGlass(world, area, x, y);
         const pulse = 0.5 + 0.5 * Math.sin(t * 18.5 + 0.4);
-        const size = (0.014 + (0.03 + pulse * 0.055) * rand()) * s;
+        const size = (0.019 + (0.047 + pulse * 0.078) * rand()) * s;
         world.spray.drop(
             clock,
             clock + (1 - t) * 0.42,
