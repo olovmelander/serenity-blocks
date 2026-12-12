@@ -173,6 +173,25 @@ describe('winter moon: its seat', () => {
         expect(full.total).toBeGreaterThan(0.02);
     });
 
+    it('keeps the moon above a narrow solo card with the rail across most of the sky', () => {
+        const aspect = 430 / 932;
+        const layout = {
+            cards: [{
+                x0: 0.11, y0: 0.1074, x1: 0.89, y1: 0.89,
+            }],
+            hud: {
+                x0: 0.969, x1: 1, y0: 0.174, y1: 0.429,
+            },
+            rail: {
+                x0: 0.158, x1: 0.96, y0: 0.018, y1: 0.069,
+            },
+        };
+        const place = moonPlace(aspect, layout);
+        expect(place.y + place.radius).toBeLessThan(layout.cards[0].y0);
+        expect(place.x - place.radius / aspect).toBeGreaterThan(0);
+        expect(moonTrespass(aspect, layout, place).panels).toBe(0);
+    });
+
     it('seats it in every shape of frame, with or without a layout, and always the same way', () => {
         [WIDE, 16 / 10, 21 / 9, 4 / 3, 1, 430 / 932].forEach((aspect) => {
             [null, fallbackLayout(aspect * 1000, 1000)].forEach((layout) => {

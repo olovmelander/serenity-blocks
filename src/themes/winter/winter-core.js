@@ -144,7 +144,7 @@ export const MOON = Object.freeze({
      * light comes from (radians from the right, turning left: from the lower left, where the sun
      * lies under the horizon behind the last light).
      */
-    lit: 0.9,
+    lit: 0.962,
     sunFrom: 204 * DEG,
 });
 
@@ -322,7 +322,7 @@ function rawHeightOn(x, z, land) {
         }
         // Their backs are not smooth: shoulders, hollows and the odd tor.
         const rough = 1 + 0.2 * fbm(x * 0.0013, z * 0.0013, 4) + 0.06 * fbm(x * 0.006, z * 0.006, 3);
-        h += fell * 0.6 * rough * smooth(120, 900, back);
+        h += fell * 0.435 * rough * smooth(120, 900, back);
     }
     // To the sides the banks rise into wooded ground.
     const side = Math.abs(x) - 205;
@@ -692,14 +692,14 @@ export const HOURS = Object.freeze([
     {
         name: 'kaamos',
         calm: light(
-            [0.035, 0.09, 0.3],
-            [0.1, 0.4, 0.46],
-            [1.05, 0.5, 0.46],
-            [0.4, 0.42, 0.66],
-            [1.05, 1.12, 1.4],
-            [0.17, 0.25, 0.5],
+            [0.006, 0.022, 0.105],
+            [0.034, 0.156, 0.27],
+            [0.96, 0.32, 0.32],
+            [0.23, 0.29, 0.54],
+            [1.06, 1.15, 1.5],
+            [0.083, 0.151, 0.379],
             [0.05, 1.0, 0.44],
-            [0.3, 0.42, 1.0],
+            [0.47, 0.28, 1.0],
             0.35,
         ),
         lit: light(
@@ -717,8 +717,8 @@ export const HOURS = Object.freeze([
     {
         name: 'rose-noon',
         calm: light(
-            [0.07, 0.11, 0.34],
-            [0.36, 0.34, 0.56],
+            [0.064, 0.056, 0.24],
+            [0.46, 0.17, 0.48],
             [1.25, 0.62, 0.4],
             [0.6, 0.44, 0.62],
             [1.1, 1.05, 1.2],
@@ -742,8 +742,8 @@ export const HOURS = Object.freeze([
     {
         name: 'blue-hour',
         calm: light(
-            [0.02, 0.06, 0.26],
-            [0.07, 0.2, 0.5],
+            [0.006, 0.026, 0.183],
+            [0.028, 0.233, 0.52],
             [0.5, 0.42, 0.72],
             [0.2, 0.3, 0.62],
             [1.0, 1.15, 1.5],
@@ -767,8 +767,8 @@ export const HOURS = Object.freeze([
     {
         name: 'violet-dusk',
         calm: light(
-            [0.05, 0.05, 0.26],
-            [0.26, 0.2, 0.52],
+            [0.04, 0.008, 0.143],
+            [0.208, 0.076, 0.42],
             [1.0, 0.36, 0.62],
             [0.44, 0.3, 0.62],
             [1.05, 1.0, 1.3],

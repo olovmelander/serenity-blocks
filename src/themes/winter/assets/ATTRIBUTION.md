@@ -1,5 +1,14 @@
 # Winter theme — asset attribution
 
+## winter-range.png — project original
+
+The high peaks beyond the rounded fells. `scripts/blender/winter_range.py` sculpts a
+height field with Blender's ridged multifractals and projects it along the horizon.
+The channels store direct light, sky exposure and coverage. Winter supplies the light
+colour and atmospheric perspective at runtime. Regenerate from the project root with
+
+    blender --background --python scripts/blender/winter_range.py
+
 ## arctic-fox.glb — project original (no third-party attribution required)
 
 The white arctic fox that goes its round over the snowfield, and whose shape the fox of light

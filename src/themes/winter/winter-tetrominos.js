@@ -24,8 +24,8 @@ export const WINTER_TETROMINOS = {
     renderMode: 'glow',
 
     effects: {
-        glowRadius: 15,
-        glowIntensity: 0.85,
+        glowRadius: 10,
+        glowIntensity: 0.69,
         glowColor: 'auto',
 
         outline: true,
@@ -35,12 +35,12 @@ export const WINTER_TETROMINOS = {
         // Crystalline pulsing like frozen shimmer
         pulse: true,
         pulseSpeed: 0.032, // Slow, cold breathing
-        pulseAmplitude: 0.25, // Noticeable shimmer
+        pulseAmplitude: 0.1, // Keep adjoining pieces legible through a surge
 
         // Ice crystal shimmer effect
         shimmer: true,
         shimmerSpeed: 0.055,
-        shimmerIntensity: 0.22,
+        shimmerIntensity: 0.14,
 
         // Frozen trails disabled for clean ice aesthetic
         trails: false,
@@ -50,14 +50,14 @@ export const WINTER_TETROMINOS = {
 
     rendererOverrides: {
         canvas: {
-            glowRadius: 12,
-            glowIntensity: 0.78,
-            outlineWidth: 1.8,
+            glowRadius: 8,
+            glowIntensity: 0.63,
+            outlineWidth: 1.5,
         },
         phaser: {
-            glowRadius: 17,
-            glowIntensity: 0.9,
-            outlineWidth: 2.3,
+            glowRadius: 11,
+            glowIntensity: 0.72,
+            outlineWidth: 1.8,
         },
     },
 };

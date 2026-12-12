@@ -11,6 +11,7 @@ import {
 import {
     GHOSTS_MAGIC, GHOSTS_MANIFEST, GHOSTS_URL, GHOST_KINDS, GHOST_LODS, decodeGhosts, ghostMesh, loadGhosts, planGhosts,
 } from '../../src/themes/winter/winter-ghosts.js';
+import { spruceTips } from '../../src/themes/winter/winter-trees.js';
 
 /** 0 = the full ghost ... the last = the far one. */
 const LODS = Array.from({ length: GHOST_LODS }, (_, lod) => lod);
@@ -147,6 +148,29 @@ describe('winter snow ghosts: the baked asset', () => {
     beforeAll(() => {
         buffer = readAsset();
         ghosts = decodeGhosts(buffer);
+    });
+
+    it('adds bounded needle fans only to the large near trees without changing the source', () => {
+        let added = 0;
+        for (const mesh of ghosts.meshes) {
+            const full = spruceTips(mesh);
+            if (mesh.lod > 1 || mesh.height < 6) {
+                expect(full).toBe(mesh);
+                continue;
+            }
+            const n = full.positions.length / 3;
+            const extra = n - mesh.positions.length / 3;
+            added += extra;
+            expect(extra).toBeLessThanOrEqual((mesh.lod === 0 ? 138 : 64) * 9 * 3);
+            expect(full.shade.length).toBe(n * 4);
+            expect(full.normals.length).toBe(n * 4);
+            expect(full.positions.every(Number.isFinite)).toBe(true);
+            expect(full.indices.every((i) => i >= 0 && i < n)).toBe(true);
+            expect(full.indices.length - mesh.indices.length).toBe(2 * extra);
+            const original = full.positions.subarray(0, mesh.positions.length);
+            expect(original.every((v, i) => v === mesh.positions[i])).toBe(true);
+        }
+        expect(added).toBeGreaterThan(0);
     });
 
     it('is the file its manifest describes, byte for byte', () => {

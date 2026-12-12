@@ -53,6 +53,7 @@ export const MOON_SEAT = Object.freeze({
      * than behind a card: the sizes it may take (1 = MOON.radius), and what a size costs.
      */
     sizes: Object.freeze([1, 0.88, 0.76]),
+    narrowSizes: Object.freeze([1, 0.88, 0.76, 0.58, 0.48]),
     sizeWeight: 8,
 });
 
@@ -183,6 +184,11 @@ export function moonPlace(aspect, layout, out = {
     const scene = seatScene(aspect, layout);
     const { a, left } = scene;
     const full = scene.tanR;
+    // On a phone the only sky may be over the queue, a long way from
+    // home. Favour a clear, smaller disc there over a large hidden one.
+    const narrow = a < 0.8;
+    const sizes = narrow ? MOON_SEAT.narrowSizes : MOON_SEAT.sizes;
+    const distanceWeight = narrow ? 0.015 : 1;
     const at = {};
     let best = null;
     let size = 1;
@@ -192,7 +198,7 @@ export function moonPlace(aspect, layout, out = {
         for (let sy = y0; sy <= y1 + 1e-9; sy += step) {
             for (let sx = x0; sx <= x1 + 1e-9; sx += step / a) {
                 trespassAt(scene, sx, sy, at);
-                const cost = at.away + at.total;
+                const cost = at.away * distanceWeight + at.total;
                 if (!found || cost < found.cost - 1e-9) {
                     found = {
                         cost, total: at.total, radius: at.radius, x: sx, y: sy, size,
@@ -201,8 +207,8 @@ export function moonPlace(aspect, layout, out = {
             }
         }
     };
-    for (let i = 0; i < MOON_SEAT.sizes.length; i++) {
-        size = MOON_SEAT.sizes[i];
+    for (let i = 0; i < sizes.length; i++) {
+        size = sizes[i];
         scene.tanR = full * size;
         found = null;
         look(left, 0.99, 0.01, MOON_SEAT.lowest, 0.02);

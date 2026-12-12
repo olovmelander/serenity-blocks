@@ -181,7 +181,7 @@ export function createBear(u, gltf, { mirror = true, shells = 0, cub } = {}) {
         // Lit as the snow is (winter-ground.js), but fur: the moon's light wraps a little way round
         // it, and the sides turned from the moon fall into the blue of the sky's light.
         const wrapped = max(dot(N, u.moonDir).add(0.3).div(1.3), 0.0);
-        const moonLit = u.moonCol.mul(wrapped.mul(1.05).add(0.03)).mul(shadow).mul(0.9);
+        const moonLit = u.moonCol.mul(wrapped.mul(1.22).add(0.102)).mul(shadow).mul(0.9);
         const edge = float(1.0).sub(clamp(dot(N, V), 0.0, 1.0));
         const behind = max(dot(V.negate(), u.moonDir), 0.0);
         const sky = u.shade.mul(N.y.mul(0.25).add(0.45)).add(u.zenith.mul(max(N.y, 0.0)).mul(0.4))
@@ -196,7 +196,7 @@ export function createBear(u, gltf, { mirror = true, shells = 0, cub } = {}) {
         const open = mix(float(0.3), float(1.0), sees);
         const light = moonLit.mul(mix(float(0.55), float(1.0), sees))
             .add(sky.add(bounce).add(rose).add(fires).mul(open));
-        const lit = albedo.mul(light);
+        const lit = albedo.mul(light).mul(vec3(1.16, 1.07, 0.96));
         // Against the moon the outline of its coat is lit through the hair: the longer, the more.
         const through = u.moonCol.mul(behind.mul(0.8).add(0.1)).mul(shadow.mul(0.8).add(0.2))
             .mul(float(1.0).sub(dark));
@@ -285,7 +285,9 @@ export function createBear(u, gltf, { mirror = true, shells = 0, cub } = {}) {
             const grazing = float(1.0).sub(clamp(V.y, 0.0, 1.0));
             const fresnel = wSq(wSq(grazing)).mul(grazing).mul(0.94).add(0.06);
             const k = bare.mul(fresnel).mul(0.66 * LOOK.bearMirror).mul(u.bearIce);
-            return vec4(wAir(u, seen, P).mul(k), k);
+            const reflection = wAir(u, seen, P).mul(vec3(0.39, 0.54, 0.68));
+            const weight = k.mul(smoothstep(0.15, 0.85, drift.a).mul(0.52).add(0.45));
+            return vec4(reflection.mul(weight), weight);
         })();
     }
 
@@ -339,10 +341,14 @@ export function createBear(u, gltf, { mirror = true, shells = 0, cub } = {}) {
         pivot.add(model);
         pivot.scale.setScalar(BEAR_SCALE);
         const poser = makePoser(model);
+        const head = model.getObjectByName('head');
+        const tip = new THREE.Vector3();
         return {
             pivot,
             look,
             poser,
+            // BEAR_MARKS.nose in the head bone's rest frame.
+            muzzle: head && (() => tip.set(0, -0.065, 0.44).applyMatrix4(head.matrixWorld)),
             shells: furs.length ? furLayers : 0,
             triangles: skins.reduce((n, skin) => n + (skin.geometry.index ? skin.geometry.index.count / 3 : 0), 0),
             /** Draw a pose: its place and heading, who it is, and its bones. */
@@ -389,6 +395,7 @@ export function createBear(u, gltf, { mirror = true, shells = 0, cub } = {}) {
         shells: layers,
         /** Whether the model is on the theme's skeleton (it is posed) or stands as it came. */
         rigged: bear.poser.whole,
+        muzzle: bear.muzzle,
         /** The triangles of one drawing of each body (the image and each shell draw them again). */
         triangles: bear.triangles,
         cubTriangles: young ? young.triangles : 0,
