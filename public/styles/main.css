@@ -2712,7 +2712,7 @@ body:has(#starlight-theme.active) .single-player-stage[data-board='well']:not(:w
 body:has(#starlight-theme.active) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) .single-player-stats-bar {
-    --sb-text-faint: #bfcae4;
+    --sb-world-label: #bfcae4;
     border-color: rgb(167 196 252 / 42%);
     background:
         linear-gradient(90deg, transparent, #8cd8ff 25%, #f6b6df 64%, #ffcf95 81%, transparent) top center / 94% 1px no-repeat,
