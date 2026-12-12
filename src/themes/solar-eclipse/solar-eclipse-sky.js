@@ -42,10 +42,10 @@ import {
     mix,
     normalize,
     positionWorld,
+    pow,
     select,
     sin,
     smoothstep,
-    step,
     texture,
     vec2,
     vec3,
@@ -62,7 +62,7 @@ import { drawClouds } from './solar-eclipse-clouds.js';
 import { bandsAt, glintAt, waterAt } from './solar-eclipse-mirror.js';
 
 /** Per range, in RANGES order (farthest first): how much air stands between it and the lens. */
-const AERIAL = Object.freeze([0.66, 0.46, 0.27, 0.17, 0.07, 0.02]);
+const AERIAL = Object.freeze([0.63, 0.32, 0.13, 0.079, 0.03, 0.006]);
 /** The mist along each range's foot: (how far up it reaches in radians, how thick). */
 const MIST = Object.freeze([[0.003, 0.3], [0.004, 0.34], [0.006, 0.3], [0.006, 0.26], [0.004, 0.2], [0.003, 0.1]]);
 /** The light behind each crest, a thin rim. */
@@ -98,6 +98,8 @@ export function createSky({
         const mirror = float(1.0).toVar();
         const salt = float(0.0).toVar();
         const glint = float(0.0).toVar();
+        const wakes = float(0.0).toVar();
+        const rings = float(0.0).toVar();
         const banded = float(1.0).toVar();
         If(view.y.lessThan(0.0), () => {
             const w = waterAt(env, view);
@@ -108,7 +110,15 @@ export function createSky({
             // never draw veins across the black sun's reflection.
             const sunk = smoothstep(0.986, 0.9975, dot(w.look, u.sunDir));
             salt.assign(w.salt.mul(float(1.0).sub(sunk.mul(0.9))));
-            banded.assign(bandsAt(env, w.g));
+            wakes.assign(w.wakes);
+            rings.assign(w.rings);
+            If(u.bands.greaterThan(0.001), () => {
+                banded.assign(bandsAt(env, w.g, w.foot));
+                // A double leaves two sunlit crests between the shadow bands.
+                const front = sin(w.g.y.mul(1.32).add(w.g.x.mul(0.15)).sub(u.time.mul(3.2)));
+                const crest = seGauss(front.mul(3.0)).mul(float(1).sub(smoothstep(0.08, 0.4, w.foot)));
+                rings.addAssign(crest.mul(u.contact.z).mul(0.084));
+            });
             If(u.glint.w.greaterThan(0.001), () => {
                 glint.assign(glintAt(env, view, w.n, w.g, w.foot));
             });
@@ -122,11 +132,12 @@ export function createSky({
         // The lens does not stand in the middle of the moon's shadow: toward its nearest edge the
         // band of light burns brighter and climbs higher, and under the sun the air is darkest.
         const side = cos(az.sub(u.umbraAz)).toVar();
-        const bright = side.mul(UMBRA.lean).add(1.0).toVar();
+        const fire = seGauss(az.sub(u.twilight.x).div(u.twilight.z)).mul(u.twilight.y).toVar();
+        const bright = side.mul(UMBRA.lean).add(0.78).add(fire.mul(0.48)).toVar();
         const tall = side.mul(0.3).add(1.0).toVar();
-        const sky = mix(u.mid, u.zenith, smoothstep(0.02, 0.3, up)).toVar();
-        const bandH = u.bandHeight.mul(tall).toVar();
-        const glowH = u.glowHeight.mul(tall).toVar();
+        const sky = mix(u.mid, u.zenith, smoothstep(0.094, 0.302, up)).toVar();
+        const bandH = u.bandHeight.mul(tall).mul(0.79).toVar();
+        const glowH = u.glowHeight.mul(tall).mul(0.83).toVar();
         // The daylight here: the diamond's (all the sky at once), and the light a sweeping shadow
         // still holds ahead of its front (a perfect clear, the run's end coming back): the moon's
         // shadow rushes in from the west (left), so the right of the sky stays lit a moment
@@ -140,24 +151,55 @@ export function createSky({
         const pAge = u.time.sub(u.pulse.x);
         const pulse = float(0.0).toVar();
         If(u.pulse.y.greaterThan(0.001).and(pAge.greaterThan(0.0)).and(pAge.lessThan(4.5)), () => {
-            const front = u.pulse.z.sub(pAge.mul(0.75));
-            const across = az.sub(front).div(pAge.mul(0.12).add(0.16));
+            const front = u.pulse.z.sub(pAge.mul(0.44));
+            const across = az.sub(front).div(pAge.mul(0.045).add(0.113));
             pulse.assign(seGauss(across).mul(smoothstep(0.0, 0.3, pAge)).mul(exp(pAge.div(-1.7))).mul(u.pulse.y));
         });
         // The band all round; toward the shadow's near edge its rim burns yellow (the sunlight
         // just beyond it), away from it a deeper red.
         const lift = bright.mul(pulse.mul(1.6).add(1.0)).toVar();
-        sky.addAssign(u.horizon.mul(exp(up.div(bandH.mul(pulse.mul(0.6).add(1.0))).negate())).mul(lift));
+        // Keep the high air cool. Only a narrow, moving sector of the horizon
+        // is white hot. The rest falls through vermilion and carmine.
+        const rimFire = seGauss(up.sub(0.011).div(glowH.mul(0.74))).mul(fire);
+        sky.addAssign(vec3(1.0, 0.62, 0.24).mul(rimFire.mul(0.56)));
+        const afterglow = exp(up.div(bandH.mul(pulse.mul(0.6).add(1.0))).negate());
+        sky.addAssign(u.horizon.mul(afterglow).mul(lift).mul(1.6)
+            .mul(float(1.0).sub(smoothstep(0.105, 0.22, up))));
         const sunward = smoothstep(0.15, 1.0, side);
-        const tint = mix(vec3(1.0, 0.8, 0.7), vec3(1.0, 1.22, 1.55), sunward);
+        const tint = mix(vec3(1.2, 0.48, 0.49), vec3(1.0, 1.18, 1.38), sunward.mul(0.65).add(fire.mul(0.35)));
         sky.addAssign(u.glow.mul(tint).mul(exp(up.div(glowH).negate())).mul(lift));
         // The belt of paler light where the band gives way to the dark.
         // It stands above where the band has faded, so the two never overlap into grey.
-        const belt = up.sub(bandH.mul(1.6)).div(bandH.mul(1.1));
-        sky.addAssign(u.belt.mul(seGauss(belt)).mul(bright.mul(0.6).add(0.4)));
+        const belt = up.sub(bandH.mul(1.84)).div(bandH.mul(0.92));
+        sky.addAssign(u.belt.mul(seGauss(belt)).mul(bright.mul(0.84).add(0.52)));
         // The moment the diamond burns, daylight floods back into the air.
         sky.addAssign(mix(u.horizon.mul(1.6), vec3(0.09, 0.13, 0.22), smoothstep(0.0, 0.3, up)).mul(day));
-        sky.mulAssign(float(1.0).sub(curtain.mul(0.45)));
+        // At third contact a rising crescent warms the air from the left.
+        const firstLight = seGauss(az.add(0.27).div(0.34)).mul(seGauss(up.div(0.23)));
+        sky.addAssign(vec3(0.56, 0.235, 0.085).mul(firstLight).mul(u.contact.y));
+        sky.mulAssign(float(1.0).sub(curtain.mul(0.62)));
+        // A cool boundary between the returning shadow and the last sunlit air.
+        sky.addAssign(vec3(0.008, 0.026, 0.079).mul(curtain).mul(smoothstep(0.0, 0.28, up)));
+
+        // Light on ice crystals above the far shore. A level sends a single
+        // bright front through it. A perfect clear reveals the full avenue,
+        // standing in the dark after the diamond and mirrored down to the salt.
+        If(u.contact.x.add(pulse).greaterThan(0.004), () => {
+            const field = az.mul(24).add(0.33).toVar();
+            const ix = floor(field);
+            const seed = seHash21(vec2(ix.add(71.0), 0.78)).toVar();
+            const gap = seHash21(vec2(ix.mul(1.47), 3.8)).toVar();
+            const offset = fract(field).sub(0.5).add(seed.sub(0.5).mul(0.54));
+            const width = gap.mul(0.038).add(0.017);
+            const line = seGauss(offset.div(width)).add(seGauss(offset.div(width.mul(3.2))).mul(0.35));
+            const high = gap.mul(0.18).add(0.03);
+            const veil = seGauss(up.sub(0.021).div(high));
+            const shaft = noiseAt(noise, vec2(ix.mul(0.18), up.mul(2.4).sub(u.cloudClock.mul(0.055))), 1.0).g;
+            const lit = line.mul(veil).mul(shaft.add(0.22)).mul(smoothstep(0.26, 0.91, seed))
+                .mul(float(1).sub(smoothstep(0.33, 0.5, abs(fract(field).sub(0.5)))));
+            const colour = mix(vec3(1, 0.29, 0.19), vec3(0.28, 0.75, 1.0), smoothstep(0.04, 0.24, up));
+            sky.addAssign(colour.mul(lit).mul(u.contact.x.mul(0.6).add(pulse.mul(0.63))));
+        });
 
         const plane = sunPlane(u, d).toVar();
 
@@ -168,26 +210,49 @@ export function createSky({
             const at = vec2(Math.tan(x * DEG), Math.tan(y * DEG)).div(u.sunTan);
             const dd = plane.xy.sub(at).div(spot);
             const twinkle = sin(u.time.mul(1.7 + index * 0.37).add(index * 2.1)).mul(0.08).add(0.92);
-            const shine = exp(dd.dot(dd).negate()).mul(power).mul(twinkle);
+            const rr = dd.dot(dd);
+            const shine = exp(rr.negate()).add(exp(rr.mul(-0.049)).mul(0.045)).mul(power).mul(twinkle);
             pointLight.addAssign(pointColour(temp).mul(shine));
         });
         const night = float(1.0).sub(day).toVar();
         sky.addAssign(pointLight.mul(u.starPower).mul(u.exposure.mul(0.5).add(0.55)).mul(0.6).mul(night));
 
-        // ── The faint stars a long exposure brings out ──
+        // A windblown stripe of the Milky Way and small cold stars that are
+        // always there. As the eye adapts, reveal fainter suns continuously.
         if (tier.stars) {
-            If(alt.greaterThan(0.0).and(u.exposure.greaterThan(0.02)), () => {
-                const cell = 0.016;
-                const g = vec2(az.mul(cos(alt)), alt).div(cell);
+            If(alt.greaterThan(0.072), () => {
+                const dark = float(1.0).sub(smoothstep(0.02, 0.124, seLuma(sky)))
+                    .mul(smoothstep(0.072, 0.17, alt)).mul(night)
+                    .toVar();
+                const vault = d.xy.div(max(d.z.negate(), 0.3)).toVar();
+                const across = vault.y.add(vault.x.mul(0.38)).sub(0.348).toVar();
+                if (tier.flow) {
+                    const path = vec2(vault.x.mul(1.45), across.mul(3.1)).toVar();
+                    const gas = noiseAt(noise, path, 0.8).toVar();
+                    const dust = noiseAt(noise, path.mul(2.4).add(gas.rg.mul(0.16)), 1.3).g;
+                    const lane = seGauss(across.add(gas.r.sub(0.5).mul(0.062)).div(0.047));
+                    const haze = smoothstep(0.35, 0.81, gas.r.mul(0.56).add(dust.mul(0.44))).mul(lane);
+                    sky.addAssign(mix(vec3(0.013, 0.022, 0.056), vec3(0.068, 0.026, 0.048), gas.g)
+                        .mul(haze).mul(dark).mul(u.twilight.w.add(u.exposure.mul(0.86))));
+                }
+                const cell = 0.012;
+                const g = vault.div(cell).add(148.0);
                 const id = floor(g);
                 const at = fract(g).sub(0.5);
-                const place = vec2(seHash21(id.add(3.1)), seHash21(id.add(9.7))).sub(0.5).mul(0.6);
+                const place = vec2(seHash21(id.add(3.1)), seHash21(id.add(9.7))).sub(0.5).mul(0.67);
                 const away = at.sub(place).mul(cell);
-                const rad = sized(u, 0.85, 0.7);
-                const h = seHash21(id.add(41.3));
-                const lit = step(seHash21(id.add(77.7)), u.exposure.mul(0.42));
-                const shine = exp(away.dot(away).div(rad.mul(rad)).negate()).mul(h.mul(h).mul(0.7).add(0.06)).mul(lit);
-                sky.addAssign(vec3(0.86, 0.92, 1.0).mul(shine).mul(u.starPower).mul(night));
+                const rad = sized(u, 0.78, 0.62);
+                const h = seHash21(id.add(41.3)).toVar();
+                const rr = away.dot(away).div(rad.mul(rad)).toVar();
+                const scintillation = sin(u.time.mul(1.55).add(h.mul(90.0)).add(id.x)).mul(0.16).add(0.84);
+                const mag = pow(h, 11.0).mul(0.23).add(pow(h, 4.0).mul(u.exposure.mul(0.34)));
+                const shine = exp(rr.negate()).add(exp(rr.mul(-0.14)).mul(0.04))
+                    .mul(mag).mul(scintillation)
+                    .mul(u.starPower)
+                    .mul(dark)
+                    .mul(float(1.0).sub(wet.mul(0.76)));
+                const temp = seHash21(id.add(19.2));
+                sky.addAssign(mix(vec3(1.0, 0.73, 0.5), vec3(0.47, 0.78, 1.0), temp).mul(shine));
             });
         }
 
@@ -222,7 +287,8 @@ export function createSky({
             // The air between the lens and the far ranges: the band's light scattered in it, with
             // a little of the belt's cooler light, so far ranges pale into the band rather than
             // turn a flat brown.
-            const farAir = mix(u.haze.mul(0.55).add(u.horizon.mul(0.9)), u.belt.mul(1.4), 0.3).add(u.glow.mul(0.12))
+            const farAir = mix(u.haze.mul(0.7).add(u.horizon.mul(0.7)), u.belt.mul(1.2), 0.35)
+                .add(u.glow.mul(fire.mul(0.15).add(0.045)))
                 .toVar();
             const daylit = day.mul(0.6);
             for (let k = 0; k < RANGES.length; k += 1) {
@@ -230,7 +296,7 @@ export function createSky({
                 const inside = smoothstep(fuzz.negate(), fuzz, below);
                 const body = mix(u.ridge, farAir, AERIAL[k]).toVar();
                 // The near ranges stand under the dark of the shadow: a little of its blue.
-                body.addAssign(u.mid.mul((k / (RANGES.length - 1)) * 0.5));
+                body.addAssign(u.mid.mul((k / (RANGES.length - 1)) * 0.26));
                 // Mist rising from its foot, banked where the valleys hold it.
                 const [reach, thick] = MIST[k];
                 let banks = float(1.0);
@@ -241,7 +307,7 @@ export function createSky({
                     banks = noiseAt(noise, bankAt, 1.5).r
                         .mul(1.5).add(0.25);
                 }
-                const mistColour = mix(u.haze, u.mid.mul(3.2).add(u.haze.mul(0.25)), k / (RANGES.length - 1));
+                const mistColour = mix(u.haze, u.mid.mul(1.32).add(u.haze.mul(0.16)), k / (RANGES.length - 1));
                 const thins = float(1.0).sub(smoothstep(reach, reach * 4.0, below).mul(0.6));
                 body.addAssign(mistColour.mul(smoothstep(0.0, reach, below).mul(thick).mul(banks)).mul(thins));
                 // The light behind its crest, a thin rim.
@@ -281,39 +347,46 @@ export function createSky({
                     );
                     const x = off.div(hw).toVar();
                     const hf = clamp(alt.div(cone.peak), 0.0, 1.2).toVar();
-                    const onCone = smoothstep(1.0, 0.8, abs(x)).mul(smoothstep(-0.05, 0.12, hf)).toVar();
+                    const onCone = float(1.0).sub(smoothstep(0.68, 0.98, abs(x)))
+                        .mul(smoothstep(-0.01, 0.24, hf)).toVar();
                     If(onCone.greaterThan(0.001), () => {
                         // Across the fan the gullies converge on the summit: their own scale.
-                        const narrow = max(float(1.0).sub(hf.mul(0.84)), 0.1).toVar();
+                        const narrow = max(float(1.0).sub(hf.mul(0.82)), 0.16).toVar();
                         const fan = x.div(narrow).toVar();
-                        const gLod = clamp(log2(max(u.texel.mul(256 * 1.6).div(hw.mul(narrow)), 1.0)), 0.0, 5.0);
-                        const gullyAt = vec2(fan.mul(1.6).add(0.3), hf.mul(0.3).add(0.71));
-                        const gully = noiseAt(noise, gullyAt, gLod).b.toVar();
-                        const ridge = smoothstep(0.3, 0.75, gully).toVar();
-                        // In the shadow: the flank that faces the bright side holds a little of
-                        // the band's light, the ribs between the gullies more than the gullies.
-                        const flank = clamp(x.mul(0.55).add(0.5), 0.0, 1.0);
-                        const bandLight = u.horizon.mul(0.22).add(u.belt.mul(0.45)).add(u.mid.mul(0.8))
-                            .mul(flank.mul(0.7).add(0.3))
-                            .mul(ridge.mul(0.5).add(0.5));
-                        body.mulAssign(float(1.0).sub(onCone.mul(0.22)));
-                        body.addAssign(bandLight.mul(onCone).mul(0.32));
-                        // The snow, its line ragged and lingering down the gullies.
-                        const line = float(0.72).sub(gully.sub(0.5).mul(0.3));
-                        const snow = smoothstep(line, line.add(0.05), hf).mul(onCone).toVar();
-                        // Snow in the shadow takes the twilight's cool light, greyed: never the deep
-                        // sky's own saturated blue.
-                        const cool = u.mid.mul(1.8).add(u.belt.mul(0.6)).add(u.horizon.mul(0.3));
-                        const snowShade = mix(vec3(seLuma(cool)), cool, 0.5).mul(ridge.mul(0.35).add(0.65));
-                        // The sunlight on the summit, creeping down as the shadow draws back; the
-                        // flank toward the sun (left) takes it first.
-                        const litLine = float(1.0).sub(u.summitLit.mul(0.42));
-                        const sunSide = clamp(float(0.55).sub(x.mul(0.6)), 0.12, 1.0);
-                        const sunOn = smoothstep(litLine.sub(0.05), litLine.add(0.03), hf).mul(u.summitLit).mul(sunSide)
-                            .toVar();
-                        const rockLit = u.alpen.mul(u.alpenPower).mul(sunOn).mul(ridge.mul(0.5).add(0.5)).mul(0.12);
-                        const snowLit = mix(snowShade, u.alpen.mul(u.alpenPower).mul(0.62), sunOn);
-                        body.assign(mix(body.add(rockLit.mul(onCone)), snowLit, snow));
+                        const lod = clamp(log2(max(u.texel.mul(256 * 1.2).div(hw.mul(narrow)), 1.0)), 0.0, 5.0);
+                        // Foreshortened buttresses. Compare height at two points along
+                        // the sun direction so a rib has a warm wall and a blue one.
+                        const at = vec2(fan.mul(0.91).add(0.42), hf.mul(0.25).add(0.58)).toVar();
+                        const foot = noiseAt(noise, at, lod).toVar();
+                        const east = noiseAt(noise, at.add(vec2(0.017, 0.0)), lod).g;
+                        const rib = smoothstep(-0.18, 0.18, foot.g.sub(east)).toVar();
+                        const flank = smoothstep(-0.24, 0.34, fan.add(foot.r.sub(0.5).mul(0.47)));
+                        const facing = clamp(rib.mul(0.72).add(flank.mul(0.65)).sub(0.22), 0.0, 1.0).toVar();
+                        const stone = u.ridge.add(u.mid.mul(0.32)).add(u.belt.mul(0.13));
+                        const lit = facing.mul(u.summitLit.mul(0.58).add(0.42));
+                        const rock = stone.add(u.horizon.mul(lit.mul(0.31))).add(u.mid.mul(foot.b.mul(0.34)));
+                        // Wind scour exposes dark rock between the hanging snowfields.
+                        const cap = hf.add(foot.g.sub(0.5).mul(0.39)).sub(abs(fan).mul(0.07)).toVar();
+                        if (tier.faces) {
+                            const cuts = noiseAt(noise, at.mul(2.28).add(foot.rr.mul(0.11)), lod.add(0.4)).b;
+                            cap.addAssign(cuts.sub(0.5).mul(0.25).add(foot.b.sub(0.5).mul(0.19)));
+                        }
+                        const snow = smoothstep(0.565, 0.64, cap).toVar();
+                        const shade = vec3(0.048, 0.069, 0.14).add(u.belt.mul(0.68)).mul(foot.g.add(0.6));
+                        const line = float(1.0).sub(u.summitLit.mul(0.4));
+                        const dawn = max(
+                            smoothstep(line.sub(0.09), line.add(0.04), hf).mul(u.summitLit),
+                            clamp(pulse.add(day), 0, 1),
+                        );
+                        const hot = mix(
+                            u.horizon.mul(0.95).add(vec3(0.21, 0.098, 0.094)),
+                            u.alpen.mul(u.alpenPower).add(vec3(0.18, 0.21, 0.24)),
+                            dawn,
+                        );
+                        const ice = mix(shade, hot, facing.mul(facing).mul(0.94));
+                        const faceLight = mix(rock, ice, snow);
+                        const haze = exp(hf.mul(-6.0)).mul(0.74);
+                        body.assign(mix(body, faceLight.add(farAir.mul(haze.mul(0.36))), onCone));
                     });
                 }
                 body.addAssign(u.haze.mul(daylit).mul(AERIAL[k] + 0.25));
@@ -338,7 +411,12 @@ export function createSky({
                 .mul(banded);
             const film = ambient.mul(float(1.0).sub(mirror)).mul(0.22);
             sky.assign(sky.mul(mirror).add(film));
-            sky.assign(mix(sky, ambient.mul(0.95), salt));
+            const crust = mix(ambient, u.coronaOut.mul(0.22).add(u.belt), 0.48);
+            sky.assign(mix(sky, crust, salt));
+            sky.addAssign(vec3(0.96, 0.56, 0.33).mul(wakes.mul(0.19)));
+            const cool = max(u.exposure, smoothstep(0.03, 0.63, u.twist));
+            const rim = mix(vec3(1, 0.51, 0.18), vec3(0.32, 0.83, 1), cool);
+            sky.addAssign(rim.mul(rings).mul(mirror).mul(u.contact.w));
             // Shadow bands ripple over the whole flat, film and salt alike: soft bars of light
             // and dark racing across it (a factor about 1, so they are a breath, never a strobe).
             sky.mulAssign(mix(float(1.0), banded, 0.55));

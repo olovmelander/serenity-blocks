@@ -25,7 +25,7 @@ import {
     vec3,
 } from 'three/tsl';
 import {
-    MIRROR, NOISE_SIZE, PROMINENCES, RANGES, RIDGE_SAMPLES, STREAMERS, WORLD, bakeNoise,
+    MIRROR, NEAR_WADERS, NOISE_SIZE, PROMINENCES, RANGES, RIDGE_SAMPLES, STREAMERS, WORLD, bakeNoise,
 } from './solar-eclipse-core.js';
 
 /** vec2 → [0,1) */
@@ -109,8 +109,10 @@ export function createUniforms() {
         // per extra streamer: (position angle off the solar equator, base half-width, strength, seed)
         streamers: rows(STREAMERS),
         // per ripple on the mirror: (ground x, ground z in metres, dropped at, strength)
-        //                         + (kind: 0 a ring, 1 a whirl; its turn; −; −)
+        //                         + (kind: 0 a ring, 1 a whirl; its turn; single clear; −)
         ripples: rows(MIRROR.ripples * 2),
+        // Ground x/z in metres, phase, visibility.
+        waders: rows(NEAR_WADERS.length),
     };
     return {
         tables,
@@ -118,8 +120,15 @@ export function createUniforms() {
         streaks: uniformArray(tables.streaks, 'vec4'),
         streamers: uniformArray(tables.streamers, 'vec4'),
         ripples: uniformArray(tables.ripples, 'vec4'),
+        waders: uniformArray(tables.waders, 'vec4'),
 
         /** The water gone to glass (a chain): the swell and the wind's patches die down, 0..1. */
+        // Last occupied row + 1 in the sparse event tables. No per-pixel idle slot scans.
+        activeProminences: uniform(0, 'int'),
+        activeStreamers: uniform(0, 'int'),
+        activeRipples: uniform(0, 'int'),
+        // Bearing, intensity and breadth of the bright horizon, strength of the high sky.
+        twilight: uniform(new THREE.Vector4(0.25, 1, 0.25, 1)),
         glass: uniform(0),
         /** The diamond's light on the water: (its world direction, power), the glitter path. */
         glint: uniform(new THREE.Vector4(0, 0.15, -0.99, 0)),
@@ -151,6 +160,9 @@ export function createUniforms() {
         exposure: uniform(0),
         /** A twist's twist of the corona, radians at the limb. */
         twist: uniform(0),
+        // Sustained perfect clear, returning photosphere, two-line wave
+        // crests and flash scale. Effects share the reflected sky's exact direction.
+        contact: uniform(new THREE.Vector4(0, 0, 0, 1)),
         /** The corona's swell on a clear, 0..1. */
         surge: uniform(0),
         /** The moon: (offset x, offset y in solar radii, radius over the sun's, earthshine 0..1). */

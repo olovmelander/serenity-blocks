@@ -68,7 +68,7 @@ function moteMaterial({ u, echo = false }) {
     const flown = clamp(age.div(max(to.w, 1e-3)), 0.0, 1.0);
     const over = max(age.sub(to.w), 0.0);
     // It eases into the limb.
-    const head = flown.oneMinus().mul(flown.oneMinus()).oneMinus();
+    const head = mix(flown.oneMinus().mul(flown.oneMinus()).oneMinus(), flown, shape.x);
     // The tail follows a set share behind, and catches up once the head has landed.
     const tail = max(min(head.sub(shape.y).add(over.div(MOTE_FADE).mul(shape.y)), head), 0.0);
     const bowAxis = normalize(cross(from.xyz, to.xyz).add(vec3(0.0, 1e-5, 0.0)));
@@ -86,10 +86,10 @@ function moteMaterial({ u, echo = false }) {
     const at = mix(tail, head, s);
     const d = placeAt(at);
     const ahead = placeAt(at.add(0.01));
-    const run = normalize(ahead.sub(d).add(to.xyz.sub(from.xyz).mul(1e-4)));
+    const run = normalize(ahead.sub(d).add(to.xyz.sub(from.xyz).mul(1e-4)).add(vec3(1e-7, 0, 0)));
 
     const alive = step(0.0, age).mul(step(over, MOTE_FADE)).mul(step(0.001, paint.w));
-    const aside = normalize(cross(run, d));
+    const aside = normalize(cross(run, d).add(vec3(0, 1e-7, 0)));
     // Thin at the tail, full near the head and rounded off in front of it.
     const front = clamp(s.sub(NOSE).div(1 - NOSE), 0.0, 1.0);
     const nose = front.mul(front).oneMinus().max(0.0).sqrt();
@@ -102,15 +102,16 @@ function moteMaterial({ u, echo = false }) {
 
     const fade = over.div(MOTE_FADE).oneMinus();
     const shown = echo ? smoothstep(0.0, 0.004, d.y).mul(ECHO) : 1.0;
-    const vLight = varying(vec4(paint.xyz, paint.w.mul(alive).mul(max(fade, 0.0)).mul(shown)));
+    const light = mix(1.0, smoothstep(0.0, 0.18, flown).mul(smoothstep(0.0, 0.3, flown.oneMinus())), shape.x);
+    const vLight = varying(vec4(paint.xyz, paint.w.mul(alive).mul(max(fade, 0.0)).mul(shown).mul(light)));
     const vAt = varying(vec2(s, side));
     const along = clamp(vAt.x, 0.0, 1.0);
-    const profile = exp(vAt.y.mul(vAt.y).mul(-4.2));
+    const profile = exp(vAt.y.mul(vAt.y).mul(-7.3)).add(exp(vAt.y.mul(vAt.y).mul(-1.9)).mul(0.2));
     const body = along.pow(1.3);
     const fromHeart = along.sub(NOSE).div(0.085);
     const hot = exp(fromHeart.mul(fromHeart).negate());
     // It keeps its colour, and sparkles.
-    const sparkle = sin(along.mul(52.0).sub(u.time.mul(23.0))).mul(0.22).add(0.9);
+    const sparkle = sin(along.mul(32.0).sub(u.time.mul(13.0))).mul(0.14).add(0.9);
     const lit = mix(vLight.rgb, vec3(1.0, 1.0, 1.0), hot.mul(0.35)).mul(body.mul(0.8).add(hot.mul(1.6))).mul(sparkle);
     material.outputNode = vec4(lit.mul(profile).mul(vLight.a).mul(2.4), 0.0);
     material.colorNode = vec4(0.0, 0.0, 0.0, 1.0);

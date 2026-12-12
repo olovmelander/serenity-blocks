@@ -13,9 +13,9 @@
  *            water. Its birds enter beyond one edge of the frame and the flight ends once the
  *            last has left beyond the other, so no bird is ever switched on or off in view; on a
  *            very wide frame a flight flies faster rather than outstay its slot.
- *   FLOCK    a wading flock stands far out in the shallow water (FLOCK.distance), between the
- *            black sun's column and the card's left edge, so it never covers the sun's
- *            reflection. Each bird runs its own loop of acts, built once from its identity:
+ *   FLOCK    the nearer birds stand in the right shallows in landscape, and split across the
+ *            banks in portrait. The rest wade far out between the sun and the card.
+ *            Each bird runs its own loop of acts, built once from its identity:
  *            feeding with its head swept to and fro in the water, standing, resting on one
  *            leg, now and then lifting its head or saluting with both wings, and walking slowly
  *            from one place of its own to the next (its stride follows the distance it covers).
@@ -37,7 +37,7 @@
  */
 import { SE_FLAMINGO } from './solar-eclipse-flamingo-model.js';
 import {
-    DEG, MIRROR, TAU, WORLD, clamp, mulberry32, smooth01, wrapAngle,
+    DEG, MIRROR, NEAR_WADERS, TAU, WORLD, clamp, mulberry32, smooth01, wrapAngle,
 } from './solar-eclipse-core.js';
 import { cardUnion } from './solar-eclipse-composition.js';
 
@@ -72,9 +72,9 @@ const SHANK_R = SE_FLAMINGO.bones.indexOf('shank.R');
 export const FLIGHT = Object.freeze({
     period: 66,
     jitter: 18,
-    depth: Object.freeze([110, 200]),
+    depth: Object.freeze([104, 173]),
     slant: 22 * DEG,
-    height: Object.freeze([3.2, 7.2]),
+    height: Object.freeze([4.3, 7.7]),
     speed: Object.freeze([9.0, 11.0]),
     birds: Object.freeze([5, 12]),
     gap: Object.freeze([2.1, 3.0]),
@@ -82,7 +82,7 @@ export const FLIGHT = Object.freeze({
     margin: 0.035,
     beat: Object.freeze([2.55, 3.05]),
     glide: Object.freeze([0.22, 0.38]),
-    scale: 1.15,
+    scale: 1.36,
     seed: 7121,
 });
 /** The longest a flight may take: it must be home before the next slot's earliest start. */
@@ -102,13 +102,16 @@ export const FLIGHT_LONGEST = FLIGHT.period - FLIGHT.jitter - 2;
  */
 export const FLOCK = Object.freeze({
     birds: 20,
-    distance: Object.freeze([150, 330]),
+    distance: Object.freeze([102, 235]),
     spread: 4.2 * DEG,
-    roam: Object.freeze([4, 1.6]),
+    // Near birds have their own small feeding patches in the right shallows
+    // (horizontal screen fraction on a solo layout, distance in metres).
+    near: NEAR_WADERS,
+    roam: Object.freeze([3, 1.6]),
     stops: Object.freeze([4, 6]),
     walk: 0.32,
     stride: 0.72,
-    fade: 1.6,
+    fade: 1.88,
     sweep: Object.freeze([2.0, 2.9]),
     scale: 1.18,
     seed: 4243,
@@ -409,8 +412,8 @@ export function bearingAt(view, sx, sy) {
  */
 export function flockSpan(view, layout, sunX, out = { centre: 0, half: 0 }) {
     const card = cardUnion(layout);
-    let lo = sunX + 0.05;
-    let hi = card ? card.x0 + 0.02 : 0.45;
+    let lo = sunX + 0.061;
+    let hi = card ? card.x0 - 0.004 : 0.45;
     if (hi - lo < 0.06) {
         lo = 0.38;
         hi = 0.62;
@@ -418,6 +421,20 @@ export function flockSpan(view, layout, sunX, out = { centre: 0, half: 0 }) {
     const a = bearingAt(view, lo, WORLD.horizonY);
     const b = bearingAt(view, hi, WORLD.horizonY);
     out.centre = (a + b) * 0.5;
+    // Keep the nearer group beside the rightmost card as the layout changes.
+    const edge = Math.max(0.8, (card?.x1 ?? 0.65) + 0.035);
+    out.near ??= [];
+    for (let i = 0; i < FLOCK.near.length; i += 1) {
+        // In the narrow margins of a tall well, separate the birds across
+        // the two banks. The centre bird wades behind the board.
+        let sx = edge + (FLOCK.near[i][0] - 0.8) * (1 - edge) * 5;
+        if (edge > 0.865) {
+            if (i === 0) sx = 0.5 * card.x0;
+            else if (i === 1) sx = 0.5;
+            else sx = 0.5 * (1 + card.x1);
+        }
+        out.near[i] = bearingAt(view, sx, WORLD.horizonY);
+    }
     out.half = Math.min(FLOCK.spread, Math.abs(b - a) * 0.5);
     return out;
 }
@@ -465,9 +482,9 @@ export function flightPlan(k, view, most = FLIGHT.birds[1], start = null) {
     const birds = [];
     for (let i = 0; i < Math.max(0, count); i += 1) {
         const own = mulberry32(seedOf(FLIGHT.seed, k, i, 3));
-        const back = i * gap * (0.85 + own() * 0.3) + (i > 0 ? (own() - 0.5) * 0.5 : 0);
+        const back = i * gap * (0.96 + own() * 0.08) + (i > 0 ? (own() - 0.5) * 0.5 : 0);
         const aside = back * Math.tan(echelon) + (i > 0 ? (own() - 0.5) * 1.2 : 0);
-        const up = i > 0 ? (own() - 0.5) * 0.7 : 0;
+        const up = i > 0 ? (own() - 0.5) * 0.9 + Math.sin(wave + i * 0.68) * 0.65 : 0;
         birds.push({
             id: seedOf(FLIGHT.seed, k, i),
             rank: i,
@@ -519,10 +536,20 @@ export function flightPlan(k, view, most = FLIGHT.birds[1], start = null) {
     };
 }
 
+export const flightSlot = (time) => Math.floor(time / FLIGHT.period);
+
 /** The flights that may be in the air at `time`: the slot's own and the one before it. */
 export function flightsAround(time) {
-    const k = Math.floor(time / FLIGHT.period);
+    const k = flightSlot(time);
     return [k - 1, k];
+}
+
+/** Only a change of slot, lens or pinned flight needs a new path. */
+export function planFlights({
+    time, view, flightMost, pinned,
+}) {
+    if (pinned) return [flightPlan(pinned.k, view, flightMost, pinned.start)];
+    return flightsAround(time).map((k) => flightPlan(k, view, flightMost));
 }
 
 /**
@@ -543,7 +570,7 @@ export function flightBird(plan, b, time, out = {}) {
     place[2] = -(plan.depth + lead * ts) + b.off[2] + Math.cos(plan.slant) * wx;
     out.heading = Math.atan2(plan.dir * Math.cos(plan.slant), plan.dir * Math.sin(plan.slant))
         + Math.sin(time * 0.43 + b.wander * 1.7) * 0.03;
-    out.bank = Math.sin(time * 0.5 + b.wander) * 0.05;
+    out.bank = Math.sin(time * 0.5 + b.wander) * 0.145;
     out.size = b.size;
     out.beat = b.beat * s + b.phase;
     // Bursts of beats and short glides: a flamingo flaps far more than it glides.
@@ -611,12 +638,14 @@ function walked(t, dur, length) {
 export function flockBird(i) {
     const rand = mulberry32(seedOf(FLOCK.seed, i));
     const across = rand() * 2 - 1;
-    const distance = between(rand() ** 0.85, FLOCK.distance);
+    const lane = between(rand() ** 0.85, FLOCK.distance);
+    const distance = FLOCK.near[i]?.[1] ?? lane;
     const size = FLOCK.scale * (0.92 + rand() * 0.14);
     const stops = FLOCK.stops[0] + Math.floor(rand() * (FLOCK.stops[1] - FLOCK.stops[0] + 1));
     const places = [];
     for (let j = 0; j < stops; j += 1) {
-        places.push([(rand() * 2 - 1) * FLOCK.roam[0], (rand() * 2 - 1) * FLOCK.roam[1]]);
+        const roam = FLOCK.near[i] ? 0.144 : 1;
+        places.push([(rand() * 2 - 1) * FLOCK.roam[0] * roam, (rand() * 2 - 1) * FLOCK.roam[1] * roam]);
     }
     // Seen side on most of the time: a heading across the view, either way, a little off.
     let heading = (rand() < 0.5 ? 1 : -1) * (Math.PI / 2 + (rand() - 0.5) * 0.9);
@@ -626,9 +655,15 @@ export function flockBird(i) {
         const [x, z] = places[j];
         const still = 3 + Math.floor(rand() * 3);
         for (let a = 0; a < still; a += 1) {
-            const [kind, , shortest, longest] = pickStill(rand());
+            const [picked, , shortest, longest] = pickStill(rand());
+            // Stagger the foreground feeding so at least one sentry tends to
+            // keep its head high. Give it a new bearing after each walk.
+            const kind = i === 0 && picked === ACT.feed ? ACT.stand : picked;
             const dur = shortest + rand() * (longest - shortest);
-            const turn = (rand() - 0.5) * 0.7;
+            const face = Math.sin(heading) < 0 ? -1 : 1;
+            const turn = FLOCK.near[i]
+                ? wrapAngle(face * Math.PI * 0.5 - heading) + (rand() - 0.5) * 0.66
+                : (rand() - 0.5) * 0.7;
             acts.push({
                 kind, start: t, dur, x0: x, z0: z, x1: x, z1: z, h0: heading, h1: heading + turn, length: 0,
             });
@@ -638,7 +673,7 @@ export function flockBird(i) {
         const [nx, nz] = places[(j + 1) % stops];
         const length = Math.hypot(nx - x, nz - z);
         const towards = Math.atan2(nx - x, -(nz - z));
-        const dur = length / FLOCK.walk + WALK_RAMP;
+        const dur = Math.max(3, length / FLOCK.walk + WALK_RAMP);
         acts.push({
             kind: ACT.walk,
             start: t,
@@ -731,7 +766,7 @@ export function flockBirdAt(bird, time, span, out = {}) {
     // act drifts round slowly.
     const turn = act.kind === ACT.walk ? smooth01(tau / 1.5) : smooth01(tau / act.dur);
     const heading = act.h0 + (act.h1 - act.h0) * turn;
-    const az = span.centre + bird.across * span.half;
+    const az = span.near?.[bird.index] ?? span.centre + bird.across * span.half;
     const place = out.place || (out.place = [0, 0, 0]);
     const ex = Math.sin(az);
     const ez = -Math.cos(az);
@@ -742,8 +777,8 @@ export function flockBirdAt(bird, time, span, out = {}) {
     out.heading = heading + az;
     out.size = bird.size;
     // The act it is in, blended in from the one before.
-    const weights = out.weights || (out.weights = new Float32Array(8));
-    const x = smooth01(tau / Math.min(FLOCK.fade, act.dur * 0.5));
+    const weights = out.weights || (out.weights = new Float32Array(10));
+    const x = smooth01(tau / Math.min(FLOCK.fade, act.dur * 0.72));
     let n = 0;
     if (x < 1) n = actRows(bird, prev, prev.dur + tau, time, 1 - x, weights, n);
     n = actRows(bird, act, tau, time, x, weights, n);
@@ -759,12 +794,10 @@ export function flockBirdAt(bird, time, span, out = {}) {
  * Every bird this frame into `table` (Float32Array, BIRD_FLOATS a bird): the flock first (its
  * birds keep their slots), then the flight in the air (its bird of rank i in slot flock + i).
  * `scene`: { time, view, span (the flock's: flockSpan), flightMost (the most in a line), pinned
- * ({ k, start } or null) }. Returns { count, birds } with every bird's place (the tests).
+ * ({ k, start } or null) }. Returns the count. Pass an array for a report of bird positions.
  */
 export function writeBirds(scene, flock, table, report = null) {
-    const {
-        time, view, span, flightMost, pinned,
-    } = scene;
+    const { time, span, flightMost } = scene;
     const pose = writeBirds.pose || (writeBirds.pose = new Float32Array(POSE_FLOATS));
     const turnQ = writeBirds.turn || (writeBirds.turn = [0, 0, 0, 1]);
     const where = writeBirds.where || (writeBirds.where = [0, 0, 0]);
@@ -773,6 +806,15 @@ export function writeBirds(scene, flock, table, report = null) {
     let count = 0;
     for (let i = 0; i < flock.length; i += 1) {
         const s = flockBirdAt(flock[i], time, span, state);
+        // A great clear lifts the near birds' wings in succession. Keep the
+        // sampled pose underneath, so each resumes its own place in its walk.
+        const liftWings = scene.salute?.[i] ?? 0;
+        if (liftWings > 0) {
+            for (let j = 0; j < s.n; j += 1) s.weights[j * 2 + 1] *= 1 - liftWings;
+            s.weights[s.n * 2] = ROW.Stretch;
+            s.weights[s.n * 2 + 1] = liftWings;
+            s.n += 1;
+        }
         flamingoPose(s.weights, s.n, pose);
         // Its feet on the water: the lower foot stands on it.
         const lift = -lowestToe(pose) * s.size;
@@ -780,15 +822,15 @@ export function writeBirds(scene, flock, table, report = null) {
         where[1] = s.place[1] + lift;
         where[2] = s.place[2];
         placeBones(pose, headingTurn(s.heading, 0, turnQ), where, s.size, table, count * BIRD_FLOATS);
+        const wake = scene.waders?.[i];
+        if (wake) wake.set(where[0], where[2], 0.31 * i, scene.visible ? 1 : 0);
         report?.push({
             id: s.id, kind: 'flock', place: [...where], foot: s.place[1], size: s.size, heading: s.heading,
         });
         count += 1;
     }
     if (flightMost > 0) {
-        const plans = pinned
-            ? [flightPlan(pinned.k, view, flightMost, pinned.start)]
-            : flightsAround(time).map((k) => flightPlan(k, view, flightMost));
+        const plans = scene.plans ?? planFlights(scene);
         for (let p = 0; p < plans.length; p += 1) {
             const plan = plans[p];
             if (time < plan.start || time > plan.end) continue;

@@ -17,7 +17,7 @@
  *                            level's own)
  *   locks=<n>                before anything else, play n locks (the prominences they raise)
  *   clears=<n>               ...and n single-line clears among them (eruptions)
- *   event=lock|drop|clear|quad|twist|perfect|levelUp|b2b|gameOver|return   fire a gameplay
+ *   event=lock|drop|clear|quad|spin|twist|perfect|crown|levelUp|b2b|cascade|gameOver|return   fire a gameplay
  *                            event (clear takes lines=1..3: 2 sends shadow bands, 3 a wave
  *                            through the corona; b2b a halo CME; gameOver is third contact;
  *                            return a run's end and the next run 3.5 s later)...
@@ -81,6 +81,12 @@ function mountBoardOverlay(withHud) {
         'transform:translateX(-50%)', 'border:1px solid rgba(255,255,255,0.08)',
     ].join(';');
     card.append(board);
+    if (window.innerWidth <= window.innerHeight) {
+        Object.assign(card.style, {
+            top: '7.6%', height: '81.4%', width: '80%', transform: 'translateX(-50%)',
+        });
+        Object.assign(board.style, { height: '91%', width: '100%', bottom: 0 });
+    }
     root.append(card);
     if (withHud) {
         const hud = document.createElement('div');
@@ -91,6 +97,11 @@ function mountBoardOverlay(withHud) {
             'width:140px',
             'background:rgba(14,11,26,0.8)', 'border:1px solid rgba(150,110,255,0.25)', 'border-radius:10px',
         ].join(';');
+        if (window.innerWidth <= window.innerHeight) {
+            Object.assign(hud.style, {
+                top: '90.4%', left: '10%', height: '7%', width: '80%',
+            });
+        }
         root.append(hud);
     }
     document.body.appendChild(root);
@@ -150,12 +161,18 @@ export function create({
         falseColor: params.get('falseColor') === '1',
     });
     if (noPost) renderer.toneMapping = THREE.AgXToneMapping;
-    const overlay = params.get('board') === '1' ? mountBoardOverlay(params.get('statsHud') !== '0') : null;
+    let overlay = null;
 
     const pointer = { x: num(params, 'px'), y: num(params, 'py') };
     const iconPose = params.get('icon') === '1';
     const size = new THREE.Vector2(1, 1);
     const syncViewport = () => {
+        // Recreate the mock on resize so a rotation uses the portrait queue
+        // and bottom strip, then restores the landscape ledger.
+        if (params.get('board') === '1') {
+            overlay?.remove();
+            overlay = mountBoardOverlay(params.get('statsHud') !== '0');
+        }
         const aspect = window.innerWidth / Math.max(1, window.innerHeight);
         camera.aspect = aspect;
         camera.updateProjectionMatrix();
@@ -221,7 +238,13 @@ export function create({
             });
         } else if (eventName === 'clear') world.onClear({ rows: bottom(lines), lines });
         else if (eventName === 'quad') world.onClear({ rows: bottom(4), lines: 4 });
-        else if (eventName === 'twist') world.onClear({ rows: bottom(2), lines: 2, twist: true });
+        else if (eventName === 'spin') world.onSpin();
+        else if (eventName === 'cascade') world.onClear({ rows: bottom(lines), lines, cascade: 3 });
+        else if (eventName === 'crown') {
+            world.onClear({
+                rows: [], lines: 1, perfect: true, crown: true,
+            });
+        } else if (eventName === 'twist') world.onClear({ rows: bottom(2), lines: 2, twist: true });
         else if (eventName === 'perfect') world.onClear({ rows: bottom(4), lines: 4, perfect: true });
         else if (eventName === 'levelUp') world.levelUp(num(params, 'eventLevel', level + 1));
         else if (eventName === 'b2b') world.onClear({ rows: bottom(lines), lines, b2b: true });

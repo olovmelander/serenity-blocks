@@ -1,6 +1,6 @@
 /**
  * Solar Eclipse — the flamingos: the skeins that fly to roost low over the flooded salt flat as
- * totality darkens the sky, the flock wading far out in the mirror-still water, and the mirror's
+ * totality darkens the sky, the flock wading at two depths in the shallows, and the mirror's
  * image of both.
  *
  * Where every bird is and how it stands are solar-eclipse-flamingo-flight.js's (a pure function
@@ -13,12 +13,10 @@
  *
  * The light is the eclipse's: overhead the dark of the moon's shadow, all round the low band of
  * sunlit sky beyond it, brighter toward the shadow's near edge (u.umbraAz, to the right) and
- * doubled by the mirror from below. So the birds are silhouettes against the band, their pink
- * caught faintly on the side that faces its bright reach; far birds sink a little into the air
- * and the mist lying on the far water.
+ * doubled by the mirror from below. Nearby birds pick up coral light through the wings and
+ * a cool edge toward the sun. The distant flock fades into the mist on the water.
  *
- * A bird is small (a 1.55 m span at 120 m is ~25 px of a 1080-line frame; a wading bird 400 m
- * out ~8 px tall), so its neck, head, bill and legs would be a fraction of a pixel and break up
+ * At the far shore a bird's neck, head, bill and legs can fall below a pixel and break up
  * into sparkle. The vertex stage widens every thin part to at least a pixel (along its own
  * normal, by what it lacks of MIN_PX), and a tube widened so is let through by the share it
  * truly covers: a distant neck is a faint, steady line, never a flicker.
@@ -39,6 +37,7 @@ import {
     clamp,
     cos,
     cross,
+    dot,
     exp,
     float,
     floor,
@@ -59,10 +58,10 @@ import {
     vec4,
 } from 'three/tsl';
 import {
-    MIRROR, UMBRA, approach, wrapAngle,
+    MIRROR, UMBRA, approach, smooth01, wrapAngle,
 } from './solar-eclipse-core.js';
 import {
-    BIRD_FLOATS, ROWS_PER_BIRD, flamingoModel, flockBird, flockSpan, restView, writeBirds,
+    BIRD_FLOATS, ROWS_PER_BIRD, flamingoModel, flightSlot, flockBird, flockSpan, planFlights, restView, writeBirds,
 } from './solar-eclipse-flamingo-flight.js';
 
 /** The narrowest a thin part is drawn (pixels of the buffer). */
@@ -92,10 +91,10 @@ const HAZE_METRES = 4000;
 /** The mist that lies on the far water (solar-eclipse-sky.js), as much as stands in front. */
 const MIST = 0.32;
 /** The image in the water: how much of the bird the water returns; how much of it shows. */
-const REFLECT = 0.8;
-const REFLECT_ALPHA = 0.88;
+const REFLECT = 0.71;
+const REFLECT_ALPHA = 0.73;
 /** How far the water's swell sways the image (pixels) when it is not glass. */
-const WOBBLE_PX = 0.7;
+const WOBBLE_PX = 1.45;
 /** How fast the flock's centre follows a new layout (per second). */
 const FOLLOW = 0.8;
 
@@ -122,7 +121,7 @@ export function buildFlamingoGeometry() {
 function flamingoMaterial({ u, bones, mirrored }) {
     const material = new THREE.MeshBasicNodeMaterial({
         transparent: true,
-        depthWrite: !mirrored,
+        depthWrite: true,
         depthTest: true,
         side: mirrored ? THREE.BackSide : THREE.FrontSide,
         fog: false,
@@ -194,7 +193,15 @@ function flamingoMaterial({ u, bones, mirrored }) {
         const sky = u.mid.mul(TONE.mid).add(u.zenith.mul(TONE.zenith));
         const light = band.mul(facing.add(down.mul(TONE.water))).add(sky.mul(up))
             .add(u.haze.mul(u.daylight.mul(TONE.daylight)));
-        const lit = vPlumage.rgb.mul(light).toVar();
+        // The coral coverts transmit warm light from behind. Keep the bill
+        // and the black primaries dark. A narrow, cooler edge faces the eclipse.
+        const plumage = clamp(vPlumage.rgb, 0, 1).toVar();
+        const distToEye = length(vReal);
+        const close = float(1).sub(smoothstep(56, 165, distToEye)).toVar();
+        const rim = smoothstep(0.27, 0.92, dot(N, vec3(-0.74, 0.62, -0.26)));
+        const edge = vec3(1.0, 0.79, 0.8).mul(rim).mul(close.mul(0.9).add(0.32));
+        const bounce = vec3(0.72, 0.38, 0.56).mul(close).mul(up.mul(0.84).add(0.58));
+        const lit = plumage.mul(light.add(edge).add(bounce)).toVar();
 
         // The air between: far birds sink a little into the band of light behind them.
         const P = vReal;
@@ -246,14 +253,20 @@ export function createFlamingos({ u, tier }) {
         return mesh;
     });
     const flock = Array.from({ length: flockCount }, (_, i) => flockBird(i));
-    const span = { centre: 0, half: 0 };
+    const span = { centre: 0, half: 0, near: [] };
     const target = { centre: 0, half: 0 };
     let placed = false;
     let last = null;
     let pinned = null;
-    let birds = [];
     const scene = {
-        time: 0, view: null, span, flightMost, pinned: null,
+        plans: null,
+        time: 0,
+        view: null,
+        span,
+        flightMost,
+        pinned: null,
+        waders: u.tables.waders,
+        salute: new Float32Array(u.tables.waders.length),
     };
 
     return {
@@ -267,7 +280,12 @@ export function createFlamingos({ u, tier }) {
         },
         /** Every bird drawn this frame: { id, kind, place, size, heading } (the tests). */
         get birds() {
-            return birds;
+            const report = [];
+            if (scene.view) {
+                // A diagnostic read must not touch the live waders or their wakes.
+                writeBirds({ ...scene, waders: null }, flock, new Float32Array(table.length), report);
+            }
+            return report;
         },
         /**
          * Pin flight `k` (its identity: its line, lane and way) to leave at `start` and hold back
@@ -278,7 +296,13 @@ export function createFlamingos({ u, tier }) {
         },
         update(world) {
             const { time } = world;
-            const view = restView({ fov: world.fov(), aspect: world.aspect, pitch: world.pitch() });
+            const { aspect } = world;
+            const fov = world.fov();
+            const pitch = world.pitch();
+            const old = scene.view;
+            const changed = !old || aspect !== old.aspect || fov !== old.fov || pitch !== old.pitch;
+            const newSlot = flightSlot(time) !== flightSlot(scene.time);
+            const view = changed ? restView({ fov, aspect, pitch }) : old;
             const layout = world.layoutNow();
             flockSpan(view, layout, world.sunScreenX, target);
             // The flock follows a new layout over a moment (and at once in a capture or a seek).
@@ -286,19 +310,27 @@ export function createFlamingos({ u, tier }) {
             if (!placed || world.capture || !(dt >= 0 && dt < 1)) {
                 span.centre = target.centre;
                 span.half = target.half;
+                target.near.forEach((v, i) => { span.near[i] = v; });
                 placed = true;
             } else {
                 const k = approach(FOLLOW, dt);
                 span.centre += wrapAngle(target.centre - span.centre) * k;
                 span.half += (target.half - span.half) * k;
+                target.near.forEach((v, i) => { span.near[i] += wrapAngle(v - span.near[i]) * k; });
             }
             last = time;
+            for (let i = 0; i < scene.salute.length; i += 1) {
+                const age = time - world.saluteAt - i * 0.24;
+                scene.salute[i] = world.reduced ? 0 : smooth01(age / 0.82) * (1 - smooth01((age - 1.31) / 1.56));
+            }
             scene.time = time;
             scene.view = view;
-            scene.pinned = pinned;
-            const report = [];
-            const count = writeBirds(scene, flock, table, report);
-            birds = report;
+            if (changed || newSlot || pinned !== scene.pinned) {
+                scene.pinned = pinned;
+                scene.plans = planFlights(scene);
+            }
+            scene.visible = group.visible;
+            const count = writeBirds(scene, flock, table);
             for (let i = 0; i < count * ROWS_PER_BIRD; i += 1) {
                 rows[i].set(table[i * 4], table[i * 4 + 1], table[i * 4 + 2], table[i * 4 + 3]);
             }

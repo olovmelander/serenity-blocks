@@ -178,6 +178,26 @@
     --sp-wall-glow: rgb(132 180 228 / 26%);
 }
 
+/* Solar Eclipse picks up the light on the salt and the rose edge of the moon. */
+:where(body:has(#solar-eclipse-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffdaaa;
+    --sp-hue-rgb: 255, 218, 170;
+    --sp-wall: #ed829e;
+    --sp-wall-glow: rgb(255 104 143 / 25%);
+}
+
+/* Leave spare height above the portrait queue for the corona. */
+@media (max-aspect-ratio: 1/1) {
+    :where(body:has(#solar-eclipse-theme.active)) .single-player-stage[data-board='well']:not(:where(
+        .infinity-mode-active, [data-odyssey-board], [data-stillfall]
+    )) {
+        --sp-top: clamp(var(--sp-head), calc(var(--sp-vh) * 0.145),
+            calc(var(--sp-vh) - var(--sp-bottom) - var(--sp-column-h)));
+    }
+}
+
 /* Harvest brass at the lip of the well and a slate ledger like the distant fells. */
 :where(body:has(#grainfields-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-still-air], [data-danger], [data-stillfall]

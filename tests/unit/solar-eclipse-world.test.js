@@ -13,7 +13,7 @@ import {
 } from '../../src/themes/solar-eclipse/solar-eclipse-world.js';
 import {
     DEG, ERUPTION_SECONDS, HOUR_SECONDS, KIND, MIRROR, MOON, PALETTES, PROMINENCES, PROMINENCE_LIFE, WORLD,
-    limbAngleFor, highestCrest, paletteAt, RIDGE_SPAN, umbraAzAt,
+    limbAngleFor, highestCrest, paletteAt, umbraAzAt,
 } from '../../src/themes/solar-eclipse/solar-eclipse-core.js';
 import { STREAKS } from '../../src/themes/solar-eclipse/solar-eclipse-tsl.js';
 import { cardUnion, fallbackLayout } from '../../src/themes/solar-eclipse/solar-eclipse-composition.js';
@@ -112,11 +112,16 @@ describe('SolarEclipseWorld composition', () => {
         expect(centre.y).toBeLessThan(0.5);
     });
 
-    it('keeps the sun and its inner corona well above every range', () => {
-        const { world } = makeWorld('Low', { width: 1920, height: 1080 });
-        const lowest = world.sunPoint(0, -2, [0, 0, 0]);
-        const crest = highestCrest(world.ranges, -RIDGE_SPAN, RIDGE_SPAN);
-        expect(Math.asin(lowest[1])).toBeGreaterThan(crest);
+    it('keeps the inner corona above the crests along its entire sightline', () => {
+        // The tall volcano stands on the opposite side of the frame. Check
+        // every range in the arc underneath the crown, with room for sway.
+        for (const width of [1440, 1920, 2560]) {
+            const { world } = makeWorld('Low', { width, height: 1080 });
+            const lowest = world.sunPoint(0, -2, [0, 0, 0]);
+            const span = 2.5 * world.sunRadius();
+            const crest = highestCrest(world.ranges, world.sunAz - span, world.sunAz + span);
+            expect(Math.asin(lowest[1])).toBeGreaterThan(crest);
+        }
     });
 
     it('stands it above the card when a narrow screen leaves no room beside it', () => {
@@ -131,6 +136,19 @@ describe('SolarEclipseWorld composition', () => {
         expect(Math.abs(centre.x - 0.5)).toBeLessThan(0.02);
         expect(centre.y).toBeLessThan(card.y0);
         expect(centre.y).toBeGreaterThan(0);
+    });
+
+    it('keeps the whole moon in the gap over a phone queue as the camera moves', () => {
+        const { world, camera } = makeWorld('Low', { width: 390, height: 844 });
+        const layout = fallbackLayout(390, 844);
+        const top = 64 / 844;
+        Object.assign(layout.cards[0], { x0: 0.1, x1: 0.9, y0: top });
+        world.setLayout(layout, 390 / 844);
+        for (let t = 0; t < 180; t += 3) {
+            world.updateCamera(camera, { time: t, pointerY: t % 2 ? 1 : -1 });
+            expect(screenAt(world, 0, 1.05).y).toBeGreaterThan(0);
+            expect(screenAt(world, 0, -1.05).y).toBeLessThan(top);
+        }
     });
 
     it('draws the sun as a true circle on screen, even at the edge of a phone\'s wide frame', () => {
@@ -322,7 +340,9 @@ describe('SolarEclipseWorld: a clear', () => {
         expect(world.u.diamond.value.z).toBeGreaterThan(0.5);
         expect(world.u.daylight.value).toBeGreaterThan(0.3);
         expect(world.getPostState().exposure).toBeLessThan(1);
-        expect(world.getPostState().moon.matte).toBeLessThan(0.5);
+        // The rim lets in some glare but the black centre must survive the diamond.
+        expect(world.getPostState().moon.matte).toBeGreaterThan(0.7);
+        expect(world.getPostState().moon.matte).toBeLessThan(0.95);
         // The bead is on the limb, on the side the moon slid away from.
         const d = world.u.diamond.value;
         expect(Math.hypot(d.x, d.y)).toBeCloseTo(0.995, 3);
