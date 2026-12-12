@@ -1,5 +1,8 @@
 # Stellar Drift — the ringed giant
 
+See the [December 2026 visual audit and capture gallery](STELLAR_DRIFT_VISUAL_AUDIT_2026-12.md)
+for the current materials, event cues, solo board and icon.
+
 Implemented 2026-10-11 on `feature/stellar-drift-masterpiece`, with Three.js 0.186.1. A
 from-scratch rebuild: it replaces the earlier theme in full (the sphere-and-plane scene of
 `stellar-drift-atmosphere.js`, `-backdrop.js`, `-planets.js`, its event director

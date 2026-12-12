@@ -15,9 +15,9 @@ export const DEG = Math.PI / 180;
 export const GIANT = Object.freeze({
     radius: 1,
     /** Seconds the cloud flow takes to run one cross-fade cycle (two reads half a cycle apart). */
-    flowCycle: 150,
+    flowCycle: 106,
     /** Scale height of the limb's haze (radii). */
-    hazeHeight: 0.011,
+    hazeHeight: 0.014,
 });
 
 /**
@@ -67,7 +67,7 @@ export const CHIME_FRONT_GAP = 0.17;
 export const CHIME_LIVE = 7;
 /** Jets: a cleared row written round the giant as a streak of light on its own latitude. */
 export const JET_SLOTS = 12;
-export const JET_SPEED = 2.4;
+export const JET_SPEED = 1.85;
 export const JET_LIFE = 5.5;
 /**
  * Strikes on the cloud tops: a meteor's fireball, the shock it sends through the cloud, an ember,
@@ -383,15 +383,15 @@ export const PALETTES = Object.freeze([
         zoneB: L(0xe8c99a),
         beltA: L(0xb0633a),
         beltB: L(0x7a4630),
-        polar: L(0x8d7a66),
-        storm: L(0xcf4a2c),
+        polar: L(0x736577),
+        storm: L(0xd65b34),
         haze: L(0xffd9a6),
         night: L(0x1a2440),
         sun: [1.0, 0.93, 0.82],
-        ringIce: L(0xf2e6d2),
-        ringDust: L(0x9a7a5c),
-        gasA: L(0x16c9c2),
-        gasB: L(0x7a3cf0),
+        ringIce: L(0xfff3e5),
+        ringDust: L(0x98725e),
+        gasA: L(0x11ddd9),
+        gasB: L(0x9141ff),
         deep: [0.0016, 0.0026, 0.0072],
         starTint: [0.84, 0.92, 1.0],
         bolt: L(0xbfd4ff),
@@ -580,7 +580,9 @@ export function bandPlace(place) {
 export function sunDirection(place, out = [0, 0, 1]) {
     const turn = (place / PALETTE_COUNT) * TAU;
     const azimuth = (-86 + 26 * Math.cos(turn)) * DEG;
-    const elevation = (25 + 4 * Math.sin(turn)) * DEG;
+    // High summer exposes the ring shadow below the near arc. In winter it
+    // recedes toward the equator and the planet's shadow stretches over the ice.
+    const elevation = (26.5 + 6.5 * Math.sin(turn * 2 - 0.12)) * DEG;
     out[0] = Math.cos(elevation) * Math.sin(azimuth);
     out[1] = Math.sin(elevation);
     out[2] = Math.cos(elevation) * Math.cos(azimuth);
@@ -630,13 +632,13 @@ export function giantAnchors(aspect) {
             {
                 x: lerp(0.82, lerp(0.9, 0.875, wide), k),
                 y: lerp(0.925, lerp(0.14, 0.2, roomy), k),
-                radius: lerp(0.032, lerp(0.045, 0.072, roomy), k),
+                radius: lerp(0.032, lerp(0.051, 0.078, roomy), k),
                 depth: 0.5,
             },
             {
-                x: lerp(0.12, lerp(0.86, 0.9, wide), k),
+                x: lerp(0.12, lerp(0.86, 0.803 + wide * 0.04, roomy), k),
                 y: lerp(0.955, lerp(0.88, 0.84, roomy), k),
-                radius: lerp(0.012, lerp(0.016, 0.021, roomy), k),
+                radius: lerp(0.012, lerp(0.022, 0.035, roomy), k),
                 depth: 0.34,
             },
         ],

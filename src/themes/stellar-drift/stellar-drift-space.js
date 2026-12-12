@@ -37,6 +37,7 @@ import {
     atan,
     clamp,
     cos,
+    cross,
     dot,
     exp,
     float,
@@ -107,21 +108,21 @@ export const FLOW_SPAN = 0.62;
  * the giant's frame), tint (1 = the storm's own colour, negative = a pale oval)].
  */
 export const STORMS = Object.freeze([
-    [0.6, 21.5, 0.2, 0.105, 2.6, 0.0011, 1.0],
-    [2.5, -33.5, 0.062, 0.042, 2.2, -0.0016, -0.8],
-    [3.05, -34.5, 0.05, 0.036, 2.2, -0.0016, -0.7],
-    [3.5, -33.2, 0.056, 0.04, 2.2, -0.0016, -0.8],
-    [-1.4, 34.0, 0.07, 0.04, -2.0, 0.0019, -0.6],
+    [1.94, 20.5, 0.245, 0.126, 4.1, 0.0007, 1.0],
+    [3.99, 14.5, 0.174, 0.095, -3.8, 0.0007, 0.82],
+    [-0.12, 27, 0.21, 0.107, 3.9, 0.0007, 0.94],
+    [2.26, 34.0, 0.082, 0.053, -2.7, 0.0019, -0.85],
+    [2.62, 33.4, 0.052, 0.036, -2.9, 0.0019, -0.62],
     [-2.6, -22.5, 0.11, 0.06, -2.4, 0.0008, 0.7],
-    [1.9, 43.5, 0.05, 0.032, 2.0, -0.0013, 0.5],
-    [-0.4, -46, 0.06, 0.036, 2.2, 0.0015, -0.6],
+    [1.84, 44.5, 0.067, 0.044, 2.8, -0.0013, -0.74],
+    [0.61, -33, 0.15, 0.078, -3.1, 0.0015, -0.85],
 ]);
 
 /** Far stars: [cells across the sphere of directions, share of cells that hold one, size, gain]. */
 const STAR_LAYERS = Object.freeze([
-    [46.0, 0.34, 0.03, 7.0],
-    [120.0, 0.34, 0.028, 2.6],
-    [270.0, 0.3, 0.026, 1.2],
+    [46.0, 0.4, 0.031, 7.0],
+    [120.0, 0.41, 0.031, 3.65],
+    [270.0, 0.39, 0.03, 2.05],
 ]);
 
 /**
@@ -161,9 +162,13 @@ export function createSpace(u, tier) {
      * leave the bearing facing the camera and race apart round the system, behind the giant.
      * `S` is one of the two surges in flight.
      */
-    const surgeAt = (bearing, S) => {
-        const x = abs(wrapPi(bearing.sub(S.x))).sub(S.y).div(0.3);
-        return exp(x.mul(x).negate()).mul(S.z);
+    const surgeAt = (bearing, S, r) => {
+        // At five the two running lights split into raked secondaries,
+        // at eight the crown in the outer haze joins them.
+        const sweep = abs(wrapPi(bearing.sub(S.x))).sub(S.y);
+        const x = sweep.add(r.sub(1.7).mul(S.w).mul(0.72)).div(0.32);
+        const wake = x.add(1.62).mul(2.2);
+        return exp(x.mul(x).negate()).add(exp(wake.mul(wake).negate()).mul(smoothstep(0.25, 0.6, S.w))).mul(S.z);
     };
 
     /** One of the two shells in flight, at this frame's time: its shape and how bright it is. */
@@ -236,17 +241,18 @@ export function createSpace(u, tier) {
             const lod = clamp(log2(max(pxI.div(IM.w).mul(u.moonRustSize / TAU).div(sqrt(mu)), 1.0)), 0.0, 9.0);
             const map = texture(u.moonRustTex, st).level(lod).toVar();
             const E = vec3(N.z.negate(), 0.0, N.x).div(cl).toVar();
-            const North = vec3(E.y.mul(N.z).sub(E.z.mul(N.y)), E.z.mul(N.x).sub(E.x.mul(N.z)), E.x.mul(N.y).sub(E.y.mul(N.x)));
+            const North = cross(E, N);
             const slope = map.ba.mul(2.0).sub(1.0);
-            const Np = normalize(N.sub(E.mul(slope.x).add(North.mul(slope.y)).mul(0.8))).toVar();
-            const grey = mix(u.ringIce, vec3(0.8, 0.8, 0.8), 0.5);
-            const albedo = grey.mul(mix(float(0.62), float(1.0), mix(map.r, float(1.0), 0.45)).add(map.g.mul(0.12)));
+            const Np = normalize(N.sub(E.mul(slope.x).add(North.mul(slope.y)).mul(1.35))).toVar();
+            const grey = mix(u.ringIce, vec3(0.76, 0.85, 1.0), 0.64);
+            const albedo = grey.mul(map.r.mul(0.83).add(0.36).add(map.g.mul(0.28)));
             const m0 = max(dot(Np, S), 0.0);
             const day = smoothstep(-0.03, 0.07, dot(N, S));
             const diffuse = m0.mul(mix(float(1.0), pow(mu, 0.3), 0.4)).mul(day).mul(u.innerMoonLit);
             // So near the giant, its light is strong on the side that faces it.
             const shine = max(dot(Np, normalize(IM.xyz.negate())), 0.0).mul(0.14);
-            moonCol.assign(albedo.mul(sunLight.mul(diffuse).mul(1.08).add(u.shine.mul(shine)).add(u.night.mul(0.03))));
+            moonCol.assign(albedo.mul(sunLight.mul(diffuse).mul(1.08).add(u.shine.mul(shine)).add(u.night.mul(0.28))
+                .add(u.gasA.mul(0.025))));
         });
         /** 1 when the ray crosses the ring plane before it reaches the moon. */
         const ringFirst = step(0.0, tR).mul(step(tR, tI)).toVar();
@@ -260,12 +266,14 @@ export function createSpace(u, tier) {
             const skyLod = (freq) => clamp(log2(u.pixelAngle.mul(u.skyScale).mul(freq * u.fbmSize)), 0.0, 6.0);
             // The gas lives: its warp and its body drift at their own slow speeds and ways, so its
             // shapes form and melt over minutes (a frame to the next, nothing moves you could see).
-            const drift = u.time.mul(0.0008);
-            const n1 = u.fbmLod(s.mul(0.42).add(vec2(0.13, 0.71)).add(vec2(drift, drift.mul(-0.6))), skyLod(0.42)).toVar();
-            const sw = s.add(n1.rg.sub(0.5).mul(0.46)).toVar();
-            const n2 = u.fbmLod(sw.mul(1.05).add(vec2(0.57, 0.19)).add(vec2(drift.mul(-0.55), drift.mul(0.4))), skyLod(1.05)).toVar();
+            const drift = u.weather.x.mul(0.00118);
+            const n1 = u.fbmLod(s.mul(0.42).add(vec2(0.13, 0.71))
+                .add(vec2(drift, drift.mul(-0.6))), skyLod(0.42)).toVar();
+            const sw = s.add(n1.rg.sub(0.5).mul(0.37)).toVar();
+            const n2 = u.fbmLod(sw.mul(1.05).add(vec2(0.57, 0.19))
+                .add(vec2(drift.mul(-0.55), drift.mul(0.4))), skyLod(1.05)).toVar();
             const n3 = (tier.nebulaDetail > 0
-                ? u.fbmLod(sw.mul(3.1).add(n2.rg.mul(0.3)), skyLod(3.1))
+                ? u.fbmLod(s.mul(3.5).add(n2.rg.mul(0.34)).sub(drift.mul(1.7)), skyLod(4.0))
                 : vec4(n2.b, n2.a, n2.r, n2.g)).toVar();
 
             // The bank: a spine of gas from one anchor to the other, with a head at each end.
@@ -281,10 +289,11 @@ export function createSpace(u, tier) {
                 0.0,
                 1.3,
             ).toVar();
-            const cloud = smoothstep(0.3, 0.86, n1.r.mul(0.46).add(n2.g.mul(0.54))).toVar();
+            const cloud = smoothstep(0.31, 0.835, n1.r.mul(0.44).add(n2.g.mul(0.48)).add(n3.a.mul(0.08))).toVar();
             const dens = cloud.mul(body).toVar();
             const side = clamp(along.add(n1.b.sub(0.5).mul(0.9)), 0.0, 1.0);
-            const gas = mix(u.gasA, u.gasB, smoothstep(0.2, 0.8, side)).toVar();
+            const branch = smoothstep(0.22, 0.77, side.add(n2.b.sub(0.5).mul(0.64))).toVar();
+            const gas = mix(u.gasA, u.gasB, branch).toVar();
             // Thin bright threads where the fine field crosses its middle, dark lanes of dust.
             // (A tier without the fine field has no threads: a fold of the coarse one would
             // paint broad bright bands instead.)
@@ -292,16 +301,42 @@ export function createSpace(u, tier) {
             const thread = tier.nebulaDetail > 0
                 ? fold.mul(fold).mul(fold).mul(smoothstep(0.28, 0.7, n2.r))
                 : float(0.0);
-            const lane = smoothstep(0.46, 0.76, n2.b.mul(0.55).add(n3.r.mul(0.45))).mul(smoothstep(0.05, 0.45, dens));
+            // Opaque foreground dust and ionised edges move separately from
+            // the veil. The same field extinguishes the stars behind the cloud.
+            const dust = n2.b.mul(0.53).add(n3.r.mul(0.29)).add(n1.a.mul(0.18)).toVar();
+            const lane = smoothstep(0.46, 0.63, dust).mul(smoothstep(0.04, 0.42, dens)).toVar();
             const heart = dens.mul(dens).mul(dens);
             const fold2 = float(1.0).sub(abs(n2.a.mul(2.0).sub(1.0)));
             const wisp = fold2.mul(fold2).mul(smoothstep(0.2, 0.7, n1.g));
-            const glow = gas.mul(dens.mul(dens).mul(0.36).add(thread.mul(dens).mul(0.44)).add(wisp.mul(dens).mul(0.2)))
-                .add(mix(gas, vec3(1.0, 0.96, 0.9), 0.45).mul(heart.mul(0.5)));
+            const pulse = mix(u.weather.y, u.weather.z, branch).toVar();
+            const glow = gas.mul(dens.mul(dens).mul(0.49).add(thread.mul(dens).mul(0.36)).add(wisp.mul(dens).mul(0.16)))
+                .add(mix(gas, vec3(0.82, 0.94, 1.0), 0.36).mul(heart.mul(0.4)))
+                .mul(pulse.mul(0.8).add(0.66)).toVar();
+            if (tier.nebulaDetail > 0) {
+                If(body.greaterThan(0.08), () => {
+                    // Rake light across turbulent ridges at two scales. Preserve
+                    // the large dark cavities between sheets, even at full heat.
+                    const filaments = u.fbmLod(
+                        s.mul(13.0).add(n3.ba.mul(0.68)).add(n2.gr.mul(1.1)),
+                        skyLod(14.0),
+                    ).toVar();
+                    const edge = dust.add(filaments.r.sub(0.5).mul(0.21)).toVar();
+                    const lace = sdBell(edge.sub(0.453).div(0.058)).add(sdBell(edge.sub(0.49).div(0.026)).mul(0.36));
+                    const knots = smoothstep(0.38, 0.81, n3.g.mul(0.54).add(filaments.a.mul(0.46)));
+                    const hot = mix(vec3(0.24, 0.87, 1.0), vec3(0.98, 0.32, 0.69), branch);
+                    const crest = lace.mul(dens).mul(knots.mul(0.82).add(0.13)).mul(pulse.mul(0.5).add(0.58));
+                    const relief = clamp(filaments.g.mul(2.15).add(n3.b.mul(1.46)).sub(0.89), 0.09, 2.26);
+                    glow.mulAssign(mix(float(1.0), relief, smoothstep(0.08, 0.35, body)));
+                    const plumes = smoothstep(0.39, 0.72, n3.a.mul(0.49).add(filaments.g.mul(0.51)));
+                    glow.addAssign(mix(gas, hot, 0.54).mul(crest.mul(0.72).add(plumes.mul(dens).mul(0.18)))
+                        .mul(smoothstep(0.08, 0.28, body)));
+                });
+            }
             // A second, far fainter veil of the other gas fills the rest of the sky.
-            const veil = mix(u.gasB, u.gasA, n1.g).mul(smoothstep(0.35, 0.9, n1.a.mul(0.6).add(n2.a.mul(0.4)))).mul(0.016);
+            const veil = mix(u.gasB, u.gasA, n1.g)
+                .mul(smoothstep(0.35, 0.9, n1.a.mul(0.6).add(n2.a.mul(0.4)))).mul(0.016);
             const sky = u.deep.mul(s.y.mul(0.22).add(1.0))
-                .add(glow.mul(float(1.0).sub(lane.mul(0.86))).mul(tier.nebulaDetail > 0 ? 1.0 : 0.7))
+                .add(glow.mul(float(1.0).sub(lane.mul(0.97))).mul(tier.nebulaDetail > 0 ? 1.07 : 0.92))
                 .add(veil.mul(float(1.0).sub(lane.mul(0.6))))
                 .toVar();
 
@@ -312,9 +347,10 @@ export function createSpace(u, tier) {
             const across = dot(s.sub(bandMid), vec2(bandDir.y.negate(), bandDir.x)).toVar();
             const milky = exp(across.mul(across).mul(-34.0)).mul(n1.g.mul(0.9).add(0.25)).toVar();
             const riftAt = across.add(0.025);
-            const rift = smoothstep(0.42, 0.7, n2.b.mul(0.6).add(n1.a.mul(0.4))).mul(exp(riftAt.mul(riftAt).mul(-150.0)));
+            const rift = smoothstep(0.42, 0.7, n2.b.mul(0.6).add(n1.a.mul(0.4)))
+                .mul(exp(riftAt.mul(riftAt).mul(-150.0)));
             milky.mulAssign(float(1.0).sub(rift.mul(0.85)));
-            sky.addAssign(mix(u.starTint, vec3(1.0, 0.88, 0.74), 0.45).mul(milky.mul(0.02)));
+            sky.addAssign(mix(u.starTint, vec3(1.0, 0.88, 0.74), 0.45).mul(milky.mul(0.016)));
 
             // Far stars: one per cell of a lattice the sphere of directions cuts through.
             const pixel = u.pixelAngle;
@@ -330,9 +366,11 @@ export function createSpace(u, tier) {
                 const core = exp(d.mul(d).div(r.mul(r)).mul(-3.0)).mul(ratio.mul(ratio));
                 const m2 = h.z.mul(h.z);
                 const mag = m2.mul(m2).mul(h.z).mul(0.95).add(0.05);
-                const twinkle = sin(u.time.mul(h.y.mul(2.4).add(0.6)).add(h.x.mul(40.0))).mul(0.22).add(0.78);
-                const tint = mix(u.starTint, vec3(1.0, 0.82, 0.62), smoothstep(0.7, 1.0, h.y));
-                return tint.mul(core.mul(mag).mul(twinkle).mul(step(h.x, milky.mul(1.6).add(1.0).mul(chance))).mul(gain));
+                const twinkle = sin(u.weather.x.mul(h.y.mul(1.78).add(0.48)).add(h.x.mul(40.0))).mul(0.22).add(0.78);
+                const cool = u.starTint.mul(vec3(0.68, 0.83, 1.1));
+                const tint = mix(cool, vec3(1.0, 0.68, 0.36), smoothstep(0.56, 1.0, h.y));
+                return tint.mul(core.mul(mag).mul(twinkle)
+                    .mul(step(h.x, milky.mul(1.6).add(1.0).mul(chance))).mul(gain));
             };
             let stars = vec3(0.0);
             for (let i = 0; i < Math.min(tier.starLayers, STAR_LAYERS.length); i++) {
@@ -361,11 +399,12 @@ export function createSpace(u, tier) {
                         .add(exp(abs(gx).div(pxl.mul(0.55)).negate()).mul(exp(abs(gy).div(pxl.mul(8.0)).negate())))
                         .mul(smoothstep(0.72, 0.9, h.z).mul(0.45));
                     const tint = mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 0.8, 0.58), h.y);
-                    bright.assign(tint.mul(core.add(halo).add(spikes)).mul(mag));
+                    const scintillation = sin(u.weather.x.mul(0.63).add(h.z.mul(410.0))).mul(0.24).add(0.94);
+                    bright.assign(tint.mul(core.add(halo).add(spikes)).mul(mag).mul(scintillation));
                 });
                 stars = stars.add(bright);
             }
-            sky.addAssign(stars.mul(float(1.0).sub(dens.mul(0.6))));
+            sky.addAssign(stars.mul(max(float(0.09), float(1.0).sub(dens.mul(0.35)).sub(lane.mul(0.48)))));
 
             // In the nebula's head a cluster of young stars burns blue-white, and the gas round it
             // is lit pale by them: the picture's far focal point.
@@ -373,19 +412,32 @@ export function createSpace(u, tier) {
                 const toHead = s.sub(u.skyBank.xy.add(vec2(-0.03, 0.012))).toVar();
                 const near = dot(toHead, toHead).toVar();
                 If(near.lessThan(0.05), () => {
-                    sky.addAssign(mix(gas, vec3(0.86, 0.93, 1.0), 0.55).mul(dens.mul(exp(near.mul(-70.0))).mul(0.42)));
+                    sky.addAssign(mix(gas, vec3(0.86, 0.93, 1.0), 0.55).mul(exp(near.mul(-78.0)))
+                        .mul(dens.mul(0.48).add(0.053)).mul(u.weather.w.mul(1.2).add(0.65)));
+                    // A nursery of tiny blue suns, thinned where foreground dust
+                    // cuts through it. The five bright members anchor the cluster.
                     const sp = u.pixelAngle.mul(u.skyScale).mul(1.25);
+                    const cell = toHead.mul(91.0);
+                    const h = sdHash33(vec3(floor(cell).add(64.0), 81.0)).toVar();
+                    const inset = fract(cell).sub(h.xy.mul(0.64).add(0.18));
+                    const radius = max(sp.mul(58.0), 0.06);
+                    const pin = exp(dot(inset, inset).div(radius.mul(radius)).mul(-1.6));
+                    const group = exp(near.mul(-81.0)).mul(h.z.mul(h.z)).mul(float(1.0).sub(lane.mul(0.82)));
+                    sky.addAssign(vec3(0.56, 0.79, 1.0).mul(pin).mul(group).mul(1.55));
                     let cluster = float(0.0);
-                    for (const [ox, oy, b] of [[0, 0, 1], [0.034, 0.026, 0.55], [-0.028, 0.038, 0.4], [0.018, -0.032, 0.65], [-0.046, -0.012, 0.3]]) {
+                    for (const [ox, oy, b] of [
+                        [0, 0, 2.2], [0.034, 0.026, 0.55], [-0.028, 0.038, 0.4],
+                        [0.018, -0.032, 0.65], [-0.046, -0.012, 0.3],
+                    ]) {
                         const d = toHead.sub(vec2(ox, oy));
                         const dd = dot(d, d);
                         const spikes = exp(abs(d.y).div(sp.mul(0.6)).negate()).mul(exp(abs(d.x).div(0.018).negate()))
                             .add(exp(abs(d.x).div(sp.mul(0.6)).negate()).mul(exp(abs(d.y).div(0.018).negate())));
                         const star = exp(dd.div(sp.mul(sp)).negate()).mul(3.0);
                         const aura = exp(dd.div(0.0004).negate()).mul(0.1);
-                        cluster = cluster.add(star.add(aura).add(spikes.mul(0.3)).mul(b));
+                        cluster = cluster.add(star.add(aura).add(spikes.mul(b > 1 ? 0.58 : 0.16)).mul(b));
                     }
-                    sky.addAssign(vec3(0.76, 0.86, 1.0).mul(cluster));
+                    sky.addAssign(vec3(0.69, 0.86, 1.0).mul(cluster).mul(u.weather.w.mul(0.88).add(0.72)));
                 });
             }
 
@@ -397,23 +449,34 @@ export function createSpace(u, tier) {
                 const tailAlong = dot(v, dir).toVar();
                 const tailAcross = v.x.mul(dir.y).sub(v.y.mul(dir.x)).toVar();
                 const L = u.cometB.y;
-                If(tailAlong.greaterThan(-0.06).and(tailAlong.lessThan(L.mul(1.8))).and(abs(tailAcross).lessThan(L.mul(0.5))), () => {
+                If(tailAlong.greaterThan(-0.06).and(tailAlong.lessThan(L.mul(1.8)))
+                    .and(abs(tailAcross).lessThan(L.mul(0.5))), () => {
                     const a = max(tailAlong, 0.0).toVar();
                     const sheetPx = u.pixelAngle.mul(u.skyScale);
                     const curl = a.mul(a).mul(0.6);
                     const dx = tailAcross.sub(curl);
                     const dw = max(a.mul(0.17).add(0.003), sheetPx.mul(1.5));
-                    const dust = exp(dx.mul(dx).div(dw.mul(dw)).negate()).mul(exp(a.div(L.mul(0.5)).negate()))
+                    const dustTail = exp(dx.mul(dx).div(dw.mul(dw)).negate()).mul(exp(a.div(L.mul(0.5)).negate()))
                         .mul(smoothstep(-0.004, 0.025, tailAlong));
                     const iw = max(a.mul(0.028).add(0.0018), sheetPx.mul(1.2));
                     const ionCore = exp(tailAcross.mul(tailAcross).div(iw.mul(iw)).negate()).mul(exp(a.div(L).negate()))
                         .mul(smoothstep(-0.002, 0.04, tailAlong));
-                    const streak = u.fbmLod(vec2(tailAcross.mul(55.0).add(u.cometB.z), a.mul(2.5).sub(u.time.mul(0.12))), 1.0).r;
-                    const ion = ionCore.mul(streak.mul(1.4).add(0.3));
+                    const tailUV = vec2(tailAcross.mul(55.0).add(u.cometB.z), a.mul(2.5).sub(u.time.mul(0.12)));
+                    const streak = u.fbmLod(tailUV, 1.0).r;
+                    // The broad dust tail curls. A level comet also sheds a pair
+                    // of narrow blue ion filaments and a glint across the head.
+                    const split = abs(tailAcross.add(sin(a.mul(38.0).sub(u.weather.x)).mul(a).mul(0.014)))
+                        .sub(a.mul(0.064)).div(iw.mul(0.46));
+                    const forks = exp(split.mul(split).negate()).mul(exp(a.div(L).mul(-1.7)))
+                        .mul(smoothstep(0.0, 0.03, tailAlong)).mul(u.cometB.w);
+                    const ion = ionCore.mul(streak.mul(1.8).add(0.3)).add(forks.mul(0.68));
                     const r2 = dot(v, v);
                     const coma = exp(r2.div(0.00003).negate()).mul(2.2).add(exp(r2.div(0.0005).negate()).mul(0.3));
-                    const light = vec3(1.0, 0.9, 0.74).mul(dust.mul(0.42))
-                        .add(vec3(0.42, 0.7, 1.0).mul(ion.mul(0.5)))
+                    const glint = exp(abs(v.y).div(sheetPx).mul(-1.2)).mul(exp(abs(v.x).mul(-44.0)))
+                        .add(exp(abs(v.x).div(sheetPx).mul(-1.2)).mul(exp(abs(v.y).mul(-44.0))));
+                    const light = vec3(1.0, 0.8, 0.57).mul(dustTail.mul(0.62))
+                        .add(vec3(0.76, 0.92, 1.0).mul(glint).mul(u.cometB.w))
+                        .add(vec3(0.29, 0.75, 1.0).mul(ion.mul(0.91)))
                         .add(vec3(0.88, 0.97, 1.0).mul(coma));
                     sky.addAssign(light.mul(sunLight).mul(u.cometB.x).mul(float(1.0).sub(dens.mul(0.3))));
                 });
@@ -423,10 +486,31 @@ export function createSpace(u, tier) {
             // ring where it stands at the giant's limb (the giant's own edge cuts it, pixel by pixel).
             If(u.sunShow.y.greaterThan(0.002), () => {
                 const th = sqrt(max(float(2.0).mul(float(1.0).sub(dot(rd, S))), 0.0));
-                const disc = float(1.0).sub(smoothstep(float(SUN_RADIUS).sub(u.pixelAngle), u.pixelAngle.add(SUN_RADIUS), th));
+                const disc = float(1.0)
+                    .sub(smoothstep(float(SUN_RADIUS).sub(u.pixelAngle), u.pixelAngle.add(SUN_RADIUS), th));
                 const bead = disc.mul(40.0).add(exp(th.div(0.004).negate()).mul(3.0));
                 sky.addAssign(sunLight.mul(bead).mul(u.sunShow.y));
             });
+            // Cascades ionise successive folds in the nebula around the blue
+            // cluster. Successive waves feed the same decaying light reservoir.
+            If(u.drive.w.greaterThan(0.003), () => {
+                const d = s.sub(u.skyBank.xy.add(vec2(-0.03, 0.012))).toVar();
+                const dd = dot(d, d).toVar();
+                If(dd.lessThan(0.18), () => {
+                    const radius = sqrt(dd).toVar();
+                    const ray = atan(d.y, d.x).div(TAU);
+                    const theta = ray.mul(16).add(n3.a.mul(0.1));
+                    const rays = u.fbmLod(vec2(theta, radius.sub(u.weather.x.mul(0.072))), 1.8);
+                    const flare = smoothstep(0.47, 0.83, rays.x);
+                    const reach = exp(radius.mul(-11.0)).mul(flare.mul(1.2).add(0.12));
+                    const echo = sin(radius.mul(94.0).sub(u.weather.x.mul(4.0)).add(n3.a.mul(4.2))).mul(0.5).add(0.5);
+                    const crest = echo.mul(echo).mul(dens).mul(exp(dd.mul(-18.0)));
+                    const tint = mix(u.accent, vec3(0.65, 0.8, 1.0), 0.58);
+                    const fade = float(1.0).sub(smoothstep(0.05, 0.18, dd));
+                    sky.addAssign(tint.mul(reach.mul(2.4).add(crest.mul(0.82))).mul(u.drive.w).mul(fade));
+                });
+            });
+            sky.mulAssign(float(1.0).sub(u.sunShow.w.mul(0.46)));
             col.assign(sky);
 
             // ── The moons ───────────────────────────────────────────────────────
@@ -444,7 +528,7 @@ export function createSpace(u, tier) {
                 const reach = kind === 1 ? M.w.mul(1.16).add(mpx.mul(2.0)) : M.w.add(mpx.mul(2.0));
                 If(dm.lessThan(reach).and(b.lessThan(0.0)), () => {
                     // Its own turn, about its own axis (the world's +Y).
-                    const ang = u.time.mul(kind === 0 ? 0.0045 : 0.008).add(kind === 0 ? 2.2 : 0.6);
+                    const ang = u.weather.x.mul(kind === 0 ? 0.008 : 0.013).add(kind === 0 ? 2.2 : 0.6);
                     const cs = cos(ang).toVar();
                     const sn = sin(ang).toVar();
                     const turn = (v) => vec3(v.x.mul(cs).sub(v.z.mul(sn)), v.y, v.x.mul(sn).add(v.z.mul(cs)));
@@ -455,27 +539,31 @@ export function createSpace(u, tier) {
                         const Nb = turn(N).toVar();
                         const mu = max(dot(N, V), 0.05).toVar();
                         const cl = max(sqrt(max(float(1.0).sub(Nb.y.mul(Nb.y)), 0.0)), 1e-3).toVar();
-                        const st = vec2(atan(Nb.z, Nb.x).div(TAU).add(0.5), asin(clamp(Nb.y, -1.0, 1.0)).div(Math.PI).add(0.5));
+                        const longitude = atan(Nb.z, Nb.x).div(TAU).add(0.5);
+                        const st = vec2(longitude, asin(clamp(Nb.y, -1.0, 1.0)).div(Math.PI).add(0.5));
                         // Texels of the map that one pixel spans (wider across the slant of the limb).
                         const size = kind === 0 ? u.moonIceSize : u.moonRustSize;
                         const lod = clamp(log2(max(mpx.div(M.w).mul(size / TAU).div(sqrt(mu)), 1.0)), 0.0, 9.0);
                         const map = texture(kind === 0 ? u.moonIceTex : u.moonRustTex, st).level(lod).toVar();
                         // The relief: the map's slopes east and north tilt the normal.
                         const E = vec3(Nb.z.negate(), 0.0, Nb.x).div(cl).toVar();
-                        const North = vec3(E.y.mul(Nb.z).sub(E.z.mul(Nb.y)), E.z.mul(Nb.x).sub(E.x.mul(Nb.z)), E.x.mul(Nb.y).sub(E.y.mul(Nb.x)));
+                        const North = cross(E, Nb);
                         const slope = map.ba.mul(2.0).sub(1.0);
-                        const Np = normalize(Nb.sub(E.mul(slope.x).add(North.mul(slope.y)).mul(kind === 0 ? 0.55 : 0.7))).toVar();
+                        const Np = normalize(Nb.sub(E.mul(slope.x).add(North.mul(slope.y))
+                            .mul(kind === 0 ? 1.05 : 1.0))).toVar();
                         const albedo = vec3(0.0).toVar();
                         if (kind === 0) {
                             // Young ice: bright plains, blue-grey provinces, brown cracks and chaos.
-                            const dark = u.moonIce.mul(vec3(0.5, 0.64, 0.86));
-                            const stain = u.moonIce.mul(vec3(0.62, 0.42, 0.28));
-                            albedo.assign(mix(mix(dark, u.moonIce, map.r), stain, map.g));
+                            const dark = u.moonIce.mul(vec3(0.072, 0.24, 0.58));
+                            const stain = u.moonIce.mul(vec3(0.15, 0.31, 0.46));
+                            const frost = smoothstep(0.23, 0.95, map.r);
+                            albedo.assign(mix(mix(dark, u.moonIce, frost), stain, map.g.mul(0.93)));
                         } else {
                             // Old dust: ochre plains, dark basalt, white frost at the poles.
-                            const dark = u.moonRust.mul(vec3(0.3, 0.2, 0.17));
+                            const dark = u.moonRust.mul(vec3(0.26, 0.13, 0.16));
                             const frost = mix(vec3(0.94, 0.94, 0.96), u.moonIce, 0.25);
-                            albedo.assign(mix(mix(dark, u.moonRust.mul(1.06), map.r), frost, map.g));
+                            const rust = u.moonRust.mul(vec3(1.56, 1.05, 0.92));
+                            albedo.assign(mix(mix(dark, rust, smoothstep(0.15, 0.92, map.r)), frost, map.g));
                         }
                         const m0 = dot(Np, Sb).toVar();
                         const m0c = max(m0, 0.0);
@@ -483,14 +571,25 @@ export function createSpace(u, tier) {
                         const day = smoothstep(-0.03, 0.07, dot(Nb, Sb));
                         // Bright ice is lit almost flat to its limb (Lommel–Seeliger); dust darkens toward it.
                         const diffuse = kind === 0
-                            ? mix(m0c, m0c.mul(2.0).div(m0c.add(mu)), 0.55)
-                            : m0c.mul(mix(float(1.0), pow(mu, 0.3), 0.45));
+                            ? mix(m0c, m0c.mul(2.0).div(m0c.add(mu)), 0.21)
+                            : m0c.mul(pow(mu, 0.47));
                         // The giant's own light on the side that faces it, and the sky's on the rest.
                         const toGiant = turn(normalize(M.xyz.negate()));
                         const shine = max(dot(Np, toGiant), 0.0).mul(0.05);
-                        const light = sunLight.mul(diffuse.mul(day)).mul(1.08).add(u.shine.mul(shine)).add(u.night.mul(0.02));
+                        const light = sunLight.mul(diffuse.mul(day)).mul(1.08)
+                            .add(u.shine.mul(shine)).add(u.night.mul(0.02));
                         const surface = albedo.mul(light).toVar();
-                        if (kind === 1) {
+                        if (kind === 0) {
+                            // Blue ice transmits light along the fractures. The jets
+                            // pressurise the same faults before they vent at the pole.
+                            const edge = float(1.0).sub(mu);
+                            const cracks = smoothstep(0.45, 0.93, map.g);
+                            const frost = edge.mul(edge).mul(day.mul(0.54).add(0.075));
+                            const glint = pow(clamp(dot(Np, normalize(Sb.add(turn(V)).add(vec3(0.0001)))), 0, 1), 38);
+                            surface.addAssign(vec3(0.17, 0.67, 1.0).mul(frost.add(cracks.mul(u.plume).mul(1.2))))
+                                .addAssign(vec3(0.68, 0.9, 1.0).mul(glint.mul(day).mul(0.41)))
+                                .addAssign(albedo.mul(u.gasA).mul(0.048));
+                        } else {
                             // Its thin air veils the day side's limb.
                             const rim = float(1.0).sub(mu);
                             const airVeil = rim.mul(rim).mul(rim).mul(0.45).mul(smoothstep(-0.2, 0.3, dot(Nb, Sb)));
@@ -507,8 +606,10 @@ export function createSpace(u, tier) {
                         const facing = dot(T, Sb);
                         const lit = smoothstep(-0.3, 0.25, facing);
                         const forward = pow(max(dot(rd, S), 0.0), 4.0).mul(2.0).add(0.45);
-                        const hue = mix(mix(u.moonRust, vec3(1.0, 0.86, 0.72), 0.6), vec3(0.55, 0.72, 1.0), smoothstep(0.3, -0.15, facing).mul(0.6));
-                        col.addAssign(hue.mul(sunLight).mul(air.mul(lit).mul(forward).mul(0.55)));
+                        const colour = mix(u.moonRust, vec3(1.0, 0.86, 0.72), 0.6);
+                        const twilight = float(1.0).sub(smoothstep(-0.15, 0.3, facing));
+                        const hue = mix(colour, vec3(0.55, 0.72, 1.0), twilight.mul(0.6));
+                        col.addAssign(hue.mul(sunLight).mul(air.mul(lit).mul(forward).mul(1.26)));
                     }
                 });
             };
@@ -521,18 +622,33 @@ export function createSpace(u, tier) {
                 const oc = ro.sub(M.xyz).toVar();
                 const tca = dot(oc, rd).negate();
                 const near = oc.add(rd.mul(tca)).toVar(); // the ray's closest point, from the moon's centre
-                const up = dot(near, u.plumeDir).div(M.w).toVar();
-                const lateral = length(near.sub(u.plumeDir.mul(dot(near, u.plumeDir)))).div(M.w).toVar();
+                // The impact parameter is perpendicular to the ray. Project
+                // the axis there too, or the tilted vent misses its own cone.
+                const axis = normalize(u.plumeDir.sub(rd.mul(dot(rd, u.plumeDir)))).toVar();
+                const up = dot(near, axis).div(M.w).toVar();
+                const lateral = length(near.sub(axis.mul(dot(near, axis)))).div(M.w).toVar();
                 const rise = max(up.sub(0.75), 0.0).toVar();
-                const wide = rise.mul(0.34).add(0.2);
+                const wide = rise.mul(0.26).add(0.16);
                 const fan = exp(lateral.mul(lateral).div(wide.mul(wide)).negate());
                 // Fine separate jets across the fan.
-                const strands = sin(lateral.mul(26.0).div(wide.add(0.3)).add(M.x.mul(3.0))).mul(0.5).add(0.5);
-                const fall = exp(rise.mul(-0.62)).mul(smoothstep(0.75, 1.02, up));
+                const strands = float(0.0).toVar();
+                If(fan.greaterThan(0.01).and(up.greaterThan(0.9)).and(up.lessThan(7.0)), () => {
+                    // Shearing jets carry clumps of reflective dust. Sample
+                    // across the signed width of the plume, never mirror it.
+                    const crossJet = dot(near, u.camRight).div(M.w).div(wide);
+                    const vapour = u.fbmLod(vec2(crossJet.mul(1.6), rise.mul(0.45).sub(u.weather.x.mul(0.29))), 1.4);
+                    const stroke = crossJet.mul(13.0).add(vapour.r.mul(3.4))
+                        .add(sin(rise.mul(4.0).sub(u.weather.x)).mul(0.47));
+                    strands.assign(pow(cos(stroke).mul(0.5).add(0.5), 3.0).mul(vapour.g.mul(1.6).add(0.18)));
+                });
+                const geyser = smoothstep(0.3, 0.96, u.plume);
+                const fall = exp(rise.mul(-0.96)).mul(smoothstep(0.91, 1.04, up));
                 const fwd = sdPhase(dot(rd, S), float(0.6)).mul(0.5).add(0.5);
-                col.addAssign(u.moonIce.mul(sunLight).mul(fan.mul(fall).mul(strands.mul(0.55).add(0.45)))
-                    .mul(fwd).mul(u.plume)
-                    .mul(0.3)
+                col.addAssign(mix(u.moonIce, vec3(0.26, 0.74, 1.0), geyser).mul(sunLight)
+                    .mul(fan.mul(fall).mul(strands.mul(0.91).add(0.21)))
+                    .mul(fwd)
+                    .mul(u.plume)
+                    .mul(geyser.mul(1.26).add(0.28))
                     .mul(step(0.0, tca)));
             });
         });
@@ -545,13 +661,14 @@ export function createSpace(u, tier) {
             // Is this point of the plane in the giant's shadow?
             const along = dot(hit, S).negate().toVar();
             const away = sqrt(max(dot(hit, hit).sub(along.mul(along)), 0.0)).toVar();
-            const pen = along.mul(0.012).add(0.008);
-            const shade = mix(float(1.0), smoothstep(float(1.0).sub(pen), float(1.0).add(pen), away), step(0.0, along)).toVar();
+            const pen = max(along, 0.0).mul(SUN_RADIUS).add(u.pixelAngle.mul(tR));
+            const shade = mix(float(1.0), smoothstep(float(1.0).sub(pen), float(1.0).add(pen), away), step(0.0, along))
+                .toVar();
             // The inner moon's shadow, when it falls on the rings.
             const toMR = IM.xyz.sub(hit);
             const alongMR = dot(toMR, S).toVar();
             const offMR = sqrt(max(dot(toMR, toMR).sub(alongMR.mul(alongMR)), 0.0));
-            const penMR = alongMR.mul(0.006).add(u.pixelAngle.mul(tR).mul(1.5));
+            const penMR = max(alongMR, 0.0).mul(SUN_RADIUS).add(u.pixelAngle.mul(tR).mul(1.5));
             shade.mulAssign(mix(float(1.0), smoothstep(IM.w.sub(penMR), IM.w.add(penMR), offMR), step(0.0, alongMR)));
             // The last light through the giant's air, along the shadow's edge.
             const ember = sdBell(away.sub(1.0).div(pen.mul(2.2))).mul(step(0.0, along));
@@ -575,25 +692,41 @@ export function createSpace(u, tier) {
                 // Spokes: faint radial smudges that ride round with the giant's field.
                 const spoke = u.fbmLod(vec2(theta.div(TAU).mul(5.0).add(u.spin.mul(0.16)), rr.mul(0.7)), 2.0);
                 const smudge = smoothstep(0.52, 0.8, spoke.r).mul(smoothstep(1.55, 1.7, rr))
-                    .mul(float(1.0).sub(smoothstep(1.86, 1.95, rr))).mul(u.ringGlow.y);
-                const grain = u.fbmLod(vec2(theta.div(TAU).mul(24.0).sub(u.time.mul(0.004)), rr.mul(9.0)), 1.0).g;
+                    .mul(float(1.0).sub(smoothstep(1.86, 1.95, rr))).mul(u.ringGlow.y.add(u.weather.y.mul(0.44)));
+                const rake = theta.div(TAU).mul(24.0).sub(u.weather.x.mul(0.004));
+                const grain = u.fbmLod(vec2(rake, rr.mul(9.0)), 1.0).g.toVar();
                 // Each part of the rings has its own cast: the thin inner ring greyer, the broad one
                 // warm, the outer ring cooler.
-                const inner = mix(vec3(0.84, 0.84, 0.86), vec3(1.04, 0.99, 0.92), smoothstep(RINGS.cInner, RINGS.bInner, rr));
-                const cast = mix(inner, vec3(0.94, 0.96, 1.0), smoothstep(RINGS.bOuter, RINGS.aInner, rr));
+                const dustMix = smoothstep(RINGS.cInner, RINGS.bInner, rr);
+                const inner = mix(vec3(0.58, 0.7, 1.0), vec3(1.12, 0.94, 0.83), dustMix);
+                const cast = mix(inner, vec3(0.65, 0.84, 1.15), smoothstep(RINGS.bOuter, RINGS.aInner, rr));
                 const ice = mix(u.ringDust, u.ringIce, prof.y).mul(cast)
-                    .mul(prof.z.mul(0.66).add(0.48))
-                    .mul(grain.mul(0.16).add(0.92))
+                    .mul(prof.z.mul(1.16).add(0.23))
+                    .mul(grain.mul(0.29).add(0.855))
                     .mul(float(1.0).sub(smudge.mul(0.3)));
                 // Lit from the face the camera does not see (an eclipse puts the sun below the rings),
                 // light comes through: the thin rings glow and the thick ones stand dark.
                 const unlit = step(S.y.mul(V.y), 0.0);
                 const through = refl.mul(exp(tau.mul(-1.15))).mul(1.6);
-                const lit = sunLight.mul(mix(refl, through, unlit)).mul(phase).mul(shade).mul(1.55);
+                const lit = sunLight.mul(mix(refl, through, unlit)).mul(phase).mul(shade).mul(1.48);
                 // In the shadow the rings keep the giant's own light and the sky's.
-                const dim = u.shine.mul(0.02).add(u.night.mul(0.035)).mul(float(1.0).sub(exp(tau.mul(-2.0))));
+                // Warm reflected light falls away from the globe. Out in the
+                // umbra the outer ice picks up the blue of the nebula instead.
+                const dim = u.shine.mul(0.083).div(rr.mul(rr)).add(u.gasA.mul(0.016)).add(u.gasB.mul(0.018))
+                    .mul(float(1.0).sub(exp(tau.mul(-2.0))));
                 ringCol.assign(ice.mul(lit.add(dim))
-                    .add(u.haze.mul(vec3(1.0, 0.42, 0.18)).mul(ember).mul(refl).mul(0.5)));
+                    .add(u.haze.mul(vec3(1.0, 0.42, 0.18)).mul(ember).mul(refl).mul(0.78)));
+                const rimIce = sdBell(rr.sub(RINGS.bOuter - 0.018).div(0.008))
+                    .add(sdBell(rr.sub(RINGS.aInner + 0.018).div(0.006)));
+                ringCol.addAssign(sunLight.mul(rimIce).mul(shade).mul(0.76));
+                if (tier.cloudDetail >= 2) {
+                    // A procession of glints on exposed ice facets. The narrow
+                    // glints run along the grain and die in the planet's shadow.
+                    const glints = smoothstep(0.68, 0.85, grain).mul(smoothstep(0.44, 0.8, prof.z));
+                    const sweep = sin(theta.mul(3.0).sub(u.weather.x.mul(0.17)).add(rr.mul(2.0)));
+                    const frost = glints.mul(smoothstep(0.25, 1.0, sweep)).mul(shade).mul(prof.y);
+                    ringCol.addAssign(vec3(0.64, 0.89, 1.0).mul(frost).mul(u.ringGlow.x.add(1.0)));
+                }
                 ringA.assign(float(1.0).sub(exp(tau.div(muV).negate())));
 
                 // What carries light in the rings is their ice: gaps stay dark under any event.
@@ -628,20 +761,22 @@ export function createSpace(u, tier) {
                     const wave = cos(x.mul(2.2)).mul(envelope).mul(exp(age.mul(-0.75))).mul(born)
                         .toVar();
                     crowd.addAssign(wave.mul(0.5));
-                    const crest = max(wave, 0.0).mul(grooves).mul(exp(age.mul(-1.5))).mul(0.5);
+                    const crest = max(wave, 0.0).mul(grooves).mul(exp(age.mul(-1.5))).mul(1.04);
                     // The impact: a white-hot point, and the ringlet it falls on lit along its orbit
                     // both ways (the unwound frame above carries that light round at its own pace):
                     // an arc that lies along the rings' own grain, never a hoop across it.
                     const r0 = length(A.xy).toVar();
-                    const flash = exp(d.mul(d).div(age.mul(0.012).add(0.0005)).negate()).mul(exp(age.mul(-5.0))).mul(4.5);
-                    const dr = length(q).sub(r0).div(age.mul(0.003).add(0.0035));
+                    const flash = exp(d.mul(d).div(age.mul(0.012).add(0.0005)).negate())
+                        .mul(exp(age.mul(-5.0))).mul(4.5);
+                    const dr = rr.sub(r0).div(age.mul(0.003).add(0.0058));
                     const arcLen = atan(A.x.mul(q.y).sub(A.y.mul(q.x)), dot(A.xy, q)).mul(r0);
                     const glint = exp(dr.mul(dr).negate()).mul(exp(abs(arcLen).div(age.mul(0.6).add(0.04)).negate()))
                         .mul(exp(age.mul(-0.9))).mul(smoothstep(0.0, 0.04, age))
                         .mul(3.0);
                     // What the lock leaves in the ice: a stain of its colour, drawn out into an
                     // arc by the shear and fading over a quarter of a minute.
-                    const stain = exp(d.mul(d).mul(-170.0)).mul(exp(age.mul(-0.12))).mul(smoothstep(0.0, 0.5, age)).mul(1.1);
+                    const stain = exp(d.mul(d).mul(-170.0)).mul(exp(age.mul(-0.12)))
+                        .mul(smoothstep(0.0, 0.5, age)).mul(1.1);
                     ringGlow.addAssign(C.rgb.mul(crest.add(stain.mul(grooves).mul(born)))
                         .add(mix(C.rgb, vec3(1.0), 0.6).mul(flash.add(glint).mul(born))));
                 });
@@ -652,8 +787,11 @@ export function createSpace(u, tier) {
                 }, ({ ch }) => {
                     const A = row(EVENT_ROWS.chime, ch, 0);
                     const C = row(EVENT_ROWS.chime, ch, 1);
-                    const since = u.time.sub(A.x).sub(rr.sub(RINGS.cInner).div(RINGS.aOuter - RINGS.cInner).mul(CHIME_TRAVEL))
-                        .toVar();
+                    // A cascade answers from the outer edge, in sweeping segments.
+                    const radius = rr.sub(RINGS.cInner).div(RINGS.aOuter - RINGS.cInner);
+                    const echo = step(0.5, C.w).toVar();
+                    const transit = mix(radius, float(1.0).sub(radius), echo).mul(CHIME_TRAVEL);
+                    const since = u.time.sub(A.x).sub(transit).toVar();
                     let fronts = float(0.0);
                     let lead = float(0.0);
                     for (let k = 0; k < 4; k++) {
@@ -675,8 +813,18 @@ export function createSpace(u, tier) {
                     const spiralEdge = sdBell(arm.sub(0.535).div(0.022)).mul(spiralEnv);
                     const isSpiral = step(0.5, A.w);
                     crowd.addAssign(fronts.mul(0.45).add(spiral.mul(0.2)).mul(A.y));
-                    const light = mix(fronts.mul(1.3).add(after), spiral, isSpiral);
-                    ringGlow.addAssign(C.rgb.mul(light).mul(grooves).add(vec3(1.0).mul(mix(lead, spiralEdge, isSpiral)).mul(1.2))
+                    const ripple = sin(theta.mul(C.w.add(4.0)).sub(age.mul(3.7)).add(rr.mul(10.0)));
+                    const scallop = mix(float(1.0), ripple.mul(0.79).add(1.25), echo);
+                    const light = mix(fronts.mul(1.63).add(after).mul(scallop), spiral, isSpiral).toVar();
+                    // A broken chain releases one long, diffuse sweep. It
+                    // travels at half speed, leaving a fading train of ice.
+                    If(C.w.lessThan(-0.5), () => {
+                        const wave = age.mul(0.5).sub(transit);
+                        const release = sdBell(wave.div(0.28)).mul(smoothstep(0.0, 0.42, age));
+                        light.assign(release.mul(1.42));
+                    });
+                    ringGlow.addAssign(C.rgb.mul(light).mul(grooves)
+                        .add(vec3(1.0).mul(mix(lead, spiralEdge, isSpiral)).mul(1.2).mul(step(-0.5, C.w)))
                         .mul(A.y));
                 });
 
@@ -688,8 +836,8 @@ export function createSpace(u, tier) {
                 // A milestone of the chain: two arcs of its light race round the rings, leaving a
                 // wake that lights the ringlets as it passes.
                 If(u.surge.z.add(u.surgeB.z).greaterThan(0.002), () => {
-                    const surged = surgeAt(theta, u.surge).toVar();
-                    const surgedB = surgeAt(theta, u.surgeB).toVar();
+                    const surged = surgeAt(theta, u.surge, rr).toVar();
+                    const surgedB = surgeAt(theta, u.surgeB, rr).toVar();
                     ringGlow.addAssign(u.surgeTint.mul(surged).mul(u.surge.w.mul(0.8).add(1.6))
                         .add(u.surgeTintB.mul(surgedB).mul(u.surgeB.w.mul(0.8).add(1.6)))
                         .mul(grooves));
@@ -716,16 +864,19 @@ export function createSpace(u, tier) {
                     const env = u.strand.y;
                     // Never thinner than a pixel and a half across the plane.
                     const w = max(u.pixelAngle.mul(tR).div(muV).mul(0.75), 0.0028);
-                    const wob = sin(theta.mul(11.0).add(strandAge.mul(1.6)).add(u.strand.z)).mul(0.0045);
+                    const wob = sin(theta.mul(13.0).add(strandAge.mul(2.2)).add(u.strand.z)).mul(0.023);
                     const a = rr.sub(RINGS.strand).sub(wob).div(w);
                     const b = rr.sub(RINGS.strand).add(wob).div(w);
-                    const braid = exp(a.mul(a).negate()).add(exp(b.mul(b).negate()));
-                    const sheathX = rr.sub(RINGS.strand).div(0.022);
+                    const silk = exp(a.mul(a).negate()).toVar();
+                    const fire = exp(b.mul(b).negate()).toVar();
+                    const sheathX = rr.sub(RINGS.strand).div(0.032);
                     const sheath = exp(sheathX.mul(sheathX).negate()).mul(0.22);
                     const knotWave = sin(theta.mul(6.0).sub(strandAge.mul(2.6)).add(u.strand.z)).mul(0.5).add(0.5);
                     const k2 = knotWave.mul(knotWave);
-                    const knots = k2.mul(k2).mul(k2).mul(2.6).add(0.4);
-                    ringGlow.addAssign(u.strandTint.mul(braid.mul(knots).add(sheath)).mul(env).mul(1.6));
+                    const knots = k2.mul(k2).mul(k2).mul(3.1).add(0.62);
+                    ringGlow.addAssign(u.strandTint.mul(silk.mul(knots).add(sheath))
+                        .add(vec3(1.0, 0.57, 0.2).mul(fire).mul(k2.add(0.48)))
+                        .mul(env).mul(3.1));
                 });
             }).Else(() => {
                 // The haze of ice beyond the rings: seen only by the light it throws forward.
@@ -739,6 +890,19 @@ export function createSpace(u, tier) {
                 ringA.assign(float(1.0).sub(exp(column.mul(-0.5))));
                 // (Faint: this haze covers much of the sky, and a lift there veils the whole frame.)
                 ringGlow.assign(u.accent.mul(u.ringGlow.x).mul(ringA).mul(0.012));
+                // The second milestone lifts luminous ridges of ice clear of
+                // the outer ring. Both overtaking waves can be in flight.
+                If(max(u.surge.w, u.surgeB.w).greaterThan(0.26).and(rr.lessThan(3.63)), () => {
+                    const fan = (wave, tint) => {
+                        const r = rr.sub(RINGS.to);
+                        const arc = abs(wrapPi(theta.sub(wave.x))).sub(wave.y.mul(0.81)).add(r.mul(0.7));
+                        const spokes = sin(arc.mul(31.0).add(r.mul(4.0))).mul(0.5).add(0.5);
+                        const spray = pow(spokes, 5.0).mul(1.25).add(0.38).mul(sdBell(arc.div(0.53)));
+                        return tint.mul(spray).mul(smoothstep(0.26, 0.59, wave.w)).mul(wave.z);
+                    };
+                    const fade = smoothstep(RINGS.to, 2.5, rr).mul(float(1.0).sub(smoothstep(2.56, 3.63, rr)));
+                    ringGlow.addAssign(fan(u.surge, u.surgeTint).add(fan(u.surgeB, u.surgeTintB)).mul(fade));
+                });
                 // A chain's crown: the haze lights in the chain's colour, and soft waves of it, torn
                 // by the haze's own clumps, roll out through it past the camera.
                 If(u.halo.y.greaterThan(0.003), () => {
@@ -753,7 +917,10 @@ export function createSpace(u, tier) {
                         waves = waves.add(exp(x.mul(x).negate()).mul(step(0.0, since)).mul(1.0 - k * 0.22));
                     }
                     const torn = smoothstep(0.25, 0.75, tear.r.mul(0.7).add(tear.g.mul(0.3)));
-                    ringGlow.addAssign(u.haloTint.mul(span).mul(waves.mul(torn.mul(0.8).add(0.2)).mul(2.1).add(0.12)).mul(env)
+                    const threads = sdBell(tear.b.sub(0.5).div(0.09)).mul(waves);
+                    const crest = waves.mul(torn.mul(0.8).add(0.2)).mul(1.86).add(0.1);
+                    const foam = mix(u.haloTint, vec3(0.62, 0.8, 1.0), 0.74);
+                    ringGlow.addAssign(u.haloTint.mul(crest).add(foam.mul(threads)).mul(span).mul(env)
                         .mul(ringA.mul(0.7).add(0.1)));
                 });
             });
@@ -784,6 +951,8 @@ export function createSpace(u, tier) {
             const pale = float(0.0).toVar();
             const collar = float(0.0).toVar();
             const churn = float(0.0).toVar();
+            const wall = float(0.0).toVar();
+            const vortex = float(0.0).toVar();
             if (stormCount > 0) {
                 Loop({
                     start: int(0), end: int(stormCount), type: 'int', condition: '<', name: 'st',
@@ -804,7 +973,14 @@ export function createSpace(u, tier) {
                         const ry = dx.mul(sn).add(dy.mul(cs));
                         lon.addAssign(rx.sub(dx).mul(A.z).div(max(cosLat, 0.2)));
                         lat.addAssign(ry.sub(dy).mul(A.w));
-                        const heart = exp(r2.mul(-1.5));
+                        // The fast inner eye shears against slower outer streamers. Shape
+                        // the wall in the storm frame before wind distorts the cloud lookup.
+                        const radius = sqrt(r2).toVar();
+                        const heart = exp(r2.mul(-1.18));
+                        const phase = atan(ry, rx).mul(2.0).add(radius.mul(6.2)).sub(u.flow.mul(9.0).mul(C.x));
+                        const curl = sin(phase).mul(0.5).add(0.5);
+                        wall.addAssign(sdBell(radius.sub(0.97).div(0.19)).mul(curl.mul(0.58).add(0.42)));
+                        vortex.addAssign(heart.mul(curl.mul(curl).sub(0.48)).sub(exp(r2.mul(-42.0)).mul(0.75)));
                         tint.addAssign(heart.mul(max(C.z, 0.0)));
                         pale.addAssign(heart.mul(max(C.z.negate(), 0.0)));
                         const edge = sqrt(r2).sub(1.3);
@@ -819,7 +995,7 @@ export function createSpace(u, tier) {
             const cycloneLight = float(0.0).toVar();
             const cyAge = u.time.sub(u.cyclone.z).toVar();
             If(cyAge.greaterThan(0.0).and(u.cyclone.w.greaterThan(0.004)), () => {
-                const size = 0.15;
+                const size = 0.207;
                 const dx = wrapPi(lon0.sub(u.cyclone.x)).mul(cosLat).div(size).toVar();
                 const dy = lat0.sub(u.cyclone.y).div(size).toVar();
                 const r2 = dx.mul(dx).add(dy.mul(dy)).toVar();
@@ -827,7 +1003,8 @@ export function createSpace(u, tier) {
                     const env = u.cyclone.w.toVar();
                     // Tapered to nothing before the edge of the test, or the bands would step there.
                     const fall = exp(r2.mul(-0.55)).mul(float(1.0).sub(smoothstep(5.0, 10.0, r2))).toVar();
-                    const ang = u.cycloneTint.w.mul(smoothstep(0.0, 3.0, cyAge).mul(5.5).add(1.0)).mul(env).mul(fall).toVar();
+                    const ang = u.cycloneTint.w.mul(smoothstep(0.0, 3.0, cyAge).mul(5.5).add(1.0))
+                        .mul(env).mul(fall).toVar();
                     const cs = cos(ang);
                     const sn = sin(ang);
                     const rx = dx.mul(cs).sub(dy.mul(sn));
@@ -836,12 +1013,13 @@ export function createSpace(u, tier) {
                     lat.addAssign(ry.sub(dy).mul(size));
                     churn.addAssign(fall.mul(env));
                     // The arms follow the cloud's own spiral: a feature at angle φ is carried to φ − ang.
-                    const armPhase = atan(dy, dx).add(ang).mul(2.0).sub(u.cycloneTint.w.mul(cyAge).mul(0.5));
+                    const armPhase = atan(dy, dx).add(ang).mul(2.0)
+                        .sub(u.cycloneTint.w.mul(sqrt(r2).mul(5.2).add(cyAge.mul(0.79))));
                     const armWave = cos(armPhase).mul(0.5).add(0.5);
                     const arms = armWave.mul(armWave).mul(armWave).mul(armWave);
                     const band = exp(r2.mul(-0.32)).mul(float(1.0).sub(exp(r2.mul(-4.0))));
                     const eye = exp(r2.mul(-26.0));
-                    cycloneLight.assign(arms.mul(arms).mul(band).add(eye.mul(0.9)).mul(env));
+                    cycloneLight.assign(arms.mul(band).add(eye.mul(1.3)).mul(env));
                     collar.addAssign(exp(r2.mul(-0.3)).mul(env).mul(0.25));
                 });
             });
@@ -890,7 +1068,9 @@ export function createSpace(u, tier) {
             nC.mulAssign(gain);
 
             // Bent latitude → the band's colour. Each band takes the next palette at its own moment.
-            const bend = nA.r.mul(0.09).add(nB.g.mul(0.06)).mul(shear).add(nC.b.mul(0.026).mul(shear.mul(0.6).add(0.4)));
+            const bend = nA.r.mul(0.152).add(nB.g.mul(0.108)).mul(shear)
+                .add(nC.b.mul(0.041).mul(shear.mul(0.6).add(0.4)))
+                .toVar();
             const latB = clamp(lat.add(bend).div(Math.PI).add(0.5), 0.003, 0.997).toVar();
             const when = clamp(meta.a.mul(0.6).add(nA.g.mul(0.14)).add(0.03), 0.0, 0.66);
             const stagger = smoothstep(when, when.add(0.34), fract(u.bandPlace));
@@ -901,14 +1081,25 @@ export function createSpace(u, tier) {
             const thin = smoothstep(0.7, 2.2, arc.mul(u.bandSize / Math.PI).mul(float(1.0).div(sqrt(mu))));
             const band = mix(sharp, texture(u.bandFarTex, vec2(latB, bandV)).level(0), thin).toVar();
 
-            const mottle = nB.b.mul(0.7).add(nC.r.mul(0.8)).mul(churn.mul(1.4).add(1.0)).toVar();
-            const albedo = band.rgb.mul(float(1.0).add(mottle.mul(band.a.mul(0.6).add(0.5)))).toVar();
+            const mottle = nB.b.mul(0.91).add(nC.r.mul(1.05)).mul(churn.mul(1.4).add(1.0)).toVar();
+            const albedo = band.rgb.mul(max(float(0.18), mottle.mul(band.a.mul(0.56).add(0.72)).add(1.0))).toVar();
             // High white cloud in the zones, torn by the fine field.
             const wisp = smoothstep(0.1, 0.42, nC.g.add(nB.a.mul(0.6))).mul(float(1.0).sub(band.a)).mul(0.22);
             albedo.assign(mix(albedo, band.rgb.mul(1.22).add(0.04), wisp));
-            albedo.assign(mix(albedo, u.storm.mul(mottle.mul(0.5).add(0.95)), clamp(tint, 0.0, 1.0).mul(0.82)));
+            albedo.assign(mix(albedo, u.storm.mul(mottle.mul(0.58).add(1.08)), clamp(tint.mul(1.45), 0.0, 1.0)));
             albedo.assign(mix(albedo, vec3(0.92, 0.9, 0.86), clamp(pale, 0.0, 1.0).mul(0.6)));
-            albedo.mulAssign(float(1.0).sub(clamp(collar, 0.0, 1.0).mul(0.3)));
+            albedo.mulAssign(max(float(0.16), vortex.mul(0.82).add(1.0).sub(collar.mul(0.56))));
+            albedo.addAssign(mix(u.haze, vec3(1.0), 0.58).mul(wall).mul(clamp(nB.r.add(nC.g).add(0.45), 0.08, 0.92)));
+            if (tier.cloudDetail >= 2) {
+                // Thin convection fronts curl round the same ovals as the deep
+                // bands. A dark lee and a warm crest give the tops their relief.
+                const folds = nB.a.add(nC.g.mul(0.72)).add(nA.g.mul(0.56)).toVar();
+                const ridge = sdBell(folds.sub(0.08).div(0.055));
+                const shadow = sdBell(folds.add(0.01).div(0.08));
+                const lift = shear.mul(0.6).add(churn.mul(0.64)).mul(float(1.0).sub(thin));
+                albedo.mulAssign(float(1.0).sub(shadow.mul(lift).mul(0.28)));
+                albedo.addAssign(u.haze.mul(ridge).mul(lift).mul(0.21));
+            }
 
             // A great white storm (by the clock: stellar-drift-core.js OUTBREAK): a bright head of
             // convection that grows, and its clouds spreading downwind round the band in puffs.
@@ -921,7 +1112,8 @@ export function createSpace(u, tier) {
                     const head = exp(xO.mul(xO).add(dyO.mul(dyO)).div(hs.mul(hs)).negate());
                     const down = xO.mul(u.outbreakDir).toVar();
                     const reach = age.mul(0.0105).add(0.01);
-                    const inTail = smoothstep(-0.02, 0.04, down).mul(float(1.0).sub(smoothstep(reach.mul(0.65), reach, down)));
+                    const inTail = smoothstep(-0.02, 0.04, down)
+                        .mul(float(1.0).sub(smoothstep(reach.mul(0.65), reach, down)));
                     const k = clamp(down.div(reach), 0.0, 1.0);
                     const width = k.mul(0.06).add(0.026).toVar();
                     const wave = dyO.sub(sin(down.mul(23.0).add(nA.r.mul(4.0))).mul(0.016).mul(k)).toVar();
@@ -944,7 +1136,7 @@ export function createSpace(u, tier) {
             If(ts.greaterThan(0.0).and(mu0.greaterThan(-0.12)), () => {
                 const sh = P.add(S.mul(ts));
                 const rs = length(sh.xz).toVar();
-                const blur = ts.mul(0.004).add(arc.mul(1.5)).div(ringTexel);
+                const blur = ts.mul(SUN_RADIUS).add(arc.mul(0.94)).div(ringTexel);
                 const prof = ringProfile(rs, clamp(log2(max(blur, 1.0)), 0.0, 9.0));
                 const inside = step(RINGS.from, rs).mul(step(rs, RINGS.to));
                 ringShade.assign(mix(float(1.0), exp(prof.x.div(max(abs(S.y), 0.05)).negate()), inside));
@@ -954,19 +1146,21 @@ export function createSpace(u, tier) {
             const toM = IM.xyz.sub(P);
             const alongM = dot(toM, S).toVar();
             const offM = sqrt(max(dot(toM, toM).sub(alongM.mul(alongM)), 0.0));
-            const penM = alongM.mul(0.006).add(arc.mul(1.2));
-            const moonShade = mix(float(1.0), smoothstep(IM.w.sub(penM), IM.w.add(penM), offM), step(0.0, alongM)).toVar();
+            const penM = max(alongM, 0.0).mul(SUN_RADIUS).add(arc.mul(1.2));
+            const moonShade = mix(float(1.0), smoothstep(IM.w.sub(penM), IM.w.add(penM), offM), step(0.0, alongM))
+                .toVar();
 
             // Sunlight: a soft terminator that reddens, a limb that darkens.
             const day = smoothstep(-0.1, 0.2, mu0).toVar();
             const diffuse = pow(max(mu0, 0.0), 0.78).mul(mix(float(1.0), pow(mu, 0.42), 0.72));
             const dusk = mix(vec3(1.0, 0.6, 0.4), vec3(1.0), smoothstep(0.0, 0.3, mu0));
-            const light = sunLight.mul(dusk).mul(diffuse.mul(day).mul(1.12)).mul(ringShade.mul(0.94).add(0.06))
+            const light = sunLight.mul(dusk).mul(diffuse.mul(day).mul(1.12)).mul(ringShade.mul(0.93).add(0.07))
                 .mul(moonShade);
             // The night side keeps the sky's light and the rings' (on the hemisphere that sees their lit face).
             const dark = float(1.0).sub(day);
             const ringshine = max(P.y.mul(step(0.0, S.y).mul(2.0).sub(1.0)).add(0.25), 0.0).mul(0.02);
-            const nightLight = u.night.mul(0.034).add(u.ringIce.mul(sunLight).mul(ringshine)).mul(dark.mul(0.8).add(0.2));
+            const nightLight = u.night.mul(0.13).add(u.ringIce.mul(sunLight).mul(ringshine))
+                .add(u.gasB.mul(0.04).mul(float(1.0).sub(mu))).mul(dark.mul(0.8).add(0.2));
             const surface = albedo.mul(light.add(nightLight)).toVar();
 
             // The air: a veil toward the limb on the day side.
@@ -974,7 +1168,11 @@ export function createSpace(u, tier) {
             const rim2 = rim.mul(rim);
             surface.assign(mix(surface, u.haze.mul(sunLight).mul(day).mul(0.42), rim2.mul(rim2).mul(0.5)));
             // The night side's own air: a thin glow that keeps its limb apart from the sky.
-            surface.addAssign(u.night.mul(rim2.mul(rim2)).mul(dark).mul(0.34));
+            const twilight = sdBell(mu0.sub(0.04).div(0.24));
+            surface.addAssign(u.gasB.mul(rim2.mul(rim2)).mul(dark).mul(0.074))
+                .addAssign(u.haze.mul(sunLight).mul(twilight).mul(0.038).mul(ringShade));
+            surface.addAssign(u.haze.mul(sunLight).mul(rim2.mul(rim2)).mul(day).mul(0.58)
+                .mul(ringShade));
 
             // ── What the board has written on the cloud ──
             const emit = vec3(0.0).toVar();
@@ -986,7 +1184,7 @@ export function createSpace(u, tier) {
             const lumps = clamp(nC.r.mul(2.4).add(nB.b.mul(1.4)).add(0.75), 0.15, 1.6).toVar();
 
             // The cyclone's arms, lit in the colour of the piece that spun it.
-            glow.addAssign(u.cycloneTint.xyz.mul(cycloneLight).mul(relief).mul(lumps).mul(0.4));
+            glow.addAssign(u.cycloneTint.xyz.mul(cycloneLight).mul(relief.add(0.3)).mul(lumps.add(0.35)).mul(1.53));
             // In a fever the great storms burn in their hearts.
             glow.addAssign(u.storm.mul(clamp(tint, 0.0, 1.0)).mul(lumps).mul(u.drive.y));
 
@@ -1004,7 +1202,7 @@ export function createSpace(u, tier) {
                 // Nothing of it shows more than a few degrees off its latitude.
                 If(abs(dLat).lessThan(0.12), () => {
                     // Never thinner than a pixel and a half on the cloud.
-                    const w = max(arc.mul(1.3), 0.0045);
+                    const w = max(arc.mul(1.6), 0.0065);
                     const lx = dLat.div(w);
                     const line = exp(lx.mul(lx).negate()).toVar();
                     const halo = exp(dLat.mul(dLat).mul(-1400.0)).toVar();
@@ -1012,11 +1210,12 @@ export function createSpace(u, tier) {
                     const reach = age.mul(JET_SPEED);
                     const ahead = dl.sub(reach);
                     const hot = exp(ahead.mul(ahead).mul(-180.0)).mul(exp(age.mul(-0.5))).toVar();
-                    const trail = exp(max(reach.sub(dl), 0.0).mul(-1.8)).mul(step(dl, reach)).mul(exp(age.mul(-0.45)))
+                    const trail = exp(max(reach.sub(dl), 0.0).mul(-0.98)).mul(step(dl, reach)).mul(exp(age.mul(-0.4)))
                         .toVar();
                     const fade = step(A.y, u.time).mul(A.z);
-                    const core = C.rgb.mul(trail.mul(lumps).mul(1.4)).add(mix(C.rgb, vec3(1.0), 0.75).mul(hot.mul(3.5)));
-                    const lit = C.rgb.mul(trail.mul(0.22).add(hot.mul(0.9))).mul(relief);
+                    const core = C.rgb.mul(trail.mul(lumps).mul(2.4))
+                        .add(mix(C.rgb, vec3(1.0), 0.75).mul(hot.mul(3.5)));
+                    const lit = C.rgb.mul(trail.mul(0.46).add(hot.mul(1.1))).mul(relief);
                     glow.addAssign(core.mul(line).add(lit.mul(halo)).mul(fade));
                 });
             });
@@ -1045,11 +1244,12 @@ export function createSpace(u, tier) {
                     const s2 = s.mul(s);
                     const fire = exp(d2.div(s2.mul(age.mul(0.6).add(0.04))).negate()).mul(exp(age.mul(-11.0))).mul(7.0);
                     const heat = exp(d2.div(s2.mul(age.mul(0.8).add(0.3))).negate()).mul(exp(age.mul(-1.2))).mul(lumps);
-                    const ember = exp(d2.div(s2.mul(0.4)).negate()).mul(exp(age.mul(-0.31))).mul(smoothstep(0.3, 1.0, age))
+                    const ember = exp(d2.div(s2.mul(0.4)).negate()).mul(exp(age.mul(-0.31)))
+                        .mul(smoothstep(0.3, 1.0, age))
                         .mul(lumps);
                     // One broad front, seen only in the cloud it lights (its thick parts catch it).
                     const r1 = float(1.0).sub(exp(age.mul(-1.6))).mul(2.6).add(0.5);
-                    const x1 = k.sub(r1).div(age.mul(0.4).add(0.35));
+                    const x1 = k.sub(r1).add(mottle.mul(0.54)).div(age.mul(0.28).add(0.24));
                     const shock = exp(x1.mul(x1).negate()).mul(exp(age.mul(-1.7))).mul(smoothstep(0.0, 0.05, age))
                         .mul(relief)
                         .mul(relief);
@@ -1060,14 +1260,15 @@ export function createSpace(u, tier) {
                     );
                     glow.addAssign(vec3(1.0).mul(fire).add(hotCol.mul(heat.mul(2.2)))
                         .add(vec3(1.0, 0.32, 0.08).mul(ember.mul(0.8)))
-                        .add(mix(C.rgb, vec3(1.0), 0.35).mul(shock).mul(0.45))
+                        .add(mix(C.rgb, vec3(1.0), 0.35).mul(shock).mul(1.12))
                         .mul(born));
                     // Downrange: the way the meteor was crossing the cloud when it hit.
                     const down = dl.mul(cos(C.w)).add(dy.mul(sin(C.w))).div(max(sqrt(d2), 1e-4));
                     const cx = k.sub(2.2).div(0.75);
                     const crescent = exp(cx.mul(cx).negate()).mul(smoothstep(-0.25, 0.85, down));
                     const heart = exp(k.mul(k).mul(-0.9));
-                    scar.addAssign(heart.mul(1.1).add(crescent.mul(0.8)).mul(exp(age.div(-11.0))).mul(smoothstep(0.25, 1.4, age))
+                    scar.addAssign(heart.mul(1.1).add(crescent.mul(0.8)).mul(exp(age.div(-11.0)))
+                        .mul(smoothstep(0.25, 1.4, age))
                         .mul(born));
                 });
             });
@@ -1093,7 +1294,8 @@ export function createSpace(u, tier) {
                         // The channels themselves (Medium and up): one fetch, only near the heart.
                         if (tier.cloudDetail >= 2) {
                             If(d2.lessThan(s2.mul(16.0)), () => {
-                                const n = u.fbmLod(vec2(dl, dy).div(C.x).mul(0.07).add(vec2(C.y.mul(7.31), C.y.mul(3.17))), 0.0);
+                                const n = u.fbmLod(vec2(dl, dy).div(C.x).mul(0.07)
+                                    .add(vec2(C.y.mul(7.31), C.y.mul(3.17))), 0.0);
                                 const ra = float(1.0).sub(abs(n.r.mul(2.0).sub(1.0)));
                                 const rb = float(1.0).sub(abs(n.g.mul(2.0).sub(1.0)));
                                 const ra2 = ra.mul(ra);
@@ -1110,6 +1312,12 @@ export function createSpace(u, tier) {
             });
             // Lightning reads on the night side; by day the sun drowns it. What the board
             // writes is seen on both.
+            // Nightfall leaves embers along the giant's storm tracks and
+            // a copper limb. Overlap with an eclipse stays in shadow.
+            const banked = u.sunShow.w.mul(float(1.0).sub(u.sunShow.z));
+            const embers = clamp(tint.add(collar.mul(0.26)).add(wall.mul(0.25)), 0.0, 1.0);
+            surface.addAssign(vec3(1.0, 0.25, 0.06).mul(embers).mul(lumps).mul(banked)
+                .mul(0.23));
             surface.addAssign(emit.mul(dark.mul(0.8).add(0.2))).addAssign(glow.mul(dark.mul(0.5).add(1.0)).mul(1.5));
 
             // A chain is felt in the air itself: a breath of the chain's colour in the limb.
@@ -1127,8 +1335,8 @@ export function createSpace(u, tier) {
             // Looking toward the sun through the air, it blazes: the thin bright arc of a crescent.
             const forward = pow(max(dot(rd, S), 0.0), 5.0).mul(u.sunShow.z.mul(3.5).add(2.6)).add(0.3);
             const dusk = mix(vec3(1.0, 0.62, 0.4), vec3(1.0), smoothstep(-0.05, 0.3, facing));
-            col.addAssign(u.haze.mul(sunLight).mul(dusk).mul(air.mul(sunny).mul(forward).mul(0.5))
-                .add(u.night.mul(air).mul(float(1.0).sub(sunny)).mul(0.22)));
+            col.addAssign(u.haze.mul(sunLight).mul(dusk).mul(air.mul(sunny).mul(forward).mul(0.92))
+                .add(u.gasB.mul(air).mul(float(1.0).sub(sunny)).mul(0.068)));
         });
 
         // ── The plasma corona: hot play sets the giant's air burning along its limb ──
@@ -1149,7 +1357,27 @@ export function createSpace(u, tier) {
             col.addAssign(hue.mul(air.mul(streamer.mul(0.9).add(0.25)).mul(nightward).mul(u.drive.z).mul(0.55)));
         });
 
-        // ── The inner moon, in front of the giant ───────────────────────────────
+        // Totality reveals structure in the corona long after the impact
+        // shell has passed. Radial streamers bend in the outflow, alternating
+        // with low prominence loops. Only the thin annulus pays for the noise.
+        If(u.sunShow.z.greaterThan(0.02).and(imp.greaterThan(1.0)).and(imp.lessThan(1.77)), () => {
+            const h = imp.sub(1.0).toVar();
+            const p = ro.add(rd.mul(tc));
+            const az = atan(dot(p, u.camUp), dot(p, u.camRight)).div(TAU).toVar();
+            const drift = u.weather.x.mul(0.038);
+            const flux = u.fbmLod(vec2(az.mul(5.0).add(h.mul(0.13)), h.mul(0.37).sub(drift)), 1.0).toVar();
+            const tip = flux.r.mul(flux.r).mul(0.36).add(0.046);
+            const ray = exp(h.div(tip).negate()).mul(smoothstep(0.31, 0.79, flux.g));
+            const loop = abs(sin(az.mul(TAU * 5.0).add(flux.b.mul(1.56)).add(drift)))
+                .mul(flux.g.mul(0.14).add(0.02));
+            const arch = sdBell(h.sub(loop).div(0.022)).mul(smoothstep(0.51, 0.78, flux.a));
+            const flame = vec3(1.0, 0.24, 0.045).mul(arch.mul(1.8).add(exp(h.mul(-42.0))));
+            const light = vec3(1.0, 0.69, 0.32).mul(ray.mul(1.5)).add(flame);
+            const fade = float(1.0).sub(smoothstep(0.5, 0.77, h)).mul(float(1.0).sub(cover));
+            col.addAssign(light.mul(fade).mul(u.sunShow.z.mul(u.sunShow.z)));
+        });
+
+        // The inner moon, in front of the giant.
         const moonLate = covI.mul(float(1.0).sub(ringFirst.mul(float(1.0).sub(front))))
             .mul(float(1.0).sub(cover.mul(step(tP, tI)))).toVar();
         col.assign(mix(col, moonCol, moonLate));
@@ -1176,7 +1404,7 @@ export function createSpace(u, tier) {
             const shellA = shellOf(shockA).toVar();
             const shellB = shellOf(shockB).toVar();
             // Over the disc only a breath of it shows: the giant's face must stay readable.
-            const open = float(1.0).sub(cover.mul(0.85));
+            const open = float(1.0).sub(cover.mul(0.97));
             const shownA = shellA.mul(shockA.fade).mul(open).toVar();
             const shownB = shellB.mul(shockB.fade).mul(open).toVar();
             const shown = shownA.add(shownB).toVar();
@@ -1189,7 +1417,7 @@ export function createSpace(u, tier) {
                 const s = max(shellA, shellB);
                 const s4 = s.mul(s).mul(s.mul(s));
                 const light = u.shockTint.mul(shownA).add(u.shockTintB.mul(shownB));
-                col.addAssign(mix(light, vec3(shown), s4.mul(0.4)).mul(filaments));
+                col.addAssign(mix(light, vec3(shown), s4.mul(0.16)).mul(filaments).mul(0.72));
             });
         });
 

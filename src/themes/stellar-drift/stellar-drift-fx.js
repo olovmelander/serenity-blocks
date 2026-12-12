@@ -149,7 +149,7 @@ export function createIce(u, counts, seed = 77, { detail = 2 } = {}) {
         .add(frame.right.mul(positionGeometry.x.mul(mSize)))
         .add(frame.up.mul(positionGeometry.y.mul(mSize)));
     const flashing = pow(sin(frame.clock.mul(mspin.w.mul(1.6).add(0.3)).add(ms.w.mul(40.0))).mul(0.5).add(0.5), 14.0);
-    const vMote = varying(vec2(flashing.mul(2.6).add(0.1), ms.w), 'vSdMote');
+    const vMote = varying(vec2(flashing.mul(2.35).add(0.075), ms.w), 'vSdMote');
     moteMaterial.colorNode = Fn(() => {
         const p = uv().sub(0.5).mul(2.0);
         const d2 = dot(p, p);
@@ -157,7 +157,7 @@ export function createIce(u, counts, seed = 77, { detail = 2 } = {}) {
         const tint = mix(u.ringIce, vec3(0.7, 0.86, 1.0), vMote.y);
         const light = tint.mul(u.sun).mul(u.sunGain).mul(vMote.x)
             .add(u.accent.mul(u.ringGlow.x).mul(0.5));
-        return vec4(light.mul(core).mul(0.8), 0.0);
+        return vec4(light.mul(core).mul(0.76), 0.0);
     })();
     const motes = sdPart('StellarDriftMotes', moteGeometry, moteMaterial, 6);
 
@@ -266,20 +266,22 @@ export function createSparks(u, count) {
          * Throw `amount` (0..1) of a burst's sparks up from (x, y, z) in a colour.
          * `salt` makes two bursts in one frame differ.
          */
-        burst(x, y, z, rgb, amount, time, salt = 0) {
+        burst(x, y, z, rgb, amount, time, salt = 0, hard = false) {
             const n = Math.max(4, Math.round(Math.min(1.5, amount) * Math.min(64, count * 0.09)));
             const rand = mulberry32(0x5a17 + Math.floor(time * 977) * 31 + salt * 7919);
             for (let k = 0; k < n; k++) {
                 const i = cursor;
                 cursor = (cursor + 1) % count;
                 const a = rand() * TAU;
+                // A drop ejects two diverging fans of ice. Keep the point
+                // of contact and the seed shared with the quieter lock.
                 const out = (0.02 + rand() * 0.11) * (0.6 + amount * 0.6);
                 origin[i * 4] = x;
                 origin[i * 4 + 1] = y;
                 origin[i * 4 + 2] = z;
                 origin[i * 4 + 3] = time + rand() * 0.05;
-                velocity[i * 4] = Math.cos(a) * out;
-                velocity[i * 4 + 1] = 0.05 + rand() * 0.2 * (0.5 + amount * 0.5);
+                velocity[i * 4] = hard ? (k % 2 ? -1 : 1) * (0.12 + out * 2.4) : Math.cos(a) * out;
+                velocity[i * 4 + 1] = 0.06 + rand() * (hard ? 0.55 : 0.24) * (0.5 + amount * 0.5);
                 velocity[i * 4 + 2] = Math.sin(a) * out;
                 velocity[i * 4 + 3] = rand();
                 const pale = rand() * 0.6;
@@ -329,7 +331,7 @@ function readFlight(u, table, slotAttr) {
     const D = table.element(slot.add(3));
     const age = u.time.sub(A.w);
     const flight = max(B.w, 0.01);
-    const kind = D.w;
+    const kind = clamp(D.w, 0.0, 1.0);
     const bezier = (k) => {
         const a = mix(A.xyz, D.xyz, k);
         const b = mix(D.xyz, B.xyz, k);
@@ -339,6 +341,7 @@ function readFlight(u, table, slotAttr) {
         age,
         flight,
         kind,
+        hard: step(1.5, D.w),
         rgb: C.rgb,
         size: C.w,
         phase: clamp(age.div(flight), 0.0, 1.0),
@@ -350,7 +353,7 @@ function readFlight(u, table, slotAttr) {
 /**
  * The flights: the mote that carries a lock from the card into the rings (an arc in the piece's
  * colour) and the meteors (straight). Each slot is four rows of a uniform table: (from, birth),
- * (to, flight), (colour, size), (the arc's control point, kind: 1 = a lock's mote, 0 = a meteor).
+ * (to, flight), (colour, size), (the arc's control point, kind: 2 = hard drop, 1 = lock, 0 = meteor).
  * Two draws read it: the ribbons, and the heads (createHeads).
  *
  * A ribbon is the trail and the train it leaves: just behind the head the air is ionised white-hot
@@ -366,7 +369,8 @@ export function createMeteors(u) {
     geometry.setIndex(base.getIndex());
     geometry.setAttribute('position', base.getAttribute('position'));
     geometry.setAttribute('uv', base.getAttribute('uv'));
-    geometry.setAttribute('aSlot', new THREE.InstancedBufferAttribute(Float32Array.from({ length: METEOR_SLOTS }, (_, i) => i), 1));
+    const slots = Float32Array.from({ length: METEOR_SLOTS }, (_, i) => i);
+    geometry.setAttribute('aSlot', new THREE.InstancedBufferAttribute(slots, 1));
     geometry.instanceCount = METEOR_SLOTS;
     base.dispose();
 
@@ -390,14 +394,15 @@ export function createMeteors(u) {
     const hotFall = exp(since.mul(-4.0));
     const widthPx = f.size.mul(mix(float(3.6), float(5.6), f.kind)).mul(hotFall)
         .add(since.mul(mix(float(9.0), float(5.0), f.kind)).add(2.4).mul(float(1.0).sub(hotFall)).mul(sqrt(f.size)));
-    const width = max(widthPx.mul(refPixel(u)), u.pixelAngle.mul(1.5)).mul(dist).mul(live);
+    const width = max(widthPx.mul(refPixel(u)), u.pixelAngle.mul(1.9)).mul(dist).mul(live)
+        .mul(f.hard.mul(2.35).add(1.0));
     material.positionNode = at.add(side.mul(uv().y.sub(0.5).mul(width)));
-    const vSince = varying(since, 'vSdMeteorSince');
+    const vSince = varying(vec2(since, f.hard), 'vSdMeteorSince');
     const vInfo = varying(vec4(f.kind, s, lead, live.mul(unhidden(u, at))), 'vSdMeteorInfo');
     const vRgb = varying(vec4(f.rgb, slotAttr), 'vSdMeteorRgb');
     material.colorNode = Fn(() => {
         const kind = vInfo.x;
-        const t = vSince.toVar();
+        const t = vSince.x.toVar();
         const across = clamp(abs(uv().y.sub(0.5)).mul(2.0), 0.0, 1.0);
         const a2 = across.mul(across);
         const core = exp(a2.mul(-14.0));
@@ -414,8 +419,14 @@ export function createMeteors(u) {
         const trainHue = mix(vRgb.rgb, vec3(0.55, 0.8, 1.0), mix(float(0.3), float(0.1), kind));
         const light = whiteHot.mul(core).mul(hot.mul(4.2).add(warm.mul(1.1))).mul(broken)
             .add(trainHue.mul(soft).mul(warm.mul(0.3).add(glowing.mul(0.24)).mul(mix(broken, float(1.0), 0.6))));
+        // Paired ion trails fork behind the head of a hard drop, inside
+        // the existing ribbon. A lock keeps a single, tapered filament.
+        const gap = smoothstep(0.0, 0.12, t).mul(0.59);
+        const rail = across.sub(gap).mul(8.0);
+        const fork = exp(rail.mul(rail).negate()).mul(warm).mul(4.0);
+        const trail = mix(light, light.mul(0.42).add(trainHue.mul(fork)), vSince.y);
         const tailFade = smoothstep(0.0, 0.2, vInfo.z);
-        return vec4(light.mul(tailFade).mul(vInfo.w).mul(mix(float(1.0), float(1.9), kind)), 0.0);
+        return vec4(trail.mul(tailFade).mul(vInfo.w).mul(mix(float(1.0), float(1.9), kind)), 0.0);
     })();
 
     const part = sdPart('StellarDriftMeteors', geometry, material, 9);
@@ -433,7 +444,7 @@ export function createMeteors(u) {
          * A new flight takes the slot whose flight burns out first (a spent one, or the one with
          * least of its train left): a storm never cuts a meteor out of the sky in mid-flight
          * while an older one is still cooling.
-         * @param {{ from, to, birth, flight, rgb, size, mote }} m
+         * @param {{ from, to, birth, flight, rgb, size, mote, hard?: boolean }} m
          */
         launch(m) {
             let i = 0;
@@ -444,8 +455,9 @@ export function createMeteors(u) {
             rows[i * 4 + 2].set(m.rgb[0], m.rgb[1], m.rgb[2], m.size);
             // A mote leaves the card on a rising arc and falls into the rings; a meteor flies straight.
             mid.copy(m.from).lerp(m.to, 0.5);
-            if (m.mote) mid.y += m.from.distanceTo(m.to) * 0.22;
-            rows[i * 4 + 3].set(mid.x, mid.y, mid.z, m.mote ? 1 : 0);
+            if (m.mote) mid.y += m.from.distanceTo(m.to) * (m.hard ? 0.075 : 0.22);
+            const kind = m.mote ? 1 + Number(Boolean(m.hard)) : 0;
+            rows[i * 4 + 3].set(mid.x, mid.y, mid.z, kind);
         },
         update() {},
     };

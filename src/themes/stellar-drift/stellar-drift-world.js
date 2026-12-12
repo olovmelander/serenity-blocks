@@ -13,13 +13,14 @@
  *   lock     a comet of the piece's colour leaves the card and falls into the rings: a white-hot
  *            impact, the ringlet it lands on lit along its orbit, a splash of ice chips and a
  *            density wave that brightens and thins the rings as it runs out, wound into a
- *            spiral by their own turning. A hard drop lands harder.
+ *            spiral by their own turning. A hard drop forks into two rails and two fans of ice.
  *   clear    the rings chime: light runs out through the whole system, one front per line, and
  *            every cleared row is written round the giant as a hairline of light with a
  *            white-hot head; lightning branches under the night side's cloud.
  *   combo    the rings are the chain: every step raises their hum in the chain's colour,
- *            lightning walks the night side and meteors start to fall; at 3 and 5 two arcs of
- *            its light race round the rings, and at 8 a corona of light leaves the giant.
+ *            two arcs race round the rings at 3, a fan of ice lights up at 5 and waves
+ *            spread across the outer haze at 8. Breaking a long chain releases one slow sweep.
+ *   cascade  a segmented echo returns from the outer ring and the far star cluster flares.
  *   four     a storm of bolides strikes the cloud tops (fireball, shock, embers, a dark scar
  *            the wind shears), the icy moon vents, a corona of light leaves the giant and the
  *            whole ring system rings four times over.
@@ -29,7 +30,8 @@
  *            keeps it smouldering, and each one blazes brighter.
  *   perfect  the crown on the clear still playing (it settles a beat after it): every ringlet
  *            gilded, a gold surge round the rings, a second shell inside the first, the strand
- *            ablaze in gold and the icy moon venting at full, fading slowly.
+ *            ablaze in gold and the icy moon venting at full. The sun sets behind the giant
+ *            and reappears through the corona.
  *   level    the hour turns: the picture moves one palette round its wheel of six (the giant's
  *            bands take the new colours one by one, like weather), and the sun moves with it.
  *   time     by itself, with no level change, the picture drifts round the same wheel: one
@@ -127,6 +129,7 @@ import {
 import {
     BOARD_GRID, PLAYER_SLOTS, boardFor, boardPoint, fallbackLayout,
 } from './stellar-drift-composition.js';
+import { prefersReducedFlashing } from '../../utils/photosensitivity.js';
 import { applyCameraBreath } from '../shared/camera-breath.js';
 import { drainSteps } from '../shared/build-steps.js';
 import { GameplaySurge, Swell } from '../shared/gameplay-surge.js';
@@ -279,6 +282,8 @@ export class StellarDriftWorld {
         this.distance = 5;
         this._camera = null;
         this._rest = new THREE.PerspectiveCamera(30, 16 / 9, REST_RIG.near, REST_RIG.far);
+        this._iceRest = new THREE.Vector4();
+        this._rustRest = new THREE.Vector4();
         this._home = new THREE.Vector3(0, 1, 5);
         this._right = new THREE.Vector3(1, 0, 0);
         this._up = new THREE.Vector3(0, 1, 0);
@@ -316,7 +321,7 @@ export class StellarDriftWorld {
             x: 0, z: 0, strength: 0, rgb: [1, 1, 1], omega: 0,
         }), 1 / 0.12);
         this.chimes = new EventPool(CHIME_SLOTS, CHIME_LIVE, () => ({
-            strength: 0, fronts: 1, arms: 0, rgb: [1, 1, 1],
+            strength: 0, fronts: 1, arms: 0, echo: 0, rgb: [1, 1, 1],
         }), chimeLeft);
         this.jets = new EventPool(JET_SLOTS, JET_LIFE, () => ({
             lat: 0, strength: 0, lon: 0, rgb: [1, 1, 1],
@@ -527,6 +532,8 @@ export class StellarDriftWorld {
             this.sparks?.reset();
             this.retireFlourishes();
             this.bolts.reset();
+            this.eclipseBirth = -1e6;
+            this.halo.power = 0;
             this.queue.length = 0;
         }
     }
@@ -534,6 +541,13 @@ export class StellarDriftWorld {
     /** Jump the clock (captures): drops every event in flight. */
     seek(time) {
         this.resetState(Math.max(0, time));
+        this.nightfall.level = 0;
+        this.nightfall.until = -1e6;
+        // A seek can start inside a crossing, after the beat that launched it.
+        const birth = COMET_FIRST + this.cometTick * COMET_PERIOD;
+        if (this.cometTick >= 0 && this.time - birth < COMET_CROSS) {
+            this.cometAt(birth, 0.62, 0xc0 + this.cometTick);
+        }
         this.applyPalette();
     }
 
@@ -655,6 +669,8 @@ export class StellarDriftWorld {
             );
         }
         // The icy moon vents away from the sun's side of the frame, a little toward the camera.
+        this._iceRest.copy(u.moonA.value);
+        this._rustRest.copy(u.moonB.value);
         u.plumeDir.value.copy(this._up).multiplyScalar(-0.86).addScaledVector(this._right, 0.34)
             .addScaledVector(this._fwd, -0.36)
             .normalize();
@@ -773,8 +789,9 @@ export class StellarDriftWorld {
 
     /** Play one timed moment at its own time. */
     fire({ time, kind, data }) {
-        if (kind === 'splash') this.sparks?.burst(data.x, 0, data.z, data.rgb, data.amount, time, this.counts.locks);
-        else if (kind === 'strike') this.strikeAt(data, time);
+        if (kind === 'splash') {
+            this.sparks?.burst(data.x, 0, data.z, data.rgb, data.amount, time, this.counts.locks, data.hard);
+        } else if (kind === 'strike') this.strikeAt(data, time);
     }
 
     /** Fire the moments the clock has reached. */
@@ -829,22 +846,28 @@ export class StellarDriftWorld {
                 rgb,
                 size: (hard ? 1.5 : 1.0) * louder,
                 mote: true,
+                hard,
             });
         }
         this.schedule(land, 'splash', {
-            x: site.x, z: site.z, rgb, amount: (hard ? 1.0 : 0.5) * (this.reducedMotion ? 0.2 : 1) * (1 + fever * 0.4),
+            x: site.x,
+            z: site.z,
+            rgb,
+            hard: hard && !this.reducedMotion,
+            amount: (hard ? 1.0 : 0.5) * (this.reducedMotion ? 0.2 : 1) * (1 + fever * 0.4),
         });
         if (hard && !this.reducedMotion) this.kick = Math.min(1, this.kick + 0.3);
         this.drive.lock(c, t);
         this.counts.locks += 1;
     }
 
-    /** A bounded ring front; future births provide echoes without timers or new geometry. */
-    ringChime(time, strength, fronts, arms, rgb) {
+    /** Echo channel: 0 ordinary, positive for a returning cascade wave, -1 for a chain release. */
+    ringChime(time, strength, fronts, arms, rgb, echo = 0) {
         const chime = this.chimes.take(time);
         chime.strength = strength * (this.reducedMotion ? 0.45 : 1);
         chime.fronts = fronts;
         chime.arms = arms;
+        chime.echo = echo;
         chime.rgb = [...rgb];
     }
 
@@ -934,7 +957,7 @@ export class StellarDriftWorld {
         let lon = Math.atan2(toCam.z, toCam.x);
         let lat = 0.3;
         for (let i = 0; i < 16; i++) {
-            lat = lerp(-0.12, 0.72, rand());
+            lat = lerp(0.21, 0.77, rand());
             lon = Math.atan2(toCam.z, toCam.x) + (rand() - 0.62) * 1.5;
             const c = Math.cos(lat);
             const p = this._b.set(c * Math.cos(lon), Math.sin(lat), c * Math.sin(lon));
@@ -1088,17 +1111,27 @@ export class StellarDriftWorld {
 
         // Every cleared row is written round the giant on its own latitude.
         const rows = c.rows?.length ? c.rows.slice(0, lines) : [];
-        if (lines > 0 && rows.length === 0) rows.push(BOARD_GRID.rows - 1);
+        // Some callers only know the line count. Keep the signature of a
+        // double or triple even when the bus omits some or all row indices.
+        for (let row = BOARD_GRID.rows - 1; rows.length < lines && row >= 0; row--) {
+            if (!rows.includes(row)) rows.push(row);
+        }
+        // A double sends its lights in opposite directions. The three
+        // tracks of a triple meet in the middle before the meteor lands.
         const start = this.jetStart();
         for (let i = 0; i < rows.length; i++) {
-            const jet = this.jets.take(t + i * 0.07);
+            const counter = (lines === 2 || lines === 3) && i === 1;
+            const stagger = lines === 3 ? Number(counter) * 0.08 : i * 0.07;
+            const jet = this.jets.take(t + stagger);
             jet.lat = rowLatitude(rows[i]);
             jet.strength = (0.8 + lines * 0.15 + deeper * 0.1) * (calm ? 0.4 : 1);
-            jet.lon = start;
-            jet.rgb = [...rgb];
+            jet.lon = counter ? Math.PI - start : start;
+            jet.rgb = lines === 3 && counter ? [...pale] : [...rgb];
         }
         // Lightning answers under the cloud (more cells the deeper the cascade), and the rings flare.
-        const bolts = calm ? Math.min(1, lines) : Math.min(BOLT_SLOTS, lines * 2 + (quad ? 4 : 0) + deeper * 2);
+        const bolts = calm || prefersReducedFlashing()
+            ? Math.min(1, lines)
+            : Math.min(BOLT_SLOTS, lines * 2 + (quad ? 4 : 0) + deeper * 2);
         for (let i = 0; i < bolts; i++) {
             this.throwBolt(t + i * 0.09, seed + i, rows.length ? rows[i % rows.length] : -1);
         }
@@ -1111,7 +1144,7 @@ export class StellarDriftWorld {
         // combo tier.
         const echo = lines > 0 && deeper > 0;
         if (echo) {
-            this.ringChime(t + 0.24, 0.55 + deeper * 0.1, Math.min(4, deeper), 0, rgb);
+            this.ringChime(t + 0.24, 0.55 + deeper * 0.1, Math.min(4, deeper), 0, rgb, deeper);
             this.depth.hit((0.3 + deeper * 0.1) * (calm ? 0.4 : 1), t);
             this.counts.cascades += 1;
         }
@@ -1172,7 +1205,7 @@ export class StellarDriftWorld {
         if (!this.u) return;
         const k = smooth(3, 10, was);
         const soft = [lerp(this._accent[0], 1, 0.25), lerp(this._accent[1], 1, 0.25), lerp(this._accent[2], 1, 0.25)];
-        this.ringChime(this.time, 0.45 + k * 0.5, 2, 0, soft);
+        this.ringChime(this.time, 0.45 + k * 0.5, 1, 0, soft, -1);
         this.vent = Math.max(this.vent, (0.25 + k * 0.35) * (this.reducedMotion ? 0.3 : 1));
     }
 
@@ -1259,12 +1292,13 @@ export class StellarDriftWorld {
             // The middle fragments are the great ones.
             const strength = 0.55 + Math.sin(k * Math.PI) * 0.45 + rand() * 0.15;
             const birth = time + 0.12 + i * 0.17;
-            const hue = [lerp(rgb[0], 1, k * 0.35), lerp(rgb[1], 1, k * 0.35), lerp(rgb[2], 1, k * 0.35)];
+            const ember = k * k * 0.8;
+            const hue = [lerp(rgb[0], 1, ember), lerp(rgb[1], 0.59, ember), lerp(rgb[2], 0.18, ember)];
             const way3 = this._ray.copy(to).sub(from);
             const east = way3.x * -Math.sin(lon) + way3.z * Math.cos(lon);
             const north = -way3.x * Math.sin(lat) * Math.cos(lon) + way3.y * c - way3.z * Math.sin(lat) * Math.sin(lon);
             this.meteors.launch({
-                from, to, birth, flight, rgb: hue, size: strength, mote: false,
+                from, to, birth, flight, rgb: hue, size: strength * 1.6, mote: false,
             });
             this.schedule(birth + flight, 'strike', {
                 lon, lat, rgb: hue, strength, bearing: Math.atan2(north, east),
@@ -1313,7 +1347,23 @@ export class StellarDriftWorld {
         strike.strength = data.strength;
         strike.bearing = data.bearing;
         strike.rgb = data.rgb;
-        if (!this.reducedMotion) this.flash = Math.min(1, this.flash + 0.05);
+        if (!this.reducedMotion) {
+            // Ejecta start at the strike on the visible surface. Let only
+            // the stronger bodies spend the ring's shared splinter budget.
+            if (data.strength > 0.67) {
+                const c = Math.cos(data.lat);
+                this.sparks?.burst(
+                    c * Math.cos(data.lon),
+                    Math.sin(data.lat),
+                    c * Math.sin(data.lon),
+                    data.rgb,
+                    data.strength * 0.57,
+                    time,
+                    this.counts.meteors,
+                );
+            }
+            this.flash = Math.min(1, this.flash + 0.05);
+        }
     }
 
     /** A new level: the hour turns one palette on. `silent` = a rebuilt scene taking it up. */
@@ -1333,6 +1383,7 @@ export class StellarDriftWorld {
         chime.strength = this.reducedMotion ? 0.45 : 1.2;
         chime.fronts = 2;
         chime.arms = 0;
+        chime.echo = 0;
         chime.rgb = [1.0, 0.94, 0.82];
         // ...and a comet crosses the far sky to herald it.
         this.cometAt(this.time + 0.3, 1, 0x1e7e1 + next);
@@ -1425,7 +1476,8 @@ export class StellarDriftWorld {
             if (rand() < chance) {
                 const first = this.throwBolt(t, 0x4000 + tick);
                 const near = { lon: first.lon, lat: first.lat };
-                const cells = this.reducedMotion ? 0 : Math.floor(hot * 1.2 + fever * 2.2 + rand() * 0.8);
+                const cells = this.reducedMotion || prefersReducedFlashing()
+                    ? 0 : Math.floor(hot * 1.2 + fever * 2.2 + rand() * 0.8);
                 for (let i = 0; i < cells; i++) {
                     this.throwBolt(t + 0.06 + i * 0.08 + rand() * 0.05, 0x6000 + tick * 7 + i, -1, near);
                 }
@@ -1540,6 +1592,7 @@ export class StellarDriftWorld {
         );
         // The inner moon on its orbit, and whether it stands in the giant's shadow.
         this.placeInnerMoon(t);
+        this.updateSky(this.spin / SPIN_RATE);
         // Nightfall dims the sun; the eclipse tints it gold.
         const nightfall = this.nightfall.level;
         u.sunGain.value = 1 - nightfall * 0.4;
@@ -1552,7 +1605,11 @@ export class StellarDriftWorld {
         this.writeComet(t);
         this.writeOutbreak(t);
         // The icy moon's jets climb with play, from wisps to a tall fan in a fever.
-        u.plume.value = VENT_REST * (0.8 + 0.2 * Math.sin(t * 0.23)) + this.vent * 0.9 + this.surge * 0.12
+        // Intermittent tidal venting along the ice moon's fault system, even
+        // in modes without a board. Independent of the hour or player pace.
+        const tide = smooth(0.69, 1, Math.sin(u.weather.value.x * 0.084 - 2.8));
+        u.plume.value = VENT_REST * (0.52 + 0.15 * Math.sin(t * 0.23))
+            + tide * 0.5 + this.vent * 0.9 + this.surge * 0.12
             + warm * 0.06 + hot * 0.14 + fever * 0.4;
         // The giant wears the heat: its ovals wind tighter and, in a fever, burn in their hearts,
         // and its air burns along the limb (a plasma corona that throbs with each hit).
@@ -1560,7 +1617,7 @@ export class StellarDriftWorld {
             1 + hot * 0.15 + fever * 0.5,
             fever * 0.3,
             warm * 0.06 + hot * 0.12 + fever * 0.75 + gilt * 0.35 + punch * 0.2 * hot,
-            0,
+            deep,
         );
 
         // The event table: live rows compacted to the front of each block.
@@ -1571,7 +1628,7 @@ export class StellarDriftWorld {
         });
         const nChimes = this.chimes.flush(t, (e, i) => {
             rows[EVENT_ROWS.chime + i * 2].set(e.birth, e.strength, e.fronts, e.arms);
-            rows[EVENT_ROWS.chime + i * 2 + 1].set(e.rgb[0], e.rgb[1], e.rgb[2], 0);
+            rows[EVENT_ROWS.chime + i * 2 + 1].set(e.rgb[0], e.rgb[1], e.rgb[2], e.echo);
         });
         const nJets = this.jets.flush(t, (e, i) => {
             rows[EVENT_ROWS.jet + i * 2].set(e.lat, e.birth, e.strength, e.lon);
@@ -1581,12 +1638,13 @@ export class StellarDriftWorld {
             rows[EVENT_ROWS.strike + i * 2].set(e.lon, e.lat, e.birth, e.strength);
             rows[EVENT_ROWS.strike + i * 2 + 1].set(e.rgb[0], e.rgb[1], e.rgb[2], e.bearing);
         });
+        const gentle = prefersReducedFlashing() || this.reducedMotion;
         const nBolts = this.bolts.flush(t, (e, i) => {
             // A bolt stutters: a hard first stroke, then two fainter returns.
             const age = t - e.birth;
             let now = 0;
             if (age >= 0) {
-                now = Math.exp(-age / 0.07)
+                now = gentle ? 0.17 * Math.exp(-age / 0.18) : Math.exp(-age / 0.07)
                     + 0.6 * Math.exp(-(((age - 0.17 - e.seed * 0.06) / 0.035) ** 2))
                     + 0.35 * Math.exp(-(((age - 0.36 - e.seed * 0.1) / 0.05) ** 2));
             }
@@ -1644,10 +1702,47 @@ export class StellarDriftWorld {
             const ay = p[1] + s.y * along;
             const az = p[2] + s.z * along;
             const away = Math.hypot(ax, ay, az);
-            const pen = INNER_MOON.radius + along * 0.012;
+            const pen = INNER_MOON.radius + along * SUN_RADIUS;
             lit = smooth(1 - pen, 1 + pen, away);
         }
         u.innerMoonLit.value = lit;
+    }
+
+    /** Apply an offset from the composed position, measured in apparent moon radii. */
+    driftMoon(target, rest, dx, dy) {
+        const x = rest.w * dx;
+        const y = rest.w * dy;
+        target.set(
+            rest.x + this._right.x * x + this._up.x * y,
+            rest.y + this._right.y * x + this._up.y * y,
+            rest.z + this._right.z * x + this._up.z * y,
+            rest.w,
+        );
+    }
+
+    // Independent periods keep the sky changing between palette turns.
+    // Pull the apparent motion in on compact layouts.
+    updateSky(seconds) {
+        const { u } = this;
+        const arc = smooth(0.9, 1.65, this.aspect);
+        this.driftMoon(
+            u.moonA.value,
+            this._iceRest,
+            -0.5 * arc * Math.sin(seconds * 0.027),
+            (0.12 + 0.34 * arc) * Math.sin(seconds * 0.041),
+        );
+        this.driftMoon(
+            u.moonB.value,
+            this._rustRest,
+            (0.48 + 1.28 * arc) * Math.sin(seconds * 0.023),
+            (0.34 + 1.15 * arc) * Math.sin(seconds * 0.034),
+        );
+        u.weather.value.set(
+            seconds,
+            0.5 + 0.5 * Math.sin(seconds * 0.073),
+            0.5 + 0.5 * Math.sin(seconds * 0.047 - 1.6),
+            0.5 + 0.5 * Math.sin(seconds * 0.103 + 1.2),
+        );
     }
 
     /** The flourishes in play, as the full-screen pass reads them. */
@@ -1724,9 +1819,9 @@ export class StellarDriftWorld {
             tx /= tl;
             ty /= tl;
         }
-        const env = smooth(0, 0.12, p) * (1 - smooth(0.82, 1, p)) * comet.power;
+        const env = smooth(0, 0.077, p) * (1 - smooth(0.82, 1, p)) * comet.power;
         u.cometA.value.set(hx, hy, tx, ty);
-        u.cometB.value.set(env, 0.32 + comet.power * 0.12, comet.seed, 0);
+        u.cometB.value.set(env, 0.32 + comet.power * 0.12, comet.seed, smooth(0.62, 1, comet.power));
     }
 
     /** One surge laid out: how far round it has run, and how strong it still is. */

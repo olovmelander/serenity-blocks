@@ -272,15 +272,20 @@ def design_rubble():
     def base(p):
         d = np.full(len(p), 10.0)
         for at, radii, k in clumps:
-            lump = ellipsoid(p, at, radii) + 0.035 * fbm(p * 3.3 + k * 1.7, 211 + k, 2)
-            # Welded loosely: seams between the lumps stay deep.
-            d = smin(d, lump, 0.075)
+            # Two broad cleavage planes per fragment. Vary their bearing so the
+            # aggregate catches light facet by facet while the seams stay deep.
+            q = (p - at) / radii
+            a = k * 2.4
+            cut = np.maximum(np.abs(q[:, 0] * np.cos(a) + q[:, 2] * np.sin(a)) - 0.76,
+                             np.abs(q[:, 1] + 0.26 * q[:, 2]) - 0.81)
+            lump = smax(ellipsoid(p, at, radii), cut * min(radii), 0.018)
+            d = smin(d, lump, 0.047)
         return d
 
     def field(p):
         d = base(p)
         m = near_surface(d)
-        d[m] += frost(p[m], 223, 1.0) + 0.007 * vnoise(p[m] * 13.0, 227)
+        d[m] += frost(p[m], 223, 0.82) + 0.015 * fbm(p[m] * 6.0, 227, 2)
         return d
 
     return field
@@ -296,14 +301,17 @@ def design_potato():
         broad = ellipsoid(q, (0.26, 0.02, 0.0), (0.74, 0.58, 0.6))
         narrow = ellipsoid(q, (-0.46, -0.02, 0.03), (0.56, 0.4, 0.42))
         d = smin(broad, narrow, 0.42)
-        return d + 0.12 * fbm(p * 1.25 + 4.2, 311, 2)
+        # An oblique fault breaks up the silhouette even when the great basin faces away.
+        fault = p[:, 0] + 0.46 * p[:, 1] - 0.22 * p[:, 2] + 0.15
+        ledge = 0.065 * np.exp(-((fault / 0.085) ** 2))
+        return d + ledge + 0.16 * fbm(p * 1.4 + 4.2, 311, 3)
 
     craters = Craters()
     great = land(base, (0.75, 0.45, 0.48))
     craters.add(great, 0.44, depth=0.72, rim=0.07)
     craters.add(land(base, (-0.5, -0.6, -0.65)), 0.3, depth=0.6, rim=0.1)
     craters.add(land(base, (-0.1, 0.95, -0.3)), 0.25, depth=0.56, rim=0.1)
-    craters.scatter(base, rng, 7, (0.1, 0.21), depth=(0.45, 0.6), avoid=[(great, 0.4)])
+    craters.scatter(base, rng, 14, (0.085, 0.23), depth=(0.46, 0.64), avoid=[(great, 0.4)])
 
     def field(p):
         d = base(p)
@@ -653,10 +661,10 @@ class Bake:
 
 
 #: Designs whose flat faces meet at hard edges, and the angle (degrees) past which two faces part.
-CREASES = {"block": 34.0, "splinter": 34.0, "slab": 44.0}
+CREASES = {"block": 34.0, "rubble": 49.0, "splinter": 34.0, "slab": 44.0}
 #: The levels that keep them. (A chip is a few pixels: its faces cannot show, and every split is
 #: a vertex in every one of a hundred chips.)
-CREASED_LEVELS = {"block": ("hero", "boulder"), "splinter": ("hero", "boulder"), "slab": ("hero",)}
+CREASED_LEVELS = {"block": ("hero", "boulder"), "rubble": ("hero",), "splinter": ("hero", "boulder"), "slab": ("hero",)}
 
 
 def crease_split(model, angle):

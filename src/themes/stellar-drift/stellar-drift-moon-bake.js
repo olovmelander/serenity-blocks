@@ -317,9 +317,9 @@ function paintIce(W, H, seed, light, special, height) {
         // the second field is high (what gives the moon a face at forty pixels).
         const blue = smooth(-0.05, -0.35, broad);
         const brown = smooth(0.0, 0.32, mottle) * (1 - blue * 0.6);
-        light[i] = 0.86 + broad * 0.14 - blue * 0.3 - chaos * (0.26 + fine * 0.28) + fine * 0.04;
+        light[i] = 0.83 + broad * 0.29 - blue * 0.41 - chaos * (0.33 + fine * 0.28) + fine * 0.13;
         special[i] = brown * (0.26 + Math.max(0, fine) * 0.25) + chaos * (0.38 + Math.max(0, fine) * 0.45);
-        height[i] = chaos * fine * 0.014 + broad * 0.002 + mottle * 0.003;
+        height[i] = (0.005 + chaos * 0.019) * fine + broad * 0.005 + mottle * 0.006;
     });
     // Lineae: arcs of great and small circles, each a double ridge with a brown band between.
     const LINES = 46;
@@ -342,13 +342,16 @@ function paintIce(W, H, seed, light, special, height) {
             along = Math.atan2(Math.sin(along), Math.cos(along));
             const ends = 1 - smooth(half * 0.75, half, Math.abs(along));
             if (ends <= 0) return;
-            const dist = dot(d, n) - offset + Math.sin(phi * wobF + wobP) * wobA;
+            // Fractures follow the plate edges. Break the long arcs into offsets
+            // that stay continuous at the longitude seam and across the poles.
+            const kink = Math.sin(phi * 27 + wobP) * 0.003 + Math.sin(phi * 71 - wobP) * 0.0016;
+            const dist = dot(d, n) - offset + Math.sin(phi * wobF + wobP) * wobA + kink;
             const a = Math.abs(dist);
             const ridge = Math.exp(-(((a - w * 0.55) / (w * 0.3)) ** 2));
             const band = Math.exp(-((a / (w * 0.75)) ** 2));
             const halo = Math.exp(-((a / (w * 2.6)) ** 2));
             special[i] = Math.max(special[i], (band * 0.85 + halo * 0.3) * tone * ends);
-            light[i] -= (ridge * 0.12 + band * 0.1) * tone * ends;
+            light[i] += (ridge * 0.24 - band * 0.36) * tone * ends;
             height[i] += ridge * w * 0.5 * ends;
         });
     }

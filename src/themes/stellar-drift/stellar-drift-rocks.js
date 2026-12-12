@@ -298,14 +298,14 @@ export function heroLanes(aspect) {
         const wide = Math.max(right + 0.05, a - 0.05);
         // Under the giant: the strip between its limb and the foot of the frame, left of the card.
         const under = Math.min(0.9, giant.y + giant.r * 0.92);
-        // Up or down the middle of the column, never along the frame's edge.
-        const mid = (right + wide) * 0.5;
-        const span = Math.max(0.04, (wide - right) * 0.32);
+        // Cut diagonally between the moons. A vertical path through the
+        // centre hides the little orange world for several seconds at a time.
+        const span = (wide - right) * 0.23;
         lanes.push({
             name: 'east',
-            from: [{ edge: 'bottom', lo: mid - span * 0.4, hi: mid + span }],
-            to: [{ edge: 'top', lo: Math.max(mid - span * 1.4, card.x1 + 0.1), hi: mid + span * 0.6 }],
-            radius: [0.034, 0.078],
+            from: [{ edge: 'bottom', lo: wide - span * 0.25, hi: wide + 0.045 }],
+            to: [{ edge: 'top', lo: right, hi: right + span }],
+            radius: [0.044, 0.08],
             limb: 1,
         });
         // Along the strip, in from the left edge and out through the foot of the frame by the card.
@@ -591,8 +591,8 @@ export function rockMaterial(u, name, body, { grain = true, bump = false, glint 
             // A large body's fine relief, from the slope of a height on screen (no tangents, no
             // texture of its own): pits and knobs in rock, softer hummocks of frost on ice.
             const fine = u.noise3(vLocal.mul(8.5).add(seedAt.zxy)).toVar();
-            const relief = fine.x.mul(0.65).add(g.x.mul(0.35)).sub(0.5)
-                .mul(vLook.w.mul(mix(float(0.2), float(0.008), ice)));
+            const relief = fine.x.mul(0.55).add(g.x.mul(0.45)).sub(0.5)
+                .mul(vLook.w.mul(mix(float(0.102), float(0.022), ice)));
             const dpdx = dFdx(vWorld).toVar();
             const dpdy = dFdy(vWorld).toVar();
             const r1 = cross(dpdy, N).toVar();
@@ -611,16 +611,16 @@ export function rockMaterial(u, name, body, { grain = true, bump = false, glint 
 
         // ── What it is made of ──
         // Rock: warm grey-brown or grey, darker down in its crevices, the rings' pale dust on its crests.
-        const rockBase = mix(vec3(0.115, 0.095, 0.079), vec3(0.092, 0.089, 0.087), tone);
+        const rockBase = mix(vec3(0.16, 0.096, 0.056), vec3(0.079, 0.095, 0.14), tone);
         const dusted = smoothstep(0.6, 0.92, crest).mul(0.45);
         const dust = mix(u.ringDust, u.ringIce, 0.4).mul(0.42);
         const rock = mix(rockBase.mul(mix(float(0.32), float(1.4), crest)), dust, dusted)
             .mul(g.x.mul(0.9).add(0.55));
         // Ice: blue-white with a breath of the rings' own colour, bluer in some bodies, frosted
         // paler in patches and a deep blue down in its hollows, where the light has gone furthest.
-        const white = mix(u.ringIce, vec3(0.74, 0.86, 1.0), 0.65);
-        const glacier = mix(white, white.mul(vec3(0.62, 0.8, 1.0)), tone).mul(g.y.mul(0.26).add(0.46))
-            .mul(mix(vec3(0.38, 0.62, 0.95), vec3(1.0), ao.mul(ao)));
+        const white = mix(u.ringIce, vec3(0.58, 0.83, 1.0), 0.77);
+        const glacier = mix(white, white.mul(vec3(0.36, 0.65, 1.0)), tone).mul(g.y.mul(0.26).add(0.46))
+            .mul(mix(vec3(0.14, 0.48, 0.89), vec3(1.0), ao.mul(ao)));
         const albedo = mix(rock, glacier, ice).toVar();
 
         // ── The sun ──
@@ -634,7 +634,7 @@ export function rockMaterial(u, name, body, { grain = true, bump = false, glint 
         const col = albedo.mul(sun).mul(diffuse.mul(open)).toVar();
         // Ice glints where a face turns the sun to the eye (not on a speck: it would strobe), and
         // its smooth faces have a wet sheen; rock has only a dull one.
-        const H = normalize(L.add(V));
+        const H = normalize(L.add(V).add(vec3(0.0001)));
         const nh = clamp(dot(N, H), 1e-4, 1.0).toVar();
         const sharp = pow(nh, 56.0).mul(1.7).add(pow(nh, 14.0).mul(0.16))
             .mul(smoothstep(1.5, 6.0, px))
@@ -647,7 +647,7 @@ export function rockMaterial(u, name, body, { grain = true, bump = false, glint 
         const round = smoothstep(-0.45, 0.05, ndl).mul(float(1.0).sub(lit));
         const through = thin.mul(behind.mul(behind).mul(1.2)).add(round.mul(thin.mul(0.6).add(0.12)).mul(0.5))
             .mul(float(1.0).sub(lit.mul(0.85)));
-        col.addAssign(sun.mul(u.ringIce).mul(vec3(0.36, 0.72, 1.0)).mul(through.mul(ice).mul(0.5)));
+        col.addAssign(sun.mul(u.ringIce).mul(vec3(0.36, 0.72, 1.0)).mul(through.mul(ice).mul(0.83)));
 
         // ── What else lights it ──
         // The giant's own warm light on the side that faces it.
@@ -659,9 +659,15 @@ export function rockMaterial(u, name, body, { grain = true, bump = false, glint 
         const nebula = mix(u.gasB, u.gasA, clamp(smooth.y.mul(0.5).add(0.5), 0.0, 1.0));
         col.addAssign(albedo.mul(u.night).mul(ao.mul(0.8)));
         const sky = mix(nebula, u.night.mul(4.0), 0.4);
-        col.addAssign(sky.mul(ao).mul(mix(rim.mul(0.03), fresnel.mul(0.06), ice)));
+        col.addAssign(sky.mul(ao).mul(mix(rim.mul(0.105), fresnel.mul(0.21), ice)));
         // Play's colour: a breath on the rim.
-        col.addAssign(u.accent.mul(u.ringGlow.x).mul(rim.mul(edge).mul(0.06)));
+        // Cool reflected light on facets facing the field, brightest on
+        // small ice fragments and the freshly exposed edges of larger ones.
+        const facet = mix(float(0.4), float(1.0), ice).mul(crest).mul(ao);
+        const frost = smoothstep(0.54, 0.81, g.y).mul(facet).mul(open);
+        col.addAssign(vec3(0.36, 0.74, 1.0).mul(frost).mul(lit.add(0.09)).mul(0.69));
+        col.addAssign(u.accent.mul(u.ringGlow.x).mul(rim.add(facet.mul(0.28))).mul(0.16));
+        col.addAssign(u.gasA.mul(float(1.0).sub(smoothstep(1.4, 6.0, px))).mul(0.055));
         return vec4(col, 1.0);
     })();
     return material;

@@ -53,7 +53,7 @@ function run(world, camera, seconds, steps = Math.max(1, Math.round(seconds * 30
 }
 
 const clear = (world, over = {}) => world.onClear({
-    player: 0, rows: [19], lines: 1, combo: 1, cascade: 1, twist: false, perfect: false, b2b: false, screen: null, ...over,
+    player: 0, rows: [19], lines: 1, combo: 1, cascade: 1, twist: false, perfect: false, b2b: false, ...over,
 });
 
 const sunOf = (world) => world.u.sunDir.value.clone();
@@ -143,7 +143,61 @@ describe('the inner moon', () => {
     });
 });
 
+describe('Stellar Drift sky clocks', () => {
+    it('moves both distant bodies without resizing them, and recovers their positions on seek', () => {
+        const { world, camera } = makeWorld(18);
+        const { moonA, moonB, weather } = world.u;
+        const first = [moonA.value.clone(), moonB.value.clone()];
+        const initial = weather.value.clone();
+        run(world, camera, 7);
+        [moonA.value, moonB.value].forEach((moon, i) => {
+            expect(moon.w).toBe(first[i].w);
+            expect(moon.x).not.toBeCloseTo(first[i].x, 6);
+            expect(moon.y).not.toBeCloseTo(first[i].y, 6);
+        });
+        expect(weather.value.x).toBeGreaterThan(initial.x);
+        world.onGameOver();
+        run(world, camera, 3);
+        expect(world.nightfall.level).toBeGreaterThan(0);
+        world.seek(18);
+        frame(world, camera, 0);
+        expect(world.nightfall.level).toBe(0);
+        expect(weather.value).toEqual(initial);
+        expect([moonA.value, moonB.value]).toEqual(first);
+        world.dispose();
+    });
+
+    it('restores a passing ambient comet and gives it extra ion tails on level-up', () => {
+        const at = COMET_FIRST + COMET_PERIOD + COMET_CROSS * 0.4;
+        const { world, camera } = makeWorld(at);
+        const { cometB } = world.u;
+        const { birth } = world.comet;
+        expect(cometB.value.x).toBeGreaterThan(0);
+        expect(cometB.value.w).toBe(0);
+        world.levelUp(2);
+        run(world, camera, 0.6);
+        expect(world.comet.birth).toBe(birth);
+        expect(cometB.value.w).toBeGreaterThan(0);
+        world.dispose();
+    });
+});
+
 describe('a perfect clear is an eclipse', () => {
+    it('retires an active eclipse and chain halo when motion is reduced mid-run', () => {
+        const { world, camera } = makeWorld(20);
+        clear(world, { combo: 8 });
+        clear(world, { lines: 0, perfect: true });
+        run(world, camera, ECLIPSE.dusk + 0.1);
+        expect(world.u.sunShow.value.z).toBeGreaterThan(0);
+        expect(world.u.halo.value.y).toBeGreaterThan(0);
+        world.setReducedMotion(true);
+        frame(world, camera, 1 / 30);
+        expect(world.u.sunShow.value.z).toBe(0);
+        expect(world.u.halo.value.y).toBe(0);
+        expect(sunOf(world).angleTo(hourSun(world))).toBeLessThan(1e-6);
+        world.dispose();
+    });
+
     it('lays the sun\'s path behind the giant and out past its limb', () => {
         expect(eclipseAt(-0.1).w).toBe(0);
         expect(eclipseAt(ECLIPSE.dusk * 0.5).w).toBeGreaterThan(0);
