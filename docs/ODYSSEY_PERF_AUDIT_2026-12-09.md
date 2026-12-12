@@ -543,7 +543,7 @@ are about when work is done, not how much.
 | Back to the map | no gap over 20 ms once the gate opens; the map at full resolution | 0-12 over 20 ms (worst 62 ms); softer after 7 of 16 returns, at its floor after six in a row |
 | The map at rest, in travel and in glides | under 0.5 % late frames; no gap over 20 ms | rest: none late. Travel: 0.54 %, two stretches with gaps to 42 ms |
 | The first seconds of the map | no gap over 20 ms after the cover lifts | 13-15 cold and 1-5 warm, worst 63 and 33 ms |
-| The load, click to a live map | 2.0 s cold, 1.0 s warm | 2.45 s and 1.35-1.44 s (read with the bench's window unfocused; focused, as a player has it, on 12-11: 2.01-2.13 s and, with step 6's fifth part, 1.85-1.90 s cold and 1.14-1.25 s warm, with its sixth 1.75-1.79 s and 1.02-1.06 s, with its eighth 1.64-1.69 s and 0.94-0.98 s, with its ninth 1.57-1.69 s and 0.86-0.92 s, and with its tenth 1.56-1.61 s and 0.83-0.89 s: §14) |
+| The load, click to a live map | 2.0 s cold, 1.0 s warm | 2.45 s and 1.35-1.44 s (read with the bench's window unfocused; focused, as a player has it, on 12-11: 2.01-2.13 s and, with step 6's fifth part, 1.85-1.90 s cold and 1.14-1.25 s warm, with its sixth 1.75-1.79 s and 1.02-1.06 s, with its eighth 1.64-1.69 s and 0.94-0.98 s, with its ninth 1.57-1.69 s and 0.86-0.92 s, with its tenth 1.56-1.61 s and 0.83-0.89 s, and with its eleventh 1.58-1.61 s and 0.80-0.84 s, where a repeat launch meets the loading cover's own 0.8 s minimum: §14) |
 | The map's GPU time on High | 2.5 ms a frame or less on the whole path (400 fps' worth, the fleet's bar) | 0.5-3.0 ms; over 2.5 ms on 0.20-0.28 and 0.64-0.70 of the path |
 
 The last bar is the one that matches the themes' 400 fps. Uncapped, the map already draws above 400
@@ -714,8 +714,11 @@ grid where the trees stand, the rail's spiral is measured without being built): 
 launch is 0.06 s shorter and a first one 0.04 s, 0.86-0.92 s and 1.57-1.69 s. Chapter 1's two
 fixed bakes (the lava's noise volume and the shaft wall's grid: 0.05 s of the page's thread at
 every launch) are kept by the page across launches (tenth part): a repeat launch is 0.04 s
-shorter, 0.83-0.89 s, and a first one is the same. Still to do, in the order the profiles
-give. For a first launch: the forest
+shorter, 0.83-0.89 s, and a first one is the same. The orbs' icons are made into the layers
+of their array by a worker, not by the page inside the first compiles (eleventh part): a
+repeat launch's map is ready 0.03 s sooner, 0.80-0.84 s, which on this machine is the loading
+cover's own minimum of 0.8 s (the owner's to weigh), and a first one is the same. Still to
+do, in the order the profiles give. For a first launch: the forest
 (0.86-0.89 s after the bake begins: the candidate sites and the shade map could be shared out
 between the bands' idle workers) and then the sculpt plate (0.71-0.75 s), the page's wait for
 the bake, and the kept copy's write, which clones the whole bake on the page's thread inside
@@ -724,7 +727,8 @@ three's building of the shaders for the first compiles (0.2 s of a repeat launch
 them the arrival needs), the rest of chapter 1's making (0.05 s: the sea vent's stacks and the
 rocks beside the rail could be kept as the wall is), and the portal gate's warm-up, which is
 what "the orbs' wall texture" was (0.035 s in an idle gap of the load; whether it still buys anything wants a
-capture of the first portal). (The kept copy's read, 0.035 s of the page's thread, was tried
+capture of the first portal). The icons' array is sent to the GPU twice, as dark glass and
+then as icons. (The kept copy's read, 0.035 s of the page's thread, was tried
 in a worker and gives nothing: it falls where the page waits for the renderer's device.)
 Before step 7: the frame times of steps 1 to 5 were read unfocused too and are to be read
 again.**
@@ -4802,6 +4806,138 @@ clock runs about 100 ms ahead of the load's marks: `prof-span.mjs <cpuprofile> b
 against the `path` mark gives the difference); `side-by-side.ps1` for the pairs; `node
 tools/session-1211/small-rows/wall-size.mjs <repo root>` for the wall's arrays.
 
+### Step 6, eleventh part: the orbs' icons are made into layers by a worker
+
+On 12-12, on the tenth part's code (`ody-step22b`). Every load here was read with the game's
+window focused.
+
+**What was found.** The tenth part's profile shows the page's thread with almost no idle time
+during the first compiles, and 23 ms of them (under the profiler) is `_backfillCoreAtlas`.
+Every orb's window reads its theme's icon out of one array texture, a layer an icon, all of
+256 px. The files have been decoded off the page's thread since this step's first part, but
+each of the map's 60 icons was still drawn into a 2D canvas at that size and read back by the
+page (9 ms in the copy itself, 14 ms in `getImageData`), and the page began each fetch and each
+decode.
+
+**The most there is to win** (`queue-b1-a43.sh l67 23x 10 expNoIconBlit=1`: `ody-step23x` is
+the tenth part's tree with one more line, which leaves the icons out when the URL asks; ten
+launches after the first each way, in turn, on one profile; no console line flagged). With the
+icons left out the first compiles are 235 ms (227-250) where they are 294 (287-308), and the
+map's init 690 ms (674-707) where it is 751 (728-781): 0.06 s, more than the page's own 23 ms,
+since the icons are then not fetched, decoded or sent to the GPU either.
+
+**The cover's own minimum.** That round also showed where a launch after the first stops
+getting shorter on this machine. The loading cover is shown for at least 0.8 s
+(`minOverlayDisplayMs = 800` in `OdysseyMode._showBoardView`: "the floor only guards against a
+jarringly instant flash on warm re-entries"), and then fades for 0.86 s. With the icons left
+out every launch waited for that minimum (the `overlay-wait` measure: 44 ms, 25-57), so the
+map was active 810 ms after the click (789-835) and the board clear of the cover at 1,595 ms
+(1,593-1,601), whatever the load did. The tenth part's build ends its load some 20 ms after
+the minimum. From here a shorter load is seen at a launch after the first only on a machine
+that loads slower than this one, or with a shorter minimum, which is the owner's call.
+
+**What was done.** A worker makes the layers. `theme-icon-layers.js` is the work: it fetches
+and decodes an icon (`decodeThemeIcon`, as the page did), draws it at the layer's size on one
+`OffscreenCanvas` made for reading, reads it back, and posts the pixels by transfer, the
+layers that come within 24 ms of each other in one message. `theme-icon-layers.worker.js` is
+the entry, and `theme-icon-atlas-fill.js` the page's half: it starts the worker, hands it the
+icons with their URLs made absolute, and passes on what lands. `LevelNodeManager.
+_backfillCoreAtlas` copies each landed layer into the array and marks it for upload, once a
+message.
+
+The page's own way stays (`_coreAtlasPageBlit`, the same code as before) for whatever the
+worker does not deliver: an icon it refuses (an SVG, which no bitmap is made from; a file a
+worker cannot fetch; a worker with no canvas), every icon where no worker can be started, and
+the rest of them if the worker fails or says nothing for eight seconds. Each icon is told of
+exactly once, as pixels or as the page's to make. The worker is ended when the last icon is
+told of, or when the map is let go.
+
+**The same bytes.** Checked in the game (`ody-step24x`: this part's build with a check, on
+when the URL asks, that makes every layer again by the page's own way once the worker's have
+landed and compares them; runs `l68-check-1` and `-2`, a first launch and a launch after it):
+60 icons, all 60 made by the worker, none left as dark glass, and no byte of any layer
+differs.
+
+**Measured** (`queue-b1-a32.sh l68 22b 24a 4 10`: the tenth part's build and this one, in
+turn; four first launches each, every one on a new profile, then ten launches each on a used
+one; the whole machine; every launch kept the focus and no console line was flagged). Medians,
+with the ranges:
+
+| ms | Before (`22b`) | With the worker (`24a`) |
+|---|---|---|
+| A launch after the first (10 each): the map's init | 759 (739-773) | 726 (710-742) |
+| ... the first compiles | 293 (287-304) | 275 (266-282) |
+| ... the world step | 96 (94-98) | 93 (92-95) |
+| ... the creates | 72 (68-102) | 72 (70-101) |
+| ... the warm-up render | 47 | 47 |
+| ... the wait for the cover's minimum | 0 (0-0) | 10 (0-25) |
+| ... the map active, after the click | 845 (832-926) | 812 (796-837) |
+| ... the board visible, after the click | 1,621 (1,602-1,635) | 1,602 (1,595-1,604) |
+| ... the longest frame of the reveal | 33.7 (31.7-38.2) | 34.6 (31.3-39.5) |
+| A first launch (4 each): the map active, after the click | 1,587 (1,571-1,606) | 1,594 (1,577-1,606) |
+
+A launch after the first has its map ready 33 ms sooner, with seven of the new build's ten
+launches ahead of every launch of the old, and nine of ten by the map active. Six of the new
+build's ten launches then waited for the cover's minimum: on this machine a launch after the
+first has reached it. A first launch is the same: there the page waits for the world's bake,
+and has the time.
+
+**Smaller machines** (`queue-b1-a41.sh l70 l68 22b 24a 0 5 "0xF 4" "0x55 4"`, and the same again
+with ten launches, `l71`: launches after the first, the game confined to some of the machine's
+processors and laid out as such a machine, the two builds in turn, fifteen each in all; every
+launch kept the focus, no console line flagged). The map active, ms:
+
+| The game confined to | Before (`22b`) | With the worker (`24a`) |
+|---|---|---|
+| 2 cores of two threads | 1,189 (1,096-1,231) | 1,170 (1,112-1,210) |
+| 4 cores | 968 (931-1,039) | 955 (890-1,014) |
+
+0.01-0.02 s by the medians, inside the spread of either build: not shown. With few processors
+the worker takes its time from the cores the page and the GPU's process are using: in the
+round of ten the world step is 20 ms shorter at two cores and 7 ms at four (the page no longer
+begins the fetches and decodes there), and the first compiles are 15 and 13 ms longer. The
+gain is the whole machine's, where the worker has a processor to itself.
+
+**The profile after** (`l69-prof-warm-24a`, under the CPU profiler). Neither
+`_backfillCoreAtlas` nor `getImageData` is sampled in the first compiles, nor the landing of
+the layers. What is left of the icons on the page's thread is their upload: the array is
+sent as dark glass at its first use and then layer by layer as the icons land, and
+`GPUQueue.writeTexture` is 14 ms in that window for everything sent in it.
+
+**The look.** The orbs' close-ups, each window showing its theme's icon (`queue-b1-a44.sh l69
+l68 22b 24a`, runs `l69-focus-*`: orbs 1, 2, 3, 7 and 12 on the used profile, the old build
+once and the new build twice, then orbs 2 and 7 on the WebGL2 backend and on the lowest tier;
+no console line flagged). Looked at side by side (orbs 2, 7 and 12 on WebGPU; 2 and 7 on
+WebGL2 and on the lowest tier), every window and every card shows the same icon. Pixel by
+pixel the frames differ by what moves in them: the new build differs from itself between its
+two runs by 0.9-5.2 levels of 255, and from the old build by 1.0-10.3 (the largest in chapter
+1, over its lava).
+
+**What it costs.** One more worker for the length of the map's start, and 1.2 KB more in the
+build. The layers' buffers are handed over, not copied, and let go once they are in the array.
+
+**Against the bars.** A launch after the first is 0.80-0.84 s on this machine, under the
+proposed 1.0 s and at the cover's minimum; a first launch is as it was (1.58-1.61 s in this
+round). The bars are the owner's to set.
+
+**Left.** The icons' files are 512 px and each is drawn down to the layer's 256: files at the
+layer's size, made at build time as the AVIF twins are, would quarter the decoding, which is
+what a machine with few processors pays for whichever thread does it. The array is sent to
+the GPU twice, as dark glass and then as icons (a part of the 14 ms of `writeTexture` in the
+first compiles): a first upload that waited for the layers would send it once. The cover's
+0.8 s minimum is now what a launch after the first waits for on this machine, and is the
+owner's to weigh. Then, as before: three's building of the shaders for the first compiles
+(0.2 s), the rest of chapter 1's making, the nodes (32 ms), the path (23 ms) and the portal
+gate's warm-up.
+
+**To read it again:** `bash tools/session-1211/queue-b1-a43.sh <prefix> 23x 10
+expNoIconBlit=1` (what the icons cost at the most; `23x` and `24x` are throwaway builds, each
+made from a change that was not committed: the one line that leaves the icons out, and the
+check), `queue-b1-a32.sh <prefix> 22b 24a 4 10`, `queue-b1-a41.sh <prefix> <that round's
+prefix> 22b 24a 0 5 "0xF 4" "0x55 4"` (confined), `queue-b1-a44.sh <prefix> <that round's
+prefix> 22b 24a` (the close-ups and a profile); `prof-top.mjs <cpuprofile> --from=<ms>
+--to=<ms>` over the compiles, `prof-when.mjs <cpuprofile> _copyBufferToTexture` for the
+uploads.
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 
 Read on 12-10 with the 256 MiB cache at work (build `ody-step5c`, profile `p-s9`; runs `y1-*`,
