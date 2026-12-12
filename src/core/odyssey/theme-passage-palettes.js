@@ -18,7 +18,7 @@ export const ODYSSEY_THEME_PASSAGE_PALETTES = Object.freeze({
     'chromadelic-highway': ['#c3cacd', '#7a3e89', '#4e4277', '#2f1f3c', 0.28],
     'chromatic-impasto': ['#c7daa8', '#c84742', '#586ec2', '#572f32', 0.41],
     'cinder-drift': ['#f78934', '#a44e22', '#c9692a', '#3c1a17', 0.25],
-    'cosmic-noir': ['#a3a3a3', '#292929', '#606060', '#070707', 0.16],
+    'cosmic-noir': ['#cccccc', '#424242', '#808080', '#151515', 0.26],
     'crystal-cave': ['#80d9b9', '#c17632', '#10aeba', '#211843', 0.3],
     fall: ['#fdd5a4', '#b9573d', '#d8906b', '#4c1d1b', 0.39],
     'fluid-dreams': ['#9390f5', '#e23ad2', '#742dbc', '#5a109c', 0.34],
