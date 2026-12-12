@@ -36,7 +36,7 @@ import {
 } from 'three/tsl';
 import { SPRING_SLICE_MS, mulberry32 } from './spring-core.js';
 import { drainSteps, stepClock } from '../shared/build-steps.js';
-import { aerial } from './spring-light.js';
+import { aerial, sunBreak } from './spring-light.js';
 import { EYE, PLACES, bearingOf } from './spring-plan.js';
 import { fallToWorld, worldToFall } from './spring-fall-plan.js';
 import {
@@ -274,6 +274,22 @@ export function layoutForest(baked, assets, count, seed = 0x7f31) {
     const placed = FEATURE_TREES.filter((t) => has(t.asset)).map((t) => ({
         ...t, y: groundHeight(baked, t.x, t.z) - 0.1, far: false,
     }));
+    // Young trees among the rocks below the mature stand. Spend the same tree
+    // budget here before filling the far sides of the gorge.
+    for (const [asset, x, z, scale, yaw] of [
+        ['spruce-grove-a', -5.3, -62, 0.43, 3.2],
+        ['spruce-grove-c', -3.1, -60, 0.26, 0.7],
+        ['birch-grove-b', 9.4, -65, 0.65, 1.8],
+        ['spruce-grove-b', 13.2, -69, 0.31, 4.1],
+        ['spruce-grove-a', 14.6, -72, 0.4, 0.5],
+        ['birch-grove-a', -8.6, -77, 0.62, 4.3],
+    ]) {
+        if (has(asset) && placed.length < count) {
+            placed.push({
+                asset, x, y: groundHeight(baked, x, z) - 0.15, z, scale, yaw, tone: 0.54, far: false,
+            });
+        }
+    }
     const candidates = [];
     const spacing = 7.5;
     const n = [0, 1, 0];
@@ -333,17 +349,17 @@ export function layoutForest(baked, assets, count, seed = 0x7f31) {
 // Linear albedos.
 const LEAF_RAMP = Object.freeze({
     birch: [[0.12, 0.2, 0.035], [0.26, 0.4, 0.07], [0.44, 0.58, 0.13]],
-    spruce: [[0.012, 0.03, 0.016], [0.03, 0.065, 0.028], [0.06, 0.11, 0.04]],
+    spruce: [[0.008, 0.038, 0.03], [0.02, 0.083, 0.045], [0.06, 0.145, 0.07]],
 });
 const SHOOT = [0.22, 0.38, 0.09];
 const TWIG = [0.055, 0.038, 0.034];
 /** How leaves answer the light and the wind, by species. */
 const LOOK = Object.freeze({
     birch: {
-        flutter: [0.06, 0.02], glow: [1.25, 1.5, 0.35], through: 0.85, sun: 0.38, ambient: 1.0,
+        flutter: [0.06, 0.02], glow: [1.25, 1.5, 0.35], through: 0.77, sun: 0.52, ambient: 1.28,
     },
     spruce: {
-        flutter: [0.025, 0.006], glow: [1.4, 1.2, 0.3], through: 0.6, sun: 0.6, ambient: 1.05,
+        flutter: [0.025, 0.006], glow: [1.4, 1.2, 0.3], through: 0.47, sun: 0.74, ambient: 1.32,
     },
 });
 
@@ -464,7 +480,8 @@ export class SpringForest {
             const V = normalize(u.eye.sub(positionWorld));
             const rim = pow(float(1.0).sub(clamp(dot(N, V), 0.0, 1.0)), 3.0)
                 .mul(clamp(dot(V, L).negate().mul(0.6).add(0.5), 0.0, 1.0));
-            const lit = albedo.mul(u.sun.mul(u.sunUp)).mul(max(dot(N, L), 0.0).mul(0.45).add(rim.mul(0.35)))
+            const lit = albedo.mul(u.sun.mul(u.sunUp)).mul(sunBreak(u, tex, positionWorld))
+                .mul(max(dot(N, L), 0.0).mul(0.4).add(rim.mul(0.13)))
                 .add(albedo.mul(u.fill.mul(N.y.mul(0.35).add(0.65)).add(u.bounce.mul(0.3))).mul(occlusion).mul(1.1));
             return vec4(aerial(u, positionWorld, lit), 1.0);
         })();
@@ -549,7 +566,9 @@ export class SpringForest {
                 .mul(crown.x.mul(0.6).add(0.4));
             const occlusion = crown.x.mul(0.8).add(0.2);
             const sky = u.fill.mul(N.y.mul(0.35).add(0.65)).add(u.bounce.mul(0.25));
-            const lit = front.add(back).mul(u.sun.mul(u.sunUp)).mul(look.sun)
+            const crownLight = smoothstep(0.06, 0.87, world.y.sub(tree.y).div(max(tree.w, 1.0)));
+            const filtered = sunBreak(u, this.tex, world).mul(crownLight.mul(0.76).add(0.57));
+            const lit = front.add(back).mul(u.sun.mul(u.sunUp)).mul(look.sun).mul(filtered)
                 .add(albedo.mul(sky).mul(occlusion).mul(look.ambient));
             return vec4(aerial(u, world, lit), 1.0);
         })();

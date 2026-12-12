@@ -46,7 +46,7 @@ import {
     vec4,
 } from 'three/tsl';
 import { SPRING_SLICE_MS, mulberry32 } from './spring-core.js';
-import { aerialAt } from './spring-light.js';
+import { aerialAt, sunBreak } from './spring-light.js';
 import { EYE } from './spring-plan.js';
 import {
     groundHeight, groundNormal, knollOutside, valueNoise, waterEdge,
@@ -204,7 +204,7 @@ export class SpringMeadow {
         instanced.setIndex(geometry.index);
         instanced.setAttribute('aRoot', new THREE.InstancedBufferAttribute(roots, 4));
         instanced.setAttribute('aTurn', new THREE.InstancedBufferAttribute(turns, 4));
-        instanced.boundingSphere = new THREE.Sphere(new THREE.Vector3(EYE.x, 0, EYE.z), 80);
+        instanced.boundingSphere = new THREE.Sphere(new THREE.Vector3(EYE.x, 0, EYE.z), 90);
         const mesh = new THREE.InstancedMesh(instanced, material, count);
         mesh.name = name;
         mesh.frustumCulled = false;
@@ -353,11 +353,11 @@ export class SpringMeadow {
             const tuft = texture(tex.noise, root.xz.div(5.0));
             // Dark at the root where blades shade each other, the new green of May above.
             const base = mix(vec3(0.012, 0.03, 0.006), vec3(0.03, 0.068, 0.012), field.g);
-            const tip = mix(vec3(0.075, 0.2, 0.03), vec3(0.16, 0.3, 0.05), tuft.r.mul(0.6).add(st.x.mul(0.4)));
+            const tip = mix(vec3(0.042, 0.18, 0.043), vec3(0.162, 0.32, 0.045), tuft.r.mul(0.6).add(st.x.mul(0.4)));
             const fresh = mix(base, tip, smoothstep(0.04, 0.85, st.y));
             // Last year's blades, bleached to straw and lying over.
             const straw = mix(vec3(0.2, 0.15, 0.08), vec3(0.42, 0.36, 0.22), st.y.mul(0.7).add(st.x.mul(0.3)));
-            const blade = mix(fresh, straw, paint.y.mul(0.9)).toVar();
+            const blade = mix(fresh, straw, paint.y.mul(0.56)).mul(st.y.mul(0.41).add(0.62)).toVar();
             const N = normalize(plant.normal);
             const L = u.sunDir;
             const V = normalize(P.sub(u.eye));
@@ -365,7 +365,8 @@ export class SpringMeadow {
             // Looking up the light, every blade is a sliver of green glass.
             const through = pow(clamp(dot(V, L), 0.0, 1.0), 3.0).mul(st.y.mul(st.y));
             const glow = blade.mul(vec3(1.2, 1.5, 0.5)).mul(through.mul(0.9).add(0.04));
-            const sun = u.sun.mul(u.sunUp);
+            const canopy = smoothstep(0.31, 0.76, field.r.mul(0.64).add(tuft.g.mul(0.36)));
+            const sun = u.sun.mul(u.sunUp).mul(sunBreak(u, tex, P)).mul(canopy.mul(0.66).add(0.51));
             const sky = mix(u.bounce, u.fill, 0.75).mul(st.y.mul(0.7).add(0.3));
             // A gust lays the blades over: their backs catch a little more of the sky.
             const lit = blade.mul(facing).add(glow).mul(sun).mul(0.42)
@@ -384,9 +385,16 @@ export class SpringMeadow {
         for (let made = 0, attempt = 0; made < wanted && attempt < wanted * 6; attempt += 1) {
             yield* this.breathe(clock, attempt, 64);
             const place = this.spot(nearest, farthest, bias);
+            // Give the bank under the birches its own broken silhouette of long grass.
+            const bank = far && made % 5 === 0;
+            if (bank) {
+                place.x = rng() * 38 - 13;
+                place.z = -47 - rng() * 38;
+                place.depth = -place.z;
+            }
             const { cover } = meadowCover(baked, place.x, place.z, w, n);
             if (rng() >= cover) continue;
-            const scale = (0.8 + rng() * 0.5) * (far ? 1 + place.depth * 0.02 : 1);
+            const scale = (0.8 + rng() * 0.5) * (far ? 1 + Math.min(37, place.depth) * 0.023 : 1);
             const y = groundHeight(baked, place.x, place.z) - 0.02;
             plants.push(place.x, y, place.z, rng() * Math.PI * 2, scale, rng(), rng());
             made += 1;
@@ -428,7 +436,7 @@ export class SpringMeadow {
         const opened = patched.max(washed);
         // A head opens with the day, and wide when the game opens it.
         const plant = this.stand(0.45, () => {
-            const open = u.open.mul(0.42).add(0.58).add(opened.mul(0.7));
+            const open = u.open.mul(0.53).add(0.74).add(opened.mul(0.79));
             return positionGeometry.add(head.xyz.mul(open.sub(1.0)));
         });
         material.positionNode = plant.position;
@@ -443,25 +451,32 @@ export class SpringMeadow {
             const N = normalize(plant.normal);
             const L = u.sunDir;
             const petal = smoothstep(0.55, 0.9, paint.y);
-            const tone = albedo.mul(turn.w.mul(0.24).add(0.88));
+            const rim = smoothstep(0.08, 0.98, paint.z);
+            const tone = albedo.mul(turn.w.mul(0.25).add(0.86))
+                .mul(mix(vec3(0.52, 0.62, 0.57), vec3(1.12, 1.04, 0.98), rim));
             const facing = dot(N, L).abs().mul(0.7).add(0.3);
             // Petals are thin: with the sun behind them they light up from inside.
             const through = pow(clamp(dot(V, L), 0.0, 1.0), 2.2);
             const lantern = pow(tone, vec3(0.85)).mul(through.mul(0.7).add(0.1)).mul(petal.mul(0.75).add(0.25));
             // Low on the plant its neighbours shade it.
             const shade = smoothstep(0.0, 0.12, paint.x.mul(turn.z)).mul(0.5).add(0.5);
-            const sun = u.sun.mul(u.sunUp);
+            const stems = texture(this.tex.noise, plant.root.xz.div(14.0)).r;
+            const canopy = smoothstep(0.23, 0.8, stems.add(paint.x.mul(0.52)));
+            const sun = u.sun.mul(u.sunUp).mul(sunBreak(u, this.tex, P)).mul(canopy.mul(0.73).add(0.46));
             const sky = mix(u.bounce, u.fill, N.y.mul(0.3).add(0.6));
-            const lit = tone.mul(facing).add(lantern).mul(sun).mul(0.36)
+            const frost = pow(clamp(dot(N, normalize(L.sub(V))), 0.0, 1.0), 30.0);
+            const bead = frost.mul(u.dew).mul(smoothstep(0.69, 0.94, turn.w)).mul(rim);
+            const lit = tone.mul(facing).add(lantern).mul(sun).mul(0.45)
+                .add(sun.mul(bead.mul(1.7)))
                 .add(tone.mul(sky).mul(1.35))
                 .mul(shade)
                 // Opened by the game, its petals spread to the light: a little brighter, fresher
                 // (the pale kinds less: they are bright already).
-                .add(tone.mul(petal).mul(shine.mul(0.9)).mul(float(1.0).sub(dot(tone, vec3(0.33)).mul(PALE_HOLD)))
+                .add(tone.mul(petal).mul(shine.mul(0.73)).mul(float(1.0).sub(dot(tone, vec3(0.33)).mul(PALE_HOLD)))
                     .mul(u.fill.mul(1.6).add(u.sun.mul(u.sunUp).mul(0.14))))
                 // The game's light: petals lit from within, the stem and leaves a little (a pale
                 // petal takes less of it: under quick hands the anemones' glow paled the whole knoll).
-                .add(played.mul(petal.mul(0.8).add(0.2)).mul(1.6)
+                .add(played.mul(petal.mul(0.8).add(0.2)).mul(1.24)
                     .mul(float(1.0).sub(dot(tone, vec3(0.33)).mul(petal).mul(PALE_HOLD * 0.6))));
             return vec4(lit.mul(haze.w).add(haze.xyz), 1.0);
         })();
@@ -483,10 +498,10 @@ export class SpringMeadow {
             let sum = 0;
             const weights = SPRING_FLOWERS.map((flower, index) => {
                 const [frequency, threshold] = flower.patch;
-                const patchiness = valueNoise(x * frequency * 4, z * frequency * 4, index * 13 + 5);
+                const patchiness = valueNoise(x * frequency * 7, z * frequency * 7, index * 13 + 5);
                 const drift = smoothJs(threshold, threshold + 0.26, patchiness);
                 const water = flower.wet > 0.5 ? 0.15 + wet * 3 * flower.wet : 1 - wet * 0.7 * (1 - flower.wet);
-                const weight = (flower.share / total) * (0.06 + drift) * water;
+                const weight = (flower.share / total) * (0.026 + drift * drift) * water;
                 sum += weight;
                 return weight;
             });
@@ -508,7 +523,12 @@ export class SpringMeadow {
                 const kind = choose(place.x, place.z, wet);
                 const flower = SPRING_FLOWERS[kind];
                 // Far flowers are drawn larger than life so the meadow keeps its colour.
-                const scale = (0.85 + rng() * 0.4) * (far ? 1.05 + place.depth * 0.02 : 1);
+                // Islands of tall stems with air between. Keep a few big blooms close
+                // to the lens and let the far turf follow the shoulder of the knoll.
+                const clump = valueNoise(place.x * 0.73, place.z * 0.83, 39);
+                const height = 0.58 + clump * 0.51 + rng() * 0.46;
+                const nearLens = smoothJs(6.6, 2.8, place.depth);
+                const scale = height * (far ? 0.78 + place.depth * 0.009 : 0.88 + 0.52 * nearLens);
                 const list = lists[kind][Math.floor(rng() * lists[kind].length) % lists[kind].length];
                 const y = groundHeight(baked, place.x, place.z) - 0.012;
                 list.push(place.x, y, place.z, rng() * Math.PI * 2, scale, rng(), rng());

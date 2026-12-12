@@ -45,7 +45,9 @@ import {
 import {
     SPRING_SLICE_MS, clamp as clampJs, smooth, vertexNormalsSteps,
 } from './spring-core.js';
-import { aerial, skyColour, sunShare } from './spring-light.js';
+import {
+    aerial, skyColour, sunBreak, sunShare,
+} from './spring-light.js';
 import {
     FALL_FRAME, LIP_Y, POOL_Y, POUR_TIME, RIBS, TONGUES, faceAlong, faceBlock, fallToWorld, lipCrest, lipDepth, lipFlow,
     pathAt, pourPath,
@@ -128,7 +130,13 @@ export function* pourGeometrySteps({ cols = 190, rows = 150 } = {}) {
             if (path) pathAt(path, t, sample);
             if (sample.mode === 0) airborne += t - previous;
             previous = t;
-            fallToWorld(sample.along ?? 0, a + fan * smooth(0.1, 1.5, airborne), p);
+            const spread = a + fan * smooth(0.1, 1.5, airborne);
+            // The trace clears the rock in its original column. A spreading sheet crosses
+            // adjacent columns too, where the edge of a slab can poke through the film.
+            const along = sample.along ?? 0;
+            const face = own && !sample.ended && sample.y < LIP_Y - 0.3
+                ? faceAlong(spread, sample.y) + 0.3 : along;
+            fallToWorld(Math.max(along, face), spread, p);
             position[o * 3] = p.x;
             position[o * 3 + 1] = sample.y ?? LIP_Y;
             position[o * 3 + 2] = p.z;
@@ -205,8 +213,8 @@ export function* pourGeometrySteps({ cols = 190, rows = 150 } = {}) {
 }
 
 // Linear colours.
-const GLASS = [0.032, 0.03, 0.014];
-const FOAM = [0.68, 0.71, 0.73];
+const GLASS = [0.014, 0.082, 0.083];
+const FOAM = [0.51, 0.64, 0.7];
 /** Thin peat-brown water lit through by the sun behind it. */
 const PEAT_LIT = [0.2, 0.13, 0.04];
 
@@ -218,7 +226,7 @@ export const PACKET = Object.freeze({ width: 0.8, rate: Object.freeze([0.7, 1.5]
 /** How strongly the strands rib the sheet's light across it, and how bright its glitter. */
 const RIB = 4.2;
 /** How far a strand meanders across as it falls (m). */
-const SWAY = 0.65;
+const SWAY = 1.05;
 const GLITTER = 3.2;
 /**
  * What gameplay sends over the fall (spring-world.js writes `u.pulse` and `u.thunder`):
@@ -256,7 +264,7 @@ export function createPourMaterial(u, tex) {
         const alive = vPour2.w;
         const V = normalize(P.sub(u.eye)).toVar();
         const L = u.sunDir;
-        const sunLight = u.sun.mul(sunShare(u, P)).toVar();
+        const sunLight = u.sun.mul(sunShare(u, P)).mul(sunBreak(u, tex, P)).toVar();
         // Each parcel is read by the moment it left the lip: whatever it carries falls with it,
         // drawn out down the fall by the water's own acceleration (short at the brink, long
         // streaks lower down).
@@ -276,7 +284,10 @@ export function createPourMaterial(u, tex) {
         const ridge = strandAt(0.09).sub(fine).toVar();
         const mid = texture(tex.noise, vec2(lane.div(7.0).add(0.17), launch.mul(0.05))).g;
         const broad = texture(tex.noise, vec2(across.div(14.0).add(0.71), launch.mul(0.03))).r;
-        const strands = fine.mul(0.45).add(mid.mul(0.35)).add(broad.mul(0.2)).toVar();
+        // A slow, broad fold under the fast threads. Its hollows stay blue even in full sun.
+        const fold = texture(tex.noise, vec2(lane.div(27.0), launch.mul(0.2).add(tt.mul(0.05)))).r;
+        const strands = fine.mul(0.36).add(mid.mul(0.24)).add(broad.mul(0.18)).add(fold.mul(0.22))
+            .toVar();
         // Small lumps riding on it (for its surface and its glints).
         const lumps = texture(tex.noise, vec2(across.div(1.3).add(0.29), launch.mul(1.6))).toVar();
         // Packets: the water breaks into clumps as it falls, a column at a time (each column its
@@ -294,7 +305,7 @@ export function createPourMaterial(u, tex) {
         // ── How white: glassy at the brink, aerated within a second (thick water holds out
         // longer), whitest along its strands and in its clumps, a burst where it meets the rock ──
         const aer = smoothstep(0.05, 0.85, tt.mul(float(1.2).sub(q.mul(0.5)))).toVar();
-        const field = strands.add(aer.mul(0.3)).add(packet.mul(0.35)).toVar();
+        const field = strands.add(aer.mul(0.15)).add(packet.mul(0.35)).toVar();
         const aaField = fwidth(field).mul(1.2).add(0.02);
         const white = clamp(aer.mul(smoothstep(float(0.28).sub(aaField), float(0.62).add(aaField), field))
             .add(burst.mul(1.5)).add(packet.mul(thunder.mul(POUR_PLAY.thunderClumps).add(0.5)))
@@ -303,7 +314,7 @@ export function createPourMaterial(u, tex) {
         // The brink: for its first moments over the lip the water is a smooth glassy roll before
         // it tears white; the thick tongue holds together for most of a second, its strands
         // tearing white one by one.
-        const holds = q.mul(0.75).add(0.2);
+        const holds = q.mul(0.78).add(0.3);
         // (A pulse and the thunder come over already torn white.)
         const brink = float(1.0).sub(smoothstep(holds.mul(0.15), holds, tt.add(fine.sub(0.5).mul(holds).mul(0.6))))
             .mul(q.mul(0.5).add(0.5)).mul(float(1.0).sub(pulse.mul(0.7).add(thunder.mul(0.5)).min(1.0)));
@@ -341,7 +352,7 @@ export function createPourMaterial(u, tex) {
         // bright, the thinner water between them greyer; broad bands of the fall run brighter or
         // duller where more or less water comes over ──
         const wrap = clamp(dot(N, L).add(0.55).div(1.55), 0.0, 1.0);
-        const bright = mix(float(0.34), float(1.0), smoothstep(0.25, 0.8, strands)).add(packet.mul(0.4))
+        const bright = mix(float(0.24), float(1.08), smoothstep(0.32, 0.74, strands)).add(packet.mul(0.4))
             .mul(broad.mul(0.36).add(0.78))
             .mul(pulse.mul(POUR_PLAY.bright).add(thunder.mul(POUR_PLAY.thunderBright)).add(1.0))
             .mul(float(1.0).sub(b4.mul(0.35)))
@@ -352,7 +363,9 @@ export function createPourMaterial(u, tex) {
             .mul(float(1.0).sub(white.mul(0.3)));
         const foamLight = sunLight.mul(wrap.mul(0.55).add(0.08).mul(float(1.0).sub(b4.mul(0.55))).add(glow.mul(0.34)))
             .add(u.fill.mul(mix(float(1.05), float(1.35), N.y.mul(0.5).add(0.5)))).add(u.bounce.mul(0.3));
-        const foam = vec3(...FOAM).mul(foamLight).mul(bright).toVar();
+        const pearl = smoothstep(0.24, 0.76, fold.add(packet.mul(0.4)).add(ridge.mul(0.55)));
+        const foam = mix(vec3(0.23, 0.39, 0.48), vec3(0.82, 0.88, 0.91), pearl)
+            .mul(foamLight).mul(bright).toVar();
         // Droplets catching the sun: streaks of glitter on the white water where a lump faces
         // between the sun and the eye.
         const H = normalize(L.sub(V));
@@ -370,10 +383,10 @@ export function createPourMaterial(u, tex) {
         // fray. (Water running on the rock, down a slab or off a ledge, stays a film: only water
         // in the air tears.) ──
         const thinness = float(1.0).sub(q);
-        const inAir = float(1.0).sub(clamp(vPour2.y, 0.0, 1.0).mul(0.85));
-        const tear = smoothstep(0.5, 2.6, tt).mul(thinness.mul(0.55).add(0.3)).add(float(1.0).sub(edge).mul(0.35))
+        const inAir = float(1.0).sub(clamp(vPour2.y, 0.0, 1.0).mul(0.22));
+        const tear = smoothstep(0.5, 2.6, tt).mul(thinness.mul(0.33).add(0.36)).add(float(1.0).sub(edge).mul(0.35))
             .mul(inAir)
-            .mul(0.7)
+            .mul(0.55)
             // Full water holds together: a pulse's band and the thundering fall tear less.
             .mul(float(1.0).sub(pulse.mul(POUR_PLAY.hold).add(thunder.mul(POUR_PLAY.thunderHold)).min(0.9)));
         const held = strands.add(packet.mul(0.25)).add(lumps.r.sub(0.5).mul(0.12)).toVar();
@@ -384,14 +397,17 @@ export function createPourMaterial(u, tex) {
         const fray = smoothstep(float(0.02).sub(aaEdge), float(0.45).add(aaEdge), ragged);
         // The water vanishes into the boil and the spray at the pool.
         // (Its foot is ragged: strand by strand it is lost in the boil.)
-        const foot = smoothstep(POOL_Y - 0.4, POOL_Y + 1.6, P.y.sub(u.flood).add(strands.sub(0.5).mul(1.6)).add(0.5));
-        const thin = mix(float(0.8), float(1.0), white);
+        const foot = smoothstep(POOL_Y - 0.15, POOL_Y + 3.2, P.y.sub(u.flood).add(strands.sub(0.5).mul(6.0)).add(0.5));
+        // Let the broken margins show the rock and glint through the stepped tongue.
+        const split = smoothstep(0.48, 0.22, strands).mul(smoothstep(0.18, 0.8, tt))
+            .mul(float(1.0).sub(q.mul(0.55))).mul(float(1.0).sub(thunder.mul(0.6)));
+        const thin = mix(float(0.84), float(1.0), white).mul(split.mul(-0.48).add(1.0));
         // Low down the falling water is lost in its own spray: softer and paler, the more so the
         // faster and the more of it there is.
         const spray = smoothstep(POOL_Y + 12.0, POOL_Y + 1.5, P.y).mul(smoothstep(8.0, 20.0, speed))
             .mul(q.mul(0.5).add(0.5)).toVar();
         const flat = vec3(...FOAM).mul(u.fill.mul(1.4).add(sunLight.mul(0.34)).add(u.bounce.mul(0.3)));
-        col.assign(mix(col, flat, spray.mul(0.35)));
+        col.assign(mix(col, flat, spray.mul(0.16)));
         const alpha = clamp(alive.mul(cover).mul(fray).mul(foot).mul(thin)
             .mul(mix(float(1.0), strands.mul(0.5).add(0.5), spray)), 0.0, 1.0);
         return vec4(aerial(u, P, col), alpha);
@@ -623,6 +639,13 @@ export function createFaceMaterial(u, tex) {
             .toVar();
         // Pale lichen on the dry rock in patches; dark crusts where it weathers; moss where it is
         // damp and faces up.
+        // Planar fractures cross the bedding. The lower lip of a seam catches the sky.
+        const broken = uv.add(vec2(P.y.mul(0.17), across.mul(0.23))).add(mid.gb.mul(0.52));
+        const cleavage = texture(tex.noise, broken.div(vec2(42.0, 15.0))).g.sub(0.5).toVar();
+        const joint = smoothstep(0.065, 0.005, abs(cleavage));
+        const facet = smoothstep(-0.08, 0.16, cleavage);
+        N.assign(normalize(N.add(vec3(...R3).mul(facet.sub(0.5).mul(0.69).add(grain.g.sub(0.5).mul(0.36))))
+            .add(vec3(0.0, mid.r.sub(0.5).mul(0.55), 0.0))));
         const dry = float(1.0).sub(wet);
         const lichen = smoothstep(0.56, 0.72, broad.g.mul(0.6).add(mid.r.mul(0.4))).mul(dry).mul(0.55);
         albedo.assign(mix(albedo, vec3(...LICHEN), lichen));
@@ -656,8 +679,9 @@ export function createFaceMaterial(u, tex) {
         albedo.assign(mix(albedo, vec3(...WET), trickle.mul(0.85)));
         // Wet granite: near black, glistening.
         const wetness = clamp(wet.mul(grain.g.mul(0.3).add(0.85)), 0.0, 1.0);
-        albedo.assign(mix(albedo, vec3(...WET).mul(mid.a.mul(0.5).add(0.75)), wetness.mul(0.85)));
-        const sunLight = u.sun.mul(sunShare(u, P));
+        albedo.assign(mix(albedo, vec3(0.012, 0.023, 0.03).mul(mid.a.mul(0.7).add(0.68)), wetness.mul(0.85)));
+        albedo.mulAssign(facet.mul(0.36).add(0.82).mul(joint.mul(-0.56).add(1.0)));
+        const sunLight = u.sun.mul(sunShare(u, P)).mul(sunBreak(u, tex, P));
         const diffuse = max(dot(N, L), 0.0);
         const sky = u.fill.mul(N.y.mul(0.35).add(0.65)).add(u.bounce.mul(float(0.5).sub(N.y.mul(0.5))));
         const col = albedo.mul(sunLight.mul(diffuse).mul(shade.mul(0.6).add(0.4)).add(sky.mul(shade))).toVar();

@@ -235,6 +235,7 @@ export function createUniforms() {
         events: uniformArray(tables.events, 'vec4'),
 
         time: uniform(0),
+        shower: uniform(0),
         /** The cloud deck's drift (metres, integrated on the CPU). */
         wind: uniform(new THREE.Vector2(0, 0)),
         /** How hard the breeze leans the plants and the trees (1 calm … ~2 a long chain in a fever; eased). */

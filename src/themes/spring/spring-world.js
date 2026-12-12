@@ -65,7 +65,7 @@ import {
     HOURS, HourWheel, blendLight, copyLight, createLight, lightAt,
 } from './spring-hours.js';
 import {
-    bowLight, createWeather, nightShine, underLight, weatherAt, weatherPlace,
+    bowLight, createWeather, nightShine, showerAt, underLight, weatherAt, weatherPlace,
 } from './spring-weather.js';
 import { tierFor } from './spring-quality.js';
 import {
@@ -74,7 +74,9 @@ import {
 } from './spring-tsl.js';
 import { SPRING_FLOWERS, springFlowerSlotForPiece } from './spring-flowers.js';
 import { PATCH, SpringMeadow } from './spring-meadow.js';
-import { createLand, prepareLandSteps } from './spring-land.js';
+import {
+    createLand, createShadeMap, paintShade, prepareLandSteps,
+} from './spring-land.js';
 import {
     WHIRL, WHIRL_CENTRE_AT, createRiver, prepareRiverSteps,
 } from './spring-river.js';
@@ -92,6 +94,8 @@ import { createCumulus } from './spring-cumulus.js';
 import { createBow } from './spring-bow.js';
 import { MOTE_KIND, Motes } from './spring-motes.js';
 import { AIR, SpringAir } from './spring-air.js';
+import { SpringTrails } from './spring-trails.js';
+import { Butterflies } from './spring-butterflies.js';
 import { Mist } from './spring-mist.js';
 import { Floes } from './spring-floes.js';
 import { Fish, leapPose } from './spring-fish.js';
@@ -232,12 +236,13 @@ export function windTravel(time, step = 2) {
 }
 /** Linear RGB of each piece code (the meadow's flowers). */
 const PIECE_RGB = PIECE_COLORS.map((hex) => hexToLinear(hex));
+const LINE_TRAIL = ['clear', 'double', 'triple'];
 const GOLD = Object.freeze([1.0, 0.8, 0.42]);
 const PETAL_WHITE = Object.freeze([1.0, 0.96, 0.93]);
 /** What falls in a perfect clear's shower, by kind: its size (m; pollen 0.05). */
 const SHOWER_SIZE = Object.freeze({ [MOTE_KIND.down]: 0.075, [MOTE_KIND.petal]: STREAMER.size });
 /** A petal's colour for a piece's: lifted toward white, as a flower's petals are paler than its heart. */
-const petalTone = (rgb, lift = 0.3) => [
+const petalTone = (rgb, lift = 0.1) => [
     rgb[0] + (1 - rgb[0]) * lift, rgb[1] + (1 - rgb[1]) * lift, rgb[2] + (1 - rgb[2]) * lift,
 ];
 const DOWN_WHITE = Object.freeze([1.0, 0.98, 0.94]);
@@ -558,6 +563,7 @@ export class SpringWorld {
         // The noise's bake (13 ms) a time slice a step; what follows starts a step of its own.
         const noiseData = yield* bakeNoiseSteps(undefined, undefined, stepClock(SPRING_SLICE_MS));
         this.textures = {
+            grove: createShadeMap(),
             noise: createNoiseTexture(noiseData),
             // The same noise without the grazing filter, for the river's reads that do not show it.
             noisePlain: createNoiseTexture(noiseData, { plain: true }),
@@ -611,6 +617,7 @@ export class SpringWorld {
         } else {
             this.addPart('trees', { mesh: null, meshes: [], dispose() {} });
         }
+        paintShade(this.textures.grove, this.forest, this.parts.rocks.placements);
         yield 'trees';
         // The woods: cards of the modelled trees, from an atlas bakeImpostors() draws once (the
         // simple trees when the models could not be loaded).
@@ -645,6 +652,8 @@ export class SpringWorld {
         // the ice going out, birds.
         this.motes = new Motes(this.u, tier.motes);
         this.air = new SpringAir(this.u, tier.air);
+        this.butterflies = new Butterflies(tier.life);
+        this.trails = new SpringTrails(tier.life);
         // Bursts are sized to the tier's ring of motes (gently: a burst must still read on Minimal),
         // so a busy moment does not eat its own start.
         this.burstScale = clamp(Math.sqrt(tier.motes / MOTES_REFERENCE), 0.55, 1.35);
@@ -659,10 +668,11 @@ export class SpringWorld {
             mesh: this.motes.mesh,
             meshes: [
                 this.mist.mesh, this.air.mesh, this.motes.mesh, this.floes.mesh, ...this.fish.meshes,
-                ...this.flights.meshes,
+                ...this.flights.meshes, this.butterflies.mesh, this.trails.mesh,
             ],
             reset: () => {
                 this.motes.clear();
+                this.trails.clear();
                 this.floes.clear();
                 this.fish.reset(this.time);
                 this.flights.clear();
@@ -670,6 +680,8 @@ export class SpringWorld {
             dispose: () => {
                 this.motes.dispose();
                 this.air.dispose();
+                this.butterflies.dispose();
+                this.trails.dispose();
                 this.mist.dispose();
                 this.floes.dispose();
                 this.fish.dispose();
@@ -745,6 +757,7 @@ export class SpringWorld {
         const left = pointAt(bearingAt(Math.max(0.03, card.x0 * 0.45)), AIR.gyre.distance);
         const right = pointAt(bearingAt(Math.min(0.97, rightEdge + (1 - rightEdge) * 0.55)), AIR.gyre.distance);
         this.gyres = [left, right];
+        this.margins = [Math.max(0, card.x0 - 0.02), Math.max(0, 0.98 - rightEdge)];
         this.u.airGyres.value.set(left.x, left.z, right.x, right.z);
     }
 
@@ -906,6 +919,7 @@ export class SpringWorld {
         this.lastLockU = clamp(Number(context.u ?? 0.5), 0, 1);
         // (The petals first: when the air is full they are the part of a lock that must show.)
         this.petalPuff(x, z, tone, hard, radius);
+        if (hard) this.trails?.emit('drop', this.time, this.lastLockU < 0.5 ? -1 : 1, tone);
         this.pollenBurst(x, z, tone, hard, radius);
         // Its kind's share of the knoll (the heat opens the kinds played), a push on the breeze,
         // and the heat of play.
@@ -1022,14 +1036,15 @@ export class SpringWorld {
         const count = this.grant(Math.round((hard ? 30 : 16) * this.burstScale));
         for (let i = 0; i < count; i++) {
             const a = r() * TAU;
-            const at = Math.sqrt(r()) * radius * 0.4;
-            const out = (hard ? 0.9 : 0.5) * (0.4 + r());
+            const at = Math.sqrt(r()) * radius * (hard ? 0.12 : 0.32);
+            const out = (hard ? 1.15 : 0.5) * (0.4 + r());
+            const jet = hard ? (i % 2 ? 1 : -1) * (0.65 + 0.35 * Math.cos(a)) : Math.cos(a);
             this.motes.spawn({
                 x: x + Math.cos(a) * at,
                 y: y + r() * 0.25,
                 z: z + Math.sin(a) * at,
-                vx: Math.cos(a) * out,
-                vy: (hard ? 3.1 : 2.2) * (0.55 + r() * 0.6),
+                vx: jet * out,
+                vy: (hard ? 3.4 : 1.85) * (0.55 + r() * 0.6),
                 vz: Math.sin(a) * out,
                 born: this.time + r() * 0.22,
                 life: 3.2 + r() * 1.8,
@@ -1187,7 +1202,7 @@ export class SpringWorld {
      * A little whirlwind of pollen and down beside the card (on side -1 left, 1 right), `strength`
      * 1 for a chain's second link and more for each after it.
      */
-    whirlwind(side, strength, rgb) {
+    whirlwind(side, strength, rgb, twist = false) {
         if (!this.canBurst()) return;
         const r = this.random;
         const g = this.gyres[side < 0 ? 0 : 1];
@@ -1204,7 +1219,7 @@ export class SpringWorld {
             // Most of what it lifts is petals: they turn in it, flashing.
             const petal = !down && r() < 0.6;
             // A funnel: narrow at the foot, the circle widening as the mote climbs.
-            const rise = climb * (0.55 + r() * 0.9);
+            const rise = climb * (twist ? 1.28 + r() * 0.18 : 0.55 + r() * 0.9);
             if (petal) {
                 this.motes.spawn({
                     x: g.x,
@@ -1212,13 +1227,13 @@ export class SpringWorld {
                     z: g.z,
                     vx: radius * (0.15 + r() * 0.3),
                     vy: rise,
-                    vz: turn * (0.8 + r() * 0.4),
+                    vz: turn * (twist ? 1.18 + r() * 0.07 : 0.8 + r() * 0.4),
                     born: this.time + r() * 0.9,
                     life: 3.2 + r() * 2.6,
                     size: STREAMER.size * (0.7 + r() * 0.5),
                     rgb: r() < 0.3 ? PETAL_WHITE : tone,
                     kind: MOTE_KIND.petalWhirl,
-                    seed: r(),
+                    seed: twist ? (i % 2) * 0.5 + r() * 0.06 : r(),
                     drift: rise * (0.3 + r() * 0.15),
                 });
                 continue;
@@ -1335,6 +1350,7 @@ export class SpringWorld {
             if (down) kind = MOTE_KIND.down;
             else if (petal) kind = MOTE_KIND.petal;
             const size = SHOWER_SIZE[kind] ?? 0.05;
+            const tint = petal && i % 2 ? PIECE_RGB[6] : GOLD;
             this.motes.spawn({
                 x: p.x,
                 y: EYE.y + 2 + r() * 6,
@@ -1345,7 +1361,7 @@ export class SpringWorld {
                 born: this.time + r() * 2.2,
                 life: 8 + r() * 4,
                 size: size * (0.7 + r() * 0.6),
-                rgb: down ? DOWN_WHITE : GOLD,
+                rgb: down ? DOWN_WHITE : tint,
                 kind,
                 seed: r(),
                 drift: 0.3,
@@ -1535,6 +1551,11 @@ export class SpringWorld {
             this.streamLane = (this.streamLane + 1) % STREAMER.lanes.length;
         }
         this.clearDrift(lines + deeper * 0.5, context.rowCodes);
+        if (deeper) this.trails?.emit('cascade', this.time);
+        else if (lines < 4 && !context.twist) {
+            const hue = this.rowColour(context.rowCodes, 0);
+            this.trails?.emit(LINE_TRAIL[lines - 1], this.time, 0, hue, lines / 3);
+        }
         if (lines === 4) this.onQuad();
         if (context.twist) this.onTwist(context);
         if (context.b2b) this.onB2BClear();
@@ -1547,6 +1568,7 @@ export class SpringWorld {
     /** Four lines: the clear's surge is the great one, and the last of the winter's ice goes out on it. */
     onQuad() {
         this.counts.quads++;
+        this.trails?.emit('quad', this.time);
         this.floes?.breakUp(this.time + 1.6, ICE_OUT.floes);
         this.flashKick.hit(0.5, this.time);
         // The fall thunders: it runs full, its spray towers over the brink, and the sky answers.
@@ -1563,18 +1585,20 @@ export class SpringWorld {
 
     /** A twist: the plunge pool turns in a whirl, and so does the air beside the card on its side. */
     onTwist() {
+        this.trails?.emit('twist', this.time, this.lastLockU < 0.5 ? -1 : 1);
         this.counts.twists++;
         this.spinPool(1);
         this.whirlSpray();
-        this.whirlwind(this.lastLockU < 0.5 ? -1 : 1, 5, PIECE_RGB[1]);
+        this.whirlwind(this.lastLockU < 0.5 ? -1 : 1, 5, PIECE_RGB[3], true);
     }
 
     /** A twist that cleared nothing: the pool stirs a little, and a small whirl of air beside the card. */
     onSpin() {
+        this.trails?.emit('spin', this.time, this.lastLockU < 0.5 ? -1 : 1);
         this.counts.spins++;
         this.spinPool(0.45);
         this.whirlSpray(36);
-        this.whirlwind(this.lastLockU < 0.5 ? -1 : 1, 2, PIECE_RGB[1]);
+        this.whirlwind(this.lastLockU < 0.5 ? -1 : 1, 2, PIECE_RGB[5], true);
         this.playSurge.spin(this.time);
     }
 
@@ -1583,6 +1607,7 @@ export class SpringWorld {
      * more for each step of the run (the run's own glitter and bow hold while it lasts).
      */
     onB2BClear() {
+        this.trails?.emit('b2b', this.time);
         const step = Math.min(4, this.b2b + 1);
         this.gloryKick.hit(0.25 + 0.08 * step, this.time);
         this.bowKick.hit(0.35 + 0.15 * step, this.time);
@@ -1628,6 +1653,7 @@ export class SpringWorld {
      */
     onPerfect() {
         this.counts.perfects++;
+        this.trails?.emit('perfect', this.time);
         this.perfectAt = this.time;
         this.still.hit(1, this.time);
         this.flush.hit(1, this.time);
@@ -1648,10 +1674,12 @@ export class SpringWorld {
             // Each link spins up a whirlwind beside the card, on alternate sides, stronger each time.
             this.burstSide = -this.burstSide;
             this.whirlwind(this.burstSide, n - 1, this.lastRgb);
+            this.trails?.emit('chain', this.time, this.burstSide, this.lastRgb, Math.min(1, n / 8));
         }
         if (n === 0 && this.peak >= 3) {
             this.counts.releases++;
             this.exhale(this.peak);
+            this.trails?.emit('release', this.time, 0, this.lastRgb);
         }
         this.combo = n;
         this.peak = n === 0 ? 0 : Math.max(this.peak, n);
@@ -1675,6 +1703,7 @@ export class SpringWorld {
         if (up && !silent) {
             this.counts.levelUps++;
             this.levelUpAt = time;
+            this.trails?.emit('level', time);
             // The day steps on, cranes pass over on their way north, and willow down drifts over.
             this.flights?.launch('crane', time, { route: 'high' });
             this.downDrift();
@@ -1688,6 +1717,7 @@ export class SpringWorld {
         this.duskTarget = 1;
         this.duskAt = this.time;
         this.lastFall();
+        this.trails?.emit('over', this.time);
     }
 
     /**
@@ -1765,6 +1795,7 @@ export class SpringWorld {
         // ── The weather, on its own clock beside the day's ──
         const weatherNow = this.overrides.weather !== null ? this.overrides.weather : weatherPlace(time);
         const W = weatherAt(weatherNow, this.weather);
+        u.shower.value = this.reducedMotion ? 0 : showerAt(time, W);
         u.sunDir.value.set(L.dir[0], L.dir[1], L.dir[2]);
         u.sunUp.value = L.sunUp;
         u.sunEl.value = L.el;
@@ -1902,6 +1933,8 @@ export class SpringWorld {
             }
         }
         this.updatePost(camera);
+        this.butterflies?.update(this);
+        this.trails?.update(this);
         this.motes?.update();
         this.floes?.update(time, this.flood);
         // Fish leap by the clock; hot play brings the salmon run on.
@@ -1993,7 +2026,11 @@ export class SpringWorld {
                 name: HOURS[this.light.from].name,
             },
             weather: {
-                place: this.weather.place, name: this.weather.name, from: this.weather.from, mix: this.weather.mix,
+                shower: this.u.shower.value,
+                place: this.weather.place,
+                name: this.weather.name,
+                from: this.weather.from,
+                mix: this.weather.mix,
             },
             counts: { ...this.counts },
             combo: this.combo,
@@ -2072,6 +2109,7 @@ export class SpringWorld {
         this.impostors?.dispose();
         this.impostors = null;
         if (this.textures) {
+            this.textures.grove.dispose();
             this.textures.noise.dispose();
             this.textures.noisePlain.dispose();
             this.textures.lattice.dispose();

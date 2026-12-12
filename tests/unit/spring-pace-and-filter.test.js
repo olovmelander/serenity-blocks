@@ -131,9 +131,10 @@ describe('spring river: which reads keep the grazing filter', () => {
         expect(out.thrown, String(out.thrown)).toBeUndefined();
         expect(out.heard).toEqual([]);
         const reads = Object.values(samplesByTexture(out.fragment)).sort((a, b) => a - b);
-        // Plain: the rafts (two reads a copy of the flow, two copies), the fells' ridge (two), the
-        // banks' crowns (two), the froth (one). Filtered: the churn (three a copy), the foam's
-        // lines (two a copy), the ripples (two a copy), and the boil's three where the tongues land.
+        // Plain: the rafts (two fields in one read per flow phase), swell and cloud shade (one each),
+        // the fells' ridge (two), the banks' crowns (two), the froth (one). Filtered: the churn
+        // (three a copy), the foam's lines (two a copy), the ripples (two a copy), and the boil's
+        // three where the tongues land.
         expect(reads).toEqual([9, 17]);
         river.dispose();
     });

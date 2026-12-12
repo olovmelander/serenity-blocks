@@ -43,7 +43,7 @@ import {
     vec4,
 } from 'three/tsl';
 import { DEG, SPRING_SLICE_MS, smooth } from './spring-core.js';
-import { aerial, sunShare } from './spring-light.js';
+import { aerial, sunBreak, sunShare } from './spring-light.js';
 import { spHash21 } from './spring-tsl.js';
 import {
     EYE, PLACES, S_POOL, courseAt,
@@ -53,6 +53,54 @@ import {
 } from './spring-terrain.js';
 import { drainSteps, stepClock } from '../shared/build-steps.js';
 import { prepareSessionGeometry, sessionGeometry } from '../shared/session-geometry.js';
+
+// One local plan of the wood, filled once after the trees and rocks have been placed.
+// The red channel is contact shade, the other three are cross sections at 2, 6 and
+// 11 metres. Project them along the live sun instead of re-drawing the trees to cast.
+const SHADE_METRES = 192;
+const SHADE_SIZE = 512;
+
+export function createShadeMap() {
+    const data = new Uint8Array(SHADE_SIZE * SHADE_SIZE * 4);
+    const map = new THREE.DataTexture(data, SHADE_SIZE, SHADE_SIZE);
+    map.name = 'spring-grove';
+    map.magFilter = THREE.LinearFilter;
+    map.minFilter = THREE.LinearMipmapLinearFilter;
+    map.generateMipmaps = true;
+    return map;
+}
+
+export function paintShade(map, forest, rocks) {
+    const pixels = map.image.data;
+    const scale = SHADE_SIZE / SHADE_METRES;
+    const stamp = (p, metres, channel, weight) => {
+        const cx = p.x * scale + SHADE_SIZE / 2 - 0.5;
+        const cy = p.z * scale + SHADE_SIZE - 0.5;
+        const r = metres * scale;
+        for (let y = Math.max(1, Math.ceil(cy - r)); y <= Math.min(SHADE_SIZE - 2, cy + r); y++) {
+            for (let x = Math.max(1, Math.ceil(cx - r)); x <= Math.min(SHADE_SIZE - 2, cx + r); x++) {
+                const f = 1 - ((x - cx) ** 2 + (y - cy) ** 2) / (r * r);
+                if (f <= 0) continue;
+                const at = (y * SHADE_SIZE + x) * 4 + channel;
+                pixels[at] = Math.max(pixels[at], Math.round(weight * f * (2 - f)));
+            }
+        }
+    };
+    pixels.fill(0);
+    for (const tree of forest?.placements || []) {
+        const size = tree.scale;
+        const birch = tree.asset.startsWith('birch');
+        stamp(tree, size * 3.9, 0, 194);
+        stamp(tree, size * (birch ? 1.2 : 3.8), 1, 237);
+        stamp(tree, size * (birch ? 4.8 : 3.4), 2, birch ? 183 : 240);
+        stamp(tree, size * (birch ? 3.9 : 2.4), 3, 206);
+    }
+    for (const rock of rocks || []) {
+        stamp(rock, rock.scale[0] * 1.68, 0, 245);
+        stamp(rock, rock.scale[0] * 1.15, 1, 161);
+    }
+    map.needsUpdate = true;
+}
 
 /** Where the curtain meets the pool (its spray soaks the rock round it). */
 const FALL_FOOT = courseAt(S_POOL, {});
@@ -129,11 +177,13 @@ export function* landGeometrySteps(baked, tier) {
             const birch = birchShare(x, z, w.edge, h);
             // Distant forests: the canopy stands over the ground and carries the ridges' crowns.
             const lift = far * CANOPY.height * smooth(CANOPY.from, CANOPY.full, d) * (0.85 + 0.3 * birch);
+            const relief = Math.max(0, h - 410) * 0.82;
             const k = r * (cols + 1) + c;
             canopy[k] = far;
             position[k * 3] = x;
-            position[k * 3 + 1] = h + lift - d * d * EARTH_DROP;
+            position[k * 3 + 1] = h + lift + relief - d * d * EARTH_DROP;
             position[k * 3 + 2] = z;
+            if (relief > 0) n[1] /= 1.82;
             normal.set(n, k * 3);
             land[k * 4] = forest;
             land[k * 4 + 1] = birch;
@@ -243,14 +293,28 @@ export function createLandMaterial(u, tex) {
         const shadowAt = xz.add(L.xz.mul(lift)).add(u.wind);
         const deck = texture(tex.noise, shadowAt.div(9000.0)).r.mul(0.62)
             .add(texture(tex.noise, shadowAt.div(3400.0).add(vec2(0.37, 0.61))).g.mul(0.38));
-        const lo = float(0.82).sub(u.cloudCover.mul(0.6));
+        const lo = float(0.758).sub(u.cloudCover.mul(0.55));
         sunLight.mulAssign(float(1.0).sub(smoothstep(lo.sub(0.08), lo.add(0.3), deck).mul(0.42)));
+        sunLight.mulAssign(sunBreak(u, tex, P));
+        const contact = float(0.0).toVar();
+        if (tex.grove) {
+            const uv = xz.div(SHADE_METRES).add(vec2(0.5, 1.0));
+            const offset = L.xz.div(L.y.max(0.38).mul(SHADE_METRES));
+            const flutter = n2.gb.sub(0.5).mul(0.007);
+            const low = texture(tex.grove, uv.add(offset.mul(2.0))).g;
+            const mid = texture(tex.grove, uv.add(offset.mul(6.0)).add(flutter)).b;
+            const top = texture(tex.grove, uv.add(offset.mul(11.0)).add(flutter)).a;
+            const shade = max(low, max(mid, top)).mul(n2.a.mul(0.38).add(0.64));
+            contact.assign(texture(tex.grove, uv).r);
+            sunLight.mulAssign(float(1.0).sub(shade.mul(0.89)));
+        }
         const diffuse = max(dot(N, L), 0.0);
         const sky = u.fill.mul(N.y.mul(0.35).add(0.65)).add(u.bounce.mul(float(0.5).sub(N.y.mul(0.5))));
 
         // ── The meadow ──
         const greenness = clamp(n1.g.mul(0.8).sub(0.2).add(smoothstep(40.0, 2.0, edge).mul(0.4)), 0.0, 1.0);
-        const grass = mix(vec3(...STRAW), vec3(...NEW_GREEN), greenness).mul(n2.b.mul(0.35).add(0.8)).toVar();
+        const grass = mix(vec3(...STRAW), vec3(...NEW_GREEN), greenness.mul(0.75).add(0.22))
+            .mul(n2.b.mul(0.35).add(0.8)).toVar();
         grass.assign(mix(grass, vec3(...MOSS), smoothstep(0.55, 0.85, n2.a).mul(0.35)));
         // Flowers in the meadow: white anemones everywhere, marigolds by the water, cranesbill
         // and hepatica in drifts.
@@ -267,6 +331,10 @@ export function createLandMaterial(u, tex) {
         // ── Granite ──
         const near = smoothstep(18.0, 3.0, dist);
         const n4 = texture(tex.noise, xz.div(0.55)).toVar();
+        // Small grassy hollows under broad pools of sunlight, down to the wet line.
+        const fold = n1.r.mul(0.66).add(n2.g.mul(0.34));
+        grass.mulAssign(mix(vec3(0.42, 0.65, 0.72), vec3(1.25, 1.24, 0.97), smoothstep(0.29, 0.74, fold)));
+        grass.mulAssign(n3.a.mul(0.42).add(0.77));
         // Round the fall the slopes are rockier and their turf is dark moss and spruce litter.
         const fallSide = smoothstep(150.0, 70.0, length(xz.sub(vec2(FALL_FOOT.x, FALL_FOOT.z)))).toVar();
         grass.assign(mix(grass, vec3(...MOSS).mul(n2.g.mul(0.5).add(0.8)), fallSide.mul(0.6)));
@@ -344,9 +412,9 @@ export function createLandMaterial(u, tex) {
         // (Far off, the per-vertex cover is smooth over the rows' tens of metres: there the canopy
         // is read without the woods' clearings, broken instead by bogs at the far scale, its edge
         // frayed by the noise.)
-        const bog = smoothstep(0.63, 0.71, f2.g.add(f1.b.sub(0.5).mul(0.7))).mul(0.85);
+        const bog = smoothstep(0.46, 0.97, f2.g.add(f1.b.sub(0.5).mul(0.7))).mul(0.62);
         const cover = mix(forest, vCanopy.mul(float(1.0).sub(bog)), seenAsCanopy);
-        const fray = mix(n2.b.sub(0.5).mul(0.3), f2.r.sub(0.5).mul(0.8).add(f1.g.sub(0.5).mul(0.5)), seenAsCanopy);
+        const fray = mix(n2.b.sub(0.5).mul(0.3), f2.r.sub(0.5).mul(0.32).add(f1.g.sub(0.5).mul(0.24)), seenAsCanopy);
         const inForest = smoothstep(0.25, 0.6, cover.add(fray)).toVar();
         // Out to the woods' reach the trees are real (spring-woods.js); under them lies the forest
         // floor: moss, needles, shade. Beyond, the land carries the canopy.
@@ -384,28 +452,34 @@ export function createLandMaterial(u, tex) {
             gullyWeight.addAssign(w);
         }
         const gully = gullyRead.div(gullyWeight).add(f2.b.sub(0.5).mul(0.22));
-        const snowLine = float(650.0).add(f1.r.sub(0.5).mul(280.0));
+        const snowLine = float(893.0).add(f1.r.sub(0.5).mul(335.0)).sub(gully.sub(0.5).mul(315.0));
         const lifted = P.y.add(f2.g.sub(0.5).mul(90.0));
         const tops = smoothstep(snowLine, snowLine.add(110.0), lifted);
         const fingers = smoothstep(0.6, 0.7, gully).mul(smoothstep(snowLine.sub(300.0), snowLine.sub(80.0), lifted));
-        const snow = max(tops, fingers).mul(smoothstep(0.72, 0.42, slope)).mul(float(1.0).sub(inForest.mul(0.8)));
-        groundCol.assign(mix(groundCol, vec3(...SNOW), snow));
+        const crag = slope.add(gully.sub(0.5).mul(-0.44)).add(f2.g.sub(0.5).mul(0.32));
+        const snow = max(tops, fingers).mul(smoothstep(0.54, 0.25, crag)).mul(float(1.0).sub(inForest.mul(0.8)));
+        const cold = smoothstep(360.0, 1030.0, P.y);
+        groundCol.mulAssign(mix(vec3(1.0), vec3(0.55, 0.72, 0.93), cold));
+        groundCol.assign(mix(groundCol, vec3(...SNOW).mul(gully.mul(0.48).add(0.68)), snow));
 
         // ── Shade ──
         // Crowns face the sun more than the slope they stand on; snow and meadow follow the slope.
         const canopyLight = max(dot(normalize(N.add(vec3(0.0, 0.6, 0.0))), L), 0.0);
         // Far off the air softens the fells' light and shade: a slope turned from the sun is
         // still lit by the bright air between.
-        const lambert = mix(mix(diffuse, canopyLight, inForest), diffuse.mul(0.55).add(0.32), farShape.mul(0.7));
-        const col = groundCol.mul(sunLight.mul(lambert).add(sky)).toVar();
+        const lambert = mix(mix(diffuse, canopyLight, inForest), diffuse.mul(0.78).add(0.16), farShape.mul(0.65));
+        const col = groundCol.mul(sunLight.mul(lambert).add(sky))
+            .mul(float(1.0).sub(contact.mul(0.73))).toVar();
         // A wet sheen toward the sun.
         const V = toEye.div(dist).negate();
         const R = V.sub(N.mul(dot(V, N).mul(2.0)));
         const glint = max(dot(R, L), 0.0);
         const g2 = glint.mul(glint);
         const g8 = g2.mul(g2).mul(g2).mul(g2);
-        col.addAssign(sunLight.mul(g2.mul(g2).mul(g2).mul(wet).mul(0.6)
-            .add(g8.mul(g8).mul(g8).mul(spray).mul(0.25))));
+        col.addAssign(sunLight.mul(g8.mul(g8).mul(wet).mul(n2.r).mul(0.16)
+            .add(g8.mul(g8).mul(g8).mul(spray).mul(0.18))));
+        // The underside of the ridge still sees the cold sky when the sun is behind the rim.
+        col.addAssign(u.fill.mul(snow).mul(0.32));
         return vec4(aerial(u, P, col), 1.0);
     })();
     return material;

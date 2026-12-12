@@ -56,6 +56,18 @@ export const WEATHER_KEYS = Object.freeze([
     'cover', 'coverMul', 'alto', 'cirrus', 'veil', 'wind', 'banks', 'haze', 'mist', 'bow',
 ]);
 
+/**
+ * The fringe of the shower crosses the knoll before the sky clears. Smaller sunshowers
+ * pass through between fronts on their own clock. Each eases away to dry weather.
+ */
+export function showerAt(time, weather) {
+    const front = weather.from === 2 ? smooth(0.02, 0.43, weather.mix) * (1 - smooth(0.54, 1, weather.mix)) : 0;
+    const pass = (time + 95) % 161;
+    const drift = smooth(0, 6, pass) * (1 - smooth(11, 20, pass));
+    const strength = 0.56 + 0.18 * Math.sin(Math.floor((time + 95) / 161) * 2.4);
+    return Math.max(front, drift * strength * (1 - weather.bow));
+}
+
 /** The weather's place on the clock (weathers from the fair day). */
 export function weatherPlace(time) {
     const t = Number.isFinite(time) ? Math.max(0, time) : 0;

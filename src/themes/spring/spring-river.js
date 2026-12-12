@@ -50,8 +50,10 @@ import {
     vec4,
 } from 'three/tsl';
 import { SPRING_SLICE_MS, clamp as clampJs, smooth } from './spring-core.js';
-import { aerial, skyColour } from './spring-light.js';
-import { EVENT_ROWS, SURGES, spLuma } from './spring-tsl.js';
+import { aerial, skyColour, sunBreak } from './spring-light.js';
+import {
+    EVENT_ROWS, SURGES, spHash21, spLuma,
+} from './spring-tsl.js';
 import {
     BOULDERS, FALL, LEDGES, LEDGE_LENGTH, RIVER, S_LIP, S_OUTLET, S_POOL, courseAt, levelAt, speedAt,
     turbulenceAt,
@@ -436,13 +438,13 @@ export function* riverGeometrySteps({ cols = 40, detail = 1, baked = null } = {}
 }
 
 // Linear colours.
-const DEEP = [0.005, 0.014, 0.011];
-const SHALLOW = [0.024, 0.02, 0.009];
+const DEEP = [0.006, 0.072, 0.075];
+const SHALLOW = [0.039, 0.115, 0.072];
 const FOAM = [0.8, 0.83, 0.84];
-const GLASS = [0.05, 0.042, 0.016];
+const GLASS = [0.012, 0.095, 0.101];
 const BANKS = [0.018, 0.034, 0.02];
 /** Water full of air under the foam: it glows a pale aqua, lit through itself. */
-const AERATED = [0.07, 0.19, 0.18];
+const AERATED = [0.038, 0.255, 0.246];
 const TURF = [0.05, 0.08, 0.03];
 const FELLS = [0.035, 0.05, 0.04];
 const STEP_ROCK = [0.035, 0.037, 0.04];
@@ -566,7 +568,7 @@ export function createRiverMaterial(u, tex) {
         const up = vec3(0.0, 1.0, 0.0);
         const V = normalize(P.sub(u.eye)).toVar();
         const L = u.sunDir;
-        const sunLight = u.sun.mul(u.sunUp);
+        const sunLight = u.sun.mul(u.sunUp).mul(sunBreak(u, tex, P)).toVar();
 
         // ── The flow map: two copies of the moving water, half a period apart ──
         const PERIOD = 2.4;
@@ -576,11 +578,13 @@ export function createRiverMaterial(u, tex) {
         const w0 = float(1.0).sub(abs(p0.mul(2.0).sub(1.0)));
         const off0 = speed.mul(PERIOD).mul(p0.sub(0.5));
         const off1 = speed.mul(PERIOD).mul(p1.sub(0.5));
-        const stretch = speed.mul(0.22).add(1.0);
+        // The absolute station is already thousands of metres at the falls. Dividing it by
+        // varying speed fanned every texel into lines where the current changed speed.
+        // Advect world-space detail by the local tangent. Only long threads need river UVs.
         // Each read is rotated and scaled out of step with the others, so the noise tile's
         // lattice never lines up into a visible grid.
         const rot = (v, c, sn) => vec2(v.x.mul(c).sub(v.y.mul(sn)), v.x.mul(sn).add(v.y.mul(c)));
-        const flowAt = (off) => vec2(s.sub(off).div(stretch), nm);
+        const flowAt = (off) => P.xz.sub(t.xz.mul(off));
         // Churn: foam lumps at three scales (~0.5 m, ~0.3 m, ~0.15 m).
         const churnAt = (off, seed) => {
             const p = flowAt(off);
@@ -593,13 +597,15 @@ export function createRiverMaterial(u, tex) {
         // keeps of its structure when the fine churn is too small to see.
         const raftAt = (off, seed) => {
             const p = flowAt(off);
-            return texture(plain, rot(vec2(p.x.div(2.2), p.y), 0.94, 0.33).div(18.0).add(seed)).g.mul(0.6)
-                .add(texture(plain, rot(vec2(p.x.div(2.0), p.y), -0.29, 0.96).div(30.0).add(seed.yx)).r.mul(0.4));
+            // The two phases already cross at different offsets. Use the independent red and
+            // green fields of one sample per phase, leaving two reads for swell and cloud shade.
+            const block = texture(plain, rot(vec2(p.x.div(1.95), p.y), 0.94, 0.33).div(21.0).add(seed)).rg;
+            return block.y.mul(0.6).add(block.x.mul(0.4));
         };
         const big = mix(raftAt(off1, vec2(0.83, 0.47)), raftAt(off0, vec2(0.29, 0.91)), w0);
         // Streaks: long thin lines of foam drifting on the calmer water.
         const streakAt = (off, seed) => {
-            const p = flowAt(off);
+            const p = vec2(s.sub(S_POOL).sub(off).mul(0.72), nm);
             return texture(tex.noise, vec2(p.x.div(23.0), p.y.div(1.9)).add(seed)).g.mul(0.6)
                 .add(texture(tex.noise, rot(vec2(p.x.div(13.0), p.y.div(1.3)), 0.97, 0.24).add(seed.yx)).r.mul(0.4));
         };
@@ -670,7 +676,7 @@ export function createRiverMaterial(u, tex) {
             .mul(float(1.0).sub(glass.mul(0.85))).toVar();
 
         // ── The surface's normal (the boil's domes tilt it where the tongues land) ──
-        const rough = white.mul(0.9).add(0.15).mul(float(1.0).sub(glass.mul(0.75)));
+        const rough = white.mul(0.91).add(0.25).mul(float(1.0).sub(glass.mul(0.75)));
         const domes = vec2(0.0).toVar();
         const inBoil = boilZone(s).mul(vFlow.y).toVar();
         If(inBoil.greaterThan(0.01), () => {
@@ -678,9 +684,15 @@ export function createRiverMaterial(u, tex) {
             const k = inBoil.mul(BOIL.height / 0.6);
             domes.assign(vec2(boilAt(u, tex, s.add(0.6), nm).sub(h0), boilAt(u, tex, s, nm.add(0.6)).sub(h0)).mul(k));
         });
-        const dAlong = rip.x.sub(0.5).mul(rough).sub(slopeAlong).add(vWave.x)
+        // Wind crosses the current. Read the long crests in metres instead of stretching
+        // them around the spline, where the flow map narrows to a pinched line.
+        const crestUV = P.xz.add(vec2(u.flowClock.mul(0.72), u.flowClock.mul(0.34)));
+        const swell = texture(plain, vec2(crestUV.x.add(crestUV.y.mul(0.38)), crestUV.y).div(vec2(26.0, 10.0)))
+            .rg.sub(0.5).mul(float(0.29).sub(far.mul(0.18))).toVar();
+        const dAlong = rip.x.sub(0.5).mul(rough).add(swell.x).sub(slopeAlong)
+            .add(vWave.x)
             .add(domes.x);
-        const dAcross = rip.y.sub(0.5).mul(rough).add(domes.y);
+        const dAcross = rip.y.sub(0.5).mul(rough).add(swell.y).add(domes.y);
         const N = normalize(up.add(t.mul(dAlong.negate())).add(r.mul(dAcross.negate()))).toVar();
 
         // ── The water between the foam ──
@@ -767,7 +779,11 @@ export function createRiverMaterial(u, tex) {
         const spun = clamp(wk.mul(1.6), 0.0, 1.0);
         body.assign(mix(body, milky, white.mul(0.75).mul(float(1.0).sub(spun))));
         body.mulAssign(float(1.0).sub(eye.mul(0.6)));
-        const water = mix(body, mirror, fresnel).toVar();
+        // A broken line of light where the current laps the grassy bank.
+        const margin = smoothstep(0.82, 1.0, abs(nm).div(hw).add(rip.x.sub(0.5).mul(0.16)));
+        const lightWell = smoothstep(0.18, 0.84, big.add(swell.x)).mul(0.64).add(0.74);
+        body.mulAssign(lightWell);
+        const water = mix(body, mirror, fresnel.mul(0.86)).toVar();
         const glint = max(dot(R, L), 0.0);
         const g4 = glint.mul(glint).mul(glint).mul(glint);
         const g16 = g4.mul(g4).mul(g4).mul(g4);
@@ -777,7 +793,7 @@ export function createRiverMaterial(u, tex) {
         water.addAssign(sunLight.mul(g64.mul(SUN_ROAD.core).add(g16.mul(SUN_ROAD.skirt)))
             .mul(float(1.0).sub(white.mul(0.7))));
         // Back-to-back: the river glitters, every ripple facing the sun throwing a spark.
-        const spark = smoothstep(0.86, 0.97, rip.x.mul(0.55).add(heap.mul(0.45))).mul(g4.mul(0.7).add(0.3));
+        const spark = smoothstep(0.68, 0.79, rip.x.mul(0.55).add(heap.mul(0.45))).mul(g4.mul(0.7).add(0.3));
         water.addAssign(sunLight.mul(0.2).add(u.fill.mul(1.5)).mul(spark).mul(u.glory)
             .mul(1.4));
         // A back-to-back clear: a sheet of light runs down the river from the pool, a soft band
@@ -798,7 +814,7 @@ export function createRiverMaterial(u, tex) {
         const lit = clamp(dot(Nf, L).add(0.6).div(1.6), 0.0, 1.0);
         // Its hollows are the fine churn's and the flow's streaks', never the metre-wide rafts' (a
         // white mass shaded by those reads as floating ice).
-        const hollow = mix(float(0.6), float(1.0), smoothstep(0.25, 0.75, churn.mul(0.65).add(streak.mul(0.35))))
+        const hollow = mix(float(0.36), float(1.1), smoothstep(0.36, 0.66, churn.mul(0.65).add(streak.mul(0.35))))
             .toVar();
         // In the boil the foam is a froth of bubbles, finer than the churn (faded out where a
         // pixel spans many of them).
@@ -816,8 +832,30 @@ export function createRiverMaterial(u, tex) {
         // the flood had lifted it over the spray.
         // (Darkest at the ribbon's own back edge, under the overhang, where nothing lights it.)
         const recess = mix(float(0.2), float(1.0), smoothstep(S_LIP + 1.5, S_LIP + 8.5, s));
-        const col = mix(water, foamCol, foam.mul(recess.mul(0.5).add(0.5))).mul(recess);
-        return vec4(aerial(u, P, col), 1.0);
+        // Eddy filaments draw out behind the boulders and tear open in the boil. A broad
+        // advected contour survives grazing angles where the fine froth is subpixel.
+        const cells = big.add(churn.sub(0.5).mul(0.72)).add(streak.sub(0.5).mul(0.16)).toVar();
+        const laceWidth = fwidth(cells).min(0.11).add(0.025);
+        const web = smoothstep(laceWidth, 0.0, abs(cells.sub(0.51)));
+        const broken = smoothstep(0.26, 0.64, cells);
+        const wash = trail.mul(0.56).add(white.mul(0.95)).add(vWave.y).min(1.0);
+        const frothy = foam.mul(broken.mul(0.62).add(0.29)).add(wash.mul(web).mul(0.34))
+            .add(wash.mul(smoothstep(0.51, 0.76, cells)).mul(0.54)).min(1.0);
+        const laceAtBank = margin.mul(smoothstep(0.55, 0.72, cells)).mul(0.42);
+        const col = mix(water, foamCol, max(laceAtBank, frothy.mul(eye.oneMinus())).mul(recess.mul(0.5).add(0.5)))
+            .mul(recess);
+        // Each drop disturbs the quieter channels in its own time. Fade out a ring before
+        // it reaches the edge of its cell and filter the far ones at grazing angles.
+        const cell = P.xz.mul(1.4);
+        const seed = spHash21(cell.floor());
+        const age = u.time.mul(seed.mul(0.4).add(0.95)).add(seed.mul(22)).fract();
+        const d = length(cell.fract().sub(0.5));
+        const ringWidth = fwidth(d).max(0.02);
+        const circle = smoothstep(ringWidth, 0, abs(d.sub(age.mul(0.46))));
+        const ring = circle.mul(age.oneMinus()).mul(smoothstep(0.0, 0.23, age))
+            .mul(smoothstep(0.5, 0.09, ringWidth)).mul(u.shower)
+            .mul(frothy.oneMinus());
+        return vec4(aerial(u, P, col.add(foamCol.mul(ring.mul(0.36)))), 1.0);
     })();
     return material;
 }

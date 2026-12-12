@@ -115,7 +115,7 @@ const roundBoxSdf = /* @__PURE__ */ Fn(([p, rect, radius]) => {
 const spFilmic = /* @__PURE__ */ Fn(([cIn]) => {
     const c = max(cIn, vec3(0.0));
     const peak = max(max(c.x, max(c.y, c.z)), 1e-5);
-    const k = float(0.62);
+    const k = float(0.54);
     const shoulder = k.add(float(1.0).sub(k).mul(float(1.0).sub(exp(peak.sub(k).div(float(1.0).sub(k)).negate()))));
     const mapped = select(peak.greaterThan(k), shoulder, peak);
     const toned = c.mul(mapped.div(peak));
@@ -276,9 +276,9 @@ export class SpringPost {
             const L = spLuma(T);
             // Shadows lean cool, lights warm.
             const lo = float(1.0).sub(smoothstep(0.0, 0.3, L));
-            T.assign(mix(T, T.mul(vec3(0.92, 0.97, 1.1)).add(vec3(0.004, 0.006, 0.012)), lo.mul(0.65)));
+            T.assign(mix(T, T.mul(vec3(0.87, 1.045, 1.14)).add(vec3(0.003, 0.009, 0.018)), lo.mul(0.65)));
             const hi = smoothstep(0.45, 0.95, L);
-            T.assign(mix(T, T.mul(vec3(1.04, 1.0, 0.95)), hi.mul(0.5)));
+            T.assign(mix(T, T.mul(vec3(1.05, 1.018, 0.96)), hi.mul(0.52)));
             T.assign(max(mix(vec3(spLuma(T)), T, this.uSaturation), vec3(0.0)));
             // A gentle contrast curve (clamped first: a polynomial folds values above 1 back down).
             const C = clamp(T, 0.0, 1.0);
@@ -286,7 +286,7 @@ export class SpringPost {
             // Vignette, measured from the frame.
             const cv = screenUV.sub(0.5).mul(vec2(this.uAspect.div(1.778), 1.0));
             const vig = smoothstep(0.45, 1.15, length(cv.mul(1.45)));
-            T.mulAssign(float(1.0).sub(vig.mul(0.38)));
+            T.mulAssign(float(1.0).sub(vig.mul(0.46)));
 
             // ── Encode, then finish in display space ──
             const D = vec3(renderOutput(vec4(clamp(T, 0.0, 1.0), 1.0), THREE.NoToneMapping).rgb).toVar();

@@ -30,10 +30,10 @@ export const EYE_GROUND = 6.6;
  * turns left toward the fall and lifts the horizon into the strip above the card (`shift`, NDC).
  */
 export const RIG = Object.freeze({
-    landscape: Object.freeze({ fov: 44, yaw: 0, pitch: -4 }),
-    wide: Object.freeze({ fov: 37, yaw: 0, pitch: -4 }),
+    landscape: Object.freeze({ fov: 44, yaw: 0, pitch: -0.7 }),
+    wide: Object.freeze({ fov: 37, yaw: 0, pitch: -0.8 }),
     portrait: Object.freeze({
-        fov: 66, yaw: -14, pitch: -2, shift: 0.62,
+        fov: 66, yaw: -14, pitch: -2, shift: 0.48,
     }),
     near: 0.1,
     far: 30000,

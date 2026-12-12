@@ -39,7 +39,7 @@ import { airClarity, sprayBow } from './spring-light.js';
  * (m), its segments round and across, and how bright the bow is (times the sun's light).
  */
 export const SKY_BOW = Object.freeze({
-    from: 37, to: 56, distance: 1500, around: 96, across: 6, gain: 0.115,
+    from: 37, to: 56, distance: 1500, around: 96, across: 6, gain: 0.16,
 });
 
 export function createBow(u, tex) {

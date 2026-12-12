@@ -128,6 +128,16 @@
     --sp-wall-glow: rgb(127 155 243 / 23%);
 }
 
+/* Spring picks up the globeflowers and blue-green shade under the birches. */
+:where(body:has(#spring-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffe6a3;
+    --sp-hue-rgb: 255, 230, 163;
+    --sp-wall: #8edace;
+    --sp-wall-glow: rgb(68 186 175 / 27%);
+}
+
 /* The brass finial against dusk-blue slate on the Himalayan pass. */
 :where(body:has(#himalayan-peak-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
@@ -656,6 +666,16 @@
     --sb-text-faint: #a8c7c7;
     border-color: rgb(132 192 182 / 40%);
     background: linear-gradient(150deg, rgb(19 47 52 / 95%), rgb(8 26 36 / 96%) 74%);
+}
+
+:where(body:has(#spring-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) .single-player-stats-bar {
+    border-color: rgb(152 223 210 / 37%);
+    background:
+        linear-gradient(90deg, transparent, #80cbb8 20%, #ffe6a3 52%, #75bdc3 80%, transparent) top center / 90% 1px no-repeat,
+        radial-gradient(ellipse at 30% 0%, rgb(73 129 105 / 23%), transparent 58%),
+        linear-gradient(155deg, #163338fa, #0d1d2bf7 68%, #10262cf7);
 }
 
 :where(body:has(#himalayan-peak-theme.active)) .single-player-stage[data-board='well']:not(:where(
