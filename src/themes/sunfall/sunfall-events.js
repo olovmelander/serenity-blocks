@@ -20,6 +20,7 @@
 import { EVENTS, eventBus } from '../../events/event-bus.js';
 import { readLockViewportOrigin } from '../../events/lock-origin.js';
 import { PIECE_SWATCH_RGB, clamp01 } from './sunfall-core.js';
+import { syncSunfallBoard } from './sunfall-composition.js';
 import { warmParkedSoon } from '../shared/warm-hidden-drawables.js';
 
 /** The board (src/core/constants.js: its module pulls in the theme registry, so not imported). */
@@ -146,12 +147,25 @@ export function wireSunfallEvents(theme) {
  * frame; it subscribes once the manager is there.
  */
 export function subscribeSunfallRuns(theme) {
+    // The card can mount after the theme and fade in without a viewport resize.
+    // Take one more measurement when the mode transition has settled.
+    if (theme.layoutDue && performance.now() >= theme.layoutDue) {
+        theme.layoutDue = 0;
+        syncSunfallBoard(theme);
+    }
     const manager = typeof window !== 'undefined' ? window.serenityBlocks?.gameModeManager : null;
     if (!manager?.on || manager === theme.modeManager) return;
     theme.modeManager = manager;
+    const onLayout = () => {
+        syncSunfallBoard(theme);
+        theme.layoutDue = performance.now() + 600;
+    };
+    onLayout();
+    theme.eventUnsubscribers.push(manager.on('modeStopped', onLayout));
     theme.eventUnsubscribers.push(manager.on('modeStarted', () => {
         theme.level = 1;
         theme.director?.startRun();
+        onLayout();
     }));
 }
 

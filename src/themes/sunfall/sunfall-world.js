@@ -50,6 +50,7 @@ import {
     createSkyMaterial,
     createSunfallUniforms,
 } from './sunfall-tsl.js';
+import { buildGarden, buildWildflowers } from './sunfall-garden.js';
 import { buildSunfallLife } from './sunfall-life.js';
 
 const DEG = Math.PI / 180;
@@ -98,7 +99,7 @@ const GILT_SCATTER = new THREE.Vector3(1.0, 0.66, 0.3);
 /** The sun through thin cloud (linear): silver-white. */
 const SILVER_CORE = new THREE.Vector3(0.9, 0.96, 1.0);
 /** How much of its piece's pigment a shaft takes at a perfect clear (more reads as stage light). */
-const SHAFT_STAIN = 0.2;
+const SHAFT_STAIN = 0.32;
 /** How far over the pool the bow's arch stands (metres above the canopy at the foot). */
 const BOW_LIFT = 74;
 const NO_HEAT = Object.freeze({
@@ -217,6 +218,8 @@ export class SunfallWorld {
             yield 'sky and cave';
             yield* this._buildJungleSteps();
             this._buildGours();
+            yield 'forest floor';
+            this.garden = buildGarden(this);
         }
         yield 'jungle';
         this.life = buildSunfallLife(this);
@@ -326,7 +329,7 @@ export class SunfallWorld {
         const rimCount = 56;
         for (let i = 0; i < rimCount; i += 1) {
             const a = (i / rimCount) * Math.PI * 2 + (rng() - 0.5) * 0.12;
-            const k = 1.12 + rng() * rng() * 0.9;
+            const k = 1.04 + rng() * rng() * 0.72;
             const x = rim.center[0] + Math.cos(a) * rim.radii[0] * k;
             const z = rim.center[1] + Math.sin(a) * rim.radii[1] * k;
             const ground = rim.surface + (k - 1) * rim.radii[0] * 0.035 - 2;
@@ -340,6 +343,20 @@ export class SunfallWorld {
                 tone: rng(),
                 kind: 1,
                 trunk: height,
+            });
+        }
+        // Shrubs rooting in cracks below the forest ring break up the bare rim.
+        for (let i = 0; i < 22; i += 1) {
+            const a = i * 2.4 + Math.sin(i * 3.8) * 0.19;
+            sites.push({
+                x: rim.center[0] + Math.cos(a) * 59,
+                top: rim.underside + 8 + rng() * 8,
+                z: rim.center[1] + Math.sin(a) * 48,
+                radius: 3.2 + rng() * 8.3,
+                variant: i % crowns.length,
+                tone: 0.68,
+                kind: 1,
+                trunk: 0,
             });
         }
         const material = this._track(createCrownMaterial(this.u));
@@ -420,6 +437,7 @@ export class SunfallWorld {
             }
         }
         yield 'crowns';
+        buildWildflowers(this, sites);
         yield* this._buildUnderstorySteps(group);
         // Trunks for the trees seen against the sky.
         const trunks = sites.filter((site) => site.trunk > 0);
@@ -522,6 +540,14 @@ export class SunfallWorld {
         u.sunGain.value = (1 - snap.overCloudClose * 0.82) * (1 + zenith * 0.06) * (wt.sun ?? 1);
         u.skyGain.value = 1 - snap.overCloudClose * 0.5;
 
+        const wave = snap.clearEvents?.at(-1);
+        u.blossomWave.value.set(
+            wave ? Math.min(99, snap.time - wave.time) : 99,
+            wave?.lines ?? 0,
+            wave?.cascade ?? 0,
+            snap.reducedMotion ? 0.36 : 1,
+        );
+        u.sunrise.value = snap.morningPulse ?? 0;
         u.flushPulse.value = snap.flushPulse;
         u.flushU.value = snap.flushU ?? 0.5;
         u.flushColor.value.set(...snap.flushColor);
@@ -611,16 +637,15 @@ export class SunfallWorld {
         if (!this.growAttrs?.length) return;
         if (snap.sessionSerial !== this.growSession) {
             this.growSession = snap.sessionSerial;
-            this.grownShoots = new Set();
+            this.grownShoots = new Map();
             this.growAttrs.forEach((attr) => {
                 for (let i = 0; i < attr.count; i += 1) attr.array[i * 4] = -1;
                 attr.needsUpdate = true;
             });
         }
         for (const shoot of snap.newGrowthShoots || []) {
-            const key = `${shoot.slot}:${shoot.birthTime}`;
-            if (this.grownShoots.has(key)) continue;
-            this.grownShoots.add(key);
+            if (this.grownShoots.get(shoot.slot) === shoot.birthTime) continue;
+            this.grownShoots.set(shoot.slot, shoot.birthTime);
             const [x, , z] = shoot.worldPos;
             const near = [];
             const cx = Math.floor(x / 16);
@@ -660,11 +685,12 @@ export class SunfallWorld {
     }
 
     _driveCamera(snap) {
-        const motion = snap.reducedMotion ? 0 : 1;
+        // The narrow rig magnifies lateral motion by the inverse of its aspect.
+        const motion = snap.reducedMotion ? 0 : Math.min(1, this.aspect);
         const t = snap.time;
         const { rig } = this;
         const heat = snap.heat || NO_HEAT;
-        const drift = [Math.sin(t * 0.157) * 0.6, Math.cos(t * 0.123) * 0.35];
+        const drift = [Math.sin(t * 0.157) * 0.48, Math.cos(t * 0.123) * 0.29];
         this.camera.position.set(
             rig.position[0] + (drift[0] + this.pointerX * 1.6) * motion,
             rig.position[1] + (drift[1] + this.pointerY * 0.9) * motion,
@@ -679,10 +705,10 @@ export class SunfallWorld {
             0,
         );
         // The eye leans into the doline as play heats.
-        this.camera.translateZ(-(heat.level * 2 + heat.fever * 3) * motion);
+        this.camera.translateZ(-(heat.level * 0.8 + heat.fever * 1.15) * motion);
         this.camera.updateMatrixWorld(true);
         // The shared breath every theme carries: it leans toward the doline and back.
-        applyCameraBreath(this.camera, t, { distance: 260, scale: motion });
+        applyCameraBreath(this.camera, t, { distance: 105, scale: motion });
     }
 
     /** The drawing buffer's height in pixels (sizes that must stay a pixel or two wide). */
@@ -700,6 +726,9 @@ export class SunfallWorld {
             this.aspect = width / height;
             this.camera.aspect = this.aspect;
             this.rig = cameraRigFor(this.aspect);
+            this.life?.strands.reframe();
+            this.garden?.reframe();
+            this.life?.flight.reframe();
             if (!this.customCameraOverride) this.restCamera();
             this.camera.updateProjectionMatrix();
         }

@@ -16,7 +16,7 @@ import { SunfallDirector } from './sunfall-director.js';
 import { subscribeSunfallRuns, warmSunfallParked, wireSunfallEvents } from './sunfall-events.js';
 import { SunfallWorld } from './sunfall-world.js';
 import { SunfallPost, createPassThroughPipeline, resolveSunfallPostLook } from './sunfall-post.js';
-import { readBoardViewport } from './sunfall-composition.js';
+import { syncSunfallBoard } from './sunfall-composition.js';
 
 const THEME_ID = 'sunfall';
 const RENDERER_INIT_TIMEOUT_MS = 5500;
@@ -236,7 +236,7 @@ export default class SunfallTheme extends BaseTheme {
         this.renderer.getDrawingBufferSize(this.bufferSize);
         this.post?.setSize(w, h, this.bufferSize.x, this.bufferSize.y);
         this.world?.setViewportHeight(this.bufferSize.y);
-        this.world?.setBoardViewport(readBoardViewport());
+        syncSunfallBoard(this);
     }
 
     animate() {

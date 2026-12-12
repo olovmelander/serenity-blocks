@@ -72,7 +72,7 @@ export function createFloraMaterial(u) {
 
     /** Where the record is now, and what it needs for its frame (shared by both stages). */
     const centreOf = Fn(() => {
-        const age = u.time.sub(A.w);
+        const age = clamp(u.time.sub(A.w), 0.0, max(B.w, 0.01));
         const seed = C.z;
         const kind = floor(C.w.add(0.5));
         // A petal: thrown, slowed by the air, sinking at its own rate, rocking as it falls.
@@ -121,12 +121,12 @@ export function createFloraMaterial(u) {
         // A bead faces the eye.
         const right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam));
         const up = normalize(cross(toCam, right));
-        const pBead = centre.add(right.mul(gx.mul(size))).add(up.mul(gy.mul(size).mul(2.6)));
+        const pBead = centre.add(right.mul(gx.mul(size))).add(up.mul(gy.mul(size).mul(mix(1.08, 2.2, seed))));
 
         // A bird: wings across its heading, beating.
         const th = A.x.add(B.x.mul(age));
         const r = max(A.z.add(B.z.mul(age)), 2.0);
-        const heading = normalize(vec3(sin(th).negate().mul(r).mul(B.x), B.y, cos(th).mul(r).mul(B.x)));
+        const heading = normalize(vec3(sin(th).negate().mul(r).mul(B.x), B.y, cos(th).mul(r).mul(B.x).add(0.0001)));
         const wing = normalize(cross(heading, vec3(0.0, 1.0, 0.0)));
         const beat = sin(u.time.mul(mix(8.0, 11.0, fract(seed.mul(13.0)))).add(seed.mul(50.0)));
         const pBird = centre.add(wing.mul(gx.mul(size).mul(2.0))).add(heading.mul(gy.mul(size).mul(0.8)))
@@ -177,7 +177,7 @@ export function createFloraMaterial(u) {
             gold,
             white,
         )));
-        const crease = float(1.0).sub(smoothstep(0.1, 0.0, abs(p.y)).mul(0.22));
+        const crease = float(1.0).sub(smoothstep(0.0, 0.1, abs(p.y)).oneMinus().mul(0.22));
         // In the sunfall a blade is lit through; in the shade it keeps the cave's cool light.
         // (Like the blossoms it came from, a petal shows its pigment in the cave's shade.)
         const ambient = u.mistTint.mul(0.9).add(u.bounceVault.mul(0.45)).add(vec3(0.34))
@@ -188,10 +188,11 @@ export function createFloraMaterial(u) {
         const turnA = u.time.mul(mix(2.2, 5.0, fract(vSeed.mul(2.3)))).add(vSeed.mul(31.0));
         const flash = pow(abs(sin(turnA)), 6.0).mul(far).mul(sunOn).mul(u.sunGain);
         const lit = albedo.mul(crease).mul(ambient.add(sun)).add(u.beamCore.mul(flash.mul(2.6)));
-        // A bead is a point of light: the sky in it, the sun when it crosses the column.
+        // A pin of sky reflected in the bead and a cool, darker body below.
         const glint = u.skyZenith.mul(1.5).add(u.beamScatter.mul(0.9))
             .add(u.beamCore.mul(sunOn.mul(u.sunGain).mul(SUNFALL_LIGHT.sun * 0.45)))
-            .mul(float(1.0).sub(length(p).mul(0.6)));
+            .mul(float(0.39).add(smoothstep(0.62, 0.94, length(p)).mul(0.26)))
+            .add(u.beamCore.mul(float(1.0).sub(smoothstep(0.1, 0.49, length(p.sub(vec2(-0.2, 0.33)))))).mul(2.4));
         return select(kind.greaterThan(0.5).and(kind.lessThan(1.5)), glint, lit);
     })();
 
@@ -277,7 +278,7 @@ export function buildFlora(world, { strands = null } = {}) {
                     velocity: [side * between(1.2, 7.5), between(-0.5, 3.2), between(-0.8, 2.6)],
                     life: between(4.5, 7.5),
                     code: pieceIndex(codes[i % Math.max(1, codes.length)]),
-                    size: between(0.4, 0.66),
+                    size: between(0.48, 0.8),
                     kind: FLORA_KIND.petal,
                 });
             }
@@ -289,17 +290,17 @@ export function buildFlora(world, { strands = null } = {}) {
         if (!strands?.anchorAt) return;
         const side = ev.u < 0.5 ? -1 : 1;
         const row = ev.cells?.[0]?.row ?? 12;
-        const count = share(26, snap);
+        const count = share(32, snap);
         for (let i = 0; i < count; i += 1) {
             const anchor = strands.anchorAt(side, row + between(-6, 5));
             if (!anchor) return;
             spawn({
                 at: anchor,
                 birth: ev.time + i * 0.012,
-                velocity: [side * between(0.2, 1.8), between(-1.5, 2.6), between(-0.6, 0.9)],
+                velocity: [side * between(-1.7, 4.2), between(-1.5, 4.6), between(-0.6, 0.9)],
                 life: between(1.2, 2.0),
                 code: FLORA_CODE.white,
-                size: between(0.13, 0.22),
+                size: between(0.14, 0.31),
                 kind: FLORA_KIND.bead,
             });
         }
@@ -309,17 +310,20 @@ export function buildFlora(world, { strands = null } = {}) {
     const windLeaves = (snap, time, count) => {
         const turn = snap.reducedMotion ? 0.35 : 1;
         for (let i = 0; i < count; i += 1) {
+            // A double helix. The two paths cross as they climb through the column.
+            const k = i / count;
             const pick = rng();
             let code = FLORA_CODE.leaf;
             if (pick < 0.3) code = FLORA_CODE.gold;
             else if (pick < 0.45) code = Math.floor(rng() * 7);
             spawn({
-                at: [rng() * Math.PI * 2, between(CANOPY_LEVEL + 6, 50), between(34, 62)],
-                birth: time + rng() * 0.5,
-                velocity: [between(0.75, 1.25) * turn, between(9, 17), between(-1, 3)],
+                at: [k * 9.5 + (i % 2) * Math.PI + between(-0.15, 0.15), CANOPY_LEVEL + 6 + k * 178,
+                    between(59, 71)],
+                birth: time + k * 0.44,
+                velocity: [between(0.96, 1.04) * turn, between(12, 16), between(-1, 3)],
                 life: between(4.2, 6),
                 code,
-                size: between(2.4, 4.2),
+                size: between(3.2, 5.6),
                 kind: FLORA_KIND.whirl,
             });
         }
@@ -332,14 +336,14 @@ export function buildFlora(world, { strands = null } = {}) {
             const y = between(CANOPY_LEVEL + 30, OCULUS_CENTER[1] - 6);
             const t = (OCULUS_CENTER[1] - y) / Math.max(0.15, sd[1]);
             const a = rng() * Math.PI * 2;
-            const r = Math.sqrt(rng()) * 44;
+            const r = Math.sqrt(rng()) * 83;
             spawn({
                 at: [OCULUS_CENTER[0] - sd[0] * t + Math.cos(a) * r, y, OCULUS_CENTER[2] - sd[2] * t + Math.sin(a) * r],
                 birth: time + rng() * 1.6,
                 velocity: [between(-1.5, 1.5), between(-1, 0.5), between(-1.5, 1.5)],
                 life: between(7, 10),
                 code: i % 7,
-                size: between(1.3, 2.1),
+                size: between(2.2, 4.2),
                 kind: FLORA_KIND.petal,
             });
         }
@@ -355,7 +359,7 @@ export function buildFlora(world, { strands = null } = {}) {
                 velocity: [way * between(0.42, 0.62), between(climb[0], climb[1]), between(-2.2, -0.8)],
                 life: between(11, 14),
                 code: FLORA_CODE.white,
-                size: between(1.9, 2.6),
+                size: between(4.5, 6.8),
                 kind: FLORA_KIND.bird,
             });
         }
@@ -388,13 +392,13 @@ export function buildFlora(world, { strands = null } = {}) {
             if (ev.serial <= lastClear) continue;
             lastClear = ev.serial;
             const codes = ev.codes?.length ? ev.codes : PIECE_CODES;
-            const each = share(ev.lines >= 4 ? 12 : 7, snap);
+            const each = share(ev.lines >= 4 ? 10 : 7 + ev.lines * 2, snap);
             ev.rows.forEach((row) => shedPetals(snap, row, codes, each, ev.time));
         }
         for (const beat of snap.beats || []) {
             if (beat.serial <= lastBeat) continue;
             lastBeat = beat.serial;
-            if (beat.kind === 'twist') windLeaves(snap, beat.time, share(44 + 14 * (beat.lines || 0), snap));
+            if (beat.kind === 'twist') windLeaves(snap, beat.time, share(92 + 23 * (beat.lines || 0), snap));
             else if (beat.kind === 'perfect') {
                 petalRain(snap, beat.time, share(210, snap));
                 for (let row = 2; row < 20; row += 3) {
@@ -492,7 +496,7 @@ export function createVapourMaterial(u, textures) {
         const slide = vec2(vSeed.mul(7.0), vSeed.mul(3.0).sub(vAge.mul(0.5)));
         const n = texture(textures.fbm, st.mul(0.7).add(slide)).level(1.0);
         const r = length(p).add(n.x.sub(0.5).mul(0.7));
-        const body = smoothstep(1.0, 0.25, r).mul(mix(0.55, 1.15, n.y));
+        const body = smoothstep(0.25, 1.0, r).oneMinus().mul(mix(0.55, 1.15, n.y));
         const fade = smoothstep(0.0, 0.14, vAge).mul(float(1.0).sub(smoothstep(0.45, 1.0, vAge)));
         const dens = clamp(body.mul(fade).mul(vStrength), 0.0, 1.0);
         const light = mix(
@@ -586,12 +590,12 @@ export function buildVapour(world) {
         if (steam > 0.2 && snap.time >= nextSteam) {
             nextSteam = snap.time + between(0.45, 0.8) / clamp01(steam + 0.2);
             puff({
-                at: inPool(snap, 74),
+                at: inPool(snap, 113),
                 birth: snap.time,
                 velocity: [between(-0.6, 0.6), between(3.2, 5.4), between(-0.6, 0.6)],
                 life: between(9, 13),
-                size: [between(10, 16), between(34, 52)],
-                strength: 0.9 * steam,
+                size: [between(18, 30), between(45, 70)],
+                strength: 1.23 * steam,
             });
         } else if (steam <= 0.2) nextSteam = snap.time;
         for (const beat of snap.beats || []) {
@@ -617,7 +621,7 @@ export function buildVapour(world) {
                     const y = between(CANOPY_LEVEL + 20, 30);
                     const t = (OCULUS_CENTER[1] - y) / Math.max(0.15, sd[1]);
                     const a = rng() * Math.PI * 2;
-                    const r = Math.sqrt(rng()) * 30;
+                    const r = between(39, 67);
                     const climb = between(24, 34);
                     const lean = climb / Math.max(0.15, sd[1]);
                     puff({

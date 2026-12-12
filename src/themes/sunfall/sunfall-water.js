@@ -5,7 +5,7 @@
  * - **Rain** falls from the oculus rim and is seen only where the sun is on it: each streak's
  *   light is the sun mask at its own position, so a shower glitters inside the column and is
  *   invisible in the shade (never grey "rainy window" streaks).
- * - **The cataract** pours from a rim station chosen so its fall runs inside the column for
+ * - **The cataract** pours from a rim station chosen so its fall runs beside the column for
  *   its whole height: a ribbon of flow-streaked white water whose leading edge drops through
  *   the light, blazing where lit and slate-blue where the sun leaves it, thinning to threads.
  * - **The spray** at its foot is a soft shell, sunlit where the column reaches it, carrying
@@ -132,7 +132,7 @@ export function createFallMaterial(u, textures) {
         // The cataract sways out a little as it falls; threads hang straight.
         const isCataract = float(1.0).sub(clamp(R.w, 0.0, 1.0));
         const wobble = sin(v.mul(5.0).add(u.time.mul(0.9)).add(R.w)).mul(v).mul(mix(0.6, 4.0, isCataract));
-        const base = vec3(R.x.add(wobble), y, R.y).toVar();
+        const base = vec3(R.x.add(wobble).sub(v.mul(v).mul(8.0).mul(isCataract)), y, R.y).toVar();
         const toCam = cameraPosition.sub(base);
         const side = normalize(cross(vec3(0.0, 1.0, 0.0), toCam));
         const spread = mix(1.0, float(1.0).add(v.mul(0.6)), isCataract);
@@ -145,8 +145,9 @@ export function createFallMaterial(u, textures) {
         const isCataract = float(1.0).sub(clamp(R.w, 0.0, 1.0));
         // How much water: the cataract's envelope with its leading edge, a thread's B2B level.
         const age = u.cataractAge.sub(0.35);
-        const edge = clamp(age.mul(1.0 / 1.2), 0.0, 1.0);
-        const front = smoothstep(edge.add(0.02), edge.sub(0.04), v);
+        const progress = clamp(age.mul(1.0 / 1.2), 0.0, 1.0);
+        const edge = progress.mul(progress).mul(0.68).add(progress.mul(0.32));
+        const front = smoothstep(edge.sub(0.04), edge.add(0.02), v).oneMinus();
         // A new pour's front falls over the curtain already standing (never wipes it away).
         const cat = max(
             front.mul(clamp(u.cataractPulse.mul(1.6), 0.0, 1.0)).mul(smoothstep(-0.1, 0.0, age)),
@@ -161,9 +162,11 @@ export function createFallMaterial(u, textures) {
             st.x.mul(mix(0.9, 1.7, isCataract)).add(R.w.mul(0.37)),
             P.y.div(140.0).add(u.time.mul(0.45)),
         )).level(2).x;
-        const streakUv = vec2(st.x.mul(mix(1.9, 5.3, isCataract)).add(0.13), P.y.div(55.0).add(u.time.mul(1.1)));
+        // Break the vertical repeat. Rivulets split and accelerate into the spray.
+        const streakUv = vec2(st.x.add(flow.sub(0.5).mul(0.12)).mul(mix(1.9, 5.3, isCataract))
+            .add(v.mul(0.43)), v.mul(v).mul(2.3).sub(v.mul(5.5)).add(u.time.mul(0.92)));
         const streak = texture(textures.fbm, streakUv).level(1).y;
-        const body = smoothstep(1.0, mix(0.35, 0.55, flow), abs(across));
+        const body = smoothstep(mix(0.35, 0.55, flow), flow.mul(0.3).add(0.7), abs(across)).oneMinus();
         // The cataract is strands of water with gaps of air between them, not one sheet.
         const strands = mix(float(1.0), smoothstep(0.28, 0.6, streak), isCataract.mul(0.85));
         const water = body.mul(mix(0.45, 1.1, streak)).mul(strands).mul(amount).toVar();
@@ -171,8 +174,10 @@ export function createFallMaterial(u, textures) {
         // light), so the fall does not go out half-way down.
         const lit = max(sfSunMask(u, P), mix(0.24, 0.34, isCataract));
         // White water outshines the air it falls through: threads of glare along the strands.
-        const glare = smoothstep(0.55, 0.85, streak).mul(3.2).add(1.0);
-        const sunlit = u.beamCore.mul(SUNFALL_LIGHT.sun * 0.8).mul(glare).mul(u.sunGain).mul(lit);
+        const glare = smoothstep(0.55, 0.85, streak).mul(1.97).add(0.85);
+        const sunlit = mix(u.beamCore, vec3(0.51, 0.89, 1.0), v.mul(0.7))
+            .mul(SUNFALL_LIGHT.sun * 0.8).mul(glare).mul(u.sunGain)
+            .mul(lit);
         const slate = vec3(0.07, 0.1, 0.13).mul(u.skyGain);
         const col = mix(slate, sunlit, clamp(lit.mul(1.4), 0.0, 1.0)).add(u.mistTint.mul(0.05));
         const foam = smoothstep(0.86, 1.0, v).mul(0.6).add(1.0);
@@ -198,7 +203,7 @@ export function buildWater(world) {
     const rng = mulberry32(world.seed ^ 0x3a73);
 
     // Rain.
-    const drops = Math.max(60, preset.showerDrops || 300);
+    const drops = Math.max(60, preset.showerDrops ?? 300);
     const rainGeo = new THREE.PlaneGeometry(1, 1);
     rainGeo.deleteAttribute('normal');
     const dd = new Float32Array(drops * 4);

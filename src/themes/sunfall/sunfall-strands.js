@@ -65,12 +65,14 @@ function swayAt(u, t, phase, side) {
     // The cave's breath, on a clock that quickens and a sway that widens as play heats.
     const wind = sin(u.windClock.mul(0.55).add(phase).add(t.mul(2.2))).mul(0.55)
         .add(sin(u.windClock.mul(1.3).add(phase.mul(1.7)).add(t.mul(5.0))).mul(0.12));
-    const amp = t.mul(t).mul(1.5).mul(u.windGain);
+    const amp = t.mul(t).mul(1.3).mul(u.windGain);
+    const bend = sin(t.mul(15.0).add(phase)).mul(0.39)
+        .add(sin(t.mul(31.0).add(phase.mul(4.0))).mul(0.12)).mul(side);
     // Locks and Snaps kick the strands on their own side: a damped wave down the strand. Each
     // side keeps its own kick, so alternating locks sway both curtains (the lianas, side 0, none).
     const kick = select(side.lessThan(-0.5), u.kick.x, select(side.greaterThan(0.5), u.kick.y, float(0.0)));
     const wave = sin(t.mul(9.0).sub(u.time.mul(11.0))).mul(kick).mul(t);
-    return vec3(amp.mul(wind).add(wave), 0.0, amp.mul(wind).mul(0.4).add(wave.mul(0.3))).add(lean).add(curve);
+    return vec3(amp.mul(wind).add(wave).add(bend), 0.0, amp.mul(wind).mul(0.4).add(wave.mul(0.3))).add(lean).add(curve);
 }
 
 /** Which way the sunfall stands from a point near the eye (unit, in the horizontal plane). */
@@ -101,7 +103,7 @@ export function createStrandMaterial(u) {
         // Two stems wound round each other, mossed in patches, wet in places.
         const metres = t.mul(A.w);
         const braid = sin(metres.mul(5.2).add(across.mul(2.6)).add(seed.mul(40.0))).mul(0.5).add(0.5);
-        const moss = smoothstep(0.42, 0.72, fract(sin(metres.mul(0.37).add(seed.mul(91.0))).mul(43758.5)));
+        const moss = smoothstep(-0.2, 0.7, sin(metres.mul(0.93).add(seed.mul(91.0))).add(braid.mul(0.4)));
         const bark = mix(vec3(0.085, 0.062, 0.04), vec3(0.04, 0.085, 0.03), moss.mul(0.75))
             .mul(mix(0.7, 1.1, braid));
         // The cave's cool light from all round, and the sunfall's on the side turned toward it
@@ -135,15 +137,16 @@ export function createLeafMaterial(u) {
         const open = select(C.x.lessThan(-0.5), float(1.0), clamp(back, 0.0, 1.2));
         const size = A.w.mul(open);
         const out = outward().toVar();
-        const along = normalize(out.mul(0.6).add(vec3(0.0, -0.8, 0.0)));
+        const slope = mix(0.32, 1.15, fract(B.w.mul(6.13)));
+        const along = normalize(out.add(vec3(0.0, slope.negate(), 0.0)));
         const across = vec3(out.z.negate(), 0.0, out.x);
         const attach = vec3(A.x, A.y, A.z).add(swayAt(u, B.x, B.y, B.z));
         const lx = positionGeometry.x;
         const ly = positionGeometry.y.negate();
         // The blade arches: it leaves the strand outward and droops toward its tip.
         const droop = ly.mul(ly).mul(size).mul(0.28);
-        return attach.add(along.mul(ly.mul(size))).add(across.mul(lx.mul(size).mul(0.62)))
-            .add(out.mul(ly.mul(size).mul(0.22))).add(vec3(0.0, droop.negate(), 0.0));
+        return attach.add(along.mul(ly.mul(size))).add(across.mul(lx.mul(size).mul(0.79)))
+            .add(out.mul(ly.mul(size).mul(0.18).sub(abs(lx).mul(size).mul(0.21)))).add(vec3(0.0, droop.negate(), 0.0));
     })();
     const shape = Fn(() => {
         const st = uv();
@@ -152,7 +155,7 @@ export function createLeafMaterial(u) {
         const half = sin(pow(along, 0.62).mul(Math.PI)).mul(0.48).mul(float(1.0).sub(pow(along, 5.0).mul(0.55)));
         const x = abs(st.x.sub(0.5));
         const aa = max(fwidth(st.x), 1e-4);
-        return smoothstep(half.add(aa), half.sub(aa), x);
+        return smoothstep(half.sub(aa), half.add(aa), x).oneMinus();
     });
     // The sun on the leaf and how it faces the column, read once at its stem (flat).
     const sunOn = flatVarying(sfSunMask(u, vec3(A.x, A.y, A.z)), 'sfLeafSun');
@@ -166,24 +169,31 @@ export function createLeafMaterial(u) {
         const young = pieceSwatchNode(max(code, 0.0));
         const toBronze = mix(young, vec3(...BRONZE), smoothstep(0.3, 0.65, g).mul(0.6));
         const piece = mix(toBronze, vec3(...MATURE_LEAF_RGB), smoothstep(0.45, 1.0, g));
-        const own = vec3(...MATURE_LEAF_RGB).mul(mix(0.55, 1.1, fract(B.w.mul(17.0))));
+        const own = mix(
+            vec3(0.009, 0.051, 0.039),
+            vec3(0.12, 0.26, 0.027),
+            smoothstep(0.13, 0.98, fract(B.w.mul(17.0))),
+        );
         const albedo = select(code.lessThan(-0.5), own, piece).toVar();
         // A midrib, side veins, a paler tip, a gloss band across the blade's shoulder.
         const off = abs(st.x.sub(0.5));
-        const midrib = smoothstep(0.035, 0.0, off).mul(0.3);
+        const midrib = smoothstep(0.0, 0.035, off).oneMinus().mul(0.3);
         const veins = smoothstep(0.75, 1.0, sin(along.mul(26.0).sub(off.mul(34.0)))).mul(0.1);
-        const form = mix(0.72, 1.12, along).mul(float(1.0).sub(midrib).sub(veins));
-        const gloss = smoothstep(0.16, 0.0, abs(along.sub(0.32))).mul(smoothstep(0.02, 0.2, off)).mul(0.5);
+        const fold = mix(0.56, 1.15, smoothstep(0.42, 0.56, st.x));
+        const form = mix(0.31, 1.2, along).mul(fold.add(midrib).add(veins));
+        const gloss = smoothstep(0.0, 0.16, abs(along.sub(0.32))).oneMinus()
+            .mul(smoothstep(0.02, 0.2, off)).mul(0.5);
         // The cave's light from all round; the sunfall's on leaves turned toward it, and through
         // the ones turned away (backlit, bright yellow-green); the sun itself where it reaches.
         const ambient = u.mistTint.mul(0.95).add(u.bounceVault.mul(0.45)).mul(u.skyGain.mul(0.5).add(0.5));
         const toward = clamp(facing.mul(0.5).add(0.5), 0.0, 1.0);
         const column = u.beamScatter.mul(mix(0.25, 1.0, toward).mul(0.9)).mul(u.sunGain);
-        const through = vec3(...BACKLIT_LEAF_RGB).mul(float(1.0).sub(toward).mul(0.3).add(sunOn.mul(0.6)))
+        const through = vec3(...BACKLIT_LEAF_RGB).mul(float(1.0).sub(toward).mul(0.083).add(sunOn.mul(0.6)))
             .mul(u.sunGain);
         return albedo.mul(form).mul(ambient.add(column).add(u.beamCore.mul(sunOn.mul(1.6))))
             .add(through.mul(form))
-            .add(u.skyZenith.mul(gloss).mul(0.22));
+            .add(u.skyZenith.mul(gloss).mul(0.072))
+            .add(u.beamCore.mul(smoothstep(0.34, 0.48, off)).mul(toward).mul(u.sunGain).mul(0.18));
     })();
     const material = new THREE.MeshBasicNodeMaterial();
     material.positionNode = vertex;
@@ -217,7 +227,7 @@ export function createBlossomMaterial(u) {
         // Turned a little away from the eye, each by its own amount: an oval, never a disc.
         const ry = up.mul(cos(nod)).sub(right.mul(sin(nod))).mul(mix(0.62, 0.95, fract(B.w.mul(7.0))));
         // On a short stalk, off the strand on the side away from the card.
-        const off = right.mul(select(B.z.lessThan(0.0), float(-1.0), float(1.0)).mul(A.w).mul(0.45));
+        const off = right.mul(select(B.z.lessThan(0.0), float(-1.0), float(1.0)).mul(A.w).mul(0.65));
         return attach.add(off).add(rx.mul(positionGeometry.x.mul(size))).add(ry.mul(positionGeometry.y.mul(size)));
     })();
     const polar = Fn(() => {
@@ -252,12 +262,14 @@ export function createBlossomMaterial(u) {
         const side = clamp(p.x.negate().mul(0.35).add(p.y.mul(0.25)).add(0.75), 0.0, 1.0);
         const ambient = u.mistTint.mul(0.85).add(u.bounceVault.mul(0.45)).add(vec3(0.3));
         const light = ambient.add(u.beamScatter.mul(side.mul(0.75)).mul(u.sunGain)).add(u.beamCore.mul(sunOn.mul(1.4)));
-        return albedo.mul(light);
+        const flash = float(1.0).sub(smoothstep(0.25, 1.94, u.time.sub(C.y)));
+        return albedo.mul(light.add(flash.mul(1.43)))
+            .add(u.beamCore.mul(flash).mul(float(1.0).sub(depth)).mul(1.48));
     })();
     const shape = Fn(() => {
         const pr = polar();
         const aa = max(fwidth(pr.x), 1e-4);
-        return smoothstep(pr.z.add(aa), pr.z.sub(aa), pr.x);
+        return smoothstep(pr.z.sub(aa), pr.z.add(aa), pr.x).oneMinus();
     });
     const material = new THREE.MeshBasicNodeMaterial();
     material.positionNode = vertex;
@@ -279,7 +291,7 @@ export function buildStrands(world, {
     const { u } = world;
     const group = new THREE.Group();
     group.name = name;
-    const rng = mulberry32(world.seed ^ 0x5157);
+    let rng = mulberry32(world.seed ^ 0x5157);
     const disposables = [];
 
     // ── Strands: each with a thin tendril beside it (the leafless rim lianas hang single) ──
@@ -317,6 +329,7 @@ export function buildStrands(world, {
         return {
             group,
             update() {},
+            reframe() {},
             anchorAt: () => null,
             strandMesh,
             dispose() {
@@ -346,6 +359,7 @@ export function buildStrands(world, {
     group.add(leafMesh);
     disposables.push(leafGeo, leafMat);
 
+    const leafHosts = new Uint16Array(slots);
     const slotRows = new Float32Array(slots).fill(-1);
     let cursor = 0;
     let ambientCount = 0;
@@ -359,6 +373,7 @@ export function buildStrands(world, {
         lb.set([t, s.swayPhase, s.side, turn], slot * 4);
         lc.set([code, birth, tau, 1e6], slot * 4);
         slotRows[slot] = row;
+        leafHosts[slot] = strandIndex;
     };
     const markDirty = () => {
         attrA.needsUpdate = true;
@@ -372,13 +387,13 @@ export function buildStrands(world, {
         let k = 0;
         while (k < ambientCount) {
             const si = Math.floor(rng() * strands.length);
-            const t = 0.12 + rng() * 0.84;
+            const t = 0.19 + rng() * 0.79;
             const spray = Math.min(ambientCount - k, 2 + Math.floor(rng() * 3));
             const around = rng() * Math.PI * 2;
             for (let j = 0; j < spray; j += 1) {
                 writeLeaf(k, si, clamp01(t + j * 0.006), {
                     code: -1,
-                    scale: 0.42 + rng() * 0.62,
+                    scale: 0.44 + rng() ** 2 * 1.06,
                     yaw: around + j * 2.1 + (rng() - 0.5) * 0.8,
                 });
                 k += 1;
@@ -419,6 +434,7 @@ export function buildStrands(world, {
     bloomMesh.renderOrder = 2;
     group.add(bloomMesh);
     disposables.push(bloomGeo, bloomMat);
+    const bloomHosts = new Uint16Array(blooms);
     const bloomRows = new Float32Array(blooms).fill(-1);
     let bloomCursor = 0;
     const clearBlooms = () => {
@@ -438,8 +454,45 @@ export function buildStrands(world, {
     // Which strands a side's leaves go to: the two nearest the card, alternately.
     const sideStrands = { [-1]: [], 1: [] };
     strands.forEach((s, i) => sideStrands[s.side < 0 ? -1 : 1].push(i));
-    const nearCard = (i) => Math.abs(projectWorldToNdc([strands[i].x, 0, strands[i].z], world.rig, world.aspect).x);
-    Object.values(sideStrands).forEach((list) => list.sort((a, b) => nearCard(a) - nearCard(b)));
+    // The first two strands on each side reach every row. The others frame the
+    // opening and terminate at different heights. Keep their hosts on resize.
+    const depths = strands.map((s) => -s.z);
+    const offsets = tendrils.map((s, i) => [s.x - strands[i].x, s.z - strands[i].z, s.length / strands[i].length]);
+    const reframe = () => {
+        const { rig, aspect } = world;
+        const yaw = rig.yaw * (Math.PI / 180);
+        const tan = Math.tan(rig.fov * (Math.PI / 360));
+        const narrow = aspect < 0.8;
+        const shift = (data, host, k, t) => {
+            if (data[k * 4 + 3] <= 0) return;
+            data.set([host.x, host.topY - t * host.length, host.z], k * 4);
+        };
+        strands.forEach((s, i) => {
+            const j = Math.floor(i / 2);
+            const left = s.side < 0;
+            const margin = Math.max(0.275, Math.min(0.58, 0.45 / aspect));
+            const lane = narrow ? [0.83, 0.91, 1.05, 0.98, 1.09, 1.12, 1.07][j]
+                : (left ? [margin, margin + 0.014, 0.92, 0.84, 0.985, 0.74, 0.89]
+                    : [0.81, 0.88, 0.98, 0.93, 0.73, 0.39, 0.77])[j];
+            const depth = narrow ? 46 + depths[i] * 0.46 : depths[i];
+            const x = s.side * (lane ?? 1) * depth * tan * aspect;
+            s.x = Math.cos(yaw) * x - Math.sin(yaw) * depth;
+            s.z = -Math.sin(yaw) * x - Math.cos(yaw) * depth;
+            s.topY = depth * tan * 1.58;
+            const reach = [1.32, 1.18, 0.31, -0.14, 0.8, -0.52, -0.31][j] ?? 0;
+            s.length = s.topY + depth * tan * reach;
+            const [dx, dz, ratio] = offsets[i];
+            sa.set([s.x, s.topY, s.z, s.length], i * 4);
+            sa.set([s.x + dx, s.topY + 2, s.z + dz, s.length * ratio], (i + strands.length) * 4);
+        });
+        if (!strands.length) return;
+        for (let k = 0; k < slots; k += 1) shift(la, strands[leafHosts[k]], k, lb[k * 4]);
+        for (let k = 0; k < blooms; k += 1) shift(ba, strands[bloomHosts[k]], k, bb[k * 4]);
+        strandGeo.attributes.aStrandA.needsUpdate = true;
+        attrA.needsUpdate = true;
+        bloomA.needsUpdate = true;
+    };
+    reframe();
     const sideTurn = { [-1]: 0, 1: 0 };
 
     /** World height on strand `i` whose projection lands at board row `row`. */
@@ -447,8 +500,8 @@ export function buildStrands(world, {
         const s = strands[i];
         const vp = world.boardViewport || BOARD_VIEWPORT;
         // The playfield fills the card's lower part (its header holds the next piece and score).
-        const top = vp.ndcTop - (vp.ndcTop - vp.ndcBottom) * 0.16;
-        const bottom = vp.ndcBottom + (vp.ndcTop - vp.ndcBottom) * 0.03;
+        const top = vp.exact ? vp.ndcTop : vp.ndcTop - (vp.ndcTop - vp.ndcBottom) * 0.16;
+        const bottom = vp.exact ? vp.ndcBottom : vp.ndcBottom + (vp.ndcTop - vp.ndcBottom) * 0.03;
         const target = top - ((row + 0.5) / ROWS) * (top - bottom);
         let lo = s.topY - s.length;
         let hi = s.topY;
@@ -482,6 +535,9 @@ export function buildStrands(world, {
             session = snap.sessionSerial;
             lastLock = 0;
             lastClear = 0;
+            sideTurn[-1] = 0;
+            sideTurn[1] = 0;
+            rng = mulberry32(world.seed ^ 0x5157);
             seedAmbient();
             clearBlooms();
         }
@@ -515,10 +571,11 @@ export function buildStrands(world, {
             const t = heightForRow(pick, row);
             const slot = bloomCursor;
             bloomCursor = (bloomCursor + 1) % blooms;
-            ba.set([s.x, s.topY - t * s.length, s.z, 0.82 + rng() * 0.3], slot * 4);
+            ba.set([s.x, s.topY - t * s.length, s.z, 1.05 + rng() * 0.37], slot * 4);
             bb.set([t, s.swayPhase, s.side, rng()], slot * 4);
             bc.set([code, ev.time + 0.08, ev.time + BLOSSOM_LIFE, 0], slot * 4);
             bloomRows[slot] = row;
+            bloomHosts[slot] = pick;
             bloomDirty = true;
         }
         for (const ev of snap.clearEvents || []) {
@@ -551,6 +608,7 @@ export function buildStrands(world, {
     return {
         group,
         update,
+        reframe,
         anchorAt,
         leafMesh,
         bloomMesh,

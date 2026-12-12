@@ -10,7 +10,7 @@
  * Parameters: `quality=`, `level=`, `station=<0..4|id>`, `weather=clear|mist|shower|steam|cloud`,
  * `cloud=<-1..1>` (a cumulus's shadow placed over the opening: -1 entering, 0 over it, 1 leaving),
  * `fringe=<deg>`, `board=1` (`statsHud=0`), `parts=`, `falseColor=1`, `noPost=1`, `reduce=1`,
- * `event=lock|drop|clear|quad|twist|perfect|levelUp|release|over|morning` with `eventAge=`, `u=`,
+ * `event=lock|drop|clear|quad|twist|cascade|b2b|perfect|levelUp|release|over|morning` with `eventAge=`, `u=`,
  * `row=`, `shape=`, `lines=`, `peak=`; `combo=<n>` (a chain held), `b2b=<n>`, `locks=<n>` and
  * `clears=<n>` (play before the frame), `demo=1` (a looping script of events), `icon=1`,
  * `look=x,y,z[,fov]`, `eye=x,y,z`. Steam and the birds are live things: run without `t=` to see them.
@@ -22,7 +22,7 @@ import { SunfallDirector } from '../../themes/sunfall/sunfall-director.js';
 import { SunfallPost, resolveSunfallPostLook } from '../../themes/sunfall/sunfall-post.js';
 import { resolveSunfallQuality } from '../../themes/sunfall/sunfall-quality.js';
 import { PIECE_CODES, SUNFALL_TIMINGS, stationIndexForLevel } from '../../themes/sunfall/sunfall-core.js';
-import { readBoardViewport } from '../../themes/sunfall/sunfall-composition.js';
+import { syncSunfallBoard } from '../../themes/sunfall/sunfall-composition.js';
 
 export const meta = {
     id: 'sunfall',
@@ -186,7 +186,7 @@ export function create({
         applyCameraLens();
         renderer.getDrawingBufferSize(size);
         world?.setViewportHeight(size.y);
-        if (overlay) world?.setBoardViewport(readBoardViewport(document));
+        if (overlay) syncSunfallBoard({ world, post });
         post?.setSize(w, h, size.x, size.y);
     };
 
@@ -204,26 +204,35 @@ export function create({
         const u = num(params, 'u', 0.52);
         const row = num(params, 'row', 13);
         const code = (params.get('shape') || 'I').toUpperCase();
-        const lines = Math.max(1, Math.min(4, Math.round(num(params, 'lines', 2))));
+        const lines = Math.max(eventName === 'twist' ? 0 : 1, Math.min(4, Math.round(num(params, 'lines', 2))));
+        const rows = Array.from({ length: lines }, (_, i) => Math.max(0, Math.min(19, row + i)));
         if (eventName === 'lock') {
             director.onPieceLock({ code, u, row });
         } else if (eventName === 'drop') {
             director.onHardDrop({
                 code, u, row, distance: 16,
             });
-        } else if (eventName === 'clear') {
+        } else if (eventName === 'clear' || eventName === 'cascade') {
             director.onLineClear({
-                lines, rows: [row, row + 1], codes: [code, 'T', 'S', 'Z'], b2b: holdB2B,
+                lines,
+                rows,
+                codes: [code, 'T', 'S', 'Z'],
+                b2b: holdB2B,
+                cascade: eventName === 'cascade' ? 3 : 1,
             });
         } else if (eventName === 'quad') {
             director.onLineClear({
                 lines: 4, rows: [12, 13, 14, 15], codes: ['I', 'S', 'T', 'Z'], b2b: Math.max(1, holdB2B),
             });
         } else if (eventName === 'twist') {
+            if (lines) {
+                director.onLineClear({
+                    lines, rows, codes: ['T', 'L', 'I'], b2b: holdB2B,
+                });
+            }
             director.onTwist({ lines });
-            director.onLineClear({
-                lines, rows: [row, row + 1], codes: ['T', 'L', 'I'], b2b: Math.max(1, holdB2B),
-            });
+        } else if (eventName === 'b2b') {
+            director.onB2B();
         } else if (eventName === 'perfect') {
             director.onPerfectClear();
         } else if (eventName === 'levelUp') {
@@ -256,8 +265,12 @@ export function create({
         // A replay is not a session start: no Morning pulse unless that is the event asked for.
         director.morningPulse = 0;
         director.level = level;
-        const lead = (eventName ? eventAge : 0) + (warmLocks + warmClears) * 0.45 + (holdCombo ? 1.2 : 0);
+        const lead = (eventName ? eventAge : 0) + (warmLocks + warmClears) * 0.45
+            + (holdCombo || (holdB2B && !eventName) ? 1.2 : 0);
         director.time = Math.max(0, targetTime - lead);
+        director.windClock = director.time;
+        director.swiftClock = director.time;
+        director.steamClock = 0;
         // The sun's clock as the game would have run it to this time (every mode, reduced motion too).
         director.stationTarget = stationIndexForLevel(level) + director.time / SUNFALL_TIMINGS.stationSeconds;
         director.stationCurrent = director.stationTarget;
@@ -282,6 +295,7 @@ export function create({
             director.onCombo(holdCombo);
             advance(1.2);
         }
+        if (holdB2B > 0 && !holdCombo && !eventName) advance(1.2);
         if (eventName) {
             fireEvent();
             advance(Math.max(0.016, eventAge), 1 / 60);
@@ -319,7 +333,7 @@ export function create({
     };
 
     SunfallWorld.prepare().then((prepared) => {
-        if (disposed) return;
+        if (disposed) { SunfallWorld.disposeAssets(prepared); return; }
         world = new SunfallWorld({
             scene, camera, quality, parts, assets: prepared,
         });
@@ -348,7 +362,7 @@ export function create({
         },
         seek(time) {
             demoLoop = -1;
-            seekTo(time);
+            if (time !== lastSeek) seekTo(time);
         },
         render() {
             if (post) post.render();

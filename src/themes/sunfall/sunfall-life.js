@@ -7,13 +7,16 @@
  */
 import { SUNFALL_LAYOUT, mulberry32 } from './sunfall-core.js';
 import { buildStrands } from './sunfall-strands.js';
+import { buildPollen } from './sunfall-pollen.js';
+import { buildFlight } from './sunfall-flight.js';
 import { buildWater } from './sunfall-water.js';
 import { buildAirLife } from './sunfall-air-life.js';
 import { buildFlora, buildVapour } from './sunfall-flora.js';
 
 export function buildSunfallLife(world) {
     const strands = buildStrands(world, {
-        strands: world.plan.curtains,
+        strands: world.plan.curtains.map((s) => ({ ...s })),
+        width: [0.09, 0.31],
         leafSlots: world.preset.leafSlots ?? 256,
         blossomSlots: world.preset.blossomSlots ?? 40,
     });
@@ -28,13 +31,13 @@ export function buildSunfallLife(world) {
             x: rim.center[0] + Math.cos(a) * rim.radii[0] * k,
             z: rim.center[1] + Math.sin(a) * rim.radii[1] * k,
             topY: rim.underside + 4 + rng() * 10,
-            length: 14 + rng() * rng() * 70,
+            length: 12 + rng() * rng() * 44,
             swayPhase: rng() * Math.PI * 2,
             side: 0,
         };
     });
     const rimLianas = buildStrands(world, {
-        strands: lianas, leaves: false, width: [0.25, 0.8], name: 'sunfall-rim-lianas',
+        strands: lianas, leaves: false, width: [0.15, 0.48], name: 'sunfall-rim-lianas',
     });
     world.partGroups.get('roots').add(rimLianas.group);
     const water = buildWater(world);
@@ -48,13 +51,16 @@ export function buildSunfallLife(world) {
     world.partGroups.get('roots').add(flora.group);
     const vapour = buildVapour(world);
     world.partGroups.get('mist').add(vapour.group);
-    const parts = [strands, rimLianas, water, air, flora, vapour];
+    const flight = buildFlight(world);
+    buildPollen(world);
+    const parts = [strands, rimLianas, water, air, flora, vapour, flight];
     return {
         strands,
         water,
         air,
         flora,
         vapour,
+        flight,
         update(snap) {
             parts.forEach((p) => p.update?.(snap));
         },

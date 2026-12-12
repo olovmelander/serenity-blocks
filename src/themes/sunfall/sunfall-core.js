@@ -11,7 +11,7 @@
  * (scripts/blender/sunfall_assets.py, layout in scripts/blender/sunfall/layout.py).
  * `SUNFALL_LAYOUT` mirrors that layout; a unit test compares it with the asset manifest.
  *
- * Also here: the five sun stations and four cave weathers, the CPU mirror of the shader's
+ * Also here are the five sun stations and five cave weathers, the CPU mirror of the shader's
  * sunlight test (`sunlitAt`), the analytic double rainbow (`dlBowCpu`) and its art-directed
  * sun (`solveBowSun`), delayed greening of young leaves, code packing, and the plan of the
  * hanging strands, swiftlets and drips.
@@ -141,11 +141,11 @@ export const SUNFALL_STATIONS = Object.freeze([
         skyZenith: [0.46, 0.66, 1.00],
         skyRim: [1.00, 0.86, 0.72],
         beamCore: [1.00, 0.80, 0.56],
-        beamScatter: [1.00, 0.83, 0.60],
+        beamScatter: [1.00, 0.66, 0.48],
         poolSun: [0.86, 0.90, 0.30],
         bounceVault: [0.66, 0.62, 0.34],
         caveShadow: [0.10, 0.14, 0.22],
-        mistTint: [0.34, 0.44, 0.56],
+        mistTint: [0.35, 0.35, 0.64],
         gourBlue: [0.10, 0.40, 0.85],
     }),
     // Noon: white-gold into teal.
@@ -155,11 +155,11 @@ export const SUNFALL_STATIONS = Object.freeze([
         skyZenith: [0.40, 0.66, 1.00],
         skyRim: [0.92, 0.97, 1.00],
         beamCore: [1.00, 0.93, 0.76],
-        beamScatter: [1.00, 0.94, 0.80],
+        beamScatter: [1.00, 0.86, 0.56],
         poolSun: [0.72, 0.96, 0.30],
         bounceVault: [0.56, 0.66, 0.36],
         caveShadow: [0.07, 0.16, 0.20],
-        mistTint: [0.28, 0.50, 0.54],
+        mistTint: [0.14, 0.50, 0.61],
         gourBlue: [0.10, 0.44, 0.90],
     }),
     // Early afternoon: soft white light, the greenest air.
@@ -173,7 +173,7 @@ export const SUNFALL_STATIONS = Object.freeze([
         poolSun: [0.68, 0.94, 0.36],
         bounceVault: [0.52, 0.66, 0.42],
         caveShadow: [0.08, 0.17, 0.19],
-        mistTint: [0.34, 0.54, 0.52],
+        mistTint: [0.17, 0.54, 0.44],
         gourBlue: [0.10, 0.42, 0.86],
     }),
     // Afternoon: silver-jade light into deep blue.
@@ -187,7 +187,7 @@ export const SUNFALL_STATIONS = Object.freeze([
         poolSun: [0.62, 0.94, 0.42],
         bounceVault: [0.46, 0.64, 0.46],
         caveShadow: [0.07, 0.15, 0.22],
-        mistTint: [0.30, 0.50, 0.60],
+        mistTint: [0.16, 0.43, 0.77],
         gourBlue: [0.12, 0.46, 0.92],
     }),
     // Late: deep amber into violet-blue shade.
@@ -197,11 +197,11 @@ export const SUNFALL_STATIONS = Object.freeze([
         skyZenith: [0.52, 0.62, 0.92],
         skyRim: [1.00, 0.78, 0.52],
         beamCore: [1.00, 0.70, 0.40],
-        beamScatter: [1.00, 0.74, 0.46],
+        beamScatter: [1.00, 0.55, 0.23],
         poolSun: [0.94, 0.84, 0.24],
         bounceVault: [0.74, 0.58, 0.28],
         caveShadow: [0.11, 0.13, 0.20],
-        mistTint: [0.40, 0.42, 0.52],
+        mistTint: [0.43, 0.34, 0.59],
         gourBlue: [0.10, 0.40, 0.82],
     }),
 ]);
@@ -288,12 +288,12 @@ export const WEATHER_FIELDS = Object.freeze([
 ]);
 
 export const SUNFALL_TIMINGS = Object.freeze({
-    stationSeconds: 110,
+    stationSeconds: 74,
     levelAdvance: 1.0,
     levelPanSeconds: 6.5,
-    weatherHoldMin: 48,
-    weatherHoldMax: 88,
-    weatherCrossfade: 14.0,
+    weatherHoldMin: 34,
+    weatherHoldMax: 58,
+    weatherCrossfade: 11.0,
     /** A cumulus outside crosses the sun this often (seconds between passes, seeded). */
     cloudPassMin: 64,
     cloudPassMax: 108,
