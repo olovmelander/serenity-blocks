@@ -21,10 +21,10 @@
  *   clear    a current crosses the canyon: kelp and grass lean as its front passes, a band of
  *            light rides on the front over everything it crosses (ocWash), and every colony
  *            holding a colour lets it go as the front reaches it — a slow upward snow of beads
- *            in the colours of the pieces that fed it. From two lines up the school draws out
- *            into a ribbon and streams across at the height of the cleared rows; three lines
- *            send a pod of dolphins racing the current.
- *   twist    strings of bubbles wind into a helix where the piece went in, turning as they climb.
+ *            in the colours of the pieces that fed it. Two lines bring the school past the
+ *            lens. Three split it around a pod of dolphins racing the current. A cascade
+ *            progresses from a fork to a bait ball and then a descending spiral.
+ *   twist    bubbles climb in a helix as the shoal gathers into a rolling ball.
  *   combo    the sea's large animals are called in from the blue, one more with each step of a
  *            chain: a turtle, then mantas, then a whale far out, and at the top the whale comes
  *            through the canyon over the board, its shadow cutting the shafts, and sings.
@@ -84,7 +84,6 @@ import {
     SCARE_SLOTS,
     SCHOOL_PACE,
     SCHOOL_REST,
-    SCHOOL_SPAN,
     SHADE_SLOTS,
     SONG_LIVE,
     SONG_SLOTS,
@@ -132,6 +131,11 @@ import {
 import { COLONY_KINDS, createColonies } from './ocean-reef.js';
 import { createGrass, createKelp } from './ocean-flora.js';
 import { createJellies, createReefFish, createSchool } from './ocean-fauna.js';
+import { flashScale } from '../../utils/photosensitivity.js';
+import {
+    newSchoolCourse, OBSTACLES, sendSchool, swimSchool,
+} from './ocean-school.js';
+import { createWakes } from './ocean-wakes.js';
 import { createGiants } from './ocean-giants.js';
 import { creaturesLoaded, loadCreatures } from './ocean-creatures.js';
 import {
@@ -159,10 +163,8 @@ export { fovForAspect };
 /** Pressure rings the post can show at once. */
 const SHOCKS = 2;
 
-/** The school drawn out into a ribbon while a clear's current runs: its shape, and how long it holds. */
-const RIBBON = Object.freeze({
-    wide: 17, swing: 0.3, back: -5.5, deep: 2.4, rise: 2.6, hold: 3.4,
-});
+/** Minimum seconds the school rides a clear's current. */
+const RUN_HOLD = 3.4;
 
 /** The overdrive a run of four-line clears can stack to. */
 const SURGE_MAX = 1.5;
@@ -178,7 +180,7 @@ const STAIN_SETTLE = 0.5;
 const ENCORE_GAP = 1.1;
 /** The pod of dolphins a three-line clear sends racing its current: their lane, and how long they take. */
 const POD_LANE = Object.freeze({
-    side: 1, z: -6, y: 9.2, bow: 3.5, reach: 27, lift: 1.5,
+    side: 1, z: -7.5, y: 7.65, bow: 3.2, reach: 27, lift: 0.85,
 });
 const POD_SECONDS = 8.5;
 /** A new level's tide of light: where its front sets out (z), metres a second, and how long it lives. */
@@ -220,12 +222,8 @@ const GIANT_PARTS = KINDS.map((kind) => `giant:${kind}`);
 
 const PARTS = [
     'backdrop', 'surface', 'seabed', 'branching', 'tables', 'brains', 'sponges', 'fans', 'anemones', 'kelp', 'grass',
-    'school', 'reefFish', ...GIANT_PARTS, 'jellies', 'crown', 'motes', 'nearMotes', 'pool',
+    'school', 'reefFish', ...GIANT_PARTS, 'jellies', 'crown', 'motes', 'nearMotes', 'pool', 'wakes',
 ];
-
-const copyShape = (shape) => ({
-    wide: shape.wide, high: shape.high, swing: shape.swing, back: shape.back, deep: shape.deep, rise: shape.rise,
-});
 
 export class OceanWorld {
     /**
@@ -275,6 +273,7 @@ export class OceanWorld {
         this.light = null;
         this.backdrop = null;
         this.pool = null;
+        this.wakes = null;
         this.giants = null;
         /** Stage points the reef's colonies gather round: where the reef spawns from. */
         this.gardens = MOUNDS.slice(0, 8).map((m) => [m[0], m[1]]);
@@ -371,17 +370,17 @@ export class OceanWorld {
         this.beam = {
             x: 0, z: 0, from: -100, until: -100, strength: 0, wide: 0, level: 0,
         };
-        // The school: where it is on its loop, the shape it is easing to, the vortex.
+        // The school keeps its place on the open-water route during a turn or vortex.
         this.school = {
             phase: time * SCHOOL_PACE * (this.reducedMotion ? 0.4 : 1),
-            shape: copyShape(SCHOOL_REST),
+            shape: SCHOOL_REST,
             ribbon: { from: -100, until: -100, high: SCHOOL_REST.high },
             ribbonK: 0,
             vortexUntil: -100,
             vortexFrom: -100,
             vortex: 0,
-            spin: 0,
-            tight: 1,
+            spin: time * 0.54 * (this.reducedMotion ? 0.3 : 1),
+            course: newSchoolCourse(this.visitSeed, time),
             excite: 0,
         };
         /**
@@ -409,6 +408,9 @@ export class OceanWorld {
         this.happenNext = happenSlot(time);
         if (happeningAt(this.happenNext, this.visitSeed, this._happening).at <= time) this.happenNext += 1;
         this.pool?.reset();
+        this.wakes?.reset();
+        this.lastDrop = -100;
+        this.dropStreak = 0;
         if (this.u) {
             this.u.counts.value.set(0, 0, 0, 0);
             this.u.counts2.value.set(0, 0, 0, 0);
@@ -451,7 +453,9 @@ export class OceanWorld {
         const reef = planReef(tier.corals);
         this.reef = reef;
         this.gardens = gardensOf(reef);
-        COLONY_KINDS.forEach((kind) => this.addPart(kind, createColonies(u, kind, reef[kind]), { stage: true }));
+        COLONY_KINDS.forEach((kind) => {
+            this.addPart(kind, createColonies(u, kind, reef[kind], tier.corals >= 1), { stage: true });
+        });
         yield 'reef';
         this.addPart('kelp', createKelp(u, planKelp(tier.kelp), tier.blades), { stage: true });
         this.addPart('grass', createGrass(u, planGrass(tier.grass)), { stage: true });
@@ -474,6 +478,8 @@ export class OceanWorld {
         this.addPart('nearMotes', createNearMotes(u, tier.near));
         this.pool = createPool(u, tier.pool);
         this.addPart('pool', this.pool);
+        this.wakes = createWakes(u, tier.crown * 2);
+        this.addPart('wakes', this.wakes);
 
         this.applySqueeze();
         this.applyHour();
@@ -590,6 +596,9 @@ export class OceanWorld {
         this.combo = 0;
         this.hushUntil = -1;
         this.school.vortexUntil = Math.min(this.school.vortexUntil, this.time);
+        this.lastDrop = -100;
+        this.dropStreak = 0;
+        this.school.course.end = Math.min(this.school.course.end, this.time);
         this.releaseAll(this.time, 0.6, 0.5);
         this.counts = {
             locks: 0, clears: 0, quads: 0, crowns: 0, spins: 0, stains: 0, released: 0, kept: 0, passes: 0,
@@ -630,7 +639,7 @@ export class OceanWorld {
         camera.position.set(
             EYE.x + swayX + px * 0.4,
             EYE.y + swayY - py * 0.15,
-            EYE.z + this.kick * 0.1 * calm,
+            EYE.z + (this.kick * 0.1 + 0.38 * Math.sin(t * 0.11) + 0.16 * Math.sin(t * 0.037)) * calm,
         );
         const yaw = (Math.sin(t * 0.091 + 2.1) * 0.006 + px * 0.014) * calm;
         const pitch = EYE.pitch + (Math.sin(t * 0.103) * 0.004 - py * 0.01) * calm;
@@ -1029,6 +1038,10 @@ export class OceanWorld {
                 wy = this._point.y;
             }
         }
+        if (hardDrop) {
+            this.dropStreak = this.time - this.lastDrop < 0.47 ? this.dropStreak + 1 : 1;
+            this.lastDrop = this.time;
+        } else this.dropStreak = 0;
         this.lockAt(wx, wy, side, rgb, hardDrop);
         this.kick = Math.max(this.kick, hardDrop ? 0.45 : 0.08);
         this.flash = Math.max(this.flash, hardDrop ? 0.06 : 0.012);
@@ -1045,7 +1058,8 @@ export class OceanWorld {
         const flight = this.reducedMotion ? 0.15 : Math.min(0.95, 0.42 + span * 0.022);
         const lands = t + flight;
         const strength = hardDrop ? 1 : 0.5;
-        const share = this.poolShare();
+        const share = this.poolShare() * (this.dropStreak >= 4 ? 0.63 : 1);
+        this.wakes?.land(t, flight, from, to, rgb, hardDrop, this.dropStreak, this.squeeze);
         if (this.pool) {
             // A breath of bubbles where the piece set down, at the card's edge.
             this.pool.emit({
@@ -1076,6 +1090,7 @@ export class OceanWorld {
         this.scare(to[0], to[1] + 0.8, to[2], lands, 0.6 + strength * 0.5, 4.5 + strength * 3);
         this.lastLanding = [to[0], to[1], to[2]];
         if (hardDrop) {
+            sendSchool(this.school, 'scatter', lands);
             this.shock(to[0], to[1] + 0.3, to[2], lands, 0.8);
             this.scare(from[0], from[1], from[2], t, 0.7, 5);
             // It lands as a blow: a ring of bubbles is thrown out flat over the reef.
@@ -1192,7 +1207,7 @@ export class OceanWorld {
         // starts when the last has let go.
         // (One line is the current alone; from two lines up, or deep in a cascade, the school rides it.)
         const { ribbon } = this.school;
-        const until = birth + RIBBON.hold + 0.4 * n + 0.6 * deep;
+        const until = birth + RUN_HOLD + 0.4 * n + 0.6 * deep;
         const streaming = t >= ribbon.from && t < ribbon.until;
         if (streaming) ribbon.until = Math.max(ribbon.until, until);
         else if (n >= 2 || deep > 0) {
@@ -1200,6 +1215,17 @@ export class OceanWorld {
             ribbon.until = until;
         }
         if (streaming || n >= 2 || deep > 0) ribbon.high = high;
+        if (quad) sendSchool(this.school, 'whirl', birth, VORTEX_HOLD);
+        else if (wave >= 10) {
+            sendSchool(this.school, 'whirl', t, 4.8);
+            if (t >= this.school.vortexUntil) this.school.vortexFrom = t;
+            this.school.vortexUntil = Math.max(this.school.vortexUntil, t + 4.8);
+            this.school.course.diveAt = t;
+        } else if (twist || wave >= 6) sendSchool(this.school, 'ball', t, 4.65);
+        else if (n >= 2 || deep > 0) sendSchool(this.school, n === 3 || deep > 0 ? 'fork' : 'run', t, until - t);
+        else this.school.excite = Math.max(this.school.excite, 0.54);
+        if (b2b) sendSchool(this.school, 'part', birth);
+        this.wakes?.clear(birth, n, wave, dir, twist, b2b, this.school, this.squeeze);
         // Three lines: a pod of dolphins races the current across the canyon.
         if (n === 3 && !quad) this.call('pod', t + 0.1);
 
@@ -1298,6 +1324,7 @@ export class OceanWorld {
      * water clears; the sea rings from the board; a great shaft still standing holds on longer.
      */
     crown(at) {
+        this.wakes?.crown(at, SPECTRUM, this.squeeze);
         this.releaseAll(at, 0.9, 1.2);
         this.lift = Math.max(this.lift, 0.6);
         // The light splits into its colours: the crown round the board a glory, every thread of
@@ -1330,6 +1357,7 @@ export class OceanWorld {
         if (!this.u) return;
         const t = this.time;
         this.heat.spin(t);
+        sendSchool(this.school, 'part', t);
         const at = this.lastLanding || [-6 * this.squeeze, this.groundAt(-6 * this.squeeze, -2), -2];
         const { glow } = this._hour;
         const peak = Math.max(glow[0], glow[1], glow[2], 1e-4);
@@ -1372,7 +1400,14 @@ export class OceanWorld {
             const side = this.counts.passes % 2 ? -1 : 1;
             // Each further manta a little higher or lower, further out, smaller; out of step.
             const one = member({
-                off: [side * slot * 2.4, (slot - 1) * 1.3, 0], scale: 1 - slot * 0.08, phase: slot * 0.9, variant: 0.2 + slot * 0.2,
+                off: [side * slot * 2.4, (slot - 1) * 1.3, 0],
+                scale: 1 - slot * 0.08,
+                phase: slot * 0.9,
+                variant: 0.2 + slot * 0.2,
+                roll: side * (0.25 + slot * 0.1),
+                weave: 1.15,
+                weaveRate: 0.085,
+                weavePhase: 2 * slot,
             });
             this.calls.mantas[slot] = {
                 start: time, side, visit: laneVisit('manta', LANES.manta, time, PASS_SECONDS.manta, side, [one]),
@@ -1395,7 +1430,15 @@ export class OceanWorld {
             // Over the board she brings her calf, under her flank, a little behind and nearer.
             if (!far) {
                 members.push(member({
-                    lag: 0.035, off: [-side * 2.6, -1.9, 0], scale: 0.46, phase: 1.7, variant: 0.7,
+                    lag: 0.052,
+                    off: [-side * 2.1, -3.2, 0.6],
+                    scale: 0.45,
+                    phase: 1.7,
+                    variant: 0.7,
+                    weave: 0.85,
+                    weaveRate: 0.12,
+                    weavePhase: 1.2,
+                    roll: -side * 0.16,
                 }));
             }
             this.calls[here] = {
@@ -1443,6 +1486,7 @@ export class OceanWorld {
             // spawning their colours as it goes.
             this.releaseKept(this.time);
         } else if (n > this.combo) {
+            if (n >= 2) this.wakes?.chain(this.time, n, SPECTRUM[(n - 2) % SPECTRUM.length], this.squeeze);
             if (n >= CALLS.whale) this.call('whale', this.time);
             else if (n >= CALLS.whaleFar) this.call('whale', this.time, true);
             if (n >= CALLS.mantas) this.call('manta', this.time);
@@ -1479,9 +1523,11 @@ export class OceanWorld {
         this.flare = Math.max(this.flare, 0.7);
         this.flash = Math.max(this.flash, 0.1);
         this.school.excite = 1;
+        sendSchool(this.school, 'rise', this.time);
         this.heat.levelUp(this.time);
         // A ring of the new hour's light runs out over the whole canyon floor, and its echo.
         const { glow } = hourAt(hourPlace(to, this.time, this.hourDrift));
+        this.wakes?.tide(this.time, glow, this.squeeze);
         this.ring(0, -4, this.time, 2.0, glow, 2.6);
         this.ring(0, -4, this.time + 0.5, 1.1, glow, 2.6);
         // The reef breathes out: every garden lets go a column of bubbles, the far ones first, so
@@ -1512,7 +1558,10 @@ export class OceanWorld {
             u[key].value.set(h[key][0], h[key][1], h[key][2]);
         }
         // On a narrow frame the light stands nearer the middle, so its glow stays in the picture.
-        const bearing = h.azimuth * DEG * Math.max(0.45, this.squeeze);
+        // A slow shift of the underwater light between clouds. The net on the sand,
+        // the rays and the rippled ceiling all use this same refracted direction.
+        const sweep = 7 * Math.sin(this.drift * 0.092) + 4 * Math.sin(this.drift * 0.16);
+        const bearing = (h.azimuth + sweep) * DEG * Math.max(0.45, this.squeeze);
         skyDirection(bearing, h.elevation * DEG, this._sun);
         refractToAir(this._sun, this._air);
         // The crown's light: the hour's shafts, lifted toward white.
@@ -1554,6 +1603,7 @@ export class OceanWorld {
     /** Stand every animal where its pass has it at the world clock, and lay their shadows. */
     placeGiants() {
         const { giants, u } = this;
+        if (u) u.counts2.value.z = 0;
         if (!giants) {
             if (u) u.counts2.value.y = 0;
             return;
@@ -1583,6 +1633,16 @@ export class OceanWorld {
             if (i >= CAST[kind].slots) return false;
             counts[kind] = i + 1;
             giants.set(kind, i, pose);
+            // The body, not its shadow. Keep the calf and the sea's own visits in the table.
+            if (u.counts2.value.z < OBSTACLES
+                && (kind === 'humpback' || kind === 'blueWhale' || kind === 'whaleShark' || kind === 'manta')) {
+                const j = u.counts2.value.z * 2;
+                const ray = kind === 'manta';
+                const half = pose.scale * (ray ? 0.1 : 0.36);
+                u.obstacleRows[j].set(pose.x, pose.y, pose.z, pose.scale * (ray ? 0.33 : 0.12) + 0.68);
+                u.obstacleRows[j + 1].set(pose.fx, pose.fy, pose.fz, half);
+                u.counts2.value.z++;
+            }
             return true;
         };
 
@@ -1722,34 +1782,21 @@ export class OceanWorld {
         const inRibbon = t >= sc.ribbon.from && t < sc.ribbon.until;
         sc.ribbonK += ((inRibbon ? 1 : 0) - sc.ribbonK) * approach(inRibbon ? 3.2 : 1.1, dt);
         const k = sc.ribbonK;
-        const ask = {
-            wide: lerp(SCHOOL_REST.wide, RIBBON.wide, k),
-            high: lerp(SCHOOL_REST.high, sc.ribbon.high, k),
-            swing: lerp(SCHOOL_REST.swing, RIBBON.swing, k),
-            back: lerp(SCHOOL_REST.back, RIBBON.back, k),
-            deep: lerp(SCHOOL_REST.deep, RIBBON.deep, k),
-            rise: lerp(SCHOOL_REST.rise, RIBBON.rise, k),
-        };
-        const ease = approach(2.6, dt);
-        Object.keys(ask).forEach((key) => {
-            sc.shape[key] += (ask[key] - sc.shape[key]) * ease;
-        });
         // In a fever the school winds round the light over the board, quad or not.
         const winding = Math.max(t >= sc.vortexFrom && t < sc.vortexUntil ? 1 : 0, 0.75 * smooth(0.3, 0.95, fever));
         sc.vortex += (winding - sc.vortex) * approach(winding > sc.vortex ? 1.7 : 0.8, dt);
         sc.excite += (Math.max(charge * 0.6, k, sc.vortex, 0.45 * warm + 0.35 * hot) - sc.excite) * approach(1.5, dt);
-        sc.tight += ((1 - 0.35 * k + 0.2 * sc.vortex + 0.12 * hot) - sc.tight) * approach(2, dt);
         // (Integrated: the pace changes with the game, so the place on the loop must be summed.)
         sc.phase += dt * motion * SCHOOL_PACE * (1 + sc.excite * 0.6 + k * 2.6);
-        sc.spin += dt * motion * (0.55 + sc.vortex * 1.1);
-        u.schoolA.value.set(sc.shape.wide, sc.shape.high, sc.shape.swing, sc.shape.back);
-        u.schoolB.value.set(sc.shape.deep, sc.phase, sc.vortex, SCHOOL_SPAN);
-        u.schoolC.value.set(sc.spin, sc.tight, sc.excite, sc.shape.rise);
-
-        this.applyHour();
-        // The sea's visitors are planned and their routes sampled a minute ahead, a little a frame.
+        sc.spin += dt * motion * (0.54 + sc.vortex * 0.68 + sc.excite * 0.31);
+        // Sample the giants first so the shoal sees their bodies at this frame's time.
         if (this.visitsOn) this.visits.prepare(t + 60, this.squeeze);
         this.placeGiants();
+        swimSchool(u.spineRows, sc, this, dt);
+        this.wakes?.expire(t);
+        u.school.value.set(sc.course.beat, sc.excite, sc.vortex, flashScale() * motion);
+
+        this.applyHour();
 
         // ── Event tables: live rows packed at the front ──
         let rings = 0;
@@ -1768,7 +1815,7 @@ export class OceanWorld {
             if (t - this.stains[i].release > STAIN_FADE) this.stains.splice(i, 1);
         }
         // The colonies burn brighter in the colours they hold as play heats.
-        const burn = 1 + 0.45 * warm + 0.4 * fever;
+        const burn = 1 + 0.31 * warm + 0.23 * fever;
         for (let i = 0; i < this.stains.length && stains < STAIN_SLOTS; i++) {
             const s = this.stains[i];
             if (s.tint && t >= s.tintAt) {
@@ -1943,7 +1990,13 @@ export class OceanWorld {
             songs: this.u ? this.u.counts2.value.x : 0,
             shades: this.u ? this.u.counts2.value.y : 0,
             school: {
-                phase: this.school.phase, ribbon: this.school.ribbonK, vortex: this.school.vortex, excite: this.school.excite,
+                cue: this.school.course.cue,
+                rush: this.school.course.rush,
+                obstacles: this.u?.counts2.value.z || 0,
+                phase: this.school.phase,
+                ribbon: this.school.ribbonK,
+                vortex: this.school.vortex,
+                excite: this.school.excite,
             },
             calls: {
                 turtle: Boolean(this.calls.turtle && this.time < this.calls.turtle.start + PASS_SECONDS.turtle),
@@ -1990,6 +2043,7 @@ export class OceanWorld {
         this.light = null;
         this.backdrop = null;
         this.pool = null;
+        this.wakes = null;
         this.giants = null;
         this.u = null;
         this._camera = null;

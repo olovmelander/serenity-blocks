@@ -1,11 +1,9 @@
 /**
  * Ocean — the fish and the jellies.
  *
- *   school    the silver school: thousands of fish strung along a slow loop through the canyon's
- *             mid-water. Where each fish is is a pure function of the school's uniforms (its
- *             shape, its place on the loop, how far it is wound into the vortex round the board)
- *             and of the startles in the water, so nothing is simulated and any frame replays.
- *             Their flanks are mirrors: as the school turns, it flashes.
+ *   school    thousands of neighbours in the moving volume sampled by ocean-school.js.
+ *             Each finds its own heading, turn and reflection on the GPU, with the
+ *             visiting animals and the shock of a landing diverting the flow locally.
  *   reef fish small bright fish that keep to the coral heads, each wandering round its own
  *             colony and darting into it when something lands close by.
  *   jellies   moon jellies hanging in the blue, their bells beating; at night their rims glow.
@@ -26,10 +24,12 @@ import {
     dot,
     exp,
     float,
+    floor,
     fract,
     int,
     length,
     max,
+    min,
     mix,
     normalize,
     positionGeometry,
@@ -40,12 +40,15 @@ import {
     step,
     uv,
     varying,
+    vec2,
     vec3,
     vec4,
 } from 'three/tsl';
 import {
-    SCARE_SPREAD, TAU, VORTEX, mulberry32, ocBackdrop, ocFog, ocLight, ocPart, ocPow4, ocPow8,
+    SCARE_SPREAD, TAU, mulberry32, ocBackdrop, ocFog, ocLight, ocPart, ocPow4, ocPow8, ocThrough, ocLightRead, ocLightPoint,
 } from './ocean-tsl.js';
+import reefLoft from './assets/reef-fish.json';
+import { SECTIONS, STRIDE } from './ocean-school.js';
 import { Shape } from './ocean-reef.js';
 
 // ── The fish ────────────────────────────────────────────────────────────────────
@@ -105,9 +108,9 @@ const placeFish = (centre, heading, local, normal, along, beat, amp, roll = null
     // The body bends from the head back, more toward the tail.
     const bend = sin(beat.sub(along.mul(5.5))).mul(along.mul(along)).mul(amp);
     const bent = vec3(local.x.add(bend), local.y, local.z);
-    const f = normalize(heading);
-    const level = normalize(cross(f, vec3(0.0, 1.0, 0.0)).add(vec3(1e-4, 0.0, 0.0)));
-    const plumb = cross(level, f);
+    const f = normalize(heading.add(vec3(0.0, 0.0, 1e-5)));
+    const level = normalize(cross(vec3(0.0, 1.0, 0.0), f).add(vec3(1e-4, 0.0, 0.0)));
+    const plumb = cross(f, level);
     // Rolled about its own heading: a flank turned up to the sky is a mirror full of light.
     const right = roll ? level.mul(cos(roll)).add(plumb.mul(sin(roll))) : level;
     const up = roll ? plumb.mul(cos(roll)).sub(level.mul(sin(roll))) : plumb;
@@ -133,7 +136,7 @@ const scarePush = (u, P, gain) => {
         const away = P.sub(A.xyz);
         const d = max(length(away), 0.15);
         const age = u.time.sub(A.w).sub(d.div(SCARE_SPREAD)).toVar();
-        const env = float(1.0).sub(exp(age.div(-0.07))).mul(exp(max(age.sub(0.35), 0.0).div(-0.8))).mul(step(0.0, age));
+        const env = float(1.0).sub(exp(max(age, 0.0).div(-0.07))).mul(exp(max(age.sub(0.35), 0.0).div(-0.8))).mul(step(0.0, age));
         const reach = float(1.0).sub(smoothstep(B.y.mul(0.3), B.y, d));
         push.addAssign(away.div(d).mul(env).mul(reach).mul(B.x)
             .mul(gain));
@@ -141,28 +144,26 @@ const scarePush = (u, P, gain) => {
     return push;
 };
 
-/** The silver flank: dark back, a mirror for a flank, and a glint where it turns to the sun. */
-const silverFlank = (u, N, P, up, back, belly, glints) => {
-    const view = normalize(P.sub(cameraPosition));
-    const R = reflect(view, N);
-    const lit = ocLight(u, { N, P, wrap: 0.3 });
-    const flankUp = clamp(up.mul(0.5).add(0.5), 0.0, 1.0);
-    const albedo = mix(belly, back, smoothstep(0.35, 0.8, flankUp));
-    const flank = float(1.0).sub(smoothstep(0.4, 0.85, flankUp));
-    const mirror = ocBackdrop(u, R).mul(flank);
-    const col = albedo.mul(lit).mul(0.8).add(mirror.mul(1.15)).toVar();
-    // A flank turned up mirrors the bright window overhead: as the school rolls, it flashes.
-    const shine = smoothstep(0.14, 0.6, R.y);
-    const overhead = u.horizon.mul(0.5).add(u.sun.mul(0.3));
-    col.addAssign(overhead.mul(shine).mul(flank).mul(u.breath));
-    if (glints) {
-        // The flash: a broad sheen as the flank turns toward the light, and a hard spark in it.
-        const g = clamp(dot(R, u.sunDir), 0.0, 1.0);
-        const g8 = ocPow8(g);
-        const flash = g8.mul(0.5).add(ocPow4(g8).mul(3.0));
-        col.addAssign(u.sun.mul(flash).mul(float(1.0).sub(flankUp.mul(0.7))).mul(u.breath));
-    }
-    return col;
+/**
+ * Draft around the actual bodies of passing giants. Deflect before reaching the skin, and
+ * turn into the two lanes. The displacement falls away downstream so they close up again.
+ */
+const avoidGiants = (u, centre, heading) => {
+    Loop({
+        start: int(0), end: int(u.counts2.z), type: 'int', condition: '<', name: 'visitor',
+    }, ({ visitor }) => {
+        const animal = u.obstacles.element(visitor.mul(2));
+        const axis = u.obstacles.element(visitor.mul(2).add(1));
+        const rel = centre.sub(animal.xyz).toVar();
+        const along = clamp(dot(rel, axis.xyz), axis.w.negate(), axis.w);
+        const delta = rel.sub(axis.xyz.mul(along)).add(vec3(0.0, 0.001, 0.0)).toVar();
+        const d = max(length(delta), 0.001).toVar();
+        const normal = delta.div(d).toVar();
+        const pad = max(animal.w.add(1.7).sub(d), 0.0).toVar();
+        const deflect = normal.mul(pad.mul(pad).div(animal.w.add(3.4))).toVar();
+        heading.addAssign(deflect.mul(max(dot(heading, normal).negate(), 0.0)));
+        centre.addAssign(deflect);
+    });
 };
 
 // ── The silver school ───────────────────────────────────────────────────────────
@@ -175,7 +176,7 @@ const silverFlank = (u, N, P, up, back, belly, glints) => {
 export function createSchool(u, count, { glints = true } = {}) {
     const n = Math.max(1, count);
     const shape = fishShape({
-        deep: 0.22, wide: 0.075, rings: 6, sides: 6,
+        deep: 0.235, wide: 0.104, rings: 4, sides: 5,
     });
     const base = shape.geometry(false);
     const geometry = new THREE.InstancedBufferGeometry();
@@ -184,8 +185,11 @@ export function createSchool(u, count, { glints = true } = {}) {
     const data = new Float32Array(n * 4);
     const rand = mulberry32(7307);
     for (let i = 0; i < n; i++) {
-        // Along the school (−0.5..0.5), round it (angle), out from its middle (0..1, denser inside), its own number.
-        data.set([rand() - 0.5, rand() * TAU, Math.sqrt(rand()) * (0.6 + 0.4 * rand()), rand()], i * 4);
+        // Stable neighbours through every change of course. A dense core with loose outriders.
+        const s = (i + rand()) / n;
+        const bearing = rand() * TAU;
+        const r = Math.sqrt(rand()) * (0.72 + 0.54 * rand());
+        data.set([s, r * Math.cos(bearing), r * Math.sin(bearing), rand()], i * 4);
     }
     geometry.setAttribute('aFish', new THREE.InstancedBufferAttribute(data, 4));
     geometry.instanceCount = n;
@@ -199,71 +203,104 @@ export function createSchool(u, count, { glints = true } = {}) {
     const vNormal = varying(vec3(0.0, 1.0, 0.0), 'vSchoolN');
     const vUp = varying(aShape.y, 'vSchoolUp');
 
+    const vFlash = varying(vec4(0.0), 'vSchoolFlash');
     material.positionNode = Fn(() => {
-        const A = u.schoolA; // wide, high, swing, back
-        const B = u.schoolB; // deep, phase, vortex, span
-        const C = u.schoolC; // spin, tight, excite
-        const s = aFish.x;
         const seed = aFish.w;
-        // ── On the loop ──
-        const ph = B.y.add(s.mul(B.w)).toVar();
-        const out = sin(ph).toVar();
-        const loop = vec3(
-            out.mul(A.x).mul(u.squeeze),
-            A.y.add(sin(ph.add(1.1)).mul(A.z)).add(sin(ph.mul(2.3)).mul(A.z).mul(0.35)).add(C.w.mul(out).mul(out)),
-            A.w.add(sin(ph.mul(2.0).add(0.6)).mul(B.x)).add(cos(ph).mul(5.0)),
-        );
-        const dLoop = vec3(
-            cos(ph).mul(A.x).mul(u.squeeze),
-            cos(ph.add(1.1)).mul(A.z).add(cos(ph.mul(2.3)).mul(A.z).mul(0.8)).add(C.w.mul(sin(ph.mul(2.0)))),
-            cos(ph.mul(2.0).add(0.6)).mul(B.x).mul(2.0).sub(sin(ph).mul(5.0)),
-        );
-        const dir = normalize(dLoop).toVar();
-        // Round the loop's line: thick in the middle, thinning to either end.
-        const girth = float(1.0).sub(s.mul(2.0).mul(s.mul(2.0)).mul(0.65)).mul(1.7).mul(C.y);
-        const right = normalize(cross(dir, vec3(0.0, 1.0, 0.0)).add(vec3(1e-4, 0.0, 0.0)));
-        const up = cross(right, dir);
-        const t = u.time;
+        const slice = aFish.x.mul(SECTIONS - 0.001).toVar();
+        const at = int(floor(slice)).mul(STRIDE).toVar();
+        const read = (offset) => mix(
+            u.spine.element(at.add(offset)),
+            u.spine.element(at.add(STRIDE + offset)),
+            fract(slice),
+        ).toVar();
+        const path = read(0);
+        const forward = read(1);
+        const across = read(2);
+        const up = read(3);
+        const t = u.drift;
+        const split = smoothstep(-0.2, 0.2, aFish.z).mul(2.0).sub(1.0).mul(across.w);
+        const local = aFish.yz;
         const wander = vec3(
-            sin(t.mul(0.7).add(seed.mul(50.0))),
-            sin(t.mul(0.53).add(seed.mul(31.0))),
-            cos(t.mul(0.61).add(seed.mul(17.0))),
-        ).mul(0.25);
-        const round = right.mul(cos(aFish.y)).add(up.mul(sin(aFish.y).mul(0.55))).mul(aFish.z.mul(girth));
-        const onLoop = loop.add(round).add(wander);
-        // ── Wound round the board ──
-        const k = s.add(0.5);
-        const angle = C.x.add(k.mul(TAU * 2.1)).add(seed.mul(0.4));
-        const radius = float(VORTEX.radius).add(cos(aFish.y).mul(aFish.z).mul(1.3));
-        const spiral = vec3(
-            sin(angle).mul(radius).mul(max(u.squeeze, 0.6)),
-            float(VORTEX.low).add(k.mul(VORTEX.tall)).add(sin(aFish.y).mul(aFish.z).mul(0.9)),
-            float(VORTEX.z).add(cos(angle).mul(radius).mul(0.75)),
-        );
-        const dSpiral = normalize(vec3(cos(angle).mul(max(u.squeeze, 0.6)), 0.12, sin(angle).mul(-0.75)));
-        const w = smoothstep(0.0, 1.0, B.z);
-        const centre = mix(onLoop, spiral, w).toVar();
-        const heading = normalize(mix(dir, dSpiral, w)).toVar();
-        // ── Startled: pushed away, and turned with the push ──
-        const push = scarePush(u, centre, 2.4).toVar();
+            sin(t.mul(1.17).add(seed.mul(62.0))),
+            cos(t.mul(0.89).add(seed.mul(51.0))),
+            sin(t.mul(0.77).add(seed.mul(38.0))),
+        ).toVar();
+        const centre = path.xyz.add(across.xyz.mul(local.x)).add(up.xyz.mul(local.y))
+            .add(vec3(0.0, split, split.mul(0.76))).add(wander.mul(up.w.mul(1.6).add(0.18)))
+            .toVar();
+        const push = scarePush(u, centre, 1.28).toVar();
         centre.addAssign(push);
-        heading.assign(normalize(heading.add(push.mul(1.4))));
-        // ── Swimming ──
-        const size = seed.mul(0.14).add(0.2);
-        const beat = t.mul(C.z.mul(9.0).add(length(push).mul(14.0)).add(11.0)).add(seed.mul(TAU));
-        // The school rolls: a wave of turning flanks runs down it, each fish a little out of step,
-        // harder when it is excited or startled, so it flashes in bands as it goes.
-        const roll = sin(t.mul(1.7).sub(s.mul(9.0)).add(seed.mul(2.4)))
-            .mul(C.z.mul(0.35).add(0.38).add(length(push).mul(0.5)));
-        const fish = placeFish(centre, heading, positionGeometry.mul(size), attribute('normal', 'vec3'), aShape.x, beat, float(0.09), roll);
+        const heading = forward.xyz.add(wander.mul(0.065)).add(push.mul(0.58))
+            .add(vec3(0.0, split.mul(0.1), local.x.mul(0.15))).toVar();
+        avoidGiants(u, centre, heading);
+        // Compress the near edge of a bank smoothly, keeping the closest fish
+        // a couple of metres from the eye even under overlapping startles.
+        const near = max(centre.z.sub(5.85), 0.0).toVar();
+        centre.z.subAssign(near.mul(near).div(near.add(1.95)));
+        const size = seed.mul(0.195).add(0.225);
+        // Phase is integrated as excitement changes. Multiplying the whole clock by the
+        // instantaneous rate would make the tail jump on every event late in a run.
+        const beat = u.school.x.add(seed.mul(29.0)).add(local.x.mul(2.0));
+        const roll = path.w.add(local.y.mul(0.21)).add(wander.y.mul(0.16)).add(push.y.mul(0.24));
+        const fish = placeFish(
+            centre,
+            heading,
+            positionGeometry.mul(size),
+            attribute('normal', 'vec3'),
+            aShape.x,
+            beat,
+            u.school.y.mul(0.052).add(0.098).mul(size),
+            roll,
+        );
         vNormal.assign(fish.normal);
+        const bank = roll.mul(1.35).add(wander.x.mul(0.14));
+        vFlash.assign(vec4(forward.w, local.y, seed, bank));
         return fish.position;
     })();
     material.colorNode = Fn(() => {
         const P = positionWorld;
-        const N = normalize(vNormal);
-        const col = silverFlank(u, N, P, vUp, vec3(0.05, 0.09, 0.12), vec3(0.7, 0.76, 0.8), glints);
-        return vec4(ocFog(u, col, P), 1.0);
+        const N = normalize(vNormal).toVar();
+        const view = normalize(P.sub(cameraPosition)).toVar();
+        const R = reflect(view, N).toVar();
+        const back = smoothstep(0.02, 0.72, vUp);
+        const flank = float(1.0).sub(smoothstep(0.22, 0.9, abs(vUp)));
+        const net = ocLightRead(u, ocLightPoint(u, P));
+        const glitter = net.g.mul(0.75).add(net.r.mul(0.38)).add(0.25);
+        const individual = vFlash.z.mul(0.52).add(0.68);
+        // Dark cobalt backs and a shaded heart to the shoal. Only the facets turned up into
+        // the bright window can burn silver. A travelling bank sweeps that reflection through.
+        const facing = smoothstep(0.08, 0.91, R.y);
+        const silver = mix(vec3(0.055, 0.14, 0.21), vec3(0.006, 0.023, 0.048), back);
+        const lamella = flank.mul(individual).mul(vFlash.y.mul(0.25).add(0.8));
+        // A broad reflection down the lateral line survives when the scales are subpixel.
+        const broad = smoothstep(0.32, 0.83, vFlash.w.add(vFlash.z.mul(0.27)).add(0.09));
+        const line = float(1.0).sub(smoothstep(0.04, 0.36, abs(vUp.add(0.12))));
+        const band = line.mul(0.22).add(broad.mul(0.85)).mul(vFlash.x.mul(0.85).add(0.36));
+        const lift = facing.mul(facing).mul(vFlash.x.mul(1.65).add(0.65)).add(band)
+            .mul(glitter.add(0.18))
+            .mul(u.school.z.mul(0.65).add(1.0))
+            .mul(u.school.w.mul(0.48).add(0.52));
+        const sky = u.horizon.mul(0.72).add(u.sun.mul(0.67)).add(u.glow.mul(u.night).mul(0.5));
+        const col = silver.mul(u.ambient.mul(1.55)).add(sky.mul(lamella).mul(lift)).toVar();
+        if (glints) {
+            const g = ocPow8(clamp(dot(R, u.sunDir), 0.0, 1.0));
+            const spark = ocPow4(g).mul(4.5).add(g.mul(0.55)).mul(individual);
+            const prism = cos(vec3(0.0, 2.094, 4.189).add(P.y.mul(1.65)).add(u.drift)).mul(0.48).add(0.52);
+            const key = mix(u.sun, prism.mul(2.3), u.prism);
+            col.addAssign(key.mul(ocPow4(broad).mul(vFlash.x).mul(line).mul(1.95)).mul(u.school.w));
+            col.addAssign(key.mul(spark).mul(glitter).mul(u.school.w).mul(float(1.0).sub(back.mul(0.7))));
+        }
+        const tail = smoothstep(0.75, 0.88, aShape.x);
+        const eye = length(vec2(aShape.x.sub(0.157), vUp.sub(0.18).mul(0.113)));
+        const ring = float(1).sub(smoothstep(0.029, 0.044, eye));
+        col.addAssign(sky.mul(ring.mul(0.21)));
+        col.mulAssign(smoothstep(0.019, 0.028, eye).mul(0.97).add(0.03));
+        col.mulAssign(float(1.0).sub(tail.mul(0.51)).mul(u.breath));
+        const dist = length(P.sub(cameraPosition));
+        // A broadside close to the eye still has a dark back and a silver belly.
+        const near = float(1.0).sub(smoothstep(3.0, 10.0, dist));
+        col.divAssign(max(col.g.sub(0.5), 0.0).mul(near).mul(0.24).add(1.0));
+        return vec4(mix(ocBackdrop(u, view), col, ocThrough(u, dist.mul(0.71))), 1.0);
     })();
     const part = ocPart('OceanSchool', geometry, material, 7);
     part.count = n;
@@ -272,6 +309,31 @@ export function createSchool(u, count, { glints = true } = {}) {
 }
 
 // ── Reef fish ───────────────────────────────────────────────────────────────────
+
+/** Blender loft in ten-thousandths of a body length. The five fin webs are in hundredths,
+ * with a pair of vertices for each fin ray. Their spare coordinates give part and flex. */
+export function reefFishShape() {
+    const shape = new Shape();
+    const vertex = (p, n, fin = 0, flex = 0) => {
+        const magnitude = Math.hypot(...n);
+        return shape.vert(p, n.map((v) => v / magnitude), 0.5 - p[2], p[1] / 0.17, fin, flex);
+    };
+    reefLoft.vertices.forEach((v) => vertex(v.slice(0, 3).map((x) => x / 10000), v.slice(3)));
+    reefLoft.faces.forEach(([a, b, c]) => shape.tri(a, b, c));
+    reefLoft.fins.forEach((rays, fin) => {
+        for (const sign of [-1, 1]) {
+            const normal = fin < 3 ? [sign, 0, 0] : [sign * (fin === 3 ? -1 : 1), sign * 0.1, sign * 0.72];
+            let prev;
+            rays.forEach((ray) => {
+                const a = vertex(ray.slice(0, 3).map((x) => x / 100), normal, fin + 1);
+                const b = vertex(ray.slice(3).map((x) => x / 100), normal, fin + 1, 1);
+                if (prev) shape.quad(prev[0], prev[1], b, a);
+                prev = [a, b];
+            });
+        }
+    });
+    return shape;
+}
 
 /** Liveries: (back, belly, band) and how deep the body is. */
 const LIVERIES = Object.freeze([
@@ -285,7 +347,7 @@ const LIVERIES = Object.freeze([
         back: [0.95, 0.3, 0.42], belly: [1.0, 0.55, 0.45], band: [0.95, 0.3, 0.42], deep: 0.32,
     }, // anthias
     {
-        back: [1.0, 0.36, 0.03], belly: [1.0, 0.5, 0.1], band: [0.95, 0.95, 0.92], deep: 0.36,
+        back: [1.0, 0.105, 0.006], belly: [1.0, 0.32, 0.014], band: [0.95, 0.95, 0.92], deep: 0.36,
     }, // clownfish
 ]);
 
@@ -295,10 +357,8 @@ const LIVERIES = Object.freeze([
  */
 export function createReefFish(u, homes) {
     const n = Math.max(1, homes.length);
-    const shape = fishShape({
-        deep: 0.34, wide: 0.11, rings: 6, sides: 6,
-    });
-    const base = shape.geometry(false);
+    const shape = reefFishShape();
+    const base = shape.geometry(true);
     const geometry = new THREE.InstancedBufferGeometry();
     Object.keys(base.attributes).forEach((k) => geometry.setAttribute(k, base.attributes[k]));
     geometry.setIndex(base.index);
@@ -330,11 +390,12 @@ export function createReefFish(u, homes) {
     };
     material.positionNode = Fn(() => {
         const seed = aHome.w;
-        const t = u.time;
-        const rate = seed.mul(0.25).add(0.3);
+        const t = u.drift;
+        const rate = seed.mul(0.37).add(0.37);
         // Each wanders round its own colony on a slow figure, turning to face the way it goes.
         const ph = t.mul(rate).add(seed.mul(TAU)).toVar();
-        const reach = seed.mul(0.6).add(0.45);
+        const clown = step(2.5, aCover.w);
+        const reach = seed.mul(0.64).add(0.54).mul(float(1.0).sub(clown.mul(0.38)));
         const wander = vec3(sin(ph).mul(reach), sin(ph.mul(1.7)).mul(0.22), sin(ph.mul(2.0).add(1.0)).mul(reach.mul(0.6)));
         const dWander = vec3(cos(ph).mul(reach), cos(ph.mul(1.7)).mul(0.37), cos(ph.mul(2.0).add(1.0)).mul(reach.mul(1.2)));
         const homeW = vec3(aHome.x.mul(u.squeeze), aHome.y, aHome.z);
@@ -349,20 +410,25 @@ export function createReefFish(u, homes) {
             const B = u.scares.element(rf.mul(2).add(1));
             const d = max(length(free.sub(A.xyz)), 0.15);
             const age = u.time.sub(A.w).sub(d.div(SCARE_SPREAD)).toVar();
-            const env = float(1.0).sub(exp(age.div(-0.06))).mul(exp(max(age.sub(0.9), 0.0).div(-1.1))).mul(step(0.0, age));
+            const env = float(1.0).sub(exp(max(age, 0.0).div(-0.06))).mul(exp(max(age.sub(0.9), 0.0).div(-1.1))).mul(step(0.0, age));
             fright.assign(max(fright, env.mul(float(1.0).sub(smoothstep(B.y.mul(0.4), B.y.mul(1.3), d))).mul(min1(B.x))));
         });
         const centre = mix(free, coverW, fright.mul(0.85));
         const heading = normalize(mix(dWander, coverW.sub(free), fright).add(vec3(1e-3, 0.0, 0.0)));
-        const size = seed.mul(0.09).add(0.12);
+        const size = seed.mul(0.14).add(0.16).add(clown.mul(0.11));
         const deep = mix(mix(
             mix(float(LIVERIES[0].deep), float(LIVERIES[1].deep), step(0.5, aCover.w)),
             float(LIVERIES[2].deep),
             step(1.5, aCover.w),
         ), float(LIVERIES[3].deep), step(2.5, aCover.w));
-        const local = positionGeometry.mul(vec3(1.0, deep.div(0.34), 1.0)).mul(size);
-        const beat = t.mul(fright.mul(25.0).add(9.0)).add(seed.mul(TAU));
-        const fish = placeFish(centre, heading, local, attribute('normal', 'vec3'), aShape.x, beat, float(0.07));
+        const beat = t.mul(9.0).add(seed.mul(TAU));
+        const local = positionGeometry.mul(vec3(1.0, deep.div(0.34), 1.0)).toVar();
+        const stroke = sin(beat.mul(0.65)).mul(uv().y).mul(step(3.5, uv().x));
+        local.x.addAssign(stroke.mul(local.x).mul(0.38));
+        local.z.addAssign(stroke.mul(0.044));
+        const bank = sin(ph.mul(2.0)).mul(0.19).add(fright.mul(0.31));
+        const amp = fright.mul(0.095).add(0.11).mul(size);
+        const fish = placeFish(centre, heading, local.mul(size), attribute('normal', 'vec3'), aShape.x, beat, amp, bank);
         vNormal.assign(fish.normal);
         return fish.position;
     })();
@@ -371,15 +437,37 @@ export function createReefFish(u, homes) {
         const N = normalize(vNormal);
         const flank = clamp(vUp.mul(0.5).add(0.5), 0.0, 1.0);
         const albedo = mix(pick(vHue, 'belly'), pick(vHue, 'back'), smoothstep(0.3, 0.8, flank)).toVar();
-        // Clownfish wear white bands; the others a dark tail.
-        const bands = step(2.5, vHue).mul(step(0.62, abs(fract(vAlong.mul(3.2).add(0.15)).sub(0.5)).mul(2.0)));
-        albedo.assign(mix(albedo, pick(vHue, 'band'), bands));
-        albedo.mulAssign(float(1.0).sub(smoothstep(0.75, 0.95, vAlong).mul(0.55).mul(float(1.0).sub(step(2.5, vHue)))));
-        const lit = ocLight(u, { N, P, wrap: 0.4 });
+        const fin = step(0.5, uv().x);
+        const finEdge = smoothstep(0.58, 0.83, uv().y).mul(fin);
+        const clown = step(2.5, vHue);
+        const ink = vec3(0.009, 0.013, 0.025);
+        // Unequal, ink-edged saddles. The middle bar hooks forward below the shoulder.
+        const first = abs(vAlong.sub(0.236).sub(vUp.mul(0.034))).sub(0.048);
+        const second = abs(vAlong.sub(0.5).add(ocPow4(float(1.0).sub(min(abs(vUp), 1.0))).mul(0.061))).sub(0.066);
+        const third = abs(vAlong.sub(0.71)).sub(0.033);
+        const stripe = min(min(first, second), third);
+        const body = float(1.0).sub(fin);
+        const border = float(1.0).sub(smoothstep(0.014, 0.032, stripe)).mul(body);
+        const white = float(1.0).sub(smoothstep(-0.012, 0.005, stripe)).mul(body);
+        const rays = sin(vAlong.mul(128.0).add(vUp.mul(7.0))).mul(0.1).add(0.87);
+        albedo.mulAssign(mix(float(1.0), rays, fin));
+        albedo.assign(mix(albedo, ink, max(border.mul(clown), finEdge.mul(clown.mul(0.65).add(0.34)))));
+        albedo.assign(mix(albedo, pick(vHue, 'band'), white.mul(clown)));
+        // A lemon tail on the blue fish, a rose cheek on the anthias.
+        const blue = step(0.5, vHue).mul(float(1.0).sub(step(1.5, vHue)));
+        albedo.assign(mix(albedo, vec3(1.0, 0.65, 0.025), blue.mul(smoothstep(0.71, 0.82, vAlong))));
+        const cheek = step(1.5, vHue).sub(clown).mul(float(1.0).sub(smoothstep(0.18, 0.35, vAlong)));
+        albedo.assign(mix(albedo, vec3(1.0, 0.13, 0.24), cheek));
+        const pupil = vec2(vAlong.sub(0.127), vUp.sub(0.28).mul(0.17));
+        const eye = length(pupil);
+        albedo.assign(mix(albedo, vec3(1.0, 0.66, 0.18), float(1.0).sub(smoothstep(0.046, 0.057, eye))));
+        albedo.assign(mix(albedo, ink, float(1.0).sub(smoothstep(0.03, 0.043, eye))));
+        const lit = ocLight(u, { N, P, wrap: 0.54 });
         const view = normalize(P.sub(cameraPosition));
-        const sheen = ocBackdrop(u, reflect(view, N)).mul(0.25);
+        const sheen = ocBackdrop(u, reflect(view, N)).mul(0.16).mul(smoothstep(0.042, 0.07, eye));
         // Their colour is their own: a little of it glows in the blue.
-        const col = albedo.mul(lit).add(sheen).add(albedo.mul(u.fluor).mul(0.08)).mul(u.breath.mul(0.4).add(0.6));
+        const catchlight = float(1.0).sub(smoothstep(0.006, 0.019, length(pupil.add(vec2(0.013, -0.013)))));
+        const col = albedo.mul(lit.add(0.41)).add(sheen).add(u.horizon.mul(catchlight)).mul(u.breath.mul(0.4).add(0.6));
         return vec4(ocFog(u, col, P), 1.0);
     })();
     const part = ocPart('OceanReefFish', geometry, material, 7);
@@ -402,16 +490,16 @@ export function jellyShape(seed = 5) {
     const rand = mulberry32(seed);
     const shape = new Shape();
     const RINGS = 6;
-    const SIDES = 20;
+    const SIDES = 28;
     const rows = [];
     for (let j = 0; j <= RINGS; j++) {
         const lat = (j / RINGS) * (Math.PI / 2) * 1.05;
         const row = [];
         for (let k = 0; k < SIDES; k++) {
             const a = (k / SIDES) * TAU;
-            const frill = j === RINGS ? 1 + 0.06 * Math.sin(a * 8) : 1;
+            const frill = 1 + 0.065 * (j / RINGS) ** 4 * Math.sin(a * 8);
             const r = Math.sin(lat) * 0.5 * frill;
-            const y = Math.cos(lat) * 0.3;
+            const y = Math.cos(lat) * 0.3 + 0.019 * (j / RINGS) ** 5 * Math.cos(a * 8);
             row.push(shape.vert([Math.cos(a) * r, y, Math.sin(a) * r], [Math.cos(a) * Math.sin(lat), Math.cos(lat), Math.sin(a) * Math.sin(lat)], 0, j / RINGS, a / TAU, 0));
         }
         rows.push(row);
@@ -441,11 +529,11 @@ export function jellyShape(seed = 5) {
     };
     for (let i = 0; i < 4; i++) {
         const a = (i / 4) * TAU + 0.4;
-        ribbon(Math.cos(a) * 0.06, Math.sin(a) * 0.06, 0.38 + rand() * 0.12, 0.05, 1, 6, a + Math.PI / 2);
+        ribbon(Math.cos(a) * 0.06, Math.sin(a) * 0.06, 0.53 + rand() * 0.27, 0.065, 1, 8, a + Math.PI / 2);
     }
     for (let i = 0; i < 28; i++) {
         const a = (i / 28) * TAU;
-        ribbon(Math.cos(a) * 0.49, Math.sin(a) * 0.49, 0.25 + rand() * 0.35, 0.006, 2, 4, a + Math.PI / 2);
+        ribbon(Math.cos(a) * 0.49, Math.sin(a) * 0.49, 0.39 + rand() * 0.45, 0.007, 2, 5, a + Math.PI / 2);
     }
     return shape;
 }
@@ -468,9 +556,10 @@ export function createJellies(u, count) {
     while (placed < n && guard < 400) {
         guard += 1;
         const side = placed % 2 ? 1 : -1;
-        const x = side * (5 + rand() * 12);
-        const z = -3 - rand() * 22;
-        const y = 4.5 + rand() * 7;
+        const close = placed < 2;
+        const x = side * (close ? 5.2 : 5 + rand() * 12);
+        const z = close ? 1.4 - placed * 1.9 : -4 - rand() * 21;
+        const y = close ? 4.7 + placed * 1.5 : 4.5 + rand() * 7;
         data.set([x, y, z, rand()], placed * 4);
         placed += 1;
     }
@@ -496,19 +585,24 @@ export function createJellies(u, count) {
     const vPulse = varying(float(0.0), 'vJellyPulse');
     material.positionNode = Fn(() => {
         const seed = aJelly.w;
-        const t = u.time;
+        const t = u.drift;
         // The bell beats: a quick squeeze, a slow open.
         const beat = fract(t.mul(seed.mul(0.15).add(0.38)).add(seed));
         const squeeze = smoothstep(0.0, 0.18, beat).mul(float(1.0).sub(smoothstep(0.25, 0.95, beat)));
         vPulse.assign(squeeze);
         const p = positionGeometry.toVar();
         const isBell = float(1.0).sub(step(0.5, aShape.x));
-        const narrow = float(1.0).sub(squeeze.mul(0.2).mul(aShape.y));
+        const narrow = float(1.0).sub(squeeze.mul(0.25).mul(aShape.y));
         p.x.mulAssign(mix(float(1.0), narrow, isBell));
         p.z.mulAssign(mix(float(1.0), narrow, isBell));
         p.y.addAssign(squeeze.mul(0.05).mul(isBell).mul(aShape.y));
         // What hangs below trails behind the beat, swaying.
         const trail = aShape.y.mul(float(1.0).sub(isBell));
+        // Tentacle roots follow the contracting rim. The squeeze travels down the fringe.
+        const tuck = step(1.5, aShape.x).mul(squeeze).mul(float(1.0).sub(trail)).toVar();
+        p.x.mulAssign(float(1.0).sub(tuck.mul(0.25)));
+        p.z.mulAssign(float(1.0).sub(tuck.mul(0.25)));
+        p.y.addAssign(tuck.mul(0.05));
         p.x.addAssign(sin(t.mul(1.3).add(uv().x.mul(TAU)).add(trail.mul(3.0))).mul(trail).mul(0.07));
         p.z.addAssign(cos(t.mul(1.1).add(uv().x.mul(TAU)).add(trail.mul(2.6))).mul(trail).mul(0.07));
         p.y.addAssign(squeeze.mul(trail).mul(0.06));
@@ -518,11 +612,17 @@ export function createJellies(u, count) {
             sin(t.mul(0.07).add(seed.mul(9.0))).mul(1.4),
             cos(t.mul(0.045).add(seed.mul(13.0))).mul(1.5),
         );
-        const size = seed.mul(0.35).add(0.7);
+        const size = seed.mul(0.37).add(0.83);
         const tilt = sin(t.mul(0.2).add(seed.mul(7.0))).mul(0.25);
         const leaned = vec3(p.x, p.y.mul(cos(tilt)).sub(p.z.mul(sin(tilt))), p.z.mul(cos(tilt)).add(p.y.mul(sin(tilt))));
-        vNormal.assign(normalize(attribute('normal', 'vec3')));
-        return vec3(aJelly.x.mul(u.squeeze), aJelly.y, aJelly.z).add(drift).add(leaned.mul(size));
+        const face = attribute('normal', 'vec3');
+        vNormal.assign(vec3(
+            face.x,
+            face.y.mul(cos(tilt)).sub(face.z.mul(sin(tilt))),
+            face.z.mul(cos(tilt)).add(face.y.mul(sin(tilt))),
+        ));
+        const jet = sin(beat.mul(TAU).sub(1.16)).mul(0.087);
+        return vec3(aJelly.x.mul(u.squeeze), aJelly.y.add(jet), aJelly.z).add(drift).add(leaned.mul(size));
     })();
     material.outputNode = Fn(() => {
         const P = positionWorld;
@@ -534,11 +634,17 @@ export function createJellies(u, count) {
         const above = clamp(N.y.mul(0.5).add(0.5), 0.0, 1.0);
         const glass = u.shallow.mul(0.5).add(u.sun.mul(above).mul(0.18)).mul(ocPow4(edge).mul(1.6).add(0.06));
         // The four rings of the gonads, rose through the bell.
-        const ring = exp(abs(vDown.sub(0.32)).mul(-16.0)).mul(isBell).mul(0.4);
-        const rose = vec3(0.9, 0.35, 0.65).mul(ring).mul(u.ambient.add(u.sun.mul(0.3)));
+        const radial = abs(positionGeometry.xz);
+        const petals = length(radial.sub(vec2(0.104)));
+        const ring = exp(abs(petals.sub(0.082)).mul(-56.0)).mul(isBell);
+        const spokes = ocPow8(clamp(cos(uv().x.mul(TAU * 14)), 0.0, 1.0));
+        const veins = spokes.mul(isBell).mul(smoothstep(0.25, 0.9, vDown)).mul(0.42);
+        const rose = vec3(1.0, 0.29, 0.54).mul(ring.add(veins)).mul(vPulse.mul(0.35).add(0.54));
         // At night the rim glows, flaring as the bell beats.
         const rim = smoothstep(0.75, 1.0, vDown).mul(isBell).add(float(1.0).sub(isBell).mul(0.4));
-        const glow = u.glow.mul(rim).mul(u.night.mul(0.85).add(u.fluor.mul(0.15))).mul(vPulse.mul(1.5).add(0.6));
+        const lace = smoothstep(0.78, 0.98, vDown).mul(isBell);
+        const hue = mix(vec3(0.47, 0.82, 1.0), vec3(1.0, 0.3, 0.56), vPulse.mul(0.45).add(lace.mul(0.52)));
+        const glow = hue.mul(rim).mul(u.night.mul(0.52).add(u.fluor.mul(0.19)).add(0.17)).mul(vPulse.mul(1.3).add(0.63));
         const parts = mix(float(0.5), float(1.0), isBell);
         const seen = exp(length(P.sub(cameraPosition)).mul(-0.045));
         const col = glass.mul(parts).add(rose).add(glow.mul(1.4));

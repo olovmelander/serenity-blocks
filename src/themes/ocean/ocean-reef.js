@@ -21,6 +21,7 @@ import {
     cos,
     dot,
     float,
+    fwidth,
     fract,
     max,
     mix,
@@ -147,7 +148,7 @@ export function tube(shape, points, sides, { cap = true, inward = false } = {}) 
 }
 
 /** A thicket of fingers, about a metre tall: five stems, each forking twice. */
-export function branchingCoral(seed = 11) {
+export function branchingCoral(seed = 11, fine = true) {
     const rand = mulberry32(seed);
     const shape = new Shape();
     const DEEPEST = 2;
@@ -155,27 +156,44 @@ export function branchingCoral(seed = 11) {
         const points = [];
         let p = origin;
         let d = heading;
-        const SEGMENTS = 2;
+        const SEGMENTS = fine ? 3 : 2;
         for (let s = 0; s <= SEGMENTS; s++) {
             const tip = (depth + s / SEGMENTS) / (DEEPEST + 1);
             points.push({
-                p, r: radius * (1 - 0.3 * (s / SEGMENTS)), tip, ao: 0.38 + 0.62 * tip,
+                p, r: radius * (1 - 0.41 * (s / SEGMENTS)), tip, ao: 0.26 + 0.74 * tip,
             });
             if (s < SEGMENTS) {
                 // It reaches for the light, never quite straight.
-                d = unit(add(d, [(rand() - 0.5) * 0.55, 0.4, (rand() - 0.5) * 0.55]));
+                d = unit(add(d, [(rand() - 0.5) * 0.68, 0.21, (rand() - 0.5) * 0.68]));
                 p = add(p, d, length / SEGMENTS);
             }
         }
-        tube(shape, points, depth === 0 ? 5 : 4, { cap: depth === DEEPEST });
-        if (depth === DEEPEST) return;
+        tube(shape, points, (depth === 0 ? 6 : 4) + (fine ? 1 : 0));
+        if (depth === DEEPEST) {
+            // Short side buds break the fork silhouette. A rounded lip catches the light.
+            const bud = unit(add(d, [rand() - 0.5, 0.15, rand() - 0.5], 3.2));
+            if (!fine) return;
+            const start = points[1].p;
+            tube(shape, [
+                {
+                    p: start, r: radius * 0.68, tip: 0.77, ao: 0.64,
+                },
+                {
+                    p: add(start, bud, length * 0.32), r: radius * 0.47, tip: 0.92, ao: 0.91,
+                },
+                {
+                    p: add(add(start, bud, length * 0.46), [0, 0.034, 0]), r: radius * 0.39, tip: 1, ao: 1,
+                },
+            ], 4);
+            return;
+        }
         const forks = 2 + (rand() < 0.45 ? 1 : 0);
         const turn = rand() * TAU;
         const side = unit(cross(d, Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]));
         const fore = cross(d, side);
         for (let f = 0; f < forks; f++) {
             const a = turn + (f / forks) * TAU + (rand() - 0.5) * 0.7;
-            const splay = 0.65 + rand() * 0.45;
+            const splay = 0.74 + rand() * 0.71;
             const child = unit(add(add(d, side, Math.cos(a) * splay), fore, Math.sin(a) * splay));
             grow(p, child, length * (0.68 + rand() * 0.14), radius * 0.68, depth + 1);
         }
@@ -188,7 +206,7 @@ export function branchingCoral(seed = 11) {
             [Math.cos(a) * 0.1, -0.04, Math.sin(a) * 0.1],
             unit([Math.cos(a) * out, 1, Math.sin(a) * out]),
             0.4 + rand() * 0.1,
-            0.07,
+            0.065,
             0,
         );
     }
@@ -196,7 +214,7 @@ export function branchingCoral(seed = 11) {
 }
 
 /** A plate on a stalk, two metres across at scale 1: its rim lobed, its top a shallow dish. */
-export function tableCoral(seed = 23) {
+export function tableCoral(seed = 23, fine = true) {
     const rand = mulberry32(seed);
     const shape = new Shape();
     const s1 = rand() * TAU;
@@ -213,7 +231,7 @@ export function tableCoral(seed = 23) {
         },
     ], 7, { cap: false });
     const RINGS = 5;
-    const SEGMENTS = 22;
+    const SEGMENTS = fine ? 60 : 32;
     const rim = (a) => 1 + 0.1 * Math.sin(3 * a + s1) + 0.06 * Math.sin(7 * a + s2);
     const top = [];
     const under = [];
@@ -226,9 +244,10 @@ export function tableCoral(seed = 23) {
             const reach = r * rim(a);
             const x = Math.cos(a) * reach;
             const z = Math.sin(a) * reach;
-            const y = 0.52 + 0.11 * r * r + 0.025 * Math.sin(5 * a + s2) * r;
+            const rimLobes = 0.048 * Math.sin(5 * a + s2) + 0.012 * Math.sin(13 * a + s1);
+            const y = 0.48 + 0.17 * r * r + rimLobes * r + 0.072 * x;
             upper.push(shape.vert([x, y, z], unit([-0.22 * x, 1, -0.22 * z]), r, 0.72 + 0.28 * r, r, a / TAU));
-            lower.push(shape.vert([x, y - (0.2 - 0.14 * r), z], unit([0.3 * x, -1, 0.3 * z]), r * 0.6, 0.3, r, a / TAU));
+            lower.push(shape.vert([x, y - (0.19 - 0.16 * r), z], unit([0.3 * x, -1, 0.3 * z]), r * 0.6, 0.3, r, a / TAU));
         }
         top.push(upper);
         under.push(lower);
@@ -267,8 +286,8 @@ export function brainCoral(seed = 37) {
     const shape = new Shape();
     const s1 = rand() * TAU;
     const s2 = rand() * TAU;
-    const BANDS = 7;
-    const SEGMENTS = 18;
+    const BANDS = 10;
+    const SEGMENTS = 30;
     const rings = [];
     for (let i = 1; i <= BANDS; i++) {
         const lat = (i / BANDS) * (Math.PI / 2 + 0.3);
@@ -296,10 +315,11 @@ export function brainCoral(seed = 37) {
 }
 
 /** A cluster of tube sponges, the tallest about a metre: open at the top, dark inside. */
-export function spongeCluster(seed = 53) {
+export function spongeCluster(seed = 53, fine = true) {
     const rand = mulberry32(seed);
     const shape = new Shape();
     const TUBES = 6;
+    const sides = fine ? 12 : 7;
     for (let t = 0; t < TUBES; t++) {
         const a = (t / TUBES) * TAU + rand() * 0.8;
         const out = t === 0 ? 0 : 0.14 + rand() * 0.2;
@@ -307,28 +327,31 @@ export function spongeCluster(seed = 53) {
         const radius = 0.1 + rand() * 0.06;
         const lean = unit([Math.cos(a) * out * 1.3, 1, Math.sin(a) * out * 1.3]);
         const base = [Math.cos(a) * out, -0.04, Math.sin(a) * out];
-        const profile = [0.75, 1.0, 1.12, 1.05, 0.95];
+        const profile = [0.75, 0.86, 1.09, 1.03, 0.88, 0.97, 1.08];
         const wall = profile.map((k, j) => {
             const s = j / (profile.length - 1);
             return {
-                p: add(base, lean, height * s), r: radius * k, tip: s, ao: 0.5 + 0.5 * s,
+                p: add(add(base, lean, height * s), [Math.cos(a), 0, Math.sin(a)], 0.058 * Math.sin(s * Math.PI)),
+                r: radius * k,
+                tip: s,
+                ao: 0.38 + 0.62 * s,
             };
         });
-        tube(shape, wall, 7, { cap: false });
+        tube(shape, wall, sides, { cap: false });
         // The lip, and the dark of the inside.
         const mouth = add(base, lean, height);
         const inner = [
             {
-                p: mouth, r: radius * 0.95, tip: 1, ao: 0.6,
+                p: mouth, r: radius * 1.08, tip: 1, ao: 0.92,
             },
             {
-                p: add(mouth, lean, -0.02), r: radius * 0.7, tip: 0.8, ao: 0.22,
+                p: add(mouth, lean, -0.01), r: radius * 0.78, tip: 0.85, ao: 0.55,
             },
             {
                 p: add(mouth, lean, -height * 0.35), r: radius * 0.6, tip: 0.3, ao: 0.06,
             },
         ];
-        tube(shape, inner, 7, { cap: false, inward: true });
+        tube(shape, inner, sides, { cap: false, inward: true });
     }
     return shape;
 }
@@ -432,12 +455,15 @@ function fanLace(u, aSeed) {
     const q = vec2(f.mul(r.mul(1.6).add(0.4)), r).mul(2.2).add(aSeed.x.mul(5.0));
     const a = u.noise(q.mul(0.9)).r;
     const b = u.noise(q.mul(0.9).add(vec2(0.31, 0.57))).g;
-    const thread = (n) => float(1.0).sub(smoothstep(0.04, 0.12, abs(fract(n.mul(9.0)).sub(0.5))));
+    const thread = (n) => float(1.0).sub(smoothstep(0.055, 0.145, abs(fract(n.mul(3.1)).sub(0.5))));
     const net = max(thread(a), thread(b));
-    const spokes = abs(fract(f.mul(4.5).add(sin(r.mul(5.0).add(aSeed.x.mul(9.0))).mul(0.25)).mul(r.mul(1.6).add(1.0)))
-        .sub(0.5));
-    const vein = float(1.0).sub(smoothstep(0.03, 0.09, spokes));
-    // Near the stem the net is solid: a fan grows out of a trunk, not out of a hole.
+    // Seven strong ribs sprout finer forks. Keep the angular origin fixed at the stem.
+    const warp = f.mul(3.72).add(sin(r.mul(7.5).add(f.mul(8.0)).add(aSeed.x.mul(7.0))).mul(0.088));
+    const gap = abs(fract(warp.add(0.5)).sub(0.5));
+    const rib = float(1.0).sub(smoothstep(0.032, 0.10, gap.mul(r.add(0.18))));
+    const fork = abs(fract(warp.mul(2.0).sub(r.mul(2.1))).sub(0.5));
+    const vein = max(rib, float(1.0).sub(smoothstep(0.03, 0.11, fork)).mul(smoothstep(0.1, 0.65, r)));
+    // The base of the fan thickens into a solid stem.
     const stem = float(1.0).sub(smoothstep(0.08, 0.2, r));
     return { lace: clamp(net.add(vein).add(stem), 0.0, 1.0), vein };
 }
@@ -499,6 +525,10 @@ export function createColonyMaterial(u, name, style) {
 
     material.positionNode = Fn(() => {
         const local = positionGeometry.mul(aTint.w).toVar();
+        // Scale the profile above each root so neighbours are siblings, not copies.
+        const growth = smoothstep(0.0, 0.8, positionGeometry.y);
+        local.x.addAssign(growth.mul(aSeed.x.sub(0.5)).mul(0.24));
+        local.y.mulAssign(aSeed.x.mul(0.34).add(0.86));
         if (pattern === 'anemone') {
             // Every tentacle waves on its own: `uv` = (which tentacle, how far along it).
             const which = uv().x;
@@ -547,7 +577,12 @@ export function createColonyMaterial(u, name, style) {
             const cupsA = u.noise(own.xz.mul(7.0).add(aSeed.x.mul(5.0))).a;
             const cupsB = u.noise(own.xy.add(own.zy).mul(7.0).add(aSeed.x.mul(3.0))).a;
             const cups = mix(cupsB, cupsA, smoothstep(0.3, 0.8, upward));
-            albedo.mulAssign(cups.sub(0.5).mul(0.55).add(1.0));
+            albedo.mulAssign(cups.sub(0.5).mul(0.74).add(1.0));
+            if (pattern === 'plain') {
+                const polyps = smoothstep(0.49, 0.71, cups);
+                albedo.assign(mix(albedo, hue.mul(1.6).add(vec3(0.16, 0.08, 0.041)), polyps.mul(tip)));
+                growing.assign(smoothstep(0.73, 1.0, tip).mul(polyps.mul(0.55).add(0.45)));
+            }
         }
 
         if (pattern === 'brain') {
@@ -556,11 +591,12 @@ export function createColonyMaterial(u, name, style) {
             const field = u.noise(own.xz.mul(0.42).add(own.y.mul(0.27)).add(aSeed.x.mul(3.0))).r;
             const fold = u.noise(own.zy.mul(0.9).add(own.x.mul(0.31)).add(aSeed.x.mul(7.0))).g;
             const ridge = abs(fract(field.mul(8.0).add(fold.mul(1.6))).mul(2.0).sub(1.0));
-            const valley = float(1.0).sub(smoothstep(0.15, 0.55, ridge));
-            const groove = smoothstep(0.82, 0.97, ridge);
-            albedo.mulAssign(valley.mul(-0.5).add(1.08).mul(float(1.0).sub(groove.mul(0.45))));
-            N.assign(normalize(N.add(vec3(ridge.sub(0.5), 0.0, fold.sub(0.5)).mul(0.45))));
-            growing.assign(valley);
+            const resolved = float(1.0).sub(smoothstep(0.38, 0.88, fwidth(ridge)));
+            const ridgeTop = smoothstep(0.11, 0.58, ridge).mul(float(1.0).sub(smoothstep(0.82, 0.96, ridge)));
+            const septa = sin(own.x.add(own.z).mul(132.0).add(fold.mul(37.0))).mul(0.15).add(0.98);
+            albedo.mulAssign(mix(float(0.89), ridgeTop.mul(1.16).add(0.33).mul(septa), resolved));
+            N.assign(normalize(N.add(vec3(ridge.sub(0.5), 0.0, fold.sub(0.5)).mul(0.6).mul(resolved))));
+            growing.assign(ridgeTop.mul(resolved).mul(0.66).add(0.06));
         } else if (pattern === 'table') {
             // Ribs running out to the rim, and the rim itself pale where it is growing; the plate
             // is a lattice of branchlets, so its face is never one flat colour.
@@ -571,15 +607,17 @@ export function createColonyMaterial(u, name, style) {
             albedo.mulAssign(smoothstep(0.9, 1.0, uv().x).mul(0.45).add(1.0));
             growing.assign(smoothstep(0.82, 1.0, tip));
         } else if (pattern === 'fan') {
-            albedo.mulAssign(fan.vein.mul(0.25).add(0.85));
+            albedo.mulAssign(fan.vein.mul(0.41).add(0.84));
             growing.assign(fan.lace.mul(smoothstep(0.35, 1.0, uv().x)));
         } else if (pattern === 'sponge') {
             // Pores: small dark pits all over the wall, and fine vertical ridges.
             const pores = u.noise(own.xz.mul(4.0).add(own.y.mul(2.6)).add(aSeed.x.mul(11.0))).a;
-            const pit = smoothstep(0.66, 0.74, pores);
-            const ridge = sin(own.y.mul(40.0).add(pores.mul(6.0))).mul(0.06).add(0.94);
+            const pit = smoothstep(0.55, 0.74, pores);
+            const ridge = sin(own.y.mul(40.0).add(pores.mul(6.0))).mul(0.075).add(1.09);
             albedo.mulAssign(float(1.0).sub(pit.mul(0.55)).mul(ridge));
-            growing.assign(smoothstep(0.75, 1.0, tip).mul(float(1.0).sub(pit)));
+            const lip = smoothstep(0.86, 1.0, tip);
+            albedo.assign(mix(albedo, hue.mul(1.55).add(vec3(0.34, 0.21, 0.075)), lip.mul(0.86)));
+            growing.assign(lip.mul(float(1.0).sub(pit)).mul(ao));
         } else if (pattern === 'anemone') {
             growing.assign(smoothstep(0.35, 1.0, uv().y));
         }
@@ -601,11 +639,18 @@ export function createColonyMaterial(u, name, style) {
         }
         // The reef's own light: the tips fluoresce as the day goes, and with the charge.
         const peak = max(ocMax3(hue), 1e-3);
-        const fire = mix(hue.div(peak), u.glow, 0.45);
-        col.addAssign(fire.mul(growing).mul(u.fluor).mul(glow * 0.6).mul(u.breath));
+        const fire = mix(hue.div(peak), u.glow, 0.25);
+        const pulse = sin(u.drift.mul(1.25).sub(aPlace.z.mul(0.6)).add(aSeed.x.mul(14.0))).mul(0.18).add(0.86);
+        const kindle = u.fluor.mul(glow * 0.57).mul(pulse).add(0.092);
+        col.addAssign(fire.mul(growing).mul(kindle).mul(u.breath));
+        col.addAssign(hue.mul(ao).mul(foot).mul(0.085).mul(u.breath));
         // What the board lays on it: the colour it holds, and a ring passing.
-        col.addAssign(vHeld.mul(growing.mul(1.1).add(0.18)).mul(1.35).mul(u.breath));
-        col.addAssign(albedo.mul(vRing).mul(1.5).add(vRing.mul(growing.mul(0.9).add(0.25))).mul(u.breath));
+        // Soft shoulder on coincident locks. Keep the maze and the hollows legible
+        // through a rush, preserving the colour of the mixed light.
+        const held = vHeld.mul(growing.mul(1.1).add(0.15)).mul(1.29);
+        const pulseLight = held.add(albedo.mul(vRing).mul(1.42)).add(vRing.mul(growing.mul(0.9).add(0.22))).toVar();
+        const scale = float(1).add(ocMax3(pulseLight).mul(0.49));
+        col.addAssign(pulseLight.div(scale).mul(ao.mul(0.68).add(0.32)).mul(u.breath));
         return vec4(ocFog(u, col, P), 1.0);
     })();
     return material;
@@ -675,10 +720,11 @@ export const COLONY_KINDS = Object.freeze(Object.keys(KINDS));
  * @param {object} u
  * @param {string} kind    one of COLONY_KINDS
  * @param {Array} items    the plan's list for that kind
+ * @param {boolean} [fine] keep the branch buds and close-up rims
  */
-export function createColonies(u, kind, items) {
+export function createColonies(u, kind, items, fine = true) {
     const spec = KINDS[kind];
-    const shape = spec.build(spec.seed);
+    const shape = spec.build(spec.seed, fine);
     const base = shape.geometry(spec.spare);
     const geometry = instanceColonies(base, items);
     const name = `Ocean${kind[0].toUpperCase()}${kind.slice(1)}`;

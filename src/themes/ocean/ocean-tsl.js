@@ -53,8 +53,6 @@ import {
     RING_SLOW,
     RING_SPEED,
     SCARE_SLOTS,
-    SCHOOL_REST,
-    SCHOOL_SPAN,
     SONG_SLOTS,
     STAIN_FADE,
     STAIN_KINDLE,
@@ -70,6 +68,7 @@ import {
     refractToAir,
     skyDirection,
 } from './ocean-core.js';
+import { OBSTACLES, SECTIONS, STRIDE } from './ocean-school.js';
 import { HOURS, HOUR_COLOURS } from './ocean-hours.js';
 import { drainSteps, stepClock } from '../shared/build-steps.js';
 
@@ -306,12 +305,7 @@ export function createOceanUniforms(textures) {
         /** A new level's tide of light: (the z its front stands at, its strength, _, _). */
         tide: uniform(new THREE.Vector4(-100, 0, 0, 0)),
         // ── The silver school ──
-        /** (how wide its loop is, its mean height, its swing in y, the z it circles). */
-        schoolA: uniform(new THREE.Vector4(SCHOOL_REST.wide, SCHOOL_REST.high, SCHOOL_REST.swing, SCHOOL_REST.back)),
-        /** (its swing in z, its phase on the loop, how far it is wound into the vortex 0..1, its span on the loop). */
-        schoolB: uniform(new THREE.Vector4(SCHOOL_REST.deep, 0, 0, SCHOOL_SPAN)),
-        /** (the vortex's own phase, how tight the school packs 1 = at rest, how excited 0..1, its climb over the shoulders). */
-        schoolC: uniform(new THREE.Vector4(0, 1, 0, SCHOOL_REST.rise)),
+        school: uniform(new THREE.Vector4()), // swimming phase, excitement, vortex, flares
         // ── Events ──
         /** How many (rings, stains, surges, scares) are live: the loops over the tables stop there. */
         counts: uniform(new THREE.Vector4(0, 0, 0, 0)),
@@ -332,6 +326,10 @@ export function createOceanUniforms(textures) {
      *   songs:   row i  = (x, y, z, birth)
      *   shades:  row 2i = (ax, ay, az, radius),    row 2i+1 = (bx, by, bz, strength)
      */
+    u.spineRows = rows((SECTIONS + 1) * STRIDE, () => new THREE.Vector4());
+    u.spine = uniformArray(u.spineRows, 'vec4');
+    u.obstacleRows = rows(OBSTACLES * 2, () => new THREE.Vector4());
+    u.obstacles = uniformArray(u.obstacleRows, 'vec4');
     u.ringRows = rows(RING_SLOTS * 2, () => new THREE.Vector4(0, 0, -100, 0));
     u.stainRows = rows(STAIN_SLOTS * 2, () => new THREE.Vector4(0, 0, -100, 0));
     u.surgeRows = rows(SURGE_SLOTS, () => new THREE.Vector4(-100, 1, 0, 0));
@@ -373,7 +371,7 @@ export const ocBackdrop = (u, dir) => {
     // (The bright water is overhead only: level with the eye the sea is its deep colour, so what
     // stands in it fades into blue, not into a pale veil.)
     const lift = smoothstep(0.0, 0.92, up);
-    const above = mix(u.deep, u.shallow, lift.mul(lift));
+    const above = mix(u.deep.mul(vec3(0.45, 0.55, 0.82)), u.shallow, lift.mul(lift));
     const body = mix(above, u.abyss, float(1.0).sub(smoothstep(-0.75, 0.0, up)));
     const toward = clamp(dot(dir, u.sunDir), 0.0, 1.0);
     const t2 = toward.mul(toward);
@@ -381,7 +379,7 @@ export const ocBackdrop = (u, dir) => {
     const t24 = ocPow4(t6);
     // (A broad lobe as well as the tight ones: the water is lit from ONE side, so the picture
     // has a bright quarter and a deep one instead of one even veil.)
-    const halo = u.halo.mul(t2.mul(0.1).add(t6.mul(0.55)).add(t24.mul(1.4)));
+    const halo = u.halo.mul(t2.mul(0.018).add(t6.mul(0.21)).add(t24.mul(1.85)));
     return body.add(halo).mul(u.breath.mul(0.5).add(0.5));
 };
 
@@ -393,7 +391,9 @@ export const ocFog = (u, col, P) => {
     const rel = P.sub(cameraPosition);
     const dist = length(rel);
     const dir = rel.div(max(dist, 1e-3));
-    return mix(ocBackdrop(u, dir), col, ocThrough(u, dist));
+    // Close things keep their warm colours. Distant forms merge into the blue.
+    const path = dist.mul(smoothstep(4.0, 26.0, dist).mul(0.52).add(0.58));
+    return mix(ocBackdrop(u, dir), col, ocThrough(u, path));
 };
 
 /** How much of a light that starts at a world point reaches the eye (for lights that add themselves). */
@@ -422,7 +422,7 @@ export const ocCaustic = (u, P, shift = null) => {
     const q = ocLightPoint(u, P);
     const { r } = ocLightRead(u, shift ? q.add(shift) : q);
     const r2 = r.mul(r);
-    const net = r2.mul(r2).mul(7.0).add(0.62);
+    const net = r2.mul(r2).mul(9.4).add(0.38);
     const focus = smoothstep(0.4, 5.0, float(SURFACE).sub(P.y));
     const near = exp(length(P.sub(cameraPosition)).mul(-0.028));
     return mix(float(1.0), net, focus.mul(near).mul(u.power.mul(0.2).add(0.8)));

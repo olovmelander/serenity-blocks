@@ -189,6 +189,43 @@
     --sp-wall-glow: rgb(109 216 218 / 27%);
 }
 
+/* Ocean. Sunlit labels and a deep teal rim keep the well distinct from silver fish. */
+:where(body:has(#ocean-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffe2ae;
+    --sp-hue-rgb: 255, 226, 174;
+    --sp-wall: #409395;
+    --sp-wall-glow: rgb(78 215 210 / 23%);
+    --sb-world-label: #9de5de;
+    --sb-world-label-rgb: 157, 229, 222;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(180deg, #082337d6, #07162be8 27%, #071326ec);
+    }
+
+    & #single-player-container .player-next-piece {
+        background: linear-gradient(154deg, #123349ee, #0a162cec);
+        border-color: rgb(138 210 209 / 39%);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        border-color: var(--sp-hue);
+        box-shadow: inset 0 1px 0 rgb(255 246 209 / 22%), 0 0 15px rgb(252 196 130 / 16%);
+    }
+
+    & .single-player-stats-bar {
+        border-color: rgb(139 209 215 / 35%);
+        background:
+            radial-gradient(ellipse at 2% 0%, rgb(85 209 204 / 14%), transparent 58%),
+            linear-gradient(157deg, #112d40fa, #0a172df7 74%);
+
+        &::before {
+            background: linear-gradient(#ffe2ae, #7adbd5 42%, #388a94);
+        }
+    }
+}
+
 /* Jade at the waterline and the lantern's paper around the queue and ledger. */
 :where(body:has(#koi-pond-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]

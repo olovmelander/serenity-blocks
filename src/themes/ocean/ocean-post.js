@@ -47,6 +47,7 @@ import {
     screenCoordinate,
     screenUV,
     select,
+    sin,
     smoothstep,
     step,
     texture,
@@ -98,9 +99,9 @@ export const EXPOSURE = 1.0;
 /** Metres along a line of sight the shafts are followed. */
 export const SHAFT_RANGE = 48;
 /** How strongly the shafts stand in the water at rest. */
-export const SHAFT_GAIN = 0.5;
+export const SHAFT_GAIN = 0.205;
 /** How strongly the crown of a four-line clear stands. */
-export const CROWN_GAIN = 0.05;
+export const CROWN_GAIN = 0.043;
 
 /** Calm rects (board cards + HUD) the output pass evaluates. */
 export const CALM_RECTS_MAX = 5;
@@ -280,15 +281,15 @@ export class OceanPost {
 
             // What shows through the card is soft-clipped (hue-preserving).
             const m = max(ocMax3(S), 1e-5);
-            const clipped = S.mul(min(m, float(0.22).add(m.mul(0.2))).div(m));
-            S.assign(mix(S, clipped, calm.mul(0.9)));
+            const clipped = S.mul(min(m, float(0.18).add(m.mul(0.12))).div(m));
+            S.assign(mix(S, clipped, calm.mul(0.97)));
 
             // ── Bloom ──
             const glare = vec3(0.0).toVar();
             if (this.bloomNode) {
                 const bt = this.bloomNode.getTextureNode();
                 glare.assign(vec3(bt.sample(at).rgb).mul(float(1.0).add(this.uBloomBoost.mul(0.5))));
-                glare.mulAssign(float(1.0).sub(calm.mul(0.86)));
+                glare.mulAssign(float(1.0).sub(calm.mul(0.95)));
             }
             const H = S.add(glare);
 
@@ -298,8 +299,9 @@ export class OceanPost {
             const L = ocLuma(T);
             // The dark of the sea is a colour, not a hole.
             const lo = float(1.0).sub(smoothstep(0.0, 0.24, L));
-            T.assign(T.add(this.uShade.mul(lo).mul(0.5)));
-            T.assign(mix(vec3(ocLuma(T)), T, 1.08));
+            const toe = smoothstep(0.0, 0.36, L).mul(0.46).add(0.65);
+            T.assign(T.mul(toe).add(this.uShade.mul(lo).mul(0.115)));
+            T.assign(mix(vec3(ocLuma(T)), T, 1.13));
             // Vignette, measured from the frame, a touch heavier in the corners.
             const cv = fromCentre.mul(vec2(this.uAspect.div(1.778), 1.0));
             const vig = smoothstep(0.45, 1.12, length(cv.mul(1.5)));
@@ -398,10 +400,26 @@ export class OceanPost {
             // A perfect clear splits the crown into its colours: a glory round the board, each
             // ray the colour of its bearing from the board's middle.
             const about = st.sub(vec2(0.5, 0.5)).mul(vec2(this.uAspect, 1.0));
-            const bearing = atan(about.y, about.x).div(6.2832).add(u.time.mul(0.05));
+            const bearing = atan(about.y, about.x.add(1e-6)).div(6.2832).add(u.time.mul(0.05));
             const spectrum = cos(vec3(0.0, 0.33, 0.67).add(bearing).mul(6.2832)).mul(0.5).add(0.5);
             const hue = mix(u.crown, spectrum.mul(1.5).add(0.1), u.prism);
-            const light = u.shaft.mul(glow.mul(SHAFT_GAIN)).add(hue.mul(crown.mul(CROWN_GAIN)));
+            // Project the sky onto a plane normal to the sun. Along each curtain this
+            // bearing stays constant. Resolve its fine folds once per ray, modulating the
+            // same depth-limited, shadowed light integral as the broad shafts.
+            const slope = direction.x.mul(u.sunDir.y).sub(direction.y.mul(u.sunDir.x))
+                .div(max(direction.y.mul(u.sunDir.z).sub(direction.z.mul(u.sunDir.y)), 0.16)).toVar();
+            const t = u.drift.mul(0.21);
+            const fan = slope.add(sin(t.add(slope.mul(3.0))).mul(0.025)).toVar();
+            const folds = sin(fan.mul(23.0).add(t).add(sin(fan.mul(12.0).sub(t.mul(0.45))).mul(1.9)));
+            const strands = cos(fan.mul(66.0).sub(t.mul(0.7))).mul(0.5).add(0.5);
+            const filaments = sin(fan.mul(137.0).add(t.mul(1.3))).mul(0.5).add(0.5);
+            const curtain = smoothstep(-0.45, 1.0, folds).mul(strands.mul(0.85).add(0.52))
+                .add(ocPow4(strands).mul(filaments).mul(0.54));
+            const sunlit = smoothstep(0.25, 0.93, sunward);
+            const openWater = smoothstep(7.0, 27.0, reach).mul(0.8).add(0.2);
+            const passing = sin(t.mul(1.7).add(fan.mul(5.3))).mul(0.26).add(0.83);
+            const gleam = glow.mul(SHAFT_GAIN).mul(curtain.mul(sunlit).mul(passing).mul(2.16).add(0.35)).mul(openWater);
+            const light = u.shaft.mul(gleam).add(hue.mul(crown.mul(CROWN_GAIN)));
             return vec4(light.mul(share).mul(phase).mul(u.breath), 1.0);
         })();
     }

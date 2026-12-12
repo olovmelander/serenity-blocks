@@ -71,9 +71,11 @@ export function createSeabed(u, { detail = 1 } = {}) {
         // ── Sand: pale, in ripples that run across the current ──
         const phase = st.x.mul(0.35).add(st.y.mul(0.94)).mul(15.0).add(broad.r.mul(9.0))
             .add(mid.g.mul(2.2));
-        const sand = mix(vec3(0.6, 0.52, 0.38), vec3(0.82, 0.76, 0.6), broad.g)
-            .mul(sin(phase).mul(0.07).mul(near).add(0.95))
-            .mul(fine.r.mul(0.16).add(0.92));
+        const trough = sin(phase).mul(0.5).add(0.5);
+        const grit = smoothstep(0.59, 0.71, fine.a).mul(near);
+        const sand = mix(vec3(0.61, 0.45, 0.28), vec3(0.89, 0.77, 0.57), broad.g)
+            .mul(trough.mul(trough).mul(0.32).mul(near).add(0.77))
+            .mul(fine.r.mul(0.28).add(0.85)).mul(float(1.0).sub(grit.mul(0.42)));
 
         // ── Rock: dark limestone under a crust of coralline rose, turf and sponge ──
         const stone = mix(vec3(0.075, 0.075, 0.08), vec3(0.24, 0.22, 0.2), mid.r);
@@ -90,7 +92,7 @@ export function createSeabed(u, { detail = 1 } = {}) {
 
         // ── The normal: the sheet's own, the ripples' on sand, the rock's roughness ──
         const ripple = vec3(0.35, 0.0, 0.94).mul(cos(phase)).mul(near).mul(float(1.0).sub(rock))
-            .mul(0.26);
+            .mul(0.39);
         const rough = vec3(mid.r.sub(0.5), 0.0, mid.g.sub(0.5)).mul(rock).mul(0.9)
             .add(vec3(fine.b.sub(0.5), 0.0, fine.a.sub(0.5)).mul(rock).mul(near).mul(0.7));
         const N = normalize(normalize(normalWorld).add(ripple).add(rough)).toVar();

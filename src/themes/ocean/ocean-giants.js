@@ -74,7 +74,7 @@ import {
 const ROWS = 4;
 
 /** The water is a little clearer for the giants than for the reef (they must read far out). */
-const CLARITY = 0.72;
+const CLARITY = 0.54;
 
 /**
  * Per kind, how it swims:
@@ -89,7 +89,7 @@ const SWIM = {
     dolphin: [[0.075, 4.2, 0.12, 0.12], [0.5, 0, 0.15, 0]],
     whaleShark: [[0.075, 5.2, 0.06, 0.18], [0, 0, 0.1, 0]],
     hammerhead: [[0.085, 6.2, 0.07, 0.2], [0, 0, 0.08, 0]],
-    manta: [[0.15, 1.3, 0, 0], [2.4, 0.12, 0, 0]],
+    manta: [[0.17, 1.52, 0, 0], [2.8, 0.16, 0, 0]],
     eagleRay: [[0.19, 1.6, 0, 0], [2.2, 0.1, 0, 0]],
     turtle: [[0, 0, 0.62, 0], [0.4, 0.6, 0.6, 0.25]],
     sunfish: [[0, 0, 0.6, 0], [0, 0, 0, 0]],
@@ -337,8 +337,9 @@ function createGiantMaterial(u) {
         If(kindF.lessThan(0.5), () => {
             // Humpback: the throat's long grooves; white flippers, white under the flukes,
             // freckled black (more or less white from one animal to the next).
-            const grooves = sin(rp.x.mul(260.0)).mul(0.5).add(0.5);
-            albedo.assign(mix(albedo, accA.rgb.mul(grooves.mul(0.6).add(0.55)), mA));
+            const pleat = sin(rp.x.mul(311.0).div(rp.z.mul(0.52).add(0.92))).mul(0.5).add(0.5);
+            const grooves = smoothstep(0.09, 0.46, pleat);
+            albedo.assign(mix(albedo, accA.rgb.mul(grooves.mul(1.45).add(0.32)), mA));
             const freckle = smoothstep(0.55, 0.7, u.noise(rp.xz.mul(9.0).add(variant)).g);
             const white = mB.mul(variant.mul(0.5).add(0.5));
             albedo.assign(mix(albedo, mix(accB.rgb, back.rgb, freckle.mul(0.8)), white));
@@ -423,7 +424,13 @@ function createGiantMaterial(u) {
         const high = float(1.0).sub(exp(max(P.y.sub(1.5), 0.0).mul(-0.25)));
         const lit = ocLight(u, { N, P, wrap: 0.32 }).sub(sandGlow.mul(high))
             .add(u.deep.mul(below.mul(0.35)).mul(breathK));
-        const col = albedo.mul(lit).mul(ao).toVar();
+        // Reflected floor light models the underside. Keep the throat folds and the ray's
+        // spots readable instead of silhouetting the whole belly against the surface.
+        const bounce = u.shallow.mul(below.mul(0.34).add(0.05)).mul(breathK);
+        const col = albedo.mul(lit.add(bounce)).mul(ao).toVar();
+        const mottling = u.noise(rp.zy.mul(vec2(5.8, 9.2)).add(variant)).g;
+        const dust = smoothstep(0.62, 0.79, mottling).mul(smoothstep(-0.2, 0.45, up));
+        col.addAssign(u.ambient.mul(dust.mul(0.13)).mul(breathK));
         // Wet skin takes a sheen of the light from above (not a turtle's shell, not much a ray's back).
         const depth = max(float(SURFACE).sub(P.y), 0.0);
         const sheenK = select(kindF.greaterThan(6.5), float(0.25), float(1.0));
@@ -442,8 +449,10 @@ function createGiantMaterial(u) {
         If(kindF.lessThan(0.5), () => {
             col.addAssign(u.glow.mul(ocSong(u, P)).mul(0.25));
         });
+        const pin = smoothstep(0.69, 0.94, dot(N, normalize(u.sunDir.add(V).add(vec3(0.0, 0.001, 0.0)))));
+        col.addAssign(u.horizon.mul(eye).mul(pin).mul(0.65));
         const water = ocBackdrop(u, V.negate());
-        const seen = mix(water, col, ocThrough(u, dist.mul(CLARITY)));
+        const seen = mix(water, col, ocThrough(u, dist.mul(CLARITY).mul(vec3(0.52, 0.87, 0.98))));
         return vec4(mix(water, seen, vLook.y), 1.0);
     })();
     return material;

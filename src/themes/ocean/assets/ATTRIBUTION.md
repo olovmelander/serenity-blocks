@@ -1,5 +1,14 @@
 # Ocean Asset Attribution
 
+## Reef fish (`reef-fish.json`)
+
+`scripts/blender/ocean_reef_fish.py` builds an original fish in Blender from a body
+profile and five sets of fin rays. The file stores the triangulated loft, vertex
+normals and fin coordinates. Ocean adds the colours, eyes, bars and fin motion
+in `ocean-fauna.js`. No external model or texture is required. To regenerate, run
+
+    blender --background --factory-startup --python scripts/blender/ocean_reef_fish.py -- src/themes/ocean/assets/reef-fish.json
+
 ## The large animals (`creatures.glb`)
 
 Nine animals in one file: a humpback (also drawn small as her calf), a blue whale, a bottlenose

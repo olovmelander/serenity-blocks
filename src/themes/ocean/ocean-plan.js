@@ -91,7 +91,11 @@ export function planReef(share = 1, seed = 20261011) {
     [MOUNDS[0], MOUNDS[1]].forEach((mound, side) => {
         const flip = side ? -1 : 1;
         heroes.forEach(([kind, dx, dz, scale, yaw]) => {
-            put(kind, mound[0] + dx * flip, mound[1] + dz, scale, yaw === null ? rand() * TAU : yaw * flip);
+            const plant = put(kind, mound[0] + dx * flip, mound[1] + dz, scale, yaw === null ? rand() * TAU : yaw * flip);
+            // A warm sponge against the cooler brain and fan. Vary the silhouettes at the two feet.
+            if (kind === 'sponges') plant.tint = CORAL_COLOURS.sponges[side ? 3 : 0];
+            if (kind === 'branching' && dz > 0) plant.tint = CORAL_COLOURS.branching[side ? 1 : 3];
+            if (kind === 'tables') plant.tint = CORAL_COLOURS.tables[side ? 2 : 5];
         });
     });
 
@@ -182,7 +186,12 @@ export function planGrass(count, seed = 9917) {
         const y = seabedHeight(x, z);
         if (!inView(x, y + 0.4, z, 0.5)) continue;
         out.push({
-            x, y: y - 0.03, z, yaw: rand() * TAU, scale: 0.55 + rand() * 0.9, seed: rand(),
+            x,
+            y: y - 0.044,
+            z,
+            yaw: rand() * TAU,
+            scale: (0.44 + rand() * 0.86) * (0.91 + 0.22 * Math.sin(z * 2.8 + x)),
+            seed: rand(),
         });
     }
     return out;
@@ -201,7 +210,22 @@ export function planReefFish(reef, count, seed = 3301) {
         .sort((a, b) => b.z - a.z);
     const out = [];
     if (!heads.length) return out;
-    for (let i = 0; i < count; i++) {
+    // The nearest anemones shelter two pairs. Their feeding arcs reach out over open
+    // sand, so a player sees the clownfish against the channel and sees them dart home.
+    for (const head of (reef.anemones || []).slice(0, 2)) {
+        const side = Math.sign(head.x);
+        for (let i = 0; i < 2 && out.length < count; i++) {
+            out.push({
+                x: head.x - side * (0.87 + i * 0.49),
+                y: head.y + 1.13 + i * 0.31,
+                z: head.z - 0.36 - i * 0.24,
+                seed: 0.96 - i * 0.32 - (side > 0 ? 0.14 : 0),
+                hue: 3,
+                cover: [head.x, head.y + 0.36, head.z],
+            });
+        }
+    }
+    for (let i = out.length; i < count; i++) {
         // Shoals of a handful over the nearest heads, thinner further out.
         const head = heads[Math.floor(rand() ** 1.7 * heads.length)];
         const a = rand() * TAU;
@@ -211,7 +235,7 @@ export function planReefFish(reef, count, seed = 3301) {
             y: head.y + 0.55 * head.scale + 0.25 + rand() * 1.5,
             z: head.z + Math.sin(a) * r,
             seed: rand(),
-            hue: Math.floor(rand() * 4),
+            hue: Math.floor(rand() * (head.z > 0 ? 3 : 4)),
             cover: [head.x, head.y + 0.3 * head.scale, head.z],
         });
     }

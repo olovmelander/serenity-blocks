@@ -63,9 +63,10 @@ describe('ocean playground effect', () => {
             'ocean-tetrominos.js']) {
             expect(imports, module).toContain(`${theme}${module}`);
         }
-        // Nothing of another theme's, and no copy of the scene of its own: three, and the theme.
+        // The only extra dependency plays the canonical Serenity tray through Ocean's director.
+        expect(imports).toContain('../ocean-replay.js');
         for (const from of imports) {
-            expect(from === 'three/webgpu' || from.startsWith(theme), from).toBe(true);
+            expect(from === 'three/webgpu' || from.startsWith(theme) || from === '../ocean-replay.js', from).toBe(true);
         }
         // Each by the name the theme itself uses for it.
         const named = (name, module) => new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from '${theme}${module}'`
