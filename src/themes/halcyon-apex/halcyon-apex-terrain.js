@@ -132,7 +132,7 @@ export function isletPlan() {
     });
     return [
         islet(left[0], left[1], 15, 3.0, 2, 4),
-        islet(37, -52, 8.5, 2.0, 1, 3),
+        islet(41, -52, 8.5, 2.0, 1, 3),
         islet(-12, -305, 30, 6.5, 4, 6),
         islet(190, -350, 34, 8, 4, 5),
         islet(-40, -30, 3.4, 1.1, 0, 3),
@@ -278,7 +278,10 @@ function buildTree(land, x, y, z, height, rand) {
     const lean = (rand() - 0.5) * 0.5;
     const turn = rand() * TAU;
     const up = new THREE.Vector3(Math.sin(turn) * lean, 1, Math.cos(turn) * lean).normalize();
-    const fork = new THREE.Vector3(x, y, z).addScaledVector(up, height * 0.56);
+    const fork = new THREE.Vector3(x, y, z).addScaledVector(up, height * 0.46);
+    // Keep detail draws on a separate seed so an extra cluster cannot move
+    // the next islet's trees or change the shore.
+    const detail = mulberry32(Math.floor((x + z) * 17731));
     const bark = [0.2, 0.13, 0.085];
     const limb = (from, to, r0, r1) => {
         const dir = new THREE.Vector3().subVectors(to, from);
@@ -301,7 +304,7 @@ function buildTree(land, x, y, z, height, rand) {
         limb(fork, tip, height * 0.03, height * 0.012);
         const pads = 2 + Math.floor(rand() * 2);
         for (let j = 0; j < pads; j++) {
-            const r = height * (0.24 + rand() * 0.13);
+            const r = height * (0.17 + rand() * 0.115);
             const off = j === 0 ? 0 : r * 0.9;
             const pa = rand() * TAU;
             const m = new THREE.Matrix4().compose(
@@ -310,7 +313,19 @@ function buildTree(land, x, y, z, height, rand) {
                 new THREE.Vector3(r, r * 0.27, r),
             );
             const g = 0.85 + rand() * 0.3;
-            land.solid(PAD, m, [0.17 * g, 0.27 * g, 0.075 * g], LAND.leaf, 0.14, rand);
+            land.solid(PAD, m, [0.093 * g, 0.24 * g, 0.096 * g], LAND.leaf, 0.21, rand);
+            // Smaller sunlit tufts step up toward the windward edge. Use the
+            // twenty-face solid and keep them in the existing foliage draw.
+            if (z > -170) {
+                for (let k = 0; k < 4; k++) {
+                    const q = pa + k * 1.57;
+                    const s = 0.32 + detail() * 0.28;
+                    const offset = new THREE.Matrix4()
+                        .makeTranslation(Math.cos(q) * 0.81, detail() * 1.2 - 0.25, Math.sin(q) * 0.81);
+                    const tuft = m.clone().multiply(offset).scale(new THREE.Vector3(s, s * 1.28, s));
+                    land.solid(ROCK, tuft, [0.21 * g, 0.34 * g, 0.09 * g], LAND.leaf, 0.27, detail);
+                }
+            }
         }
     }
 }
@@ -362,7 +377,12 @@ function createLandMaterial(u, { caster }) {
             const dist = length(rel);
             const dir = rel.div(max(dist, 1e-3));
             const fogCol = haSkyFog(u, vec3(dir.x, max(dir.y, 0.015), dir.z));
-            const mist = exp(max(p.y, 0.0).mul(-1 / 30)).mul(0.3);
+            // A thin drifting stratum sits between the low foothills and
+            // distant peaks. Keep the angular seams through the clear air.
+            const drift = u.noise(p.xz.mul(0.0018).add(vec2(u.cloudDrift.mul(0.001), 0))).g;
+            const stratum = p.y.sub(drift.mul(52).add(14)).mul(0.038);
+            const mist = exp(max(p.y, 0.0).mul(-1 / 30)).mul(0.3)
+                .add(exp(stratum.mul(stratum).negate()).mul(0.27));
             const fade = haFogAmount(dist, p.y);
             return vec4(mix(col, fogCol, clamp(fade.add(mist.mul(float(1.0).sub(fade))), 0.0, 1.0)), 1.0);
         }

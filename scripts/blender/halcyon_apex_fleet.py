@@ -5,11 +5,12 @@ Run headless (nothing in an open Blender session is touched):
     blender --background --factory-startup --python scripts/blender/halcyon_apex_fleet.py -- \
         --out src/themes/halcyon-apex/halcyon-apex-fleet-model.js [--preview <dir>]
 
-Eight hulls, each built for how the sanctuary sees it: from the lagoon, looking up, 40 to 250 px
+Nine hulls, each built for how the sanctuary sees it: from the lagoon, looking up, 40 to 250 px
 across. So every hull is drawn for its silhouette and its belly first:
 
-    swift    a courier dart, 17 m: a needle body, crescent wings swept back to points like a
-             swallow's, two tail streamers, a keel light and twin engines
+    swift    a courier dart, 21 m: a needle body, crescent wings swept back to points like a
+             swallow's, a raised canopy, gold canards and twin engines
+    kite     a solar clipper, 27 m: four swept sails, gilded twin bows and a hanging crystal
     manta    a dark flying wing, 44 m across: a thick heart thinning to down-curved tips, two
              horns at its brow, a long tail spine, veins of light over its back, lamps under it
     barge    a hauler, 34 m: a cab on a spine between two pontoons, six crystals of cargo that
@@ -20,7 +21,8 @@ across. So every hull is drawn for its silhouette and its belly first:
              three engines
     hoop     a ring that carries a crystal, 20 m: an upright hoop with a cut stone floating at
              its centre and three pods on its rim
-    capsule  a plain white capsule, 13 m
+    capsule  a glass observation gondola between twin collars, 13 m
+    kite     a solar clipper with a forked bow, four swept sails and a crystal keel, 27 m
     orb      a ball of light, 2.2 m
 
 Blender's frame while modelling: x the nose, y port, z up, metres. The game's frame (what the
@@ -51,7 +53,7 @@ from mathutils.bvhtree import BVHTree
 TAG = "[halcyon-fleet]"
 
 # What a face is made of (the hull shader branches on it; halcyon-apex-visitor-plan.js: SURFACE).
-CHROME, SATIN, MATTE, GLASS, LAMP, ORB, PEARL, ENGINE, TRIM, CRYSTAL = range(10)
+CHROME, SATIN, MATTE, GLASS, LAMP, ORB, PEARL, ENGINE, TRIM, CRYSTAL, GOLD = range(11)
 
 SMOOTH_ANGLE = math.radians(38)
 TAU = math.pi * 2
@@ -346,7 +348,7 @@ class Hull:
         build(-1)
 
 
-# ── The eight hulls ─────────────────────────────────────────────────────────────
+# ── The hulls ───────────────────────────────────────────────────────────────────
 
 LAMP_GROUPS = ["rim", "under", "corner", "core", "window", "nose", "tail", "engine", "orb", "port", "starboard",
                "keel", "cargo", "crown"]
@@ -371,9 +373,9 @@ def build_swift():
     h.body([
         (6.3, 0, 0, 0, 0.36),
         (5.5, 0.30, 0.24, 0.06, 0.44),
-        (4.3, 0.50, 0.44, 0.06, 0.56),
-        (3.0, 0.50, 0.44, 0.06, 0.64),
-        (1.9, 0.34, 0.26, 0.05, 0.68),
+        (4.3, 0.68, 0.65, 0.14, 0.56),
+        (3.0, 0.74, 0.79, 0.16, 0.64),
+        (1.9, 0.59, 0.48, 0.15, 0.68),
         (1.1, 0, 0, 0, 0.70),
     ], GLASS, 0.0, n=10, power=2.2)
 
@@ -383,10 +385,14 @@ def build_swift():
             (0.7, 0.02, 3.4, -3.6, 0.32),
             (2.2, 0.10, 2.2, -3.9, 0.25),
             (4.0, 0.16, 0.3, -4.3, 0.17),
-            (5.7, 0.12, -2.0, -5.0, 0.11),
-            (7.0, -0.04, -4.4, -6.2, 0.06),
-            (7.8, -0.26, -6.6, -7.3, 0.02),
-        ], PEARL, 0.8, side=side, edge=(CHROME, 0.0), under=(SATIN, 0.07))
+            (5.7, -0.45, -1.7, -5.0, 0.16),
+            (7.0, -0.55, -4.4, -6.2, 0.09),
+            (7.8, 0.7, -6.6, -7.3, 0.04),
+        ], PEARL, 0.8, side=side, edge=(GOLD, 0.0), under=(MATTE, 0.13))
+        # A pair of canards and a sliver of light along each intake.
+        h.wing([(0.65, -0.12, 4.7, 1.4, 0.14), (3.7, -0.48, 1.45, 0.82, 0.045)],
+               GOLD, side=side, chord=(0.0, 0.3, 1.0))
+        h.strut((2.3, side * 0.87, -0.29), (-3.9, side * 1.15, -0.32), 0.085, TRIM)
         # Tail streamers.
         h.body([
             (-5.0, 0.26, 0.2, 0.2, 0.0, side * 0.72),
@@ -396,11 +402,11 @@ def build_swift():
             (-12.6, 0, 0, 0, 0.2, side * 2.24),
         ], PEARL, 0.8, n=6, power=2.0)
         # A canted fin over each streamer's root.
-        fin = [(0.34, 0.74, -3.4, -6.4, 0.16), (1.2, 1.06, -5.0, -7.0, 0.1), (2.1, 1.42, -6.5, -7.6, 0.03)]
+        fin = [(0.24, 0.67, -2.9, -6.4, 0.18), (1.82, 1.68, -5.0, -7.0, 0.13), (3.4, 2.45, -8.7, -9.5, 0.06)]
         h.wing([(z, y, le, te, t) for (z, y, le, te, t) in fin], PEARL, 0.8, side=side, vertical=True,
-               edge=(CHROME, 0.0))
+               edge=(GOLD, 0.0))
         h.nozzle((-6.84, side * 0.42, 0.0), (-1, 0, 0), 0.34, 0.5)
-        h.lamp("port" if side > 0 else "starboard", (-6.5, side * 7.75, -0.24), 0.5)
+        h.lamp("port" if side > 0 else "starboard", (-6.5, side * 7.75, 0.6), 0.5)
         h.lamp("engine", (-7.1, side * 0.42, 0.0), 1.5, 0 if side > 0 else 1)
 
     h.mirror_y(side_parts)
@@ -422,14 +428,21 @@ def build_manta():
         (5.2, 0.08, 7.6, -8.7, 1.32),
         (9.2, 0.26, 3.6, -7.2, 0.8),
         (13.6, 0.42, -0.6, -6.6, 0.46),
-        (17.8, 0.30, -4.8, -7.8, 0.24),
-        (20.6, -0.36, -8.0, -9.8, 0.11),
-        (22.0, -1.1, -10.2, -10.8, 0.03),
+        (17.8, 1.12, -4.8, -7.8, 0.24),
+        (20.6, -0.1, -8.0, -9.8, 0.11),
+        (22.0, -2.5, -12.2, -12.8, 0.03),
     ]
 
     def side_parts(side):
         h.wing(sections, SATIN, 0.05, side=side, chord=(0.0, 0.04, 0.16, 0.38, 0.66, 0.9, 1.0),
-               edge=(CHROME, 0.0), cap_root=False, under=(SATIN, 0.035))
+               edge=(GOLD, 0.0), cap_root=False, under=(SATIN, 0.035))
+        # Forked trailing edges curl up behind the downstroke. The ventral plates
+        # trace the arch of the wing where it is visible from the water.
+        h.wing([(4.7, -0.18, -3.1, -9.6, 0.54), (9.1, 0.54, -6.5, -12.9, 0.27),
+                (14.2, 3.6, -14.9, -16.3, 0.09)], PEARL, 0.69, side=side,
+               chord=(0, 0.12, 0.46, 1), edge=(GOLD, 0))
+        h.wing([(1.7, -1.14, 4.8, 0.0, 0.2), (7.5, -0.39, 2.0, -2.0, 0.22),
+                (15.8, 0.46, -3.9, -4.9, 0.09)], GOLD, side=side, chord=(0, 0.35, 1))
         # The brow's two horns.
         h.body([
             (8.6, 0.9, 0.55, 0.5, 0.05, side * 2.5),
@@ -711,7 +724,40 @@ def build_capsule():
         a = (k / 6) * (math.pi / 2)
         stations.append((half + radius * math.sin(a), radius * math.cos(a)))
     h.body([(x, r, r, r, 0.0) if r > 1e-6 else (x, 0, 0, 0, 0.0) for (x, r) in reversed(stations)],
-           MATTE, 0.8, n=20, power=2.0)
+           GLASS, 0.0, n=12, power=2.0)
+    for sign in (-1, 1):
+        h.torus((sign * 3.65, 0, 0), (1, 0, 0), 2.37, 0.38, GOLD, n_major=12, n_minor=4)
+        h.torus((sign * 3.05, 0, 0), (1, 0, 0), 2.4, 0.105, TRIM, n_major=12, n_minor=3)
+        h.strut((-4.2, sign * 2.32, 0), (4.2, sign * 2.32, 0), 0.22, PEARL, 0.8)
+    h.lamp("keel", (0, 0, -2.38), 1.45)
+    return h
+
+
+def build_kite():
+    """A lacquered solar clipper. A clear gap separates the upper and lower sails."""
+    h = Hull("kite")
+    h.body([(10, 0, 0, 0, 0.28), (6.2, 1.8, 1.0, 0.82, 0.2),
+            (1, 2.2, 1.4, 1.3, 0), (-4, 1.6, 1.0, 1.0, 0), (-8.4, 0.93, 0.86, 0.78, 0)],
+           PEARL, 0.89, n=8, belly=(SATIN, 0.085))
+    h.body([(8, 0, 0, 0, 0.6), (4, 1.34, 1.27, 0.4, 1.04), (0.25, 0, 0, 0, 1.34)],
+           GLASS, n=8)
+    h.bipyramid((1.2, 0, -1.05), (0, 0, 1), 2.9, 1.32)
+    h.lamp("keel", (1.2, 0, -3.6), 1.7)
+    h.nozzle((-8.27, 0, 0), (-1, 0, 0), 0.83, 0.86, n=8)
+    h.engines.append((Vector((-9.1, 0, 0)), 0.91))
+    h.lamp("engine", (-9.1, 0, 0), 3.0)
+    for s in (-1, 1):
+        h.body([(13.5, 0, 0, 0, -0.35, s * 3.45), (6.1, 0.47, 0.56, 0.5, 0, s * 3.1),
+                (-0.2, 0.79, 0.74, 0.68, 0, s * 2.33), (-6.4, 0, 0, 0, 0, s * 1.4)],
+               GOLD, n=6)
+        h.wing([(1.3, 0.0, 4.5, -5.1, 0.65), (4.4, 1.4, 1.7, -6.9, 0.46),
+                (8.3, 5.8, -2.8, -8.4, 0.31), (11.8, 9.5, -11.2, -13.1, 0.11)],
+               PEARL, 0.84, side=s, chord=(0, 0.1, 0.44, 1), edge=(GOLD, 0))
+        h.wing([(1.6, -0.3, 3.7, -4.3, 0.48), (4.2, -2.4, -0.2, -6.3, 0.32),
+                (7.9, -5.6, -8.9, -10.6, 0.09)], SATIN, 0.1, side=s,
+               chord=(0, 0.1, 0.4, 1), edge=(TRIM, 0))
+        h.strut((-6.88, s * 4.4, 1.4), (-8.4, s * 8.3, 5.8), 0.15, TRIM)
+        h.lamp("port" if s > 0 else "starboard", (-11.6, s * 11.8, 9.5), 1.12)
     return h
 
 
@@ -722,7 +768,7 @@ def build_orb():
     return h
 
 
-BUILDERS = [build_saucer, build_swift, build_manta, build_barge, build_ark, build_hoop, build_capsule, build_orb]
+BUILDERS = [build_saucer, build_swift, build_kite, build_manta, build_barge, build_ark, build_hoop, build_capsule, build_orb]
 
 
 # ── Bake: triangles, smoothed normals, occlusion ───────────────────────────────
@@ -815,7 +861,7 @@ def write_module(path, built):
         "/**",
         " * Halcyon Apex's skyfarers: GENERATED by scripts/blender/halcyon_apex_fleet.py (do not edit by hand).",
         " *",
-        " * Eight hulls modelled in Blender. Game frame: x the nose, y up, z starboard; metres. Per hull:",
+        " * Nine hulls modelled in Blender. Game frame: x the nose, y up, z starboard; metres. Per hull:",
         " * `positions` Int16 in units of `quant` metres; `normals` Int8 (unit * 127); `parts` Uint8",
         " * (surface, param * 255, occlusion * 255, 0); `index` Uint16 triangles; `lamps` rows of",
         " * (group, x, y, z, size, index) with `group` an index into `lampGroups`; `engines` rows of",
@@ -876,6 +922,7 @@ PREVIEW_COLOURS = {
     CHROME: (0.78, 0.8, 0.84), SATIN: (0.12, 0.13, 0.16), MATTE: (0.55, 0.57, 0.6), GLASS: (0.25, 0.5, 0.62),
     LAMP: (1.0, 0.95, 0.7), ORB: (1.0, 0.9, 0.6), PEARL: (0.9, 0.88, 0.84), ENGINE: (0.2, 0.95, 1.0),
     TRIM: (0.2, 1.0, 0.9), CRYSTAL: (0.3, 0.9, 0.85),
+    GOLD: (0.84, 0.41, 0.1),
 }
 
 

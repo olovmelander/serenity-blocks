@@ -88,7 +88,7 @@ describe('the hulls', () => {
     const hulls = buildHulls();
 
     it('lie in one buffer, one contiguous range per kind, covering it exactly', () => {
-        expect(VISITOR_KINDS).toEqual(['saucer', 'swift', 'manta', 'barge', 'ark', 'hoop', 'capsule', 'orb']);
+        expect(VISITOR_KINDS).toEqual(['saucer', 'swift', 'kite', 'manta', 'barge', 'ark', 'hoop', 'capsule', 'orb']);
         let vertex = 0;
         let index = 0;
         VISITOR_KINDS.forEach((name, kind) => {
@@ -155,6 +155,9 @@ describe('the hulls', () => {
         near(size('saucer')[2], 15, 0.2);
         near(size('swift')[0], 21.4, 0.5);
         near(size('swift')[2], 15.6, 0.5);
+        near(size('kite')[0], 26.6, 0.5);
+        near(size('kite')[2], 23.6, 0.5);
+        expect(size('kite')[1]).toBeGreaterThan(15);
         near(size('manta')[2], 44, 0.5);
         near(size('barge')[0], 34.2, 0.6);
         expect(size('ark')[0]).toBeGreaterThan(225);
@@ -199,7 +202,9 @@ describe('the hulls', () => {
         expect(VISITOR_LAMPS.saucer.filter((l) => l.group === 'rim')).toHaveLength(12);
         expect(VISITOR_LAMPS.barge.filter((l) => l.group === 'cargo')).toHaveLength(6);
         expect(VISITOR_LAMPS.manta.find((l) => l.group === 'core').at[1]).toBeLessThan(-1);
-        ['swift', 'manta', 'barge', 'ark', 'orb'].forEach((name) => expect(trailOrigin(name), name).toBeTruthy());
+        for (const name of ['swift', 'kite', 'manta', 'barge', 'ark', 'orb']) {
+            expect(trailOrigin(name), name).toBeTruthy();
+        }
         // The swift's trail leaves between its two engines, behind it.
         expect(trailOrigin('swift')[0]).toBeLessThan(-6);
         expect(Math.abs(trailOrigin('swift')[2])).toBeLessThan(0.01);
@@ -250,29 +255,57 @@ describe('the traffic', () => {
         expect(makeSortie('flyby', 42).keys).toEqual(makeSortie('flyby', 42).keys);
     });
 
-    it('never flies the same pass twice: a stream turns through its sorties, each drawn afresh', () => {
+    it('varies the opening across visits, with repeatable clocks and only calm openings under reduced motion', () => {
+        const openings = new Set();
+        for (const seed of [0, 0x10001, 0x20002, 0x30004, 0xffffffff]) {
+            for (const reduced of [false, true]) {
+                const first = slotSortie('hero', 0, reduced, seed);
+                const second = slotSortie('hero', 1, reduced, seed);
+                if (reduced) expect(first.sortie.calm).toBe(true);
+                else openings.add(first.sortie.name);
+                if (second) {
+                    expect(first.start + first.sortie.duration).toBeLessThan(second.start);
+                    expect(second.sortie.name).not.toBe(first.sortie.name);
+                }
+                const pass = () => sortiesAt(18, reduced, [], seed).map((s) => [s.sortie.name, s.age]);
+                expect(pass()).toEqual(pass());
+            }
+        }
+        expect(openings.size).toBe(4);
+    });
+
+    it('keeps quiet slots from causing repeat routes across visits, including the two calm mid routes', () => {
+        for (const stream of Object.keys(STREAMS)) {
+            for (const reduced of [false, true]) {
+                for (const seed of [0, 0x10001, 0x20002, 0x30004, 0xffffffff]) {
+                    let last = null;
+                    let quiet = 0;
+                    const count = 4 * STREAMS[stream].block;
+                    for (let k = 0; k < count; k++) {
+                        const plan = slotSortie(stream, k, reduced, seed);
+                        if (!plan) {
+                            quiet++;
+                            continue;
+                        }
+                        expect(plan.sortie.name, `${stream}/${seed} at slot ${k}`).not.toBe(last);
+                        last = plan.sortie.name;
+                    }
+                    expect(quiet).toBe(4);
+                }
+            }
+        }
+    });
+
+    it('draws each flight path afresh when a route returns', () => {
         Object.keys(STREAMS).forEach((stream) => {
-            let last = null;
-            let repeats = 0;
             const byName = {};
             for (let k = 0; k < 120; k++) {
                 const plan = slotSortie(stream, k);
-                // (An empty slot between two of the same name is half a minute of other sky.)
-                if (!plan) {
-                    last = null;
-                    continue;
-                }
-                if (last === plan.sortie.name) repeats += 1;
-                last = plan.sortie.name;
-                (byName[last] ||= []).push(plan.sortie);
+                if (plan) (byName[plan.sortie.name] ||= []).push(plan.sortie);
             }
-            // The far stream's couriers are meant to come often; no other name runs twice in a row.
-            if (stream !== 'far') expect(repeats, stream).toBe(0);
             Object.keys(byName).forEach((name) => {
                 const drawn = new Set(byName[name].map((s) => JSON.stringify([s.keys, s.ships.length])));
-                // The four the sanctuary has always had fly as they always did.
-                const fixed = ['saucer', 'halcyon', 'orbs', 'capsule', 'hang', 'dock'].includes(name);
-                if (!fixed) expect(drawn.size, `${stream}/${name}`).toBe(byName[name].length);
+                expect(drawn.size, `${stream}/${name}`).toBe(byName[name].length);
             });
         });
         // The same name with another seed is another flight: side, height, numbers, formation.
@@ -296,6 +329,28 @@ describe('the traffic', () => {
 
 describe('how they fly', () => {
     const frame = { yaw: 0, eye: REST_RIG.height, upright: 0 };
+
+    it('keeps separation while the escorts turn around the solar clipper', () => {
+        for (const seed of SEEDS) {
+            const sortie = makeSortie('braid', seed);
+            const flight = new Flight(sortie, frame);
+            const { from, to } = sortie.twine;
+            let high = 0;
+            let low = 0;
+            for (let age = from; age <= to; age += 0.1) {
+                const centre = [...flight.pose(0, age).p];
+                const escort = [...flight.pose(1, age).p];
+                const other = flight.pose(2, age).p;
+                const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+                expect(distance(escort, centre)).toBeGreaterThan(30);
+                expect(distance(escort, other)).toBeGreaterThan(60);
+                high = Math.max(high, escort[1] - centre[1]);
+                low = Math.min(low, escort[1] - centre[1]);
+            }
+            expect(high).toBeGreaterThan(20);
+            expect(low).toBeLessThan(-20);
+        }
+    });
 
     it('every sortie holds its hulls over the water, out of the masonry, on a finite bearing', () => {
         SORTIE_NAMES.forEach((name) => {
@@ -554,6 +609,29 @@ describe('the world and its skyfarers', () => {
         expect(world.parts.visitorLights.mesh.visible).toBe(false);
         expect(world.parts.visitorTrails.mesh.visible).toBe(false);
         expect(world.getState().visitor).toBeNull();
+        world.dispose();
+    });
+
+    it('draws just the active hull types and keeps the packed index stable between changes', () => {
+        const { world, camera } = makeWorld();
+        world.setTraffic(false);
+        const { geometry } = world.parts.visitors;
+        const { index, ranges } = buildHulls();
+        for (const [name, kinds] of [['skim', ['swift']], ['braid', ['swift', 'kite']], ['tack', ['kite']]]) {
+            world.seek(0);
+            world.callVisitor(name, 0, 1);
+            step(world, camera, 4);
+            let cursor = 0;
+            for (const kind of kinds) {
+                const [start, count] = ranges[VISITOR_KIND[kind]].index;
+                expect(geometry.index.array.slice(cursor, cursor + count)).toEqual(index.slice(start, start + count));
+                cursor += count;
+            }
+            expect(geometry.drawRange).toEqual({ start: 0, count: cursor });
+            const { version } = geometry.index;
+            step(world, camera, 4.1);
+            expect(geometry.index.version).toBe(version);
+        }
         world.dispose();
     });
 
