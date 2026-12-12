@@ -696,6 +696,7 @@ export class SerenityHub {
     switchTab(tabName) {
         if (this.currentTab === tabName) return;
 
+        this.breathingTab?.preview?.stop();
         this.musicTab?.setActive(false);
         this.themesTab?.setActive(false);
         this.sessionsTab?.setActive(false);
@@ -973,6 +974,7 @@ export class SerenityHub {
             this.sukhaSessionsEntry.hidden = Boolean(window.breathingIndicator?.isActive);
             this.sukhaSessionsEntry.setAttribute('aria-expanded', 'false');
         }
+        this.breathingTab?.preview?.stop();
         this.musicTab?.setActive(false);
         this.themesTab?.setActive(false);
         this.sessionsTab?.setActive(false);

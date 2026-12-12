@@ -226,12 +226,22 @@ const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'sev
     'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
 
 /** Words a transcript may spell another way that sound the same. */
-const SOUNDS_LIKE = { hail: 'sukha', hayle: 'sukha', ok: 'okay' };
+const SOUNDS_LIKE = {
+    suka: 'sukha',
+    suca: 'sukha',
+    succa: 'sukha',
+    ok: 'okay',
+    centre: 'center',
+    colour: 'color',
+    colours: 'colors',
+    practise: 'practice',
+};
 
 /** The words of a line, as a listener hears them: lower case, no punctuation, numbers spelled. */
 export function heardWords(text) {
     return String(text).toLowerCase()
         .replace(/\[[^\]]*\]/g, ' ')
+        .replace(/\blight[- ]headed\b/g, 'lightheaded')
         .replace(/[’']/g, '')
         .replace(/\d+/g, (digits) => NUMBER_WORDS[Number(digits)] || digits)
         .split(/[^a-z0-9]+/)

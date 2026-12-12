@@ -83,8 +83,19 @@ export function buildVoiceIndex({ audioRoot = AUDIO_ROOT, script = readScript(),
 /**
  * @param {Record<string, string>} entries line id to file
  * @param {Record<string, number>} [seconds] line id to the length of its recording
+ * @param {object} [script] source of the lines without a stage prompt or breath cue of their own
  */
-export function renderVoiceIndex(entries, seconds = {}) {
+export function renderVoiceIndex(entries, seconds = {}, script = readScript()) {
+    // The title already names the world or session. Leave room for the rest of the line.
+    const captions = scriptLines(script).filter(({ group, id }) => (
+        ['session_intros', 'intentions', 'fillers', 'encouragement'].includes(group)
+        || (group === 'worlds' && id.endsWith('_intro'))
+    )).map(({ key, group, text }) => {
+        const words = ['worlds', 'session_intros'].includes(group) ? text.replace(/^[^.]+\.+\s+/, '') : text;
+        const caption = words.replace(/\.\.\. (?=[A-Z])/g, '. ').replace(/\.\.\. /g, '… ');
+        const escaped = caption.replaceAll("'", "\\'").replace(/(.{58,74} )(?=.)/g, "$1'\n        + '");
+        return `    '${key}': '${escaped}',`;
+    });
     const ids = Object.keys(entries).sort();
     const timed = ids.filter((id) => Number.isFinite(seconds[id]));
     return `/**
@@ -103,6 +114,11 @@ ${ids.map((id) => `    '${id}': '${entries[id]}',`).join('\n')}
 
 export const RECORDED_SECONDS = Object.freeze({
 ${timed.map((id) => `    '${id}': ${seconds[id]},`).join('\n')}
+});
+
+/** Additional narration for the guide's text line, without recording directions. */
+export const VOICE_CAPTIONS = Object.freeze({
+${captions.join('\n')}
 });
 
 /** @param {string} id e.g. 'cues/hold' @returns {string|null} e.g. 'voices/cues/hold.mp3' */
@@ -131,7 +147,7 @@ export function indexBreathworkVoices({
         writeRecordings(kept);
         found.removed = remove;
     }
-    const next = renderVoiceIndex(found.entries, found.seconds);
+    const next = renderVoiceIndex(found.entries, found.seconds, script);
     const current = fs.existsSync(indexFile) ? fs.readFileSync(indexFile, 'utf8') : '';
     found.changed = current !== next;
     if (found.changed && !check) fs.writeFileSync(indexFile, next);

@@ -72,7 +72,13 @@ describe('Sukha session facts', () => {
         expect(base.seconds).toBe(150 + 240 + 60 + 15 + 280 + 60 + 15 + 240 + 60 + 15 + 300);
         expect(base.stages).toHaveLength(11);
         expect(base.stages[1]).toEqual({
-            type: 'active', round: 1, seconds: 240, breaths: 30, world: 'electric-storm', paced: true,
+            type: 'active',
+            round: 1,
+            seconds: 240,
+            breaths: 30,
+            world: 'electric-storm',
+            pattern: [4, 0, 4, 0],
+            paced: true,
         });
         // Each session is pictured by the world it opens with on the path.
         expect(base.poster).toBe('./assets/breathing/electric-storm.webp');
@@ -117,7 +123,7 @@ describe('Sukha beginner sessions in the catalogue', () => {
             expect(info.seconds, id).toBeGreaterThanOrEqual(200);
             expect(info.seconds, id).toBeLessThanOrEqual(300);
             expect(info.rounds, id).toBe(id === 'FIRST' ? 3 : 2);
-            expect(info.feature, id).toBe('No breath holds');
+            expect(info.feature, id).toBe(id === 'TIDE' ? 'No breath holds' : 'Brief pauses');
             expect(info.hasHolds, id).toBe(false);
             expect(container.innerHTML).toContain(`<p class="sukha-card__promise">${info.promise}</p>`);
         });
@@ -179,6 +185,44 @@ describe('Sukha session flow', () => {
         expect(manager.startSession).not.toHaveBeenCalled();
     });
 
+    it('names the world and actual pace of each round and keeps the chosen intention on Back', async () => {
+        tab.showPrepScreen('FIRST');
+        const route = flow('.sukha-flow__rounds').innerHTML;
+        expect(route).toContain('Heart Glow <small>5s in · 5s out</small>');
+        expect(route).toContain('Sacred Geometry <small>4s in · 2s pause · 4s out · 2s pause</small>');
+        expect(flow('.sukha-flow__outline').textContent).toBe('3 rounds · 14 guided breaths');
+        tab.selectIntention('arrive', 'FIRST');
+        const started = tab.startCountdown();
+        tab.back();
+        await started;
+        expect(tab.step).toBe('prepare');
+        expect(tab.selectedIntention.label).toBe('Just arrive');
+        expect(manager.startSession).not.toHaveBeenCalled();
+        tab.hidePrepScreen();
+        tab.showPrepScreen('FIRST');
+        expect(tab.selectedIntention).toBeNull();
+    });
+
+    it('keeps the active session in place if another card is activated', () => {
+        tab.startSession('FIRST');
+        manager.activeSession = manager.SESSIONS.FIRST;
+        tab.showPrepScreen('REST');
+        expect(tab.step).toBeNull();
+        expect(manager.stopSession).not.toHaveBeenCalled();
+    });
+
+    it('lets you sample the right session, stopping the sample before an intention or countdown', () => {
+        tab.showPrepScreen('TIDE');
+        const button = looseNode('button');
+        clickFlow({ '.guide-preview': button });
+        expect(tab.preview.audio.voiceAudio.src).toContain('session_intros/tide_intro.mp3');
+        tab.selectIntention('calm', 'TIDE');
+        expect(tab.preview.audio).toBeNull();
+        clickFlow({ '.guide-preview': button });
+        tab.beginFromPrep();
+        expect(tab.preview.audio).toBeNull();
+    });
+
     it('keeps the intention optional: choosing speaks it, choosing again clears it', () => {
         tab.showPrepScreen('BASE');
         const calm = Object.assign(looseNode('button'), { dataset: { intention: 'calm' } });
@@ -187,7 +231,8 @@ describe('Sukha session flow', () => {
         expect(tab.selectedIntention.label).toBe('Find calm');
         expect(calm.getAttribute('aria-pressed')).toBe('true');
         expect(manager.audioManager.playVoice).toHaveBeenCalledWith('intentions/base_calm');
-        expect(flow('.sukha-flow__begin').getAttribute('aria-label')).toBe('Begin Sukha Homecoming with intention: Find calm');
+        expect(flow('.sukha-flow__begin').getAttribute('aria-label'))
+            .toBe('Begin Sukha Homecoming with the intention “Find calm”');
         clickFlow({ '.sukha-flow__intention': calm });
         expect(tab.selectedIntention).toBeNull();
         expect(calm.getAttribute('aria-pressed')).toBe('false');
@@ -243,7 +288,7 @@ describe('Sukha session flow', () => {
         expect(flow('.sukha-flow__done-name').textContent).toBe('Sukha Homecoming');
         expect(flow('.sukha-flow__stats').innerHTML).toContain('<dd>25:55</dd>');
         expect(flow('.sukha-flow__stats').innerHTML).toContain('<dd>110</dd>');
-        expect(flow('.sukha-flow__closing').textContent).toContain('You arrived with: Ground myself.');
+        expect(flow('.sukha-flow__closing').textContent).toContain('You chose “Ground myself”.');
         expect(JSON.parse(stored.get('serenity.sukhaSessions'))).toMatchObject({ count: 1, seconds: 1555, last: { id: 'BASE' } });
         expect(hub.releaseGameplay).not.toHaveBeenCalled();
         clickFlow({ '.sukha-flow__finish': true });
@@ -256,6 +301,13 @@ describe('Sukha session flow', () => {
         expect(practice.innerHTML).toContain('1 session completed · 26 min of practice · last: Sukha Homecoming');
         expect(practice.innerHTML).toContain('<b>1</b><span>day</span>');
         expect(container.querySelector('[data-mine="BASE"]').textContent).toBe('You · 1 completed');
+    });
+
+    it('keeps the two evening endings quiet', () => {
+        for (const id of ['REST', 'UNWIND']) {
+            tab.showCompletionMessage({ sessionId: id, totalDuration: 360 });
+            expect(flow('.sukha-flow__closing').textContent).toContain('Stay as you are');
+        }
     });
 
     it('offers the same session again from its result', () => {

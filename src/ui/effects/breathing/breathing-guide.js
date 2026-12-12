@@ -299,7 +299,7 @@ export class BreathingGuide {
         this.placeButton = button('place', 'Breathe over the theme', 'Over the theme');
         this.placeButton.setAttribute('aria-pressed', 'false');
         this.pauseButton = button('pause', 'Pause session', 'Pause');
-        this.endButton = keycap(button('end', 'End breathing', 'End'), 'Esc');
+        this.endButton = keycap(button('end', 'End practice', 'End'), 'Esc');
         // The pad's End is B wherever the guide runs (backAction): a session asks first, a
         // practice ends (gamepad-controller.js routes B here in every mode, not only Serenity).
         this.endPadCap = padcap('B');
@@ -313,6 +313,7 @@ export class BreathingGuide {
         this.confirm = el('div', 'breath-guide__confirm');
         this.confirm.hidden = true;
         this.confirm.setAttribute('role', 'alertdialog');
+        this.confirm.setAttribute('aria-modal', 'true');
         this.confirm.setAttribute('aria-label', 'End this session?');
         // Asked from a pad: the face buttons as keycaps (A continues, B ends).
         this.confirmHint = el('small', 'breath-guide__confirm-hint');
@@ -826,6 +827,7 @@ export class BreathingGuide {
     // ── Controls ────────────────────────────────────────────────────────────
 
     _act(action) {
+        if (!this.confirm.hidden && action !== 'keep-going' && action !== 'confirm-end') return;
         if (action === 'previous') this.cycleTechnique(-1);
         else if (action === 'next') this.cycleTechnique(1);
         else if (action === 'place') {
@@ -905,21 +907,33 @@ export class BreathingGuide {
         // Settings closes Settings, it does not also end the practice).
         if (document.body.classList.contains('serenity-hub-open')) return;
         if (document.getElementById?.('settings-modal')?.classList?.contains('visible')) return;
+        if (!this.confirm.hidden) {
+            if (event.key === 'Tab') {
+                event.preventDefault();
+                const buttons = [...this.confirm.querySelectorAll('button')];
+                buttons.find((node) => node !== document.activeElement)?.focus();
+            } else if (event.key === 'Escape' && !event.repeat) {
+                event.preventDefault();
+                this._act('keep-going');
+            }
+            // Let the dialog buttons activate natively. No shortcut behind the dialog may resume it.
+            event.stopImmediatePropagation();
+            return;
+        }
         if (event.key === 'Escape') {
             event.preventDefault();
             event.stopImmediatePropagation();
-            if (!this.confirm.hidden) this._act('keep-going');
-            else this.requestEnd();
+            if (!event.repeat) this.requestEnd();
         } else if (this.isExternallyControlled && (event.key === ' ' || event.code === 'Space')) {
-            if (event.target?.closest?.('button')) return;
+            if (event.target?.closest?.('button') && !this._canBreathe()) return;
             event.preventDefault();
             event.stopImmediatePropagation();
             // In an open hold Space is your in-breath; otherwise it pauses.
-            this._act(this._canBreathe() ? 'breathe' : 'pause');
+            if (!event.repeat) this._act(this._canBreathe() ? 'breathe' : 'pause');
         } else if (this.isExternallyControlled && (event.key === 'p' || event.key === 'P')) {
             event.preventDefault();
             event.stopImmediatePropagation();
-            this._act('pause');
+            if (!event.repeat) this._act('pause');
         } else if (!this.isExternallyControlled && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
             event.preventDefault();
             event.stopImmediatePropagation();
@@ -940,7 +954,7 @@ export class BreathingGuide {
         if (changed && own && this.isActive && !this.canChoose(techniqueName)) return;
         this.currentTechnique = techniqueName;
         this.world = getBreathWorld(techniqueName);
-        if (changed) this.cueWords = null;
+        if (changed || !own) this.cueWords = null;
         this.technique = this.techniques[techniqueName];
         if (own) {
             if (changed) this._endRest();
@@ -949,6 +963,9 @@ export class BreathingGuide {
                 this.phaseStartTime = performance.now();
                 this.currentPhase = BREATH_PHASES[nextPhase(this.pattern, 0)];
                 this._enterWorld();
+                // The Hub can choose a world as well as the arrow keys. The voice
+                // and practice log must follow either change immediately.
+                window.dispatchEvent(new CustomEvent('breathingTechniqueChange', { detail: { id: techniqueName } }));
             }
         }
         this._renderWorld();
@@ -1000,7 +1017,6 @@ export class BreathingGuide {
         const next = ids[(index + direction + ids.length) % ids.length];
         if (!next || next === this.currentTechnique) return;
         this.setTechnique(next);
-        window.dispatchEvent(new CustomEvent('breathingTechniqueChange', { detail: { id: next } }));
     }
 
     setShowText(show) {
@@ -1031,10 +1047,11 @@ export class BreathingGuide {
             this.setIntention(null);
             this._hideChapter();
         }
-        this.endButton.setAttribute('aria-label', this.isExternallyControlled ? 'End session' : 'End breathing');
+        this.endButton.setAttribute('aria-label', this.isExternallyControlled ? 'End session' : 'End practice');
         this._renderWorld();
         // A session breathes in its worlds, never over the theme.
         this._applyPlace();
+        if (this.isActive && enabled) this._announce();
     }
 
     /**
@@ -1121,8 +1138,16 @@ export class BreathingGuide {
     /** A session's stage title and what it asks for. */
     setPrompt(text, subText = '') {
         if (!this.isExternallyControlled) return;
-        this._text(this.title, text || '');
-        this._text(this.note, subText || '');
+        // The eyebrow already includes the current round and total.
+        this._text(this.title, (text || '').replace(/^Round \d+\s*•\s*/, ''));
+        this._stageNote = subText || '';
+        this._text(this.note, this._stageNote);
+    }
+
+    /** Replace the note for the length of a spoken line, then restore this stage's instructions. */
+    setNarration(text) {
+        if (!this.isActive || this.isResting) return;
+        this._text(this.note, text || (this.isExternallyControlled ? this._stageNote : this.world.summary) || '');
     }
 
     /** @param {string|null} sessionId a Sukha session key, e.g. 'FIRST' or 'BASE' */
@@ -1187,7 +1212,8 @@ export class BreathingGuide {
         }
         this._renderHold(data);
         this._text(this.journeyDetail, detail);
-        this._text(this.journeyRemaining, Number.isFinite(data.sessionRemaining)
+        const timed = data.phase !== 'retention' && data.phase !== 'integration';
+        this._text(this.journeyRemaining, timed && Number.isFinite(data.sessionRemaining)
             ? `${Math.max(1, Math.ceil(data.sessionRemaining / 60))} min to go` : '');
         const percent = Math.round(Math.max(0, Math.min(1, data.sessionProgress ?? 0)) * 100);
         const values = this._cache(this.journeyTrack);
@@ -1258,7 +1284,8 @@ export class BreathingGuide {
         else hint = spoken.rest || world.restCues?.[0] || 'Stay empty, stay easy';
         out.phase = index === 3 && retention ? 'Hold' : PHASE_WORDS[index];
         out.count = retention ? '' : `${Math.max(1, Math.ceil(remaining))}`;
-        out.hint = hint;
+        // Avoid printing “Breathe in” twice. The count and world still supply the pace.
+        out.hint = hint === out.phase ? '' : hint;
         return out;
     }
 

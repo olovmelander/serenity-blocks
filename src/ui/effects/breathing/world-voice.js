@@ -32,12 +32,19 @@ const PARTS = Object.freeze({
     inhale: ['in', 0], hold1: ['hold', 1], exhale: ['out', 2], hold2: ['rest', 3],
 });
 
-async function loadVoice() {
-    const [{ BreathworkAudioManager }, { recordedVoiceFile, recordedVoiceSeconds }] = await Promise.all([
+async function loadVoice(guide) {
+    const [{ BreathworkAudioManager }, recordings] = await Promise.all([
         import('../breathwork-audio-manager.js'),
         import('../breathwork-recorded-voices.js'),
     ]);
-    return new BreathworkAudioManager({ resolveClip: recordedVoiceFile, clipSeconds: recordedVoiceSeconds });
+    const { recordedVoiceFile, recordedVoiceSeconds, VOICE_CAPTIONS } = recordings;
+    return new BreathworkAudioManager({
+        resolveClip: recordedVoiceFile,
+        clipSeconds: recordedVoiceSeconds,
+        onVoiceChange: (id) => {
+            if (!guide.isExternallyControlled) guide.setNarration?.(VOICE_CAPTIONS[id]);
+        },
+    });
 }
 
 async function loadChimes() {
@@ -49,9 +56,10 @@ async function loadChimes() {
  * @param {object} options
  * @param {object} options.guide the breathing guide (window.breathingIndicator)
  * @param {() => boolean} [options.isOn] whether the Voice switch is on
- * @param {() => Promise<object>|object} [options.createVoice] the audio (a BreathworkAudioManager)
+ * @param {(guide: object) => Promise<object>|object} [options.createVoice] the audio (a BreathworkAudioManager)
  * @param {() => Promise<object>|object} [options.createChimes] the tones (a BreathworkChimes)
  * @param {EventTarget} [options.target] where the guide and the settings announce changes
+ * @param {Document} [options.doc] pauses the introduction while the page is hidden
  * @param {() => number} [options.random] picks among a cue's takes
  * @returns {{refresh: () => void, stop: () => void}}
  */
@@ -61,6 +69,7 @@ export function startWorldVoice({
     createVoice = loadVoice,
     createChimes = loadChimes,
     target = globalThis.window,
+    doc = globalThis.document,
     later = (fn, ms) => setTimeout(fn, ms),
     cancel = (id) => clearTimeout(id),
     random = Math.random,
@@ -81,16 +90,21 @@ export function startWorldVoice({
     // The rest after a fast world's breaths is quiet: no cue words and no tones to pace it.
     const practising = () => !stopped && Boolean(guide?.isActive) && !guide.isExternallyControlled
         && !guide.isResting;
-    const speaking = () => practising() && isOn();
+    const speaking = () => practising() && isOn() && !doc?.hidden;
     const ensureVoice = () => {
         if (voice) return Promise.resolve(voice);
         loading = loading || Promise.resolve()
-            .then(() => createVoice())
+            .then(() => createVoice(guide))
             .then((made) => {
+                if (stopped) {
+                    made?.destroy?.();
+                    return null;
+                }
                 voice = made;
                 return voice;
             })
             .catch((error) => {
+                loading = null;
                 console.warn('[WorldVoice] voice unavailable:', error?.message || error);
                 return null;
             });
@@ -164,7 +178,9 @@ export function startWorldVoice({
             if (world) refresh();
             return false;
         }
-        if (!introduced) return false;
+        // An introduction can end anywhere in a cycle. Never begin a couplet on
+        // its answer, or ask for a hold before the first guided inhale.
+        if (!introduced || (breaths === 0 && phase !== 'inhale')) return false;
         if (phase === 'inhale') breaths += 1;
         if (breaths > GUIDED_BREATHS && breaths % CUE_EVERY !== 0) return false;
         const [part, index] = PARTS[phase] || [];
@@ -179,7 +195,7 @@ export function startWorldVoice({
 
     /** The breath tone, on every breath in and out, beside the voice. */
     const tone = (phase) => {
-        if (!practising() || (phase !== 'inhale' && phase !== 'exhale')) return;
+        if (!practising() || doc?.hidden || (phase !== 'inhale' && phase !== 'exhale')) return;
         if (!chimes) {
             ensureChimes();
             return;
@@ -193,6 +209,17 @@ export function startWorldVoice({
         speak(phase);
     };
 
+    const onVisibility = () => {
+        if (doc.hidden) {
+            chimes?.silence?.();
+            if (timer !== null || !voice) silence();
+            else voice?.pauseAll?.();
+        } else {
+            refresh();
+            if (speaking()) voice?.resumeAll?.();
+        }
+    };
+    doc?.addEventListener?.('visibilitychange', onVisibility);
     const onSettings = (event) => {
         if (event?.detail && Object.prototype.hasOwnProperty.call(event.detail, 'breathingVoice')) refresh();
     };
@@ -208,6 +235,7 @@ export function startWorldVoice({
             silence();
             stopped = true;
             unfollow();
+            doc?.removeEventListener?.('visibilitychange', onVisibility);
             events.forEach(([type, handler]) => target?.removeEventListener?.(type, handler));
             voice?.destroy?.();
             voice = null;

@@ -6,7 +6,7 @@ import {
 import {
     BreathworkSessionManager, CLOSINGS, HOLD_READY_LINE, SESSION_WORLDS,
 } from '../../src/ui/effects/breathwork-session-manager.js';
-import { RECORDED_VOICES } from '../../src/ui/effects/breathwork-recorded-voices.js';
+import { RECORDED_VOICES, VOICE_CAPTIONS } from '../../src/ui/effects/breathwork-recorded-voices.js';
 import { SUKHA_INTENTIONS } from '../../src/ui/serenity-hub/SessionsTab.js';
 import { BREATH_WORLDS, worldCuePairs, worldPauseCues } from '../../src/ui/effects/breathing/breath-catalogue.js';
 import { MIN_CUE_SECONDS, cueLines } from '../../src/ui/effects/breathing/cue-variety.js';
@@ -95,6 +95,18 @@ describe('The breathing voice script', () => {
             expect(wordsOf(LINES.get(closing.line)?.text || ''), closing.line).toBe(wordsOf(closing.text));
         });
         expect(LINES.has(HOLD_READY_LINE)).toBe(true);
+    });
+
+    it('shows the spoken introduction without repeating its title, and the words of every aside', () => {
+        const ids = [...LINES.keys()].filter((id) => /^(session_intros|intentions|fillers|encouragement)\//.test(id)
+            || /^worlds\/.*_intro$/.test(id));
+        expect(Object.keys(VOICE_CAPTIONS).sort()).toEqual(ids.sort());
+        ids.forEach((id) => {
+            const spoken = LINES.get(id).text;
+            const body = id.endsWith('_intro') ? spoken.slice(spoken.indexOf('...') + 3) : spoken;
+            expect(wordsOf(VOICE_CAPTIONS[id]), id).toBe(wordsOf(body));
+            expect(VOICE_CAPTIONS[id]).not.toMatch(/[[\]]|\.\.\./);
+        });
     });
 
     it('writes an introduction and cue words for every breathing world', () => {
@@ -194,6 +206,10 @@ describe('The recorded voice', () => {
         Object.entries(SESSIONS).forEach(([sessionId, session]) => {
             session.phases.forEach((phase) => {
                 const { pattern, audio } = phase;
+                if (audio?.release) {
+                    const ids = cueLines(audio.release);
+                    offer(ids, manager._getVisualPattern(phase)[2], `${sessionId} recovery`, ids.length);
+                }
                 if (!pattern || !audio?.cues) return;
                 const world = phase.type === 'active' ? manager._worldFor(phase, sessionId) : null;
                 PARTS.forEach((part, index) => {

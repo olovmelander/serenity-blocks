@@ -26,7 +26,7 @@ const WORDS = {
                 more: ['A gentle breath out', 'Let it leave, slowly', 'Softly, all the way out', 'An easy breath out'],
             },
             hold: ['Pause', 'A soft pause', 'Rest here'],
-            rest: ['And pause', 'Stay soft', 'Wait'],
+            rest: ['And pause', 'Stay soft', 'Still'],
         },
     },
     TIDE: {
@@ -35,14 +35,14 @@ const WORDS = {
                 plain: ['Breathe in, with the sea', 'And breathe in'],
                 more: [
                     'In, as the wave arrives', 'Gather, like the swell',
-                    'Let the sea breathe you in', 'In, on the rising water',
+                    'Breathe in with the wave', 'In, on the rising water',
                 ],
             },
             out: {
                 plain: ['Breathe out, with the sea', 'And breathe out'],
                 more: [
                     'Out, as it slides away', 'Release, like the foam',
-                    'Let the sea breathe you out', 'Out, on the falling water',
+                    'Breathe out with the wave', 'Out, on the falling water',
                 ],
             },
         },
@@ -51,7 +51,7 @@ const WORDS = {
         main: {
             in: {
                 plain: ['Breathe in, steadily', 'A steady breath in'],
-                more: ['Draw the breath up', 'Up from the ground', 'In, tall as a tree', 'Fill, from the roots'],
+                more: ['Draw the breath up', 'Up from the ground', 'In, tall as a tree', 'Rise from the roots'],
             },
             out: {
                 plain: ['A long breath out', 'Breathe out, all the way'],
@@ -124,7 +124,7 @@ const WORDS = {
                 plain: ['Breathe out, easily'], more: ['A slow breath out', 'Let the belly fall', 'Out, and soften'],
             },
             hold: ['Hold a moment', 'Stay full', 'Steady'],
-            rest: ['Be still', 'Rest empty', 'Empty'],
+            rest: ['Be still', 'Rest now', 'At ease'],
         },
         // The rounds: steady, full, through the nose.
         round: {
@@ -138,7 +138,7 @@ const WORDS = {
             },
         },
         // The recovery breath lets go.
-        release: { out: ['Now, let it go', 'Let the breath out', 'Release, slowly'] },
+        release: { out: ['Ease out', 'Breathe out now', 'Release now'] },
     },
     ELIXIR: {
         settle: {
@@ -157,7 +157,7 @@ const WORDS = {
                 more: ['And let go', 'Then out', 'Exhale', 'Out again'],
             },
         },
-        release: { out: ['Let it all go', 'Breathe out, and let go', 'Release, all of it'] },
+        release: { out: ['Let it all go', 'Now out', 'Flow out'] },
     },
 };
 
