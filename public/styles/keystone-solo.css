@@ -746,6 +746,63 @@
     background: linear-gradient(145deg, rgb(26 44 65 / 97%), rgb(22 19 42 / 96%) 74%);
 }
 
+/* Shifting Sands. A narrow edge of sandstone against the plum shadow of the slip face.
+   The queue and well hold their value through both sunset and the white sand of a clear. */
+:where(body:has(#shifting-sands-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffcf91;
+    --sp-hue-rgb: 255, 207, 145;
+    --sp-wall: #ffba79;
+    --sp-wall-glow: rgb(255 132 66 / 26%);
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(175deg, #281b32f0, #18152bee 28%, #101126f5 81%, #241729f7);
+    }
+
+    & #single-player-container .player-next-piece {
+        background: linear-gradient(160deg, #39243df5, #171327fc);
+        border-color: #9c7175;
+        opacity: 0.94;
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        background: linear-gradient(155deg, #64323e, #27182f 78%);
+        border-color: var(--sp-hue);
+        opacity: 1;
+    }
+
+    & .single-player-stats-bar {
+        --sb-text-faint: #ebc9bb;
+        border-color: rgb(255 189 128 / 45%);
+        background:
+            linear-gradient(90deg, transparent, #ffae67 24%, #fff0b9 38%, #c77b87 66%, transparent)
+                top center / 94% 1px no-repeat,
+            radial-gradient(ellipse at 2% 0%, #a34a393d, transparent 58%),
+            linear-gradient(145deg, #302038fa, #181528fa 64%, #25192cf7);
+    }
+}
+
+/* Leave the high mesa in view and keep the tall-screen suns clear of the queue. */
+@media (aspect-ratio > 1/1) {
+    body:has(#shifting-sands-theme.active) .single-player-stage[data-board='well']:not(:where(
+        .infinity-mode-active, [data-odyssey-board], [data-stillfall]
+    )) .single-player-stats-bar {
+        top: calc(var(--sp-top) + var(--sp-next-h) + var(--sp-queue-gap) + var(--board-height));
+        transform: translateY(-100%);
+    }
+}
+
+@media (max-aspect-ratio: 1/1) {
+    :where(body:has(#shifting-sands-theme.active)) .single-player-stage[data-board='well']:not(:where(
+        .infinity-mode-active, [data-odyssey-board], [data-stillfall]
+    )) {
+        --sp-next-h: clamp(30px, min(10vw, calc(var(--sp-vh) * 0.062)), 62px);
+        --sp-top: clamp(var(--sp-head), calc(var(--sp-vh) * 0.19),
+            calc(var(--sp-vh) - var(--sp-bottom) - var(--sp-column-h)));
+    }
+}
+
 /* The ledger's left edge, like a seat's plate in local versus: the world key (world-key.js),
    its one accent line; without one, the mode's hue (or a theme's own --sp-hue above). */
 .single-player-stage[data-board='well'] .single-player-stats-bar::before {

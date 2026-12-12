@@ -525,7 +525,7 @@ def design_sentinel():
     rng = np.random.default_rng(4301)
     cap0, cap1 = 0.905, 0.955
     joint = (5.0, 96.0)
-    mass = Mass(weld=0.006, crown=0.01)
+    mass = Mass(weld=0.009, crown=0.016, rough=0.022)
     # The body: three great blocks.
     mass.box(0.0, 0.0, 0.32, 0.2, turn=joint[0], top=cap1, core=True)
     mass.box(-0.04, 0.02, 0.21, 0.25, turn=joint[0] - 6.0, top=cap1, core=True)
@@ -540,14 +540,14 @@ def design_sentinel():
 
     def tops(r, deg):
         pick = r.random()
-        if pick < 0.68:
-            return cap1 + r.uniform(-0.004, 0.004)
+        if pick < 0.38:
+            return cap1 + r.uniform(-0.038, 0.008)
         if pick < 0.86:
             return r.uniform(0.76, 0.86)
         return r.uniform(0.58, 0.72)
 
-    # Few and broad: a cliff is walls between its joints, not a ring of flutes.
-    ring_of_buttresses(mass, rng, (0.0, 0.0), (0.385, 0.285), 12, tops, joint=joint, width=(0.08, 0.19),
+    # Buttresses jut out of the softer lower beds, uneven in width and height.
+    ring_of_buttresses(mass, rng, (0.0, 0.0), (0.385, 0.285), 16, tops, joint=joint, width=(0.055, 0.145),
                        depth=(0.08, 0.14), out=(-0.035, 0.04), scar=0.26)
     # Slim columns standing just off the face.
     for bearing, gap, hu, hv, turn, top in ((58.0, 0.012, 0.034, 0.03, 8.0, 0.7), (255.0, 0.01, 0.03, 0.027, 3.0, 0.76)):
@@ -563,8 +563,9 @@ def design_sentinel():
 
     # Massive rock between a thin-bedded foot and the caprock: few beds cross the whole cliff.
     beds = Beds([
-        (0.385, 0.405, 0.018), (0.43, 0.446, 0.012), (0.56, 0.585, -0.013), (0.71, 0.732, 0.012),
-        (0.862, cap0, -0.022), (cap0, cap1, 0.024), (cap1, 0.968, -0.01), (0.968, 1.02, 0.01),
+        (0.385, 0.405, 0.018), (0.43, 0.446, 0.012), (0.49, 0.52, -0.032), (0.56, 0.6, 0.021),
+        (0.65, 0.686, -0.03), (0.71, 0.742, 0.022), (0.77, 0.798, -0.019),
+        (0.84, cap0, -0.043), (cap0, cap1, 0.034), (cap1, 0.968, -0.01), (0.968, 1.02, 0.01),
     ], v * 0.6)
     joints = [
         Joints(rng, joint[0], 0.52, (0.09, 0.3), (0.012, 0.019), (0.01, 0.03), seed + 1, heights=(0.3, 1.0)),
@@ -598,10 +599,15 @@ def design_sentinel():
     apron = Apron(mass.foot(0.16), reach, top, power=1.25, seed=seed + 4, ribs=0.034, rib_freq=6.5, fans=0.035,
                   ledges=((0.11, 0.03, 0.006), (0.19, 0.042, 0.007), (0.265, 0.03, 0.006)))
     blocks = Blocks()
-    blocks.strew(rng, apron, (-1.1, 0.9, -0.8, 0.8), 70, (0.013, 0.036), bias=2.2)
+    blocks.strew(rng, apron, (-1.1, 0.9, -0.8, 0.8), 128, (0.013, 0.047), bias=1.5)
 
     def field(p):
-        q = warp(p, seed, 0.02, 2.8)
+        q = warp(p, seed, 0.045, 3.2)
+        # A tapered shoulder and winding gullies. Distort the wall in plan so
+        # erosion cuts right through the joints as well as across the beds.
+        wall = smoothstep(0.18, 0.48, q[:, 1])
+        q[:, (0, 2)] *= 1.0 + (wall * (q[:, 1] - 0.42) * 0.26)[:, None]
+        q[:, 2] += wall * 0.029 * fbm(q * np.array([14.0, 2.1, 8.0]), seed + 26, 3)
         x, y, z = q[:, 0], q[:, 1], q[:, 2]
         gain = np.clip(0.62 + 0.6 * vnoise(P3(x * 2.4, y * 0.8, z * 2.4), seed + 21), 0.15, 1.0)
         bed = beds(y) * gain
@@ -616,14 +622,15 @@ def design_sentinel():
         roof = (1.1 - 0.235 * smoothstep(-0.01, 0.02, across) - 0.07 * smoothstep(0.345, 0.36, x + 0.3 * z) + 0.12 * z
                 - 0.2 * smoothstep(0.05, 0.07, x - 0.25 * z) * (1.0 - smoothstep(-0.01, 0.02, across)))
         d = smax(d, y - roof, 0.01)
-        d = smax(d, -slot(q, (0.2, 0.0), 28.0, 0.011, 0.046, 0.54, seed=seed + 23, wander=0.02), 0.008)
-        d = smax(d, -bay(q), 0.012)
+        d = smax(d, -slot(q, (0.2, 0.0), 28.0, 0.018, 0.074, 0.435, seed=seed + 23, wander=0.02), 0.008)
+        d = smax(d, -bay(q), 0.023)
+        d = smax(d, -slot(q, (-0.185, 0.0), -22.0, 0.006, 0.033, 0.725, seed=seed + 27), 0.012)
         for centre, radii in alcoves:
             d = smax(d, -ellipsoid(q, centre, radii), 0.01)
         d = smin(d, apron.field(q), 0.025)
         d = blocks.union(d, q)
         near = np.abs(d) < 0.05
-        d[near] += relief(q[near], seed + 24, 0.0055)
+        d[near] += relief(q[near], seed + 24, 0.018, 1.6)
         return finish(d, p)
 
     return {"field": field, "lo": (-1.2, -0.08, -0.86), "hi": (1.0, 1.04, 0.86), "voxel": v, "pad": 0.022,
@@ -677,7 +684,7 @@ def design_spireA():
     blocks.strew(rng, apron, (-0.5, 0.5, -0.5, 0.5), 18, (0.014, 0.036), bias=2.0)
 
     def field(p):
-        q = warp(p, seed, 0.014, 3.0)
+        q = warp(p, seed, 0.026, 3.5)
         x, y, z = q[:, 0], q[:, 1], q[:, 2]
         gain = np.clip(0.7 + 0.5 * vnoise(P3(x * 3.0, y * 1.1, z * 3.0), seed + 21), 0.3, 1.0)
         d = mass.eval(q, beds(y) * gain)
@@ -686,7 +693,7 @@ def design_spireA():
         d = smin(d, apron.field(q), 0.02)
         d = blocks.union(d, q)
         near = np.abs(d) < 0.05
-        d[near] += relief(q[near], seed + 24, 0.0055, 1.2)
+        d[near] += relief(q[near], seed + 24, 0.012, 1.6)
         return finish(d, p)
 
     return {"field": field, "lo": (-0.56, -0.08, -0.54), "hi": (0.56, 1.04, 0.54), "voxel": v, "pad": 0.02,
@@ -774,7 +781,7 @@ def design_arch():
     ]
     # The window: lopsided, its apex toward the tower; a long ramp on the tail's side, a steep jamb
     # under the tower.
-    apex, left, right, sill, rise = 0.12, 0.5, 0.28, 0.04, 0.6
+    apex, left, right, sill, rise = 0.065, 0.54, 0.34, 0.015, 0.63
 
     def window(q, bed):
         x, y, z = q[:, 0], q[:, 1], q[:, 2]
@@ -794,7 +801,7 @@ def design_arch():
     blocks.strew(rng, apron, (-0.95, 0.95, -0.3, 0.3), 14, (0.02, 0.05), band=(-1.0, 0.9), bias=0.5)
 
     def field(p):
-        q = warp(p, seed, 0.016, 2.6)
+        q = warp(p, seed, 0.033, 3.4)
         x, y, z = q[:, 0], q[:, 1], q[:, 2]
         gain = np.clip(0.7 + 0.5 * vnoise(P3(x * 2.4, y * 1.0, z * 2.4), seed + 21), 0.3, 1.0)
         bed = beds(y) * gain
@@ -805,7 +812,7 @@ def design_arch():
         d = smin(d, apron.field(q), 0.02)
         d = blocks.union(d, q)
         near = np.abs(d) < 0.06
-        d[near] += relief(q[near], seed + 24, 0.008, 0.8)
+        d[near] += relief(q[near], seed + 24, 0.014, 1.2)
         return finish(d, p)
 
     return {"field": field, "lo": (-1.0, -0.08, -0.36), "hi": (1.0, 1.06, 0.36), "voxel": v, "pad": 0.03,

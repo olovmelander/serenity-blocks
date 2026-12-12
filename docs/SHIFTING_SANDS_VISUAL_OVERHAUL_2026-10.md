@@ -448,3 +448,117 @@ frame rate, the integrated GPU, a phone.
 - Local multiplayer and Infinity layouts were not captured; the devils and worms take the open
   stretches from the same layout rects, which the unit tests cover for the solo layout only.
 - §8's frame-cost lane has not been re-run for this pass.
+
+## 13. Shifting Sands visual audit and refresh, 2026-12-12
+
+![The worm rises between the arch and the Sentinel](shifting-sands-overhaul/dec-breach.jpg)
+
+The two sunsets, the long slope in front of the camera and the dark silhouettes at the horizon
+carry this composition. Keep the centre quiet. Spend the brightest light on the sand moving at
+the edges, the worm's opening jaws and the infrequent events that change the whole sky.
+
+| Opening view before | Opening view after |
+| --- | --- |
+| ![Original opening](shifting-sands-overhaul/dec-before.jpg) | ![Updated opening](shifting-sands-overhaul/dec-after.jpg) |
+
+### What the audit found and what changed
+
+| Surface | Weak point in play | Change |
+| --- | --- | --- |
+| Worm | Repeating rings and a short glimpse of the teeth made the head hard to follow against the sky. | Keels break the outlines of the plates. A travelling contraction glows through the collar. The jaws open towards the viewer and stay open through more of the ascent. The lip meets the body along a common radius. |
+| Breach | Large flakes obscured the silhouette. The smallest tier lost most of the impact. | Separate the ballistic fingers of the spray from the fines, keep the curtain shedding along the back, and give the rolling dust a shaded interior. Entry and exit still sample the actual surface. Minimal now has 350 instances per near worm and High has 2,150. |
+| Sand | The long shaded face looked smooth. Wind off the crest was hard to see, then clumped when brightened. | Larger scallops under variable ripples, fine grain in the shade, moving pools of shade, a thin scouring layer along the crest and spaced veils that lift and fall. Glints vary in size, direction and colour. |
+| Rock | The main butte had broad, regular walls. The arch and spires merged with the distant ridge. | Reworked the buttresses, cut channels through the beds, tapered the crown and scattered more talus in Blender. Rebuilt both mesh levels and adjusted the framing and light on the formations. The arch now has more open sky through it. |
+| Sky | The brightest sky flattened the cloud edges. Both pairs of discs could leave a tall frame. | A deeper violet upper sky, rose-lit cloud fibres and a broken lower deck frame the two warm discs. Surface detail on the crescents and a quieter star field carry the cool half of the sky. The apparent bearings fit the lens while the ground keeps its baked light directions. |
+| Wind and weather | Dust devils blended into the butte. Scaling absolute time during a level change could replay lightning rapidly late in a run. | Move the funnels into open sky, break up their edges, and light the rotating wall. The storm follows a continuous clock and crossfades to a slow, forked glow at the advancing edge. |
+| Well and queue | A high score panel covered the right-hand skyline. On a phone, the worm could disappear behind the well. | Plum backing and amber trim, a low landscape ledger and a compact portrait queue. Short lanes allow foreshortened breaches. Keep the existing piece colours, danger treatment, collision rules and timing. |
+| Infinity and local play | The Infinity score panel hid the head. Four player cards could hide both suns, and a slow setup sometimes left the scene unaware of all four boards. | Reserve the space between the Infinity score and tower. Lift the discs above crowded nameplates and let the worm turn towards the camera in the gaps. A single check on the first lock catches a late board reveal. |
+| Picker | The picture still showed the earlier animal and terrain. | Rendered the new silhouette framing the sun, then baked its transparent disc, AVIF and passage colours. |
+
+The four light settings still move from gold through the two sunsets to night and back over ten
+minutes. Weather changes on a separate 76-second cadence. Within a hold, clouds, cast shade,
+wind and drifting sand move at different rates. Level and chain progress, ambient vortices,
+meteors and the seeded breach paths add variation at shorter intervals.
+
+| Second sunset | Night |
+| --- | --- |
+| ![Low sun behind the arch](shifting-sands-overhaul/dec-sunset.jpg) | ![Three distant breaches under the moons](shifting-sands-overhaul/dec-moonrise.jpg) |
+
+### Event effects
+
+The audit compared all thirteen event previews. The two locks shared one ring, combos mostly
+raised brightness, double and triple clears differed mainly by count, and some geysers fell
+outside the lens. Clearing the entire well needed a stronger finish. The effects now build in
+scale from the foot of the board to the sky.
+
+| Event | Visual cue |
+| --- | --- |
+| Lock | A narrow pulse in the ground that breaks up over the slopes. |
+| Hard drop | A short outward kick of grains at the foot of the well with the heavier pulse. |
+| Combo | Twin curls rise and cool towards blue with cascade depth. |
+| Single | A low, slanting gust sweeps grains across the slip faces. |
+| Double | Two broad, staggered plumes on opposite sides where the layout allows. |
+| Triple | Three flights split into fans above the plumes. |
+| Quad | A low herald followed by the close breach, falling curtain, impact and settling hole. Further quads during the leap call staggered jets. |
+| Spin without a clear | A short dusty funnel catching scattered sparks. |
+| Clearing twist | A tall, counter-rotating spiral wound with a bright thread. |
+| Back-to-back | Two opposite-coloured sweeps, a delayed second beat and blue fire along the crests. |
+| Clean canvas | Distant breaches in sequence, expanding sun and moon halos and a sustained shower at the sides. |
+| Level | The storm front rolls across the skyline with branching light inside it. |
+| Game over | A last ground pulse, light sinking towards night and the airborne sand slowing almost to a stop. A fresh run brings the wind back. |
+
+| Triple | Back-to-back |
+| --- | --- |
+| ![Triple](shifting-sands-overhaul/dec-triple.jpg) | ![Echo](shifting-sands-overhaul/dec-echo.jpg) |
+| **Level change** | **Solo game with overlapping events** |
+| ![Storm](shifting-sands-overhaul/dec-storm.jpg) | ![Live game](shifting-sands-overhaul/dec-game.jpg) |
+
+### Verification and reproduction
+
+Open the [playground](http://localhost:5173/playground.html?effect=shifting-sands&maxFps=30&hud=0)
+after running `npm run dev:playground`. Append the query for a repeatable frame. The well
+preview uses the shared solo layout and its stylesheet. The solo captures used keyboard drops.
+The local games used bots. Rare events were triggered through the game's event bus.
+
+| View | Extra query or capture |
+| --- | --- |
+| Opening | `&t=0` |
+| Breach at 1600 × 900 | `&breach=1&t=3.12&wormAz=-11&wormDist=970&wormHeading=-146&wormR=34&dusk=.16` |
+| Long shadows | `&t=55&dusk=.52&weather=streets` |
+| Night | `&t=12&dusk=1&event=perfect&eventAge=5.7&forceWebGL=1` |
+| [Portrait at 390 × 844](shifting-sands-overhaul/dec-portrait.jpg) | `&t=12&board=1&event=quad&eventAge=3.65` |
+| Lower motion | `&t=12&board=1&quality=Minimal&reduced=1&event=perfect&eventAge=2.3` |
+| Late storm | `&t=2803&event=levelUp&eventAge=3&weather=clear&dusk=.52` |
+| Picker at 1024 × 1024 | `&icon=1&breach=1&t=5.75&iconPitch=2.7&iconYaw=30&iconFov=23&wormAz=-30.25&wormDist=1190&wormR=32&dusk=.185` |
+| Solo at 1440 × 900 | [Quad](theme-screenshots/shifting-sands.png) · [Clean canvas during the dive](shifting-sands-overhaul/dec-game.jpg) |
+| Other modes at 1440 × 900 | [Infinity](shifting-sands-overhaul/dec-infinity.jpg) · [Two players](shifting-sands-overhaul/dec-duo.jpg) · [Four players](shifting-sands-overhaul/dec-versus.jpg) |
+
+Chrome DevTools captures covered all thirteen events on WebGPU High and WebGL2 Minimal,
+portrait, tablet, the hour and weather changes and reduced motion. The renderer reported no
+shader or validation errors. The solo, Infinity and local games ran on WebGPU High. The
+four-player capture held the theme clock at the turn of the breach. A delayed match setup
+also verified that the first lock recovered all four board positions. Chrome warned that
+Windows ignores the adapter power preference.
+
+The 108 theme tests and 375 related checks passed. The new tests cover tall framing, side
+lanes, Infinity and late layouts, event suppression, pool reuse, a late level transition
+and shader compilation.
+
+The new grain trails share one instanced draw with five reusable strips. Only the affected
+strip changes on a hit. Idle periods collapse the draw to one degenerate instance. Reduced
+motion shortens the travel, lowers the count, slows the sand and holds the camera steady.
+The flash setting attenuates the flare, sky rings, lightning and post flash.
+
+Two 6.5-second samples of a moving breach in the WebGPU playground on this machine's NVIDIA
+Blackwell adapter used a 1280 × 720 drawing buffer, DPR 1 and a 30 fps cap. Each yielded
+195 CPU samples and 194 frame intervals.
+
+| Tier | Median interval | 95th percentile interval | 95th percentile CPU | Renderer memory estimate |
+| --- | ---: | ---: | ---: | ---: |
+| High | 33.3 ms | 34.2 ms | 1.5 ms | 33.0 MB |
+| Minimal | 33.3 ms | 33.6 ms | 1.2 ms | 24.1 MB |
+
+Only six GPU timestamps came back per tier. These short runs check pacing at the cap.
+They do not measure uncapped throughput, integrated graphics or whole-game frame cost.
+When lanes are crowded, distant worms can still pass behind rock or one another. In
+four-player mode the boards can cover part of the body and spray during a close pass.

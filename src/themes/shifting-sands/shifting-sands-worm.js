@@ -62,6 +62,7 @@ import {
     vec4,
     vertexStage,
 } from 'three/tsl';
+import { REST_RIG } from './shifting-sands-composition.js';
 import { mulberry32, ssHash21, ssTexNoise } from './shifting-sands-tsl.js';
 
 const DEG = Math.PI / 180;
@@ -113,10 +114,10 @@ const ss = (e0, e1, x) => {
  */
 export const BREACH_STYLES = Object.freeze({
     idle: Object.freeze({
-        dist: [760, 3300], lean: [-30, 55], leap: [0, 1], scale: 1, lead: 13, signSpeed: 62, departSpeed: 62,
+        dist: [760, 3300], lean: [-15, 67], leap: [0, 1], scale: 1, lead: 13, signSpeed: 62, departSpeed: 62,
     }),
     summoned: Object.freeze({
-        dist: [820, 1250], lean: [12, 58], leap: [0, 0.55], scale: 1.45, lead: 1.6, signSpeed: 380, departSpeed: 110,
+        dist: [820, 1250], lean: [37, 65], leap: [0, 0.55], scale: 1.45, lead: 1.6, signSpeed: 380, departSpeed: 110,
     }),
     // The far worms a perfect clear calls up: giants out by the horizon, crossing the view, quick
     // for their size so the whole chorus is over in a quarter of a minute. They leave no sign.
@@ -163,7 +164,7 @@ const MAX_DURATION = 21;
 const PICK_TRIES = 36;
 const DEFAULT_HALF_AZ = 36;
 const EDGE_MARGIN = 4;
-/** A stretch of view between boards narrower than this (degrees) is not a place to breach. */
+/** Width in degrees for a crosswise leap. Tall screens also allow head-on passes. */
 const MIN_ZONE = 7;
 /** Sightline march step (world units): a third of the smallest dune that can hide a foot. */
 const SIGHT_STEP = 70;
@@ -394,7 +395,7 @@ export function resolveBreach(br, t, st, fade = 1) {
     st.fx = local > -0.5;
     // The maw opens as it rears and closes as it dives.
     const u = local / Math.max(1e-3, br.tDown);
-    st.open = ss(0.04, 0.24, u) * (1 - ss(0.42, 0.62, u));
+    st.open = ss(0.04, 0.24, u) * (1 - ss(0.54, 0.75, u));
 
     const sinceOut = local - br.tOut; // the tail has left the hole it came up through
     const sinceHit = local - br.tDown; // the maw has struck the sand
@@ -542,12 +543,18 @@ export class WormDirector {
         this._idle = null;
     }
 
+    /** Allow head-on passes beside a phone well or between multiple players. */
+    get narrowLanes() {
+        return this.view.halfAz < 26 || this.view.bands.length >= 3;
+    }
+
     /**
      * The stretches of azimuth the boards and the HUD leave in view (degrees). With no board on
      * screen that is the whole lens.
      */
     freeZones() {
-        const lim = Math.max(6, this.view.halfAz - EDGE_MARGIN);
+        const narrow = this.narrowLanes;
+        const lim = Math.max(1, this.view.halfAz - (narrow ? 0.6 : EDGE_MARGIN));
         let zones = [[-lim, lim]];
         const { bands } = this.view;
         for (let i = 0; i < bands.length; i++) {
@@ -564,7 +571,7 @@ export class WormDirector {
             }
             zones = next;
         }
-        zones = zones.filter((z) => z[1] - z[0] >= MIN_ZONE);
+        zones = zones.filter((z) => z[1] - z[0] >= (narrow ? 1.15 : MIN_ZONE));
         return zones.length ? zones : [[-lim, lim]];
     }
 
@@ -632,7 +639,9 @@ export class WormDirector {
         for (let i = 0; others && i < others.length; i++) {
             const other = others[i];
             if (Math.hypot(br.ox - other.ox, br.oz - other.oz) < (br.a + other.a) * 1.6 + 260) f += 3;
-            if (Math.abs(br.az - other.az) < 12) f += 2;
+            const gap = Math.abs(br.az - other.az);
+            if (gap < 12) f += 2;
+            if (this.pickStyle === BREACH_STYLES.far && gap < 10) f += 7 * (1 - gap / 10);
         }
         // The boards and the HUD: both feet stand clear beside them, and at most half the arch
         // passes behind.
@@ -666,7 +675,14 @@ export class WormDirector {
      */
     pick(style, rand, t0) {
         this.pickStyle = style;
-        const zones = this.freeZones();
+        let zones = this.freeZones();
+        // Keep the jaws inside the frame when a full row of wells only
+        // leaves slivers at the edges. Interior gaps give the head more sky.
+        if (style === BREACH_STYLES.summoned && this.view.bands.length >= 3) {
+            const limit = this.view.halfAz - EDGE_MARGIN;
+            const inside = zones.filter(([lo, hi]) => hi - lo >= 5 || (lo > -limit && hi < limit));
+            if (inside.length) zones = inside;
+        }
         const widths = zones.map((z) => z[1] - z[0]);
         const total = widths.reduce((sum, width) => sum + width, 0);
         const zoneAt = (u) => {
@@ -706,6 +722,24 @@ export class WormDirector {
                 shape.length = shape.R * 20.5;
                 shape.speed = 80;
                 return dress(makeBreach(shape, t0, this.groundAt));
+            }
+            // If a crosswise leap would disappear behind a well, foreshorten
+            // it instead. Keep its silhouette, including the open jaws, in the gap.
+            const width = zone[1] - zone[0];
+            if (width < 13 && this.narrowLanes) {
+                shape.az = (zone[0] + zone[1]) * 0.5;
+                const lean = Math.asin(Math.min(0.78, (width * DEG * shape.dist * 0.22) / shape.a));
+                shape.heading = shape.az + 180 + Math.sign(shape.az) * (lean / DEG) * (0.72 + rand() * 0.28);
+                shape.R = Math.min(shape.R, Math.max(15, shape.dist * DEG * width * 0.37));
+                shape.a *= 0.8;
+                // Four wells can leave less space than the spread of the jaws.
+                // Let the summoned head clear the nameplates at the turn.
+                if (width < 5 && this.view.bands.length >= 3 && style === BREACH_STYLES.summoned) {
+                    const depth = shape.dist * Math.cos(shape.az * DEG);
+                    shape.b = shape.k + REST_RIG.clearance + 0.275 * depth;
+                    shape.R = Math.max(shape.R, depth * 0.026);
+                }
+                shape.length = Math.min(shape.length, shape.R * 27);
             }
             // Where it stands is cheap to judge; only a draft that passes is seated on the dunes.
             const br = draftBreach(shape, t0);
@@ -939,8 +973,12 @@ export function createWorm(shared, { rings = 384, segs: wantSegs = 60, capRings 
     /** The hide turns about the axis as the head runs its path: plates, keels and petals with it. */
     const turned = (th, s) => th.add(phiHead.mul(SCREW)).add(s.mul(1.7));
     /** How much of a plate stands at body coordinate s: it rises along its length to a lip at its rear. */
-    const plateAt = (s) => {
-        const f = fract(s.mul(PLATES));
+    // Each ring sweeps back around a keel. Keep the same scalloped seam
+    // in the lighting, including when a distant mesh has few rings.
+    const platePhase = (s, th) => s.mul(PLATES).add(cos(th.mul(KEELS)).mul(0.155)
+        .mul(smoothstep(0.0, 0.026, s)));
+    const plateAt = (s, th) => {
+        const f = fract(platePhase(s, th));
         return smoothstep(0.0, 0.1, f).mul(f.mul(0.62).add(0.38)).mul(float(1.0).sub(smoothstep(0.84, 1.0, f)));
     };
     const taperAt = (s) => {
@@ -953,15 +991,17 @@ export function createWorm(shared, { rings = 384, segs: wantSegs = 60, capRings 
         const fr = frameAt(s);
         const tw = turned(th, s);
         const ringDir = Pn.mul(cos(tw)).add(fr.Bn.mul(sin(tw)));
-        const plate = plateAt(s);
+        const plate = plateAt(s, th);
         const keel = pow(cos(th.mul(KEELS)).mul(0.5).add(0.5), 3.0);
-        const swallow = sin(s.mul(34.0).sub(phiHead.mul(7.0))).mul(0.012).add(1.0);
+        const swallow = sin(s.mul(34.0).sub(phiHead.mul(7.0))).mul(0.029).add(1.0);
         // No two plates alike: each its own height, and every fourth a greater ring.
-        const id = floor(s.mul(PLATES).add(0.02));
+        const id = floor(platePhase(s, th));
         const own = ssHash21(vec2(id, 9.1)).mul(0.5).add(0.75)
             .add(float(1.0).sub(step(0.5, fract(id.mul(0.25)).mul(4.0))).mul(0.45));
-        const relief = plate.mul(own).mul(keel.mul(1.1).add(0.72));
-        const r = R.mul(taperAt(s)).mul(relief.mul(0.085).add(0.915)).mul(swallow);
+        const relief = plate.mul(own).mul(keel.mul(1.85).add(0.68));
+        // The first row is welded to the lip even at full extension.
+        const shell = mix(1.0, relief.mul(0.105).add(0.932).mul(swallow), smoothstep(0, 0.012, s));
+        const r = R.mul(taperAt(s)).mul(shell);
         return fr.centre.add(ringDir.mul(r));
     };
     /**
@@ -981,12 +1021,12 @@ export function createWorm(shared, { rings = 384, segs: wantSegs = 60, capRings 
         const rClosed = R.mul(pow(max(cos(a), 0.0), 0.8)).mul(float(1.0).sub(seam.mul(sin(a)).mul(0.1)));
         const fClosed = R.mul(1.25).mul(sin(a)).mul(petal.mul(0.12).add(0.88));
         const reach = pow(inLip, 1.4);
-        const rOpen = R.mul(reach.mul(petal.mul(0.52).add(0.2)).add(1.0));
-        const fOpen = R.mul(inLip.mul(0.18).add(inLip.mul(inLip).mul(petal.mul(0.85).sub(0.18))));
+        const rOpen = R.mul(reach.mul(petal.mul(0.56).add(0.16)).add(1.0));
+        const fOpen = R.mul(inLip.mul(0.52).add(inLip.mul(inLip).mul(petal.mul(1.03).sub(0.45))));
         // The rim's teeth (past the lip): they stand forward and lean in over the throat, long on
         // a petal's point and none in the notches; folded away while the maw is shut.
         const fang = max(al.sub(1.0), 0.0).mul(pow(petal, 0.5)).mul(open);
-        return fr.centre.add(ringDir.mul(mix(rClosed, rOpen, open).sub(R.mul(fang.mul(0.55)))))
+        return fr.centre.add(ringDir.mul(mix(rClosed, rOpen, open).sub(R.mul(fang.mul(1.2)))))
             .add(fr.T.mul(mix(fClosed, fOpen, open).add(R.mul(fang.mul(1.7)))));
     };
     // Each part's point, and its two neighbours on the surface: the normal is their cross, turned
@@ -1029,7 +1069,8 @@ export function createWorm(shared, { rings = 384, segs: wantSegs = 60, capRings 
         const tooth = smoothstep(1.0, 1.03, vAlpha).mul(vCap).toVar();
 
         // ── Hide: armour plates, each its own weathered tone, dark in the creases between ──
-        const plateF = fract(vSig.mul(PLATES)).toVar();
+        const phase = platePhase(vSig, vTh).toVar();
+        const plateF = fract(phase).toVar();
         const plate = smoothstep(0.0, 0.1, plateF).mul(plateF.mul(0.62).add(0.38))
             .mul(float(1.0).sub(smoothstep(0.84, 1.0, plateF)));
         // The crease under each plate's lip, and the lip's own bright edge above it.
@@ -1038,11 +1079,11 @@ export function createWorm(shared, { rings = 384, segs: wantSegs = 60, capRings 
         const keel = pow(cos(vTh.mul(KEELS)).mul(0.5).add(0.5), 3.0);
         const grainAt = mix(vec2(vTh.mul(3.0), vSig.mul(96.0)), vec2(vTh.mul(5.0), vAlpha.mul(7.0)), vCap);
         const n1 = ssTexNoise(noiseTex, grainAt);
-        const plateId = floor(vSig.mul(PLATES));
+        const plateId = floor(phase);
         const plateTone = mix(0.8, 1.14, ssHash21(vec2(plateId, 3.7)));
-        const hide = mix(vec3(0.19, 0.15, 0.12), vec3(0.33, 0.25, 0.18), n1.x).mul(plateTone).toVar();
+        const hide = mix(vec3(0.062, 0.046, 0.073), vec3(0.32, 0.175, 0.13), n1.x).mul(plateTone).toVar();
         // The keels are worn pale where they stand proud.
-        hide.assign(mix(hide, vec3(0.46, 0.34, 0.23), keel.mul(plate).mul(0.5)));
+        hide.assign(mix(hide, vec3(0.46, 0.34, 0.23), keel.mul(plate).mul(0.7)));
         // Between the keels each plate is scored along its length.
         hide.mulAssign(mix(1.0, mix(0.82, 1.06, n1.w), float(1.0).sub(vCap)));
         // The maw's petals: ridged down their length, darker in the notches between them.
@@ -1097,24 +1138,39 @@ export function createWorm(shared, { rings = 384, segs: wantSegs = 60, capRings 
         const light = direct.add(moonlit).mul(float(1.0).sub(hidden.mul(0.9)))
             .add(skyFill.mul(float(1.0).sub(hidden.mul(0.55))));
         const col = albedo.mul(light).toVar();
+        // Light from the throat leaks through the soft joints of the
+        // collar and travels under the plates as the animal swallows.
+        const pulse = sin(vSig.mul(34.0).sub(vertexStage(phiHead).mul(7.0))).mul(0.5).add(0.5);
+        const collar = float(1.0).sub(smoothstep(0.01, 0.34, vSig));
+        const sparks = smoothstep(0.28, 0.75, n1.w).mul(keel.mul(0.75).add(0.25));
+        const seam = crease.mul(sparks).mul(collar.mul(1.8).add(0.34)).mul(pulse.mul(pulse).add(0.38));
+        const rim = smoothstep(0.65, 1.0, vAlpha).mul(petal).mul(float(1.0).sub(tooth));
+        col.addAssign(vec3(1.0, 0.245, 0.038).mul(mix(seam, rim.mul(0.86), vCap))
+            .mul(float(1.0).sub(inside)).mul(vertexStage(open).mul(0.85).add(0.15)));
         // A dull sheen on the armour where a plate turns the low suns toward the eye.
         const Hh = normalize(V.add(uSunA));
         const sheen = pow(clamp(dot(N, Hh), 0.0, 1.0), 26.0).mul(plate.mul(0.75).add(0.25)).mul(float(1.0).sub(inside));
         col.addAssign(uSunLightA.mul(sheen.mul(0.16)).mul(vec3(1.0, 0.8, 0.6)));
         // Each lip's edge catches the light.
-        col.addAssign(uSunLightA.mul(lipEdge.mul(0.07).mul(clamp(nlA.add(0.35), 0.0, 1.0)))
+        col.addAssign(uSunLightA.mul(lipEdge.mul(0.16).mul(clamp(nlA.add(0.35), 0.0, 1.0)))
             .mul(float(1.0).sub(vCap)).mul(float(1.0).sub(inside)));
         // The throat: the deeper the eye looks, the hotter it glows; it breathes, slowly, and the
         // teeth stand dark against it.
         const breath = sin(uTime.mul(1.9).add(vSig.mul(60.0))).mul(0.14).add(0.86);
         const deep = smoothstep(0.02, 0.1, vSig).mul(float(1.0).sub(vCap)).mul(inside);
-        const furnace = vec3(1.0, 0.24, 0.04).mul(deep.mul(deep).mul(3.4)).mul(breath)
+        // The folded muscle contracts inwards in waves. Break up the bright
+        // centre so the mouth still has depth when it faces the eye.
+        const contraction = sin(vSig.mul(159).sub(uTime.mul(3)).add(folds.mul(0.85))).mul(0.5).add(0.5);
+        const throat = contraction.mul(contraction).mul(0.81).add(0.31).mul(n1.x.mul(0.64).add(0.67));
+        const furnace = vec3(1.0, 0.178, 0.024).mul(deep.mul(deep).mul(2.78)).mul(breath)
+            .mul(throat)
             .mul(float(1.0).sub(throatTooth.mul(0.85)))
             .mul(mix(0.6, 1.25, folds));
         col.addAssign(furnace);
         // Its light on the inside of the petals near the throat, and the teeth dark against it.
-        const lit = vCap.mul(inside).mul(float(1.0).sub(tooth)).mul(float(1.0).sub(smoothstep(0.0, 0.55, vAlpha)));
-        col.addAssign(vec3(1.0, 0.26, 0.05).mul(lit.mul(0.2)).mul(mix(1.0, 0.35, lipTooth)));
+        const lit = vCap.mul(inside).mul(float(1.0).sub(tooth)).mul(float(1.0).sub(smoothstep(0.0, 1.0, vAlpha)));
+        col.addAssign(vec3(1.0, 0.18, 0.028).mul(lit.mul(1.56)).mul(mix(1.0, 0.23, lipTooth)));
+        col.addAssign(bone.mul(tooth).mul(vertexStage(open)).mul(0.46));
         // Backlit rim: only the true silhouette burns, and only when the suns (or their afterglow,
         // or the moons) are behind.
         const rimF = pow(float(1.0).sub(clamp(abs(dot(Nt, V)), 0.0, 1.0)), 6.0).mul(float(1.0).sub(inside));

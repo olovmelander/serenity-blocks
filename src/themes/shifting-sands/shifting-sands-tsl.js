@@ -157,8 +157,8 @@ const DUST_BANK_RANGE = Object.freeze([0.3, 2.7]);
 
 /**
  * Build the atmosphere graph helpers from the shared uniform nodes:
- *   u = { uSunA, uSunB, uGlowA, uGlowB (what each sun does to the AIR: it outlasts the sunset),
- *         uMoonDir, uMoonLight, uZenith, uUpper, uHorizonWarm, uHorizonCool,
+ *   u = { uSunA, uSkyA, uSkyB, uSkyMoonA (apparent directions follow the framing),
+ *         uGlowA, uGlowB, uMoonLight, uZenith, uUpper, uHorizonWarm, uHorizonCool,
  *         uFog (x: distance density, y: height density, z: height falloff, w: max amount),
  *         uWeather (x: cirrus, y: streets, z: the ribbed deck, w: the haze),
  *         uBankDrift, uWindDir, noiseTex (the drifting dust banks) }
@@ -172,18 +172,18 @@ export function createAtmosphere(u) {
     };
 
     /** Horizon colour by azimuth relative to the primary sun (hot apricot → dusty rose). */
-    const horizonColor = (dir) => mix(u.uHorizonCool, u.uHorizonWarm, pow(towardSunA(dir), 2.4));
+    const horizonColor = (dir) => mix(u.uHorizonCool, u.uHorizonWarm, pow(clamp(towardSunA(dir), 0.0, 1.0), 4.2));
 
     /** The two suns' forward-scattering glow (Mie) along a direction. */
     const mieGlow = (dir, strength = 1.0) => {
-        const cA = dot(dir, u.uSunA);
-        const cB = dot(dir, u.uSunB);
+        const cA = dot(dir, u.uSkyA);
+        const cB = dot(dir, u.uSkyB);
         // The tight aureole is held low so the sky beside the ember disc stays under the tone
         // curve's shoulder: only the disc itself reaches it.
         const a = ssPhaseHG(cA, float(0.9)).mul(0.018).add(ssPhaseHG(cA, float(0.6)).mul(0.032));
         const b = ssPhaseHG(cB, float(0.92)).mul(0.025).add(ssPhaseHG(cB, float(0.65)).mul(0.025));
         // The moons' own veil of silver in the air round them (nothing until the night).
-        const m = ssPhaseHG(dot(dir, u.uMoonDir), float(0.72)).mul(0.05);
+        const m = ssPhaseHG(dot(dir, u.uSkyMoonA), float(0.8)).mul(0.084);
         return u.uGlowA.mul(a).add(u.uGlowB.mul(b)).add(u.uMoonLight.mul(m)).mul(strength);
     };
 
@@ -195,10 +195,13 @@ export function createAtmosphere(u) {
         // The hot horizon band is thicker toward the suns, and thicker everywhere when the dust
         // hangs (uWeather.w: the haze), which also lays its own colour over the upper sky.
         const haze = u.uWeather.w;
-        const band = mix(0.08, 0.22, pow(towardSunA(dir), 1.5)).add(haze.mul(0.16));
+        const band = mix(0.08, 0.22, pow(clamp(towardSunA(dir), 0.0, 1.0), 1.5)).add(haze.mul(0.16));
         const upper = mix(u.uUpper, hz.mul(0.8), haze.mul(0.4));
-        const lowSky = mix(hz, upper, smoothstep(0.0, band, t));
-        const sky = mix(lowSky, mix(u.uZenith, upper, haze.mul(0.45)), smoothstep(band.mul(0.7), 0.8, pow(t, 0.85)));
+        // The last red sunlight sits below the cooler layer of air.
+        const belt = smoothstep(0.0, band, t);
+        const lowSky = mix(hz, upper, belt).add(hz.mul(vec3(0.66, 0.02, 0.22))
+            .mul(belt.mul(float(1.0).sub(belt))));
+        const sky = mix(lowSky, mix(u.uZenith, upper, haze.mul(0.45)), smoothstep(band.mul(0.62), 0.52, pow(t, 0.85)));
         // Below the horizon: the dust layer, a little darker.
         const below = hz.mul(mix(1.0, 0.8, clamp(el.negate().mul(6.0), 0.0, 1.0)));
         const base = mix(below, sky, smoothstep(-0.002, 0.004, el));

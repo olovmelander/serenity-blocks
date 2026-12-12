@@ -7,6 +7,7 @@
  *
  * URL params:
  *   quality=High|Ultra|...   content tier (default High)
+ *   reduced=1                hold the rig still and subdue the wind and events
  *   board=1                  overlay a mock gameplay board + HUD (the solo layout rules); the
  *                            post's calm zones read its rects
  *   statsHud=0               with board=1: board only, no HUD mock
@@ -37,6 +38,8 @@
  *                            followLift=<units> raises the camera to look down into the wells)
  */
 import * as THREE from 'three/webgpu';
+import { mountSoloWellPreview } from '../solo-well-preview.js';
+import { SHIFTING_SANDS_TETROMINOS } from '../../themes/shifting-sands/shifting-sands-tetrominos.js';
 import { ShiftingSandsWorld } from '../../themes/shifting-sands/shifting-sands-world.js';
 import { ShiftingSandsPost, POST_LOOK } from '../../themes/shifting-sands/shifting-sands-post.js';
 import { REST_RIG, readLayoutRects, restVerticalFov } from '../../themes/shifting-sands/shifting-sands-composition.js';
@@ -53,36 +56,6 @@ function num(params, key, fallback = 0) {
     return Number.isFinite(v) ? v : fallback;
 }
 
-/** A stand-in for the real solo layout (public/styles/main.css) with the real class names. */
-function mountBoardOverlay(withHud) {
-    const root = document.createElement('div');
-    root.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:5';
-    const board = document.createElement('div');
-    board.className = 'player-card';
-    board.dataset.player = 'solo';
-    board.style.cssText = [
-        'position:absolute', 'left:50%', 'top:50%',
-        'width:calc(min(clamp(220px, 22vw, 300px), (100vh - 250px) / 2) * 1.19)',
-        'height:calc(2 * min(clamp(220px, 22vw, 300px), (100vh - 250px) / 2) + 158px)',
-        'transform:translate(-50%, -50%)', 'background:rgba(21,26,35,0.866)',
-        'border:1px solid rgba(139,92,246,0.45)', 'border-radius:20px',
-    ].join(';');
-    root.append(board);
-    if (withHud) {
-        const hud = document.createElement('div');
-        hud.className = 'single-player-stats-bar';
-        hud.style.cssText = [
-            'position:absolute', 'top:25%', 'height:50%',
-            'left:calc(50% + min(max(300px, min(35vw, 400px)), (100vh - 200px) / 2) / 2 + 60px)',
-            'width:140px',
-            'background:rgba(14,11,26,0.8)', 'border:1px solid rgba(150,110,255,0.25)', 'border-radius:10px',
-        ].join(';');
-        root.append(hud);
-    }
-    document.body.appendChild(root);
-    return root;
-}
-
 export function create({
     scene, camera, renderer, params,
 }) {
@@ -91,6 +64,7 @@ export function create({
         fov: camera.fov, near: camera.near, far: camera.far,
     };
     const world = new ShiftingSandsWorld({ scene, quality, capture: true }).build();
+    world.setReducedMotion(params.get('reduced') === '1');
     const iconPose = params.get('icon') === '1';
     const pinKeys = ['wormAz', 'wormDist', 'wormHeading', 'wormLeap', 'wormR'];
     if (pinKeys.some((key) => params.has(key)) || iconPose) {
@@ -132,7 +106,8 @@ export function create({
         grain: false,
         falseColor: params.get('falseColor') === '1',
     }) : null;
-    const overlay = params.get('board') === '1' ? mountBoardOverlay(params.get('statsHud') !== '0') : null;
+    const overlay = params.get('board') === '1'
+        ? mountSoloWellPreview('shifting-sands', SHIFTING_SANDS_TETROMINOS, params.get('statsHud') !== '0') : null;
 
     const pointer = { x: num(params, 'px'), y: num(params, 'py') };
     const follow = params.get('follow') === '1';
@@ -188,7 +163,7 @@ export function create({
         camera.fov = iconPose ? num(params, 'iconFov', 26) : restVerticalFov(aspect);
         camera.updateProjectionMatrix();
         renderer.getDrawingBufferSize(size);
-        world.setViewport(size.y, camera);
+        world.setViewport(size.y, camera, !iconPose && !follow);
         if (follow) {
             // The world keeps the game's lens (the worm's range is what the player would see);
             // only pixel-sized content follows the tight one.
@@ -205,6 +180,8 @@ export function create({
             world.setKeepOutRects(list);
         }
     };
+    const style = overlay?.querySelector('link');
+    // The pinned event should use the measured well, even on a cold stylesheet load.
     syncViewport();
 
     const sim = (time, delta) => ({
@@ -245,6 +222,12 @@ export function create({
         pushPost(time);
     };
 
+    const styled = () => {
+        syncViewport();
+        if (params.has('t')) seekTo(num(params, 't'));
+    };
+    style?.addEventListener('load', styled, { once: true });
+
     return {
         cameraRadius: 1,
         camera(playgroundTime, cam) {
@@ -279,6 +262,7 @@ export function create({
             };
         },
         dispose() {
+            style?.removeEventListener('load', styled);
             overlay?.remove();
             post?.dispose();
             world.dispose();

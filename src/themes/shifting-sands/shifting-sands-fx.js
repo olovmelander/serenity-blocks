@@ -1,6 +1,6 @@
 /**
- * Shifting Sands — sand, glitter and dust. Four instanced systems, one draw each, all closed-form
- * in the world clock (no compute, no per-frame uploads, nothing created at event time):
+ * Shifting Sands — sand, glitter and dust. Five instanced systems, one draw each.
+ * The world clock drives the motion of the grains with no per-frame particle uploads.
  *
  *  - Worm sand: curtains of sand pouring off the breaching body (each grain is born on the body
  *    at its own spawn time and falls ballistically, so the cascade trails the moving arch); the
@@ -14,6 +14,8 @@
  *    on the CPU dune field, streaming downwind and glowing gold where they are backlit.
  *  - Dust geysers: columns of gold dust and sand (line clears), slot-pooled (a new column takes
  *    the slot with the least column left, so a clear never yanks a rising one away).
+ *  - Grain trails follow quadratic curves along the edges of the screen. Each event updates
+ *    a strip of control points in the existing buffer.
  *
  * Blending: premultiplied "over" (One, OneMinusSrcAlpha) for every system, so a grain can be
  * alpha dust and additive glow at once — rgb·a + emission, a.
@@ -41,7 +43,6 @@ import {
     normalize,
     positionGeometry,
     pow,
-    select,
     sin,
     smoothstep,
     sqrt,
@@ -62,7 +63,7 @@ const TAU = Math.PI * 2;
 /** Per-tier instance budgets (wormSand: per worm; a worm that is under the sand draws none). */
 export const FX_TIERS = Object.freeze({
     Minimal: {
-        wormSand: 0, motes: 300, spindrift: 0, blowPerSlot: 60,
+        wormSand: 350, motes: 300, spindrift: 24, blowPerSlot: 60,
     },
     Low: {
         wormSand: 600, motes: 600, spindrift: 36, blowPerSlot: 110,
@@ -71,7 +72,7 @@ export const FX_TIERS = Object.freeze({
         wormSand: 1100, motes: 1000, spindrift: 80, blowPerSlot: 170,
     },
     High: {
-        wormSand: 1800, motes: 1500, spindrift: 130, blowPerSlot: 240,
+        wormSand: 2150, motes: 1500, spindrift: 130, blowPerSlot: 240,
     },
     Ultra: {
         wormSand: 2400, motes: 2200, spindrift: 170, blowPerSlot: 300,
@@ -241,7 +242,10 @@ export function createWormSand(shared, worm, perWorm) {
     const isSurge = isKind(4);
     const isSlump = isKind(5);
     const isEjecta = isKind(1).add(isBurst);
-    const isDust = step(2.5, kind);
+    // The heavy grains fly on parabolas. Follow selected clumps with
+    // drifting fines so the jet has a continuous, translucent core.
+    const fines = isEjecta.mul(step(0.74, seed.x)).add(isCascade.mul(step(0.8, seed.x)));
+    const isDust = step(2.5, kind).add(fines);
 
     const B0 = uB0.element(slot);
     const B1 = uB1.element(slot);
@@ -285,41 +289,44 @@ export function createWormSand(shared, worm, perWorm) {
     // ── 0 · Cascade: born on the back of the body at its own spawn time, falls and drifts ──
     const lifeC = seed.y.mul(1.8).add(2.4);
     const ageC = loopAge(lifeC);
-    const sigma = seed.w.mul(0.86);
+    const sigma = seed.w.mul(seed.w).mul(0.86);
     const phiS = phiHead.sub(ageC.mul(omega)).sub(sigma.mul(span));
     const Tc = tangentAt(phiS);
     const Pn = normalize(cross(D, Y));
     const Bn = cross(Pn, Tc); // the outside of the arch
     const topDir = normalize(Bn.add(Pn.mul(seed2.x.sub(0.5).mul(2.4))));
     const taperC = mix(float(1.0), float(0.3), smoothstep(0.32, 1.0, sigma));
-    const v0C = Tc.mul(B3.z.mul(0.24)).add(topDir.mul(seed2.y.mul(7.0).add(3.0)));
+    const v0C = Tc.mul(B3.z.mul(0.33)).add(topDir.mul(seed2.y.mul(7.0).add(3.0)));
     const bornC = pathAt(phiS).add(topDir.mul(R.mul(taperC)));
     const posC = bornC.add(v0C.mul(ageC)).sub(Y.mul(ageC.mul(ageC).mul(g.mul(0.5))))
         .add(W.mul(ageC.mul(seed.x.mul(8.0).add(4.0))));
     const velC = v0C.sub(Y.mul(ageC.mul(g)));
     const aboveC = smoothstep(0.0, 0.07, phiS.sub(phiUp)).mul(smoothstep(0.0, 0.07, phiDown.sub(phiS)));
     // The body sheds most of its load just after it has risen.
-    const carried = mix(float(1.0), float(0.3), smoothstep(0.0, 1.9, phiS.sub(phiUp)));
+    const carried = mix(float(1.0), float(0.54), smoothstep(0.0, 1.9, phiS.sub(phiUp)));
     const runC = clamp(dot(posC.sub(footUp), D).div(max(dot(footDown.sub(footUp), D), 1.0)), 0.0, 1.0);
     const groundC = mix(footUp.y, footDown.y, runC);
     const aliveC = aboveC.mul(carried).mul(smoothstep(groundC.sub(3.0), groundC.add(6.0), posC.y));
     const fadeC = smoothstep(0.0, 0.3, ageC).mul(float(1.0).sub(smoothstep(lifeC.mul(0.6), lifeC, ageC)));
     // Fine grains with a few clods among them (the cube keeps the clods rare).
     const clod = seed2.w.mul(seed2.w).mul(seed2.w);
-    const sizeC = R.mul(clod.mul(0.07).add(0.022)).add(ageC.mul(0.35));
+    const sizeC = R.mul(clod.mul(0.036).add(0.018)).add(ageC.mul(0.35));
 
     // ── 1 · Spray, 2 · Burst: ballistic sand from a foot (a crown: the wide grains fly low) ──
     const lifeE = mix(seed.y.mul(1.8).add(2.4), seed.y.mul(2.6).add(3.4), isBurst);
     const ageLoopE = loopAge(lifeE);
-    const ageShotE = tHead.sub(seed.w.mul(seed.w).mul(1.25)); // the eruption tails off over ~1 s
+    const ageShotE = tHead.sub(seed.w.mul(seed.w).mul(1.65)); // several staggered waves
     const ageE = max(mix(ageLoopE, ageShotE, isBurst), 0.0);
     const liveE = mix(bornFilled(ageLoopE), shotLive(ageShotE, lifeE), isBurst);
     const ang = seed2.x.mul(TAU);
     const radial = vec3(cos(ang), 0.0, sin(ang));
     // The strike carries the worm's own momentum: its sand is thrown on ahead of the dive.
     const fwd = D.mul(mix(float(0.25), float(0.9), site));
-    const v0E = radial.mul(seed2.y.mul(44.0).add(12.0))
-        .add(Y.mul(seed2.z.mul(50.0).add(30.0).mul(float(1.0).sub(seed2.y.mul(0.45)))))
+    // Closely spaced grains leave together in fingers. A few outrun
+    // the crown, then break away under gravity and the crosswind.
+    const finger = sin(ang.mul(9.0).add(site.mul(3.3))).mul(0.5).add(0.5);
+    const v0E = radial.mul(seed2.y.mul(52.0).add(18.0))
+        .add(Y.mul(seed2.z.mul(39.0).add(43.0).add(finger.mul(52.0)).mul(float(1.0).sub(seed2.y.mul(0.46)))))
         .add(fwd.mul(seed2.w.mul(26.0).add(6.0)))
         .mul(mix(float(0.55), float(1.0), isBurst).mul(sv));
     const posE = foot.add(radial.mul(R.mul(seed2.w.mul(0.5).add(0.8)))).add(Y.mul(R.mul(0.15)))
@@ -329,16 +336,16 @@ export function createWormSand(shared, worm, perWorm) {
     const groundE = foot.y.add(dot(posE.xz.sub(foot.xz), slope));
     const aliveE = liveE.mul(smoothstep(groundE.sub(2.0), groundE.add(5.0), posE.y));
     const fadeE = smoothstep(0.0, 0.12, ageE).mul(float(1.0).sub(smoothstep(lifeE.mul(0.6), lifeE, ageE)));
-    const sizeE = R.mul(clod.mul(0.09).add(0.022)).add(ageE.mul(0.3));
+    const sizeE = R.mul(clod.mul(0.052).add(0.018)).add(ageE.mul(0.3));
 
     // ── 3 · Churn: dust boiling up around the foot while the body runs through it ──
     const lifeH = seed.y.mul(2.6).add(3.6);
     const ageH = loopAge(lifeH);
     const posH = foot
         .add(radial.mul(R.mul(seed2.y.mul(0.55).add(1.05)).add(ageH.mul(seed2.w.mul(7.0).add(4.0)).mul(sv))))
-        .add(Y.mul(R.mul(0.25).add(settle(ageH, 0.8).mul(seed2.z.mul(13.0).add(9.0)).mul(sv))))
+        .add(Y.mul(R.mul(0.25).add(settle(ageH, 0.74).mul(seed2.z.mul(31.0).add(11.0)).mul(sv))))
         .add(W.mul(ageH.mul(seed.x.mul(6.0).add(5.0))));
-    const sizeH = R.mul(ageH.div(lifeH).mul(1.2).add(0.7));
+    const sizeH = R.mul(ageH.div(lifeH).mul(1.5).add(0.98));
 
     // ── 4 · Surge: when the maw pierces, a low wall of dust races out along the sand ──
     const lifeU = seed.y.mul(2.6).add(3.8);
@@ -372,15 +379,16 @@ export function createWormSand(shared, worm, perWorm) {
     const center = pick(posC, posE, posH, posU, posL);
     // Grains never fall below a pixel and a half: far sand thins instead of flickering.
     const eyeDepth = max(cameraViewMatrix.mul(vec4(center, 1.0)).z.negate(), 1.0);
-    const sizeFloor = eyeDepth.div(uPxScale).mul(1.5).mul(float(1.0).sub(isDust));
-    const size = max(pick(sizeC, sizeE, sizeH, sizeU, sizeL), sizeFloor);
+    const sizeFloor = eyeDepth.div(uPxScale).mul(1.68).mul(float(1.0).sub(isDust));
+    const size = max(pick(sizeC, sizeE, sizeH, sizeU, sizeL), sizeFloor)
+        .add(fines.mul(R).mul(seed2.w.mul(0.56).add(0.27)));
     const life = pick(lifeC, lifeE, lifeH, lifeU, lifeL);
     const age = pick(ageC, ageE, ageH, ageU, ageL);
     const fadeDust = smoothstep(float(0.0), life.mul(0.12), age)
         .mul(float(1.0).sub(smoothstep(life.mul(0.42), life, age)));
     const alpha = pick(
-        aliveC.mul(fadeC).mul(0.5),
-        aliveE.mul(fadeE).mul(0.58),
+        aliveC.mul(fadeC).mul(0.85),
+        aliveE.mul(fadeE).mul(0.82),
         bornFilled(ageH).mul(fadeDust).mul(0.42),
         shotLive(rawU, lifeU).mul(fadeDust).mul(0.5),
         shotLive(rawL, lifeL).mul(fadeDust).mul(0.32),
@@ -393,7 +401,7 @@ export function createWormSand(shared, worm, perWorm) {
     const vel = velC.mul(isCascade).add(velE.mul(isEjecta));
     const dir2 = normalize(cameraViewMatrix.mul(vec4(vel, 0.0)).xy.add(vec2(1e-4, 0.0)));
     const q = positionGeometry.xy;
-    const stretch = mix(float(3.0), float(11.0), clamp(length(vel).div(70.0), 0.0, 1.0));
+    const stretch = mix(float(1.3), float(4.0), clamp(length(vel).div(70.0), 0.0, 1.0));
     const streak = dir2.mul(q.x.mul(stretch)).add(vec2(dir2.y.negate(), dir2.x).mul(q.y.mul(0.8)));
     material.vertexNode = billboardClip(center, mix(streak, q, isDust).mul(size).mul(step(0.001, alpha)));
 
@@ -410,7 +418,7 @@ export function createWormSand(shared, worm, perWorm) {
         // A billow is lumpy at the rim, thins and tears as it ages, and thins out toward the sand
         // it stands on (zero at the surface, so the dunes never cut it along a line).
         const body = float(1.0).sub(smoothstep(0.1, 1.0, r.mul(nz.z.mul(0.5).add(0.78))));
-        const tear = mix(float(-0.15), float(0.5), vAge);
+        const tear = mix(float(-0.1), float(0.64), vAge);
         const dens = body.mul(smoothstep(tear, tear.add(0.55), nz.x.mul(0.7).add(body.mul(0.5))));
         const seat = smoothstep(0.0, 0.45, vLift.add(st.y));
         const grain = float(1.0).sub(smoothstep(0.1, 1.0, r));
@@ -423,11 +431,16 @@ export function createWormSand(shared, worm, perWorm) {
             shared,
             albedo,
             vC,
-            mix(float(1.5), float(0.6), vDust),
-            mix(float(0.34), float(0.17), vDust),
+            mix(float(2.4), float(0.62), vDust),
+            mix(float(0.6), float(0.13), vDust),
         ).mul(mix(float(1.0), mix(float(1.3), float(0.8), dens).mul(puffShade(shared, st)), vDust));
-        const col = atmosphere.applyAerial(lit, vC, 0.6);
-        const a2 = clamp(shape.mul(vA), 0.0, 1.0);
+        // Overlapping dust should still have light and dark eddies, and the
+        // largest thrown grains briefly catch the light above the dark flank.
+        const sculpt = mix(0.51, 1.5, nz.y).mul(mix(0.7, 1.29, vSeed.z));
+        const grit = smoothstep(0.54, 0.92, vSeed.w).mul(float(1).sub(vDust));
+        const spark = vec3(1.0, 0.54, 0.16).mul(grit).mul(float(1).sub(vAge).max(0.0));
+        const col = atmosphere.applyAerial(lit.mul(mix(1, sculpt, vDust)).add(spark), vC, 0.6);
+        const a2 = clamp(shape.mul(vA).mul(float(1.0).sub(vertexStage(fines).mul(0.52))), 0.0, 1.0);
         return vec4(col.mul(a2), a2);
     })();
 
@@ -470,7 +483,7 @@ export function createWormSand(shared, worm, perWorm) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const MOTE_BOX = Object.freeze({
-    cx: 0, cz: -560, sx: 1500, sz: 1100, y0: 2, y1: 70,
+    cx: 0, cz: -560, sx: 1500, sz: 1100, y0: 3, y1: 118,
 });
 
 export function createGoldMotes(shared, count) {
@@ -478,26 +491,29 @@ export function createGoldMotes(shared, count) {
     const geometry = quadGeometry(n, 9001);
     const material = fxMaterial('shifting-sands-gold-motes');
     const {
-        uTime, uSunA, uSunB, uGoldGlow, uWindDir, uPxScale, uNight, uSunLightA, uSunLightB, uMoonDir, uMoonLight,
+        uTime, uDrift, uSunA, uSunB, uGoldGlow, uWindDir, uPxScale, uNight,
+        uSunLightA, uSunLightB, uMoonDir, uMoonLight,
     } = shared;
     const seed = attribute('aSeed', 'vec4');
 
     // Drift with the wind inside a box in front of the camera (wraps seamlessly).
     const speed = seed.w.mul(10.0).add(5.0);
     const base = vec2(seed.x.sub(0.5).mul(MOTE_BOX.sx), seed.y.sub(0.5).mul(MOTE_BOX.sz));
-    const drift = uWindDir.mul(uTime.mul(speed));
+    const drift = uWindDir.mul(uDrift.mul(speed));
     const box = vec2(MOTE_BOX.sx, MOTE_BOX.sz);
     const xz = fract(base.add(drift).div(box).add(0.5)).sub(0.5).mul(box).add(vec2(MOTE_BOX.cx, MOTE_BOX.cz));
     const swirl = vec3(
-        sin(uTime.mul(0.7).add(seed.z.mul(TAU))).mul(4.0),
-        sin(uTime.mul(0.9).add(seed.w.mul(TAU))).mul(2.5),
-        cos(uTime.mul(0.6).add(seed.x.mul(TAU))).mul(4.0),
+        sin(uDrift.mul(0.7).add(seed.z.mul(TAU))).mul(4.0),
+        sin(uDrift.mul(0.9).add(seed.w.mul(TAU))).mul(2.5),
+        cos(uDrift.mul(0.6).add(seed.x.mul(TAU))).mul(4.0),
     );
     const y = mix(float(MOTE_BOX.y0), float(MOTE_BOX.y1), pow(seed.z, 1.6));
     const center = vec3(xz.x, y, xz.y).add(swirl);
     const vp = cameraViewMatrix.mul(vec4(center, 1.0));
     const depth = max(vp.z.negate(), 1.0);
-    const px = mix(float(1.4), float(2.8), seed.w.mul(seed.w));
+    // A hair of diffraction around only the brightest, near grains.
+    const facet = smoothstep(0.92, 1.0, seed.w);
+    const px = seed.w.mul(0.6).add(1.28).add(facet.mul(4.0));
     const size = max(px.mul(depth).div(uPxScale), float(0.25));
     // Edge fades so the wrap never pops.
     const fx = abs(fract(base.add(drift).div(box).add(0.5)).sub(0.5)).mul(2.0);
@@ -519,13 +535,17 @@ export function createGoldMotes(shared, count) {
         const glintA = pow(clamp(dot(vdir, uSunA), 0.0, 1.0), 10.0).mul(5.0).mul(upA);
         const glintB = pow(clamp(dot(vdir, uSunB), 0.0, 1.0), 14.0).mul(3.0).mul(upB);
         const glintM = pow(clamp(dot(vdir, uMoonDir), 0.0, 1.0), 5.0).mul(uMoonLight.b.mul(1.4));
-        const tw = sin(uTime.mul(vSeed.w.mul(5.0).add(2.0)).add(vSeed.x.mul(TAU))).mul(0.5).add(0.5);
-        const core = exp(r.mul(r).mul(-6.0));
+        const tw = sin(uTime.mul(vSeed.w.mul(2.0).add(1.0)).add(vSeed.x.mul(TAU))).mul(0.5).add(0.5);
+        const point = vertexStage(facet);
+        const star = exp(abs(st.x).mul(-32.0)).add(exp(abs(st.y).mul(-48.0)))
+            .mul(float(1.0).sub(smoothstep(0.04, 0.94, r)));
+        const core = exp(r.mul(r).mul(point.mul(-35).sub(8.0))).add(star.mul(point).mul(tw.mul(0.8)));
         const blue = smoothstep(0.82, 1.0, vSeed.y).mul(uNight.mul(0.5).add(uGoldGlow.mul(0.25)));
         const gold = mix(vec3(1.0, 0.52, 0.16), vec3(0.35, 0.62, 1.0), clamp(blue, 0.0, 1.0));
         const light = gold.mul(float(0.16).mul(max(upA, 0.35)).add(glintA).add(glintB))
             .add(vec3(0.62, 0.74, 1.0).mul(glintM));
-        const intensity = tw.mul(0.7).add(0.3).mul(float(1.0).add(uGoldGlow.mul(1.6))).mul(vEdge);
+        const intensity = tw.mul(tw).mul(0.64).add(0.09).mul(float(1.0).add(uGoldGlow.mul(1.3)))
+            .mul(vEdge);
         return vec4(light.mul(core).mul(intensity), 0.0);
     })();
 
@@ -572,7 +592,10 @@ export function findCrestPoints(field, count, seed = 5150) {
             z += wz * dp * DUNE.lambda;
         }
         field.sample(x, z, s);
-        if (s.amp < 16) continue;
+        if (s.amp < 11 || d < 110) continue;
+        // Nearby rays often converge on the very same brink. Leave room
+        // downwind so a bank keeps some gaps between veils.
+        if (out.some((v) => (v.x - x) ** 2 + (v.z - z) ** 2 < 15 ** 2)) continue;
         out.push({
             x, y: s.h, z, amp: s.amp,
         });
@@ -600,19 +623,22 @@ export function createSpindrift(shared, field, count) {
     const seed = attribute('aSeed', 'vec4');
     const crest = attribute('aCrest', 'vec4');
 
-    const W = normalize(vec3(uWindDir.x, -0.08, uWindDir.y));
-    const C = crest.xyz.add(vec3(0.0, 0.6, 0.0));
+    const W = normalize(vec3(uWindDir.x, 0.024, uWindDir.y));
+    const C = crest.xyz;
     // A storm tears longer veils off the crests: the crests smoke.
-    const len = seed.x.mul(80.0).add(46.0).mul(crest.w.div(30.0).add(0.4)).mul(uHeat.z.mul(1.1).add(1.0));
-    const hgt = seed.y.mul(8.0).add(4.5).mul(crest.w.div(30.0).add(0.5)).mul(uHeat.z.mul(0.5).add(1.0));
+    const len = seed.x.mul(44.0).add(26.0).mul(crest.w.div(30.0).add(0.4)).mul(uHeat.z.mul(1.1).add(1.0));
+    const hgt = seed.y.mul(3.8).add(2.7).mul(crest.w.div(30.0).add(0.5)).mul(uHeat.z.mul(0.5).add(1.0));
     const toCam = normalize(cameraPosition.sub(C));
-    // Axial billboard: long axis along the wind, the sheet turned to face the camera.
-    const side = normalize(cross(W, toCam));
-    const sideUp = side.mul(select(side.y.lessThan(0.0), float(-1.0), float(1.0)));
-    const q = positionGeometry.xy.add(vec2(0.5, 0.5)); // x: 0 root → 1 tip, y: 0 → 1
-    // The veil lifts off the brink and droops downwind.
-    const tipDrop = q.x.mul(q.x).mul(len.mul(0.1));
-    const worldPos = C.add(W.mul(q.x.mul(len))).add(sideUp.mul(q.y.sub(0.25).mul(hgt))).sub(vec3(0.0, tipDrop, 0.0));
+    // Flatten the veils along the brink wherever the wind aims straight at the
+    // eye. An end-on axial billboard would look like a detached puff there.
+    const across = normalize(cross(vec3(0, 1, 0), toCam));
+    const alignment = dot(across, W);
+    // Sweep these sheets consistently across a crest. Either sign of an
+    // almost edge-on wind would make neighbouring sheets cross one another.
+    const spread = float(1).sub(smoothstep(0.0, 0.62, abs(alignment))).mul(-0.22);
+    const q = positionGeometry.xy.add(vec2(0.5, 0.5));
+    const worldPos = C.add(W.add(across.mul(spread)).mul(q.x.mul(len)))
+        .add(vec3(0.0, q.y.sub(0.32).mul(hgt).sub(q.x.mul(len).mul(0.035)), 0.0));
     material.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(worldPos, 1.0)));
 
     material.colorNode = Fn(() => {
@@ -620,25 +646,34 @@ export function createSpindrift(shared, field, count) {
         const vSeed = vertexStage(seed);
         const vP = vertexStage(worldPos);
         const vLen = vertexStage(len);
+        const facing = vertexStage(smoothstep(0.06, 0.4, abs(alignment.add(spread))));
         // The phase the world integrates (speed · dt): a gust quickens the streaks, never jumps them.
         const flow = uFlow.y;
         const n1 = ssTexNoise(noiseTex, vec2(
-            st.x.mul(vLen.mul(0.06)).sub(flow.mul(1.6)),
-            st.y.mul(5.0).add(vSeed.z.mul(50.0)),
+            st.x.mul(vLen.mul(0.035)).sub(flow.mul(1.6)),
+            st.y.mul(4.0).add(vSeed.z.mul(50.0)),
         ));
         const n2 = ssTexNoise(noiseTex, vec2(
-            st.x.mul(vLen.mul(0.15)).sub(flow.mul(3.1)),
-            st.y.mul(11.0).add(vSeed.w.mul(30.0)),
+            st.x.mul(vLen.mul(0.085)).sub(flow.mul(3.1)),
+            st.y.mul(16.0).add(vSeed.w.mul(30.0)).add(n1.y.mul(1.25)),
         ));
         // (when it blows the veils fill out: more of each is sand)
-        const thin = uHeat.z.mul(-0.16).add(0.42);
+        const thin = uHeat.z.mul(-0.1).add(0.34);
         const streaks = smoothstep(thin, thin.add(0.43), n1.x.mul(0.6).add(n2.y.mul(0.4)));
-        const root = smoothstep(0.0, 0.12, st.x).mul(float(1.0).sub(smoothstep(0.45, 1.0, st.x)));
-        const vert = float(1.0).sub(smoothstep(0.0, 1.0, st.y)).mul(smoothstep(0.0, 0.08, st.y).mul(0.5).add(0.5));
+        const root = smoothstep(0.0, 0.043, st.x).mul(float(1.0).sub(smoothstep(0.45, 1.0, st.x)));
+        // Arch toward the sun off the lip, then settle back down. This
+        // belongs in the fragment since the veil has only four corners.
+        const arc = st.x.mul(float(1).sub(st.x));
+        const rise = st.y.sub(arc.mul(0.88)).sub(0.24).add(n2.x.sub(0.5).mul(0.06));
+        const vert = exp(rise.mul(rise).mul(-18.0)).mul(smoothstep(0.0, 0.22, st.y))
+            .mul(float(1.0).sub(smoothstep(0.8, 1.0, st.y)));
         const gust = sin(uTime.mul(0.37).add(vSeed.x.mul(TAU))).mul(0.5).add(0.5);
         const strength = clamp(uWind.mul(0.7).add(uGust.mul(1.2)).mul(gust.mul(0.6).add(0.4)), 0.0, 1.5);
-        const a = clamp(streaks.mul(root).mul(vert).mul(strength.add(0.25)).mul(0.95), 0.0, 1.0);
-        const col = atmosphere.applyAerial(dustRadiance(shared, vec3(0.78, 0.48, 0.25), vP, 1.7, 0.05), vP, 0.9);
+        const a = clamp(streaks.mul(0.83).add(0.17).mul(root).mul(vert)
+            .mul(strength.add(0.21))
+            .mul(facing)
+            .mul(0.26), 0.0, 0.28);
+        const col = atmosphere.applyAerial(dustRadiance(shared, vec3(0.85, 0.64, 0.49), vP, 0.85, 0.16), vP, 0.9);
         return vec4(col.mul(a), a);
     })();
 
@@ -693,10 +728,18 @@ export function createDustGeysers(shared, perSlot) {
     // A hard jet that mushrooms: a narrow fast column of sand, its dust slower and wider,
     // drag-damped, falling back in a crown.
     const ang = seed.x.mul(TAU);
-    const spread = pow(seed.z, 1.6);
-    const lateral = mix(spread.mul(34.0).add(3.0), spread.mul(52.0).add(8.0), isDust);
+    // Avoid correlating the launch time with the cone angle. Early grains outline
+    // the whole fan and slow dust fills the gaps. A herald bursts lower and wider.
+    const spread = fract(seed.w.mul(73.7).add(seed.x.mul(4.1)));
+    const herald = smoothstep(1.35, 2.45, strength);
+    const lateral = mix(spread.mul(102.0).add(9.0), spread.mul(122.0).add(12.0), isDust)
+        .mul(herald.mul(0.65).add(1.0));
+    const fingers = sin(ang.mul(7).add(slot.mul(2.4))).mul(0.25).add(0.95);
     const lift = mix(seed.y.mul(190.0).add(120.0), seed.y.mul(110.0).add(55.0), isDust)
-        .mul(float(1.0).sub(spread.mul(0.55))).mul(float(1.0).sub(late.div(GEYSER_FEED).mul(0.35)));
+        .mul(fingers)
+        .mul(herald.mul(-0.49).add(1.0))
+        .mul(float(1.0).sub(spread.mul(0.45)))
+        .mul(float(1.0).sub(late.div(GEYSER_FEED).mul(0.35)));
     const v0 = vec3(cos(ang).mul(lateral), lift, sin(ang).mul(lateral))
         .mul(strength.mul(0.35).add(0.65));
     const kd = mix(float(0.75), float(1.05), isDust);
@@ -712,12 +755,12 @@ export function createDustGeysers(shared, perSlot) {
     // Grains: fine streaks along their flight, never under a pixel and a half. Billows: they swell.
     const eyeDepth = max(cameraViewMatrix.mul(vec4(center, 1.0)).z.negate(), 1.0);
     const grainSize = max(seed.x.mul(1.3).add(0.7), eyeDepth.div(uPxScale).mul(1.5));
-    const dustSize = float(5.0).add(tAge.mul(15.0)).mul(seed.z.mul(0.8).add(0.6))
+    const dustSize = float(17.0).add(tAge.mul(29.0)).mul(seed.z.mul(0.8).add(0.6))
         .mul(max(strength, 1.0).mul(0.45).add(0.55));
     const size = mix(grainSize, dustSize, isDust).mul(live);
     const dir2 = normalize(cameraViewMatrix.mul(vec4(vel, 0.0)).xy.add(vec2(1e-4, 0.0)));
     const q = positionGeometry.xy;
-    const stretch = mix(float(2.5), float(9.0), clamp(length(vel).div(120.0), 0.0, 1.0));
+    const stretch = mix(float(1.7), float(5.0), clamp(length(vel).div(120.0), 0.0, 1.0));
     const streak = dir2.mul(q.x.mul(stretch)).add(vec2(dir2.y.negate(), dir2.x).mul(q.y.mul(0.8)));
     material.vertexNode = billboardClip(center, mix(streak, q, isDust).mul(size));
 
@@ -731,13 +774,13 @@ export function createDustGeysers(shared, perSlot) {
         const vDust = vertexStage(isDust);
         const nz = ssTexNoise(noiseTex, st.mul(2.5).add(vSeed.xy.mul(41.0)).add(vec2(0.0, vAge.mul(-0.5))));
         // A billow is lumpy and tears as it ages; a grain is a soft dash.
-        const tear = mix(float(-0.1), float(0.45), vAge.div(vLife));
-        const billow = float(1.0).sub(smoothstep(0.15, 1.0, r.mul(nz.z.mul(0.45).add(0.8))))
-            .mul(smoothstep(tear, tear.add(0.5), nz.x.mul(0.75).add(0.25)));
+        const tear = mix(float(0.19), float(0.53), vAge.div(vLife));
+        const billow = float(1.0).sub(smoothstep(0.15, 1.0, r.mul(nz.z.mul(0.64).add(0.73))))
+            .mul(smoothstep(tear, tear.add(0.42), nz.x.mul(0.79).add(0.12)));
         const grain = float(1.0).sub(smoothstep(0.1, 1.0, r));
         const shape = mix(grain, billow, vDust);
         const fade = smoothstep(0.0, 0.08, vAge).mul(float(1.0).sub(smoothstep(vLife.mul(0.4), vLife, vAge)));
-        const a = clamp(shape.mul(fade).mul(mix(float(0.62), float(0.34), vDust)), 0.0, 1.0);
+        const a = clamp(shape.mul(fade).mul(mix(float(0.84), float(0.34), vDust)), 0.0, 1.0);
         const lit = dustRadiance(
             shared,
             mix(vec3(0.74, 0.46, 0.24), vec3(0.66, 0.42, 0.24), vDust),
@@ -745,10 +788,12 @@ export function createDustGeysers(shared, perSlot) {
             mix(float(1.6), float(1.0), vDust),
             mix(float(0.3), float(0.12), vDust),
         ).mul(mix(float(1.0), puffShade(shared, st), vDust));
-        const dust = atmosphere.applyAerial(lit, vC, 0.7);
+        // Lit edges of eddies survive the overlap of translucent puffs.
+        const eddy = nz.w.mul(0.93).add(0.42).mul(mix(1.47, 0.73, billow));
+        const dust = atmosphere.applyAerial(lit.mul(mix(1, eddy, vDust)), vC, 0.7);
         // Hot gold in the first moments (the sand comes up out of the dark still warm with the
         // day), cooling to ember: in the grains most of all.
-        const heat = exp(vAge.mul(-2.4)).mul(mix(float(1.5), float(1.0), vDust));
+        const heat = exp(vAge.mul(mix(-0.96, -2.35, vDust))).mul(mix(1.96, 0.41, vDust));
         const glow = mix(vec3(1.0, 0.42, 0.1), vec3(1.0, 0.72, 0.36), exp(vAge.mul(-4.0)))
             .mul(heat).mul(shape.mul(fade));
         return vec4(dust.mul(a).add(glow.mul(0.6)), a);
@@ -766,6 +811,191 @@ export function createDustGeysers(shared, perSlot) {
         },
         uBlows,
         uBlowPow,
+        dispose() {
+            geometry.dispose();
+            material.dispose();
+        },
+    };
+}
+
+/**
+ * A small fixed pool of windborne grains at the edge of the frame. Each reaction writes only
+ * its own strip of control points, once. The GPU follows the curve and its tangent in real
+ * time, including on a seek. Coordinates run from the outer edge towards the well, y up.
+ */
+const TRAIL_SLOTS = 5;
+
+export function createGrainTrails(shared, perSlot) {
+    const n = perSlot * TRAIL_SLOTS;
+    const attr = () => new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    const path = attr();
+    const end = attr();
+    const style = attr();
+    const geometry = quadGeometry(n, 826, { aPath: path, aEnd: end, aStyle: style });
+    const material = fxMaterial('shifting-sands-grain-trails');
+    material.depthTest = false;
+    const p = attribute('aPath', 'vec4');
+    const e = attribute('aEnd', 'vec4');
+    const f = attribute('aStyle', 'vec4');
+    const t = clamp(shared.uTime.sub(e.z).mul(e.w), 0.0, 1.0);
+    const a = mix(p.xy, p.zw, t);
+    const b = mix(p.zw, e.xy, t);
+    const xy = mix(a, b, t);
+    const aspect = cameraProjectionMatrix.element(1).y.div(cameraProjectionMatrix.element(0).x);
+    const screen = vec2(aspect, 1.0);
+    const velocity = b.sub(a).mul(screen);
+    const dir = normalize(velocity.add(vec2(0.00001, 0.0)));
+    const q = positionGeometry.xy;
+    const live = smoothstep(0.0, 0.12, t).mul(float(1).sub(smoothstep(0.55, 1.0, t)));
+    const size = f.y.mul(live).mul(0.00155);
+    const extent = f.z.mul(clamp(length(velocity).mul(6.0), 0.0, 1.0)).add(1.0);
+    const offset = dir.mul(q.x.mul(extent)).add(vec2(dir.y.negate(), dir.x).mul(q.y));
+    material.vertexNode = vec4(xy.add(offset.mul(size).div(screen)).mul(2.0).sub(1.0), 0.1, 1.0);
+    const cool = mix(vec3(2.7, 0.77, 0.14), vec3(3.2, 2.45, 1.12), clamp(f.x, 0, 1));
+    const tint = mix(cool, vec3(0.41, 1.85, 3.2), clamp(f.x.sub(1.0), 0, 1));
+    material.colorNode = Fn(() => {
+        const st = uv().mul(2).sub(1);
+        const head = smoothstep(-1, 0.68, st.x).mul(float(1).sub(smoothstep(0.68, 1, st.x)));
+        const line = float(1).sub(smoothstep(0, 1, abs(st.y)));
+        return vec4(vertexStage(tint.mul(f.w).mul(live)).mul(head.mul(line)), 0.0);
+    })();
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = material.name;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 49;
+    const until = new Float64Array(TRAIL_SLOTS);
+    let turn = 0;
+    geometry.instanceCount = 1;
+
+    function emit(kind, now, gain, quiet) {
+        let slot = 0;
+        for (let j = 1; j < TRAIL_SLOTS && until[slot] > now; j++) {
+            if (until[j] < until[slot]) slot = j;
+        }
+        const first = perSlot * slot;
+        const rand = mulberry32(7021 + 137 * turn++);
+        let density = 1;
+        if (kind === 'hard') density = 0.39;
+        if (kind === 'combo') density = 0.64;
+        const count = Math.floor(perSlot * (quiet ? 0.32 : 1) * density);
+        until[slot] = now;
+        for (let j = 0; j < count; j++) {
+            const i = first + j;
+            const right = j % 2;
+            const r = rand();
+            const u = rand();
+            const v = rand();
+            let x;
+            let y;
+            let cx;
+            let cy;
+            let ex;
+            let ey;
+            let delay = 0;
+            let life = 1;
+            let hue = rand();
+            let tail = 1 + 4 * rand() ** 3;
+            if (kind === 'hard') {
+                // A short, low fan kicks out of the feet of the well.
+                x = 0.36 - u * 0.05;
+                y = 0.085;
+                cx = x - 0.14 * r;
+                cy = 0.16 + v * 0.29;
+                ex = x - 0.29 * r;
+                ey = 0.025;
+                life = 0.42 + v * 0.32;
+                delay = rand() * 0.085;
+            } else if (kind === 'single') {
+                // A crosswind rakes the slip faces in a shallow wave.
+                x = right ? 0.48 - 0.31 * r : -0.07 + 0.29 * r;
+                y = 0.15 + u * 0.23;
+                cx = x + (right ? -0.12 : 0.12);
+                cy = y + 0.1 + v * 0.12;
+                ex = x + (right ? -0.28 : 0.28);
+                ey = y + 0.08;
+                delay = u * 0.46;
+                life = 0.64 + rand() * 0.53;
+                tail *= 1.7;
+            } else if (kind === 'combo') {
+                // Successive waves curl higher and cool from honey to aquamarine.
+                x = 0.3 + 0.05 * v;
+                y = 0.08 + 0.06 * r;
+                cx = 0.03 + r * 0.11;
+                cy = 0.19 + u * 0.08;
+                ex = 0.36 - u * 0.07;
+                ey = 0.37 + 0.44 * gain + 0.11 * v;
+                delay = r * 0.72;
+                life = 1.04 + u * 0.33;
+                hue = 0.55 + gain * 0.9 + rand() * 0.6;
+            } else if (kind === 'triple') {
+                // Three flights out of the sand, splitting into a sheaf at the apex.
+                const sheaf = (Math.floor(j / 2) % 3) - 1;
+                x = 0.18 + u * 0.03;
+                y = 0.52;
+                cx = x + 0.085 * sheaf;
+                cy = 1.06 + v * 0.24 - Math.abs(sheaf) * 0.2;
+                ex = 0.18 + 0.16 * sheaf + (r - 0.5) * 0.21;
+                ey = 0.45;
+                delay = u * 0.53 + (sheaf + 1) * 0.16;
+                life = 1.42 + r * 0.6;
+            } else if (kind === 'echo') {
+                const second = j % 4 >= 2;
+                x = 0.39;
+                y = 0.16 + v * 0.055;
+                cx = 0.16 + r * 0.12;
+                cy = 0.63 - r * 0.11;
+                ex = -0.06;
+                ey = 0.2 + u * 0.18;
+                delay = 0.25 * u + (second ? 0.32 : 0);
+                life = 1.15;
+                hue = second ? 0.85 : 2;
+                tail *= 1.8;
+            } else {
+                // Perfect clear. A double rain of long, glancing stars over the far breaches.
+                ex = 0.4 * r;
+                ey = 0.39 + 0.17 * u;
+                cx = ex - 0.095;
+                cy = 0.84;
+                x = ex - 0.23;
+                y = 1.05 + 0.1 * v;
+                delay = 0.2 + 5.1 * rand();
+                life = 1.2 + 2.7 * u;
+                tail = 1 + 23 * v ** 4;
+                hue = 0.76 + 1.12 * rand() ** 3;
+            }
+            const sense = right ? -1 : 1;
+            const travel = quiet ? 0.33 : 1;
+            const ax = right + sense * x;
+            path.setXYZW(i, ax, y, ax + sense * (cx - x) * travel, y + (cy - y) * travel);
+            end.setXYZW(i, ax + sense * (ex - x) * travel, y + (ey - y) * travel, now + delay, 1 / life);
+            style.setXYZW(i, hue, 1.24 + rand() * 1.76, tail * travel, (0.32 + rand() * 0.72) * gain);
+            until[slot] = Math.max(until[slot], now + delay + life);
+        }
+        // A shorter burst can replace a longer one without inheriting any of its grains.
+        style.array.fill(0, (first + count) * 4, (first + perSlot) * 4);
+        for (const data of [path, end, style]) {
+            data.addUpdateRange(first * 4, perSlot * 4);
+            data.needsUpdate = true;
+        }
+    }
+
+    return {
+        mesh,
+        emit,
+        update(now) {
+            let slots = TRAIL_SLOTS;
+            while (slots && until[slots - 1] <= now) slots--;
+            geometry.instanceCount = Math.max(1, slots * perSlot);
+        },
+        reset() {
+            turn = 0;
+            until.fill(0);
+            style.array.fill(0);
+            style.clearUpdateRanges();
+            style.addUpdateRange(0, style.array.length);
+            style.needsUpdate = true;
+            geometry.instanceCount = 1;
+        },
         dispose() {
             geometry.dispose();
             material.dispose();

@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import {
+    describe, expect, it, vi,
+} from 'vitest';
 import * as THREE from 'three/webgpu';
+import { eventBus, EVENTS } from '../../src/events/event-bus.js';
+import ShiftingSandsTheme from '../../src/themes/shifting-sands/shifting-sands-theme.js';
 import {
     MOONS,
     REST_RIG,
@@ -141,6 +145,62 @@ describe('shifting sands composition', () => {
         expect(r.cards[0].y1).toBeCloseTo(920 / 1080, 6);
         expect(r.hud.x0).toBeCloseTo(1240 / 1920, 6);
         expect(readLayoutRects({ querySelectorAll: () => [hidden], querySelector: () => null }, win)).toBeNull();
+    });
+
+    it('reserves the score and tower around the Infinity well without counting either as a player', () => {
+        const panel = (left, top, width, height) => ({
+            getBoundingClientRect: () => ({
+                left, top, width, height, right: left + width, bottom: top + height,
+            }),
+        });
+        const panels = {
+            'infinity-hud': panel(250, 190, 170, 570),
+            'infinity-minimap': panel(690, 200, 60, 680),
+        };
+        const doc = {
+            querySelectorAll: () => [panel(445, 190, 220, 690)],
+            querySelector: () => panel(800, 200, 0, 0),
+            getElementById: (id) => panels[id],
+        };
+        const r = readLayoutRects(doc, { innerWidth: 1000, innerHeight: 1000 });
+        expect(r.cardCount).toBe(1);
+        expect(r.hud).toEqual({
+            x0: 0.25, y0: 0.19, x1: 0.75, y1: 0.88,
+        });
+    });
+
+    it('retries a late board reveal on the first lock without polling on subsequent locks', () => {
+        const cards = [];
+        const querySelectorAll = vi.fn(() => cards);
+        const theme = new ShiftingSandsTheme();
+        const win = Object.assign(new EventTarget(), { innerWidth: 1200, innerHeight: 800 });
+        vi.stubGlobal('window', win);
+        vi.stubGlobal('document', { querySelectorAll, querySelector: () => null });
+        try {
+            theme.isActive = true;
+            theme.setupEvents();
+            theme.scheduleLayoutReads();
+            theme.layoutClock = 5;
+            theme.processLayoutReads();
+            expect(theme.layout.live).toBe(false);
+            const card = {
+                getBoundingClientRect: () => ({
+                    left: 80, right: 320, top: 100, bottom: 700, width: 240, height: 600,
+                }),
+            };
+            cards.push(card);
+            eventBus.emit(EVENTS.PIECE_LOCK, { player: 1 });
+            expect(querySelectorAll).toHaveBeenCalledTimes(1);
+            theme.processLayoutReads();
+            expect(theme.layout.applied.cardCount).toBe(1);
+            eventBus.emit(EVENTS.PIECE_LOCK, { player: 1 });
+            theme.processLayoutReads();
+            expect(querySelectorAll).toHaveBeenCalledTimes(2);
+        } finally {
+            theme.clearEventUnsubscribers();
+            theme.clearTrackedResources();
+            vi.unstubAllGlobals();
+        }
     });
 
     it('treats sub-threshold layout jitter as unchanged', () => {

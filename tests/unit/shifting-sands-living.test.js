@@ -294,6 +294,166 @@ describe('shifting sands events: an effect of its own for each', () => {
     };
     const liveGeysers = (world) => world.blows.uBlows.array.filter((v) => v.w > 9).length;
 
+    it('frames both pairs of discs above a tall well without moving the lights on the ground', () => {
+        const { world, camera } = quiet();
+        const s = world.shared;
+        const sunlight = s.uSunA.value.clone();
+        camera.aspect = 390 / 844;
+        camera.updateProjectionMatrix();
+        world.setViewport(844, camera);
+        world.updateCamera(camera, { time: 10 });
+        for (const dir of [s.uSkyA, s.uSkyB, s.uSkyMoonA, s.uSkyMoonB]) {
+            const ndc = dir.value.clone().multiplyScalar(5000).add(camera.position).project(camera);
+            expect(Math.abs(ndc.x)).toBeLessThan(0.94);
+            expect(ndc.y).toBeGreaterThan(0.65);
+            expect(ndc.y).toBeLessThan(0.94);
+        }
+        expect(s.uSunA.value).toEqual(sunlight);
+        camera.aspect = 16 / 9;
+        world.setViewport(720, camera);
+        expect(s.uSkyA.value).toEqual(sunlight);
+        world.dispose();
+    });
+
+    it('uses the horizon above a low ledger and keeps both geysers within the lens', () => {
+        const { world } = quiet();
+        world.setKeepOutRects([
+            {
+                x0: 0.39, x1: 0.61, y0: 0.08, y1: 0.92,
+            },
+            {
+                x0: 0.64, x1: 0.82, y0: 0.59, y1: 0.92,
+            },
+        ]);
+        expect(world.director.view.bands).toHaveLength(1);
+        world.onLineClear(2);
+        const sites = world.blows.uBlows.array.filter((v) => v.w > 9);
+        expect(sites).toHaveLength(2);
+        expect(sites[0].x * sites[1].x).toBeLessThan(0);
+        for (const site of sites) {
+            const az = Math.abs(azOf(site.x, site.z));
+            expect(az).toBeLessThan(world.viewHalfAz);
+            expect(az).toBeGreaterThan(world.director.view.bands[0][1]);
+        }
+        world.dispose();
+    });
+
+    it('frames the opening sky above four nameplates and keeps the breach between cards', () => {
+        const { world, camera } = quiet();
+        camera.aspect = 1440 / 900;
+        camera.updateProjectionMatrix();
+        world.setViewport(900, camera);
+        world.updateCamera(camera, { time: 10 });
+        const s = world.shared;
+        const sunlight = s.uSunA.value.clone();
+        const initialDisc = s.uSkyA.value.clone();
+        const cards = [0.039, 0.276, 0.513, 0.75].map((x0) => ({
+            x0, x1: x0 + 0.212, y0: 0.14, y1: 0.92,
+        }));
+        world.setKeepOutRects(cards);
+        for (const dir of [s.uSkyA, s.uSkyB, s.uSkyMoonA, s.uSkyMoonB]) {
+            const ndc = dir.value.clone().multiplyScalar(5000).add(camera.position).project(camera);
+            expect(ndc.y).toBeGreaterThan(1 - cards[0].y0 * 2);
+            expect(ndc.y).toBeLessThan(0.96);
+        }
+        expect(world.director.freeZones()).toHaveLength(5);
+        expect(s.uSunA.value).toEqual(sunlight);
+        world.onLineClear(4);
+        const br = world.director.summoned;
+        for (const p of [br.up, br.down]) {
+            const az = azOf(p.x, p.z);
+            expect(world.director.view.bands.some(([lo, hi]) => az > lo && az < hi)).toBe(false);
+        }
+        world.setKeepOutRects([]);
+        expect(s.uSkyA.value).toEqual(initialDisc);
+        world.dispose();
+    });
+
+    it('sends a breach along the narrow gap beside a phone well', () => {
+        const { world, camera } = quiet();
+        camera.aspect = 390 / 844;
+        world.setViewport(844, camera);
+        world.setKeepOutRects([{
+            x0: 0.15, x1: 0.85, y0: 0.23, y1: 0.9,
+        }]);
+        const { director } = world;
+        const [board] = director.view.bands;
+        expect(director.freeZones()).toHaveLength(2);
+        world.onLineClear(4);
+        const br = director.summoned;
+        for (const p of [br.up, br.down]) {
+            const az = azOf(p.x, p.z);
+            expect(Math.abs(az)).toBeLessThan(world.viewHalfAz);
+            expect(az < board[0] || az > board[1]).toBe(true);
+        }
+        expect(director.hiddenFraction(br)).toBeLessThan(0.1);
+        world.dispose();
+    });
+
+    it('keeps the storm clock continuous on a level reached late in a session', () => {
+        const { world } = quiet();
+        const start = 2800;
+        world.seek(start);
+        world.onLevelUp(12);
+        let last = 0;
+        let jump = 0;
+        for (let i = 0; i <= FRONT_RUN.seconds * 60; i++) {
+            world.applyAir(start + i / 60);
+            const glow = world.shared.uWall.value.z;
+            jump = Math.max(jump, Math.abs(glow - last));
+            last = glow;
+        }
+        expect(jump).toBeLessThan(0.2);
+        world.dispose();
+    });
+
+    it('separates the flights, keeps a fixed pool and honours motion and reaction settings', () => {
+        const { world, camera } = quiet();
+        const { geometry } = world.trails.mesh;
+        const paths = geometry.getAttribute('aPath');
+        const styles = geometry.getAttribute('aStyle');
+        const active = () => styles.array.filter((v, i) => i % 4 === 3 && v > 0).length;
+        world.onHardDrop();
+        world.onPieceLock({ ring: false });
+        world.onCombo(4, { react: false });
+        world.onLineClear(3, { react: false });
+        world.onBackToBack({ react: false });
+        world.onPerfectClear({ react: false });
+        expect(active()).toBe(0);
+        const flights = [
+            () => { world.onHardDrop(); world.onPieceLock(); },
+            () => world.onCombo(4),
+            () => world.onLineClear(1),
+            () => world.onLineClear(3),
+            () => world.onBackToBack(),
+            () => world.onPerfectClear(),
+        ];
+        const shapes = new Set();
+        for (const fly of flights) {
+            world.seek(10);
+            fly();
+            advance(world, camera, 10.3);
+            expect(active()).toBeGreaterThan(0);
+            shapes.add(paths.array.slice(0, 4).join());
+        }
+        expect(shapes.size).toBe(flights.length);
+        const full = active();
+        expect(world.shared.uCrown.value).toBeGreaterThan(0);
+        world.seek(10);
+        expect(active()).toBe(0);
+        expect(liveGeysers(world)).toBe(0);
+        world.setReducedMotion(true);
+        world.onPerfectClear();
+        expect(active()).toBeLessThan(full);
+        for (let i = 0; i < 40; i++) world.onCombo(3);
+        advance(world, camera, 10.9);
+        expect(geometry.instanceCount).toBeLessThanOrEqual(paths.count);
+        expect(geometry.getAttribute('aPath')).toBe(paths);
+        advance(world, camera, 20, 0.1);
+        expect(geometry.instanceCount).toBe(1);
+        world.dispose();
+    });
+
     it('answers one line with a gust front that crosses the erg downwind, and no geyser', () => {
         const { world, camera } = quiet();
         world.onLineClear(1);

@@ -50,7 +50,7 @@ import {
     WORM_SLOTS, WORM_TIERS, WormDirector, createWorm,
 } from './shifting-sands-worm.js';
 import {
-    BLOW_SLOTS, FX_TIERS, createDustGeysers, createGoldMotes, createSpindrift, createWormSand,
+    BLOW_SLOTS, FX_TIERS, createDustGeysers, createGoldMotes, createGrainTrails, createSpindrift, createWormSand,
 } from './shifting-sands-fx.js';
 import {
     DEVIL_WALKS, GUST_FRONTS, METEORS, WALL, WEATHERS, WEATHER_HOLD, WEATHER_SECONDS, happeningIndex,
@@ -63,11 +63,12 @@ import {
 } from '../shared/mood-clock.js';
 
 const DEG = Math.PI / 180;
+const FX_LAYERS = ['wormSand', 'motes', 'spindrift', 'blows', 'devils', 'trails'];
 
 /** Content budgets per quality tier. */
 export const WORLD_TIERS = Object.freeze({
     Minimal: {
-        clouds: false, stars: false, rockDetail: 0.5, fineClouds: false,
+        clouds: true, stars: false, rockDetail: 0.5, fineClouds: false,
     },
     Low: {
         clouds: true, stars: false, rockDetail: 0.65, fineClouds: false,
@@ -100,16 +101,6 @@ export const duskWalk = (time) => moodDrift(time, DUSK_WALK.seconds, DUSK_WALK.h
 
 /** Where the drum stands: on the sand just beyond the foot of the board. */
 const DRUM = Object.freeze({ x: 0, z: -150 });
-
-/** Geyser sites, alternating between the side zones. */
-const BLOW_SITES = Object.freeze([
-    { az: -27, dist: 1050 },
-    { az: 22, dist: 1250 },
-    { az: -38, dist: 1500 },
-    { az: 43, dist: 1100 },
-    { az: -30, dist: 1900 },
-    { az: 37, dist: 1700 },
-]);
 
 /** A level calls the front across the whole horizon: seconds it takes, and how tall it stands then. */
 export const FRONT_RUN = Object.freeze({
@@ -158,13 +149,13 @@ const TRACKED_PLAYERS = 4;
  */
 export const DEVILS = Object.freeze({
     twist: Object.freeze({
-        height: 210, radius: 8.5, life: 9.5, speed: 30, dist: [900, 1250],
+        height: 252, radius: 16.5, life: 9.5, speed: 30, dist: [900, 1250],
     }),
     spin: Object.freeze({
-        height: 130, radius: 6, life: 6.5, speed: 24, dist: [800, 1050],
+        height: 131, radius: 11.5, life: 6.5, speed: 24, dist: [800, 1050],
     }),
     walk: Object.freeze({
-        height: 330, radius: 14, life: DEVIL_WALKS.life, speed: 38, dist: [1700, 2700],
+        height: 330, radius: 19, life: DEVIL_WALKS.life, speed: 38, dist: [1700, 2700],
     }),
 });
 /** The run is over: seconds the hush takes to fall, and to lift when a new run begins. */
@@ -225,6 +216,7 @@ export class ShiftingSandsWorld {
         this.parts = null;
         this.keepOut = []; // screen-x spans (fractions) covered by the gameplay boards and the HUD
         this.viewHalfAz = 0;
+        this.skyFit = 1;
         this._tmpV = new THREE.Vector3();
         this._sunScreen = { x: 0.25, y: 0.3, visible: 1 };
         this._groundScratch = {
@@ -261,11 +253,14 @@ export class ShiftingSandsWorld {
         this.depth = 1; // the cascade wave the current lock has reached
         this.pendingHard = false;
         /** Integrated phase on top of the closed-form idle one (sheets, spindrift, dust banks). */
-        this.flowExtra = { sheets: 0, spindrift: 0, banks: 0 };
+        this.flowExtra = {
+            sheets: 0, spindrift: 0, banks: 0, still: 0,
+        };
         this.drum = { slot: -1, at: -Infinity };
         this.feverWormAt = -Infinity;
         this.lastStage = 0;
         this.spinTurn = 0;
+        this.blowCount = 0;
         /** What the post reads: the warm lift, the bloom's swell and the iris. */
         this.flash = 0;
         this.bloomBoost = 0;
@@ -294,6 +289,12 @@ export class ShiftingSandsWorld {
         this.moonDir = moon;
         const s = {
             uTime: uniform(0),
+            // Narrow lenses bring the discs in toward the meridian. The baked
+            // directions of the long shadows on the ground stay fixed.
+            uSkyA: uniform(sunA.clone()),
+            uSkyB: uniform(sunB.clone()),
+            uSkyMoonA: uniform(moon.clone()),
+            uSkyMoonB: uniform(dirFromAzEl(MOONS.b.az, MOONS.b.el)),
             uSunA: uniform(sunA.clone()),
             uSunB: uniform(sunB.clone()),
             // What each sun does to the land...
@@ -321,7 +322,9 @@ export class ShiftingSandsWorld {
             // (radians), z the lightning in its body, w where along it (-1..1).
             uWall: uniform(new THREE.Vector4()),
             uSunFlare: uniform(0),
+            uCrown: uniform(0),
             uWind: uniform(0.5),
+            uDrift: uniform(0),
             uGust: uniform(0),
             uGoldGlow: uniform(0),
             // The heat of play: x level, y fever, z storm (what the wind and dust spend), w burn
@@ -363,8 +366,8 @@ export class ShiftingSandsWorld {
             clouds: this.tier.clouds,
             stars: this.tier.stars,
             fineClouds: this.tier.fineClouds !== false,
-            uMoonA: uniform(dirFromAzEl(MOONS.a.az, MOONS.a.el)),
-            uMoonB: uniform(dirFromAzEl(MOONS.b.az, MOONS.b.el)),
+            uMoonA: s.uSkyMoonA,
+            uMoonB: s.uSkyMoonB,
             moonRadA: MOONS.a.radiusDeg * DEG,
             moonRadB: MOONS.b.radiusDeg * DEG,
             sunRadA: SUNS.a.radiusDeg * DEG,
@@ -393,9 +396,10 @@ export class ShiftingSandsWorld {
         this.spindrift = createSpindrift(s, this.field, fx.spindrift);
         this.blows = createDustGeysers(s, fx.blowPerSlot);
         this.devils = createDustDevils(s);
+        this.trails = createGrainTrails(s, fx.blowPerSlot);
         this.wormSand.mesh.visible = fx.wormSand > 0;
         this.spindrift.mesh.visible = this.spindrift.count > 0;
-        this.group.add(this.wormSand.mesh, this.motes.mesh, this.spindrift.mesh, this.blows.mesh, this.devils.mesh);
+        for (const layer of FX_LAYERS) this.group.add(this[layer].mesh);
 
         // ── Rest camera: stand on the sand with the authored clearance ──
         let ground = -Infinity;
@@ -421,7 +425,7 @@ export class ShiftingSandsWorld {
         show(this.sky?.mesh, 'sky');
         show(this.rocks?.mesh, 'rocks');
         show(this.worm?.mesh, 'worm');
-        ['wormSand', 'motes', 'spindrift', 'blows', 'devils'].forEach((k) => show(this[k]?.mesh, 'fx'));
+        FX_LAYERS.forEach((k) => show(this[k]?.mesh, 'fx'));
     }
 
     /**
@@ -459,6 +463,25 @@ export class ShiftingSandsWorld {
         s.uNight.value = L.stars;
         s.uMoonGain.value = L.moonGain;
         this.hourExposure = L.exposure;
+        this.frameSky();
+    }
+
+    // On tall screens bend the apparent sky into the frame and lift the
+    // opening suns above the queue. Lighting and baked horizons stay physical.
+    frameSky() {
+        const s = this.shared;
+        const fit = this.skyFit;
+        // In split screen the open sky above the nameplates is often the
+        // only unobstructed strip. Leave room at the top for the large disc.
+        const crowded = this.keepOut.length >= 3;
+        const lift = Math.max(crowded ? 0.7 : 0, smooth01(0.42, 0.85, 1 - fit));
+        const a = this.hour.elA;
+        const b = this.hour.elB;
+        dirFromAzEl(SUNS.a.az * fit * (1 - 0.2 * lift), a + 14.65 * lift * smooth01(0, 4.6, a), s.uSkyA.value);
+        dirFromAzEl(SUNS.b.az * fit * (1 - 0.42 * lift), b + 8.7 * lift * smooth01(0, 8, b), s.uSkyB.value);
+        dirFromAzEl(MOONS.a.az * fit * (1 - 0.21 * lift), MOONS.a.el + 1.6 * lift, s.uSkyMoonA.value);
+        const outerMoonAz = MOONS.b.az * fit * (crowded ? 0.86 : 1);
+        dirFromAzEl(outerMoonAz, MOONS.b.el + (crowded ? 3.8 : 5.9) * lift, s.uSkyMoonB.value);
     }
 
     // ── Camera rig ────────────────────────────────────────────────────────────────
@@ -504,7 +527,25 @@ export class ShiftingSandsWorld {
         this.flareSwell.reset();
         this.glowSwell.reset();
         this.crownSwell.reset();
+        this.trails?.reset();
+        this.blowCount = 0;
+        this.spinTurn = 0;
+        this.devilTurn = 0;
+        this.chorusStrikes = null;
+        this.pendingHard = false;
+        this.chain = 0;
+        this.depth = 1;
+        for (const tracker of this.trackers) tracker.reset();
+        const tu = this.terrain?.uniforms;
+        if (tu) {
+            for (const v of tu.uPulses.array) v.w = 0;
+            for (const v of tu.uFires.array) v.w = 0;
+            for (const v of tu.uFronts.array) v.z = 0;
+            for (const v of this.blows.uBlows.array) v.w = -100;
+            for (const v of this.blows.uBlowPow.array) v.x = 0;
+        }
         this.surge.reset();
+        this.flowExtra.still = 0;
         this.flowExtra.sheets = 0;
         this.flowExtra.spindrift = 0;
         this.flowExtra.banks = 0;
@@ -544,7 +585,7 @@ export class ShiftingSandsWorld {
         this.pendingHard = false;
     }
 
-    // ── Events (pure state writes; nothing is created at event time) ─────────────
+    // ── Events (reuse the mesh and uniform pools) ──────────────────────────────
     //
     // Every answer ADDS to what is still lit (Swells) and feeds the surge, so rapid play builds
     // instead of restarting. `react: false` keeps the bookkeeping (the true combo, the cascade
@@ -582,6 +623,7 @@ export class ShiftingSandsWorld {
             this.glowSwell.hit(0.25, t);
         }
         if (!ring) return;
+        if (hard) this.trails.emit('hard', t, 0.94, this.reducedMotion);
         const level = this.surge.level.valueAt(t);
         this.drumBeat(Math.min(DRUM_MAX, 1 + Math.min(carried, 8) * 0.12 + level * 0.7 + (hard ? 0.2 : 0)), t);
     }
@@ -597,6 +639,7 @@ export class ShiftingSandsWorld {
         if (c < 2) return;
         this.depth = Math.max(this.depth, Math.min(12, c));
         if (!react) return;
+        this.trails.emit('combo', this.time, Math.min(1.2, 0.36 + c * 0.15), this.reducedMotion);
         this.glowSwell.hit(Math.min(1.1, 0.25 + c * 0.1), this.time);
         this.gustSwell.hit(Math.min(0.6, 0.12 + c * 0.06), this.time);
     }
@@ -643,11 +686,15 @@ export class ShiftingSandsWorld {
         } else if (n === 1) {
             // One line: the wind answers. A front of driven sand crosses the erg from behind the
             // eye to the far dunes.
+            this.trails.emit('single', t, 0.68, this.reducedMotion);
             this.pushGustFront(1 + deep * 0.15, t);
         } else {
             // Two and three: geysers of sand, one a line, in the side zones (three also burst the suns).
             for (let i = 0; i < n; i++) this.spawnGeyser(t + i * 0.22, 0.8 + n * 0.12 + deep * 0.1);
-            if (n === 3) this.flareSwell.hit(0.22, t);
+            if (n === 3) {
+                this.trails.emit('triple', t, 1, this.reducedMotion);
+                this.flareSwell.hit(0.22, t);
+            }
         }
     }
 
@@ -692,6 +739,7 @@ export class ShiftingSandsWorld {
         this.pushGroundPulse(DRUM.x, DRUM.z, 1.6, t + 0.32);
         // ...and the crests take fire: a cold light leaps from ridge to ridge out to the horizon.
         this.pushCrestFire(1, t + 0.1);
+        this.trails.emit('echo', t, 1.12, this.reducedMotion);
         this.glowSwell.hit(0.6, t);
         this.flareSwell.hit(0.2, t);
     }
@@ -707,6 +755,7 @@ export class ShiftingSandsWorld {
         const t = this.time;
         this.surge.crown(t);
         this.crownSwell.hit(1, t);
+        this.trails.emit('stars', t, 1.35, this.reducedMotion);
         this.glowSwell.hit(0.8, t);
         this.pushGroundPulse(DRUM.x, DRUM.z, DRUM_MAX, t);
         // The deep erg answers: far worms rise along the horizon one after another, a geyser of
@@ -785,6 +834,10 @@ export class ShiftingSandsWorld {
                 ? SUNS.b.az + 3.5 + Math.max(0, right) * 0.45
                 : SUNS.a.az - 5 - Math.max(0, left) * 0.45;
         }
+        // Give it a little clear sky before it walks across the butte. In a
+        // narrow lane the edge of the board takes priority over the skyline.
+        if (azDeg > 18 && zone[0] < 19) azDeg = Math.min(azDeg, Math.max(zone[0] + 3, 14 + u * 4));
+        if (azDeg < zone[0] || azDeg > zone[1]) azDeg = (zone[0] + zone[1]) * 0.5;
         const az = azDeg * DEG;
         const dist = kind.dist[0] + (kind.dist[1] - kind.dist[0]) * hash01(turn * 5.9 + 0.2);
         // It walks across the wind, away from the middle of the view.
@@ -801,7 +854,9 @@ export class ShiftingSandsWorld {
         d.height = kind.height;
         d.radius = kind.radius;
         d.strength = 1;
-        d.seed = hash01(turn * 7.1 + 3.9);
+        // Integer part selects a livery. Fractional part stays the turbulence seed.
+        const livery = Number(kind === DEVILS.twist) * 2 + Number(kind === DEVILS.spin);
+        d.seed = livery + hash01(turn * 7.1 + 3.9);
         return d;
     }
 
@@ -905,10 +960,14 @@ export class ShiftingSandsWorld {
 
     /** Place a dust geyser in a side zone (alternating), seated on the sand. */
     spawnGeyser(t0, strength) {
-        this.blowCount = (this.blowCount || 0) + 1;
-        const site = BLOW_SITES[this.blowCount % BLOW_SITES.length];
-        const az = site.az * DEG;
-        this.spawnGeyserAt(Math.sin(az) * site.dist, -Math.cos(az) * site.dist, t0, strength);
+        this.blowCount += 1;
+        const zones = this.director.freeZones();
+        const left = this.blowCount % 2;
+        const [lo, hi] = zones[left ? 0 : zones.length - 1];
+        const f = (zones.length === 1 ? 0.18 : 0.45) + 0.18 * (hash01(this.blowCount * 8.7) - 0.5);
+        const az = (lo + (hi - lo) * (left ? f : 1 - f)) * DEG;
+        const dist = 725 + 235 * hash01(this.blowCount * 5.3);
+        this.spawnGeyserAt(Math.sin(az) * dist, -Math.cos(az) * dist, t0, strength);
     }
 
     /**
@@ -987,19 +1046,21 @@ export class ShiftingSandsWorld {
         // After a run the erg goes still: the wind dies back and the light sinks a little.
         const hush = this.hushAt(t);
         this.hush.level = hush;
-        s.uWind.value = (idleWind(t) + windExtra) * (1 - 0.6 * hush);
+        this.flowExtra.still += dt * (1 - motion * (1 - 0.95 * hush));
+        s.uDrift.value = t - this.flowExtra.still;
+        s.uWind.value = (idleWind(s.uDrift.value) + windExtra) * (1 - 0.6 * hush);
         s.uGust.value = gust;
         const F = SAND_FLOW;
         const fx = this.flowExtra;
         fx.sheets += dt * (windExtra * F.sheets.wind + gust * F.sheets.gust) * motion;
         fx.spindrift += dt * (windExtra * F.spindrift.wind + gust * F.spindrift.gust) * motion;
         fx.banks += dt * BANK_DRIFT * BANK_STORM * blow * motion;
-        const w = idleWindPhase(t);
+        const w = idleWindPhase(s.uDrift.value);
         s.uFlow.value.set(
-            w * F.sheets.wind + t * F.sheets.base + fx.sheets,
-            w * F.spindrift.wind + t * F.spindrift.base + fx.spindrift,
+            w * F.sheets.wind + s.uDrift.value * F.sheets.base + fx.sheets,
+            w * F.spindrift.wind + s.uDrift.value * F.spindrift.base + fx.spindrift,
         );
-        s.uBankDrift.value = t * BANK_DRIFT + fx.banks;
+        s.uBankDrift.value = s.uDrift.value * BANK_DRIFT + fx.banks;
         // ── The air thickens: the far erg veils in drifting dust (a storm, or the weather's haze) ──
         s.uFog.value.set(
             FOG[0] * (1 + storm * 0.3 + air.haze * 1.1),
@@ -1013,7 +1074,8 @@ export class ShiftingSandsWorld {
         s.uGoldGlow.value = Math.min(1.8, gold);
         s.uNight.value = Math.min(1, this.hour.stars + hush * 0.3);
         const flare = this.flareSwell.valueAt(t) + level * 0.05 + fever * 0.12 + crown * 0.45;
-        s.uSunFlare.value = flare;
+        s.uSunFlare.value = flare * flashScale();
+        s.uCrown.value = crown * flashScale();
         // (the rays lengthen with the heat of play, and a little in hanging dust)
         s.uHeat.value.set(level, fever, blow, Math.min(1, level * 0.35 + fever * 0.5 + crown * 0.4 + air.haze * 0.18));
         // ── Post: the warm lift, the bloom's swell, and an iris that closes a little as the heat
@@ -1078,7 +1140,8 @@ export class ShiftingSandsWorld {
         const through = held ? 0.5 : clamp01((local - begins) / (ends - begins));
         let az = Number.isFinite(this.wallHold) ? this.wallHold : WALL.from + WALL.travel * through;
         let tall = w.wall;
-        let quick = 1;
+        // A changing multiplier on absolute time would play back dozens of flashes late in a run.
+        let { glow, at: strike } = wallLightning(t, this._bolt);
         // A level calls it across the whole horizon in a few seconds, taller than it ever stands.
         const run = (t - this.frontRunAt) / FRONT_RUN.seconds;
         if (run > 0 && run < 1) {
@@ -1089,10 +1152,13 @@ export class ShiftingSandsWorld {
             const mine = FRONT_RUN.height * up;
             az += (azRun - az) * (mine / (mine + w.wall + 1e-6));
             tall = Math.max(tall, mine);
-            quick = 1 + 1.6 * up;
+            // Crossfade to the slower glow on the advancing edge. Taking the
+            // brighter of the two would teleport the fork when the two meet.
+            const charge = 0.32 + 0.28 * Math.sin(run * Math.PI * 4);
+            glow += (charge - glow) * up;
+            strike += (-0.5 - strike) * up;
         }
-        const bolt = wallLightning(t * quick, this._bolt);
-        s.uWall.value.set(tall, az * DEG, bolt.glow * Math.min(1, tall * 1.4) * flashScale(), bolt.at);
+        s.uWall.value.set(tall, az * DEG, glow * Math.min(1, tall * 1.4) * flashScale(), strike);
 
         // ── Falling stars, once the stars are out ──
         const n = happeningIndex(METEORS, t);
@@ -1170,6 +1236,7 @@ export class ShiftingSandsWorld {
             if (age > -1.5 && age < 6.5) blowLive = true;
         }
         this.blows.setActive(blowLive);
+        this.trails.update(t);
         // The ground trembles while the worm is near, and under a fever (a fine tremor, never a
         // shake; the rig ignores it under reduced motion).
         const rumble = Math.max(ws.rumble, heat.fever * 0.22 + heat.punch * 0.25);
@@ -1181,7 +1248,7 @@ export class ShiftingSandsWorld {
 
     /** Project the primary sun into screen UV (y down) for the post's shafts and flare. */
     updateSunScreen(camera) {
-        const v = this._tmpV.copy(this.sunDirA).multiplyScalar(10000).add(camera.position);
+        const v = this._tmpV.copy(this.shared.uSkyA.value).multiplyScalar(10000).add(camera.position);
         v.project(camera);
         const inFront = v.z < 1 ? 1 : 0;
         this._sunScreen.x = v.x * 0.5 + 0.5;
@@ -1202,10 +1269,12 @@ export class ShiftingSandsWorld {
     }
 
     /** Pixel-sized content follows the drawing buffer; the worm's range follows the lens. */
-    setViewport(bufferHeight, camera) {
+    setViewport(bufferHeight, camera, fitSky = true) {
         const fov = (camera?.fov ?? REST_RIG.fov) * DEG;
         this.shared.uPxScale.value = Math.max(1, bufferHeight) / (2 * Math.tan(fov / 2));
         this.viewHalfAz = Math.atan(Math.tan(fov / 2) * (camera?.aspect ?? 16 / 9)) / DEG;
+        this.skyFit = fitSky ? Math.min(1, this.viewHalfAz / 39) : 1;
+        this.frameSky();
         this.syncWormView();
     }
 
@@ -1214,7 +1283,9 @@ export class ShiftingSandsWorld {
      * the worm keeps clear of what they cover.
      */
     setKeepOutRects(rects) {
-        this.keepOut = (rects || []).filter(Boolean).map((r) => [r.x0, r.x1]);
+        // The lower ledger is below the horizon and cannot hide a breach.
+        this.keepOut = (rects || []).filter((r) => r && (r.y0 ?? 0) <= 0.55).map((r) => [r.x0, r.x1]);
+        this.frameSky();
         this.syncWormView();
     }
 
@@ -1236,7 +1307,10 @@ export class ShiftingSandsWorld {
         this.rocks = null;
         this.worm?.dispose();
         this.worm = null;
-        ['wormSand', 'motes', 'spindrift', 'blows', 'devils'].forEach((k) => { this[k]?.dispose(); this[k] = null; });
+        FX_LAYERS.forEach((k) => {
+            this[k]?.dispose();
+            this[k] = null;
+        });
         this.noiseTex?.dispose();
         this.terrain = null;
         this.sky = null;
