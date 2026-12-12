@@ -219,10 +219,10 @@
 :where(body:has(#winter-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) {
-    --sp-hue: #afe9ed;
-    --sp-hue-rgb: 175, 233, 237;
-    --sp-wall: #6cc4bc;
-    --sp-wall-glow: rgb(110 205 218 / 27%);
+    --sp-hue: #b4ebdd;
+    --sp-hue-rgb: 180, 235, 221;
+    --sp-wall: #69bca6;
+    --sp-wall-glow: rgb(107 207 196 / 27%);
 }
 
 /* Cut blue ice on the wall, moon silver on the queue and score ledger. */
