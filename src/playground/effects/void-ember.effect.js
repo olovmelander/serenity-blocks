@@ -13,7 +13,7 @@
  *   combo=<n>                hold a combo of n (the ember's heat)
  *   level=<n>                rest on level n's palette
  *   locks=<n>                before anything else, play n locks (the star holding their loops)
- *   event=lock|drop|clear|quad|twist|spin|perfect|crown|levelUp|over   fire a gameplay event...
+ *   event=lock|drop|clear|quad|twist|spin|perfect|crown|levelUp|over|cascade|b2b|combo   fire a gameplay event...
  *   eventAge=<s>             ...and show it <s> seconds later (lines=<n>, row=<r>, u=<0..1>,
  *                            color=<hex>)
  *   demo=1                   live only: play a looping gameplay script
@@ -30,6 +30,7 @@
 import * as THREE from 'three/webgpu';
 import { VoidEmberWorld } from '../../themes/void-ember/void-ember-world.js';
 import { VoidEmberPost, POST_LOOK } from '../../themes/void-ember/void-ember-post.js';
+import { VOID_EMBER_TETROMINOS } from '../../themes/void-ember/void-ember-tetrominos.js';
 import { readLayoutRects } from '../../themes/void-ember/void-ember-composition.js';
 
 export const meta = {
@@ -83,7 +84,7 @@ function mountBoardOverlay(withHud) {
 }
 
 /** The game's piece colours (void-ember-tetrominos.js): every element its own flame. */
-const PIECE_COLORS = ['#fff0c2', '#ff5a2e', '#ffb23a', '#ff2e63', '#7c5cff', '#35d6c9', '#5aa8ff'];
+export const PIECE_COLORS = ['I', 'O', 'T', 'S', 'Z', 'J', 'L'].map((shape) => VOID_EMBER_TETROMINOS.colors[shape]);
 
 /** A looping script of locks and clears for the live demo (seconds into the loop). */
 const DEMO_LOOP = 36;
@@ -203,6 +204,9 @@ export function create({
                 rows: [row, row - 1], u, hardDrop: true, color: eventColor,
             });
         } else if (eventName === 'clear') world.onClear({ rows: bottom(lines), lines });
+        else if (eventName === 'cascade') world.onClear({ rows: bottom(lines), lines, cascade: 3 });
+        else if (eventName === 'b2b') world.onClear({ rows: bottom(4), lines: 4, b2b: true });
+        else if (eventName === 'combo') world.onCombo(6);
         else if (eventName === 'quad') world.onClear({ rows: bottom(4), lines: 4 });
         else if (eventName === 'twist') world.onClear({ rows: bottom(2), lines: 2, twist: true });
         else if (eventName === 'perfect') world.onClear({ rows: bottom(4), lines: 4, perfect: true });

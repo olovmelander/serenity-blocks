@@ -220,14 +220,16 @@ def design_potato():
         q[:, 1] += 0.2 * p[:, 0] ** 2 - 0.06
         q[:, 2] += 0.07 * np.sin(p[:, 0] * 2.2)
         d = ellipsoid(q, (0.0, 0.0, 0.0), (1.0, 0.55, 0.63))
-        return d + 0.14 * fbm(p * 1.15 + 3.1, 11, 2)
+        # A fault has sheared the blunt end away. The step catches the light on the tumble.
+        shoulder = plane(q, (-0.84, 0.42, 0.32), 0.61)
+        return smax(d, shoulder, 0.035) + 0.18 * fbm(p * 1.15 + 3.1, 11, 2)
 
     craters = Craters()
     saddle = land(base, (0.08, 1.0, 0.3))
     craters.add(saddle, 0.5, depth=0.46, rim=0.04)
     craters.add(land(base, (0.92, 0.15, -0.4)), 0.33, depth=0.44, rim=0.1)
     craters.add(land(base, (-0.55, -0.8, 0.3)), 0.35, depth=0.4, rim=0.09)
-    craters.scatter(base, rng, 5, (0.14, 0.23), avoid=[(saddle, 0.42)])
+    craters.scatter(base, rng, 11, (0.10, 0.24), avoid=[(saddle, 0.42)])
 
     def field(p):
         d = base(p)
@@ -287,7 +289,10 @@ def design_shard():
             d = smax(d, plane(p, normal, offset), 0.018)
         for centre, radius in scars:
             d = smax(d, -sphere(p, centre, radius), 0.012)
-        return d
+        # Chip the shoulder and bevel the tip. Keep the notch open to the sky so
+        # even the 34-triangle gravel silhouette has one consistent fracture face.
+        d = smax(d, plane(p, (0.88, -0.42, 0.21), 0.59), 0.021)
+        return smax(d, -ellipsoid(p, (-0.49, 0.29, 0.18), (0.19, 0.15, 0.21)), 0.021)
 
     def field(p):
         d = base(p)
@@ -310,7 +315,10 @@ def design_top():
         cone = rho * 0.6 + ay * 0.8 - 0.585
         body = smin(cone, sphere(p, (0.0, 0.0, 0.0), 0.5), 0.16)
         body = smax(body, ay - 0.52, 0.12)
-        return body + 0.05 * fbm(p * 1.9 + 8.0, 41, 2)
+        # A missing wedge through the ridge and a lower shelf of exposed rock.
+        step = plane(p, (0.93, -0.22, 0.29), 0.69)
+        gully = ellipsoid(p, (-0.5, 0.12, 0.56), (0.24, 0.39, 0.34))
+        return smax(smax(body, -gully, 0.032), step, 0.02) + 0.1 * fbm(p * 1.9 + 8.0, 41, 2)
 
     rocks = []
     for k in range(9):

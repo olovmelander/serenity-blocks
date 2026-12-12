@@ -6,7 +6,7 @@
  *    more of them and the further they get. The star's turn lays them into a spiral, and a
  *    twist winds that spiral tight.
  *  - Comets: a lock's light leaves the board as a comet in the piece's colour and falls into
- *    the star — a bright head and a tail of motes strung along one arc.
+ *    the star — a round head and overlapping segments along a curved tail.
  *  - Sparks: what an impact or a torn-off loop throws. Streaks that leave fast, drag to a halt
  *    and cool. A ring of preallocated slots.
  *  - Shells: a clear's wave as the eye sees it — an arc of plasma leaving the star toward the
@@ -135,9 +135,9 @@ export function createEmberWind(u, count) {
     const wave = veWaveLight(u, rise1.add(1.0));
     const cooling = min(u.heat.mul(0.7).add(0.36), 0.92).sub(k.mul(0.8));
     const fade = smoothstep(0.0, 0.03, k).mul(float(1.0).sub(k)).mul(float(1.0).sub(k));
-    const flicker = sin(u.time.mul(param.z.mul(7.0).add(5.0)).add(dir0.w.mul(90.0))).mul(0.3).add(0.7);
+    const flicker = sin(u.weather.w.mul(param.z.mul(4.0).add(3.0)).add(dir0.w.mul(90.0))).mul(0.25).add(0.75);
     const vLight = varying(
-        veBlackbody(cooling).mul(pow(max(cooling, 0.05), 1.6).mul(1.5)).mul(fade).mul(flicker)
+        veBlackbody(cooling).mul(pow(max(cooling, 0.05), 1.6).mul(u.weather.z.mul(1.4).add(2.8))).mul(fade).mul(flicker)
             .add(wave.rgb.mul(1.6))
             .mul(burning),
         'veWind',
@@ -196,31 +196,40 @@ export function createComets(u) {
     const lag = mid.w;
     const span = to.w;
     const age = u.time.sub(from.w);
-    const raw = age.div(span).sub(lag.mul(COMET_LAG));
-    const s = clamp(raw, 0.0, 1.0);
-    // It leaves the board gently and falls into the star faster and faster.
-    const k = mix(s, s.mul(s), 0.6);
-    const a = float(1.0).sub(k).mul(float(1.0).sub(k));
-    const b = k.mul(float(1.0).sub(k)).mul(2.0);
-    const c = k.mul(k);
-    const flutter = sin(u.time.mul(17.0).add(lag.mul(9.0))).mul(lag).mul(0.05);
-    // The site it falls on, where the star has carried it NOW.
+    // Keep a round head. Each other instance spans two samples of the same
+    // Bézier, with overlapping sine-squared weights that add to one.
+    const head = step(lag, 0.0001);
     const target = u.centre.add(u.starRot.mul(to.xyz).mul(u.radius));
     const middle = from.xyz.add(target).mul(0.5).add(mid.xyz);
-    const world = from.xyz.mul(a).add(middle.mul(b)).add(target.mul(c)).add(vec3(0.0, flutter, 0.0));
-    const alive = step(0.0, raw).mul(step(raw, 0.999));
-    const clip = viewProjection(world);
+    const raw = age.div(span).sub(lag.mul(COMET_LAG));
+    const stride = float(COMET_LAG / (COMET_TAIL - 1)).mul(float(1.0).sub(head));
+    const at = (t) => {
+        const s = clamp(t, 0.0, 1.0);
+        const k = mix(s, s.mul(s), 0.6);
+        return viewProjection(mix(mix(from.xyz, middle, k), mix(middle, target, k), k));
+    };
+    const c0 = at(raw.sub(stride));
+    const c1 = at(raw.add(stride));
     const half = u.viewport.mul(0.5);
-    // The head is a coal thrown on the fire; the tail thins to dust.
-    const px = u.viewport.y.mul(mix(float(0.019), float(0.0034), lag.sqrt())).mul(tint.w).mul(alive);
-    material.vertexNode = vec4(clip.xy.add(positionGeometry.xy.mul(px.mul(2.0)).div(half).mul(clip.w)), clip.z, clip.w);
-    const gain = mix(float(4.2), float(0.7), lag.sqrt()).mul(alive).mul(smoothstep(0.0, 0.06, raw));
-    const vLight = varying(mix(tint.rgb, vec3(1.0, 0.94, 0.86), float(0.45).mul(float(1.0).sub(lag))).mul(gain), 'veComet');
+    const delta = c1.xy.div(max(c1.w, 0.001)).sub(c0.xy.div(max(c0.w, 0.001))).mul(half);
+    const axis = mix(delta.div(max(length(delta), 0.001)), vec2(1.0, 0.0), head);
+    const normal = vec2(axis.y.negate(), axis.x);
+    const clip = mix(c0, c1, positionGeometry.x.add(0.5));
+    const alive = step(0.0, raw).mul(step(raw, 0.999));
+    const radius = mix(float(0.009), float(0.0014), lag.sqrt()).add(head.mul(0.012));
+    const px = max(u.viewport.y.mul(radius).mul(tint.w), 1.25).mul(alive);
+    const offset = axis.mul(positionGeometry.x.mul(head)).add(normal.mul(positionGeometry.y));
+    material.vertexNode = vec4(clip.xy.add(offset.mul(px.mul(2.0)).div(half).mul(clip.w)), clip.z, clip.w);
+    const gain = mix(float(2.6), float(0.14), lag.sqrt()).add(head.mul(3.2))
+        .mul(alive).mul(smoothstep(0.0, 0.05, raw));
+    const tintHot = mix(tint.rgb, vec3(1.0, 0.94, 0.86), head.mul(0.66));
+    const vLight = varying(vec4(tintHot.mul(gain), head), 'veComet');
     material.colorNode = Fn(() => {
         const q = uv().sub(0.5).mul(2.0);
-        const d = length(q);
-        const core = exp(d.mul(d).mul(-9.0)).add(exp(d.mul(-5.0)).mul(0.25));
-        return vec4(vLight.mul(core).mul(float(1.0).sub(smoothstep(0.75, 1.0, d))).mul(u.iris), 0.0);
+        const bead = exp(dot(q, q).mul(-10.0)).add(exp(dot(q, q).mul(-3.0)).mul(0.18));
+        const bell = sin(uv().x.mul(Math.PI));
+        const line = exp(q.y.mul(q.y).mul(-14.0)).mul(bell.mul(bell));
+        return vec4(vLight.rgb.mul(mix(line, bead, vLight.w)).mul(u.iris), 0.0);
     })();
 
     const part = vePart('VoidEmberComets', geometry, material, 40);
@@ -418,7 +427,17 @@ export function createShells(u) {
         const grain = u.noise3(vec3(dir.mul(4.2), vA.x.mul(0.37))).toVar();
         // (Read by direction alone: what it tears runs straight out from the star, as ejecta does.)
         const hair = u.noise3(vec3(dir.mul(21.0), vA.x.mul(1.3))).toVar();
-        const ragged = grain.y.sub(0.5).mul(0.08).add(1.0);
+        // The wave carries the clear's original line count even when a deep
+        // cascade adds an extra front. Pairs split into opposing wings, triples
+        // throw serrated tongues and a perfect clear breaks into a prismatic wake.
+        const single = step(abs(vC.z.sub(1.0)), 0.25);
+        const pair = step(abs(vC.z.sub(2.0)), 0.25);
+        const triple = step(abs(vC.z.sub(3.0)), 0.25);
+        const coronation = step(4.5, vC.z);
+        const cascade = smoothstep(0.0, 2.0, vC.w);
+        const tip = dot(dir, vec2(vC.y.negate(), vC.x)).toVar();
+        const ragged = grain.y.sub(0.5).mul(0.082).add(1.0)
+            .add(hair.y.sub(0.5).mul(triple.mul(0.047).add(0.006)));
         // Fingers: where this is high the shocked plasma trails behind the front. Each is torn
         // along its length too (a read that runs out with the wave), and none is long enough to
         // reach the front behind it: several fronts with long straight fingers drew a net.
@@ -427,6 +446,7 @@ export function createShells(u) {
         const light = float(0.0).toVar();
         /** How much of the light here is a front's own hard edge (it burns whiter). */
         const edge = float(0.0).toVar();
+        const split = float(0.0).toVar();
         for (let k = 0; k < 4; k++) {
             const t = max(since.sub(k * WAVE_FRONT_GAP), 0.0);
             const radius = float(1.0).add(float(WAVE_REACH).mul(pow(min(t.div(WAVE_TRAVEL), 1.6), WAVE_SHAPE))).mul(ragged);
@@ -435,28 +455,40 @@ export function createShells(u) {
             // A hairline of a front (a third of the old one's width, and as much brighter), and
             // behind it the shocked plasma in fingers: long where the ejecta is thick, cut short
             // between, so the shell is a comb of streamers and never an even band.
-            const front = exp(x.mul(x).mul(-9.0)).mul(1.7);
+            const front = exp(x.mul(x).mul(-13.0)).mul(1.63);
+            const feathers = exp(abs(x.add(0.66)).mul(-6.0)).mul(finger).mul(0.8);
             const lee = min(x, 0.0);
             const wake = exp(lee.mul(mix(float(1.6), float(0.3), finger))).mul(step(x, 0.0))
                 .mul(finger.mul(finger).mul(1.0).add(0.06)).mul(torn);
             const on = step(k + 0.5, vA.z).mul(step(k * WAVE_FRONT_GAP, since)).div(radius.mul(0.32).add(0.68));
-            light.addAssign(front.add(wake).mul(on));
+            light.addAssign(front.add(wake).add(feathers).mul(on));
+            split.addAssign(front.mul(on).mul(k % 2));
             edge.addAssign(front.mul(on));
         }
-        const filaments = grain.x.mul(grain.x).mul(1.3).add(0.45);
+        const filaments = grain.x.mul(grain.x).mul(1.3).add(0.44)
+            .mul(float(1.0).add(triple.mul(finger.mul(1.8).sub(0.67))));
         // An arc toward the board for a small clear; the whole circle for a great one.
         const window = smoothstep(-0.3, 0.3, dot(dir, vC.xy).sub(cos(vB.w.mul(Math.PI)))).toVar();
         window.assign(mix(window, float(1.0), step(0.985, vB.w)));
+        // A single clear peels off a fine red crescent with two bright tips.
+        // Bring the tips past the top and bottom corners of a narrow board.
+        const horn = abs(abs(tip).sub(0.78));
+        const horns = exp(horn.mul(-22.0)).mul(max(dot(dir, vC.xy), 0.0)).mul(single);
+        window.addAssign(horns.mul(2.25));
+        const wing = float(1.0).sub(smoothstep(0.17, 0.43, abs(abs(tip).sub(0.59))));
+        window.mulAssign(mix(float(1.0), wing.mul(1.4).add(0.13), pair));
         const fade = exp(since.div(-1.25)).mul(float(1.0).sub(smoothstep(SHELL_LIFE * 0.6, SHELL_LIFE, since)));
         // White-hot as it leaves, its own fire as it crosses the frame, an ember's red as it thins.
         const fire = mix(vec3(1.0, 0.93, 0.8), vB.rgb, smoothstep(0.0, 0.3, since));
         const cooled = mix(fire, vB.rgb.mul(vec3(1.0, 0.5, 0.26)), smoothstep(0.5, 2.4, since));
         // The front's own edge stays near white-hot; the fingers behind it are the wave's fire.
-        const hot = mix(cooled, cooled.mul(0.5).add(vec3(0.5, 0.46, 0.4)), min(edge, 1.0).mul(0.55));
-        return vec4(hot.mul(light.mul(filaments).mul(window).mul(fade).mul(vA.y)
-            .mul(1.25)
-            .mul(u.shellGain)
-            .mul(u.iris.sqrt())), 0.0);
+        const flame = mix(cooled, vec3(1.0, 0.105, 0.036), single.mul(0.62));
+        const hot = mix(flame, flame.mul(0.5).add(vec3(0.5, 0.46, 0.4)), min(edge, 1.0).mul(0.55));
+        return vec4(mix(hot, vec3(0.27, 0.68, 1.0), min(split.mul(pair.add(coronation)).add(cascade.mul(0.67)), 0.9))
+            .mul(light.mul(filaments).mul(window).mul(fade).mul(vA.y)
+                .mul(1.12)
+                .mul(u.shellGain)
+                .mul(u.iris.sqrt())), 0.0);
     })();
     const part = vePart('VoidEmberShells', geometry, material, 45);
     part.count = WAVE_SLOTS;

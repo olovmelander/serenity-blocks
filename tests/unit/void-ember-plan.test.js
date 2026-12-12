@@ -32,6 +32,7 @@ import {
 import { QUALITY, QUALITY_NAMES, tierFor } from '../../src/themes/void-ember/void-ember-quality.js';
 import { POST_LOOK } from '../../src/themes/void-ember/void-ember-post.js';
 import { VOID_EMBER_PARTS } from '../../src/themes/void-ember/void-ember-world.js';
+import { PIECE_COLORS } from '../../src/playground/effects/void-ember.effect.js';
 import { URL_PARAMETER_CATALOG } from '../../src/ui/url-parameters/catalog.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -243,11 +244,7 @@ describe('void ember core: colour', () => {
     });
 
     it('the playground effect plays with the game\'s own piece colours', () => {
-        const source = readFileSync(path.join(root, 'src/playground/effects/void-ember.effect.js'), 'utf8');
-        const list = /const PIECE_COLORS = \[([^\]]*)\]/.exec(source);
-        expect(list, 'PIECE_COLORS in void-ember.effect.js').toBeTruthy();
-        const colours = list[1].match(/#[0-9a-f]{6}/gi).map((hex) => hex.toLowerCase());
-        expect(colours).toEqual(PIECES.map((piece) => VOID_EMBER_TETROMINOS.colors[piece].toLowerCase()));
+        expect(PIECE_COLORS).toEqual(PIECES.map((piece) => VOID_EMBER_TETROMINOS.colors[piece]));
     });
 });
 
@@ -300,6 +297,7 @@ describe('void ember core: where the ember hangs', () => {
         const a = emberAnchors(0.46);
         const card = fallbackLayout(0.46 * 1000, 1000).cards[0];
         expect(a.y).toBeLessThan(card.y0);
+        expect(a.y + a.radius).toBeLessThan(fallbackLayout(390, 844).cards[0].y0);
         expect(a.x - a.radius / 0.46).toBeGreaterThanOrEqual(0);
         expect(a.x + a.radius / 0.46).toBeLessThanOrEqual(1);
         // Smaller than in a wide frame: the sky above the card is a narrow strip.

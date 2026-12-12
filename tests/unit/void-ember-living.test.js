@@ -13,8 +13,9 @@ import {
     GUTTER_HEAT, REST_RIG, VOID_EMBER_PARTS, VoidEmberWorld, fovForAspect,
 } from '../../src/themes/void-ember/void-ember-world.js';
 import {
-    HUSH_HOLD, REST_HEAT, SHELL_CREEP, SKY_BAND_TILT, SKY_TURN, TAU, skyBandShift,
+    HUSH_HOLD, REST_HEAT, SHELL_CREEP, SKY_BAND_TILT, SKY_TURN, TAU, WAVE_LIVE, WAVE_SLOTS, skyBandShift, tidalWeather,
 } from '../../src/themes/void-ember/void-ember-core.js';
+import { REDUCED_FLASH_SCALE, holdFlashing } from '../../src/utils/photosensitivity.js';
 import { QUALITY, QUALITY_NAMES } from '../../src/themes/void-ember/void-ember-quality.js';
 import {
     JET_LIFE, PINWHEEL_LIFE, STREAMER_LIFE,
@@ -235,6 +236,96 @@ describe('void ember living: the ember\'s own moods', () => {
         }
         expect(front).toBeGreaterThan(10);
         expect(behind).toBeGreaterThan(10);
+    });
+});
+
+describe('void ember tides and event light', () => {
+    it('sweeps the arc across the open sky and repeats a seek exactly', () => {
+        const out = {};
+        for (const aspect of [390 / 844, 1, 16 / 9, 21 / 9]) {
+            const first = tidalWeather(0, aspect);
+            const samples = [];
+            for (let t = 0; t <= 480; t += 3) {
+                expect(tidalWeather(t, aspect, out)).toBe(out);
+                // Look for an intersection with the viewport, including the narrow bottom of a phone.
+                const near = out.cy - 0.5;
+                const far = Math.hypot(aspect / 2 - out.cx, out.cy + 0.5);
+                expect(out.radius).toBeGreaterThan(near);
+                expect(out.radius).toBeLessThan(far);
+                samples.push({ ...out });
+            }
+            for (const key of ['tide', 'dust', 'squall', 'lull']) {
+                const values = samples.map((s) => s[key]);
+                expect(Math.min(...values)).toBeGreaterThanOrEqual(0);
+                expect(Math.max(...values)).toBeLessThanOrEqual(1);
+                expect(Math.max(...values) - Math.min(...values)).toBeGreaterThan(0.7);
+            }
+            expect(tidalWeather(0, aspect, out)).toEqual(first);
+        }
+    });
+
+    it('keeps the gold chase, cascade, crown and level lights independent and honours live flash reduction', () => {
+        const { world, camera } = makeWorld();
+        const fire = [
+            () => world.onClear(clear(4, { b2b: true })),
+            () => world.onClear(clear(2, { cascade: 3 })),
+            () => world.onCrown(),
+            () => world.levelUp(2),
+        ];
+        try {
+            fire.forEach((trigger, index) => {
+                settle(world, camera, 10);
+                trigger();
+                run(world, camera, 0.65);
+                const lights = world.u.signal.value.toArray();
+                expect(lights[index]).toBeGreaterThan(0.1);
+                expect(lights.filter((v) => v > 0)).toHaveLength(1);
+                holdFlashing(true);
+                frame(world, camera, 0);
+                expect(world.u.signal.value.getComponent(index)).toBeCloseTo(lights[index] * REDUCED_FLASH_SCALE, 6);
+                holdFlashing(false);
+            });
+        } finally {
+            holdFlashing(false);
+        }
+    });
+
+    it('raises the hot bands with a combo and cools them gradually when the streak ends', () => {
+        const { world, camera } = makeWorld();
+        world.onCombo(7);
+        run(world, camera, 1);
+        const step = world.u.chain.value;
+        expect(step).toBeGreaterThan(0.1);
+        run(world, camera, 9);
+        const held = world.u.chain.value;
+        expect(held).toBeGreaterThan(step);
+        expect(held).toBeLessThanOrEqual(1);
+        world.onCombo(0);
+        frame(world, camera, 1 / 30);
+        expect(world.u.chain.value).toBeGreaterThan(held * 0.9);
+        run(world, camera, 9);
+        expect(world.u.chain.value).toBeLessThan(0.05);
+    });
+
+    it('bounds shell lighting during a storm of clears and skips old slots on a fresh game', () => {
+        const { world, camera } = makeWorld();
+        world.setReducedMotion(true);
+        for (let i = 0; i < WAVE_SLOTS * 3; i++) {
+            world.onClear(clear(2, { cascade: 2 }));
+            frame(world, camera, 0.1);
+            expect(world.u.waveCount.value).toBe(Math.min(i + 1, WAVE_SLOTS));
+        }
+        expect(world.getPostState().kick).toBe(0);
+        expect(world.u.signal.value.y).toBeGreaterThan(0);
+        expect(world.u.signal.value.y).toBeLessThanOrEqual(1);
+        world.resetSession();
+        expect(world.u.signal.value.length()).toBe(0);
+        expect(world.u.waveCount.value).toBe(0);
+        world.onClear(clear(1));
+        frame(world, camera, 0.1);
+        expect(world.u.waveCount.value).toBe(1);
+        run(world, camera, WAVE_LIVE + 0.1, 60);
+        expect(world.u.waveCount.value).toBe(0);
     });
 });
 

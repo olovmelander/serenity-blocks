@@ -140,7 +140,8 @@ export function createLoops(u) {
     // A semi-ellipse on two feet, fuller at the shoulders than a sine.
     const arch = sp.mul(sp.mul(0.25).add(0.75));
     const dArch = cp.mul(sp.mul(0.5).add(0.75));
-    const sway = sin(s.mul(TAU).add(seed.mul(17.0)).add(u.time.mul(0.45))).mul(0.055);
+    const sway = sin(s.mul(TAU).add(seed.mul(17.0)).add(u.weather.w.mul(0.45)))
+        .mul(u.weather.z.mul(0.1).add(0.072));
     const lean = tan.w;
     const local = n.mul(arch.mul(apex).add(0.985))
         .add(t1.mul(cp.negate().mul(reach)))
@@ -155,7 +156,7 @@ export function createLoops(u) {
     const sideways = across3.div(max(facing, 1e-4));
     // Thin at the feet, full at the apex; an erupting one spreads as it leaves.
     const alive = step(0.001, tint.w).mul(step(0.0, age)).mul(step(eru, ERUPT_LIFE));
-    const width = u.radius.mul(tint.w.mul(0.05).add(0.06)).mul(sp.mul(0.7).add(0.3))
+    const width = u.radius.mul(tint.w.mul(0.04).add(0.077)).mul(sp.mul(0.84).add(0.31))
         .mul(lift.mul(0.12).add(1.0))
         .mul(smoothstep(0.0, 0.35, facing))
         .mul(alive);
@@ -196,15 +197,22 @@ export function createLoops(u) {
         const d2 = y.add(weave.g.sub(0.5).mul(3.4));
         // Bright, thin threads over a faint glow: plasma, not a veil (wide dim ribbons of orange
         // over the purple void read as pale smoke).
-        const threads = exp(d1.mul(d1).mul(-110.0)).mul(1.9).add(exp(d2.mul(d2).mul(-160.0)).mul(1.2))
-            .add(exp(d1.mul(d1).mul(-14.0)).mul(0.22));
-        const sheath = exp(y.mul(y).mul(-3.2)).mul(0.07);
+        const eddy = u.fbmLod(vec2(st.x.mul(1.63).add(vSeed.x), y.mul(0.36).add(flow.g)
+            .sub(u.weather.w.mul(0.045))), 0.0).toVar();
+        const curl = eddy.r.sub(0.5).mul(0.29);
+        const hotLine = d1.add(curl).toVar();
+        const second = d2.sub(curl).toVar();
+        const threads = exp(hotLine.mul(hotLine).mul(-135.0)).mul(1.56)
+            .add(exp(second.mul(second).mul(-195.0)).mul(1.08))
+            .add(exp(d1.mul(d1).mul(-13.0)).mul(0.24));
+        const tearing = smoothstep(0.34, 0.72, eddy.a.mul(0.63).add(flow.b.mul(0.37)));
+        const sheath = exp(y.mul(y).mul(-2.8)).mul(tearing.mul(0.38).add(0.026));
         // The ribbon's own edge is soft, whatever the threads do.
         const inside = float(1.0).sub(y.mul(y));
-        const knots = smoothstep(0.3, 0.7, flow.r).mul(0.5).add(0.7);
+        const knots = smoothstep(0.28, 0.72, flow.r).mul(0.73).add(tearing.mul(0.53)).add(0.24);
         const feet = leg.mul(leg).mul(1.2).add(1.0);
         const peak = max(vLight.x, max(vLight.y, vLight.z));
-        const hot = mix(vLight, vec3(1.0, 0.9, 0.74).mul(peak), min(threads, 1.0).mul(0.12));
+        const hot = mix(vLight, vec3(1.0, 0.9, 0.74).mul(peak), min(threads, 1.0).mul(tearing.mul(0.35).add(0.06)));
         return vec4(hot.mul(threads.mul(knots).add(sheath)).mul(inside.mul(inside)).mul(feet).mul(u.breath)
             .mul(u.iris), 0.0);
     })();

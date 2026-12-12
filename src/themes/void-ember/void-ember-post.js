@@ -194,7 +194,7 @@ export class VoidEmberPost {
             for (let i = 0; i < CALM_RECTS_MAX; i++) {
                 const r = this.uCalm[i];
                 const sdf = roundBoxSdf(px, r.mul(vec4(this.uViewport, this.uViewport)), hScale.mul(16.0));
-                const inside = float(1.0).sub(smoothstep(-20.0, 6.0, sdf)).mul(step(0.001, r.z.sub(r.x)));
+                const inside = float(1.0).sub(smoothstep(-7.0, 15.0, sdf)).mul(step(0.001, r.z.sub(r.x)));
                 calm.assign(max(calm, inside));
             }
             calm.mulAssign(this.uCalmStrength);
@@ -247,8 +247,10 @@ export class VoidEmberPost {
 
             // What shows through the card is soft-clipped (hue-preserving).
             const m = max(veMax3(S), 1e-5);
-            const clipped = S.mul(min(m, min(float(0.16).add(m.mul(0.08)), 0.5)).div(m));
-            S.assign(mix(S, clipped, calm.mul(0.9)));
+            const clipped = S.mul(min(m, min(float(0.024).add(m.mul(0.016)), 0.13)).div(m));
+            // The playfield is translucent. Keep the ghost and empty cells legible
+            // even where a bright, moving belt or a nova front passes behind it.
+            S.assign(mix(S, clipped.mul(0.54).add(vec3(0.003, 0.002, 0.01)), calm.mul(0.995)));
 
             // ── Bloom, ember rays and the lens's streak ──
             const glare = vec3(0.0).toVar();
@@ -286,7 +288,11 @@ export class VoidEmberPost {
                     const band = exp(abs(st.y.sub(this.uHeart.y)).mul(-30.0));
                     glare.addAssign(streak.mul(1 / total).mul(vec3(1.0, 0.72, 0.5)).mul(this.uStreak).mul(band));
                 }
-                glare.mulAssign(float(1.0).sub(calm.mul(0.86)));
+                // Preserve blacks between hot seams. Let light scatter further in the
+                // surrounding dust than over the body of the ember itself.
+                const disc = length(st.sub(this.uHeart).mul(aspect)).div(max(this.uHeartRadius, 0.001));
+                glare.mulAssign(smoothstep(0.84, 1.38, disc).mul(0.69).add(0.31));
+                glare.mulAssign(float(1.0).sub(calm.mul(0.995)));
             }
             const H = S.add(glare);
 

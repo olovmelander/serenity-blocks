@@ -124,6 +124,26 @@ export function smooth(lo, hi, v) {
     return t * t * (3 - 2 * t);
 }
 
+/**
+ * The old tidal stream is curved in the rest camera's tangent plane, measured in
+ * picture heights. Keep its bright part clear of the board as the lens narrows.
+ * The arc, knots in the ring and clouds each drift on a different clock.
+ */
+export function tidalWeather(time, aspect, out = {}) {
+    const wide = smooth(0.68, 1.35, aspect);
+    out.cx = -0.42 * aspect;
+    out.cy = 0.94 + Math.sin(time / 41) * 0.11;
+    const touch = lerp(0.38, 0.18, wide) + Math.cos(time / 23) * 0.095;
+    out.radius = Math.hypot(aspect * lerp(0.79, 0.715, wide), out.cy + touch);
+    out.tide = 0.5 + 0.32 * Math.sin(time / 12.4) + 0.18 * Math.sin(time / 5.3);
+    out.dust = 0.5 + 0.3 * Math.cos(time / 19.3) + 0.2 * Math.sin(time / 7.7);
+    out.squall = smooth(0.22, 0.82, Math.sin(time / 15.1 - 0.9) * 0.64 + Math.cos(time / 9.2) * 0.36);
+    // Cold intervals when the mantle closes up. The dark hemisphere moves
+    // through the ember on a different beat from the sky's own colour changes.
+    out.lull = smooth(0.37, 0.91, -0.75 * Math.cos(time / 20) + 0.25 * Math.sin(time / 8.9));
+    return out;
+}
+
 // ── Heat ────────────────────────────────────────────────────────────────────────
 
 /** The ember's heat at rest: a banked coal, mostly crust. */
@@ -345,8 +365,8 @@ export function emberAnchors(aspect) {
     const wide = smooth(1.5, 2.3, a);
     return {
         x: lerp(0.3, lerp(0.17, lerp(0.205, 0.235, wide), roomy), k),
-        y: lerp(0.115, 0.5, k),
-        radius: lerp(0.088, lerp(0.15, lerp(0.285, 0.3, wide), roomy), k),
+        y: lerp(0.075, 0.5, k),
+        radius: lerp(0.057, lerp(0.15, lerp(0.285, 0.3, wide), roomy), k),
         /** The belt's plane: how far it leans back from edge-on, and which way its long axis runs. */
         beltTilt: lerp(15, 12.5, k) * DEG,
         beltLean: lerp(10, 14, k) * DEG,
