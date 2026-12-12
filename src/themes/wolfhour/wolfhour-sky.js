@@ -206,7 +206,10 @@ export function createWolfhourSky({
     const skyBase = mix(nightLight.uSkyLow, nightLight.uSkyHigh, horizon);
     const n = texture(noiseMap, p.mul(vec2(0.00065, 0.0011)).add(vec2(uTime.mul(0.00045), 0))).r;
     const fine = texture(noiseMap, p.mul(vec2(0.002, 0.0035))).r;
-    const bandDistance = p.y.sub(p.x.mul(0.39)).sub(320).add(n.sub(0.5).mul(170));
+    const bandDistance = p.y.sub(p.x.mul(0.37)).sub(188).add(n.sub(0.5).mul(118));
+    const lane = exp(bandDistance.add(fine.sub(0.5).mul(70)).div(19).pow2().negate());
+    const stardust = texture(noiseMap, p.mul(vec2(0.0043, 0.0065))).g;
+    const lace = float(1).sub(lane.mul(0.65)).mul(stardust.mul(0.5).add(0.69));
     const band = exp(bandDistance.div(135).pow2().negate());
     const dust = smoothstep(0.28, 0.74, n).mul(fine.mul(0.5).add(0.5));
     const rMoon = length(p.sub(uMoonSky));
@@ -218,10 +221,13 @@ export function createWolfhourSky({
     const skyColor = skyBase
         // (The star band: faint under the silver moon, clear at deep midnight when the stars are
         // at their most, gone as the day comes.)
-        .add(vec3(0.0028, 0.0034, 0.0052).mul(band).mul(dust).mul(uOpen.mul(1.3).add(1))
+        .add(vec3(0.0098, 0.014, 0.033).mul(band).mul(dust).mul(lace)
+            .mul(uOpen.mul(1.3).add(1))
             .mul(nightLight.uStars.mul(nightLight.uStars).mul(1.5).add(0.25)))
-        .add(vec3(0.0052, 0.0068, 0.0115).mul(nightLight.uGlow).mul(moonScatter).mul(uWake.mul(0.9).add(1)))
-        .add(vec3(0.0045, 0.0062, 0.0105).mul(nightLight.uGlow).mul(moonGlow).mul(uWake.mul(1.5).add(1)))
+        .add(vec3(0.032, 0.062, 0.125).mul(nightLight.uGlow).mul(moonScatter).mul(uWake.mul(0.9).add(1)))
+        .add(vec3(0.005, 0.011, 0.028).mul(nightLight.uGlow).mul(moonGlow).mul(uWake.mul(1.5).add(1)))
+        .add(vec3(0.012, 0.042, 0.078).mul(exp(p.y.sub(24).div(129).pow2().negate()))
+            .mul(nightLight.uAir).mul(n.mul(0.44).add(0.58)))
         .add(vec3(0.008, 0.0092, 0.0125).mul(cirrus).mul(float(0.1).add(uPulse.mul(0.04))));
     const skyMaterial = new THREE.MeshBasicNodeMaterial({ depthWrite: false });
     skyMaterial.colorNode = skyColor;
@@ -277,7 +283,7 @@ export function createWolfhourSky({
         .mul(float(1).sub(smoothstep(0.1, 1, starP.y.abs())));
     const rayY = float(1).sub(smoothstep(0.025, 0.15, starP.y.abs()))
         .mul(float(1).sub(smoothstep(0.1, 1, starP.x.abs())));
-    const starShape = starCore.add(rayX.add(rayY).mul(a.w).mul(0.085));
+    const starShape = starCore.add(rayX.add(rayY).mul(a.w).mul(0.15));
     const starTint = mix(vec3(0.74, 0.82, 1.0), vec3(1, 0.94, 0.86), smoothstep(0.85, 1, a.x.div(6.283)));
     starsMaterial.colorNode = starTint.mul(a.z);
     // (How many show is the hour's: the most at deep midnight, few as the day comes.)
@@ -290,10 +296,10 @@ export function createWolfhourSky({
     stars.frustumCulled = false;
     const transform = new THREE.Matrix4();
     for (let i = 0; i < count; i++) {
-        const x = (random() - 0.5) * 4000;
+        const x = (random() - 0.5) * (i % 5 === 0 ? 4000 : 2420);
         const bandStar = i % 4 === 0;
         const y = bandStar
-            ? x * 0.16 + 220 + (random() + random() + random() - 1.5) * 190
+            ? x * 0.37 + 188 + (random() + random() + random() - 1.5) * 158
             : random() * 1140 - 240;
         const bright = random();
         const anchor = !bandStar && bright > 0.996;
@@ -302,9 +308,9 @@ export function createWolfhourSky({
         let flux = 0.22 + bright ** 2.8 * 1.55;
         if (bandStar) {
             size = 1.4 + random() * 1.7;
-            flux = 0.22 + bright * 0.5;
+            flux = 0.38 + bright * 1.05;
         } else if (anchor) {
-            size = 8 + random() * 4;
+            size = 10 + random() * 7;
             flux = 2.4 + random() * 1.1;
         } else if (prominent) {
             size = 4.2 + random() * 1.8;
@@ -336,7 +342,9 @@ export function createWolfhourSky({
     // Lambert sphere while retaining a directional terminator and dark maria.
     const lunarLight = clamp(lightCos.div(lightCos.add(viewCos).add(0.06)).mul(1.8), 0, 1)
         .mul(smoothstep(-0.035, 0.085, incidence));
-    const lunarColor = moonSample.mul(mix(vec3(0.034, 0.044, 0.068), vec3(0.93, 0.955, 1.0), lunarLight))
+    const limb = float(1).sub(viewCos.min(1)).pow2();
+    const lunarColor = moonSample.mul(mix(vec3(0.061, 0.119, 0.21), vec3(1.42, 1.49, 1.62), lunarLight))
+        .add(vec3(0.036, 0.083, 0.162).mul(limb))
         .mul(moonIllumination.add(moonPulse.mul(0.085))).mul(nightLight.uDisc);
     const moonMaterial = new THREE.MeshBasicNodeMaterial();
     moonMaterial.colorNode = lunarColor;
@@ -362,26 +370,34 @@ export function createWolfhourSky({
     let clouds = null;
     if (quality !== 'Minimal') {
         const cp = positionGeometry.xy;
-        const drift = vec2(cp.x.add(uTime.mul(5.5)).add(uCloudRush), cp.y);
-        const broad = texture(noiseMap, drift.mul(vec2(0.00034, 0.0011)).add(vec2(0.21, 0.63))).r;
+        const air = vec2(cp.x.add(uTime.mul(6.6)).add(uCloudRush), cp.y);
+        const billow = texture(noiseMap, air.mul(vec2(0.00092, 0.00165))).rg.sub(0.5);
+        const drift = air.add(billow.mul(vec2(24, 9)));
+        const broad = texture(noiseMap, drift.mul(vec2(0.00025, 0.00077)).add(vec2(0.21, 0.63))).r;
         const detail = texture(noiseMap, drift.mul(vec2(0.0011, 0.0034))
             .add(vec2(uTime.mul(0.0007).add(0.57), 0.12))).r;
         // Cloud gathers in a band across the upper sky (world y 140..520) and thins toward the
         // ridges and the top of the frame.
         const deck = smoothstep(-200, -60, cp.y).mul(float(1).sub(smoothstep(160, 320, cp.y)));
-        const cover = smoothstep(0.47, 0.72, broad.mul(0.68).add(detail.mul(0.32)).add(deck.sub(1).mul(0.24)));
+        // Two independent fronts thicken and then break up in the moon's path.
+        const weather = sin(uTime.mul(0.071)).mul(0.046).add(sin(uTime.mul(0.027)).mul(0.038));
+        const ice = lowTier ? detail : texture(noiseMap, drift.mul(vec2(0.0035, 0.0071))).r;
+        const density = broad.mul(0.64).add(detail.mul(0.26)).add(ice.mul(0.10)).add(weather);
+        const cover = smoothstep(0.435, 0.735, density.add(deck.sub(1).mul(0.31)));
         const toMoon = cp.sub(uMoonClouds);
-        const near = exp(length(toMoon).div(uMoonRadius).mul(-0.5));
+        const near = exp(length(toMoon).div(uMoonRadius).mul(-0.45));
+        const transmission = smoothstep(0.28, 1.3, length(toMoon).div(uMoonRadius));
         const thin = float(1).sub(smoothstep(0.45, 0.95, cover));
-        const lit = mix(vec3(0.026, 0.034, 0.058), vec3(0.13, 0.155, 0.21), near.mul(0.7).add(0.1));
+        const lit = mix(vec3(0.012, 0.022, 0.044), vec3(0.12, 0.181, 0.308), near.mul(0.7).add(0.04))
+            .mul(thin.mul(0.79).add(0.51));
         const silver = vec3(0.55, 0.6, 0.72).mul(near.mul(near)).mul(thin).mul(cover)
-            .mul(uWake.mul(0.9).add(1.6));
+            .mul(uWake.mul(0.9).add(2.15));
         const cloudMaterial = new THREE.MeshBasicNodeMaterial({
             name: 'Wolfhour moonlit clouds', transparent: true, depthWrite: false,
         });
         cloudMaterial.colorNode = lit.add(silver).mul(nightLight.uCloud);
         // The sky opens as play runs hot: the cloud thins away.
-        cloudMaterial.opacityNode = cover.mul(float(0.8).sub(uOpen.mul(0.42)));
+        cloudMaterial.opacityNode = cover.mul(float(0.85).sub(uOpen.mul(0.42))).mul(transmission.mul(0.64).add(0.36));
         clouds = new THREE.Mesh(new THREE.PlaneGeometry(6200, 1300), cloudMaterial);
         clouds.name = 'Wolfhour moonlit clouds';
         clouds.position.set(0, 300, -2300);
@@ -452,7 +468,7 @@ export function createWolfhourSky({
                 -0.07 + Math.sin(time * 0.055) * 0.008,
             );
             moonLight.value.set(
-                -0.72 + Math.sin(time * 0.105) * 0.13,
+                -0.52 + Math.sin(time * 0.033) * 0.31,
                 0.3 + Math.sin(time * 0.07) * 0.04,
                 0.98,
             ).normalize();

@@ -1,5 +1,9 @@
 # Wolfhour — the masterpiece pass (2026-11-16)
 
+> **December 12 update** · [Winter wolves, cottage and event review](wolfhour-masterpiece/winter-coat.md)
+> covers the current rig, Blender sources, ridge placement, captures and performance checks.
+> The November notes below describe the earlier silhouette pass.
+
 Olov asked for a thorough audit of Wolfhour and for it to become one of the game's most stunning
 themes: the background, colours, light, animation, UI, the wolves and every event; a night that
 keeps changing as you play; much better wolves with far more variety in how they look, move and

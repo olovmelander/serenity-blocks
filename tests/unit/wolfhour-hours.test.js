@@ -137,7 +137,7 @@ describe('Wolfhour night light in the valley', () => {
         forest.stand(landscape);
         expect(reads(forest.meshes[0].material, nightLight.uMoon)).toBe(true);
         expect(reads(spindrift.plumes[0].material, nightLight.uMoon)).toBe(true);
-        expect(reads(hut.group.getObjectByName('Wolfhour hut roof snow').material, nightLight.uMoon)).toBe(true);
+        expect(reads(hut.group.getObjectByName('Wolfhour cottage').material, nightLight.uMoon)).toBe(true);
         expect(reads(sky.group.getObjectByName('Wolfhour sky plane').material, nightLight.uSkyLow)).toBe(true);
         // An hour into the uniforms, exactly.
         const alpenglow = WOLFHOUR_HOURS.findIndex((hour) => hour.name === 'alpenglow');

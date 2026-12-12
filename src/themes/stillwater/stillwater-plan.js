@@ -131,7 +131,7 @@ export function groundHeight(x, z) {
         + (n1 - 0.36) * 1.3 * smooth(0.6, 9, d)
         + (n2 - 0.5) * 0.5 * smooth(0.25, 3.5, d)
         + (n3 - 0.5) * 0.09 * smooth(0.1, 1.2, d)
-        + Math.min(5, 0.0042 * d * d);
+        + Math.min(3.1, 0.0024 * d * d) * (0.66 + n1 * 0.64);
     h = Math.max(h, 0.02 + 0.02 * Math.min(d, 1));
     // The level places end where the bank does: at the water's edge the ground is the bank's own,
     // so it meets the water without a step.
@@ -203,7 +203,7 @@ export function crownFloor(x, z, half) {
     const over = (w) => az + spread > w[0] && az - spread < w[1];
     let floor = null;
     // (Above the top of a wide frame: a crown lifted to a line inside the picture ends in a ledge.)
-    if (over(KEEP_CLEAR[0]) || over(KEEP_CLEAR[1])) floor = 18.5 * DEG;
+    if (over(KEEP_CLEAR[0]) || over(KEEP_CLEAR[1])) floor = 20.75 * DEG;
     if (over(KEEP_CLEAR[2]) && range <= KEEP_CLEAR[2][3] + half) floor = Math.max(floor ?? 0, 9.5 * DEG);
     return floor;
 }
@@ -386,10 +386,18 @@ export function planBoulders(count = 30, seed = 913) {
 export function planLilies(count = 46, seed = 2718) {
     const rand = mulberry32(seed);
     const rafts = [
-        [-5.6, -4.2, 1.9], [-4.3, -8.2, 1.7], [-7.8, -15.8, 2.4], [-3.4, 0.4, 1.3], [-9.5, -21, 2.6],
-        [5.9, -7.6, 1.9], [4.6, -2.2, 1.6], [8.6, -17.5, 2.5], [3.9, 1.0, 1.2], [11.5, -24, 2.6],
+        [-5.6, -4.2, 1.9], [-4.3, -8.2, 1.7], [-7.8, -15.8, 2.4], [-2.8, 0.4, 1.18], [-9.5, -21, 2.6],
+        [5.9, -7.6, 1.9], [4.6, -2.2, 1.6], [8.6, -17.5, 2.5], [2.65, 0.86, 1.2], [11.5, -24, 2.6],
     ];
-    const out = [];
+    // Two close rafts with open flowers anchor the bottom corners even on a sparse tier.
+    // The buds further back open in succession as the wood wakes.
+    const out = [
+        [-2.26, 0.68, 0.32, 1], [2.28, 1.05, 0.31, 1], [-1.76, 1.34, 0.24, 0],
+        [2.88, 0.39, 0.28, 0], [-2.9, -0.07, 0.29, 0], [1.71, 1.49, 0.2, 0],
+        [-2.19, 1.71, 0.18, 0], [3.71, -3.1, 0.29, 1], [-3.32, -2.29, 0.25, 1],
+    ].slice(0, count).map(([x, z, size, flower]) => ({
+        x, z, size, flower, seed: rand() * 100, yaw: rand() * Math.PI * 2, side: Math.sign(x),
+    }));
     let guard = 0;
     while (out.length < count && guard < count * 80) {
         guard += 1;
@@ -401,7 +409,7 @@ export function planLilies(count = 46, seed = 2718) {
         const size = lerp(0.17, 0.34, rand());
         const yaw = rand() * 6.283;
         const flower = rand() < 0.3 ? 1 : 0;
-        if (shoreDistance(x, z) > -0.55) continue;
+        if (shoreDistance(x, z) > -0.55 || Math.abs(x) < 1.4) continue;
         let near = false;
         for (let i = 0; i < out.length && !near; i++) {
             near = Math.hypot(out[i].x - x, out[i].z - z) < (out[i].size + size) * 1.05;

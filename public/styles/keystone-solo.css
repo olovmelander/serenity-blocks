@@ -158,6 +158,17 @@
     --sp-wall-glow: rgb(176 78 153 / 25%);
 }
 
+/* Stillwater's lantern warms the queue and ledger. The two dark teal walls
+   take the colour of the lake, below the brightness of the falling pieces. */
+:where(body:has(#stillwater-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffda9d;
+    --sp-hue-rgb: 255, 218, 157;
+    --sp-wall: #487f8d;
+    --sp-wall-glow: rgb(109 216 218 / 27%);
+}
+
 /* Jade at the waterline and the lantern's paper around the queue and ledger. */
 :where(body:has(#koi-pond-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
@@ -592,6 +603,41 @@
     --sb-text-faint: #bad3d0;
     border-color: rgb(146 191 185 / 36%);
     background: linear-gradient(145deg, #19383afa, #101e2df7 62%, #281e36f7);
+}
+
+:where(body:has(#stillwater-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) .single-player-stats-bar {
+    border-color: rgb(134 201 213 / 39%);
+    background:
+        linear-gradient(90deg, transparent, #9be4f3 27%, #ffda9d 72%, transparent) top center / 90% 1px no-repeat,
+        radial-gradient(ellipse at 92% 102%, rgb(237 144 62 / 13%), transparent 57%),
+        linear-gradient(153deg, #173044fa, #0b1829f7 67%);
+}
+
+/* Keep the right bank clear when she comes to the lantern. Keep this position
+   in danger and reduced-motion states too, so the numbers don't jump. */
+@media (min-aspect-ratio: 6/5) {
+    :where(body:has(#stillwater-theme.active)) .single-player-stage[data-board='well']:not(:where(
+        .infinity-mode-active, [data-odyssey-board], [data-stillfall]
+    )) .single-player-stats-bar {
+        top: min(var(--sp-top), max(16px, calc(var(--sp-vh) * 0.4 - 222px)));
+        left: calc(50% + var(--board-width) / 2 + min(var(--sp-side-gap), 20px));
+        width: min(var(--sp-side), clamp(184px, 12.5vw, 224px));
+    }
+
+    body:has(#stillwater-theme.active) .single-player-stage[data-board='well']:not(:where(
+        .infinity-mode-active, [data-odyssey-board], [data-stillfall]
+    )) .single-player-stats-bar .single-player-stat {
+        padding-block: clamp(7px, 0.95vh, 12px);
+        row-gap: 4px;
+    }
+}
+
+:where(body:has(#stillwater-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) #single-player-card #phaser-game-container {
+    background: linear-gradient(180deg, rgb(6 15 32 / 65%), rgb(6 14 29 / 89%) 16%, rgb(6 11 25 / 93%));
 }
 
 :where(body:has(#astral-weave-theme.active)) .single-player-stage[data-board='well']:not(:where(

@@ -5,6 +5,7 @@ import {
     BreathworkAudioManager, MUSIC_DUCK, MUSIC_DUCK_FADE_MS, MUSIC_DUCK_HOLD_MS,
 } from '../../src/ui/effects/breathwork-audio-manager.js';
 import { BreathworkSessionManager } from '../../src/ui/effects/breathwork-session-manager.js';
+import { SoundManager } from '../../src/audio/sound-manager.js';
 
 let media;
 async function flushMicrotasks() {
@@ -149,6 +150,63 @@ describe('BreathworkAudioManager ownership', () => {
         manager.destroy();
     });
 
+    it('abandons a stalled introduction once and lets the next cue through', async () => {
+        const manager = new BreathworkAudioManager();
+        const done = vi.fn();
+        let reject;
+        manager.voiceAudio.play.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+        manager.playVoiceWithCallback('intro', done);
+        const ended = manager.voiceAudio.onended;
+        await vi.advanceTimersByTimeAsync(4000);
+        expect(done).toHaveBeenCalledWith(expect.any(Error));
+        expect(manager.isVoicePlaying).toBe(false);
+        manager.playCue('in');
+        expect(manager.cueAudio.play).toHaveBeenCalledOnce();
+        reject(new Error('late'));
+        ended();
+        await flushMicrotasks();
+        expect(done).toHaveBeenCalledOnce();
+        expect(manager.cuePlaying).toBe(true);
+        manager.destroy();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('bounds time spent buffering, without cutting a long line or a paused line short', async () => {
+        const manager = new BreathworkAudioManager();
+        const done = vi.fn();
+        manager.playVoiceWithCallback('intro', done);
+        const audio = manager.voiceAudio;
+        await flushMicrotasks();
+        audio.onwaiting();
+        await vi.advanceTimersByTimeAsync(2000);
+        audio.onplaying();
+        await vi.advanceTimersByTimeAsync(15000);
+        audio.onwaiting();
+        manager.pauseAll();
+        await vi.advanceTimersByTimeAsync(15000);
+        expect(done).not.toHaveBeenCalled();
+        manager.resumeAll();
+        await flushMicrotasks();
+        audio.onwaiting();
+        await vi.advanceTimersByTimeAsync(4000);
+        expect(done).toHaveBeenCalledOnce();
+        expect(audio.onwaiting).toBeNull();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('drops a late breath cue and cancels its pending play before the next breath', async () => {
+        const manager = new BreathworkAudioManager();
+        manager.cueAudio.play.mockImplementationOnce(() => new Promise(() => {}));
+        manager.playCue('in');
+        await vi.advanceTimersByTimeAsync(500);
+        expect(manager.cueAudio.pause).toHaveBeenCalled();
+        expect(manager.cuePlaying).toBe(false);
+        manager.playCue('out');
+        expect(manager.cuePlaying).toBe(true);
+        manager.stopPlayback();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
     it('scheduled voice replacement has one timer and stop/disposal removes it', async () => {
         const manager = new BreathworkAudioManager();
         manager.scheduleVoice('old.wav', 100);
@@ -279,6 +337,7 @@ describe('BreathworkSessionManager phase work ownership', () => {
         manager.audioManager.playVoiceWithCallback('guide.wav', finished);
         const later = vi.fn();
         manager._schedulePhase(later, 5000);
+        await flushMicrotasks(); // playback started, no longer waiting for the first audio
         expect(vi.getTimerCount()).toBe(3); // stage end, progress, the scheduled work
         await vi.advanceTimersByTimeAsync(2000);
         manager.pauseSession();
@@ -287,6 +346,7 @@ describe('BreathworkSessionManager phase work ownership', () => {
         await vi.advanceTimersByTimeAsync(20000);
         expect(later).not.toHaveBeenCalled();
         manager.resumeSession();
+        await flushMicrotasks();
         expect(vi.getTimerCount()).toBe(3);
         expect(voice.play).toHaveBeenCalledTimes(2);
         await vi.advanceTimersByTimeAsync(2900);
@@ -376,6 +436,49 @@ describe('The voice over the music', () => {
     });
     const voiceOver = (sound) => new BreathworkAudioManager({
         resolveClip: (id) => `voices/${id}.mp3`, getSound: () => sound,
+    });
+
+    it('applies game volume, mute and music changes mid-line without restarting it', () => {
+        const sound = new SoundManager();
+        sound.startBackgroundMusic = vi.fn();
+        sound.stopBackgroundMusic = vi.fn();
+        sound.fadeMusicVolume = vi.fn().mockResolvedValue();
+        const manager = voiceOver(sound);
+        const done = vi.fn();
+        manager.playVoiceWithCallback('base/r1_active', done);
+        const audio = manager.voiceAudio;
+        audio.currentTime = 3.2;
+        sound.toggleMute();
+        expect(audio.muted).toBe(true);
+        expect(audio.volume).toBe(0);
+        sound.setSFXVolume(0.35);
+        expect(audio.volume).toBe(0);
+        sound.toggleMute();
+        expect(audio.muted).toBe(false);
+        expect(audio.volume).toBe(0.35);
+        expect(audio.currentTime).toBe(3.2);
+        expect(audio.play).toHaveBeenCalledOnce();
+        expect(done).not.toHaveBeenCalled();
+        sound.setMusicVolume(0.5);
+        expect(sound.fadeMusicVolume).toHaveBeenLastCalledWith(0.5 * MUSIC_DUCK, MUSIC_DUCK_FADE_MS.down);
+        sound.setSFXVolume(0);
+        expect(sound.fadeMusicVolume).toHaveBeenLastCalledWith(0.5, MUSIC_DUCK_FADE_MS.up);
+        manager.pauseAll();
+        expect(sound.volumeListeners.size).toBe(0);
+        sound.setSFXVolume(0.7);
+        manager.resumeAll();
+        expect(audio.volume).toBe(0.7);
+        audio.onended();
+        expect(done).toHaveBeenCalledOnce();
+        expect(sound.volumeListeners.size).toBe(0);
+        manager.playCue('out');
+        sound.setSFXVolume(0.2);
+        expect(manager.cueAudio.volume).toBe(0.2);
+        sound.toggleMute();
+        expect(manager.cueAudio.muted).toBe(true);
+        manager.destroy();
+        expect(sound.volumeListeners.size).toBe(0);
+        expect(vi.getTimerCount()).toBe(0);
     });
 
     it('ignores a delayed rejection from the play attempt interrupted by Pause', async () => {

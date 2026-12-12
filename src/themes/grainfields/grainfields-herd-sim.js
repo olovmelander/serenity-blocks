@@ -313,6 +313,13 @@ export function planMove(kind, from, rng, view = DEFAULT_VIEW) {
 /** Coats (indices into the herd's coat table), spread so neighbours differ. */
 const COAT_ORDER = [0, 2, 1, 3, 4, 0, 1, 2, 3];
 
+// Scatter the adults in depth on the opening pasture, leaving the near horse a clear
+// profile over the barley. Offsets in fractions of the pasture radius, with seeded jitter.
+const OPENING = [
+    [-0.73, -0.24], [0.09, -0.02], [-0.55, 0.1], [-0.19, -0.58],
+    [-0.51, 0.52], [0.46, 0.02], [-0.02, 0.41],
+];
+
 /**
  * Each horse's quiet business while the band grazes: how long it lasts (s) and how often it comes
  * up, for a grown horse (`weight`) and a foal (`foal`). Grazing creeps on a step at a time; a step
@@ -412,17 +419,24 @@ export function createHerdSim({ count = 9, seed = 0x40e5, view = DEFAULT_VIEW } 
         band.trailLength = 0;
         band.nextRun = null;
         band.nextWheel = null;
-        horses = Array.from({ length: n }, (_, i) => {
+        horses = [];
+        for (let i = 0; i < n; i++) {
             const foal = n >= 6 && i >= n - (n >= 8 ? 2 : 1);
             const a = rng() * TAU;
-            const r = Math.sqrt(rng()) * PLACES.herd.radius;
-            const x = home.x + Math.cos(a) * r;
-            const z = home.z + Math.sin(a) * r * 0.7;
-            const heading = rng() * TAU;
-            return {
+            const r = Math.sqrt(rng()) * PLACES.herd.radius * 0.065;
+            const mother = motherOf(i, n, foal);
+            const dam = horses[mother];
+            // A foal starts beside its mother's flank, looking roughly the same way.
+            const cx = dam ? dam.x + Math.cos(dam.heading) * 2.1 : home.x + OPENING[i][0] * PLACES.herd.radius;
+            const cz = dam ? dam.z - Math.sin(dam.heading) * 2.1 : home.z + OPENING[i][1] * PLACES.herd.radius;
+            const x = cx + Math.cos(a) * r;
+            const z = cz + Math.sin(a) * r;
+            const heading = dam ? dam.heading + rng() - 0.5 : rng() * TAU;
+            const watching = !foal && (i === 1 || i === 4);
+            horses.push({
                 i,
                 foal,
-                mother: motherOf(i, n, foal),
+                mother,
                 x,
                 z,
                 heading,
@@ -430,13 +444,14 @@ export function createHerdSim({ count = 9, seed = 0x40e5, view = DEFAULT_VIEW } 
                 yawRate: 0,
                 accel: 0,
                 coat: COAT_ORDER[i % COAT_ORDER.length],
-                scale: foal ? 0.6 + rng() * 0.07 : 0.95 + rng() * 0.1,
+                // Favour the taller animals so the shoulder still reads over the ripe ears.
+                scale: foal ? 0.66 + rng() * 0.07 : 1.04 + rng() * 0.1,
                 pace: foal ? 1.04 : 0.95 + rng() * 0.1,
                 rank: i,
                 side: i === 0 ? 0 : ((i % 2) * 2 - 1) * (0.6 + rng() * 0.8),
                 seed: rng(),
                 // The quiet business, its spot and its clock; whether it grazes the verge's grass.
-                business: 'graze',
+                business: watching ? 'look' : 'graze',
                 businessSince: 0,
                 businessUntil: rng() * 8,
                 spotX: x,
@@ -450,8 +465,8 @@ export function createHerdSim({ count = 9, seed = 0x40e5, view = DEFAULT_VIEW } 
                 verge: false,
                 // Startled (1), easing back to calm (0).
                 alert: 0,
-            };
-        });
+            });
+        }
         band.time = 0;
     };
 

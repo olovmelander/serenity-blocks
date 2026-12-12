@@ -1259,6 +1259,9 @@ describe('Grainfields horse', () => {
                 if ((s === 'L' && x < -0.04) || (s === 'R' && x > 0.04)) wrong.push(`${names[b]} at x ${x.toFixed(2)}`);
                 // Low down, only the legs and the tail's end.
                 if (y < 0.3 && !/(Cannon|Pastern|Hoof)[LR]$|^tail[3-5]$/.test(names[b])) wrong.push(`${names[b]} at y ${y.toFixed(2)}`);
+                // A pastern must never pick up weight from the other end of the horse.
+                if (y < 0.3 && z > 0 && !names[b].startsWith('fore')) wrong.push(`front ${v}`);
+                if (y < 0.3 && z < 0 && z > -0.85 && !names[b].startsWith('hind')) wrong.push(`hind ${v}`);
             });
             const heaviest = names[bones[weights.indexOf(Math.max(...weights))]];
             if (y < 0.025) {
@@ -1291,13 +1294,14 @@ describe('Grainfields horse', () => {
             pairs += 1;
             const a = skin(v);
             const b = skin(mirror);
-            // (Within a few bytes: each side's four heaviest bones were picked and rounded on its own.)
+            // Both the weights and the freedom of each lock of hair are mirrored after quantisation.
+            const { _mask: mask } = geometry.attributes;
+            expect(mask.getZ(v)).toBe(mask.getZ(mirror));
             const mine = new Map(a.bones.map((bone, k) => [twin(names[bone]), a.weights[k]]));
             const theirs = new Map(b.bones.map((bone, k) => [names[bone], b.weights[k]]));
             const all = new Set([...mine.keys(), ...theirs.keys()]);
             all.forEach((name) => {
-                expect(Math.abs((mine.get(name) || 0) - (theirs.get(name) || 0)), `vertex ${v} ${name}`)
-                    .toBeLessThanOrEqual(4.5 / 255);
+                expect(mine.get(name) || 0, `vertex ${v} ${name}`).toBe(theirs.get(name) || 0);
             });
         }
         expect(pairs).toBeGreaterThan(position.count * 0.8);

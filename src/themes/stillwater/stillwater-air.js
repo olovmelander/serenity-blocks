@@ -375,14 +375,19 @@ export function createPillars(u) {
         const power = risen.mul(exp(max(age.sub(PILLAR.stand), 0.0).div(-PILLAR.fade))).mul(step(0.0, age))
             .mul(u.pillars.y);
         // A bright thread up the middle in a wide soft body, thinning as it climbs.
-        const body = exp(x.mul(x).mul(-14.0)).mul(1.1).add(exp(x.mul(x).mul(-2.6)).mul(0.3));
+        const flow = u.noise(vec2(vSeed, y.mul(0.61).sub(age.mul(0.17)))).g.sub(0.5);
+        const strand = x.add(flow.mul(y).mul(1.25)).add(sin(y.mul(12).add(vSeed.mul(18)).sub(age)).mul(y).mul(0.23));
+        const silk = exp(strand.mul(strand).mul(-42.0));
+        const body = silk.mul(0.46).add(exp(x.mul(x).mul(-4.6)).mul(0.33));
         const top = smoothstep(risen.mul(1.05), risen.mul(1.05).sub(0.4), y);
         const climb = max(float(1.0).sub(y), 0.0).pow(1.4);
         // The light streams upward in it.
         const stream = u.noise(vec2(x.mul(0.07).add(vSeed), y.mul(0.55).sub(age.mul(0.42)))).r;
         const live = body.mul(top).mul(climb).mul(stream.mul(1.1).add(0.45))
             .mul(float(1.0).sub(smoothstep(0.8, 1.0, abs(x))));
-        const colour = mix(u.heart, u.moon.mul(vec3(1.0, 0.97, 0.9)), u.pillars.z);
+        const gold = mix(u.heart, vec3(1.0, 0.18, 0.06), y);
+        const ice = mix(vec3(0.14, 0.86, 1.0), vec3(0.68, 0.32, 1.0), vSeed);
+        const colour = mix(gold, ice, u.pillars.z);
         return vec4(colour.mul(live).mul(power).mul(u.breath).mul(0.62), 0.0);
     })();
     mesh.material = material;
@@ -410,7 +415,7 @@ export function createLampGlow(u) {
     })();
     material.outputNode = Fn(() => {
         const d = length(uv().sub(0.5).mul(2.0));
-        const light = exp(d.mul(d).mul(-5.5)).mul(0.085).add(exp(d.mul(-5.0)).mul(0.05))
+        const light = exp(d.mul(d).mul(-5.5)).mul(0.12).add(exp(d.mul(-5.0)).mul(0.16))
             .mul(float(1.0).sub(smoothstep(0.75, 1.0, d)));
         const air = u.mist.mul(0.5).add(0.5).mul(float(1.0).sub(u.lift.mul(0.6)));
         return vec4(u.lantern.mul(light).mul(min(u.lanternAt.w, 3.0)).mul(air).mul(u.breath), 0.0);

@@ -1026,16 +1026,16 @@ describe('stillwater meshes: what grows', () => {
         expect(petals.length).toBeGreaterThanOrEqual(8);
         const bearings = new Set();
         for (const one of petals) {
-            // A petal: its root, its tip, and its two shoulders.
-            expect(one.vertices).toHaveLength(4);
-            expect(one.triangles).toHaveLength(2);
+            // A root, a tip and three pairs of shoulders for the curved outline.
+            expect(one.vertices).toHaveLength(8);
+            expect(one.triangles).toHaveLength(6);
             const along = one.vertices.map((i) => petal.getY(i)).sort((a, b) => a - b);
             const across = one.vertices.map((i) => petal.getZ(i)).sort((a, b) => a - b);
             expect(along[0]).toBe(0);
-            expect(along[3]).toBe(1);
+            expect(along[7]).toBe(1);
             expect(across[0]).toBe(-1);
-            expect(across[3]).toBe(1);
-            expect(across[1] + across[2]).toBe(0);
+            expect(across[7]).toBe(1);
+            for (let k = 1; k < 4; k++) expect(across[k] + across[7 - k]).toBe(0);
             for (const i of one.vertices) {
                 // (bearing, how far along 0..1, how far across −1..1, the petal's length)
                 expect(petal.getX(i)).toBe(petal.getX(one.vertices[0]));

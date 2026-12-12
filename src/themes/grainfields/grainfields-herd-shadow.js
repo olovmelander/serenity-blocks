@@ -7,7 +7,8 @@
  * the head, the dock), as capsules on their posed skeletons, are cast along the sun onto the plane of
  * the ears and painted into a small window of the field that follows the band; the barley reads it
  * at each clump's root and takes it off the sun it receives (grainfields-grain.js), so the shadow
- * is only ever where the sun would have been.
+ * is only ever where the sun would have been. The green channel holds soft contact shade
+ * directly beneath the body and feet for exposed ground, even under cloud.
  */
 import * as THREE from 'three/webgpu';
 import { float, texture, vec2 } from 'three/tsl';
@@ -43,13 +44,14 @@ const CASTERS = Object.freeze([
  * The shade at a ground point (xz node): the share of the sun the herd leaves there (1 in the open).
  * `u.herdShadow` = (window origin x, z, span; span 0 when there is none).
  */
-export function herdShadeAt(u, t, xz) {
+export function herdShadeAt(u, t, xz, ground = false) {
     if (!t.herdShadow) return float(1.0);
     const span = u.herdShadow.z.max(1e-3);
     const uv = xz.sub(u.herdShadow.xy).div(span).add(0.5);
     const inside = uv.x.greaterThan(0.0).and(uv.x.lessThan(1.0)).and(uv.y.greaterThan(0.0)).and(uv.y.lessThan(1.0))
         .and(u.herdShadow.z.greaterThan(0.0));
-    const dark = texture(t.herdShadow, vec2(uv.x, uv.y)).level(0).r;
+    const sample = texture(t.herdShadow, vec2(uv.x, uv.y)).level(0);
+    const dark = ground ? sample.g : sample.r;
     return float(1.0).sub(inside.select(dark, float(0.0)).mul(HERD_SHADOW.depth));
 }
 
@@ -86,7 +88,7 @@ export function createHerdShadow({ size = HERD_SHADOW.size, span = HERD_SHADOW.s
      * Paint one capsule's shadow (a, b: world points; r: radius) onto the plane at `plane` over the
      * ground: cast along the sun, a circle of the capsule stretched along the sun's bearing.
      */
-    const paint = (sx, sz, sy, sh, plane, r) => {
+    const paint = (sx, sz, sy, sh, plane, r, contact = 0) => {
         const lift = (p) => Math.max(0, p[1] - plane);
         if (lift(a) <= 0 && lift(b) <= 0) return;
         // Where each end's shadow falls on the plane.
@@ -98,8 +100,9 @@ export function createHerdShadow({ size = HERD_SHADOW.size, span = HERD_SHADOW.s
         const bz = b[2] - sz * tb;
         // A circle stretched along the sun's bearing by 1 / sin(elevation): undo the stretch.
         const stretch = 1 / Math.max(sh, 1 / HERD_SHADOW.longest);
-        const ux = sx / Math.max(1e-6, Math.hypot(sx, sz));
-        const uz = sz / Math.max(1e-6, Math.hypot(sx, sz));
+        const horizontal = Math.hypot(sx, sz);
+        const ux = horizontal > 1e-6 ? sx / horizontal : 1;
+        const uz = horizontal > 1e-6 ? sz / horizontal : 0;
         const reach = r * stretch + r;
         const x0 = Math.max(0, Math.floor((Math.min(ax, bx) - reach - window.x + span / 2) / cell));
         const x1 = Math.min(size - 1, Math.ceil((Math.max(ax, bx) + reach - window.x + span / 2) / cell));
@@ -129,9 +132,11 @@ export function createHerdShadow({ size = HERD_SHADOW.size, span = HERD_SHADOW.s
                 const k = Math.max(0, Math.min(1, ((sp[0] - sa[0]) * vx + (sp[1] - sa[1]) * vz) / vv));
                 const d = Math.hypot(sp[0] - sa[0] - vx * k, sp[1] - sa[1] - vz * k);
                 // A soft edge (the sun is a disc, the hair is no hard edge either).
-                const dark = 1 - Math.max(0, Math.min(1, (d - r * 0.7) / (r * 0.6)));
+                const dark = contact
+                    ? contact * Math.max(0, 1 - (d / r) ** 2) ** 2
+                    : 1 - Math.max(0, Math.min(1, (d - r * 0.7) / (r * 0.6)));
                 if (dark <= 0) continue;
-                const o = (j * size + i) * 4;
+                const o = (j * size + i) * 4 + (contact ? 1 : 0);
                 const value = Math.round(dark * 255);
                 if (value > data[o]) data[o] = value;
             }
@@ -149,7 +154,7 @@ export function createHerdShadow({ size = HERD_SHADOW.size, span = HERD_SHADOW.s
          */
         cast(rig, motions, sunDir, ground) {
             const [sx, sy, sz] = sunDir;
-            if (!motions?.length || sy <= 0.01) {
+            if (!motions?.length) {
                 if (painted) {
                     data.fill(0);
                     tex.needsUpdate = true;
@@ -170,16 +175,31 @@ export function createHerdShadow({ size = HERD_SHADOW.size, span = HERD_SHADOW.s
             window.span = span;
             data.fill(0);
             painted = false;
-            const sh = sy / Math.hypot(sx, sy, sz);
+            const sh = sy / Math.max(1e-6, Math.hypot(sx, sy, sz));
             motions.forEach((m) => {
                 const s = m.place.scale;
-                const plane = ground(m.place.x, m.place.z) + HERD_SHADOW.canopy;
+                const floor = ground(m.place.x, m.place.z);
                 // (A foal's own rig: its proportions are not its mother's.)
                 const own = m.rig || rig;
-                CASTERS.forEach((c) => {
-                    point(own, m.pose, c.from, c.fromAt, s, a);
-                    point(own, m.pose, c.to, c.toAt, s, b);
-                    paint(sx, sz, sy, sh, plane, c.radius * s);
+                if (sy > 0.01) {
+                    CASTERS.forEach((c) => {
+                        point(own, m.pose, c.from, c.fromAt, s, a);
+                        point(own, m.pose, c.to, c.toAt, s, b);
+                        paint(sx, sz, sy, sh, floor + HERD_SHADOW.canopy, c.radius * s);
+                    });
+                }
+                point(own, m.pose, 'pelvis', null, s, a);
+                point(own, m.pose, 'chest', null, s, b);
+                paint(0, 0, 1, 1, floor, 0.86 * s, 0.52);
+                m.legs.forEach(({ coffin }) => {
+                    // The shadow fades as the hoof leaves the ground, including during a buck.
+                    const height = (coffin[1] - floor) / s;
+                    if (height >= 0.32) return;
+                    for (let axis = 0; axis < 3; axis++) {
+                        a[axis] = coffin[axis];
+                        b[axis] = coffin[axis];
+                    }
+                    paint(0, 0, 1, 1, floor - s, 0.35 * s, Math.min(1, (0.32 - height) / 0.27));
                 });
             });
             tex.needsUpdate = true;

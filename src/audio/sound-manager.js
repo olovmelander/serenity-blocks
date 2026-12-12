@@ -52,6 +52,7 @@ export class SoundManager {
         this.soundSet = 'Zen';
         this.musicVolume = 1.0;
         this.sfxVolume = 1.0;
+        this.volumeListeners = new Set();
         this.currentTrackId = null;
         this.audioElement = null; // HTML5 Audio element for MP3 playback
         this.playPromise = null; // Track pending play promise to avoid AbortError
@@ -2101,6 +2102,12 @@ export class SoundManager {
         this.cancelMusicVolumeFade();
     }
 
+    /** Let sounds with their own playback elements follow the controls while playing. */
+    onVolumeChange(listener) {
+        this.volumeListeners.add(listener);
+        return () => this.volumeListeners.delete(listener);
+    }
+
     /**
      * Toggles mute state
      * @returns {boolean} New mute state
@@ -2117,6 +2124,7 @@ export class SoundManager {
         } else {
             this.startBackgroundMusic();
         }
+        this.volumeListeners.forEach((listener) => listener('mute'));
         return this.isMuted;
     }
 
@@ -2127,13 +2135,16 @@ export class SoundManager {
         if (this.audioElement) {
             this.setAudioElementVolume(this.musicVolume);
         }
+        this.volumeListeners.forEach((listener) => listener('music'));
     }
 
     setSFXVolume(volume) {
         this.sfxVolume = clampUnitVolume(volume, 1.0);
+        this.volumeListeners.forEach((listener) => listener('sfx'));
     }
 
     cleanup() {
+        this.volumeListeners.clear();
         this.collectionUnsubscribe?.();
         this.collectionUnsubscribe = null;
         this.musicAccess.context = null;

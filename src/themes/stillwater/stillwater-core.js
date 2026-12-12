@@ -93,7 +93,7 @@ export function skyDirection(azimuth, elevation, out = [0, 0, 0]) {
 // ── The moon ────────────────────────────────────────────────────────────────────
 
 /** Where the moon stands on a wide frame: left of the card, over the spirit's bank. */
-export const MOON = Object.freeze({ azimuth: -19.5 * DEG, elevation: 10.5 * DEG, radius: 1.15 * DEG });
+export const MOON = Object.freeze({ azimuth: -19.5 * DEG, elevation: 10.5 * DEG, radius: 1.74 * DEG });
 
 /**
  * The moon's place for a frame: on a narrow one it comes in with the stage and climbs into the
@@ -104,7 +104,7 @@ export function moonFor(aspect, out = { azimuth: 0, elevation: 0 }, elevation = 
     const narrow = clamp01((1 - s) / 0.6);
     out.azimuth = Math.atan(Math.tan(MOON.azimuth) * s);
     // (`elevation`: where the hour has it; a narrow frame lifts it into the sky over the card.)
-    out.elevation = lerp(elevation, 25 * DEG, narrow);
+    out.elevation = lerp(elevation, 21.5 * DEG, narrow);
     return out;
 }
 
@@ -275,28 +275,28 @@ const hex = (h) => linRGB(Number.parseInt(h.slice(1), 16));
 const HOUR_DEFS = [
     {
         name: 'blue hour',
-        zenith: '#0a1f2c',
-        horizon: '#1c4552',
-        glow: '#8ccaca',
+        zenith: '#071332',
+        horizon: '#1b4162',
+        glow: '#85c6e8',
         moon: '#f2f7e8',
-        haze: '#28545f',
-        hazeLit: '#69a5a4',
-        forest: '#0a1c22',
-        deep: '#04141b',
+        haze: '#193254',
+        hazeLit: '#438296',
+        forest: '#071526',
+        deep: '#031627',
         bark: '#2b2723',
         moss: '#30512f',
         ground: '#1e2c24',
         stone: '#3c4947',
         needle: '#12302a',
-        moonLight: '#aadadb',
-        skyAmb: '#27535f',
+        moonLight: '#95daff',
+        skyAmb: '#3a6891',
         groundAmb: '#0b1b1a',
-        spirit: '#f6f1d6',
+        spirit: '#ccfaff',
         lantern: '#ffa23c',
         firefly: '#d2ec78',
         eye: '#ffd98a',
         heart: '#ffc552',
-        crest: '#c4f2ea',
+        crest: '#8cffee',
         lily: '#f7f2e0',
         stars: 0.35,
         mist: 1.0,

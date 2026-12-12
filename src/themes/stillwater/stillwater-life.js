@@ -61,10 +61,10 @@ export const FOND_FROM = 0.5;
  * a hard drop out of a calm, the hour turning). Pieces set down at an even pace do not count: the
  * two live their lives beside steady play, not only when the hands rest.
  */
-export const SCENE_CALM = 2.5;
+export const SCENE_CALM = 1.6;
 /** Play this quick (the story's `busy`, 0..1) ends a scene; a scene begins only below `SCENE_STEADY`. */
-export const SCENE_BUSY = 0.45;
-export const SCENE_STEADY = 0.3;
+export const SCENE_BUSY = 0.94;
+export const SCENE_STEADY = 0.69;
 
 /** Metres a second she glides when she crosses the open water to him. */
 export const SPIRIT_GLIDE = 1.25;
@@ -99,7 +99,7 @@ export const PLACES = Object.freeze({
     /** Her stone. */
     spiritHome: Object.freeze([SPIRIT.home[0], SPIRIT.home[1], SPIRIT.home[2]]),
     /** Across the tarn, on the water just off his shore: where she stands when she comes to him. */
-    visit: Object.freeze([5.5, 0.04, -9.3]),
+    visit: Object.freeze([5.76, 0.04, -8.7]),
     /** Where the ember she carries home burns, on the moss by her stone. */
     ember: Object.freeze([SPIRIT.home[0] - 0.62, SPIRIT.home[1] + 0.2, SPIRIT.home[2] + 0.42]),
     /** Where she kneels on the water off her stone (the story's kneeling place). */
@@ -309,7 +309,7 @@ function crossingBeats() {
                 o.at = PLACES.trollEdge;
                 o.sit = false;
                 o.pace = 0.5;
-                o.staff = c.spirit[0] > 2.6 ? 'offer' : 'high';
+                o.staff = c.spirit[0] > 3.8 ? 'offer' : 'high';
                 atPartnerT(o, c, 0.97);
             },
         },
@@ -728,12 +728,18 @@ export const SCENES = Object.freeze({
         beats: [
             {
                 len: 1.8,
+                // The first to notice the other sends a glimmer. It reaches the far
+                // shore just as the other responds, even behind a board.
+                enter: (run, c, life, time) => life.emit({
+                    type: 'pulse', who: run.vars.first, start: time + 1.55, strength: 0.52,
+                }),
                 troll: (t, c, o, run) => run.vars.first === 'troll' && atPartnerT(o, c),
                 spirit: (t, c, o, run) => run.vars.first === 'spirit' && atPartnerS(o, c),
             },
             {
                 len: 2.8,
                 troll: (t, c, o, run) => {
+                    o.sit = false;
                     atPartnerT(o, c, t > 0.5 || run.vars.first === 'troll' ? 0.95 : 0.3);
                     if (run.vars.first === 'troll') {
                         o.gesture = run.gesture('troll', 'wave', 2.8);
@@ -741,13 +747,22 @@ export const SCENES = Object.freeze({
                     }
                 },
                 spirit: (t, c, o, run) => {
+                    o.kneel = false;
                     atPartnerS(o, c, t > 0.5 || run.vars.first === 'spirit' ? 0.95 : 0.3);
                     if (run.vars.first === 'spirit') o.gesture = run.gesture('spirit', 'wave', 2.8);
                 },
             },
             {
                 len: 2.8,
+                enter: (run, c, life, time) => life.emit({
+                    type: 'pulse',
+                    who: run.vars.first === 'troll' ? 'spirit' : 'troll',
+                    start: time + 0.56,
+                    strength: 0.72,
+                }),
                 troll: (t, c, o, run) => {
+                    o.sit = false;
+                    o.staff = 'offer';
                     atPartnerT(o, c, 0.95);
                     if (run.vars.first === 'spirit') {
                         o.gesture = run.gesture('troll', c.kin < SHY_BELOW ? 'scratch' : 'wave', 2.8);
@@ -755,6 +770,7 @@ export const SCENES = Object.freeze({
                     }
                 },
                 spirit: (t, c, o, run) => {
+                    o.kneel = false;
                     if (run.vars.first === 'troll') {
                         const shy = c.kin < SHY_BELOW;
                         o.gesture = run.gesture('spirit', shy ? 'shy' : 'wave', 2.8);
@@ -1385,7 +1401,7 @@ export const SCENES = Object.freeze({
     // Her light for his lantern: she holds her hands to it and it burns pale gold a long while after.
     visit: {
         who: 'both',
-        kin: [0.45, 1],
+        kin: [0.145, 1],
         weight: 1.4,
         may: (c) => dist2(c.troll, PLACES.trollHome) < 0.8 && dist3(c.spirit, PLACES.spiritHome) < 4.5,
         vars: (rand) => ({ stay: 5 + rand() * 4 }),
@@ -1769,6 +1785,9 @@ export class StillwaterLife {
         // Play takes them: whatever they were doing ends where it stands.
         const stop = ctx.engaged || ctx.busy > SCENE_BUSY;
         if (stop) {
+            // Let the homecoming finish before they start another conversation.
+            this.waiting = null;
+            this.next.both = Math.max(this.next.both, time + (ctx.engaged ? 10 : 4));
             ['troll', 'spirit'].forEach((who) => {
                 if (this.runs[who]) this.end(this.runs[who], time, 'play');
                 this.next[who] = Math.max(this.next[who], time + (ctx.engaged ? 8 : 4));
@@ -1806,7 +1825,7 @@ export class StillwaterLife {
         // A scene of theirs comes due now and then (more often as they grow near): from then on
         // whoever is free waits for the other, a while, rather than begin something alone.
         if (!this.waiting && time >= this.next.both) {
-            if (this.rand() < 0.7 + 0.3 * this.kin) this.waiting = { until: time + DUET_WAIT };
+            if (!this.seen.size || this.rand() < 0.78 + 0.22 * this.kin) this.waiting = { until: time + DUET_WAIT };
             else this.next.both = time + 5 + this.rand() * 5;
         }
         if (this.waiting) {
@@ -1877,7 +1896,6 @@ export class StillwaterLife {
         if (who === 'both' || who === 'troll') this.runs.troll = run;
         if (who === 'both' || who === 'spirit') this.runs.spirit = run;
         if (!run.def.reflex) {
-            if (who === 'both') this.seen.add(name);
             const recent = this.lastScene[who];
             recent.push(name);
             if (recent.length > 2) recent.shift();
@@ -1904,13 +1922,16 @@ export class StillwaterLife {
         if (this.log.length > 32) this.log.shift();
         // Every held light a scene began goes out with it.
         if (how !== 'done' && run.vars.carry) run.vars.carry.length = Math.max(0, time - run.vars.carry.start);
-        if (how === 'done' && run.def.who === 'both' && !run.def.reflex) this.grow(KIN.duet);
+        if (how === 'done' && run.def.who === 'both' && !run.def.reflex) {
+            this.seen.add(run.name);
+            this.grow(KIN.duet);
+        }
         // A rest after it before the next (a little sooner as they grow near).
         const rest = (who) => time + (who === 'troll' ? 4 : 3) + this.rand() * (who === 'troll' ? 8 : 7);
         if (run.has('troll')) this.next.troll = Math.max(this.next.troll, rest('troll'));
         if (run.has('spirit')) this.next.spirit = Math.max(this.next.spirit, rest('spirit'));
         if (run.def.who === 'both' && !run.def.reflex) {
-            this.next.both = Math.max(this.next.both, time + 11 + this.rand() * 12 - this.kin * 4);
+            this.next.both = Math.max(this.next.both, time + 7 + this.rand() * 9 - this.kin * 3);
         }
     }
 

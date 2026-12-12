@@ -78,7 +78,9 @@ vi.mock('three/addons/loaders/GLTFLoader.js', async (importOriginal) => {
 /** What stands on the banks (drawn in with them on a narrow frame), what hangs in the air, and what is not mirrored. */
 const BANKS = ['ground', 'boulders', 'trunks', 'crowns', 'boughs', 'fringe', 'saplings', 'ferns', 'reeds', 'pads',
     'lilies', 'caps', 'spirit', 'troll'];
-const AIR = ['mist', 'eyes', 'fireflies', 'wisps', 'drops', 'sparks', 'orb', 'birds', 'elk', 'lampGlow', 'pillars'];
+const AIR = [
+    'mist', 'eyes', 'fireflies', 'wisps', 'drops', 'sparks', 'orb', 'birds', 'elk', 'lampGlow', 'pillars', 'trails',
+];
 /**
  * (The low mist lies ON the water: what stands over it is mirrored, the veil itself is not. Nor
  * is the rain: its rings are the water's own.)
@@ -628,7 +630,7 @@ describe('stillwater world: build', () => {
         expect(place(blended, /Veil/)).toBe(0);
         expect(place(blended, /Mist/)).toBe(1);
         for (const pattern of [/Wisps/, /Sparks/, /Drops/, /Eyes/, /Fireflies/, /Halo/, /Glow/, /Motes/, /HeartOrb/,
-            /Pillars/, /Rain/]) {
+            /Pillars/, /Rain/, /Trails/]) {
             expect(place(blended, pattern), String(pattern)).toBeGreaterThan(1);
         }
         world.dispose();
@@ -959,6 +961,21 @@ describe('stillwater world: the frame', () => {
         expect(REST_RIG).toMatchObject({
             hFov: EYE.hFov, minFov: EYE.minFov, maxFov: EYE.maxFov, near: EYE.near, far: EYE.far,
         });
+    });
+
+    it('makes room for the lantern on phones and releases the lens after resize or disposal', () => {
+        const { camera, world } = makeWorld('Minimal', { width: 390, height: 844 });
+        expect(camera.filmOffset).toBeGreaterThan(0);
+        world.setViewport(1600, 900, 16 / 9);
+        camera.aspect = 16 / 9;
+        world.updateCamera(camera, { time: 4, delta: 0 });
+        expect(camera.filmOffset).toBe(0);
+        world.setViewport(390, 844, 390 / 844);
+        camera.aspect = 390 / 844;
+        world.updateCamera(camera, { time: 4, delta: 0 });
+        expect(camera.filmOffset).toBeGreaterThan(0);
+        world.dispose();
+        expect(camera.filmOffset).toBe(0);
     });
 
     it('breathes: the view sways a little, never far, and a hard drop kicks the lens', () => {
@@ -1725,6 +1742,9 @@ describe('stillwater world: clears', () => {
                 const { camera, world } = withWisps(side, 'Low', { width, height });
                 // A night with no wisps, kept in step with this one frame for frame: what the lights burn at without them.
                 const calm = makeWorld('Low', { width, height });
+                // Isolate wisp feeding from the light they send during the greeting.
+                // A clear changes when it can start in just one of the two worlds.
+                for (const w of [world, calm.world]) w.story.life.next.both = Infinity;
                 run(calm.world, calm.camera, WISP_RISE + 1);
                 expect(calm.world.time).toBe(world.time);
                 const step = world.update.bind(world);
