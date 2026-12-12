@@ -332,7 +332,8 @@ export default class ForestTheme extends BaseTheme {
         const rawSeed = searchParams().get('forestSeed');
         const seeded = !(rawSeed === null || rawSeed === '');
         const seed = seeded ? Number(rawSeed) : DEFAULT_SEED;
-        const rng = seededRandom(Number.isFinite(seed) ? seed : DEFAULT_SEED);
+        const forestSeed = Number.isFinite(seed) ? seed : DEFAULT_SEED;
+        const rng = seededRandom(forestSeed);
         // The forest is the same forest every night, but which animal answers four lines is
         // left to chance, unless a seed in the URL asks for a night that can be played again.
         this.reactions = new ForestReactions({
@@ -341,7 +342,13 @@ export default class ForestTheme extends BaseTheme {
         // The scene pass's samples (4× MSAA from High up with the game's antialiasing on).
         const samples = sceneSamples(this.quality, this.getAntialiasEnabled());
         const world = new ForestWorld({
-            scene: this.scene, camera: this.camera, quality: this.quality, rng, assets: this.assets,
+            scene: this.scene,
+            camera: this.camera,
+            quality: this.quality,
+            rng,
+            assets: this.assets,
+            // Let the owl live a different night each session without moving the trees.
+            owlRng: seeded ? seededRandom(forestSeed + 7500) : Math.random,
         });
         // Built in steps with a breath between them (one long task otherwise), and the theme's only
         // once whole: a stop meanwhile, or a part that throws half-way, disposes it there.

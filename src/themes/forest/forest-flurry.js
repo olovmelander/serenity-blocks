@@ -52,7 +52,7 @@ const COLOURS = Object.freeze({
     petal: [0.86, 0.94, 1.0],
     spore: [0.03, 0.95, 0.78],
     wisp: [0.16, 0.34, 1.05],
-    leaf: [0.4, 0.5, 0.32],
+    leaf: [0.86, 0.64, 0.22],
     gold: [1.0, 0.72, 0.24],
 });
 /** The reference tier's ring (High's): a tier's bursts are scaled by its ring against this. */
@@ -82,6 +82,7 @@ export class ForestFlurry {
         this.group.name = 'ForestFlurry';
         this.owned = [];
         this.time = 0;
+        this.fullUntil = -Infinity;
         this.serial = -1;
         this.epoch = null;
         this.trickleDue = 0;
@@ -124,7 +125,7 @@ export class ForestFlurry {
         mesh.name = 'ForestFlurry';
         mesh.frustumCulled = false;
         mesh.matrixAutoUpdate = false;
-        mesh.renderOrder = 42;
+        mesh.renderOrder = 36;
         // Nothing in flight, nothing drawn (see `flush`).
         mesh.visible = false;
         this.mesh = mesh;
@@ -145,6 +146,7 @@ export class ForestFlurry {
         const D = attribute('iFlurryD', 'vec4'); // colour, how much of its light is the moon's
         const vLook = varyingProperty('vec4', 'vForestFlurryLook'); // colour, presence
         const vStreak = varyingProperty('float', 'vForestFlurryStreak');
+        const vLeaf = varyingProperty('float', 'vForestLeaf');
         material.positionNode = Fn(() => {
             const t = light.uTime;
             const age = t.sub(A.w).toVar();
@@ -203,7 +205,8 @@ export class ForestFlurry {
             const toEye = offset.div(range.max(0.001)).toVar();
             // A strand of wisps thins toward its top, where its lights are oldest. A far one is kept
             // a few pixels wide (and no brighter), so it never flickers in and out between pixels.
-            const size = C.y.add(range.mul(0.0024)).mul(present).mul(helix.mul(share).mul(-0.5).add(1));
+            const size = C.y.mul(max(max(helix, glide), drop).mul(0.37).add(0.63))
+                .add(range.mul(0.0024)).mul(present).mul(helix.mul(share).mul(-0.5).add(1));
             const speed = length(flight);
             const streak = saturate(speed.mul(0.16)).mul(drop.add(helix.mul(0.8)).add(glide.mul(0.55))).toVar();
             const along = normalize(flight.sub(toEye.mul(dot(flight, toEye))).add(vec3(0, 0.00001, 0)));
@@ -218,9 +221,10 @@ export class ForestFlurry {
             const clear = saturate(range.sub(LENS_CLEAR[0]).div(LENS_CLEAR[1] - LENS_CLEAR[0]));
             vLook.assign(vec4(D.rgb.mul(mix(float(1), moonlit, D.w)).mul(twinkle), present.mul(clear)));
             vStreak.assign(streak);
+            vLeaf.assign(glide);
             // (A falling drop is a fine streak; a wisp a light with a tail; a leaf barely draws out.)
             const drawn = streak.mul(drop.mul(2.2).add(3.2)).add(1);
-            const thin = streak.mul(drop.mul(-0.3).sub(0.35)).add(1);
+            const thin = streak.mul(drop.mul(-0.3).sub(0.35)).add(1).mul(glide.mul(wink.mul(0.85)).add(1));
             return at.add(along.mul(positionGeometry.y.mul(size).mul(drawn)))
                 .add(across.mul(positionGeometry.x.mul(size).mul(thin)));
         })();
@@ -230,8 +234,11 @@ export class ForestFlurry {
         const halo = exp(reach.mul(-4.2)).mul(saturate(float(1).sub(reach)));
         // (Clamped: with MSAA an edge pixel's centre can lie off the quad, and a power of a negative base is NaN.)
         const comet = mix(float(1), pow(max(st.y, 0), 1.6).mul(0.8).add(0.2), vStreak);
-        material.colorNode = vLook.rgb.mul(1.8);
-        material.opacityNode = core.mul(1.1).add(halo.mul(0.7)).mul(vLook.a).mul(comet);
+        const blade = st.x.sub(0.5).sub(sin(st.y.mul(Math.PI)).mul(0.12));
+        const edge = sin(st.y.mul(Math.PI)).mul(0.28);
+        const leaf = smoothstep(-0.1, 0.08, edge.sub(blade.abs())).mul(blade.mul(-0.9).add(0.46));
+        material.colorNode = vLook.rgb.mul(1.6);
+        material.opacityNode = mix(core.mul(1.1).add(halo.mul(0.7)).mul(comet), leaf, vLeaf).mul(vLook.a);
         return material;
     }
 
@@ -243,16 +250,23 @@ export class ForestFlurry {
     write(birth, life, values) {
         if (!this.data || !Number.isFinite(birth) || !(life > 0) || !Number.isFinite(life)) return false;
         for (let i = 0; i < values.length; i += 1) if (!Number.isFinite(values[i])) return false;
+        if (this.time < this.fullUntil) {
+            this.stats.refused += 1;
+            return false;
+        }
         let slot = -1;
+        let first = Infinity;
         for (let hop = 0; hop < this.capacity; hop += 1) {
             const index = (this.cursor + hop) % this.capacity;
             if (this.ends[index] <= this.time) {
                 slot = index;
                 break;
             }
+            first = Math.min(first, this.ends[index]);
         }
         if (slot < 0) {
-            // Every slot is in flight: the new one is let go.
+            // A full pool stays full until the first expiry. Skip rescanning it for each mote.
+            this.fullUntil = first;
             this.stats.refused += 1;
             return false;
         }
@@ -497,7 +511,7 @@ export class ForestFlurry {
                 (this.random() - 0.5) * 0.4,
                 wz * pace,
                 life,
-                0.03 + this.random() * 0.035,
+                0.066 + this.random() * 0.092,
                 // (They come across with the front of the wind, not all at once.)
                 { more: -0.22 - this.random() * 0.3, delay: this.random() * 1.6, moonlit: 0.75 },
             );
@@ -642,6 +656,7 @@ export class ForestFlurry {
         if (!this.data) return;
         this.data.fill(0);
         this.ends.fill(-Infinity);
+        this.fullUntil = -Infinity;
         this.cursor = 0;
         this.last = -Infinity;
         this.trickleDue = 0;

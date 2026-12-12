@@ -398,6 +398,15 @@ export class ForestFireflySim {
         );
     }
 
+    /** Same centre as the light sprite, including the offset a gust or a clear gave it. */
+    ambientPoint(i, out) {
+        const w = forestFireflyWander(this.seed[i], this.time, this.wander);
+        out.x = this.home[i * 3] + w[0] + this.x[i];
+        out.y = this.home[i * 3 + 1] + w[1] + this.y[i];
+        out.z = this.home[i * 3 + 2] + w[2] + this.z[i];
+        return out;
+    }
+
     /** Fill the instance buffers from the current state. */
     write(glow = 0, heat = 0) {
         const t = this.time;
@@ -446,7 +455,8 @@ export class ForestFireflySim {
             outGlow[o] = Math.min(1, this.lit[i] / 0.07) * burn * flicker * 1.2;
             outGlow[o + 1] = Math.max(this.heat[i], heat * 0.6);
             outGlow[o + 2] = 0;
-            outGlow[o + 3] = 1;
+            // A light in a standing animal is a pinprick, with no trailing streak.
+            outGlow[o + 3] = this.bound[i] > 0 ? 0 : 1;
         }
     }
 

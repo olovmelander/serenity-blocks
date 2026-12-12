@@ -201,6 +201,7 @@ def export(path, objects):
         filepath=str(path),
         export_format="GLB",
         use_selection=True,
+        use_active_scene=True,
         export_yup=True,
         export_skins=True,
         export_def_bones=False,

@@ -15,7 +15,8 @@ import { forestGroundHeight, forestPlateau } from './forest-terrain.js';
 /** `position[1]` is eye height above the ground under the camera. */
 export const FOREST_VIEWS = Object.freeze({
     landscape: Object.freeze({ fov: 50, position: [FOREST_EYE.x, 1.85, FOREST_EYE.z], target: [-2.2, 5.4, -40] }),
-    portrait: Object.freeze({ fov: 66, position: [FOREST_EYE.x, 1.9, FOREST_EYE.z], target: [-14.5, 11.5, -36] }),
+    // Keep the home perch in the narrow opening left of the solo well on a tall phone.
+    portrait: Object.freeze({ fov: 66, position: [FOREST_EYE.x, 1.9, FOREST_EYE.z], target: [-11.2, 11.5, -36] }),
 });
 
 /** Below this aspect the landscape framing would cut the moon: turn toward it instead. */

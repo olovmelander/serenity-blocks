@@ -22,7 +22,7 @@ import {
     OWL_GATES, OWL_GROUND, OWL_MOON_LOOP, OWL_TIMING, ForestOwlMind,
 } from '../../src/themes/forest/forest-owl-mind.js';
 import {
-    FOREST_OWL_HOME, FOREST_OWL_LIMBS, FOREST_OWL_PERCHES, forestOwlLimb, forestOwlNeighbours, limbAt,
+    FOREST_OWL_HOME, FOREST_OWL_PERCHES, forestOwlLimb, forestOwlNeighbours, limbAt,
 } from '../../src/themes/forest/forest-owl-perches.js';
 import {
     OWL_BONES, OWL_BONE_INDEX, OWL_DRAWN_SCALE, OWL_PLAN, OWL_POSTURE, OWL_ROOT_HEIGHT, createOwlPose,
@@ -52,7 +52,9 @@ function readTree(name) {
     const length = bytes.readUInt32LE(12);
     const json = JSON.parse(bytes.subarray(20, 20 + length).toString('utf8'));
     const bin = bytes.subarray(20 + length + 8);
-    const SIZE = { 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
+    const SIZE = {
+        5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4,
+    };
     // KHR_mesh_quantization: positions are normalised shorts, scaled and moved by their node.
     const read = (index, size) => {
         const acc = json.accessors[index];
@@ -187,7 +189,7 @@ function listening(fn) {
 
 const angleBetween = (a, b) => {
     const d = Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]);
-    return 2 * Math.acos(Math.min(1, d)) / DEG;
+    return (2 * Math.acos(Math.min(1, d))) / DEG;
 };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -270,7 +272,7 @@ describe('Forest owl: the model on disk', () => {
     let extras;
     beforeAll(async () => {
         gltf = await loadOwl();
-        extras = readExtras().asset.extras;
+        ({ extras } = readExtras().asset);
     });
 
     it('is one skinned mesh on the rig the theme poses, bone for bone', () => {
@@ -320,7 +322,9 @@ describe('Forest owl: the model on disk', () => {
         let mesh;
         gltf.scene.traverse((o) => { if (o.isSkinnedMesh) mesh = o; });
         const { attributes } = mesh.geometry;
-        ['position', 'normal', 'color', '_plumage', 'skinIndex', 'skinWeight'].forEach((k) => expect(attributes[k], k).toBeDefined());
+        ['position', 'normal', 'color', '_plumage', 'skinIndex', 'skinWeight'].forEach((k) => {
+            expect(attributes[k], k).toBeDefined();
+        });
         const code = attributes._plumage;
         const weights = attributes.skinWeight;
         const kinds = new Set();
@@ -330,8 +334,17 @@ describe('Forest owl: the model on disk', () => {
             const sum = weights.getX(i) + weights.getY(i) + weights.getZ(i) + weights.getW(i);
             expect(Math.abs(sum - 1)).toBeLessThan(0.01);
         }
-        // Body, face, eyes, bill, talons, every kind of feather, the lids, the feet, the arm.
-        expect([...kinds].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+        // The last two kinds are the new breast and facial vanes.
+        expect([...kinds].sort((a, b) => a - b)).toEqual(Array.from({ length: 17 }, (_, i) => i));
+        expect(extras.feathers).toBeGreaterThan(700);
+        // A face-to-bill triangle with mixed IDs interpolates through the eye ID.
+        const { index } = mesh.geometry;
+        const kindAt = (i) => Math.round(code.getX(index.getX(i)) * 16);
+        for (let i = 0; i < index.count; i += 3) {
+            if (kindAt(i) !== kindAt(i + 1) || kindAt(i) !== kindAt(i + 2)) {
+                throw new Error(`Mixed plumage codes on triangle ${i / 3}`);
+            }
+        }
     });
 });
 
@@ -379,7 +392,12 @@ describe('Forest owl: the rig', () => {
         for (let f = 0; f <= 1.0001; f += 0.02) {
             pose.wings.forEach((w) => Object.assign(w, { fold: f }));
             const rotations = poseOwl(pose).rotations.map((q) => q.slice());
-            if (last) rotations.forEach((q, i) => expect(angleBetween(q, last[i]), OWL_BONES[i]).toBeLessThan(10));
+            const previous = last;
+            if (previous) {
+                rotations.forEach((q, i) => {
+                    expect(angleBetween(q, previous[i]), OWL_BONES[i]).toBeLessThan(10);
+                });
+            }
             last = rotations;
         }
     });
@@ -390,7 +408,8 @@ describe('Forest owl: the rig', () => {
         const R = frame.rotations;
         const world = (chain) => chain.reduce((acc, name) => qMul(acc, R[OWL_BONE_INDEX[name]]), [0, 0, 0, 1]);
         // A primary's own direction at rest, in the owl's frame (the flight frame turned by the posture).
-        const toOwl = (v) => qRotate([Math.sin(-OWL_POSTURE * DEG / 2), 0, 0, Math.cos(-OWL_POSTURE * DEG / 2)], v);
+        const halfAngle = (-OWL_POSTURE * DEG) / 2;
+        const toOwl = (v) => qRotate([Math.sin(halfAngle), 0, 0, Math.cos(halfAngle)], v);
         OWL_PLAN.primaryAngle.forEach((angle, i) => {
             const rest = toOwl([Math.sin(angle * DEG), 0, -Math.cos(angle * DEG)]);
             const q = world(['root', 'chest', 'humerusL', 'ulnaL', 'handL', `primaryL${i + 1}`]);
@@ -468,7 +487,8 @@ describe('Forest owl: flight', () => {
 describe('Forest owl: where it sits', () => {
     it('perches on the top of its limbs, across them, facing the eye as well as each lets it', () => {
         for (const perch of FOREST_OWL_PERCHES) {
-            expect([perch.x, perch.y, perch.z, perch.heading, perch.radius].every(Number.isFinite), perch.id).toBe(true);
+            const values = [perch.x, perch.y, perch.z, perch.heading, perch.radius];
+            expect(values.every(Number.isFinite), perch.id).toBe(true);
             expect(perch.y, perch.id).toBeGreaterThan(forestGroundHeight(perch.x, perch.z) + 0.5);
             if (!perch.limb) continue;
             const at = limbAt(forestOwlLimb(perch.limb), perch.u);
@@ -490,7 +510,7 @@ describe('Forest owl: where it sits', () => {
 
     it('is seen whole in the game at 16:9 on its home limb and nearly every other perch', () => {
         const sight = gameSight();
-        const seen = FOREST_OWL_PERCHES.filter((perch) => sight(perch.x, perch.y + 0.24 * OWL_DRAWN_SCALE, perch.z, 0.9));
+        const seen = FOREST_OWL_PERCHES.filter((p) => sight(p.x, p.y + 0.24 * OWL_DRAWN_SCALE, p.z, 0.9));
         ['limbIn', 'limb', 'limbOut', 'lowIn', 'low', 'log', 'stump'].forEach((id) => {
             expect(seen.map((p) => p.id), id).toContain(id);
         });
@@ -542,6 +562,35 @@ describe('Forest owl: where it sits', () => {
 
 describe('Forest owl: its mind', () => {
     const groundHeight = forestGroundHeight;
+
+    it('tracks one living firefly through a dim interval, eases into a turn and releases on a preen', () => {
+        const mind = new ForestOwlMind({ rng: seededRandom(12), groundHeight });
+        mind.update(STEP, {}, { motion: 1 });
+        const head = mind.headPoint();
+        const { heading } = mind.place;
+        const point = {
+            x: head.x + 3 * Math.sin(heading), y: head.y, z: head.z + 3 * Math.cos(heading),
+        };
+        const sim = {
+            ambient: 2,
+            outGlow: new Float32Array([0.8, 0, 0, 1, 0.06, 0, 0, 1]),
+            ambientPoint: (i, out) => Object.assign(out, i === 0 ? point : head),
+        };
+        expect(mind.watchFirefly(sim)).toBe(true);
+        expect(mind.watchIndex).toBe(0);
+        sim.outGlow[0] = 0.02;
+        sim.outGlow[4] = 1;
+        point.y += 1;
+        mind.followFirefly(sim, STEP);
+        expect(mind.watchIndex).toBe(0);
+        expect(mind.gaze.to[1]).toBeGreaterThan(0);
+        expect(mind.gaze.to[1]).toBeLessThan(4);
+        for (let i = 0; i < 60; i++) mind.followFirefly(sim, STEP);
+        expect(mind.gaze.to[1]).toBeCloseTo(Math.atan(1 / 3) / DEG, 2);
+        expect(mind.send('preen', 'left')).toBe(true);
+        mind.followFirefly(sim, STEP);
+        expect(mind.watchIndex).toBe(-1);
+    });
 
     function live(seconds, {
         seed = 7919, events = [], motion = 1, sight = gameSight(), view = null, trees = ELDER_TRUNKS, each,
@@ -625,8 +674,9 @@ describe('Forest owl: its mind', () => {
         let seenChanging = 0;
         const exits = new Set();
         const entries = new Set();
-        let last = 'perched';
-        for (const seed of [7919, 101, 5]) {
+        [7919, 101, 5].forEach((seed) => {
+            // The first frame of a new owl is independent of where the previous night ended.
+            let last = 'perched';
             live(900, {
                 seed,
                 view,
@@ -643,7 +693,7 @@ describe('Forest owl: its mind', () => {
                     last = m.mode;
                 },
             });
-        }
+        });
         expect(changes).toBeGreaterThanOrEqual(4);
         expect(seenChanging).toBe(0);
         // Away now and then, never most of the night.
@@ -654,13 +704,28 @@ describe('Forest owl: its mind', () => {
         OWL_GATES.forEach((g) => expect(view(g.at[0], g.at[1], g.at[2], 3), g.id).toBe(false));
     });
 
+    it('rounds the pine when the right exit lies directly beyond the trunk', () => {
+        const mind = new ForestOwlMind({ rng: seededRandom(11), groundHeight });
+        const pine = FEATURE_TREES.find((tree) => tree.asset === 'pine-elder');
+        mind.setTrunks([pine]);
+        const points = mind.clearTrunks([
+            [10.32, 3.93, -2.24], [9.63, 3.43, -1.58], [15.37, 4.6, -4.95], [19, 5.5, -4], [32, 7, -6],
+        ]);
+        const flight = planFlight(points, { exit: true });
+        for (let t = 0; t < flight.duration; t += STEP) {
+            const { x, z } = sampleFlight(flight, t, {});
+            expect(Math.hypot(x - pine.x, z - pine.z) - pine.radius).toBeGreaterThan(0.2);
+        }
+    });
+
     it('flies its many ways clear of the trunks, the crowns, the floor and the eye', () => {
         const view = gameView();
         const kinds = new Set();
         let worstCrown = Infinity;
         let worstTrunk = Infinity;
         let worstEye = Infinity;
-        for (const seed of [7919, 11, 23, 4242]) {
+        // Include long approaches to an open perch, where a fly-past has room.
+        [7919, 11, 23, 4242, 9, 13].forEach((seed) => {
             live(900, {
                 seed,
                 view,
@@ -675,14 +740,19 @@ describe('Forest owl: its mind', () => {
                     worstEye = Math.min(worstEye, Math.hypot(x, y - 2.2, z - 13));
                     if (!view(x, y, z, 1.6)) return;
                     FEATURE_TREES.forEach((t) => {
-                        if (y < t.y + t.height) worstTrunk = Math.min(worstTrunk, Math.hypot(x - t.x, z - t.z) - t.radius);
+                        if (y < t.y + t.height) {
+                            worstTrunk = Math.min(worstTrunk, Math.hypot(x - t.x, z - t.z) - t.radius);
+                        }
                         const c = t.crown;
-                        worstCrown = Math.min(worstCrown, ((x - c.x) ** 2 + (z - c.z) ** 2) / c.rx ** 2 + ((y - c.y) / c.ry) ** 2);
+                        const radial = ((x - c.x) ** 2 + (z - c.z) ** 2) / c.rx ** 2;
+                        worstCrown = Math.min(worstCrown, radial + ((y - c.y) / c.ry) ** 2);
                     });
                 },
             });
-        }
-        ['direct', 'meander', 'patrol', 'overshoot', 'circle'].forEach((kind) => expect(kinds.has(kind), kind).toBe(true));
+        });
+        ['direct', 'meander', 'patrol', 'overshoot', 'circle'].forEach((kind) => {
+            expect(kinds.has(kind), kind).toBe(true);
+        });
         // In frame: never inside the heart of a crown, a body's width from the bark; never close to the eye.
         expect(worstCrown).toBeGreaterThan(0.7);
         expect(worstTrunk).toBeGreaterThan(0.2);
@@ -766,7 +836,8 @@ describe('Forest owl: its mind', () => {
         for (let i = 0; i < 30 * 60 && (mind.act || i < 10); i += 1) {
             mind.update(STEP, {});
             poseOwl(mind.pose, frame);
-            frame.rotations.forEach((q, j) => {
+            for (let j = 0; j < frame.rotations.length; j += 1) {
+                const q = frame.rotations[j];
                 expect(q.every(Number.isFinite)).toBe(true);
                 const turn = angleBetween(q, previous[j]);
                 // Eyelids blink shut in a few frames; every other joint moves a little at a time.
@@ -774,7 +845,7 @@ describe('Forest owl: its mind', () => {
                     worst = turn;
                     worstBone = OWL_BONES[j];
                 }
-            });
+            }
             previous = frame.rotations.map((q) => q.slice());
         }
         expect(mind.act).toBeNull();
@@ -858,7 +929,8 @@ describe('Forest owl: its mind', () => {
                 [500, 'level'], [600, 'over'], [700, 'clear']],
             each: (m) => {
                 const { place, attitude, pose } = m;
-                const values = [place.x, place.y, place.z, attitude.heading, attitude.pitch, attitude.bank, ...pose.head,
+                const values = [
+                    place.x, place.y, place.z, attitude.heading, attitude.pitch, attitude.bank, ...pose.head,
                     ...pose.body, ...pose.blink, pose.tufts];
                 expect(values.every(Number.isFinite)).toBe(true);
                 expect(place.y).toBeGreaterThan(groundHeight(place.x, place.z) - 0.2);
@@ -870,7 +942,8 @@ describe('Forest owl: its mind', () => {
                 }
                 // (Coming back from out of the glade it starts again at another gate, unseen.)
                 if (last && last.mode !== 'away' && m.mode !== 'away') {
-                    worst.place = Math.max(worst.place, Math.hypot(place.x - last.x, place.y - last.y, place.z - last.z));
+                    const step = Math.hypot(place.x - last.x, place.y - last.y, place.z - last.z);
+                    worst.place = Math.max(worst.place, step);
                     worst.heading = Math.max(worst.heading, Math.abs(wrap(attitude.heading - last.heading)) / DEG);
                     worst.pitch = Math.max(worst.pitch, Math.abs(attitude.pitch - last.pitch));
                     worst.bank = Math.max(worst.bank, Math.abs(attitude.bank - last.bank));
@@ -878,8 +951,14 @@ describe('Forest owl: its mind', () => {
                     if (m.mode === 'flight' && last.mode !== 'flight') flights += 1;
                 }
                 last = {
-                    x: place.x, y: place.y, z: place.z, heading: attitude.heading, pitch: attitude.pitch,
-                    bank: attitude.bank, head: pose.head.slice(), mode: m.mode,
+                    x: place.x,
+                    y: place.y,
+                    z: place.z,
+                    heading: attitude.heading,
+                    pitch: attitude.pitch,
+                    bank: attitude.bank,
+                    head: pose.head.slice(),
+                    mode: m.mode,
                 };
             },
         });
@@ -914,8 +993,11 @@ describe('Forest owl: its mind', () => {
             at(fps).forEach((s, i) => {
                 expect(s.mode).toBe(reference[i].mode);
                 expect(s.perch).toBe(reference[i].perch);
-                expect(Math.hypot(s.place.x - reference[i].place.x, s.place.y - reference[i].place.y,
-                    s.place.z - reference[i].place.z)).toBeLessThan(0.2);
+                expect(Math.hypot(
+                    s.place.x - reference[i].place.x,
+                    s.place.y - reference[i].place.y,
+                    s.place.z - reference[i].place.z,
+                )).toBeLessThan(0.2);
             });
         }
     });
@@ -925,7 +1007,9 @@ describe('Forest owl: its mind', () => {
         OWL_GROUND.forEach((g) => {
             expect(sight(g.x, forestGroundHeight(g.x, g.z) + 0.3, g.z, 0.7), `${g.x},${g.z}`).toBe(true);
             // Clear of the trunks that stand in the glade.
-            FOREST_FEATURE_TREES.forEach((t) => expect(Math.hypot(g.x - t.x, g.z - t.z), `${g.x},${g.z}`).toBeGreaterThan(1.5));
+            FOREST_FEATURE_TREES.forEach((t) => {
+                expect(Math.hypot(g.x - t.x, g.z - t.z), `${g.x},${g.z}`).toBeGreaterThan(1.5);
+            });
         });
         expect(OWL_TIMING.launch).toBeGreaterThan(0.3);
     });

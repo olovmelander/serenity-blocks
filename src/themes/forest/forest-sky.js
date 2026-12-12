@@ -35,7 +35,7 @@ const METEORS = 4;
 const WISP_SEED = 2861;
 const WISP_STRETCH = 26;
 const WISP_PACE = 0.011;
-const WISP_THICK = 0.42;
+const WISP_THICK = 0.58;
 const WISP_CLEAR = [3, 8];
 // z of each mist bank (far to near), how high above the floor it stands, and how thick it lies.
 const MIST_BANKS = [
@@ -208,7 +208,13 @@ export class ForestSky {
             face = mix(vec3(dot(seas, vec3(0.3333))), seas, 0.6).mul(1.9).add(0.08);
         }
         const limb = pow(depth, 0.45).mul(0.6).add(0.4);
-        const moonFace = face.mul(light.uMoonFace).mul(limb).mul(2.7);
+        // Wisps continually cross the disc, with a different wind from the high
+        // cloud. Keep the seas visible through the lit edge of the veil.
+        const laceUV = disc.mul(vec2(0.055, 0.19)).add(vec2(drift.mul(4.1), drift.mul(0.7)));
+        const lace = light.noise(laceUV.add(density.mul(0.12)));
+        const haze = smoothstep(0.42, 0.83, lace.r.mul(0.38).add(lace.g.mul(0.43)).add(lace.b.mul(0.19)))
+            .mul(smoothstep(3.7, 0.85, rim)).mul(smoothstep(0.3, 0.8, moonCos));
+        const moonFace = face.mul(light.uMoonFace).mul(limb).mul(2.22).mul(haze.mul(-0.48).add(1));
         // Glare hugging the limb, a wide soft aureole, and the faint ring ice lays 22° out, which
         // a back-to-back lights silver with a warm inner edge (uHalo).
         const beyond = max(angle.sub(radius), 0);
@@ -221,9 +227,10 @@ export class ForestSky {
         const halo = vec3(0.7, 0.85, 1.05).mul(ring).mul(ice)
             .add(vec3(1.0, 0.78, 0.42).mul(warm).mul(light.uHalo.mul(0.18)));
         // Thin cloud dims the moon; the air's cloud takes it altogether, down to a pale disc in the grey.
-        const veiled = cover.mul(0.5).oneMinus().mul(light.uVeil.mul(0.78).oneMinus());
+        const veiled = cover.mul(0.44).oneMinus().mul(light.uVeil.mul(0.78).oneMinus());
         material.colorNode = mix(sky, moonFace.mul(light.uMoonGain.mul(0.5).add(0.5)), inside.mul(veiled))
             .add(glare.mul(light.uMoonGain).mul(inside.oneMinus()).mul(veiled))
+            .add(light.uAureole.mul(haze).mul(0.19).mul(inside.oneMinus()).mul(light.uMoonGain))
             .add(halo);
         const dome = new THREE.Mesh(this.own(new THREE.SphereGeometry(3000, 48, 24)), material);
         dome.name = 'ForestSky';
@@ -253,7 +260,8 @@ export class ForestSky {
                 .add(light.noise(vec2(world.x.mul(0.021).sub(scroll.mul(1.6)), world.y.mul(0.09))).g.mul(0.4));
             // Thickest just above the floor, gone a few metres up; it never shows where it meets the ground.
             const lift = above.div(height);
-            const band = smoothstep(-0.02, 0.1, lift).mul(exp(max(lift, 0).mul(-3.2)))
+            const bankHeight = lift.add(billow.sub(0.5).mul(0.32));
+            const band = smoothstep(-0.02, 0.12, bankHeight).mul(exp(max(bankHeight, 0).mul(-1.72)))
                 .mul(smoothstep(0.75, 1, lift).oneMinus());
             const sides = smoothstep(0, 0.1, st.x).mul(smoothstep(0, 0.1, st.x.oneMinus()));
             const moon = light.moonlight();
@@ -264,7 +272,7 @@ export class ForestSky {
                 .add(light.uHazeMoon.mul(light.uMoonGain).mul(moon).mul(pow(moonward, 2).mul(1.1).add(0.16)))
                 .add(glow.mul(0.8));
             // (The air thickens and thins the banks; never to a wall.)
-            material.opacityNode = smoothstep(0.28, 0.76, billow).mul(band).mul(sides)
+            material.opacityNode = smoothstep(0.17, 0.72, billow).mul(band).mul(sides)
                 .mul(light.uBanks.mul(thickness).min(0.9));
             const mist = new THREE.Mesh(geometry, material);
             // Tall enough to hold the mist from the valley floor to the plateau behind it.

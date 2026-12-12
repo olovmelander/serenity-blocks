@@ -39,9 +39,9 @@ const LUMA = vec3(0.2126, 0.7152, 0.0722);
  * haze is left as it was).
  */
 const RAYS = Object.freeze({
-    length: 0.94,
-    decay: 0.94,
-    sky: [0.08, 0.32],
+    length: 0.89,
+    decay: 0.955,
+    sky: [0.052, 0.25],
     scale: 0.25,
     refine: 6,
     shadowed: 0.06,
@@ -52,7 +52,7 @@ const RAYS = Object.freeze({
 });
 /** How much a full moonburst adds to the beams themselves, and how bright a ring of moonlight is drawn. */
 const BURST_SHAFTS = 1.7;
-const RING_GAIN = 0.3;
+const RING_GAIN = 0.54;
 /**
  * A back-to-back's ring of moonlight: where it starts and how far it runs from the moon (screen
  * heights), how fast it eases out (per second), its width (a floor, and a share of its radius), how
@@ -69,7 +69,7 @@ const RING = Object.freeze({
     fade: 0.75,
     near: 5,
     far: 55,
-    onNear: 0.16,
+    onNear: 0.23,
 });
 
 /**
@@ -78,7 +78,7 @@ const RING = Object.freeze({
  * to `to`, linear) they ease to `onBright` of themselves.
  */
 const BEAMS = Object.freeze({
-    ceiling: 0.3, from: 0.25, to: 0.9, onBright: 0.35,
+    ceiling: 0.16, from: 0.18, to: 0.85, onBright: 0.22,
 });
 
 export class ForestPost {
@@ -120,6 +120,7 @@ export class ForestPost {
         const sceneColor = this.scenePass.getTextureNode('output');
         const sceneDepth = this.scenePass.getTextureNode('depth');
         let lit = sceneColor.rgb;
+        let fingers = float(0);
         // How far off the pixel's surface stands (metres): the beams and the rings are light in the air.
         const range = this.scenePass.getViewZNode().negate();
         const centred = screenUV.sub(this.uMoonScreen).mul(vec2(this.uAspect, 1));
@@ -153,7 +154,13 @@ export class ForestPost {
                 const near = exp(dot(centred, centred).div(reach.mul(reach)).negate()).mul(this.uRays.min(1));
                 const lit2 = float(RAYS.open).mul(this.uRays.max(1));
                 const cut = mix(float(RAYS.shadowed), lit2, smoothstep(0.12, 0.8, open));
-                beams = beams.mul(mix(float(1), cut, near));
+                beams = beams.mul(mix(float(1), cut, near)).mul(0.68);
+                // The broad shafts stop at surfaces. The comb inside them needs a
+                // path through the boughs and enough air between the eye and the
+                // first solid. No extra march or full-resolution noise lookup.
+                const space = smoothstep(8, 41, range);
+                fingers = sight.b.mul(space).mul(smoothstep(0.04, 0.61, open))
+                    .mul(near).mul(smoothstep(0.07, 0.24, length(centred)));
             }
             beams = beams.max(0);
             // The beams are light in the air, and read against the dark of the trees. A line of sight
@@ -166,7 +173,8 @@ export class ForestPost {
             // (And what is brightest already, the moon's face and the mist it stands in, keeps a share.)
             const bright = smoothstep(BEAMS.from, BEAMS.to, dot(sceneColor.rgb, LUMA));
             beams = beams.mul(mix(float(1), float(BEAMS.onBright), bright));
-            lit = lit.add(beamColour.mul(beams).mul(this.uShafts));
+            const lightInAir = beams.add(fingers.mul(0.46));
+            lit = lit.add(beamColour.mul(lightInAir).mul(this.uShafts).mul(smoothstep(3, 17, range)));
         }
         if (light) {
             // A back-to-back: rings of moonlight run out from the moon through the mist of the whole
@@ -181,8 +189,9 @@ export class ForestPost {
                 const outside = offset.max(0);
                 const shape = exp(inside.mul(inside).add(outside.mul(outside)).negate());
                 // Silver, its inner edge warm, as a ring of ice would be.
-                const tint = mix(vec3(1.0, 0.82, 0.55), vec3(0.72, 0.88, 1.12), smoothstep(-2.5, 0.2, offset));
-                return tint.mul(shape.mul(ring.y));
+                const tint = mix(vec3(1.0, 0.73, 0.36), vec3(0.49, 0.85, 1.28), smoothstep(-2.5, 0.2, offset));
+                const echo = exp(offset.add(2.65).mul(1.76).pow2().negate());
+                return tint.mul(shape.add(echo.mul(0.92)).mul(ring.y));
             };
             lit = lit.add(band(this.uRingA).add(band(this.uRingB)).mul(air));
         }
@@ -198,7 +207,11 @@ export class ForestPost {
         this.bloomNode.setResolutionScale(this.tier.bloomScale);
         this.pipeline.outputColorTransform = false;
         const graded = Fn(() => {
-            const toned = acesFilmicToneMapping(lit.add(this.bloomNode.rgb).max(0), this.uExposure).toVar();
+            const bloomWeight = smoothstep(6, 15, range).mul(0.72).add(0.28);
+            const toned = acesFilmicToneMapping(
+                lit.add(this.bloomNode.rgb.mul(bloomWeight)).max(0),
+                this.uExposure,
+            ).toVar();
             const luma = dot(toned, vec3(0.2126, 0.7152, 0.0722));
             // Shadows lean the way the hour leans (toward deep blue in deep night), so the
             // fireflies have something to burn against.
@@ -250,7 +263,18 @@ export class ForestPost {
                 sum.addAssign(this.raysFirst.sample(at).rg);
                 at.addAssign(stride);
             });
-            return vec4(sum.div(RAYS.refine), 0, 1);
+            // A gap in the moving needles cuts the shaft into bundles. Sample on
+            // the unit circle so the same gap fans out at every radius. A second,
+            // slower drift changes which bundle carries the most light.
+            const delta = coord.sub(this.uMoonScreen).mul(vec2(this.uAspect, 1)).toVar();
+            const ray = delta.div(length(delta).max(0.001)).toVar();
+            const time = this.light.uCloudScroll.mul(0.009);
+            const canopy = this.light.noise(ray.mul(1.63).add(vec2(time, time.mul(0.43)))).toVar();
+            const slits = this.light.noise(ray.mul(3.83).sub(vec2(time.mul(0.51), 0))).toVar();
+            const bands = smoothstep(0.36, 0.86, canopy.g.mul(0.55).add(canopy.r.mul(0.45)));
+            const needles = smoothstep(0.29, 0.92, slits.b.mul(0.55).add(canopy.a.mul(0.45)));
+            const comb = bands.mul(needles.mul(0.73).add(0.27)).mul(smoothstep(-0.2, 0.42, ray.y));
+            return vec4(sum.div(RAYS.refine), comb, 1);
         })();
         return rtt(fill, null, null, { resolutionScale: RAYS.scale });
     }
@@ -317,7 +341,7 @@ export class ForestPost {
             }
             const radius = RING.start + RING.reach * (1 - Math.exp(-age * RING.rate));
             const strength = Math.min(1.5, cue.strength) * Math.exp(-age * RING.fade) * Math.min(1, age / 0.1);
-            ring.value.set(radius, strength * RING_GAIN);
+            ring.value.set(radius, strength * RING_GAIN * flashScale());
         });
         this.uRays.value = Math.min(RAYS_MAX, 1 + shafts * 0.8 * lift + fever * 0.4) * this.raysGain;
         if (this.bloomNode) this.bloomNode.strength.value = (BLOOM_STRENGTH + moon * 0.08 * lift) * this.bloomGain;

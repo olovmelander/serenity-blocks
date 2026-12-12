@@ -27,6 +27,7 @@ import { FOREST_BOUNDS, forestGroundHeight } from './forest-terrain.js';
 import { FOREST_SLICE_MS, forestSlice } from './forest-slices.js';
 import { drainSteps, stepClock } from '../shared/build-steps.js';
 import { halfBits } from '../../rendering/half-float.js';
+import { flashScale } from '../../utils/photosensitivity.js';
 
 const MOON_AZIMUTH = THREE.MathUtils.degToRad(FOREST_MOON_AZIMUTH_DEGREES);
 const MOON_ELEVATION = THREE.MathUtils.degToRad(FOREST_MOON_ELEVATION_DEGREES);
@@ -39,7 +40,7 @@ export const FOREST_MOON_DIRECTION = Object.freeze(new THREE.Vector3(
     -Math.cos(MOON_AZIMUTH) * Math.cos(MOON_ELEVATION),
 ));
 /** The colour of a firefly's light, and of the white gold a long combo heats it to. */
-export const FOREST_FIREFLY_COLOUR = Object.freeze([0.72, 1.0, 0.2]);
+export const FOREST_FIREFLY_COLOUR = Object.freeze([1.0, 0.85, 0.18]);
 export const FOREST_FIREFLY_HOT = Object.freeze([1.0, 0.92, 0.52]);
 /**
  * How much less the events lift the moon (its face, the air round it, the fill it lends the
@@ -52,7 +53,7 @@ export const FOREST_MOON_FEVER = 0.3;
 /** How much of its light a moon wholly behind cloud loses (the cloud glows with the rest). */
 export const FOREST_VEIL_DIM = 0.74;
 /** The cold light of the fungi: foxfire teal. */
-export const FOREST_FOXFIRE_COLOUR = Object.freeze([0.1, 1.0, 0.55]);
+export const FOREST_FOXFIRE_COLOUR = Object.freeze([0.055, 0.91, 0.84]);
 /** The night air's own wind at rest, how much of an air's wind stands in it, and how much comes in swells. */
 const WIND_REST = 0.13;
 const WIND_STANDING = 0.4;
@@ -173,7 +174,7 @@ export class ForestLight {
         // tier has them, and by this analytic glow where it does not.
         this.uHazeCool = tone('hazeCool');
         this.uHazeMoon = tone('hazeMoon');
-        this.uHazeMoonAmount = uniform(tier.godrays > 0 ? 0.42 : 0.9);
+        this.uHazeMoonAmount = uniform(tier.godrays > 0 ? 0.29 : 0.57);
         this.uHaze = uniform(night.haze);
         // What moonlight makes of a surface, the moon's own face and wide glow, the thin
         // cloud, the moonbeams and the lean of the darkest tones, and how many stars show.
@@ -520,10 +521,11 @@ export class ForestLight {
             );
             const pooled = texture(this.fungusTexture, st).r;
             const rise = exp(max(world.y.sub(this.groundAt(world)).sub(0.1), 0).mul(-1.3));
-            const burning = this.uLife.mul(0.55).add(this.uWake.mul(0.5)).add(0.05);
+            const burning = this.uLife.mul(0.46).add(this.uWake.mul(0.42)).add(0.16);
             total = total.add(vec3(...FOREST_FOXFIRE_COLOUR).mul(pooled.mul(rise).mul(burning)));
         }
-        return total;
+        // A cluster of overlapping waves keeps its colour instead of clipping to white.
+        return total.div(total.g.mul(0.52).add(1));
     }
 
     /**
@@ -656,7 +658,7 @@ export class ForestLight {
         // The moon answers each event, a little less the hotter play runs, so a long chain never
         // washes the blue night out round it; in a fever it draws its light back and the wood
         // burns with its own.
-        this.uMoonGain.value = (1 + clamp01(frame.moon) * (1 - FOREST_MOON_HOT * level) * 0.75)
+        this.uMoonGain.value = (1 + clamp01(frame.moon) * (1 - FOREST_MOON_HOT * level) * 0.75 * flashScale())
             * (1 - FOREST_MOON_FEVER * clamp01(frame.surge?.fever)) * (1 - FOREST_VEIL_DIM * veil);
         this.uHalo.value = Number.isFinite(frame.halo) ? THREE.MathUtils.clamp(frame.halo, 0, 1.5) : 0;
         if (frame.front && Number.isFinite(frame.front.x)) {

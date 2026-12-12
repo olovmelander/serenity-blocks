@@ -24,6 +24,11 @@ const TAU = Math.PI * 2;
 const UP = new THREE.Vector3(0, 1, 0);
 /** Where the fallen spruce lies and the stump it broke from. */
 export const FOREST_LOG = Object.freeze({ x: FOREST_KNOLL.x - 0.3, z: FOREST_KNOLL.z - 0.4, yaw: -0.45 });
+// A shorter windfall by the ferns, clear of the card. The same spruce mesh
+// as the distant perch, turned to show the torn end and bedded in the moss.
+const WINDFALL = Object.freeze({
+    x: 4.12, z: 5.38, yaw: -0.51, scale: 0.67,
+});
 export const FOREST_STUMP = Object.freeze({ x: FOREST_KNOLL.x + 3.3, z: FOREST_KNOLL.z + 1.5, yaw: 1.1 });
 // The firefly figures' usual place: in front of the knoll, clear of the score panel and of the elder pine.
 export const FOREST_FIGURE_STAND = Object.freeze({ x: 10.2, z: -5.4 });
@@ -176,22 +181,37 @@ function foxfireShape(index) {
     return pick < 0.8 ? 1 : 2;
 }
 
-/** A wood star: seven narrow petals laid nearly flat. */
+/** A wood star with seven cupped petals and a small raised centre. */
 function createFlowerGeometry() {
     const petals = 7;
-    const positions = [0, 0.01, 0];
+    const positions = [0, 0.15, 0];
     const uvs = [0.5, 0.5];
     const indices = [];
     for (let i = 0; i < petals; i += 1) {
         const angle = (i / petals) * TAU;
-        const next = angle + (TAU / petals) * 0.62;
+        const next = angle + (TAU / petals) * 0.86;
         const mid = (angle + next) / 2;
-        positions.push(Math.cos(angle) * 0.4, 0.02, Math.sin(angle) * 0.4);
-        positions.push(Math.cos(mid), 0.1, Math.sin(mid));
-        positions.push(Math.cos(next) * 0.4, 0.02, Math.sin(next) * 0.4);
-        uvs.push(0.4, 0.4, 1, 1, 0.4, 0.4);
-        const base = 1 + i * 3;
-        indices.push(0, base + 2, base, base, base + 2, base + 1);
+        const base = positions.length / 3;
+        const reach = 0.92 + 0.08 * Math.cos(i * 3);
+        for (const [a, r, h] of [[angle, 0.29, 0.03], [next, 0.29, 0.03],
+            [mid - 0.29, 0.73, 0.19], [mid + 0.29, 0.73, 0.19], [mid, reach, 0.31]]) {
+            positions.push(Math.cos(a) * r, h, Math.sin(a) * r);
+            uvs.push(r, r);
+        }
+        indices.push(
+            0,
+            base + 1,
+            base,
+            base,
+            base + 1,
+            base + 2,
+            base + 2,
+            base + 1,
+            base + 3,
+            base + 2,
+            base + 3,
+            base + 4,
+        );
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -301,13 +321,14 @@ export class ForestUnderstory {
         material.name = 'ForestDeadWood';
         const paint = attribute('color', 'vec4'); // tone, part id, occlusion, moss
         const world = positionWorld;
-        const grain = light.noise(world.xz.mul(2.2).add(world.y.mul(3.1)).add(paint.g.mul(7)));
-        const fine = light.noise(world.xz.mul(6.1).add(world.y.mul(5.3)));
+        const grain = light.noise(world.xz.mul(1.52).add(world.y.mul(0.66)));
+        const fine = light.noise(world.xy.mul(1.45).sub(world.z.mul(0.97)));
         const wood = mix(color(0x14100c), color(0x5d5348), paint.r.mul(0.7).add(grain.b.mul(0.3)));
         const normal = normalize(normalWorld);
         const mossy = smoothstep(0.3, 0.7, paint.a.mul(0.7).add(normal.y.mul(0.35)).add(grain.g.mul(0.3)));
-        const moss = mix(color(0x0f2409), color(0x466a1c), fine.r);
-        const albedo = mix(wood, moss, mossy);
+        const moss = mix(color(0x091f12), color(0x446a2a), fine.r);
+        const scales = smoothstep(0.25, 0.75, grain.g.mul(0.36).add(fine.b.mul(0.36)).add(fine.a.mul(0.28)));
+        const albedo = mix(wood, moss, mossy).mul(scales.mul(1.13).add(0.34));
         const view = normalize(cameraPosition.sub(world));
         const moon = light.moonlight();
         const facing = saturate(dot(normal, light.uMoonDir).abs());
@@ -317,7 +338,8 @@ export class ForestUnderstory {
         const cool = light.night(albedo);
         const lit = cool.mul(light.moonColour()).mul(facing.mul(1.3).add(rim.mul(1.1))).mul(moon)
             .add(cool.mul(light.ambient(normal)).mul(paint.b.mul(0.85).add(0.15)).mul(1.2))
-            .add(albedo.mul(1.6).add(0.008).mul(glow))
+            .add(albedo.mul(1.52).add(0.004).mul(glow))
+            .add(vec3(0.028, 0.064, 0.034).mul(mossy).mul(scales).mul(saturate(normal.y)))
             // Rotting wood is where foxfire lives: woken, its moss holds a cold light.
             .add(vec3(0.08, 0.75, 0.45).mul(mossy).mul(light.awake()).mul(fine.b.mul(0.6).add(0.1))
                 .mul(0.3));
@@ -348,6 +370,16 @@ export class ForestUnderstory {
             return mesh;
         };
         this.log = add('log', FOREST_LOG.x, FOREST_LOG.z, FOREST_LOG.yaw, 0.1);
+        if (this.log) {
+            const {
+                x, z, yaw, scale,
+            } = WINDFALL;
+            this.windfall = add('log', x, z, yaw, 0.045);
+            this.windfall.name = 'ForestWindfall';
+            this.windfall.scale.setScalar(scale);
+            this.windfall.updateMatrix();
+            this.windfall.updateMatrixWorld(true);
+        }
         add('stump', FOREST_STUMP.x, FOREST_STUMP.z, FOREST_STUMP.yaw, 0.06);
         const snag = forestRidePoint(58, 9.4);
         add('snag', snag.x, snag.z, 2.3, 0.1);
@@ -457,7 +489,7 @@ export class ForestUnderstory {
         const view = normalize(cameraPosition.sub(world));
         const blade = normalize(normalWorld);
         const tone = saturate(look.y.mul(0.6).add(paint.r.mul(0.3)).add(paint.g.sub(0.5).mul(0.2)));
-        const leaf = mix(color(0x0a1c0b), color(0x2f5a1c), tone);
+        const leaf = mix(color(0x071c11), color(0x367445), tone);
         const albedo = mix(color(0x1a140c), leaf, paint.a).mul(paint.b.mul(0.7).add(0.3));
         const moon = light.moonlight();
         const facing = dot(blade, light.uMoonDir).abs();
@@ -466,11 +498,13 @@ export class ForestUnderstory {
         const silver = pow(leaf, vec3(0.6)).mul(vec3(0.66, 0.96, 0.98));
         const cool = light.night(albedo);
         const front = cool.mul(facing.mul(0.8).add(0.14));
-        const back = silver.mul(paint.a).mul(through.mul(0.9).add(0.04)).mul(paint.r.mul(0.5).add(0.5));
+        const back = silver.mul(paint.a).mul(through.mul(0.71).add(0.04)).mul(paint.r.mul(0.8).add(0.2));
         const glow = light.glow(world);
         const lit = front.add(back).mul(light.moonColour()).mul(moon)
             .add(cool.mul(light.ambient(mix(blade, vec3(0, 1, 0), 0.6))).mul(paint.b.mul(0.7).add(0.3)).mul(1.2))
-            .add(albedo.mul(1.7).add(0.008).mul(glow).mul(paint.b.mul(0.5).add(0.5)));
+            .add(albedo.mul(1.7).add(0.008).mul(glow).mul(paint.b.mul(0.5).add(0.5)))
+            .add(vec3(0.025, 0.096, 0.071).mul(paint.r).mul(paint.a).mul(paint.b)
+                .mul(facing.add(0.18)));
         material.fragmentNode = vec4(light.haze(lit, { world, glow }), 1);
         return material;
     }
@@ -508,7 +542,7 @@ export class ForestUnderstory {
                 top.crossVectors(across, forward).normalize();
                 basis.makeBasis(across, forward, top);
                 rotation.setFromRotationMatrix(basis);
-                const size = spot.size * (0.85 + rng() * 0.4);
+                const size = spot.size * (0.85 + rng() * 0.4) * (range < 8 ? 1.24 : 1);
                 position.set(spot.x + Math.cos(angle) * 0.05, y, spot.z + Math.sin(angle) * 0.05);
                 matrix.compose(position, rotation, scale.setScalar(size));
                 bucket.matrices.push(...matrix.elements);
@@ -552,7 +586,7 @@ export class ForestUnderstory {
         const world = positionWorld;
         const view = normalize(cameraPosition.sub(world));
         // Green tussocks, and drifts of last year's grass gone pale straw (look.z).
-        const green = mix(color(0x0a1a09), color(0x3a5a22), look.y.mul(0.6).add(up.mul(0.4)));
+        const green = mix(color(0x071916), color(0x307343), look.y.mul(0.6).add(up.mul(0.4)));
         const straw = mix(color(0x1c1a10), color(0x5a5636), look.y.mul(0.5).add(up.mul(0.5)));
         const albedo = mix(green, straw, look.z.mul(0.75)).mul(up.mul(0.75).add(0.25));
         const moon = light.moonlight();
@@ -561,7 +595,8 @@ export class ForestUnderstory {
         const cool = light.night(albedo);
         const lit = cool.mul(light.moonColour()).mul(through.mul(1.3).mul(up).add(0.36)).mul(moon)
             .add(cool.mul(light.ambient(vec3(0, 1, 0))).mul(up.mul(0.6).add(0.4)).mul(1.2))
-            .add(albedo.mul(1.7).add(0.006).mul(glow));
+            .add(albedo.mul(1.32).add(0.005).mul(glow))
+            .add(vec3(0.065, 0.119, 0.11).mul(smoothstep(0.74, 1, up)).mul(look.y).mul(moon.add(0.18)));
         material.fragmentNode = vec4(light.haze(lit, { world, glow }), 1);
         const mesh = new THREE.InstancedMesh(geometry, material, count);
         mesh.name = 'ForestGrass';
@@ -584,7 +619,7 @@ export class ForestUnderstory {
                 dummy.rotation.set(0, rng() * TAU, 0);
                 // Taller in the heart of a clump, short and sparse between them.
                 const size = (0.45 + rng() * 0.7) * (0.65 + clump * 0.6);
-                dummy.scale.set(size, size * (0.8 + rng() * 0.6), size);
+                dummy.scale.set(size * 1.35, size * (0.86 + rng() * 0.67), size * 1.35);
                 dummy.updateMatrix();
                 mesh.setMatrixAt(made, dummy.matrix);
                 lookData.set([rng(), rng(), forestGrassDry(x, z), 0], made * 4);
@@ -662,6 +697,28 @@ export class ForestUnderstory {
                 cluster(cx, null, cz, 1, 0.05, 0.3 + ring * 0.11);
             }
         }
+        // Move some of the first clusters into the foreground, including on
+        // Minimal. Seat each stem on the actual rough bark, once at build time.
+        if (this.windfall) {
+            const ray = new THREE.Raycaster();
+            ray.ray.direction.set(0, -1, 0);
+            const here = new THREE.Vector3();
+            const beds = [-2.64, -1.52, -0.86, 0.64, 1.26];
+            for (let i = 0; i < beds.length * 3; i += 1) {
+                const cap = caps[i];
+                const t = beds[Math.floor(i / 3)] + ((i % 3) - 1) * 0.19;
+                here.set(t, 1.5, 0.07 + 0.13 * Math.sin(i * 4.3)).applyMatrix4(this.windfall.matrixWorld);
+                ray.ray.origin.copy(here);
+                const hit = ray.intersectObject(this.windfall, false)[0];
+                if (!hit) continue;
+                Object.assign(cap, {
+                    x: here.x,
+                    y: hit.point.y - 0.025,
+                    z: here.z,
+                    size: 0.57 + (i % 3 === 1 ? 0.79 : 0.17) + cap.size * 0.36,
+                });
+            }
+        }
         return caps.slice(0, this.tier.fungi);
     }
 
@@ -722,8 +779,8 @@ export class ForestUnderstory {
         const breath = sin(light.uTime.mul(look.y.mul(0.9).add(0.5)).add(look.y.mul(TAU))).mul(0.5).add(0.5);
         const swell = sin(world.x.mul(0.19).add(world.z.mul(0.15)).sub(light.uTime.mul(0.42))).mul(0.5).add(0.5);
         const wander = swell.mul(swell).mul(swell);
-        const rest = light.uLife.mul(0.5).add(0.09).mul(breath.mul(0.45).add(0.62))
-            .add(wander.mul(light.uLife.mul(0.3).add(0.05)));
+        const rest = light.uLife.mul(0.42).add(0.235).mul(breath.mul(0.5).add(0.58))
+            .add(wander.mul(light.uLife.mul(0.3).add(0.18)));
         const awake = smoothstep(look.x, look.x.add(0.14), light.uWake);
         const power = rest
             .add(awake.mul(breath.mul(0.3).add(0.75)))
@@ -737,11 +794,13 @@ export class ForestUnderstory {
         const skin = smoothstep(0.52, 0.66, up).mul(smoothstep(1.02, 0.66, up).mul(0.72).add(0.28))
             .mul(ribs.mul(smoothstep(0.95, 0.6, up)).mul(0.3).add(0.82));
         const stem = smoothstep(0.34, 0.12, up).mul(0.3);
-        const foxfire = mix(vec3(0.1, 1.0, 0.55), vec3(0.3, 1.0, 0.2), look.z).mul(power)
-            .mul(gills.mul(1.5).add(skin.mul(0.85)).add(stem)).mul(2.4);
-        const lit = flesh.mul(light.moonColour()).mul(saturate(dot(normal, light.uMoonDir)).mul(1.2).add(0.1)).mul(moon)
-            .add(flesh.mul(light.ambient(normal)).mul(1.1))
-            .add(flesh.mul(1.2).mul(glow))
+        const hem = smoothstep(0.48, 0.58, up).mul(smoothstep(0.71, 0.59, up));
+        const foxfire = mix(vec3(0.026, 0.82, 1.12), vec3(0.11, 1.0, 0.52), look.z).mul(power)
+            .mul(gills.mul(1.6).add(skin.mul(0.78)).add(stem).add(hem.mul(1.35))).mul(2.64);
+        const facing = saturate(dot(normal, light.uMoonDir)).mul(0.41).add(0.04);
+        const lit = flesh.mul(light.moonColour()).mul(facing).mul(moon)
+            .add(flesh.mul(light.ambient(normal)).mul(0.78))
+            .add(flesh.mul(0.52).mul(glow))
             .add(foxfire);
         material.fragmentNode = vec4(light.haze(lit, { world, glow }), 1);
         return material;
@@ -760,7 +819,7 @@ export class ForestUnderstory {
         material.positionNode = positionLocal.add(this.sway(float(0.5), look.x).mul(0.5));
         const world = positionWorld;
         const petal = length(positionGeometry.xz);
-        const albedo = mix(vec3(0.75, 0.72, 0.4), vec3(0.78, 0.8, 0.84), smoothstep(0.1, 0.45, petal));
+        const albedo = mix(vec3(1, 0.55, 0.06), vec3(0.84, 0.87, 0.96), smoothstep(0.15, 0.39, petal));
         const moon = light.moonlight();
         const glow = light.glow(world);
         // White petals hold the moonlight, and woken they give a little of it back; when two lines
@@ -789,7 +848,7 @@ export class ForestUnderstory {
                 const z = cz + (rng() - 0.5) * 2.2;
                 dummy.position.set(x, forestGroundHeight(x, z) + 0.06 + rng() * 0.08, z);
                 dummy.rotation.set((rng() - 0.5) * 0.7, rng() * TAU, (rng() - 0.5) * 0.7);
-                dummy.scale.setScalar(0.035 + rng() * 0.03);
+                dummy.scale.setScalar(0.036 + rng() * 0.045);
                 dummy.updateMatrix();
                 mesh.setMatrixAt(made, dummy.matrix);
                 this.flowerSpots.set([x, dummy.position.y, z], made * 3);
@@ -837,5 +896,6 @@ export class ForestUnderstory {
         this.group.removeFromParent();
         this.group.clear();
         this.log = null;
+        this.windfall = null;
     }
 }

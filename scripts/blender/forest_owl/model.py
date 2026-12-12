@@ -59,6 +59,7 @@ PARTS = {
 KIND = {
     "body": 0, "face": 1, "eye": 2, "bill": 3, "claw": 4, "primary": 5, "secondary": 6, "covert": 7,
     "under": 8, "rectrix": 9, "tuft": 10, "lid": 11, "foot": 12, "arm": 13, "scapular": 14,
+    "down": 15, "ruff": 16,
 }
 
 
@@ -102,9 +103,9 @@ TAIL_BASE = P(0.0, 0.088, -0.078)
 EYE = P(0.035, 0.481, 0.0935)
 # (An eagle owl's eyes are the largest of any owl's: at the size it is seen from the glade they are
 # the two points its face is read by.)
-EYE_RADIUS = 0.0202
+EYE_RADIUS = 0.023
 EYE_LOOK = _unit((0.16, -0.02, 1.0))
-BILL_TIP = P(0.0, 0.437, 0.121)
+BILL_TIP = P(0.0, 0.431, 0.119)
 # The facial disc: a shallow dish round each eye. Where the left one lies, the way it faces, and how
 # wide and tall it is (the rim that frames it runs round its outside).
 DISC_CENTRE = P(0.043, 0.467, 0.089)
@@ -270,7 +271,9 @@ class Feather:
 
     def mesh(self):
         """(positions, triangles, uv): uv = (s along, v across: +1 outer edge, -1 inner edge)."""
-        n_s, n_a = self.segments, self.across
+        # A short overlapping covert needs only two intermediate cross sections.
+        n_s = self.segments - int(self.kind in ("covert", "under", "scapular", "secondary", "tuft"))
+        n_a = self.across
         # Stations crowd toward the tip, so its round end is drawn round; the last is a point.
         u = np.linspace(0.0, 1.0, n_s + 1)
         s = 1.0 - (1.0 - u) ** 1.7
@@ -298,12 +301,21 @@ class Feather:
                 c, d = (k + 1) * m + j, (k + 1) * m + j + 1
                 tris += [(a, c, b), (b, c, d)]
         triangles = np.array(tris, dtype=np.int64)
+        # The quill and tip each meet at one point. Weld before export, keeping
+        # the shaft UV there. Zero-area triangles otherwise waste skinning work.
+        index = np.arange(len(positions))
+        index[:m] = n_a
+        index[-m:] = len(index) - m + n_a
+        triangles = index[triangles]
+        triangles = triangles[np.all(np.diff(np.sort(triangles, axis=1), axis=1) > 0, axis=1)]
+        keep, inverse = np.unique(triangles, return_inverse=True)
+        positions, triangles = positions[keep], inverse.reshape(-1, 3)
         # Wind so the dorsal side faces +normal.
         p0, p1, p2 = positions[triangles[:, 0]], positions[triangles[:, 1]], positions[triangles[:, 2]]
         face = np.cross(p1 - p0, p2 - p0)
         if (face @ self.normal).mean() < 0.0:
             triangles = triangles[:, [0, 2, 1]]
-        return positions, triangles, np.array(uvs)
+        return positions, triangles, np.array(uvs)[keep]
 
 
 def _hash(*values):
@@ -456,12 +468,12 @@ def tufts():
     # Long and broad enough to be read against the moon from across the glade: a sheaf of nine, the
     # middle ones longest, fanned a little so the horn has a width from every side.
     base = P(0.05, 0.512, 0.054)
-    tip = base + P(0.036, 0.108, -0.026)
+    tip = base + P(0.052, 0.098, -0.037)
     count = 9
     for k in range(count):
         lean = -1.0 + 2.0 * k / (count - 1)
         root = base + P(-0.012 * lean, -0.003 * abs(lean), 0.011 * lean)
-        reach = tip + P(0.009 * lean, -0.03 * abs(lean), 0.009 * lean)
+        reach = tip + P(0.016 * lean, -0.037 * abs(lean), 0.013 * lean)
         direction = _unit(reach - root)
         normal = _unit((0.42, 0.05, 1.0))
         length = float(np.linalg.norm(reach - root))
@@ -471,18 +483,20 @@ def tufts():
     return out
 
 
-def lid_mesh(segments=10, rings=5):
+def lid_mesh(segments=14, rings=8):
     """The left upper eyelid: a feathered cap over the top of the eye (open), turned down to blink."""
-    up = _unit(np.array([0.0, 1.0, -0.25]))
     look = EYE_LOOK
-    across = _unit(np.cross(up, look))
-    r = EYE_RADIUS * 1.12
+    across = _unit(np.cross([0, 1, 0], look))
+    up = np.cross(look, across)
+    r = EYE_RADIUS * 1.045
     positions, uvs = [], []
     for i in range(rings + 1):
-        polar = math.radians(6.0 + 50.0 * i / rings)  # from the top of the eye down to just above the pupil
+        # A spherical shutter. The hinge goes through both corners so the edges do not
+        # pull away from the globe when the lid swings down.
+        polar = math.radians(-137.0 + 169.0 * i / rings)
         for j in range(segments + 1):
-            az = math.radians(-82.0 + 164.0 * j / segments)
-            d = up * math.cos(polar) + math.sin(polar) * (look * math.cos(az) + across * math.sin(az))
+            az = math.radians(-86.0 + 172.0 * j / segments)
+            d = across * math.sin(az) + math.cos(az) * (up * math.cos(polar) + look * math.sin(polar))
             positions.append(EYE + d * r)
             uvs.append((i / rings, j / segments * 2.0 - 1.0))
     tris = []
@@ -598,8 +612,8 @@ def design():
     # each eye, and the bristled ridge between them that runs down to the bill. (The first head had
     # lobes for brows and cheeks: four lumps where a face should be.)
     cranium = Union([
-        Ellipsoid(P(0.0, 0.462, 0.022), (0.104, 0.08, 0.085)),
-        Ellipsoid(P(0.0, 0.497, 0.006), (0.093, 0.041, 0.072)),
+        Ellipsoid(P(0.0, 0.462, 0.022), (0.111, 0.085, 0.085)),
+        Ellipsoid(P(0.0, 0.497, 0.006), (0.099, 0.049, 0.078)),
     ], k=0.022).tag(PARTS["head"])
     plate = []
     for side in (1.0, -1.0):
@@ -620,14 +634,9 @@ def design():
 
     # The bill: a short hooked beak, mostly hidden in the bristles.
     bill = Union([
-        RoundCone(P(0.0, 0.458, 0.112), P(0.0, 0.446, 0.121), 0.0085, 0.0055),
-        RoundCone(P(0.0, 0.446, 0.121), BILL_TIP, 0.0055, 0.0022),
+        RoundCone(P(0.0, 0.461, 0.112), P(0.0, 0.447, 0.128), 0.0105, 0.007),
+        RoundCone(P(0.0, 0.447, 0.128), BILL_TIP, 0.007, 0.0016),
     ], k=0.004).tag(PARTS["bill"])
-
-    eyes = Union([
-        Ellipsoid(EYE, (EYE_RADIUS, EYE_RADIUS, EYE_RADIUS)),
-        Ellipsoid(_mirror_x(EYE), (EYE_RADIUS, EYE_RADIUS, EYE_RADIUS)),
-    ]).tag(PARTS["eye"])
 
     # Legs: the feathered tarsus below the belly, thick with plumage; the feathered toes; black talons.
     legs, toes, claws = [], [], []
@@ -654,7 +663,7 @@ def design():
     feet = Union([*[(t, 0.006) for t in toes]], k=0.006)
 
     whole = Union([
-        body, (neck, 0.035), (head, 0.03), (bill, 0.004), (eyes, 0.002),
+        body, (neck, 0.035), (head, 0.03), (bill, 0.003),
         *[(leg, 0.02) for leg in legs], (feet, 0.012), *[(c, 0.003) for c in claws],
     ])
     landmarks = dict(eyes=[EYE, _mirror_x(EYE)], eyeRadius=EYE_RADIUS, bill=BILL_TIP)
@@ -835,6 +844,7 @@ def paint_body(shape, landmarks, positions, normals, parts):
     lay(C["discPale"], face * _smoothstep(0.05, 0.022, to_eye) * 0.7)
     inner = face * _smoothstep(0.03, 0.012, np.abs(x)) * _smoothstep(0.455, 0.47, y) * _smoothstep(0.5, 0.485, y)
     lay(C["rim"], 0.55 * inner)
+    lay(C["rim"], face * _smoothstep(0.034, 0.024, to_eye) * 0.9)
     for side in (1.0, -1.0):
         lay(C["rim"], 0.92 * head * near(disc_rim(side), 0.0165))
         lay(C["brow"], 0.85 * head * near(brow_line(side), 0.0145))
@@ -1012,6 +1022,127 @@ def arm_piece(names, mirror_x=False):
     return Piece(positions, normals, triangles, colour, plumage, j, w)
 
 
+def cornea(names, sign, segments=20, rings=7):
+    """Keep the cornea optically smooth and rigid through a head turn and a neck stretch.
+    Meshing the eye together with the dish made the iris scalloped after decimation."""
+    lateral = _unit(np.cross([0, 1, 0], EYE_LOOK))
+    up = np.cross(EYE_LOOK, lateral)
+    normals, tris = [EYE_LOOK], []
+    for i in range(rings):
+        a = math.radians(94 * (i + 1) / rings)
+        for j in range(segments):
+            b = 2 * math.pi * j / segments
+            normals.append(EYE_LOOK * math.cos(a) + math.sin(a) * (lateral * math.cos(b) + up * math.sin(b)))
+            k = 1 + i * segments + j
+            n = 1 + i * segments + (j + 1) % segments
+            tris.append((k - segments if i else 0, k, n))
+            if i:
+                tris.append((k - segments, n, n - segments))
+    mirror = np.array([sign, 1, 1])
+    normals = np.array(normals) * mirror
+    tris = np.array(tris)[:, ::sign]
+    c = np.tile([*PLUMAGE["eye"], 1.0], (len(normals), 1))
+    codes = np.tile([KIND["eye"] / 16, 0, 0, 0], (len(normals), 1))
+    return Piece(EYE * mirror + normals * EYE_RADIUS, normals, tris, c, codes, *_rigid(len(normals), names.index("head")))
+
+
+def contour_feathers(body, names):
+    """Comb overlapping vanes down the breast, radially out of the ear discs and up the brow.
+    Root each one in the finished skin. Transfer weights at each station so the feather
+    bends with the neck and breast, leaving the last third free to lift in a rouse."""
+    from mathutils.bvhtree import BVHTree
+    surface = BVHTree.FromPolygons(body.positions.tolist(), body.triangles.tolist(), all_triangles=True)
+    rng = np.random.default_rng(4137)
+    vanes = []
+
+    def hit(origin, direction):
+        point, normal, face, _ = surface.ray_cast(tuple(origin), tuple(direction))
+        if point is None:
+            return None
+        indices = body.triangles[face]
+        nearest = indices[np.argmin(np.linalg.norm(body.positions[indices] - np.array(point), axis=1))]
+        return np.array(point), body.normals[nearest], nearest
+
+    def comb(root, end, width, colour, kind, height):
+        if root is None or end is None:
+            return
+        p, n, a = root
+        q, m, b = end
+        tangent = q - p
+        across = _unit(np.cross(n + m, tangent))
+        seed = rng.random()
+        positions, normals, colours, codes, weights, joints_ = [], [], [], [], [], []
+        # A curved rachis and two vanes tapering to a rounded, slightly offset tip.
+        for t, span in ((0, 0), (0.44, 1), (0.81, 0.66), (1, 0)):
+            ax = _unit(_lerp(n, m, t))
+            centre = _lerp(p, q, t) + ax * height * (-0.3 + 2.3 * t - t * t)
+            # The distal span can bridge straight across the shaft. Its tips
+            # lift together, so no extra skin weights are needed at mid-span.
+            across_vane = [-1, 0, 1] if span == 1 else ([-1, 1] if span else [0])
+            for v in across_vane:
+                point = centre + width * (v * span * 0.5 + (seed - 0.5) * 0.32 * t) * across
+                positions.append(point - ax * abs(v) * height * 0.37)
+                normals.append(_unit(ax + across * (v * 0.13)))
+                colours.append([*colour, 0.52 + t * 0.43])
+                codes.append([KIND[kind] / 16, t, 0.5 + 0.5 * v, seed])
+                # Blend the skin influences themselves across the neck joint. A hard
+                # change of binding at the midpoint creased the bib when looking down.
+                influences = np.zeros(len(names))
+                # The free end of the white bib rides over the breast. Binding it
+                # to the breast stretched the feathers sideways on a deep swivel.
+                blend = t * (0.12 if p[1] > 0.335 else 0.7)
+                np.add.at(influences, body.joints[a], body.weights[a] * (1 - blend))
+                np.add.at(influences, body.joints[b], body.weights[b] * blend)
+                chosen = np.argsort(-influences)[:4]
+                weights.append(influences[chosen] / influences[chosen].sum())
+                joints_.append(chosen)
+        faces = [(0, 2, 1), (0, 3, 2), (1, 2, 4), (2, 5, 4), (2, 3, 5), (4, 5, 6)]
+        vanes.append(Piece(np.array(positions), np.array(normals), np.array(faces)[:, ::-1],
+                           np.array(colours), np.array(codes), np.array(joints_), np.array(weights)))
+
+    def chest(angle, y):
+        ray = P(math.sin(angle), 0, math.cos(angle))
+        return hit(P(0, y, 0.024) + ray * 0.3, -ray)
+
+    for row in range(12):
+        for j in range(21):
+            angle = (j - 10 + 0.47 * (row % 2) + rng.uniform(-0.2, 0.2)) * 0.131
+            y = 0.386 - 0.026 * row + rng.uniform(-0.014, 0.014) + 0.009 * abs(angle)
+            reach = rng.uniform(0.041, 0.059)
+            root = chest(angle, y)
+            end = chest(angle * 1.08 + rng.uniform(-0.07, 0.07), y - reach)
+            if root and end and np.linalg.norm(root[0] - end[0]) < 0.083:
+                colour = body.colors[root[2], :3] * (0.8 + 0.35 * rng.random())
+                if row < 2 and abs(angle) < 0.45:
+                    colour = PLUMAGE["throat"]
+                comb(root, end, rng.uniform(0.021, 0.032), colour, "down", rng.uniform(0.005, 0.011))
+
+    def cheek(x, y):
+        return hit(P(x, y, 0.2), P(0, 0, -1))
+
+    for sign in (-1, 1):
+        for row in range(2):
+            for j in range(22):
+                angle = math.radians(-106 + j * 9.6 + 4 * row + rng.uniform(-2, 2))
+                dx, dy = math.cos(angle), math.sin(angle)
+                radius = 0.025 + 0.016 * row
+                x, y = 0.037 + radius * dx, 0.477 + radius * dy
+                end = cheek(sign * (x + dx * 0.023 + 0.006), y + dy * 0.021 - 0.004)
+                col = PLUMAGE["discPale" if not row else "mantle"]
+                comb(cheek(sign * x, y), end, 0.014 + 0.004 * row, col, "ruff", 0.006 + 0.003 * row)
+        for j in range(12):
+            x = 0.006 + j * 0.005
+            y = 0.498 + x * 0.35 + rng.uniform(-0.003, 0.003)
+            comb(cheek(sign * x, y), cheek(sign * (x + 0.026), y + 0.011),
+                 0.013, PLUMAGE["brow"], "ruff", 0.011)
+        for j in range(18):
+            x = 0.002 + j * 0.004
+            y = 0.529 - x * 0.08 + rng.uniform(-0.008, 0.006)
+            comb(cheek(sign * x, y), cheek(sign * (x + 0.006), y - 0.019),
+                 0.012, PLUMAGE["crown"], "ruff", 0.007)
+    return merge(vanes), len(vanes)
+
+
 def lid_piece(names, mirror_x=False):
     index = {name: i for i, name in enumerate(names)}
     positions, triangles, uv = lid_mesh()
@@ -1077,7 +1208,18 @@ def body_piece(studio, voxel=VOXEL, target=TARGET_TRIANGLES, log=print):
     stats = dict(grid=[len(xs), len(ys), len(zs)], dense=len(dense_triangles), triangles=len(triangles),
                  folds=int(folds), parts={name: int((parts == i).sum()) for name, i in PARTS.items()})
     log("%s body %s" % (TAG, stats))
-    return Piece(positions, normals, triangles, colors, plumage, joints_index, weights), stats
+    # Part IDs are categorical. A triangle joining face (1) to bill (3)
+    # otherwise interpolates through eye (2), punching black holes in the face.
+    # Split just the borders and give all three corners the majority part.
+    ids = plumage[triangles, 0]
+    major = np.median(ids, axis=1)
+    keys = np.stack((triangles, np.repeat(major[:, None] * 16, 3, axis=1)), axis=-1)
+    unique, remap = np.unique(keys.astype(np.int64).reshape(-1, 2), axis=0, return_inverse=True)
+    keep = unique[:, 0]
+    codes = plumage[keep]
+    codes[:, 0] = unique[:, 1] / 16
+    return Piece(positions[keep], normals[keep], remap.reshape(-1, 3), colors[keep], codes,
+                 joints_index[keep], weights[keep]), stats
 
 
 def build(studio, voxel=VOXEL, target=TARGET_TRIANGLES, log=print):
@@ -1086,16 +1228,17 @@ def build(studio, voxel=VOXEL, target=TARGET_TRIANGLES, log=print):
     started = time.time()
     names = bone_names()
     body, body_stats = body_piece(studio, voxel, target, log)
+    coat, added = contour_feathers(body, names)
     left = wing_feathers() + tail_feathers() + scapulars() + tufts()
     pieces = [
-        body,
+        body, coat, cornea(names, 1), cornea(names, -1),
         feather_piece(left, names), feather_piece(left, names, mirror_x=True),
         arm_piece(names), arm_piece(names, mirror_x=True),
         lid_piece(names), lid_piece(names, mirror_x=True),
     ]
     whole = merge(pieces)
     low, high = whole.positions.min(axis=0), whole.positions.max(axis=0)
-    stats = dict(body=body_stats, feathers=len(left) * 2, vertices=len(whole.positions),
+    stats = dict(body=body_stats, feathers=len(left) * 2 + added, vertices=len(whole.positions),
                  triangles=len(whole.triangles), bones=len(names),
                  low=[round(float(v), 4) for v in low], high=[round(float(v), 4) for v in high],
                  seconds=round(time.time() - started, 1))

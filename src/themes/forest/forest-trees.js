@@ -137,19 +137,24 @@ export class ForestTrees {
         // A finer layer for the trunks near the eye (the elder fills a fifth of the screen): deep
         // furrows between the plates, and moss in cushions with dark gaps rather than a felt.
         // The noise is mipmapped, so on a far trunk it simply averages away.
-        const micro = light.noise(st.mul(vec2(13, 4.6)).add(fine.rg.mul(0.35)));
-        const furrow = smoothstep(0.56, 0.82, micro.b);
+        // Metre-space grain stays legible where a root's UVs stretch up the bole.
+        const woodUV = vec2(world.x.sub(world.z.mul(0.64)), world.y.add(world.z.mul(0.3)));
+        const bark = light.noise(woodUV.mul(vec2(0.84, 0.29)));
+        const micro = light.noise(woodUV.mul(vec2(1.62, 0.54)).add(bark.rg.mul(0.14)));
+        const lichen = light.noise(woodUV.mul(1.24));
+        const furrow = smoothstep(0.51, 0.77, micro.a.mul(0.6).add(micro.b.mul(0.4)));
         albedo = albedo.mul(float(1).sub(furrow.mul(species === 'birch' ? 0.2 : 0.55)));
-        relief = relief.add(micro.b.mul(0.45));
+        relief = relief.sub(furrow.mul(0.72));
         // Moss climbs the foot of every old trunk, highest on its damp side.
         const smooth = normalize(normalWorld);
         const above = world.y.sub(tree.y);
         const damp = smooth.x.mul(0.35).add(smooth.z.mul(-0.5)).add(0.6);
-        const mossLine = damp.mul(species === 'birch' ? 0.5 : 1.5).add(grain.b.mul(1.2));
-        const moss = smoothstep(mossLine.sub(0.6), mossLine.add(0.5), above).oneMinus()
-            .mul(smoothstep(0.3, 0.55, fine.g.mul(0.6).add(grain.a.mul(0.4)))).mul(paint.r.oneMinus());
-        const cushion = smoothstep(0.32, 0.68, micro.g);
-        const mossLit = mix(color(0x0c1c08), color(0x2a4212), fine.r);
+        const mossLine = damp.mul(species === 'birch' ? 0.5 : 1.6).add(bark.r.mul(2.85));
+        const ledge = smoothstep(0.24, 0.88, smooth.y).mul(0.64);
+        const moss = saturate(smoothstep(mossLine.sub(1.2), mossLine.add(0.54), above).oneMinus().add(ledge))
+            .mul(smoothstep(0.27, 0.66, bark.g.mul(0.62).add(micro.r.mul(0.38)))).mul(paint.r.oneMinus());
+        const cushion = smoothstep(0.23, 0.74, lichen.g.mul(0.53).add(lichen.b.mul(0.32)).add(micro.g.mul(0.15)));
+        const mossLit = mix(color(0x113318), color(0x618731), bark.b);
         const mossTone = mix(color(0x040a03), mossLit, cushion.mul(0.85).add(0.15));
         albedo = mix(albedo, mossTone, moss.mul(0.85));
         relief = relief.add(cushion.mul(moss).mul(0.6));
@@ -161,7 +166,7 @@ export class ForestTrees {
         const r2 = cross(smooth, across);
         const area = dot(across, r1);
         const slope = r1.mul(dFdx(relief)).add(r2.mul(dFdy(relief))).mul(area.sign());
-        const normal = normalize(smooth.mul(area.abs()).sub(slope.mul(0.03)));
+        const normal = normalize(smooth.mul(area.abs().max(1e-10)).sub(slope.mul(0.011)));
         const view = normalize(cameraPosition.sub(world));
         const moon = light.moonlight();
         const facing = saturate(dot(normal, light.uMoonDir));
@@ -172,8 +177,14 @@ export class ForestTrees {
         const occlusion = paint.b.mul(0.85).add(0.15);
         const glow = light.glow(world);
         const cool = light.night(albedo);
-        const lit = cool.mul(light.moonColour()).mul(facing.mul(1.4).add(rim.mul(1.5))).mul(moon)
-            .add(cool.mul(light.ambient(normal)).mul(occlusion).mul(1.5))
+        const raking = saturate(dot(normal, vec3(0.81, 0.53, 0.24)));
+        const flecks = smoothstep(0.48, 0.86, lichen.a.mul(0.64).add(lichen.b.mul(0.36)));
+        const lit = cool.mul(light.moonColour()).mul(facing.mul(0.93).add(rim.mul(1.5))).mul(moon)
+            .add(cool.mul(light.ambient(normal)).mul(occlusion).mul(2.35))
+            .add(vec3(0.04, 0.066, 0.084).mul(raking).mul(occlusion).mul(bark.b.mul(0.78).add(0.14))
+                .mul(furrow.mul(-0.74).add(1)))
+            .add(vec3(0.15, 0.22, 0.09).mul(flecks).mul(moss).mul(raking.mul(0.72).add(0.28)))
+            .add(mossTone.mul(moss).mul(vec3(0.24, 0.34, 0.31)).mul(raking.mul(0.65).add(0.35)))
             .add(albedo.mul(1.5).add(0.006).mul(glow).mul(occlusion))
             // Woken, the moss on the trunks holds a faint cold light of its own.
             .add(vec3(0.08, 0.7, 0.42).mul(moss).mul(light.awake()).mul(fine.b.mul(0.5).add(0.1))
@@ -275,14 +286,16 @@ export class ForestTrees {
         // spray is edged in light, and the tips most of all.
         const through = pow(saturate(dot(view, light.uMoonDir).negate()), 5);
         // ... and only at the fringe: the tips (paint.r) carry it, the inner shoot barely.
-        const back = silver.mul(paint.a).mul(paint.r.mul(paint.r).mul(0.95).add(0.05))
-            .mul(through.mul(leafy ? 1.3 : 1.0).add(saturate(facing.negate()).mul(0.16)))
+        const back = silver.mul(paint.a).mul(paint.r.mul(paint.r).mul(0.73).add(0.022))
+            .mul(through.mul(leafy ? 1.04 : 0.89).add(saturate(facing.negate()).mul(0.12)))
             .mul(crown.x.mul(0.6).add(0.4));
         const occlusion = crown.x.mul(0.8).add(0.2);
         const glow = light.glow(world);
         const lit = front.add(back).mul(light.moonColour()).mul(moon)
-            .add(cool.mul(light.ambient(normal)).mul(occlusion).mul(1.1))
-            .add(albedo.mul(1.5).add(0.004).mul(glow).mul(occlusion));
+            .add(cool.mul(light.ambient(normal)).mul(occlusion).mul(1.48))
+            .add(vec3(0.016, 0.041, 0.066).mul(paint.r).mul(paint.a).mul(crown.x)
+                .mul(saturate(blade.y.mul(0.65).add(0.42))))
+            .add(albedo.mul(0.92).add(0.003).mul(glow).mul(occlusion));
         material.fragmentNode = vec4(light.haze(lit, { world, glow }), 1);
         return material;
     }

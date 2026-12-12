@@ -6,7 +6,9 @@ import { ForestReactions } from '../../themes/forest/forest-reactions.js';
 import { forestGroundHeight } from '../../themes/forest/forest-terrain.js';
 import { forestRidePoint } from '../../themes/forest/forest-plan.js';
 import { ForestPost } from '../../themes/forest/forest-post.js';
-import { readForestPanelRects } from '../../themes/forest/forest-stage.js';
+import { readForestBoardRect, readForestPanelRects } from '../../themes/forest/forest-stage.js';
+import { FOREST_TETROMINOS } from '../../themes/forest/forest-tetrominos.js';
+import { mountSoloWellPreview } from '../solo-well-preview.js';
 import { seededRandom } from '../../utils/helpers.js';
 
 /** Short names for ?air=. */
@@ -67,15 +69,11 @@ export function create({
     // a perfect clear); without it they come in a shuffled round, as in the game.
     reactions.callFor(params.get('animal'));
     if (params.get('board') === '1') {
-        overlay = document.createElement('div');
-        overlay.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);'
-            + 'width:23vw;height:84vh;border:1px solid #b9e9ff40;'
-            + 'border-radius:14px;background:#0a1018d9;pointer-events:none;z-index:3';
-        document.body.appendChild(overlay);
+        overlay = mountSoloWellPreview('forest', FOREST_TETROMINOS, params.get('panel') === '1');
     }
     // ?panel=1 adds the game's score panel beside the card: no animal is called to stand behind it.
     let panel;
-    if (params.get('panel') === '1') {
+    if (!overlay && params.get('panel') === '1') {
         panel = document.createElement('div');
         panel.className = 'single-player-stats-bar';
         panel.style.cssText = 'position:fixed;left:calc(50% + 11.5vw + 4.2vh);top:18.8vh;width:26.7vh;height:30.5vh;'
@@ -88,6 +86,7 @@ export function create({
     const aim = () => {
         if (!world) return;
         world.prepareCamera(camera.aspect);
+        world.setBoard(readForestBoardRect());
         world.setPanels(readForestPanelRects());
         // ?icon=1 is the theme icon's lens: from a little way down the ride, low in the ferns, the
         // young spruce stand against the moon (the centre square of a 16:9 capture is the icon).
@@ -126,7 +125,12 @@ export function create({
             }
             assets = loaded;
             world = new ForestWorld({
-                scene, camera, quality, rng, assets,
+                scene,
+                camera,
+                quality,
+                rng,
+                assets,
+                owlRng: seededRandom((Number.isFinite(rawSeed) ? rawSeed : 419) + 7500),
             }).build();
             world.setLevel(level, { silent: true });
             // ?air=still|mist|wind|clouded|dance (or 0..4) holds one air of the night (forest-airs.js);

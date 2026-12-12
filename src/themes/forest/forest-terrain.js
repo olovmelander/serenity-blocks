@@ -154,13 +154,15 @@ export class ForestTerrain {
         const fine = light.noise(world.xz.mul(0.29));
         const fleck = light.noise(world.xz.mul(1.9).add(fine.rg.mul(0.5)));
         // Forest floor: deep feather moss, drifts of needle litter, grey granite showing through.
-        const moss = mix(color(0x0b1808), color(0x2c4616), fine.g.mul(0.6).add(coarse.b.mul(0.4)));
-        const litter = mix(color(0x1d120a), color(0x48321b), fleck.r);
+        const moss = mix(color(0x071410), color(0x225333), fine.g.mul(0.6).add(coarse.b.mul(0.4)));
+        const litter = mix(color(0x0a1013), color(0x333424), fleck.r);
         const floor = mix(moss, litter, smoothstep(0.5, 0.76, fleck.g.mul(0.5).add(coarse.r.mul(0.5))));
         const granite = mix(color(0x26282c), color(0x5b6068), fine.a).mul(fleck.b.mul(0.4).add(0.75));
         const smooth = normalize(normalWorld);
         const bare = smoothstep(0.62, 0.8, coarse.g.mul(0.6).add(fine.b.mul(0.3)).add(smooth.y.oneMinus().mul(1.6)));
-        const albedo = mix(floor, granite, bare);
+        const hummock = light.noise(world.xz.mul(0.63).add(fine.rg.mul(0.33)));
+        const speckle = smoothstep(0.18, 0.81, hummock.a.mul(0.51).add(fleck.g.mul(0.49)));
+        const albedo = mix(floor, granite, bare).mul(speckle.mul(1.12).add(0.37));
 
         const normal = normalize(smooth.add(vec3(fine.r.sub(0.5), 0, fine.g.sub(0.5)).mul(0.6)));
         const view = normalize(cameraPosition.sub(world));
@@ -179,7 +181,7 @@ export class ForestTerrain {
             .add(light.moonColour().mul(sheen.mul(0.03).add(sparkle.mul(0.45))).mul(moon))
             .add(cool.mul(light.ambient(normal)).mul(1.15))
             // Moss is dark, but damp: it throws back more of a light held close to it.
-            .add(albedo.mul(1.7).add(0.01).mul(glow));
+            .add(albedo.mul(1.34).add(0.003).mul(glow).mul(speckle.mul(0.88).add(0.39)));
         if (this.tier.pulses > 0) {
             // Foxfire: threads of cold light branching through the moss, spreading from the
             // foot of the board as the forest wakes and pulsing slowly outward.
