@@ -311,7 +311,10 @@ function seatRock(heightAt, rock) {
 export function buildBoulderSites(heightAt, { trees = [] } = {}) {
     const B = ODYSSEY_BOULDERS;
     const rocks = [];
-    const clearOfTrees = (x, z, radius) => !trees.some((t) => Math.hypot(t.x - x, t.z - z) < radius + B.treeClear);
+    // The forest has tens of thousands of trunks: asked of a grid, not of every trunk for every
+    // rock (2026-12-11: 23 ms of the page's thread at every launch). The answer is the same.
+    const treeNear = nearPointGrid(trees);
+    const clearOfTrees = (x, z, radius) => !treeNear(x, z, radius + B.treeClear);
     const track = railTrack();
     const clearOfRail = (x, z) => !track.some((p) => Math.hypot(p.x - x, p.z - z) < B.railClear);
     ODYSSEY_PERCH_ROCKS.forEach((rock) => {
@@ -396,6 +399,67 @@ export function buildBoulderSites(heightAt, { trees = [] } = {}) {
 
 /** The rail's ground track over Act II, densely sampled (once). */
 let railTrackCache = null;
+/**
+ * "Is any of these points nearer than `reach` to (x, z)?", answered as trying every point
+ * answers it (the same `Math.hypot` on the same numbers, the same strict "less than"), from a
+ * grid of cells, so that a question reads only the cells its reach touches.
+ * @param {ReadonlyArray<{x: number, z: number}>} points
+ * @param {number} [cell] the cells' side, in world units
+ * @returns {(x: number, z: number, reach: number) => boolean}
+ */
+export function nearPointGrid(points, cell = 16) {
+    // A point that is not a finite place is near nothing (its distance is NaN or infinite).
+    const kept = points.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.z));
+    const n = kept.length;
+    if (!n) return () => false;
+    let x0 = Infinity; let x1 = -Infinity; let z0 = Infinity; let z1 = -Infinity;
+    for (let i = 0; i < n; i += 1) {
+        const p = kept[i];
+        if (p.x < x0) x0 = p.x;
+        if (p.x > x1) x1 = p.x;
+        if (p.z < z0) z0 = p.z;
+        if (p.z > z1) z1 = p.z;
+    }
+    // One stray far point must not make a grid of millions of empty cells.
+    const side = Math.max(cell, (x1 - x0) / 1024, (z1 - z0) / 1024);
+    const cols = Math.floor((x1 - x0) / side) + 1;
+    const rows = Math.floor((z1 - z0) / side) + 1;
+    const start = new Uint32Array((cols * rows) + 1);
+    const cellOf = new Uint32Array(n);
+    for (let i = 0; i < n; i += 1) {
+        const c = Math.floor((kept[i].x - x0) / side) + (Math.floor((kept[i].z - z0) / side) * cols);
+        cellOf[i] = c;
+        start[c + 1] += 1;
+    }
+    for (let c = 0; c < cols * rows; c += 1) start[c + 1] += start[c];
+    const next = start.slice(0, cols * rows);
+    const xs = new Float64Array(n);
+    const zs = new Float64Array(n);
+    for (let i = 0; i < n; i += 1) {
+        const k = next[cellOf[i]];
+        next[cellOf[i]] += 1;
+        xs[k] = kept[i].x;
+        zs[k] = kept[i].z;
+    }
+    return (x, z, reach) => {
+        if (!(reach > 0) || !Number.isFinite(x) || !Number.isFinite(z)) return false;
+        // One cell more than the reach on every side: nothing rides on a rounding at a cell's edge.
+        const c0 = Math.max(0, Math.floor((x - reach - x0) / side) - 1);
+        const c1 = Math.min(cols - 1, Math.floor((x + reach - x0) / side) + 1);
+        const r0 = Math.max(0, Math.floor((z - reach - z0) / side) - 1);
+        const r1 = Math.min(rows - 1, Math.floor((z + reach - z0) / side) + 1);
+        for (let r = r0; r <= r1; r += 1) {
+            for (let c = c0; c <= c1; c += 1) {
+                const end = start[(r * cols) + c + 1];
+                for (let k = start[(r * cols) + c]; k < end; k += 1) {
+                    if (Math.hypot(xs[k] - x, zs[k] - z) < reach) return true;
+                }
+            }
+        }
+        return false;
+    };
+}
+
 function railTrack() {
     if (!railTrackCache) {
         railTrackCache = Array.from({ length: 1500 }, (_, i) => getOdysseyPathPointAt(0.12 + ((0.6 * i) / 1499)));

@@ -45,6 +45,7 @@ import {
 } from '../../src/rendering/odyssey/chapter-environments/black-hole-transcendence.js';
 import { resolveOdysseyPathReveal } from '../../src/rendering/odyssey/odyssey-path-horizon.js';
 import { ODYSSEY_PATH_DATA } from '../../src/rendering/odyssey/path-data.js';
+import { hermiteChainForTest, hermiteChainLength } from '../../src/rendering/odyssey/odyssey-path-stretch.js';
 import { createOdysseyCameraRig } from './helpers/odyssey-camera-rig.js';
 
 const rig = createOdysseyCameraRig();
@@ -212,6 +213,35 @@ describe('the longer rail', () => {
             prevT = t;
             prevP = pt;
         }
+    });
+
+    // The section's solver asks for a chain's length 52 times (2026-12-11): it is measured
+    // without building the chain, and the number is the built chain's own, to the bit. (The
+    // solved section, and every ring laid on it, are then today's to the bit: the tests above.)
+    it('measures a chain without building it, to the same number', () => {
+        let seed = 20261211;
+        const r = () => {
+            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+            return seed / 4294967296;
+        };
+        for (const perSegment of [1, 7, 48, 160]) {
+            for (let count = 2; count <= 9; count += 1) {
+                const points = Array.from({ length: count }, () => new THREE.Vector3((r() * 400) - 200, r() * 90, (r() * 400) - 200));
+                const tangents = points.map(() => new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).normalize());
+                const dense = hermiteChainForTest(points, tangents, perSegment);
+                let length = 0;
+                for (let i = 1; i < dense.length; i += 1) length += dense[i].distanceTo(dense[i - 1]);
+                expect(length).toBeGreaterThan(0);
+                expect(hermiteChainLength(points, tangents, perSegment), `${count} points, ${perSegment} a segment`).toBe(length);
+            }
+        }
+        // (Its default is the chain's default.)
+        const two = [new THREE.Vector3(0, 0, 0), new THREE.Vector3(10, 4, -3)];
+        const heads = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, -1)];
+        const dense = hermiteChainForTest(two, heads);
+        let length = 0;
+        for (let i = 1; i < dense.length; i += 1) length += dense[i].distanceTo(dense[i - 1]);
+        expect(hermiteChainLength(two, heads)).toBe(length);
     });
 
     it("turns the camera's frame through it without a step, meeting today's at both ends", () => {

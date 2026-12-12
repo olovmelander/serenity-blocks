@@ -81,6 +81,74 @@ export function buildNorthLakeSurface({ cell = NORTH_LAKE_SURFACE.cell, margin =
     );
 }
 
+// ── THE SHEETS RIDE IN THE WORLD'S BAKE (2026-12-11) ────────────────────────────────────────────
+//
+// A sheet asks every corner of its grid how far the shore is, and the shore is a drawn line with
+// a ragged edge: 23 ms of the page's thread at every launch for the two (the north lake's 20),
+// for arrays that come out the same every time. So the boot bake's worker cuts them
+// (odyssey-world-bake.worker.js, on the macro plate's record, like the sea's lace on the detail
+// plate's) and they are kept with the rest. The world takes them only when they were cut for the
+// grids and waters this code draws (`drawnWaterSheetsFit`), and cuts its own otherwise: a test,
+// the synchronous bake, a world with no bake.
+
+/** What a water's sheet is cut from: its grid, its level and its box. */
+const sheetInputs = (grid, water, box) => [grid.cell, grid.margin, water.waterY, ...box];
+
+/** @returns {{tarn: number[], lake: number[]}} what this code cuts the two sheets from */
+const drawnWaterSheetInputs = () => ({
+    tarn: sheetInputs(TARN_SURFACE, ODYSSEY_TARN, ODYSSEY_TARN_BOX),
+    lake: sheetInputs(NORTH_LAKE_SURFACE, ODYSSEY_NORTH_LAKE, ODYSSEY_NORTH_LAKE_BOX),
+});
+
+/**
+ * The two sheets, cut: the bake's job.
+ * @returns {{inputs: {tarn: number[], lake: number[]}, tarn: ReturnType<typeof buildDrawnWaterSurface>, lake: ReturnType<typeof buildDrawnWaterSurface>}}
+ */
+export function bakeDrawnWaterSheets() {
+    return { inputs: drawnWaterSheetInputs(), tarn: buildTarnSurface(), lake: buildNorthLakeSurface() };
+}
+
+/**
+ * The sheets' buffers, for a message's transfer list.
+ * @param {ReturnType<typeof bakeDrawnWaterSheets>} sheets
+ * @returns {ArrayBufferLike[]}
+ */
+export function drawnWaterSheetBuffers(sheets) {
+    const { tarn, lake } = sheets;
+    return [tarn.positions.buffer, tarn.indices.buffer, lake.positions.buffer, lake.indices.buffer];
+}
+
+/** @param {any} sheet whether it is a sheet's arrays: whole triangles over whole vertices */
+const isSheet = (sheet) => {
+    const { positions, indices } = sheet || {};
+    if (!(positions instanceof Float32Array) || !(indices instanceof Uint32Array)) return false;
+    return positions.length > 0 && positions.length % 3 === 0 && indices.length > 0 && indices.length % 3 === 0;
+};
+
+/**
+ * Whether `sheets` has the baked sheets' shape: what a kept copy must pass before it is believed.
+ * @param {any} sheets
+ * @returns {boolean}
+ */
+export function isDrawnWaterSheets(sheets) {
+    const { inputs, tarn, lake } = sheets || {};
+    return Array.isArray(inputs?.tarn) && Array.isArray(inputs?.lake) && isSheet(tarn) && isSheet(lake);
+}
+
+/**
+ * Whether baked sheets are the ones this code would cut: made for the same grids, levels and
+ * boxes, compared exactly. Sheets made for anything else are not used.
+ * @param {any} sheets
+ * @returns {boolean}
+ */
+export function drawnWaterSheetsFit(sheets) {
+    if (!isDrawnWaterSheets(sheets)) return false;
+    const asked = drawnWaterSheetInputs();
+    /** @param {number[]} a @param {number[]} b */
+    const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+    return same(sheets.inputs.tarn, asked.tarn) && same(sheets.inputs.lake, asked.lake);
+}
+
 /**
  * Places in the open water, well spread: where a fish may rise. Chosen once by farthest-point
  * picking over the grid cells at least `clear` units inside the shore.

@@ -15,6 +15,8 @@ import {
 } from '../../src/rendering/odyssey/world/odyssey-world-bake-data.js';
 import { scatterZonedForest } from '../../src/rendering/odyssey/world/odyssey-forest-scatter.js';
 import { unpackZonedForest } from '../../src/rendering/odyssey/world/odyssey-forest-wire.js';
+import { bakeValleyMist, valleyMistPlateFits } from '../../src/rendering/odyssey/world/odyssey-valley-mist.js';
+import { ODYSSEY_SEA_LEVEL } from '../../src/rendering/odyssey/world/odyssey-world-height.js';
 
 const RES = 32;
 const SHADOW = 16;
@@ -127,7 +129,13 @@ describe('a band\'s worker and the workers that owe a job on the whole relief', 
         const direct = bakeGroundSunFieldsData(makeReliefSampler(merged), SHADOW);
         const sent = posted.find((p) => p.msg.stage === 'sunFields');
         expect(sent.msg.sunFields.data).toEqual(direct.data);
-        expect(sent.transfer).toEqual([sent.msg.sunFields.data.buffer]);
+        // The hollows' mist plate rides on the record (2026-12-11): the plate the page would bake
+        // on the same relief, texel for texel, made for that relief's side and the sea's level.
+        const { mist } = sent.msg.sunFields;
+        expect(mist.data).toEqual(bakeValleyMist(makeReliefSampler(merged), ODYSSEY_SEA_LEVEL).data);
+        expect(valleyMistPlateFits(mist, ODYSSEY_SEA_LEVEL, RES)).toBe(true);
+        expect(valleyMistPlateFits(mist, ODYSSEY_SEA_LEVEL, RES * 2)).toBe(false);
+        expect(sent.transfer).toEqual([sent.msg.sunFields.data.buffer, mist.data.buffer]);
         // The loader's timeline reads these: when the job began and when its message left.
         expect(sent.msg.began).toBeGreaterThan(posted[0].msg.began);
         expect(sent.msg.at).toBeGreaterThanOrEqual(sent.msg.began);

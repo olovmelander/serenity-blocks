@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ODYSSEY_MASSIFS, ODYSSEY_SEA_LEVEL, odysseyWorldHeight } from './odyssey-world-height.js';
-import { ODYSSEY_VALLEY_MIST, bakeValleyMist, sampleValleyMist } from './odyssey-valley-mist.js';
+import {
+    ODYSSEY_VALLEY_MIST, bakeValleyMist, bakeValleyMistPlate, isValleyMistPlate, sampleValleyMist, valleyMistPlateFits,
+} from './odyssey-valley-mist.js';
 import { getOdysseyPathPointAt } from '../path-utils.js';
 import { findHeroSummit } from '../composition/odyssey-summit-spindrift.js';
 
@@ -49,5 +51,35 @@ describe('mist in the hollows', () => {
 
     it('bakes fast enough for the world build', () => {
         expect(ms).toBeLessThan(1500);
+    });
+
+    // The boot bake's worker makes the plate beside the sun's fields (2026-12-11), and the world
+    // takes it only when it was made for the relief it draws and for this file's numbers.
+    it('rides in the bake as the same plate, taken only for the relief and the sea it was made for', () => {
+        const baked = bakeValleyMistPlate(odysseyWorldHeight, ODYSSEY_SEA_LEVEL, 1024);
+        expect(baked.data).toEqual(plate.data);
+        expect({ res: baked.res, extent: baked.extent }).toEqual({ res: plate.res, extent: plate.extent });
+        expect(isValleyMistPlate(baked)).toBe(true);
+        expect(valleyMistPlateFits(baked, ODYSSEY_SEA_LEVEL, 1024)).toBe(true);
+        // Kept and read back (a structured clone), it still fits.
+        expect(valleyMistPlateFits(structuredClone(baked), ODYSSEY_SEA_LEVEL, 1024)).toBe(true);
+        // Another relief, another sea, or numbers this file no longer has: not this world's plate.
+        expect(valleyMistPlateFits(baked, ODYSSEY_SEA_LEVEL, 512)).toBe(false);
+        expect(valleyMistPlateFits(baked, ODYSSEY_SEA_LEVEL + 1, 1024)).toBe(false);
+        baked.inputs.forEach((_, i) => {
+            const other = { ...baked, inputs: baked.inputs.map((v, k) => (k === i ? v + 1 : v)) };
+            expect(valleyMistPlateFits(other, ODYSSEY_SEA_LEVEL, 1024), `input ${i}`).toBe(false);
+        });
+        expect(valleyMistPlateFits({ ...baked, inputs: baked.inputs.slice(1) }, ODYSSEY_SEA_LEVEL, 1024)).toBe(false);
+        // The plain plate (no record of what it was made from) and damaged ones are not taken.
+        const broken = [
+            null, undefined, {}, plate, { ...baked, inputs: null }, { ...baked, data: Array.from(baked.data.slice(0, 16)) },
+            { ...baked, data: baked.data.slice(4) }, { ...baked, res: 0 }, { ...baked, res: 12.5 }, { ...baked, extent: NaN },
+            { ...baked, data: new Uint16Array(baked.data.length) },
+        ];
+        broken.forEach((value, i) => {
+            expect(isValleyMistPlate(value), `broken ${i}`).toBe(false);
+            expect(valleyMistPlateFits(value, ODYSSEY_SEA_LEVEL, 1024), `broken ${i}`).toBe(false);
+        });
     });
 });

@@ -48,7 +48,9 @@ import {
 } from './odyssey-sky-optics.js';
 import { showerBowVolume } from './odyssey-shower.js';
 import { WATER_CLOUD_SLOTS, selectWaterClouds, selectWindowClouds } from './odyssey-water-clouds.js';
-import { buildNorthLakeSurface, buildTarnSurface, tarnOpenWater } from './odyssey-tarn-surface.js';
+import {
+    buildNorthLakeSurface, buildTarnSurface, drawnWaterSheetsFit, tarnOpenWater,
+} from './odyssey-tarn-surface.js';
 import {
     LAKE_WATER, SEA_ABSORB_GAIN, SEA_AIR, SEA_BEACH, SEA_CAPS, SEA_CREST_GLOW, SEA_GLOSS, SEA_SUN_GLITTER, SEA_SURF_BREAK, SEA_WET, SEA_FILM, SEA_HORIZON_DOWN, SEA_RAMP, SEA_SURF,
     SEA_SWELL_TILT, SEA_TROUGH, SEA_WINDROWS, WATER_SHORE_DEPTH_BIAS,
@@ -59,7 +61,7 @@ import { forestTier } from './odyssey-forest-species.js';
 import { scatterZonedForest } from './odyssey-forest-scatter.js';
 import { FOREST_FLOOR_PLATE, bakeForestFloorData, forestClosure } from './odyssey-forest-floor.js';
 import { FOREST_SHADE_PLATE, bakeForestShadeData } from './odyssey-forest-shade.js';
-import { bakeValleyMist } from './odyssey-valley-mist.js';
+import { bakeValleyMist, valleyMistPlateFits } from './odyssey-valley-mist.js';
 import {
     ODYSSEY_DAY_TURN, ODYSSEY_HOUR_LOOK, createDayTurnPace, dayTurnField,
 } from './odyssey-day-turn.js';
@@ -1095,6 +1097,9 @@ export function createOdysseyWorld({
     seaLaceTex.colorSpace = THREE.NoColorSpace;
     seaLaceTex.needsUpdate = true;
     const macroTex = bakeMacroTexture(undefined, preTex.macro ?? null);
+    // THE DRAWN WATERS' SHEETS (2026-12-11): cut by the boot bake's worker and riding on the macro
+    // record; taken only when they were cut for the grids this code draws, else cut here.
+    const bakedSheets = drawnWaterSheetsFit(preTex.macro?.sheets) ? preTex.macro.sheets : null;
     const heightTex = relief.tex;
     // THE SCULPT PLATE (bakeSculptPlateData): ~1.8 u of form over the hero's top and the tarn,
     // which the 8.8 u relief cannot hold. Clamped: its border is beyond the sculpt's reach, so it reads 0
@@ -1211,7 +1216,11 @@ export function createOdysseyWorld({
     }
     // THE MIST PLATE (GROUND_MIST; odyssey-valley-mist.js): R = the hollows' mist top over the
     // sea, G = the pool's depth, both in u, read at `xz / RELIEF_EXTENT + 0.5`.
-    const valleyMistPlate = bakeValleyMist(relief.sample, ODYSSEY_SEA_LEVEL);
+    // (Baked by the boot bake's worker beside the sun's fields, 2026-12-11: taken when it was made
+    // on the relief this world draws, which is then the bake's own; baked here otherwise.)
+    const bakedMist = pre.relief?.res === q.reliefRes
+        && valleyMistPlateFits(preTex.sunFields?.mist, ODYSSEY_SEA_LEVEL, q.reliefRes) ? preTex.sunFields.mist : null;
+    const valleyMistPlate = bakedMist ?? bakeValleyMist(relief.sample, ODYSSEY_SEA_LEVEL);
     const valleyMistTex = (() => {
         const plate = valleyMistPlate;
         const half = new Uint16Array(plate.data.length);
@@ -4027,7 +4036,7 @@ export function createOdysseyWorld({
         tarnMat.side = THREE.FrontSide;
     }
     {
-        const sheet = buildTarnSurface();
+        const sheet = bakedSheets?.tarn ?? buildTarnSurface();
         const tarnGeo = new THREE.BufferGeometry();
         tarnGeo.setAttribute('position', new THREE.BufferAttribute(sheet.positions, 3));
         tarnGeo.setIndex(new THREE.BufferAttribute(sheet.indices, 1));
@@ -4143,7 +4152,7 @@ export function createOdysseyWorld({
         lakeMat.side = THREE.FrontSide;
     }
     {
-        const sheet = buildNorthLakeSurface();
+        const sheet = bakedSheets?.lake ?? buildNorthLakeSurface();
         const lakeGeo = new THREE.BufferGeometry();
         lakeGeo.setAttribute('position', new THREE.BufferAttribute(sheet.positions, 3));
         lakeGeo.setIndex(new THREE.BufferAttribute(sheet.indices, 1));
@@ -6430,6 +6439,8 @@ export function createOdysseyWorld({
             textures: !!(preTex.sunFields && preTex.atlas && preTex.detail && preTex.macro),
             scatter: !!pre.scatter,
             reef: !!oceanScenery?.fromBake,
+            sheets: !!bakedSheets,
+            mist: !!bakedMist,
             viaWorker: !!pre.viaWorker,
             workerMs: pre.ms ?? null,
         } : null,

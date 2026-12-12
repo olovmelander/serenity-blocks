@@ -543,7 +543,7 @@ are about when work is done, not how much.
 | Back to the map | no gap over 20 ms once the gate opens; the map at full resolution | 0-12 over 20 ms (worst 62 ms); softer after 7 of 16 returns, at its floor after six in a row |
 | The map at rest, in travel and in glides | under 0.5 % late frames; no gap over 20 ms | rest: none late. Travel: 0.54 %, two stretches with gaps to 42 ms |
 | The first seconds of the map | no gap over 20 ms after the cover lifts | 13-15 cold and 1-5 warm, worst 63 and 33 ms |
-| The load, click to a live map | 2.0 s cold, 1.0 s warm | 2.45 s and 1.35-1.44 s (read with the bench's window unfocused; focused, as a player has it, on 12-11: 2.01-2.13 s and, with step 6's fifth part, 1.85-1.90 s cold and 1.14-1.25 s warm, with its sixth 1.75-1.79 s and 1.02-1.06 s, and with its eighth 1.64-1.69 s and 0.94-0.98 s: §14) |
+| The load, click to a live map | 2.0 s cold, 1.0 s warm | 2.45 s and 1.35-1.44 s (read with the bench's window unfocused; focused, as a player has it, on 12-11: 2.01-2.13 s and, with step 6's fifth part, 1.85-1.90 s cold and 1.14-1.25 s warm, with its sixth 1.75-1.79 s and 1.02-1.06 s, with its eighth 1.64-1.69 s and 0.94-0.98 s, and with its ninth 1.57-1.69 s and 0.86-0.92 s: §14) |
 | The map's GPU time on High | 2.5 ms a frame or less on the whole path (400 fps' worth, the fleet's bar) | 0.5-3.0 ms; over 2.5 ms on 0.20-0.28 and 0.64-0.70 of the path |
 
 The last bar is the one that matches the themes' 400 fps. Uncapped, the map already draws above 400
@@ -708,14 +708,20 @@ clouds' file is unpacked by a worker, not by the page between the first compiles
 part): the map's init is 0.02 s shorter at every launch. The sea's reef, 0.07 s of the page's
 thread at every launch, is a plate of the world's bake, made in a worker once and kept (eighth
 part): a repeat launch is 0.08 s shorter and a first one 0.04-0.07 s, 0.94-0.98 s and
-1.64-1.69 s. Still to do, in the order the profiles give. For a first launch: the forest
+1.64-1.69 s. Four small rows of the world's making left the page's thread (ninth part: the two
+lakes' water sheets and the hollows' mist plate ride in the world's bake, the boulders ask a
+grid where the trees stand, the rail's spiral is measured without being built): a repeat
+launch is 0.06 s shorter and a first one 0.04 s, 0.86-0.92 s and 1.57-1.69 s. Still to do, in
+the order the profiles give. For a first launch: the forest
 (0.86-0.89 s after the bake begins: the candidate sites and the shade map could be shared out
 between the bands' idle workers) and then the sculpt plate (0.71-0.75 s), the page's wait for
 the bake, and the kept copy's write, which clones the whole bake on the page's thread inside
 the first compiles (0.05 s; a worker could write the plates it makes). For every launch:
 three's building of the shaders for the first compiles (0.2 s of a repeat launch; which of
-them the arrival needs), the world's own making (the boulders' placing 0.03 s, the lake's mask
-0.03 s), the orbs' wall texture and the path (0.03 s each).
+them the arrival needs), and the portal gate's warm-up, which is what "the orbs' wall
+texture" was (0.035 s in an idle gap of the load; whether it still buys anything wants a
+capture of the first portal). (The kept copy's read, 0.035 s of the page's thread, was tried
+in a worker and gives nothing: it falls where the page waits for the renderer's device.)
 Before step 7: the frame times of steps 1 to 5 were read unfocused too and are to be read
 again.**
 
@@ -4464,6 +4470,195 @@ timed, and profiled);
 tools/session-1211/reef-prof/hash.mjs <repo root> old|new [low]` for the hashes. Every first
 launch leaves a profile of 95 MB under `profiles/`: clear a round's (`p-<prefix>-*`) when it
 has been read. The disk filled during these rounds, and the one run it broke was thrown away.
+
+### Step 6, ninth part: four small rows of the world's making leave the page's thread
+
+On 12-11, on the eighth part's code (`ody-step20b`: main with the eighth part merged). Every
+load here was read with the game's window focused.
+
+**What was found.** The eighth part left "the small rows" for every launch. A repeat launch's
+profile (`l50-prof-warm-20a`, read with `prof-kids.mjs`, which lists what a function calls by
+its name in the minified build) puts the world's own making at 175 ms of the page's thread, and
+four rows in it and beside it are arithmetic on things no launch changes:
+
+- **The two lakes' water sheets, 31 ms.** A drawn water is one flat sheet cut to its shore: the
+  cells of a grid over the water's box with a corner in the water or near it. So every corner
+  asks how far the shore is, and the shore is a drawn line with a ragged edge: 25,168 corners
+  for the north lake (27 ms, 25 of them in the distance function) and 5,100 for the tarn (4 ms).
+- **The boulders' placing, 23 ms**, all but half a millisecond of it in one line: every place
+  tried for a rock asked each of the forest's 23,745 trunks whether it stood too near.
+- **The hollows' mist plate, 17 ms.** The plate that lays mist in the valleys reads 65,536
+  heights off the relief's mirror and blurs them four times.
+- **The rail's spiral, 9 ms of the path's 30.** The black hole's longer section solves its
+  spiral's radius by trying 52 of them, and built the whole chain for each (3,000 points, two
+  vectors and a unit tangent a point) to read one number, its length. (The eighth part put the
+  whole section's 15 ms on this row. The profile does not: the 52 chains were 8.9 ms of it.)
+
+(The orbs' wall texture, the fourth row the eighth part named, is another matter: see "Left".)
+
+**What was done.** Four changes, a commit each.
+
+- **The boulders ask a grid.** `nearPointGrid` (`world/odyssey-boulders.js`) sorts the trunks
+  into square cells once; a place then asks only the cells its reach touches. The answer is the
+  one that trying every trunk gives.
+- **The sheets ride in the world's bake.** The boot bake's worker cuts them
+  (`bakeDrawnWaterSheets`, `world/odyssey-tarn-surface.js`) on the macro plate's record, as the
+  sea's lace rides on the detail plate's; they are kept in IndexedDB with the rest, and the
+  world wraps the baked arrays. It takes them only when they were cut for the grids, levels and
+  boxes its own code draws (`drawnWaterSheetsFit`), and cuts its own otherwise: a test, the
+  synchronous bake, a world with no bake.
+- **The mist plate rides in the world's bake.** The worker makes it beside the sun's fields
+  (`bakeValleyMistPlate`, `world/odyssey-valley-mist.js`): that job has the heights the plate
+  reads. The world takes it only when it was made on the relief the world draws, for the same
+  sea level and the file's own numbers (`valleyMistPlateFits`), and bakes its own otherwise.
+- **The spiral is measured without being built.** `hermiteChainLength`
+  (`odyssey-path-stretch.js`) sums the chain's length on plain numbers, the same sums in the
+  same order; the solver asks it 52 times and the chain is built once, for the radius it found.
+
+A kept copy without the sheets or the mist plate is still whole (the synchronous bake makes
+neither); one whose sheets are not sheets, or whose plate is not a plate, reads as a miss. The
+world's stats say what it took (`prebaked.sheets`, `prebaked.mist`). The bake's worker bundle
+is 802 KB where it was 799, and the kept copy is 1.4 MB larger (the plate 1 MB, the sheets
+0.3 MB).
+
+**Where the jobs run.** On lanes that are done long before the bake's last. On the whole
+machine (six first launches each): the plates' lane, which cuts the sheets after the macro
+plate, is done 424-474 ms after the bake begins where it was 393-435; the sun's fields take
+215-250 ms with the mist plate where they took 196-205; and the forest, still the last in,
+lands at 864-910 ms where it landed at 841-896.
+
+**Measured** (`queue-b1-a32.sh l56 20b 21a 6 12`: the build before and the build with the four
+changes, in turn; six first launches each, every one on a new profile, then twelve launches
+each with a kept copy; the whole machine; every launch kept the focus and no console line was
+flagged). Medians, with the ranges:
+
+| ms | Before (`20b`) | With the four (`21a`) |
+|---|---|---|
+| A launch with a kept copy (12 each): the map active, after the click | 953 (929-978) | 894 (862-918) |
+| ... the map's init | 855 (835-872) | 789 (774-807) |
+| ... the world step | 152 (150-157) | 95 (93-98) |
+| ... the creates (the path is in them) | 117 (114-119) | 117 (114-119) |
+| ... the first compiles | 288 (274-298) | 285 (275-302) |
+| ... the warm-up render | 46 | 46 |
+| ... the board visible, after the click | 1,717 (1,699-1,733) | 1,652 (1,638-1,669) |
+| ... the longest frame of the reveal | 30.2 (29.3-33.3) | 31.4 (30.1-34.0) |
+| A first launch (6 each): the map active, after the click | 1,667 (1,628-1,705) | 1,624 (1,573-1,689) |
+| ... the map's init | 1,514 (1,493-1,543) | 1,467 (1,441-1,497) |
+| ... the world step | 617 (573-643) | 533 (455-614) |
+| ... the first compiles | 345 (341-354) | 352 (337-390) |
+| ... the bake has landed | 876 (841-896) | 868 (864-910) |
+
+A launch with a kept copy is 0.06 s shorter, and every launch of the new build is shorter than
+every launch of the old. The world step gives back 57 ms: the sheets, the boulders and the
+plate, as the profile said. A first launch is 0.04 s shorter by the medians, and there the
+ranges overlap (the map's init: every launch of the new build but one is shorter than every
+launch of the old).
+
+**The profile after** (`l58-prof-warm-21a`: a launch with a kept copy under the CPU profiler,
+which slows a load by a fifth; against `l50-prof-warm-20a`). The world's own making is 114 ms
+where it was 175. The sheets' cutters and the plate's bake are gone from the page. The
+boulders' placing is 8.0 ms where it was 23.4, and 5.0 of the 8 are the grid's own sorting of
+the trunks. The spiral gave less than the other three: its 52 measures are 6.2 ms where its 52
+chains were 8.9, so 3 ms, and the table agrees (the creates, which the path is in, are 117 ms
+in both builds). The rest of the section's 15 ms was never the solver's: the base curve's own
+table, made at its first use (5 ms), and the one chain that is kept.
+
+**Smaller machines** (`queue-b1-a33.sh l57 20b 21a 3 …`: first launches, the game confined to
+some of the machine's processors and laid out as such a machine with `?odysseyBakeCores=N`, the
+two builds in turn, three each; every launch kept the focus, no console line flagged). The map
+active, ms:
+
+| The game confined to | Before (`20b`) | With the four (`21a`) |
+|---|---|---|
+| 2 cores of two threads | 4,007, 4,031, 4,064 | 3,958, 3,965, 3,994 |
+| 4 cores | 2,889, 2,994, 3,006 | 2,885, 2,888, 2,893 |
+| 6 cores | 2,177, 2,211, 2,268 | 2,126, 2,147, 2,180 |
+| 4 cores of two threads: 8 processors | 2,397, 2,410, 2,444 | 2,305, 2,339, 2,356 |
+| 6 cores of two threads: 12 processors | 1,890, 1,922, 1,951 | 1,839, 1,841, 1,847 |
+
+Every size is shorter, by 0.06-0.11 s on the medians. The workers have the sheets and the plate
+to make now, and where the processors are few that comes out of the other jobs' time: the bake
+lands 0.01 s later at two cores of two threads (2,839-2,883 ms against 2,827-2,868) and 0.02 s
+later at six cores (1,409-1,437 against 1,366-1,424), and within the old build's range at the
+other three. The page gets more than that back in what it no longer makes.
+
+**The same bytes.** The boulders: `boulder-hash.mjs` places them on the real relief and the
+real forest with main's code and with this tree's, on both of the forest's lanes: the 43 rocks
+hash the same (`ecdbd34db84325d4`), and `odyssey-boulders.test.js` asks the grid 4,000 seeded
+questions on the real forest's placements against trying every trunk. The spiral:
+`section-hash.mjs` hashes the solved section's tables (positions, tangents, normals, radius,
+length) and the rail's 3,409 rings with their frames: the same before and after
+(`36853b831382a79b`), and `odyssey-fold-longer.test.js` holds the measure to the built chain's
+own length, to the bit, on seeded chains. The sheets: `odyssey-world-tarn.test.js` holds the
+baked arrays to the world's own builders, and `odyssey-world-bake-loader.test.js` builds the
+world with baked sheets (it draws those very arrays), with sheets cut for another grid and with
+none (it cuts its own: the same bytes). The plate: `odyssey-world-bake-handover.test.js` runs
+the worker's job for real and holds its plate to the page's own bake on the same relief, texel
+for texel; the world is built with a plate that fits, with one made on another relief, with
+none, and with a fitting plate beside a relief it does not take.
+
+**The look.** The rail's frames along the meadows and the climb, where the tarn, the north
+lake, the hollows' mist and the boulders are in frame (`queue-b1-a40.sh`, runs `l58-shots-*`:
+0.18 to 0.40 of the path on the used profile; the old build, the new build twice (the sheets
+and the plate from the worker, then from the kept copy), then 0.22 and 0.30 on the WebGL2
+backend and on the lowest tier, for both builds). No console line was flagged in any run.
+Looked at side by side (0.26, 0.34 and 0.40 on WebGPU, 0.30 on WebGL2, 0.22 on the lowest
+tier), the land stands the same: the waters' shores, every boulder, the mist in the same
+hollows. Pixel by pixel the scene moves between any two captures (the mist's banks and the
+clouds' shadows drift; birds, butterflies, petals): the mean difference before against after
+is 0.6-5.5 levels of 255 on WebGPU, 1.5-1.7 on WebGL2 and 1.2-2.4 on the lowest tier, and
+0.9-2.1 between the new build's own two captures. The 5.5 is at 0.26, where the mist lies
+across the near slopes, and it is more than the new build differed from itself. So the old
+build was captured twice more, with the new one between (runs `l60-shots-*`): at 0.22 to 0.30
+the old build differs from itself by 1.5-1.8 levels between one pair of runs and by 3.9-8.0
+between another, and from the new build taken in turn by 1.6-2.4. What moves is the scene,
+not the build.
+
+**Against the bars.** A launch with a kept copy is 0.86-0.92 s on this machine and a first
+launch 1.57-1.69 s, under the proposed 1.0 s and 2.0 s. The bars are the owner's to set.
+
+**Left.** *The orbs' wall texture is not a row of the map's making.* It is the portal gate's
+warm-up (`warmPortalGate`, `src/rendering/transitions/portal-gate.js`), asked for on an idle
+callback when the mode is activated. In the profiled launch it ran 259-294 ms after the click,
+in a gap where the page was waiting: 35 ms, 30 of them drawing the wall's ring
+(`bakeWallRing`). It was left where it is: moved to after the map it would land in the reveal,
+and whether the page's warm-up still buys anything where the gate's worker draws the wall
+wants a capture of the first portal, which this part did not make. *In the world's making*,
+the next small row is the tarn's open water (`tarnOpenWater`, 5 ms). Then, as before: three's
+building of the shaders for the first compiles (0.2 s), and for a first launch the forest's
+job, the sculpt plate and the kept copy's write.
+
+**Tried, and not taken: the kept copy read by a worker.** The read is 35 ms of the page's
+thread in the profile (IndexedDB hands the arrays over on the thread that asked), so a small
+worker was written to open the database, read the record and transfer its arrays to the page
+(branch `perf/odyssey-load-kept-read-worker`, build `ody-step21b`; the page still reads the
+small `meta` record itself). It gives nothing. A launch with a kept copy, the two builds in
+turn, focused (`queue-b1-a32.sh l59 21a 21b 4 12`, then `queue-b1-a41.sh l61 l59 21a 21b 12 5
+"0xF 4" "0x55 4"`; no console line flagged):
+
+| ms, the map active | The page reads (`21a`) | A worker reads (`21b`) |
+|---|---|---|
+| The whole machine, first round (12 each) | 892 (878-969) | 884 (866-898) |
+| The whole machine, second round (12 each) | 896 (870-926) | 905 (881-972) |
+| Confined to 2 cores of two threads (5 each) | 1,222 (1,183-1,235) | 1,243 (1,169-1,251) |
+| Confined to 4 cores (5 each) | 1,046 (1,022-1,102) | 1,062 (1,051-1,068) |
+
+First launches, which have no copy to read, are the same (1,595 and 1,583 ms, four each). The
+profile says why (`prof-span.mjs l58-prof-warm-21a/start.cpuprofile n.onsuccess`): the read
+runs 231-262 ms after the click, where the page is waiting for the renderer's device, and the
+thread is idle for 22 of the next 60 ms. Nothing on the page was waiting for those 31 ms, and a
+worker costs its own start. The branch is pushed for reference and is not proposed.
+
+**To read it again:** `bash tools/session-1211/queue-b1-a32.sh <prefix> 20b 21a 6 12`,
+`queue-b1-a33.sh <prefix> 20b 21a 3 "0xF 4" "0x55 4" "0x555 6" "0xFF 8" "0xFFF 12"`
+(confined), `queue-b1-a40.sh <prefix> 20b 21a` (the pictures); from `runs/`, `load-table.mjs
+<run prefix>…` for the medians and ranges, `cold-summary.mjs <run prefix>` for the bake's
+stages, `prof-kids.mjs <cpuprofile> <name>…` for what a function calls and `prof-span.mjs
+<cpuprofile> <name>…` for when it ran and what ran round it (names as the build minified
+them: find one with `prof-where.mjs`); `png-diff.ps1` and `png-diff-grid.ps1 <a> <b>` for two
+captures (the second by the cells of a grid) and `side-by-side.ps1` to look at pairs. The
+hashes: `node tools/session-1211/small-rows/boulder-hash.mjs <repo root>` and `section-hash.mjs <repo
+root>`. Clear a round's one-shot profiles (`profiles/p-<prefix>-*`) when it has been read.
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 

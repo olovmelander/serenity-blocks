@@ -18,6 +18,9 @@ import {
     bakeReliefData, bakeMacroData, makeReliefSampler,
 } from '../../src/rendering/odyssey/world/odyssey-world-bake-data.js';
 import { scatterZonedForest } from '../../src/rendering/odyssey/world/odyssey-forest-scatter.js';
+import { bakeDrawnWaterSheets } from '../../src/rendering/odyssey/world/odyssey-tarn-surface.js';
+import { bakeValleyMistPlate } from '../../src/rendering/odyssey/world/odyssey-valley-mist.js';
+import { ODYSSEY_SEA_LEVEL } from '../../src/rendering/odyssey/world/odyssey-world-height.js';
 import { ODYSSEY_WORLD_QUALITY, createOdysseyWorld } from '../../src/rendering/odyssey/world/odyssey-world-renderer.js';
 
 const sha = (typed) => createHash('sha256')
@@ -95,8 +98,9 @@ describe('createOdysseyWorld({ prebaked })', () => {
                 relief: baked.relief, textures: baked.textures, ms: baked.ms, viaWorker: true,
             },
         });
+        // (The synchronous bake cuts no water sheets and makes no mist plate: the world's own.)
         expect(fromBake.stats.prebaked).toEqual({
-            relief: true, textures: true, scatter: false, reef: false, viaWorker: true, workerMs: baked.ms,
+            relief: true, textures: true, scatter: false, reef: false, sheets: false, mist: false, viaWorker: true, workerMs: baked.ms,
         });
         expect(direct.stats.prebaked).toBeNull();
         // The wrap is a few ms; a re-bake would be hundreds (the 'relief' span covers all five).
@@ -123,6 +127,73 @@ describe('createOdysseyWorld({ prebaked })', () => {
         expect(world.stats.prebaked.textures).toBe(true); // atlas/detail/macro are resolution-free; sunFields checked by res
         world.dispose();
     });
+
+    // The drawn waters' sheets (2026-12-11): the worker's ride on the macro record, and the world
+    // wraps those very arrays when they were cut for its own grids; sheets cut for anything else,
+    // or none (the synchronous bake's), and it cuts its own. The triangles are the same.
+    it('wraps the bake\'s water sheets, and cuts its own when they are not its own', () => {
+        const baked = bakeWorldSync({ reliefRes: q.reliefRes, shadowRes: q.shadowRes });
+        expect(baked.textures.macro.sheets).toBeUndefined();
+        const opts = {
+            quality: 'low', forest: false, water: true, clouds: false, railSamples: RAIL,
+        };
+        const sheets = bakeDrawnWaterSheets();
+        const withSheets = (value) => createOdysseyWorld({
+            ...opts,
+            prebaked: {
+                relief: baked.relief, textures: { ...baked.textures, macro: { ...baked.textures.macro, sheets: value } },
+            },
+        });
+        const waters = (world) => ['odyssey-world-tarn', 'odyssey-world-north-lake']
+            .map((name) => world.group.getObjectByName(name).geometry);
+
+        const taken = withSheets(sheets);
+        expect(taken.stats.prebaked.sheets).toBe(true);
+        const [tarn, lake] = waters(taken);
+        expect(tarn.attributes.position.array).toBe(sheets.tarn.positions);
+        expect(tarn.index.array).toBe(sheets.tarn.indices);
+        expect(lake.attributes.position.array).toBe(sheets.lake.positions);
+        expect(lake.index.array).toBe(sheets.lake.indices);
+
+        const misfit = { ...sheets, inputs: { ...sheets.inputs, lake: sheets.inputs.lake.map((v) => v + 1) } };
+        for (const world of [withSheets(misfit), withSheets(undefined)]) {
+            expect(world.stats.prebaked.sheets).toBe(false);
+            const [ownTarn, ownLake] = waters(world);
+            expect(ownTarn.attributes.position.array).not.toBe(sheets.tarn.positions);
+            expect(ownLake.attributes.position.array).not.toBe(sheets.lake.positions);
+            expect(sha(ownTarn.attributes.position.array)).toBe(sha(sheets.tarn.positions));
+            expect(sha(ownTarn.index.array)).toBe(sha(sheets.tarn.indices));
+            expect(sha(ownLake.attributes.position.array)).toBe(sha(sheets.lake.positions));
+            expect(sha(ownLake.index.array)).toBe(sha(sheets.lake.indices));
+            world.dispose();
+        }
+        taken.dispose();
+    }, 30_000); // three whole worlds from one bake
+
+    // The hollows' mist plate (2026-12-11): the worker's rides on the sun's fields' record, and
+    // the world takes it when it was made on the relief it draws; made on another relief, for
+    // other numbers, or beside a relief the world did not take, and the world bakes its own.
+    it('takes the bake\'s mist plate only with the relief it was made on', () => {
+        const baked = bakeWorldSync({ reliefRes: q.reliefRes, shadowRes: q.shadowRes });
+        expect(baked.textures.sunFields.mist).toBeUndefined();
+        const opts = {
+            quality: 'low', forest: false, clouds: false, railSamples: RAIL,
+        };
+        const mist = bakeValleyMistPlate(makeReliefSampler(baked.relief), ODYSSEY_SEA_LEVEL, q.reliefRes);
+        const withMist = (plate, relief = baked.relief) => createOdysseyWorld({
+            ...opts,
+            prebaked: { relief, textures: { ...baked.textures, sunFields: { ...baked.textures.sunFields, mist: plate } } },
+        });
+        const taken = withMist(mist);
+        expect(taken.stats.prebaked.mist).toBe(true);
+        taken.dispose();
+        const otherRelief = { ...mist, inputs: mist.inputs.map((v, i) => (i === 0 ? v * 2 : v)) };
+        const small = bakeWorldSync({ reliefRes: 64, shadowRes: 32 }).relief;
+        for (const world of [withMist(otherRelief), withMist(undefined), withMist(mist, small)]) {
+            expect(world.stats.prebaked.mist).toBe(false);
+            world.dispose();
+        }
+    }, 30_000); // four whole worlds
 });
 
 /**
