@@ -210,6 +210,7 @@ export function createFacades(u, boxes, opts = {}) {
         const lock = ndLockLight(u, pW);
         const clear = ndClearLight(u, pW.z);
         const pulse = lock.add(clear.rgb);
+        const bank = mix(u.west, u.east, step(0.0, pW.x));
         const skyLight = u.hazeHigh.mul(1.6).add(u.hazeLow.mul(0.35))
             .mul(smoothstep(4.0, 90.0, pW.y).mul(0.75).add(0.25));
 
@@ -247,7 +248,7 @@ export function createFacades(u, boxes, opts = {}) {
         const rivulets = u.noise(vec2(uM.mul(1.7).add(seed.mul(0.11)), vM.mul(0.08).add(u.time.mul(0.045)))).b;
         const sheen = pow3(float(1.0).sub(ndv)).mul(smoothstep(0.3, 0.72, rivulets).mul(0.75).add(0.25)).mul(u.rain);
         const wall = albedo.mul(wallShade).mul(vec3(0.028, 0.038, 0.066).add(glow.mul(0.85)).add(skyLight.mul(3.4)))
-            .add(albedo.mul(pulse).mul(3.6))
+            .add(albedo.mul(pulse).mul(2.25))
             .add(glow.add(pulse).mul(ledge).mul(0.026).mul(detail))
             .add(glow.mul(0.085).add(u.hazeLow.mul(0.28)).add(pulse.mul(0.1)).mul(sheen))
             .toVar();
@@ -305,7 +306,12 @@ export function createFacades(u, boxes, opts = {}) {
             .add(band.mul(0.42))
             .add(ledLine.mul(0.8))
             .mul(flick);
-        const trimCol = mix(accent, vec3(1.0, 0.78, 0.3), u.heat.mul(0.85));
+        // Grazing wash under the roof caps and fine luminous mullions up the
+        // towers. One moving reflection passes along an entire row of glass.
+        const neonEdge = exp(max(edgeDist, 0.0).mul(-2.2)).mul(trimOn);
+        const sillLight = exp(f.y.mul(-6.0)).mul(ledOn).mul(inFloors);
+        wall.addAssign(bank.mul(neonEdge.mul(0.13).add(sillLight.mul(0.08))).mul(detail));
+        const trimCol = mix(accent, vec3(1.0, 0.78, 0.3), u.heat.mul(0.65));
         const trimLight = trimCol.mul(trim).mul(u.neon).mul(2.6)
             .add(trimCol.mul(trim).mul(pulse).mul(3.0));
 
@@ -385,7 +391,10 @@ export function createFacades(u, boxes, opts = {}) {
             roomLight = float(0.7).mul(mix(float(1.0), float(1.7), step(floorHash, 0.14)));
         }
         const fres = pow3(float(1.0).sub(max(dot(V.negate(), N), 0.0)));
-        const glass = u.hazeLow.mul(0.3).add(glow.mul(0.35)).mul(fres.mul(0.85).add(0.06));
+        const sweep = sin(u.drift.mul(0.7).add(uM.mul(0.49)).add(vM.mul(0.18)).add(seed));
+        const sheenBand = smoothstep(0.62, 1.0, sweep).mul(0.095).add(0.012);
+        const glass = u.hazeLow.mul(0.22).add(glow.mul(0.29)).mul(fres.mul(0.85).add(0.06))
+            .add(bank.mul(sheenBand).mul(inWin.y.mul(0.7).add(0.3).mul(detail)));
         const mains = u.neon.mul(0.94).add(0.06);
         const roomOut = roomCol.mul(roomLight).mul(bright).mul(mains).mul(1.15);
         // A pulse switches dark windows on for a moment and lifts the lit ones.

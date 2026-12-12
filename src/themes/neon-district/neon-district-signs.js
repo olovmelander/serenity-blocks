@@ -257,15 +257,16 @@ export function createSigns(u, signs, glyphTex) {
         const tear = step(ndHash21(vec2(idx.add(floor(u.time.mul(19.0))), seed.add(7.0))), float(1.0).sub(u.glitch.mul(0.75)));
         const hum = sin(u.time.mul(37.0).add(seed)).mul(0.03).add(0.97);
         const spell = ndSpellOut(u.time, seed, idx, n);
-        const live = charOn.mul(buzz).mul(tear).mul(hum).mul(u.neon)
-            .mul(spell);
+        const live = mix(float(1.0), charOn.mul(buzz).mul(tear).mul(hum).mul(spell), u.activity).mul(u.neon);
 
         // One sign in seven is two-tone: it swaps to a second colour and back every few seconds.
         const twoTone = step(0.86, ndHash21(vec2(seed, 31.0)));
         const swap = smoothstep(0.42, 0.58, abs(fract(u.time.div(ndHash21(vec2(seed, 32.0)).mul(2.0).add(1.8)).add(seed.mul(0.1))).mul(2.0).sub(1.0)));
         const base = mix(col.rgb, vec3(col.z, col.x, col.y), swap.mul(twoTone));
-        const tint = mix(base, vec3(1.0, 0.72, 0.26), u.heat.mul(0.7));
-        const white = mix(tint, vec3(1.0), 0.72);
+        const zone = mix(u.west, u.east, step(0.0, pos.x));
+        const tint = mix(base, vec3(1.0, 0.65, 0.16), u.heat.mul(0.48));
+        const rim = mix(tint, zone, 0.63);
+        const white = mix(tint, vec3(1.0), 0.49);
 
         // ── Tubes on a dark panel (style 0) ──
         const core = float(1.0).sub(smoothstep(float(0.03).sub(aa), float(0.03).add(aa), d));
@@ -279,12 +280,13 @@ export function createSigns(u, signs, glyphTex) {
         const around = metres.x.add(metres.y);
         const chase = exp(abs(fract(around.div(2.4).sub(u.time.mul(0.45)).add(seed.mul(0.1))).sub(0.5)).mul(-10.0))
             .mul(step(0.6, ndHash21(vec2(seed, 12.0)))).mul(1.2).add(1.0);
-        const frame = float(1.0).sub(smoothstep(0.012, 0.012 + 0.02, fd)).mul(framed).mul(chase);
+        const frame = float(1.0).sub(smoothstep(0.012, 0.045, fd)).mul(framed).mul(chase);
         const frameGlow = exp(fd.mul(-22.0)).mul(0.3).mul(framed).mul(chase);
         const tubes = white.mul(core.mul(3.4)).add(tint.mul(halo.mul(1.5)))
             .mul(live)
-            .add(tint.mul(frame.mul(1.9).add(frameGlow)).mul(u.neon).mul(buzz));
-        const panel = vec3(0.004, 0.005, 0.008).add(tint.mul(0.004));
+            .add(rim.mul(frame.mul(2.1).add(frameGlow)).mul(u.neon).mul(mix(float(1.0), buzz, u.activity)));
+        const panel = vec3(0.004, 0.005, 0.008).add(tint.mul(0.004))
+            .add(rim.mul(exp(inset.max(0.0).mul(-5.0))).mul(0.06));
 
         // ── Lightbox (style 1): a glowing slab, dark characters ──
         const ink = float(1.0).sub(smoothstep(float(0.045).sub(aa), float(0.045).add(aa), d));
@@ -294,14 +296,12 @@ export function createSigns(u, signs, glyphTex) {
         const boxOn = ndSpellOut(u.time, seed, float(0.0), float(1.0));
         const slab = tint.mul(0.5).mul(tubesBehind).mul(float(1.0).sub(ink.mul(0.94))).mul(edge)
             .mul(u.neon)
-            .mul(buzz)
-            .mul(hum)
-            .mul(boxOn);
+            .mul(mix(float(1.0), buzz.mul(hum).mul(boxOn), u.activity));
         // Marquee bulbs round most lit boxes, the lit ones running.
         const bulbAt = around.div(0.16);
         const bulbD = length(vec2(fract(bulbAt).sub(0.5).mul(0.16), abs(inset.sub(0.05))));
         const bulb = smoothstep(0.034, 0.016, bulbD).mul(step(0.4, ndHash21(vec2(seed, 13.0))));
-        const lit = step(0.5, fract(floor(bulbAt).div(3.0).sub(u.time.mul(2.4))));
+        const lit = mix(float(0.6), step(0.5, fract(floor(bulbAt).div(3.0).sub(u.time.mul(2.4)))), u.activity);
         const bulbs = vec3(1.0, 0.86, 0.6).mul(bulb).mul(lit.mul(2.6).add(0.12)).mul(u.neon);
 
         const lightbox = step(0.5, style);

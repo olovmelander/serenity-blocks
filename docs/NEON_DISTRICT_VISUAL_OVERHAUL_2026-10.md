@@ -10,6 +10,84 @@ script and the tests). The district keeps its identity — the rain, the wet str
 shopfronts and billboards — and everything else is new. This document records the shipped
 design and what was verified. It is a reference, not a backlog.
 
+## Night market and dragon flights · 2026-12-12
+
+This review covers the current Neon Quarter. The dated sections below record earlier versions.
+
+![The wet market street in a break between flybys](neon-district-captures/night-market.webp)
+
+### What the audit found
+
+| Area | Finding | Change |
+| --- | --- | --- |
+| Street and light | The painted shops, interiors and wet road carried the scene. The light spread evenly across long stretches of pavement, flattening the depth. | Broken reflections pick up moving pools of colour on each side. The two sides change at different rates inside the existing five-palette cycle and six weather phases. |
+| Signs and life | The campaigns and moving figures worked. Repeated blank stretches between signs and similar vehicle shapes made successive blocks hard to tell apart. | Projecting glass tubes trace a lucky cat, crane, koi and steaming noodles. Passing light catches the glass. The taxi, patrol, freight carrier and courier have distinct details and silhouettes. |
+| Skyline | Broad discs of light competed with the signs. Distant buildings merged into the haze. | A copper moon shows through drifting cloud above paired broadcast towers. Layered skybridges, suspended lanterns and softer shafts of light separate the roofline from the street. |
+| Play area | Several blue-violet pieces looked alike in the queue. Rain and bright bursts competed with the combo count. | Green O, cyan T, blue Z and violet L separate the shapes. The counter sits on a dark plaque with charge marks. Glass rain recedes during a flight. |
+| Events | Row beams and waves communicated where a clear happened. Many rewards differed mainly in colour, brightness or particle count. | New trails give the events different shapes in the space beside the board. The longest celebrations belong to quads and perfect clears. |
+
+### Why the dragon kept coming from the left
+
+The original twelve routines shared a space check that rejected the narrower side beside the
+score panel. In the baseline sample, **120 of 120** starts used the left side in the solo
+16:9 layout. A perfect clear could put both dragons in the same space. Restarting also replayed
+the opening sequence.
+
+| Before, both swarms on the left | After, two separate flights |
+| --- | --- |
+| ![Original perfect clear](neon-district-captures/flight-before.webp) | ![Staged perfect clear with the single-player HUD](neon-district-captures/twin-dragons.webp) |
+
+The planner now fits the body to the available space before choosing a side. In a repeatable
+sample of 320 solo starts at each of 1280×720, 1440×810 and 1600×900, 162 started on the
+left and 158 on the right. Solo flights can cross the street. A new pair takes separate sides
+where possible. Tall screens use the space over the board, with different banking and depth.
+
+Each shuffled set deals all 16 routines once. Restarts keep the remaining set, while explicit
+playground seeks replay the same frame. The planner varies entrances, turns, scale, timing,
+colour, particle dispersal and exits. New routes weave through the signs, spiral into a dive,
+vault over the board or break apart and assemble elsewhere. Individual moves can recur,
+especially in narrow layouts. A sharper face, whiskers and a flowing mane keep the head
+recognisable as the rest of the swarm turns.
+
+![A street-level pass with the inspection camera following the head](neon-district-captures/jade-flight.webp)
+
+### Reading the events
+
+![Twelve playground captures with the play area and HUD masked](neon-district-captures/event-strokes.webp)
+
+| Row | Left | Middle | Right |
+| --- | --- | --- | --- |
+| 1 | Lock sends paired ripples through the puddles | Hard drop drives light down to the kerbs | A spin without a clear curls into a pinwheel |
+| 2 | Single draws a low wave | Double crosses two strokes | Triple opens a fan |
+| 3 | Twist winds three colours around a spiral, shown at combo six | Cascade stacks rising chevrons | Back-to-back ties a continuous loop |
+| 4 | Four lines open a gold gate for one dragon | Perfect clear opens a flower, parts the rain and launches two dragons with fireworks | Level-up braids the new palette into the sky |
+
+The combo counter gains charge marks as the chain grows. A break briefly dims the street.
+The images above use playground masks. The [four-line clear in single player](neon-district-captures/quad-in-game.webp)
+shows the real board after a keyboard hard drop into a prepared stack.
+
+### Rendering and verification
+
+The signs share a baked atlas and an instanced draw. A pool of three trail effects samples the
+curves only on a hit. The GPU moves the light along them. The dragon draw contracts to one
+dormant instance between flights. Minimal now has 720 particles per dragon. Reduced Motion
+holds a fading dragon pose, omits trails and fireworks and stops street travel and flybys.
+Reduce Flashing softens the light transitions.
+
+The isolated playground and single-player game were checked on WebGPU and WebGL2. The checks
+included a keyboard four-line clear on each backend, staged perfect clears, a 390×844 portrait
+preview and a 24-second live High demo at 1440×810 capped at 30 fps. This was a smoke test.
+Uncapped performance and sustained low-end hardware performance remain unmeasured.
+
+With `/playground.html?effect=neon-district&maxFps=30&hud=0`, append one of the following.
+
+| View | Parameters |
+| --- | --- |
+| Market | `&t=177` |
+| Twist | `&t=42&event=twist&combo=6&eventAge=0.28&board=1` |
+| Pair | `&t=37.25&event=perfect&eventAt=34.3&board=1` |
+| Following a street pass | `&t=22.1&event=quad&eventAt=19&dragon=skimmer&dragonScheme=1&dragonCam=14` |
+
 ## The picture
 
 A street canyon in the rain, seen from its centre line a little above head height, looking up
@@ -341,7 +419,7 @@ records what the audit found and what the pass added.
   deep on the left and 6 to 14 m on the right (the stats bar takes the rest). Anything that
   happens under the board, far up the street or in the sky is behind the card.
 
-### The dragon never flies the same way twice
+### How the dragon varies its flight
 
 ![Six flights: a spire climbed, a figure of eight, a dive to the street, a burst, the swarm gathered again in the other lane, and a ring in the real game](neon-district-captures/night-dragon.webp)
 
@@ -352,19 +430,21 @@ from what the frame leaves free.
   beside the cards on each side that has room, or, on a tall frame with none, the band over the
   card. Every figure is laid out inside a lane, sized to it, and the way from one lane to the
   other runs behind the card.
-- **A flight is a recipe.** Twelve of them: `serpent` (a weave behind the card and a close pass
+- **Flight routines.** The original set includes `serpent` (a weave behind the card and a close pass
   on the far side), `spire` (a coil climbed round an upright axis), `ouroboros` (a ring flown
   facing the viewer, which bursts and gathers again), `skimmer` (a dive and a run along the wet
   road in a sheet of spray), `borer` (a corkscrew bored away down the lane), `phoenix` (gathered
   out of sparks into a ring), `leap` (a loop over on its back), `vanish` (a figure, a burst, and
   the swarm gathers again in the other lane), `lantern` (a ring that dissolves into rising
-  sparks), `gyre` (a corkscrew flown at the camera), `eight` and `comet`.
+  sparks), `gyre` (a corkscrew flown at the camera), `eight` and `comet`. December added
+  `alley` (a slalom), `waterfall` (a spiralling dive), `vault` (a high arc after a skim)
+  and `relay` (a burst that reforms further along the route).
 - **Each deal is its own.** A recipe draws its way in (out of the far haze round the card's edge,
   down out of the smog, past the camera from behind, low along the street, or gathered out of
   sparks), its way out (over the camera, into the haze, straight up, or dissolved), its depths,
   turns, directions, size and one of six colour schemes. The world deals the recipes from a
-  shuffle bag: all twelve fly before any comes round again, and a new deal never opens with the
-  one just flown. A session shuffles its own order; a capture keeps one.
+  shuffled set. All sixteen fly before any comes round again, and a new deal never opens with the
+  one just flown. A session shuffles its own order. A capture keeps one.
 - **Bursts.** The swarm leaves its seats for a cloud of glittering sparks and comes back: in
   place, or while the head jumps to another piece of the curve, so it gathers somewhere else.
 - **It reads as a dragon.** The drones of a line are dealt evenly along it and each is drawn out
@@ -535,6 +615,8 @@ pass (the shaders it changes are the ones the playground mounts).
 | `neon-district-openings.js` | Where each painted shopfront's windows and door are, so that part can be set back. |
 | `neon-district-text.js` | Lines of text for the shaders: one row of glyph ids per line in an R8 texture. |
 | `neon-district-logos.js` | Three-free: the tube logos as strokes in four channels (the tube and three animation frames), baked to a distance-field atlas. |
+| `neon-district-marquees.js` | Projecting night market signs and travelling glints. |
+| `neon-district-ribbons.js` | Pooled event trails fitted to the available space beside the board. |
 | `neon-district-signs.js` | Tube signs, billboard screens with playlists, tube logo signs. |
 | `neon-district-prints.js` | Printed campaigns: floodlit roof boards and paste-up posters, lit by the street. |
 | `neon-district-kit.js` | The street's hardware: awnings, vending machines, fire escapes, pipes, skybridges, gantries, tanks, masts, condensers, scaffolds. |
@@ -609,7 +691,7 @@ shell has 24, 48, 80, 120, 160 and 200 stars from Minimal to Extreme.
 
 | Tier | Rooms | Mirror | Rain streaks | Sparks | Dragon drones | Bloom, streaks, rays | Scene MSAA |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Minimal | flat panes | glow map | 1,400 | 96 | none | off | off |
+| Minimal | flat panes | glow map | 1,400 | 96 | 720 | off | off |
 | Low | flat panes | glow map | 2,600 | 160 | 900 | off | off |
 | Medium | interior-mapped | 0.36 scale, 3 taps | 5,200 | 320 | 2,600 | on | off |
 | High | interior-mapped | 0.5 scale, 3 taps | 9,000 | 512 | 5,200 | on | 4× |
@@ -702,9 +784,10 @@ of several hours (the scroll rebase is unit-tested only).
 
 Run `npm run dev:playground`, then:
 
-`/playground.html?effect=neon-district&t=30&quality=High&board=1`
+`/playground.html?effect=neon-district&t=30&quality=High&board=1&maxFps=30`
 
-Add `event=lock|drop|clear|quad|twist|perfect|levelUp` with `eventAge=<s>` (or `eventAt=<s>`,
+Use `reducedMotion=1` for the still version of the effects.
+Add `event=lock|drop|clear|quad|twist|spin|b2b|cascade|perfect|levelUp` with `eventAge=<s>` (or `eventAt=<s>`,
 which fires it at that time on the clock so one page load shows it at any age), and `combo=<n>`,
 `level=<n>`, `lines=<n>`, `u=<0..1>`, `color=<hex>`. `weather=rain|downpour|easing|clear|fog|mizzle`
 holds the weather; `dragon=<recipe>`, `dragonSeed=`, `dragonScheme=`, `dragonSide=` and

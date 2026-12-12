@@ -306,22 +306,18 @@ export function createCounter(u, glyphTex) {
     material.colorNode = Fn(() => {
         const st = uv();
         const combo = floor(uniforms.state.x.add(0.5));
-        const tens = floor(combo.div(10.0));
-        const units = mod(combo, 10.0);
         const twoDigits = step(9.5, combo);
-        // One digit: "×N" centred in two cells. Two digits: three cells.
-        const cells = twoDigits.add(2.0);
-        const gx = st.x.sub(float(1.0).sub(cells.div(3.0)).mul(0.5)).mul(3.0);
+        // A long chain grows inward, inside the same patch of free sky.
+        const cells = twoDigits.add(2).add(step(99.5, combo)).add(step(999.5, combo));
+        const face = st.sub(vec2(0.5, 0.55)).mul(vec2(1.22, 1.24)).add(0.5);
+        const gx = face.x.sub(0.5).mul(max(3, cells)).add(cells.mul(0.5));
         const idx = floor(gx);
         const inside = step(0.0, gx).mul(step(gx, cells.sub(0.001)));
-        const id = mix(
-            float(GLYPH_X),
-            mix(mix(units, tens, twoDigits), units, step(1.5, idx)),
-            step(0.5, idx),
-        );
+        const divisor = floor(pow(float(10), clamp(cells.sub(idx).sub(1), 0, 3)).add(0.5));
+        const id = mix(float(GLYPH_X), mod(floor(combo.div(divisor)), 10), step(0.5, idx));
         // The "×" is drawn smaller, sitting low, as a multiplier sign.
         const isX = float(1.0).sub(step(0.5, idx));
-        const cu = vec2(fract(gx), st.y);
+        const cu = vec2(fract(gx), clamp(face.y, 0, 1));
         const guv = mix(cu, cu.sub(vec2(0.5, 0.36)).mul(1.5).add(0.5), isX);
         const gc = vec2(mod(id, GLYPH_GRID), floor(id.div(GLYPH_GRID)));
         const foot = ndGlyphFootprint(guv);
@@ -332,15 +328,16 @@ export function createCounter(u, glyphTex) {
         const band = floor(st.y.mul(26.0));
         const slip = ndHash21(vec2(band, floor(u.time.mul(14.0)))).sub(0.5)
             .mul(step(0.86, ndHash21(vec2(floor(u.time.mul(7.0)), band.add(3.0)))))
-            .mul(0.09)
-            .add(u.glitch.mul(ndHash11(band.add(floor(u.time.mul(20.0)))).sub(0.5)).mul(0.25));
+            .mul(0.046)
+            .add(u.glitch.mul(ndHash11(band.add(floor(u.time.mul(20.0)))).sub(0.5)).mul(0.11))
+            .mul(u.activity);
         const d = sample(vec2(slip, 0.0));
         const dGhost = sample(vec2(slip.add(0.035), 0.0));
         const core = float(1.0).sub(smoothstep(0.03, 0.05, d));
         const halo = exp(d.mul(-11.0)).mul(0.5);
         const ghost = float(1.0).sub(smoothstep(0.03, 0.06, dGhost));
-        const scan = sin(st.y.mul(150.0).sub(u.time.mul(9.0))).mul(0.22).add(0.78);
-        const flick = sin(u.time.mul(53.0)).mul(0.04).add(0.96);
+        const scan = sin(st.y.mul(150.0).sub(u.drift.mul(13))).mul(0.14).add(0.86);
+        const flick = sin(u.time.mul(4.0)).mul(0.04).mul(u.activity).add(0.96);
         const tint = mix(u.accentA, vec3(1.0, 0.72, 0.24), u.heat);
         const rgb = mix(tint, vec3(1.0), 0.55).mul(core.mul(2.2))
             .add(tint.mul(halo))
@@ -349,8 +346,23 @@ export function createCounter(u, glyphTex) {
             .mul(flick)
             .mul(inside)
             .mul(shown)
-            .mul(punch.mul(1.2).add(1.0));
-        return vec4(rgb, 0.0);
+            .mul(punch.mul(0.6).add(1.0));
+
+        // Smoked glass with clipped corners, a pair of electrode brackets and
+        // a ten-cell charge meter. It sits clear of the board and the stat rail.
+        const q = abs(st.sub(0.5)).mul(vec2(2.6, 1));
+        const w = mix(0.79, 1.24, twoDigits);
+        const edge = max(q.x.sub(w), q.y.sub(0.47));
+        const dist = max(edge, q.x.add(q.y).sub(w).sub(0.34));
+        const pane = float(1).sub(smoothstep(-0.02, 0.005, dist));
+        const brackets = exp(abs(dist.add(0.026)).mul(-90)).mul(smoothstep(w.sub(0.44), w, q.x));
+        const bar = st.x.sub(0.5).mul(2.6).div(w.mul(1.48)).add(0.5)
+            .mul(10);
+        const pips = step(0, bar).mul(step(bar, 10)).mul(step(0.16, fract(bar)))
+            .mul(float(1).sub(smoothstep(0.012, 0.03, abs(st.y.sub(0.121)))))
+            .mul(mix(0.14, 1.85, step(bar, combo)));
+        const trim = tint.mul(pips.add(brackets.mul(1.8))).mul(shown);
+        return vec4(rgb.add(trim).add(vec3(0.006, 0.008, 0.031).mul(pane).mul(shown)), pane.mul(shown).mul(0.82));
     })();
     // Not in the mirror: drawn without depth, it would show over everything the street reflects.
     const part = finish('NeonDistrictCounter', geometry, material, 45, false);
@@ -403,7 +415,11 @@ export function createStrike(u) {
         const glow = exp(abs(across).mul(-5.5)).mul(0.2);
         // Brightest at the foot, where it lands.
         const fall = exp(st.y.mul(-3.0)).mul(0.85).add(0.15).mul(float(1.0).sub(smoothstep(0.7, 1.0, st.y)));
-        const k = core.add(glow).mul(reached).mul(fade.mul(fade)).mul(fall);
+        // Falling arrowheads strike the base as the column collapses.
+        const chevron = abs(fract(st.y.mul(5.0).add(vAge.mul(3.7)).sub(abs(across).mul(0.44))).sub(0.5));
+        const arrows = exp(chevron.mul(-16)).mul(float(1).sub(smoothstep(0.4, 0.95, abs(across))));
+        const k = core.add(glow).add(arrows.mul(1.7)).mul(reached).mul(fade.mul(fade))
+            .mul(fall);
         return vec4(mix(vLight, vec3(1.0), core.mul(0.6)).mul(k).mul(2.2), 0.0);
     })();
     const part = finish('NeonDistrictStrike', geometry, material, 31, true);
@@ -531,11 +547,19 @@ export function createFireworks(u, stars) {
     const aWhich = new Float32Array(count * 2);
     const rand = mulberry32(0xf12e);
     for (let i = 0; i < count; i++) {
-        // Even on the sphere, with a little scatter.
+        // Alternate a peony with a double ring and a chrysanthemum. Each
+        // new volley starts further round the pool, changing the order.
+        const pattern = Math.floor(i / stars) % 3;
         const z = rand() * 2 - 1;
         const a = rand() * TAU;
         const r = Math.sqrt(Math.max(0, 1 - z * z));
-        aStar.set([Math.cos(a) * r, z, Math.sin(a) * r, rand()], i * 4);
+        const scatter = rand();
+        if (pattern === 0) aStar.set([Math.cos(a) * r, z, Math.sin(a) * r, scatter], i * 4);
+        else {
+            const angle = (((i % stars) * TAU) / (stars - 1)) + pattern * 0.4;
+            const radius = pattern === 1 ? 0.61 + (i % 2) * 0.38 : 0.76 + Math.cos(angle * 8) * 0.23;
+            aStar.set([Math.cos(angle) * radius, Math.sin(angle) * radius, z * 0.18, 0.5 + scatter * 0.2], i * 4);
+        }
         // (shell, what it is: 0 the rocket, 1 a star)
         aWhich.set([Math.floor(i / stars), i % stars === 0 ? 0 : 1], i * 2);
     }
@@ -575,7 +599,8 @@ export function createFireworks(u, stars) {
     const across = vec2(along.y.negate(), along.x);
     // (the rocket, once it has burst, is the flash of the burst: a wide soft card that dies fast)
     const flash = step(0.0, age).mul(float(1.0).sub(isStar));
-    const sizePx = max(mix(mix(float(0.18), C.w.mul(2.6), flash), float(0.15), isStar).mul(pxPerMetre), 1.8);
+    const starSize = mix(float(0.145), float(0.081), u.flight);
+    const sizePx = max(mix(mix(float(0.18), C.w.mul(2.6), flash), starSize, isStar).mul(pxPerMetre), 1.8);
     const flown = mix(float(1.2), reach.mul(exp(burst.mul(-3.4))).mul(0.7), isStar);
     const lengthPx = max(sizePx, min(flown.mul(length(run)).mul(4.0), 90.0).mul(float(1.0).sub(flash)));
     material.vertexNode = vec4(
@@ -589,10 +614,12 @@ export function createFireworks(u, stars) {
     );
     const life = clamp(burst.div(FIREWORK_LIFE), 0.0, 1.0);
     // White as it bursts, its own colour as it hangs, glittering as it dies.
-    const glitter = sin(u.time.mul(star.w.mul(21.0).add(17.0)).add(star.w.mul(90.0))).mul(0.5).add(0.5);
+    const sparkle = sin(u.time.mul(star.w.mul(9.0).add(9.0)).add(star.w.mul(90.0)));
+    const glitter = sparkle.mul(u.activity).mul(0.45).add(0.55);
     const dying = mix(float(1.0), glitter, smoothstep(0.35, 0.9, life));
     const fade = float(1.0).sub(life);
-    const starCol = mix(vec3(1.0, 0.96, 0.9), C.xyz, smoothstep(0.0, 0.14, life)).mul(fade).mul(dying).mul(3.0);
+    const starCol = mix(vec3(1.0, 0.96, 0.9), C.xyz, smoothstep(0.0, 0.115, life))
+        .mul(fade).mul(dying).mul(u.flight.mul(-0.9).add(2.85));
     const rocketCol = mix(
         vec3(1.0, 0.85, 0.6).mul(climb.mul(0.7).add(0.3)).mul(1.6),
         mix(C.xyz, vec3(1.0), 0.4).mul(exp(burst.mul(-8.0))).mul(flashGain.mul(0.3)),
@@ -689,6 +716,8 @@ export function createDragon(u, count) {
     const M = row(ROW.motion);
     const Bu = row(ROW.burst);
     const cloudAt = row(ROW.cloud).xyz;
+    const pattern = row(ROW.body).w;
+    const phase = row(ROW.belly).w;
     const cBody = row(ROW.body).xyz;
     const cBelly = row(ROW.belly).xyz;
     const cCrest = row(ROW.crest).xyz;
@@ -718,6 +747,7 @@ export function createDragon(u, count) {
     const isGlow = is(K.glow);
     const isContour = is(K.contour);
     const isRib = is(K.rib);
+    const isMask = is(K.mask);
     const isJaw = is(K.jaw);
     const isMane = is(K.mane);
     const isLeg = is(K.leg);
@@ -743,10 +773,20 @@ export function createDragon(u, count) {
     const emberAge = fract(seat.w.add(age.mul(0.9))).mul(1.1);
     // The head is drawn larger than the body it leads: it is what makes the swarm a dragon.
     const hs = sc.mul(DRAGON_HEAD);
+    const ridge = floor(turn.mul(8));
+    const browPair = step(ridge, 1.5);
+    const fang = step(5.5, ridge);
+    const bridge = step(3.5, ridge).sub(fang);
+    const cheek = float(1).sub(browPair).sub(bridge).sub(fang);
+    const maskSide = mix(float(-1), float(1), mod(ridge, 2));
+    const maskLead = q.mul(2.1).sub(0.65).mul(browPair)
+        .add(q.mul(2.5).sub(0.91).mul(cheek))
+        .add(q.mul(2.42).add(1.43).mul(bridge))
+        .add(float(3.25).sub(q.mul(q).mul(0.27)).mul(fang));
     const back = onBody.mul(s.mul(bodyL))
         .add(isEmber.mul(speed.mul(emberAge)))
         .add(hs.mul(
-            isJaw.mul(q.mul(-3.9))
+            isJaw.mul(q.mul(-3.9)).sub(isMask.mul(maskLead))
                 .add(isEye.mul(-1.0))
                 .add(isWhisker.mul(q.mul(7.5).sub(3.4)))
                 .add(isHorn.mul(hornQ.mul(3.6).add(0.2).sub(fork.mul(q).mul(1.5))))
@@ -758,7 +798,11 @@ export function createDragon(u, count) {
     const d = head.sub(back);
 
     // ── The curve under this seat: uniform Catmull–Rom over four knots, and its frame ──
-    const f = clamp(d.div(spacing), 0.0, DRAGON_KNOTS - 1.001);
+    // A skull is rigid. All the jaw and eye seats share one frame, even when
+    // the neck goes round a hairpin. The trailing mane still follows the neck.
+    const rigidWhisker = isWhisker.mul(float(1.0).sub(smoothstep(0.25, 0.85, q)));
+    const skull = isJaw.add(isMask).add(isEye).add(isHorn).add(rigidWhisker);
+    const f = clamp(d.add(back.mul(skull)).div(spacing), 0.0, DRAGON_KNOTS - 1.001);
     const fi = floor(f);
     const ft = f.sub(fi);
     const knotRow = int(who).mul(2);
@@ -800,15 +844,18 @@ export function createDragon(u, count) {
     const contour = round(lineId.add(0.5).mul(TAU / DRAGON_CONTOURS), radius.mul(breathe));
     // Fins: a sawtooth along the back, tallest behind the neck.
     const saw = float(1.0).sub(abs(fract(s.mul(DRAGON_FINS)).sub(0.5)).mul(2.0));
-    const crest = B.mul(radius.add(saw.mul(1.35).mul(sc).mul(smoothstep(1.0, 0.55, s)).mul(smoothstep(0.0, 0.05, s))));
+    const fins = float(1).sub(smoothstep(0.55, 1, s)).mul(smoothstep(0.0, 0.05, s));
+    const crest = B.mul(radius.add(saw.mul(1.35).mul(sc).mul(fins)));
     // Jaws: four lines converging on the snout; the lower pair hangs open, wider in a roar.
     const jawLine = floor(turn.mul(4.0));
     const upper = float(1.0).sub(step(1.5, jawLine));
     const jawSide = mix(float(-1.0), float(1.0), step(0.5, fract(jawLine.mul(0.5))));
-    const jawWidth = pow(max(float(1.0).sub(q), 0.0), 0.7).mul(0.86).add(0.1);
+    const jawWidth = pow(max(float(1.0).sub(q), 0.0), 0.7).mul(0.62).add(0.46)
+        .mul(float(1).sub(smoothstep(0.9, 1, q)));
     const brow = sin(q.mul(Math.PI)).mul(0.26);
-    const jawUp = float(1.0).sub(q.mul(0.5)).mul(0.6).add(brow);
-    const jawDown = float(1.0).sub(q).mul(0.5).add(q.mul(jawOpen.mul(1.5).add(0.35)))
+    const jawUp = float(1.0).sub(q.mul(0.8)).mul(0.55).add(brow)
+        .add(smoothstep(0.72, 0.96, q).mul(0.22));
+    const jawDown = float(1.0).sub(q).mul(0.5).add(q.mul(jawOpen.mul(1.15).add(0.35)))
         .negate();
     const jaw = N.mul(jawSide.mul(jawWidth).mul(mix(float(0.85), float(1.0), upper)))
         .add(B.mul(mix(jawDown, jawUp, upper)));
@@ -821,7 +868,17 @@ export function createDragon(u, count) {
     const fanId = floor(turn.mul(5.0)).sub(2.0);
     const fan = N.mul(fanId.mul(0.34).mul(q).mul(4.2))
         .add(B.mul(sin(fanId.add(age.mul(4.0))).mul(0.35).mul(q)));
-    const eye = N.mul(side.mul(0.66)).add(B.mul(0.74));
+    // The eyebrows flare upward at the temples. The bridge narrows toward
+    // the nose, then curls down to close the two upper jaw lines.
+    const arch = sin(q.mul(Math.PI));
+    const maskWidth = browPair.mul(float(1.3).sub(q.mul(0.49)))
+        .add(cheek.mul(arch.mul(0.45).add(0.79))).add(bridge.mul(float(0.64).sub(q.mul(0.31)))).add(fang.mul(0.59));
+    const maskY = browPair.mul(float(1.54).sub(q).add(arch.mul(0.12)))
+        .add(cheek.mul(q.mul(0.84).sub(0.58).sub(arch.mul(0.24))))
+        .add(bridge.mul(float(0.8).sub(q.mul(0.46)).add(sin(q.mul(8)).mul(0.16))))
+        .add(fang.mul(float(0.34).sub(q.mul(0.54))));
+    const mask = N.mul(maskWidth.mul(maskSide)).add(B.mul(maskY));
+    const eye = N.mul(side.mul(1.055)).add(B.mul(0.36));
     // The mane: strands off the top and sides of the neck, streaming back and out, waving.
     const maneAngle = turn.sub(0.5).mul(2.8).add(Math.PI / 2);
     const mane = N.mul(cos(maneAngle)).add(B.mul(sin(maneAngle))).mul(q.mul(1.25).add(1.02))
@@ -845,6 +902,7 @@ export function createDragon(u, count) {
         .add(fan.mul(isFan).mul(sc))
         .add(
             jaw.mul(isJaw)
+                .add(mask.mul(isMask))
                 .add(whisker.mul(isWhisker))
                 .add(horn.mul(isHorn))
                 .add(eye.mul(isEye))
@@ -852,14 +910,14 @@ export function createDragon(u, count) {
                 .mul(hs),
         )
         .add(leg.mul(isLeg).mul(sc).mul(mix(float(1.0), float(0.8), hind)));
-    const seated = centre.add(offset).add(swim);
+    const seated = centre.sub(T.mul(back.mul(skull))).add(offset).add(swim);
 
     // ── The cloud: where this drone hangs while the swarm is burst apart ──
     const h1 = seat.w;
     const h2 = ndHash11(seat.w.mul(917.0).add(seat.z.mul(131.0)));
     const h3 = ndHash11(seat.z.mul(573.0).add(seat.x.mul(79.0)).add(11.0));
     const dir = normalize(vec3(h1.sub(0.5), h2.sub(0.5), h3.sub(0.5)).add(vec3(1e-3, 0.0, 0.0)));
-    const spin = swirl.mul(h1.mul(0.8).add(0.6));
+    const spin = swirl.mul(h1.mul(0.8).add(0.6)).add(phase);
     const turned = vec3(
         dir.x.mul(cos(spin)).sub(dir.z.mul(sin(spin))),
         dir.y,
@@ -870,7 +928,18 @@ export function createDragon(u, count) {
         cos(age.mul(2.3).add(h2.mul(40.0))),
         sin(age.mul(2.7).add(h3.mul(40.0))),
     ).mul(0.3);
-    const hung = cloudAt.add(turned.mul(cloudR.mul(pow(h3, 0.4).mul(0.8).add(0.2)))).add(drift);
+    // A rotating fire blossom, a double helix or free embers. Keep the structure in
+    // the camera-facing plane, with individual drones peeling out in depth.
+    const petal = h2.mul(TAU).add(phase);
+    const reachOut = sin(petal.mul(3.0)).abs().mul(0.78).add(0.19)
+        .mul(h3.mul(0.48).add(0.52));
+    const a = petal.add(swirl.mul(0.48));
+    const flower = vec3(cos(a).mul(reachOut), sin(a).mul(reachOut), h1.sub(0.5).mul(0.65));
+    const strand = h3.mul(12.0).add(step(0.5, h2).mul(Math.PI)).add(swirl).add(phase);
+    const coil = vec3(cos(strand).mul(0.44), h3.sub(0.5).mul(1.7), sin(strand).mul(0.52));
+    const sparks = turned.mul(pow(h3, 0.4).mul(0.8).add(0.2));
+    const cloudShape = mix(mix(sparks, flower, step(0.5, pattern)), coil, step(1.5, pattern));
+    const hung = cloudAt.add(cloudShape.mul(cloudR)).add(drift);
     // Each drone leaves its seat at its own moment, and all are away when the burst is whole.
     const away = smoothstep(h1.mul(0.4), h1.mul(0.4).add(0.6), amount);
     const world = mix(seated, hung, away);
@@ -884,23 +953,25 @@ export function createDragon(u, count) {
     // ── Tubes: a drone on a line is drawn out along it, so a row of drones is one neon tube ──
     // Which way its line runs: down the body for most, round it for a rib, up and down the
     // sawtooth for a fin; the dots (scales, eyes, embers, legs) have none.
-    const isTube = isContour.add(isWhisker).add(isHorn).add(isJaw).add(isMane)
+    const isTube = isContour.add(isMask).add(isWhisker).add(isHorn).add(isJaw)
+        .add(isMane)
         .add(isFan);
     const ringAngle = turn.mul(TAU);
     const finSlope = mix(float(1.0), float(-1.0), step(0.5, fract(s.mul(DRAGON_FINS))))
         .mul(sc.mul(1.35 * 2 * DRAGON_FINS).div(bodyL));
-    const lineDir = T.mul(isTube)
+    const lineDir = T.mul(isTube.sub(fang.mul(isMask))).add(B.mul(fang.mul(isMask)))
         .add(N.mul(sin(ringAngle).negate()).add(B.mul(cos(ringAngle))).mul(isRib))
         .add(normalize(T.negate().add(B.mul(finSlope))).mul(isCrest));
     // How long a drone is drawn: the gap to the next drone on its line and half as much again
     // (so the fewer the drones, the longer each dash: a low tier's dragon is still tubes).
     const reach = (lines, metres, share) => (metres * lines * 1.6) / Math.max(1, count * share);
-    const tubeM = isContour.mul(bodyL.mul(reach(DRAGON_CONTOURS, 1, 0.23)))
+    const tubeM = isContour.mul(bodyL.mul(reach(DRAGON_CONTOURS, 1, 0.20)))
         .add(isRib.mul(radius.mul(TAU * reach(DRAGON_RIBS, 1, 0.1))))
         .add(isCrest.mul(bodyL.mul(reach(1, 1.7, 0.1))))
         .add(hs.mul(
             isWhisker.mul(reach(2, 7.5, 0.05))
                 .add(isHorn.mul(reach(4, 2.6, 0.04)))
+                .add(isMask.mul(reach(8, 2.2, 0.05)))
                 .add(isJaw.mul(reach(4, 3.9, 0.085)))
                 .add(isMane.mul(reach(DRAGON_STRANDS, 4.6, 0.075))),
         ))
@@ -909,18 +980,21 @@ export function createDragon(u, count) {
     const half = u.viewport.mul(0.5);
     const pxPerMetre = u.viewport.y.mul(0.9).div(max(clip.w, 0.3));
     const sizeM = mix(
-        mix(mix(float(0.12), float(0.15), isScale.add(isEmber)), float(0.5), isEye),
+        mix(float(0.135).add(isScale.mul(profile).mul(0.33)).add(isJaw.mul(0.026)), float(0.53), isEye),
         float(3.4),
         isGlow,
     ).mul(sc.mul(0.5).add(0.5));
-    const sizePx = max(sizeM.mul(pxPerMetre), 1.7);
+    // Fade as the head passes the lens. One glowing seat at near-plane depth used
+    // to fill the whole picture. A burst also sheds the big atmospheric glows.
+    const nearFade = smoothstep(2.4, 6.4, clip.w);
+    const sizePx = max(mix(sizeM, float(0.125), away).mul(min(pxPerMetre, u.viewport.y.mul(0.16))), 1.7);
     // The line as the screen sees it: a tube pointing at the camera is a dot.
     const ahead = viewProjection(world.add(lineDir.mul(0.25)));
     const run = ahead.xy.div(max(ahead.w, 0.3)).sub(clip.xy.div(max(clip.w, 0.3))).mul(half);
     const along = normalize(run.add(vec2(1e-4, 0.0)));
     const across = vec2(along.y.negate(), along.x);
-    const lengthPx = max(sizePx, min(tubeM.mul(length(run)).mul(4.0), 90.0).mul(float(1.0).sub(away)));
-    const shown = step(0.002, live);
+    const lengthPx = max(sizePx, min(tubeM.mul(length(run)).mul(4.8), 90.0).mul(float(1.0).sub(away)));
+    const shown = step(0.002, live.mul(nearFade));
     material.vertexNode = vec4(
         clip.xy.add(
             along.mul(positionGeometry.x.mul(lengthPx)).add(across.mul(positionGeometry.y.mul(sizePx)))
@@ -934,39 +1008,46 @@ export function createDragon(u, count) {
 
     // ── Colour, by the flight's scheme ──
     const belly = step(float(DRAGON_CONTOURS / 2 + 0.5), lineId).mul(step(lineId, DRAGON_CONTOURS - 1.5));
-    const downBody = mix(cBody, cBelly, smoothstep(0.5, 1.0, s).mul(0.45));
+    const downBody = mix(cBody, cCrest, smoothstep(0.18, 0.94, s).mul(0.72));
     // Teeth: beads of white along the jaws.
     const teeth = step(0.55, fract(q.mul(11.0))).mul(step(q, 0.8)).mul(0.9).add(0.75);
-    const col = downBody.mul(isScale).mul(0.8)
+    // A lit rim and a deeper flank. The far side stays faint so the near
+    // scale rows read in relief when a coil crosses itself.
+    const face = clamp(skin.dot(cameraPosition.sub(world)).div(max(length(cameraPosition.sub(world)), 0.001)), -1, 1);
+    const iridescence = smoothstep(-0.15, 0.55, face);
+    const col = mix(downBody, cBelly, q.mul(0.35)).mul(isScale).mul(iridescence.mul(0.74).add(0.09))
         .add(mix(downBody, cBelly, belly.mul(0.75)).mul(isContour))
-        .add(mix(cBelly, cBody, 0.3).mul(isRib).mul(0.55))
+        .add(mix(cBelly, cBody, 0.25).mul(isRib).mul(iridescence.mul(0.45).add(0.18)))
         .add(mix(cCrest, vec3(1.0), 0.15).mul(isCrest))
-        .add(cHot.mul(isWhisker.add(isHorn)).mul(1.05))
-        .add(cHot.mul(isJaw).mul(teeth))
+        .add(cBelly.mul(isWhisker).mul(1.3))
+        .add(cCrest.mul(isHorn).mul(1.6))
+        .add(mix(cBelly, cHot, 0.73).mul(isJaw).mul(teeth))
+        .add(mix(cCrest, cBelly, browPair.mul(0.87)).mul(isMask).mul(1.18))
         .add(mix(cCrest, cBelly, q).mul(isFan))
-        .add(mix(cHot, cCrest, smoothstep(0.1, 0.9, q)).mul(isMane).mul(0.85))
+        .add(mix(cHot, cCrest, smoothstep(0.1, 0.9, q)).mul(isMane).mul(0.61))
         .add(mix(cBody, cHot, step(0.6, q)).mul(isLeg).mul(1.1))
         .add(mix(cHot, cBody, emberAge.div(1.1)).mul(isEmber).mul(1.2))
-        .add(mix(cCrest, vec3(1.0), 0.5).mul(isEye).mul(4.5))
-        .add(cBody.mul(isGlow).mul(0.06));
+        .add(vec3(1, 0.39, 0.05).mul(isEye).mul(7.5))
+        .add(cBody.mul(isGlow).mul(0.045).mul(float(1.0).sub(away)));
     // A wave of light runs down the body from the head.
-    const wave = sin(s.mul(26.0).sub(age.mul(9.0))).mul(0.5).add(0.5);
+    const wave = sin(s.mul(26.0).sub(age.mul(7.0)).add(phase)).mul(0.5).add(0.5);
     const shimmer = mix(float(1.0), wave.mul(0.8).add(0.45), onBody);
     // The swarm glitters, and harder while it hangs in the cloud.
     const blink = sin(u.time.mul(seat.w.mul(9.0).add(5.0)).add(seat.w.mul(60.0)));
     // (a tube burns steady: only the dots and the cloud twinkle)
     const flutter = mix(mix(float(0.24), float(0.05), isLine), float(0.5), away);
-    const twinkle = blink.mul(flutter).add(float(1.0).sub(flutter));
+    const twinkle = float(1).sub(float(1).sub(blink).mul(flutter).mul(u.activity));
     const dist = length(world.sub(cameraPosition));
     const through = float(1.0).sub(ndFogAmount(dist, world.y).mul(0.8));
     // Spread over at least 1.7 px: keep a floor so the far dragon still reads as lines of light.
-    const energy = sizeM.mul(pxPerMetre).div(sizePx);
+    const energy = min(sizeM.mul(pxPerMetre).div(sizePx), 1.0);
     const vLight = varying(
-        mix(col, cHot.mul(1.15), away.mul(0.45).mul(float(1.0).sub(isGlow)))
+        mix(col, mix(cCrest, cBody, h3), away.mul(0.82).mul(float(1.0).sub(isGlow)))
             .mul(live).mul(twinkle).mul(shimmer)
             .mul(through)
+            .mul(nearFade)
             .mul(energy.mul(energy).mul(0.65).add(0.35))
-            .mul(1.9),
+            .mul(mix(float(1.46), float(Math.min(2.6, 5600 / count)), away)),
         'ndDragon',
     );
     // (soft 0..1 for the glow cards, tube 0..1 for a drone drawn out along its line)
@@ -998,8 +1079,8 @@ export function createDragon(u, count) {
         at(slot, ROW.flight).set(plan.first * plan.spacing, 0, plan.scale, plan.spacing);
         at(slot, ROW.motion).set(0, 0, 0, plan.end);
         at(slot, ROW.burst).set(0, 0, 6, plan.body);
-        at(slot, ROW.body).set(colours.body[0], colours.body[1], colours.body[2], 0);
-        at(slot, ROW.belly).set(colours.belly[0], colours.belly[1], colours.belly[2], 0);
+        at(slot, ROW.body).set(colours.body[0], colours.body[1], colours.body[2], plan.pattern);
+        at(slot, ROW.belly).set(colours.belly[0], colours.belly[1], colours.belly[2], plan.phase);
         at(slot, ROW.crest).set(colours.crest[0], colours.crest[1], colours.crest[2], 0);
         at(slot, ROW.hot).set(colours.hot[0], colours.hot[1], colours.hot[2], 0);
     };
@@ -1025,7 +1106,15 @@ export function createDragon(u, count) {
     };
     part.reset = () => {
         for (let slot = 0; slot < DRAGON_SLOTS; slot++) part.rest(slot);
+        part.syncCount();
     };
+    // Keep one dark instance for pipeline warm-up. Never shade two entire swarms
+    // in the scene and its mirror when neither is in flight.
+    part.syncCount = () => {
+        const single = part.light(0) > 0 ? count : 1;
+        geometry.instanceCount = part.light(1) > 0 ? total : single;
+    };
+    part.syncCount();
     part.dispose = () => pathTex.dispose();
     return part;
 }
