@@ -114,7 +114,7 @@ import { createNebula } from './nebula-flow-nebula.js';
 import { createBirths, createFieldStars } from './nebula-flow-stars.js';
 import { createBlades, createFlights, createJets } from './nebula-flow-fx.js';
 import {
-    AURA_LOBES, AURA_NOVA, AURA_PINWHEEL, AURA_SHELLS, SHELLS_MAX, createAura,
+    AURA_CORONA, AURA_LOBES, AURA_NOVA, AURA_PINWHEEL, AURA_SHELLS, SHELLS_MAX, createAura,
 } from './nebula-flow-aura.js';
 import {
     BOARD_GRID, boardFor, boardPoint, cardUnion, fallbackLayout,
@@ -146,15 +146,14 @@ const PARTS = ['nebula', 'stars', 'births', 'aura', 'jets', 'flights', 'blades']
 /** The piece colours, for fallbacks. */
 const PIECE_RGB = Object.freeze(SHAPE_KEYS.map((key) => pieceColor(NEBULA_FLOW_TETROMINOS.colors[key])));
 /**
- * The pillars' own young stars glow in the gas's emission, not in the pieces' colours: violet and
- * rose at the star (their outflows redden toward the bow shock), the purple and red streaks the
- * telescope sees leaving every pillar.
+ * The buried stars heat the dust red. The gas in the outflows has its own
+ * rose and violet emission nearer the surface.
  */
 const OUTFLOW_RGB = Object.freeze([
-    Object.freeze([0.62, 0.3, 1.0]),
-    Object.freeze([1.0, 0.3, 0.55]),
-    Object.freeze([0.8, 0.22, 1.0]),
-    Object.freeze([1.0, 0.24, 0.36]),
+    Object.freeze([1.0, 0.042, 0.022]),
+    Object.freeze([1.0, 0.024, 0.09]),
+    Object.freeze([1.0, 0.058, 0.038]),
+    Object.freeze([1.0, 0.019, 0.046]),
 ]);
 
 /** How fast the twist twist springs back. */
@@ -366,6 +365,7 @@ export class NebulaFlowWorld {
         this.armAims.forEach((a) => a.fill(1));
         /** A perfect clear lets the chain's whirl go into its light, until the chain steps on. */
         this.unwound = false;
+        this.unwindAt = -1e5;
         this.twist = 0;
         this.twistVelocity = 0;
         this.hushStart = -100;
@@ -455,7 +455,7 @@ export class NebulaFlowWorld {
         this.addPart('stars', createFieldStars(u, { count: tier.stars, seed: this.seed + 11 }));
         this.addPart('births', createBirths(u));
         this.addPart('aura', createAura(u, noise));
-        this.addPart('jets', createJets(u));
+        this.addPart('jets', createJets(u, noise));
         this.addPart('flights', createFlights(u));
         this.addPart('blades', createBlades(u));
         this.compose();
@@ -603,7 +603,9 @@ export class NebulaFlowWorld {
     /** Where the post's shafts come from: the cluster, as the frame sees it (the icon zooms). */
     placeSun() {
         const view = this.u ? this.u.view.value : { x: 0, y: 0, z: 1 };
-        nurseryToScreen((this.cluster.x - view.x) / view.z, (this.cluster.y - view.y) / view.z, this.aspect, this._post.sun);
+        const x = (this.cluster.x - view.x) / view.z;
+        const y = (this.cluster.y - view.y) / view.z;
+        nurseryToScreen(x, y, this.aspect, this._post.sun);
     }
 
     placeHeart() {
@@ -616,7 +618,8 @@ export class NebulaFlowWorld {
     /** True when a nursery point is hidden by the card or the stats bar. */
     hidden(x, y, margin = 0.01) {
         const s = nurseryToScreen(x, y, this.aspect, this._point);
-        const inside = (r) => r && s.x > r.x0 - margin && s.x < r.x1 + margin && s.y > r.y0 - margin && s.y < r.y1 + margin;
+        const inside = (r) => r && s.x > r.x0 - margin && s.x < r.x1 + margin
+            && s.y > r.y0 - margin && s.y < r.y1 + margin;
         if ((this.layout.cards || []).some(inside)) return true;
         return Boolean(inside(this.layout.hud));
     }
@@ -685,16 +688,40 @@ export class NebulaFlowWorld {
         const counter = side < 0 ? 0 : 1;
         const order = own.length > 1 && this.sideCounter[counter] % 3 === 2 ? [own[1], own[0]] : own;
         this.sideCounter[counter] += 1;
-        for (let attempt = 0; attempt < 12; attempt += 1) {
+        // Repeated drops often share a row. Keep the requested height if there is
+        // space, then try bands on either side, with the opposite bank of the pillar
+        // on the return pass. Include sparks in flight so they never aim at one site.
+        let best = null;
+        let clearance = -1;
+        const across = lateral > 0 ? -0.44 : 0.44;
+        for (let attempt = 0; attempt < 10 * order.length; attempt += 1) {
             const p = order[attempt % order.length];
-            const share = clamp01(h + (attempt >> 1) * (attempt % 2 ? -0.09 : 0.09));
-            // the visible part of a pillar starts where it leaves the ridge
-            const anchor = { pillar: this.pillars.indexOf(p), hh: lerp(0.42, 0.96, share), lateral: lateral * 0.5 };
+            const band = Math.floor(attempt / order.length);
+            const sign = band % 2 ? 1 : -1;
+            const share = clamp01(h + sign * Math.ceil(band / 2) * 0.15);
+            const anchor = {
+                pillar: this.pillars.indexOf(p),
+                hh: lerp(0.42, 0.96, share),
+                lateral: band % 3 === 1 ? across : lateral * 0.5,
+            };
             this.fitAnchor(anchor, out);
-            if (dustDistance(this.pillars, out[0], out[1]) < -0.03 && this.inView(out[0], out[1])) {
-                this.siteAnchor = anchor;
-                return out;
+            if (!this.inView(out[0], out[1]) || dustDistance(this.pillars, out[0], out[1]) >= -0.03) continue;
+            let nearest = Infinity;
+            for (const b of this.births) {
+                if (birthDone(b, this.time)) continue;
+                const dx = out[0] - b.x;
+                const dy = out[1] - b.y;
+                nearest = Math.min(nearest, dx * dx + dy * dy);
             }
+            if (nearest > clearance) {
+                best = anchor;
+                clearance = nearest;
+                if (nearest >= 0.155 ** 2) break;
+            }
+        }
+        if (best) {
+            this.siteAnchor = best;
+            return this.resolveAnchor(best, out);
         }
         // nothing in view on that side: any pillar's axis that is (a crowded versus screen), else
         // the head of the tallest pillar there
@@ -745,7 +772,7 @@ export class NebulaFlowWorld {
             const lateral = (across - 0.5) * 0.6;
             // the first a pillar holds stands high in it, a second lower down
             const second = (i >> 1) >= own.length;
-            const [lo, hi] = second ? [0.42, 0.6] : [0.66, 0.9];
+            const [lo, hi] = second ? [0.4, 0.58] : [0.72, 0.945];
             // a place that shows, stepping along the pillar from a random height (else where it fell)
             let anchor = null;
             for (let k = 0; k < 8 && !anchor; k += 1) {
@@ -753,7 +780,9 @@ export class NebulaFlowWorld {
                     pillar: this.pillars.indexOf(p), hh: lerp(lo, hi, (start + k * 0.37) % 1), lateral,
                 };
                 this.fitAnchor(tryAnchor, this._m);
-                if (dustDistance(this.pillars, this._m[0], this._m[1]) < -0.02 && this.inView(this._m[0], this._m[1])) anchor = tryAnchor;
+                if (dustDistance(this.pillars, this._m[0], this._m[1]) < -0.02 && this.inView(this._m[0], this._m[1])) {
+                    anchor = tryAnchor;
+                }
             }
             if (!anchor) {
                 anchor = { pillar: this.pillars.indexOf(p), hh: lerp(lo, hi, start), lateral };
@@ -763,13 +792,15 @@ export class NebulaFlowWorld {
             Object.assign(b, {
                 power: 0.45,
                 born: -1e4,
+                anchor: null,
+                flareAt: b.kind === KIND_AMBIENT ? b.flareAt : -1e5,
                 x: this._m[0],
                 y: this._m[1],
                 rgb: [...OUTFLOW_RGB[i % OUTFLOW_RGB.length]],
                 kind: KIND_AMBIENT,
-                angle: lean[this.pillars.indexOf(p)] + (turn - 0.5) * 0.18 + (side < 0 ? 0.2 : -0.2),
+                angle: lean[this.pillars.indexOf(p)] + (turn - 0.5) * 0.18 + (side < 0 ? 0.54 : -0.53),
                 released: -1,
-                size: 0.8,
+                size: (i < 2 ? 1.13 : 0.79) * (0.67 + 0.33 * smooth(0.5, 1.4, this.aspect)),
                 seed,
                 cells: cellsFromMatrix(shape),
                 from: [0, 0],
@@ -865,7 +896,8 @@ export class NebulaFlowWorld {
             y: site[1],
             rgb: [...rgb],
             kind: hardDrop ? KIND_DROP : KIND_LOCK,
-            angle: (rand() - 0.5) * 1.1 + side * 0.18,
+            angle: (rand() - 0.5) * 0.38 - side * 0.42,
+            flareAt: -1e5,
             released: -1,
             size: hardDrop ? 1.25 : 1,
             seed: rand(),
@@ -909,28 +941,34 @@ export class NebulaFlowWorld {
         const deeper = Math.max(0, Math.min(9, (Math.floor(cascade) || 1) - 1));
         const depth = 1 + Math.min(1.35, deeper * 0.22);
         const speed = FRONT_SPEED * (1 + Math.min(0.6, deeper * 0.12));
-        const { front } = this._palette;
+        const { front, veil, dustLit } = this._palette;
+        const hues = [front, veil, dustLit, this.lastRgb];
+        const blade = (y, left, right, i) => {
+            this.parts.blades?.fire(y, t + i * 0.05, left, right, deeper ? this.lastRgb : hues[i], depth, n, i, deeper);
+        };
         if (screen && Number.isFinite(screen.x) && Number.isFinite(screen.y)) {
             // a click with no board (meditation): one blade at the height it was made
             const [, y] = screenToNursery(screen.x, screen.y, this.aspect, this._n);
             const card = cardUnion(this.layout) || fallbackLayout(this.aspect * 1000, 1000).cards[0];
             const [left, right] = [(card.x0 * 2 - 1) * this.aspect, (card.x1 * 2 - 1) * this.aspect];
-            this.parts.blades?.fire(y, t, left, right, front, depth);
+            for (let i = 0; i < n; i += 1) blade(y, left, right, i);
         } else {
-            const list = Array.isArray(rows) && rows.length ? rows.slice(0, 4) : [BOARD_GRID.rows - 1];
+            const list = Array.isArray(rows) && rows.length
+                ? rows.slice(0, n) : Array.from({ length: n }, (_, i) => BOARD_GRID.rows - 1 - i);
             list.forEach((row, i) => {
                 const at = this.boardSite(player, 0.5, row);
-                this.parts.blades?.fire(at.y, t + i * 0.05, at.left, at.right, front, depth);
+                blade(at.y, at.left, at.right, i);
             });
         }
         // the cluster's own light, warmed a little by the rims it is about to set burning
         const glow = this._palette.clusterGlow;
         const shell = [0, 1, 2].map((c) => glow[c] * 0.7 + front[c] * 0.3);
+        const bands = [shell, veil, front, glow];
         for (let i = 0; i < n; i += 1) {
             this.addFront(t + i * 0.16, this.cluster.x, this.cluster.y, {
                 speed,
                 width: 0.05 * (1 + Math.min(1.2, deeper * 0.3)),
-                rgb: shell,
+                rgb: deeper ? this.lastRgb : bands[i],
                 strength: (0.7 + n * 0.08) * depth,
                 life: FRONT_LIFE,
             });
@@ -1064,7 +1102,7 @@ export class NebulaFlowWorld {
             y: b.y,
             rgb: b.rgb,
             power: lines > 0 ? 1 + lines * 0.12 : 0.75,
-            size: lines > 0 ? 0.27 + lines * 0.02 : 0.2,
+            size: lines > 0 ? 0.4 + lines * 0.036 : 0.29,
             a: lines > 0 ? 2 : 1,
             b: rand(),
         });
@@ -1076,7 +1114,14 @@ export class NebulaFlowWorld {
         const glow = this._palette.front;
         const rgb = [0, 1, 2].map((c) => b.rgb[c] * 0.5 + glow[c] * 0.5);
         this.parts.aura?.fire(Math.max(t, b.born), AURA_SHELLS, {
-            x: b.x, y: b.y, rgb, power: 0.9 + count * 0.08, size: 0.46, angle: b.angle, a: count, b: (count * 0.37) % 1,
+            x: b.x,
+            y: b.y,
+            rgb,
+            power: 0.9 + count * 0.08,
+            size: b.kind === KIND_GREAT ? 0.75 : 0.53,
+            angle: b.angle,
+            a: count,
+            b: (count * 0.37) % 1,
         });
     }
 
@@ -1102,6 +1147,7 @@ export class NebulaFlowWorld {
         const t = this.time;
         if (c >= 2 && c > this.combo) {
             this.unwound = false;
+            this.unwindAt = -1e5;
             const rgb = this.lastRgb;
             if (this.vortex < 0.05 && this.swell.glow.rawAt(t) < 0.02) {
                 // a new chain: every arm in the colour of the piece that started it (nothing
@@ -1121,6 +1167,17 @@ export class NebulaFlowWorld {
             this.swell.glow.hit(0.36, t);
             this.swell.bloom.hit(0.2, t);
         } else if (c === 0 && this.combo >= 2) {
+            if (!this.unwound) {
+                // A last ring in the chain's colour leaves the board as its arms uncurl.
+                this.unwindAt = t;
+                this.addFront(t, this.heart.x, this.heart.y, {
+                    speed: FRONT_SPEED * 1.4,
+                    width: 0.047,
+                    rgb: this.vortexTint,
+                    strength: Math.min(0.9, this.combo * 0.14),
+                    life: 1.4,
+                });
+            }
             // the chain's end: every star it kept goes free together as the cluster breathes out
             const glow = this._palette.clusterGlow;
             this.addFront(t, this.cluster.x, this.cluster.y, {
@@ -1182,6 +1239,21 @@ export class NebulaFlowWorld {
         Object.assign(this.echo, {
             x, y, born: t, power,
         });
+        // The echo kindles the opposite side of the well too. On a crowded
+        // layout there may be room for only the original star.
+        const other = this.pillars.filter((p) => p.side * x < 0);
+        const site = this._m;
+        if (this.axisInView(other, [0.82, 0.73, 0.94, 0.57], site)) {
+            this.parts.aura?.fire(t + 0.38, AURA_CORONA, {
+                x: site[0],
+                y: site[1],
+                size: 0.39 + 0.37 * smooth(0.5, 1.65, this.aspect),
+                power: power * (0.72 + 0.28 * smooth(0.5, 1.65, this.aspect)),
+                rgb: this._palette.veil,
+                angle: t * 0.13,
+                b: 0.64,
+            });
+        }
     }
 
     /** How far the cluster's light has sunk after a run that ended (0 = lit, 1 = dusk). */
@@ -1252,7 +1324,7 @@ export class NebulaFlowWorld {
             y: site[1],
             rgb,
             kind: KIND_LOCK,
-            angle: (rand() - 0.5) * 1.1 + side * 0.18,
+            angle: (rand() - 0.5) * 0.58 - side * 0.54,
             released: -1,
             size: 0.9,
             seed: rand(),
@@ -1292,7 +1364,7 @@ export class NebulaFlowWorld {
             if (this.inView(x, y, 0.05) && dustDistance(this.pillars, x, y) > 0.14) {
                 const tints = [[0.78, 0.86, 1.0], [1.0, 0.93, 0.78], [1.0, 0.74, 0.55]];
                 this.parts.aura?.fire(time, AURA_NOVA, {
-                    x, y, rgb: tints[Math.floor(rand() * tints.length) % tints.length], power: 1, size: 0.2,
+                    x, y, rgb: tints[Math.floor(rand() * tints.length) % tints.length], power: 1, size: 0.31, b: rand(),
                 });
                 return;
             }
@@ -1306,7 +1378,7 @@ export class NebulaFlowWorld {
             speed: FRONT_SPEED * 0.55,
             width: 0.16,
             rgb: this._palette.clusterGlow,
-            strength: 0.3,
+            strength: 0.54,
             life: FRONT_LIFE * 1.4,
         });
     }
@@ -1381,7 +1453,8 @@ export class NebulaFlowWorld {
             y: site[1],
             rgb: [...this._palette.clusterGlow],
             kind: KIND_GREAT,
-            angle: tall.side < 0 ? 0.22 : -0.22,
+            flareAt: -1e5,
+            angle: tall.side < 0 ? 0.32 : -0.32,
             released: 0.6,
             size: 1,
             seed: 0.5,
@@ -1400,10 +1473,10 @@ export class NebulaFlowWorld {
             y: site[1],
             rgb: lobeRgb,
             power: 0.9 * power * grow,
-            size: 0.5 * grow,
+            size: (0.36 + 0.32 * smooth(0.5, 1.45, this.aspect)) * grow,
             angle: b.angle,
             a: 0,
-            b: 0.31,
+            b: (0.31 + this.counts.quads * 0.38) % 1,
         });
         if (this.pendingShells > 0) {
             this.shells(t, this.pendingShells, b);
@@ -1531,7 +1604,7 @@ export class NebulaFlowWorld {
         // lets go when the chain breaks, or into a perfect clear's light.
         const chain = this.unwound ? 0 : vortexForCombo(this.combo);
         const target = Math.min(VORTEX_MAX, chain + swell.wind.valueAt(t));
-        const k = dt === 0 ? 1 : approach(target > this.vortex ? 1.5 : 0.7, dt);
+        const k = approach(target > this.vortex ? 1.5 : 0.7, dt);
         this.vortex += (target - this.vortex) * k;
         // its glow holds while the chain lives (each step adds to it), burning brighter with the heat
         this.vortexGlow = Math.min(0.32, this.vortex * 0.09) * (1 + warm * 0.3 + fever * 0.7) + swell.glow.valueAt(t);
@@ -1560,9 +1633,20 @@ export class NebulaFlowWorld {
         this.emberGain = 1 + kindle * 0.5 + warm * 0.35 + fever * 0.45;
         this.applyPalette(dt === 0 ? 0 : approach(1.1, dt), dt);
 
-        const hush = smooth(this.hushStart, this.hushStart + 0.08, t) * (1 - smooth(this.hushStart + HUSH_HOLD - 0.03, this.hushStart + HUSH_HOLD + 0.04, t));
+        const hush = smooth(this.hushStart, this.hushStart + 0.08, t)
+            * (1 - smooth(this.hushStart + HUSH_HOLD - 0.03, this.hushStart + HUSH_HOLD + 0.04, t));
         u.time.value = t;
         u.flow.value = this.flow % 1000;
+        // A bank of blue light sweeps across the nursery. The clouds, light and jets
+        // change at different rates even when the palette is resting between levels.
+        const drift = this.reducedMotion ? 0.24 : 1;
+        u.motion.value = drift;
+        u.lightCycle.value.set(
+            Math.sin(t * 0.113) * 0.68 + Math.sin(t * 0.047 + 1.7) * 0.32,
+            (Math.sin(t * 0.079 + 0.7) * 0.7 + Math.sin(t * 0.183) * 0.3) * drift,
+            Math.sin(t * 0.247 - 0.6) * 0.5 + 0.5,
+            dusk,
+        );
         u.shine.value = this.shine;
         // the pillars' rims burn (ionization fronts) and boil hotter with the heat
         u.burn.value = ((1 + warm * 0.35 + fever * 0.4 + kindle * 0.08) * W.burn + flareK * 0.25) * (1 - dusk * 0.72);
@@ -1573,7 +1657,8 @@ export class NebulaFlowWorld {
         // a perfect clear's light echo, and a level-up's palette wave
         const echoAge = t - this.echo.born;
         const echoOn = echoAge >= 0 && echoAge < ECHO_LIFE
-            ? this.echo.power * smooth(0, 0.35, echoAge) * (1 - smooth(ECHO_LIFE * 0.52, ECHO_LIFE, echoAge))
+            ? this.echo.power * (0.66 + 0.34 * smooth(0.5, 1.5, this.aspect)) * smooth(0, 0.35, echoAge)
+                * (1 - smooth(ECHO_LIFE * 0.52, ECHO_LIFE, echoAge))
                 * (0.45 + 0.55 * flashScale())
             : 0;
         u.echo.value.set(this.echo.x, this.echo.y, Math.max(0, echoAge), echoOn);
@@ -1582,9 +1667,11 @@ export class NebulaFlowWorld {
         u.wipe.value.set(this.cluster.x, this.cluster.y, wipeR, 0.24);
         // in a fever the cluster's light holds its place while the whirl winds the gas through it
         u.lightHold.value = fever * 0.6;
-        u.hush.value = hush * this.hushDepth;
+        u.hush.value = hush * this.hushDepth * flashScale();
         // a fever widens the whirl over the whole cavity
-        u.vortex.value.set(this.heart.x, this.heart.y, this.vortex * calm, this.vortexRadius * (1 + fever * 0.3));
+        const unwind = smooth(0, 0.85, t - this.unwindAt) * (1 - smooth(0.85, 2.2, t - this.unwindAt));
+        const radius = this.vortexRadius * (1 + fever * 0.3 + unwind * 0.55 * calm);
+        u.vortex.value.set(this.heart.x, this.heart.y, this.vortex * calm, radius);
         for (let a = 0; a < VORTEX_ARMS; a += 1) {
             const [r, g, b] = this.arms[a];
             u.vortexArms[a].value.set(r, g, b);
@@ -1595,11 +1682,10 @@ export class NebulaFlowWorld {
         const [open, heal] = this.holeAt(t);
         u.hole.value.set(this.hole.x, this.hole.y, open, heal);
         // a slow sway and the pointer lean the near layers against the far ones
-        const px = this.pointer.x * calm;
-        const py = this.pointer.y * calm;
+        const travel = this.reducedMotion ? 0 : smooth(0.45, 1.5, this.aspect) * 0.7 + 0.3;
         u.cam.value.set(
-            (Math.sin(t * 0.041) * 0.012 + Math.sin(t * 0.017 + 1.3) * 0.008 + px * 0.025) * calm,
-            (Math.sin(t * 0.033 + 0.7) * 0.008 - py * 0.018 + this.kick * 0.006) * calm,
+            (Math.sin(t * 0.061) * 0.032 + Math.sin(t * 0.026 + 1.3) * 0.026 + this.pointer.x * 0.036) * travel,
+            (Math.sin(t * 0.049 + 0.7) * 0.021 - this.pointer.y * 0.023 + this.kick * 0.006) * travel,
         );
         // The shared breath (shared/camera-breath.js) on top, off under reduced motion. Its x/y are
         // fractions of viewport height; the frame is 2·view.z nursery units tall and the nearest
@@ -1617,14 +1703,14 @@ export class NebulaFlowWorld {
         post.flash = this.flash;
         post.flashTint = this.flashTint;
         // the fringe rides on the surge's punch: under rapid locks it holds a floor, never flickers
-        post.kick = this.kick + heat.punch * 0.18 * calm;
+        post.kick = this.reducedMotion ? 0 : this.kick + heat.punch * 0.18;
         // the bloom's swell is a frame-wide brightening: Reduce flashing holds it back (ADR-0021);
         // the heat adds only a little (the gas's own emission carries the build, not a haze)
         post.bloomBoost = swell.bloom.valueAt(t) * flashScale() + this.vortexGlow * 0.1 + warm * 0.03 + fever * 0.05;
         // the iris closes for a flash, and a little with the heat: the gas dims a touch while every
         // light the play sends (fronts, the stars, the vortex's arms, the blades) is lifted by the
         // iris, so the build reads in colour and the deep stays deep
-        post.exposure = 1 / (1 + this.flash * 0.35) - warm * 0.06 - fever * 0.12;
+        post.exposure = 1 / (1 + this.flash * flashScale() * 0.35) - warm * 0.06 - fever * 0.12;
         // the cluster's shafts thicken with its breath, the chain, the heat and a back-to-back
         post.rays = Math.max(0.1, 0.35 + breathOut * 0.35 + Math.min(0.3, this.vortex * 0.04)
             + warm * 0.25 + fever * 0.25 + twin * 0.3 + W.rays + flareK * 0.35) * (1 - dusk * 0.7);
@@ -1660,7 +1746,7 @@ export class NebulaFlowWorld {
                 if (light > 1e-3 || hole > 0.004) {
                     lamps[lamp * LANTERN_ROWS].set(b.x, b.y, light, hole);
                     // (a flaring star lights more of the dust round it)
-                    const reach = b.size * 0.075 * Math.sqrt(this.flareOf(b, t));
+                    const reach = b.size * (b.kind === KIND_AMBIENT ? 0.139 : 0.075) * Math.sqrt(this.flareOf(b, t));
                     lamps[lamp * LANTERN_ROWS + 1].set(b.rgb[0], b.rgb[1], b.rgb[2], reach);
                     lamp += 1;
                 }

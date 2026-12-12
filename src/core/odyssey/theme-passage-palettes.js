@@ -37,7 +37,7 @@ export const ODYSSEY_THEME_PASSAGE_PALETTES = Object.freeze({
     lunara: ['#c1b5db', '#4f457b', '#c74b96', '#2e234e', 0.31],
     'moonlit-greenhouse': ['#8a99a4', '#495f71', '#667988', '#28333c', 0.32],
     murmuration: ['#5df8fa', '#119ad9', '#5851cd', '#010968', 0.44],
-    'nebula-flow': ['#ccaf9e', '#4f6786', '#b28369', '#353344', 0.37],
+    'nebula-flow': ['#d9c3a7', '#477b98', '#bc7858', '#443c4c', 0.41],
     'neon-district': ['#b1dba2', '#c77033', '#54619b', '#3f324b', 0.4],
     'neon-dusk': ['#fbce7a', '#ae1e54', '#e87b42', '#3f0128', 0.27],
     'nimbus-veil': ['#ffe8cd', '#f8c5a8', '#b79dd7', '#c198b1', 0.8],

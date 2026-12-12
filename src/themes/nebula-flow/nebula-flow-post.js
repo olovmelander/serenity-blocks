@@ -246,7 +246,7 @@ export class NebulaFlowPost {
             const H = S.add(glare);
 
             // ── Tone map + grade ──
-            const lift = this.uFlashTint.mul(this.uFlash.mul(0.5)).mul(float(1.0).sub(calm.mul(0.7)));
+            const lift = this.uFlashTint.mul(this.uFlash.mul(0.24)).mul(float(1.0).sub(calm.mul(0.7)));
             // A flash lifts the whole frame a little and lays its colour on the edges, where a
             // front has just gone past.
             const edge = smoothstep(0.15, 0.75, length(fromCentre.mul(aspect).mul(vec2(0.62, 1.0))));
@@ -257,18 +257,18 @@ export class NebulaFlowPost {
             // Cool, slightly lifted shadows (space is never a flat black); the lights keep their hues.
             const lo = float(1.0).sub(smoothstep(0.0, 0.24, L));
             T.assign(mix(T, T.mul(vec3(0.94, 0.97, 1.1)).add(vec3(0.0008, 0.0009, 0.0026)), lo.mul(0.5)));
-            T.assign(mix(vec3(nfLuma(T)), T, 1.18));
+            T.assign(mix(vec3(nfLuma(T)), T, 1.12));
             // Vignette, measured from the frame, a touch heavier in the corners.
             const cv = fromCentre.mul(vec2(this.uAspect.div(1.778), 1.0));
             const vig = smoothstep(0.45, 1.08, length(cv.mul(1.5)));
-            T.mulAssign(float(1.0).sub(vig.mul(0.36)));
+            T.mulAssign(float(1.0).sub(vig.mul(0.28)));
 
             // ── Encode, then finish in display space ──
             const D = vec3(renderOutput(vec4(clamp(T, 0.0, 1.0), 1.0), THREE.NoToneMapping).rgb).toVar();
             const pxi = floor(screenCoordinate);
             const frame = floor(this.uTime.mul(24.0));
             const grain = nfHash21(pxi.add(vec2(frame.mul(1.7), frame.mul(-2.3)))).sub(0.5);
-            D.addAssign(grain.mul(0.014).mul(float(1.0).sub(calm.mul(0.7))));
+            D.addAssign(grain.mul(0.009).mul(float(1.0).sub(calm.mul(0.7))));
             const dth = nfHash21(pxi).add(nfHash21(pxi.add(vec2(17.17, 17.17)))).sub(1.0);
             D.addAssign(dth.div(255.0));
 

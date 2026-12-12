@@ -2,6 +2,8 @@
 
 > Shown to players as **Star Cradle** since 2026-10-26 (theme picker, music, the Odyssey level).
 > The id `nebula-flow`, its folders, files and URL parameters are unchanged.
+>
+> [December audit, screenshots and replay instructions](#star-cradle-revision-2026-12-12)
 
 Implemented 2026-10-11, with Three.js 0.186.1. A from-scratch rebuild: it replaces the earlier
 theme in full (a raw-WebGL port of a Navier–Stokes dye simulator, `src/utils/webgl/fluid-simulator.js`,
@@ -376,3 +378,61 @@ over the larger shader. Not measured: an uncapped run, the integrated GPU, phone
 (`streak=<n>`), `combo=5`, `event=levelUp&eventAge=2.2`, `event=gameover&eventAge=5`
 (`dawn=<s>`), `event=happen&kind=kindle|outburst|nova|flare`; moods at `t=20, 130, 240, 350, 460`;
 cost bisects with `profile=1&trackTimestamp=1&dbg=off:far+comb+gal+wipe+fore`.
+
+## Star Cradle revision 2026-12-12
+
+The original is on the left in both pairs. The upper pair shows the nursery at rest.
+The lower pair shows the same perfect clear 2.6 seconds in.
+
+![Star Cradle at rest and during a perfect clear, before and after](nebula-flow-overhaul/dec-comparison.jpg)
+
+### Visual audit
+
+| What the captures showed | What changed |
+|---|---|
+| The pillars framed the board, but their dark faces and the distant spires often merged. | Broader, taller heads, broken sunlit edges, layered gold and rust inside the dust, and stronger separation from the distant blue haze. The pillar axes still anchor the stars. |
+| Thin pink lines often had no visible source. Rapid drops piled several stars on one spot. | A red core lights an inclined disc. Knots and ragged shock fronts move along paired jets. Ambient jets pulse, freed stars throw shorter trails, and each new star checks the destinations of earlier sparks, including those still flying. |
+| The blue cavity looked grey in places. The brightest stars all felt about equally distant. | A moving bank of light picks out folds in the gas. Fainter stars gather between them, with groups of warm and cool companions, diffraction fringes and parallax. The existing six palettes and five weather states continue on separate clocks. |
+| The clear sizes were hard to distinguish. The biggest jet could bleach a wide strip of sky. | Singles skim the row, doubles cross, triples fan out and cascades rise in staggered waves. Each slot keeps its own path through overlapping events. Local filaments and two distinct ignition sites carry the biggest moments with less full-screen flash. |
+| The picker and reference screenshot were out of date. The narrow frame became pale during a perfect clear. | The picker uses a render of the pillar head. The solo well has a cool rim and the score panel picks up the gold. Live board and HUD rectangles protect play. The echo and second flare ease back in portrait. Reduced motion removes pointer drift and impact kick. |
+
+[Lighting over time](nebula-flow-overhaul/dec-light.jpg) shows the same seed at 20, 130, 240,
+350, 677 and 741 seconds. The surface currents, illumination, jets and star pulses also change
+between palette transitions. Ambient events include a star igniting in the dust, a jet
+outburst, a wash of cluster light and a distant nova shedding a blue shell.
+
+### Event guide
+
+[The event sheet](nebula-flow-overhaul/dec-events.jpg) reads left to right in each row.
+
+| Row | Left | Middle | Right |
+|---|---|---|---|
+| 1 | Lock, with the piece shape gathering into a star | Hard drop with a split tail | Single |
+| 2 | Double | Triple | Cascade |
+| 3 | Spin, one arm | Twist clear, two arms | Back-to-back twist with shells |
+| 4 | Combo winding the cavity | Break, with arms spreading and a last wave of piece colour | Level-up sweeping the new palette and star trails across the sky |
+| 5 | Quad opening twin fans | Back-to-back quad with nested shells | Delayed perfect clear crowning the same star and lighting a corona across the well |
+| 6 | Game-over dusk | Next run lifting the dusk | Ambient nova |
+
+![Solo after six keyboard drops, then triggered double, combo and perfect clear](nebula-flow-overhaul/dec-play.jpg)
+
+The first panel is live solo play. The next three trigger the theme reactions directly on
+the same stack to check contrast and alignment. The board and score stay unchanged by those
+preview calls. [Full-size gameplay screenshot](theme-screenshots/nebula-flow.png).
+
+### Replay and checks
+
+- Run `npm run dev:playground` and open
+  `/playground.html?effect=nebula-flow&quality=High&demo=1&maxFps=30` for the live sequence.
+  For a still, replace `demo=1` with `t=20&event=perfect&eventAge=2.6`. Other useful cases are
+  `event=cascade&combo=4`, `event=crown` and `event=break&locks=6`.
+- The picker frame used `t=20&icon=1&iconFov=.56&iconPitch=-.08&quality=Ultra` at 768².
+  Its PNG, runtime AVIF and passage colours come from that same render.
+- Checked the event set on WebGPU and WebGL2 in private Chrome, plus Minimal, portrait,
+  ultrawide, reduced motion and a busy chain. No shader warnings or validation errors.
+  The solo game also ran on WebGPU with six keyboard drops and zero dropped theme events.
+- In a 13.5 s sample of the live demo on this desktop at 1280×720 High, capped at 30 fps,
+  frame intervals were 33.3 ms median and 34.3 ms p95 on WebGPU, 33.3 and 33.8 ms on WebGL2.
+  The same eight geometries, 15 textures and 12 render targets were present in the WebGPU
+  snapshots before and after. The star placement search runs only when a star is born.
+  These checks leave uncapped performance and physical mobile hardware unmeasured.
