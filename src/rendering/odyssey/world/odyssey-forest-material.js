@@ -250,11 +250,21 @@ export function createForestMaterials(ctx) {
  *
  * Both ends turn slowly with the place, a near tree's leaf card is small beside that, and a crown
  * is several cards deep on screen. So they are read in the vertex stage and interpolated, and a leaf's
- * fragment pays a multiply and an add where it paid the whole air (two fields read, five
- * exponentials). The leaf cards of the near trees only. What is long between its vertices keeps the
- * air of its own fragment, because the mist lying low thins with height faster than a straight line
- * between two vertices can say: a trunk (the error's own picture showed the trunks of the stands in
- * the hollows, and nothing else), and a far tree, which is one card as tall as the tree (createFar).
+ * fragment pays a multiply and an add where it paid the whole air (three fields read, six
+ * exponentials): 0.23-0.39 ms of a frame of 3 where the forest fills it (chapters 3 and 4, High).
+ *
+ * The leaf cards of the near trees only. What is long between its vertices keeps the air of its own
+ * fragment, because the mist in a hollow's pool thins with height faster than a straight line
+ * between two vertices can say: a trunk, and a far tree, which is one card as tall as the tree
+ * (createFar). The error's own picture found both (the difference from the air at every fragment,
+ * twenty times over: docs/ODYSSEY_PERF_AUDIT_2026-12-09.md, step 7's first part).
+ *
+ * NOT EXACT on the cards either, and measured: in scene-linear light, 99 % of the trees' pixels are
+ * within 0.003 of the air at the fragment and 99.9 % within 0.011, and the most is 0.02, on the
+ * lowest cards of the stands in the hollows. Side by side it does not show. Two exact forms were
+ * built and cost what this wins (the same record): a tree that stands in a pool keeping its own
+ * fragments' air (nearly every tree stands in one), and the mist's weight alone made at the
+ * fragment (four readings a vertex where this makes two).
  *
  * (Clamped: under MSAA a varying is extrapolated past the edge of a thin triangle.)
  * @returns {(lit: Node) => Node} the lit colour through the air

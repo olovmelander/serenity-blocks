@@ -748,7 +748,15 @@ For each, split the GPU time by pass first, then take the fleet pass's levers on
 with an A/B and a look check: what is drawn and cannot be seen, what can be drawn at half resolution
 or every other frame without showing it, what a tier should drop. Expected: 2.5 ms or less on High
 along the whole path, and on Extreme a map that keeps its full resolution through chapters 3 and 4.
-This is the step that can change pixels, so it comes with captures.
+This is the step that can change pixels, so it comes with captures. **The first part is done
+(§14). In chapters 3 and 4 the forest's 1.77 ms is 1.31 ms of shading the leaf pixels that show
+(the world's air and grade 0.52, the trees' own lighting 0.79), and a depth pre-pass gives
+nothing. A near tree's leaf cards now read the world's air at their corners: the frame is
+0.23-0.39 ms shorter there (2.56-2.88 ms where it was 2.85-3.28), and what that does to the
+picture was measured in the frame itself (99 % of the trees' pixels within 0.003 of scene-linear
+light, 0.02 at the most; it does not show). Left in the forest: its lighting, its vertices, and
+an exact form of this change, which was built and costs what it wins until the air's slope can
+be read without its colours. The seam of chapters 5 and 6 is not begun.**
 
 **8. The frame of play itself**, only if a bar above 240 is set for orbs. Play is bound by the main
 thread (2.46 ms a callback uncapped in Wolfhour), and 28 % of that is `queue.submit`, once for every
@@ -5192,6 +5200,170 @@ times is a course over time), then `kinds-table.mjs`. The standing frame with th
 `stand-table.mjs runs/<run>` and `stand-clock.mjs runs/<run> runs/<run>-gpu-clock.csv`. The
 audit's build: `git checkout --detach 96002ac88`, the usual build to `builds/ody-audit`, and
 one launch to settle a new profile before its travels.
+
+### Step 7, first part: a near tree's leaves read the world's air at their cards' corners
+
+Read and built on 12-12, the window focused, High, 240 Hz, the canvas 2,117 × 1,287. Every number
+here is a pair read one second after the other in one launch (the section before this one says
+why nothing else can be compared).
+
+**What the forest's time is made of** (`l84` to `l86`, all at 0.24 of the path. Build
+`ody-step25x`, a throwaway: PR 482's tree with variants of the forest's near material behind
+`?expForest=1`. A sixth copy of the probe, `ody-feel30.mjs`, made by `make-feel30.mjs`, has a
+`swap` phase: the map stands, held; the near and the middle chunks wear a variant for a second
+and the real material for the next, four pairs a variant. No console line flagged.) The frame
+was 3.02-3.08 ms:
+
+| The near and middle chunks drawn as | The frame, ms | Less than the real one, ms |
+|---|---|---|
+| Not drawn | 1.31 | 1.77 |
+| Every shown pixel one flat colour (the photograph is still read) | 1.70 | 1.31 |
+| Depth alone, no colour written | 1.70 | 1.31-1.38 |
+| Every pixel of a leaf card discarded (rasterised and read, never lit) | 2.10 | 0.98 |
+| Lit, without the world's air and grade | 2.56 | 0.52 |
+| The crown's own terms as constants (the most they could give) | 2.95 | 0.13 |
+| A depth pre-pass under every chunk (152 draws, 2.9 million triangles) | 3.08 | 0.06 **more** |
+| The air read at the vertices by its two ends | 2.75 | 0.33 |
+
+- **The forest's 1.77 ms is 1.31 ms of shading the leaf pixels that show**, and 0.4-0.46 ms of
+  everything else: the million triangles, the rasterising, the photograph read, the depth.
+- Of the 1.31, **the world's air and grade are 0.52 and the trees' own lighting 0.79**.
+- **A depth pre-pass gives nothing** (0.06 ms more). It costs what the depth alone does
+  (0.39 ms), so it spared 0.33 of the 1.31: a leaf pixel is shaded about 1.35 times, not more.
+  three already sorts the chunks nearest first, by the middle of each chunk's sphere. What is
+  drawn and cannot be seen is not where the forest's time is.
+- The crown's own terms (the sun's way through the crown, the glow against the light) are 0.13 ms
+  at the very most.
+
+**The change.** The world's air over a colour (`applyAerial`: the haze, the valley's mist, the
+mist lying low, the water over a sunk eye) is affine in the colour: every step is a mix toward
+a colour of its own, or a scale. So the air over black and the air over white are the whole of
+it, `air(c) = c × (air(white) - air(black)) + air(black)`. The near material reads those two
+ends in the vertex stage (`forestAir` in `odyssey-forest-material.js`), and a leaf's fragment
+pays a multiply and an add where it paid three fields read and six exponentials. `applyAerial`
+carries a note that it must stay affine in the colour. The forest's `ctx.finish` became
+`ctx.air` and `ctx.grade`.
+
+**What it wins** (`l88-swap-near`, build `ody-step26y`: the change, with the material as it was
+as a variant; four pairs a position):
+
+| Position | The frame as it was, ms | With the change, ms | Less, ms (median; range) |
+|---|---|---|---|
+| 0.20 | 3.02 | 2.82 | 0.23; 0.20 to 0.26 |
+| 0.24 | 3.28 | 2.88 | 0.39; 0.33 to 0.39 |
+| 0.28 | 2.85 | 2.56 | 0.26; 0.26 to 0.52 |
+
+The near chunks alone are 0.26 and 0.13 ms of it at 0.24 and 0.28, the middle chunks 0.13 and
+0.13 (`l90`, `l91`). The level these pairs stand on moves with the card's state, as the section
+before this one found: later launches read the same two materials at 3.3 and 3.2 ms. The
+difference of a pair is what is quoted.
+
+**The error's own picture, and what it found.** A capture of before beside one of after cannot
+be compared pixel by pixel: the standing camera sways, and petals and birds cross. So the
+throwaway builds carry two more variants. `diff` draws a tree's pixel as (the error, 0, 1): the
+red is the largest channel of |the new air - the air at the fragment| × 20, in scene-linear
+light before the grade, and the blue with no green is the mask, in the same picture. `cal`
+draws a flat 0.2 the same way, which stands for an error of 0.01.
+`node tools/session-1211/imgtools/diff-error.mjs <diff.png> <cal.png>` reads the two. It found
+three things, none of which showed in a capture looked at whole:
+
+- **The trunks.** In the first build every vertex of the near material read the air, and the
+  picture came out black (no error) but for the trunks of the stands in the hollows, which
+  were at the measure's ceiling (0.04 and over). A trunk is long between its vertices, and the
+  mist in a hollow's pool thins with height faster than a straight line between two of them.
+  The bark reads the whole air at its fragments as before; it costs under a tick of the GPU's
+  clock (0.03-0.07 ms).
+- **The far trees.** A far tree is one card as tall as the tree. With the air at its four
+  corners, 39 % of the far trees' pixels at 0.24 and 25 % at 0.65 were off by over 0.01, and
+  the frame was 0.00-0.03 ms shorter (`l89-swap-far`). The far material is unchanged.
+- **The lowest cards of the stands in the hollows.** With the bark out of it, what is left is
+  on leaf cards that stand in a pool of mist, and it is small:
+
+| Of the trees' pixels (700,000 to 800,000 of the frame's 3.9 million) | At 0.20 | At 0.24 | At 0.28 |
+|---|---|---|---|
+| 99 % are within | 0.0018 | 0.0016 | 0.0031 |
+| 99.9 % are within | 0.0059 | 0.0071 | 0.011 |
+| The most | 0.018 | 0.021 | 0.022 |
+| Off by over 0.005 | 0.16 % | 0.20 % | 0.50 % |
+| Off by over 0.01 | 0.014 % | 0.04 % | 0.13 % |
+
+  The measure's own floor is 0.001 at 99 % and 0.002 at 99.9 % (what the exact forms below
+  read). By the calibration's own level, on a pixel of 0.1 an error of 0.003 is two levels of
+  the display's 256 and 0.01 is six, and 0.01 is passed on a tenth of a percent of the trees'
+  pixels at the most. The near chunks carry almost none of it (99.99 % within 0.004): it is on
+  the middle chunks, which stand farther off, where the low mist weighs more (`l90`, `l91`).
+  Old beside new at three times the size, on the stands the picture marks, shows nothing
+  (`runs/l88-swap-near`, `swap-0.28-old.png` and `-real.png`).
+
+**Two exact forms, built and not taken.** Both are kept as patches beside the tools
+(`tools/session-1211/forest-air-pool-exception.diff`, `forest-air-apart.diff`, on commit
+`90d94aa54`).
+
+- *A tree that stands in a pool keeps the air of its own fragments* (the pool's depth read at
+  the tree's foot; build `ody-step26z`, `l92`). The error falls to the floor, and **the frame
+  is 0.06-0.13 ms longer than before the change**: nearly every tree in these views stands in
+  a pool, so nearly every leaf pays the whole air again and the two readings a vertex on top.
+  That is also what the vertices' two readings cost: about 0.1 ms.
+- *The mist's weight alone made at the fragment* (build `ody-step26w`, `l93`). The air is as
+  affine in the low mist's weight as in the colour: `air(c) = mix(calm(c), misted(c), weight)`,
+  the air without that mist and the air with all of it. Both turn slowly, a card reads the two
+  ends of each at its corners with what the weight is made of that turns slowly (the mist's
+  plate, the layer's density along the ray, the wisps), and the fragment makes the weight of
+  that with one exponential. Exact to the floor (99.9 % within 0.002), and it wins 0.00, 0.13
+  and 0.07 ms where the form that was taken wins 0.23, 0.39 and 0.26: four readings of the air
+  a vertex where that makes two, and the weight at every fragment.
+
+What would make the exact form cheap is a reading of the air's slope without its colours (the
+slope is made of the weights alone: `air(white) - air(black)` pays for every colour twice to
+get it), so that a vertex pays for the colours once an end. That is a change to `applyAerial`
+itself, which every surface of the world wears, and it was not begun here.
+
+**The look on the three surfaces.** The world's weather runs on the wall clock (the mist in
+the hollows gathers and lifts with periods of 101 and 233 s from the time of day), so two
+launches minutes apart have different mist on the ground and on the trees alike, and a capture
+of one build cannot be laid over a capture of another: the meadow, which this change does not
+touch, differs by up to ten levels between the two builds' captures at 0.28. What captures of
+two launches can say is that the forest is drawn right and stands in the world's air, and it
+does (`l94`: the build before, `ody-step24b`, and the change, `ody-step26a`, at 0.20, 0.24
+and 0.28 on WebGPU on High, on the WebGL2 backend on High and on the lowest tier, by
+`queue-b1-a50.sh`; eighteen captures, no console line flagged, the sky and the peak equal to a
+tenth of a level). What the change does to a picture is measured inside one frame, by the
+error's picture, and that was taken on the other two surfaces too (`l95-swap-webgl`,
+`l96-swap-minimal`; at 0.24 and at 0.28):
+
+| | WebGPU, High | The WebGL2 backend, High | The lowest tier |
+|---|---|---|---|
+| The frame is shorter by, ms | 0.39 and 0.26 | 0.20 and 0.16 | 0.00 and 0.00 |
+| 99 % of the trees' pixels are within | 0.0016 and 0.0031 | 0.0011 and 0.0026 | 0.0012 and 0.0018 |
+| 99.9 % are within | 0.0071 and 0.011 | 0.0036 and 0.0099 | 0.0047 and 0.0040 |
+| The most | 0.021 and 0.022 | 0.021 and 0.022 | 0.011 and 0.007 |
+
+On the lowest tier the frame is 0.66 and 0.59 ms and the near trees 0.07 ms of it: there is
+nothing there to win, and nothing is lost.
+
+**Checks.** The forest's own tests, 23 with two new ones: a near tree's built shader, WGSL and
+GLSL, asks for the air twice in the vertex stage and once in the fragment stage, on the bark's
+side of the branch, and a far tree's asks for it in the fragment stage alone. The whole suite
+(30,707 tests), the type check, the boundaries, the lint ratchet at its baseline of 409, the
+boot closure on a production build, and the IP gate.
+
+**What is left in the forest's 1.77 ms.** The trees' own lighting, 0.79 ms at every leaf pixel
+that shows, of which the crown's terms are 0.13 at most; the vertices (the million triangles
+were 0.4 ms before they read the air, and the two readings are about 0.1); and the third of a
+shading more that a pixel pays for the cards that lie over each other.
+
+**To read it again:** `bash tools/session-1211/queue-b1-a49.sh <run> <build, e.g. 26y>
+<profile> 0.20,0.24,0.28 --swapNames=old,diff,cal --swapShots=1 --query=expForest=1` (three
+minutes), then `node tools/session-1211/swap-table.mjs runs/<run>` for the pairs and
+`diff-error.mjs` on the run's `swap-<position>-diff.png` and `-cal.png`. `--swapMeshes=` names
+the meshes that wear the variant (`odyssey-world-forest-hero`, `-mid`, `-far`) and
+`--swapObject=` the object on `window` that holds the variants. The throwaway builds are the
+product's tree with one script run over it and are never committed:
+`tools/session-1211/exp-forest-26y.mjs` (the old material, the error and its calibration, the
+far trees at their corners), `exp-forest-26z.mjs` and `-26w.mjs` (the same over the two exact
+forms' patches), and for the first table `exp-forest-25x.diff`. The pictures on the three
+surfaces: `bash
+tools/session-1211/queue-b1-a50.sh <prefix> <build> <profile> 0.2,0.24,0.28`.
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 
