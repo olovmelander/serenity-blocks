@@ -730,8 +730,10 @@ what "the orbs' wall texture" was (0.035 s in an idle gap of the load; whether i
 capture of the first portal). The icons' array is sent to the GPU twice, as dark glass and
 then as icons. (The kept copy's read, 0.035 s of the page's thread, was tried
 in a worker and gives nothing: it falls where the page waits for the renderer's device.)
-Before step 7: the frame times of steps 1 to 5 were read unfocused too and are to be read
-again.**
+Before step 7: the frame times of steps 1 to 5 were read unfocused too. The travel and the
+map's GPU time along the path were read again focused on 12-12 (§14: the same two stretches
+are over 2.5 ms, at 2.6-3.0 ms, with nothing added since the audit, and the travel has no gap
+over 20 ms); the orbs' entries and returns are still to be read again.**
 
 **7. The map's heaviest ground, to 400 fps' worth on High.** Two stretches are over 2.5 ms a frame and
 they are of different kinds (§8). Chapters 3 and 4 (0.16-0.34 of the path, 2.2-2.8 ms) draw 1.8
@@ -4938,6 +4940,81 @@ prefix> 22b 24a 0 5 "0xF 4" "0x55 4"` (confined), `queue-b1-a44.sh <prefix> <tha
 prefix> 22b 24a` (the close-ups and a profile); `prof-top.mjs <cpuprofile> --from=<ms>
 --to=<ms>` over the compiles, `prof-when.mjs <cpuprofile> _copyBufferToTexture` for the
 uploads.
+### Before step 7: the map's travel and its GPU time, read again with the window focused
+
+On 12-12, at the panel's rate on High (pixel ratio 1.25), the game's window focused: the
+40-second travel of the whole path with the map's passes timed by timestamp query
+(`?odysseyGpuProfile=1`). Tonight's build (`ody-step24b`, the eleventh part's tree) four times
+(`queue-b1-a45.sh l72 24b p-l68-24a-c1`, which also travels once without the queries; and
+round `l73`), and the audit's own commit (`96002ac88`, built again as `ody-audit`) twice, in
+turn with it (`l73-gpu-audit-1`, `l73-gpu-24b-1`, `l73-gpu-audit-2`, `l73-gpu-24b-2`). No
+console line was flagged.
+
+**Why.** §8's table is what step 7 starts from, and it was read on 12-09 with the bench's
+window unfocused. Read focused tonight, chapters 3 and 4 came out 0.2-0.3 ms above it, which
+could have been the window, the day, or something steps 1 to 6 added. The audit's build, run
+in turn, says which.
+
+GPU ms a frame, the median of each 0.04 of the path:
+
+| Path | The audit's record (12-09, unfocused) | The audit's build today: p50 of two runs | worst p95 | Tonight's build: p50 of four runs | worst p95 |
+|---:|---:|---:|---:|---:|---:|
+| 0.00 | 0.52 | 0.59 | 0.72 | 0.52 | 0.66 |
+| 0.04 | 0.66 | 0.92-0.95 | 1.38 | 0.66-1.02 | 1.38 |
+| 0.08 | 0.88 | 0.59 | 1.11 | 0.59-0.92 | 1.44 |
+| 0.12 | 1.54 | 1.67-1.70 | 3.21 | 1.54-1.57 | 3.15 |
+| 0.16 | 2.16 | 2.49 | 2.62 | 2.10-2.16 | 2.62 |
+| 0.20 | 2.62 | 2.92-2.98 | 3.34 | 2.82-2.88 | 3.34 |
+| 0.24 | 2.79 | 3.01-3.05 | 3.47 | 2.98-3.01 | 3.41 |
+| 0.28 | 2.42 | 2.75 | 2.95 | 2.62-2.69 | 2.82 |
+| 0.32 | 2.23 | 2.23 | 3.01 | 2.16-2.20 | 3.08 |
+| 0.36 | 1.05 | 1.08-1.11 | 1.31 | 1.05-1.08 | 1.25 |
+| 0.40 | 1.05 | 1.05-1.11 | 1.44 | 1.05-1.11 | 1.25 |
+| 0.44 | 1.08 | 1.11 | 1.31 | 1.08-1.11 | 1.25 |
+| 0.48 | 1.34 | 1.41 | 1.64 | 1.34-1.38 | 1.57 |
+| 0.52 | 1.57 | 1.57 | 1.64 | 1.51-1.57 | 1.64 |
+| 0.56 | 1.47 | 1.51 | 1.64 | 1.47 | 1.64 |
+| 0.60 | 1.57 | 1.61 | 2.75 | 1.54-1.57 | 2.75 |
+| 0.64 | 2.95 | 2.95-3.01 | 3.60 | 2.88-3.01 | 3.47 |
+| 0.68 | 2.62 | 2.75 | 3.80 | 2.62-2.72 | 3.74 |
+| 0.72 | 1.53 | 1.51 | 2.10 | 1.51 | 2.16 |
+| 0.76 | 1.31 | 1.31-1.34 | 1.84 | 1.34 | 1.84 |
+| 0.80 | 0.85 | 0.85 | 0.98 | 0.85 | 0.98 |
+| 0.84 | 0.88 | 0.72-0.75 | 1.64 | 0.69-0.82 | 1.64 |
+| 0.88 | 0.98 | 1.31-1.44 | 1.70 | 1.31-1.44 | 1.77 |
+| 0.92 | 0.87 | 0.85 | 1.31 | 0.85 | 1.31 |
+
+- **Nothing was added.** The audit's build reads 2.92-3.05 ms on 0.20-0.24 of the path today
+  where its record says 2.62-2.79: the difference is the day and the window, not the code. In
+  turn, tonight's build is at or under the audit's build on every stretch but the first rows,
+  which trade places between runs (the first seconds of a travel are not the same twice):
+  0.3-0.4 ms under at 0.16, and up to 0.1 ms on 0.20-0.28 and at 0.68.
+- **Step 7's starting point**, focused: over 2.5 ms on 0.20-0.28 of the path (2.62-3.01 ms)
+  and on 0.64-0.68 (2.62-3.01 ms), the same two stretches as in §8. Half a millisecond, a
+  sixth of the frame's cost there, is what the proposed bar asks of each.
+- 0.88 reads 1.31-1.44 ms in both builds where the record says 0.98: a stretch to look at when
+  the passes are split.
+
+**The travel's frames**, in the same runs:
+
+| | fps | Gaps > 6.3 ms | > 11.4 | > 20 | Worst, ms |
+|---|---|---|---|---|---|
+| The audit's build, two travels (the queries on) | 237.9, 238.0 | 54, 56 | 13, 14 | 6, 4 | 38.3, 34.6 |
+| Tonight's build, three travels (the queries on) | 239.3, 239.2, 239.3 | 37, 38, 40 | 0, 2, 2 | 0, 0, 0 | 11.0, 15.8, 11.8 |
+| Tonight's build, without the queries (`l72-travel`) | 239.6 | 22 | 0 | 0 | 11.3 |
+
+The gaps over 20 ms that the audit's build still has in every travel are gone, and the travel
+without the queries has 0.22 % of its frames late and none over 11.4 ms: inside the bar
+proposed for the map in travel (under 0.5 % late, no gap over 20 ms). It is one travel, the
+first read focused, and not yet a claim about every travel.
+
+**To read it again:** `bash tools/session-1211/queue-b1-a45.sh <prefix> <build> <profile>`,
+then from the bench folder `node tools/ody-path2.mjs --warm=runs/<a travel> --gpu=runs/<gpu
+run> --gpu2=runs/<gpu run>` (it wants a `--warm` run: any travel will do) and `node
+tools/ody-digest.mjs runs/<run>` for the frames. The audit's build: `git checkout --detach
+96002ac88`, the usual build to `builds/ody-audit`, and one launch to settle a new profile
+before its travels.
+
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 
 Read on 12-10 with the 256 MiB cache at work (build `ody-step5c`, profile `p-s9`; runs `y1-*`,
