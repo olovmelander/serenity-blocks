@@ -227,9 +227,10 @@ export class LanternPool {
         }
         const s = clock - r.tr;
         if (s > AIR_LIFE) return out;
-        const up = RISE_SPEED * lagged(s, RISE_LAG);
-        const away = WIND_SPEED * lagged(s, WIND_LAG);
-        const sway = 0.35 * Math.sin(s * 0.7 + r.seed * 9) * smooth(0, 6, s);
+        const up = RISE_SPEED * lagged(s, RISE_LAG) * (0.97 + r.seed * 0.33);
+        const away = WIND_SPEED * lagged(s, WIND_LAG) * (1.06 - r.seed * 0.21);
+        const sway = (0.48 * Math.sin(s * 0.7 + r.seed * 9) + 1.2 * Math.sin(s * 0.19 + r.seed * 16))
+            * smooth(0, 8, s);
         // A twist's lanterns go up turning round where they rose, then the wind takes them.
         const turn = r.spiral * Math.min(s, 9);
         const radius = r.spiral ? 1.4 * smooth(0, 1.5, s) * (1 - smooth(6, 12, s)) : 0;

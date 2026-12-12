@@ -48,12 +48,12 @@ export const BOAT = Object.freeze({
      * How far out its course runs, measured square to the view: near enough to be a boat with
      * people in it and a wake behind it, beyond where most lanterns float.
      */
-    range: Object.freeze([110, 250]),
-    speed: Object.freeze([4.6, 6.6]),
+    range: Object.freeze([95, 164]),
+    speed: Object.freeze([3.85, 5.2]),
     /** After a start (a seek, a rebuild), before the first passage sets out. */
-    firstWait: Object.freeze([30, 80]),
+    firstWait: Object.freeze([23, 45]),
     /** From one passage leaving the picture to the next setting out. */
-    gap: Object.freeze([100, 260]),
+    gap: Object.freeze([118, 195]),
     /** How far past the frame's edge it comes in and goes out. */
     margin: 7,
     /** How far its course may run off square to the view (it comes a little nearer or goes away). */
@@ -65,10 +65,10 @@ export const TONE = Object.freeze({
     sky: 1.0,
     sea: 0.55,
     seaSun: 0.2,
-    against: 0.14,
+    against: 0.29,
     key: 0.85,
     keyAgainst: 0.45,
-    rim: 0.05,
+    rim: 0.18,
 });
 
 /** The mirror under the boat: how much of its light the water gives back, and how it breaks up. */
@@ -88,7 +88,7 @@ export const MIRROR = Object.freeze({
 
 /** The lantern's flame (linear) and how bright it burns at full night. */
 export const LAMP_RGB = Object.freeze([1.0, 0.56, 0.2]);
-export const LAMP_GLOW = 1.1;
+export const LAMP_GLOW = 1.65;
 
 // ── The model ─────────────────────────────────────────────────────────────────────────────
 

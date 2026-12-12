@@ -70,8 +70,9 @@ import { WAVE_LIFE, WHIRL_LIFE, createSea } from './sunset-sea.js';
 import { LanternPool, MOTE_SECONDS, moteAt } from './sunset-lantern-pool.js';
 import { createGlows, createLanterns } from './sunset-lanterns.js';
 import { createFlock } from './sunset-birds.js';
-import { createBoat, lampForSun } from './sunset-boat.js';
+import { LAMP_RGB, createBoat, lampForSun } from './sunset-boat.js';
 import { createIslands } from './sunset-islands.js';
+import { createTides } from './sunset-tides.js';
 import { createMeteors } from './sunset-meteors.js';
 import {
     NowAndThen, skyAt, skyDrift, skyPhaseOf,
@@ -81,11 +82,13 @@ import { flashScale } from '../../utils/photosensitivity.js';
 export { REST_RIG, fovForAspect };
 
 /** The parts a capture can show alone. */
-export const SUNSET_PARTS = Object.freeze(['sky', 'sea', 'islands', 'lanterns', 'glows', 'birds', 'boat', 'meteors']);
+export const SUNSET_PARTS = Object.freeze([
+    'sky', 'sea', 'islands', 'lanterns', 'glows', 'birds', 'boat', 'meteors', 'tides',
+]);
 
 /** The sun's and the moon's angular radius (degrees): larger than life, as a long lens sees them. */
-export const SUN_RADIUS = 1.45;
-export const MOON_RADIUS = 1.2;
+export const SUN_RADIUS = 2.08;
+export const MOON_RADIUS = 1.68;
 
 /** Seconds a ring stays on the water. */
 const RING_LIFE = 7;
@@ -131,7 +134,7 @@ const DROP_LIFE = 1.15;
  * along the shore from where the sun sets (seconds), and the wind that carries them (m/s).
  */
 export const RELEASE = Object.freeze({
-    life: 15, range: Object.freeze([230, 700]), rise: Object.freeze([5.5, 10.5]), ripple: 3.0, wind: 3.2,
+    life: 15, range: Object.freeze([145, 570]), rise: Object.freeze([7.5, 14.5]), ripple: 1.8, wind: 3.2,
 });
 /**
  * The night's fishing boats far out, their lamps over the side: [the gate each keeps its place
@@ -142,11 +145,11 @@ export const NIGHT_BOATS = Object.freeze([
     ['rise', -9, 3900], ['rise', 8, 3000], ['rise', 15, 4800],
 ].map((row) => Object.freeze(row)));
 /** How large a lantern is drawn against the model's own size. */
-export const LANTERN_SIZE = 1.18;
+export const LANTERN_SIZE = 1.2;
 /** Room among the soft lights for the lamps under the islands. */
 const ISLAND_LAMPS = 24;
 /** The boat's wake: puffs of spray trailing astern. */
-const WAKE_PUFFS = 9;
+const WAKE_PUFFS = 16;
 /** A shower (the crown, by night): how many fall, and over how long. */
 const SHOWER = Object.freeze({ count: 13, seconds: 2.6 });
 /** The trail a light leaves in flight: points, and seconds between them. */
@@ -254,6 +257,8 @@ export class SunsetWorld {
             /** 0: the sun lights the clouds; 1: the moon does. */
             moonKey: uniform(0),
             stars: uniform(0),
+            // Tide of colour across the cirrus, distinct from both the day and the weather.
+            rose: uniform(0),
             /** How far the night sky has turned round its pole with the hours (radians). */
             starTurn: uniform(0),
             cover: uniform(0.5),
@@ -361,6 +366,8 @@ export class SunsetWorld {
             flockSize: 0,
             pitch: null,
             locks: 0,
+            idle: 1,
+            lastLock: -100,
             clears: 0,
             lifted: 0,
             flocks: 0,
@@ -408,7 +415,9 @@ export class SunsetWorld {
             /** Every flame afloat leaps (a new level). */
             lampKick: new Swell({ release: 1.3, ceiling: 1, knee: 0.7 }),
             /** Lightning inside a far tower. */
-            bolt: new Swell({ release: 0.16, ceiling: 1.4, knee: 1 }),
+            bolt: new Swell({
+                attack: 0.1, release: 0.38, ceiling: 1.4, knee: 1,
+            }),
         };
         /**
          * How hot play runs (shared/gameplay-surge.js), sampled once a frame on the world's clock:
@@ -429,6 +438,8 @@ export class SunsetWorld {
         this.sunScreen = { x: 0.25, y: 0.5, visible: 0 };
         this._point = { x: 0.5, y: 0.5 };
         this._landing = { x: 0.5, y: 0.9 };
+        this._candidate = { x: 0, y: 0 };
+        this._occupied = new Float32Array(this.tier.lanterns * 2);
         this._leave = { x: 0.5, y: 0.5 };
         this._lantern = {};
         this._mote = { x: 0, y: 0, z: 0 };
@@ -461,13 +472,14 @@ export class SunsetWorld {
             skyline: this.parts.islands.skyline,
         });
         this.parts.lanterns = createLanterns({ capacity: tier.lanterns, U });
-        // (One more for the boat's lantern; the far shore's lanterns, two lettings-go deep; the
+        // (One more for the boat's lantern, all three releases from the far shore, the
         // night's fishing boats, a lamp and the haze it lights each.)
-        const glowCapacity = tier.lanterns + tier.motes * MOTE_TRAIL + tier.drops + 1 + tier.release * 2
-            + NIGHT_BOATS.length * 2 + WAKE_PUFFS + 1 + ISLAND_LAMPS;
+        const glowCapacity = tier.lanterns + tier.motes * MOTE_TRAIL + tier.drops + 1
+            + tier.release * this.releases.length + NIGHT_BOATS.length * 2 + WAKE_PUFFS + 1 + ISLAND_LAMPS;
         this.parts.glows = createGlows({ capacity: glowCapacity, U });
         this.parts.birds = createFlock({ count: tier.birds, U, seed: this.seed });
         this.parts.boat = createBoat({ U, seed: this.seed, seaRings: tier.seaRings });
+        this.parts.tides = createTides(tier, this.seed);
         this.parts.meteors = createMeteors({ capacity: tier.meteors, U });
         Object.values(this.parts).forEach((part) => this.group.add(part.mesh));
         this.scene.add(this.group);
@@ -564,6 +576,8 @@ export class SunsetWorld {
         s.level = 1;
         s.flockSize = 0;
         s.locks = 0;
+        s.idle = 1;
+        s.lastLock = -100;
         s.clears = 0;
         s.lifted = 0;
         s.flocks = 0;
@@ -580,6 +594,7 @@ export class SunsetWorld {
         });
         this.parts.birds?.reset();
         this.parts.meteors?.reset();
+        this.parts.tides?.reset();
     }
 
     // ── camera ──────────────────────────────────────────────────────────────────
@@ -721,15 +736,15 @@ export class SunsetWorld {
         for (let i = 0; i < n; i += 1) {
             const k = this.dropCursor * 10;
             this.dropCursor = (this.dropCursor + 1) % cap;
-            const a = this.rand() * Math.PI * 2;
+            const a = (i + this.rand() * 0.6) * 2.4;
             // A crown thrown outward, and a jet straight up from its middle.
-            const jet = i < n * 0.24;
-            const out = jet ? this.rand() * 0.22 : 0.5 + this.rand() * 1.3;
+            const jet = i < n * 0.19;
+            const out = jet ? this.rand() * 0.22 : 1.65 + this.rand() * 1.85;
             this.drops[k] = x;
             this.drops[k + 1] = 0.05;
             this.drops[k + 2] = z;
             this.drops[k + 3] = Math.cos(a) * out;
-            this.drops[k + 4] = jet ? 3.0 + this.rand() * 2.4 : 1.4 + this.rand() * 1.9;
+            this.drops[k + 4] = jet ? 3.65 + this.rand() * 1.75 : 2.15 + this.rand() * 2.05;
             this.drops[k + 5] = Math.sin(a) * out;
             this.drops[k + 6] = at + this.rand() * 0.05;
             this.drops[k + 7] = lerp(rgb[0], 1, 0.35);
@@ -761,11 +776,47 @@ export class SunsetWorld {
 
     // ── events ──────────────────────────────────────────────────────────────────
 
+    /** Prefer the piece's column, searching just its side of the card if the water
+     * is already occupied. Project at touchdown so two quick locks also separate. */
+    placeLantern(layout, card, u, row) {
+        const at = this.clock + MOTE_SECONDS;
+        const places = this._occupied;
+        let n = 0;
+        for (const r of this.pool.records) {
+            if (!r.alive || r.tr <= at) continue;
+            const p = this.pool.waterPoint(r, at, this._lantern);
+            tmpV.set(p.x, p.y, p.z).project(this.camera);
+            places[n++] = 0.5 + tmpV.x * 0.5;
+            places[n++] = 0.5 - tmpV.y * 0.5;
+        }
+        let best = -1;
+        const point = this._candidate;
+        for (let i = 0; i < 7; i += 1) {
+            const offset = Math.ceil(i / 2) * (i % 2 ? 0.1 : -0.1);
+            const col = u < 0.5 ? Math.max(0, Math.min(0.49, u + offset)) : Math.min(1, Math.max(0.5, u + offset));
+            const depth = Math.max(0, row - Math.floor(i / 3) * 2);
+            aimLanding(layout, card, this._point, col, depth, this.frame.horizon, this._jitter, point);
+            let room = 0.078 ** 2;
+            for (let j = 0; j < n; j += 2) {
+                const dx = (point.x - places[j]) * this.aspect;
+                const dy = point.y - places[j + 1];
+                room = Math.min(room, dx * dx + dy * dy);
+            }
+            if (room > best) {
+                best = room;
+                this._landing.x = point.x;
+                this._landing.y = point.y;
+            }
+            if (room >= 0.078 ** 2) break;
+        }
+    }
+
     /** A piece locked: { player, rows, u, hardDrop, color, screen }. */
     onLock(c) {
         if (!this.camera) return;
         const s = this.state;
         s.locks += 1;
+        s.lastLock = this.clock;
         const hard = c.hardDrop === true;
         const rgb = pieceLight(c.color, [1, 0.72, 0.36]);
         let landX = 0.25;
@@ -788,7 +839,7 @@ export class SunsetWorld {
                 const card = cardFor(layout, board) || board;
                 this._jitter[0] = this.rand() * 2 - 1;
                 this._jitter[1] = this.rand() * 2 - 1;
-                aimLanding(layout, card, this._point, u, row, this.frame.horizon, this._jitter, this._landing);
+                this.placeLantern(layout, card, u, row);
                 aimLeave(card, this._point, this._landing, this._leave);
                 landX = this._landing.x;
                 landY = this._landing.y;
@@ -804,7 +855,7 @@ export class SunsetWorld {
             hard,
             windAzimuth: this.setAz * DEG,
         });
-        this.addRing(to.x, to.z, record.t0, hard ? 1.7 : 1, rgb, hard ? 1.6 : 1);
+        this.addRing(to.x, to.z, record.t0, hard ? 1.7 : 1, rgb, hard ? 2.35 : 1.1);
         if (hard) {
             this.splash(to.x, to.z, record.t0, Math.round(this.tier.drops / 14), rgb);
             // Set down hard, the water answers twice: a second ring follows the first.
@@ -870,6 +921,16 @@ export class SunsetWorld {
             this.sendRelease(at + 0.45, 1, lifted);
         }
         if (c.perfect) this.crownMoment(at);
+        const { tides } = this.parts;
+        if (!c.perfect) {
+            if (c.twist) tides?.send('twist', at, 2);
+            else if (wave) tides?.send('cascade', at, Math.min(5, 2 + wave));
+            else if (lines === 4) tides?.send('quad', at, 7);
+            else if (lines === 3) tides?.send('triple', at, 3);
+            else if (lines === 2) tides?.send('double', at, 2);
+            else tides?.send('single', at);
+            if (c.b2b) tides?.send('pair', at + 0.32, 2);
+        }
         this.surge.clear(c, at);
     }
 
@@ -888,6 +949,7 @@ export class SunsetWorld {
      * held on, and the whole flock comes.
      */
     crownMoment(at) {
+        this.parts.tides?.send('lotus', at, 24);
         const lifted = this._lifted;
         lifted.length = 0;
         this.state.lifted += this.pool.lift(at, this.pool.capacity, { gap: 0.12, out: lifted });
@@ -924,6 +986,7 @@ export class SunsetWorld {
         this.whirl(lifted, at, 0.8);
         this.fx.flare.hit(0.2, at);
         this.fx.glint.hit(0.3, at);
+        this.parts.tides?.send('spin', at, 2);
         this.surge.spin(at);
     }
 
@@ -960,7 +1023,7 @@ export class SunsetWorld {
             const k = i * 8;
             rows[k] = Math.sin(az * DEG) * range;
             rows[k + 1] = -Math.cos(az * DEG) * range;
-            rows[k + 2] = 0.2 + (Math.abs(az - this.setAz) / (2 * half)) * RELEASE.ripple + rand() * 1.3;
+            rows[k + 2] = 0.16 + (Math.abs(az - this.setAz) / (2 * half)) * RELEASE.ripple + rand() * 2.5;
             rows[k + 3] = lerp(RELEASE.rise[0], RELEASE.rise[1], rand());
             const own = lifted?.length && rand() < 0.3 ? lifted[Math.floor(rand() * lifted.length)].rgb : null;
             const warm = rand();
@@ -1021,6 +1084,8 @@ export class SunsetWorld {
         const s = this.state;
         const next = Math.max(0, combo | 0);
         if (next > s.combo && next >= 3) this.sendFlock(birdsForCombo(next, this.parts.birds?.count ?? 0));
+        if (next >= 3 && next > s.combo) this.parts.tides?.send('chain', this.clock, Math.min(4, next - 1));
+        if (next === 0 && s.combo >= 3) this.parts.tides?.send('break', this.clock, 2);
         s.combo = next;
     }
 
@@ -1067,6 +1132,7 @@ export class SunsetWorld {
             this.restoreDay((next - 1) * LEVEL_SECONDS);
         } else if (next > s.level) {
             this.surge.levelUp(this.clock);
+            this.parts.tides?.send('level', this.clock);
             // The day's turn shows first on the horizon, lit from end to end, and every flame
             // afloat leaps.
             this.fx.dawn.hit(1, this.clock);
@@ -1132,6 +1198,8 @@ export class SunsetWorld {
         }
         // The weather's hand on the hour.
         const sky = skyAt(this.weatherPin ?? skyDrift(this.clock), this.sky);
+        U.rose.value = 0.5 + 0.3 * Math.sin(this.clock * 0.039 + 0.7)
+            + 0.2 * Math.sin(this.clock * 0.017 + this.wheel() * 0.004);
         U.stars.value = light.stars;
         U.cover.value = clamp01(light.cover + sky.cover);
         U.cirrus.value = sky.cirrus;
@@ -1157,22 +1225,40 @@ export class SunsetWorld {
         // Near the sea a body looks larger than it does high up.
         U.sunSize.value = Math.sin(SUN_RADIUS * DEG) * (1 + 0.1 * (1 - smooth(0, 15, sun.el)));
         // A low sun is a coal seen through a long way of air; a high one is white.
-        U.sunPower.value = lerp(6, 28, smooth(0, 13, sun.el) ** 1.4);
+        U.sunPower.value = lerp(9, 25, smooth(0, 15, sun.el) ** 1.4);
         // The moon, its face turning as it crosses the sky.
         const angle = hourAngle(hour, MOON_LAG);
         const moon = arcAt(angle, MOON_PEAK, this.setAz, this.riseAz, this.moonArc);
+        // Keep the transit in frame. Above the rising arc, bend the apparent orbit toward
+        // the top of the lens. The astronomical height still drives extinction and phase.
+        if (moon.el > 7) {
+            // With a board, let the moon pass over the card, staying out in the
+            // open lane until the last part of the climb.
+            const across = Math.sin(angle * DEG);
+            const board = this.layout?.cards?.length;
+            const lift = board ? smooth(0.39, 0.16, Math.abs(across)) : 0;
+            const pull = smooth(0, 0.39, Math.abs(across)) * (1 - lift) * smooth(7, 17, moon.el);
+            moon.az = lerp(moon.az, across < 0 ? this.riseAz : this.setAz, (board ? 0.83 : 0.64) * pull);
+            // Account for perspective at the wings. At the same height a body
+            // near either edge projects higher up the screen.
+            const top = fovForAspect(this.aspect) * 0.5 + this.frame.pitch - 5.5;
+            const limit = Math.atan(Math.tan(top * DEG) * Math.cos(moon.az * DEG)) / DEG;
+            const headroom = Math.max(5, limit - 7);
+            const apparent = 7 + headroom * Math.tanh((moon.el - 7) / headroom);
+            moon.el = lerp(apparent, moon.el, lift);
+        }
         azElDirection(moon.az, moon.el, U.moon.value);
         this.bodyFrame(U.moon.value, U.moonRight.value, U.moonTop.value);
         U.moonUp.value = smooth(-MOON_RADIUS, MOON_RADIUS, moon.el);
         U.moonSquash.value = discSquash(moon.el);
         U.moonSize.value = Math.sin(MOON_RADIUS * DEG) * (1 + 0.22 * (1 - smooth(0, 18, moon.el)));
-        U.moonPower.value = lerp(0.8, 1.05, smooth(0, 8, moon.el));
+        U.moonPower.value = lerp(0.84, 1.55, smooth(0, 8, moon.el));
         U.moonTilt.value = -0.45 * Math.sin(angle * DEG);
         // Tonight's moon: its phase, and the light a moon of that phase gives the sea and the air
         // (against the gibbous moon the hours are authored for).
         const phase = this.moonPin ?? moonPhaseAt(this.wheel());
         this.moonPhase = phase;
-        U.moonPhase.value.set(Math.sin(phase * DEG), Math.cos(phase * DEG), lerp(0.018, 0.07, smooth(60, 125, phase)));
+        U.moonPhase.value.set(Math.sin(phase * DEG), Math.cos(phase * DEG), lerp(0.033, 0.085, smooth(60, 125, phase)));
         const share = moonLit(phase) / moonLit(MOON_PHASE);
         for (let i = 0; i < MOON_LIGHT_ROWS.length; i += 1) this.lightRows[MOON_LIGHT_ROWS[i]].multiplyScalar(share);
 
@@ -1296,17 +1382,17 @@ export class SunsetWorld {
         U.pulseRight.value.copy(s.haloMoon ? U.moonRight.value : U.sunRight.value);
         U.haloMoon.value = s.haloMoon ? 1 : 0;
         U.pillar.value = softCeiling(fx.pillar.valueAt(now) + 0.2 * fever, 0.8, 1.2);
-        U.rayBurst.value = fx.rays.valueAt(now);
+        U.rayBurst.value = fx.rays.valueAt(now) * flashScale();
         // The horizon lit from end to end: a new level's turn in the hour's brightest light, and
         // the far shore's lanterns in candle gold.
         const dawn = fx.dawn.valueAt(now) * 0.42;
-        const shore = fx.release.valueAt(now) * 0.13;
+        const shore = fx.release.valueAt(now) * 0.085;
         const rim = this.light.cloudRim;
         U.horizonGlow.value.set(rim[0] * dawn + shore, rim[1] * dawn + 0.55 * shore, rim[2] * dawn + 0.2 * shore, 1);
         this.runAmbient(now);
         // The cloud deck drifts in toward the sun, faster as play heats: the evening wind rises.
         const still = this.reducedMotion ? 0.25 : 1;
-        this.driftClock += dt * (1 + still * (0.8 * level + 1.4 * fever));
+        this.driftClock += dt * still * (1 + 0.8 * level + 1.4 * fever);
         U.drift.value.set(-this.driftClock * 0.0011, this.driftClock * 0.00023);
         U.cloudClock.value = this.driftClock;
         // The lanterns burn brighter with the heat (a lock's hit kicks the ones afloat), and the
@@ -1316,9 +1402,11 @@ export class SunsetWorld {
 
         // The boat first: its lantern joins the glows and the lamps the sea mirrors.
         this.parts.boat?.update(this.clock, { halfView: this.halfView(), night: lampForSun(this.sunArc.el) });
+        s.idle = clamp01(s.idle + (now - s.lastLock > 12 ? 0.18 : -0.75) * dt);
         this.updateLanterns(camera);
         this.parts.birds.update(this.clock, this.halfView());
         this.parts.meteors?.update(this.clock);
+        this.parts.tides?.update(this);
         U.counts.value.set(this.ringCount, this.waveCount, this._lampCount ?? 0, 0);
 
         if (camera) {
@@ -1350,12 +1438,10 @@ export class SunsetWorld {
         const bolt = ambient.bolt.due(now);
         // (Not under reduced motion: a flicker is the one thing here that is not slow.)
         if (bolt >= 0 && this.sky.towers > 0.35 && dim > 0.2 && !this.reducedMotion) {
-            // A flicker of two or three flashes inside one head, somewhere along the horizon.
+            // One distant stroke with a soft decay.
             const half = this.halfView();
             this.boltBearing = ((ambient.bolt.roll * 2 - 1) * half) * DEG;
             this.fx.bolt.hit(1, now);
-            this.fx.bolt.hit(0.6, now + 0.1);
-            if (ambient.bolt.roll > 0.4) this.fx.bolt.hit(0.9, now + 0.24);
         }
         this.U.bolt.value.set(this.boltBearing, this.fx.bolt.valueAt(now) * dim * this.sky.towers * flashScale());
         const gulls = ambient.gulls.due(now);
@@ -1417,7 +1503,7 @@ export class SunsetWorld {
             // hour lets a flame show: round a paper lantern in full sun a glow is the least
             // believable thing in the picture.
             const fy = st.y + 0.26 * size;
-            const halo = glow * 0.36 * shown;
+            const halo = glow * (air ? 0.52 : 0.33) * shown;
             const reach = (air ? 0.62 : 0.5) * LANTERN_SIZE;
             glows.push(st.x, fy, st.z, reach, r.rgb[0] * halo, r.rgb[1] * halo, r.rgb[2] * halo);
             const dx = st.x - eye.x;
@@ -1428,12 +1514,36 @@ export class SunsetWorld {
                 x: st.x, y: fy, z: st.z, glow: glow * shown, rgb: r.rgb, score,
             });
         }
+        // A handful of distant paper lights travel even in meditation. They fade
+        // on play and only ever use spare capacity after all player lights are seated.
+        const idle = smooth(0, 1, this.state.idle) * smooth(0.45, 0.78, shown);
+        if (idle > 0) {
+            for (let i = 0; i < 5; i += 1) {
+                const s = ((this.driftClock + i * 15.2) % 76) / 76;
+                const presence = smooth(0, 0.14, s) * smooth(0.78, 0.56, s) * idle;
+                if (presence <= 0) continue;
+                const az = ((i % 2 ? this.setAz : this.riseAz) + 10 * Math.sin(i * 5 + s * 3)) * DEG;
+                const d = 48 + 14 * i + 56 * s;
+                const y = 0.65 + s * s * 82;
+                lanterns.push(
+                    Math.sin(az) * d,
+                    y,
+                    -Math.cos(az) * d,
+                    Math.sin(s * 14) * 0.06,
+                    Math.cos(s * 17) * 0.07,
+                    1.65 * presence,
+                    LAMP_RGB,
+                    1.65 * presence,
+                    i * 0.17,
+                );
+            }
+        }
         // The boat's lantern, lit from dusk: a small warm light far out, and its road on the sea.
         const boatLamp = this.parts.boat?.lampLight();
         if (boatLamp) {
             const { rgb } = boatLamp;
             const g = boatLamp.glow;
-            glows.push(boatLamp.x, boatLamp.y, boatLamp.z, 0.45, rgb[0] * g, rgb[1] * g, rgb[2] * g);
+            glows.push(boatLamp.x, boatLamp.y, boatLamp.z, 0.8, rgb[0] * g, rgb[1] * g, rgb[2] * g);
             const far = Math.hypot(boatLamp.x - eye.x, boatLamp.z - eye.z);
             lamps.push({
                 x: boatLamp.x, y: boatLamp.y, z: boatLamp.z, glow: g * 2.2, rgb, score: g / (1 + far * 0.03),
@@ -1450,17 +1560,17 @@ export class SunsetWorld {
             const fg = (L.ambient[1] * 0.5 + L.cloudLit[1] * lit) * wake.run;
             const fb = (L.ambient[2] * 0.5 + L.cloudLit[2] * lit) * wake.run;
             for (let i = 0; i < WAKE_PUFFS; i += 1) {
-                const back = wake.stern + 0.6 + i * 2.1;
+                const back = wake.stern + 0.35 + i * (0.65 + i * 0.06);
                 const fade = (1 - i / WAKE_PUFFS) ** 1.4;
-                const wob = Math.sin(clock * 2.3 + i * 1.7) * 0.12 * i * 0.3;
+                const wob = Math.sin(clock * 2.3 + i * 1.7) * 0.06 * i + (i % 2 ? 1 : -1) * i * 0.16;
                 glows.push(
                     wake.x - wake.hx * back + wake.hz * wob,
-                    wake.y + 0.16,
+                    wake.y + 0.14 + 0.14 * Math.sin(clock * 4 - i) * fade,
                     wake.z - wake.hz * back - wake.hx * wob,
-                    0.42 + i * 0.05,
-                    fr * fade,
-                    fg * fade,
-                    fb * fade,
+                    0.48 + i * 0.05,
+                    fr * fade * 1.2,
+                    (fg + 0.34 * L.stars) * fade,
+                    (fb + 0.68 * L.stars) * fade,
                     1,
                 );
             }
@@ -1481,10 +1591,10 @@ export class SunsetWorld {
                 this.drops[k] + this.drops[k + 3] * age,
                 y,
                 this.drops[k + 2] + this.drops[k + 5] * age,
-                0.045,
-                this.drops[k + 7] * 3.2 * fade,
-                this.drops[k + 8] * 3.2 * fade,
-                this.drops[k + 9] * 3.2 * fade,
+                0.037 + (i % 5) * 0.006,
+                this.drops[k + 7] * 4.2 * fade,
+                this.drops[k + 8] * 4.2 * fade,
+                this.drops[k + 9] * 4.2 * fade,
                 1,
             );
         }
@@ -1501,11 +1611,11 @@ export class SunsetWorld {
                 const k = i * 8;
                 const s = since - rows[k + 2];
                 if (s < 0 || s > RELEASE.life) continue;
-                const up = rows[k + 3] * (s - 1.4 * (1 - Math.exp(-s / 1.4)));
+                const up = rows[k + 3] * (s - 0.52 * (1 - Math.exp(-s / 0.52)));
                 const away = RELEASE.wind * (s - 5 * (1 - Math.exp(-s / 5)));
                 const sway = Math.sin(s * 0.6 + rows[k + 7]) * 1.5;
                 const fade = smooth(0, 0.9, s) * (1 - smooth(RELEASE.life - 5.5, RELEASE.life, s));
-                const g = 2.3 * fade * (0.86 + 0.14 * Math.sin(clock * 7.3 + rows[k + 7] * 5));
+                const g = 1.95 * fade * (0.86 + 0.14 * Math.sin(clock * 7.3 + rows[k + 7] * 5));
                 glows.push(
                     rows[k] + windX * away - windZ * sway,
                     1.2 + up,
@@ -1568,7 +1678,7 @@ export class SunsetWorld {
             sunX: this.sunScreen.x,
             sunY: this.sunScreen.y,
             // The light stands in the air as the sky burns.
-            shafts: this.sunScreen.visible * (0.42 + fire * 0.4 + fever * 0.15),
+            shafts: this.sunScreen.visible * (0.38 + fire * 0.18 + fever * 0.12),
             // Copies: the hour's arrays are rewritten every frame.
             shaftTint: [L.shaft[0], L.shaft[1], L.shaft[2]],
             gradeShadow: [L.gradeShadow[0], L.gradeShadow[1], L.gradeShadow[2]],

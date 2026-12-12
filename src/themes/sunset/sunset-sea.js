@@ -191,6 +191,10 @@ export function createSea({
             return exp(dot(off, off).mul(-1.1)).mul(flash);
         };
         const glitter = sparks(5.0, 0.0).add(sparks(8.5, 37.0)).toVar();
+        // Wind streaks in angular space keep a little life right out to the horizon.
+        // This one flow breaks up both the distant reflections and the travelling waves.
+        const swirl = texture(seaNoise, vec2(bearing.mul(0.76), dip.mul(5.6).sub(t.mul(0.018)))
+            .add(slope.mul(0.035))).ba.sub(0.5).toVar();
 
         // Rings where lanterns were set down: a few crests running out, in the lantern's colour.
         // By night the water they stir answers with a cold light of its own (a glow, not sparks).
@@ -235,12 +239,13 @@ export function createSea({
             // The front, and the faint light it leaves behind it for a moment.
             const run = min(age, WAVE_LIFE);
             const reach = exp(run.mul(1.25)).sub(1.0).mul(5.0).add(run.mul(3.0));
-            const width = reach.mul(0.17).add(0.7);
-            const x = d.sub(reach).div(width).toVar();
+            const width = reach.mul(0.105).add(0.5);
+            const x = d.sub(reach).div(width).add(swirl.y.mul(1.3)).toVar();
             const alive = smoothstep(0.0, 0.12, age).mul(float(1.0).sub(smoothstep(WAVE_LIFE * 0.62, WAVE_LIFE, age)));
             const front = exp(min(x.mul(x), 30.0).negate());
             const wake = exp(max(x.negate(), 0.0).mul(-0.45)).mul(step(x, 0.0)).mul(0.12);
-            const ring = front.add(wake).mul(alive);
+            const lip = exp(min(x.add(1.5).pow2().mul(6.0), 30.0).negate()).mul(0.42);
+            const ring = front.add(wake).add(lip).mul(alive);
             // The whirl: three arms winding in, turning.
             const around = atan(offset.y, offset.x);
             const wound = around.mul(3.0).sub(log(d.add(0.6)).mul(5.5)).add(age.mul(b.w.mul(4.6)));
@@ -279,7 +284,7 @@ export function createSea({
             cirrus: tier.cirrus && tier.mirror > 0,
             bars: tier.mirror > 0,
             discs: false,
-            stars: true,
+            stars: tier.mirror > 0,
             milky: false,
             towers: tier.towers && tier.mirror > 1,
         }).toVar();
@@ -290,8 +295,11 @@ export function createSea({
         // between, instead of the sky. The ripples that tip the ray tear its edge and draw it out
         // toward the eye, as they do the sun's road.
         if (skyline) {
-            const rise = R.y.div(max(length(R.xz), 1e-3));
-            const bearingR = atan(R.x, R.z.negate());
+            // The broad roughness lift belongs to the sky. A low shore would disappear
+            // under it. Distort its silhouette around the level mirror with the local chop.
+            const rise = max(0.0, dip.add(clamp(R0.y.sub(V.y), -0.15, 0.15).mul(0.25))
+                .add(swirl.y.mul(0.05))).toVar();
+            const bearingR = bearing.add(swirl.x.mul(0.032)).add(slope.x.mul(0.074)).toVar();
             const halfSpan = skyline.half * (Math.PI / 180);
             // Darkest at the island's foot and thinning toward its mirrored top: on water that
             // is never still an image is drawn out and loses itself as it nears the eye. (Cut
@@ -300,16 +308,16 @@ export function createSea({
                 const u = bearingR.sub(gate).div(halfSpan).mul(0.5).add(0.5);
                 const s = texture(skyline.texture, vec2(clamp(u, 0.0, 1.0), v));
                 const top = max(s.r.mul(skyline.tanMax), 1e-4);
-                const under = clamp(float(1.0).sub(rise.div(top)), 0.0, 1.0);
-                return vec2(under.mul(under.sqrt()).mul(s.b).mul(step(0.0, u)).mul(step(u, 1.0)), s.g);
+                const under = smoothstep(0.0, 1.32, rise.div(top)).oneMinus();
+                return vec2(under.mul(s.b).mul(step(0.0, u)).mul(step(u, 1.0)), s.g);
             };
             const setLand = land(U.gates.x, 0.25).toVar();
             const riseLand = land(U.gates.y, 0.75).toVar();
             const onLand = max(setLand.x, riseLand.x);
             const away = mix(setLand.y, riseLand.y, step(setLand.x, riseLand.x)).mul(skyline.far);
-            const shade = U.light.ambient.mul(0.11).add(U.light.cloudShade.mul(0.07));
+            const shade = U.light.ambient.mul(vec3(0.065, 0.11, 0.13));
             // (The air takes an island half as fast as it takes the sea: sunset-islands.js.)
-            const aired = mix(shade, horizonHaze(R, U), float(1.0).sub(exp(away.div(U.hazeReach.mul(2.0)).negate())));
+            const aired = mix(shade, U.light.haze, float(1.0).sub(exp(away.div(U.hazeReach.mul(2.4)).negate())));
             mirrored.assign(mix(mirrored, aired, onLand.mul(0.92)));
         }
 
@@ -323,15 +331,32 @@ export function createSea({
         const body = light.seaDeep.add(light.seaScatter.mul(crest.mul(f2.mul(f2)).mul(1.4).add(0.35))).toVar();
 
         const water = body.mul(float(1.0).sub(fresnel)).add(mirrored.mul(fresnel)).toVar();
+        // Light passing through a thin, steep crest. The blue-green plankton wakes in
+        // small patches on windy nights and follows the same swell as the white water.
+        const comb = smoothstep(0.09, 0.34, dot(slope, vec2(0.42, 0.91)).add(swirl.x.mul(0.17)));
+        const lip = comb.mul(crest).mul(smoothstep(0.03, 0.18, dip));
+        const plankton = seaFire.mul(U.seaFire).mul(smoothstep(-0.1, 0.32, swirl.y)).mul(0.68);
+        water.addAssign(light.seaScatter.mul(1.45).add(plankton).mul(lip));
 
         // The roads: the share of facets that mirror the sun, and the moon.
         // (A share of each road is an even sheen; the rest flashes.)
         const roadBoost = U.glint.add(1.0).add(roused.mul(0.5));
         const flashing = glitter.mul(TUNE.sparkle).add(1.0 - TUNE.sparkleShare);
-        const sunRoad = glintLobe(slope, variance, V, U.sun).x.mul(U.sunUp).mul(roadBoost);
-        water.addAssign(light.sunGlint.mul(sunRoad).mul(flashing).mul(TUNE.glint));
-        const moonRoad = glintLobe(slope, variance.mul(1.4), V, U.moon).x.mul(U.moonUp).mul(roused.mul(0.4).add(1.0));
-        water.addAssign(light.moonGlint.mul(moonRoad).mul(flashing).mul(TUNE.glint * 0.4));
+        // A broad skirt of small wavelets surrounds the sharp facet response. In
+        // projection it spreads toward the viewer, breaking up with each wind streak.
+        const road = (dir, spread) => {
+            const across = dot(V.xz, vec2(dir.z, dir.x.negate())).add(swirl.x.mul(0.04));
+            const width = dip.mul(0.21).add(0.024);
+            const band = exp(across.div(width).pow2().negate()).mul(step(dot(V.xz, dir.xz), 0.0));
+            const lines = smoothstep(0.04, 0.4, swirl.y.add(slope.y.mul(0.78)));
+            return glintLobe(slope, spread, V, dir).x.mul(TUNE.glint)
+                .add(band.mul(lines.mul(0.52).add(0.028)));
+        };
+        const sunRoad = road(U.sun, variance).mul(U.sunUp).mul(roadBoost);
+        const gold = mix(light.sunGlint, light.sunDisc.mul(vec3(2.4, 2.8, 2.2)), U.sunLow.mul(0.46));
+        water.addAssign(gold.mul(sunRoad).mul(flashing));
+        const moonRoad = road(U.moon, variance.mul(1.4)).mul(U.moonUp).mul(roused.mul(0.4).add(1.0));
+        water.addAssign(light.moonGlint.mul(moonRoad).mul(flashing).mul(0.69));
 
         // The lanterns: each mirrored on a streak of its own light, and a pool of it on the water.
         const lit = vec3(0.0).toVar();
@@ -351,7 +376,9 @@ export function createSea({
         water.addAssign(ringLight.mul(0.2));
         // The wave's light is caught by the water as the sky is: most where it mirrors most, so it
         // runs over the crests and the far sea and is faint on the near water looked down into.
-        water.addAssign(waveLight.mul(fresnel.mul(3.0).add(0.45)).mul(0.38));
+        const foamLight = waveLight.div(waveLight.mul(0.68).add(1.0));
+        const curl = smoothstep(-0.16, 0.31, swirl.x.add(slope.y.mul(1.7)));
+        water.addAssign(foamLight.mul(fresnel.mul(0.56).add(0.23)).mul(curl.mul(1.3).add(0.26)));
 
         // The air over the far sea.
         const haze = float(1.0).sub(exp(dist.div(U.hazeReach).negate())).toVar();

@@ -9,36 +9,36 @@ export const SUNSET_TETROMINOS = {
     version: 1,
 
     colors: {
-        I: '#ffd700', // Golden sun - brilliant golden hour light
-        O: '#ff6b1a', // Blazing orange - sun at the horizon
-        T: '#ff4d8f', // Sunset magenta - vibrant evening sky
-        S: '#b794f6', // Twilight lavender - soft purple dusk
-        Z: '#dc2626', // Deep crimson - intense sunset red
-        J: '#f59e0b', // Warm amber - golden hour glow
-        L: '#ff8a65', // Coral peach - dawn and dusk clouds
-        GARBAGE: '#1a1a2e', // Deep night - post-sunset darkness
+        I: '#ffda66', // Sunlight
+        O: '#ff953c', // Tangerine
+        T: '#ff70b6', // Lotus
+        S: '#73adff', // Moonlight
+        Z: '#fa4b50', // Vermilion
+        J: '#60e1be', // Shallows
+        L: '#bc91ff', // Evening violet
+        GARBAGE: '#514363',
     },
 
     renderMode: 'glow',
 
     effects: {
-        glowRadius: 13,
-        glowIntensity: 0.8,
+        glowRadius: 9,
+        glowIntensity: 0.54,
         glowColor: 'auto',
 
         outline: true,
         outlineWidth: 2.0,
-        outlineColor: 'rgba(255, 215, 0, 0.35)', // Golden sun outline
+        outlineColor: 'rgba(255, 236, 201, 0.28)', // Golden sun outline
 
         // Pulse like the flickering sun and atmospheric shimmer
         pulse: true,
         pulseSpeed: 0.038, // Gentle, warm pulsing
-        pulseAmplitude: 0.2, // Noticeable radiance
+        pulseAmplitude: 0.06, // Quiet radiance
 
         // Shimmer like heat haze and atmospheric distortion
         shimmer: true,
         shimmerSpeed: 0.055,
-        shimmerIntensity: 0.22,
+        shimmerIntensity: 0.09,
 
         // Trails like sun rays and lens flares
         trails: true,
@@ -48,14 +48,14 @@ export const SUNSET_TETROMINOS = {
 
     rendererOverrides: {
         canvas: {
-            glowRadius: 11,
-            glowIntensity: 0.75,
+            glowRadius: 8,
+            glowIntensity: 0.5,
             outlineWidth: 1.8,
         },
         phaser: {
-            glowRadius: 15,
-            glowIntensity: 0.85,
-            outlineWidth: 2.2,
+            glowRadius: 10,
+            glowIntensity: 0.56,
+            outlineWidth: 1.6,
         },
     },
 };

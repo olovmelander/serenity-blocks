@@ -19,8 +19,8 @@ a fixed hash), as folded paper is not.
 
 The theme draws 48 to 64 of them at once, the nearest 60 to 100 px tall and most of them 25 to
 60 px, so it is built for what reads at that size: the star of open petals, the bud's outline,
-the dark ring of the open top. 680 triangles, real size (0.66 m tall, 0.4 m across the bud,
-about 0.64 m across the open petals); the waterline is y = 0 (the float sits 26 mm into the
+the dark ring of the open top. 680 triangles, real size (0.66 m tall, 0.37 m across the bud,
+about 0.66 m across the open petals); the waterline is y = 0 (the float sits 26 mm into the
 water) and the flame burns on the axis at `FLAME`.
 
 Nothing here is textured. Per vertex the export carries a normal (Blender's own: creased where
@@ -61,10 +61,10 @@ GORES = 8
 # The float: a small dark disc that sits in the water.
 DISC = {"radius": 0.088, "foot": 0.08, "top": 0.03, "bottom": -0.026, "sides": 10}
 # The paper bud: from its mouth (on the lower hoop) to its crown (under the upper hoop).
-PAPER = {"y0": 0.066, "y1": 0.644, "mouth": 0.09, "belly": 0.184, "crown": 0.114, "widest": 0.55}
+PAPER = {"y0": 0.066, "y1": 0.644, "mouth": 0.09, "belly": 0.169, "crown": 0.096, "widest": 0.61}
 # How far a gore swells out past its ribs at the belly, and where across a gore its mesh bends
 # (two lines between the ribs: with one, the rib is not a valley but the middle of a flat).
-PUFF = 0.085
+PUFF = 0.11
 ACROSS = ((0.0, 1.0), (1 / 3, 0.0), (2 / 3, 0.0), (1.0, 1.0))
 # Rows of the paper (0 at the mouth, 1 at the crown): closer where the outline turns.
 ROWS = [0.0, 0.15, 0.33, 0.52, 0.7, 0.87, 1.0]
@@ -72,19 +72,20 @@ HOOP = {"lower": (0.05, 0.066), "upper": (0.644, 0.66), "proud": 0.004}
 # Where the flame burns (the theme's halo stands at 0.26 m).
 FLAME = (0.0, 0.26, 0.0)
 
+# Lift both whorls above the swell so the folds separate against the flame from a low eye.
 # The petals: each ring is `count` leaves, the first at `phase` (turns of a petal's step); a leaf
 # runs out along `line` ((radius, height) from its base to its tip) and is `widths` wide (half
 # widths at the same stations; the tip is a point); `cup` lifts its edges over its fold.
 RINGS = [
     {
-        "name": "Outer", "count": 8, "phase": 0.0, "cup": 0.42,
-        "line": [(0.09, 0.042), (0.14, 0.022), (0.192, 0.016), (0.242, 0.028), (0.282, 0.058), (0.312, 0.104)],
-        "widths": [0.032, 0.058, 0.076, 0.074, 0.046],
+        "name": "Outer", "count": 8, "phase": 0.0, "cup": 0.56,
+        "line": [(0.09, 0.042), (0.14, 0.029), (0.195, 0.04), (0.25, 0.076), (0.288, 0.128), (0.322, 0.194)],
+        "widths": [0.035, 0.065, 0.087, 0.081, 0.052],
     },
     {
         "name": "Inner", "count": 8, "phase": 0.5, "cup": 0.5,
-        "line": [(0.08, 0.05), (0.11, 0.066), (0.142, 0.094), (0.17, 0.13), (0.192, 0.172), (0.208, 0.218)],
-        "widths": [0.03, 0.05, 0.062, 0.058, 0.037],
+        "line": [(0.08, 0.05), (0.112, 0.067), (0.152, 0.11), (0.189, 0.166), (0.21, 0.228), (0.228, 0.297)],
+        "widths": [0.03, 0.058, 0.074, 0.071, 0.043],
     },
 ]
 

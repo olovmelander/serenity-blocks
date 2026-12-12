@@ -194,8 +194,8 @@ export class SunsetPost {
             const S = vec3(sceneColor.sample(st).rgb).toVar();
             // What shows through the card is soft-clipped (hue-preserving).
             const m = max(max3(S), 1e-5);
-            const clipped = S.mul(min(m, float(0.22).add(m.mul(0.2))).div(m));
-            S.assign(mix(S, clipped, calm.mul(0.9)));
+            const clipped = S.mul(min(m, float(0.12).add(m.mul(0.08))).div(m));
+            S.assign(mix(S, clipped, calm.mul(0.97)));
 
             // ── Bloom, and the sun's shafts standing in the air ──
             const glare = vec3(0.0).toVar();
@@ -212,8 +212,11 @@ export class SunsetPost {
             const H = S.add(glare);
 
             // ── Tone map + grade ──
-            const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.3)));
-            const T = sunsetFilmic(X).toVar();
+            const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.22).mul(calm.oneMinus())));
+            // Deepen the outer sea without losing coloured reflections or clipping
+            // the silhouettes. A smooth toe keeps the darkest sky richly coloured.
+            const toe = smoothstep(0.0, 0.52, max3(X));
+            const T = sunsetFilmic(X.mul(toe.mul(0.24).add(0.76))).toVar();
             const L = luma(T);
             // The hour's grade: its darks and its lights each lean their own way.
             const lo = float(1.0).sub(smoothstep(0.0, 0.3, L));
@@ -226,7 +229,7 @@ export class SunsetPost {
             // Vignette, measured from the frame.
             const cv = fromCentre.mul(vec2(this.uAspect.div(1.778), 1.0));
             const vig = smoothstep(0.5, 1.2, length(cv.mul(1.5)));
-            T.mulAssign(float(1.0).sub(vig.mul(0.34)));
+            T.mulAssign(float(1.0).sub(vig.mul(0.38)));
 
             // ── Encode, then finish in display space ──
             const D = vec3(renderOutput(vec4(clamp(T, 0.0, 1.0), 1.0), THREE.NoToneMapping).rgb).toVar();
@@ -316,7 +319,10 @@ export class SunsetPost {
         if (gradeLight) this.uGradeLight.value.set(gradeLight[0], gradeLight[1], gradeLight[2]);
         if (flash !== undefined) this.uFlash.value = flash * flashScale();
         if (bloomBoost !== undefined) this.uBloomBoost.value = bloomBoost;
-        if (exposure !== undefined) this.uExposure.value = exposure;
+        if (exposure !== undefined) {
+            this.uExposure.value = exposure;
+            if (this.bloomNode) this.bloomNode.threshold.value = BLOOM_THRESHOLD / Math.max(exposure, 0.1);
+        }
         if (warm !== undefined) this.uWarm.value = warm;
         if (time !== undefined) this.uTime.value = time;
         if (sunX !== undefined && sunY !== undefined) this.uSun.value.set(sunX, sunY);

@@ -1,5 +1,7 @@
 # Sunset — the lantern sea
 
+The [December visual audit](sunset-overhaul/december-audit.md) covers the latest scene, event effects, solo UI, picker icon and performance measurements.
+
 Implemented 2026-10-11 on `feature/sunset-masterpiece`, with Three.js 0.186.1. A from-scratch
 rebuild: it replaces the earlier theme in full (a classic `WebGLRenderer` scene with an
 EffectComposer, a GLSL sky dome, a sprite-glow sun and moon, god-ray and shockwave planes, a
