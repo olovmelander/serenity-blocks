@@ -100,7 +100,7 @@ export const EXPOSURE = 1.0;
 export const GLASS_MIST_SOFTEN = 0.34;
 
 /** How far the grade bends the picture toward an S-curve (0 = none). */
-export const GRADE_CONTRAST = 0.16;
+export const GRADE_CONTRAST = 0.27;
 
 /** Calm rects (board cards + HUD) the output pass evaluates. */
 export const CALM_RECTS_MAX = 5;
@@ -242,7 +242,7 @@ export class NeonDistrictPost {
             if (look.glass > 0) {
                 const pane = ndGlass(st, this.uAspect, this.uRainTime, look.glass);
                 const clearOfCard = float(1.0).sub(calm);
-                const cover = pane.cover.mul(clearOfCard).mul(this.uGlassWet);
+                const cover = pane.cover.mul(clearOfCard).mul(this.uGlassWet).mul(0.83);
                 const mist = pane.mist.mul(clearOfCard).mul(this.uGlassMist);
                 const through = vec3(sceneColor.sample(st.add(pane.offset.mul(clearOfCard).mul(this.uGlassWet))).level(0).rgb);
                 const soft = this.blurNode ? vec3(this.blurNode.getTextureNode().sample(st).rgb) : S;
@@ -255,7 +255,7 @@ export class NeonDistrictPost {
                 const foot = smoothstep(0.55, 0.95, pane.q.y).mul(float(1.0).sub(smoothstep(0.95, 1.0, r)));
                 const lamp = soft.mul(1.4).add(vec3(0.12, 0.13, 0.16));
                 // A drop gathers light: its inside is a touch brighter than the street around it.
-                const drop = through.mul(float(1.15).sub(rim.mul(0.55))).add(lamp.mul(glint).mul(3.2))
+                const drop = through.mul(float(1.15).sub(rim.mul(0.55))).add(lamp.mul(glint).mul(2.5))
                     .add(soft.mul(foot).mul(0.35));
                 // The mist: the street softened and its darks lifted by the light it scatters.
                 const misted = mix(S, soft.mul(0.95).add(vec3(0.004, 0.005, 0.008)), mist.mul(GLASS_MIST_SOFTEN));
@@ -291,7 +291,7 @@ export class NeonDistrictPost {
                         streak.addAssign(bt.sample(st.sub(vec2(o, 0.0))).rgb.mul(w));
                     }
                     // Cold-tinted, as an anamorphic lens gives.
-                    glare.addAssign(streak.mul(1 / total).mul(vec3(0.55, 0.8, 1.25)).mul(this.uStreak).mul(0.85));
+                    glare.addAssign(streak.mul(1 / total).mul(vec3(0.55, 0.8, 1.25)).mul(this.uStreak).mul(0.56));
                 }
                 if (rayTaps > 0) {
                     // The bloom dragged out of the vanishing point: the canyon's light, streaming.
@@ -310,7 +310,10 @@ export class NeonDistrictPost {
                 }
                 glare.mulAssign(float(1.0).sub(calm.mul(0.86)));
             }
-            const H = S.add(glare);
+            // Keep the near black of wet metal between lights. The broad, grey
+            // component of the glare otherwise fills the unlit bays with fog.
+            const veilLight = min(glare.x, min(glare.y, glare.z));
+            const H = S.add(glare.sub(veilLight.mul(0.38)));
 
             // ── Tone map + grade ──
             const X = H.mul(this.uExposure).mul(float(1.0).add(this.uFlash.mul(0.35)));
@@ -336,7 +339,7 @@ export class NeonDistrictPost {
             const pxi = floor(screenCoordinate);
             const frame = floor(this.uTime.mul(24.0));
             const grain = ndHash21(pxi.add(vec2(frame.mul(1.7), frame.mul(-2.3)))).sub(0.5);
-            D.addAssign(grain.mul(0.022).mul(float(1.0).sub(calm.mul(0.7))));
+            D.addAssign(grain.mul(0.013).mul(float(1.0).sub(calm.mul(0.7))));
             const dth = ndHash21(pxi).add(ndHash21(pxi.add(vec2(17.17, 17.17)))).sub(1.0);
             D.addAssign(dth.div(255.0));
 
