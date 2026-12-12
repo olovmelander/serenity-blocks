@@ -623,7 +623,6 @@
 :where(body:has(#pyrestorm-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) .single-player-stats-bar {
-    --sb-text-faint: #e6cdc0;
     border-color: rgb(224 144 99 / 39%);
     background:
         linear-gradient(90deg, transparent, #ff955d 24%, #ffe1af 37%, #9f534c 64%, transparent) top center / 88% 1px no-repeat,
