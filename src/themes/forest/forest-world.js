@@ -15,6 +15,7 @@ import { forestEye, forestViewFor } from './forest-composition.js';
 import { ForestFireflies } from './forest-fireflies.js';
 import { ForestFireflyDirector, forestFigureBox } from './forest-firefly-director.js';
 import { ForestFlurry } from './forest-flurry.js';
+import { ForestFilaments } from './forest-filaments.js';
 import { forestHourDrift, forestHourName, forestNearestTurn } from './forest-hours.js';
 import { ForestLight, forestHeightDataSteps } from './forest-light.js';
 import { ForestOwl } from './forest-owl.js';
@@ -181,6 +182,8 @@ export class ForestWorld {
         });
         this.group.add(this.flurry.group);
         this.flurry.build();
+        this.filaments = new ForestFilaments(tier);
+        this.group.add(this.filaments.mesh);
         yield 'fireflies';
         // The eagle owl on its limb (forest-owl.js); without its model the limb stands empty.
         this.owl = new ForestOwl({ light, gltf: this.assets.owl || null });
@@ -375,9 +378,11 @@ export class ForestWorld {
         }
         this.director?.reset();
         this.fireflies?.reset();
+        this.fireflies?.shadeFigure(null, null);
         this.light?.reset();
         this.sky?.resetEffects();
         this.flurry?.reset();
+        this.filaments?.reset();
         this.owlGilt = 0;
     }
 
@@ -421,9 +426,13 @@ export class ForestWorld {
         env.pulse = Math.max(env.pulse, air.dance * DANCE_SWELL);
         env.gust = Math.min(1, env.gust + air.wind * 0.6);
         this.fireflies.update(dt, env);
+        this.fireflies.shadeFigure(frame.figure, this.director.figureAnchor, this.camera);
         if (this.owl && this.owlMind) {
             this.owlMind.setBoard(this.stage.centre(OWL_BOARD_DEPTH, this.boardPoint));
-            this.owlMind.update(dt, frame, { motion: Number.isFinite(frame.motion) ? frame.motion : 1 });
+            this.owlMind.update(dt, frame, {
+                motion: Number.isFinite(frame.motion) ? frame.motion : 1,
+                fireflies: this.fireflies.sim,
+            });
             this.owl.uniforms.pupil.value = this.owlMind.pupil;
             this.owl.apply(this.owlMind.place, this.owlMind.pose);
             // Away from the glade it is not drawn at all (it left, and comes back, out of frame).
@@ -442,6 +451,7 @@ export class ForestWorld {
             time, dt, stage: this.stage, wind: direction, air,
         });
         this.sky.update(dt, frame);
+        this.filaments?.update(frame, this.stage, dt);
         light.commitField();
     }
 
@@ -475,6 +485,8 @@ export class ForestWorld {
         this.fireflies?.dispose();
         this.flurry?.dispose();
         this.flurry = null;
+        this.filaments?.dispose();
+        this.filaments = null;
         this.owl?.dispose();
         this.owl = null;
         this.owlMind = null;

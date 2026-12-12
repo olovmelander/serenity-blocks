@@ -18,6 +18,7 @@ import {
     FOREST_CHORUS, FOREST_SYNC_PHASE_PER_METRE, ForestFireflySim,
 } from './forest-firefly-sim.js';
 import { FOREST_FIREFLY_COLOUR, FOREST_FIREFLY_HOT } from './forest-light.js';
+import { forestFigure } from './forest-figures.js';
 
 const TAU = Math.PI * 2;
 const RESERVE_SHARE = 0.56;
@@ -34,8 +35,8 @@ const DEFOCUS_SPREAD = 2;
 /** A firefly this near the lens is let go altogether (a disc the size of a hand across the card). */
 const LENS_CLEAR = [0.7, 1.7];
 /** Seconds of flight an ambient firefly's trail holds at rest, and how much a waking wood adds. */
-const TRAIL_REST = 1.05;
-const TRAIL_WAKE = 1.5;
+const TRAIL_REST = 0.31;
+const TRAIL_WAKE = 0.78;
 
 /** 0 in focus, 1 at the nearest a firefly comes to the lens (TSL, shared by lights and trails). */
 function defocusAt(range) {
@@ -88,6 +89,7 @@ export class ForestFireflies {
         this.uPulse = uniform(0);
         // Seconds of flight an ambient firefly's trail holds; a waking forest draws longer ones.
         this.uTrail = uniform(TRAIL_REST);
+        this.uPresence = uniform(0);
     }
 
     /** TSL twin of forestFireflyFlash(), `back` seconds ago. */
@@ -116,8 +118,41 @@ export class ForestFireflies {
         this.velocities = new THREE.InstancedBufferAttribute(sim.outVelocity, 4);
         this.glows = new THREE.InstancedBufferAttribute(sim.outGlow, 4);
         this.buildLights(count);
+        this.buildShade();
         if (this.tier.trail > 0) this.buildTrails(count);
         return this;
+    }
+
+    // A soft pocket of blue mist between the rising spores and the animal's
+    // lights. Sized to the actual animal, so even the antlers read against a shaft.
+    buildShade() {
+        const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
+        material.name = 'ForestFigureMist';
+        const uv0 = uv().sub(0.5);
+        const falloff = smoothstep(0.09, 0.5, length(uv0)).oneMinus();
+        const mist = this.light.noise(uv().add(this.uSimTime.mul(0.014)));
+        material.colorNode = vec3(0.004, 0.016, 0.039).mul(mist.r.add(0.6));
+        material.opacityNode = falloff.mul(this.uPresence).mul(mist.g.mul(0.17).add(0.74));
+        this.shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
+        this.shade.name = 'ForestFigureMist';
+        this.shade.renderOrder = 39;
+        this.shade.visible = false;
+        this.group.add(this.shade);
+        this.owned.push(this.shade.geometry, material);
+    }
+
+    shadeFigure(cue, anchor, camera) {
+        if (!this.shade) return;
+        this.uPresence.value = cue && anchor ? cue.presence : 0;
+        this.shade.visible = this.uPresence.value > 0;
+        if (!this.shade.visible) return;
+        const { bounds, scale } = forestFigure(cue.kind);
+        const x = (bounds.minX + bounds.maxX) * 0.5 * scale;
+        const height = bounds.maxY * scale;
+        this.shade.quaternion.copy(camera.quaternion);
+        const { facing } = anchor;
+        this.shade.position.set(anchor.x + facing.x * x, anchor.y + height * 0.5, anchor.z + facing.z * x);
+        this.shade.scale.set((bounds.maxX - bounds.minX) * scale * 2.45 + 1, height * 2.1 + 1, 1);
     }
 
     /** The per-instance nodes one material reads (each material needs its own). */
@@ -154,14 +189,17 @@ export class ForestFireflies {
         const stirred = this.light.stir(centre);
         // A reserve spark that is not alight has no size; it must not answer a passing wave.
         const alight = place.w.greaterThan(0.001);
-        const bright = glow.x.add(stirred.mul(1.5)).mul(alight);
+        // Quiet the surrounding swarm as it gathers so the animal's outline reads at a glance.
+        const bright = glow.x.add(stirred.mul(0.78)).mul(alight)
+            .mul(mix(float(1.65), this.light.uWake.mul(-0.35).add(1).mul(this.uPresence.mul(-0.58).add(1)), glow.w));
         // A far firefly is kept a few pixels wide and dimmed instead, so it never flickers
         // in and out between pixels.
         // Out of focus near the lens.
         const defocus = defocusAt(range);
         const growth = defocus.mul(DEFOCUS_GROWTH).add(1);
-        const size = place.w.mul(0.66).add(range.mul(0.0025))
-            .mul(bright.min(1.6).mul(0.3).add(0.8)).mul(alight)
+        const size = place.w.mul(0.78).add(range.mul(0.0028)).mul(glow.w.mul(-0.22).add(1.22))
+            .mul(bright.min(1.6).mul(0.3).add(0.8))
+            .mul(alight)
             .mul(growth);
         material.positionNode = centre
             .add(right.mul(positionGeometry.x.mul(size)))
@@ -172,13 +210,13 @@ export class ForestFireflies {
             .mul(saturate(range.sub(LENS_CLEAR[0]).div(LENS_CLEAR[1] - LENS_CLEAR[0]))));
         const blur = varying(defocus);
         const radius = length(uv().sub(0.5)).mul(2);
-        const core = pow(saturate(float(1).sub(radius)), 3);
-        const halo = exp(radius.mul(-4.4)).mul(saturate(float(1).sub(radius)));
+        const core = exp(radius.mul(radius).mul(-70));
+        const halo = exp(radius.mul(-3.8)).mul(saturate(float(1).sub(radius)));
         // A defocused light is a disc: soft across, a little brighter toward its rim, a soft edge.
         const rimLift = saturate(radius.sub(0.45).div(0.5)).mul(0.3).add(0.7);
         const disc = smoothstep(1, 0.68, radius).mul(rimLift);
-        material.colorNode = light.mul(1.4);
-        material.opacityNode = mix(core.mul(1.2).add(halo.mul(0.5)), disc.mul(0.6), saturate(blur.mul(1.6)));
+        material.colorNode = light.mul(1.52).add(vec3(0.54, 0.24, 0.12).mul(light.g).mul(core));
+        material.opacityNode = mix(core.mul(1.23).add(halo.mul(0.68)), disc.mul(0.47), saturate(blur.mul(1.6)));
         const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), material, count);
         mesh.name = 'ForestFireflyLights';
         mesh.frustumCulled = false;
@@ -228,7 +266,7 @@ export class ForestFireflies {
             .mul(place.w.greaterThan(0.001))
             .mul(defocusAt(range).oneMinus()));
         const edge = saturate(float(1).sub(positionGeometry.x.abs().mul(2)));
-        material.colorNode = light.mul(0.6);
+        material.colorNode = light.mul(0.33).mul(this.uPresence.mul(-0.55).add(1));
         material.opacityNode = edge.mul(edge);
         const geometry = new THREE.PlaneGeometry(1, 1, 1, this.tier.trail);
         const mesh = new THREE.InstancedMesh(geometry, material, count);

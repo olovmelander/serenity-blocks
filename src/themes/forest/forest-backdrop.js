@@ -204,7 +204,7 @@ export class ForestBackdrop {
         const shades = [];
         const indices = [];
         RIDGES.forEach(([z, crest, broken, haze]) => {
-            const steps = 220;
+            const steps = 930;
             const span = -z * 3.6;
             const base = positions.length / 3;
             const offsets = Array.from({ length: 6 }, () => rng() * 6.283);
@@ -213,11 +213,11 @@ export class ForestBackdrop {
                 const u = x / span;
                 // Long backs, then shoulders, then the saw edge of the spruce along the crest.
                 const backs = 0.56 + 0.28 * Math.sin(u * 8 + offsets[0]) + 0.16 * Math.sin(u * 21 + offsets[1]);
-                const shoulders = Math.abs(Math.sin(u * 37 + offsets[2])) * 0.14;
-                const spires = (Math.abs(Math.sin(u * 420 + offsets[4]))
-                    + Math.abs(Math.sin(u * 910 + offsets[5])) * 0.6)
-                    * 0.022 * broken;
-                const top = crest * Math.max(0.14, backs + shoulders * broken + spires);
+                const shoulders = Math.sin(u * 48 + offsets[2]) * 0.17 + Math.cos(u * 84 + offsets[3]) * 0.036;
+                const spires = (Math.abs(Math.sin(u * 1440 + offsets[4]))
+                    + Math.abs(Math.sin(u * 3571 + offsets[5])) * 0.6)
+                    * 0.029 * broken;
+                const top = crest * Math.max(0.14, backs + shoulders * broken + spires + 0.12);
                 positions.push(x, -30, z, x, top, z);
                 shades.push(haze, 0, haze, 1);
                 if (i < steps) {
@@ -239,7 +239,10 @@ export class ForestBackdrop {
         const flank = mix(color(0x04090b), color(0x0d1a1c), grain.g.mul(0.6).add(uv().y.mul(0.4)));
         const lit = flank.mul(light.ambient(vec3(0, 0.6, 0.8)).mul(1.6)
             .add(light.moonColour().mul(pow(moonward, 2).mul(0.06))));
-        material.colorNode = light.haze(lit, { world, strength: uv().x.mul(float(1.05)) });
+        const farAir = light.haze(lit, { world, strength: uv().x.mul(float(1.05)) });
+        const hollow = smoothstep(0.94, 0.4, uv().y.add(grain.g.mul(0.16)));
+        const layers = smoothstep(0.89, 1, uv().x).mul(0.63).add(hollow.mul(0.32));
+        material.colorNode = mix(farAir, light.sky(direction), layers);
         const ridges = new THREE.Mesh(geometry, material);
         ridges.name = 'ForestRidges';
         ridges.frustumCulled = false;

@@ -21,7 +21,7 @@
 import * as THREE from 'three/webgpu';
 import {
     Fn, abs, atan, attribute, cameraPosition, dot, float, floor, fract, frontFacing, fwidth, hash, length,
-    mix, normalWorld, normalize, positionGeometry, positionWorld, reflect, saturate,
+    mix, normalLocal, normalWorld, normalize, positionGeometry, positionLocal, positionWorld, reflect, saturate,
     select, sin, smoothstep, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
@@ -49,6 +49,8 @@ const K = {
     foot: 12,
     arm: 13,
     scapular: 14,
+    down: 15,
+    ruff: 16,
 };
 /** Where the left eye sits in the rest pose (model.py EYE), and the way it looks. */
 const EYE = [0.035, 0.481, 0.0935];
@@ -70,6 +72,17 @@ const isKind = (kind, k) => float(1).sub(saturate(abs(kind.sub(k)).mul(2)));
 function createOwlMaterial(light, u) {
     const material = new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide });
     material.name = 'ForestOwlPlumage';
+    // The feather roots follow the skin. A rouse travels down the breast, lifting just
+    // the free ends, with the smaller facial feathers following at half the amplitude.
+    material.positionNode = Fn(() => {
+        const code = attribute('_plumage', 'vec4');
+        const kind = floor(code.x.mul(16).add(0.5));
+        const lift = isKind(kind, K.down).add(isKind(kind, K.ruff).mul(0.45));
+        const wave = sin(positionGeometry.y.mul(23).add(light.uTime.mul(9)).add(code.w.mul(1.7)));
+        const amount = wave.mul(0.35).add(0.85).mul(u.rouse).mul(code.y.mul(code.y))
+            .mul(lift);
+        return positionLocal.add(normalLocal.mul(amount.mul(0.016)));
+    })();
     material.fragmentNode = Fn(() => {
         // Pinned before any branch (three's normal vars are assigned where first built).
         const N = normalize(normalWorld).toVar();
@@ -97,6 +110,8 @@ function createOwlMaterial(light, u) {
         const face = isKind(kind, K.face).add(isKind(kind, K.lid)).toVar();
         const eye = isKind(kind, K.eye).toVar();
         const horn = isKind(kind, K.bill).add(isKind(kind, K.claw)).toVar();
+        const down = isKind(kind, K.down).toVar();
+        const ruff = isKind(kind, K.ruff).toVar();
 
         // Colours are the forest's (a night forest's albedos are dark: bark is a few hundredths), an
         // eagle owl a little paler than the bark it sits on.
@@ -124,7 +139,10 @@ function createOwlMaterial(light, u) {
         // -- the mottled upperparts (mantle, scapulars, coverts): every feather dark down its middle, its
         // edges tawny, a buff spot here and there. On a vane drawn from where on it a point lies; on the
         // soft back from a lattice of feather-sized cells in the rest pose.
-        const cellUV = vec2(rest.x.div(0.017).add(rest.z.div(0.03)), rest.y.div(0.022)).add(64).toVar();
+        const fur = light.noise(vec2(rest.x.add(rest.z.mul(0.44)), rest.y)
+            .mul(vec2(19, 5.6))).toVar();
+        const cellUV = vec2(rest.x.div(0.017).add(rest.z.div(0.03)), rest.y.div(0.022))
+            .add(fur.rg.mul(0.85)).add(64).toVar();
         const row = floor(cellUV.y).toVar();
         const cellX = cellUV.x.add(row.mul(0.5)).toVar();
         const cell = hash(floor(cellX).add(row.mul(131))).toVar();
@@ -155,14 +173,14 @@ function createOwlMaterial(light, u) {
 
         // -- the soft body: the breast's bold dark streaks, the belly's fine wavy bars; elsewhere (the
         // back, the crown, the nape) the mottled upperparts.
-        const tone = base.mul(0.24).toVar();
-        const streakCell = rest.x.div(0.021).add(64).toVar();
+        const tone = base.mul(0.48).toVar();
+        const streakCell = rest.x.div(0.021).add(sin(rest.y.mul(52).add(rest.x.mul(29))).mul(0.16)).add(64).toVar();
         const cellId = floor(streakCell).toVar();
         const jitter = hash(cellId.add(floor(rest.y.div(0.05).add(8)).mul(37))).toVar();
         const cx = fract(streakCell).sub(0.5).sub(jitter.sub(0.5).mul(0.3)).toVar();
         // Each streak a drop that tapers to nothing at its cell's ends (so rows never seam), its width
         // its own: bold on the upper breast, finer below.
-        const lengthwise = fract(rest.y.div(0.05)).toVar();
+        const lengthwise = fract(rest.y.div(0.05).add(hash(cellId))).toVar();
         const boldness = hash(cellId.mul(7.3).add(floor(rest.y.div(0.05).add(8)).mul(53))).mul(0.8).add(0.55).toVar();
         const streakWidth = float(0.2).mul(sin(lengthwise.mul(Math.PI))).mul(boldness)
             .mul(smoothstep(0.12, 0.3, rest.y).mul(0.6).add(0.4))
@@ -180,7 +198,22 @@ function createOwlMaterial(light, u) {
             .toVar();
         const radial = sin(atan(toEye.y, toEye.x).mul(26)).mul(0.5).add(0.5).toVar();
         // (A shade paler than the body: the disc is what the face is read by.)
-        const faceCol = base.mul(0.42).mul(float(0.88).add(radial.mul(0.18))).toVar();
+        const faceCol = base.mul(0.82).mul(float(0.88).add(radial.mul(0.18))).toVar();
+
+        // Fine barbs run up either side of the rachis. An irregular umber mark
+        // follows the vane rather than lining up in rows across the whole bird.
+        const offset = abs(across).toVar();
+        const comb = along.mul(17).sub(offset.mul(5)).add(seed.mul(4.7)).add(fur.g.mul(2))
+            .toVar();
+        const detail = float(1).sub(smoothstep(0.16, 0.65, fwidth(comb))).toVar();
+        const barb = sin(comb.mul(6.283)).mul(0.12).mul(detail).toVar();
+        const mark = smoothstep(0.6, 0.04, offset.add(barb).add(fur.b.sub(0.5).mul(0.6)))
+            .mul(smoothstep(0.94, 0.43, along)).mul(seed.mul(0.45).add(0.45));
+        const fringe = smoothstep(0.59, 1, along.add(barb.mul(0.42)));
+        const downCol = mix(base.mul(0.47), vec3(0.029, 0.016, 0.01), mark)
+            .mul(fringe.mul(0.13).add(0.92)).mul(barb.add(1));
+        const ruffCol = base.mul(seed.mul(0.32).add(0.69)).mul(barb.add(1))
+            .mul(fringe.mul(0.16).add(0.9));
 
         // -- the eyes: a black pupil, an orange iris deepening toward it, wet.
         const eyeAxis = vec3(
@@ -190,12 +223,13 @@ function createOwlMaterial(light, u) {
         );
         const eyeCos = dot(normalize(toEye), eyeAxis).toVar();
         const eyeAngle = float(1).sub(eyeCos).toVar(); // 0 at the pupil's centre
-        const pupilEdge = float(0.066).mul(u.pupil).toVar();
-        const irisEdge = float(0.34).toVar();
+        const pupilEdge = float(0.092).mul(u.pupil).toVar();
+        const irisEdge = float(0.41).toVar();
         const pupil = smoothstep(pupilEdge.add(0.012), pupilEdge, eyeAngle).toVar();
         const iris = smoothstep(irisEdge.add(0.02), irisEdge, eyeAngle).toVar();
-        const irisCol = mix(vec3(0.95, 0.42, 0.04), vec3(0.62, 0.12, 0.01), smoothstep(irisEdge, pupilEdge, eyeAngle))
-            .mul(float(0.85).add(sin(atan(toEye.y, toEye.x).mul(40)).mul(0.15)));
+        const irisCol = mix(vec3(1, 0.57, 0.095), vec3(0.62, 0.145, 0.014), smoothstep(irisEdge, pupilEdge, eyeAngle))
+            .mul(float(0.93).add(sin(atan(toEye.y, toEye.x).mul(56).add(eyeAngle.mul(5))).mul(0.07)))
+            .mul(smoothstep(0.413, 0.32, eyeAngle).mul(0.73).add(0.27));
         const eyeCol = mix(mix(vec3(0.02, 0.012, 0.008), irisCol, iris), vec3(0.002), pupil).toVar();
 
         const albedo = vec3(0).toVar();
@@ -208,6 +242,12 @@ function createOwlMaterial(light, u) {
         albedo.addAssign(tuftCol.mul(tuft));
         albedo.addAssign(eyeCol.mul(eye));
         albedo.addAssign(base.mul(0.5).mul(horn));
+        albedo.addAssign(downCol.mul(down));
+        albedo.addAssign(ruffCol.mul(ruff));
+        // Long, fine streaks on the guard feathers, fixed in bind space. Mips
+        // return them to their mean at branch distance, so they don't sparkle.
+        const fibres = fur.a.mul(0.52).add(fur.b.mul(0.46)).add(0.51);
+        albedo.mulAssign(mix(fibres, float(1), saturate(eye.add(horn).add(flight))));
 
         // -- light
         const L = light.uMoonDir;
@@ -219,7 +259,9 @@ function createOwlMaterial(light, u) {
         const edge = float(1).sub(saturate(dot(N, V))).toVar();
         const edge3 = edge.mul(edge).mul(edge).toVar();
         const behind = saturate(dot(V, L).negate()).toVar();
-        const rimLight = edge3.mul(behind.mul(0.75).add(0.25)).mul(float(1).sub(vane.mul(0.5))).toVar();
+        const rimLight = edge.mul(edge).mul(behind.mul(0.65).add(0.35))
+            .mul(float(1).sub(vane.mul(0.42))).mul(float(1).sub(eye))
+            .toVar();
         // Through a thin vane lit from its far side: warmer than it went in, the bars dark in it.
         const thinness = flight.mul(0.9).add(covert.mul(0.35)).add(tuft.mul(0.5)).add(under.mul(0.6))
             .toVar();
@@ -229,15 +271,28 @@ function createOwlMaterial(light, u) {
         const transmit = saturate(ndl.negate()).mul(behind8.mul(0.85).add(0.15)).mul(thinness)
             .mul(float(1).sub(barDark.mul(0.75).mul(flight)))
             .toVar();
-        const throughCol = vec3(0.6, 0.42, 0.22).mul(transmit).mul(0.06);
+        const throughCol = vec3(0.6, 0.42, 0.22).mul(transmit).mul(0.19);
         const ambient = light.ambient(N).mul(sky.mul(0.8).add(0.2)).toVar();
         const glow = light.glow(world).toVar();
-        const lit = cool.mul(light.moonColour()).mul(facing.mul(1.3).add(rimLight.mul(1.9))).mul(moon)
+        // Soft light from the clearing reveals the warm discs, including when a
+        // bough shades the face. Keep the line of the bill and eye sockets dark.
+        const fill = saturate(dot(N, vec3(0.36, 0.53, 0.76))).mul(0.32).add(0.15)
+            .mul(sky.mul(0.67).add(0.33))
+            .mul(light.uMoonGain.mul(0.36).add(0.64));
+        // Even in a tree's shadow the sky lights the soft edges of the
+        // primaries and the down beneath the guard feathers.
+        const skylight = flight.mul(0.42).add(covert.mul(0.22)).add(under.mul(0.3))
+            .mul(barDark.mul(-0.49).add(1))
+            .mul(smoothstep(0.2, 1, along).add(offset.mul(0.3)))
+            .add(ruff.mul(0.34).add(down.mul(0.12)).mul(fibres));
+        const lit = cool.mul(light.moonColour()).mul(facing.mul(0.78).add(rimLight.mul(0.92))).mul(moon)
             .add(light.moonColour().mul(throughCol).mul(moon))
             // The fringe of the plumage catches the moon behind it whatever its colour: a silver edge
             // (and a trace of it from the sky when the moon is elsewhere, so it never melts into a trunk).
-            .add(light.moonColour().mul(rimLight.mul(behind.mul(0.9).add(0.1)).mul(0.03)).mul(moon))
-            .add(cool.mul(ambient).mul(1.55))
+            .add(light.moonColour().mul(rimLight.mul(0.095)).mul(moon.mul(0.75).add(0.25)))
+            .add(cool.mul(ambient).mul(1.32))
+            .add(vec3(0.047, 0.076, 0.11).mul(skylight).mul(light.uMoonGain))
+            .add(albedo.mul(fill).mul(float(1).sub(eye)).mul(vec3(0.91, 0.95, 1.1)))
             .add(albedo.mul(1.5).add(0.004).mul(glow).mul(sky.mul(0.6).add(0.4)))
             .toVar();
         // The eyes: a wet glint of the moon and the bright sky, and a little of the light they gather.
@@ -254,13 +309,19 @@ function createOwlMaterial(light, u) {
         const square = saturate(dot(N, V)).toVar();
         const square2 = square.mul(square).toVar();
         const shine = square2.mul(square2).mul(square2).toVar();
-        const wet = light.moonColour().mul(glint8.mul(glint8).mul(3.5).mul(moon.mul(0.7).add(0.3)))
+        // A small, stable reflection of the clearing above the pupil, and the moon
+        // itself at grazing incidence. Both travel over the curved cornea as it turns.
+        const gleam = saturate(dot(R, vec3(-0.385, 0.57, 0.726))).toVar();
+        const skySpot = smoothstep(0.958, 0.998, gleam).mul(2.7)
+            .add(smoothstep(0.74, 1, gleam).mul(0.17));
+        const wet = light.moonColour().mul(glint8.mul(glint8).mul(1.75).mul(moon.mul(0.7).add(0.3)))
+            .add(vec3(0.85, 0.97, 1.15).mul(skySpot))
             .add(light.sky(R).mul(edge3.mul(0.45).add(0.015)))
             .add(irisLit.mul(u.eyeLight.add(glow.length().mul(2.2)).add(shine.mul(u.eyeShine))));
         lit.addAssign(wet.mul(eye));
         // A little of a hard drop's or a wave's light catches the horn and the eyes the same way.
         lit.addAssign(vec3(0.6).mul(glint8).mul(horn).mul(0.15));
-        return vec4(light.haze(lit, { world, glow }), 1);
+        return vec4(light.haze(lit, { world, glow, strength: 0.36 }), 1);
     })();
     return material;
 }
@@ -280,7 +341,9 @@ export class ForestOwl {
         this.group = new THREE.Group();
         this.group.name = 'ForestOwl';
         // The pupil's width, the light an iris holds by itself, and how brightly it shines back at the eye.
-        this.uniforms = { pupil: uniform(1.6), eyeLight: uniform(0.075), eyeShine: uniform(0.9) };
+        this.uniforms = {
+            pupil: uniform(1.6), eyeLight: uniform(0.21), eyeShine: uniform(1.15), rouse: uniform(0),
+        };
         this.frame = createOwlFrame();
         this.built = false;
         this.stats = { owlTriangles: 0, owlBones: 0 };
@@ -324,6 +387,7 @@ export class ForestOwl {
      */
     apply(place, pose) {
         if (!this.model) return;
+        this.uniforms.rouse.value = pose.ruffle;
         this.pivot.position.set(place.x, place.y, place.z);
         this.pivot.rotation.set(0, place.heading, 0);
         const frame = poseOwl(pose, this.frame);

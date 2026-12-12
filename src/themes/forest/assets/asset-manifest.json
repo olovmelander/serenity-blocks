@@ -383,12 +383,12 @@
     },
     {
       "file": "owl.glb",
-      "bytes": 555180,
-      "sha256": "b7e42686854329d529d03c31c0d1c7ea9d47f2d4fd90244d451b2507a0f0cbdd",
+      "bytes": 583036,
+      "sha256": "345c3c39b96cecd8f4e82d4952852ee338addbcfbe3737abde57de3c6f60201c",
       "kind": "owl",
-      "triangles": 19826,
+      "triangles": 19898,
       "bones": 110,
-      "feathers": 340
+      "feathers": 734
     },
     {
       "file": "pine-elder.glb",

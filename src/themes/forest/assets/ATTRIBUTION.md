@@ -153,30 +153,30 @@ spray and prop (never written into this folder) and about a minute and a half.
 
 ## The eagle owl (`owl.glb`)
 
-Made by its own generator, `scripts/blender/forest_owl.py` (modules in `scripts/blender/forest_owl/`),
-run headless in Blender 5.2 with `--background --factory-startup`, and packed by
-`scripts/forest/pack-owl.mjs`, which runs it and rewrites its output compactly; it is not part of
-`forest_assets.py`. A project-owned original like the rest of the pack: no scan, photograph, stock
-model or clip.
+This project-owned model uses the generator in `scripts/blender/forest_owl/`. The December 2026
+revision was built, posed and exported in a dedicated Blender scene through Blender MCP, then
+packed with `scripts/forest/pack-owl.mjs`. The same generator runs headless through
+`scripts/blender/forest_owl.py`.
 
-- **Model.** The soft body (body, head, facial disc, eyes, bill, feathered legs and toes, talons) is a
+- **Model.** The soft body (body, head, facial disc, bill, feathered legs and toes, talons) is a
   signed-distance field round the rig's joints, polygonised with surface nets, decimated in Blender
   and mirrored (`grainfields/horse_sdf.py`, the toolkit the horse, the bear and the squirrel are made
-  with). The face is one smooth plate (rebuilt 2026-11-25): a shallow dish round each eye, framed by a
-  thin dark ruff round its outside, a low pale brow over each eye and the bristled ridge between them
-  down to the bill; the eyes are an eagle owl's large ones. Every flight feather (10 primaries, 14
+  with). Rigid corneas and hinged lids sit in facial dishes framed by overlapping vanes.
+  The breast and ruff are combed over the surface and skinned across the neck joint.
+  There are 734 feathers in all. Every flight feather (10 primaries, 14
   secondaries and 3 tertials a wing, 12 tail feathers), the coverts over them, the alula, the scapulars
-  and the ear tufts (nine a side) are curved vanes of their own; the leading edge of each wing is a
-  lofted tube; the eyelids are caps over the eyes.
+  and the ear tufts (nine a side) are curved vanes of their own. A lofted tube forms the leading
+  edge of each wing.
 - **Rig.** 110 bones, every flight feather on a bone of its own. Every bone rests unturned, so a
   rotation the theme sets reads in the owl's frame (+X its left, +Y up, +Z toward the bill). The rest
   pose stands perched, its body 62 degrees above level and its wings spread in the plane of the back.
-  No animations: the theme poses every bone (`src/themes/forest/forest-owl-rig.js`).
+  The game poses each bone at runtime (`src/themes/forest/forest-owl-rig.js`) so it can follow
+  moving targets and adapt its landing to a particular branch. The GLB contains no baked clips.
 - **Attributes.** `COLOR_0` = linear albedo and the sky the vertex sees. `_PLUMAGE` = (kind / 16, along,
   across, seed): the kind of part (0 body, 1 face, 2 eye, 3 bill, 4 talon, 5 primary, 6 secondary,
   7 covert, 8 under covert, 9 tail feather, 10 ear tuft, 11 eyelid, 12 foot, 13 the wing's leading
-  edge, 14 scapular); on a vane, how far along and across it a point lies; on the body, how much it
-  wears the breast's streaks and the belly's bars.
+  edge, 14 scapular, 15 breast down, 16 facial ruff). The remaining channels locate a point on
+  the vane or control streaks and bars on the body. All corners of a triangle share one kind.
 - **Format.** `KHR_mesh_quantization`: float positions; normals, colours, plumage codes and skin
   weights as bytes; joints as bytes; indices as shorts. The asset's `extras` carry the bone list, the
   triangle count and the plan the theme's rig mirrors (`tests/unit/forest-owl.test.js` holds them
@@ -186,8 +186,8 @@ model or clip.
 node scripts/forest/pack-owl.mjs            # Blender, pack, write owl.glb and its manifest line
 ```
 
-Two runs write the same bytes. The design loop through the Blender MCP builds the same modules in a
-scene of its own inside an open Blender (`forest_owl/live.py`) and never exports from it.
+For interactive work, `forest_owl/live.py` builds and poses the bird in its own scene.
+Make the atelier active when exporting so unrelated scenes stay out of the model.
 
 ## The owl's limbs
 

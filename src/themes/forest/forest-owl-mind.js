@@ -79,20 +79,20 @@ export const OWL_TIMING = Object.freeze({
     snap: [0.24, 0.42],
     swivel: [0.9, 1.4],
     blink: [2.5, 9],
-    blinkLength: 0.34,
+    blinkLength: 0.49,
     peer: [14, 34],
     peerLength: 1.7,
     tilt: [9, 26],
-    rouse: [55, 120],
+    rouse: [29, 74],
     rouseLength: 2.4,
-    shuffle: [22, 48],
-    shuffleLength: 0.9,
+    shuffle: [14, 33],
+    shuffleLength: 1.45,
     hoot: [70, 150],
     hootLength: 2.1,
     /** How long it sits before it thinks of moving: mostly well under half a minute, now and then far longer. */
     stay: [5, 75],
     /** At home it sits longer. */
-    homeStay: [10, 100],
+    homeStay: [12, 49],
     /** The crouch and lean before it drops off a perch, and the settling after it lands. */
     launch: 0.62,
     settle: 1.35,
@@ -104,7 +104,7 @@ export const OWL_TIMING = Object.freeze({
     /** Its bigger acts on a perch: how often each comes, and how long it lasts. */
     stretch: [45, 120],
     stretchLength: [2.3, 3.1],
-    preen: [35, 95],
+    preen: [24, 70],
     preenLength: [3.6, 7],
     doze: [80, 170],
     dozeLength: [9, 22],
@@ -197,7 +197,7 @@ function weighted(rng, options) {
 
 /** The kinds of act that each draw from a stream of their own (new kinds go at the end). */
 const STREAMS = Object.freeze(['gaze', 'blink', 'peer', 'tilt', 'rouse', 'shuffle', 'hoot', 'trips',
-    'stretch', 'preen', 'doze', 'tall', 'wander']);
+    'stretch', 'preen', 'doze', 'tall', 'wander', 'watch']);
 /** The bigger acts that come on their own clocks. */
 const BIG_ACTS = Object.freeze(['stretch', 'preen', 'doze', 'tall']);
 /** The ways it flies from one perch to another. */
@@ -275,6 +275,8 @@ export class ForestOwlMind {
         this.sample = {};
         this.beat = { lift: 0, pitch: 0, tail: 0 };
         this.pupil = 1.6;
+        this.firefly = {};
+        this.aim = [0, 0];
         this.limbPoint = {};
         // Each kind of act draws from a stream of its own, seeded once from the owl's generator: which acts
         // fall due in the same frame never changes what the others draw, so a seek and a night lived
@@ -335,6 +337,9 @@ export class ForestOwlMind {
         this.quiet = 0;
         this.startleAt = -10;
         this.stareUntil = -10;
+        this.watchIndex = -1;
+        this.watchNext = 1.8 + this.streams.watch() * 2.8;
+        this.dropNext = 0;
         this.fade = null;
         this.attitude = { heading: this.home.heading, pitch: OWL_POSTURE, bank: 0 };
         this.place.x = this.home.x;
@@ -462,6 +467,7 @@ export class ForestOwlMind {
     }
 
     turnHead(yaw, pitch, roll = 0, slow = false) {
+        this.watchIndex = -1;
         const g = this.gaze;
         const now = this.gazeNow();
         g.from = now;
@@ -477,6 +483,59 @@ export class ForestOwlMind {
         const g = this.gaze;
         const k = minJerk((this.time - g.start) / g.length);
         return [0, 1, 2].map((i) => g.from[i] + (g.to[i] - g.from[i]) * k);
+    }
+
+    // Choose only on a new glance, then keep the same insect through the dim part
+    // of its flash. Switching to the brightest each frame made the head chatter.
+    watchFirefly(sim) {
+        const rng = this.streams.watch;
+        const head = this.headPoint();
+        const point = this.firefly;
+        const c = Math.cos(this.place.heading);
+        const s = Math.sin(this.place.heading);
+        let score = 0;
+        let chosen = -1;
+        for (let i = 0; i < sim.ambient; i += 1) {
+            const light = sim.outGlow[4 * i];
+            if (light < 0.17) continue;
+            sim.ambientPoint(i, point);
+            const x = point.x - head.x;
+            const z = point.z - head.z;
+            const y = point.y - head.y;
+            const range2 = x * x + z * z + y * y;
+            const forward = x * s + z * c;
+            if (range2 > 130 || range2 < 0.8 || forward < 0.36 || y * y > range2 * 0.51) continue;
+            const value = (light * (0.62 + rng() * 0.38) * (1 + forward)) / (range2 + 1.4);
+            if (value > score) {
+                score = value;
+                chosen = i;
+            }
+        }
+        if (chosen < 0) return false;
+        const [yaw, pitch] = this.lookToward(sim.ambientPoint(chosen, point), this.aim);
+        this.turnHead(yaw, pitch, (rng() - 0.5) * 28);
+        this.watchIndex = chosen;
+        this.gaze.next = this.time + this.gaze.length + 1.5 + rng() * 2.4;
+        this.watchNext = this.gaze.next + 3 + rng() * 6;
+        return true;
+    }
+
+    followFirefly(sim, dt) {
+        if (this.watchIndex < 0) return;
+        if (!sim || this.mode !== 'perched' || this.act || this.trip.length || this.motion < 0.5) {
+            this.watchIndex = -1;
+            return;
+        }
+        const point = sim.ambientPoint(this.watchIndex, this.firefly);
+        const [yaw, pitch] = this.lookToward(point, this.aim);
+        const goal = this.gaze.to;
+        if (Math.abs(yaw) > 102 || pitch < -54 || pitch > 38) {
+            this.watchIndex = -1;
+            return;
+        }
+        const k = 1 - Math.exp(-dt * 9);
+        goal[0] += (yaw - goal[0]) * k;
+        goal[1] += (pitch - goal[1]) * k;
     }
 
     chooseLook() {
@@ -536,6 +595,9 @@ export class ForestOwlMind {
         const smallActFree = perched && (!this.act || this.act.kind === 'tall') && !this.still;
         switch (cue.kind) {
         case 'drop':
+            // Frequent drops used to restart the same stare and interrupt every preen.
+            if (this.time < this.dropNext) break;
+            this.dropNext = this.time + 4 + this.streams.watch() * 4;
             this.alert = Math.min(1, this.alert + 0.4 + cue.strength * 0.3);
             this.startleAt = this.time;
             if (this.act?.kind === 'preen' || this.act?.kind === 'stretch') this.endAct(0.4);
@@ -1029,16 +1091,20 @@ export class ForestOwlMind {
                 ? flat([mix(toward[0], facing(to)[0], lean), 0, mix(toward[2], facing(to)[2], lean)]) : toward;
             if (kind === 'overshoot') {
                 // Past the perch, a little above it, round in a wide turn and back to it from beyond.
-                const turnSide = rng() < 0.5 ? -1 : 1;
+                let turnSide = rng() < 0.5 ? -1 : 1;
                 const at = (along, across, up) => [E[0] + toward[0] * along + side[0] * across * turnSide,
                     E[1] + up, E[2] + toward[2] * along + side[2] * across * turnSide];
-                const loop = [at(-3, 0.3, 1.1), at(4.5, 1.2, 0.9), at(6.5, 4, 1.1), at(4.5, 6.8, 0.7)];
-                if (loop.every((q) => this.airClear(q, 0.9))) {
-                    mids = loop;
-                    appr = flat([E[0] - loop[3][0], 0, E[2] - loop[3][2]]);
-                } else {
-                    leg.kind = 'meander';
+                // Try the far side of the perch when the first arc is blocked.
+                for (let attempt = 0; attempt < 2; attempt += 1) {
+                    const loop = [at(-3, 0.3, 1.1), at(4.5, 1.2, 0.9), at(6.5, 4, 1.1), at(4.5, 6.8, 0.7)];
+                    if (loop.every((q) => this.airClear(q, 0.9))) {
+                        mids = loop;
+                        appr = flat([E[0] - loop[3][0], 0, E[2] - loop[3][2]]);
+                        break;
+                    }
+                    turnSide *= -1;
                 }
+                if (!mids) leg.kind = 'meander';
             }
             if (near > 0) {
                 const k = near * 0.85;
@@ -1083,7 +1149,9 @@ export class ForestOwlMind {
         const r = this.restless;
         const options = [['direct', 0.3], ['meander', 0.34]];
         if (dist > 5) options.push(['patrol', 0.14 * (0.4 + 1.2 * r)]);
-        if (dist > 4 && near < 0.15 && leg.style === 'plain') options.push(['overshoot', 0.11]);
+        // A climb from the moss can also carry it past an open perch. Check
+        // the entire returning arc for room before committing to this route.
+        if (dist > 4 && near < 0.15 && leg.style !== 'enter') options.push(['overshoot', 0.21]);
         if (dist > 6) options.push(['circle', 0.1 * (0.4 + 1.2 * r)]);
         const kind = weighted(rng, options.map(([k, w]) => [k, w * this.fresh(k)]));
         this.remember(kind);
@@ -1221,7 +1289,34 @@ export class ForestOwlMind {
             }
             return moved;
         };
-        let out = points;
+        // A straight path through a tree can leave two samples pushed to
+        // opposite sides, with the spline still crossing the trunk between them.
+        // Put a turn on the nearer flank before refining the route. Leave the
+        // two short stretches at the feet alone so the bird can grip the limb.
+        let out = [points[0]];
+        for (let i = 1; i < points.length; i += 1) {
+            const a = points[i - 1];
+            const b = points[i];
+            const dx = b[0] - a[0];
+            const dz = b[2] - a[2];
+            const span = Math.hypot(dx, dz);
+            if (i > 1 && i < points.length - 1 && span > 1) {
+                const turns = [];
+                for (const tree of this.trunks) {
+                    const x = tree.x - a[0];
+                    const z = tree.z - a[2];
+                    const f = (x * dx + z * dz) / (span * span);
+                    if (f <= 0 || f >= 1 || mix(a[1], b[1], f) > tree.top) continue;
+                    const side = (x * dz - z * dx) / span;
+                    if (Math.abs(side) > tree.r + 0.45) continue;
+                    const reach = ((side < 0 ? -1 : 1) * (tree.r + room + 0.55)) / span;
+                    turns.push({ f, point: [tree.x - dz * reach, mix(a[1], b[1], f), tree.z + dx * reach] });
+                }
+                turns.sort((l, r) => l.f - r.f);
+                for (const turn of turns) out.push(turn.point);
+            }
+            out.push(b);
+        }
         // A curve through the points cuts the corners between them, so every stretch is looked at every metre
         // and a half along it, and pushed out wherever it passes too near (three times over).
         for (let pass = 0; pass < 3; pass += 1) {
@@ -1375,7 +1470,7 @@ export class ForestOwlMind {
      * Step `dt` seconds. `frame` is the reactions' frame (its `owl` cues are heard); `motion` 0..1 scales
      * the size of every movement, and below a half the owl stays where it is (reduced motion).
      */
-    update(dt, frame = {}, { motion = 1 } = {}) {
+    update(dt, frame = {}, { motion = 1, fireflies = null } = {}) {
         if (!Number.isFinite(dt) || dt < 0) return this;
         this.time += dt;
         this.step = dt;
@@ -1433,7 +1528,11 @@ export class ForestOwlMind {
         });
         // The small acts fall due whatever it is doing (they only show on a perch); blinks always.
         if (this.mode === 'perched' && t >= this.gaze.next && t > this.stareUntil
-            && t > this.landedAt + OWL_TIMING.settle && !this.act) this.chooseLook();
+            && t > this.landedAt + OWL_TIMING.settle && !this.act) {
+            const watch = !calm && !this.trip.length && fireflies && t >= this.watchNext && this.drowsy < 0.5;
+            if (!watch || !this.watchFirefly(fireflies)) this.chooseLook();
+        }
+        this.followFirefly(fireflies, dt);
         if (t >= this.blinkAt.next) {
             this.blinkAt.start = t;
             const { blink } = this.streams;
@@ -1518,7 +1617,7 @@ export class ForestOwlMind {
         const { pose, time: t } = this;
         const b = this.blinkAt;
         const ba = (t - b.start) / b.length;
-        const blink = ba >= 0 && ba <= 1 ? Math.sin(Math.PI * ba) ** 0.7 : 0;
+        const blink = bell(ba, 0.34, 0.54);
         // The upper lids ride a little low at rest (the eagle owl's hooded stare), lower as it dozes,
         // up when it is startled; an act (a doze, a preen) may close them further.
         const lids = Math.max(this.actLids, (0.14 * (1 - this.alert * 0.6) + this.drowsy * 0.55 * (1 - this.alert))
@@ -1570,6 +1669,20 @@ export class ForestOwlMind {
         const sway = (Math.sin(t * 0.43) * 0.8 + Math.sin(t * 0.17 + 1.3) * 0.6) * motion * quietBody;
         let pitch = OWL_POSTURE - hoot.lean * 9 - startle * 2;
         let bank = sway * 0.4 + rouse.shake * 5;
+        if (shuffle && !ground && !this.act) {
+            // Take the weight on one foot before uncurling the other, then grip
+            // again before rising. Keep the head approximately level.
+            const foot = Math.floor(this.shuffleAt.start) % 2;
+            const shift = (foot ? 1 : -1) * bell(sh, 0.32, 0.38) * quietBody * motion;
+            const step = bell(sh, 0.49, 0.48) * quietBody * motion;
+            pose.legs[foot].lift = step;
+            pose.legs[foot].grip = 1 - 0.78 * step;
+            pose.legs[foot].spread = 0.28 * step;
+            pose.tail.yaw -= 9 * shift;
+            bank -= 4.5 * shift;
+            head[2] += 3.8 * shift;
+            pose.lift[1] -= 0.005 * step;
+        }
         let heading = this.seatHeading;
         this.place.x = p.x;
         this.place.y = p.y;
@@ -1832,7 +1945,10 @@ export class ForestOwlMind {
         // Leaving the glade it never lands; coming back in it is already flying.
         const flare = leg.style === 'exit' ? 0 : 1 - smooth(0, OWL_TIMING.flare, s.left);
         const start = leg.style === 'enter' ? 1 : smooth(0, 0.45, t);
-        const amp = Math.max(s.amp, flare * (strike ? 0.35 : 0.95));
+        // Arrest the last beat before contact. Hold a high, cupped wing through
+        // touchdown instead of landing in a random phase of the downstroke.
+        const brake = smooth(0.38, 0.96, flare);
+        const amp = Math.max(s.amp, flare * (strike ? 0.35 : 0.95)) * (1 - brake);
         const beat = wingbeat(s.phase, amp, pose.wings[0], { out: this.beat });
         Object.assign(pose.wings[1], pose.wings[0]);
         let pitch = Math.max(-28, Math.min(22, s.climb * 0.6)) + beat.pitch;
@@ -1842,12 +1958,15 @@ export class ForestOwlMind {
         const flarePitch = strike ? 48 : 58;
         pitch = mix(pitch, flarePitch, flare * flare);
         const hop = leg.style === 'hop';
-        pose.wings.forEach((w) => {
+        pose.wings.forEach((w, index) => {
+            const trim = (index ? -1 : 1) * s.bank * (1 - flare) * start;
+            w.tip += trim * 0.12;
+            w.handTwist -= trim * 0.11;
             w.sweep += -20 * flare;
             w.twist += (strike ? 10 : 24) * flare;
             w.fan += 0.32 * flare;
             w.alula = flare;
-            if (strike) w.dihedral = mix(w.dihedral, 48, flare);
+            w.dihedral = mix(w.dihedral, strike ? 48 : 26, brake);
             if (hop) {
                 w.fold = Math.max(w.fold, 0.42);
                 w.dihedral += 14;
@@ -1972,6 +2091,7 @@ export class ForestOwlMind {
     status() {
         return {
             mode: this.mode,
+            watching: this.watchIndex,
             perch: this.perch?.id ?? null,
             act: this.act ? this.act.kind : null,
             turned: this.turned,

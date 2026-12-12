@@ -28,7 +28,7 @@ export const OWL_RECTRICES = 6;
 /** Where the rest pose's root joint (the body's centre) stands over the perch, metres. */
 export const OWL_ROOT_HEIGHT = 0.215;
 /** How much larger than life the theme draws it: a big female eagle owl, a little more. */
-export const OWL_DRAWN_SCALE = 1.12;
+export const OWL_DRAWN_SCALE = 1.32;
 
 // The wing's plan (flight frame, metres from the shoulder), as the model builds it.
 const ELBOW_F = [0.15, 0, -0.03];
@@ -391,7 +391,7 @@ function wing(frame, w, side) {
 }
 
 // The eyelid's hinge: across the eye (the model's lid cap is centred on "up" and opens toward "look").
-const LID_UP = unit([0, 1, -0.25]);
+const LID_UP = [0, 1, 0];
 const LID_LOOK = unit([0.16, -0.02, 1]);
 const LID_AXIS = unit(cross(LID_UP, LID_LOOK));
 // The toes (left foot, rest directions), and how far each joint closes round a perch.
@@ -471,7 +471,7 @@ export function poseOwl(pose, frame = createOwlFrame()) {
     for (let side = 0; side < 2; side += 1) {
         const sfx = side === 0 ? 'L' : 'R';
         const lid = R[I[`lid${sfx}`]];
-        qAxis(LID_AXIS[0], LID_AXIS[1], LID_AXIS[2], clamp01(pose.blink[side]) * 74 * DEG, lid);
+        qAxis(LID_AXIS[0], LID_AXIS[1], LID_AXIS[2], clamp01(pose.blink[side]) * 132 * DEG, lid);
         if (side === 1) qMirror(lid, lid);
         const flat = 1 - clamp01(pose.tufts);
         const ear = R[I[`ear${sfx}`]];

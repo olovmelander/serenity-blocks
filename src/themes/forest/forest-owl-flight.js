@@ -34,8 +34,8 @@ export const OWL_FLIGHT = Object.freeze({
     gather: 3.6,
     shed: 5.5,
     /** Wingbeats a second (an eagle owl's are slow), and a little quicker taking off. */
-    beat: 2.3,
-    beatLaunch: 2.9,
+    beat: 1.92,
+    beatLaunch: 2.55,
     /** The steepest bank, degrees, and the fastest its heading turns, radians a second. */
     bank: 52,
     turnRate: 6,
@@ -281,7 +281,7 @@ export function wingbeat(phase, amp, w, { glide = 7, out = { lift: 0, pitch: 0, 
     // The wingtip lags the arm by an eighth of a beat: a wave runs out along the wing.
     const lag = Math.cos(2 * Math.PI * (u - 0.13));
     w.fold = 0;
-    w.dihedral = glide + amp * (31 * c + 4);
+    w.dihedral = glide + amp * (36 * c + 4);
     w.sweep = amp * (-7 * s - 2 * up);
     w.twist = 2 + amp * (-5 * down + 9 * up);
     w.flex = amp * 0.58 * up ** 0.8;

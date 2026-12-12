@@ -30,27 +30,25 @@ describe('Forest hours: the five hours of the night', () => {
         }
     });
 
-    it('open in deep night: the forest as it was before the night began to turn', () => {
-        // The light rig's colours before there were hours. A change here changes the first
-        // thing every player sees, the theme's icon and every older capture.
+    it('opens in deep night with a warm moon against the blue-green haze', () => {
         expect(FOREST_HOURS[0]).toMatchObject({
             moon: [1.15, 1.6, 2.5],
             skyLight: [0.075, 0.135, 0.27],
             bounce: [0.016, 0.03, 0.045],
             fill: [0.03, 0.055, 0.1],
             zenith: [0.0035, 0.008, 0.023],
-            skyMid: [0.011, 0.026, 0.058],
-            skyAway: [0.018, 0.04, 0.078],
-            skyToward: [0.105, 0.175, 0.29],
-            hazeCool: [0.016, 0.034, 0.066],
-            hazeMoon: [0.27, 0.41, 0.63],
+            skyMid: [0.009, 0.023, 0.063],
+            skyAway: [0.016, 0.043, 0.086],
+            skyToward: [0.057, 0.149, 0.236],
+            hazeCool: [0.011, 0.042, 0.082],
+            hazeMoon: [0.15, 0.4, 0.64],
             nightTint: [0.84, 0.96, 1.12],
-            moonFace: [1.0, 0.95, 0.82],
+            moonFace: [1.0, 0.905, 0.69],
             aureole: [0.62, 0.8, 1.1],
             cloudAway: [0.012, 0.022, 0.042],
             cloudToward: [0.03, 0.055, 0.1],
             beamCool: [0.02, 0.042, 0.082],
-            beamMoon: [0.4, 0.6, 0.95],
+            beamMoon: [0.34, 0.63, 0.99],
             shade: [0.9, 1.0, 1.14],
             haze: 0.0062,
             stars: 1,
@@ -213,7 +211,7 @@ describe('Forest hours: the short way round', () => {
             for (let wanted = 0; wanted < 40; wanted += 3) {
                 const turn = forestNearestTurn(from, wanted);
                 expect(Math.abs(turn - from)).toBeLessThanOrEqual(HOURS / 2 + 1e-9);
-                expect(((turn - wanted) % HOURS + HOURS) % HOURS).toBeCloseTo(0, 9);
+                expect((((turn - wanted) % HOURS) + HOURS) % HOURS).toBeCloseTo(0, 9);
             }
         }
         // No number counts as the start of the night, or the first hour.
@@ -260,7 +258,9 @@ describe('Forest hours: the light rig', () => {
         light.setHour(HOURS);
         for (const key of FOREST_HOUR_COLOURS) {
             const { value } = light.hourUniforms[key];
-            [value.r, value.g, value.b].forEach((channel, c) => expect(channel).toBeCloseTo(FOREST_HOURS[0][key][c], 6));
+            [value.r, value.g, value.b].forEach((channel, c) => {
+                expect(channel).toBeCloseTo(FOREST_HOURS[0][key][c], 6);
+            });
         }
         // A phase that is no number is deep night, not a black forest.
         light.setHour(NaN);
@@ -272,7 +272,7 @@ describe('Forest hours: the light rig', () => {
         light.setHour(3);
         expect(light.uMoonGain.value).toBe(lifted);
         // Nor is the tier's share of moonlit air.
-        expect(light.uHazeMoonAmount.value).toBe(0.9);
+        expect(light.uHazeMoonAmount.value).toBe(0.57);
         light.dispose();
     });
 });

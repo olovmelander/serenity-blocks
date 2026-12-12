@@ -1,7 +1,7 @@
 /**
  * Forest Theme - Tetromino Visual Configuration
  *
- * A night palette for a deep blue, moonlit wood: the fireflies' own yellow-green, moss,
+ * A night palette for a deep blue, moonlit wood: the fireflies' own amber, moss,
  * foxfire, wild rose, the indigo of the sky, the moon and the bark of the birches. Every
  * piece is a light colour, so all seven read against the dark card and the dark forest.
  */
@@ -10,13 +10,13 @@ export const FOREST_TETROMINOS = {
     version: 1,
 
     colors: {
-        I: '#c9f25c', // Firefly chartreuse
-        O: '#52b868', // Moss green
-        T: '#38d9cf', // Foxfire teal
-        S: '#f59ab9', // Wild rose
-        Z: '#8084f5', // Twilight indigo
-        J: '#f5edd3', // Moon ivory
-        L: '#a3b8d4', // Birch silver
+        I: '#ffc462', // Firefly amber
+        O: '#91d86c', // Moss green
+        T: '#47e3c4', // Foxfire teal
+        S: '#ff8baf', // Wild rose
+        Z: '#ae96ff', // Twilight violet
+        J: '#fff2ce', // Moon ivory
+        L: '#74bbff', // Blue birch
         GARBAGE: '#1a2433', // Night slate
     },
 
@@ -33,11 +33,11 @@ export const FOREST_TETROMINOS = {
 
         pulse: true,
         pulseSpeed: 0.04,
-        pulseAmplitude: 0.22,
+        pulseAmplitude: 0.09,
 
         shimmer: true,
         shimmerSpeed: 0.06,
-        shimmerIntensity: 0.18,
+        shimmerIntensity: 0.1,
 
         trails: true,
         trailLength: 0.16,
@@ -51,8 +51,8 @@ export const FOREST_TETROMINOS = {
             outlineWidth: 1.5,
         },
         phaser: {
-            glowRadius: 12,
-            glowIntensity: 0.75,
+            glowRadius: 9,
+            glowIntensity: 0.6,
             outlineWidth: 1.9,
         },
     },
