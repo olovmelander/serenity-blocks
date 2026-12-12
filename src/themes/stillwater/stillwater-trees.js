@@ -453,7 +453,10 @@ export function createCrowns(u, plan, { samples = 0 } = {}) {
         const knot = u.noise(vec2(Y.mul(0.9).add(seed), seed.mul(0.37))).g;
         const dCore = env(Y).mul(knot.mul(0.14).add(0.12)).add(0.1).sub(ax)
             .min(Y.add(0.3));
-        const inside = max(max(a.d, b.d), dCore).toVar();
+        // Break up the long knife edges of the lower boughs and leave holes for the sky.
+        const sprays = u.noise(vec2(X.mul(1.1).add(seed), Y.mul(1.62).sub(X.mul(side).mul(0.6)))).r;
+        const tips = sprays.sub(0.56).mul(s).mul(0.86).mul(smoothstep(0.16, 0.8, a.q));
+        const inside = max(max(a.d, b.d).add(tips), dCore).toVar();
 
         // Beard lichen hangs in pale tufts from the lower branches of some trees.
         const tuftX = X.mul(4.5).add(seed);
@@ -481,14 +484,15 @@ export function createCrowns(u, plan, { samples = 0 } = {}) {
         const nearTop = smoothstep(a.hang.mul(0.7), 0.0, a.yb.sub(Y));
         const N = normalize(right.mul(nx.mul(0.85)).add(vec3(0.0, nearTop.mul(0.8).sub(0.15), 0.0))
             .add(fwd.mul(float(1.0).sub(abs(nx).mul(0.5))))).toVar();
-        const tone = a.h1.mul(0.3).add(0.8).mul(smoothstep(0.0, 0.7, a.q).mul(0.2).add(0.8))
+        const tone = sprays.mul(1.1).add(a.h1.mul(0.48)).add(0.54).mul(smoothstep(0.0, 0.7, a.q).mul(0.2).add(0.8))
             .mul(nearTop.mul(0.2).add(0.9));
         const albedo = mix(u.needle.mul(tone), u.stone.mul(1.5).add(u.moss.mul(0.35)), lichen).toVar();
         const lit = swLight(u, albedo, N, P, { wrap: 0.6 }).toVar();
         // Close to the moon the outline takes a thread of its light, through the needles.
         // (Only out at the branches' ends: the seams between whorls inside the crown stay dark.)
         const edge = float(1.0).sub(smoothstep(0.0, pxm.mul(3.0).add(0.08), inside)).mul(smoothstep(0.55, 0.9, a.q));
-        const toMoon = smoothstep(0.955, 0.995, dot(V, u.moonDir));
+        lit.addAssign(u.moonLight.mul(nearTop).mul(smoothstep(0.39, 0.83, sprays)).mul(0.049).mul(u.breath));
+        const toMoon = smoothstep(0.87, 0.995, dot(V, u.moonDir));
         lit.addAssign(u.moonLight.mul(edge.mul(0.5).add(lichen.mul(0.3))).mul(toMoon)
             .mul(u.breath.mul(0.5).add(0.5)).mul(0.5));
         return vec4(swFog(u, lit, P), coverage ? cover : 1.0);
@@ -586,7 +590,8 @@ export function createBoughs(u, plan, name = 'StillwaterBoughs', { samples = 0, 
         const side = [-dir[2], 0, dir[0]];
         const spine = (s, o) => {
             // Out, up a little, then down under its own weight.
-            const y = b.y + b.length * (b.rise * s - 0.17 * s * s);
+            const bend = 0.075 * Math.sin(s * 11 + b.seed) * Math.sin(Math.PI * s);
+            const y = b.y + b.length * (b.rise * s - 0.17 * s * s) + bend + (b.fringe ? 0.075 : 0);
             o[0] = b.x + dir[0] * b.length * s;
             o[1] = y;
             o[2] = b.z + dir[2] * b.length * s;
@@ -657,7 +662,7 @@ export function createBoughs(u, plan, name = 'StillwaterBoughs', { samples = 0, 
         // each its own length, wavering toward its end.
         const hem = u.noise(vec2(st.x.mul(0.5).add(seed.mul(0.23)), seed.mul(0.071))).g.toVar();
         const swell = u.noise(vec2(st.x.mul(2.2).add(seed.mul(0.61)), seed.mul(0.13).add(0.5))).b;
-        const reach = hem.mul(0.55).add(swell.mul(0.35)).add(0.22).toVar();
+        const reach = hem.mul(0.82).add(swell.mul(0.37)).add(0.03).toVar();
         const waver = u.noise(vec2(st.x.mul(0.9).add(seed.mul(0.37)), st.y.mul(0.8).add(seed.mul(0.11)))).r
             .sub(0.5).mul(st.y).mul(1.8);
         const x = st.x.mul(PITCH).add(waver).add(seed.mul(3.7));

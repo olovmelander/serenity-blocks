@@ -270,7 +270,10 @@ export function createReeds(u, plan) {
         const straw = step(0.72, swHash11(reedSeed.mul(5.3)));
         const green = mix(u.needle.mul(1.2), u.moss.mul(1.25), st.y);
         const albedo = mix(green, u.moss.mul(0.7).add(u.stone.mul(0.9)), straw.mul(0.8)).mul(tone);
-        const col = swLight(u, albedo, normalize(vec3(0.0, 0.8, 0.5)), P, { wrap: 1.0 });
+        const blade = smoothstep(0.4, 1.0, st.y).mul(tone).mul(u.breath);
+        const pearl = smoothstep(0.92, 0.99, st.y).mul(straw);
+        const col = swLight(u, albedo, normalize(vec3(0.0, 0.8, 0.5)), P, { wrap: 1.0 })
+            .add(mix(u.crest, u.heart, straw).mul(blade).mul(pearl.mul(0.34).add(0.043)));
         return vec4(swFog(u, col, P), 1.0);
     })();
     mesh.material = material;
@@ -313,7 +316,8 @@ export function createPads(u, plan) {
     material.side = THREE.DoubleSide;
     const aPad = attribute('aPad', 'vec4');
     const padYaw = flatVarying(aPad.w, 'vPadYaw'); // flat, as the ferns' seed
-    material.positionNode = stand(positionGeometry, vec3(aPad.x, 0.012, aPad.y), aPad.w, vec2(aPad.z, 1.0));
+    const bob = sin(u.drift.mul(0.71).add(aPad.w)).mul(0.006).add(0.016);
+    material.positionNode = stand(positionGeometry, vec3(aPad.x, bob, aPad.y), aPad.w, vec2(aPad.z, 1.0));
     material.fragmentNode = Fn(() => {
         const st = uv().sub(0.5).mul(2.0);
         const r = length(st);
@@ -325,7 +329,11 @@ export function createPads(u, plan) {
         const tone = swHash11(padYaw.mul(11.0)).mul(0.4).add(0.8);
         const col = swLight(u, leaf.mul(tone), vec3(0.0, 1.0, 0.0), P, { wrap: 0.2 }).toVar();
         // A wet leaf throws the moon back where it faces it.
-        col.addAssign(u.moonLight.mul(smoothstep(0.82, 1.0, r)).mul(0.035));
+        const beading = u.noise(st.mul(0.79).add(padYaw)).r;
+        const lip = smoothstep(0.89, 1.0, r).mul(beading.mul(0.24).add(0.02));
+        const dew = smoothstep(0.73, 0.86, beading).mul(smoothstep(0.3, 0.85, r));
+        col.addAssign(u.moonLight.mul(lip.add(dew.mul(0.44))).mul(u.breath));
+        col.addAssign(u.crest.mul(tone).mul(r.mul(0.029).add(0.013)));
         return vec4(swFog(u, col, P), 1.0);
     })();
     mesh.material = material;
@@ -361,12 +369,19 @@ export function createLilyGeometry() {
         for (let p = 0; p < whorl.count; p++) {
             const bearing = (p / whorl.count) * Math.PI * 2 + w * 0.45;
             const base = positions.length / 3;
-            [[0, 0], [0.45, -1], [0.45, 1], [1, 0]].forEach(([along, across]) => {
+            [
+                [0, 0], [0.21, -0.66], [0.21, 0.66], [0.53, -1], [0.53, 1],
+                [0.83, -0.65], [0.83, 0.65], [1, 0],
+            ].forEach(([along, across]) => {
                 positions.push(0, 0, 0);
                 petal.push(bearing, along, across, whorl.length);
                 tilt.push(whorl.shut, whorl.open);
             });
-            index.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+            for (let i = 0; i < 6; i++) {
+                const v = base + i;
+                if (i % 2) index.push(v, v + 2, v + 1);
+                else index.push(v, v + 1, v + 2);
+            }
         }
     });
     const geometry = new THREE.BufferGeometry();
@@ -386,7 +401,8 @@ export function createLilies(u, plan) {
     const at = new Float32Array(plan.length * 4);
     plan.forEach((p, i) => {
         // Each opens at its own moment of a chain: the first early, the last only for a long one.
-        at.set([p.x + p.size * 0.35, p.z + p.size * 0.2, p.size * 0.62, plan.length > 1 ? i / (plan.length - 1) : 0], i * 4);
+        const order = plan.length > 1 ? i / (plan.length - 1) : 0;
+        at.set([p.x + p.size * 0.35, p.z + p.size * 0.2, p.size * 0.71, order], i * 4);
     });
     const mesh = instanced(geometry, plan.length, { aLily: { data: at, size: 4 } });
     const material = lit('StillwaterLilies');
@@ -394,18 +410,21 @@ export function createLilies(u, plan) {
     const aLily = attribute('aLily', 'vec4');
     const aPetal = attribute('aPetal', 'vec4');
     const aTilt = attribute('aTilt', 'vec2');
-    const open = max(
+    const light = sin(u.drift.mul(0.23).add(aLily.w.mul(49))).mul(0.08).add(0.75);
+    const open = max(step(aLily.w, 0.18).mul(light), max(
         smoothstep(aLily.w.mul(0.85), aLily.w.mul(0.85).add(0.15), u.lilies.x),
         smoothstep(aLily.w.mul(0.5), aLily.w.mul(0.5).add(0.5), u.lilies.y.mul(1.5)),
-    );
+    ));
+    const vAcross = varying(aPetal.z, 'vLilyAcross');
     const vAlong = varying(aPetal.y, 'vLilyAlong');
     const vOpen = varying(open, 'vLilyOpen');
     material.positionNode = Fn(() => {
-        const tiltNow = mix(aTilt.x, aTilt.y, open);
+        const tiltNow = mix(aTilt.x, aTilt.y, open)
+            .add(aPetal.y.sub(0.63).mul(0.31).mul(open)).add(sin(aPetal.x.mul(4.0)).mul(0.08));
         const len = aPetal.w.mul(aLily.z);
         const out = aPetal.y.mul(len).mul(cos(tiltNow));
         const up = aPetal.y.mul(len).mul(sin(tiltNow));
-        const wide = aPetal.z.mul(len).mul(0.2);
+        const wide = aPetal.z.mul(len).mul(0.27);
         const c = cos(aPetal.x);
         const s = sin(aPetal.x);
         return vec3(
@@ -417,9 +436,12 @@ export function createLilies(u, plan) {
     material.fragmentNode = Fn(() => {
         const P = positionWorld;
         // White petals, gold at the heart; an open flower holds a little light of its own.
-        const petal = mix(u.heart.mul(0.9), u.lily, smoothstep(0.0, 0.5, vAlong));
+        const vein = smoothstep(0.02, 0.21, abs(vAcross));
+        const cup = mix(u.heart.mul(2.65), u.lily, smoothstep(0.16, 0.62, vAlong))
+            .mul(vein.mul(0.16).add(0.84).sub(abs(vAcross).mul(0.31)));
+        const petal = mix(cup, u.crest, smoothstep(0.48, 1.0, vAlong).mul(0.77));
         const col = swLight(u, petal.mul(0.55), normalize(vec3(0.0, 1.0, 0.2)), P, { wrap: 1.0, shade: float(0.8) }).toVar();
-        col.addAssign(petal.mul(vOpen.mul(0.5).add(0.04)).mul(u.breath).mul(vAlong.mul(0.5).add(0.5)));
+        col.addAssign(petal.mul(vOpen.mul(0.82).add(0.04)).mul(u.breath).mul(float(1.15).sub(vAlong.mul(0.48))));
         return vec4(swFog(u, col, P), 1.0);
     })();
     mesh.material = material;

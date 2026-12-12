@@ -615,9 +615,14 @@ describe('stillwater tarn: their two lights on the water', () => {
         expect(u.reach.value.y).toBeGreaterThan(0.6);
         expect(u.reach.value.z).toBeGreaterThan(0.6);
         world.onCombo(0);
-        run(world, camera, 40);
-        expect(u.reach.value.x).toBeLessThan(0.45);
-        expect(u.reach.value.z).toBeLessThan(0.45);
+        // Observe the parting clear before their next conversation. The crossing
+        // has its own reach, which can already be in progress after 40 seconds.
+        let settled = false;
+        run(world, camera, 40, 30, () => {
+            if (world.story.drawn === 0 && world.story.partingUntil < 0 && !world.story.life.duet
+                && u.reach.value.x < 0.45 && u.reach.value.z < 0.45) settled = true;
+        });
+        expect(settled).toBe(true);
         // Held for a capture, it is what was asked; let go, the story has it again.
         world.setReachHold(['0.5', '0.7', '0.9']);
         run(world, camera, 12);
@@ -707,6 +712,100 @@ describe('stillwater tarn: their two lights on the water', () => {
         world.dispose();
     });
 
+    it('plays their first exchange and crossing through ordinary locks and single clears', async () => {
+        const { camera, world } = await makeFiguredWorld('Low', { start: 0 });
+        const { life } = world.story;
+        let east = -Infinity;
+        let trails = 0;
+        const sent = new Set();
+        run(world, camera, 155, 16, (i) => {
+            if (i % 12 === 0) world.onLock({ u: i % 24 ? 0.2 : 0.8 });
+            if (i % 120 === 0) world.onClear({ lines: 1 });
+            east = Math.max(east, world.spirit.rootWalk().x);
+            if (life.spirit.scene === 'greet') {
+                for (const [who, pulse] of Object.entries(world.pulses)) {
+                    if (pulse.time > 0) sent.add(who);
+                }
+                if (world.parts.trails.mesh.visible) trails++;
+            }
+        });
+        expect([...sent].sort()).toEqual(['spirit', 'troll']);
+        expect(trails).toBeGreaterThan(16);
+        expect(life.seen.has('greet')).toBe(true);
+        expect(life.seen.has('visit'), JSON.stringify(life.log)).toBe(true);
+        expect(east).toBeGreaterThan(world.squeeze * (PLACES.visit[0] - 0.5));
+        world.dispose();
+    });
+
+    it('keeps the span of their greeting in frame, with its midpoint below the solo well', async () => {
+        const { camera, world } = await makeFiguredWorld('High', { start: 0 });
+        const layout = fallbackLayout(1600, 900);
+        layout.cards[0].y1 = 0.88;
+        world.setLayout(layout, 16 / 9);
+        world.cueScene('greet', 1);
+        run(world, camera, 4.5);
+        const { geometry } = world.parts.trails;
+        const { position } = geometry.attributes;
+        const p = new THREE.Vector3();
+        let below = 0;
+        const vertices = new Set(geometry.index.array.subarray(0, geometry.drawRange.count));
+        for (const i of vertices) {
+            p.fromBufferAttribute(position, i).project(camera);
+            expect(Math.abs(p.x)).toBeLessThan(1);
+            if (Math.abs(p.x) < 0.08 && 0.5 - p.y / 2 > layout.cards[0].y1 && p.y > -1) below++;
+        }
+        expect(below).toBeGreaterThan(0);
+        world.dispose();
+    });
+
+    it('turns the hour around the moon and lets the last lights rise through a session reset', () => {
+        const { camera, world } = makeWorld('Minimal');
+        const { geometry } = world.parts.trails;
+        world.levelUp(2, { silent: true });
+        run(world, camera, 0.1);
+        expect(geometry.drawRange.count).toBe(0);
+        world.levelUp(3);
+        run(world, camera, 1.4);
+        const arcs = geometry.drawRange.count;
+        expect(arcs).toBeGreaterThan(0);
+        world.seek(0);
+        world.onGameOver();
+        world.resetSession();
+        run(world, camera, 1.4);
+        expect(geometry.drawRange.count).toBeGreaterThan(arcs);
+        run(world, camera, 4.2);
+        expect(geometry.drawRange.count).toBe(0);
+        world.dispose();
+    });
+
+    it('reuses bounded ribbon geometry for overlapping clears and reduces motion on request', () => {
+        const { world, camera } = makeWorld();
+        const { geometry, mesh } = world.parts.trails;
+        const { data } = geometry.attributes.position;
+        expect(mesh.visible).toBe(false);
+        world.onClear({ lines: 4, perfect: true });
+        run(world, camera, 1.5);
+        const full = geometry.drawRange.count;
+        expect(full).toBeGreaterThan(0);
+        world.setReducedMotion(true);
+        run(world, camera, 0.1);
+        expect(geometry.drawRange.count).toBeLessThan(full);
+        world.setReducedMotion(false);
+        for (let i = 0; i < 10; i++) {
+            world.onLock({ hardDrop: true });
+            world.onClear({ lines: 3, cascade: 3 });
+            run(world, camera, 0.1);
+        }
+        expect(geometry.attributes.position.data).toBe(data);
+        expect(geometry.drawRange.count).toBeLessThanOrEqual(geometry.index.count);
+        expect(data.array.every(Number.isFinite)).toBe(true);
+        world.seek(0);
+        frame(world, camera, 0, 0);
+        expect(geometry.drawRange.count).toBe(0);
+        expect(mesh.visible).toBe(false);
+        world.dispose();
+    });
+
     it('brings her over the water to him and home again, frame by frame in the real world', async () => {
         const { camera, world } = await makeFiguredWorld('Low');
         world.cueScene('visit', world.time + 0.5);
@@ -754,6 +853,7 @@ describe('stillwater tarn: their two lights on the water', () => {
             }
         });
         expect(across).toBe(true);
+        expect(world.story.life.seen.has('visit')).toBe(false);
         // The chain has them: no scene of theirs runs, and she has stayed by him.
         expect(world.getState().scenes).toEqual({ troll: 'none', spirit: 'none' });
         expect(world.spirit.rootWalk().x).toBeGreaterThan(4 * world.squeeze);

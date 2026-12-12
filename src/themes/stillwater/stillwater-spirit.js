@@ -119,16 +119,16 @@ export function createSpirit(u, opts = {}) {
         const facing = abs(dot(N, V));
         const edge = float(1.0).sub(facing);
         // What she is made of: linen, gold hair, pale skin, a gold circlet.
-        const linen = u.spirit;
+        const linen = mix(u.spirit, vec3(0.48, 0.94, 1.0), 0.6);
         const hairGold = mix(u.heart.mul(0.9), u.spirit, 0.12);
         const strands = u.noise(vec2(M.x.mul(30.0).add(M.z.mul(24.0)), M.y.mul(2.2))).r;
         const sheen = smoothstep(0.55, 0.85, strands).mul(edge.mul(0.6).add(0.4));
-        const pale = u.spirit.mul(vec3(1.0, 0.93, 0.88));
+        const pale = vec3(1.0, 0.86, 0.75);
         const cloth = mix(mix(mix(linen, hairGold.mul(strands.mul(0.5).add(0.7)), isHair), pale, isSkin), u.heart, gold);
         // Her light: from within, brightest at the breast, out along the cloth; thin cloth seen edge-on glows.
-        const power = u.spiritAt.w.add(uFed.mul(0.6));
-        const within = exp(abs(M.y.sub(0.74)).mul(-2.4)).mul(0.55).add(0.28);
-        const glow = cloth.mul(within.add(edge.mul(edge).mul(0.85))).mul(power).mul(0.82)
+        const power = u.spiritAt.w.add(uFed.mul(0.38)).add(0.36);
+        const within = exp(abs(M.y.sub(0.74)).mul(-2.4)).mul(0.73).add(0.28);
+        const glow = cloth.mul(within.add(edge.mul(edge).mul(1.55))).mul(power).mul(0.82)
             .add(hairGold.mul(sheen).mul(isHair).mul(power).mul(0.6))
             .add(u.heart.mul(gold).mul(power).mul(2.4));
         const moon = swLight(u, cloth.mul(0.8), N, P, { wrap: 0.6, shade: float(1.0), local: 0.4 });
@@ -165,8 +165,10 @@ export function createSpirit(u, opts = {}) {
     haloMaterial.outputNode = Fn(() => {
         const d = length(uv().sub(0.5).mul(2.0));
         const fade = float(1.0).sub(smoothstep(0.7, 1.0, d));
-        const light = exp(d.mul(-4.2)).mul(0.5).add(exp(d.mul(d).mul(-30.0)).mul(0.22)).mul(fade);
-        return vec4(u.spirit.mul(light).mul(u.spiritAt.w.add(uFed.mul(0.8))).mul(u.breath).mul(0.5), 0.0);
+        const light = exp(d.mul(-4.6)).mul(0.81).add(exp(d.mul(d).mul(-24.0)).mul(0.45)).mul(fade);
+        const cool = mix(u.spirit, vec3(0.26, 0.83, 1.0), 0.76);
+        return vec4(cool.mul(light).mul(u.spiritAt.w.add(uFed.mul(0.38))).mul(u.breath)
+            .mul(0.82), 0.0);
     })();
     const halo = new THREE.Mesh(haloGeometry, haloMaterial);
     halo.frustumCulled = false;

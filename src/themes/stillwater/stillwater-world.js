@@ -47,6 +47,7 @@
  */
 
 import * as THREE from 'three/webgpu';
+import { createTrails } from './stillwater-trails.js';
 import {
     DEG,
     DROP_FLIGHT,
@@ -77,6 +78,7 @@ import {
     bakeNoise,
     clamp01,
     createNoiseTexture,
+    createRidgeTexture,
     createShoreTexture,
     createStillwaterUniforms,
     eyesForCombo,
@@ -166,11 +168,11 @@ const SHOCK_CROSS = 0.8;
 const PARTS = [
     'sky', 'water', 'ground', 'boulders', 'trunks', 'crowns', 'boughs', 'fringe', 'saplings', 'ferns', 'reeds', 'pads',
     'lilies', 'caps', 'spirit', 'troll', 'mist', 'veil', 'eyes', 'fireflies', 'wisps', 'drops', 'sparks', 'orb',
-    'rain', 'birds', 'elk', 'lampGlow', 'pillars',
+    'rain', 'birds', 'elk', 'lampGlow', 'pillars', 'trails',
 ];
 
 /** Parts that are hidden until their moment (the weather's rain, a visitor, four lines' pillars). */
-export const WAITING_PARTS = Object.freeze(['rain', 'birds', 'elk', 'pillars']);
+export const WAITING_PARTS = Object.freeze(['rain', 'birds', 'elk', 'pillars', 'trails']);
 
 /** The troll's path: his seat to the shallows (for reading how far he has come). */
 const TROLL_PATH = Math.hypot(TROLL.shallows[0] - TROLL.home[0], TROLL.shallows[2] - TROLL.home[2]);
@@ -322,6 +324,9 @@ export class StillwaterWorld {
         this.spiritS = 0;
         this.trollS = 0;
         this.lastWake = -10;
+        this.splashes = [];
+        this.conversation = 0;
+        this.duskAt = -Infinity;
         this.streamSlot = -1;
         /**
          * Lights the two's own life sets in motion (stillwater-life.js): a firefly held in her
@@ -357,6 +362,7 @@ export class StillwaterWorld {
         /** Her light in his lantern after a visit: { start, length }, and how much of it now (0..1). */
         this.relit = { start: -1000, length: 0 };
         this.relitNow = 0;
+        this.emberColor = [0, 0, 0];
         this.story?.reset(time);
         this.resetFigures();
         this.lastLanding = null;
@@ -441,8 +447,9 @@ export class StillwaterWorld {
         yield 'noise';
         const noise = createNoiseTexture(this.noiseField, NOISE_SIZE);
         const shore = createShoreTexture();
-        this.textures.push(noise, shore);
-        const u = createStillwaterUniforms({ noise, shore });
+        const ridges = createRidgeTexture(this.tier.wood);
+        this.textures.push(noise, shore, ridges);
+        const u = createStillwaterUniforms({ noise, shore, ridges });
         this.u = u;
         const { tier } = this;
         const banks = { hero: true, stage: true };
@@ -459,14 +466,13 @@ export class StillwaterWorld {
         this.water = createWater(u, {
             mirrorScale: tier.mirror,
             lite: tier.lite,
-            wood: tier.wood,
             glitter: tier.glitter,
             columns: tier.columns,
             samples: this.samples,
         });
         this.addPart('water', this.water);
         if (this.water.reflectorTarget) this.root.add(this.water.reflectorTarget);
-        this.addPart('sky', createSky(u, { lite: tier.lite, wood: tier.wood }));
+        this.addPart('sky', createSky(u, { lite: tier.lite }));
         yield 'water and sky';
 
         // ── The stage: what stands in the scene (mirrored by the water's pass) ──
@@ -531,6 +537,7 @@ export class StillwaterWorld {
         this.addPart('elk', this.moose, air);
         this.addPart('lampGlow', createLampGlow(u), air);
         this.addPart('pillars', createPillars(u), air);
+        this.addPart('trails', createTrails(u, tier.lite), air);
         // (Each of these is drawn only while it is there: none of them costs a rest frame anything.)
         WAITING_PARTS.forEach((name) => {
             if (this.parts[name]) this.parts[name].mesh.visible = false;
@@ -921,6 +928,7 @@ export class StillwaterWorld {
         this.story.onEnd(this.time);
         this.gatherAll(this.time, 0.6);
         // The night's lights sink low a while: the lantern, her light, every wisp on its way home.
+        this.duskAt = this.time;
         this.env.dusk.hit(1, this.time);
     }
 
@@ -928,6 +936,7 @@ export class StillwaterWorld {
     bindCamera(camera) {
         this._camera = camera;
         if (!camera) return;
+        this.baseFilmOffset = camera.filmOffset || 0;
         camera.layers.enable(HERO_LAYER);
         const reflection = this.water?.reflection;
         if (reflection?.reflector?.getVirtualCamera) {
@@ -944,7 +953,14 @@ export class StillwaterWorld {
         // An impact nudges the lens; a fever of play leans the viewer in a little.
         const kick = this.env.kick.valueAt(t);
         const fov = fovForAspect(this.aspect) - (kick * 0.5 + this.heat.fever * 0.4) * calm;
-        if (camera.fov !== fov || camera.near !== EYE.near || camera.far !== EYE.far) {
+        // His broad shoulder and the swinging flame need more of the narrow
+        // frame than her dress. Shift the lens, leaving the water plane and
+        // the eye fixed so the reflection, picking and light stay in register.
+        const margin = 0.067 * (1 - smooth(0.52, 0.98, this.aspect));
+        const shift = margin > 0 ? 2 * margin * camera.getFilmWidth() * Math.tan(fov * DEG * 0.5) * this.aspect : 0;
+        const offset = (this.baseFilmOffset || 0) + shift;
+        if (camera.fov !== fov || camera.near !== EYE.near || camera.far !== EYE.far || camera.filmOffset !== offset) {
+            camera.filmOffset = offset;
             camera.fov = fov;
             camera.near = EYE.near;
             camera.far = EYE.far;
@@ -1254,6 +1270,12 @@ export class StillwaterWorld {
     sendDrop(from, to, rgb, strength, wisp, boost = 1) {
         const flight = this.reducedMotion ? 0.12 : DROP_FLIGHT * (0.8 + Math.min(0.6, Math.hypot(to[0] - from[0], to[2] - from[2]) / 14));
         const lands = this.time + flight;
+        if (strength >= 1 && !this.reducedMotion) {
+            if (this.splashes.length === 2) this.splashes.shift();
+            this.splashes.push({
+                x: to[0], z: to[2], time: lands, rgb,
+            });
+        }
         this.drops?.launch({
             from, to, rgb, time: this.time, flight, size: 0.2 + strength * 0.14,
         });
@@ -1329,7 +1351,7 @@ export class StillwaterWorld {
         let rgb;
         if (quad) rgb = [...TARNFIRE];
         else if (n === 1) rgb = [...p.crest];
-        else if (n === 2) rgb = [0, 1, 2].map((c) => p.crest[c] * 0.6 + p.spirit[c] * 0.5);
+        else if (n === 2) rgb = [0.98, 0.45, 0.67];
         else rgb = [0, 1, 2].map((c) => p.crest[c] * 0.35 + p.heart[c] * 0.75);
         if (deep > 0) rgb = rgb.map((c, i) => lerp(c, TARNFIRE[i], deep * 0.7));
         const peak = Math.max(rgb[0], rgb[1], rgb[2], 1e-4);
@@ -1344,6 +1366,8 @@ export class StillwaterWorld {
         }
         this.addStroke({
             time: birth,
+            lines: quad ? 4 : n,
+            twist,
             fronts: Math.min(6, (perfect ? 4 : n) + depth - 1),
             strength: Math.min(1.9, (0.6 + 0.15 * n + (quad ? 0.3 : 0)) * (1 + 0.18 * (depth - 1)) + 0.02 * steps),
             gold: quad ? 1 : deep,
@@ -1463,7 +1487,12 @@ export class StillwaterWorld {
                 }
             }
         }
-        if (perfect) this.lift = 1;
+        if (perfect) {
+            this.lift = 1;
+            this.raisePillars(birth, 1.3, 1);
+            this.visitor('shower', birth + 0.5, nightHash(this.counts.clears, 29));
+            this.moonRingAt = { time: birth + 0.15, strength: 1 };
+        }
         if (twist) {
             // A whirl where the piece went in: the water winds about it, and light spirals up out of it.
             const at = this.lastLanding || [-3 * this.squeeze, -2];
@@ -1720,6 +1749,8 @@ export class StillwaterWorld {
         if (!u) return;
         const p = this._palette;
         // Her light in his lantern after a visit: it burns pale gold a long while.
+        // The coal she carried away keeps the hue it had before they exchanged light.
+        for (let c = 0; c < 3; c++) this.emberColor[c] = p.lantern[c];
         this.relitNow = this.relitAt(this.time);
         if (this.relitNow > 0) {
             const k = 0.62 * this.relitNow;
@@ -1998,9 +2029,9 @@ export class StillwaterWorld {
             out[1] = PLACES.ember[1] + 0.06 * Math.sin(t * 0.7);
             out[2] = PLACES.ember[2];
             out[3] = 0.95 * k * (0.9 + 0.1 * Math.sin(t * 2.3) * Math.sin(t * 1.3 + 1));
-            rgb[0] = pal.lantern[0];
-            rgb[1] = pal.lantern[1];
-            rgb[2] = pal.lantern[2];
+            rgb[0] = this.emberColor[0];
+            rgb[1] = this.emberColor[1];
+            rgb[2] = this.emberColor[2];
             return out;
         }
         if (e.type === 'gift') {
@@ -2388,7 +2419,7 @@ export class StillwaterWorld {
             + this.lifeGlow('spirit', t) + this.pulseGlow('spirit', t));
         const l = this._lantern;
         // (When their eyes meet, both lights warm a little.)
-        u.lanternAt.value.set(l[0], l[1], l[2], 0.5 + this.power * 0.35 + this.fedR * 0.7 + this.stepFlash * 0.2
+        u.lanternAt.value.set(l[0], l[1], l[2], 0.78 + this.power * 0.35 + this.fedR * 0.7 + this.stepFlash * 0.2
             + this.story.gaze * 0.15 + glow * 1.15 + this.crown * 0.4 + this.flare * 1.1 + this.lifeGlow('troll', t)
             + this.pulseGlow('troll', t) + 0.25 * this.relitNow);
         // The path of light that runs between them on the water while the chain holds them near
@@ -2418,6 +2449,14 @@ export class StillwaterWorld {
         const sr = this.spirit?.rootWalk();
         u.path.value.set(Math.max(this.story.path, Math.min(1, 0.6 * this.flare)), this.story.gaze, taken, 0);
         if (sr) u.pathEnds.value.set(sr.x, sr.z, l[0], l[2]);
+
+        // Let their exchange linger after a gesture and fade even if play interrupts it.
+        const farewell = this.story.partingUntil >= 0 ? 0.44 : 0;
+        const attention = duet ? 0.86 : farewell;
+        this.conversation += (attention - this.conversation) * approach(1.6, dt);
+        while (this.splashes.length && t - this.splashes[0].time > 0.9) this.splashes.shift();
+        const { trails } = this.parts;
+        trails.mesh.visible = (!this._only || this._only.has('trails')) && trails.update(this) > 0;
 
         // ── Post ──
         const swell = E.swell.valueAt(t);
@@ -2521,6 +2560,10 @@ export class StillwaterWorld {
             this.renderer.setClearColor(this._clear.color, this._clear.alpha);
         }
         this._camera?.layers?.disable?.(HERO_LAYER);
+        if (this._camera && this._camera.filmOffset !== (this.baseFilmOffset || 0)) {
+            this._camera.filmOffset = this.baseFilmOffset || 0;
+            this._camera.updateProjectionMatrix();
+        }
         this.disposables = [];
         this.textures = [];
         this.parts = {};

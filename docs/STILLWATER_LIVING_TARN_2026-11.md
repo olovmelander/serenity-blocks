@@ -1,5 +1,8 @@
 # Stillwater — the living tarn
 
+For the December changes to the picture, story timing, clear effects and solo layout, see
+[Light across the lake](STILLWATER_LIGHT_ACROSS_THE_LAKE_2026-12.md).
+
 Implemented 2026-11-17 on `feature/stillwater-living-tarn`, with Three.js 0.187.0, on top of the
 tarn of 2026-10 (`STILLWATER_VISUAL_OVERHAUL_2026-10.md`), its wood (`STILLWATER_SPRUCE_WOOD_2026-10.md`)
 and its two figures (`STILLWATER_STORY_2026-10.md`, `STILLWATER_FIGURES_LIFE_2026-10.md`), all of

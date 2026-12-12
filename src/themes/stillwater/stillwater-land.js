@@ -11,6 +11,9 @@ import * as THREE from 'three/webgpu';
 import {
     Fn,
     attribute,
+    abs,
+    cameraPosition,
+    dot,
     float,
     mix,
     normalWorld,
@@ -164,7 +167,11 @@ export function createBoulders(u, plan, opts = {}) {
         const albedo = mix(stone, moss, top.mul(0.92)).toVar();
         const wet = float(1.0).sub(smoothstep(0.02, 0.3, P.y));
         albedo.mulAssign(float(1.0).sub(wet.mul(0.6)));
-        const col = swLight(u, albedo, N, P, { wrap: 0.3 });
+        const eye = normalize(cameraPosition.sub(P));
+        const rim = float(1).sub(smoothstep(0.0, 0.52, abs(dot(eye, N))));
+        const glaze = n2.b.mul(0.11).add(wet.mul(0.18)).mul(smoothstep(-0.15, 0.45, N.y));
+        const col = swLight(u, albedo, N, P, { wrap: 0.3 })
+            .add(u.moonLight.mul(rim).mul(glaze).mul(u.breath));
         return vec4(swFog(u, col, P), 1.0);
     })();
     const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, plan.length));
