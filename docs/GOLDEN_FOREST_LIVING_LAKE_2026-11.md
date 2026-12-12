@@ -1,5 +1,7 @@
 # Golden Forest — the living lake (2026-11-25)
 
+The [December review and capture set](GOLDEN_FOREST_LANTERN_SHORE_2026-12.md) covers the revised light, shore, mooring, gameplay effects and solo interface.
+
 Asked for by Olov: audit the Golden Forest theme thoroughly, then lift it until it is one of the
 game's most stunning: review every part (the conifers, the island, the lake with its reflections
 and sun glints, the mist, the low sun and golden haze, the mountains, the reeds, the dock and the

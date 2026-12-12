@@ -1,7 +1,7 @@
 # Golden Forest — asset attribution
 
 Every file in this folder is a project-owned original, authored procedurally in
-Blender 4.5.9 LTS on 2026-10-05 for this repository by
+Blender for this repository, first in 4.5.9 LTS on 2026-10-05, by
 `scripts/blender/golden_forest_assets.py` (helpers in `scripts/blender/golden_forest/`,
 built on the Fall grove's branching library in `scripts/blender/fall_grove/`).
 It contains no third-party geometry, texture, scan, photograph or generative-model
@@ -16,9 +16,14 @@ project (proprietary, all rights reserved).
 | `spruce-hero.glb`, `pine-hero.glb` | The two framing trees: an old Norway spruce with surface roots, and a Scots pine that leans out over the water. One bark mesh each, plus the foliage sites. |
 | `spruce-grove-a/b/c/d.glb`, `pine-grove-a/b.glb` | The conifers of the shores, headland, promontory, island and islet. |
 | `golden-forest-foliage.glb` | The shared needle geometry: spruce bough sections (long- and short-curtained) and pine clumps, each at a near and a far level of detail. |
-| `golden-forest-props.glb` | A clinker rowboat, a plank jetty, three boulders and a dead pine. |
+| `golden-forest-props.glb` | A clinker rowboat, plank jetty with a lantern, three boulders, a dead pine, a loon and flowering lily pads. |
 | `golden-forest-impostors.png` | Front elevations of the six grove trees for the far shores. |
 | `golden-forest-crane.glb` | The birds: a common crane in a near and a far level of detail, its wings weighted to the two hinges the theme folds them about (authored 2026-10-28 in Blender 5.2.2 by `golden_forest/crane.py`). |
+
+The 2026-12-12 foliage and props revision was built with Blender MCP from the same
+generator. The spruce shoots have split tips. The lantern glass, loon plumage and
+lily petals carry distinct vertex masks for their materials. The lake places the
+birds, moves their heads and draws their wakes from the same swimming paths.
 
 ## How the trees are made
 

@@ -145,6 +145,7 @@ export class GoldenForestLight {
         this.uEyeGround = uniform(new THREE.Vector2(0, 14.5));
         // The evening after a game: the light sinks toward the blue hour (0..1).
         this.uDusk = uniform(0);
+        this.uBlueHour = uniform(0);
         // The colours the hour rests at (setMood); hot play deepens them toward sunset (update()).
         // `haze` is the resting density of the air.
         this.resting = {
@@ -227,11 +228,11 @@ export class GoldenForestLight {
         const overhead = saturate(direction.y);
         const flat = normalize(vec2(direction.x, direction.z).add(vec2(0.0001, 0)));
         const sunFlat = normalize(vec2(this.uSunDir.x, this.uSunDir.z));
-        const toward = dot(flat, sunFlat).mul(0.5).add(0.5);
+        const toward = saturate(dot(flat, sunFlat));
         const band = mix(this.uSkyAway, this.uSkyToward, pow(toward, 2.4).mul(this.uWarmth.mul(0.2).add(0.92)));
-        const upper = mix(this.uZenith, this.uSkyMid, pow(overhead.oneMinus(), 1.7));
-        const glow = this.uSunColor.mul(pow(sunward, 5).mul(0.03).add(pow(sunward, 40).mul(0.12)));
-        return mix(upper, band, pow(overhead.oneMinus(), 3.4)).add(glow);
+        const upper = mix(this.uZenith, this.uSkyMid, pow(overhead.oneMinus(), 3.1));
+        const glow = this.uSunColor.mul(pow(sunward, 8).mul(0.025).add(pow(sunward, 48).mul(0.14)));
+        return mix(upper, band, pow(overhead.oneMinus(), 5.6)).add(glow);
     }
 
     /** Aerial perspective: distance and the damp air over the water fade a colour into lit air. */
@@ -242,7 +243,7 @@ export class GoldenForestLight {
         const low = exp(max(world.y.sub(this.uGroundLevel), 0).mul(-0.03));
         const amount = exp(range.mul(this.uHaze).mul(low.mul(0.9).add(0.45)).negate()).oneMinus();
         const sunward = saturate(dot(direction, this.uSunDir));
-        const air = this.uHazeCool.add(this.uHazeWarm.mul(pow(sunward, 3).mul(this.uHazeSun)
+        const air = this.uHazeCool.add(this.uHazeWarm.mul(pow(sunward, 7).mul(this.uHazeSun)
             .add(this.uWarmth.mul(0.05))));
         return mix(colour, air, saturate(amount.mul(strength)));
     }
@@ -272,7 +273,7 @@ export class GoldenForestLight {
         // 0 on the sun's bearing, 1 square to it and beyond.
         const round = saturate(float(1).sub(dot(bearing, sunFlat)));
         const reach = this.uGild.x.mul(1.25);
-        return smoothstep(reach, reach.sub(0.22), round).mul(this.uGild.y);
+        return smoothstep(reach.sub(0.22), reach, round).oneMinus().mul(this.uGild.y);
     }
 
     /**
@@ -373,6 +374,9 @@ export class GoldenForestLight {
         this.uCloudClock.value = this.cloudTime;
         this.uGild.value.set(clamp01(worn?.gildReach), clamp01(worn?.gild));
         this.uDusk.value = clamp01(worn?.dusk);
+        const period = GOLDEN_FOREST_MOODS.length;
+        const hour = THREE.MathUtils.euclideanModulo(this.moodPhase, period);
+        this.uBlueHour.value = Math.max(this.uDusk.value, THREE.MathUtils.smoothstep(1 - Math.abs(hour - 3), 0, 1));
         this.uGust.value = clamp01(worn ? worn.gust : frame.gust) * 1.6 * motion;
         this.uWarmth.value = clamp01(worn ? worn.warmth : frame.warmth);
         // The fireflies, the motes and the rings' gold glow brighter the hotter play runs.

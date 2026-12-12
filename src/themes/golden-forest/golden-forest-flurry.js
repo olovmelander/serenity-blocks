@@ -213,15 +213,17 @@ export class GoldenForestFlurry {
             const toEye = normalize(cameraPosition.sub(at));
             const speed = length(flight);
             // (A drop is a bead: it barely draws out. A helix spark trails.)
-            const streak = saturate(speed.mul(0.11)).mul(drop.mul(0.3).add(helix)).toVar();
+            const streak = saturate(speed.mul(0.11)).mul(drop.mul(0.38).add(helix.mul(0.58))).toVar();
             const along = normalize(flight.sub(toEye.mul(dot(flight, toEye))).add(vec3(0, 0.00001, 0)));
             const across = normalize(cross(along, toEye));
-            // What it is made of: a drop is the sun in a bead of water, a helix spark pale gold, pollen
+            // What it is made of: a drop is the sun in a bead of water, a helix spark amber or blue, pollen
             // the dull gold of dust in a beam, falling gold a brighter mote that turns as it falls.
             const twinkle = pow(saturate(sin(t.mul(seed.mul(5).add(3)).add(seed.mul(60))).mul(0.5).add(0.5)), 3);
             // (A drop is cool white: it holds the sky, and so stands apart from the fireflies' amber.)
-            const dropLook = vec4(light.uSunColor.mul(0.1).add(vec3(0.62, 0.7, 0.82)), twinkle.mul(0.9).add(0.6));
-            const helixLook = vec4(1.0, 0.56, 0.14, share.oneMinus().mul(0.75).add(0.3));
+            const dropLook = vec4(light.uSunColor.mul(0.1).add(vec3(0.41, 0.8, 1.24)), twinkle.mul(1.1).add(0.72));
+            const strand = mix(vec3(1.24, 0.42, 0.04), vec3(0.33, 0.77, 1.45), seed.mul(2));
+            const helixLook = vec4(strand, share.oneMinus().mul(0.7).add(0.26)
+                .mul(sin(A.w.mul(24).add(seed.mul(6.28))).mul(0.24).add(1)));
             const pollenLook = vec4(light.uHazeWarm.mul(0.75).add(vec3(0.2, 0.13, 0.03)), twinkle.mul(0.3).add(0.3));
             const fallLook = vec4(light.uSunColor.mul(0.18).add(vec3(0.75, 0.5, 0.15)), twinkle.mul(1.1).add(0.22));
             const moteLook = mix(pollenLook, fallLook, fall);

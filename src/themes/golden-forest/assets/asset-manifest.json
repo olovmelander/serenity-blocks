@@ -148,17 +148,17 @@
     },
     {
       "file": "golden-forest-foliage.glb",
-      "bytes": 46024,
-      "sha256": "21ca5a101a1c369423d38548eee2822fa24f9eab64090b9f75a09d8573413b70",
+      "bytes": 50136,
+      "sha256": "8180064a1ff040ed9f528a31f1ba7a8c05f0d35b9c2feefac1f6dc066c153db4",
       "kind": "foliage",
       "meshes": {
         "spruce_frond_0": {
-          "shoots": 10,
-          "triangles": 200
+          "shoots": 19,
+          "triangles": 272
         },
         "spruce_frond_1": {
-          "shoots": 10,
-          "triangles": 200
+          "shoots": 19,
+          "triangles": 272
         },
         "spruce_bough_0": {
           "shoots": 7,
@@ -258,15 +258,15 @@
     },
     {
       "file": "golden-forest-props.glb",
-      "bytes": 225844,
-      "sha256": "238869a36004c242347ece791845ec2a249ddaa25a58c469bfde9bdc8b98e772",
+      "bytes": 270900,
+      "sha256": "1d490dcef107ea3d9f3357358ead26607b3d6ae99906ea306cd9be4e5b555a4c",
       "kind": "props",
       "meshes": {
         "rowboat": {
           "triangles": 1444
         },
         "jetty": {
-          "triangles": 948
+          "triangles": 1152
         },
         "boulder_a": {
           "triangles": 1280
@@ -279,6 +279,12 @@
         },
         "snag": {
           "triangles": 2280
+        },
+        "loon": {
+          "triangles": 920
+        },
+        "lilies": {
+          "triangles": 804
         }
       }
     },

@@ -25,7 +25,7 @@ const SPECIES = ['spruce', 'pine'];
 const REQUIRED_FOLIAGE = ['spruce_frond_0', 'spruce_frond_1', 'spruce_bough_0', 'spruce_bough_1', 'pine_tuft_0',
     'pine_tuft_1', 'pine_clump_0', 'pine_clump_1'];
 // Everything GoldenForestShore looks up by name.
-const REQUIRED_PROPS = ['rowboat', 'jetty', 'boulder_a', 'boulder_b', 'boulder_c', 'snag'];
+const REQUIRED_PROPS = ['rowboat', 'jetty', 'boulder_a', 'boulder_b', 'boulder_c', 'snag', 'loon', 'lilies'];
 const FOLIAGE_FILE = 'golden-forest-foliage.glb';
 const PROPS_FILE = 'golden-forest-props.glb';
 const IMPOSTOR_FILE = 'golden-forest-impostors.png';

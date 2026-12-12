@@ -9,7 +9,7 @@ import { seededRandom } from '../../utils/helpers.js';
 export const meta = {
     id: 'golden-forest',
     title: 'Golden Forest — the lake at the golden hour',
-    description: 'Blender-grown spruce and pine around a mirror lake: a low sun, shafts, fireflies and rings.',
+    description: 'Follow the loons past the lantern dock as five changing skies light the lake and the forest.',
 };
 
 export function create({
@@ -167,7 +167,7 @@ export function create({
         world?.update(time, dt, frame);
         post?.update(frame);
     };
-    // ?event=lock|drop|clear|double|triple|quad|combo|streak|spin|perfect|level|over, placed
+    // ?event=lock|drop|clear|double|triple|quad|combo|streak|twist|b2b|perfect|level|over, placed
     // with ?col=0..9 and ?row=0..19 (0 is the top visible row).
     const fire = (event) => {
         const column = Number(params.get('col') ?? 1);

@@ -27,6 +27,7 @@ import { GoldenForestSparkDirector } from './golden-forest-spark-director.js';
 import { GoldenForestSparks } from './golden-forest-sparks.js';
 import { GOLDEN_FOREST_STAGE_DEPTH, GoldenForestStage } from './golden-forest-stage.js';
 import { GoldenForestTerrain, goldenForestGroundHeight } from './golden-forest-terrain.js';
+import { GoldenForestTraces } from './golden-forest-traces.js';
 import { drainSteps } from '../shared/build-steps.js';
 import { easeStep, nearestStep } from '../shared/mood-clock.js';
 
@@ -162,10 +163,11 @@ export class GoldenForestWorld {
         });
         this.group.add(this.flurry.group);
         this.flurry.build();
+        this.traces = new GoldenForestTraces({ light, tier, group: this.flurry.group });
         this.flurry.crowns = this.pollenCrowns();
         yield 'flurry';
         this.lake = new GoldenForestLake({
-            light, tier, lakeMap: this.terrain.lakeMap, samples: this.samples,
+            light, tier, lakeMap: this.terrain.lakeMap, samples: this.samples, wakes: this.shore.inlet?.wakes,
         });
         this.group.add(this.lake.group);
         this.lake.build();
@@ -229,6 +231,7 @@ export class GoldenForestWorld {
         this.director?.reset();
         this.sparks?.reset();
         this.flurry?.reset();
+        this.traces?.reset();
         this.lake?.reset();
         this.birds?.reset();
         Object.assign(this.worn, {
@@ -415,6 +418,7 @@ export class GoldenForestWorld {
         this.sparks.update(dt, env);
         // The bursts the director asked for, the lake's tracks, and the skeins it has called.
         this.flurry.play(frame, { time, stage: this.stage, ripples: this.lake.ripples });
+        this.traces.update(frame, this.stage, time, worn.motion, this.ribbons.warming);
         this.lake.setTracks(this.placeTracks(frame));
         if (frame.epoch !== this.flightEpoch) {
             this.flightEpoch = frame.epoch;
@@ -456,6 +460,8 @@ export class GoldenForestWorld {
         if (this.disposed) return;
         this.disposed = true;
         this.lake?.dispose();
+        this.traces?.dispose();
+        this.traces = null;
         this.flurry?.dispose();
         this.sparks?.dispose();
         this.ribbons?.dispose();
