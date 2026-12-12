@@ -206,16 +206,6 @@
     --sp-wall: #3a9498;
 }
 
-/* The lake's green edge around the well and a frosted silver queue. */
-:where(body:has(#aurora-theme.active)) .single-player-stage[data-board='well']:not(:where(
-    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
-)) {
-    --sp-hue: #badfda;
-    --sp-hue-rgb: 186, 223, 218;
-    --sp-wall: #69ad9c;
-    --sp-wall-glow: rgb(85 173 150 / 22%);
-}
-
 /* The mint lake lights the ledger and the violet shore frames the ordinary solo well. */
 :where(body:has(#lunara-theme.active)) .single-player-stage[data-board='well']:where(:not(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-danger], [data-still-air]
@@ -284,6 +274,17 @@
     --sp-hue-rgb: 242, 210, 160;
     --sp-wall: #467f99;
     --sp-wall-glow: rgb(80 157 203 / 24%);
+}
+
+/* Pyrestorm. Copper on the basalt rim, pale gold for the readouts.
+   Leave danger and the mode-specific boards in charge of their own cues. */
+:where(body:has(#pyrestorm-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffdaaa;
+    --sp-hue-rgb: 255, 218, 170;
+    --sp-wall: #d0805a;
+    --sp-wall-glow: rgb(255 122 67 / 24%);
 }
 
 /* The loom's pearl on the queue, cool silver on the well and a rose selvedge on the ledger. */
@@ -511,6 +512,29 @@
     background: linear-gradient(180deg, rgb(9 16 34 / 86%), rgb(12 16 34 / 90%) 22%, rgb(12 14 31 / 94%));
 }
 
+/* Keep the spawn area and queue legible when sheet lightning fills the sky. */
+:where(body:has(#pyrestorm-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) #single-player-card #phaser-game-container {
+    background: linear-gradient(180deg, #1d1424da, #130f1cf0 29%, #100e19ef);
+}
+
+:where(body:has(#pyrestorm-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) #single-player-container .player-next-piece {
+    background: linear-gradient(155deg, #35202afa, #171320f7);
+    border-color: #784539;
+    opacity: 0.9;
+}
+
+:where(body:has(#pyrestorm-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) #single-player-container .player-next-piece.highlight {
+    border-color: #f7b984;
+    background: linear-gradient(155deg, #512b28, #1c1323 76%);
+    opacity: 1;
+}
+
 /* The walls: left, right and floor, fading out toward the top; the pieces meet them. */
 .single-player-stage[data-board='well'] #single-player-border {
     position: absolute;
@@ -619,6 +643,16 @@
     transform: none;
 }
 
+:where(body:has(#pyrestorm-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) .single-player-stats-bar {
+    border-color: rgb(224 144 99 / 39%);
+    background:
+        linear-gradient(90deg, transparent, #ff955d 24%, #ffe1af 37%, #9f534c 64%, transparent) top center / 88% 1px no-repeat,
+        radial-gradient(ellipse at 12% 0%, #ac48382e, transparent 56%),
+        linear-gradient(152deg, #281923fa, #150f1df7 66%, #1c1425f7);
+}
+
 :where(body:has(#bioluminescence-theme.active)) .single-player-stage[data-board='well']:not(:where(
     .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
 )) .single-player-stats-bar {
@@ -704,14 +738,6 @@
     --sb-text-faint: #cab9d2;
     border-color: rgb(201 145 188 / 31%);
     background: linear-gradient(145deg, rgb(43 23 54 / 97%), rgb(18 15 37 / 96%) 65%, rgb(18 27 40 / 96%));
-}
-
-:where(body:has(#aurora-theme.active)) .single-player-stage[data-board='well']:not(:where(
-    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
-)) .single-player-stats-bar {
-    --sb-text-faint: #b4caca;
-    border-color: rgb(136 197 183 / 31%);
-    background: linear-gradient(150deg, #1a363bfa, #101c2aef 72%);
 }
 
 :where(body:has(#cinder-drift-theme.active)) .single-player-stage[data-board='well']:not(:where(
@@ -892,6 +918,50 @@
 
         & .sp-level-fill {
             background: linear-gradient(90deg, #9582ff, #65d8ff 78%, #fff1ca);
+        }
+    }
+}
+
+/* Aurora's green edge and blue ice. Keep the spawn rows dark under the gold crown. */
+:where(body:has(#aurora-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #a4f6db;
+    --sp-hue-rgb: 164, 246, 219;
+    --sp-wall: #73cfba;
+    --sp-wall-glow: rgb(100 221 193 / 25%);
+    --sb-world-label: #bbdfeb;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(180deg, #091c30cb, #091627e8 18%, #071326ec);
+        box-shadow: inset 0 0 21px rgb(65 153 164 / 9%), 0 14px 36px rgb(2 9 23 / 32%);
+    }
+
+    & #single-player-container .player-next-piece {
+        background: linear-gradient(151deg, #173349f7, #09162af7 76%);
+        border-color: rgb(148 203 226 / 40%);
+        opacity: 0.94;
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        background: linear-gradient(145deg, #1d494d, #0c1931 82%);
+        border-color: #8debd0;
+        box-shadow: inset 0 1px 0 rgb(205 255 248 / 22%), 0 0 15px rgb(95 238 192 / 19%);
+        opacity: 1;
+    }
+
+    & .single-player-stats-bar {
+        --sb-text-faint: #bad8df;
+        border-color: rgb(143 219 209 / 37%);
+        background: linear-gradient(151deg, #183d46fa, #0b1c31f5 54%, #151932f7);
+        box-shadow: inset 0 1px 0 rgb(211 248 255 / 9%), 0 9px 28px rgb(3 9 22 / 26%);
+
+        &::before {
+            background: linear-gradient(#91a5ee, #93ffe0 43%, #66d8bd 75%, #ff98c7);
+        }
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #8eeed7, #a9cbff 69%, #f9aad6);
         }
     }
 }

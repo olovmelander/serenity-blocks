@@ -25,6 +25,7 @@ import {
 } from './aurora-bakes.js';
 import { resolveAuroraQuality } from './aurora-quality.js';
 import { AuroraSky } from './aurora-sky.js';
+import { AuroraTrails } from './aurora-trails.js';
 
 /** The artwork is authored for this seed: the massifs, the saddle and the star field. */
 export { AURORA_SEED };
@@ -41,7 +42,8 @@ const RIPPLE_FAR = 200;
  */
 const CROWN_HEIGHT = 0.5;
 /** A fireball's look in the meteor pool: a long train, a wide head. */
-const FIREBALL = Object.freeze({ tail: 0.7, width: 0.014 });
+const FIREBALL = Object.freeze({ tail: 0.63, width: 0.016 });
+const LAST_STAR = Object.freeze({ tail: 0.5, width: 0.008 });
 /** Meteors waiting their turn for a free slot: a fever's volleys become a shower. */
 const METEOR_QUEUE = 16;
 /** Seconds between the meteors of one volley, so they never start on the same frame. */
@@ -94,6 +96,10 @@ export class AuroraWorld {
             skyTurn: uniform(new THREE.Vector2(1, 0)),
             mistGain: uniform(night.mist),
             dustGain: uniform(night.dust),
+            windows: uniform(1),
+            snowfall: uniform(0),
+            airMotion: uniform(1),
+            hush: uniform(0),
         };
 
         this.noiseTexture = new THREE.DataTexture(
@@ -159,6 +165,7 @@ export class AuroraWorld {
         this.landscape = new AuroraLandscape({ ...land, build: false });
         yield* this.landscape.buildSteps(land);
         this.ice = new AuroraIceFissures(this.group, this.uniforms);
+        this.trails = new AuroraTrails(this.group, this.preset, this.uniforms, createRandom(seed ^ 0x9b6));
         yield 'landscape';
         this.air = new AuroraAir({
             parent: this.group,
@@ -226,11 +233,16 @@ export class AuroraWorld {
      * Report where a board sits on screen (fractions of the viewport width, 0 left … 1
      * right), so its events land in the sky above it. Slot 0 is the lone board.
      */
-    setBoardSpan(index, left, right) {
+    setBoardSpan(index, left, right, scoreTop) {
         if (!Number.isFinite(left) || !Number.isFinite(right) || right <= left) return;
         const leftAzimuth = Math.atan((left * 2 - 1) * this.tangentX);
         const rightAzimuth = Math.atan((right * 2 - 1) * this.tangentX);
-        this.director.setBoard(index, (leftAzimuth + rightAzimuth) / 2, (rightAzimuth - leftAzimuth) / 2);
+        // On wide solo layouts the upper right of the playfield is occupied by the score.
+        // Convert its top edge into the same elevation space as the curls and crystal trails.
+        const halfFov = THREE.MathUtils.degToRad(this.camera.fov / 2);
+        const floor = Number.isFinite(scoreTop) ? this.pitch + Math.atan((1 - 2 * scoreTop) * Math.tan(halfFov)) : 0;
+        const centre = (leftAzimuth + rightAzimuth) / 2;
+        this.director.setBoard(index, centre, (rightAzimuth - leftAzimuth) / 2, floor);
     }
 
     /** Drawing-buffer size in device pixels: sizes the curtain buffer and the stars. */
@@ -244,6 +256,7 @@ export class AuroraWorld {
     setReducedMotion(reduced) {
         this.reducedMotion = reduced === true;
         this.director.setReducedMotion(this.reducedMotion);
+        this.uniforms.airMotion.value = this.reducedMotion ? 0 : 1;
         this.landscape?.spruces?.setReducedMotion?.(this.reducedMotion);
         this.rig.breathe = !this.reducedMotion;
         this.rig.pointer = !this.reducedMotion;
@@ -254,22 +267,38 @@ export class AuroraWorld {
         const { director } = this;
         const curtain = this.curtains.uniforms;
         curtain.tau.value = director.tau;
+        // The large folds travel independently of the quick movement inside a ray.
+        // The far sheet sometimes clears the ridge, then sinks back into the valley.
+        const t = director.tau;
+        const travel = this.reducedMotion ? 0.26 : 1;
+        curtain.drift.value.set(
+            (Math.sin(t * 0.081) * 17 - Math.sin(t * 0.033) * 24) * travel,
+            (Math.sin(t * 0.056 + 2.4) * 53 + Math.sin(t * 0.026) * 29) * travel,
+            (Math.cos(t * 0.062) - 1) * 67 * travel,
+            (t * 0.0021 + Math.sin(t * 0.21) * 0.032) * travel,
+        );
         curtain.rayPhase.value = director.rayPhase;
         curtain.sway.value = director.sway;
         curtain.height.value = director.height;
-        curtain.crown.value = director.crown;
+        // Make space for the crown. With all the secondary curtains still fully
+        // lit the gold streamed into the red tops and turned the whole sky peach.
+        const { gold, corona, flashing } = director;
+        curtain.crown.value = director.crown * (1 - gold * 0.83);
         curtain.fringe.value = director.fringe;
         curtain.violet.value = director.violet;
-        curtain.surge.value = director.surge;
+        curtain.surge.value = director.surge * flashing;
         curtain.diffuse.value = director.diffuse;
         curtain.pulsating.value = director.pulsating;
-        curtain.compress.value = director.compress;
+        curtain.compress.value = director.compress + corona * 0.19 + gold * 0.13;
         const bands = director.sweepBands;
         for (let i = 0; i < curtain.sweep.array.length; i += 1) {
-            curtain.sweep.array[i].set(bands[i * 4], bands[i * 4 + 1], bands[i * 4 + 2], 0);
+            curtain.sweep.array[i].set(bands[i * 4], bands[i * 4 + 1] * flashing, bands[i * 4 + 2], 0);
         }
         curtain.tint.value.set(director.tint[0], director.tint[1], director.tint[2], director.tint[3]);
-        for (let i = 0; i < director.arcGain.length; i += 1) curtain.arcGain.array[i] = director.arcGain[i];
+        for (let i = 0; i < director.arcGain.length; i += 1) {
+            const dim = 1 - corona * 0.22 - gold * (i === 0 ? 0.27 : 0.38);
+            curtain.arcGain.array[i] = director.arcGain[i] * dim * (1 - director.activity * 0.38 * (1 - flashing));
+        }
         for (let i = 0; i < curtain.billow.array.length; i += 1) {
             curtain.billow.array[i].set(
                 director.billows[i * 4],
@@ -303,6 +332,12 @@ export class AuroraWorld {
         // The mist breathes on a slow beat of its own under the hour's.
         this.uniforms.mistGain.value = hours.mist * (1 + 0.22 * Math.sin(this.time * 0.071 + 1.3));
         this.uniforms.dustGain.value = hours.dust;
+        this.uniforms.windows.value = 0.89 + director.pillarLevel * 0.8 + director.gold * 0.48 - director.hush * 0.52;
+        this.uniforms.hush.value = director.hush;
+        // Gusts pass at a different tempo to the hour and to the wandering folds.
+        const gust = 0.62 * Math.sin(this.time * 0.091 - 2.8) + 0.38 * Math.sin(this.time * 0.147 + 0.35);
+        const snow = THREE.MathUtils.smoothstep(gust, 0.26, 0.89);
+        this.uniforms.snowfall.value = this.reducedMotion ? 0 : Math.max(snow, director.hush * 0.88);
     }
 
     /** Hand the director's queued one-shots to the layers that draw them. */
@@ -383,6 +418,7 @@ export class AuroraWorld {
             brightness: entry.brightness,
             warmth: entry.warmth,
             ...(entry.kind === 1 ? FIREBALL : null),
+            ...(entry.kind === 2 ? LAST_STAR : null),
         });
         entry.at = Infinity;
     }
@@ -407,6 +443,7 @@ export class AuroraWorld {
         this.director.update(dt, time);
         this.drainDirector();
         this.ice.update(time);
+        this.trails.update(time, this.director, this.tangentX);
         this.applyDirector();
         if (pointer && !this.reducedMotion) this.rig.setPointer(pointer.x, pointer.y);
         this.rig.apply(dt, this.rest);
@@ -432,6 +469,7 @@ export class AuroraWorld {
         this.sky.resetMeteors();
         this.landscape.resetRipples();
         this.ice.reset();
+        this.trails.reset();
         this.spindrift.reset();
         this.rig.reset();
         this.curtains.lastRefresh = -Infinity;
@@ -456,6 +494,7 @@ export class AuroraWorld {
         // A world stopped part-way through its steps has only some of its parts.
         this.spindrift?.dispose();
         this.ice?.dispose();
+        this.trails?.dispose();
         this.air?.dispose();
         this.landscape?.dispose();
         this.sky?.dispose();

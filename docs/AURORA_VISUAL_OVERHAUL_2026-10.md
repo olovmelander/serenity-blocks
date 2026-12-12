@@ -409,9 +409,53 @@ The production bundle includes the authored GLB. The Electron validator selected
 
 Two High runs on the NVIDIA Blackwell adapter at 1280 × 720 used the playground's 30 fps cap and timestamp profiler. Each ran through locks, clears, a twist, a quad, a back-to-back and a perfect clear. CPU time per frame at the 95th percentile was 3.4 and 2.2 ms. GPU time at the same percentile was 0.92 and 0.88 ms across 16 resolved timestamp samples per run. The 95th-percentile interval between rendered frames was 34.3 and 33.7 ms. These measurements cover this desktop configuration. Integrated-GPU and physical phone frame times remain unmeasured.
 
+## December 12, 2026 visual audit
+
+The opening still has the tall spruce on the left, the open pine on the right, a low saddle in the middle and a folded green curtain. The [before and after captures](aurora-overhaul/december-comparison.jpg) compare that view and the brightest clear. The seven piece colours and the rules of play are unchanged.
+
+| Layer | What was weak | What changed |
+| --- | --- | --- |
+| Curtains and glow | The pink edge disappeared between rays. The smaller sheets held much the same positions while the light changed. At a perfect clear, tall red rays competed with the gold. | Fine striations sit above a continuous rose edge. The upper rays tend toward blue. The folds travel at different speeds and the sampling region moves with them. A tighter bloom catches dimmer highlights. The other curtains recede as the crown opens. |
+| Stars, Milky Way and clouds | The left opening read as a soft patch of blue. The brightest meteors had flat ends. | More structure and colour in the stellar clouds reveal the dark rift. Bright stars have distinct cores. Meteor heads are rounded. Fine wisps of cirrus shear away from the lower bank and soften the light behind them. |
+| Spruces, pine and foreground | Snow, needles and trunks merged in deep shade. The snow below the trees had little relief. | The original Blender trees catch brighter light on the side facing the lake. Deeper shadows separate the lowest boughs from the banks. Drifts, patches of frost, glints and passing flurries break up the surface. |
+| Mountains and far forest | Distant trees could hang above the cheaper terrain mesh. The white slopes and the shoreline looked flat at a distance. | The forest follows the triangles actually drawn at each quality. Blue gullies, snow lips and a denser lower treeline separate the ridges. Five small [Blender cabins](../scripts/blender/aurora_cabin.py) mark the scale of the valley. Their windows brighten at different times. |
+| Lake | The foreground could read as open water. The cracks disappeared in the reflection. | Clear ice carries broad, still reflections between the frosted edges. Fracture branches start at joints, with dark surface lines and light below. A hit catches the seams. Warm window reflections break up near the shore. |
+| Solo board | The default background could show too much of the crown behind newly spawned pieces. The score panel hid right-side spins. | Dark blue glass protects the spawn area. The queue, walls, progress bar and score use mint, blue and rose. The director reads the panel with the board on layout changes and aims small trails and curls above it. Danger and special modes keep their own cues. |
+
+### A changing night
+
+The [night sequence](aurora-overhaul/december-night.jpg) covers the six existing phases. Levels still advance the hour. Compare the quiet green at 20 seconds and at 620 seconds. The returning palette finds different folds, star positions and weather. Gusts gather the airborne crystals into snow on a separate clock. Moonlight, the aurora and the windows all affect the light on the lake.
+
+### Event review
+
+The previous singles, doubles and triples were easy to confuse behind a board. Each resolved event now has a recognisable path, timing or silhouette. The [event sheet](aurora-overhaul/december-events.jpg) holds the scene clock at 20 seconds to show the differences. The [solo captures](aurora-overhaul/december-solo.jpg) show the same artwork with the game UI.
+
+| Event | Visual cue |
+| --- | --- |
+| Lock, hard drop, rapid locks | A lock lifts a tiny spark in the piece colour. A hard drop falls toward a fracture and a ring of ice dust. Repeated locks gather into a narrow shaft. |
+| One, two, three lines | A rising arc, a delayed answer across the board, then a steeper rose trail over the first. The ice and the bands climbing the curtain echo the count. |
+| Four lines | Two pairs of blue and violet flares open around the corona. |
+| Spin, twist | A violet curl winds around a loop of starlight. A clearing twist adds a larger turn and a second trail across the board. |
+| Cascade, consecutive clears | Falling trails alternate with the depth of a cascade. A streak sweeps inward along an arc that changes side as the streak grows. |
+| Back to back | A pair of horizontal rose and gold waves crosses the red arcs. |
+| Level up | Two pearl trails climb the pillars as a long fireball passes overhead. A simultaneous clear keeps its own shape. |
+| Sustained storm | The light builds toward magenta across the sky, snow and reflection, then fades through slower bands. |
+| Perfect clear | A gold crown and eight staggered paths leave a falling amber train. The centre stays darker around the queue. |
+| Game over | The curtains and windows dim. A thin falling star crosses the quiet sky as snow gathers. |
+
+### Cost and verification
+
+The cabins and their snow shelves use one combined mesh. Crystal trails use a single instanced mesh with eight paths on Low and Minimal and twelve above. The mesh warms once and hides when the last path ends. A full pool protects longer trails from short locks. The flurries reuse the existing airborne crystals. Low and Minimal keep the smaller bank mesh, the analytic mirror and the path without post-processing. Reduced motion suppresses the flurries and limits travel. The flashing preference attenuates pulses and trail intensity.
+
+WebGPU High and forced WebGL2 Low ran in the game with keyboard drops, then spin, twist and perfect-clear cues through the event bus. Both returned to Aurora after a theme switch. The playground checks also covered the events individually, portrait at 390 × 844, reduced motion, and WebGL2 High and Minimal. The desktop captures used a 30 fps cap. The shared workstation was busy, so these checks establish appearance and behaviour only. They do not establish frame-rate headroom or physical phone performance.
+
+Two additional WebGPU High runs at 1280 × 720 each replayed 13 events in quick succession. Both filled the trail pool, returned it to idle and held geometry and texture counts steady. The first run had occasional long frames that did not recur on the repeat.
+
+The 316 Aurora and shared acceptance tests passed, including the shader builds for both backends. Type checking, the theme lifecycle audit, the dependency boundary check and lint on the changed JavaScript passed.
+
 ## Reproducible preview
 
-Run `npm run dev:playground` and open:
+Run `npm run dev:playground` and keep `&maxFps=30` on capture URLs. For the December score-panel check use `/playground.html?effect=aurora&quality=High&t=20&board=solo&event=twist&eventAge=0.8&hud=0&maxFps=30`.
 
 - `/playground.html?effect=aurora&quality=High&t=20`
 - `/playground.html?effect=aurora&quality=High&t=20&board=1&event=lock&eventAge=0.3&color=%23ff88ee&column=7&drop=12`

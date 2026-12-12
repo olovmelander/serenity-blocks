@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pyrestorm · The tephra ridge</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#100e16;color:#fcf2e9;--fire:#ffc48f}
+body{margin:0 auto;width:min(1440px,94%);padding:clamp(18px,4vw,60px) 0}
+img{display:block;width:100%;height:auto}a{color:inherit;text-underline-offset:.2em}
+header{display:flex;align-items:center;gap:clamp(12px,2.4vw,32px);margin-bottom:1.75rem}
+header img{width:clamp(68px,9vw,108px);border:1px solid #fb946252;border-radius:50%}
+h1,h2,p,figure{margin:0}h1{font:500 clamp(38px,6vw,82px)/1.12 Georgia,serif;letter-spacing:-.043em}
+h2{font:500 clamp(26px,3vw,40px) Georgia,serif;margin:2.5rem 0 1rem}
+small,figcaption b,.label{color:var(--fire);font-size:.77rem;letter-spacing:.13em;text-transform:uppercase;font-weight:650}
+p,figcaption{color:#dacbca;text-wrap:pretty}figcaption{margin:.75rem 0 1.2rem}figcaption b{display:block;margin-bottom:.3rem}
+#compare{position:relative;--split:42%;isolation:isolate}
+#before{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+.label{background:#100e16dd;padding:.3em .65em;position:absolute;top:3%;left:2%}
+.label+span{left:auto;right:2%}
+input{position:absolute;inset:0;opacity:0;margin:0;width:100%;height:100%;cursor:ew-resize}
+#compare:focus-within{outline:2px solid var(--fire);outline-offset:3px}
+#seam{position:absolute;top:0;bottom:0;left:var(--split);width:1px;background:#ffe4bf;pointer-events:none}
+#seam:after{content:"‹  ›";position:absolute;top:53%;transform:translate(-50%,-50%);white-space:pre;background:#170f19dc;border:1px solid var(--fire);color:#fff;width:38px;line-height:38px;text-align:center;border-radius:50%;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.3rem}
+.foot{margin-top:2rem;padding-top:1rem;border-top:1px solid #fff2}
+@media(max-width:720px){.grid{grid-template-columns:1fr;gap:0}p,figcaption{font-size:.92rem}header small{font-size:.62rem}}
+</style>
+</head>
+<body>
+<header><img alt="" src="../../src/themes/pyrestorm/pyrestorm-theme-icon.png"><div><small>Serenity Blocks &nbsp; / &nbsp; 12 Dec 2026</small><h1>Pyrestorm</h1></div></header>
+<main>
+<figure>
+<div id="compare">
+<img src="dec-dusk.jpg" alt="The new view at dusk, with a fractured cone and a braided lava river.">
+<img id="before" src="dec-before.jpg" alt="The original view at the same instant, with a smoother cone and brighter stars.">
+<span class="label">Before</span><span class="label">After</span><div id="seam"></div>
+<input type="range" min="0" max="100" value="42" aria-label="Percentage of original view">
+</div>
+<figcaption>Drag the divider or use the arrow keys to compare the same ten-second frame. Both views use High at 1440 × 810. <a href="dec-before.jpg">Original</a> · <a href="dec-dusk.jpg">New view</a></figcaption>
+</figure>
+<h2>From the ridge</h2>
+<figure><a href="dec-chain.jpg"><img src="dec-chain.jpg" alt="A blue discharge at the summit and electric fire on the banks."></a>
+<figcaption><b>Breaking the chain</b>At deep night the stored charge runs to the summit. The back-to-back streak has already lit the riverbanks blue.</figcaption></figure>
+<div class="grid">
+<figure><a href="dec-triple.jpg"><img src="dec-triple.jpg" alt="Three forks of lightning cross the left flank."></a><figcaption><b>Three lines</b>Strokes cross the slope while the pressure crest reaches the middle of the fissure.</figcaption></figure>
+<figure><a href="dec-twist.jpg"><img src="dec-twist.jpg" alt="A tilted ring of ash and near columns of fire."></a><figcaption><b>Twist</b>The mouth blows a tilted ring of ash. A two-line twist winds fire up from both rivers.</figcaption></figure>
+<figure><a href="dec-dawn.jpg"><img src="dec-dawn.jpg" alt="Crescent moon above a cool violet range."></a><figcaption><b>Steel dawn</b>The eruption eases and the moon comes through the thinning ash.</figcaption></figure>
+<figure><a href="dec-over.jpg"><img src="dec-over.jpg" alt="The dark cone with fading red channels."></a><figcaption><b>End of a run</b>Five seconds into the cool-down, the vents are losing height and the crust is closing over the channels.</figcaption></figure>
+</div>
+<a href="dec-perfect.jpg"><img loading="lazy" src="dec-perfect.jpg" alt="Sheet lightning above two erupting vents during a perfect clear."></a>
+<h2>Through the solo well</h2>
+<p>Six hard drops built the stack. The clear effects were triggered directly in the running theme so you can see the same board under different light. Open any frame at full size, or see the <a href="dec-tall.jpg">portrait layout</a>.</p>
+<div class="grid" style="margin-top:1.3rem">
+<figure><a href="dec-solo-quad.jpg"><img loading="lazy" src="dec-solo-quad.jpg" alt="A falling yellow piece beside the four-line blast."></a><figcaption><b>Four lines</b>A hot column rises over a spray of molten rock as the shoulder strikes arrive.</figcaption></figure>
+<figure><a href="dec-solo-perfect.jpg"><img loading="lazy" src="dec-solo-perfect.jpg" alt="The same stack during a perfect-clear lighting test."></a><figcaption><b>Perfect clear</b>A single swell of light spreads from the cloud ceiling to the ground.</figcaption></figure>
+</div>
+</main>
+<p class="foot">Real-time captures from the theme and the game. <a href="../PYRESTORM_VISUAL_OVERHAUL_2026-10.md">Read the audit</a>.</p>
+<script>
+const compare = document.getElementById('compare');
+const range = compare.querySelector('input');
+range.addEventListener('input', () => compare.style.setProperty('--split', range.value + '%'));
+</script>
+</body>
+</html>

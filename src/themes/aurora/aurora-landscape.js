@@ -23,9 +23,10 @@ import {
 import { fbm2 } from './aurora-noise.js';
 import { createAuroraConifers, createConiferShade } from './aurora-conifers.js';
 import {
-    SHORE_ICE, SHORE_Z, bakeShoreIce, bankHeight, forestCover, rangeHeight, smooth,
+    RANGE_DEPTH, SHORE_ICE, SHORE_Z, bakeShoreIce, bankHeight, forestCover, rangeHeight, smooth,
 } from './aurora-terrain.js';
 import { AURORA_COLORS } from './aurora-palette.js';
+import { createShore, windowReflections } from './aurora-shore.js';
 import { cloudedSky, moonPath, moonRadiance } from './aurora-sky.js';
 import { sessionRangeGrid, sessionShoreIce } from './aurora-bakes.js';
 import { prepareSessionGeometry, sessionGeometry } from '../shared/session-geometry.js';
@@ -349,7 +350,8 @@ export function buildSpruceGeometry(random, {
                 middle[0] *= 0.5;
                 middle[1] *= 0.5;
                 middle[2] *= 0.5;
-                const point = offset(middle, side, sign * toothLength * 0.7, UP, -toothLength * 1.15, dir, reach * 0.04);
+                const width = sign * toothLength * 0.7;
+                const point = offset(middle, side, width, UP, -toothLength * 1.15, dir, reach * 0.04);
                 const outward = offset([0, 0, 0], side, sign * 0.8, UP, -0.35);
                 indices.push(vertex(a, outward, 0), vertex(b, outward, 0), vertex(point, outward, 0));
             }
@@ -408,16 +410,16 @@ export function placeForest(count, random, seed = 0) {
         guard += 1;
         // Every other stand grows at the waterline: together they draw a dark treeline
         // between the lake and the snowfields, broken where a clump is missing.
-        const shore = groves.length % 2 === 0;
+        const shore = groves.length % 3 !== 2;
         const reach = shore ? 15 + random() * 140 : 20 + random() ** 1.3 * 880;
         const z = SHORE_Z - reach;
-        const x = (random() * 2 - 1) * (120 - z * 1.05);
+        const x = (random() * 2 - 1) * (-z * 0.91);
         const y = rangeHeight(x, z, seed);
         const roll = random();
         if (shore ? y < 2 || y > 26 : y < 3 || y > 130) continue;
         if (!shore && roll > forestCover(x, y, z, seed)) continue;
         if (shore && roll > 0.8) continue;
-        groves.push({ x, z, radius: shore ? 30 + random() * 45 : 16 + random() * 34 + reach * 0.03 });
+        groves.push({ x, z, radius: shore ? 42 + random() * 54 : 26 + random() * 36 + reach * 0.03 });
     }
     if (groves.length === 0) return trees;
     guard = 0;
@@ -473,14 +475,35 @@ function farGroveGeometry() {
         }
     };
     grow(0, 0, 1, 0.19, 6, 7, 0.8);
-    grow(-0.22, 0.18, 0.64, 0.15, 4, 5, 1.6);
-    grow(0.36, -0.12, 0.48, 0.085, 3, 5, 2.1);
+    grow(-0.33, 0.14, 0.72, 0.15, 4, 5, 1.6);
+    grow(0.38, -0.13, 0.56, 0.095, 3, 5, 2.1);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setAttribute('snow', new THREE.Float32BufferAttribute(loads, 1));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     return geometry;
+}
+
+/** Intersect the actual triangle under a tree. The coarse mesh can differ by a whole
+ * crown height from the continuous terrain, especially on Minimal. */
+export function plantedHeight(grid, columns, rows, x, z) {
+    const row = Math.min(rows - 2, Math.floor(((SHORE_Z - z) / RANGE_DEPTH) ** (2 / 3) * (rows - 1)));
+    const base = row * columns * 3;
+    const next = base + columns * 3;
+    const depth = (z - grid[base + 2]) / (grid[next + 2] - grid[base + 2]);
+    const half = -(grid[base] * (1 - depth) + grid[next] * depth);
+    const column = Math.max(0, Math.min(columns - 1, (x / half + 1) * 0.5 * (columns - 1)));
+    const j = Math.min(columns - 2, Math.floor(column));
+    const a = base + j * 3;
+    const c = next + j * 3;
+    const diagonal = grid[a + 3] * (1 - depth) + grid[c] * depth;
+    if (x < diagonal) {
+        const u = (diagonal - x) / (grid[a + 3] - grid[a]);
+        return grid[a + 1] * u + grid[a + 4] * (1 - depth - u) + grid[c + 1] * depth;
+    }
+    const v = (x - diagonal) / (grid[c + 3] - grid[c]);
+    return grid[a + 4] * (1 - depth) + grid[c + 1] * (depth - v) + grid[c + 4] * v;
 }
 
 export class AuroraLandscape {
@@ -544,6 +567,7 @@ export class AuroraLandscape {
         this.createSpruces(random);
         yield 'banks and spruces';
         this.createForest(random);
+        createShore(this);
         this.createLake(curtains, noiseTexture);
     }
 
@@ -617,7 +641,13 @@ export class AuroraLandscape {
             // coordinates on neighbouring triangles keeps the chute together across a ridge.
             const across = p.x.add(p.y.mul(0.26)).add(positionWorld.y.mul(0.37)).add(broad.a.mul(39));
             const gully = texture(noiseTexture, vec2(across.div(550), positionWorld.y.add(p.y.mul(0.15)).div(2300)));
-            const streaks = smoothstep(0.36, 0.69, gully.r.mul(0.72).add(fine.g.mul(0.28)));
+            // A second set of cuts follows the slope. The snow collects on the
+            // windward lip of the same rib that casts the blue shadow below it.
+            const cuts = texture(noiseTexture, vec2(
+                across.add(mid.g.mul(16)).div(370),
+                positionWorld.y.add(p.y.mul(0.28)).div(1160),
+            )).toVar();
+            const streaks = smoothstep(0.32, 0.7, gully.r.mul(0.58).add(cuts.r.mul(0.42))).toVar();
             // Rock ribs: thin crests of the mid noise, bared on steep faces only; snow fills
             // the gullies between them, which is what makes a face read as a mountain.
             const rib = pow(float(1).sub(abs(mid.r.mul(2).sub(1))), 5);
@@ -625,27 +655,35 @@ export class AuroraLandscape {
                 .add(broad.b.sub(0.5).mul(0.3))
                 .add(mid.b.sub(0.5).mul(0.42))
                 .add(fine.g.sub(0.5).mul(0.24))
-                .add(streaks.mul(steep).mul(0.7))
-                .sub(rib.mul(steep).mul(0.5));
-            const snow = smoothstep(0.35, 0.64, field).toVar();
+                .add(streaks.mul(steep).mul(0.83))
+                .sub(rib.mul(steep).mul(0.52))
+                .sub(steep.mul(0.14));
+            const snow = smoothstep(0.29, 0.54, field).toVar();
             // Strata in the bare rock, warped so they never rule a straight line.
             const strata = sin(positionWorld.y.mul(0.13).add(mid.a.mul(9)).add(broad.a.mul(4))).mul(0.5).add(0.5);
             const rock = triple(AURORA_COLORS.rock).mul(mix(0.45, 1.4, strata.mul(fine.r.mul(0.6).add(0.4))));
             // Wind has worked the open snow into drifts: broad mottling, never flat white.
             const drifts = mix(0.72, 1.04, smoothstep(0.2, 0.8, mid.g.mul(0.6).add(broad.a.mul(0.4))));
             const snowAlbedo = triple(AURORA_COLORS.snow).mul(mix(0.82, 1.0, fine.r)).mul(drifts);
-            const forest = vec3(0.013, 0.029, 0.037);
-            const albedo = mix(mix(rock, snowAlbedo, snow), forest, mask.y.mul(0.82));
+            // Low, dense forest below the scattered high groves. Individual crowns
+            // break the treeline, including on tiers with very few instanced trees.
+            const thicket = smoothstep(0.23, 0.71, mid.b.mul(0.59).add(fine.a.mul(0.41)));
+            const canopy = thicket.mul(51).add(fine.r.mul(21)).add(broad.g.mul(16)).sub(18);
+            const stand = smoothstep(0, 14, canopy.sub(positionWorld.y)).mul(smoothstep(-1, 5, positionWorld.y));
+            const forest = vec3(0.022, 0.04, 0.074).mul(fine.r.mul(1.26).add(0.45));
+            const cover = max(stand, mask.y.mul(0.82)).toVar();
+            const albedo = mix(mix(rock, snowAlbedo, snow), forest, cover);
             const aurora = atmosphere.auroraAbove(positionWorld).toVar();
-            const west = smoothstep(-0.24, 0.84, dot(normal, vec3(-0.72, 0.53, 0.44))).mul(mask.z);
-            const striations = mix(0.64, 1.16, gully.r);
-            const crest = smoothstep(0.0008, 0.014, mask.w.add(mid.a.sub(0.5).mul(0.005))).oneMinus()
+            const west = smoothstep(-0.09, 0.82, dot(normal, vec3(-0.84, 0.59, 0.24))
+                .add(cuts.g.sub(0.5).mul(0.37))).mul(mask.z.mul(0.78).add(0.22));
+            const striations = mix(0.5, 1.28, streaks);
+            const crest = smoothstep(0.0008, 0.019, mask.w.add(mid.a.sub(0.5).mul(0.009))).oneMinus()
                 .mul(snow).mul(west.mul(0.76).add(0.24))
-                .mul(mask.y.oneMinus());
-            const crestLight = vec3(0.082, 0.12, 0.145).add(aurora.mul(0.31)).add(this.uniforms.moonLight.mul(0.8));
-            const lit = this.litSurface(albedo, normal, { aurora, backlit: snow }).mul(0.76)
-                .add(albedo.mul(vec3(0.017, 0.031, 0.077)))
-                .add(albedo.mul(vec3(0.114, 0.168, 0.22)).mul(west).mul(striations))
+                .mul(cover.oneMinus());
+            const crestLight = vec3(0.14, 0.21, 0.27).add(aurora.mul(0.52)).add(this.uniforms.moonLight.mul(0.94));
+            const lit = this.litSurface(albedo, normal, { aurora, backlit: snow }).mul(0.8)
+                .add(albedo.mul(vec3(0.043, 0.057, 0.144)))
+                .add(albedo.mul(vec3(0.31, 0.39, 0.51)).mul(west).mul(striations))
                 .add(crestLight.mul(crest));
             return atmosphere.apply(lit, positionWorld, { aurora });
         })();
@@ -663,7 +701,8 @@ export class AuroraLandscape {
             seed, atmosphere, eyeHeight, noiseTexture,
         } = this;
         const u = this.uniforms;
-        const geometry = buildGrid(84, 40, (gu, gv) => {
+        const detailed = this.preset.enablePost;
+        const geometry = buildGrid(detailed ? 124 : 84, detailed ? 56 : 40, (gu, gv) => {
             const x = (gu * 2 - 1) * 190;
             const z = 18 - 200 * gv;
             return [x, bankHeight(x, z, seed), z];
@@ -684,10 +723,13 @@ export class AuroraLandscape {
             const grains = texture(noiseTexture, positionWorld.xz.div(14)).r;
             const grainMix = mix(grain.g, comb.r, grain.b.mul(0.65)).add(grains.sub(0.5).mul(0.17));
             const ridge = smoothstep(0.32, 0.76, grainMix);
-            const drift = mix(0.81, 1.02, ridge);
+            const drift = mix(0.71, 1.1, ridge);
             const aurora = atmosphere.auroraAbove(positionWorld).toVar();
-            const lit = this.litSurface(triple(AURORA_COLORS.snow).mul(drift).mul(0.82), normal, { aurora })
-                .add(vec3(0.006, 0.013, 0.029).mul(ridge).mul(normal.y.max(0)))
+            const sheen = smoothstep(0.32, 0.97, dot(normal, vec3(0.26, 0.83, -0.48))
+                .add(comb.g.sub(0.5).mul(0.24)));
+            const lit = this.litSurface(triple(AURORA_COLORS.snow).mul(drift).mul(0.94), normal, { aurora })
+                .add(vec3(0.058, 0.095, 0.183).mul(sheen).mul(ridge.mul(0.66).add(0.43)))
+                .add(vec3(0.012, 0.021, 0.058).mul(grains))
                 .toVar();
             if (glints) {
                 // Frost glints: a crystal here and there turns a face to the sky for a moment.
@@ -695,17 +737,18 @@ export class AuroraLandscape {
                 // pixels at any range and stays put while the camera breathes.
                 const point = positionWorld;
                 const flat = max(length(point.xz), 0.5);
-                const grid = vec2(point.x.div(max(point.z.negate(), 0.5)), float(eyeHeight).div(flat)).mul(density);
+                const bearing = point.x.div(max(point.z.negate(), 0.5));
+                const grid = vec2(bearing, float(eyeHeight).sub(point.y).div(flat)).mul(density);
                 const cell = floor(grid);
                 const h = hash23(cell).toVar();
                 const offCentre = length(fract(grid).sub(0.5).sub(h.xy.sub(0.5).mul(0.55)));
                 const spot = float(1).sub(smoothstep(0.06, 0.3, offCentre));
                 const beat = fract(h.z.mul(17).add(u.time.mul(h.x.mul(0.6).add(0.22))));
                 const flare = smoothstep(0, 0.08, beat).mul(float(1).sub(smoothstep(0.1, 0.26, beat)));
-                const chosen = step(h.y, 0.045);
+                const chosen = step(h.y, 0.095);
                 const sparkle = spot.mul(flare).mul(chosen).mul(smoothstep(0.35, 0.8, normal.y));
                 const tint = mix(vec3(0.75, 0.9, 1.0), u.auroraLight.mul(7).add(aurora.mul(0.6)), 0.45);
-                lit.addAssign(tint.mul(sparkle).mul(0.5));
+                lit.addAssign(tint.mul(sparkle).mul(1.15));
             }
             const shadeUv = positionGeometry.xz.add(vec2(190, 182)).div(vec2(380, 200));
             const shade = texture(this.coniferShade, shadeUv).r;
@@ -785,10 +828,13 @@ export class AuroraLandscape {
         const mesh = new THREE.InstancedMesh(geometry, material, trees.length);
         mesh.name = 'Aurora — far forest';
         const dummy = new THREE.Object3D();
-        trees.forEach(([x, y, z, height], i) => {
-            dummy.position.set(x, y, z);
+        const { terrainColumns, terrainRows } = this.preset;
+        const grid = this.range.geometry.attributes.position.array;
+        trees.forEach(([x, , z, height], i) => {
+            const y = plantedHeight(grid, terrainColumns, terrainRows, x, z);
+            dummy.position.set(x, y - height * 0.17, z);
             dummy.rotation.set(0, random() * Math.PI * 2, 0);
-            const girth = height * (0.85 + random() * 0.4);
+            const girth = height * (0.95 + random() * 0.49);
             dummy.scale.set(girth, height, girth);
             dummy.updateMatrix();
             mesh.setMatrixAt(i, dummy.matrix);
@@ -865,11 +911,11 @@ export class AuroraLandscape {
             // Clear black ice carries the reflection in one piece. Only narrow leads still move
             // with the wind; stationary grain is visible beneath the surrounding sheet.
             const frozen = texture(noiseTexture, point.mul(vec2(0.0021, 0.00094))).toVar();
-            const ruffle = smoothstep(0.57, 0.79, frozen.b).toVar();
+            const ruffle = smoothstep(0.65, 0.86, frozen.b).toVar();
             const fine = texture(noiseTexture, point.mul(0.021).add(vec2(0.13, 0.37))).toVar();
             const chop = texture(noiseTexture, point.mul(0.0058)
                 .add(vec2(u.time.mul(-0.002), u.time.mul(0.0032)))).toVar();
-            const slope = fine.rg.sub(0.5).mul(0.022).add(chop.rg.sub(0.5).mul(ruffle).mul(0.62)).toVar();
+            const slope = fine.rg.sub(0.5).mul(0.012).add(chop.rg.sub(0.5).mul(ruffle).mul(0.25)).toVar();
             const glint = vec3(0).toVar();
             const rings = select(u.time.lessThan(this.rippleUntil), this.rippleCount, int(0));
             Loop(rings, ({ i }) => {
@@ -884,7 +930,7 @@ export class AuroraLandscape {
                     const packet = exp(front.mul(front).mul(-0.012))
                         .mul(ring.w).mul(exp(age.mul(-RIPPLE_FADE))).mul(smoothstep(0, 0.12, age))
                         .toVar();
-                    slope.addAssign(offsetFromRing.div(radius).mul(sin(front.mul(0.52)).mul(packet).mul(0.8)));
+                    slope.addAssign(offsetFromRing.div(radius).mul(sin(front.mul(0.52)).mul(packet).mul(0.31)));
                     const crest = max(sin(front.mul(0.52).add(1.1)), 0);
                     const crest2 = crest.mul(crest);
                     glint.addAssign(tint.rgb.mul(packet.mul(crest2.mul(crest2).mul(crest2)).mul(1.2)));
@@ -945,10 +991,10 @@ export class AuroraLandscape {
             LAKE_STREAKS.slice(0, this.preset.lakeStreaks ?? 2).forEach(([lift, weight, glassy], k) => {
                 // The wavelets under each pixel are tilted a little differently: the lift wanders.
                 const facet = k % 2 === 0 ? fine.a : mix(frozen.a, chop.a, ruffle);
-                const tilt = float(Math.tan(lift * DEG)).mul(mix(0.72, 1.3, facet));
+                const tilt = float(Math.tan(lift * DEG)).mul(mix(0.89, 1.12, facet));
                 const raised = mirrorSlope.add(tilt).div(max(mirrorSlope.mul(tilt).oneMinus(), 0.2));
                 const skyward = normalize(vec3(heading.x, raised, heading.y));
-                columns.addAssign(curtains.sample(skyward).mul(mix(glassy + 0.12, 0.92, ruffle).mul(weight)));
+                columns.addAssign(curtains.sample(skyward).mul(mix(glassy + 0.18, 0.84, ruffle).mul(weight)));
             });
             columns.mulAssign(flecks.mul(open));
             // The same facets throw the moon down the water: its path toward the eye, as glitter.
@@ -973,8 +1019,9 @@ export class AuroraLandscape {
                 .toVar();
             const aurora = atmosphere.auroraAbove(positionWorld).toVar();
             const body = triple(AURORA_COLORS.water).add(u.auroraLight.mul(0.012));
-            const water = mix(body, mirror, fresnel).add(columns)
-                .add(glint.mul(0.5).mul(fresnel).mul(open)).toVar();
+            const water = mix(body, mirror, fresnel).add(columns).add(windowReflections(point, fine, u))
+                .add(glint.mul(0.5).mul(fresnel).mul(open))
+                .toVar();
 
             // Snow settles into combs across the rougher plates. The two edges of a pressure
             // crack sit at different depths: a dark top lip and a pale wall seen through ice.
@@ -987,17 +1034,21 @@ export class AuroraLandscape {
             const mottled = frost.mul(frozen.b.mul(0.36).add(0.73)).add(fine.g.sub(0.5).mul(0.09));
             const iceAlbedo = mix(vec3(0.14, 0.24, 0.35), triple(AURORA_COLORS.snow).mul(0.78), mottled);
             const iceLit = this.litSurface(iceAlbedo, vec3(0, 1, 0), { aurora, backlit: 0 }).toVar();
-            const iceColor = iceLit.add(mirror.mul(fresnel.mul(0.35).add(0.03)).mul(frost.oneMinus()));
+            const iceColor = iceLit.add(mirror.mul(fresnel.mul(0.35).add(0.03)).mul(frost.oneMinus()))
+                .add(vec3(0.051, 0.085, 0.13).mul(frost.mul(0.67).add(0.33)));
             // A thin bright lip where the ice ends at open water.
             const lip = smoothstep(0.3, 0.46, iceRead.r).mul(float(1).sub(smoothstep(0.5, 0.62, iceRead.r)));
-            water.assign(mix(water, iceColor, ice).add(iceLit.mul(lip).mul(0.8)));
+            water.assign(mix(water, iceColor, ice).add(iceLit.mul(lip).mul(1.38)));
             const dust = smoothstep(0.48, 0.76, frozen.a.add(fine.r.sub(0.5).mul(0.31))).mul(fine.b.mul(0.6).add(0.45));
-            water.addAssign(vec3(0.022, 0.039, 0.061).mul(dust).mul(open).mul(ruffle.oneMinus()));
+            // Hoarfrost gathers in little islands on the plate and against the shelf.
+            const snow = smoothstep(0.59, 0.79, frozen.g.mul(0.64).add(fine.a.mul(0.36))
+                .add(lip.mul(0.17)).add(fracture.x.mul(0.15)));
+            water.addAssign(vec3(0.033, 0.058, 0.099).mul(dust.add(snow.mul(1.52))).mul(open).mul(ruffle.oneMinus()));
             const clearIce = ice.mul(frost).mul(0.85).oneMinus();
-            const seamLight = vec3(0.031, 0.062, 0.094).add(u.auroraLight.mul(0.29))
-                .add(aurora.mul(0.08)).add(glint.mul(0.5));
-            water.mulAssign(float(1).sub(fracture.x.mul(clearIce).mul(0.38)));
-            water.addAssign(seamLight.mul(fracture.y).mul(clearIce));
+            const seamLight = vec3(0.096, 0.22, 0.34).add(u.auroraLight.mul(0.78))
+                .add(aurora.mul(0.35)).add(glint.mul(1.95));
+            water.mulAssign(float(1).sub(fracture.x.mul(clearIce).mul(0.76)));
+            water.addAssign(seamLight.mul(fracture.y).mul(clearIce).mul(fine.r.mul(0.84).add(0.61)));
             return atmosphere.apply(water, positionWorld, { aurora });
         })();
         const mesh = new THREE.Mesh(geometry, material);

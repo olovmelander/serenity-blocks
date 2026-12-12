@@ -14,9 +14,9 @@ import { flashScale } from '../../utils/photosensitivity.js';
 import { disposeBloomNodeDeep } from '../shared/bloom-dispose.js';
 
 const EXPOSURE = 1.0;
-const BLOOM_STRENGTH = 0.3;
-const BLOOM_RADIUS = 0.62;
-const BLOOM_THRESHOLD = 0.82;
+const BLOOM_STRENGTH = 0.26;
+const BLOOM_RADIUS = 0.37;
+const BLOOM_THRESHOLD = 0.45;
 const bounded = (value) => (Number.isFinite(value) ? THREE.MathUtils.clamp(value, 0, 1) : 0);
 
 export class AuroraPost {

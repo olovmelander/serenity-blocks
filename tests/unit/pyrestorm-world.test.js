@@ -24,6 +24,7 @@ import { BOMB } from '../../src/themes/pyrestorm/pyrestorm-fire.js';
 import { fallbackLayout, outsideKeepOut } from '../../src/themes/pyrestorm/pyrestorm-composition.js';
 import { REDUCED_FLASH_SCALE } from '../../src/utils/photosensitivity.js';
 import { SHAKE } from '../../src/themes/pyrestorm/pyrestorm-shake.js';
+import { basaltGeometry } from '../../src/themes/pyrestorm/pyrestorm-basalt.js';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
@@ -128,6 +129,58 @@ function watchSpawns(world) {
     return thrown;
 }
 
+describe('Pyrestorm ridge and weather', () => {
+    it('sheds only the small fragments of each formation at low detail', () => {
+        const low = basaltGeometry(prepared.Low.land.basalt);
+        const high = basaltGeometry(prepared.High.land.basalt);
+        const vertices = (geometry) => {
+            const { position, normal, aLayer, aFireSide } = geometry.attributes;
+            expect(position.array.every(Number.isFinite)).toBe(true);
+            expect(normal.array.every(Number.isFinite)).toBe(true);
+            expect(aLayer.count).toBe(position.count);
+            expect(aFireSide.count).toBe(position.count);
+            expect(aFireSide.array.some((v) => v !== 0)).toBe(true);
+            const points = new Set();
+            for (let i = 0; i < position.count; i++) {
+                points.add([position.getX(i), position.getY(i), position.getZ(i)].join(','));
+            }
+            return points;
+        };
+        const small = vertices(low);
+        const large = vertices(high);
+        expect(small.size).toBeGreaterThan(0);
+        expect(small.size).toBeLessThan(large.size);
+        expect([...small].every((v) => large.has(v))).toBe(true);
+        low.dispose();
+        high.dispose();
+    });
+
+    it('replays the wind independently of frame rate and holds its place when motion changes', () => {
+        const { world, camera } = makeWorld();
+        const wind = world.u.weather.value;
+        const first = wind.clone();
+        stepTo(world, camera, START + 15, 0.1);
+        expect(wind.y).not.toBeCloseTo(first.y);
+        expect(wind.z).not.toBeCloseTo(first.z);
+        const later = wind.clone();
+        world.seek(START + 15);
+        stepTo(world, camera, world.time);
+        expect(wind.toArray()).toEqual(later.toArray());
+        world.setReducedMotion(true);
+        stepTo(world, camera, world.time);
+        expect(wind.toArray()).toEqual(later.toArray());
+        expect(world.getPostState().heat).toBe(0);
+        stepTo(world, camera, world.time + 4);
+        const slow = wind.clone();
+        world.setReducedMotion(false);
+        stepTo(world, camera, world.time);
+        expect(wind.toArray()).toEqual(slow.toArray());
+        world.seek(START + 16);
+        stepTo(world, camera, world.time);
+        expect(wind.toArray()).toEqual(slow.toArray());
+    });
+});
+
 describe('PyrestormWorld contract', () => {
     it('implements every method the theme calls, and exports its rig and parts', () => {
         for (const method of WORLD_METHODS) {
@@ -226,6 +279,25 @@ describe('PyrestormWorld build', () => {
         expect(forward.z).toBeLessThan(-0.8);
         const p = project(camera, [CRATER.x, CRATER.y, CRATER.z]);
         expect(p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1 && p.z < 1).toBe(true);
+    });
+
+    it.each([
+        [390, 844, 314], [430, 860, 320],
+    ])('frames the crater beside the live solo queue at %i × %i, then recentres in menus', (width, height, size) => {
+        const { world, camera } = makeWorld({ width, height });
+        const summit = () => project(camera, [CRATER.x, CRATER.y, CRATER.z]);
+        const x0 = (1 - size / width) / 2;
+        const well = { x0, x1: 1 - x0, y0: 0.146, y1: 0.89 };
+        expect(summit().x).toBeGreaterThan(0.39);
+        world.setLayout({ cardCount: 1, cards: [well], boards: [well], hud: null });
+        stepTo(world, camera, START + 2);
+        expect(summit().x).toBeGreaterThan(0.02);
+        expect(summit().x).toBeLessThan(x0);
+        expect(summit().y).toBeGreaterThan(0.06);
+        expect(summit().y).toBeLessThan(0.2);
+        world.setLayout(null);
+        stepTo(world, camera, START + 4);
+        expect(summit().x).toBeGreaterThan(0.39);
     });
 
     it('keeps the summit on screen and clear of the board card at every aspect', () => {
@@ -479,6 +551,46 @@ describe('PyrestormWorld clears', () => {
         // Four lines add the blast's discharge from the cloud.
         expect(world.counts.bolts - before).toBe(ground + answer + (lines === 4 ? 1 : 0));
         expect(world.counts.quads).toBe(lines === 4 ? 1 : 0);
+    });
+
+    it.each([
+        [1600, 900, true], [390, 844, false],
+    ])('uses the opposite vent for a double only when visible at %i × %i', (width, height, across) => {
+        const { world, camera } = makeWorld({ width, height });
+        world.onClear({ lines: 2, rows: [19, 18] });
+        stepTo(world, camera, START + TIMING.boltStagger + 0.05);
+        const second = world.boltSlots[1];
+        expect(second.b[0] > 0).toBe(across);
+        if (across) {
+            expect(world.boltBehindBoard(second.a, second.b)).toBe(0);
+            expect(outsideKeepOut(fallbackLayout(width, height), project(camera, second.b), 0)).toBe(true);
+        }
+    });
+
+    it('sends one travelling wave down the fissure on a triple and reinforces it on a repeat', () => {
+        const { world, camera } = makeWorld();
+        const clear = (lines) => world.onClear({ lines, rows: [19, 18, 17] });
+        const wave = world.u.rift.value;
+        clear(2);
+        stepTo(world, camera, START + 0.4);
+        expect(wave.y).toBe(0);
+        clear(3);
+        stepTo(world, camera, START + 0.8);
+        const first = wave.clone();
+        expect(first.y).toBeGreaterThan(0);
+        clear(3);
+        stepTo(world, camera, START + 1.4);
+        expect(wave.x).toBeGreaterThan(first.x);
+        expect(wave.y).toBeGreaterThan(first.y);
+        world.setReducedMotion(true);
+        stepTo(world, camera, world.time);
+        expect(wave.y).toBeLessThan(first.y);
+        stepTo(world, camera, START + 2.2);
+        expect(wave.y).toBe(0);
+        clear(3);
+        world.seek(START);
+        stepTo(world, camera, START + 0.4);
+        expect(wave.y).toBe(0);
     });
 
     it('strikes high on the cone for a high row and out on the plain for the floor', () => {
