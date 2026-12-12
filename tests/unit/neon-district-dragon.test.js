@@ -137,9 +137,28 @@ describe('neon district dragon: flights', () => {
             entries.add(plan.entry);
             exits.add(plan.exit);
         }
-        expect([...entries].sort()).toEqual(['assemble', 'fromBehind', 'fromFar', 'fromStreet', 'fromTop']);
+        expect([...entries].sort()).toEqual([
+            'assemble', 'fromArcade', 'fromBehind', 'fromFar', 'fromStreet', 'fromTop',
+        ]);
         expect([...exits].sort()).toEqual(['intoHaze', 'overCamera', 'scatter', 'upAndOut']);
         expect(new Set(DRAGON_RECIPE_NAMES).size).toBe(DRAGON_RECIPES.length);
+    });
+
+    it('reserves the opposite bank for a partner but lets an unaccompanied dragon cross', () => {
+        for (const mirror of [-1, 1]) {
+            for (let recipe = 0; recipe < DRAGON_RECIPES.length; recipe++) {
+                const paired = planDragonFlight({
+                    stage: BOTH_STAGE, seed: 235 + recipe, recipe, mirror, paired: true,
+                });
+                const xs = Array.from({ length: paired.used }, (_, i) => paired.knots[i * 4] * mirror);
+                expect(Math.min(...xs), paired.recipe).toBeGreaterThan(-0.7);
+            }
+            const solo = planDragonFlight({
+                stage: BOTH_STAGE, seed: 45, recipe: DRAGON_RECIPE_NAMES.indexOf('alley'), mirror,
+            });
+            const xs = Array.from({ length: solo.used }, (_, i) => solo.knots[i * 4] * mirror);
+            expect(Math.min(...xs)).toBeLessThan(-2);
+        }
     });
 
     it('bursts the swarm apart and gathers it again, there or somewhere else', () => {
@@ -246,6 +265,61 @@ describe('neon district dragon: in the world', () => {
         world.dispose();
     });
 
+    it.each([[1280, 720], [1440, 810], [1600, 900]])('varies flights on restart at %i × %i', (width, height) => {
+        const { world } = makeWorld(width, height);
+        const firstDeal = [];
+        for (let i = 0; i < DRAGON_RECIPES.length; i++) {
+            world.resetSession();
+            const { plan } = world.launchDragon(0, world.time);
+            firstDeal.push(plan);
+            if (i > 0) {
+                expect(plan.pattern).not.toBe(firstDeal[i - 1].pattern);
+                expect(plan.scheme).not.toBe(firstDeal[i - 1].scheme);
+            }
+            if (i > 1 && firstDeal[i - 1].side === firstDeal[i - 2].side) {
+                expect(plan.side).toBe(-firstDeal[i - 1].side);
+            }
+        }
+        expect(new Set(firstDeal.map((p) => p.recipe)).size).toBe(DRAGON_RECIPES.length);
+        expect(new Set(firstDeal.map((p) => p.side))).toEqual(new Set([-1, 1]));
+        world.seek(10);
+        expect(world.launchDragon(0, world.time).plan.knots).toEqual(firstDeal[0].knots);
+        world.dispose();
+    });
+
+    it('sets off opposite banks for a perfect clear, then returns both swarms to one dormant instance', () => {
+        const { world } = makeWorld(1440, 810);
+        const { geometry } = world.dragon;
+        expect(geometry.instanceCount).toBe(1);
+        world.onClear({ lines: 4, perfect: true });
+        const [a, b] = world.flights;
+        expect(a.plan.side).toBe(-b.plan.side);
+        world.update({ time: b.at + 0.6, delta: 0.1 });
+        expect(geometry.instanceCount).toBe(2 * world.dragon.count);
+        world.resetSession();
+        expect(geometry.instanceCount).toBe(1);
+        world.dispose();
+    });
+
+    it('holds a lit, motionless pose on a reduced-motion four-line clear', () => {
+        const { world } = makeWorld();
+        world.setReducedMotion(true);
+        world.onClear({ lines: 4 });
+        const observed = [];
+        const { pose } = world.dragon;
+        world.dragon.pose = (slot, state, time, light) => {
+            observed.push([time, state.head, state.burst]);
+            pose(slot, state, time, light);
+        };
+        world.update({ time: 11.6, delta: 0.1 });
+        world.update({ time: 12.2, delta: 0.1 });
+        expect(observed.length).toBe(2);
+        expect(observed[0]).toEqual(observed[1]);
+        expect(observed[1][2]).toBe(0);
+        expect(world.dragon.light(0)).toBeGreaterThan(0);
+        world.dispose();
+    });
+
     it('flies beside the card on a wide frame and over it on a tall one', () => {
         const wide = makeWorld();
         expect(Math.abs(wide.world.launchDragon(0, wide.world.time).plan.side)).toBe(1);
@@ -257,7 +331,8 @@ describe('neon district dragon: in the world', () => {
 
     it('builds the dragon and the event effects to WGSL and GLSL', () => {
         const { world } = makeWorld();
-        for (const name of ['dragon', 'strike', 'gyre', 'fireworks', 'flyby', 'sky']) {
+        const parts = ['dragon', 'strike', 'gyre', 'fireworks', 'flyby', 'sky', 'marquees', 'ribbons', 'counter'];
+        for (const name of parts) {
             // (the builders three/webgpu exports: one from three/src would be a second copy of TSL)
             for (const Builder of [THREE.WGSLNodeBuilder, THREE.GLSLNodeBuilder]) {
                 const result = build(Builder, world.parts[name].mesh);

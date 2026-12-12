@@ -124,6 +124,7 @@ export function buildLayout(seed = 0x0d15721c) {
         shops: [],
         texts: [],
         signs: [],
+        marquees: [],
         marks: [],
         screens: [],
         prints: [],
@@ -904,6 +905,56 @@ export function buildLayout(seed = 0x0d15721c) {
         mega(x, z, w, w * range(0.7, 1.1), h * 0.62);
         mega(x + range(-8, 8), z, w * 0.62, w * 0.6, h * 0.38, { y: h * 0.62 });
     });
+
+    // The twin broadcasting towers bracket the moon beyond the last cross street.
+    for (const side of [-1, 1]) {
+        const x = side < 0 ? -72 : 54;
+        const z = side < 0 ? -392 : -434;
+        const y = side < 0 ? 168 : 202;
+        const accent = side < 0 ? 1 : 0;
+        mega(x, z, 32, 32, y, { accent, bay: 3.2, lit: 0.48 });
+        mega(x, z, 21, 21, 19, {
+            y, accent, bay: 2.5, floor: 3.2, lit: 0.75,
+        });
+        mega(x, z, 10, 10, 9, {
+            y: y + 19, accent, bay: 2, floor: 2.2,
+        });
+        mega(x, z, 2, 2, 28, {
+            y: y + 28, accent, bay: 1.5, floor: 2,
+        });
+    }
+
+    // Round, hand-bent projecting signs. Look for an empty patch above the
+    // awning, avoiding the flat blades, brands and screens already on the block.
+    const panels = [...plan.signs, ...plan.marks, ...plan.screens];
+    for (let i = 0; i < 16; i++) {
+        const side = i % 2 ? -1 : 1;
+        let best = -1;
+        let z = 0;
+        const y = 7.6 + (i % 3) * 0.48;
+        for (let j = -5; j <= 5; j++) {
+            const at = -5 - i * 20 + j;
+            let spare = 6 - Math.abs(j) * 0.22;
+            for (const p of panels) {
+                if (p.side === side && Math.abs(y - p.y) < p.h * 0.5 + 2.2) {
+                    const d = Math.abs(p.z - at);
+                    spare = Math.min(spare, d, L - d);
+                }
+            }
+            if (spare > best) {
+                best = spare;
+                z = at;
+            }
+        }
+        const art = (i + Math.floor(i / 4)) % 4;
+        const radius = best < 2 ? 1.36 : 1.68;
+        const x = side * (STREET.halfStreet - radius - 0.48);
+        const rgb = linRGB([0xff4251, 0x37edff, 0xff338c, 0xff853a][art]);
+        plan.marquees.push({
+            x, y, z, side, art, radius, rgb,
+        });
+        addGlow(side, z, rgb, 1.4, 4.5);
+    }
 
     // ── Every campaign on at least one screen: a campaign the deal missed takes a slot ──
     const shownBy = (id) => plan.screens.some((s) => s.playlist.some((c) => BILLBOARD_CELLS[c].brand === id));

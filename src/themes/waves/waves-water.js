@@ -27,7 +27,7 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-    Fn, If, Loop, abs, cameraPosition, clamp, cos, cross, dot, exp, float, int, length, max, min, mix,
+    Fn, If, Loop, abs, cameraPosition, clamp, cos, cross, dot, exp, float, floor, fract, int, length, max, min, mix,
     normalize,
     positionGeometry, positionWorld, reflect, sin, smoothstep, texture, varying, vec2, vec3, vec4,
 } from 'three/tsl';
@@ -178,9 +178,12 @@ export function createWater({
         // face read as a long exposure, not as glass. From High up a fine chop near the eye gives
         // the glass its glitter (one read more on a full-screen material: the tiers below skip it).
         const glass = tier.noise >= 512;
-        const rib = texture(noise, vec2(fc.x.mul(0.4), fc.y.mul(0.11))).toVar();
-        const fine = texture(noise, vec2(fc.x.mul(1.9).add(0.37), fc.y.mul(0.7).add(time.mul(0.03)))).toVar();
+        // The long folds steer the smaller ripples. Across the face the
+        // reflected sky breaks into pools of light instead of parallel scratches.
         const broad = texture(noise, fc.mul(0.085).add(vec2(0.5, time.mul(0.01)))).toVar();
+        const curl = broad.ba.sub(0.5).mul(vec2(0.48, 0.21));
+        const rib = texture(noise, vec2(fc.x.mul(0.36), fc.y.mul(0.145)).add(curl)).toVar();
+        const fine = texture(noise, vec2(fc.x.mul(1.9).add(0.37), fc.y.mul(0.7).add(time.mul(0.03)))).toVar();
         const chop = glass
             ? texture(noise, vec2(fc.x.mul(4.6).add(0.13), fc.y.mul(2.9).sub(time.mul(0.05)))).toVar()
             : null;
@@ -217,7 +220,9 @@ export function createWater({
             const g4 = chop.rg.sub(0.5).mul(float(1.0).sub(smoothstep(8.0, 34.0, dist)));
             slope.addAssign(across.mul(g4.x.mul(0.3)).add(along.mul(g4.y.mul(0.24))));
         }
-        slope.mulAssign(U.ripple);
+        const face = smoothstep(0.18, 1.18, phi).mul(float(1).sub(smoothstep(2.24, 3.46, phi))).toVar();
+        const silk = smoothstep(0.18, 0.78, broad.b.add(rib.a.sub(0.5).mul(0.3)));
+        slope.mulAssign(U.ripple.mul(float(1).sub(face.mul(silk).mul(0.43))));
 
         // Past the end of the tube, crossing swells lift broad patches of capillary water into
         // and out of the reflection. Their directions and periods are independent of the ribs.
@@ -291,6 +296,7 @@ export function createWater({
         // ── Light on the water: the bars of light the moving roof lets through, and a sweep of
         //    light when lines clear ──
         const net = float(0.0).toVar();
+        const caustic = float(0.0).toVar();
         /** The refracted sun projected through two moving folds overhead. */
         const veins = float(0.0).toVar();
         if (tier.caustics) {
@@ -307,11 +313,24 @@ export function createWater({
             const lens = texture(noise, vec2(fc.x.mul(0.15), fc.y.mul(0.049)).add(warp)).ba.toVar();
             const shaft = smoothstep(0.34, 0.76, shutter.x.add(shutter.y.sub(0.5).mul(0.42))).toVar();
             net.assign(shaft.mul(shaft).mul(lens.y.mul(0.8).add(1.65)));
+            // Rays diverge into the face from moving openings in the roof.
+            // Two neighbouring folds focus at different distances below it.
+            const path = sZ.add(P.y.mul(0.83)).add(broad.b.mul(0.9)).add(rib.b.mul(0.23));
+            const beams = texture(noise, vec2(
+                path.mul(0.096).sub(time.mul(0.027)),
+                sU.mul(0.023).add(time.mul(0.008)),
+            ).add(warp.mul(0.24))).ba.toVar();
+            const glade = smoothstep(0.29, 0.71, beams.x.mul(0.72).add(beams.y.mul(0.28)));
+            const core = float(1).sub(smoothstep(0.006, 0.102, abs(beams.x.sub(0.55))));
+            caustic.assign(glade.mul(glade).mul(0.56).add(core.mul(core).mul(0.47))
+                .mul(lens.x.mul(0.96).add(0.23))
+                .mul(rib.a.mul(0.65).add(0.66))
+                .mul(U.weather.x.mul(0.94).add(0.34)));
             // Two curved, converging wavefronts. Their meeting lights up briefly as a
             // cusp, while the lee side falls back into the body colour of the water.
             const folds = abs(lens.sub(vec2(0.51, 0.59)).add(warp.mul(0.4)));
             const threads = float(1.0).sub(smoothstep(0.018, 0.17, min(folds.x, folds.y)));
-            veins.assign(threads.mul(threads).mul(shaft.mul(1.6).add(0.13)));
+            veins.assign(threads.mul(threads).mul(shaft.mul(0.76).add(0.24)));
         }
         const sweep = float(0.0).toVar();
         Loop({
@@ -340,7 +359,8 @@ export function createWater({
         const slant = max(facing, 0.28);
         // Streaming sheets overlap, leaving clear jade windows between thicker folds.
         // The same thickness filters the sky and controls the scattered light inside it.
-        const opticalDepth = broad.b.mul(0.85).add(rib.a.mul(0.35)).add(0.56);
+        const opticalDepth = broad.b.mul(1.06).add(rib.a.mul(0.43)).add(0.39)
+            .mul(U.weather.x.mul(-0.2).add(1.16));
         const tau = mix(float(DEEP), sheetThickness(cut).mul(1.65).mul(opticalDepth).div(slant), thin);
         const through = transmit(tau, light.absorb).toVar();
         const bend = normalize(V.negate().add(N.sub(N0).mul(0.8)));
@@ -373,6 +393,13 @@ export function createWater({
             .mul(veins.mul(netZone))
             .mul(sunFacing.mul(0.7).add(0.5))
             .mul(U.glow.mul(0.5).add(1.0)));
+        if (tier.caustics) {
+            const lightPath = caustic.mul(face).mul(float(1).sub(fresnel.mul(0.63)));
+            const shallowTint = mix(vec3(0.025, 0.52, 0.42), vec3(0.065, 0.83, 0.68), height);
+            own.addAssign(shallowTint.mul(lightPath).mul(light.sunTint).mul(light.waterTint)
+                .mul(sunFacing.add(0.34))
+                .mul(U.glow.mul(0.38).add(1)));
+        }
         const body = through.mul(behind).mul(thin).add(vec3(1.0).sub(through).mul(own)).toVar();
         // A thin sheet is not empty glass: the light crossing it is scattered on the way, so the
         // roof and the lip glow in the water's own colour, most where the sun stands behind them
@@ -389,11 +416,11 @@ export function createWater({
         const flutes = sin(sU.mul(1.18).sub(sZ.mul(0.65)).sub(time.mul(0.48))
             .add(broad.a.mul(2.2))
             .add(rib.b.mul(0.68))).toVar();
-        const glassShadow = smoothstep(-0.45, 0.80, flutes).mul(arch).mul(0.40);
+        const glassShadow = smoothstep(-0.45, 0.80, flutes).mul(arch).mul(0.52);
         body.mulAssign(vec3(1).sub(vec3(0.96, 0.67, 0.48).mul(glassShadow)));
         const litFold = float(1).sub(smoothstep(0.07, 0.44, abs(flutes.sub(0.18))));
         body.addAssign(mix(light.scatter.mul(vec3(2.0, 2.5, 1.35)), light.aureole.mul(0.58), f6.mul(0.73))
-            .mul(arch).mul(litFold).mul(broad.b.mul(0.7).add(0.28))
+            .mul(arch).mul(litFold).mul(broad.b.mul(0.94).add(0.27))
             .mul(light.sunTint));
         // The falling lip is full of air: milky, and lit from behind.
         const milk = float(1.0).sub(smoothstep(0.0, 5.0, cut)).mul(torn).mul(lace.mul(0.5).add(0.45));
@@ -421,11 +448,11 @@ export function createWater({
             const nose = a.div(scale.mul(0.5));
             const tail = a.div(tint.w.add(age.mul(2.2)));
             const body1 = exp(mix(tail.mul(tail), nose.mul(nose), smoothstep(-0.05, 0.05, a)).negate());
-            const w = c.div(age.mul(0.05).add(0.1).mul(scale));
+            const w = c.div(age.mul(0.059).add(0.14).mul(scale)).add(fine.b.sub(0.5).mul(0.78));
             const life = smoothstep(0.0, 0.1, age).mul(exp(age.mul(-0.36))).mul(head.w);
             const stroke = body1.mul(exp(w.mul(w).negate()));
             // Its heart burns toward white.
-            ribbon.addAssign(tint.rgb.mul(stroke).add(vec3(stroke.mul(stroke).mul(stroke).mul(0.2))).mul(life));
+            ribbon.addAssign(tint.rgb.mul(stroke).add(vec3(stroke.mul(stroke).mul(stroke).mul(0.48))).mul(life));
         });
         const threads = rib.b.mul(0.9).add(lace.mul(0.6)).add(0.35);
 
@@ -442,8 +469,8 @@ export function createWater({
         const fineWall = float(1.0).sub(smoothstep(0.03, 0.1, cell.g));
         const patches = smoothstep(0.5, 0.74, broad.a);
         const tornFilm = smoothstep(0.26, 0.67, rib.a.add(fine.b.sub(0.5).mul(0.53)));
-        const lines = wall.mul(0.56).add(fineWall.mul(patches).mul(0.34)).add(cell.a.mul(patches).mul(0.28))
-            .mul(patches.mul(0.9).add(0.10))
+        const lines = wall.mul(0.39).add(fineWall.mul(patches).mul(0.29)).add(cell.a.mul(patches).mul(0.38))
+            .mul(patches.mul(0.76).add(0.075))
             .mul(tornFilm);
         // On the lower face, and on the trough near its foot: not out on the open sea.
         const low = float(1.0).sub(smoothstep(0.3, 1.9, phi)).mul(smoothstep(-11.0, -1.5, sU));
@@ -479,7 +506,7 @@ export function createWater({
         // The walls between its bubbles thicken until they meet: a sheet where it is heaped. No
         // two are one width, no hole is a polygon (its edge is eaten by the water's own noise),
         // and here and there a whole cell is still full of foam.
-        const thick = clamp(heap.mul(0.3).add(0.03), 0.0, 0.55).mul(fine.a.mul(1.1).add(0.4));
+        const thick = clamp(heap.mul(0.31).add(0.03), 0.012, 0.55).mul(fine.a.mul(1.1).add(0.4));
         const ragged = fine.b.sub(0.5).mul(0.09).add(fizz.g.sub(0.25).mul(0.07));
         const raft = smoothstep(0.55, 0.76, froth.b).mul(smoothstep(0.4, 1.0, heap));
         const lacy = smoothstep(0.15, 0.7, heap).mul(smoothstep(0.35, 0.65, broad.a.add(fine.b.mul(0.3))));
@@ -522,18 +549,21 @@ export function createWater({
             .add(light.sunTint.mul(vec3(0.5, 0.42, 0.32)).mul(f2.mul(0.9).add(0.35)).mul(openSky))
             .add(behind.mul(thin).mul(0.3));
         // (Heaped foam is not one flat white: it has hollows.)
-        const hollows = fine.b.mul(0.44).add(froth.r.mul(0.26)).add(0.48);
+        const hollows = fine.b.mul(0.62).add(froth.r.mul(0.36)).add(0.25);
         const foamDepth = smoothstep(0.25, 0.86, heap.add(fine.a.sub(0.5).mul(0.6)));
-        const foamColour = mix(vec3(0.55, 0.8, 0.83), vec3(0.94, 0.98, 0.95), foamDepth)
+        const foamColour = mix(vec3(0.43, 0.72, 0.83), vec3(0.94, 0.98, 0.95), foamDepth)
             .mul(foamLight.add(whiteLight.mul(churned).mul(hollows)));
 
         // ── Compose ──
         const colour = body.mul(float(1.0).sub(fresnel)).add(mirror.mul(fresnel)).toVar();
         // Every ripple has a side turned to the sun and a side turned away.
         const relief = clamp(dot(N.sub(N0), sun).mul(2.6), -1.0, 1.0);
+        const pool = face.mul(silk.mul(0.36).add(0.34));
+        colour.mulAssign(mix(vec3(1), vec3(0.52, 1.04, 1.25), pool));
         colour.mulAssign(float(1.0).sub(max(relief.negate(), 0.0).mul(0.42)));
         colour.addAssign(vec3(1.0, 0.66, 0.34).mul(light.fireTint).mul(max(relief, 0.0)).mul(0.085)
-            .mul(lift.mul(0.6).add(0.4)));
+            .mul(lift.mul(0.6).add(0.4))
+            .mul(float(1).sub(face.mul(0.74))));
         colour.assign(mix(colour, foamColour, foam));
         // In the impact zone air and water churn together. Sample that volume in
         // world space on both pieces of the sheet so the falling curtain and the
@@ -544,8 +574,10 @@ export function createWater({
             const at = vec2(P.x.add(P.y.mul(0.58)), P.z).mul(0.79)
                 .add(vec2(time.mul(-0.115), time.mul(-0.095)));
             const boil = texture(noise, at).level(1).toVar();
-            const frothy = smoothstep(0.21, 0.78, boil.b.mul(0.66).add(boil.a.mul(0.34)));
-            const shade = vec3(0.26, 0.48, 0.52).mul(light.skyTint);
+            const pocket = froth.r.add(fizz.g.mul(0.5)).sub(0.42);
+            const frothy = smoothstep(0.24, 0.75, boil.b.mul(0.62).add(boil.a.mul(0.38))
+                .sub(pocket.mul(0.19)).add(fine.a.sub(0.5).mul(0.38)));
+            const shade = vec3(0.095, 0.31, 0.39).mul(light.skyTint);
             const head = vec3(1.12, 1.17, 1.15).mul(light.skyTint)
                 .add(vec3(0.43, 0.34, 0.22).mul(light.sunTint));
             colour.assign(mix(colour, mix(shade, head, frothy), contact));
@@ -553,7 +585,7 @@ export function createWater({
         // Entrained air gleams in pockets behind the glass curtain. The tiny
         // bubbles use the existing foam mip chain so they fade cleanly in the distance.
         const aeration = smoothstep(0.43, 0.8, broad.a).mul(smoothstep(0.35, 0.68, rib.a));
-        const pearls = smoothstep(0.32, 0.85, fizz.a).mul(aeration).mul(thin)
+        const pearls = smoothstep(0.32, 0.85, fizz.a).mul(aeration).mul(max(thin, face.mul(0.39)))
             .mul(float(1).sub(fresnel))
             .mul(float(1).sub(smoothstep(4, 22, dist)));
         colour.addAssign(mix(light.scatter, light.sunTint, 0.38).mul(pearls).mul(0.42));
@@ -567,8 +599,9 @@ export function createWater({
         if (tier.caustics) {
             If(U.glowing.greaterThan(0.02), () => {
                 const colony = smoothstep(0.52, 0.76, broad.b.add(rib.a.sub(0.5).mul(0.35)));
-                const wake = low.mul(0.22).add(smoothstep(0.12, 0.9, heap).mul(0.51))
-                    .add(sweep.mul(0.78)).add(net.mul(0.16));
+                const wake = low.mul(0.32).add(smoothstep(0.12, 0.9, heap).mul(0.57)).add(caustic.mul(face).mul(0.41))
+                    .add(sweep.mul(0.78))
+                    .add(net.mul(0.16));
                 const sparks = smoothstep(0.36, 0.82, fizz.a).add(smoothstep(0.63, 0.93, froth.a).mul(0.6));
                 colour.addAssign(vec3(0.018, 1.8, 2.6).mul(sparks).mul(colony).mul(wake)
                     .mul(U.glowing));
@@ -584,7 +617,7 @@ export function createWater({
             .mul(toSun.mul(toSun).mul(2.2).add(toSun.mul(0.5)).add(0.08))
             .mul(through.y.mul(0.6).add(0.4)));
         colour.addAssign(ribbon.mul(threads).mul(thin.mul(0.7).add(0.7)).mul(1.5));
-        colour.addAssign(vec3(0.72, 1.0, 0.94).mul(light.waterTint).mul(ringGleam).mul(0.075));
+        colour.addAssign(vec3(0.72, 1.0, 0.94).mul(light.waterTint).mul(ringGleam).mul(0.125));
         // A clear's band of light, caught on every rib of the wall: the sun's colour where the
         // water is thin and the sky comes through it, the sea's own where it is deep.
         // Hot play: a little brighter.
@@ -601,6 +634,20 @@ export function createWater({
             const fleck = smoothstep(0.4, 0.78, fine.b.mul(0.6).add(rib.a.mul(0.4)));
             colour.addAssign(light.disc.mul(glint).mul(fleck).mul(openSea)
                 .mul(U.sea.w.mul(0.8).add(0.7)));
+            if (tier.trace) {
+                // Angle-space sparkles keep their size at the horizon. Each
+                // glint waxes and wanes on a different beat of the cross swell.
+                const delta = dot(V.xz, vec2(sun.z, sun.x.negate()));
+                const band = delta.add(swellFace.mul(0.035));
+                const path = exp(band.mul(band).mul(U.crown.mul(48).sub(91))).mul(smoothstep(0.75, 0.96, forward));
+                const at = vec2(delta.mul(93), V.y.mul(180)).add(256);
+                const seed = floor(at);
+                const jitter = fract(vec2(dot(seed, vec2(0.7351, 0.2933)), dot(seed, vec2(0.245, 0.677))));
+                const p = fract(at).sub(jitter.mul(0.7).add(0.15));
+                const beat = max(sin(jitter.y.mul(21).add(time.mul(jitter.x.mul(1.7).add(0.72)))), 0);
+                const fire = exp(dot(p, p).mul(-25)).mul(beat.mul(beat)).mul(path).mul(openSea);
+                colour.addAssign(light.disc.mul(fire).mul(U.weather.y.mul(3.2).add(4.6).add(U.crown.mul(8))));
+            }
         });
         // The far water goes into the haze of the hour.
         const haze = wavesSky(normalize(vec3(V.x.negate(), 0.012, V.z.negate())), sun, float(0.0), warm, light);
