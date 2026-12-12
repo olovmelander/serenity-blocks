@@ -130,7 +130,7 @@ function expectHueOf(held, rgb, label = '') {
 
 describe('WinterWorld: what it builds', () => {
     it('builds every part at every tier and lets go of all of it', () => {
-        const always = ['sky', 'ground', 'trees', 'snow', 'sparks', 'beams', 'prints'];
+        const always = ['sky', 'ground', 'trees', 'snow', 'sparks', 'crystals', 'beams', 'prints'];
         expect(WINTER_PARTS).toEqual(expect.arrayContaining(always));
         QUALITY_NAMES.forEach((quality) => {
             const { world, scene } = makeWorld(quality);
@@ -803,6 +803,59 @@ describe('WinterWorld: lines clear', () => {
         expect(spun.world.storm).toBeGreaterThan(plain.world.storm);
         plain.world.dispose();
         spun.world.dispose();
+    });
+});
+
+describe('WinterWorld: ice flowers', () => {
+    it('keeps the lock clear, grows on the drop side and widens with each wave', () => {
+        const { world } = makeWorld();
+        const { crystals } = world;
+        const count = () => crystals.geometry.instanceCount;
+        const ends = data(crystals, 'aEnds');
+        const left = world.layout.cards[0].x0;
+        world.onLock({ u: 0.22, rows: [18] });
+        expect(count()).toBe(1);
+        world.onLock({ u: 0.22, rows: [18], hardDrop: true });
+        expect(count()).toBeGreaterThan(1);
+        for (let i = 0; i < count(); i++) {
+            expect(ends[4 * i]).toBeLessThan(left);
+            expect(ends[4 * i + 2]).toBeLessThan(left);
+        }
+        let previous = 0;
+        for (const lines of [1, 2, 3]) {
+            crystals.reset();
+            world.onClear({ lines });
+            expect(count()).toBeGreaterThan(previous);
+            previous = count();
+        }
+        crystals.reset();
+        world.onClear({ lines: 1, cascade: 4 });
+        expect(count()).toBeGreaterThan(previous);
+        world.dispose();
+    });
+
+    it.each(['High', 'Minimal'])('bounds overlapping crowns and retires the idle pool at %s', (quality) => {
+        const { world, camera } = makeWorld(quality);
+        const { crystals } = world;
+        const { geometry } = crystals;
+        const ends = data(crystals, 'aEnds');
+        world.onCrown();
+        const first = ends.slice(0, geometry.instanceCount * 4);
+        expect(first.length).toBeGreaterThan(100);
+        for (let i = 0; i < 10; i++) world.onCrown();
+        expect(geometry.instanceCount).toBe(ends.length / 4);
+        expect(ends.every(Number.isFinite)).toBe(true);
+        expect(data(crystals, 'aEnds')).toBe(ends);
+        frame(world, camera, 5, 0.1);
+        expect(geometry.instanceCount).toBe(1);
+        world.onGameOver();
+        expect(geometry.instanceCount).toBeGreaterThan(1);
+        world.seek(0);
+        expect(geometry.instanceCount).toBe(1);
+        expect(data(crystals, 'aFrost').every((c) => c === 0)).toBe(true);
+        world.onCrown();
+        expect(ends.slice(0, first.length)).toEqual(first);
+        world.dispose();
     });
 });
 

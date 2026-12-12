@@ -39,7 +39,7 @@ import {
     vec3,
 } from 'three/tsl';
 import {
-    LOOK, TAU, WIND, wAir, wGust, wPow4, wRingLight, wSolidMaterial,
+    LOOK, TAU, WIND, mulberry32, wAir, wGust, wPow4, wRingLight, wSolidMaterial,
 } from './winter-tsl.js';
 import { ghostMesh } from './winter-ghosts.js';
 import { snowGlint } from './winter-ground.js';
@@ -63,6 +63,86 @@ export const swayPhase = (x, z) => {
     const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
     return s - Math.floor(s);
 };
+
+/**
+ * The last fans of needles sticking out below a loaded bough. Root them
+ * directly in the dark underside of the baked pillow. Each fan tapers
+ * under its own weight, sharing the parent's shade, sway and draw call.
+ */
+export function spruceTips(mesh) {
+    if (mesh.lod > 1 || mesh.height < 6) return mesh;
+    const {
+        positions, normals, shade, indices, height,
+    } = mesh;
+    const rand = mulberry32(0x71a1 + Math.round(height * 20));
+    const budget = mesh.lod === 0 ? 138 : 64;
+    const blades = 9;
+    const cap = budget * blades;
+    const pos = new Float32Array(positions.length + cap * 9);
+    const norm = new Int8Array(normals.length + cap * 12);
+    const paint = new Uint8Array(shade.length + cap * 12);
+    const tris = new Uint32Array(indices.length + cap * 6);
+    pos.set(positions);
+    norm.set(normals);
+    paint.set(shade);
+    tris.set(indices);
+    const count = positions.length / 3;
+    let v = count;
+    let t = indices.length;
+    for (let k = 0; k < budget * 40 && t < tris.length; k++) {
+        const root = Math.floor(rand() * count);
+        const j = root * 4;
+        const x = positions[root * 3];
+        const y = positions[root * 3 + 1];
+        const z = positions[root * 3 + 2];
+        if (shade[j + 1] < 105 || y < 0.18 || Math.hypot(x, z) < height * 0.065) continue;
+        const az = Math.atan2(z, x) + (rand() - 0.5) * 0.65;
+        const dx = Math.cos(az);
+        const dz = Math.sin(az);
+        const reach = height * (0.012 + rand() * 0.021);
+        const bend = 0.38 + rand() * 0.84;
+        for (let i = 0; i < blades; i++) {
+            const f = i / blades;
+            const side = i % 2 ? 1 : -1;
+            const start = f * 0.68;
+            const end = start + (1 - start) * (i === 0 ? 1 : 0.45 + rand() * 0.48);
+            const splay = i === 0 ? 0 : (1 - f) * side * (0.31 + 0.33 * rand());
+            const width = (i === 0 ? 0.17 : 0.11) * reach;
+            const frost = rand();
+            for (let corner = 0; corner < 3; corner++) {
+                const tip = corner === 2;
+                const fwd = tip ? end : start;
+                const cross = tip ? splay * reach : (corner * 2 - 1) * width;
+                const p = v + corner;
+                const edge = fwd * reach;
+                pos[p * 3] = x + dx * edge - dz * cross;
+                pos[p * 3 + 1] = y - edge * bend * (0.6 + fwd * 0.48) - (tip ? Math.abs(cross) * 0.49 : 0);
+                pos[p * 3 + 2] = z + dz * edge + dx * cross;
+                norm[p * 4] = Math.round(dx * 111);
+                norm[p * 4 + 1] = tip ? 61 : 17;
+                norm[p * 4 + 2] = Math.round(dz * 111);
+                paint[p * 4] = tip ? 212 : 96;
+                paint[p * 4 + 1] = tip && frost > 0.67 ? 48 : 255;
+                paint[p * 4 + 2] = tip ? 83 : 12;
+                paint[p * 4 + 3] = Math.max(0, Math.round((pos[p * 3 + 1] * 255) / height));
+            }
+            tris[t++] = v;
+            tris[t++] = v + 1;
+            tris[t++] = v + 2;
+            tris[t++] = v + 2;
+            tris[t++] = v + 1;
+            tris[t++] = v;
+            v += 3;
+        }
+    }
+    return {
+        ...mesh,
+        positions: pos.subarray(0, v * 3),
+        normals: norm.subarray(0, v * 4),
+        shade: paint.subarray(0, v * 4),
+        indices: tris.subarray(0, t),
+    };
+}
 
 function ghostGeometry(mesh, instances) {
     const geometry = new THREE.BufferGeometry();
@@ -126,8 +206,9 @@ function ghostMaterial(u, { glints }) {
         const N = normalize(normalWorld.add(vec3(skin.g, skin.b.mul(0.6), skin.g.negate()).mul(0.22))).toVar();
 
         const ndl = dot(N, u.moonDir);
-        const cavity = open.mul(open.mul(0.5).add(0.5));
-        const moonLit = u.moonCol.mul(max(ndl, 0.0).mul(1.15)).mul(open);
+        const cavity = open.mul(open.mul(0.75).add(0.25));
+        const moonLit = u.moonCol.mul(max(ndl, 0.0).mul(1.03)).mul(open);
+        const far = smoothstep(70.0, 245.0, length(toEye));
         // Light that enters the far side of thin snow and comes out toward the eye.
         const behind = max(dot(V.negate(), u.moonDir), 0.0);
         const through = u.moonCol.mul(vec3(0.6, 0.82, 1.0)).mul(max(ndl.negate(), 0.0).mul(0.45).add(0.12))
@@ -135,13 +216,15 @@ function ghostMaterial(u, { glints }) {
             .mul(0.5);
         const facing = clamp(dot(N, V), 0.0, 1.0);
         const edge = float(1.0).sub(facing);
-        const rim = u.moonCol.mul(edge.mul(edge).mul(edge)).mul(behind.mul(0.9).add(0.1)).mul(open).mul(0.75);
+        const rim = u.moonCol.mul(edge.mul(edge).mul(edge)).mul(behind.mul(0.9).add(0.1)).mul(open).mul(0.71);
         const skyFill = u.shade.mul(N.y.mul(0.35).add(0.8)).add(u.zenith.mul(max(N.y, 0.0)).mul(0.55)).add(u.band.mul(0.14));
         const toGlow = normalize(vec3(u.glowDir.x, 0.25, u.glowDir.y));
         const rose = u.glow.mul(max(dot(N, toGlow), 0.0).mul(0.6).add(0.06));
         const burning = u.curtains.x.add(u.curtains.y).add(u.curtains.z).add(u.curtains.w);
         const fireLight = mix(u.fire, u.crown, 0.2).mul(burning.mul(0.05)).mul(max(N.y, 0.0).add(0.15)).mul(u.breath);
-        const snow = vec3(0.9, 0.93, 1.0).mul(moonLit.add(through).add(rim).add(skyFill.add(rose).add(fireLight).mul(cavity)));
+        const snow = vec3(0.9, 0.96, 1.0).mul(moonLit.add(through).add(rim)
+            .add(skyFill.add(rose).add(fireLight).mul(cavity)))
+            .mul(skin.a.mul(0.2).add(0.9));
 
         // The boughs: deep spruce green, the sky's blue light in their shade, rime on the needles,
         // snow dust where they face up.
@@ -166,7 +249,11 @@ function ghostMaterial(u, { glints }) {
             col.addAssign(u.moonCol.mul(glint.x).mul(glint.y.mul(4.0).add(1.5)).mul(float(1.0).sub(dusted)).mul(open)
                 .mul(u.breath));
         }
-        return wAir(u, col, P);
+        // The distant forest reads as masses of dark spruce with frosted caps.
+        const cap = smoothstep(0.16, 0.92, N.y.add(shade.w.mul(0.38)));
+        const distant = vec3(0.009, 0.026, 0.05).add(u.shade.mul(0.105))
+            .add(col.mul(cap.mul(0.33).add(0.08)));
+        return wAir(u, mix(col, distant, far), P, 0.83);
     })();
     return material;
 }
@@ -205,7 +292,7 @@ export function createTrees(u, ghosts, trees, { ghostLod = 0, glints = true } = 
 
     const buckets = lay(trees);
     buckets.forEach(({ mesh, trees: members }, key) => {
-        const geometry = ghostGeometry(mesh, members.length);
+        const geometry = ghostGeometry(ghostLod === 0 ? spruceTips(mesh) : mesh, members.length);
         geometries.push(geometry);
         const instanced = new THREE.InstancedMesh(geometry, material, members.length);
         instanced.name = `WinterGhosts:${key}`;
@@ -216,7 +303,7 @@ export function createTrees(u, ghosts, trees, { ghostLod = 0, glints = true } = 
         instanced.userData.height = mesh.height;
         meshes.push(instanced);
         group.add(instanced);
-        triangles += (mesh.indices.length / 3) * members.length;
+        triangles += (geometry.index.count / 3) * members.length;
     });
 
     /** Put every instance where its tree stands (again, after the frame's shape changed). */

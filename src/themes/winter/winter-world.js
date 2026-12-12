@@ -107,11 +107,12 @@ import { SHADOW_RECT, bakeMoonShadows, buildGroundFan } from './winter-field.js'
 import { MOON_FACE_PAD, MOON_SEED, bakeMoonFace } from './winter-moon.js';
 import { winterBakes } from './winter-bakes.js';
 import { tierFor } from './winter-quality.js';
-import { createSky } from './winter-sky.js';
+import { createSky, loadRange } from './winter-sky.js';
 import { createGround } from './winter-ground.js';
 import { createTrees } from './winter-trees.js';
 import { createDust, createSnowfall } from './winter-snowfall.js';
 import { createPrints, createRowBeams, createSparks } from './winter-fx.js';
+import { createCrystals } from './winter-crystals.js';
 import { createMeteors } from './winter-meteors.js';
 import { createDevil } from './winter-devil.js';
 import { createMist } from './winter-mist.js';
@@ -142,8 +143,8 @@ const VISITOR_SHELLS_LEAST = 4;
 /** Frames the fox of light is drawn dark after it arrives, so its pipeline is built before play calls it. */
 const SPIRIT_WARM_FRAMES = 120;
 const PARTS = [
-    'sky', 'ground', 'trees', 'prints', 'meteors', 'mist', 'snow', 'dust', 'devil', 'sparks', 'beams', 'fox', 'spirit',
-    'bear',
+    'sky', 'ground', 'trees', 'prints', 'meteors', 'mist', 'snow', 'dust', 'devil', 'sparks', 'crystals', 'beams',
+    'fox', 'spirit', 'bear',
 ];
 
 /** Metres from the eye at which the sparks leave the card's edge. */
@@ -153,7 +154,7 @@ const SPARK_POOL = 1000;
 /** Seconds a clear's lift of the fires takes to settle back to 1/e. */
 export const SWELL_FADE = 2.3;
 /** Each sheet of aurora at rest, and what the chain adds to it when it is fully awake. */
-const CURTAIN_REST = [0.22, 0.05, 0.12, 0];
+const CURTAIN_REST = [0.34, 0.14, 0.16, 0];
 /** What a form that spreads over more of the sky (its `wide`) adds to each sheet at rest. */
 const CURTAIN_WIDE = [0.02, 0.2, 0.16, 0.1];
 const CURTAIN_LIT = [1.15, 1.2, 0.9, 1.2];
@@ -422,9 +423,12 @@ export class WinterWorld {
         }
         this.sparks?.reset();
         this.beams?.reset();
+        this.crystals?.reset();
         this.prints?.reset();
         this.meteors?.reset();
         this.devil?.reset();
+        this._foxBreath = 0;
+        this._bearBreath = 0;
         if (this.u) {
             this.u.swirlA.value.set(0, 0.3, -100, 0);
             this.u.pillars.value.set(0, 0, 0, 0);
@@ -445,6 +449,14 @@ export class WinterWorld {
     async load() {
         // (The moon's face is drawn off this thread meanwhile: winter-bakes.js. Never rejects.)
         const baking = winterBakes(this.quality);
+        const range = loadRange().then((texture) => {
+            if (!texture) return;
+            if (this.disposed) texture.dispose();
+            else {
+                this.range = texture;
+                this.textures.push(texture);
+            }
+        });
         if (!this.ghosts) this.ghosts = await loadGhosts();
         const { source } = this.ghosts;
         // The ground's fan and the moon shadows are arithmetic: done here, a step at a time,
@@ -460,6 +472,7 @@ export class WinterWorld {
         this._mask = this.shadowMask();
         await breath();
         await baking;
+        await range;
         return { source };
     }
 
@@ -477,7 +490,9 @@ export class WinterWorld {
         // (The moon's face: found in the bake cache when the worker drew it, drawn here if not.)
         const moon = createMoonTexture(bakeMoonFace(MOON_SEED, tier.moon), tier.moon);
         this.textures.push(noise, shadow, moon);
-        const u = createWinterUniforms({ noise, shadow, moon });
+        const u = createWinterUniforms({
+            noise, shadow, moon, range: this.range,
+        });
         u.shadowRect.value.set(SHADOW_RECT.x0, SHADOW_RECT.z0, 1 / SHADOW_RECT.width, 1 / SHADOW_RECT.depth);
         this.u = u;
 
@@ -490,6 +505,8 @@ export class WinterWorld {
         this.addPart('sky', createSky(u, { curtains: tier.curtains, galaxy: tier.galaxy, lumps: tier.lumps }));
         this.prints = createPrints(u, tier.prints);
         this.addPart('prints', this.prints);
+        this.crystals = createCrystals(u, tier.mirror);
+        this.addPart('crystals', this.crystals);
         this.meteors = createMeteors(u);
         this.addPart('meteors', this.meteors);
         this.addPart('mist', createMist(u, tier.mist));
@@ -882,7 +899,9 @@ export class WinterWorld {
         const pixels = Math.max(2, (tanR / offAxis) * this.u.pxScale.value);
         const texels = this.tier.moon / (2 * MOON_FACE_PAD);
         const level = Math.max(0, Math.log2(texels / pixels) + MOON_LOD_BIAS);
-        this.u.moonFace.value.set(level, Math.min(0.5, 1.5 / pixels), tanR, 0);
+        // The range covers two radians, with a slight bias toward crisp ridges.
+        const rangeLevel = Math.max(0, Math.log2(1100 / Math.max(1, this.u.pxScale.value)));
+        this.u.moonFace.value.set(level, Math.min(0.5, 1.5 / pixels), tanR, rangeLevel);
     }
 
     /** The point `depth` metres along the ray through a screen point (fractions, y down). */
@@ -1109,6 +1128,18 @@ export class WinterWorld {
             jitter: 0.5,
         });
         if (hardDrop) {
+            if (!screen) {
+                this.crystals.play('drop', {
+                    at: this.time,
+                    card: cardUnion(this.layout),
+                    aspect: this.aspect,
+                    side,
+                    color: rgb,
+                    row: wy,
+                    flash: flashScale(),
+                    reduced: this.reducedMotion,
+                });
+            }
             // A hard drop lands like a dropped stone: a second, tighter ring runs out inside the
             // first, and the snow stands up round it in a crown of powder that opens and settles.
             this.ring(strike.x, strike.z, this.time + 0.16, 1.1, rgb, 0.7);
@@ -1242,6 +1273,16 @@ export class WinterWorld {
             : Array.from({ length: n }, (_, i) => 19 - i);
         if (board && card && !screen) {
             const ys = list.map((row) => boardPoint(board, 0.5, row, this._point).y);
+            this.crystals.play('clear', {
+                at: birth,
+                card,
+                aspect: this.aspect,
+                row: ys[0],
+                lines: n,
+                depth,
+                flash: flashScale(),
+                reduced: this.reducedMotion,
+            });
             if (this.layoutLive) this.beams.fire(ys, card.x0, card.x1, rgb, this.time, Math.min(1.4, 0.7 + 0.18 * n));
             ys.forEach((y, k) => {
                 [-1, 1].forEach((side) => {
@@ -1482,6 +1523,9 @@ export class WinterWorld {
      * one while they stand lifts them; the pillars already up stay up.
      */
     crownLights(at) {
+        this.crystals?.play('perfect', {
+            at, card: cardUnion(this.layout), aspect: this.aspect, flash: flashScale(), reduced: this.reducedMotion,
+        });
         this.coronaEnv.hit(1, at);
         this.pillarEnv.hit(1, at + 0.2);
         if (at + 0.2 - this.crownAt > 6) this.crownAt = at + 0.2;
@@ -1614,6 +1658,9 @@ export class WinterWorld {
     onGameOver() {
         this.combo = 0;
         this.closed = true;
+        this.crystals?.play('over', {
+            at: this.time, card: cardUnion(this.layout), aspect: this.aspect, reduced: this.reducedMotion,
+        });
         this.dip = Math.max(this.dip, 0.4);
         this.mind.sleep(this.time);
         this.bearMind.lie(this.time);
@@ -1688,7 +1735,8 @@ export class WinterWorld {
             this.mind.rejoice?.(this.pendingRejoice);
             this.pendingRejoice = Infinity;
         }
-        const hush = t < this.hushUntil ? this.hushDepth : 0;
+        const steady = flashScale();
+        const hush = t < this.hushUntil ? this.hushDepth * steady : 0;
         const breathTarget = hush > 0 ? 1 - 0.88 * hush : 1 - this.dip;
         this.breath += (breathTarget - this.breath) * approach(hush > 0 ? 40 : 12, dt);
         if (dt === 0) this.breath = breathTarget;
@@ -1728,7 +1776,8 @@ export class WinterWorld {
         const k = dt === 0 ? 1 : approach(2.4, dt);
         // (At rest the display breathes by itself, in the form the night has given it; when the
         // run is over it sinks toward the horizon.)
-        const resting = F.gain * auroraSwell(t) * (1 - 0.5 * shut);
+        // Hold a little ambient light under each fold between swells.
+        const resting = F.gain * (0.2 + 0.8 * auroraSwell(t)) * (1 - 0.5 * shut);
         for (let i = 0; i < 4; i++) {
             const awake = smooth(CURTAIN_WAKE[i][0], CURTAIN_WAKE[i][1], this.power);
             const wanted = (CURTAIN_REST[i] + CURTAIN_WIDE[i] * F.wide) * resting + CURTAIN_LIT[i] * awake
@@ -1837,6 +1886,7 @@ export class WinterWorld {
 
         // ── Uniforms ──
         u.time.value = t;
+        this.crystals.update(t);
         u.power.value = this.power;
         u.surge.value = this.surge;
         u.breath.value = this.breath;
@@ -1859,7 +1909,7 @@ export class WinterWorld {
             softCeiling(F.corona * auroraSwell(t + 40) + this.coronaEnv.valueAt(t) * 1.15 + fever * 0.25, 1, 1.5),
             F.pulse * (1 - clamp01(heat * 1.6)),
             LOOK.auroraRedTop,
-            0,
+            b2b,
         );
         // The weather: how much of the snowfall is in the air, the cloud, the mist, the diamond dust.
         u.weather.value.set(clamp01(snowing / SNOW_HEADROOM), veil, W.mist, W.dust);
@@ -1881,7 +1931,8 @@ export class WinterWorld {
         // a back-to-back and to the crown light it further.
         u.halo.value = 0.03 + haze * 0.5 + this.power * 0.45 + this.surge * 0.6 + hot * 0.2 + fever * 0.4 + b2b * 0.75
             + crown * 0.7;
-        u.spirit.value.set(Math.tan(spiritBearing), 0.3, spiritGlow, 0);
+        const { elevation, slope } = this._spiritAt;
+        u.spirit.value.set(Math.tan(spiritBearing), Math.tan(elevation), spiritGlow, slope);
         // The snow, the dust and the ice: how much of them is alight, how far in the fires' colours,
         // the crown's flash through all of it, and the pillar over the moon.
         u.heat.value.set(
@@ -1910,7 +1961,6 @@ export class WinterWorld {
 
         // ── Post ──
         const lift = this.liftEnv.valueAt(t);
-        const steady = flashScale();
         const post = this._post;
         post.flash = this.flash;
         post.kick = this.kick;
@@ -1944,7 +1994,7 @@ export class WinterWorld {
         for (let i = 0; i < mind.events.length; i++) {
             const e = mind.events[i];
             if (e.type === 'print') {
-                this.prints?.press(e.x, e.y, e.z, e.heading, e.time, mind.glow, 0.14 * FOX_SCALE);
+                this.prints?.press(e.x, e.y, e.z, e.heading, e.time, mind.glow, 0.137 * FOX_SCALE);
                 this.counts.prints += 1;
                 // At a run every footfall kicks up a little snow.
                 if (e.speed > 2.6) {
@@ -2101,9 +2151,15 @@ export class WinterWorld {
             }
         } else this.tailDebt = 0;
         u.foxPos.value.set(pose.x, pose.y + pose.lift + 0.3, pose.z);
+        u.foxGround.value = 1 - smooth(0.03, 0.53, pose.lift);
+        u.foxAxis.value.set(Math.sin(pose.heading), Math.cos(pose.heading));
         u.foxGlow.value = mind.glow;
         u.foxEyes.value = pose.eyes;
         this.fox?.update(pose);
+        if (this._foxBreath > 0 && pose.breath <= 0 && pose.speed < 0.3 && !pose.lift) {
+            this.exhale(this.fox, pose, 0.16);
+        }
+        this._foxBreath = pose.breath;
     }
 
     /**
@@ -2132,13 +2188,44 @@ export class WinterWorld {
         }
         if (!this.visitor) return;
         this.visitor.mesh.visible = here && (!this.shown || this.shown.has('fox'));
-        if (here) this.visitor.update(pose);
+        if (here) {
+            this.visitor.update(pose);
+            for (const e of mind.events) {
+                if (e.type === 'print') {
+                    this.prints?.press(e.x, e.y, e.z, e.heading, e.time, mind.glow, 0.133 * VISITOR_RIG.scale);
+                }
+            }
+        }
+    }
+
+    /** At the end of a breath, a wisp forms at the posed nose and blows away. */
+    exhale(animal, pose, size) {
+        if (this.reducedMotion || !animal?.muzzle || !animal.mesh.visible) return;
+        const { x, y, z } = animal.muzzle();
+        if (y < pose.y + 0.08) return;
+        this.counts.sparks += this.sparks.emit({
+            from: [x, y, z],
+            toward: [Math.sin(pose.heading), 0.56, Math.cos(pose.heading)],
+            n: 5,
+            speed: [size * 2.4, size * 4.5],
+            cone: 0.29,
+            life: [0.55, 1.15],
+            size,
+            glow: 0.13,
+            stagger: 0.24,
+            jitter: size * 0.2,
+            powder: true,
+            time: this.time,
+            rgb: [0.65, 0.85, 1],
+        });
     }
 
     /** Walk the polar bear on along its course, pose its body and lay its shadow on the ice. */
     stepBear(t) {
         const pose = this.bearMind.step(t);
         this.bear?.update(pose);
+        if (this._bearBreath > 0 && pose.breath <= 0) this.exhale(this.bear, pose, 0.42 * pose.size);
+        this._bearBreath = pose.breath;
         // The fox has sight of the bear out on the ice while it is in the frame (and may go to the
         // edge of its snow to watch it).
         if (t - this._bearSeen > 8 && pose.z < -5 && Math.abs(this.mind.range.fraction(pose.x, pose.z)) < 0.95) {
@@ -2170,6 +2257,8 @@ export class WinterWorld {
         // over longer by as much as it is smaller, which shrinks the shade to it.)
         u.bearContact.value.set(pose.x, pose.z, fx / pose.size, fz / pose.size);
         u.bearIce.value = lakeMask(pose.x, pose.z);
+        if (pose.cub.present && this.bear?.cubTriangles) u.cubContact.value.set(pose.cub.x, pose.cub.z, 0.54);
+        else u.cubContact.value.z = 0;
     }
 
     /** What the post stack reads each frame (a reused object). */
@@ -2273,8 +2362,10 @@ export class WinterWorld {
         this.prints = null;
         this.meteors = null;
         this.devil = null;
+        this.crystals = null;
         this.treePart = null;
         this.ghosts = null;
+        this.range = null;
         this.u = null;
         this._camera = null;
     }

@@ -55,6 +55,20 @@ import {
 } from './winter-tsl.js';
 import { MOON_ALBEDO_RANGE, MOON_FACE_PAD, MOON_SLOPE_RANGE } from './winter-moon.js';
 
+/** Terrain baked in Blender. The channels encode lighting, so this stays in data space. */
+export async function loadRange() {
+    if (typeof Image === 'undefined') return null;
+    try {
+        const url = new URL('./assets/winter-range.png', import.meta.url);
+        const map = await new THREE.TextureLoader().loadAsync(url.href);
+        map.name = 'WinterRange';
+        return map;
+    } catch {
+        // A missing distant ridge leaves the nearer fells against the sky.
+        return null;
+    }
+}
+
 /** The dome's radius (metres): inside the far plane, beyond the last fell. */
 export const SKY_RADIUS = 30000;
 
@@ -129,11 +143,12 @@ export function createSky(u, {
         const d = length(fract(sp).sub(0.5).sub(h.xy.sub(0.5).mul(0.7)));
         const size = h.z.mul(h.z).mul(0.09).add(0.035);
         const beat = sin(u.time.mul(h.x.mul(3.0).add(1.2)).add(h.y.mul(40.0))).mul(0.3).add(0.7);
-        const bright = wSq(wSq(h.z)).mul(5.0).add(0.25);
+        const bright = wSq(wSq(wSq(h.z))).mul(3.2).add(0.045);
         const tone = mix(vec3(0.8, 0.88, 1.0), vec3(1.0, 0.9, 0.78), h.x);
         const star = smoothstep(size, size.mul(0.25), d).mul(bright).mul(beat)
             .mul(low)
-            .mul(seen);
+            .mul(seen)
+            .mul(smoothstep(1.0, 3.8, r));
         const starlight = tone.mul(star).toVar();
 
         // ── The galaxy: a band of points too faint to count, a glow under them, a dark lane ──
@@ -168,6 +183,23 @@ export function createSky(u, {
             fires.addAssign(wPillars(u, dir));
         });
 
+        // Streamers from the fox's brush. Use angular distance along its
+        // actual path so they follow the gallop even in the icon framing.
+        If(u.spirit.z.greaterThan(0.001), () => {
+            const back = u.spirit.x.sub(dir.x.div(max(0.2, dir.z.negate()))).toVar();
+            const wave = back.mul(13.0).sub(u.auroraRun.mul(0.92));
+            const offset = dir.y.div(max(0.1, length(dir.xz))).sub(u.spirit.y).add(back.mul(u.spirit.w));
+            const along = offset.add(sin(wave).mul(0.021)).add(wSq(back).mul(0.11));
+            const width = clamp(back, 0.0, 0.6).mul(0.024).add(0.006);
+            const first = exp(wSq(along.div(width)).negate());
+            const second = exp(wSq(along.add(sin(wave.mul(1.38)).mul(0.036)).div(width.mul(0.54))).negate());
+            const tail = smoothstep(0.08, 0.2, back).mul(smoothstep(0.88, 0.19, back));
+            const behind = exp(wSq(back.div(0.23)).add(wSq(offset.div(0.14))).negate());
+            fires.mulAssign(float(1).sub(behind.mul(0.74).mul(min(u.spirit.z, 1.0))));
+            const trail = u.fire.mul(first).add(u.crown.mul(second)).add(vec3(0.23, 0.42, 0.57).mul(first));
+            fires.addAssign(trail.mul(tail).mul(u.spirit.z).mul(u.breath));
+        });
+
         // ── The high thin cloud: it hides what is behind it, and has light of its own ──
         const hidden = float(0.0).toVar();
         const cloud = vec3(0.0).toVar();
@@ -178,11 +210,12 @@ export function createSky(u, {
         });
         // (Stars go out behind it sooner than the fires do, and none shows through the moon.)
         col.addAssign(starlight.mul(u.breath).mul(max(float(1.0).sub(hidden.mul(1.6)), 0.0)).mul(float(1.0).sub(disc)));
-        col.addAssign(fires);
+        // Let the moon keep its relief when a bright curtain passes in front.
+        col.addAssign(fires.mul(smoothstep(0.85, 2.4, r).mul(0.94).add(0.06)));
         col.assign(mix(col, cloud, hidden));
 
         // ── The far range: it stands in front of all of that ──
-        if (range) {
+        if (range && u.rangeTex) {
             If(dir.y.lessThan(RANGE_TOP), () => {
                 const far = wRange(u, dir, air);
                 col.assign(mix(col, far.rgb, far.a));
@@ -215,7 +248,7 @@ export function createSky(u, {
             const lit = clamp(mu0.mul(2.0).div(max(mu0, 0.0).add(nz).add(0.02)), 0.0, 1.1);
             const ground = map.x.mul(MOON_ALBEDO_RANGE);
             // (The seas are a shade cooler than the highlands.)
-            const rock = mix(vec3(1.0, 0.945, 0.84), vec3(0.9, 0.93, 1.0), map.w);
+            const rock = mix(vec3(1.0, 0.91, 0.75), vec3(0.84, 0.88, 1.0), map.w);
             const face = moonLight.mul(rock).mul(ground).mul(lit.add(LOOK.moonEarth)).mul(LOOK.moonGain);
             // Its light is added to the air's, but where it is lit it stands before some of the
             // air too: a moon that kept all of the twilight in front of it was a pale print of
@@ -228,7 +261,8 @@ export function createSky(u, {
         // its droplets draw: a pale aureole, brown-red at its edge.
         If(r.lessThan(9.0), () => {
             const out = max(r.sub(1.0), 0.0).toVar();
-            const near = exp(out.div(-LOOK.moonGlowReach)).mul(LOOK.moonGlow);
+            const near = exp(out.div(-LOOK.moonGlowReach)).mul(LOOK.moonGlow)
+                .mul(float(1.0).sub(litFace.mul(0.75)));
             const aureole = exp(wSq(out.div(1.5)).negate());
             const rim = exp(wSq(r.sub(3.1).div(0.62)).negate());
             const rings = vec3(0.86, 0.94, 1.0).mul(aureole).add(vec3(1.0, 0.56, 0.3).mul(rim).mul(0.42))
@@ -249,6 +283,17 @@ export function createSky(u, {
         const dogs = exp(wSq(dir.y.sub(u.moonDir.y).div(0.035)).negate()).mul(2.2).add(1.0);
         const horizon = smoothstep(0.0, 0.08, dir.y);
         col.addAssign(u.moonCol.mul(ringTone).mul(ring.mul(dogs).mul(u.halo).mul(0.55)).mul(horizon));
+        // Back-to-back clears set a second pair of warm, growing arcs inside
+        // the ice halo, with two bright knots level with the moon.
+        If(u.form2.w.greaterThan(0.005), () => {
+            const side = exp(wSq(m.y.mul(0.51)).negate());
+            const band = r.sub(1.24).sub(u.form2.w.mul(0.96));
+            const innerArc = exp(wSq(band.div(0.041)).negate());
+            const outerArc = exp(wSq(band.sub(0.15).div(0.073)).negate());
+            const dogsLight = exp(wSq(m.y.div(0.042)).add(wSq(band.div(0.62))).negate());
+            const amber = vec3(1.0, 0.61, 0.23).mul(innerArc.add(dogsLight.mul(2.4)));
+            col.addAssign(amber.add(vec3(0.36, 0.64, 1.0).mul(outerArc.mul(0.52))).mul(side).mul(u.form2.w));
+        });
         // A pillar of moonlight above and below the disc: plate crystals settling in the coldest
         // air. It stands only when play runs hot (a fever, a back-to-back, a perfect clear).
         // (It stands in the air before the moon: over its unlit edge as over the sky, off its lit face.)

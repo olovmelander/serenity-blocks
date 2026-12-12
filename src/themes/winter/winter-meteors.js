@@ -81,8 +81,10 @@ export function createMeteors(u, count = METEOR_POOL) {
     const alive = step(0.0, tau).mul(step(tau, lasts)).mul(step(0.001, look.y));
     const ran = float(1.0).sub(float(1.0).sub(k).mul(float(1.0).sub(k)));
     // The tail grows behind the head, then is drawn in as the head slows.
-    const tail = way.w.mul(smoothstep(0.0, 0.25, k)).mul(float(1.0).sub(smoothstep(0.55, 1.0, k))).mul(0.42);
-    const back = float(0.5).sub(positionGeometry.y);
+    const tail = way.w.mul(smoothstep(0.0, 0.25, k)).mul(float(1.0).sub(smoothstep(0.55, 1.0, k))).mul(0.56);
+    // Leave a little space beyond the nucleus so even the brightest
+    // meteors end in a point with a halo instead of a clipped rectangle.
+    const back = float(0.46).sub(positionGeometry.y).mul(1.05);
     const angle = way.w.mul(ran).sub(tail.mul(back));
     const onSky = (a) => normalize(from.xyz.mul(cos(a)).add(way.xyz.mul(sin(a))));
     const centre = cameraPosition.add(onSky(angle).mul(METEOR_DEPTH));
@@ -110,9 +112,13 @@ export function createMeteors(u, count = METEOR_POOL) {
         const q = uv().sub(0.5).mul(2.0);
         const behind = clamp(vLight.z, 0.0, 1.0);
         // A hairline that fades back along the tail, and a small bright head.
-        const core = exp(q.x.mul(q.x).mul(-9.0)).mul(exp(behind.mul(-3.6)));
-        const head = exp(q.x.mul(q.x).mul(-3.0)).mul(exp(behind.mul(behind).mul(-900.0))).mul(1.6);
-        const tone = mix(vec3(0.75, 0.92, 1.0), vec3(1.0, 0.9, 0.72), clamp(vLight.y, 0.0, 1.0));
+        const cross = q.x.mul(q.x);
+        const shaft = exp(cross.mul(-21.0)).mul(exp(behind.mul(-2.7)));
+        const halo = exp(cross.mul(-4.3)).mul(0.14).mul(exp(behind.mul(-1.6)));
+        const taper = smoothstep(-0.006, 0.012, vLight.z).mul(smoothstep(1.0, 0.32, behind));
+        const core = shaft.add(halo).mul(taper);
+        const head = exp(cross.mul(-8.0).sub(vLight.z.mul(vLight.z).mul(3600.0))).mul(2.2);
+        const tone = mix(vec3(0.44, 0.79, 1.0), vec3(1.0, 0.69, 0.37), clamp(vLight.y, 0.0, 1.0));
         // (Green where it burns brightest: oxygen, as in the fires.)
         const hot = mix(tone, vec3(0.6, 1.0, 0.8), behind.mul(0.5));
         return vec4(hot.mul(core.add(head)).mul(vLight.x).mul(3.2).mul(u.breath.mul(0.8).add(0.2)), 0.0);

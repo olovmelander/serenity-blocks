@@ -81,14 +81,19 @@ export function createMist(u, count = MIST_BANKS.length) {
         // The bank's top rises and falls along it, and it drifts on the wind.
         const along = vBank.x.mul(0.0042).add(u.windRun.x.mul(0.0016)).add(vBank.y);
         const lie = u.noise(vec2(along, vBank.y.mul(3.1).add(0.27)));
-        const top = lie.r.mul(0.75).add(0.2);
+        const vapour = u.noise(vec2(
+            along.mul(2.6).sub(u.windRun.x.mul(0.0024)),
+            st.y.mul(0.79).add(lie.r).add(vBank.y),
+        ));
+        const top = lie.r.mul(0.64).add(vapour.r.mul(0.45)).add(0.13);
         const body = smoothstep(top, top.mul(0.2), st.y).mul(smoothstep(0.0, 0.05, st.y));
-        const thick = smoothstep(0.22, 0.75, lie.a).mul(0.7).add(0.3);
+        const thick = smoothstep(0.22, 0.75, lie.a).mul(0.77).add(0.23)
+            .mul(smoothstep(0.2, 0.8, vapour.a).mul(0.85).add(0.46));
         // (It thins to nothing at the card's ends, far outside the frame.)
         const ends = smoothstep(0.0, 0.08, st.x).mul(smoothstep(1.0, 0.92, st.x));
         const a = body.mul(thick).mul(ends).mul(vBank.z).mul(float(1.0).sub(exp(u.weather.z.mul(-1.3))))
-            .mul(0.9);
-        return vec4(vLight.mul(a), a);
+            .mul(0.71);
+        return vec4(vLight.mul(vec3(0.76, 0.88, 1.0)).mul(a), a);
     })();
     const part = wPart('WinterLakeMist', geometry, material, 33);
     part.count = banks.length;

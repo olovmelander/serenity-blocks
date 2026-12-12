@@ -21,6 +21,7 @@ import {
     dot,
     exp,
     fract,
+    min,
     length,
     max,
     mix,
@@ -65,7 +66,12 @@ export function createSnowfall(u, count) {
     );
     const local = fract(seed.xyz.add(carried.div(box))).sub(0.5).mul(box).toVar();
     const swing = u.time.mul(seed.x.mul(0.7).add(0.5)).add(seed.y.mul(40.0));
-    const sway = vec3(sin(swing).mul(0.24), 0.0, cos(swing.mul(0.83)).mul(0.2));
+    const flutter = sin(swing.mul(2.36).add(seed.z.mul(18.0)));
+    const sway = vec3(
+        sin(swing).mul(0.22).add(flutter.mul(0.085)),
+        cos(swing.mul(1.7)).mul(0.065),
+        cos(swing.mul(0.83)).mul(0.2),
+    );
     const rest = vec3(EYE.x + SNOW_CENTRE[0], EYE.y + SNOW_CENTRE[1], EYE.z + SNOW_CENTRE[2]).add(local).add(sway);
     // A gust takes the flakes with it as its front passes.
     const gust = wGust(u, rest);
@@ -86,9 +92,11 @@ export function createSnowfall(u, count) {
     const along = heading.div(max(length(heading), 1e-3));
     const across = vec2(along.y.negate(), along.x);
     const driven = smoothstep(0.24, 0.7, u.gale.add(gust.z.mul(0.8)));
-    const stretch = driven.mul(2.6).add(1.0);
+    const stretch = driven.mul(1.8).add(1.0);
     const streaked = along.mul(positionGeometry.y.mul(stretch)).add(across.mul(positionGeometry.x));
-    const offset = mix(positionGeometry.xy, streaked, driven);
+    // Tumbling crystals briefly show a thin edge to the lens.
+    const facing = mix(0.54, 1.0, abs(flutter));
+    const offset = mix(positionGeometry.xy.mul(vec2(1.0, facing)), streaked, driven);
     material.vertexNode = vec4(clip.xy.add(offset.mul(px.mul(2.0)).div(half).mul(clip.w)), clip.z, clip.w);
 
     const toFlake = normalize(world.sub(cameraPosition));
@@ -112,13 +120,19 @@ export function createSnowfall(u, count) {
         const d = length(q);
         const size = vShape.y;
         // Far: a soft point. Mid: a six-armed crystal. Against the lens: a pale disc.
-        const point = exp(d.mul(d).mul(-3.6)).mul(0.8);
+        const point = exp(d.mul(d).mul(-4.3)).mul(0.73);
         const angle = atan(q.y, q.x).add(vShape.z);
-        const arms = wSq(abs(cos(angle.mul(3.0)))).mul(smoothstep(1.0, 0.2, d)).mul(0.55)
-            .add(exp(d.mul(d).mul(-7.0)).mul(0.75));
-        const disc = smoothstep(1.0, 0.72, d).mul(0.34);
+        // Fold the plane into one sixth, then cut two barb pairs into the shaft.
+        const sector = abs(fract(angle.mul(3 / Math.PI).add(0.5)).sub(0.5)).mul(Math.PI / 3);
+        const x = cos(sector).mul(d);
+        const y = sin(sector).mul(d);
+        const barb = min(abs(x.sub(y).sub(0.32)), abs(x.sub(y).sub(0.56)));
+        const branch = smoothstep(0.094, 0.02, barb).mul(smoothstep(0.235, 0.08, y));
+        const arms = max(smoothstep(0.073, 0.012, y), branch).mul(smoothstep(0.95, 0.71, d))
+            .add(exp(d.mul(d).mul(-8.0)).mul(0.34));
+        const disc = smoothstep(1.0, 0.53, d).mul(0.24);
         const crisp = smoothstep(4.0, 9.0, size);
-        const blurred = smoothstep(16.0, 30.0, size);
+        const blurred = smoothstep(19.0, 32.0, size);
         const shape = mix(mix(point, clamp(arms, 0.0, 1.0), crisp), disc, blurred);
         const a = clamp(shape.mul(vShape.x).mul(0.8), 0.0, 1.0);
         return vec4(vLight.mul(a), a);
@@ -172,7 +186,8 @@ export function createDust(u, count) {
     material.colorNode = Fn(() => {
         const q = uv().sub(0.5).mul(2.0);
         const d = length(q);
-        return vec4(vLight.mul(exp(d.mul(d).mul(-5.0))).mul(smoothstep(1.0, 0.6, d)), 0.0);
+        const facets = exp(min(abs(q.x), abs(q.y)).mul(-11.0)).mul(0.42);
+        return vec4(vLight.mul(exp(d.mul(d).mul(-7.0)).add(facets)).mul(smoothstep(1.0, 0.6, d)), 0.0);
     })();
     const part = wPart('WinterDust', geometry, material, 42);
     part.count = count;

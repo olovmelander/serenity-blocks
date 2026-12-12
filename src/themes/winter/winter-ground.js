@@ -15,6 +15,7 @@
 import * as THREE from 'three/webgpu';
 import {
     Fn,
+    If,
     abs,
     attribute,
     cameraPosition,
@@ -67,8 +68,8 @@ export const snowGlint = (u, P, lobe, extra) => {
     // Each crystal turns a face to the light for a moment of its own cycle.
     const beat = fract(h.z.mul(17.0).add(u.time.mul(h.x.mul(0.7).add(0.25))));
     const lit = smoothstep(0.0, 0.07, beat).mul(float(1.0).sub(smoothstep(0.1, 0.24, beat)));
-    const chosen = step(h.y, lobe.mul(0.55).add(0.035).add(extra));
-    const spot = smoothstep(0.3, 0.06, d);
+    const chosen = step(h.y, lobe.mul(0.29).add(0.019).add(extra));
+    const spot = exp(wSq(d.div(0.145)).negate()).mul(smoothstep(0.38, 0.17, d));
     return vec2(spot.mul(lit).mul(chosen), h.x);
 };
 
@@ -98,13 +99,13 @@ export function createGround(u, {
         const toEye = cameraPosition.sub(P);
         const dist = length(toEye);
         const V = toEye.div(max(dist, 1e-3)).toVar();
-        const lake = clamp(vGround.x, 0.0, 1.0);
+        const lake = clamp(vGround.x, 0.0, 1.0).toVar();
         const wood = clamp(vGround.y, 0.0, 1.0);
         const N0 = normalize(vNormal).toVar();
 
         // ── The wind's work: long sastrugi across the wind, and the grain on them ──
-        const drift = u.noise(vec2(P.x.mul(0.043), P.z.mul(0.17)));
-        const grain = u.noise(P.xz.mul(0.83));
+        const drift = u.noise(vec2(P.x.mul(0.043), P.z.mul(0.17))).toVar();
+        const grain = u.noise(P.xz.mul(0.83)).toVar();
         const near = float(1.0).sub(smoothstep(60.0, 320.0, dist));
         // Broad swells the wind has heaped (the moon finds their slopes) and a faint long ripple:
         // at full strength the ripple read as wavelets on water.
@@ -117,8 +118,8 @@ export function createGround(u, {
         // Far off the fells have relief of their own: shoulders and gullies a kilometre across,
         // and the breaks in them. The moon rakes across it; without it a fell is a smooth dune.
         const far = smoothstep(150.0, 500.0, dist).toVar();
-        const relief = u.noise(P.xz.mul(0.0031));
-        const stands = u.noise(P.xz.mul(0.021));
+        const relief = u.noise(P.xz.mul(0.00115));
+        const stands = u.noise(P.xz.mul(0.008));
         const farBump = vec3(
             relief.g.mul(1.1).add(stands.g.mul(0.14)),
             0.0,
@@ -128,17 +129,19 @@ export function createGround(u, {
 
         // ── Light ──
         // (Under cloud the moon's light is spread: the trees' shadows soften toward nothing.)
-        const shadow = mix(wMoonShadow(u, P.xz), 1.0, u.weather.y.mul(0.5)).toVar();
+        const shadow = mix(wMoonShadow(u, P.xz), 1.0, u.weather.y.mul(0.32)).toVar();
         const ndl = dot(N, u.moonDir);
-        const moonLit = u.moonCol.mul(max(ndl, 0.0).mul(1.25).add(0.04)).mul(shadow).mul(0.95);
+        const moonLit = u.moonCol.mul(max(ndl, 0.0).mul(0.96).add(0.016)).mul(shadow).mul(0.81);
         const skyFill = u.shade.mul(N.y.mul(0.25).add(0.6)).add(u.zenith.mul(max(N.y, 0.0)).mul(0.45)).add(u.band.mul(0.1));
         const toGlow = normalize(vec3(u.glowDir.x, 0.3, u.glowDir.y));
-        const rose = u.glow.mul(max(dot(N, toGlow), 0.0).mul(0.46).add(0.07));
+        const rose = u.glow.mul(max(dot(N, toGlow), 0.0).mul(0.38).add(0.032));
         // The fires light the snow from above, in their own colour.
         const burning = u.curtains.x.add(u.curtains.y).add(u.curtains.z).add(u.curtains.w);
-        const fireLight = mix(u.fire, u.crown, 0.2).mul(burning.mul(0.035)).mul(max(N.y, 0.0)).mul(u.breath);
+        const pool = u.noise(P.xz.mul(0.009).add(u.auroraRun.mul(0.004))).r;
+        const fireLight = mix(u.fire, u.crown, pool).mul(burning.mul(0.035)).mul(max(N.y, 0.0)).mul(u.breath);
         const albedo = vec3(0.9, 0.93, 1.0);
-        const snow = albedo.mul(moonLit.add(skyFill).add(rose).add(fireLight)).toVar();
+        const snow = albedo.mul(moonLit.add(skyFill.mul(0.75)).add(rose).add(fireLight))
+            .mul(mix(float(0.8), float(1.0), shadow)).toVar();
 
         // The moon's path: snow turned to mirror it glows, and that is where it sparkles.
         const R = reflect(V.negate(), N);
@@ -150,32 +153,44 @@ export function createGround(u, {
         const steep = float(1.0).sub(smoothstep(0.72, 0.9, N0.y));
         const rock = vec3(0.04, 0.05, 0.075).add(u.shade.mul(0.1)).add(u.moonCol.mul(max(ndl, 0.0)).mul(0.04));
         const outcrop = steep.mul(smoothstep(0.42, 0.62, relief.r)).mul(far);
-        const stand = smoothstep(0.44, 0.62, stands.a.mul(wood.mul(0.9).add(0.25))).mul(wood).mul(far);
-        const woodCol = vec3(0.03, 0.05, 0.06).add(u.shade.mul(0.2)).add(snow.mul(0.3));
-        snow.assign(mix(mix(snow, rock, outcrop.mul(0.75)), woodCol, stand.mul(0.72)));
+        const alt = smoothstep(25.0, 260.0, P.y.add(relief.a.sub(0.5).mul(135.0)));
+        const grove = stands.a.add(relief.r.mul(0.4)).add(wood.mul(0.17)).sub(alt.mul(0.45));
+        const stand = smoothstep(0.5, 0.73, grove).mul(far);
+        const woodCol = vec3(0.006, 0.018, 0.04).add(u.shade.mul(0.14)).add(snow.mul(0.08));
+        const cloud = u.noise(P.xz.mul(0.00029).add(u.weather2.yz.mul(2.2))).a;
+        const upland = mix(snow, rock, outcrop.mul(0.75))
+            .mul(cloud.mul(0.78).add(0.53))
+            .mul(mix(vec3(0.13, 0.26, 0.43), vec3(0.64, 0.8, 0.94), alt));
+        snow.assign(mix(mix(snow, upland, far), woodCol, stand.mul(0.94)));
 
-        // ── The lake's ice, where the wind has swept it ──
+        // Only lake fragments trace a reflection. The bear reads the same ice mask.
         const ice = lake.mul(wIceSwept(u, P, drift.r)).toVar();
-        const iceN = normalize(vec3(grain.g.mul(0.035), 1.0, grain.b.mul(0.035)));
-        const Ri = reflect(V.negate(), iceN);
-        // The ice smears what it mirrors upward: a low sun of fires stands in it as a column.
-        const lifted = normalize(vec3(Ri.x, Ri.y.mul(3.4).add(0.035), Ri.z));
-        const grazing = float(1.0).sub(clamp(V.y, 0.0, 1.0));
-        const fresnel = wSq(wSq(grazing)).mul(grazing).mul(0.94).add(0.06);
-        const mirrorSky = wSky(u, lifted).toVar();
-        if (mirror) mirrorSky.addAssign(wAurora(u, lifted, { count: 2, fine: false }).mul(0.85));
-        // Low on the far ice stands the dark of the wood on the far shore, mirrored.
-        const shore = smoothstep(0.07, 0.016, Ri.y);
-        mirrorSky.assign(mix(mirrorSky, vec3(0.02, 0.035, 0.055).add(u.shade.mul(0.3)), shore.mul(0.78)));
-        const moonGlitter = wPow4(wPow4(max(dot(reflect(V.negate(), normalize(vec3(grain.g.mul(0.2), 1.0, grain.b.mul(0.2)))), u.moonDir), 0.0)));
-        const cracks = smoothstep(0.016, 0.0, abs(u.noise(P.xz.mul(0.027)).r.sub(0.5)))
-            .add(smoothstep(0.02, 0.0, abs(u.noise(P.xz.mul(0.083).add(0.4)).a.sub(0.5))).mul(0.5));
-        // When play runs hot the fires' light runs in the cracks: the ice sings.
-        const singing = u.heat.y.mul(0.5).add(u.heat.z.mul(0.9));
-        const deep = vec3(0.008, 0.03, 0.055).add(u.shade.mul(0.12)).add(vec3(0.5, 0.7, 0.9).mul(cracks.mul(0.1)))
-            .add(mix(u.fire, u.crown, 0.3).mul(cracks.mul(singing)));
-        const iceCol = mix(deep, mirrorSky, fresnel.mul(0.66))
-            .add(u.moonCol.mul(moonGlitter.mul(2.2)).mul(shadow));
+        const iceCol = vec3(0.0).toVar();
+        If(ice.greaterThan(0.001), () => {
+            const polish = u.noise(vec2(P.x.mul(0.019), P.z.mul(0.005))).level(1.0);
+            const iceN = normalize(vec3(polish.g.mul(0.018), 1.0, polish.b.mul(0.025)));
+            const Ri = reflect(V.negate(), iceN).toVar();
+            const lifted = normalize(vec3(Ri.x, Ri.y.mul(3.45).add(0.068), Ri.z)).toVar();
+            const grazing = float(1.0).sub(clamp(V.y, 0.0, 1.0));
+            const fresnel = wPow4(grazing).mul(grazing).mul(0.94).add(0.06);
+            const mirrorSky = wSky(u, lifted).mul(0.49).toVar();
+            if (mirror) mirrorSky.addAssign(wAurora(u, lifted, { count: 2, fine: false }).mul(0.82));
+            // The dark underside of the far bank gives way to the sky in long
+            // pools of clear ice. Only a narrow path mirrors the moon directly.
+            const shore = smoothstep(0.008, 0.05, Ri.y.add(drift.r.sub(0.5).mul(0.012)));
+            const path = Ri.x.mul(u.moonDir.z).sub(Ri.z.mul(u.moonDir.x));
+            const glitter = exp(wSq(path.div(0.026)).negate()).mul(grain.r.mul(1.7).add(0.08))
+                .add(exp(wSq(path.div(0.105)).negate()).mul(0.14)).mul(shore)
+                .mul(shadow);
+            const fault = u.noise(P.xz.mul(vec2(0.008, 0.002)).add(polish.gb.mul(0.004))).level(0.8);
+            const cracks = smoothstep(0.023, 0.002, abs(fault.r.sub(0.53))).mul(fault.a)
+                .add(smoothstep(0.016, 0.0, abs(fault.a.sub(0.42))).mul(0.3));
+            const singing = u.heat.y.mul(0.5).add(u.heat.z.mul(1.1)).add(u.power.mul(0.28));
+            const deep = vec3(0.006, 0.033, 0.063).add(u.shade.mul(0.09));
+            const reflected = mix(deep, mirrorSky, fresnel.mul(shore).mul(0.72));
+            iceCol.assign(reflected.add(u.moonCol.mul(glitter))
+                .add(mix(u.fire, u.crown, 0.48).mul(cracks.mul(singing.mul(0.56).add(0.09)))));
+        });
 
         // ── Snow on the move: snakes of spindrift, and the gusts that drive them ──
         const gust = wGust(u, P);
@@ -191,8 +206,15 @@ export function createGround(u, {
         const ringNow = wRingLight(u, P);
         col.addAssign(ringNow.rgb.mul(float(1.0).sub(ice.mul(0.5))).mul(0.8));
         // The fox stands on the snow: the moon lays its shadow toward the viewer.
-        const underFox = P.xz.sub(u.foxPos.xz).add(u.moonDir.xz.mul(0.55));
-        col.mulAssign(float(1.0).sub(exp(wSq(length(underFox).div(0.62)).negate()).mul(0.42)));
+        const offset = P.xz.sub(u.foxPos.xz);
+        const down = dot(offset, u.foxAxis);
+        const across = dot(offset, vec2(u.foxAxis.y, u.foxAxis.x.negate()));
+        const contact = exp(wSq(down.div(0.73)).add(wSq(across.div(0.38))).negate());
+        const cast = offset.add(u.moonDir.xz.mul(0.74));
+        const reach = dot(cast, u.moonDir.xz);
+        const spread = dot(cast, vec2(u.moonDir.z, u.moonDir.x.negate()));
+        const castShade = exp(wSq(reach.div(1.04)).add(wSq(spread.div(0.49))).negate());
+        col.mulAssign(float(1.0).sub(contact.mul(0.49).mul(u.foxGround)).sub(castShade.mul(0.35)));
         const foxFar = length(P.sub(u.foxPos));
         col.addAssign(mix(u.fire, vec3(1.0), 0.15).mul(u.foxGlow).mul(exp(wSq(foxFar.div(1.5)).negate())).mul(0.5));
         // The bear on the ice: the moon lays its shadow away from it, long and soft (an ellipse
@@ -208,14 +230,17 @@ export function createGround(u, {
         const acrossBear = dot(underBear, vec2(u.bearContact.w, u.bearContact.z.negate())).div(BEAR_SCALE * 0.5);
         col.mulAssign(float(1.0).sub(exp(wSq(alongBear).add(wSq(acrossBear)).mul(-1.4)).mul(LOOK.bearContact)));
 
+        const cub = P.xz.sub(u.cubContact.xy);
+        col.mulAssign(float(1.0).sub(exp(dot(cub, cub).mul(-1.6)).mul(u.cubContact.z)));
         // ── Sparkle ──
         if (glints) {
             // (The hotter play runs, the more of the snowfield glitters, in the fires' colours.)
-            const glint = snowGlint(u, P, lobe, ringNow.a.mul(0.45).add(u.heat.x.mul(0.055)));
+            const glint = snowGlint(u, P, lobe.mul(shadow), ringNow.a.mul(0.45).add(u.heat.x.mul(0.055)));
             const lit = mix(u.moonCol, mix(u.fire, u.crown, glint.y).mul(1.3), u.heat.y.mul(0.45));
             const fired = mix(lit, ringNow.rgb.div(max(ringNow.a, 0.05)).mul(1.4), clamp(ringNow.a.mul(1.6), 0.0, 1.0));
-            col.addAssign(fired.mul(glint.x).mul(glint.y.mul(9.0).add(3.0))
+            col.addAssign(fired.mul(glint.x).mul(glint.y.mul(4.0).add(1.0))
                 .mul(shadow.mul(0.85).add(0.15).add(ringNow.a)).mul(float(1.0).sub(ice.mul(0.7)))
+                .mul(near)
                 .mul(u.breath));
         }
         return wAir(u, col, P);

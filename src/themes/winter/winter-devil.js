@@ -23,7 +23,6 @@ import {
     fract,
     length,
     max,
-    mix,
     positionGeometry,
     pow,
     sin,
@@ -32,11 +31,12 @@ import {
     uniform,
     uv,
     varying,
+    vec2,
     vec3,
     vec4,
 } from 'three/tsl';
 import {
-    TAU, mulberry32, wClip, wFxMaterial, wPart, wQuadGeometry,
+    mulberry32, wClip, wFxMaterial, wPart, wQuadGeometry,
 } from './winter-tsl.js';
 
 /** Seconds a snow devil stands, and how tall and how wide (at its top) it is at full strength. */
@@ -82,23 +82,41 @@ export function createDevil(u, count) {
         .mul(clamp(uniforms.at.w, 0.0, 1.5));
     // Each sprite climbs at its own pace and comes round again from the foot.
     const h = fract(seed.x.add(t.mul(seed.w.mul(0.22).add(0.2))));
-    const turn = seed.y.mul(TAU).add(t.mul(mix(float(7.5), float(3.2), h)).mul(uniforms.go.w));
+    // Two helical streams leave a gap through which the far side is visible.
+    // A turn without a clear lifts a single, lower ribbon. A clearing
+    // twist splits the ribbon and sends both streams high above the snow.
+    const full = smoothstep(0.5, 0.94, uniforms.at.w);
+    const lane = step(0.5, seed.y).mul(Math.PI).mul(full);
+    const height = full.mul(0.5).add(0.5).mul(DEVIL_HEIGHT);
+    const turn = lane.add(seed.z.sub(0.5).mul(0.51))
+        .add(t.mul(4.4).sub(h.mul(16.0)).mul(uniforms.go.w));
     const grown = smoothstep(0.0, 0.9, t);
     const radius = pow(h, 0.65).mul(0.85).add(0.14).mul(DEVIL_RADIUS)
-        .mul(seed.z.mul(0.5).add(0.72))
+        .mul(seed.z.mul(0.31).add(0.84))
         .mul(grown.mul(0.6).add(0.4));
     const axis = vec3(
         uniforms.go.x.mul(t).add(h.mul(h).mul(0.9)).add(sin(t.mul(1.7).add(h.mul(3.1))).mul(0.25).mul(h)),
-        h.mul(DEVIL_HEIGHT).mul(grown.mul(0.7).add(0.3)),
+        h.mul(height).mul(grown.mul(0.7).add(0.3)),
         uniforms.go.y.mul(t).add(sin(t.mul(1.3).add(h.mul(2.4))).mul(0.3).mul(h)),
     );
     const world = vec3(uniforms.at.x, uniforms.go.z.add(0.1), uniforms.at.y).add(axis)
-        .add(vec3(cos(turn).mul(radius), sin(turn.mul(2.0).add(seed.z.mul(9.0))).mul(0.12), sin(turn).mul(radius)));
+        .add(vec3(cos(turn).mul(radius), sin(turn.mul(2.0).add(seed.z.mul(9.0))).mul(0.057), sin(turn).mul(radius)));
     const clip = wClip(world);
-    const metres = h.mul(0.5).add(0.2).mul(seed.w.mul(0.6).add(0.7));
+    const metres = h.mul(0.27).add(0.096).mul(seed.w.mul(0.86).add(0.28));
     const px = clamp(u.pxScale.mul(metres).div(max(clip.w, 0.4)), 2.0, u.viewport.y.mul(0.085));
     const half = u.viewport.mul(0.5);
-    const corner = positionGeometry.xy.mul(px.mul(2.0)).div(half).mul(clip.w).mul(step(0.002, env));
+    // Align each flake with the projected tangent, so the two streams flow
+    // continuously even when seen from the opposite bank.
+    const tip = wClip(world.add(vec3(
+        sin(turn).mul(radius).mul(uniforms.go.w),
+        height.div(16),
+        cos(turn).negate().mul(radius).mul(uniforms.go.w),
+    )));
+    const flow = tip.xy.mul(clip.w).sub(clip.xy.mul(tip.w)).mul(half);
+    const along = flow.div(max(length(flow), 0.0001));
+    const across = vec2(along.y.negate(), along.x);
+    const brush = along.mul(positionGeometry.y.mul(2.3)).add(across.mul(positionGeometry.x.mul(0.58)));
+    const corner = brush.mul(px.mul(2.0)).div(half).mul(clip.w).mul(step(0.002, env));
     material.vertexNode = vec4(clip.xy.add(corner), clip.z, clip.w);
     // Thick at the foot, thinning out at the top where the wind takes it; the near side of the
     // whirl is brighter than the far one, which is what makes it read as turning.
@@ -109,11 +127,12 @@ export function createDevil(u, count) {
         const q = uv().sub(0.5).mul(2.0);
         const d = length(q);
         const puff = smoothstep(1.0, 0.1, d);
-        const a = puff.mul(puff).mul(vLook.x).mul(vLook.y.mul(0.3).add(0.14));
+        const a = puff.mul(puff).mul(vLook.x).mul(vLook.y.mul(0.47).add(0.13));
         const lit = u.moonCol.mul(vLook.y.mul(0.75).add(0.2)).add(u.shade.mul(1.2)).add(u.glow.mul(0.2))
             // The piece's colour, strongest low in the funnel where the twist struck.
             .add(uniforms.color.mul(exp(vLook.z.mul(-2.2)).mul(1.5).add(0.25)));
-        return vec4(lit.mul(a).mul(u.breath.mul(0.85).add(0.15)), a);
+        const glint = exp(q.x.mul(q.x).mul(-49.0)).mul(puff).mul(vLook.y);
+        return vec4(lit.add(u.fire.mul(glint)).mul(a).mul(u.breath.mul(0.85).add(0.15)), a);
     })();
     const part = wPart('WinterSnowDevil', geometry, material, 44);
     part.uniforms = uniforms;

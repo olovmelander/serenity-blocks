@@ -275,13 +275,13 @@ export const LOOK = {
     // footFrom and footTo (a real curtain's lower border is crisp), then decays over
     // `tall` = ray² · tallRay + tallBase. Rays a hundred kilometres tall ran every sheet off the
     // top of the frame as a comb.
-    auroraFootFrom: -1.2,
-    auroraFootTo: 1.2,
+    auroraFootFrom: -5.0,
+    auroraFootTo: 3.2,
     auroraTallRay: 60.0,
     auroraTallBase: 15.0,
     // The hem: the curtain is brightest just above its foot (its strength, and how fast it falls
     // off, km), so the folds read as a bright ribbon with the rays rising from it.
-    auroraHem: 2.2,
+    auroraHem: 1.7,
     auroraHemFall: 6.0,
     // The rays: how much of the sheet's light is in them (bright = ray · gain + base: the sheet
     // glows between them, so they are not on/off strands), and how fast a ray's strength changes
@@ -297,7 +297,7 @@ export const LOOK = {
     auroraArcBase: 0.85,
     // An energetic sheet fills in between its rays (their heights even out, a glow rises under
     // them): four sheets of on/off rays stacked on one another read as a bar code over the sky.
-    auroraFill: 0.62,
+    auroraFill: 0.37,
     // Its top turns the deep red of the highest aurora when it burns hard (0 = never).
     auroraRedTop: 0.55,
     // The corona: how bright the rays that converge overhead are, and how fast they fall off
@@ -306,30 +306,24 @@ export const LOOK = {
     coronaFall: 1.1,
     // The high thin cloud: how bright the moon makes it round itself, and how much of what is
     // behind it shows through where it is thickest.
-    veilSilver: 1.5,
-    veilThrough: 0.42,
+    veilSilver: 0.48,
+    veilThrough: 0.52,
     // The band of the galaxy over the left of the sky (0 = none).
     milkyWay: 1.0,
-    // The far range behind the fells: where its crests stand (the sine of their elevation: the
-    // lowest saddle, and what the highest summit adds), how much of it is lost to the air, and
-    // how dark its rock is against its snow.
-    rangeBase: 0.12,
-    rangeRise: 0.125,
+    // Far terrain occlusion, diffuse light and skyline are baked together.
     // The fells' own relief: gullies and shoulders the moon rakes across (the slope two reads
     // of the noise give the far ground; 0 = the smooth backs the plan's heights alone draw).
-    fellRelief: 0.5,
-    rangeAir: 0.56,
-    rangeRock: 0.7,
+    fellRelief: 0.36,
     // The moon's face: its brightness (scene-linear, × the hour's moonlight), how much of the
     // hour's own colour it keeps (the rest is the ivory of sunlit rock), how deep its craters
     // shade where the light rakes them, and the ashen light on the part the sun does not reach.
     moonGain: 1.0,
-    moonHue: 0.2,
-    moonRelief: 1.0,
+    moonHue: 0.09,
+    moonRelief: 1.35,
     moonEarth: 0.022,
     // How much of the air in front of its lit face it stands before (0: all of the twilight
     // lies over it, and its seas are sky).
-    moonSolid: 0.55,
+    moonSolid: 0.84,
     // The glow that hugs its limb (its strength, and how many radii out it falls to a third), and
     // the coloured rings thin cloud draws round it.
     moonGlow: 0.16,
@@ -337,32 +331,32 @@ export const LOOK = {
     moonCorona: 0.5,
     // The snow's surface: broad swells (their slope, and the noise tiles per metre) and the long
     // ripple's share of its old strength.
-    snowSwell: 0.8,
+    snowSwell: 0.62,
     snowSwellScale: 0.011,
-    snowRipple: 0.3,
+    snowRipple: 0.18,
     // The moon's path on the snow: a sharp lobe (16th power) and a broad one (4th). Snow scatters
     // light; a sharp mirror lobe on its bumps drew water's highlights. The sparkle carries the path.
-    snowSheen: 0.1,
-    snowSheenBroad: 0.1,
+    snowSheen: 0.066,
+    snowSheenBroad: 0.036,
     // How bright each of the fox of light's veils is where it faces the eye.
     spiritVeil: 0.35,
     // The snow ghosts' boughs under their pillows: how far noise breaks up where the needles show
     // (in the bough mask's units), how much of the sky's light reaches them, and how much rime
     // frosts the needles.
-    treeNeedleBreak: 0.4,
-    treeBoughSky: 0.3,
+    treeNeedleBreak: 0.68,
+    treeBoughSky: 0.135,
     treeRime: 0.45,
     // The polar bear's coat: a cream a shade warmer than the snow (its albedo), and how strongly
     // its outline is lit through the hair against the moon.
     bearCoatR: 0.94,
     bearCoatG: 0.9,
     bearCoatB: 0.8,
-    bearRim: 1.0,
+    bearRim: 1.28,
     // Its shadow on the ice: how dark at its heart; and the shade under its body.
     bearShadow: 0.5,
     bearContact: 0.5,
     // Its mirror image in the bare ice: how much of the ice's mirror it takes.
-    bearMirror: 0.85,
+    bearMirror: 0.58,
 };
 
 /** Apply overrides ({ name: number }) to LOOK; unknown names and non-numbers are ignored. */
@@ -408,7 +402,7 @@ export const HELD = 1e7;
 
 /**
  * Every uniform the world's materials share. The world owns the values; materials only read.
- * @param {{ noise: THREE.Texture, shadow: THREE.Texture }} textures
+ * @param {{ noise: THREE.Texture, shadow: THREE.Texture, moon?: THREE.Texture, range?: THREE.Texture }} textures
  */
 export function createWinterUniforms(textures) {
     const hour = HOURS[0].calm;
@@ -443,7 +437,7 @@ export function createWinterUniforms(textures) {
         /**
          * The moon's face as the frame draws it: (the level of its map a pixel covers, the width
          * of its edge in radii: a pixel and a half, the tangent of its radius: it is drawn smaller
-         * where the sky is narrow, spare). The world sets it with the lens.
+         * where the sky is narrow, mip of the angular mountain map). The world sets it with the lens.
          */
         moonFace: uniform(new THREE.Vector4(0, 0.03, Math.tan(MOON.radius), 0)),
         /** The ring of ice-light round the moon (0..1). */
@@ -459,7 +453,7 @@ export function createWinterUniforms(textures) {
          * its rays, folds: how deeply the sheets fold, tall: how tall the rays stand, hem: how bright
          * the lower border is), each against the planned sheet; and (corona: rays that converge on
          * a point overhead, pulse: how far the light gathers into patches that pulse, red: how far
-         * the tops burn red, spare).
+         * the tops burn red, strength of the back-to-back moon arcs).
          */
         form: uniform(new THREE.Vector4(0.6, 1, 1, 1)),
         form2: uniform(new THREE.Vector4(0, 0, 0, 0)),
@@ -498,6 +492,9 @@ export function createWinterUniforms(textures) {
         gale: uniform(0.2),
         /** The fox: where it is, and how brightly it burns. */
         foxPos: uniform(new THREE.Vector3(0, 0, -9)),
+        foxGround: uniform(1),
+        foxAxis: uniform(new THREE.Vector2(0, 1)),
+        cubContact: uniform(new THREE.Vector3(0, -900, 0)),
         foxGlow: uniform(0),
         /** How far its eyes are shut (0 open .. 1 shut: a blink, or asleep). */
         foxEyes: uniform(0),
@@ -510,7 +507,7 @@ export function createWinterUniforms(textures) {
         bearContact: uniform(new THREE.Vector4(0, -900, 0, 1)),
         /** How much of the lake's ice is under it (0 on a spit's snow .. 1): its mirror image needs ice. */
         bearIce: uniform(1),
-        /** The fox of light in the sky: (bearing as tan, elevation as tan, strength, spare). */
+        /** The fox of light in the sky (tan bearing, tan elevation, strength, path slope). */
         spirit: uniform(new THREE.Vector4(0, 0.3, 0, 0)),
         /** The moon shadows' map covers (x0, z0, 1/width, 1/depth). */
         shadowRect: uniform(new THREE.Vector4(-64, -118, 1 / 128, 1 / 128)),
@@ -525,6 +522,7 @@ export function createWinterUniforms(textures) {
         noiseTex: textures.noise,
         shadowTex: textures.shadow,
         moonTex: textures.moon ?? null,
+        rangeTex: textures.range ?? null,
     };
     for (let i = 0; i < RING_SLOTS; i++) {
         u.ringA.push(uniform(new THREE.Vector4(0, 0, -100, 0)));
@@ -557,12 +555,12 @@ export const wSky = (u, dir) => {
     const toward = dot(flat, u.glowDir).mul(0.5).add(0.5);
     const lobe = toward.mul(toward).mul(toward);
     const foot = mix(u.haze, u.glow, lobe);
-    const grad = mix(mix(foot, u.band, smoothstep(0.0, 0.2, up)), u.zenith, smoothstep(0.07, 0.72, up));
+    const grad = mix(mix(foot, u.band, smoothstep(0.0, 0.2, up)), u.zenith, smoothstep(0.095, 0.475, up));
     // The last light is brightest on the horizon itself.
     const arch = u.glow.mul(exp(up.mul(-11.0))).mul(lobe).mul(0.5);
     const cs = max(dot(dir, u.moonDir), 0.0);
     const cs8 = wPow8(cs);
-    const aureole = u.moonCol.mul(wPow8(cs8).mul(0.2).add(cs8.mul(0.03)));
+    const aureole = u.moonCol.mul(wPow8(cs8).mul(0.063).add(cs8.mul(0.012)));
     return grad.add(arch).add(aureole).mul(u.breath.mul(0.65).add(0.35));
 };
 
@@ -632,7 +630,11 @@ export const wAurora = (u, dir, { count = 3, fine = true, tint = null } = {}) =>
         const dz = dir.x.mul(sn).add(dir.z.mul(cs));
         const fwd = max(dz.negate(), 0.07);
         const phase = i * 2.4 + 0.7;
-        const run = u.auroraRun.mul(0.21 + i * 0.05);
+        const run = u.auroraRun.mul(0.17 + i * 0.042);
+        // Uneven pleats travel down the arc. A slow swell alternately tightens
+        // and opens the pleats even while the hour and weather hold still.
+        const pleat = fine ? sin(dx.div(fwd).mul(c.reach * c.wave * 5.2).add(run.mul(1.7)).add(phase))
+            .mul(sin(run.mul(0.64).add(phase)).mul(0.42).add(0.58)) : float(0);
         const fold = (x) => sin(x.mul(c.wave).add(phase).add(run)).mul(c.fold)
             .add(sin(x.mul(c.wave * 2.7).sub(phase * 1.7).add(run.mul(1.6))).mul(c.fold * 0.4))
             .mul(folded);
@@ -640,7 +642,7 @@ export const wAurora = (u, dir, { count = 3, fine = true, tint = null } = {}) =>
         t = float(c.reach).add(fold(dx.mul(t))).div(fwd);
         t = float(c.reach).add(fold(dx.mul(t))).div(fwd);
         const x = dx.mul(t);
-        const a = dir.y.mul(t).sub(AURORA_FOOT);
+        const a = dir.y.mul(t).sub(AURORA_FOOT).add(pleat.mul(5.5).mul(folded));
         // Seen edge on, a fold is brighter: the ray runs along the sheet.
         const slope = cos(x.mul(c.wave).add(phase).add(run)).mul(c.fold * c.wave)
             .add(cos(x.mul(c.wave * 2.7).sub(phase * 1.7).add(run.mul(1.6))).mul(c.fold * 0.4 * c.wave * 2.7))
@@ -648,7 +650,8 @@ export const wAurora = (u, dir, { count = 3, fine = true, tint = null } = {}) =>
         const flatLength = length(vec2(dx, dz));
         const edgeOn = min(sqrt(float(1.0).add(wSq(slope))).mul(flatLength)
             .div(max(abs(dz.add(dx.mul(slope))), flatLength.mul(0.36))), 2.6);
-        const broad = u.noise(vec2(x.mul(c.rays * 0.16).add(run.mul(0.06)), i * 0.31 + 0.11));
+        const taps = u.noise(vec2(x.mul(c.rays * 0.16).add(run.mul(0.06)), i * 0.31 + 0.11));
+        const broad = fine ? taps : taps.level(1.0);
         const patch = smoothstep(0.28, 0.72, broad.r);
         // An energetic sheet fills in between its rays.
         const filled = smoothstep(0.75, 1.6, E).mul(LOOK.auroraFill);
@@ -656,7 +659,8 @@ export const wAurora = (u, dir, { count = 3, fine = true, tint = null } = {}) =>
         let hair = float(1.0);
         if (fine) {
             // (The rays are spaced by the broad pattern too: evenly spaced, they read as a comb.)
-            const along = x.mul(c.rays).add(broad.a.mul(2.6)).sub(run.mul(0.5));
+            const along = x.mul(c.rays).add(broad.a.mul(2.6)).sub(run.mul(0.34))
+                .add(a.mul(0.002).mul(pleat));
             const strands = u.noise(vec2(along, a.mul(LOOK.auroraRayAlong).add(i * 0.17 + 0.63)));
             ray = smoothstep(LOOK.auroraRayFrom, LOOK.auroraRayTo, strands.r);
             // Fine rays ride on the broad ones, and are never all one width.
@@ -666,28 +670,31 @@ export const wAurora = (u, dir, { count = 3, fine = true, tint = null } = {}) =>
         // How tall this ray stands, and how tall the sheet stands about it: the colour climbs with
         // the sheet's height, not with each ray's, so a ray is green at its foot and violet at its
         // top instead of every other ray being one colour from foot to top.
-        const span = E.mul(0.5).add(0.65).mul(height);
+        const span = E.mul(0.34).add(0.8).mul(height);
         const rise = mix(ray.mul(ray), float(0.3), filled).mul(mix(float(0.25), float(1.0), rayed));
         const tall = rise.mul(LOOK.auroraTallRay).add(LOOK.auroraTallBase).mul(span);
         const sheetTall = mix(float(0.075), float(0.3), rayed).mul(LOOK.auroraTallRay).add(LOOK.auroraTallBase)
             .mul(span);
-        let body = smoothstep(LOOK.auroraFootFrom, LOOK.auroraFootTo, a).mul(exp(max(a, 0.0).div(tall).negate()));
+        const foot = a.add(ray.sub(0.5).mul(2.2)).add(broad.a.sub(0.5).mul(6.0));
+        let body = smoothstep(LOOK.auroraFootFrom, LOOK.auroraFootTo, foot)
+            .mul(exp(max(foot, 0.0).div(tall).negate()));
         if (LOOK.auroraHem > 0) {
-            body = body.mul(float(1.0).add(exp(max(a, 0.0).div(-LOOK.auroraHemFall)).mul(hemmed.mul(LOOK.auroraHem))));
+            const fringe = exp(max(foot, 0.0).div(-LOOK.auroraHemFall));
+            body = body.mul(float(1.0).add(fringe.mul(hemmed.mul(LOOK.auroraHem))));
         }
         const inRays = mix(float(LOOK.auroraArcGain), float(LOOK.auroraRayGain), rayed);
         const between = mix(float(LOOK.auroraArcBase), float(LOOK.auroraRayBase), rayed).add(filled.mul(0.5));
         // Patches that pulse: each brightens and sinks at its own beat, a few seconds to a breath.
         const beat = sin(u.time.mul(1.25 + i * 0.31).add(broad.a.mul(21.0)).add(i * 2.1)).mul(0.5).add(0.5);
         const patches = mix(float(1.0), wSq(beat).mul(patch).mul(1.9).add(0.12), pulsing);
-        const bright = patch.mul(1.5).add(0.1).mul(ray.mul(inRays).add(between)).mul(hair)
+        const bright = patch.mul(1.35).add(0.14).mul(ray.mul(inRays).add(between)).mul(hair)
             .mul(patches);
         // The foot of an energetic sheet burns rose.
-        const hem = exp(wSq(a.sub(1.5).div(6.0)).negate()).mul(smoothstep(0.7, 1.6, E));
+        const hem = exp(wSq(foot.sub(1.5).div(4.5)).negate()).mul(smoothstep(0.45, 1.5, E));
         const climbed = max(a, 0.0).div(sheetTall);
         // ...and its top the deep red of the highest air, when it burns hard.
         const red = smoothstep(1.3, 3.2, climbed).mul(smoothstep(0.6, 1.5, E)).mul(u.form2.z);
-        const colour = mix(mix(tinted.rgb, u.crown, smoothstep(0.12, 1.15, climbed)), vec3(1.0, 0.1, 0.2), red)
+        const colour = mix(mix(tinted.rgb, u.crown, smoothstep(0.18, 1.65, climbed)), vec3(1.0, 0.1, 0.2), red)
             .add(vec3(1.0, 0.3, 0.62).mul(hem.mul(0.9)));
         // It sinks into the haze at its ends and is lost behind the fells.
         const fade = smoothstep(0.012, 0.085, dir.y).mul(exp(t.mul(-1 / 1700)));
@@ -696,7 +703,7 @@ export const wAurora = (u, dir, { count = 3, fine = true, tint = null } = {}) =>
     }
     // The brightest folds saturate toward their own colour, never to white.
     const lit = sum.mul(lift);
-    return lit.div(wMax3(lit).div(3.4).add(1.0)).mul(u.breath);
+    return lit.div(wMax3(lit).div(2.3).add(1.0)).mul(u.breath);
 };
 
 /**
@@ -742,14 +749,14 @@ export const wSwirl = (u, dir) => {
     const size = opened.mul(0.42).add(0.05);
     const bearing = atan(p.y, p.x);
     const wound = bearing.mul(2.0).sub(log(r.div(size)).mul(3.4)).sub(age.mul(2.6));
-    const arms = wPow4(sin(wound).mul(0.5).add(0.5));
+    const arms = wPow8(sin(wound).mul(0.5).add(0.5));
     // (Threads along the arms: read along the spiral's own winding, slowly across it.)
     const threads = u.noise(vec2(wound.mul(1 / TAU), r.div(size).mul(0.35).add(0.19))).r.mul(0.9).add(0.4);
     const body = arms.mul(threads).mul(exp(wSq(r.div(size)).mul(-1.2))).mul(smoothstep(0.0, 0.25, r.div(size)));
     const heart = exp(wSq(r.div(size.mul(0.22))).negate()).mul(0.7);
     const env = smoothstep(0.0, 0.18, age).mul(exp(age.div(-1.9))).mul(u.swirlA.w)
         .mul(step(0.0, u.time.sub(u.swirlA.z)));
-    const colour = mix(u.swirlC, u.crown, smoothstep(0.35, 1.2, r.div(size)));
+    const colour = mix(u.swirlC, u.crown, smoothstep(0.26, 1.1, r.div(size)));
     const lit = colour.mul(body.add(heart)).mul(env).mul(2.6).mul(smoothstep(0.012, 0.085, dir.y));
     return lit.div(wMax3(lit).div(3.4).add(1.0)).mul(u.breath);
 };
@@ -767,7 +774,7 @@ export const wPillars = (u, dir) => {
     const off = cells.sub(cell).sub(0.5).sub(h.x.sub(0.5).mul(0.56));
     const wide = h.y.mul(0.07).add(0.05);
     const shaft = exp(wSq(off.div(wide)).negate());
-    const top = h.z.mul(0.2).add(0.16);
+    const top = h.z.mul(0.22).add(0.23);
     const up = max(dir.y, 0.0);
     // Each stands up at its own moment as the row rises.
     const risen = smoothstep(h.z.mul(0.6), h.z.mul(0.6).add(0.4), u.pillars.y);
@@ -782,73 +789,25 @@ export const wPillars = (u, dir) => {
 
 /** The far range's crests stand under this (the sine of an elevation): above it there is only sky. */
 export const RANGE_TOP = 0.26;
-/** Its rows of summits: [how far apart they stand (radians of bearing), how tall against the look's rise, seed]. */
-const RANGE_ROWS = Object.freeze([[0.21, 1, 11], [0.083, 0.5, 29]]);
 
 /**
- * The far range: sharp summits behind the round fells, pale in the air. vec4(colour, how much of
- * the sky it hides). It is a painted skyline, not ground: a row of hashed summits gives the
- * crest and which way each face is turned, and one noise read lays ribs of rock and chutes of
- * snow down the faces. `air` is the colour of the sky behind it, which it pales toward.
- *
- * The moon stands ahead and to the right, so faces turned right are moonlit and faces turned
- * left are in shade, where the last light on the horizon reaches them: two tones, as on the
- * drifts at the viewer's feet.
+ * The angular terrain map (scripts/blender/winter_range.py) faces the lake.
+ * A texel holds direct light on the snow, diffuse sky access and coverage.
+ * The lower valleys fill with air first. Alpenglow clings to the high faces.
  */
 export const wRange = (u, dir, air) => {
-    const straight = atan(dir.x, dir.z.negate());
-    // (No mountain's flank is a ruled line: the bearing is bent by a slow read before the summits
-    // are laid on it, and the same read notches the crest.)
-    const rough = u.noise(vec2(straight.mul(1.7).add(0.21), dir.y.mul(2.2).add(0.47)));
-    const bearing = straight.add(rough.r.sub(0.5).mul(0.085));
-    // The skyline is the highest of a row of summits, each a peak with straight flanks: where it
-    // stands, how tall and how steep are hashed from its place in the row, so the skyline is
-    // sharp at any size and costs no read. Two rows: the great summits and the lesser ones
-    // between them. (`over`: this summit's height over the pixel's bearing; `from`: how far the
-    // pixel is to the right of its top; `top`: how tall it is.)
-    let over = float(0.0);
-    let from = float(0.0);
-    let top = float(1.0);
-    RANGE_ROWS.forEach(([width, gain, seed]) => {
-        const place = bearing.div(width).add(64.0);
-        for (let k = -1; k <= 1; k++) {
-            const cell = floor(place).add(k);
-            const h = wHash23(vec2(cell, seed));
-            const centre = cell.sub(64.0).add(0.5).add(h.x.sub(0.5).mul(0.7)).mul(width);
-            const tall = wSq(h.y).mul(0.85).add(0.15).mul(gain * LOOK.rangeRise);
-            const d = bearing.sub(centre);
-            const here = tall.sub(abs(d).mul(h.z.mul(0.5).add(0.5)));
-            const wins = step(over, here);
-            over = mix(over, here, wins);
-            from = mix(from, d, wins);
-            top = mix(top, tall, wins);
-        }
-    });
-    const crest = over.add(rough.a.sub(0.5).mul(0.022)).add(LOOK.rangeBase);
-    // +1: this side of the summit falls away to the right (it is turned to the moon); −1: to the left.
-    const side = clamp(from.mul(70.0), -1.0, 1.0);
-    const below = max(crest.sub(dir.y), 0.0);
-    // Ribs of rock and chutes of snow run down from the top: the read is along the bearing about
-    // the summit as seen from it, so its streaks fan out from the top down each face.
-    const fan = from.div(max(top.add(LOOK.rangeBase).sub(dir.y), 0.004));
-    const ribs = u.noise(vec2(fan.mul(0.55).add(top.mul(31.0)), below.mul(1.5).add(0.61))).r;
-    const moonLit = smoothstep(-0.2, 0.6, side).mul(0.8).add(0.06);
-    const flat = dir.xz.div(max(length(dir.xz), 1e-3));
-    const toward = dot(flat, u.glowDir).mul(0.5).add(0.5);
-    const snow = vec3(0.9, 0.93, 1.0).mul(
-        u.moonCol.mul(moonLit).add(u.shade.mul(0.85)).add(u.zenith.mul(0.25))
-            .add(u.glow.mul(max(side.negate(), 0.0).mul(0.5).add(0.12)).mul(wSq(toward))),
-    );
-    // Rock shows on the steep faces under the crest, in ribs; lower down the snow lies unbroken.
-    const steep = abs(side).mul(smoothstep(0.09, 0.0, below));
-    const rock = smoothstep(0.5, 0.64, ribs).mul(steep).mul(LOOK.rangeRock);
-    const burning = u.curtains.x.add(u.curtains.y).add(u.curtains.z).add(u.curtains.w);
-    const face = mix(snow, vec3(0.05, 0.06, 0.09).add(u.shade.mul(0.3)), rock)
-        .add(mix(u.fire, u.crown, 0.25).mul(burning.mul(0.02)))
-        .mul(u.breath.mul(0.65).add(0.35));
-    // (About a pixel of soft edge at 1080p: the skyline is drawn, not sampled.)
-    const hides = smoothstep(crest.add(0.0012), crest.sub(0.0012), dir.y);
-    return vec4(mix(face, air, LOOK.rangeAir), hides);
+    const bearing = atan(dir.x, dir.z.negate());
+    const st = vec2(bearing.mul(0.5).add(0.5), dir.y.sub(0.04).div(0.22));
+    const relief = texture(u.rangeTex, st).level(u.moonFace.w).toVar();
+    const high = smoothstep(0.115, 0.235, dir.y);
+    const west = smoothstep(0.52, -0.5, bearing);
+    const glow = u.glow.mul(west.mul(0.68).add(0.24)).mul(high);
+    const snow = u.moonCol.mul(0.46).add(glow);
+    const ambient = u.shade.mul(0.45).add(u.band.mul(0.16)).add(u.crown.mul(0.037));
+    const face = snow.mul(relief.r).add(ambient.mul(relief.g)).add(u.shade.mul(0.16));
+    const fog = mix(u.haze.mul(0.63), air, high);
+    const lost = mix(float(0.69), float(0.18), high).add(u.weather.z.mul(0.13));
+    return vec4(mix(face, fog, lost), relief.b);
 };
 
 /**
@@ -863,7 +822,7 @@ export const wVeil = (u, dir, { lumps = true } = {}) => {
     const q = dir.xz.div(up.add(0.17));
     const drift = u.weather2.yz;
     const warp = u.noise(q.mul(0.043).add(drift.mul(0.3)));
-    const at = vec2(q.x.mul(0.05), q.y.mul(0.4)).add(warp.gb.mul(0.05)).add(drift);
+    const at = vec2(q.x.mul(0.05), q.y.mul(0.34)).add(warp.gb.mul(0.077)).add(drift);
     let field = u.noise(at).r;
     if (lumps) field = field.mul(0.62).add(u.noise(q.mul(0.12).add(drift.mul(1.9)).add(vec2(0.5, 0.2))).a.mul(0.38));
     const cover = u.weather.y;
@@ -894,9 +853,9 @@ export const wVeil = (u, dir, { lumps = true } = {}) => {
  * mirror image read the same ice.
  */
 export const wIceSwept = (u, p, driftR) => {
-    const swept = u.noise(vec2(p.x.mul(0.0052), p.z.mul(0.015)).add(vec2(0.3, 0.7))).r;
+    const swept = u.noise(vec2(p.x.mul(0.0064), p.z.mul(0.0037)).add(vec2(0.3, 0.7))).r;
     const moonPath = exp(wSq(p.x.sub(p.z.negate().mul(u.moonDir.x.div(u.moonDir.z.negate()))).div(46.0)).negate());
-    return smoothstep(0.36, 0.5, swept.add(driftR.sub(0.5).mul(0.22)).add(moonPath.mul(0.16)));
+    return smoothstep(0.12, 0.43, swept.add(driftR.sub(0.5).mul(0.085)).add(moonPath.mul(0.065)));
 };
 
 /** The trees' moon shadow at a point on the snow: 0 in shadow, 1 in the moon's light. */
@@ -919,8 +878,11 @@ export const wAir = (u, col, p, gain = 1) => {
     const lost = float(1.0).sub(exp(depth.mul(gain).negate()));
     // (A hand above the horizon, not on it: the last light is brightest on the horizon itself,
     // and air thick with snow or ice took its rose and laid it over the fells.)
-    const flat = vec3(dir.x, max(dir.y, 0.0).mul(0.5).add(0.045), dir.z);
-    return mix(col, wSky(u, flat.div(length(flat))), lost);
+    const flat = vec3(dir.x, max(dir.y, 0.0).mul(0.5).add(0.067), dir.z);
+    const sky = wSky(u, flat.div(length(flat)));
+    const haze = mix(u.haze.mul(0.44), sky.mul(0.63), smoothstep(0.0, 0.16, dir.y))
+        .add(u.band.mul(0.1));
+    return mix(col, haze, lost);
 };
 
 /** Light of the powder rings at world point `p`: vec4(colour, how much of a ring is here). */

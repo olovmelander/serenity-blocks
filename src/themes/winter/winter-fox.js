@@ -266,7 +266,8 @@ export function createFox(u, gltf, {
             .mul(float(1.0).sub(smoothstep(NOSE_AT[0] - 0.008, NOSE_AT[0] - 0.003, vBase.y)))
             .mul(smoothstep(LIP.front, LIP.front + 0.008, vBase.z));
         // Where the moon stands in each eye (see shade()).
-        const spot = float(1.0).sub(smoothstep(0.0012, 0.003, length(fromEye.sub(vec3(0.0, 0.0035, 0.003)))));
+        const catchlight = length(vec2(fromEye.y.sub(0.0035), fromEye.z.sub(0.002)));
+        const spot = float(1.0).sub(smoothstep(0.0013, 0.0042, catchlight));
         return {
             eye, liner, patch, nose, mouth: max(lip, cleft), spot,
         };
@@ -306,7 +307,7 @@ export function createFox(u, gltf, {
         const edge = float(1.0).sub(facing);
         const behind = max(dot(toView.negate(), u.moonDir), 0.0);
         // Deep in the coat it is dark; the tips stand in the light.
-        const depth = mix(float(0.44), float(1.0), smoothstep(0.0, 0.8, height));
+        const depth = mix(float(0.58), float(1.0), smoothstep(0.0, 0.8, height));
         // The sky lights it from above and the snow from below — each less where its own body
         // is in the way (under its belly, inside its legs, at its throat).
         const sky = u.shade.mul(N.y.mul(0.35).add(0.5)).add(u.zenith.mul(max(N.y, 0.0)).mul(0.5)).add(u.band.mul(0.1));
@@ -318,12 +319,13 @@ export function createFox(u, gltf, {
         const open = mix(float(0.22), float(1.0), sees);
         const light = u.moonCol.mul(wrapped).mul(shadow).mul(0.74).mul(mix(float(0.5), float(1.0), sees))
             .add(sky.add(bounce).add(rose).add(fires).mul(open));
-        const lit = albedo.mul(light).mul(depth);
+        const lit = albedo.mul(light).mul(vec3(1.15, 1.085, 0.96)).mul(depth);
         // Against the moon the coat's outline is lit from within, and its tips glow.
-        const lightThrough = u.moonCol.mul(behind.mul(0.85).add(0.15)).mul(shadow.mul(0.8).add(0.2)).mul(pale)
+        const lightThrough = mix(u.moonCol, vec3(1.5, 1.33, 1.18), 0.6)
+            .mul(behind.mul(0.85).add(0.15)).mul(shadow.mul(0.8).add(0.2)).mul(pale)
             .mul(coat.sheen);
-        const rim = lightThrough.mul(edge.mul(edge)).mul(1.25);
-        const halo = lightThrough.mul(height.mul(height)).mul(0.95);
+        const rim = lightThrough.mul(edge.mul(edge).mul(edge)).mul(1.55);
+        const halo = lightThrough.mul(height.mul(height)).mul(0.44);
         // Its eyes are wet: the moon stands in each as one small point, brighter when the eye
         // is turned to mirror it (a whole eye gone white reads as blind, not bright). Its nose
         // is wet too: the sky lies on the top of it.
@@ -337,7 +339,7 @@ export function createFox(u, gltf, {
                 .add(0.05))
             .mul(glow)
             .mul(pale)
-            .mul(1.5);
+            .mul(1.18);
         const all = lit.add(rim).add(halo).add(u.moonCol.mul(glint).add(wet)).add(flame);
         return wAir(u, all.mul(u.breath.mul(0.8).add(0.2)), P);
     };
@@ -401,7 +403,7 @@ export function createFox(u, gltf, {
             const far = smoothstep(0.0012, 0.0045, length(fwidth(vBase)));
             const fur = clamp(vCoat.y.mul(2.0), 0.0, 2.0);
             // (Where its fur is short — its face, its paws — the hairs lie close: less of them shows.)
-            const stand = mix(float(3.6), float(2.6), far).mul(smoothstep(0.2, 0.9, fur).mul(0.6).add(0.4));
+            const stand = mix(float(2.4), float(1.25), far).mul(smoothstep(0.2, 0.9, fur).mul(0.6).add(0.4));
             const tall = clamp(grain.r.sub(0.5).mul(stand).add(0.5), 0.0, 1.0);
             const strand = smoothstep(
                 height.sub(mix(float(0.1), float(0.3), far)),
@@ -416,7 +418,7 @@ export function createFox(u, gltf, {
             const a = float(1.0).sub(thick.mul(-FUR_DENSITY / layers).exp()).mul(smoothstep(0.03, 0.2, fur))
                 .mul(float(1.0).sub(bare));
             // (One hair is a little lighter, the next a little darker: up close they tell apart.)
-            const tone = grain.a.mul(0.36).add(0.82);
+            const tone = grain.a.mul(0.24).add(0.88);
             return vec4(shade(height, m).mul(tone).mul(a), a);
         })();
         skins.forEach((skin) => {
@@ -441,6 +443,8 @@ export function createFox(u, gltf, {
     pivot.add(model);
     pivot.scale.setScalar(rig.scale);
     const poser = makePoser(model, rig);
+    const head = model.getObjectByName('head');
+    const tip = new THREE.Vector3();
 
     // ── Its shadow, for a fox the snow's material knows nothing of ──
     // The moon lays it toward the viewer: a soft dark place on the snow, tilted with the ground.
@@ -482,6 +486,8 @@ export function createFox(u, gltf, {
         coat,
         /** Whether the model is on the theme's skeleton (it is posed) or stands as it came. */
         rigged: poser.whole,
+        // FOX_MARKS.nose in the head bone's rest frame.
+        muzzle: head && (() => tip.set(0, -0.048, 0.205).applyMatrix4(head.matrixWorld)),
         /** Draw the pose the mind resolved. */
         update(pose) {
             // (Its paws press a little way into the snow.)
@@ -584,8 +590,18 @@ export function createSpiritFox(u, gltf, { shells = 5 } = {}) {
         const drift = u.noise(vec2(along.mul(0.5).add(u.time.mul(0.05)), vBody.y.mul(0.6))).a;
         const tall = clamp(vBody.y.div(0.65), 0.0, 1.0);
         const colour = mix(u.fire, u.crown, smoothstep(0.25, 1.0, tall)).add(vec3(1.0).mul(edge.mul(edge).mul(0.5)));
-        const body = edge.mul(edge).mul(1.7).add(rays.mul(rays).mul(1.2)).add(drift.mul(0.25))
-            .add(0.06);
+        // Only the near eye shines. The far side of the transparent
+        // skin would draw a second glint through the head.
+        const eye = vec3(vBody.x.add(FOX_EYE[0]), vBody.y.sub(FOX_EYE[1]), along.sub(FOX_EYE[2]));
+        const d2 = dot(eye, eye);
+        const spark = exp(d2.mul(-8500)).mul(smoothstep(0.18, 0.0, out));
+        const rim = smoothstep(0.00023, 0.00075, d2);
+        // Where the legs cross the body several veils add together.
+        const legs = smoothstep(0.08, 0.32, vBody.y).mul(0.5).add(0.5);
+        const body = edge.mul(edge).mul(1.55).add(rays.mul(rays).mul(1.12)).add(drift.mul(0.23))
+            .add(0.05)
+            .mul(legs)
+            .mul(rim);
         // Its head burns brightest; behind, it is already going out.
         const fore = smoothstep(-0.55, 0.45, along).mul(0.75).add(0.25);
         // The veils are fainter the further they stand off. Each glows where it faces the eye and
@@ -593,7 +609,8 @@ export function createSpiritFox(u, gltf, { shells = 5 } = {}) {
         // that showed only its edge drew one outline a veil, and the fox read as a contour map.
         const veilGlow = wSq(float(1.0).sub(edge)).mul(LOOK.spiritVeil);
         const fade = mix(float(1.0), veilGlow, smoothstep(0.0, 0.25, out)).mul(float(1.0).sub(out.mul(0.75)));
-        return vec4(colour.mul(body).mul(fore).mul(fade).mul(u.spirit.z)
+        const lit = colour.mul(body).mul(fore).mul(fade).add(vec3(2.3, 1.8, 0.95).mul(spark));
+        return vec4(lit.mul(u.spirit.z)
             .mul(u.breath)
             .mul(1.5), 0.0);
     })();

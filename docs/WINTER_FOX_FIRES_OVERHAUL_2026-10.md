@@ -1,5 +1,7 @@
 # Winter — fox fires
 
+See the [December visual audit](WINTER_VISUAL_AUDIT_2026-12.md) for the updated artwork, event cues, icon recipe and verification.
+
 Implemented 2026-10-09 on `feature/winter-masterpiece`, with Three.js 0.186.1. A from-scratch
 rebuild: it replaces the earlier theme in full (the Winter Wonderland playground scene and the
 legacy WebGL scene behind `winterLegacy`, their materials and GLSL, the storm director, the

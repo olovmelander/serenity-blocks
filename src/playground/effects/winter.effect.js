@@ -13,7 +13,7 @@
  *   combo=<n>                hold a combo of n (how brightly the fires burn)
  *   level=<n>                rest on level n's hour
  *   locks=<n>                before anything else, play n locks
- *   event=lock|drop|clear|quad|twist|spin|perfect|levelUp|over   fire a gameplay event...
+ *   event=lock|drop|clear|cascade|b2b|quad|twist|spin|perfect|levelUp|over   fire a gameplay event...
  *   eventAge=<s>             ...and show it <s> seconds later (lines=<n>, row=<r>, u=<0..1>,
  *                            color=<hex>)
  *   power=<0..1>             hold the fires at this charge (overrides the chain)
@@ -366,6 +366,8 @@ export function create({
                 rows: [row, row - 1], u, hardDrop: true, color: eventColor,
             });
         } else if (eventName === 'clear') world.onClear({ rows: bottom(lines), lines });
+        else if (eventName === 'cascade') world.onClear({ rows: bottom(lines), lines, cascade: 4 });
+        else if (eventName === 'b2b') world.onClear({ rows: bottom(lines), lines, b2b: true });
         else if (eventName === 'quad') world.onClear({ rows: bottom(4), lines: 4 });
         else if (eventName === 'twist') {
             // (A twist is a piece that locked and cleared: the whirl takes its colour and its side.)

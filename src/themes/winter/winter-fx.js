@@ -145,11 +145,11 @@ export function createSparks(u, count) {
         const head = exp(vec2(q.x, q.y.sub(0.35).mul(2.4)).lengthSq().mul(-9.0));
         const core = tail.mul(0.55).add(head.mul(0.9));
         const halo = exp(d.mul(d).mul(-2.6)).mul(0.16);
-        const spark = mix(vTint.rgb, vec3(1.0), core.mul(0.45)).mul(core.add(halo)).mul(vKind.y).mul(vTint.a)
-            .mul(8.0);
+        const spark = mix(vTint.rgb, vec3(1.0), core.mul(0.64)).mul(core.add(halo)).mul(vKind.y).mul(vTint.a)
+            .mul(6.7);
         // Powder: a soft cloud lit like the drifts, with a little of the piece's colour in it.
-        const puff = smoothstep(1.0, 0.15, d);
-        const a = puff.mul(puff).mul(vTint.a).mul(0.34);
+        const puff = smoothstep(1.0, 0.08, d);
+        const a = puff.mul(puff).mul(vTint.a).mul(0.23);
         const lit = u.moonCol.mul(0.5).add(u.shade.mul(1.5)).add(u.glow.mul(0.25))
             .add(vTint.rgb.mul(vKind.y).mul(0.9));
         const cloud = lit.mul(a);
@@ -384,12 +384,20 @@ export function createPrints(u, count) {
     material.colorNode = Fn(() => {
         const q = uv().sub(0.5).mul(2.0);
         const d = length(q);
-        const hollow = smoothstep(0.95, 0.35, d);
+        // A soft pad below two pairs of toes. In the distance they merge to
+        // a single shadow, with a bright lip on the side opposite the moon.
+        const pad = length(vec2(q.x, q.y.add(0.24).mul(1.25)));
+        const toe = length(vec2(abs(q.x).sub(0.215), q.y.sub(0.53).mul(0.78)));
+        const side = length(vec2(abs(q.x).sub(0.61), q.y.sub(0.24)));
+        const hollow = max(
+            smoothstep(0.91, 0.31, pad),
+            max(smoothstep(0.26, 0.09, toe), smoothstep(0.23, 0.07, side)),
+        );
         // The lip on the far side from the moon catches it; the near wall is in shade.
         const lip = smoothstep(0.55, 0.95, d).mul(smoothstep(1.0, 0.9, d));
         const toward = clamp(q.x.mul(vMoon.x).add(q.y.mul(vMoon.y)).div(max(d, 1e-3)), -1.0, 1.0);
         const filled = exp(max(vAge.x, 0.0).div(-PRINT_FILL)).mul(vAge.z);
-        const dark = hollow.mul(toward.mul(0.35).add(0.65)).mul(0.5).mul(filled);
+        const dark = hollow.mul(toward.mul(0.26).add(0.74)).mul(0.8).mul(filled);
         const bright = lip.mul(max(toward.negate(), 0.0)).mul(0.4).mul(filled);
         const glow = exp(max(vAge.x, 0.0).div(-PRINT_GLOW)).mul(vAge.y).mul(hollow).mul(vAge.z);
         const shadeCol = u.shade.mul(0.55);

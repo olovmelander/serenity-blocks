@@ -47,8 +47,7 @@ const BEAR_FUR = 'bear\'s fur';
 /** The bear's shells of fur at a tier: half the fox's (winter-world.js). */
 const bearShells = (tier) => Math.round(tier.fur * 0.5);
 /**
- * The largest stage today is the ground's fragment at 29 KB of WGSL (High). A feature unrolled
- * in JS instead of looped shows up here as a module of 100 KB.
+ * A feature unrolled in JS instead of looped shows up here as a module of 100 KB.
  */
 const STAGE_BUDGET = 48 * 1024;
 
@@ -160,7 +159,14 @@ describe.each(TIERS)('winter shaders at %s', (quality) => {
         bearGltf.cub = await readModel('polar-bear-cub.glb');
         world = new WinterWorld({
             scene: new THREE.Scene(), quality, capture: true, ghosts: planGhosts(), fox: false, bear: false,
-        }).build();
+        });
+        // load() normally fetches the terrain map. Exercise its sampler on
+        // both backends here, and the missing-map fallback at Minimal.
+        if (quality === 'High') {
+            world.range = new THREE.DataTexture(new Uint8Array([128, 200, 255, 255]), 1, 1);
+            world.textures.push(world.range);
+        }
+        world.build();
         // The fox joins a running world when its model arrives; here it is handed over at once,
         // in the world's own order (the fox, then its like of light) and with the tier's own coat.
         world.parts.fox = createFox(world.u, gltf, { shells: QUALITY[quality].fur });
