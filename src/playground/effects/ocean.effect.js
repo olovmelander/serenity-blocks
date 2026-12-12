@@ -21,6 +21,7 @@
  *                            turns by itself: a state every 73 s of `t`
  *   locks=<n>                before anything else, play n locks (colonies holding their colours)
  *   event=lock|drop|clear|quad|twist|perfect|levelUp|break   fire a gameplay event...
+ *                            or replay a Serenity Mode script, e.g. event=tray-cascade-6
  *   eventAge=<s>             ...and show it <s> seconds later (lines=<n>, row=<r>, u=<0..1>,
  *                            color=<hex>, eventLevel=<n> for levelUp); `break` ends the held combo
  *   eventAt=<s>              ...or fire it at this moment of `t` instead, so one page can be
@@ -53,6 +54,7 @@
  *                            iconPitch adjust it
  */
 import * as THREE from 'three/webgpu';
+import { oceanReplay } from '../ocean-replay.js';
 import { OceanWorld } from '../../themes/ocean/ocean-world.js';
 import { OceanPost, POST_LOOK } from '../../themes/ocean/ocean-post.js';
 import { readLayoutRects } from '../../themes/ocean/ocean-composition.js';
@@ -234,6 +236,7 @@ export function create({
     const passAge = num(params, 'passAge', 12);
     const holdCombo = Math.max(0, Math.round(num(params, 'combo', 0)));
     const level = Math.max(1, Math.round(num(params, 'level', 1)));
+    const replay = eventName?.startsWith('tray-') ? oceanReplay(world, eventName.slice(5), level) : null;
     const warmLocks = Math.max(0, Math.round(num(params, 'locks', 0)));
     const colorParam = params.get('color');
     const eventColor = colorParam ? `#${colorParam.replace('#', '')}` : PIECE_COLORS[2];
@@ -261,6 +264,7 @@ export function create({
         const lead = Math.max((eventName ? Math.max(0, time - eventTime) : 0) + 9 + warmLocks * 0.5, passName ? passAge + 1 : 0);
         const start = Math.max(0, time - lead);
         // (A level-up played before this seek must not stand in the way of playing it again.)
+        replay?.reset();
         world.level = 1;
         world.seek(start);
         if (visitName) {
@@ -309,8 +313,15 @@ export function create({
         const until = Math.min(eventTime, time);
         if (until > cursor) stepTo(cursor, until, 0.05);
         if (eventName && eventTime <= time) {
-            fireEvent();
-            if (time > eventTime) stepTo(eventTime, time, 1 / 120);
+            let tick = Math.max(start, eventTime);
+            if (replay) {
+                replay.play(time - eventTime, (offset) => {
+                    const next = eventTime + offset;
+                    if (next > tick) stepTo(tick, next, 1 / 60);
+                    tick = Math.max(tick, next);
+                });
+            } else fireEvent();
+            if (time > tick) stepTo(tick, time, 1 / 60);
         }
         frame(time, 0);
         pushPost(time);
@@ -347,6 +358,7 @@ export function create({
 
     let frames = 0;
     let lastSeek = null;
+    let lastCast = null;
     const draw = () => {
         world.paint(renderer);
         if (post) post.render();
@@ -356,15 +368,22 @@ export function create({
     return {
         cameraRadius: 1,
         camera(time, cam) {
+            if (lastSeek === time && lastCast === world.giants) return;
             world.updateCamera(cam, sim(time, 0));
         },
         update(time, dt) {
+            lastSeek = null;
             if (demo) runDemo(time);
+            replay?.play(time - (eventAt ?? 0));
             frame(time, dt);
             pushPost(time);
         },
         seek(time) {
+            // A pinned capture gets a seek on every draw. Rebuild the timeline only
+            // when the requested frame, viewport or asynchronously loaded cast changes.
+            if (lastSeek === time && lastCast === world.giants) return;
             lastSeek = time;
+            lastCast = world.giants;
             seekTo(time);
         },
         render() {
@@ -374,10 +393,14 @@ export function create({
             // A capture shows the large animals: wait for their bodies (but not for long), then
             // play the frame again with them in the water.
             await Promise.race([world.creaturesReady, new Promise((resolve) => { setTimeout(resolve, 6000); })]);
-            if (lastSeek !== null) seekTo(lastSeek);
+            if (lastSeek !== null && lastCast !== world.giants) {
+                lastCast = world.giants;
+                seekTo(lastSeek);
+            }
             for (let i = 0; i < 3; i++) draw();
         },
         resize() {
+            lastSeek = null;
             syncViewport();
         },
         getDiagnostics() {

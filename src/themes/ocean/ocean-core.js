@@ -456,10 +456,10 @@ export const LANES = Object.freeze({
         side: -1, z: -4, y: 4.6, bow: 5, reach: 30, lift: 1.4,
     }),
     manta: Object.freeze({
-        side: 1, z: -13, y: 10.2, bow: 6, reach: 38, lift: 1.2,
+        side: 1, z: -12, y: 7.8, bow: 6.8, reach: 38, lift: 1.65,
     }),
     whale: Object.freeze({
-        side: -1, z: -15, y: 9.6, bow: 8.5, reach: 44, lift: 1.2,
+        side: -1, z: -15, y: 9.05, bow: 8, reach: 44, lift: 1.15,
     }),
     whaleFar: Object.freeze({
         side: 1, z: -30, y: 11.4, bow: 4, reach: 80, lift: 0.5,

@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import {
     anemone, brainCoral, branchingCoral, seaFan, spongeCluster, tableCoral,
 } from '../../src/themes/ocean/ocean-reef.js';
-import { fishShape, jellyShape } from '../../src/themes/ocean/ocean-fauna.js';
+import { fishShape, jellyShape, reefFishShape } from '../../src/themes/ocean/ocean-fauna.js';
 import { parseCreatures } from '../../src/themes/ocean/ocean-creatures.js';
 import { KINDS } from '../../src/themes/ocean/ocean-visits.js';
 
@@ -22,9 +22,13 @@ const SHAPES = {
     fan: [seaFan(71), 400],
     anemone: [anemone(89), 2500],
     fish: [fishShape({ rings: 6, sides: 6 }), 120],
-    reefFish: [fishShape({
-        deep: 0.34, wide: 0.11, rings: 6, sides: 6,
-    }), 120],
+    sprat: [fishShape({
+        deep: 0.235, wide: 0.104, rings: 4, sides: 5,
+    }), 52],
+    reefFish: [reefFishShape(), 240],
+    smallBranch: [branchingCoral(11, false), 1400],
+    smallTable: [tableCoral(23, false), 700],
+    smallSponge: [spongeCluster(53, false), 700],
     jelly: [jellyShape(), 1000],
 };
 

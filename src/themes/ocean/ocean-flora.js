@@ -41,7 +41,7 @@ import {
 } from './ocean-tsl.js';
 
 /** Metres a kelp stand's top is carried sideways per unit of lean, as a share of its height. */
-const KELP_FLEX = 0.2;
+const KELP_FLEX = 0.23;
 /** What a kelp blade lets through of the light behind it, per unit of its own colour: gold. */
 const KELP_THROUGH = vec3(0.95, 0.72, 0.2);
 
@@ -53,7 +53,8 @@ const kelpOffset = (u, bend, height, f, seed) => {
     const reach = pow(max(f, 0.0), 1.7).mul(height).mul(KELP_FLEX);
     // A slow wave climbs every stand, so it is never a stiff pole.
     const wave = sin(u.sway.mul(1.25).sub(f.mul(5.0)).add(seed.mul(20.0))).mul(f).mul(0.16);
-    return vec2(bend.x.mul(reach).add(wave), bend.y.mul(reach).add(wave.mul(0.6)));
+    const curl = sin(f.mul(8.7).add(seed.mul(17.0)).sub(u.sway.mul(0.53))).mul(f).mul(0.48);
+    return vec2(bend.x.mul(reach).add(wave).add(curl), bend.y.mul(reach).add(wave.mul(0.6)).sub(curl.mul(0.65)));
 };
 
 /** The light on something thin and green: the sea's own light, and the sun coming through it. */
@@ -139,7 +140,7 @@ export function createKelp(u, stands, bladesPerStand) {
     group.add(stipes);
 
     // ── Blades: a long leaf, many to a stand ──
-    const BLADE_SEGMENTS = 6;
+    const BLADE_SEGMENTS = 9;
     const bladePos = [];
     const bladeUv = [];
     const bladeIndex = [];
@@ -170,7 +171,7 @@ export function createKelp(u, stands, bladesPerStand) {
             // Up the whole stipe, a blade on a float every hand's breadth, turning round it:
             // (share of the height, bearing, length, seed).
             const f = 0.06 + 0.94 * ((b + rand() * 0.6) / bladesPerStand);
-            bBlade.set([f, b * 2.39996 + rand() * 0.5, (0.85 + rand() * 0.75) * (1 - 0.35 * f), rand()], o);
+            bBlade.set([f, b * 2.39996 + rand() * 0.5, (0.91 + rand() * 0.97) * (1 - 0.26 * f), rand()], o);
         }
     });
     if (!stands.length) bStand.set([0, -50, 0, 0], 0);
@@ -203,23 +204,25 @@ export function createKelp(u, stands, bladesPerStand) {
             const bend = ocSway(u, aStand.x, aMore.x).mul(aMore.y);
             const off = kelpOffset(u, bend, aStand.w, aBlade.x, aMore.x);
             const root = vec3(aStand.x.add(off.x), aStand.y.add(aBlade.x.mul(aStand.w)), aStand.z.add(off.y));
-            const heading = normalize(vec2(cos(aBlade.y), sin(aBlade.y)).mul(0.55)
-                .add(vec2(bend.x.mul(2.2).add(u.current.mul(2.4)), bend.y)));
+            const heading = normalize(vec2(cos(aBlade.y), sin(aBlade.y)).mul(0.93)
+                .add(vec2(bend.x.mul(1.38).add(u.current.mul(1.62)), bend.y)));
             const side = vec2(heading.y.negate(), heading.x);
             const length = aBlade.z;
             const t = u.sway;
             const flutter = sin(t.mul(2.4).add(aBlade.w.mul(30.0)).sub(along.mul(5.0))).mul(along).mul(0.11);
-            const rise = along.mul(0.32).sub(along.mul(along).mul(0.12)).add(flutter);
+            const arc = aBlade.w.mul(0.85).add(0.16);
+            const rise = along.mul(arc).sub(along.mul(along).mul(0.53)).add(flutter);
             // Wide and ruffled: a kelp blade is a crinkled ribbon, not a leaf.
-            const width = float(0.42);
+            const width = aBlade.w.mul(0.19).add(0.26);
             const ruffle = sin(along.mul(26.0).add(aBlade.w.mul(9.0))).mul(across.abs()).mul(0.05);
             const twist = sin(t.mul(1.1).add(aBlade.w.mul(17.0)).add(along.mul(2.5))).mul(0.65);
-            const flat = heading.mul(along.mul(length)).add(side.mul(across.mul(width).mul(cos(twist))));
+            const curl = sin(along.mul(5.5).sub(t.mul(1.8)).add(aBlade.w.mul(17.0))).mul(along).mul(0.12);
+            const flat = heading.mul(along.mul(length)).add(side.mul(across.mul(width).mul(cos(twist)).add(curl)));
             const lift = rise.mul(length).add(across.mul(width).mul(sin(twist))).add(ruffle);
             const position = root.add(vec3(flat.x, lift, flat.y));
             // The face: across the blade (as twisted) crossed with along it (as it rises).
             const wide = vec3(side.x.mul(cos(twist)), sin(twist), side.y.mul(cos(twist)));
-            const long = vec3(heading.x, float(0.32).sub(along.mul(0.24)), heading.y);
+            const long = vec3(heading.x, arc.sub(along.mul(1.06)), heading.y);
             return { position, normal: normalize(cross(long, wide)) };
         };
         const vFace = varying(Fn(() => blade().normal)(), 'vKelpFace');
@@ -229,7 +232,7 @@ export function createKelp(u, stands, bladesPerStand) {
             const toEye = normalize(cameraPosition.sub(P)).toVar();
             // Brown at the stipe, gold toward the end and the higher it hangs; each blade its own.
             const young = clamp(vAlong.mul(0.6).add(vHigh.mul(0.5)), 0.0, 1.0).toVar();
-            const hue = mix(vec3(0.07, 0.045, 0.012), vec3(0.34, 0.22, 0.045), young)
+            const hue = mix(vec3(0.021, 0.056, 0.018), vec3(0.31, 0.33, 0.041), young)
                 .mul(vSeed.mul(0.5).add(0.75));
             // A rib down the middle, crinkles across, a darker margin.
             const across = uv().y.mul(2.0).sub(1.0).abs();
@@ -296,9 +299,9 @@ export function createGrass(u, tufts) {
         const base = pos.length / 3;
         for (let s = 0; s <= SEGMENTS; s++) {
             const f = s / SEGMENTS;
-            const half = 0.03 * (1 - f * 0.75);
+            const half = (0.038 - b * 0.004) * (1 - f ** 2 * 0.88);
             // Each blade leans out of the tuft a little as it rises.
-            const lean = f * f * 0.22;
+            const lean = f * f * (0.21 + 0.11 * b);
             pos.push(out[0] * lean - out[1] * half, f, out[1] * lean + out[0] * half);
             pos.push(out[0] * lean + out[1] * half, f, out[1] * lean - out[0] * half);
             uvs.push(b / BLADES, f, b / BLADES, f);
@@ -337,13 +340,14 @@ export function createGrass(u, tufts) {
         const up = positionGeometry.y;
         const s = sin(aPlace.w);
         const c = cos(aPlace.w);
-        const height = aMore.x.mul(0.62);
+        const height = aMore.x.mul(0.65).mul(float(1.0).sub(uv().x.mul(0.38)));
         const local = vec3(
             positionGeometry.x.mul(c).add(positionGeometry.z.mul(s)),
             up,
             positionGeometry.z.mul(c).sub(positionGeometry.x.mul(s)),
         );
-        const bend = ocSway(u, aPlace.x, aMore.y);
+        const ripple = sin(aPlace.z.mul(1.35).add(aPlace.x).sub(u.sway.mul(1.82)).add(up.mul(3.2)));
+        const bend = ocSway(u, aPlace.x, aMore.y).add(vec2(ripple.mul(0.31), ripple.mul(0.19)));
         const flex = up.mul(up).mul(height).mul(0.85);
         // Bent over, a blade is no taller than it was long.
         const dip = dot(bend, bend).mul(flex).mul(0.3);
@@ -355,8 +359,9 @@ export function createGrass(u, tufts) {
     })();
     material.colorNode = Fn(() => {
         const P = positionWorld;
-        const hue = mix(vec3(0.03, 0.14, 0.07), vec3(0.3, 0.62, 0.2), vUp.mul(vUp)).mul(vSeed.mul(0.5).add(0.75));
-        const N = normalize(vec3(0.0, 1.0, 0.35));
+        const hue = mix(vec3(0.008, 0.045, 0.035), vec3(0.24, 0.53, 0.11), vUp.mul(vUp)).mul(vSeed.mul(0.49).add(0.68));
+        const bearing = aPlace.w.add(uv().x.mul(6.283));
+        const N = normalize(vec3(cos(bearing), vUp.mul(0.68).add(0.15), sin(bearing)));
         const col = leafLight(u, hue, N, P, vUp).mul(vUp.mul(0.6).add(0.4)).toVar();
         col.addAssign(hue.mul(vRing).mul(1.6).mul(u.breath));
         return vec4(ocFog(u, col, P), 1.0);

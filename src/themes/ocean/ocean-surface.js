@@ -161,7 +161,7 @@ export function createSurface(u, { waves = WAVES.length, clouds = true, light = 
 
         // The mirror: the deep, and a little of the sand's glow from straight below.
         const R = reflect(I, N).toVar();
-        const mirror = ocBackdrop(u, R).mul(0.8)
+        const mirror = ocBackdrop(u, R).mul(0.57)
             .add(u.bounce.mul(0.55).mul(smoothstep(0.1, 0.8, R.y.negate())));
         // The window opens softly: right at its edge the light through it is all but gone (the
         // facet's Fresnel), and what the pixel cannot resolve blurs the edge.
@@ -174,7 +174,12 @@ export function createSurface(u, { waves = WAVES.length, clouds = true, light = 
         const rim = ocBell(k.div(blur.mul(2.5).add(0.05))).mul(0.55);
         col.addAssign(u.horizon.mul(rim).mul(u.breath.mul(0.5).add(0.5)));
         // The surface is lit water seen through a shorter, brighter column than its distance says.
-        const through = ocThrough(u, dist.mul(0.55));
+        // Broken glints on the undersides of crests. The folds around the bright quarter
+        // read against much darker water reflected between them.
+        const lobe = ocPow8(ocPow4(clamp(dot(I, u.sunDir), 0.0, 1.0)));
+        const facets = rim.mul(2.2).add(open.g.mul(0.37)).add(0.032);
+        col.addAssign(u.disc.mul(lobe).mul(facets).mul(0.68));
+        const through = ocThrough(u, dist.mul(0.46));
         return vec4(mix(ocBackdrop(u, I), col, through), 1.0);
     })();
     return ocPart('OceanSurface', geometry, material, 20);

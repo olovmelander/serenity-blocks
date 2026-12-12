@@ -55,7 +55,7 @@ export const POOL_MODES = Object.freeze({
     drift: 0, home: 1, bubble: 2, bead: 3, puff: 4,
 });
 
-const additive = (name) => {
+export const additive = (name) => {
     const material = new THREE.MeshBasicNodeMaterial();
     material.name = name;
     material.transparent = true;
@@ -186,10 +186,15 @@ export function createPool(u, count) {
         // A glowing mote: a hot core and a soft halo.
         const glow = exp(d.mul(d).mul(-9.0)).mul(2.6).add(exp(d.mul(-4.0)).mul(0.22));
         // A bubble: a bright rim and a highlight, silver with a breath of the colour it carries.
-        const rim = smoothstep(0.62, 0.9, d).mul(float(1.0).sub(smoothstep(0.9, 1.0, d)));
-        const spot = exp(q.sub(vec2(-0.33, 0.36)).dot(q.sub(vec2(-0.33, 0.36))).mul(-28.0));
-        const silver = u.shallow.mul(0.9).add(u.sun.mul(0.35)).add(vTint.mul(0.3));
-        const bubble = silver.mul(rim.mul(2.1).add(0.12)).add(u.sun.mul(spot).mul(1.3));
+        const lens = length(q.mul(vec2(1.0, 1.09)));
+        const rim = smoothstep(0.59, 0.88, lens).mul(float(1.0).sub(smoothstep(0.88, 1.0, lens)));
+        const speck = q.sub(vec2(-0.32, 0.49));
+        const spot = exp(speck.dot(speck).mul(-38.0));
+        const sky = smoothstep(0.2, 0.74, q.y.sub(q.x.mul(0.33)));
+        const silver = u.shallow.mul(0.82).add(vTint.mul(0.32)).add(u.sun.mul(0.22));
+        const bubble = silver.mul(rim.mul(0.62).add(0.055))
+            .add(u.sun.mul(spot.mul(2.35).add(rim.mul(sky).mul(1.75))))
+            .add(vec3(0.18, 0.71, 0.92).mul(smoothstep(0.33, 0.78, q.y.negate())).mul(rim));
         // Sand: a dim, soft cloud in the water's light.
         const puff = vTint.mul(u.ambient.add(u.sun.mul(0.25))).mul(exp(d.mul(d).mul(-2.6)).mul(0.11));
         const col = vTint.mul(glow).toVar();
@@ -409,7 +414,14 @@ export function createMotes(u, count) {
         const mask = ocLightRead(u, ocLightPoint(u, p)).g;
         const under = max(float(SURFACE).sub(p.y), 0.0);
         const lit = mask.mul(mask).mul(exp(under.mul(-0.08)));
-        const day = u.spark.mul(lit.mul(1.6).add(0.07));
+        const day = u.spark.mul(lit.mul(1.86).add(0.09));
+        // A front rises through suspended plankton as the vortex passes. Each
+        // point lights up in place, then drifts away with the current.
+        const shell = abs(length(p.xz.add(vec2(0, 1.6))).sub(p.y.mul(0.34).add(1.9)));
+        const crest = sin(p.y.mul(1.38).sub(t.mul(3.1)).add(p.x.mul(0.67))).mul(0.5).add(0.5);
+        const wake = float(1).sub(smoothstep(0, 2.8, shell)).mul(crest).mul(u.school.z)
+            .mul(u.school.w);
+        const glimmer = mix(u.glow, u.sun, seed).mul(wake.mul(4.1));
         // At night a share of them is plankton: it glows when the water moves round it.
         const plankton = step(0.55, seed);
         const stir = abs(ocLean(u, p.x.div(u.squeeze))).mul(1.4).add(ocSong(u, p).mul(2.5)).add(u.surge.mul(0.6));
@@ -418,8 +430,9 @@ export function createMotes(u, count) {
             .mul(plankton)
             .mul(2.2);
         const view = cameraViewMatrix.mul(vec4(p, 1.0)).toVar();
-        const shape = billboard(u, view, float(0.018).add(seed.mul(0.02)));
-        vLight.assign(day.add(glow).mul(keep).mul(shape.thin).mul(ocThrough(u, length(p.sub(cameraPosition)))));
+        const shape = billboard(u, view, float(0.018).add(seed.mul(0.024)).add(wake.mul(0.037)));
+        vLight.assign(day.add(glow).add(glimmer).mul(keep).mul(shape.thin)
+            .mul(ocThrough(u, length(p.sub(cameraPosition)))));
         return shape.clip;
     })();
     material.outputNode = Fn(() => {
@@ -504,7 +517,7 @@ export function createNearMotes(u, count) {
         const day = u.spark.mul(lit.mul(phase).mul(NEAR_SHAFT).add(NEAR_BASE));
         // At night some of them are plankton, a faint green-blue light of their own.
         const twinkle = sin(u.time.mul(seed.mul(2.0).add(1.1)).add(seed.mul(70.0))).mul(0.5).add(0.5);
-        const glow = u.glow.mul(u.night).mul(step(0.6, seed)).mul(twinkle.mul(0.6).add(0.4)).mul(5.0);
+        const glow = u.glow.mul(u.night.add(u.prism.mul(0.43))).mul(step(0.6, seed)).mul(twinkle.mul(0.6).add(0.4)).mul(5.0);
         vLight.assign(day.add(glow).mul(keep).mul(thin).mul(ocThrough(u, dist)));
         const q = positionGeometry.xy.mul(drawn.mul(dist).mul(2.0));
         return cameraProjectionMatrix.mul(vec4(view.x.add(q.x), view.y.add(q.y), view.z, 1.0));

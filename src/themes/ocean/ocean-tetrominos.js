@@ -16,13 +16,13 @@ export const OCEAN_TETROMINOS = {
     version: 2,
 
     colors: {
-        I: '#FFD166', // Butterflyfish gold
-        O: '#39D9E8', // Lagoon cyan
-        T: '#4FD68B', // Seagrass emerald
-        S: '#B58CFF', // Sea-fan violet
-        Z: '#4C8DFF', // Damselfish blue
-        J: '#FF9550', // Clownfish orange
-        L: '#FF6B81', // Coral rose
+        I: '#FFE075', // Butterflyfish gold
+        O: '#43E4EA', // Lagoon cyan
+        T: '#52DE83', // Seagrass emerald
+        S: '#C494FF', // Sea-fan violet
+        Z: '#539AFF', // Damselfish blue
+        J: '#FF9148', // Clownfish orange
+        L: '#FF6388', // Coral rose
         GARBAGE: '#1C2B36', // Basalt
         CLEAN_GARBAGE: '#94B9C6', // Sea glass
     },
@@ -33,13 +33,13 @@ export const OCEAN_TETROMINOS = {
         premium: true,
         phaser: {
             gradient: true,
-            highlight: 0.2,
-            shadow: 0.22,
+            highlight: 0.24,
+            shadow: 0.26,
             rim: true,
-            rimAlpha: 0.46,
+            rimAlpha: 0.54,
             rimWidthFactor: 0.05,
             gloss: true,
-            glossAlpha: 0.16,
+            glossAlpha: 0.14,
         },
     },
 
