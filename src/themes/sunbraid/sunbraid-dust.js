@@ -24,8 +24,9 @@
 import * as THREE from 'three/webgpu';
 import {
     Fn, asin, attribute, clamp, cross, dot, exp, float, max, mix, normalize, positionGeometry, sin,
-    smoothstep, texture, varying, vec2, vec3, vec4,
+    smoothstep, step, texture, varying, vec2, vec3, vec4,
 } from 'three/tsl';
+import { createDrift } from './sunbraid-drift.js';
 import { groundHeight } from './sunbraid-plan.js';
 
 /** Twisters standing at once (a second twist while one stands raises another). */
@@ -89,7 +90,7 @@ function createTwisters(u, t) {
     const geometry = new THREE.InstancedBufferGeometry();
     geometry.index = plane.index;
     geometry.setAttribute('position', plane.attributes.position);
-    // Per twister: foot (x, y, z) and age; height, radius, spin (signed) and power (0 = dormant).
+    // Per twister: foot (x, y, z) and age; height, radius (negative for player), spin and power (0 = dormant).
     const rows = new Float32Array(TWISTERS * 8);
     const buffer = new THREE.InstancedInterleavedBuffer(rows, 8, 1);
     buffer.setUsage(THREE.DynamicDrawUsage);
@@ -103,13 +104,13 @@ function createTwisters(u, t) {
     const aColumn = attribute('aColumn', 'vec4');
     const vAt = varying(vec4(0.0), 'sbTwisterAt'); // across (−MARGIN..MARGIN), up 0..1, age, power
     const vLight = varying(vec4(0.0), 'sbTwisterLight'); // the dust's light, which side the suns are on
-    const vTurn = varying(vec2(0.0), 'sbTwisterTurn'); // spin, seed
+    const vTurn = varying(vec3(0.0), 'sbTwisterTurn'); // spin, seed, gameplay twist
     material.positionNode = Fn(() => {
         const p = positionGeometry;
         const v = p.y.toVar();
         const age = aFoot.w.toVar();
         const height = aColumn.x;
-        const radius = aColumn.y;
+        const radius = aColumn.y.abs();
         // It rises out of the floor.
         const grown = smoothstep(0.0, TWISTER.rise, age).mul(0.82).add(0.18);
         const foot = aFoot.xyz.toVar();
@@ -123,7 +124,7 @@ function createTwisters(u, t) {
         const half = widthAt(v).mul(radius).mul(MARGIN);
         const centre = foot.add(vec3(0.0, v.mul(height).mul(grown), 0.0)).add(lean).add(snake).toVar();
         vAt.assign(vec4(p.x.mul(MARGIN), v, age, aColumn.w));
-        vTurn.assign(vec2(aColumn.z, seed));
+        vTurn.assign(vec3(aColumn.z, seed, step(aColumn.y, 0.0).mul(smoothstep(30, 104, height).mul(0.65).add(0.35))));
         vLight.assign(vec4(dustLight(u, centre, v), dot(u.centre, across)));
         return centre.add(across.mul(p.x.mul(half)));
     })();
@@ -162,7 +163,18 @@ function createTwisters(u, t) {
         // column, not a card).
         const tone = mix(vec3(0.6, 0.58, 0.6), vec3(0.95, 0.93, 0.89), streaks);
         const side = x.mul(vLight.w.sign()).mul(vLight.w.abs().min(1.0)).mul(0.28).add(0.86);
-        return vec4(tone.mul(vLight.xyz).mul(side).mul(cover), cover);
+        // Two luminous streams ride the near wall of a player's vortex.
+        // The small non-clearing spin catches just a warm thread at its foot.
+        const turn = theta.add(v.mul(5.4)).sub(run.mul(5.1));
+        const thread = sin(turn.mul(3.1416));
+        const filament = exp(thread.mul(thread).mul(-19));
+        const hue = mix(
+            vec3(2.4, 0.78, 0.16),
+            vec3(0.12, 1.49, 2.45),
+            v.mul(vTurn.z).mul(1.45).min(1),
+        );
+        const sheen = hue.mul(filament.mul(1.68).add(0.16)).mul(vTurn.z);
+        return vec4(tone.mul(vLight.xyz).mul(side).add(sheen).mul(cover), cover);
     })();
     material.outputNode = material.colorNode;
     const mesh = new THREE.Mesh(geometry, material);
@@ -248,15 +260,17 @@ function createDustRings(u, t) {
  * The dust part: the twisters and the dust rings. `update` reads the world's `twisters` and
  * `dustRings` (fixed slots: { at, life, … }) and writes what shows.
  */
-export function createDust(u, t) {
+export function createDust(u, t, population) {
+    const grains = createDrift(u, population);
     const twisters = createTwisters(u, t);
     const rings = createDustRings(u, t);
     return {
         mesh: twisters.mesh,
-        meshes: [rings.mesh, twisters.mesh],
+        meshes: [rings.mesh, twisters.mesh, grains.mesh],
         twisterMaterial: twisters.material,
         ringMaterial: rings.material,
         update(time, dt, world) {
+            grains.update(time, dt, world);
             const calm = world.reducedMotion ? 0.35 : 1;
             world.twisters.forEach((d, i) => {
                 const o = i * 8;
@@ -270,7 +284,7 @@ export function createDust(u, t) {
                 twisters.rows[o + 2] = z;
                 twisters.rows[o + 3] = live ? age : 0;
                 twisters.rows[o + 4] = d.height;
-                twisters.rows[o + 5] = live ? d.radius : 0;
+                twisters.rows[o + 5] = live ? d.radius * (d.twist ? -1 : 1) : 0;
                 twisters.rows[o + 6] = d.spin * calm;
                 twisters.rows[o + 7] = live ? d.power * fade : 0;
             });
@@ -291,6 +305,7 @@ export function createDust(u, t) {
             rings.buffer.needsUpdate = true;
         },
         dispose() {
+            grains.dispose();
             twisters.geometry.dispose();
             twisters.plane.dispose();
             twisters.material.dispose();

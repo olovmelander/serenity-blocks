@@ -8,7 +8,7 @@ import {
     Fn, If, abs, dFdx, dFdy, dot, float, floor, fract, fwidth, length, max, min, mix, normalize,
     normalWorld, positionWorld, reflect, select, smoothstep, step, texture, vec2, vec3, vec4,
 } from 'three/tsl';
-import { groundHeight } from './sunbraid-plan.js';
+import { OBSERVATORY, groundHeight } from './sunbraid-plan.js';
 import { drainSteps, stepClock } from '../shared/build-steps.js';
 import {
     DEG, crustPulses, haze, landSuns, leanSky, mist, nearCasters, sbCellEdge, sbCylinderVis, sbHash21, skyColor,
@@ -30,15 +30,15 @@ export const FAN = Object.freeze({ near: 6, far: 18000, span: 100 });
  * 1/`fade[1]` pixels, fully from 1/`fade[0]`; the bump itself is gone by `far` metres.
  */
 export const FLOOR_CRUST = Object.freeze({
-    cell: 24,
+    cell: 21,
     jitter: 0.85,
     ridge: 0.06,
-    height: 0.22,
+    height: 0.19,
     lift: Object.freeze([0.35, 1280]),
-    wander: Object.freeze([0.12, 384]),
+    wander: Object.freeze([0.19, 330]),
     knot: 0.018,
     bounce: 0.3,
-    tone: 0.07,
+    tone: 0.135,
     bright: 0.09,
     grain: 0.03,
     filter: 1.5,
@@ -200,9 +200,9 @@ export function* createLandSteps(u, t, tier) {
         const rimA = float(1.0).sub(abs(crustA.mul(2.0).sub(1.0)));
         const rimB = float(1.0).sub(abs(crustB.mul(2.0).sub(1.0)));
         const rims = smoothstep(0.9, 0.985, rimA).max(smoothstep(0.9, 0.98, rimB).mul(0.7));
-        const gypsum = vec3(0.95, 0.94, 0.91);
-        const warm = vec3(0.95, 0.9, 0.84);
-        const scrub = vec3(0.72, 0.76, 0.7);
+        const gypsum = vec3(0.78, 0.775, 0.78);
+        const warm = vec3(0.84, 0.76, 0.67);
+        const scrub = vec3(0.57, 0.62, 0.62);
         const ground = mix(gypsum, warm, smoothstep(0.35, 0.75, patch).mul(0.6));
         const scrubby = smoothstep(0.55, 0.75, patch.add(fine.sub(0.5).mul(0.5))).mul(smoothstep(0.45, 0.7, grain));
         // The salt crust: polygons a couple of dozen metres across whose edges stand up in ridges a
@@ -249,8 +249,12 @@ export function* createLandSteps(u, t, tier) {
         const crossing = across.mul(0.5).sub(crust.edge).div(across).clamp(0.0, 0.5);
         const cellTone = mix(crust.id, crust.other, crossing).sub(0.5).mul(C.tone).mul(crustSeen);
         // The salt heaps up white along the ridges.
-        const shade = float(0.94).add(grain.mul(0.08)).sub(rims.mul(0.035)).add(cellTone)
-            .add(ridge.mul(C.bright));
+        const shade = float(0.94).add(grain.mul(0.08)).sub(rims.mul(0.064)).add(cellTone)
+            .add(ridge.mul(C.bright))
+            .sub(float(1).sub(smoothstep(0, 0.014, edge))
+                .mul(C.ridge).mul(4.5)
+                .mul(crustSeen)
+                .mul(float(1).sub(smoothstep(0.005, 0.06, across))));
         const albedo = mix(ground, scrub, scrubby.mul(0.7)).mul(shade).toVar();
         // The ridge's mean slope over the pixel (metres per metre, rising toward the border).
         const rake = ridgeAt(abs(lo)).sub(ridgeAt(hi)).div(across).mul(stand)
@@ -304,7 +308,8 @@ export function* createLandSteps(u, t, tier) {
             .add(suns.c1.mul(glintOf(u.sun1).mul(vis.y)))
             .add(suns.c2.mul(glintOf(u.sun2).mul(vis.z)))
             .mul(crystal.mul(SELENITE.gain).mul(smoothstep(3000.0, 700.0, dist)));
-        const colour = albedo.mul(lit.add(ambient)).add(glint).toVar();
+        const colour = albedo.mul(lit.add(ambient)).add(glint)
+            .mul(mix(vec3(1), vec3(0.52, 0.79, 1.48), u.blue)).toVar();
         const ridgeTop = ridge.clamp(0.0, 1.0).toVar();
 
         // ── The dust the ground wind drives over the crust: pale streamers, lit as the floor
@@ -364,6 +369,14 @@ export function* createLandSteps(u, t, tier) {
                 const rb = u.casters.element(mir.mul(2).add(1)).toVar();
                 open.assign(min(open, sbCylinderVis(P, R, ra, rb.x, float(0.004))));
             }, ['mgr', 'mir']);
+            // The broad stone rim reflected between the piers. Intersect the
+            // bounced ray with its plane once, leaving the thin gears unresolved.
+            const { bearing, range, axis } = OBSERVATORY;
+            const face = vec2(Math.sin(bearing * DEG), -Math.cos(bearing * DEG));
+            const toHub = vec3(face.x.mul(range), axis, face.y.mul(range)).sub(P).toVar();
+            const run = dot(toHub.xz, face).div(max(dot(R.xz, face), 0.001));
+            const radius = length(R.mul(run.max(0)).sub(toHub));
+            open.mulAssign(smoothstep(7, 13, abs(radius.sub(70))));
             const dome = tier.mirror === 'lean' ? leanSky(u, R) : skyColor(u, R, { discs: true });
             const seen = mix(mix(u.horizon, u.zenith, 0.4).mul(W.tower), dome, open);
             // Fresnel on water: little looking down on it, nearly all at a grazing sight line.

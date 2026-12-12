@@ -6989,8 +6989,8 @@ export const PLAYGROUND_URL_PARAMETERS = [
             'High.',
             'High',
         ],
-        ['board', 'Overlay a mock gameplay card and stats panel for composition checks.', '1 enables.', 'Off.', '1'],
-        ['statsHud', 'Include the stats panel beside the mock board.', '0 hides; 1 shows.', '1.', '0'],
+        ['board', 'Preview the solo well with sample pieces and scores.', '1 enables.', 'Off.', '1'],
+        ['statsHud', 'Include the stats panel with the solo well.', '0 hides, 1 shows.', '1.', '0'],
         [
             'braid',
             'Hold the braid of the three suns at this phase (where each sun stands on its circle round the others).',
@@ -7008,7 +7008,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ['parts', 'Draw only these parts.', 'Comma list of sky, land, spires, gliders, dust.', 'All.', 'land,sky'],
         [
             'weather',
-            'Hold one of the valley’s weathers (the clock turns them, a little over a minute each).',
+            'Hold one weather state. The clock moves to the next every 50 seconds.',
             'clear, cirrus, veil, banks, rain, wet or wind (or its number, 0 to 6).',
             'The clock’s.',
             'wet',
@@ -7042,9 +7042,9 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ],
         [
             'event',
-            'Replay one gameplay reaction before the frame (morning: a game over, then a new run, the suns rising; '
-                + 'spin: a twist that clears nothing; b2b: four lines back to back).',
-            'lock, drop, clear, quad, twist, spin, b2b, perfect, levelUp, over or morning.',
+            'Replay a reaction. Morning restarts after sunset, spin clears no rows, b2b joins the suns, '
+                + 'cascade replays the third wave and break releases a combo.',
+            'lock, drop, clear, cascade, break, quad, twist, spin, b2b, perfect, levelUp, over or morning.',
             'Idle.',
             'quad',
         ],
@@ -7064,7 +7064,7 @@ export const PLAYGROUND_URL_PARAMETERS = [
         ['locks', 'Play this many locks before the frame.', 'Integer ≥ 0.', '0.', '8'],
         [
             'demo',
-            'Loop a script of locks, clears, a chain, four lines and a twist.',
+            'Loop locks, a chain, a cascade, a quad, a level change, a twist and a perfect clear.',
             '1 enables; use without a fixed t.',
             'Off.',
             '1',

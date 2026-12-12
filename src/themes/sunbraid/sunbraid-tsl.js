@@ -127,11 +127,11 @@ export const sbLuma = (c) => dot(c, vec3(0.2126, 0.7152, 0.0722));
  * colour round its limb (its light, and how fast it falls off in disc radii).
  */
 export const SUN_LOOK = Object.freeze({
-    core: 6.0, rim: 3.0, halo: 0.05, grain: 0.34, grainSize: 0.11, air: 1.1, airFall: 9,
+    core: 4.7, rim: 2.45, halo: 0.085, grain: 0.66, grainSize: 0.08, air: 0.78, airFall: 7,
 });
 
 /** The mist's light per unit of its (saturated) depth: the suns' share and the sky's. */
-export const MIST_LIGHT = Object.freeze({ sun: 0.22, sky: 0.18 });
+export const MIST_LIGHT = Object.freeze({ sun: 0.145, sky: 0.14 });
 export const sbMax3 = (c) => max(c.x, max(c.y, c.z));
 
 // ── Baked noise ───────────────────────────────────────────────────────────────────
@@ -232,6 +232,7 @@ export function createUniforms() {
         north: uniform(new THREE.Vector3(0, 1, 0)),
         braidAngle: uniform(0),
         braidRadius: uniform(0.084),
+        braidAspect: uniform(BRAID.flatten),
         /** A pillar of light over each sun (the ice veil; a perfect clear): 0 none .. 1 full. */
         pillar: uniform(0),
         /** The rings round the suns (a perfect clear; a ghost of them in the veil) and their radius (radians). */
@@ -248,6 +249,7 @@ export function createUniforms() {
         moonSeen: uniform(0),
         /** The stars (game over's dusk): 0 none .. 1 full. */
         stars: uniform(0),
+        blue: uniform(0),
         // The lens (unit vectors: right, up, ahead), and where each sun's disc and the moon's
         // stand in its image plane (x, y in tangent units from the view axis; their radius there):
         // the discs are drawn round a point of the picture, so they are round wherever they stand.
@@ -385,7 +387,7 @@ export const sbCylinderVis = /* @__PURE__ */ Fn(([P, S, A, y1, pen]) => {
     const t = dot(A.xz.sub(P.xz), sxz).div(max(dot(sxz, sxz), 1e-6)).toVar();
     const across = length(P.xz.add(sxz.mul(t)).sub(A.xz)).sub(A.w);
     const y = P.y.add(S.y.mul(t));
-    const along = max(y.sub(y1), A.y.sub(y));
+    const along = max(y.sub(y1), A.y.sub(y)).mul(1.55);
     const outside = length(vec2(max(across, 0.0), max(along, 0.0)));
     const clearance = outside.add(min(max(across, along), 0.0));
     const vis = smoothstep(pen.negate(), pen, clearance.div(max(t, 1.0)));
@@ -407,8 +409,10 @@ export const sbCylinderVis = /* @__PURE__ */ Fn(([P, S, A, y1, pen]) => {
 export const sbDiscVis = /* @__PURE__ */ Fn(([P, S, G, pen]) => {
     const t = G.y.sub(P.y).div(max(S.y, 0.02)).toVar();
     const X = P.xz.add(S.xz.mul(t));
+    // The wing is translucent. Its shadow fades both along the ray and
+    // across it, avoiding isolated disks of saturated ink on the near floor.
     const clearance = length(X.sub(G.xz)).sub(G.w);
-    const vis = smoothstep(pen.negate(), pen, clearance.div(max(t, 1.0)));
+    const vis = smoothstep(pen.negate(), pen, clearance.div(max(t, 1.0))).mul(0.48).add(0.52);
     return select(t.greaterThan(0.0), vis, float(1.0));
 }).setLayout({
     name: 'sb_discVis',
@@ -621,24 +625,24 @@ export function crustPulses(u, tile) {
  *  - stars: cells per radian, the share of cells that hold one, their gain.
  */
 export const SKY_LOOK = Object.freeze({
-    climb: 5.2,
-    venn: Object.freeze({ tight: 360, gain: 0.075 }),
+    climb: 9.5,
+    venn: Object.freeze({ tight: 330, gain: 0.125 }),
     pillar: Object.freeze({
         tight: 3000, up: 7.0, down: 15, gain: 0.34,
     }),
-    halo: Object.freeze({ inner: 0.006, outer: 0.02, gain: 0.3 }),
+    halo: Object.freeze({ inner: 0.0035, outer: 0.013, gain: 0.16 }),
     arms: Object.freeze({
-        wind: 2.2, width: 0.02, flare: 0.16, reach: 2.4, gain: 0.3, core: 0.4, end: 3.5,
+        wind: 2.2, width: 0.013, flare: 0.115, reach: 2.6, gain: 0.44, core: 0.3, end: 3.5,
     }),
-    rays: Object.freeze({ lobes: 3, reach: 0.34, gain: 0.5 }),
+    rays: Object.freeze({ lobes: 3, reach: 0.31, gain: 0.32 }),
     cirrus: Object.freeze({
-        height: 7200, along: 46000, across: 3400, bend: 0.11, fade: 120000, lit: 0.34, fill: 0.5,
+        height: 7200, along: 53000, across: 9100, bend: 0.095, fade: 140000, lit: 0.35, fill: 0.82,
     }),
     banks: Object.freeze({
-        rise: 0.3, crown: 0.02, keepOff: 0.86, heads: 2.3, head: 0.016, soft: 0.009,
+        rise: 0.37, crown: 0.019, keepOff: 0.88, soft: 0.009,
     }),
     mesas: Object.freeze({
-        benches: 7, rise: 0.13, floor: 0.4, rim: 0.0022, beds: 300, bed: 0.07,
+        benches: 5, rise: 0.148, floor: -0.07, rim: 0.003, beds: 146, bed: 0.085,
     }),
     stars: Object.freeze({ cells: 74, share: 0.2, gain: 2.6 }),
 });
@@ -669,13 +673,13 @@ export const sbSunSky = /* @__PURE__ */ Fn(([dirIn, sunDir, sunCol, sunGlow, sha
     const flatSun = normalize(vec3(sunDir.x, 0.0, sunDir.z).add(vec3(1e-5, 0.0, 0.0)));
     const toward = dot(flatDir, flatSun).mul(0.5).add(0.5);
     const t2 = toward.mul(toward);
-    const band = exp(upIn.mul(-5.5));
+    const band = exp(upIn.mul(-14.0));
     const horizonGlow = t2.mul(t2).mul(band).mul(shareIn).mul(0.085);
-    const broad = lobe(mu, 0.35).mul(0.012);
+    const broad = lobe(mu, 0.4).mul(0.002);
     // The corona: a tight bright halo in the sun's own colour, falling off fast (a star seen through
     // clean air), then a broad faint one; the old pair was a wide soft wash round each disc.
     // (The heat of play blazes the tight halo only: a broad wash would whiten the sky round the suns.)
-    const corona = lobe(mu, 0.86).mul(0.035)
+    const corona = lobe(mu, 0.86).mul(0.05)
         .add(lobe(mu, 0.975).mul(0.05).add(lobe(mu, 0.996).mul(SUN_LOOK.halo)).mul(blazeIn));
     // `across` is (1 − mu) over the disc's (1 − cos r): it runs as the square of the angle, so
     // sqrt(across) is the distance from the centre in disc radii.
@@ -729,13 +733,15 @@ function sunInSky(u, dir, S, C, G, share, discCos, up, extras, at = null, plane 
     const D = SUN_LOOK;
     const inDisc = plane.sub(at.xy).div(max(at.z, 1e-5)).toVar();
     const rad = length(inDisc).toVar();
-    const discMask = smoothstep(1.04, 0.96, rad).mul(step(0.0, dot(dir, u.lensAhead)));
-    const limb = smoothstep(0.25, 1.0, rad);
+    const discMask = float(1).sub(smoothstep(0.965, 1.018, rad)).mul(step(0.0, dot(dir, u.lensAhead)));
+    const limb = smoothstep(0.04, 0.91, rad);
     const grainAt = inDisc.mul(D.grainSize).add(vec2(0.37 * k + 0.11, 0.19 * k)).add(u.sunTurn);
     const grain = texture(noise, grainAt).bias(0.6).b;
-    const heart = vec3(D.core).mul(grain.sub(0.5).mul(D.grain).add(1.0));
+    const fire = grain.sub(0.5).mul(D.grain).add(1.0);
+    const heart = mix(vec3(D.core), Cn.mul(D.core), 0.65).mul(fire);
     const air = exp(rad.sub(1.0).max(0.0).mul(-D.airFall)).mul(smoothstep(0.96, 1.04, rad)).mul(D.air);
-    const discLight = mix(heart, Cn.mul(D.rim), limb).mul(discMask).add(Cn.mul(air));
+    const fillet = exp(abs(rad.sub(0.95)).mul(-26.0)).mul(0.62);
+    const discLight = mix(heart, Cn.mul(D.rim).mul(fire), limb).add(fillet).mul(discMask).add(Cn.mul(air));
     // Its soft disc of glow: three of them overlap round the triple star into the sums of their
     // colours, as the shadows do on the floor.
     const off = float(1.0).sub(mu);
@@ -802,7 +808,7 @@ export function braidRibbons(u, dir) {
 export function braidLight(u, dir, noise) {
     const L = SKY_LOOK;
     const ahead = max(dot(dir, u.centre), 0.05).toVar();
-    const p = vec2(dot(dir, u.east), dot(dir, u.north).div(BRAID.flatten)).div(ahead).toVar();
+    const p = vec2(dot(dir, u.east), dot(dir, u.north).div(u.braidAspect)).div(ahead).toVar();
     const rho = length(p).max(1e-4).toVar();
     const phi = atan(p.y, p.x).toVar();
     const r0 = u.braidRadius.max(0.012).toVar();
@@ -906,36 +912,35 @@ export const CLOUD_FILL = Object.freeze({ zenith: 0.55, horizon: 0.2 });
  * takes their light. Its colours are the sky's own behind it.
  */
 function bankRank(u, noise, dir, az, keep, glow, behind, flank, scale, row, lift, shade) {
+    // Billowing heads grow in the same angular units on both axes. Sample
+    // the slope toward the triple star and light the thin, ragged margins.
     const B = SKY_LOOK.banks;
-    const along = az.mul(scale).add(u.bankDrift.mul(scale)).toVar();
-    const swell = texture(noise, vec2(along.mul(0.2), row)).level(0.0).r.toVar();
-    const roll = texture(noise, vec2(along.mul(0.5), row + 0.29)).level(0.0).r;
-    // Round heads: where along a head this bearing stands (−1..1), its half-circle's height.
-    const head = fract(along.mul(B.heads).add(swell.mul(3.0))).mul(2.0).sub(1.0);
-    const dome = float(1.0).sub(head.mul(head)).max(0.0).sqrt();
-    // The skyline: the heads stand taller as the weather builds, and keep off the suns' bearing.
-    const build = u.banks.mul(0.6).sub(0.52);
-    const top = swell.mul(0.62).add(roll.mul(0.34)).add(build).mul(B.rise * lift)
-        .mul(keep)
-        .add(dome.mul(B.head * lift))
-        .toVar();
+    const along = az.mul(scale).add(u.bankDrift.mul(1.7 - scale)).toVar();
+    const swell = texture(noise, vec2(along.mul(0.39), row)).level(0).r;
+    const at = vec2(along, dir.y.mul(scale).add(row)).toVar();
+    const warp = texture(noise, at.mul(1.65)).rg.sub(0.5).mul(0.048);
+    const p = at.add(warp).toVar();
+    const heads = texture(noise, p.mul(2.1)).r.toVar();
+    const tuft = texture(noise, p.mul(4.5)).g.toVar();
+    const curl = texture(noise, at.mul(7.5)).b;
+    const grain = tuft.sub(0.5).mul(0.145).add(curl.sub(0.5).mul(0.058));
+    const top = swell.mul(0.67).add(heads.mul(0.46)).add(grain).sub(0.351)
+        .add(u.banks.mul(0.43))
+        .mul(B.rise * lift)
+        .mul(keep);
     const under = top.sub(dir.y).toVar();
-    const cover = smoothstep(0.0, B.soft, under).mul(smoothstep(0.0, 0.004, top));
-    // Inside the bank: soft puffs (read blurred: the fine octaves broke them into flat patches),
-    // lit on the flank that faces the suns (the same field read a step toward them: a low gain
-    // round a mid value).
-    const at = vec2(along.mul(1.1), dir.y.mul(4.2).add(row)).toVar();
-    const puff = texture(noise, at).bias(2.0).r.toVar();
-    const sunward = texture(noise, at.add(vec2(flank.mul(0.03), 0.012))).bias(2.0).r;
-    const lit = clamp(puff.sub(sunward).mul(2.2).add(0.5), 0.0, 1.0);
-    // Bright toward the crown, dusky toward the flat base (where the rim's haze takes it).
-    const height = clamp(dir.y.div(max(top, 0.012)), 0.0, 1.0);
-    const crown = exp(under.max(0.0).div(-B.crown));
-    const dusk = behind.mul(shade);
-    const bright = behind.mul(1.08).add(glow.mul(0.5));
-    const body = mix(dusk, bright, height.mul(height).mul(0.5).add(lit.mul(0.5)).mul(puff.mul(0.3).add(0.7)));
-    const rainy = float(1.0).sub(u.rain.mul(0.4).mul(smoothstep(0.0, 0.06, under)));
-    return { cover, light: body.mul(rainy).add(glow.mul(crown.mul(0.6))) };
+    const cover = smoothstep(-B.soft, B.soft, under).mul(smoothstep(0.019, 0.086, dir.y));
+    const toSun = vec2(flank.mul(0.031), 0.014);
+    const sunward = texture(noise, p.mul(2.1).add(toSun)).r;
+    const lit = clamp(heads.sub(sunward).mul(2.9).add(grain).add(0.46), 0.0, 1.0);
+    const crown = exp(under.max(0.0).div(-B.crown)).toVar();
+    const light = u.horizon.mul(vec3(1.35, 1.34, 1.1)).add(glow.mul(0.55));
+    const dusk = mix(u.zenith, behind, 0.28).mul(shade);
+    const body = mix(dusk, light, lit.mul(0.62).add(crown.mul(0.24)));
+    const rainy = float(1.0).sub(u.rain.mul(0.54).mul(smoothstep(0.0, 0.07, under)));
+    const edge = light.mul(crown.mul(0.53));
+    const cloud = body.mul(rainy).add(edge);
+    return { cover, light: mix(behind, cloud, smoothstep(0.02, 0.153, dir.y).mul(0.76).add(0.24)) };
 }
 
 /**
@@ -947,29 +952,34 @@ function bankRank(u, noise, dir, az, keep, glow, behind, flank, scale, row, lift
  * light along their tops. `pale` how far a rank has faded into the air (a farther rank is paler).
  * Returns how much of the sight line it covers and its light.
  */
-function mesaRank(u, noise, dir, az, behind, glow, scale, row, lift, pale) {
+function mesaRank(u, noise, dir, az, behind, glow, scale, row, lift, pale, keep) {
     const M = SKY_LOOK.mesas;
-    const along = az.mul(scale).toVar();
-    const broad = texture(noise, vec2(along.mul(0.17), row)).level(0.0).r;
-    const fine = texture(noise, vec2(along.mul(1.1), row + 0.41)).level(0.0).g.toVar();
+    const along = az.add(0.32).mul(scale).toVar();
+    const broad = texture(noise, vec2(along.mul(0.65), row)).level(0.0).r;
+    const fine = texture(noise, vec2(along.mul(1.7), row + 0.41)).level(0.0).g.toVar();
     // (The baked noise keeps to the middle of its range: stretched to the whole of it first.)
-    const lump = broad.mul(0.72).add(fine.mul(0.28)).sub(0.32).div(0.36)
+    const lump = broad.mul(0.74).add(fine.mul(0.26)).sub(0.16).div(0.69)
         .clamp(0.0, 1.0)
         .mul(M.benches)
         .toVar();
     // (A riser takes the last third of a bench: a cliff over a slope of scree, not a notch.)
     const bench = floor(lump).add(smoothstep(0.66, 1.0, fract(lump))).div(M.benches);
     const rough = texture(noise, vec2(along.mul(5.3), row + 0.77)).level(0.0).b;
-    const top = bench.sub(M.floor).mul(M.rise * lift).add(fine.sub(0.5).mul(0.006)).add(rough.sub(0.5).mul(0.0035))
+    const top = bench.mul(0.68).add(broad.mul(0.32)).sub(M.floor).mul(M.rise * lift)
+        .add(fine.sub(0.5).mul(0.018))
+        .add(rough.sub(0.5).mul(0.008))
+        .mul(keep.mul(0.63).add(0.37))
         .toVar();
     const under = top.sub(dir.y).toVar();
     const cover = smoothstep(0.0, 0.0016, under);
     // Paler toward its foot, and faint beds across its cliffs (lines a few pixels apart, gone
     // where they would be finer than that).
-    const foot = float(1.0).sub(smoothstep(0.0, 0.05, dir.y)).mul(0.7);
+    const foot = exp(dir.y.max(0).mul(-20));
     const bedAt = dir.y.mul(M.beds).add(fine.mul(2.0));
     const bed = smoothstep(0.7, 1.0, fract(bedAt)).mul(float(1.0).sub(smoothstep(0.25, 0.6, fwidth(bedAt)))).mul(M.bed);
-    const body = mix(behind.mul(0.62), behind, max(float(pale), foot)).mul(float(1.0).sub(bed));
+    const wall = texture(noise, vec2(along.mul(3.2).add(under.mul(0.31)), dir.y.mul(1.5))).g;
+    const layers = mix(u.zenith.mul(0.75), behind, wall.mul(0.25).add(pale));
+    const body = mix(layers, behind, foot).mul(float(1.0).sub(bed));
     const rim = exp(under.max(0.0).div(-M.rim));
     return { cover, light: body.add(glow.mul(rim.mul(0.12))) };
 }
@@ -1028,16 +1038,32 @@ export function skyColor(u, dir, { discs = true, clouds = null, ribbons = false 
     // Far suns of the three kinds: a star is faintly one of the suns' colours.
     const cool = mix(vec3(0.75, 1.0, 0.86), vec3(0.74, 0.82, 1.0), step(0.66, seed.x));
     const hue = mix(vec3(1.0, 0.78, 0.7), cool, step(0.33, seed.x));
-    sky.addAssign(hue.mul(star.mul(u.stars).mul(L.stars.gain).mul(smoothstep(0.004, 0.07, dir.y))));
+    sky.addAssign(hue.mul(star.mul(max(u.stars, u.blue.mul(0.46)))
+        .mul(L.stars.gain).mul(smoothstep(0.004, 0.07, dir.y))));
 
     // ── The high ice cloud: streets fanning out from under the suns ──
+    // The light of the sinking suns refracts through drifting high ice.
+    // Long ridges fold across a soft belt while the fine grain slides along it.
+    const twilight = max(u.blue, u.stars).toVar();
+    If(twilight.greaterThan(0.001), () => {
+        const a = az.add(u.bankDrift.mul(0.52));
+        const silk = texture(clouds, vec2(a.mul(0.65), u.bankDrift.mul(0.32))).level(0).r;
+        const fibre = texture(clouds, vec2(a.mul(1.86), up.mul(0.23))).level(0.8).b;
+        const hem = sin(a.mul(6.0).add(silk.mul(4.0))).mul(0.045).add(silk.mul(0.093)).add(0.12);
+        const rise = up.sub(hem).toVar();
+        const lace = smoothstep(-0.027, 0.022, rise).mul(exp(max(rise, 0).mul(-9)));
+        const shift = smoothstep(-0.02, 0.16, rise.add(sin(a.mul(4)).mul(0.04)));
+        const silkHue = mix(vec3(0.06, 0.49, 0.41), vec3(0.41, 0.08, 0.94), shift);
+        sky.addAssign(silkHue.mul(lace).mul(fibre.mul(fibre).add(0.12)).mul(twilight)
+            .mul(smoothstep(0.18, 0.74, silk)));
+    });
     const C = L.cirrus;
     const reach = float(C.height).sub(u.eye.y).div(max(dir.y, 0.012)).toVar();
     const X = u.eye.xz.add(dir.xz.mul(reach)).toVar();
     const ice = cirrusDensity(u, clouds, X).mul(exp(reach.div(-C.fade))).mul(smoothstep(0.0, 0.035, dir.y)).toVar();
     // Thin ice sends each sun's light on toward the eye; away from the suns it is a pale streak of
     // the dome's own colour (mixed toward it, never added: added, it turned the rose to white).
-    const iceLit = sunward(0.3, 0.05).mul(C.lit).add(fill.mul(C.fill));
+    const iceLit = sunward(0.3, 0.05).mul(C.lit).add(fill.mul(C.fill)).add(u.horizon.mul(0.14));
     sky.assign(mix(sky, iceLit.add(sky.mul(0.55)), ice.mul(0.72)));
 
     // ── The banks along the rim: two ranks, the farther one first ──
@@ -1051,12 +1077,12 @@ export function skyColor(u, dir, { discs = true, clouds = null, ribbons = false 
     // The sky as it is behind a bank or a mesa, without the discs: the dome's gradient and each
     // sun's glow low along its bearing (its afterglow, once it has set). (Coloured by the dome's
     // rest colours alone they stood magenta against a jade afterglow.)
-    const low = exp(up.mul(-5.5));
+    const low = exp(up.mul(-14.0));
     const glowOf = (S, G, share) => {
         const toward = dot(flat, normalize(vec3(S.x, 0.0, S.z).add(vec3(1e-5, 0.0, 0.0)))).mul(0.5).add(0.5);
         const t2 = toward.mul(toward);
         return G.mul(t2.mul(t2).mul(low).mul(share).mul(0.085)
-            .add(0.014));
+            .add(0.006));
     };
     const behind = base.add(glowOf(u.sun0, u.glow0, u.glowShare.x)).add(glowOf(u.sun1, u.glow1, u.glowShare.y))
         .add(glowOf(u.sun2, u.glow2, u.glowShare.z))
@@ -1064,13 +1090,13 @@ export function skyColor(u, dir, { discs = true, clouds = null, ribbons = false 
     const far = bankRank(u, clouds, dir, az, keep, glow, behind, flank, 1.0, 0.21, 1.0, 0.74);
     // (A farther rank stands in more air: it pales toward the dome.)
     sky.assign(mix(sky, mix(far.light, behind, 0.3), far.cover.mul(0.94)));
-    const near = bankRank(u, clouds, dir, az.add(1.7), keep, glow, behind, flank, 0.62, 0.67, 0.56, 0.56);
+    const near = bankRank(u, clouds, dir, az.add(1.7), keep, glow, behind, flank, 1.32, 0.67, 0.67, 0.68);
     sky.assign(mix(sky, near.light, near.cover.mul(0.96)));
 
     // ── The far tablelands beyond the rim: two ranks, the farther paler ──
-    const farMesa = mesaRank(u, clouds, dir, az, behind, glow, 1.0, 0.13, 1.0, 0.86);
+    const farMesa = mesaRank(u, clouds, dir, az, behind, glow, 1.0, 0.13, 1.0, 0.44, keep);
     sky.assign(mix(sky, farMesa.light, farMesa.cover));
-    const nearMesa = mesaRank(u, clouds, dir, az.add(2.3), behind, glow, 0.6, 0.83, 0.62, 0.7);
+    const nearMesa = mesaRank(u, clouds, dir, az.add(2.3), behind, glow, 1.23, 0.83, 0.76, 0.068, keep);
     sky.assign(mix(sky, nearMesa.light, nearMesa.cover));
 
     // ── The moon: a dark disc (round in the lens, as the suns are) before whatever it crosses,
@@ -1081,7 +1107,9 @@ export function skyColor(u, dir, { discs = true, clouds = null, ribbons = false 
     const toSuns = lensPlane(u, u.centre).sub(u.moonAt.xy);
     const lit = dot(inMoon.div(max(moonRad, 1e-4)), toSuns.div(max(length(toSuns), 1e-5))).max(0.0);
     const thread = smoothstep(0.8, 1.0, moonRad).mul(lit.mul(lit));
-    const moonLight = behind.mul(0.5).add(u.col0.add(u.col1).add(u.col2).mul(thread.mul(0.5)));
+    const seas = texture(clouds, inMoon.mul(0.12).add(0.28)).g;
+    const moonLight = mix(behind, u.zenith, 0.5).mul(seas.mul(0.22).add(0.14))
+        .add(u.col0.add(u.col1).add(u.col2).mul(thread.mul(0.5)));
     return mix(sky, moonLight, moonMask);
 }
 

@@ -27,7 +27,7 @@ import {
 import { moodDrift, wheelAt } from '../shared/mood-clock.js';
 
 /** Seconds a weather lasts, and the share of it that it rests before melting into the next. */
-export const WEATHER_SECONDS = 72;
+export const WEATHER_SECONDS = 50;
 export const WEATHER_HOLD = 0.42;
 
 /**
@@ -84,7 +84,10 @@ export function weatherAt(time, hold = -1, out = {}) {
         _wheel.b = hold;
         _wheel.melt = 0;
     } else {
-        wheelAt(moodDrift(time, WEATHER_SECONDS, WEATHER_HOLD), WEATHERS.length, _wheel);
+        // Wrap in seconds before dividing so matching moments of a long
+        // session produce the same interpolation fraction on every turn.
+        const local = time % (WEATHER_SECONDS * WEATHERS.length);
+        wheelAt(moodDrift(local, WEATHER_SECONDS, WEATHER_HOLD), WEATHERS.length, _wheel);
     }
     const from = WEATHERS[_wheel.a];
     const to = WEATHERS[_wheel.b];

@@ -48,30 +48,40 @@ export function eyePosition(out = [0, 0, 0]) {
     return out;
 }
 
-/**
- * The towers: shape (sunbraid-monoliths.js variant: 0 2 4 6 towers, 1 5 buttes, 3 7 mittens),
- * bearing from the view axis (degrees, right positive), distance (metres), height (metres) and a
- * turn about its axis (radians).
- */
+/** The bearing, distance to the hub and dimensions of the observatory in metres. */
+export const OBSERVATORY = Object.freeze({
+    bearing: 22.35, range: 885, axis: 139, span: 69,
+});
+
+function pier(side) {
+    const { bearing, range, span } = OBSERVATORY;
+    return [side < 0 ? 7 : 3, bearing + (side * Math.atan2(span, range)) / DEG,
+        Math.hypot(range, span), side < 0 ? 121 : 138, side < 0 ? 2.8 : 0.21];
+}
+
+/** Each row gives the monolith variant, bearing in degrees, distance and height
+ * in metres, then rotation in radians. Variants 1 and 5 are broad buttes. */
 export const SPIRE_LAYOUT = Object.freeze([
     // Left of the board, under the suns: a broad mesa and a tall tower whose fans run to the eye.
-    [1, -33, 1100, 170, 0.4],
-    [0, -24, 900, 300, 1.9],
+    [1, -35, 1220, 179, 0.4],
+    [0, -29.8, 960, 310, 1.9],
     [4, -40, 1500, 260, 3.1],
-    [3, -17, 1750, 230, 0.8],
-    [5, -29, 3800, 220, 4.4],
+    [3, -13.1, 1620, 225, 0.8],
+    [5, -20.5, 689, 109, 4.4],
     // Right of the board: a big butte lit across its faces, a tall tower, a mitten beyond.
-    [5, 31, 1300, 190, 3.7],
-    [2, 23.5, 1050, 300, 2.2],
-    [6, 37, 2000, 260, 0.3],
+    [5, 37, 1300, 190, 3.7],
+    [2, 30, 1030, 310, 2.2],
+    [6, 34, 1900, 236, 0.3],
     [7, 46, 2600, 240, 2.9],
-    [1, 20, 4200, 210, 4.8],
+    [7, 14.1, 2930, 252, 4.8],
     // Far along the valley, behind the card.
-    [3, -6, 5200, 260, 0.9],
+    [3, -7, 3600, 310, 0.9],
     [6, 6, 3600, 260, 3.4],
     // Out at the sides (a 21:9 screen).
     [2, 58, 1200, 280, 1.1],
     [4, -58, 1300, 270, 2.4],
+    // The broken observatory shares the stone, shadows and mirror of the plain.
+    pier(-1), pier(1),
 ].map(([variant, bearing, distance, h, twist]) => Object.freeze({
     variant, bearing, distance, h, twist,
 })));
@@ -89,7 +99,7 @@ export function spireFoot(s, out = [0, 0, 0]) {
 }
 
 /** How far a shadow cylinder above the first reaches down into the one under it (unit heights). */
-export const TIER_OVERLAP = 0.03;
+export const TIER_OVERLAP = 0.052;
 
 /**
  * The towers as shadow casters: each tier a flat-topped vertical cylinder (axis x, z; from y0 to

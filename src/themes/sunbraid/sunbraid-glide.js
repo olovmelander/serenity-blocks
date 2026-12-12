@@ -25,8 +25,8 @@ export const STROKE = Object.freeze({
     climb: 0.5,
     pitch: 0.07,
     ripple: 1.3,
-    bank: 2.6,
-    bankMax: 0.65,
+    bank: 3.25,
+    bankMax: 0.86,
 });
 
 /** Most gliders any tier flies (rows are allocated for this many). */
@@ -65,8 +65,8 @@ export const GLIDER_LOOPS = Object.freeze((() => {
         span,
         turn: (r() - 0.5) * 1.2,
     }));
-    add(-30, 700, 260, 180, 150, 96, 34);
-    add(26, 820, 300, 210, 190, 112, 38);
+    add(-16, 557, 248, 112, 173, 96, 63);
+    add(16, 704, 243, 163, 232, 112, 67);
     add(-14, 1300, 420, 260, 240, 131, 46);
     add(38, 1500, 380, 240, 210, 124, 44);
     add(-44, 1900, 460, 300, 300, 147, 52);
@@ -74,8 +74,8 @@ export const GLIDER_LOOPS = Object.freeze((() => {
     add(-22, 2900, 560, 320, 330, 171, 60);
     add(30, 3400, 600, 340, 310, 183, 62);
     // Nearer the lens, either side of the board (the higher tiers fly these too).
-    add(-36, 560, 210, 150, 130, 88, 30);
-    add(41, 640, 230, 160, 150, 101, 32);
+    add(-32, 588, 183, 118, 136, 88, 40);
+    add(36, 680, 320, 126, 181, 101, 44);
     add(-50, 1100, 320, 220, 200, 117, 40);
     add(52, 1250, 340, 230, 220, 139, 42);
     return out;
