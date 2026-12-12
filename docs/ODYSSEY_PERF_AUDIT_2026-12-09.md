@@ -543,7 +543,7 @@ are about when work is done, not how much.
 | Back to the map | no gap over 20 ms once the gate opens; the map at full resolution | 0-12 over 20 ms (worst 62 ms); softer after 7 of 16 returns, at its floor after six in a row |
 | The map at rest, in travel and in glides | under 0.5 % late frames; no gap over 20 ms | rest: none late. Travel: 0.54 %, two stretches with gaps to 42 ms |
 | The first seconds of the map | no gap over 20 ms after the cover lifts | 13-15 cold and 1-5 warm, worst 63 and 33 ms |
-| The load, click to a live map | 2.0 s cold, 1.0 s warm | 2.45 s and 1.35-1.44 s (read with the bench's window unfocused; focused, as a player has it, on 12-11: 2.01-2.13 s and, with step 6's fifth part, 1.85-1.90 s cold and 1.14-1.25 s warm, with its sixth 1.75-1.79 s and 1.02-1.06 s, with its eighth 1.64-1.69 s and 0.94-0.98 s, with its ninth 1.57-1.69 s and 0.86-0.92 s, and with its tenth 1.56-1.61 s and 0.83-0.89 s: §14) |
+| The load, click to a live map | 2.0 s cold, 1.0 s warm | 2.45 s and 1.35-1.44 s (read with the bench's window unfocused; focused, as a player has it, on 12-11: 2.01-2.13 s and, with step 6's fifth part, 1.85-1.90 s cold and 1.14-1.25 s warm, with its sixth 1.75-1.79 s and 1.02-1.06 s, with its eighth 1.64-1.69 s and 0.94-0.98 s, with its ninth 1.57-1.69 s and 0.86-0.92 s, with its tenth 1.56-1.61 s and 0.83-0.89 s, and with its eleventh 1.58-1.61 s and 0.80-0.84 s, where a repeat launch meets the loading cover's own 0.8 s minimum: §14) |
 | The map's GPU time on High | 2.5 ms a frame or less on the whole path (400 fps' worth, the fleet's bar) | 0.5-3.0 ms; over 2.5 ms on 0.20-0.28 and 0.64-0.70 of the path |
 
 The last bar is the one that matches the themes' 400 fps. Uncapped, the map already draws above 400
@@ -714,8 +714,11 @@ grid where the trees stand, the rail's spiral is measured without being built): 
 launch is 0.06 s shorter and a first one 0.04 s, 0.86-0.92 s and 1.57-1.69 s. Chapter 1's two
 fixed bakes (the lava's noise volume and the shaft wall's grid: 0.05 s of the page's thread at
 every launch) are kept by the page across launches (tenth part): a repeat launch is 0.04 s
-shorter, 0.83-0.89 s, and a first one is the same. Still to do, in the order the profiles
-give. For a first launch: the forest
+shorter, 0.83-0.89 s, and a first one is the same. The orbs' icons are made into the layers
+of their array by a worker, not by the page inside the first compiles (eleventh part): a
+repeat launch's map is ready 0.03 s sooner, 0.80-0.84 s, which on this machine is the loading
+cover's own minimum of 0.8 s (the owner's to weigh), and a first one is the same. Still to
+do, in the order the profiles give. For a first launch: the forest
 (0.86-0.89 s after the bake begins: the candidate sites and the shade map could be shared out
 between the bands' idle workers) and then the sculpt plate (0.71-0.75 s), the page's wait for
 the bake, and the kept copy's write, which clones the whole bake on the page's thread inside
@@ -724,10 +727,18 @@ three's building of the shaders for the first compiles (0.2 s of a repeat launch
 them the arrival needs), the rest of chapter 1's making (0.05 s: the sea vent's stacks and the
 rocks beside the rail could be kept as the wall is), and the portal gate's warm-up, which is
 what "the orbs' wall texture" was (0.035 s in an idle gap of the load; whether it still buys anything wants a
-capture of the first portal). (The kept copy's read, 0.035 s of the page's thread, was tried
+capture of the first portal). The icons' array is sent to the GPU twice, as dark glass and
+then as icons. (The kept copy's read, 0.035 s of the page's thread, was tried
 in a worker and gives nothing: it falls where the page waits for the renderer's device.)
-Before step 7: the frame times of steps 1 to 5 were read unfocused too and are to be read
-again.**
+Before step 7: the frame times of steps 1 to 5 were read unfocused too. The travel and the
+map's GPU time along the path were read again focused on 12-12 (§14: the same two stretches
+are over 2.5 ms, at 2.6-3.0 ms, with nothing added since the audit; the scene pass is all but
+0.1 ms of it; in chapters 3 and 4 the forest is 1.9 ms of the frame's 3.1, and the seam is five
+layers that each fill the screen; 2.2 to 2.6 of the frame's 3.1 ms follow the pixel count, and
+the forest's million triangles are 0.4 ms of it: the cost is pixels shaded, not triangles; the
+same standing frame reads 2.6 to 3.6 ms as the graphics card changes its own state, so a
+reading for the bar wants the card's log beside it; the travel has no gap over 20 ms); the
+orbs' entries and returns are still to be read again.**
 
 **7. The map's heaviest ground, to 400 fps' worth on High.** Two stretches are over 2.5 ms a frame and
 they are of different kinds (§8). Chapters 3 and 4 (0.16-0.34 of the path, 2.2-2.8 ms) draw 1.8
@@ -4801,6 +4812,386 @@ the profiles that round left), `queue-b1-a42.sh <prefix> 21a 22a` (the pictures)
 clock runs about 100 ms ahead of the load's marks: `prof-span.mjs <cpuprofile> buildPath`
 against the `path` mark gives the difference); `side-by-side.ps1` for the pairs; `node
 tools/session-1211/small-rows/wall-size.mjs <repo root>` for the wall's arrays.
+
+### Step 6, eleventh part: the orbs' icons are made into layers by a worker
+
+On 12-12, on the tenth part's code (`ody-step22b`). Every load here was read with the game's
+window focused.
+
+**What was found.** The tenth part's profile shows the page's thread with almost no idle time
+during the first compiles, and 23 ms of them (under the profiler) is `_backfillCoreAtlas`.
+Every orb's window reads its theme's icon out of one array texture, a layer an icon, all of
+256 px. The files have been decoded off the page's thread since this step's first part, but
+each of the map's 60 icons was still drawn into a 2D canvas at that size and read back by the
+page (9 ms in the copy itself, 14 ms in `getImageData`), and the page began each fetch and each
+decode.
+
+**The most there is to win** (`queue-b1-a43.sh l67 23x 10 expNoIconBlit=1`: `ody-step23x` is
+the tenth part's tree with one more line, which leaves the icons out when the URL asks; ten
+launches after the first each way, in turn, on one profile; no console line flagged). With the
+icons left out the first compiles are 235 ms (227-250) where they are 294 (287-308), and the
+map's init 690 ms (674-707) where it is 751 (728-781): 0.06 s, more than the page's own 23 ms,
+since the icons are then not fetched, decoded or sent to the GPU either.
+
+**The cover's own minimum.** That round also showed where a launch after the first stops
+getting shorter on this machine. The loading cover is shown for at least 0.8 s
+(`minOverlayDisplayMs = 800` in `OdysseyMode._showBoardView`: "the floor only guards against a
+jarringly instant flash on warm re-entries"), and then fades for 0.86 s. With the icons left
+out every launch waited for that minimum (the `overlay-wait` measure: 44 ms, 25-57), so the
+map was active 810 ms after the click (789-835) and the board clear of the cover at 1,595 ms
+(1,593-1,601), whatever the load did. The tenth part's build ends its load some 20 ms after
+the minimum. From here a shorter load is seen at a launch after the first only on a machine
+that loads slower than this one, or with a shorter minimum, which is the owner's call.
+
+**What was done.** A worker makes the layers. `theme-icon-layers.js` is the work: it fetches
+and decodes an icon (`decodeThemeIcon`, as the page did), draws it at the layer's size on one
+`OffscreenCanvas` made for reading, reads it back, and posts the pixels by transfer, the
+layers that come within 24 ms of each other in one message. `theme-icon-layers.worker.js` is
+the entry, and `theme-icon-atlas-fill.js` the page's half: it starts the worker, hands it the
+icons with their URLs made absolute, and passes on what lands. `LevelNodeManager.
+_backfillCoreAtlas` copies each landed layer into the array and marks it for upload, once a
+message.
+
+The page's own way stays (`_coreAtlasPageBlit`, the same code as before) for whatever the
+worker does not deliver: an icon it refuses (an SVG, which no bitmap is made from; a file a
+worker cannot fetch; a worker with no canvas), every icon where no worker can be started, and
+the rest of them if the worker fails or says nothing for eight seconds. Each icon is told of
+exactly once, as pixels or as the page's to make. The worker is ended when the last icon is
+told of, or when the map is let go.
+
+**The same bytes.** Checked in the game (`ody-step24x`: this part's build with a check, on
+when the URL asks, that makes every layer again by the page's own way once the worker's have
+landed and compares them; runs `l68-check-1` and `-2`, a first launch and a launch after it):
+60 icons, all 60 made by the worker, none left as dark glass, and no byte of any layer
+differs.
+
+**Measured** (`queue-b1-a32.sh l68 22b 24a 4 10`: the tenth part's build and this one, in
+turn; four first launches each, every one on a new profile, then ten launches each on a used
+one; the whole machine; every launch kept the focus and no console line was flagged). Medians,
+with the ranges:
+
+| ms | Before (`22b`) | With the worker (`24a`) |
+|---|---|---|
+| A launch after the first (10 each): the map's init | 759 (739-773) | 726 (710-742) |
+| ... the first compiles | 293 (287-304) | 275 (266-282) |
+| ... the world step | 96 (94-98) | 93 (92-95) |
+| ... the creates | 72 (68-102) | 72 (70-101) |
+| ... the warm-up render | 47 | 47 |
+| ... the wait for the cover's minimum | 0 (0-0) | 10 (0-25) |
+| ... the map active, after the click | 845 (832-926) | 812 (796-837) |
+| ... the board visible, after the click | 1,621 (1,602-1,635) | 1,602 (1,595-1,604) |
+| ... the longest frame of the reveal | 33.7 (31.7-38.2) | 34.6 (31.3-39.5) |
+| A first launch (4 each): the map active, after the click | 1,587 (1,571-1,606) | 1,594 (1,577-1,606) |
+
+A launch after the first has its map ready 33 ms sooner, with seven of the new build's ten
+launches ahead of every launch of the old, and nine of ten by the map active. Six of the new
+build's ten launches then waited for the cover's minimum: on this machine a launch after the
+first has reached it. A first launch is the same: there the page waits for the world's bake,
+and has the time.
+
+**Smaller machines** (`queue-b1-a41.sh l70 l68 22b 24a 0 5 "0xF 4" "0x55 4"`, and the same again
+with ten launches, `l71`: launches after the first, the game confined to some of the machine's
+processors and laid out as such a machine, the two builds in turn, fifteen each in all; every
+launch kept the focus, no console line flagged). The map active, ms:
+
+| The game confined to | Before (`22b`) | With the worker (`24a`) |
+|---|---|---|
+| 2 cores of two threads | 1,189 (1,096-1,231) | 1,170 (1,112-1,210) |
+| 4 cores | 968 (931-1,039) | 955 (890-1,014) |
+
+0.01-0.02 s by the medians, inside the spread of either build: not shown. With few processors
+the worker takes its time from the cores the page and the GPU's process are using: in the
+round of ten the world step is 20 ms shorter at two cores and 7 ms at four (the page no longer
+begins the fetches and decodes there), and the first compiles are 15 and 13 ms longer. The
+gain is the whole machine's, where the worker has a processor to itself.
+
+**The profile after** (`l69-prof-warm-24a`, under the CPU profiler). Neither
+`_backfillCoreAtlas` nor `getImageData` is sampled in the first compiles, nor the landing of
+the layers. What is left of the icons on the page's thread is their upload: the array is
+sent as dark glass at its first use and then layer by layer as the icons land, and
+`GPUQueue.writeTexture` is 14 ms in that window for everything sent in it.
+
+**The look.** The orbs' close-ups, each window showing its theme's icon (`queue-b1-a44.sh l69
+l68 22b 24a`, runs `l69-focus-*`: orbs 1, 2, 3, 7 and 12 on the used profile, the old build
+once and the new build twice, then orbs 2 and 7 on the WebGL2 backend and on the lowest tier;
+no console line flagged). Looked at side by side (orbs 2, 7 and 12 on WebGPU; 2 and 7 on
+WebGL2 and on the lowest tier), every window and every card shows the same icon. Pixel by
+pixel the frames differ by what moves in them: the new build differs from itself between its
+two runs by 0.9-5.2 levels of 255, and from the old build by 1.0-10.3 (the largest in chapter
+1, over its lava).
+
+**What it costs.** One more worker for the length of the map's start, and 1.2 KB more in the
+build. The layers' buffers are handed over, not copied, and let go once they are in the array.
+
+**Against the bars.** A launch after the first is 0.80-0.84 s on this machine, under the
+proposed 1.0 s and at the cover's minimum; a first launch is as it was (1.58-1.61 s in this
+round). The bars are the owner's to set.
+
+**Left.** The icons' files are 512 px and each is drawn down to the layer's 256: files at the
+layer's size, made at build time as the AVIF twins are, would quarter the decoding, which is
+what a machine with few processors pays for whichever thread does it. The array is sent to
+the GPU twice, as dark glass and then as icons (a part of the 14 ms of `writeTexture` in the
+first compiles): a first upload that waited for the layers would send it once. The cover's
+0.8 s minimum is now what a launch after the first waits for on this machine, and is the
+owner's to weigh. Then, as before: three's building of the shaders for the first compiles
+(0.2 s), the rest of chapter 1's making, the nodes (32 ms), the path (23 ms) and the portal
+gate's warm-up.
+
+**To read it again:** `bash tools/session-1211/queue-b1-a43.sh <prefix> 23x 10
+expNoIconBlit=1` (what the icons cost at the most; `23x` and `24x` are throwaway builds, each
+made from a change that was not committed: the one line that leaves the icons out, and the
+check), `queue-b1-a32.sh <prefix> 22b 24a 4 10`, `queue-b1-a41.sh <prefix> <that round's
+prefix> 22b 24a 0 5 "0xF 4" "0x55 4"` (confined), `queue-b1-a44.sh <prefix> <that round's
+prefix> 22b 24a` (the close-ups and a profile); `prof-top.mjs <cpuprofile> --from=<ms>
+--to=<ms>` over the compiles, `prof-when.mjs <cpuprofile> _copyBufferToTexture` for the
+uploads.
+### Before step 7: the map's travel and its GPU time, read again with the window focused
+
+On 12-12, at the panel's rate on High (pixel ratio 1.25), the game's window focused: the
+40-second travel of the whole path with the map's passes timed by timestamp query
+(`?odysseyGpuProfile=1`). Tonight's build (`ody-step24b`, the eleventh part's tree) four times
+(`queue-b1-a45.sh l72 24b p-l68-24a-c1`, which also travels once without the queries; and
+round `l73`), and the audit's own commit (`96002ac88`, built again as `ody-audit`) twice, in
+turn with it (`l73-gpu-audit-1`, `l73-gpu-24b-1`, `l73-gpu-audit-2`, `l73-gpu-24b-2`). No
+console line was flagged.
+
+**Why.** §8's table is what step 7 starts from, and it was read on 12-09 with the bench's
+window unfocused. Read focused tonight, chapters 3 and 4 came out 0.2-0.3 ms above it, which
+could have been the window, the day, or something steps 1 to 6 added. The audit's build, run
+in turn, says which.
+
+GPU ms a frame, the median of each 0.04 of the path:
+
+| Path | The audit's record (12-09, unfocused) | The audit's build today: p50 of two runs | worst p95 | Tonight's build: p50 of four runs | worst p95 |
+|---:|---:|---:|---:|---:|---:|
+| 0.00 | 0.52 | 0.59 | 0.72 | 0.52 | 0.66 |
+| 0.04 | 0.66 | 0.92-0.95 | 1.38 | 0.66-1.02 | 1.38 |
+| 0.08 | 0.88 | 0.59 | 1.11 | 0.59-0.92 | 1.44 |
+| 0.12 | 1.54 | 1.67-1.70 | 3.21 | 1.54-1.57 | 3.15 |
+| 0.16 | 2.16 | 2.49 | 2.62 | 2.10-2.16 | 2.62 |
+| 0.20 | 2.62 | 2.92-2.98 | 3.34 | 2.82-2.88 | 3.34 |
+| 0.24 | 2.79 | 3.01-3.05 | 3.47 | 2.98-3.01 | 3.41 |
+| 0.28 | 2.42 | 2.75 | 2.95 | 2.62-2.69 | 2.82 |
+| 0.32 | 2.23 | 2.23 | 3.01 | 2.16-2.20 | 3.08 |
+| 0.36 | 1.05 | 1.08-1.11 | 1.31 | 1.05-1.08 | 1.25 |
+| 0.40 | 1.05 | 1.05-1.11 | 1.44 | 1.05-1.11 | 1.25 |
+| 0.44 | 1.08 | 1.11 | 1.31 | 1.08-1.11 | 1.25 |
+| 0.48 | 1.34 | 1.41 | 1.64 | 1.34-1.38 | 1.57 |
+| 0.52 | 1.57 | 1.57 | 1.64 | 1.51-1.57 | 1.64 |
+| 0.56 | 1.47 | 1.51 | 1.64 | 1.47 | 1.64 |
+| 0.60 | 1.57 | 1.61 | 2.75 | 1.54-1.57 | 2.75 |
+| 0.64 | 2.95 | 2.95-3.01 | 3.60 | 2.88-3.01 | 3.47 |
+| 0.68 | 2.62 | 2.75 | 3.80 | 2.62-2.72 | 3.74 |
+| 0.72 | 1.53 | 1.51 | 2.10 | 1.51 | 2.16 |
+| 0.76 | 1.31 | 1.31-1.34 | 1.84 | 1.34 | 1.84 |
+| 0.80 | 0.85 | 0.85 | 0.98 | 0.85 | 0.98 |
+| 0.84 | 0.88 | 0.72-0.75 | 1.64 | 0.69-0.82 | 1.64 |
+| 0.88 | 0.98 | 1.31-1.44 | 1.70 | 1.31-1.44 | 1.77 |
+| 0.92 | 0.87 | 0.85 | 1.31 | 0.85 | 1.31 |
+
+- **Nothing was added.** The audit's build reads 2.92-3.05 ms on 0.20-0.24 of the path today
+  where its record says 2.62-2.79: the difference is the day and the window, not the code. In
+  turn, tonight's build is at or under the audit's build on every stretch but the first rows,
+  which trade places between runs (the first seconds of a travel are not the same twice):
+  0.3-0.4 ms under at 0.16, and up to 0.1 ms on 0.20-0.28 and at 0.68.
+- **Step 7's starting point**, focused: over 2.5 ms on 0.20-0.28 of the path (2.62-3.01 ms)
+  and on 0.64-0.68 (2.62-3.01 ms), the same two stretches as in §8. Half a millisecond, a
+  sixth of the frame's cost there, is what the proposed bar asks of each.
+- 0.88 reads 1.31-1.44 ms in both builds where the record says 0.98: a stretch to look at when
+  the passes are split.
+
+**The travel's frames**, in the same runs:
+
+| | fps | Gaps > 6.3 ms | > 11.4 | > 20 | Worst, ms |
+|---|---|---|---|---|---|
+| The audit's build, two travels (the queries on) | 237.9, 238.0 | 54, 56 | 13, 14 | 6, 4 | 38.3, 34.6 |
+| Tonight's build, three travels (the queries on) | 239.3, 239.2, 239.3 | 37, 38, 40 | 0, 2, 2 | 0, 0, 0 | 11.0, 15.8, 11.8 |
+| Tonight's build, without the queries (`l72-travel`) | 239.6 | 22 | 0 | 0 | 11.3 |
+
+The gaps over 20 ms that the audit's build still has in every travel are gone, and the travel
+without the queries has 0.22 % of its frames late and none over 11.4 ms: inside the bar
+proposed for the map in travel (under 0.5 % late, no gap over 20 ms). It is one travel, the
+first read focused, and not yet a claim about every travel.
+
+**Split by pass** (`l74-gpu-passes-1` and `-2`: the same travel twice more, with a copy of the
+probe, `ody-feel26.mjs`, that keeps every pass's time for each second of the travel; read with
+`node tools/session-1211/gpu-passes.mjs runs/l74-gpu-passes-1 runs/l74-gpu-passes-2`; no console
+line flagged). GPU ms a frame:
+
+| Path | The frame | The scene pass | The output pass | The bloom chain | Draws | Triangles |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0.00 | 0.52 | 0.42 | 0.06 | 0.04 | 53 | 283,907 |
+| 0.04 | 0.66 | 0.74 | 0.06 | 0.04 | 60 | 691,763 |
+| 0.08 | 0.59 | 0.70 | 0.06 | 0.04 | 40 | 833,146 |
+| 0.12 | 1.54 | 1.40 | 0.06 | 0.04 | 78 | 1,340,723 |
+| 0.16 | 2.16 | 2.03 | 0.06 | 0.05 | 106 | 1,840,761 |
+| 0.20 | 2.85 | 2.76 | 0.06 | 0.04 | 107 | 1,849,554 |
+| 0.24 | 3.01 | 2.88 | 0.07 | 0.04 | 105 | 1,867,039 |
+| 0.28 | 2.65 | 2.59 | 0.06 | 0.04 | 95 | 1,831,925 |
+| 0.32 | 2.06 | 2.01 | 0.06 | 0.04 | 89 | 1,804,382 |
+| 0.36 | 1.05 | 0.98 | 0.06 | 0.04 | 79 | 1,808,146 |
+| 0.40 | 1.08 | 0.98 | 0.06 | 0.04 | 65 | 1,623,381 |
+| 0.44 | 1.08 | 0.98 | 0.06 | 0.04 | 56 | 1,337,182 |
+| 0.48 | 1.34 | 1.25 | 0.06 | 0.04 | 52 | 1,271,057 |
+| 0.52 | 1.51 | 1.44 | 0.06 | 0.04 | 46 | 1,173,369 |
+| 0.56 | 1.44 | 1.34 | 0.06 | 0.04 | 44 | 982,133 |
+| 0.60 | 1.54 | 1.44 | 0.06 | 0.04 | 41 | 916,619 |
+| 0.64 | 2.92 | 2.79 | 0.07 | 0.05 | 41 | 896,969 |
+| 0.68 | 2.69 | 2.54 | 0.07 | 0.05 | 34 | 841,031 |
+| 0.72 | 1.61 | 1.40 | 0.06 | 0.04 | 30 | 295,539 |
+| 0.76 | 1.31 | 1.19 | 0.07 | 0.04 | 34 | 293,078 |
+| 0.80 | 0.85 | 0.72 | 0.07 | 0.04 | 34 | 267,879 |
+| 0.84 | 0.75 | 0.64 | 0.07 | 0.05 | 41 | 283,929 |
+| 0.88 | 1.34 | 1.21 | 0.07 | 0.04 | 31 | 216,395 |
+| 0.92 | 0.98 | 0.74 | 0.10 | 0.05 | 24 | 177,029 |
+
+The scene pass is the whole of it: 2.76-2.88 ms of the frame's 2.85-3.01 in chapters 3 and 4,
+and 2.54-2.79 of 2.69-2.92 at the seam of chapters 5 and 6. The output pass is 0.06-0.10 ms and
+the bloom chain 0.04-0.05 ms on the whole path. (The GPU's clock ticks every 0.066 ms here,
+and each pass of the bloom chain was read in fewer than one frame in ten: a pass shorter than a
+tick reads zero in most frames. A short pass is priced here as its reading times the share of
+frames it was read in. The frame is the median second of a stretch and a pass the mean of its
+seconds, so the first rows, where the travel gathers speed, do not add up.) So the split by
+pass that step 7 begins with is made, and it points inside the scene: there is nothing to win
+in the post chain, and the next cut is by object, what is drawn on those two stretches and
+what a frame costs with each left out, which no pass boundary shows.
+
+**By object** (`l78-price-0.24` and `l78-price-0.65`: a third copy of the probe,
+`ody-feel27.mjs`, made by `make-feel27.mjs`, with a `price` phase. The map stands at a position
+of the path with the travelling camera, held there, and the frame's GPU time is read over a
+second with one object of the scene left out and over the next second with it back: every
+child of the scene, then every child of the world's group. An object that costs 0.1 ms or more
+is read twice again and priced at the median of its three pairs. An object is left out by its
+layers, since the game writes `visible` on the world and on the forest's chunks every frame.
+Read with `node tools/session-1211/price-table.mjs runs/<run> --kinds=1`; no console line
+flagged.) What a frame costs less without the object, ms, with the range of three readings:
+
+| | At 0.24 of the path (chapters 3 and 4; the frame 3.1-3.2 ms) | At 0.65 (the seam of chapters 5 and 6; 3.1 ms) |
+|---|---|---|
+| The world of chapters 2 to 5, whole | 3.21 (3.01-3.28) | 2.42 (2.36-2.42) |
+| ... the forest's near chunks | 1.18, the sum of 36 | none drawn |
+| ... the forest's middle chunks | 0.52, the sum of 20 | none drawn |
+| ... the forest's far chunks | 0.20, the sum of 4 | not steady: 0.46 (0.46-0.52) for one chunk here, 0.07 in most later readings (below) |
+| ... the clouds (240 and 396 triangles) | 0.26 | 0.66 (0.66-0.72) |
+| ... the ground (373,000 triangles) | 0.20 (0.13-0.26) | 0.65 (0.52-0.72) |
+| ... the sea's water | 0.00 | 0.59 (0.59-0.65) |
+| ... the sky | 0.13 (0.07-0.20) | 0.26 |
+| The round Earth below the climb | not drawn | 0.39 (0.39-0.46) |
+| Every other object (the orbs' path, the animals, the lakes, the boulders, the fish, the motes) | under 0.1 each | under 0.1 each |
+
+- **Chapters 3 and 4 are the forest**: 1.9 ms of the frame's 3.1-3.2 by the sum of its chunks,
+  1.2 of it the near chunks (574,000 triangles in 15 draws). The ground under it is 0.2 ms.
+- **The seam is five layers that each fill the screen**: the clouds, the ground seen from
+  above, the sea, the Earth and the sky, 0.3 to 0.7 ms each, 2.5 ms together. (This list first
+  named a sixth, one far chunk of the forest at 0.46 ms for 13,628 triangles. That price did
+  not repeat, and is withdrawn: "Pixels or triangles" below.)
+- A price is not a share. What stands behind an object is drawn when it is left out, so the
+  prices need not add up to the frame: at 0.24 the world's children come to 2.6 of its 3.2 ms,
+  at 0.65 to a little more than its 2.4. One reading of a second moves by a tick of the GPU's
+  clock (0.066 ms) at 0.24 and by up to 0.4 ms at the seam, which is why the costly objects
+  were read three times. A single chunk's price (0.03 ms on average) is under that, and only
+  the chunks' sum is quoted.
+- The map at rest creeps along the path, 0.12 of it in two minutes: a first attempt (`l76`)
+  drifted out of the stretch it was pricing, so the probe holds the camera.
+
+**Pixels or triangles** (`l79-kinds`: a fourth copy of the probe, `ody-feel28.mjs`, made by
+`make-feel28.mjs`, with a `kinds` phase. The map stands as for the price list. Every object of
+one name is left out together, three hidden-and-shown pairs a kind, and the whole list is read
+at three pixel ratios in the one launch: the game's own 1.25 on High, 0.884, which is half the
+pixels, and 0.625, a quarter. The canvas was read before and after each list: the game did not
+put the ratio back. Read with `node tools/session-1211/kinds-table.mjs runs/<run>`; no console
+line flagged.) What a frame costs less without the kind, ms, the median of three pairs; the
+last column splits the price at 1.25 from the first and the last ratio:
+
+| | At 1.25 (2,117 × 1,287) | Half the pixels | A quarter | Follows the pixels / does not |
+|---|---|---|---|---|
+| **At 0.24 of the path: the whole frame** | 3.02-3.15 | 1.90 | 1.44 | 2.2 / 0.9 |
+| The forest's near chunks (575,000 triangles) | 1.25 | 0.66 | 0.46 | 1.05 / 0.20 |
+| The forest's middle chunks (479,000 triangles) | 0.66 | 0.39 | 0.33 | 0.44 / 0.22 |
+| The ground (373,000 triangles) | 0.20 | 0.13 | 0.06 | 0.18 / 0.02 |
+| The clouds | 0.20 | 0.13 | 0.13 | 0.1 / 0.1 |
+| The sky | 0.13 | 0.07 | 0.00 | all of it / none |
+| **At 0.65: the whole frame** | 3.08 | 1.77 | 1.11 | 2.6 / 0.45 |
+| The clouds | 0.59 | 0.33 | 0.26 | 0.44 / 0.15 |
+| The ground | 0.59 | 0.26 | 0.20 | 0.53 / 0.06 |
+| The sea's water | 0.59 | 0.26 | 0.13 | all of it / none |
+| The round Earth | 0.46 | 0.20 | 0.07 | all of it / none |
+| The sky | 0.26 | 0.13 | 0.07 | all of it / none |
+
+- **The map's GPU time is pixels, not triangles.** With a quarter of the pixels the frame is
+  1.44 ms in chapters 3 and 4 and 1.11 ms at the seam: 2.2 and 2.6 of its 3.1 ms follow the
+  pixel count. All that does not, the 1.86 million triangles of chapter 3's frame among it, is
+  0.9 ms.
+- **The forest pays for its leaves' pixels.** 1.05 of the near chunks' 1.25 ms and 0.44 of the
+  middle chunks' 0.66 follow the pixels; the million triangles of the two together are 0.4 ms.
+  A level of detail with fewer triangles would win little. Step 7's first question in chapters
+  3 and 4 is how many times a pixel of the forest is shaded (its leaf cards lie over each
+  other) and what one shading costs.
+- **At the seam every costly layer is paid by the pixel**, so the question there is how many
+  of the five a pixel needs: how much of the ground and the sea the cloud deck over them
+  leaves in view, and how much of the Earth and the sky the world does.
+- **The frame's GPU time is this window's.** The canvas is 2,117 × 1,287 pixels: this
+  laptop's panel at High's ratio of 1.25. A larger window pays in proportion for 2.2 to 2.6
+  of the frame's 3.1 ms, so a bar in ms (§11 proposes 2.5) has to name the window it is for.
+- **The far forest's price at the seam is withdrawn.** Here all five far chunks together read
+  -0.20 ms at 1.25 and 0.06 at the two lower ratios. A second run (`l80-kinds-far`: the far
+  forest, the ground, the sea and the clouds, seven lists at 1.25 over four minutes) reads
+  0.20, 0.06, 0.07, 0.07, 0.07, 0.13 and 0.46 for the far forest, while the other three hold
+  to 0.59-0.66 in every list. **The frame at the seam has two levels**: 3.08-3.15 ms for most
+  of those four minutes and 3.54-3.60 for a stretch of them, with the same 38 draws. A pair
+  read across a change of level is off by the difference, and the far forest's two high
+  readings are in the lists that began with the frame above its lower level (the first and
+  the last). The far forest was read across the level's changes, and what changes the level
+  is not the game: next.
+
+**The frame's levels are the graphics card's, not the game's** (`l81-stand-0.65`: a fifth
+copy of the probe, `ody-feel29.mjs`, made by `make-feel29.mjs`, with a `stand` phase. The map
+stands, held, with nothing left out, and the frame's GPU time is read every second for four
+minutes, with each pass, the draws and triangles, the camera and a count of what is visible.
+`l82-stand`: the same for 190 seconds at 0.65 and then at 0.24, with `nvidia-smi` logging the
+card's clock, power state, load, power and temperature beside it twice a second. Queues
+`queue-b1-a47.sh` and `-a48.sh`, readers `stand-table.mjs` and `stand-clock.mjs`; no console
+line flagged.)
+
+- Standing at the seam for four minutes the frame read 3.02-3.28 ms in 164 of the seconds and
+  3.34-3.60 in 76, in stretches of one second to seventy. The difference is in the scene pass
+  (3.02 and 3.42 ms). The draws (38), the triangles and what is visible are the same at both
+  levels, and the camera sways within one unit.
+- With the card's log beside it, the same standing frame read 2.62 ms for twelve seconds and
+  2.82 for the next twelve, and those are exactly the 24 seconds for which the card reported
+  its power state P0. For the rest it reported P4, and the frame read 2.95-3.21 ms, with
+  seconds of 3.28-3.60. Over those three minutes the card went from 74 to 85 °C, at 165-173 W
+  and 75-94 % load, and its clock fell from 2,475 to 2,330 MHz.
+- At 0.24, the card by then at 86 °C, the frame rose from 3.15 to 3.28-3.41 ms as the clock
+  fell from about 2,460 to about 2,350 MHz: there the frame's time follows the clock (their
+  product holds to 2 %). At the seam it does not follow the core's clock alone (the product
+  moves between 6.5 and 8.2). The memory's clock was not logged, and the seam's layers are
+  all paid by the pixel; `-a48.sh` logs it now.
+- **So a GPU time read on this machine is the frame's work times the card's state**, and the
+  card changes state by itself while the map stands at the panel's rate: the map loads it to
+  85-92 %, it heats to 85 °C in two minutes and settles lower. That is what the far forest's
+  0.46 ms was. It is most likely what the difference between the audit build's two tables is
+  (2.6-2.8 ms on 12-09, 2.9-3.05 on 12-12), which was put down to the day. And it is why only
+  pairs read one after the other can be compared. A reading meant for the bar should have
+  the card's log beside it and name the state it was read in: the same frame is 2.62 ms in
+  one state and 3.15 in another with nothing changed in the game, and the bar proposed in §11
+  is 2.5.
+
+**To read it again:** `bash tools/session-1211/queue-b1-a45.sh <prefix> <build> <profile>`,
+then from the bench folder `node tools/ody-path2.mjs --warm=runs/<a travel> --gpu=runs/<gpu
+run> --gpu2=runs/<gpu run>` (it wants a `--warm` run: any travel will do) and `node
+tools/ody-digest.mjs runs/<run>` for the frames. By pass: the same travel with
+`PROBE=ody-feel26.mjs` before `bash tools/queue-b1.sh <build> <profile> <run> --gpu=1 …`, then
+`gpu-passes.mjs`. By object: `PROBE=ody-feel27.mjs`, `--gpu=1 --phases=start,price
+--priceAt=<position>`, one position a launch (a list takes five minutes), then
+`price-table.mjs`. Pixels or triangles: `bash tools/session-1211/queue-b1-a46.sh <run> <build>
+<profile> 0.24,0.65` (seven minutes for the two positions; `--kinds=<names>` and
+`--kindsPr=<ratios>` after them choose the kinds and the ratios, and one ratio given several
+times is a course over time), then `kinds-table.mjs`. The standing frame with the card's log:
+`bash tools/session-1211/queue-b1-a48.sh <run> <build> <profile> 0.65,0.24 190`, then
+`stand-table.mjs runs/<run>` and `stand-clock.mjs runs/<run> runs/<run>-gpu-clock.csv`. The
+audit's build: `git checkout --detach 96002ac88`, the usual build to `builds/ody-audit`, and
+one launch to settle a new profile before its travels.
 
 ### Step 4's leftover, read again: what the two seconds after the cover are made of
 
