@@ -3,7 +3,7 @@
     blender --background --factory-startup --python scripts/blender/waves_sea_life_assets.py -- \
         [--out src/themes/waves/assets/sea-life.glb] [--only bottlenose,spinner] [--review <dir>] [--no-pack]
 
-Seven animals, each drawn from numbers as one signed distance field of smooth masses and fins
+Six animals, each drawn from numbers as one signed distance field of smooth masses and fins
 (scripts/blender/waves_sea_life/cast.py; the humpback, the manta and the turtle are the Ocean's
 own designs), meshed, decimated and told what each vertex is by the Ocean's builder
 (scripts/blender/ocean_creatures/build.py), and written together as one compact GLB that

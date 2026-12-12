@@ -114,21 +114,21 @@ export function stageVisit(kind, rand, at, scale = 1) {
         // dropping back past it, each on its own line up the face.
         const spinner = rand() < 0.3;
         const species = spinner ? 'spinner' : 'bottlenose';
-        const n = count(1, spinner ? 4.4 : 3.4);
+        const n = Math.min(4, count(1, spinner ? 4.4 : 3.4));
         const back = rand() < 0.3;
         const life = range(14, 18);
-        const row = range(0.16, 0.3);
+        const row = range(0.18, 0.239);
         for (let i = 0; i < n; i += 1) {
             // One in the pod may be a calf, tight beside the animal ahead of it.
             const calf = i > 0 && i === n - 1 && rand() < 0.45;
-            const lag = i * range(1.1, 2.0);
+            const lag = i * range(0.44, 0.65);
             const from = -2.2 - lag;
-            const to = 5.4 - lag;
+            const to = 6.72 - lag;
             acts.push(makeRide({
                 kind: species,
-                at: at + i * range(0.2, 0.7),
+                at: at + i * range(0.95, 1.45),
                 life,
-                row: row + (i % 2 ? 0.07 : -0.03) * i + (calf ? 0.03 : 0),
+                row: row + [0, 0.071, -0.068, 0.13][i] + (calf ? 0.012 : 0),
                 rowAmp: range(0.012, 0.035),
                 rowRate: range(0.25, 0.45),
                 d0: back ? to : from,
@@ -136,6 +136,7 @@ export function stageVisit(kind, rand, at, scale = 1) {
                 depth: range(0.5, 0.95) + (calf ? 0.1 : 0),
                 depthAmp: range(0.08, 0.2),
                 fade: false,
+                glide: 0.68,
                 seed: rand() * TAU,
                 variant: rand(),
                 metres: calf ? 1.3 : undefined,
@@ -148,33 +149,25 @@ export function stageVisit(kind, rand, at, scale = 1) {
         // Dolphins rolling through the trough in front of the wave, out to sea or in from it.
         const spinner = rand() < 0.4;
         const species = spinner ? 'spinner' : 'bottlenose';
-        const n = count(2, spinner ? 5.4 : 4.4);
-        // The rider sees a wedge of the trough: from the foot of the wave out to the left, wider
-        // the further off. A pod goes away down it, comes in up it, or crosses it side-on.
-        const way = rand();
-        let life = range(13, 16);
-        let speed = range(1.1, 1.35);
-        let x = range(-3.2, -1.4);
-        let z = range(-8, -6.2);
-        let [hx, hz] = unit(range(-0.45, -0.25), -1);
-        if (way < 0.28) {
-            x = range(-9.5, -7);
-            z = range(-26, -22);
-            [hx, hz] = unit(range(0.28, 0.42), 1);
-        } else if (way < 0.56) {
-            x = range(-1.6, -0.8);
-            z = range(-17, -12);
-            [hx, hz] = unit(-1, range(-0.3, -0.05));
-            speed = range(1.25, 1.5);
-            life = range(8.5, 10);
-        }
+        const n = Math.min(5, count(2, spinner ? 5.4 : 4.4));
+        // Aim the middle of the pass into open water and cross the line
+        // of sight on a diagonal so the dorsal fins stay separated.
+        const side = rand() < 0.48 ? -1 : 1;
+        const life = range(10.8, 13.2);
+        const speed = range(1.05, 1.32);
+        const [hx, hz] = unit(side, range(-0.88, 0.24));
+        const midZ = range(-19, -12);
+        const x = midZ * range(0.23, 0.32) - hx * speed * life * 0.47;
+        const z = midZ - hz * speed * life * 0.47;
         const period = range(3.8, 4.8);
+        const phase = rand() * TAU;
         const fast = rand() < 0.3;
         for (let i = 0; i < n; i += 1) {
             const calf = i > 0 && i === n - 1 && rand() < 0.4;
             // Abreast and a little behind one another, never nose to tail.
-            const across = (i - (n - 1) / 2) * range(1.1, 1.7);
-            const behind = Math.abs(i - (n - 1) / 2) * range(0.5, 1.2) + rand() * 0.4;
+            const rank = i - (n - 1) / 2;
+            const across = ((i % 2) - 0.5) * range(1.4, 2.4);
+            const behind = rank * 2.65 + range(-0.22, 0.22);
             acts.push(makePorpoise({
                 kind: species,
                 at: at + rand() * 0.5,
@@ -187,7 +180,7 @@ export function stageVisit(kind, rand, at, scale = 1) {
                 period: period * range(0.94, 1.06),
                 rise: (fast ? range(0.62, 0.8) : range(0.34, 0.46)) * (calf ? 0.7 : 1),
                 turn: range(-0.012, 0.012),
-                seed: rand() * TAU,
+                seed: (phase + i * 1.94 + range(-0.23, 0.23)) % TAU,
                 variant: rand(),
                 metres: calf ? 1.3 : undefined,
             }));
@@ -195,13 +188,13 @@ export function stageVisit(kind, rand, at, scale = 1) {
         break;
     }
     case 'farPod': {
-        // A pod far out, crossing the sun's road in low clean leaps; one of them spins.
+        // A pod of spinners crossing the reflection in low rolls.
         const n = count(4, 7.4);
         const leftward = rand() < 0.5;
-        const z = range(-85, -42);
+        const z = range(-57, -35);
         // (The eye of the barrel shows the sea from about 0.6 of the distance out to the left to
         // just right of the line: the pod crosses that.)
-        const x = leftward ? range(-3, 3) : z * range(0.56, 0.64);
+        const x = leftward ? z * range(0.04, 0.08) : z * range(0.51, 0.56);
         const [hx, hz] = unit(leftward ? -1 : 1, range(-0.12, 0.2));
         const speed = range(1.9, 2.5);
         const life = range(17, 21);
@@ -233,7 +226,7 @@ export function stageVisit(kind, rand, at, scale = 1) {
         else if (u < 0.62) style = 'flip';
         else if (u < 0.8) style = 'side';
         const d = range(8, 15);
-        const x = range(-5.5, -1.5);
+        const x = -d * range(0.098, 0.175);
         const rise = spinner ? range(1.5, 2.2) : range(1.3, 2.1);
         const vy = Math.sqrt(2 * 0.46 * rise);
         acts.push(makeLeap({
@@ -241,7 +234,7 @@ export function stageVisit(kind, rand, at, scale = 1) {
             at: at + LEAP_LEAD,
             row: troughRow(x, d),
             d,
-            vx: range(-1.0, -0.45),
+            vx: -d * range(0.048, 0.064),
             vy,
             vz: range(-0.5, 0.35),
             style,
@@ -257,14 +250,15 @@ export function stageVisit(kind, rand, at, scale = 1) {
             kind: 'turtle',
             at,
             life: range(17, 21),
-            row: range(0.17, 0.3),
+            row: range(0.16, 0.224),
             rowAmp: 0.025,
             rowRate: 0.3,
-            d0: range(5, 6.5),
+            d0: range(5.8, 6.65),
             d1: range(-3.5, -2.5),
             depth: range(0.55, 0.8),
             depthAmp: 0.1,
             fade: false,
+            glide: 0.68,
             seed: rand() * TAU,
             variant: rand(),
             lean: 0.2,
@@ -281,14 +275,15 @@ export function stageVisit(kind, rand, at, scale = 1) {
             kind: 'manta',
             at,
             life: range(20, 24),
-            row: range(0.2, 0.3),
-            rowAmp: 0.03,
+            row: range(0.17, 0.211),
+            rowAmp: 0.023,
             rowRate: 0.22,
-            d0: range(5.6, 6.8),
+            d0: range(6.36, 6.9),
             d1: range(-4.2, -3.2),
-            depth: range(0.95, 1.25),
+            depth: range(0.78, 1.02),
             depthAmp: 0.12,
             fade: false,
+            glide: 0.68,
             seed: rand() * TAU,
             variant: rand(),
             metres: range(2.1, 2.5),
@@ -301,8 +296,10 @@ export function stageVisit(kind, rand, at, scale = 1) {
     case 'whaleFluke':
     case 'whaleBreach': {
         // A humpback far out on the sea: a blow, its flukes as it sounds, or the whole animal.
-        const z = range(-170, -95);
-        const x = z * range(0.12, 0.44);
+        const z = range(-102, -91);
+        // Leave the reflection path open. Stage the animal against a darker
+        // patch of sea on either side instead of losing the flukes in the sun.
+        const x = z * (rand() < 0.5 ? range(0.142, 0.19) : range(0.36, 0.42));
         const [hx, hz] = unit(rand() < 0.5 ? -1 : 1, range(-0.5, 0.5));
         acts.push(makeWhale({
             at: at + 1,
@@ -321,21 +318,22 @@ export function stageVisit(kind, rand, at, scale = 1) {
         // Shearwaters across the opening, in a loose line.
         const n = count(2, 5.4);
         const leftward = rand() < 0.5;
-        const z = range(-80, -34);
-        const y = range(3.5, 8.5);
-        const x = leftward ? range(4, 9) : z * range(0.7, 0.76);
+        const z = range(-45, -35);
+        const y = range(5.3, 7.8);
+        const x = leftward ? range(1, 4) : z * range(0.62, 0.67);
         const [hx, hz] = unit(leftward ? -1 : 1, range(-0.12, 0.16));
-        const speed = range(2.6, 3.4);
+        const speed = range(2.25, 2.72);
         for (let i = 0; i < n; i += 1) {
             acts.push(makeSoar({
                 at: at + i * range(0.5, 1.2),
                 life: range(21, 25),
-                x: x - hx * i * range(3, 6),
+                x: x - hx * i * range(1.3, 1.9),
                 y: y + range(-1.5, 1.5),
                 z: z - hz * i * range(3, 6) + range(-4, 4),
                 hx,
                 hz,
                 speed,
+                metres: range(1.05, 1.25),
                 swoop: range(1.1, 2.4),
                 swoopRate: range(0.36, 0.5),
                 sway: range(2, 5),

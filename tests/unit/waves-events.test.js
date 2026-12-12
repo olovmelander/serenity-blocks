@@ -16,11 +16,13 @@ import {
     HARD_DROP_REST, HEAVE_FALL, HEAVE_RISE, REST_RIG, WavesWorld, fovForAspect,
 } from '../../src/themes/waves/waves-world.js';
 import { fallbackLayout } from '../../src/themes/waves/waves-composition.js';
+import { exposedWater } from '../../src/themes/waves/waves-wake-lace.js';
+import { mulberry32 } from '../../src/themes/waves/waves-core.js';
 import {
-    SEA_KEYS, SEA_SECONDS, SEA_STATES, seaAt,
+    HOURS, SEA_KEYS, SEA_SECONDS, SEA_STATES, seaAt,
 } from '../../src/themes/waves/waves-hours.js';
 import { parseSeaLife } from '../../src/themes/waves/waves-cast.js';
-import { emptyPose, makeLeap, makePorpoise } from '../../src/themes/waves/waves-acts.js';
+import { actPose, emptyPose, makeLeap, makePorpoise } from '../../src/themes/waves/waves-acts.js';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -95,6 +97,102 @@ function puffsFrom(world, from) {
 const actsOf = (world, type, kind = null) => world.pod.acts.filter((act) => act.type === type && (!kind || act.kind === kind));
 
 describe('waves events: each its own form', () => {
+    it('places a compact wake beside a tall portrait well, below the sky', () => {
+        const { world, camera } = makeWorld('Minimal');
+        const aspect = 390 / 844;
+        const layout = {
+            cards: [{ x0: 0.09, x1: 0.91, y0: 0.08, y1: 0.86 }],
+            hud: { x0: 0.09, x1: 0.91, y0: 0.87, y1: 0.93 },
+        };
+        world.setViewport(390, 844, aspect);
+        world.setLayout(layout, aspect);
+        world.seek(20);
+        frame(world, camera);
+        const area = exposedWater(world);
+        expect(area.x0).toBeGreaterThan(layout.hud.x1);
+        expect(area.x0 + area.width).toBeLessThan(1);
+        expect(area.y0).toBeGreaterThan(0.3);
+        expect(area.height).toBeLessThan(0.25);
+        world.onClear({ lines: 4 });
+        expect(world.wakeLace.ends.filter(Number.isFinite)).toHaveLength(4);
+        expect(world.wakeLace.position.array.every(Number.isFinite)).toBe(true);
+    });
+
+    it('separates the clear motifs, including the gold crossing on a back-to-back', () => {
+        const { world } = makeWorld('Minimal');
+        const samples = new Set();
+        for (const [cue, n] of [
+            [{ lines: 1 }, 1], [{ lines: 2 }, 2], [{ lines: 3 }, 3],
+            [{ lines: 2, cascade: 3 }, 3], [{ lines: 2, twist: true }, 2],
+            [{ lines: 4 }, 4], [{ lines: 4, b2b: true }, 6], [{ lines: 4, perfect: true }, 5],
+        ]) {
+            world.resetSession();
+            world.onClear(cue);
+            const wake = world.wakeLace;
+            expect(wake.ends.filter(Number.isFinite)).toHaveLength(n);
+            const used = n * (wake.position.count / wake.ends.length) * 3;
+            const stroke = wake.position.array.slice(0, used);
+            expect(stroke.every(Number.isFinite)).toBe(true);
+            samples.add(stroke.join(','));
+        }
+        expect(samples.size).toBe(8);
+    });
+
+    it('keeps launches separated and bounded even if several twists arrive in one frame', () => {
+        const { world } = makeWorld('Minimal');
+        for (let i = 0; i < 12; i += 1) world.onClear({ lines: 2, twist: true });
+        const spins = actsOf(world, 'leap');
+        expect(spins).toHaveLength(world.pod.count);
+        for (let i = 1; i < spins.length; i += 1) {
+            expect(spins[i].t0 - spins[i - 1].t0).toBeGreaterThan(2);
+        }
+    });
+
+    it('leaves time for a turtle or ray to swim in clear view beside a measured solo panel', () => {
+        const { world, camera } = makeWorld();
+        for (const [width, height] of [[1600, 900], [1600, 1000], [1024, 768]]) {
+            const aspect = width / height;
+            const layout = fallbackLayout(width, height);
+            world.setViewport(width, height, aspect);
+            world.setLayout(layout, aspect);
+            world.seek(20);
+            frame(world, camera);
+            for (const kind of ['manta', 'turtle']) {
+                for (let seed = 1; seed <= 20; seed += 1) {
+                    world.resetSession();
+                    world.sendVisit(kind, seed);
+                    const [ride] = world.pod.acts;
+                    let visible = 0;
+                    for (let age = 3; age <= 13; age += 0.25) {
+                        const p = actPose(ride, ride.t0 + age, 0, emptyPose(), world.rideScale);
+                        const screen = new THREE.Vector3(p.x, p.y, p.z).project(camera);
+                        const x = 0.5 + screen.x / 2;
+                        const y = 0.5 - screen.y / 2;
+                        if (x > layout.hud.x1 && x < 0.95 && y > 0.1 && y < 0.9) visible += 0.25;
+                    }
+                    expect(visible, `${kind} ${seed} at ${width}x${height}`).toBeGreaterThanOrEqual(2);
+                }
+            }
+        }
+    });
+
+    it('keeps the light cycle repeatable and settles the level rays and reduced-motion shoulder', () => {
+        const { world, camera } = makeWorld('Minimal');
+        const weather = world.U.weather.value.clone();
+        world.levelUp(2);
+        run(world, camera, 1);
+        expect(world.U.daybreak.value).toBeGreaterThan(0);
+        expect(world.U.weather.value.equals(weather)).toBe(false);
+        run(world, camera, 4);
+        expect(world.U.daybreak.value).toBe(0);
+        world.seek(20);
+        frame(world, camera);
+        expect(world.U.weather.value.equals(weather)).toBe(true);
+        world.setReducedMotion(true);
+        frame(world, camera);
+        expect(Math.abs(world.U.weather.value.z)).toBe(0);
+    });
+
     it('parks the wall crests at rest and keeps a complete wake together when the pool fills', () => {
         const { world, camera } = makeWorld('Minimal');
         const wake = world.wakeLace;
@@ -293,6 +391,35 @@ describe('waves events: each its own form', () => {
         const quad = makeWorld().world;
         quad.onClear({ rows: [19, 18, 17, 16], lines: 4 });
         expect(actsOf(quad, 'whale')).toHaveLength(0);
+    });
+
+    it('keeps the perfect-clear dolphin clear of the rolling whale even at low sun', () => {
+        const { world, camera } = makeWorld();
+        const project = (act, time) => {
+            const pose = actPose(act, time);
+            return new THREE.Vector3(pose.x, pose.y, pose.z).project(camera);
+        };
+        for (let hour = 0; hour < HOURS.length; hour += 1) {
+            world.hour.pin = hour;
+            let separation = Infinity;
+            for (let seed = 1; seed <= 12; seed += 1) {
+                world.seek(20);
+                frame(world, camera);
+                world.fxRand = mulberry32(seed * 23);
+                world.pod.rand = mulberry32(seed * 29);
+                world.onClear({ lines: 4, perfect: true });
+                const [whale] = actsOf(world, 'whale');
+                const [hero, second] = actsOf(world, 'leap');
+                expect(second.t0 - hero.t0).toBeGreaterThan(2);
+                for (let t = hero.t0; t <= whale.t0 + whale.life * 0.6; t += 0.05) {
+                    const a = project(whale, t);
+                    const b = project(hero, t);
+                    separation = Math.min(separation, Math.hypot(a.x - b.x, (a.y - b.y) / camera.aspect));
+                }
+            }
+            // Screen fraction between centres while the whale is clear of the surface.
+            expect(separation * 0.5, HOURS[hour].name).toBeGreaterThan(0.06);
+        }
     });
 
     it('brings a chain\'s escort into the wall beside the rider from four clears on, not again too soon', () => {

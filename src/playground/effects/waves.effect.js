@@ -78,17 +78,23 @@ function mountBoardOverlay(withHud) {
         #waves-board-preview .preview-queue small { background:#0e262ceb; color:#f5e3c3;
             padding:0.44em 0.55em; border-radius:3px; }
         #waves-board-preview .preview-piece { display:grid; grid-template-columns:repeat(3, 1em);
-            grid-template-rows:repeat(2, 1em); background:#102b32; padding:0.4em 0.7em; border-radius:4px;
+            grid-template-rows:repeat(2, 1em); background:linear-gradient(150deg,#143942f7,#081924f7);
+            padding:0.4em 0.7em; border-radius:4px;
             font-size:calc(var(--queue) * 0.32); border:1px solid #47746e; }
         #waves-board-preview #single-player-game-canvas { position:absolute; bottom:0; left:0; right:0;
-            height:calc(2 * var(--well)); box-sizing:border-box; overflow:hidden; border:2px solid #70a99d;
-            border-top:0; border-radius:0 0 9px 9px; background:linear-gradient(#081c2cbb,#081924e8);
+            height:calc(2 * var(--well)); box-sizing:border-box; overflow:hidden; border:2px solid #82c7b6;
+            border-top:0; border-radius:0 0 9px 9px; background:linear-gradient(#081c2cc9,#081924e8 26%,#071721ed);
             box-shadow:0 8px 25px #08252e38; }
         #waves-board-preview .cell { position:absolute; width:10%; height:5%; }
         #waves-board-preview .single-player-stats-bar { position:absolute; box-sizing:border-box;
             left:calc(50% + var(--well) / 2 + var(--gap)); top:calc(50% - var(--well) + var(--queue) / 2 + 4px);
-            width:clamp(115px, 15vw, 235px); background:linear-gradient(150deg,#132f34f2,#081a24f5 74%);
-            border:1px solid #84c0b665; border-radius:12px; }
+            width:clamp(115px, 15vw, 235px); background:
+                linear-gradient(90deg, #edb374, #ffe2af 26%, #6bd8cc 76%, transparent)
+                    top center / calc(100% - 28px) 1px no-repeat,
+                radial-gradient(ellipse 85% 44% at 108% 107%, #26787852 51%, #83e7cc45 52%, transparent 54%),
+                radial-gradient(ellipse 110% 45% at 95% 110%, #3bada822 64%, transparent 65%),
+                linear-gradient(148deg, #143c41f7, #09242df5 46%, #071b29f5);
+            border:1px solid #86cdc181; border-radius:12px; }
         #waves-board-preview .stat { display:grid; gap:5px; padding:clamp(10px,1.2vw,20px);
             border-bottom:1px solid #b2d1c91c; }
         #waves-board-preview .stat:last-child { border-bottom:0; }

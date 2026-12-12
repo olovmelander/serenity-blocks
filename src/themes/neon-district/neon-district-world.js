@@ -79,6 +79,8 @@ import {
 import { GLOW_TEXELS, TEXT_WIDTH, buildLayout } from './neon-district-layout.js';
 import { tierFor } from './neon-district-quality.js';
 import { createFacades } from './neon-district-facades.js';
+import { createRibbons } from './neon-district-ribbons.js';
+import { createMarquees } from './neon-district-marquees.js';
 import { createSky } from './neon-district-sky.js';
 import { createStreet } from './neon-district-street.js';
 import {
@@ -107,7 +109,7 @@ import {
     planDragonFlight,
 } from './neon-district-dragon.js';
 import {
-    boardFor, boardPoint, cardUnion, fallbackLayout,
+    boardFor, boardPoint, cardUnion, fallbackLayout, layoutsDiffer,
 } from './neon-district-composition.js';
 import { applyCameraBreath, breathFill } from '../shared/camera-breath.js';
 import { GameplaySurge, Swell } from '../shared/gameplay-surge.js';
@@ -164,7 +166,7 @@ const COUNTER_FIT = 0.82;
 /** How bright a dragon may burn once quads and crowns have fed it in flight. */
 const DRAGON_STRENGTH_CAP = 1.7;
 /** The least share of the frame's width a free zone beside the cards must have to be a lane. */
-const LANE_SHARE = 0.22;
+const LANE_SHARE = 0.17;
 /** Seconds between the sprays of sparks a dragon throws up while it skims the street. */
 const SPRAY_STEP = 1 / 30;
 
@@ -291,7 +293,7 @@ function mixInto(rgb, target, k) {
 const PARTS = [
     'sky', 'mega', 'facades', 'street', 'shopfronts', 'shops', 'signs', 'marks', 'screens', 'prints', 'lamps', 'cables', 'lanterns',
     'halos', 'cones', 'beacons', 'traffic', 'flyby', 'sparks', 'strike', 'fireworks', 'counter', 'dragon', 'steam', 'rain',
-    'gyre', 'beams',
+    'gyre', 'beams', 'marquees', 'ribbons',
 ];
 
 /** Seconds the shopfronts and screens take to power up once their atlas has arrived. */
@@ -437,7 +439,7 @@ export class NeonDistrictWorld {
     }
 
     /** Everything the choreography remembers. */
-    resetState(time) {
+    resetState(time, keepDeal = false) {
         this.time = time;
         this.scroll = (time * CRUISE_SPEED) % SCROLL_REBASE;
         this.combo = 0;
@@ -477,10 +479,13 @@ export class NeonDistrictWorld {
         this.flights = new Array(DRAGON_SLOTS).fill(null);
         this.turns = 0;
         this.volleys = 0;
-        this.dragonCalls = 0;
-        this.dragonBag = [];
-        this.dragonDeals = 0;
-        this.lastRecipe = -1;
+        if (!keepDeal) {
+            this.dragonCalls = 0;
+            this.dragonBag = [];
+            this.dragonDeals = 0;
+            this.lastRecipe = -1;
+            this.previousFlight = null;
+        }
         this.surge.reset();
         this.play.punch = 0;
         this.play.level = 0;
@@ -498,6 +503,7 @@ export class NeonDistrictWorld {
         this.crown.reset();
         this.sparks?.reset();
         this.beams?.reset();
+        this.parts.ribbons?.reset();
         this.dragon?.reset();
         this.strike?.reset();
         this.gyre?.reset();
@@ -565,6 +571,7 @@ export class NeonDistrictWorld {
             people: this.people,
         }));
         this.addPart('signs', createSigns(u, plan.signs, glyphs));
+        this.addPart('marquees', createMarquees(u, plan.marquees));
         this.addPart('marks', createMarks(u, plan.marks, {
             glyphTex: glyphs, textTex: lines, textRows: plan.texts.length, logos,
         }));
@@ -610,6 +617,7 @@ export class NeonDistrictWorld {
         this.addPart('gyre', this.gyre, { reflected: false });
         this.beams = createRowBeams(u);
         this.addPart('beams', this.beams, { reflected: false });
+        this.addPart('ribbons', createRibbons(u), { reflected: false });
 
         this.applyPalette(1);
         this.scene.add(this.root);
@@ -743,12 +751,14 @@ export class NeonDistrictWorld {
      */
     setLayout(rects, aspect) {
         if (Number.isFinite(aspect) && aspect > 0) this.aspect = aspect;
+        if (!rects || layoutsDiffer(this.layout, rects)) this.parts.ribbons?.reset();
         this.layoutLive = Boolean(rects);
         this.layout = rects || fallbackLayout(this.aspect * 1000, 1000);
     }
 
     setReducedMotion(reduced) {
         this.reducedMotion = reduced === true;
+        if (this.reducedMotion) this.parts.ribbons?.reset();
     }
 
     /** Jump the clock (captures): drops every event in flight; the district shows the clock's palette. */
@@ -765,7 +775,8 @@ export class NeonDistrictWorld {
         const {
             time, scroll, rainClock, trafficClock, chasePhase,
         } = this;
-        this.resetState(time);
+        // A restart is not a seek. Keep dealing from this session’s bag.
+        this.resetState(time, true);
         // The rain, the traffic and the kerb lights carry on where they were.
         this.scroll = scroll;
         this.rainClock = rainClock;
@@ -1038,6 +1049,14 @@ export class NeonDistrictWorld {
         this.surge.clear(sc, birth);
         this.counts.clears += 1;
 
+        // The two flanks echo the clear, leaving the playfield and readouts alone.
+        let motif = ['single', 'double', 'triple', 'gate'][n - 1];
+        if (twist) motif = 'twist';
+        if (deeper) motif = 'cascade';
+        if (perfect) motif = 'crown';
+        this.trace(motif, birth, rgb);
+        if (b2b) this.trace('link', birth + 0.18, GOLD);
+
         // The cleared rows fire out of the board.
         const board = boardFor(this.layout, player);
         const card = cardUnion(this.layout);
@@ -1084,6 +1103,7 @@ export class NeonDistrictWorld {
         const { u: uniforms } = this;
         if (!uniforms) return;
         const t = this.time;
+        this.trace('crown', t, WHITE_GOLD);
         this.crown.hit(1, t);
         this.celebrate(t + 0.4, 5, [WHITE_GOLD, GOLD, WHITE_GOLD]);
         this.overdrive = Math.min(OVERDRIVE_CAP, Math.max(this.overdrive, 1) + 0.45);
@@ -1115,6 +1135,11 @@ export class NeonDistrictWorld {
         this.counts.perfects += 1;
     }
 
+    trace(kind, time, rgb) {
+        if (this.reducedMotion) return;
+        this.parts.ribbons?.fire(kind, time, this.freeZones(), this.aspect, rgb, flashScale());
+    }
+
     /** A twist that cleared nothing: the signs tear for a moment and the kerb lights race. */
     onSpin() {
         if (!this.u) return;
@@ -1122,6 +1147,7 @@ export class NeonDistrictWorld {
         this.glitch = Math.max(this.glitch, 0.4);
         this.spinHits.hit(0.7, t);
         this.kickHits.hit(0.1, t);
+        this.trace('spin', t, this._palette.a);
         this.turnOver(t, 0.62);
         this.refreshHits(t);
         this.counts.spins += 1;
@@ -1143,23 +1169,23 @@ export class NeonDistrictWorld {
      * them, on a frame with no room beside).
      */
     celebrate(at, count, colours) {
-        if (!this.fireworks) return;
+        if (!this.fireworks || this.reducedMotion) return;
         const stage = this.dragonStage();
         const left = dragonLane(stage, -1, 0.8);
         const right = dragonLane(stage, 1, 0.8);
         const over = left || right ? null : dragonLane(stage, 0, 0.8);
         this.volleys += 1;
         const rand = mulberry32(0xf00d + this.volleys * 977);
-        // Mostly in the roomier lane; every third in the other, if there is one.
+        // Alternate sides so the flares do not pile up over the first dragon.
         let wide = left || right;
         if (left && right && right.far - right.near > left.far - left.near) wide = right;
         const narrow = wide === left ? right : left;
         for (let i = 0; i < count; i++) {
-            const lane = (i % 3 === 2 && narrow ? narrow : wide) || over;
+            const lane = (i % 2 && narrow ? narrow : wide) || over;
             if (!lane) return;
             const depth = lane.near + 1.5 + rand() * Math.max(1, Math.min(7, lane.far - lane.near - 5));
             const point = lane.point(depth, 0.3 + rand() * 0.4, lane.side === 0 ? 0.5 : 0.6 + rand() * 0.3);
-            const radius = Math.max(1.8, Math.min(5.2, lane.room(depth) * 0.75));
+            const radius = Math.max(1.35, Math.min(4.1, lane.room(depth) * 0.57));
             this.fireworks.fire(
                 point.x,
                 point.y,
@@ -1167,7 +1193,7 @@ export class NeonDistrictWorld {
                 at + FIREWORK_RISE + i * 0.26 + rand() * 0.1,
                 colours[i % colours.length],
                 radius,
-                flashScale(),
+                flashScale() * (count >= 5 ? 0.58 : 0.85),
             );
         }
     }
@@ -1190,8 +1216,15 @@ export class NeonDistrictWorld {
             } else if (follow && this.dragonNext === Infinity) this.dragonNext = lead.at + lead.plan.duration;
             return;
         }
-        const first = this.launchDragon(0, at, { light: 1, scheme: crown ? DRAGON_SCHEME_MOON : undefined });
-        if (first && crown) {
+        // A longer second flight can outlast the first. Keep its tail in the sky.
+        const partner = this.flights[1];
+        const first = this.launchDragon(0, at, {
+            light: 1,
+            scheme: crown ? DRAGON_SCHEME_MOON : undefined,
+            paired: crown || Boolean(partner),
+            mirror: partner ? -partner.plan.side || undefined : undefined,
+        });
+        if (first && crown && !partner) {
             this.launchDragon(1, at + 0.45, { scheme: 0, mirror: first.plan.side < 0 ? 1 : -1, light: 1.1 });
         }
     }
@@ -1205,8 +1238,9 @@ export class NeonDistrictWorld {
         stage.tanH = stage.tanV * this.aspect;
         // A lane needs a fair share of the frame: a sliver beside the card on a tall phone is no
         // place to fly a figure (the dragon then takes the air over the card).
-        stage.left = zones.left >= LANE_SHARE ? { a: 0, b: zones.left } : null;
-        stage.right = zones.right >= LANE_SHARE ? { a: zones.rightEdge, b: 1 } : null;
+        const share = this.aspect < 1 ? 0.22 : LANE_SHARE;
+        stage.left = zones.left >= share ? { a: 0, b: zones.left } : null;
+        stage.right = zones.right >= share ? { a: zones.rightEdge, b: 1 } : null;
         stage.top = card ? card.y0 : 0.1;
         return stage;
     }
@@ -1242,18 +1276,30 @@ export class NeonDistrictWorld {
      * Plan a flight for this frame's stage and load it into a slot of the dragon mesh.
      * @returns {{ plan: object, at: number, light: number, sprayed: number }|null}
      */
-    launchDragon(slot, at, { scheme, mirror, light = 1 } = {}) {
+    launchDragon(slot, at, {
+        scheme, mirror, light = 1, paired = slot === 1,
+    } = {}) {
         if (!this.dragon) return null;
         const { recipe, seed } = this.dealDragon();
         const choice = this.dragonChoice;
         const plan = planDragonFlight({
+            paired: paired || Boolean(this.flights[1 - slot]),
             seed,
             recipe,
             stage: this.dragonStage(),
             scheme: choice?.scheme ?? scheme,
-            mirror: choice?.mirror ?? mirror,
+            mirror: slot ? mirror : choice?.mirror ?? mirror,
+            previous: this.previousFlight,
         });
         if (!plan) return null;
+        this.previousFlight = {
+            side: plan.side,
+            scheme: plan.scheme,
+            entry: plan.entry,
+            exit: plan.exit,
+            pattern: plan.pattern,
+            repeat: this.previousFlight?.side === plan.side,
+        };
         const look = DRAGON_SCHEMES[plan.scheme] || DRAGON_SCHEMES[0];
         const p = this._palette;
         // The imperial dragon wears the district: its belly the second accent, its crest the first.
@@ -1276,6 +1322,9 @@ export class NeonDistrictWorld {
     updateDragons(t) {
         const { dragon } = this;
         if (!dragon) return;
+        const { u } = this;
+        u.wake.value.w = 0;
+        u.flight.value = 0;
         for (let slot = 0; slot < DRAGON_SLOTS; slot++) {
             const flight = this.flights[slot];
             if (!flight) continue; // eslint-disable-line no-continue
@@ -1285,10 +1334,27 @@ export class NeonDistrictWorld {
                 this.flights[slot] = null;
                 continue; // eslint-disable-line no-continue
             }
-            const state = flightState(flight.plan, age, this._flight);
-            dragon.pose(slot, state, Math.max(0, age), flight.light);
-            this.sprayDragon(flight, age);
+            // Under reduced motion hold the figure like a sign and fade it
+            // in and out without a swoop past the lens or a moving particle cloud.
+            const pose = this.reducedMotion ? flight.plan.duration * 0.41 : age;
+            const state = flightState(flight.plan, pose, this._flight);
+            if (this.reducedMotion) {
+                state.burst = 0;
+                state.strength *= smooth(0, 0.86, age) * smooth(0, 1.5, flight.plan.duration - age) * 0.74;
+            }
+            dragon.pose(slot, state, Math.max(0, pose), flight.light);
+            const fade = state.strength * smooth(0, 1.2, flight.plan.duration - age);
+            u.flight.value = Math.max(u.flight.value, fade);
+            const [x, y, z] = state.cloud;
+            const weight = (fade * smooth(-36, -10, z) * (1 - smooth(-5, 0, z))) / (1 + y * y * 0.019);
+            if (weight > u.wake.value.w) {
+                u.wake.value.set(x, y, z, weight);
+                u.wakeColor.value.fromArray((DRAGON_SCHEMES[flight.plan.scheme] || DRAGON_SCHEMES[0]).body);
+            }
+            if (!this.reducedMotion) this.sprayDragon(flight, age);
+            else flight.sprayed = Math.max(0, age);
         }
+        dragon.syncCount();
     }
 
     /**
@@ -1393,7 +1459,7 @@ export class NeonDistrictWorld {
         if (n === 0 && this.combo >= 2) {
             // The chain broke: a brown-out flicker as the charge drains.
             this.glitch = Math.max(this.glitch, 0.45);
-            this.dip = Math.max(this.dip, 0.3);
+            this.dip = Math.max(this.dip, this.reducedMotion ? 0 : 0.3 * flashScale());
         }
         if (n > this.combo && n >= 2) this.counterPunch = 1;
         if (n >= 2) this.counterValue = n;
@@ -1412,6 +1478,7 @@ export class NeonDistrictWorld {
             this.surge.levelUp(t);
             // Rockets in the colours of the palette the district is turning to.
             const next = DISTRICT_RGB[this.paletteShown()];
+            this.trace('rise', t, next.a);
             this.celebrate(t + 0.1, 4, [next.a, next.b, GOLD, next.a.map((c, i) => (c + next.b[i]) * 0.5 + 0.2)]);
         }
     }
@@ -1546,7 +1613,8 @@ export class NeonDistrictWorld {
         u.glitch.value = still ? 0 : Math.min(1, this.glitch + blackout * 0.5) * fs;
         u.storm.value = storm;
         // Every emitter burns a little hotter as play heats (the iris below keeps the colours).
-        const lit = (1 + charge * 0.22 + this.overdrive * 0.4 + level * 0.04 + fever * 0.06) * (1 - this.dip);
+        const lit = (1 + charge * 0.22 + this.overdrive * 0.4 + level * 0.04 + fever * 0.06)
+            * (1 - this.dip) * (1 - (steady ? 0.085 : 0.49) * u.flight.value);
         // The blackout takes the light down from wherever it is: a shallow one is an inhale.
         u.neon.value = lit * (1 - 0.95 * blackout);
         // Wet is not the same as raining: the street stays wet through a clear spell.
@@ -1575,6 +1643,19 @@ export class NeonDistrictWorld {
         u.hazeLow.value.set(mistAt(0), mistAt(1), mistAt(2));
         const open = u.sky.value;
         u.hazeHigh.value.set(p.high[0] * (1 - 0.25 * open), p.high[1] + 0.004 * open, p.high[2] + 0.02 * open);
+        // The light districts change faster than the weather. A warm night market,
+        // violet hour and tidal blue, with the current palette running through each.
+        const clock = still ? 0 : t;
+        const violet = 0.5 + 0.5 * Math.sin(clock * 0.117 - 1.6);
+        const market = (0.5 + 0.5 * Math.sin(clock * 0.071 - 2.8)) * (1 - 0.65 * violet);
+        const tide = 1 - market;
+        const fade = u.neon.value * (0.76 + 0.23 * Math.cos(clock * 0.19) + charge * 0.18);
+        u.west.value.set(0.05 + violet * 0.47 + market * 0.77, 0.09 + tide * 0.25, 0.91 * tide + 0.12)
+            .lerp(u.accentA.value, 0.27).multiplyScalar(fade);
+        u.east.value.set(0.94 - violet * 0.68, 0.025 + market * 0.21, 0.35 + violet * 0.6)
+            .lerp(u.accentB.value, 0.32).multiplyScalar(fade);
+        u.drift.value = clock * 0.43;
+        u.activity.value = steady ? 0 : 1;
         this.updateFlyby(t, fs < 1 || still);
 
         // Atlases power up when they arrive (at once in a capture).
@@ -1587,6 +1668,7 @@ export class NeonDistrictWorld {
         }
         const sky = this.parts.sky?.mesh;
         if (sky && camera) sky.position.copy(camera.position);
+        this.parts.ribbons.update(t);
         this.updateCounter(dt, camera);
 
         // ── Post ──
@@ -1612,7 +1694,8 @@ export class NeonDistrictWorld {
         // The crown wipes the condensation off the glass; it mists back over as it fades.
         post.glassMist = (1 - 0.7 * crown) * (0.35 + 0.65 * Math.min(1.4, w.fog));
         // No rain, no drops: they dry off the glass in a clear spell and bead again as it returns.
-        post.glassWet = smooth(0.02, 0.45, u.fall.value);
+        post.glassWet = smooth(0.02, 0.45, u.fall.value) * (1 - 0.78 * crown) * (1 - 0.48 * u.flight.value)
+            * (1 - 0.67 * this.counterShown);
         post.tint[0] = w.tint[0];
         post.tint[1] = w.tint[1];
         post.tint[2] = w.tint[2];
@@ -1637,7 +1720,8 @@ export class NeonDistrictWorld {
         const kind = FLYBY_KINDS[fly.kind];
         // Seen from along the street a hull is all but end-on: draw only what the eye is shown.
         const dx = Math.abs(fly.x);
-        const seen = Math.max(kind.height * 1.25, kind.length * (dx / Math.hypot(dx, Math.max(0.5, fly.depth))));
+        const facing = dx / Math.hypot(dx, Math.max(0.5, fly.depth));
+        const seen = Math.max(kind.height * 1.35, kind.length * (0.25 + 0.75 * facing));
         part.uniforms.place.value.set(fly.x, fly.y, -fly.depth, fly.fade);
         part.uniforms.shape.value.set(fly.kind, fly.dir, kind.name === 'couriers' ? kind.length : seen, kind.height);
         part.uniforms.lamp.value.set(kind.lamp[0], kind.lamp[1], kind.lamp[2]);
@@ -1694,7 +1778,8 @@ export class NeonDistrictWorld {
             camera.position.z + this._ray.z * reach,
             height,
         );
-        counter.uniforms.state.value.set(this.counterValue, this.counterShown, this.counterPunch, 0);
+        const punch = this.reducedMotion ? 0 : this.counterPunch;
+        counter.uniforms.state.value.set(this.counterValue, this.counterShown, punch, 0);
     }
 
     /** What the post stack reads each frame (a reused object). */
@@ -1725,6 +1810,8 @@ export class NeonDistrictWorld {
             // (the flights in the street: recipe, way in, way out, lane and scheme of each)
             flights: this.flights.filter(Boolean).map((flight) => ({
                 recipe: flight.plan.recipe,
+                seed: flight.plan.seed,
+                pattern: flight.plan.pattern,
                 entry: flight.plan.entry,
                 exit: flight.plan.exit,
                 side: flight.plan.side,

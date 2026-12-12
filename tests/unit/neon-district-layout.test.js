@@ -9,7 +9,7 @@ import {
     GLOW_TEXELS, GLYPH_COUNT, GLYPH_LATIN, MAX_SIGN_GLYPHS, NEON_PALETTE, SIGN_WORDS, TEXT_WIDTH, buildLayout,
 } from '../../src/themes/neon-district/neon-district-layout.js';
 import {
-    GLYPH_CELL, GLYPH_GRID, bakeGlyphAtlas, glyphSegments,
+    GLYPH_BLANK, GLYPH_CELL, GLYPH_GRID, bakeGlyphAtlas, glyphFor, glyphSegments,
 } from '../../src/themes/neon-district/neon-district-glyphs.js';
 import {
     BILLBOARD_ATLAS, BILLBOARD_CELLS, SHOPFRONT_ATLAS, SHOPFRONT_CELLS,
@@ -20,7 +20,6 @@ import {
 } from '../../src/themes/neon-district/neon-district-campaigns.js';
 import { LOGOS, logoIndex } from '../../src/themes/neon-district/neon-district-logos.js';
 import { PAINTED_OPENINGS } from '../../src/themes/neon-district/neon-district-openings.js';
-import { GLYPH_BLANK, glyphFor } from '../../src/themes/neon-district/neon-district-glyphs.js';
 import { encodeLine } from '../../src/themes/neon-district/neon-district-text.js';
 import { QUALITY, QUALITY_NAMES } from '../../src/themes/neon-district/neon-district-quality.js';
 import { POST_LOOK } from '../../src/themes/neon-district/neon-district-post.js';
@@ -423,7 +422,9 @@ describe('neon district tiers', () => {
             expect(POST_LOOK[name].bloom).toBe(false);
             expect(POST_LOOK[name].msaa).toBe(0);
         }
-        expect(QUALITY.Minimal.drones).toBe(0);
+        // Preserve the signature flight even without post or a planar reflection.
+        expect(QUALITY.Minimal.drones).toBeGreaterThan(0);
+        expect(QUALITY.Minimal.drones).toBeLessThan(QUALITY.Low.drones);
         expect(POST_LOOK.High.bloom).toBe(true);
         // The rain on the glass: none on the low tiers, more layers as the tier rises.
         for (let i = 1; i < QUALITY_NAMES.length; i++) {

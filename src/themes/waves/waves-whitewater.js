@@ -107,8 +107,8 @@ export function createWhiteWater({
     const footBurst = shape.point(float(1.0), shape.landing.sub(0.6).add(s.x).negate()).position;
     const thrown = float(1.0).sub(exp(age.mul(-0.85))).div(0.85);
     const [low, high] = BURST_RISE.rest;
-    const rise = s.w.mul((high - low) * 0.85)
-        .add(low * 0.85)
+    const rise = s.w.mul((high - low) * 0.98)
+        .add(low * 0.78)
         .mul(heave.mul(BURST_RISE.heave - 1).add(1.0));
     const burstAt = vec3(
         footBurst.x.sub(0.05).sub(s.y.mul(0.7).add(0.25).mul(thrown)),
@@ -121,13 +121,15 @@ export function createWhiteWater({
     // ── The mist: what hangs in the air after them ──
     const footMist = shape.point(float(1.0), shape.landing.add(1.2).sub(s.x.mul(4.0)).negate()).position;
     const mistAt = vec3(
-        footMist.x.sub(0.3).add(s.y.mul(0.8)).add(age.mul(0.12)),
+        footMist.x.sub(0.42).add(s.y.mul(0.42)).add(age.mul(0.048)),
         max(footMist.y, 0.0).add(0.5).add(s.w.mul(0.8)).add(age.mul(0.13)),
         footMist.z.add(age.mul(FLOW.z * 0.35)),
     );
-    const mistSize = s.y.mul(0.9).add(1.1).add(age.mul(0.22));
+    // Break up mist on the lip before it crosses the open sightline.
+    // Close veils used to grow to several times their distance from the lens.
+    const mistSize = s.y.mul(0.65).add(0.92).add(age.mul(0.12));
     const mistCover = smoothstep(0.0, 0.25, phase).mul(float(1.0).sub(smoothstep(0.45, 1.0, phase)))
-        .mul(heave.mul(0.05).add(0.055));
+        .mul(heave.mul(0.036).add(0.032)).mul(smoothstep(0.75, 2.75, mistAt.z.negate()));
 
     const centre = pick(rollAt, burstAt, mistAt);
     const size = pick(rollSize, burstSize, mistSize);
@@ -145,7 +147,7 @@ export function createWhiteWater({
     });
     material.name = 'waves-whitewater';
     const jet = burstly.sub(misty);
-    const crosswind = positionGeometry.y.mul(jet).mul(s.z.mul(0.28).add(0.18));
+    const crosswind = positionGeometry.y.mul(jet).mul(s.z.mul(0.43).add(0.12));
     material.positionNode = centre
         .add(cameraRight().mul(positionGeometry.x.sub(crosswind).mul(size).mul(pick(1.25, 0.82, 1.65))))
         .add(cameraUp().mul(positionGeometry.y.mul(size).mul(pick(0.84, 1.35, 1.0))));
@@ -188,7 +190,8 @@ export function createWhiteWater({
         const eaten = mix(mix(float(0.58), float(0.88), vSeed.z), float(0.5), veil);
         // A burst fans into translucent fingers. Its heavy foot stays continuous
         // with the roller and the moving, aerated heads separate as they rise.
-        const fingers = smoothstep(0.24, 0.76, heads.a.add(froth.sub(0.5).mul(0.5)));
+        const fingers = smoothstep(0.28, 0.76, heads.a.add(froth.sub(0.5).mul(0.5))
+            .add(sin(p.x.mul(21).add(heads.b.mul(4.5))).mul(0.16)));
         const holes = thrownJet.mul(smoothstep(-0.45, 0.75, p.y)).mul(float(1).sub(fingers));
         // (A crisp edge: soft all the way out, a heap of white water is a puff of smoke.)
         const torn = smoothstep(
@@ -207,11 +210,11 @@ export function createWhiteWater({
         // and where it thins at its edge the light comes through it (a heap of cotton is white
         // and dry all through).
         const hollow = float(1.0).sub(smoothstep(0.62, 0.95, shade));
-        const tint = mix(vec3(1.0), vec3(0.45, 0.74, 0.84), hollow.mul(0.83));
+        const tint = mix(vec3(1.0), vec3(0.28, 0.61, 0.74), hollow.mul(0.91));
         const rim = dense.mul(float(1.0).sub(dense)).mul(4.0);
         const glint = smoothstep(0.53, 0.9, froth).mul(fingers).mul(smoothstep(0.08, 0.6, abs(p.x).add(p.y)));
         return vec4(vWhite.rgb.mul(shade.add(glint.mul(0.28))).mul(tint).mul(a)
-            .add(vThrough.mul(dense.mul(0.73).add(rim.mul(1.36)))), a);
+            .add(vThrough.mul(dense.mul(0.73).add(rim.mul(0.84)))), a);
     })();
 
     const mesh = new THREE.Mesh(geometry, material);
@@ -277,10 +280,10 @@ export function createLandingSpray({
     const fade = smoothstep(0.0, 0.12, age)
         .mul(float(1.0).sub(smoothstep(life.mul(0.6), life, age)))
         .mul(smoothstep(-0.02, 0.15, centre.y));
-    const size = s.w.mul(s.w).mul(0.016).add(0.006).mul(heave.mul(0.25).add(1.0));
+    const size = s.w.mul(s.w).mul(0.024).add(0.008).mul(heave.mul(0.25).add(1.0));
     const twinkle = sin(U.time.mul(s.w.mul(6.0).add(3.0)).add(s.x.mul(53.0))).mul(0.3).add(0.8);
     material.positionNode = streak(centre, velocity, size, 1.1);
-    const lit = dropLight(centre, U.sun, U.warm, U.light).mul(fade).mul(twinkle).mul(0.7);
+    const lit = dropLight(centre, U.sun, U.warm, U.light).mul(fade).mul(twinkle).mul(0.94);
     const vLook = varying(lit, 'vWaveLandingSpray');
     material.outputNode = Fn(() => vec4(vLook.mul(bead()), 0.0))();
 

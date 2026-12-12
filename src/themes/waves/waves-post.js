@@ -202,14 +202,14 @@ export class WavesPost {
             if (this.bloomNode) {
                 const glow = this.bloomNode.getTextureNode();
                 const B = vec3(glow.sample(st).rgb);
-                glare.assign(B.mul(float(1.0).add(this.uBloomBoost.mul(0.6))));
+                glare.assign(B.mul(float(0.77).add(this.uBloomBoost.mul(0.42))));
             }
             if (this.shaftsNode) {
                 const rays = vec3(this.shaftsNode.sample(st).rgb);
-                glare.addAssign(rays.mul(this.uShafts).mul(this.uShaftTint).mul(0.85));
+                glare.addAssign(rays.mul(this.uShafts).mul(this.uShaftTint).mul(0.44));
             }
             glare.mulAssign(float(1.0).sub(calm.mul(0.86)));
-            glare.mulAssign(lifeless.mul(0.965).add(0.035));
+            glare.mulAssign(lifeless.mul(0.992).add(0.008));
             const H = S.add(glare);
 
             // ── Tone map + grade ──
@@ -223,7 +223,10 @@ export class WavesPost {
             T.mulAssign(mix(vec3(1.0), vec3(1.04, 1.0, 0.94), hi.mul(0.5)));
             // A chain of clears warms the whole picture a little.
             T.mulAssign(mix(vec3(1.0), vec3(1.07, 1.0, 0.9), this.uWarm));
-            T.assign(mix(vec3(luma(T)), T, 1.1));
+            // Lower the toe a little in the darker water, retaining cyan in
+            // the shadows and colour through the shoulder of a bright sunset.
+            T.mulAssign(float(0.82).add(smoothstep(0.012, 0.55, L).mul(0.18)));
+            T.assign(mix(vec3(luma(T)), T, 1.16));
             // Vignette, measured from the frame.
             const cv = fromCentre.mul(vec2(this.uAspect.div(1.778), 1.0));
             const vig = smoothstep(0.5, 1.2, length(cv.mul(1.5)));

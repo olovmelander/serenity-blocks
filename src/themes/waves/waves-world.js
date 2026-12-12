@@ -115,7 +115,21 @@ const CROWN_HOLD = 1.1;
  * Dolphins break the surface at least this far apart, the first of a call this long after it
  * (seconds of the world's clock). A call is never dropped: it waits for a dolphin to come down.
  */
-const LEAP_SPACING = 0.6;
+const LEAP_SPACING = 2.32;
+// Bearings (leftward metres per metre ahead) are the same in the free and
+// solo cameras. Set the low, distant follower against the water, the higher
+// arc against the sky. Each has a separate launch and splashdown.
+const CROSSINGS = [
+    {
+        d: 15.6, start: 0.119, end: 0.47, height: 2.68,
+    },
+    {
+        d: 22.8, start: 0.098, end: 0.436, height: 1.98,
+    },
+    {
+        d: 19.8, start: 0.108, end: 0.461, height: 2.48,
+    },
+];
 /**
  * (A second to come up: called closer to the surface, a dolphin appeared half a metre under the
  * trough out of nothing. Its run-up starts deep however short it is: waves-acts.js makeLeap.)
@@ -247,7 +261,10 @@ export class WavesWorld {
         this.viewport = { w: 1920, h: 1080 };
         this.layout = null;
         this.hasBoard = false;
+        this.rideScale = 1;
+        this.rideTarget = 1;
         this.reducedMotion = false;
+        this.daybreakAt = -100;
         /** The frame's time (the camera sways on it) and the world's own clock. */
         this.time = 0;
         this.clock = 0;
@@ -287,10 +304,14 @@ export class WavesWorld {
         });
         this.U = {
             time: uniform(0),
+            // Cloud gaps, wind gusts and a long swell slide past at different
+            // rates, even during the still portion of an hour.
+            weather: uniform(new THREE.Vector3()),
             sun: uniform(this.sunDir.clone()),
             /** The hour's colours (waves-tsl.js createLight) and how far its stars are out. */
             light: createLight(uniformArray(this.lightRows, 'vec4')),
             stars: uniform(0),
+            daybreak: uniform(0),
             /** 0..1: a chain of clears leans the whole evening toward gold. */
             warm: uniform(0),
             /** 0..1: how far the lip's touchdown has come back toward the eye. */
@@ -464,6 +485,12 @@ export class WavesWorld {
         this.layout = rects || null;
         this.hasBoard = Boolean(rects);
         if (Number.isFinite(aspect) && aspect > 0) this.aspect = aspect;
+        // Bring the ride closer along the wall when the score panel covers its far end.
+        let right = rects?.hud?.x1 ?? 0;
+        for (const card of rects?.cards ?? []) right = Math.max(right, card.x1);
+        const tight = clamp01((right - 0.67) / 0.16);
+        const wide = smooth(0.94, 1.2, this.aspect);
+        this.rideTarget = rects ? 1 - wide * (0.38 + 0.21 * tight) : 1;
     }
 
     setReducedMotion(reduced) {
@@ -513,6 +540,8 @@ export class WavesWorld {
         s.tear = 0;
         this.U.heave.value = 0;
         this.U.crown.value = 0;
+        this.daybreakAt = -100;
+        this.U.daybreak.value = 0;
         s.flash = 0;
         s.holdAge = -1;
         s.holdLength = HOLD_SECONDS;
@@ -569,10 +598,12 @@ export class WavesWorld {
             target.pitch = lerp(target.pitch, elevation - angle, smooth(0.9, 0.62, this.aspect));
         }
         if (s.yaw === null) {
+            this.rideScale = this.rideTarget;
             s.yaw = target.yaw;
             s.pitch = target.pitch;
         } else {
             const k = approach(1.4, sim.delta);
+            this.rideScale += (this.rideTarget - this.rideScale) * k;
             s.yaw += (target.yaw - s.yaw) * k;
             s.pitch += (target.pitch - s.pitch) * k;
         }
@@ -825,6 +856,7 @@ export class WavesWorld {
             // is a small one (`rested`: 0 at once, 1 after a breath).
             const rested = clamp01((this.clock - s.hardAt) / HARD_DROP_REST);
             s.hardAt = this.clock;
+            if (rested > 0.8) this.wakeLace.show('drop', tmpTint);
             this.spray.column(this.clock, foot.x, foot.y, foot.z, {
                 n: Math.round((this.spray.count / 80) * (0.3 + 0.7 * rested)),
                 up: [0.7, 1.4 + 0.3 * rested],
@@ -867,6 +899,7 @@ export class WavesWorld {
         if (!big && !c.twist) {
             clearBreak(this, lines, depth + 1);
             if (depth) this.wakeLace.show('cascade');
+            else if (lines === 1) this.wakeLace.show('single');
             else if (lines === 2) this.wakeLace.show('double');
             else if (lines === 3) this.wakeLace.show('triple');
         }
@@ -891,6 +924,7 @@ export class WavesWorld {
             size: 0.028 + lines * 0.003,
         });
         if (c.twist) {
+            this.wakeLace.show('twist');
             this.spray.swirl(this.clock, open, {
                 d: landingDistance(open) + 2.5,
                 n: Math.round(this.spray.count / 5),
@@ -900,18 +934,25 @@ export class WavesWorld {
             });
             s.tear = 1;
             // And a spinner answers the twist with its own: thrown clear, turning on its length.
-            this.pod.leap(this.clock + LEAP_LEAD, open, {
-                kind: 'spinner',
-                style: 'spin',
-                turns: 2 + lines,
-                height: 1.7 + lines * 0.2,
-                d: 8.5 + this.fxRand() * 4,
-                lead: LEAP_LEAD,
-            });
+            // The whirl still answers every twist when the whole pod is in flight.
+            if (this.pod.canLeap()) {
+                const launch = Math.max(this.clock + LEAP_LEAD, s.nextLeap + LEAP_SPACING);
+                this.pod.leap(launch, open, {
+                    kind: 'spinner',
+                    style: 'spin',
+                    turns: 2 + lines,
+                    height: 1.7 + lines * 0.2,
+                    d: 12.5 + this.fxRand() * 3,
+                    lane: CROSSINGS[2],
+                    lead: Math.min(2.6, launch - this.clock),
+                });
+                s.nextLeap = launch;
+            }
         }
         if (c.b2b === true) this.backToBack(open);
         if (big) {
             // The wave holds, with the biggest throw of all in the air round the eye.
+            this.wakeLace.show(c.perfect ? 'crown' : 'quad');
             this.hold(0);
             s.flash = Math.max(s.flash, 0.5);
             s.warmKick = Math.min(1, s.warmKick + (c.perfect ? 0.8 : 0.45));
@@ -932,8 +973,8 @@ export class WavesWorld {
         }
         if (c.perfect) {
             this.crownSwell.hit(0.8, at);
-            this.sendPod(this.pod.count, true);
             this.sendWhale();
+            this.sendPod(this.pod.count, true);
         }
         this.surge.clear(c, at);
     }
@@ -947,6 +988,7 @@ export class WavesWorld {
         const s = this.state;
         const open = this.U.open.value;
         this.hold(CROWN_HOLD);
+        this.wakeLace.show('crown');
         s.warmKick = Math.min(1, s.warmKick + 0.6);
         this.crownSwell.hit(1, this.time);
         this.spray.throwLip(this.clock, open, {
@@ -962,8 +1004,8 @@ export class WavesWorld {
             prism: 0.85,
             life: [3.2, 4.6],
         });
-        this.sendPod(this.pod.count, true);
         this.sendWhale();
+        this.sendPod(this.pod.count, true);
         this.surge.crown(this.time);
     }
 
@@ -974,6 +1016,7 @@ export class WavesWorld {
     backToBack(open) {
         const s = this.state;
         this.startSet(B2B_SET_HEIGHT);
+        this.wakeLace.show('b2b');
         s.openKick = Math.min(0.5, s.openKick + 0.12);
         this.spray.throwLip(this.clock, open, {
             from: landingDistance(open) + 1,
@@ -993,6 +1036,7 @@ export class WavesWorld {
         const s = this.state;
         const open = this.U.open.value;
         this.addBand(0.5, 0.7, 0, 2.4);
+        this.wakeLace.show('spin');
         this.spray.swirl(this.clock, open, {
             d: landingDistance(open) + 1.2,
             n: Math.round(this.spray.count / 14),
@@ -1011,14 +1055,28 @@ export class WavesWorld {
         const seed = this.seed + Math.floor(this.clock * 9);
         switch (kind) {
         case 'goal':
-            this.sendVisit('farPod', seed);
+            this.wakeLace.show('goal');
+            this.sendVisit('farPod', seed, 1.2);
             break;
         case 'victory':
-            this.sendVisit('whaleFluke', seed);
+            this.wakeLace.show('victory');
+            this.spray.throwLip(this.clock, this.U.open.value, {
+                from: landingDistance(this.U.open.value),
+                to: crestDistance(this.U.open.value) - 2,
+                n: Math.round(this.spray.count / 5),
+                speed: [1.1, 3.6],
+                size: 0.044,
+                beads: 0.077,
+                delay: 0.72,
+                flown: 0.66,
+                rgb: [1.55, 1.08, 0.49],
+            });
+            this.sendVisit('whaleFluke', seed, 0.96);
             this.sendPod(2, false);
             break;
         case 'round':
-            this.sendVisit('whaleBlow', seed);
+            this.sendVisit('whaleBlow', seed, 1.57);
+            this.startSet(TIDE_SET_HEIGHT);
             break;
         default:
             versusBreak(this, kind, lines);
@@ -1046,7 +1104,7 @@ export class WavesWorld {
                 size: 0.8 + rand() * 0.9,
                 spread: 1.2 + rand() * 0.9,
                 life: 2.6 + rand() * 1.4,
-                strength: 0.14 + rand() * 0.1,
+                strength: 0.09 + rand() * 0.078,
             });
         }
         this.state.tear = 1;
@@ -1063,15 +1121,17 @@ export class WavesWorld {
         const rand = this.fxRand;
         const z = -52 - rand() * 14;
         // (Left of the sun's road, where the eye of the barrel is widest.)
-        const x = z * (0.3 + rand() * 0.1);
+        const x = z * (0.396 + rand() * 0.018);
         const turn = rand() < 0.5 ? -1 : 1;
         this.pod.add(makeWhale({
-            at: this.clock + 0.9,
+            // The big silhouette turns by the lip as the first dolphin rises on
+            // the opposite side. Its splash drops away before the pod lands.
+            at: this.clock + 0.18,
             mode: 'breach',
             x,
             z,
-            hx: 0.92 * turn,
-            hz: -0.39,
+            hx: -0.96,
+            hz: 0.28,
             seed: rand() * 6.28,
             variant: rand(),
             twist: turn,
@@ -1089,19 +1149,20 @@ export class WavesWorld {
         const rand = this.fxRand;
         const row = 0.17 + rand() * 0.1;
         for (let i = 0; i < n; i += 1) {
-            const lag = i * (1.2 + rand() * 0.8);
+            const lag = i * (0.46 + rand() * 0.24);
             this.pod.add(makeRide({
                 kind: rand() < 0.7 ? 'bottlenose' : 'spinner',
-                at: this.clock + i * 0.4,
+                at: this.clock + i * 1.15,
                 life: 13 + rand() * 3,
                 row: row + (i % 2 ? 0.07 : -0.02) * i,
                 rowAmp: 0.012 + rand() * 0.02,
                 rowRate: 0.25 + rand() * 0.2,
                 d0: -2.2 - lag,
-                d1: 5.4 - lag,
+                d1: 6.65 - lag,
                 depth: 0.5 + rand() * 0.4,
                 depthAmp: 0.1 + rand() * 0.1,
                 fade: false,
+                glide: 0.71,
                 seed: rand() * 6.28,
                 variant: rand(),
             }));
@@ -1186,24 +1247,43 @@ export class WavesWorld {
         const s = this.state;
         while (s.owed > 0) {
             if (!this.pod.canLeap()) return;
-            const at = Math.max(this.clock + LEAP_LEAD, s.nextLeap + LEAP_SPACING);
             const hero = s.heroOwed;
-            this.pod.leap(at, this.U.open.value, { hero, d: hero ? 12.5 : null, lead: at - this.clock });
+            const lead = this.clock + LEAP_LEAD;
+            const previous = s.nextLeap;
+            const at = Math.max(lead, previous + LEAP_SPACING);
+            const lane = hero ? null : CROSSINGS[s.leaps % CROSSINGS.length];
+            const arc = this.pod.leap(at, this.U.open.value, {
+                hero,
+                lane,
+                d: hero ? 12.5 : lane.d,
+                height: lane ? lane.height + 0.16 * Math.sin(s.leaps * 2.4) : null,
+                lead: Math.min(2.6, at - this.clock),
+            });
             s.heroOwed = false;
-            s.nextLeap = at;
+            // The lead animal travels farther at high sun. Leave a longer
+            // interval behind it before the smaller, lower arcs begin.
+            s.nextLeap = arc.t0 + (hero ? 0.66 : 0);
             s.owed -= 1;
             s.leaps += 1;
         }
     }
 
     /**
-     * Send one of the sea's own visits now (waves-ambient.js VISITS: 'ridePod', 'turtle',
-     * 'whaleBreach', ...). The sea sends them by the clock; this is for captures and the playground.
+     * Start a visit on cue. For gameplay milestones, advance through the submerged
+     * approach or the offscreen part of the flock's flight before showing it.
      */
-    sendVisit(name, seed = 1) {
+    sendVisit(name, seed = 1, advance = 0) {
         if (!this.pod) return;
         const rand = mulberry32((seed | 0) * 7919 + 13);
-        stageVisit(name, rand, this.clock, this.tier.life ?? 1).forEach((act) => this.pod.add(act));
+        const acts = stageVisit(name, rand, this.clock - advance, this.tier.life ?? 1);
+        for (const act of acts) {
+            if (advance && act.type === 'whale') {
+                // In the closer cove the breath and the final slip of flukes read from the well.
+                act.x *= 0.63;
+                act.z *= 0.63;
+            }
+            this.pod.add(act);
+        }
     }
 
     /** A new level: a set wave, and the hour turns with it (`silent`: it simply is that level). */
@@ -1221,7 +1301,8 @@ export class WavesWorld {
         this.startSet(LEVEL_SET_HEIGHT);
         s.tear = Math.max(s.tear, 0.5);
         // The new hour comes in on the wing: shearwaters cross the eye of the barrel as it turns.
-        this.sendVisit('birds', s.level);
+        this.sendVisit('birds', s.level, 2.65);
+        this.daybreakAt = this.clock;
         this.surge.levelUp(this.time);
     }
 
@@ -1303,6 +1384,14 @@ export class WavesWorld {
         }
         this.clock += dt * scale;
         U.time.value = this.clock;
+        const t = this.clock;
+        const sinceLevel = t - this.daybreakAt;
+        U.daybreak.value = smooth(0, 0.9, sinceLevel) * (1 - smooth(1.0, 4.8, sinceLevel)) * flashScale();
+        U.weather.value.set(
+            0.5 + 0.32 * Math.sin(t * 0.153 - 0.6) + 0.18 * Math.sin(t * 0.357 + 0.4),
+            0.5 + 0.28 * Math.sin(t * 0.296) + 0.22 * Math.sin(t * 0.113 + 0.7),
+            still * (0.66 * Math.sin(t * 0.217) + 0.34 * Math.sin(t * 0.49)),
+        );
         this.applyHour();
 
         // Tables: drop what has run its course (rows stay in order of birth). A full table lets its
@@ -1423,7 +1512,7 @@ export class WavesWorld {
         U.heave.value += (thrown - U.heave.value) * approach(thrown > U.heave.value ? HEAVE_RISE : HEAVE_FALL, dt);
 
         this.wakeLace.mesh.visible = this.clock < this.wakeLace.until;
-        this.pod.update(this.clock, U.open.value, this.lifeEvent);
+        this.pod.update(this.clock, U.open.value, this.lifeEvent, this.rideScale);
         this.launchOwed();
         this.keepThrowing(dt * scale, warmth, fever);
         this.spray.drawRange.update(this.clock);

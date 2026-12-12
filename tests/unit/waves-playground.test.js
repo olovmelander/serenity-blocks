@@ -513,13 +513,17 @@ describe('waves playground effect: captures', () => {
         const { effect, world } = mount('leap=2&leapAge=2');
         effect.seek(10);
         expect(world.getState()).toMatchObject({
-            leaps: 2, airborne: 2, locks: 0, clears: 0,
+            leaps: 2, airborne: 1, locks: 0, clears: 0,
         });
         const [first, second] = world.pod.acts;
         // Sent two seconds before the frame, one after the other.
         expect(first.t0).toBeGreaterThan(8);
         expect(first.t0).toBeLessThan(10);
-        expect(second.t0).toBeGreaterThan(first.t0);
+        expect(second.t0).toBeGreaterThan(10);
+        expect(second.t0 - first.t0).toBeGreaterThan(2);
+        const crossing = mount('leap=2&leapAge=4');
+        crossing.effect.seek(10);
+        expect(crossing.world.getState()).toMatchObject({ leaps: 2, airborne: 2 });
         // More than the tier has: the whole pod, no more.
         const many = mount('leap=100&leapAge=1');
         many.effect.seek(10);

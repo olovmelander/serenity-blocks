@@ -39,6 +39,7 @@ afterEach(() => {
 function uniforms() {
     return {
         time: uniform(0),
+        weather: uniform(new THREE.Vector3(0.5, 0.5, 0)),
         sun: uniform(new THREE.Vector3(-0.5, 0.1, -0.86).normalize()),
         warm: uniform(0),
         open: uniform(0),
