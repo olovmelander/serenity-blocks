@@ -19,6 +19,12 @@ section). Solar Eclipse keeps its identity — the sun and the moon in one line,
 diamond ring. This document records the shipped design and what was verified. It is a reference,
 not a backlog.
 
+## The salt mirror at twilight (2026-12-12)
+
+The [December audit and captures](SOLAR_ECLIPSE_VISUAL_AUDIT_2026-12.md) cover the new
+framing, twilight lighting, Blender flock, gameplay reactions and solo UI. The sections
+below document the earlier passes. Use the December record for current timings and views.
+
 ## The living totality (2026-11-17)
 
 The audit (captures at rest, through the clock and on every event, and measured pixel columns)

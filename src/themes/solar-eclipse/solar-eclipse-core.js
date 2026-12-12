@@ -29,12 +29,12 @@ export const WORLD = Object.freeze({
     sunShare: 0.1,
     /** Where the sun stands when the card leaves free space on its left (screen fractions). */
     sunScreenX: 0.2,
-    sunScreenY: 0.3,
+    sunScreenY: 0.292,
     /**
      * Where the horizon sits on screen at rest (a fraction of the height from the top): low
      * enough that the sun's reflection stands in the mirror below it.
      */
-    horizonY: 0.6,
+    horizonY: 0.56,
     /** The radius everything in the sky is drawn at. */
     skyRadius: 4000,
 });
@@ -125,10 +125,10 @@ export const CLOUDS_TOP = CLOUDS.rows.reduce((m, row) => Math.max(m, cloudRowSpa
  *            black disc
  */
 export const TOWERS = Object.freeze({
-    span: 3.2,
-    top: 0.085,
-    drift: Object.freeze([0.0016, 0.0005]),
-    boil: 0.0011,
+    span: 2.15,
+    top: 0.116,
+    drift: Object.freeze([0.0026, 0.0012]),
+    boil: 0.0017,
     sunGate: 0.09,
 });
 
@@ -158,9 +158,9 @@ export const DECK = Object.freeze({
  */
 export const LENTICULAR = Object.freeze({
     az: 0.4 * DEG,
-    over: 0.0058,
-    halfWidth: 4.8 * DEG,
-    halfHeight: 0.0034,
+    over: 0.008,
+    halfWidth: 3.9 * DEG,
+    halfHeight: 0.0027,
     plates: 3,
 });
 
@@ -177,19 +177,19 @@ export const LENTICULAR = Object.freeze({
 export const WEATHER_KEYS = Object.freeze(['rows', 'towers', 'deck', 'lenticular']);
 export const WEATHERS = Object.freeze([
     Object.freeze({
-        name: 'banks', seconds: 95, rows: 1, towers: 0.25, deck: 0, lenticular: 0.6,
+        name: 'banks', seconds: 72, rows: 0.84, towers: 0.68, deck: 0, lenticular: 0.72,
     }),
     Object.freeze({
-        name: 'towers', seconds: 85, rows: 0.45, towers: 1, deck: 0, lenticular: 0,
+        name: 'towers', seconds: 63, rows: 0.36, towers: 1, deck: 0, lenticular: 0,
     }),
     Object.freeze({
-        name: 'clear', seconds: 70, rows: 0.2, towers: 0, deck: 0, lenticular: 1,
+        name: 'clear', seconds: 57, rows: 0.19, towers: 0, deck: 0, lenticular: 1,
     }),
     Object.freeze({
-        name: 'deck', seconds: 100, rows: 0.25, towers: 0, deck: 1, lenticular: 0,
+        name: 'deck', seconds: 66, rows: 0.25, towers: 0, deck: 1, lenticular: 0,
     }),
     Object.freeze({
-        name: 'storm', seconds: 80, rows: 0.6, towers: 0.85, deck: 0.55, lenticular: 0,
+        name: 'storm', seconds: 74, rows: 0.6, towers: 0.85, deck: 0.55, lenticular: 0,
     }),
 ]);
 export const WEATHER_BLEND = 22;
@@ -464,10 +464,10 @@ export function bakeNoise(seed = 2017, size = NOISE_SIZE) {
  */
 export const RANGES = Object.freeze([
     Object.freeze({
-        name: 'sunlit', distance: 170, base: 0.0008, amp: 0.012, cells: 10, sharp: 2.0, seed: 11,
+        name: 'sunlit', distance: 170, base: 0.002, amp: 0.022, cells: 13, sharp: 1.65, seed: 11,
     }),
     Object.freeze({
-        name: 'far', distance: 95, base: 0.0003, amp: 0.017, cells: 7, sharp: 1.7, seed: 23,
+        name: 'far', distance: 95, base: 0.001, amp: 0.019, cells: 7, sharp: 1.6, seed: 23,
     }),
     Object.freeze({
         name: 'volcano',
@@ -479,18 +479,18 @@ export const RANGES = Object.freeze([
         seed: 37,
         cone: Object.freeze({
             az: 17 * DEG,
-            peak: 0.036,
-            halfWidth: 10.5 * DEG,
+            peak: 0.066,
+            halfWidth: 9.9 * DEG,
             skew: 0.3,
-            crater: 0.0024,
-            vent: Object.freeze({ az: 6 * DEG, peak: 0.016, halfWidth: 3.5 * DEG }),
+            crater: 0.0043,
+            vent: Object.freeze({ az: 8 * DEG, peak: 0.021, halfWidth: 3.8 * DEG }),
         }),
     }),
     Object.freeze({
-        name: 'hills', distance: 24, base: -0.0022, amp: 0.012, cells: 5.5, sharp: 1.3, seed: 51,
+        name: 'hills', distance: 24, base: -0.0022, amp: 0.014, cells: 5.5, sharp: 1.3, seed: 51,
     }),
     Object.freeze({
-        name: 'shore', distance: 9, base: -0.0026, amp: 0.0062, cells: 9, sharp: 1.15, seed: 67,
+        name: 'shore', distance: 9, base: -0.0026, amp: 0.0082, cells: 9, sharp: 1.15, seed: 67,
     }),
     Object.freeze({
         name: 'isle', distance: 3.2, base: -0.0065, amp: 0.012, cells: 4, sharp: 1.2, seed: 83,
@@ -570,7 +570,7 @@ export function bakeRanges(samples = RIDGE_SAMPLES) {
                 const r = 1 - Math.abs(gradient1D(octaves[o], x) * 2.2);
                 sum += Math.max(0, r) ** range.sharp * amp;
                 norm += amp;
-                amp *= o === 0 ? 0.5 : 0.42;
+                amp *= o === 0 ? 0.61 : 0.55;
                 x *= 2.13;
             }
             const h = sum / norm;
@@ -579,7 +579,11 @@ export function bakeRanges(samples = RIDGE_SAMPLES) {
             if (range.cone) {
                 // Gullies cut the volcano's flanks: the ridged noise roughens its profile a little.
                 const cone = coneAt(range.cone, az);
-                if (cone > 0) crest[i] = Math.max(crest[i], cone * (0.97 + 0.06 * (h - 0.5)));
+                if (cone > 0) {
+                    const spur = gradient1D(octaves[3], az * 62) + 0.58 * gradient1D(octaves[2], az * 148)
+                        + 0.24 * gradient1D(octaves[4], az * 247);
+                    crest[i] = Math.max(crest[i], cone * (0.98 + 0.108 * (h - 0.5) + 0.078 * spur));
+                }
             }
         }
         const slope = new Float32Array(samples);
@@ -650,9 +654,9 @@ export const CORONA = Object.freeze({
     /** How much further a long exposure (a chain) carries the outer corona. */
     exposureGain: 2.4,
     /** The sun's axis on the sky: its resting tilt and how far it sways with the clock. */
-    axis: 18 * DEG,
-    axisSway: 9 * DEG,
-    axisSeconds: 260,
+    axis: 12 * DEG,
+    axisSway: 13 * DEG,
+    axisSeconds: 174,
 });
 
 /** Active-region streamers that rise one by one as the cycle climbs toward maximum. */
@@ -711,7 +715,7 @@ export const MOON = Object.freeze({
     /** The deepest lunar valley along the limb (solar radii): where Baily's beads break through. */
     valley: 0.0045,
     /** The chromosphere's thickness above the photosphere, and how far a flash lifts it. */
-    chromosphere: 0.022,
+    chromosphere: 0.038,
     flashLift: 0.03,
 });
 
@@ -776,17 +780,22 @@ export function cometAt(t, out = {}) {
  * sun's own frame (x right, y up): (x, y, brightness, colour temperature 0 warm … 1 blue).
  */
 export const BRIGHT_POINTS = Object.freeze([
-    Object.freeze([31, 9.5, 5.0, 0.62]), // Venus
-    Object.freeze([-19, 15, 2.1, 0.5]), // Jupiter
+    Object.freeze([28, 4.7, 4.4, 0.62]), // Venus
+    Object.freeze([-8, 6.1, 2.1, 0.5]), // Jupiter
     Object.freeze([7.4, -3.2, 0.9, 0.35]), // Mercury, in the outer corona
     Object.freeze([4.2, 5.8, 0.55, 0.85]), // Regulus
     Object.freeze([-33, -2.5, 0.7, 0.2]), // Mars
-    Object.freeze([46, 21, 0.75, 0.9]),
+    Object.freeze([21, 6.8, 0.75, 0.9]),
     Object.freeze([-41, 24, 0.6, 0.7]),
-    Object.freeze([20, 27, 0.5, 0.25]),
+    Object.freeze([35, 1.8, 0.5, 0.25]),
 ]);
 
 // ── The light of the hour ────────────────────────────────────────────────────────
+
+/** Nearest wading birds, as [horizontal screen fraction, distance in metres]. */
+export const NEAR_WADERS = Object.freeze([
+    Object.freeze([0.834, 25]), Object.freeze([0.889, 32]), Object.freeze([0.945, 28]),
+]);
 
 /**
  * The light at totality, one palette per step of the wheel. Scene-linear colours authored
@@ -824,17 +833,17 @@ export const PALETTES = Object.freeze([
     Object.freeze({
         // Amber rim, a red-orange band, a mauve belt under deep navy: the classic.
         name: 'ember',
-        zenith: [0.0018, 0.0036, 0.017],
-        mid: [0.0055, 0.008, 0.036],
-        horizon: [0.15, 0.036, 0.026],
-        glow: [0.95, 0.34, 0.055],
-        belt: [0.04, 0.016, 0.05],
+        zenith: [0.0016, 0.0048, 0.025],
+        mid: [0.007, 0.016, 0.074],
+        horizon: [0.29, 0.041, 0.032],
+        glow: [1.38, 0.54, 0.075],
+        belt: [0.075, 0.013, 0.061],
         haze: [0.15, 0.055, 0.04],
         ridge: [0.0035, 0.004, 0.0095],
-        alpen: [0.95, 0.38, 0.12],
-        coronaIn: [1.0, 0.94, 0.84],
-        coronaOut: [0.84, 0.88, 1.0],
-        chromo: [1.0, 0.16, 0.3],
+        alpen: [1.0, 0.34, 0.097],
+        coronaIn: [1.0, 0.91, 0.77],
+        coronaOut: [0.48, 0.76, 1.0],
+        chromo: [1.0, 0.046, 0.215],
         earth: [0.45, 0.55, 0.8],
         glowHeight: 0.026,
         bandHeight: 0.055,
@@ -846,10 +855,10 @@ export const PALETTES = Object.freeze([
         // A golden rim, an amber band and a pale green belt (twilight's own) under deep blue.
         name: 'gold',
         zenith: [0.0015, 0.0042, 0.018],
-        mid: [0.0035, 0.009, 0.036],
-        horizon: [0.15, 0.068, 0.016],
+        mid: [0.005, 0.017, 0.064],
+        horizon: [0.245, 0.088, 0.01],
         glow: [1, 0.6, 0.13],
-        belt: [0.045, 0.024, 0.035],
+        belt: [0.042, 0.051, 0.036],
         haze: [0.14, 0.085, 0.035],
         ridge: [0.0035, 0.0045, 0.009],
         alpen: [0.95, 0.55, 0.16],
@@ -867,10 +876,10 @@ export const PALETTES = Object.freeze([
         // A lemon rim, a coral band and an aquamarine belt under a deep teal sky.
         name: 'jade',
         zenith: [0.0008, 0.0042, 0.013],
-        mid: [0.0018, 0.011, 0.028],
-        horizon: [0.12, 0.048, 0.036],
+        mid: [0.001, 0.025, 0.054],
+        horizon: [0.22, 0.071, 0.045],
         glow: [0.92, 0.52, 0.17],
-        belt: [0.008, 0.038, 0.045],
+        belt: [0.005, 0.079, 0.098],
         haze: [0.1, 0.06, 0.05],
         ridge: [0.0025, 0.0048, 0.0075],
         alpen: [0.9, 0.5, 0.25],
@@ -888,10 +897,10 @@ export const PALETTES = Object.freeze([
         // Thin, cold desert air: a white-gold rim, a peach band, an icy belt under cobalt.
         name: 'azure',
         zenith: [0.001, 0.003, 0.02],
-        mid: [0.0025, 0.008, 0.046],
-        horizon: [0.13, 0.06, 0.045],
+        mid: [0.0032, 0.015, 0.096],
+        horizon: [0.192, 0.071, 0.062],
         glow: [0.9, 0.66, 0.32],
-        belt: [0.012, 0.03, 0.08],
+        belt: [0.014, 0.051, 0.146],
         haze: [0.07, 0.075, 0.1],
         ridge: [0.0025, 0.004, 0.011],
         alpen: [0.9, 0.55, 0.42],
@@ -909,10 +918,10 @@ export const PALETTES = Object.freeze([
         // A rose-orange rim, a magenta band and a violet belt under deep indigo.
         name: 'violet',
         zenith: [0.0032, 0.002, 0.02],
-        mid: [0.01, 0.005, 0.042],
-        horizon: [0.15, 0.03, 0.08],
+        mid: [0.015, 0.006, 0.072],
+        horizon: [0.234, 0.024, 0.122],
         glow: [0.9, 0.27, 0.16],
-        belt: [0.045, 0.015, 0.075],
+        belt: [0.058, 0.018, 0.156],
         haze: [0.11, 0.045, 0.1],
         ridge: [0.0045, 0.003, 0.011],
         alpen: [0.92, 0.36, 0.42],
@@ -930,10 +939,10 @@ export const PALETTES = Object.freeze([
         // A coral rim, a crimson band and a plum belt under a dark wine sky.
         name: 'rose',
         zenith: [0.0035, 0.002, 0.013],
-        mid: [0.011, 0.005, 0.03],
-        horizon: [0.17, 0.03, 0.04],
+        mid: [0.018, 0.005, 0.038],
+        horizon: [0.296, 0.022, 0.037],
         glow: [0.98, 0.3, 0.12],
-        belt: [0.05, 0.014, 0.045],
+        belt: [0.092, 0.016, 0.081],
         haze: [0.15, 0.045, 0.06],
         ridge: [0.0045, 0.0028, 0.0085],
         alpen: [0.98, 0.36, 0.3],
@@ -1034,7 +1043,7 @@ export function prominenceShape(seed, hard = false, out = {}) {
     const arch = hard || s < 0.5;
     out.kind = arch ? KIND.arch : KIND.hedge;
     out.halfWidth = arch ? 0.11 + s * 0.26 : 0.14 + (s - 0.5) * 0.32;
-    out.height = arch ? 0.24 + s * 0.46 : 0.16 + (s - 0.5) * 0.32;
+    out.height = arch ? 0.305 + s * 0.39 : 0.315 + (s - 0.5) * 0.36;
     if (hard) {
         out.halfWidth *= 1.25;
         out.height *= 1.4;

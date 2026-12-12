@@ -18,6 +18,7 @@ import {
 } from '../../src/themes/solar-eclipse/solar-eclipse-core.js';
 import { fallbackLayout } from '../../src/themes/solar-eclipse/solar-eclipse-composition.js';
 import { QUALITY } from '../../src/themes/solar-eclipse/solar-eclipse-quality.js';
+import { holdFlashing, REDUCED_FLASH_SCALE } from '../../src/utils/photosensitivity.js';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -208,6 +209,77 @@ describe('solar eclipse: an effect of its own per event', () => {
         expect(world.u.halo.value.y).toBeGreaterThan(1);
     });
 
+    it('keeps the light pillars for a perfect clear, including one scored after the last wave', () => {
+        const { world, go } = makeWorld();
+        world.onClear({ lines: 4 });
+        go(0.7);
+        expect(world.u.contact.value.x).toBe(0);
+        const { saluteAt } = world;
+        world.onClear({ crown: true });
+        go(0.9);
+        expect(world.u.contact.value.x).toBeGreaterThan(0.5);
+        expect(world.saluteAt).toBe(saluteAt);
+        world.resetSession();
+        go(0.2);
+        expect(world.u.contact.value.x).toBe(0);
+        world.onClear({ lines: 1, perfect: true });
+        go(0.9);
+        expect(world.u.contact.value.x).toBeGreaterThan(0.5);
+    });
+
+    it('responds to Reduce flashing during a perfect clear without restarting it', () => {
+        const { world, go } = makeWorld();
+        world.onClear({ lines: 4, perfect: true });
+        go(0.7);
+        const full = world.u.contact.value.x;
+        expect(full).toBeGreaterThan(0.5);
+        try {
+            holdFlashing(true);
+            go(0);
+            expect(world.u.contact.value.x).toBeCloseTo(full * REDUCED_FLASH_SCALE);
+            expect(world.u.contact.value.w).toBe(REDUCED_FLASH_SCALE);
+        } finally {
+            holdFlashing(false);
+        }
+        go(0);
+        expect(world.u.contact.value.x).toBeCloseTo(full);
+    });
+
+    it('reuses the streak pool for drop forks, cascade fans and level meteors', () => {
+        const { world } = makeWorld();
+        const live = () => world.streakEnds.filter((end) => end > world.time).length;
+        world.onLock({ u: 0.4, hardDrop: true });
+        expect(live()).toBe(3);
+        world.seek(10);
+        world.onClear({ lines: 1, cascade: 3 });
+        expect(live()).toBeGreaterThan(1);
+        world.seek(10);
+        world.levelUp(2);
+        expect(live()).toBeGreaterThan(3);
+        const starts = world.streakEnds.slice();
+        world.levelUp(3);
+        expect(world.streakEnds).toEqual(starts);
+        world.seek(10);
+        world.setReducedMotion(true);
+        world.levelUp(2);
+        world.onClear({ lines: 1, cascade: 3 });
+        world.onLock({ u: 0.4, hardDrop: true });
+        expect(live()).toBe(1);
+    });
+
+    it('bounds shader loops to active rows and releases them when the rings and jets expire', () => {
+        const { world, go } = makeWorld();
+        const { activeRipples, activeProminences, contact } = world.u;
+        expect(activeRipples.value + activeProminences.value).toBe(0);
+        world.onClear({ lines: 2 });
+        go(0.45);
+        expect(activeProminences.value).toBeGreaterThan(0);
+        expect(activeRipples.value).toBeGreaterThan(0);
+        expect(contact.value.z).toBeGreaterThan(0);
+        go(20, 0.2);
+        expect(activeRipples.value + activeProminences.value).toBe(0);
+    });
+
     it('sweeps the shadow back across the sky after a perfect clear\'s diamond, west to east', () => {
         const { world, go } = makeWorld();
         world.onClear({
@@ -286,6 +358,8 @@ describe('solar eclipse: an effect of its own per event', () => {
         expect(world.u.sweep.value.z).toBe(0);
         expect(world.thirdContact(world.time)).toBe(0);
         expect(world.u.coronaWave.value.y + world.u.coronaWave.value.w).toBe(0);
+        const { x, y, z } = world.u.contact.value;
+        expect(x + y + z).toBe(0);
     });
 
     it('keeps the shadow bands still under reduced motion', () => {
@@ -294,5 +368,6 @@ describe('solar eclipse: an effect of its own per event', () => {
         world.onClear({ rows: [19, 18], lines: 2 });
         go(0.4);
         expect(world.u.bands.value).toBe(0);
+        expect(world.u.contact.value.z).toBe(0);
     });
 });

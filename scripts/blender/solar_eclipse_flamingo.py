@@ -12,14 +12,13 @@ leaves every other scene alone.
 A greater flamingo, the bird of the flooded salt flat: pale pink body, a long thin neck, a small
 head on a heavy bill bent down at its middle (black from the bend), long pink-grey legs, long
 narrow wings whose coverts are coral pink and whose flight feathers, primaries and secondaries
-alike, are black. The theme shows it at totality against the bright band of the horizon, 6 to 30
+alike, are black. The theme shows it at totality against the bright band of the horizon, 6 to 65
 px tall, so the shape is built for the silhouettes that name a flamingo at that size: in flight
 the long flying cross (the neck stretched straight forward, the legs trailing straight back past
 the tail, the wings beating in the middle); standing, a small body held high on two stilts with
-the neck in its S. Real size (a 1.55 m span). Nothing in the scene stands nearer than about 110 m,
-where the bird is under 30 px across, so it is cut lean: 544 triangles (an eight-sided body, the
-neck, bill and legs four-sided tubes with rings only where they bend, a wing of eight stations and
-a six-point section that still splits the coral coverts from the black flight feathers).
+the neck in its S. Real size (a 1.55 m span). The three nearest birds stand in
+the foreground. Keep their hooked bills, curved necks and the break between the bright coverts
+and dark primaries legible there. The same 600 triangles serve the distant birds.
 
 The rig is sixteen bones: the body; four neck segments and the head; the leg (tibiotarsus) and
 shank (tarsometatarsus, the foot at its end) of each side; the arm, forearm and hand of each
@@ -66,11 +65,11 @@ def lin(hex_colour):
 
 PLUMAGE = {
     "pale": lin("#f3cfcc"),        # the body's pale pink
-    "body": lin("#efb3b2"),        # back and flanks, a little deeper
-    "breast": lin("#f1bdbb"),
-    "neck": lin("#efbcbc"),
-    "coverts": lin("#e8566f"),     # the wing's coral-pink coverts
-    "lesser": lin("#f0899a"),      # the leading edge's paler pink
+    "body": lin("#ff7e8e"),        # back and flanks, a little deeper
+    "breast": lin("#ffa2a5"),
+    "neck": lin("#ff929b"),
+    "coverts": lin("#fe3550"),     # the wing's coral-pink coverts
+    "lesser": lin("#ff7790"),      # the leading edge's paler pink
     "under": lin("#df4d68"),       # the underwing's coverts
     "black": lin("#141315"),       # primaries and secondaries
     "leg": lin("#c58d93"),         # pink-grey legs
@@ -318,11 +317,11 @@ def tube(b, stations, sides, look, skin, cap_start=True, cap_end=True, squash=0.
 # Body: z, half width, top, bottom, centre height (tail at the back, the neck's root in front).
 BODY = [
     (0.232, 0.030, 0.030, 0.030, 0.036),
-    (0.170, 0.084, 0.080, 0.092, 0.011),
+    (0.170, 0.084, 0.083, 0.099, 0.011),
     (0.080, 0.111, 0.109, 0.115, 0.000),
     (-0.030, 0.113, 0.111, 0.107, 0.001),
-    (-0.140, 0.093, 0.091, 0.077, 0.012),
-    (-0.240, 0.050, 0.046, 0.032, 0.024),
+    (-0.140, 0.098, 0.105, 0.077, 0.017),
+    (-0.240, 0.059, 0.060, 0.038, 0.032),
     (-0.330, 0.012, 0.009, 0.007, 0.029),
 ]
 BODY_RING = 8
@@ -330,6 +329,9 @@ BODY_RING = 8
 
 def body_colour(z, up):
     c = mix(PLUMAGE["pale"], PLUMAGE["body"], smooth(0.1, 0.7, up))
+    # A rose mantle, a pale line down the breast and a deeper rump.
+    mantle = smooth(0.02, 0.21, -z) * smooth(-0.4, 0.3, up)
+    c = mix(c, PLUMAGE["coverts"], mantle * 0.74)
     return mix(c, PLUMAGE["breast"], smooth(0.12, 0.2, z))
 
 
@@ -353,11 +355,11 @@ def build_body(b):
 
 
 # The neck and head along z (the rest pose is the bird on the wing): z, half width, half height.
-# A ring at every joint and one between, so the S bends smoothly; the head's three at the end.
+# A ring at every joint and one between, so the S bends smoothly; the head's four at the end.
 NECK = [
     (0.200, 0.036, 0.036), (0.262, 0.026, 0.028), (0.360, 0.019, 0.021), (0.430, 0.0175, 0.0195),
     (0.500, 0.0165, 0.0185), (0.570, 0.016, 0.018), (0.640, 0.016, 0.018), (0.710, 0.017, 0.0195),
-    (0.776, 0.021, 0.024), (0.815, 0.027, 0.029), (0.858, 0.022, 0.026),
+    (0.776, 0.022, 0.024), (0.804, 0.031, 0.032), (0.831, 0.032, 0.034), (0.858, 0.024, 0.026),
 ]
 TUBE_SIDES = 4
 
@@ -373,7 +375,7 @@ def build_neck(b):
 
 # The bill: thick at its base, bent down at its middle, black from the bend (z, y, hw, hh).
 BILL = [
-    (0.852, 0.036, 0.017, 0.023), (0.910, 0.032, 0.012, 0.017), (0.945, 0.012, 0.0088, 0.0115),
+    (0.852, 0.036, 0.020, 0.025), (0.910, 0.032, 0.016, 0.022), (0.945, 0.012, 0.012, 0.016),
     (0.958, -0.021, 0.0046, 0.0055),
 ]
 
@@ -416,7 +418,7 @@ def build_leg(b, side):
 
 
 # Wings: stations along the span (|x|, m), one at each joint and one between.
-STATIONS = [0.075, 0.150, 0.290, 0.380, 0.470, 0.600, 0.720, 0.780]
+STATIONS = [0.075, 0.150, 0.290, 0.380, 0.470, 0.537, 0.600, 0.671, 0.720, 0.780]
 # Leading and trailing edges (z) along the span: long narrow wings, the hand tapering to a
 # rounded tip.
 LEADING = [(0.075, 0.140), (0.200, 0.142), (0.300, 0.138), (0.470, 0.148), (0.560, 0.124), (0.650, 0.082),
@@ -443,7 +445,7 @@ def airfoil(c, t, x):
 def wing_colour(s, x, upper):
     """s: |x| along the span; x: chord fraction 0 LE .. 1 TE. Coverts pink, flight feathers black."""
     hand = smooth(0.46, 0.50, s)
-    covert_edge = 0.46 * (1 - hand) + 0.30 * hand
+    covert_edge = 0.56 * (1 - hand) + 0.38 * hand
     covert_edge *= 1 - smooth(0.56, 0.64, s)    # past the primary coverts: all primary
     black = smooth(covert_edge - 0.04, covert_edge + 0.04, x) if covert_edge > 0.02 else 1.0
     if upper:
@@ -458,7 +460,7 @@ def build_wing(b, side):
     rings = []
     for s in STATIONS:
         le = interp(LEADING, s)
-        te = interp(TRAILING, s)
+        te = interp(TRAILING, s) - (0.018 if s in (0.537, 0.671) else 0.0)
         c = le - te
         cy = wing_centre(s)
         t = interp(THICKNESS, s)
@@ -537,7 +539,7 @@ GLIDE = dict(sh_elev=4, sh_sweep=3, sh_twist=2, el_flex=6, wr_fold=6, wr_elev=-3
 # Standing: the body high on straight legs, the wing folded flat along the flank and scaled into
 # it, the neck in its S, the bill hanging.
 FOLDED = dict(sh_elev=-9, sh_sweep=101, sh_twist=-80, el_flex=0, wr_fold=0, wr_elev=0, wr_twist=0, scale=0.5)
-S_NECK = dict(n0=72, n1=36, n2=-42, n3=-52, head=-26)
+S_NECK = dict(n0=74, n1=47, n2=-44, n3=-60, head=-23)
 LEGS_DOWN = dict(hipL=90, kneeL=0, hipR=90, kneeR=0)
 STAND = dict(pitch=-2, **S_NECK, **LEGS_DOWN)
 # One stride from the left foot set down ahead; the swing leg's shank folds well back.

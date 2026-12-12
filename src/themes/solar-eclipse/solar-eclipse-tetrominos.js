@@ -8,21 +8,21 @@ export const SOLAR_ECLIPSE_TETROMINOS = {
     version: 1,
 
     colors: {
-        I: '#fff7b1', // Corona gold
-        O: '#ff9635', // Amber flare
-        T: '#ff5f8a', // Rose aurora
-        S: '#c3e8ff', // Pale blue halo
-        Z: '#ffbe5d', // Ember orange
-        J: '#7085ff', // Twilight indigo
-        L: '#ffeedd', // Warm eclipse white
-        GARBAGE: '#0a0b14', // Umbra shadow
+        I: '#ffda68', // Corona gold
+        O: '#ff874a', // Amber flare
+        T: '#ff598b', // Chromosphere
+        S: '#61e6d5', // Turquoise twilight
+        Z: '#609aff', // Cobalt sky
+        J: '#c496ff', // Violet belt
+        L: '#fff0db', // Warm eclipse white
+        GARBAGE: '#837f9f', // Shadowed salt
     },
 
     renderMode: 'glow',
 
     effects: {
         glowRadius: 10,
-        glowIntensity: 0.7,
+        glowIntensity: 0.58,
         glowColor: 'auto',
 
         outline: true,
@@ -31,26 +31,26 @@ export const SOLAR_ECLIPSE_TETROMINOS = {
 
         pulse: true,
         pulseSpeed: 0.04,
-        pulseAmplitude: 0.22,
+        pulseAmplitude: 0.12,
 
         shimmer: true,
         shimmerSpeed: 0.06,
-        shimmerIntensity: 0.18,
+        shimmerIntensity: 0.09,
 
         trails: true,
         trailLength: 0.18,
-        trailOpacity: 0.3,
+        trailOpacity: 0.22,
     },
 
     rendererOverrides: {
         canvas: {
             glowRadius: 8,
-            glowIntensity: 0.65,
+            glowIntensity: 0.55,
             outlineWidth: 1.5,
         },
         phaser: {
             glowRadius: 12,
-            glowIntensity: 0.75,
+            glowIntensity: 0.62,
             outlineWidth: 1.9,
         },
     },

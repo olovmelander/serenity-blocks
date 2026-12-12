@@ -288,7 +288,18 @@ describe('the wading flock', () => {
                     expect(Math.abs(q.x - world.sunScreenX), `${w}x${h} bird ${i} t ${t}`).toBeGreaterThan(0.025);
                     // On the water, below the horizon, never in front of the sun's image.
                     expect(q.y).toBeGreaterThan(WORLD.horizonY);
-                    expect(q.y).toBeLessThan(WORLD.horizonY + 0.06);
+                    if (i < FLOCK.near.length) {
+                        expect(q.x).toBeGreaterThan(card.x1);
+                        expect(q.x).toBeLessThan(1);
+                        expect(q.y).toBeGreaterThan(WORLD.horizonY + 0.08);
+                        expect(q.y).toBeLessThan(WORLD.horizonY + 0.16);
+                        // The reflected wingtip is as far below the water as the
+                        // real one is above it. The water lies at -eye.
+                        const image = projectRest(view, [s.place[0], -MIRROR.eye - 2.2 * s.size, s.place[2]]);
+                        expect(image.y).toBeLessThan(1);
+                    } else {
+                        expect(q.y).toBeLessThan(WORLD.horizonY + 0.06);
+                    }
                 }
             }
         });
@@ -380,6 +391,55 @@ describe('the flamingos in the world', () => {
             expect(world.flamingos.count).toBeLessThanOrEqual(world.tier.flamingos.flock + world.tier.flamingos.flight);
             expect(world.flamingos.meshes.length).toBe(2);
         });
+    });
+
+    it('anchors each wake to its wader and hides it when the flock is hidden', () => {
+        const { world } = composed(1600, 900);
+        const { waders } = world.u.tables;
+        expect(waders).toHaveLength(FLOCK.near.length);
+        for (const t of [3, 21, 94]) {
+            world.seek(t);
+            world.flamingos.update(world);
+            const { birds } = world.flamingos;
+            waders.forEach((v, i) => {
+                expect(v.x).toBeCloseTo(birds[i].place[0]);
+                expect(v.y).toBeCloseTo(birds[i].place[2]);
+                expect(v.w).toBe(1);
+            });
+        }
+        world.showOnlyParts(['sky']);
+        world.flamingos.update(world);
+        waders.forEach((v) => expect(v.w).toBe(0));
+    });
+
+    it('matches a fresh flight plan after a new slot, a seek, pinning and rotation', () => {
+        const { world } = composed(1600, 900);
+        const { flamingos } = world;
+        const fresh = new Float32Array(flamingos.table.length);
+        const flightMost = world.tier.flamingos.flight;
+        const compare = (time, pinned = null) => {
+            world.seek(time);
+            flamingos.update(world);
+            const view = restView({ fov: world.fov(), aspect: world.aspect, pitch: world.pitch() });
+            const span = flockSpan(view, world.layoutNow(), world.sunScreenX);
+            const count = writeBirds({
+                time, view, span, flightMost, pinned,
+            }, flamingos.flock, fresh);
+            expect(flamingos.count).toBe(count);
+            const start = flamingos.flock.length * BIRD_FLOATS;
+            const end = count * BIRD_FLOATS;
+            expect(flamingos.table.subarray(start, end)).toEqual(fresh.subarray(start, end));
+        };
+        compare(14);
+        compare(FLIGHT.period * 3 + 14);
+        compare(14);
+        flamingos.pin(3, 8);
+        compare(14, { k: 3, start: 8 });
+        world.setViewport(390, 844, 390 / 844);
+        world.setLayout(fallbackLayout(390, 844), 390 / 844);
+        compare(14, { k: 3, start: 8 });
+        flamingos.pin(0, null);
+        compare(14);
     });
 
     it('replays the same frame after a seek, and a pinned flight is in the air', () => {

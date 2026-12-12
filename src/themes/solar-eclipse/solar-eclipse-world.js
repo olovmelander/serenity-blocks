@@ -9,8 +9,8 @@
  *            to the sun's limb (the board's columns laid over the top of the sun, left to
  *            right), where a PROMINENCE of that colour rises: an arch, or a ragged hedgerow. The
  *            limb keeps twelve; each stands about half a minute. It is born in a flare at its
- *            feet, and the mirror gives back the mote's flight and the flare. A hard drop raises
- *            a taller arch and a brighter flare, and jolts the lens.
+ *            feet, and the mirror gives back the mote's flight and the flare. A hard drop splits
+ *            the flight into three strands, raises a taller arch and jolts the lens.
  *   onClear  a necklace of light (Baily's beads) runs round the black sun, one bead per line,
  *            the chromosphere flashes, and the oldest prominences ERUPT, two per line: each
  *            lifts off the limb and is flung out through the corona. With none held, white
@@ -19,11 +19,12 @@
  *            floods back for a breath) and a coronal mass ejection. Every clear drops a ring
  *            into the sun's own reflection; the diamond lays a glitter path down the water and
  *            sends shadow bands racing over the salt. A twist twists the corona and winds a
- *            whirl into the mirror.
+ *            whirl into the mirror. Great clears lift the waders' wings in sequence. A perfect
+ *            clear adds alternating rays around the moon and pillars above the far shore.
  *   onCombo  the chain is a longer exposure: the outer corona reaches further, the faint stars
  *            come out and earthshine lights the moon's face, and the water stills to glass. It
  *            closes slowly when the chain breaks.
- *   levelUp  the light turns one step (it also turns by itself, one step every HOUR_SECONDS):
+ *   levelUp  meteors cross the far shore and the light turns one step (it also turns by itself):
  *            ember → gold → jade → azure → violet → rose → round again, and the solar cycle
  *            with it, from the long wings of a quiet sun to the round crown of an active one.
  *
@@ -160,10 +161,10 @@ const ABOVE = Object.freeze({ diamond: -150 * DEG, cme: 12 * DEG });
 
 /** The rings the gameplay drops on the mirror: their slope (strength) per event. */
 const RING = Object.freeze({
-    clear: 0.026,
-    line: 0.009,
-    great: 0.06,
-    whirl: 0.05,
+    clear: 0.016,
+    line: 0.006,
+    great: 0.043,
+    whirl: 0.041,
     level: 0.02,
 });
 /** How bright the diamond's glitter path burns on the water, per unit of its glare. */
@@ -179,7 +180,7 @@ const VOLCANO_RANGE = RANGES.find((range) => range.cone);
  * keeps the daylight it had.
  */
 export const SWEEP = Object.freeze({
-    from: -1.15, speed: 1.25, soft: 0.11, curtain: 0.55, seconds: 2.6,
+    from: -0.82, speed: 0.69, soft: 0.106, curtain: 0.73, seconds: 2.8,
 });
 
 /**
@@ -302,6 +303,9 @@ export class SolarEclipseWorld {
          *   burst    the diamond's flare as the light breaks through (each re-flare adds)
          *   beads    the necklace's light (× BEAD_GAIN)
          */
+        this.totality = new Swell({
+            attack: 0.62, release: 2.3, ceiling: 1.24, knee: 1,
+        });
         this.corona = new Swell({ release: 1.6, ceiling: 0.62, knee: 0.38 });
         this.flashes = new Swell({ release: 0.9, ceiling: 1.2, knee: 1.0 });
         /** The chromosphere's flash as it burns this frame (the swell's reading). */
@@ -345,6 +349,7 @@ export class SolarEclipseWorld {
         this.exposureTarget = 0;
         this.level = 1;
         this.hourShift = 0;
+        this.totality.reset();
         this.corona.reset();
         this.flashes.reset();
         this.flash = 0;
@@ -361,6 +366,7 @@ export class SolarEclipseWorld {
         /** A clear's waves through the corona (two may run), a halo CME, a level-up's pulse. */
         this.waves = [{ at: -100, strength: 0 }, { at: -100, strength: 0 }];
         this.halo = { at: -100, power: 0 };
+        this.saluteAt = -100;
         this.pulse = { at: -100, strength: 0 };
         this.necklace.angle = 0;
         this.necklace.at = -100;
@@ -475,6 +481,8 @@ export class SolarEclipseWorld {
         this.exposureTarget = 0;
         this.level = 1;
         this.scheduled.length = 0;
+        this.totality.reset();
+        this.saluteAt = -100;
         this.prominences.forEach((p) => {
             if (p.on) p.fades = Math.min(p.fades, this.time + 2.5);
         });
@@ -506,7 +514,9 @@ export class SolarEclipseWorld {
      */
     sunRadius() {
         const fov = this.fov();
-        if (!this.sunBeside) return WORLD.sunShare * 0.5 * fov * DEG;
+        // In portrait the space above the queue can be shorter than the
+        // usual diameter. Leave a margin for the glow and camera breath.
+        if (!this.sunBeside) return Math.min(WORLD.sunShare * 0.5, this.sunScreenY * 0.69) * fov * DEG;
         const across = 2 * Math.atan(Math.tan((fov * Math.PI) / 360) * this.aspect);
         return Math.min(WORLD.sunShare * fov * DEG, this.freeShare * across * 0.3);
     }
@@ -562,7 +572,7 @@ export class SolarEclipseWorld {
             this.sunScreenY = WORLD.sunScreenY;
         } else {
             this.sunScreenX = 0.5;
-            this.sunScreenY = clamp((card ? card.y0 : 0.2) * 0.52, 0.06, 0.3);
+            this.sunScreenY = clamp((card ? card.y0 : 0.2) * 0.5, 0.028, 0.3);
         }
         const angles = this.restAngles(this.sunScreenX, this.sunScreenY);
         this.sunAzTarget = angles[0];
@@ -608,8 +618,13 @@ export class SolarEclipseWorld {
     updateCamera(camera, sim) {
         const t = sim.time;
         const still = this.reduced;
+        // A phone can have just a few pixels of air above the moon. Scale
+        // the whole camera move together, including pointer and impact.
+        const allowance = this.sunBeside ? 1 : Math.min(1, this.sunScreenY * 6);
+        const motion = still ? 0 : allowance;
         let yaw = 0;
-        let pitch = this.pitch();
+        const rest = this.pitch();
+        let pitch = rest;
         if (!still) {
             yaw = Math.sin(t * 0.041) * 0.0035 + Math.sin(t * 0.017 + 1.3) * 0.002 - (sim.pointerX || 0) * 0.008;
             pitch += Math.sin(t * 0.029 + 0.7) * 0.0018 - (sim.pointerY || 0) * 0.005;
@@ -626,11 +641,11 @@ export class SolarEclipseWorld {
             this.updatePixelAngle();
         }
         camera.position.set(0, 0, 0);
-        camera.rotation.set(pitch, yaw, 0, 'YXZ');
+        camera.rotation.set(rest + (pitch - rest) * motion, yaw * motion, 0, 'YXZ');
         // The shared breath (shared/camera-breath.js) on top of the sway above, before the lens's
         // basis is taken from the camera: the view only turns (a sky has no near layer), off under
         // reduced motion.
-        applyCameraBreath(camera, t, { scale: still ? 0 : 1 });
+        applyCameraBreath(camera, t, { scale: motion });
         this.adoptCamera(camera);
     }
 
@@ -697,7 +712,8 @@ export class SolarEclipseWorld {
      * the mote nearest its landing (never one just leaving the card).
      */
     streak(from, to, {
-        start = this.time, duration = 0.8, rgb = DEFAULT_SPARK, power = 1, tail = 0.3, width = 3.6, bow = 0,
+        start = this.time, duration = 0.8, rgb = DEFAULT_SPARK, power = 1,
+        tail = 0.3, width = 3.6, bow = 0, meteor = false,
     } = {}) {
         const slots = this.fx?.count ?? STREAKS;
         let index = -1;
@@ -719,7 +735,7 @@ export class SolarEclipseWorld {
         streaks[index * 4].set(from[0], from[1], from[2], start);
         streaks[index * 4 + 1].set(to[0], to[1], to[2], duration);
         streaks[index * 4 + 2].set(rgb[0], rgb[1], rgb[2], power);
-        streaks[index * 4 + 3].set(0, tail, width, bow);
+        streaks[index * 4 + 3].set(meteor ? 1 : 0, tail, width, bow);
     }
 
     /**
@@ -727,7 +743,7 @@ export class SolarEclipseWorld {
      * the oldest slot is taken.
      */
     ripple(x, z, {
-        strength = RING.clear, kind = 0, turn = 2.6, start = this.time,
+        strength = RING.clear, kind = 0, turn = 2.6, start = this.time, single = false,
     } = {}) {
         let index = 0;
         for (let i = 1; i < MIRROR.ripples; i += 1) {
@@ -736,7 +752,7 @@ export class SolarEclipseWorld {
         this.rippleAt[index] = start;
         const { ripples } = this.u.tables;
         ripples[index * 2].set(x, z, start, strength);
-        ripples[index * 2 + 1].set(kind, turn, 0, 0);
+        ripples[index * 2 + 1].set(kind, turn, single ? 1 : 0, 0);
         return index;
     }
 
@@ -822,12 +838,25 @@ export class SolarEclipseWorld {
             duration: flight,
             rgb,
             power: hard ? 1.5 : 1.1,
-            tail: 0.28,
-            width: hard ? 5.0 : 3.8,
+            tail: hard ? 0.54 : 0.34,
+            width: hard ? 6.2 : 4.4,
             bow: (sy > where.y ? -1 : 1) * 0.04,
         });
 
-        // The hotter play runs, the taller and brighter the flux ropes the board raises.
+        // A drop splits into two narrow prongs that rejoin the leading light.
+        if (hard && !this.reduced) {
+            for (let k = -1; k <= 1; k += 2) {
+                this.streak(from, to, {
+                    start: this.time + 0.028,
+                    duration: flight,
+                    power: 0.6,
+                    rgb,
+                    tail: 0.46,
+                    width: 2.2,
+                    bow: (sy > where.y ? -1 : 1) * (0.04 + k * 0.018),
+                });
+            }
+        }
         const { level } = this.heat;
         const shape = prominenceShape(this.rand(), hard);
         this.raise(this.takeSlot(), {
@@ -873,6 +902,8 @@ export class SolarEclipseWorld {
         // Each size of clear has a signature of its own on top of the beads: two lines send
         // shadow bands racing over the flat, three a wave of light out through the corona along
         // its streamers (and fainter bands), four the diamond ring.
+        // An aftershock sends a fan of falling light from the last eruption.
+        if (wave > 0) this.starFall(Math.min(5, wave + 1), time, wave);
         if (lines === 2) this.bandSwell.hit(0.85, time);
         if (lines === 3) {
             this.bandSwell.hit(0.45, time);
@@ -916,7 +947,10 @@ export class SolarEclipseWorld {
         if (echo) {
             const [ex, ez] = echo;
             const deeper = 1 + 0.3 * Math.min(wave, 5);
-            this.ripple(ex, ez, { strength: (big ? RING.great : RING.clear + RING.line * (lines - 1)) * deeper });
+            this.ripple(ex, ez, {
+                strength: (big ? RING.great : RING.clear + RING.line * (lines - 1)) * deeper,
+                single: lines === 1 && !big && !c.twist && !wave,
+            });
             if (big) this.ripple(ex, ez, { strength: RING.great * 0.7, start: time + 0.55 });
             if (c.twist) {
                 this.ripple(ex, ez, {
@@ -926,6 +960,7 @@ export class SolarEclipseWorld {
         }
 
         if (big) {
+            if (time - this.saluteAt > 3.5) this.saluteAt = time;
             // A back-to-back's diamond burns brighter than the first.
             const power = (c.perfect ? 1.3 : 1) * (c.b2b ? 1.15 : 1);
             this.schedule(time + 0.14, () => this.diamondRing(aim.diamond + (this.rand() - 0.5) * 0.5, power));
@@ -933,6 +968,7 @@ export class SolarEclipseWorld {
             this.corona.hit(0.7, time);
             this.shake.hit(0.0022, time);
             if (c.perfect) {
+                this.totality.hit(1, time);
                 this.flashes.hit(0.9, time);
                 this.schedule(time + 1.1, () => this.addBeads(6, 1.4, this.time));
                 // The second totality: as the diamond closes, the moon's shadow rushes back
@@ -949,8 +985,8 @@ export class SolarEclipseWorld {
             // Back-to-back: a halo CME, a shell of the corona blown out all round the sun, twin
             // ejections either side of the crown, and the corona flares.
             this.haloCme(big ? 1.2 : 1.0);
-            const twin = Math.PI - aim.cme;
-            this.schedule(time + 0.62, () => this.ejection(twin + (this.rand() - 0.5) * 0.3, 1.1));
+            const twin = Math.PI - aim.cme - (this.sunBeside ? 0.59 : 0.21);
+            this.schedule(time + 0.78, () => this.ejection(twin + (this.rand() - 0.5) * 0.3, 1.1));
             if (!big) this.schedule(time + 0.5, () => this.ejection(aim.cme + (this.rand() - 0.5) * 0.3, 1.1));
             this.flashes.hit(0.35, time);
             this.corona.hit(0.35, time);
@@ -968,6 +1004,8 @@ export class SolarEclipseWorld {
      */
     crown() {
         const { time } = this;
+        if (time - this.saluteAt > 3.5) this.saluteAt = time;
+        this.totality.hit(1, time);
         const aim = this.sunBeside ? BESIDE : ABOVE;
         this.schedule(time + 0.05, () => this.diamondRing(aim.diamond + (this.rand() - 0.5) * 0.5, 1.3));
         this.schedule(time + 0.35, () => this.addBeads(BEADS_MAX, 1.4, this.time));
@@ -1140,6 +1178,34 @@ export class SolarEclipseWorld {
         return open * (1 - close);
     }
 
+    // Meteors streak down the far side of the sky on a level, and break
+    // outward from the limb on cascades. Reuse the lock ribbons and their echoes.
+    starFall(count, time, wave = 0) {
+        if (this.reduced || !this.sunBeside) return;
+        const random = mulberry32(749 + Math.floor(time * 10) + wave);
+        for (let i = 0; i < count; i += 1) {
+            const angle = 0.34 + random() * 2.48;
+            const x = 0.71 + random() * 0.26;
+            const y = 0.04 + random() * 0.19;
+            const from = wave
+                ? this.sunPoint(Math.cos(angle) * 1.06, Math.sin(angle) * 1.06, [0, 0, 0])
+                : this.screenRay(x, y).toArray();
+            const r = 2.05 + random() * 1.35;
+            const to = wave
+                ? this.sunPoint(Math.cos(angle) * r, Math.sin(angle) * r, [0, 0, 0])
+                : this.screenRay(x - 0.095, y + 0.16).toArray();
+            this.streak(from, to, {
+                start: time + i * (wave ? 0.07 : 0.19),
+                duration: (wave ? 0.53 : 0.92) + random() * 0.32,
+                power: 0.73 + random() * 0.42,
+                width: 2.7 + random() * 2.5,
+                rgb: i % 2 ? [0.4, 0.78, 1] : DEFAULT_SPARK,
+                tail: 0.58,
+                meteor: true,
+            });
+        }
+    }
+
     /** The true combo (0 = the chain broke). */
     onCombo(combo) {
         this.combo = Math.max(0, Math.round(combo || 0));
@@ -1161,7 +1227,10 @@ export class SolarEclipseWorld {
         // The shadow moves on: a pulse of light runs round the horizon from its bright side.
         const live = this.time - this.pulse.at < 1.2;
         this.pulse.strength = live ? Math.min(1.6, this.pulse.strength + 0.4) : 1;
-        if (!live) this.pulse.at = this.time;
+        if (!live) {
+            this.pulse.at = this.time;
+            this.starFall(7, this.time);
+        }
         const echo = this.reflectionPoint(0, 0);
         if (echo) this.ripple(echo[0], echo[1], { strength: RING.level });
         this.surge.levelUp(this.time);
@@ -1198,6 +1267,15 @@ export class SolarEclipseWorld {
         const w = this.weatherNow(time);
         u.weather.value.set(w.rows, w.towers, w.deck, w.lenticular);
         u.cloudClock.value = time;
+        // The last daylight travels along the far shore. Its sweep, the longer solar
+        // cycle, the wind and the stars all have different periods, even at level one.
+        const tide = this.reduced ? 0 : time;
+        u.twilight.value.set(
+            0.14 + 0.235 * Math.cos(tide * 0.051) + 0.08 * Math.sin(tide * 0.103),
+            0.83 + 0.34 * Math.sin(tide * 0.138) + 0.16 * Math.cos(tide * 0.037),
+            0.135 + 0.07 * (1 + Math.cos(tide * 0.085)),
+            0.71 + 0.29 * Math.sin(tide * 0.093),
+        );
         // The comet now and then (a pinned age shows the first one at that age).
         const comet = cometAt(this.cometPin === null ? time : COMET.offset + this.cometPin, this._comet);
         u.comet.value.set(comet.angle, comet.distance, comet.power * (this.sunBeside ? 1 : 0.7), comet.curl);
@@ -1230,7 +1308,13 @@ export class SolarEclipseWorld {
     /** The prominence and streamer tables, as they stand at this.time. */
     writeTables() {
         const { time, u } = this;
-        const { prominences } = u.tables;
+        const { prominences, ripples } = u.tables;
+        u.activeRipples.value = 0;
+        for (let i = 0; i < MIRROR.ripples; i += 1) {
+            const row = ripples[i * 2];
+            if (row.w > 0.001 && time < row.z + MIRROR.rippleLife * 1.6) u.activeRipples.value = i + 1;
+        }
+        u.activeProminences.value = 0;
         for (let i = 0; i < PROMINENCES; i += 1) {
             const p = this.prominences[i];
             if (p.on && time > p.fades) p.on = false;
@@ -1241,14 +1325,17 @@ export class SolarEclipseWorld {
                 c.set(0, 0, 0, 0);
                 continue;
             }
+            u.activeProminences.value = i + 1;
             a.set(p.angle, p.halfWidth, p.height, p.seed);
             b.set(p.born, p.erupts, p.fades, p.kind);
             c.set(p.rgb[0], p.rgb[1], p.rgb[2], p.power);
         }
+        u.activeStreamers.value = 0;
         const strength = streamersAt(u.cycle.value, this._streamers);
         for (let i = 0; i < STREAMERS; i += 1) {
             const s = STREAMER_SET[i];
-            const sway = Math.sin(time / 47 + i * 1.7) * 0.05;
+            if (strength[i] > 0.002) u.activeStreamers.value = i + 1;
+            const sway = Math.sin(time / 18 + i * 1.7) * 0.082;
             u.tables.streamers[i].set(wrapAngle(s.angle + sway), s.width, strength[i], i);
         }
     }
@@ -1370,7 +1457,9 @@ export class SolarEclipseWorld {
         }
 
         // Shadow bands: the diamond's, or a double's racing over the flat.
-        u.bands.value = Math.max(u.bands.value, this.reduced ? 0 : this.bandSwell.valueAt(time));
+        const shadowBands = this.reduced ? 0 : this.bandSwell.valueAt(time);
+        u.bands.value = Math.max(u.bands.value, shadowBands) * fs;
+        u.contact.value.set(this.totality.valueAt(time) * fs, third * fs, shadowBands * fs, fs);
 
         // The shadow sweeping back across the sky, the daylight held ahead of its front.
         const sw = this.sweep;
@@ -1381,16 +1470,16 @@ export class SolarEclipseWorld {
                 SWEEP.from + sAge * SWEEP.speed,
                 SWEEP.soft,
                 sw.day * fs * fadeOut,
-                SWEEP.curtain * smooth01(sAge / 0.3) * fadeOut,
+                SWEEP.curtain * smooth01(sAge / 0.3) * fadeOut * fs,
             );
         } else {
             u.sweep.value.set(-3, SWEEP.soft, 0, 0);
         }
         // The waves through the corona, the halo CME, the level-up's pulse round the horizon.
         const [wa, wb] = this.waves;
-        u.coronaWave.value.set(wa.at, wa.strength, wb.at, wb.strength);
-        u.halo.value.set(this.halo.at, this.halo.power * (this.reduced ? 0.6 : 1), 0, 0);
-        u.pulse.value.set(this.pulse.at, this.pulse.strength * fs, umbraAzAt(time) + 0.25, 0);
+        u.coronaWave.value.set(wa.at, wa.strength * fs, wb.at, wb.strength * fs);
+        u.halo.value.set(this.halo.at, this.halo.power * fs * (this.reduced ? 0.6 : 1), 0, 0);
+        u.pulse.value.set(this.pulse.at, this.pulse.strength * fs, umbraAzAt(time) * 0.34 + 0.28, 0);
 
         // The heat opens the exposure a little by itself (a quick hand with no chain still brings
         // the outer corona and the first stars out); the chain opens it all the way.
@@ -1461,7 +1550,7 @@ export class SolarEclipseWorld {
         post.moon.x = disc.x;
         post.moon.y = disc.y;
         post.moon.radius = disc.front ? radius : 0;
-        post.moon.matte = 0.97 * (1 - 0.65 * clamp01(glare));
+        post.moon.matte = 0.97 * (1 - 0.2 * clamp01(glare));
         // Its reflection in the mirror, held off the bloom a little less (the water stirs it).
         const mirrored = this._mirrored;
         mirrored[0] = centre[0];
@@ -1471,7 +1560,7 @@ export class SolarEclipseWorld {
         post.echo.x = echo.x;
         post.echo.y = echo.y;
         post.echo.radius = echo.front && centre[1] > 0 ? radius : 0;
-        post.echo.matte = 0.9 * (1 - 0.65 * clamp01(glare)) * (1 - 0.4 * clamp01(swollen));
+        post.echo.matte = 0.9 * (1 - 0.2 * clamp01(glare)) * (1 - 0.4 * clamp01(swollen));
         // The horizon straight ahead, where the water begins; a chain stills it to glass.
         const ahead = this._level;
         const lf = Math.hypot(this._fwd.x, this._fwd.z) || 1;

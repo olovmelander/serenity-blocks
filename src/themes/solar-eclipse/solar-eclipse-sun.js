@@ -47,7 +47,7 @@ import {
     vec3,
 } from 'three/tsl';
 import {
-    CORONA, ERUPTION_SECONDS, KIND, MOON, PROMINENCES, PROMINENCE_FADE, PROMINENCE_RISE, STREAMERS, TAU,
+    CORONA, ERUPTION_SECONDS, KIND, MOON, PROMINENCE_FADE, PROMINENCE_RISE, TAU,
 } from './solar-eclipse-core.js';
 import { noiseAt, seGauss } from './solar-eclipse-tsl.js';
 
@@ -131,7 +131,7 @@ export function drawSun(env, p, {
         // and down, so the two helmets are uneven. It depends on the position angle alone, so
         // beyond the source surface a ray stays straight.
         const psi = atan(sy, sx);
-        const warp = noiseAt(noise, vec2(cos(psi), sin(psi)).mul(0.27).add(vec2(t.mul(0.0006), 0.58)), 2.0).r
+        const warp = noiseAt(noise, vec2(cos(psi), sin(psi)).mul(0.27).add(vec2(t.mul(0.0016), 0.58)), 2.0).r
             .sub(0.5).mul(0.42);
         const lat = asin(clamp(sy, -1.0, 1.0)).sub(warp).toVar();
         const cosLat = cos(lat);
@@ -151,7 +151,7 @@ export function drawSun(env, p, {
         const row = sideNS.mul(0.44).add(sideEW.mul(0.23)).add(0.17);
         const footprint = px.div(r).mul(2.4 * 256.0);
         const lod = clamp(log(max(footprint, 1.0)).div(Math.LN2), 0.0, 6.0);
-        const drift = t.mul(0.0014);
+        const drift = t.mul(0.0031);
         // The rays follow the field, but more gently than the dipole bends it: away from the
         // closed arches they lean toward the radial.
         const radial = acos(clamp(cosLat.div(Math.sqrt(CORONA.sourceSurface)), 0.0, 1.0));
@@ -166,8 +166,8 @@ export function drawSun(env, p, {
         }
         // Inside the closed arches the light is smooth, the loops only a whisper; outside them
         // the rays are full; in the polar holes they are the plumes' fine brushes.
-        const open = rays.mul(0.62).add(0.62);
-        const loops = rays.mul(0.14).add(0.9);
+        const open = rays.mul(1.08).add(0.38);
+        const loops = rays.mul(0.38).add(0.74);
         const plumes = pow(rays, 1.7).mul(1.5).add(0.12);
         const rayMod = mix(mix(open, loops, closed), plumes, plumeZone).toVar();
 
@@ -176,7 +176,7 @@ export function drawSun(env, p, {
         const quiet = float(1.0).sub(u.cycle.mul(0.55));
         const helmet = closed.mul(seGauss(lat.div(0.42)).mul(0.5).add(0.62));
         const cuspGlow = seGauss(foot.sub(cusp).div(0.05)).mul(smoothstep(1.35, 2.35, r));
-        const stalkWidth = float(0.2).div(r).add(0.075);
+        const stalkWidth = float(0.26).div(r).add(0.051);
         const stalk = seGauss(lat.div(stalkWidth)).mul(smoothstep(1.7, 2.6, r)).toVar();
         // Along the stalk the rays calm: it is one long smooth wing, not a bundle of beams.
         rayMod.assign(mix(rayMod, rays.mul(0.3).add(0.85), stalk.mul(0.7)));
@@ -184,15 +184,18 @@ export function drawSun(env, p, {
             .add(closed.oneMinus().mul(float(1.0).sub(hole.mul(0.55))).mul(0.4));
 
         // The cycle's extra streamers: a bulb at the base narrowing to a stalk.
-        const narrow = mix(float(1.0), float(0.28), smoothstep(1.15, 2.8, r));
+        const narrow = mix(float(1.0), float(0.19), smoothstep(1.15, 2.8, r));
         const extra = float(0.0).toVar();
         const wing = float(0.0).toVar();
         Loop({
-            start: int(0), end: int(STREAMERS), type: 'int', condition: '<', name: 'st',
+            start: int(0), end: u.activeStreamers, type: 'int', condition: '<', name: 'st',
         }, ({ st: i }) => {
             const strand = u.streamers.element(i);
             If(strand.z.greaterThan(0.002), () => {
-                const off = wrap(psi.sub(strand.x));
+                // A curved fan at the base, combed straight in the outer wind.
+                const footBend = sin(strand.w.mul(7.5).add(t.mul(0.095))).mul(0.145)
+                    .mul(float(1.0).sub(smoothstep(1.08, 3.2, r)));
+                const off = wrap(psi.sub(strand.x).add(footBend)).toVar();
                 extra.addAssign(seGauss(off.div(strand.y.mul(narrow))).mul(strand.z));
                 // Its wing: a narrow tapering streamer, never a beam.
                 wing.addAssign(seGauss(off.div(strand.y.mul(0.32))).mul(strand.z).mul(smoothstep(1.4, 2.5, r))
@@ -205,7 +208,7 @@ export function drawSun(env, p, {
         if (tier.flow) {
             const puffAt = vec2(foot.mul(0.55).add(row.mul(0.37)), log(r).mul(1.15).sub(t.mul(0.03)));
             const puff = noiseAt(noise, puffAt, clamp(lod.sub(1.0), 0.0, 6.0)).g;
-            structure.mulAssign(puff.mul(0.3).add(0.85));
+            structure.mulAssign(puff.mul(0.55).add(0.73));
         }
 
         const exposure = u.exposure.mul(CORONA.exposureGain).add(1.0);
@@ -213,15 +216,53 @@ export function drawSun(env, p, {
         const outer = pow(r, -CORONA.outerPower).mul(CORONA.outer).mul(exposure);
         // The streamers' stalks fall off far more slowly than the corona round them: the long
         // wings of a quiet sun.
-        const stalks = stalk.mul(quiet).add(wing.mul(0.75));
-        const reachOut = pow(r, -1.85).mul(CORONA.outer * 1.1).mul(exposure).mul(stalks);
+        // Strands run the full length of the two helmets. Read across the sheet
+        // in angular coordinates, so even the finest rays meet at the cusp.
+        const sheet = lat.add(sin(t.mul(0.12).add(sx.mul(1.8))).mul(0.026).div(r)).toVar();
+        const braid = noiseAt(noise, vec2(sheet.mul(2.6), drift.add(sideEW.mul(0.49))), lod).a;
+        const quill = seGauss(sheet.div(stalkWidth.mul(0.31))).mul(0.82)
+            .add(seGauss(sheet.sub(0.079).div(stalkWidth.mul(0.2))).mul(0.44));
+        const silk = braid.mul(braid).mul(2.5).add(0.44);
+        const stalks = stalk.add(quill.mul(smoothstep(1.4, 2.4, r))).mul(quiet).mul(silk)
+            .add(wing.mul(1.12));
+        const reachOut = pow(r, -1.69).mul(CORONA.outer * 1.47).mul(exposure).mul(stalks);
         const light = inner.mul(structure.mul(0.45).add(0.55)).add(outer.mul(structure)).add(reachOut)
             .mul(rayMod)
             .mul(u.surge.mul(0.6).add(1.0))
             .toVar();
         // A faint aureole round it all: the corona's own light scattered in the air between, so
         // the crown stands in air rather than on black. Then the reach's soft end.
-        light.addAssign(pow(r, -1.6).mul(0.016).mul(exposure));
+        light.addAssign(pow(r, -1.6).mul(0.023).mul(exposure));
+
+        // Twist the current sheet into a bright two-armed spiral. The field
+        // itself unwinds, leaving the trailing rose ribbon visible for longer.
+        If(u.twist.greaterThan(0.01).and(r.lessThan(4.7)), () => {
+            const drag = ang.add(tw.mul(1.44)).sub(u.axis).add(log(r).mul(0.68));
+            const width = float(0.036).add(float(0.15).div(r));
+            const arm = seGauss(sin(drag).div(width));
+            const undertow = seGauss(sin(drag.add(0.24)).div(width.mul(0.49)));
+            const energy = u.twist.mul(smoothstep(1.0, 1.24, r))
+                .mul(float(1.0).sub(smoothstep(2.2, 4.7, r))).mul(rayMod.mul(0.85).add(0.33));
+            // A quiet spin turns two cold arcs. A clearing twist winds
+            // them into a longer pink spiral that cools as the field relaxes.
+            const strong = smoothstep(0.74, 1.18, u.twist);
+            const tint = mix(vec3(0.17, 0.75, 1.0), u.chromo, strong);
+            const coil = tint.mul(arm).add(u.coronaOut.mul(undertow));
+            behind.addAssign(coil.mul(energy).mul(exp(r.sub(1).mul(strong.sub(1)))).mul(u.contact.w).div(r));
+        });
+
+        // A perfect clear opens the field all the way round the moon. Alternate
+        // cool and warm fans, fine at the roots and carried out by the wind.
+        If(u.contact.x.greaterThan(0.006).and(r.lessThan(7.0)), () => {
+            const sweep = log(r).mul(0.23).sub(u.contact.x.mul(0.17));
+            const arc = psi.add(sweep).add(sin(psi.mul(3).sub(sweep.mul(4))).mul(0.069));
+            const fan = sin(arc.mul(8.0)).toVar();
+            const ribbons = seGauss(fan.mul(2.14)).mul(0.62).add(seGauss(fan.mul(7.2)).mul(0.46));
+            const hue = mix(vec3(0.13, 0.84, 1), vec3(1, 0.18, 0.37), cos(arc.mul(8.0)).mul(0.5).add(0.5));
+            const run = smoothstep(1.05, 1.27, r).mul(float(1).sub(smoothstep(3, 7, r)));
+            const shafts = ribbons.mul(run).mul(rays.mul(2.36).add(0.12)).div(r.mul(r));
+            behind.addAssign(hue.mul(shafts).mul(u.contact.x.mul(1.92)));
+        });
         light.mulAssign(float(1.0).sub(smoothstep(CORONA_REACH * 0.6, CORONA_REACH, r)));
         light.mulAssign(smoothstep(0.995, 1.004, r));
 
@@ -232,14 +273,16 @@ export function drawSun(env, p, {
             const ends = float(1.0).sub(smoothstep(CORONA_WAVE.life * 0.7, CORONA_WAVE.life, wAge));
             const live = smoothstep(0.0, 0.05, wAge).mul(ends);
             const crestAt = wAge.mul(CORONA_WAVE.speed).add(1.02);
-            const width = wAge.mul(0.35).add(0.18);
-            const crest = seGauss(r.sub(crestAt).div(width));
+            const width = wAge.mul(0.22).add(0.13);
+            const gap = r.sub(crestAt).div(width);
+            const crest = seGauss(gap).add(seGauss(gap.add(1.64).mul(2.8)).mul(0.74));
             // Strongest along the rays, so it runs out along the streamers, not as a ring.
             return crest.mul(live).mul(strength).mul(exp(wAge.div(-0.9)));
         };
         If(u.coronaWave.y.add(u.coronaWave.w).greaterThan(0.001).and(r.lessThan(CORONA_WAVE.reach + 2.0)), () => {
             const surge = wave(u.coronaWave.x, u.coronaWave.y).add(wave(u.coronaWave.z, u.coronaWave.w));
             light.mulAssign(surge.mul(rayMod.mul(1.6).add(0.4)).mul(2.4).add(1.0));
+            behind.addAssign(vec3(0.17, 0.69, 1.0).mul(surge).mul(rays.mul(0.75).add(0.14)).mul(0.55));
         });
 
         // ── A back-to-back's halo CME: a fibrous shell expanding all round the sun ──
@@ -254,7 +297,9 @@ export function drawSun(env, p, {
             const shell = seGauss(r.sub(shellAt).div(width)).mul(fibre.mul(1.1).add(0.35));
             const cavity = smoothstep(shellAt.sub(width.mul(4.0)), shellAt.sub(width), r)
                 .mul(float(1.0).sub(smoothstep(shellAt.sub(width), shellAt, r)));
-            behind.addAssign(u.coronaIn.mul(shell).mul(bright).mul(0.3).div(shellAt.mul(0.25).add(1.0)));
+            const seam = seGauss(r.sub(shellAt).sub(width.mul(0.76)).div(width.mul(0.16)));
+            const glow = vec3(0.21, 0.71, 1.0).mul(shell).add(u.chromo.mul(seam).mul(fibre));
+            behind.addAssign(glow.mul(bright).mul(0.49).div(shellAt.mul(0.25).add(1.0)));
             light.mulAssign(float(1.0).sub(cavity.mul(bright).mul(0.35)));
         });
 
@@ -278,35 +323,46 @@ export function drawSun(env, p, {
                 const fibre = noiseAt(noise, vec2(cos(fan), sin(fan)).mul(1.4).add(vec2(cAge.mul(0.05), 0.33)), 1.0).b;
                 const width = rb.mul(0.16).add(0.05);
                 const legs = smoothstep(-0.55, 0.2, facing);
-                const rim = seGauss(dv.sub(rb).div(width)).mul(legs).mul(fibre.mul(0.9).add(0.55));
+                const shell = rb.mul(fibre.mul(0.16).add(0.92));
+                const rim = seGauss(dv.sub(shell).div(width)).mul(legs).mul(fibre.mul(0.9).add(0.55));
                 const inside = float(1.0).sub(smoothstep(rb.mul(0.7), rb.add(width), dv)).mul(legs);
                 const fade = smoothstep(0.0, 0.3, cAge).mul(exp(cAge.div(-2.8))).mul(cme.z);
                 light.mulAssign(rim.mul(3.2).add(inside.mul(1.4)).mul(fade).add(1.0));
-                behind.addAssign(u.coronaIn.mul(rim).mul(fade).mul(0.16).div(reach.mul(0.3).add(1.0)));
+                const tint = mix(u.coronaOut, u.chromo, sin(cme.x).mul(0.33).add(0.42));
+                behind.addAssign(tint.mul(rim).mul(fade).mul(0.39).div(reach.mul(0.3).add(1.0)));
             });
         };
         ejection(u.cme);
         ejection(u.cme2);
 
-        const tint = mix(u.coronaIn, u.coronaOut, smoothstep(1.05, 2.8, r));
+        const tint = mix(u.coronaIn, u.coronaOut.mul(vec3(0.78, 0.94, 1.2)), smoothstep(1.08, 2.35, r));
         behind.addAssign(tint.mul(light));
 
         // ── The chromosphere: a thin pink skin with spicules, lifted by a flash ──
-        If(r.lessThan(1.12), () => {
+        If(r.lessThan(1.26), () => {
             const spic = noiseAt(noise, vec2(cos(ang), sin(ang)).mul(1.9).add(vec2(t.mul(0.01), 0.5)), 0).a;
-            const top = spic.mul(0.6).add(0.55).mul(MOON.chromosphere).add(u.flash.mul(MOON.flashLift))
+            // At totality the limb is a broken ribbon, with a bright pink spine and
+            // longer tufts of plasma. The moon itself still masks every thread.
+            const active = noiseAt(noise, vec2(cos(ang), sin(ang)).mul(0.47)
+                .add(vec2(t.mul(0.009), 0.18)), 0.6).g;
+            const knot = smoothstep(0.43, 0.84, active).toVar();
+            const top = spic.mul(0.55).add(0.5).add(knot.mul(0.52)).mul(MOON.chromosphere)
+                .add(u.flash.mul(MOON.flashLift))
                 .add(1.0);
-            const edge = max(px, 0.003);
-            const band = smoothstep(float(0.996), float(1.001), r)
+            const edge = max(px.mul(0.83), 0.003);
+            const band = smoothstep(0.996, 1.001, r)
                 .mul(float(1.0).sub(smoothstep(top.sub(edge), top.add(edge), r)));
-            behind.addAssign(u.chromo.mul(band).mul(u.flash.mul(2.5).add(3.2)));
+            const tuft = exp(max(r.sub(1.024), 0.0).div(knot.mul(0.039).add(0.014)).negate())
+                .mul(spic.mul(1.8).add(0.25)).mul(float(1.0).sub(smoothstep(1.16, 1.25, r)));
+            behind.addAssign(u.chromo.mul(vec3(1.0, 0.35, 0.96)).mul(band.mul(4.6).add(tuft.mul(1.9)))
+                .mul(u.flash.mul(0.9).add(1.0)));
         });
     });
 
     // ── The prominences the board raised ──
-    If(r.lessThan(9.0), () => {
+    If(r.lessThan(9.0).and(u.activeProminences.greaterThan(0)), () => {
         Loop({
-            start: int(0), end: int(PROMINENCES), type: 'int', condition: '<', name: 'pr',
+            start: int(0), end: u.activeProminences, type: 'int', condition: '<', name: 'pr',
         }, ({ pr: i }) => {
             const base = i.mul(3);
             const A = u.prominences.element(base); // (angle, half-width, height, seed)
@@ -332,7 +388,7 @@ export function drawSun(env, p, {
                 const near = abs(s).lessThan(boxS).and(z.lessThan(boxZ)).and(z.greaterThan(goes.mul(-0.6).sub(0.08)));
                 If(near, () => {
                     const life = float(1.0).sub(smoothstep(B.z.sub(PROMINENCE_FADE), B.z, t));
-                    const spent = smoothstep(ERUPTION_SECONDS * 0.55, ERUPTION_SECONDS * 0.2, erupt);
+                    const spent = float(1).sub(smoothstep(ERUPTION_SECONDS * 0.2, ERUPTION_SECONDS * 0.55, erupt));
                     const gone = select(isJet, exp(erupt.div(-0.9)), exp(erupt.div(-0.75)).mul(spent));
                     const fade = life.mul(gone).mul(smoothstep(0.0, 0.12, age));
                     // Read by every kind's branch, so pinned before them. An erupting loop's legs
@@ -397,14 +453,17 @@ export function drawSun(env, p, {
                         const crown = noiseAt(noise, vec2(s.mul(1.6).add(A.w.mul(7.0)), t.mul(0.004).add(0.3)), 0).r;
                         const dome = max(float(1.0).sub(across.mul(across)), 0.0);
                         const top = tall.mul(crown.mul(0.6).add(0.45)).mul(dome);
-                        const inside = smoothstep(top, top.sub(going.mul(0.25).add(0.03)), zw).mul(up);
+                        const hem = top.sub(going.mul(0.25).add(0.03));
+                        const inside = float(1).sub(smoothstep(hem, top, zw)).mul(up);
                         let threads = float(0.75);
                         if (tier.fibres) {
                             const threadAt = vec2(sw.mul(7.5).add(A.w.mul(5.0)), zw.mul(0.9).sub(t.mul(0.025)));
                             threads = pow(noiseAt(noise, threadAt, 0).b, 2.0)
                                 .mul(2.4).add(0.12);
                         }
-                        glow.assign(inside.mul(threads).mul(float(1.0).sub(zw.div(tall.add(0.001)).mul(0.5))));
+                        // A bright edge traces the break in the sheet, clear of the white corona.
+                        const lace = seGauss(zw.sub(top).div(thin.mul(1.8))).mul(dome).mul(up);
+                        glow.assign(inside.mul(0.94).add(lace.mul(1.4)).mul(threads.add(0.22)));
                     }).Else(() => {
                         // A jet: a spray of fine rays running out from the limb.
                         const head = erupt.mul(3.4).add(0.05);
@@ -416,7 +475,7 @@ export function drawSun(env, p, {
                                 .sub(erupt.mul(0.3)));
                             strands = pow(noiseAt(noise, strandAt, 0.5).b, 2.0).mul(2.2).add(0.25);
                         }
-                        const run = smoothstep(head, head.sub(0.3), z).mul(exp(head.sub(z).div(-1.1)));
+                        const run = float(1).sub(smoothstep(head.sub(0.3), head, z)).mul(exp(head.sub(z).div(-1.1)));
                         glow.assign(ray.mul(strands).mul(run).mul(up).mul(1.5));
                     });
 
@@ -436,7 +495,7 @@ export function drawSun(env, p, {
                     // Rooted in the chromosphere: its feet take the limb's own pink, the body the
                     // piece's colour.
                     const rooted = float(1.0).sub(smoothstep(0.0, 0.4, zw.div(tall)));
-                    const body = mix(C.xyz, u.chromo, rooted.mul(0.42).add(0.14));
+                    const body = mix(C.xyz, u.chromo, rooted.mul(0.46).add(0.065));
                     const shade = mix(body, WHITE_HOT, hot.mul(hot).mul(0.28));
                     behind.addAssign(shade.mul(glow).mul(C.w).mul(fade).mul(1.35));
                 });
@@ -495,7 +554,7 @@ export function drawSun(env, p, {
     If(u.diamond.z.greaterThan(0.001), () => {
         const g = p.sub(u.diamond.xy);
         const d = length(g);
-        const core = seGauss(d.div(0.026)).mul(30.0).add(exp(d.div(-0.09)).mul(3.2))
+        const core = seGauss(d.div(0.035)).mul(30.0).add(exp(d.div(-0.09)).mul(3.2))
             .add(float(0.45).div(d.mul(d).div(0.06).add(1.0)));
         const spin = u.diamond.w;
         const spike = (angle, reach, width) => {
@@ -504,10 +563,14 @@ export function drawSun(env, p, {
             const across = abs(dot(g, vec2(e.y, e.x.negate())));
             return exp(across.div(along.mul(width).add(0.003)).negate()).mul(exp(along.div(-reach)));
         };
-        const star = spike(spin, 0.95, 0.014).add(spike(spin.add(Math.PI / 2), 0.95, 0.014)).mul(0.75)
+        const star = spike(spin, 1.18, 0.017).add(spike(spin.add(Math.PI / 2), 1.18, 0.017)).mul(0.97)
             .add(spike(spin.add(Math.PI / 4), 0.5, 0.01).add(spike(spin.add((3 * Math.PI) / 4), 0.5, 0.01)).mul(0.3));
-        front.addAssign(vec3(1.0, 0.95, 0.86).mul(core).mul(u.diamond.z));
-        spikes.addAssign(vec3(1.0, 0.95, 0.86).mul(star).mul(u.diamond.z));
+        const limb = smoothstep(0.56, 0.995, md);
+        front.addAssign(vec3(1.0, 0.95, 0.86).mul(core).mul(u.diamond.z).mul(limb));
+        const spectral = spike(0.02, 1.52, 0.009).mul(0.32);
+        spikes.addAssign(vec3(1.0, 0.91, 0.76).mul(star).add(vec3(0.42, 0.77, 1).mul(spectral))
+            .mul(u.diamond.z)
+            .mul(limb.mul(0.86).add(0.14)));
     });
 
     return { r, ang };
