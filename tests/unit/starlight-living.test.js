@@ -83,6 +83,118 @@ afterEach(() => {
     worlds.splice(0).forEach((w) => w.dispose());
 });
 
+describe('Starlight: event paths and their lifetimes', () => {
+    it('fits a portrait celebration in the space above a nearly full-width board', () => {
+        const { world, camera } = makeWorld();
+        const aspect = 390 / 844;
+        const layout = fallbackLayout(390, 844);
+        layout.cardCount = 1;
+        layout.cards[0] = {
+            x0: 0.1, x1: 0.9, y0: 0.076, y1: 0.89,
+        };
+        layout.hud = {
+            x0: 0.1, x1: 0.9, y0: 0.9, y1: 0.975,
+        };
+        camera.aspect = aspect;
+        camera.fov = fovForAspect(aspect);
+        camera.updateProjectionMatrix();
+        world.setViewport(390, 844, aspect);
+        world.setLayout(layout, aspect);
+        step(world, camera, world.time, world.time + 0.1);
+        world.onCrown();
+        const centre = world.screenOf(world.u.crown.value.toArray(), {});
+        expect(centre.x).toBeGreaterThan(0.2);
+        expect(centre.x).toBeLessThan(0.7);
+        expect(centre.y).toBeGreaterThan(0);
+        expect(centre.y).toBeLessThan(layout.cards[0].y0);
+        expect(world.u.crownScale.value).toBeLessThan(0.3);
+        world.setLayout(null, aspect);
+        world.onCrown();
+        expect(world.screenOf(world.u.crown.value.toArray()).y).toBeGreaterThan(0.2);
+        expect(world.u.crownScale.value).toBeGreaterThan(0.8);
+    });
+
+    it('crosses two differently coloured tails in the same gap beside both card and HUD', () => {
+        const { world, camera } = makeWorld();
+        world.onClear({ lines: 2, rows: [18, 19] });
+        step(world, camera, world.time, world.time + 0.13);
+        const pair = streaks(world).filter((s) => s.kind === STREAK.meteor);
+        expect(pair).toHaveLength(2);
+        expect(pair[0].rgb).not.toEqual(pair[1].rgb);
+        const [a, b] = pair.map(({ from, to }) => [world.screenOf(from, {}), world.screenOf(to, {})]);
+        const layout = world.layoutNow();
+        const card = cardUnion(layout);
+        const right = Math.max(card.x1, layout.hud.x1);
+        expect((a[0].x - b[0].x) * (a[1].x - b[1].x)).toBeLessThan(0);
+        expect(a[0].y).toBeCloseTo(b[0].y);
+        expect(a[1].y).toBeCloseTo(b[1].y);
+        const points = [...a, ...b];
+        expect(points.every((p) => p.front && p.x > 0 && p.x < 1 && p.y > 0 && p.y < 0.5)).toBe(true);
+        expect(points.every((p) => p.x < card.x0) || points.every((p) => p.x > right)).toBe(true);
+    });
+
+    it('puts a hard drop spray at its ring, then retires both the spray and the water reads', () => {
+        const { world, camera } = makeWorld();
+        const { geometry } = world.sparks.mesh;
+        const origins = geometry.getAttribute('slOrigin');
+        const paths = geometry.getAttribute('slTravel');
+        const drops = () => Array.from({ length: geometry.instanceCount }, (_, i) => i)
+            .filter((i) => paths.getW(i) < 0);
+        expect(world.u.ringSpan.value).toBe(0);
+        lock(world);
+        step(world, camera, world.time, world.time + 0.1);
+        expect(geometry.instanceCount).toBeGreaterThan(0);
+        expect(drops()).toHaveLength(0);
+        world.onLock({
+            rows: [19], u: 0.83, hardDrop: true, color: '#78ddff',
+        });
+        step(world, camera, world.time, world.time + 0.1);
+        expect(drops().length).toBeGreaterThan(0);
+        const ring = world.rings[world.u.ringSpan.value - 1];
+        for (const i of drops()) {
+            expect(origins.getX(i)).toBeCloseTo(ring.x);
+            expect(origins.getZ(i)).toBeCloseTo(ring.z);
+            expect(paths.getY(i)).toBeGreaterThan(0);
+        }
+        step(world, camera, world.time, world.time + 5);
+        expect(geometry.instanceCount).toBe(0);
+        expect(world.u.ringSpan.value).toBe(0);
+    });
+
+    it('reuses one fixed buffer through overlapping storms and clears it on a motion change', () => {
+        const { world, camera } = makeWorld();
+        const { sparks } = world;
+        const { geometry } = sparks.mesh;
+        const { data } = sparks;
+        for (let i = 0; i < 12; i += 1) world.onCrown();
+        step(world, camera, world.time, world.time + 0.3);
+        expect(sparks.data).toBe(data);
+        expect(geometry.instanceCount).toBe(sparks.limit);
+        expect(data.every(Number.isFinite)).toBe(true);
+        world.setReducedMotion(true);
+        world.onCrown();
+        step(world, camera, world.time, world.time + 0.4);
+        expect(world.u.motion.value).toBe(0);
+        expect(geometry.instanceCount).toBe(0);
+        expect(world.u.crown.value.w).toBeLessThan(world.time);
+    });
+
+    it('eases the last light in and out and never dims a restarted run', () => {
+        const { world, camera } = makeWorld();
+        world.onGameOver();
+        step(world, camera, world.time, world.time + 3);
+        expect(world.u.farewell.value).toBeCloseTo(1);
+        step(world, camera, world.time, world.time + 7);
+        expect(world.u.farewell.value).toBe(0);
+        world.onGameOver();
+        step(world, camera, world.time, world.time + 1);
+        expect(world.u.farewell.value).toBeGreaterThan(0);
+        world.resetSession();
+        step(world, camera, world.time, world.time + 0.1);
+        expect(world.u.farewell.value).toBe(0);
+    });
+});
+
 describe('Starlight: the night\'s air', () => {
     it('is a weighting of the states that always sums to one, clear at the start of the night', () => {
         const air = airAt(0);

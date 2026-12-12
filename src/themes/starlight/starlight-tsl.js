@@ -15,8 +15,8 @@
 import * as THREE from 'three/webgpu';
 import {
     Fn,
+    Loop,
     abs,
-    atan,
     clamp,
     cos,
     dot,
@@ -29,10 +29,8 @@ import {
     max,
     mix,
     normalize,
-    pow,
     sin,
     smoothstep,
-    step,
     texture,
     uniform,
     uniformArray,
@@ -40,7 +38,7 @@ import {
     vec3,
 } from 'three/tsl';
 import {
-    FIGURES_KEPT, NOISE_SIZE, TAU, WORLD, bakeNoise,
+    FIGURES_KEPT, NOISE_SIZE, WORLD, bakeNoise,
 } from './starlight-core.js';
 
 /** vec2 → [0,1) */
@@ -116,6 +114,7 @@ export function createUniforms() {
     return {
         tables,
         streaks: uniformArray(tables.streaks, 'vec4'),
+        ringSpan: uniform(0, 'int'),
         rings: uniformArray(tables.rings, 'vec4'),
         figures: uniformArray(tables.figures, 'vec4'),
         spirals: uniformArray(tables.spirals, 'vec4'),
@@ -129,6 +128,10 @@ export function createUniforms() {
         shutter: uniform(0),
         /** The Milky Way swelling on a great clear, 0..1. */
         surge: uniform(0),
+        crown: uniform(new THREE.Vector4(0, 1, 0, -1000)),
+        crownScale: uniform(1),
+        farewell: uniform(0),
+        flashGain: uniform(1),
         /**
          * How hot play runs (src/themes/shared/gameplay-surge.js): `heat` the level, `fever` the
          * slow tide. The trails turn to their stars' own colours and the faint ones thin out, so
@@ -184,6 +187,9 @@ export function createUniforms() {
          */
         air: uniform(new THREE.Vector4(0, 0, 0, 0)),
         shine: uniform(0),
+        // Drifting light above the peaks, and strength of the small-scale motion.
+        twilight: uniform(new THREE.Vector4()),
+        motion: uniform(1),
         /**
          * A level-up's front of airglow rolling up the sky: (height it has reached, as the sine of
          * the altitude; its depth; its strength; 0).
@@ -260,79 +266,10 @@ export const starColour = (temp) => {
     const ember = vec3(1.0, 0.5, 0.26);
     const gold = vec3(1.0, 0.8, 0.52);
     const white = vec3(1.0, 0.96, 0.92);
-    const blue = vec3(0.6, 0.74, 1.0);
+    const blue = vec3(0.36, 0.62, 1.0);
     const warm = mix(ember, gold, smoothstep(0.0, 0.26, temp));
     const cool = mix(white, blue, smoothstep(0.55, 1.0, temp));
     return mix(warm, cool, smoothstep(0.24, 0.56, temp));
-};
-
-// ── The far hills ────────────────────────────────────────────────────────────────
-
-/**
- * The hills on the horizon in a world direction: (near crest, far crest, the distant range), as
- * heights in the direction's own y (the sine of the altitude). Read at an explicit level, so it is
- * the same in a vertex and in a fragment and has no seam where the azimuth wraps.
- *
- * The distant range stands behind both crests in stretches: peaks with sharp shoulders (a fold of
- * the noise read twice as fast as the hills', and a finer one for its edges), so the horizon has
- * three depths, the farthest the palest.
- */
-export const ridges = (noise, d) => {
-    const ua = atan(d.x, d.z.negate()).div(TAU);
-    const far = noiseAt(noise, vec2(ua.mul(3.0).add(0.13), 0.21)).r;
-    const farFine = noiseAt(noise, vec2(ua.mul(19.0), 0.77)).g;
-    const near = noiseAt(noise, vec2(ua.mul(5.0).add(0.61), 0.52)).g;
-    const nearFine = noiseAt(noise, vec2(ua.mul(41.0), 0.34)).b;
-    const farCrest = pow(max(far.sub(0.22), 0.0), 1.6).mul(0.11).add(farFine.mul(0.007)).add(0.006);
-    const nearCrest = pow(max(near.sub(0.34), 0.0), 1.9).mul(0.085).add(nearFine.mul(0.0045)).add(0.0025);
-    // The range: a fold of a read nine tiles round (round tops become peaks), in stretches.
-    const range = noiseAt(noise, vec2(ua.mul(9.0).add(0.43), 0.58)).r;
-    const rangeFine = noiseAt(noise, vec2(ua.mul(23.0).add(0.2), 0.11), 1).r;
-    const stretch = smoothstep(0.36, 0.6, noiseAt(noise, vec2(ua.mul(2.0).add(0.77), 0.66)).g);
-    const peaks = abs(range.mul(2.0).sub(1.0)).oneMinus();
-    // Less a base, so the lowest folds sink behind the hills instead of standing as needles.
-    const rangeCrest = max(pow(peaks, 2.0).mul(0.088).sub(0.012).add(rangeFine.mul(0.0045)), 0.0)
-        .mul(stretch).add(0.004);
-    return vec3(nearCrest, farCrest, rangeCrest);
-};
-
-// ── The woods on the near shore ──────────────────────────────────────────────────
-
-/** The tallest spruce on the near crest, radians of altitude, and the cells they stand in. */
-export const WOODS_TREE = 0.0092;
-const WOODS_CELL = 0.0036;
-
-/** Where the woods stand along the near crest, by azimuth (turns): 0 bare … 1 wooded. */
-export const woodsShare = (noise, ua) => smoothstep(0.44, 0.6, noiseAt(noise, vec2(ua.mul(6.0).add(0.37), 0.91), 1).g);
-
-/** How high the woods stand over the near crest in a direction, on average: the stars set behind it. */
-export const woodsTop = (noise, d) => woodsShare(noise, atan(d.x, d.z.negate()).div(TAU)).mul(WOODS_TREE * 0.62);
-
-/**
- * The woods' silhouette in direction `d` (azimuth `az`): 1 inside a tree, 0 in the air. Spruce
- * stand on the near crest (`base`, as a height in d.y) in stretches, one a cell of azimuth, each a
- * narrow cone with its tiers of branches; edges anti-aliased over `fuzz` radians.
- */
-export const woods = (noise, d, az, base, fuzz) => {
-    const stand = woodsShare(noise, az.div(TAU));
-    const id = floor(az.div(WOODS_CELL));
-    let inside = float(0.0);
-    for (let k = -1; k <= 1; k += 1) {
-        const cell = id.add(k);
-        const h1 = slHash21(vec2(cell, 7.1));
-        const h2 = slHash21(vec2(cell, 3.7));
-        const h3 = slHash21(vec2(cell, 9.3));
-        const tall = h1.mul(h1).mul(0.65).add(0.35).mul(stand)
-            .mul(WOODS_TREE);
-        const cx = cell.add(0.5).add(h2.sub(0.5).mul(0.7)).mul(WOODS_CELL);
-        const rise = d.y.sub(base).div(max(tall, 1e-6));
-        const tiers = fract(rise.mul(4.0).add(h3)).mul(0.34).add(0.66);
-        // Negative above the tip (never clamped to 0, which leaves a pixel-wide line up the sky).
-        const half = rise.oneMinus().mul(WOODS_CELL * 0.6).mul(tiers);
-        const edge = smoothstep(fuzz, fuzz.negate(), abs(az.sub(cx)).sub(half));
-        inside = max(inside, edge.mul(step(0.0, rise)).mul(step(1e-5, tall)));
-    }
-    return inside;
 };
 
 // ── The water ────────────────────────────────────────────────────────────────────
@@ -342,7 +279,7 @@ export const woods = (noise, d, az, base, fuzz) => {
  * where a breath of wind touches it, and the rings the board sends out. Small on purpose: the
  * lake is a mirror.
  */
-export const waterSlope = (u, noise, p, tier) => {
+export const waterSlope = (u, noise, point, tier) => Fn(([p]) => {
     const t = u.time;
     const swell = vec2(0.94, 0.34).mul(cos(dot(p, vec2(0.94, 0.34)).mul(0.62).add(t.mul(0.42))).mul(0.0009))
         .add(vec2(-0.5, 0.87).mul(cos(dot(p, vec2(-0.5, 0.87)).mul(1.05).sub(t.mul(0.55))).mul(0.0007)))
@@ -363,35 +300,36 @@ export const waterSlope = (u, noise, p, tier) => {
         );
         // Read softer with distance: far ripples are smaller than a pixel and would only crawl.
         const level = clamp(log2(max(far, 1.0).div(14.0)), 0.0, 6.0);
-        const fine = noiseAt(noise, p.div(vec2(5.5, 9.0)).add(vec2(t.mul(0.021), t.mul(0.013))), level);
+        const fine = noiseAt(noise, p.div(vec2(9.0, 4.5)).add(vec2(t.mul(0.021), t.mul(0.013))), level);
         const grain = vec2(fine.b.sub(0.5), fine.a.sub(0.5));
-        slope = slope.add(grain.mul(paws.mul(0.011).add(0.0012)).mul(exp(far.div(-160.0)).mul(0.9).add(0.1))
+        slope = slope.add(grain.mul(paws.mul(0.014).add(0.0034)).mul(exp(far.div(-160.0)).mul(0.9).add(0.1))
             .mul(u.still).mul(breeze.mul(0.7).add(1.0)));
     }
-    for (let i = 0; i < RINGS; i += 1) {
-        const ring = u.rings.element(i * 2);
-        const paint = u.rings.element(i * 2 + 1);
+    const combined = slope.toVar();
+    Loop(u.ringSpan, ({ i }) => {
+        const ring = u.rings.element(i.mul(2));
+        const paint = u.rings.element(i.mul(2).add(1));
         const away = p.sub(ring.xy);
         const r = max(length(away), 1e-3);
         const x = r.sub(ring.z).div(max(paint.w, 1e-3));
         // A short train of ripples: a few crests inside one swell.
         const wave = sin(x.mul(2.4)).mul(exp(x.mul(x).mul(-0.4))).mul(ring.w);
-        slope = slope.add(away.div(r).mul(wave).mul(0.02));
-    }
-    return slope;
-};
+        combined.addAssign(away.div(r).mul(wave).mul(0.013));
+    });
+    return combined;
+})(point);
 
 /** The light riding the rings at a water point: each ring's crest in its piece's colour. */
 export const ringLight = (u, p) => {
-    let light = vec3(0.0, 0.0, 0.0);
-    for (let i = 0; i < RINGS; i += 1) {
-        const ring = u.rings.element(i * 2);
-        const paint = u.rings.element(i * 2 + 1);
+    const light = vec3(0).toVar();
+    Loop(u.ringSpan, ({ i }) => {
+        const ring = u.rings.element(i.mul(2));
+        const paint = u.rings.element(i.mul(2).add(1));
         const r = length(p.sub(ring.xy));
         const x = r.sub(ring.z).div(max(paint.w, 1e-3));
         const crest = max(cos(x.mul(2.4)), 0.0);
-        light = light.add(paint.xyz.mul(crest.mul(crest)).mul(exp(x.mul(x).mul(-0.4))).mul(ring.w));
-    }
+        light.addAssign(paint.xyz.mul(crest.mul(crest)).mul(exp(x.mul(x).mul(-0.4))).mul(ring.w));
+    });
     return light;
 };
 
@@ -419,7 +357,7 @@ export const mirrorDir = (u, noise, eye, d, tier) => {
  * How much of the sky the water gives back at a downward direction: nearly all at a glance, less
  * as the eye looks down into it (the frame's foot shows the lake's own dark).
  */
-export const mirrorShare = (d) => mix(0.44, 0.95, exp(abs(d.y).mul(-7.0)));
+export const mirrorShare = (d) => mix(0.31, 0.92, exp(abs(d.y).mul(-6.0)));
 
 /** The sky's own radius, for the parts. */
 export const SKY_RADIUS = WORLD.skyRadius;

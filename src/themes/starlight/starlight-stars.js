@@ -50,12 +50,12 @@ import {
     vec3,
     vec4,
 } from 'three/tsl';
+import { aboveHills } from './starlight-range.js';
 import {
     FIGURES_KEPT, FIGURE_LINES, FIGURE_STARS,
 } from './starlight-core.js';
 import {
-    SKY_RADIUS, mirrorDir, mirrorShare, ridges, sized, skyDir, skyTangent, slLuma, starColour, veilDensity,
-    woodsTop,
+    SKY_RADIUS, mirrorDir, mirrorShare, sized, skyDir, skyTangent, slLuma, starColour, veilDensity,
 } from './starlight-tsl.js';
 
 /** Catalogue stars bright enough to carry a glint (the catalogue is sorted brightest first). */
@@ -95,27 +95,6 @@ const veilClear = (u, noise, depth = 0.85) => Fn(([dIn]) => {
     });
     return kept;
 });
-
-/**
- * Nothing on the horizon stands higher than this (the sine of the altitude): the far crest tops out
- * near 0.087, the distant range near 0.085, the near crest and its woods near 0.051, whatever the
- * noise reads (starlight-tsl.js ridges, each read at most 1).
- */
-const HILLS_TOP = 0.12;
-
-/**
- * 1 above the far hills, the distant range and the woods on the near crest, 0 behind them. The
- * hills' eight noise reads are taken only for a direction low enough to meet them: most stars
- * stand far above, and every star vertex used to pay for them.
- */
-const aboveHills = (noise, d) => Fn(([dIn]) => {
-    const seen = float(1.0).toVar();
-    If(dIn.y.lessThan(HILLS_TOP), () => {
-        const crest = ridges(noise, dIn);
-        seen.assign(smoothstep(0.0, 0.004, dIn.y.sub(max(max(crest.x.add(woodsTop(noise, dIn)), crest.y), crest.z))));
-    });
-    return seen;
-})(d);
 
 // ── The field ────────────────────────────────────────────────────────────────────
 
@@ -168,7 +147,7 @@ function fieldMaterial({
     // The trail's length on the sky, in quad half-widths.
     const reach = u.exposure.mul(polar.y).div(half);
 
-    const sees = aboveHills(noise, d).mul(veilClear(u, noise)(d));
+    const sees = aboveHills(u, d).mul(veilClear(u, noise)(d));
     const air = throughAir(d.y);
     let centre = d;
     let alongOut = along;
@@ -187,7 +166,8 @@ function fieldMaterial({
 
     // Twinkle: the air's own, strongest low in the sky, stilled by a long exposure.
     const beat = sin(u.time.mul(look.z).add(look.y)).mul(sin(u.time.mul(look.z).mul(0.37).add(look.y.mul(1.7))));
-    const depth = exp(max(d.y, 0.0).div(-0.16)).mul(0.5).add(0.09).mul(u.shutter.oneMinus());
+    const depth = exp(max(d.y, 0.0).div(-0.16)).mul(0.46).add(0.17).mul(u.shutter.oneMinus())
+        .mul(u.motion);
     const twinkle = beat.mul(depth).add(1.0);
 
     // Heat: the colours of the stars come up (their temperatures spread toward ember and blue, and
@@ -214,7 +194,7 @@ function fieldMaterial({
     const tail = clamp(a.div(max(lenA, 1e-3)), 0.0, 1.0).oneMinus();
     // The trail is dimmer than the star that draws it, fades to its end, and a long exposure
     // spreads the light thinner still.
-    const drawn = body.mul(tail.mul(tail.mul(0.6).add(0.4))).mul(float(0.62).div(u.shutter.mul(0.7).add(1.0)));
+    const drawn = body.mul(tail.mul(tail.mul(0.6).add(0.4))).mul(float(0.57).div(u.shutter.mul(0.85).add(1.0)));
     material.outputNode = vec4(vColour.rgb.mul(max(point, drawn)).mul(1.5), 0.0);
     material.colorNode = vec4(0.0, 0.0, 0.0, 1.0);
     return material;
@@ -286,7 +266,7 @@ function glintMaterial({
     const born = u.time.sub(polar.w);
     const there = step(0.0, born).mul(step(0.001, weight)).mul(figure.x);
     const d = skyDir(u, polar.x, polar.y, polar.z.add(u.skyAngle));
-    const sees = aboveHills(noise, d).mul(veilClear(u, noise, 0.6)(d));
+    const sees = aboveHills(u, d).mul(veilClear(u, noise, 0.6)(d));
     const air = throughAir(d.y);
     let centre = d;
     let shown = sees.mul(there);
@@ -296,20 +276,26 @@ function glintMaterial({
     }
     // The flash of arrival: the glint opens wide for a moment, then settles.
     const arrival = exp(max(born, 0.0).mul(-3.2));
-    const pixels = weight.mul(30.0).add(18.0).mul(arrival.mul(1.5).add(1.0)).mul(figure.y.mul(0.5).add(1.0));
+    // Slow, out-of-phase flashes of diffraction on the brightest catalogue stars.
+    const catalogue = step(FIGURES_KEPT - 0.5, floor(paint.w));
+    const phase = polar.z.mul(37).add(polar.x.mul(141));
+    const beat = sin(u.time.mul(1.34).add(phase)).mul(0.65)
+        .add(sin(u.time.mul(2.07).sub(phase.mul(3))).mul(0.35));
+    const glint = smoothstep(0.48, 1, beat).mul(catalogue).mul(u.motion).mul(u.shutter.oneMinus());
+    const pixels = weight.mul(42.0).add(20.0).mul(glint.mul(0.55).add(1)).mul(arrival.mul(1.5).add(1.0))
+        .mul(figure.y.mul(0.5).add(1.0));
     const span = u.design.mul(pixels);
     const size = span.mul(step(0.002, shown));
     const corner = u.camRight.mul(positionGeometry.x).add(u.camUp.mul(positionGeometry.y)).mul(2.0);
     material.positionNode = cameraPosition.add(centre.add(corner.mul(size)).mul(SKY_RADIUS));
 
     const breath = sin(u.time.mul(1.3).add(polar.z.mul(7.0))).mul(0.1).add(1.0);
-    const power = weight.mul(air.kept).mul(shown).mul(breath)
+    const power = weight.mul(air.kept).mul(shown).mul(breath).mul(glint.mul(1.52).add(1.13))
         .mul(arrival.mul(3.2).add(1.0).add(figure.y.mul(2.2)));
     // Scintillation: a bright star low in the sky flashes colours as the air bends its light
     // (the catalogue's own glints only: a kindled star keeps its piece's colour). Three slow beats
     // a channel, so it shimmers through red, white and blue instead of strobing.
-    const catalogue = step(FIGURES_KEPT - 0.5, floor(paint.w));
-    const low = exp(max(d.y, 0.0).div(-0.13)).mul(catalogue).mul(u.shutter.oneMinus());
+    const low = exp(max(d.y, 0.0).div(-0.13)).mul(catalogue).mul(u.motion).mul(u.shutter.oneMinus());
     const flicker = vec3(
         sin(u.time.mul(5.3).add(polar.z.mul(31.0))),
         sin(u.time.mul(6.7).add(polar.z.mul(17.0)).add(2.1)),
@@ -328,8 +314,8 @@ function glintMaterial({
     // Four spikes, a pixel wide and fading outward, a hair of a second pair between them.
     const spike = (x, y) => exp(abs(y).mul(px).mul(-1.15)).mul(exp(abs(x).mul(-3.6)));
     const qd = vec2(q.x.add(q.y), q.x.sub(q.y)).mul(0.7071);
-    const spikes = spike(q.x, q.y).add(spike(q.y, q.x)).mul(0.55)
-        .add(spike(qd.x, qd.y).add(spike(qd.y, qd.x)).mul(0.11));
+    const spikes = spike(q.x, q.y).add(spike(q.y, q.x)).mul(0.67)
+        .add(spike(qd.x, qd.y).add(spike(qd.y, qd.x)).mul(0.165));
     // A long exposure washes the spikes out; the arrival shows them at their longest.
     const flare = spikes.mul(u.shutter.mul(-0.55).add(1.0));
     material.outputNode = vec4(vLight.rgb.mul(heart.add(halo).add(flare)).mul(edge), 0.0);
@@ -354,9 +340,9 @@ function createGlints({
         const temp = catalog.look[i * 4];
         // The CPU's copy of starColour, near enough for a flare.
         const warm = temp < 0.4;
-        const weight = Math.max(0.06, Math.min(0.62, 0.42 * Math.exp(-0.5 * (mag - 0.5))));
-        paint[i * 4] = warm ? 1.0 : 0.72 + 0.28 * (1 - temp);
-        paint[i * 4 + 1] = warm ? 0.62 + 0.6 * temp : 0.84 + 0.12 * (1 - temp);
+        const weight = Math.max(0.06, Math.min(0.79, 0.52 * Math.exp(-0.5 * (mag - 0.5))));
+        paint[i * 4] = warm ? 1.0 : 0.34 + 0.66 * (1 - temp);
+        paint[i * 4 + 1] = warm ? 0.62 + 0.6 * temp : 0.68 + 0.24 * (1 - temp);
         paint[i * 4 + 2] = warm ? 0.36 + 1.2 * temp : 1.0;
         paint[i * 4 + 3] = FIGURES_KEPT + weight;
     }
@@ -422,20 +408,20 @@ function lineMaterial({
     const figure = u.figures.element(int(max(to.w, 0.0).add(0.5)));
     const there = step(-0.5, to.w).mul(step(0.0, u.time.sub(from.w)));
     let centre = d;
-    let run = normalize(b.sub(a));
-    let shown = aboveHills(noise, d).mul(there);
+    let run = normalize(b.sub(a).add(vec3(1e-7, 0, 0)));
+    let shown = aboveHills(u, d).mul(there);
     if (mirrored) {
         centre = mirrorDir(u, noise, cameraPosition, d, tier);
         run = vec3(run.x, run.y.negate(), run.z);
         shown = shown.mul(mirrorShare(centre)).mul(step(centre.y, -0.0006)).mul(0.75);
     }
-    const aside = normalize(cross(run, centre));
+    const aside = normalize(cross(run, centre).add(vec3(0, 1e-7, 0)));
     const width = sized(u, 2.2, 1.4).mul(step(0.002, shown));
     material.positionNode = cameraPosition.add(centre.add(aside.mul(side).mul(width)).mul(SKY_RADIUS));
 
     const vAt = varying(vec2(t, side));
     const drawn = clamp(u.time.sub(from.w).div(0.55), 0.0, 1.0);
-    const hue = mix(u.line, mix(paintA, paintB, t), u.tint);
+    const hue = mix(u.line, mix(paintA, paintB, t), u.tint.mul(0.72).add(0.28));
     const vLight = varying(vec4(hue.mul(shown).mul(figure.x), drawn));
     const flareV = varying(figure.y);
     // Short of the stars at both ends; drawn on from the first to the second.
@@ -443,7 +429,7 @@ function lineMaterial({
     const on = smoothstep(0.0, 0.03, vLight.w.sub(vAt.x).add(0.03));
     const tip = exp(vAt.x.sub(vLight.w).mul(vAt.x.sub(vLight.w)).mul(-220.0)).mul(vLight.w.oneMinus().mul(4.0));
     const profile = exp(vAt.y.mul(vAt.y).mul(-4.5));
-    const base = float(0.3).add(flareV.mul(1.6));
+    const base = float(0.31).add(flareV.mul(1.2));
     material.outputNode = vec4(vLight.rgb.mul(profile).mul(ends).mul(on.mul(base).add(tip)), 0.0);
     material.colorNode = vec4(0.0, 0.0, 0.0, 1.0);
     return material;

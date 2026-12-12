@@ -21,7 +21,7 @@
  *                            15 s, so t=14 is still on the level's own)
  *   locks=<n>                before anything else, play n locks (the stars they kindle)
  *   clears=<n>               ...and n single-line clears among them (the figure's lines)
- *   event=lock|drop|clear|quad|twist|perfect|levelUp|b2b|cascade|gameOver   fire a gameplay event,
+ *   event=lock|drop|clear|quad|spin|twist|perfect|levelUp|b2b|cascade|gameOver   fire a gameplay event,
  *         or a visitor: satellite|station|fish|comet ...
  *   eventAge=<s>             ...and show it <s> seconds later (lines=<n>, row=<r>, u=<0..1>,
  *                            color=<hex>)
@@ -219,6 +219,7 @@ export function create({
             });
         } else if (eventName === 'clear') world.onClear({ rows: bottom(lines), lines });
         else if (eventName === 'quad') world.onClear({ rows: bottom(4), lines: 4 });
+        else if (eventName === 'spin') world.onSpin();
         else if (eventName === 'twist') world.onClear({ rows: bottom(2), lines: 2, twist: true });
         else if (eventName === 'perfect') world.onClear({ rows: bottom(4), lines: 4, perfect: true });
         else if (eventName === 'levelUp') world.levelUp(num(params, 'eventLevel', level + 1));
@@ -312,6 +313,10 @@ export function create({
         seek(time) {
             demoLoop = -1;
             seekTo(time);
+        },
+        async renderAsync() {
+            await world.range.ready;
+            this.render();
         },
         render() {
             if (post) post.render();

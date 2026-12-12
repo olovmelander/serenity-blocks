@@ -8,21 +8,21 @@ export const STARLIGHT_TETROMINOS = {
     version: 1,
 
     colors: {
-        I: '#fff4c7', // Warm starlight
-        O: '#c9b8ff', // Violet deep-field glint
-        T: '#93ffe8', // OIII teal
-        S: '#ffa7d8', // H-alpha rose
-        Z: '#8fa2ff', // Indigo parallax shell
-        J: '#ffd69a', // Golden dwarf
-        L: '#cfefff', // Blue-white giant
-        GARBAGE: '#070a18', // Deep cosmos
+        I: '#fff08c', // Warm starlight
+        O: '#c59bff', // Violet deep-field glint
+        T: '#55f2cb', // OIII teal
+        S: '#ff80af', // H-alpha rose
+        Z: '#7d95ff', // Indigo parallax shell
+        J: '#ffac60', // Golden dwarf
+        L: '#78ddff', // Blue-white giant
+        GARBAGE: '#515c78', // Deep cosmos
     },
 
     renderMode: 'glow',
 
     effects: {
-        glowRadius: 10,
-        glowIntensity: 0.72,
+        glowRadius: 7,
+        glowIntensity: 0.52,
         glowColor: 'auto',
 
         outline: true,
@@ -31,26 +31,26 @@ export const STARLIGHT_TETROMINOS = {
 
         pulse: true,
         pulseSpeed: 0.035,
-        pulseAmplitude: 0.16,
+        pulseAmplitude: 0.07,
 
         shimmer: true,
         shimmerSpeed: 0.05,
-        shimmerIntensity: 0.18,
+        shimmerIntensity: 0.1,
 
         trails: true,
         trailLength: 0.14,
-        trailOpacity: 0.28,
+        trailOpacity: 0.18,
     },
 
     rendererOverrides: {
         canvas: {
             glowRadius: 7,
-            glowIntensity: 0.6,
+            glowIntensity: 0.48,
             outlineWidth: 1.4,
         },
         phaser: {
-            glowRadius: 11,
-            glowIntensity: 0.7,
+            glowRadius: 8,
+            glowIntensity: 0.55,
             outlineWidth: 1.8,
         },
     },

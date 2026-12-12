@@ -32,9 +32,9 @@ export const AIR_ORDER = Object.freeze([
 ]);
 
 /** Seconds a state of the air holds (the hours turn every 100 s: the two drift apart). */
-export const AIR_SECONDS = 118;
+export const AIR_SECONDS = 61;
 /** The share of a state spent melting into the next. */
-export const AIR_MELT = 0.24;
+export const AIR_MELT = 0.42;
 
 /** How strongly each state shows at its height (1 = full), before the hour's own share. */
 const AIR_GAIN = Object.freeze({

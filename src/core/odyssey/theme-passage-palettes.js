@@ -52,7 +52,7 @@ export const ODYSSEY_THEME_PASSAGE_PALETTES = Object.freeze({
     'shifting-sands': ['#fad0b0', '#d59264', '#e6ae86', '#744f3f', 0.59],
     'solar-eclipse': ['#ecd5c7', '#df703b', '#904c63', '#241328', 0.36],
     spring: ['#e2e2d0', '#5b7d99', '#436131', '#2d423d', 0.47],
-    starlight: ['#e5edf0', '#5071a0', '#93a9c4', '#294671', 0.5],
+    starlight: ['#c3c7dd', '#537099', '#8597b7', '#283956', 0.43],
     'stellar-drift': ['#c7d6ca', '#2d345c', '#b38d66', '#10102c', 0.3],
     'stellar-velocity': ['#b6dbed', '#6090c2', '#d46fb6', '#40486f', 0.52],
     stillwater: ['#e8cca3', '#a6835b', '#426667', '#30362f', 0.38],

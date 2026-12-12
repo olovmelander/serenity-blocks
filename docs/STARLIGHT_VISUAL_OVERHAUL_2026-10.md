@@ -1,5 +1,8 @@
 # Starlight — the mirror of the night
 
+The [December audit and gallery](#alpine-lake-update-12-december-2026) describe the current
+sky, terrain, event choreography, accessibility settings and live board checks.
+
 Implemented 2026-10-11 on `feature/starlight-masterpiece`, with Three.js 0.186.1. A from-scratch
 rebuild: it replaces the earlier theme in full (a deep-space backdrop of a nebula quad, a
 parallax starfield, a compute stardust river, meteors, shock rings and constellation "signs",
@@ -430,3 +433,94 @@ The first pass's frames (2026-10-11), before the second pass's air:
 ![High on the WebGL2 backend, Low, Minimal on WebGL2](starlight-captures/tiers.jpg)
 
 ![Portrait and 21:9](starlight-captures/aspects.jpg)
+
+## Alpine lake update, 12 December 2026
+
+[Night at full size](starlight-captures/alpine-night.jpg) ·
+[Perfect-clear preview on the live board](starlight-captures/alpine-perfect.jpg)
+
+### What the audit found
+
+The strongest parts were the rotating star catalogue, the way each placement builds a
+constellation, the quiet area behind the board and the way the water sees the same sky.
+All four remain. The two frames below use the same wide lens at 14 seconds on High.
+
+![Earlier Starlight above, revised sky and lake below](starlight-captures/alpine-before-after.jpg)
+
+| Area | Weakness in the earlier picture | Change |
+|---|---|---|
+| Milky Way | The central cloud read as beige haze. The small blue patch disappeared beside it. | Narrowed the main rift, increased extinction along the threads and placed blue reflection clouds on either side of the rose gas. Eddies bend their edges. Bright knots sit inside broken shells behind the dust. Minimal retains the two principal colours with one noise read. |
+| Stars | Many of the bright points had similar glints. Long trails and twinkle competed. | Each bright star has its own beat. Low stars vary in colour through more air. Glints recede as exposure lengthens. |
+| Horizon | The left bank looked like a smooth mound, while the right peaks formed a row of dark teeth. The tree line disappeared into both. | Two ranges have distinct snow faces, shadowed spurs and gaps down to the valley. Three ranks of conifers overlap them. Distance controls the haze. Rose and ice light move independently across the slopes. |
+| Lake and lights | The sparse lamps resembled equally bright markers. Reflections faded uniformly. | Thirteen lamps form uneven groups with two inner coves visible in portrait. Fine waves break the amber paths at different depths. The reflected skyline follows the same relief as the sky. Fish lift a few beads. |
+| Atmosphere | Long stretches had little movement near the water. In twilight a repeating cloud texture produced horizontal bars. | Separate clocks move the afterlight and mist. A bounded, oblique projection keeps the silver fibres distinct down to the horizon. |
+| Solo board | Yellow and gold pieces were close, and several highlights approached white. The score panel had little connection to the lake. | More separation across the seven hues, gentler pulse and glow, a deep navy well, ice-blue edges and a thin pink-to-amber line on the score glass. Danger and special modes retain their own styling. |
+| Reactions | Row count often changed how many streaks played. The eye had little to follow from the sky into the water. Large effects could disappear behind the card in portrait. | Different trajectories, durations and impact points distinguish the events. The live card and HUD rectangles place the bright centres. In tight portrait layouts the corona, crossing pair and spiral use the space over the queue. |
+
+### The night in motion
+
+The six hours advance every 100 seconds and respond to level changes. The weather changes
+every 61 seconds, blending for the final 42% of each state. A clear sky, airglow waves,
+high cirrus, mist, wind and silver clouds drift through different hours on successive visits.
+Satellites cross the frame, the station flares, fish disturb the reflection and a comet rises
+on its own schedule. The sky turns around the pole independently of the weather.
+
+![Level one without inputs at 14, 53, 92, 134, 184, 236, 295, 348, 405, 455, 504 and 576 seconds](starlight-captures/alpine-hours.jpg)
+
+### Gameplay events
+
+| Event | Visual response |
+|---|---|
+| Lock | A mote leaves the piece's row and lights a star in the piece colour. A ring opens at the corresponding column on the water. |
+| Hard drop | Faster arrival, a wider ring and an arc of droplets whose height determines flight time. |
+| One line | A long silver tail leaves a fine trail of fragments. Every clear draws the constellation's next lines. |
+| Two lines | Rose and blue meteors cross and scatter sparks at their intersection. |
+| Three lines | A slow earthgrazer skims the mountains, shedding a train just above the reflected sky. |
+| Four lines | The figure completes. A splitting fireball lights the snow, bursts over the shore and leaves a fading train. |
+| Back-to-back | Two amber companions diverge in flight while the latest figure flares. |
+| Cascade | Successive waves turn the sky farther. Bright skips cross alternate sides of the lake. |
+| Spin and twist | A spin without a clear curls a small spiral and wakes the active figure. A clearing twist adds a larger blue-to-rose coil to its row effect. |
+| Combo and fever | The shutter opens into longer polar arcs. In fever, stellar colours intensify, the mirror stills and meteors inherit recently played colours. A broken chain closes the shutter gradually. |
+| Level | A rippled front of light climbs into the sky as the palette changes and the pole turns. |
+| Perfect clear | An expanding gold and ice corona opens around a shower of coloured meteors. The comet appears and the figures flare together. A delayed perfect-clear signal strengthens the clear already playing. |
+| Game over | The player's stars fall in sequence. The field dims into a last rose horizon, then recovers. Restart clears the dimming immediately. |
+
+![Lock, drop, single, double. Triple, fireball, breakup, back-to-back. Cascade, spin, twist, chain. Fever, level, perfect clear, falling stars.](starlight-captures/alpine-events.jpg)
+
+### Reproduction and verification
+
+Use `/playground.html?effect=starlight&maxFps=30&hud=0&t=14`. Add `&event=perfect&eventAge=1.92`
+or `&event=spin&eventAge=1.36` for two fixed examples. The icon uses a 1024 px square at
+`t=14&quality=Ultra&icon=1&iconFov=64&iconPitch=-0.22&combo=6&iconYaw=-0.12&event=quad&eventAge=0.82`,
+downsampled to the existing 512 px disc. Its AVIF uses the repository's runtime icon bake.
+
+The Blender MCP bake in `scripts/blender/starlight_range.py` projects two relief meshes and
+the forest into a 4096 × 320 RGB image. Run it from the repository with
+`blender --background --python scripts/blender/starlight_range.py`. Red stores coverage,
+green stores distance and blue stores exposed rock and snow. The sky, the lake and low-star
+occlusion sample level zero of the same map. A small fallback covers decode failures.
+
+One instanced mesh serves all new sparks and spray. It holds at most 1,152 instances on
+Medium and higher and 507 on Low and Minimal, with zero drawn once they expire. Water
+ring loops stop at the last live slot. Reduced motion removes the spray and sparks, quiets
+twinkle, shortens exposure and slows the sky. Reduced flashing attenuates the event lights.
+
+- Checked the Starlight playground in isolated Chrome on NVIDIA Blackwell. WebGPU and
+  WebGL2 shots completed without validation errors. The game used a private Chrome profile,
+  keyboard hard drops and the real solo HUD. The perfect clear, cascade and level effects in
+  the board captures were triggered directly for inspection, so the score stays unchanged.
+- Repeated the fixed High scene and a combined fever, combo and perfect clear at 1440 × 810
+  with a 30 fps cap. Each 8.5 second sample contained 254 frame intervals. Medians were
+  33.3 ms and the slowest observed frame was 52.9 ms. These are capped checks on a shared
+  workstation. They establish neither an uncapped rate nor a speedup. Phone captures used
+  a resized desktop viewport. Physical mobile and integrated GPUs remain unmeasured.
+- The 15 selected suites passed, including shader generation on both backends, event
+  geometry, the bounded particle pool, restarts, late texture disposal, icon integrity and
+  lifecycle checks. Type checking, scoped lint, the lifecycle audit and dependency checks
+  passed. An isolated Vite build emitted and linked the 248,358-byte relief unchanged.
+
+![Real board after hard drops, perfect-clear preview, cascade and change of hour](starlight-captures/alpine-play.jpg)
+
+![Portrait sky, storm, live board with corona, live board with twist](starlight-captures/alpine-portrait.jpg)
+
+![Minimal on WebGL2, Low, Medium, High on WebGL2, Extreme and reduced motion](starlight-captures/alpine-settings.jpg)
