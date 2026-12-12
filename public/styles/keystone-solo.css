@@ -1267,6 +1267,49 @@
     font-size: 8px;
 }
 
+/* Sunfall carries the warm skylight around the queue and cool stone down the well. */
+:where(body:has(#sunfall-theme.active)) .single-player-stage[data-board='well']:not(:where(
+    .infinity-mode-active, [data-odyssey-board], [data-stillfall], [data-still-air], [data-danger]
+)) {
+    --sp-hue: #ffda8b;
+    --sp-hue-rgb: 255, 218, 139;
+    --sp-wall: #5da998;
+    --sp-wall-glow: rgb(75 179 158 / 26%);
+    --sb-world-label: #afdfce;
+    --sb-world-label-rgb: 175, 223, 206;
+
+    & #single-player-card #phaser-game-container {
+        background: linear-gradient(174deg, #102d31e8, #07191fef 35%, #091723ef);
+    }
+
+    & #single-player-container .player-next-piece {
+        opacity: 0.94;
+        border-color: rgb(162 208 173 / 43%);
+        background: linear-gradient(156deg, #193b37f5, #0d2028f2);
+    }
+
+    & #single-player-container .player-next-piece.highlight {
+        opacity: 1;
+        border-color: var(--sp-hue);
+        box-shadow: inset 0 1px 0 rgb(255 246 209 / 24%), 0 0 16px rgb(252 196 130 / 16%);
+    }
+
+    & .single-player-stats-bar {
+        border-color: rgb(160 209 186 / 39%);
+        background:
+            radial-gradient(ellipse at 4% 0%, rgb(253 206 115 / 13%), transparent 58%),
+            linear-gradient(158deg, #123034fa, #0c2028fa 76%);
+
+        & .sp-level-fill {
+            background: linear-gradient(90deg, #51baa1, #a4dba3 47%, #ffda8b);
+        }
+
+        &::before {
+            background: linear-gradient(#ffe4aa, #98d7af 47%, #438a83);
+        }
+    }
+}
+
 .single-player-stage[data-board='well'] .single-player-stat-value.warning {
     color: var(--sb-gold);
 }

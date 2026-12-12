@@ -80,8 +80,8 @@ export const CALM_RECTS_MAX = 5;
 
 /** The air (starting values, tuned against playground captures). */
 export const SUNFALL_AIR = Object.freeze({
-    haze: 0.0008, // per metre, everywhere under the vault
-    valley: 0.0026, // per metre at the canopy's top and below it, falling off upward
+    haze: 0.00059, // per metre, everywhere under the vault
+    valley: 0.0032, // per metre at the canopy's top and below it, falling off upward
     valleyHeight: 24, // metres
     column: 0.0021, // the column's scattering density
     columnGain: 1.15, // art gain on the column's single scattering
@@ -103,7 +103,7 @@ export const FOOT_MIST = Object.freeze({
 });
 
 /** The column's in-scatter tint over its light's colour: white-gold. */
-const BEAM_WARM = vec3(1.0, 0.9, 0.7);
+const BEAM_WARM = vec3(1.0, 0.91, 0.74);
 
 const sfMax3 = Fn(([v]) => max(v.x, max(v.y, v.z)));
 const sfLuma = Fn(([v]) => dot(v, vec3(0.2126, 0.7152, 0.0722)));
@@ -193,7 +193,7 @@ export function createSunfallAir(u, depthNode, camera, { steps = 8, sceneNode = 
         // The column leaves the opening without a lid: its density fades in over the 30 m
         // below the oculus plane (seen from beneath, a cut there reads as a disc). Through the
         // gaps in the crowns it dies into the understory instead of lighting it white.
-        const emerge = smoothstep(float(OC[1]), float(OC[1] - 30.0), p.y);
+        const emerge = smoothstep(float(OC[1] - 30.0), float(OC[1]), p.y).oneMinus();
         const understory = smoothstep(float(CANOPY_LEVEL - 22.0), float(CANOPY_LEVEL + 6.0), p.y);
         return float(1.0).add(valley).mul(columnPatch(p))
             .mul(emerge)
@@ -263,7 +263,7 @@ export function createSunfallAir(u, depthNode, camera, { steps = 8, sceneNode = 
         // The valley mist lies in banks that drift over the crowns (read where the ray ends: most
         // of a ray's path through the layer is just above what it hits).
         const bankUv = P.xz.div(520.0).add(vec2(u.time.mul(0.0021), u.time.mul(-0.0013)));
-        const banks = mix(0.35, 1.75, smoothstep(0.3, 0.7, texture(u.fbmTex, bankUv).level(1.0).z)).toVar();
+        const banks = mix(0.16, 2.05, smoothstep(0.32, 0.68, texture(u.fbmTex, bankUv).level(1.0).z)).toVar();
         const tauLit = float(SUNFALL_AIR.haze).mul(tCave)
             .add(float(SUNFALL_AIR.valley).mul(max(expPart, 0.0)).mul(banks))
             .mul(u.mistScale)
@@ -281,11 +281,12 @@ export function createSunfallAir(u, depthNode, camera, { steps = 8, sceneNode = 
         const A = vec3(OC[0], OC[1], OC[2]);
         const n = cross(D, S);
         const nl = max(length(n), 1e-4);
-        const axisDist = abs(dot(A.sub(O), n)).div(nl);
+        const acrossSun = dot(A.sub(O), n).div(nl).toVar();
+        const axisDist = abs(acrossSun);
         // The glow: haze lit round the column with a Gaussian profile about its axis, integrated
         // along the ray in closed form (sqrt(2π)·σ / sin θ through the axis), only in front of
         // what the ray hits and above the canopy's top.
-        const SG = 38.0;
+        const SG = 56.0;
         const sinT = max(nl, 0.2);
         const w0 = O.sub(A);
         const b = dot(D, S);
@@ -300,7 +301,7 @@ export function createSunfallAir(u, depthNode, camera, { steps = 8, sceneNode = 
         const profile = exp(axisDist.mul(axisDist).div(-2.0 * SG * SG));
         const glowOd = span.mul(2.5066 * SUNFALL_AIR.haze * 2.4).mul(profile).mul(visible).mul(u.mistScale);
         const glowIn = mix(u.beamScatter, u.poolSun, 0.12).mul(float(1.0).sub(exp(glowOd.negate())))
-            .mul(u.sunGain).mul(1.25)
+            .mul(u.sunGain).mul(0.89)
             .mul(on.haze);
         // The cave's own light in the haze, warmer within a few hundred metres of the column.
         // The air low in the chamber and down the passage holds the canopy's and the far
@@ -310,12 +311,16 @@ export function createSunfallAir(u, depthNode, camera, { steps = 8, sceneNode = 
         // the chamber's air, it laid one flat grey veil over the whole forest).
         const farGlow = exp(axisDist.mul(axisDist).div(-2.0 * 280.0 * 280.0)).mul(u.sunGain);
         const lowAir = float(1.0).sub(smoothstep(-0.05, 0.32, D.y).mul(0.6));
+        const trail = texture(u.fbmTex, vec2(D.x.mul(0.89).add(u.time.mul(0.007)), D.y.mul(2.2).sub(u.time.mul(0.003))))
+            .level(1.6).x;
+        const wisp = smoothstep(0.24, 0.85, trail).mul(smoothstep(-0.38, -0.15, D.y))
+            .mul(smoothstep(-0.12, 0.07, D.y).oneMinus()).mul(u.mistScale);
         const mistLuma = sfLuma(u.mistTint).toVar();
         const tealAir = max(mix(vec3(mistLuma, mistLuma, mistLuma), u.mistTint, 1.55), vec3(0.0)).toVar();
-        const airLight = tealAir.mul(0.24).mul(lowAir).mul(float(1.0).add(u.echoBoost.mul(0.2)))
-            .add(mix(u.beamScatter, u.mistTint, 0.45).mul(farGlow.mul(0.15)));
-        const valleyLight = tealAir.mul(vec3(0.060, 0.086, 0.090))
-            .add(mix(u.beamScatter, u.mistTint, 0.45).mul(farGlow.mul(0.07)));
+        const airLight = tealAir.mul(wisp.mul(0.31).add(0.28)).mul(lowAir).mul(float(1.0).add(u.echoBoost.mul(0.2)))
+            .add(mix(u.beamScatter, u.mistTint, 0.45).mul(farGlow.mul(0.055)));
+        const valleyLight = tealAir.mul(vec3(0.036, 0.11, 0.15))
+            .add(mix(u.beamScatter, u.mistTint, 0.45).mul(farGlow.mul(0.035)));
         const tauAir = float(SUNFALL_AIR.haze).mul(tCave).mul(u.mistScale).mul(on.haze);
         const airShare = clamp(tauAir.div(max(tauLit, 1e-6)), 0.0, 1.0);
         const hazeLight = mix(valleyLight, airLight, airShare);
@@ -402,8 +407,8 @@ export function createSunfallAir(u, depthNode, camera, { steps = 8, sceneNode = 
                     const height = clamp(yy.mul(0.5).add(0.5), 0.0, 1.0);
                     const warm = mix(u.poolSun, vec3(1.0, 0.86, 0.6), 0.55);
                     const under = warm.mul(bounce.mul(0.5).add(colLit.mul(0.42)))
-                        .add(u.mistTint.mul(0.42)).add(vec3(0.12, 0.135, 0.14).mul(u.skyGain))
-                        .mul(mix(1.15, 0.7, height))
+                        .add(u.mistTint.mul(0.29)).add(vec3(0.05, 0.085, 0.1).mul(u.skyGain))
+                        .mul(mix(0.91, 0.45, height))
                         .mul(mix(0.82, 1.16, c2))
                         .mul(mix(0.88, 1.12, face));
                     const gold = vec3(1.0, 0.8, 0.5)
@@ -480,8 +485,17 @@ export function createSunfallAir(u, depthNode, camera, { steps = 8, sceneNode = 
                 sum.addAssign(tap(t0).add(tap(tm).mul(4.0)).add(tap(t1)).div(6.0)
                     .mul(L));
             }
+            // A lane is constant along the light. Read the crown gaps once per chord,
+            // across the sun/eye plane, so the march cannot blur out the fine shafts.
+            const gap = acrossSun.div(u.cloudHoleOpen.max(0.35)).add(sin(u.fringeAngle).mul(8.0));
+            const drift = u.windClock.mul(0.009);
+            const leaves = texture(u.fbmTex, vec2(gap.mul(0.013).add(drift), drift.mul(0.63))).level(1.0);
+            const fingers = texture(u.fbmTex, vec2(gap.mul(0.036).sub(drift), drift.mul(0.9))).level(1.4);
+            const openings = smoothstep(0.28, 0.74, leaves.z.mul(0.71).add(fingers.y.mul(0.29)));
+            const blade = mix(0.31, 1.32, openings).mul(mix(0.55, 1.35, fingers.w));
+            const comb = mix(0.62, blade, u.shafts.mul(0.65).add(0.35)).div(max(1.0, u.mistScale.mul(0.8)));
             // Sunlight in humid air: white-gold, a touch warmer than the light it lands as.
-            beam.assign(u.beamScatter.mul(beamWarm).mul(sum).mul(SUNFALL_AIR.column * SUNFALL_AIR.columnGain)
+            beam.assign(u.beamScatter.mul(beamWarm).mul(sum).mul(comb).mul(SUNFALL_AIR.column * SUNFALL_AIR.columnGain)
                 .mul(phase)
                 .mul(SUNFALL_LIGHT.sun * 4.0 * Math.PI)
                 .mul(u.sunGain));
@@ -538,14 +552,22 @@ export function createSunfallAir(u, depthNode, camera, { steps = 8, sceneNode = 
         const farSpan = smoothstep(-25.0, 25.0, tMax.sub(tFar))
             .mul(smoothstep(-160.0, 40.0, yFar))
             .mul(float(1.0).sub(smoothstep(float(FD[1] - 26.0), float(FD[1] + 4.0), yFar)));
-        const farLight = u.beamCore.mul(beamWarm)
-            .mul(farBody.add(farHeart.mul(0.9)).mul(farPath).mul(SUNFALL_AIR.farBeam * 1.3))
+        const farLight = mix(u.beamCore, u.skyZenith, 0.44)
+            .mul(farBody.add(farHeart.mul(0.56)).mul(farPath).mul(SUNFALL_AIR.farBeam * 1.72))
             .mul(farSpan)
             .mul(exp(sigmaAvg.mul(max(tFar, 0.0)).negate()))
             .mul(phase.mul(4.0 * Math.PI).mul(SUNFALL_LIGHT.sun * 0.5).mul(float(1.0).add(u.echoBoost.mul(2.5))))
             .mul(on.beam);
 
         // ── The chain's shafts: blades of sun through cracks in the vault ──
+        // Moisture trapped in the passage lights the mouth around the second fall.
+        const inlet = exp(farOff.mul(farOff).div(-95.0 * 95.0))
+            .mul(smoothstep(-160.0, -85.0, yFar)).mul(smoothstep(52.0, 165.0, yFar).oneMinus())
+            .mul(smoothstep(-298.0, 50.0, tMax.sub(tFar)))
+            .mul(u.skyGain)
+            .mul(on.haze);
+        const blue = mix(u.mistTint, u.skyZenith, 0.42).mul(inlet).mul(u.echoBoost.mul(0.38).add(0.18));
+
         // Each is a Gaussian column about its own axis (the sun's direction through its foot on
         // the canopy), integrated across the ray in closed form like the far doline's beam, in
         // front of what the ray meets; and it lights what it lands on (the crowns at its foot,
@@ -564,7 +586,11 @@ export function createSunfallAir(u, depthNode, camera, { steps = 8, sceneNode = 
             const off = abs(dot(foot.sub(O), n)).div(nl);
             // A blade opens from a thread: its radius grows with how open it stands.
             const r = row.w.mul(row.z.mul(0.6).add(0.4)).toVar();
-            const body = exp(off.mul(off).div(r.mul(r)).negate());
+            const band = dot(foot.sub(O), n).div(nl.mul(r)).toVar();
+            const grooves = texture(u.fbmTex, vec2(band.mul(0.32), row.x.mul(0.1).add(u.windClock.mul(0.025))))
+                .level(1.6).y;
+            const body = exp(off.mul(off).div(r.mul(r)).negate())
+                .mul(mix(0.21, 1.56, smoothstep(0.23, 0.81, grooves)));
             const yS = O.y.add(D.y.mul(tS));
             const reach = smoothstep(r.mul(-2.0), r.mul(2.0), tMax.sub(tS)).mul(smoothstep(0.0, r, tS))
                 .mul(smoothstep(float(CANOPY_LEVEL - 14.0), float(CANOPY_LEVEL + 20.0), yS))
@@ -627,6 +653,7 @@ export function createSunfallAir(u, depthNode, camera, { steps = 8, sceneNode = 
         // What lies behind the deck is covered by it.
         const behind = select(tMax.greaterThan(tDeck), float(1.0).sub(deckAlpha), float(1.0));
         const inscatter = hazeIn.mul(behind).add(deckLight).add(beam).add(farLight)
+            .add(blue)
             .add(footMist)
             .add(shafts)
             .add(sprayLight)
@@ -747,7 +774,7 @@ export class SunfallPost {
             const vib = mix(this.uSaturation, float(1.0), sat);
             T.assign(max(mix(vec3(sfLuma(T)), T, vib), vec3(0.0)));
             const lum = sfLuma(T);
-            const shadeTint = mix(vec3(0.86, 1.0, 1.08), vec3(1.0), smoothstep(0.0, 0.3, lum));
+            const shadeTint = mix(vec3(0.70, 0.98, 1.14), vec3(1.0), smoothstep(0.0, 0.3, lum));
             const lightTint = mix(vec3(1.0), vec3(1.04, 1.0, 0.93), smoothstep(0.45, 0.95, lum));
             T.assign(T.mul(shadeTint).mul(lightTint));
             const C = clamp(T, 0.0, 1.0);
@@ -755,7 +782,7 @@ export class SunfallPost {
 
             const cv = screenUV.sub(0.5).mul(vec2(this.uAspect.div(1.778), 1.0));
             const vig = smoothstep(0.55, 1.25, length(cv.mul(1.38)));
-            T.mulAssign(float(1.0).sub(vig.mul(0.22)));
+            T.mulAssign(float(1.0).sub(vig.mul(0.48)));
 
             const Dsp = vec3(renderOutput(vec4(clamp(T, 0.0, 1.0), 1.0), THREE.NoToneMapping).rgb).toVar();
             const pxi = floor(screenCoordinate);

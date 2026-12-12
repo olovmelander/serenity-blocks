@@ -3,16 +3,16 @@
  *
  * Translates Serenity Blocks gameplay events and elapsed time into smoothed
  * optical, hydrological, and botanical uniforms for the Hang Sơn Đoòng doline:
- * - 5 stations (advancing per level + slow diurnal drift) & 4 micro-weathers, both turning by the
- *   clock in every mode and under reduced motion (a slow change of light is not motion)
- * - Piece Lock -> Flush (anthocyanin leaf flush + mote eddy)
- * - Hard Drop -> Snap (vertical wind-snap down hanging root curtains)
- * - 1–3 Line Clear -> Rim Shower + Row Ripening + New Growth (delayed greening)
+ * - Five sun stations and five weathers change with time in every mode. A level advances the sun.
+ * - Piece Lock -> Flush (the piece's leaves and a blossom open on a hanging vine)
+ * - Hard Drop -> Snap (a kick down the vine throws off water beads)
+ * - 1–3 Line Clear -> petals, pollen, a wave of flowers and new growth. Doubles, triples
+ *   and cascades each lift a different flight of butterflies.
  * - 4-Line Clear -> Cataract + Analytic Double Rainbow (`dlBow` at 42°/51°)
  * - Combo -> Inhale / Sevenfold (up to 7 shafts) & Combo End -> Exhale cloud ring
  * - Back-to-Back -> 1–3 Oculus Flood Threads + Far Doline Echo
  * - Twist -> The Turning (+15° persistent oculus vine-fringe rotation per line)
- * - Perfect Clear -> Zenith Flush (a crown on the clear still playing, never a clear of its own)
+ * - Perfect Clear -> Zenith Flush (a mixed flight over the clear still playing)
  * - Game Over / New Run -> The Light Leaves / Morning Enters
  *
  * Everything BUILDS with play instead of popping and resetting. Each envelope a stream of events
@@ -113,7 +113,7 @@ export class SunfallDirector {
         this.weatherIndex = 0;
         this.nextWeatherIndex = 1;
         this.weatherMix = 0;
-        this.weatherTimer = 64;
+        this.weatherTimer = 48;
         this.weatherLocked = null;
 
         // A cumulus outside crosses the sun now and then: its shadow sweeps the opening, the
@@ -509,6 +509,7 @@ export class SunfallDirector {
         this.clearSerial += 1;
         this.clearEvents.push({
             serial: this.clearSerial,
+            cascade: depth,
             rows: hasRows ? rows.slice(0, 4) : [Math.round(avgRow)],
             lines: count,
             codes: pigments.slice(0, 4),
@@ -747,6 +748,8 @@ export class SunfallDirector {
     startRun() {
         this.resetSession();
         this.level = 1;
+        this.stationTarget = this.stationLocked ?? stationIndexForLevel(1);
+        this.stationCurrent = this.stationTarget;
     }
 
     /**
@@ -760,7 +763,7 @@ export class SunfallDirector {
         this.weatherIndex = 0;
         this.nextWeatherIndex = 1;
         this.weatherMix = 0;
-        this.weatherTimer = 64;
+        this.weatherTimer = 48;
         this.cloudRng = mulberry32(this.seed ^ 0x636c6f75);
         Object.assign(this.cloud, { timer: 34, active: false, centre: -9 });
         this.gameOverActive = false;
@@ -782,10 +785,39 @@ export class SunfallDirector {
         [this.flushSwell, this.snapSwell, ...this.kickSwells, this.showerSwell, this.ripenSwell,
             this.turningSwell, this.zenithSwell].forEach((swell) => swell.reset());
         this.surge.reset();
+        Object.assign(this.heat, {
+            punch: 0, level: 0, fever: 0, stage: 0,
+        });
+        this.comboTimer = 0;
+        this.comboLift = 0;
+        this.flushPulse = 0;
+        this.snapPulse = 0;
+        this.kickL = 0;
+        this.kickR = 0;
+        this.showerPulse = 0;
+        this.ripenPulse = 0;
+        this.turningPulse = 0;
         this.bowLive = false;
         this.bowStart = -Infinity;
         this.bowHold = -Infinity;
+        // A restart clears the previous run's lingering water, light and shoots.
+        // Leave the ambient clocks alone, so the air does not jump on replay.
         this.cataractHold = 0;
+        this.cataractPulse = 0;
+        this.cataractAge = 999;
+        this.rainbowStrength = 0;
+        this.exhalePulse = 0;
+        this.exhaleAge = 999;
+        this.floodThreads = 0;
+        this.echoBoost = 0;
+        this.sevenfoldPulse = 0;
+        this.levelPanPulse = 0;
+        this.zenithPulse = 0;
+        this.poolFlush = 0;
+        this.gild = 0;
+        this.wet = 0;
+        this.newGrowthShoots.length = 0;
+        this.nextShootCursor = 0;
         this.sessionSerial = nextSession();
         this.lockSerial = 0;
         this.clearSerial = 0;

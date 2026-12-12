@@ -1,5 +1,7 @@
 # Sunfall: the living doline (2026-11-17)
 
+See the [December visual audit and screenshot gallery](SUNFALL_VISUAL_AUDIT_2026-12.md) for the current garden, light, UI and reactions.
+
 An audit of the whole theme and a pass on what it found, on branch `feature/sunfall-masterpiece`.
 It builds on [SUNFALL_VISUAL_OVERHAUL_2026-10.md](SUNFALL_VISUAL_OVERHAUL_2026-10.md) (the
 authored chamber, the canopy, the light in the air), which still describes how the world is made.

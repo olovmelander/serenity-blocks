@@ -1,5 +1,5 @@
 /**
- * Sunfall — uniforms, shared light helpers and the world's node materials (three r186, TSL).
+ * Sunfall — uniforms, shared light helpers and the world's TSL node materials.
  *
  * The light model, shared by every material and by the post's volume integral:
  * - **The sun** reaches only what lies inside the oculus projected along the sun direction
@@ -82,10 +82,10 @@ export const SUNFALL_LIGHT = Object.freeze({
     sun: 13.0, // direct sun irradiance: a lit crown of albedo 0.15 shows about 2
     bounce: 3.5, // extra weight on the baked bounce (secondary light, with occlusion)
     sky: 4.0, // sky radiance seen through the oculus
-    skyShell: 2.6, // the baked sky light on the rock (it carries the rock's form)
-    fill: 0.42, // the chamber's own daylight on the rock (times the cave's shade colour)
-    pool: 58.0, // art gain on the sunlit pool's light on the vault (sent upward: lobe^2.5)
-    column: 1.7, // the column's own light (irradiance at its radius) on what stands round it
+    skyShell: 3.4, // the baked sky light on the rock (it carries the rock's form)
+    fill: 0.28, // the chamber's own daylight on the rock (times the cave's shade colour)
+    pool: 43.0, // art gain on the sunlit pool's light on the vault (sent upward: lobe^2.5)
+    column: 1.5, // the column's own light (irradiance at its radius) on what stands round it
     farPool: 16.0, // art gain on the far doline's sunlit floor lighting the passage's end
 });
 
@@ -95,9 +95,9 @@ export const SUNFALL_DAPPLE = Object.freeze({ scale: 0.9, floor: 0.24, cloudShad
 /** Five crown greens and two natural flush colours (linear). */
 export const CROWN_GREENS = Object.freeze([
     [0.085, 0.140, 0.040], // olive
-    [0.040, 0.128, 0.042], // emerald
-    [0.030, 0.096, 0.040], // deep green
-    [0.120, 0.190, 0.040], // yellow-green
+    [0.026, 0.138, 0.065], // emerald
+    [0.015, 0.084, 0.054], // deep green
+    [0.152, 0.227, 0.031], // yellow-green
     [0.020, 0.060, 0.024], // dark
 ]);
 export const NATURAL_FLUSH = Object.freeze([
@@ -150,6 +150,10 @@ export function createSunfallUniforms(textures = null, manifest = null) {
         /** How much of that shadow lies over the opening's middle (the baked lights follow it). */
         sunShade: uniform(0),
 
+        // The last clearing wave, its length, the depth of the cascade and
+        // motion gain. The advancing flowers start in the pool and run outward.
+        blossomWave: uniform(new THREE.Vector4(99, 0, 0, 1)),
+        sunrise: uniform(0),
         flushPulse: uniform(0),
         flushU: uniform(0.5),
         /** Each side's strand kick (left, right): every lock adds to its side's. */
@@ -494,7 +498,7 @@ export function createShellMaterial(u, { kind = 'shell' } = {}) {
         const grain = length(fwidth(P.mul(isLedge ? 0.9 : 0.16)));
         const room = float(1.0).sub(smoothstep(0.3, 0.8, grain));
         const grad = r1.mul(dFdx(h)).add(r2.mul(dFdy(h))).mul(select(det.lessThan(0.0), float(-1.0), float(1.0)));
-        const N = normalize(abs(det).mul(N0).sub(grad.mul(room.mul(isLedge ? 1.2 : 1.5)))).toVar();
+        const N = normalize(abs(det).mul(N0).sub(grad.mul(room.mul(isLedge ? 1.2 : 3.5)))).toVar();
         // Beds of uneven thickness (about 9.5 m on the walls), warped.
         const y0 = P.y.add(broad.x.sub(0.5).mul(16.0));
         const bed = (isLedge ? y0.div(1.1) : y0.div(9.5)
@@ -512,7 +516,7 @@ export function createShellMaterial(u, { kind = 'shell' } = {}) {
         const steep = float(1.0).sub(smoothstep(0.45, 0.8, abs(N0.y))).toVar();
         const seepN = sfNoise3(u, P.mul(vec3(0.13, 0.011, 0.13))).x;
         const seep = smoothstep(0.55, 0.85, seepN).mul(steep).mul(0.85).toVar();
-        const albedo = stone.mul(mix(1.0, 0.55, seep)).mul(mix(0.92, 1.06, fine.x))
+        const albedo = stone.mul(mix(1.0, 0.55, seep)).mul(mix(0.77, 1.14, fine.x))
             .mul(mix(0.70, 1.12, smoothstep(0.25, 0.75, stain.x)))
             .toVar();
         // What the rock's own form does to the light it gets (recesses, partings, cracks).
@@ -535,7 +539,7 @@ export function createShellMaterial(u, { kind = 'shell' } = {}) {
             const resolve = float(1.0).sub(smoothstep(0.12, 0.4, bw)).toVar();
             const soft = smoothstep(0.62, 0.70, bf).mul(float(1.0).sub(smoothstep(0.93, 0.995, bf)));
             const overhang = smoothstep(0.80, 0.965, bf).mul(float(1.0).sub(smoothstep(0.965, 1.0, bf)));
-            const parting = float(1.0).sub(soft.mul(0.24)).sub(overhang.mul(steep).mul(0.45)).mul(deep)
+            const parting = float(1.0).sub(soft.mul(0.42)).sub(overhang.mul(steep).mul(0.45)).mul(deep)
                 .add(float(1.0).sub(deep));
             shade.assign(mix(0.88, parting, resolve));
             ledgeTop.assign(smoothstep(0.54, 0.6, bf).mul(float(1.0).sub(smoothstep(0.6, 0.66, bf))).mul(resolve)
@@ -588,12 +592,16 @@ export function createShellMaterial(u, { kind = 'shell' } = {}) {
             albedo.assign(mix(albedo, cream, flow));
             shade.assign(mix(shade, mix(0.9, 1.03, rib), flow));
             // The forest floor outside and the vegetated shaft walls of the collapse.
+            const fromRim = length(P.xz.sub(vec2(OCULUS_CENTER[0], OCULUS_CENTER[2])).div(vec2(OCULUS_RX, OCULUS_RZ)));
+            const garden = smoothstep(1.07, 1.63, fromRim.add(stain.x.mul(0.33))).oneMinus()
+                .mul(smoothstep(124.0, 151.0, P.y));
+            albedo.assign(mix(albedo, vec3(0.14, 0.27, 0.032).mul(relief0.y.add(0.56)), garden));
             const outside = smoothstep(150.0, 176.0, P.y);
             albedo.assign(mix(albedo, vec3(0.09, 0.13, 0.05).mul(mix(0.7, 1.2, fine.x)), outside.mul(0.85)));
         }
         // Under the canopy: the understory's deep shade (seen only through gaps in the crowns).
         // The jungle floor is understory everywhere, crown or gap; so is anything under a crown.
-        const floorZone = smoothstep(float(CANOPY_LEVEL + 48.0), float(CANOPY_LEVEL + 36.0), P.y)
+        const floorZone = smoothstep(float(CANOPY_LEVEL + 36.0), float(CANOPY_LEVEL + 48.0), P.y).oneMinus()
             .mul(smoothstep(0.25, 0.6, N0.y));
         const underCrown = smoothstep(1.5, 6.0, sfCanopyHeight(u, P.xz).sub(P.y));
         const under = isLedge ? float(0.0) : max(underCrown, floorZone).toVar();
@@ -632,7 +640,7 @@ export function createShellMaterial(u, { kind = 'shell' } = {}) {
         // The chamber's own daylight: what the air, the mist and the far walls send back, from
         // every side and a little more from above. Cool where the column is far, so the warm
         // light round the column stands against a blue-green depth instead of grey.
-        const hemi = N.y.mul(0.25).add(0.75);
+        const hemi = N.y.mul(0.29).add(0.69);
         const tFill = u.caveShadow.mul(SUNFALL_LIGHT.fill).mul(hemi).mul(ao.mul(0.75).add(0.25))
             .mul(u.skyGain.mul(0.6).add(0.4));
         // The far doline's sunlit floor at the passage's end lights the passage round it (art-
@@ -656,7 +664,10 @@ export function createShellMaterial(u, { kind = 'shell' } = {}) {
             .mul(shade)
             .toVar();
         // Relief the bake is too coarse to hold: crevices darker, bosses lighter.
-        const relief = mix(0.86, 1.1, fine.x).mul(mix(0.5, 1.0, ao));
+        // Warm facets face the pool, cooler facets catch the distant opening. Give
+        // worn edges a raking light and let the smooth bakes stay dark in recesses.
+        const ridge = smoothstep(0.28, 0.76, relief0.y.mul(0.6).add(stain.y.mul(0.4)));
+        const relief = mix(0.63, 1.28, ridge).mul(mix(0.30, 1.0, aoC));
         const understory = vec3(0.022, 0.05, 0.016).mul(mix(0.55, 1.35, fine.x));
         const col = mix(albedo.mul(irr).mul(relief), understory.mul(irr).mul(0.5), under).toVar();
 
@@ -671,6 +682,14 @@ export function createShellMaterial(u, { kind = 'shell' } = {}) {
         col.addAssign(u.beamCore.mul(lobeC.mul(wet).mul(nearC.mul(nearC)).mul(aoC).mul(u.sunGain)
             .mul(0.9)));
 
+        if (!isLedge) {
+            const key = clamp(dot(N, normalize(vec3(0.78, 0.46, -0.51))), 0.0, 1.0);
+            const ribs = smoothstep(0.32, 0.72, seepN);
+            const glancing = key.mul(key).mul(aoC).mul(ridge).mul(float(1.0).sub(under));
+            col.addAssign(mix(u.mistTint, u.skyZenith, 0.55).mul(glancing)
+                .mul(ribs.mul(0.29).add(ledgeTop.mul(0.5)).add(flow.mul(0.4)).add(0.052))
+                .mul(u.skyGain));
+        }
         if (isLedge) {
             // The eye's ledge is far from every light: a soft light from the column's side gives
             // the dams their shape (the faces turned toward it lighter), so the frame's corners
@@ -692,6 +711,17 @@ export function createShellMaterial(u, { kind = 'shell' } = {}) {
     material.colorNode = colorNode;
     material.side = THREE.FrontSide;
     return material;
+}
+
+/** A clear opens flowers in a travelling band. Cascades carry it further. */
+export function flowerWave(u, distance) {
+    const wave = u.blossomWave;
+    const age = wave.x;
+    const spread = age.mul(wave.y.mul(18.0).add(48.0)).mul(wave.w);
+    const active = smoothstep(0.0, 0.18, age).mul(float(1.0).sub(smoothstep(1.15, 2.85, age)));
+    const width = wave.z.min(4.0).mul(6.0).add(20.0);
+    const band = float(1.0).sub(smoothstep(0.0, width, abs(distance.sub(spread))));
+    return active.mul(band).mul(wave.y.mul(0.24).add(0.45)).mul(wave.w);
 }
 
 /**
@@ -761,6 +791,12 @@ export function createCrownMaterial(u) {
         const top = smoothstep(0.35, 0.85, height).mul(smoothstep(0.35, 0.65, h));
         const flushCode = select(young.greaterThan(zenith), aGrow.x, floor(seed.mul(7.0)));
         const flushAmt = max(young, zenith).mul(top).mul(0.9);
+        // Golden cushions of moss on raised surfaces in the pool, emerald in
+        // the lee. Keep the dark spaces below the crowns to separate the layers.
+        const d2Foot = dot(toFootZ, toFootZ).toVar();
+        const cushion = exp(d2Foot.div(-122.0 * 122.0)).mul(smoothstep(-0.2, 0.85, N0.y))
+            .mul(smoothstep(0.22, 0.8, h)).mul(ao);
+        albedo.assign(mix(albedo, vec3(0.36, 0.55, 0.046), cushion.mul(0.74)));
         albedo.assign(mix(albedo, pieceSwatchNode(flushCode).mul(0.55), flushAmt));
 
         // The sun: the mask, the canopy's shadows, the leaves' facing and their translucency.
@@ -786,12 +822,11 @@ export function createCrownMaterial(u) {
 
         // Ambient: the oculus's sky, the lit pool's bounce, the cave's shade.
         const skyIrr = sfOculusSky(u, P, N).mul(SUNFALL_LIGHT.sky).mul(u.skyGain);
-        const toFoot = P.xz.sub(u.foot.xz);
-        const d2 = dot(toFoot, toFoot);
-        const pool = exp(d2.div(-120.0 * 120.0)).mul(0.45).mul(u.sunGain);
+        const d2 = d2Foot;
+        const pool = exp(d2.div(-108.0 * 108.0)).mul(0.76).mul(u.sunGain);
         // The cave's own light on the canopy: the lit pool and the vault's bounce, falling away.
-        const cave = mix(u.mistTint, u.poolSun, 0.35)
-            .mul(float(0.5).add(exp(d2.div(-300.0 * 300.0)).mul(0.9)))
+        const cave = mix(u.mistTint, u.poolSun, 0.18)
+            .mul(float(0.33).add(exp(d2.div(-246.0 * 246.0)).mul(0.88)))
             .mul(u.sunGain.mul(0.7).add(0.3));
         const shade = mix(0.3, 1.0, height).mul(ao).mul(mix(0.5, 1.0, h));
         const colLight = sfColumnLight(u, P, N).toVar();
@@ -807,7 +842,14 @@ export function createCrownMaterial(u) {
         const rimV = float(1.0).sub(abs(dot(N0, V)));
         const back = behind2.mul(behind2).mul(sfColumnLight(u, P, Lc)).mul(mix(0.3, 1.0, rimV))
             .mul(mix(0.55, 1.0, h));
-        return direct.add(ambient).add(transmit.mul(u.beamScatter).mul(back).mul(0.32));
+        const tide = flowerWave(u, d2.sqrt()).mul(top).mul(ao);
+        const shoot = u.flushPulse.mul(exp(dot(P.xz.sub(u.flushWorldPos.xz), P.xz.sub(u.flushWorldPos.xz))
+            .div(-340.0))).mul(top);
+        const petals = mix(vec3(1.0, 0.52, 0.075), u.flushColor, 0.45).mul(tide.mul(0.92))
+            .add(u.flushColor.mul(shoot.mul(0.72)));
+        const lip = smoothstep(120.0, 145.0, P.y).mul(smoothstep(154.0, 178.0, P.y).oneMinus());
+        return direct.add(ambient).add(transmit.mul(u.beamScatter).mul(back).mul(0.61)).add(petals)
+            .mul(float(1.0).sub(lip.mul(0.58)));
     })();
     // A leafy edge: near the crown's silhouette the gaps between leaf clusters open, so a crown
     // is ragged against what lies behind it, never a smooth ball. Off where clusters are sub-pixel.
@@ -916,7 +958,8 @@ export function createSkyMaterial(u) {
         const cloudCol = mix(vec3(0.72, 0.76, 0.82), vec3(1.25, 1.22, 1.15), smoothstep(0.55, 0.85, cloud));
         const sky = mix(base, cloudCol, cover.mul(0.85)).mul(SUNFALL_LIGHT.sky)
             .add(u.beamCore.mul(glow.mul(9.0)))
-            .mul(float(1.0).sub(u.overCloudClose.mul(0.6)));
+            .mul(float(1.0).sub(u.overCloudClose.mul(0.97)))
+            .mul(float(1.0).sub(u.sunShade.mul(0.7)));
         return sky;
     })();
     const material = new THREE.MeshBasicNodeMaterial();

@@ -53,14 +53,14 @@ export function createDustMaterial(u) {
     const span = OCULUS_CENTER[1] - (CANOPY_LEVEL + 4);
     const vertex = Fn(() => {
         const S = u.sunDir;
-        const s = fract(M.z.add(u.time.mul(0.0035)));
+        const s = fract(M.z.add(u.windClock.mul(0.0035)).add(sin(M.z.mul(91.0).add(u.windClock.mul(0.37))).mul(0.022)));
         const y = float(OCULUS_CENTER[1] - 2).sub(s.mul(span));
         const t = float(OCULUS_CENTER[1]).sub(y).div(max(S.y, 0.15));
         const drift = vec3(
             sin(u.time.mul(0.21).add(M.z.mul(40.0))),
             0.0,
             cos(u.time.mul(0.17).add(M.z.mul(31.0))),
-        ).mul(2.0);
+        ).mul(5.2);
         const centre = vec3(
             float(OCULUS_CENTER[0]).add(M.x.mul(OCULUS_RX)),
             float(OCULUS_CENTER[1]),
@@ -71,7 +71,8 @@ export function createDustMaterial(u) {
         const dist = length(toCam);
         const right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam));
         const up = normalize(cross(toCam, right));
-        const size = max(M.w, dist.mul(u.pixelAngle).mul(2.6)).mul(smoothstep(0.05, 0.3, lit));
+        const moteWidth = mix(2.4, 5.2, fract(M.z.mul(73.0)));
+        const size = max(M.w, dist.mul(u.pixelAngle).mul(moteWidth)).mul(smoothstep(0.05, 0.3, lit));
         return centre.add(right.mul(positionGeometry.x.mul(size))).add(up.mul(positionGeometry.y.mul(size)));
     })();
     const color = Fn(() => {
@@ -81,11 +82,11 @@ export function createDustMaterial(u) {
         // rate, so they never flash together), bright enough to read against the column itself.
         const wave = clamp(sin(u.time.mul(mix(0.9, 2.3, fract(M.z.mul(17.0)))).add(M.z.mul(91.0))), 0.0, 1.0);
         const glint = wave.mul(wave).mul(wave.mul(wave));
-        const twinkle = glint.mul(0.96).add(0.04);
+        const twinkle = glint.mul(0.925).add(0.075);
         // As play heats the pollen in the light glints in the pieces' pigments, one each.
         const pigment = pieceSwatchNode(floor(fract(M.z.mul(53.0)).mul(7.0))).mul(1.7);
         const tint = mix(u.beamCore, pigment, u.prism);
-        const light = tint.mul(disc.mul(disc)).mul(twinkle).mul(SUNFALL_LIGHT.sun * 0.3)
+        const light = tint.mul(disc.mul(disc).mul(disc)).mul(twinkle).mul(SUNFALL_LIGHT.sun * 0.51)
             .mul(u.sunGain)
             .mul(u.moteGain);
         return vec4(light, 0.0);
@@ -137,7 +138,7 @@ export function createExhaleMaterial(u, textures) {
         const p = st.sub(0.5).mul(2.0);
         const n = texture(textures.fbm, st.mul(1.3).add(vec2(u.exhaleAge.mul(0.05), u.time.mul(0.01)))).level(1);
         const r = length(p.mul(vec2(1.0, 1.25))).add(n.x.sub(0.5).mul(0.55));
-        const body = smoothstep(0.95, 0.25, r).mul(mix(0.6, 1.2, n.y));
+        const body = smoothstep(0.25, 0.95, r).oneMinus().mul(mix(0.6, 1.2, n.y));
         const fade = u.exhalePulse.mul(smoothstep(0.0, 0.4, u.exhaleAge));
         const dens = clamp(body.mul(fade), 0.0, 1.0);
         const P = positionWorld;
