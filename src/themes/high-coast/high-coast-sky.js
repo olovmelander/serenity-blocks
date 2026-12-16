@@ -60,8 +60,8 @@ export function createSky(u, t, tier) {
         // A cooler vault over a warm belt. With the low sun, long blue shadows
         // travel up into the cloud deck as the fire retreats to the horizon.
         const lift = smoothstep(0.012, 0.32, dir.y);
-        const low = smoothstep(0.38, 0.02, u.sunDir.y);
-        const clear = smoothstep(0.9998, 0.977, mu);
+        const low = smoothstep(0.02, 0.38, u.sunDir.y).oneMinus();
+        const clear = smoothstep(0.977, 0.9998, mu).oneMinus();
         sky.assign(mix(sky, u.zenith.mul(1.28), lift.mul(low).mul(clear).mul(0.91)));
         const gold = exp(dir.y.sub(0.035).abs().mul(-20.0)).mul(low);
         sky.addAssign(u.glow.mul(gold).mul(0.25));
@@ -106,54 +106,51 @@ export function createSky(u, t, tier) {
             sky.assign(mix(sky, vec3(0.3, 0.52, 0.86).mul(u.fill.y.mul(4.0).add(0.45)), shine.mul(0.55)));
         });
 
-        // ── The cumulus deck overhead ──
+        // The formations along the horizon are seen side-on. The plane
+        // belongs high in the sky, where it has room to show its underside.
         if (tier.clouds > 0) {
-            If(dir.y.greaterThan(0.004), () => {
-                const tDeck = float(CLOUD_BASE).sub(u.eye.y).div(dir.y);
-                const p = u.eye.xz.add(dir.xz.mul(tDeck)).add(u.wind).toVar();
+            If(dir.y.greaterThan(0.13), () => {
+                const ray = float(CLOUD_BASE).sub(u.eye.y).div(dir.y);
+                const p = u.eye.xz.add(dir.xz.mul(ray)).add(u.wind).toVar();
                 const dens = deckDensity(u, t.noise, p).toVar();
-                // b has 32 cells a tile: p / 6000 is ~190 m of fine erosion.
-                const fine = texture(t.noise, p.div(6000.0).add(vec2(0.13, 0.71))).b;
-                dens.assign(clamp(dens.mul(1.15).sub(fine.mul(0.35).mul(float(1.0).sub(dens))), 0.0, 1.0));
-                // Light: how much cloud stands between this point and the sun (two taps toward it).
+                const w = texture(t.noise, p.div(7100).add(vec2(0.32, 0.83))).gb;
+                const eddy = p.add(w.sub(0.5).mul(240)).toVar();
+                const fine = texture(t.noise, eddy.div(3660).add(vec2(0.13, 0.71))).ba;
+                const cut = w.x.mul(0.42).add(fine.x.mul(0.33)).add(fine.y.mul(0.25));
+                const depth = smoothstep(0.23, 1.0, dens.add(cut.sub(0.59).mul(0.93))).toVar();
                 const toward = normalize(u.sunDir.xz.add(vec2(1e-4, 0.0)));
-                const d1 = deckDensity(u, t.noise, p.add(toward.mul(650.0)));
-                const d2 = deckDensity(u, t.noise, p.add(toward.mul(1600.0)));
-                const shade = clamp(d1.mul(0.55).add(d2.mul(0.45)).sub(dens.mul(0.25)), 0.0, 1.0);
-                const lit = float(1.0).sub(shade.mul(0.85));
-                const base = mix(u.cloudShade.mul(0.74), u.cloudLit, lit.mul(0.76));
-                const rim = sunGlow(mu).mul(float(1.0).sub(dens).mul(dens).mul(4.0)).mul(u.glow).mul(0.9);
-                const col = base.add(rim);
-                // Low in the sky a flat deck draws dashes: the banks hold the horizon instead.
-                const fade = exp(tDeck.div(30000.0).negate()).mul(smoothstep(0.04, 0.2, dir.y));
-                sky.assign(mix(sky, col, dens.mul(fade).mul(0.96)));
+                const near = deckDensity(u, t.noise, eddy.add(toward.mul(355.0)));
+                const far = deckDensity(u, t.noise, eddy.add(toward.mul(1250.0)));
+                const shadow = clamp(near.mul(0.47).add(far.mul(0.36)).add(depth.mul(0.17)), 0, 1);
+                const lit = mix(u.cloudShade.mul(0.66), u.cloudLit, shadow.oneMinus().mul(0.85));
+                const rim = sunGlow(mu).mul(depth.oneMinus()).mul(u.glow).mul(0.76);
+                const fade = smoothstep(0.13, 0.46, dir.y).mul(0.78);
+                sky.assign(mix(sky, lit.add(rim), depth.mul(fade)));
             });
         }
 
-        // ── High cirrus ──
+        // Sheared ice fibres high above the banks. Near the horizon a
+        // direction on the sky is better conditioned than a plane at infinity.
         if (tier.clouds > 1) {
-            If(dir.y.greaterThan(0.02), () => {
-                const tHigh = float(8200.0).sub(u.eye.y).div(dir.y);
-                const p = u.eye.xz.add(dir.xz.mul(tHigh)).add(u.wind.mul(1.8));
-                const streak = texture(t.noise, vec2(p.x.div(104000.0), p.y.div(20800.0)).add(vec2(0.5, 0.2))).g;
-                const wisp = texture(t.noise, vec2(p.x.div(28000.0), p.y.div(5200.0))).b;
-                const c = smoothstep(0.55, 0.85, streak).mul(smoothstep(0.35, 0.75, wisp)).mul(0.5);
-                const col = mix(u.cloudShade.mul(1.3), u.cloudLit, 0.75).add(u.glow.mul(sunGlow(mu)).mul(0.6));
-                const fade = exp(tHigh.div(60000.0).negate());
-                sky.assign(mix(sky, col, c.mul(fade)));
-            });
-        }
-        // A shower passing beyond the headlands. Streaks lean with the wind,
-        // disappear over the horizon and gather into cloud above.
-        if (tier.clouds > 1) {
-            If(u.weather.y.greaterThan(0.001), () => {
-                const slant = dir.x.add(dir.y.mul(0.24)).add(u.wind.x.mul(0.00006));
-                const fall = vec2(slant, dir.y.mul(0.18)).toVar();
-                const veil = texture(t.noise, fall.mul(0.49)).r;
-                const rain = texture(t.noise, fall.mul(vec2(3.2, 0.72))).b;
-                const edge = smoothstep(0.33, 0.62, veil.add(rain.mul(0.1)));
-                const air = mix(u.haze.mul(0.75), u.cloudShade.mul(0.62), smoothstep(0.0, 0.15, dir.y));
-                sky.assign(mix(sky, air, edge.mul(u.weather.y).mul(rain.mul(0.24).add(0.62))));
+            If(dir.y.greaterThan(0.035), () => {
+                const advection = u.wind.mul(0.000064).add(u.time.mul(0.00043)).mul(u.motion);
+                const q = dir.xy.div(dir.z.negate().max(0.48)).add(advection).toVar();
+                const bend = texture(t.noise, q.mul(vec2(0.31, 0.63)).add(0.23)).rg.sub(0.5).toVar();
+                const sweep = q.y.add(q.x.mul(0.095)).add(bend.x.mul(0.126)).add(bend.y.mul(0.031));
+                const plume = vec2(q.x.add(bend.y.mul(0.067)), sweep).toVar();
+                const sheet = texture(t.noise, plume.mul(vec2(0.35, 1.72))).rg;
+                const fibre = texture(t.noise, plume.mul(vec2(0.45, 3.48)).sub(advection)).gb;
+                // The falling crystals fan out across the wind. Break up the ends
+                // of the tails at a much finer scale than the parent sheet.
+                const curl = sweep.add(sheet.y.sub(0.5).mul(0.042)).add(fibre.x.sub(0.5).mul(0.012));
+                const comb = texture(t.noise, vec2(plume.x.mul(0.89), curl.mul(6.4)).add(0.53)).ba;
+                const band = sheet.x.mul(0.49).add(sheet.y.mul(0.19)).add(fibre.x.mul(0.2)).add(fibre.y.mul(0.12));
+                const crystal = comb.x.mul(0.64).add(comb.y.mul(0.36));
+                const tail = smoothstep(0.28, 0.81, crystal.add(band.sub(0.5).mul(1.3)));
+                const streak = smoothstep(0.396, 0.76, band).mul(tail.mul(0.73).add(0.22))
+                    .mul(smoothstep(0.041, 0.21, dir.y));
+                const haze = mix(u.cloudShade.mul(1.38), u.cloudLit, 0.71).add(u.glow.mul(sunGlow(mu)).mul(0.44));
+                sky.assign(mix(sky, haze, streak.mul(u.day).mul(0.49)));
             });
         }
         return vec4(sky, 1.0);
