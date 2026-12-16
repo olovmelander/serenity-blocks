@@ -1,10 +1,9 @@
 /**
- * Halcyon Apex — the noise bake (three-free): the tileable fBm field, its bilinear CPU read and its
- * half-float mip chain. Kept for the session (halcyon-apex-bakes.js); a first visit bakes the field
- * and its mips in a module Worker (halcyon-apex-bake.worker.js). The texture is made in
- * halcyon-apex-tsl.js.
+ * Halcyon Apex — the tileable fBm field, its bilinear CPU read and its half-float mip chain.
+ * Bake the sky's relief in the same worker job. Both textures are made in halcyon-apex-tsl.js.
  */
 import { TAU, mulberry32 } from './halcyon-apex-core.js';
+import { bakeCloudField } from './halcyon-apex-cloud-field.js';
 import { toHalfFloat } from '../shared/half-float.js';
 
 export const NOISE_SIZE = 256;
@@ -120,8 +119,8 @@ export function halfMipChain(field, size = NOISE_SIZE) {
     return mipmaps;
 }
 
-/** What the worker bakes: the field and its mip chain. */
+/** All buffers can transfer straight to the page. */
 export function bakeNoiseData(seed, size = NOISE_SIZE) {
     const field = bakeNoise(seed, size);
-    return { field, mips: halfMipChain(field, size) };
+    return { field, mips: halfMipChain(field, size), clouds: bakeCloudField() };
 }

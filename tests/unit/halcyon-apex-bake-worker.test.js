@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { NOISE_SIZE, bakeNoiseData } from '../../src/themes/halcyon-apex/halcyon-apex-bake-data.js';
+import { CLOUD_HEIGHT, CLOUD_WIDTH, bakeCloudField } from '../../src/themes/halcyon-apex/halcyon-apex-cloud-field.js';
 import {
-    NOISE_SEED, halcyonApexBakeJobs, halcyonApexBakes, hasHalcyonApexBake, keepHalcyonApexBake, sessionPlan,
+    NOISE_SEED, halcyonApexBakeJobs, halcyonApexBakes, hasHalcyonApexBake, keepHalcyonApexBake,
+    sessionCloudField, sessionPlan,
 } from '../../src/themes/halcyon-apex/halcyon-apex-bakes.js';
 import { fallbackLayout } from '../../src/themes/halcyon-apex/halcyon-apex-composition.js';
 import { REST_RIG, HalcyonApexWorld } from '../../src/themes/halcyon-apex/halcyon-apex-world.js';
@@ -64,10 +66,11 @@ function makeWorld(quality = 'Low') {
     return world;
 }
 
-describe('Halcyon Apex keeps its plan and noise for the session', () => {
+describe('Halcyon Apex keeps its plan, noise and cloud relief for the session', () => {
     it('names the bake the world builds from, served by its worker from a three-free module', () => {
         expect(halcyonApexBakeJobs()).toEqual([{ kind: 'noise', args: [NOISE_SEED, NOISE_SIZE] }]);
         expect(source('halcyon-apex-bake-data.js')).not.toMatch(/from 'three/);
+        expect(source('halcyon-apex-cloud-field.js')).not.toMatch(/from 'three/);
         expect(source('halcyon-apex-bake.worker.js')).toMatch(/\bnoise: bakeNoiseData\b/);
         expect(source('halcyon-apex-theme.js')).toContain('const baking = halcyonApexBakes();');
         expect(source('halcyon-apex-world.js')).toContain('this.plan = yield* sessionPlanSteps(this.planSeed);');
@@ -77,14 +80,38 @@ describe('Halcyon Apex keeps its plan and noise for the session', () => {
         await expect(halcyonApexBakes()).resolves.toEqual({ viaWorker: false, baked: 0, cached: 0 });
     });
 
-    it('keeps the worker\'s noise; worlds share one plan that nothing writes to', () => {
+    it('wraps a continuous bank across the horizon seam and leaves clear vertical borders', () => {
+        const data = bakeCloudField();
+        const row = CLOUD_WIDTH * 4;
+        expect(data).toBeInstanceOf(Uint8Array);
+        expect(data.length).toBe(row * CLOUD_HEIGHT);
+        expect(data.subarray(0, row).every((v) => v === 0)).toBe(true);
+        expect(data.subarray(-row).every((v) => v === 0)).toBe(true);
+        let seamDepth = 0;
+        let maxStep = 0;
+        for (let i = 0; i < data.length; i += row) {
+            seamDepth = Math.max(seamDepth, data[i]);
+            maxStep = Math.max(maxStep, Math.abs(data[i] - data[i + row - 4]));
+        }
+        expect(seamDepth).toBeGreaterThan(128);
+        expect(maxStep).toBeLessThan(40);
+        // Opposite light directions must pick out different faces of a bank.
+        expect(data.some((v, i) => i % 4 === 2 && v > data[i + 1] + 64)).toBe(true);
+        expect(data.some((v, i) => i % 4 === 2 && v + 64 < data[i + 1])).toBe(true);
+    });
+
+    it('shares the worker buffers and plan across worlds, each with its own textures', () => {
         const [job] = halcyonApexBakeJobs();
         expect(hasHalcyonApexBake(job)).toBe(false);
         keepHalcyonApexBake(job, { field: [], mips: [] });
         expect(hasHalcyonApexBake(job)).toBe(false);
         const posted = bakeNoiseData(...job.args);
+        keepHalcyonApexBake(job, { ...posted, clouds: new Uint8Array(8) });
+        expect(hasHalcyonApexBake(job)).toBe(false);
         keepHalcyonApexBake(job, posted);
         expect(hasHalcyonApexBake(job)).toBe(true);
+        expect(sessionCloudField()).toBe(posted.clouds);
+        expect(printOf(posted.clouds)).toBe(printOf(bakeCloudField()));
 
         const plan = sessionPlan();
         const before = freezeAndPrint(plan).digest('hex');
@@ -94,6 +121,15 @@ describe('Halcyon Apex keeps its plan and noise for the session', () => {
         expect(a.plan).toBe(plan);
         expect(b.plan).toBe(plan);
         expect(a.noiseField).toBe(posted.field);
+        const cloudA = a.u.cloudTex;
+        const cloudB = b.u.cloudTex;
+        expect(cloudA).not.toBe(cloudB);
+        expect(cloudA.image.data).toBe(posted.clouds);
+        expect(cloudB.image.data).toBe(posted.clouds);
+        expect(cloudA.wrapS).toBe(THREE.RepeatWrapping);
+        expect(cloudA.wrapT).toBe(THREE.ClampToEdgeWrapping);
+        expect(a.textures).toContain(cloudA);
+        expect(b.textures).toContain(cloudB);
         expect(printOf(plan)).toBe(before);
         a.dispose?.();
         b.dispose?.();

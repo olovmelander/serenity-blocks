@@ -4,7 +4,7 @@
  * reflection   planar reflector resolution scale for the lagoon (0 = mirror the sky function)
  * shadowMap    the sun's shadow map (0 = none: the sanctuary is lit as if the sun reached it all)
  * shadowEvery  frames between redraws of that map (the crystals drift; 0 = drawn once)
- * decks        cloud decks (0..2); `litClouds` = a deck is lit from the sun's side (one more fetch)
+ * decks        1 = near banks, 2 adds distant banks and strands. `litClouds` adds fine moving relief.
  * shimmer      the lagoon's light rippling on the lowest walls
  * glitter      the sun's sparkle on the water
  * bedDetail    ripple marks and sea grass on the bed

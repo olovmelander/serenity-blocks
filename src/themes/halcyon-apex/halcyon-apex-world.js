@@ -82,6 +82,7 @@ import {
     clamp01,
     clearPassTime,
     compositionFor,
+    createCloudTexture,
     createNoiseTexture,
     createSanctuaryUniforms,
     hourDrift,
@@ -112,7 +113,7 @@ import { flashScale } from '../../utils/photosensitivity.js';
 import {
     boardFor, boardPoint, cardUnion, fallbackLayout,
 } from './halcyon-apex-composition.js';
-import { sessionNoiseField, sessionPlanSteps } from './halcyon-apex-bakes.js';
+import { sessionCloudField, sessionNoiseField, sessionPlanSteps } from './halcyon-apex-bakes.js';
 
 /** The rest camera: standing in the lagoon beside the causeway, a little above the water. */
 export const REST_RIG = Object.freeze({
@@ -379,8 +380,9 @@ export class HalcyonApexWorld {
         // A first visit cuts the plan a slice to a step; its last slice shares a step with the sky.
         if (!this.plan) this.plan = yield* sessionPlanSteps(this.planSeed);
         const noise = createNoiseTexture(this.noiseField, NOISE_SIZE);
-        this.textures.push(noise);
-        const u = createSanctuaryUniforms({ noise });
+        const clouds = createCloudTexture(sessionCloudField());
+        this.textures.push(noise, clouds);
+        const u = createSanctuaryUniforms({ noise, clouds });
         this.u = u;
         const { tier, plan } = this;
         u.apexPos.value.set(plan.apex[0], plan.apex[1], plan.apex[2]);

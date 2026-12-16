@@ -93,3 +93,23 @@ pixel ratio 1 and a 30 fps cap. The median delivered frame interval was 33.3 ms 
 percentile. This run covers one desktop and a capped theme preview. The WebGL2 fallback,
 Minimal tier, portrait viewport and reduced motion were checked visually. The single-player
 capture used real piece drops and scripted clear events, so the score reflects only the drops.
+
+## Clouds · 16 December 2026
+
+The sky used to flatten into streaks near the mountains. Two banks of cumulus now move at
+different speeds beneath high cirrus. The tallest cloud starts between the temple and the
+solo board. The banks thin during chains and stay low near the sun and the ringed planet.
+The lagoon reflects the same sky on Medium and above.
+
+![Before on the left and after on the right, at dawn, blue hour and during the ten-wave cascade](halcyon-apex-overhaul/dec-clouds.jpg)
+
+The noise worker also builds a 1024 × 160 RGBA8 texture (640 KiB) with the cloud edge,
+depth and lighting from either side. Each world creates its own texture from the session's
+shared bytes. The existing sky draw uses 11 texture samples on High, up from 6. Minimal uses
+3 samples and draws only the near banks.
+
+In the matched [cascade frame](http://localhost:5173/playground.html?effect=halcyon-apex&t=40&sequence=cascade-10&eventAge=3.38&hud=0&maxFps=30)
+the share of pixels at or above the same luma threshold fell from 0.140% to 0.037%.
+Mean luma went from 113.38 to 113.30 out of 255. In a separate 15-second WebGPU demo
+on the same desktop class at High, 1440 × 900 and a 30 fps cap, frame intervals measured
+33.3 ms median and 34.4 ms at the 95th percentile.
