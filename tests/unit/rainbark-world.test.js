@@ -14,7 +14,7 @@ import {
 import {
     HERO_TRUNKS, MISTFALL, PALETTE_ROWS, STOREY, TIDE_PERIOD, TRUNK_STRIDE, TWIN_TRUNKS, ZONES, climbHeight, groupMean,
     mistDrift, mistOnset, recordAxis, sunDirection, tideClock,
-    lightWheelAt, wheelSun,
+    lightWheelAt, wheelSun, wheelValue,
 } from '../../src/themes/rainbark/rainbark-core.js';
 import { EVENT_ROWS, SUN_BOLE } from '../../src/themes/rainbark/rainbark-tsl.js';
 import { QUALITY, QUALITY_NAMES } from '../../src/themes/rainbark/rainbark-quality.js';
@@ -162,7 +162,8 @@ describe('Rainbark world: the contract the theme calls', () => {
         const post = world.getPostState();
         run(world, camera, 0.5);
         expect(world.getPostState()).toBe(post);
-        expect(post).toMatchObject({ exposure: ZONES[1].exposure, sat: ZONES[1].sat, iris: 1 });
+        expect(post.exposure).toBeCloseTo(ZONES[1].exposure * wheelValue(lightWheelAt(world.time), 'exposure'), 8);
+        expect(post).toMatchObject({ sat: ZONES[1].sat, iris: 1 });
         expect(post.gradeShadow).toHaveLength(3);
         expect(post.gradeLight).toHaveLength(3);
         // The grade's shadow is darker than its light.

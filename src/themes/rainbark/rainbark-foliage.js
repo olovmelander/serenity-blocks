@@ -57,6 +57,7 @@ import {
     TAU,
     hexToLinear,
     mulberry32,
+    smooth,
     rbAir,
     rbFleck,
     rbHash21,
@@ -251,7 +252,12 @@ export function writeBoughs(data, near, boughs, trunks, camY, axisAt, seed = FOL
             }
         } else at = pick;
         const trunk = trunks[at];
-        const angleSeed = rng();
+        // A fork carries two or three sprays, each reaching a different
+        // way. Keep a few single shoots between these dense tufts.
+        const fork = isShoot && i < shoots * 0.82;
+        const cluster = fork ? i % (plain * 3) : 0;
+        const shared = fork ? mulberry32((seed * 101 + at * 241 + Math.floor(i / (plain * 3)) * 37) >>> 0) : rng;
+        const angleSeed = shared();
         let y;
         let out;
         let scale;
@@ -259,14 +265,17 @@ export function writeBoughs(data, near, boughs, trunks, camY, axisAt, seed = FOL
         if (isShoot) {
             // Its own place in its trunk's period, wrapped to stand near the eye's height.
             const period = Math.max(S.period[0], trunk.depth * S.period[1] + S.period[2]);
-            const base = rng() * period;
+            const base = shared() * period;
             y = base + period * Math.round((camY - base) / period);
             out = S.out[0] + (S.out[1] - S.out[0]) * rng();
             // (Larger far off: a spray must read as leaves from a hundred metres.)
             scale = (S.scale[0] + (S.scale[1] - S.scale[0]) * rng()) * Math.min(S.far[1], 1 + trunk.depth / S.far[0]);
-            tilt = -(S.tilt[0] + (S.tilt[1] - S.tilt[0]) * rng());
+            const fan = fork ? Math.floor(cluster / plain) - 1 : 0;
+            tilt = fan * 0.44 - (S.tilt[0] + (S.tilt[1] - S.tilt[0]) * rng()) * 0.69;
             // (Never up in the crowns' own storey, where the tufts are.)
-            if (y > CANOPY_Y - 6) scale = 0;
+            // A shoot cannot grow below ground or hang above the fog
+            // with its root submerged. Soften its exchange with the crown.
+            scale *= smooth(0, 3.5, y) * smooth(CANOPY_Y - 5, CANOPY_Y - 12, y);
         } else {
             const high = rng();
             y = CANOPY_Y - (C.under[0] + (C.under[1] - C.under[0]) * high * high);
@@ -383,7 +392,9 @@ export function createFoliage(u, tier = {}) {
         };
         // Where it hangs: a storey's own spray across the lens (wrapped a storey at a time), or a
         // bough's place under the canopy.
-        const nearAt = vec3(across.mul(depth).mul(u.tanHalf.x), storey.add(rise.mul(depth)), depth.negate());
+        const portrait = float(1).sub(smoothstep(0.3, 0.64, u.tanHalf.x));
+        const framing = across.add(side.mul(portrait).mul(0.36));
+        const nearAt = vec3(framing.mul(depth).mul(u.tanHalf.x), storey.add(rise.mul(depth)), depth.negate());
         const crownAt = vec3(aA.x, aA.y, aA.z.negate());
         const origin = mix(nearAt, crownAt, crown).toVar();
         const P = origin.add(turn(local).mul(scale)).toVar();
@@ -423,7 +434,7 @@ export function createFoliage(u, tier = {}) {
         // folded a little along the rib), darker toward its stalk, a satin streak of sky beside
         // the rib.
         const B = F.blade;
-        const rib = float(1.0).sub(float(1.0).sub(smoothstep(0.0, 0.22, abs(across))).mul(F.rib));
+        const rib = float(1.0).add(float(1.0).sub(smoothstep(0.0, 0.15, abs(across))).mul(F.rib));
         const fold = step(0.0, across).mul(B.fold * 2).add(1.0 - B.fold);
         const stalk = mix(float(1.0 - B.base), float(1.0), smoothstep(0.0, 0.7, along));
         const blade = rib.mul(fold).mul(stalk);

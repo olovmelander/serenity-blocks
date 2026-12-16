@@ -171,10 +171,21 @@ function rbFloor(u, dir) {
     const sunward = dot(normalize(vec3(dir.x, 0.0, dir.z)), normalize(vec3(u.sunDir.x, 0.0, u.sunDir.z)));
     const mirror = mix(u.col.sky.mul(R.mirror[0]), u.col.hazeSun.mul(R.mirror[1]), smoothstep(-0.3, 0.8, sunward));
     const glitter = vec3(...GLINT).mul(min(fl, 1.4).mul(smoothstep(0.45, 0.8, fine.a)).mul(R.glitter));
-    const wet = mirror.add(glitter).mul(u.iris);
+    // Vertical shadows of the far trunks interrupted by ripples. Evaluate
+    // only during a drain, anchored to the water as the camera rises.
+    const ripples = u.fbmLod(
+        F.xz.mul(vec2(0.04, 0.21)).add(vec2(u.time.mul(0.018), u.time.mul(-0.11))),
+        clamp(foot.mul(0.7), 0, 6),
+    ).toVar();
+    const reflected = F.x.div(max(1, abs(F.z))).mul(13).add(ripples.b.mul(0.12));
+    const tree = smoothstep(0.58, 0.83, sin(reflected.mul(6.28)).mul(0.5).add(0.5));
+    const spark = smoothstep(0.69, 0.92, ripples.a).mul(0.8);
+    const waterCol = mix(vec3(0.035, 0.24, 0.26), mirror, ripples.g.mul(0.46).add(0.26));
+    const wet = waterCol.mul(float(1).sub(tree.mul(0.42))).add(glitter.mul(spark.add(0.22))).mul(u.iris);
     // (A breath of mist along the river: what is left of the drained floor's vapour.)
     const breath = smoothstep(0.35, 0.8, broad.r.mul(0.5).add(fine.r.mul(0.5))).mul(bank).mul(R.breath);
-    const lit = mix(albedo.mul(sun.add(sky)), wet, water).toVar();
+    const glade = smoothstep(0.18, 0.79, broad.b).mul(0.43).add(0.57);
+    const lit = mix(albedo.mul(sun.add(sky)).mul(glade), wet, water).toVar();
     lit.assign(mix(lit, u.col.mistTop.mul(0.8), breath));
     return rbAir(u, lit, F, null, { billows: 0 });
 }

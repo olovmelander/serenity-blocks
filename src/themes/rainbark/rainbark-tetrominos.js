@@ -31,13 +31,13 @@ export const RAINBARK_TETROMINOS = {
         premium: true,
         phaser: {
             gradient: true,
-            highlight: 0.16,
-            shadow: 0.2,
+            highlight: 0.2,
+            shadow: 0.25,
             rim: true,
-            rimAlpha: 0.4,
+            rimAlpha: 0.48,
             rimWidthFactor: 0.05,
             gloss: true,
-            glossAlpha: 0.14,
+            glossAlpha: 0.12,
         },
     },
 

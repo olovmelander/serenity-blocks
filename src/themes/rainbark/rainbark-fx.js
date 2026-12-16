@@ -78,6 +78,7 @@ import {
     rbPart,
 } from './rainbark-tsl.js';
 import { createBeams } from './rainbark-beams.js';
+import { createTrails } from './rainbark-trails.js';
 import { createSparks } from './rainbark-sparks.js';
 import { createBow } from './rainbark-bow.js';
 
@@ -116,14 +117,14 @@ function createDrops(u, count) {
         // (Never longer on screen than RAIN.streakPx pixels: near the eye a world-length streak
         // would cross the frame as a scratch on the lens.)
         const len = min(float(RAIN.length).mul(u.rainLength), dist.mul(u.pixelAngle).mul(RAIN.streakPx));
-        const width = max(dist.mul(u.pixelAngle).mul(2.0), 0.008);
+        const width = max(dist.mul(u.pixelAngle).mul(hz.mul(0.65).add(0.84)), 0.006);
         // Out of the card's band (the post would calm it, but a streak across the board distracts).
         const clip = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(head, 1.0)).toVar();
         const ndc = clip.xy.div(max(abs(clip.w), 1e-4));
         const scr = vec2(ndc.x.mul(0.5).add(0.5), float(0.5).sub(ndc.y.mul(0.5)));
         const r = u.cardRect;
         const away = max(max(r.x.sub(scr.x), scr.x.sub(r.z)), max(r.y.sub(scr.y), scr.y.sub(r.w)));
-        const keep = shown.mul(step(0.01, away)).mul(step(0.0, clip.w));
+        const keep = shown.mul(smoothstep(0.0, 0.058, away)).mul(step(0.0, clip.w));
         // Its light: the canopy's at its place (a glint in a fleck, faint in the shade), the sky's
         // a little, through the air.
         const fl = rbFleck(u, head, { lod: 'fixed' }).mul(u.fleckLight);
@@ -135,13 +136,14 @@ function createDrops(u, count) {
         vLight.assign(glint.mul(rbAirTransmittance(u, head)).mul(keep).mul(u.iris).mul(nearK));
         vAcross.assign(positionGeometry.x);
         vAlong.assign(positionGeometry.y);
-        return head.add(side.mul(positionGeometry.x.mul(width).mul(keep))).sub(vec3(0.0, positionGeometry.y.mul(len).mul(keep), 0.0));
+        return head.add(side.mul(positionGeometry.x.mul(width).mul(keep)))
+            .sub(vec3(-0.15, 1.0, 0.0).mul(positionGeometry.y.mul(len).mul(keep)));
     })();
     material.colorNode = Fn(() => {
         const x = clamp(vAcross, -1.0, 1.0);
         // (Soft at both ends: a streak of motion, never a dash.)
         const s = clamp(vAlong, 0.0, 1.0);
-        const ends = s.mul(float(1.0).sub(s)).mul(4.0);
+        const ends = s.mul(s).mul(float(1.0).sub(s)).mul(6.75);
         return vec4(max(vLight, vec3(0.0)).mul(float(1.0).sub(x.mul(x))).mul(ends), 0.0);
     })();
     const part = rbPart('RainbarkDrops', geometry, material, DROP_ORDER);
@@ -217,7 +219,8 @@ function createMotes(u, count) {
         const beat = fract(t.mul(mix(float(F.rate[0]), float(F.rate[1]), h2)).add(h1.mul(7.0)));
         const pulse = smoothstep(0.0, F.duty * 0.25, beat).mul(float(1.0).sub(smoothstep(F.duty * 0.25, F.duty, beat)));
         const flyLit = pulse.mul(isFly).mul(u.night).toVar();
-        const fly = vec3(...F.color).mul(flyLit).mul(u.iris);
+        const fly = mix(vec3(...F.color), vec3(0.86, 4.9, 3.5), smoothstep(0.35, 0.87, h2))
+            .mul(flyLit).mul(u.iris);
         const light = day.add(fly);
         const clear = float(1.0).sub(rbDrown(u, P.y));
         vLight.assign(light.mul(rbAirTransmittance(u, P)).mul(clear).mul(keep));
@@ -231,7 +234,8 @@ function createMotes(u, count) {
     })();
     material.colorNode = Fn(() => {
         const at = clamp(vAt, -1.0, 1.0);
-        const spot = exp(dot(at, at).mul(-4.0));
+        const r2 = dot(at, at);
+        const spot = exp(r2.mul(-8)).add(exp(r2.mul(-2.6)).mul(0.27));
         return vec4(max(vLight, vec3(0.0)).mul(spot), 0.0);
     })();
     const part = rbPart('RainbarkMotes', geometry, material, MOTE_ORDER);
@@ -384,6 +388,7 @@ export function createFx(u, tier = {}) {
     // (The Sunshower's bow stands in the rain: a tier with the drops has it.)
     const bow = drops ? createBow(u) : null;
     if (!shafts && !drops && !motes && !beams && !sparks) return null;
+    const trails = sparks ? createTrails(u, tier) : null;
     const group = new THREE.Group();
     group.name = 'RainbarkFx';
     if (beams) group.add(beams.mesh);
@@ -392,6 +397,7 @@ export function createFx(u, tier = {}) {
     if (motes) group.add(motes.mesh);
     if (sparks) group.add(sparks.mesh);
     if (bow) group.add(bow.mesh);
+    if (trails) group.add(trails.mesh);
     return {
         mesh: group,
         material: null,
@@ -401,9 +407,10 @@ export function createFx(u, tier = {}) {
         drops,
         motes,
         sparks,
+        trails,
         bow,
         dispose() {
-            [beams, shafts, drops, motes, sparks, bow].forEach((p) => {
+            [beams, shafts, drops, motes, sparks, trails, bow].forEach((p) => {
                 p?.geometry.dispose();
                 p?.material.dispose();
             });
