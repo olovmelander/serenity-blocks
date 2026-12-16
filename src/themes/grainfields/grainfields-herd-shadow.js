@@ -1,5 +1,5 @@
 /**
- * Grainfields — the herd's shadows on the barley.
+ * Grainfields — the herd and the shelterbelt cast shadows on the barley.
  *
  * A horse standing in ripe barley throws its shadow over the ears around it: under a high sun a
  * dark pool at its flank, at the golden hour a long shadow laid out across the field away from the
@@ -8,7 +8,8 @@
  * the ears and painted into a small window of the field that follows the band; the barley reads it
  * at each clump's root and takes it off the sun it receives (grainfields-grain.js), so the shadow
  * is only ever where the sun would have been. The green channel holds soft contact shade
- * directly beneath the body and feet for exposed ground, even under cloud.
+ * directly beneath the body and feet for exposed ground, even under cloud. Blue and alpha
+ * share the same upload but cover a fixed patch of the field for the trees.
  */
 import * as THREE from 'three/webgpu';
 import { float, texture, vec2 } from 'three/tsl';
@@ -53,6 +54,17 @@ export function herdShadeAt(u, t, xz, ground = false) {
     const sample = texture(t.herdShadow, vec2(uv.x, uv.y)).level(0);
     const dark = ground ? sample.g : sample.r;
     return float(1.0).sub(inside.select(dark, float(0.0)).mul(HERD_SHADOW.depth));
+}
+
+// A metre to a texel at the default size. The empty one-texel border and
+// ClampToEdge keep samples outside this patch clear, including the distant fells.
+const GROVE = Object.freeze({ x: -160, z: -224, span: 256 });
+
+export function crownShadeAt(t, xz) {
+    if (!t.herdShadow) return { sun: float(1), contact: float(1) };
+    const uv = xz.sub(vec2(GROVE.x, GROVE.z)).div(GROVE.span);
+    const shade = texture(t.herdShadow, uv).level(0);
+    return { sun: shade.b.oneMinus(), contact: shade.a.oneMinus() };
 }
 
 /** The window and its texture; `cast(motions, sunDir, ground)` paints this frame's shadows. */
@@ -144,6 +156,47 @@ export function createHerdShadow({ size = HERD_SHADOW.size, span = HERD_SHADOW.s
         painted = true;
     };
 
+    // Soft footprints accumulate across overlapping sprays. The site positions
+    // and radii come from the same rotated Blender crowns drawn by the forest.
+    const scale = size / GROVE.span;
+    const dab = (x, z, radius, opacity, channel) => {
+        const cx = (x - GROVE.x) * scale - 0.5;
+        const cz = (z - GROVE.z) * scale - 0.5;
+        const r = radius * scale;
+        const rr = r * r;
+        const right = Math.min(size - 2, Math.floor(cx + r));
+        const bottom = Math.min(size - 2, Math.floor(cz + r));
+        const left = Math.max(1, Math.ceil(cx - r));
+        for (let j = Math.max(1, Math.ceil(cz - r)); j <= bottom; j++) {
+            const dz2 = (j - cz) ** 2;
+            for (let i = left; i <= right; i++) {
+                const f = 1 - ((i - cx) ** 2 + dz2) / rr;
+                if (f <= 0) continue;
+                const o = (j * size + i) * 4 + channel;
+                data[o] += Math.round((220 - data[o]) * opacity * f * f);
+            }
+        }
+    };
+    const castTrees = (trees, sx, sy, sz) => {
+        const slope = 1 / Math.max(sy, 1 / HERD_SHADOW.longest);
+        for (const {
+            x, z, height, crown,
+        } of trees) {
+            dab(x, z, 5, 0.53, 3);
+            if (sy <= 0.01) continue;
+            // A slim line from the foot into the first live branches.
+            const trunk = height * 0.29 * slope;
+            for (let d = 0; d < trunk; d += 1.2) {
+                dab(x - sx * d, z - sz * d, 1.55, 0.32, 2);
+            }
+            for (let i = 0; i < crown.length; i += 4) {
+                const along = Math.max(0, crown[i + 1] - HERD_SHADOW.canopy) * slope;
+                const spread = 0.75 + crown[i + 3] * 0.72 + along * 0.012;
+                dab(crown[i] - sx * along, crown[i + 2] - sz * along, spread, 0.68, 2);
+            }
+        }
+    };
+
     return {
         texture: tex,
         /** The window's place (world x, z of its middle) and size: what `u.herdShadow` takes. */
@@ -152,9 +205,9 @@ export function createHerdShadow({ size = HERD_SHADOW.size, span = HERD_SHADOW.s
          * Paint the herd's shadows for a sun direction (toward the sun, unit) over `ground(x, z)`.
          * `motions` are grainfields-horse-motion.js's (posed). Returns whether the texture changed.
          */
-        cast(rig, motions, sunDir, ground) {
+        cast(rig, motions, sunDir, ground, trees = []) {
             const [sx, sy, sz] = sunDir;
-            if (!motions?.length) {
+            if (!motions?.length && !trees.length) {
                 if (painted) {
                     data.fill(0);
                     tex.needsUpdate = true;
@@ -162,6 +215,14 @@ export function createHerdShadow({ size = HERD_SHADOW.size, span = HERD_SHADOW.s
                 }
                 window.span = 0;
                 return false;
+            }
+            data.fill(0);
+            if (trees.length) castTrees(trees, sx, sy, sz);
+            painted = trees.length > 0;
+            if (!motions?.length) {
+                window.span = 0;
+                tex.needsUpdate = true;
+                return true;
             }
             // The window follows the band, on whole texels (so the shadows do not crawl).
             let cx = 0;
@@ -173,8 +234,6 @@ export function createHerdShadow({ size = HERD_SHADOW.size, span = HERD_SHADOW.s
             window.x = Math.round(cx / motions.length / cell) * cell;
             window.z = Math.round(cz / motions.length / cell) * cell;
             window.span = span;
-            data.fill(0);
-            painted = false;
             const sh = sy / Math.max(1e-6, Math.hypot(sx, sy, sz));
             motions.forEach((m) => {
                 const s = m.place.scale;

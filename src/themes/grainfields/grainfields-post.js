@@ -36,7 +36,6 @@ import {
     exp,
     float,
     floor,
-    interleavedGradientNoise,
     length,
     max,
     min,
@@ -117,7 +116,7 @@ export const AIR_RANGE = 24000;
  * where a gap lets it in.
  */
 export const RAIN = Object.freeze({
-    size: 30000, part: Object.freeze([0.55, 0.74]), fibre: 0.14, rake: 0.22, density: 0.00062, fade: 1500, near: 2500, shine: 0.45,
+    size: 30000, part: Object.freeze([0.55, 0.74]), fibre: 0.14, rake: 0.22, density: 0.00024, fade: 1500, near: 2500, shine: 0.45,
 });
 
 /** Rounded-box signed distance in pixels. rect = (x0, y0, x1, y1) in pixels (top-left origin). */
@@ -274,10 +273,14 @@ export class GrainfieldsPost {
                 // The rain's veil: the storm's own grey (the diffuse light under the deck) over what
                 // lies behind a curtain; lighter than the fells' dark faces, darker than the bright
                 // band low on the horizon.
-                const veil = clamp(air.a, 0.0, 1.0);
-                const rainGrey = u.haze.mul(0.85).add(u.fill.mul(0.5)).add(u.horizon.mul(0.1));
+                // The reduced air target straddles the ruin and fine needles.
+                // Recheck full-resolution depth so rain behind cannot soften them.
+                const end = perspectiveDepthToViewZ(sceneDepth.sample(screenUV).r, this.uNear, this.uFar).negate();
+                const airPath = smoothstep(450.0, 2250.0, end).toVar();
+                const veil = mix(float(1.0), clamp(air.a, 0.0, 1.0), airPath);
+                const rainGrey = u.haze.mul(0.96).add(u.fill.mul(0.22)).add(u.horizon.mul(0.09));
                 S.assign(mix(rainGrey, S, veil));
-                S.addAssign(vec3(air.rgb).mul(this.uAir));
+                S.addAssign(vec3(air.rgb).mul(this.uAir).mul(airPath));
             }
 
             // What shows through the card is soft-clipped (hue-preserving).
@@ -312,14 +315,14 @@ export class GrainfieldsPost {
             // Vignette, measured from the frame.
             const cv = screenUV.sub(0.5).mul(vec2(this.uAspect.div(1.778), 1.0));
             const vig = smoothstep(0.45, 1.15, length(cv.mul(1.45)));
-            T.mulAssign(float(1.0).sub(vig.mul(0.34)));
+            T.mulAssign(float(1.0).sub(vig.mul(0.20)));
 
             // ── Encode, then finish in display space ──
             const D = vec3(renderOutput(vec4(clamp(T, 0.0, 1.0), 1.0), THREE.NoToneMapping).rgb).toVar();
             const pxi = floor(screenCoordinate);
             const frame = floor(this.uTime.mul(24.0));
             const grain = gfHash21(pxi.add(vec2(frame.mul(1.7), frame.mul(-2.3)))).sub(0.5);
-            D.addAssign(grain.mul(0.011).mul(float(1.0).sub(calm.mul(0.7))));
+            D.addAssign(grain.mul(0.005).mul(float(1.0).sub(calm.mul(0.7))));
             const dth = gfHash21(pxi).add(gfHash21(pxi.add(vec2(17.17, 17.17)))).sub(1.0);
             D.addAssign(dth.div(255.0));
 
@@ -366,7 +369,7 @@ export class GrainfieldsPost {
             const toLand = length(ray).mul(viewZ.negate());
             const reach = min(min(toLand, toDeck), float(AIR_RANGE)).toVar();
             // Steps crowd near the eye (the shafts close by are the sharpest): t = reach · (i/N)^1.6.
-            const jitter = interleavedGradientNoise(screenCoordinate.xy).toVar();
+            const jitter = gfHash21(floor(screenCoordinate.xy).add(15.0)).mul(0.52).add(0.24).toVar();
             const sum = float(0.0).toVar();
             const transmission = float(1.0).toVar();
             const tauRain = float(0.0).toVar();
@@ -380,8 +383,8 @@ export class GrainfieldsPost {
                 const below = max(float(DECK.base).sub(X.y), 0.0);
                 const at = X.xz.add(u.windDir.mul(below.mul(R.rake))).add(u.drift.mul(0.8));
                 // A curtain is fibrous: finer shafts of heavier rain in it, so it reads as falling.
-                const fibres = texture(t.noise, at.div(R.size * R.fibre).add(vec2(0.43, 0.17))).b;
-                const curtain = smoothstep(R.part[0], R.part[1], texture(t.noise, at.div(R.size)).g)
+                const fibres = texture(t.noise, at.div(R.size * R.fibre).add(vec2(0.43, 0.17))).level(0).b;
+                const curtain = smoothstep(R.part[0], R.part[1], texture(t.noise, at.div(R.size)).level(1).g)
                     .mul(fibres.mul(1.1).add(0.45));
                 const falls = smoothstep(0.0, 400.0, below).mul(float(1.0).sub(smoothstep(0.0, R.fade, X.y).mul(0.45)));
                 const core = coreCover(u, X.xz);
@@ -400,14 +403,14 @@ export class GrainfieldsPost {
                 const X = this.uEye.add(dir.mul(sampleAt)).toVar();
                 const haze = hazeA.mul(exp(X.y.div(-HAZE_HEIGHT)));
                 // The vale's mist: low, in banks that drift.
-                const bank = texture(t.noise, X.xz.add(u.drift.mul(0.05)).div(2600.0)).g;
+                const bank = texture(t.noise, X.xz.add(u.drift.mul(0.05)).div(2600.0)).level(1).g;
                 const mist = mistA.mul(exp(max(X.y.sub(MIST_FLOOR), 0.0).div(-MIST_HEIGHT))).mul(bank.mul(1.6).add(0.2));
                 const rainSigma = float(0.0).toVar();
                 If(u.rain.greaterThan(0.001), () => { rainSigma.assign(rainAt(X, sampleAt)); });
                 const sigma = haze.add(mist).toVar();
                 // Under thick cloud the air gets no direct sun at all (the sky's diffuse light in the
                 // haze is the land's aerial term): only the gaps light it, so the shafts stand alone.
-                const open = float(1.0).sub(deckCover(u, t.noise, deckPointAbove(u, X), { locks: false, edge: 1.5 })).toVar();
+                const open = float(1.0).sub(deckCover(u, t.noise, deckPointAbove(u, X), { locks: false, edge: 2.17 })).toVar();
                 // The eye's own shaft (it stands in the sun's gap) is left out near it, so the air
                 // toward the sun is not one glare and the shafts before the fells stand alone.
                 const sunVis = open.mul(open.mul(0.45).add(0.55)).mul(smoothstep(500.0, 3200.0, sampleAt));
@@ -430,12 +433,34 @@ export class GrainfieldsPost {
                     tauRain.addAssign(rainAt(this.uEye.add(dir.mul(tt)), tt).mul(span.div(rainSteps)));
                 });
             });
+            // The broad rain volume carries the haze. Resolve narrow falling
+            // streamers on the face of the squall instead of undersampling them
+            // at kilometre intervals. A surface in front cuts off both layers.
+            If(u.rain.greaterThan(0.001).and(reach.greaterThan(3600.0)), () => {
+                const run = float(6100.0).div(max(dir.z.negate(), 0.4)).toVar();
+                const sheet = this.uEye.add(dir.mul(run)).toVar();
+                const dx = sheet.x.sub(u.stormCore.x).sub(sheet.y.mul(0.27));
+                const field = vec2(dx.div(13200.0), sheet.y.add(u.time.mul(62.0)).div(49000.0)).toVar();
+                const edge = texture(t.noise, field.mul(vec2(0.6, 0.4)).add(0.74)).level(1).r;
+                const veil = texture(t.noise, field).level(1).g;
+                const strands = texture(t.noise, field.mul(vec2(2.6, 0.46))).level(1).b;
+                const striae = smoothstep(0.24, 0.76, veil.mul(0.65).add(strands.mul(0.35)));
+                const sheetRain = exp(dx.mul(dx).mul(-1.6e-7)).mul(edge.add(0.3))
+                    .mul(striae.mul(0.7).add(0.33)).mul(smoothstep(0.0, 1600.0, reach.sub(run)))
+                    .mul(smoothstep(1800.0, 3100.0, sheet.y).oneMinus());
+                tauRain.addAssign(sheetRain.mul(u.rain).mul(1.32));
+            });
             const mu = clamp(dot(dir, u.sunDir), 0.0, 1.0);
             const mu2 = mu.mul(mu);
             const mu4 = mu2.mul(mu2);
             const phase = mu4.mul(mu4).mul(1.12).add(mu4.mul(0.46)).add(mu2.mul(0.19))
                 .add(0.065);
-            const lit = u.sun.mul(u.sunUp).mul(sum).mul(phase).mul(0.95);
+            // The forward lobe softens at grazing light. Long paths must
+            // not erase the ridge even when a low sun reaches every step.
+            const forward = phase.mul(sum).toVar();
+            const lit = u.sun.mul(u.sunUp).mul(forward.div(forward.mul(3.2).add(1.0)))
+                .mul(smoothstep(0.05, 0.29, u.sunDir.y).mul(0.84).add(0.39))
+                .mul(smoothstep(0.53, 0.9, u.cover).mul(0.59).add(1.0));
             // The rain's veil over what lies behind it (its own grey is laid in by the output).
             return vec4(lit, exp(tauRain.negate()));
         })();

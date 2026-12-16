@@ -95,7 +95,7 @@ export function createBeams(u, t, reactions) {
         const radial = d.div(r).clamp(0.0, 1.0).toVar();
         const radius2 = radial.mul(radial);
         const falloff = radius2.oneMinus();
-        const heart = exp(radius2.mul(-4.2)).mul(falloff.mul(falloff));
+        const heart = exp(radius2.mul(-2.8)).mul(falloff.mul(falloff));
         // The dust thins with height over the field.
         // (Little of it reaches far up: a column standing in the barley, not a searchlight from the
         // sky; ten beams at once in play, each one's long upper reach summed into one pale haze.)
@@ -108,16 +108,16 @@ export function createBeams(u, t, reactions) {
         const m2 = mu.mul(mu);
         const phase = m2.mul(m2).mul(0.34).add(m2.mul(0.23)).add(0.45);
         // Sunlight first, the piece's pigment a breath in it (its motes carry the colour).
-        const tint = mix(vec3(1.0, 0.96, 0.88), vLook.xyz.mul(1.3).add(0.15), 0.16);
+        const tint = mix(vec3(1.0, 0.96, 0.88), vLook.xyz.mul(1.3).add(0.15), 0.33);
         // Looking along a broad beam reveals more dust, but the light scattered by
         // a thick column levels off. At twilight a little afterglow reaches the dust.
         const column = vFoot.w.mul(0.028).add(0.12).min(0.46);
         const opticalDepth = column.mul(dust).mul(veil.mul(0.65).add(0.45)).div(nn.mul(0.45).add(0.55));
         const scattered = float(1.0).sub(exp(opticalDepth.negate()));
-        const source = u.sun.mul(u.sunUp).add(u.glow.mul(u.day.oneMinus()).mul(0.18));
+        const source = u.sun.mul(u.sunUp).add(vec3(0.84, 0.60, 0.32).mul(u.day.oneMinus()));
         const glow = source.mul(tint).mul(heart).mul(scattered).mul(phase)
             .mul(vLook.w)
-            .mul(0.72);
+            .mul(0.89);
         return vec4(glow, 0.0);
     })();
     // The light is added and the target's alpha left as it is.

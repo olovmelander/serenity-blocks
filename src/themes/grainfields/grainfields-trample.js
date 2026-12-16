@@ -88,7 +88,7 @@ export function createTrample() {
         // The body as a segment along the heading, the stalks parted out to a metre beside it.
         const half = 0.75 * scale;
         const body = (0.4 + 0.15 * moving) * scale;
-        const reach = body + 0.9 + 0.5 * moving;
+        const reach = body + 1.22 + 0.32 * moving;
         const fx = Math.sin(h.heading);
         const fz = Math.cos(h.heading);
         const ax = h.x - fx * half;
@@ -121,7 +121,7 @@ export function createTrample() {
                     push[c * 2] = px;
                     push[c * 2 + 1] = pz;
                 }
-                lay[c] = Math.max(lay[c], k * (0.2 + 0.8 * moving));
+                lay[c] = Math.max(lay[c], k * (0.55 + 0.45 * moving));
             }
         }
         return true;

@@ -73,7 +73,7 @@ export function createGateRays(u, t) {
         const reach = texture(t.noise, vec2(theta.add(0.55), 0.83)).level(2.0).r.mul(1.15).add(0.47);
         // Out of the gate downward and to the sides, hardly at all up into the sky.
         const downward = float(1.0).sub(smoothstep(-0.35, 0.55, q.y.div(rho.max(1e-3))));
-        const fan = shafts.mul(mix(float(0.15), float(1.0), downward)).mul(exp(rho.mul(-2.4).div(reach)))
+        const fan = shafts.mul(mix(float(0.49), float(1.0), downward)).mul(exp(rho.mul(-2.05).div(reach)))
             .mul(smoothstep(0.012, 0.09, rho));
         // A bank of luminous mist lies across the floor of the U. The shafts
         // emerge along its width and dissolve over the faces of the fells.
@@ -83,7 +83,7 @@ export function createGateRays(u, t) {
         // The hour's own light: the glow round the sun and the clouds' lit sides.
         const light = u.glow.mul(0.85).add(u.cloudLit.mul(0.38));
         const energy = strength.div(strength.mul(0.2).add(1.0));
-        return light.mul(fan.mul(1.35).add(heart)).mul(edge).mul(energy).mul(0.59);
+        return light.mul(fan.mul(2.1).add(heart)).mul(edge).mul(energy).mul(0.68);
     });
     material.colorNode = Fn(() => {
         const q = uv().sub(0.5).mul(2.0).toVar();
@@ -94,21 +94,25 @@ export function createGateRays(u, t) {
         If(crown.greaterThan(0.002), () => {
             // The centre lies below the pass. Only the upper arc catches light; the feet disappear
             // gradually into the bank of mist. The separate soft bands overlap into a pearly core.
-            const radius = length(q.sub(vec2(0.045, -0.26))).toVar();
-            const shoulder = radius.sub(0.65).toVar();
-            const inside = shoulder.add(0.037).div(0.058).toVar();
-            const outside = shoulder.sub(0.037).div(0.066).toVar();
-            const middle = shoulder.div(0.056).toVar();
-            const warm = exp(outside.mul(outside).negate());
-            const cool = exp(inside.mul(inside).negate());
-            const pearl = exp(middle.mul(middle).negate());
-            const colour = vec3(0.49, 0.29, 0.18).mul(warm)
-                .add(vec3(0.20, 0.32, 0.51).mul(cool)).add(vec3(0.27, 0.30, 0.27).mul(pearl));
+            const radius = length(q.sub(vec2(0.06, -0.29))).toVar();
+            const shoulder = radius.sub(0.755).toVar();
+            // The spectrum diffuses into the mist. A faint reversed arc forms above the primary.
+            const band = (offset, width) => {
+                const r = shoulder.sub(offset).div(width).toVar();
+                return exp(r.mul(r).negate());
+            };
+            const colour = vec3(1.0, 0.19, 0.08).mul(band(0.052, 0.033))
+                .add(vec3(0.68, 0.58, 0.08).mul(band(0.023, 0.024)))
+                .add(vec3(0.12, 0.60, 0.32).mul(band(-0.001, 0.022)))
+                .add(vec3(0.04, 0.38, 0.87).mul(band(-0.026, 0.023)))
+                .add(vec3(0.29, 0.09, 0.71).mul(band(-0.051, 0.026)))
+                .add(vec3(0.14, 0.07, 0.04).mul(band(0.18, 0.04)))
+                .add(vec3(0.05, 0.09, 0.18).mul(band(0.226, 0.046)));
             const mist = texture(t.noise, q.mul(vec2(0.17, 0.08)).add(vec2(0.23, 0.68))
                 .add(u.drift.mul(0.000009))).level(2.0).g;
             const wisps = texture(t.noise, q.mul(vec2(0.74, 0.24)).sub(u.drift.mul(0.000022))).level(1.5).b;
-            const droplets = smoothstep(0.31, 0.66, mist.mul(0.74).add(wisps.mul(0.26))).mul(0.82).add(0.18);
-            const foot = smoothstep(-0.085, 0.18, q.y);
+            const droplets = smoothstep(0.31, 0.66, mist.mul(0.74).add(wisps.mul(0.26))).mul(0.55).add(0.45);
+            const foot = smoothstep(-0.065, 0.23, q.y).mul(smoothstep(0.76, 0.99, q.x.abs()).oneMinus());
             light.addAssign(colour.mul(droplets).mul(foot).mul(crown));
         });
         return vec4(light, 0.0);
