@@ -10,21 +10,21 @@ export const MURMURATION_TETROMINOS = {
     version: 1,
 
     colors: {
-        I: '#9b6dff', // Swarm violet
-        O: '#4ad9ff', // Swarm cyan
+        I: '#ac82ff', // Swarm violet
+        O: '#54ddff', // Swarm cyan
         T: '#5cffc6', // Swarm mint
-        S: '#ff6f8f', // Swarm rose
+        S: '#ff7085', // Swarm rose
         Z: '#ffb347', // Fire gold
         J: '#ff5bd6', // Swarm magenta
-        L: '#5a86ff', // Electric blue
-        GARBAGE: '#0b0820', // Night between the motes
+        L: '#6997ff', // Electric blue
+        GARBAGE: '#66658e', // Twilight slate, distinct from both the well and the coloured pieces
     },
 
     renderMode: 'glow',
 
     effects: {
         glowRadius: 9,
-        glowIntensity: 0.65,
+        glowIntensity: 0.53,
         glowColor: 'auto',
 
         outline: true,
@@ -32,23 +32,23 @@ export const MURMURATION_TETROMINOS = {
         outlineColor: 'lighten',
 
         pulse: true,
-        pulseSpeed: 0.03,
-        pulseAmplitude: 0.18,
+        pulseSpeed: 0.018,
+        pulseAmplitude: 0.085,
 
         shimmer: true,
-        shimmerSpeed: 0.05,
-        shimmerIntensity: 0.14,
+        shimmerSpeed: 0.026,
+        shimmerIntensity: 0.09,
     },
 
     rendererOverrides: {
         canvas: {
             glowRadius: 7,
-            glowIntensity: 0.6,
+            glowIntensity: 0.5,
             outlineWidth: 1.3,
         },
         phaser: {
-            glowRadius: 11,
-            glowIntensity: 0.7,
+            glowRadius: 9,
+            glowIntensity: 0.56,
             outlineWidth: 1.7,
         },
     },

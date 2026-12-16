@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-    FIRE, HEAT_EXPONENT, SWARM_PALETTE, heatWarmth, samplePalette, turnHue,
+    FIRE, HEAT_EXPONENT, PALETTE_SPAN, SWARM_PALETTE, heatWarmth, samplePalette, turnHue,
 } from '../../src/themes/murmuration/composition/swarm-palette.js';
 import { SwarmShow } from '../../src/themes/murmuration/composition/swarm-show.js';
 
@@ -107,7 +107,7 @@ describe('murmuration show: what the swarm lights warms with it', () => {
         // The two wings wear different hues, and they are the palette's (full strength).
         expect(hueOf(a)).not.toBeCloseTo(hueOf(b), 0);
         expect(Math.max(...a)).toBeGreaterThan(0.5);
-        const expected = samplePalette(10 * 0.006 - 0.34 * 0.7);
+        const expected = samplePalette(10 * 0.006 - PALETTE_SPAN * 0.7);
         a.forEach((c, i) => expect(c).toBeCloseTo(expected[i], 6));
     });
 

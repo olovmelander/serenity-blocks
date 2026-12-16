@@ -4,7 +4,7 @@
  * A murmuration is never one shape for long. The flock used to wheel round the board as the
  * same ring for ever, and only its colours drifted. It now turns through five MOODS on the
  * shared mood clock (src/themes/shared/mood-clock.js): the clock rests on a mood, then melts
- * into the next over a minute, in every mode; a level-up moves it one mood on.
+ * into the next over the rest of the beat, in every mode; a level-up moves it one mood on.
  *
  *   wheel   the ring round the board, as the theme has always opened
  *   wings   the flock parts above and below the board and draws out into two great wings,
@@ -25,8 +25,8 @@
 import { easeStep, moodDrift, wheelAt } from '../../shared/mood-clock.js';
 
 /** Seconds a mood lasts when only the clock is turning it, and the share of it the mood rests. */
-export const MOOD_SECONDS = 105;
-export const MOOD_HOLD = 0.4;
+export const MOOD_SECONDS = 66;
+export const MOOD_HOLD = 0.28;
 
 /**
  *   lean / wings   the form's one- and two-lobe weights (0 = a ring)
@@ -48,8 +48,8 @@ export const MOODS = Object.freeze([
         turb: 1,
         coarse: 1,
         fine: 1,
-        tiltX: 0.55,
-        tiltY: 0.2,
+        tiltX: 0.38,
+        tiltY: 0.16,
         stretch: 1,
         span: 0.34,
         turn: 1,
@@ -84,7 +84,7 @@ export const MOODS = Object.freeze([
         turb: 1.05,
         coarse: 1.2,
         fine: 0.9,
-        tiltX: 0.68,
+        tiltX: 0.53,
         tiltY: 0.05,
         stretch: 1.05,
         span: 0.3,
@@ -102,10 +102,10 @@ export const MOODS = Object.freeze([
         turb: 1.3,
         coarse: 1.25,
         fine: 1.45,
-        tiltX: 0.62,
+        tiltX: 0.49,
         tiltY: -0.12,
         stretch: 1.4,
-        span: 0.52,
+        span: 0.435,
         turn: 1.4,
         nebula: 0.82,
         stars: 1.1,
@@ -115,7 +115,7 @@ export const MOODS = Object.freeze([
     Object.freeze({
         id: 'veil',
         lean: 0.06,
-        wings: 0.16,
+        wings: 0.095,
         gyre: 0.62,
         turb: 0.8,
         coarse: 0.75,
@@ -184,7 +184,7 @@ export function moodForm(mood, time, aspect = 16 / 9, out = [1, 0, 0, 0, 0]) {
     const lean = Math.max(0, mood.lean);
     const wings = Math.max(0, mood.wings);
     const side = 0.6 + time * 0.031;
-    const axis = (aspect < 0.85 ? Math.PI / 2 : 0) + Math.sin(time * 0.047 + 1.3) * 0.16;
+    const axis = (aspect < 0.85 ? Math.PI / 2 : 0) + Math.sin(time * 0.092 + 1.3) * 0.31;
     out[0] = 1 - lean - wings;
     out[1] = lean * Math.cos(side);
     out[2] = lean * Math.sin(side);

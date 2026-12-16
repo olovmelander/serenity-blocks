@@ -310,6 +310,7 @@ export class SwarmShow {
         /** The flock's clock runs ahead of the show's by this much (see update()). */
         this.flockLead = 0;
         this.flockClock = 0;
+        this.flightClock = 0;
 
         // Play's light: the fronts the mote shader draws.
         this.fronts = new FrontTable({
@@ -643,7 +644,13 @@ export class SwarmShow {
             });
         } else {
             this._front(FRONT.ring, origin, {
-                speed: 5.2 * (1 + pace * 0.2), width: 0.36, reach: 5.2, light: 1.1 * crowd, rgb, life: 1.0,
+                trail: 'lock',
+                speed: 5.2 * (1 + pace * 0.2),
+                width: 0.36,
+                reach: 5.2,
+                light: 1.1 * crowd,
+                rgb,
+                life: 1.0,
             });
         }
         // The lens takes the tap: a micro-shake, a breath of zoom, a flick of colour.
@@ -719,11 +726,13 @@ export class SwarmShow {
      * FRONT.answer for the ones that come back in.
      */
     _beams(detail, lines, row, light, halfHeight, kind = FRONT.beam, delay = 0, rgb = null) {
+        const cascade = Math.max(0, Math.min(5, (Number(detail.cascade) || 1) - 1));
         const rows = detail.rows && detail.rows.length ? detail.rows : null;
         const count = rows ? Math.min(4, rows.length) : lines;
         const { pace } = this;
         const { halfWidth, halfHeight: tall } = this.frame;
         const reach = Math.hypot(halfWidth, tall) + 1.5;
+        const trail = cascade > 0 ? 'cascade' : undefined;
         const tint = rgb || this._hue(0.5, 0.45);
         const r = tint[0]; const g = tint[1]; const b = tint[2];
         // Where the rays cross the middle of a wing: spread over the flock's height.
@@ -734,7 +743,8 @@ export class SwarmShow {
             const target = this.focal.y + (count > 1 ? ((count - 1 - i) / (count - 1) - 0.5) * 2 * spread : 0);
             this._rgb[0] = r; this._rgb[1] = g; this._rgb[2] = b;
             this._front(kind, at, {
-                speed: (kind === FRONT.answer ? 15 : 13) * (1 + pace * 0.15),
+                trail: detail.screen ? 'touch' : trail,
+                speed: (kind === FRONT.answer ? 15 : 13 + 0.8 * cascade) * (1 + pace * 0.15),
                 width: 0.5,
                 reach,
                 light,
@@ -902,7 +912,14 @@ export class SwarmShow {
         // The bloom's light: one wide gold ring through the whole flock, then a shower of
         // shooting stars falling away from the board.
         this._front(FRONT.ring, at, {
-            speed: 12, width: 0.8, reach: this.frame.halfWidth * 1.6, light: 1.7, rgb: GOLD, life: 1.6, delay: 0.42,
+            trail: 'crown',
+            speed: 12,
+            width: 0.8,
+            reach: this.frame.halfWidth * 1.6,
+            light: 1.7,
+            rgb: GOLD,
+            life: 1.6,
+            delay: 0.42,
         });
         this._showerAt = this.time + 0.55;
         // A perfect clear empties the board: the chain is over. Its heat bleeds out after the bloom.
@@ -987,7 +1004,13 @@ export class SwarmShow {
         // One last slow fold of light goes down through the flock with it.
         const top = { x: this.focal.x, y: this.focal.y + this.frame.halfHeight * 1.5, z: this.focal.z };
         this._front(FRONT.ring, top, {
-            speed: 4.2, width: 1.1, reach: this.frame.halfHeight * 4, light: 0.55, rgb: this._hue(0.1, 0.5), life: 3.2,
+            trail: 'roost',
+            speed: 4.2,
+            width: 1.1,
+            reach: this.frame.halfHeight * 4,
+            light: 0.55,
+            rgb: this._hue(0.1, 0.5),
+            life: 3.2,
         });
     }
 
@@ -1010,6 +1033,7 @@ export class SwarmShow {
             });
         }
         this._front(FRONT.ring, below, {
+            trail: 'lift',
             speed: 8.5,
             width: 0.9,
             reach: this.frame.halfHeight * 4.2,
@@ -1033,6 +1057,11 @@ export class SwarmShow {
         this._crownedAt = -Infinity;
         this._roostUntil = -Infinity;
         this._beamsSent = null;
+        this.fronts.clear();
+        this._fuse.at = -Infinity;
+        this._wipe.at = -Infinity;
+        this._wipe.delta = 0;
+        this._showerAt = -Infinity;
         this.shape.priority = 0;
         this.releaseShape();
     }
@@ -1055,12 +1084,8 @@ export class SwarmShow {
         this.roosting = 0;
         this.flockLead = 0;
         this.flockClock = this.time;
-        this.fronts.clear();
+        this.flightClock = 0;
         this._lockLoad = 0;
-        this._fuse.at = -Infinity;
-        this._wipe.at = -Infinity;
-        this._wipe.delta = 0;
-        this._showerAt = -Infinity;
         this._falcon.slot = -1;
         this._falcon.front = null;
         const s = this.shape;
@@ -1110,6 +1135,7 @@ export class SwarmShow {
 
     update(delta, time) {
         const dt = Math.max(0, Math.min(delta, 0.1));
+        if (dt === 0 && this.flightClock === 0) this.flightClock = time;
         this.time = time;
 
         if (this._queue.length) this._runQueue(time);
@@ -1160,6 +1186,8 @@ export class SwarmShow {
         // The flock's clock runs ahead with the play: its banking ripples come sooner.
         this.flockLead += dt * FLOCK_QUICKEN * pace * calm;
         this.flockClock = time + this.flockLead;
+        // An integrated clock avoids a jump when reduced motion changes mid-flight.
+        this.flightClock += dt * (1 + FLOCK_QUICKEN * pace) * calm;
         const drift = this.flockClock * 0.006;
 
         // The mood: the level's step, eased the short way round, plus the clock.
@@ -1213,11 +1241,15 @@ export class SwarmShow {
             // The mood's form, flow and lean.
             const form = moodForm(mood, time, this.frame.aspect, this._formWeights);
             sim.setForm?.(form[0], form[1], form[2], form[3], form[4]);
-            sim.uTilt?.value.set(mood.tiltX, mood.tiltY);
+            // The gyre banks between moods too. Neither axis has the period of the other.
+            sim.uTilt?.value.set(
+                mood.tiltX + 0.19 * Math.sin(time * 0.113) * calm,
+                mood.tiltY + 0.32 * Math.sin(time * 0.144) * calm,
+            );
             sim.uFlowGains?.value.set(mood.coarse, mood.fine);
         }
         this._happen(time, dt);
-        this.fronts.update(time);
+        this.fronts.update(time, flashScale());
         // How much of the swarm's colour the heat may take: a figure keeps most of its own
         // until it catches the fire.
         const keepsOwn = this.shapeColor * (1 - this.fire);
@@ -1238,21 +1270,32 @@ export class SwarmShow {
             // gold instead of bleaching it.
             // (The wings span the whole frame, so they are packed far less; the roost is a
             // strip along its foot, packed far more, and glows like embers going out.)
-            const wide = shape.name === 'wings' ? 0.36 : 0;
+            const wide = shape.name === 'wings' ? 0.18 : 0;
+            // A single, lifted figure on a phone holds the entire flock in a tiny patch of sky.
+            const lift = Math.abs(sim?.uShapeLift?.value || 0);
+            const room = this.frame.halfHeight - lift;
+            const compact = lift ? 1 - held * (0.79 - 0.37 * smooth01((room - 0.46) / 0.6)) : 1;
             const relax = 1 - shape.growth * 0.25 - pace * FIGURE_LIFT - wide;
             u.uExposure.value = (visual.baseExposure ?? 1) * (1 - held * 0.66 * relax) * (1 - this.heat * 0.3)
-                * (1 - this.roosting * 0.2);
+                * (1 - this.roosting * 0.2) * compact;
             // The mood: how long the trails are, how many hues the flock wears, how the turn folds.
             const base = this._base || (this._base = {
                 stretch: u.uStretch?.value ?? 0.1, span: u.uPaletteSpan?.value ?? PALETTE_SPAN,
             });
-            if (u.uStretch) u.uStretch.value = base.stretch * mood.stretch;
+            if (u.uStretch) u.uStretch.value = base.stretch * mood.stretch * (1 - 0.72 * this.shapeColor);
             if (u.uPaletteSpan) u.uPaletteSpan.value = base.span * (mood.span / MOODS[0].span);
-            if (u.uTurn) u.uTurn.value = mood.turn * (1 + pace * TURN_LIFT);
+            if (u.uTurn) u.uTurn.value = mood.turn * (1 + pace * TURN_LIFT) * flashScale();
+            // The light rolls across the surface on a slower axis than the motes.
+            u.uPaletteAxis?.value.set(
+                0.061 + 0.017 * Math.cos(time * 0.091),
+                0.046 * Math.cos(time * 0.128),
+                0.021 * Math.sin(time * 0.1),
+            );
             // A chain's fuse, and a level's wave of colour.
             if (u.uFuse) {
-                const ran = (time - this._fuse.at) / FUSE_SECONDS;
-                u.uFuse.value.set(ran * 1.15 - 0.05, ran >= 0 && ran < 1 ? this._fuse.light * (1 - ran * ran) : 0);
+                const ran = Math.min(1, this.fuseProgress);
+                const light = ran >= 0 && ran < 1 ? this._fuse.light * (1 - ran * ran) : 0;
+                u.uFuse.value.set(ran * 1.15 - 0.05, light * flashScale());
             }
             if (u.uWipe) {
                 const ran = (time - this._wipe.at) / WIPE_SECONDS;
@@ -1262,7 +1305,7 @@ export class SwarmShow {
                 const turn = this._happening;
                 if (live) {
                     const crest = Math.sin(Math.PI * Math.min(1, ran * 1.15)) * 0.9;
-                    u.uWipe.value.set((ran * 2 - 1) * reach, this._wipe.delta, crest);
+                    u.uWipe.value.set((ran * 2 - 1) * reach, this._wipe.delta, crest * flashScale());
                     u.uWipeAxis?.value.set(tallFrame ? 0 : 1, tallFrame ? 1 : 0);
                 } else if (turn.kind === 'turn' && turn.live && !this.isRoosting()) {
                     // The great turn: the same front without a change of colour, from a bearing
@@ -1286,7 +1329,7 @@ export class SwarmShow {
         if (sky?.uniforms) {
             const u = sky.uniforms;
             u.uHeat.value = this.heat;
-            u.uPulse.value = this.skyPulse;
+            u.uPulse.value = this.skyPulse * flashScale();
             if (u.uFlash) u.uFlash.value = this.skyFlash * flashScale();
             // The mood's sky; with the flock at roost the gas sinks and the stars come out.
             u.uMood?.value.set(
@@ -1411,6 +1454,11 @@ export class SwarmShow {
             if (u.uMeteorCount) u.uMeteorCount.value = live;
         }
     }
+
+    // The ribbons use the same normalized clocks as the light on the motes.
+    get fuseProgress() { return (this.time - this._fuse.at) / FUSE_SECONDS; }
+
+    get wipeProgress() { return this._wipe.delta ? (this.time - this._wipe.at) / WIPE_SECONDS : Infinity; }
 
     getState() {
         return {

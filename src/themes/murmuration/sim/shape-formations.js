@@ -22,6 +22,11 @@
  *   3. Document expected `opts` keys (radius, scale, etc.)
  */
 
+const hashUnit = (x) => {
+    const v = Math.sin(x) * 43758.5453;
+    return v - Math.floor(v);
+};
+
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5)); // ~2.39996 — for spiral distribution
 const GOLDEN_RATIO_F = 0.6180339887498949;
 
@@ -620,26 +625,30 @@ function fillSnowflake(arr, n, opts = {}) {
     const thickness = opts.thickness ?? 0.45;
     const depth = opts.depth ?? 0.7;
     const arms = 6;
-    const features = arms * 3;
+    const features = arms * 10;
     for (let i = 0; i < n; i += 1) {
         const i4 = i * 4;
         const feature = i % features;
-        const arm = Math.floor(feature / 3);
-        const branch = feature % 3;
+        const arm = Math.floor(feature / 10);
+        const branch = feature % 10;
         const armAngle = (arm / arms) * Math.PI * 2;
         const localT = (i * GOLDEN_RATIO_F) % 1;
-        const side = branch === 2 ? -1 : 1;
+        const side = branch % 2 === 0 ? -1 : 1;
         let x; let y; let angle; let length;
-        if (branch === 0) {
+        if (branch < 4) {
             angle = armAngle;
-            length = radius * (0.08 + localT * 0.92);
+            length = radius * (0.015 + localT * 0.985);
             x = Math.cos(angle) * length;
             y = Math.sin(angle) * length;
         } else {
-            const baseX = Math.cos(armAngle) * branchRadius;
-            const baseY = Math.sin(armAngle) * branchRadius;
-            angle = armAngle + side * Math.PI * 0.28;
-            length = branchLength * localT;
+            // Three pairs of barbs on each spine, the innermost crossing
+            // in a six-pointed star of negative spaces around the core.
+            const pair = Math.floor((branch - 4) / 2);
+            const root = branchRadius * (0.38 + pair * 0.47);
+            const baseX = Math.cos(armAngle) * root;
+            const baseY = Math.sin(armAngle) * root;
+            angle = armAngle + side * Math.PI * (pair === 0 ? 0.38 : 0.282);
+            length = branchLength * localT * (pair === 2 ? 0.64 : 1.12);
             x = baseX + Math.cos(angle) * length;
             y = baseY + Math.sin(angle) * length;
         }
@@ -663,7 +672,10 @@ function fillLotus(arr, n, opts = {}) {
         const theta = ((i * GOLDEN_RATIO_F) % 1) * Math.PI * 2;
         const petal = Math.abs(Math.sin(theta * petals * 0.5));
         const petalLimit = radius * (0.22 + 0.78 * petal ** 0.72);
-        const fill = Math.sqrt((i * 0.31) % 1);
+        // A bright folded edge, a smaller second whorl and a seed of light.
+        const layer = i % 7;
+        const fill = layer === 0 ? 0.28 * Math.sqrt(hashUnit(i + 8.19))
+            : (layer < 3 ? 0.57 : 1) * (1 - hashUnit(i * 3.17) ** 3 * 0.37);
         const r = petalLimit * fill;
         arr[i4] = r * Math.cos(theta);
         arr[i4 + 1] = r * Math.sin(theta) * 0.86;
@@ -799,11 +811,6 @@ function fillNautilus(arr, n, opts = {}) {
     }
 }
 
-const hashUnit = (x) => {
-    const v = Math.sin(x) * 43758.5453;
-    return v - Math.floor(v);
-};
-
 // ──────────────────────────────────────────────────────────────────────────
 // Wings — a great bird of light, seen head-on with its wings spread.
 //
@@ -828,16 +835,16 @@ function fillWings(arr, n, opts = {}) {
     const tall = boardBody && Number.isFinite(frame.halfHeight) ? frame.halfHeight : 4.9;
     // The wing's own scale: long enough to fill the side of the frame, never taller than it.
     const S = Math.min(span, tall * 1.55);
-    const shoulderY = boardBody ? tall * 0.1 : 0.55;
-    const feathers = Math.max(8, Math.round(opts.feathers ?? 24));
+    const shoulderY = boardBody ? tall * 0.025 : 0.2;
+    const feathers = Math.max(8, Math.round(opts.feathers ?? 19));
     const bodyShare = boardBody ? 0 : 0.2;
     const bodyCount = Math.floor(n * bodyShare);
     const wingCount = n - bodyCount;
-    // The arm: it climbs from the shoulder to the wrist and runs on, a little lower, to the tip.
-    const armY = (s) => shoulderY + S * (0.4 * s - 0.2 * s * s + 0.1 * Math.sin(Math.PI * s));
+    // An ascending wrist and a slight hollow before the primaries sweep up.
+    const armY = (s) => shoulderY + S * (0.32 * s + 0.135 * Math.sin(Math.PI * s * 1.48));
     // (The outermost feathers reach on past the arm's end: the arm stops short by their length,
     // so the tips come to the edge of the frame and not past it.)
-    const armSpan = span - S * 0.28;
+    const armSpan = span - S * 0.36;
     const armX = (s) => gap + armSpan * s;
     for (let i = 0; i < wingCount; i += 1) {
         const i4 = i * 4;
@@ -850,25 +857,29 @@ function fillWings(arr, n, opts = {}) {
         if (m % 9 < 2) {
             // Coverts: a dense band under the leading edge, thinning toward the tip.
             const s = (m * GOLDEN_RATIO_F) % 1;
-            const depth = S * 0.11 * (1 - 0.7 * s) * h1 * h1;
+            const depth = S * 0.18 * (1 - 0.62 * s) * h1 * h1;
             x = armX(s);
             y = armY(s) - depth;
         } else {
             // A feather: rooted on the arm, hanging down by the body and reaching out at the tip.
             const k = m % feathers;
             const s = (k + 0.5) / feathers;
-            const angle = (-90 + 72 * s ** 1.5) * (Math.PI / 180);
-            const length = S * (0.56 - 0.22 * s) * (0.82 + 0.18 * Math.sin(Math.PI * s));
+            const angle = (-84 + 122 * s ** 1.65) * (Math.PI / 180);
+            const length = S * (0.52 - 0.14 * s + 0.065 * Math.cos(7.5 * s))
+                * (0.88 + 0.12 * Math.sin(Math.PI * s));
             // Dealt evenly along the feather, a little denser by the root.
             const f = (((Math.floor(m / feathers) + 0.5) * GOLDEN_RATIO_F) % 1) ** 0.85;
             // The blade: as wide as the gap to its neighbour at the root, a third of it at the tip.
-            const blade = (armSpan / feathers) * 0.42 * (1 - 0.68 * f) * (h2 * 2 - 1);
-            const sweep = S * 0.05 * f * f * s; // the outer feathers curve back toward the body
+            const vein = (h2 * 2 - 1);
+            const blade = (armSpan / feathers) * (0.3 + Math.sin(Math.PI * f) * 0.7)
+                * vein * Math.abs(vein) * (1 - 0.48 * f);
+            // Each shaft bows towards the body, then flicks out at its tip.
+            const sweep = S * f * (1 - f) * (0.28 * s + 0.13);
             const cosA = Math.cos(angle);
             const sinA = Math.sin(angle);
             // (Never behind the boards: the innermost feathers hang at the card's edge.)
-            x = Math.max(armX(s) + cosA * length * f + sinA * blade - sweep, gap - 0.14);
-            y = armY(s) + sinA * length * f - cosA * blade;
+            x = Math.min(reach, Math.max(armX(s) + cosA * length * f + sinA * (blade + sweep), gap - 0.14));
+            y = armY(s) + sinA * length * f - cosA * (blade + sweep);
         }
         arr[i4] = x * side;
         arr[i4 + 1] = y;

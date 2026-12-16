@@ -192,6 +192,8 @@ describe('Murmuration theme: a tier or render scale changed while it runs', () =
         };
         const simGone = vi.spyOn(first.sim, 'dispose');
         const skyGone = vi.spyOn(first.sky, 'dispose');
+        const strands = theme.trails;
+        const strandsGone = vi.spyOn(strands, 'dispose');
         expect(first.sim.count).toBe(FLUID_BUDGETS.Minimal.count);
         expect(theme.postPipeline).toBeNull();
         expect(renderer.toneMapping).toBe(THREE.ACESFilmicToneMapping);
@@ -209,6 +211,10 @@ describe('Murmuration theme: a tier or render scale changed while it runs', () =
         expect(theme.fluidSim.count).toBe(FLUID_BUDGETS.Low.count);
         expect(simGone).toHaveBeenCalledTimes(1);
         expect(skyGone).toHaveBeenCalledTimes(1);
+        expect(strandsGone).toHaveBeenCalledTimes(1);
+        expect(theme.scene.children).not.toContain(strands.mesh);
+        expect(theme.trails.fibres).toBeGreaterThan(strands.fibres);
+        expect(theme.scene.children).toContain(theme.trails.mesh);
         expect(theme.nebula).not.toBe(first.sky);
         // The show and the director are new and wired to the new swarm …
         expect(theme.show).not.toBe(first.show);
